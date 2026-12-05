@@ -34,7 +34,7 @@ export interface SpatialCandidate<K = number> {
 }
 
 /**
- * Input sources. Keyboard `primary` = arrows, Enter/Space/Z, Escape/X, Q/E.
+ * Input sources. Keyboard `primary` = arrows/WASD, Enter/Space/Z, Escape/X, Q/E.
  * Keyboard `secondary` (shared-keyboard P2) = I/J/K/L, N confirm, M cancel, U/O tabs.
  * Gamepad = Standard mapping: A(0) confirm, B(1) cancel, LB(4)/RB(5) tabs, D-pad 12–15 + left stick.
  */
@@ -177,6 +177,10 @@ const PRIMARY_KEYS: Readonly<Record<string, NavIntent>> = {
   arrowdown: 'down',
   arrowleft: 'left',
   arrowright: 'right',
+  w: 'up',
+  s: 'down',
+  a: 'left',
+  d: 'right',
   enter: 'confirm',
   ' ': 'confirm',
   z: 'confirm',

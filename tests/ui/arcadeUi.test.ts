@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest';
+import type { PilotLoadout, SquadronSaveV1 } from '@content/saveTypes';
+import {
+  bossOutcomeLabel,
+  describeDrawback,
+  describeModuleEffect,
+  fitPlayfieldScale,
+  formatBpsPercent,
+  formatClock,
+  formatCountdown,
+  formatHash,
+  formatMultiplier,
+  formatScore,
+  formatSeconds,
+  pipStates,
+  ratioPercent,
+} from '@ui/format';
+import { activeOverlay, showPause, showRetrofitPicker } from '@ui/overlays/visibility';
+import {
+  blueprintState,
+  equipEvolutionPatch,
+  evolutionCraftState,
+  moduleTierCraftState,
+  nextModuleOption,
+  ownedModuleOptions,
+  primaryWeaponPatch,
+  secondaryWeaponPatch,
+} from '@ui/hangar/hangarModel';
+import { coopWarningText } from '@ui/overlays/CoopInputWarning';
+import { makeHudSnapshot } from './hudFixture';
+
+const withSave = (patch: Partial<SquadronSaveV1>): SquadronSaveV1 => ({ ...makeHudSnapshot().save, ...patch });
+
+describe('format', () => {
+  it('formats arcade readouts', () => {
+    expect(formatScore(12_345)).toBe('00012345');
+    expect(formatMultiplier(10_000)).toBe('1.00×');
+    expect(formatMultiplier(30_000)).toBe('3.00×');
+    expect(formatMultiplier(12_550)).toBe('1.25×');
+    expect(formatBpsPercent(25_000)).toBe('+250%');
+    expect(formatBpsPercent(-4_000)).toBe('−40%');
+    expect(formatBpsPercent(2_500, false)).toBe('25%');
+  });
+
+  it('formats clock, countdown and seconds from ticks', () => {
+    expect(formatClock(0)).toBe('00:00.0');
+    expect(formatClock(60 * 83 + 30)).toBe('01:23.5');
+    expect(formatCountdown(5_400)).toBe('01:30');
+    expect(formatCountdown(1)).toBe('00:01');
+    expect(formatSeconds(15)).toBe('0.3s');
+    expect(formatSeconds(180)).toBe('3.0s');
+  });
+
+  it('formats the state hash as unsigned 32-bit hex', () => {
+    expect(formatHash(0)).toBe('0x00000000');
+    expect(formatHash(-1)).toBe('0xFFFFFFFF');
+    expect(formatHash(0x1a2b3c)).toBe('0x001A2B3C');
+  });
+
+  it('builds clamped pip patterns and ratios', () => {
+    expect(pipStates(2, 5)).toEqual([true, true, false, false, false]);
+    expect(pipStates(9, 2)).toEqual([true, true]);
+    expect(pipStates(-1, 1)).toEqual([false]);
+    expect(ratioPercent(50, 200)).toBe(25);
+    expect(ratioPercent(5, 0)).toBe(0);
+    expect(ratioPercent(500, 100)).toBe(100);
+  });
+
+  it('picks the largest crisp integer playfield scale', () => {
+    expect(fitPlayfieldScale(540, 720)).toBe(2);
+    expect(fitPlayfieldScale(1000, 800)).toBe(2);
+    expect(fitPlayfieldScale(1200, 1100)).toBe(3);
+    expect(fitPlayfieldScale(300, 400)).toBe(1);
+    expect(fitPlayfieldScale(135, 180)).toBeCloseTo(0.5);
+  });
+
+  it('labels boss outcomes with dismantle precedence', () => {
+    expect(bossOutcomeLabel({ bossDefeated: true, bossTimedOut: false, bossFullDismantled: true })).toBe('FULL DISMANTLE!');
+    expect(bossOutcomeLabel({ bossDefeated: true, bossTimedOut: false, bossFullDismantled: false })).toBe('DEFEATED');
+    expect(bossOutcomeLabel({ bossDefeated: false, bossTimedOut: true, bossFullDismantled: false })).toBe('RETREATED');
+    expect(bossOutcomeLabel({ bossDefeated: false, bossTimedOut: false, bossFullDismantled: false })).toBe('NOT ENGAGED');
+  });
+
+  it('describes module effects and drawbacks', () => {
+    expect(describeModuleEffect({ kind: 'graze_siphon', gaugeUnits: 1_500 })).toBe('+1,500 SHIELD GAUGE PER GRAZE');
+    expect(describeDrawback({ kind: 'capacitor_rate_bps', bps: -4_000 })).toBe('−40% CAPACITOR RATE');
+    expect(describeDrawback({ kind: 'max_bombs', delta: -1 })).toBe('−1 MAX BOMBS');
+  });
+});
+
+describe('overlay routing', () => {
+  it('routes exactly one modal with debrief > retrofit > pause precedence', () => {
+    const combat = makeHudSnapshot({ screen: 'combat' });
+    expect(activeOverlay(combat)).toBeNull();
+    expect(activeOverlay(makeHudSnapshot())).toBe('weaponSelect');
+    expect(activeOverlay({ ...combat, paused: true })).toBe('pause');
+
+    const offer = { ...combat.retrofitOffer, active: true, options: [['rf_armor_breaker'], []] as const };
+    const retro = { ...combat, phase: 'RetrofitOffer' as const, paused: true, retrofitOffer: offer };
+    expect(showPause(retro)).toBe(false);
+    expect(showRetrofitPicker(retro)).toBe(true);
+    expect(activeOverlay(retro)).toBe('retrofit');
+
+    const debrief = makeHudSnapshot().debrief;
+    expect(debrief).toBeNull();
+    const withDebrief = {
+      ...retro,
+      debrief: {
+        outcome: 'victory' as const,
+        mode: 'solo' as const,
+        tick: 100,
+        score: 1,
+        finalStateHash: 1,
+        bossDefeated: true,
+        bossTimedOut: false,
+        bossFullDismantled: false,
+        sectorNoHit: false,
+        rewards: {
+          salvage: 0,
+          squadronXp: 0,
+          blueprintFragments: 0,
+          blueprintFragmentProgress: {},
+          newBlueprints: [],
+          clearedBossIds: [],
+          reachedBossIds: [],
+        },
+        hasReplay: true,
+      },
+    };
+    expect(activeOverlay(withDebrief)).toBe('debrief');
+  });
+});
+
+describe('hangar model', () => {
+  const base = makeHudSnapshot().save;
+  const loadout: PilotLoadout = { ...base.p1Loadout, primaryWeaponId: 'wpn_flame', secondaryWeaponId: 'wpn_spread', secondaryEvolutionId: 'evol_spread_flak' };
+
+  it('gates evolution crafting by playable set, blueprint and salvage', () => {
+    expect(evolutionCraftState(base, 'evol_flame_backdraft')).toBe('insufficient_salvage');
+    expect(evolutionCraftState(withSave({ salvage: 500 }), 'evol_flame_backdraft')).toBe('craftable');
+    expect(evolutionCraftState(withSave({ salvage: 500, unlockedEvolutions: ['evol_flame_backdraft'] }), 'evol_flame_backdraft')).toBe('owned');
+    expect(evolutionCraftState(withSave({ salvage: 500 }), 'evol_flame_napalm')).toBe('preview');
+  });
+
+  it('gates module tiers by blueprint and previous tier', () => {
+    const rich = withSave({ salvage: 1_000 });
+    expect(moduleTierCraftState(rich, 'mod_shield_graze_siphon', 'standard')).toBe('needs_blueprint');
+    const bp = withSave({ salvage: 1_000, unlockedBlueprints: ['bp_mod_shield_graze_siphon'] });
+    expect(moduleTierCraftState(bp, 'mod_shield_graze_siphon', 'standard')).toBe('craftable');
+    expect(moduleTierCraftState(bp, 'mod_shield_graze_siphon', 'military')).toBe('needs_previous_tier');
+    const owned = withSave({ ...bp, unlockedModules: { mod_shield_graze_siphon: ['standard'] } });
+    expect(moduleTierCraftState(owned, 'mod_shield_graze_siphon', 'standard')).toBe('owned');
+    expect(moduleTierCraftState(owned, 'mod_shield_graze_siphon', 'military')).toBe('craftable');
+    expect(moduleTierCraftState(owned, 'mod_ord_salvage_emp', 'standard')).toBe('preview');
+  });
+
+  it('exposes the 3-fragment exchange', () => {
+    expect(blueprintState(base, 'bp_mod_wing_point_defense')).toBe('collecting');
+    expect(blueprintState(withSave({ blueprintFragments: 3 }), 'bp_mod_wing_point_defense')).toBe('exchangeable');
+    expect(blueprintState(withSave({ unlockedBlueprints: ['bp_mod_wing_point_defense'] }), 'bp_mod_wing_point_defense')).toBe('unlocked');
+  });
+
+  it('never mounts the same weapon on both hardpoints', () => {
+    expect(primaryWeaponPatch(loadout, 'wpn_spread')).toEqual({
+      primaryWeaponId: 'wpn_spread',
+      primaryEvolutionId: 'evol_spread_flak',
+      secondaryWeaponId: 'wpn_flame',
+      secondaryEvolutionId: null,
+    });
+    expect(primaryWeaponPatch(loadout, 'wpn_beam')).toEqual({ primaryWeaponId: 'wpn_beam', primaryEvolutionId: null });
+    expect(secondaryWeaponPatch(loadout, 'wpn_flame')).toEqual({});
+    expect(secondaryWeaponPatch(loadout, 'wpn_beam')).toEqual({ secondaryWeaponId: 'wpn_beam', secondaryEvolutionId: null });
+  });
+
+  it('equips an evolution on the hardpoint carrying its base weapon', () => {
+    expect(equipEvolutionPatch(loadout, 'evol_flame_backdraft')).toEqual({ primaryEvolutionId: 'evol_flame_backdraft' });
+    expect(equipEvolutionPatch(loadout, 'evol_spread_flak')).toEqual({ secondaryEvolutionId: 'evol_spread_flak' });
+    expect(equipEvolutionPatch(loadout, 'evol_beam_pierce')).toEqual({ primaryWeaponId: 'wpn_beam', primaryEvolutionId: 'evol_beam_pierce' });
+  });
+
+  it('cycles owned module options through NONE', () => {
+    const save = withSave({ unlockedModules: { mod_shield_graze_siphon: ['standard', 'military'] } });
+    const opts = ownedModuleOptions(save, 'shield_core');
+    expect(opts).toEqual([
+      { moduleId: 'mod_shield_graze_siphon', tier: 'standard' },
+      { moduleId: 'mod_shield_graze_siphon', tier: 'military' },
+    ]);
+    expect(nextModuleOption(null, opts)).toEqual(opts[0]);
+    expect(nextModuleOption(opts[0] ?? null, opts)).toEqual(opts[1]);
+    expect(nextModuleOption(opts[1] ?? null, opts)).toBeNull();
+    expect(nextModuleOption(null, [])).toBeNull();
+  });
+});
+
+describe('co-op input warning', () => {
+  it('maps validation reasons to banner text', () => {
+    expect(coopWarningText({ valid: true, reason: 'ok', p1Source: 'keyboard', p2Source: 'gamepad:0' })).toBeNull();
+    expect(coopWarningText({ valid: false, reason: 'shared_keyboard_unsupported', p1Source: 'keyboard', p2Source: 'keyboard' })).toMatch(/ONE KEYBOARD/);
+    expect(coopWarningText({ valid: false, reason: 'missing_p2_source', p1Source: 'keyboard', p2Source: null })).toMatch(/GAMEPAD/);
+  });
+});
+
+describe('reinforced cell summary', () => {
+  it('omits neutral charge HP on the prototype tier', () => {
+    expect(describeModuleEffect({ kind: 'reinforced_cell', extraCharges: 1, hpBps: 10_000 })).toBe('+1 MAX CHARGE');
+    expect(describeModuleEffect({ kind: 'reinforced_cell', extraCharges: 0, hpBps: 12_500 })).toBe('+25% CHARGE HP');
+  });
+});

@@ -71,6 +71,11 @@ export interface BossHudSnapshot {
   readonly coreMaxHpSub: number;
   readonly aliveHardpoints: number;
   readonly totalHardpoints: number;
+  /**
+   * Optional per-turret liveness in FL, FR, RL, RR order. When omitted the HUD lights
+   * the first `aliveHardpoints` pips (count-accurate, position-approximate).
+   */
+  readonly hardpointsAlive?: readonly boolean[];
   readonly armorActive: boolean;
   readonly phaseIndex: number;
   readonly elapsedTicks: number;

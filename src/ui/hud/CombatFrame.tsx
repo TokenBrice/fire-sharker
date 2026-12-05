@@ -1,0 +1,420 @@
+// Fire Sharker v0.1 — Combat Frame: integer-scaled 270×360 playfield well flanked by
+// tactical telemetry wings (Solo: score wing + 1P wing · Local 2P: 1P crimson + 2P gold).
+// Vertical chrome is limited to the 52px boss strip so a 800px-tall window still fits 2×.
+//
+// Strictly outside the playfield: nothing here is ever positioned over the canvas.
+// The only thing that may cover it is `children` (modal overlays: pause / retrofit / debrief).
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import type { BossHudSnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
+import type { PilotLoadout } from '@content/saveTypes';
+import { AIRFRAMES } from '@content/airframes';
+import { STRINGS_EN } from '@content/strings.en';
+import { MEDAL_CHAIN_MAX_BPS, PLAYFIELD_H_PX, PLAYFIELD_W_PX } from '@sim/constants';
+import { Badge, Gauge, Pips, Readout, cx } from '../kit';
+import {
+  WEAPON_HUE,
+  WEAPON_SHORT,
+  fitPlayfieldScale,
+  formatBpsPercent,
+  formatCount,
+  formatCountdown,
+  formatMultiplier,
+  formatScore,
+  formatSeconds,
+  pilotStatusLabel,
+  pipStates,
+  ratioPercent,
+} from '../format';
+import { BezelBadges } from './BezelBadges';
+
+export interface CombatFrameProps {
+  readonly snapshot: HudSnapshot;
+  readonly actions: GameActions;
+  readonly canvasMountRef: RefObject<HTMLDivElement | null>;
+  readonly children?: ReactNode;
+}
+
+const MAX_EXTENDS = 2;
+const P_PIPS_PER_LEVEL = 3;
+const MAX_SHIP_PIPS = 6;
+const HARDPOINT_LABELS = ['FL', 'FR', 'RL', 'RR'] as const;
+const VFX_COVERAGE_BUDGET_PCT = 35;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Integer playfield scaling
+// ─────────────────────────────────────────────────────────────────────────────
+
+function usePlayfieldScale(wellRef: RefObject<HTMLDivElement | null>): number {
+  const [scale, setScale] = useState(2);
+  useLayoutEffect(() => {
+    const el = wellRef.current;
+    if (!el) return;
+    const measure = (): void => {
+      const r = el.getBoundingClientRect();
+      setScale(fitPlayfieldScale(r.width, r.height, PLAYFIELD_W_PX, PLAYFIELD_H_PX));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [wellRef]);
+  return scale;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Telemetry blocks
+// ─────────────────────────────────────────────────────────────────────────────
+
+function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all' | 'score' | 'sector' }) {
+  const chainPct = ratioPercent(s.medalChainBps, MEDAL_CHAIN_MAX_BPS);
+  return (
+    <section className="fs-panel fs-score-block" aria-label="Sortie telemetry">
+      {part !== 'sector' && (
+        <>
+          <Readout big label={STRINGS_EN.hud.score} value={formatScore(s.score)} tone="amber" testId="hud-score" />
+          <Readout label="SORTIE MULT" value={formatMultiplier(s.sortieMultiplierBps)} tone="cyan" testId="hud-multiplier" />
+          <div className="fs-readout">
+            <span className="fs-readout-label">MEDAL CHAIN</span>
+            <span className="fs-readout-value tone-emerald" data-testid="hud-chain">
+              {formatBpsPercent(s.medalChainBps)}
+            </span>
+          </div>
+          <Gauge percent={chainPct} tone="emerald" segments={10} label="Medal chain" className="is-thin" />
+        </>
+      )}
+      {part !== 'score' && (
+        <>
+          <Readout label={STRINGS_EN.hud.sector} value={`${String(s.sectorIndex + 1).padStart(2, '0')}`} testId="hud-sector" />
+          <div className="fs-sector-name">{STRINGS_EN.sectors[s.sectorId].name.toUpperCase()}</div>
+          <div className="fs-readout">
+            <span className="fs-readout-label">{STRINGS_EN.hud.extend}S</span>
+            <Pips states={pipStates(s.extendsAwarded, MAX_EXTENDS)} tone="emerald" label="Extends" testId="hud-extends" />
+          </div>
+          <Readout label={STRINGS_EN.hud.salvage} value={formatCount(s.currentSectorSalvage)} tone="amber" testId="hud-salvage" />
+        </>
+      )}
+    </section>
+  );
+}
+
+function PilotPanel({ p, loadout, s }: { readonly p: PilotHudSnapshot; readonly loadout: PilotLoadout; readonly s: HudSnapshot }) {
+  const slot = p.pilot === 0 ? 'p1' : 'p2';
+  const status = pilotStatusLabel(p.status);
+  const airframe = AIRFRAMES[loadout.airframeId];
+  const swapMax = Math.max(airframe.swapRampTicks, p.swapRampTicksRemaining, 1);
+  const evolution = p.activeEvolutionId ? STRINGS_EN.evolutions[p.activeEvolutionId].name.toUpperCase() : null;
+  const isMax = p.weaponLevel === 4;
+  const lockout = p.capacitorLockoutTicks > 0;
+  const capTone = lockout ? 'crimson' : p.capacitorPercent >= 100 ? 'cyan' : 'emerald';
+  const benched = p.status === 'SittingOut' || p.status === 'Eliminated' || !p.active;
+
+  return (
+    <section
+      className={cx('fs-panel fs-pilot', `is-${slot}`, benched && 'is-benched', p.status === 'DownedBeacon' && 'is-downed')}
+      aria-label={`Pilot ${p.pilot + 1} telemetry`}
+      data-testid={`hud-pilot-${slot}`}
+      data-status={p.status}
+    >
+      <header className="fs-pilot-head">
+        <span className="fs-pilot-tag">{p.pilot === 0 ? '1P' : '2P'}</span>
+        <span className="fs-pilot-airframe">{STRINGS_EN.airframes[loadout.airframeId].name.toUpperCase()}</span>
+        <Badge tone={status.tone === 'ok' ? 'emerald' : status.tone === 'warn' ? 'amber' : status.tone === 'danger' ? 'crimson' : 'off'} pulse={status.tone === 'danger'}>
+          {status.label}
+        </Badge>
+      </header>
+
+      {p.status === 'DownedBeacon' && (
+        <div className="fs-beacon" role="alert" data-testid={`hud-beacon-${slot}`}>
+          <span className="fs-led tone-crimson is-blink" aria-hidden="true" />
+          {p.beaconTouched ? 'RESCUE IN PROGRESS' : 'RESCUE BEACON'}
+          <strong>{formatSeconds(p.beaconRemainingTicks)}</strong>
+        </div>
+      )}
+      {p.status === 'SittingOut' && (
+        <div className="fs-sitout" data-testid={`hud-sitout-${slot}`}>
+          SITTING OUT · REJOINS NEXT SECTOR
+        </div>
+      )}
+
+      <div className="fs-pilot-grid">
+        <span className="fs-readout-label">{STRINGS_EN.hud.lives}</span>
+        <span className="fs-pilot-val">
+          <Pips states={pipStates(p.lives, Math.min(Math.max(p.lives, 3), MAX_SHIP_PIPS))} tone={slot} shape="ship" label="Ships" testId={`hud-lives-${slot}`} />
+          {p.lives > MAX_SHIP_PIPS && <span className="fs-mini">×{p.lives}</span>}
+        </span>
+
+        <span className="fs-readout-label">{STRINGS_EN.hud.bombs}</span>
+        <span className="fs-pilot-val">
+          <Pips states={pipStates(p.bombs, p.maxBombs)} tone="amber" label="Bombs" testId={`hud-bombs-${slot}`} />
+          <span className="fs-frag" title="Bomb fragment">
+            +<Gauge percent={p.bombFragmentPercent} tone="amber" segments={5} label="Bomb fragment" className="is-mini" />
+          </span>
+        </span>
+
+        <span className="fs-readout-label">{STRINGS_EN.hud.shield}</span>
+        <span className="fs-pilot-val fs-shield-cells" data-testid={`hud-shield-${slot}`} data-value={p.shieldCharges}>
+          {pipStates(p.shieldCharges, p.maxShieldCharges).map((on, i) => (
+            <span key={i} className={cx('fs-cell', on && 'on')} aria-hidden="true">
+              {on ? '●' : '○'}
+            </span>
+          ))}
+          <span className="fs-sr">
+            {p.shieldCharges} of {p.maxShieldCharges} shield charges
+          </span>
+        </span>
+      </div>
+
+      <div className="fs-cap">
+        <div className="fs-cap-head">
+          <span className="fs-readout-label">{STRINGS_EN.hud.capacitor}</span>
+          <span className={cx('fs-readout-value', `tone-${capTone}`)} data-testid={`hud-capacitor-${slot}`}>
+            {p.capacitorPercent}%
+          </span>
+        </div>
+        <Gauge percent={p.capacitorPercent} tone={capTone} segments={20} label="Capacitor" className={cx(lockout && 'is-locked')} />
+        <div className="fs-cap-flags">
+          {lockout && (
+            <Badge tone="crimson" pulse testId={`hud-lockout-${slot}`}>
+              LOCKOUT {formatSeconds(p.capacitorLockoutTicks)}
+            </Badge>
+          )}
+          {p.chargeMintCooldownTicks > 0 && (
+            <Badge tone="amber" testId={`hud-mint-cooldown-${slot}`}>
+              60s COOLDOWN {formatCountdown(p.chargeMintCooldownTicks)}
+            </Badge>
+          )}
+        </div>
+      </div>
+
+      <div className={cx('fs-weapon', `hue-${WEAPON_HUE[p.activeWeaponId]}`)}>
+        <div className="fs-weapon-head">
+          <span className="fs-weapon-name" data-testid={`hud-weapon-${slot}`}>
+            {WEAPON_SHORT[p.activeWeaponId]}
+          </span>
+          <span className={cx('fs-weapon-lv', isMax && 'is-max')}>{isMax ? 'MAX' : `Lv ${p.weaponLevel}`}</span>
+        </div>
+        <div className="fs-weapon-sub">
+          {evolution !== null ? <Badge tone="cyan">{evolution}</Badge> : <span className="fs-dim">NO EVOLUTION</span>}
+          {!isMax && (
+            <span className="fs-p-progress">
+              P <Pips states={pipStates(p.pProgress, P_PIPS_PER_LEVEL)} tone="amber" label="Power progress" />
+            </span>
+          )}
+        </div>
+        <div className="fs-weapon-sub">
+          {p.secondaryWeaponId !== null ? (
+            <Badge tone="neutral">2ND {WEAPON_SHORT[p.secondaryWeaponId]}</Badge>
+          ) : (
+            <span className="fs-dim">NO SECONDARY</span>
+          )}
+          {p.autofireEnabled && (
+            <Badge tone="emerald" testId={`hud-auto-${slot}`}>
+              AUTO
+            </Badge>
+          )}
+        </div>
+        {p.swapRampTicksRemaining > 0 && (
+          <div className="fs-swap" data-testid={`hud-swap-${slot}`}>
+            <span className="fs-readout-label">{STRINGS_EN.hud.swap}</span>
+            <Gauge percent={100 - ratioPercent(p.swapRampTicksRemaining, swapMax)} tone="cyan" segments={8} label="Swap ramp" className="is-thin" />
+          </div>
+        )}
+        {loadout.modules.avionics !== null && (
+          <div className="fs-avionics">
+            <span className="fs-readout-label">AVIONICS</span>
+            {p.avionicsCooldownRemaining > 0 ? (
+              <span className="fs-dim">{formatSeconds(p.avionicsCooldownRemaining)}</span>
+            ) : (
+              <span className="tone-emerald">READY</span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {p.retrofits.length > 0 && (
+        <ul className="fs-retrofit-chips" aria-label="Active retrofits">
+          {p.retrofits.map((id, i) => (
+            <li key={`${id}-${i}`}>{STRINGS_EN.retrofits[id].name.toUpperCase()}</li>
+          ))}
+        </ul>
+      )}
+      {s.mode === 'coop' && (
+        <div className="fs-pilot-stats" aria-label="Pilot stats">
+          <span>GRZ {p.stats.grazes}</span>
+          <span>KIL {p.stats.kills}</span>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: HudSnapshot }) {
+  if (!boss.active || boss.bossId === null) {
+    return (
+      <div className="fs-boss-strip is-idle" aria-hidden="true">
+        <span className="fs-dim">
+          {STRINGS_EN.hud.sector} {s.sectorIndex + 1} · {STRINGS_EN.sectors[s.sectorId].name.toUpperCase()}
+        </span>
+        {s.alertBanner !== null && <span className="fs-alert tone-amber">{s.alertBanner}</span>}
+      </div>
+    );
+  }
+  const hpPct = ratioPercent(boss.coreHpSub, boss.coreMaxHpSub);
+  const total = Math.max(boss.totalHardpoints, HARDPOINT_LABELS.length);
+  const alive = boss.hardpointsAlive ?? pipStates(boss.aliveHardpoints, total);
+  const remaining = Math.max(0, boss.timeoutTicks - boss.elapsedTicks);
+  const urgent = remaining <= 15 * 60;
+  return (
+    <div className="fs-boss-strip" role="region" aria-label="Boss telemetry" data-testid="boss-bar">
+      {boss.warningBannerTicks > 0 && (
+        <div className="fs-boss-warning" role="alert">
+          ⚠ WARNING ⚠ HEAVY TARGET APPROACHING
+        </div>
+      )}
+      <div className="fs-boss-row">
+        <span className="fs-boss-name">{STRINGS_EN.bosses[boss.bossId].name.toUpperCase()}</span>
+        <span className="fs-boss-phase">PH {boss.phaseIndex + 1}</span>
+        <Gauge percent={hpPct} tone="crimson" segments={30} label="Boss core HP" className="fs-boss-hp" testId="boss-core-hp" />
+        <span className={cx('fs-boss-timer', urgent && 'is-urgent')} data-testid="boss-timer">
+          {formatCountdown(remaining)}
+        </span>
+      </div>
+      <div className="fs-boss-row">
+        <span className="fs-hardpoints" role="list" aria-label="Hardpoints" data-testid="boss-hardpoints" data-alive={boss.aliveHardpoints}>
+          {HARDPOINT_LABELS.map((label, i) => {
+            const up = alive[i] === true;
+            return (
+              <span key={label} role="listitem" className={cx('fs-hardpoint', up ? 'is-up' : 'is-down')} aria-label={`${label} ${up ? 'online' : 'destroyed'}`}>
+                {label}
+              </span>
+            );
+          })}
+        </span>
+        {boss.armorActive ? (
+          <Badge tone="amber" testId="boss-armor">
+            75% ARMOR ACTIVE
+          </Badge>
+        ) : (
+          <Badge tone="emerald" pulse testId="boss-armor">
+            ARMOR BROKEN!
+          </Badge>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DevReadout({ s }: { readonly s: HudSnapshot }) {
+  const over = s.vfxCoveragePct > VFX_COVERAGE_BUDGET_PCT;
+  return (
+    <section className="fs-panel fs-dev" aria-label="F3 developer readout" data-testid="f3-overlay">
+      <header className="fs-dev-head">F3 · DEV</header>
+      <div>
+        FPS <b>{Math.round(s.fps)}</b>
+      </div>
+      <div className={over ? 'tone-crimson' : 'tone-emerald'}>
+        L4 VFX <b>{formatCount(s.vfxCoveragePx)}px</b> · <b>{s.vfxCoveragePct.toFixed(1)}%</b> {over ? '> ' : '≤ '}
+        {VFX_COVERAGE_BUDGET_PCT}%
+      </div>
+      {s.latency.enabled && (
+        <div>
+          LAT p95 <b>{s.latency.p95Frames.toFixed(1)}f</b> · last {s.latency.lastInputToStepMs.toFixed(1)}ms · n={s.latency.sampleCount}
+          {s.latency.markerEnabled && <span className={cx('fs-led', s.latency.markerFlash ? 'tone-cyan' : 'tone-off')} aria-hidden="true" />}
+        </div>
+      )}
+      <div className="fs-dim">TICK {s.tick}</div>
+    </section>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Frame
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: CombatFrameProps) {
+  const wellRef = useRef<HTMLDivElement | null>(null);
+  const scale = usePlayfieldScale(wellRef);
+  const coop = s.mode === 'coop';
+  const [p1, p2] = s.pilots;
+
+  return (
+    <div className={cx('fs-root fs-cabinet', coop ? 'is-coop' : 'is-solo')} data-testid="combat-frame" data-mode={s.mode}>
+      <aside className="fs-wing fs-wing-left" aria-label={coop ? 'Player 1 wing' : 'Score wing'}>
+        <header className="fs-wing-cap">
+          <span className="fs-marquee-logo" aria-label="Fire Sharker">
+            FIRE<em>SHARKER</em>
+          </span>
+          {coop ? (
+            <span className="fs-wing-cap-mode">
+              <Badge tone="p1">1P</Badge>
+              <Badge tone="p2">2P</Badge>
+            </span>
+          ) : (
+            <span className="fs-wing-cap-mode fs-dim">SOLO</span>
+          )}
+        </header>
+        {coop ? (
+          <>
+            <ScoreBlock s={s} part="score" />
+            <PilotPanel p={p1} loadout={s.save.p1Loadout} s={s} />
+          </>
+        ) : (
+          <ScoreBlock s={s} part="all" />
+        )}
+        {s.showF3Overlay && <DevReadout s={s} />}
+        <div className="fs-wing-foot">
+          {s.alertBanner !== null && s.boss.active && (
+            <div className="fs-alert tone-amber" role="status">
+              {s.alertBanner}
+            </div>
+          )}
+          <BezelBadges snapshot={s} actions={actions} />
+        </div>
+      </aside>
+
+      <main className="fs-stage">
+        <BossStrip boss={s.boss} s={s} />
+        <div className="fs-well" ref={wellRef}>
+          <div
+            className="fs-playfield"
+            ref={canvasMountRef}
+            data-testid="playfield-mount"
+            data-scale={scale}
+            style={{ width: PLAYFIELD_W_PX * scale, height: PLAYFIELD_H_PX * scale }}
+          />
+        </div>
+      </main>
+
+      <aside className="fs-wing fs-wing-right" aria-label={coop ? 'Player 2 wing' : 'Player 1 wing'}>
+        <header className="fs-wing-cap is-right">
+          <button type="button" className="fs-btn fs-bezel-btn" onClick={() => actions.toggleFullscreen()} data-testid="btn-fullscreen" aria-label="Toggle fullscreen (F11)">
+            ⛶ <kbd>F11</kbd>
+          </button>
+          <button
+            type="button"
+            className="fs-btn fs-bezel-btn"
+            onClick={() => actions.setPaused(!s.paused)}
+            data-testid="btn-pause"
+            aria-label={s.paused ? 'Resume (Esc)' : 'Pause (Esc)'}
+          >
+            {s.paused ? '▶' : '❚❚'} <kbd>ESC</kbd>
+          </button>
+        </header>
+        {coop ? (
+          <>
+            <ScoreBlock s={s} part="sector" />
+            <PilotPanel p={p2} loadout={s.save.p2Loadout} s={s} />
+          </>
+        ) : (
+          <PilotPanel p={p1} loadout={s.save.p1Loadout} s={s} />
+        )}
+      </aside>
+
+      <div className="fs-overlay-slot">{children}</div>
+    </div>
+  );
+}
