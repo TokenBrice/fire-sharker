@@ -110,6 +110,15 @@ export function stepWorld(
 ): void {
   clearEvents(world.events);
   if (world.phase !== 'Playing') return;
+  if (world.hitStopTicks > 0) {
+    world.hitStopTicks -= 1;
+    for (const p of world.players) {
+      p.prevX = p.x;
+      p.prevY = p.y;
+    }
+    world.tick += 1;
+    return;
+  }
 
   // 1. Input edges & pilot timers.
   const { pressed, held } = stepInputAndTimers(world, p1Input, p2Input, registry);

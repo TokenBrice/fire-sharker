@@ -108,6 +108,9 @@ export const SECTOR_1: SectorDef = {
           {
             weight: 1,
             events: [
+              // Red Blimp #2 -> guaranteed Power pickup.
+              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+                xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 0, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 30,
                 xFracBps: 1_000, xStepBps: 8_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'straight' },
               { atTick: 20, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
@@ -120,6 +123,9 @@ export const SECTOR_1: SectorDef = {
           {
             weight: 1,
             events: [
+              // Red Blimp #2 -> guaranteed Power pickup.
+              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+                xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 0, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 90,
                 xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 30, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 15,
@@ -157,6 +163,9 @@ export const SECTOR_1: SectorDef = {
           xFracBps: 2_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 300, enemyId: 'enemy_fuel_depot', count: 2, spacingTicks: 90,
           xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
+        // Red Blimp #3 -> guaranteed Power pickup.
+        { atTick: 300, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
         { atTick: 300, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 20,
           xFracBps: 2_500, xStepBps: 2_500, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'sine' },
         { atTick: 330, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 40,
@@ -234,7 +243,7 @@ export const SECTOR_1: SectorDef = {
           {
             weight: 1,
             events: [
-              // Red Blimp #2 -> guaranteed Power pickup.
+              // Red Blimp #4 -> guaranteed Power pickup.
               { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 0, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
@@ -289,7 +298,7 @@ export const SECTOR_1: SectorDef = {
         { atTick: 420, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 40,
           xFracBps: 1_000, xStepBps: 8_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
           path: 'straight', coopOnly: true },
-        // Red Blimp #3 -> guaranteed Power pickup (player reaches Lv 2 before the Boss).
+        // Red Blimp #5 -> guaranteed Power pickup.
         { atTick: 480, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
           xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
         { atTick: 540, enemyId: 'enemy_scout_fighter', count: 2, spacingTicks: 30,
@@ -359,6 +368,9 @@ export const SECTOR_1: SectorDef = {
           {
             weight: 1,
             events: [
+              // Red Blimp #6 -> guaranteed Power pickup (Lv 4 MAX POWER on clean run).
+              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+                xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 0, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 12,
                 xFracBps: 1_500, xStepBps: 2_300, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'straight' },
               { atTick: 30, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 90,
@@ -371,6 +383,9 @@ export const SECTOR_1: SectorDef = {
           {
             weight: 1,
             events: [
+              // Red Blimp #6 -> guaranteed Power pickup (Lv 4 MAX POWER on clean run).
+              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+                xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 0, enemyId: 'enemy_missile_corvette', count: 3, spacingTicks: 60,
                 xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 30, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 30,
@@ -401,6 +416,9 @@ export const SECTOR_1: SectorDef = {
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 150, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 20,
           xFracBps: 3_000, xStepBps: 2_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'sine' },
+        // Red Blimp #7 -> guaranteed Power pickup (safety net / MAX Overcharge before Colossus).
+        { atTick: 240, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
         { atTick: 270, enemyId: 'enemy_aa_turret', count: 2, spacingTicks: 120,
           xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 270, enemyId: 'enemy_heavy_tank', count: 2, spacingTicks: 90,

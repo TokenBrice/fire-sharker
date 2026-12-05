@@ -28,6 +28,7 @@ import type {
   ModuleSlot,
   ModuleTier,
   ResolvedPilotLoadout,
+  RetrofitId,
   WeaponId,
 } from '@content/types';
 import type {
@@ -58,6 +59,7 @@ import {
   craftEvolution,
   craftModuleTier,
   resolvePlayerLoadout,
+  unlockAirframe,
   unlockBlueprintWithFragments,
 } from '@sim/systems/progression';
 import { settleBossOutcome, spawnBoss } from '@sim/systems/boss';
@@ -261,6 +263,8 @@ export class GameController implements GameActions {
   private lastPhase: HudSnapshot['phase'] = 'Playing';
   private lastBossActive = false;
   private lastRetrofitActive = false;
+  private maxMedalChainBps = 0;
+  private peakWeaponLevel: 1 | 2 | 3 | 4 = 1;
 
   private initGeneration = 0;
   private initialized = false;
@@ -490,6 +494,11 @@ export class GameController implements GameActions {
       alreadyUnlockedBlueprints: this.runStartUnlockedBlueprints,
       maxSectorIndex: this.currentMaxSectorIndex,
     });
+    if (world.economy.medalChainBps > this.maxMedalChainBps) {
+      this.maxMedalChainBps = world.economy.medalChainBps;
+    }
+    const stepPeak = this.computePeakWeaponLevel(world);
+    if (stepPeak > this.peakWeaponLevel) this.peakWeaponLevel = stepPeak;
     // Record 300t checkpoint AFTER RetrofitOffer resolves so order matches verifyReplay().
     if (world.tick % CHECKPOINT_TICK_INTERVAL === 0 && world.phase !== 'RetrofitOffer') {
       this.recorder?.recordCheckpoint(world.tick, computeStateHash(world));
@@ -632,6 +641,8 @@ export class GameController implements GameActions {
     this.lastPhase = 'Playing';
     this.lastBossActive = false;
     this.lastRetrofitActive = false;
+    this.maxMedalChainBps = 0;
+    this.peakWeaponLevel = launch.startWeaponLevel;
     this.lastSectorIndex = 0;
     this.currentSeed = launch.seed;
     this.currentMaxSectorIndex = launch.maxSectorIndex;
@@ -689,6 +700,17 @@ export class GameController implements GameActions {
       settledRunIds: base.settledRunIds.includes(runId) ? base.settledRunIds : [...base.settledRunIds, runId],
     });
     const memoryFallbackSave = buildFallbackSave(this.save);
+    const activePilots = world.players.filter((p) => p.active);
+    const totalKills = activePilots.reduce((sum, p) => sum + p.stats.kills, 0);
+    const totalGrazes = activePilots.reduce((sum, p) => sum + p.stats.grazes, 0);
+    const retrofitsTaken: RetrofitId[] = [];
+    for (const p of activePilots) {
+      for (const rf of p.retrofits) {
+        if (!retrofitsTaken.includes(rf)) retrofitsTaken.push(rf);
+      }
+    }
+    const peakWeaponLevel = Math.max(this.peakWeaponLevel, this.computePeakWeaponLevel(world)) as 1 | 2 | 3 | 4;
+    const maxMedalChainBps = Math.max(this.maxMedalChainBps, world.economy.medalChainBps);
     const debrief: DebriefSummarySnapshot = {
       outcome,
       mode: world.mode,
@@ -701,6 +723,11 @@ export class GameController implements GameActions {
       sectorNoHit: world.timeline.sectorNoHitValid,
       rewards,
       hasReplay: this.lastReplay !== null && !this.replayTruncated,
+      kills: totalKills,
+      grazes: totalGrazes,
+      maxMedalChainBps,
+      peakWeaponLevel,
+      retrofitsTaken,
     };
     this.audio.playMusic('bgm_hangar');
 
@@ -875,6 +902,8 @@ export class GameController implements GameActions {
         this.lastPhase = world.phase;
         this.lastBossActive = world.boss.active;
         this.lastRetrofitActive = world.retrofitOffer.active;
+        this.maxMedalChainBps = world.economy.medalChainBps;
+        this.peakWeaponLevel = this.computePeakWeaponLevel(world);
         this.lastSectorIndex = world.timeline.sectorIndex;
         this.currentSeed = cp.seed;
         this.currentMaxSectorIndex = cp.maxSectorIndex ?? Math.max(0, world.timeline.sectorIndex);
@@ -1074,8 +1103,16 @@ export class GameController implements GameActions {
     return this.craft((save) => unlockBlueprintWithFragments(save, blueprintId, CONTENT_REGISTRY));
   }
 
-  unlockAirframe(_airframeId: AirframeId): boolean {
-    return false;
+  unlockAirframe(airframeId: AirframeId): boolean {
+    return this.craft((save) => unlockAirframe(save, airframeId));
+  }
+
+  private computePeakWeaponLevel(world: WorldState): 1 | 2 | 3 | 4 {
+    let peak: 1 | 2 | 3 | 4 = 1;
+    for (const p of world.players) {
+      if (p.active && p.weaponLevel > peak) peak = p.weaponLevel;
+    }
+    return peak;
   }
 
   selectAirframe(pilot: 0 | 1, airframeId: AirframeId): void {

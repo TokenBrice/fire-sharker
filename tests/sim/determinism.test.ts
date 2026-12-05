@@ -6,6 +6,7 @@
  */
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { RetrofitCommand } from '@content/saveTypes';
+import type { WeaponId } from '@content/types';
 import {
   decodeReplayBinary,
   decodeReplayJson,
@@ -20,6 +21,7 @@ import { openRetrofitOffer } from '@sim/systems/progression';
 import { describe, expect, it } from 'vitest';
 import {
   GOLDEN_REPLAY_SEED,
+  LOW_HOLD_MIN_Y_FX,
   Sector1BotDriver,
   sector1BotInput,
   sector1ReplayRetrofitFn,
@@ -34,6 +36,8 @@ import {
   type Sector1BotResult,
   type Sector1BotStyle,
 } from './bots/sector1Bots';
+
+const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 
 const SEED = 7;
 const CHECKPOINT_INTERVAL = 300;
@@ -233,57 +237,104 @@ describe('v0.1a-G1 determinism gate', () => {
 });
 
 describe('v0.1a-G2 Sector 1 timing gate', () => {
-  it('baseline bot clears in 9_000..11_700 ticks (2:30-3:15) with >= 260 Salvage and the Colossus blueprint', () => {
+  it('baseline bot clears Sector 1 in 9_000..11_700 ticks on all 3 weapons with zero timeouts and <= +-20% parity', () => {
     for (const seed of TIMING_GATE_SEEDS) {
-      const result = runBaselineBot(seed);
-      const { world } = result;
-      expect(world.phase, `seed ${seed}`).toBe('Victory');
-      expect(world.boss.defeated, `seed ${seed}`).toBe(true);
-      expect(world.boss.timedOut, `seed ${seed}`).toBe(false);
-      expect(result.stageTicks, `seed ${seed}`).toBeGreaterThan(0);
-      expect(result.bossTicks, `seed ${seed}`).toBe(result.clearTicks - result.stageTicks);
-      expect(result.clearTicks, `seed ${seed}`).toBeGreaterThanOrEqual(BASELINE_CLEAR_MIN_TICKS);
-      expect(result.clearTicks, `seed ${seed}`).toBeLessThanOrEqual(BASELINE_CLEAR_MAX_TICKS);
-      expect(world.economy.bankedRewards.salvage, `seed ${seed}`).toBeGreaterThanOrEqual(BASELINE_MIN_SALVAGE);
-      expect(world.economy.bankedRewards.newBlueprints, `seed ${seed}`).toContain('bp_mod_shield_graze_siphon');
-      expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']);
-      expect(world.players[0].stats.deaths, `seed ${seed}`).toBe(0);
-      expect(world.players[0].weaponLevel, `seed ${seed}`).toBe(2);
-      // Retrofit pick 0 on the Zeppelin offer, recorded as exactly one replay command.
-      expect(result.replay.retrofitCommands, `seed ${seed}`).toHaveLength(1);
-      expect(result.replay.retrofitCommands[0]).toMatchObject({ pilot: 0, action: 'pick_0' });
-      expect(world.players[0].retrofits, `seed ${seed}`).toEqual([world.retrofitOffer.options[0][0]]);
-      expectRegularCheckpoints(result);
+      const clearTimes: number[] = [];
+      for (const weaponId of WEAPON_TRINITY) {
+        const result = runBaselineBot(seed, weaponId);
+        const { world } = result;
+        clearTimes.push(result.clearTicks);
+        expect(world.phase, `${weaponId} seed ${seed}`).toBe('Victory');
+        expect(world.boss.defeated, `${weaponId} seed ${seed}`).toBe(true);
+        expect(world.boss.timedOut, `${weaponId} seed ${seed}`).toBe(false);
+        expect(result.stageTicks, `${weaponId} seed ${seed}`).toBeGreaterThan(0);
+        expect(result.bossTicks, `${weaponId} seed ${seed}`).toBe(result.clearTicks - result.stageTicks);
+        expect(result.clearTicks, `${weaponId} seed ${seed}`).toBeGreaterThanOrEqual(BASELINE_CLEAR_MIN_TICKS);
+        expect(result.clearTicks, `${weaponId} seed ${seed}`).toBeLessThanOrEqual(BASELINE_CLEAR_MAX_TICKS);
+        expect(world.economy.bankedRewards.salvage, `${weaponId} seed ${seed}`).toBeGreaterThanOrEqual(BASELINE_MIN_SALVAGE);
+        expect(world.economy.bankedRewards.newBlueprints, `${weaponId} seed ${seed}`).toContain('bp_mod_shield_graze_siphon');
+        expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']);
+        expect(world.players[0].stats.deaths, `${weaponId} seed ${seed}`).toBe(0);
+        expect(world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBeGreaterThanOrEqual(3);
+        expect(result.replay.retrofitCommands, `${weaponId} seed ${seed}`).toHaveLength(1);
+        expect(result.replay.retrofitCommands[0]).toMatchObject({ pilot: 0, action: 'pick_0' });
+        expect(world.players[0].retrofits, `${weaponId} seed ${seed}`).toEqual([world.retrofitOffer.options[0][0]]);
+        expectRegularCheckpoints(result);
+      }
+      const sorted = [...clearTimes].sort((a, b) => a - b);
+      const median = sorted[1]!;
+      for (let i = 0; i < WEAPON_TRINITY.length; i++) {
+        const delta = Math.abs(clearTimes[i]! - median) / median;
+        expect(delta, `baseline parity ${WEAPON_TRINITY[i]} seed ${seed} (${clearTimes[i]} vs median ${median})`).toBeLessThanOrEqual(0.2);
+      }
     }
   });
 
-  it('mastered bot clears in <= 6_300 ticks (<= 1:45) with a full dismantle, Lv 2 before the boss and one bomb', () => {
+  it('mastered bot clears in <= 6_300 ticks (<= 1:45) on all 3 weapons with full dismantle, Lv 4 before boss and one bomb', () => {
     for (const seed of TIMING_GATE_SEEDS) {
-      const result = runMasteredBot(seed);
-      const { world } = result;
-      expect(world.phase, `seed ${seed}`).toBe('Victory');
-      expect(world.boss.defeated, `seed ${seed}`).toBe(true);
-      expect(world.boss.fullDismantled, `seed ${seed}`).toBe(true);
-      expect(world.boss.destroyedHardpoints, `seed ${seed}`).toBe(4);
-      expect(result.clearTicks, `seed ${seed}`).toBeLessThanOrEqual(MASTERED_CLEAR_MAX_TICKS);
-      expect(result.clearTicks, `seed ${seed}`).toBeLessThan(runBaselineBot(seed).clearTicks);
-      expect(world.economy.bankedRewards.newBlueprints, `seed ${seed}`).toContain('bp_mod_shield_graze_siphon');
-      expect(world.players[0].stats.bombsUsed, `seed ${seed}`).toBe(1);
-      expect(world.players[0].stats.deaths, `seed ${seed}`).toBe(0);
-      expect(world.players[0].lives, `seed ${seed}`).toBe(3);
-      expect(world.players[0].loadout.airframeId, `seed ${seed}`).toBe('chassis_balanced');
-      expect(world.players[0].loadout.maxShieldCharges, `seed ${seed}`).toBe(1);
-      expect(world.players[0].loadout.weaponMasteryBps, `seed ${seed}`).toBe(0);
-      expectRegularCheckpoints(result);
+      for (const weaponId of WEAPON_TRINITY) {
+        const result = runMasteredBot(seed, weaponId);
+        const { world } = result;
+        expect(world.phase, `${weaponId} seed ${seed}`).toBe('Victory');
+        expect(world.boss.defeated, `${weaponId} seed ${seed}`).toBe(true);
+        expect(world.boss.fullDismantled, `${weaponId} seed ${seed}`).toBe(true);
+        expect(world.boss.destroyedHardpoints, `${weaponId} seed ${seed}`).toBe(4);
+        expect(result.clearTicks, `${weaponId} seed ${seed}`).toBeLessThanOrEqual(MASTERED_CLEAR_MAX_TICKS);
+        expect(result.clearTicks, `${weaponId} seed ${seed}`).toBeLessThan(runBaselineBot(seed, weaponId).clearTicks);
+        expect(world.economy.bankedRewards.newBlueprints, `${weaponId} seed ${seed}`).toContain('bp_mod_shield_graze_siphon');
+        expect(world.players[0].stats.bombsUsed, `${weaponId} seed ${seed}`).toBe(1);
+        expect(world.players[0].stats.deaths, `${weaponId} seed ${seed}`).toBe(0);
+        expect(world.players[0].lives, `${weaponId} seed ${seed}`).toBe(3);
+        expect(world.players[0].loadout.airframeId, `${weaponId} seed ${seed}`).toBe('chassis_balanced');
+        expect(world.players[0].loadout.maxShieldCharges, `${weaponId} seed ${seed}`).toBe(1);
+        expect(world.players[0].loadout.weaponMasteryBps, `${weaponId} seed ${seed}`).toBe(0);
+        expectRegularCheckpoints(result);
 
-      // All three Red Blimps -> Lv 2 before Boss Colossus spawns.
-      const driver = new Sector1BotDriver('mastered', seed);
-      while (!driver.world.boss.active && (driver.world.phase === 'Playing' || driver.world.phase === 'RetrofitOffer')) {
-        if (!driver.resolveOffer()) driver.step();
+        // Guaranteed stage Red Blimps -> Lv 4 before Boss Colossus spawns.
+        const driver = new Sector1BotDriver('mastered', seed, weaponId);
+        while (!driver.world.boss.active && (driver.world.phase === 'Playing' || driver.world.phase === 'RetrofitOffer')) {
+          if (!driver.resolveOffer()) driver.step();
+        }
+        expect(driver.world.boss.active, `${weaponId} seed ${seed}`).toBe(true);
+        expect(driver.world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBe(4);
+        expect(driver.world.players[0].pProgress, `${weaponId} seed ${seed}`).toBe(0);
       }
-      expect(driver.world.boss.active, `seed ${seed}`).toBe(true);
-      expect(driver.world.players[0].weaponLevel, `seed ${seed}`).toBe(2);
-      expect(driver.world.players[0].pProgress, `seed ${seed}`).toBe(0);
+    }
+  });
+
+  it('low-hold human parity bot (y >= 280 px) survives and stays within +-25% kill-rate parity across all 3 weapons', () => {
+    for (const seed of TIMING_GATE_SEEDS) {
+      const stageKillRates: number[] = [];
+      for (const weaponId of WEAPON_TRINITY) {
+        const driver = new Sector1BotDriver('lowHold', seed, weaponId);
+        let minSeenY = Number.MAX_SAFE_INTEGER;
+        let stageKills = 0;
+        let stageTicks = 0;
+        while (driver.world.phase === 'Playing' || driver.world.phase === 'RetrofitOffer') {
+          if (!driver.resolveOffer()) {
+            driver.step();
+            if (driver.world.players[0].y < minSeenY) minSeenY = driver.world.players[0].y;
+            if (stageTicks === 0 && driver.world.boss.active) {
+              stageTicks = driver.world.tick;
+              stageKills = driver.world.players[0].stats.kills;
+            }
+          }
+          if (driver.world.tick >= 20_000) break;
+        }
+        const world = driver.world;
+        const stageRate = stageKills / Math.max(1, stageTicks);
+        stageKillRates.push(stageRate);
+        expect(minSeenY, `${weaponId} seed ${seed} low-hold floor`).toBeGreaterThanOrEqual(LOW_HOLD_MIN_Y_FX);
+        expect(world.phase, `${weaponId} seed ${seed}`).toBe('Victory');
+        expect(world.boss.defeated, `${weaponId} seed ${seed}`).toBe(true);
+        expect(world.players[0].lives, `${weaponId} seed ${seed}`).toBeGreaterThan(0);
+      }
+      const sorted = [...stageKillRates].sort((a, b) => a - b);
+      const median = sorted[1]!;
+      for (let i = 0; i < WEAPON_TRINITY.length; i++) {
+        const delta = Math.abs(stageKillRates[i]! - median) / median;
+        expect(delta, `lowHold stage kill-rate parity ${WEAPON_TRINITY[i]} seed ${seed}`).toBeLessThanOrEqual(0.25);
+      }
     }
   });
 });

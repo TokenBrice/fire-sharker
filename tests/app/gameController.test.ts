@@ -284,4 +284,64 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(snap.save.salvage).toBe(100);
     expect(await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH)).toBeNull();
   });
+
+  it('v0.2: DebriefSummarySnapshot populates kills, grazes, maxMedalChainBps, peakWeaponLevel, and retrofitsTaken', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 77 });
+    const world = dbg.getWorldState()!;
+    const internal = c as unknown as { stepWorldOnce(w: typeof world, p1: number, p2: number): void };
+
+    // Simulate combat progress: weapon level climb (1 -> 3 -> drop to 2), medal chain peak, kills, grazes, retrofit.
+    world.players[0].weaponLevel = 3;
+    world.economy.medalChainBps = 7_500;
+    world.players[0].stats.kills = 14;
+    world.players[0].stats.grazes = 9;
+    world.players[0].retrofits.push('rf_spread_choke');
+    internal.stepWorldOnce(world, 0, 0);
+
+    // Drop current weapon level and medal chain before settlement — peak accumulators must survive!
+    world.players[0].weaponLevel = 2;
+    world.economy.medalChainBps = 2_500;
+    await dbg.forceSettleSector1ForTest({ fullDismantle: true });
+
+    const snap = dbg.getSnapshot();
+    expect(snap.debrief?.outcome).toBe('victory');
+    expect(snap.debrief?.kills).toBe(14);
+    expect(snap.debrief?.grazes).toBe(9);
+    expect(snap.debrief?.maxMedalChainBps).toBe(7_500);
+    expect(snap.debrief?.peakWeaponLevel).toBe(3);
+    expect(snap.debrief?.retrofitsTaken).toEqual(['rf_spread_choke']);
+    // Victory with full dismantle also auto-unlocks Valkyrie + Phantom on the durable save!
+    expect(snap.save.unlockedAirframes).toContain('chassis_interceptor');
+    expect(snap.save.unlockedAirframes).toContain('chassis_phantom');
+  });
+
+  it('v0.2: unlockAirframe crafts locked chassis via Salvage/Fragments and openHangar propagates hangarFocusTarget', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+
+    // Fresh save cannot unlock Ironclad (350 Salvage).
+    expect(c.unlockAirframe('chassis_gunship')).toBe(false);
+    expect(dbg.getSnapshot().save.unlockedAirframes).toEqual(['chassis_balanced']);
+
+    // Victory with full dismantle pays 380 Salvage + unlocks Valkyrie & Phantom automatically.
+    dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 78 });
+    await dbg.forceSettleSector1ForTest({ fullDismantle: true });
+    expect(dbg.getSnapshot().save.salvage).toBe(380);
+
+    // Open Hangar with a deep link target and craft Ironclad (350 Salvage).
+    c.openHangar({ tab: 'loadout', focusId: 'chassis_gunship' });
+    expect(dbg.getSnapshot().screen).toBe('hangar');
+    expect(dbg.getSnapshot().hangarFocusTarget).toEqual({ tab: 'loadout', focusId: 'chassis_gunship' });
+
+    expect(c.unlockAirframe('chassis_gunship')).toBe(true);
+    expect(dbg.getSnapshot().save.salvage).toBe(30);
+    expect(dbg.getSnapshot().save.unlockedAirframes).toContain('chassis_gunship');
+    expect(c.unlockAirframe('chassis_gunship')).toBe(false); // idempotent
+
+    // Returning to title clears hangarFocusTarget.
+    c.openTitle();
+    expect(dbg.getSnapshot().hangarFocusTarget).toBeNull();
+  });
 });

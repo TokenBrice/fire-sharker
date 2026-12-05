@@ -40,7 +40,7 @@ import { applyRetrofitCommand, resolvePlayerLoadout } from '@sim/systems/progres
 /* Public contract                                                     */
 /* ------------------------------------------------------------------ */
 
-export type Sector1BotStyle = 'baseline' | 'mastered';
+export type Sector1BotStyle = 'baseline' | 'mastered' | 'lowHold';
 
 export const SECTOR1_ID: SectorId = 'sec_1_emerald_foothills';
 export const GOLDEN_REPLAY_SEED = 20260101;
@@ -213,7 +213,9 @@ export class Sector1BotDriver {
 
 /** The bot policy as a pure function of world state: same world, same mask, no hidden state. */
 export function sector1BotInput(style: Sector1BotStyle, world: WorldState): number {
-  return style === 'baseline' ? baselineInput(world) : masteredInput(world);
+  if (style === 'baseline') return baselineInput(world);
+  if (style === 'lowHold') return lowHoldInput(world);
+  return masteredInput(world);
 }
 
 export function runBaselineBot(seed: number, weaponId: WeaponId = 'wpn_spread'): Sector1BotResult {
@@ -222,6 +224,10 @@ export function runBaselineBot(seed: number, weaponId: WeaponId = 'wpn_spread'):
 
 export function runMasteredBot(seed: number, weaponId: WeaponId = 'wpn_spread'): Sector1BotResult {
   return new Sector1BotDriver('mastered', seed, weaponId).run();
+}
+
+export function runLowHoldBot(seed: number, weaponId: WeaponId = 'wpn_spread'): Sector1BotResult {
+  return new Sector1BotDriver('lowHold', seed, weaponId).run();
 }
 
 /** Compact golden Sector 1 clear (mastered bot) for cross-engine `finalStateHash` parity checks. */
@@ -234,6 +240,15 @@ export function generateGoldenReplayJson(seed: number = GOLDEN_REPLAY_SEED): str
 /* ------------------------------------------------------------------ */
 
 const SHOT_SPEED_FX = 2048;
+
+function weaponShotSpeedFx(p: PlayerState): number {
+  const weaponId =
+    p.activeWeaponSlot === 0
+      ? p.loadout.primaryWeaponId
+      : (p.loadout.secondaryWeaponId ?? p.loadout.primaryWeaponId);
+  const tier = CONTENT_REGISTRY.weapons[weaponId].tiers[p.weaponLevel - 1];
+  return tier?.emitters[0]?.speedFx ?? SHOT_SPEED_FX;
+}
 const AIM_DEADZONE_FX = 640;
 /** Boss standpoints need sub-tick alignment so the inner pellet pair lands too. */
 const BOSS_AIM_DEADZONE_FX = 320;
@@ -299,7 +314,7 @@ function canBomb(p: PlayerState): boolean {
   return p.bombs > 0 && !p.bombHolding && p.status === 'Alive';
 }
 
-function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number): Danger {
+function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, minYFx: number = PLAYER_MIN_Y_FX): Danger {
   // Flat obstacle rows: x, y, vx, vy, combined hit radius.
   const obs: number[] = [];
   for (const b of world.pools.enemyBullets) {
@@ -334,7 +349,7 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number):
     let softSq = Number.MAX_SAFE_INTEGER;
     for (let t = 1; t <= EVADE_HORIZON_TICKS; t++) {
       const px = clampInt(p.x + vx * t, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
-      const py = clampInt(p.y + vy * t, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
+      const py = clampInt(p.y + vy * t, minYFx, PLAYER_MAX_Y_FX);
       for (let i = 0; i < obs.length; i += 5) {
         const r = at(obs, i + 4);
         const bx = at(obs, i) + at(obs, i + 2) * t - px;
@@ -444,7 +459,8 @@ const HOVER_TICKS = 240;
 
 /** Where `e` will be when a shot fired now reaches it. */
 function predictX(p: PlayerState, e: EnemySlot): number {
-  const travel = clampInt(divTrunc(p.y - e.y, SHOT_SPEED_FX), 0, 60);
+  const shotSpeed = maxInt(1, weaponShotSpeedFx(p));
+  const travel = clampInt(divTrunc(p.y - e.y, shotSpeed), 0, 60);
   switch (e.path) {
     case 'sine':
       return e.spawnX + fxMul(fxSin(((e.ageTicks + travel) * 8) & 1023), SINE_AMPLITUDE_FX);
@@ -472,11 +488,12 @@ const BASELINE_AIR_STANDOFF_FX = 9_500;
 /** Sits well below the Colossus: outside the point-blank hazard, inner pellets still land. */
 const BASELINE_BOSS_STANDOFF_FX = 14_000;
 /**
- * Burst fire: the trigger is held 6 of every 19 ticks, which is one volley per burst
- * (the spread cooldown is 6t), i.e. a modest ~32% trigger uptime.
+ * Burst fire: the trigger is held 30 of every 95 ticks (~31.6% uptime).
+ * Because 30 is the LCM of all weapon cooldowns (3t Beam, 5t Flame/Lv4 Spread, 6t Spread),
+ * every weapon fires an exact integer number of volleys per burst with zero cadence skew.
  */
-const BASELINE_FIRE_PERIOD_TICKS = 19;
-const BASELINE_FIRE_ON_TICKS = 6;
+const BASELINE_FIRE_PERIOD_TICKS = 95;
+const BASELINE_FIRE_ON_TICKS = 30;
 const BASELINE_WEAVE_AMPLITUDE_FX = 1_536;
 const BASELINE_PICKUP_REACH_FX = 36_000;
 const BASELINE_PICKUP_MIN_Y_FX = 10_000;
@@ -572,28 +589,29 @@ function masteredBossTarget(world: WorldState, p: PlayerState): EnemySlot | null
  * Where to stand for `part`: front row 3-pellet range, rear row outward sidestep, core
  * straight below. Aim x leads the boss patrol by the shot's travel time.
  */
-function masteredBossStandpoint(world: WorldState, part: EnemySlot): readonly [number, number] {
+function masteredBossStandpoint(world: WorldState, p: PlayerState, part: EnemySlot): readonly [number, number] {
   const boss = world.boss;
+  const shotSpeed = maxInt(1, weaponShotSpeedFx(p));
   if (part.uid === boss.coreUid) {
-    const travel = divTrunc(MASTERED_CORE_STANDOFF_FX, SHOT_SPEED_FX);
+    const travel = divTrunc(MASTERED_CORE_STANDOFF_FX, shotSpeed);
     return [part.x + boss.vx * travel, part.y + MASTERED_CORE_STANDOFF_FX];
   }
   if (part.y < boss.y) {
     const outward = part.x >= boss.x ? 1 : -1;
-    const travel = divTrunc(MASTERED_REAR_STANDOFF_FX, SHOT_SPEED_FX);
+    const travel = divTrunc(MASTERED_REAR_STANDOFF_FX, shotSpeed);
     return [part.x + boss.vx * travel + outward * MASTERED_REAR_OUTWARD_OFFSET_FX, part.y + MASTERED_REAR_STANDOFF_FX];
   }
-  const travel = divTrunc(MASTERED_FRONT_STANDOFF_FX, SHOT_SPEED_FX);
+  const travel = divTrunc(MASTERED_FRONT_STANDOFF_FX, shotSpeed);
   return [part.x + boss.vx * travel, part.y + MASTERED_FRONT_STANDOFF_FX];
 }
 
 /**
- * One deliberate Smart Bomb once two turrets remain: the 600 HP budget lands on the first
- * living turret, leaving it at <= 30k HP, so the same rule cannot fire a second time.
+ * One deliberate Smart Bomb once two turrets remain: gated on `bombsUsed === 0` so higher
+ * turret HP never triggers a second bomb.
  */
-function bossBombReady(world: WorldState): boolean {
+function bossBombReady(world: WorldState, p: PlayerState): boolean {
   const boss = world.boss;
-  if (!bossActive(world) || boss.entryRemainingTicks > 0) return false;
+  if (p.stats.bombsUsed > 0 || !bossActive(world) || boss.entryRemainingTicks > 0) return false;
   let alive = 0;
   let minHp = Number.MAX_SAFE_INTEGER;
   for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
@@ -602,7 +620,7 @@ function bossBombReady(world: WorldState): boolean {
     alive += 1;
     minHp = minInt(minHp, slot.hpSub);
   }
-  return alive === 2 && minHp > BOMB_BOSS_DAMAGE_CAP_SUB / 2;
+  return alive === 2 && minHp > divTrunc(BOMB_BOSS_DAMAGE_CAP_SUB, 2);
 }
 
 /**
@@ -633,9 +651,10 @@ function masteredStageObjective(world: WorldState, p: PlayerState): StageObjecti
       best = objective;
     }
   };
+  const shotSpeed = maxInt(1, weaponShotSpeedFx(p));
   for (const e of world.pools.enemies) {
     if (!enemyOnField(e) || e.bossPartId !== null || e.layer !== 'air') continue;
-    const cost = divTrunc(absInt(e.x - p.x), speed) + divTrunc(absInt(p.y - e.y), SHOT_SPEED_FX) + divTrunc(e.hpSub * TICK_HZ, MASTERED_STAGE_DPS_SUB);
+    const cost = divTrunc(absInt(e.x - p.x), speed) + divTrunc(absInt(p.y - e.y), shotSpeed) + divTrunc(e.hpSub * TICK_HZ, MASTERED_STAGE_DPS_SUB);
     consider({ enemy: e }, cost, ticksLeft(p, e), e.guaranteedDrop !== null);
   }
   for (const pk of world.pools.pickups) {
@@ -660,7 +679,7 @@ function masteredAim(world: WorldState, p: PlayerState): number {
   if (bossActive(world)) {
     const part = masteredBossTarget(world, p);
     if (part === null) return 0;
-    const [tx, ty] = masteredBossStandpoint(world, part);
+    const [tx, ty] = masteredBossStandpoint(world, p, part);
     return moveTo(p, tx, ty, BOSS_AIM_DEADZONE_FX);
   }
   const objective = masteredStageObjective(world, p);
@@ -693,7 +712,46 @@ function masteredInput(world: WorldState): number {
   const mask = INPUT_BIT.FIRE;
   const desired = masteredAim(world, p);
   const danger = evaluateDanger(world, p, desired);
-  if (canBomb(p) && (danger.doomed || bossBombReady(world))) return INPUT_BIT.BOMB;
+  if (canBomb(p) && (danger.doomed || bossBombReady(world, p))) return INPUT_BIT.BOMB;
   if (danger.needEvade) return mask | danger.dirMask;
   return mask | desired;
+}
+
+/* ------------------------------------------------------------------ */
+/* Low-hold human parity bot: stays at y >= 280 px, never closes <150px */
+/* ------------------------------------------------------------------ */
+
+/** 280 px floor: models a typical arcade player holding near the bottom of the playfield. */
+export const LOW_HOLD_MIN_Y_FX = 280 * 256;
+const LOW_HOLD_TARGET_Y_FX = 296 * 256;
+const LOW_HOLD_MIN_STANDOFF_FX = 150 * 256;
+
+function lowHoldAim(world: WorldState, p: PlayerState): number {
+  const boss = bossActive(world);
+  if (!boss) {
+    const pk = catchablePickup(world, p);
+    if (pk !== null && pk.y >= LOW_HOLD_MIN_Y_FX - 6_144) {
+      return moveTo(p, pk.x, maxInt(LOW_HOLD_MIN_Y_FX, pickupIntercept(pk, LOW_HOLD_MIN_Y_FX)));
+    }
+  }
+  const target = boss
+    ? (nearestBossPartByX(world, p, (e) => isHardpoint(e, world)) ?? nearestBossPartByX(world, p, isBossPart))
+    : (dropCarrierOnField(world, p) ?? nearestEnemy(world, p, enemyOnField));
+  const aimX = target === null ? divTrunc(PLAYFIELD_W_FX, 2) : predictX(p, target);
+  const minY = target === null ? LOW_HOLD_MIN_Y_FX : maxInt(LOW_HOLD_MIN_Y_FX, target.y + LOW_HOLD_MIN_STANDOFF_FX);
+  const holdY = clampInt(maxInt(LOW_HOLD_TARGET_Y_FX, minY), LOW_HOLD_MIN_Y_FX, PLAYER_MAX_Y_FX);
+  return moveTo(p, aimX, holdY, boss ? BOSS_AIM_DEADZONE_FX : AIM_DEADZONE_FX);
+}
+
+function lowHoldInput(world: WorldState): number {
+  const p = world.players[0];
+  if (p.status === 'PendingDeathbomb') return p.bombs > 0 ? INPUT_BIT.BOMB : 0;
+  if (p.status !== 'Alive') return 0;
+  const desired = lowHoldAim(world, p);
+  const danger = evaluateDanger(world, p, desired, LOW_HOLD_MIN_Y_FX);
+  if (danger.doomed && canBomb(p)) return INPUT_BIT.BOMB;
+  let dir = danger.needEvade ? danger.dirMask : desired;
+  // Never push upward across the 280 px floor.
+  if (p.y <= LOW_HOLD_MIN_Y_FX + p.loadout.moveSpeedFx) dir &= ~INPUT_BIT.UP;
+  return INPUT_BIT.FIRE | dir;
 }

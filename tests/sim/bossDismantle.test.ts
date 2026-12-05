@@ -36,7 +36,9 @@ import { bankCurrentSectorRewards } from '@sim/systems/economy';
 /* ------------------------------------------------------------------ */
 
 const BOSS_ID = 'boss_s1_colossus' as const;
-const CORE_HP_SUB = 400_000;
+const CORE_HP_SUB = 560_000;
+const TURRET_HP_SUB = 130_000;
+const SOLO_TOTAL_HP_SUB = CORE_HP_SUB + 4 * TURRET_HP_SUB;
 const FIRST_CLEAR_BP = 'bp_mod_shield_graze_siphon' as const;
 
 const BASE_LOADOUT: ResolvedPilotLoadout = {
@@ -148,6 +150,8 @@ function shootCore(world: WorldState, damageSub: number, evolutionId: EvolutionI
   s.weaponLevel = 1;
   s.x = core.x;
   s.y = core.y;
+  s.prevX = core.x;
+  s.prevY = core.y;
   s.originX = core.x;
   s.originY = core.y;
   s.radiusFx = 256;
@@ -170,26 +174,26 @@ function detonateBomb(world: WorldState): void {
 /* ------------------------------------------------------------------ */
 
 describe('boss HP reconciliation', () => {
-  it('solo Colossus is 400_000 core + 4 x 90_000 turrets = 760_000 SubHp (7,600 HP)', () => {
+  it('solo Colossus is 560_000 core + 4 x 130_000 turrets = 1_080_000 SubHp (10,800 HP)', () => {
     const world = spawnBossWorld('solo');
     expect(coreSlot(world).maxHpSub).toBe(CORE_HP_SUB);
     expect(world.boss.coreMaxHpSub).toBe(CORE_HP_SUB);
-    expect(turretSlots(world).map((t) => t.maxHpSub)).toEqual([90_000, 90_000, 90_000, 90_000]);
+    expect(turretSlots(world).map((t) => t.maxHpSub)).toEqual([TURRET_HP_SUB, TURRET_HP_SUB, TURRET_HP_SUB, TURRET_HP_SUB]);
     expect(world.boss.totalHardpoints).toBe(4);
-    expect(totalBossHpSub(world)).toBe(760_000);
-    expect(divTrunc(totalBossHpSub(world), 100)).toBe(7_600);
+    expect(totalBossHpSub(world)).toBe(SOLO_TOTAL_HP_SUB);
+    expect(divTrunc(totalBossHpSub(world), 100)).toBe(10_800);
   });
 
-  it('co-op scales every part by 1.8x to 1_368_000 SubHp (13,680 HP) with identical bullet counts', () => {
+  it('co-op scales every part by 1.8x to 1_944_000 SubHp (19,440 HP) with identical bullet counts', () => {
     const bossDef = CONTENT_REGISTRY.bosses[BOSS_ID];
     expect(bossDef.coopHpScaleBps).toBe(COOP_BOSS_HP_SCALE_BPS);
 
     const coop = spawnBossWorld('coop');
-    expect(coreSlot(coop).maxHpSub).toBe(720_000);
-    expect(coop.boss.coreMaxHpSub).toBe(720_000);
-    expect(turretSlots(coop).map((t) => t.maxHpSub)).toEqual([162_000, 162_000, 162_000, 162_000]);
-    expect(totalBossHpSub(coop)).toBe(1_368_000);
-    expect(divTrunc(totalBossHpSub(coop), 100)).toBe(13_680);
+    expect(coreSlot(coop).maxHpSub).toBe(1_008_000);
+    expect(coop.boss.coreMaxHpSub).toBe(1_008_000);
+    expect(turretSlots(coop).map((t) => t.maxHpSub)).toEqual([234_000, 234_000, 234_000, 234_000]);
+    expect(totalBossHpSub(coop)).toBe(1_944_000);
+    expect(divTrunc(totalBossHpSub(coop), 100)).toBe(19_440);
 
     const profile = (world: WorldState): number[] => {
       const out: number[] = [];
@@ -252,7 +256,7 @@ describe('tick-start core armor', () => {
     expect(dummy.hpSub).toBe(1_000_000);
   });
 
-  it('once all four turrets are destroyed the core takes 100% damage on the next tick', () => {
+  it('once all four turrets are destroyed the core takes 100% damage and boss parts still stop pierce', () => {
     const world = spawnBossWorld('solo');
     const core = coreSlot(world);
     for (const t of turretSlots(world)) t.hpSub = 0;
@@ -273,8 +277,37 @@ describe('tick-start core armor', () => {
     const shot = shootCore(world, 1_000, 'evol_beam_pierce');
     stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
     expect(core.hpSub).toBe(CORE_HP_SUB - 1_000);
-    expect(dummy.hpSub).toBe(999_000);
-    expect(shot.pierceRemaining).toBe(0);
+    // Boss parts always stop pierce so innate pierce cannot double-hit stacked boss turrets.
+    expect(shot.active).toBe(false);
+    expect(dummy.hpSub).toBe(1_000_000);
+  });
+
+  it('innate pierce stops on front boss turrets without double-hitting stacked rear turrets', () => {
+    const world = spawnBossWorld('solo');
+    const turrets = turretSlots(world);
+    const frontLeft = turrets.find((t) => t.bossPartId === 'boss_s1_colossus_turret_fl')!;
+    const rearLeft = turrets.find((t) => t.bossPartId === 'boss_s1_colossus_turret_rl')!;
+    const idx = allocPlayerShot(world);
+    const s = at(world.pools.playerShots, idx);
+    s.pilot = 0;
+    s.weaponId = 'wpn_beam';
+    s.weaponLevel = 4;
+    s.x = frontLeft.x;
+    s.y = rearLeft.y;
+    s.prevX = frontLeft.x;
+    s.prevY = frontLeft.y + 2_048;
+    s.originX = frontLeft.x;
+    s.originY = frontLeft.y + 4_096;
+    s.radiusFx = 1_024;
+    s.damageSub = 1_400;
+    s.pierceRemaining = 2;
+    s.maxAgeTicks = 30;
+    s.rangeFx = 92_160;
+    snapshotBossArmorAtTickStart(world);
+    stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
+    expect(frontLeft.hpSub).toBe(TURRET_HP_SUB - 1_400);
+    expect(rearLeft.hpSub).toBe(TURRET_HP_SUB);
+    expect(s.active).toBe(false);
   });
 });
 
@@ -289,10 +322,10 @@ describe('hardpoints-first bomb budget', () => {
     detonateBomb(world);
 
     const turrets = turretSlots(world);
-    expect(turrets[0]?.hpSub).toBe(90_000 - 60_000);
-    expect(turrets[1]?.hpSub).toBe(90_000);
-    expect(turrets[2]?.hpSub).toBe(90_000);
-    expect(turrets[3]?.hpSub).toBe(90_000);
+    expect(turrets[0]?.hpSub).toBe(TURRET_HP_SUB - 60_000);
+    expect(turrets[1]?.hpSub).toBe(TURRET_HP_SUB);
+    expect(turrets[2]?.hpSub).toBe(TURRET_HP_SUB);
+    expect(turrets[3]?.hpSub).toBe(TURRET_HP_SUB);
     expect(coreSlot(world).hpSub).toBe(CORE_HP_SUB);
     expect(totalBossDamageSub(world)).toBe(60_000);
   });
@@ -583,15 +616,18 @@ describe('boss phase adds', () => {
     expect(first.salvageValue).toBe(corvette.salvageValue);
     expect(first.capacitorValue).toBe(corvette.capacitorValue);
 
-    // 89 more ticks: the wingman is still one tick out (the first spawned on the event tick).
+    // 89 more ticks: the wingman corvette is still one tick out, while the Phase-2 recovery blimp enters at tick 30.
     for (let i = 0; i < 89; i++) stepBossAI(world, CONTENT_REGISTRY);
-    expect(bossAdds(world)).toHaveLength(1);
+    const blimps = bossAdds(world).filter((e) => e.enemyId === 'enemy_red_blimp');
+    expect(blimps).toHaveLength(1);
+    expect(blimps[0]!.guaranteedDrop).toBe('power');
+    expect(bossAdds(world).filter((e) => e.enemyId === 'enemy_missile_corvette')).toHaveLength(1);
     stepBossAI(world, CONTENT_REGISTRY);
-    const adds = bossAdds(world);
-    expect(adds).toHaveLength(2);
-    const second = adds.find((e) => e !== first)!;
+    const corvettes = bossAdds(world).filter((e) => e.enemyId === 'enemy_missile_corvette');
+    expect(corvettes).toHaveLength(2);
+    const second = corvettes.find((e) => e !== first)!;
     expect(second.x).not.toBe(first.x);
-    expect(boss.spawnCursor).toBe(2);
+    expect(boss.spawnCursor).toBe(3);
     expect(boss.phaseAddsPaid).toBe(false);
 
     for (let i = 0; i < 20; i++) stepMotionAndEnemyAI(world, CONTENT_REGISTRY);

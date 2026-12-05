@@ -15,6 +15,7 @@ import {
   CAPACITOR_GRAZE_BASE,
   CAPACITOR_LOCKOUT_TICKS,
   DEATHBOMB_WINDOW_TICKS,
+  MAX_WEAPON_LEVEL,
   MIN_CHARGE_RECHARGE_TICKS,
   PLAYER_GRAZE_R_FX,
   PLAYER_HITBOX_R_FX,
@@ -51,6 +52,9 @@ import { allocHazard, allocPlayerShot, freeSlot, type EnemySlot, type PlayerShot
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { addBombFragments, creditCapacitor } from './capacitor';
 import {
+  LEVEL_UP_HITSTOP_TICKS,
+  MAX_LEVEL_HITSTOP_TICKS,
+  POWER_SURPLUS_SCORE,
   addFragmentProgress,
   addSalvage,
   addScaledSalvage,
@@ -194,6 +198,8 @@ function spawnBombShrapnel(
     shard.weaponLevel = p.weaponLevel;
     shard.x = p.x;
     shard.y = blastY;
+    shard.prevX = p.x;
+    shard.prevY = blastY;
     shard.originX = p.x;
     shard.originY = blastY;
     shard.vx = fxMul(fxCos(angle), BOMB_SHRAPNEL_SPEED_FX);
@@ -292,8 +298,17 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState): void {
     if (powerRetention) {
       p.powerRetentionUsedThisAct = true;
     } else {
+      const oldLevel = p.weaponLevel;
       p.weaponLevel = maxInt(1, p.weaponLevel - 1) as 1 | 2 | 3 | 4;
       p.pProgress = 0;
+      if (p.weaponLevel < oldLevel) {
+        const down = pushEvent(world.events, 'weapon_level_down', world.tick, p.pilot);
+        if (down !== null) {
+          down.xFx = p.x;
+          down.yFx = p.y;
+          down.value = p.weaponLevel;
+        }
+      }
     }
     p.status = 'Alive';
     p.iFrames = RESPAWN_IFRAMES_TICKS;
@@ -312,6 +327,7 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState): void {
   beacon.preDeathLevel = p.weaponLevel;
   beacon.preDeathPProgress = p.pProgress;
   beacon.interveningPIcons = 0;
+  beacon.interveningPaidPIcons = 0;
   emitAt(world, 'rescue_beacon_spawned', p);
 }
 
@@ -412,6 +428,7 @@ function stepRescueBeacons(world: WorldState): void {
     p.iFrames = RESPAWN_IFRAMES_TICKS;
     p.shieldCharges = 0;
     const powerRetention = (p.loadout.flags & LOADOUT_FLAG.POWER_RETENTION) !== 0 && !p.powerRetentionUsedThisAct;
+    const preDeathLevel = beacon.preDeathLevel;
     if (beacon.touchedByPartner || powerRetention) {
       if (!beacon.touchedByPartner && powerRetention) p.powerRetentionUsedThisAct = true;
       p.weaponLevel = beacon.preDeathLevel;
@@ -421,10 +438,72 @@ function stepRescueBeacons(world: WorldState): void {
       p.weaponLevel = maxInt(1, beacon.preDeathLevel - 1) as 1 | 2 | 3 | 4;
       p.pProgress = 0;
     }
-    while (beacon.interveningPIcons > 0) {
-      beacon.interveningPIcons -= 1;
-      // A banked icon that lands on an already-max tier pays the Squadron surplus once, here.
-      if (applyPowerIconToPilot(p)) awardPowerSurplus(world);
+    const startLevel = p.weaponLevel;
+    const totalIcons = beacon.interveningPIcons;
+    const paidIcons = minInt(totalIcons, beacon.interveningPaidPIcons);
+    const unpaidIcons = totalIcons - paidIcons;
+    beacon.interveningPIcons = 0;
+    beacon.interveningPaidPIcons = 0;
+    let replayedSubstep = false;
+    let unpaidSurplusCount = 0;
+    // Paid icons already triggered Squadron surplus at pickup time: allow tier recovery, never pay twice.
+    for (let k = 0; k < paidIcons; k++) {
+      const outcome = applyPowerIconToPilot(p);
+      if (outcome === 'substep') replayedSubstep = true;
+    }
+    for (let k = 0; k < unpaidIcons; k++) {
+      const outcome = applyPowerIconToPilot(p);
+      if (outcome === 'surplus') unpaidSurplusCount += 1;
+      else if (outcome === 'substep') replayedSubstep = true;
+    }
+    for (let k = 0; k < unpaidSurplusCount; k++) awardPowerSurplus(world);
+
+    const activeWeapon =
+      p.activeWeaponSlot === 0
+        ? p.loadout.primaryWeaponId
+        : (p.loadout.secondaryWeaponId ?? p.loadout.primaryWeaponId);
+    if (p.weaponLevel < preDeathLevel) {
+      const down = pushEvent(world.events, 'weapon_level_down', world.tick, p.pilot);
+      if (down !== null) {
+        down.xFx = p.x;
+        down.yFx = p.y;
+        down.value = p.weaponLevel;
+      }
+    }
+    if (p.weaponLevel > startLevel) {
+      const up = pushEvent(world.events, 'weapon_level_up', world.tick, p.pilot);
+      if (up !== null) {
+        up.xFx = p.x;
+        up.yFx = p.y;
+        up.weapon = activeWeapon;
+        up.chain = startLevel;
+        up.value = p.weaponLevel;
+        up.kind = p.weaponLevel === MAX_WEAPON_LEVEL ? 'max' : 'level';
+      }
+      world.hitStopTicks = maxInt(
+        world.hitStopTicks,
+        p.weaponLevel === MAX_WEAPON_LEVEL ? MAX_LEVEL_HITSTOP_TICKS : LEVEL_UP_HITSTOP_TICKS,
+      );
+    } else if (unpaidSurplusCount > 0) {
+      const pk = pushEvent(world.events, 'power_pickup', world.tick, p.pilot);
+      if (pk !== null) {
+        pk.xFx = p.x;
+        pk.yFx = p.y;
+        pk.weapon = activeWeapon;
+        pk.chain = p.pProgress;
+        pk.value = POWER_SURPLUS_SCORE;
+        pk.kind = 'surplus';
+      }
+    } else if (replayedSubstep) {
+      const pk = pushEvent(world.events, 'power_pickup', world.tick, p.pilot);
+      if (pk !== null) {
+        pk.xFx = p.x;
+        pk.yFx = p.y;
+        pk.weapon = activeWeapon;
+        pk.chain = p.pProgress;
+        pk.value = p.weaponLevel;
+        pk.kind = 'substep';
+      }
     }
     emitAt(world, 'player_respawn', p);
   }
@@ -576,6 +655,17 @@ function spendPierce(s: PlayerShotSlot): boolean {
   return false;
 }
 
+/** Plain-integer AABB pre-check before BigInt swept segment-circle intersection. */
+function shotHitsCircle(s: PlayerShotSlot, cx: number, cy: number, radiusFx: number): boolean {
+  const r = s.radiusFx + radiusFx;
+  const minX = s.prevX < s.x ? s.prevX : s.x;
+  const maxX = s.prevX > s.x ? s.prevX : s.x;
+  const minY = s.prevY < s.y ? s.prevY : s.y;
+  const maxY = s.prevY > s.y ? s.prevY : s.y;
+  if (cx + r < minX || cx - r > maxX || cy + r < minY || cy - r > maxY) return false;
+  return fxSegmentHitsCircle(s.prevX, s.prevY, s.x, s.y, cx, cy, r);
+}
+
 function stepOrdnanceIntercepts(world: WorldState): void {
   const bullets = world.pools.enemyBullets;
   for (const s of world.pools.playerShots) {
@@ -583,7 +673,7 @@ function stepOrdnanceIntercepts(world: WorldState): void {
     for (let i = 0; i < bullets.length; i++) {
       const b = at(bullets, i);
       if (!b.active || b.ordnanceKind === 'none' || s.hitUids.includes(b.uid)) continue;
-      if (!fxWithinRadius(s.x, s.y, b.x, b.y, s.radiusFx + b.radiusFx)) continue;
+      if (!shotHitsCircle(s, b.x, b.y, b.radiusFx)) continue;
       b.hpSub -= s.damageSub;
       s.hitUids.push(b.uid);
       if (b.hpSub <= 0) {
@@ -657,6 +747,8 @@ function spawnFlakShrapnel(
     shard.weaponLevel = s.weaponLevel;
     shard.x = s.x;
     shard.y = s.y;
+    shard.prevX = s.x;
+    shard.prevY = s.y;
     shard.originX = s.x;
     shard.originY = s.y;
     shard.vx = fxMul(fxCos(ANGLE_UP + offset), speedFx);
@@ -718,7 +810,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
       const e = at(enemies, i);
       if (!e.active || e.hpSub <= 0 || s.hitUids.includes(e.uid)) continue;
       if (s.isBombShrapnel && e.bossPartId !== null) continue;
-      if (!fxWithinRadius(s.x, s.y, e.x, e.y, s.radiusFx + e.radiusFx)) continue;
+      if (!shotHitsCircle(s, e.x, e.y, e.radiusFx)) continue;
 
       let dmg = s.isWingman ? s.damageSub : applyFalloff(s.damageSub, s, registry);
       let armored = false;
@@ -732,6 +824,8 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
         const effectiveArmor = maxInt(0, e.armorBps - (shooter.retrofits.includes('rf_armor_breaker') ? ARMOR_BREAKER_BPS : 0));
         dmg = scaleBps(dmg, BPS_ONE - effectiveArmor);
       }
+      // Stop pierce on any boss part so innate pierce shreds waves without double-hitting stacked turrets.
+      if (e.bossPartId !== null) s.pierceRemaining = 0;
 
       e.hpSub -= dmg;
       if (e.hpSub <= 0) shooter.stats.kills += 1;
@@ -740,8 +834,9 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
       if (hit !== null) {
         hit.armored = armored;
         hit.weapon = weaponDef.id;
-        hit.xFx = e.x;
-        hit.yFx = e.y;
+        hit.xFx = s.x;
+        hit.yFx = s.y;
+        hit.chain = s.weaponLevel;
         hit.value = e.uid;
       }
 

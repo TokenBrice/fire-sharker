@@ -754,3 +754,46 @@ describe('createStorageAdapter', () => {
     expect(memory.durabilityWarning).toContain('private browsing');
   });
 });
+
+describe('v0.2 airframe auto-unlocks on settlement, checkpoint, and v0.1 migration', () => {
+  it('migrateSquadronSave retroactively unlocks Valkyrie and Phantom from durable v0.1 history', () => {
+    const v01Save = migrateSquadronSave({
+      schemaVersion: 1,
+      unlockedAirframes: ['chassis_balanced'],
+      clearedBossIds: ['boss_s1_colossus'],
+      stats: { totalFullDismantles: 1 },
+    });
+    expect(v01Save?.unlockedAirframes).toContain('chassis_balanced');
+    expect(v01Save?.unlockedAirframes).toContain('chassis_interceptor');
+    expect(v01Save?.unlockedAirframes).toContain('chassis_phantom');
+  });
+
+  it('IndexedDB commitSectorCheckpoint and commitSortieSettlement persist earned airframe auto-unlocks', async () => {
+    const storage = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
+    // Checkpoint with boss_s1_colossus cleared unlocks Valkyrie durably.
+    const afterCp = await storage.commitSectorCheckpoint({
+      kind: 'checkpoint',
+      checkpoint: checkpoint('r-valk', 1, rewards(100, 20, { clearedBossIds: ['boss_s1_colossus'] })),
+      squadron: createDefaultSquadronSave(),
+    });
+    expect(afterCp.unlockedAirframes).toContain('chassis_interceptor');
+    expect(afterCp.unlockedAirframes).not.toContain('chassis_phantom');
+
+    // Settlement with totalFullDismantles >= 1 unlocks Phantom durably.
+    const withDismantle = {
+      ...afterCp,
+      stats: { ...afterCp.stats, totalFullDismantles: 1 },
+    };
+    const settled = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r-valk',
+      rewards: rewards(180, 40, { clearedBossIds: ['boss_s1_colossus'] }),
+      squadron: withDismantle,
+      deleteCheckpointRunId: 'r-valk',
+      outcome: 'victory',
+    });
+    expect(settled.unlockedAirframes).toContain('chassis_interceptor');
+    expect(settled.unlockedAirframes).toContain('chassis_phantom');
+    expect((await storage.loadSquadron())?.unlockedAirframes).toEqual(settled.unlockedAirframes);
+  });
+});

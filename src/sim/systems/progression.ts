@@ -2,10 +2,12 @@
  * Progression: persistent-loadout resolution (airframe + modules + evolutions → immutable
  * sim snapshot), power-budget accounting, in-run Retrofit offers, and pure Hangar crafting.
  */
+import { AIRFRAME_UNLOCK_RULES, applyAirframeAutoUnlocks } from '@content/airframes';
 import { SLICE_UNLOCK_SECONDARY, V01B_PLAYABLE_EVOLUTIONS, V01B_PLAYABLE_MODULES } from '@content/modules';
 import type { BankedRunRewards, EquippedModuleSlot, PilotLoadout, RetrofitCommand, RunMode, SquadronSaveV1 } from '@content/saveTypes';
 import {
   LOADOUT_FLAG,
+  type AirframeId,
   type BlueprintId,
   type ContentRegistry,
   type EvolutionId,
@@ -397,6 +399,23 @@ export function unlockBlueprintWithFragments(
   };
 }
 
+/**
+ * Pure Hangar airframe unlock using `AIRFRAME_UNLOCK_RULES` (deducting `salvageCost`
+ * and/or `fragmentCost` when locked and affordable).
+ */
+export function unlockAirframe(save: SquadronSaveV1, airframeId: AirframeId): SquadronSaveV1 | null {
+  if (save.unlockedAirframes.includes(airframeId)) return null;
+  const rule = AIRFRAME_UNLOCK_RULES[airframeId];
+  if (rule.kind === 'starter' || (rule.salvageCost <= 0 && rule.fragmentCost <= 0)) return null;
+  if (save.salvage < rule.salvageCost || save.blueprintFragments < rule.fragmentCost) return null;
+  return {
+    ...save,
+    salvage: save.salvage - rule.salvageCost,
+    blueprintFragments: save.blueprintFragments - rule.fragmentCost,
+    unlockedAirframes: [...save.unlockedAirframes, airframeId],
+  };
+}
+
 /** Credits banked run rewards and sortie stats; `updatedAtIso` is left for the platform layer to stamp. */
 export function applyDebriefPayout(
   save: SquadronSaveV1,
@@ -416,7 +435,7 @@ export function applyDebriefPayout(
         ? statsUpdate.sector1Ticks
         : minInt(prevBestSector1, statsUpdate.sector1Ticks);
   const solo = statsUpdate.mode === 'solo';
-  return {
+  return applyAirframeAutoUnlocks({
     ...save,
     salvage: save.salvage + rewards.salvage,
     squadronXp: save.squadronXp + rewards.squadronXp,
@@ -432,5 +451,5 @@ export function applyDebriefPayout(
       bestSector1Ticks,
       totalFullDismantles: save.stats.totalFullDismantles + (statsUpdate.fullDismantled ? 1 : 0),
     },
-  };
+  });
 }

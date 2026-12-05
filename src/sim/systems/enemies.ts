@@ -57,6 +57,8 @@ function stepPlayerShots(world: WorldState): void {
   for (let i = 0; i < shots.length; i++) {
     const shot = shots[i] as PlayerShotSlot;
     if (!shot.active) continue;
+    shot.prevX = shot.x;
+    shot.prevY = shot.y;
     shot.x += shot.vx;
     shot.y += shot.vy;
     shot.ageTicks += 1;
