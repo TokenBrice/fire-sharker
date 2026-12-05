@@ -1,0 +1,103 @@
+// Fire Sharker v0.1 — canonical content registry and deterministic FNV-1a contentHash.
+//
+// Zero external imports, zero Math.* calls, zero DOM globals.
+import { AIRFRAMES } from './airframes';
+import { BOSSES } from './bosses';
+import { ENEMIES, ORDNANCE } from './enemies';
+import { BLUEPRINTS, MODULES } from './modules';
+import { RETROFITS } from './retrofits';
+import { SECTOR_1 } from './sectors/sector1';
+import { SECTOR_2_FIXTURE } from './sectors/sector2Fixture';
+import type { ContentRegistry, SectorId } from './types';
+import { EVOLUTIONS, WEAPONS } from './weapons';
+
+const FNV_OFFSET_BASIS = 0x811c_9dc5;
+
+function fnvMixByte(h: number, byte: number): number {
+  const x = (h ^ (byte & 0xff)) >>> 0;
+  // Exact 32-bit FNV prime (0x01000193 = 16777619) via shifts/adds (no Math.imul).
+  return (x + ((x << 1) >>> 0) + ((x << 4) >>> 0) + ((x << 7) >>> 0) + ((x << 8) >>> 0) + ((x << 24) >>> 0)) >>> 0;
+}
+
+function fnvMixString(h: number, s: string): number {
+  let out = fnvMixByte(h, 0x53); // 'S' tag
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    out = fnvMixByte(out, c & 0xff);
+    if (c > 0xff) out = fnvMixByte(out, (c >>> 8) & 0xff);
+  }
+  return fnvMixByte(out, 0x00);
+}
+
+function fnvMixInt(h: number, n: number): number {
+  const v = n | 0;
+  let out = fnvMixByte(h, 0x49); // 'I' tag
+  out = fnvMixByte(out, v & 0xff);
+  out = fnvMixByte(out, (v >>> 8) & 0xff);
+  out = fnvMixByte(out, (v >>> 16) & 0xff);
+  return fnvMixByte(out, (v >>> 24) & 0xff);
+}
+
+function hashValue(h: number, value: unknown): number {
+  if (value === null) return fnvMixByte(h, 0x4e);
+  if (value === undefined) return fnvMixByte(h, 0x55);
+  if (typeof value === 'boolean') return fnvMixByte(h, value ? 0x54 : 0x46);
+  if (typeof value === 'number') return fnvMixInt(h, value);
+  if (typeof value === 'string') return fnvMixString(h, value);
+  if (Array.isArray(value)) {
+    let out = fnvMixByte(h, 0x41);
+    out = fnvMixInt(out, value.length);
+    for (let i = 0; i < value.length; i++) {
+      out = hashValue(out, value[i]);
+    }
+    return out;
+  }
+  if (typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    const keys = Object.keys(obj).sort();
+    let out = fnvMixByte(h, 0x4f);
+    out = fnvMixInt(out, keys.length);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]!;
+      out = fnvMixString(out, k);
+      out = hashValue(out, obj[k]);
+    }
+    return out;
+  }
+  return h;
+}
+
+const SECTORS = {
+  sec_1_emerald_foothills: SECTOR_1,
+  sec_2_test_fixture: SECTOR_2_FIXTURE,
+} as const;
+
+const SECTOR_ORDER: readonly SectorId[] = [
+  'sec_1_emerald_foothills',
+  'sec_2_test_fixture',
+] as const;
+
+export function computeContentHash(registry: Omit<ContentRegistry, 'contentHash'>): number {
+  return hashValue(FNV_OFFSET_BASIS, registry) >>> 0;
+}
+
+const BASE_CONTENT: Omit<ContentRegistry, 'contentHash'> = {
+  airframes: AIRFRAMES,
+  weapons: WEAPONS,
+  evolutions: EVOLUTIONS,
+  modules: MODULES,
+  blueprints: BLUEPRINTS,
+  retrofits: RETROFITS,
+  enemies: ENEMIES,
+  ordnance: ORDNANCE,
+  bosses: BOSSES,
+  sectors: SECTORS,
+  sectorOrder: SECTOR_ORDER,
+};
+
+export const CONTENT_HASH: number = computeContentHash(BASE_CONTENT);
+
+export const CONTENT_REGISTRY: ContentRegistry = {
+  ...BASE_CONTENT,
+  contentHash: CONTENT_HASH,
+};

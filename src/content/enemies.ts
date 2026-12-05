@@ -15,7 +15,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_infantry_squad: {
     id: 'enemy_infantry_squad', layer: 'ground', maxHpSub: 3_500, armorBps: 0,
     hitboxRadiusFx: 2_560, moveSpeedFx: 32, contactDamageSub: 100, salvageValue: 4,
-    capacitorValue: 300, score: 100, explosionSize: 'small', tags: ['infantry'],
+    capacitorValue: 3_000, score: 100, explosionSize: 'small', tags: ['infantry'],
     attacks: [
       { pattern: 'aimed', cooldownTicks: 150, firstShotDelayTicks: 90, rangeFx: 65_536,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
@@ -26,7 +26,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_light_tank: {
     id: 'enemy_light_tank', layer: 'ground', maxHpSub: 8_000, armorBps: 1_000,
     hitboxRadiusFx: 3_072, moveSpeedFx: 64, contactDamageSub: 100, salvageValue: 8,
-    capacitorValue: 600, score: 250, explosionSize: 'medium', tags: ['armor'],
+    capacitorValue: 6_000, score: 250, explosionSize: 'medium', tags: ['armor'],
     attacks: [
       { pattern: 'aimed', cooldownTicks: 120, firstShotDelayTicks: 60, rangeFx: 71_680,
         bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -37,7 +37,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_heavy_tank: {
     id: 'enemy_heavy_tank', layer: 'ground', maxHpSub: 24_000, armorBps: 2_500,
     hitboxRadiusFx: 4_096, moveSpeedFx: 48, contactDamageSub: 200, salvageValue: 18,
-    capacitorValue: 1_800, score: 800, explosionSize: 'large', tags: ['armor'],
+    capacitorValue: 18_000, score: 800, explosionSize: 'large', tags: ['armor'],
     attacks: [
       { pattern: 'aimed', cooldownTicks: 150, firstShotDelayTicks: 75, rangeFx: 71_680,
         bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
@@ -48,7 +48,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_shutter_bunker: {
     id: 'enemy_shutter_bunker', layer: 'ground', maxHpSub: 20_000, armorBps: 2_000,
     hitboxRadiusFx: 3_584, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 16,
-    capacitorValue: 1_500, score: 600, explosionSize: 'large', tags: ['structure'],
+    capacitorValue: 15_000, score: 600, explosionSize: 'large', tags: ['structure'],
     attacks: [
       { pattern: 'curtain', cooldownTicks: 180, firstShotDelayTicks: 90, rangeFx: 71_680,
         bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
@@ -59,7 +59,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_aa_turret: {
     id: 'enemy_aa_turret', layer: 'ground', maxHpSub: 11_000, armorBps: 1_500,
     hitboxRadiusFx: 3_072, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 10,
-    capacitorValue: 800, score: 350, explosionSize: 'medium', tags: ['structure'],
+    capacitorValue: 8_000, score: 350, explosionSize: 'medium', tags: ['structure'],
     attacks: [
       { pattern: 'aimed', cooldownTicks: 90, firstShotDelayTicks: 45, rangeFx: 76_800,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
@@ -70,7 +70,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_fuel_depot: {
     id: 'enemy_fuel_depot', layer: 'ground', maxHpSub: 6_000, armorBps: 0,
     hitboxRadiusFx: 3_584, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 6,
-    capacitorValue: 450, score: 200, explosionSize: 'large', medalCount: 2,
+    capacitorValue: 4_500, score: 200, explosionSize: 'large', medalCount: 2,
     tags: ['structure', 'supply'],
     attacks: [],
   },
@@ -78,7 +78,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_bomb_depot: {
     id: 'enemy_bomb_depot', layer: 'ground', maxHpSub: 14_000, armorBps: 0,
     hitboxRadiusFx: 3_584, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 10,
-    capacitorValue: 1_000, score: 400, explosionSize: 'large', guaranteedDrop: 'bomb',
+    capacitorValue: 10_000, score: 400, explosionSize: 'large', guaranteedDrop: 'bomb',
     tags: ['structure', 'supply'],
     attacks: [],
   },
@@ -86,7 +86,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_supply_convoy_truck: {
     id: 'enemy_supply_convoy_truck', layer: 'ground', maxHpSub: 26_000, armorBps: 1_000,
     hitboxRadiusFx: 4_096, moveSpeedFx: 48, contactDamageSub: 200, salvageValue: 24,
-    capacitorValue: 2_000, score: 1_000, explosionSize: 'large',
+    capacitorValue: 20_000, score: 1_000, explosionSize: 'large',
     guaranteedDrop: 'blueprint_fragment', medalCount: 3, tags: ['supply', 'armor'],
     attacks: [],
   },
@@ -96,7 +96,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_scout_fighter: {
     id: 'enemy_scout_fighter', layer: 'air', maxHpSub: 4_500, armorBps: 0,
     hitboxRadiusFx: 2_304, moveSpeedFx: 384, contactDamageSub: 100, salvageValue: 5,
-    capacitorValue: 350, score: 150, explosionSize: 'small', tags: ['aerial'],
+    capacitorValue: 3_500, score: 150, explosionSize: 'small', tags: ['aerial'],
     attacks: [
       { pattern: 'aimed', cooldownTicks: 120, firstShotDelayTicks: 60, rangeFx: 65_536,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -107,7 +107,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_flank_interceptor: {
     id: 'enemy_flank_interceptor', layer: 'air', maxHpSub: 6_500, armorBps: 0,
     hitboxRadiusFx: 2_304, moveSpeedFx: 512, contactDamageSub: 100, salvageValue: 7,
-    capacitorValue: 500, score: 200, explosionSize: 'small', tags: ['aerial'],
+    capacitorValue: 5_000, score: 200, explosionSize: 'small', tags: ['aerial'],
     attacks: [
       { pattern: 'aimed', cooldownTicks: 100, firstShotDelayTicks: 45, rangeFx: 65_536,
         bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
@@ -118,7 +118,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_missile_corvette: {
     id: 'enemy_missile_corvette', layer: 'air', maxHpSub: 18_000, armorBps: 500,
     hitboxRadiusFx: 3_584, moveSpeedFx: 256, contactDamageSub: 150, salvageValue: 14,
-    capacitorValue: 1_400, score: 600, explosionSize: 'large', tags: ['aerial'],
+    capacitorValue: 14_000, score: 600, explosionSize: 'large', tags: ['aerial'],
     attacks: [
       { pattern: 'aimed', cooldownTicks: 180, firstShotDelayTicks: 90, rangeFx: 92_160,
         bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
@@ -130,7 +130,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_heavy_gunship: {
     id: 'enemy_heavy_gunship', layer: 'air', maxHpSub: 32_000, armorBps: 1_500,
     hitboxRadiusFx: 4_608, moveSpeedFx: 192, contactDamageSub: 200, salvageValue: 22,
-    capacitorValue: 2_400, score: 1_200, explosionSize: 'large', tags: ['aerial'],
+    capacitorValue: 24_000, score: 1_200, explosionSize: 'large', tags: ['aerial'],
     attacks: [
       { pattern: 'radial', cooldownTicks: 180, firstShotDelayTicks: 120, rangeFx: 76_800,
         bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
@@ -145,7 +145,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_red_blimp: {
     id: 'enemy_red_blimp', layer: 'air', maxHpSub: 15_000, armorBps: 0,
     hitboxRadiusFx: 5_120, moveSpeedFx: 128, contactDamageSub: 300, salvageValue: 10,
-    capacitorValue: 1_200, score: 500, explosionSize: 'large', guaranteedDrop: 'power',
+    capacitorValue: 12_000, score: 500, explosionSize: 'large', guaranteedDrop: 'power',
     tags: ['aerial', 'supply'],
     attacks: [
       { pattern: 'curtain', cooldownTicks: 200, firstShotDelayTicks: 120, rangeFx: 71_680,
@@ -157,7 +157,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_retrofit_zeppelin: {
     id: 'enemy_retrofit_zeppelin', layer: 'air', maxHpSub: 38_000, armorBps: 1_000,
     hitboxRadiusFx: 6_144, moveSpeedFx: 96, contactDamageSub: 300, salvageValue: 25,
-    capacitorValue: 2_800, score: 1_500, explosionSize: 'large', guaranteedDrop: 'retrofit_crate',
+    capacitorValue: 28_000, score: 1_500, explosionSize: 'large', guaranteedDrop: 'retrofit_crate',
     tags: ['aerial', 'supply'],
     attacks: [
       { pattern: 'spiral', cooldownTicks: 90, firstShotDelayTicks: 120, rangeFx: 71_680,
@@ -169,7 +169,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   enemy_boss_drone: {
     id: 'enemy_boss_drone', layer: 'air', maxHpSub: 9_000, armorBps: 0,
     hitboxRadiusFx: 2_048, moveSpeedFx: 448, contactDamageSub: 100, salvageValue: 8,
-    capacitorValue: 700, score: 300, explosionSize: 'small', tags: ['boss_drone', 'aerial'],
+    capacitorValue: 7_000, score: 300, explosionSize: 'small', tags: ['boss_drone', 'aerial'],
     attacks: [
       { pattern: 'aimed', cooldownTicks: 75, firstShotDelayTicks: 30, rangeFx: 51_200,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
