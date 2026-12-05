@@ -1,0 +1,297 @@
+/**
+ * Step timeline: sector segment sequencing and spawn-event dispatch.
+ *
+ * Fixed set pieces run for `durationTicks`. Elastic transits follow the
+ * Wave-Bound Seam-Crossing Law: a sub-wave ends when its air enemies are gone
+ * (or times out), and the segment itself only ends once the scrolling terrain
+ * has actually crossed the next seam tile — never on an exact frame boundary.
+ */
+import type {
+  BossId,
+  ContentRegistry,
+  ElasticSubWaveDef,
+  ElasticTransitSegmentDef,
+  ElasticVariantDef,
+  EnemyDef,
+  EnemyPathKind,
+  SectorId,
+  SegmentDef,
+  SpawnEventDef,
+} from '@content/types';
+import { PLAYFIELD_W_FX, SCROLL_BASE_FX, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
+import { FX_INV_SQRT2, clampInt, divFloor, divTrunc, fxMul, minInt, scaleBps } from '@sim/math/fixed';
+import { hash32 } from '@sim/math/rng';
+import { pushEvent } from '../state/events';
+import { allocEnemy, type EnemySlot } from '../state/pools';
+import type { WorldState } from '../state/world';
+
+/** Filler sub-waves give up waiting for stragglers this long after their last spawn. */
+const ELASTIC_FILLER_TIMEOUT_TICKS = 240;
+/** The final sub-wave waits longer so slow hoverers are given a fair chance to leave. */
+const ELASTIC_FINAL_TIMEOUT_TICKS = 360;
+const SPAWN_X_FRAC_MIN_BPS = 500;
+const SPAWN_X_FRAC_MAX_BPS = 9_500;
+
+export interface TimelineStepResult {
+  shouldSpawnBoss: BossId | null;
+  sectorFinished: boolean;
+}
+
+function subWaveAt(seg: ElasticTransitSegmentDef, index: number): ElasticSubWaveDef {
+  return index < seg.fillerSubWaves.length ? (seg.fillerSubWaves[index] as ElasticSubWaveDef) : seg.finalSubWave;
+}
+
+/**
+ * Deterministic weighted variant pick per sub-wave. Purely hash-based so earlier
+ * player timing (which consumes `simRng`) can never shift elastic variants.
+ */
+function pickVariantIndex(world: WorldState, subWave: ElasticSubWaveDef, subWaveIdx: number): number {
+  let total = 0;
+  for (const variant of subWave.variants) total += variant.weight;
+  if (total <= 0) return 0;
+  const t = world.timeline;
+  const roll = hash32(world.runSeed, t.sectorIndex, t.segmentIndex, subWaveIdx) % total;
+  let acc = 0;
+  let idx = 0;
+  for (const variant of subWave.variants) {
+    acc += variant.weight;
+    if (roll < acc) return idx;
+    idx += 1;
+  }
+  return subWave.variants.length - 1;
+}
+
+function enterSegment(world: WorldState, registry: ContentRegistry, index: number): void {
+  const t = world.timeline;
+  t.segmentIndex = index;
+  t.segmentTick = 0;
+  t.elasticSubWaveIndex = 0;
+  t.elasticSubWaveCleared = false;
+  t.elasticWaitingForSeam = false;
+  t.elasticSeamTargetFx = 0;
+  t.elasticVariantIndex = 0;
+  t.isBossSegment = false;
+  const seg: SegmentDef | undefined = registry.sectors[t.sectorId].segments[index];
+  if (seg === undefined) return;
+  t.segmentKind = seg.kind;
+  switch (seg.kind) {
+    case 'fixed_set_piece':
+      t.scrollSpeedFx = seg.scrollSpeedFx;
+      break;
+    case 'elastic_transit':
+      t.scrollSpeedFx = seg.baseScrollSpeedFx;
+      t.elasticVariantIndex = pickVariantIndex(world, subWaveAt(seg, 0), 0);
+      break;
+    case 'boss':
+      t.scrollSpeedFx = SCROLL_BASE_FX;
+      t.isBossSegment = true;
+      break;
+  }
+}
+
+/** Initializes the timeline at segment 0 of `sectorId` (fresh run or sector hand-off). */
+export function initSectorTimeline(
+  world: WorldState,
+  sectorId: SectorId,
+  sectorIndex: number,
+  registry: ContentRegistry,
+): void {
+  const t = world.timeline;
+  t.sectorId = sectorId;
+  t.sectorIndex = sectorIndex;
+  t.spawnCursor = 0;
+  t.sectorClearGraceTicks = 0;
+  t.sectorClearInvuln = false;
+  t.sectorNoHitValid = true;
+  enterSegment(world, registry, 0);
+}
+
+function initPathVelocity(e: EnemySlot, def: EnemyDef, path: EnemyPathKind): void {
+  switch (path) {
+    case 'scroll_ground':
+      e.vx = def.moveSpeedFx;
+      e.vy = 0;
+      break;
+    case 'straight':
+    case 'sine':
+    case 'dive':
+    case 'hover_then_leave':
+      e.vx = 0;
+      e.vy = def.moveSpeedFx;
+      break;
+    case 'fly_through': {
+      const diag = fxMul(def.moveSpeedFx, FX_INV_SQRT2);
+      e.vx = e.x < divTrunc(PLAYFIELD_W_FX, 2) ? diag : -diag;
+      e.vy = diag;
+      break;
+    }
+  }
+}
+
+/** Spawns the `spawnIndex`-th enemy of a wave event into a normal (non-boss) slot. */
+export function spawnEnemyFromEvent(
+  world: WorldState,
+  ev: SpawnEventDef,
+  spawnIndex: number,
+  registry: ContentRegistry,
+): void {
+  const def = registry.enemies[ev.enemyId];
+  const index = allocEnemy(world);
+  if (index === -1) return;
+  const e = world.pools.enemies[index] as EnemySlot;
+  const x = scaleBps(
+    PLAYFIELD_W_FX,
+    clampInt(ev.xFracBps + spawnIndex * ev.xStepBps, SPAWN_X_FRAC_MIN_BPS, SPAWN_X_FRAC_MAX_BPS),
+  );
+  // `0 - x` keeps +0 for ground spawns (unary minus on 0 yields -0).
+  const y = 0 - ev.entryOffsetFx;
+  const hpSub = scaleBps(def.maxHpSub, ev.hpScaleBps);
+  e.enemyId = ev.enemyId;
+  e.layer = def.layer;
+  e.x = x;
+  e.y = y;
+  e.spawnX = x;
+  e.spawnY = y;
+  e.hpSub = hpSub;
+  e.maxHpSub = hpSub;
+  e.armorBps = def.armorBps;
+  e.radiusFx = def.hitboxRadiusFx;
+  e.contactDamageSub = def.contactDamageSub;
+  e.salvageValue = def.salvageValue;
+  e.capacitorValue = def.capacitorValue;
+  e.score = def.score;
+  e.explosionSize = def.explosionSize;
+  e.path = ev.path;
+  e.coopOnly = ev.coopOnly === true;
+  e.guaranteedDrop = ev.guaranteedDrop ?? def.guaranteedDrop ?? null;
+  e.medalCount = def.medalCount ?? 0;
+  e.attackTimers.length = 0;
+  for (const attack of def.attacks) e.attackTimers.push(attack.firstShotDelayTicks);
+  initPathVelocity(e, def, ev.path);
+}
+
+function eventActiveInMode(ev: SpawnEventDef, coop: boolean): boolean {
+  return coop || ev.coopOnly !== true;
+}
+
+/** Dispatches every spawn of `events` whose expanded tick equals the current segment tick. */
+function dispatchSpawnEvents(world: WorldState, events: readonly SpawnEventDef[], registry: ContentRegistry): void {
+  const tick = world.timeline.segmentTick;
+  const coop = world.mode === 'coop';
+  for (const ev of events) {
+    if (!eventActiveInMode(ev, coop)) continue;
+    for (let i = 0; i < ev.count; i++) {
+      if (tick === ev.atTick + i * ev.spacingTicks) spawnEnemyFromEvent(world, ev, i, registry);
+    }
+  }
+}
+
+/** Last tick on which `events` spawns anything in the current mode; -1 when nothing spawns. */
+function lastSpawnTick(events: readonly SpawnEventDef[], coop: boolean): number {
+  let last = -1;
+  for (const ev of events) {
+    if (!eventActiveInMode(ev, coop)) continue;
+    const end = ev.atTick + (ev.count - 1) * ev.spacingTicks;
+    if (end > last) last = end;
+  }
+  return last;
+}
+
+function countAirEnemies(world: WorldState): number {
+  let count = 0;
+  for (const e of world.pools.enemies) {
+    if (e.active && e.bossPartId === null && e.layer === 'air') count += 1;
+  }
+  return count;
+}
+
+function stepFixedSetPiece(
+  world: WorldState,
+  seg: Extract<SegmentDef, { kind: 'fixed_set_piece' }>,
+  registry: ContentRegistry,
+): void {
+  const t = world.timeline;
+  t.scrollSpeedFx = seg.scrollSpeedFx;
+  t.totalScrollPxFx += seg.scrollSpeedFx;
+  dispatchSpawnEvents(world, seg.events, registry);
+  t.segmentTick += 1;
+  if (t.segmentTick >= seg.durationTicks) enterSegment(world, registry, t.segmentIndex + 1);
+}
+
+function stepElasticTransit(
+  world: WorldState,
+  seg: Extract<SegmentDef, { kind: 'elastic_transit' }>,
+  registry: ContentRegistry,
+): void {
+  const t = world.timeline;
+  if (t.elasticWaitingForSeam) {
+    t.scrollSpeedFx = minInt(seg.maxScrollSpeedFx, t.scrollSpeedFx + seg.scrollRampFxPerTick);
+    t.totalScrollPxFx += t.scrollSpeedFx;
+    // `>=` on purpose: the ramp overshoots the seam between ticks; the remainder carries over.
+    if (t.totalScrollPxFx >= t.elasticSeamTargetFx) enterSegment(world, registry, t.segmentIndex + 1);
+    return;
+  }
+  t.scrollSpeedFx = seg.baseScrollSpeedFx;
+  t.totalScrollPxFx += t.scrollSpeedFx;
+  const isFinal = t.elasticSubWaveIndex >= seg.fillerSubWaves.length;
+  const subWave = subWaveAt(seg, t.elasticSubWaveIndex);
+  const variant = subWave.variants[t.elasticVariantIndex] as ElasticVariantDef;
+  dispatchSpawnEvents(world, variant.events, registry);
+  const lastTick = lastSpawnTick(variant.events, world.mode === 'coop');
+  const timeout = isFinal ? ELASTIC_FINAL_TIMEOUT_TICKS : ELASTIC_FILLER_TIMEOUT_TICKS;
+  const cleared = t.segmentTick > lastTick && (countAirEnemies(world) === 0 || t.segmentTick >= lastTick + timeout);
+  if (!cleared) {
+    t.segmentTick += 1;
+    return;
+  }
+  if (!isFinal) {
+    t.elasticSubWaveIndex += 1;
+    t.segmentTick = 0;
+    t.elasticVariantIndex = pickVariantIndex(world, subWaveAt(seg, t.elasticSubWaveIndex), t.elasticSubWaveIndex);
+    return;
+  }
+  t.elasticWaitingForSeam = true;
+  t.elasticSubWaveCleared = true;
+  // Strictly the next seam ahead of the current scroll position (never the one underfoot).
+  t.elasticSeamTargetFx = (divFloor(t.totalScrollPxFx, seg.seamTileHeightFx) + 1) * seg.seamTileHeightFx;
+}
+
+function stepBoss(world: WorldState, seg: Extract<SegmentDef, { kind: 'boss' }>, registry: ContentRegistry): BossId | null {
+  const t = world.timeline;
+  const boss = world.boss;
+  t.isBossSegment = true;
+  t.scrollSpeedFx = SCROLL_BASE_FX;
+  t.totalScrollPxFx += SCROLL_BASE_FX;
+  if (t.segmentTick === 0) pushEvent(world.events, 'boss_warning', world.tick);
+  t.segmentTick += 1;
+  if (t.segmentTick === 1 && !boss.active && !boss.defeated && !boss.timedOut) return seg.bossId;
+  // The boss system owns the fight; the segment ends once a resolved boss has left the field.
+  if ((boss.defeated || boss.timedOut) && !boss.active) enterSegment(world, registry, t.segmentIndex + 1);
+  return null;
+}
+
+export function stepTimeline(world: WorldState, registry: ContentRegistry): TimelineStepResult {
+  const t = world.timeline;
+  if (t.sectorClearGraceTicks > 0) {
+    t.sectorClearGraceTicks -= 1;
+    return { shouldSpawnBoss: null, sectorFinished: t.sectorClearGraceTicks === 0 };
+  }
+  const seg: SegmentDef | undefined = registry.sectors[t.sectorId].segments[t.segmentIndex];
+  if (seg === undefined) {
+    t.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
+    t.sectorClearInvuln = true;
+    pushEvent(world.events, 'sector_cleared', world.tick);
+    return { shouldSpawnBoss: null, sectorFinished: false };
+  }
+  switch (seg.kind) {
+    case 'fixed_set_piece':
+      stepFixedSetPiece(world, seg, registry);
+      break;
+    case 'elastic_transit':
+      stepElasticTransit(world, seg, registry);
+      break;
+    case 'boss':
+      return { shouldSpawnBoss: stepBoss(world, seg, registry), sectorFinished: false };
+  }
+  return { shouldSpawnBoss: null, sectorFinished: false };
+}
