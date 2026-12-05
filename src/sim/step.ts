@@ -11,10 +11,10 @@ import type { PlayerState, WorldState } from '@sim/state/world';
 import { snapshotBossArmorAtTickStart, settleBossOutcome, spawnBoss, stepBossAI } from './systems/boss';
 import { creditCapacitor } from './systems/capacitor';
 import { stepBombsAndDeathbombs, stepCollisionsShatterAndBeacons, stepGrazeRing, stepPlayerDamageAndKills } from './systems/combat';
-import { stepPickupsAndEconomy } from './systems/economy';
+import { bankCurrentSectorRewards, stepPickupsAndEconomy } from './systems/economy';
 import { stepMotionAndEnemyAI } from './systems/enemies';
 import { stepInputAndTimers } from './systems/input';
-import { stepPlayerMovement } from './systems/movement';
+import { stepPlayerMovement, tickDashCounters } from './systems/movement';
 import { openRetrofitOffer } from './systems/progression';
 import { initSectorTimeline, stepTimeline, type TimelineStepResult } from './systems/timeline';
 import { stepWeaponsAndWingmen } from './systems/weapons';
@@ -70,25 +70,24 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   const economy = world.economy;
   const sectorDef = registry.sectors[world.timeline.sectorId];
   if (world.timeline.sectorNoHitValid) economy.currentSectorSalvage += sectorDef.clearNoHitBonusSalvage;
-  // `salvage` / `squadronXp` are readonly on the persisted rewards type; banking mutates in place.
-  const banked = economy.bankedRewards as { salvage: number; squadronXp: number };
-  banked.salvage += economy.currentSectorSalvage;
-  banked.squadronXp += economy.currentSectorXp + sectorDef.clearXpReward;
-  economy.currentSectorSalvage = 0;
-  economy.currentSectorXp = 0;
+  bankCurrentSectorRewards(world, sectorDef.clearXpReward);
 
   if (world.timeline.sectorIndex >= maxSectorIndex) {
     world.phase = 'Victory';
     return;
   }
 
+  // Captured before `resetBossState` clears it: a boss clear outranks a same-tick death.
+  const bossDefeated = world.boss.defeated;
   const nextIdx = world.timeline.sectorIndex + 1;
   initSectorTimeline(world, at(registry.sectorOrder, nextIdx), nextIdx, registry);
   resetBossState(world);
 
-  // Co-op emergency redeploy: a 0-life pilot sitting out comes back for the new sector.
+  // Co-op emergency redeploy: a 0-life pilot sitting out comes back for the new sector, and
+  // so does a pilot eliminated on the very tick the boss fell (the kill outranked that death).
   for (const p of world.players) {
-    if (!p.active || p.status !== 'SittingOut') continue;
+    if (!p.active) continue;
+    if (p.status !== 'SittingOut' && !(bossDefeated && p.status === 'Eliminated')) continue;
     p.status = 'Alive';
     p.lives = 1;
     p.shieldCharges = 0;
@@ -128,8 +127,10 @@ export function stepWorld(
   // 6. Boss armor snapshot, then bombs & deathbombs.
   snapshotBossArmorAtTickStart(world);
   stepBombsAndDeathbombs(world, pressed, held, registry);
-  // 7. Collisions, shatters & rescue beacons.
+  // 7. Collisions, shatters & rescue beacons, then the dash counter ticks down so the
+  //    swept segment test covered every one of the 10 dash ticks (no final-tick tunnelling).
   stepCollisionsShatterAndBeacons(world, registry);
+  tickDashCounters(world);
   // 8. Graze ring.
   stepGrazeRing(world, registry);
   // 9. Player damage & kills, then boss outcome (passes 2 & 3).
@@ -146,7 +147,11 @@ export function stepWorld(
     const p1 = at(world.players, 0);
     const p2 = at(world.players, 1);
     const sortieLost = world.mode === 'solo' ? p1.status === 'Eliminated' : !isActiveOrFunded(p1) && !isActiveOrFunded(p2);
-    if (sortieLost) world.phase = 'GameOver';
+    if (sortieLost) {
+      // Final death banks the sector's Salvage / XP / Fragments (a manual abort forfeits them).
+      bankCurrentSectorRewards(world);
+      world.phase = 'GameOver';
+    }
   }
 
   if (world.phase === 'Playing' && timelineRes.sectorFinished) {

@@ -20,7 +20,8 @@ import {
   SECTOR_CLEAR_GRACE_TICKS,
 } from '@sim/constants';
 import { divTrunc } from '@sim/math/fixed';
-import { allocEnemy, allocEnemyBullet, allocPlayerShot, type EnemyBulletSlot, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
+import { allocEnemy, allocEnemyBullet, allocPlayerShot, type EnemyBulletSlot, type EnemySlot, type HazardSlot, type PlayerShotSlot } from '@sim/state/pools';
+import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { snapshotBossArmorAtTickStart, settleBossOutcome, spawnBoss, stepBossAI } from '@sim/systems/boss';
 import {
@@ -28,6 +29,7 @@ import {
   stepGrazeRing,
   stepPlayerDamageAndKills,
 } from '@sim/systems/combat';
+import { bankCurrentSectorRewards } from '@sim/systems/economy';
 
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
@@ -380,15 +382,24 @@ describe('full dismantle', () => {
     stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
     expect(world.boss.destroyedHardpoints).toBe(4);
     expect(world.economy.currentSectorSalvage).toBe(140);
-    expect(world.economy.bankedRewards.blueprintFragments).toBe(1);
+    // Fragment progress stays isolated mid-sector: 4 x 25 = 100 progress, nothing banked yet.
+    expect(world.economy.bankedRewards.blueprintFragments).toBe(0);
+    expect(world.economy.currentSectorFragmentProgress).toBe(100);
 
     settleBossOutcome(world, CONTENT_REGISTRY, []);
 
     expect(boss.fullDismantled).toBe(true);
     expect(boss.defeated).toBe(true);
     expect(world.economy.currentSectorSalvage).toBe(140 + 180 + 140);
+    expect(world.economy.bankedRewards.blueprintFragments).toBe(0);
+    expect(world.economy.currentSectorFragmentProgress).toBe(200);
+
+    // Banking the sector converts exactly the whole fragments; the remainder would carry over.
+    bankCurrentSectorRewards(world);
     expect(world.economy.bankedRewards.blueprintFragments).toBe(2);
     expect(world.economy.currentSectorFragmentProgress).toBe(0);
+    expect(world.economy.bankedRewards.salvage).toBe(460);
+    expect(world.economy.currentSectorSalvage).toBe(0);
 
     const defeated = world.events.events
       .slice(0, world.events.count)
@@ -482,5 +493,146 @@ describe('anti-camp thermal flak', () => {
     expect(contrast.active).toBe(true);
     expect(p.stats.grazes).toBe(1);
     expect(p.capacitorGauge).toBe(3_000);
+  });
+
+  it('the flak origin tracks the patrolling boss and the aura dies on the exact tick burning ends', () => {
+    const world = spawnBossWorld('solo');
+    const boss = world.boss;
+    const hazardDef = CONTENT_REGISTRY.bosses[BOSS_ID].pointBlankHazard;
+    boss.entryRemainingTicks = 0;
+    // The patrol clock (`elapsedTicks`) only advances in Step 9, as in the real pipeline.
+    const tickBoss = (): void => {
+      stepBossAI(world, CONTENT_REGISTRY);
+      settleBossOutcome(world, CONTENT_REGISTRY, []);
+    };
+    tickBoss();
+
+    const p = p1(world);
+    p.x = boss.x;
+    p.y = boss.y + 4_000;
+    p.iFrames = 0;
+    tickBoss();
+    expect(boss.hazardState).toBe('warning');
+    const originAtWarning = boss.hazardOriginX;
+    let patrolDrifted = false;
+    for (let i = 1; i < hazardDef.warningTicks; i++) {
+      tickBoss();
+      expect(boss.hazardState).toBe('warning');
+      expect(boss.hazardOriginX).toBe(boss.x);
+      expect(boss.hazardOriginY).toBe(boss.y);
+      patrolDrifted = patrolDrifted || boss.hazardOriginX !== originAtWarning;
+    }
+    expect(patrolDrifted).toBe(true);
+
+    tickBoss();
+    expect(boss.hazardState).toBe('burning');
+    expect(boss.hazardOriginX).toBe(boss.x);
+    expect(boss.hazardOriginY).toBe(boss.y);
+    const aura = (): HazardSlot | undefined => world.pools.hazards.find((h) => h.active && h.kind === 'thermal_aura');
+    expect(aura()?.remainingTicks).toBe(2);
+    expect(aura()?.x).toBe(boss.x);
+
+    for (let i = 1; i < hazardDef.burnTicks; i++) {
+      tickBoss();
+      expect(boss.hazardState).toBe('burning');
+      expect(boss.hazardOriginX).toBe(boss.x);
+      expect(boss.hazardOriginY).toBe(boss.y);
+      expect(aura()?.x).toBe(boss.x);
+      expect(aura()?.y).toBe(boss.y);
+    }
+    expect(aura()).toBeDefined();
+
+    // Last burning tick: the state flips to cooldown and the aura is gone immediately.
+    tickBoss();
+    expect(boss.hazardState).toBe('cooldown');
+    expect(aura()).toBeUndefined();
+    expect(boss.hazardOriginX).toBe(boss.x);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Phase adds: staggered entry, 0 payout past the cap                  */
+/* ------------------------------------------------------------------ */
+
+describe('boss phase adds', () => {
+  function bossAdds(world: WorldState): EnemySlot[] {
+    return world.pools.enemies.filter((e) => e.active && e.isBossAdd);
+  }
+
+  /** Core at 50%: the next AI tick adopts phase 1 (2 corvettes @ 90 t, then 2 drones @ 300 t). */
+  function phaseOneWorld(): WorldState {
+    const world = spawnBossWorld('solo');
+    const core = coreSlot(world);
+    core.hpSub = divTrunc(core.maxHpSub, 2);
+    world.boss.coreHpSub = core.hpSub;
+    world.boss.entryRemainingTicks = 0;
+    return world;
+  }
+
+  it('adds enter one per spacingTicks instead of all at once, and actually fly onto the playfield', () => {
+    const world = phaseOneWorld();
+    const boss = world.boss;
+    const corvette = CONTENT_REGISTRY.enemies.enemy_missile_corvette;
+    stepBossAI(world, CONTENT_REGISTRY);
+    expect(boss.phaseIndex).toBe(1);
+    expect(bossAdds(world)).toHaveLength(1);
+    const first = bossAdds(world)[0]!;
+    expect(first.enemyId).toBe('enemy_missile_corvette');
+    expect(first.y).toBe(-4_096);
+    expect(first.vy).toBe(corvette.moveSpeedFx);
+    expect(first.salvageValue).toBe(corvette.salvageValue);
+    expect(first.capacitorValue).toBe(corvette.capacitorValue);
+
+    // 89 more ticks: the wingman is still one tick out (the first spawned on the event tick).
+    for (let i = 0; i < 89; i++) stepBossAI(world, CONTENT_REGISTRY);
+    expect(bossAdds(world)).toHaveLength(1);
+    stepBossAI(world, CONTENT_REGISTRY);
+    const adds = bossAdds(world);
+    expect(adds).toHaveLength(2);
+    const second = adds.find((e) => e !== first)!;
+    expect(second.x).not.toBe(first.x);
+    expect(boss.spawnCursor).toBe(2);
+    expect(boss.phaseAddsPaid).toBe(false);
+
+    for (let i = 0; i < 20; i++) stepMotionAndEnemyAI(world, CONTENT_REGISTRY);
+    expect(first.y).toBeGreaterThan(0);
+    expect(second.y).toBeGreaterThan(0);
+  });
+
+  it('adds past the per-phase salvage cap and co-op escorts pay 0 Salvage and 0 Capacitor', () => {
+    const bossDef = CONTENT_REGISTRY.bosses[BOSS_ID];
+    const world = phaseOneWorld();
+    const boss = world.boss;
+    stepBossAI(world, CONTENT_REGISTRY);
+    expect(bossAdds(world)).toHaveLength(1);
+    boss.spawnCursor = bossDef.phaseAddSalvageCap;
+    const eventTimer = bossDef.phases[1]!.coreAttacks.length;
+    boss.attackTimers[eventTimer] = 0; // the event fires again this tick with one corvette left
+    stepBossAI(world, CONTENT_REGISTRY);
+    const capped = bossAdds(world)[1]!;
+    expect(capped.salvageValue).toBe(0);
+    expect(capped.capacitorValue).toBe(0);
+    expect(boss.spawnCursor).toBe(bossDef.phaseAddSalvageCap + 1);
+
+    // Phase 0's flank escorts are coop-only: unpaid, staggered, and never advance the cursor.
+    const coop = spawnBossWorld('coop');
+    const coopBoss = coop.boss;
+    coopBoss.entryRemainingTicks = 0;
+    stepBossAI(coop, CONTENT_REGISTRY);
+    expect(coopBoss.phaseIndex).toBe(0);
+    expect(bossAdds(coop)).toHaveLength(0);
+    coopBoss.attackTimers[bossDef.phases[0]!.coreAttacks.length] = 0;
+    stepBossAI(coop, CONTENT_REGISTRY);
+    expect(bossAdds(coop)).toHaveLength(1);
+    const escort = bossAdds(coop)[0]!;
+    expect(escort.coopOnly).toBe(true);
+    expect(escort.salvageValue).toBe(0);
+    expect(escort.capacitorValue).toBe(0);
+    expect(coopBoss.spawnCursor).toBe(0);
+    for (let i = 0; i < 39; i++) stepBossAI(coop, CONTENT_REGISTRY);
+    expect(bossAdds(coop)).toHaveLength(1);
+    stepBossAI(coop, CONTENT_REGISTRY);
+    expect(bossAdds(coop)).toHaveLength(2);
+    expect(coopBoss.spawnCursor).toBe(0);
   });
 });

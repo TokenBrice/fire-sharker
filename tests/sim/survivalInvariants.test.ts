@@ -31,6 +31,7 @@ import {
   SHATTER_IFRAMES_BASE_TICKS,
   SHATTER_IFRAMES_CHAIN_TICKS,
   SHATTER_PULSE_R_FX,
+  TICK_NEVER,
 } from '@sim/constants';
 import { divFloor, fxSegmentHitsCircle } from '@sim/math/fixed';
 import { allocEnemy, allocEnemyBullet, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
@@ -229,6 +230,37 @@ describe('zero-credit capacitor gates', () => {
     stepGrazeRing(locked, CONTENT_REGISTRY);
     expect(pB.stats.grazes).toBe(1);
     expect(pB.capacitorGauge).toBe(0);
+  });
+
+  it('sector-clear invulnerability zeroes graze / bomb fragments / score and the final grace tick still blocks credit', () => {
+    const world = makeWorld();
+    const p = p1(world);
+    p.shieldCharges = 1;
+    world.timeline.sectorClearInvuln = true;
+    world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
+    const bullet = spawnBullet(world, p.x + 8 * FX_SCALE, p.y);
+    stepGrazeRing(world, CONTENT_REGISTRY);
+    expect(bullet.grazedMask).toBe(0);
+    expect(p.stats.grazes).toBe(0);
+    expect(p.capacitorGauge).toBe(0);
+    expect(p.bombFragmentGauge).toBe(0);
+    expect(world.economy.score).toBe(0);
+    expect(world.economy.grazeMomentumBps).toBe(0);
+
+    // Final grace tick: Step 3 counts the grace down to 0 while invulnerability still holds.
+    world.timeline.sectorClearGraceTicks = 0;
+    expect(creditCapacitor(world, p, CAPACITOR_MEDAL_BASE, 'medal')).toBe(0);
+    expect(creditCapacitor(world, p, CAPACITOR_TRICKLE_PER_TICK, 'trickle')).toBe(0);
+    expect(p.capacitorGauge).toBe(0);
+
+    // End to end: the sector hand-off tick itself credits nothing; the next sector resumes.
+    world.timeline.sectorClearGraceTicks = 1;
+    p.capacitorGauge = 0;
+    stepWorld(world, 0, 0, CONTENT_REGISTRY);
+    expect(world.timeline.sectorClearGraceTicks).toBe(0);
+    expect(world.timeline.sectorClearInvuln).toBe(false);
+    expect(p.capacitorGauge).toBe(0);
+    expect(creditCapacitor(world, p, CAPACITOR_MEDAL_BASE, 'medal')).toBe(CAPACITOR_MEDAL_BASE);
   });
 });
 
@@ -456,6 +488,41 @@ describe('ShatterPulse', () => {
     expect(computeSortieMultiplierBps(world)).toBe(divFloor(before, 2));
   });
 
+  it('a graze-only x2.50 multiplier halves to exactly x1.25, and mixed chains split the halving', () => {
+    const grazeOnly = makeWorld();
+    const pA = p1(grazeOnly);
+    pA.shieldCharges = 1;
+    grazeOnly.economy.grazeMomentumBps = 15_000;
+    expect(computeSortieMultiplierBps(grazeOnly)).toBe(25_000);
+    shatterHit(grazeOnly);
+    expect(grazeOnly.economy.grazeMomentumBps).toBe(2_500);
+    expect(grazeOnly.economy.shatterDebtBps).toBe(0);
+    expect(grazeOnly.economy.medalChainBps).toBe(0);
+    expect(computeSortieMultiplierBps(grazeOnly)).toBe(12_500);
+
+    // x2.50 from medal 5_000 + graze 10_000: the medal chain absorbs the cut, graze is preserved.
+    const mixed = makeWorld();
+    const pB = p1(mixed);
+    pB.shieldCharges = 1;
+    mixed.economy.medalChainBps = 5_000;
+    mixed.economy.grazeMomentumBps = 10_000;
+    expect(computeSortieMultiplierBps(mixed)).toBe(25_000);
+    shatterHit(mixed);
+    expect(mixed.economy.medalChainBps).toBe(5_000);
+    expect(mixed.economy.grazeMomentumBps).toBe(0);
+    expect(mixed.economy.shatterDebtBps).toBe(2_500);
+    expect(computeSortieMultiplierBps(mixed)).toBe(12_500);
+
+    // Below x1.00 there is nothing to halve.
+    const floor = makeWorld();
+    const pC = p1(floor);
+    pC.shieldCharges = 1;
+    shatterHit(floor);
+    expect(floor.economy.shatterDebtBps).toBe(0);
+    expect(floor.economy.grazeMomentumBps).toBe(0);
+    expect(computeSortieMultiplierBps(floor)).toBe(10_000);
+  });
+
   it('the 180 t shatter lockout zeroes every capacitor source', () => {
     const world = makeWorld();
     const p = p1(world);
@@ -580,6 +647,56 @@ describe('death refills', () => {
 });
 
 /* ------------------------------------------------------------------ */
+/* Final death banks the sector (abort forfeits it)                   */
+/* ------------------------------------------------------------------ */
+
+describe('final death banking', () => {
+  it('GameOver banks 100% of the current-sector Salvage / XP / Fragment progress', () => {
+    const world = makeWorld();
+    const p = p1(world);
+    p.lives = 1;
+    p.shieldCharges = 0;
+    p.bombs = 0;
+    p.iFrames = 0;
+    world.economy.currentSectorSalvage = 123;
+    world.economy.currentSectorXp = 45;
+    world.economy.currentSectorFragmentProgress = 250;
+    world.economy.bankedRewards.salvage = 7;
+
+    spawnBullet(world, p.x, p.y);
+    stepWorld(world, 0, 0, CONTENT_REGISTRY);
+
+    expect(eventTypes(world)).toContain('player_death');
+    expect(p.status).toBe('Eliminated');
+    expect(world.phase).toBe('GameOver');
+    expect(world.economy.bankedRewards.salvage).toBe(7 + 123);
+    expect(world.economy.bankedRewards.squadronXp).toBe(45);
+    expect(world.economy.bankedRewards.blueprintFragments).toBe(2);
+    expect(world.economy.currentSectorFragmentProgress).toBe(50);
+    expect(world.economy.currentSectorSalvage).toBe(0);
+    expect(world.economy.currentSectorXp).toBe(0);
+  });
+
+  it('an ordinary death that still leaves lives keeps the sector earnings unbanked', () => {
+    const world = makeWorld();
+    const p = p1(world);
+    p.shieldCharges = 0;
+    p.bombs = 0;
+    p.iFrames = 0;
+    world.economy.currentSectorSalvage = 123;
+    world.economy.currentSectorFragmentProgress = 250;
+    spawnBullet(world, p.x, p.y);
+    stepWorld(world, 0, 0, CONTENT_REGISTRY);
+    expect(p.lives).toBe(BASE_STARTING_LIVES - 1);
+    expect(world.phase).toBe('Playing');
+    expect(world.economy.bankedRewards.salvage).toBe(0);
+    expect(world.economy.bankedRewards.blueprintFragments).toBe(0);
+    expect(world.economy.currentSectorSalvage).toBe(123);
+    expect(world.economy.currentSectorFragmentProgress).toBe(250);
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /* Swept Afterburner Dash (3.2x, 10 t, 0 i-frames)                     */
 /* ------------------------------------------------------------------ */
 
@@ -634,6 +751,38 @@ describe('afterburner dash sweep', () => {
     expect(missed.active).toBe(true);
     expect(q.shieldCharges).toBe(1);
     expect(q.stats.shatters).toBe(0);
+  });
+
+  it('every one of the 10 dash ticks is swept through stepWorld, including the final one', () => {
+    const world = makeWorld({ flags: LOADOUT_FLAG.AFTERBURNER_DASH, avionicsCooldownTicks: 300 });
+    const p = p1(world);
+    const dashVy = -2_048;
+    for (let tick = 1; tick <= 10; tick++) {
+      // Keep every hit an ordinary shield absorb so the breaker never escalates.
+      p.iFrames = 0;
+      p.shieldCharges = 1;
+      p.shatterWindowTicks = [TICK_NEVER, TICK_NEVER];
+      for (const b of world.pools.enemyBullets) b.active = false;
+      // 1_000 fx behind the end of this tick's sweep: beyond the point radius, on the segment.
+      const bullet = spawnBullet(world, p.x, p.y + dashVy + 1_000);
+      const fromY = p.y;
+      stepWorld(world, tick === 1 ? INPUT_BIT.ACTIVE | INPUT_BIT.UP : 0, 0, CONTENT_REGISTRY);
+      expect(p.y, `dash tick ${tick}`).toBe(fromY + dashVy);
+      expect(bullet.active, `dash tick ${tick}`).toBe(false);
+      expect(p.stats.shatters, `dash tick ${tick}`).toBe(tick);
+      expect(p.dashTicksRemaining, `dash tick ${tick}`).toBe(10 - tick);
+    }
+    expect(p.dashTicksRemaining).toBe(0);
+
+    // Dash over: the identical mid-path bullet is missed again by the point test.
+    p.iFrames = 0;
+    p.shieldCharges = 1;
+    p.shatterWindowTicks = [TICK_NEVER, TICK_NEVER];
+    for (const b of world.pools.enemyBullets) b.active = false;
+    const missed = spawnBullet(world, p.x, p.y - 1_048);
+    stepWorld(world, 0, 0, CONTENT_REGISTRY);
+    expect(missed.active).toBe(true);
+    expect(p.stats.shatters).toBe(10);
   });
 });
 

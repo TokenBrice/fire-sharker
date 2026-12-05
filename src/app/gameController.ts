@@ -546,6 +546,7 @@ export class GameController implements GameActions {
         startWeaponLevel: launch.startWeaponLevel,
         initialAutofire,
         initialRerolls: INITIAL_REROLLS,
+        alreadyUnlockedBlueprints: this.save.unlockedBlueprints,
         loadouts,
       },
     };
@@ -779,6 +780,7 @@ export class GameController implements GameActions {
           startWeaponLevel: at(world.players, 0).weaponLevel,
           initialAutofire: [this.save.settings.defaultAutofire, this.save.settings.defaultAutofire],
           initialRerolls: INITIAL_REROLLS,
+          alreadyUnlockedBlueprints: this.save.unlockedBlueprints,
           loadouts: [at(world.players, 0).loadout, world.mode === 'coop' ? at(world.players, 1).loadout : null],
         });
         this.renderer?.resetVfx(cp.seed);
@@ -978,7 +980,10 @@ export class GameController implements GameActions {
         const result = verifyReplay(
           replay,
           (world, p1Mask, p2Mask) =>
-            stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, { maxSectorIndex: replay.finalSectorIndex }),
+            stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, {
+              alreadyUnlockedBlueprints: replay.alreadyUnlockedBlueprints ?? [],
+              maxSectorIndex: replay.finalSectorIndex,
+            }),
           (file) => this.buildWorldFromHeader(file),
           (world, cmd) => {
             applyRetrofitCommand(world, cmd, CONTENT_REGISTRY);

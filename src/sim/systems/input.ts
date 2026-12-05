@@ -17,10 +17,7 @@ export interface InputFrame {
 
 const INPUT_MASK = 0xffff;
 const DIR_MASK = INPUT_BIT.UP | INPUT_BIT.DOWN | INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
-const SWAP_QUICKDRAW_BPS = 3_000;
 const SWAP_QUICKDRAW_MIN_RAMP_TICKS = 4;
-const SWAP_SHOCKWAVE_RADIUS_FX = 12_288;
-const SWAP_SHOCKWAVE_DAMAGE_SUB = 6_000;
 const SWAP_SHOCKWAVE_TICKS = 8;
 const DASH_TICKS = 10;
 const DASH_SPEED_BPS = 32_000;
@@ -33,7 +30,7 @@ export function stepInputAndTimers(
   world: WorldState,
   p1Input: number,
   p2Input: number,
-  _registry: ContentRegistry,
+  registry: ContentRegistry,
 ): InputFrame {
   const pressed: [number, number] = [0, 0];
   const held: [number, number] = [0, 0];
@@ -62,7 +59,11 @@ export function stepInputAndTimers(
       p.shieldCharges += 1;
       p.capacitorGauge = 0;
       if (p.shieldCharges < p.loadout.maxShieldCharges) p.chargeMintCooldownTicks = MIN_CHARGE_RECHARGE_TICKS;
-      pushEvent(world.events, 'shield_ready', world.tick, p.pilot);
+      const ready = pushEvent(world.events, 'shield_ready', world.tick, p.pilot);
+      if (ready !== null) {
+        ready.xFx = p.x;
+        ready.yFx = p.y;
+      }
     }
 
     if (
@@ -74,8 +75,12 @@ export function stepInputAndTimers(
       p.activeWeaponSlot = p.activeWeaponSlot === 0 ? 1 : 0;
       let ramp = p.loadout.swapRampTicks;
       if (p.retrofits.includes('rf_swap_quickdraw')) {
-        ramp = maxInt(SWAP_QUICKDRAW_MIN_RAMP_TICKS, scaleBps(ramp, BPS_ONE - SWAP_QUICKDRAW_BPS));
+        const quickdraw = registry.retrofits.rf_swap_quickdraw.effect;
+        ramp = quickdraw.kind === 'swap_quickdraw'
+          ? maxInt(SWAP_QUICKDRAW_MIN_RAMP_TICKS, scaleBps(ramp, BPS_ONE + quickdraw.rampDeltaBps))
+          : ramp;
       }
+      // The initiating tick does not count down the ramp (it would otherwise lose one tick).
       p.swapRampTicksRemaining = ramp;
       p.fireCooldownTicks = maxInt(p.fireCooldownTicks, ramp);
       const e = pushEvent(world.events, 'weapon_swapped', world.tick, p.pilot);
@@ -84,9 +89,7 @@ export function stepInputAndTimers(
         e.xFx = p.x;
         e.yFx = p.y;
       }
-    }
-
-    if (p.swapRampTicksRemaining > 0) {
+    } else if (p.swapRampTicksRemaining > 0) {
       p.swapRampTicksRemaining -= 1;
       if (
         p.swapRampTicksRemaining === 0 &&
@@ -95,6 +98,7 @@ export function stepInputAndTimers(
         p.retrofits.includes('rf_swap_shockwave')
       ) {
         p.swapRetrofitCooldownTicks = SWAP_RETROFIT_ICD_TICKS;
+        const shockwave = registry.retrofits.rf_swap_shockwave.effect;
         const index = allocHazard(world);
         if (index !== -1) {
           const h = world.pools.hazards[index];
@@ -103,8 +107,8 @@ export function stepInputAndTimers(
             h.pilot = p.pilot;
             h.x = p.x;
             h.y = p.y;
-            h.radiusFx = SWAP_SHOCKWAVE_RADIUS_FX;
-            h.damageSub = SWAP_SHOCKWAVE_DAMAGE_SUB;
+            h.radiusFx = shockwave.kind === 'swap_shockwave' ? shockwave.radiusFx : 0;
+            h.damageSub = shockwave.kind === 'swap_shockwave' ? shockwave.damageSub : 0;
             h.remainingTicks = SWAP_SHOCKWAVE_TICKS;
             h.maxTicks = SWAP_SHOCKWAVE_TICKS;
           }

@@ -508,7 +508,13 @@ function baselineAim(world: WorldState, p: PlayerState, carrier: EnemySlot | nul
   if (carrier === null && world.tick % BASELINE_FIRE_PERIOD_TICKS >= BASELINE_FIRE_ON_TICKS && !boss) {
     aimX += fxMul(fxSin((world.tick * 24) & 1023), BASELINE_WEAVE_AMPLITUDE_FX);
   }
-  const holdY = target.layer === 'air' ? target.y + (boss ? BASELINE_BOSS_STANDOFF_FX : BASELINE_AIR_STANDOFF_FX) : BASELINE_HOLD_Y_FX;
+  // Boss parts are ground-layer (no body collision) but still take a close standoff.
+  const holdY =
+    target.bossPartId !== null
+      ? target.y + BASELINE_BOSS_STANDOFF_FX
+      : target.layer === 'air'
+        ? target.y + BASELINE_AIR_STANDOFF_FX
+        : BASELINE_HOLD_Y_FX;
   return moveTo(p, aimX, holdY, boss ? BOSS_AIM_DEADZONE_FX : AIM_DEADZONE_FX);
 }
 

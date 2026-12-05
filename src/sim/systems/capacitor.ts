@@ -38,7 +38,8 @@ export function addBombFragments(world: WorldState, p: PlayerState, rawUnits: nu
  */
 export function creditCapacitor(world: WorldState, p: PlayerState, rawUnits: number, source: CapSource): number {
   if (!p.active || p.status !== 'Alive' || p.iFrames > 0 || p.capacitorLockoutTicks > 0) return 0;
-  if (world.timeline.sectorClearGraceTicks > 0 || rawUnits <= 0) return 0;
+  // The final grace tick still counts down in Step 3 while invulnerability holds: gate on both.
+  if (world.timeline.sectorClearInvuln || world.timeline.sectorClearGraceTicks > 0 || rawUnits <= 0) return 0;
   if (source === 'trickle' && world.timeline.isBossSegment) return 0;
 
   const isPhantom = (p.loadout.flags & LOADOUT_FLAG.PHANTOM_LOCK) !== 0;

@@ -184,12 +184,21 @@ export interface EconomyState {
   currentSectorFragmentProgress: number;
 }
 
-/** `BankedRunRewards` with the collections writable so the run can bank rewards in place. */
+/** `BankedRunRewards` with the counters and collections writable so the run can bank rewards in place. */
 export interface MutableBankedRewards
   extends Omit<
     BankedRunRewards,
-    'blueprintFragmentProgress' | 'newBlueprints' | 'clearedBossIds' | 'reachedBossIds'
+    | 'salvage'
+    | 'squadronXp'
+    | 'blueprintFragments'
+    | 'blueprintFragmentProgress'
+    | 'newBlueprints'
+    | 'clearedBossIds'
+    | 'reachedBossIds'
   > {
+  salvage: number;
+  squadronXp: number;
+  blueprintFragments: number;
   blueprintFragmentProgress: Partial<Record<BlueprintId, number>>;
   newBlueprints: BlueprintId[];
   clearedBossIds: BossId[];

@@ -5,7 +5,7 @@
  */
 import type { ContentRegistry, EnemyAttackDef } from '@content/types';
 import { PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
-import { ANGLE_DOWN, clampInt, divTrunc, fxAtan2, fxCos, fxMul, fxSin, fxWithinRadius, maxInt, minInt } from '@sim/math/fixed';
+import { ANGLE_DOWN, clampInt, divTrunc, fxAimVelocity, fxAtan2, fxCos, fxMul, fxSin, fxWithinRadius, maxInt, minInt } from '@sim/math/fixed';
 import { allocEnemyBullet, freeSlot, type EnemyBulletSlot, type EnemySlot, type HazardSlot, type PlayerShotSlot } from '../state/pools';
 import type { PlayerState, WorldState } from '../state/world';
 
@@ -195,6 +195,10 @@ export function spawnEnemyAttack(
   let baseAng = fxAtan2(target.y - originY, target.x - originX);
   if (attack.pattern === 'curtain') baseAng = ANGLE_DOWN;
   else if (attack.pattern === 'spiral') baseAng = (world.tick * SPIRAL_ANG_PER_TICK) & ANGLE_MASK;
+  // A single aimed shot uses the exact normalized velocity instead of the 10-bit angle table.
+  const exact = attack.pattern === 'aimed' && attack.bulletCount === 1
+    ? fxAimVelocity(target.x - originX, target.y - originY, attack.bulletSpeedFx)
+    : null;
   const ordnance = attack.ordnanceKind === undefined ? undefined : registry.ordnance[attack.ordnanceKind];
   for (let i = 0; i < attack.bulletCount; i++) {
     const index = allocEnemyBullet(world);
@@ -203,8 +207,8 @@ export function spawnEnemyAttack(
     const ang = (baseAng + patternOffset(attack, i)) & ANGLE_MASK;
     b.x = originX;
     b.y = originY;
-    b.vx = fxMul(fxCos(ang), attack.bulletSpeedFx);
-    b.vy = fxMul(fxSin(ang), attack.bulletSpeedFx);
+    b.vx = exact === null ? fxMul(fxCos(ang), attack.bulletSpeedFx) : exact.vx;
+    b.vy = exact === null ? fxMul(fxSin(ang), attack.bulletSpeedFx) : exact.vy;
     b.angleAng = ang;
     b.radiusFx = attack.bulletRadiusFx;
     b.damageSub = attack.bulletDamageSub;

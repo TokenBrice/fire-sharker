@@ -24,8 +24,8 @@ import {
 } from '@sim/constants';
 import {
   clampInt,
-  divFloor,
   divTrunc,
+  fxAimVelocity,
   fxAtan2,
   fxCos,
   fxMul,
@@ -41,9 +41,12 @@ import {
   allocEnemy,
   allocEnemyBullet,
   allocHazard,
+  freeSlot,
   type HazardSlot,
 } from '@sim/state/pools';
 import type { PlayerState, WorldState } from '@sim/state/world';
+import { addFragmentProgress } from './economy';
+import { initPathVelocity } from './timeline';
 
 /* ------------------------------------------------------------------ */
 /* Tunables (boss runtime only; content data lives in @content/bosses) */
@@ -59,11 +62,11 @@ const PATROL_ANG_PER_TICK = 2;
 const SPIRAL_ANG_PER_TICK = 7;
 const ANGLE_PERIOD = 1024;
 const ANGLE_DOWN = 256;
-/** Each 100 units of sector fragment progress banks one blueprint fragment. */
-const FRAGMENT_PROGRESS_PER_FRAGMENT = 100;
 const HAZARD_ORB_RADIUS_FX = 640;
 const THERMAL_AURA_TICK_INTERVAL = 15;
-/** Sentinel for a fired one-shot phase spawn event in `boss.attackTimers`. */
+/** The aura is re-armed every burning tick, so 2 ticks is one tick of slack past a missed refresh. */
+const THERMAL_AURA_REFRESH_TICKS = 2;
+/** Sentinel for a fully spawned phase spawn event in `boss.attackTimers`. */
 const SPAWN_EVENT_DONE = -1;
 
 function at<T>(arr: readonly T[], index: number): T {
@@ -111,7 +114,9 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
     const slot = at(world.pools.enemies, index);
     const scaledHp = scaleBps(part.maxHpSub, hpScaleBps);
     slot.bossPartId = part.id;
-    slot.layer = 'air';
+    // The Colossus is a ground siege tank: pilots fly over it without contact death (the
+    // thermal flak aura punishes camping) while every player shot still connects.
+    slot.layer = 'ground';
     slot.x = boss.x + part.offsetXFx;
     slot.y = boss.y + part.offsetYFx;
     slot.spawnX = slot.x;
@@ -171,6 +176,8 @@ export function stepBossAI(world: WorldState, registry: ContentRegistry): void {
   if (boss.entryRemainingTicks > 0) {
     boss.y = minInt(bossDef.hoverYFx, boss.y + bossDef.entrySpeedFx);
     boss.entryRemainingTicks -= 1;
+    // Hold position once the hover line is reached so the sprite stops extrapolating downward.
+    if (boss.y >= bossDef.hoverYFx) boss.vy = 0;
     syncBossParts(world, bossDef);
     return;
   }
@@ -229,10 +236,10 @@ function updatePhase(world: WorldState, bossDef: BossDef): BossPhaseDef {
   return at(bossDef.phases, phaseIndex);
 }
 
-/** `[core attack cooldowns..., one-shot spawn event countdowns...]`. */
+/** `[core attack cooldowns..., (spawn countdown, adds remaining) per phase spawn event...]`. */
 function initPhaseTimers(phase: BossPhaseDef): number[] {
   const timers = phase.coreAttacks.map((attack) => attack.firstShotDelayTicks);
-  for (const event of phase.spawnEvents) timers.push(event.atTick);
+  for (const event of phase.spawnEvents) timers.push(event.atTick, event.count);
   return timers;
 }
 
@@ -274,6 +281,7 @@ function stepTurretAttacks(
   }
 }
 
+/** Releases adds one per `spacingTicks` instead of dumping the whole flight on a single tick. */
 function stepPhaseAdds(
   world: WorldState,
   registry: ContentRegistry,
@@ -283,64 +291,71 @@ function stepPhaseAdds(
   const boss = world.boss;
   let allDone = true;
   for (let i = 0; i < phase.spawnEvents.length; i++) {
-    const timerIndex = phase.coreAttacks.length + i;
+    const timerIndex = phase.coreAttacks.length + 2 * i;
+    const remainingIndex = timerIndex + 1;
     const remaining = at(boss.attackTimers, timerIndex);
     if (remaining === SPAWN_EVENT_DONE) continue;
     const next = remaining - 1;
-    if (next <= 0) {
-      spawnPhaseAdds(world, registry, bossDef, at(phase.spawnEvents, i));
-      boss.attackTimers[timerIndex] = SPAWN_EVENT_DONE;
-    } else {
+    if (next > 0) {
       boss.attackTimers[timerIndex] = next;
       allDone = false;
+      continue;
+    }
+    const event = at(phase.spawnEvents, i);
+    spawnPhaseAdds(world, registry, bossDef, event, event.count - at(boss.attackTimers, remainingIndex));
+    const left = at(boss.attackTimers, remainingIndex) - 1;
+    boss.attackTimers[remainingIndex] = left;
+    if (left > 0) {
+      boss.attackTimers[timerIndex] = maxInt(1, event.spacingTicks);
+      allDone = false;
+    } else {
+      boss.attackTimers[timerIndex] = SPAWN_EVENT_DONE;
     }
   }
   if (allDone) boss.phaseAddsPaid = true;
 }
 
+/** Spawns the `spawnIndex`-th add of `event` into a normal slot and sets it moving onto the field. */
 function spawnPhaseAdds(
   world: WorldState,
   registry: ContentRegistry,
   bossDef: BossDef,
   event: SpawnEventDef,
+  spawnIndex: number,
 ): void {
   if (event.coopOnly === true && world.mode !== 'coop') return;
   const def = registry.enemies[event.enemyId];
   const baseX = scaleBps(PLAYFIELD_W_FX, event.xFracBps);
   const stepX = scaleBps(PLAYFIELD_W_FX, event.xStepBps);
   const boss = world.boss;
-  for (let i = 0; i < event.count; i++) {
-    const index = allocEnemy(world);
-    if (index === -1) return;
-    const slot = at(world.pools.enemies, index);
-    const hp = scaleBps(def.maxHpSub, event.hpScaleBps);
-    slot.enemyId = event.enemyId;
-    slot.layer = def.layer;
-    slot.x = clampInt(baseX + stepX * i, 0, PLAYFIELD_W_FX);
-    slot.y = -event.entryOffsetFx;
-    slot.spawnX = slot.x;
-    slot.spawnY = slot.y;
-    slot.hpSub = hp;
-    slot.maxHpSub = hp;
-    slot.armorBps = def.armorBps;
-    slot.radiusFx = def.hitboxRadiusFx;
-    slot.contactDamageSub = def.contactDamageSub;
-    // Co-op flank escorts and adds past the per-phase cap are worth 0 Salvage.
-    slot.coopOnly = event.coopOnly === true;
-    slot.salvageValue = slot.coopOnly
-      ? 0
-      : boss.spawnCursor < bossDef.phaseAddSalvageCap
-        ? def.salvageValue
-        : 0;
-    slot.capacitorValue = def.capacitorValue;
-    slot.score = def.score;
-    slot.explosionSize = def.explosionSize;
-    slot.path = event.path;
-    slot.attackTimers = def.attacks.map((attack) => attack.firstShotDelayTicks);
-    slot.isBossAdd = true;
-    slot.guaranteedDrop = event.guaranteedDrop ?? null;
-    if (!slot.coopOnly) boss.spawnCursor += 1;
-  }
+  const index = allocEnemy(world);
+  if (index === -1) return;
+  const slot = at(world.pools.enemies, index);
+  const hp = scaleBps(def.maxHpSub, event.hpScaleBps);
+  slot.enemyId = event.enemyId;
+  slot.layer = def.layer;
+  slot.x = clampInt(baseX + stepX * spawnIndex, 0, PLAYFIELD_W_FX);
+  slot.y = -event.entryOffsetFx;
+  slot.spawnX = slot.x;
+  slot.spawnY = slot.y;
+  slot.hpSub = hp;
+  slot.maxHpSub = hp;
+  slot.armorBps = def.armorBps;
+  slot.radiusFx = def.hitboxRadiusFx;
+  slot.contactDamageSub = def.contactDamageSub;
+  // Co-op flank escorts and adds past the per-phase cap are worth 0 Salvage and 0 Capacitor.
+  slot.coopOnly = event.coopOnly === true;
+  const unpaid = slot.coopOnly || boss.spawnCursor >= bossDef.phaseAddSalvageCap;
+  slot.salvageValue = unpaid ? 0 : def.salvageValue;
+  slot.capacitorValue = unpaid ? 0 : def.capacitorValue;
+  slot.score = def.score;
+  slot.explosionSize = def.explosionSize;
+  slot.path = event.path;
+  slot.attackTimers = def.attacks.map((attack) => attack.firstShotDelayTicks);
+  slot.isBossAdd = true;
+  slot.guaranteedDrop = event.guaranteedDrop ?? null;
+  initPathVelocity(slot, def, event.path);
+  if (!slot.coopOnly) boss.spawnCursor += 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -374,8 +389,14 @@ function fireAttack(
   switch (attack.pattern) {
     case 'aimed': {
       const target = nearestAlivePilot(world, x, y);
-      const baseAngle = target !== null ? fxAtan2(target.y - y, target.x - x) : ANGLE_DOWN;
-      emitFan(world, registry, x, y, attack, sourceUid, baseAngle);
+      if (attack.bulletCount === 1) {
+        // A single aimed shot uses the exact normalized velocity instead of the 10-bit angle table.
+        const baseAngle = target !== null ? fxAtan2(target.y - y, target.x - x) : ANGLE_DOWN;
+        const velocity = target !== null ? fxAimVelocity(target.x - x, target.y - y, attack.bulletSpeedFx) : undefined;
+        emitBullet(world, registry, x, y, baseAngle, attack, sourceUid, velocity);
+        break;
+      }
+      emitFan(world, registry, x, y, attack, sourceUid, target !== null ? fxAtan2(target.y - y, target.x - x) : ANGLE_DOWN);
       break;
     }
     case 'curtain':
@@ -422,14 +443,16 @@ function emitBullet(
   angle: number,
   attack: EnemyAttackDef,
   sourceUid: number,
+  /** Exact velocity; omit to derive it from the 10-bit angle. */
+  velocity?: { readonly vx: number; readonly vy: number },
 ): void {
   const index = allocEnemyBullet(world);
   if (index === -1) return;
   const bullet = at(world.pools.enemyBullets, index);
   bullet.x = x;
   bullet.y = y;
-  bullet.vx = fxMul(fxCos(angle), attack.bulletSpeedFx);
-  bullet.vy = fxMul(fxSin(angle), attack.bulletSpeedFx);
+  bullet.vx = velocity === undefined ? fxMul(fxCos(angle), attack.bulletSpeedFx) : velocity.vx;
+  bullet.vy = velocity === undefined ? fxMul(fxSin(angle), attack.bulletSpeedFx) : velocity.vy;
   bullet.radiusFx = attack.bulletRadiusFx;
   bullet.damageSub = attack.bulletDamageSub;
   bullet.shape = attack.bulletShape;
@@ -475,6 +498,9 @@ function stepPointBlankHazard(world: WorldState, bossDef: BossDef): void {
       break;
     case 'warning':
       boss.hazardTicks -= 1;
+      // The ring tracks the patrolling boss every tick instead of freezing at the warning origin.
+      boss.hazardOriginX = boss.x;
+      boss.hazardOriginY = boss.y;
       if (boss.hazardTicks <= 0) {
         boss.hazardState = 'burning';
         boss.hazardTicks = hazard.burnTicks;
@@ -484,11 +510,16 @@ function stepPointBlankHazard(world: WorldState, bossDef: BossDef): void {
       break;
     case 'burning':
       boss.hazardTicks -= 1;
-      refreshThermalAura(world, hazard);
+      boss.hazardOriginX = boss.x;
+      boss.hazardOriginY = boss.y;
       if (boss.hazardTicks <= 0) {
+        // Instant cleanup: no invisible lingering burn once the state leaves 'burning'.
         boss.hazardState = 'cooldown';
         boss.hazardTicks = hazard.cooldownTicks;
+        releaseThermalAura(world);
+        break;
       }
+      refreshThermalAura(world, hazard);
       break;
     case 'cooldown':
       boss.hazardTicks -= 1;
@@ -542,8 +573,18 @@ function refreshThermalAura(world: WorldState, hazard: PointBlankHazardDef): voi
   aura.y = boss.y;
   aura.radiusFx = hazard.burnRadiusFx;
   aura.damageSub = hazard.orbDamageSub;
-  aura.remainingTicks = hazard.burnTicks;
-  aura.maxTicks = hazard.burnTicks;
+  // Short leash re-armed every burning tick: the aura dies with the state, never lingers 30 t.
+  aura.remainingTicks = THERMAL_AURA_REFRESH_TICKS;
+  aura.maxTicks = THERMAL_AURA_REFRESH_TICKS;
+}
+
+/** Deactivates the thermal aura on the exact tick 'burning' ends. */
+function releaseThermalAura(world: WorldState): void {
+  const hazards = world.pools.hazards;
+  for (let i = 0; i < hazards.length; i++) {
+    const slot = at(hazards, i);
+    if (slot.active && slot.kind === 'thermal_aura') freeSlot(hazards, i);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -597,7 +638,7 @@ export function settleBossOutcome(
     if (remainingHardpoints === 0) {
       boss.fullDismantled = true;
       world.economy.currentSectorSalvage += bossDef.fullDismantleBonusSalvage;
-      bankFragmentProgress(world, bossDef.fullDismantleFragmentProgress);
+      addFragmentProgress(world, bossDef.fullDismantleFragmentProgress);
     }
     if (!world.economy.bankedRewards.clearedBossIds.includes(bossId)) {
       world.economy.bankedRewards.clearedBossIds.push(bossId);
@@ -638,15 +679,4 @@ function deactivateBossParts(world: WorldState): void {
 
 function clearEnemyBullets(world: WorldState): void {
   for (const bullet of world.pools.enemyBullets) bullet.active = false;
-}
-
-function bankFragmentProgress(world: WorldState, progress: number): void {
-  const economy = world.economy;
-  economy.currentSectorFragmentProgress += progress;
-  const fragments = divFloor(economy.currentSectorFragmentProgress, FRAGMENT_PROGRESS_PER_FRAGMENT);
-  if (fragments > 0) {
-    // `blueprintFragments` is readonly on the persisted rewards type; banking mutates it in place.
-    (economy.bankedRewards as { blueprintFragments: number }).blueprintFragments += fragments;
-    economy.currentSectorFragmentProgress -= fragments * FRAGMENT_PROGRESS_PER_FRAGMENT;
-  }
 }

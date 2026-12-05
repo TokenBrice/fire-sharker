@@ -56,14 +56,34 @@ export function addSalvage(world: WorldState, amount: number): void {
   if (amount > 0) world.economy.currentSectorSalvage += amount;
 }
 
+/** Ordinary Salvage (enemy kills, Salvage pickups) rides the sortie multiplier; fixed payouts use `addSalvage`. */
+export function addScaledSalvage(world: WorldState, rawSalvage: number): void {
+  addSalvage(world, scaleBps(rawSalvage, computeSortieMultiplierBps(world)));
+}
+
+/**
+ * Sector fragment progress accumulates in isolation: nothing is banked until the sector
+ * is banked, so a manual abort forfeits it while a clear or final death keeps 100%.
+ */
 export function addFragmentProgress(world: WorldState, progress: number): void {
+  world.economy.currentSectorFragmentProgress += progress;
+}
+
+/**
+ * Banks the sector's earnings: current Salvage and XP (+ `extraXp`) move to the run rewards
+ * and every 100 fragment progress becomes one blueprint fragment; the remainder carries over.
+ */
+export function bankCurrentSectorRewards(world: WorldState, extraXp = 0): void {
   const economy = world.economy;
-  economy.currentSectorFragmentProgress += progress;
-  while (economy.currentSectorFragmentProgress >= FRAGMENT_PROGRESS_PER_FRAGMENT) {
-    economy.currentSectorFragmentProgress -= FRAGMENT_PROGRESS_PER_FRAGMENT;
-    // `blueprintFragments` is readonly on the persisted rewards type; banking mutates it in place.
-    (economy.bankedRewards as { blueprintFragments: number }).blueprintFragments += 1;
+  economy.bankedRewards.salvage += economy.currentSectorSalvage;
+  economy.bankedRewards.squadronXp += economy.currentSectorXp + extraXp;
+  const fragments = divTrunc(economy.currentSectorFragmentProgress, FRAGMENT_PROGRESS_PER_FRAGMENT);
+  if (fragments > 0) {
+    economy.bankedRewards.blueprintFragments += fragments;
+    economy.currentSectorFragmentProgress -= fragments * FRAGMENT_PROGRESS_PER_FRAGMENT;
   }
+  economy.currentSectorSalvage = 0;
+  economy.currentSectorXp = 0;
 }
 
 export function spawnPickup(world: WorldState, kind: PickupKind, x: number, y: number, value: number): void {
@@ -161,7 +181,7 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number)
     }
     case 'salvage': {
       scoreValue = pk.value > 0 ? pk.value : SALVAGE_DEFAULT_VALUE;
-      addSalvage(world, scoreValue);
+      addScaledSalvage(world, scoreValue);
       break;
     }
     case 'blueprint_fragment': {
@@ -193,8 +213,21 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
   for (let i = 0; i < pickups.length; i++) {
     const pk = pickups[i];
     if (pk === undefined || !pk.active) continue;
-    pk.x += pk.vx;
-    pk.y += pk.vy;
+    // Magnet clamp: a 25 px pull step must never overshoot the attracting pilot (12 px pickup
+    // radius), or the pickup would oscillate at +-12.5 px forever. Within one step, snap instead.
+    const magnetPilot = pk.magnetizedBy === -1 ? undefined : world.players[pk.magnetizedBy];
+    if (
+      magnetPilot !== undefined &&
+      magnetPilot.active &&
+      magnetPilot.status === 'Alive' &&
+      fxWithinRadius(pk.x, pk.y, magnetPilot.x, magnetPilot.y, MAGNET_PULL_SPEED_FX)
+    ) {
+      pk.x = magnetPilot.x;
+      pk.y = magnetPilot.y;
+    } else {
+      pk.x += pk.vx;
+      pk.y += pk.vy;
+    }
     pk.ageTicks += 1;
 
     let collector: PlayerState | null = null;

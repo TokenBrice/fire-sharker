@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { RetrofitCommand } from '@content/saveTypes';
-import type { AirframeId, ResolvedPilotLoadout } from '@content/types';
+import type { AirframeId, BlueprintId, ResolvedPilotLoadout } from '@content/types';
 import {
   BOSS_RESERVED_SLOTS,
   MAX_ENEMIES,
@@ -23,6 +23,7 @@ import {
   encodeReplayJson,
   verifyReplay,
   type ReplayFileV1,
+  type ReplayStepFn,
 } from '@sim/replay';
 import {
   ENEMY_BULLET_DEFAULTS,
@@ -175,10 +176,10 @@ describe('sim pools', () => {
 });
 
 describe('event ring', () => {
-  it('is a fixed pre-allocated ring with per-tick clear and no overflow', () => {
+  it('exposes only the written slots, never stale ones beyond count', () => {
     const ring = createEventRing();
-    expect(getEvents(ring)).toHaveLength(MAX_EVENTS_PER_TICK);
-    expect(ring.count).toBe(0);
+    expect(getEvents(ring)).toHaveLength(0);
+    expect(ring.events).toHaveLength(MAX_EVENTS_PER_TICK);
     const first = pushEvent(ring, 'graze', 10, 1)!;
     first.xFx = 5;
     first.weapon = 'wpn_beam';
@@ -186,14 +187,19 @@ describe('event ring', () => {
     pushEvent(ring, 'enemy_destroyed', 10);
     expect(ring.count).toBe(2);
     expect(getEvents(ring)[1]).toMatchObject({ type: 'enemy_destroyed', tick: 10, pilot: 0, xFx: 0, weapon: '', chain: 0 });
+    expect(getEvents(ring)[2]).toBeUndefined();
     clearEvents(ring);
     expect(ring.count).toBe(0);
+    expect(getEvents(ring)).toHaveLength(0);
     const again = pushEvent(ring, 'bomb_launched', 11)!;
     expect(again).toBe(first);
     expect(again).toMatchObject({ type: 'bomb_launched', tick: 11, xFx: 0, weapon: '', chain: 0, size: 'small', armored: false });
+    expect(getEvents(ring)).toHaveLength(1);
     for (let i = 1; i < MAX_EVENTS_PER_TICK; i++) expect(pushEvent(ring, 'graze', 11)).not.toBeNull();
     expect(pushEvent(ring, 'graze', 11)).toBeNull();
     expect(ring.count).toBe(MAX_EVENTS_PER_TICK);
+    expect(getEvents(ring)).toHaveLength(MAX_EVENTS_PER_TICK);
+    expect(getEvents(ring)[MAX_EVENTS_PER_TICK - 1]).toMatchObject({ type: 'graze', tick: 11 });
   });
 });
 
@@ -473,6 +479,67 @@ describe('replay codec', () => {
     expect(() => decodeReplayBinary(tampered)).toThrow(/magic/);
     expect(() => decodeReplayBinary(bytes.subarray(0, bytes.length - 1))).toThrow(/truncated/);
     expect(() => decodeReplayBinary(new Uint8Array([...bytes, 0]))).toThrow(/trailing/);
+  });
+
+  it('round-trips alreadyUnlockedBlueprints through JSON + FSHK and verification honours it', () => {
+    const unlocked: readonly BlueprintId[] = ['bp_mod_shield_graze_siphon'];
+    /** Stand-in for the boss first-clear branch: the recorded unlock list decides payout vs blueprint. */
+    const stepWithFirstClear = (owned: readonly BlueprintId[]): ReplayStepFn => (world, p1, p2) => {
+      step(world, p1, p2);
+      if (world.tick !== 3) return;
+      if (owned.includes(unlocked[0]!)) world.economy.currentSectorSalvage += 150;
+      else world.economy.bankedRewards.newBlueprints.push(unlocked[0]!);
+    };
+    const recorder = new ReplayRecorder({ ...HEADER, alreadyUnlockedBlueprints: unlocked });
+    const world = createWorldFromReplay({ ...HEADER, formatVersion: 1, inputs: [], retrofitCommands: [], checkpointHashes: [], finalStateHash: 0 });
+    for (const [p1, p2] of INPUTS) {
+      recorder.recordTick(p1, p2);
+      stepWithFirstClear(unlocked)(world, p1, p2);
+      if (world.tick === 3) recorder.recordCheckpoint(3, computeStateHash(world));
+    }
+    const replay = recorder.finalize(computeStateHash(world));
+    expect(replay.alreadyUnlockedBlueprints).toEqual(unlocked);
+    expect(replay.checkpointHashes.map((c) => c.tick)).toEqual([3]);
+
+    for (const decoded of [decodeReplayJson(encodeReplayJson(replay)), decodeReplayBinary(encodeReplayBinary(replay))]) {
+      expect(decoded).toEqual(replay);
+      expect(decoded.alreadyUnlockedBlueprints).toEqual(unlocked);
+      expect(verifyReplay(decoded, stepWithFirstClear(unlocked), createWorldFromReplay).ok).toBe(true);
+      // Without the recorded list the step would have minted the blueprint instead: caught at tick 3.
+      const blind = verifyReplay(decoded, stepWithFirstClear([]), createWorldFromReplay);
+      expect(blind.ok).toBe(false);
+      expect(blind.mismatchTick).toBe(3);
+    }
+
+    // Headers recorded before the field existed decode as "nothing unlocked"; a non-list is malformed.
+    const legacy = buildReplay();
+    const { alreadyUnlockedBlueprints: _omitted, ...withoutList } = legacy;
+    expect(decodeReplayJson(encodeReplayJson(withoutList))).toEqual({ ...legacy, alreadyUnlockedBlueprints: [] });
+    expect(() => decodeReplayJson(JSON.stringify({ ...withoutList, alreadyUnlockedBlueprints: 'bp_mod_shield_graze_siphon' }))).toThrow(/ReplayFileV1/);
+  });
+
+  it('rejects malformed binary headers and retrofit commands', () => {
+    const replay = buildReplay();
+    const bytes = encodeReplayBinary(replay);
+    // magic(4) + version(2) + schema(2) + contentHash(4) + runSeed(4) + mode(1) + str(4 + 23) + finalSectorIndex(4)
+    const weaponLevelOffset = 4 + 2 + 2 + 4 + 4 + 1 + 4 + replay.sectorStart.length + 4;
+    expect(bytes[weaponLevelOffset]).toBe(replay.startWeaponLevel);
+    const badLevel = bytes.slice();
+    badLevel[weaponLevelOffset] = 5;
+    expect(() => decodeReplayBinary(badLevel)).toThrow(/startWeaponLevel 5/);
+    const zeroLevel = bytes.slice();
+    zeroLevel[weaponLevelOffset] = 0;
+    expect(() => decodeReplayBinary(zeroLevel)).toThrow(/startWeaponLevel 0/);
+
+    const noP1 = encodeReplayBinary({ ...replay, loadouts: [null, null] as unknown as ReplayFileV1['loadouts'] });
+    expect(() => decodeReplayBinary(noP1)).toThrow(/P1 loadout missing/);
+
+    // A lone retrofit command is the last record before checkpointCount(4) + finalStateHash(4).
+    const lone = new ReplayRecorder(HEADER);
+    lone.recordRetrofitCommand(RETROFIT_CMD);
+    const cmdBytes = encodeReplayBinary(lone.finalize(0));
+    cmdBytes[cmdBytes.length - 9] = 0xff;
+    expect(() => decodeReplayBinary(cmdBytes)).toThrow(/unknown retrofit action at command 0/);
   });
 
   it('verifies a faithful replay and detects tampering', () => {

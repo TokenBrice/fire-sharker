@@ -3,7 +3,7 @@
  * collisions with the shield-shatter breaker, co-op rescue beacons, the graze ring,
  * and player-shot damage / kill settlement.
  */
-import { LOADOUT_FLAG, type ContentRegistry, type EvolutionBehaviorDef } from '@content/types';
+import { LOADOUT_FLAG, type ContentRegistry, type EvolutionBehaviorDef, type RetrofitEffectDef } from '@content/types';
 import {
   BEAM_GRAZE_COOLDOWN_TICKS,
   BOMB_FRAG_GRAZE_DIRECT,
@@ -53,6 +53,7 @@ import { addBombFragments, creditCapacitor } from './capacitor';
 import {
   addFragmentProgress,
   addSalvage,
+  addScaledSalvage,
   addScore,
   applyPowerIconToPilot,
   computeSortieMultiplierBps,
@@ -68,6 +69,11 @@ const BOMB_HOLD_IFRAMES_TICKS = 4;
 const BOMB_BLAST_RADIUS_FX = 46_080; // 180 px
 const BOMB_BLAST_TICKS = 18;
 const BOMB_ENEMY_DAMAGE_SUB = 60_000;
+/** Blast centre projects 2 px forward per held tick (60 px on a full 30 t hold). */
+const BOMB_HOLD_PROJECTION_FX = 512;
+/** `rf_bomb_shrapnel` radial shards fly 4 px/tick for 0.5 s (120 px). */
+const BOMB_SHRAPNEL_SPEED_FX = 1_024;
+const FULL_TURN_ANG = 1024;
 const BOSS_HARDPOINT_SCORE = 2_500;
 /** Rescue beacons drift down 0.25 px/tick while waiting for the partner. */
 const BEACON_DRIFT_FX = 64;
@@ -91,13 +97,15 @@ function at<T>(arr: readonly T[], index: number): T {
 
 /**
  * Inline smart-bomb detonation. All damage resolves here, so the blast hazard is
- * purely cosmetic and an exhausted hazard pool can never weaken a bomb.
+ * purely cosmetic and an exhausted hazard pool can never weaken a bomb. `holdTicks`
+ * projects the blast centre forward (0 for an instant deathbomb).
  */
-function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentRegistry): void {
+function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentRegistry, holdTicks: number): void {
+  const blastY = maxInt(PLAYER_MIN_Y_FX, p.y - holdTicks * BOMB_HOLD_PROJECTION_FX);
   const ev = pushEvent(world.events, 'bomb_detonated', world.tick, p.pilot);
   if (ev !== null) {
     ev.xFx = p.x;
-    ev.yFx = p.y;
+    ev.yFx = blastY;
   }
   const blastIndex = allocHazard(world);
   if (blastIndex !== -1) {
@@ -105,7 +113,7 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     h.kind = 'bomb_blast';
     h.pilot = p.pilot;
     h.x = p.x;
-    h.y = p.y;
+    h.y = blastY;
     h.radiusFx = BOMB_BLAST_RADIUS_FX;
     h.damageSub = 0;
     h.remainingTicks = BOMB_BLAST_TICKS;
@@ -126,9 +134,7 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
 
   // Regular enemies take a flat hit; boss parts share one capped damage budget.
   const boss = world.boss;
-  const shrapnel = p.retrofits.includes('rf_bomb_shrapnel')
-    ? registry.retrofits.rf_bomb_shrapnel.effect
-    : null;
+  const shrapnel = p.retrofits.includes('rf_bomb_shrapnel') ? registry.retrofits.rf_bomb_shrapnel.effect : null;
   const shrapnelBonusSub =
     shrapnel !== null && shrapnel.kind === 'bomb_shrapnel'
       ? shrapnel.count * scaleBps(BOMB_ENEMY_DAMAGE_SUB, shrapnel.damageBps)
@@ -165,6 +171,39 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     e.hpSub -= BOMB_ENEMY_DAMAGE_SUB;
     if (e.hpSub <= 0) p.stats.kills += 1;
   }
+
+  // `rf_bomb_shrapnel`: radial shards that only damage non-boss enemies (the boss budget
+  // above already enforces the strict per-bomb cap).
+  if (shrapnel !== null && shrapnel.kind === 'bomb_shrapnel') spawnBombShrapnel(world, p, blastY, shrapnel);
+}
+
+function spawnBombShrapnel(
+  world: WorldState,
+  p: PlayerState,
+  blastY: number,
+  effect: Extract<RetrofitEffectDef, { kind: 'bomb_shrapnel' }>,
+): void {
+  const step = effect.count > 0 ? divTrunc(FULL_TURN_ANG, effect.count) : 0;
+  for (let i = 0; i < effect.count; i++) {
+    const index = allocPlayerShot(world);
+    if (index === -1) return;
+    const shard = at(world.pools.playerShots, index);
+    const angle = step * i;
+    shard.pilot = p.pilot;
+    shard.weaponLevel = p.weaponLevel;
+    shard.x = p.x;
+    shard.y = blastY;
+    shard.originX = p.x;
+    shard.originY = blastY;
+    shard.vx = fxMul(fxCos(angle), BOMB_SHRAPNEL_SPEED_FX);
+    shard.vy = fxMul(fxSin(angle), BOMB_SHRAPNEL_SPEED_FX);
+    shard.radiusFx = SHRAPNEL_RADIUS_FX;
+    shard.damageSub = scaleBps(BOMB_ENEMY_DAMAGE_SUB, effect.damageBps);
+    shard.maxAgeTicks = SHRAPNEL_MAX_AGE_TICKS;
+    shard.rangeFx = BOMB_SHRAPNEL_SPEED_FX * SHRAPNEL_MAX_AGE_TICKS;
+    shard.isShrapnel = true;
+    shard.isBombShrapnel = true;
+  }
 }
 
 export function stepBombsAndDeathbombs(
@@ -185,8 +224,12 @@ export function stepBombsAndDeathbombs(
         p.iFrames = maxInt(p.iFrames, BOMB_POST_BLAST_IFRAMES_TICKS);
         p.stats.bombsUsed += 1;
         p.stats.deathbombs += 1;
-        pushEvent(world.events, 'deathbomb_save', world.tick, p.pilot);
-        detonateSmartBomb(world, p, registry);
+        const save = pushEvent(world.events, 'deathbomb_save', world.tick, p.pilot);
+        if (save !== null) {
+          save.xFx = p.x;
+          save.yFx = p.y;
+        }
+        detonateSmartBomb(world, p, registry, 0);
       }
       continue;
     }
@@ -206,9 +249,9 @@ export function stepBombsAndDeathbombs(
     p.iFrames = maxInt(p.iFrames, BOMB_HOLD_IFRAMES_TICKS);
     if ((held[p.pilot] & INPUT_BIT.BOMB) === 0 || p.bombHoldTicks >= BOMB_MAX_HOLD_TICKS) {
       p.bombHolding = false;
-      p.bombHoldTicks = 0;
       p.iFrames = maxInt(p.iFrames, BOMB_POST_BLAST_IFRAMES_TICKS);
-      detonateSmartBomb(world, p, registry);
+      detonateSmartBomb(world, p, registry, p.bombHoldTicks);
+      p.bombHoldTicks = 0;
     }
   }
 }
@@ -300,11 +343,19 @@ function absorbShatter(world: WorldState, p: PlayerState): void {
   }
 
   world.timeline.sectorNoHitValid = false;
-  // Halve the sortie multiplier through the debt so the medal chain stays visible.
+  // Halve the sortie multiplier through the debt so the medal chain stays visible; when the
+  // medal chain alone cannot absorb the halving, the remainder comes out of graze momentum
+  // (so a graze-only x2.50 halves to x1.25 as well).
   const curMult = computeSortieMultiplierBps(world);
   const targetMult = maxInt(BPS_ONE, divFloor(curMult, 2));
-  world.economy.grazeMomentumBps = 0;
-  world.economy.shatterDebtBps = maxInt(0, BPS_ONE + world.economy.medalChainBps - targetMult);
+  const needed = maxInt(0, targetMult - BPS_ONE);
+  if (world.economy.medalChainBps >= needed) {
+    world.economy.grazeMomentumBps = 0;
+    world.economy.shatterDebtBps = world.economy.medalChainBps - needed;
+  } else {
+    world.economy.shatterDebtBps = 0;
+    world.economy.grazeMomentumBps = needed - world.economy.medalChainBps;
+  }
   emitAt(world, 'shield_shatter', p);
 }
 
@@ -464,6 +515,8 @@ function beamGrazeOnCooldown(p: PlayerState, beamId: number, tick: number): bool
 }
 
 export function stepGrazeRing(world: WorldState, registry: ContentRegistry): void {
+  // Sector-clear invulnerability: zero graze, zero bomb fragments, zero score.
+  if (world.timeline.sectorClearInvuln) return;
   for (const p of world.players) {
     if (!p.active || p.status !== 'Alive' || p.iFrames !== 0) continue;
     const grazeR = grazeRadiusFx(p, registry);
@@ -563,7 +616,8 @@ function spawnCosmeticHazard(world: WorldState, kind: 'napalm', pilot: 0 | 1, x:
 }
 
 function applyBurn(world: WorldState, e: EnemySlot, s: PlayerShotSlot, behavior: Extract<EvolutionBehaviorDef, { kind: 'burn' }>): void {
-  if (e.layer !== 'ground') return;
+  // Boss parts are ground-layer for contact purposes only; napalm never DoTs them.
+  if (e.layer !== 'ground' || e.bossPartId !== null) return;
   e.burnTicks = behavior.durationTicks;
   e.burnDpsSub = behavior.dpsSubByLevel !== undefined ? at(behavior.dpsSubByLevel, s.weaponLevel - 1) : behavior.dpsSub;
   e.burnPilot = s.pilot;
@@ -647,6 +701,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
     for (let i = 0; i < enemies.length; i++) {
       const e = at(enemies, i);
       if (!e.active || e.hpSub <= 0 || s.hitUids.includes(e.uid)) continue;
+      if (s.isBombShrapnel && e.bossPartId !== null) continue;
       if (!fxWithinRadius(s.x, s.y, e.x, e.y, s.radiusFx + e.radiusFx)) continue;
 
       let dmg = s.isWingman ? s.damageSub : applyFalloff(s.damageSub, s, registry);
@@ -743,11 +798,17 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         const part2 = at(enemies, j);
         if (part2.active && part2.bossPartId !== null && part2.uid !== boss.coreUid && part2.hpSub > 0) remainingTurrets += 1;
       }
-      if (remainingTurrets === 0) pushEvent(world.events, 'boss_armor_broken', world.tick);
+      if (remainingTurrets === 0) {
+        const broken = pushEvent(world.events, 'boss_armor_broken', world.tick);
+        if (broken !== null) {
+          broken.xFx = boss.x;
+          broken.yFx = boss.y;
+        }
+      }
       continue;
     }
 
-    if (!e.coopOnly) addSalvage(world, e.salvageValue);
+    if (!e.coopOnly) addScaledSalvage(world, e.salvageValue);
     addScore(world, e.score);
     for (const pl of world.players) creditCapacitor(world, pl, e.capacitorValue, 'kill');
     if (e.guaranteedDrop === 'power' || e.guaranteedDrop === 'bomb' || e.guaranteedDrop === 'retrofit_crate' || e.guaranteedDrop === 'blueprint_fragment') {

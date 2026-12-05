@@ -4,7 +4,7 @@
  * little-endian header fields, length-prefixed UTF-8 strings, uint16 input pairs.
  */
 import type { RetrofitCommand, RetrofitCommandAction, RunMode } from '@content/saveTypes';
-import type { ResolvedPilotLoadout, SectorId } from '@content/types';
+import type { BlueprintId, ResolvedPilotLoadout, SectorId } from '@content/types';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
 import { divTrunc, maxInt } from '@sim/math/fixed';
 import { computeStateHash, type WorldState } from './state/world';
@@ -26,6 +26,11 @@ export interface ReplayFileV1 {
   readonly startWeaponLevel: 1 | 2 | 3 | 4;
   readonly initialAutofire: readonly [boolean, boolean];
   readonly initialRerolls: readonly [number, number];
+  /**
+   * Hangar blueprints already owned at recording time. Boss first-clear payouts branch on
+   * it, so a replay only re-verifies when it carries the list itself.
+   */
+  readonly alreadyUnlockedBlueprints?: readonly BlueprintId[];
   readonly loadouts: readonly [ResolvedPilotLoadout, ResolvedPilotLoadout | null];
   /** Flat uint16 stream: `inputs[2 * tick]` = P1 mask, `inputs[2 * tick + 1]` = P2 mask. */
   readonly inputs: readonly number[];
@@ -77,6 +82,7 @@ export class ReplayRecorder {
       startWeaponLevel: this.header.startWeaponLevel,
       initialAutofire: this.header.initialAutofire,
       initialRerolls: this.header.initialRerolls,
+      alreadyUnlockedBlueprints: this.header.alreadyUnlockedBlueprints ?? [],
       loadouts: this.header.loadouts,
       inputs: this.inputs,
       retrofitCommands: this.retrofitCommands,
@@ -93,6 +99,7 @@ export class ReplayRecorder {
 function isReplayFileV1(data: unknown): data is ReplayFileV1 {
   if (data === null || typeof data !== 'object') return false;
   const r = data as Record<string, unknown>;
+  const unlocked = r['alreadyUnlockedBlueprints'];
   return (
     r['formatVersion'] === 1 &&
     typeof r['simSchemaVersion'] === 'number' &&
@@ -104,6 +111,7 @@ function isReplayFileV1(data: unknown): data is ReplayFileV1 {
     typeof r['startWeaponLevel'] === 'number' &&
     Array.isArray(r['initialAutofire']) &&
     Array.isArray(r['initialRerolls']) &&
+    (unlocked === undefined || (Array.isArray(unlocked) && unlocked.every((id) => typeof id === 'string'))) &&
     Array.isArray(r['loadouts']) &&
     r['loadouts'].length === 2 &&
     Array.isArray(r['inputs']) &&
@@ -120,7 +128,8 @@ export function encodeReplayJson(replay: ReplayFileV1): string {
 export function decodeReplayJson(json: string): ReplayFileV1 {
   const data: unknown = JSON.parse(json);
   if (!isReplayFileV1(data)) throw new Error('decodeReplayJson: not a ReplayFileV1');
-  return data;
+  // Older headers omit the unlock list; a replay recorded without it behaves as "nothing unlocked".
+  return data.alreadyUnlockedBlueprints === undefined ? { ...data, alreadyUnlockedBlueprints: [] } : data;
 }
 
 /* ------------------------------------------------------------------ */
@@ -297,6 +306,9 @@ export function encodeReplayBinary(replay: ReplayFileV1): Uint8Array {
   w.u8(replay.initialAutofire[1] ? 1 : 0);
   w.u16(replay.initialRerolls[0]);
   w.u16(replay.initialRerolls[1]);
+  const unlocked = replay.alreadyUnlockedBlueprints ?? [];
+  w.u32(unlocked.length);
+  for (const id of unlocked) w.str(id);
   for (const loadout of replay.loadouts) {
     w.u8(loadout === null ? 0 : 1);
     if (loadout !== null) w.str(JSON.stringify(loadout));
@@ -337,13 +349,18 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV1 {
   const sectorStart = r.str() as SectorId;
   const finalSectorIndex = r.u32();
   const startWeaponLevel = r.u8() as 1 | 2 | 3 | 4;
+  if (startWeaponLevel < 1 || startWeaponLevel > 4) throw new Error(`FSHK: startWeaponLevel ${startWeaponLevel} out of range 1..4`);
   const initialAutofire: [boolean, boolean] = [r.u8() === 1, r.u8() === 1];
   const initialRerolls: [number, number] = [r.u16(), r.u16()];
+  const alreadyUnlockedBlueprints: BlueprintId[] = [];
+  const unlockedCount = r.u32();
+  for (let i = 0; i < unlockedCount; i++) alreadyUnlockedBlueprints.push(r.str() as BlueprintId);
   const loadouts: [ResolvedPilotLoadout, ResolvedPilotLoadout | null] = [null as unknown as ResolvedPilotLoadout, null];
   for (let i = 0; i < 2; i++) {
     const present = r.u8() === 1;
     if (present) loadouts[i] = JSON.parse(r.str()) as ResolvedPilotLoadout;
   }
+  if (loadouts[0] === null) throw new Error('FSHK: P1 loadout missing');
   const ticks = r.u32();
   const inputs: number[] = new Array<number>(2 * ticks).fill(0);
   for (let t = 0; t < ticks; t++) inputs[2 * t] = r.u16();
@@ -351,7 +368,11 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV1 {
   const retrofitCommands: RetrofitCommand[] = [];
   const commandCount = r.u32();
   for (let i = 0; i < commandCount; i++) {
-    retrofitCommands.push({ atTick: r.u32(), pilot: r.u8() as 0 | 1, action: RETROFIT_ACTIONS[r.u8()] as RetrofitCommandAction });
+    const atTick = r.u32();
+    const pilot = r.u8() as 0 | 1;
+    const action = RETROFIT_ACTIONS[r.u8()];
+    if (action === undefined) throw new Error(`FSHK: unknown retrofit action at command ${i}`);
+    retrofitCommands.push({ atTick, pilot, action });
   }
   const checkpointHashes: ReplayCheckpoint[] = [];
   const checkpointCount = r.u32();
@@ -369,6 +390,7 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV1 {
     startWeaponLevel,
     initialAutofire,
     initialRerolls,
+    alreadyUnlockedBlueprints,
     loadouts,
     inputs,
     retrofitCommands,

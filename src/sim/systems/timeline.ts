@@ -106,7 +106,8 @@ export function initSectorTimeline(
   enterSegment(world, registry, 0);
 }
 
-function initPathVelocity(e: EnemySlot, def: EnemyDef, path: EnemyPathKind): void {
+/** Initial velocity for `path` so freshly spawned enemies actually move onto the playfield. */
+export function initPathVelocity(e: EnemySlot, def: EnemyDef, path: EnemyPathKind): void {
   switch (path) {
     case 'scroll_ground':
       e.vx = def.moveSpeedFx;

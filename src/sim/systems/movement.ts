@@ -17,7 +17,6 @@ export function stepPlayerMovement(world: WorldState, held: readonly [number, nu
     if (p.dashTicksRemaining > 0) {
       p.x += p.dashVx;
       p.y += p.dashVy;
-      p.dashTicksRemaining -= 1;
     } else {
       const input = held[p.pilot];
       const dir = input & DIR_MASK;
@@ -28,5 +27,15 @@ export function stepPlayerMovement(world: WorldState, held: readonly [number, nu
 
     p.x = clampInt(p.x, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
     p.y = clampInt(p.y, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
+  }
+}
+
+/**
+ * Ticks the dash counter down after the collision pass so the swept segment test
+ * (`fxSegmentHitsCircle`) covers all 10 dash ticks including the final one.
+ */
+export function tickDashCounters(world: WorldState): void {
+  for (const p of world.players) {
+    if (p.active && p.status === 'Alive' && p.dashTicksRemaining > 0) p.dashTicksRemaining -= 1;
   }
 }

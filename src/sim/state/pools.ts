@@ -78,6 +78,8 @@ export interface PlayerShotSlot {
   hardRangeCapFx: number;
   isWingman: boolean;
   isShrapnel: boolean;
+  /** Bomb-shrapnel retrofit shards: never damage boss parts (the bomb cap already covers those). */
+  isBombShrapnel: boolean;
   isArc: boolean;
   ordnanceBreaker: boolean;
 }
@@ -192,6 +194,7 @@ export const PLAYER_SHOT_DEFAULTS = {
   hardRangeCapFx: 0,
   isWingman: false,
   isShrapnel: false,
+  isBombShrapnel: false,
   isArc: false,
   ordnanceBreaker: false,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;

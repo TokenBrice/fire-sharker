@@ -107,7 +107,7 @@ export function pushEvent(ring: SimEventRing, type: SimEventType, tick: number, 
   return e;
 }
 
-/** Backing slot array; iterate `[0, ring.count)` only. */
+/** Events written this tick: exactly `[0, ring.count)`, so stale slots can never be read. */
 export function getEvents(ring: SimEventRing): readonly SimEvent[] {
-  return ring.events;
+  return ring.events.slice(0, ring.count);
 }
