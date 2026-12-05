@@ -158,8 +158,10 @@ export function spawnEnemyFromEvent(
   e.armorBps = def.armorBps;
   e.radiusFx = def.hitboxRadiusFx;
   e.contactDamageSub = def.contactDamageSub;
-  e.salvageValue = def.salvageValue;
-  e.capacitorValue = def.capacitorValue;
+  // Co-op-only escorts are pressure, never payout: 0 Salvage and 0 Capacitor.
+  e.coopOnly = ev.coopOnly === true;
+  e.salvageValue = e.coopOnly ? 0 : def.salvageValue;
+  e.capacitorValue = e.coopOnly ? 0 : def.capacitorValue;
   e.score = def.score;
   e.explosionSize = def.explosionSize;
   e.path = ev.path;

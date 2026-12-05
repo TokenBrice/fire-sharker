@@ -351,7 +351,8 @@ function spawnPhaseAdds(
   slot.score = def.score;
   slot.explosionSize = def.explosionSize;
   slot.path = event.path;
-  slot.attackTimers = def.attacks.map((attack) => attack.firstShotDelayTicks);
+  // Co-op flank escorts never fire: boss bullet counts stay identical to solo across the fight.
+  slot.attackTimers = slot.coopOnly ? [] : def.attacks.map((attack) => attack.firstShotDelayTicks);
   slot.isBossAdd = true;
   slot.guaranteedDrop = event.guaranteedDrop ?? null;
   initPathVelocity(slot, def, event.path);

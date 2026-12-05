@@ -17,6 +17,7 @@ import { SECTOR_1 } from '@content/sectors/sector1';
 import type { BankedRunRewards, PilotLoadout, SquadronSaveV1 } from '@content/saveTypes';
 import type {
   AirframeId,
+  BlueprintId,
   ContentRegistry,
   EvolutionId,
   ModuleId,
@@ -30,6 +31,7 @@ import type {
 } from '@content/types';
 import { LOADOUT_FLAG } from '@content/types';
 import {
+  BOMB_EMP_MAX_BULLETS,
   BPS_ONE,
   MAX_CAPACITOR_BONUS_BPS,
   MAX_PERM_DPS_BONUS_BPS,
@@ -37,7 +39,7 @@ import {
   SHARK_FIRE_MAX_EDGE_FX,
   TICK_HZ,
 } from '@sim/constants';
-import { divTrunc, fxFromInt, scaleBps } from '@sim/math/fixed';
+import { divTrunc, fxFromInt, minInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { getEvents } from '@sim/state/events';
 import { allocEnemy, allocEnemyBullet, type EnemySlot } from '@sim/state/pools';
@@ -50,6 +52,7 @@ import {
   filterEligibleRetrofits,
   getPilotLoadoutTags,
   resolvePlayerLoadout,
+  unlockBlueprintWithFragments,
 } from '@sim/systems/progression';
 import { EMPTY_REWARDS, createDefaultSquadronSave } from '@platform/storage';
 
@@ -166,6 +169,8 @@ function measureDps(opts: {
   readonly wingman: boolean;
   readonly distancePx: number;
   readonly radiusPx?: number;
+  /** Extra in-run retrofits pushed onto P1 before the window. */
+  readonly retrofits?: readonly RetrofitId[];
 }): DpsSample {
   const world = makeSoloWorld(
     makeLoadout(opts.weaponId, opts.evolutionId, opts.wingman ? { wingman: { moduleId: 'mod_wing_point_defense', tier: 'standard' } } : {}),
@@ -173,6 +178,7 @@ function measureDps(opts: {
     opts.masteryBps,
     opts.wingman,
   );
+  world.players[0].retrofits.push(...(opts.retrofits ?? []));
   const target = spawnStationaryTarget(world, opts.distancePx, opts.radiusPx ?? TARGET_R_PX);
   const hp0 = target.hpSub;
   let burnTicks = 0;
@@ -351,13 +357,103 @@ describe('v0.1b-G1 Budget Gate — permanent single-target DPS budget (max maste
     }
   });
 
-  it('resolvePlayerLoadout clamps Hangar mastery to MAX_PERM_DPS_BONUS_BPS and reports the budget', () => {
+  it('max mastery + Buckshot never exceeds the +25% permanent cap; a Retrofit weapon_bonus stacks AFTER the clamp', () => {
+    const buckshot = CONTENT_REGISTRY.evolutions.evol_spread_buckshot;
+    expect(buckshot.singleTargetBps).toBe(10_500); // +5%
+    const permanentBps = minInt(scaleBps(BPS_ONE + MASTERY_MAX_BPS, buckshot.singleTargetBps), BPS_ONE + MAX_PERM_DPS_BONUS_BPS);
+    expect(permanentBps).toBe(12_075); // 11_500 x 1.05 = +20.75%, inside the +25% ceiling
+    expect(permanentBps - BPS_ONE).toBeLessThanOrEqual(MAX_PERM_DPS_BONUS_BPS);
+    // The sim clamps the permanent multiplier first, then adds the in-run Retrofit (+15%) unclamped.
+    const RETROFIT_BPS = 1_500;
+    expect(RETROFITS.rf_spread_choke.effect).toEqual({ kind: 'weapon_bonus', weaponId: 'wpn_spread', bps: RETROFIT_BPS });
+    for (const level of LEVELS) {
+      const sample = measureDps({
+        weaponId: 'wpn_spread',
+        evolutionId: 'evol_spread_buckshot',
+        level,
+        masteryBps: MASTERY_MAX_BPS,
+        wingman: false,
+        distancePx: PB_PX,
+        retrofits: ['rf_spread_choke'],
+      });
+      const base = baseSample('wpn_spread', level);
+      expect(directSub(sample, level, 'evol_spread_buckshot')).toBe(analyticDirectSub('wpn_spread', level, permanentBps + RETROFIT_BPS));
+      // Without the Retrofit the whole permanent bonus is <= +25% over the base weapon.
+      const maxed = maxedSample('wpn_spread', 'evol_spread_buckshot', level);
+      expect((directSub(maxed, level, 'evol_spread_buckshot') * BPS_ONE) / base.removedSub - BPS_ONE).toBeLessThanOrEqual(MAX_PERM_DPS_BONUS_BPS);
+    }
+  });
+
+  it('resolvePlayerLoadout clamps Hangar mastery to the 15% mastery cap and reports the +25% budget', () => {
     const resolved = resolvePlayerLoadout(makeLoadout('wpn_spread', 'evol_spread_buckshot'), CONTENT_REGISTRY, { masteryBps: 99_999 });
-    expect(resolved.weaponMasteryBps).toBe(MAX_PERM_DPS_BONUS_BPS);
+    expect(resolved.weaponMasteryBps).toBe(MASTERY_MAX_BPS);
+    expect(resolved.weaponMasteryBps).toBeLessThan(MAX_PERM_DPS_BONUS_BPS);
+    expect(resolvePlayerLoadout(makeLoadout('wpn_spread', null), CONTENT_REGISTRY, { masteryBps: -5 }).weaponMasteryBps).toBe(0);
     const budget = computeLoadoutPowerBudget(resolved);
     expect(budget.dpsBonusBps).toBeLessThanOrEqual(budget.maxDpsBonusBps);
     expect(budget.maxDpsBonusBps).toBe(MAX_PERM_DPS_BONUS_BPS);
     expect(resolved.verticalDpsBonusBps).toBe(0);
+  });
+
+  it('a secondary weapon identical to the primary resolves to null (no duplicate hardpoint)', () => {
+    const dup: PilotLoadout = {
+      ...makeLoadout('wpn_spread', 'evol_spread_buckshot'),
+      secondaryWeaponId: 'wpn_spread',
+      secondaryEvolutionId: 'evol_spread_flak',
+    };
+    const resolved = resolvePlayerLoadout(dup, CONTENT_REGISTRY);
+    expect(resolved.primaryWeaponId).toBe('wpn_spread');
+    expect(resolved.primaryEvolutionId).toBe('evol_spread_buckshot');
+    expect(resolved.secondaryWeaponId).toBeNull();
+    expect(resolved.secondaryEvolutionId).toBeNull();
+    const dupPilot = makeSoloWorld(dup, 1, 0, false).players[0];
+    expect(dupPilot.loadout.secondaryWeaponId).toBeNull();
+    expect(getPilotLoadoutTags(dupPilot, 'solo').has('has_secondary')).toBe(false);
+    // A genuine secondary still resolves (and its evolution must bind to that weapon).
+    const real: PilotLoadout = { ...dup, secondaryWeaponId: 'wpn_beam', secondaryEvolutionId: 'evol_beam_pierce' };
+    const realResolved = resolvePlayerLoadout(real, CONTENT_REGISTRY);
+    expect(realResolved.secondaryWeaponId).toBe('wpn_beam');
+    expect(realResolved.secondaryEvolutionId).toBe('evol_beam_pierce');
+    expect(getPilotLoadoutTags(makeSoloWorld(real, 1, 0, false).players[0], 'solo').has('has_secondary')).toBe(true);
+  });
+
+  it('a module equipped in a mismatched slot is ignored and resolves to null (no 4x Reinforced Cell stacking)', () => {
+    const cell = { moduleId: 'mod_shield_reinforced_cell', tier: 'standard' } as const;
+    const malformed: PilotLoadout = {
+      ...makeLoadout('wpn_spread', null),
+      modules: { shield_core: cell, wingman: cell, ordnance: cell, avionics: cell },
+    };
+    const resolved = resolvePlayerLoadout(malformed, CONTENT_REGISTRY);
+    expect(resolved.shieldCore).toEqual(cell);
+    expect(resolved.wingman).toBeNull();
+    expect(resolved.ordnance).toBeNull();
+    expect(resolved.avionics).toBeNull();
+    expect((resolved.flags & LOADOUT_FLAG.POINT_DEFENSE) === 0).toBe(true);
+    expect((resolved.flags & LOADOUT_FLAG.SALVAGE_EMP) === 0).toBe(true);
+    expect(resolved.maxShieldCharges).toBe(AIRFRAMES.chassis_balanced.maxShieldCharges);
+    expect(resolved.avionicsCooldownTicks).toBe(0);
+    // Even a Prototype cell in the wrong slot contributes neither its drawback nor its flags.
+    const protoCell = { moduleId: 'mod_shield_reinforced_cell', tier: 'prototype' } as const;
+    const stacked: PilotLoadout = {
+      ...makeLoadout('wpn_spread', null),
+      modules: { shield_core: protoCell, wingman: protoCell, ordnance: protoCell, avionics: protoCell },
+    };
+    const stackedResolved = resolvePlayerLoadout(stacked, CONTENT_REGISTRY);
+    expect(stackedResolved.maxShieldCharges).toBe(AIRFRAMES.chassis_balanced.maxShieldCharges + 1);
+    expect(stackedResolved.capacitorRateBonusBps).toBe(PROTO_REINFORCED_PENALTY_BPS);
+    expect(stackedResolved.wingman).toBeNull();
+    expect(stackedResolved.ordnance).toBeNull();
+    expect(stackedResolved.avionics).toBeNull();
+  });
+
+  it('resolvePlayerLoadout wires the tier-specific Salvage EMP bullet cap (50 / 60 / 75)', () => {
+    expect(resolvePlayerLoadout(makeLoadout('wpn_spread', null), CONTENT_REGISTRY).empBulletCap).toBe(BOMB_EMP_MAX_BULLETS);
+    const caps: readonly (readonly [ModuleTier, number])[] = [['standard', 50], ['military', 60], ['prototype', 75]];
+    for (const [tier, cap] of caps) {
+      const resolved = resolvePlayerLoadout(makeLoadout('wpn_spread', null, { ordnance: { moduleId: 'mod_ord_salvage_emp', tier } }), CONTENT_REGISTRY);
+      expect(resolved.empBulletCap, tier).toBe(cap);
+      expect((resolved.flags & LOADOUT_FLAG.SALVAGE_EMP) !== 0, tier).toBe(true);
+    }
   });
 });
 
@@ -505,7 +601,79 @@ describe('v0.1b-G1 Budget Gate — Destructible Ordnance intercepts', () => {
     for (let t = 0; t < 240; t++) stepWorld(world, 0, 0, QUIET_REGISTRY);
     expect(world.pools.enemyBullets[index]!.active).toBe(true);
   });
+
+  it('a point-defense dart passes over an intervening enemy hull to reach Destructible Ordnance (0 hull damage, never consumed)', () => {
+    const world = makeSoloWorld(makeLoadout('wpn_spread', null, { wingman: { moduleId: 'mod_wing_point_defense', tier: 'standard' } }), 1, 0, false);
+    const p1 = world.players[0];
+    // The hull sits squarely between P1 and the ordnance (dart path: 12 px/tick straight up).
+    const hull = spawnStationaryTarget(world, 20);
+    const index = spawnStationaryOrdnance(world, 'missile', 0, 40);
+    const bullet = world.pools.enemyBullets[index]!;
+    expect(ORDNANCE.missile.hpSub).toBeLessThanOrEqual(3_000); // one 3_000 SubHp dart suffices
+    let hits = 0;
+    let destroyed = 0;
+    for (let t = 0; t < 240 && bullet.active; t++) {
+      stepWorld(world, 0, 0, QUIET_REGISTRY);
+      for (const e of tickEventList(world)) {
+        if (e.type === 'enemy_hit') hits += 1;
+        if (e.type === 'enemy_destroyed') destroyed += 1;
+      }
+    }
+    expect(bullet.active, 'ordnance intercepted').toBe(false);
+    expect(hull.hpSub, 'intervening hull untouched').toBe(TARGET_HP_SUB);
+    expect(hits, 'no hull hit events').toBe(0);
+    expect(p1.stats.kills).toBe(0);
+    expect(world.pools.playerShots.filter((s) => s.active && s.isWingman)).toHaveLength(0); // darts spent on ordnance only
+    expect(destroyed).toBe(1); // the intercepted ordnance, nothing else
+  });
+
+  it('the wingman drone keeps intercepting during a weapon swap ramp while the weapon itself stays locked', () => {
+    const world = makeSoloWorld(makeLoadout('wpn_spread', null, { wingman: { moduleId: 'mod_wing_point_defense', tier: 'standard' } }), 1, 0, false);
+    const p1 = world.players[0];
+    p1.swapRampTicksRemaining = p1.loadout.swapRampTicks;
+    const index = spawnStationaryOrdnance(world, 'mine', 0, 40);
+    const bullet = world.pools.enemyBullets[index]!;
+    stepWorld(world, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    // Tick 1 of the ramp: the weapon is locked but the dart already launched.
+    expect(eventTypes(world)).not.toContain('player_shot_fired');
+    expect(p1.swapRampTicksRemaining).toBe(p1.loadout.swapRampTicks - 1);
+    expect(world.pools.playerShots.filter((s) => s.active && s.isWingman)).toHaveLength(1);
+    for (let t = 0; t < 240 && bullet.active; t++) stepWorld(world, 0, 0, QUIET_REGISTRY);
+    expect(bullet.active, 'ordnance intercepted mid-swap').toBe(false);
+  });
+
+  it('tier stats: Military / Prototype cooldowns (30 / 20 vs 45) and the Prototype 100 px reach', () => {
+    expect(MODULES.mod_wing_point_defense.tiers.map((t) => t.effect)).toEqual([
+      { kind: 'point_defense', cooldownTicks: 45, rangeFx: 20_480 },
+      { kind: 'point_defense', cooldownTicks: 30, rangeFx: 20_480 },
+      { kind: 'point_defense', cooldownTicks: 20, rangeFx: 25_600 },
+    ]);
+    for (const [tier, cooldown] of [['standard', 45], ['military', 30], ['prototype', 20]] as const) {
+      const world = makeSoloWorld(makeLoadout('wpn_spread', null, { wingman: { moduleId: 'mod_wing_point_defense', tier } }), 1, 0, false);
+      const p1 = world.players[0];
+      spawnStationaryOrdnance(world, 'missile', 0, 40);
+      stepWorld(world, 0, 0, QUIET_REGISTRY);
+      expect(p1.droneCooldownTicks, `${tier} cooldown`).toBe(cooldown);
+    }
+    // A 90 px ordnance is inside the Prototype 100 px reach but outside the 80 px Standard reach.
+    const stillAirborneAfter = (tier: 'standard' | 'prototype'): boolean => {
+      const world = makeSoloWorld(makeLoadout('wpn_spread', null, { wingman: { moduleId: 'mod_wing_point_defense', tier } }), 1, 0, false);
+      const index = spawnStationaryOrdnance(world, 'missile', 0, 90);
+      for (let t = 0; t < 240; t++) stepWorld(world, 0, 0, QUIET_REGISTRY);
+      return world.pools.enemyBullets[index]!.active;
+    };
+    expect(stillAirborneAfter('standard')).toBe(true);
+    expect(stillAirborneAfter('prototype')).toBe(false);
+  });
 });
+
+function tickEventList(world: WorldState): ReturnType<typeof getEvents> {
+  return getEvents(world.events).slice(0, world.events.count);
+}
+
+function eventTypes(world: WorldState): string[] {
+  return tickEventList(world).map((e) => e.type);
+}
 
 /* ------------------------------------------------------------------ */
 /* Survival & capacitor budget audit                                   */
@@ -806,5 +974,76 @@ describe('v0.1b-G1 Budget Gate — fresh-save Run-1 craftability', () => {
     const save: SquadronSaveV1 = { ...createDefaultSquadronSave(), salvage: 1_000 };
     expect(craftModuleTier(save, 'mod_shield_graze_siphon', 'standard', CONTENT_REGISTRY)).toBeNull();
     expect(craftEvolution(save, 'evol_flame_napalm', CONTENT_REGISTRY)).toBeNull();
+  });
+
+  it('v0.1b craft gates: preview (non-playable) modules and evolutions are rejected even with Salvage, blueprints and tech tier', () => {
+    const previewBlueprints: readonly BlueprintId[] = [
+      'bp_evol_flame_napalm',
+      'bp_evol_spread_buckshot',
+      'bp_evol_beam_arc',
+      'bp_mod_ord_salvage_emp',
+      'bp_mod_shield_reinforced_cell',
+      'bp_mod_avio_afterburner',
+      'bp_mod_avio_power_retention',
+    ];
+    const rich: SquadronSaveV1 = { ...createDefaultSquadronSave(), salvage: 10_000, techTier: 2, unlockedBlueprints: [...previewBlueprints] };
+    for (const id of ['evol_flame_napalm', 'evol_spread_buckshot', 'evol_beam_arc'] as const) {
+      expect(V01B_PLAYABLE_EVOLUTIONS.has(id), id).toBe(false);
+      expect(CONTENT_REGISTRY.evolutions[id].techTier, id).toBe(2);
+      expect(craftEvolution(rich, id, CONTENT_REGISTRY), id).toBeNull();
+      expect(craftEvolution({ ...rich, techTier: 3 }, id, CONTENT_REGISTRY), `${id} @ tier 3`).toBeNull();
+    }
+    for (const id of ['mod_ord_salvage_emp', 'mod_shield_reinforced_cell', 'mod_avio_afterburner', 'mod_avio_power_retention'] as const) {
+      expect(V01B_PLAYABLE_MODULES.has(id), id).toBe(false);
+      expect(craftModuleTier(rich, id, 'standard', CONTENT_REGISTRY), id).toBeNull();
+    }
+    expect(rich.salvage).toBe(10_000); // rejections never charge
+    // Every playable evolution is tech tier 1, so the tech-tier gate never blocks v0.1b content.
+    for (const id of V01B_PLAYABLE_EVOLUTIONS) expect(CONTENT_REGISTRY.evolutions[id].techTier, id).toBe(1);
+    expect(craftEvolution(rich, 'evol_flame_backdraft', CONTENT_REGISTRY)).not.toBeNull();
+    expect(craftEvolution({ ...rich, techTier: 1 }, 'evol_spread_flak', CONTENT_REGISTRY)).not.toBeNull();
+  });
+
+  it('v0.1b craft gates: module tiers are a ladder (Military needs Standard, Prototype needs Military)', () => {
+    const t1: SquadronSaveV1 = {
+      ...createDefaultSquadronSave(),
+      salvage: 10_000,
+      unlockedBlueprints: ['bp_mod_wing_point_defense', 'bp_mod_shield_graze_siphon'],
+    };
+    expect(t1.techTier).toBe(1);
+    expect(craftModuleTier(t1, 'mod_wing_point_defense', 'military', CONTENT_REGISTRY)).toBeNull();
+    expect(craftModuleTier(t1, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY)).toBeNull();
+    const withStandard = craftModuleTier(t1, 'mod_wing_point_defense', 'standard', CONTENT_REGISTRY) as SquadronSaveV1;
+    expect(withStandard.unlockedModules.mod_wing_point_defense).toEqual(['standard']);
+    expect(craftModuleTier(withStandard, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY)).toBeNull(); // military still locked
+    const withMilitary = craftModuleTier(withStandard, 'mod_wing_point_defense', 'military', CONTENT_REGISTRY) as SquadronSaveV1;
+    expect(withMilitary.unlockedModules.mod_wing_point_defense).toEqual(['standard', 'military']);
+    const withPrototype = craftModuleTier(withMilitary, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY) as SquadronSaveV1;
+    expect(withPrototype.unlockedModules.mod_wing_point_defense).toEqual(['standard', 'military', 'prototype']);
+    expect(withPrototype.salvage).toBe(10_000 - 100 - 240 - 420);
+  });
+
+  it('Blueprint Fragments cannot be burned on v0.1b preview blueprints', () => {
+    const previewBlueprints: readonly BlueprintId[] = [
+      'bp_evol_flame_napalm',
+      'bp_evol_spread_buckshot',
+      'bp_evol_beam_arc',
+      'bp_mod_ord_salvage_emp',
+      'bp_mod_shield_reinforced_cell',
+      'bp_mod_avio_afterburner',
+      'bp_mod_avio_power_retention',
+    ];
+    const save: SquadronSaveV1 = { ...createDefaultSquadronSave(), blueprintFragments: 9 };
+    for (const id of previewBlueprints) {
+      expect(BLUEPRINTS[id].fragmentsRequired, id).toBe(3);
+      expect(unlockBlueprintWithFragments(save, id, CONTENT_REGISTRY), id).toBeNull();
+    }
+    expect(save.blueprintFragments).toBe(9);
+    const wing = unlockBlueprintWithFragments(save, 'bp_mod_wing_point_defense', CONTENT_REGISTRY) as SquadronSaveV1;
+    expect(wing.blueprintFragments).toBe(6);
+    expect(wing.unlockedBlueprints).toEqual(['bp_mod_wing_point_defense']);
+    expect(unlockBlueprintWithFragments(wing, 'bp_mod_wing_point_defense', CONTENT_REGISTRY)).toBeNull(); // idempotent
+    expect(unlockBlueprintWithFragments({ ...save, blueprintFragments: 2 }, 'bp_mod_wing_point_defense', CONTENT_REGISTRY)).toBeNull();
+    expect(unlockBlueprintWithFragments(save, 'bp_mod_shield_graze_siphon', CONTENT_REGISTRY)).not.toBeNull();
   });
 });

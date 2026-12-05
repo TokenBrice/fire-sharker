@@ -8,6 +8,7 @@ import {
   type ContentRegistry,
   type EvolutionDef,
   type EvolutionId,
+  type ModuleDef,
   type ProjectileEmitterDef,
   type WeaponId,
 } from '@content/types';
@@ -50,11 +51,10 @@ function fireWeapon(world: WorldState, p: PlayerState, weaponId: WeaponId, evolu
   p.fireCooldownTicks = tierDef.cooldownTicks;
   const evolution: EvolutionDef | undefined = evolutionId === null ? undefined : registry.evolutions[evolutionId];
 
-  let dmgBps = minInt(
-    BPS_ONE + p.loadout.weaponMasteryBps + p.loadout.verticalDpsBonusBps,
-    BPS_ONE + MAX_PERM_DPS_BONUS_BPS,
-  );
+  let dmgBps = BPS_ONE + p.loadout.weaponMasteryBps + p.loadout.verticalDpsBonusBps;
   if (evolution !== undefined) dmgBps = scaleBps(dmgBps, evolution.singleTargetBps);
+  // Permanent (Hangar) bonuses cap at +25%; in-run Retrofit `weapon_bonus` stacks on top afterwards.
+  dmgBps = minInt(dmgBps, BPS_ONE + MAX_PERM_DPS_BONUS_BPS);
   let choke = false;
   for (const retrofitId of p.retrofits) {
     const effect = registry.retrofits[retrofitId].effect;
@@ -122,12 +122,12 @@ function spawnEmitterShots(
   }
 }
 
-function findInterceptTarget(world: WorldState, p: PlayerState): EnemyBulletSlot | null {
+function findInterceptTarget(world: WorldState, p: PlayerState, rangeFx: number): EnemyBulletSlot | null {
   let best: EnemyBulletSlot | null = null;
-  let bestDistSq = DRONE_RANGE_FX * DRONE_RANGE_FX + 1;
+  let bestDistSq = rangeFx * rangeFx + 1;
   for (const b of world.pools.enemyBullets) {
     if (!b.active || b.ordnanceKind === 'none') continue;
-    if (!fxWithinRadius(p.x, p.y, b.x, b.y, DRONE_RANGE_FX)) continue;
+    if (!fxWithinRadius(p.x, p.y, b.x, b.y, rangeFx)) continue;
     const distSq = fxDistSq(b.x - p.x, b.y - p.y);
     if (distSq < bestDistSq) {
       bestDistSq = distSq;
@@ -137,9 +137,22 @@ function findInterceptTarget(world: WorldState, p: PlayerState): EnemyBulletSlot
   return best;
 }
 
-function stepPointDefense(world: WorldState, p: PlayerState, weaponId: WeaponId): void {
+/** Tier-specific drone contract (cooldown / range) from the equipped wingman module, defaults otherwise. */
+function droneStats(p: PlayerState, registry: ContentRegistry): { cooldownTicks: number; rangeFx: number } {
+  const equipped = p.loadout.wingman;
+  if (equipped !== null) {
+    const def: ModuleDef | undefined = registry.modules[equipped.moduleId];
+    const tierDef = def === undefined ? undefined : def.tiers[equipped.tier === 'standard' ? 0 : equipped.tier === 'military' ? 1 : 2];
+    const effect = tierDef?.effect;
+    if (effect !== undefined && effect.kind === 'point_defense') return { cooldownTicks: effect.cooldownTicks, rangeFx: effect.rangeFx };
+  }
+  return { cooldownTicks: DRONE_COOLDOWN_TICKS, rangeFx: DRONE_RANGE_FX };
+}
+
+function stepPointDefense(world: WorldState, p: PlayerState, weaponId: WeaponId, registry: ContentRegistry): void {
   if ((p.loadout.flags & LOADOUT_FLAG.POINT_DEFENSE) === 0 || p.droneCooldownTicks !== 0) return;
-  const target = findInterceptTarget(world, p);
+  const stats = droneStats(p, registry);
+  const target = findInterceptTarget(world, p, stats.rangeFx);
   if (target === null) return;
   const index = allocPlayerShot(world);
   if (index === -1) return;
@@ -164,8 +177,8 @@ function stepPointDefense(world: WorldState, p: PlayerState, weaponId: WeaponId)
   shot.isWingman = true;
   shot.ordnanceBreaker = true;
   p.droneCooldownTicks = p.retrofits.includes('rf_wingman_sync')
-    ? scaleBps(DRONE_COOLDOWN_TICKS, DRONE_SYNC_COOLDOWN_BPS)
-    : DRONE_COOLDOWN_TICKS;
+    ? scaleBps(stats.cooldownTicks, DRONE_SYNC_COOLDOWN_BPS)
+    : stats.cooldownTicks;
 }
 
 export function stepWeaponsAndWingmen(
@@ -174,10 +187,13 @@ export function stepWeaponsAndWingmen(
   registry: ContentRegistry,
 ): void {
   for (const p of world.players) {
-    if (!p.active || p.status !== 'Alive' || p.swapRampTicksRemaining !== 0) continue;
+    if (!p.active || p.status !== 'Alive') continue;
     const weaponId = activeWeapon(p);
-    const firing = (held[p.pilot] & INPUT_BIT.FIRE) !== 0 || p.autofireEnabled;
-    if (firing && p.fireCooldownTicks === 0) fireWeapon(world, p, weaponId, activeEvolution(p), registry);
-    stepPointDefense(world, p, weaponId);
+    // Only the weapon is locked out during a swap ramp; the wingman drone keeps intercepting.
+    if (p.swapRampTicksRemaining === 0) {
+      const firing = (held[p.pilot] & INPUT_BIT.FIRE) !== 0 || p.autofireEnabled;
+      if (firing && p.fireCooldownTicks === 0) fireWeapon(world, p, weaponId, activeEvolution(p), registry);
+    }
+    stepPointDefense(world, p, weaponId, registry);
   }
 }

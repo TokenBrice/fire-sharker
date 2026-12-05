@@ -34,9 +34,16 @@ export function addBombFragments(world: WorldState, p: PlayerState, rawUnits: nu
 /**
  * Credits `rawUnits` to pilot `p`. Returns the units actually added (0 when gated).
  * While charges remain the capacitor gauge fills up to `GAUGE_FULL`; with a full
- * shield the same units flow 1:1 into bomb fragments.
+ * shield the same units flow 1:1 into bomb fragments. `extraBonusBps` is a source-specific
+ * rate bonus that joins the loadout bonus under the same +50% ceiling (never on the Phantom).
  */
-export function creditCapacitor(world: WorldState, p: PlayerState, rawUnits: number, source: CapSource): number {
+export function creditCapacitor(
+  world: WorldState,
+  p: PlayerState,
+  rawUnits: number,
+  source: CapSource,
+  extraBonusBps = 0,
+): number {
   if (!p.active || p.status !== 'Alive' || p.iFrames > 0 || p.capacitorLockoutTicks > 0) return 0;
   // The final grace tick still counts down in Step 3 while invulnerability holds: gate on both.
   if (world.timeline.sectorClearInvuln || world.timeline.sectorClearGraceTicks > 0 || rawUnits <= 0) return 0;
@@ -46,6 +53,7 @@ export function creditCapacitor(world: WorldState, p: PlayerState, rawUnits: num
   let effectiveBonus = isPhantom
     ? 0
     : clampInt(p.loadout.capacitorRateBonusBps, MIN_CAPACITOR_BONUS_BPS, MAX_CAPACITOR_BONUS_BPS);
+  if (!isPhantom) effectiveBonus = minInt(effectiveBonus + extraBonusBps, MAX_CAPACITOR_BONUS_BPS);
   if (!isPhantom && source === 'graze' && p.retrofits.includes('rf_graze_overcharge')) {
     effectiveBonus = minInt(effectiveBonus + GRAZE_OVERCHARGE_BPS, MAX_CAPACITOR_BONUS_BPS);
   }
