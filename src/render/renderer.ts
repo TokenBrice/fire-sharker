@@ -154,7 +154,8 @@ export const FLAK_BURN_RING_R = 24;
 export const LATENCY_MARKER_SIZE = 16;
 
 const QUARTER_TURN = Math.PI / 2;
-const DIR16 = (Math.PI * 2) / 16;
+const TWO_PI = Math.PI * 2;
+const DIR16 = TWO_PI / 16;
 
 function quantize16(rad: number): number {
   return Math.round(rad / DIR16) * DIR16;
@@ -165,9 +166,65 @@ function faceVelocity(vx: number, vy: number): number {
   return Math.atan2(vy, vx) - QUARTER_TURN;
 }
 
+/** Wrap an angle into `(-π, π]`. */
+export function wrapAngle(rad: number): number {
+  let a = rad % TWO_PI;
+  if (a <= -Math.PI) a += TWO_PI;
+  else if (a > Math.PI) a -= TWO_PI;
+  return a;
+}
+
+/**
+ * Boss turret barrel rotation toward a target `(dx, dy)` px away. The barrel is authored
+ * pointing DOWN (rest = `π/2` world angle), so the aim is taken relative to that rest
+ * direction, wrapped into `(-π, π]` FIRST and only then quantized + clamped to the
+ * `±π/2` traverse arc. A target above the turret therefore pins the barrel to the nearer
+ * side stop instead of snapping it backwards across the arc.
+ */
+export function turretBarrelRotation(dx: number, dy: number): number {
+  const rel = wrapAngle(Math.atan2(dy, dx) - QUARTER_TURN);
+  return Math.max(-QUARTER_TURN, Math.min(QUARTER_TURN, quantize16(rel)));
+}
+
 function fx(v: number): number {
   return v / FX_SCALE;
 }
+
+/**
+ * Interpolated terrain scroll (px) for a frame at `alpha` between the previous and the
+ * current tick. `L0_Terrain`, `L1_GroundFX` decals and ground-anchored explosions all use
+ * this SAME value so nothing slides against the terrain at 120/144 Hz.
+ */
+export function interpScrollPx(timeline: Readonly<Pick<WorldState['timeline'], 'totalScrollPxFx' | 'scrollSpeedFx'>>, alpha: number): number {
+  return fx(timeline.totalScrollPxFx - timeline.scrollSpeedFx * (1 - alpha));
+}
+
+/**
+ * Interpolated enemy position (px). `scroll_ground` units advance by the timeline's
+ * `scrollSpeedFx` every tick on top of their own `vy` (which is 0 for them), so their
+ * y interpolation includes the scroll delta and stays locked to the scrolled terrain.
+ */
+export function interpEnemyX(en: Readonly<Pick<EnemySlot, 'x' | 'vx'>>, alpha: number): number {
+  return fx(en.x - en.vx * (1 - alpha));
+}
+
+export function interpEnemyY(en: Readonly<Pick<EnemySlot, 'y' | 'vy' | 'path'>>, scrollSpeedFx: number, alpha: number): number {
+  const dy = en.path === 'scroll_ground' ? en.vy + scrollSpeedFx : en.vy;
+  return fx(en.y - dy * (1 - alpha));
+}
+
+/** Interpolated, pixel-snapped boss anchor (shared by the hull, turrets and the thermal flak ring). */
+export function interpBossCoord(pos: number, vel: number, alpha: number): number {
+  return Math.round(fx(pos - vel * (1 - alpha)));
+}
+
+/** Infantry squad trooper offsets (px) around the squad anchor. */
+const INFANTRY_OFFSETS: readonly (readonly [number, number])[] = [
+  [-5, 2],
+  [5, 2],
+  [0, -4],
+];
+const TRANSPARENT_CLEAR: [number, number, number, number] = [0, 0, 0, 0];
 
 function premultiplied(src: Uint8ClampedArray): Uint8ClampedArray {
   const out = new Uint8ClampedArray(src.length);
@@ -336,6 +393,7 @@ export class PixiRenderer {
   private readonly p1FireSprite = new Sprite(Texture.EMPTY);
   private readonly p2FireSprite = new Sprite(Texture.EMPTY);
   // L5
+  private readonly flakGraphics = new Graphics({ label: 'L5_flak' });
   private readonly fxPool: SpritePool;
   private readonly fxGraphics = new Graphics({ label: 'L5_rings' });
   private readonly bombFlash = new Sprite(Texture.WHITE);
@@ -355,6 +413,11 @@ export class PixiRenderer {
   private coverageOverlay = false;
   private lastCoverage: CoverageReadout = { coveredPx: 0, coverageRatio: 0 };
   private coverageDirty = true;
+  /** Per-frame scratch (zero allocation in the hot path). */
+  private readonly bossPartsScratch = new Map<string, Readonly<EnemySlot>>();
+  private scrollPxScratch = 0;
+  private aimX = 0;
+  private aimY = 0;
 
   constructor(options: PixiRendererOptions = {}) {
     this.host = options.host ?? null;
@@ -398,6 +461,9 @@ export class PixiRenderer {
     this.p2FireSprite.roundPixels = true;
     layers.L4_PlayerFire.addChild(this.p1FireSprite, this.p2FireSprite);
 
+    // Thermal flak ring: shaken with the boss (L0..L7 share the shake offset), drawn
+    // under explosions/pickups and well under L6 enemy bullets / L7 hitboxes.
+    layers.L5_ExplosionsPickups.addChild(this.flakGraphics);
     this.fxPool = sub('L5_ExplosionsPickups', 'fx');
     layers.L5_ExplosionsPickups.addChild(this.fxGraphics);
     this.bombFlash.label = 'bombFlash';
@@ -592,7 +658,8 @@ export class PixiRenderer {
       else c.position.set(this.vfx.shakeX, this.vfx.shakeY);
     }
 
-    this.drawTerrain(world, alpha, atlas);
+    this.scrollPxScratch = interpScrollPx(world.timeline, alpha);
+    this.drawTerrain(world, atlas);
     this.drawGroundFx(world, atlas);
     this.drawEnemies(world, alpha, atlas);
     this.drawBoss(world, alpha, atlas);
@@ -601,7 +668,7 @@ export class PixiRenderer {
     this.drawFxAndPickups(world, alpha, atlas);
     this.drawEnemyBullets(world, alpha, atlas);
     this.drawHitboxes(world, alpha, atlas);
-    this.drawHud(world, frame);
+    this.drawHud(frame);
 
     app.render();
   }
@@ -657,9 +724,8 @@ export class PixiRenderer {
   }
 
   // L0 ───────────────────────────────────────────────────────────────
-  private drawTerrain(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
-    const tl = world.timeline;
-    const scrollPx = fx(tl.totalScrollPxFx - tl.scrollSpeedFx * (1 - alpha));
+  private drawTerrain(world: Readonly<WorldState>, atlas: SpriteAtlas): void {
+    const scrollPx = this.scrollPxScratch;
     const baseRow = Math.floor(scrollPx / TILE_SIZE);
     const offset = Math.floor(scrollPx - baseRow * TILE_SIZE);
     const pool = this.terrainPool;
@@ -692,10 +758,11 @@ export class PixiRenderer {
   private drawGroundFx(world: Readonly<WorldState>, atlas: SpriteAtlas): void {
     const pool = this.groundFxPool;
     pool.begin();
-    const scrollPx = fx(world.timeline.totalScrollPxFx);
+    // Same interpolated scroll as L0_Terrain: craters stay glued to the ground.
+    const scrollPx = this.scrollPxScratch;
     for (const d of this.vfx.decals) {
       if (!d.active) continue;
-      const y = d.y + (scrollPx - d.scrollAtSpawnPx);
+      const y = VfxSystem.groundAnchoredY(d.y, d.scrollAtSpawnPx, scrollPx);
       if (y > PLAYFIELD_H + 32) continue;
       const s = this.place(pool, atlas, d.spriteId, d.x, y);
       s.alpha = 0.9;
@@ -725,7 +792,7 @@ export class PixiRenderer {
     for (const en of world.pools.enemies) {
       if (!en.active || en.bossPartId !== null || en.enemyId === null) continue;
       const ground = en.layer === 'ground';
-      this.drawEnemy(en, alpha, atlas, ground ? gp : ap, ground ? gf : af);
+      this.drawEnemy(en, alpha, world.timeline.scrollSpeedFx, atlas, ground ? gp : ap, ground ? gf : af);
     }
     gp.end();
     gf.end();
@@ -733,16 +800,16 @@ export class PixiRenderer {
     af.end();
   }
 
-  private drawEnemy(en: Readonly<EnemySlot>, alpha: number, atlas: SpriteAtlas, pool: SpritePool, flashPool: SpritePool): void {
+  private drawEnemy(en: Readonly<EnemySlot>, alpha: number, scrollSpeedFx: number, atlas: SpriteAtlas, pool: SpritePool, flashPool: SpritePool): void {
     const enemyId = en.enemyId;
     if (enemyId === null) return;
     let id = ENEMY_SPRITES[enemyId];
     if (enemyId === 'enemy_shutter_bunker' && en.stateParam !== 0) id = 'enemy_bunker_open';
-    const x = fx(en.x - en.vx * (1 - alpha));
-    const y = fx(en.y - en.vy * (1 - alpha));
+    const x = interpEnemyX(en, alpha);
+    const y = interpEnemyY(en, scrollSpeedFx, alpha);
     const rotation = ROTATING_ENEMIES.has(enemyId) && (en.vx !== 0 || en.vy !== 0) ? quantize16(faceVelocity(en.vx, en.vy)) : 0;
     if (enemyId === 'enemy_infantry_squad') {
-      for (const [ox, oy] of [[-5, 2], [5, 2], [0, -4]] as const) {
+      for (const [ox, oy] of INFANTRY_OFFSETS) {
         const s = this.place(pool, atlas, id, x + ox, y + oy);
         this.overlayFlash(flashPool, id, s, en.uid);
       }
@@ -759,8 +826,8 @@ export class PixiRenderer {
     pool.begin();
     const boss = world.boss;
     if (boss.active && boss.bossId === 'boss_s1_colossus') {
-      const bx = Math.round(fx(boss.x - boss.vx * (1 - alpha)));
-      const by = Math.round(fx(boss.y - boss.vy * (1 - alpha)));
+      const bx = interpBossCoord(boss.x, boss.vx, alpha);
+      const by = interpBossCoord(boss.y, boss.vy, alpha);
       const [cx, cy] = BOSS_S1_CORE_CENTER;
       const left = bx - cx;
       const top = by - cy;
@@ -768,12 +835,13 @@ export class PixiRenderer {
       const treadFrame: SpriteId = ((world.tick >> 2) & 1) === 0 ? 'boss_s1_treads_0' : 'boss_s1_treads_1';
       this.place(pool, atlas, treadFrame, bx, by);
 
-      const parts = new Map<string, Readonly<EnemySlot>>();
+      const parts = this.bossPartsScratch;
+      parts.clear();
       for (const en of world.pools.enemies) {
         if (en.active && en.bossPartId !== null) parts.set(en.bossPartId, en);
       }
       let turretsAlive = 0;
-      const target = this.nearestPlayer(world, bx, by);
+      const hasTarget = this.nearestPlayer(world, bx, by);
       for (const key of TURRET_KEYS) {
         const [sx, sy] = BOSS_S1_TURRET_SOCKETS[key];
         const part = parts.get(`boss_s1_colossus_turret_${key}`);
@@ -783,10 +851,7 @@ export class PixiRenderer {
           turretsAlive++;
           const id = TURRET_SPRITES[key];
           const s = this.place(pool, atlas, id, tx, ty);
-          if (target) {
-            const aim = faceVelocity(target[0] - tx, target[1] - ty);
-            s.rotation = Math.max(-QUARTER_TURN, Math.min(QUARTER_TURN, quantize16(aim)));
-          }
+          if (hasTarget) s.rotation = turretBarrelRotation(this.aimX - tx, this.aimY - ty);
           this.overlayFlash(pool, id, s, part.uid);
         } else {
           this.place(pool, atlas, 'boss_s1_turret_wreck', tx, ty);
@@ -801,12 +866,40 @@ export class PixiRenderer {
         glow.alpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24));
       }
       if (boss.coreUid > 0) this.overlayFlash(pool, coreId, core, boss.coreUid);
+      parts.clear();
     }
     pool.end();
+    this.drawThermalFlak(world, alpha);
   }
 
-  private nearestPlayer(world: Readonly<WorldState>, x: number, y: number): readonly [number, number] | null {
-    let best: readonly [number, number] | null = null;
+  /**
+   * Boss thermal flak warning / burn ring, centred on the SAME interpolated, pixel-snapped
+   * boss anchor as the hull (the sim keeps `hazardOriginX/Y` synced to the boss), and drawn
+   * on shaken `L5` so screen shake can never decouple the ring from the boss.
+   */
+  private drawThermalFlak(world: Readonly<WorldState>, alpha: number): void {
+    const g = this.flakGraphics;
+    g.clear();
+    const boss = world.boss;
+    if (!boss.active || (boss.hazardState !== 'warning' && boss.hazardState !== 'burning')) return;
+    const hx = interpBossCoord(boss.x, boss.vx, alpha);
+    const hy = interpBossCoord(boss.y, boss.vy, alpha);
+    if (boss.hazardState === 'warning') {
+      const hot = ((world.tick >> 2) & 1) === 0;
+      g.circle(hx, hy, FLAK_WARNING_RING_R).stroke({
+        width: 2,
+        color: hot ? RUNTIME_COLORS.flakWarningHi.color : RUNTIME_COLORS.flakWarning.color,
+        alpha: 0.9,
+      });
+    } else {
+      g.circle(hx, hy, FLAK_BURN_RING_R).fill({ color: RUNTIME_COLORS.flakBurn.color, alpha: 0.16 });
+      g.circle(hx, hy, FLAK_BURN_RING_R).stroke({ width: 2, color: RUNTIME_COLORS.flakBurn.color, alpha: 0.85 });
+    }
+  }
+
+  /** Nearest drawn pilot to `(x, y)` → `aimX/aimY` scratch (no allocation). */
+  private nearestPlayer(world: Readonly<WorldState>, x: number, y: number): boolean {
+    let found = false;
     let bestD = Infinity;
     for (const p of world.players) {
       if (!isDrawnPilot(p)) continue;
@@ -815,10 +908,12 @@ export class PixiRenderer {
       const d = (px - x) ** 2 + (py - y) ** 2;
       if (d < bestD) {
         bestD = d;
-        best = [px, py];
+        this.aimX = px;
+        this.aimY = py;
+        found = true;
       }
     }
-    return best;
+    return found;
   }
 
   // L3 players ───────────────────────────────────────────────────────
@@ -865,12 +960,11 @@ export class PixiRenderer {
     p2.end();
 
     const groupAlpha = playerFireGroupAlpha(world.mode);
-    const transparent = [0, 0, 0, 0] as const;
     if (this.p1FireRT) {
-      app.renderer.render({ container: this.p1FireContainer, target: this.p1FireRT, clear: true, clearColor: [...transparent] });
+      app.renderer.render({ container: this.p1FireContainer, target: this.p1FireRT, clear: true, clearColor: TRANSPARENT_CLEAR });
     }
     if (this.p2FireRT && groupAlpha.p2 > 0) {
-      app.renderer.render({ container: this.p2FireContainer, target: this.p2FireRT, clear: true, clearColor: [...transparent] });
+      app.renderer.render({ container: this.p2FireContainer, target: this.p2FireRT, clear: true, clearColor: TRANSPARENT_CLEAR });
     }
     this.p1FireSprite.alpha = groupAlpha.p1;
     this.p2FireSprite.alpha = groupAlpha.p2;
@@ -886,10 +980,11 @@ export class PixiRenderer {
     pool.begin();
     g.clear();
 
+    const scrollPx = this.scrollPxScratch;
     for (const e of this.vfx.explosions) {
       const frame = VfxSystem.explosionFrame(e);
       if (!frame) continue;
-      const s = this.place(pool, atlas, frame, e.x, e.y);
+      const s = this.place(pool, atlas, frame, e.x, VfxSystem.explosionScreenY(e, scrollPx));
       s.scale.set(e.scale, e.scale);
     }
     for (const sp of this.vfx.sparks) {
@@ -1003,27 +1098,11 @@ export class PixiRenderer {
   }
 
   // L8 ───────────────────────────────────────────────────────────────
-  private drawHud(world: Readonly<WorldState>, frame: RenderFrameInput): void {
+  private drawHud(frame: RenderFrameInput): void {
     const pool = this.hudPool;
     const g = this.hudGraphics;
     pool.begin();
     g.clear();
-    const boss = world.boss;
-    if (boss.active && (boss.hazardState === 'warning' || boss.hazardState === 'burning')) {
-      const hx = Math.round(fx(boss.hazardOriginX));
-      const hy = Math.round(fx(boss.hazardOriginY));
-      if (boss.hazardState === 'warning') {
-        const hot = ((world.tick >> 2) & 1) === 0;
-        g.circle(hx, hy, FLAK_WARNING_RING_R).stroke({
-          width: 2,
-          color: hot ? RUNTIME_COLORS.flakWarningHi.color : RUNTIME_COLORS.flakWarning.color,
-          alpha: 0.9,
-        });
-      } else {
-        g.circle(hx, hy, FLAK_BURN_RING_R).fill({ color: RUNTIME_COLORS.flakBurn.color, alpha: 0.16 });
-        g.circle(hx, hy, FLAK_BURN_RING_R).stroke({ width: 2, color: RUNTIME_COLORS.flakBurn.color, alpha: 0.85 });
-      }
-    }
     for (const r of this.vfx.rings) {
       if (!r.active || r.kind !== 'shatter') continue;
       const { radius, alpha: ra } = VfxSystem.ringState(r);

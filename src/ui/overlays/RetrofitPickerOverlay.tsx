@@ -66,10 +66,20 @@ export function RetrofitPickerOverlay({ snapshot: s, actions }: RetrofitPickerOv
   return s.mode === 'coop' ? <CoopPicker snapshot={s} actions={actions} /> : <SoloPicker snapshot={s} actions={actions} />;
 }
 
+/**
+ * 1-based crate number. `openRetrofitOffer` pre-increments `pickIndex` (0 → 1) before the
+ * offer is shown, so the live value already IS the crate number.
+ */
+export function retrofitCrateNumber(pickIndex: number): number {
+  return Math.max(1, pickIndex);
+}
+
 function PickerHeader({ offer }: { readonly offer: RetrofitOfferHudSnapshot }) {
   return (
     <header className="fs-rf-head">
-      <span className="fs-rf-kicker">FIELD RETROFIT · CRATE {offer.pickIndex + 1}</span>
+      <span className="fs-rf-kicker" data-testid="retrofit-crate">
+        FIELD RETROFIT · CRATE {retrofitCrateNumber(offer.pickIndex)}
+      </span>
       <h2 className="fs-modal-title" id="rf-title">
         SELECT 1 OF 3
       </h2>
@@ -97,7 +107,7 @@ function SoloPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
 
   const submit = (action: RetrofitCommandAction): void => {
     if (confirmed) return;
-    actions.playUiCue('ui_confirm');
+    // `submitRetrofitAction` plays ui_confirm / ui_error itself.
     actions.submitRetrofitAction(0, action);
   };
 
@@ -177,8 +187,7 @@ function CoopPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
       if (c.choice === REROLL_ROW) {
         // REROLL row: fire once, then release the cursor so the pilot can pick from the new cards.
         if (offer.rerollsRemaining[pilot] > 0 && !offer.confirmed[pilot]) {
-          actions.playUiCue('ui_confirm');
-          actions.submitRetrofitAction(pilot, 'reroll');
+          actions.submitRetrofitAction(pilot, 'reroll'); // plays ui_confirm / ui_error itself
         } else {
           actions.playUiCue('ui_error');
         }
@@ -190,10 +199,7 @@ function CoopPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
       if (sent.current[slot] === key) continue;
       sent.current[slot] = key;
       const action = PICKS[c.choice];
-      if (action) {
-        actions.playUiCue('ui_confirm');
-        actions.submitRetrofitAction(pilot, action);
-      }
+      if (action) actions.submitRetrofitAction(pilot, action); // plays ui_confirm / ui_error itself
     }
   }, [state, offer, actions, dispatch]);
 

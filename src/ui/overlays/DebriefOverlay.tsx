@@ -96,7 +96,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
           <NavButton nav={nav.getItemProps(0)} className="fs-btn-primary" testId="debrief-hangar" onActivate={() => actions.openHangar()}>
             ⚙ {STRINGS_EN.debrief.returnToHangar}
           </NavButton>
-          <NavButton nav={nav.getItemProps(1)} testId="debrief-again" onActivate={() => actions.startSortie({ mode: d.mode })}>
+          <NavButton nav={nav.getItemProps(1)} testId="debrief-again" onActivate={() => actions.restartSortie()}>
             ↻ SORTIE AGAIN
           </NavButton>
           <NavButton nav={nav.getItemProps(2, { disabled: !d.hasReplay })} disabled={!d.hasReplay} testId="debrief-replay" onActivate={() => actions.downloadReplay()}>
