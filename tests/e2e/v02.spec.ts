@@ -510,7 +510,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     );
     await expect(page.getByTestId('hud-levelup-p1')).toBeVisible({ timeout: 5_000 });
     const levelUpDelta = await page.getByTestId('hud-levelup-p1').innerText();
-    expect(levelUpDelta).toMatch(/LV\s*1.*LV\s*2/i);
+    expect(levelUpDelta).toMatch(/LV\s*1\s*[→>-]+\s*(?:LV\s*)?2/i);
 
     // Wait ~240ms so the HUD level-up badge reaches full opacity while the L5 callout & 5-way Lv 2 chevrons are live.
     await page.waitForTimeout(240);
