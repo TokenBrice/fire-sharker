@@ -41,11 +41,11 @@ export function creditCapacitor(world: WorldState, p: PlayerState, rawUnits: num
   if (world.timeline.sectorClearGraceTicks > 0 || rawUnits <= 0) return 0;
   if (source === 'trickle' && world.timeline.isBossSegment) return 0;
 
-  let effectiveBonus =
-    (p.loadout.flags & LOADOUT_FLAG.PHANTOM_LOCK) !== 0
-      ? 0
-      : clampInt(p.loadout.capacitorRateBonusBps, MIN_CAPACITOR_BONUS_BPS, MAX_CAPACITOR_BONUS_BPS);
-  if (source === 'graze' && p.retrofits.includes('rf_graze_overcharge')) {
+  const isPhantom = (p.loadout.flags & LOADOUT_FLAG.PHANTOM_LOCK) !== 0;
+  let effectiveBonus = isPhantom
+    ? 0
+    : clampInt(p.loadout.capacitorRateBonusBps, MIN_CAPACITOR_BONUS_BPS, MAX_CAPACITOR_BONUS_BPS);
+  if (!isPhantom && source === 'graze' && p.retrofits.includes('rf_graze_overcharge')) {
     effectiveBonus = minInt(effectiveBonus + GRAZE_OVERCHARGE_BPS, MAX_CAPACITOR_BONUS_BPS);
   }
   const scaled = scaleBps(rawUnits, BPS_ONE + effectiveBonus);
