@@ -1,0 +1,296 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const srcDir = path.join(rootDir, 'src');
+
+const ALIAS_MAP = {
+  '@sim/': path.join(srcDir, 'sim') + path.sep,
+  '@content/': path.join(srcDir, 'content') + path.sep,
+  '@render/': path.join(srcDir, 'render') + path.sep,
+  '@audio/': path.join(srcDir, 'audio') + path.sep,
+  '@platform/': path.join(srcDir, 'platform') + path.sep,
+  '@app/': path.join(srcDir, 'app') + path.sep,
+  '@ui/': path.join(srcDir, 'ui') + path.sep,
+};
+
+const BANNED_SIM_IDENTIFIERS = new Set([
+  'Date',
+  'performance',
+  'crypto',
+  'Intl',
+  'window',
+  'document',
+  'navigator',
+  'localStorage',
+  'sessionStorage',
+  'indexedDB',
+  'setTimeout',
+  'setInterval',
+  'requestAnimationFrame',
+  'AudioContext',
+  'TextEncoder',
+  'TextDecoder',
+]);
+
+const BANNED_MATH_METHODS = new Set([
+  'random',
+  'sin',
+  'cos',
+  'tan',
+  'asin',
+  'acos',
+  'atan',
+  'atan2',
+  'hypot',
+  'pow',
+  'exp',
+  'expm1',
+  'log',
+  'log10',
+  'log2',
+  'log1p',
+  'sqrt',
+  'cbrt',
+  'sinh',
+  'cosh',
+  'tanh',
+  'asinh',
+  'acosh',
+  'atanh',
+  'fround',
+]);
+
+const SAFE_MATH_METHODS = new Set([
+  'imul',
+  'clz32',
+  'abs',
+  'min',
+  'max',
+  'trunc',
+  'floor',
+  'ceil',
+  'sign',
+]);
+
+const READONLY_SIM_VALUE_ALLOWLIST = new Set([
+  'src/sim/constants.ts',
+  'src/sim/math/fixed.ts',
+  'src/sim/math/rng.ts',
+  'src/sim/state/pools.ts',
+  'src/sim/state/world.ts',
+  'src/sim/state/events.ts',
+]);
+
+/** @param {string} dir */
+function collectFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  const results = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectFiles(full));
+    } else if (/\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith('.d.ts')) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+/** @param {string} p */
+function toRelPosix(p) {
+  return path.relative(rootDir, p).split(path.sep).join('/');
+}
+
+/** @param {string} fromFile @param {string} spec */
+function resolveTargetRel(fromFile, spec) {
+  for (const [prefix, targetBase] of Object.entries(ALIAS_MAP)) {
+    if (spec.startsWith(prefix)) {
+      const candidate = path.join(targetBase, spec.slice(prefix.length));
+      return resolveExistingFileRel(candidate);
+    }
+  }
+  if (spec.startsWith('.')) {
+    const candidate = path.resolve(path.dirname(fromFile), spec);
+    return resolveExistingFileRel(candidate);
+  }
+  return null; // external package
+}
+
+/** @param {string} candidate */
+function resolveExistingFileRel(candidate) {
+  const attempts = [
+    candidate,
+    `${candidate}.ts`,
+    `${candidate}.tsx`,
+    path.join(candidate, 'index.ts'),
+    path.join(candidate, 'index.tsx'),
+  ];
+  for (const a of attempts) {
+    if (fs.existsSync(a) && fs.statSync(a).isFile()) {
+      return toRelPosix(a);
+    }
+  }
+  return toRelPosix(candidate);
+}
+
+/** @param {string} rel */
+function getLayer(rel) {
+  const m = rel.match(/^src\/([^/]+)\//);
+  return m ? m[1] : 'root';
+}
+
+const violations = [];
+
+/** @param {ts.SourceFile} sf @param {ts.Node} node @param {string} ruleId @param {string} msg */
+function report(sf, node, ruleId, msg) {
+  const { line, character } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+  violations.push(`${toRelPosix(sf.fileName)}:${line + 1}:${character + 1} [${ruleId}] ${msg}`);
+}
+
+for (const filePath of collectFiles(srcDir)) {
+  const rel = toRelPosix(filePath);
+  const layer = getLayer(rel);
+  const code = fs.readFileSync(filePath, 'utf8');
+  const scriptKind = filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(filePath, code, ts.ScriptTarget.ES2022, true, scriptKind);
+  const isSimOrContent = layer === 'sim' || layer === 'content';
+  const isSimMath = rel.startsWith('src/sim/math/');
+
+  /** @param {ts.Node} node @param {string} spec @param {boolean} isTypeOnly */
+  function checkImport(node, spec, isTypeOnly) {
+    // Allow CSS imports in ui/root
+    if (spec.endsWith('.css') && (layer === 'ui' || layer === 'root')) return;
+    // Allow Vite ?worker / ?url asset imports in audio/platform
+    const cleanSpec = spec.split('?')[0];
+    const targetRel = resolveTargetRel(filePath, cleanSpec);
+
+    if (isSimOrContent) {
+      if (targetRel === null) {
+        report(sf, node, 'SIM_NO_EXTERNAL', `External import '${spec}' forbidden in ${layer}/`);
+        return;
+      }
+      const targetLayer = getLayer(targetRel);
+      if (targetLayer !== 'sim' && targetLayer !== 'content') {
+        report(sf, node, 'SIM_LAYER_LEAK', `Import '${spec}' (-> ${targetRel}) forbidden in ${layer}/`);
+      }
+      return;
+    }
+
+    if (layer === 'render' || layer === 'audio') {
+      if (targetRel && getLayer(targetRel) === 'sim') {
+        if (!isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
+          report(
+            sf,
+            node,
+            'READONLY_CONSUMER',
+            `${layer}/ cannot value-import mutable sim module '${targetRel}' (use import type or whitelisted read-only helpers)`,
+          );
+        }
+      }
+      return;
+    }
+
+    if (layer === 'ui') {
+      if (targetRel) {
+        const targetLayer = getLayer(targetRel);
+        if (targetLayer === 'render' || targetLayer === 'audio') {
+          report(sf, node, 'UI_LAYER_LEAK', `ui/ cannot import ${targetLayer}/ ('${spec}')`);
+        }
+        if (targetLayer === 'sim' && !isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
+          report(sf, node, 'UI_SIM_LEAK', `ui/ cannot value-import sim logic '${targetRel}'`);
+        }
+      }
+    }
+  }
+
+  /** @param {ts.Node} node */
+  function visit(node) {
+    // 1. Static imports / re-exports
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      const isTypeOnly =
+        Boolean(clause?.isTypeOnly) ||
+        (Boolean(clause?.namedBindings) &&
+          ts.isNamedImports(clause.namedBindings) &&
+          clause.namedBindings.elements.length > 0 &&
+          clause.namedBindings.elements.every((el) => el.isTypeOnly));
+      checkImport(node, node.moduleSpecifier.text, isTypeOnly);
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      checkImport(node, node.moduleSpecifier.text, Boolean(node.isTypeOnly));
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length > 0 &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      checkImport(node, node.arguments[0].text, false);
+    }
+
+    // 2. Determinism bans in src/sim/** and src/content/**
+    if (isSimOrContent) {
+      if (ts.isIdentifier(node) && BANNED_SIM_IDENTIFIERS.has(node.text)) {
+        const parent = node.parent;
+        const isPropName =
+          (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+          (ts.isPropertyAssignment(parent) && parent.name === node) ||
+          (ts.isPropertySignature(parent) && parent.name === node) ||
+          (ts.isMethodDeclaration(parent) && parent.name === node);
+        if (!isPropName) {
+          report(sf, node, 'SIM_BANNED_GLOBAL', `Non-deterministic/DOM global '${node.text}' forbidden in ${layer}/`);
+        }
+      }
+
+      if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'Math') {
+        const method = node.name.text;
+        if (BANNED_MATH_METHODS.has(method)) {
+          report(sf, node, 'SIM_BANNED_MATH', `'Math.${method}' forbidden in ${layer}/ (use @sim/math/fixed or @sim/math/rng)`);
+        } else if (!SAFE_MATH_METHODS.has(method)) {
+          report(sf, node, 'SIM_UNKNOWN_MATH', `'Math.${method}' not in integer-safe whitelist`);
+        } else if (!isSimMath && layer === 'sim') {
+          report(sf, node, 'SIM_USE_FIXED_HELPER', `Use integer helpers from @sim/math/fixed instead of 'Math.${method}' outside src/sim/math/`);
+        }
+      }
+
+      // Ban bare Math aliasing (e.g. const m = Math)
+      if (ts.isIdentifier(node) && node.text === 'Math') {
+        const parent = node.parent;
+        if (!(ts.isPropertyAccessExpression(parent) && parent.expression === node)) {
+          report(sf, node, 'SIM_MATH_ALIAS', `Bare 'Math' reference forbidden in ${layer}/`);
+        }
+      }
+
+      // Ban localeCompare / toLocale*
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        (node.name.text === 'localeCompare' || node.name.text.startsWith('toLocale'))
+      ) {
+        report(sf, node, 'SIM_BANNED_LOCALE', `Locale-dependent method '${node.name.text}' forbidden in ${layer}/`);
+      }
+
+      // Ban raw float literals & raw '/' outside src/sim/math/
+      if (layer === 'sim' && !isSimMath) {
+        if (ts.isNumericLiteral(node) && (node.text.includes('.') || /[eE]/.test(node.text))) {
+          report(sf, node, 'SIM_NO_FLOAT_LITERAL', `Float literal '${node.text}' forbidden in src/sim/ (use Q24.8 Fx, SubHp, or Bps)`);
+        }
+        if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.SlashToken) {
+          report(sf, node, 'SIM_NO_RAW_DIV', `Raw '/' division forbidden outside src/sim/math/ (use divFloor/divTrunc/scaleBps/fxDiv)`);
+        }
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sf);
+}
+
+if (violations.length > 0) {
+  console.error(`Boundary/determinism check failed with ${violations.length} violation(s):\n`);
+  for (const v of violations) console.error('  ' + v);
+  process.exit(1);
+}
+
+console.log('Boundary & determinism AST check passed (0 violations).');
