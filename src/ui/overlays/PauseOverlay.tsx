@@ -8,6 +8,7 @@ import type { ColorBlindMode, ScreenShakeMode, UserSettingsSave } from '@content
 import { STRINGS_EN } from '@content/strings.en';
 import { useFocusNav } from '../nav/useFocusNav';
 import { Badge, Gauge, NavButton, cx, useClickOnConfirm } from '../kit';
+import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
 
 export interface PauseOverlayProps {
   readonly snapshot: HudSnapshot;
@@ -32,12 +33,15 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
   const settings = s.save.settings;
   const [confirming, setConfirming] = useState<'restart' | 'abort' | null>(null);
   const { containerRef, onConfirm } = useClickOnConfirm();
+  // Mid-combat 2P input loss: RESUME stays locked until two distinct inputs are restored
+  // (RESTART / ABORT TO HANGAR remain available).
+  const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
 
   // Index map: 0 resume · 1 restart · 2 abort · 3 mute · 4..9 volume −/+ (3 rows) ·
   //            10 hitbox · 11 shake · 12 flash · 13 color-blind  (confirm dialog: 0 yes · 1 no)
   const nav = useFocusNav({
     itemCount: confirming ? 2 : 14,
-    initialIndex: 0,
+    initialIndex: coopBlocked ? 1 : 0,
     onConfirm,
     onCancel: () => {
       if (confirming) setConfirming(null);
@@ -89,10 +93,20 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
           ❚❚ {STRINGS_EN.pause.title}
         </h2>
         {s.mode === 'coop' && <p className="fs-modal-note">{STRINGS_EN.pause.player2PauseHint}</p>}
+        {coopBlocked && <CoopInputWarning status={s.coopInputStatus} />}
 
         <div className="fs-menu">
-          <NavButton nav={nav.getItemProps(0)} className="fs-btn-primary fs-btn-wide" testId="pause-resume" onActivate={() => actions.setPaused(false)}>
-            ▶ {STRINGS_EN.pause.resume}
+          <NavButton
+            nav={nav.getItemProps(0, { disabled: coopBlocked })}
+            disabled={coopBlocked}
+            className="fs-btn-primary fs-btn-wide"
+            testId="pause-resume"
+            {...(coopBlocked ? { ariaLabel: 'Resume blocked: reconnect 2P input' } : {})}
+            onActivate={() => {
+              if (!coopBlocked) actions.setPaused(false);
+            }}
+          >
+            {coopBlocked ? '⚠ RESUME · NEED 2P INPUT' : `▶ ${STRINGS_EN.pause.resume}`}
           </NavButton>
           <NavButton nav={nav.getItemProps(1)} className="fs-btn-wide" testId="pause-restart" onActivate={() => setConfirming('restart')}>
             ↻ {STRINGS_EN.pause.restart}

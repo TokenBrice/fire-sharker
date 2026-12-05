@@ -48,7 +48,11 @@ export function useReportCount(nav: PanelNav, count: number): void {
   }, [setCount, count]);
 }
 
-/** Runs a crafting action and plays the matching cabinet cue. */
-export function craftWithCue(actions: GameActions, craft: () => boolean): void {
-  actions.playUiCue(craft() ? 'ui_confirm' : 'ui_error');
+/**
+ * Runs a crafting / unlock action. The cabinet cue is NOT played here: the GameController
+ * craft path (`craftEvolution` / `craftModuleTier` / `unlockBlueprintWithFragments`)
+ * already plays exactly one `ui_confirm` on success or `ui_error` on refusal.
+ */
+export function craftWithCue(_actions: GameActions, craft: () => boolean): void {
+  craft();
 }

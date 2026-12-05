@@ -1,4 +1,4 @@
-// Fire Sharker v0.1 — amber 2P input-source warning (title + Hangar).
+// Fire Sharker v0.1 — amber 2P input-source warning (title, Hangar and Pause).
 import type { CoopInputBannerState } from '@app/hudStore';
 import { STRINGS_EN } from '@content/strings.en';
 import type { ReactNode } from 'react';
@@ -10,8 +10,13 @@ export function coopWarningText(status: CoopInputBannerState): string | null {
     case 'shared_keyboard_unsupported':
       return STRINGS_EN.warnings.sharedKeyboard2P;
     case 'missing_p2_source':
-      return '2P INPUT MISSING: CONNECT A GAMEPAD FOR PLAYER 2 (OR ASSIGN THE SECONDARY KEYBOARD LAYOUT).';
+      return '2P INPUT MISSING: CONNECT A GAMEPAD FOR PLAYER 2 (KEYBOARD + GAMEPAD OR 2 GAMEPADS).';
   }
+}
+
+/** Local 2P cannot launch / resume until two distinct input sources are assigned. */
+export function isCoopInputBlocked(mode: 'solo' | 'coop', status: CoopInputBannerState): boolean {
+  return mode === 'coop' && !status.valid;
 }
 
 export function CoopInputWarning({ status, children }: { readonly status: CoopInputBannerState; readonly children?: ReactNode }) {

@@ -257,6 +257,10 @@ export class AudioEngine {
     this.node = null;
     this.initPromise = null;
     this.unlocked = false;
+    this.blurred = false;
+    this.duckDepthDb = 0;
+    this.duckUntil = 0;
+    for (const l of this.unlockListeners) l(false);
     const ctx = this.ctx;
     this.ctx = null;
     if (ctx && ctx.state !== 'closed') await ctx.close().catch(() => undefined);

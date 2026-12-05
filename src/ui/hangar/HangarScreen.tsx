@@ -10,7 +10,7 @@ import { useFocusNav } from '../nav/useFocusNav';
 import { Badge, NavButton, cx, useClickOnConfirm } from '../kit';
 import { MAX_SHIELD_CHARGES_CAP, formatBpsPercent, formatCount, ratioPercent } from '../format';
 import { BezelBadges } from '../hud/BezelBadges';
-import { CoopInputWarning } from '../overlays/CoopInputWarning';
+import { CoopInputWarning, isCoopInputBlocked } from '../overlays/CoopInputWarning';
 import { LoadoutPanel } from './LoadoutPanel';
 import { EvolutionPanel } from './EvolutionPanel';
 import { BlueprintPanel } from './BlueprintPanel';
@@ -101,6 +101,8 @@ export function PowerBudgetMeter({ budget, pilot }: { readonly budget: PowerBudg
 export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
   const save = s.save;
   const coop = s.mode === 'coop';
+  // 2P launch requires two distinct input sources (keyboard + gamepad or 2 gamepads).
+  const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
   const [tab, setTab] = useState(0);
   const [pilotSel, setPilotSel] = useState<0 | 1>(0);
   const pilot: 0 | 1 = coop ? pilotSel : 0;
@@ -222,15 +224,18 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
             </div>
           )}
           <NavButton
-            nav={getItemProps(IDX.launch)}
+            nav={getItemProps(IDX.launch, { disabled: coopBlocked })}
+            disabled={coopBlocked}
             className="fs-btn-primary fs-launch"
             testId="launch-sortie"
+            {...(coopBlocked ? { ariaLabel: 'Launch blocked: need 2P input' } : {})}
             onActivate={() => {
+              if (coopBlocked) return;
               actions.playUiCue('ui_confirm');
               actions.startSortie({ mode: coop ? 'coop' : 'solo' });
             }}
           >
-            ▶ LAUNCH SORTIE
+            {coopBlocked ? '⚠ NEED 2P INPUT' : '▶ LAUNCH SORTIE'}
           </NavButton>
         </div>
       </header>

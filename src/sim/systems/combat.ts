@@ -3,7 +3,7 @@
  * collisions with the shield-shatter breaker, co-op rescue beacons, the graze ring,
  * and player-shot damage / kill settlement.
  */
-import { LOADOUT_FLAG, type ContentRegistry, type EvolutionBehaviorDef, type RetrofitEffectDef } from '@content/types';
+import { LOADOUT_FLAG, type ContentRegistry, type EvolutionBehaviorDef, type ModuleDef, type RetrofitEffectDef } from '@content/types';
 import {
   BEAM_GRAZE_COOLDOWN_TICKS,
   BOMB_FRAG_GRAZE_DIRECT,
@@ -56,6 +56,7 @@ import {
   addScaledSalvage,
   addScore,
   applyPowerIconToPilot,
+  awardPowerSurplus,
   computeSortieMultiplierBps,
   spawnPickup,
 } from './economy';
@@ -422,7 +423,8 @@ function stepRescueBeacons(world: WorldState): void {
     }
     while (beacon.interveningPIcons > 0) {
       beacon.interveningPIcons -= 1;
-      applyPowerIconToPilot(p);
+      // A banked icon that lands on an already-max tier pays the Squadron surplus once, here.
+      if (applyPowerIconToPilot(p)) awardPowerSurplus(world);
     }
     emitAt(world, 'player_respawn', p);
   }
@@ -514,6 +516,16 @@ function beamGrazeOnCooldown(p: PlayerState, beamId: number, tick: number): bool
   return false;
 }
 
+/** Tier-specific Graze Siphon units from the equipped shield core (default when unresolvable). */
+function grazeSiphonUnits(p: PlayerState, registry: ContentRegistry): number {
+  const equipped = p.loadout.shieldCore;
+  if (equipped === null) return GRAZE_SIPHON_UNITS;
+  const def: ModuleDef | undefined = registry.modules[equipped.moduleId];
+  const tierDef = def === undefined ? undefined : def.tiers[equipped.tier === 'standard' ? 0 : equipped.tier === 'military' ? 1 : 2];
+  const effect = tierDef?.effect;
+  return effect !== undefined && effect.kind === 'graze_siphon' ? effect.gaugeUnits : GRAZE_SIPHON_UNITS;
+}
+
 export function stepGrazeRing(world: WorldState, registry: ContentRegistry): void {
   // Sector-clear invulnerability: zero graze, zero bomb fragments, zero score.
   if (world.timeline.sectorClearInvuln) return;
@@ -521,6 +533,10 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
     if (!p.active || p.status !== 'Alive' || p.iFrames !== 0) continue;
     const grazeR = grazeRadiusFx(p, registry);
     const pilotBit = 1 << p.pilot;
+    // Graze Siphon rides the capacitor rate bonus (so the +50% ceiling and the Phantom lock apply).
+    const siphonBonusBps = (p.loadout.flags & LOADOUT_FLAG.GRAZE_SIPHON) !== 0
+      ? divTrunc(grazeSiphonUnits(p, registry) * BPS_ONE, CAPACITOR_GRAZE_BASE)
+      : 0;
     for (const b of world.pools.enemyBullets) {
       if (!b.active || b.telegraphTicks !== 0 || !b.grazeEligible) continue;
       if (!fxWithinRadius(p.x, p.y, b.x, b.y, grazeR + b.radiusFx)) continue;
@@ -531,9 +547,8 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
         b.grazedMask |= pilotBit;
       }
       // Grazing while out of shield charges charges the capacitor twice as fast.
-      let grazeUnits = p.shieldCharges === 0 ? CAPACITOR_GRAZE_BASE * 2 : CAPACITOR_GRAZE_BASE;
-      if ((p.loadout.flags & LOADOUT_FLAG.GRAZE_SIPHON) !== 0) grazeUnits += GRAZE_SIPHON_UNITS;
-      creditCapacitor(world, p, grazeUnits, 'graze');
+      const grazeUnits = p.shieldCharges === 0 ? CAPACITOR_GRAZE_BASE * 2 : CAPACITOR_GRAZE_BASE;
+      creditCapacitor(world, p, grazeUnits, 'graze', siphonBonusBps);
       addBombFragments(world, p, BOMB_FRAG_GRAZE_DIRECT);
       world.economy.grazeMomentumBps = minInt(GRAZE_MOMENTUM_MAX_BPS, world.economy.grazeMomentumBps + GRAZE_MOMENTUM_STEP_BPS);
       p.stats.grazes += 1;
@@ -694,7 +709,8 @@ function applyArc(world: WorldState, primary: EnemySlot, damageSub: number, beha
 function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   for (const s of world.pools.playerShots) {
-    if (!s.active) continue;
+    // Wingman darts are ordnance-only: they never damage, nor are consumed by, regular hulls.
+    if (!s.active || (s.isWingman && s.ordnanceBreaker)) continue;
     const shooter = at(world.players, s.pilot);
     const weaponDef = registry.weapons[s.weaponId];
     const evolution = s.evolutionId === null ? undefined : registry.evolutions[s.evolutionId];

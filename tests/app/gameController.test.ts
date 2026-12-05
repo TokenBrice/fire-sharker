@@ -1,8 +1,29 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GameController } from '@app/gameController';
-import { addFragmentProgress, addSalvage, spawnPickup } from '@sim/systems/economy';
+import { CONTENT_HASH } from '@content/registry';
+import { SIM_SCHEMA_VERSION } from '@sim/constants';
+import type { WorldState } from '@sim/state/world';
+import { addFragmentProgress, addSalvage, bankCurrentSectorRewards, spawnPickup } from '@sim/systems/economy';
+import type { GamepadLike } from '@platform/inputPoller';
+import type { RunCheckpointV1 } from '@content/saveTypes';
+
+interface ControllerInternals {
+  readonly settlePromise: Promise<void> | null;
+  readonly storageQueue: Promise<void>;
+  readonly storage: {
+    loadCheckpoint(sim: number, hash: number): Promise<RunCheckpointV1 | null>;
+  } | null;
+  readonly audio: { playUi(cue: string): void };
+  readonly inputPoller: { update(): void };
+  commitSectorCheckpoint(world: WorldState): void;
+}
+
+function makePad(index: number): GamepadLike {
+  const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+  return { index, connected: true, buttons, axes: [0, 0] };
+}
 
 describe('GameController Phase 1 committee regression suite', () => {
   const controllers: GameController[] = [];
@@ -119,5 +140,148 @@ describe('GameController Phase 1 committee regression suite', () => {
     // Exactly ONE checkpoint at tick 300, recorded AFTER the retrofit pick (not two!).
     const at300 = parsed.checkpointHashes.filter((cp) => cp.tick === 300);
     expect(at300).toHaveLength(1);
+  });
+
+  /* --- Phase 2 committee fixes ------------------------------------------- */
+
+  async function bootWithBankedCheckpoint(seed: number): Promise<{ c: GameController; internal: ControllerInternals }> {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed });
+    const world = dbg.getWorldState()!;
+    const internal = c as unknown as ControllerInternals;
+    // Bank 100 Sector-1 salvage into a durable checkpoint (credit applied at commit).
+    addSalvage(world, 100);
+    bankCurrentSectorRewards(world);
+    internal.commitSectorCheckpoint(world);
+    await internal.storageQueue;
+    expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
+    expect(dbg.getSnapshot().save.salvage).toBe(100);
+    return { c, internal };
+  }
+
+  it('Phase 2: abort awaits the REAL settlement — keeps banked Sector 1, forfeits mid-sector, deletes checkpoint', async () => {
+    const { c, internal } = await bootWithBankedCheckpoint(46);
+    const dbg = window.__fireSharkerDebug!;
+    const world = dbg.getWorldState()!;
+
+    // Mid-sector earnings after the checkpoint must be forfeited by the abort.
+    addSalvage(world, 90);
+    c.abortToHangar();
+    expect(dbg.getSnapshot().screen).toBe('hangar');
+    // The pending settlement is still tracked (not nulled by leaveCombat), so awaiters
+    // wait for the real durable commit rather than resolving immediately.
+    const settle = internal.settlePromise;
+    expect(settle).not.toBeNull();
+    await settle;
+    await internal.storageQueue;
+
+    const snap = dbg.getSnapshot();
+    expect(snap.screen).toBe('hangar');
+    expect(snap.hasResumableCheckpoint).toBe(false);
+    expect(snap.save.salvage).toBe(100);
+    expect(snap.save.stats.totalSorties).toBe(1);
+    expect(snap.save.settledRunIds).toHaveLength(1);
+    expect(await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH)).toBeNull();
+  });
+
+  it('Phase 2: discardCheckpoint deletes the durable run_checkpoint record', async () => {
+    const { c, internal } = await bootWithBankedCheckpoint(49);
+    const dbg = window.__fireSharkerDebug!;
+    expect(await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH)).not.toBeNull();
+
+    c.discardCheckpoint();
+    expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(false);
+    await internal.storageQueue;
+
+    expect(await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH)).toBeNull();
+    // The squadron save (with its banked Sector-1 credit) is untouched.
+    expect(dbg.getSnapshot().save.salvage).toBe(100);
+  });
+
+  it('Phase 2: startSortie is blocked in coop mode without a valid 2P pair; the debug hook still launches headless 2P', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    c.setCoopMode(true);
+    expect(dbg.getSnapshot().coopInputStatus.valid).toBe(false);
+    const playUi = vi.spyOn((c as unknown as ControllerInternals).audio, 'playUi');
+
+    c.startSortie();
+    expect(playUi).toHaveBeenCalledWith('ui_error');
+    expect(dbg.getSnapshot().screen).toBe('title');
+    expect(dbg.getWorldState()).toBeNull();
+
+    dbg.startDirectCombat({ mode: 'coop', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 50 });
+    expect(dbg.getSnapshot().screen).toBe('combat');
+    expect(dbg.getSnapshot().mode).toBe('coop');
+  });
+
+  it('Phase 2: a pad disconnect mid-combat auto-pauses 2P with the CoopInputWarning state', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    let pads: GamepadLike[] = [makePad(0)];
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+    try {
+      dbg.startDirectCombat({ mode: 'coop', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 51 });
+      const internal = c as unknown as ControllerInternals;
+      internal.inputPoller.update();
+      expect(dbg.getSnapshot().coopInputStatus).toMatchObject({ valid: true, p1Source: 'keyboard', p2Source: 'gamepad:0' });
+      expect(dbg.getSnapshot().paused).toBe(false);
+
+      pads = [];
+      internal.inputPoller.update();
+      const snap = dbg.getSnapshot();
+      expect(snap.paused).toBe(true);
+      expect(snap.coopInputStatus).toMatchObject({ valid: false, reason: 'missing_p2_source', p1Source: 'keyboard', p2Source: null });
+      expect(snap.screen).toBe('combat');
+    } finally {
+      delete (navigator as unknown as Record<string, unknown>).getGamepads;
+    }
+  });
+
+  it('Phase 2: Title weapon override never leaves Primary and Secondary identical', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    c.updatePilotLoadout(0, { secondaryWeaponId: 'wpn_beam', secondaryEvolutionId: 'evol_beam_pierce' });
+
+    // Overriding Primary with the Secondary weapon swaps the pair (evolutions follow).
+    c.startSortie({ p1PrimaryWeapon: 'wpn_beam' });
+    let loadout = dbg.getWorldState()!.players[0].loadout;
+    expect(loadout.primaryWeaponId).toBe('wpn_beam');
+    expect(loadout.primaryEvolutionId).toBe('evol_beam_pierce');
+    expect(loadout.secondaryWeaponId).toBe('wpn_spread');
+    expect(loadout.secondaryEvolutionId).toBeNull();
+
+    // A different weapon replaces Primary (dropping its evolution) and leaves Secondary alone.
+    c.openTitle();
+    c.startSortie({ p1PrimaryWeapon: 'wpn_flame' });
+    loadout = dbg.getWorldState()!.players[0].loadout;
+    expect(loadout.primaryWeaponId).toBe('wpn_flame');
+    expect(loadout.primaryEvolutionId).toBeNull();
+    expect(loadout.secondaryWeaponId).toBe('wpn_beam');
+    expect(loadout.secondaryEvolutionId).toBe('evol_beam_pierce');
+
+    // Same weapon as Primary: no change at all.
+    c.openTitle();
+    c.startSortie({ p1PrimaryWeapon: 'wpn_flame' });
+    expect(dbg.getWorldState()!.players[0].loadout).toMatchObject({ primaryWeaponId: 'wpn_flame', secondaryWeaponId: 'wpn_beam' });
+  });
+
+  it('Phase 2: restarting mid-run settles the abandoned run before launching the new one', async () => {
+    const { c, internal } = await bootWithBankedCheckpoint(52);
+    const dbg = window.__fireSharkerDebug!;
+    expect(dbg.getSnapshot().screen).toBe('combat');
+
+    c.restartSortie();
+    await internal.storageQueue;
+    await Promise.resolve();
+
+    const snap = dbg.getSnapshot();
+    expect(snap.screen).toBe('combat');
+    expect(dbg.getWorldState()).not.toBeNull();
+    expect(snap.save.settledRunIds).toHaveLength(1);
+    expect(snap.save.stats.totalSorties).toBe(1);
+    expect(snap.save.salvage).toBe(100);
+    expect(await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH)).toBeNull();
   });
 });

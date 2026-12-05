@@ -121,12 +121,15 @@ const GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
 /* 2P input sources */
 export type InputSource = 'keyboard' | `gamepad:${number}`;
 
+/** A pilot's source; `'none'` = the assigned gamepad was hot-unplugged mid-combat. */
+export type PilotInputSource = InputSource | 'none';
+
 export type CoopValidationReason = 'ok' | 'shared_keyboard_unsupported' | 'missing_p2_source';
 
 export interface CoopValidation {
   readonly valid: boolean;
   readonly reason: CoopValidationReason;
-  readonly p1Source: InputSource;
+  readonly p1Source: PilotInputSource;
   readonly p2Source: InputSource | null;
 }
 
@@ -186,9 +189,12 @@ export class InputPoller {
   private swapP1P2: boolean;
   private mode: 'solo' | 'coop' = 'coop';
   private combatCaptureEnabled = true;
-  private p1Source: InputSource = 'keyboard';
+  private combatSourceLock = false;
+  private p1Source: PilotInputSource = 'keyboard';
   private p2Source: InputSource | null = null;
   private lastValidation: CoopValidation | null = null;
+  /** Pad index → pilot that lost it during a combat-source lock (restored on re-plug). */
+  private readonly lostPads = new Map<number, PilotIndex>();
 
   private readonly heldCodes = new Set<string>();
   private readonly suppressedCodes = new Set<string>();
@@ -262,6 +268,20 @@ export class InputPoller {
     if (this.combatCaptureEnabled === enabled) return;
     this.combatCaptureEnabled = enabled;
     if (!enabled) this.clearHeldUntilRelease();
+  }
+
+  /**
+   * While locked (live 2P combat), hot-plug never reshuffles the pair: a disconnected pad
+   * only blanks its own pilot's source and a re-plugged pad returns to that pilot. Unlocking
+   * restores the normal menu auto-assignment.
+   */
+  setCombatSourceLock(locked: boolean): void {
+    if (this.combatSourceLock === locked) return;
+    this.combatSourceLock = locked;
+    if (locked) return;
+    this.lostPads.clear();
+    this.reassignSources();
+    this.emitValidation();
   }
 
   /* ------------------------------------------------------------ */
@@ -376,28 +396,31 @@ export class InputPoller {
   private pollGamepads(): void {
     const pads = this.getGamepads();
     const seen = new Set<number>();
-    for (const pad of pads) {
-      if (!pad || !pad.connected) continue;
-      seen.add(pad.index);
-      if (!this.knownPads.has(pad.index)) {
-        this.knownPads.add(pad.index);
-        this.padPrevButtons.set(pad.index, 0);
-        this.padSuppressedButtons.set(pad.index, 0);
-        this.padHeld.set(pad.index, 0);
-        this.reassignSources();
-        this.emitValidation();
-      }
-      this.samplePad(pad);
-    }
+    for (const pad of pads) if (pad && pad.connected) seen.add(pad.index);
+    let hotPlugged = false;
+    // Removals first, so a pad re-plugged within the same frame can reclaim the freed slot.
     for (const index of [...this.knownPads]) {
       if (seen.has(index)) continue;
       this.knownPads.delete(index);
       this.padPrevButtons.delete(index);
       this.padSuppressedButtons.delete(index);
       this.padHeld.delete(index);
-      this.reassignSources();
-      this.emitValidation();
+      this.onPadDisconnected(index);
+      hotPlugged = true;
     }
+    for (const pad of pads) {
+      if (!pad || !pad.connected) continue;
+      if (!this.knownPads.has(pad.index)) {
+        this.knownPads.add(pad.index);
+        this.padPrevButtons.set(pad.index, 0);
+        this.padSuppressedButtons.set(pad.index, 0);
+        this.padHeld.set(pad.index, 0);
+        this.onPadConnected(pad.index);
+        hotPlugged = true;
+      }
+      this.samplePad(pad);
+    }
+    if (hotPlugged) this.emitValidation();
   }
 
   private samplePad(pad: GamepadLike): void {
@@ -453,7 +476,7 @@ export class InputPoller {
   /* 2P input sources                                              */
   /* ------------------------------------------------------------ */
 
-  getInputSources(): { readonly p1: InputSource; readonly p2: InputSource | null } {
+  getInputSources(): { readonly p1: PilotInputSource; readonly p2: InputSource | null } {
     return { p1: this.p1Source, p2: this.p2Source };
   }
 
@@ -473,7 +496,7 @@ export class InputPoller {
       .filter((pad): pad is GamepadLike => pad !== null && pad.connected)
       .map((pad) => pad.index)
       .sort((a, b) => a - b);
-    let p1: InputSource = 'keyboard';
+    let p1: PilotInputSource = 'keyboard';
     let p2: InputSource | null = null;
     if (pads.length >= 2) {
       const first = pads[0];
@@ -495,6 +518,44 @@ export class InputPoller {
     }
   }
 
+  /** Under combat lock a re-plugged pad returns to the pilot it was taken from. */
+  private onPadConnected(index: number): void {
+    if (!this.sourceLockActive()) {
+      this.reassignSources();
+      return;
+    }
+    const source: InputSource = `gamepad:${index}`;
+    const owner = this.lostPads.get(index) ?? null;
+    this.lostPads.delete(index);
+    const restoreP1 = this.p1Source === 'none' && source !== this.p2Source;
+    const restoreP2 = this.p2Source === null && source !== this.p1Source;
+    if (owner === 0 && restoreP1) this.p1Source = source;
+    else if (owner === 1 && restoreP2) this.p2Source = source;
+    else if (owner === null && restoreP1) this.p1Source = source;
+    else if (owner === null && restoreP2) this.p2Source = source;
+  }
+
+  /** Under combat lock only the pilot flying the unplugged pad loses their source. */
+  private onPadDisconnected(index: number): void {
+    if (!this.sourceLockActive()) {
+      this.reassignSources();
+      return;
+    }
+    const source: InputSource = `gamepad:${index}`;
+    if (this.p1Source === source) {
+      this.p1Source = 'none';
+      this.lostPads.set(index, 0);
+    }
+    if (this.p2Source === source) {
+      this.p2Source = null;
+      this.lostPads.set(index, 1);
+    }
+  }
+
+  private sourceLockActive(): boolean {
+    return this.combatSourceLock && this.mode === 'coop';
+  }
+
   validateCoopInputs(): CoopValidation {
     this.pollGamepads();
     return this.currentValidation();
@@ -502,6 +563,9 @@ export class InputPoller {
 
   private currentValidation(): CoopValidation {
     const p2 = this.p2Source;
+    if (this.p1Source === 'none') {
+      return { valid: false, reason: 'missing_p2_source', p1Source: 'none', p2Source: p2 };
+    }
     if (p2 === null) {
       return { valid: false, reason: 'missing_p2_source', p1Source: this.p1Source, p2Source: null };
     }
@@ -541,8 +605,8 @@ export class InputPoller {
     return mask;
   }
 
-  private readSourceMask(source: InputSource | null): number {
-    if (source === null) return 0;
+  private readSourceMask(source: PilotInputSource | null): number {
+    if (source === null || source === 'none') return 0;
     if (source === 'keyboard') return this.readKeyboardMask();
     const index = gamepadIndexOf(source);
     return index !== null ? (this.padHeld.get(index) ?? 0) : 0;

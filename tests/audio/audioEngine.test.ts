@@ -716,4 +716,66 @@ describe('AudioEngine StrictMode lifecycle recovery', () => {
       globalThis.AudioWorkletNode = origNode;
     }
   });
+
+  it('dispose() resets blur/duck state and notifies unlock listeners with false', async () => {
+    const makeFakeCtx = () => {
+      const param = { value: 1, setValueAtTime: () => {}, cancelScheduledValues: () => {}, setTargetAtTime: () => {} };
+      const node = { threshold: param, knee: param, ratio: param, attack: param, release: param, gain: param, connect: () => {} };
+      const ctx = {
+        state: 'suspended' as AudioContextState,
+        currentTime: 0,
+        destination: {},
+        addEventListener: () => {},
+        createDynamicsCompressor: () => node,
+        createGain: () => node,
+        audioWorklet: { addModule: async () => {} },
+        resume: async () => {
+          ctx.state = 'running';
+        },
+        suspend: async () => {
+          ctx.state = 'suspended';
+        },
+        close: async () => {
+          ctx.state = 'closed';
+        },
+      };
+      return ctx as unknown as AudioContext;
+    };
+    const origNode = globalThis.AudioWorkletNode;
+    globalThis.AudioWorkletNode = class {
+      port = { postMessage: () => {} };
+      connect() {}
+      disconnect() {}
+    } as unknown as typeof AudioWorkletNode;
+
+    try {
+      const engine = new AudioEngine({ createContext: makeFakeCtx, workletUrl: 'data:text/javascript,' });
+      const events: boolean[] = [];
+      engine.onUnlockChange((u) => events.push(u));
+      expect(await engine.unlock()).toBe(true);
+      expect(engine.isUnlocked).toBe(true);
+
+      await engine.suspendForBlur();
+      const internals = engine as unknown as {
+        blurred: boolean;
+        duckDepthDb: number;
+        duckUntil: number;
+        duck(d: { db: number; hold: number }): void;
+      };
+      expect(internals.blurred).toBe(true);
+      internals.duck({ db: -6, hold: 0.5 });
+      expect(internals.duckDepthDb).toBe(-6);
+      expect(internals.duckUntil).toBeGreaterThan(0);
+      events.length = 0;
+
+      await engine.dispose();
+      expect(internals.blurred).toBe(false);
+      expect(internals.duckDepthDb).toBe(0);
+      expect(internals.duckUntil).toBe(0);
+      expect(engine.isUnlocked).toBe(false);
+      expect(events).toEqual([false]);
+    } finally {
+      globalThis.AudioWorkletNode = origNode;
+    }
+  });
 });

@@ -685,3 +685,96 @@ describe('InputPoller — validateCoopInputs', () => {
     expect(h.poller.consumeTickInput(0)).toBe(0);
   });
 });
+
+describe('InputPoller — combat source lock (hot-plug during live 2P combat)', () => {
+  it('disconnecting P2 pad keeps P1 on gamepad:0, reports an invalid pair, and restores P2 on re-plug', () => {
+    const h = makeHarness();
+    h.setPads([makePad(0), makePad(1)]);
+    expect(h.poller.validateCoopInputs().valid).toBe(true);
+    h.poller.setCombatSourceLock(true);
+
+    h.setPads([makePad(0)]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'gamepad:0', p2: null });
+    expect(h.coop).toHaveBeenLastCalledWith({
+      valid: false,
+      reason: 'missing_p2_source',
+      p1Source: 'gamepad:0',
+      p2Source: null,
+    });
+    // P1 keeps flying on pad 0; P2 is silent.
+    h.setPads([makePad(0, [0])]);
+    h.poller.update();
+    expect(h.poller.consumeTickInput(0)).toBe(FIRE);
+    expect(h.poller.consumeTickInput(1)).toBe(0);
+
+    // The same pad returns: it goes back to the pilot who lost it.
+    h.setPads([makePad(0), makePad(1, [1])]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'gamepad:0', p2: 'gamepad:1' });
+    expect(h.coop).toHaveBeenLastCalledWith({ valid: true, reason: 'ok', p1Source: 'gamepad:0', p2Source: 'gamepad:1' });
+    expect(h.poller.consumeTickInput(1)).toBe(BOMB);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+  });
+
+  it("disconnecting P1's pad blanks only P1 ('none') and never steals P2's keyboard", () => {
+    const h = makeHarness({ swapP1P2: true });
+    h.setPads([makePad(0)]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'gamepad:0', p2: 'keyboard' });
+    h.poller.setCombatSourceLock(true);
+
+    h.setPads([]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'none', p2: 'keyboard' });
+    expect(h.coop).toHaveBeenLastCalledWith({
+      valid: false,
+      reason: 'missing_p2_source',
+      p1Source: 'none',
+      p2Source: 'keyboard',
+    });
+    // P2's keyboard still flies P2; P1 is silent.
+    h.poller.onKeyDown('KeyZ');
+    expect(h.poller.consumeTickInput(1)).toBe(FIRE);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+    h.poller.onKeyUp('KeyZ');
+
+    // Re-plug: the pad returns to P1, distinct from P2's keyboard.
+    h.setPads([makePad(0)]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'gamepad:0', p2: 'keyboard' });
+    expect(h.poller.validateCoopInputs()).toEqual({ valid: true, reason: 'ok', p1Source: 'gamepad:0', p2Source: 'keyboard' });
+  });
+
+  it('fills a missing slot with a newly arrived pad when it is distinct from the other pilot', () => {
+    const h = makeHarness();
+    h.setPads([makePad(0), makePad(1)]);
+    h.poller.validateCoopInputs();
+    h.poller.setCombatSourceLock(true);
+    // Pad 1 leaves and a different pad (index 2) shows up in the same frame.
+    h.setPads([makePad(0), makePad(2)]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'gamepad:0', p2: 'gamepad:2' });
+    expect(h.poller.validateCoopInputs().valid).toBe(true);
+  });
+
+  it('keeps normal hot-plug re-assignment while unlocked and restores it on unlock', () => {
+    const h = makeHarness();
+    h.setPads([makePad(0), makePad(1)]);
+    h.poller.validateCoopInputs();
+    h.setPads([makePad(0)]);
+    h.poller.update();
+    expect(h.poller.getInputSources()).toEqual({ p1: 'keyboard', p2: 'gamepad:0' });
+
+    const locked = makeHarness();
+    locked.setPads([makePad(0), makePad(1)]);
+    locked.poller.validateCoopInputs();
+    locked.poller.setCombatSourceLock(true);
+    locked.setPads([makePad(0)]);
+    locked.poller.update();
+    expect(locked.poller.getInputSources()).toEqual({ p1: 'gamepad:0', p2: null });
+    locked.poller.setCombatSourceLock(false);
+    expect(locked.poller.getInputSources()).toEqual({ p1: 'keyboard', p2: 'gamepad:0' });
+    expect(locked.poller.validateCoopInputs().valid).toBe(true);
+  });
+});

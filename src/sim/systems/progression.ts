@@ -2,8 +2,8 @@
  * Progression: persistent-loadout resolution (airframe + modules + evolutions → immutable
  * sim snapshot), power-budget accounting, in-run Retrofit offers, and pure Hangar crafting.
  */
-import { SLICE_UNLOCK_SECONDARY } from '@content/modules';
-import type { BankedRunRewards, PilotLoadout, RetrofitCommand, RunMode, SquadronSaveV1 } from '@content/saveTypes';
+import { SLICE_UNLOCK_SECONDARY, V01B_PLAYABLE_EVOLUTIONS, V01B_PLAYABLE_MODULES } from '@content/modules';
+import type { BankedRunRewards, EquippedModuleSlot, PilotLoadout, RetrofitCommand, RunMode, SquadronSaveV1 } from '@content/saveTypes';
 import {
   LOADOUT_FLAG,
   type BlueprintId,
@@ -35,6 +35,8 @@ import type { PlayerState, WorldState } from '@sim/state/world';
 
 const MODULE_SLOTS: readonly ModuleSlot[] = ['shield_core', 'wingman', 'ordnance', 'avionics'];
 const PHANTOM_AIRFRAME = 'chassis_phantom';
+/** Hangar mastery is capped at +15% before the global permanent DPS clamp. */
+const MAX_MASTERY_BONUS_BPS = 1_500;
 /** Prototype Salvage EMP cuts the bomb boss damage cap to 60% (36_000 SubHp). */
 const PROTO_SALVAGE_EMP_BOSS_CAP_SUB = 36_000;
 const RETROFIT_OFFER_SIZE = 3;
@@ -79,11 +81,18 @@ export function resolvePlayerLoadout(
   let bombBossDamageCapSub = BOMB_BOSS_DAMAGE_CAP_SUB;
   // No v0.1 content grants a permanent vertical-progression DPS bonus; reserved (clamped) for the Hangar.
   let verticalDpsBonusBps = 0;
+  let empBulletCap = BOMB_EMP_MAX_BULLETS;
+  // A module equipped in the wrong slot (malformed save) is ignored entirely, never stacked.
+  const resolvedModules: Record<ModuleSlot, EquippedModuleSlot | null> = { ...loadout.modules };
 
   for (const slot of MODULE_SLOTS) {
     const equipped = loadout.modules[slot];
     if (equipped === null) continue;
-    const def = registry.modules[equipped.moduleId];
+    const def: ModuleDef | undefined = registry.modules[equipped.moduleId];
+    if (def === undefined || def.slot !== slot) {
+      resolvedModules[slot] = null;
+      continue;
+    }
     const effect = moduleTierDef(def, equipped.tier).effect;
     switch (effect.kind) {
       case 'graze_siphon':
@@ -98,6 +107,7 @@ export function resolvePlayerLoadout(
         break;
       case 'salvage_emp':
         flags |= LOADOUT_FLAG.SALVAGE_EMP;
+        empBulletCap = effect.bulletCap;
         if (equipped.tier === 'prototype') bombBossDamageCapSub = PROTO_SALVAGE_EMP_BOSS_CAP_SUB;
         break;
       case 'afterburner':
@@ -138,7 +148,8 @@ export function resolvePlayerLoadout(
     flags |= LOADOUT_FLAG.PHANTOM_LOCK;
   }
 
-  const secondaryWeaponId = (opts.secondaryUnlocked ?? SLICE_UNLOCK_SECONDARY) ? loadout.secondaryWeaponId : null;
+  const secondaryUnlocked = (opts.secondaryUnlocked ?? SLICE_UNLOCK_SECONDARY) && loadout.secondaryWeaponId !== loadout.primaryWeaponId;
+  const secondaryWeaponId = secondaryUnlocked ? loadout.secondaryWeaponId : null;
 
   return {
     airframeId: loadout.airframeId,
@@ -146,11 +157,11 @@ export function resolvePlayerLoadout(
     primaryEvolutionId: resolveEvolution(loadout.primaryEvolutionId, loadout.primaryWeaponId, registry),
     secondaryWeaponId,
     secondaryEvolutionId: resolveEvolution(loadout.secondaryEvolutionId, secondaryWeaponId, registry),
-    shieldCore: loadout.modules.shield_core,
-    wingman: loadout.modules.wingman,
-    ordnance: loadout.modules.ordnance,
-    avionics: loadout.modules.avionics,
-    weaponMasteryBps: clampInt(opts.masteryBps ?? 0, 0, MAX_PERM_DPS_BONUS_BPS),
+    shieldCore: resolvedModules.shield_core,
+    wingman: resolvedModules.wingman,
+    ordnance: resolvedModules.ordnance,
+    avionics: resolvedModules.avionics,
+    weaponMasteryBps: clampInt(opts.masteryBps ?? 0, 0, MAX_MASTERY_BONUS_BPS),
     verticalDpsBonusBps: minInt(verticalDpsBonusBps, MAX_PERM_DPS_BONUS_BPS),
     capacitorRateBonusBps: minInt(capacitorRateBonusBps, MAX_CAPACITOR_BONUS_BPS),
     maxShieldCharges,
@@ -161,7 +172,7 @@ export function resolvePlayerLoadout(
     swapRampTicks: airframe.swapRampTicks,
     avionicsCooldownTicks,
     bombBossDamageCapSub,
-    empBulletCap: BOMB_EMP_MAX_BULLETS,
+    empBulletCap,
     shatterLockoutTicks: 0,
     flags,
   };
@@ -249,7 +260,7 @@ function rollRetrofitOptions(world: WorldState, pilot: 0 | 1, registry: ContentR
 }
 
 function canReceiveRetrofitOffer(p: PlayerState): boolean {
-  return p.active && p.status !== 'SittingOut' && p.status !== 'Eliminated' && p.retrofits.length < MAX_RETROFITS_PER_SORTIE;
+  return p.active && p.status === 'Alive' && p.retrofits.length < MAX_RETROFITS_PER_SORTIE;
 }
 
 export function openRetrofitOffer(world: WorldState, registry: ContentRegistry): boolean {
@@ -328,7 +339,13 @@ function blueprintUnlocked(save: SquadronSaveV1, blueprintId: BlueprintId | null
 
 export function craftEvolution(save: SquadronSaveV1, evolutionId: EvolutionId, registry: ContentRegistry): SquadronSaveV1 | null {
   const def = registry.evolutions[evolutionId];
-  if (save.unlockedEvolutions.includes(evolutionId) || save.salvage < def.salvageCost || !blueprintUnlocked(save, def.blueprintId)) {
+  if (
+    !V01B_PLAYABLE_EVOLUTIONS.has(evolutionId) ||
+    def.techTier > save.techTier ||
+    save.unlockedEvolutions.includes(evolutionId) ||
+    save.salvage < def.salvageCost ||
+    !blueprintUnlocked(save, def.blueprintId)
+  ) {
     return null;
   }
   return {
@@ -347,7 +364,15 @@ export function craftModuleTier(
   const def = registry.modules[moduleId];
   const tierDef = moduleTierDef(def, tier);
   const unlocked = save.unlockedModules[moduleId] ?? [];
-  if (unlocked.includes(tier) || save.salvage < tierDef.salvageCost || !blueprintUnlocked(save, tierDef.blueprintId)) {
+  // Tiers are a ladder: Military requires Standard, Prototype requires Military.
+  const previousTierUnlocked = tier === 'standard' || (tier === 'military' ? unlocked.includes('standard') : unlocked.includes('military'));
+  if (
+    !V01B_PLAYABLE_MODULES.has(moduleId) ||
+    !previousTierUnlocked ||
+    unlocked.includes(tier) ||
+    save.salvage < tierDef.salvageCost ||
+    !blueprintUnlocked(save, tierDef.blueprintId)
+  ) {
     return null;
   }
   return {
@@ -363,7 +388,8 @@ export function unlockBlueprintWithFragments(
   registry: ContentRegistry,
 ): SquadronSaveV1 | null {
   const def = registry.blueprints[blueprintId];
-  if (save.unlockedBlueprints.includes(blueprintId) || save.blueprintFragments < def.fragmentsRequired) return null;
+  const playable = def.target.kind === 'module' ? V01B_PLAYABLE_MODULES.has(def.target.moduleId) : V01B_PLAYABLE_EVOLUTIONS.has(def.target.evolutionId);
+  if (!playable || save.unlockedBlueprints.includes(blueprintId) || save.blueprintFragments < def.fragmentsRequired) return null;
   return {
     ...save,
     blueprintFragments: save.blueprintFragments - def.fragmentsRequired,

@@ -99,6 +99,12 @@ export function spawnPickup(world: WorldState, kind: PickupKind, x: number, y: n
   pk.value = value;
 }
 
+/** Surplus power icons pay the Squadron once (fixed score + Salvage). */
+export function awardPowerSurplus(world: WorldState): void {
+  addScore(world, POWER_SURPLUS_SCORE);
+  addSalvage(world, POWER_SURPLUS_SALVAGE);
+}
+
 /**
  * Advances the pilot's own power tier. Returns true when the icon was surplus
  * (already at max tier); icons caught while downed bank on the beacon instead.
@@ -144,13 +150,16 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number)
       // One icon advances every pilot's own tier; surplus pays the Squadron once.
       let surplus = false;
       for (const pl of world.players) {
-        if (!isPilotInSortie(pl)) continue;
+        if (!isPilotInSortie(pl) || pl.status === 'DownedBeacon') continue;
         if (applyPowerIconToPilot(pl)) surplus = true;
       }
-      if (surplus) {
-        addScore(world, POWER_SURPLUS_SCORE);
-        addSalvage(world, POWER_SURPLUS_SALVAGE);
+      // Downed pilots bank the icon on the beacon — unless it could only ever redeploy as surplus.
+      for (const pl of world.players) {
+        if (!isPilotInSortie(pl) || pl.status !== 'DownedBeacon') continue;
+        if (surplus && pl.beacon.preDeathLevel >= MAX_WEAPON_LEVEL && pl.beacon.touchedByPartner) continue;
+        pl.beacon.interveningPIcons += 1;
       }
+      if (surplus) awardPowerSurplus(world);
       break;
     }
     case 'medal': {
@@ -165,7 +174,7 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number)
           if (economy.rawMedalsCollected !== milestone) continue;
           economy.extendsAwarded += 1;
           for (const pl of world.players) {
-            if (pl.active && pl.status !== 'Eliminated') pl.lives += 1;
+            if (pl.active && pl.status !== 'SittingOut' && pl.status !== 'Eliminated') pl.lives += 1;
           }
           const ext = pushEvent(world.events, 'extend_awarded', world.tick, collector.pilot);
           if (ext !== null) ext.value = 1;

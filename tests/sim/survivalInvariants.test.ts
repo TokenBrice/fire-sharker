@@ -823,7 +823,7 @@ describe('EMP and prototype bomb caps', () => {
     expect(coreHp).toBe(400_000);
   });
 
-  it('resolving a prototype Salvage EMP loadout yields the 36_000 cap and the 50-bullet EMP', () => {
+  it('resolving a prototype Salvage EMP loadout yields the 36_000 cap and the 75-bullet EMP', () => {
     const base: PilotLoadout = {
       airframeId: 'chassis_balanced',
       primaryWeaponId: 'wpn_spread',
@@ -840,7 +840,7 @@ describe('EMP and prototype bomb caps', () => {
     };
     const resolved = resolvePlayerLoadout(proto, CONTENT_REGISTRY);
     expect(resolved.bombBossDamageCapSub).toBe(36_000);
-    expect(resolved.empBulletCap).toBe(BOMB_EMP_MAX_BULLETS);
+    expect(resolved.empBulletCap).toBe(75); // tier-specific: prototype `salvage_emp.bulletCap`
   });
 });
 
