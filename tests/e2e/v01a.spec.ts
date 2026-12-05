@@ -75,7 +75,9 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     expect(stats.latency.sampleCount).toBeGreaterThan(0);
     expect(stats.latency.p95Frames).toBeLessThanOrEqual(2.0);
 
-    // Capture a live Sector 1 combat screenshot for human visual audit.
+    // Capture a live Sector 1 combat screenshot at crisp 2x integer scaling.
     await page.screenshot({ path: 'test-results/v01a-solo-combat.png' });
+    const scaleAttr = await page.getByTestId('playfield-mount').getAttribute('data-scale');
+    expect(Number(scaleAttr)).toBeGreaterThanOrEqual(2);
   });
 });

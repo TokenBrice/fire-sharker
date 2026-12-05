@@ -515,7 +515,7 @@ export class GameController implements GameActions {
   private buildWorld(launch: SortieLaunch): { readonly world: WorldState; readonly header: ReplayHeader } {
     const sectorStart = CONTENT_REGISTRY.sectorOrder[0] ?? 'sec_1_emerald_foothills';
     const p1 = this.resolveLaunchLoadout(launch.p1, launch.evolution);
-    const p2 = this.resolveLaunchLoadout(launch.p2, null);
+    const p2 = this.resolveLaunchLoadout(launch.p2, launch.evolution);
     const loadouts: readonly [ResolvedPilotLoadout, ResolvedPilotLoadout | null] =
       launch.mode === 'coop' ? [p1, p2] : [p1, null];
     const initialAutofire: readonly [boolean, boolean] = [
@@ -542,7 +542,7 @@ export class GameController implements GameActions {
         runSeed: launch.seed,
         mode: launch.mode,
         sectorStart,
-        finalSectorIndex: 0,
+        finalSectorIndex: launch.maxSectorIndex,
         startWeaponLevel: launch.startWeaponLevel,
         initialAutofire,
         initialRerolls: INITIAL_REROLLS,
