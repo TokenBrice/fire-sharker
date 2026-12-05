@@ -343,6 +343,7 @@ export class GameController implements GameActions {
     this.disposers.push(detachUnlock, detachAudioLifecycle);
 
     this.inputPoller.attach(window);
+    this.coopInputStatus = this.inputPoller.validateCoopInputs();
     const onKeydown = (event: KeyboardEvent): void => {
       if (event.code === 'F3') {
         event.preventDefault();
@@ -727,7 +728,7 @@ export class GameController implements GameActions {
       p2: this.save.p2Loadout,
       startWeaponLevel: opts?.startWeaponLevel ?? this.urlStartWeaponLevel,
       seed: freshSeed(),
-      maxSectorIndex: CONTENT_REGISTRY.sectorOrder.length - 1,
+      maxSectorIndex: 0,
       evolution: null,
     });
   }
@@ -881,14 +882,14 @@ export class GameController implements GameActions {
   }
 
   setCoopMode(enabled: boolean): void {
+    this.coopInputStatus = this.inputPoller.validateCoopInputs();
     this.updateSave({ ...this.save, coopModeEnabled: enabled });
-    this.inputPoller.validateCoopInputs();
   }
 
   swapCoopInputSources(): void {
     this.coopSwapped = !this.coopSwapped;
     this.inputPoller.setSwapP1P2(this.coopSwapped);
-    this.inputPoller.validateCoopInputs();
+    this.coopInputStatus = this.inputPoller.validateCoopInputs();
     this.audio.playUi('ui_nav');
     this.pushSnapshot();
   }
@@ -976,7 +977,8 @@ export class GameController implements GameActions {
         const replay = decodeReplayJson(json);
         const result = verifyReplay(
           replay,
-          (world, p1Mask, p2Mask) => stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY),
+          (world, p1Mask, p2Mask) =>
+            stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, { maxSectorIndex: replay.finalSectorIndex }),
           (file) => this.buildWorldFromHeader(file),
           (world, cmd) => {
             applyRetrofitCommand(world, cmd, CONTENT_REGISTRY);
@@ -997,7 +999,6 @@ export class GameController implements GameActions {
       getCoverageStats: () => this.renderer?.getLastCoverageStats() ?? EMPTY_COVERAGE,
       startDirectCombat: (opts) => {
         const seed = opts?.seed ?? freshSeed();
-        const sectorCount = CONTENT_REGISTRY.sectorOrder.length;
         const p1Base = this.save.p1Loadout;
         const p2Base = this.save.p2Loadout;
         const p1: PilotLoadout = opts?.weapon !== undefined ? { ...p1Base, primaryWeaponId: opts.weapon } : p1Base;
@@ -1008,7 +1009,7 @@ export class GameController implements GameActions {
           p2,
           startWeaponLevel: opts?.startWeaponLevel ?? 1,
           seed,
-          maxSectorIndex: opts?.maxSectorIndex ?? sectorCount - 1,
+          maxSectorIndex: opts?.maxSectorIndex ?? 0,
           evolution: opts?.evolution ?? null,
         });
       },

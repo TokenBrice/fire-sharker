@@ -7,13 +7,32 @@ export default defineConfig({
   retries: 0,
   use: {
     baseURL: 'http://127.0.0.1:4173',
-    viewport: { width: 1280, height: 720 },
+    viewport: { width: 1280, height: 800 },
   },
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: {
+        ...devices['Desktop Chrome'],
+        launchOptions: {
+          args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+        },
+      },
     },
+    {
+      name: 'firefox',
+      testMatch: /v01a\.spec\.ts/,
+      use: { ...devices['Desktop Firefox'] },
+    },
+    ...(process.env.PLAYWRIGHT_INCLUDE_WEBKIT === '1'
+      ? [
+          {
+            name: 'webkit',
+            testMatch: /v01a\.spec\.ts/,
+            use: { ...devices['Desktop Safari'] },
+          },
+        ]
+      : []),
   ],
   webServer: {
     command: 'pnpm preview --host 127.0.0.1 --port 4173 --strictPort',
