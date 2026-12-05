@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { AudioEngine } from '@audio/engine';
 import {
   FmSynthCore,
   LFSR_SEED,
@@ -646,5 +647,73 @@ describe('FM-rock tracks', () => {
     }
     expect(peak).toBeLessThanOrEqual(1);
     expect(Math.sqrt(sum / n)).toBeGreaterThan(0.05);
+  });
+});
+
+describe('AudioEngine StrictMode lifecycle recovery', () => {
+  it('allows init() -> dispose() -> init() to create a fresh AudioContext cleanly', async () => {
+    let created = 0;
+    const closed: number[] = [];
+    const makeFakeCtx = () => {
+      const id = ++created;
+      const node = {
+        threshold: { value: 0 },
+        knee: { value: 0 },
+        ratio: { value: 0 },
+        attack: { value: 0 },
+        release: { value: 0 },
+        gain: { value: 1, setValueAtTime: () => {}, cancelScheduledValues: () => {}, linearRampToValueAtTime: () => {} },
+        connect: () => {},
+      };
+      const ctx = {
+        state: 'suspended' as AudioContextState,
+        currentTime: 0,
+        destination: {},
+        addEventListener: () => {},
+        createDynamicsCompressor: () => node,
+        createGain: () => node,
+        audioWorklet: { addModule: async () => {} },
+        resume: async () => {
+          ctx.state = 'running';
+        },
+        suspend: async () => {
+          ctx.state = 'suspended';
+        },
+        close: async () => {
+          ctx.state = 'closed';
+          closed.push(id);
+        },
+      };
+      return ctx as unknown as AudioContext;
+    };
+
+    const origNode = globalThis.AudioWorkletNode;
+    globalThis.AudioWorkletNode = class {
+      port = { postMessage: () => {} };
+      connect() {}
+      disconnect() {}
+    } as unknown as typeof AudioWorkletNode;
+
+    try {
+      const engine = new AudioEngine({ createContext: makeFakeCtx, workletUrl: 'data:text/javascript,' });
+      let latestUnlocked = true;
+      engine.onUnlockChange((u) => {
+        latestUnlocked = u;
+      });
+      await engine.init();
+      expect(created).toBe(1);
+      await engine.dispose();
+      expect(closed).toEqual([1]);
+      expect(latestUnlocked).toBe(false);
+
+      // StrictMode remount: second init must create a fresh context instead of returning stale promise!
+      await engine.init();
+      expect(created).toBe(2);
+      const ok = await engine.unlock();
+      expect(ok).toBe(true);
+      await engine.dispose();
+    } finally {
+      globalThis.AudioWorkletNode = origNode;
+    }
   });
 });

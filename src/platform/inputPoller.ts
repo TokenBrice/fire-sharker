@@ -184,6 +184,8 @@ export class InputPoller {
   private readonly onCoopValidationChange: ((validation: CoopValidation) => void) | undefined;
 
   private swapP1P2: boolean;
+  private mode: 'solo' | 'coop' = 'coop';
+  private combatCaptureEnabled = true;
   private p1Source: InputSource = 'keyboard';
   private p2Source: InputSource | null = null;
   private lastValidation: CoopValidation | null = null;
@@ -242,6 +244,26 @@ export class InputPoller {
     this.emitValidation();
   }
 
+  /**
+   * In `'solo'` mode, P1 receives inputs from BOTH keyboard and the first connected
+   * gamepad so a single USB controller flies P1 immediately. In `'coop'` mode,
+   * P1 and P2 strictly read their distinct assigned sources.
+   */
+  setMode(mode: 'solo' | 'coop'): void {
+    this.mode = mode;
+  }
+
+  /**
+   * While `false` (Title / Hangar / Pause / Retrofit menus), Pause & hot-plug remain
+   * active, but combat edges (BOMB/SWAP/ACTIVE/AUTOFIRE) are not latched and menu
+   * keys like Space/Tab are not preventDefault-swallowed.
+   */
+  setCombatCaptureEnabled(enabled: boolean): void {
+    if (this.combatCaptureEnabled === enabled) return;
+    this.combatCaptureEnabled = enabled;
+    if (!enabled) this.clearHeldUntilRelease();
+  }
+
   /* ------------------------------------------------------------ */
   /* DOM wiring                                                    */
   /* ------------------------------------------------------------ */
@@ -269,7 +291,11 @@ export class InputPoller {
 
   private readonly handleKeyDownEvent = (event: KeyboardEvent): void => {
     if (event.repeat) return;
-    if (this.keyToActions.has(event.code)) event.preventDefault();
+    const actions = this.keyToActions.get(event.code);
+    if (actions) {
+      const isPauseOnly = actions.every((a) => a === 'pause');
+      if (this.combatCaptureEnabled || isPauseOnly) event.preventDefault();
+    }
     this.onKeyDown(event.code);
   };
 
@@ -291,19 +317,25 @@ export class InputPoller {
 
   onKeyDown(code: string): void {
     if (this.heldCodes.has(code) || this.suppressedCodes.has(code)) return;
-    this.heldCodes.add(code);
     const actions = this.keyToActions.get(code);
     if (!actions) return;
-    this.lastInputEventMs = this.now();
+    let hasPause = false;
     let edgeBits = 0;
     for (const action of actions) {
       if (action === 'pause') {
+        hasPause = true;
         this.onPauseToggle?.();
         continue;
       }
       const bit = ACTION_BITS[action];
       if ((EDGE_LATCH_MASK & bit) !== 0) edgeBits |= bit;
     }
+    if (!this.combatCaptureEnabled) {
+      if (!hasPause) this.suppressedCodes.add(code);
+      return;
+    }
+    this.heldCodes.add(code);
+    this.lastInputEventMs = this.now();
     if (edgeBits !== 0) {
       const pilot = this.pilotForSource('keyboard');
       if (pilot !== null) this.latchedEdges[pilot] |= edgeBits;
@@ -322,6 +354,8 @@ export class InputPoller {
   clearHeldUntilRelease(): void {
     for (const code of this.heldCodes) this.suppressedCodes.add(code);
     this.heldCodes.clear();
+    this.latchedEdges[0] = 0;
+    this.latchedEdges[1] = 0;
     for (const index of this.knownPads) {
       const pressed = this.padPrevButtons.get(index) ?? 0;
       this.padSuppressedButtons.set(index, (this.padSuppressedButtons.get(index) ?? 0) | pressed);
@@ -388,6 +422,10 @@ export class InputPoller {
           edgeBits |= GAMEPAD_BUTTON_BITS[button] ?? 0;
         }
       }
+    }
+    if (!this.combatCaptureEnabled) {
+      this.padHeld.set(pad.index, 0);
+      return;
     }
     held |= this.readAxes(pad.axes);
     this.padHeld.set(pad.index, held);
@@ -481,9 +519,33 @@ export class InputPoller {
   }
 
   private pilotForSource(source: InputSource): PilotIndex | null {
+    if (this.mode === 'solo') {
+      if (source === 'keyboard') return 0;
+      if (this.p1Source === source || this.p2Source === source) return 0;
+      return null;
+    }
     if (this.p1Source === source) return 0;
     if (this.p2Source === source) return 1;
     return null;
+  }
+
+  private readKeyboardMask(): number {
+    let mask = 0;
+    for (const code of this.heldCodes) {
+      const actions = this.keyToActions.get(code);
+      if (!actions) continue;
+      for (const action of actions) {
+        if (action !== 'pause') mask |= ACTION_BITS[action];
+      }
+    }
+    return mask;
+  }
+
+  private readSourceMask(source: InputSource | null): number {
+    if (source === null) return 0;
+    if (source === 'keyboard') return this.readKeyboardMask();
+    const index = gamepadIndexOf(source);
+    return index !== null ? (this.padHeld.get(index) ?? 0) : 0;
   }
 
   /* ------------------------------------------------------------ */
@@ -499,19 +561,14 @@ export class InputPoller {
    */
   consumeTickInput(pilot: PilotIndex = 0): number {
     this.pollGamepads();
-    const source = pilot === 0 ? this.p1Source : this.p2Source;
     let mask = 0;
-    if (source === 'keyboard') {
-      for (const code of this.heldCodes) {
-        const actions = this.keyToActions.get(code);
-        if (!actions) continue;
-        for (const action of actions) {
-          if (action !== 'pause') mask |= ACTION_BITS[action];
-        }
+    if (this.mode === 'solo') {
+      if (pilot === 0) {
+        mask = this.readKeyboardMask() | this.readSourceMask(this.p1Source) | this.readSourceMask(this.p2Source);
       }
-    } else if (source !== null) {
-      const index = gamepadIndexOf(source);
-      if (index !== null) mask = this.padHeld.get(index) ?? 0;
+    } else {
+      const source = pilot === 0 ? this.p1Source : this.p2Source;
+      mask = this.readSourceMask(source);
     }
     mask |= this.latchedEdges[pilot];
     this.latchedEdges[pilot] = 0;

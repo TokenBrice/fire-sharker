@@ -268,4 +268,28 @@ describe('FixedLoop', () => {
     expect(t.lastRenderTimestampMs).toBe(spikedAt);
     loop.dispose();
   });
+
+  it('invokes onFrame on every frame including paused and tick-less 144 Hz frames', () => {
+    let frames = 0;
+    let steps = 0;
+    const loop = new FixedLoop({
+      onFrame: () => {
+        frames++;
+      },
+      onStep: () => {
+        steps++;
+      },
+      onRender: () => {},
+    });
+    loop.advanceFrame(0);
+    loop.advanceFrame(6.944); // 144 Hz tick-less frame
+    expect(frames).toBe(2);
+    expect(steps).toBe(0);
+    loop.setPaused(true);
+    loop.advanceFrame(24);
+    loop.advanceFrame(40);
+    expect(frames).toBe(4);
+    expect(steps).toBe(0);
+    loop.dispose();
+  });
 });

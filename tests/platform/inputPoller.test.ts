@@ -282,13 +282,12 @@ describe('InputPoller — clearHeldUntilRelease', () => {
     expect(h.poller.consumeTickInput()).toBe(LEFT | FIRE);
   });
 
-  it('does not leak a latched edge that was pending before the clear', () => {
+  it('clears pending latched edges on clearHeldUntilRelease so pause/menu keys never leak a bomb', () => {
     const h = makeHarness();
     h.poller.onKeyDown('KeyX');
     h.poller.onKeyUp('KeyX');
     h.poller.clearHeldUntilRelease();
-    // The latch is an already-completed press; it is delivered once, then cleared.
-    expect(h.poller.consumeTickInput()).toBe(BOMB);
+    expect(h.poller.consumeTickInput()).toBe(0);
     expect(h.poller.consumeTickInput()).toBe(0);
   });
 
@@ -667,5 +666,22 @@ describe('InputPoller — validateCoopInputs', () => {
     win.dispatch('gamepadconnected', {});
     expect(h.coop).toHaveBeenCalledTimes(3);
     h.poller.detach();
+  });
+
+  it('allows a single connected gamepad to fly P1 in solo mode while blocking menu edge leaks', () => {
+    const h = makeHarness();
+    h.poller.setMode('solo');
+    h.setPads([makePad(0, [0])]); // button 0 (A) = FIRE
+    h.poller.update();
+    expect(h.poller.consumeTickInput(0) & FIRE).toBe(FIRE);
+
+    // Disable combat capture during menus: Pause still fires, BOMB does not leak!
+    h.poller.setCombatCaptureEnabled(false);
+    h.poller.onKeyDown('KeyX');
+    h.poller.onKeyUp('KeyX');
+    h.poller.onKeyDown('Escape');
+    expect(h.pause).toHaveBeenCalledTimes(1);
+    h.poller.setCombatCaptureEnabled(true);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
   });
 });

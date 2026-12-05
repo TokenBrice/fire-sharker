@@ -156,7 +156,9 @@ export class AudioEngine {
 
     this.initPromise = (async () => {
       const url = this.options.workletUrl ?? (await import('./fmWorklet?worker&url')).default;
+      if (this.ctx !== ctx) return;
       await ctx.audioWorklet.addModule(url);
+      if (this.ctx !== ctx) return;
       const node = new AudioWorkletNode(ctx, FM_PROCESSOR_NAME, {
         numberOfInputs: 0,
         numberOfOutputs: 2,
@@ -180,7 +182,8 @@ export class AudioEngine {
       // Call resume() synchronously inside the gesture's activation window.
       await ctx.resume().catch(() => undefined);
     }
-    await pending;
+    await pending.catch(() => undefined);
+    if (this.ctx !== ctx) return false;
     this.refreshUnlocked();
     return this.unlocked;
   }
@@ -189,7 +192,7 @@ export class AudioEngine {
   attachUnlockListeners(target: EventTarget = globalThis as unknown as EventTarget): () => void {
     this.detachGestures?.();
     const handler = (): void => {
-      void this.unlock();
+      void this.unlock().catch(() => undefined);
     };
     for (const type of UNLOCK_EVENTS) target.addEventListener(type, handler, { capture: true });
     const detach = (): void => {
@@ -249,6 +252,8 @@ export class AudioEngine {
     this.stopStream();
     this.node?.disconnect();
     this.node = null;
+    this.initPromise = null;
+    this.unlocked = false;
     const ctx = this.ctx;
     this.ctx = null;
     if (ctx && ctx.state !== 'closed') await ctx.close().catch(() => undefined);

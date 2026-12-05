@@ -13,6 +13,8 @@ const VSYNC_SNAP_TOLERANCE_MS = 0.4;
 export interface FixedLoopOptions {
   onStep: (dtMs: number) => void;
   onRender: (alpha: number) => void;
+  /** Runs once at the start of every frame, even while paused (e.g. 144 Hz gamepad polling). */
+  onFrame?: () => void;
   /** Called on blur / hidden so held keys never stick. */
   onBlurResetInputs?: () => void;
   /** Clock source; defaults to `performance.now()`. */
@@ -56,6 +58,7 @@ const defaultCancelFrame = (id: number): void => {
 export class FixedLoop {
   private readonly onStep: (dtMs: number) => void;
   private readonly onRender: (alpha: number) => void;
+  private readonly onFrame: (() => void) | undefined;
   private readonly onBlurResetInputs: (() => void) | undefined;
   private readonly now: () => number;
   private readonly scheduleFrame: (cb: FrameCallback) => number;
@@ -78,6 +81,7 @@ export class FixedLoop {
   constructor(options: FixedLoopOptions) {
     this.onStep = options.onStep;
     this.onRender = options.onRender;
+    this.onFrame = options.onFrame;
     this.onBlurResetInputs = options.onBlurResetInputs;
     this.now = options.now ?? defaultNow;
     this.scheduleFrame = options.scheduleFrame ?? defaultScheduleFrame;
@@ -171,6 +175,7 @@ export class FixedLoop {
    * scheduled RAF callback and deterministic tests / Playwright probes.
    */
   advanceFrame(nowMs: number = this.now()): void {
+    this.onFrame?.();
     if (this.paused) {
       // Still render cleanly while paused, but freeze the simulation.
       this.render(nowMs);
