@@ -1,0 +1,525 @@
+/**
+ * Platform input poller: keyboard + Standard-mapping gamepad → per-pilot sim
+ * input bitmasks.
+ *
+ * - BOMB / SWAP / ACTIVE / AUTOFIRE_TOGGLE are event-latched on their rising
+ *   edge and OR-ed into the next `consumeTickInput()`, so a press+release that
+ *   happens entirely between two sim ticks is never dropped (deathbomb window).
+ * - `clearHeldUntilRelease()` (window blur / pause resume) drops every held
+ *   key/button and suppresses them until they are physically released.
+ * - 2P requires two distinct input sources (keyboard + pad, or two pads);
+ *   two pilots on one keyboard is rejected explicitly.
+ *
+ * Platform layer only — the deterministic sim never imports this module.
+ */
+import type { UserSettingsSave } from '../content/saveTypes';
+
+/* Must match the sim's INPUT_BIT layout exactly. */
+export const PLATFORM_INPUT_BIT = {
+  UP: 1 << 0,
+  DOWN: 1 << 1,
+  LEFT: 1 << 2,
+  RIGHT: 1 << 3,
+  FIRE: 1 << 4,
+  FOCUS: 1 << 5,
+  BOMB: 1 << 6,
+  SWAP: 1 << 7,
+  ACTIVE: 1 << 8,
+  AUTOFIRE_TOGGLE: 1 << 9,
+} as const;
+
+export const ALL_SIM_INPUT_BITS =
+  PLATFORM_INPUT_BIT.UP |
+  PLATFORM_INPUT_BIT.DOWN |
+  PLATFORM_INPUT_BIT.LEFT |
+  PLATFORM_INPUT_BIT.RIGHT |
+  PLATFORM_INPUT_BIT.FIRE |
+  PLATFORM_INPUT_BIT.FOCUS |
+  PLATFORM_INPUT_BIT.BOMB |
+  PLATFORM_INPUT_BIT.SWAP |
+  PLATFORM_INPUT_BIT.ACTIVE |
+  PLATFORM_INPUT_BIT.AUTOFIRE_TOGGLE;
+
+/** Bits that are latched on press rather than read as held state. */
+export const EDGE_LATCH_MASK =
+  PLATFORM_INPUT_BIT.BOMB |
+  PLATFORM_INPUT_BIT.SWAP |
+  PLATFORM_INPUT_BIT.ACTIVE |
+  PLATFORM_INPUT_BIT.AUTOFIRE_TOGGLE;
+
+export type PilotIndex = 0 | 1;
+
+export type InputAction =
+  | 'up'
+  | 'down'
+  | 'left'
+  | 'right'
+  | 'fire'
+  | 'focus'
+  | 'bomb'
+  | 'swap'
+  | 'active'
+  | 'autofireToggle'
+  | 'pause';
+
+export type KeyBindings = Readonly<Record<InputAction, readonly string[]>>;
+
+export const DEFAULT_KEY_BINDINGS: KeyBindings = {
+  up: ['ArrowUp', 'KeyW'],
+  down: ['ArrowDown', 'KeyS'],
+  left: ['ArrowLeft', 'KeyA'],
+  right: ['ArrowRight', 'KeyD'],
+  fire: ['KeyZ', 'KeyJ', 'Space'],
+  focus: ['ShiftLeft', 'ShiftRight'],
+  bomb: ['KeyX', 'KeyK'],
+  swap: ['KeyC', 'KeyL'],
+  active: ['KeyV', 'KeyE'],
+  autofireToggle: ['KeyT', 'Tab'],
+  pause: ['Escape', 'KeyP'],
+};
+
+const ACTION_BITS: Readonly<Record<Exclude<InputAction, 'pause'>, number>> = {
+  up: PLATFORM_INPUT_BIT.UP,
+  down: PLATFORM_INPUT_BIT.DOWN,
+  left: PLATFORM_INPUT_BIT.LEFT,
+  right: PLATFORM_INPUT_BIT.RIGHT,
+  fire: PLATFORM_INPUT_BIT.FIRE,
+  focus: PLATFORM_INPUT_BIT.FOCUS,
+  bomb: PLATFORM_INPUT_BIT.BOMB,
+  swap: PLATFORM_INPUT_BIT.SWAP,
+  active: PLATFORM_INPUT_BIT.ACTIVE,
+  autofireToggle: PLATFORM_INPUT_BIT.AUTOFIRE_TOGGLE,
+};
+
+/* Standard-mapping gamepad */
+export interface GamepadLike {
+  readonly index: number;
+  readonly connected: boolean;
+  readonly buttons: readonly { readonly pressed: boolean; readonly value: number }[];
+  readonly axes: readonly number[];
+}
+
+export const DEFAULT_STICK_DEADZONE = 0.25;
+export const GAMEPAD_PAUSE_BUTTON = 9;
+const GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
+  12: PLATFORM_INPUT_BIT.UP,
+  13: PLATFORM_INPUT_BIT.DOWN,
+  14: PLATFORM_INPUT_BIT.LEFT,
+  15: PLATFORM_INPUT_BIT.RIGHT,
+  0: PLATFORM_INPUT_BIT.FIRE,
+  7: PLATFORM_INPUT_BIT.FIRE,
+  4: PLATFORM_INPUT_BIT.FOCUS,
+  6: PLATFORM_INPUT_BIT.FOCUS,
+  1: PLATFORM_INPUT_BIT.BOMB,
+  2: PLATFORM_INPUT_BIT.BOMB,
+  5: PLATFORM_INPUT_BIT.SWAP,
+  3: PLATFORM_INPUT_BIT.SWAP,
+  10: PLATFORM_INPUT_BIT.ACTIVE,
+  8: PLATFORM_INPUT_BIT.ACTIVE,
+};
+
+/* 2P input sources */
+export type InputSource = 'keyboard' | `gamepad:${number}`;
+
+export type CoopValidationReason = 'ok' | 'shared_keyboard_unsupported' | 'missing_p2_source';
+
+export interface CoopValidation {
+  readonly valid: boolean;
+  readonly reason: CoopValidationReason;
+  readonly p1Source: InputSource;
+  readonly p2Source: InputSource | null;
+}
+
+export interface InputPollerOptions {
+  /** Injectable for DOM-free unit tests; defaults to `navigator.getGamepads()`. */
+  readonly getGamepads?: () => readonly (GamepadLike | null)[];
+  readonly deadzone?: number;
+  readonly bindings?: KeyBindings;
+  /** Swap the auto-assigned P1/P2 sources (e.g. P1 on gamepad, P2 on keyboard). */
+  readonly swapP1P2?: boolean;
+  readonly now?: () => number;
+  readonly onPauseToggle?: () => void;
+  readonly onCoopValidationChange?: (validation: CoopValidation) => void;
+}
+
+export function gamepadIndexOf(source: InputSource): number | null {
+  return source.startsWith('gamepad:') ? Number(source.slice('gamepad:'.length)) : null;
+}
+
+const defaultNow = (): number =>
+  typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+
+const defaultGetGamepads = (): readonly (GamepadLike | null)[] =>
+  typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function'
+    ? navigator.getGamepads()
+    : [];
+
+function readPadButtons(pad: GamepadLike): number {
+  let mask = 0;
+  for (let i = 0; i < pad.buttons.length && i < 32; i++) {
+    const button = pad.buttons[i];
+    if (button && (button.pressed || button.value > 0.5)) mask |= 1 << i;
+  }
+  return mask;
+}
+
+function sameValidation(a: CoopValidation | null, b: CoopValidation): boolean {
+  return (
+    a !== null &&
+    a.valid === b.valid &&
+    a.reason === b.reason &&
+    a.p1Source === b.p1Source &&
+    a.p2Source === b.p2Source
+  );
+}
+
+export class InputPoller {
+  private readonly keyToActions = new Map<string, readonly InputAction[]>();
+  private deadzone: number;
+  private readonly getGamepads: () => readonly (GamepadLike | null)[];
+  private readonly now: () => number;
+  private readonly onPauseToggle: (() => void) | undefined;
+  private readonly onCoopValidationChange: ((validation: CoopValidation) => void) | undefined;
+
+  private swapP1P2: boolean;
+  private p1Source: InputSource = 'keyboard';
+  private p2Source: InputSource | null = null;
+  private lastValidation: CoopValidation | null = null;
+
+  private readonly heldCodes = new Set<string>();
+  private readonly suppressedCodes = new Set<string>();
+  private readonly knownPads = new Set<number>();
+  /** Previous sampled button-index bitmask per pad (for rising edges). */
+  private readonly padPrevButtons = new Map<number, number>();
+  /** Button-index bitmask suppressed until released, per pad. */
+  private readonly padSuppressedButtons = new Map<number, number>();
+  /** Latest held sim-bitmask per pad (buttons + stick). */
+  private readonly padHeld = new Map<number, number>();
+  private readonly latchedEdges: [number, number] = [0, 0];
+  private lastInputEventMs = -1;
+  private target: Window | null = null;
+
+  constructor(opts: InputPollerOptions = {}) {
+    this.getGamepads = opts.getGamepads ?? defaultGetGamepads;
+    this.now = opts.now ?? defaultNow;
+    this.deadzone = opts.deadzone ?? DEFAULT_STICK_DEADZONE;
+    this.swapP1P2 = opts.swapP1P2 ?? false;
+    this.onPauseToggle = opts.onPauseToggle;
+    this.onCoopValidationChange = opts.onCoopValidationChange;
+    this.setKeyBindings(opts.bindings ?? DEFAULT_KEY_BINDINGS);
+    this.reassignSources();
+  }
+
+  /* ------------------------------------------------------------ */
+  /* Configuration                                                 */
+  /* ------------------------------------------------------------ */
+
+  /** Accepts `UserSettingsSave['keyBindings']`; missing actions fall back to defaults. */
+  setKeyBindings(bindings: UserSettingsSave['keyBindings'] | Readonly<Partial<Record<InputAction, readonly string[]>>>): void {
+    const merged: Record<InputAction, readonly string[]> = { ...DEFAULT_KEY_BINDINGS };
+    for (const action of Object.keys(DEFAULT_KEY_BINDINGS) as InputAction[]) {
+      const codes = bindings[action];
+      if (codes && codes.length > 0) merged[action] = codes;
+    }
+    this.keyToActions.clear();
+    for (const action of Object.keys(merged) as InputAction[]) {
+      for (const code of merged[action]) {
+        const existing = this.keyToActions.get(code);
+        this.keyToActions.set(code, existing ? [...existing, action] : [action]);
+      }
+    }
+  }
+
+  setDeadzone(deadzone: number): void {
+    this.deadzone = deadzone;
+  }
+
+  setSwapP1P2(swapped: boolean): void {
+    this.swapP1P2 = swapped;
+    this.reassignSources();
+    this.emitValidation();
+  }
+
+  /* ------------------------------------------------------------ */
+  /* DOM wiring                                                    */
+  /* ------------------------------------------------------------ */
+
+  attach(target: Window): void {
+    this.detach();
+    this.target = target;
+    target.addEventListener('keydown', this.handleKeyDownEvent);
+    target.addEventListener('keyup', this.handleKeyUpEvent);
+    target.addEventListener('blur', this.handleBlur);
+    target.addEventListener('gamepadconnected', this.handleGamepadEvent);
+    target.addEventListener('gamepaddisconnected', this.handleGamepadEvent);
+  }
+
+  detach(): void {
+    const target = this.target;
+    if (!target) return;
+    target.removeEventListener('keydown', this.handleKeyDownEvent);
+    target.removeEventListener('keyup', this.handleKeyUpEvent);
+    target.removeEventListener('blur', this.handleBlur);
+    target.removeEventListener('gamepadconnected', this.handleGamepadEvent);
+    target.removeEventListener('gamepaddisconnected', this.handleGamepadEvent);
+    this.target = null;
+  }
+
+  private readonly handleKeyDownEvent = (event: KeyboardEvent): void => {
+    if (event.repeat) return;
+    if (this.keyToActions.has(event.code)) event.preventDefault();
+    this.onKeyDown(event.code);
+  };
+
+  private readonly handleKeyUpEvent = (event: KeyboardEvent): void => {
+    this.onKeyUp(event.code);
+  };
+
+  private readonly handleBlur = (): void => {
+    this.clearHeldUntilRelease();
+  };
+
+  private readonly handleGamepadEvent = (): void => {
+    this.update();
+  };
+
+  /* ------------------------------------------------------------ */
+  /* Keyboard events (public so non-DOM hosts / tests can drive them) */
+  /* ------------------------------------------------------------ */
+
+  onKeyDown(code: string): void {
+    if (this.heldCodes.has(code) || this.suppressedCodes.has(code)) return;
+    this.heldCodes.add(code);
+    const actions = this.keyToActions.get(code);
+    if (!actions) return;
+    this.lastInputEventMs = this.now();
+    let edgeBits = 0;
+    for (const action of actions) {
+      if (action === 'pause') {
+        this.onPauseToggle?.();
+        continue;
+      }
+      const bit = ACTION_BITS[action];
+      if ((EDGE_LATCH_MASK & bit) !== 0) edgeBits |= bit;
+    }
+    if (edgeBits !== 0) {
+      const pilot = this.pilotForSource('keyboard');
+      if (pilot !== null) this.latchedEdges[pilot] |= edgeBits;
+    }
+  }
+
+  onKeyUp(code: string): void {
+    this.heldCodes.delete(code);
+    this.suppressedCodes.delete(code);
+  }
+
+  /**
+   * Drop every held key/button and suppress each one until it is released, so
+   * a key held across a blur/pause-resume cannot stick or leak into the sim.
+   */
+  clearHeldUntilRelease(): void {
+    for (const code of this.heldCodes) this.suppressedCodes.add(code);
+    this.heldCodes.clear();
+    for (const index of this.knownPads) {
+      const pressed = this.padPrevButtons.get(index) ?? 0;
+      this.padSuppressedButtons.set(index, (this.padSuppressedButtons.get(index) ?? 0) | pressed);
+      this.padPrevButtons.set(index, 0);
+      this.padHeld.set(index, 0);
+    }
+  }
+
+  /* ------------------------------------------------------------ */
+  /* Gamepad sampling                                              */
+  /* ------------------------------------------------------------ */
+
+  /** Frame pump: sample pads, detect hot-plug, and latch button edges. */
+  update(): void {
+    this.pollGamepads();
+  }
+
+  private pollGamepads(): void {
+    const pads = this.getGamepads();
+    const seen = new Set<number>();
+    for (const pad of pads) {
+      if (!pad || !pad.connected) continue;
+      seen.add(pad.index);
+      if (!this.knownPads.has(pad.index)) {
+        this.knownPads.add(pad.index);
+        this.padPrevButtons.set(pad.index, 0);
+        this.padSuppressedButtons.set(pad.index, 0);
+        this.padHeld.set(pad.index, 0);
+        this.reassignSources();
+        this.emitValidation();
+      }
+      this.samplePad(pad);
+    }
+    for (const index of [...this.knownPads]) {
+      if (seen.has(index)) continue;
+      this.knownPads.delete(index);
+      this.padPrevButtons.delete(index);
+      this.padSuppressedButtons.delete(index);
+      this.padHeld.delete(index);
+      this.reassignSources();
+      this.emitValidation();
+    }
+  }
+
+  private samplePad(pad: GamepadLike): void {
+    const raw = readPadButtons(pad);
+    const suppressed = this.padSuppressedButtons.get(pad.index) ?? 0;
+    const pressed = raw & ~suppressed;
+    // Releasing a suppressed button lifts its suppression.
+    this.padSuppressedButtons.set(pad.index, suppressed & raw);
+    const previous = this.padPrevButtons.get(pad.index) ?? 0;
+    const rising = pressed & ~previous;
+    this.padPrevButtons.set(pad.index, pressed);
+
+    let held = 0;
+    let edgeBits = 0;
+    for (let button = 0; button < 32; button++) {
+      if ((pressed & (1 << button)) === 0) continue;
+      held |= GAMEPAD_BUTTON_BITS[button] ?? 0;
+      if ((rising & (1 << button)) !== 0) {
+        if (button === GAMEPAD_PAUSE_BUTTON) {
+          if (this.onPauseToggle) this.onPauseToggle();
+        } else {
+          edgeBits |= GAMEPAD_BUTTON_BITS[button] ?? 0;
+        }
+      }
+    }
+    held |= this.readAxes(pad.axes);
+    this.padHeld.set(pad.index, held);
+
+    if (rising !== 0) this.lastInputEventMs = this.now();
+    edgeBits &= EDGE_LATCH_MASK;
+    if (edgeBits !== 0) {
+      const pilot = this.pilotForSource(`gamepad:${pad.index}`);
+      if (pilot !== null) this.latchedEdges[pilot] |= edgeBits;
+    }
+  }
+
+  private readAxes(axes: readonly number[]): number {
+    const x = axes[0] ?? 0;
+    const y = axes[1] ?? 0;
+    let bits = 0;
+    if (x < -this.deadzone) bits |= PLATFORM_INPUT_BIT.LEFT;
+    if (x > this.deadzone) bits |= PLATFORM_INPUT_BIT.RIGHT;
+    if (y < -this.deadzone) bits |= PLATFORM_INPUT_BIT.UP;
+    if (y > this.deadzone) bits |= PLATFORM_INPUT_BIT.DOWN;
+    return bits;
+  }
+
+  /* ------------------------------------------------------------ */
+  /* 2P input sources                                              */
+  /* ------------------------------------------------------------ */
+
+  getInputSources(): { readonly p1: InputSource; readonly p2: InputSource | null } {
+    return { p1: this.p1Source, p2: this.p2Source };
+  }
+
+  /** Manual override (user-swappable). Hot-plug events re-run auto-assignment. */
+  setInputSources(p1: InputSource, p2: InputSource | null): void {
+    this.p1Source = p1;
+    this.p2Source = p2;
+    this.emitValidation();
+  }
+
+  /**
+   * 2 pads → P1=gamepad:0 / P2=gamepad:1; 1 pad → P1=keyboard / P2=gamepad:0;
+   * no pads → P2 missing. `swapP1P2` flips the pair.
+   */
+  private reassignSources(): void {
+    const pads = this.getGamepads()
+      .filter((pad): pad is GamepadLike => pad !== null && pad.connected)
+      .map((pad) => pad.index)
+      .sort((a, b) => a - b);
+    let p1: InputSource = 'keyboard';
+    let p2: InputSource | null = null;
+    if (pads.length >= 2) {
+      const first = pads[0];
+      const second = pads[1];
+      if (first !== undefined && second !== undefined) {
+        p1 = `gamepad:${first}`;
+        p2 = `gamepad:${second}`;
+      }
+    } else if (pads.length === 1) {
+      const only = pads[0];
+      if (only !== undefined) p2 = `gamepad:${only}`;
+    }
+    if (this.swapP1P2 && p2 !== null) {
+      this.p1Source = p2;
+      this.p2Source = p1;
+    } else {
+      this.p1Source = p1;
+      this.p2Source = p2;
+    }
+  }
+
+  validateCoopInputs(): CoopValidation {
+    this.pollGamepads();
+    return this.currentValidation();
+  }
+
+  private currentValidation(): CoopValidation {
+    const p2 = this.p2Source;
+    if (p2 === null) {
+      return { valid: false, reason: 'missing_p2_source', p1Source: this.p1Source, p2Source: null };
+    }
+    if (this.p1Source === p2) {
+      return { valid: false, reason: 'shared_keyboard_unsupported', p1Source: this.p1Source, p2Source: p2 };
+    }
+    return { valid: true, reason: 'ok', p1Source: this.p1Source, p2Source: p2 };
+  }
+
+  private emitValidation(): void {
+    const validation = this.currentValidation();
+    if (sameValidation(this.lastValidation, validation)) return;
+    this.lastValidation = validation;
+    if (this.onCoopValidationChange) this.onCoopValidationChange(validation);
+  }
+
+  private pilotForSource(source: InputSource): PilotIndex | null {
+    if (this.p1Source === source) return 0;
+    if (this.p2Source === source) return 1;
+    return null;
+  }
+
+  /* ------------------------------------------------------------ */
+  /* Sim consumption                                               */
+  /* ------------------------------------------------------------ */
+
+  /**
+   * Called once per sim tick: samples pads, returns the pilot's held mask
+   * OR-ed with any edges latched since the previous tick, then clears the latch.
+   * Edge-latched bits are therefore reported for at least one tick even if the
+   * press was released between ticks; while still physically held they remain
+   * set as held state (the sim does its own rising-edge detection).
+   */
+  consumeTickInput(pilot: PilotIndex = 0): number {
+    this.pollGamepads();
+    const source = pilot === 0 ? this.p1Source : this.p2Source;
+    let mask = 0;
+    if (source === 'keyboard') {
+      for (const code of this.heldCodes) {
+        const actions = this.keyToActions.get(code);
+        if (!actions) continue;
+        for (const action of actions) {
+          if (action !== 'pause') mask |= ACTION_BITS[action];
+        }
+      }
+    } else if (source !== null) {
+      const index = gamepadIndexOf(source);
+      if (index !== null) mask = this.padHeld.get(index) ?? 0;
+    }
+    mask |= this.latchedEdges[pilot];
+    this.latchedEdges[pilot] = 0;
+    return mask;
+  }
+
+  /** Timestamp (ms) of the most recent hardware key/button press; -1 before any. */
+  getLastInputEventMs(): number {
+    return this.lastInputEventMs;
+  }
+}
