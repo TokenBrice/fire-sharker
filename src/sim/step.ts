@@ -1,0 +1,157 @@
+/**
+ * Canonical 11-step deterministic tick pipeline. One `stepWorld` call advances the
+ * simulation by exactly one tick while `phase === 'Playing'`; offer / victory /
+ * game-over phases freeze the world (no tick advancement) until resolved.
+ */
+import type { BlueprintId, ContentRegistry } from '@content/types';
+import { CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS } from '@sim/constants';
+import { divTrunc } from '@sim/math/fixed';
+import { clearEvents } from '@sim/state/events';
+import type { PlayerState, WorldState } from '@sim/state/world';
+import { snapshotBossArmorAtTickStart, settleBossOutcome, spawnBoss, stepBossAI } from './systems/boss';
+import { creditCapacitor } from './systems/capacitor';
+import { stepBombsAndDeathbombs, stepCollisionsShatterAndBeacons, stepGrazeRing, stepPlayerDamageAndKills } from './systems/combat';
+import { stepPickupsAndEconomy } from './systems/economy';
+import { stepMotionAndEnemyAI } from './systems/enemies';
+import { stepInputAndTimers } from './systems/input';
+import { stepPlayerMovement } from './systems/movement';
+import { openRetrofitOffer } from './systems/progression';
+import { initSectorTimeline, stepTimeline, type TimelineStepResult } from './systems/timeline';
+import { stepWeaponsAndWingmen } from './systems/weapons';
+
+export interface StepOptions {
+  readonly alreadyUnlockedBlueprints?: readonly BlueprintId[];
+  readonly maxSectorIndex?: number;
+}
+
+/** Vertical redeploy line for sector hand-offs (300 px). */
+const SECTOR_REDEPLOY_Y_FX = 76_800;
+
+function at<T>(arr: readonly T[], index: number): T {
+  return arr[index] as T;
+}
+
+function isActiveOrFunded(p: PlayerState): boolean {
+  return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb' || p.status === 'DownedBeacon');
+}
+
+function resetBossState(world: WorldState): void {
+  const boss = world.boss;
+  boss.active = false;
+  boss.bossId = null;
+  boss.x = 0;
+  boss.y = 0;
+  boss.vx = 0;
+  boss.vy = 0;
+  boss.entryRemainingTicks = 0;
+  boss.elapsedTicks = 0;
+  boss.phaseIndex = 0;
+  boss.aliveHardpointsAtTickStart = 0;
+  boss.totalHardpoints = 0;
+  boss.destroyedHardpoints = 0;
+  boss.coreUid = -1;
+  boss.coreHpSub = 0;
+  boss.coreMaxHpSub = 0;
+  boss.defeated = false;
+  boss.timedOut = false;
+  boss.fullDismantled = false;
+  boss.phaseAddsPaid = false;
+  boss.hazardState = 'idle';
+  boss.hazardTicks = 0;
+  boss.hazardDwellTicks = 0;
+  boss.hazardOriginX = 0;
+  boss.hazardOriginY = 0;
+  boss.attackTimers = [];
+  boss.spawnCursor = 0;
+}
+
+/** Banks the sector's earnings; shield, capacitor, power tier and bombs carry over. */
+function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIndex: number): void {
+  const economy = world.economy;
+  const sectorDef = registry.sectors[world.timeline.sectorId];
+  if (world.timeline.sectorNoHitValid) economy.currentSectorSalvage += sectorDef.clearNoHitBonusSalvage;
+  // `salvage` / `squadronXp` are readonly on the persisted rewards type; banking mutates in place.
+  const banked = economy.bankedRewards as { salvage: number; squadronXp: number };
+  banked.salvage += economy.currentSectorSalvage;
+  banked.squadronXp += economy.currentSectorXp + sectorDef.clearXpReward;
+  economy.currentSectorSalvage = 0;
+  economy.currentSectorXp = 0;
+
+  if (world.timeline.sectorIndex >= maxSectorIndex) {
+    world.phase = 'Victory';
+    return;
+  }
+
+  const nextIdx = world.timeline.sectorIndex + 1;
+  initSectorTimeline(world, at(registry.sectorOrder, nextIdx), nextIdx, registry);
+  resetBossState(world);
+
+  // Co-op emergency redeploy: a 0-life pilot sitting out comes back for the new sector.
+  for (const p of world.players) {
+    if (!p.active || p.status !== 'SittingOut') continue;
+    p.status = 'Alive';
+    p.lives = 1;
+    p.shieldCharges = 0;
+    p.iFrames = RESPAWN_IFRAMES_TICKS;
+    p.x = divTrunc(PLAYFIELD_W_FX, 2);
+    p.y = SECTOR_REDEPLOY_Y_FX;
+    p.prevX = p.x;
+    p.prevY = p.y;
+  }
+
+  openRetrofitOffer(world, registry);
+}
+
+export function stepWorld(
+  world: WorldState,
+  p1Input: number,
+  p2Input: number,
+  registry: ContentRegistry,
+  opts?: StepOptions,
+): void {
+  clearEvents(world.events);
+  if (world.phase !== 'Playing') return;
+
+  // 1. Input edges & pilot timers.
+  const { pressed, held } = stepInputAndTimers(world, p1Input, p2Input, registry);
+  // 2. Player movement.
+  stepPlayerMovement(world, held);
+  // 3. Timeline & spawns (boss trickle credit applies from the spawn tick on).
+  const timelineRes: TimelineStepResult = stepTimeline(world, registry);
+  if (timelineRes.shouldSpawnBoss !== null) spawnBoss(world, timelineRes.shouldSpawnBoss, registry);
+  for (const p of world.players) creditCapacitor(world, p, CAPACITOR_TRICKLE_PER_TICK, 'trickle');
+  // 4. Weapons & wingmen.
+  stepWeaponsAndWingmen(world, held, registry);
+  // 5. Shot / enemy / bullet motion and enemy + boss AI.
+  stepMotionAndEnemyAI(world, registry);
+  stepBossAI(world, registry);
+  // 6. Boss armor snapshot, then bombs & deathbombs.
+  snapshotBossArmorAtTickStart(world);
+  stepBombsAndDeathbombs(world, pressed, held, registry);
+  // 7. Collisions, shatters & rescue beacons.
+  stepCollisionsShatterAndBeacons(world, registry);
+  // 8. Graze ring.
+  stepGrazeRing(world, registry);
+  // 9. Player damage & kills, then boss outcome (passes 2 & 3).
+  stepPlayerDamageAndKills(world, registry);
+  settleBossOutcome(world, registry, opts?.alreadyUnlockedBlueprints ?? []);
+  // 10. Pickups & economy.
+  const econRes = stepPickupsAndEconomy(world, registry);
+  if (econRes.openRetrofit) openRetrofitOffer(world, registry);
+
+  // 11. Transitions & state advancement.
+  // A boss kill on this tick outranks any simultaneous pilot death.
+  const bossDefeated = world.boss.defeated && !world.boss.timedOut;
+  if (!bossDefeated) {
+    const p1 = at(world.players, 0);
+    const p2 = at(world.players, 1);
+    const sortieLost = world.mode === 'solo' ? p1.status === 'Eliminated' : !isActiveOrFunded(p1) && !isActiveOrFunded(p2);
+    if (sortieLost) world.phase = 'GameOver';
+  }
+
+  if (world.phase === 'Playing' && timelineRes.sectorFinished) {
+    advanceSector(world, registry, opts?.maxSectorIndex ?? registry.sectorOrder.length - 1);
+  }
+
+  world.tick += 1;
+}

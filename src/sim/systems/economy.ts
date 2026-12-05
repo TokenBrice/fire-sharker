@@ -1,0 +1,242 @@
+/**
+ * Economy & pickups (canonical Step 10): the sortie multiplier, score / salvage /
+ * blueprint-fragment crediting, power-icon tiering, and pickup flight (tractor
+ * magnet, collection, medal chain & raw-medal Extends).
+ */
+import { LOADOUT_FLAG, type ContentRegistry } from '@content/types';
+import {
+  BPS_ONE,
+  CAPACITOR_MEDAL_BASE,
+  EXTEND_RAW_MEDAL_MILESTONES,
+  MAX_EXTENDS_PER_SORTIE,
+  MAX_WEAPON_LEVEL,
+  MEDAL_CHAIN_MAX_BPS,
+  MEDAL_CHAIN_STEP_BPS,
+  MEDAL_TRACTOR_R_FX,
+  P_ICONS_PER_TIER,
+  PLAYFIELD_H_FX,
+  PLAYER_PICKUP_R_FX,
+  SORTIE_MULT_MAX_BPS,
+} from '@sim/constants';
+import { clampInt, divTrunc, fxAimVelocity, fxWithinRadius, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { pushEvent } from '@sim/state/events';
+import { allocPickup, freeSlot, type PickupKind } from '@sim/state/pools';
+import type { PlayerState, WorldState } from '@sim/state/world';
+import { creditCapacitor } from './capacitor';
+
+/** Gentle downward drift for spawned pickups (0.625 px/tick). */
+const PICKUP_DRIFT_VY = 160;
+/** Pickups this far below the bottom edge are lost. */
+const PICKUP_OFFSCREEN_MARGIN_FX = 4_096;
+/** Default payout when a pickup carries no explicit value. */
+const MEDAL_DEFAULT_SCORE = 200;
+const SALVAGE_DEFAULT_VALUE = 10;
+const FRAGMENT_DEFAULT_VALUE = 100;
+const POWER_SURPLUS_SCORE = 500;
+const POWER_SURPLUS_SALVAGE = 4;
+/** Each 100 units of sector fragment progress banks one blueprint fragment. */
+const FRAGMENT_PROGRESS_PER_FRAGMENT = 100;
+/** Tractor pull speed toward the attracting pilot (25 px/tick). */
+const MAGNET_PULL_SPEED_FX = 6_400;
+const MEDAL_MAGNET_RADIUS_BPS = 15_000;
+
+export function computeSortieMultiplierBps(world: WorldState): number {
+  return clampInt(
+    BPS_ONE + world.economy.medalChainBps + world.economy.grazeMomentumBps - world.economy.shatterDebtBps,
+    BPS_ONE,
+    SORTIE_MULT_MAX_BPS,
+  );
+}
+
+export function addScore(world: WorldState, basePoints: number): void {
+  world.economy.score += scaleBps(basePoints, computeSortieMultiplierBps(world));
+}
+
+export function addSalvage(world: WorldState, amount: number): void {
+  if (amount > 0) world.economy.currentSectorSalvage += amount;
+}
+
+export function addFragmentProgress(world: WorldState, progress: number): void {
+  const economy = world.economy;
+  economy.currentSectorFragmentProgress += progress;
+  while (economy.currentSectorFragmentProgress >= FRAGMENT_PROGRESS_PER_FRAGMENT) {
+    economy.currentSectorFragmentProgress -= FRAGMENT_PROGRESS_PER_FRAGMENT;
+    // `blueprintFragments` is readonly on the persisted rewards type; banking mutates it in place.
+    (economy.bankedRewards as { blueprintFragments: number }).blueprintFragments += 1;
+  }
+}
+
+export function spawnPickup(world: WorldState, kind: PickupKind, x: number, y: number, value: number): void {
+  const index = allocPickup(world);
+  if (index === -1) return;
+  const pk = world.pools.pickups[index];
+  if (pk === undefined) return;
+  pk.kind = kind;
+  pk.x = x;
+  pk.y = y;
+  pk.vx = 0;
+  pk.vy = PICKUP_DRIFT_VY;
+  pk.value = value;
+}
+
+/**
+ * Advances the pilot's own power tier. Returns true when the icon was surplus
+ * (already at max tier); icons caught while downed bank on the beacon instead.
+ */
+export function applyPowerIconToPilot(p: PlayerState): boolean {
+  if (p.status === 'DownedBeacon') {
+    p.beacon.interveningPIcons += 1;
+    return false;
+  }
+  if (p.weaponLevel >= MAX_WEAPON_LEVEL) return true;
+  p.pProgress += 1;
+  if (p.pProgress >= P_ICONS_PER_TIER) {
+    p.pProgress = 0;
+    p.weaponLevel = minInt(MAX_WEAPON_LEVEL, p.weaponLevel + 1) as 1 | 2 | 3 | 4;
+  }
+  return false;
+}
+
+/** Pilots still in the sortie: power icons and kill capacitor credit reach them. */
+export function isPilotInSortie(p: PlayerState): boolean {
+  return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb' || p.status === 'DownedBeacon');
+}
+
+/** Tractor radius in Fx; 0 when the pilot has no medal tractor. */
+function magnetRadiusFx(p: PlayerState, registry: ContentRegistry): number {
+  let radius = (p.loadout.flags & LOADOUT_FLAG.MEDAL_TRACTOR) !== 0 ? MEDAL_TRACTOR_R_FX : 0;
+  if (p.retrofits.includes('rf_medal_magnet')) {
+    const effect = registry.retrofits.rf_medal_magnet.effect;
+    const radiusBps = effect.kind === 'pickup_magnet' ? effect.radiusBps : MEDAL_MAGNET_RADIUS_BPS;
+    radius = maxInt(radius, scaleBps(MEDAL_TRACTOR_R_FX, radiusBps));
+  }
+  return radius;
+}
+
+function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number): boolean {
+  const pk = world.pools.pickups[pkIdx];
+  if (pk === undefined) return false;
+  let openRetrofit = false;
+  let scoreValue = 0;
+
+  switch (pk.kind) {
+    case 'power': {
+      // One icon advances every pilot's own tier; surplus pays the Squadron once.
+      let surplus = false;
+      for (const pl of world.players) {
+        if (!isPilotInSortie(pl)) continue;
+        if (applyPowerIconToPilot(pl)) surplus = true;
+      }
+      if (surplus) {
+        addScore(world, POWER_SURPLUS_SCORE);
+        addSalvage(world, POWER_SURPLUS_SALVAGE);
+      }
+      break;
+    }
+    case 'medal': {
+      const economy = world.economy;
+      economy.rawMedalsCollected += 1;
+      economy.medalChainBps = minInt(MEDAL_CHAIN_MAX_BPS, economy.medalChainBps + MEDAL_CHAIN_STEP_BPS);
+      scoreValue = pk.value > 0 ? pk.value : MEDAL_DEFAULT_SCORE;
+      addScore(world, scoreValue);
+      for (const pl of world.players) creditCapacitor(world, pl, CAPACITOR_MEDAL_BASE, 'medal');
+      if (economy.extendsAwarded < MAX_EXTENDS_PER_SORTIE) {
+        for (const milestone of EXTEND_RAW_MEDAL_MILESTONES) {
+          if (economy.rawMedalsCollected !== milestone) continue;
+          economy.extendsAwarded += 1;
+          for (const pl of world.players) {
+            if (pl.active && pl.status !== 'Eliminated') pl.lives += 1;
+          }
+          const ext = pushEvent(world.events, 'extend_awarded', world.tick, collector.pilot);
+          if (ext !== null) ext.value = 1;
+          break;
+        }
+      }
+      break;
+    }
+    case 'bomb': {
+      if (collector.bombs >= collector.loadout.maxBombs) addScore(world, 1000);
+      else collector.bombs = minInt(collector.loadout.maxBombs, collector.bombs + 1);
+      break;
+    }
+    case 'salvage': {
+      scoreValue = pk.value > 0 ? pk.value : SALVAGE_DEFAULT_VALUE;
+      addSalvage(world, scoreValue);
+      break;
+    }
+    case 'blueprint_fragment': {
+      scoreValue = pk.value > 0 ? pk.value : FRAGMENT_DEFAULT_VALUE;
+      addFragmentProgress(world, scoreValue);
+      break;
+    }
+    case 'retrofit_crate': {
+      openRetrofit = true;
+      break;
+    }
+  }
+
+  const e = pushEvent(world.events, 'pickup_collected', world.tick, collector.pilot);
+  if (e !== null) {
+    e.kind = pk.kind;
+    e.xFx = pk.x;
+    e.yFx = pk.y;
+    if (pk.kind === 'medal') e.chain = divTrunc(world.economy.medalChainBps, MEDAL_CHAIN_STEP_BPS);
+    else if (scoreValue > 0) e.value = scoreValue;
+  }
+  freeSlot(world.pools.pickups, pkIdx);
+  return openRetrofit;
+}
+
+export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegistry): { openRetrofit: boolean } {
+  let openRetrofit = false;
+  const pickups = world.pools.pickups;
+  for (let i = 0; i < pickups.length; i++) {
+    const pk = pickups[i];
+    if (pk === undefined || !pk.active) continue;
+    pk.x += pk.vx;
+    pk.y += pk.vy;
+    pk.ageTicks += 1;
+
+    let collector: PlayerState | null = null;
+    let magnet: PlayerState | null = null;
+    let magnetDistSq = 0;
+    for (const p of world.players) {
+      if (!p.active || p.status !== 'Alive') continue;
+      const radius = magnetRadiusFx(p, registry);
+      if (radius > 0 && fxWithinRadius(pk.x, pk.y, p.x, p.y, radius)) {
+        const distSq = (p.x - pk.x) * (p.x - pk.x) + (p.y - pk.y) * (p.y - pk.y);
+        if (magnet === null || distSq < magnetDistSq) {
+          magnet = p;
+          magnetDistSq = distSq;
+        }
+      }
+      if (collector === null && fxWithinRadius(pk.x, pk.y, p.x, p.y, PLAYER_PICKUP_R_FX)) collector = p;
+    }
+
+    if (magnet !== null && collector === null) {
+      const pull = fxAimVelocity(magnet.x - pk.x, magnet.y - pk.y, MAGNET_PULL_SPEED_FX);
+      pk.vx = pull.vx;
+      pk.vy = pull.vy;
+      pk.magnetizedBy = magnet.pilot;
+    } else if (pk.magnetizedBy !== -1 && magnet === null) {
+      // Pilot left the tractor field: resume the gentle drift.
+      pk.vx = 0;
+      pk.vy = PICKUP_DRIFT_VY;
+      pk.magnetizedBy = -1;
+    }
+
+    if (collector !== null) {
+      if (collectPickup(world, collector, i)) openRetrofit = true;
+      continue;
+    }
+
+    if (pk.y > PLAYFIELD_H_FX + PICKUP_OFFSCREEN_MARGIN_FX) {
+      if (pk.kind === 'medal') {
+        world.economy.medalChainBps = maxInt(0, world.economy.medalChainBps - MEDAL_CHAIN_STEP_BPS);
+        pushEvent(world.events, 'medal_missed', world.tick);
+      }
+      freeSlot(pickups, i);
+    }
+  }
+  return { openRetrofit };
+}
