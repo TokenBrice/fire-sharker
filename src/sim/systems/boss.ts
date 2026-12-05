@@ -325,8 +325,13 @@ function spawnPhaseAdds(
     slot.armorBps = def.armorBps;
     slot.radiusFx = def.hitboxRadiusFx;
     slot.contactDamageSub = def.contactDamageSub;
-    // Adds past the per-phase cap are worth 0 Salvage.
-    slot.salvageValue = boss.spawnCursor < bossDef.phaseAddSalvageCap ? def.salvageValue : 0;
+    // Co-op flank escorts and adds past the per-phase cap are worth 0 Salvage.
+    slot.coopOnly = event.coopOnly === true;
+    slot.salvageValue = slot.coopOnly
+      ? 0
+      : boss.spawnCursor < bossDef.phaseAddSalvageCap
+        ? def.salvageValue
+        : 0;
     slot.capacitorValue = def.capacitorValue;
     slot.score = def.score;
     slot.explosionSize = def.explosionSize;
@@ -334,7 +339,7 @@ function spawnPhaseAdds(
     slot.attackTimers = def.attacks.map((attack) => attack.firstShotDelayTicks);
     slot.isBossAdd = true;
     slot.guaranteedDrop = event.guaranteedDrop ?? null;
-    boss.spawnCursor += 1;
+    if (!slot.coopOnly) boss.spawnCursor += 1;
   }
 }
 

@@ -311,15 +311,6 @@ describe('v0.1b-G1 Budget Gate — sim-delivered DPS at every tier', () => {
 /* Permanent single-target DPS budget — every weapon × evolution × tier */
 /* ------------------------------------------------------------------ */
 
-/**
- * KNOWN ISSUE (sim, not content): `evol_spread_flak` shrapnel spawns inside the primary
- * target's hit circle and re-hits it in the same `stepShotsVsEnemies` pass, so the
- * evolution delivers 205% single-target damage (2.36× with mastery) despite declaring
- * `singleTargetBps: 1.0`. Those rows are pinned with `it.fails` until the sim stops the
- * double-dip; every other weapon × evolution × tier must pass the gate strictly.
- */
-const KNOWN_FLAK_DOUBLE_DIP = 'evol_spread_flak';
-
 describe('v0.1b-G1 Budget Gate — permanent single-target DPS budget (max mastery + wingman)', () => {
   for (const weaponId of WEAPON_IDS) {
     for (const evolutionId of [null, ...evolutionsOf(weaponId)] as const) {
@@ -348,11 +339,7 @@ describe('v0.1b-G1 Budget Gate — permanent single-target DPS budget (max maste
             expect(maxed.removedSub, `${label} vs base Lv2`).toBeLessThanOrEqual(baseLv2.removedSub);
           }
         };
-        if (evolutionId === KNOWN_FLAK_DOUBLE_DIP) {
-          it.fails(`${label} — KNOWN ISSUE: shrapnel re-hits the primary (single-target 2.36×)`, run);
-        } else {
-          it(label, run);
-        }
+        it(label, run);
       }
     }
   }

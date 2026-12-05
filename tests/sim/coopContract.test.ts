@@ -746,12 +746,7 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     expect(p2.status).toBe('Alive');
   });
 
-  /**
-   * KNOWN ISSUE (sim): `spawnPhaseAdds` never copies `event.coopOnly` onto the boss add, so
-   * the Colossus' coopOnly flank escorts pay their full `salvageValue` (7) when killed in
-   * co-op, inflating the Squadron payout above Solo. Pinned with `it.fails` until fixed.
-   */
-  it.fails('KNOWN ISSUE: a boss phase-add coopOnly escort must pay 0 Salvage on kill', () => {
+  it('a boss phase-add coopOnly escort pays 0 Salvage on kill', () => {
     const coop = spawnBossWorld('coop');
     step(coop, CONTENT_REGISTRY);
     stepProtected(coop, CONTENT_REGISTRY, 760, [0, 1]);

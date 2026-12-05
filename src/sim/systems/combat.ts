@@ -570,7 +570,12 @@ function applyBurn(world: WorldState, e: EnemySlot, s: PlayerShotSlot, behavior:
   spawnCosmeticHazard(world, 'napalm', s.pilot, e.x, e.y, behavior.durationTicks, e.burnDpsSub);
 }
 
-function spawnFlakShrapnel(world: WorldState, s: PlayerShotSlot, behavior: Extract<EvolutionBehaviorDef, { kind: 'shrapnel' }>): void {
+function spawnFlakShrapnel(
+  world: WorldState,
+  s: PlayerShotSlot,
+  primaryUid: number,
+  behavior: Extract<EvolutionBehaviorDef, { kind: 'shrapnel' }>,
+): void {
   const speedFx = maxInt(absInt(s.vx), absInt(s.vy));
   for (let i = 0; i < behavior.count; i++) {
     const index = allocPlayerShot(world);
@@ -592,6 +597,8 @@ function spawnFlakShrapnel(world: WorldState, s: PlayerShotSlot, behavior: Extra
     shard.maxAgeTicks = SHRAPNEL_MAX_AGE_TICKS;
     shard.rangeFx = speedFx * SHRAPNEL_MAX_AGE_TICKS;
     shard.isShrapnel = true;
+    // Lateral flak shards damage adjacent targets only (never double-dipping the primary hit).
+    shard.hitUids.push(primaryUid);
   }
 }
 
@@ -674,7 +681,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
               applyBurn(world, e, s, behavior);
               break;
             case 'shrapnel':
-              if (!s.isShrapnel) spawnFlakShrapnel(world, s, behavior);
+              if (!s.isShrapnel) spawnFlakShrapnel(world, s, e.uid, behavior);
               break;
             case 'splash':
               applySplash(world, e, scaleBps(s.damageSub, behavior.splashBps), behavior);
