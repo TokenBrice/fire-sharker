@@ -27,7 +27,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     parts: [
       {
         id: 'boss_s1_colossus_turret_fl', role: 'turret', maxHpSub: 90_000, armorBps: 0,
-        hitboxRadiusFx: 3_072, offsetXFx: -9_216, offsetYFx: -3_072, contactDamageSub: 200,
+        hitboxRadiusFx: 3_072, offsetXFx: -6_144, offsetYFx: 3_584, contactDamageSub: 200,
         salvageReward: 35, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 150, firstShotDelayTicks: 150, rangeFx: 92_160,
@@ -37,7 +37,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       },
       {
         id: 'boss_s1_colossus_turret_fr', role: 'turret', maxHpSub: 90_000, armorBps: 0,
-        hitboxRadiusFx: 3_072, offsetXFx: 9_216, offsetYFx: -3_072, contactDamageSub: 200,
+        hitboxRadiusFx: 3_072, offsetXFx: 5_888, offsetYFx: 3_584, contactDamageSub: 200,
         salvageReward: 35, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 165, firstShotDelayTicks: 210, rangeFx: 92_160,
@@ -47,7 +47,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       },
       {
         id: 'boss_s1_colossus_turret_rl', role: 'turret', maxHpSub: 90_000, armorBps: 0,
-        hitboxRadiusFx: 3_072, offsetXFx: -7_680, offsetYFx: 3_584, contactDamageSub: 200,
+        hitboxRadiusFx: 3_072, offsetXFx: -6_144, offsetYFx: -4_096, contactDamageSub: 200,
         salvageReward: 35, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 165, firstShotDelayTicks: 270, rangeFx: 92_160,
@@ -57,7 +57,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       },
       {
         id: 'boss_s1_colossus_turret_rr', role: 'turret', maxHpSub: 90_000, armorBps: 0,
-        hitboxRadiusFx: 3_072, offsetXFx: 7_680, offsetYFx: 3_584, contactDamageSub: 200,
+        hitboxRadiusFx: 3_072, offsetXFx: 5_888, offsetYFx: -4_096, contactDamageSub: 200,
         salvageReward: 35, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 150, firstShotDelayTicks: 330, rangeFx: 92_160,
