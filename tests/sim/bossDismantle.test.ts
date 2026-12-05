@@ -1,0 +1,486 @@
+/**
+ * Boss & Dismantle Gate — multi-part boss HP reconciliation (solo / co-op), the
+ * tick-start 75% SubHp core armor snapshot, the hardpoints-first 60_000 SubHp bomb
+ * budget, boss-kill precedence over the 5_400-tick timeout, full-dismantle payouts
+ * and the anti-camp thermal flak orbs.
+ */
+import { describe, expect, it } from 'vitest';
+import type { RunMode } from '@content/saveTypes';
+import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
+import type { EvolutionId, ResolvedPilotLoadout } from '@content/types';
+import {
+  BOSS_CORE_ARMOR_MULT_BPS,
+  BOSS_RESERVED_SLOTS,
+  BOMB_BOSS_DAMAGE_CAP_SUB,
+  BOMB_EMP_MAX_BULLETS,
+  COOP_BOSS_HP_SCALE_BPS,
+  FX_SCALE,
+  RESPAWN_IFRAMES_TICKS,
+  SECTOR1_BOSS_TIMEOUT_TICKS,
+  SECTOR_CLEAR_GRACE_TICKS,
+} from '@sim/constants';
+import { divTrunc } from '@sim/math/fixed';
+import { allocEnemy, allocEnemyBullet, allocPlayerShot, type EnemyBulletSlot, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
+import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
+import { snapshotBossArmorAtTickStart, settleBossOutcome, spawnBoss, stepBossAI } from '@sim/systems/boss';
+import {
+  stepBombsAndDeathbombs,
+  stepGrazeRing,
+  stepPlayerDamageAndKills,
+} from '@sim/systems/combat';
+
+/* ------------------------------------------------------------------ */
+/* Fixtures                                                            */
+/* ------------------------------------------------------------------ */
+
+const BOSS_ID = 'boss_s1_colossus' as const;
+const CORE_HP_SUB = 400_000;
+const FIRST_CLEAR_BP = 'bp_mod_shield_graze_siphon' as const;
+
+const BASE_LOADOUT: ResolvedPilotLoadout = {
+  airframeId: 'chassis_balanced',
+  primaryWeaponId: 'wpn_spread',
+  primaryEvolutionId: null,
+  secondaryWeaponId: null,
+  secondaryEvolutionId: null,
+  shieldCore: null,
+  wingman: null,
+  ordnance: null,
+  avionics: null,
+  weaponMasteryBps: 0,
+  verticalDpsBonusBps: 0,
+  capacitorRateBonusBps: 0,
+  maxShieldCharges: 2,
+  startingBombs: 2,
+  maxBombs: 5,
+  moveSpeedFx: 640,
+  focusSpeedFx: 256,
+  swapRampTicks: 15,
+  avionicsCooldownTicks: 0,
+  bombBossDamageCapSub: BOMB_BOSS_DAMAGE_CAP_SUB,
+  empBulletCap: BOMB_EMP_MAX_BULLETS,
+  shatterLockoutTicks: 0,
+  flags: 0,
+};
+
+function at<T>(arr: readonly T[], index: number): T {
+  return arr[index] as T;
+}
+
+function makeWorld(mode: RunMode = 'solo'): WorldState {
+  const loadout = BASE_LOADOUT;
+  return createWorldState({
+    contentHash: CONTENT_HASH,
+    runSeed: 1,
+    mode,
+    sectorId: 'sec_1_emerald_foothills',
+    sectorIndex: 0,
+    loadouts: [loadout, mode === 'coop' ? loadout : null],
+    startWeaponLevel: 1,
+    initialAutofire: [false, false],
+    initialRerolls: [0, 0],
+  });
+}
+
+function p1(world: WorldState): PlayerState {
+  return at(world.players, 0);
+}
+
+function spawnBullet(world: WorldState, x: number, y: number): EnemyBulletSlot {
+  const index = allocEnemyBullet(world);
+  const b = at(world.pools.enemyBullets, index);
+  b.x = x;
+  b.y = y;
+  b.radiusFx = 256;
+  b.maxAgeTicks = 600;
+  return b;
+}
+
+function bossParts(world: WorldState): EnemySlot[] {
+  const out: EnemySlot[] = [];
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = at(world.pools.enemies, i);
+    if (slot.active && slot.bossPartId !== null) out.push(slot);
+  }
+  return out;
+}
+
+function coreSlot(world: WorldState): EnemySlot {
+  const core = bossParts(world).find((e) => e.uid === world.boss.coreUid);
+  if (core === undefined) throw new Error('boss core slot missing');
+  return core;
+}
+
+function turretSlots(world: WorldState): EnemySlot[] {
+  return bossParts(world).filter((e) => e.uid !== world.boss.coreUid);
+}
+
+function totalBossHpSub(world: WorldState): number {
+  return bossParts(world).reduce((sum, e) => sum + e.maxHpSub, 0);
+}
+
+function totalBossDamageSub(world: WorldState): number {
+  return bossParts(world).reduce((sum, e) => sum + (e.maxHpSub - e.hpSub), 0);
+}
+
+function activeBullets(world: WorldState): number {
+  let count = 0;
+  for (const b of world.pools.enemyBullets) if (b.active) count += 1;
+  return count;
+}
+
+function spawnBossWorld(mode: RunMode = 'solo'): WorldState {
+  const world = makeWorld(mode);
+  spawnBoss(world, BOSS_ID, CONTENT_REGISTRY);
+  return world;
+}
+
+/** A stationary player shot placed right on the boss core. */
+function shootCore(world: WorldState, damageSub: number, evolutionId: EvolutionId | null = null): PlayerShotSlot {
+  const core = coreSlot(world);
+  const index = allocPlayerShot(world);
+  const s = at(world.pools.playerShots, index);
+  s.pilot = 0;
+  s.weaponId = 'wpn_beam';
+  s.evolutionId = evolutionId;
+  s.weaponLevel = 1;
+  s.x = core.x;
+  s.y = core.y;
+  s.originX = core.x;
+  s.originY = core.y;
+  s.radiusFx = 256;
+  s.damageSub = damageSub;
+  s.pierceRemaining = evolutionId === 'evol_beam_pierce' ? 2 : 0;
+  s.maxAgeTicks = 10;
+  s.rangeFx = 92_160;
+  return s;
+}
+
+function detonateBomb(world: WorldState): void {
+  const p = p1(world);
+  p.bombs = 1;
+  stepBombsAndDeathbombs(world, [INPUT_BIT.BOMB, 0], [INPUT_BIT.BOMB, 0], CONTENT_REGISTRY);
+  stepBombsAndDeathbombs(world, [0, 0], [0, 0], CONTENT_REGISTRY);
+}
+
+/* ------------------------------------------------------------------ */
+/* Exact HP reconciliation                                             */
+/* ------------------------------------------------------------------ */
+
+describe('boss HP reconciliation', () => {
+  it('solo Colossus is 400_000 core + 4 x 90_000 turrets = 760_000 SubHp (7,600 HP)', () => {
+    const world = spawnBossWorld('solo');
+    expect(coreSlot(world).maxHpSub).toBe(CORE_HP_SUB);
+    expect(world.boss.coreMaxHpSub).toBe(CORE_HP_SUB);
+    expect(turretSlots(world).map((t) => t.maxHpSub)).toEqual([90_000, 90_000, 90_000, 90_000]);
+    expect(world.boss.totalHardpoints).toBe(4);
+    expect(totalBossHpSub(world)).toBe(760_000);
+    expect(divTrunc(totalBossHpSub(world), 100)).toBe(7_600);
+  });
+
+  it('co-op scales every part by 1.8x to 1_368_000 SubHp (13,680 HP) with identical bullet counts', () => {
+    const bossDef = CONTENT_REGISTRY.bosses[BOSS_ID];
+    expect(bossDef.coopHpScaleBps).toBe(COOP_BOSS_HP_SCALE_BPS);
+
+    const coop = spawnBossWorld('coop');
+    expect(coreSlot(coop).maxHpSub).toBe(720_000);
+    expect(coop.boss.coreMaxHpSub).toBe(720_000);
+    expect(turretSlots(coop).map((t) => t.maxHpSub)).toEqual([162_000, 162_000, 162_000, 162_000]);
+    expect(totalBossHpSub(coop)).toBe(1_368_000);
+    expect(divTrunc(totalBossHpSub(coop), 100)).toBe(13_680);
+
+    const profile = (world: WorldState): number[] => {
+      const out: number[] = [];
+      for (let i = 0; i < 400; i++) {
+        const before = world.nextUid;
+        stepBossAI(world, CONTENT_REGISTRY);
+        out.push(world.nextUid - before);
+      }
+      return out;
+    };
+    const soloProfile = profile(spawnBossWorld('solo'));
+    const coopProfile = profile(spawnBossWorld('coop'));
+    expect(soloProfile.some((n) => n > 0)).toBe(true);
+    expect(coopProfile).toEqual(soloProfile);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Pre-damage armor snapshot & 75% SubHp core armor                    */
+/* ------------------------------------------------------------------ */
+
+describe('tick-start core armor', () => {
+  it('while any turret lives at tick start the core takes exactly 25% SubHp damage', () => {
+    const world = spawnBossWorld('solo');
+    const core = coreSlot(world);
+    snapshotBossArmorAtTickStart(world);
+    expect(world.boss.aliveHardpointsAtTickStart).toBe(4);
+
+    shootCore(world, 1_000);
+    stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
+    expect(core.hpSub).toBe(CORE_HP_SUB - 250);
+    expect(250).toBe(divTrunc(1_000 * BOSS_CORE_ARMOR_MULT_BPS, 10_000));
+  });
+
+  it('armored core damage has no max(1) floor — a 1 SubHp hit deals 0', () => {
+    const world = spawnBossWorld('solo');
+    const core = coreSlot(world);
+    snapshotBossArmorAtTickStart(world);
+    shootCore(world, 1);
+    stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
+    expect(core.hpSub).toBe(CORE_HP_SUB);
+  });
+
+  it('the armored core stops evol_beam_pierce cold', () => {
+    const world = spawnBossWorld('solo');
+    const core = coreSlot(world);
+    const dummyIndex = allocEnemy(world);
+    const dummy = at(world.pools.enemies, dummyIndex);
+    dummy.x = core.x + 256;
+    dummy.y = core.y;
+    dummy.hpSub = 1_000_000;
+    dummy.maxHpSub = 1_000_000;
+    dummy.radiusFx = 256;
+
+    snapshotBossArmorAtTickStart(world);
+    const shot = shootCore(world, 1_000, 'evol_beam_pierce');
+    stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
+    expect(core.hpSub).toBe(CORE_HP_SUB - 250);
+    expect(shot.active).toBe(false);
+    expect(dummy.hpSub).toBe(1_000_000);
+  });
+
+  it('once all four turrets are destroyed the core takes 100% damage on the next tick', () => {
+    const world = spawnBossWorld('solo');
+    const core = coreSlot(world);
+    for (const t of turretSlots(world)) t.hpSub = 0;
+    stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
+    expect(world.boss.destroyedHardpoints).toBe(4);
+
+    snapshotBossArmorAtTickStart(world);
+    expect(world.boss.aliveHardpointsAtTickStart).toBe(0);
+
+    const dummyIndex = allocEnemy(world);
+    const dummy = at(world.pools.enemies, dummyIndex);
+    dummy.x = core.x + 256;
+    dummy.y = core.y;
+    dummy.hpSub = 1_000_000;
+    dummy.maxHpSub = 1_000_000;
+    dummy.radiusFx = 256;
+
+    const shot = shootCore(world, 1_000, 'evol_beam_pierce');
+    stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
+    expect(core.hpSub).toBe(CORE_HP_SUB - 1_000);
+    expect(dummy.hpSub).toBe(999_000);
+    expect(shot.pierceRemaining).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Hardpoints-first bomb cap (60_000 SubHp)                            */
+/* ------------------------------------------------------------------ */
+
+describe('hardpoints-first bomb budget', () => {
+  it('spends the budget on turrets in declaration order before the core and never exceeds 60_000', () => {
+    const world = spawnBossWorld('solo');
+    snapshotBossArmorAtTickStart(world);
+    detonateBomb(world);
+
+    const turrets = turretSlots(world);
+    expect(turrets[0]?.hpSub).toBe(90_000 - 60_000);
+    expect(turrets[1]?.hpSub).toBe(90_000);
+    expect(turrets[2]?.hpSub).toBe(90_000);
+    expect(turrets[3]?.hpSub).toBe(90_000);
+    expect(coreSlot(world).hpSub).toBe(CORE_HP_SUB);
+    expect(totalBossDamageSub(world)).toBe(60_000);
+  });
+
+  it('routes the remainder to the core obeying the tick-start armor', () => {
+    const world = spawnBossWorld('solo');
+    for (const t of turretSlots(world)) t.hpSub = 5_000;
+    snapshotBossArmorAtTickStart(world);
+    const before = bossParts(world).map((e) => e.hpSub);
+    detonateBomb(world);
+    const after = bossParts(world).map((e) => e.hpSub);
+    let dealt = 0;
+    for (let i = 0; i < before.length; i++) dealt += at(before, i) - at(after, i);
+
+    // 4 x 5_000 to the turrets, then 25% of the 40_000 remainder into the armored core.
+    expect(dealt).toBe(30_000);
+    expect(dealt).toBeLessThanOrEqual(60_000);
+    expect(coreSlot(world).hpSub).toBe(CORE_HP_SUB - 10_000);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Boss kill beats the 5_400-tick timeout                               */
+/* ------------------------------------------------------------------ */
+
+describe('boss kill precedence', () => {
+  it('killing the core on tick 5_400 defeats the boss and cancels an active deathbomb', () => {
+    const world = spawnBossWorld('solo');
+    const boss = world.boss;
+    boss.entryRemainingTicks = 0;
+    boss.elapsedTicks = SECTOR1_BOSS_TIMEOUT_TICKS;
+    coreSlot(world).hpSub = 0;
+
+    const p = p1(world);
+    p.status = 'PendingDeathbomb';
+    p.deathbombWindowTicks = 2;
+    p.capacitorGauge = 10_000;
+    for (let i = 0; i < 3; i++) spawnBullet(world, i * 1_000, 1_000);
+
+    settleBossOutcome(world, CONTENT_REGISTRY, []);
+
+    expect(boss.defeated).toBe(true);
+    expect(boss.timedOut).toBe(false);
+    expect(boss.active).toBe(false);
+    expect(boss.fullDismantled).toBe(false);
+    expect(p.status).toBe('Alive');
+    expect(p.deathbombWindowTicks).toBe(0);
+    expect(p.iFrames).toBeGreaterThanOrEqual(RESPAWN_IFRAMES_TICKS);
+    expect(world.economy.currentSectorSalvage).toBe(180);
+    expect(world.economy.bankedRewards.newBlueprints).toContain(FIRST_CLEAR_BP);
+    expect(world.timeline.sectorClearGraceTicks).toBe(SECTOR_CLEAR_GRACE_TICKS);
+    expect(world.timeline.sectorClearInvuln).toBe(true);
+    expect(activeBullets(world)).toBe(0);
+    expect(p.capacitorGauge).toBe(10_000);
+  });
+
+  it('a duplicate clear pays +150 Salvage instead of the first-clear blueprint', () => {
+    const unlocked = spawnBossWorld('solo');
+    unlocked.boss.entryRemainingTicks = 0;
+    coreSlot(unlocked).hpSub = 0;
+    settleBossOutcome(unlocked, CONTENT_REGISTRY, [FIRST_CLEAR_BP]);
+    expect(unlocked.economy.currentSectorSalvage).toBe(180 + 150);
+    expect(unlocked.economy.bankedRewards.newBlueprints).not.toContain(FIRST_CLEAR_BP);
+
+    const banked = spawnBossWorld('solo');
+    banked.boss.entryRemainingTicks = 0;
+    coreSlot(banked).hpSub = 0;
+    banked.economy.bankedRewards.newBlueprints.push(FIRST_CLEAR_BP);
+    settleBossOutcome(banked, CONTENT_REGISTRY, []);
+    expect(banked.economy.currentSectorSalvage).toBe(180 + 150);
+    expect(banked.economy.bankedRewards.newBlueprints.filter((id) => id === FIRST_CLEAR_BP)).toHaveLength(1);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Full Dismantle (same-tick final turret + core kill)                 */
+/* ------------------------------------------------------------------ */
+
+describe('full dismantle', () => {
+  it('awards +140 Salvage and +100 fragment progress on top of the core kill', () => {
+    const world = spawnBossWorld('solo');
+    const boss = world.boss;
+    boss.entryRemainingTicks = 0;
+    for (const t of turretSlots(world)) t.hpSub = 0;
+    coreSlot(world).hpSub = 0;
+
+    stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
+    expect(world.boss.destroyedHardpoints).toBe(4);
+    expect(world.economy.currentSectorSalvage).toBe(140);
+    expect(world.economy.bankedRewards.blueprintFragments).toBe(1);
+
+    settleBossOutcome(world, CONTENT_REGISTRY, []);
+
+    expect(boss.fullDismantled).toBe(true);
+    expect(boss.defeated).toBe(true);
+    expect(world.economy.currentSectorSalvage).toBe(140 + 180 + 140);
+    expect(world.economy.bankedRewards.blueprintFragments).toBe(2);
+    expect(world.economy.currentSectorFragmentProgress).toBe(0);
+
+    const defeated = world.events.events
+      .slice(0, world.events.count)
+      .find((e) => e.type === 'boss_defeated');
+    expect(defeated?.kind).toBe('full_dismantle');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Timeout (5_400 t with the core still standing)                      */
+/* ------------------------------------------------------------------ */
+
+describe('boss timeout', () => {
+  it('halves core Salvage, forfeits the blueprint and dismantle, clears bullets with 0 credit and starts 120 t grace', () => {
+    const world = spawnBossWorld('solo');
+    const boss = world.boss;
+    boss.entryRemainingTicks = 0;
+    boss.elapsedTicks = SECTOR1_BOSS_TIMEOUT_TICKS - 1;
+
+    const p = p1(world);
+    p.capacitorGauge = 10_000;
+    for (let i = 0; i < 4; i++) spawnBullet(world, i * 1_000, 1_000);
+
+    settleBossOutcome(world, CONTENT_REGISTRY, []);
+
+    expect(boss.coreHpSub).toBe(CORE_HP_SUB);
+    expect(boss.timedOut).toBe(true);
+    expect(boss.defeated).toBe(false);
+    expect(boss.active).toBe(false);
+    expect(boss.fullDismantled).toBe(false);
+    expect(world.economy.currentSectorSalvage).toBe(90);
+    expect(world.economy.bankedRewards.newBlueprints).not.toContain(FIRST_CLEAR_BP);
+    expect(activeBullets(world)).toBe(0);
+    expect(p.capacitorGauge).toBe(10_000);
+    expect(world.timeline.sectorClearGraceTicks).toBe(SECTOR_CLEAR_GRACE_TICKS);
+    expect(world.timeline.sectorClearInvuln).toBe(true);
+    expect(bossParts(world)).toHaveLength(0);
+    expect(world.events.events.slice(0, world.events.count).some((e) => e.type === 'boss_defeated')).toBe(false);
+    expect(world.events.events.slice(0, world.events.count).some((e) => e.type === 'sector_cleared')).toBe(true);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Anti-Camp Thermal Flak                                              */
+/* ------------------------------------------------------------------ */
+
+describe('anti-camp thermal flak', () => {
+  it('camping within 38 px escalates warning to burning and spawns 8 non-grazeable radial orbs', () => {
+    const world = spawnBossWorld('solo');
+    const boss = world.boss;
+    const hazardDef = CONTENT_REGISTRY.bosses[BOSS_ID].pointBlankHazard;
+    expect(hazardDef.triggerRadiusFx).toBe(38 * FX_SCALE);
+    expect(hazardDef.orbCount).toBe(8);
+
+    boss.entryRemainingTicks = 0;
+    stepBossAI(world, CONTENT_REGISTRY);
+    expect(boss.hazardState).toBe('idle');
+
+    const p = p1(world);
+    p.x = boss.x;
+    p.y = boss.y + 4_000;
+    p.iFrames = 0;
+
+    stepBossAI(world, CONTENT_REGISTRY);
+    expect(boss.hazardState).toBe('warning');
+    expect(boss.hazardDwellTicks).toBe(1);
+
+    for (let i = 0; i < hazardDef.warningTicks; i++) stepBossAI(world, CONTENT_REGISTRY);
+    expect(boss.hazardState).toBe('burning');
+
+    const orbs = world.pools.enemyBullets.filter((b) => b.active);
+    expect(orbs).toHaveLength(8);
+    for (const orb of orbs) {
+      expect(orb.grazeEligible).toBe(false);
+      expect(orb.isBoss).toBe(true);
+    }
+    expect(new Set(orbs.map((o) => o.angleAng)).size).toBe(8);
+
+    const aura = world.pools.hazards.find((h) => h.active && h.kind === 'thermal_aura');
+    expect(aura?.radiusFx).toBe(hazardDef.burnRadiusFx);
+
+    p.shieldCharges = 1;
+    p.iFrames = 0;
+    p.capacitorGauge = 0;
+    stepGrazeRing(world, CONTENT_REGISTRY);
+    expect(p.stats.grazes).toBe(0);
+    expect(p.capacitorGauge).toBe(0);
+
+    const contrast = spawnBullet(world, p.x + 2_048, p.y);
+    stepGrazeRing(world, CONTENT_REGISTRY);
+    expect(contrast.active).toBe(true);
+    expect(p.stats.grazes).toBe(1);
+    expect(p.capacitorGauge).toBe(3_000);
+  });
+});
