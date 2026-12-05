@@ -12,7 +12,7 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
 
     // Launch Solo Sector 1 from a fresh save.
     await page.getByTestId('weapon-wpn_flame').click();
-    await page.waitForSelector('canvas', { timeout: 10_000 });
+    await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
 
     // Settle Sector 1 through real Boss Full Dismantle + atomic IndexedDB commit.
     await page.evaluate(async () => {
@@ -29,7 +29,7 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
 
     // Open Squadron Hangar from Title screen.
-    await page.getByRole('button', { name: /SQUADRON HANGAR/i }).click();
+    await page.getByTestId('open-hangar').click();
 
     // Verify Salvage restored >= 260 (180 core + 140 dismantle + 140 turrets = >= 460).
     const salvageAfterReload = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().save.salvage);
@@ -63,7 +63,7 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
     // Second hard browser reload AFTER Hangar crafting & equipping to prove Hangar writes persist!
     await page.reload();
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
-    await page.getByRole('button', { name: /SQUADRON HANGAR/i }).click();
+    await page.getByTestId('open-hangar').click();
 
     const postCraftReload = await page.evaluate(() => {
       const save = window.__fireSharkerDebug!.getSnapshot().save;
@@ -83,7 +83,7 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
 
     // Relaunch with Backdraft (Primary) + Beam (Secondary) + Graze Siphon equipped.
     await page.getByTestId('launch-sortie').click();
-    await page.waitForSelector('canvas', { timeout: 10_000 });
+    await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
 
     // Verify 0.25s KeyC weapon swap transitions to Secondary (wpn_beam) and back to Primary (wpn_flame).
     await page.keyboard.press('KeyC');
@@ -186,7 +186,7 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
       world.timeline.segmentKind = 'boss';
       world.timeline.isBossSegment = true;
     });
-    await page.waitForSelector('canvas', { timeout: 10_000 });
+    await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
     await page.keyboard.press('F3');
 
     // Wait for Boss Colossus entry to finish + live magenta curtains while both 2P ships autofire Lv 4 Shark Fire!
