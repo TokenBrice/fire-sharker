@@ -344,4 +344,125 @@ describe('GameController Phase 1 committee regression suite', () => {
     c.openTitle();
     expect(dbg.getSnapshot().hangarFocusTarget).toBeNull();
   });
+
+  it('v0.2 final polish: co-op disconnect refuses Escape/setPaused(false) unpause until pad reconnects', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    let pads: GamepadLike[] = [makePad(0)];
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+    try {
+      dbg.startDirectCombat({ mode: 'coop', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 80 });
+      const internal = c as unknown as ControllerInternals;
+      const playUi = vi.spyOn(internal.audio, 'playUi');
+      internal.inputPoller.update();
+      expect(dbg.getSnapshot().paused).toBe(false);
+
+      // Disconnect P2 pad -> auto-pauses.
+      pads = [];
+      internal.inputPoller.update();
+      expect(dbg.getSnapshot().paused).toBe(true);
+      expect(dbg.getSnapshot().coopInputStatus.valid).toBe(false);
+
+      // Direct setPaused(false) is rejected with ui_error.
+      c.setPaused(false);
+      expect(dbg.getSnapshot().paused).toBe(true);
+      expect(playUi).toHaveBeenCalledWith('ui_error');
+
+      // Pressing Escape (onPauseToggle -> setPaused(false)) is also rejected with ui_error.
+      playUi.mockClear();
+      dbg.dispatchTestKey('Escape', true);
+      dbg.dispatchTestKey('Escape', false);
+      expect(dbg.getSnapshot().paused).toBe(true);
+      expect(playUi).toHaveBeenCalledWith('ui_error');
+
+      // Reconnecting the pad restores valid 2P input and allows unpausing.
+      pads = [makePad(0)];
+      internal.inputPoller.update();
+      expect(dbg.getSnapshot().coopInputStatus.valid).toBe(true);
+      c.setPaused(false);
+      expect(dbg.getSnapshot().paused).toBe(false);
+    } finally {
+      delete (navigator as unknown as Record<string, unknown>).getGamepads;
+    }
+  });
+
+  it('v0.2 final polish: abortToHangar and startSortie clear stale hangarFocusTarget', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+
+    c.openHangar({ tab: 'evolutions', focusId: 'evol_flame_backdraft' });
+    expect(dbg.getSnapshot().hangarFocusTarget).toEqual({ tab: 'evolutions', focusId: 'evol_flame_backdraft' });
+
+    // Starting a sortie from Hangar clears hangarFocusTarget.
+    c.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread', startWeaponLevel: 1 });
+    expect(dbg.getSnapshot().screen).toBe('combat');
+    expect(dbg.getSnapshot().hangarFocusTarget).toBeNull();
+
+    // Even if a deep link was set before aborting, abortToHangar clears it.
+    (c as unknown as { hangarFocusTarget: { tab: 'modules'; focusId: string } | null }).hangarFocusTarget = {
+      tab: 'modules',
+      focusId: 'mod_wing_point_defense',
+    };
+    c.abortToHangar();
+    await (c as unknown as ControllerInternals).settlePromise;
+    expect(dbg.getSnapshot().screen).toBe('hangar');
+    expect(dbg.getSnapshot().hangarFocusTarget).toBeNull();
+  });
+
+  it('v0.2 final polish: selectAirframe refuses locked airframes with ui_error', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    const playUi = vi.spyOn((c as unknown as ControllerInternals).audio, 'playUi');
+
+    expect(dbg.getSnapshot().save.unlockedAirframes).toEqual(['chassis_balanced']);
+    c.selectAirframe(0, 'chassis_gunship');
+    expect(playUi).toHaveBeenCalledWith('ui_error');
+    expect(dbg.getSnapshot().save.p1Loadout.airframeId).toBe('chassis_balanced');
+
+    // Once unlocked (e.g. Valkyrie via Sector 1 clear), selectAirframe succeeds.
+    dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 81 });
+    await dbg.forceSettleSector1ForTest({ fullDismantle: false });
+    expect(dbg.getSnapshot().save.unlockedAirframes).toContain('chassis_interceptor');
+    playUi.mockClear();
+    c.selectAirframe(0, 'chassis_interceptor');
+    expect(playUi).not.toHaveBeenCalledWith('ui_error');
+    expect(dbg.getSnapshot().save.p1Loadout.airframeId).toBe('chassis_interceptor');
+  });
+
+  it('v0.2 final polish: runReplayJson rejects mismatched simSchemaVersion or contentHash before stepping', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 82 });
+    const world = dbg.getWorldState()!;
+    const internal = c as unknown as {
+      stepWorldOnce(w: typeof world, p1: number, p2: number): void;
+      handleSortieEnd(outcome: 'victory' | 'game_over' | 'abort'): Promise<void>;
+    };
+    for (let i = 0; i < 5; i++) internal.stepWorldOnce(world, 0, 0);
+    await internal.handleSortieEnd('victory');
+
+    const json = c.exportReplayJson()!;
+    expect(dbg.runReplayJson(json).ok).toBe(true);
+
+    const parsed = JSON.parse(json) as { simSchemaVersion: number; contentHash: number; finalStateHash: number };
+    const badSchema = dbg.runReplayJson(JSON.stringify({ ...parsed, simSchemaVersion: SIM_SCHEMA_VERSION - 1 }));
+    expect(badSchema).toEqual({
+      ok: false,
+      mismatchTick: 0,
+      expectedHash: parsed.finalStateHash,
+      actualHash: 0,
+      finalStateHash: parsed.finalStateHash,
+      tick: 0,
+    });
+
+    const badContent = dbg.runReplayJson(JSON.stringify({ ...parsed, contentHash: (CONTENT_HASH ^ 1) >>> 0 }));
+    expect(badContent).toEqual({
+      ok: false,
+      mismatchTick: 0,
+      expectedHash: parsed.finalStateHash,
+      actualHash: 0,
+      finalStateHash: parsed.finalStateHash,
+      tick: 0,
+    });
+  });
 });

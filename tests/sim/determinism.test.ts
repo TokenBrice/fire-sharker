@@ -302,14 +302,16 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
     }
   });
 
-  it('low-hold human parity bot (y >= 280 px) survives and stays within +-25% kill-rate parity across all 3 weapons', () => {
+  it('low-hold human parity bot (y >= 280 px) survives and stays within +-25% stage kill-rate & boss-fight parity across all 3 weapons', () => {
     for (const seed of TIMING_GATE_SEEDS) {
       const stageKillRates: number[] = [];
+      const bossFightTicks: number[] = [];
       for (const weaponId of WEAPON_TRINITY) {
         const driver = new Sector1BotDriver('lowHold', seed, weaponId);
         let minSeenY = Number.MAX_SAFE_INTEGER;
         let stageKills = 0;
         let stageTicks = 0;
+        let bossDefeatTick = 0;
         while (driver.world.phase === 'Playing' || driver.world.phase === 'RetrofitOffer') {
           if (!driver.resolveOffer()) {
             driver.step();
@@ -318,22 +320,35 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
               stageTicks = driver.world.tick;
               stageKills = driver.world.players[0].stats.kills;
             }
+            if (bossDefeatTick === 0 && driver.world.boss.defeated) {
+              bossDefeatTick = driver.world.tick;
+            }
           }
           if (driver.world.tick >= 20_000) break;
         }
         const world = driver.world;
         const stageRate = stageKills / Math.max(1, stageTicks);
         stageKillRates.push(stageRate);
+        bossFightTicks.push(Math.max(1, bossDefeatTick - stageTicks));
         expect(minSeenY, `${weaponId} seed ${seed} low-hold floor`).toBeGreaterThanOrEqual(LOW_HOLD_MIN_Y_FX);
         expect(world.phase, `${weaponId} seed ${seed}`).toBe('Victory');
         expect(world.boss.defeated, `${weaponId} seed ${seed}`).toBe(true);
         expect(world.players[0].lives, `${weaponId} seed ${seed}`).toBeGreaterThan(0);
       }
-      const sorted = [...stageKillRates].sort((a, b) => a - b);
-      const median = sorted[1]!;
+      const sortedRates = [...stageKillRates].sort((a, b) => a - b);
+      const medianRate = sortedRates[1]!;
       for (let i = 0; i < WEAPON_TRINITY.length; i++) {
-        const delta = Math.abs(stageKillRates[i]! - median) / median;
+        const delta = Math.abs(stageKillRates[i]! - medianRate) / medianRate;
         expect(delta, `lowHold stage kill-rate parity ${WEAPON_TRINITY[i]} seed ${seed}`).toBeLessThanOrEqual(0.25);
+      }
+      const sortedBoss = [...bossFightTicks].sort((a, b) => a - b);
+      const medianBoss = sortedBoss[1]!;
+      for (let i = 0; i < WEAPON_TRINITY.length; i++) {
+        const delta = Math.abs(bossFightTicks[i]! - medianBoss) / medianBoss;
+        expect(
+          delta,
+          `lowHold boss-fight parity ${WEAPON_TRINITY[i]} seed ${seed} (${bossFightTicks[i]} vs median ${medianBoss})`,
+        ).toBeLessThanOrEqual(0.25);
       }
     }
   });

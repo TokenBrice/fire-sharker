@@ -15,11 +15,12 @@ import {
   BOMB_EMP_MAX_BULLETS,
   COOP_BOSS_HP_SCALE_BPS,
   FX_SCALE,
+  PLAYFIELD_W_FX,
   RESPAWN_IFRAMES_TICKS,
   SECTOR1_BOSS_TIMEOUT_TICKS,
   SECTOR_CLEAR_GRACE_TICKS,
 } from '@sim/constants';
-import { divTrunc } from '@sim/math/fixed';
+import { divTrunc, scaleBps } from '@sim/math/fixed';
 import { allocEnemy, allocEnemyBullet, allocPlayerShot, type EnemyBulletSlot, type EnemySlot, type HazardSlot, type PlayerShotSlot } from '@sim/state/pools';
 import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
@@ -608,19 +609,21 @@ describe('boss phase adds', () => {
     const corvette = CONTENT_REGISTRY.enemies.enemy_missile_corvette;
     stepBossAI(world, CONTENT_REGISTRY);
     expect(boss.phaseIndex).toBe(1);
-    expect(bossAdds(world)).toHaveLength(1);
-    const first = bossAdds(world)[0]!;
-    expect(first.enemyId).toBe('enemy_missile_corvette');
+    // Both atTick=0 Phase-2 entries spawn on phase entry: first corvette + left-flank recovery red blimp.
+    expect(bossAdds(world)).toHaveLength(2);
+    const first = bossAdds(world).find((e) => e.enemyId === 'enemy_missile_corvette')!;
+    expect(first).toBeDefined();
     expect(first.y).toBe(-4_096);
     expect(first.vy).toBe(corvette.moveSpeedFx);
     expect(first.salvageValue).toBe(corvette.salvageValue);
     expect(first.capacitorValue).toBe(corvette.capacitorValue);
-
-    // 89 more ticks: the wingman corvette is still one tick out, while the Phase-2 recovery blimp enters at tick 30.
-    for (let i = 0; i < 89; i++) stepBossAI(world, CONTENT_REGISTRY);
     const blimps = bossAdds(world).filter((e) => e.enemyId === 'enemy_red_blimp');
     expect(blimps).toHaveLength(1);
     expect(blimps[0]!.guaranteedDrop).toBe('power');
+    expect(blimps[0]!.x).toBe(scaleBps(PLAYFIELD_W_FX, 2_200));
+
+    // 89 more ticks: the wingman corvette is still one tick out.
+    for (let i = 0; i < 89; i++) stepBossAI(world, CONTENT_REGISTRY);
     expect(bossAdds(world).filter((e) => e.enemyId === 'enemy_missile_corvette')).toHaveLength(1);
     stepBossAI(world, CONTENT_REGISTRY);
     const corvettes = bossAdds(world).filter((e) => e.enemyId === 'enemy_missile_corvette');
@@ -635,17 +638,42 @@ describe('boss phase adds', () => {
     expect(second.y).toBeGreaterThan(0);
   });
 
+  it('jumping directly from Phase 1 past Phase 2 into Phase 3 still spawns the Phase-2 recovery Red Blimp on the left flank', () => {
+    const world = spawnBossWorld('solo');
+    const boss = world.boss;
+    const core = coreSlot(world);
+    boss.entryRemainingTicks = 0;
+    // Tick once in Phase 1 (phaseIndex = 0) to initialize phase 0 timers.
+    stepBossAI(world, CONTENT_REGISTRY);
+    expect(boss.phaseIndex).toBe(0);
+    expect(bossAdds(world).filter((e) => e.enemyId === 'enemy_red_blimp')).toHaveLength(0);
+
+    // Simulate a massive bomb burst jumping core HP from 100% straight to 20% (Phase 3, skipping Phase 2).
+    core.hpSub = scaleBps(core.maxHpSub, 2_000);
+    boss.coreHpSub = core.hpSub;
+    stepBossAI(world, CONTENT_REGISTRY);
+
+    expect(boss.phaseIndex).toBe(2);
+    const blimps = bossAdds(world).filter((e) => e.enemyId === 'enemy_red_blimp');
+    expect(blimps).toHaveLength(1);
+    expect(blimps[0]!.guaranteedDrop).toBe('power');
+    expect(blimps[0]!.x).toBe(scaleBps(PLAYFIELD_W_FX, 2_200));
+    // Phase 3's own atTick=0 heavy gunship also spawns cleanly.
+    expect(bossAdds(world).filter((e) => e.enemyId === 'enemy_heavy_gunship')).toHaveLength(1);
+  });
+
   it('adds past the per-phase salvage cap and co-op escorts pay 0 Salvage and 0 Capacitor', () => {
     const bossDef = CONTENT_REGISTRY.bosses[BOSS_ID];
     const world = phaseOneWorld();
     const boss = world.boss;
     stepBossAI(world, CONTENT_REGISTRY);
-    expect(bossAdds(world)).toHaveLength(1);
+    expect(bossAdds(world)).toHaveLength(2);
+    const firstCorvette = bossAdds(world).find((e) => e.enemyId === 'enemy_missile_corvette')!;
     boss.spawnCursor = bossDef.phaseAddSalvageCap;
     const eventTimer = bossDef.phases[1]!.coreAttacks.length;
     boss.attackTimers[eventTimer] = 0; // the event fires again this tick with one corvette left
     stepBossAI(world, CONTENT_REGISTRY);
-    const capped = bossAdds(world)[1]!;
+    const capped = bossAdds(world).find((e) => e.enemyId === 'enemy_missile_corvette' && e !== firstCorvette)!;
     expect(capped.salvageValue).toBe(0);
     expect(capped.capacitorValue).toBe(0);
     expect(boss.spawnCursor).toBe(bossDef.phaseAddSalvageCap + 1);

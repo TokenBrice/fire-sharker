@@ -928,6 +928,66 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     expect(world3.economy.currentSectorSalvage).toBe(salvage3 + 12); // zero double-pay
   });
 
+  it('both pilots 1 pip short of Lv 4: P1 touches P2 beacon, collects 2 icons, P2 redeploys -> strictly 1x Squadron surplus', () => {
+    const world = makeWorld('coop');
+    const p1 = world.players[0];
+    const p2 = world.players[1];
+    p1.weaponLevel = 3;
+    p1.pProgress = 2;
+    p2.weaponLevel = 3;
+    p2.pProgress = 2;
+
+    forceUnshieldedHit(world, QUIET_REGISTRY, 1);
+    expect(p2.status).toBe('DownedBeacon');
+    expect(p2.beacon.preDeathLevel).toBe(3);
+    expect(p2.beacon.preDeathPProgress).toBe(2);
+
+    // P1 touches P2's beacon so P2 will redeploy at Lv 3++ (1 pip short of Lv 4).
+    p1.x = p2.beacon.x;
+    p1.y = p2.beacon.y;
+    step(world, QUIET_REGISTRY);
+    expect(p2.beacon.touchedByPartner).toBe(true);
+
+    const salvageBefore = world.economy.currentSectorSalvage;
+    const scoreBefore = world.economy.score;
+
+    // Icon #1: advances P1 from Lv 3++ -> Lv 4 (unpaid, 4t MAX hit-stop); banked on P2 beacon.
+    spawnPickup(world, 'power', p1.x, p1.y, 0);
+    step(world, QUIET_REGISTRY);
+    expect(p1.weaponLevel).toBe(4);
+    expect(p1.pProgress).toBe(0);
+    expect(p2.beacon.interveningPIcons).toBe(1);
+    expect(p2.beacon.interveningPaidPIcons).toBe(0);
+    expect(world.economy.currentSectorSalvage).toBe(salvageBefore);
+    expect(world.economy.score).toBe(scoreBefore);
+
+    // Drain MAX hit-stop before collecting icon #2.
+    stepN(world, QUIET_REGISTRY, 4);
+    expect(world.hitStopTicks).toBe(0);
+
+    // Icon #2: P1 is already Lv 4, so Squadron surplus pays ONCE (+1,000 score / +12 salvage);
+    // P2 banks it as a paid intervening icon.
+    spawnPickup(world, 'power', p1.x, p1.y, 0);
+    step(world, QUIET_REGISTRY);
+    expect(p2.beacon.interveningPIcons).toBe(2);
+    expect(p2.beacon.interveningPaidPIcons).toBe(1);
+    expect(world.economy.currentSectorSalvage - salvageBefore).toBe(12);
+    expect(world.economy.score - scoreBefore).toBe(1_000);
+
+    // Redeploy P2: unpaid icon #1 must be applied FIRST (Lv 3++ -> Lv 4), then paid icon #2
+    // is consumed as already-paid surplus with ZERO second Squadron payout!
+    let ticks = 0;
+    while (p2.status === 'DownedBeacon' && ticks < RESCUE_BEACON_FAST_TICKS + 2) {
+      step(world, QUIET_REGISTRY);
+      ticks += 1;
+    }
+    expect(p2.status).toBe('Alive');
+    expect(p2.weaponLevel).toBe(4);
+    expect(p2.pProgress).toBe(0);
+    expect(world.economy.currentSectorSalvage - salvageBefore).toBe(12);
+    expect(world.economy.score - scoreBefore).toBe(1_000);
+  });
+
   it('Medal Extends (30 / 75 raw medals) skip SittingOut pilots only; DownedBeacon pilots still gain a life', () => {
     expect(EXTEND_RAW_MEDAL_MILESTONES).toEqual([30, 75]);
     const world = makeWorld('coop');

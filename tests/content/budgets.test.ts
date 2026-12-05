@@ -268,12 +268,12 @@ function directSub(sample: DpsSample, level: 1 | 2 | 3 | 4, evolutionId: Evoluti
 /* ------------------------------------------------------------------ */
 
 describe('v0.1b-G1 Budget Gate — sim-delivered DPS at every tier', () => {
-  it('Lv 4 wpn_beam delivers exactly 660.00 DPS (66_000 SubHp/s) at 36 px and 260 px (no falloff)', () => {
+  it('Lv 4 wpn_beam delivers exactly 550.00 DPS (55_000 SubHp/s) at 36 px and 260 px (no falloff)', () => {
     for (const distancePx of [PB_PX, LONG_PX]) {
       const sample = measureDps({ weaponId: 'wpn_beam', evolutionId: null, level: 4, masteryBps: 0, wingman: false, distancePx });
-      expect(sample.removedSub).toBe(660_000);
-      expect(subHpPerSecond(sample.removedSub)).toBe(66_000);
-      expect(dps(sample.removedSub)).toBe(660);
+      expect(sample.removedSub).toBe(550_000);
+      expect(subHpPerSecond(sample.removedSub)).toBe(55_000);
+      expect(dps(sample.removedSub)).toBe(550);
     }
   });
 
@@ -291,8 +291,8 @@ describe('v0.1b-G1 Budget Gate — sim-delivered DPS at every tier', () => {
     expect(dps(beyond.removedSub)).toBe(0);
   });
 
-  it('wpn_beam: 260 / 380 / 500 / 660 DPS at every tier, identical at point-blank and long range', () => {
-    const expected = [260_000, 380_000, 500_000, 660_000];
+  it('wpn_beam: 260 / 380 / 430 / 550 DPS at every tier, identical at point-blank and long range', () => {
+    const expected = [260_000, 380_000, 430_000, 550_000];
     for (const distancePx of [PB_PX, LONG_PX]) {
       for (const level of LEVELS) {
         const sample = baseSample('wpn_beam', level, distancePx);
@@ -314,10 +314,10 @@ describe('v0.1b-G1 Budget Gate — sim-delivered DPS at every tier', () => {
     }
   });
 
-  it('wpn_spread: exact point-blank 260 / 420 / 570 / 732 DPS and long-range falloff 120 / 247.4 / 285 / 350.88 DPS', () => {
+  it('wpn_spread: exact point-blank 260 / 420 / 570 / 732 DPS and long-range falloff 144 / 297 / 342 / 421.2 DPS', () => {
     const expectedPb = [260_000, 420_000, 570_000, 732_000];
-    // Integer truncation in scaleBps(..., 7_500): Lv2 750->562 (247_400), Lv4 850->637 (350_880).
-    const expectedLong = [120_000, 247_400, 285_000, 350_880];
+    // Exact integer scaling at farBps = 9_000 across center + inner pair at 260 px.
+    const expectedLong = [144_000, 297_000, 342_000, 421_200];
     for (const level of LEVELS) {
       const pb = baseSample('wpn_spread', level);
       expect(pb.removedSub, `wpn_spread Lv${level} PB`).toBe(expectedPb[level - 1]);
@@ -385,7 +385,7 @@ describe('v0.1b-G1 Budget Gate — permanent single-target DPS budget (max maste
 
   it('the wingman drone adds exactly 0 single-target DPS (ordnance-only intercepts)', () => {
     const expected = analyticDirectSub('wpn_beam', 4, BPS_ONE + MASTERY_MAX_BPS);
-    expect(expected).toBe(758_800);
+    expect(expected).toBe(632_000);
     for (const wingman of [false, true]) {
       const sample = measureDps({ weaponId: 'wpn_beam', evolutionId: 'evol_beam_pierce', level: 4, masteryBps: MASTERY_MAX_BPS, wingman, distancePx: PB_PX });
       expect(sample.removedSub).toBe(expected);

@@ -6,7 +6,7 @@ import type { EvolutionDef, EvolutionId, WeaponDef, WeaponId } from './types';
 
 export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
   // Emerald Prism Beam — continuous full-screen 360 px laser column (20 shots/s, 12 px/t → 36 px pitch).
-  // Innate pierce: 1 on all lanes (2 on Lv 4 core). Emitted DPS (0% falloff): 260 / 380 / 500 / 660.
+  // Innate pierce: 1 on all lanes (2 on Lv 4 core). Emitted DPS (0% falloff): 260 / 380 / 430 / 550.
   wpn_beam: {
     id: 'wpn_beam',
     tiers: [
@@ -32,22 +32,22 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
         level: 3,
         cooldownTicks: 3,
         emitters: [
-          { damageSub: 1100, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1536, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
-          { damageSub: 450, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1792, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
-          { damageSub: 450, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1792, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
-          { damageSub: 250, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -3584, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
-          { damageSub: 250, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 3584, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
+          { damageSub: 950, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1536, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
+          { damageSub: 400, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1792, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
+          { damageSub: 400, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1792, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
+          { damageSub: 200, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -3584, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
+          { damageSub: 200, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 3584, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
         ],
       },
       {
         level: 4,
         cooldownTicks: 3,
         emitters: [
-          { damageSub: 1400, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1792, rangeFx: 92_160, pierce: 2, lingerTicks: 0 },
-          { damageSub: 600, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -2048, hitboxRadiusFx: 1280, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
-          { damageSub: 600, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 2048, hitboxRadiusFx: 1280, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
-          { damageSub: 350, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -3840, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
-          { damageSub: 350, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 3840, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
+          { damageSub: 1200, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1792, rangeFx: 92_160, pierce: 2, lingerTicks: 0 },
+          { damageSub: 525, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -2048, hitboxRadiusFx: 1280, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
+          { damageSub: 525, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 2048, hitboxRadiusFx: 1280, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
+          { damageSub: 250, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -3840, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
+          { damageSub: 250, speedFx: 3072, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 3840, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 1, lingerTicks: 0 },
         ],
       },
     ],
@@ -85,7 +85,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
         cooldownTicks: 5,
         emitters: [
           { damageSub: 1500, speedFx: 2048, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 2560, rangeFx: 64_000, pierce: 2, lingerTicks: 0 },
-          { damageSub: 900, speedFx: 2048, count: 2, spreadAng: 24, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 2048, rangeFx: 64_000, pierce: 2, lingerTicks: 0 },
+          { damageSub: 900, speedFx: 2048, count: 2, spreadAng: 18, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 2048, rangeFx: 64_000, pierce: 2, lingerTicks: 0 },
           { damageSub: 550, speedFx: 2048, count: 2, spreadAng: 48, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1792, rangeFx: 64_000, pierce: 2, lingerTicks: 0 },
         ],
       },
@@ -95,7 +95,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
         emitters: [
           { damageSub: 1350, speedFx: 2048, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1536, hitboxRadiusFx: 2560, rangeFx: 64_000, pierce: 2, lingerTicks: 0 },
           { damageSub: 1350, speedFx: 2048, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1536, hitboxRadiusFx: 2560, rangeFx: 64_000, pierce: 2, lingerTicks: 0 },
-          { damageSub: 900, speedFx: 2048, count: 2, spreadAng: 26, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 2048, rangeFx: 64_000, pierce: 2, lingerTicks: 0 },
+          { damageSub: 900, speedFx: 2048, count: 2, spreadAng: 18, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 2048, rangeFx: 64_000, pierce: 2, lingerTicks: 0 },
           { damageSub: 600, speedFx: 2048, count: 2, spreadAng: 52, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1792, rangeFx: 64_000, pierce: 2, lingerTicks: 0 },
         ],
       },
@@ -107,8 +107,8 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
   },
 
   // Cyan Chevron Fan — 10 shots/s (Lv1-3) -> 12 shots/s (Lv4), 3 -> 5 -> 7 -> 9 streams.
-  // Falloff: 100% <= 144 px -> 75% >= 240 px. Rising center chevron every level (1600->1800->2000->2200).
-  // Total emitted DPS: 260 / 420 / 570 / 732. Long-range (center + inner pair @ 75%): 120 / 247.5 / 285 / 351.
+  // Falloff: 100% <= 144 px -> 90% >= 240 px. Rising center chevron every level (1600->1800->2000->2200).
+  // Total emitted DPS: 260 / 420 / 570 / 732. Long-range (center + inner pair @ 90%): 144 / 297 / 342 / 421.2.
   wpn_spread: {
     id: 'wpn_spread',
     tiers: [
@@ -151,7 +151,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
         ],
       },
     ],
-    falloff: { nearFx: 36_864, farFx: 61_440, farBps: 7_500 },
+    falloff: { nearFx: 36_864, farFx: 61_440, farBps: 9_000 },
     hitCapacitorGauge: 0,
     tags: ['wpn_spread'],
   },

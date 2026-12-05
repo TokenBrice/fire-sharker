@@ -436,6 +436,9 @@ export function verifyReplay(
 ): ReplayVerifyResult {
   const fail = (tick: number, expectedHash: number, actualHash: number): ReplayVerifyResult =>
     ({ ok: false, mismatchTick: tick, expectedHash, actualHash });
+  if (replay.simSchemaVersion !== SIM_SCHEMA_VERSION) {
+    return fail(0, replay.finalStateHash, 0);
+  }
   const world = createWorldFn(replay);
   const ticks = divTrunc(replay.inputs.length, 2);
   const commands = replay.retrofitCommands;
