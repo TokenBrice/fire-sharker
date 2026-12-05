@@ -1,0 +1,318 @@
+/**
+ * Fire Sharker — audio layer shared types.
+ *
+ * The audio layer is a strictly read-only consumer of simulation output. To keep
+ * `src/audio/**` decoupled from in-flight sim schemas, it declares its own
+ * structural `AudioSimEvent` view of the canonical `SimEvent` union: any canonical
+ * event object carrying a matching `type` (plus optional payload fields) is
+ * assignable to it.
+ */
+
+// ---------------------------------------------------------------------------
+// Sim → Audio events
+// ---------------------------------------------------------------------------
+
+/** Canonical `SimEvent['type']` values the audio layer reacts to. */
+export type AudioSimEventType =
+  | 'player_shot_fired'
+  | 'weapon_swapped'
+  | 'avionics_activated'
+  | 'bomb_launched'
+  | 'bomb_detonated'
+  | 'deathbomb_save'
+  | 'shield_shatter'
+  | 'shield_ready'
+  | 'player_death'
+  | 'player_respawn'
+  | 'rescue_beacon_spawned'
+  | 'rescue_beacon_touched'
+  | 'graze'
+  | 'enemy_hit'
+  | 'enemy_destroyed'
+  | 'boss_warning'
+  | 'boss_spawned'
+  | 'boss_hardpoint_destroyed'
+  | 'boss_armor_broken'
+  | 'boss_defeated'
+  | 'pickup_collected'
+  | 'medal_missed'
+  | 'extend_awarded'
+  | 'retrofit_offer_opened'
+  | 'retrofit_selected'
+  | 'sector_cleared';
+
+/** UI cues raised by menus / hangar (not sim events, same routing path). */
+export type UiCueType = 'ui_nav' | 'ui_confirm' | 'ui_cancel' | 'ui_error';
+
+export type AudioEventType = AudioSimEventType | UiCueType;
+
+export type ExplosionSize = 'small' | 'medium' | 'large';
+
+/**
+ * Structural, read-only view of a canonical `SimEvent` (or UI cue).
+ * All payload fields are optional so every canonical union member is assignable.
+ */
+export interface AudioSimEvent {
+  readonly type: AudioEventType;
+  /** Pilot index (0 = P1, 1 = P2). */
+  readonly pilot?: number;
+  /** Weapon id for `player_shot_fired` / `weapon_swapped` (e.g. `wpn_spread`). */
+  readonly weapon?: string;
+  /** `enemy_hit`: true when the hit landed on armor (dull ping) vs exposed core (crunch). */
+  readonly armored?: boolean;
+  /** `enemy_destroyed`: explosion class. */
+  readonly size?: ExplosionSize;
+  /** `pickup_collected`: pickup kind (`power`, `medal`, `bomb`, `shield`, ...). */
+  readonly kind?: string;
+  /** `pickup_collected` (medal): current medal-chain index → climbing bell pitch. */
+  readonly chain?: number;
+  /** Optional stereo hint in `[-1, 1]` (derived from screen x by the caller). */
+  readonly pan?: number;
+}
+
+// ---------------------------------------------------------------------------
+// Synth patches
+// ---------------------------------------------------------------------------
+
+/** The 8 YM2612 operator routing algorithms. */
+export type YmAlgorithm = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+/** YM2612 OP1 self-feedback level (0 = off … 7 = 4π, noise-like). */
+export type FmFeedback = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+/**
+ * One YM2612-style operator. Envelope times are "60 dB fall" times in seconds
+ * (the chip's envelope is linear in dB, i.e. exponential in amplitude).
+ */
+export interface FmOperatorSpec {
+  /** Frequency multiple: 0 = ×0.5, 1..15 = ×n (YM2612 MUL). */
+  readonly mul: number;
+  /** Detune step −3..+3 (YM2612 DT1, a few cents per step). */
+  readonly dt: number;
+  /** Total level attenuation 0..127 in 0.75 dB steps (YM2612 TL). */
+  readonly tl: number;
+  /** Attack time to full level, seconds (0 = instant). */
+  readonly attack: number;
+  /** First decay (D1R) 60 dB fall time, seconds (0 = jump straight to sustain level). */
+  readonly decay: number;
+  /** Sustain level 0..15 in 3 dB steps (YM2612 SL; 15 = −93 dB). */
+  readonly sl: number;
+  /** Second decay (D2R) 60 dB fall time during sustain, seconds (0 = hold). */
+  readonly sustainDecay: number;
+  /** Release (RR) 60 dB fall time, seconds. */
+  readonly release: number;
+}
+
+export interface PitchSweepSpec {
+  /** Initial pitch offset in semitones (positive = drops to the note, negative = rises). */
+  readonly semitones: number;
+  /** Exponential time constant in seconds. */
+  readonly time: number;
+}
+
+export interface VibratoSpec {
+  readonly rate: number;
+  readonly cents: number;
+  /** Delay before vibrato fades in, seconds. */
+  readonly delay: number;
+}
+
+export interface FmPatch {
+  readonly kind: 'fm';
+  readonly name: string;
+  readonly alg: YmAlgorithm;
+  readonly fb: FmFeedback;
+  /** OP1 (feedback op), OP2, OP3, OP4 — routed per `alg`. */
+  readonly ops: readonly [FmOperatorSpec, FmOperatorSpec, FmOperatorSpec, FmOperatorSpec];
+  /** Linear output gain. */
+  readonly gain: number;
+  readonly pitchSweep?: PitchSweepSpec;
+  readonly vibrato?: VibratoSpec;
+}
+
+/** SN76489 PSG generator modes (16-bit Sega LFSR variant for noise). */
+export type PsgMode = 'white' | 'periodic' | 'square';
+
+export interface PsgPatch {
+  readonly kind: 'psg';
+  readonly name: string;
+  readonly mode: PsgMode;
+  /**
+   * Fixed noise clock divider: shift rate = 3_579_545 / (32 × divider) Hz.
+   * Omit to track the played note (periodic noise period = 16 shifts).
+   */
+  readonly divider?: number;
+  readonly attack: number;
+  /** 60 dB decay time, seconds (rendered through the PSG's 16-step 2 dB volume ladder). */
+  readonly decay: number;
+  /** Sustain attenuation 0..15 in 2 dB PSG steps (15 = off). */
+  readonly sustain: number;
+  readonly release: number;
+  readonly gain: number;
+  readonly pitchSweep?: PitchSweepSpec;
+}
+
+export type SynthPatch = FmPatch | PsgPatch;
+
+// ---------------------------------------------------------------------------
+// SFX
+// ---------------------------------------------------------------------------
+
+export type SfxId =
+  | 'shot_shark'
+  | 'shot_spread'
+  | 'shot_flame'
+  | 'shot_beam'
+  | 'weapon_swap'
+  | 'avionics'
+  | 'bomb_launch'
+  | 'bomb_detonate'
+  | 'deathbomb_save'
+  | 'shield_shatter'
+  | 'shield_ready'
+  | 'player_death'
+  | 'player_respawn'
+  | 'beacon_spawn'
+  | 'beacon_touch'
+  | 'graze'
+  | 'hit_armored'
+  | 'hit_core'
+  | 'explode_small'
+  | 'explode_medium'
+  | 'explode_large'
+  | 'boss_warning'
+  | 'boss_spawn'
+  | 'boss_hardpoint'
+  | 'boss_armor_break'
+  | 'boss_defeat_chain'
+  | 'pickup_power'
+  | 'pickup_bomb'
+  | 'pickup_shield'
+  | 'pickup_generic'
+  | 'medal_chain'
+  | 'medal_missed'
+  | 'extend'
+  | 'retrofit_open'
+  | 'retrofit_select'
+  | 'sector_clear'
+  | 'ui_nav'
+  | 'ui_confirm'
+  | 'ui_cancel'
+  | 'ui_error';
+
+export type SfxCategory = 'shot' | 'graze' | 'hit' | 'explosion' | 'alert' | 'pickup' | 'system' | 'ui';
+
+export interface SfxStep {
+  readonly patch: string;
+  /** MIDI note number. */
+  readonly note: number;
+  /** Offset from trigger time, seconds. */
+  readonly at: number;
+  /** Key-on duration, seconds (release tail follows). */
+  readonly dur: number;
+  readonly vel: number;
+  readonly pan: number;
+}
+
+export interface DuckSpec {
+  /** Music attenuation in dB (negative). */
+  readonly db: number;
+  /** Hold time in seconds before recovering. */
+  readonly hold: number;
+}
+
+export interface SfxDef {
+  readonly id: SfxId;
+  /** 0..10; priority 10 voices are never stolen. */
+  readonly priority: number;
+  readonly category: SfxCategory;
+  /** Minimum retrigger interval, seconds (per pilot). */
+  readonly cooldown: number;
+  readonly duck?: DuckSpec;
+  readonly steps: readonly SfxStep[];
+}
+
+// ---------------------------------------------------------------------------
+// Music
+// ---------------------------------------------------------------------------
+
+export type TrackId = 'bgm_sector1' | 'bgm_boss1' | 'bgm_hangar';
+
+export interface DrumHit {
+  readonly patch: string;
+  readonly note: number;
+  readonly vel: number;
+}
+
+export interface TrackChannel {
+  /** Music voice 0..5 (FM) or 6 (PSG). */
+  readonly channel: number;
+  /** Default patch for note tokens. */
+  readonly patch: string;
+  /** Channel velocity scale 0..1. */
+  readonly volume: number;
+  readonly pan: number;
+  /** Drum-token map (e.g. `k`, `s`, `H`) for percussion channels. */
+  readonly drums?: Readonly<Record<string, DrumHit>>;
+}
+
+/**
+ * A section of `bars` bars. Each pattern is a whitespace-separated token list with
+ * exactly `bars × 16` sixteenth-note steps (`|` separators are ignored):
+ * `D4` / `F#4` / `Bb3` note-on (suffix `!` = accent), `-` hold, `.` rest/release,
+ * or a drum token from the channel's `drums` map.
+ */
+export interface TrackSection {
+  readonly name: string;
+  readonly bars: number;
+  readonly patterns: Readonly<Partial<Record<number, string>>>;
+}
+
+export interface TrackData {
+  readonly id: TrackId;
+  readonly title: string;
+  readonly bpm: number;
+  readonly key: string;
+  readonly channels: readonly TrackChannel[];
+  /** Played once. */
+  readonly intro: readonly TrackSection[];
+  /** Looped forever after the intro. */
+  readonly loop: readonly TrackSection[];
+}
+
+// ---------------------------------------------------------------------------
+// Worklet protocol
+// ---------------------------------------------------------------------------
+
+export const FM_PROCESSOR_NAME = 'fire-sharker-fm';
+
+/** `time` is AudioContext time in seconds; `<= currentTime` (e.g. 0) means "now". */
+export type WorkletInMessage =
+  | {
+      readonly type: 'noteOn';
+      readonly time: number;
+      readonly channel: number;
+      readonly patch: string;
+      readonly note: number;
+      readonly velocity: number;
+      readonly pan?: number;
+      /** Optional auto key-off after this many seconds. */
+      readonly duration?: number;
+    }
+  | { readonly type: 'noteOff'; readonly time: number; readonly channel: number }
+  | {
+      readonly type: 'sfxTrigger';
+      readonly time: number;
+      readonly sfx: SfxId;
+      readonly gain: number;
+      /** Transpose in semitones. */
+      readonly pitch: number;
+      readonly pan: number;
+    }
+  | { readonly type: 'setMix'; readonly music: number; readonly sfx: number }
+  | {
+      readonly type: 'allNotesOff';
+      readonly scope: 'music' | 'sfx' | 'all';
+      /** Also drop not-yet-due queued events (prevents burst notes on resume). */
+      readonly clearQueue: boolean;
+    }
+  | { readonly type: 'batch'; readonly messages: readonly WorkletInMessage[] };
