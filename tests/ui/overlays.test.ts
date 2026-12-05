@@ -1,0 +1,319 @@
+// @vitest-environment jsdom
+// Phase 2 committee regressions for the overlays: held-button edge guard on mount, 2P
+// Retrofit source ownership, DownedBeacon auto-confirm, empty-card guard, blocked 2P
+// launches and the mid-combat 2P disconnect warning on Pause.
+import { createElement } from 'react';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CoopInputBannerState, GameActions, HudSnapshot } from '@app/hudStore';
+import { RETROFITS } from '@content/retrofits';
+import type { RetrofitId } from '@content/types';
+import type { PilotStatus } from '@sim/state/world';
+import { isPilotBenched, retrofitBenchedLabel } from '@ui/format';
+import { KEYBOARD_PRIMARY, KEYBOARD_SECONDARY, gamepadSource, heldGamepadNavButtons } from '@ui/nav/useFocusNav';
+import { CoopInputWarning, coopWarningText, isCoopInputBlocked } from '@ui/overlays/CoopInputWarning';
+import { PauseOverlay } from '@ui/overlays/PauseOverlay';
+import { RetrofitPickerOverlay, coopNavBindings } from '@ui/overlays/RetrofitPickerOverlay';
+import { WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
+import { makeHudSnapshot } from './hudFixture';
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+function mockActions(): GameActions {
+  const noop = (): void => undefined;
+  return {
+    startSortie: vi.fn(noop),
+    resumeCheckpoint: vi.fn(noop),
+    discardCheckpoint: vi.fn(noop),
+    openHangar: vi.fn(noop),
+    openTitle: vi.fn(noop),
+    setPaused: vi.fn(noop),
+    restartSortie: vi.fn(noop),
+    abortToHangar: vi.fn(noop),
+    submitRetrofitAction: vi.fn(noop),
+    exportReplayJson: vi.fn(() => null),
+    downloadReplay: vi.fn(noop),
+    toggleFullscreen: vi.fn(noop),
+    unlockAudio: vi.fn(noop),
+    setCoopMode: vi.fn(noop),
+    swapCoopInputSources: vi.fn(noop),
+    updatePilotLoadout: vi.fn(noop),
+    equipModule: vi.fn(noop),
+    craftEvolution: vi.fn(() => false),
+    craftModuleTier: vi.fn(() => false),
+    unlockBlueprintWithFragments: vi.fn(() => false),
+    selectAirframe: vi.fn(noop),
+    updateSettings: vi.fn(noop),
+    playUiCue: vi.fn(noop),
+  };
+}
+
+// ── manual rAF + gamepad stubs ───────────────────────────────────────────────
+let rafQueue: FrameRequestCallback[] = [];
+const pads: (Gamepad | null)[] = [null, null, null, null];
+
+function fakePad(index: number, pressedButtons: readonly number[]): Gamepad {
+  const buttons = Array.from({ length: 16 }, (_, b) => ({ pressed: pressedButtons.includes(b), touched: false, value: pressedButtons.includes(b) ? 1 : 0 }));
+  return { index, id: `pad${index}`, connected: true, buttons, axes: [0, 0, 0, 0], mapping: 'standard', timestamp: 0, hapticActuals: [], vibrationActuator: null } as unknown as Gamepad;
+}
+
+async function frames(n = 1): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    await act(async () => {
+      const q = rafQueue;
+      rafQueue = [];
+      for (const cb of q) cb(performance.now());
+      await Promise.resolve();
+    });
+  }
+}
+
+beforeEach(() => {
+  rafQueue = [];
+  pads.fill(null);
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  });
+  vi.stubGlobal('cancelAnimationFrame', () => undefined);
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+});
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+
+function mount(el: ReturnType<typeof createElement>): HTMLDivElement {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  const r = createRoot(host);
+  root = r;
+  act(() => r.render(el));
+  return host;
+}
+
+afterEach(() => {
+  const r = root;
+  if (r) act(() => r.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+  vi.unstubAllGlobals();
+});
+
+const byId = (c: HTMLElement, id: string): HTMLElement => {
+  const el = c.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  if (!el) throw new Error(`missing ${id}`);
+  return el;
+};
+const click = (c: HTMLElement, id: string): void => act(() => byId(c, id).click());
+
+const RETROFIT_IDS = Object.keys(RETROFITS) as RetrofitId[];
+const VALID_KB_PAD: CoopInputBannerState = { valid: true, reason: 'ok', p1Source: 'keyboard', p2Source: 'gamepad:0' };
+const MISSING_P2: CoopInputBannerState = { valid: false, reason: 'missing_p2_source', p1Source: 'keyboard', p2Source: null };
+
+function coopRetrofit(opts: {
+  readonly coopInputStatus?: CoopInputBannerState;
+  readonly p1Options?: readonly RetrofitId[];
+  readonly p2Status?: PilotStatus;
+}): HudSnapshot {
+  const base = makeHudSnapshot();
+  return makeHudSnapshot({
+    screen: 'combat',
+    mode: 'coop',
+    phase: 'RetrofitOffer',
+    coopInputStatus: opts.coopInputStatus ?? VALID_KB_PAD,
+    pilots: [{ ...base.pilots[0], status: 'Alive' }, { ...base.pilots[1], status: opts.p2Status ?? 'Alive' }],
+    retrofitOffer: {
+      active: true,
+      pickIndex: 1,
+      options: [opts.p1Options ?? RETROFIT_IDS.slice(0, 3), RETROFIT_IDS.slice(3, 6)],
+      confirmed: [false, false],
+      rerollsRemaining: [0, 0],
+      chosen: [null, null],
+    },
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('held-button edge guard (useFocusNav / useDualCursorNav)', () => {
+  it('a pad first seen mid-menu with A already down is a baseline, not a press', async () => {
+    const actions = mockActions();
+    mount(createElement(RetrofitPickerOverlay, { snapshot: coopRetrofit({}), actions }));
+    await frames(1);
+    pads[0] = fakePad(0, [0]); // (re)connects while held
+    await frames(3);
+    expect(actions.submitRetrofitAction).not.toHaveBeenCalled();
+  });
+
+  it('heldGamepadNavButtons reports only nav buttons currently held', () => {
+    expect([...heldGamepadNavButtons(0)]).toEqual([]);
+    pads[0] = fakePad(0, [0, 3, 5]);
+    expect([...heldGamepadNavButtons(0)].sort()).toEqual([0, 5]);
+  });
+
+  it('holding A (Fire) when a Retrofit crate opens never auto-picks option 0; release + press does', async () => {
+    pads[0] = fakePad(0, [0]); // P2 is holding Fire through the crate
+    const actions = mockActions();
+    mount(createElement(RetrofitPickerOverlay, { snapshot: coopRetrofit({}), actions }));
+    await frames(4);
+    expect(actions.submitRetrofitAction).not.toHaveBeenCalled();
+
+    pads[0] = fakePad(0, []); // release
+    await frames(1);
+    pads[0] = fakePad(0, [0]); // fresh press
+    await frames(2);
+    expect(actions.submitRetrofitAction).toHaveBeenCalledTimes(1);
+    expect(actions.submitRetrofitAction).toHaveBeenCalledWith(1, 'pick_0');
+  });
+
+  it('solo picker (useFocusNav) also ignores a button held at mount', async () => {
+    pads[0] = fakePad(0, [0]);
+    const actions = mockActions();
+    const snap = makeHudSnapshot({
+      screen: 'combat',
+      phase: 'RetrofitOffer',
+      retrofitOffer: { active: true, pickIndex: 1, options: [RETROFIT_IDS.slice(0, 3), []], confirmed: [false, false], rerollsRemaining: [0, 0], chosen: [null, null] },
+    });
+    mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions }));
+    await frames(4);
+    expect(actions.submitRetrofitAction).not.toHaveBeenCalled();
+  });
+});
+
+describe('2P Retrofit source ownership', () => {
+  it('derives each pilot’s nav sources from coopInputStatus (P1 never steals P2’s pad)', () => {
+    const kbPad = coopNavBindings({ p1Source: 'keyboard', p2Source: 'gamepad:0' });
+    expect(kbPad.p1.sources).toEqual([KEYBOARD_PRIMARY]);
+    expect(kbPad.p2.sources).toEqual([gamepadSource(0)]);
+    expect(kbPad.p1.sources).not.toContainEqual(gamepadSource(0));
+
+    const twoPads = coopNavBindings({ p1Source: 'gamepad:1', p2Source: 'gamepad:0' });
+    expect(twoPads.p1.sources).toEqual([gamepadSource(1)]);
+    expect(twoPads.p2.sources).toEqual([gamepadSource(0)]);
+    expect(twoPads.p1.hint).toContain('PAD 2');
+    expect(twoPads.p2.hint).toContain('PAD 1');
+
+    // Headless / unassigned P2: secondary keyboard fallback, never a P1-owned device.
+    expect(coopNavBindings({ p1Source: 'keyboard', p2Source: null }).p2.sources).toEqual([KEYBOARD_SECONDARY]);
+    expect(coopNavBindings({ p1Source: 'gamepad:0', p2Source: null }).p2.sources).toEqual([KEYBOARD_PRIMARY]);
+  });
+
+  it('per-column footer hints follow the live sources', () => {
+    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: coopRetrofit({}), actions: mockActions() }));
+    expect(byId(c, 'retrofit-hint-p1').textContent).toContain('ARROWS/WASD · Z/ENTER');
+    expect(byId(c, 'retrofit-hint-p1').textContent).not.toContain('PAD');
+    expect(byId(c, 'retrofit-hint-p2').textContent).toContain('PAD 1 · D-PAD · A');
+    expect(byId(c, 'retrofit-hint-p2').textContent).not.toContain('IJKL');
+  });
+
+  it('P2’s pad (gamepad:0) drives ONLY the P2 cursor', async () => {
+    pads[0] = fakePad(0, []); // P2's pad connected, idle
+    const actions = mockActions();
+    mount(createElement(RetrofitPickerOverlay, { snapshot: coopRetrofit({}), actions }));
+    await frames(1);
+    pads[0] = fakePad(0, [0]);
+    await frames(2);
+    expect(actions.submitRetrofitAction).toHaveBeenCalledTimes(1);
+    expect(actions.submitRetrofitAction).toHaveBeenCalledWith(1, 'pick_0');
+  });
+});
+
+describe('DownedBeacon auto-confirm + empty-card guard', () => {
+  it('format: DownedBeacon / SittingOut / Eliminated are benched with explicit labels', () => {
+    expect(isPilotBenched('DownedBeacon')).toBe(true);
+    expect(isPilotBenched('SittingOut')).toBe(true);
+    expect(isPilotBenched('Eliminated')).toBe(true);
+    expect(isPilotBenched('Alive')).toBe(false);
+    expect(isPilotBenched('PendingDeathbomb')).toBe(false);
+    expect(retrofitBenchedLabel('DownedBeacon')).toBe('AUTO-CONFIRMED (DOWNED)');
+    expect(retrofitBenchedLabel('SittingOut')).toBe('AUTO-CONFIRMED (SITTING OUT)');
+    expect(retrofitBenchedLabel('Eliminated')).toBe('ELIMINATED');
+    expect(retrofitBenchedLabel('Alive')).toBeNull();
+  });
+
+  it('a downed P2 is auto-confirmed (one pick submitted) and badged AUTO-CONFIRMED (DOWNED)', () => {
+    const actions = mockActions();
+    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: coopRetrofit({ p2Status: 'DownedBeacon' }), actions }));
+    expect(byId(c, 'retrofit-status-p2').textContent).toContain('AUTO-CONFIRMED (DOWNED)');
+    expect(byId(c, 'retrofit-status-p1').textContent).toContain('CHOOSING');
+    expect(actions.submitRetrofitAction).toHaveBeenCalledTimes(1);
+    expect(actions.submitRetrofitAction).toHaveBeenCalledWith(1, 'pick_0');
+  });
+
+  it('activating an empty “— NO OFFER —” slot plays ui_error and never sticks in SENDING…', async () => {
+    const actions = mockActions();
+    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: coopRetrofit({ p1Options: RETROFIT_IDS.slice(0, 2) }), actions }));
+    expect(byId(c, 'retrofit-p1-option-2').textContent).toContain('NO OFFER');
+    click(c, 'retrofit-p1-option-2');
+    await act(async () => Promise.resolve());
+    expect(actions.playUiCue).toHaveBeenCalledWith('ui_error');
+    expect(actions.submitRetrofitAction).not.toHaveBeenCalledWith(0, expect.anything());
+    expect(byId(c, 'retrofit-status-p1').textContent).toContain('CHOOSING');
+    expect(byId(c, 'retrofit-status-p1').textContent).not.toContain('SENDING');
+  });
+});
+
+describe('blocked 2P launches + Pause disconnect warning', () => {
+  it('missing-P2 copy no longer suggests a shared keyboard', () => {
+    const text = coopWarningText(MISSING_P2);
+    expect(text).toBe('2P INPUT MISSING: CONNECT A GAMEPAD FOR PLAYER 2 (KEYBOARD + GAMEPAD OR 2 GAMEPADS).');
+    expect(text).not.toContain('SECONDARY KEYBOARD');
+    expect(isCoopInputBlocked('coop', MISSING_P2)).toBe(true);
+    expect(isCoopInputBlocked('solo', MISSING_P2)).toBe(false);
+    expect(isCoopInputBlocked('coop', VALID_KB_PAD)).toBe(false);
+  });
+
+  it('title: invalid 2P disables all 3 starter-weapon LAUNCH buttons', () => {
+    const actions = mockActions();
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ mode: 'coop', coopInputStatus: MISSING_P2 }), actions }));
+    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam']) {
+      const btn = byId(c, `weapon-${id}`);
+      expect(btn.getAttribute('aria-disabled')).toBe('true');
+      expect(btn.textContent).toContain('NEED 2P INPUT');
+      click(c, `weapon-${id}`);
+    }
+    expect(actions.startSortie).not.toHaveBeenCalled();
+    expect(byId(c, 'coop-warning')).toBeTruthy();
+  });
+
+  it('title: valid 2P (keyboard + gamepad) launches normally', () => {
+    const actions = mockActions();
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ mode: 'coop', coopInputStatus: VALID_KB_PAD }), actions }));
+    expect(byId(c, 'weapon-wpn_spread').getAttribute('aria-disabled')).toBeNull();
+    click(c, 'weapon-wpn_spread');
+    expect(actions.startSortie).toHaveBeenCalledWith({ mode: 'coop', p1PrimaryWeapon: 'wpn_spread' });
+  });
+
+  it('pause: mid-combat 2P disconnect shows the warning and locks RESUME (RESTART / ABORT still work)', () => {
+    const actions = mockActions();
+    const snap = makeHudSnapshot({ screen: 'combat', paused: true, mode: 'coop', coopInputStatus: MISSING_P2 });
+    const c = mount(createElement(PauseOverlay, { snapshot: snap, actions }));
+    expect(byId(c, 'pause-overlay').querySelector('[data-testid="coop-warning"]')).not.toBeNull();
+    const resume = byId(c, 'pause-resume');
+    expect(resume.getAttribute('aria-disabled')).toBe('true');
+    click(c, 'pause-resume');
+    expect(actions.setPaused).not.toHaveBeenCalled();
+    expect(byId(c, 'pause-restart').getAttribute('aria-disabled')).toBeNull();
+    click(c, 'pause-abort');
+    click(c, 'pause-confirm-yes');
+    expect(actions.abortToHangar).toHaveBeenCalledTimes(1);
+  });
+
+  it('pause: valid 2P / solo resume normally and show no warning', () => {
+    const actions = mockActions();
+    const snap = makeHudSnapshot({ screen: 'combat', paused: true, mode: 'coop', coopInputStatus: VALID_KB_PAD });
+    const c = mount(createElement(PauseOverlay, { snapshot: snap, actions }));
+    expect(c.querySelector('[data-testid="coop-warning"]')).toBeNull();
+    click(c, 'pause-resume');
+    expect(actions.setPaused).toHaveBeenCalledWith(false);
+  });
+
+  it('CoopInputWarning renders nothing for a valid status', () => {
+    const c = mount(createElement(CoopInputWarning, { status: VALID_KB_PAD }));
+    expect(c.querySelector('[data-testid="coop-warning"]')).toBeNull();
+  });
+});

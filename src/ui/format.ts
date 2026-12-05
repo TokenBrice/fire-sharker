@@ -137,9 +137,23 @@ export function pilotStatusLabel(status: PilotStatus): { readonly label: string;
   }
 }
 
-/** Pilots that cannot act during a Retrofit draft (auto-confirmed). */
+/** Pilots that cannot act during a Retrofit draft (auto-confirmed): downed, sitting out or eliminated. */
 export function isPilotBenched(status: PilotStatus): boolean {
-  return status === 'SittingOut' || status === 'Eliminated';
+  return status === 'DownedBeacon' || status === 'SittingOut' || status === 'Eliminated';
+}
+
+/** Retrofit column badge for a benched pilot (`null` when the pilot drafts normally). */
+export function retrofitBenchedLabel(status: PilotStatus): string | null {
+  switch (status) {
+    case 'DownedBeacon':
+      return 'AUTO-CONFIRMED (DOWNED)';
+    case 'SittingOut':
+      return 'AUTO-CONFIRMED (SITTING OUT)';
+    case 'Eliminated':
+      return 'ELIMINATED';
+    default:
+      return null;
+  }
 }
 
 export type BossOutcome = 'FULL DISMANTLE!' | 'DEFEATED' | 'RETREATED' | 'NOT ENGAGED';

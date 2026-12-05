@@ -67,10 +67,21 @@ export function moduleTierCraftState(save: SaveLike, id: ModuleId, tier: ModuleT
   return 'craftable';
 }
 
-export type BlueprintState = 'unlocked' | 'exchangeable' | 'collecting';
+export type BlueprintState = 'unlocked' | 'exchangeable' | 'collecting' | 'preview';
 
+/** Whether a blueprint's target can actually be crafted in this (v0.1b) build. */
+export function isBlueprintTargetPlayable(id: BlueprintId): boolean {
+  const target = BLUEPRINTS[id].target;
+  return target.kind === 'module' ? V01B_PLAYABLE_MODULES.has(target.moduleId) : V01B_PLAYABLE_EVOLUTIONS.has(target.evolutionId);
+}
+
+/**
+ * Unlocked blueprints stay `unlocked`; otherwise a blueprint whose target is not playable
+ * in v0.1b is a `preview` (never `exchangeable`), so Fragments can't be burned on it.
+ */
 export function blueprintState(save: SaveLike, id: BlueprintId): BlueprintState {
   if (save.unlockedBlueprints.includes(id)) return 'unlocked';
+  if (!isBlueprintTargetPlayable(id)) return 'preview';
   return save.blueprintFragments >= FRAGMENT_EXCHANGE_COST ? 'exchangeable' : 'collecting';
 }
 

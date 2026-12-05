@@ -43,6 +43,7 @@ import {
   interpEnemyY,
   interpScrollPx,
   playerFireGroupAlpha,
+  compositedPlayerFireOpacity,
   terrainTileAt,
   turretBarrelRotation,
   wrapAngle,
@@ -140,17 +141,33 @@ describe('v01a 9-layer order & group-composited L4 alpha', () => {
     const r = new PixiRenderer({ baked, latencyMarker: false });
     expect(r.getLayerNames()).toEqual(EXPECTED);
     expect(r.ready).toBe(false);
-    // L4 holds ONLY the two per-pilot composites (never raw shot sprites).
-    expect(r.getLayer('L4_PlayerFire').children.map((c) => c.label)).toEqual(['p1FireComposite', 'p2FireComposite']);
+    // L4 holds ONLY the single shared P1+P2 composite (never raw shot sprites).
+    expect(r.getLayer('L4_PlayerFire').children.map((c) => c.label)).toEqual(['playerFireComposite']);
     r.dispose();
     r.dispose(); // idempotent
   });
 
-  it('group alpha: 0.70 solo, symmetric 0.40 / 0.40 in local 2P', () => {
+  it('group alpha: 0.70 solo, single shared 0.40 composite in local 2P', () => {
     expect(PLAYER_FIRE_GROUP_ALPHA.solo).toBe(0.7);
     expect(PLAYER_FIRE_GROUP_ALPHA.coop2p).toBe(0.4);
-    expect(playerFireGroupAlpha('solo')).toEqual({ p1: 0.7, p2: 0 });
-    expect(playerFireGroupAlpha('coop')).toEqual({ p1: 0.4, p2: 0.4 });
+    expect(playerFireGroupAlpha('solo')).toBe(0.7);
+    expect(playerFireGroupAlpha('coop')).toBe(0.4);
+  });
+
+  it('overlapping P1 + P2 plumes composite in ONE 40% pass (never 64%)', () => {
+    const twoLayerStack = 1 - (1 - 0.4) * (1 - 0.4); // legacy per-pilot RTs → 0.64
+    expect(twoLayerStack).toBeCloseTo(0.64, 5);
+    for (const n of [1, 2, 3, 8]) {
+      const o = compositedPlayerFireOpacity('coop', n);
+      expect(o).toBeLessThanOrEqual(0.4);
+      expect(o).toBe(0.4);
+      expect(compositedPlayerFireOpacity('solo', n)).toBe(0.7);
+    }
+    expect(compositedPlayerFireOpacity('coop', 0)).toBe(0);
+    // Exactly one composite sprite on L4, so there is no second layer to stack.
+    const r = new PixiRenderer({ baked, latencyMarker: false });
+    expect(r.getLayer('L4_PlayerFire').children).toHaveLength(1);
+    r.dispose();
   });
 
   it('accessibility filters never touch L6 enemy bullets, L7 hitboxes or L8 HUD', () => {

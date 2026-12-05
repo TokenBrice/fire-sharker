@@ -8,14 +8,24 @@
 // The sim snapshot is the source of truth: a pick is submitted exactly once per offer, and
 // a locally cancelled-but-already-submitted pick is re-locked from `offer.confirmed`.
 import { useEffect, useRef } from 'react';
-import type { GameActions, HudSnapshot, RetrofitOfferHudSnapshot } from '@app/hudStore';
+import type { CoopInputBannerState, GameActions, HudSnapshot, RetrofitOfferHudSnapshot } from '@app/hudStore';
 import type { RetrofitCommandAction } from '@content/saveTypes';
 import type { RetrofitId } from '@content/types';
 import { RETROFITS } from '@content/retrofits';
 import { STRINGS_EN } from '@content/strings.en';
-import { useDualCursorNav, useFocusNav, type DualCursorState, type PlayerSlot } from '../nav/useFocusNav';
+import {
+  KEYBOARD_PRIMARY,
+  KEYBOARD_SECONDARY,
+  gamepadSource,
+  useDualCursorNav,
+  useFocusNav,
+  type DualCursorState,
+  type NavInputSource,
+  type PlayerSlot,
+} from '../nav/useFocusNav';
 import { Badge, NavButton, cx, useClickOnConfirm } from '../kit';
-import { isPilotBenched } from '../format';
+import { isPilotBenched, retrofitBenchedLabel } from '../format';
+import type { PilotStatus } from '@sim/state/world';
 
 export interface RetrofitPickerOverlayProps {
   readonly snapshot: HudSnapshot;
@@ -152,6 +162,48 @@ function SoloPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
 
 const PILOT_OF: Readonly<Record<PlayerSlot, 0 | 1>> = { p1: 0, p2: 1 };
 
+export interface CoopNavBinding {
+  readonly sources: readonly NavInputSource[];
+  readonly hint: string;
+}
+
+function gamepadIndexOf(source: string): number | null {
+  if (!source.startsWith('gamepad:')) return null;
+  const n = Number(source.slice('gamepad:'.length));
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+function bindingFor(source: NavInputSource): CoopNavBinding {
+  if (source.kind === 'gamepad') return { sources: [source], hint: `PAD ${source.index + 1} · D-PAD · A PICK · B BACK` };
+  return source.layout === 'primary'
+    ? { sources: [source], hint: 'ARROWS/WASD · Z/ENTER PICK · X BACK' }
+    : { sources: [source], hint: 'IJKL · N PICK · M BACK' };
+}
+
+const toNavSource = (source: string): NavInputSource => {
+  const pad = gamepadIndexOf(source);
+  return pad === null ? KEYBOARD_PRIMARY : gamepadSource(pad);
+};
+
+/**
+ * Per-pilot nav sources + footer hints, derived from the live 2P input assignment so each
+ * pilot's cursor only listens to the device that pilot actually flies with (P1 never gets
+ * `gamepad:0` when that pad belongs to P2). A missing P2 source (headless / not yet
+ * assigned) falls back to the secondary keyboard layout, or the primary layout when P1 is
+ * on a gamepad — never to a device already owned by P1.
+ */
+export function coopNavBindings(status: Pick<CoopInputBannerState, 'p1Source' | 'p2Source'>): Record<PlayerSlot, CoopNavBinding> {
+  const p1 = toNavSource(status.p1Source);
+  const p2 = status.p2Source !== null ? toNavSource(status.p2Source) : p1.kind === 'keyboard' ? KEYBOARD_SECONDARY : KEYBOARD_PRIMARY;
+  return { p1: bindingFor(p1), p2: bindingFor(p2) };
+}
+
+/** First offered card index for `pilot`, or `null` when the pilot has no offer at all. */
+function firstOfferedIndex(options: readonly (RetrofitId | undefined)[]): number | null {
+  for (let i = 0; i < CARD_COUNT; i++) if (options[i] !== undefined) return i;
+  return null;
+}
+
 function CoopPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
   const offer = s.retrofitOffer;
   const benched: Readonly<Record<PlayerSlot, boolean>> = {
@@ -159,10 +211,14 @@ function CoopPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
     p2: isPilotBenched(s.pilots[1].status),
   };
 
+  const bindings = coopNavBindings(s.coopInputStatus);
+
   const dual = useDualCursorNav({
     itemCount: CARD_COUNT + 1,
     wrap: true,
     exclusive: false, // each pilot drafts from their own column
+    p1Sources: bindings.p1.sources,
+    p2Sources: bindings.p2.sources,
     p1SittingOut: benched.p1,
     p2SittingOut: benched.p2,
     rerollKey: offer.pickIndex,
@@ -180,8 +236,11 @@ function CoopPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
         // Downed / benched pilot: lock a card on their behalf unless the sim already did.
         const key = `${offer.pickIndex}:auto`;
         if (offer.confirmed[pilot] || sent.current[slot] === key) continue;
+        // Never auto-pick an empty "NO OFFER" slot: fall back to the first real card.
+        const auto = offer.options[pilot][c.choice] !== undefined ? c.choice : firstOfferedIndex(offer.options[pilot]);
+        if (auto === null) continue;
         sent.current[slot] = key;
-        actions.submitRetrofitAction(pilot, PICKS[c.choice] ?? 'pick_0');
+        actions.submitRetrofitAction(pilot, PICKS[auto] ?? 'pick_0');
         continue;
       }
       if (c.choice === REROLL_ROW) {
@@ -195,6 +254,12 @@ function CoopPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
         continue;
       }
       if (offer.confirmed[pilot]) continue; // sim already locked (or auto-confirmed) this pilot
+      if (offer.options[pilot][c.choice] === undefined) {
+        // Empty "— NO OFFER —" slot: refuse instead of hanging in SENDING….
+        actions.playUiCue('ui_error');
+        dispatch({ type: 'cancel', player: slot });
+        continue;
+      }
       const key = `${offer.pickIndex}:${c.choice}`;
       if (sent.current[slot] === key) continue;
       sent.current[slot] = key;
@@ -229,8 +294,8 @@ function CoopPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
       <div className="fs-modal-card is-wide">
         <PickerHeader offer={offer} />
         <div className="fs-rf-cols-head" aria-hidden="true">
-          <ColumnHead slot="p1" state={state} offer={offer} benched={benched.p1} />
-          <ColumnHead slot="p2" state={state} offer={offer} benched={benched.p2} />
+          <ColumnHead slot="p1" state={state} offer={offer} status={s.pilots[0].status} />
+          <ColumnHead slot="p2" state={state} offer={offer} status={s.pilots[1].status} />
         </div>
         <div className="fs-rf-dual" {...dual.getContainerProps()} aria-label="Retrofit draft: Player 1 and Player 2" data-testid="retrofit-dual">
           {[0, 1, 2, REROLL_ROW].map((row) => {
@@ -276,11 +341,11 @@ function CoopPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
           })}
         </div>
         <footer className="fs-rf-foot fs-dim">
-          <span>
-            <Badge tone="p1">1P</Badge> ARROWS/WASD · Z/ENTER PICK · X BACK · PAD 1
+          <span data-testid="retrofit-hint-p1">
+            <Badge tone="p1">1P</Badge> {bindings.p1.hint}
           </span>
-          <span>
-            <Badge tone="p2">2P</Badge> IJKL · N PICK · M BACK · PAD 2
+          <span data-testid="retrofit-hint-p2">
+            <Badge tone="p2">2P</Badge> {bindings.p2.hint}
           </span>
         </footer>
       </div>
@@ -294,15 +359,16 @@ function ColumnHead(p: {
   readonly slot: PlayerSlot;
   readonly state: DualCursorState;
   readonly offer: RetrofitOfferHudSnapshot;
-  readonly benched: boolean;
+  readonly status: PilotStatus;
 }) {
   const pilot = PILOT_OF[p.slot];
   const locked = p.offer.confirmed[pilot];
+  const benchedLabel = retrofitBenchedLabel(p.status);
   return (
     <div className={cx('fs-rf-col-head', `is-${p.slot}`)} data-testid={`retrofit-status-${p.slot}`}>
       <span className="fs-pilot-tag">{p.slot === 'p1' ? '1P' : '2P'}</span>
-      {p.benched ? (
-        <Badge tone="off">AUTO-CONFIRMED (DOWNED)</Badge>
+      {benchedLabel !== null ? (
+        <Badge tone="off">{benchedLabel}</Badge>
       ) : locked ? (
         <Badge tone="emerald">CONFIRMED</Badge>
       ) : p.state[p.slot].confirmed ? (

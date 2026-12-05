@@ -10,7 +10,7 @@ import { useFocusNav } from '../nav/useFocusNav';
 import { Badge, NavButton, cx, useClickOnConfirm } from '../kit';
 import { WEAPON_HUE, WEAPON_ORDER, WEAPON_SHORT } from '../format';
 import { BezelBadges } from '../hud/BezelBadges';
-import { CoopInputWarning } from './CoopInputWarning';
+import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
 
 export interface WeaponSelectOverlayProps {
   readonly snapshot: HudSnapshot;
@@ -25,6 +25,8 @@ const WEAPON_TAGLINE: Readonly<Record<WeaponId, string>> = {
 
 export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverlayProps) {
   const coop = s.mode === 'coop';
+  // Never launch into a broken 2P state: both pilots need distinct input sources first.
+  const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
   const hasCheckpoint = s.hasResumableCheckpoint;
   const { containerRef, onConfirm } = useClickOnConfirm();
 
@@ -43,6 +45,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
   });
 
   const launch = (weaponId: WeaponId): void => {
+    if (coopBlocked) return;
     actions.playUiCue('ui_confirm');
     actions.startSortie({ mode: s.mode, p1PrimaryWeapon: weaponId });
   };
@@ -67,16 +70,17 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
             {WEAPON_ORDER.map((id, i) => (
               <NavButton
                 key={id}
-                nav={nav.getItemProps(i)}
+                nav={nav.getItemProps(i, { disabled: coopBlocked })}
+                disabled={coopBlocked}
                 onActivate={() => launch(id)}
-                className={cx('fs-weapon-card', `hue-${WEAPON_HUE[id]}`)}
+                className={cx('fs-weapon-card', `hue-${WEAPON_HUE[id]}`, coopBlocked && 'is-disabled')}
                 testId={`weapon-${id}`}
-                ariaLabel={`Launch with ${STRINGS_EN.weapons[id].name}`}
+                ariaLabel={coopBlocked ? `${STRINGS_EN.weapons[id].name}: launch blocked, need 2P input` : `Launch with ${STRINGS_EN.weapons[id].name}`}
               >
                 <span className="fs-weapon-card-glyph" aria-hidden="true" data-weapon={id} />
                 <span className="fs-weapon-card-name">{WEAPON_SHORT[id]}</span>
                 <span className="fs-weapon-card-sub">{WEAPON_TAGLINE[id]}</span>
-                <span className="fs-weapon-card-cta">▶ LAUNCH</span>
+                <span className="fs-weapon-card-cta">{coopBlocked ? '⚠ NEED 2P INPUT' : '▶ LAUNCH'}</span>
               </NavButton>
             ))}
           </div>

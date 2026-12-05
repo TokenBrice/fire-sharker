@@ -5,9 +5,9 @@
  * - 270×360 logical backbuffer at `resolution: 1`; the canvas is CSS-scaled by an exact
  *   integer `k` computed from `devicePixelContentBoxSize`, with a device-pixel origin snap,
  *   so every logical pixel is an exact `k×k` block of physical pixels.
- * - `L4_PlayerFire` is group-composited per pilot: all of a pilot's shots render at alpha
- *   1.0 into an offscreen `RenderTexture`, which is then displayed ONCE at the group alpha
- *   (0.70 solo, 0.40/0.40 local 2P). Overlapping plumes never stack opacity.
+ * - `L4_PlayerFire` is group-composited as ONE shared layer: every pilot's shots render at
+ *   alpha 1.0 into a single offscreen `RenderTexture`, which is then displayed ONCE at the
+ *   group alpha (0.70 solo, 0.40 local 2P). Overlapping P1 + P2 plumes never stack opacity.
  * - Accessibility colour matrices apply to `FILTERED_LAYERS` only; `L6_EnemyBullets` and
  *   `L7_PlayerHitboxes` are never filtered or dimmed.
  * - All cosmetic randomness lives in `VfxSystem` (isolated `vfxRng`).
@@ -58,11 +58,24 @@ import {
 export const TERRAIN_GRID_COLS = PLAYFIELD_W / TILE_SIZE; // 9
 export const TERRAIN_GRID_ROWS = PLAYFIELD_H / TILE_SIZE + 1; // 13
 
-/** Group alpha for a pilot's composited fire layer. */
-export function playerFireGroupAlpha(mode: WorldState['mode']): { readonly p1: number; readonly p2: number } {
-  return mode === 'coop'
-    ? { p1: PLAYER_FIRE_GROUP_ALPHA.coop2p, p2: PLAYER_FIRE_GROUP_ALPHA.coop2p }
-    : { p1: PLAYER_FIRE_GROUP_ALPHA.solo, p2: 0 };
+/**
+ * Group alpha of the SINGLE shared player-fire composite. Both pilots' shots are
+ * drawn at 1.0 into one offscreen RenderTexture, which is composited onto
+ * L4_PlayerFire exactly once at this alpha (0.40 in local 2P, 0.70 solo).
+ */
+export function playerFireGroupAlpha(mode: WorldState['mode']): number {
+  return mode === 'coop' ? PLAYER_FIRE_GROUP_ALPHA.coop2p : PLAYER_FIRE_GROUP_ALPHA.solo;
+}
+
+/**
+ * Final on-screen opacity of player fire at a pixel covered by `overlappingShots`
+ * opaque shot sprites (any mix of P1 / P2). Because every shot lands in the same
+ * RenderTexture at full alpha, the RT pixel saturates at 1.0 and the one group
+ * composite caps the result at `playerFireGroupAlpha(mode)` — overlapping P1+P2
+ * plumes in 2P stay at 40%, never the 64% of two stacked 40% layers.
+ */
+export function compositedPlayerFireOpacity(mode: WorldState['mode'], overlappingShots: number): number {
+  return overlappingShots > 0 ? playerFireGroupAlpha(mode) : 0;
 }
 
 function hash2(a: number, b: number): number {
@@ -384,14 +397,12 @@ export class PixiRenderer {
   private readonly airFlashPool: SpritePool;
   private readonly playerPool: SpritePool;
   // L4 (group-composited)
-  private readonly p1FireContainer = new Container({ label: 'p1Fire' });
-  private readonly p2FireContainer = new Container({ label: 'p2Fire' });
-  private readonly p1ShotPool: SpritePool;
-  private readonly p2ShotPool: SpritePool;
-  private p1FireRT: RenderTexture | null = null;
-  private p2FireRT: RenderTexture | null = null;
-  private readonly p1FireSprite = new Sprite(Texture.EMPTY);
-  private readonly p2FireSprite = new Sprite(Texture.EMPTY);
+  // Both pilots share ONE offscreen container / RT / composite sprite so overlapping
+  // P1 + P2 plumes are composited in a single pass (≤ 40% in 2P, never 64%).
+  private readonly playerFireContainer = new Container({ label: 'playerFire' });
+  private readonly playerShotPool: SpritePool;
+  private playerFireRT: RenderTexture | null = null;
+  private readonly playerFireSprite = new Sprite(Texture.EMPTY);
   // L5
   private readonly flakGraphics = new Graphics({ label: 'L5_flak' });
   private readonly fxPool: SpritePool;
@@ -453,13 +464,10 @@ export class PixiRenderer {
     this.airFlashPool = sub('L3_AirUnits', 'airFlash');
     this.playerPool = sub('L3_AirUnits', 'players');
 
-    this.p1ShotPool = new SpritePool(this.p1FireContainer);
-    this.p2ShotPool = new SpritePool(this.p2FireContainer);
-    this.p1FireSprite.label = 'p1FireComposite';
-    this.p2FireSprite.label = 'p2FireComposite';
-    this.p1FireSprite.roundPixels = true;
-    this.p2FireSprite.roundPixels = true;
-    layers.L4_PlayerFire.addChild(this.p1FireSprite, this.p2FireSprite);
+    this.playerShotPool = new SpritePool(this.playerFireContainer);
+    this.playerFireSprite.label = 'playerFireComposite';
+    this.playerFireSprite.roundPixels = true;
+    layers.L4_PlayerFire.addChild(this.playerFireSprite);
 
     // Thermal flak ring: shaken with the boss (L0..L7 share the shake offset), drawn
     // under explosions/pickups and well under L6 enemy bullets / L7 hitboxes.
@@ -539,10 +547,8 @@ export class PixiRenderer {
     this.atlas = createPixiAtlas(this.baked);
 
     const rtOptions = { width: PLAYFIELD_W, height: PLAYFIELD_H, resolution: 1, scaleMode: 'nearest', antialias: false } as const;
-    this.p1FireRT = RenderTexture.create({ ...rtOptions, label: 'p1FireRT' });
-    this.p2FireRT = RenderTexture.create({ ...rtOptions, label: 'p2FireRT' });
-    this.p1FireSprite.texture = this.p1FireRT;
-    this.p2FireSprite.texture = this.p2FireRT;
+    this.playerFireRT = RenderTexture.create({ ...rtOptions, label: 'playerFireRT' });
+    this.playerFireSprite.texture = this.playerFireRT;
 
     app.stage.addChild(this.root);
     this.a11y.attach(this.layers);
@@ -944,31 +950,23 @@ export class PixiRenderer {
   private drawPlayerFire(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas, app: Application): void {
     const samples = samplePlayerShots(world.pools.playerShots, alpha, this.shotSamples);
     this.coverageDirty = true;
-    const p1 = this.p1ShotPool;
-    const p2 = this.p2ShotPool;
-    p1.begin();
-    p2.begin();
+    const pool = this.playerShotPool;
+    pool.begin();
     for (const sample of samples) {
       const e = atlas.entry(sample.spriteId);
       const r = shotScreenRect(sample, e.width, e.height, e.anchorX, e.anchorY);
-      const s = (sample.pilot === 0 ? p1 : p2).next(e.texture);
+      const s = pool.next(e.texture);
       s.anchor.set(0, 0);
       s.position.set(r.left, r.top);
       s.scale.set(r.width / e.width, r.height / e.height);
     }
-    p1.end();
-    p2.end();
+    pool.end();
 
-    const groupAlpha = playerFireGroupAlpha(world.mode);
-    if (this.p1FireRT) {
-      app.renderer.render({ container: this.p1FireContainer, target: this.p1FireRT, clear: true, clearColor: TRANSPARENT_CLEAR });
+    // P1 + P2 shots live in the same 1.0-alpha RT; one composite at the group alpha.
+    if (this.playerFireRT) {
+      app.renderer.render({ container: this.playerFireContainer, target: this.playerFireRT, clear: true, clearColor: TRANSPARENT_CLEAR });
     }
-    if (this.p2FireRT && groupAlpha.p2 > 0) {
-      app.renderer.render({ container: this.p2FireContainer, target: this.p2FireRT, clear: true, clearColor: TRANSPARENT_CLEAR });
-    }
-    this.p1FireSprite.alpha = groupAlpha.p1;
-    this.p2FireSprite.alpha = groupAlpha.p2;
-    this.p2FireSprite.visible = groupAlpha.p2 > 0;
+    this.playerFireSprite.alpha = playerFireGroupAlpha(world.mode);
 
     if (this.coverageOverlay) this.getLastCoverageStats();
   }
@@ -1141,15 +1139,11 @@ export class PixiRenderer {
     if (app) {
       app.stage.removeChild(this.root);
     }
-    this.p1FireSprite.texture = Texture.EMPTY;
-    this.p2FireSprite.texture = Texture.EMPTY;
-    this.p1FireRT?.destroy(true);
-    this.p2FireRT?.destroy(true);
-    this.p1FireRT = null;
-    this.p2FireRT = null;
+    this.playerFireSprite.texture = Texture.EMPTY;
+    this.playerFireRT?.destroy(true);
+    this.playerFireRT = null;
     this.root.destroy({ children: true });
-    this.p1FireContainer.destroy({ children: true });
-    this.p2FireContainer.destroy({ children: true });
+    this.playerFireContainer.destroy({ children: true });
     for (const t of this.flashTextures.values()) t.destroy(true);
     this.flashTextures.clear();
     for (const t of this.textTextures.values()) t.destroy(true);

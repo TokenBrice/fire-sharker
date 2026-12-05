@@ -61,6 +61,11 @@ export function BlueprintPanel({ save, actions, nav, goToTab }: HangarPanelProps
             >
               <header className="fs-card-head">
                 <Badge tone={def.techTier === 1 ? 'emerald' : 'off'}>TECH TIER {def.techTier}</Badge>
+                {state === 'preview' && (
+                  <Badge tone="off" testId={`blueprint-preview-${id}`}>
+                    PREVIEW · POST-v0.1
+                  </Badge>
+                )}
                 <span className="fs-dim">{target.kind === 'module' ? `MODULE · ${MODULE_TIER_SHORT[target.tier]}` : 'EVOLUTION'}</span>
               </header>
               {highlight !== undefined && (
@@ -92,9 +97,12 @@ export function BlueprintPanel({ save, actions, nav, goToTab }: HangarPanelProps
                       disabled={state !== 'exchangeable'}
                       className={state === 'exchangeable' ? 'fs-btn-primary' : ''}
                       testId={`unlock-${id}`}
-                      onActivate={() => craftWithCue(actions, () => actions.unlockBlueprintWithFragments(id))}
+                      {...(state === 'preview' ? { ariaLabel: `${STRINGS_EN.blueprints[id].name}: preview, not craftable in v0.1` } : {})}
+                      onActivate={() => {
+                        if (state === 'exchangeable') craftWithCue(actions, () => actions.unlockBlueprintWithFragments(id));
+                      }}
                     >
-                      ◆ {FRAGMENT_EXCHANGE_COST} FRAGMENTS → UNLOCK
+                      {state === 'preview' ? '◇ PREVIEW · NOT EXCHANGEABLE' : `◆ ${FRAGMENT_EXCHANGE_COST} FRAGMENTS → UNLOCK`}
                     </NavButton>
                   </>
                 )}

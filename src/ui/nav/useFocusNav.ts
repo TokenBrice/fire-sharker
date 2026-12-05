@@ -441,6 +441,19 @@ function readGamepad(index: number): { dir: NavDir | null; pressed: (b: number) 
 }
 
 /**
+ * Buttons (from `GAMEPAD_BUTTON_INTENTS`) currently held on gamepad `index`. Used to seed
+ * the edge detector so a button already held when a menu opens (e.g. Fire/A held through
+ * a Retrofit crate) never registers as a fresh press — it must be released first.
+ */
+export function heldGamepadNavButtons(index: number): Set<number> {
+  const held = new Set<number>();
+  const pad = readGamepad(index);
+  if (!pad) return held;
+  for (const [btn] of GAMEPAD_BUTTON_INTENTS) if (pad.pressed(btn)) held.add(btn);
+  return held;
+}
+
+/**
  * Subscribe `bindings` (each a list of sources → an owner tag) to keyboard + gamepad input.
  * `onIntent(owner, intent)` fires for edge-triggered buttons and auto-repeated directions.
  */
@@ -460,7 +473,13 @@ function useNavInput<O extends string>(
 
     const heldKeys = new Map<string, NavDir[]>(); // per keyboard layout: press-order stack
     const repeat = new Map<string, RepeatState>();
+    // Seed from the buttons held right now (mount / enabled false→true): only a release
+    // followed by a new press counts as an edge. A pad first seen later (connect or
+    // reconnect) is seeded the same way in `frame` before any edge is evaluated.
     const padPrev = new Map<string, Set<number>>();
+    for (const key of owners.keys()) {
+      if (key.startsWith('gp:') && readGamepad(Number(key.slice(3)))) padPrev.set(key, heldGamepadNavButtons(Number(key.slice(3))));
+    }
     const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
     const pumpDir = (key: string, held: NavDir | null, t: number): void => {
@@ -520,12 +539,13 @@ function useNavInput<O extends string>(
           continue;
         }
         pumpDir(key, pad.dir, t);
-        const prev = padPrev.get(key) ?? new Set<number>();
+        const prev = padPrev.get(key);
         const cur = new Set<number>();
         for (const [btn, intent] of GAMEPAD_BUTTON_INTENTS) {
           if (!pad.pressed(btn)) continue;
           cur.add(btn);
-          if (!prev.has(btn)) onIntentRef.current(owner, intent);
+          // `prev === undefined` → first sighting of this pad: baseline only, no edges.
+          if (prev && !prev.has(btn)) onIntentRef.current(owner, intent);
         }
         padPrev.set(key, cur);
       }
