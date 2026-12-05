@@ -1,7 +1,7 @@
-// Fire Sharker v0.1 — declarative boss content tables.
+// Fire Sharker v0.2 — declarative boss content tables.
 //
-// Sector 1 Colossus HP reconciliation: Core 400_000 SubHp (4,000 HP) + 4 turrets
-// x 90_000 SubHp (900 HP) = 760_000 SubHp = 7,600 HP solo; 1.8x in co-op = 13,680 HP.
+// Sector 1 Colossus HP reconciliation: Core 560_000 SubHp (5,600 HP) + 4 turrets
+// x 130_000 SubHp (1,300 HP) = 1_080_000 SubHp = 10,800 HP solo; 1.8x in co-op = 19,440 HP.
 import {
   BOMB_BOSS_DAMAGE_CAP_SUB,
   BOSS_CORE_ARMOR_MULT_BPS,
@@ -16,7 +16,7 @@ import type { BossDef, BossId } from './types';
 export const BOSSES: Readonly<Record<BossId, BossDef>> = {
   boss_s1_colossus: {
     id: 'boss_s1_colossus',
-    maxHpSub: 400_000,
+    maxHpSub: 560_000,
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: SECTOR1_BOSS_TIMEOUT_TICKS,
@@ -26,7 +26,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     contactDamageSub: 300,
     parts: [
       {
-        id: 'boss_s1_colossus_turret_fl', role: 'turret', maxHpSub: 90_000, armorBps: 0,
+        id: 'boss_s1_colossus_turret_fl', role: 'turret', maxHpSub: 130_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: -6_144, offsetYFx: 3_584, contactDamageSub: 200,
         salvageReward: 35, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
@@ -36,7 +36,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s1_colossus_turret_fr', role: 'turret', maxHpSub: 90_000, armorBps: 0,
+        id: 'boss_s1_colossus_turret_fr', role: 'turret', maxHpSub: 130_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: 5_888, offsetYFx: 3_584, contactDamageSub: 200,
         salvageReward: 35, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
@@ -46,7 +46,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s1_colossus_turret_rl', role: 'turret', maxHpSub: 90_000, armorBps: 0,
+        id: 'boss_s1_colossus_turret_rl', role: 'turret', maxHpSub: 130_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: -6_144, offsetYFx: -4_096, contactDamageSub: 200,
         salvageReward: 35, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
@@ -56,7 +56,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s1_colossus_turret_rr', role: 'turret', maxHpSub: 90_000, armorBps: 0,
+        id: 'boss_s1_colossus_turret_rr', role: 'turret', maxHpSub: 130_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: 5_888, offsetYFx: -4_096, contactDamageSub: 200,
         salvageReward: 35, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
@@ -66,7 +66,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s1_colossus_core', role: 'core', maxHpSub: 400_000, armorBps: 0,
+        id: 'boss_s1_colossus_core', role: 'core', maxHpSub: 560_000, armorBps: 0,
         hitboxRadiusFx: 5_120, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
         salvageReward: 180, fragmentProgress: 0, capacitorValue: 60_000,
         attacks: [],
@@ -112,6 +112,10 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
           { atTick: 0, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 90,
             xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 4_096, hpScaleBps: 10_000,
             path: 'hover_then_leave' },
+          // Phase-2 recovery Red Blimp spawns promptly on phase entry so fast clears never skip it.
+          { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+            xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
+            path: 'hover_then_leave', guaranteedDrop: 'power' },
           { atTick: 300, enemyId: 'enemy_boss_drone', count: 2, spacingTicks: 20,
             xFracBps: 3_000, xStepBps: 4_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
             path: 'straight' },

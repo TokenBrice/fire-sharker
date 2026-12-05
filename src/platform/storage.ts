@@ -19,6 +19,7 @@ import type {
   SquadronSaveV1,
   UserSettingsSave,
 } from '../content/saveTypes';
+import { applyAirframeAutoUnlocks } from '../content/airframes';
 import { MODULES } from '../content/modules';
 import type {
   AirframeId,
@@ -483,7 +484,7 @@ export function migrateSquadronSave(raw: unknown): SquadronSaveV1 | null {
   const presets: PilotLoadout[] = Array.isArray(raw.loadoutPresets)
     ? raw.loadoutPresets.filter(isRecord).map((p) => migrateLoadout(p, defaults.p1Loadout))
     : [];
-  return {
+  return applyAirframeAutoUnlocks({
     schemaVersion: 1,
     updatedAtIso: str(raw.updatedAtIso, defaults.updatedAtIso),
     salvage: num(raw.salvage, 0),
@@ -516,7 +517,7 @@ export function migrateSquadronSave(raw: unknown): SquadronSaveV1 | null {
       bestSector1Ticks: typeof stats.bestSector1Ticks === 'number' ? stats.bestSector1Ticks : null,
       totalFullDismantles: num(stats.totalFullDismantles, 0),
     },
-  };
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -670,7 +671,7 @@ abstract class BaseStorageAdapter implements StorageAdapter {
       const credited = storedCp !== null && storedCp.runId === next.runId ? storedCp.bankedRewards : EMPTY_REWARDS;
       // Anchor to the durable record so Hangar purchases and other tabs' payouts survive.
       const base = storedSave ?? req.squadron;
-      const paid = creditRewards(base, next.bankedRewards, credited, req.squadron.updatedAtIso);
+      const paid = applyAirframeAutoUnlocks(creditRewards(base, next.bankedRewards, credited, req.squadron.updatedAtIso));
       await tx.put(SQUADRON_SAVE_KEY, paid);
       await tx.put(RUN_CHECKPOINT_KEY, next);
       return paid;
@@ -688,10 +689,10 @@ abstract class BaseStorageAdapter implements StorageAdapter {
       // Abort banks only the checkpoint's uncredited delta — never post-checkpoint (mid-sector) earnings.
       const eligible = isFinal ? req.rewards : credited;
       const base = storedSave === null ? req.squadron : mergeSettlementBase(storedSave, req.squadron);
-      const settled: SquadronSaveV1 = {
+      const settled: SquadronSaveV1 = applyAirframeAutoUnlocks({
         ...creditRewards(base, eligible, credited),
         settledRunIds: unionAll(base.settledRunIds, [req.runId]).slice(-MAX_SETTLED_RUN_IDS),
-      };
+      });
       await tx.put(SQUADRON_SAVE_KEY, settled);
       if (storedCp !== null && req.deleteCheckpointRunId !== null && storedCp.runId === req.deleteCheckpointRunId) {
         await tx.delete(RUN_CHECKPOINT_KEY);

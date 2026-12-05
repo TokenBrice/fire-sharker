@@ -72,6 +72,8 @@ export interface RescueBeaconState {
   preDeathLevel: 1 | 2 | 3 | 4;
   preDeathPProgress: number;
   interveningPIcons: number;
+  /** Subset of `interveningPIcons` whose physical pickup already paid Squadron surplus. */
+  interveningPaidPIcons: number;
 }
 
 export interface BeamGrazeCooldown {
@@ -220,6 +222,7 @@ export interface WorldState {
   runSeed: number;
   mode: RunMode;
   tick: number;
+  hitStopTicks: number;
   nextUid: number;
   phase: RunPhase;
   simRng: RngState;
@@ -378,6 +381,7 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
     preDeathLevel: NUM,
     preDeathPProgress: NUM,
     interveningPIcons: NUM,
+    interveningPaidPIcons: NUM,
   }),
   stats: schemaObj<PlayerStats>({
     grazes: NUM,
@@ -469,6 +473,7 @@ export const STATE_SCHEMA: SchemaNode = schemaObj<Omit<WorldState, 'events'>>({
   runSeed: NUM,
   mode: STR,
   tick: NUM,
+  hitStopTicks: NUM,
   nextUid: NUM,
   phase: STR,
   simRng: RNG,
@@ -805,6 +810,7 @@ function createPlayer(
       preDeathLevel: 1,
       preDeathPProgress: 0,
       interveningPIcons: 0,
+      interveningPaidPIcons: 0,
     },
     stats: { grazes: 0, kills: 0, shatters: 0, deaths: 0, bombsUsed: 0, deathbombs: 0 },
   };
@@ -822,6 +828,7 @@ export function createWorldState(config: WorldConfig): WorldState {
     runSeed: config.runSeed,
     mode: config.mode,
     tick: 0,
+    hitStopTicks: 0,
     nextUid: 1,
     phase: 'Playing',
     simRng: createRng(config.runSeed, SIM_RNG_SALT),

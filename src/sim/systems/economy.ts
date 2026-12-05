@@ -13,10 +13,10 @@ import {
   MEDAL_CHAIN_MAX_BPS,
   MEDAL_CHAIN_STEP_BPS,
   MEDAL_TRACTOR_R_FX,
-  P_ICONS_PER_TIER,
   PLAYFIELD_H_FX,
   PLAYER_PICKUP_R_FX,
   SORTIE_MULT_MAX_BPS,
+  pIconsRequiredForNextTier,
 } from '@sim/constants';
 import { clampInt, divTrunc, fxAimVelocity, fxWithinRadius, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
@@ -32,8 +32,12 @@ const PICKUP_OFFSCREEN_MARGIN_FX = 4_096;
 const MEDAL_DEFAULT_SCORE = 200;
 const SALVAGE_DEFAULT_VALUE = 10;
 const FRAGMENT_DEFAULT_VALUE = 100;
-const POWER_SURPLUS_SCORE = 500;
-const POWER_SURPLUS_SALVAGE = 4;
+export const POWER_SURPLUS_SCORE = 1_000;
+const POWER_SURPLUS_SALVAGE = 12;
+const POWER_SURPLUS_CAPACITOR = 30_000;
+/** Hit-stop freeze ticks on weapon level-up (4 t on MAX Lv 4, 2 t on Lv 2/3). */
+export const LEVEL_UP_HITSTOP_TICKS = 2;
+export const MAX_LEVEL_HITSTOP_TICKS = 4;
 /** Each 100 units of sector fragment progress banks one blueprint fragment. */
 const FRAGMENT_PROGRESS_PER_FRAGMENT = 100;
 /** Tractor pull speed toward the attracting pilot (25 px/tick). */
@@ -99,28 +103,37 @@ export function spawnPickup(world: WorldState, kind: PickupKind, x: number, y: n
   pk.value = value;
 }
 
-/** Surplus power icons pay the Squadron once (fixed score + Salvage). */
+export type PowerIconOutcome = 'leveled' | 'substep' | 'surplus' | 'banked';
+
+/** Surplus power icons pay the Squadron once (fixed score + Salvage + capacitor credit). */
 export function awardPowerSurplus(world: WorldState): void {
   addScore(world, POWER_SURPLUS_SCORE);
   addSalvage(world, POWER_SURPLUS_SALVAGE);
+  for (const pl of world.players) {
+    if (pl.active && pl.status === 'Alive') {
+      creditCapacitor(world, pl, POWER_SURPLUS_CAPACITOR, 'medal');
+    }
+  }
 }
 
 /**
- * Advances the pilot's own power tier. Returns true when the icon was surplus
- * (already at max tier); icons caught while downed bank on the beacon instead.
+ * Advances the pilot's own power tier using the ramping [1, 2, 3] curve.
+ * Icons caught while downed bank on the beacon instead.
  */
-export function applyPowerIconToPilot(p: PlayerState): boolean {
+export function applyPowerIconToPilot(p: PlayerState): PowerIconOutcome {
   if (p.status === 'DownedBeacon') {
     p.beacon.interveningPIcons += 1;
-    return false;
+    return 'banked';
   }
-  if (p.weaponLevel >= MAX_WEAPON_LEVEL) return true;
+  const required = pIconsRequiredForNextTier(p.weaponLevel);
+  if (required <= 0) return 'surplus';
   p.pProgress += 1;
-  if (p.pProgress >= P_ICONS_PER_TIER) {
+  if (p.pProgress >= required) {
     p.pProgress = 0;
     p.weaponLevel = minInt(MAX_WEAPON_LEVEL, p.weaponLevel + 1) as 1 | 2 | 3 | 4;
+    return 'leveled';
   }
-  return false;
+  return 'substep';
 }
 
 /** Pilots still in the sortie: power icons and kill capacitor credit reach them. */
@@ -147,17 +160,49 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number)
 
   switch (pk.kind) {
     case 'power': {
-      // One icon advances every pilot's own tier; surplus pays the Squadron once.
+      // One icon advances every pilot's own tier; surplus pays the Squadron at most once.
       let surplus = false;
       for (const pl of world.players) {
         if (!isPilotInSortie(pl) || pl.status === 'DownedBeacon') continue;
-        if (applyPowerIconToPilot(pl)) surplus = true;
+        const oldLevel = pl.weaponLevel;
+        const outcome = applyPowerIconToPilot(pl);
+        const activeWeapon =
+          pl.activeWeaponSlot === 0
+            ? pl.loadout.primaryWeaponId
+            : (pl.loadout.secondaryWeaponId ?? pl.loadout.primaryWeaponId);
+        if (outcome === 'leveled') {
+          const ev = pushEvent(world.events, 'weapon_level_up', world.tick, pl.pilot);
+          if (ev !== null) {
+            ev.xFx = pl.x;
+            ev.yFx = pl.y;
+            ev.weapon = activeWeapon;
+            ev.chain = oldLevel;
+            ev.value = pl.weaponLevel;
+            ev.kind = pl.weaponLevel === MAX_WEAPON_LEVEL ? 'max' : 'level';
+          }
+          world.hitStopTicks = maxInt(
+            world.hitStopTicks,
+            pl.weaponLevel === MAX_WEAPON_LEVEL ? MAX_LEVEL_HITSTOP_TICKS : LEVEL_UP_HITSTOP_TICKS,
+          );
+        } else if (outcome === 'substep' || outcome === 'surplus') {
+          if (outcome === 'surplus') surplus = true;
+          const ev = pushEvent(world.events, 'power_pickup', world.tick, pl.pilot);
+          if (ev !== null) {
+            ev.xFx = pl.x;
+            ev.yFx = pl.y;
+            ev.weapon = activeWeapon;
+            ev.chain = pl.pProgress;
+            ev.value = outcome === 'surplus' ? POWER_SURPLUS_SCORE : pl.weaponLevel;
+            ev.kind = outcome;
+          }
+        }
       }
       // Downed pilots bank the icon on the beacon — unless it could only ever redeploy as surplus.
       for (const pl of world.players) {
         if (!isPilotInSortie(pl) || pl.status !== 'DownedBeacon') continue;
         if (surplus && pl.beacon.preDeathLevel >= MAX_WEAPON_LEVEL && pl.beacon.touchedByPartner) continue;
         pl.beacon.interveningPIcons += 1;
+        if (surplus) pl.beacon.interveningPaidPIcons += 1;
       }
       if (surplus) awardPowerSurplus(world);
       break;

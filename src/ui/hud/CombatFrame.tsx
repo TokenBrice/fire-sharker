@@ -1,4 +1,4 @@
-// Fire Sharker v0.1 — Combat Frame: integer-scaled 270×360 playfield well flanked by
+// Fire Sharker v0.2 — Combat Frame: integer-scaled 270×360 playfield well flanked by
 // tactical telemetry wings (Solo: score wing + 1P wing · Local 2P: 1P crimson + 2P gold).
 // Vertical chrome is limited to the 52px boss strip so a 800px-tall window still fits 2×.
 //
@@ -9,8 +9,9 @@ import type { BossHudSnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from
 import type { PilotLoadout } from '@content/saveTypes';
 import { AIRFRAMES } from '@content/airframes';
 import { STRINGS_EN } from '@content/strings.en';
-import { MEDAL_CHAIN_MAX_BPS, PLAYFIELD_H_PX, PLAYFIELD_W_PX } from '@sim/constants';
-import { Badge, Gauge, Pips, Readout, cx } from '../kit';
+import { MEDAL_CHAIN_MAX_BPS, PLAYFIELD_H_PX, PLAYFIELD_W_PX, pIconsRequiredForNextTier } from '@sim/constants';
+import type { WeaponId } from '@content/types';
+import { Badge, Gauge, Icon, Pips, Readout, cx } from '../kit';
 import {
   WEAPON_HUE,
   WEAPON_SHORT,
@@ -21,9 +22,13 @@ import {
   formatMultiplier,
   formatScore,
   formatSeconds,
+  nextLevelHint,
+  overdriveBps,
   pilotStatusLabel,
   pipStates,
   ratioPercent,
+  weaponLevelDelta,
+  type WeaponLevelDelta,
 } from '../format';
 import { BezelBadges } from './BezelBadges';
 
@@ -35,7 +40,8 @@ export interface CombatFrameProps {
 }
 
 const MAX_EXTENDS = 2;
-const P_PIPS_PER_LEVEL = 3;
+/** Level-up delta badge lifetime in sim ticks (frozen while paused). */
+export const LEVEL_UP_FLASH_TICKS = 150;
 const MAX_SHIP_PIPS = 6;
 const HARDPOINT_LABELS = ['FL', 'FR', 'RL', 'RR'] as const;
 const VFX_COVERAGE_BUDGET_PCT = 35;
@@ -63,6 +69,46 @@ function usePlayfieldScale(wellRef: RefObject<HTMLDivElement | null>): number {
     return () => ro.disconnect();
   }, [wellRef]);
   return scale;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Level-up delta tracking (pure reducer — idempotent for repeated renders of the same snapshot)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface LevelUpTrack {
+  readonly weaponId: WeaponId;
+  readonly level: number;
+  readonly tick: number;
+  readonly flash: { readonly delta: WeaponLevelDelta; readonly startTick: number } | null;
+}
+
+export interface LevelUpSample {
+  readonly weaponId: WeaponId;
+  readonly level: number;
+  readonly tick: number;
+  readonly inCombat: boolean;
+}
+
+/**
+ * Tracks the live weapon tier and raises a `LV1→LV2 · 5-WAY · +62% DMG` flash when it rises on the same
+ * weapon. Restarts (tick rewinds / tick 0) and leaving combat clear the flash; swaps re-baseline silently.
+ */
+export function levelUpReducer(prev: LevelUpTrack | null, n: LevelUpSample): LevelUpTrack {
+  if (prev === null || !n.inCombat || n.tick === 0 || n.tick < prev.tick || prev.weaponId !== n.weaponId) {
+    return { weaponId: n.weaponId, level: n.level, tick: n.tick, flash: null };
+  }
+  let flash = prev.flash;
+  if (n.level > prev.level) flash = { delta: weaponLevelDelta(n.weaponId, prev.level, n.level), startTick: n.tick };
+  else if (n.level < prev.level) flash = null;
+  if (flash !== null && n.tick - flash.startTick >= LEVEL_UP_FLASH_TICKS) flash = null;
+  if (prev.level === n.level && prev.tick === n.tick && flash === prev.flash) return prev;
+  return { weaponId: n.weaponId, level: n.level, tick: n.tick, flash };
+}
+
+function useLevelUpFlash(p: PilotHudSnapshot, s: HudSnapshot): LevelUpTrack['flash'] {
+  const ref = useRef<LevelUpTrack | null>(null);
+  ref.current = levelUpReducer(ref.current, { weaponId: p.activeWeaponId, level: p.weaponLevel, tick: s.tick, inCombat: s.screen === 'combat' });
+  return ref.current.flash;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -132,6 +178,10 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
   const lockout = p.capacitorLockoutTicks > 0;
   const capTone = lockout ? 'crimson' : p.capacitorPercent >= 100 ? 'cyan' : 'emerald';
   const benched = p.status === 'SittingOut' || p.status === 'Eliminated' || !p.active;
+  const levelUp = useLevelUpFlash(p, s);
+  const pNeed = pIconsRequiredForNextTier(p.weaponLevel);
+  const overdrive = overdriveBps(p.weaponLevel, p.pProgress);
+  const hint = nextLevelHint(p.activeWeaponId, p.weaponLevel, p.pProgress);
 
   return (
     <section
@@ -180,7 +230,7 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
         <span className="fs-pilot-val fs-shield-cells" data-testid={`hud-shield-${slot}`} data-value={p.shieldCharges}>
           {pipStates(p.shieldCharges, p.maxShieldCharges).map((on, i) => (
             <span key={i} className={cx('fs-cell', on && 'on')} aria-hidden="true">
-              {on ? '●' : '○'}
+              <Icon name="shield" size={11} />
             </span>
           ))}
           <span className="fs-sr">
@@ -212,7 +262,7 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
       </div>
 
       <div
-        className={cx('fs-weapon', `hue-${WEAPON_HUE[p.activeWeaponId]}`)}
+        className={cx('fs-weapon', `hue-${WEAPON_HUE[p.activeWeaponId]}`, levelUp !== null && 'is-levelup')}
         data-testid={`hud-loadout-${slot}`}
         data-weapon={p.activeWeaponId}
         data-evolution={p.activeEvolutionId ?? ''}
@@ -224,14 +274,29 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
           </span>
           <span className={cx('fs-weapon-lv', isMax && 'is-max')}>{isMax ? 'MAX' : `Lv ${p.weaponLevel}`}</span>
         </div>
+        {levelUp !== null && (
+          <div className="fs-levelup" role="status" data-testid={`hud-levelup-${slot}`} key={levelUp.startTick}>
+            <Icon name="powerUp" size={12} /> {levelUp.delta.text}
+          </div>
+        )}
         <div className="fs-weapon-sub">
           {evolution !== null ? <Badge tone="cyan">{evolution}</Badge> : <span className="fs-dim">NO EVOLUTION</span>}
           {!isMax && (
-            <span className="fs-p-progress">
-              P <Pips states={pipStates(p.pProgress, P_PIPS_PER_LEVEL)} tone="amber" label="Power progress" />
+            <span className="fs-p-progress" data-testid={`hud-p-progress-${slot}`} data-need={pNeed}>
+              P <Pips states={pipStates(Math.min(p.pProgress, pNeed), pNeed)} tone="amber" label="Power progress" />
+              {overdrive > 0 && (
+                <span className="fs-overdrive" data-testid={`hud-overdrive-${slot}`}>
+                  +{overdrive / 100}%
+                </span>
+              )}
             </span>
           )}
         </div>
+        {hint !== null && (
+          <div className="fs-next-hint" data-testid={`hud-next-${slot}`}>
+            {hint}
+          </div>
+        )}
         <div className="fs-weapon-sub">
           {p.secondaryWeaponId !== null ? (
             <Badge tone="neutral">2ND {WEAPON_SHORT[p.secondaryWeaponId]}</Badge>
@@ -299,7 +364,7 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
     <div className="fs-boss-strip" role="region" aria-label="Boss telemetry" data-testid="boss-bar">
       {boss.warningBannerTicks > 0 && (
         <div className="fs-boss-warning" role="alert">
-          ⚠ WARNING ⚠ HEAVY TARGET APPROACHING
+          <Icon name="warning" size={14} /> WARNING · HEAVY TARGET APPROACHING <Icon name="warning" size={14} />
         </div>
       )}
       <div className="fs-boss-row">
@@ -419,7 +484,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
       <aside className="fs-wing fs-wing-right" aria-label={coop ? 'Player 2 wing' : 'Player 1 wing'}>
         <header className="fs-wing-cap is-right">
           <button type="button" className="fs-btn fs-bezel-btn" onClick={() => actions.toggleFullscreen()} data-testid="btn-fullscreen" aria-label="Toggle fullscreen (F11)">
-            ⛶ <kbd>F11</kbd>
+            <Icon name="fullscreen" size={12} /> <kbd>F11</kbd>
           </button>
           <button
             type="button"
@@ -428,7 +493,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
             data-testid="btn-pause"
             aria-label={s.paused ? 'Resume (Esc)' : 'Pause (Esc)'}
           >
-            {s.paused ? '▶' : '❚❚'} <kbd>ESC</kbd>
+            <Icon name={s.paused ? 'play' : 'pause'} size={12} /> <kbd>ESC</kbd>
           </button>
         </header>
         {coop ? (

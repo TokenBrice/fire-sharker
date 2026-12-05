@@ -12,8 +12,8 @@ import {
   type ProjectileEmitterDef,
   type WeaponId,
 } from '@content/types';
-import { BPS_ONE, MAX_PERM_DPS_BONUS_BPS } from '@sim/constants';
-import { ANGLE_UP, divTrunc, fxAimVelocity, fxCos, fxDistSq, fxMul, fxSin, fxWithinRadius, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { BPS_ONE, MAX_PERM_DPS_BONUS_BPS, P_SUBSTEP_DMG_BONUS_BPS } from '@sim/constants';
+import { ANGLE_UP, divTrunc, fanOffset, fxAimVelocity, fxCos, fxDistSq, fxMul, fxSin, fxWithinRadius, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '../state/events';
 import { allocPlayerShot, type EnemyBulletSlot, type PlayerShotSlot } from '../state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '../state/world';
@@ -31,12 +31,6 @@ const DRONE_COOLDOWN_TICKS = 45;
 const DRONE_SYNC_COOLDOWN_BPS = 8_000;
 const DRONE_MAX_AGE_TICKS = 30;
 
-/** Symmetric fan offset for shot `i` of `count` across `[-spreadAng/2, +spreadAng/2]`. */
-function fanOffset(spreadAng: number, count: number, i: number): number {
-  if (count <= 1) return 0;
-  return divTrunc(spreadAng * (2 * i - (count - 1)), 2 * (count - 1));
-}
-
 function activeWeapon(p: PlayerState): WeaponId {
   return p.activeWeaponSlot === 0 ? p.loadout.primaryWeaponId : (p.loadout.secondaryWeaponId ?? p.loadout.primaryWeaponId);
 }
@@ -53,8 +47,9 @@ function fireWeapon(world: WorldState, p: PlayerState, weaponId: WeaponId, evolu
 
   let dmgBps = BPS_ONE + p.loadout.weaponMasteryBps + p.loadout.verticalDpsBonusBps;
   if (evolution !== undefined) dmgBps = scaleBps(dmgBps, evolution.singleTargetBps);
-  // Permanent (Hangar) bonuses cap at +25%; in-run Retrofit `weapon_bonus` stacks on top afterwards.
+  // Permanent (Hangar) bonuses cap at +25%; in-run sub-step overdrive & Retrofits stack on top afterwards.
   dmgBps = minInt(dmgBps, BPS_ONE + MAX_PERM_DPS_BONUS_BPS);
+  dmgBps += p.pProgress * P_SUBSTEP_DMG_BONUS_BPS;
   let choke = false;
   for (const retrofitId of p.retrofits) {
     const effect = registry.retrofits[retrofitId].effect;
@@ -78,6 +73,7 @@ function fireWeapon(world: WorldState, p: PlayerState, weaponId: WeaponId, evolu
   ev.weapon = weaponId;
   ev.xFx = p.x;
   ev.yFx = p.y;
+  ev.value = p.weaponLevel;
 }
 
 function spawnEmitterShots(
@@ -108,6 +104,8 @@ function spawnEmitterShots(
     shot.weaponLevel = p.weaponLevel;
     shot.x = originX;
     shot.y = originY;
+    shot.prevX = originX;
+    shot.prevY = originY;
     shot.originX = originX;
     shot.originY = originY;
     shot.vx = fxMul(fxCos(ang), emitter.speedFx);
@@ -164,6 +162,8 @@ function stepPointDefense(world: WorldState, p: PlayerState, weaponId: WeaponId,
   shot.weaponLevel = p.weaponLevel;
   shot.x = p.x;
   shot.y = p.y;
+  shot.prevX = p.x;
+  shot.prevY = p.y;
   shot.originX = p.x;
   shot.originY = p.y;
   shot.vx = aim.vx;

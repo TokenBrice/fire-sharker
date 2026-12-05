@@ -11,9 +11,14 @@ import {
   mapKeyToIntent,
   resolveLinearNext,
   resolveSpatialNext,
+  focusNavAccepts,
+  resolveZonedNext,
   type NavRect,
   type SpatialCandidate,
+  type ZoneLinks,
+  type ZonedCandidate,
 } from '@ui/nav/useFocusNav';
+import { INITIAL_MODALITY, POINTER_TRAVEL_PX, detectPadFamily, modalityReducer } from '@ui/nav/inputModality';
 
 /** 3×3 grid of 100×60 cells with 20px gaps; key = row*3+col. */
 const cell = (row: number, col: number): NavRect => ({ x: col * 120, y: row * 80, w: 100, h: 60 });
@@ -248,5 +253,163 @@ describe('DualCursorState reducer', () => {
     expect(s.p1.index).toBe(2);
     s = dualCursorReducer(s, { type: 'setIndex', player: 'p2', index: 1 });
     expect(s.p2.index).toBe(2);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// v0.2 zoned spatial nav · input modality · intent filtering
+// ─────────────────────────────────────────────────────────────────────────────
+
+
+/** Title-like layout: top bar (2 buttons, top-right) · deck row (4 cards) · checkpoint row (1 button). */
+const R = (x: number, y: number, w = 200, h = 300): NavRect => ({ x, y, w, h });
+const TOP_A = 10;
+const TOP_B = 11;
+const CHECK = 20;
+const layout = (disabled: readonly number[] = []): ZonedCandidate<number>[] => [
+  { key: TOP_A, rect: R(800, 0, 60, 30), zone: 'top', disabled: disabled.includes(TOP_A) },
+  { key: TOP_B, rect: R(880, 0, 60, 30), zone: 'top', disabled: disabled.includes(TOP_B) },
+  ...[0, 1, 2, 3].map((k) => ({ key: k, rect: R(k * 220, 100), zone: 'deck', disabled: disabled.includes(k) })),
+  { key: CHECK, rect: R(0, 460, 300, 40), zone: 'checkpoint', disabled: disabled.includes(CHECK) },
+];
+const LINKS: ZoneLinks = {
+  top: { down: 'deck' },
+  deck: { up: 'top', down: 'checkpoint' },
+  checkpoint: { up: 'deck' },
+};
+const rectOf = (key: number): NavRect => layout().find((c) => c.key === key)!.rect;
+const move = (from: number, dir: 'up' | 'down' | 'left' | 'right', extra: Partial<Parameters<typeof resolveZonedNext<number>>[0]> = {}) => {
+  const zone = layout().find((c) => c.key === from)!.zone;
+  return resolveZonedNext<number>({ current: from, currentRect: rectOf(from), currentZone: zone, candidates: layout(), dir, zoneLinks: LINKS, ...extra });
+};
+
+describe('resolveZonedNext (zones + links, never a global teleport)', () => {
+  it('moves spatially inside the current zone first', () => {
+    expect(move(1, 'right')).toEqual({ next: 2, crossedZone: null, blocked: false });
+    expect(move(2, 'left')).toEqual({ next: 1, crossedZone: null, blocked: false });
+  });
+
+  it('no-teleport regression: → on the last deck card is blocked instead of jumping to the top bar', () => {
+    const r = move(3, 'right');
+    expect(r.next).toBeNull();
+    expect(r.blocked).toBe(true);
+    // ← on the first card likewise stays put (no wrap by default).
+    expect(move(0, 'left').blocked).toBe(true);
+  });
+
+  it('wraps a row only when the zone opts into rowWrap', () => {
+    expect(move(3, 'right', { rowWrap: ['deck'] }).next).toBe(0);
+    expect(move(0, 'left', { rowWrap: ['deck'] }).next).toBe(3);
+  });
+
+  it('follows zoneLinks across zones and falls back to the nearest item when nothing lies in the cone', () => {
+    // From the far-left card, nothing in the top bar lies inside the ±60° up-cone → nearest top item.
+    expect(move(0, 'up')).toEqual({ next: TOP_A, crossedZone: 'top', blocked: false });
+    expect(move(3, 'down')).toEqual({ next: CHECK, crossedZone: 'checkpoint', blocked: false });
+    expect(move(CHECK, 'up').crossedZone).toBe('deck');
+  });
+
+  it('restores the last-focused item when re-entering a zone', () => {
+    const lastByZone = new Map<string, number>([['deck', 2]]);
+    expect(move(CHECK, 'up', { lastByZone })).toEqual({ next: 2, crossedZone: 'deck', blocked: false });
+    expect(move(TOP_B, 'down', { lastByZone }).next).toBe(2);
+  });
+
+  it('ignores a remembered item that became disabled, and skips disabled targets', () => {
+    const lastByZone = new Map<string, number>([['deck', 2]]);
+    const r = resolveZonedNext<number>({
+      current: CHECK,
+      currentRect: rectOf(CHECK),
+      currentZone: 'checkpoint',
+      candidates: layout([2]),
+      dir: 'up',
+      zoneLinks: LINKS,
+      lastByZone,
+    });
+    expect(r.next).not.toBe(2);
+    expect(r.crossedZone).toBe('deck');
+  });
+
+  it('hops over empty zones along the same direction', () => {
+    const links: ZoneLinks = { checkpoint: { up: 'ghost' }, ghost: { up: 'deck' }, deck: { up: 'top' } };
+    const r = resolveZonedNext<number>({
+      current: CHECK,
+      currentRect: rectOf(CHECK),
+      currentZone: 'checkpoint',
+      candidates: layout(),
+      dir: 'up',
+      zoneLinks: links,
+    });
+    expect(r.crossedZone).toBe('deck');
+    expect([0, 1]).toContain(r.next);
+  });
+
+  it('is blocked (never teleports) when the zone has no link in that direction', () => {
+    expect(move(TOP_A, 'up')).toEqual({ next: null, crossedZone: null, blocked: true });
+    expect(move(CHECK, 'down').blocked).toBe(true);
+  });
+
+  it('a cyclic link graph terminates', () => {
+    const cyc: ZoneLinks = { a: { up: 'b' }, b: { up: 'a' } };
+    const r = resolveZonedNext<number>({ current: 1, currentRect: R(0, 0), currentZone: 'a', candidates: [{ key: 1, rect: R(0, 0), zone: 'a' }], dir: 'up', zoneLinks: cyc });
+    expect(r.blocked).toBe(true);
+  });
+});
+
+describe('input modality reducer (pointer-modality guard)', () => {
+  it('keyboard nav owns focus until the pointer really travels', () => {
+    let s = modalityReducer(INITIAL_MODALITY, { type: 'nav', source: 'keyboard' });
+    expect(s.modality).toBe('keyboard');
+    // First sample after a nav intent only anchors (a stationary cursor under a card must not steal focus).
+    s = modalityReducer(s, { type: 'pointerMove', x: 100, y: 100 });
+    expect(s.modality).toBe('keyboard');
+    expect(s.anchor).toEqual({ x: 100, y: 100 });
+    // Sub-threshold jitter (layout shift / scroll) stays keyboard.
+    s = modalityReducer(s, { type: 'pointerMove', x: 100 + POINTER_TRAVEL_PX - 1, y: 101 });
+    expect(s.modality).toBe('keyboard');
+    // Real travel hands focus to the pointer.
+    s = modalityReducer(s, { type: 'pointerMove', x: 120, y: 100 });
+    expect(s.modality).toBe('pointer');
+    // The next keyboard intent takes it back and clears the anchor.
+    s = modalityReducer(s, { type: 'nav', source: 'keyboard' });
+    expect(s).toMatchObject({ modality: 'keyboard', anchor: null });
+  });
+
+  it('a click switches to pointer immediately; gamepad intents detect the pad family', () => {
+    expect(modalityReducer(INITIAL_MODALITY, { type: 'pointerDown', x: 1, y: 1 }).modality).toBe('pointer');
+    const pad = modalityReducer(INITIAL_MODALITY, { type: 'nav', source: 'gamepad', padId: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c)' });
+    expect(pad).toMatchObject({ modality: 'gamepad', padFamily: 'ps' });
+    expect(detectPadFamily('Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e)')).toBe('xbox');
+    expect(detectPadFamily('8BitDo SN30 Pro')).toBe('generic');
+  });
+
+  it('is referentially stable for no-op events', () => {
+    const s = modalityReducer(INITIAL_MODALITY, { type: 'nav', source: 'keyboard' });
+    expect(modalityReducer(s, { type: 'nav', source: 'keyboard' })).toBe(s);
+  });
+});
+
+describe('focusNavAccepts / extended key map', () => {
+  it('ignoreEscapeCancel drops Escape (owned by the InputPoller pause toggle) but keeps X and pad B', () => {
+    const o = { ignoreEscapeCancel: true };
+    expect(focusNavAccepts(o, 'cancel', 'Escape')).toBe(false);
+    expect(focusNavAccepts(o, 'cancel', 'x')).toBe(true);
+    expect(focusNavAccepts(o, 'cancel', null)).toBe(true);
+    expect(focusNavAccepts({}, 'cancel', 'Escape')).toBe(true);
+  });
+
+  it('extra intents are only consumed when a handler exists', () => {
+    expect(focusNavAccepts({}, 'alt', 'c')).toBe(false);
+    expect(focusNavAccepts({ onAlt: () => undefined }, 'alt', 'c')).toBe(true);
+    expect(focusNavAccepts({}, 'pageNext', 'PageDown')).toBe(false);
+    expect(focusNavAccepts({ onPage: () => undefined }, 'pageNext', 'PageDown')).toBe(true);
+    expect(focusNavAccepts({}, 'confirm', 'Enter')).toBe(true);
+  });
+
+  it('maps the v0.2 menu keys', () => {
+    expect(mapKeyToIntent('c')).toBe('alt');
+    expect(mapKeyToIntent('v')).toBe('alt2');
+    expect(mapKeyToIntent('PageUp')).toBe('pagePrev');
+    expect(mapKeyToIntent('PageDown')).toBe('pageNext');
   });
 });

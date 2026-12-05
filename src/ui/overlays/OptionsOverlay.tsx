@@ -1,0 +1,172 @@
+// Fire Sharker v0.2 — Title-screen OPTIONS overlay (shared `SettingsPanel`) + CONTROLS sheet.
+//
+// Both are modal: the Title's own focus-nav is disabled while one is open, so exactly one
+// `useFocusNav` owns the cursor. B / Esc / X close; ←/→ adjust the focused setting row.
+import type { GameActions, HudSnapshot } from '@app/hudStore';
+import { useFocusNav } from '../nav/useFocusNav';
+import { Badge, Icon, NavButton, PromptBar, useClickOnConfirm } from '../kit';
+import { SETTINGS_ROW_COUNT, SETTING_ROWS, SettingsPanel, adjustSetting, applySetting } from '../settings/SettingsPanel';
+
+export interface OptionsOverlayProps {
+  readonly snapshot: Pick<HudSnapshot, 'save'>;
+  readonly actions: Pick<GameActions, 'updateSettings' | 'playUiCue'>;
+  readonly onClose: () => void;
+}
+
+export function OptionsOverlay({ snapshot: s, actions, onClose }: OptionsOverlayProps) {
+  const settings = s.save.settings;
+  const { containerRef, onConfirm } = useClickOnConfirm();
+  const IDX_CLOSE = SETTINGS_ROW_COUNT;
+  const close = (): void => {
+    actions.playUiCue('ui_cancel');
+    onClose();
+  };
+  const nav = useFocusNav({
+    itemCount: SETTINGS_ROW_COUNT + 1,
+    initialIndex: 0,
+    wrap: false,
+    onConfirm,
+    onCancel: close,
+    onAdjust: (index, dir) => {
+      const key = SETTING_ROWS[index];
+      if (key === undefined) return false;
+      applySetting(actions, adjustSetting(settings, key, dir));
+      return true;
+    },
+    onFocusChange: () => actions.playUiCue('ui_nav'),
+  });
+
+  return (
+    <div className="fs-modal fs-modal-fixed" ref={containerRef} role="dialog" aria-modal="true" aria-labelledby="options-title" data-testid="options-overlay">
+      <div className="fs-modal-card fs-deck-card is-narrow-plus">
+        <header className="fs-modal-head">
+          <span className="fs-kicker">FLIGHT DECK · SYSTEM</span>
+          <h2 id="options-title" className="fs-modal-title">
+            <Icon name="options" size={22} /> OPTIONS
+          </h2>
+        </header>
+        <SettingsPanel settings={settings} actions={actions} idPrefix="options" nav={(row) => nav.getItemProps(row)} />
+        <div className="fs-row is-end">
+          <NavButton nav={nav.getItemProps(IDX_CLOSE)} className="fs-btn-ghost" testId="options-close" onActivate={close}>
+            <Icon name="close" size={12} /> CLOSE
+          </NavButton>
+        </div>
+        <PromptBar
+          actions={[
+            { intent: 'move', label: 'SELECT' },
+            { intent: 'adjust', label: 'ADJUST' },
+            { intent: 'confirm', label: 'TOGGLE' },
+            { intent: 'cancel', label: 'CLOSE' },
+          ]}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Controls reference (sheet modal + compact legend reused by Pause)
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface ControlRow {
+  readonly action: string;
+  readonly keys: readonly string[];
+  readonly pad: readonly string[];
+}
+
+export const COMBAT_CONTROLS: readonly ControlRow[] = [
+  { action: 'MOVE', keys: ['ARROWS', 'WASD'], pad: ['D-PAD', 'L-STICK'] },
+  { action: 'SHOT', keys: ['Z', 'SPACE'], pad: ['A', 'RT'] },
+  { action: 'BOMB', keys: ['X'], pad: ['B', 'X'] },
+  { action: 'FOCUS', keys: ['SHIFT'], pad: ['LB', 'LT'] },
+  { action: 'SWAP WEAPON', keys: ['C'], pad: ['RB', 'Y'] },
+  { action: 'AVIONICS', keys: ['V', 'E'], pad: ['VIEW', 'L3'] },
+  { action: 'AUTOFIRE', keys: ['T', 'TAB'], pad: [] },
+  { action: 'PAUSE', keys: ['ESC', 'P'], pad: ['MENU'] },
+];
+
+export const MENU_CONTROLS: readonly ControlRow[] = [
+  { action: 'NAVIGATE', keys: ['ARROWS', 'WASD'], pad: ['D-PAD'] },
+  { action: 'CONFIRM', keys: ['ENTER', 'Z'], pad: ['A'] },
+  { action: 'BACK', keys: ['ESC', 'X'], pad: ['B'] },
+  { action: 'TABS', keys: ['Q', 'E'], pad: ['LB', 'RB'] },
+];
+
+export function ControlsLegend(p: { readonly rows?: readonly ControlRow[]; readonly compact?: boolean; readonly coop?: boolean }) {
+  const rows = p.rows ?? COMBAT_CONTROLS;
+  return (
+    <div className={p.compact === true ? 'fs-controls is-compact' : 'fs-controls'} role="table" aria-label="Controls">
+      <div className="fs-controls-row is-head" role="row">
+        <span role="columnheader">ACTION</span>
+        <span role="columnheader">KEYBOARD</span>
+        <span role="columnheader">GAMEPAD</span>
+      </div>
+      {rows.map((r) => (
+        <div key={r.action} className="fs-controls-row" role="row">
+          <span role="cell" className="fs-controls-action">
+            {r.action}
+          </span>
+          <span role="cell">
+            {r.keys.map((k) => (
+              <kbd key={k} className="fs-glyph">
+                {k}
+              </kbd>
+            ))}
+          </span>
+          <span role="cell">
+            {r.pad.length === 0 ? (
+              <span className="fs-dim">—</span>
+            ) : (
+              r.pad.map((k) => (
+                <kbd key={k} className="fs-glyph">
+                  {k}
+                </kbd>
+              ))
+            )}
+          </span>
+        </div>
+      ))}
+      {p.coop === true && (
+        <div className="fs-controls-note">
+          <Badge tone="p2">2P</Badge> SECOND GAMEPAD (RECOMMENDED) · MENUS: IJKL MOVE · N CONFIRM · M BACK
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ControlsOverlay(p: { readonly actions: Pick<GameActions, 'playUiCue'>; readonly onClose: () => void; readonly coop?: boolean }) {
+  const { containerRef, onConfirm } = useClickOnConfirm();
+  const close = (): void => {
+    p.actions.playUiCue('ui_cancel');
+    p.onClose();
+  };
+  const nav = useFocusNav({ itemCount: 1, onConfirm, onCancel: close });
+  return (
+    <div className="fs-modal fs-modal-fixed" ref={containerRef} role="dialog" aria-modal="true" aria-labelledby="controls-title" data-testid="controls-overlay">
+      <div className="fs-modal-card fs-deck-card is-wide">
+        <header className="fs-modal-head">
+          <span className="fs-kicker">PILOT MANUAL · FLIGHT CONTROLS</span>
+          <h2 id="controls-title" className="fs-modal-title">
+            <Icon name="help" size={22} /> CONTROLS
+          </h2>
+        </header>
+        <div className="fs-controls-grid">
+          <section aria-label="Combat controls">
+            <h3 className="fs-section-head">IN COMBAT</h3>
+            <ControlsLegend rows={COMBAT_CONTROLS} coop={p.coop === true} />
+          </section>
+          <section aria-label="Menu controls">
+            <h3 className="fs-section-head">MENUS</h3>
+            <ControlsLegend rows={MENU_CONTROLS} />
+          </section>
+        </div>
+        <div className="fs-row is-end">
+          <NavButton nav={nav.getItemProps(0)} className="fs-btn-ghost" testId="controls-close" onActivate={close}>
+            <Icon name="close" size={12} /> CLOSE
+          </NavButton>
+        </div>
+      </div>
+    </div>
+  );
+}

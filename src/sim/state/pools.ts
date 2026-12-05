@@ -63,6 +63,8 @@ export interface PlayerShotSlot {
   weaponLevel: 1 | 2 | 3 | 4;
   x: number;
   y: number;
+  prevX: number;
+  prevY: number;
   vx: number;
   vy: number;
   originX: number;
@@ -180,6 +182,8 @@ export const PLAYER_SHOT_DEFAULTS = {
   weaponLevel: 1,
   x: 0,
   y: 0,
+  prevX: 0,
+  prevY: 0,
   vx: 0,
   vy: 0,
   originX: 0,

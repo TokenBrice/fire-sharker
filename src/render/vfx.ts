@@ -26,9 +26,11 @@ import {
   PLAYER_FIRE_MAX_COVERAGE_PX,
   PLAYFIELD_H,
   PLAYFIELD_W,
+  POWER,
+  WEAPON,
   type RenderLayerId,
 } from './palette';
-import type { RawBakedSprite, SpriteId } from './sprites/proceduralBakery';
+import { spriteSize, type RawBakedSprite, type SpriteId } from './sprites/proceduralBakery';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Runtime overlay colours (everything the renderer draws procedurally, not baked)
@@ -71,6 +73,29 @@ export const RUNTIME_COLORS = {
   calloutOutline: { color: HUD.pipOutline, layer: 'L8_InWorldHUD' },
   latencyMarker: { color: 0xffffff, layer: 'L8_InWorldHUD' },
   debugReadout: { color: HUD.graze, layer: 'L8_InWorldHUD' },
+  // v0.2 weapon-tinted hit sparks, Shark Fire cap embers & power escalation payoff
+  sparkSpread: { color: WEAPON.spread.bright, layer: 'L5_ExplosionsPickups' },
+  sparkFlame: { color: WEAPON.flame.core, layer: 'L5_ExplosionsPickups' },
+  sparkBeam: { color: WEAPON.beam.core, layer: 'L5_ExplosionsPickups' },
+  sparkBeamHot: { color: WEAPON.beam.hot, layer: 'L5_ExplosionsPickups' },
+  flameEmber: { color: WEAPON.flame.mid, layer: 'L5_ExplosionsPickups' },
+  flameEmberHot: { color: WEAPON.flame.core, layer: 'L5_ExplosionsPickups' },
+  powerRing: { color: POWER.gold, layer: 'L5_ExplosionsPickups' },
+  powerRingHi: { color: POWER.goldHi, layer: 'L5_ExplosionsPickups' },
+  levelRingEmerald: { color: POWER.emerald, layer: 'L5_ExplosionsPickups' },
+  levelRingEmeraldHi: { color: POWER.emeraldHi, layer: 'L5_ExplosionsPickups' },
+  maxAura: { color: POWER.gold, layer: 'L5_ExplosionsPickups' },
+  powerSpark: { color: POWER.goldHi, layer: 'L5_ExplosionsPickups' },
+  powerDownSpark: { color: POWER.calloutDown, layer: 'L5_ExplosionsPickups' },
+  calloutPower: { color: POWER.calloutPower, layer: 'L5_ExplosionsPickups' },
+  calloutLevel: { color: POWER.calloutLevel, layer: 'L5_ExplosionsPickups' },
+  calloutMax: { color: POWER.calloutMax, layer: 'L5_ExplosionsPickups' },
+  calloutDown: { color: POWER.calloutDown, layer: 'L5_ExplosionsPickups' },
+  wingPip: { color: POWER.pip, layer: 'L3_AirUnits' },
+  wingPipHi: { color: POWER.pipHi, layer: 'L3_AirUnits' },
+  wingGold: { color: POWER.gold, layer: 'L3_AirUnits' },
+  wingGoldHi: { color: POWER.goldHi, layer: 'L3_AirUnits' },
+  levelFlash: { color: FX.flashWhite, layer: 'L3_AirUnits' },
 } as const satisfies Record<string, RuntimeColor>;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -87,7 +112,7 @@ export interface PlayerShotRenderSample {
   readonly scaleY: number;
   /**
    * Highest on-screen row (playfield px, integer) the drawn sprite may reach: the sim's
-   * hard range cap (`SHARK_FIRE_MAX_EDGE_FX`, 151 px) measured from the shot's muzzle
+   * hard range cap (`SHARK_FIRE_MAX_EDGE_FX`, 250 px) measured from the shot's muzzle
    * origin. `-Infinity` when the shot has no hard range cap.
    */
   readonly minTop: number;
@@ -103,31 +128,90 @@ export interface ScreenRect {
 }
 
 /**
- * Flame plumes widen as they travel (tapered Shark Fire), reaching 1.5× width at the range cap.
+ * Flame plumes widen as they travel (tapered Shark Fire), reaching 1.35× width at the range
+ * cap (v0.2: 3→6 plumes per volley, so the per-plume growth is kept tight for the 2P budget).
  * The drawn leading edge is still clamped to the sim's hard range cap (see `shotScreenRect`).
  */
-export const FLAME_PLUME_GROWTH_X = 0.5;
+export const FLAME_PLUME_GROWTH_X = 0.35;
 export const FLAME_PLUME_GROWTH_Y = 0.25;
 
+type Tier = 1 | 2 | 3 | 4;
+
+function tierOf(level: number): Tier {
+  return level >= 4 ? 4 : level === 3 ? 3 : level === 2 ? 2 : 1;
+}
+
+const SPREAD_CENTER_IDS: Readonly<Record<Tier, SpriteId>> = { 1: 'shot_spread_lv1', 2: 'shot_spread_lv2', 3: 'shot_spread_lv3', 4: 'shot_spread_lv4' };
+const SPREAD_SIDE_IDS: Readonly<Record<Tier, SpriteId>> = { 1: 'shot_spread_lv1_side', 2: 'shot_spread_lv2_side', 3: 'shot_spread_lv3_side', 4: 'shot_spread_lv4_side' };
+const FLAME_IDS: Readonly<Record<Tier, SpriteId>> = { 1: 'shot_flame_lv1', 2: 'shot_flame_lv2', 3: 'shot_flame_lv3', 4: 'shot_flame_lv4' };
+const BACKDRAFT_IDS: Readonly<Record<Tier, SpriteId>> = {
+  1: 'shot_flame_backdraft_lv1',
+  2: 'shot_flame_backdraft_lv2',
+  3: 'shot_flame_backdraft_lv3',
+  4: 'shot_flame_backdraft_lv4',
+};
+const BEAM_IDS: Readonly<Record<Tier, SpriteId>> = { 1: 'shot_beam_lv1', 2: 'shot_beam_lv2', 3: 'shot_beam_lv3', 4: 'shot_beam_lv4' };
+
+/** Emerald Beam outer emitters (`radiusFx <= 768`, or `<= 1024` from Lv 3) use the slim wing beam. */
+export const BEAM_WING_MAX_RADIUS_FX = 768;
+export const BEAM_WING_MAX_RADIUS_FX_LV3 = 1024;
+/** Lv 4 central core lane (`hitboxRadiusFx` 1792): the only lane drawn with the 11 px overcharged prism. */
+export const BEAM_LV4_CORE_MIN_RADIUS_FX = 1792;
+
+/** Sprite drawn for a player shot (level-distinct per weapon tier). */
 export function playerShotSpriteId(shot: Readonly<PlayerShotSlot>): SpriteId {
+  const tier = tierOf(shot.weaponLevel);
   switch (shot.weaponId) {
     case 'wpn_flame':
-      if (shot.evolutionId === 'evol_flame_backdraft') return 'shot_flame_backdraft';
-      return shot.weaponLevel === 1 ? 'shot_flame_0' : shot.weaponLevel === 2 ? 'shot_flame_1' : shot.weaponLevel === 3 ? 'shot_flame_2' : 'shot_flame_3';
+      if (shot.evolutionId === 'evol_flame_backdraft') return BACKDRAFT_IDS[tier];
+      // Lv 3: 2-frame flickering wide ribbon.
+      if (tier === 3) return ((shot.ageTicks >> 1) & 1) === 0 ? 'shot_flame_lv3' : 'shot_flame_lv3_alt';
+      return FLAME_IDS[tier];
     case 'wpn_beam':
       if (shot.isArc) return 'shot_beam_arc';
+      if (shot.radiusFx <= BEAM_WING_MAX_RADIUS_FX || (tier >= 3 && shot.radiusFx <= BEAM_WING_MAX_RADIUS_FX_LV3)) return 'shot_beam_wing';
       if (shot.evolutionId === 'evol_beam_pierce') return 'shot_beam_rail';
-      return (shot.uid & 1) === 0 ? 'shot_beam_helix_0' : 'shot_beam_helix_1';
+      // Lv 4 inner lanes stay slimmer than the overcharged core so the 5 lanes read as distinct rails.
+      if (tier === 4 && shot.radiusFx < BEAM_LV4_CORE_MIN_RADIUS_FX) return 'shot_beam_lv2';
+      return BEAM_IDS[tier];
     case 'wpn_spread':
       if (shot.isShrapnel) return 'shot_spread_flak';
-      return shot.weaponLevel === 1
-        ? 'shot_spread_lv1'
-        : shot.weaponLevel === 2
-          ? 'shot_spread_lv2'
-          : shot.weaponLevel === 3
-            ? 'shot_spread_lv3'
-            : 'shot_spread_lv4';
+      return shot.vx === 0 ? SPREAD_CENTER_IDS[tier] : SPREAD_SIDE_IDS[tier];
   }
+}
+
+/** True when a Shark Fire plume's drawn leading edge is pinned at the 250 px range cap. */
+export function isFlameTipFrame(sample: Readonly<PlayerShotRenderSample>): boolean {
+  if (!Number.isFinite(sample.minTop)) return false;
+  // Flame plumes are centre-anchored: the unclamped top is exactly what `shotScreenRect` would draw.
+  const h = Math.max(1, Math.round(spriteSize(sample.spriteId).height * sample.scaleY));
+  return Math.round(sample.y - 0.5 * h) < sample.minTop;
+}
+
+function writeSample(
+  out: PlayerShotRenderSample[],
+  n: number,
+  spriteId: SpriteId,
+  pilot: 0 | 1,
+  x: number,
+  y: number,
+  scaleX: number,
+  scaleY: number,
+  minTop: number,
+): MutableSample {
+  let sample = out[n] as MutableSample | undefined;
+  if (!sample) {
+    sample = { spriteId, pilot, x, y, scaleX, scaleY, minTop };
+    out[n] = sample;
+  }
+  sample.spriteId = spriteId;
+  sample.pilot = pilot;
+  sample.x = x;
+  sample.y = y;
+  sample.scaleX = scaleX;
+  sample.scaleY = scaleY;
+  sample.minTop = minTop;
+  return sample;
 }
 
 /** Fill `out` with one render sample per active player shot (reuses `out`'s objects). */
@@ -153,18 +237,50 @@ export function samplePlayerShots(
       scaleX = 1 + FLAME_PLUME_GROWTH_X * t;
       scaleY = 1 + FLAME_PLUME_GROWTH_Y * t;
     }
-    let sample = out[n] as MutableSample | undefined;
-    if (!sample) {
-      sample = { spriteId: 'shot_spread_lv1', pilot: 0, x: 0, y: 0, scaleX: 1, scaleY: 1, minTop: -Infinity };
-      out[n] = sample;
+    const sample = writeSample(out, n, playerShotSpriteId(s), s.pilot, xFx / FX_SCALE, yFx / FX_SCALE, scaleX, scaleY, minTop);
+    // Range-cap burst-out: a plume whose leading edge reaches the cap swaps to the fiery
+    // 2-frame crown instead of being squashed against the wall.
+    if (s.weaponId === 'wpn_flame' && isFlameTipFrame(sample)) {
+      sample.spriteId = ((s.uid + s.ageTicks) & 1) === 0 ? 'shot_flame_tip_0' : 'shot_flame_tip_1';
     }
-    sample.spriteId = playerShotSpriteId(s);
-    sample.pilot = s.pilot;
-    sample.x = xFx / FX_SCALE;
-    sample.y = yFx / FX_SCALE;
-    sample.scaleX = scaleX;
-    sample.scaleY = scaleY;
-    sample.minTop = minTop;
+    n++;
+  }
+  out.length = n;
+  return out;
+}
+
+/** Muzzle flare sprite per weapon family. */
+export const MUZZLE_SPRITES = {
+  spread: 'fx_muzzle_spread',
+  flame: 'fx_muzzle_flame',
+  beam: 'fx_muzzle_beam',
+} as const satisfies Record<string, SpriteId>;
+export type MuzzleKind = keyof typeof MUZZLE_SPRITES;
+/** Flare lifetime (ticks): Spread 2, Shark Fire / Beam 3 (the beam flare bridges every 3-tick volley). */
+export const MUZZLE_TICKS: Readonly<Record<MuzzleKind, number>> = { spread: 2, flame: 3, beam: 3 };
+/** Flares sit bottom-anchored just above the ship centre, over the nose. */
+export const MUZZLE_NOSE_DY = 8;
+
+/**
+ * Append one muzzle-flare sample per pilot with a live flare, anchored to the pilot's
+ * interpolated position, after the `count` shot samples already in `out`. Flares live in
+ * the SAME `L4_PlayerFire` RenderTexture as the shots, so they count toward coverage.
+ */
+export function appendMuzzleSamples(
+  vfx: Readonly<Pick<VfxSystem, 'muzzles'>>,
+  world: Readonly<Pick<WorldState, 'players'>>,
+  alpha: number,
+  out: PlayerShotRenderSample[],
+): PlayerShotRenderSample[] {
+  const a = Math.min(1, Math.max(0, alpha));
+  let n = out.length;
+  for (const m of vfx.muzzles) {
+    if (!m.active) continue;
+    const p = world.players[m.pilot];
+    if (!p || !p.active || (p.status !== 'Alive' && p.status !== 'PendingDeathbomb')) continue;
+    const x = Math.round((p.prevX + (p.x - p.prevX) * a) / FX_SCALE);
+    const y = Math.round((p.prevY + (p.y - p.prevY) * a) / FX_SCALE) - MUZZLE_NOSE_DY;
+    writeSample(out, n, MUZZLE_SPRITES[m.kind], m.pilot, x, y, 1, 1, -Infinity);
     n++;
   }
   out.length = n;
@@ -216,16 +332,15 @@ export interface CoverageStats {
 const coverageMask = new Uint8Array(PLAYFIELD_AREA_PX);
 
 /**
- * Rasterizes every shot's baked sprite (alpha > 0, nearest sampling, exactly as the GPU
- * draws it with `roundPixels`) into a `270 × 360` union mask. Each screen pixel counts at
- * most once (matching group-composited `L4_PlayerFire`, where overlaps never stack), and
- * everything is clipped to `[0..269] × [0..359]`.
+ * Rasterize the exact `L4_PlayerFire` footprint into a `270 × 360` union mask (`1` = lit).
+ * Returns the number of lit pixels. Shared by the coverage gate and the beam continuity test.
  */
-export function measurePlayerVfxCoverage(
+export function rasterizePlayerVfxMask(
   shots: readonly PlayerShotRenderSample[],
   bakedSprites: ReadonlyMap<SpriteId, RawBakedSprite>,
-): CoverageStats {
-  coverageMask.fill(0);
+  mask: Uint8Array,
+): number {
+  mask.fill(0);
   let covered = 0;
   for (const shot of shots) {
     const sprite = bakedSprites.get(shot.spriteId);
@@ -243,13 +358,27 @@ export function measurePlayerVfxCoverage(
         const u = Math.min(sprite.width - 1, Math.floor(((x - r.left + 0.5) * sprite.width) / r.width));
         if ((sprite.rgba[(srcRow + u) * 4 + 3] ?? 0) === 0) continue;
         const di = dstRow + x;
-        if (coverageMask[di] === 0) {
-          coverageMask[di] = 1;
+        if (mask[di] === 0) {
+          mask[di] = 1;
           covered++;
         }
       }
     }
   }
+  return covered;
+}
+
+/**
+ * Rasterizes every shot's baked sprite (alpha > 0, nearest sampling, exactly as the GPU
+ * draws it with `roundPixels`) into a `270 × 360` union mask. Each screen pixel counts at
+ * most once (matching group-composited `L4_PlayerFire`, where overlaps never stack), and
+ * everything is clipped to `[0..269] × [0..359]`.
+ */
+export function measurePlayerVfxCoverage(
+  shots: readonly PlayerShotRenderSample[],
+  bakedSprites: ReadonlyMap<SpriteId, RawBakedSprite>,
+): CoverageStats {
+  const covered = rasterizePlayerVfxMask(shots, bakedSprites, coverageMask);
   return {
     coveredPx: covered,
     coverageRatio: covered / PLAYFIELD_AREA_PX,
@@ -298,7 +427,12 @@ export interface SparkFx {
   ageTicks: number;
 }
 
-export type RingKind = 'shatter' | 'bomb';
+/**
+ * `power_step` (gold, P sub-step / surplus), `power_level` (emerald + gold double shockwave),
+ * `power_max` (staggered MAX POWER rings) and `power_aura` (90-tick pulsing gold ring that
+ * follows its pilot) are all drawn on shaken `L5`, strictly under `L6` enemy bullets.
+ */
+export type RingKind = 'shatter' | 'bomb' | 'power_step' | 'power_level' | 'power_max' | 'power_aura';
 
 export interface RingFx {
   active: boolean;
@@ -308,7 +442,14 @@ export interface RingFx {
   ageTicks: number;
   maxTicks: number;
   maxRadius: number;
+  /** Stagger before the ring starts expanding (not drawn while > 0). */
+  delayTicks: number;
+  color: number;
+  /** Pilot the ring follows (`power_aura`), `-1` = world-fixed. */
+  pilot: -1 | 0 | 1;
 }
+
+export type CalloutLayer = 'L5_ExplosionsPickups' | 'L8_InWorldHUD';
 
 export interface CalloutFx {
   active: boolean;
@@ -320,6 +461,15 @@ export interface CalloutFx {
   maxTicks: number;
   /** Banner callouts are pinned (no rise) and blink. */
   banner: boolean;
+  /** Power callouts live on L5 (under enemy bullets); score / system callouts on the L8 HUD. */
+  layer: CalloutLayer;
+}
+
+export interface MuzzleFx {
+  active: boolean;
+  pilot: 0 | 1;
+  kind: MuzzleKind;
+  ticks: number;
 }
 
 export interface DecalFx {
@@ -342,6 +492,39 @@ export const MAX_SHAKE_PX = 6;
 export const SHAKE_DECAY_PER_TICK = 0.045;
 export const CALLOUT_TICKS = 48;
 export const BANNER_TICKS = 150;
+
+// v0.2 power escalation payoff (all cosmetic, all `vfxRng`).
+/** Callouts rise from 28 px above the pilot. */
+export const POWER_CALLOUT_DY = 28;
+export const POWER_STEP_RING_R = 22;
+export const POWER_STEP_RING_TICKS = 14;
+export const POWER_STEP_CALLOUT_TICKS = 36;
+export const POWER_STEP_SPARKS = 8;
+export const POWER_SURPLUS_SPARKS = 10;
+export const LEVEL_UP_RING_R = 34;
+export const LEVEL_UP_RING_TICKS = 20;
+export const LEVEL_UP_SPARKS = 16;
+export const LEVEL_UP_CALLOUT_TICKS = 44;
+export const LEVEL_UP_TRAUMA = 0.12;
+export const MAX_POWER_RING_R = 42;
+export const MAX_POWER_RING_TICKS = 24;
+export const MAX_POWER_SPARKS = 24;
+export const MAX_POWER_CALLOUT_TICKS = 45;
+export const MAX_POWER_TRAUMA = 0.2;
+/** Pulsing MAX aura: r = 18 px, clear of the r = 13/15 shield halo. */
+export const MAX_AURA_RING_R = 18;
+export const MAX_AURA_TICKS = 90;
+export const LEVEL_DOWN_CALLOUT_TICKS = 36;
+export const LEVEL_DOWN_SPARKS = 3;
+/** Ship white-silhouette flash on level up (peak 0.9, 0.4 under reduced flash). */
+export const LEVEL_FLASH_TICKS = 6;
+/** Hit sparks per weapon tier (Lv 1..4), capped at one burst per enemy per tick. */
+export const HIT_SPARKS_BY_TIER: readonly [number, number, number, number] = [1, 1, 2, 3];
+/** Kill bursts at Lv 4 carry +50% sparks. */
+export const LV4_KILL_SPARK_SCALE = 1.5;
+/** Shark Fire plumes at the 250 px cap shed an ember roughly every 4 ticks. */
+export const FLAME_EMBER_PERIOD = 4;
+const BEAM_SPLASH_FRAMES: readonly SpriteId[] = ['fx_beam_splash_0', 'fx_beam_splash_1'];
 
 const MAX_EXPLOSIONS = 96;
 const MAX_SPARKS = 384;
@@ -388,6 +571,16 @@ export class VfxSystem {
   readonly rings: RingFx[];
   readonly callouts: CalloutFx[];
   readonly decals: DecalFx[];
+  /** One muzzle flare per pilot (L4, refreshed by `player_shot_fired`). */
+  readonly muzzles: readonly [MuzzleFx, MuzzleFx];
+  /** Per-pilot level-up white-silhouette flash (remaining ticks). */
+  readonly pilotFlash: [number, number] = [0, 0];
+  /** Sim tick of the event batch being ingested (per-tick caps reset when it changes). */
+  private eventTick = -1;
+  /** Enemy uids that already produced a hit burst this tick. */
+  private readonly hitBurstUids = new Set<number>();
+  /** Highest weapon tier that landed a hit this tick (kill bursts inherit it). */
+  private tickHitTier = 0;
   /** Cosmetic tick counter (advances once per `step()`). */
   vfxTick = 0;
   bombFlashAlpha = 0;
@@ -413,8 +606,33 @@ export class VfxSystem {
       scrollAtSpawnPx: 0,
     }));
     this.sparks = makePool(MAX_SPARKS, () => ({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, color: FX.spark, size: 1 as 1 | 2, ageTicks: 0 }));
-    this.rings = makePool(MAX_RINGS, () => ({ active: false, kind: 'shatter' as RingKind, x: 0, y: 0, ageTicks: 0, maxTicks: 1, maxRadius: 0 }));
-    this.callouts = makePool(MAX_CALLOUTS, () => ({ active: false, text: '', color: 0xffffff, x: 0, y: 0, ageTicks: 0, maxTicks: 1, banner: false }));
+    this.rings = makePool(MAX_RINGS, () => ({
+      active: false,
+      kind: 'shatter' as RingKind,
+      x: 0,
+      y: 0,
+      ageTicks: 0,
+      maxTicks: 1,
+      maxRadius: 0,
+      delayTicks: 0,
+      color: FX.ring,
+      pilot: -1 as -1 | 0 | 1,
+    }));
+    this.callouts = makePool(MAX_CALLOUTS, () => ({
+      active: false,
+      text: '',
+      color: 0xffffff,
+      x: 0,
+      y: 0,
+      ageTicks: 0,
+      maxTicks: 1,
+      banner: false,
+      layer: 'L8_InWorldHUD' as CalloutLayer,
+    }));
+    this.muzzles = [
+      { active: false, pilot: 0, kind: 'spread', ticks: 0 },
+      { active: false, pilot: 1, kind: 'spread', ticks: 0 },
+    ];
     this.decals = makePool(MAX_DECALS, () => ({
       active: false,
       spriteId: 'crater_sm' as SpriteId,
@@ -431,9 +649,14 @@ export class VfxSystem {
     const fresh = createRng(runSeed, VFX_RNG_SALT);
     this.rng.state = fresh.state;
     this.hitFlashMap.clear();
-    for (const p of [this.explosions, this.sparks, this.rings, this.callouts, this.decals] as { active: boolean }[][]) {
+    for (const p of [this.explosions, this.sparks, this.rings, this.callouts, this.decals, this.muzzles] as { active: boolean }[][]) {
       for (const s of p) s.active = false;
     }
+    this.pilotFlash[0] = 0;
+    this.pilotFlash[1] = 0;
+    this.eventTick = -1;
+    this.hitBurstUids.clear();
+    this.tickHitTier = 0;
     this.vfxTick = 0;
     this.bombFlashAlpha = 0;
     this.shakeTrauma = 0;
@@ -470,6 +693,29 @@ export class VfxSystem {
     return (peak * t) / HIT_FLASH_TICKS;
   }
 
+  /** Level-up white-silhouette flash strength `[0, 1]` for a pilot (reduced-flash aware). */
+  pilotFlashAlpha(pilot: 0 | 1): number {
+    const t = this.pilotFlash[pilot];
+    if (t <= 0) return 0;
+    const peak = this.settings.reducedFlash ? 0.4 : 0.9;
+    return (peak * t) / LEVEL_FLASH_TICKS;
+  }
+
+  /** MAX aura pulse `[0, 1]` (cosmetic clock). */
+  auraPulse(): number {
+    return 0.5 + 0.5 * Math.sin((this.vfxTick * 2 * Math.PI) / 20);
+  }
+
+  /** `P` badge: subtle ±1 px bob. */
+  powerPickupBob(uid: number): number {
+    return Math.round(Math.sin(((this.vfxTick + uid * 11) * 2 * Math.PI) / 40));
+  }
+
+  /** `P` badge: 2-frame gold glint (6 of every 24 ticks). */
+  powerPickupGlint(uid: number): boolean {
+    return (this.vfxTick + uid * 5) % 24 < 6;
+  }
+
   /** Rescue Beacon aura pulse `[0, 1]` (cosmetic clock). */
   beaconPulse(): number {
     return 0.5 + 0.5 * Math.sin((this.vfxTick * 2 * Math.PI) / 30);
@@ -493,7 +739,7 @@ export class VfxSystem {
    * `groundScrollPx`: terrain scroll at spawn for a ground-origin blast (it then scrolls
    * with the terrain, exactly like its crater decal); `null` for air / screen-space blasts.
    */
-  spawnExplosion(stage: ExplosionStage, x: number, y: number, delayTicks = 0, groundScrollPx: number | null = null): void {
+  spawnExplosion(stage: ExplosionStage, x: number, y: number, delayTicks = 0, groundScrollPx: number | null = null, sparkScale = 1): void {
     const groundAnchored = groundScrollPx !== null;
     const scrollAtSpawnPx = groundScrollPx ?? 0;
     const e = claimSlot(this.explosions);
@@ -508,7 +754,7 @@ export class VfxSystem {
     e.ticksPerFrame = stage === 'large' ? 4 : 3;
     e.groundAnchored = groundAnchored;
     e.scrollAtSpawnPx = scrollAtSpawnPx;
-    this.spawnSparks(x, y, SPARK_COUNT[stage], stage === 'large' ? 2.6 : 1.8, stage === 'large' ? 26 : 18, false);
+    this.spawnSparks(x, y, Math.round(SPARK_COUNT[stage] * sparkScale), stage === 'large' ? 2.6 : 1.8, stage === 'large' ? 26 : 18, false);
     if (stage === 'large') {
       for (let i = 0; i < 3; i++) {
         const sat = claimSlot(this.explosions);
@@ -528,7 +774,8 @@ export class VfxSystem {
     this.addShake(SHAKE_TRAUMA[stage]);
   }
 
-  spawnSparks(x: number, y: number, count: number, speed: number, life: number, graze: boolean): void {
+  /** `color`: fixed spark tint (weapon-tinted hits, power gold); default = warm explosion mix. */
+  spawnSparks(x: number, y: number, count: number, speed: number, life: number, graze: boolean, color = -1, hotColor = -1): void {
     for (let i = 0; i < count; i++) {
       const s = claimSlot(this.sparks);
       const ang = this.rand() * Math.PI * 2;
@@ -542,12 +789,93 @@ export class VfxSystem {
       s.vy = Math.sin(ang) * v;
       s.maxLife = Math.max(4, Math.round(life * (0.6 + 0.4 * this.rand())));
       s.life = s.maxLife;
-      s.color = graze ? RUNTIME_COLORS.grazeSpark.color : roll < 0.35 ? RUNTIME_COLORS.sparkHot.color : roll < 0.75 ? RUNTIME_COLORS.spark.color : RUNTIME_COLORS.sparkEmber.color;
+      s.color = graze
+        ? RUNTIME_COLORS.grazeSpark.color
+        : color >= 0
+          ? hotColor >= 0 && roll < 0.35
+            ? hotColor
+            : color
+          : roll < 0.35
+            ? RUNTIME_COLORS.sparkHot.color
+            : roll < 0.75
+              ? RUNTIME_COLORS.spark.color
+              : RUNTIME_COLORS.sparkEmber.color;
       s.size = !graze && roll < 0.25 ? 2 : 1;
     }
   }
 
-  spawnRing(kind: RingKind, x: number, y: number): void {
+  /** One rising Shark Fire ember at the 250 px range wall. */
+  spawnEmber(x: number, y: number): void {
+    const s = claimSlot(this.sparks);
+    const roll = this.rand();
+    s.active = true;
+    s.ageTicks = 0;
+    s.x = x + Math.round(this.srand() * 4);
+    s.y = y;
+    s.vx = this.srand() * 0.5;
+    s.vy = -0.6 - this.rand() * 0.8;
+    s.maxLife = 10 + Math.round(this.rand() * 6);
+    s.life = s.maxLife;
+    s.color = roll < 0.4 ? RUNTIME_COLORS.flameEmberHot.color : RUNTIME_COLORS.flameEmber.color;
+    s.size = 1;
+  }
+
+  /** Short sprite-frame effect (e.g. the 2-frame beam burn point) on L5, no sparks / shake. */
+  spawnFrames(frames: readonly SpriteId[], x: number, y: number, ticksPerFrame: number): void {
+    const e = claimSlot(this.explosions);
+    e.active = true;
+    e.x = Math.round(x);
+    e.y = Math.round(y);
+    e.stage = 'small';
+    e.delayTicks = 0;
+    e.ageTicks = 0;
+    e.frames = frames;
+    e.scale = 1;
+    e.ticksPerFrame = ticksPerFrame;
+    e.groundAnchored = false;
+    e.scrollAtSpawnPx = 0;
+  }
+
+  /** Power escalation ring (`power_*` kinds); `pilot` makes it follow that ship. */
+  spawnPowerRing(kind: Exclude<RingKind, 'shatter' | 'bomb'>, x: number, y: number, radius: number, ticks: number, color: number, delayTicks = 0, pilot: -1 | 0 | 1 = -1): void {
+    const r = claimSlot(this.rings);
+    r.active = true;
+    r.kind = kind;
+    r.x = x;
+    r.y = y;
+    r.ageTicks = 0;
+    r.maxTicks = ticks;
+    r.maxRadius = radius;
+    r.delayTicks = delayTicks;
+    r.color = color;
+    r.pilot = pilot;
+  }
+
+  /** Refresh a pilot's muzzle flare (L4). */
+  triggerMuzzle(pilot: 0 | 1, weapon: string): void {
+    const kind: MuzzleKind = weapon.includes('beam') ? 'beam' : weapon.includes('flame') ? 'flame' : 'spread';
+    const m = this.muzzles[pilot];
+    m.active = true;
+    m.kind = kind;
+    m.ticks = MUZZLE_TICKS[kind];
+  }
+
+  /**
+   * Per-tick read-only world observation (after `ingestEvents`): Shark Fire plumes at the
+   * 250 px range wall shed a tiny L5 ember every ~4 ticks so the limit reads as fiery.
+   */
+  observeWorld(world: Readonly<WorldState>): void {
+    for (const s of world.pools.playerShots) {
+      if (!s.active || s.weaponId !== 'wpn_flame' || s.hardRangeCapFx <= 0) continue;
+      const reachFx = s.originY - s.y + s.radiusFx;
+      const speedFx = Math.abs(s.vy) + Math.abs(s.vx);
+      if (reachFx < s.hardRangeCapFx - speedFx * 2) continue;
+      if ((this.vfxTick + s.uid) % FLAME_EMBER_PERIOD !== 0) continue;
+      this.spawnEmber(s.x / FX_SCALE, (s.originY - s.hardRangeCapFx) / FX_SCALE);
+    }
+  }
+
+  spawnRing(kind: 'shatter' | 'bomb', x: number, y: number): void {
     const r = claimSlot(this.rings);
     r.active = true;
     r.kind = kind;
@@ -556,9 +884,12 @@ export class VfxSystem {
     r.ageTicks = 0;
     r.maxTicks = kind === 'shatter' ? SHATTER_RING_TICKS : BOMB_RING_TICKS;
     r.maxRadius = kind === 'shatter' ? SHATTER_RING_RADIUS_PX : BOMB_RING_RADIUS_PX;
+    r.delayTicks = 0;
+    r.color = kind === 'shatter' ? RUNTIME_COLORS.shatterRing.color : RUNTIME_COLORS.bombRing.color;
+    r.pilot = -1;
   }
 
-  spawnCallout(text: string, color: number, x: number, y: number, banner = false): void {
+  spawnCallout(text: string, color: number, x: number, y: number, banner = false, ticks = 0, layer: CalloutLayer = 'L8_InWorldHUD'): void {
     const c = claimSlot(this.callouts);
     c.active = true;
     c.text = text;
@@ -566,8 +897,23 @@ export class VfxSystem {
     c.x = Math.round(x);
     c.y = Math.round(y);
     c.ageTicks = 0;
-    c.maxTicks = banner ? BANNER_TICKS : CALLOUT_TICKS;
+    c.maxTicks = ticks > 0 ? ticks : banner ? BANNER_TICKS : CALLOUT_TICKS;
     c.banner = banner;
+    c.layer = layer;
+  }
+
+  /** Crisp outlined L5 power callout, clamped so the whole word stays on the playfield. */
+  private spawnPowerCallout(text: string, color: number, x: number, y: number, ticks: number): void {
+    const halfW = Math.ceil((text.length * 6 + 1) / 2) + 1;
+    const cx = Math.min(PLAYFIELD_W - halfW, Math.max(halfW, x));
+    const cy = Math.max(8, y - POWER_CALLOUT_DY);
+    this.spawnCallout(text, color, cx, cy, false, ticks, 'L5_ExplosionsPickups');
+  }
+
+  /** Weapon tier of an event: `chain` (sim v0.2 payload) or the pilot's live level. */
+  private eventTier(e: Readonly<SimEvent>, world?: Readonly<WorldState>): Tier {
+    if (e.chain >= 1) return tierOf(e.chain);
+    return tierOf(world?.players[e.pilot]?.weaponLevel ?? 1);
   }
 
   spawnDecal(spriteId: SpriteId, x: number, y: number, scrollPx: number): void {
@@ -606,17 +952,43 @@ export class VfxSystem {
     const x = e.xFx / FX_SCALE;
     const y = e.yFx / FX_SCALE;
     const scrollPx = world ? world.timeline.totalScrollPxFx / FX_SCALE : 0;
+    if (e.tick !== this.eventTick) {
+      this.eventTick = e.tick;
+      this.hitBurstUids.clear();
+      this.tickHitTier = 0;
+    }
     switch (e.type) {
+      case 'player_shot_fired':
+        this.triggerMuzzle(e.pilot, e.weapon);
+        break;
       case 'enemy_hit': {
         const uid = e.value > 0 ? e.value : world ? nearestEnemyUid(world, e.xFx, e.yFx) : -1;
         if (uid > 0) this.hitFlashMap.set(uid, HIT_FLASH_TICKS);
-        if (this.rand() < 0.5) this.spawnSparks(x, y, 1, 1.4, 8, false);
+        const tier = this.eventTier(e, world);
+        if (tier > this.tickHitTier) this.tickHitTier = tier;
+        // Cap: one weapon-tinted burst per enemy per tick (multi-lane beams hit many times).
+        if (uid > 0) {
+          if (this.hitBurstUids.has(uid)) break;
+          this.hitBurstUids.add(uid);
+        }
+        const beam = e.weapon.includes('beam');
+        const [color, hot] = beam
+          ? [RUNTIME_COLORS.sparkBeam.color, RUNTIME_COLORS.sparkBeamHot.color]
+          : e.weapon.includes('flame')
+            ? [RUNTIME_COLORS.sparkFlame.color, RUNTIME_COLORS.sparkHot.color]
+            : e.weapon.includes('spread')
+              ? [RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.spark.color]
+              : [-1, -1];
+        this.spawnSparks(x, y, HIT_SPARKS_BY_TIER[tier - 1] ?? 1, 1.2 + 0.2 * tier, 8, false, color, hot);
+        // The continuous beam visibly terminates with a crisp emerald-white burn point.
+        if (beam) this.spawnFrames(BEAM_SPLASH_FRAMES, x, y, 2);
         break;
       }
       case 'enemy_destroyed': {
         const stage = sizeToStage(e.size);
         const ground = e.kind === 'ground';
-        this.spawnExplosion(stage, x, y, 0, ground ? scrollPx : null);
+        const killTier = Math.max(e.chain, this.tickHitTier);
+        this.spawnExplosion(stage, x, y, 0, ground ? scrollPx : null, killTier >= 4 ? LV4_KILL_SPARK_SCALE : 1);
         if (ground) this.spawnDecal(stage === 'small' ? 'crater_sm' : 'crater_lg', x, y, scrollPx);
         if (e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 10);
         break;
@@ -668,6 +1040,52 @@ export class VfxSystem {
       case 'pickup_collected':
         if (e.kind === 'medal' && e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 8);
         break;
+      case 'power_pickup': {
+        const surplus = e.kind === 'surplus';
+        this.spawnPowerRing('power_step', x, y, POWER_STEP_RING_R, POWER_STEP_RING_TICKS, RUNTIME_COLORS.powerRing.color);
+        this.spawnSparks(x, y, surplus ? POWER_SURPLUS_SPARKS : POWER_STEP_SPARKS, 1.9, 14, false, RUNTIME_COLORS.powerRing.color, RUNTIME_COLORS.powerSpark.color);
+        const text = surplus ? `MAX +${e.value > 0 ? e.value : 1000}` : 'POWER +1!';
+        this.spawnPowerCallout(text, RUNTIME_COLORS.calloutPower.color, x, y, POWER_STEP_CALLOUT_TICKS);
+        break;
+      }
+      case 'weapon_level_up': {
+        const level = tierOf(e.value > 0 ? e.value : (world?.players[e.pilot]?.weaponLevel ?? 2));
+        const max = e.kind === 'max' || level === 4;
+        if (max) {
+          this.spawnPowerRing('power_max', x, y, MAX_POWER_RING_R, MAX_POWER_RING_TICKS, RUNTIME_COLORS.powerRing.color);
+          this.spawnPowerRing('power_max', x, y, MAX_POWER_RING_R, MAX_POWER_RING_TICKS, RUNTIME_COLORS.levelRingEmerald.color, 6);
+          this.spawnPowerRing('power_aura', x, y, MAX_AURA_RING_R, MAX_AURA_TICKS, RUNTIME_COLORS.maxAura.color, 0, e.pilot);
+          this.spawnSparks(x, y, MAX_POWER_SPARKS, 2.6, 20, false, RUNTIME_COLORS.powerRing.color, RUNTIME_COLORS.powerSpark.color);
+          this.spawnPowerCallout('MAX POWER!', RUNTIME_COLORS.calloutMax.color, x, y, MAX_POWER_CALLOUT_TICKS);
+          this.addShake(MAX_POWER_TRAUMA);
+        } else {
+          this.spawnPowerRing('power_level', x, y, LEVEL_UP_RING_R, LEVEL_UP_RING_TICKS, RUNTIME_COLORS.levelRingEmerald.color);
+          this.spawnPowerRing('power_level', x, y, LEVEL_UP_RING_R - 4, LEVEL_UP_RING_TICKS, RUNTIME_COLORS.powerRing.color, 3);
+          this.spawnSparks(x, y, LEVEL_UP_SPARKS, 2.2, 18, false, RUNTIME_COLORS.levelRingEmeraldHi.color, RUNTIME_COLORS.powerSpark.color);
+          this.spawnPowerCallout(`LEVEL UP! LV ${level}`, RUNTIME_COLORS.calloutLevel.color, x, y, LEVEL_UP_CALLOUT_TICKS);
+          this.addShake(LEVEL_UP_TRAUMA);
+        }
+        this.pilotFlash[e.pilot] = LEVEL_FLASH_TICKS;
+        break;
+      }
+      case 'weapon_level_down': {
+        const level = tierOf(e.value > 0 ? e.value : (world?.players[e.pilot]?.weaponLevel ?? 1));
+        this.spawnPowerCallout(`LV ${level}`, RUNTIME_COLORS.calloutDown.color, x, y, LEVEL_DOWN_CALLOUT_TICKS);
+        for (let i = 0; i < LEVEL_DOWN_SPARKS; i++) {
+          const sp = claimSlot(this.sparks);
+          sp.active = true;
+          sp.ageTicks = 0;
+          sp.x = x + (i - 1) * 4;
+          sp.y = y;
+          sp.vx = this.srand() * 0.4;
+          sp.vy = 0.8 + this.rand() * 0.6;
+          sp.maxLife = 14;
+          sp.life = sp.maxLife;
+          sp.color = RUNTIME_COLORS.powerDownSpark.color;
+          sp.size = 1;
+        }
+        break;
+      }
       default:
         break;
     }
@@ -676,6 +1094,13 @@ export class VfxSystem {
   /** Advance every cosmetic effect by one sim tick. Never reads or writes `WorldState`. */
   step(): void {
     this.vfxTick++;
+    for (const m of this.muzzles) {
+      if (!m.active) continue;
+      m.ticks--;
+      if (m.ticks <= 0) m.active = false;
+    }
+    if (this.pilotFlash[0] > 0) this.pilotFlash[0]--;
+    if (this.pilotFlash[1] > 0) this.pilotFlash[1]--;
     for (const [uid, t] of this.hitFlashMap) {
       if (t <= 1) this.hitFlashMap.delete(uid);
       else this.hitFlashMap.set(uid, t - 1);
@@ -701,6 +1126,10 @@ export class VfxSystem {
     }
     for (const r of this.rings) {
       if (!r.active) continue;
+      if (r.delayTicks > 0) {
+        r.delayTicks--;
+        continue;
+      }
       r.ageTicks++;
       if (r.ageTicks >= r.maxTicks) r.active = false;
     }
@@ -758,7 +1187,7 @@ export class VfxSystem {
 
   activeCount(): number {
     let n = this.hitFlashMap.size;
-    for (const p of [this.explosions, this.sparks, this.rings, this.callouts, this.decals] as { active: boolean }[][]) {
+    for (const p of [this.explosions, this.sparks, this.rings, this.callouts, this.decals, this.muzzles] as { active: boolean }[][]) {
       for (const s of p) if (s.active) n++;
     }
     return n;

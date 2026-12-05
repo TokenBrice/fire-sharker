@@ -349,10 +349,56 @@ export const AIRFRAME = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const WEAPON = {
-  spread: { dark: 0x15a6cc, bright: 0x6ef2ff, core: 0xe4fdff },
-  flame: { outer: 0xd93814, mid: 0xff851b, core: 0xffdd66, hot: 0xfff6d2 },
+  /** Cyan Chevron Fan; `deep` is the heavy-tier (Lv 3–4) chevron outline. */
+  spread: { deep: 0x0b5a73, dark: 0x15a6cc, bright: 0x6ef2ff, core: 0xe4fdff },
+  /**
+   * Shark Fire temperature ramp: Lv 1 amber tongue (`outer → mid → core`), Lv 2 adds the
+   * hot cream core, Lv 3–4 climb to `gold` / `white` with a 1 px `cobalt` far-tip lick
+   * (H ≈ 222°, far outside the reserved magenta band).
+   */
+  flame: {
+    deep: 0xa8260c,
+    outer: 0xd93814,
+    mid: 0xff851b,
+    core: 0xffdd66,
+    hot: 0xfff6d2,
+    gold: 0xffe9a0,
+    white: 0xffffff,
+    cobalt: 0x3d7dff,
+    cobaltHi: 0x8cc4ff,
+  },
   backdraft: { rim: 0xffc233, rimDark: 0xc98612, outer: 0xff6a1a, core: 0xffe680, white: 0xffffff },
-  beam: { dark: 0x12a850, mid: 0x24eb74, core: 0xb8ffd4 },
+  /**
+   * Emerald Prism Beam: crisp dark forest-emerald 1 px `edge` rim so the column pops over
+   * Sector 1 olive grass, then `dark → mid → core → hot` toward the `#E8FFF0` centre.
+   */
+  beam: { edge: 0x0a5a2a, dark: 0x12a850, mid: 0x24eb74, core: 0xb8ffd4, hot: 0xe8fff0 },
+} as const;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// L3/L5 — Power escalation (wingtip pips, shockwave rings, callouts)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Powerup / level-up payoff colours. Gold + emerald only (never magenta, never violet):
+ * audited raw and after every colour-blind matrix by `paletteBakery.test.ts`.
+ */
+export const POWER = {
+  /** Lv 2–3 wingtip energy pips (L3): ice-mint core + white glint. */
+  pip: 0x9dfbe0,
+  pipHi: 0xffffff,
+  /** Lv 4 "bright gold wings". */
+  gold: 0xffc933,
+  goldHi: 0xfff1a8,
+  goldDeep: 0xb7790f,
+  /** Level-up shockwave partner ring. */
+  emerald: 0x2fe08a,
+  emeraldHi: 0xb8ffd4,
+  /** Callouts (L5, outlined): amber `POWER +1!`, gold `LEVEL UP!`, white-gold `MAX POWER!`, grey `LV 1`. */
+  calloutPower: 0xffb53a,
+  calloutLevel: 0xffe066,
+  calloutMax: 0xfff4c8,
+  calloutDown: 0x9aa3ab,
 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────

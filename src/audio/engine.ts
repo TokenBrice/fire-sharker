@@ -21,6 +21,7 @@ import {
   FM_PROCESSOR_NAME,
   type AudioSimEvent,
   type DuckSpec,
+  type SfxId,
   type TrackId,
   type UiCueType,
   type WorkletInMessage,
@@ -275,7 +276,8 @@ export class AudioEngine {
     if (events.length === 0) return;
     const res = this.router.route(events, ctx.currentTime);
     for (const t of res.triggers) {
-      this.outbox.push({ type: 'sfxTrigger', time: 0, sfx: t.sfx, gain: t.gain, pitch: t.pitch, pan: t.pan });
+      // v0.2 ids (`SfxIdV2`) are plain SFX_BANK keys in the worklet; the message type predates them.
+      this.outbox.push({ type: 'sfxTrigger', time: 0, sfx: t.sfx as SfxId, gain: t.gain, pitch: t.pitch, pan: t.pan });
     }
     for (const d of res.ducks) this.duck(d);
     this.flush();

@@ -1,3 +1,6 @@
+@import './ui/styles/fonts.css';
+@import './ui/styles/tokens.css';
+
 *, *::before, *::after {
   box-sizing: border-box;
 }
@@ -8,10 +11,21 @@ html, body, #root {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #0b0e11;
-  color: #e8ecf0;
+  color: #e9f0f6;
   font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   user-select: none;
+}
+
+/* Atmospheric blueprint backdrop: radial deck light, 32px drafting grid, vignette. */
+body {
+  background-color: #060a0f;
+  background-image:
+    radial-gradient(ellipse 70% 55% at 50% 38%, rgb(36 72 104 / 0.38), transparent 70%),
+    linear-gradient(rgb(63 214 240 / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(63 214 240 / 0.05) 1px, transparent 1px),
+    radial-gradient(ellipse 120% 100% at 50% 50%, transparent 55%, rgb(0 0 0 / 0.7) 100%);
+  background-size: auto, 32px 32px, 32px 32px, auto;
+  background-position: center, center, center, center;
 }
 
 canvas {

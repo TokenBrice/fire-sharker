@@ -1,16 +1,20 @@
-// Fire Sharker v0.1 — pure, DOM-free UI formatting helpers (unit-tested in tests/ui/format.test.ts).
+// Fire Sharker v0.2 — pure, DOM-free UI formatting helpers (unit-tested in tests/ui/arcadeUi.test.ts).
 //
 // Everything here maps integer sim/save units (ticks, bps, SubHp, gauge %) to short
 // arcade-cabinet readouts. No React, no DOM, no sim mutation.
 import type {
+  LoadoutTag,
   ModuleDrawbackDef,
   ModuleEffectDef,
   ModuleSlot,
   ModuleTier,
+  RetrofitEffectDef,
   WeaponId,
 } from '@content/types';
+import { STRINGS_EN } from '@content/strings.en';
+import { WEAPONS } from '@content/weapons';
 import type { PilotStatus } from '@sim/state/world';
-import { BPS_ONE, TICK_HZ } from '@sim/constants';
+import { BPS_ONE, MAX_WEAPON_LEVEL, P_SUBSTEP_DMG_BONUS_BPS, TICK_HZ, pIconsRequiredForNextTier } from '@sim/constants';
 
 /** Short cabinet labels (the string table carries the long marketing names). */
 export const WEAPON_SHORT: Readonly<Record<WeaponId, string>> = {
@@ -219,4 +223,184 @@ export function fitPlayfieldScale(w: number, h: number, baseW = 270, baseH = 360
   if (w <= 0 || h <= 0) return 1;
   const fit = Math.min(w / baseW, h / baseH);
   return fit >= 1 ? Math.floor(fit) : Math.max(0.25, Math.floor(fit * 100) / 100);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// v0.2 weapon level escalation (HUD delta badge, title cards, next-level hint)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type WeaponLevel = 1 | 2 | 3 | 4;
+
+/** Plain-English archetype tagline per weapon (title cards). */
+export const WEAPON_TAGLINE: Readonly<Record<WeaponId, string>> = {
+  wpn_spread: 'FULL-SCREEN FAN · CROWD CONTROL',
+  wpn_flame: 'CLOSE-TO-MID TORRENT · PIERCING BURN',
+  wpn_beam: 'FULL-SCREEN LASER · PIERCING FOCUS',
+};
+
+const PATTERN_UNIT: Readonly<Record<WeaponId, string>> = {
+  wpn_spread: 'WAY',
+  wpn_flame: 'PLUME',
+  wpn_beam: 'LANE',
+};
+
+const clampLevel = (level: number): WeaponLevel => (level <= 1 ? 1 : level >= 4 ? 4 : (Math.floor(level) as WeaponLevel));
+
+/** Number of projectile streams fired per volley at `level`. */
+export function weaponStreamCount(id: WeaponId, level: number): number {
+  const tier = WEAPONS[id].tiers[clampLevel(level) - 1];
+  if (!tier) return 0;
+  let n = 0;
+  for (const e of tier.emitters) n += e.count;
+  return n;
+}
+
+/** `"5-WAY"` / `"4-PLUME"` / `"5-LANE"` geometry label. */
+export function weaponPatternLabel(id: WeaponId, level: number): string {
+  return `${weaponStreamCount(id, level)}-${PATTERN_UNIT[id]}`;
+}
+
+/** Total emitted DPS (HP/s, no falloff) at `level`: Σ(damageSub × count) × 60 / cooldown / 100. */
+export function weaponEmittedDps(id: WeaponId, level: number): number {
+  const tier = WEAPONS[id].tiers[clampLevel(level) - 1];
+  if (!tier) return 0;
+  let sub = 0;
+  for (const e of tier.emitters) sub += e.damageSub * e.count;
+  return (sub * TICK_HZ) / Math.max(1, tier.cooldownTicks) / 100;
+}
+
+export interface WeaponLevelDelta {
+  readonly weaponId: WeaponId;
+  readonly from: WeaponLevel;
+  readonly to: WeaponLevel;
+  readonly pattern: string;
+  /** Signed integer percent change in emitted DPS. */
+  readonly dmgPct: number;
+  readonly isMax: boolean;
+  /** `"LV1→LV2 · 5-WAY · +62% DMG"` */
+  readonly text: string;
+}
+
+/** Crisp level-up delta computed from the live `WEAPONS` tables (pure). */
+export function weaponLevelDelta(id: WeaponId, from: number, to: number): WeaponLevelDelta {
+  const f = clampLevel(from);
+  const t = clampLevel(to);
+  const a = weaponEmittedDps(id, f);
+  const b = weaponEmittedDps(id, t);
+  const dmgPct = a > 0 ? Math.round(((b - a) * 100) / a) : 0;
+  const pattern = weaponPatternLabel(id, t);
+  const sign = dmgPct >= 0 ? '+' : '−';
+  return {
+    weaponId: id,
+    from: f,
+    to: t,
+    pattern,
+    dmgPct,
+    isMax: t === MAX_WEAPON_LEVEL,
+    text: `LV${f}→LV${t} · ${pattern} · ${sign}${Math.abs(dmgPct)}% DMG`,
+  };
+}
+
+/** P icons still needed to reach the next level (0 at MAX). */
+export function pIconsRemaining(level: number, pProgress: number): number {
+  const need = pIconsRequiredForNextTier(clampLevel(level));
+  return Math.max(0, need - Math.max(0, Math.floor(pProgress)));
+}
+
+/** Anticipatory HUD hint: `"NEXT: 5-WAY · 1 P"` (`null` at MAX). */
+export function nextLevelHint(id: WeaponId, level: number, pProgress: number): string | null {
+  const lv = clampLevel(level);
+  if (lv >= MAX_WEAPON_LEVEL) return null;
+  return `NEXT: ${weaponPatternLabel(id, lv + 1)} · ${pIconsRemaining(lv, pProgress)} P`;
+}
+
+/** Active sub-step overdrive bonus in bps (+5% per intermediate P pip). */
+export function overdriveBps(level: number, pProgress: number): number {
+  if (clampLevel(level) >= MAX_WEAPON_LEVEL) return 0;
+  return Math.max(0, Math.floor(pProgress)) * P_SUBSTEP_DMG_BONUS_BPS;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Retrofit draft copy
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type RetrofitCategory = 'offense' | 'defense' | 'utility';
+
+export function retrofitCategory(effect: RetrofitEffectDef): RetrofitCategory {
+  switch (effect.kind) {
+    case 'armor_break':
+    case 'weapon_bonus':
+    case 'bomb_shrapnel':
+    case 'swap_shockwave':
+      return 'offense';
+    case 'graze_overcharge':
+    case 'graze_radar':
+      return 'defense';
+    case 'pickup_magnet':
+    case 'swap_quickdraw':
+    case 'wingman_sync':
+      return 'utility';
+  }
+}
+
+/** Clear numeric one-liner for a retrofit card. */
+export function describeRetrofitEffect(effect: RetrofitEffectDef): string {
+  switch (effect.kind) {
+    case 'armor_break':
+      return `${formatBpsPercent(effect.bps)} DMG VS ARMOR`;
+    case 'pickup_magnet':
+      return `${formatBpsPercent(effect.radiusBps)} PICKUP RADIUS`;
+    case 'graze_overcharge':
+      return `${formatBpsPercent(effect.gaugeBps)} GAUGE PER GRAZE`;
+    case 'bomb_shrapnel':
+      return `${effect.count} SHRAPNEL · ${formatBpsPercent(effect.damageBps, false)} DMG EACH`;
+    case 'graze_radar':
+      return `${formatBpsPercent(effect.radiusBps)} GRAZE RADIUS`;
+    case 'weapon_bonus':
+      return `${formatBpsPercent(effect.bps)} ${WEAPON_SHORT[effect.weaponId]} DMG`;
+    case 'swap_shockwave':
+      return `${px(effect.radiusFx)}px SWAP SHOCKWAVE · ${Math.round(effect.damageSub / 100)} DMG`;
+    case 'swap_quickdraw':
+      return `${formatBpsPercent(effect.rampDeltaBps)} SWAP TIME`;
+    case 'wingman_sync':
+      return `${formatBpsPercent(effect.bps)} WINGMAN POWER`;
+  }
+}
+
+const TAG_LABEL: Readonly<Record<Exclude<LoadoutTag, WeaponId | `evol_${string}` | `chassis_${string}`>, string>> = {
+  has_secondary: 'Secondary Weapon',
+  has_shield_core: 'Shield Core',
+  has_wingman: 'Wingman Module',
+  has_ordnance_mod: 'Ordnance Module',
+  has_active_avionics: 'Active Avionics',
+  mode_coop: 'Co-op Sortie',
+};
+
+/** Human-readable synergy chip for a loadout tag (weapon / evolution / airframe names from STRINGS_EN). */
+export function synergyLabel(tag: LoadoutTag): string {
+  if (tag in STRINGS_EN.weapons) return STRINGS_EN.weapons[tag as WeaponId].name;
+  if (tag in STRINGS_EN.evolutions) return STRINGS_EN.evolutions[tag as keyof typeof STRINGS_EN.evolutions].name;
+  if (tag in STRINGS_EN.airframes) return STRINGS_EN.airframes[tag as keyof typeof STRINGS_EN.airframes].name;
+  return TAG_LABEL[tag as keyof typeof TAG_LABEL] ?? String(tag);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Squadron XP milestone bar (display-only; the save carries cumulative XP)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const XP_MILESTONE_STEP = 1_000;
+
+export interface XpMilestone {
+  readonly milestone: number;
+  readonly into: number;
+  readonly span: number;
+  readonly percent: number;
+}
+
+/** Progress of cumulative `xp` toward the next 1,000-XP squadron milestone. */
+export function xpMilestone(xp: number, step = XP_MILESTONE_STEP): XpMilestone {
+  const v = Math.max(0, Math.floor(xp));
+  const milestone = (Math.floor(v / step) + 1) * step;
+  const into = v - (milestone - step);
+  return { milestone, into, span: step, percent: ratioPercent(into, step) };
 }

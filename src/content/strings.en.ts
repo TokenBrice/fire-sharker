@@ -1,4 +1,4 @@
-// Fire Sharker v0.1 — English UI string table (names + short tactical descriptions).
+// Fire Sharker v0.2 — English UI string table (names + short tactical descriptions).
 // Pure data: no DOM globals, no logic. Keys mirror the content ids in ./types.
 
 import type {
@@ -25,30 +25,30 @@ export const STRINGS_EN = {
     },
     chassis_interceptor: {
       name: 'Valkyrie',
-      desc: 'Fastest chassis. +15% capacitor recharge. No extra ordnance.',
+      desc: 'Fastest chassis. +15% gauge charge rate. Standard ordnance.',
     },
     chassis_gunship: {
       name: 'Ironclad',
-      desc: 'Slowest chassis. 3 starting bombs, 6 max. Built for bomb-centric runs.',
+      desc: 'Heavy gunship. 3 starting bombs, 6 max. Built for bomb-centric sorties.',
     },
     chassis_phantom: {
       name: 'Phantom Experimental',
-      desc: 'Fast chassis with a 10-tick swap ramp. Experimental: a hard loadout lock applies.',
+      desc: 'Agile prototype with a fast 10-tick weapon swap. Hard shield/gauge lock applies.',
     },
   } satisfies Record<AirframeId, Entry>,
 
   weapons: {
     wpn_beam: {
-      name: 'Emerald Twin Helical',
-      desc: 'Twin helical bolts, 12 shots/s. 240/360/480/600 DPS. Full damage at any range (360 px).',
+      name: 'Emerald Prism Beam',
+      desc: 'Continuous 360 px prism laser with innate pierce. 260/380/500/660 DPS, full damage at any range.',
     },
     wpn_flame: {
-      name: 'Shark Fire Tapered Plumes',
-      desc: 'Tapered plume, 15 shots/s. 210/300/420/510 DPS. Short range (151 px), wide coverage.',
+      name: 'Shark Fire',
+      desc: '250 px multi-plume torrent (3–6 plumes) with close sear and innate pierce. 276–684 close DPS.',
     },
     wpn_spread: {
       name: 'Cyan Chevron Fan',
-      desc: 'Chevron fan, 10 shots/s. 260-660 DPS point blank, 120-360 at range. 75% damage past 240 px.',
+      desc: 'Full-screen 3-to-9-way chevron fan. 260–732 close DPS, 75% at range for wide crowd control.',
     },
   } satisfies Record<WeaponId, Entry>,
 
@@ -71,7 +71,7 @@ export const STRINGS_EN = {
     },
     evol_beam_pierce: {
       name: 'Pierce',
-      desc: 'Helical bolts pierce through 2 extra targets at full damage.',
+      desc: 'Prism laser pierces through 2 extra targets at full damage.',
     },
     evol_beam_arc: {
       name: 'Arc',
@@ -121,7 +121,7 @@ export const STRINGS_EN = {
     bp_mod_avio_power_retention: { name: 'Blueprint: Power Retention', desc: 'Unlocks the Power Retention Avionics module (Standard tier).' },
     bp_evol_flame_napalm: { name: 'Blueprint: Napalm', desc: 'Unlocks the Napalm evolution for Shark Fire.' },
     bp_evol_spread_buckshot: { name: 'Blueprint: Buckshot', desc: 'Unlocks the Buckshot evolution for the Chevron Fan.' },
-    bp_evol_beam_arc: { name: 'Blueprint: Arc', desc: 'Unlocks the Arc evolution for the Twin Helical.' },
+    bp_evol_beam_arc: { name: 'Blueprint: Arc', desc: 'Unlocks the Arc evolution for the Emerald Prism Beam.' },
   } satisfies Record<BlueprintId, Entry>,
 
   retrofits: {
@@ -132,14 +132,14 @@ export const STRINGS_EN = {
     rf_graze_radar: { name: 'Graze Radar', desc: '+125% graze radius. Easier grazes, more capacitor.' },
     rf_flame_cinder_burst: { name: 'Cinder Burst', desc: 'Shark Fire: +15% damage.' },
     rf_spread_choke: { name: 'Choke', desc: 'Chevron Fan: +15% damage.' },
-    rf_beam_harmonic: { name: 'Harmonic', desc: 'Twin Helical: +15% damage.' },
+    rf_beam_harmonic: { name: 'Harmonic', desc: 'Emerald Prism Beam: +15% damage.' },
     rf_swap_shockwave: { name: 'Swap Shockwave', desc: 'Swapping weapons emits a 50 px shockwave (15 HP).' },
     rf_swap_quickdraw: { name: 'Swap Quickdraw', desc: 'Weapon swap ramp time halved.' },
     rf_wingman_sync: { name: 'Wingman Sync', desc: 'Wingman effectiveness +20%.' },
   } satisfies Record<RetrofitId, Entry>,
 
   sectors: {
-    sec_1_emerald_foothills: { name: 'Emerald Foothills', desc: 'Sector 1. Tech tier 1. Boss: S-1 Colossus.' },
+    sec_1_emerald_foothills: { name: 'Emerald Foothills', desc: 'Sector 1. Tech level 1. Boss: S-1 Colossus.' },
     sec_2_test_fixture: { name: 'Test Fixture', desc: 'Internal test sector. Not part of the campaign.' },
   } satisfies Record<SectorId, Entry>,
 
@@ -159,7 +159,7 @@ export const STRINGS_EN = {
     bombs: 'BOMBS',
     power: 'POWER',
     shield: 'SHIELD',
-    capacitor: 'CAPACITOR',
+    capacitor: 'GAUGE CHARGE',
     graze: 'GRAZE',
     chain: 'CHAIN',
     sector: 'SECTOR',
@@ -227,7 +227,7 @@ export const STRINGS_EN = {
     wingman: 'WINGMAN',
     ordnance: 'ORDNANCE',
     avionics: 'AVIONICS',
-    tier: 'TIER',
+    tier: 'LEVEL',
     drawback: 'DRAWBACK',
     cost: 'COST',
     equipped: 'EQUIPPED',

@@ -10,7 +10,9 @@ import type { CoopInputBannerState, GameActions, HudSnapshot } from '@app/hudSto
 import { RETROFITS } from '@content/retrofits';
 import type { RetrofitId } from '@content/types';
 import type { PilotStatus } from '@sim/state/world';
-import { isPilotBenched, retrofitBenchedLabel } from '@ui/format';
+import { isPilotBenched, retrofitBenchedLabel, synergyLabel } from '@ui/format';
+import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
+import type { DebriefSummarySnapshot } from '@app/hudStore';
 import { KEYBOARD_PRIMARY, KEYBOARD_SECONDARY, gamepadSource, heldGamepadNavButtons } from '@ui/nav/useFocusNav';
 import { CoopInputWarning, coopWarningText, isCoopInputBlocked } from '@ui/overlays/CoopInputWarning';
 import { PauseOverlay } from '@ui/overlays/PauseOverlay';
@@ -316,5 +318,164 @@ describe('blocked 2P launches + Pause disconnect warning', () => {
   it('CoopInputWarning renders nothing for a valid status', () => {
     const c = mount(createElement(CoopInputWarning, { status: VALID_KB_PAD }));
     expect(c.querySelector('[data-testid="coop-warning"]')).toBeNull();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// v0.2 FLIGHT DECK screens
+// ─────────────────────────────────────────────────────────────────────────────
+
+const key = (type: 'keydown' | 'keyup', k: string): void =>
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true, cancelable: true }));
+  });
+const tap = (k: string): void => {
+  key('keydown', k);
+  key('keyup', k);
+};
+
+function pausedSnapshot(patch: Partial<HudSnapshot> = {}): HudSnapshot {
+  const base = makeHudSnapshot();
+  return makeHudSnapshot({
+    screen: 'combat',
+    paused: true,
+    save: { ...base.save, settings: { ...base.save.settings, masterVolume: 0.5, muted: false } },
+    ...patch,
+  });
+}
+
+describe('Pause (2-column command modal)', () => {
+  it('←/→ on a focused settings row adjusts the value in place (no nav move)', () => {
+    const actions = mockActions();
+    const c = mount(createElement(PauseOverlay, { snapshot: pausedSnapshot(), actions }));
+    act(() => byId(c, 'pause-master').focus());
+    tap('ArrowRight');
+    expect(actions.updateSettings).toHaveBeenLastCalledWith({ masterVolume: 0.6 });
+    tap('ArrowLeft');
+    expect(actions.updateSettings).toHaveBeenLastCalledWith({ masterVolume: 0.4 });
+    expect(byId(c, 'pause-master').getAttribute('data-focused')).toBe('true');
+    // Toggle rows flip with ←/→ too.
+    act(() => byId(c, 'pause-hitbox').focus());
+    tap('ArrowRight');
+    expect(actions.updateSettings).toHaveBeenLastCalledWith({ alwaysShowHitbox: true });
+  });
+
+  it('X (bomb key) resumes on RELEASE only, so the held bomb never leaks into the sortie', () => {
+    const actions = mockActions();
+    mount(createElement(PauseOverlay, { snapshot: pausedSnapshot(), actions }));
+    key('keydown', 'x');
+    expect(actions.setPaused).not.toHaveBeenCalled();
+    key('keyup', 'x');
+    expect(actions.setPaused).toHaveBeenCalledWith(false);
+  });
+
+  it('Escape is ignored (the platform pause toggle owns it: no double toggle)', () => {
+    const actions = mockActions();
+    mount(createElement(PauseOverlay, { snapshot: pausedSnapshot(), actions }));
+    tap('Escape');
+    expect(actions.setPaused).not.toHaveBeenCalled();
+  });
+
+  it('B/X resume is blocked while 2P input is invalid', () => {
+    const actions = mockActions();
+    mount(createElement(PauseOverlay, { snapshot: pausedSnapshot({ mode: 'coop', coopInputStatus: MISSING_P2 }), actions }));
+    tap('x');
+    expect(actions.setPaused).not.toHaveBeenCalled();
+    expect(actions.playUiCue).toHaveBeenCalledWith('ui_error');
+  });
+
+  it('shows the live run summary next to the menu', () => {
+    const c = mount(createElement(PauseOverlay, { snapshot: pausedSnapshot({ score: 12_345 }), actions: mockActions() }));
+    expect(byId(c, 'pause-summary')).toBeTruthy();
+    expect(byId(c, 'pause-weapons-p1').textContent).toContain('LV 1');
+    expect(byId(c, 'abort-note')).toBeTruthy();
+  });
+});
+
+describe('Retrofit card draft', () => {
+  it('synergy requirements render as human-readable labels', () => {
+    const withReq = RETROFIT_IDS.filter((id) => RETROFITS[id].requires.length > 0).slice(0, 3);
+    expect(withReq.length).toBeGreaterThan(0);
+    const snap = makeHudSnapshot({
+      screen: 'combat',
+      phase: 'RetrofitOffer',
+      retrofitOffer: { active: true, pickIndex: 0, options: [withReq, []], confirmed: [false, false], rerollsRemaining: [0, 0], chosen: [null, null] },
+    });
+    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions: mockActions() }));
+    for (const id of withReq) {
+      const text = byId(c, `synergy-${id}`).textContent ?? '';
+      for (const tag of RETROFITS[id].requires) {
+        expect(text).toContain(synergyLabel(tag));
+        expect(text).not.toContain(tag);
+      }
+    }
+    expect(byId(c, 'retrofit-build-p1')).toBeTruthy();
+  });
+});
+
+function debriefSnapshot(salvage: number): HudSnapshot {
+  const base = makeHudSnapshot();
+  const debrief: DebriefSummarySnapshot = {
+    outcome: 'victory',
+    mode: 'solo',
+    tick: 3_600,
+    score: 42_000,
+    finalStateHash: 0xdeadbeef,
+    bossDefeated: true,
+    bossTimedOut: false,
+    bossFullDismantled: true,
+    sectorNoHit: true,
+    rewards: {
+      salvage: 180,
+      squadronXp: 420,
+      blueprintFragments: 1,
+      blueprintFragmentProgress: {},
+      newBlueprints: [],
+      clearedBossIds: [],
+      reachedBossIds: [],
+    },
+    hasReplay: true,
+    kills: 87,
+    grazes: 140,
+    peakWeaponLevel: 4,
+  };
+  return makeHudSnapshot({ screen: 'combat', debrief, save: { ...base.save, salvage } });
+}
+
+describe('Debrief Sortie Report', () => {
+  it('funnels an affordable upgrade straight into the Hangar deep link', () => {
+    const actions = mockActions();
+    const c = mount(createElement(DebriefOverlay, { snapshot: debriefSnapshot(1_000_000), actions }));
+    const craft = byId(c, 'debrief-craft');
+    expect(craft.textContent).toContain('CRAFT BACKDRAFT IN HANGAR');
+    click(c, 'debrief-craft');
+    expect(actions.openHangar).toHaveBeenCalledWith({ tab: 'evolutions', focusId: 'evol_flame_backdraft' });
+    // The plain hangar exit keeps its legacy hook.
+    click(c, 'debrief-hangar');
+    expect(actions.openHangar).toHaveBeenLastCalledWith();
+  });
+
+  it('without an affordable upgrade it shows progress toward the next goal', () => {
+    const c = mount(createElement(DebriefOverlay, { snapshot: debriefSnapshot(30), actions: mockActions() }));
+    expect(c.querySelector('[data-testid="debrief-craft"]')).toBeNull();
+    expect(byId(c, 'debrief-funnel').textContent).toContain('BACKDRAFT');
+    expect(byId(c, 'debrief-funnel').textContent).toContain('NEED 90 MORE');
+  });
+
+  it('keeps every legacy hook, rich telemetry, and tucks replay + hash in a disclosure', () => {
+    const actions = mockActions();
+    const c = mount(createElement(DebriefOverlay, { snapshot: debriefSnapshot(0), actions }));
+    expect(byId(c, 'debrief-outcome').getAttribute('data-outcome')).toBe('victory');
+    for (const id of ['debrief-score', 'debrief-time', 'debrief-boss', 'debrief-nohit', 'debrief-payout', 'debrief-salvage', 'debrief-xp', 'debrief-fragments']) {
+      expect(byId(c, id)).toBeTruthy();
+    }
+    expect(byId(c, 'debrief-kills').textContent).toBe('87');
+    expect(byId(c, 'debrief-peak-lv').textContent).toBe('MAX');
+    expect(byId(c, 'debrief-salvage').textContent).toBe('+180');
+    const details = byId(c, 'debrief-hash').closest('details');
+    expect(details).not.toBeNull();
+    expect(details?.contains(byId(c, 'debrief-replay'))).toBe(true);
+    click(c, 'debrief-replay');
+    expect(actions.downloadReplay).toHaveBeenCalledTimes(1);
   });
 });

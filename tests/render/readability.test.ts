@@ -6,9 +6,10 @@
  * rasterizes the exact group-composited `L4_PlayerFire` footprint every tick.
  */
 import { describe, expect, it } from 'vitest';
-import type { ResolvedPilotLoadout } from '@content/types';
+import type { EvolutionId, ResolvedPilotLoadout, WeaponId } from '@content/types';
 import { WEAPONS } from '@content/weapons';
-import { FX_SCALE, SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, SHARK_FIRE_MAX_EDGE_FX, TICK_HZ } from '@sim/constants';
+import { FX_SCALE, SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, SHARK_FIRE_MAX_EDGE_FX } from '@sim/constants';
+import { ANGLE_UP, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
 import { LOOT_RNG_SALT, SIM_RNG_SALT, VFX_RNG_SALT, createRng } from '@sim/math/rng';
 import { pushEvent } from '@sim/state/events';
 import { allocPlayerShot, freeSlot, type EnemySlot } from '@sim/state/pools';
@@ -46,16 +47,31 @@ import {
   compositedPlayerFireOpacity,
   terrainTileAt,
   turretBarrelRotation,
+  wingtipPips,
   wrapAngle,
 } from '@render/renderer';
 import { bakeProceduralSprites, type RawBakedSprite, type SpriteId } from '@render/sprites/proceduralBakery';
 import {
   BOMB_RING_TICKS,
   HIT_FLASH_TICKS,
+  HIT_SPARKS_BY_TIER,
+  LEVEL_FLASH_TICKS,
+  LEVEL_UP_RING_R,
+  LEVEL_UP_TRAUMA,
+  MAX_AURA_RING_R,
+  MAX_AURA_TICKS,
+  MAX_POWER_RING_R,
+  MAX_POWER_TRAUMA,
+  MUZZLE_SPRITES,
+  POWER_CALLOUT_DY,
+  POWER_STEP_RING_R,
   RUNTIME_COLORS,
   SHATTER_RING_RADIUS_PX,
   VfxSystem,
+  appendMuzzleSamples,
   measurePlayerVfxCoverage,
+  playerShotSpriteId,
+  rasterizePlayerVfxMask,
   samplePlayerShots,
   shotScreenRect,
   type PlayerShotRenderSample,
@@ -254,6 +270,11 @@ describe('v01a Palette Law: L5 Destructible Ordnance & runtime overlays', () => 
       ['SHIELD READY', RUNTIME_COLORS.calloutShield.color],
       ['FULL DISMANTLE!', RUNTIME_COLORS.calloutDismantle.color],
       ['BOSS WARNING', RUNTIME_COLORS.calloutWarning.color],
+      ['POWER +1!', RUNTIME_COLORS.calloutPower.color],
+      ['MAX +1000', RUNTIME_COLORS.calloutPower.color],
+      ['LEVEL UP! LV 2', RUNTIME_COLORS.calloutLevel.color],
+      ['MAX POWER!', RUNTIME_COLORS.calloutMax.color],
+      ['LV 1', RUNTIME_COLORS.calloutDown.color],
     ];
     for (const [text, color] of texts) {
       const r = rasterizeText(text, color, RUNTIME_COLORS.calloutOutline.color);
@@ -273,7 +294,7 @@ describe('v01a Palette Law: L5 Destructible Ordnance & runtime overlays', () => 
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('v01b coverage measurer semantics', () => {
-  const shot = (x: number, y: number, spriteId: SpriteId = 'shot_flame_3'): PlayerShotRenderSample => ({
+  const shot = (x: number, y: number, spriteId: SpriteId = 'shot_flame_lv4'): PlayerShotRenderSample => ({
     spriteId,
     pilot: 0,
     x,
@@ -286,7 +307,7 @@ describe('v01b coverage measurer semantics', () => {
 
   it('a single unscaled on-screen shot covers exactly its alpha > 0 pixels', () => {
     const s = measurePlayerVfxCoverage([shot(135, 180)], baked);
-    expect(s.coveredPx).toBe(alphaCount('shot_flame_3'));
+    expect(s.coveredPx).toBe(alphaCount('shot_flame_lv4'));
     expect(s.coverageRatio).toBeCloseTo(s.coveredPx / (PLAYFIELD_W * PLAYFIELD_H), 12);
     expect(s.withinBudget).toBe(true);
   });
@@ -298,7 +319,7 @@ describe('v01b coverage measurer semantics', () => {
   });
 
   it('clips to the 270×360 playfield', () => {
-    const full = alphaCount('shot_flame_3');
+    const full = alphaCount('shot_flame_lv4');
     expect(measurePlayerVfxCoverage([shot(-100, 50)], baked).coveredPx).toBe(0);
     const edge = measurePlayerVfxCoverage([shot(0, 180)], baked).coveredPx;
     expect(edge).toBeGreaterThan(0);
@@ -312,100 +333,556 @@ describe('v01b coverage measurer semantics', () => {
   });
 });
 
-describe('v01b worst-case 2P composed readability gate', () => {
-  it('2× Lv4 wpn_flame + evol_flame_backdraft stays <= 34,020 px (35%) on every tick of 180', () => {
-    const world = coopWorld();
-    const flame = WEAPONS.wpn_flame;
-    const tier = flame.tiers[3];
-    expect(tier.level).toBe(4);
-    expect(TICK_HZ / tier.cooldownTicks).toBe(15); // 15 shots/s
-    const rangeCap = flame.hardRangeCapFx ?? 0;
-    expect(rangeCap).toBe(SHARK_FIRE_MAX_EDGE_FX);
-    expect(rangeCap).toBe(38_656);
-    expect(rangeCap / FX_SCALE).toBe(151);
+// ─────────────────────────────────────────────────────────────────────────────
+// v0.2 — all 3 weapons at 2P Lv 4, beam continuity, monotonic tier growth
+// ─────────────────────────────────────────────────────────────────────────────
 
-    const muzzleFx = 10 * FX_SCALE;
-    const cooldown: [number, number] = [0, 0];
-    const samples: PlayerShotRenderSample[] = [];
-    let fired = 0;
-    let maxTravelFx = 0;
+interface FireSim {
+  readonly world: WorldState;
+  readonly vfx: VfxSystem;
+  readonly samples: PlayerShotRenderSample[];
+  fired: number;
+}
+
+/**
+ * Faithful headless mirror of `spawnEmitterShots` + `stepPlayerShots`: same fan angles
+ * (`fanOffset`, `fxCos/fxSin`), same tick order (spawn, then move), same Shark Fire
+ * leading-edge pin at the 250 px cap. Muzzle flares are driven through the real
+ * `VfxSystem` so they count toward the composed L4 footprint.
+ */
+function createFireSim(seed: number): FireSim {
+  return { world: coopWorld(seed), vfx: new VfxSystem(seed), samples: [], fired: 0 };
+}
+
+function fireTick(sim: FireSim, weaponId: WeaponId, evolutionId: EvolutionId | null, level: 1 | 2 | 3 | 4, cooldown: number[], pilots: readonly (0 | 1)[]): void {
+  const { world } = sim;
+  const def = WEAPONS[weaponId];
+  const tier = def.tiers[level - 1];
+  if (!tier) throw new Error('missing tier');
+  const cap = def.hardRangeCapFx ?? 0;
+  const shots = world.pools.playerShots;
+  world.events.count = 0;
+  world.tick++;
+  for (const pilot of pilots) {
+    const p = world.players[pilot];
+    if (!p) continue;
+    if ((cooldown[pilot] ?? 0) > 0) {
+      cooldown[pilot] = (cooldown[pilot] ?? 0) - 1;
+      continue;
+    }
+    cooldown[pilot] = tier.cooldownTicks - 1;
+    p.weaponLevel = level;
+    for (const em of tier.emitters) {
+      const originX = p.x + (em.offsetXFx ?? 0);
+      const originY = p.y - em.muzzleOffsetFx;
+      for (let i = 0; i < em.count; i++) {
+        const idx = allocPlayerShot(world);
+        expect(idx).toBeGreaterThanOrEqual(0);
+        const s = shots[idx];
+        if (!s) throw new Error('shot slot missing');
+        const ang = ANGLE_UP + fanOffset(em.spreadAng, em.count, i);
+        s.active = true;
+        s.pilot = pilot;
+        s.weaponId = weaponId;
+        s.evolutionId = evolutionId;
+        s.weaponLevel = level;
+        s.x = originX;
+        s.y = originY;
+        s.originX = originX;
+        s.originY = originY;
+        s.vx = fxMul(fxCos(ang), em.speedFx);
+        s.vy = fxMul(fxSin(ang), em.speedFx);
+        s.radiusFx = em.hitboxRadiusFx;
+        s.damageSub = em.damageSub;
+        s.rangeFx = em.rangeFx;
+        s.hardRangeCapFx = cap;
+        s.maxAgeTicks = Math.max(1, Math.trunc(em.rangeFx / em.speedFx));
+        s.ordnanceBreaker = evolutionId === 'evol_flame_backdraft';
+        sim.fired++;
+      }
+    }
+    const ev = pushEvent(world.events, 'player_shot_fired', world.tick, pilot);
+    if (ev) {
+      ev.weapon = weaponId;
+      ev.value = level;
+      ev.xFx = p.x;
+      ev.yFx = p.y;
+    }
+  }
+  // stepPlayerShots: move, pin at the hard cap, expire.
+  for (let i = 0; i < shots.length; i++) {
+    const s = shots[i];
+    if (!s?.active) continue;
+    s.x += s.vx;
+    s.y += s.vy;
+    s.ageTicks++;
+    if (s.hardRangeCapFx > 0) {
+      const minAllowedY = s.originY - s.hardRangeCapFx + s.radiusFx;
+      if (s.y <= minAllowedY) {
+        s.y = minAllowedY;
+        s.ageTicks = Math.max(s.ageTicks, s.maxAgeTicks);
+      }
+    }
+    if (s.ageTicks > s.maxAgeTicks || s.y < -32 * FX_SCALE || s.y > (PLAYFIELD_H + 32) * FX_SCALE || s.x < -32 * FX_SCALE || s.x > (PLAYFIELD_W + 32) * FX_SCALE) {
+      freeSlot(shots, i);
+    }
+  }
+  sim.vfx.ingestEvents(world.events, world);
+  sim.vfx.observeWorld(world);
+  sim.vfx.step();
+}
+
+function composedSamples(sim: FireSim, alpha: number): PlayerShotRenderSample[] {
+  samplePlayerShots(sim.world.pools.playerShots, alpha, sim.samples);
+  return appendMuzzleSamples(sim.vfx, sim.world, alpha, sim.samples);
+}
+
+/** Pilots sweep in opposite directions across the lower playfield (fans the volleys out). */
+function sweepPilots(world: WorldState, t: number): void {
+  for (const p of world.players) {
+    p.prevX = p.x;
+    p.prevY = p.y;
+    const phase = (t * 3 + p.pilot * 115) % 460;
+    const xPx = 20 + (phase < 230 ? phase : 460 - phase);
+    const k = (t * 2 + p.pilot * 50) % 180;
+    const yPx = 250 + (k < 90 ? k % 90 : 90 - (k % 90));
+    p.x = (p.pilot === 0 ? xPx : PLAYFIELD_W - xPx) * FX_SCALE;
+    p.y = yPx * FX_SCALE;
+  }
+}
+
+const GATE_CASES: readonly (readonly [string, WeaponId, EvolutionId | null])[] = [
+  ['wpn_spread', 'wpn_spread', null],
+  ['wpn_flame', 'wpn_flame', null],
+  ['wpn_flame + evol_flame_backdraft', 'wpn_flame', 'evol_flame_backdraft'],
+  ['wpn_beam', 'wpn_beam', null],
+];
+
+describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () => {
+  it('Shark Fire hard cap is 250 px; beam is 12 px/t at a 3-tick cadence (36 px pitch)', () => {
+    expect(WEAPONS.wpn_flame.hardRangeCapFx).toBe(SHARK_FIRE_MAX_EDGE_FX);
+    expect(SHARK_FIRE_MAX_EDGE_FX / FX_SCALE).toBe(250);
+    for (const tier of WEAPONS.wpn_beam.tiers) {
+      expect(tier.cooldownTicks).toBe(3);
+      for (const em of tier.emitters) expect((em.speedFx * tier.cooldownTicks) / FX_SCALE).toBe(36);
+    }
+    for (const id of ['shot_beam_lv1', 'shot_beam_lv2', 'shot_beam_lv3', 'shot_beam_lv4', 'shot_beam_wing', 'shot_beam_rail'] as const) {
+      expect(baked.get(id)?.height, id).toBe(38);
+    }
+  });
+
+  it.each(GATE_CASES)('2× Lv4 %s (+ muzzle flares) stays <= 34,020 px (35%) on every tick and alpha', (_name, weaponId, evolutionId) => {
+    const sim = createFireSim(0x5eed);
+    const cooldown = [0, 0];
     let maxCoveredPx = 0;
     let maxActive = 0;
-
     for (let t = 0; t < 180; t++) {
-      // Pilots sweep in opposite directions across the lower playfield (fans the plumes out).
-      for (const p of world.players) {
-        p.prevX = p.x;
-        p.prevY = p.y;
-        const phase = (t * 3 + p.pilot * 115) % 460;
-        const xPx = 20 + (phase < 230 ? phase : 460 - phase);
-        const yPx = 250 + ((t * 2 + p.pilot * 50) % 180 < 90 ? (t * 2 + p.pilot * 50) % 90 : 90 - ((t * 2 + p.pilot * 50) % 90));
-        p.x = (p.pilot === 0 ? xPx : PLAYFIELD_W - xPx) * FX_SCALE;
-        p.y = yPx * FX_SCALE;
+      sweepPilots(sim.world, t);
+      fireTick(sim, weaponId, evolutionId, 4, cooldown, [0, 1]);
+      for (const a of [0, 0.5, 1]) {
+        const samples = composedSamples(sim, a);
+        maxActive = Math.max(maxActive, samples.length);
+        const cov = measurePlayerVfxCoverage(samples, baked);
+        maxCoveredPx = Math.max(maxCoveredPx, cov.coveredPx);
+        expect(cov.coveredPx, `tick ${t} alpha ${a}`).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
+        expect(cov.withinBudget).toBe(true);
       }
-      // Advance existing shots, enforcing the hard range cap.
-      const shots = world.pools.playerShots;
-      for (let i = 0; i < shots.length; i++) {
-        const s = shots[i];
-        if (!s?.active) continue;
-        s.x += s.vx;
-        s.y += s.vy;
-        s.ageTicks++;
-        const travel = Math.hypot(s.x - s.originX, s.y - s.originY);
-        if (travel >= s.hardRangeCapFx || s.y < -32 * FX_SCALE) freeSlot(shots, i);
-        else maxTravelFx = Math.max(maxTravelFx, travel);
-      }
-      // Fire both pilots continuously.
-      for (const p of world.players) {
-        const pilot = p.pilot;
-        if ((cooldown[pilot] ?? 0) > 0) {
-          cooldown[pilot] = (cooldown[pilot] ?? 0) - 1;
-          continue;
+      // Every drawn L4 sprite is authored for L4 (muzzle flares included).
+      for (const sm of sim.samples) expect(baked.get(sm.spriteId)?.layer).toBe('L4_PlayerFire');
+    }
+    expect(sim.fired).toBeGreaterThan(0);
+    expect(maxActive).toBeGreaterThan(20);
+    expect(maxCoveredPx).toBeGreaterThan(0);
+    expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
+  });
+
+  it('worst static 2P Lv 4 stack (both pilots parked low, side by side) stays within budget for every weapon', () => {
+    for (const [name, weaponId, evolutionId] of GATE_CASES) {
+      const sim = createFireSim(0xbeef);
+      const cooldown = [0, 0];
+      let worst = 0;
+      for (const [x0, x1] of [
+        [95, 175],
+        [60, 210],
+        [120, 150],
+      ] as const) {
+        for (let t = 0; t < 70; t++) {
+          for (const p of sim.world.players) {
+            p.prevX = p.x;
+            p.prevY = p.y;
+            p.x = (p.pilot === 0 ? x0 : x1) * FX_SCALE;
+            p.y = 345 * FX_SCALE;
+          }
+          fireTick(sim, weaponId, evolutionId, 4, cooldown, [0, 1]);
+          worst = Math.max(worst, measurePlayerVfxCoverage(composedSamples(sim, 0.5), baked).coveredPx);
         }
-        cooldown[pilot] = tier.cooldownTicks - 1;
-        for (const em of tier.emitters) {
-          for (let c = 0; c < em.count; c++) {
-            const idx = allocPlayerShot(world);
-            expect(idx).toBeGreaterThanOrEqual(0);
-            const s = shots[idx];
-            if (!s) throw new Error('shot slot missing');
-            s.active = true;
-            s.pilot = pilot;
-            s.weaponId = 'wpn_flame';
-            s.evolutionId = 'evol_flame_backdraft';
-            s.weaponLevel = 4;
-            s.x = p.x + (em.offsetXFx ?? 0);
-            s.y = p.y - muzzleFx - em.muzzleOffsetFx;
-            s.originX = s.x;
-            s.originY = s.y;
-            s.vx = 0;
-            s.vy = -em.speedFx;
-            s.radiusFx = em.hitboxRadiusFx;
-            s.damageSub = em.damageSub;
-            s.rangeFx = em.rangeFx;
-            s.hardRangeCapFx = rangeCap;
-            s.maxAgeTicks = Math.ceil(rangeCap / em.speedFx);
-            s.ordnanceBreaker = true;
-            fired++;
+      }
+      expect(worst, name).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
+    }
+  });
+
+  it('Emerald Beam is one continuous column: >= 90% of rows lit from the muzzle to the top, every tier and alpha', () => {
+    const mask = new Uint8Array(PLAYFIELD_W * PLAYFIELD_H);
+    for (const level of [1, 2, 3, 4] as const) {
+      const sim = createFireSim(0xb3a);
+      const cooldown = [0, 0];
+      const p = sim.world.players[0];
+      if (!p) throw new Error('no pilot');
+      const muzzleY = 330;
+      p.x = p.prevX = 135 * FX_SCALE;
+      p.y = p.prevY = muzzleY * FX_SCALE;
+      const lanes = WEAPONS.wpn_beam.tiers[level - 1]?.emitters.map((em) => 135 + (em.offsetXFx ?? 0) / FX_SCALE) ?? [];
+      for (let t = 0; t < 45; t++) {
+        fireTick(sim, 'wpn_beam', null, level, cooldown, [0]);
+        if (t < 33) continue; // column fully grown to the top of the screen
+        for (const a of [0, 0.25, 0.5, 0.75, 1]) {
+          rasterizePlayerVfxMask(composedSamples(sim, a), baked, mask);
+          for (const laneX of lanes) {
+            let lit = 0;
+            for (let y = 0; y < muzzleY; y++) if (mask[y * PLAYFIELD_W + Math.round(laneX)] === 1) lit++;
+            expect(lit / muzzleY, `Lv${level} lane ${laneX} t${t} a${a}`).toBeGreaterThanOrEqual(0.9);
           }
         }
       }
-      // Measure the composed footprint at the exact tick-aligned frame.
-      samplePlayerShots(shots, 1, samples);
-      maxActive = Math.max(maxActive, samples.length);
-      expect(samples.every((s) => s.spriteId === 'shot_flame_backdraft')).toBe(true);
-      const cov = measurePlayerVfxCoverage(samples, baked);
-      maxCoveredPx = Math.max(maxCoveredPx, cov.coveredPx);
-      expect(cov.coveredPx, `tick ${t}`).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
-      expect(cov.withinBudget).toBe(true);
     }
+  });
 
-    expect(fired).toBe(2 * 15 * 3); // 15 shots/s × 2 pilots × 3 s
-    expect(maxTravelFx).toBeLessThanOrEqual(rangeCap);
-    expect(maxTravelFx).toBeGreaterThan(rangeCap - tier.emitters[0]!.speedFx - 1);
-    expect(maxActive).toBeGreaterThanOrEqual(2 * Math.floor(rangeCap / tier.emitters[0]!.speedFx / tier.cooldownTicks));
-    expect(maxCoveredPx).toBeGreaterThan(0);
-    expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
+  it('beam lanes pick level sprites: wing beams for outer emitters, overcharged prism only on the Lv 4 core', () => {
+    const world = coopWorld(5);
+    const idx = allocPlayerShot(world);
+    const s = world.pools.playerShots[idx];
+    if (!s) throw new Error('no shot');
+    s.active = true;
+    s.weaponId = 'wpn_beam';
+    const pick = (level: 1 | 2 | 3 | 4, r: number): SpriteId => {
+      s.weaponLevel = level;
+      s.radiusFx = r;
+      return playerShotSpriteId(s);
+    };
+    expect(pick(1, 1024)).toBe('shot_beam_lv1');
+    expect(pick(2, 1024)).toBe('shot_beam_lv2');
+    expect(pick(2, 768)).toBe('shot_beam_wing');
+    expect(pick(3, 1536)).toBe('shot_beam_lv3');
+    expect(pick(3, 1024)).toBe('shot_beam_wing');
+    expect(pick(4, 1792)).toBe('shot_beam_lv4');
+    expect(pick(4, 1280)).toBe('shot_beam_lv2');
+    expect(pick(4, 1024)).toBe('shot_beam_wing');
+    // Spread: heavy centre chevron (vx === 0) vs sleeker side pellets.
+    s.weaponId = 'wpn_spread';
+    s.weaponLevel = 3;
+    s.vx = 0;
+    expect(playerShotSpriteId(s)).toBe('shot_spread_lv3');
+    s.vx = 300;
+    expect(playerShotSpriteId(s)).toBe('shot_spread_lv3_side');
+    // Shark Fire Lv 3 flickers between two frames; Backdraft keeps the per-level rim.
+    s.weaponId = 'wpn_flame';
+    s.vx = 0;
+    s.ageTicks = 0;
+    expect(playerShotSpriteId(s)).toBe('shot_flame_lv3');
+    s.ageTicks = 2;
+    expect(playerShotSpriteId(s)).toBe('shot_flame_lv3_alt');
+    s.evolutionId = 'evol_flame_backdraft';
+    expect(playerShotSpriteId(s)).toBe('shot_flame_backdraft_lv3');
+  });
+
+  it('every weapon tier is strictly beefier: monotonic Lv 1 → 4 opaque pixels (sprites AND emitted volley footprint)', () => {
+    const opaque = (id: SpriteId): number => opaquePixels(baked.get(id) as RawBakedSprite).length;
+    const families: readonly (readonly SpriteId[])[] = [
+      ['shot_spread_lv1', 'shot_spread_lv2', 'shot_spread_lv3', 'shot_spread_lv4'],
+      ['shot_spread_lv1_side', 'shot_spread_lv2_side', 'shot_spread_lv3_side', 'shot_spread_lv4_side'],
+      ['shot_flame_lv1', 'shot_flame_lv2', 'shot_flame_lv3', 'shot_flame_lv4'],
+      ['shot_flame_backdraft_lv1', 'shot_flame_backdraft_lv2', 'shot_flame_backdraft_lv3', 'shot_flame_backdraft_lv4'],
+      ['shot_beam_lv1', 'shot_beam_lv2', 'shot_beam_lv3', 'shot_beam_lv4'],
+    ];
+    for (const ids of families) {
+      for (let i = 1; i < ids.length; i++) expect(opaque(ids[i]!), `${ids[i]} > ${ids[i - 1]}`).toBeGreaterThan(opaque(ids[i - 1]!));
+      for (const id of ids) {
+        const sp = baked.get(id)!;
+        if (id.startsWith('shot_flame')) {
+          expect(sp.width).toBeLessThanOrEqual(16);
+          expect(sp.height).toBeLessThanOrEqual(22);
+        }
+      }
+    }
+    // Per-volley footprint (one pilot, all lanes) grows every tier for every weapon.
+    for (const weaponId of ['wpn_spread', 'wpn_flame', 'wpn_beam'] as const) {
+      let prev = 0;
+      for (const level of [1, 2, 3, 4] as const) {
+        const world = coopWorld(9);
+        const tier = WEAPONS[weaponId].tiers[level - 1]!;
+        let px = 0;
+        for (const em of tier.emitters) {
+          for (let i = 0; i < em.count; i++) {
+            const idx = allocPlayerShot(world);
+            const s = world.pools.playerShots[idx]!;
+            s.active = true;
+            s.weaponId = weaponId;
+            s.weaponLevel = level;
+            s.radiusFx = em.hitboxRadiusFx;
+            s.vx = fxMul(fxCos(ANGLE_UP + fanOffset(em.spreadAng, em.count, i)), em.speedFx);
+            px += opaque(playerShotSpriteId(s));
+          }
+        }
+        expect(px, `${weaponId} Lv${level}`).toBeGreaterThan(prev);
+        prev = px;
+      }
+    }
+  });
+
+  it('L4 composites with blendMode normal only (no additive bloom), as ONE shared sprite', () => {
+    const r = new PixiRenderer({ baked, latencyMarker: false });
+    const l4 = r.getLayer('L4_PlayerFire').children;
+    expect(l4).toHaveLength(1);
+    expect(l4[0]?.blendMode).toBe('normal');
+    r.dispose();
+    for (const id of Object.values(MUZZLE_SPRITES)) expect(baked.get(id)?.layer).toBe('L4_PlayerFire');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// v0.2 — powerup / level-up payoff, hit & kill punch, wingtip lights
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
+  type EvPatch = Partial<{ value: number; chain: number; kind: string; weapon: string; size: 'small' | 'medium' | 'large'; pilot: 0 | 1; tick: number }>;
+  const emit = (vfx: VfxSystem, world: WorldState, type: Parameters<typeof pushEvent>[1], xPx: number, yPx: number, patch: EvPatch = {}): void => {
+    world.events.count = 0;
+    const e = pushEvent(world.events, type, patch.tick ?? world.tick, patch.pilot ?? 0);
+    if (!e) throw new Error('ring full');
+    e.xFx = xPx * FX_SCALE;
+    e.yFx = yPx * FX_SCALE;
+    if (patch.value !== undefined) e.value = patch.value;
+    if (patch.chain !== undefined) e.chain = patch.chain;
+    if (patch.kind !== undefined) e.kind = patch.kind;
+    if (patch.weapon !== undefined) e.weapon = patch.weapon;
+    if (patch.size !== undefined) e.size = patch.size;
+    vfx.ingestEvents(world.events, world);
+  };
+  const activeSparks = (v: VfxSystem): number => v.sparks.filter((sp) => sp.active).length;
+
+  it('power_pickup substep: gold r=22 ring, 8 sparks, outlined L5 POWER +1! callout 28 px above', () => {
+    const world = coopWorld(21);
+    const v = new VfxSystem(21);
+    emit(v, world, 'power_pickup', 135, 300, { kind: 'substep', chain: 1 });
+    const ring = v.rings.find((r) => r.active);
+    expect(ring).toMatchObject({ kind: 'power_step', maxRadius: POWER_STEP_RING_R, color: RUNTIME_COLORS.powerRing.color });
+    expect(POWER_STEP_RING_R).toBe(22);
+    expect(activeSparks(v)).toBe(8);
+    const c = v.callouts.find((x) => x.active);
+    expect(c).toMatchObject({ text: 'POWER +1!', layer: 'L5_ExplosionsPickups', y: 300 - POWER_CALLOUT_DY });
+    expect(c?.maxTicks).toBeLessThanOrEqual(36);
+    // Surplus: gold ring + 10 sparks + MAX +1000.
+    const v2 = new VfxSystem(21);
+    emit(v2, world, 'power_pickup', 135, 300, { kind: 'surplus', value: 1000 });
+    expect(activeSparks(v2)).toBe(10);
+    expect(v2.callouts.find((x) => x.active)?.text).toBe('MAX +1000');
+  });
+
+  it('weapon_level_up: emerald+gold double shockwave r=34, 16 sparks, 6-tick white flash, 0.12 trauma, LEVEL UP! LV n', () => {
+    for (const reducedFlash of [false, true]) {
+      const world = coopWorld(22);
+      const v = new VfxSystem(22, { reducedFlash });
+      emit(v, world, 'weapon_level_up', 100, 290, { kind: 'level', chain: 1, value: 2, pilot: 1 });
+      const rings = v.rings.filter((r) => r.active && r.kind === 'power_level');
+      expect(rings).toHaveLength(2);
+      expect(Math.max(...rings.map((r) => r.maxRadius))).toBe(LEVEL_UP_RING_R);
+      expect(rings.map((r) => r.color).sort()).toEqual([RUNTIME_COLORS.levelRingEmerald.color, RUNTIME_COLORS.powerRing.color].sort());
+      expect(activeSparks(v)).toBe(16);
+      expect(v.shakeTrauma).toBeCloseTo(LEVEL_UP_TRAUMA, 9);
+      expect(v.callouts.find((x) => x.active)?.text).toBe('LEVEL UP! LV 2');
+      expect(v.pilotFlashAlpha(1)).toBeCloseTo(reducedFlash ? 0.4 : 0.9, 9);
+      expect(v.pilotFlashAlpha(0)).toBe(0);
+      for (let i = 0; i < LEVEL_FLASH_TICKS; i++) v.step();
+      expect(v.pilotFlashAlpha(1)).toBe(0);
+    }
+    expect(LEVEL_FLASH_TICKS).toBe(6);
+  });
+
+  it('weapon_level_up max: staggered r=42 rings, pilot-following 90-tick r=18 aura (outside the r=13/15 halo), 24 sparks, MAX POWER!', () => {
+    const world = coopWorld(23);
+    const v = new VfxSystem(23);
+    emit(v, world, 'weapon_level_up', 135, 300, { kind: 'max', chain: 3, value: 4 });
+    const max = v.rings.filter((r) => r.active && r.kind === 'power_max');
+    expect(max).toHaveLength(2);
+    expect(max.every((r) => r.maxRadius === MAX_POWER_RING_R)).toBe(true);
+    expect(max.some((r) => r.delayTicks > 0)).toBe(true);
+    const aura = v.rings.find((r) => r.active && r.kind === 'power_aura');
+    expect(aura).toMatchObject({ maxRadius: MAX_AURA_RING_R, maxTicks: MAX_AURA_TICKS, pilot: 0 });
+    expect(MAX_AURA_RING_R).toBeGreaterThan(15);
+    expect(activeSparks(v)).toBe(24);
+    expect(v.shakeTrauma).toBeCloseTo(MAX_POWER_TRAUMA, 9);
+    expect(v.callouts.find((x) => x.active)?.text).toBe('MAX POWER!');
+    for (let i = 0; i < MAX_AURA_TICKS; i++) v.step();
+    expect(v.rings.some((r) => r.active)).toBe(false);
+  });
+
+  it('weapon_level_down: subtle grey LV n callout + 3 falling sparks, no shake', () => {
+    const world = coopWorld(24);
+    const v = new VfxSystem(24);
+    emit(v, world, 'weapon_level_down', 135, 300, { value: 2 });
+    expect(v.callouts.find((x) => x.active)).toMatchObject({ text: 'LV 2', color: RUNTIME_COLORS.calloutDown.color });
+    const sparks = v.sparks.filter((sp) => sp.active);
+    expect(sparks).toHaveLength(3);
+    expect(sparks.every((sp) => sp.vy > 0)).toBe(true);
+    expect(v.shakeTrauma).toBe(0);
+  });
+
+  it('power callouts are clamped on-screen and drawn on L5 (under L6 enemy bullets)', () => {
+    const world = coopWorld(25);
+    const v = new VfxSystem(25);
+    emit(v, world, 'weapon_level_up', 4, 10, { kind: 'level', value: 3 });
+    const c = v.callouts.find((x) => x.active);
+    if (!c) throw new Error('no callout');
+    const half = (c.text.length * 6 + 1) / 2;
+    expect(c.x - half).toBeGreaterThanOrEqual(0);
+    expect(c.x + half).toBeLessThanOrEqual(PLAYFIELD_W);
+    expect(c.y).toBeGreaterThanOrEqual(4);
+    expect(RENDER_LAYERS.indexOf(c.layer)).toBeLessThan(RENDER_LAYERS.indexOf('L6_EnemyBullets'));
+  });
+
+  it('hit sparks scale 1/1/2/3 by weapon tier, weapon-tinted, capped at one burst per enemy per tick', () => {
+    expect([...HIT_SPARKS_BY_TIER]).toEqual([1, 1, 2, 3]);
+    for (const tier of [1, 2, 3, 4] as const) {
+      const world = coopWorld(30 + tier);
+      const v = new VfxSystem(30 + tier);
+      world.events.count = 0;
+      for (let k = 0; k < 5; k++) {
+        const e = pushEvent(world.events, 'enemy_hit', 7, 0);
+        if (!e) throw new Error('ring full');
+        e.xFx = 100 * FX_SCALE;
+        e.yFx = 80 * FX_SCALE;
+        e.value = 4242; // same enemy, five lanes
+        e.chain = tier;
+        e.weapon = 'wpn_spread';
+      }
+      v.ingestEvents(world.events, world);
+      const sparks = v.sparks.filter((sp) => sp.active);
+      expect(sparks, `tier ${tier}`).toHaveLength(HIT_SPARKS_BY_TIER[tier - 1]!);
+      expect(sparks.every((sp) => sp.color === RUNTIME_COLORS.sparkSpread.color || sp.color === RUNTIME_COLORS.spark.color)).toBe(true);
+      // A new tick resets the cap.
+      emit(v, world, 'enemy_hit', 100, 80, { value: 4242, chain: tier, weapon: 'wpn_spread', tick: 8 });
+      expect(v.sparks.filter((sp) => sp.active).length).toBe(2 * HIT_SPARKS_BY_TIER[tier - 1]!);
+    }
+  });
+
+  it('beam hits spawn a crisp 2-frame 5×5 emerald-white burn point at the exact impact', () => {
+    const world = coopWorld(40);
+    const v = new VfxSystem(40);
+    emit(v, world, 'enemy_hit', 77, 66, { value: 9, chain: 2, weapon: 'wpn_beam' });
+    const splash = v.explosions.find((e) => e.active && e.frames[0] === 'fx_beam_splash_0');
+    expect(splash).toMatchObject({ x: 77, y: 66, scale: 1 });
+    expect(baked.get('fx_beam_splash_0')).toMatchObject({ width: 5, height: 5, layer: 'L5_ExplosionsPickups' });
+    expect(VfxSystem.explosionFrame(splash!)).toBe('fx_beam_splash_0');
+    v.step();
+    v.step();
+    expect(VfxSystem.explosionFrame(splash!)).toBe('fx_beam_splash_1');
+    v.step();
+    v.step();
+    expect(splash!.active).toBe(false);
+  });
+
+  it('Lv 4 kills burst with +50% sparks (tier inherited from this tick\'s hits)', () => {
+    const count = (tier: number): number => {
+      const world = coopWorld(50);
+      const v = new VfxSystem(50);
+      world.events.count = 0;
+      const hit = pushEvent(world.events, 'enemy_hit', 3, 0);
+      const kill = pushEvent(world.events, 'enemy_destroyed', 3, 0);
+      if (!hit || !kill) throw new Error('ring full');
+      hit.value = 5;
+      hit.chain = tier;
+      hit.weapon = 'wpn_flame';
+      kill.size = 'medium';
+      kill.xFx = 50 * FX_SCALE;
+      kill.yFx = 50 * FX_SCALE;
+      v.ingestEvents(world.events, world);
+      return v.sparks.filter((sp) => sp.active).length;
+    };
+    expect(count(4) - HIT_SPARKS_BY_TIER[3]).toBe(12); // 8 medium sparks × 1.5
+    expect(count(3) - HIT_SPARKS_BY_TIER[2]).toBe(8);
+  });
+
+  it('muzzle flares refresh on player_shot_fired, follow the pilot and expire in 2–3 ticks', () => {
+    const world = coopWorld(60);
+    const v = new VfxSystem(60);
+    const p = world.players[0]!;
+    p.x = p.prevX = 120 * FX_SCALE;
+    p.y = p.prevY = 300 * FX_SCALE;
+    emit(v, world, 'player_shot_fired', 120, 300, { weapon: 'wpn_beam', value: 4 });
+    const out = appendMuzzleSamples(v, world, 1, []);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ spriteId: 'fx_muzzle_beam', x: 120, minTop: -Infinity });
+    expect(out[0]!.y).toBeLessThan(300);
+    for (let i = 0; i < 3; i++) v.step();
+    expect(appendMuzzleSamples(v, world, 1, [])).toHaveLength(0);
+  });
+
+  it('Shark Fire plumes at the 250 px wall shed L5 embers (~every 4 ticks), vfxRng only', () => {
+    const sim = createFireSim(70);
+    const cooldown = [0, 0];
+    const p = sim.world.players[0]!;
+    p.x = p.prevX = 135 * FX_SCALE;
+    p.y = p.prevY = 330 * FX_SCALE;
+    const simBefore = sim.world.simRng.state;
+    let embers = 0;
+    for (let t = 0; t < 120; t++) {
+      fireTick(sim, 'wpn_flame', null, 4, cooldown, [0]);
+      embers += sim.vfx.sparks.filter((sp) => sp.active && sp.ageTicks === 1 && sp.color === RUNTIME_COLORS.flameEmber.color).length;
+      embers += sim.vfx.sparks.filter((sp) => sp.active && sp.ageTicks === 1 && sp.color === RUNTIME_COLORS.flameEmberHot.color).length;
+    }
+    expect(embers).toBeGreaterThan(5);
+    const wallY = 330 - SHARK_FIRE_MAX_EDGE_FX / FX_SCALE;
+    for (const sp of sim.vfx.sparks) {
+      if (sp.active && (sp.color === RUNTIME_COLORS.flameEmber.color || sp.color === RUNTIME_COLORS.flameEmberHot.color)) {
+        expect(sp.y).toBeLessThanOrEqual(wallY + 1);
+      }
+    }
+    expect(sim.world.simRng.state).toBe(simBefore);
+  });
+
+  it('ship wingtip power lights: none at Lv 1, 2 at Lv 2, 4 at Lv 3, 4 gold 2 px wings at Lv 4 (symmetric, on the wing row)', () => {
+    expect(wingtipPips(1)).toHaveLength(0);
+    expect(wingtipPips(2)).toHaveLength(2);
+    expect(wingtipPips(3)).toHaveLength(4);
+    const lv4 = wingtipPips(4);
+    expect(lv4).toHaveLength(4);
+    expect(lv4.every((p) => p.gold && p.w === 2)).toBe(true);
+    for (const level of [2, 3, 4]) {
+      const pips = wingtipPips(level);
+      for (let i = 0; i < pips.length; i += 2) {
+        const l = pips[i]!;
+        const r = pips[i + 1]!;
+        // Mirror around the plane's centre column (x = −0.5).
+        expect(l.dx + (r.dx + r.w - 1)).toBe(-1);
+        expect(Math.abs(l.dx)).toBeLessThanOrEqual(10);
+      }
+    }
+    // Plane art wing row: pips sit on opaque wing pixels of the 20×22 plane.
+    const plane = baked.get('plane_p1_center')!;
+    for (const pip of wingtipPips(4)) {
+      for (let k = 0; k < pip.w; k++) {
+        const sx = 10 + pip.dx + k;
+        const sy = 11 + pip.dy;
+        expect(plane.rgba[(sy * plane.width + sx) * 4 + 3], `pip @${sx},${sy}`).toBe(255);
+      }
+    }
+    for (const k of ['wingPip', 'wingPipHi', 'wingGold', 'wingGoldHi'] as const) expect(RUNTIME_COLORS[k].layer).toBe('L3_AirUnits');
+  });
+
+  it('P pickup bobs ±1 px and glints on 2 frames', () => {
+    const v = new VfxSystem(80);
+    const bobs = new Set<number>();
+    let glint = 0;
+    for (let i = 0; i < 48; i++) {
+      bobs.add(v.powerPickupBob(3));
+      if (v.powerPickupGlint(3)) glint++;
+      v.step();
+    }
+    expect([...bobs].every((b) => Math.abs(b) <= 1)).toBe(true);
+    expect(bobs.size).toBeGreaterThan(1);
+    expect(glint).toBeGreaterThan(0);
+    expect(glint).toBeLessThan(48);
+    expect(baked.get('pickup_p_glint')?.layer).toBe('L5_ExplosionsPickups');
   });
 });
 
@@ -441,6 +918,11 @@ function seedEvents(world: WorldState, enemyUid: number): void {
   add('extend_awarded', 135, 200);
   add('shield_ready', 135, 300);
   add('boss_defeated', 135, 90, { kind: 'full_dismantle' });
+  add('player_shot_fired', 135, 300, { value: 4 });
+  add('power_pickup', 135, 300, { kind: 'substep' });
+  add('weapon_level_up', 135, 300, { kind: 'level', value: 3 });
+  add('weapon_level_up', 135, 300, { kind: 'max', value: 4 });
+  add('weapon_level_down', 135, 300, { value: 1 });
 }
 
 describe('vfxRng isolation', () => {
@@ -481,7 +963,9 @@ describe('vfxRng isolation', () => {
     expect(vfx.rings.some((r) => r.active && r.kind === 'shatter' && r.maxRadius === SHATTER_RING_RADIUS_PX)).toBe(true);
     expect(SHATTER_RING_RADIUS_PX).toBe(36);
     const texts = vfx.callouts.filter((c) => c.active).map((c) => c.text);
-    expect(texts).toEqual(expect.arrayContaining(['+100', '+250', 'EXTEND!', 'SHIELD READY', 'FULL DISMANTLE!', 'BOSS WARNING']));
+    expect(texts).toEqual(
+      expect.arrayContaining(['+100', '+250', 'EXTEND!', 'SHIELD READY', 'FULL DISMANTLE!', 'BOSS WARNING', 'POWER +1!', 'LEVEL UP! LV 3', 'MAX POWER!', 'LV 1']),
+    );
 
     for (let t = 0; t < 240; t++) {
       vfx.step();
@@ -681,12 +1165,25 @@ describe('v01a boss turret barrel traverse', () => {
   });
 });
 
-describe('v01a Shark Fire plume: drawn leading edge never passes the 151 px hard cap', () => {
+describe('v02 Shark Fire plume: drawn leading edge never passes the 250 px hard cap', () => {
   const capPx = SHARK_FIRE_MAX_EDGE_FX / FX_SCALE;
-  const flameSprites: SpriteId[] = ['shot_flame_0', 'shot_flame_1', 'shot_flame_2', 'shot_flame_3', 'shot_flame_backdraft'];
+  const flameSprites: SpriteId[] = [
+    'shot_flame_lv1',
+    'shot_flame_lv2',
+    'shot_flame_lv3',
+    'shot_flame_lv3_alt',
+    'shot_flame_lv4',
+    'shot_flame_backdraft_lv1',
+    'shot_flame_backdraft_lv2',
+    'shot_flame_backdraft_lv3',
+    'shot_flame_backdraft_lv4',
+    'shot_flame_tip_0',
+    'shot_flame_tip_1',
+  ];
 
-  it('every level / evolution, every travel distance, every interpolation alpha stays within 151 px of the muzzle', () => {
-    expect(capPx).toBe(151);
+  it('every level / evolution, every travel distance, every interpolation alpha stays within 250 px of the muzzle', () => {
+    expect(capPx).toBe(250);
+    let tipFrames = 0;
     const flame = WEAPONS.wpn_flame;
     const world = coopWorld(11);
     const shots = world.pools.playerShots;
@@ -732,6 +1229,7 @@ describe('v01a Shark Fire plume: drawn leading edge never passes the 151 px hard
               expect(reach, `${sample.spriteId} Lv${tier.level} y=${s.y} a=${a}`).toBeLessThanOrEqual(capPx);
               const unclamped = shotScreenRect({ ...sample, minTop: -Infinity }, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY);
               if (unclamped.top < r.top) clampedFrames++;
+              if (sample.spriteId.startsWith('shot_flame_tip')) tipFrames++;
               expect(r.height).toBeGreaterThanOrEqual(1);
               // Clamping only moves the leading edge; the trailing edge is untouched.
               expect(r.top + r.height).toBe(Math.max(unclamped.top + unclamped.height, r.top + 1));
@@ -744,11 +1242,13 @@ describe('v01a Shark Fire plume: drawn leading edge never passes the 151 px hard
     // The clamp is exercised (unclamped sprites would overshoot the cap) and the plume still reaches it.
     expect(clampedFrames).toBeGreaterThan(0);
     expect(worstReachPx).toBeGreaterThan(capPx - 1.5);
+    // Plumes at the wall swap to the fiery burst-out crown instead of being squashed.
+    expect(tipFrames).toBeGreaterThan(0);
   });
 
   it('the coverage measurer rasterizes the SAME clamped footprint (no pixel above the cap row)', () => {
-    const sample: PlayerShotRenderSample = { spriteId: 'shot_flame_backdraft', pilot: 0, x: 135, y: 160, scaleX: 1.5, scaleY: 1.25, minTop: 155 };
-    const sprite = baked.get('shot_flame_backdraft');
+    const sample: PlayerShotRenderSample = { spriteId: 'shot_flame_backdraft_lv4', pilot: 0, x: 135, y: 160, scaleX: 1.35, scaleY: 1.25, minTop: 155 };
+    const sprite = baked.get('shot_flame_backdraft_lv4');
     if (!sprite) throw new Error('missing sprite');
     const r = shotScreenRect(sample, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY);
     expect(r.top).toBe(155);

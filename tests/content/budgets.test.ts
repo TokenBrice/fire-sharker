@@ -36,6 +36,7 @@ import {
   MAX_CAPACITOR_BONUS_BPS,
   MAX_PERM_DPS_BONUS_BPS,
   PROTO_REINFORCED_PENALTY_BPS,
+  P_SUBSTEP_DMG_BONUS_BPS,
   SHARK_FIRE_MAX_EDGE_FX,
   TICK_HZ,
 } from '@sim/constants';
@@ -52,6 +53,7 @@ import {
   filterEligibleRetrofits,
   getPilotLoadoutTags,
   resolvePlayerLoadout,
+  unlockAirframe,
   unlockBlueprintWithFragments,
 } from '@sim/systems/progression';
 import { EMPTY_REWARDS, createDefaultSquadronSave } from '@platform/storage';
@@ -61,9 +63,15 @@ import { EMPTY_REWARDS, createDefaultSquadronSave } from '@platform/storage';
 /* ------------------------------------------------------------------ */
 
 const WINDOW_TICKS = 600; // 10 s @ 60 Hz
-const PB_PX = 80;
+/** Point-blank distance (36 px) where every Spread/Flame/Beam emitter lands on a 16 px target. */
+const PB_PX = 36;
+/** Long-range distance (260 px): catches all Beam lanes and Spread center + inner pair. */
 const LONG_PX = 260;
-/** 16 px: catches every Chevron pellet at 80 px, only centre + inner pair at 260 px. */
+/** Shark Fire near-edge (240 px): inside the 250 px hard cap (75% close-sear falloff). */
+const FLAME_NEAR_EDGE_PX = 240;
+/** Strictly beyond Shark Fire's 250 px hard cap + 16 px target radius (280 - 16 = 264 > 250 px). */
+const FLAME_BEYOND_CAP_PX = 280;
+/** 16 px target radius: catches all emitters at PB_PX (36 px), center + inner pair for Spread at LONG_PX (260 px). */
 const TARGET_R_PX = 16;
 const TARGET_HP_SUB = 2_000_000_000;
 /** "Max Hangar Mastery": +15% (clamped by the resolver at MAX_PERM_DPS_BONUS_BPS). */
@@ -169,6 +177,7 @@ function measureDps(opts: {
   readonly wingman: boolean;
   readonly distancePx: number;
   readonly radiusPx?: number;
+  readonly pProgress?: number;
   /** Extra in-run retrofits pushed onto P1 before the window. */
   readonly retrofits?: readonly RetrofitId[];
 }): DpsSample {
@@ -178,6 +187,7 @@ function measureDps(opts: {
     opts.masteryBps,
     opts.wingman,
   );
+  world.players[0].pProgress = opts.pProgress ?? 0;
   world.players[0].retrofits.push(...(opts.retrofits ?? []));
   const target = spawnStationaryTarget(world, opts.distancePx, opts.radiusPx ?? TARGET_R_PX);
   const hp0 = target.hpSub;
@@ -258,29 +268,31 @@ function directSub(sample: DpsSample, level: 1 | 2 | 3 | 4, evolutionId: Evoluti
 /* ------------------------------------------------------------------ */
 
 describe('v0.1b-G1 Budget Gate — sim-delivered DPS at every tier', () => {
-  it('Lv 4 wpn_beam delivers exactly 600.00 DPS (60_000 SubHp/s) at 80 px and 260 px (no falloff)', () => {
+  it('Lv 4 wpn_beam delivers exactly 660.00 DPS (66_000 SubHp/s) at 36 px and 260 px (no falloff)', () => {
     for (const distancePx of [PB_PX, LONG_PX]) {
       const sample = measureDps({ weaponId: 'wpn_beam', evolutionId: null, level: 4, masteryBps: 0, wingman: false, distancePx });
-      expect(sample.removedSub).toBe(600_000);
-      expect(subHpPerSecond(sample.removedSub)).toBe(60_000);
-      expect(dps(sample.removedSub)).toBe(600);
+      expect(sample.removedSub).toBe(660_000);
+      expect(subHpPerSecond(sample.removedSub)).toBe(66_000);
+      expect(dps(sample.removedSub)).toBe(660);
     }
   });
 
-  it('Lv 4 wpn_flame delivers 510.00 DPS (85% of Lv 4 beam) in range and exactly 0 DPS beyond 151 px', () => {
+  it('Lv 4 wpn_flame delivers 684.00 close DPS, positive seared DPS near the 250 px edge, and 0 DPS beyond 250 px', () => {
     expect(CONTENT_REGISTRY.weapons.wpn_flame.hardRangeCapFx).toBe(SHARK_FIRE_MAX_EDGE_FX);
-    expect(SHARK_FIRE_MAX_EDGE_FX).toBe(151 * 256);
+    expect(SHARK_FIRE_MAX_EDGE_FX).toBe(250 * 256);
     const inRange = measureDps({ weaponId: 'wpn_flame', evolutionId: null, level: 4, masteryBps: 0, wingman: false, distancePx: PB_PX });
-    expect(inRange.removedSub).toBe(510_000);
-    expect(dps(inRange.removedSub)).toBe(510);
-    expect((dps(inRange.removedSub) * 100) / dps(baseSample('wpn_beam', 4).removedSub)).toBe(85);
-    const beyond = measureDps({ weaponId: 'wpn_flame', evolutionId: null, level: 4, masteryBps: 0, wingman: false, distancePx: LONG_PX });
+    expect(inRange.removedSub).toBe(684_000);
+    expect(dps(inRange.removedSub)).toBe(684);
+    const nearEdge = measureDps({ weaponId: 'wpn_flame', evolutionId: null, level: 4, masteryBps: 0, wingman: false, distancePx: FLAME_NEAR_EDGE_PX });
+    expect(nearEdge.removedSub).toBeGreaterThan(200_000);
+    expect(nearEdge.removedSub).toBeLessThan(inRange.removedSub);
+    const beyond = measureDps({ weaponId: 'wpn_flame', evolutionId: null, level: 4, masteryBps: 0, wingman: false, distancePx: FLAME_BEYOND_CAP_PX });
     expect(beyond.removedSub).toBe(0);
     expect(dps(beyond.removedSub)).toBe(0);
   });
 
-  it('wpn_beam: 240 / 360 / 480 / 600 DPS at every tier, identical at point-blank and long range', () => {
-    const expected = [240_000, 360_000, 480_000, 600_000];
+  it('wpn_beam: 260 / 380 / 500 / 660 DPS at every tier, identical at point-blank and long range', () => {
+    const expected = [260_000, 380_000, 500_000, 660_000];
     for (const distancePx of [PB_PX, LONG_PX]) {
       for (const level of LEVELS) {
         const sample = baseSample('wpn_beam', level, distancePx);
@@ -290,25 +302,46 @@ describe('v0.1b-G1 Budget Gate — sim-delivered DPS at every tier', () => {
     }
   });
 
-  it('wpn_flame: 210 / 300 / 420 / 510 DPS in range and exactly 0 beyond the 151 px hard cap at every tier', () => {
-    const expected = [210_000, 300_000, 420_000, 510_000];
+  it('wpn_flame: 276 / 408 / 528 / 684 close DPS, active at 240 px near-edge, and 0 beyond the 250 px hard cap', () => {
+    const expected = [276_000, 408_000, 528_000, 684_000];
     for (const level of LEVELS) {
       const inRange = baseSample('wpn_flame', level);
       expect(inRange.removedSub, `wpn_flame Lv${level}`).toBe(expected[level - 1]);
-      const beyond = baseSample('wpn_flame', level, LONG_PX);
-      expect(beyond.removedSub, `wpn_flame Lv${level} @260px`).toBe(0);
+      const nearEdge = baseSample('wpn_flame', level, FLAME_NEAR_EDGE_PX);
+      expect(nearEdge.removedSub, `wpn_flame Lv${level} @${FLAME_NEAR_EDGE_PX}px`).toBeGreaterThan(0);
+      const beyond = baseSample('wpn_flame', level, FLAME_BEYOND_CAP_PX);
+      expect(beyond.removedSub, `wpn_flame Lv${level} @${FLAME_BEYOND_CAP_PX}px`).toBe(0);
     }
   });
 
-  it('wpn_spread: exact point-blank 260 / 400 / 520 / 660 DPS and long-range falloff 120 / 240 / 300 / 360 DPS', () => {
-    const expectedPb = [260_000, 400_000, 520_000, 660_000];
-    const expectedLong = [120_000, 240_000, 300_000, 360_000];
+  it('wpn_spread: exact point-blank 260 / 420 / 570 / 732 DPS and long-range falloff 120 / 247.4 / 285 / 350.88 DPS', () => {
+    const expectedPb = [260_000, 420_000, 570_000, 732_000];
+    // Integer truncation in scaleBps(..., 7_500): Lv2 750->562 (247_400), Lv4 850->637 (350_880).
+    const expectedLong = [120_000, 247_400, 285_000, 350_880];
     for (const level of LEVELS) {
       const pb = baseSample('wpn_spread', level);
       expect(pb.removedSub, `wpn_spread Lv${level} PB`).toBe(expectedPb[level - 1]);
       expect(pb.removedSub).toBe(analyticDirectSub('wpn_spread', level, BPS_ONE));
       const long = baseSample('wpn_spread', level, LONG_PX);
       expect(long.removedSub, `wpn_spread Lv${level} long`).toBe(expectedLong[level - 1]);
+    }
+  });
+
+  it('sub-step overdrive (+5% per pip) always leaves a >= +15% jump from Lv 3++ to Lv 4 across all 3 weapons', () => {
+    expect(P_SUBSTEP_DMG_BONUS_BPS).toBe(500);
+    for (const weaponId of WEAPON_IDS) {
+      const lv3PlusPlus = measureDps({
+        weaponId,
+        evolutionId: null,
+        level: 3,
+        masteryBps: 0,
+        wingman: false,
+        distancePx: PB_PX,
+        pProgress: 2,
+      });
+      const lv4 = baseSample(weaponId, 4, PB_PX);
+      const jumpRatio = (lv4.removedSub - lv3PlusPlus.removedSub) / lv3PlusPlus.removedSub;
+      expect(jumpRatio, `${weaponId} Lv3++ -> Lv4 jump`).toBeGreaterThanOrEqual(0.15);
     }
   });
 });
@@ -351,9 +384,11 @@ describe('v0.1b-G1 Budget Gate — permanent single-target DPS budget (max maste
   }
 
   it('the wingman drone adds exactly 0 single-target DPS (ordnance-only intercepts)', () => {
+    const expected = analyticDirectSub('wpn_beam', 4, BPS_ONE + MASTERY_MAX_BPS);
+    expect(expected).toBe(758_800);
     for (const wingman of [false, true]) {
       const sample = measureDps({ weaponId: 'wpn_beam', evolutionId: 'evol_beam_pierce', level: 4, masteryBps: MASTERY_MAX_BPS, wingman, distancePx: PB_PX });
-      expect(sample.removedSub).toBe(690_000);
+      expect(sample.removedSub).toBe(expected);
     }
   });
 
@@ -473,11 +508,15 @@ describe('v0.1b-G1 Budget Gate — evol_flame_napalm ground DoT', () => {
     for (const level of LEVELS) {
       const world = makeSoloWorld(makeLoadout('wpn_flame', 'evol_flame_napalm'), level, 0, false);
       const target = spawnStationaryTarget(world, PB_PX);
-      for (let t = 0; t < 60; t++) stepWorld(world, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-      while (anyActiveShot(world)) stepWorld(world, 0, 0, QUIET_REGISTRY);
+      // Fire a single volley and step until the plume ignites the target.
+      stepWorld(world, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      while (target.burnTicks === 0) stepWorld(world, 0, 0, QUIET_REGISTRY);
       // The ignition tick already burned once inside `stepPlayerDamageAndKills`.
+      expect(target.burnTicks, `Lv${level} burn on ignition`).toBe(behavior.durationTicks - 1);
+      // Drain the piercing plumes past the target so only pure burn remains.
+      while (anyActiveShot(world)) stepWorld(world, 0, 0, QUIET_REGISTRY);
       const remainingAfterDrain = target.burnTicks;
-      expect(remainingAfterDrain, `Lv${level} burn remaining`).toBe(behavior.durationTicks - 1);
+      expect(remainingAfterDrain, `Lv${level} burn remaining`).toBeGreaterThan(0);
       // Steady-state burn: exactly dpsSub / 60 per tick.
       const hpBefore = target.hpSub;
       stepWorld(world, 0, 0, QUIET_REGISTRY);
@@ -1045,5 +1084,46 @@ describe('v0.1b-G1 Budget Gate — fresh-save Run-1 craftability', () => {
     expect(unlockBlueprintWithFragments(wing, 'bp_mod_wing_point_defense', CONTENT_REGISTRY)).toBeNull(); // idempotent
     expect(unlockBlueprintWithFragments({ ...save, blueprintFragments: 2 }, 'bp_mod_wing_point_defense', CONTENT_REGISTRY)).toBeNull();
     expect(unlockBlueprintWithFragments(save, 'bp_mod_shield_graze_siphon', CONTENT_REGISTRY)).not.toBeNull();
+  });
+
+  it('real airframe unlocks: craftable via Salvage/Fragments and auto-unlocked on Sector 1 clear / Full Dismantle', () => {
+    const fresh = createDefaultSquadronSave();
+    expect(fresh.unlockedAirframes).toEqual(['chassis_balanced']);
+    // Starter cannot be unlocked again; unaffordable chassis reject cleanly.
+    expect(unlockAirframe(fresh, 'chassis_balanced')).toBeNull();
+    expect(unlockAirframe(fresh, 'chassis_interceptor')).toBeNull();
+    expect(unlockAirframe(fresh, 'chassis_gunship')).toBeNull();
+    expect(unlockAirframe(fresh, 'chassis_phantom')).toBeNull();
+
+    // Craft Valkyrie (300 Salvage), Ironclad (350 Salvage), Phantom (3 Fragments).
+    const funded: SquadronSaveV1 = { ...fresh, salvage: 700, blueprintFragments: 4 };
+    const withValk = unlockAirframe(funded, 'chassis_interceptor') as SquadronSaveV1;
+    expect(withValk.salvage).toBe(400);
+    expect(withValk.unlockedAirframes).toContain('chassis_interceptor');
+    expect(unlockAirframe(withValk, 'chassis_interceptor')).toBeNull(); // idempotent
+
+    const withIron = unlockAirframe(withValk, 'chassis_gunship') as SquadronSaveV1;
+    expect(withIron.salvage).toBe(50);
+    expect(withIron.unlockedAirframes).toContain('chassis_gunship');
+
+    const withPhantom = unlockAirframe(withIron, 'chassis_phantom') as SquadronSaveV1;
+    expect(withPhantom.blueprintFragments).toBe(1);
+    expect(withPhantom.unlockedAirframes).toContain('chassis_phantom');
+
+    // Milestone auto-unlocks via applyDebriefPayout:
+    const cleared = applyDebriefPayout(
+      fresh,
+      { ...EMPTY_REWARDS, clearedBossIds: ['boss_s1_colossus'] },
+      { mode: 'solo', score: 1_000, sector1Ticks: 5_000, fullDismantled: false },
+    );
+    expect(cleared.unlockedAirframes).toContain('chassis_interceptor');
+    expect(cleared.unlockedAirframes).not.toContain('chassis_phantom');
+
+    const dismantled = applyDebriefPayout(
+      cleared,
+      EMPTY_REWARDS,
+      { mode: 'solo', score: 2_000, sector1Ticks: 5_000, fullDismantled: true },
+    );
+    expect(dismantled.unlockedAirframes).toContain('chassis_phantom');
   });
 });

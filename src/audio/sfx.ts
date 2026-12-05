@@ -1,11 +1,33 @@
 /**
  * SFX bank + `SfxRouter`: maps `AudioSimEvent[]` to synth triggers with per-category
  * rate limits (graze ≤ 1 / 50 ms, ≤ 3 overlapping explosions), per-SFX cooldowns and
- * music-duck requests (−4 dB Shatter, −5 dB Bomb, −6 dB Boss Defeat).
+ * music-duck requests (−3 dB Level Up, −4 dB Shatter, −5 dB Bomb, −6 dB Boss Defeat).
+ *
+ * v0.2 escalation: tier-scaled shots (`shot_*_hi` at Lv 3–4, ≤ +2 dB), power sub-step
+ * pickups climbing `+0 / +4 / +7` semitones, `weapon_level_up` FM fanfare (D5→F#5→A5→D6,
+ * higher for Lv 3, +1 octave + crash for MAX POWER), subtle `weapon_level_down` tick and
+ * a Lv 4 kill crunch accent.
  *
  * Pure TypeScript (no DOM) so it is shared with the worklet and headless tests.
  */
 import type { AudioSimEvent, DuckSpec, SfxCategory, SfxDef, SfxId, SfxStep } from './types';
+
+/**
+ * v0.2 SFX ids. They are bank keys like any `SfxId` (the worklet looks SFX up by string),
+ * declared here so the shared `types.ts` union stays untouched until it is widened.
+ */
+export type SfxIdV2 =
+  | 'shot_spread_hi'
+  | 'shot_flame_hi'
+  | 'shot_beam_hi'
+  | 'weapon_level_up'
+  | 'weapon_level_max'
+  | 'weapon_level_down'
+  | 'pickup_power_surplus'
+  | 'kill_crunch';
+
+/** Every routable SFX id (v0.1 `SfxId` + v0.2 additions). */
+export type SfxBankId = SfxId | SfxIdV2;
 
 function s(patch: string, note: number, at: number, dur: number, vel = 1, pan = 0): SfxStep {
   return { patch, note, at, dur, vel, pan };
@@ -34,7 +56,13 @@ function bossChain(): SfxStep[] {
   return out;
 }
 
-const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
+/** Shot SFX retrigger windows matched to the v0.2 cadences (Beam 20/s, Shark Fire 12/s). */
+export const BEAM_SHOT_COOLDOWN_S = 0.08;
+export const FLAME_SHOT_COOLDOWN_S = 0.065;
+/** Level-up fanfare: brief −3 dB music duck for 0.45 s. */
+export const LEVEL_UP_DUCK: DuckSpec = { db: -3, hold: 0.45 };
+
+const SPECS: Readonly<Record<SfxBankId, SfxSpec>> = {
   // --- Player weapons (low priority, rate-limited for low fatigue) ---
   shot_shark: { priority: 1, category: 'shot', cooldown: 0.07, steps: [s('sfx_zap', 84, 0, 0.05, 0.8)] },
   shot_spread: {
@@ -43,8 +71,27 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     cooldown: 0.09,
     steps: [s('sfx_spread', 88, 0, 0.05, 0.9), s('sfx_spread', 95, 0.012, 0.04, 0.45)],
   },
-  shot_flame: { priority: 1, category: 'shot', cooldown: 0.14, steps: [s('psg_flame', 60, 0, 0.12, 0.8)] },
-  shot_beam: { priority: 1, category: 'shot', cooldown: 0.12, steps: [s('sfx_beam', 81, 0, 0.1, 0.9)] },
+  shot_flame: { priority: 1, category: 'shot', cooldown: FLAME_SHOT_COOLDOWN_S, steps: [s('psg_flame', 60, 0, 0.06, 0.8)] },
+  shot_beam: { priority: 1, category: 'shot', cooldown: BEAM_SHOT_COOLDOWN_S, steps: [s('sfx_beam', 81, 0, 0.07, 0.9)] },
+  // Lv 3–4: same voice + a sub-octave / low layer for harmonic weight (gain capped by the router).
+  shot_spread_hi: {
+    priority: 1,
+    category: 'shot',
+    cooldown: 0.09,
+    steps: [s('sfx_spread', 88, 0, 0.05, 0.9), s('sfx_spread', 95, 0.012, 0.04, 0.45), s('sfx_spread', 76, 0, 0.06, 0.45)],
+  },
+  shot_flame_hi: {
+    priority: 1,
+    category: 'shot',
+    cooldown: FLAME_SHOT_COOLDOWN_S,
+    steps: [s('psg_flame', 60, 0, 0.06, 0.8), s('psg_flame_low', 48, 0, 0.07, 0.6)],
+  },
+  shot_beam_hi: {
+    priority: 1,
+    category: 'shot',
+    cooldown: BEAM_SHOT_COOLDOWN_S,
+    steps: [s('sfx_beam', 81, 0, 0.07, 0.9), s('sfx_beam', 69, 0, 0.07, 0.45)],
+  },
   weapon_swap: { priority: 5, category: 'system', steps: [s('sfx_blip', 79, 0, 0.04), s('sfx_blip', 86, 0.05, 0.06)] },
   avionics: {
     priority: 6,
@@ -133,6 +180,13 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
   graze: { priority: 1, category: 'graze', cooldown: 0.05, steps: [s('sfx_glass', 96, 0, 0.018, 0.9)] },
   hit_armored: { priority: 2, category: 'hit', cooldown: 0.045, steps: [s('sfx_ping', 79, 0, 0.05)] },
   hit_core: { priority: 2, category: 'hit', cooldown: 0.04, steps: [s('sfx_crunch', 52, 0, 0.05)] },
+  /** Lv 4 kill accent: meaty low crunch layered under the explosion. */
+  kill_crunch: {
+    priority: 3,
+    category: 'hit',
+    cooldown: 0.06,
+    steps: [s('sfx_crunch', 43, 0, 0.06, 0.9), s('sfx_brass_stab', 38, 0, 0.05, 0.35)],
+  },
   explode_small: {
     priority: 3,
     category: 'explosion',
@@ -199,6 +253,55 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_blip', 98, 0.15, 0.12),
     ],
   },
+  /** MAX surplus `P`: the power triad crowned with a bell shimmer. */
+  pickup_power_surplus: {
+    priority: 5,
+    category: 'pickup',
+    steps: [
+      s('sfx_blip', 86, 0, 0.05),
+      s('sfx_blip', 90, 0.05, 0.05),
+      s('sfx_blip', 93, 0.1, 0.05),
+      s('sfx_blip', 98, 0.15, 0.12),
+      s('sfx_bell', 98, 0.15, 0.25, 0.7),
+      s('sfx_bell', 105, 0.21, 0.35, 0.6),
+    ],
+  },
+  /** Rising FM sweep + bright brass/bell power-chord arpeggio: D5 → F#5 → A5 → D6. */
+  weapon_level_up: {
+    priority: 9,
+    category: 'alert',
+    duck: LEVEL_UP_DUCK,
+    steps: [
+      s('sfx_sweep_up', 62, 0, 0.2, 0.7),
+      s('sfx_brass_stab', 74, 0.08, 0.07, 0.85, -0.15),
+      s('sfx_brass_stab', 78, 0.14, 0.07, 0.88, 0.15),
+      s('sfx_brass_stab', 81, 0.2, 0.07, 0.92, -0.1),
+      s('sfx_brass_stab', 86, 0.26, 0.28, 1),
+      s('sfx_bell', 98, 0.26, 0.3, 0.65),
+    ],
+  },
+  /** MAX POWER!: the same fanfare +1 octave, with a PSG crash shimmer. */
+  weapon_level_max: {
+    priority: 9,
+    category: 'alert',
+    duck: LEVEL_UP_DUCK,
+    steps: [
+      s('sfx_sweep_up', 74, 0, 0.2, 0.75),
+      s('sfx_brass_stab', 86, 0.08, 0.07, 0.85, -0.15),
+      s('sfx_brass_stab', 90, 0.14, 0.07, 0.88, 0.15),
+      s('sfx_brass_stab', 93, 0.2, 0.07, 0.92, -0.1),
+      s('sfx_brass_stab', 98, 0.26, 0.34, 1),
+      s('sfx_brass_stab', 74, 0.26, 0.34, 0.7),
+      s('sfx_bell', 110, 0.26, 0.4, 0.6),
+      s('psg_crash', 60, 0.26, 0.6, 0.55),
+    ],
+  },
+  /** Brief, subtle downward pitch tick (power lost on death). */
+  weapon_level_down: {
+    priority: 4,
+    category: 'system',
+    steps: [s('sfx_blip', 74, 0, 0.04, 0.55), s('sfx_blip', 67, 0.05, 0.08, 0.45)],
+  },
   pickup_bomb: {
     priority: 5,
     category: 'pickup',
@@ -252,18 +355,22 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
   ui_error: { priority: 5, category: 'ui', steps: [s('sfx_alarm', 46, 0, 0.14, 0.7), s('sfx_alarm', 52, 0, 0.14, 0.6)] },
 };
 
-function buildBank(): Readonly<Record<SfxId, SfxDef>> {
-  const out = {} as Record<SfxId, SfxDef>;
-  for (const id of Object.keys(SPECS) as SfxId[]) {
+/** Bank entry; `id` carries the full v0.2 id (structurally an `SfxDef` for the synth core). */
+export type SfxBankDef = Omit<SfxDef, 'id'> & { readonly id: SfxBankId };
+
+function buildBank(): Readonly<Record<SfxBankId, SfxDef & SfxBankDef>> {
+  const out = {} as Record<SfxBankId, SfxDef & SfxBankDef>;
+  for (const id of Object.keys(SPECS) as SfxBankId[]) {
     const spec = SPECS[id];
-    const base = { id, priority: spec.priority, category: spec.category, cooldown: spec.cooldown ?? 0, steps: spec.steps };
+    // The synth core only uses `id` as a voice label; v0.2 ids are plain bank keys at runtime.
+    const base = { id: id as SfxId & SfxBankId, priority: spec.priority, category: spec.category, cooldown: spec.cooldown ?? 0, steps: spec.steps };
     out[id] = spec.duck ? { ...base, duck: spec.duck } : base;
   }
   return Object.freeze(out);
 }
 
 /** All SFX definitions keyed by id (shared by worklet + router + tests). */
-export const SFX_BANK: Readonly<Record<SfxId, SfxDef>> = buildBank();
+export const SFX_BANK: Readonly<Record<SfxBankId, SfxDef & SfxBankDef>> = buildBank();
 
 /** Approximate audible length of an SFX (key-on span + release tail), seconds. */
 export function sfxDuration(def: SfxDef): number {
@@ -281,9 +388,26 @@ export function medalChainPitch(chain: number): number {
 }
 
 export interface SfxResolve {
-  readonly id: SfxId;
+  readonly id: SfxBankId;
   readonly pitch: number;
   readonly gain: number;
+}
+
+/** `power_pickup` sub-step pitch ladder by `chain` (pProgress): +0 / +4 / +7 semitones. */
+export const POWER_STEP_PITCH: readonly [number, number, number] = [0, 4, 7];
+/** Lv 3 fanfare is transposed up a 4th. */
+export const LEVEL_UP_LV3_PITCH = 5;
+/** Maximum tier boost on shot SFX (ear-fatigue guard). */
+export const MAX_SHOT_BOOST_DB = 2;
+/** Shot gain by weapon level (Lv 1–2 unity, Lv 3 +1 dB, Lv 4 +2 dB). */
+export function shotTierGain(level: number): number {
+  const db = level >= 4 ? MAX_SHOT_BOOST_DB : level === 3 ? 1 : 0;
+  return Math.pow(10, db / 20);
+}
+/** Subtle hit gain by weapon tier (`enemy_hit.chain`): +6% per tier above Lv 1 (≤ +1.4 dB). */
+export function hitTierGain(chain: number | undefined): number {
+  const tier = Math.max(1, Math.min(4, Math.floor(chain ?? 1) || 1));
+  return 1 + 0.06 * (tier - 1);
 }
 
 /** Map one audio event to an SFX (or null when the event is silent). */
@@ -291,14 +415,22 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
   switch (e.type) {
     case 'player_shot_fired': {
       const w = e.weapon ?? '';
-      const id: SfxId = w.includes('spread')
-        ? 'shot_spread'
+      const level = e.value ?? 0;
+      const hi = level >= 3;
+      const id: SfxBankId = w.includes('spread')
+        ? hi
+          ? 'shot_spread_hi'
+          : 'shot_spread'
         : w.includes('flame')
-          ? 'shot_flame'
+          ? hi
+            ? 'shot_flame_hi'
+            : 'shot_flame'
           : w.includes('beam')
-            ? 'shot_beam'
+            ? hi
+              ? 'shot_beam_hi'
+              : 'shot_beam'
             : 'shot_shark';
-      return { id, pitch: e.pilot === 1 ? 2 : 0, gain: 1 };
+      return { id, pitch: e.pilot === 1 ? 2 : 0, gain: shotTierGain(level) };
     }
     case 'weapon_swapped':
       return { id: 'weapon_swap', pitch: 0, gain: 1 };
@@ -325,7 +457,7 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'graze':
       return { id: 'graze', pitch: 0, gain: 1 };
     case 'enemy_hit':
-      return { id: e.armored ? 'hit_armored' : 'hit_core', pitch: 0, gain: 1 };
+      return { id: e.armored ? 'hit_armored' : 'hit_core', pitch: 0, gain: hitTierGain(e.chain) };
     case 'enemy_destroyed':
       return {
         id: e.size === 'large' ? 'explode_large' : e.size === 'medium' ? 'explode_medium' : 'explode_small',
@@ -345,7 +477,8 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'pickup_collected': {
       switch (e.kind) {
         case 'power':
-          return { id: 'pickup_power', pitch: 0, gain: 1 };
+          // v0.2: every physical `P` also raises `power_pickup` or `weapon_level_up` — never double-trigger.
+          return null;
         case 'medal':
           return { id: 'medal_chain', pitch: medalChainPitch(e.chain ?? 0), gain: 1 };
         case 'bomb':
@@ -356,6 +489,18 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
           return { id: 'pickup_generic', pitch: 0, gain: 1 };
       }
     }
+    case 'power_pickup': {
+      if (e.kind === 'surplus') return { id: 'pickup_power_surplus', pitch: 0, gain: 1 };
+      const step = Math.max(0, Math.min(POWER_STEP_PITCH.length - 1, Math.floor(e.chain ?? 0)));
+      return { id: 'pickup_power', pitch: POWER_STEP_PITCH[step] ?? 0, gain: 1 };
+    }
+    case 'weapon_level_up': {
+      const level = e.value ?? 0;
+      if (e.kind === 'max' || level >= 4) return { id: 'weapon_level_max', pitch: 0, gain: 1 };
+      return { id: 'weapon_level_up', pitch: level >= 3 ? LEVEL_UP_LV3_PITCH : 0, gain: 1 };
+    }
+    case 'weapon_level_down':
+      return { id: 'weapon_level_down', pitch: 0, gain: 1 };
     case 'medal_missed':
       return { id: 'medal_missed', pitch: 0, gain: 1 };
     case 'extend_awarded':
@@ -386,7 +531,7 @@ export const MAX_OVERLAPPING_EXPLOSIONS = 3;
 const EXPLOSION_CAP_EXEMPT_PRIORITY = 8;
 
 export interface SfxTrigger {
-  readonly sfx: SfxId;
+  readonly sfx: SfxBankId;
   readonly gain: number;
   readonly pitch: number;
   readonly pan: number;
@@ -398,14 +543,17 @@ export interface SfxRouteResult {
   readonly ducks: DuckSpec[];
 }
 
+/** Lv 4 kills add the `kill_crunch` accent (tier from `enemy_destroyed.chain` or this tick's hits). */
+export const KILL_CRUNCH_MIN_TIER = 4;
+
 export class SfxRouter {
-  private readonly bank: Readonly<Record<SfxId, SfxDef>>;
+  private readonly bank: Readonly<Record<SfxBankId, SfxDef>>;
   private readonly lastFired = new Map<string, number>();
   private lastGraze = -Infinity;
   private readonly explosionEnds: number[] = [];
   private readonly result: SfxRouteResult = { triggers: [], ducks: [] };
 
-  constructor(bank: Readonly<Record<SfxId, SfxDef>> = SFX_BANK) {
+  constructor(bank: Readonly<Record<SfxBankId, SfxDef>> = SFX_BANK) {
     this.bank = bank;
   }
 
@@ -430,24 +578,35 @@ export class SfxRouter {
     res.triggers.length = 0;
     res.ducks.length = 0;
     this.pruneExplosions(now);
+    let hitTier = 0;
     for (const e of events) {
+      if (e.type === 'enemy_hit') hitTier = Math.max(hitTier, e.chain ?? 0);
       const r = sfxForEvent(e);
       if (!r) continue;
-      const def = this.bank[r.id];
-      if (!def || !this.admit(def, e, now)) continue;
-      res.triggers.push({
-        sfx: def.id,
-        gain: r.gain,
-        pitch: r.pitch,
-        pan: e.pan !== undefined ? Math.max(-1, Math.min(1, e.pan)) : 0,
-        priority: def.priority,
-      });
-      if (def.duck) res.ducks.push(def.duck);
+      const admitted = this.push(r.id, r.gain, r.pitch, e, now);
+      if (admitted && e.type === 'enemy_destroyed' && Math.max(e.chain ?? 0, hitTier) >= KILL_CRUNCH_MIN_TIER) {
+        this.push('kill_crunch', 1, 0, e, now);
+      }
     }
     return res;
   }
 
-  private admit(def: SfxDef, e: AudioSimEvent, now: number): boolean {
+  private push(id: SfxBankId, gain: number, pitch: number, e: AudioSimEvent, now: number): boolean {
+    const def = this.bank[id];
+    if (!def || !this.admit(id, def, e, now)) return false;
+    const res = this.result;
+    res.triggers.push({
+      sfx: id,
+      gain,
+      pitch,
+      pan: e.pan !== undefined ? Math.max(-1, Math.min(1, e.pan)) : 0,
+      priority: def.priority,
+    });
+    if (def.duck) res.ducks.push(def.duck);
+    return true;
+  }
+
+  private admit(id: SfxBankId, def: SfxDef, e: AudioSimEvent, now: number): boolean {
     if (def.category === 'graze') {
       // Global (not per-pilot) cap: max one graze tick per 50 ms.
       if (now - this.lastGraze < GRAZE_COOLDOWN_S - 1e-9) return false;
@@ -460,7 +619,7 @@ export class SfxRouter {
       return true;
     }
     if (def.cooldown > 0) {
-      const key = `${def.id}:${e.pilot ?? 0}`;
+      const key = `${id}:${e.pilot ?? 0}`;
       const last = this.lastFired.get(key);
       if (last !== undefined && now - last < def.cooldown - 1e-9) return false;
       this.lastFired.set(key, now);

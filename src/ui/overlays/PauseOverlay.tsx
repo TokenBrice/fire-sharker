@@ -1,33 +1,34 @@
-// Fire Sharker v0.1 — Pause overlay (combat && paused && no retrofit draft && no debrief).
+// Fire Sharker v0.2 — 2-column Pause command modal (combat && paused && no retrofit draft && no debrief).
 //
-// Esc / Start are owned by the platform InputPoller's pause toggle, so this overlay does
-// NOT bind `cancel` to resume (that would double-toggle). RESUME is an explicit item.
+// Left  : RESUME / RESTART SORTIE / ABORT TO HANGAR + shared `SettingsPanel` (one ←/→ row per setting).
+// Right : live Run Summary (sector, score, multiplier, weapons + Lv, retrofits, abort salvage warning,
+//         controls reference) + the 2P input warning when a co-op device dropped mid-combat.
+//
+// Esc / Start stay owned by the platform InputPoller's pause toggle (`ignoreEscapeCancel`), so this
+// overlay never double-toggles. Gamepad B / keyboard X resume on RELEASE (`cancelOnRelease`) and only
+// when 2P input is valid, so the held bomb button can never leak into the resumed sortie.
 import { useState } from 'react';
-import type { GameActions, HudSnapshot } from '@app/hudStore';
-import type { ColorBlindMode, ScreenShakeMode, UserSettingsSave } from '@content/saveTypes';
+import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { STRINGS_EN } from '@content/strings.en';
-import { useFocusNav } from '../nav/useFocusNav';
-import { Badge, Gauge, NavButton, cx, useClickOnConfirm } from '../kit';
+import { useFocusNav, type ZoneLinks } from '../nav/useFocusNav';
+import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
+import { WEAPON_HUE, WEAPON_SHORT, formatCount, formatMultiplier, formatScore } from '../format';
+import { SETTINGS_ROW_COUNT, SETTING_ROWS, SettingsPanel, adjustSetting, applySetting } from '../settings/SettingsPanel';
 import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
+import { COMBAT_CONTROLS, ControlsLegend } from './OptionsOverlay';
 
 export interface PauseOverlayProps {
   readonly snapshot: HudSnapshot;
   readonly actions: GameActions;
 }
 
-const SHAKE_CYCLE: readonly ScreenShakeMode[] = ['full', 'reduced', 'off'];
-const COLOR_CYCLE: readonly ColorBlindMode[] = ['off', 'deuteranopia', 'protanopia', 'tritanopia', 'high_contrast'];
-const VOLUME_STEP = 0.1;
+const PAUSE_ZONES: ZoneLinks = {
+  menu: { down: 'settings' },
+  settings: { up: 'menu' },
+};
 
-const cycle = <T,>(list: readonly T[], cur: T): T => list[(list.indexOf(cur) + 1) % list.length] ?? cur;
-const stepVolume = (v: number, dir: -1 | 1): number => Math.round(Math.min(1, Math.max(0, v + dir * VOLUME_STEP)) * 10) / 10;
-
-type VolumeKey = 'masterVolume' | 'musicVolume' | 'sfxVolume';
-const VOLUMES: readonly (readonly [VolumeKey, string])[] = [
-  ['masterVolume', 'MASTER'],
-  ['musicVolume', 'MUSIC'],
-  ['sfxVolume', 'SFX'],
-];
+// Index map: 0 resume · 1 restart · 2 abort · 3..10 settings rows   (confirm dialog: 0 yes · 1 no)
+const IDX_SETTINGS = 3;
 
 export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
   const settings = s.save.settings;
@@ -37,30 +38,46 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
   // (RESTART / ABORT TO HANGAR remain available).
   const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
 
-  // Index map: 0 resume · 1 restart · 2 abort · 3 mute · 4..9 volume −/+ (3 rows) ·
-  //            10 hitbox · 11 shake · 12 flash · 13 color-blind  (confirm dialog: 0 yes · 1 no)
+  const resume = (): void => {
+    if (coopBlocked) {
+      actions.playUiCue('ui_error');
+      return;
+    }
+    actions.playUiCue('ui_confirm');
+    actions.setPaused(false);
+  };
+
   const nav = useFocusNav({
-    itemCount: confirming ? 2 : 14,
+    itemCount: confirming ? 2 : IDX_SETTINGS + SETTINGS_ROW_COUNT,
     initialIndex: coopBlocked ? 1 : 0,
+    zoneLinks: confirming ? undefined : PAUSE_ZONES,
+    ignoreEscapeCancel: true,
+    cancelOnRelease: true,
     onConfirm,
     onCancel: () => {
-      if (confirming) setConfirming(null);
+      if (confirming) {
+        actions.playUiCue('ui_cancel');
+        setConfirming(null);
+      } else resume();
     },
+    onAdjust: (index, dir) => {
+      if (confirming) return false;
+      const key = SETTING_ROWS[index - IDX_SETTINGS];
+      if (key === undefined) return false;
+      applySetting(actions, adjustSetting(settings, key, dir));
+      return true;
+    },
+    onBlocked: () => actions.playUiCue('ui_error'),
     onFocusChange: () => actions.playUiCue('ui_nav'),
   });
-
-  const set = (patch: Partial<UserSettingsSave>): void => {
-    actions.playUiCue('ui_confirm');
-    actions.updateSettings(patch);
-  };
 
   if (confirming) {
     const isAbort = confirming === 'abort';
     return (
       <div className="fs-modal" ref={containerRef} role="alertdialog" aria-modal="true" aria-labelledby="pause-confirm" data-testid="pause-confirm">
-        <div className="fs-modal-card is-narrow">
+        <div className="fs-modal-card fs-deck-card is-narrow">
           <h2 id="pause-confirm" className="fs-modal-title tone-amber">
-            {isAbort ? 'ABORT SORTIE?' : 'RESTART SORTIE?'}
+            <Icon name="warning" size={22} /> {isAbort ? 'ABORT SORTIE?' : 'RESTART SORTIE?'}
           </h2>
           <p className="fs-modal-note">{isAbort ? STRINGS_EN.pause.confirmQuit : STRINGS_EN.pause.confirmRestart}</p>
           {isAbort && <AbortNote snapshot={s} />}
@@ -81,6 +98,12 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
               {STRINGS_EN.pause.no}
             </NavButton>
           </div>
+          <PromptBar
+            actions={[
+              { intent: 'confirm', label: 'SELECT' },
+              { intent: 'cancel', label: 'BACK', keys: ['X'] },
+            ]}
+          />
         </div>
       </div>
     );
@@ -88,98 +111,129 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
 
   return (
     <div className="fs-modal" ref={containerRef} role="dialog" aria-modal="true" aria-labelledby="pause-title" data-testid="pause-overlay">
-      <div className="fs-modal-card">
-        <h2 id="pause-title" className="fs-modal-title">
-          ❚❚ {STRINGS_EN.pause.title}
-        </h2>
-        {s.mode === 'coop' && <p className="fs-modal-note">{STRINGS_EN.pause.player2PauseHint}</p>}
-        {coopBlocked && <CoopInputWarning status={s.coopInputStatus} />}
+      <div className="fs-modal-card fs-deck-card fs-pause">
+        <header className="fs-modal-head">
+          <span className="fs-kicker">SORTIE HOLD · {s.mode === 'coop' ? '2P CO-OP' : 'SOLO'}</span>
+          <h2 id="pause-title" className="fs-modal-title">
+            <Icon name="pause" size={22} /> {STRINGS_EN.pause.title}
+          </h2>
+        </header>
 
-        <div className="fs-menu">
-          <NavButton
-            nav={nav.getItemProps(0, { disabled: coopBlocked })}
-            disabled={coopBlocked}
-            className="fs-btn-primary fs-btn-wide"
-            testId="pause-resume"
-            {...(coopBlocked ? { ariaLabel: 'Resume blocked: reconnect 2P input' } : {})}
-            onActivate={() => {
-              if (!coopBlocked) actions.setPaused(false);
-            }}
-          >
-            {coopBlocked ? '⚠ RESUME · NEED 2P INPUT' : `▶ ${STRINGS_EN.pause.resume}`}
-          </NavButton>
-          <NavButton nav={nav.getItemProps(1)} className="fs-btn-wide" testId="pause-restart" onActivate={() => setConfirming('restart')}>
-            ↻ {STRINGS_EN.pause.restart}
-          </NavButton>
-          <NavButton nav={nav.getItemProps(2)} className="fs-btn-wide fs-btn-danger" testId="pause-abort" onActivate={() => setConfirming('abort')}>
-            ✕ ABORT TO HANGAR
-          </NavButton>
-          <AbortNote snapshot={s} />
+        <div className="fs-pause-cols">
+          <div className="fs-pause-left">
+            <div className="fs-menu">
+              <NavButton
+                nav={nav.getItemProps(0, { zone: 'menu', disabled: coopBlocked })}
+                disabled={coopBlocked}
+                className={cx('fs-btn-wide', !coopBlocked && 'fs-btn-cta')}
+                testId="pause-resume"
+                {...(coopBlocked ? { ariaLabel: 'Resume blocked: reconnect 2P input' } : {})}
+                onActivate={() => {
+                  if (!coopBlocked) actions.setPaused(false);
+                }}
+              >
+                {coopBlocked ? (
+                  <>
+                    <Icon name="warning" size={14} /> RESUME · NEED 2P INPUT
+                  </>
+                ) : (
+                  <>
+                    <Icon name="play" size={14} /> {STRINGS_EN.pause.resume}
+                  </>
+                )}
+              </NavButton>
+              <NavButton nav={nav.getItemProps(1, { zone: 'menu' })} className="fs-btn-wide" testId="pause-restart" onActivate={() => setConfirming('restart')}>
+                <Icon name="restart" size={14} /> {STRINGS_EN.pause.restart}
+              </NavButton>
+              <NavButton nav={nav.getItemProps(2, { zone: 'menu' })} className="fs-btn-wide fs-btn-danger" testId="pause-abort" onActivate={() => setConfirming('abort')}>
+                <Icon name="abort" size={14} /> ABORT TO HANGAR
+              </NavButton>
+            </div>
+            <SettingsPanel settings={settings} actions={actions} idPrefix="pause" nav={(row) => nav.getItemProps(IDX_SETTINGS + row, { zone: 'settings' })} />
+          </div>
+
+          <aside className="fs-pause-right" aria-label="Run summary">
+            {coopBlocked && <CoopInputWarning status={s.coopInputStatus} />}
+            {s.mode === 'coop' && <p className="fs-modal-note">{STRINGS_EN.pause.player2PauseHint}</p>}
+            <RunSummary snapshot={s} />
+            <AbortNote snapshot={s} />
+            <section className="fs-pause-controls" aria-label="Controls reference">
+              <h3 className="fs-section-head">CONTROLS</h3>
+              <ControlsLegend rows={COMBAT_CONTROLS} compact />
+            </section>
+          </aside>
         </div>
 
-        <h3 className="fs-section-head">AUDIO</h3>
-        <div className="fs-settings">
-          <span className="fs-settings-label">SOUND</span>
-          <NavButton nav={nav.getItemProps(3)} pressed={settings.muted} testId="pause-mute" onActivate={() => set({ muted: !settings.muted })}>
-            {settings.muted ? '🔇 MUTED' : '🔊 ON'}
-          </NavButton>
-          <span />
-          {VOLUMES.map(([key, label], row) => (
-            <VolumeRow
-              key={key}
-              label={label}
-              value={settings[key]}
-              muted={settings.muted}
-              down={nav.getItemProps(4 + row * 2)}
-              up={nav.getItemProps(5 + row * 2)}
-              onStep={(dir) => set({ [key]: stepVolume(settings[key], dir) })}
-            />
-          ))}
-        </div>
-
-        <h3 className="fs-section-head">ACCESSIBILITY</h3>
-        <div className="fs-toggle-grid">
-          <NavButton nav={nav.getItemProps(10)} pressed={settings.alwaysShowHitbox} testId="pause-hitbox" onActivate={() => set({ alwaysShowHitbox: !settings.alwaysShowHitbox })}>
-            ALWAYS SHOW HITBOX <Badge tone={settings.alwaysShowHitbox ? 'emerald' : 'off'}>{settings.alwaysShowHitbox ? 'ON' : 'OFF'}</Badge>
-          </NavButton>
-          <NavButton nav={nav.getItemProps(11)} testId="pause-shake" onActivate={() => set({ screenShake: cycle(SHAKE_CYCLE, settings.screenShake) })}>
-            SCREEN SHAKE <Badge tone={settings.screenShake === 'off' ? 'off' : 'cyan'}>{settings.screenShake.toUpperCase()}</Badge>
-          </NavButton>
-          <NavButton nav={nav.getItemProps(12)} pressed={settings.reducedFlash} testId="pause-flash" onActivate={() => set({ reducedFlash: !settings.reducedFlash })}>
-            REDUCED FLASH <Badge tone={settings.reducedFlash ? 'emerald' : 'off'}>{settings.reducedFlash ? 'ON' : 'OFF'}</Badge>
-          </NavButton>
-          <NavButton nav={nav.getItemProps(13)} testId="pause-colorblind" onActivate={() => set({ colorBlindMode: cycle(COLOR_CYCLE, settings.colorBlindMode) })}>
-            COLOR-BLIND <Badge tone={settings.colorBlindMode === 'off' ? 'off' : 'cyan'}>{settings.colorBlindMode.replace('_', ' ').toUpperCase()}</Badge>
-          </NavButton>
-        </div>
+        <PromptBar
+          actions={[
+            { intent: 'move', label: 'SELECT' },
+            { intent: 'adjust', label: 'ADJUST' },
+            { intent: 'confirm', label: 'CONFIRM' },
+            { intent: 'cancel', label: 'RESUME', keys: ['X'], hidden: coopBlocked },
+          ]}
+        />
       </div>
     </div>
   );
 }
 
-function VolumeRow(p: {
-  readonly label: string;
-  readonly value: number;
-  readonly muted: boolean;
-  readonly down: ReturnType<ReturnType<typeof useFocusNav>['getItemProps']>;
-  readonly up: ReturnType<ReturnType<typeof useFocusNav>['getItemProps']>;
-  readonly onStep: (dir: -1 | 1) => void;
-}) {
-  const pct = Math.round(p.value * 100);
+function PilotLine({ p, coop }: { readonly p: PilotHudSnapshot; readonly coop: boolean }) {
+  const slot = p.pilot === 0 ? 'p1' : 'p2';
+  const isMax = p.weaponLevel === 4;
   return (
-    <>
-      <span className="fs-settings-label">{p.label}</span>
-      <span className={cx('fs-volume', p.muted && 'is-muted')}>
-        <NavButton nav={p.down} className="fs-btn-icon" ariaLabel={`${p.label} volume down`} onActivate={() => p.onStep(-1)} disabled={p.value <= 0}>
-          −
-        </NavButton>
-        <Gauge percent={pct} tone="cyan" segments={10} label={`${p.label} volume`} className="is-thin" />
-        <NavButton nav={p.up} className="fs-btn-icon" ariaLabel={`${p.label} volume up`} onActivate={() => p.onStep(1)} disabled={p.value >= 1}>
-          +
-        </NavButton>
-      </span>
-      <span className="fs-settings-val">{pct}%</span>
-    </>
+    <div className={cx('fs-run-pilot', `is-${slot}`)} data-testid={`pause-weapons-${slot}`}>
+      {coop && <span className={cx('fs-pilot-tag', `is-${slot}`)}>{p.pilot === 0 ? '1P' : '2P'}</span>}
+      <span className={cx('fs-run-weapon', `hue-${WEAPON_HUE[p.activeWeaponId]}`)}>{WEAPON_SHORT[p.activeWeaponId]}</span>
+      <Badge tone={isMax ? 'amber' : 'cyan'}>{isMax ? 'MAX' : `LV ${p.weaponLevel}`}</Badge>
+      {p.activeEvolutionId !== null && <Badge tone="emerald">{STRINGS_EN.evolutions[p.activeEvolutionId].name.toUpperCase()}</Badge>}
+      {p.secondaryWeaponId !== null && <span className="fs-dim">2ND {WEAPON_SHORT[p.secondaryWeaponId]}</span>}
+      {p.retrofits.length > 0 && (
+        <ul className="fs-retrofit-chips" aria-label="Retrofits collected">
+          {p.retrofits.map((id, i) => (
+            <li key={`${id}-${i}`}>{STRINGS_EN.retrofits[id].name.toUpperCase()}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function RunSummary({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
+  const coop = s.mode === 'coop';
+  const pilots: readonly PilotHudSnapshot[] = coop ? s.pilots : [s.pilots[0]];
+  const retrofits = pilots.reduce((n, p) => n + p.retrofits.length, 0);
+  return (
+    <section className="fs-run-summary" aria-label="Sortie status" data-testid="pause-summary">
+      <div className="fs-tiles">
+        <div className="fs-tile">
+          <span className="fs-readout-label">SECTOR</span>
+          <b>{String(s.sectorIndex + 1).padStart(2, '0')}</b>
+          <small>{STRINGS_EN.sectors[s.sectorId].name.toUpperCase()}</small>
+        </div>
+        <div className="fs-tile is-wide">
+          <span className="fs-readout-label">{STRINGS_EN.hud.score}</span>
+          <b className="fs-pixel tone-amber" data-testid="pause-score">
+            {formatScore(s.score)}
+          </b>
+        </div>
+        <div className="fs-tile">
+          <span className="fs-readout-label">MULTIPLIER</span>
+          <b className="tone-cyan">{formatMultiplier(s.sortieMultiplierBps)}</b>
+        </div>
+        <div className="fs-tile">
+          <span className="fs-readout-label">RETROFITS</span>
+          <b>{retrofits}</b>
+        </div>
+      </div>
+      <h3 className="fs-section-head">ACTIVE WEAPONS</h3>
+      {pilots.map((p) => (
+        <PilotLine key={p.pilot} p={p} coop={coop} />
+      ))}
+      <div className="fs-run-salvage">
+        <span className="fs-readout-label">SECTOR SALVAGE</span>
+        <b className="tone-amber">{formatCount(s.currentSectorSalvage)}</b>
+      </div>
+    </section>
   );
 }
 
@@ -187,7 +241,7 @@ function AbortNote({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
   const banked = s.hasResumableCheckpoint;
   return (
     <p className="fs-abort-note" data-testid="abort-note">
-      <Badge tone="crimson">FORFEIT</Badge> MID-SECTOR SALVAGE ({s.currentSectorSalvage}) IS LOST.{' '}
+      <Badge tone="crimson">FORFEIT</Badge> MID-SECTOR SALVAGE ({s.currentSectorSalvage}) IS LOST ON ABORT.{' '}
       {banked ? (
         <>
           <Badge tone="emerald">BANKED</Badge> REWARDS FROM COMPLETED SECTORS ARE KEPT.

@@ -820,7 +820,7 @@ describe('EMP and prototype bomb caps', () => {
       if (e.uid === world.boss.coreUid) coreHp = e.hpSub;
     }
     expect(damage).toBe(36_000);
-    expect(coreHp).toBe(400_000);
+    expect(coreHp).toBe(560_000);
   });
 
   it('resolving a prototype Salvage EMP loadout yields the 36_000 cap and the 75-bullet EMP', () => {
@@ -883,7 +883,7 @@ describe('beam graze cap', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* wpn_flame hard leading-edge cap (151 px)                            */
+/* wpn_flame hard leading-edge cap (250 px) & swept shot collision     */
 /* ------------------------------------------------------------------ */
 
 describe('Shark Fire leading-edge cap', () => {
@@ -908,7 +908,7 @@ describe('Shark Fire leading-edge cap', () => {
     stepWeaponsAndWingmen(world, [INPUT_BIT.FIRE, 0], CONTENT_REGISTRY);
     const shot = world.pools.playerShots.find((s) => s.active);
     expect(shot?.hardRangeCapFx).toBe(SHARK_FIRE_MAX_EDGE_FX);
-    expect(SHARK_FIRE_MAX_EDGE_FX).toBe(151 * FX_SCALE);
+    expect(SHARK_FIRE_MAX_EDGE_FX).toBe(250 * FX_SCALE);
     for (let i = 0; i < 60; i++) {
       stepMotionAndEnemyAI(world, CONTENT_REGISTRY);
       stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
@@ -916,19 +916,43 @@ describe('Shark Fire leading-edge cap', () => {
     }
   }
 
-  it('the plume hits a target whose centre sits right at the 151 px leading edge', () => {
+  it('the plume hits a target whose centre sits right at the 250 px leading edge (close-sear falloff)', () => {
     const world = makeWorld({ primaryWeaponId: 'wpn_flame' });
     const originY = 80_000;
     const target = spawnDummy(world, originY - SHARK_FIRE_MAX_EDGE_FX);
     fireAndFly(world);
-    expect(target.hpSub).toBe(1_000_000 - 1_400);
+    // Leading edge pinned at 250 px -> plume center at dy = 242 px (radius 8 px) -> falloff 7_664 bps -> 996 SubHp.
+    expect(target.hpSub).toBe(1_000_000 - 996);
   });
 
-  it('the plume never reaches a target beyond the 151 px leading edge', () => {
+  it('the plume never reaches a target beyond the 250 px leading edge', () => {
     const world = makeWorld({ primaryWeaponId: 'wpn_flame' });
     const originY = 80_000;
     const target = spawnDummy(world, originY - SHARK_FIRE_MAX_EDGE_FX - 257);
     fireAndFly(world);
     expect(target.hpSub).toBe(1_000_000);
+  });
+
+  it('swept shot collision catches fast 12 px/t Emerald Beam bolts passing through a tiny target with zero tunneling', () => {
+    const world = makeWorld({ primaryWeaponId: 'wpn_beam' });
+    const p = p1(world);
+    p.y = 80_000;
+    // Place a tiny 1 px target halfway between two 12 px/t beam ticks (6 px above muzzle, aligned with -4 px lane).
+    const index = allocEnemy(world);
+    const target = at(world.pools.enemies, index);
+    target.x = p.x - 1_024;
+    target.y = p.y - 6 * FX_SCALE;
+    target.spawnX = target.x;
+    target.spawnY = target.y;
+    target.hpSub = 100_000;
+    target.maxHpSub = 100_000;
+    target.radiusFx = FX_SCALE; // 1 px target: point test at t=1 (y-12 px) would miss!
+    target.layer = 'air';
+
+    p.fireCooldownTicks = 0;
+    stepWeaponsAndWingmen(world, [INPUT_BIT.FIRE, 0], CONTENT_REGISTRY);
+    stepMotionAndEnemyAI(world, CONTENT_REGISTRY);
+    stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
+    expect(target.hpSub).toBe(100_000 - 650);
   });
 });
