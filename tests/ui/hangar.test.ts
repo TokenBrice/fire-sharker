@@ -384,6 +384,50 @@ describe('real airframe unlocks', () => {
     expect(has(c, 'phantom-tradeoff')).toBe(true);
   });
 
+  it('M2: an affordable Loadout airframe card is clickable and unlocks + equips; genuinely locked cards stay aria-disabled', () => {
+    const actions = mockActions({ unlockAirframe: vi.fn(() => true) });
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ salvage: 360, unlockedAirframes: ['chassis_balanced', 'chassis_interceptor'] }), actions }));
+    expect(activeTab(c)).toBe('loadout');
+    // Owned-but-unequipped is OWNED (READY is reserved for "craftable now" on the tabs).
+    expect(byId(c, 'airframe-chassis_interceptor').textContent).toContain('OWNED');
+    expect(byId(c, 'airframe-chassis_interceptor').textContent).not.toContain('READY');
+    // Ironclad (350 salvage) is affordable with 360: enabled, and a click unlocks + equips it.
+    const gunship = byId(c, 'airframe-chassis_gunship');
+    expect(gunship.getAttribute('aria-disabled')).toBeNull();
+    expect(gunship.textContent).toContain('UNLOCK');
+    click(c, 'airframe-chassis_gunship');
+    expect(actions.unlockAirframe).toHaveBeenCalledWith('chassis_gunship');
+    expect(actions.selectAirframe).toHaveBeenCalledWith(0, 'chassis_gunship');
+    // Phantom (dismantle or 3 fragments) is unaffordable: aria-disabled and inert.
+    expect(byId(c, 'airframe-chassis_phantom').getAttribute('aria-disabled')).toBe('true');
+    click(c, 'airframe-chassis_phantom');
+    expect(actions.unlockAirframe).toHaveBeenCalledTimes(1);
+    // An owned card still just equips (no unlock).
+    click(c, 'airframe-chassis_interceptor');
+    expect(actions.selectAirframe).toHaveBeenCalledWith(0, 'chassis_interceptor');
+    expect(actions.unlockAirframe).toHaveBeenCalledTimes(1);
+  });
+
+  it('M3: clicking a ShipSchematic socket while already on LOADOUT focuses and inspects the matching slot', () => {
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(), actions: mockActions() }));
+    expect(activeTab(c)).toBe('loadout');
+    const socket = (id: string): Element => {
+      const el = byId(c, 'bay-schematic').querySelector(`[data-socket="${id}"]`);
+      if (!el) throw new Error(`missing socket ${id}`);
+      return el;
+    };
+    act(() => socket('wingman').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(activeTab(c)).toBe('loadout');
+    expect(activeTestId()).toBe('slot-wingman');
+    act(() => socket('avionics').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(activeTestId()).toBe('slot-avionics');
+    // The bay's own socket nav buttons take the same path.
+    click(c, 'socket-primary');
+    expect(activeTab(c)).toBe('loadout');
+    expect(activeTestId()).toMatch(/^primary-wpn_/);
+    expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe(activeTestId());
+  });
+
   it('airframeUnlockInfo mirrors the rule table', () => {
     const save = { salvage: 300, blueprintFragments: 3, unlockedAirframes: ['chassis_balanced' as const] };
     expect(airframeUnlockInfo(save, 'chassis_balanced').state).toBe('unlocked');

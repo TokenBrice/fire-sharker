@@ -190,7 +190,7 @@ export function stepBossAI(world: WorldState, registry: ContentRegistry): void {
   boss.vy = 0;
   syncBossParts(world, bossDef);
 
-  const phase = updatePhase(world, bossDef);
+  const phase = updatePhase(world, registry, bossDef);
   stepCoreAttacks(world, registry, phase);
   stepTurretAttacks(world, registry, bossDef, phase);
   stepPhaseAdds(world, registry, bossDef, phase);
@@ -220,7 +220,7 @@ function findPart(bossDef: BossDef, partId: BossPartDef['id']): BossPartDef | un
  * Picks the deepest phase whose `hpThresholdBps` still covers the core HP
  * percentage (thresholds are declared in descending order).
  */
-function updatePhase(world: WorldState, bossDef: BossDef): BossPhaseDef {
+function updatePhase(world: WorldState, registry: ContentRegistry, bossDef: BossDef): BossPhaseDef {
   const boss = world.boss;
   const coreHpPctBps = divTrunc(boss.coreHpSub * BPS_ONE, maxInt(1, boss.coreMaxHpSub));
   let phaseIndex = 0;
@@ -228,6 +228,20 @@ function updatePhase(world: WorldState, bossDef: BossDef): BossPhaseDef {
     if (at(bossDef.phases, i).hpThresholdBps >= coreHpPctBps) phaseIndex = i;
   }
   if (phaseIndex !== boss.phaseIndex || boss.attackTimers.length === 0) {
+    const prevPhaseIndex = boss.phaseIndex;
+    if (phaseIndex > prevPhaseIndex + 1) {
+      for (let skipped = prevPhaseIndex + 1; skipped < phaseIndex; skipped++) {
+        const skippedPhase = at(bossDef.phases, skipped);
+        for (const event of skippedPhase.spawnEvents) {
+          const drop = event.guaranteedDrop ?? registry.enemies[event.enemyId].guaranteedDrop ?? null;
+          if (event.atTick === 0 && drop === 'power') {
+            for (let k = 0; k < event.count; k++) {
+              spawnPhaseAdds(world, registry, bossDef, event, k);
+            }
+          }
+        }
+      }
+    }
     boss.phaseIndex = phaseIndex;
     boss.spawnCursor = 0;
     boss.phaseAddsPaid = false;

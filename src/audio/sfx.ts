@@ -59,6 +59,14 @@ function bossChain(): SfxStep[] {
 /** Shot SFX retrigger windows matched to the v0.2 cadences (Beam 20/s, Shark Fire 12/s). */
 export const BEAM_SHOT_COOLDOWN_S = 0.08;
 export const FLAME_SHOT_COOLDOWN_S = 0.065;
+/**
+ * Level-up fanfare dedupe window (seconds). Unlike the per-pilot shot cooldowns this one is
+ * GLOBAL (per sound): when both Local 2P pilots level up on the same `P` icon, ONE clean
+ * fanfare plays instead of two identical overlapping copies.
+ */
+export const LEVEL_UP_COOLDOWN_S = 0.15;
+/** SFX whose cooldown is shared by both pilots (keyed per sound, not per pilot). */
+export const GLOBAL_COOLDOWN_SFX: ReadonlySet<SfxBankId> = new Set<SfxBankId>(['weapon_level_up', 'weapon_level_max']);
 /** Level-up fanfare: brief −3 dB music duck for 0.45 s. */
 export const LEVEL_UP_DUCK: DuckSpec = { db: -3, hold: 0.45 };
 
@@ -270,6 +278,7 @@ const SPECS: Readonly<Record<SfxBankId, SfxSpec>> = {
   weapon_level_up: {
     priority: 9,
     category: 'alert',
+    cooldown: LEVEL_UP_COOLDOWN_S,
     duck: LEVEL_UP_DUCK,
     steps: [
       s('sfx_sweep_up', 62, 0, 0.2, 0.7),
@@ -284,6 +293,7 @@ const SPECS: Readonly<Record<SfxBankId, SfxSpec>> = {
   weapon_level_max: {
     priority: 9,
     category: 'alert',
+    cooldown: LEVEL_UP_COOLDOWN_S,
     duck: LEVEL_UP_DUCK,
     steps: [
       s('sfx_sweep_up', 74, 0, 0.2, 0.75),
@@ -619,7 +629,7 @@ export class SfxRouter {
       return true;
     }
     if (def.cooldown > 0) {
-      const key = `${id}:${e.pilot ?? 0}`;
+      const key = GLOBAL_COOLDOWN_SFX.has(id) ? id : `${id}:${e.pilot ?? 0}`;
       const last = this.lastFired.get(key);
       if (last !== undefined && now - last < def.cooldown - 1e-9) return false;
       this.lastFired.set(key, now);

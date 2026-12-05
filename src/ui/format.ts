@@ -277,7 +277,7 @@ export interface WeaponLevelDelta {
   /** Signed integer percent change in emitted DPS. */
   readonly dmgPct: number;
   readonly isMax: boolean;
-  /** `"LV1→LV2 · 5-WAY · +62% DMG"` */
+  /** `"LV1→2 · 5-WAY · +62%"` (compact: never wraps an orphan "DMG" onto a second HUD line) */
   readonly text: string;
 }
 
@@ -297,7 +297,7 @@ export function weaponLevelDelta(id: WeaponId, from: number, to: number): Weapon
     pattern,
     dmgPct,
     isMax: t === MAX_WEAPON_LEVEL,
-    text: `LV${f}→LV${t} · ${pattern} · ${sign}${Math.abs(dmgPct)}% DMG`,
+    text: `LV${f}→${t} · ${pattern} · ${sign}${Math.abs(dmgPct)}%`,
   };
 }
 

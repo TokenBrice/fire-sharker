@@ -211,7 +211,7 @@ describe('HUD weapon tier telemetry (v0.2)', () => {
     const c = mount(frame(1, 0, 100));
     expect(q(c, 'hud-levelup-p1')).toBeNull();
     act(() => root?.render(frame(2, 0, 101)));
-    expect(q(c, 'hud-levelup-p1')?.textContent).toContain('LV1→LV2 · 5-WAY · +62% DMG');
+    expect(q(c, 'hud-levelup-p1')?.textContent).toContain('LV1→2 · 5-WAY · +62%');
     act(() => root?.render(frame(2, 0, 0)));
     expect(q(c, 'hud-levelup-p1')).toBeNull();
   });

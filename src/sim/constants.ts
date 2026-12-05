@@ -88,7 +88,6 @@ export const BASE_MAX_BOMBS = 5;
 export const BOMB_EMP_MAX_BULLETS = 50;
 export const BOMB_BOSS_DAMAGE_CAP_SUB = 60_000;
 export const MAX_RETROFITS_PER_SORTIE = 5;
-export const P_ICONS_PER_TIER = 3;
 /** P icons needed to advance FROM weaponLevel (index = level - 1: Lv1→2 = 1, Lv2→3 = 2, Lv3→4 = 3; 6 total to MAX). */
 export const P_ICONS_FOR_NEXT_TIER = [1, 2, 3] as const;
 /** In-run damage bonus per intermediate pProgress pip (+5% / pip → Lv2+ = +5%, Lv3+ = +5%, Lv3++ = +10%). */

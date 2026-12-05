@@ -62,6 +62,7 @@ import {
   MAX_AURA_TICKS,
   MAX_POWER_RING_R,
   MAX_POWER_TRAUMA,
+  MUZZLE_NOSE_DY,
   MUZZLE_SPRITES,
   POWER_CALLOUT_DY,
   POWER_STEP_RING_R,
@@ -302,6 +303,7 @@ describe('v01b coverage measurer semantics', () => {
     scaleX: 1,
     scaleY: 1,
     minTop: -Infinity,
+    maxBottom: null,
   });
   const alphaCount = (id: SpriteId): number => opaquePixels(baked.get(id) as RawBakedSprite).length;
 
@@ -467,7 +469,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       for (const em of tier.emitters) expect((em.speedFx * tier.cooldownTicks) / FX_SCALE).toBe(36);
     }
     for (const id of ['shot_beam_lv1', 'shot_beam_lv2', 'shot_beam_lv3', 'shot_beam_lv4', 'shot_beam_wing', 'shot_beam_rail'] as const) {
-      expect(baked.get(id)?.height, id).toBe(38);
+      expect(baked.get(id)?.height, id).toBe(46);
     }
   });
 
@@ -547,6 +549,104 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     }
   });
 
+  it('Emerald Beam nose anchor: zero beam pixels below the nose (p.y - MUZZLE_NOSE_DY), every tier and alpha', () => {
+    const mask = new Uint8Array(PLAYFIELD_W * PLAYFIELD_H);
+    for (const level of [1, 2, 3, 4] as const) {
+      for (const dyPerTick of [0, 640] as const) {
+        const sim = createFireSim(0x0a5e);
+        const cooldown = [0, 0];
+        const p = sim.world.players[0];
+        if (!p) throw new Error('no pilot');
+        p.x = p.prevX = 135 * FX_SCALE;
+        p.y = p.prevY = 200 * FX_SCALE;
+        let beamSamples = 0;
+        for (let t = 0; t < 45; t++) {
+          p.prevX = p.x;
+          p.prevY = p.y;
+          p.y += dyPerTick; // stationary, or flying straight down at full Mk-I speed (2.5 px/t)
+          fireTick(sim, 'wpn_beam', null, level, cooldown, [0]);
+          const noseRow = Math.floor(p.y / FX_SCALE) - MUZZLE_NOSE_DY;
+          for (const a of [0, 0.25, 0.5, 0.75, 1]) {
+            const shots = samplePlayerShots(sim.world.pools.playerShots, a, sim.samples);
+            for (const sm of shots) {
+              expect(sm.maxBottom).not.toBeNull();
+              const sp = baked.get(sm.spriteId)!;
+              const r = shotScreenRect(sm, sp.width, sp.height, sp.anchorX, sp.anchorY);
+              expect(r.top + r.height, `Lv${level} t${t} a${a}`).toBeLessThanOrEqual(sm.maxBottom!);
+              beamSamples++;
+            }
+            rasterizePlayerVfxMask(shots, baked, mask);
+            let below = 0;
+            for (let i = Math.max(0, noseRow) * PLAYFIELD_W; i < mask.length; i++) below += mask[i] ?? 0;
+            expect(below, `Lv${level} dy${dyPerTick} t${t} a${a}: beam px below nose row ${noseRow}`).toBe(0);
+          }
+        }
+        expect(beamSamples).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('a beam segment entirely behind its nose is hidden (zero rect), never drawn through the fuselage', () => {
+    const sample: PlayerShotRenderSample = { spriteId: 'shot_beam_lv4', pilot: 0, x: 135, y: 340, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: 300 };
+    const sp = baked.get('shot_beam_lv4')!;
+    const r = shotScreenRect(sample, sp.width, sp.height, sp.anchorX, sp.anchorY);
+    expect(r.width * r.height).toBe(0);
+    expect(measurePlayerVfxCoverage([sample], baked).coveredPx).toBe(0);
+  });
+
+  it('Emerald Beam stays >= 90% continuous while the pilot flies straight down at full speed (43.5 px pitch)', () => {
+    const mask = new Uint8Array(PLAYFIELD_W * PLAYFIELD_H);
+    let worst = 1;
+    for (const level of [1, 2, 3, 4] as const) {
+      const sim = createFireSim(0xd0e);
+      const cooldown = [0, 0];
+      const p = sim.world.players[0];
+      if (!p) throw new Error('no pilot');
+      p.x = p.prevX = 135 * FX_SCALE;
+      p.y = p.prevY = 220 * FX_SCALE;
+      const lanes = WEAPONS.wpn_beam.tiers[level - 1]?.emitters.map((em) => (em.offsetXFx ?? 0) / FX_SCALE) ?? [];
+      for (let t = 0; t < 45; t++) {
+        p.prevX = p.x;
+        p.prevY = p.y;
+        p.y += LOADOUT.moveSpeedFx; // 2.5 px/t straight down
+        fireTick(sim, 'wpn_beam', null, level, cooldown, [0]);
+        if (t < 30) continue; // column fully grown to the top of the screen
+        for (const a of [0, 0.25, 0.5, 0.75, 1]) {
+          rasterizePlayerVfxMask(composedSamples(sim, a), baked, mask);
+          const noseRow = Math.round((p.prevY + (p.y - p.prevY) * a) / FX_SCALE) - MUZZLE_NOSE_DY;
+          for (const dx of lanes) {
+            const laneX = Math.round(135 + dx);
+            let lit = 0;
+            for (let y = 0; y < noseRow; y++) if (mask[y * PLAYFIELD_W + laneX] === 1) lit++;
+            worst = Math.min(worst, lit / noseRow);
+            expect(lit / noseRow, `Lv${level} lane ${laneX} t${t} a${a}`).toBeGreaterThanOrEqual(0.9);
+          }
+        }
+      }
+    }
+    expect(worst).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it('ALL 3 weapons at 2P Lv 4 stay strictly <= 34,020 px (35%): Beam < 28%, Shark Fire < 25%', () => {
+    const worstRatio = (weaponId: WeaponId, evolutionId: EvolutionId | null): number => {
+      const sim = createFireSim(0x35);
+      const cooldown = [0, 0];
+      let worst = 0;
+      for (let t = 0; t < 180; t++) {
+        sweepPilots(sim.world, t);
+        fireTick(sim, weaponId, evolutionId, 4, cooldown, [0, 1]);
+        for (const a of [0, 0.5, 1]) worst = Math.max(worst, measurePlayerVfxCoverage(composedSamples(sim, a), baked).coveredPx);
+      }
+      expect(worst, weaponId).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
+      return worst / (PLAYFIELD_W * PLAYFIELD_H);
+    };
+    expect(PLAYER_FIRE_MAX_COVERAGE_PX).toBe(34_020);
+    expect(worstRatio('wpn_spread', null)).toBeLessThanOrEqual(0.35);
+    expect(worstRatio('wpn_flame', null)).toBeLessThan(0.25);
+    expect(worstRatio('wpn_flame', 'evol_flame_backdraft')).toBeLessThan(0.25);
+    expect(worstRatio('wpn_beam', null)).toBeLessThan(0.28);
+  });
+
   it('beam lanes pick level sprites: wing beams for outer emitters, overcharged prism only on the Lv 4 core', () => {
     const world = coopWorld(5);
     const idx = allocPlayerShot(world);
@@ -600,7 +700,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
         const sp = baked.get(id)!;
         if (id.startsWith('shot_flame')) {
           expect(sp.width).toBeLessThanOrEqual(16);
-          expect(sp.height).toBeLessThanOrEqual(22);
+          expect(sp.height).toBeLessThanOrEqual(26);
         }
       }
     }
@@ -1247,7 +1347,7 @@ describe('v02 Shark Fire plume: drawn leading edge never passes the 250 px hard 
   });
 
   it('the coverage measurer rasterizes the SAME clamped footprint (no pixel above the cap row)', () => {
-    const sample: PlayerShotRenderSample = { spriteId: 'shot_flame_backdraft_lv4', pilot: 0, x: 135, y: 160, scaleX: 1.35, scaleY: 1.25, minTop: 155 };
+    const sample: PlayerShotRenderSample = { spriteId: 'shot_flame_backdraft_lv4', pilot: 0, x: 135, y: 160, scaleX: 1.35, scaleY: 1.25, minTop: 155, maxBottom: null };
     const sprite = baked.get('shot_flame_backdraft_lv4');
     if (!sprite) throw new Error('missing sprite');
     const r = shotScreenRect(sample, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY);

@@ -112,9 +112,9 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
           { atTick: 0, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 90,
             xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 4_096, hpScaleBps: 10_000,
             path: 'hover_then_leave' },
-          // Phase-2 recovery Red Blimp spawns promptly on phase entry so fast clears never skip it.
-          { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-            xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
+          // Phase-2 recovery Red Blimp spawns on phase entry on the left flank so fast clears never skip it.
+          { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+            xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
             path: 'hover_then_leave', guaranteedDrop: 'power' },
           { atTick: 300, enemyId: 'enemy_boss_drone', count: 2, spacingTicks: 20,
             xFracBps: 3_000, xStepBps: 4_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,

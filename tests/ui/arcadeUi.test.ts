@@ -270,7 +270,7 @@ describe('patternModel (shot pattern preview)', () => {
 
 describe('weapon level copy', () => {
   it('weaponLevelDelta reads like an arcade power-up callout', () => {
-    expect(weaponLevelDelta('wpn_spread', 1, 2).text).toBe('LV1→LV2 · 5-WAY · +62% DMG');
+    expect(weaponLevelDelta('wpn_spread', 1, 2).text).toBe('LV1→2 · 5-WAY · +62%');
     expect(weaponLevelDelta('wpn_beam', 3, 4)).toMatchObject({ to: 4, isMax: true, pattern: '5-LANE' });
     expect(weaponPatternLabel('wpn_flame', 1)).toBe('3-PLUME');
   });
@@ -289,7 +289,7 @@ describe('weapon level copy', () => {
     let t = levelUpReducer(null, { weaponId: 'wpn_spread', level: 1, tick: 10, inCombat: true });
     expect(t.flash).toBeNull();
     t = levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20, inCombat: true });
-    expect(t.flash?.delta.text).toBe('LV1→LV2 · 5-WAY · +62% DMG');
+    expect(t.flash?.delta.text).toBe('LV1→2 · 5-WAY · +62%');
     // Idempotent for the same snapshot (StrictMode double render).
     expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20, inCombat: true })).toBe(t);
     expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20 + LEVEL_UP_FLASH_TICKS - 1, inCombat: true }).flash).not.toBeNull();

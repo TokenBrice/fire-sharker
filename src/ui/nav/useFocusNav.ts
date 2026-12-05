@@ -812,7 +812,14 @@ export interface FocusNavResult {
   getItemProps(index: number, opts?: FocusNavItemOptions): FocusNavItemProps;
 }
 
-const DEFAULT_SOURCES: readonly NavInputSource[] = [KEYBOARD_PRIMARY, gamepadSource(0)];
+/** Standard Gamepad API slots a single-focus menu listens to (any connected controller navigates). */
+export const MENU_GAMEPAD_SLOTS = 4;
+/**
+ * Default single-cursor sources: the primary keyboard + EVERY gamepad slot 0..3, so a lone controller
+ * that the browser enumerated at slot 1 (slot 0 empty after a reconnect) still drives Title / Pause /
+ * Hangar / Settings. `useDualCursorNav` keeps each pilot pinned to their explicit pad source.
+ */
+export const DEFAULT_SOURCES: readonly NavInputSource[] = [KEYBOARD_PRIMARY, ...Array.from({ length: MENU_GAMEPAD_SLOTS }, (_, i) => gamepadSource(i))];
 
 /** Pure intent filter used by `useFocusNav` (exported for tests). */
 export function focusNavAccepts(

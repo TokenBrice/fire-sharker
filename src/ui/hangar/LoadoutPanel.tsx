@@ -1,7 +1,7 @@
 // Fire Sharker v0.2 — Hangar LOADOUT tab: airframe bays (with real unlock paths), Primary / Secondary
 // hardpoints + their Evolution branches, and the 4 module slots (each opens its MODULES section — no more
 // blind cycling). Every stop feeds the live Inspector through its `HangarSubject`.
-import type { EvolutionId, ModuleSlot, WeaponId } from '@content/types';
+import type { AirframeId, EvolutionId, ModuleSlot, WeaponId } from '@content/types';
 import { SLICE_UNLOCK_SECONDARY } from '@content/modules';
 import { STRINGS_EN } from '@content/strings.en';
 import { Badge, Icon, NavButton, cx } from '../kit';
@@ -25,7 +25,12 @@ const EVOS_BY_WEAPON: Readonly<Record<WeaponId, readonly EvolutionId[]>> = {
 
 const TIER_TONE = { standard: 'cyan', military: 'amber', prototype: 'crimson' } as const;
 
-export function LoadoutPanel({ save, pilot, loadout, actions, nav, browseSlot }: HangarPanelProps) {
+export interface LoadoutPanelProps extends HangarPanelProps {
+  /** Unlock + equip an affordable airframe straight from its card (same path as the bay's UNLOCK CTA). */
+  readonly onUnlockAirframe: (id: AirframeId) => void;
+}
+
+export function LoadoutPanel({ save, pilot, loadout, actions, nav, browseSlot, onUnlockAirframe }: LoadoutPanelProps) {
   const alloc = createAllocator(nav);
   const tag = pilot === 0 ? '1P' : '2P';
   const secondaryUnlocked = save.secondaryHardpointUnlocked || SLICE_UNLOCK_SECONDARY;
@@ -88,11 +93,15 @@ export function LoadoutPanel({ save, pilot, loadout, actions, nav, browseSlot }:
               <NavButton
                 key={id}
                 nav={alloc.next({ kind: 'airframe', id })}
-                disabled={!unlocked}
+                disabled={info.state === 'locked'}
                 className={cx('fs-hangar-afcard', selected && 'is-selected', !unlocked && 'is-locked', info.state === 'affordable' && 'is-affordable')}
                 pressed={selected}
                 testId={`airframe-${id}`}
                 onActivate={() => {
+                  if (info.state === 'affordable') {
+                    onUnlockAirframe(id);
+                    return;
+                  }
                   actions.playUiCue('ui_confirm');
                   actions.selectAirframe(pilot, id);
                 }}
@@ -104,7 +113,7 @@ export function LoadoutPanel({ save, pilot, loadout, actions, nav, browseSlot }:
                 {selected ? (
                   <StateRibbon ribbon={{ label: 'EQUIPPED', tone: 'emerald' }} />
                 ) : unlocked ? (
-                  <StateRibbon ribbon={{ label: 'READY', tone: 'cyan' }} />
+                  <StateRibbon ribbon={{ label: 'OWNED', tone: 'cyan' }} />
                 ) : (
                   <StateRibbon
                     ribbon={{

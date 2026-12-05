@@ -27,6 +27,7 @@ import {
   BEAM_SHOT_COOLDOWN_S,
   FLAME_SHOT_COOLDOWN_S,
   GRAZE_COOLDOWN_S,
+  LEVEL_UP_COOLDOWN_S,
   LEVEL_UP_LV3_PITCH,
   MAX_OVERLAPPING_EXPLOSIONS,
   MAX_SHOT_BOOST_DB,
@@ -476,6 +477,24 @@ describe('SfxRouter v0.2 power escalation', () => {
     const lv3 = r.route([ev('weapon_level_up', { kind: 'level', chain: 2, value: 3 })], 1);
     expect(lv3.triggers[0]?.pitch).toBe(LEVEL_UP_LV3_PITCH);
     expect(LEVEL_UP_LV3_PITCH).toBeGreaterThan(0);
+  });
+
+  it('co-op simultaneous level-up: ONE fanfare when both pilots level up on the same P (global 0.15 s cooldown)', () => {
+    expect(LEVEL_UP_COOLDOWN_S).toBe(0.15);
+    const r = new SfxRouter();
+    const both = r.route(
+      [ev('weapon_level_up', { kind: 'level', value: 2, pilot: 0 }), ev('weapon_level_up', { kind: 'level', value: 2, pilot: 1 })],
+      10,
+    );
+    expect(both.triggers.map((t) => t.sfx)).toEqual(['weapon_level_up']);
+    expect(both.ducks).toHaveLength(1);
+    // P2 a tick later is still inside the window: deduped, not a second overlapping fanfare.
+    expect(r.route([ev('weapon_level_up', { kind: 'level', value: 2, pilot: 1 })], 10.05).triggers).toHaveLength(0);
+    // After the window, either pilot gets their own fanfare again.
+    expect(r.route([ev('weapon_level_up', { kind: 'level', value: 3, pilot: 1 })], 10.2).triggers.map((t) => t.sfx)).toEqual(['weapon_level_up']);
+    // Both pilots hitting MAX on the same P: one MAX fanfare too.
+    const max = r.route([ev('weapon_level_up', { kind: 'max', value: 4, pilot: 0 }), ev('weapon_level_up', { kind: 'max', value: 4, pilot: 1 })], 20);
+    expect(max.triggers.map((t) => t.sfx)).toEqual(['weapon_level_max']);
   });
 
   it('MAX POWER!: the fanfare +1 octave with a psg_crash shimmer', () => {

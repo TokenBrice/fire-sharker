@@ -856,6 +856,7 @@ export class GameController implements GameActions {
             }
           : { ...p1Base, primaryWeaponId: override, primaryEvolutionId: null };
     }
+    this.hangarFocusTarget = null;
     this.launchSortie({
       mode,
       p1,
@@ -964,6 +965,11 @@ export class GameController implements GameActions {
 
   setPaused(paused: boolean): void {
     if (this.screen !== 'combat' || this.world === null || this.world.phase !== 'Playing') return;
+    if (!paused && this.world.mode === 'coop' && !this.coopInputStatus.valid) {
+      this.audio.playUi('ui_error');
+      this.pushSnapshot();
+      return;
+    }
     this.paused = paused;
     this.loop.setPaused(paused);
     this.inputPoller.clearHeldUntilRelease();
@@ -993,6 +999,7 @@ export class GameController implements GameActions {
   }
 
   abortToHangar(): void {
+    this.hangarFocusTarget = null;
     this.checkpoint = null;
     if (this.world !== null && (this.world.phase === 'Playing' || this.world.phase === 'RetrofitOffer')) {
       void this.handleSortieEnd('abort');
@@ -1116,6 +1123,10 @@ export class GameController implements GameActions {
   }
 
   selectAirframe(pilot: 0 | 1, airframeId: AirframeId): void {
+    if (!this.save.unlockedAirframes.includes(airframeId)) {
+      this.audio.playUi('ui_error');
+      return;
+    }
     this.updatePilotLoadout(pilot, { airframeId });
   }
 
@@ -1169,6 +1180,16 @@ export class GameController implements GameActions {
     return {
       runReplayJson: (json) => {
         const replay = decodeReplayJson(json);
+        if (replay.simSchemaVersion !== SIM_SCHEMA_VERSION || replay.contentHash !== CONTENT_HASH) {
+          return {
+            ok: false,
+            mismatchTick: 0,
+            expectedHash: replay.finalStateHash,
+            actualHash: 0,
+            finalStateHash: replay.finalStateHash,
+            tick: 0,
+          };
+        }
         const result = verifyReplay(
           replay,
           (world, p1Mask, p2Mask) =>

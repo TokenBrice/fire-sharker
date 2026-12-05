@@ -116,6 +116,13 @@ export interface PlayerShotRenderSample {
    * origin. `-Infinity` when the shot has no hard range cap.
    */
   readonly minTop: number;
+  /**
+   * Lowest on-screen row (playfield px, integer, exclusive bottom edge) the drawn sprite may
+   * reach. Emerald Beam segments are clipped at the muzzle nose (`floor(originY) -
+   * MUZZLE_NOSE_DY`) so no beam pixel ever draws through the fuselage or behind the tail,
+   * at any interpolation alpha. `null` when the shot is not nose-anchored.
+   */
+  readonly maxBottom: number | null;
 }
 
 type MutableSample = { -readonly [K in keyof PlayerShotRenderSample]: PlayerShotRenderSample[K] };
@@ -198,10 +205,11 @@ function writeSample(
   scaleX: number,
   scaleY: number,
   minTop: number,
+  maxBottom: number | null = null,
 ): MutableSample {
   let sample = out[n] as MutableSample | undefined;
   if (!sample) {
-    sample = { spriteId, pilot, x, y, scaleX, scaleY, minTop };
+    sample = { spriteId, pilot, x, y, scaleX, scaleY, minTop, maxBottom };
     out[n] = sample;
   }
   sample.spriteId = spriteId;
@@ -211,6 +219,7 @@ function writeSample(
   sample.scaleX = scaleX;
   sample.scaleY = scaleY;
   sample.minTop = minTop;
+  sample.maxBottom = maxBottom;
   return sample;
 }
 
@@ -237,7 +246,10 @@ export function samplePlayerShots(
       scaleX = 1 + FLAME_PLUME_GROWTH_X * t;
       scaleY = 1 + FLAME_PLUME_GROWTH_Y * t;
     }
-    const sample = writeSample(out, n, playerShotSpriteId(s), s.pilot, xFx / FX_SCALE, yFx / FX_SCALE, scaleX, scaleY, minTop);
+    // Nose anchor: Emerald Beam segments never draw below the muzzle nose they were fired
+    // from (symmetric to the Shark Fire `minTop` wall), so no beam pixel crosses the fuselage.
+    const maxBottom = s.weaponId === 'wpn_beam' && !s.isArc ? Math.floor(s.originY / FX_SCALE) - MUZZLE_NOSE_DY : null;
+    const sample = writeSample(out, n, playerShotSpriteId(s), s.pilot, xFx / FX_SCALE, yFx / FX_SCALE, scaleX, scaleY, minTop, maxBottom);
     // Range-cap burst-out: a plume whose leading edge reaches the cap swaps to the fiery
     // 2-frame crown instead of being squashed against the wall.
     if (s.weaponId === 'wpn_flame' && isFlameTipFrame(sample)) {
@@ -294,6 +306,8 @@ export function appendMuzzleSamples(
  *
  * Range-capped plumes are compressed against `sample.minTop` (bottom edge kept), so the
  * drawn leading edge never extends past the sim's hard range cap from the muzzle.
+ * Nose-anchored beam segments are cut at `sample.maxBottom` (top edge kept); a segment
+ * entirely below its nose returns a zero-size rect (hidden).
  */
 export function shotScreenRect(
   sample: PlayerShotRenderSample,
@@ -308,6 +322,10 @@ export function shotScreenRect(
   if (top < sample.minTop) {
     height = Math.max(1, top + height - sample.minTop);
     top = sample.minTop;
+  }
+  if (sample.maxBottom !== null && top + height > sample.maxBottom) {
+    height = sample.maxBottom - top;
+    if (height <= 0) return { left: Math.round(sample.x - anchorX * width), top: sample.maxBottom, width: 0, height: 0 };
   }
   return {
     left: Math.round(sample.x - anchorX * width),

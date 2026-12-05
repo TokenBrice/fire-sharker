@@ -45,6 +45,14 @@ export interface ShipSchematicProps {
 const VB_W = 240;
 const VB_H = 150;
 const CX = 120;
+/**
+ * Full (non-compact) view box: 26 units of breathing room on each side of the 240-unit hull
+ * field, so the outboard socket labels ("SHIELD CORE", "SECONDARY") sit fully inside the SVG
+ * at 1280×720 instead of overhanging it.
+ */
+const VIEW_X = -26;
+const VIEW_W = VB_W - 2 * VIEW_X;
+export const SCHEMATIC_VIEWBOX = `${VIEW_X} 0 ${VIEW_W} ${VB_H}`;
 
 type Pt = readonly [number, number];
 
@@ -103,7 +111,7 @@ function hullOutline(spec: HullSpec): string {
 /** Socket anchor as % of the schematic box (for overlaying nav buttons in the Hangar). */
 export function schematicSocketAnchor(airframeId: AirframeId, id: SocketId): { readonly xPct: number; readonly yPct: number } {
   const [x, y] = HULLS[airframeId].sockets[id];
-  return { xPct: ((CX + x) * 100) / VB_W, yPct: (y * 100) / VB_H };
+  return { xPct: ((CX + x - VIEW_X) * 100) / VIEW_W, yPct: (y * 100) / VB_H };
 }
 
 const TONE_HEX: Readonly<Record<SocketTone, string>> = {
@@ -121,7 +129,7 @@ export function ShipSchematic(p: ShipSchematicProps) {
   return (
     <svg
       className={cx('fs-schematic', compact && 'is-compact', p.className)}
-      viewBox={compact ? `${CX - 64} 0 128 ${VB_H}` : `0 0 ${VB_W} ${VB_H}`}
+      viewBox={compact ? `${CX - 64} 0 128 ${VB_H}` : SCHEMATIC_VIEWBOX}
       role="img"
       aria-label={`${name} hardpoint schematic`}
       data-testid={p.testId}
@@ -132,7 +140,7 @@ export function ShipSchematic(p: ShipSchematicProps) {
           <path d="M10 0H0V10" fill="none" stroke="#3fd6f0" strokeOpacity="0.08" strokeWidth="0.5" />
         </pattern>
       </defs>
-      <rect x="0" y="0" width={VB_W} height={VB_H} fill={`url(#fs-bp-grid-${p.airframeId})`} />
+      <rect x={VIEW_X} y="0" width={VIEW_W} height={VB_H} fill={`url(#fs-bp-grid-${p.airframeId})`} />
       {/* centreline */}
       <path d={`M${CX},2V${VB_H - 4}`} stroke="#3fd6f0" strokeOpacity="0.18" strokeWidth="0.6" strokeDasharray="3 2" />
       {/* hull */}
@@ -189,9 +197,9 @@ export function ShipSchematic(p: ShipSchematicProps) {
                 </text>
                 {clickable && (
                   <rect
-                    x={slot.side === 'l' ? 0 : lx}
+                    x={slot.side === 'l' ? VIEW_X : lx}
                     y={slot.y - 10}
-                    width={52}
+                    width={52 - VIEW_X}
                     height={24}
                     fill="transparent"
                   />

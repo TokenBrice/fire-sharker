@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_SOURCES,
+  KEYBOARD_PRIMARY,
+  gamepadSource,
+  useFocusNav,
   REPEAT_IDLE,
   REPEAT_INITIAL_MS,
   REPEAT_INTERVAL_MS,
@@ -411,5 +418,80 @@ describe('focusNavAccepts / extended key map', () => {
     expect(mapKeyToIntent('v')).toBe('alt2');
     expect(mapKeyToIntent('PageUp')).toBe('pagePrev');
     expect(mapKeyToIntent('PageDown')).toBe('pageNext');
+  });
+});
+
+describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('defaults to the primary keyboard + every pad slot 0..3', () => {
+    expect(DEFAULT_SOURCES).toEqual([KEYBOARD_PRIMARY, gamepadSource(0), gamepadSource(1), gamepadSource(2), gamepadSource(3)]);
+  });
+
+  it('slot 0 empty, controller at slot 1: D-pad moves the cursor and A confirms', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    let rafQueue: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    const pads: (Gamepad | null)[] = [null, null, null, null];
+    const pad = (index: number, pressed: readonly number[]): Gamepad =>
+      ({
+        index,
+        id: `pad${index}`,
+        connected: true,
+        buttons: Array.from({ length: 16 }, (_, b) => ({ pressed: pressed.includes(b), touched: false, value: pressed.includes(b) ? 1 : 0 })),
+        axes: [0, 0, 0, 0],
+        mapping: 'standard',
+        timestamp: 0,
+      }) as unknown as Gamepad;
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+    const frames = async (n = 1): Promise<void> => {
+      for (let i = 0; i < n; i++) {
+        await act(async () => {
+          const q = rafQueue;
+          rafQueue = [];
+          for (const cb of q) cb(performance.now());
+          await Promise.resolve();
+        });
+      }
+    };
+
+    const onConfirm = vi.fn();
+    function Menu() {
+      const nav = useFocusNav({ itemCount: 3, onConfirm });
+      return createElement(
+        'div',
+        null,
+        [0, 1, 2].map((i) => createElement('button', { key: i, type: 'button', 'data-testid': `item-${i}`, ...nav.getItemProps(i) }, `item ${i}`)),
+      );
+    }
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(Menu)));
+    const focused = (): string | null => host.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? null;
+    // jsdom has no layout: stack the three items vertically for the spatial resolver.
+    host.querySelectorAll('button').forEach((el, i) => {
+      el.getBoundingClientRect = () => ({ x: 0, y: i * 40, left: 0, top: i * 40, width: 100, height: 30, right: 100, bottom: i * 40 + 30, toJSON: () => ({}) }) as DOMRect;
+    });
+    try {
+      expect(focused()).toBe('item-0');
+      pads[1] = pad(1, []); // the only controller, enumerated at slot 1
+      await frames(2);
+      pads[1] = pad(1, [13]); // D-pad down
+      await frames(1);
+      expect(focused()).toBe('item-1');
+      pads[1] = pad(1, []);
+      await frames(1);
+      pads[1] = pad(1, [0]); // A
+      await frames(1);
+      expect(onConfirm).toHaveBeenCalledWith(1);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
   });
 });

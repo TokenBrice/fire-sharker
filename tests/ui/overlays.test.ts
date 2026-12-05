@@ -479,3 +479,21 @@ describe('Debrief Sortie Report', () => {
     expect(actions.downloadReplay).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Title / Pause micro-polish', () => {
+  it('title: the Shark Fire card gets a distinct subtitle instead of repeating SHARK FIRE', () => {
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot(), actions: mockActions() }));
+    const card = c.querySelector('[data-weapon="wpn_flame"]');
+    expect(card?.querySelector('.fs-wcard-name')?.textContent).toBe('SHARK FIRE');
+    expect(card?.querySelector('.fs-wcard-full')?.textContent).toBe('MULTI-PLUME TORRENT');
+    // Other cards keep their full names.
+    expect(c.querySelector('[data-weapon="wpn_beam"] .fs-wcard-full')?.textContent).toBe('EMERALD PRISM BEAM');
+  });
+
+  it('pause: the multiplier tile is labelled MULT (fits its tile at 1280×720)', () => {
+    const c = mount(createElement(PauseOverlay, { snapshot: pausedSnapshot(), actions: mockActions() }));
+    const labels = [...c.querySelectorAll('.fs-readout-label')].map((e) => e.textContent);
+    expect(labels).toContain('MULT');
+    expect(labels).not.toContain('MULTIPLIER');
+  });
+});

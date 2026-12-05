@@ -446,15 +446,16 @@ function stepRescueBeacons(world: WorldState): void {
     beacon.interveningPaidPIcons = 0;
     let replayedSubstep = false;
     let unpaidSurplusCount = 0;
-    // Paid icons already triggered Squadron surplus at pickup time: allow tier recovery, never pay twice.
-    for (let k = 0; k < paidIcons; k++) {
-      const outcome = applyPowerIconToPilot(p);
-      if (outcome === 'substep') replayedSubstep = true;
-    }
+    // Process unpaid icons first (advancing toward MAX before triggering surplus), then paid icons
+    // (which already paid Squadron surplus at pickup time and must never trigger a second payout).
     for (let k = 0; k < unpaidIcons; k++) {
       const outcome = applyPowerIconToPilot(p);
       if (outcome === 'surplus') unpaidSurplusCount += 1;
       else if (outcome === 'substep') replayedSubstep = true;
+    }
+    for (let k = 0; k < paidIcons; k++) {
+      const outcome = applyPowerIconToPilot(p);
+      if (outcome === 'substep') replayedSubstep = true;
     }
     for (let k = 0; k < unpaidSurplusCount; k++) awardPowerSurplus(world);
 

@@ -38,6 +38,12 @@ const TITLE_ZONES: ZoneLinks = {
 };
 
 // Index map: 0..2 weapons · 3 hangar · 4 mode · 5 options · 6 controls · [7 resume · 8 discard].
+/**
+ * Card subtitle under the short name. Defaults to the full weapon name; Shark Fire's full name equals its
+ * short name, so it gets a distinct descriptor instead of repeating "SHARK FIRE" under "SHARK FIRE".
+ */
+const WEAPON_SUBTITLE: Partial<Readonly<Record<WeaponId, string>>> = { wpn_flame: 'MULTI-PLUME TORRENT' };
+
 const IDX_HANGAR = 3;
 const IDX_MODE = 4;
 const IDX_OPTIONS = 5;
@@ -206,6 +212,7 @@ function WeaponCard(p: {
   const max = weaponProfile(id, 4);
   const ghost = (v: number, m: number): number | null => (lv < 4 && m > v ? m : null);
   const name = STRINGS_EN.weapons[id].name;
+  const subtitle = WEAPON_SUBTITLE[id] ?? name.toUpperCase();
   return (
     <article
       className={cx('fs-wcard', `hue-${WEAPON_HUE[id]}`, p.active && 'is-active', p.primary && 'is-primary', p.blocked && 'is-blocked')}
@@ -218,7 +225,7 @@ function WeaponCard(p: {
         <span className="fs-wcard-idx">{String(p.index + 1).padStart(2, '0')}</span>
         <span className="fs-wcard-titles">
           <h3 className="fs-wcard-name">{WEAPON_SHORT[id]}</h3>
-          <span className="fs-wcard-full">{name.toUpperCase()}</span>
+          <span className="fs-wcard-full">{subtitle}</span>
         </span>
       </header>
       <ShotPatternPreview

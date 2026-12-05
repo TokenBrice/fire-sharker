@@ -250,3 +250,9 @@ The 4-model Plan Review Council (`gpt-6.2-astra.high`, `claude-opus-5-5.xhigh`, 
    - Hangar Left Bay places `ShipSchematic` + `ShotPatternPreview` side-by-side (`~196 px`) + compact 2×3 `StatBar` grid + compact horizontal Power Budget (plus `@media (max-height: 780px)` polish), fitting `1280×720` cleanly even with the 2P warning banner.
    - Playable cards keep inline `craft-*` (craft-only!) and `equip-*` buttons; Bottom Inspector holds the 1-click amber `CRAFT & EQUIP` (`craft-equip-*`).
    - Pause `B`/`X` resume ignores `Escape`/`KeyP`, refuses resume when `coopBlocked`, and clears held keys/buttons safely so resuming never fires a bomb. Retrofit deal-in CSS is non-blocking so synchronous tests stay green. E2E combat waits scope to `[data-testid="playfield-mount"] canvas`.
+
+### Final Implemented Calibration
+- **Boss Colossus HP (`boss_s1_colossus`):** `10,800` solo (`5,600` core + `4 × 1,300` turrets; `19,440` co-op at `1.8×`), with Phase-2 recovery Red Blimp at `atTick: 0` on the left flank (`xFracBps: 2_200`) and skip-guard on burst phase jumps.
+- **Powerup Sub-Step Overdrive:** `+5%` per intermediate `P` pip (`P_SUBSTEP_DMG_BONUS_BPS = 500`, `+10%` at Lv 3++), preserving a `>= +16%` Lv 3++ → Lv 4 step across all three weapons.
+- **Final Lv 4 Weapon DPS:** `wpn_beam` `550` DPS (`0%` falloff), `wpn_flame` `684` close / `513` far DPS (`75%` `farBps` at `250 px`, tightened `spreadAng: 18` inner plumes), `wpn_spread` `732` point-blank / `421.2` long-range DPS (`90%` `farBps` at `240+ px`).
+- **HUD Level-Up Badge Duration:** `2.5 s` (`2500 ms`) on `CombatFrame` wing weapon panel.
