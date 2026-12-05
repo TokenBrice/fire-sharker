@@ -33,6 +33,7 @@ const BANNED_SIM_IDENTIFIERS = new Set([
   'AudioContext',
   'TextEncoder',
   'TextDecoder',
+  'globalThis',
 ]);
 
 const BANNED_MATH_METHODS = new Set([
@@ -196,7 +197,7 @@ for (const filePath of collectFiles(srcDir)) {
     if (layer === 'ui') {
       if (targetRel) {
         const targetLayer = getLayer(targetRel);
-        if (targetLayer === 'render' || targetLayer === 'audio') {
+        if (targetLayer === 'render' || targetLayer === 'audio' || targetLayer === 'platform') {
           report(sf, node, 'UI_LAYER_LEAK', `ui/ cannot import ${targetLayer}/ ('${spec}')`);
         }
         if (targetLayer === 'sim' && !isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
@@ -213,7 +214,8 @@ for (const filePath of collectFiles(srcDir)) {
       const clause = node.importClause;
       const isTypeOnly =
         Boolean(clause?.isTypeOnly) ||
-        (Boolean(clause?.namedBindings) &&
+        (!clause?.name &&
+          Boolean(clause?.namedBindings) &&
           ts.isNamedImports(clause.namedBindings) &&
           clause.namedBindings.elements.length > 0 &&
           clause.namedBindings.elements.every((el) => el.isTypeOnly));
@@ -275,8 +277,19 @@ for (const filePath of collectFiles(srcDir)) {
         if (ts.isNumericLiteral(node) && (node.text.includes('.') || /[eE]/.test(node.text))) {
           report(sf, node, 'SIM_NO_FLOAT_LITERAL', `Float literal '${node.text}' forbidden in src/sim/ (use Q24.8 Fx, SubHp, or Bps)`);
         }
-        if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.SlashToken) {
-          report(sf, node, 'SIM_NO_RAW_DIV', `Raw '/' division forbidden outside src/sim/math/ (use divFloor/divTrunc/scaleBps/fxDiv)`);
+        if (
+          ts.isBinaryExpression(node) &&
+          (node.operatorToken.kind === ts.SyntaxKind.SlashToken ||
+            node.operatorToken.kind === ts.SyntaxKind.SlashEqualsToken ||
+            node.operatorToken.kind === ts.SyntaxKind.AsteriskAsteriskToken ||
+            node.operatorToken.kind === ts.SyntaxKind.AsteriskAsteriskEqualsToken)
+        ) {
+          report(
+            sf,
+            node,
+            'SIM_NO_RAW_DIV',
+            `Raw '/' / '/=' / '**' operator forbidden outside src/sim/math/ (use divFloor/divTrunc/scaleBps/fxDiv)`,
+          );
         }
       }
     }
