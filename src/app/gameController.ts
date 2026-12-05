@@ -1,0 +1,1209 @@
+// Fire Sharker v0.1 — integration root: owns the platform services (loop, input,
+// storage, audio, renderer), drives the deterministic sim once per fixed step and
+// pushes immutable HUD snapshots into `HudStore` for React.
+import type {
+  BossHudSnapshot,
+  CoopInputBannerState,
+  DebriefSummarySnapshot,
+  GameActions,
+  HudSnapshot,
+  LatencyProbeSnapshot,
+  PilotHudSnapshot,
+  PowerBudgetReadout,
+} from '@app/hudStore';
+import {
+  HudStore,
+  computeGaugePercent,
+  computeSortieMultiplierBps,
+  createEmptyPilotHud,
+} from '@app/hudStore';
+import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
+import { SLICE_UNLOCK_SECONDARY } from '@content/modules';
+import type {
+  AirframeId,
+  BlueprintId,
+  EvolutionId,
+  ModuleId,
+  ModuleSlot,
+  ModuleTier,
+  ResolvedPilotLoadout,
+  WeaponId,
+} from '@content/types';
+import type {
+  BankedRunRewards,
+  PilotLoadout,
+  RetrofitCommand,
+  RetrofitCommandAction,
+  RunCheckpointV1,
+  RunMode,
+  SquadronSaveV1,
+  UserSettingsSave,
+} from '@content/saveTypes';
+import { SECTOR1_BOSS_TIMEOUT_TICKS, SIM_SCHEMA_VERSION } from '@sim/constants';
+import type { WorldState } from '@sim/state/world';
+import {
+  computeStateHash,
+  createWorldState,
+  deserializeWorldState,
+  serializeWorldState,
+} from '@sim/state/world';
+import { getEvents } from '@sim/state/events';
+import { stepWorld } from '@sim/step';
+import { initSectorTimeline } from '@sim/systems/timeline';
+import {
+  applyDebriefPayout,
+  applyRetrofitCommand,
+  computeLoadoutPowerBudget,
+  craftEvolution,
+  craftModuleTier,
+  resolvePlayerLoadout,
+  unlockBlueprintWithFragments,
+} from '@sim/systems/progression';
+import { settleBossOutcome, spawnBoss } from '@sim/systems/boss';
+import type { ReplayFileV1, ReplayHeader } from '@sim/replay';
+import { ReplayRecorder, decodeReplayJson, encodeReplayJson, verifyReplay } from '@sim/replay';
+import { FixedLoop } from '@platform/loop';
+import { InputPoller } from '@platform/inputPoller';
+import {
+  createDefaultSquadronSave,
+  createStorageAdapter,
+  type StorageAdapter,
+} from '@platform/storage';
+import type { RenderAccessibilitySettings } from '@render/filters';
+import { PixiRenderer, type CoverageReadout } from '@render/renderer';
+import { AudioEngine } from '@audio/engine';
+
+export interface DirectCombatOptions {
+  readonly mode?: RunMode;
+  readonly weapon?: WeaponId;
+  readonly evolution?: EvolutionId | null;
+  readonly startWeaponLevel?: 1 | 2 | 3 | 4;
+  readonly seed?: number;
+  readonly maxSectorIndex?: number;
+}
+
+export interface ReplayVerifyReport {
+  readonly ok: boolean;
+  readonly mismatchTick: number;
+  readonly expectedHash: number;
+  readonly actualHash: number;
+  readonly finalStateHash: number;
+  readonly tick: number;
+}
+
+export interface FireSharkerDebugApi {
+  runReplayJson(json: string): ReplayVerifyReport;
+  getSnapshot(): HudSnapshot;
+  getWorldState(): WorldState | null;
+  getLatencyStats(): LatencyProbeSnapshot;
+  getCoverageStats(): CoverageReadout;
+  startDirectCombat(opts?: DirectCombatOptions): void;
+  forceSettleSector1ForTest(opts?: { readonly fullDismantle?: boolean }): Promise<void>;
+  dispatchTestKey(code: string, down: boolean): void;
+}
+
+declare global {
+  interface Window {
+    __fireSharkerDebug?: FireSharkerDebugApi;
+  }
+}
+
+const LATENCY_SAMPLE_MAX = 240;
+const HUD_PUSH_TICK_INTERVAL = 2;
+const CHECKPOINT_TICK_INTERVAL = 300;
+const BOSS_WARNING_BANNER_TICKS = 120;
+const FPS_WINDOW_MS = 500;
+/** Upper bound on manual steps when fast-forwarding the 120t sector-clear grace in tests. */
+const SECTOR_CLEAR_GRACE_SAFE_STEPS = 600;
+const EMPTY_COVERAGE: CoverageReadout = { coveredPx: 0, coverageRatio: 0 };
+const INITIAL_REROLLS: readonly [number, number] = [1, 1];
+
+function at<T>(arr: readonly T[], index: number): T {
+  return arr[index] as T;
+}
+
+function toRenderA11y(settings: UserSettingsSave): RenderAccessibilitySettings {
+  return {
+    alwaysShowHitbox: settings.alwaysShowHitbox,
+    screenShake: settings.screenShake,
+    reducedFlash: settings.reducedFlash,
+    colorBlindMode: settings.colorBlindMode,
+    audioAlertBanners: settings.audioAlertBanners,
+  };
+}
+
+function emptyBossHud(): BossHudSnapshot {
+  return {
+    active: false,
+    bossId: null,
+    coreHpSub: 0,
+    coreMaxHpSub: 0,
+    aliveHardpoints: 0,
+    totalHardpoints: 0,
+    armorActive: false,
+    phaseIndex: 0,
+    elapsedTicks: 0,
+    timeoutTicks: SECTOR1_BOSS_TIMEOUT_TICKS,
+    warningBannerTicks: 0,
+  };
+}
+
+function freshRunId(seed: number): string {
+  return `run_${seed.toString(36)}_${Date.now().toString(36)}`;
+}
+
+function freshSeed(): number {
+  return (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
+}
+
+function toBankedRewards(rewards: BankedRunRewards): BankedRunRewards {
+  return {
+    salvage: rewards.salvage,
+    squadronXp: rewards.squadronXp,
+    blueprintFragments: rewards.blueprintFragments,
+    blueprintFragmentProgress: { ...rewards.blueprintFragmentProgress },
+    newBlueprints: [...rewards.newBlueprints],
+    clearedBossIds: [...rewards.clearedBossIds],
+    reachedBossIds: [...rewards.reachedBossIds],
+  };
+}
+
+interface SortieLaunch {
+  readonly mode: RunMode;
+  readonly p1: PilotLoadout;
+  readonly p2: PilotLoadout;
+  readonly startWeaponLevel: 1 | 2 | 3 | 4;
+  readonly seed: number;
+  readonly maxSectorIndex: number;
+  readonly evolution: EvolutionId | null;
+}
+
+export class GameController implements GameActions {
+  readonly hudStore: HudStore;
+  readonly actions: GameActions;
+
+  private save: SquadronSaveV1 = createDefaultSquadronSave();
+  private storage: StorageAdapter | null = null;
+  private checkpoint: RunCheckpointV1 | null = null;
+  private readonly audio = new AudioEngine();
+  private readonly inputPoller: InputPoller;
+  private readonly loop: FixedLoop;
+  private renderer: PixiRenderer | null = null;
+  private rendererGeneration = 0;
+
+  private world: WorldState | null = null;
+  private recorder: ReplayRecorder | null = null;
+  private lastReplay: ReplayFileV1 | null = null;
+  private replayTruncated = false;
+  private inputLog: number[] = [];
+  private retrofitCommands: RetrofitCommand[] = [];
+  private runId = '';
+  private currentSeed = 0;
+  private currentMaxSectorIndex = CONTENT_REGISTRY.sectorOrder.length - 1;
+  private lastSectorIndex = 0;
+  private lastLaunch: SortieLaunch | null = null;
+  private debrief: DebriefSummarySnapshot | null = null;
+  private settling = false;
+  private settlePromise: Promise<void> | null = null;
+
+  private screen: HudSnapshot['screen'] = 'title';
+  private paused = false;
+  private showF3Overlay = false;
+  private audioUnlocked = false;
+  private latencyProbeEnabled = false;
+  private latencyMarkerEnabled = false;
+  private urlStartWeaponLevel: 1 | 2 | 3 | 4 = 1;
+  private lastSeenInputMs = 0;
+  private lastInputToStepMs = 0;
+  private markerFlashTicks = 0;
+  private readonly latencySamples: number[] = [];
+  private pendingInputFrame = false;
+  private bossWarningTicks = 0;
+  private alertBanner: string | null = null;
+  private fpsFrames = 0;
+  private fpsWindowStartMs = 0;
+  private fps = 0;
+  private vfxCoveragePx = 0;
+  private vfxCoveragePct = 0;
+  private tabLockConflict = false;
+  private storageWarning: string | null = null;
+  private coopInputStatus: CoopInputBannerState = {
+    valid: true,
+    reason: 'ok',
+    p1Source: 'keyboard',
+    p2Source: null,
+  };
+  private coopSwapped = false;
+  private lastPhase: HudSnapshot['phase'] = 'Playing';
+  private lastBossActive = false;
+  private lastRetrofitActive = false;
+
+  private initGeneration = 0;
+  private initialized = false;
+  private readonly disposers: Array<() => void> = [];
+
+  constructor() {
+    this.hudStore = new HudStore(this.buildSnapshot());
+    this.actions = {
+      startSortie: (opts) => this.startSortie(opts),
+      resumeCheckpoint: () => this.resumeCheckpoint(),
+      discardCheckpoint: () => this.discardCheckpoint(),
+      openHangar: () => this.openHangar(),
+      openTitle: () => this.openTitle(),
+      setPaused: (paused) => this.setPaused(paused),
+      restartSortie: () => this.restartSortie(),
+      abortToHangar: () => this.abortToHangar(),
+      submitRetrofitAction: (pilot, action) => this.submitRetrofitAction(pilot, action),
+      exportReplayJson: () => this.exportReplayJson(),
+      downloadReplay: () => this.downloadReplay(),
+      toggleFullscreen: () => this.toggleFullscreen(),
+      unlockAudio: () => this.unlockAudio(),
+      setCoopMode: (enabled) => this.setCoopMode(enabled),
+      swapCoopInputSources: () => this.swapCoopInputSources(),
+      updatePilotLoadout: (pilot, patch) => this.updatePilotLoadout(pilot, patch),
+      equipModule: (pilot, slot, moduleId, tier) => this.equipModule(pilot, slot, moduleId, tier),
+      craftEvolution: (evolutionId) => this.craftEvolution(evolutionId),
+      craftModuleTier: (moduleId, tier) => this.craftModuleTier(moduleId, tier),
+      unlockBlueprintWithFragments: (blueprintId) => this.unlockBlueprintWithFragments(blueprintId),
+      selectAirframe: (pilot, airframeId) => this.selectAirframe(pilot, airframeId),
+      updateSettings: (patch) => this.updateSettings(patch),
+      playUiCue: (cue) => this.playUiCue(cue),
+    };
+    this.inputPoller = new InputPoller({
+      onPauseToggle: () => this.onPauseToggle(),
+      onCoopValidationChange: (validation) => {
+        this.coopInputStatus = {
+          valid: validation.valid,
+          reason: validation.reason,
+          p1Source: validation.p1Source,
+          p2Source: validation.p2Source,
+        };
+        this.pushSnapshot();
+      },
+    });
+    this.inputPoller.setKeyBindings(this.save.settings.keyBindings);
+    this.inputPoller.setDeadzone(this.save.settings.stickDeadzone);
+    this.loop = new FixedLoop({
+      onStep: () => this.onStep(),
+      onRender: (alpha) => this.onRender(alpha),
+      onBlurResetInputs: () => {
+        this.inputPoller.clearHeldUntilRelease();
+        if (this.screen === 'combat' && this.world?.phase === 'Playing' && !this.paused) {
+          this.paused = true;
+          this.pushSnapshot();
+        }
+      },
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Lifecycle                                                           */
+  /* ------------------------------------------------------------------ */
+
+  async init(): Promise<void> {
+    if (this.initialized) return;
+    this.initialized = true;
+    const generation = ++this.initGeneration;
+    const alive = (): boolean => generation === this.initGeneration;
+
+    const params = new URLSearchParams(window.location.search);
+    this.latencyProbeEnabled = params.get('latencyProbe') === '1';
+    this.latencyMarkerEnabled = params.get('latencyMarker') === '1';
+    const weaponLevel = Number(params.get('weaponLevel'));
+    this.urlStartWeaponLevel = weaponLevel >= 1 && weaponLevel <= 4 ? (weaponLevel as 1 | 2 | 3 | 4) : 1;
+
+    const storage = await createStorageAdapter();
+    if (!alive()) {
+      storage.close();
+      return;
+    }
+    this.storage = storage;
+    storage.onTabLockConflict = () => {
+      this.tabLockConflict = true;
+      this.pushSnapshot();
+    };
+    this.save = (await storage.loadSquadron()) ?? createDefaultSquadronSave();
+    if (!alive()) return;
+    this.checkpoint = await storage.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH).catch(() => null);
+    if (!alive()) return;
+    this.storageWarning = storage.durabilityWarning;
+
+    this.applySettingsToServices(this.save.settings);
+
+    this.audio.init().catch(() => undefined);
+    this.disposers.push(
+      this.audio.onUnlockChange((unlocked) => {
+        this.audioUnlocked = unlocked;
+        if (unlocked) this.playScreenMusic();
+        this.pushSnapshot();
+      }),
+    );
+    const detachUnlock = this.audio.attachUnlockListeners(window);
+    const detachAudioLifecycle = this.audio.attachLifecycle(window, document);
+    this.disposers.push(detachUnlock, detachAudioLifecycle);
+
+    this.inputPoller.attach(window);
+    const onKeydown = (event: KeyboardEvent): void => {
+      if (event.code === 'F3') {
+        event.preventDefault();
+        this.showF3Overlay = !this.showF3Overlay;
+        this.renderer?.setCoverageOverlay(this.showF3Overlay);
+        this.pushSnapshot();
+      } else if (event.code === 'F11') {
+        event.preventDefault();
+        this.toggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKeydown);
+    this.disposers.push(() => window.removeEventListener('keydown', onKeydown));
+
+    this.disposers.push(this.loop.attachLifecycleListeners(window, document));
+
+    window.__fireSharkerDebug = this.createDebugApi();
+    this.disposers.push(() => {
+      delete window.__fireSharkerDebug;
+    });
+
+    this.fpsWindowStartMs = performance.now();
+    this.loop.start();
+    this.pushSnapshot();
+  }
+
+  dispose(): void {
+    this.initGeneration++;
+    this.initialized = false;
+    for (const dispose of this.disposers.splice(0).reverse()) dispose();
+    this.loop.dispose();
+    this.inputPoller.detach();
+    this.mountCanvas(null);
+    this.audio.dispose();
+    this.storage?.close();
+    this.storage = null;
+  }
+
+  mountCanvas(host: HTMLElement | null): void {
+    const generation = ++this.rendererGeneration;
+    const previous = this.renderer;
+    this.renderer = null;
+    previous?.dispose();
+    if (host === null) return;
+
+    const renderer = new PixiRenderer({
+      host,
+      accessibility: toRenderA11y(this.save.settings),
+      latencyMarker: this.latencyMarkerEnabled,
+      runSeed: this.currentSeed,
+    });
+    renderer.setCoverageOverlay(this.showF3Overlay);
+    this.renderer = renderer;
+    void renderer.init().then((ok) => {
+      if (generation !== this.rendererGeneration) {
+        renderer.dispose();
+        return;
+      }
+      if (!ok) this.renderer = null;
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Fixed-loop step / render                                            */
+  /* ------------------------------------------------------------------ */
+
+  private onStep(): void {
+    const world = this.world;
+    this.inputPoller.update();
+    if (this.bossWarningTicks > 0) this.bossWarningTicks -= 1;
+    if (this.markerFlashTicks > 0) this.markerFlashTicks -= 1;
+    if (this.bossWarningTicks === 0) this.alertBanner = null;
+
+    const lastInputMs = this.inputPoller.getLastInputEventMs();
+    if (lastInputMs > this.lastSeenInputMs) {
+      this.lastSeenInputMs = lastInputMs;
+      const deltaMs = performance.now() - lastInputMs;
+      this.lastInputToStepMs = deltaMs;
+      this.latencySamples.push(deltaMs);
+      if (this.latencySamples.length > LATENCY_SAMPLE_MAX) this.latencySamples.shift();
+      this.pendingInputFrame = true;
+      this.markerFlashTicks = 6;
+    }
+
+    if (world === null || world.phase !== 'Playing' || this.paused) return;
+
+    const p1Mask = this.inputPoller.consumeTickInput(0);
+    const p2Mask = world.mode === 'coop' ? this.inputPoller.consumeTickInput(1) : 0;
+    this.stepWorldOnce(world, p1Mask, p2Mask);
+  }
+
+  private stepWorldOnce(world: WorldState, p1Mask: number, p2Mask: number): void {
+    this.recorder?.recordTick(p1Mask, p2Mask);
+    this.inputLog.push(p1Mask, p2Mask);
+    stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, {
+      alreadyUnlockedBlueprints: this.save.unlockedBlueprints,
+      maxSectorIndex: this.currentMaxSectorIndex,
+    });
+    if (world.tick % CHECKPOINT_TICK_INTERVAL === 0) {
+      this.recorder?.recordCheckpoint(world.tick, computeStateHash(world));
+    }
+
+    const evs = getEvents(world.events);
+    this.audio.handleEvents(evs);
+    this.renderer?.onSimTick(world);
+    for (const ev of evs) {
+      if (ev.type === 'boss_spawned') {
+        this.audio.playMusic('bgm_boss1');
+      } else if (ev.type === 'boss_warning') {
+        this.bossWarningTicks = BOSS_WARNING_BANNER_TICKS;
+        this.alertBanner = 'WARNING — CAPITAL SIGNATURE';
+      }
+    }
+
+    if (world.timeline.sectorIndex !== this.lastSectorIndex) {
+      this.lastSectorIndex = world.timeline.sectorIndex;
+      this.commitSectorCheckpoint(world);
+    }
+
+    const phaseChanged = world.phase !== this.lastPhase;
+    const bossChanged = world.boss.active !== this.lastBossActive;
+    const retrofitChanged = world.retrofitOffer.active !== this.lastRetrofitActive;
+    this.lastPhase = world.phase;
+    this.lastBossActive = world.boss.active;
+    this.lastRetrofitActive = world.retrofitOffer.active;
+
+    if (phaseChanged || bossChanged || retrofitChanged || world.tick % HUD_PUSH_TICK_INTERVAL === 0) {
+      this.pushSnapshot();
+    }
+
+    if ((world.phase === 'Victory' || world.phase === 'GameOver') && !this.settling) {
+      void this.handleSortieEnd(world.phase === 'Victory' ? 'victory' : 'game_over');
+    }
+  }
+
+  private onRender(alpha: number): void {
+    const world = this.world;
+    if (world !== null && this.renderer !== null) {
+      this.renderer.render({ world, alpha, inputFrame: this.pendingInputFrame });
+      this.pendingInputFrame = false;
+    }
+    if (this.showF3Overlay) {
+      const stats = this.renderer?.getLastCoverageStats() ?? EMPTY_COVERAGE;
+      this.vfxCoveragePx = stats.coveredPx;
+      this.vfxCoveragePct = stats.coverageRatio * 100;
+    }
+    this.fpsFrames++;
+    const nowMs = performance.now();
+    const elapsed = nowMs - this.fpsWindowStartMs;
+    if (elapsed >= FPS_WINDOW_MS) {
+      this.fps = Math.round((this.fpsFrames * 1000) / elapsed);
+      this.fpsFrames = 0;
+      this.fpsWindowStartMs = nowMs;
+      if (this.showF3Overlay) this.pushSnapshot();
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Sortie lifecycle                                                    */
+  /* ------------------------------------------------------------------ */
+
+  private resolveLaunchLoadout(loadout: PilotLoadout, evolution: EvolutionId | null): ResolvedPilotLoadout {
+    const resolved = resolvePlayerLoadout(loadout, CONTENT_REGISTRY, {
+      secondaryUnlocked: SLICE_UNLOCK_SECONDARY || this.save.secondaryHardpointUnlocked,
+    });
+    return evolution === null ? resolved : { ...resolved, primaryEvolutionId: evolution };
+  }
+
+  private buildWorld(launch: SortieLaunch): { readonly world: WorldState; readonly header: ReplayHeader } {
+    const sectorStart = CONTENT_REGISTRY.sectorOrder[0] ?? 'sec_1_emerald_foothills';
+    const p1 = this.resolveLaunchLoadout(launch.p1, launch.evolution);
+    const p2 = this.resolveLaunchLoadout(launch.p2, null);
+    const loadouts: readonly [ResolvedPilotLoadout, ResolvedPilotLoadout | null] =
+      launch.mode === 'coop' ? [p1, p2] : [p1, null];
+    const initialAutofire: readonly [boolean, boolean] = [
+      this.save.settings.defaultAutofire,
+      this.save.settings.defaultAutofire,
+    ];
+    const world = createWorldState({
+      contentHash: CONTENT_HASH,
+      runSeed: launch.seed,
+      mode: launch.mode,
+      sectorId: sectorStart,
+      sectorIndex: 0,
+      loadouts,
+      startWeaponLevel: launch.startWeaponLevel,
+      initialAutofire,
+      initialRerolls: INITIAL_REROLLS,
+    });
+    initSectorTimeline(world, sectorStart, 0, CONTENT_REGISTRY);
+    return {
+      world,
+      header: {
+        simSchemaVersion: SIM_SCHEMA_VERSION,
+        contentHash: CONTENT_HASH,
+        runSeed: launch.seed,
+        mode: launch.mode,
+        sectorStart,
+        finalSectorIndex: 0,
+        startWeaponLevel: launch.startWeaponLevel,
+        initialAutofire,
+        initialRerolls: INITIAL_REROLLS,
+        loadouts,
+      },
+    };
+  }
+
+  private launchSortie(launch: SortieLaunch): void {
+    this.loop.setPaused(false);
+    this.paused = false;
+    this.tabLockConflict = false;
+    this.settling = false;
+    this.settlePromise = null;
+    this.debrief = null;
+    this.lastReplay = null;
+    this.replayTruncated = false;
+    this.inputLog = [];
+    this.retrofitCommands = [];
+    this.checkpoint = null;
+    this.bossWarningTicks = 0;
+    this.alertBanner = null;
+    this.pendingInputFrame = false;
+    this.lastPhase = 'Playing';
+    this.lastBossActive = false;
+    this.lastRetrofitActive = false;
+    this.lastSectorIndex = 0;
+    this.currentSeed = launch.seed;
+    this.currentMaxSectorIndex = launch.maxSectorIndex;
+    this.runId = freshRunId(launch.seed);
+    this.lastLaunch = launch;
+
+    const { world, header } = this.buildWorld(launch);
+    this.world = world;
+    this.recorder = new ReplayRecorder(header);
+    this.renderer?.resetVfx(launch.seed);
+    this.screen = 'combat';
+    this.inputPoller.validateCoopInputs();
+    this.inputPoller.clearHeldUntilRelease();
+    this.playScreenMusic();
+    this.pushSnapshot();
+  }
+
+  private handleSortieEnd(outcome: 'victory' | 'game_over' | 'abort'): Promise<void> {
+    const world = this.world;
+    if (world === null) return Promise.resolve();
+    if (this.settlePromise !== null) return this.settlePromise;
+    this.settling = true;
+    this.loop.setPaused(true);
+
+    const finalStateHash = computeStateHash(world);
+    this.lastReplay = this.recorder?.finalize(finalStateHash) ?? null;
+    this.recorder = null;
+    const rewards = toBankedRewards(world.economy.bankedRewards);
+    const sector1Ticks = world.timeline.sectorIndex === 0 ? world.tick : null;
+    const paid = applyDebriefPayout(this.save, rewards, {
+      mode: world.mode,
+      score: world.economy.score,
+      sector1Ticks,
+      fullDismantled: world.boss.fullDismantled,
+    });
+    const runId = this.runId;
+    const squadron: SquadronSaveV1 = {
+      ...paid,
+      updatedAtIso: new Date().toISOString(),
+      settledRunIds: paid.settledRunIds.includes(runId) ? paid.settledRunIds : [...paid.settledRunIds, runId],
+    };
+    const debrief: DebriefSummarySnapshot = {
+      outcome,
+      mode: world.mode,
+      tick: world.tick,
+      score: world.economy.score,
+      finalStateHash,
+      bossDefeated: world.boss.defeated,
+      bossTimedOut: world.boss.timedOut,
+      bossFullDismantled: world.boss.fullDismantled,
+      sectorNoHit: world.timeline.sectorNoHitValid,
+      rewards,
+      hasReplay: this.lastReplay !== null && !this.replayTruncated,
+    };
+    this.audio.playMusic('bgm_hangar');
+
+    const commit =
+      this.storage === null
+        ? Promise.resolve(squadron)
+        : this.storage.commitSortieSettlement({
+            kind: 'settlement',
+            runId,
+            rewards,
+            squadron,
+            deleteCheckpointRunId: runId,
+            outcome,
+          });
+    const promise = commit
+      .then((next) => {
+        this.save = next;
+      })
+      .catch(() => {
+        this.save = squadron;
+      })
+      .then(() => {
+        if (this.runId === runId && this.screen === 'combat') {
+          this.checkpoint = null;
+          this.debrief = debrief;
+        }
+        this.pushSnapshot();
+      });
+    this.settlePromise = promise;
+    return promise;
+  }
+
+  private commitSectorCheckpoint(world: WorldState): void {
+    const storage = this.storage;
+    if (storage === null) return;
+    const checkpoint: RunCheckpointV1 = {
+      schemaVersion: 1,
+      runId: this.runId,
+      savedAtIso: new Date().toISOString(),
+      simSchemaVersion: SIM_SCHEMA_VERSION,
+      contentHash: CONTENT_HASH,
+      paidThroughSector: world.timeline.sectorIndex,
+      mode: world.mode,
+      nextSectorId: world.timeline.sectorId,
+      seed: this.currentSeed,
+      p1LoadoutSnapshot: at(world.players, 0).loadout,
+      p2LoadoutSnapshot: world.mode === 'coop' ? at(world.players, 1).loadout : null,
+      worldSnapshot: serializeWorldState(world),
+      inputLog: [...this.inputLog],
+      retrofitCommands: [...this.retrofitCommands],
+      bankedRewards: toBankedRewards(world.economy.bankedRewards),
+    };
+    void storage
+      .commitSectorCheckpoint({ kind: 'checkpoint', checkpoint, squadron: this.save })
+      .then((next) => {
+        this.save = next;
+        if (this.runId === checkpoint.runId && this.world === world) this.checkpoint = checkpoint;
+        this.pushSnapshot();
+      })
+      .catch(() => undefined);
+  }
+
+  private leaveCombat(screen: 'title' | 'hangar'): void {
+    this.world = null;
+    this.recorder = null;
+    this.lastReplay = null;
+    this.debrief = null;
+    this.settling = false;
+    this.settlePromise = null;
+    this.paused = false;
+    this.loop.setPaused(false);
+    this.inputPoller.clearHeldUntilRelease();
+    this.screen = screen;
+    this.playScreenMusic();
+    this.pushSnapshot();
+  }
+
+  private playScreenMusic(): void {
+    const world = this.world;
+    if (this.screen === 'combat' && world !== null && world.phase === 'Playing') {
+      this.audio.playMusic(world.boss.active ? 'bgm_boss1' : 'bgm_sector1');
+    } else {
+      this.audio.playMusic('bgm_hangar');
+    }
+  }
+
+  private onPauseToggle(): void {
+    if (this.screen !== 'combat' || this.world?.phase !== 'Playing') return;
+    this.setPaused(!this.paused);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* GameActions                                                         */
+  /* ------------------------------------------------------------------ */
+
+  startSortie(opts?: { readonly mode?: RunMode; readonly p1PrimaryWeapon?: WeaponId; readonly startWeaponLevel?: 1 | 2 | 3 | 4 }): void {
+    const mode = opts?.mode ?? (this.save.coopModeEnabled ? 'coop' : 'solo');
+    const p1Base = this.save.p1Loadout;
+    const p1: PilotLoadout =
+      opts?.p1PrimaryWeapon !== undefined ? { ...p1Base, primaryWeaponId: opts.p1PrimaryWeapon } : p1Base;
+    this.launchSortie({
+      mode,
+      p1,
+      p2: this.save.p2Loadout,
+      startWeaponLevel: opts?.startWeaponLevel ?? this.urlStartWeaponLevel,
+      seed: freshSeed(),
+      maxSectorIndex: CONTENT_REGISTRY.sectorOrder.length - 1,
+      evolution: null,
+    });
+  }
+
+  resumeCheckpoint(): void {
+    const storage = this.storage;
+    const checkpoint = this.checkpoint;
+    if (storage === null || checkpoint === null) return;
+    const runId = checkpoint.runId;
+    void storage
+      .consumeCheckpointForResume(runId)
+      .then((cp) => {
+        if (cp === null) {
+          this.checkpoint = null;
+          this.storageWarning = storage.durabilityWarning;
+          this.pushSnapshot();
+          return;
+        }
+        const world = deserializeWorldState(cp.worldSnapshot);
+        this.loop.setPaused(false);
+        this.paused = false;
+        this.tabLockConflict = false;
+        this.settling = false;
+        this.settlePromise = null;
+        this.debrief = null;
+        this.lastReplay = null;
+        this.replayTruncated = true;
+        this.inputLog = [...cp.inputLog];
+        this.retrofitCommands = [...cp.retrofitCommands];
+        this.bossWarningTicks = 0;
+        this.alertBanner = null;
+        this.lastPhase = world.phase;
+        this.lastBossActive = world.boss.active;
+        this.lastRetrofitActive = world.retrofitOffer.active;
+        this.lastSectorIndex = world.timeline.sectorIndex;
+        this.currentSeed = cp.seed;
+        this.currentMaxSectorIndex = CONTENT_REGISTRY.sectorOrder.length - 1;
+        this.runId = cp.runId;
+        this.lastLaunch = null;
+        this.world = world;
+        this.recorder = new ReplayRecorder({
+          simSchemaVersion: SIM_SCHEMA_VERSION,
+          contentHash: CONTENT_HASH,
+          runSeed: cp.seed,
+          mode: cp.mode,
+          sectorStart: CONTENT_REGISTRY.sectorOrder[0] ?? 'sec_1_emerald_foothills',
+          finalSectorIndex: world.timeline.sectorIndex,
+          startWeaponLevel: at(world.players, 0).weaponLevel,
+          initialAutofire: [this.save.settings.defaultAutofire, this.save.settings.defaultAutofire],
+          initialRerolls: INITIAL_REROLLS,
+          loadouts: [at(world.players, 0).loadout, world.mode === 'coop' ? at(world.players, 1).loadout : null],
+        });
+        this.renderer?.resetVfx(cp.seed);
+        this.screen = 'combat';
+        this.inputPoller.validateCoopInputs();
+        this.inputPoller.clearHeldUntilRelease();
+        this.playScreenMusic();
+        this.pushSnapshot();
+      })
+      .catch(() => {
+        this.checkpoint = null;
+        this.pushSnapshot();
+      });
+  }
+
+  discardCheckpoint(): void {
+    const storage = this.storage;
+    const checkpoint = this.checkpoint;
+    this.checkpoint = null;
+    this.pushSnapshot();
+    if (storage === null || checkpoint === null) return;
+    void storage.consumeCheckpointForResume(checkpoint.runId).catch(() => undefined);
+  }
+
+  openHangar(): void {
+    this.leaveCombat('hangar');
+  }
+
+  openTitle(): void {
+    this.leaveCombat('title');
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.screen !== 'combat' || this.world === null || this.world.phase !== 'Playing') return;
+    this.paused = paused;
+    this.loop.setPaused(paused);
+    if (!paused) this.inputPoller.clearHeldUntilRelease();
+    this.pushSnapshot();
+  }
+
+  restartSortie(): void {
+    const last = this.lastLaunch;
+    if (last === null) {
+      this.startSortie();
+      return;
+    }
+    this.launchSortie({ ...last, seed: freshSeed() });
+  }
+
+  abortToHangar(): void {
+    const world = this.world;
+    if (world !== null && (world.phase === 'Playing' || world.phase === 'RetrofitOffer')) {
+      void this.handleSortieEnd('abort');
+    }
+    this.leaveCombat('hangar');
+  }
+
+  submitRetrofitAction(pilot: 0 | 1, action: RetrofitCommandAction): void {
+    const world = this.world;
+    if (world === null || world.phase !== 'RetrofitOffer') return;
+    const cmd: RetrofitCommand = { atTick: world.tick, pilot, action };
+    const ok = applyRetrofitCommand(world, cmd, CONTENT_REGISTRY);
+    if (!ok) {
+      this.audio.playUi('ui_error');
+      return;
+    }
+    this.recorder?.recordRetrofitCommand(cmd);
+    this.retrofitCommands.push(cmd);
+    this.audio.playUi('ui_confirm');
+    this.lastRetrofitActive = world.retrofitOffer.active;
+    this.lastPhase = world.phase;
+    this.pushSnapshot();
+  }
+
+  exportReplayJson(): string | null {
+    if (this.lastReplay === null || this.replayTruncated) return null;
+    return encodeReplayJson(this.lastReplay);
+  }
+
+  downloadReplay(): void {
+    const json = this.exportReplayJson();
+    if (json === null) return;
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `fire_sharker_replay_${this.runId}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  toggleFullscreen(): void {
+    if (document.fullscreenElement !== null) {
+      void document.exitFullscreen().catch(() => undefined);
+    } else {
+      void document.documentElement.requestFullscreen().catch(() => undefined);
+    }
+  }
+
+  unlockAudio(): void {
+    this.audio.unlock().catch(() => undefined);
+  }
+
+  setCoopMode(enabled: boolean): void {
+    this.updateSave({ ...this.save, coopModeEnabled: enabled });
+    this.inputPoller.validateCoopInputs();
+  }
+
+  swapCoopInputSources(): void {
+    this.coopSwapped = !this.coopSwapped;
+    this.inputPoller.setSwapP1P2(this.coopSwapped);
+    this.inputPoller.validateCoopInputs();
+    this.audio.playUi('ui_nav');
+    this.pushSnapshot();
+  }
+
+  playUiCue(cue: 'ui_nav' | 'ui_confirm' | 'ui_cancel' | 'ui_error'): void {
+    this.audio.playUi(cue);
+  }
+
+  updatePilotLoadout(pilot: 0 | 1, patch: Partial<PilotLoadout>): void {
+    const key = pilot === 0 ? 'p1Loadout' : 'p2Loadout';
+    this.updateSave({ ...this.save, [key]: { ...this.save[key], ...patch } });
+  }
+
+  equipModule(pilot: 0 | 1, slot: ModuleSlot, moduleId: ModuleId | null, tier?: ModuleTier): void {
+    const key = pilot === 0 ? 'p1Loadout' : 'p2Loadout';
+    const current = this.save[key];
+    const resolvedTier = tier ?? (moduleId === null ? undefined : this.save.unlockedModules[moduleId]?.[0]) ?? 'standard';
+    this.updateSave({
+      ...this.save,
+      [key]: {
+        ...current,
+        modules: { ...current.modules, [slot]: moduleId === null ? null : { moduleId, tier: resolvedTier } },
+      },
+    });
+  }
+
+  craftEvolution(evolutionId: EvolutionId): boolean {
+    return this.craft((save) => craftEvolution(save, evolutionId, CONTENT_REGISTRY));
+  }
+
+  craftModuleTier(moduleId: ModuleId, tier: ModuleTier): boolean {
+    return this.craft((save) => craftModuleTier(save, moduleId, tier, CONTENT_REGISTRY));
+  }
+
+  unlockBlueprintWithFragments(blueprintId: BlueprintId): boolean {
+    return this.craft((save) => unlockBlueprintWithFragments(save, blueprintId, CONTENT_REGISTRY));
+  }
+
+  selectAirframe(pilot: 0 | 1, airframeId: AirframeId): void {
+    this.updatePilotLoadout(pilot, { airframeId });
+  }
+
+  updateSettings(patch: Partial<UserSettingsSave>): void {
+    const next: UserSettingsSave = { ...this.save.settings, ...patch };
+    this.applySettingsToServices(next);
+    this.updateSave({ ...this.save, settings: next });
+  }
+
+  private craft(craftFn: (save: SquadronSaveV1) => SquadronSaveV1 | null): boolean {
+    const next = craftFn(this.save);
+    if (next === null) {
+      this.audio.playUi('ui_error');
+      return false;
+    }
+    this.updateSave(next);
+    this.audio.playUi('ui_confirm');
+    return true;
+  }
+
+  private updateSave(next: SquadronSaveV1): void {
+    this.save = next;
+    if (this.storage !== null) void this.storage.saveSquadron(next).catch(() => undefined);
+    this.pushSnapshot();
+  }
+
+  private applySettingsToServices(settings: UserSettingsSave): void {
+    this.renderer?.setAccessibility(toRenderA11y(settings));
+    this.inputPoller.setKeyBindings(settings.keyBindings);
+    this.inputPoller.setDeadzone(settings.stickDeadzone);
+    this.audio.setVolumes({
+      master: settings.masterVolume,
+      music: settings.musicVolume,
+      sfx: settings.sfxVolume,
+      muted: settings.muted,
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Debug API (Playwright / E2E)                                        */
+  /* ------------------------------------------------------------------ */
+
+  private createDebugApi(): FireSharkerDebugApi {
+    return {
+      runReplayJson: (json) => {
+        const replay = decodeReplayJson(json);
+        const result = verifyReplay(
+          replay,
+          (world, p1Mask, p2Mask) => stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY),
+          (file) => this.buildWorldFromHeader(file),
+          (world, cmd) => {
+            applyRetrofitCommand(world, cmd, CONTENT_REGISTRY);
+          },
+        );
+        return {
+          ok: result.ok,
+          mismatchTick: result.mismatchTick,
+          expectedHash: result.expectedHash,
+          actualHash: result.actualHash,
+          finalStateHash: replay.finalStateHash,
+          tick: Math.floor(replay.inputs.length / 2),
+        };
+      },
+      getSnapshot: () => this.hudStore.getSnapshot(),
+      getWorldState: () => this.world,
+      getLatencyStats: () => this.hudStore.getSnapshot().latency,
+      getCoverageStats: () => this.renderer?.getLastCoverageStats() ?? EMPTY_COVERAGE,
+      startDirectCombat: (opts) => {
+        const seed = opts?.seed ?? freshSeed();
+        const sectorCount = CONTENT_REGISTRY.sectorOrder.length;
+        const p1Base = this.save.p1Loadout;
+        const p2Base = this.save.p2Loadout;
+        const p1: PilotLoadout = opts?.weapon !== undefined ? { ...p1Base, primaryWeaponId: opts.weapon } : p1Base;
+        const p2: PilotLoadout = opts?.weapon !== undefined ? { ...p2Base, primaryWeaponId: opts.weapon } : p2Base;
+        this.launchSortie({
+          mode: opts?.mode ?? 'solo',
+          p1,
+          p2,
+          startWeaponLevel: opts?.startWeaponLevel ?? 1,
+          seed,
+          maxSectorIndex: opts?.maxSectorIndex ?? sectorCount - 1,
+          evolution: opts?.evolution ?? null,
+        });
+      },
+      forceSettleSector1ForTest: async (opts) => {
+        const world = this.world;
+        if (world === null || this.settling) return;
+        this.loop.setPaused(true);
+        // The forced kill is not in the input log, so the recording can no longer verify.
+        this.replayTruncated = true;
+        if (!world.boss.active && !world.boss.defeated && world.phase === 'Playing') {
+          spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
+        }
+        const fullDismantle = opts?.fullDismantle ?? false;
+        for (const slot of world.pools.enemies) {
+          if (!slot.active || slot.bossPartId === null) continue;
+          const isCore = slot.uid === world.boss.coreUid;
+          if (isCore || fullDismantle) slot.hpSub = 0;
+        }
+        settleBossOutcome(world, CONTENT_REGISTRY, this.save.unlockedBlueprints);
+        this.lastPhase = world.phase;
+        this.pushSnapshot();
+        for (let i = 0; i < 2 * SECTOR_CLEAR_GRACE_SAFE_STEPS && world.phase !== 'Victory' && world.phase !== 'GameOver'; i++) {
+          this.stepWorldOnce(world, 0, 0);
+        }
+        if (world.phase === 'Victory' || world.phase === 'GameOver') {
+          await this.handleSortieEnd(world.phase === 'Victory' ? 'victory' : 'game_over');
+        }
+      },
+      dispatchTestKey: (code, down) => {
+        if (down) this.inputPoller.onKeyDown(code);
+        else this.inputPoller.onKeyUp(code);
+      },
+    };
+  }
+
+  private buildWorldFromHeader(header: ReplayHeader): WorldState {
+    const world = createWorldState({
+      contentHash: header.contentHash,
+      runSeed: header.runSeed,
+      mode: header.mode,
+      sectorId: header.sectorStart,
+      sectorIndex: 0,
+      loadouts: header.loadouts,
+      startWeaponLevel: header.startWeaponLevel,
+      initialAutofire: header.initialAutofire,
+      initialRerolls: header.initialRerolls,
+    });
+    initSectorTimeline(world, header.sectorStart, 0, CONTENT_REGISTRY);
+    return world;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* HUD snapshot                                                        */
+  /* ------------------------------------------------------------------ */
+
+  private pilotHud(p: WorldState['players'][number]): PilotHudSnapshot {
+    const loadout = p.loadout;
+    const activePrimary = p.activeWeaponSlot === 0;
+    const activeWeaponId = activePrimary ? loadout.primaryWeaponId : (loadout.secondaryWeaponId ?? loadout.primaryWeaponId);
+    const activeEvolutionId = activePrimary ? loadout.primaryEvolutionId : loadout.secondaryEvolutionId;
+    return {
+      pilot: p.pilot,
+      active: p.active,
+      status: p.status,
+      lives: p.lives,
+      bombs: p.bombs,
+      maxBombs: loadout.maxBombs,
+      shieldCharges: p.shieldCharges,
+      maxShieldCharges: loadout.maxShieldCharges,
+      capacitorPercent: computeGaugePercent(p.capacitorGauge),
+      bombFragmentPercent: computeGaugePercent(p.bombFragmentGauge),
+      capacitorLockoutTicks: p.capacitorLockoutTicks,
+      chargeMintCooldownTicks: p.chargeMintCooldownTicks,
+      activeWeaponId,
+      activeEvolutionId,
+      secondaryWeaponId: loadout.secondaryWeaponId,
+      weaponLevel: p.weaponLevel,
+      pProgress: p.pProgress,
+      swapRampTicksRemaining: p.swapRampTicksRemaining,
+      avionicsCooldownRemaining: p.avionicsCooldownRemaining,
+      autofireEnabled: p.autofireEnabled,
+      retrofits: [...p.retrofits],
+      beaconRemainingTicks: p.beacon.remainingTicks,
+      beaconTouched: p.beacon.touchedByPartner,
+      stats: { ...p.stats },
+    };
+  }
+
+  private bossHud(world: WorldState | null): BossHudSnapshot {
+    if (world === null) return emptyBossHud();
+    const boss = world.boss;
+    const bossDef = boss.bossId === null ? null : CONTENT_REGISTRY.bosses[boss.bossId];
+    let fl = false;
+    let fr = false;
+    let rl = false;
+    let rr = false;
+    let aliveHardpoints = 0;
+    for (const slot of world.pools.enemies) {
+      if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0 || slot.uid === boss.coreUid) continue;
+      aliveHardpoints += 1;
+      if (slot.bossPartId.endsWith('_fl')) fl = true;
+      else if (slot.bossPartId.endsWith('_fr')) fr = true;
+      else if (slot.bossPartId.endsWith('_rl')) rl = true;
+      else if (slot.bossPartId.endsWith('_rr')) rr = true;
+    }
+    return {
+      active: boss.active,
+      bossId: boss.bossId,
+      coreHpSub: boss.coreHpSub,
+      coreMaxHpSub: boss.coreMaxHpSub,
+      aliveHardpoints,
+      totalHardpoints: boss.totalHardpoints,
+      hardpointsAlive: [fl, fr, rl, rr],
+      armorActive: boss.active && aliveHardpoints > 0,
+      phaseIndex: boss.phaseIndex,
+      elapsedTicks: boss.elapsedTicks,
+      timeoutTicks: bossDef?.timeoutTicks ?? SECTOR1_BOSS_TIMEOUT_TICKS,
+      warningBannerTicks: this.bossWarningTicks,
+    };
+  }
+
+  private budgetHud(loadout: PilotLoadout): PowerBudgetReadout {
+    return computeLoadoutPowerBudget(
+      resolvePlayerLoadout(loadout, CONTENT_REGISTRY, {
+        secondaryUnlocked: SLICE_UNLOCK_SECONDARY || this.save.secondaryHardpointUnlocked,
+      }),
+    );
+  }
+
+  private buildSnapshot(): HudSnapshot {
+    const world = this.world;
+    const latency = this.latencySamples.slice().sort((a, b) => a - b);
+    const p95Ms = latency.length === 0 ? 0 : at(latency, Math.max(0, Math.ceil(latency.length * 0.95) - 1));
+    const latencyProbe: LatencyProbeSnapshot = {
+      enabled: this.latencyProbeEnabled,
+      markerEnabled: this.latencyMarkerEnabled,
+      lastInputToStepMs: this.latencyProbeEnabled ? this.lastInputToStepMs : 0,
+      p95Frames: this.latencyProbeEnabled ? p95Ms / (1000 / 60) : 0,
+      sampleCount: this.latencyProbeEnabled ? latency.length : 0,
+      markerFlash: this.latencyMarkerEnabled && (this.pendingInputFrame || this.markerFlashTicks > 0),
+    };
+    const retrofit = world?.retrofitOffer ?? null;
+    return {
+      screen: this.screen,
+      phase: world?.phase ?? 'Playing',
+      paused: this.paused,
+      mode: world?.mode ?? (this.save.coopModeEnabled ? 'coop' : 'solo'),
+      sectorId: world?.timeline.sectorId ?? (CONTENT_REGISTRY.sectorOrder[0] ?? 'sec_1_emerald_foothills'),
+      sectorIndex: world?.timeline.sectorIndex ?? 0,
+      tick: world?.tick ?? 0,
+      score: world?.economy.score ?? 0,
+      medalChainBps: world?.economy.medalChainBps ?? 0,
+      sortieMultiplierBps:
+        world === null
+          ? 10_000
+          : computeSortieMultiplierBps(world.economy.medalChainBps, world.economy.grazeMomentumBps, world.economy.shatterDebtBps),
+      rawMedals: world?.economy.rawMedalsCollected ?? 0,
+      extendsAwarded: world?.economy.extendsAwarded ?? 0,
+      currentSectorSalvage: world?.economy.currentSectorSalvage ?? 0,
+      pilots:
+        world === null
+          ? [createEmptyPilotHud(0), createEmptyPilotHud(1)]
+          : [this.pilotHud(at(world.players, 0)), this.pilotHud(at(world.players, 1))],
+      boss: this.bossHud(world),
+      retrofitOffer: {
+        active: retrofit?.active ?? false,
+        pickIndex: retrofit?.pickIndex ?? 0,
+        options: [[...(retrofit?.options[0] ?? [])], [...(retrofit?.options[1] ?? [])]],
+        confirmed: [retrofit?.confirmed[0] ?? false, retrofit?.confirmed[1] ?? false],
+        rerollsRemaining: [
+          world?.players[0]?.retrofitRerollsRemaining ?? 0,
+          world?.players[1]?.retrofitRerollsRemaining ?? 0,
+        ],
+        chosen: [retrofit?.chosen[0] ?? null, retrofit?.chosen[1] ?? null],
+      },
+      debrief: this.debrief,
+      save: this.save,
+      hasResumableCheckpoint: this.checkpoint !== null,
+      checkpointSectorId: this.checkpoint?.nextSectorId ?? null,
+      tabLockConflict: this.tabLockConflict,
+      storageWarning: this.storageWarning,
+      audioUnlocked: this.audioUnlocked,
+      coopInputStatus: this.coopInputStatus,
+      showF3Overlay: this.showF3Overlay,
+      vfxCoveragePx: this.vfxCoveragePx,
+      vfxCoveragePct: this.vfxCoveragePct,
+      fps: this.fps,
+      latency: latencyProbe,
+      alertBanner: this.alertBanner,
+      p1Budget: this.budgetHud(this.save.p1Loadout),
+      p2Budget: this.budgetHud(this.save.p2Loadout),
+    };
+  }
+
+  private pushSnapshot(): void {
+    this.hudStore.setSnapshot(this.buildSnapshot());
+  }
+}
