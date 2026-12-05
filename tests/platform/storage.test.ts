@@ -1,0 +1,516 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PilotLoadout, BankedRunRewards, RunCheckpointV1 } from '../../src/content/saveTypes';
+import type { ResolvedPilotLoadout } from '../../src/content/types';
+import {
+  EMPTY_REWARDS,
+  IndexedDBStorage,
+  MEMORY_DURABILITY_WARNING,
+  MemoryStorageAdapter,
+  RUN_CHECKPOINT_KEY,
+  STORAGE_DB_NAME,
+  STORAGE_DB_VERSION,
+  STORE_NAME,
+  SQUADRON_SAVE_KEY,
+  createDefaultSquadronSave,
+  createStorageAdapter,
+  migrateCheckpoint,
+  migrateSquadronSave,
+  type StorageAdapter,
+} from '../../src/platform/storage';
+
+const SIM_SCHEMA = 7;
+const CONTENT_HASH = 0x5eed1a2b;
+
+function rewards(salvage: number, squadronXp = 0, extra: Partial<BankedRunRewards> = {}): BankedRunRewards {
+  return { ...EMPTY_REWARDS, ...extra, salvage, squadronXp };
+}
+
+function resolved(loadout: PilotLoadout): ResolvedPilotLoadout {
+  return {
+    ...loadout,
+    shieldCore: null,
+    wingman: null,
+    ordnance: null,
+    avionics: null,
+    weaponMasteryBps: 0,
+    verticalDpsBonusBps: 0,
+    capacitorRateBonusBps: 0,
+    maxShieldCharges: 0,
+    startingBombs: 0,
+    maxBombs: 0,
+    moveSpeedFx: 0,
+    focusSpeedFx: 0,
+    swapRampTicks: 0,
+    avionicsCooldownTicks: 0,
+    bombBossDamageCapSub: 0,
+    empBulletCap: 0,
+    shatterLockoutTicks: 0,
+    flags: 0,
+  };
+}
+
+function checkpoint(runId: string, paidThroughSector: number, bankedRewards: BankedRunRewards): RunCheckpointV1 {
+  return {
+    schemaVersion: 1,
+    runId,
+    savedAtIso: '2026-12-05T00:00:00.000Z',
+    simSchemaVersion: SIM_SCHEMA,
+    contentHash: CONTENT_HASH,
+    paidThroughSector,
+    mode: 'solo',
+    nextSectorId: 'sec_2_test_fixture',
+    seed: 1234,
+    p1LoadoutSnapshot: resolved(createDefaultSquadronSave().p1Loadout),
+    p2LoadoutSnapshot: null,
+    worldSnapshot: { tick: 1000 },
+    inputLog: [1, 2, 3],
+    retrofitCommands: [],
+    bankedRewards,
+  };
+}
+
+function commitCheckpoint(storage: StorageAdapter, runId: string, sector: number, banked: BankedRunRewards): Promise<void> {
+  return storage
+    .loadSquadron()
+    .then((save) => storage.commitSectorCheckpoint({ kind: 'checkpoint', checkpoint: checkpoint(runId, sector, banked), squadron: save ?? createDefaultSquadronSave() }))
+    .then(() => undefined);
+}
+
+/* --- raw IndexedDB access to inspect what was really persisted --- */
+
+interface RawDump {
+  name: string;
+  version: number;
+  keys: string[];
+  records: Record<string, unknown>;
+}
+
+function readRaw(): Promise<RawDump> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(STORAGE_DB_NAME);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      db.onversionchange = () => db.close();
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const dump: RawDump = { name: db.name, version: db.version, keys: [], records: {} };
+      const cursorReq = tx.objectStore(STORE_NAME).openCursor();
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (cursor === null) return;
+        dump.keys.push(String(cursor.key));
+        dump.records[String(cursor.key)] = cursor.value;
+        cursor.continue();
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve(dump);
+      };
+      tx.onerror = () => reject(tx.error);
+    };
+  });
+}
+
+function writeRaw(key: string, value: unknown): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(STORAGE_DB_NAME, STORAGE_DB_VERSION);
+    open.onupgradeneeded = () => {
+      if (!open.result.objectStoreNames.contains(STORE_NAME)) open.result.createObjectStore(STORE_NAME);
+    };
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(value, key);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => reject(tx.error);
+    };
+  });
+}
+
+function deleteDatabase(): Promise<void> {
+  return new Promise((resolve) => {
+    const req = indexedDB.deleteDatabase(STORAGE_DB_NAME);
+    req.onsuccess = () => resolve();
+    req.onerror = () => resolve();
+    req.onblocked = () => resolve();
+  });
+}
+
+let opened: StorageAdapter[] = [];
+
+function track<T extends StorageAdapter>(adapter: T): T {
+  opened.push(adapter);
+  return adapter;
+}
+
+async function cleanup(): Promise<void> {
+  for (const adapter of opened) adapter.close();
+  opened = [];
+  await deleteDatabase();
+}
+
+beforeEach(cleanup);
+afterEach(cleanup);
+
+/* ------------------------------------------------------------------ */
+/* Shared atomic / idempotency contract — both backends                */
+/* ------------------------------------------------------------------ */
+
+const backends = [
+  { name: 'IndexedDBStorage', open: () => IndexedDBStorage.open({ arbitrationMs: 5 }) },
+  { name: 'MemoryStorageAdapter', open: async () => new MemoryStorageAdapter() },
+];
+
+describe.each(backends)('$name', ({ open }) => {
+  it('round-trips the squadron save with structured-clone isolation', async () => {
+    const storage = track(await open());
+    expect(await storage.loadSquadron()).toBeNull();
+
+    const defaults = createDefaultSquadronSave();
+    const mutable = { ...defaults, salvage: 42, squadronXp: 7, settings: { ...defaults.settings } };
+    await storage.saveSquadron(mutable);
+    mutable.salvage = 99;
+    mutable.settings.masterVolume = 0.01;
+
+    const loaded = await storage.loadSquadron();
+    expect(loaded?.salvage).toBe(42);
+    expect(loaded?.squadronXp).toBe(7);
+    expect(loaded?.settings.masterVolume).toBe(0.8);
+    expect(loaded).toEqual({ ...defaults, updatedAtIso: loaded?.updatedAtIso, salvage: 42, squadronXp: 7 });
+  });
+
+  it('migrates partial V1 records and rejects unknown schemas', () => {
+    const migrated = migrateSquadronSave({
+      schemaVersion: 1,
+      salvage: 50,
+      settledRunIds: ['r0'],
+      unlockedModules: { mod_ord_salvage_emp: ['standard', 42] },
+      settings: { muted: true, screenShake: 'off' },
+      stats: { bestSector1Ticks: 1234 },
+    });
+    expect(migrated?.salvage).toBe(50);
+    expect(migrated?.settledRunIds).toEqual(['r0']);
+    expect(migrated?.unlockedModules).toEqual({ mod_ord_salvage_emp: ['standard'] });
+    expect(migrated?.settings.muted).toBe(true);
+    expect(migrated?.settings.screenShake).toBe('off');
+    expect(migrated?.settings.masterVolume).toBe(0.8);
+    expect(migrated?.stats.bestSector1Ticks).toBe(1234);
+    expect(migrated?.p1Loadout.airframeId).toBe('chassis_balanced');
+    expect(migrateSquadronSave({ schemaVersion: 2, salvage: 1 })).toBeNull();
+    expect(migrateSquadronSave({ salvage: 1 })).toBeNull();
+    expect(migrateSquadronSave('garbage')).toBeNull();
+    expect(migrateSquadronSave(null)).toBeNull();
+  });
+
+  it('exports and imports save JSON', async () => {
+    const storage = track(await open());
+    const save = { ...createDefaultSquadronSave(), salvage: 10, unlockedAirframes: ['chassis_balanced', 'chassis_interceptor'] as const };
+
+    const json = storage.exportSaveJson(save);
+    expect(JSON.parse(json).format).toBe('fire_sharker_save');
+    expect(storage.importSaveJson(json)).toEqual(save);
+    expect(storage.importSaveJson(JSON.stringify(save))).toEqual(save);
+
+    expect(storage.importSaveJson('not json')).toBeNull();
+    expect(storage.importSaveJson('{}')).toBeNull();
+    expect(storage.importSaveJson(JSON.stringify({ schemaVersion: 99 }))).toBeNull();
+  });
+
+  it('pays a sector checkpoint exactly once and advances by the uncredited delta', async () => {
+    const storage = track(await open());
+    const banked1 = rewards(100, 40, {
+      blueprintFragments: 3,
+      blueprintFragmentProgress: { bp_mod_avio_afterburner: 2 },
+      newBlueprints: ['bp_evol_beam_arc'],
+      clearedBossIds: ['boss_s1_colossus'],
+      reachedBossIds: ['boss_s1_colossus'],
+    });
+    const req = { kind: 'checkpoint', checkpoint: checkpoint('r1', 1, banked1), squadron: createDefaultSquadronSave() } as const;
+
+    const first = await storage.commitSectorCheckpoint(req);
+    expect(first.salvage).toBe(100);
+    expect(first.squadronXp).toBe(40);
+    expect(first.blueprintFragments).toBe(3);
+    expect(first.blueprintFragmentProgress).toEqual({ bp_mod_avio_afterburner: 2 });
+    expect(first.unlockedBlueprints).toEqual(['bp_evol_beam_arc']);
+    expect(first.clearedBossIds).toEqual(['boss_s1_colossus']);
+    expect(first.reachedBossIds).toEqual(['boss_s1_colossus']);
+    expect(first.settledRunIds).toEqual([]);
+
+    // Retrying the same boundary (crash/reload/retry) must not pay again.
+    const retry = await storage.commitSectorCheckpoint(req);
+    expect(retry).toEqual(first);
+    expect(await storage.loadSquadron()).toEqual(first);
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toEqual(req.checkpoint);
+
+    // Next boundary: only the delta is credited; lists stay idempotent.
+    const banked2 = rewards(250, 90, {
+      ...banked1,
+      blueprintFragmentProgress: { bp_mod_avio_afterburner: 5 },
+      newBlueprints: ['bp_evol_beam_arc', 'bp_evol_spread_buckshot'],
+    });
+    const second = await storage.commitSectorCheckpoint({ kind: 'checkpoint', checkpoint: checkpoint('r1', 2, banked2), squadron: retry });
+    expect(second.salvage).toBe(250);
+    expect(second.squadronXp).toBe(90);
+    expect(second.blueprintFragments).toBe(3);
+    expect(second.blueprintFragmentProgress).toEqual({ bp_mod_avio_afterburner: 5 });
+    expect(second.unlockedBlueprints).toEqual(['bp_evol_beam_arc', 'bp_evol_spread_buckshot']);
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toMatchObject({ runId: 'r1', paidThroughSector: 2 });
+
+    // A late retry of the older boundary is a strict no-op.
+    expect(await storage.commitSectorCheckpoint(req)).toEqual(second);
+  });
+
+  it.each(['victory', 'game_over'] as const)(
+    'settles a %s once: banks the remaining delta, clears the checkpoint, and ignores retries',
+    async (outcome) => {
+      const storage = track(await open());
+      await commitCheckpoint(storage, 'r1', 1, rewards(100, 40));
+      expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).not.toBeNull();
+      const before = await storage.loadSquadron();
+
+      const settled = await storage.commitSortieSettlement({
+        kind: 'settlement',
+        runId: 'r1',
+        rewards: rewards(160, 55),
+        squadron: before ?? createDefaultSquadronSave(),
+        deleteCheckpointRunId: 'r1',
+        outcome,
+      });
+      expect(settled.salvage).toBe(160);
+      expect(settled.squadronXp).toBe(55);
+      expect(settled.settledRunIds).toEqual(['r1']);
+      expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
+      expect(await storage.loadSquadron()).toEqual(settled);
+
+      // Retry with a stale pre-settlement base: strict no-op, zero double-pay.
+      const retry = await storage.commitSortieSettlement({
+        kind: 'settlement',
+        runId: 'r1',
+        rewards: rewards(160, 55),
+        squadron: createDefaultSquadronSave(),
+        deleteCheckpointRunId: 'r1',
+        outcome,
+      });
+      expect(retry).toEqual(settled);
+      expect(await storage.loadSquadron()).toEqual(settled);
+
+      // A checkpoint arriving for an already-settled run never pays either.
+      const late = await storage.commitSectorCheckpoint({ kind: 'checkpoint', checkpoint: checkpoint('r1', 2, rewards(999)), squadron: settled });
+      expect(late).toEqual(settled);
+      expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
+    },
+  );
+
+  it('mid-sector abort keeps only the banked checkpoint total and never mid-sector earnings', async () => {
+    const storage = track(await open());
+    await commitCheckpoint(storage, 'r1', 1, rewards(100));
+    const afterSector1 = await storage.loadSquadron();
+    expect(afterSector1?.salvage).toBe(100);
+
+    // Sector 2 is in progress: +250 unbanked salvage must be discarded by the abort.
+    const aborted = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r1',
+      rewards: rewards(350),
+      squadron: afterSector1 ?? createDefaultSquadronSave(),
+      deleteCheckpointRunId: 'r1',
+      outcome: 'abort',
+    });
+    expect(aborted.salvage).toBe(100);
+    expect(aborted.settledRunIds).toEqual(['r1']);
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
+
+    // Aborting Sector 1 of a fresh run before any checkpoint pays nothing.
+    const early = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r2',
+      rewards: rewards(50),
+      squadron: aborted,
+      deleteCheckpointRunId: 'r2',
+      outcome: 'abort',
+    });
+    expect(early.salvage).toBe(100);
+    expect(early.settledRunIds).toEqual(['r1', 'r2']);
+
+    // Without an explicit outcome the conservative rule applies as well.
+    const implicit = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r3',
+      rewards: rewards(70),
+      squadron: early,
+      deleteCheckpointRunId: 'r3',
+    });
+    expect(implicit.salvage).toBe(100);
+    expect(implicit.settledRunIds).toEqual(['r1', 'r2', 'r3']);
+  });
+
+  it.each([
+    ['sim schema', SIM_SCHEMA + 1, CONTENT_HASH],
+    ['content hash', SIM_SCHEMA, CONTENT_HASH ^ 0xff],
+  ])('discards a checkpoint whose %s changed without harming squadron_save', async (_label, sim, hash) => {
+    const storage = track(await open());
+    await commitCheckpoint(storage, 'r1', 1, rewards(100));
+    const before = await storage.loadSquadron();
+    expect(before?.salvage).toBe(100);
+
+    expect(await storage.loadCheckpoint(sim, hash)).toBeNull();
+    expect(await storage.loadSquadron()).toEqual(before);
+    // The stale checkpoint was discarded; even matching expectations find nothing now.
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
+    expect(await storage.loadSquadron()).toEqual(before);
+
+    expect(migrateCheckpoint(checkpoint('r1', 1, rewards(1)), SIM_SCHEMA, CONTENT_HASH)).not.toBeNull();
+    expect(migrateCheckpoint(checkpoint('r1', 1, rewards(1)), sim, hash)).toBeNull();
+    expect(migrateCheckpoint({ schemaVersion: 1, runId: 'x' }, SIM_SCHEMA, CONTENT_HASH)).toBeNull();
+  });
+
+  it('consumeCheckpointForResume returns only the matching run and explains rejections', async () => {
+    const storage = track(await open());
+    expect(await storage.consumeCheckpointForResume('r1')).toBeNull();
+    expect(storage.lastResumeRejection).toBe('missing');
+
+    await commitCheckpoint(storage, 'r1', 1, rewards(100));
+    const cp = await storage.consumeCheckpointForResume('r1');
+    expect(cp?.runId).toBe('r1');
+    expect(storage.lastResumeRejection).toBe('none');
+    // The checkpoint itself is left in place for the resume path.
+    expect(await storage.consumeCheckpointForResume('r1')).toEqual(cp);
+
+    expect(await storage.consumeCheckpointForResume('r2')).toBeNull();
+    expect(storage.lastResumeRejection).toBe('missing');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* IndexedDB-specific: on-disk layout, raw records, multi-tab guard    */
+/* ------------------------------------------------------------------ */
+
+describe('IndexedDBStorage', () => {
+  it('stores both records under the documented keys and deletes the checkpoint on settlement', async () => {
+    const storage = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
+    await commitCheckpoint(storage, 'r1', 1, rewards(100));
+
+    const dump = await readRaw();
+    expect(dump.name).toBe(STORAGE_DB_NAME);
+    expect(dump.version).toBe(STORAGE_DB_VERSION);
+    expect(dump.keys.sort()).toEqual([RUN_CHECKPOINT_KEY, SQUADRON_SAVE_KEY].sort());
+    expect(dump.records[SQUADRON_SAVE_KEY]).toMatchObject({ schemaVersion: 1, salvage: 100 });
+    expect(dump.records[RUN_CHECKPOINT_KEY]).toMatchObject({ runId: 'r1', paidThroughSector: 1 });
+
+    await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r1',
+      rewards: rewards(120),
+      squadron: (await storage.loadSquadron()) ?? createDefaultSquadronSave(),
+      deleteCheckpointRunId: 'r1',
+      outcome: 'victory',
+    });
+    const after = await readRaw();
+    expect(after.keys).toEqual([SQUADRON_SAVE_KEY]);
+    expect(after.records[SQUADRON_SAVE_KEY]).toMatchObject({ salvage: 120, settledRunIds: ['r1'] });
+  });
+
+  it('migrates raw legacy records and discards checkpoints of settled or corrupt runs', async () => {
+    await writeRaw(SQUADRON_SAVE_KEY, { schemaVersion: 1, salvage: 77, settledRunIds: ['old'] });
+    await writeRaw(RUN_CHECKPOINT_KEY, checkpoint('old', 1, rewards(5)));
+
+    const storage = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
+    expect(await storage.loadSquadron()).toMatchObject({ salvage: 77, settledRunIds: ['old'], squadronXp: 0 });
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
+    expect((await readRaw()).keys).toEqual([SQUADRON_SAVE_KEY]);
+
+    storage.close();
+    await writeRaw(SQUADRON_SAVE_KEY, 'corrupt');
+    const again = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
+    expect(await again.loadSquadron()).toBeNull();
+    expect(await again.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
+  });
+
+  it('prevents two tabs from resuming the same checkpoint and releases the lease afterwards', async () => {
+    const tabA = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
+    await commitCheckpoint(tabA, 'r1', 1, rewards(100));
+    const tabB = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
+    const conflicts: string[] = [];
+    tabB.onTabLockConflict = (runId) => conflicts.push(runId);
+
+    expect((await tabA.consumeCheckpointForResume('r1'))?.runId).toBe('r1');
+    expect(await tabB.consumeCheckpointForResume('r1')).toBeNull();
+    expect(tabB.lastResumeRejection).toBe('tab_lock');
+    expect(conflicts).toEqual(['r1']);
+    // The holding tab can re-enter its own run; the challenger can still read it as stale-free.
+    expect((await tabA.consumeCheckpointForResume('r1'))?.runId).toBe('r1');
+    expect(await tabB.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).not.toBeNull();
+
+    // Settling releases the lease, so another tab may claim the next run.
+    await tabA.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r1',
+      rewards: rewards(100),
+      squadron: (await tabA.loadSquadron()) ?? createDefaultSquadronSave(),
+      deleteCheckpointRunId: 'r1',
+      outcome: 'abort',
+    });
+    await commitCheckpoint(tabB, 'r2', 1, rewards(10));
+    expect((await tabB.consumeCheckpointForResume('r2'))?.runId).toBe('r2');
+
+    // Closing a tab releases its lease as well.
+    tabB.close();
+    const tabC = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
+    expect((await tabC.consumeCheckpointForResume('r2'))?.runId).toBe('r2');
+  });
+
+  it('lets exactly one of two simultaneously resuming tabs win the lease', async () => {
+    const tabA = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
+    await commitCheckpoint(tabA, 'r1', 1, rewards(100));
+    const tabB = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
+
+    const [a, b] = await Promise.all([tabA.consumeCheckpointForResume('r1'), tabB.consumeCheckpointForResume('r1')]);
+    expect([a, b].filter((cp) => cp !== null)).toHaveLength(1);
+    expect([tabA, tabB].map((t) => t.lastResumeRejection).sort()).toEqual(['none', 'tab_lock']);
+  });
+
+  it('closes cleanly and resolves only after the transaction completes', async () => {
+    const storage = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
+    await storage.saveSquadron(createDefaultSquadronSave());
+    const dump = await readRaw();
+    expect(dump.keys).toEqual([SQUADRON_SAVE_KEY]);
+    storage.close();
+    storage.close(); // idempotent
+    await expect(storage.loadSquadron()).rejects.toThrow();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Factory & memory fallback                                           */
+/* ------------------------------------------------------------------ */
+
+describe('createStorageAdapter', () => {
+  it('prefers IndexedDB and falls back to memory with a durability warning when unavailable', async () => {
+    const durable = track(await createStorageAdapter({ arbitrationMs: 5 }));
+    expect(durable.isDurable).toBe(true);
+    expect(durable.durabilityWarning).toBeNull();
+
+    vi.stubGlobal('indexedDB', undefined);
+    try {
+      const fallback = track(await createStorageAdapter());
+      expect(fallback).toBeInstanceOf(MemoryStorageAdapter);
+      expect(fallback.isDurable).toBe(false);
+      expect(fallback.durabilityWarning).toBe(MEMORY_DURABILITY_WARNING);
+      await commitCheckpoint(fallback, 'r1', 1, rewards(100));
+      expect(await fallback.loadSquadron()).toMatchObject({ salvage: 100 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const memory = new MemoryStorageAdapter();
+    expect(memory.isDurable).toBe(false);
+    expect(memory.durabilityWarning).not.toBeNull();
+    expect(memory.durabilityWarning).toContain('private browsing');
+  });
+});
