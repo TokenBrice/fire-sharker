@@ -326,7 +326,7 @@ describe('progression funnel', () => {
 
 describe('retrofit draft copy', () => {
   it('synergy tags render as human-readable labels (never raw ids)', () => {
-    expect(synergyLabel('wpn_flame')).toBe('Shark Fire Tapered Plumes');
+    expect(synergyLabel('wpn_flame')).toBe('Shark Fire');
     expect(synergyLabel('has_secondary' as never)).toBe('Secondary Weapon');
     for (const def of Object.values(RETROFITS)) {
       for (const tag of def.requires) expect(synergyLabel(tag)).not.toMatch(/^(wpn|evol|chassis|has)_/);
