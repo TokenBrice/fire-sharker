@@ -126,6 +126,9 @@ export class AudioEngine {
   /** Create the context + graph and load the worklet. Idempotent. */
   init(): Promise<void> {
     if (this.initPromise) return this.initPromise;
+    if (!this.options.createContext && typeof AudioContext === 'undefined') {
+      return Promise.resolve();
+    }
     // Create the context synchronously so a gesture handler can `resume()` it immediately.
     const ctx = this.options.createContext
       ? this.options.createContext()

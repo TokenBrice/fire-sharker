@@ -79,5 +79,46 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     await page.screenshot({ path: 'test-results/v01a-solo-combat.png' });
     const scaleAttr = await page.getByTestId('playfield-mount').getAttribute('data-scale');
     expect(Number(scaleAttr)).toBeGreaterThanOrEqual(2);
+
+    // Peak-boss chaos capture: jump into Boss Colossus Phase 1 with live turrets & magenta curtains!
+    const bossStats = await page.evaluate(() => {
+      const dbg = window.__fireSharkerDebug!;
+      dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 2, seed: 20260303 });
+      const world = dbg.getWorldState()!;
+      // Fast-forward timeline directly into the boss segment so Colossus enters & fires curtains.
+      world.timeline.segmentIndex = 7;
+      world.timeline.segmentTick = 0;
+      world.timeline.segmentKind = 'boss';
+      world.timeline.isBossSegment = true;
+      return { started: true };
+    });
+    expect(bossStats.started).toBe(true);
+
+    // Let Colossus finish entry (120t) + fire curtains & turret bursts (~300t real steps -> ~5s, or step cleanly).
+    await page.waitForFunction(
+      () => {
+        const w = window.__fireSharkerDebug?.getWorldState();
+        if (!w || !w.boss.active) return false;
+        const liveBullets = w.pools.enemyBullets.filter((b) => b.active).length;
+        return w.boss.entryRemainingTicks === 0 && liveBullets >= 5;
+      },
+      undefined,
+      { timeout: 15_000 },
+    );
+
+    const bossSnapshot = await page.evaluate(() => {
+      const dbg = window.__fireSharkerDebug!;
+      const snap = dbg.getSnapshot();
+      const w = dbg.getWorldState()!;
+      return {
+        bossActive: snap.boss.active,
+        aliveHardpoints: snap.boss.aliveHardpoints,
+        liveBullets: w.pools.enemyBullets.filter((b) => b.active).length,
+      };
+    });
+    expect(bossSnapshot.bossActive).toBe(true);
+    expect(bossSnapshot.aliveHardpoints).toBe(4);
+    expect(bossSnapshot.liveBullets).toBeGreaterThanOrEqual(5);
+    await page.screenshot({ path: 'test-results/v01a-peak-boss.png' });
   });
 });

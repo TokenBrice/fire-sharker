@@ -65,6 +65,7 @@ import { ReplayRecorder, decodeReplayJson, encodeReplayJson, verifyReplay } from
 import { FixedLoop } from '@platform/loop';
 import { InputPoller } from '@platform/inputPoller';
 import {
+  EMPTY_REWARDS,
   createDefaultSquadronSave,
   createStorageAdapter,
   type StorageAdapter,
@@ -214,10 +215,12 @@ export class GameController implements GameActions {
   private latencyMarkerEnabled = false;
   private urlStartWeaponLevel: 1 | 2 | 3 | 4 = 1;
   private lastSeenInputMs = 0;
+  private pendingInputEventMs = -1;
   private lastInputToStepMs = 0;
   private markerFlashTicks = 0;
   private readonly latencySamples: number[] = [];
   private pendingInputFrame = false;
+  private runStartUnlockedBlueprints: readonly BlueprintId[] = [];
   private bossWarningTicks = 0;
   private alertBanner: string | null = null;
   private fpsFrames = 0;
@@ -284,16 +287,25 @@ export class GameController implements GameActions {
     this.inputPoller.setKeyBindings(this.save.settings.keyBindings);
     this.inputPoller.setDeadzone(this.save.settings.stickDeadzone);
     this.loop = new FixedLoop({
+      onFrame: () => this.inputPoller.update(),
       onStep: () => this.onStep(),
       onRender: (alpha) => this.onRender(alpha),
       onBlurResetInputs: () => {
         this.inputPoller.clearHeldUntilRelease();
         if (this.screen === 'combat' && this.world?.phase === 'Playing' && !this.paused) {
           this.paused = true;
+          this.syncInputCapture();
           this.pushSnapshot();
         }
       },
     });
+  }
+
+  private syncInputCapture(): void {
+    const inActivePlay = this.screen === 'combat' && this.world?.phase === 'Playing' && !this.paused;
+    this.inputPoller.setCombatCaptureEnabled(inActivePlay);
+    const mode = this.world?.mode ?? (this.save.coopModeEnabled ? 'coop' : 'solo');
+    this.inputPoller.setMode(mode);
   }
 
   /* ------------------------------------------------------------------ */
@@ -343,6 +355,7 @@ export class GameController implements GameActions {
     this.disposers.push(detachUnlock, detachAudioLifecycle);
 
     this.inputPoller.attach(window);
+    this.syncInputCapture();
     this.coopInputStatus = this.inputPoller.validateCoopInputs();
     const onKeydown = (event: KeyboardEvent): void => {
       if (event.code === 'F3') {
@@ -412,23 +425,19 @@ export class GameController implements GameActions {
 
   private onStep(): void {
     const world = this.world;
-    this.inputPoller.update();
     if (this.bossWarningTicks > 0) this.bossWarningTicks -= 1;
     if (this.markerFlashTicks > 0) this.markerFlashTicks -= 1;
     if (this.bossWarningTicks === 0) this.alertBanner = null;
 
+    if (world === null || world.phase !== 'Playing' || this.paused) return;
+
     const lastInputMs = this.inputPoller.getLastInputEventMs();
     if (lastInputMs > this.lastSeenInputMs) {
       this.lastSeenInputMs = lastInputMs;
-      const deltaMs = performance.now() - lastInputMs;
-      this.lastInputToStepMs = deltaMs;
-      this.latencySamples.push(deltaMs);
-      if (this.latencySamples.length > LATENCY_SAMPLE_MAX) this.latencySamples.shift();
+      this.pendingInputEventMs = lastInputMs;
       this.pendingInputFrame = true;
       this.markerFlashTicks = 6;
     }
-
-    if (world === null || world.phase !== 'Playing' || this.paused) return;
 
     const p1Mask = this.inputPoller.consumeTickInput(0);
     const p2Mask = world.mode === 'coop' ? this.inputPoller.consumeTickInput(1) : 0;
@@ -439,10 +448,11 @@ export class GameController implements GameActions {
     this.recorder?.recordTick(p1Mask, p2Mask);
     this.inputLog.push(p1Mask, p2Mask);
     stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, {
-      alreadyUnlockedBlueprints: this.save.unlockedBlueprints,
+      alreadyUnlockedBlueprints: this.runStartUnlockedBlueprints,
       maxSectorIndex: this.currentMaxSectorIndex,
     });
-    if (world.tick % CHECKPOINT_TICK_INTERVAL === 0) {
+    // Record 300t checkpoint AFTER RetrofitOffer resolves so order matches verifyReplay().
+    if (world.tick % CHECKPOINT_TICK_INTERVAL === 0 && world.phase !== 'RetrofitOffer') {
       this.recorder?.recordCheckpoint(world.tick, computeStateHash(world));
     }
 
@@ -470,6 +480,10 @@ export class GameController implements GameActions {
     this.lastBossActive = world.boss.active;
     this.lastRetrofitActive = world.retrofitOffer.active;
 
+    if (phaseChanged) {
+      this.syncInputCapture();
+    }
+
     if (phaseChanged || bossChanged || retrofitChanged || world.tick % HUD_PUSH_TICK_INTERVAL === 0) {
       this.pushSnapshot();
     }
@@ -484,6 +498,13 @@ export class GameController implements GameActions {
     if (world !== null && this.renderer !== null) {
       this.renderer.render({ world, alpha, inputFrame: this.pendingInputFrame });
       this.pendingInputFrame = false;
+    }
+    if (this.pendingInputEventMs >= 0) {
+      const deltaMs = Math.max(0, performance.now() - this.pendingInputEventMs);
+      this.pendingInputEventMs = -1;
+      this.lastInputToStepMs = deltaMs;
+      this.latencySamples.push(deltaMs);
+      if (this.latencySamples.length > LATENCY_SAMPLE_MAX) this.latencySamples.shift();
     }
     if (this.showF3Overlay) {
       const stats = this.renderer?.getLastCoverageStats() ?? EMPTY_COVERAGE;
@@ -546,7 +567,7 @@ export class GameController implements GameActions {
         startWeaponLevel: launch.startWeaponLevel,
         initialAutofire,
         initialRerolls: INITIAL_REROLLS,
-        alreadyUnlockedBlueprints: this.save.unlockedBlueprints,
+        alreadyUnlockedBlueprints: [...this.runStartUnlockedBlueprints],
         loadouts,
       },
     };
@@ -573,6 +594,7 @@ export class GameController implements GameActions {
     this.lastSectorIndex = 0;
     this.currentSeed = launch.seed;
     this.currentMaxSectorIndex = launch.maxSectorIndex;
+    this.runStartUnlockedBlueprints = [...this.save.unlockedBlueprints];
     this.runId = freshRunId(launch.seed);
     this.lastLaunch = launch;
 
@@ -581,7 +603,8 @@ export class GameController implements GameActions {
     this.recorder = new ReplayRecorder(header);
     this.renderer?.resetVfx(launch.seed);
     this.screen = 'combat';
-    this.inputPoller.validateCoopInputs();
+    this.syncInputCapture();
+    this.coopInputStatus = this.inputPoller.validateCoopInputs();
     this.inputPoller.clearHeldUntilRelease();
     this.playScreenMusic();
     this.pushSnapshot();
@@ -593,23 +616,33 @@ export class GameController implements GameActions {
     if (this.settlePromise !== null) return this.settlePromise;
     this.settling = true;
     this.loop.setPaused(true);
+    this.syncInputCapture();
 
     const finalStateHash = computeStateHash(world);
     this.lastReplay = this.recorder?.finalize(finalStateHash) ?? null;
     this.recorder = null;
-    const rewards = toBankedRewards(world.economy.bankedRewards);
-    const sector1Ticks = world.timeline.sectorIndex === 0 ? world.tick : null;
-    const paid = applyDebriefPayout(this.save, rewards, {
+    const rewards = outcome === 'abort' ? EMPTY_REWARDS : toBankedRewards(world.economy.bankedRewards);
+    const sector1Ticks = outcome === 'victory' && world.timeline.sectorIndex === 0 ? world.tick : null;
+    const statsUpdate = {
       mode: world.mode,
       score: world.economy.score,
       sector1Ticks,
       fullDismantled: world.boss.fullDismantled,
-    });
+    };
     const runId = this.runId;
-    const squadron: SquadronSaveV1 = {
-      ...paid,
-      updatedAtIso: new Date().toISOString(),
-      settledRunIds: paid.settledRunIds.includes(runId) ? paid.settledRunIds : [...paid.settledRunIds, runId],
+    const nowIso = new Date().toISOString();
+    // Apply only run statistics onto the pre-settlement save; `commitSortieSettlement`
+    // performs the single atomic reward credit so rewards are never double-counted.
+    const statsOnlyBase: SquadronSaveV1 = {
+      ...applyDebriefPayout(this.save, EMPTY_REWARDS, statsUpdate),
+      updatedAtIso: nowIso,
+    };
+    const memoryFallbackSave: SquadronSaveV1 = {
+      ...applyDebriefPayout(this.save, rewards, statsUpdate),
+      updatedAtIso: nowIso,
+      settledRunIds: this.save.settledRunIds.includes(runId)
+        ? this.save.settledRunIds
+        : [...this.save.settledRunIds, runId],
     };
     const debrief: DebriefSummarySnapshot = {
       outcome,
@@ -628,12 +661,12 @@ export class GameController implements GameActions {
 
     const commit =
       this.storage === null
-        ? Promise.resolve(squadron)
+        ? Promise.resolve(memoryFallbackSave)
         : this.storage.commitSortieSettlement({
             kind: 'settlement',
             runId,
             rewards,
-            squadron,
+            squadron: statsOnlyBase,
             deleteCheckpointRunId: runId,
             outcome,
           });
@@ -642,7 +675,7 @@ export class GameController implements GameActions {
         this.save = next;
       })
       .catch(() => {
-        this.save = squadron;
+        this.save = memoryFallbackSave;
       })
       .then(() => {
         if (this.runId === runId && this.screen === 'combat') {
@@ -696,6 +729,7 @@ export class GameController implements GameActions {
     this.loop.setPaused(false);
     this.inputPoller.clearHeldUntilRelease();
     this.screen = screen;
+    this.syncInputCapture();
     this.playScreenMusic();
     this.pushSnapshot();
   }
@@ -766,7 +800,8 @@ export class GameController implements GameActions {
         this.lastRetrofitActive = world.retrofitOffer.active;
         this.lastSectorIndex = world.timeline.sectorIndex;
         this.currentSeed = cp.seed;
-        this.currentMaxSectorIndex = CONTENT_REGISTRY.sectorOrder.length - 1;
+        this.currentMaxSectorIndex = Math.max(0, world.timeline.sectorIndex);
+        this.runStartUnlockedBlueprints = [...this.save.unlockedBlueprints];
         this.runId = cp.runId;
         this.lastLaunch = null;
         this.world = world;
@@ -780,12 +815,13 @@ export class GameController implements GameActions {
           startWeaponLevel: at(world.players, 0).weaponLevel,
           initialAutofire: [this.save.settings.defaultAutofire, this.save.settings.defaultAutofire],
           initialRerolls: INITIAL_REROLLS,
-          alreadyUnlockedBlueprints: this.save.unlockedBlueprints,
+          alreadyUnlockedBlueprints: [...this.runStartUnlockedBlueprints],
           loadouts: [at(world.players, 0).loadout, world.mode === 'coop' ? at(world.players, 1).loadout : null],
         });
         this.renderer?.resetVfx(cp.seed);
         this.screen = 'combat';
-        this.inputPoller.validateCoopInputs();
+        this.syncInputCapture();
+        this.coopInputStatus = this.inputPoller.validateCoopInputs();
         this.inputPoller.clearHeldUntilRelease();
         this.playScreenMusic();
         this.pushSnapshot();
@@ -817,7 +853,8 @@ export class GameController implements GameActions {
     if (this.screen !== 'combat' || this.world === null || this.world.phase !== 'Playing') return;
     this.paused = paused;
     this.loop.setPaused(paused);
-    if (!paused) this.inputPoller.clearHeldUntilRelease();
+    this.inputPoller.clearHeldUntilRelease();
+    this.syncInputCapture();
     this.pushSnapshot();
   }
 
@@ -851,7 +888,16 @@ export class GameController implements GameActions {
     this.retrofitCommands.push(cmd);
     this.audio.playUi('ui_confirm');
     this.lastRetrofitActive = world.retrofitOffer.active;
-    this.lastPhase = world.phase;
+    const nextPhase = (world as WorldState).phase;
+    this.lastPhase = nextPhase;
+    if (nextPhase === 'Playing') {
+      if (world.tick > 0 && world.tick % CHECKPOINT_TICK_INTERVAL === 0) {
+        this.recorder?.recordCheckpoint(world.tick, computeStateHash(world));
+      }
+      this.inputPoller.clearHeldUntilRelease();
+      this.loop.setPaused(this.paused);
+      this.syncInputCapture();
+    }
     this.pushSnapshot();
   }
 
@@ -884,8 +930,10 @@ export class GameController implements GameActions {
   }
 
   setCoopMode(enabled: boolean): void {
-    this.coopInputStatus = this.inputPoller.validateCoopInputs();
     this.updateSave({ ...this.save, coopModeEnabled: enabled });
+    this.syncInputCapture();
+    this.coopInputStatus = this.inputPoller.validateCoopInputs();
+    this.pushSnapshot();
   }
 
   swapCoopInputSources(): void {
