@@ -1,0 +1,289 @@
+/**
+ * v0.1a-G1 Determinism Gate + v0.1a-G2 Sector 1 Timing Gate.
+ *
+ * The Sector 1 bots (see `tests/sim/bots/sector1Bots.ts`) are the input source: they are
+ * pure functions of `WorldState`, so every run below replays the exact same input stream.
+ */
+import { CONTENT_REGISTRY } from '@content/registry';
+import type { RetrofitCommand } from '@content/saveTypes';
+import {
+  decodeReplayBinary,
+  decodeReplayJson,
+  encodeReplayBinary,
+  encodeReplayJson,
+  verifyReplay,
+  type ReplayFileV1,
+} from '@sim/replay';
+import { stepWorld } from '@sim/step';
+import { cloneWorldState, computeStateHash, restoreWorldState, type WorldState } from '@sim/state/world';
+import { openRetrofitOffer } from '@sim/systems/progression';
+import { describe, expect, it } from 'vitest';
+import {
+  GOLDEN_REPLAY_SEED,
+  Sector1BotDriver,
+  sector1BotInput,
+  sector1ReplayRetrofitFn,
+  sector1ReplayStepFn,
+  sector1ReplayWorldFn,
+  createSector1World,
+  generateGoldenReplayJson,
+  resolveRetrofitOfferPickZero,
+  runBaselineBot,
+  runMasteredBot,
+  SECTOR1_ONLY_STEP_OPTS,
+  type Sector1BotResult,
+  type Sector1BotStyle,
+} from './bots/sector1Bots';
+
+const SEED = 7;
+const CHECKPOINT_INTERVAL = 300;
+const CLONE_SNAPSHOT_TICK = 600;
+const CLONE_RESUME_TICK = 1_200;
+const BASELINE_CLEAR_MIN_TICKS = 9_000;
+const BASELINE_CLEAR_MAX_TICKS = 11_700;
+const MASTERED_CLEAR_MAX_TICKS = 6_300;
+const BASELINE_MIN_SALVAGE = 260;
+const TIMING_GATE_SEEDS = [GOLDEN_REPLAY_SEED, 1, 777] as const;
+
+/** Steps `world` with a bot policy until `toTick`, resolving Retrofit offers with pick 0. */
+function runBotUntil(style: Sector1BotStyle, world: WorldState, toTick: number, commands: RetrofitCommand[] = []): void {
+  while (world.phase === 'Playing' || world.phase === 'RetrofitOffer') {
+    const cmd = resolveRetrofitOfferPickZero(world);
+    if (cmd !== null) {
+      commands.push(cmd);
+      continue;
+    }
+    if (world.tick >= toTick || world.phase !== 'Playing') return;
+    stepWorld(world, sector1BotInput(style, world), 0, CONTENT_REGISTRY, SECTOR1_ONLY_STEP_OPTS);
+  }
+}
+
+/** Nobody is flying the ship: a deterministic garbage stream on both sticks. */
+function runChaosUntil(world: WorldState, toTick: number): void {
+  while (world.phase === 'Playing' && world.tick < toTick) {
+    const t = world.tick;
+    const p1 = (t * 7919 + 13) & 0x03ff;
+    const p2 = (t * 3_517 + 101) & 0x03ff;
+    stepWorld(world, p1, p2, CONTENT_REGISTRY, SECTOR1_ONLY_STEP_OPTS);
+  }
+}
+
+function checkpointTicks(replay: ReplayFileV1): number[] {
+  return replay.checkpointHashes.map((cp) => cp.tick);
+}
+
+function expectRegularCheckpoints(result: Sector1BotResult): void {
+  const expected: number[] = [];
+  for (let tick = 0; tick <= result.clearTicks; tick += CHECKPOINT_INTERVAL) expected.push(tick);
+  expect(checkpointTicks(result.replay)).toEqual(expected);
+  expect(result.replay.inputs).toHaveLength(2 * result.clearTicks);
+  expect(result.replay.finalStateHash).toBe(result.stateHash);
+  expect(result.stateHash).toBe(computeStateHash(result.world));
+}
+
+describe('v0.1a-G1 determinism gate', () => {
+  it('produces bit-identical checkpoint hashes and finalStateHash across independent runs of the same seed', () => {
+    for (const [style, run] of [
+      ['baseline', runBaselineBot],
+      ['mastered', runMasteredBot],
+    ] as const) {
+      const first = run(SEED);
+      const second = run(SEED);
+      expect(first.world).not.toBe(second.world);
+      expectRegularCheckpoints(first);
+      expectRegularCheckpoints(second);
+      expect(first.replay.inputs).toEqual(second.replay.inputs);
+      expect(first.replay.checkpointHashes).toEqual(second.replay.checkpointHashes);
+      expect(first.replay.retrofitCommands).toEqual(second.replay.retrofitCommands);
+      expect(first.stateHash).toBe(second.stateHash);
+      expect(first.replay.finalStateHash).toBe(second.replay.finalStateHash);
+      expect(computeStateHash(cloneWorldState(first.world))).toBe(first.stateHash);
+      expect(style).toBeDefined();
+    }
+  });
+
+  it('JSON and FSHK binary codecs round-trip and verify against a fresh re-simulation', () => {
+    for (const run of [runBaselineBot, runMasteredBot]) {
+      const { replay } = run(SEED);
+      expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn).ok).toBe(true);
+
+      const json = decodeReplayJson(encodeReplayJson(replay));
+      expect(json).toEqual(replay);
+      expect(verifyReplay(json, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn)).toMatchObject({ ok: true, mismatchTick: -1 });
+
+      const bytes = encodeReplayBinary(replay);
+      expect(Array.from(bytes.subarray(0, 4))).toEqual([0x46, 0x53, 0x48, 0x4b]);
+      const binary = decodeReplayBinary(bytes);
+      expect(binary).toEqual(replay);
+      expect(verifyReplay(binary, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn).ok).toBe(true);
+
+      // A single flipped checkpoint hash must be caught at exactly that tick.
+      const tampered: ReplayFileV1 = {
+        ...binary,
+        checkpointHashes: binary.checkpointHashes.map((cp, i) => (i === 2 ? { ...cp, hash: cp.hash ^ 1 } : cp)),
+      };
+      const verdict = verifyReplay(tampered, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn);
+      expect(verdict.ok).toBe(false);
+      expect(verdict.mismatchTick).toBe(2 * CHECKPOINT_INTERVAL);
+
+      // Trailing bytes are rejected by the hand-rolled container.
+      const padded = new Uint8Array(bytes.length + 1);
+      padded.set(bytes);
+      expect(() => decodeReplayBinary(padded)).toThrow(/trailing bytes/);
+    }
+  });
+
+  it('survives a mid-run clone / mutate / restore / continue with hash parity', () => {
+    const driver = new Sector1BotDriver('mastered', SEED);
+    runBotUntil('mastered', driver.world, CLONE_SNAPSHOT_TICK);
+    const snapshot = cloneWorldState(driver.world);
+    expect(computeStateHash(snapshot)).toBe(computeStateHash(driver.world));
+    expect(snapshot).not.toBe(driver.world);
+
+    // Original keeps flying 600 -> 1200.
+    runBotUntil('mastered', driver.world, CLONE_RESUME_TICK);
+    const expected = computeStateHash(driver.world);
+    expect(driver.world.tick).toBe(CLONE_RESUME_TICK);
+
+    // A second clone of the same snapshot continues to the identical state.
+    const twin = cloneWorldState(snapshot);
+    runBotUntil('mastered', twin, CLONE_RESUME_TICK);
+    expect(computeStateHash(twin)).toBe(expected);
+
+    // A third copy is scrambled (RNG streams, uid counter, pilot, economy) and flown with
+    // different inputs, so it must diverge far from the original.
+    const mutated = cloneWorldState(snapshot);
+    mutated.simRng.state = (mutated.simRng.state ^ 0x9e37_79b9) >>> 0;
+    mutated.lootRng.state = (mutated.lootRng.state + 7919) >>> 0;
+    mutated.nextUid += 10_000;
+    mutated.players[0].x = 4_096;
+    mutated.players[0].capacitorGauge = 123_456;
+    mutated.economy.score = 987_654;
+    mutated.economy.medalChainBps = 5_000;
+    runChaosUntil(mutated, CLONE_RESUME_TICK);
+    expect(computeStateHash(mutated)).not.toBe(expected);
+
+    // Restore the snapshot into the scrambled world (pools keep identity) and continue 600 -> 1200.
+    restoreWorldState(mutated, snapshot);
+    expect(computeStateHash(mutated)).toBe(computeStateHash(snapshot));
+    runBotUntil('mastered', mutated, CLONE_RESUME_TICK);
+    expect(computeStateHash(mutated)).toBe(expected);
+  });
+
+  it('derives elastic variants and the Retrofit 1-of-3 pool from hash32(seed), never from simRng', () => {
+    const plain = createSector1World(SEED);
+    const scrambled = createSector1World(SEED);
+    scrambled.simRng.state = (scrambled.simRng.state ^ 0xdead_beef) >>> 0;
+    scrambled.lootRng.state = (scrambled.lootRng.state ^ 0x1234_5678) >>> 0;
+    expect(scrambled.simRng).not.toEqual(plain.simRng);
+
+    // Elastic Transit: every sub-wave of the first transit must roll the same variant.
+    const seen = (world: WorldState): number[] => {
+      const variants: number[] = [];
+      let last = -1;
+      while (world.timeline.segmentIndex <= 1 && (world.phase === 'Playing' || world.phase === 'RetrofitOffer')) {
+        const t = world.timeline;
+        if (t.segmentIndex === 1 && t.elasticSubWaveIndex !== last) {
+          last = t.elasticSubWaveIndex;
+          variants.push(t.elasticVariantIndex);
+        }
+        if (resolveRetrofitOfferPickZero(world) !== null) continue;
+        if (world.phase !== 'Playing') break;
+        stepWorld(world, sector1BotInput('mastered', world), 0, CONTENT_REGISTRY, SECTOR1_ONLY_STEP_OPTS);
+      }
+      return variants;
+    };
+    const plainVariants = seen(plain);
+    const scrambledVariants = seen(scrambled);
+    expect(plainVariants.length).toBeGreaterThanOrEqual(3);
+    expect(scrambledVariants).toEqual(plainVariants);
+    expect(scrambled.simRng).not.toEqual(plain.simRng);
+    expect(scrambled.lootRng).not.toEqual(plain.lootRng);
+
+    // Retrofit offer: the 1-of-3 pools (initial offer and the next pick index) are identical.
+    const offerA = createSector1World(SEED);
+    const offerB = createSector1World(SEED);
+    offerB.simRng.state = 1;
+    offerB.lootRng.state = 0xffff_ffff;
+    expect(openRetrofitOffer(offerA, CONTENT_REGISTRY)).toBe(true);
+    expect(openRetrofitOffer(offerB, CONTENT_REGISTRY)).toBe(true);
+    expect(offerA.retrofitOffer.options[0]).toHaveLength(3);
+    expect(offerB.retrofitOffer.options[0]).toEqual(offerA.retrofitOffer.options[0]);
+    expect(resolveRetrofitOfferPickZero(offerA)?.action).toBe('pick_0');
+    expect(resolveRetrofitOfferPickZero(offerB)?.action).toBe('pick_0');
+    expect(openRetrofitOffer(offerA, CONTENT_REGISTRY)).toBe(true);
+    expect(openRetrofitOffer(offerB, CONTENT_REGISTRY)).toBe(true);
+    expect(offerA.retrofitOffer.pickIndex).toBe(2);
+    expect(offerB.retrofitOffer.options[0]).toEqual(offerA.retrofitOffer.options[0]);
+  });
+
+  it('exports a compact golden replay JSON that re-verifies to the Node finalStateHash', () => {
+    const json = generateGoldenReplayJson();
+    expect(generateGoldenReplayJson()).toBe(json);
+    expect(json.length).toBeLessThan(80_000);
+    const replay = decodeReplayJson(json);
+    expect(replay.runSeed).toBe(GOLDEN_REPLAY_SEED);
+    expect(replay.mode).toBe('solo');
+    expect(replay.sectorStart).toBe('sec_1_emerald_foothills');
+    expect(replay.finalSectorIndex).toBe(0);
+    expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn)).toMatchObject({ ok: true, mismatchTick: -1 });
+    expect(replay.finalStateHash).toBe(runMasteredBot(GOLDEN_REPLAY_SEED).stateHash);
+    expect(verifyReplay(decodeReplayBinary(encodeReplayBinary(replay)), sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn).ok).toBe(true);
+  });
+});
+
+describe('v0.1a-G2 Sector 1 timing gate', () => {
+  it('baseline bot clears in 9_000..11_700 ticks (2:30-3:15) with >= 260 Salvage and the Colossus blueprint', () => {
+    for (const seed of TIMING_GATE_SEEDS) {
+      const result = runBaselineBot(seed);
+      const { world } = result;
+      expect(world.phase, `seed ${seed}`).toBe('Victory');
+      expect(world.boss.defeated, `seed ${seed}`).toBe(true);
+      expect(world.boss.timedOut, `seed ${seed}`).toBe(false);
+      expect(result.stageTicks, `seed ${seed}`).toBeGreaterThan(0);
+      expect(result.bossTicks, `seed ${seed}`).toBe(result.clearTicks - result.stageTicks);
+      expect(result.clearTicks, `seed ${seed}`).toBeGreaterThanOrEqual(BASELINE_CLEAR_MIN_TICKS);
+      expect(result.clearTicks, `seed ${seed}`).toBeLessThanOrEqual(BASELINE_CLEAR_MAX_TICKS);
+      expect(world.economy.bankedRewards.salvage, `seed ${seed}`).toBeGreaterThanOrEqual(BASELINE_MIN_SALVAGE);
+      expect(world.economy.bankedRewards.newBlueprints, `seed ${seed}`).toContain('bp_mod_shield_graze_siphon');
+      expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']);
+      expect(world.players[0].stats.deaths, `seed ${seed}`).toBe(0);
+      expect(world.players[0].weaponLevel, `seed ${seed}`).toBe(2);
+      // Retrofit pick 0 on the Zeppelin offer, recorded as exactly one replay command.
+      expect(result.replay.retrofitCommands, `seed ${seed}`).toHaveLength(1);
+      expect(result.replay.retrofitCommands[0]).toMatchObject({ pilot: 0, action: 'pick_0' });
+      expect(world.players[0].retrofits, `seed ${seed}`).toEqual([world.retrofitOffer.options[0][0]]);
+      expectRegularCheckpoints(result);
+    }
+  });
+
+  it('mastered bot clears in <= 6_300 ticks (<= 1:45) with a full dismantle, Lv 2 before the boss and one bomb', () => {
+    for (const seed of TIMING_GATE_SEEDS) {
+      const result = runMasteredBot(seed);
+      const { world } = result;
+      expect(world.phase, `seed ${seed}`).toBe('Victory');
+      expect(world.boss.defeated, `seed ${seed}`).toBe(true);
+      expect(world.boss.fullDismantled, `seed ${seed}`).toBe(true);
+      expect(world.boss.destroyedHardpoints, `seed ${seed}`).toBe(4);
+      expect(result.clearTicks, `seed ${seed}`).toBeLessThanOrEqual(MASTERED_CLEAR_MAX_TICKS);
+      expect(result.clearTicks, `seed ${seed}`).toBeLessThan(runBaselineBot(seed).clearTicks);
+      expect(world.economy.bankedRewards.newBlueprints, `seed ${seed}`).toContain('bp_mod_shield_graze_siphon');
+      expect(world.players[0].stats.bombsUsed, `seed ${seed}`).toBe(1);
+      expect(world.players[0].stats.deaths, `seed ${seed}`).toBe(0);
+      expect(world.players[0].lives, `seed ${seed}`).toBe(3);
+      expect(world.players[0].loadout.airframeId, `seed ${seed}`).toBe('chassis_balanced');
+      expect(world.players[0].loadout.maxShieldCharges, `seed ${seed}`).toBe(1);
+      expect(world.players[0].loadout.weaponMasteryBps, `seed ${seed}`).toBe(0);
+      expectRegularCheckpoints(result);
+
+      // All three Red Blimps -> Lv 2 before Boss Colossus spawns.
+      const driver = new Sector1BotDriver('mastered', seed);
+      while (!driver.world.boss.active && (driver.world.phase === 'Playing' || driver.world.phase === 'RetrofitOffer')) {
+        if (!driver.resolveOffer()) driver.step();
+      }
+      expect(driver.world.boss.active, `seed ${seed}`).toBe(true);
+      expect(driver.world.players[0].weaponLevel, `seed ${seed}`).toBe(2);
+      expect(driver.world.players[0].pProgress, `seed ${seed}`).toBe(0);
+    }
+  });
+});
