@@ -664,6 +664,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
         hit.weapon = weaponDef.id;
         hit.xFx = e.x;
         hit.yFx = e.y;
+        hit.value = e.uid;
       }
 
       if (evolution !== undefined) {
@@ -749,6 +750,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
     const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
     if (ev !== null) {
       ev.size = e.explosionSize;
+      ev.kind = e.layer;
       ev.xFx = e.x;
       ev.yFx = e.y;
     }

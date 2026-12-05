@@ -597,7 +597,12 @@ export function settleBossOutcome(
     if (!world.economy.bankedRewards.clearedBossIds.includes(bossId)) {
       world.economy.bankedRewards.clearedBossIds.push(bossId);
     }
-    pushEvent(world.events, 'boss_defeated', world.tick);
+    const bd = pushEvent(world.events, 'boss_defeated', world.tick);
+    if (bd !== null) {
+      bd.xFx = boss.x;
+      bd.yFx = boss.y;
+      bd.kind = boss.fullDismantled ? 'full_dismantle' : '';
+    }
     pushEvent(world.events, 'sector_cleared', world.tick);
     return;
   }

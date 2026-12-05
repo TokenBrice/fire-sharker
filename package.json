@@ -15,7 +15,7 @@
     "check:boundaries": "tsc -p tsconfig.sim.json --noEmit && node scripts/check-boundaries.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:unit": "vitest run tests/sim/mathPools.test.ts tests/platform tests/audio",
+    "test:unit": "vitest run tests/sim/math.test.ts tests/sim/statePools.test.ts tests/platform tests/audio tests/render/paletteBakery.test.ts tests/ui",
     "test:sim": "vitest run tests/sim",
     "test:determinism": "vitest run tests/sim/determinism.test.ts",
     "test:survival": "vitest run tests/sim/survivalInvariants.test.ts",
