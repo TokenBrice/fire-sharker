@@ -1,27 +1,33 @@
-// Fire Sharker v0.1 — Hangar LOADOUT tab: airframe, primary/secondary hardpoints with
-// evolutions, and the 4 module slots (Z / A cycles a slot through owned modules).
-import type { AirframeId, EvolutionId, WeaponId } from '@content/types';
-import { AIRFRAMES } from '@content/airframes';
-import { EVOLUTIONS } from '@content/weapons';
+// Fire Sharker v0.2 — Hangar LOADOUT tab: airframe bays (with real unlock paths), Primary / Secondary
+// hardpoints + their Evolution branches, and the 4 module slots (each opens its MODULES section — no more
+// blind cycling). Every stop feeds the live Inspector through its `HangarSubject`.
+import type { EvolutionId, ModuleSlot, WeaponId } from '@content/types';
 import { SLICE_UNLOCK_SECONDARY } from '@content/modules';
 import { STRINGS_EN } from '@content/strings.en';
-import { Badge, NavButton, cx } from '../kit';
-import { MODULE_SLOT_LABEL, MODULE_SLOT_ORDER, MODULE_TIER_SHORT, WEAPON_HUE, WEAPON_ORDER, WEAPON_SHORT, formatSeconds } from '../format';
-import { equipEvolutionPatch, nextModuleOption, ownedModuleOptions, primaryWeaponPatch, secondaryWeaponPatch } from './hangarModel';
-import { createAllocator, useReportCount, type HangarPanelProps } from './panelNav';
+import { Badge, Icon, NavButton, cx } from '../kit';
+import { MODULE_SLOT_LABEL, MODULE_SLOT_ORDER, MODULE_TIER_SHORT, WEAPON_HUE, WEAPON_ORDER, WEAPON_SHORT, formatCount } from '../format';
+import { ShipSchematic } from '../viz/ShipSchematic';
+import {
+  AIRFRAME_ORDER,
+  airframeUnlockInfo,
+  equipEvolutionPatch,
+  ownedModuleOptions,
+  primaryWeaponPatch,
+  secondaryWeaponPatch,
+} from './hangarModel';
+import { StateRibbon, createAllocator, useReportCount, type HangarPanelProps } from './panelNav';
 
-const AIRFRAME_ORDER: readonly AirframeId[] = ['chassis_balanced', 'chassis_interceptor', 'chassis_gunship', 'chassis_phantom'];
 const EVOS_BY_WEAPON: Readonly<Record<WeaponId, readonly EvolutionId[]>> = {
   wpn_spread: ['evol_spread_flak', 'evol_spread_buckshot'],
   wpn_flame: ['evol_flame_backdraft', 'evol_flame_napalm'],
   wpn_beam: ['evol_beam_pierce', 'evol_beam_arc'],
 };
 
-const speedPx = (fx: number): string => (fx / 256).toFixed(2);
+const TIER_TONE = { standard: 'cyan', military: 'amber', prototype: 'crimson' } as const;
 
-export function LoadoutPanel({ save, pilot, loadout, actions, nav, goToTab }: HangarPanelProps) {
+export function LoadoutPanel({ save, pilot, loadout, actions, nav, browseSlot }: HangarPanelProps) {
   const alloc = createAllocator(nav);
-  const slot = pilot === 0 ? 'p1' : 'p2';
+  const tag = pilot === 0 ? '1P' : '2P';
   const secondaryUnlocked = save.secondaryHardpointUnlocked || SLICE_UNLOCK_SECONDARY;
   const patch = (p: Parameters<typeof actions.updatePilotLoadout>[1]): void => {
     if (Object.keys(p).length === 0) return;
@@ -33,32 +39,32 @@ export function LoadoutPanel({ save, pilot, loadout, actions, nav, goToTab }: Ha
     const evos = weaponId === null ? [] : (EVOS_BY_WEAPON[weaponId] ?? []);
     const off = weaponId === null;
     return (
-      <div className="fs-chip-row" role="group" aria-label={`${hardpoint} evolution`}>
+      <div className="fs-hangar-chiprow is-evo" role="group" aria-label={`${hardpoint} evolution`}>
         <NavButton
-          nav={alloc.next()}
+          nav={alloc.next({ kind: 'weapon', id: weaponId, hardpoint })}
           disabled={off}
-          className={cx('fs-chip', current === null && 'is-selected')}
+          className={cx('fs-hangar-chip', current === null && 'is-selected')}
           pressed={current === null}
           testId={`${hardpoint}-evolution-none`}
           onActivate={() => patch(equipEvolutionPatch(loadout, null, hardpoint))}
         >
           BASE
+          <small>NO BRANCH</small>
         </NavButton>
         {evos.map((id) => {
           const owned = save.unlockedEvolutions.includes(id);
           return (
             <NavButton
               key={id}
-              nav={alloc.next()}
+              nav={alloc.next({ kind: 'evolution', id })}
               disabled={!owned}
-              className={cx('fs-chip', current === id && 'is-selected', !owned && 'is-locked')}
+              className={cx('fs-hangar-chip', current === id && 'is-selected', !owned && 'is-locked')}
               pressed={current === id}
               testId={`${hardpoint}-evolution-${id}`}
-              title={STRINGS_EN.evolutions[id].desc}
               onActivate={() => patch(equipEvolutionPatch(loadout, id, hardpoint))}
             >
               {STRINGS_EN.evolutions[id].name.toUpperCase()}
-              <small>{owned ? `TIER ${EVOLUTIONS[id].techTier}` : 'CRAFT IN EVOLUTIONS'}</small>
+              <small>{owned ? 'OWNED' : 'NOT CRAFTED'}</small>
             </NavButton>
           );
         })}
@@ -67,150 +73,153 @@ export function LoadoutPanel({ save, pilot, loadout, actions, nav, goToTab }: Ha
   };
 
   const view = (
-    <div className="fs-tab-panel fs-loadout" data-testid="panel-loadout">
-      <section className="fs-hangar-section" aria-labelledby="lo-airframe">
-        <h3 id="lo-airframe" className="fs-section-head">
-          <span className={cx('fs-pilot-tag', `is-${slot}`)}>{pilot === 0 ? '1P' : '2P'}</span> {STRINGS_EN.hangar.airframe}
+    <div className="fs-hangar-pane fs-hangar-loadout" data-testid="panel-loadout">
+      <section className="fs-hangar-block" aria-labelledby="lo-airframe">
+        <h3 id="lo-airframe" className="fs-hangar-blockhead">
+          <span className={cx('fs-pilot-tag', `is-p${pilot + 1}`)}>{tag}</span> AIRFRAME
+          <span className="fs-hangar-blockhint">4 CHASSIS · EVERY ONE UNLOCKABLE</span>
         </h3>
-        <div className="fs-card-row">
+        <div className="fs-hangar-afgrid">
           {AIRFRAME_ORDER.map((id) => {
-            const def = AIRFRAMES[id];
-            const unlocked = save.unlockedAirframes.includes(id);
+            const info = airframeUnlockInfo(save, id);
+            const unlocked = info.state === 'unlocked';
             const selected = loadout.airframeId === id;
             return (
               <NavButton
                 key={id}
-                nav={alloc.next()}
+                nav={alloc.next({ kind: 'airframe', id })}
                 disabled={!unlocked}
-                className={cx('fs-airframe-card', selected && 'is-selected', !unlocked && 'is-locked')}
+                className={cx('fs-hangar-afcard', selected && 'is-selected', !unlocked && 'is-locked', info.state === 'affordable' && 'is-affordable')}
                 pressed={selected}
                 testId={`airframe-${id}`}
-                title={STRINGS_EN.airframes[id].desc}
                 onActivate={() => {
                   actions.playUiCue('ui_confirm');
                   actions.selectAirframe(pilot, id);
                 }}
               >
-                <span className="fs-card-title">{STRINGS_EN.airframes[id].name.toUpperCase()}</span>
-                <span className="fs-stat-line">
-                  SPD {speedPx(def.moveSpeedFx)} · FOC {speedPx(def.focusSpeedFx)}
+                <span className="fs-hangar-afthumb" aria-hidden="true">
+                  <ShipSchematic airframeId={id} compact />
                 </span>
-                <span className="fs-stat-line">
-                  BOMBS {def.startingBombs}/{def.maxBombs} · SWAP {formatSeconds(def.swapRampTicks)}
-                </span>
-                {def.capacitorRateBonusBps > 0 && <span className="fs-stat-line tone-emerald">CAP +{def.capacitorRateBonusBps / 100}%</span>}
+                <span className="fs-hangar-afname">{STRINGS_EN.airframes[id].name.toUpperCase()}</span>
+                {selected ? (
+                  <StateRibbon ribbon={{ label: 'EQUIPPED', tone: 'emerald' }} />
+                ) : unlocked ? (
+                  <StateRibbon ribbon={{ label: 'READY', tone: 'cyan' }} />
+                ) : (
+                  <StateRibbon
+                    ribbon={{
+                      label: info.currency === null ? 'LOCKED' : `${info.state === 'affordable' ? 'UNLOCK' : 'LOCKED'} · ${formatCount(info.cost)} ${info.currency === 'salvage' ? 'SALVAGE' : 'FRAGMENTS'}`,
+                      tone: info.state === 'affordable' ? 'amber' : 'off',
+                    }}
+                  />
+                )}
                 {id === 'chassis_phantom' && (
-                  <Badge tone="crimson" testId="phantom-tradeoff">
-                    TRADE-OFF · 1 MAX SHIELD · NO CAP UPGRADES
+                  <Badge tone="crimson" testId="phantom-tradeoff" className="fs-hangar-tradeoff">
+                    TRADE-OFF · 1 MAX SHIELD · NO GAUGE BONUS
                   </Badge>
                 )}
-                {!unlocked && <Badge tone="off">{STRINGS_EN.hangar.locked}</Badge>}
-                {selected && <Badge tone="emerald">{STRINGS_EN.hangar.equipped}</Badge>}
               </NavButton>
             );
           })}
         </div>
       </section>
 
-      <section className="fs-hangar-section" aria-labelledby="lo-primary">
-        <h3 id="lo-primary" className="fs-section-head">
-          {STRINGS_EN.hangar.primaryWeapon}
-        </h3>
-        <div className="fs-chip-row" role="group" aria-label="Primary weapon">
-          {WEAPON_ORDER.map((id) => {
-            const unlocked = save.unlockedWeapons.includes(id);
-            const selected = loadout.primaryWeaponId === id;
-            return (
-              <NavButton
-                key={id}
-                nav={alloc.next()}
-                disabled={!unlocked}
-                className={cx('fs-chip fs-weapon-chip', `hue-${WEAPON_HUE[id]}`, selected && 'is-selected', !unlocked && 'is-locked')}
-                pressed={selected}
-                testId={`primary-${id}`}
-                title={STRINGS_EN.weapons[id].desc}
-                onActivate={() => patch(primaryWeaponPatch(loadout, id))}
-              >
-                {WEAPON_SHORT[id]}
-                {loadout.secondaryWeaponId === id && <small>SWAPS WITH 2ND</small>}
-              </NavButton>
-            );
-          })}
-        </div>
-        {evolutionRow('primary', loadout.primaryWeaponId, loadout.primaryEvolutionId)}
-      </section>
+      <div className="fs-hangar-hardpoints">
+        <section className="fs-hangar-block" aria-labelledby="lo-primary">
+          <h3 id="lo-primary" className="fs-hangar-blockhead">
+            {STRINGS_EN.hangar.primaryWeapon} WEAPON
+          </h3>
+          <div className="fs-hangar-chiprow" role="group" aria-label="Primary weapon">
+            {WEAPON_ORDER.map((id) => {
+              const unlocked = save.unlockedWeapons.includes(id);
+              const selected = loadout.primaryWeaponId === id;
+              return (
+                <NavButton
+                  key={id}
+                  nav={alloc.next({ kind: 'weapon', id, hardpoint: 'primary' })}
+                  disabled={!unlocked}
+                  className={cx('fs-hangar-chip is-weapon', `hue-${WEAPON_HUE[id]}`, selected && 'is-selected', !unlocked && 'is-locked')}
+                  pressed={selected}
+                  testId={`primary-${id}`}
+                  onActivate={() => patch(primaryWeaponPatch(loadout, id))}
+                >
+                  {WEAPON_SHORT[id]}
+                  <small>{loadout.secondaryWeaponId === id ? 'SWAPS WITH 2ND' : selected ? 'MOUNTED' : 'MOUNT'}</small>
+                </NavButton>
+              );
+            })}
+          </div>
+          {evolutionRow('primary', loadout.primaryWeaponId, loadout.primaryEvolutionId)}
+        </section>
 
-      <section className="fs-hangar-section" aria-labelledby="lo-secondary">
-        <h3 id="lo-secondary" className="fs-section-head">
-          {STRINGS_EN.hangar.secondaryWeapon} <Badge tone="cyan">0.25s SWAP</Badge>
-          {!secondaryUnlocked && <Badge tone="off">HARDPOINT LOCKED</Badge>}
-        </h3>
-        <div className="fs-chip-row" role="group" aria-label="Secondary weapon">
-          <NavButton
-            nav={alloc.next()}
-            disabled={!secondaryUnlocked}
-            className={cx('fs-chip', loadout.secondaryWeaponId === null && 'is-selected')}
-            pressed={loadout.secondaryWeaponId === null}
-            testId="secondary-none"
-            onActivate={() => patch(secondaryWeaponPatch(loadout, null))}
-          >
-            {STRINGS_EN.hangar.none}
-          </NavButton>
-          {WEAPON_ORDER.map((id) => {
-            const usable = secondaryUnlocked && save.unlockedWeapons.includes(id) && id !== loadout.primaryWeaponId;
-            const selected = loadout.secondaryWeaponId === id;
-            return (
-              <NavButton
-                key={id}
-                nav={alloc.next()}
-                disabled={!usable}
-                className={cx('fs-chip fs-weapon-chip', `hue-${WEAPON_HUE[id]}`, selected && 'is-selected', !usable && 'is-locked')}
-                pressed={selected}
-                testId={`secondary-${id}`}
-                onActivate={() => patch(secondaryWeaponPatch(loadout, id))}
-              >
-                {WEAPON_SHORT[id]}
-                {id === loadout.primaryWeaponId && <small>ON PRIMARY</small>}
-              </NavButton>
-            );
-          })}
-        </div>
-        {evolutionRow('secondary', loadout.secondaryWeaponId, loadout.secondaryEvolutionId)}
-      </section>
+        <section className="fs-hangar-block" aria-labelledby="lo-secondary">
+          <h3 id="lo-secondary" className="fs-hangar-blockhead">
+            {STRINGS_EN.hangar.secondaryWeapon} WEAPON <Badge tone="cyan">0.25s SWAP</Badge>
+            {!secondaryUnlocked && <Badge tone="off">HARDPOINT LOCKED</Badge>}
+          </h3>
+          <div className="fs-hangar-chiprow" role="group" aria-label="Secondary weapon">
+            <NavButton
+              nav={alloc.next({ kind: 'weapon', id: null, hardpoint: 'secondary' })}
+              disabled={!secondaryUnlocked}
+              className={cx('fs-hangar-chip', loadout.secondaryWeaponId === null && 'is-selected')}
+              pressed={loadout.secondaryWeaponId === null}
+              testId="secondary-none"
+              onActivate={() => patch(secondaryWeaponPatch(loadout, null))}
+            >
+              {STRINGS_EN.hangar.none}
+              <small>EMPTY</small>
+            </NavButton>
+            {WEAPON_ORDER.map((id) => {
+              const usable = secondaryUnlocked && save.unlockedWeapons.includes(id) && id !== loadout.primaryWeaponId;
+              const selected = loadout.secondaryWeaponId === id;
+              return (
+                <NavButton
+                  key={id}
+                  nav={alloc.next({ kind: 'weapon', id, hardpoint: 'secondary' })}
+                  disabled={!usable}
+                  className={cx('fs-hangar-chip is-weapon', `hue-${WEAPON_HUE[id]}`, selected && 'is-selected', !usable && 'is-locked')}
+                  pressed={selected}
+                  testId={`secondary-${id}`}
+                  onActivate={() => patch(secondaryWeaponPatch(loadout, id))}
+                >
+                  {WEAPON_SHORT[id]}
+                  <small>{id === loadout.primaryWeaponId ? 'ON PRIMARY' : selected ? 'MOUNTED' : 'MOUNT'}</small>
+                </NavButton>
+              );
+            })}
+          </div>
+          {evolutionRow('secondary', loadout.secondaryWeaponId, loadout.secondaryEvolutionId)}
+        </section>
+      </div>
 
-      <section className="fs-hangar-section" aria-labelledby="lo-modules">
-        <h3 id="lo-modules" className="fs-section-head">
-          MODULE SLOTS <span className="fs-dim">· Z/A CYCLES OWNED MODULES</span>
+      <section className="fs-hangar-block" aria-labelledby="lo-modules">
+        <h3 id="lo-modules" className="fs-hangar-blockhead">
+          MODULE SLOTS <span className="fs-hangar-blockhint">SELECT A SLOT TO BROWSE ITS MODULES</span>
         </h3>
-        <div className="fs-slot-grid">
-          {MODULE_SLOT_ORDER.map((ms) => {
+        <div className="fs-hangar-slotgrid">
+          {MODULE_SLOT_ORDER.map((ms: ModuleSlot) => {
             const cur = loadout.modules[ms];
-            const options = ownedModuleOptions(save, ms);
-            const empty = options.length === 0;
+            const owned = ownedModuleOptions(save, ms).length;
             return (
               <NavButton
                 key={ms}
-                nav={alloc.next()}
-                className={cx('fs-slot-card', cur !== null && 'is-filled', cur?.tier === 'prototype' && 'is-proto')}
+                nav={alloc.next({ kind: 'slot', slot: ms })}
+                className={cx('fs-hangar-slot', cur !== null && 'is-filled', cur?.tier === 'prototype' && 'is-proto')}
                 testId={`slot-${ms}`}
                 onActivate={() => {
-                  if (empty) {
-                    actions.playUiCue('ui_nav');
-                    goToTab('modules');
-                    return;
-                  }
-                  const next = nextModuleOption(cur, options);
-                  actions.playUiCue('ui_confirm');
-                  actions.equipModule(pilot, ms, next?.moduleId ?? null, next?.tier);
+                  actions.playUiCue('ui_nav');
+                  browseSlot(ms);
                 }}
               >
-                <span className="fs-slot-label">{MODULE_SLOT_LABEL[ms]}</span>
+                <span className="fs-hangar-slotlabel">{MODULE_SLOT_LABEL[ms]}</span>
                 {cur !== null ? (
-                  <span className="fs-slot-value">
-                    {STRINGS_EN.modules[cur.moduleId].name.toUpperCase()} <Badge tone={cur.tier === 'prototype' ? 'crimson' : cur.tier === 'military' ? 'amber' : 'cyan'}>{MODULE_TIER_SHORT[cur.tier]}</Badge>
+                  <span className="fs-hangar-slotvalue">
+                    {STRINGS_EN.modules[cur.moduleId].name.toUpperCase()} <Badge tone={TIER_TONE[cur.tier]}>{MODULE_TIER_SHORT[cur.tier]}</Badge>
                   </span>
                 ) : (
-                  <span className="fs-slot-value fs-dim">{empty ? 'NONE OWNED · CRAFT ▸' : 'EMPTY'}</span>
+                  <span className="fs-hangar-slotvalue is-empty">
+                    {owned > 0 ? `EMPTY · ${owned} OWNED` : 'EMPTY'} <Icon name="chevronRight" size={10} />
+                  </span>
                 )}
               </NavButton>
             );

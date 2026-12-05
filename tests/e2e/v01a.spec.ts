@@ -40,7 +40,7 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
 
     // Launch Solo combat from Title screen using Spread.
     await page.getByTestId('weapon-wpn_spread').click();
-    await page.waitForSelector('canvas', { timeout: 10_000 });
+    await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
 
     // Drive real keyboard inputs across multiple frames to feed the latency probe.
     for (let i = 0; i < 12; i++) {
@@ -56,7 +56,7 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     const stats = await page.evaluate(() => {
       const dbg = window.__fireSharkerDebug!;
       const snap = dbg.getSnapshot();
-      const canvas = document.querySelector('canvas');
+      const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="playfield-mount"] canvas');
       return {
         screen: snap.screen,
         tick: snap.tick,

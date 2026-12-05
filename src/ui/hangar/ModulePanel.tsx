@@ -1,110 +1,159 @@
-// Fire Sharker v0.1 — Hangar MODULES tab: behavioral tiers (Standard / Military /
-// Prototype + mandatory drawback) per slot; one-click craft and equip.
+// Fire Sharker v0.2 — Hangar MODULES tab: field-ready behavioral modules per slot, each with its 3 tiers
+// (Standard / Military / Prototype + mandatory drawback) as crisp cells with inline craft-only / equip
+// buttons. Non-playable modules collapse into one `CLASSIFIED · HIGHER TECH LEVELS` disclosure.
 import type { ModuleId, ModuleSlot } from '@content/types';
 import { MODULES, V01B_PLAYABLE_MODULES } from '@content/modules';
 import { STRINGS_EN } from '@content/strings.en';
-import { Badge, NavButton, cx } from '../kit';
-import { MODULE_SLOT_LABEL, MODULE_SLOT_ORDER, MODULE_TIER_ORDER, describeDrawback, describeModuleEffect, formatCount } from '../format';
-import { CRAFT_STATE_LABEL, moduleTierCraftState } from './hangarModel';
-import { craftWithCue, createAllocator, useReportCount, type HangarPanelProps } from './panelNav';
+import { Badge, Icon, NavButton, cx } from '../kit';
+import { MODULE_SLOT_LABEL, MODULE_SLOT_ORDER, MODULE_TIER_ORDER, describeDrawback, describeModuleEffect } from '../format';
+import { CostTag } from '../viz/CostTag';
+import { craftRibbon, moduleTierCraftState, salvageShort } from './hangarModel';
+import { ClassifiedDisclosure, StateRibbon, craftWithCue, createAllocator, useReportCount, type HangarPanelProps } from './panelNav';
 
-const MODULES_BY_SLOT: Readonly<Record<ModuleSlot, readonly ModuleId[]>> = (() => {
-  const out: Record<ModuleSlot, ModuleId[]> = { shield_core: [], wingman: [], ordnance: [], avionics: [] };
-  for (const def of Object.values(MODULES)) out[def.slot].push(def.id);
-  for (const slot of MODULE_SLOT_ORDER) out[slot].sort((a, b) => Number(V01B_PLAYABLE_MODULES.has(b)) - Number(V01B_PLAYABLE_MODULES.has(a)));
-  return out;
-})();
+const ALL_MODULES = Object.values(MODULES);
+const PLAYABLE_BY_SLOT: readonly (readonly [ModuleSlot, readonly ModuleId[]])[] = MODULE_SLOT_ORDER.map(
+  (slot) => [slot, ALL_MODULES.filter((m) => m.slot === slot && V01B_PLAYABLE_MODULES.has(m.id)).map((m) => m.id)] as const,
+).filter(([, ids]) => ids.length > 0);
+const CLASSIFIED: readonly ModuleId[] = MODULE_SLOT_ORDER.flatMap((slot) =>
+  ALL_MODULES.filter((m) => m.slot === slot && !V01B_PLAYABLE_MODULES.has(m.id)).map((m) => m.id),
+);
 
 const TIER_TONE = { standard: 'cyan', military: 'amber', prototype: 'crimson' } as const;
 
-export function ModulePanel({ save, pilot, loadout, actions, nav }: HangarPanelProps) {
+export function ModulePanel({ save, pilot, loadout, actions, nav, classifiedOpen, onToggleClassified }: HangarPanelProps) {
   const alloc = createAllocator(nav);
+  const tag = pilot === 0 ? '1P' : '2P';
 
-  const view = (
-    <div className="fs-tab-panel" data-testid="panel-modules">
-      {MODULE_SLOT_ORDER.map((slot) => (
-        <section key={slot} className="fs-hangar-section" aria-labelledby={`mod-${slot}`}>
-          <h3 id={`mod-${slot}`} className="fs-section-head">
-            {MODULE_SLOT_LABEL[slot]}
-            {loadout.modules[slot] !== null && (
-              <span className="fs-dim"> · {pilot === 0 ? '1P' : '2P'} EQUIPPED: {STRINGS_EN.modules[loadout.modules[slot].moduleId].name.toUpperCase()}</span>
-            )}
-          </h3>
-          {MODULES_BY_SLOT[slot].map((id) => {
-            const def = MODULES[id];
-            const playable = V01B_PLAYABLE_MODULES.has(id);
+  const moduleCard = (id: ModuleId, slot: ModuleSlot) => {
+    const def = MODULES[id];
+    const equippedHere = loadout.modules[slot]?.moduleId === id;
+    return (
+      <article key={id} className={cx('fs-hangar-modcard', equippedHere && 'is-equipped')} data-testid={`module-${id}`}>
+        <header className="fs-hangar-modhead">
+          <h4 className="fs-hangar-card-title">{STRINGS_EN.modules[id].name.toUpperCase()}</h4>
+          <span className="fs-hangar-card-kicker">{MODULE_SLOT_LABEL[slot]}</span>
+          <p className="fs-hangar-card-desc">{STRINGS_EN.modules[id].desc}</p>
+        </header>
+        <div className="fs-hangar-tiers">
+          {MODULE_TIER_ORDER.map((tier) => {
+            const tierDef = def.tiers.find((t) => t.tier === tier);
+            if (!tierDef) return null;
+            const state = moduleTierCraftState(save, id, tier);
+            const equipped = equippedHere && loadout.modules[slot]?.tier === tier;
+            const subject = { kind: 'module', id, tier } as const;
             return (
-              <article key={id} className={cx('fs-module-row', !playable && 'is-preview')} data-testid={`module-${id}`}>
-                <div className="fs-module-info">
-                  <h4 className="fs-card-title">{STRINGS_EN.modules[id].name.toUpperCase()}</h4>
-                  <p className="fs-card-desc">{STRINGS_EN.modules[id].desc}</p>
-                  {!playable && (
-                    <NavButton nav={alloc.next()} disabled className="fs-btn-preview" testId={`preview-${id}`} onActivate={() => undefined}>
-                      🔒 PREVIEW · LATER TECH TIER
+              <div
+                key={tier}
+                className={cx('fs-hangar-tier', `tier-${tier}`, `is-${state}`, equipped && 'is-equipped')}
+                data-testid={`module-${id}-${tier}`}
+                data-state={state}
+                onPointerMove={() => nav.inspect(subject)}
+              >
+                <span className="fs-hangar-tierhead">
+                  <Badge tone={TIER_TONE[tier]}>{STRINGS_EN.moduleTiers[tier].toUpperCase()}</Badge>
+                  <StateRibbon ribbon={craftRibbon(state, equipped, salvageShort(save, tierDef.salvageCost))} />
+                </span>
+                <span className="fs-hangar-tiereffect">{describeModuleEffect(tierDef.effect)}</span>
+                {tier === 'prototype' &&
+                  def.drawbacks.map((d, i) => (
+                    <span key={i} className="fs-hangar-drawback">
+                      ▼ {describeDrawback(d)}
+                    </span>
+                  ))}
+                <span className="fs-hangar-tierfoot">
+                  {state === 'owned' ? (
+                    <NavButton
+                      nav={alloc.next(subject)}
+                      className={equipped ? 'fs-hangar-btn' : 'fs-hangar-btn is-go'}
+                      pressed={equipped}
+                      testId={`equip-${id}-${tier}`}
+                      onActivate={() => {
+                        actions.playUiCue('ui_confirm');
+                        if (equipped) actions.equipModule(pilot, slot, null);
+                        else actions.equipModule(pilot, slot, id, tier);
+                      }}
+                    >
+                      {equipped ? 'UNEQUIP' : `EQUIP ${tag}`}
                     </NavButton>
-                  )}
-                </div>
-                <div className="fs-tier-row">
-                  {MODULE_TIER_ORDER.map((tier) => {
-                    const tierDef = def.tiers.find((t) => t.tier === tier);
-                    if (!tierDef) return null;
-                    const state = moduleTierCraftState(save, id, tier);
-                    const equipped = loadout.modules[slot]?.moduleId === id && loadout.modules[slot]?.tier === tier;
-                    return (
-                      <div
-                        key={tier}
-                        className={cx('fs-tier-cell', `tier-${tier}`, state === 'owned' && 'is-owned', equipped && 'is-equipped')}
-                        data-testid={`module-${id}-${tier}`}
-                        data-state={state}
+                  ) : (
+                    <>
+                      <CostTag cost={tierDef.salvageCost} currency="salvage" have={save.salvage} compact />
+                      <NavButton
+                        nav={alloc.next(subject)}
+                        disabled={state !== 'craftable'}
+                        className={cx('fs-hangar-btn', state === 'craftable' && 'is-craft')}
+                        testId={`craft-${id}-${tier}`}
+                        onActivate={() => craftWithCue(actions, () => actions.craftModuleTier(id, tier))}
                       >
-                        <span className="fs-tier-head">
-                          <Badge tone={TIER_TONE[tier]}>{STRINGS_EN.moduleTiers[tier].toUpperCase()}</Badge>
-                          {equipped && <Badge tone="emerald">{STRINGS_EN.hangar.equipped}</Badge>}
-                        </span>
-                        <span className="fs-tier-effect">{describeModuleEffect(tierDef.effect)}</span>
-                        {tier === 'prototype' &&
-                          def.drawbacks.map((d, i) => (
-                            <Badge key={i} tone="crimson">
-                              ▼ {describeDrawback(d)}
-                            </Badge>
-                          ))}
-                        {state === 'preview' ? null : state === 'owned' ? (
-                          <NavButton
-                            nav={alloc.next()}
-                            className={equipped ? '' : 'fs-btn-primary'}
-                            pressed={equipped}
-                            testId={`equip-${id}-${tier}`}
-                            onActivate={() => {
-                              actions.playUiCue('ui_confirm');
-                              if (equipped) actions.equipModule(pilot, slot, null);
-                              else actions.equipModule(pilot, slot, id, tier);
-                            }}
-                          >
-                            {equipped ? 'UNEQUIP' : `EQUIP ${pilot === 0 ? '1P' : '2P'}`}
-                          </NavButton>
-                        ) : (
-                          <>
-                            <NavButton
-                              nav={alloc.next()}
-                              disabled={state !== 'craftable'}
-                              className={state === 'craftable' ? 'fs-btn-primary' : ''}
-                              testId={`craft-${id}-${tier}`}
-                              onActivate={() => craftWithCue(actions, () => actions.craftModuleTier(id, tier))}
-                            >
-                              ⚒ {formatCount(tierDef.salvageCost)}
-                            </NavButton>
-                            {state !== 'craftable' && <span className="fs-tier-why">{CRAFT_STATE_LABEL[state]}</span>}
-                          </>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </article>
+                        <Icon name="craft" size={12} /> CRAFT
+                      </NavButton>
+                    </>
+                  )}
+                </span>
+              </div>
             );
           })}
-        </section>
-      ))}
+        </div>
+      </article>
+    );
+  };
+
+  const classifiedNav = CLASSIFIED.length > 0 ? alloc.next() : null;
+  const classifiedCards = classifiedOpen
+    ? CLASSIFIED.map((id) => {
+        const def = MODULES[id];
+        return (
+          <article
+            key={id}
+            className="fs-hangar-card is-classified"
+            data-testid={`module-${id}`}
+            data-state="preview"
+            onPointerMove={() => nav.inspect({ kind: 'module', id, tier: 'standard' })}
+          >
+            <header className="fs-hangar-card-head">
+              <span className="fs-hangar-card-kicker">{MODULE_SLOT_LABEL[def.slot]}</span>
+              <StateRibbon ribbon={craftRibbon('preview', false, 0)} />
+            </header>
+            <h4 className="fs-hangar-card-title">{STRINGS_EN.modules[id].name.toUpperCase()}</h4>
+            <p className="fs-hangar-card-desc">{STRINGS_EN.modules[id].desc}</p>
+            <footer className="fs-hangar-card-foot">
+              <span className="fs-hangar-card-note">3 TIERS · HIGHER TECH LEVEL</span>
+              <NavButton
+                nav={alloc.next({ kind: 'module', id, tier: 'standard' })}
+                disabled
+                className="fs-hangar-btn"
+                testId={`preview-${id}`}
+                onActivate={() => undefined}
+              >
+                <Icon name="lock" size={11} /> CLASSIFIED
+              </NavButton>
+            </footer>
+          </article>
+        );
+      })
+    : null;
+
+  const view = (
+    <div className="fs-hangar-pane" data-testid="panel-modules">
+      {PLAYABLE_BY_SLOT.map(([slot, ids]) => {
+        const cur = loadout.modules[slot];
+        return (
+          <section key={slot} className="fs-hangar-block" aria-labelledby={`mod-${slot}`}>
+            <h3 id={`mod-${slot}`} className="fs-hangar-blockhead">
+              {MODULE_SLOT_LABEL[slot]}
+              <span className="fs-hangar-blockhint">
+                {tag} SLOT: {cur !== null ? `${STRINGS_EN.modules[cur.moduleId].name.toUpperCase()} · ${cur.tier.toUpperCase()}` : 'EMPTY'}
+              </span>
+            </h3>
+            {ids.map((id) => moduleCard(id, slot))}
+          </section>
+        );
+      })}
+      {classifiedNav !== null && (
+        <ClassifiedDisclosure tab="modules" nav={classifiedNav} open={classifiedOpen} count={CLASSIFIED.length} onToggle={onToggleClassified}>
+          <div className="fs-hangar-grid">{classifiedCards}</div>
+        </ClassifiedDisclosure>
+      )}
     </div>
   );
   useReportCount(nav, alloc.count());
