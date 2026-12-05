@@ -183,6 +183,7 @@ export interface ProjectileEmitterDef {
   readonly count: number;
   readonly spreadAng: number;
   readonly muzzleOffsetFx: number;
+  readonly offsetXFx?: number;
   readonly hitboxRadiusFx: number;
   readonly rangeFx: number;
   readonly pierce: number;
@@ -206,12 +207,18 @@ export interface WeaponDef {
   readonly id: WeaponId;
   readonly tiers: readonly [WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef];
   readonly falloff: RangeFalloffDef;
+  readonly hardRangeCapFx?: number;
   readonly hitCapacitorGauge: number;
   readonly tags: readonly LoadoutTag[];
 }
 
 export type EvolutionBehaviorDef =
-  | { readonly kind: 'burn'; readonly dpsSub: number; readonly durationTicks: number }
+  | {
+      readonly kind: 'burn';
+      readonly dpsSub: number;
+      readonly dpsSubByLevel?: readonly [number, number, number, number];
+      readonly durationTicks: number;
+    }
   | { readonly kind: 'ordnance_breaker' }
   | { readonly kind: 'splash'; readonly radiusFx: number; readonly splashBps: number }
   | { readonly kind: 'shrapnel'; readonly count: number; readonly spreadAng: number; readonly damageBps: number }
@@ -315,6 +322,8 @@ export type EnemyTag = 'infantry' | 'armor' | 'structure' | 'supply' | 'aerial' 
 
 export type EnemyAttackPattern = 'aimed' | 'radial' | 'curtain' | 'spiral';
 
+export type GuaranteedDropKind = 'power' | 'bomb' | 'retrofit_crate' | 'blueprint_fragment' | 'medal_cache';
+
 export interface EnemyAttackDef {
   readonly pattern: EnemyAttackPattern;
   readonly cooldownTicks: number;
@@ -327,6 +336,8 @@ export interface EnemyAttackDef {
   readonly spreadAng: number;
   readonly bulletRadiusFx: number;
   readonly grazeEligible: boolean;
+  readonly ordnanceKind?: Exclude<OrdnanceKind, 'none'>;
+  readonly isBeam?: boolean;
 }
 
 export interface EnemyDef {
@@ -338,7 +349,11 @@ export interface EnemyDef {
   readonly moveSpeedFx: number;
   readonly contactDamageSub: number;
   readonly salvageValue: number;
+  readonly capacitorValue: number;
   readonly score: number;
+  readonly explosionSize: 'small' | 'medium' | 'large';
+  readonly guaranteedDrop?: GuaranteedDropKind;
+  readonly medalCount?: number;
   readonly tags: readonly EnemyTag[];
   readonly attacks: readonly EnemyAttackDef[];
 }
@@ -370,6 +385,8 @@ export interface SpawnEventDef {
   readonly entryOffsetFx: number;
   readonly hpScaleBps: number;
   readonly path: EnemyPathKind;
+  readonly coopOnly?: boolean;
+  readonly guaranteedDrop?: GuaranteedDropKind;
 }
 
 export interface ElasticVariantDef {
@@ -415,6 +432,8 @@ export interface SectorDef {
   readonly index: number;
   readonly techTier: TechTier;
   readonly bossId: BossId | null;
+  readonly clearNoHitBonusSalvage: number;
+  readonly clearXpReward: number;
   readonly segments: readonly SegmentDef[];
 }
 
@@ -433,6 +452,9 @@ export interface BossPartDef {
   readonly offsetXFx: number;
   readonly offsetYFx: number;
   readonly contactDamageSub: number;
+  readonly salvageReward: number;
+  readonly fragmentProgress: number;
+  readonly capacitorValue: number;
   readonly attacks: readonly EnemyAttackDef[];
 }
 
@@ -470,6 +492,12 @@ export interface BossDef {
   readonly phases: readonly BossPhaseDef[];
   readonly pointBlankHazard: PointBlankHazardDef;
   readonly salvageReward: number;
+  readonly timeoutSalvageReward: number;
+  readonly firstClearBlueprintId: BlueprintId;
+  readonly duplicateBlueprintSalvage: number;
+  readonly fullDismantleBonusSalvage: number;
+  readonly fullDismantleFragmentProgress: number;
+  readonly phaseAddSalvageCap: number;
 }
 
 /* ------------------------------------------------------------------ */
