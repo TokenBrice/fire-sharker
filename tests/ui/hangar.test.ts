@@ -1,18 +1,33 @@
 // @vitest-environment jsdom
-// Phase 2 committee regressions for the Hangar: preview blueprints can't burn Fragments,
-// no duplicate ui_confirm / ui_error on craft, blocked invalid 2P launch, and the full
-// starter-weapon trinity across both hardpoints.
+// Squadron Hangar "Command Deck" regressions: preview blueprints can't burn Fragments (now behind the
+// CLASSIFIED disclosure, zero dev strings), no duplicate ui_confirm / ui_error on craft, blocked invalid 2P
+// launch (click + Start/F), the full starter-weapon trinity, 1-click CRAFT & EQUIP vs craft-only inline
+// buttons, real airframe unlocks, Debrief deep links, READY badges and zoned no-teleport navigation.
 import { createElement } from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { CoopInputBannerState, GameActions, HudSnapshot } from '@app/hudStore';
+import type { CoopInputBannerState, GameActions, HangarDeepLink, HudSnapshot } from '@app/hudStore';
 import type { SquadronSaveV1 } from '@content/saveTypes';
 import type { BlueprintId } from '@content/types';
+import { AIRFRAME_UNLOCK_RULES } from '@content/airframes';
 import { BLUEPRINTS, V01B_PLAYABLE_EVOLUTIONS, V01B_PLAYABLE_MODULES } from '@content/modules';
-import { HangarScreen } from '@ui/hangar/HangarScreen';
-import { blueprintState, isBlueprintTargetPlayable } from '@ui/hangar/hangarModel';
+import { HANGAR_ZONES, HangarScreen } from '@ui/hangar/HangarScreen';
+import {
+  airframeUnlockInfo,
+  blueprintState,
+  craftRibbon,
+  equipEvolutionPatch,
+  isBlueprintTargetPlayable,
+  readyCountByTab,
+  shipStatRows,
+  shipStats,
+  statDelta,
+  subjectFocusId,
+} from '@ui/hangar/hangarModel';
 import { craftWithCue } from '@ui/hangar/panelNav';
+import { craftableNow } from '@ui/progressModel';
+import { resolveZonedNext, type ZonedCandidate } from '@ui/nav/useFocusNav';
 import { makeHudSnapshot } from './hudFixture';
 
 beforeAll(() => {
@@ -62,12 +77,17 @@ function mount(el: ReturnType<typeof createElement>): HTMLDivElement {
   return host;
 }
 
-afterEach(() => {
+function unmount(): void {
   const r = root;
   if (r) act(() => r.unmount());
   host?.remove();
   root = null;
   host = null;
+}
+
+afterEach(() => {
+  unmount();
+  vi.restoreAllMocks();
 });
 
 const byId = (c: HTMLElement, id: string): HTMLElement => {
@@ -75,7 +95,19 @@ const byId = (c: HTMLElement, id: string): HTMLElement => {
   if (!el) throw new Error(`missing ${id}`);
   return el;
 };
+const has = (c: HTMLElement, id: string): boolean => c.querySelector(`[data-testid="${id}"]`) !== null;
 const click = (c: HTMLElement, id: string): void => act(() => byId(c, id).click());
+const focusEl = (c: HTMLElement, id: string): void => act(() => byId(c, id).focus());
+const press = (key: string): void => {
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true, cancelable: true }));
+  });
+};
+const activeTestId = (): string | null => (document.activeElement as HTMLElement | null)?.getAttribute('data-testid') ?? null;
+const activeTab = (c: HTMLElement): string | null => c.querySelector('[role="tabpanel"]')?.getAttribute('data-tab') ?? null;
 
 function hangarSnapshot(savePatch: Partial<SquadronSaveV1> = {}, patch: Partial<HudSnapshot> = {}): HudSnapshot {
   const base = makeHudSnapshot();
@@ -87,7 +119,7 @@ const PREVIEW_BP: BlueprintId = 'bp_mod_shield_reinforced_cell';
 const PLAYABLE_BP: BlueprintId = 'bp_mod_wing_point_defense';
 
 describe('blueprint preview gate', () => {
-  it('blueprints whose target is not v0.1b-playable are previews, never exchangeable', () => {
+  it('blueprints whose target is not playable are previews, never exchangeable', () => {
     const rich = hangarSnapshot({ blueprintFragments: 9 }).save;
     for (const id of ALL_BLUEPRINTS) {
       const t = BLUEPRINTS[id].target;
@@ -100,19 +132,39 @@ describe('blueprint preview gate', () => {
     expect(blueprintState({ ...rich, unlockedBlueprints: [PREVIEW_BP] }, PREVIEW_BP)).toBe('unlocked');
   });
 
-  it('BlueprintPanel badges previews and refuses to spend Fragments on them', () => {
+  it('collapses previews into the CLASSIFIED disclosure and refuses to spend Fragments on them', () => {
     const actions = mockActions();
     const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ blueprintFragments: 9 }), actions }));
     click(c, 'hangar-tab-blueprints');
+    // Collapsed by default: a single teaser bar, zero half-screen dithered clutter.
+    expect(byId(c, 'classified-toggle-blueprints').textContent).toContain('CLASSIFIED · HIGHER TECH LEVELS');
+    expect(has(c, `blueprint-${PREVIEW_BP}`)).toBe(false);
+    click(c, 'classified-toggle-blueprints');
+    expect(byId(c, 'classified-blueprints').hasAttribute('open')).toBe(true);
     expect(byId(c, `blueprint-${PREVIEW_BP}`).getAttribute('data-state')).toBe('preview');
-    expect(byId(c, `blueprint-preview-${PREVIEW_BP}`).textContent).toContain('PREVIEW · POST-v0.1');
+    const badge = byId(c, `blueprint-preview-${PREVIEW_BP}`).textContent ?? '';
+    expect(badge).toContain('HIGHER TECH LEVEL');
+    expect(badge).not.toContain('POST-v0.1');
     const btn = byId(c, `unlock-${PREVIEW_BP}`);
     expect(btn.getAttribute('aria-disabled')).toBe('true');
     click(c, `unlock-${PREVIEW_BP}`);
     expect(actions.unlockBlueprintWithFragments).not.toHaveBeenCalled();
-    // Playable blueprints are still exchangeable.
+    // Playable blueprints are still exchangeable and never badged as previews.
     expect(byId(c, `blueprint-${PLAYABLE_BP}`).getAttribute('data-state')).toBe('exchangeable');
-    expect(c.querySelector(`[data-testid="blueprint-preview-${PLAYABLE_BP}"]`)).toBeNull();
+    expect(has(c, `blueprint-preview-${PLAYABLE_BP}`)).toBe(false);
+    // Collapsing again unmounts the classified cards.
+    click(c, 'classified-toggle-blueprints');
+    expect(has(c, `blueprint-${PREVIEW_BP}`)).toBe(false);
+  });
+
+  it('ships zero dev strings (v0.1b / POST-v0.1) on any tab, even with every disclosure open', () => {
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ blueprintFragments: 9, salvage: 999 }), actions: mockActions() }));
+    for (const tab of ['loadout', 'evolutions', 'modules', 'blueprints']) {
+      click(c, `hangar-tab-${tab}`);
+      if (has(c, `classified-toggle-${tab}`)) click(c, `classified-toggle-${tab}`);
+      expect(byId(c, `panel-${tab}`)).toBeTruthy();
+      expect(c.textContent).not.toMatch(/v0\.1|POST-v0|v0\.2/i);
+    }
   });
 });
 
@@ -143,26 +195,31 @@ describe('blocked 2P launch', () => {
   const MISSING_P2: CoopInputBannerState = { valid: false, reason: 'missing_p2_source', p1Source: 'keyboard', p2Source: null };
   const VALID: CoopInputBannerState = { valid: true, reason: 'ok', p1Source: 'keyboard', p2Source: 'gamepad:0' };
 
-  it('LAUNCH is disabled while 2P inputs are invalid', () => {
+  it('LAUNCH is disabled while 2P inputs are invalid (click and Start/F)', () => {
     const actions = mockActions();
     const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({}, { mode: 'coop', coopInputStatus: MISSING_P2 }), actions }));
     const launch = byId(c, 'launch-sortie');
     expect(launch.getAttribute('aria-disabled')).toBe('true');
     expect(launch.textContent).toContain('NEED 2P INPUT');
     click(c, 'launch-sortie');
+    press('f');
     expect(actions.startSortie).not.toHaveBeenCalled();
     expect(byId(c, 'coop-warning').textContent).not.toContain('SECONDARY KEYBOARD');
+    expect(has(c, 'swap-inputs')).toBe(true);
+    expect(c.querySelector('.fs-hangar-frame')?.classList.contains('has-coop')).toBe(true);
   });
 
-  it('LAUNCH works for valid 2P and for solo', () => {
+  it('LAUNCH works for valid 2P and for solo (click and Start/F)', () => {
     for (const patch of [{ mode: 'coop' as const, coopInputStatus: VALID }, { mode: 'solo' as const, coopInputStatus: MISSING_P2 }]) {
-      const actions = mockActions();
-      const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({}, patch), actions }));
-      click(c, 'launch-sortie');
-      expect(actions.startSortie).toHaveBeenCalledWith({ mode: patch.mode });
-      act(() => root?.unmount());
-      root = null;
-      host?.remove();
+      for (const how of ['click', 'start'] as const) {
+        const actions = mockActions();
+        const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({}, patch), actions }));
+        if (how === 'click') click(c, 'launch-sortie');
+        else press('f');
+        expect(actions.startSortie).toHaveBeenCalledWith({ mode: patch.mode });
+        expect(c.querySelector('.fs-hangar-frame')?.classList.contains('has-coop')).toBe(patch.mode === 'coop');
+        unmount();
+      }
     }
   });
 });
@@ -181,6 +238,8 @@ describe('loadout: full starter-weapon trinity', () => {
     expect(byId(c, 'secondary-wpn_spread').getAttribute('aria-disabled')).toBeNull();
     expect(byId(c, 'secondary-wpn_flame').getAttribute('aria-disabled')).toBe('true'); // on Primary
     expect(byId(c, 'primary-wpn_spread').textContent).toContain('SWAPS WITH 2ND');
+    expect(byId(c, 'primary-wpn_flame').getAttribute('aria-pressed')).toBe('true');
+    expect(byId(c, 'secondary-wpn_spread').getAttribute('aria-pressed')).toBe('true');
 
     click(c, 'primary-wpn_spread'); // Primary ⇄ Secondary swap
     expect(actions.updatePilotLoadout).toHaveBeenLastCalledWith(0, {
@@ -193,5 +252,293 @@ describe('loadout: full starter-weapon trinity', () => {
     expect(actions.updatePilotLoadout).toHaveBeenLastCalledWith(0, { secondaryWeaponId: 'wpn_beam', secondaryEvolutionId: null });
     click(c, 'primary-wpn_beam');
     expect(actions.updatePilotLoadout).toHaveBeenLastCalledWith(0, { primaryWeaponId: 'wpn_beam', primaryEvolutionId: null });
+  });
+
+  it('module slots open their MODULES section instead of blind cycling', () => {
+    const actions = mockActions();
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ unlockedModules: { mod_shield_graze_siphon: ['standard'] } }), actions }));
+    click(c, 'slot-shield_core');
+    expect(activeTab(c)).toBe('modules');
+    expect(actions.equipModule).not.toHaveBeenCalled();
+    expect(activeTestId()).toBe('equip-mod_shield_graze_siphon-standard');
+  });
+});
+
+describe('CRAFT & EQUIP (Inspector) vs inline craft-only / equip buttons', () => {
+  it('inline craft-* only crafts; the Inspector CRAFT & EQUIP crafts and equips in one click', () => {
+    const save = hangarSnapshot({ salvage: 500 }).save;
+    const actions = mockActions({ craftEvolution: vi.fn(() => true) });
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ salvage: 500 }), actions }));
+    click(c, 'hangar-tab-evolutions');
+
+    // Inline buttons work without focusing first, and NEVER auto-equip.
+    click(c, 'craft-evol_flame_backdraft');
+    expect(actions.craftEvolution).toHaveBeenCalledWith('evol_flame_backdraft');
+    expect(actions.updatePilotLoadout).not.toHaveBeenCalled();
+
+    // Focus moves the live Inspector; its amber CTA crafts + equips.
+    focusEl(c, 'craft-evol_flame_backdraft');
+    expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe('evol_flame_backdraft');
+    const cta = byId(c, 'craft-equip-evol_flame_backdraft');
+    expect(cta.textContent).toContain('CRAFT & EQUIP');
+    expect(cta.classList.contains('fs-btn-cta')).toBe(true);
+    vi.mocked(actions.craftEvolution).mockClear();
+    click(c, 'craft-equip-evol_flame_backdraft');
+    expect(actions.craftEvolution).toHaveBeenCalledTimes(1);
+    expect(actions.updatePilotLoadout).toHaveBeenCalledWith(0, equipEvolutionPatch(save.p1Loadout, 'evol_flame_backdraft'));
+  });
+
+  it('a refused craft never equips; an unaffordable one shows the shortfall disabled', () => {
+    const actions = mockActions({ craftEvolution: vi.fn(() => false) });
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ salvage: 500 }), actions }));
+    click(c, 'hangar-tab-evolutions');
+    focusEl(c, 'craft-evol_spread_flak');
+    click(c, 'craft-equip-evol_spread_flak');
+    expect(actions.craftEvolution).toHaveBeenCalledWith('evol_spread_flak');
+    expect(actions.updatePilotLoadout).not.toHaveBeenCalled();
+    unmount();
+
+    const poor = mockActions();
+    const c2 = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ salvage: 50 }), actions: poor }));
+    click(c2, 'hangar-tab-evolutions');
+    focusEl(c2, 'craft-evol_flame_backdraft');
+    const cta = byId(c2, 'craft-equip-evol_flame_backdraft');
+    expect(cta.getAttribute('aria-disabled')).toBe('true');
+    expect(cta.textContent).toContain('NEED 70 MORE');
+    expect(byId(c2, 'inspector-cost').getAttribute('data-short')).toBe('70');
+    click(c2, 'craft-equip-evol_flame_backdraft');
+    expect(poor.craftEvolution).not.toHaveBeenCalled();
+  });
+
+  it('module tiers: inline craft/equip hooks stay, CRAFT & EQUIP equips the crafted tier', () => {
+    const snap = { salvage: 500, unlockedBlueprints: ['bp_mod_shield_graze_siphon' as BlueprintId] };
+    const actions = mockActions({ craftModuleTier: vi.fn(() => true) });
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(snap), actions }));
+    click(c, 'hangar-tab-modules');
+    click(c, 'craft-mod_shield_graze_siphon-standard');
+    expect(actions.craftModuleTier).toHaveBeenCalledWith('mod_shield_graze_siphon', 'standard');
+    expect(actions.equipModule).not.toHaveBeenCalled();
+    focusEl(c, 'craft-mod_shield_graze_siphon-standard');
+    click(c, 'craft-equip-mod_shield_graze_siphon-standard');
+    expect(actions.equipModule).toHaveBeenCalledWith(0, 'shield_core', 'mod_shield_graze_siphon', 'standard');
+    unmount();
+
+    // Owned tier: inline equip button is directly clickable.
+    const owned = mockActions();
+    const c2 = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ ...snap, unlockedModules: { mod_shield_graze_siphon: ['standard'] } }), actions: owned }));
+    click(c2, 'hangar-tab-modules');
+    click(c2, 'equip-mod_shield_graze_siphon-standard');
+    expect(owned.equipModule).toHaveBeenCalledWith(0, 'shield_core', 'mod_shield_graze_siphon', 'standard');
+  });
+
+  it('never renders duplicate data-testids (cards vs Inspector) on any tab', () => {
+    const snap = hangarSnapshot({ salvage: 500, blueprintFragments: 9, unlockedBlueprints: ['bp_mod_shield_graze_siphon'] }, { mode: 'coop' });
+    const c = mount(createElement(HangarScreen, { snapshot: snap, actions: mockActions() }));
+    for (const tab of ['loadout', 'evolutions', 'modules', 'blueprints']) {
+      click(c, `hangar-tab-${tab}`);
+      if (has(c, `classified-toggle-${tab}`)) click(c, `classified-toggle-${tab}`);
+      const first = c.querySelector<HTMLElement>(`[data-testid="panel-${tab}"] button[data-nav-index]`);
+      if (first) act(() => first.focus());
+      const ids = [...c.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'));
+      const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
+      expect(dupes, `tab ${tab}`).toEqual([]);
+    }
+  });
+});
+
+describe('real airframe unlocks', () => {
+  it('exposes the exact AIRFRAME_UNLOCK_RULES and unlocks + equips via actions.unlockAirframe', () => {
+    const actions = mockActions({ unlockAirframe: vi.fn(() => true) });
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ salvage: 320 }), actions }));
+    expect(byId(c, 'bay-airframe-name').textContent).toBe('MK-I FIRE SHARK');
+    click(c, 'airframe-next');
+    expect(byId(c, 'bay-airframe-name').textContent).toBe('VALKYRIE');
+    expect(byId(c, 'airframe-unlock-rule').textContent).toContain(AIRFRAME_UNLOCK_RULES.chassis_interceptor.summary);
+    expect(actions.selectAirframe).not.toHaveBeenCalled(); // locked: browse only
+    const cta = byId(c, 'unlock-airframe-chassis_interceptor');
+    expect(cta.getAttribute('aria-disabled')).toBeNull();
+    click(c, 'unlock-airframe-chassis_interceptor');
+    expect(actions.unlockAirframe).toHaveBeenCalledWith('chassis_interceptor');
+    expect(actions.selectAirframe).toHaveBeenCalledWith(0, 'chassis_interceptor');
+
+    // Ironclad (350) is not affordable with 320; Phantom needs a dismantle or 3 fragments.
+    click(c, 'airframe-next');
+    expect(byId(c, 'airframe-unlock-rule').textContent).toContain('CRAFT FOR 350 SALVAGE');
+    expect(byId(c, 'unlock-airframe-chassis_gunship').getAttribute('aria-disabled')).toBe('true');
+    click(c, 'airframe-next');
+    expect(byId(c, 'airframe-unlock-rule').textContent).toContain('FULL BOSS DISMANTLE OR 3 FRAGMENTS');
+    expect(byId(c, 'unlock-airframe-chassis_phantom').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('PgDn / PgUp cycle airframes; unlocked ones are selected, Loadout cards keep airframe-* hooks', () => {
+    const actions = mockActions();
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ unlockedAirframes: ['chassis_balanced', 'chassis_interceptor'] }), actions }));
+    press('PageDown');
+    expect(byId(c, 'bay-airframe-name').textContent).toBe('VALKYRIE');
+    expect(actions.selectAirframe).toHaveBeenCalledWith(0, 'chassis_interceptor');
+    press('PageUp');
+    press('PageUp');
+    expect(byId(c, 'bay-airframe-name').textContent).toBe('PHANTOM EXPERIMENTAL');
+    for (const id of ['chassis_balanced', 'chassis_interceptor', 'chassis_gunship', 'chassis_phantom']) expect(has(c, `airframe-${id}`)).toBe(true);
+    expect(byId(c, 'airframe-chassis_gunship').getAttribute('aria-disabled')).toBe('true');
+    expect(has(c, 'phantom-tradeoff')).toBe(true);
+  });
+
+  it('airframeUnlockInfo mirrors the rule table', () => {
+    const save = { salvage: 300, blueprintFragments: 3, unlockedAirframes: ['chassis_balanced' as const] };
+    expect(airframeUnlockInfo(save, 'chassis_balanced').state).toBe('unlocked');
+    expect(airframeUnlockInfo(save, 'chassis_interceptor')).toMatchObject({ state: 'affordable', cost: 300, currency: 'salvage' });
+    expect(airframeUnlockInfo(save, 'chassis_gunship')).toMatchObject({ state: 'locked', cost: 350, currency: 'salvage' });
+    expect(airframeUnlockInfo(save, 'chassis_phantom')).toMatchObject({ state: 'affordable', cost: 3, currency: 'fragments' });
+  });
+});
+
+describe('hangarFocusTarget deep link (Debrief → CRAFT {NAME} IN HANGAR)', () => {
+  const mountLinked = (target: HangarDeepLink, savePatch: Partial<SquadronSaveV1>) =>
+    mount(createElement(HangarScreen, { snapshot: hangarSnapshot(savePatch, { hangarFocusTarget: target }), actions: mockActions() }));
+
+  it('lands on the affordable evolution card with CRAFT & EQUIP ready', () => {
+    const c = mountLinked({ tab: 'evolutions', focusId: 'evol_flame_backdraft' }, { salvage: 500 });
+    expect(activeTab(c)).toBe('evolutions');
+    expect(activeTestId()).toBe('craft-evol_flame_backdraft');
+    expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe('evol_flame_backdraft');
+    expect(byId(c, 'craft-equip-evol_flame_backdraft').getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('honours module-tier, blueprint and airframe focus ids from craftableNow', () => {
+    const save = hangarSnapshot({ salvage: 500, blueprintFragments: 3, unlockedBlueprints: ['bp_mod_shield_graze_siphon'] }).save;
+    const entries = craftableNow(save);
+    for (const kind of ['module', 'blueprint', 'airframe'] as const) {
+      const entry = entries.find((e) => e.kind === kind);
+      expect(entry, kind).toBeDefined();
+      if (!entry) continue;
+      const c = mountLinked({ tab: entry.tab, focusId: entry.focusId }, save);
+      expect(activeTab(c)).toBe(entry.tab);
+      expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe(entry.focusId);
+      unmount();
+    }
+  });
+});
+
+describe('READY badges & tabs', () => {
+  it('tab badges are computed from craftableNow(save)', () => {
+    const save = hangarSnapshot({ salvage: 500, blueprintFragments: 3, unlockedBlueprints: ['bp_mod_shield_graze_siphon'] }).save;
+    const counts = readyCountByTab(save);
+    expect(counts.evolutions + counts.modules + counts.blueprints + counts.loadout).toBe(craftableNow(save).length);
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(save), actions: mockActions() }));
+    for (const tab of ['loadout', 'evolutions', 'modules', 'blueprints'] as const) {
+      if (counts[tab] === 0) expect(has(c, `hangar-tab-ready-${tab}`)).toBe(false);
+      else expect(byId(c, `hangar-tab-ready-${tab}`).getAttribute('data-count')).toBe(String(counts[tab]));
+    }
+    expect(counts.evolutions).toBe(3);
+  });
+
+  it('Q/E cycle tabs (LOADOUT · EVOLUTIONS · MODULES · BLUEPRINTS), Esc returns to Title', () => {
+    const actions = mockActions();
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(), actions }));
+    expect(activeTab(c)).toBe('loadout');
+    press('e');
+    expect(activeTab(c)).toBe('evolutions');
+    press('e');
+    expect(activeTab(c)).toBe('modules');
+    press('e');
+    expect(activeTab(c)).toBe('blueprints');
+    press('e');
+    expect(activeTab(c)).toBe('loadout');
+    press('q');
+    expect(activeTab(c)).toBe('blueprints');
+    press('Escape');
+    expect(actions.openTitle).toHaveBeenCalledTimes(1);
+    for (const id of ['hangar-screen', 'hangar-back', 'squadron-rank', 'salvage-readout', 'fragments-readout', 'power-budget', 'budget-dps', 'budget-capacitor', 'budget-shields', 'prompt-bar']) {
+      expect(has(c, id), id).toBe(true);
+    }
+  });
+});
+
+describe('zoned spatial navigation never teleports', () => {
+  const rect = (x: number, y: number, w = 80, h = 30) => ({ x, y, w, h });
+  const cand = (key: string, zone: string, r: ReturnType<typeof rect>): ZonedCandidate<string> => ({ key, zone, rect: r });
+  const LAYOUT: ZonedCandidate<string>[] = [
+    cand('back', 'topbar', rect(20, 20)),
+    cand('launch', 'topbar', rect(1150, 20)),
+    cand('afNext', 'bay', rect(450, 120)),
+    cand('tab', 'tabs', rect(700, 150)),
+    cand('card-left', 'arsenal', rect(600, 300)),
+    cand('card-right', 'arsenal', rect(1000, 300)),
+    cand('cta', 'inspector', rect(1100, 620)),
+  ];
+  const move = (from: string, dir: 'up' | 'down' | 'left' | 'right') => {
+    const cur = LAYOUT.find((x) => x.key === from)!;
+    return resolveZonedNext({ current: from, currentRect: cur.rect, currentZone: cur.zone, candidates: LAYOUT, dir, zoneLinks: HANGAR_ZONES, wrap: false });
+  };
+
+  it('→ from the right-most Arsenal card is blocked (never LAUNCH); ↓ from the Inspector is blocked (never the header)', () => {
+    expect(move('card-right', 'right')).toMatchObject({ next: null, blocked: true });
+    expect(move('card-right', 'down').next).toBe('cta');
+    expect(move('cta', 'down')).toMatchObject({ next: null, blocked: true });
+    expect(move('cta', 'right')).toMatchObject({ next: null, blocked: true });
+    expect(move('card-left', 'left').next).toBe('afNext');
+    expect(move('afNext', 'right').next).not.toBe('launch');
+    expect(move('afNext', 'down')).toMatchObject({ next: null, blocked: true });
+    expect(move('tab', 'up').next).toBe('launch'); // via the (empty in 1P) coop zone hop
+  });
+
+  it('live DOM: arrows from the deep-linked card stay inside arsenal → inspector', () => {
+    const RECTS: Record<string, ReturnType<typeof rect>> = {
+      'launch-sortie': rect(1150, 20),
+      'hangar-back': rect(20, 20),
+      'hangar-tab-evolutions': rect(800, 150),
+      'craft-evol_flame_backdraft': rect(600, 300),
+      'craft-evol_spread_flak': rect(1000, 300),
+      'craft-evol_beam_pierce': rect(600, 450),
+      'classified-toggle-evolutions': rect(600, 520, 500),
+      'craft-equip-evol_spread_flak': rect(1100, 620),
+    };
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const r = RECTS[this.getAttribute('data-testid') ?? ''] ?? rect(-4000, -4000, 1, 1);
+      return { x: r.x, y: r.y, left: r.x, top: r.y, width: r.w, height: r.h, right: r.x + r.w, bottom: r.y + r.h, toJSON: () => r } as DOMRect;
+    });
+    const actions = mockActions();
+    mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ salvage: 500 }, { hangarFocusTarget: { tab: 'evolutions', focusId: 'evol_spread_flak' } }), actions }));
+    expect(activeTestId()).toBe('craft-evol_spread_flak');
+    press('ArrowRight');
+    expect(activeTestId()).toBe('craft-evol_spread_flak');
+    expect(actions.playUiCue).toHaveBeenCalledWith('ui_error');
+    press('ArrowDown');
+    press('ArrowDown');
+    press('ArrowDown');
+    press('ArrowDown');
+    expect(activeTestId()).toBe('craft-equip-evol_spread_flak');
+    expect(activeTestId()).not.toBe('launch-sortie');
+    expect(activeTestId()).not.toBe('hangar-back');
+  });
+});
+
+describe('Command Deck view-model', () => {
+  it('ship stats mirror the loadout resolver (Phantom lock, prototype drawbacks) with signed deltas', () => {
+    const empty = { shield_core: null, wingman: null, ordnance: null, avionics: null };
+    const base = shipStatRows(shipStats('chassis_balanced', empty));
+    expect(base.map((r) => r.label)).toEqual(['SPEED', 'FOCUS SPEED', 'SHIELDS', 'BOMBS', 'SWAP TIME', 'GAUGE CHARGE']);
+    expect(base[0]!.text).toBe('150 PX/S');
+    const valk = shipStatRows(shipStats('chassis_interceptor', empty));
+    expect(statDelta(base[0]!, valk[0])).toBe(1);
+    expect(statDelta(base[5]!, valk[5])).toBe(1);
+    const iron = shipStatRows(shipStats('chassis_gunship', empty));
+    expect(statDelta(base[0]!, iron[0])).toBe(-1);
+    expect(statDelta(base[3]!, iron[3])).toBe(1);
+    const proto = shipStats('chassis_balanced', { ...empty, shield_core: { moduleId: 'mod_shield_graze_siphon', tier: 'prototype' } });
+    expect(proto.moveSpeedFx).toBeLessThan(640);
+    const phantom = shipStats('chassis_phantom', { ...empty, shield_core: { moduleId: 'mod_shield_reinforced_cell', tier: 'prototype' } });
+    expect(phantom.maxShieldCharges).toBe(1);
+    expect(phantom.capacitorRateBonusBps).toBe(0);
+  });
+
+  it('state ribbons and focus ids', () => {
+    expect(craftRibbon('owned', true, 0).label).toBe('EQUIPPED');
+    expect(craftRibbon('owned', false, 0).label).toBe('OWNED');
+    expect(craftRibbon('craftable', false, 0).label).toBe('CRAFTABLE');
+    expect(craftRibbon('insufficient_salvage', false, 40).label).toBe('NEED 40');
+    expect(craftRibbon('needs_blueprint', false, 0).label).toBe('NEEDS BLUEPRINT');
+    expect(subjectFocusId({ kind: 'module', id: 'mod_shield_graze_siphon', tier: 'standard' })).toBe('mod_shield_graze_siphon-standard');
   });
 });

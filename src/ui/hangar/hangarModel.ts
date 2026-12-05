@@ -1,12 +1,15 @@
-// Fire Sharker v0.1 — pure Hangar view-model rules (no React, no DOM; unit-tested).
+// Fire Sharker v0.2 — pure Hangar view-model rules (no React, no DOM; unit-tested).
 //
 // These only decide what the UI *offers*; `GameActions` (progression.ts) remains the
 // authority and may still refuse (returns false → UI plays `ui_error`).
-import type { BlueprintId, EvolutionId, ModuleId, ModuleSlot, ModuleTier, WeaponId } from '@content/types';
+import type { HangarTabId } from '@app/hudStore';
+import type { AirframeId, BlueprintId, EvolutionId, ModuleId, ModuleSlot, ModuleTier, WeaponId } from '@content/types';
 import type { EquippedModuleSlot, PilotLoadout, SquadronSaveV1 } from '@content/saveTypes';
+import { AIRFRAMES, AIRFRAME_UNLOCK_RULES } from '@content/airframes';
 import { EVOLUTIONS } from '@content/weapons';
 import { BLUEPRINTS, MODULES, V01B_PLAYABLE_EVOLUTIONS, V01B_PLAYABLE_MODULES } from '@content/modules';
-import { FRAGMENT_EXCHANGE_COST, MODULE_TIER_ORDER } from '../format';
+import { FRAGMENT_EXCHANGE_COST, MODULE_TIER_ORDER, formatCount } from '../format';
+import { craftableNow } from '../progressModel';
 
 export type CraftState =
   | 'owned'
@@ -69,7 +72,7 @@ export function moduleTierCraftState(save: SaveLike, id: ModuleId, tier: ModuleT
 
 export type BlueprintState = 'unlocked' | 'exchangeable' | 'collecting' | 'preview';
 
-/** Whether a blueprint's target can actually be crafted in this (v0.1b) build. */
+/** Whether a blueprint's target can actually be crafted in this build. */
 export function isBlueprintTargetPlayable(id: BlueprintId): boolean {
   const target = BLUEPRINTS[id].target;
   return target.kind === 'module' ? V01B_PLAYABLE_MODULES.has(target.moduleId) : V01B_PLAYABLE_EVOLUTIONS.has(target.evolutionId);
@@ -77,7 +80,7 @@ export function isBlueprintTargetPlayable(id: BlueprintId): boolean {
 
 /**
  * Unlocked blueprints stay `unlocked`; otherwise a blueprint whose target is not playable
- * in v0.1b is a `preview` (never `exchangeable`), so Fragments can't be burned on it.
+ * in this build is a `preview` (never `exchangeable`), so Fragments can't be burned on it.
  */
 export function blueprintState(save: SaveLike, id: BlueprintId): BlueprintState {
   if (save.unlockedBlueprints.includes(id)) return 'unlocked';
@@ -150,3 +153,178 @@ export function nextModuleOption(
   const i = options.findIndex((o) => o.moduleId === current.moduleId && o.tier === current.tier);
   return options[i + 1] ?? null;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// v0.2 Command Deck view-model (inspector subjects, ship stats, ribbons, unlocks)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const AIRFRAME_ORDER: readonly AirframeId[] = ['chassis_balanced', 'chassis_interceptor', 'chassis_gunship', 'chassis_phantom'];
+
+/** Anything the live Inspector can describe (driven by keyboard / gamepad / pointer focus). */
+export type HangarSubject =
+  | { readonly kind: 'airframe'; readonly id: AirframeId }
+  | { readonly kind: 'weapon'; readonly id: WeaponId | null; readonly hardpoint: 'primary' | 'secondary' }
+  | { readonly kind: 'evolution'; readonly id: EvolutionId }
+  | { readonly kind: 'module'; readonly id: ModuleId; readonly tier: ModuleTier }
+  | { readonly kind: 'slot'; readonly slot: ModuleSlot }
+  | { readonly kind: 'blueprint'; readonly id: BlueprintId };
+
+/**
+ * Stable focus key of a subject. Matches `CraftableEntry.focusId` from `progressModel` for evolutions
+ * (`evol_*`), module tiers (`mod_*-tier`), blueprints (`bp_*`) and airframes (`chassis_*`).
+ */
+export function subjectFocusId(s: HangarSubject): string {
+  switch (s.kind) {
+    case 'airframe':
+    case 'evolution':
+    case 'blueprint':
+      return s.id;
+    case 'module':
+      return `${s.id}-${s.tier}`;
+    case 'weapon':
+      return `${s.hardpoint}-${s.id ?? 'none'}`;
+    case 'slot':
+      return `slot-${s.slot}`;
+  }
+}
+
+export const sameSubject = (a: HangarSubject | null, b: HangarSubject | null): boolean =>
+  a === b || (a !== null && b !== null && a.kind === b.kind && subjectFocusId(a) === subjectFocusId(b));
+
+/** Display-only mirror of `resolvePlayerLoadout`'s chassis + module stat math (no @sim import). */
+export interface ShipStats {
+  readonly moveSpeedFx: number;
+  readonly focusSpeedFx: number;
+  readonly maxShieldCharges: number;
+  readonly startingBombs: number;
+  readonly maxBombs: number;
+  readonly swapRampTicks: number;
+  readonly capacitorRateBonusBps: number;
+}
+
+export function shipStats(airframeId: AirframeId, modules: Readonly<Record<ModuleSlot, EquippedModuleSlot | null>>): ShipStats {
+  const af = AIRFRAMES[airframeId];
+  let moveSpeedFx = af.moveSpeedFx;
+  let focusSpeedFx = af.focusSpeedFx;
+  let maxShieldCharges = af.maxShieldCharges;
+  let maxBombs = af.maxBombs;
+  let capacitorRateBonusBps = af.capacitorRateBonusBps;
+  for (const slot of Object.keys(modules) as ModuleSlot[]) {
+    const eq = modules[slot];
+    if (eq === null) continue;
+    const def = MODULES[eq.moduleId];
+    if (def.slot !== slot) continue;
+    const effect = def.tiers.find((t) => t.tier === eq.tier)?.effect;
+    if (effect?.kind === 'reinforced_cell') maxShieldCharges += effect.extraCharges;
+    if (eq.tier !== 'prototype') continue;
+    for (const d of def.drawbacks) {
+      if (d.kind === 'move_speed_bps') {
+        moveSpeedFx = Math.round((moveSpeedFx * (10_000 + d.bps)) / 10_000);
+        focusSpeedFx = Math.round((focusSpeedFx * (10_000 + d.bps)) / 10_000);
+      } else if (d.kind === 'capacitor_rate_bps') capacitorRateBonusBps += d.bps;
+      else if (d.kind === 'max_shield_charges') maxShieldCharges += d.delta;
+      else if (d.kind === 'max_bombs') maxBombs += d.delta;
+    }
+  }
+  if (airframeId === 'chassis_phantom') {
+    maxShieldCharges = 1;
+    capacitorRateBonusBps = 0;
+  }
+  return { moveSpeedFx, focusSpeedFx, maxShieldCharges, startingBombs: af.startingBombs, maxBombs, swapRampTicks: af.swapRampTicks, capacitorRateBonusBps };
+}
+
+export type StatKey = 'speed' | 'focus' | 'shields' | 'bombs' | 'swap' | 'gauge';
+
+export interface StatRow {
+  readonly key: StatKey;
+  readonly label: string;
+  /** Segment value (fractional; StatBar rounds). Higher is always better. */
+  readonly value: number;
+  readonly segments: number;
+  readonly text: string;
+}
+
+const pxPerSecond = (fx: number): number => Math.round((fx * 60) / 256);
+
+/** Human-readable stat rows (SPEED · FOCUS SPEED · SHIELDS · BOMBS · SWAP TIME · GAUGE CHARGE). */
+export function shipStatRows(s: ShipStats): StatRow[] {
+  const gaugePct = 100 + s.capacitorRateBonusBps / 100;
+  return [
+    { key: 'speed', label: 'SPEED', value: (s.moveSpeedFx / 768) * 12, segments: 12, text: `${pxPerSecond(s.moveSpeedFx)} PX/S` },
+    { key: 'focus', label: 'FOCUS SPEED', value: (s.focusSpeedFx / 384) * 12, segments: 12, text: `${pxPerSecond(s.focusSpeedFx)} PX/S` },
+    { key: 'shields', label: 'SHIELDS', value: s.maxShieldCharges, segments: 3, text: `${s.maxShieldCharges} MAX` },
+    { key: 'bombs', label: 'BOMBS', value: s.maxBombs, segments: 6, text: `${s.startingBombs}/${s.maxBombs}` },
+    { key: 'swap', label: 'SWAP TIME', value: 120 / Math.max(1, s.swapRampTicks), segments: 12, text: `${(s.swapRampTicks / 60).toFixed(2)}s` },
+    { key: 'gauge', label: 'GAUGE CHARGE', value: gaugePct / 12.5, segments: 12, text: `${Math.round(gaugePct)}%` },
+  ];
+}
+
+/** −1 worse · 0 same · +1 better (raw, before segment rounding). */
+export function statDelta(cur: StatRow, next: StatRow | undefined): -1 | 0 | 1 {
+  if (next === undefined) return 0;
+  const d = next.value - cur.value;
+  return Math.abs(d) < 1e-6 ? 0 : d > 0 ? 1 : -1;
+}
+
+export type RibbonTone = 'emerald' | 'cyan' | 'amber' | 'crimson' | 'violet' | 'off';
+
+export interface Ribbon {
+  readonly label: string;
+  readonly tone: RibbonTone;
+}
+
+/** Crisp card state ribbon: EQUIPPED · OWNED · CRAFTABLE · NEED X · NEEDS BLUEPRINT · … */
+export function craftRibbon(state: CraftState, equipped: boolean, salvageShort: number): Ribbon {
+  switch (state) {
+    case 'owned':
+      return equipped ? { label: 'EQUIPPED', tone: 'emerald' } : { label: 'OWNED', tone: 'cyan' };
+    case 'craftable':
+      return { label: 'CRAFTABLE', tone: 'amber' };
+    case 'insufficient_salvage':
+      return { label: `NEED ${formatCount(salvageShort)}`, tone: 'crimson' };
+    case 'needs_blueprint':
+      return { label: 'NEEDS BLUEPRINT', tone: 'violet' };
+    case 'needs_previous_tier':
+      return { label: 'CRAFT PREVIOUS TIER', tone: 'off' };
+    case 'tier_locked':
+      return { label: 'TECH LOCKED', tone: 'off' };
+    case 'preview':
+      return { label: 'CLASSIFIED', tone: 'off' };
+  }
+}
+
+export type AirframeUnlockState = 'unlocked' | 'affordable' | 'locked';
+
+export interface AirframeUnlockInfo {
+  readonly state: AirframeUnlockState;
+  /** Exact rule from `AIRFRAME_UNLOCK_RULES`. */
+  readonly summary: string;
+  readonly cost: number;
+  readonly currency: 'salvage' | 'fragments' | null;
+  readonly have: number;
+}
+
+type UnlockSave = Pick<SquadronSaveV1, 'salvage' | 'blueprintFragments' | 'unlockedAirframes'>;
+
+export function airframeUnlockInfo(save: UnlockSave, id: AirframeId): AirframeUnlockInfo {
+  const rule = AIRFRAME_UNLOCK_RULES[id];
+  const currency = rule.salvageCost > 0 ? 'salvage' : rule.fragmentCost > 0 ? 'fragments' : null;
+  const cost = currency === 'salvage' ? rule.salvageCost : currency === 'fragments' ? rule.fragmentCost : 0;
+  const have = currency === 'fragments' ? save.blueprintFragments : save.salvage;
+  const state: AirframeUnlockState = save.unlockedAirframes.includes(id)
+    ? 'unlocked'
+    : currency !== null && have >= cost
+      ? 'affordable'
+      : 'locked';
+  return { state, summary: rule.summary, cost, currency, have };
+}
+
+/** Live "READY" badge counts per Hangar tab, from the shared `craftableNow(save)` selector. */
+export function readyCountByTab(save: Parameters<typeof craftableNow>[0]): Readonly<Record<HangarTabId, number>> {
+  const out: Record<HangarTabId, number> = { loadout: 0, evolutions: 0, modules: 0, blueprints: 0 };
+  for (const e of craftableNow(save)) out[e.tab] += 1;
+  return out;
+}
+
+/** Salvage still missing for a craft (0 when affordable). */
+export const salvageShort = (save: Pick<SquadronSaveV1, 'salvage'>, cost: number): number => Math.max(0, cost - save.salvage);
