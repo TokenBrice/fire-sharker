@@ -8,10 +8,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ResolvedPilotLoadout } from '@content/types';
 import { WEAPONS } from '@content/weapons';
-import { FX_SCALE, SHARK_FIRE_MAX_EDGE_FX, TICK_HZ } from '@sim/constants';
+import { FX_SCALE, SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, SHARK_FIRE_MAX_EDGE_FX, TICK_HZ } from '@sim/constants';
 import { LOOT_RNG_SALT, SIM_RNG_SALT, VFX_RNG_SALT, createRng } from '@sim/math/rng';
 import { pushEvent } from '@sim/state/events';
-import { allocPlayerShot, freeSlot } from '@sim/state/pools';
+import { allocPlayerShot, freeSlot, type EnemySlot } from '@sim/state/pools';
 import { computeStateHash, createWorldState, serializeWorldState, type WorldState } from '@sim/state/world';
 import {
   FILTERED_LAYERS,
@@ -36,7 +36,17 @@ import {
   type ColorMatrix,
 } from '@render/palette';
 import { rasterizeText } from '@render/pixelFont';
-import { PixiRenderer, playerFireGroupAlpha, terrainTileAt } from '@render/renderer';
+import {
+  PixiRenderer,
+  interpBossCoord,
+  interpEnemyX,
+  interpEnemyY,
+  interpScrollPx,
+  playerFireGroupAlpha,
+  terrainTileAt,
+  turretBarrelRotation,
+  wrapAngle,
+} from '@render/renderer';
 import { bakeProceduralSprites, type RawBakedSprite, type SpriteId } from '@render/sprites/proceduralBakery';
 import {
   BOMB_RING_TICKS,
@@ -46,6 +56,7 @@ import {
   VfxSystem,
   measurePlayerVfxCoverage,
   samplePlayerShots,
+  shotScreenRect,
   type PlayerShotRenderSample,
 } from '@render/vfx';
 
@@ -252,6 +263,7 @@ describe('v01b coverage measurer semantics', () => {
     y,
     scaleX: 1,
     scaleY: 1,
+    minTop: -Infinity,
   });
   const alphaCount = (id: SpriteId): number => opaquePixels(baked.get(id) as RawBakedSprite).length;
 
@@ -502,6 +514,268 @@ describe('vfxRng isolation', () => {
       for (let i = 0; i < BOMB_RING_TICKS; i++) v.step();
       expect(v.bombFlashAlpha).toBe(0);
       expect(v.rings.every((r) => !r.active)).toBe(true);
+    }
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Phase 1 committee regressions — interpolation, turret traverse, flame edge, flak ring
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('v01a ground units & ground FX stay locked to the interpolated terrain scroll', () => {
+  type GroundUnit = Pick<EnemySlot, 'x' | 'y' | 'vx' | 'vy' | 'path'>;
+  const ALPHAS = [0, 0.25, 0.5, 0.75, 1] as const;
+
+  it.each([SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, 333])('scroll_ground y moves exactly with L0_Terrain at scrollSpeedFx=%i', (speed) => {
+    // One sim tick: the terrain and a scroll_ground unit (vy = 0) both advance by scrollSpeedFx.
+    const tl = { totalScrollPxFx: 1_000 * FX_SCALE + 77, scrollSpeedFx: speed };
+    const unit: GroundUnit = { x: 90 * FX_SCALE, y: 120 * FX_SCALE + 13, vx: 0, vy: 0, path: 'scroll_ground' };
+    // Exact pre-tick positions (alpha = 1 of the previous tick).
+    const prevScroll = interpScrollPx(tl, 1);
+    const prevY = interpEnemyY(unit, speed, 1);
+    tl.totalScrollPxFx += speed;
+    unit.y += speed;
+    // alpha = 0 of the new tick resumes exactly where the previous frame ended (no snap).
+    expect(interpScrollPx(tl, 0)).toBeCloseTo(prevScroll, 9);
+    expect(interpEnemyY(unit, speed, 0)).toBeCloseTo(prevY, 9);
+    for (const a of ALPHAS) {
+      const terrainDelta = interpScrollPx(tl, a) - prevScroll;
+      const unitDelta = interpEnemyY(unit, speed, a) - prevY;
+      expect(unitDelta, `alpha ${a}`).toBeCloseTo(terrainDelta, 9);
+      expect(unitDelta, `alpha ${a}`).toBeCloseTo((speed / FX_SCALE) * a, 9);
+    }
+    // Endpoints are exact (no snap at the tick boundary).
+    expect(interpEnemyY(unit, speed, 1)).toBe(unit.y / FX_SCALE);
+  });
+
+  it('scroll_ground units that also steer sideways keep x on their own vx', () => {
+    const unit: GroundUnit = { x: 50 * FX_SCALE, y: 0, vx: 128, vy: 0, path: 'scroll_ground' };
+    expect(interpEnemyX(unit, 0.5)).toBeCloseTo((50 * FX_SCALE - 64) / FX_SCALE, 9);
+  });
+
+  it('non-ground paths still interpolate on vy alone (scroll never leaks into air units)', () => {
+    const air: GroundUnit = { x: 0, y: 200 * FX_SCALE, vx: 0, vy: 512, path: 'straight' };
+    for (const a of ALPHAS) {
+      expect(interpEnemyY(air, SCROLL_ELASTIC_MAX_FX, a)).toBeCloseTo((200 * FX_SCALE - 512 * (1 - a)) / FX_SCALE, 9);
+    }
+  });
+
+  it('crater decals and ground-origin explosions use the same interpolated scroll as L0', () => {
+    const world = coopWorld(3);
+    world.timeline.totalScrollPxFx = 500 * FX_SCALE;
+    world.timeline.scrollSpeedFx = SCROLL_ELASTIC_MAX_FX;
+    const ground = pushEvent(world.events, 'enemy_destroyed', world.tick, 0);
+    const air = pushEvent(world.events, 'enemy_destroyed', world.tick, 0);
+    if (!ground || !air) throw new Error('event ring full');
+    ground.xFx = 60 * FX_SCALE;
+    ground.yFx = 140 * FX_SCALE;
+    ground.size = 'medium';
+    ground.kind = 'ground';
+    air.xFx = 200 * FX_SCALE;
+    air.yFx = 90 * FX_SCALE;
+    air.size = 'medium';
+    const vfx = new VfxSystem(world.runSeed);
+    vfx.ingestEvents(world.events, world);
+    const decal = vfx.decals.find((d) => d.active);
+    const groundBoom = vfx.explosions.find((e) => e.active && e.groundAnchored);
+    const airBoom = vfx.explosions.find((e) => e.active && !e.groundAnchored);
+    if (!decal || !groundBoom || !airBoom) throw new Error('expected decal + ground and air explosions');
+
+    // Spawn-tick frame at alpha = 1: both sit exactly on the event point.
+    expect(VfxSystem.explosionScreenY(groundBoom, interpScrollPx(world.timeline, 1))).toBe(140);
+    for (let tick = 0; tick < 6; tick++) {
+      vfx.step();
+      world.timeline.totalScrollPxFx += world.timeline.scrollSpeedFx;
+      for (const a of [0.25, 0.5, 0.75]) {
+        const scroll = interpScrollPx(world.timeline, a);
+        const crater = VfxSystem.groundAnchoredY(decal.y, decal.scrollAtSpawnPx, scroll);
+        // Locked to the crater (and therefore to the terrain) on every sub-tick frame.
+        expect(VfxSystem.explosionScreenY(groundBoom, scroll)).toBeCloseTo(crater, 9);
+        expect(crater - 140).toBeCloseTo(scroll - 500, 9);
+        // Air blasts stay in screen space.
+        expect(VfxSystem.explosionScreenY(airBoom, scroll)).toBe(90);
+      }
+    }
+    // Satellites of a large ground blast inherit the terrain anchor.
+    const v2 = new VfxSystem(1);
+    v2.spawnExplosion('large', 10, 10, 0, 42);
+    expect(v2.explosions.filter((e) => e.active).every((e) => e.groundAnchored && e.scrollAtSpawnPx === 42)).toBe(true);
+  });
+});
+
+describe('v01a boss turret barrel traverse', () => {
+  const HALF = Math.PI / 2;
+  const legacy = (dx: number, dy: number): number => {
+    // The pre-fix formula (clamp without wrap) — kept only to prove the regression.
+    const DIR = (Math.PI * 2) / 16;
+    const aim = Math.atan2(dy, dx) - HALF;
+    return Math.max(-HALF, Math.min(HALF, Math.round(aim / DIR) * DIR));
+  };
+
+  it('wrapAngle maps into (-π, π]', () => {
+    expect(wrapAngle(0)).toBe(0);
+    expect(wrapAngle(-Math.PI)).toBeCloseTo(Math.PI, 12);
+    expect(wrapAngle(Math.PI)).toBeCloseTo(Math.PI, 12);
+    expect(wrapAngle((-5 * Math.PI) / 4)).toBeCloseTo((3 * Math.PI) / 4, 12);
+    expect(wrapAngle((7 * Math.PI) / 2)).toBeCloseTo(-HALF, 12);
+    for (let r = -20; r <= 20; r += 0.37) {
+      const w = wrapAngle(r);
+      expect(w).toBeGreaterThan(-Math.PI);
+      expect(w).toBeLessThanOrEqual(Math.PI);
+    }
+  });
+
+  it('rest (target straight below) is 0; side stops are ±π/2 within the traverse arc', () => {
+    expect(turretBarrelRotation(0, 50)).toBe(0);
+    expect(turretBarrelRotation(-50, 0)).toBeCloseTo(HALF, 12); // left stop
+    expect(turretBarrelRotation(50, 0)).toBeCloseTo(-HALF, 12); // right stop
+  });
+
+  it('targets above-left pin to the LEFT stop and above-right to the RIGHT stop (never snap backwards)', () => {
+    expect(turretBarrelRotation(-40, -40)).toBeCloseTo(HALF, 12);
+    expect(turretBarrelRotation(-5, -80)).toBeCloseTo(HALF, 12);
+    expect(turretBarrelRotation(40, -40)).toBeCloseTo(-HALF, 12);
+    expect(turretBarrelRotation(5, -80)).toBeCloseTo(-HALF, 12);
+    // The pre-fix formula flipped above-left targets to the opposite (right) stop.
+    expect(legacy(-40, -40)).toBeCloseTo(-HALF, 12);
+  });
+
+  it('sweeping a target around each side is monotonic and never crosses to the other side', () => {
+    // Left side: from straight below (θ = π/2) counter-clockwise past left to almost straight above.
+    let prev = -Infinity;
+    for (let deg = 90; deg <= 265; deg += 1) {
+      const t = (deg * Math.PI) / 180;
+      const r = turretBarrelRotation(Math.cos(t) * 60, Math.sin(t) * 60);
+      expect(r, `left ${deg}°`).toBeGreaterThanOrEqual(0);
+      expect(r, `left ${deg}°`).toBeLessThanOrEqual(HALF + 1e-12);
+      expect(r).toBeGreaterThanOrEqual(prev - 1e-12);
+      prev = r;
+    }
+    // Right side: from straight below clockwise past right to almost straight above.
+    prev = Infinity;
+    for (let deg = 90; deg >= -85; deg -= 1) {
+      const t = (deg * Math.PI) / 180;
+      const r = turretBarrelRotation(Math.cos(t) * 60, Math.sin(t) * 60);
+      expect(r, `right ${deg}°`).toBeLessThanOrEqual(0);
+      expect(r, `right ${deg}°`).toBeGreaterThanOrEqual(-HALF - 1e-12);
+      expect(r).toBeLessThanOrEqual(prev + 1e-12);
+      prev = r;
+    }
+  });
+});
+
+describe('v01a Shark Fire plume: drawn leading edge never passes the 151 px hard cap', () => {
+  const capPx = SHARK_FIRE_MAX_EDGE_FX / FX_SCALE;
+  const flameSprites: SpriteId[] = ['shot_flame_0', 'shot_flame_1', 'shot_flame_2', 'shot_flame_3', 'shot_flame_backdraft'];
+
+  it('every level / evolution, every travel distance, every interpolation alpha stays within 151 px of the muzzle', () => {
+    expect(capPx).toBe(151);
+    const flame = WEAPONS.wpn_flame;
+    const world = coopWorld(11);
+    const shots = world.pools.playerShots;
+    const samples: PlayerShotRenderSample[] = [];
+    let worstReachPx = 0;
+    let clampedFrames = 0;
+    for (const evolutionId of [null, 'evol_flame_backdraft'] as const) {
+      for (const tier of flame.tiers) {
+        const em = tier.emitters[0];
+        if (!em) throw new Error('flame tier without emitter');
+        for (const originYPx of [340.25, 300, 251.5]) {
+          for (let i = 0; i < shots.length; i++) freeSlot(shots, i);
+          const idx = allocPlayerShot(world);
+          const s = shots[idx];
+          if (!s) throw new Error('no shot');
+          s.active = true;
+          s.pilot = 0;
+          s.weaponId = 'wpn_flame';
+          s.evolutionId = evolutionId;
+          s.weaponLevel = tier.level;
+          s.originX = 135 * FX_SCALE;
+          s.originY = Math.round(originYPx * FX_SCALE);
+          s.x = s.originX;
+          s.vx = 0;
+          s.vy = -em.speedFx;
+          s.radiusFx = em.hitboxRadiusFx;
+          s.rangeFx = em.rangeFx;
+          s.hardRangeCapFx = SHARK_FIRE_MAX_EDGE_FX;
+          // Walk the sim's motion, including the pinned final tick (y - radius = origin - cap).
+          const pinnedY = s.originY - SHARK_FIRE_MAX_EDGE_FX + s.radiusFx;
+          for (let y = s.originY; ; y -= em.speedFx) {
+            s.y = Math.max(y, pinnedY);
+            for (const a of [0, 0.25, 0.5, 0.75, 1]) {
+              samplePlayerShots(shots, a, samples);
+              const sample = samples[0];
+              if (!sample) throw new Error('no sample');
+              const sprite = baked.get(sample.spriteId);
+              if (!sprite) throw new Error(`missing ${sample.spriteId}`);
+              expect(flameSprites).toContain(sample.spriteId);
+              const r = shotScreenRect(sample, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY);
+              const reach = s.originY / FX_SCALE - r.top;
+              worstReachPx = Math.max(worstReachPx, reach);
+              expect(reach, `${sample.spriteId} Lv${tier.level} y=${s.y} a=${a}`).toBeLessThanOrEqual(capPx);
+              const unclamped = shotScreenRect({ ...sample, minTop: -Infinity }, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY);
+              if (unclamped.top < r.top) clampedFrames++;
+              expect(r.height).toBeGreaterThanOrEqual(1);
+              // Clamping only moves the leading edge; the trailing edge is untouched.
+              expect(r.top + r.height).toBe(Math.max(unclamped.top + unclamped.height, r.top + 1));
+            }
+            if (s.y === pinnedY) break;
+          }
+        }
+      }
+    }
+    // The clamp is exercised (unclamped sprites would overshoot the cap) and the plume still reaches it.
+    expect(clampedFrames).toBeGreaterThan(0);
+    expect(worstReachPx).toBeGreaterThan(capPx - 1.5);
+  });
+
+  it('the coverage measurer rasterizes the SAME clamped footprint (no pixel above the cap row)', () => {
+    const sample: PlayerShotRenderSample = { spriteId: 'shot_flame_backdraft', pilot: 0, x: 135, y: 160, scaleX: 1.5, scaleY: 1.25, minTop: 155 };
+    const sprite = baked.get('shot_flame_backdraft');
+    if (!sprite) throw new Error('missing sprite');
+    const r = shotScreenRect(sample, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY);
+    expect(r.top).toBe(155);
+    const clamped = measurePlayerVfxCoverage([sample], baked).coveredPx;
+    const free = measurePlayerVfxCoverage([{ ...sample, minTop: -Infinity }], baked).coveredPx;
+    expect(clamped).toBeGreaterThan(0);
+    expect(clamped).toBeLessThan(free);
+  });
+
+  it('shots without a hard range cap are never clamped', () => {
+    const world = coopWorld(12);
+    const idx = allocPlayerShot(world);
+    const s = world.pools.playerShots[idx];
+    if (!s) throw new Error('no shot');
+    s.active = true;
+    s.weaponId = 'wpn_beam';
+    s.weaponLevel = 1;
+    s.hardRangeCapFx = 0;
+    s.y = 10 * FX_SCALE;
+    const [sample] = samplePlayerShots(world.pools.playerShots, 1);
+    expect(sample?.minTop).toBe(-Infinity);
+  });
+});
+
+describe('v01a thermal flak ring: shaken with the boss, under enemy bullets', () => {
+  it('lives on L5 (shaken, below L6/L7) and not on the steady L8 HUD', () => {
+    const r = new PixiRenderer({ baked, latencyMarker: false });
+    const l5 = r.getLayer('L5_ExplosionsPickups').children.map((c) => c.label);
+    expect(l5[0]).toBe('L5_flak');
+    expect(r.getLayer('L8_InWorldHUD').children.map((c) => c.label)).not.toContain('L5_flak');
+    for (const k of ['flakWarning', 'flakWarningHi', 'flakBurn'] as const) {
+      const layer = RUNTIME_COLORS[k].layer;
+      expect(layer).toBe('L5_ExplosionsPickups');
+      expect(RENDER_LAYERS.indexOf(layer)).toBeLessThan(RENDER_LAYERS.indexOf('L6_EnemyBullets'));
+    }
+    r.dispose();
+  });
+
+  it('ring centre uses the same interpolated, pixel-snapped boss anchor as the hull', () => {
+    const x = 135 * FX_SCALE + 100;
+    const vx = 200;
+    for (const a of [0, 0.25, 0.5, 0.75, 1]) {
+      expect(interpBossCoord(x, vx, a)).toBe(Math.round((x - vx * (1 - a)) / FX_SCALE));
+      expect(Number.isInteger(interpBossCoord(x, vx, a))).toBe(true);
     }
   });
 });

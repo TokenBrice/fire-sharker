@@ -101,12 +101,33 @@ function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all'
   );
 }
 
-function PilotPanel({ p, loadout, s }: { readonly p: PilotHudSnapshot; readonly loadout: PilotLoadout; readonly s: HudSnapshot }) {
+/**
+ * The only Hangar-side facts a combat pilot panel may read: the airframe (fixed for the
+ * whole sortie) and whether an avionics module is fitted. Weapons, evolutions and the
+ * secondary hardpoint are NEVER taken from the saved loadout — they come strictly from
+ * the live `PilotHudSnapshot`, so a Title-screen starter weapon (or an in-run swap /
+ * evolution) is never contradicted by whatever the Hangar has saved.
+ */
+export interface PilotPanelHangarTags {
+  readonly airframeId: PilotLoadout['airframeId'];
+  readonly avionicsFitted: boolean;
+}
+
+export function pilotPanelHangarTags(loadout: Readonly<PilotLoadout>): PilotPanelHangarTags {
+  return { airframeId: loadout.airframeId, avionicsFitted: loadout.modules.avionics !== null };
+}
+
+/** Avionics row: fitted in the Hangar OR observably cycling in the live run. */
+export function showAvionicsRow(p: Pick<PilotHudSnapshot, 'avionicsCooldownRemaining'>, tags: PilotPanelHangarTags): boolean {
+  return tags.avionicsFitted || p.avionicsCooldownRemaining > 0;
+}
+
+function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tags: PilotPanelHangarTags; readonly s: HudSnapshot }) {
   const slot = p.pilot === 0 ? 'p1' : 'p2';
   const status = pilotStatusLabel(p.status);
-  const airframe = AIRFRAMES[loadout.airframeId];
+  const airframe = AIRFRAMES[tags.airframeId];
   const swapMax = Math.max(airframe.swapRampTicks, p.swapRampTicksRemaining, 1);
-  const evolution = p.activeEvolutionId ? STRINGS_EN.evolutions[p.activeEvolutionId].name.toUpperCase() : null;
+  const evolution = p.activeEvolutionId !== null ? STRINGS_EN.evolutions[p.activeEvolutionId].name.toUpperCase() : null;
   const isMax = p.weaponLevel === 4;
   const lockout = p.capacitorLockoutTicks > 0;
   const capTone = lockout ? 'crimson' : p.capacitorPercent >= 100 ? 'cyan' : 'emerald';
@@ -121,7 +142,7 @@ function PilotPanel({ p, loadout, s }: { readonly p: PilotHudSnapshot; readonly 
     >
       <header className="fs-pilot-head">
         <span className="fs-pilot-tag">{p.pilot === 0 ? '1P' : '2P'}</span>
-        <span className="fs-pilot-airframe">{STRINGS_EN.airframes[loadout.airframeId].name.toUpperCase()}</span>
+        <span className="fs-pilot-airframe">{STRINGS_EN.airframes[tags.airframeId].name.toUpperCase()}</span>
         <Badge tone={status.tone === 'ok' ? 'emerald' : status.tone === 'warn' ? 'amber' : status.tone === 'danger' ? 'crimson' : 'off'} pulse={status.tone === 'danger'}>
           {status.label}
         </Badge>
@@ -190,7 +211,13 @@ function PilotPanel({ p, loadout, s }: { readonly p: PilotHudSnapshot; readonly 
         </div>
       </div>
 
-      <div className={cx('fs-weapon', `hue-${WEAPON_HUE[p.activeWeaponId]}`)}>
+      <div
+        className={cx('fs-weapon', `hue-${WEAPON_HUE[p.activeWeaponId]}`)}
+        data-testid={`hud-loadout-${slot}`}
+        data-weapon={p.activeWeaponId}
+        data-evolution={p.activeEvolutionId ?? ''}
+        data-secondary={p.secondaryWeaponId ?? ''}
+      >
         <div className="fs-weapon-head">
           <span className="fs-weapon-name" data-testid={`hud-weapon-${slot}`}>
             {WEAPON_SHORT[p.activeWeaponId]}
@@ -223,7 +250,7 @@ function PilotPanel({ p, loadout, s }: { readonly p: PilotHudSnapshot; readonly 
             <Gauge percent={100 - ratioPercent(p.swapRampTicksRemaining, swapMax)} tone="cyan" segments={8} label="Swap ramp" className="is-thin" />
           </div>
         )}
-        {loadout.modules.avionics !== null && (
+        {showAvionicsRow(p, tags) && (
           <div className="fs-avionics">
             <span className="fs-readout-label">AVIONICS</span>
             {p.avionicsCooldownRemaining > 0 ? (
@@ -360,7 +387,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
         {coop ? (
           <>
             <ScoreBlock s={s} part="score" />
-            <PilotPanel p={p1} loadout={s.save.p1Loadout} s={s} />
+            <PilotPanel p={p1} tags={pilotPanelHangarTags(s.save.p1Loadout)} s={s} />
           </>
         ) : (
           <ScoreBlock s={s} part="all" />
@@ -407,10 +434,10 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
         {coop ? (
           <>
             <ScoreBlock s={s} part="sector" />
-            <PilotPanel p={p2} loadout={s.save.p2Loadout} s={s} />
+            <PilotPanel p={p2} tags={pilotPanelHangarTags(s.save.p2Loadout)} s={s} />
           </>
         ) : (
-          <PilotPanel p={p1} loadout={s.save.p1Loadout} s={s} />
+          <PilotPanel p={p1} tags={pilotPanelHangarTags(s.save.p1Loadout)} s={s} />
         )}
       </aside>
 

@@ -60,9 +60,9 @@ export const RUNTIME_COLORS = {
   shieldHalo: { color: HUD.shatter, layer: 'L7_PlayerHitboxes' },
   shatterRing: { color: HUD.shatter, layer: 'L8_InWorldHUD' },
   shatterCore: { color: HUD.shatterCore, layer: 'L8_InWorldHUD' },
-  flakWarning: { color: ENEMY.warnRed, layer: 'L8_InWorldHUD' },
-  flakWarningHi: { color: ENEMY.hazard, layer: 'L8_InWorldHUD' },
-  flakBurn: { color: FX.fireOrange, layer: 'L8_InWorldHUD' },
+  flakWarning: { color: ENEMY.warnRed, layer: 'L5_ExplosionsPickups' },
+  flakWarningHi: { color: ENEMY.hazard, layer: 'L5_ExplosionsPickups' },
+  flakBurn: { color: FX.fireOrange, layer: 'L5_ExplosionsPickups' },
   calloutScore: { color: FX.flashCream, layer: 'L8_InWorldHUD' },
   calloutExtend: { color: PICKUP.beaconRing, layer: 'L8_InWorldHUD' },
   calloutShield: { color: HUD.shatter, layer: 'L8_InWorldHUD' },
@@ -85,6 +85,12 @@ export interface PlayerShotRenderSample {
   readonly y: number;
   readonly scaleX: number;
   readonly scaleY: number;
+  /**
+   * Highest on-screen row (playfield px, integer) the drawn sprite may reach: the sim's
+   * hard range cap (`SHARK_FIRE_MAX_EDGE_FX`, 151 px) measured from the shot's muzzle
+   * origin. `-Infinity` when the shot has no hard range cap.
+   */
+  readonly minTop: number;
 }
 
 type MutableSample = { -readonly [K in keyof PlayerShotRenderSample]: PlayerShotRenderSample[K] };
@@ -96,7 +102,10 @@ export interface ScreenRect {
   readonly height: number;
 }
 
-/** Flame plumes widen as they travel (tapered Shark Fire), reaching 1.5× width at the range cap. */
+/**
+ * Flame plumes widen as they travel (tapered Shark Fire), reaching 1.5× width at the range cap.
+ * The drawn leading edge is still clamped to the sim's hard range cap (see `shotScreenRect`).
+ */
 export const FLAME_PLUME_GROWTH_X = 0.5;
 export const FLAME_PLUME_GROWTH_Y = 0.25;
 
@@ -135,6 +144,9 @@ export function samplePlayerShots(
     const yFx = s.y - s.vy * (1 - a);
     let scaleX = 1;
     let scaleY = 1;
+    // Leading-edge wall: the sim pins `y - radius` at `originY - hardRangeCapFx`, so the
+    // drawn plume may never reach above that row either (ceil = stay on the muzzle side).
+    const minTop = s.hardRangeCapFx > 0 ? Math.ceil((s.originY - s.hardRangeCapFx) / FX_SCALE) : -Infinity;
     if (s.weaponId === 'wpn_flame') {
       const range = s.hardRangeCapFx > 0 ? s.hardRangeCapFx : s.rangeFx;
       const t = range > 0 ? Math.min(1, Math.hypot(xFx - s.originX, yFx - s.originY) / range) : 0;
@@ -143,7 +155,7 @@ export function samplePlayerShots(
     }
     let sample = out[n] as MutableSample | undefined;
     if (!sample) {
-      sample = { spriteId: 'shot_spread_lv1', pilot: 0, x: 0, y: 0, scaleX: 1, scaleY: 1 };
+      sample = { spriteId: 'shot_spread_lv1', pilot: 0, x: 0, y: 0, scaleX: 1, scaleY: 1, minTop: -Infinity };
       out[n] = sample;
     }
     sample.spriteId = playerShotSpriteId(s);
@@ -152,6 +164,7 @@ export function samplePlayerShots(
     sample.y = yFx / FX_SCALE;
     sample.scaleX = scaleX;
     sample.scaleY = scaleY;
+    sample.minTop = minTop;
     n++;
   }
   out.length = n;
@@ -160,7 +173,11 @@ export function samplePlayerShots(
 
 /**
  * Integer destination rect of a sample. The renderer places each L4 sprite with anchor 0
- * at `(left, top)` and size `width × height`, so this IS the on-screen footprint.
+ * at `(left, top)` and size `width × height`, so this IS the on-screen footprint (also
+ * rasterized by `measurePlayerVfxCoverage`).
+ *
+ * Range-capped plumes are compressed against `sample.minTop` (bottom edge kept), so the
+ * drawn leading edge never extends past the sim's hard range cap from the muzzle.
  */
 export function shotScreenRect(
   sample: PlayerShotRenderSample,
@@ -170,10 +187,15 @@ export function shotScreenRect(
   anchorY: number,
 ): ScreenRect {
   const width = Math.max(1, Math.round(spriteW * sample.scaleX));
-  const height = Math.max(1, Math.round(spriteH * sample.scaleY));
+  let height = Math.max(1, Math.round(spriteH * sample.scaleY));
+  let top = Math.round(sample.y - anchorY * height);
+  if (top < sample.minTop) {
+    height = Math.max(1, top + height - sample.minTop);
+    top = sample.minTop;
+  }
   return {
     left: Math.round(sample.x - anchorX * width),
-    top: Math.round(sample.y - anchorY * height),
+    top,
     width,
     height,
   };
@@ -257,6 +279,10 @@ export interface ExplosionFx {
   ageTicks: number;
   ticksPerFrame: number;
   frames: readonly SpriteId[];
+  /** Ground-origin explosions scroll with the terrain, locked to their crater decal. */
+  groundAnchored: boolean;
+  /** Terrain scroll (px) at spawn; only meaningful when `groundAnchored`. */
+  scrollAtSpawnPx: number;
 }
 
 export interface SparkFx {
@@ -383,6 +409,8 @@ export class VfxSystem {
       ageTicks: 0,
       ticksPerFrame: 3,
       frames: SM_FRAMES,
+      groundAnchored: false,
+      scrollAtSpawnPx: 0,
     }));
     this.sparks = makePool(MAX_SPARKS, () => ({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, color: FX.spark, size: 1 as 1 | 2, ageTicks: 0 }));
     this.rings = makePool(MAX_RINGS, () => ({ active: false, kind: 'shatter' as RingKind, x: 0, y: 0, ageTicks: 0, maxTicks: 1, maxRadius: 0 }));
@@ -461,7 +489,13 @@ export class VfxSystem {
     this.shakeTrauma = Math.min(1, this.shakeTrauma + trauma);
   }
 
-  spawnExplosion(stage: ExplosionStage, x: number, y: number, delayTicks = 0): void {
+  /**
+   * `groundScrollPx`: terrain scroll at spawn for a ground-origin blast (it then scrolls
+   * with the terrain, exactly like its crater decal); `null` for air / screen-space blasts.
+   */
+  spawnExplosion(stage: ExplosionStage, x: number, y: number, delayTicks = 0, groundScrollPx: number | null = null): void {
+    const groundAnchored = groundScrollPx !== null;
+    const scrollAtSpawnPx = groundScrollPx ?? 0;
     const e = claimSlot(this.explosions);
     e.active = true;
     e.x = x;
@@ -472,6 +506,8 @@ export class VfxSystem {
     e.frames = stage === 'small' ? SM_FRAMES : LG_FRAMES;
     e.scale = stage === 'large' ? 2 : 1;
     e.ticksPerFrame = stage === 'large' ? 4 : 3;
+    e.groundAnchored = groundAnchored;
+    e.scrollAtSpawnPx = scrollAtSpawnPx;
     this.spawnSparks(x, y, SPARK_COUNT[stage], stage === 'large' ? 2.6 : 1.8, stage === 'large' ? 26 : 18, false);
     if (stage === 'large') {
       for (let i = 0; i < 3; i++) {
@@ -485,6 +521,8 @@ export class VfxSystem {
         sat.frames = SM_FRAMES;
         sat.scale = 1;
         sat.ticksPerFrame = 3;
+        sat.groundAnchored = groundAnchored;
+        sat.scrollAtSpawnPx = scrollAtSpawnPx;
       }
     }
     this.addShake(SHAKE_TRAUMA[stage]);
@@ -577,8 +615,9 @@ export class VfxSystem {
       }
       case 'enemy_destroyed': {
         const stage = sizeToStage(e.size);
-        this.spawnExplosion(stage, x, y);
-        if (e.kind === 'ground') this.spawnDecal(stage === 'small' ? 'crater_sm' : 'crater_lg', x, y, scrollPx);
+        const ground = e.kind === 'ground';
+        this.spawnExplosion(stage, x, y, 0, ground ? scrollPx : null);
+        if (ground) this.spawnDecal(stage === 'small' ? 'crater_sm' : 'crater_lg', x, y, scrollPx);
         if (e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 10);
         break;
       }
@@ -694,6 +733,20 @@ export class VfxSystem {
     if (!e.active || e.delayTicks > 0) return null;
     const i = Math.min(e.frames.length - 1, Math.floor(e.ageTicks / e.ticksPerFrame));
     return e.frames[i] ?? null;
+  }
+
+  /**
+   * On-screen y of a terrain-locked effect (crater decal / ground explosion) spawned at
+   * `y` when the terrain had scrolled `scrollAtSpawnPx`, drawn at interpolated terrain
+   * scroll `scrollPx` (the SAME value `L0_Terrain` uses this frame).
+   */
+  static groundAnchoredY(y: number, scrollAtSpawnPx: number, scrollPx: number): number {
+    return y + (scrollPx - scrollAtSpawnPx);
+  }
+
+  /** On-screen y of an explosion at interpolated terrain scroll `scrollPx`. */
+  static explosionScreenY(e: Readonly<ExplosionFx>, scrollPx: number): number {
+    return e.groundAnchored ? VfxSystem.groundAnchoredY(e.y, e.scrollAtSpawnPx, scrollPx) : e.y;
   }
 
   /** Ring radius / alpha at its current age. */
