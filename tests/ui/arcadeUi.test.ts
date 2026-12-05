@@ -27,6 +27,25 @@ import {
   secondaryWeaponPatch,
 } from '@ui/hangar/hangarModel';
 import { coopWarningText } from '@ui/overlays/CoopInputWarning';
+import {
+  WEAPON_TAGLINE,
+  nextLevelHint,
+  overdriveBps,
+  pIconsRemaining,
+  retrofitCategory,
+  synergyLabel,
+  weaponLevelDelta,
+  weaponPatternLabel,
+  xpMilestone,
+} from '@ui/format';
+import { RETROFITS } from '@content/retrofits';
+import { craftableNow, nextUpgradeGoal } from '@ui/progressModel';
+import { PREVIEW_LEVELS, patternFrameAt, simulatedReachPx, weaponProfile, weaponReach } from '@ui/viz/patternModel';
+import { statSegments } from '@ui/viz/StatBar';
+import { costShortfall } from '@ui/viz/CostTag';
+import { SETTING_ROWS, activateSetting, adjustSetting, stepVolume } from '@ui/settings/SettingsPanel';
+import { promptGlyphs } from '@ui/kit';
+import { LEVEL_UP_FLASH_TICKS, levelUpReducer } from '@ui/hud/CombatFrame';
 import { makeHudSnapshot } from './hudFixture';
 
 const withSave = (patch: Partial<SquadronSaveV1>): SquadronSaveV1 => ({ ...makeHudSnapshot().save, ...patch });
@@ -204,5 +223,144 @@ describe('reinforced cell summary', () => {
   it('omits neutral charge HP on the prototype tier', () => {
     expect(describeModuleEffect({ kind: 'reinforced_cell', extraCharges: 1, hpBps: 10_000 })).toBe('+1 MAX CHARGE');
     expect(describeModuleEffect({ kind: 'reinforced_cell', extraCharges: 0, hpBps: 12_500 })).toBe('+25% CHARGE HP');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// v0.2 FLIGHT DECK view-models
+// ─────────────────────────────────────────────────────────────────────────────
+
+const WEAPON_IDS = ['wpn_spread', 'wpn_flame', 'wpn_beam'] as const;
+
+describe('patternModel (shot pattern preview)', () => {
+  it('reach parity with the sim tables: Spread 100% · Beam 100% · Shark Fire 69%', () => {
+    expect(weaponReach('wpn_spread').pct).toBe(100);
+    expect(weaponReach('wpn_beam').pct).toBe(100);
+    expect(weaponReach('wpn_flame').pct).toBe(69);
+  });
+
+  it('weapon profiles are 1..5 bars, monotone in level, and differentiate the trinity', () => {
+    for (const id of WEAPON_IDS) {
+      let prev = 0;
+      for (const lv of PREVIEW_LEVELS) {
+        const p = weaponProfile(id, lv);
+        for (const b of [p.reachBars, p.powerBars, p.controlBars]) {
+          expect(b).toBeGreaterThanOrEqual(1);
+          expect(b).toBeLessThanOrEqual(5);
+        }
+        expect(p.powerBars).toBeGreaterThanOrEqual(prev);
+        prev = p.powerBars;
+      }
+    }
+    // Shark Fire trades reach for power; Spread has the widest control.
+    expect(weaponProfile('wpn_flame', 4).reachBars).toBeLessThan(weaponProfile('wpn_spread', 4).reachBars);
+    expect(weaponProfile('wpn_spread', 4).controlBars).toBeGreaterThan(weaponProfile('wpn_beam', 4).controlBars);
+  });
+
+  it('the deterministic mini-sim emits shots and never overshoots the table reach', () => {
+    for (const id of WEAPON_IDS) {
+      expect(patternFrameAt({ weaponId: id, level: 4 }, 30).length).toBeGreaterThan(0);
+      expect(simulatedReachPx({ weaponId: id, level: 4 })).toBeLessThanOrEqual(weaponReach(id).px + 1);
+    }
+    expect(simulatedReachPx({ weaponId: 'wpn_flame', level: 4 })).toBeLessThan(simulatedReachPx({ weaponId: 'wpn_beam', level: 4 }));
+    // Pure: same config + tick → identical frame.
+    expect(patternFrameAt({ weaponId: 'wpn_spread', level: 2 }, 40)).toEqual(patternFrameAt({ weaponId: 'wpn_spread', level: 2 }, 40));
+  });
+});
+
+describe('weapon level copy', () => {
+  it('weaponLevelDelta reads like an arcade power-up callout', () => {
+    expect(weaponLevelDelta('wpn_spread', 1, 2).text).toBe('LV1→LV2 · 5-WAY · +62% DMG');
+    expect(weaponLevelDelta('wpn_beam', 3, 4)).toMatchObject({ to: 4, isMax: true, pattern: '5-LANE' });
+    expect(weaponPatternLabel('wpn_flame', 1)).toBe('3-PLUME');
+  });
+
+  it('next-level hint, P icons remaining and overdrive sub-steps', () => {
+    expect(nextLevelHint('wpn_spread', 1, 0)).toBe('NEXT: 5-WAY · 1 P');
+    expect(nextLevelHint('wpn_beam', 4, 0)).toBeNull();
+    expect(pIconsRemaining(4, 0)).toBe(0);
+    expect(overdriveBps(2, 1)).toBe(500);
+    expect(overdriveBps(2, 2)).toBe(1_000);
+    expect(overdriveBps(4, 3)).toBe(0);
+    for (const id of WEAPON_IDS) expect(WEAPON_TAGLINE[id].length).toBeGreaterThan(0);
+  });
+
+  it('HUD level-up reducer flashes on a tier rise and clears on expiry / restart / swap', () => {
+    let t = levelUpReducer(null, { weaponId: 'wpn_spread', level: 1, tick: 10, inCombat: true });
+    expect(t.flash).toBeNull();
+    t = levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20, inCombat: true });
+    expect(t.flash?.delta.text).toBe('LV1→LV2 · 5-WAY · +62% DMG');
+    // Idempotent for the same snapshot (StrictMode double render).
+    expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20, inCombat: true })).toBe(t);
+    expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20 + LEVEL_UP_FLASH_TICKS - 1, inCombat: true }).flash).not.toBeNull();
+    expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20 + LEVEL_UP_FLASH_TICKS, inCombat: true }).flash).toBeNull();
+    expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 0, inCombat: true }).flash).toBeNull();
+    expect(levelUpReducer(t, { weaponId: 'wpn_beam', level: 2, tick: 21, inCombat: true }).flash).toBeNull();
+    expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 21, inCombat: false }).flash).toBeNull();
+  });
+});
+
+describe('progression funnel', () => {
+  it('craftableNow is empty on a fresh save and lists deep-linkable gear once affordable', () => {
+    const fresh = makeHudSnapshot().save;
+    expect(craftableNow(fresh)).toEqual([]);
+    expect(nextUpgradeGoal(fresh)).toMatchObject({ tab: 'evolutions', missing: 120, currency: 'salvage' });
+    const rich = craftableNow({ ...fresh, salvage: 1_000_000, blueprintFragments: 1_000 });
+    expect(rich.length).toBeGreaterThan(0);
+    for (const e of rich) {
+      expect(e.tab.length).toBeGreaterThan(0);
+      expect(e.focusId.length).toBeGreaterThan(0);
+      expect(['salvage', 'fragments']).toContain(e.currency);
+    }
+    expect(rich.some((e) => e.kind === 'evolution' && e.focusId === 'evol_flame_backdraft')).toBe(true);
+  });
+
+  it('XP milestones, cost shortfall', () => {
+    expect(xpMilestone(0)).toMatchObject({ milestone: 1_000, into: 0, percent: 0 });
+    expect(xpMilestone(1_250)).toMatchObject({ milestone: 2_000, into: 250, span: 1_000, percent: 25 });
+    expect(costShortfall(120, 50)).toBe(70);
+    expect(costShortfall(120, 500)).toBe(0);
+    expect(costShortfall(120, undefined)).toBe(0);
+  });
+});
+
+describe('retrofit draft copy', () => {
+  it('synergy tags render as human-readable labels (never raw ids)', () => {
+    expect(synergyLabel('wpn_flame')).toBe('Shark Fire Tapered Plumes');
+    expect(synergyLabel('has_secondary' as never)).toBe('Secondary Weapon');
+    for (const def of Object.values(RETROFITS)) {
+      for (const tag of def.requires) expect(synergyLabel(tag)).not.toMatch(/^(wpn|evol|chassis|has)_/);
+    }
+  });
+
+  it('every retrofit maps to an offense / defense / utility category', () => {
+    for (const def of Object.values(RETROFITS)) expect(['offense', 'defense', 'utility']).toContain(retrofitCategory(def.effect));
+  });
+});
+
+describe('viz + settings helpers', () => {
+  it('statSegments marks preview gains and losses', () => {
+    expect(statSegments(2, null, 5)).toEqual(['on', 'on', 'off', 'off', 'off']);
+    expect(statSegments(2, 4, 5)).toEqual(['on', 'on', 'gain', 'gain', 'off']);
+    expect(statSegments(4, 2, 5)).toEqual(['on', 'on', 'loss', 'loss', 'off']);
+    expect(statSegments(9, null, 5)).toEqual(['on', 'on', 'on', 'on', 'on']);
+  });
+
+  it('settings: ←/→ adjust is bounded, confirm cycles / wraps', () => {
+    const s = makeHudSnapshot().save.settings;
+    expect(SETTING_ROWS).toHaveLength(8);
+    expect(adjustSetting({ ...s, masterVolume: 1 }, 'master', 1)).toBeNull();
+    expect(adjustSetting({ ...s, masterVolume: 0.5 }, 'master', -1)).toEqual({ masterVolume: 0.4 });
+    expect(activateSetting({ ...s, masterVolume: 1 }, 'master')).toEqual({ masterVolume: 0 });
+    expect(adjustSetting({ ...s, screenShake: 'full' }, 'shake', -1)).toEqual({ screenShake: 'off' });
+    expect(adjustSetting({ ...s, muted: false }, 'sound', 1)).toEqual({ muted: true });
+    expect(stepVolume(0.95, 1)).toBe(1);
+  });
+
+  it('prompt glyphs follow the active modality and pad family', () => {
+    expect(promptGlyphs('confirm', 'gamepad', 'xbox')).toEqual([{ kind: 'face', face: 'a', text: 'A' }]);
+    expect(promptGlyphs('confirm', 'gamepad', 'ps')[0]).toMatchObject({ kind: 'ps' });
+    expect(promptGlyphs('confirm', 'pointer', 'generic')).toEqual([{ kind: 'icon', icon: 'mouse' }]);
+    expect(promptGlyphs('cancel', 'keyboard', 'generic', ['X'])).toEqual([{ kind: 'cap', text: 'X' }]);
   });
 });

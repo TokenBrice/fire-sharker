@@ -1,7 +1,8 @@
-// Fire Sharker v0.1 — amber 2P input-source warning (title, Hangar and Pause).
+// Fire Sharker v0.2 — amber 2P input-source warning (title, Hangar and Pause).
 import type { CoopInputBannerState } from '@app/hudStore';
 import { STRINGS_EN } from '@content/strings.en';
 import type { ReactNode } from 'react';
+import { Icon } from '../kit';
 
 export function coopWarningText(status: CoopInputBannerState): string | null {
   switch (status.reason) {
@@ -24,7 +25,9 @@ export function CoopInputWarning({ status, children }: { readonly status: CoopIn
   if (text === null) return null;
   return (
     <div className="fs-banner tone-amber fs-coop-warning" role="alert" data-testid="coop-warning">
-      <strong>⚠ 2P INPUT</strong>
+      <strong>
+        <Icon name="warning" size={13} /> 2P INPUT
+      </strong>
       <span>{text}</span>
       <span className="fs-coop-sources">
         1P: {status.p1Source.toUpperCase()} · 2P: {(status.p2Source ?? 'NONE').toUpperCase()}

@@ -7,17 +7,36 @@
  *                               cursor: `document.activeElement` is singular, so only the container is focused
  *                               (once) and the accessible cursor is exposed through `aria-activedescendant`.
  *
- * All decision logic lives in pure, DOM-free helpers (`resolveSpatialNext`, `advanceRepeat`, `mapKeyToIntent`,
- * `dualCursorReducer`) so it is fully unit-testable.
+ * v0.2 zoned navigation: items may declare a `zone`; movement searches the current zone first, then
+ * follows explicit `zoneLinks`, otherwise stays put (soft `onBlocked` bump) — never a global teleport.
+ * The pointer only steals the cursor after real travel (see `inputModality.ts`).
+ *
+ * All decision logic lives in pure, DOM-free helpers (`resolveSpatialNext`, `resolveZonedNext`, `advanceRepeat`,
+ * `mapKeyToIntent`, `dualCursorReducer`) so it is fully unit-testable.
  */
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import { ensureModalityListeners, noteNavIntent, notePointerMove } from './inputModality';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types & constants
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type NavDir = 'up' | 'down' | 'left' | 'right';
-export type NavIntent = NavDir | 'confirm' | 'cancel' | 'tabPrev' | 'tabNext';
+export type NavIntent =
+  | NavDir
+  | 'confirm'
+  | 'cancel'
+  | 'tabPrev'
+  | 'tabNext'
+  /** Menu-only secondary action: gamepad X / keyboard C. */
+  | 'alt'
+  /** Menu-only tertiary action: gamepad Y / keyboard V. */
+  | 'alt2'
+  /** Menu-only launch shortcut: gamepad Start / keyboard F. */
+  | 'start'
+  /** Menu-only paging: gamepad LT / RT · keyboard PageUp / PageDown. */
+  | 'pagePrev'
+  | 'pageNext';
 export type PlayerSlot = 'p1' | 'p2';
 
 export interface NavRect {
@@ -150,6 +169,90 @@ export function resolveLinearNext(
   return null;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Zoned spatial routing (pure)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type ZoneLinks = Readonly<Record<string, Partial<Record<NavDir, string>>>>;
+
+export interface ZonedCandidate<K> extends SpatialCandidate<K> {
+  readonly zone: string;
+}
+
+export interface ZonedNavInput<K> {
+  readonly current: K;
+  readonly currentRect: NavRect;
+  readonly currentZone: string;
+  /** Every other navigable item (the current one is ignored if present). */
+  readonly candidates: readonly ZonedCandidate<K>[];
+  readonly dir: NavDir;
+  readonly zoneLinks?: ZoneLinks | undefined;
+  /** Last-focused item per zone (restored when re-entering a zone). */
+  readonly lastByZone?: ReadonlyMap<string, K> | undefined;
+  /** Zones whose rows wrap horizontally (left/right) inside the zone. */
+  readonly rowWrap?: readonly string[] | undefined;
+  /** Wrap inside the current zone in every direction (default false). */
+  readonly wrap?: boolean | undefined;
+}
+
+export interface ZonedNavResult<K> {
+  readonly next: K | null;
+  /** Target zone when the move followed a `zoneLinks` edge. */
+  readonly crossedZone: string | null;
+  /** True when no in-zone move and no link exist: the cursor stays put (soft error bump). */
+  readonly blocked: boolean;
+}
+
+const MAX_ZONE_HOPS = 8;
+
+function nearestCandidate<K>(from: NavRect, cands: readonly SpatialCandidate<K>[]): K | null {
+  const [fx, fy] = centerOf(from);
+  let best: K | null = null;
+  let bestD = Infinity;
+  for (const c of cands) {
+    if (c.disabled) continue;
+    const [cx2, cy2] = centerOf(c.rect);
+    const d = (cx2 - fx) * (cx2 - fx) + (cy2 - fy) * (cy2 - fy);
+    if (d < bestD) {
+      bestD = d;
+      best = c.key;
+    }
+  }
+  return best;
+}
+
+/**
+ * Zone-scoped spatial move: search the current zone first (no wrap unless `wrap` / `rowWrap`), then follow
+ * `zoneLinks[zone][dir]` (skipping empty zones, max 8 hops) to the target zone's remembered item, else the
+ * best spatial match there, else its nearest item. No link → `blocked` (never a global teleport).
+ */
+export function resolveZonedNext<K>(i: ZonedNavInput<K>): ZonedNavResult<K> {
+  const horizontal = i.dir === 'left' || i.dir === 'right';
+  const same = i.candidates.filter((c) => c.zone === i.currentZone && c.key !== i.current);
+  const wrapHere = i.wrap === true || (horizontal && (i.rowWrap?.includes(i.currentZone) ?? false));
+  const inZone = resolveSpatialNext(i.currentRect, same, i.dir, wrapHere);
+  if (inZone !== null) return { next: inZone, crossedZone: null, blocked: false };
+
+  let zone = i.currentZone;
+  const visited = new Set<string>([zone]);
+  for (let hop = 0; hop < MAX_ZONE_HOPS; hop++) {
+    const target = i.zoneLinks?.[zone]?.[i.dir];
+    if (target === undefined || visited.has(target)) break;
+    visited.add(target);
+    const inTarget = i.candidates.filter((c) => c.zone === target && c.key !== i.current && !c.disabled);
+    if (inTarget.length > 0) {
+      const remembered = i.lastByZone?.get(target);
+      if (remembered !== undefined && inTarget.some((c) => c.key === remembered)) {
+        return { next: remembered, crossedZone: target, blocked: false };
+      }
+      const pick = resolveSpatialNext(i.currentRect, inTarget, i.dir, false) ?? nearestCandidate(i.currentRect, inTarget);
+      return { next: pick, crossedZone: target, blocked: pick === null };
+    }
+    zone = target;
+  }
+  return { next: null, crossedZone: null, blocked: true };
+}
+
 export interface RepeatState {
   readonly dir: NavDir | null;
   readonly nextAt: number;
@@ -188,6 +291,11 @@ const PRIMARY_KEYS: Readonly<Record<string, NavIntent>> = {
   x: 'cancel',
   q: 'tabPrev',
   e: 'tabNext',
+  c: 'alt',
+  v: 'alt2',
+  f: 'start',
+  pageup: 'pagePrev',
+  pagedown: 'pageNext',
 };
 const SECONDARY_KEYS: Readonly<Record<string, NavIntent>> = {
   i: 'up',
@@ -213,6 +321,22 @@ export const GAMEPAD_BUTTON_INTENTS: readonly (readonly [number, NavIntent])[] =
   [4, 'tabPrev'], // LB
   [5, 'tabNext'], // RB
 ];
+
+/**
+ * Menu-only extra buttons (X / Y / LT / RT / Start). Only edge-detected for intents the screen actually
+ * handles (`onAlt`, `onAlt2`, `onPage`, `onStart`), so e.g. Start stays owned by the platform pause toggle.
+ */
+export const GAMEPAD_MENU_EXTRA_INTENTS: readonly (readonly [number, NavIntent])[] = [
+  [2, 'alt'], // X
+  [3, 'alt2'], // Y
+  [6, 'pagePrev'], // LT
+  [7, 'pageNext'], // RT
+  [9, 'start'], // Start
+];
+
+const ALL_GAMEPAD_INTENTS: readonly (readonly [number, NavIntent])[] = [...GAMEPAD_BUTTON_INTENTS, ...GAMEPAD_MENU_EXTRA_INTENTS];
+
+const CORE_INTENTS: ReadonlySet<NavIntent> = new Set<NavIntent>(['up', 'down', 'left', 'right', 'confirm', 'cancel', 'tabPrev', 'tabNext']);
 
 const isDir = (i: NavIntent): i is NavDir => i === 'up' || i === 'down' || i === 'left' || i === 'right';
 
@@ -422,7 +546,7 @@ function isEditableTarget(t: EventTarget | null): boolean {
   return t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT';
 }
 
-function readGamepad(index: number): { dir: NavDir | null; pressed: (b: number) => boolean } | null {
+function readGamepad(index: number): { id: string; dir: NavDir | null; pressed: (b: number) => boolean } | null {
   if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
   const pad = navigator.getGamepads()[index];
   if (!pad || !pad.connected) return null;
@@ -437,7 +561,7 @@ function readGamepad(index: number): { dir: NavDir | null; pressed: (b: number) 
   else if (Math.abs(ax) >= STICK_DEADZONE || Math.abs(ay) >= STICK_DEADZONE) {
     dir = Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 'right' : 'left') : ay > 0 ? 'down' : 'up';
   }
-  return { dir, pressed };
+  return { id: pad.id, dir, pressed };
 }
 
 /**
@@ -445,12 +569,25 @@ function readGamepad(index: number): { dir: NavDir | null; pressed: (b: number) 
  * the edge detector so a button already held when a menu opens (e.g. Fire/A held through
  * a Retrofit crate) never registers as a fresh press — it must be released first.
  */
-export function heldGamepadNavButtons(index: number): Set<number> {
+export function heldGamepadNavButtons(
+  index: number,
+  buttons: readonly (readonly [number, NavIntent])[] = GAMEPAD_BUTTON_INTENTS,
+): Set<number> {
   const held = new Set<number>();
   const pad = readGamepad(index);
   if (!pad) return held;
-  for (const [btn] of GAMEPAD_BUTTON_INTENTS) if (pad.pressed(btn)) held.add(btn);
+  for (const [btn] of buttons) if (pad.pressed(btn)) held.add(btn);
   return held;
+}
+
+interface NavInputHooks<O extends string> {
+  /**
+   * Whether `intent` (from keyboard `key`, or `null` for gamepad) is handled right now. Rejected keys are NOT
+   * `preventDefault`-ed and rejected pad buttons never fire. Default: core intents only.
+   */
+  readonly accepts?: (owner: O, intent: NavIntent, key: string | null) => boolean;
+  /** Release of a previously-fired (edge) button intent. */
+  readonly onRelease?: (owner: O, intent: NavIntent) => void;
 }
 
 /**
@@ -461,15 +598,25 @@ function useNavInput<O extends string>(
   bindings: readonly (readonly [O, readonly NavInputSource[]])[],
   enabled: boolean,
   onIntent: (owner: O, intent: NavIntent) => void,
+  hooks?: NavInputHooks<O>,
 ): void {
   const onIntentRef = useRef(onIntent);
   onIntentRef.current = onIntent;
+  const hooksRef = useRef(hooks);
+  hooksRef.current = hooks;
   const bindingsKey = bindings.map(([o, srcs]) => `${o}=${srcs.map(sourceKey).join('+')}`).join('|');
 
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
     const owners = new Map<string, O>();
     for (const [owner, srcs] of bindings) for (const s of srcs) if (!owners.has(sourceKey(s))) owners.set(sourceKey(s), owner);
+    const accepts = (owner: O, intent: NavIntent, key: string | null): boolean => {
+      const fn = hooksRef.current?.accepts;
+      return fn ? fn(owner, intent, key) : CORE_INTENTS.has(intent);
+    };
+    /** Keys / pad buttons whose press fired an intent (so only their own release is reported). */
+    const armedKeys = new Map<string, { owner: O; intent: NavIntent }>();
+    const armedPad = new Map<string, Set<number>>();
 
     const heldKeys = new Map<string, NavDir[]>(); // per keyboard layout: press-order stack
     const repeat = new Map<string, RepeatState>();
@@ -478,16 +625,19 @@ function useNavInput<O extends string>(
     // reconnect) is seeded the same way in `frame` before any edge is evaluated.
     const padPrev = new Map<string, Set<number>>();
     for (const key of owners.keys()) {
-      if (key.startsWith('gp:') && readGamepad(Number(key.slice(3)))) padPrev.set(key, heldGamepadNavButtons(Number(key.slice(3))));
+      if (key.startsWith('gp:') && readGamepad(Number(key.slice(3)))) padPrev.set(key, heldGamepadNavButtons(Number(key.slice(3)), ALL_GAMEPAD_INTENTS));
     }
     const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
-    const pumpDir = (key: string, held: NavDir | null, t: number): void => {
+    const pumpDir = (key: string, held: NavDir | null, t: number, padId?: string): void => {
       const owner = owners.get(key);
       if (owner === undefined) return;
       const r = advanceRepeat(repeat.get(key) ?? REPEAT_IDLE, held, t);
       repeat.set(key, r.state);
-      if (r.fire) onIntentRef.current(owner, r.fire);
+      if (r.fire) {
+        noteNavIntent(padId === undefined ? 'keyboard' : 'gamepad', padId);
+        onIntentRef.current(owner, r.fire);
+      }
     };
 
     const onKeyDown = (e: KeyboardEvent): void => {
@@ -497,7 +647,7 @@ function useNavInput<O extends string>(
         const owner = owners.get(key);
         if (owner === undefined) continue;
         const intent = mapKeyToIntent(e.key, layout);
-        if (!intent) continue;
+        if (!intent || !accepts(owner, intent, e.key)) continue;
         e.preventDefault();
         if (e.repeat) return; // we run our own repeat timing
         if (isDir(intent)) {
@@ -506,12 +656,19 @@ function useNavInput<O extends string>(
           heldKeys.set(key, stack);
           pumpDir(key, intent, now());
         } else {
+          armedKeys.set(e.key.toLowerCase(), { owner, intent });
+          noteNavIntent('keyboard');
           onIntentRef.current(owner, intent);
         }
         return;
       }
     };
     const onKeyUp = (e: KeyboardEvent): void => {
+      const armed = armedKeys.get(e.key.toLowerCase());
+      if (armed) {
+        armedKeys.delete(e.key.toLowerCase());
+        hooksRef.current?.onRelease?.(armed.owner, armed.intent);
+      }
       for (const layout of ['primary', 'secondary'] as const) {
         const intent = mapKeyToIntent(e.key, layout);
         if (!intent || !isDir(intent)) continue;
@@ -524,6 +681,8 @@ function useNavInput<O extends string>(
     const onBlur = (): void => {
       heldKeys.clear();
       repeat.clear();
+      armedKeys.clear();
+      armedPad.clear();
     };
 
     let raf = 0;
@@ -536,16 +695,26 @@ function useNavInput<O extends string>(
         if (!pad) {
           repeat.set(key, REPEAT_IDLE);
           padPrev.delete(key);
+          armedPad.delete(key);
           continue;
         }
-        pumpDir(key, pad.dir, t);
+        pumpDir(key, pad.dir, t, pad.id);
         const prev = padPrev.get(key);
         const cur = new Set<number>();
-        for (const [btn, intent] of GAMEPAD_BUTTON_INTENTS) {
-          if (!pad.pressed(btn)) continue;
+        const armed = armedPad.get(key) ?? new Set<number>();
+        armedPad.set(key, armed);
+        for (const [btn, intent] of ALL_GAMEPAD_INTENTS) {
+          if (!pad.pressed(btn)) {
+            if (armed.delete(btn)) hooksRef.current?.onRelease?.(owner, intent);
+            continue;
+          }
           cur.add(btn);
           // `prev === undefined` → first sighting of this pad: baseline only, no edges.
-          if (prev && !prev.has(btn)) onIntentRef.current(owner, intent);
+          if (prev && !prev.has(btn) && accepts(owner, intent, null)) {
+            armed.add(btn);
+            noteNavIntent('gamepad', pad.id);
+            onIntentRef.current(owner, intent);
+          }
         }
         padPrev.set(key, cur);
       }
@@ -578,15 +747,51 @@ const toNavRect = (el: Element): NavRect => {
 export interface FocusNavOptions {
   readonly itemCount: number;
   readonly enabled?: boolean;
+  /**
+   * Wrap at the edges. Default: `true` for legacy un-zoned screens, `false` as soon as any item declares a
+   * `zone` (or `zoneLinks` is given) — zoned screens never teleport.
+   */
   readonly wrap?: boolean;
   readonly initialIndex?: number;
   readonly sources?: readonly NavInputSource[];
   /** Move native focus to the cursor item (default true). */
   readonly manageFocus?: boolean;
+  /** Zone graph: `zoneLinks[fromZone][dir] = toZone`. Missing link = stay put + `onBlocked`. */
+  readonly zoneLinks?: ZoneLinks | undefined;
+  /** Zones whose rows wrap horizontally inside the zone (e.g. a carousel). */
+  readonly rowWrap?: readonly string[];
+  /**
+   * Keyboard `Escape` never maps to `cancel` (it stays owned by the platform `InputPoller` pause toggle, so a
+   * Pause overlay never double-toggles). `X` / gamepad `B` still cancel.
+   */
+  readonly ignoreEscapeCancel?: boolean;
+  /** Fire `onCancel` on the button/key RELEASE (not press), so a held B/X can never leak into combat. */
+  readonly cancelOnRelease?: boolean;
   readonly onConfirm?: (index: number) => void;
   readonly onCancel?: () => void;
   readonly onTab?: (step: -1 | 1) => void;
+  /** Gamepad X / keyboard C. */
+  readonly onAlt?: () => void;
+  /** Gamepad Y / keyboard V. */
+  readonly onAlt2?: () => void;
+  /** Gamepad Start / keyboard F. */
+  readonly onStart?: () => void;
+  /** Gamepad LT / RT · keyboard PageUp / PageDown. */
+  readonly onPage?: (dir: -1 | 1) => void;
+  /**
+   * Left/Right on the focused item: return `true` to consume the press as a value adjustment (settings rows,
+   * steppers) instead of moving the cursor.
+   */
+  readonly onAdjust?: (index: number, dir: -1 | 1) => boolean;
+  /** A directional move found no target (zone edge without link): play a soft `ui_error`. */
+  readonly onBlocked?: (dir: NavDir) => void;
   readonly onFocusChange?: (index: number) => void;
+}
+
+export interface FocusNavItemOptions {
+  readonly disabled?: boolean;
+  /** Spatial-nav zone (default `''`). */
+  readonly zone?: string;
 }
 
 export interface FocusNavItemProps {
@@ -594,39 +799,62 @@ export interface FocusNavItemProps {
   tabIndex: number;
   'data-nav-index': number;
   'data-focused': boolean;
+  'data-nav-zone'?: string;
   'aria-disabled'?: boolean;
-  onPointerEnter: () => void;
+  /** Pointer focus only after real travel in pointer modality (a resting cursor never steals focus). */
+  onPointerMove: (e: { readonly clientX: number; readonly clientY: number }) => void;
   onFocus: () => void;
 }
 
 export interface FocusNavResult {
   readonly focusedIndex: number;
   setFocusedIndex(index: number): void;
-  getItemProps(index: number, opts?: { disabled?: boolean }): FocusNavItemProps;
+  getItemProps(index: number, opts?: FocusNavItemOptions): FocusNavItemProps;
 }
 
 const DEFAULT_SOURCES: readonly NavInputSource[] = [KEYBOARD_PRIMARY, gamepadSource(0)];
 
+/** Pure intent filter used by `useFocusNav` (exported for tests). */
+export function focusNavAccepts(
+  o: Pick<FocusNavOptions, 'ignoreEscapeCancel' | 'onAlt' | 'onAlt2' | 'onStart' | 'onPage'>,
+  intent: NavIntent,
+  key: string | null,
+): boolean {
+  switch (intent) {
+    case 'cancel':
+      return !(o.ignoreEscapeCancel === true && key !== null && key.toLowerCase() === 'escape');
+    case 'alt':
+      return o.onAlt !== undefined;
+    case 'alt2':
+      return o.onAlt2 !== undefined;
+    case 'start':
+      return o.onStart !== undefined;
+    case 'pagePrev':
+    case 'pageNext':
+      return o.onPage !== undefined;
+    default:
+      return true;
+  }
+}
+
 export function useFocusNav(options: FocusNavOptions): FocusNavResult {
-  const {
-    itemCount,
-    enabled = true,
-    wrap = true,
-    initialIndex = 0,
-    sources = DEFAULT_SOURCES,
-    manageFocus = true,
-  } = options;
+  const { itemCount, enabled = true, initialIndex = 0, sources = DEFAULT_SOURCES, manageFocus = true } = options;
   const [focusedIndex, setFocused] = useState(() => Math.min(Math.max(0, initialIndex), Math.max(0, itemCount - 1)));
   const indexRef = useRef(focusedIndex);
   indexRef.current = focusedIndex;
   const els = useRef(new Map<number, HTMLElement>());
   const disabled = useRef(new Map<number, boolean>());
+  const zones = useRef(new Map<number, string>());
+  const lastByZone = useRef(new Map<string, number>());
   const optsRef = useRef(options);
   optsRef.current = options;
+
+  useEffect(() => ensureModalityListeners(), []);
 
   const setFocusedIndex = useCallback(
     (i: number) => {
       if (i < 0 || i >= itemCount || disabled.current.get(i)) return;
+      lastByZone.current.set(zones.current.get(i) ?? '', i);
       if (i !== indexRef.current) {
         indexRef.current = i;
         setFocused(i);
@@ -641,43 +869,104 @@ export function useFocusNav(options: FocusNavOptions): FocusNavResult {
     if (itemCount > 0 && focusedIndex >= itemCount) setFocusedIndex(itemCount - 1);
   }, [itemCount, focusedIndex, setFocusedIndex]);
 
-  // The single cursor is the only owner of native focus.
+  // The single cursor is the only owner of native focus. Scroll minimally (no centre-jumping).
   useEffect(() => {
     if (!enabled || !manageFocus) return;
     const el = els.current.get(focusedIndex);
-    if (el && typeof document !== 'undefined' && document.activeElement !== el) el.focus({ preventScroll: false });
+    if (!el || typeof document === 'undefined') return;
+    if (document.activeElement !== el) el.focus({ preventScroll: true });
+    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [enabled, manageFocus, focusedIndex]);
 
   const bindings = useMemo(() => [['menu', sources] as const], [sources]);
-  useNavInput(bindings, enabled, (_owner, intent) => {
-    const o = optsRef.current;
-    const cur = indexRef.current;
-    if (isDir(intent)) {
-      const curEl = els.current.get(cur);
-      let next: number | null = null;
-      if (curEl) {
-        const cands: SpatialCandidate<number>[] = [];
-        for (const [i, el] of els.current) {
-          if (i >= itemCount || i === cur) continue;
-          cands.push({ key: i, rect: toNavRect(el), disabled: disabled.current.get(i) === true });
+  const hooks = useMemo<NavInputHooks<'menu'>>(
+    () => ({
+      accepts: (_owner, intent, key) => focusNavAccepts(optsRef.current, intent, key),
+      onRelease: (_owner, intent) => {
+        if (intent === 'cancel' && optsRef.current.cancelOnRelease === true) optsRef.current.onCancel?.();
+      },
+    }),
+    [],
+  );
+  useNavInput(
+    bindings,
+    enabled,
+    (_owner, intent) => {
+      const o = optsRef.current;
+      const cur = indexRef.current;
+      if (isDir(intent)) {
+        if ((intent === 'left' || intent === 'right') && o.onAdjust?.(cur, intent === 'left' ? -1 : 1) === true) return;
+        const curEl = els.current.get(cur);
+        const zoneOf = (i: number): string => zones.current.get(i) ?? '';
+        let usesZones = o.zoneLinks !== undefined;
+        if (!usesZones) for (const [i] of els.current) if (zoneOf(i) !== '') usesZones = true;
+        let next: number | null = null;
+        if (curEl && usesZones) {
+          const cands: ZonedCandidate<number>[] = [];
+          for (const [i, el] of els.current) {
+            if (i >= itemCount || i === cur) continue;
+            cands.push({ key: i, rect: toNavRect(el), zone: zoneOf(i), disabled: disabled.current.get(i) === true });
+          }
+          next = resolveZonedNext({
+            current: cur,
+            currentRect: toNavRect(curEl),
+            currentZone: zoneOf(cur),
+            candidates: cands,
+            dir: intent,
+            zoneLinks: o.zoneLinks,
+            lastByZone: lastByZone.current,
+            rowWrap: o.rowWrap,
+            wrap: o.wrap ?? false,
+          }).next;
+        } else if (curEl) {
+          const cands: SpatialCandidate<number>[] = [];
+          for (const [i, el] of els.current) {
+            if (i >= itemCount || i === cur) continue;
+            cands.push({ key: i, rect: toNavRect(el), disabled: disabled.current.get(i) === true });
+          }
+          next = resolveSpatialNext(toNavRect(curEl), cands, intent, o.wrap ?? true);
+        } else {
+          next = resolveLinearNext(cur, itemCount, intent, o.wrap ?? !usesZones, (i) => disabled.current.get(i) === true);
         }
-        next = resolveSpatialNext(toNavRect(curEl), cands, intent, wrap);
-      } else {
-        next = resolveLinearNext(cur, itemCount, intent, wrap, (i) => disabled.current.get(i) === true);
+        if (next !== null) setFocusedIndex(next);
+        else o.onBlocked?.(intent);
+        return;
       }
-      if (next !== null) setFocusedIndex(next);
-      return;
-    }
-    if (intent === 'confirm') {
-      if (!disabled.current.get(cur)) o.onConfirm?.(cur);
-    } else if (intent === 'cancel') o.onCancel?.();
-    else o.onTab?.(intent === 'tabPrev' ? -1 : 1);
-  });
+      switch (intent) {
+        case 'confirm':
+          if (!disabled.current.get(cur)) o.onConfirm?.(cur);
+          return;
+        case 'cancel':
+          if (o.cancelOnRelease !== true) o.onCancel?.();
+          return;
+        case 'tabPrev':
+        case 'tabNext':
+          o.onTab?.(intent === 'tabPrev' ? -1 : 1);
+          return;
+        case 'alt':
+          o.onAlt?.();
+          return;
+        case 'alt2':
+          o.onAlt2?.();
+          return;
+        case 'start':
+          o.onStart?.();
+          return;
+        case 'pagePrev':
+        case 'pageNext':
+          o.onPage?.(intent === 'pagePrev' ? -1 : 1);
+          return;
+      }
+    },
+    hooks,
+  );
 
   const getItemProps = useCallback(
-    (index: number, opts?: { disabled?: boolean }): FocusNavItemProps => {
+    (index: number, opts?: FocusNavItemOptions): FocusNavItemProps => {
       const isDisabled = opts?.disabled === true;
+      const zone = opts?.zone ?? '';
       disabled.current.set(index, isDisabled);
+      zones.current.set(index, zone);
       const props: FocusNavItemProps = {
         ref: (el) => {
           if (el) els.current.set(index, el);
@@ -686,9 +975,12 @@ export function useFocusNav(options: FocusNavOptions): FocusNavResult {
         tabIndex: index === focusedIndex ? 0 : -1,
         'data-nav-index': index,
         'data-focused': index === focusedIndex,
-        onPointerEnter: () => setFocusedIndex(index),
+        onPointerMove: (e) => {
+          if (notePointerMove(e.clientX, e.clientY)) setFocusedIndex(index);
+        },
         onFocus: () => setFocusedIndex(index),
       };
+      if (zone !== '') props['data-nav-zone'] = zone;
       if (isDisabled) props['aria-disabled'] = true;
       return props;
     },
@@ -731,7 +1023,8 @@ export interface DualCursorItemProps {
   'data-p2-cursor': boolean;
   'data-p1-confirmed': boolean;
   'data-p2-confirmed': boolean;
-  onPointerEnter: () => void;
+  /** Moves the pointer-assigned pilot's cursor only after real pointer travel (pointer modality). */
+  onPointerMove: (e: { readonly clientX: number; readonly clientY: number }) => void;
 }
 
 export interface DualCursorContainerProps {
@@ -889,7 +1182,9 @@ export function useDualCursorNav(options: DualCursorNavOptions): DualCursorNavRe
         'data-p2-cursor': state.p2.index === index && !state.p2.sittingOut,
         'data-p1-confirmed': state.p1.confirmed && state.p1.choice === index,
         'data-p2-confirmed': state.p2.confirmed && state.p2.choice === index,
-        onPointerEnter: () => dispatch({ type: 'setIndex', player: pointerPlayer, index }),
+        onPointerMove: (e) => {
+          if (notePointerMove(e.clientX, e.clientY)) dispatch({ type: 'setIndex', player: pointerPlayer, index });
+        },
       };
       if (isDisabled) props['aria-disabled'] = true;
       return props;

@@ -13,6 +13,7 @@ import { CombatFrame, pilotPanelHangarTags, showAvionicsRow } from '@ui/hud/Comb
 import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { RetrofitPickerOverlay, retrofitCrateNumber } from '@ui/overlays/RetrofitPickerOverlay';
 import { WEAPON_SHORT } from '@ui/format';
+import { pIconsRequiredForNextTier } from '@sim/constants';
 import { makeHudSnapshot } from './hudFixture';
 
 beforeAll(() => {
@@ -181,5 +182,43 @@ describe('combat pilot panel shows the ACTIVE run loadout', () => {
     expect(showAvionicsRow({ avionicsCooldownRemaining: 0 }, none)).toBe(false);
     expect(showAvionicsRow({ avionicsCooldownRemaining: 30 }, none)).toBe(true);
     expect(showAvionicsRow({ avionicsCooldownRemaining: 0 }, { ...tags, avionicsFitted: true })).toBe(true);
+  });
+});
+
+describe('HUD weapon tier telemetry (v0.2)', () => {
+  const frame = (level: 1 | 2 | 3 | 4, pProgress: number, tick: number) => {
+    const base = makeHudSnapshot();
+    const p1: PilotHudSnapshot = { ...base.pilots[0], activeWeaponId: 'wpn_spread', weaponLevel: level, pProgress };
+    return createElement(CombatFrame, {
+      snapshot: makeHudSnapshot({ screen: 'combat', tick, pilots: [p1, base.pilots[1]] }),
+      actions: mockActions(),
+      canvasMountRef: { current: null },
+    });
+  };
+  const q = (c: HTMLElement, id: string) => c.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+
+  it('P pips match the icons needed for the next tier, with overdrive and next-level hint', () => {
+    const c = mount(frame(2, 1, 100));
+    const pips = q(c, 'hud-p-progress-p1');
+    expect(pips?.dataset['need']).toBe(String(pIconsRequiredForNextTier(2)));
+    expect(pips?.querySelectorAll('.fs-pips i')).toHaveLength(pIconsRequiredForNextTier(2));
+    expect(q(c, 'hud-overdrive-p1')?.textContent).toBe('+5%');
+    expect(q(c, 'hud-next-p1')?.textContent).toMatch(/^NEXT: \d+-WAY · \d+ P$/);
+    expect(q(c, 'hud-weapon-p1')?.textContent).toBe(WEAPON_SHORT.wpn_spread);
+  });
+
+  it('flashes a level-up delta badge when the tier rises, and clears on restart', () => {
+    const c = mount(frame(1, 0, 100));
+    expect(q(c, 'hud-levelup-p1')).toBeNull();
+    act(() => root?.render(frame(2, 0, 101)));
+    expect(q(c, 'hud-levelup-p1')?.textContent).toContain('LV1→LV2 · 5-WAY · +62% DMG');
+    act(() => root?.render(frame(2, 0, 0)));
+    expect(q(c, 'hud-levelup-p1')).toBeNull();
+  });
+
+  it('MAX tier hides the pips and the hint', () => {
+    const c = mount(frame(4, 0, 50));
+    expect(q(c, 'hud-p-progress-p1')).toBeNull();
+    expect(q(c, 'hud-next-p1')).toBeNull();
   });
 });

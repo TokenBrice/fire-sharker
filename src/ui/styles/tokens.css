@@ -1,0 +1,57 @@
+/* ==========================================================================
+   Fire Sharker v0.2 — "FLIGHT DECK" design tokens
+   Military flight-deck consoles over a blueprint backdrop: steel plates, hard
+   1px rules, target-lock focus brackets. One amber CTA per screen; crimson is
+   reserved for danger / 1P; violet for blueprint fragments.
+   ========================================================================== */
+
+:root {
+  /* Scale unit: 1px at 960px tall, up to 1.25px on tall cabinets. */
+  --u: clamp(1px, calc(100svh / 960), 1.25px);
+
+  /* Type scale — 11px floor, nothing smaller anywhere in the UI. */
+  --t-micro: 11px;
+  --t-label: 12px;
+  --t-body: 14px;
+  --t-ui: 15px;
+  --t-h3: 20px;
+  --t-h2: 28px;
+  --t-h1: 42px;
+  --t-hero: clamp(56px, 7.5vw, 112px);
+
+  --font-display: 'Chakra Petch', 'Arial Narrow', 'Liberation Sans Narrow', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Surfaces (deep navy steel) */
+  --bg-0: #060a0f;
+  --bg-1: #0b1118;
+  --bg-2: #111a24;
+  --surface: #15202c;
+  --surface-hi: #1d2b3a;
+  --surface-lo: #0f1720;
+  --steel: #2a3b4d;
+  --steel-hi: #5f7c97;
+  --well-0: #03060a;
+
+  /* Ink */
+  --ink-0: #e9f0f6;
+  --ink-1: #98a9bb;
+  --ink-2: #5c6d80;
+
+  /* Signal colours */
+  --focus: #eaf6ff;
+  --lock: #3fd6f0;
+  --cta: #f5b324;
+  --cta-hi: #ffd25e;
+  --cta-ink: #1a1000;
+  --danger: #e03c3c;
+  --ok: #2ee58d;
+  --info: #3fd6f0;
+  --frag: #b98cff;
+  --p1-c: #e03c3c;
+  --p2-c: #f0a020;
+
+  --blueprint: rgb(63 214 240 / 0.07);
+  --blueprint-strong: rgb(63 214 240 / 0.14);
+  --hard-shadow: 2px 2px 0 #000;
+}

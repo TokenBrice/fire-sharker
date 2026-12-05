@@ -1,16 +1,21 @@
-// Fire Sharker v0.1 — Field Retrofit 1-of-3 picker (phase === 'RetrofitOffer' && offer.active).
+// Fire Sharker v0.2 — Field Retrofit "Arcade Card Draft" (phase === 'RetrofitOffer' && offer.active).
 //
-// Solo:     single cursor (`useFocusNav`) over 3 cards + optional REROLL.
-// Local 2P: two simultaneous LOGICAL cursors (`useDualCursorNav`) inside ONE focusable
-//           listbox — row i holds P1's card i (crimson column) and P2's card i (gold column),
-//           row 3 is each pilot's REROLL. No per-cursor DOM focus, so zero focus fighting.
+// Solo:     single cursor (`useFocusNav`) over a 3-card hand + optional REROLL, with a current-build strip.
+// Local 2P: two simultaneous LOGICAL cursors (`useDualCursorNav`) inside ONE focusable listbox, rendered as
+//           side-by-side independent hands (1P crimson left · 2P gold right). Item i is P1's card i (its
+//           layout rect also drives P2's identical hand); item 3 is each pilot's REROLL. No per-cursor DOM
+//           focus, so zero focus fighting.
+//
+// Cards carry a category stripe (OFFENSE amber · DEFENSE cyan · UTILITY violet), a crisp SVG effect icon,
+// a numeric effect line and human-readable Synergy chips (weapon / evolution names from STRINGS_EN).
+// The deal-in is a purely visual CSS animation: inputs are never gated on it (held-button mask still applies).
 //
 // The sim snapshot is the source of truth: a pick is submitted exactly once per offer, and
 // a locally cancelled-but-already-submitted pick is re-locked from `offer.confirmed`.
 import { useEffect, useRef } from 'react';
-import type { CoopInputBannerState, GameActions, HudSnapshot, RetrofitOfferHudSnapshot } from '@app/hudStore';
+import type { CoopInputBannerState, GameActions, HudSnapshot, PilotHudSnapshot, RetrofitOfferHudSnapshot } from '@app/hudStore';
 import type { RetrofitCommandAction } from '@content/saveTypes';
-import type { RetrofitId } from '@content/types';
+import type { LoadoutTag, RetrofitId } from '@content/types';
 import { RETROFITS } from '@content/retrofits';
 import { STRINGS_EN } from '@content/strings.en';
 import {
@@ -23,8 +28,18 @@ import {
   type NavInputSource,
   type PlayerSlot,
 } from '../nav/useFocusNav';
-import { Badge, NavButton, cx, useClickOnConfirm } from '../kit';
-import { isPilotBenched, retrofitBenchedLabel } from '../format';
+import { notePointerMove } from '../nav/inputModality';
+import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type IconName } from '../kit';
+import {
+  WEAPON_HUE,
+  WEAPON_SHORT,
+  describeRetrofitEffect,
+  isPilotBenched,
+  retrofitBenchedLabel,
+  retrofitCategory,
+  synergyLabel,
+  type RetrofitCategory,
+} from '../format';
 import type { PilotStatus } from '@sim/state/world';
 
 export interface RetrofitPickerOverlayProps {
@@ -36,38 +51,103 @@ const CARD_COUNT = 3;
 const REROLL_ROW = CARD_COUNT;
 const PICKS: readonly RetrofitCommandAction[] = ['pick_0', 'pick_1', 'pick_2'];
 
-const EFFECT_GLYPH: Readonly<Record<string, string>> = {
-  armor_break: '⛨',
-  pickup_magnet: '◎',
-  graze_overcharge: '⚡',
-  bomb_shrapnel: '✸',
-  graze_radar: '◌',
-  weapon_bonus: '▲',
-  swap_shockwave: '◈',
-  swap_quickdraw: '⇄',
-  wingman_sync: '⧉',
+const EFFECT_ICON: Readonly<Record<string, IconName>> = {
+  armor_break: 'armorBreak',
+  pickup_magnet: 'magnet',
+  graze_overcharge: 'bolt',
+  bomb_shrapnel: 'burst',
+  graze_radar: 'radar',
+  weapon_bonus: 'powerUp',
+  swap_shockwave: 'shockwave',
+  swap_quickdraw: 'swap',
+  wingman_sync: 'wingman',
 };
+
+const CATEGORY_LABEL: Readonly<Record<RetrofitCategory, string>> = {
+  offense: 'OFFENSE',
+  defense: 'DEFENSE',
+  utility: 'UTILITY',
+};
+
+/** Does the pilot's live build already satisfy a synergy tag? (chip highlight only) */
+export function pilotHasTag(p: Pick<PilotHudSnapshot, 'activeWeaponId' | 'secondaryWeaponId' | 'activeEvolutionId'>, tag: LoadoutTag): boolean {
+  if (tag === 'has_secondary') return p.secondaryWeaponId !== null;
+  return tag === p.activeWeaponId || tag === p.secondaryWeaponId || tag === p.activeEvolutionId;
+}
+
+/** Human-readable synergy chip labels for a retrofit (empty for universal picks). */
+export function retrofitSynergyLabels(id: RetrofitId): string[] {
+  return RETROFITS[id].requires.map(synergyLabel);
+}
 
 function RetrofitCard(p: {
   readonly id: RetrofitId | undefined;
   readonly slot: PlayerSlot | 'solo';
   readonly chosen: boolean;
   readonly locked: boolean;
+  readonly deal: number;
+  readonly pilot?: PilotHudSnapshot;
 }) {
-  if (p.id === undefined) return <div className="fs-rf-card is-empty">— NO OFFER —</div>;
+  if (p.id === undefined) {
+    return (
+      <span className="fs-rf-card is-empty" style={{ ['--deal' as string]: p.deal }}>
+        — NO OFFER —
+      </span>
+    );
+  }
   const def = RETROFITS[p.id];
   const str = STRINGS_EN.retrofits[p.id];
+  const cat = retrofitCategory(def.effect);
   return (
-    <div className={cx('fs-rf-card', p.slot !== 'solo' && `is-${p.slot}`, p.chosen && 'is-chosen', p.locked && !p.chosen && 'is-dim')} data-retrofit={p.id}>
+    <span
+      className={cx('fs-rf-card', `cat-${cat}`, p.slot !== 'solo' && `is-${p.slot}`, p.chosen && 'is-chosen', p.locked && !p.chosen && 'is-dim')}
+      data-retrofit={p.id}
+      data-category={cat}
+      style={{ ['--deal' as string]: p.deal }}
+    >
+      <span className="fs-rf-stripe">
+        <span className="fs-rf-cat">{CATEGORY_LABEL[cat]}</span>
+      </span>
       <span className="fs-rf-glyph" aria-hidden="true">
-        {EFFECT_GLYPH[def.effect.kind] ?? '◆'}
+        <Icon name={EFFECT_ICON[def.effect.kind] ?? 'star'} size={26} />
       </span>
-      <span className="fs-rf-body">
-        <span className="fs-rf-name">{str.name.toUpperCase()}</span>
-        <span className="fs-rf-desc">{str.desc}</span>
-        {def.requires.length > 0 && <span className="fs-rf-req">SYNERGY · {def.requires.join(' · ').replace(/wpn_|evol_|has_/g, '').toUpperCase()}</span>}
-      </span>
+      <span className="fs-rf-name">{str.name.toUpperCase()}</span>
+      <span className="fs-rf-effect">{describeRetrofitEffect(def.effect)}</span>
+      <span className="fs-rf-desc">{str.desc}</span>
+      {def.requires.length > 0 && (
+        <span className="fs-rf-synergy" data-testid={`synergy-${p.id}`}>
+          <span className="fs-rf-synergy-head">SYNERGY</span>
+          {def.requires.map((tag) => (
+            <span key={tag} className={cx('fs-chip-tag', p.pilot !== undefined && pilotHasTag(p.pilot, tag) && 'is-match')}>
+              {synergyLabel(tag)}
+            </span>
+          ))}
+        </span>
+      )}
       {p.chosen && <span className="fs-rf-stamp">CONFIRMED</span>}
+    </span>
+  );
+}
+
+/** Current build: active weapon + level, evolution, secondary and retrofits already taken. */
+function BuildStrip({ p, label }: { readonly p: PilotHudSnapshot; readonly label?: string }) {
+  const isMax = p.weaponLevel === 4;
+  return (
+    <div className="fs-rf-build" data-testid={`retrofit-build-p${p.pilot + 1}`}>
+      <span className="fs-readout-label">{label ?? 'CURRENT BUILD'}</span>
+      <span className={cx('fs-run-weapon', `hue-${WEAPON_HUE[p.activeWeaponId]}`)}>{WEAPON_SHORT[p.activeWeaponId]}</span>
+      <Badge tone={isMax ? 'amber' : 'cyan'}>{isMax ? 'MAX' : `LV ${p.weaponLevel}`}</Badge>
+      {p.activeEvolutionId !== null && <Badge tone="emerald">{STRINGS_EN.evolutions[p.activeEvolutionId].name.toUpperCase()}</Badge>}
+      {p.secondaryWeaponId !== null && <span className="fs-dim">2ND {WEAPON_SHORT[p.secondaryWeaponId]}</span>}
+      {p.retrofits.length > 0 ? (
+        <ul className="fs-retrofit-chips" aria-label="Retrofits taken">
+          {p.retrofits.map((id, i) => (
+            <li key={`${id}-${i}`}>{STRINGS_EN.retrofits[id].name.toUpperCase()}</li>
+          ))}
+        </ul>
+      ) : (
+        <span className="fs-dim">NO RETROFITS YET</span>
+      )}
     </div>
   );
 }
@@ -87,12 +167,15 @@ export function retrofitCrateNumber(pickIndex: number): number {
 function PickerHeader({ offer }: { readonly offer: RetrofitOfferHudSnapshot }) {
   return (
     <header className="fs-rf-head">
-      <span className="fs-rf-kicker" data-testid="retrofit-crate">
+      <span className="fs-kicker fs-rf-kicker" data-testid="retrofit-crate">
         FIELD RETROFIT · CRATE {retrofitCrateNumber(offer.pickIndex)}
       </span>
       <h2 className="fs-modal-title" id="rf-title">
-        SELECT 1 OF 3
+        DRAFT 1 OF 3
       </h2>
+      <span className="fs-rf-legend" aria-hidden="true">
+        <i className="cat-offense" /> OFFENSE <i className="cat-defense" /> DEFENSE <i className="cat-utility" /> UTILITY
+      </span>
     </header>
   );
 }
@@ -123,9 +206,10 @@ function SoloPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
 
   return (
     <div className="fs-modal" ref={containerRef} role="dialog" aria-modal="true" aria-labelledby="rf-title" data-testid="retrofit-picker" data-mode="solo">
-      <div className="fs-modal-card is-wide">
+      <div className="fs-modal-card fs-deck-card is-wide fs-rf">
         <PickerHeader offer={offer} />
-        <div className="fs-rf-column is-solo" role="group" aria-label="Retrofit options">
+        <BuildStrip p={s.pilots[0]} />
+        <div className="fs-rf-hand is-solo" role="group" aria-label="Retrofit options">
           {PICKS.map((action, i) => {
             const id = options[i];
             const chosen = confirmed && offer.chosen[0] === id;
@@ -138,18 +222,24 @@ function SoloPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
                 testId={`retrofit-option-${i}`}
                 onActivate={() => submit(action)}
               >
-                <RetrofitCard id={id} slot="solo" chosen={chosen} locked={confirmed} />
+                <RetrofitCard id={id} slot="solo" chosen={chosen} locked={confirmed} deal={i} pilot={s.pilots[0]} />
               </NavButton>
             );
           })}
         </div>
         <footer className="fs-rf-foot">
           {rerolls > 0 && (
-            <NavButton nav={nav.getItemProps(REROLL_ROW, { disabled: !canReroll })} disabled={!canReroll} className="fs-btn-wide" testId="retrofit-reroll" onActivate={() => submit('reroll')}>
-              ↻ REROLL <Badge tone="amber">{rerolls} LEFT</Badge>
+            <NavButton nav={nav.getItemProps(REROLL_ROW, { disabled: !canReroll })} disabled={!canReroll} className="fs-btn-ghost" testId="retrofit-reroll" onActivate={() => submit('reroll')}>
+              <Icon name="restart" size={12} /> REROLL <Badge tone="amber">{rerolls} LEFT</Badge>
             </NavButton>
           )}
           {confirmed && <Badge tone="emerald">CONFIRMED · RESUMING SORTIE</Badge>}
+          <PromptBar
+            actions={[
+              { intent: 'move', label: 'BROWSE' },
+              { intent: 'confirm', label: 'DRAFT' },
+            ]}
+          />
         </footer>
       </div>
     </div>
@@ -285,69 +375,72 @@ function CoopPicker({ snapshot: s, actions }: RetrofitPickerOverlayProps) {
     }
   }, [offer, state, dispatch]);
 
-  const pointer = (slot: PlayerSlot, index: number): void => dispatch({ type: 'setIndex', player: slot, index });
+  const pointer = (slot: PlayerSlot, index: number, e: { readonly clientX: number; readonly clientY: number }): void => {
+    if (notePointerMove(e.clientX, e.clientY)) dispatch({ type: 'setIndex', player: slot, index });
+  };
   const click = (slot: PlayerSlot, index: number): void =>
     dispatch({ type: 'batch', actions: [{ type: 'setIndex', player: slot, index }, { type: 'confirm', player: slot }] });
 
-  return (
-    <div className="fs-modal" role="dialog" aria-modal="true" aria-labelledby="rf-title" data-testid="retrofit-picker" data-mode="coop">
-      <div className="fs-modal-card is-wide">
-        <PickerHeader offer={offer} />
-        <div className="fs-rf-cols-head" aria-hidden="true">
-          <ColumnHead slot="p1" state={state} offer={offer} status={s.pilots[0].status} />
-          <ColumnHead slot="p2" state={state} offer={offer} status={s.pilots[1].status} />
-        </div>
-        <div className="fs-rf-dual" {...dual.getContainerProps()} aria-label="Retrofit draft: Player 1 and Player 2" data-testid="retrofit-dual">
+  const hand = (slot: PlayerSlot) => {
+    const pilot = PILOT_OF[slot];
+    const pilotHud = s.pilots[pilot];
+    const c = state[slot];
+    return (
+      <section key={slot} className={cx('fs-rf-player', `is-${slot}`, benched[slot] && 'is-benched')} aria-label={slot === 'p1' ? 'Player 1 hand' : 'Player 2 hand'}>
+        <ColumnHead slot={slot} state={state} offer={offer} status={pilotHud.status} />
+        <BuildStrip p={pilotHud} label={slot === 'p1' ? '1P BUILD' : '2P BUILD'} />
+        <div className="fs-rf-hand">
           {[0, 1, 2, REROLL_ROW].map((row) => {
-            const { onPointerEnter: _ignored, ...rowProps } = dual.getItemProps(row);
             const isReroll = row === REROLL_ROW;
-            const label = isReroll
-              ? 'Reroll'
-              : `Slot ${row + 1}: P1 ${nameOf(offer.options[0][row])}, P2 ${nameOf(offer.options[1][row])}`;
+            const cursor = c.index === row && !c.sittingOut && !offer.confirmed[pilot];
+            const id = offer.options[pilot][row];
+            const chosen = offer.confirmed[pilot] && offer.chosen[pilot] !== null && offer.chosen[pilot] === id;
+            // P1's cells own the shared item registration (ref / id / role=option) that drives BOTH cursors'
+            // layout: the two hands are geometrically identical, so P1's rects are valid for P2 as well.
+            const { onPointerMove: _ignored, ...itemProps } = dual.getItemProps(row);
+            const label = isReroll ? 'Reroll' : `Slot ${row + 1}: P1 ${nameOf(offer.options[0][row])}, P2 ${nameOf(offer.options[1][row])}`;
+            const shared = slot === 'p1' ? { ...itemProps, 'aria-label': label } : {};
             return (
-              <div key={row} {...rowProps} aria-label={label} className={cx('fs-rf-row', isReroll && 'is-reroll')}>
-                {(['p1', 'p2'] as const).map((slot) => {
-                  const pilot = PILOT_OF[slot];
-                  const c = state[slot];
-                  const cursor = c.index === row && !c.sittingOut && !offer.confirmed[pilot];
-                  const id = offer.options[pilot][row];
-                  const chosen = offer.confirmed[pilot] && offer.chosen[pilot] !== null && offer.chosen[pilot] === id;
-                  return (
-                    <div
-                      key={slot}
-                      className={cx('fs-rf-cell', `is-${slot}`, cursor && 'has-cursor', benched[slot] && 'is-benched')}
-                      data-testid={isReroll ? `retrofit-reroll-${slot}` : `retrofit-${slot}-option-${row}`}
-                      data-cursor={cursor}
-                      onPointerEnter={() => pointer(slot, row)}
-                      onClick={() => click(slot, row)}
-                    >
-                      {cursor && (
-                        <span className="fs-cursor-tag" aria-hidden="true">
-                          {slot === 'p1' ? '1P ▶' : '◀ 2P'}
-                        </span>
-                      )}
-                      {isReroll ? (
-                        <span className={cx('fs-rf-reroll', offer.rerollsRemaining[pilot] <= 0 && 'is-dim')}>
-                          ↻ REROLL · {offer.rerollsRemaining[pilot]} LEFT
-                        </span>
-                      ) : (
-                        <RetrofitCard id={id} slot={slot} chosen={chosen} locked={offer.confirmed[pilot]} />
-                      )}
-                    </div>
-                  );
-                })}
+              <div
+                key={row}
+                {...shared}
+                className={cx('fs-rf-cell', `is-${slot}`, isReroll && 'is-reroll', cursor && 'has-cursor', benched[slot] && 'is-benched')}
+                data-testid={isReroll ? `retrofit-reroll-${slot}` : `retrofit-${slot}-option-${row}`}
+                data-cursor={cursor}
+                onPointerMove={(e) => pointer(slot, row, e)}
+                onClick={() => click(slot, row)}
+              >
+                {cursor && (
+                  <span className="fs-cursor-tag" aria-hidden="true">
+                    {slot === 'p1' ? '1P' : '2P'}
+                  </span>
+                )}
+                {isReroll ? (
+                  <span className={cx('fs-rf-reroll', offer.rerollsRemaining[pilot] <= 0 && 'is-dim')}>
+                    <Icon name="restart" size={12} /> REROLL · {offer.rerollsRemaining[pilot]} LEFT
+                  </span>
+                ) : (
+                  <RetrofitCard id={id} slot={slot} chosen={chosen} locked={offer.confirmed[pilot]} deal={row + (slot === 'p2' ? 1 : 0)} pilot={pilotHud} />
+                )}
               </div>
             );
           })}
         </div>
-        <footer className="fs-rf-foot fs-dim">
-          <span data-testid="retrofit-hint-p1">
-            <Badge tone="p1">1P</Badge> {bindings.p1.hint}
-          </span>
-          <span data-testid="retrofit-hint-p2">
-            <Badge tone="p2">2P</Badge> {bindings.p2.hint}
-          </span>
+        <footer className="fs-rf-hint fs-dim" data-testid={`retrofit-hint-${slot}`}>
+          <Badge tone={slot}>{slot === 'p1' ? '1P' : '2P'}</Badge> {bindings[slot].hint}
         </footer>
+      </section>
+    );
+  };
+
+  return (
+    <div className="fs-modal" role="dialog" aria-modal="true" aria-labelledby="rf-title" data-testid="retrofit-picker" data-mode="coop">
+      <div className="fs-modal-card fs-deck-card is-wide fs-rf is-coop">
+        <PickerHeader offer={offer} />
+        <div className="fs-rf-dual" {...dual.getContainerProps()} aria-label="Retrofit draft: Player 1 and Player 2" data-testid="retrofit-dual">
+          {hand('p1')}
+          {hand('p2')}
+        </div>
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
-// Fire Sharker v0.1 — non-blocking bezel status badges (never drawn over the playfield).
+// Fire Sharker v0.2 — non-blocking bezel status badges (never drawn over the playfield).
 import type { GameActions, HudSnapshot } from '@app/hudStore';
 import { STRINGS_EN } from '@content/strings.en';
-import { cx } from '../kit';
+import { Icon, cx } from '../kit';
 
 type Props = {
   readonly snapshot: Pick<HudSnapshot, 'audioUnlocked' | 'storageWarning' | 'tabLockConflict'>;
@@ -29,12 +29,16 @@ export function BezelBadges({ snapshot, actions, className }: Props) {
       )}
       {storageWarning !== null && (
         <div className="fs-banner tone-amber" data-testid="storage-warning">
-          <strong>⚠ STORAGE</strong> {storageWarning}
+          <strong>
+            <Icon name="warning" size={12} /> STORAGE
+          </strong> {storageWarning}
         </div>
       )}
       {tabLockConflict && (
         <div className="fs-banner tone-crimson" data-testid="tab-lock-warning">
-          <strong>⚠ MULTI-TAB</strong> FIRE SHARKER IS OPEN IN ANOTHER TAB · SAVES ARE LOCKED HERE
+          <strong>
+            <Icon name="warning" size={12} /> MULTI-TAB
+          </strong> FIRE SHARKER IS OPEN IN ANOTHER TAB · SAVES ARE LOCKED HERE
         </div>
       )}
     </div>
