@@ -250,6 +250,19 @@ export const PSG_FLAME: PsgPatch = {
   gain: 0.2,
 };
 
+/** Lv 3–4 Shark Fire low layer: a darker, slower-clocked noise breath under `psg_flame`. */
+export const PSG_FLAME_LOW: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_flame_low',
+  mode: 'white',
+  divider: 28,
+  attack: 0.004,
+  decay: 0.35,
+  sustain: 15,
+  release: 0.05,
+  gain: 0.16,
+};
+
 /** Emerald Beam pulse: shimmering triple carrier with fast vibrato. */
 export const SFX_BEAM: FmPatch = {
   kind: 'fm',
@@ -435,6 +448,25 @@ export const SFX_BLIP: FmPatch = {
   gain: 0.34,
 };
 
+/**
+ * Bright brass power-chord stab (level-up fanfare, Lv 4 kill accent): two parallel
+ * modulator→carrier stacks (alg 4), FB-5 sawtooth edge and a ×2 "blat" with a short attack.
+ */
+export const SFX_BRASS_STAB: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_brass_stab',
+  alg: 4,
+  fb: 5,
+  ops: [
+    op(1, 24, 0.006, 0.4, 3, 1.2, 0.06),
+    op(1, 4, 0.008, 0.5, 2, 1.5, 0.08),
+    op(2, 30, 0.004, 0.25, 4, 1.0, 0.06, 1),
+    op(1, 10, 0.008, 0.5, 2, 1.5, 0.08, -1),
+  ],
+  gain: 0.34,
+  vibrato: { rate: 6, cents: 12, delay: 0.12 },
+};
+
 /** Rising sweep (avionics, respawn, bomb launch). */
 export const SFX_SWEEP_UP: FmPatch = {
   kind: 'fm',
@@ -508,6 +540,7 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   SFX_ZAP,
   SFX_SPREAD,
   PSG_FLAME,
+  PSG_FLAME_LOW,
   SFX_BEAM,
   SFX_GLASS,
   SFX_PING,
@@ -521,6 +554,7 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   PSG_METAL,
   SFX_BELL,
   SFX_BLIP,
+  SFX_BRASS_STAB,
   SFX_SWEEP_UP,
   SFX_FALL,
   PSG_WHOOSH,

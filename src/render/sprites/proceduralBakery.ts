@@ -1,5 +1,5 @@
 /**
- * Procedural hi-bit pixel-art bakery (v0.1a + v0.1b sprite set).
+ * Procedural hi-bit pixel-art bakery (v0.1a + v0.1b + v0.2 level-distinct weapon set).
  *
  * ZERO PixiJS / DOM imports: every sprite is painted into a straight-alpha RGBA
  * `Uint8ClampedArray`, so headless Vitest can audit the Toaplan Palette Law directly.
@@ -25,6 +25,7 @@ import {
   ORDNANCE,
   PICKUP,
   PLAYER,
+  POWER,
   TERRAIN_S1,
   TILE_SIZE,
   WEAPON,
@@ -801,26 +802,56 @@ function dronePointDefense(px: Px): void {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// L4 — Weapon Trinity
+// L4 — Weapon Trinity (v0.2 level-distinct sprites + muzzle flares)
 // ─────────────────────────────────────────────────────────────────────────────
 
 const SP = WEAPON.spread;
+type Tier = 1 | 2 | 3 | 4;
 
-function spread(px: Px, level: 1 | 2 | 3 | 4): void {
-  const small = [
-    // lv1: single chevron
-    ['..WW..', '.WCCW.', 'WCddCW', 'Cd..dC', 'd....d', '..dd..', '..d...', '......'],
-    // lv2: double chevron
-    ['..WW..', '.WCCW.', 'WCddCW', 'Cd..dC', '..WW..', '.WCCW.', 'WCddCW', 'd....d'],
-  ] as const;
-  const big = [
-    // lv3: heavy chevron
-    ['...WW...', '..WCCW..', '.WCCCCW.', 'WCCddCCW', 'CCd..dCC', 'Cd....dC', 'd..WW..d', '..dCCd..', '...dd...', '........'],
-    // lv4: heavy chevron + piercing lance
-    ['...WW...', '..WWWW..', '.WCWWCW.', 'WCCWWCCW', 'CCdCCdCC', 'Cd.CC.dC', 'd..CC..d', '...dd...', '...dd...', '...d....'],
-  ] as const;
-  const rows = level <= 2 ? small[level - 1] : big[level - 3];
-  px.ascii(rows ?? [], { W: SP.core, C: SP.bright, d: SP.dark });
+/** Heavy centre chevrons (`shot.vx === 0`): 7×8 → 7×9 → 9×11 → 11×12 super-lance. */
+const SPREAD_CENTER: Readonly<Record<Tier, readonly string[]>> = {
+  1: ['...W...', '..WCW..', '.WCWCW.', 'WCd.dCW', 'Cd...dC', 'd..C..d', '...C...', '...d...'],
+  2: ['...W...', '..WCW..', '.WCWCW.', 'WCdWdCW', 'Cd.W.dC', 'd.WCW.d', '.WCdCW.', 'WCd.dCW', 'd.....d'],
+  3: [
+    '....W....',
+    '...WWW...',
+    '..WCWCW..',
+    '.WCCWCCW.',
+    'WCCdWdCCW',
+    'CCd.W.dCC',
+    'Cd.WCW.dC',
+    'd.WCWCW.d',
+    '..CdWdC..',
+    '...dCd...',
+    '....d....',
+  ],
+  4: [
+    '.....W.....',
+    '....WWW....',
+    '...WWCWW...',
+    '..WCWWWCW..',
+    '.WCCWCWCCW.',
+    'WCCdoWodCCW',
+    'CCdo.W.odCC',
+    'Cdo.WWW.odC',
+    'do.WCWCW.od',
+    '..CCdWdCC..',
+    '...dCWCd...',
+    '....dCd....',
+  ],
+};
+
+/** Sleeker angled side pellets: 5×5 → 5×7 → 6×8 → 7×9 darts. */
+const SPREAD_SIDE: Readonly<Record<Tier, readonly string[]>> = {
+  1: ['..W..', '.WCW.', 'WCdCW', 'Cd.dC', 'd...d'],
+  2: ['..W..', '.WCW.', 'WCWCW', 'Cd.dC', 'd.W.d', '.CdC.', '.d.d.'],
+  3: ['..WW..', '.WCCW.', 'WCWWCW', 'Cd..dC', 'd.WW.d', '.WCCW.', '.Cd.dC', '.d..d.'],
+  4: ['...W...', '..WWW..', '.WCWCW.', 'WCdWdCW', 'Cd.W.dC', 'd.WCW.d', '.WCdCW.', '.Cd.dC.', '.d...d.'],
+};
+
+function spread(px: Px, level: Tier, side: boolean): void {
+  const rows = side ? SPREAD_SIDE[level] : SPREAD_CENTER[level];
+  px.ascii(rows, { W: SP.core, C: SP.bright, d: SP.dark, o: SP.deep });
 }
 
 function spreadFlak(px: Px): void {
@@ -832,8 +863,7 @@ function spreadFlak(px: Px): void {
 }
 
 /** Teardrop plume: rounded head on top, tapering tongue below (~55–60% interior fill). */
-function plumeMask(w: number, h: number, seed: number): (x: number, y: number) => number {
-  const head = 0.3;
+function plumeMask(w: number, h: number, seed: number, head = 0.3, wobble = 0.07): (x: number, y: number) => number {
   return (x, y) => {
     const t = (y + 0.5) / h;
     let f: number;
@@ -843,36 +873,65 @@ function plumeMask(w: number, h: number, seed: number): (x: number, y: number) =
     } else {
       f = Math.pow((1 - t) / (1 - head), 0.82);
     }
-    const tongue = Math.sin(t * 9 + seed * 1.7) * 0.07 * t;
+    const tongue = Math.sin(t * 9 + seed * 1.7) * wobble * t;
     const hw = (w / 2) * f;
     const u = (x + 0.5 - w / 2 - tongue * w) / Math.max(0.001, hw);
     return Math.abs(u) <= 1 ? Math.abs(u) : -1; // −1 = outside, else lateral distance 0..1
   };
 }
 
-function flame(px: Px, seed: number): void {
-  const F = WEAPON.flame;
+const FL = WEAPON.flame;
+
+/**
+ * Shark Fire temperature ramp per tier: Lv 1 compact amber tongue → Lv 2 hot cream core →
+ * Lv 3 bright wide (2-frame flickering) ribbon → Lv 4 white-hot gold core.
+ */
+const FLAME_RAMP: Readonly<Record<Tier, Ramp>> = {
+  1: [FL.deep, FL.outer, FL.mid, FL.core],
+  2: [FL.outer, FL.mid, FL.core, FL.hot],
+  3: [FL.outer, FL.mid, FL.core, FL.hot, FL.gold],
+  4: [FL.mid, FL.core, FL.gold, FL.hot, FL.white],
+};
+const FLAME_HEAT: Readonly<Record<Tier, number>> = { 1: 1.05, 2: 1.2, 3: 1.32, 4: 1.45 };
+
+function flame(px: Px, level: Tier, seed: number): void {
   const mask = plumeMask(px.w, px.h, seed);
+  const colors = FLAME_RAMP[level];
+  const boost = FLAME_HEAT[level];
   px.paint((x, y) => {
     const u = mask(x, y);
     if (u < 0) return null;
     const t = (y + 0.5) / px.h;
     const heat = (1 - u) * (1.15 - t * 0.95) + (hash(x, y, seed) - 0.5) * 0.18;
-    return ramp([F.outer, F.mid, F.core, F.hot], heat * 1.25 - 0.08, x, y);
+    return ramp(colors, heat * boost - 0.08, x, y);
   });
+  if (level === 4) cobaltLick(px);
 }
 
-function backdraft(px: Px): void {
+/** Lv 4: 1 px cobalt lick on the far (top) rim only — well away from the ship's shield halo. */
+function cobaltLick(px: Px): void {
+  const lick: number[] = [];
+  for (let y = 0; y < Math.ceil(px.h * 0.22); y++) {
+    for (let x = 0; x < px.w; x++) {
+      if (px.solid(x, y) && !px.solid(x, y - 1)) lick.push(x, y);
+    }
+  }
+  for (let i = 0; i < lick.length; i += 2) px.set(lick[i]!, lick[i + 1]!, i % 4 === 0 ? FL.cobaltHi : FL.cobalt);
+}
+
+/** Backdraft keeps the per-tier body temperature, wrapped in its superheated golden rim. */
+function backdraft(px: Px, level: Tier): void {
   const B = WEAPON.backdraft;
   const mask = plumeMask(px.w, px.h, 5);
+  const colors: Ramp = level === 1 ? [B.outer, B.core] : level === 2 ? [B.outer, B.core, FL.hot] : level === 3 ? [B.outer, B.core, FL.hot, B.white] : [B.core, FL.gold, FL.hot, B.white];
+  const boost = FLAME_HEAT[level];
   px.paint((x, y) => {
     const u = mask(x, y);
     if (u < 0) return null;
     const t = (y + 0.5) / px.h;
     const heat = (1 - u) * (1.25 - t * 0.9);
-    return ramp([B.outer, B.core, B.white], heat * 1.3 - 0.1, x, y);
+    return ramp(colors, heat * boost - 0.1, x, y);
   });
-  // superheated gold rim
   const rim: number[] = [];
   for (let y = 0; y < px.h; y++) {
     for (let x = 0; x < px.w; x++) {
@@ -880,49 +939,87 @@ function backdraft(px: Px): void {
       if (!px.solid(x - 1, y) || !px.solid(x + 1, y) || !px.solid(x, y - 1) || !px.solid(x, y + 1)) rim.push(x, y);
     }
   }
+  const darkFrom = px.h * (level >= 3 ? 0.72 : 0.6);
   for (let i = 0; i < rim.length; i += 2) {
     const ry = rim[i + 1]!;
-    px.set(rim[i]!, ry, ry > px.h * 0.6 ? B.rimDark : B.rim);
+    px.set(rim[i]!, ry, ry > darkFrom ? B.rimDark : B.rim);
   }
+}
+
+/**
+ * Range-cap burst-out: a flared, splayed crown of flame tongues so a plume pinned at the
+ * 250 px Shark Fire cap reads as fiery and intentional instead of a squashed teardrop.
+ */
+function flameTip(px: Px, frame: 0 | 1): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w / 2;
+  px.paint((x, y) => {
+    const t = (y + 0.5) / h; // 0 = crown (far end), 1 = tail
+    const dx = x + 0.5 - cx;
+    // crown: wide jagged fan; body: tapering
+    const halfW = t < 0.45 ? (w / 2) * (0.55 + 0.45 * Math.sin((t / 0.45) * Math.PI * 0.5)) : (w / 2) * Math.pow((1 - t) / 0.55, 0.9);
+    if (Math.abs(dx) > halfW) return null;
+    // flame tongues licking up out of the crown
+    if (t < 0.3) {
+      const lobe = Math.abs(Math.sin((x + 0.5) * 1.25 + frame * 1.6));
+      if (t < 0.3 * (1 - lobe * 0.95)) return null;
+    }
+    const u = Math.abs(dx) / Math.max(0.001, halfW);
+    const heat = (1 - u) * (1.2 - Math.abs(t - 0.4) * 1.1) + (hash(x, y, 77 + frame) - 0.5) * 0.25;
+    return ramp([FL.outer, FL.mid, FL.core, FL.hot, FL.white], heat * 1.35, x, y);
+  });
 }
 
 const BM = WEAPON.beam;
 
-function beamHelix(px: Px, phase: number): void {
-  const cx = px.w / 2;
-  // central guide beam
+/**
+ * Tileable Emerald Prism Beam segment (38 px tall = 36 px shot pitch + 2 px overlap, so
+ * consecutive segments weld into one unbroken column). Every vertical pattern has a period
+ * dividing 36, so the overlap rows always repeat the rows they cover.
+ *
+ * Columns (outside → in): crisp 1 px dark-emerald `edge` rim, `dark`, `mid`, `core`, `hot`.
+ */
+function beamSegment(px: Px, level: Tier | 'wing'): void {
+  const w = px.w;
+  const profile: readonly number[] =
+    level === 'wing'
+      ? [BM.edge, BM.core, BM.core, BM.edge]
+      : level === 1
+        ? [BM.edge, BM.mid, BM.hot, BM.hot, BM.mid, BM.edge]
+        : level === 2
+          ? [BM.edge, BM.mid, BM.core, BM.hot, BM.core, BM.mid, BM.edge]
+          : level === 3
+            ? [BM.edge, BM.dark, BM.mid, BM.core, BM.hot, BM.core, BM.mid, BM.dark, BM.edge]
+            : [BM.edge, BM.dark, BM.mid, BM.core, BM.hot, BM.hot, BM.hot, BM.core, BM.mid, BM.dark, BM.edge];
+  const lift = (c: number): number => (c === BM.dark ? BM.mid : c === BM.mid ? BM.core : c === BM.core ? BM.hot : c);
   for (let y = 0; y < px.h; y++) {
-    px.set(cx - 1, y, BM.mid);
-    px.set(cx, y, BM.core);
-  }
-  // back strand then front strand
-  for (const front of [false, true]) {
-    for (let y = 0; y < px.h; y++) {
-      const a = ((y + 0.5) / 12) * 2 * Math.PI + phase;
-      const s = Math.sin(a);
-      const depth = Math.cos(a);
-      const isFront = depth >= 0;
-      for (const sign of [1, -1]) {
-        const strandFront = sign > 0 ? isFront : !isFront;
-        if (strandFront !== front) continue;
-        const x = Math.round(cx - 0.5 + sign * s * 3.6);
-        px.set(x, y, front ? BM.core : BM.dark);
-        px.set(x + (sign * s >= 0 ? 1 : -1), y, front ? BM.mid : BM.dark);
-      }
+    const band = mod(y, 12);
+    // Lv 3: one shimmer band per 12 px; Lv 4: a bright 3-row shimmer ring.
+    const shimmer = (level === 3 && band === 6) || (level === 4 && band >= 5 && band <= 7);
+    // Subtle flowing energy: inner rim flickers every 6 px (period divides 36 → seamless).
+    const flicker = level !== 'wing' && mod(y, 6) === 2;
+    for (let x = 0; x < w; x++) {
+      let c = profile[x] ?? BM.edge;
+      if (shimmer && x > 0 && x < w - 1) c = level === 4 && band === 6 ? lift(lift(c)) : lift(c);
+      else if (flicker && (x === 1 || x === w - 2)) c = lift(c);
+      px.set(x, y, c);
     }
   }
 }
 
+/** Pierce-evolution rail: tileable 38 px ringed rail (rings every 12 px). */
 function beamRail(px: Px): void {
+  const w = px.w;
   for (let y = 0; y < px.h; y++) {
-    const taper = y < 3 ? 3 - y : 0;
-    for (let x = 0; x < px.w; x++) {
-      const d = Math.abs(x + 0.5 - px.w / 2);
-      if (d > 4 - taper) continue;
-      const ringBand = mod(y, 7) === 3;
-      let c: number = d < 1 ? BM.core : d < 2 ? BM.mid : d < 3 ? (ringBand ? BM.mid : BM.dark) : BM.dark;
-      if (ringBand && d < 2) c = BM.core;
-      if (d >= 3 && !ringBand && bayer(x, y) > 0.6) continue;
+    const ringBand = mod(y, 12) === 6;
+    for (let x = 0; x < w; x++) {
+      const d = Math.abs(x + 0.5 - w / 2);
+      let c: number;
+      if (d >= w / 2 - 1) c = ringBand ? BM.mid : BM.edge;
+      else if (d < 1) c = BM.hot;
+      else if (d < 2) c = ringBand ? BM.hot : BM.core;
+      else c = ringBand ? BM.core : BM.dark;
       px.set(x, y, c);
     }
   }
@@ -946,6 +1043,43 @@ function beamArc(px: Px): void {
   glow.outline(BM.mid);
   glow.outline(BM.dark, false, 200);
   px.blit(glow);
+}
+
+// Muzzle flares (L4, inside the shared player-fire RenderTexture; anchored bottom-centre on the nose).
+
+function muzzleSpread(px: Px): void {
+  px.ascii(['C.......C', 'WC.....CW', '.WC.W.CW.', '..WWCWW..', '...dWd...'], { W: SP.core, C: SP.bright, d: SP.dark });
+}
+
+function muzzleFlame(px: Px): void {
+  const mask = plumeMask(px.w, px.h, 3, 0.55, 0.04);
+  px.paint((x, y) => {
+    const u = mask(x, px.h - 1 - y); // head at the bottom (nose), flaring upward
+    if (u < 0) return null;
+    const t = 1 - (y + 0.5) / px.h;
+    return ramp([FL.outer, FL.mid, FL.core, FL.hot], (1 - u) * (1.2 - t * 0.6) * 1.2, x, y);
+  });
+}
+
+function muzzleBeam(px: Px): void {
+  // Bright emerald cone feeding the beam column: closes the gap between nose and first segment.
+  const w = px.w;
+  for (let y = 0; y < px.h; y++) {
+    const t = (y + 0.5) / px.h; // 0 top … 1 nose
+    const hw = 1.5 + (w / 2 - 1.5) * Math.pow(t, 1.6);
+    for (let x = 0; x < w; x++) {
+      const d = Math.abs(x + 0.5 - w / 2);
+      if (d > hw) continue;
+      const u = d / hw;
+      px.set(x, y, u > 0.8 ? BM.edge : u > 0.55 ? BM.mid : u > 0.3 ? BM.core : BM.hot);
+    }
+  }
+}
+
+/** 5×5 emerald-white burn point where a beam lane terminates on a target (L5). */
+function beamSplash(px: Px, frame: 0 | 1): void {
+  if (frame === 0) px.ascii(['.cWc.', 'cWWWc', 'WWWWW', 'cWWWc', '.cWc.'], { W: BM.hot, c: BM.mid });
+  else px.ascii(['m.c.m', '.cWc.', 'cW.Wc', '.cWc.', 'm.c.m'], { W: BM.hot, c: BM.core, m: BM.mid });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1873,6 +2007,22 @@ function pickupP(px: Px): void {
   px.ascii(glyph, { '#': PICKUP.letter }, 3, 2);
 }
 
+/** Glint frame of the `P` badge: a gold-white diagonal sweep across the rim + a star sparkle. */
+function pickupPGlint(px: Px): void {
+  pickupP(px);
+  for (let y = 0; y < px.h; y++) {
+    for (let x = 0; x < px.w; x++) {
+      if (!px.solid(x, y)) continue;
+      const diag = x + y;
+      if (diag === 4 || diag === 5) px.set(x, y, diag === 4 ? POWER.goldHi : POWER.gold);
+    }
+  }
+  px.set(px.w - 3, 1, POWER.goldHi);
+  px.set(px.w - 2, 2, PICKUP.letter);
+  px.set(px.w - 3, 3, POWER.goldHi);
+  px.set(px.w - 4, 2, POWER.goldHi);
+}
+
 function pickupMedal(px: Px): void {
   sphere(px, 6, 6, 5.8, 5.8, [PICKUP.medalDeep, PICKUP.medalDark, PICKUP.medal, PICKUP.medalLight, PICKUP.medalHi]);
   px.ring(6, 6, 4.3, 5.0, PICKUP.medalDark);
@@ -2056,6 +2206,7 @@ interface SpriteSpec {
 const TILE_ANCHOR = [0, 0] as const;
 const tile = (paint: (px: Px) => void): SpriteSpec => ({ w: TS, h: TS, layer: 'L0_Terrain', anchor: TILE_ANCHOR, paint });
 const at = (w: number, h: number, layer: RenderLayerId, paint: (px: Px) => void): SpriteSpec => ({ w, h, layer, paint });
+const MUZZLE_ANCHOR = [0.5, 1] as const;
 
 const SPRITES = {
   // L0 terrain
@@ -2083,21 +2234,40 @@ const SPRITES = {
   plane_p2_right: at(20, 22, 'L3_AirUnits', (px) => plane(px, PLAYER.p2, 1)),
   drone_flank: at(10, 10, 'L3_AirUnits', droneFlank),
   drone_point_defense: at(10, 10, 'L3_AirUnits', dronePointDefense),
-  // L4 weapons
-  shot_spread_lv1: at(6, 8, 'L4_PlayerFire', (px) => spread(px, 1)),
-  shot_spread_lv2: at(6, 8, 'L4_PlayerFire', (px) => spread(px, 2)),
-  shot_spread_lv3: at(8, 10, 'L4_PlayerFire', (px) => spread(px, 3)),
-  shot_spread_lv4: at(8, 10, 'L4_PlayerFire', (px) => spread(px, 4)),
+  // L4 weapons — Spread: heavy centre chevron (vx === 0) + sleeker angled side pellets
+  shot_spread_lv1: at(7, 8, 'L4_PlayerFire', (px) => spread(px, 1, false)),
+  shot_spread_lv2: at(7, 9, 'L4_PlayerFire', (px) => spread(px, 2, false)),
+  shot_spread_lv3: at(9, 11, 'L4_PlayerFire', (px) => spread(px, 3, false)),
+  shot_spread_lv4: at(11, 12, 'L4_PlayerFire', (px) => spread(px, 4, false)),
+  shot_spread_lv1_side: at(5, 5, 'L4_PlayerFire', (px) => spread(px, 1, true)),
+  shot_spread_lv2_side: at(5, 7, 'L4_PlayerFire', (px) => spread(px, 2, true)),
+  shot_spread_lv3_side: at(6, 8, 'L4_PlayerFire', (px) => spread(px, 3, true)),
+  shot_spread_lv4_side: at(7, 9, 'L4_PlayerFire', (px) => spread(px, 4, true)),
   shot_spread_flak: at(5, 5, 'L4_PlayerFire', spreadFlak),
-  shot_flame_0: at(12, 18, 'L4_PlayerFire', (px) => flame(px, 0)),
-  shot_flame_1: at(14, 19, 'L4_PlayerFire', (px) => flame(px, 1)),
-  shot_flame_2: at(14, 21, 'L4_PlayerFire', (px) => flame(px, 2)),
-  shot_flame_3: at(16, 22, 'L4_PlayerFire', (px) => flame(px, 3)),
-  shot_flame_backdraft: at(16, 22, 'L4_PlayerFire', backdraft),
-  shot_beam_helix_0: at(10, 24, 'L4_PlayerFire', (px) => beamHelix(px, 0)),
-  shot_beam_helix_1: at(10, 24, 'L4_PlayerFire', (px) => beamHelix(px, Math.PI / 2)),
-  shot_beam_rail: at(8, 28, 'L4_PlayerFire', beamRail),
+  // L4 weapons — Shark Fire temperature ramp (≤ 16×22), Backdraft per-tier rim, 250 px cap burst-out
+  shot_flame_lv1: at(11, 16, 'L4_PlayerFire', (px) => flame(px, 1, 0)),
+  shot_flame_lv2: at(13, 18, 'L4_PlayerFire', (px) => flame(px, 2, 1)),
+  shot_flame_lv3: at(15, 20, 'L4_PlayerFire', (px) => flame(px, 3, 2)),
+  shot_flame_lv3_alt: at(15, 20, 'L4_PlayerFire', (px) => flame(px, 3, 6)),
+  shot_flame_lv4: at(16, 22, 'L4_PlayerFire', (px) => flame(px, 4, 3)),
+  shot_flame_backdraft_lv1: at(11, 16, 'L4_PlayerFire', (px) => backdraft(px, 1)),
+  shot_flame_backdraft_lv2: at(13, 18, 'L4_PlayerFire', (px) => backdraft(px, 2)),
+  shot_flame_backdraft_lv3: at(15, 20, 'L4_PlayerFire', (px) => backdraft(px, 3)),
+  shot_flame_backdraft_lv4: at(16, 22, 'L4_PlayerFire', (px) => backdraft(px, 4)),
+  shot_flame_tip_0: at(16, 16, 'L4_PlayerFire', (px) => flameTip(px, 0)),
+  shot_flame_tip_1: at(16, 16, 'L4_PlayerFire', (px) => flameTip(px, 1)),
+  // L4 weapons — Emerald Prism Beam: tileable 38 px segments (36 px pitch + 2 px weld overlap)
+  shot_beam_lv1: at(6, 38, 'L4_PlayerFire', (px) => beamSegment(px, 1)),
+  shot_beam_lv2: at(7, 38, 'L4_PlayerFire', (px) => beamSegment(px, 2)),
+  shot_beam_lv3: at(9, 38, 'L4_PlayerFire', (px) => beamSegment(px, 3)),
+  shot_beam_lv4: at(11, 38, 'L4_PlayerFire', (px) => beamSegment(px, 4)),
+  shot_beam_wing: at(4, 38, 'L4_PlayerFire', (px) => beamSegment(px, 'wing')),
+  shot_beam_rail: at(9, 38, 'L4_PlayerFire', beamRail),
   shot_beam_arc: at(6, 16, 'L4_PlayerFire', beamArc),
+  // L4 muzzle flares (bottom-centre anchored on the ship nose)
+  fx_muzzle_spread: { w: 9, h: 5, layer: 'L4_PlayerFire', anchor: MUZZLE_ANCHOR, paint: muzzleSpread },
+  fx_muzzle_flame: { w: 9, h: 8, layer: 'L4_PlayerFire', anchor: MUZZLE_ANCHOR, paint: muzzleFlame },
+  fx_muzzle_beam: { w: 9, h: 12, layer: 'L4_PlayerFire', anchor: MUZZLE_ANCHOR, paint: muzzleBeam },
   // L2 ground enemies
   enemy_infantry: at(8, 8, 'L2_GroundUnits', infantry),
   enemy_tank_light: at(18, 20, 'L2_GroundUnits', tankLight),
@@ -2145,6 +2315,9 @@ const SPRITES = {
   fx_explosion_lg_5: at(32, 32, 'L5_ExplosionsPickups', (px) => explosion(px, 5, 6, 47)),
   fx_bomb_ring: at(64, 64, 'L5_ExplosionsPickups', bombRing),
   pickup_p: at(12, 12, 'L5_ExplosionsPickups', pickupP),
+  pickup_p_glint: at(12, 12, 'L5_ExplosionsPickups', pickupPGlint),
+  fx_beam_splash_0: at(5, 5, 'L5_ExplosionsPickups', (px) => beamSplash(px, 0)),
+  fx_beam_splash_1: at(5, 5, 'L5_ExplosionsPickups', (px) => beamSplash(px, 1)),
   pickup_medal: at(12, 12, 'L5_ExplosionsPickups', pickupMedal),
   pickup_bomb: at(12, 12, 'L5_ExplosionsPickups', pickupBomb),
   pickup_salvage: at(10, 10, 'L5_ExplosionsPickups', pickupSalvage),

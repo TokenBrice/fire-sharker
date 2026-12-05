@@ -44,10 +44,12 @@ import {
 import {
   RUNTIME_COLORS,
   VfxSystem,
+  appendMuzzleSamples,
   measurePlayerVfxCoverage,
   samplePlayerShots,
   shotScreenRect,
   type PlayerShotRenderSample,
+  type RingFx,
 } from './vfx';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -160,6 +162,51 @@ const TURRET_SPRITES: Readonly<Record<TurretKey, SpriteId>> = {
   rl: 'boss_s1_turret_rl',
   rr: 'boss_s1_turret_rr',
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Ship wingtip power lights (L3, zero L4 coverage cost)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface WingtipPip {
+  /** Offset from the ship sprite anchor (playfield px, integer). */
+  readonly dx: number;
+  readonly dy: number;
+  /** Pip width in px (Lv 4 gold wing lights are 2 px wide). */
+  readonly w: 1 | 2;
+  readonly gold: boolean;
+}
+
+/** Wingtip columns of the 20×22 plane (centre-anchored), symmetric about x = −0.5. */
+const WING_TIP_DX = 9;
+const WING_INNER_DX = 6;
+const WING_PIP_DY = -4;
+/** Banked (low) wing is foreshortened to 0.74× in the procedural plane art. */
+const BANK_FORESHORTEN = 0.74;
+
+/**
+ * Wingtip energy pips for a weapon level: Lv 1 none, Lv 2 two tip lights, Lv 3 four lights
+ * (tips + inner), Lv 4 bright gold wings (four 2 px gold bars). `bank`: −1 left wing low,
+ * +1 right wing low (matches `plane_p*_left/right`).
+ */
+export function wingtipPips(weaponLevel: number, bank: -1 | 0 | 1 = 0): readonly WingtipPip[] {
+  if (weaponLevel <= 1) return [];
+  const gold = weaponLevel >= 4;
+  const w: 1 | 2 = gold ? 2 : 1;
+  const span = (dx: number, side: -1 | 1): number => {
+    const k = bank !== 0 && side === bank ? BANK_FORESHORTEN : 1;
+    // left side spans [-dx, ...], right side mirrors around −0.5
+    return side < 0 ? -Math.round(dx * k) : Math.round((dx - 1) * k) - (w - 1);
+  };
+  const out: WingtipPip[] = [
+    { dx: span(WING_TIP_DX, -1), dy: WING_PIP_DY, w, gold },
+    { dx: span(WING_TIP_DX, 1), dy: WING_PIP_DY, w, gold },
+  ];
+  if (weaponLevel >= 3) {
+    out.push({ dx: span(WING_INNER_DX, -1), dy: WING_PIP_DY, w, gold });
+    out.push({ dx: span(WING_INNER_DX, 1), dy: WING_PIP_DY, w, gold });
+  }
+  return out;
+}
 
 /** Thermal flak ring radii (px). */
 export const FLAK_WARNING_RING_R = 38;
@@ -429,6 +476,10 @@ export class PixiRenderer {
   private scrollPxScratch = 0;
   private aimX = 0;
   private aimY = 0;
+  /** Per-pilot interpolated ship centre of the current frame (power aura rings follow it). */
+  private readonly shipX: [number, number] = [0, 0];
+  private readonly shipY: [number, number] = [0, 0];
+  private readonly shipDrawn: [boolean, boolean] = [false, false];
 
   constructor(options: PixiRendererOptions = {}) {
     this.host = options.host ?? null;
@@ -467,6 +518,7 @@ export class PixiRenderer {
     this.playerShotPool = new SpritePool(this.playerFireContainer);
     this.playerFireSprite.label = 'playerFireComposite';
     this.playerFireSprite.roundPixels = true;
+    this.playerFireSprite.blendMode = 'normal';
     layers.L4_PlayerFire.addChild(this.playerFireSprite);
 
     // Thermal flak ring: shaken with the boss (L0..L7 share the shake offset), drawn
@@ -640,6 +692,7 @@ export class PixiRenderer {
   /** Call once after every sim tick: consumes the tick's events and advances VFX by one tick. */
   onSimTick(world: Readonly<WorldState>): void {
     this.vfx.ingestEvents(world.events, world);
+    this.vfx.observeWorld(world);
     this.vfx.step();
   }
 
@@ -725,6 +778,7 @@ export class PixiRenderer {
 
   private flushTextTextures(): void {
     this.hudPool.clearTextures();
+    this.fxPool.clearTextures();
     for (const t of this.textTextures.values()) t.destroy(true);
     this.textTextures.clear();
   }
@@ -926,10 +980,15 @@ export class PixiRenderer {
   private drawPlayers(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     const pool = this.playerPool;
     pool.begin();
+    this.shipDrawn[0] = false;
+    this.shipDrawn[1] = false;
     for (const p of world.players) {
       if (!isDrawnPilot(p)) continue;
       const x = fx(p.prevX + (p.x - p.prevX) * alpha);
       const y = fx(p.prevY + (p.y - p.prevY) * alpha);
+      this.shipX[p.pilot] = x;
+      this.shipY[p.pilot] = y;
+      this.shipDrawn[p.pilot] = true;
       const dx = p.x - p.prevX;
       const bank = dx > 64 ? 'right' : dx < -64 ? 'left' : 'center';
       const id = `plane_p${p.pilot + 1}_${bank}` as SpriteId;
@@ -942,13 +1001,50 @@ export class PixiRenderer {
       }
       const s = this.place(pool, atlas, id, x, y);
       if (blink) s.alpha = 0.35;
+      this.drawWingtipPips(pool, p.weaponLevel, bank === 'left' ? -1 : bank === 'right' ? 1 : 0, s.position.x, s.position.y, blink);
+      // Level-up white silhouette flash (6 ticks, reduced-flash aware).
+      const fa = this.vfx.pilotFlashAlpha(p.pilot);
+      if (fa > 0) {
+        const t = this.flashTexture(id);
+        if (t) {
+          const f = pool.next(t);
+          f.anchor.copyFrom(s.anchor);
+          f.position.copyFrom(s.position);
+          f.alpha = fa;
+        }
+      }
     }
     pool.end();
+  }
+
+  /** Crisp 1–2 px glowing wingtip power lights on L3 (Lv 2: 2, Lv 3: 4, Lv 4: gold wings). */
+  private drawWingtipPips(pool: SpritePool, weaponLevel: number, bank: -1 | 0 | 1, x: number, y: number, blink: boolean): void {
+    const pips = wingtipPips(weaponLevel, bank);
+    if (pips.length === 0) return;
+    const pulse = 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
+    const hot = pulse > 0.7;
+    for (const pip of pips) {
+      const s = pool.next(Texture.WHITE);
+      s.anchor.set(0, 0);
+      s.position.set(x + pip.dx, y + pip.dy);
+      s.width = pip.w;
+      s.height = 1;
+      s.tint = pip.gold
+        ? hot
+          ? RUNTIME_COLORS.wingGoldHi.color
+          : RUNTIME_COLORS.wingGold.color
+        : hot
+          ? RUNTIME_COLORS.wingPipHi.color
+          : RUNTIME_COLORS.wingPip.color;
+      s.alpha = blink ? 0.35 : 0.75 + 0.25 * pulse;
+    }
   }
 
   // L4 group-composited player fire ─────────────────────────────────
   private drawPlayerFire(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas, app: Application): void {
     const samples = samplePlayerShots(world.pools.playerShots, alpha, this.shotSamples);
+    // Muzzle flares share the same L4 RenderTexture (and coverage budget) as the shots.
+    appendMuzzleSamples(this.vfx, world, alpha, samples);
     this.coverageDirty = true;
     const pool = this.playerShotPool;
     pool.begin();
@@ -998,7 +1094,15 @@ export class PixiRenderer {
 
     for (const pk of world.pools.pickups) {
       if (!pk.active) continue;
-      this.place(pool, atlas, PICKUP_SPRITES[pk.kind], fx(pk.x - pk.vx * (1 - alpha)), fx(pk.y - pk.vy * (1 - alpha)));
+      const px = fx(pk.x - pk.vx * (1 - alpha));
+      const py = fx(pk.y - pk.vy * (1 - alpha));
+      if (pk.kind === 'power') {
+        // Subtle ±1 px bob + 2-frame gold glint so the `P` calls out to the player.
+        const id: SpriteId = this.vfx.powerPickupGlint(pk.uid) ? 'pickup_p_glint' : 'pickup_p';
+        this.place(pool, atlas, id, px, py + this.vfx.powerPickupBob(pk.uid));
+        continue;
+      }
+      this.place(pool, atlas, PICKUP_SPRITES[pk.kind], px, py);
     }
 
     // Rescue Beacons: pulsing aura + countdown ring.
@@ -1041,15 +1145,52 @@ export class PixiRenderer {
     }
 
     for (const r of this.vfx.rings) {
-      if (!r.active || r.kind !== 'bomb') continue;
-      const { radius, alpha: ra } = VfxSystem.ringState(r);
-      g.circle(Math.round(r.x), Math.round(r.y), radius).stroke({ width: 3, color: RUNTIME_COLORS.bombRingWarm.color, alpha: ra * 0.6 });
-      g.circle(Math.round(r.x), Math.round(r.y), Math.max(1, radius - 3)).stroke({ width: 1, color: RUNTIME_COLORS.bombRing.color, alpha: ra });
+      if (!r.active) continue;
+      if (r.kind === 'bomb') {
+        const { radius, alpha: ra } = VfxSystem.ringState(r);
+        g.circle(Math.round(r.x), Math.round(r.y), radius).stroke({ width: 3, color: RUNTIME_COLORS.bombRingWarm.color, alpha: ra * 0.6 });
+        g.circle(Math.round(r.x), Math.round(r.y), Math.max(1, radius - 3)).stroke({ width: 1, color: RUNTIME_COLORS.bombRing.color, alpha: ra });
+      } else if (r.kind !== 'shatter') {
+        this.drawPowerRing(r);
+      }
+    }
+
+    // Power callouts (POWER +1!, LEVEL UP!, MAX POWER!) live on L5: crisp outline, never above L6 bullets.
+    for (const c of this.vfx.callouts) {
+      if (!c.active || c.layer !== 'L5_ExplosionsPickups') continue;
+      const s = pool.next(this.textTexture(c.text, c.color));
+      s.position.set(Math.round(c.x), Math.round(c.y));
+      s.alpha = Math.min(1, ((c.maxTicks - c.ageTicks) / c.maxTicks) * 3);
     }
     pool.end();
 
     this.bombFlash.visible = this.vfx.bombFlashAlpha > 0;
     this.bombFlash.alpha = this.vfx.bombFlashAlpha;
+  }
+
+  /** Gold `power_step`, emerald+gold `power_level`, staggered `power_max` and the pilot-following MAX aura. */
+  private drawPowerRing(r: Readonly<RingFx>): void {
+    if (r.delayTicks > 0) return;
+    const g = this.fxGraphics;
+    if (r.kind === 'power_aura') {
+      if (r.pilot === -1) return;
+      const p: 0 | 1 = r.pilot;
+      if (!this.shipDrawn[p]) return;
+      const x = Math.round(this.shipX[p]);
+      const y = Math.round(this.shipY[p]);
+      const pulse = this.vfx.auraPulse();
+      const fade = Math.min(1, (r.maxTicks - r.ageTicks) / 15);
+      g.circle(x, y, r.maxRadius + (pulse > 0.75 ? 1 : 0)).stroke({ width: 1, color: r.color, alpha: (0.3 + 0.4 * pulse) * fade });
+      return;
+    }
+    const { radius, alpha: ra } = VfxSystem.ringState(r);
+    const x = Math.round(r.x);
+    const y = Math.round(r.y);
+    const width = r.kind === 'power_step' ? 1 : 2;
+    g.circle(x, y, radius).stroke({ width, color: r.color, alpha: ra * 0.85 });
+    if (r.kind !== 'power_step') {
+      g.circle(x, y, Math.max(1, radius - 3)).stroke({ width: 1, color: RUNTIME_COLORS.powerRingHi.color, alpha: ra * 0.5 });
+    }
   }
 
   // L6 ───────────────────────────────────────────────────────────────
@@ -1108,7 +1249,7 @@ export class PixiRenderer {
       g.circle(Math.round(r.x), Math.round(r.y), Math.max(1, radius - 2)).stroke({ width: 1, color: RUNTIME_COLORS.shatterCore.color, alpha: ra });
     }
     for (const c of this.vfx.callouts) {
-      if (!c.active) continue;
+      if (!c.active || c.layer !== 'L8_InWorldHUD') continue;
       if (c.banner && ((c.ageTicks >> 3) & 1) === 1) continue;
       const s = pool.next(this.textTexture(c.text, c.color));
       s.position.set(Math.round(c.x), Math.round(c.y));

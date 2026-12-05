@@ -13,6 +13,7 @@ import {
   PLAYER,
   PLAYFIELD_H,
   PLAYFIELD_W,
+  POWER,
   RENDER_LAYERS,
   TERRAIN_LIMITS,
   TERRAIN_S1,
@@ -75,7 +76,7 @@ const isDark = (r: number, g: number, b: number): boolean => rgbToHsv(r, g, b).v
 describe('procedural bakery', () => {
   it('bakes every v0.1a + v0.1b sprite with exact dimensions and visible pixels', () => {
     expect(baked.size).toBe(SPRITE_IDS.length);
-    expect(SPRITE_IDS.length).toBe(97); // full v0.1a + v0.1b manifest
+    expect(SPRITE_IDS.length).toBe(116); // full v0.1a + v0.1b + v0.2 level-distinct weapon manifest
     for (const s of all) {
       expect(s.rgba.length, s.id).toBe(s.width * s.height * 4);
       expect([...pixels(s)].length, `${s.id} is empty`).toBeGreaterThan(0);
@@ -97,15 +98,30 @@ describe('procedural bakery', () => {
       plane_p1_center: [20, 22],
       plane_p2_right: [20, 22],
       drone_flank: [10, 10],
-      shot_spread_lv1: [6, 8],
-      shot_spread_lv4: [8, 10],
+      shot_spread_lv1: [7, 8],
+      shot_spread_lv2: [7, 9],
+      shot_spread_lv3: [9, 11],
+      shot_spread_lv4: [11, 12],
+      shot_spread_lv1_side: [5, 5],
+      shot_spread_lv4_side: [7, 9],
       shot_spread_flak: [5, 5],
-      shot_flame_0: [12, 18],
-      shot_flame_3: [16, 22],
-      shot_flame_backdraft: [16, 22],
-      shot_beam_helix_1: [10, 24],
-      shot_beam_rail: [8, 28],
+      shot_flame_lv1: [11, 16],
+      shot_flame_lv3_alt: [15, 20],
+      shot_flame_lv4: [16, 22],
+      shot_flame_backdraft_lv4: [16, 22],
+      shot_flame_tip_0: [16, 16],
+      shot_beam_lv1: [6, 38],
+      shot_beam_lv2: [7, 38],
+      shot_beam_lv3: [9, 38],
+      shot_beam_lv4: [11, 38],
+      shot_beam_wing: [4, 38],
+      shot_beam_rail: [9, 38],
       shot_beam_arc: [6, 16],
+      fx_muzzle_spread: [9, 5],
+      fx_muzzle_flame: [9, 8],
+      fx_muzzle_beam: [9, 12],
+      pickup_p_glint: [12, 12],
+      fx_beam_splash_0: [5, 5],
       enemy_supply_convoy: [20, 34],
       enemy_heavy_gunship: [30, 26],
       blimp_red_carrier: [26, 44],
@@ -161,7 +177,31 @@ describe('Toaplan Palette Law', () => {
     expect(PLAYER.p2.main).toBe(0xe89b1c);
     expect(WEAPON.spread).toMatchObject({ dark: 0x15a6cc, bright: 0x6ef2ff });
     expect(WEAPON.flame).toMatchObject({ outer: 0xd93814, mid: 0xff851b, core: 0xffdd66 });
-    expect(WEAPON.beam).toMatchObject({ dark: 0x12a850, mid: 0x24eb74, core: 0xb8ffd4 });
+    expect(WEAPON.beam).toMatchObject({ edge: 0x0a5a2a, dark: 0x12a850, mid: 0x24eb74, core: 0xb8ffd4, hot: 0xe8fff0 });
+  });
+
+  it('v0.2 beam rim, flame cobalt lick and power payoff colours sit outside the magenta band (raw + every colour-blind matrix)', () => {
+    const v02 = [
+      WEAPON.beam.edge,
+      WEAPON.beam.hot,
+      WEAPON.spread.deep,
+      ...Object.values(WEAPON.flame),
+      ...Object.values(POWER),
+    ];
+    for (const hex of v02) {
+      const [r, g, b] = [(hex >>> 16) & 0xff, (hex >>> 8) & 0xff, hex & 0xff];
+      expect(isInForbiddenBulletBand(r, g, b), `#${hex.toString(16)} raw`).toBe(false);
+      for (const mode of COLOR_BLIND_MODES) {
+        const [r2, g2, b2] = applyColorMatrix(COLOR_BLIND_MATRICES[mode], r, g, b);
+        expect(isInForbiddenBulletBand(r2, g2, b2), `#${hex.toString(16)} ${mode}`).toBe(false);
+      }
+    }
+    // The beam rim is a crisp, dark, saturated forest emerald (high contrast vs Sector 1 olive turf).
+    const rim = hexToHsv(WEAPON.beam.edge);
+    expect(rim.h).toBeGreaterThan(120);
+    expect(rim.h).toBeLessThan(160);
+    expect(rim.v).toBeLessThanOrEqual(0.4);
+    expect(rim.s).toBeGreaterThan(TERRAIN_LIMITS.maxS);
   });
 
   it('rgbToHsv / isInForbiddenBulletBand behave as specified', () => {
@@ -268,7 +308,19 @@ describe('Toaplan Palette Law', () => {
   });
 
   it('Shark Fire plumes are tapered teardrops with ~55–60% interior fill', () => {
-    for (const id of ['shot_flame_0', 'shot_flame_1', 'shot_flame_2', 'shot_flame_3', 'shot_flame_backdraft'] as const) {
+    for (const id of [
+      'shot_flame_lv1',
+      'shot_flame_lv2',
+      'shot_flame_lv3',
+      'shot_flame_lv3_alt',
+      'shot_flame_lv4',
+      'shot_flame_backdraft_lv1',
+      'shot_flame_backdraft_lv2',
+      'shot_flame_backdraft_lv3',
+      'shot_flame_backdraft_lv4',
+      'shot_flame_tip_0',
+      'shot_flame_tip_1',
+    ] as const) {
       const s = baked.get(id)!;
       const fill = [...pixels(s)].length / (s.width * s.height);
       expect(fill, id).toBeGreaterThanOrEqual(0.5);
