@@ -1,0 +1,32 @@
+/**
+ * Player movement: 8-way fixed-point steering (focus mode halves speed) or the
+ * afterburner dash velocity, clamped to the playfield. Only `Alive` pilots move.
+ */
+import { PLAYER_MAX_X_FX, PLAYER_MAX_Y_FX, PLAYER_MIN_X_FX, PLAYER_MIN_Y_FX } from '@sim/constants';
+import { DIR8_X, DIR8_Y, clampInt, fxMul } from '@sim/math/fixed';
+import { INPUT_BIT, type WorldState } from '@sim/state/world';
+
+const DIR_MASK = INPUT_BIT.UP | INPUT_BIT.DOWN | INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
+
+export function stepPlayerMovement(world: WorldState, held: readonly [number, number]): void {
+  for (const p of world.players) {
+    p.prevX = p.x;
+    p.prevY = p.y;
+    if (!p.active || p.status !== 'Alive') continue;
+
+    if (p.dashTicksRemaining > 0) {
+      p.x += p.dashVx;
+      p.y += p.dashVy;
+      p.dashTicksRemaining -= 1;
+    } else {
+      const input = held[p.pilot];
+      const dir = input & DIR_MASK;
+      const speed = (input & INPUT_BIT.FOCUS) !== 0 ? p.loadout.focusSpeedFx : p.loadout.moveSpeedFx;
+      p.x += fxMul(DIR8_X[dir] ?? 0, speed);
+      p.y += fxMul(DIR8_Y[dir] ?? 0, speed);
+    }
+
+    p.x = clampInt(p.x, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
+    p.y = clampInt(p.y, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
+  }
+}
