@@ -1,7 +1,59 @@
 // Fire Sharker v0.1 — airframe (chassis) content table.
 // Units: *Fx = Q24.8 (256 = 1 px) · *Sub = SubHp ×100 · *Bps = 10_000 = 1.00× · ticks @ 60 Hz.
 
+import type { SquadronSaveV1 } from './saveTypes';
 import type { AirframeDef, AirframeId } from './types';
+
+export interface AirframeUnlockRule {
+  readonly kind: 'starter' | 'clear_or_salvage' | 'salvage' | 'dismantle_or_fragments';
+  readonly salvageCost: number;
+  readonly fragmentCost: number;
+  readonly summary: string;
+}
+
+export const AIRFRAME_UNLOCK_RULES: Readonly<Record<AirframeId, AirframeUnlockRule>> = {
+  chassis_balanced: {
+    kind: 'starter',
+    salvageCost: 0,
+    fragmentCost: 0,
+    summary: 'STARTER AIRFRAME',
+  },
+  chassis_interceptor: {
+    kind: 'clear_or_salvage',
+    salvageCost: 300,
+    fragmentCost: 0,
+    summary: 'CLEAR SECTOR 1 OR CRAFT FOR 300 SALVAGE',
+  },
+  chassis_gunship: {
+    kind: 'salvage',
+    salvageCost: 350,
+    fragmentCost: 0,
+    summary: 'CRAFT FOR 350 SALVAGE',
+  },
+  chassis_phantom: {
+    kind: 'dismantle_or_fragments',
+    salvageCost: 0,
+    fragmentCost: 3,
+    summary: 'FULL BOSS DISMANTLE OR 3 FRAGMENTS',
+  },
+};
+
+/**
+ * Derives milestone airframe unlocks cleanly from durable save history so both
+ * fresh clearances and migrated v0.1 saves receive earned chassis reliably.
+ */
+export function applyAirframeAutoUnlocks(save: SquadronSaveV1): SquadronSaveV1 {
+  const next: AirframeId[] = [...save.unlockedAirframes];
+  if (!next.includes('chassis_balanced')) next.unshift('chassis_balanced');
+  if (save.clearedBossIds.includes('boss_s1_colossus') && !next.includes('chassis_interceptor')) {
+    next.push('chassis_interceptor');
+  }
+  if (save.stats.totalFullDismantles >= 1 && !next.includes('chassis_phantom')) {
+    next.push('chassis_phantom');
+  }
+  if (next.length === save.unlockedAirframes.length) return save;
+  return { ...save, unlockedAirframes: next };
+}
 
 export const AIRFRAMES: Readonly<Record<AirframeId, AirframeDef>> = {
   /** MK-I Fire Shark — starter chassis. */

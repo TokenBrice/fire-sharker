@@ -185,6 +185,12 @@ export function fxAimVelocity(dx: number, dy: number, speedFx: number): { vx: Fx
   return { vx: divTrunc(dx * speedFx, len), vy: divTrunc(dy * speedFx, len) };
 }
 
+/** Symmetric fan angle offset in Angle1024 units for shot `i` of `count` across `[-spreadAng/2, +spreadAng/2]`. */
+export function fanOffset(spreadAng: number, count: number, i: number): number {
+  if (count <= 1) return 0;
+  return divTrunc(spreadAng * (2 * i - (count - 1)), 2 * (count - 1));
+}
+
 // round(256 * sin(i * pi / 512)) for i in 0..256 — generates the full turn by integer symmetry.
 export const SIN_QUARTER_LUT: Int16Array = Int16Array.of(
   0, 2, 3, 5, 6, 8, 9, 11, 13, 14, 16, 17, 19, 20, 22, 24,

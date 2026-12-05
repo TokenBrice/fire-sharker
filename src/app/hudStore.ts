@@ -92,6 +92,13 @@ export interface RetrofitOfferHudSnapshot {
   readonly chosen: readonly [RetrofitId | null, RetrofitId | null];
 }
 
+export type HangarTabId = 'loadout' | 'evolutions' | 'modules' | 'blueprints';
+
+export interface HangarDeepLink {
+  readonly tab?: HangarTabId;
+  readonly focusId?: string;
+}
+
 export interface DebriefSummarySnapshot {
   readonly outcome: 'victory' | 'game_over' | 'abort';
   readonly mode: RunMode;
@@ -104,6 +111,11 @@ export interface DebriefSummarySnapshot {
   readonly sectorNoHit: boolean;
   readonly rewards: BankedRunRewards;
   readonly hasReplay: boolean;
+  readonly kills?: number;
+  readonly grazes?: number;
+  readonly maxMedalChainBps?: number;
+  readonly peakWeaponLevel?: 1 | 2 | 3 | 4;
+  readonly retrofitsTaken?: readonly RetrofitId[];
 }
 
 export interface CoopInputBannerState {
@@ -164,6 +176,7 @@ export interface HudSnapshot {
   readonly alertBanner: string | null;
   readonly p1Budget: PowerBudgetReadout;
   readonly p2Budget: PowerBudgetReadout;
+  readonly hangarFocusTarget?: HangarDeepLink | null;
 }
 
 export interface GameActions {
@@ -174,7 +187,7 @@ export interface GameActions {
   }): void;
   resumeCheckpoint(): void;
   discardCheckpoint(): void;
-  openHangar(): void;
+  openHangar(target?: HangarDeepLink): void;
   openTitle(): void;
   setPaused(paused: boolean): void;
   restartSortie(): void;
@@ -191,6 +204,7 @@ export interface GameActions {
   craftEvolution(evolutionId: EvolutionId): boolean;
   craftModuleTier(moduleId: ModuleId, tier: ModuleTier): boolean;
   unlockBlueprintWithFragments(blueprintId: BlueprintId): boolean;
+  unlockAirframe(airframeId: AirframeId): boolean;
   selectAirframe(pilot: 0 | 1, airframeId: AirframeId): void;
   updateSettings(patch: Partial<UserSettingsSave>): void;
   playUiCue(cue: 'ui_nav' | 'ui_confirm' | 'ui_cancel' | 'ui_error'): void;

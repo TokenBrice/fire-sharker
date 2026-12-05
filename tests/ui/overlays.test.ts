@@ -45,6 +45,7 @@ function mockActions(): GameActions {
     craftEvolution: vi.fn(() => false),
     craftModuleTier: vi.fn(() => false),
     unlockBlueprintWithFragments: vi.fn(() => false),
+    unlockAirframe: vi.fn(() => false),
     selectAirframe: vi.fn(noop),
     updateSettings: vi.fn(noop),
     playUiCue: vi.fn(noop),

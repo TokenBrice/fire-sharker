@@ -6,6 +6,7 @@ import type {
   CoopInputBannerState,
   DebriefSummarySnapshot,
   GameActions,
+  HangarDeepLink,
   HudSnapshot,
   LatencyProbeSnapshot,
   PilotHudSnapshot,
@@ -271,7 +272,7 @@ export class GameController implements GameActions {
       startSortie: (opts) => this.startSortie(opts),
       resumeCheckpoint: () => this.resumeCheckpoint(),
       discardCheckpoint: () => this.discardCheckpoint(),
-      openHangar: () => this.openHangar(),
+      openHangar: (target) => this.openHangar(target),
       openTitle: () => this.openTitle(),
       setPaused: (paused) => this.setPaused(paused),
       restartSortie: () => this.restartSortie(),
@@ -288,6 +289,7 @@ export class GameController implements GameActions {
       craftEvolution: (evolutionId) => this.craftEvolution(evolutionId),
       craftModuleTier: (moduleId, tier) => this.craftModuleTier(moduleId, tier),
       unlockBlueprintWithFragments: (blueprintId) => this.unlockBlueprintWithFragments(blueprintId),
+      unlockAirframe: (airframeId) => this.unlockAirframe(airframeId),
       selectAirframe: (pilot, airframeId) => this.selectAirframe(pilot, airframeId),
       updateSettings: (patch) => this.updateSettings(patch),
       playUiCue: (cue) => this.playUiCue(cue),
@@ -919,11 +921,15 @@ export class GameController implements GameActions {
     void this.enqueueStorage(() => storage.deleteCheckpoint(checkpoint.runId)).catch(() => undefined);
   }
 
-  openHangar(): void {
+  private hangarFocusTarget: HangarDeepLink | null = null;
+
+  openHangar(target?: HangarDeepLink): void {
+    this.hangarFocusTarget = target ?? null;
     this.leaveCombat('hangar');
   }
 
   openTitle(): void {
+    this.hangarFocusTarget = null;
     this.leaveCombat('title');
   }
 
@@ -1066,6 +1072,10 @@ export class GameController implements GameActions {
 
   unlockBlueprintWithFragments(blueprintId: BlueprintId): boolean {
     return this.craft((save) => unlockBlueprintWithFragments(save, blueprintId, CONTENT_REGISTRY));
+  }
+
+  unlockAirframe(_airframeId: AirframeId): boolean {
+    return false;
   }
 
   selectAirframe(pilot: 0 | 1, airframeId: AirframeId): void {
@@ -1351,6 +1361,7 @@ export class GameController implements GameActions {
       alertBanner: this.alertBanner,
       p1Budget: this.budgetHud(this.save.p1Loadout),
       p2Budget: this.budgetHud(this.save.p2Loadout),
+      hangarFocusTarget: this.hangarFocusTarget,
     };
   }
 

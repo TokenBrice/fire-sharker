@@ -64,6 +64,7 @@ export function makeHudSnapshot(patch: Partial<HudSnapshot> = {}): HudSnapshot {
     alertBanner: null,
     p1Budget: budget,
     p2Budget: budget,
+    hangarFocusTarget: null,
     ...patch,
   };
 }

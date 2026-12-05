@@ -35,6 +35,9 @@ export type AudioSimEventType =
   | 'boss_armor_broken'
   | 'boss_defeated'
   | 'pickup_collected'
+  | 'power_pickup'
+  | 'weapon_level_up'
+  | 'weapon_level_down'
   | 'medal_missed'
   | 'extend_awarded'
   | 'retrofit_offer_opened'
@@ -64,8 +67,14 @@ export interface AudioSimEvent {
   readonly size?: ExplosionSize;
   /** `pickup_collected`: pickup kind (`power`, `medal`, `bomb`, `shield`, ...). */
   readonly kind?: string;
-  /** `pickup_collected` (medal): current medal-chain index → climbing bell pitch. */
+  /** `pickup_collected` (medal): current medal-chain index → climbing bell pitch; `enemy_hit`: weaponLevel. */
   readonly chain?: number;
+  /** Numeric payload (e.g., `weaponLevel` on `player_shot_fired`/`weapon_level_up`/`weapon_level_down`, score on `power_pickup`). */
+  readonly value?: number;
+  /** Optional world-space Q24.8 x coordinate. */
+  readonly xFx?: number;
+  /** Optional world-space Q24.8 y coordinate. */
+  readonly yFx?: number;
   /** Optional stereo hint in `[-1, 1]` (derived from screen x by the caller). */
   readonly pan?: number;
 }

@@ -4,7 +4,7 @@
  * All rates are basis-points style integers (Bps: 10_000 = 100%).
  */
 
-export const SIM_SCHEMA_VERSION = 1 as const;
+export const SIM_SCHEMA_VERSION = 2 as const;
 export const TICK_HZ = 60;
 export const FX_SHIFT = 8;
 export const FX_SCALE = 256;
@@ -42,7 +42,7 @@ export const PLAYER_PICKUP_R_FX = 3_072; // 12 px
 export const MEDAL_TRACTOR_R_FX = 9_216; // 36 px
 export const SHATTER_PULSE_R_FX = 9_216; // 36 px
 export const RESCUE_BEACON_TOUCH_R_FX = 5_120; // 20 px
-export const SHARK_FIRE_MAX_EDGE_FX = 38_656; // 151 px
+export const SHARK_FIRE_MAX_EDGE_FX = 64_000; // 250 px (~69.4% playfield height)
 
 // Gauges & basis-point modifiers
 export const GAUGE_FULL = 600_000;
@@ -89,7 +89,16 @@ export const BOMB_EMP_MAX_BULLETS = 50;
 export const BOMB_BOSS_DAMAGE_CAP_SUB = 60_000;
 export const MAX_RETROFITS_PER_SORTIE = 5;
 export const P_ICONS_PER_TIER = 3;
+/** P icons needed to advance FROM weaponLevel (index = level - 1: Lv1→2 = 1, Lv2→3 = 2, Lv3→4 = 3; 6 total to MAX). */
+export const P_ICONS_FOR_NEXT_TIER = [1, 2, 3] as const;
+/** In-run damage bonus per intermediate pProgress pip (+5% / pip → Lv2+ = +5%, Lv3+ = +5%, Lv3++ = +10%). */
+export const P_SUBSTEP_DMG_BONUS_BPS = 500;
 export const MAX_WEAPON_LEVEL = 4;
+
+/** Number of P icons needed to advance from `level` to `level + 1` (0 when already MAX). */
+export function pIconsRequiredForNextTier(level: 1 | 2 | 3 | 4): number {
+  return level >= MAX_WEAPON_LEVEL ? 0 : P_ICONS_FOR_NEXT_TIER[level - 1]!;
+}
 export const MAX_ENEMY_BULLETS = 2048;
 export const MAX_PLAYER_SHOTS = 1024;
 export const MAX_ENEMIES = 256;
