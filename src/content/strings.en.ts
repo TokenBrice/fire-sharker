@@ -245,6 +245,6 @@ export const STRINGS_EN = {
   warnings: {
     sharedKeyboard2P: '2P ON ONE KEYBOARD: KEY GHOSTING MAY DROP INPUTS ON SOME BOARDS. A SECOND GAMEPAD IS RECOMMENDED.',
     memoryStorage: 'STORAGE UNAVAILABLE: PROGRESS WILL NOT BE SAVED THIS SESSION.',
-    gamepadAudioUnlock: 'PRESS ANY GAMEPAD BUTTON TO ENABLE AUDIO.',
+    gamepadAudioUnlock: 'PRESS KEY / CLICK TO ENABLE AUDIO',
   } satisfies Record<string, string>,
 };

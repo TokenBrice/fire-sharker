@@ -19,6 +19,7 @@ import type {
   SquadronSaveV1,
   UserSettingsSave,
 } from '../content/saveTypes';
+import { MODULES } from '../content/modules';
 import type {
   AirframeId,
   BlueprintId,
@@ -49,6 +50,10 @@ export const MEMORY_DURABILITY_WARNING =
 
 const SAVE_EXPORT_FORMAT = 'fire_sharker_save';
 const DEFAULT_ARBITRATION_MS = 40;
+/** Starter trinity every squadron owns; old saves are migrated to include it. */
+export const STARTER_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
+/** Idempotency ledger cap: only the most recent runs are remembered. */
+export const MAX_SETTLED_RUN_IDS = 64;
 
 /* ------------------------------------------------------------------ */
 /* Public types                                                        */
@@ -86,6 +91,10 @@ export interface StorageAdapter {
   commitSortieSettlement(req: SettlementCommitRequest): Promise<SquadronSaveV1>;
   /** Acquires the multi-tab lease for `runId` and returns its checkpoint, or `null`. */
   consumeCheckpointForResume(runId: string): Promise<RunCheckpointV1 | null>;
+  /** Durably deletes `run_checkpoint` when it belongs to `runId`, then releases the tab lease. */
+  deleteCheckpoint(runId: string): Promise<void>;
+  /** Releases this tab's lease on `runId` (e.g. when a checkpoint fails to deserialize). */
+  releaseRunLock(runId: string): void;
   exportSaveJson(save: SquadronSaveV1): string;
   importSaveJson(raw: string): SquadronSaveV1 | null;
   close(): void;
@@ -303,7 +312,12 @@ export const EMPTY_REWARDS: BankedRunRewards = {
  * Credits `total − credited` onto `base`. Banked reward counters are cumulative for a run,
  * so the delta is what has not been paid yet; list-shaped rewards are set unions.
  */
-function creditRewards(base: SquadronSaveV1, total: BankedRunRewards, credited: BankedRunRewards): SquadronSaveV1 {
+function creditRewards(
+  base: SquadronSaveV1,
+  total: BankedRunRewards,
+  credited: BankedRunRewards,
+  updatedAtIso: string = nowIso(),
+): SquadronSaveV1 {
   const progress: Partial<Record<BlueprintId, number>> = { ...base.blueprintFragmentProgress };
   for (const id of Object.keys(total.blueprintFragmentProgress) as BlueprintId[]) {
     const gain = Math.max(0, (total.blueprintFragmentProgress[id] ?? 0) - (credited.blueprintFragmentProgress[id] ?? 0));
@@ -311,7 +325,7 @@ function creditRewards(base: SquadronSaveV1, total: BankedRunRewards, credited: 
   }
   return {
     ...base,
-    updatedAtIso: nowIso(),
+    updatedAtIso,
     salvage: base.salvage + Math.max(0, total.salvage - credited.salvage),
     squadronXp: base.squadronXp + Math.max(0, total.squadronXp - credited.squadronXp),
     blueprintFragments: base.blueprintFragments + Math.max(0, total.blueprintFragments - credited.blueprintFragments),
@@ -379,7 +393,7 @@ export function createDefaultSquadronSave(): SquadronSaveV1 {
     unlockedBlueprints: [],
     unlockedAirframes: ['chassis_balanced'],
     secondaryHardpointUnlocked: false,
-    unlockedWeapons: ['wpn_spread'],
+    unlockedWeapons: [...STARTER_WEAPONS],
     unlockedEvolutions: [],
     unlockedModules: {},
     unlockedActCiphers: 0,
@@ -396,22 +410,33 @@ export function createDefaultSquadronSave(): SquadronSaveV1 {
   };
 }
 
+const MODULE_TIERS: readonly ModuleTier[] = ['standard', 'military', 'prototype'];
+
 function migrateLoadout(raw: unknown, fallback: PilotLoadout): PilotLoadout {
   if (!isRecord(raw)) return fallback;
   const modules: Record<ModuleSlot, EquippedModuleSlot | null> = { shield_core: null, wingman: null, ordnance: null, avionics: null };
   const rawModules = isRecord(raw.modules) ? raw.modules : {};
   for (const slot of MODULE_SLOTS) {
     const slotRaw = rawModules[slot];
-    if (isRecord(slotRaw) && typeof slotRaw.moduleId === 'string' && typeof slotRaw.tier === 'string') {
-      modules[slot] = { moduleId: slotRaw.moduleId as ModuleId, tier: slotRaw.tier as ModuleTier };
-    }
+    if (!isRecord(slotRaw) || typeof slotRaw.moduleId !== 'string' || typeof slotRaw.tier !== 'string') continue;
+    // A module equipped in the wrong slot (corrupt / hand-edited save) is stripped, not trusted.
+    if (MODULES[slotRaw.moduleId as ModuleId]?.slot !== slot) continue;
+    if (!MODULE_TIERS.includes(slotRaw.tier as ModuleTier)) continue;
+    modules[slot] = { moduleId: slotRaw.moduleId as ModuleId, tier: slotRaw.tier as ModuleTier };
+  }
+  const primaryWeaponId = (typeof raw.primaryWeaponId === 'string' ? raw.primaryWeaponId : fallback.primaryWeaponId) as WeaponId;
+  let secondaryWeaponId = typeof raw.secondaryWeaponId === 'string' ? (raw.secondaryWeaponId as WeaponId) : null;
+  let secondaryEvolutionId = typeof raw.secondaryEvolutionId === 'string' ? (raw.secondaryEvolutionId as EvolutionId) : null;
+  if (secondaryWeaponId === primaryWeaponId) {
+    secondaryWeaponId = null;
+    secondaryEvolutionId = null;
   }
   return {
     airframeId: (typeof raw.airframeId === 'string' ? raw.airframeId : fallback.airframeId) as AirframeId,
-    primaryWeaponId: (typeof raw.primaryWeaponId === 'string' ? raw.primaryWeaponId : fallback.primaryWeaponId) as WeaponId,
+    primaryWeaponId,
     primaryEvolutionId: typeof raw.primaryEvolutionId === 'string' ? (raw.primaryEvolutionId as EvolutionId) : null,
-    secondaryWeaponId: typeof raw.secondaryWeaponId === 'string' ? (raw.secondaryWeaponId as WeaponId) : null,
-    secondaryEvolutionId: typeof raw.secondaryEvolutionId === 'string' ? (raw.secondaryEvolutionId as EvolutionId) : null,
+    secondaryWeaponId,
+    secondaryEvolutionId,
     modules,
   };
 }
@@ -470,14 +495,15 @@ export function migrateSquadronSave(raw: unknown): SquadronSaveV1 | null {
     unlockedBlueprints: strArray(raw.unlockedBlueprints) as BlueprintId[],
     unlockedAirframes: strArray(raw.unlockedAirframes) as AirframeId[],
     secondaryHardpointUnlocked: bool(raw.secondaryHardpointUnlocked, false),
-    unlockedWeapons: strArray(raw.unlockedWeapons) as WeaponId[],
+    // Starter trinity is always unlocked so Flame & Beam show up in old saves' Hangars.
+    unlockedWeapons: unionAll(strArray(raw.unlockedWeapons) as WeaponId[], STARTER_WEAPONS),
     unlockedEvolutions: strArray(raw.unlockedEvolutions) as EvolutionId[],
     unlockedModules,
     unlockedActCiphers: num(raw.unlockedActCiphers, 0),
     unlockedBossPractice: strArray(raw.unlockedBossPractice) as BossId[],
     clearedBossIds: strArray(raw.clearedBossIds) as BossId[],
     reachedBossIds: strArray(raw.reachedBossIds) as BossId[],
-    settledRunIds: strArray(raw.settledRunIds),
+    settledRunIds: strArray(raw.settledRunIds).slice(-MAX_SETTLED_RUN_IDS),
     p1Loadout: migrateLoadout(raw.p1Loadout, defaults.p1Loadout),
     p2Loadout: migrateLoadout(raw.p2Loadout, defaults.p2Loadout),
     coopModeEnabled: bool(raw.coopModeEnabled, false),
@@ -524,6 +550,9 @@ function decodeCheckpoint(raw: unknown): RunCheckpointV1 | null {
     inputLog: Array.isArray(raw.inputLog) ? raw.inputLog.filter((x): x is number => typeof x === 'number') : [],
     retrofitCommands,
     bankedRewards: migrateRewards(raw.bankedRewards),
+    ...(typeof raw.maxSectorIndex === 'number' && Number.isFinite(raw.maxSectorIndex) && raw.maxSectorIndex >= 0
+      ? { maxSectorIndex: raw.maxSectorIndex }
+      : {}),
   };
 }
 
@@ -558,6 +587,31 @@ export function importSaveJson(raw: string): SquadronSaveV1 | null {
 /* ------------------------------------------------------------------ */
 /* Adapter core (backend-agnostic atomic semantics)                    */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Durable progression is taken from the record read inside the transaction; the caller's
+ * snapshot only contributes run statistics, merged monotonically. Hangar purchases or payouts
+ * made by another tab (or an earlier checkpoint) can never be overwritten by a stale snapshot.
+ */
+function mergeSettlementBase(stored: SquadronSaveV1, caller: SquadronSaveV1): SquadronSaveV1 {
+  const a = stored.stats;
+  const b = caller.stats;
+  return {
+    ...stored,
+    stats: {
+      totalSorties: Math.max(a.totalSorties, b.totalSorties),
+      bestScoreSolo: Math.max(a.bestScoreSolo, b.bestScoreSolo),
+      bestScoreCoop: Math.max(a.bestScoreCoop, b.bestScoreCoop),
+      bestSector1Ticks:
+        a.bestSector1Ticks === null
+          ? b.bestSector1Ticks
+          : b.bestSector1Ticks === null
+            ? a.bestSector1Ticks
+            : Math.min(a.bestSector1Ticks, b.bestSector1Ticks),
+      totalFullDismantles: Math.max(a.totalFullDismantles, b.totalFullDismantles),
+    },
+  };
+}
 
 abstract class BaseStorageAdapter implements StorageAdapter {
   onTabLockConflict: ((runId: string) => void) | null = null;
@@ -597,8 +651,12 @@ abstract class BaseStorageAdapter implements StorageAdapter {
     });
   }
 
-  commitSectorCheckpoint(req: AtomicCheckpointCommit): Promise<SquadronSaveV1> {
+  async commitSectorCheckpoint(req: AtomicCheckpointCommit): Promise<SquadronSaveV1> {
     const next = req.checkpoint;
+    // Claim the lease BEFORE opening the transaction: an IndexedDB transaction must not be
+    // held open across the async BroadcastChannel arbitration window. Owning the lease keeps
+    // another tab from resuming this live run while it is still being played here.
+    const ownsRun = await this.acquireTabLock(next.runId);
     return this.store.transaction('readwrite', async (tx) => {
       const storedSave = migrateSquadronSave(await tx.get(SQUADRON_SAVE_KEY));
       const storedCp = decodeCheckpoint(await tx.get(RUN_CHECKPOINT_KEY));
@@ -607,8 +665,12 @@ abstract class BaseStorageAdapter implements StorageAdapter {
         storedCp !== null && storedCp.runId === next.runId && storedCp.paidThroughSector >= next.paidThroughSector;
       // A retried (or older) boundary, or a settled run, must never pay twice.
       if (alreadySettled || alreadyPaid) return storedSave ?? req.squadron;
+      // Another tab owns this run's lease: do not overwrite its checkpoint or payout.
+      if (!ownsRun) return storedSave ?? req.squadron;
       const credited = storedCp !== null && storedCp.runId === next.runId ? storedCp.bankedRewards : EMPTY_REWARDS;
-      const paid = creditRewards(req.squadron, next.bankedRewards, credited);
+      // Anchor to the durable record so Hangar purchases and other tabs' payouts survive.
+      const base = storedSave ?? req.squadron;
+      const paid = creditRewards(base, next.bankedRewards, credited, req.squadron.updatedAtIso);
       await tx.put(SQUADRON_SAVE_KEY, paid);
       await tx.put(RUN_CHECKPOINT_KEY, next);
       return paid;
@@ -625,9 +687,10 @@ abstract class BaseStorageAdapter implements StorageAdapter {
       const isFinal = req.outcome === 'victory' || req.outcome === 'game_over';
       // Abort banks only the checkpoint's uncredited delta — never post-checkpoint (mid-sector) earnings.
       const eligible = isFinal ? req.rewards : credited;
+      const base = storedSave === null ? req.squadron : mergeSettlementBase(storedSave, req.squadron);
       const settled: SquadronSaveV1 = {
-        ...creditRewards(req.squadron, eligible, credited),
-        settledRunIds: unionAll(req.squadron.settledRunIds, [req.runId]),
+        ...creditRewards(base, eligible, credited),
+        settledRunIds: unionAll(base.settledRunIds, [req.runId]).slice(-MAX_SETTLED_RUN_IDS),
       };
       await tx.put(SQUADRON_SAVE_KEY, settled);
       if (storedCp !== null && req.deleteCheckpointRunId !== null && storedCp.runId === req.deleteCheckpointRunId) {
@@ -637,6 +700,18 @@ abstract class BaseStorageAdapter implements StorageAdapter {
     });
     this.releaseTabLock(req.runId);
     return settledSave;
+  }
+
+  async deleteCheckpoint(runId: string): Promise<void> {
+    await this.store.transaction('readwrite', async (tx) => {
+      const raw: unknown = await tx.get(RUN_CHECKPOINT_KEY);
+      if (isRecord(raw) && raw.runId === runId) await tx.delete(RUN_CHECKPOINT_KEY);
+    });
+    this.releaseTabLock(runId);
+  }
+
+  releaseRunLock(runId: string): void {
+    this.releaseTabLock(runId);
   }
 
   async consumeCheckpointForResume(runId: string): Promise<RunCheckpointV1 | null> {

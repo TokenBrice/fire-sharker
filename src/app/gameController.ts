@@ -169,6 +169,24 @@ function toBankedRewards(rewards: BankedRunRewards): BankedRunRewards {
   };
 }
 
+/** `total − credited`, clamped at zero, so a fallback payout never re-pays banked rewards. */
+function uncreditedRewards(total: BankedRunRewards, credited: BankedRunRewards): BankedRunRewards {
+  const progress: Partial<Record<BlueprintId, number>> = {};
+  for (const id of Object.keys(total.blueprintFragmentProgress) as BlueprintId[]) {
+    const gain = Math.max(0, (total.blueprintFragmentProgress[id] ?? 0) - (credited.blueprintFragmentProgress[id] ?? 0));
+    if (gain > 0) progress[id] = gain;
+  }
+  return {
+    salvage: Math.max(0, total.salvage - credited.salvage),
+    squadronXp: Math.max(0, total.squadronXp - credited.squadronXp),
+    blueprintFragments: Math.max(0, total.blueprintFragments - credited.blueprintFragments),
+    blueprintFragmentProgress: progress,
+    newBlueprints: total.newBlueprints.filter((id) => !credited.newBlueprints.includes(id)),
+    clearedBossIds: total.clearedBossIds.filter((id) => !credited.clearedBossIds.includes(id)),
+    reachedBossIds: total.reachedBossIds.filter((id) => !credited.reachedBossIds.includes(id)),
+  };
+}
+
 interface SortieLaunch {
   readonly mode: RunMode;
   readonly p1: PilotLoadout;
@@ -206,6 +224,8 @@ export class GameController implements GameActions {
   private debrief: DebriefSummarySnapshot | null = null;
   private settling = false;
   private settlePromise: Promise<void> | null = null;
+  /** Serializes every durable write so Hangar edits never interleave with run commits. */
+  private storageQueue: Promise<void> = Promise.resolve();
 
   private screen: HudSnapshot['screen'] = 'title';
   private paused = false;
@@ -281,6 +301,11 @@ export class GameController implements GameActions {
           p1Source: validation.p1Source,
           p2Source: validation.p2Source,
         };
+        // A pilot losing their pad mid-fight pauses so the warning is read, not flown through.
+        if (!validation.valid && this.screen === 'combat' && this.world?.mode === 'coop' && this.world.phase === 'Playing' && !this.paused) {
+          this.setPaused(true);
+          return;
+        }
         this.pushSnapshot();
       },
     });
@@ -306,6 +331,18 @@ export class GameController implements GameActions {
     this.inputPoller.setCombatCaptureEnabled(inActivePlay);
     const mode = this.world?.mode ?? (this.save.coopModeEnabled ? 'coop' : 'solo');
     this.inputPoller.setMode(mode);
+    // Live 2P combat keeps each pilot on their own source across hot-plug events.
+    this.inputPoller.setCombatSourceLock(this.screen === 'combat' && this.world?.mode === 'coop');
+  }
+
+  /** Runs `op` after every previously queued storage write has settled. */
+  private enqueueStorage<T>(op: () => Promise<T>): Promise<T> {
+    const run = this.storageQueue.then(op);
+    this.storageQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   /* ------------------------------------------------------------------ */
@@ -471,6 +508,8 @@ export class GameController implements GameActions {
     if (world.timeline.sectorIndex !== this.lastSectorIndex) {
       this.lastSectorIndex = world.timeline.sectorIndex;
       this.commitSectorCheckpoint(world);
+      // Sector music resumes once the previous act's boss track has ended.
+      this.playScreenMusic();
     }
 
     const phaseChanged = world.phase !== this.lastPhase;
@@ -637,13 +676,17 @@ export class GameController implements GameActions {
       ...applyDebriefPayout(this.save, EMPTY_REWARDS, statsUpdate),
       updatedAtIso: nowIso,
     };
-    const memoryFallbackSave: SquadronSaveV1 = {
-      ...applyDebriefPayout(this.save, rewards, statsUpdate),
+    // Storage-less fallback: banked checkpoint rewards were already applied to `this.save`
+    // by `commitSectorCheckpoint`, so only the uncredited remainder may be paid here.
+    const alreadyBanked =
+      this.checkpoint !== null && this.checkpoint.runId === runId ? this.checkpoint.bankedRewards : EMPTY_REWARDS;
+    const fallbackRewards = uncreditedRewards(rewards, alreadyBanked);
+    const buildFallbackSave = (base: SquadronSaveV1): SquadronSaveV1 => ({
+      ...applyDebriefPayout(base, fallbackRewards, statsUpdate),
       updatedAtIso: nowIso,
-      settledRunIds: this.save.settledRunIds.includes(runId)
-        ? this.save.settledRunIds
-        : [...this.save.settledRunIds, runId],
-    };
+      settledRunIds: base.settledRunIds.includes(runId) ? base.settledRunIds : [...base.settledRunIds, runId],
+    });
+    const memoryFallbackSave = buildFallbackSave(this.save);
     const debrief: DebriefSummarySnapshot = {
       outcome,
       mode: world.mode,
@@ -659,31 +702,35 @@ export class GameController implements GameActions {
     };
     this.audio.playMusic('bgm_hangar');
 
-    const commit =
-      this.storage === null
+    const storage = this.storage;
+    // The save is assigned inside the queued op so the next queued write never persists a
+    // pre-settlement snapshot over the payout that just landed.
+    const commit: Promise<SquadronSaveV1> =
+      storage === null
         ? Promise.resolve(memoryFallbackSave)
-        : this.storage.commitSortieSettlement({
-            kind: 'settlement',
-            runId,
-            rewards,
-            squadron: statsOnlyBase,
-            deleteCheckpointRunId: runId,
-            outcome,
+        : this.enqueueStorage(async () => {
+            try {
+              const next = await storage.commitSortieSettlement({
+                kind: 'settlement',
+                runId,
+                rewards,
+                squadron: statsOnlyBase,
+                deleteCheckpointRunId: runId,
+                outcome,
+              });
+              this.save = next;
+              return next;
+            } catch {
+              const fallback = buildFallbackSave(this.save);
+              this.save = fallback;
+              return fallback;
+            }
           });
-    const promise = commit
-      .then((next) => {
-        this.save = next;
-      })
-      .catch(() => {
-        this.save = memoryFallbackSave;
-      })
-      .then(() => {
-        if (this.runId === runId && this.screen === 'combat') {
-          this.checkpoint = null;
-          this.debrief = debrief;
-        }
-        this.pushSnapshot();
-      });
+    const promise = commit.then(() => {
+      if (this.runId === runId) this.checkpoint = null;
+      if (this.runId === runId && this.screen === 'combat') this.debrief = debrief;
+      this.pushSnapshot();
+    });
     this.settlePromise = promise;
     return promise;
   }
@@ -707,11 +754,14 @@ export class GameController implements GameActions {
       inputLog: [...this.inputLog],
       retrofitCommands: [...this.retrofitCommands],
       bankedRewards: toBankedRewards(world.economy.bankedRewards),
+      maxSectorIndex: this.currentMaxSectorIndex,
     };
-    void storage
-      .commitSectorCheckpoint({ kind: 'checkpoint', checkpoint, squadron: this.save })
-      .then((next) => {
-        this.save = next;
+    void this.enqueueStorage(async () => {
+      const next = await storage.commitSectorCheckpoint({ kind: 'checkpoint', checkpoint, squadron: this.save });
+      this.save = next;
+      return next;
+    })
+      .then(() => {
         if (this.runId === checkpoint.runId && this.world === world) this.checkpoint = checkpoint;
         this.pushSnapshot();
       })
@@ -723,8 +773,7 @@ export class GameController implements GameActions {
     this.recorder = null;
     this.lastReplay = null;
     this.debrief = null;
-    this.settling = false;
-    this.settlePromise = null;
+    // An in-flight settlement keeps tracked via `settlePromise` so awaiters get the real commit.
     this.paused = false;
     this.loop.setPaused(false);
     this.inputPoller.clearHeldUntilRelease();
@@ -736,7 +785,7 @@ export class GameController implements GameActions {
 
   private playScreenMusic(): void {
     const world = this.world;
-    if (this.screen === 'combat' && world !== null && world.phase === 'Playing') {
+    if (this.screen === 'combat' && world !== null && (world.phase === 'Playing' || world.phase === 'RetrofitOffer')) {
       this.audio.playMusic(world.boss.active ? 'bgm_boss1' : 'bgm_sector1');
     } else {
       this.audio.playMusic('bgm_hangar');
@@ -754,9 +803,30 @@ export class GameController implements GameActions {
 
   startSortie(opts?: { readonly mode?: RunMode; readonly p1PrimaryWeapon?: WeaponId; readonly startWeaponLevel?: 1 | 2 | 3 | 4 }): void {
     const mode = opts?.mode ?? (this.save.coopModeEnabled ? 'coop' : 'solo');
+    if (mode === 'coop') {
+      this.coopInputStatus = this.inputPoller.validateCoopInputs();
+      if (!this.coopInputStatus.valid) {
+        this.audio.playUi('ui_error');
+        this.pushSnapshot();
+        return;
+      }
+    }
     const p1Base = this.save.p1Loadout;
-    const p1: PilotLoadout =
-      opts?.p1PrimaryWeapon !== undefined ? { ...p1Base, primaryWeaponId: opts.p1PrimaryWeapon } : p1Base;
+    let p1: PilotLoadout = p1Base;
+    const override = opts?.p1PrimaryWeapon;
+    if (override !== undefined && override !== p1Base.primaryWeaponId) {
+      // Primary and Secondary must never be the same weapon: swap, or replace and drop the evolution.
+      p1 =
+        override === p1Base.secondaryWeaponId
+          ? {
+              ...p1Base,
+              primaryWeaponId: override,
+              primaryEvolutionId: p1Base.secondaryEvolutionId,
+              secondaryWeaponId: p1Base.primaryWeaponId,
+              secondaryEvolutionId: p1Base.primaryEvolutionId,
+            }
+          : { ...p1Base, primaryWeaponId: override, primaryEvolutionId: null };
+    }
     this.launchSortie({
       mode,
       p1,
@@ -777,7 +847,12 @@ export class GameController implements GameActions {
       .consumeCheckpointForResume(runId)
       .then((cp) => {
         if (cp === null) {
-          this.checkpoint = null;
+          if (storage.lastResumeRejection === 'tab_lock') {
+            // Another tab is live on this run: keep the checkpoint for a later retry.
+            this.tabLockConflict = true;
+          } else {
+            this.checkpoint = null;
+          }
           this.storageWarning = storage.durabilityWarning;
           this.pushSnapshot();
           return;
@@ -800,7 +875,7 @@ export class GameController implements GameActions {
         this.lastRetrofitActive = world.retrofitOffer.active;
         this.lastSectorIndex = world.timeline.sectorIndex;
         this.currentSeed = cp.seed;
-        this.currentMaxSectorIndex = Math.max(0, world.timeline.sectorIndex);
+        this.currentMaxSectorIndex = cp.maxSectorIndex ?? Math.max(0, world.timeline.sectorIndex);
         this.runStartUnlockedBlueprints = [...this.save.unlockedBlueprints];
         this.runId = cp.runId;
         this.lastLaunch = null;
@@ -827,6 +902,8 @@ export class GameController implements GameActions {
         this.pushSnapshot();
       })
       .catch(() => {
+        // A corrupt snapshot must not leak this tab's lease on the run.
+        storage.releaseRunLock(runId);
         this.checkpoint = null;
         this.pushSnapshot();
       });
@@ -836,9 +913,10 @@ export class GameController implements GameActions {
     const storage = this.storage;
     const checkpoint = this.checkpoint;
     this.checkpoint = null;
+    this.tabLockConflict = false;
     this.pushSnapshot();
     if (storage === null || checkpoint === null) return;
-    void storage.consumeCheckpointForResume(checkpoint.runId).catch(() => undefined);
+    void this.enqueueStorage(() => storage.deleteCheckpoint(checkpoint.runId)).catch(() => undefined);
   }
 
   openHangar(): void {
@@ -859,17 +937,29 @@ export class GameController implements GameActions {
   }
 
   restartSortie(): void {
-    const last = this.lastLaunch;
-    if (last === null) {
-      this.startSortie();
+    const world = this.world;
+    const active = world !== null && (world.phase === 'Playing' || world.phase === 'RetrofitOffer');
+    const launch = (): void => {
+      const last = this.lastLaunch;
+      if (last === null) {
+        this.startSortie();
+        return;
+      }
+      this.launchSortie({ ...last, seed: freshSeed() });
+    };
+    if (!active) {
+      launch();
       return;
     }
-    this.launchSortie({ ...last, seed: freshSeed() });
+    if (this.settling) return; // an in-flight restart launches once its settlement lands
+    // The abandoned run is settled atomically (payout, checkpoint delete, tab-lock release) first.
+    this.loop.setPaused(true);
+    void this.handleSortieEnd('abort').then(launch, launch);
   }
 
   abortToHangar(): void {
-    const world = this.world;
-    if (world !== null && (world.phase === 'Playing' || world.phase === 'RetrofitOffer')) {
+    this.checkpoint = null;
+    if (this.world !== null && (this.world.phase === 'Playing' || this.world.phase === 'RetrofitOffer')) {
       void this.handleSortieEnd('abort');
     }
     this.leaveCombat('hangar');
@@ -1001,8 +1091,15 @@ export class GameController implements GameActions {
 
   private updateSave(next: SquadronSaveV1): void {
     this.save = next;
-    if (this.storage !== null) void this.storage.saveSquadron(next).catch(() => undefined);
+    this.persistSave();
     this.pushSnapshot();
+  }
+
+  /** Persists the current save after any in-flight run commit, so edits never clobber payouts. */
+  private persistSave(): void {
+    const storage = this.storage;
+    if (storage === null) return;
+    void this.enqueueStorage(() => storage.saveSquadron(this.save)).catch(() => undefined);
   }
 
   private applySettingsToServices(settings: UserSettingsSave): void {

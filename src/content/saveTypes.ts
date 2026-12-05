@@ -142,6 +142,8 @@ export interface RunCheckpointV1 {
   readonly inputLog: readonly number[];
   readonly retrofitCommands: readonly RetrofitCommand[];
   readonly bankedRewards: BankedRunRewards;
+  /** Highest sector index the run may reach; absent on legacy checkpoints. */
+  readonly maxSectorIndex?: number;
 }
 
 /* ------------------------------------------------------------------ */
