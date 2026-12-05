@@ -1,2 +1,99 @@
-// Step A1 placeholder — populated in Step A2
+/**
+ * Canonical constants for the Fire Sharker simulation (single source of truth).
+ * All spatial values are Q24.8 fixed-point (1 px = 256 units) unless suffixed `_PX`.
+ * All rates are basis-points style integers (Bps: 10_000 = 100%).
+ */
+
 export const SIM_SCHEMA_VERSION = 1 as const;
+export const TICK_HZ = 60;
+export const FX_SHIFT = 8;
+export const FX_SCALE = 256;
+export const FX_HALF = 128;
+export const DMG_SCALE = 100;
+export const BPS_ONE = 10_000;
+
+// Playfield
+export const PLAYFIELD_W_PX = 270;
+export const PLAYFIELD_H_PX = 360;
+export const PLAYFIELD_W_FX = 69_120;
+export const PLAYFIELD_H_FX = 92_160;
+export const TERRAIN_TILE_PX = 30;
+export const TERRAIN_TILE_FX = 7_680;
+export const PLAYER_MIN_X_FX = 2_048;
+export const PLAYER_MAX_X_FX = 67_072;
+export const PLAYER_MIN_Y_FX = 2_560;
+export const PLAYER_MAX_Y_FX = 89_600;
+
+// Speeds (Q24.8 per tick)
+export const SPEED_MKI_FX = 640;
+export const SPEED_VALKYRIE_FX = 768;
+export const SPEED_IRONCLAD_FX = 512;
+export const SPEED_PHANTOM_FX = 704;
+export const ENEMY_BULLET_SLOW_FX = 410;
+export const ENEMY_BULLET_MED_FX = 538;
+export const ENEMY_BULLET_FAST_FX = 768;
+export const SCROLL_BASE_FX = 256;
+export const SCROLL_ELASTIC_MAX_FX = 384;
+
+// Radii (Q24.8)
+export const PLAYER_HITBOX_R_FX = 512; // 2 px
+export const PLAYER_GRAZE_R_FX = 4_096; // 16 px
+export const PLAYER_PICKUP_R_FX = 3_072; // 12 px
+export const MEDAL_TRACTOR_R_FX = 9_216; // 36 px
+export const SHATTER_PULSE_R_FX = 9_216; // 36 px
+export const RESCUE_BEACON_TOUCH_R_FX = 5_120; // 20 px
+export const SHARK_FIRE_MAX_EDGE_FX = 38_656; // 151 px
+
+// Gauges & basis-point modifiers
+export const GAUGE_FULL = 600_000;
+export const CAPACITOR_TRICKLE_PER_TICK = 20;
+export const CAPACITOR_GRAZE_BASE = 3_000;
+export const CAPACITOR_MEDAL_BASE = 12_000;
+export const BOMB_FRAG_GRAZE_DIRECT = 1_500;
+export const MAX_PERM_DPS_BONUS_BPS = 2_500;
+export const MAX_CAPACITOR_BONUS_BPS = 5_000;
+export const PROTO_REINFORCED_PENALTY_BPS = -4_000;
+export const MEDAL_CHAIN_STEP_BPS = 2_500;
+export const MEDAL_CHAIN_MAX_BPS = 25_000;
+export const SORTIE_MULT_MAX_BPS = 30_000;
+export const BOSS_CORE_ARMOR_MULT_BPS = 2_500;
+export const COOP_BOSS_HP_SCALE_BPS = 18_000;
+
+// Timers (ticks @ 60 Hz unless noted)
+export const TICK_NEVER = -60_000;
+export const SWAP_RAMP_TICKS = 15;
+export const SWAP_RETROFIT_ICD_TICKS = 360;
+export const DEATHBOMB_WINDOW_TICKS = 3;
+export const BOMB_MAX_HOLD_TICKS = 30;
+export const BOMB_POST_BLAST_IFRAMES_TICKS = 90;
+export const SHATTER_IFRAMES_BASE_TICKS = 54;
+export const SHATTER_IFRAMES_CHAIN_TICKS = 30;
+export const SHATTER_CHAIN_WINDOW_TICKS = 300;
+export const SHATTER_BREAKER_WINDOW_TICKS = 600;
+export const CAPACITOR_LOCKOUT_TICKS = 180;
+export const MIN_CHARGE_RECHARGE_TICKS = 3_600;
+export const RESPAWN_IFRAMES_TICKS = 120;
+export const BEAM_GRAZE_COOLDOWN_TICKS = 30;
+export const RESCUE_BEACON_FULL_TICKS = 240;
+export const RESCUE_BEACON_FAST_TICKS = 60;
+export const SECTOR1_BOSS_TIMEOUT_TICKS = 5_400;
+export const SECTOR_CLEAR_GRACE_TICKS = 120;
+
+// Limits
+export const BASE_STARTING_LIVES = 3;
+export const EXTEND_RAW_MEDAL_MILESTONES = [30, 75] as const;
+export const MAX_EXTENDS_PER_SORTIE = 2;
+export const BASE_STARTING_BOMBS = 2;
+export const BASE_MAX_BOMBS = 5;
+export const BOMB_EMP_MAX_BULLETS = 50;
+export const BOMB_BOSS_DAMAGE_CAP_SUB = 60_000;
+export const MAX_RETROFITS_PER_SORTIE = 5;
+export const P_ICONS_PER_TIER = 3;
+export const MAX_WEAPON_LEVEL = 4;
+export const MAX_ENEMY_BULLETS = 2048;
+export const MAX_PLAYER_SHOTS = 1024;
+export const MAX_ENEMIES = 256;
+export const BOSS_RESERVED_SLOTS = 16;
+export const MAX_PICKUPS = 512;
+export const MAX_HAZARDS = 128;
+export const MAX_EVENTS_PER_TICK = 256;
