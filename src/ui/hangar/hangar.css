@@ -191,9 +191,9 @@
 }
 .fs-hangar-schem-fit {
   position: relative;
-  /* side gutters keep the outboard socket labels (which overhang the 240-unit viewBox) unclipped */
-  width: min(80cqw, 128cqh);
-  aspect-ratio: 240 / 150;
+  /* the 292-unit viewBox already holds the outboard socket labels ("SHIELD CORE"), so no side gutters */
+  width: min(96cqw, 155cqh);
+  aspect-ratio: 292 / 150;
 }
 .fs-hangar-schem-fit .fs-schematic { width: 100%; height: 100%; }
 .fs-hangar-deck .fs-hangar-schem-fit .fs-socket-label,
@@ -386,7 +386,19 @@
 .fs-hangar-afthumb { display: grid; place-items: center; height: 52px; overflow: hidden; }
 .fs-hangar-afthumb .fs-schematic { width: auto; height: 52px; overflow: hidden; }
 .fs-hangar-afcard.is-locked .fs-hangar-afthumb { opacity: 0.45; }
-.fs-hangar-afname { font: 700 15px/1.05 var(--font-display); letter-spacing: 0.05em; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-hangar-afname {
+  /* up to 2 lines: "PHANTOM EXPERIMENTAL" wraps instead of truncating at 720p / 1080p */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font: 700 15px/1.05 var(--font-display);
+  letter-spacing: 0.05em;
+  color: inherit;
+  white-space: normal;
+  overflow-wrap: break-word;
+  overflow: hidden;
+}
 .fs-hangar-afcard .fs-hangar-ribbon { align-self: flex-start; white-space: normal; }
 .fs-hangar-afcard .fs-hangar-tradeoff { white-space: normal; text-align: left; }
 
@@ -466,6 +478,8 @@
 .fs-hangar-card-thumb .fs-spp-view { --spp-w: 96px; --spp-h: 128px; }
 .fs-hangar-card-thumb .fs-spp-reach { font-size: 11px; right: 2px; }
 .fs-hangar-card-thumb .fs-spp-lv { display: none; }
+/* the bay's LV 1–4 row already states the previewed level: no redundant overlay pill */
+.fs-hangar-bay .fs-spp-lv { display: none; }
 
 .fs-hangar-ribbon {
   display: inline-flex;
@@ -633,6 +647,9 @@
   .fs-hangar-power { padding: 5px 8px; gap: 3px 10px; }
   .fs-hangar-stats { gap: 4px 14px; }
   .fs-hangar-scroll { padding: 10px 12px 12px; }
+  /* Loadout: ~8 px tighter so MODULE SLOTS sit fully above the Inspector at 1280×720 */
+  .fs-hangar-loadout { gap: 10px; }
+  .fs-hangar-loadout .fs-hangar-block { gap: 6px; }
   .fs-hangar-inspector { min-height: 100px; max-height: 136px; padding: 8px 12px; }
   .fs-hangar-inspector-title { font-size: 19px; }
   .fs-root .fs-hangar-tabbtn { min-height: 30px; }

@@ -217,7 +217,7 @@ function RunSummary({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
           </b>
         </div>
         <div className="fs-tile">
-          <span className="fs-readout-label">MULTIPLIER</span>
+          <span className="fs-readout-label" title="Sortie multiplier">MULT</span>
           <b className="tone-cyan">{formatMultiplier(s.sortieMultiplierBps)}</b>
         </div>
         <div className="fs-tile">

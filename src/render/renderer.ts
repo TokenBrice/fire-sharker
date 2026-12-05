@@ -1042,15 +1042,18 @@ export class PixiRenderer {
 
   // L4 group-composited player fire ─────────────────────────────────
   private drawPlayerFire(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas, app: Application): void {
-    const samples = samplePlayerShots(world.pools.playerShots, alpha, this.shotSamples);
+    // Hit-stop freezes the sim (no shot motion), so sample at alpha 1: frozen shots never wobble.
+    const shotAlpha = world.hitStopTicks > 0 ? 1 : alpha;
+    const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples);
     // Muzzle flares share the same L4 RenderTexture (and coverage budget) as the shots.
-    appendMuzzleSamples(this.vfx, world, alpha, samples);
+    appendMuzzleSamples(this.vfx, world, shotAlpha, samples);
     this.coverageDirty = true;
     const pool = this.playerShotPool;
     pool.begin();
     for (const sample of samples) {
       const e = atlas.entry(sample.spriteId);
       const r = shotScreenRect(sample, e.width, e.height, e.anchorX, e.anchorY);
+      if (r.width <= 0 || r.height <= 0) continue; // fully clipped behind the nose
       const s = pool.next(e.texture);
       s.anchor.set(0, 0);
       s.position.set(r.left, r.top);

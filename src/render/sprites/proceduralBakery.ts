@@ -894,8 +894,16 @@ const FLAME_RAMP: Readonly<Record<Tier, Ramp>> = {
 };
 const FLAME_HEAT: Readonly<Record<Tier, number>> = { 1: 1.05, 2: 1.2, 3: 1.32, 4: 1.45 };
 
+/**
+ * v0.2 continuous-stream polish: every Shark Fire plume is baked 4 px taller than its head
+ * needs, and the extra rows go to the tapering tail (head height kept), so consecutive
+ * plumes overlap into one roaring flame stream instead of separated rows of puffs.
+ */
+const FLAME_TAIL_EXTRA_PX = 4;
+const flameHead = (h: number): number => (0.3 * (h - FLAME_TAIL_EXTRA_PX)) / h;
+
 function flame(px: Px, level: Tier, seed: number): void {
-  const mask = plumeMask(px.w, px.h, seed);
+  const mask = plumeMask(px.w, px.h, seed, flameHead(px.h));
   const colors = FLAME_RAMP[level];
   const boost = FLAME_HEAT[level];
   px.paint((x, y) => {
@@ -922,7 +930,7 @@ function cobaltLick(px: Px): void {
 /** Backdraft keeps the per-tier body temperature, wrapped in its superheated golden rim. */
 function backdraft(px: Px, level: Tier): void {
   const B = WEAPON.backdraft;
-  const mask = plumeMask(px.w, px.h, 5);
+  const mask = plumeMask(px.w, px.h, 5, flameHead(px.h));
   const colors: Ramp = level === 1 ? [B.outer, B.core] : level === 2 ? [B.outer, B.core, FL.hot] : level === 3 ? [B.outer, B.core, FL.hot, B.white] : [B.core, FL.gold, FL.hot, B.white];
   const boost = FLAME_HEAT[level];
   px.paint((x, y) => {
@@ -974,8 +982,9 @@ function flameTip(px: Px, frame: 0 | 1): void {
 const BM = WEAPON.beam;
 
 /**
- * Tileable Emerald Prism Beam segment (38 px tall = 36 px shot pitch + 2 px overlap, so
- * consecutive segments weld into one unbroken column). Every vertical pattern has a period
+ * Tileable Emerald Prism Beam segment (46 px tall = 36 px shot pitch + 10 px overlap, so
+ * consecutive segments weld into one unbroken column, even when the pilot flies straight
+ * down and the pitch stretches to 43.5 px). Every vertical pattern has a period
  * dividing 36, so the overlap rows always repeat the rows they cover.
  *
  * Columns (outside → in): crisp 1 px dark-emerald `edge` rim, `dark`, `mid`, `core`, `hot`.
@@ -1008,7 +1017,7 @@ function beamSegment(px: Px, level: Tier | 'wing'): void {
   }
 }
 
-/** Pierce-evolution rail: tileable 38 px ringed rail (rings every 12 px). */
+/** Pierce-evolution rail: tileable 46 px ringed rail (rings every 12 px). */
 function beamRail(px: Px): void {
   const w = px.w;
   for (let y = 0; y < px.h; y++) {
@@ -2244,25 +2253,26 @@ const SPRITES = {
   shot_spread_lv3_side: at(6, 8, 'L4_PlayerFire', (px) => spread(px, 3, true)),
   shot_spread_lv4_side: at(7, 9, 'L4_PlayerFire', (px) => spread(px, 4, true)),
   shot_spread_flak: at(5, 5, 'L4_PlayerFire', spreadFlak),
-  // L4 weapons — Shark Fire temperature ramp (≤ 16×22), Backdraft per-tier rim, 250 px cap burst-out
-  shot_flame_lv1: at(11, 16, 'L4_PlayerFire', (px) => flame(px, 1, 0)),
-  shot_flame_lv2: at(13, 18, 'L4_PlayerFire', (px) => flame(px, 2, 1)),
-  shot_flame_lv3: at(15, 20, 'L4_PlayerFire', (px) => flame(px, 3, 2)),
-  shot_flame_lv3_alt: at(15, 20, 'L4_PlayerFire', (px) => flame(px, 3, 6)),
-  shot_flame_lv4: at(16, 22, 'L4_PlayerFire', (px) => flame(px, 4, 3)),
-  shot_flame_backdraft_lv1: at(11, 16, 'L4_PlayerFire', (px) => backdraft(px, 1)),
-  shot_flame_backdraft_lv2: at(13, 18, 'L4_PlayerFire', (px) => backdraft(px, 2)),
-  shot_flame_backdraft_lv3: at(15, 20, 'L4_PlayerFire', (px) => backdraft(px, 3)),
-  shot_flame_backdraft_lv4: at(16, 22, 'L4_PlayerFire', (px) => backdraft(px, 4)),
+  // L4 weapons — Shark Fire temperature ramp (≤ 16×26, +4 px streaming tail), Backdraft per-tier rim, 250 px cap burst-out
+  shot_flame_lv1: at(11, 20, 'L4_PlayerFire', (px) => flame(px, 1, 0)),
+  shot_flame_lv2: at(13, 22, 'L4_PlayerFire', (px) => flame(px, 2, 1)),
+  shot_flame_lv3: at(15, 24, 'L4_PlayerFire', (px) => flame(px, 3, 2)),
+  shot_flame_lv3_alt: at(15, 24, 'L4_PlayerFire', (px) => flame(px, 3, 6)),
+  shot_flame_lv4: at(16, 26, 'L4_PlayerFire', (px) => flame(px, 4, 3)),
+  shot_flame_backdraft_lv1: at(11, 20, 'L4_PlayerFire', (px) => backdraft(px, 1)),
+  shot_flame_backdraft_lv2: at(13, 22, 'L4_PlayerFire', (px) => backdraft(px, 2)),
+  shot_flame_backdraft_lv3: at(15, 24, 'L4_PlayerFire', (px) => backdraft(px, 3)),
+  shot_flame_backdraft_lv4: at(16, 26, 'L4_PlayerFire', (px) => backdraft(px, 4)),
   shot_flame_tip_0: at(16, 16, 'L4_PlayerFire', (px) => flameTip(px, 0)),
   shot_flame_tip_1: at(16, 16, 'L4_PlayerFire', (px) => flameTip(px, 1)),
-  // L4 weapons — Emerald Prism Beam: tileable 38 px segments (36 px pitch + 2 px weld overlap)
-  shot_beam_lv1: at(6, 38, 'L4_PlayerFire', (px) => beamSegment(px, 1)),
-  shot_beam_lv2: at(7, 38, 'L4_PlayerFire', (px) => beamSegment(px, 2)),
-  shot_beam_lv3: at(9, 38, 'L4_PlayerFire', (px) => beamSegment(px, 3)),
-  shot_beam_lv4: at(11, 38, 'L4_PlayerFire', (px) => beamSegment(px, 4)),
-  shot_beam_wing: at(4, 38, 'L4_PlayerFire', (px) => beamSegment(px, 'wing')),
-  shot_beam_rail: at(9, 38, 'L4_PlayerFire', beamRail),
+  // L4 weapons — Emerald Prism Beam: tileable 46 px segments (36 px pitch + 10 px weld overlap,
+  // so the column stays welded even at a 43.5 px pitch while the pilot flies straight down)
+  shot_beam_lv1: at(6, 46, 'L4_PlayerFire', (px) => beamSegment(px, 1)),
+  shot_beam_lv2: at(7, 46, 'L4_PlayerFire', (px) => beamSegment(px, 2)),
+  shot_beam_lv3: at(9, 46, 'L4_PlayerFire', (px) => beamSegment(px, 3)),
+  shot_beam_lv4: at(11, 46, 'L4_PlayerFire', (px) => beamSegment(px, 4)),
+  shot_beam_wing: at(4, 46, 'L4_PlayerFire', (px) => beamSegment(px, 'wing')),
+  shot_beam_rail: at(9, 46, 'L4_PlayerFire', beamRail),
   shot_beam_arc: at(6, 16, 'L4_PlayerFire', beamArc),
   // L4 muzzle flares (bottom-centre anchored on the ship nose)
   fx_muzzle_spread: { w: 9, h: 5, layer: 'L4_PlayerFire', anchor: MUZZLE_ANCHOR, paint: muzzleSpread },

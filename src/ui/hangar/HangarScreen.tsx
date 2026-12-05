@@ -505,6 +505,9 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
   // flight can't blank it under an event handler; stops without a subject write `null`.
   const subjects = useRef(new Map<number, HangarSubject | null>());
   const pending = useRef<PendingFocus | null>(null);
+  // Bumped by every `goToTab`: a socket jump that stays on the CURRENT tab (no `setTab` change) still
+  // re-renders, so the pending-focus layout effect below resolves it immediately.
+  const [pendingSeq, setPendingSeq] = useState(0);
   const consumedTarget = useRef<string | null>(null);
   if (consumedTarget.current === null) {
     consumedTarget.current = deepLinkKey(target);
@@ -568,17 +571,20 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     setInspect({ kind: 'airframe', id: next });
   };
 
-  const unlockAirframe = (id: typeof bayAirframe): void => {
+  const unlockAirframe = (id: typeof bayAirframe, refocusBay = true): void => {
     if (actions.unlockAirframe(id)) {
       actions.selectAirframe(pilot, id);
       setInspect({ kind: 'airframe', id });
-      navRef.current?.setFocusedIndex(IDX.afNext);
+      if (refocusBay) navRef.current?.setFocusedIndex(IDX.afNext);
     }
   };
+  // Loadout airframe cards unlock in place: the cursor stays on the card that was activated.
+  const unlockAirframeFromCard = (id: typeof bayAirframe): void => unlockAirframe(id, false);
 
   const goToTab = (id: HangarTab, match?: Match): void => {
     const t = tabIndexOf(id);
     pending.current = match !== undefined ? { tab: id, match, tries: 0 } : null;
+    setPendingSeq((q) => q + 1);
     switchTab(t, { focusTab: match === undefined, keepInspect: match !== undefined });
   };
 
@@ -595,7 +601,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     else goToTab('loadout', (x) => x.kind === 'slot' && x.slot === id);
   };
 
-  const ctx: InspectorCtx = { save, loadout, pilot, actions, tag, goToTab, browseSlot, unlockAirframe };
+  const ctx: InspectorCtx = { save, loadout, pilot, actions, tag, goToTab, browseSlot, unlockAirframe: (id) => unlockAirframe(id) };
   const view = inspectorView(subject, ctx);
 
   const focus = useFocusNav({
@@ -652,7 +658,10 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
   );
 
   // Resolve a pending deep link / socket jump once the target panel has rendered and reported its stops.
+  // Deliberately dep-less (runs after EVERY render so retries can wait for the panel's stops); a same-tab
+  // jump is guaranteed its render by the `pendingSeq` bump in `goToTab`.
   useLayoutEffect(() => {
+    void pendingSeq;
     const p = pending.current;
     if (p === null || activeTab.id !== p.tab) return;
     const root = containerRef.current;
@@ -1018,7 +1027,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
             </nav>
 
             <div id="hangar-panel" className="fs-hangar-scroll" role="tabpanel" aria-label={activeTab.label} data-tab={activeTab.id}>
-              {activeTab.id === 'loadout' && <LoadoutPanel key={`lo-${pilot}`} {...panelProps} />}
+              {activeTab.id === 'loadout' && <LoadoutPanel key={`lo-${pilot}`} {...panelProps} onUnlockAirframe={unlockAirframeFromCard} />}
               {activeTab.id === 'evolutions' && <EvolutionPanel {...panelProps} />}
               {activeTab.id === 'modules' && <ModulePanel {...panelProps} />}
               {activeTab.id === 'blueprints' && <BlueprintPanel {...panelProps} />}
