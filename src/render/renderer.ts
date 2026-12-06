@@ -148,7 +148,7 @@ export function terrainTileAt(col: number, worldRow: number, animTick = 0): Spri
   return 'tile_s1_grass_0';
 }
 
-const ENEMY_SPRITES: Readonly<Record<EnemyId, SpriteId>> = {
+const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
   enemy_infantry_squad: 'enemy_infantry',
   enemy_light_tank: 'enemy_tank_light',
   enemy_heavy_tank: 'enemy_tank_heavy',
@@ -2610,7 +2610,7 @@ export class PixiRenderer {
   ): void {
     const enemyId = en.enemyId;
     if (enemyId === null) return;
-    let id = ENEMY_SPRITES[enemyId];
+    let id: SpriteId = ENEMY_SPRITES[enemyId] ?? 'enemy_tank_light';
     if (enemyId === 'enemy_shutter_bunker') {
       const enemyDef = ENEMIES[enemyId] as (typeof ENEMIES)[typeof enemyId] & { readonly shutter?: unknown };
       const pose = shutterBunkerPose(en.attackTimers[0], en.shutterOpen, enemyDef.shutter !== undefined);
