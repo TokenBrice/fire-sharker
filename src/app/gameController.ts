@@ -412,6 +412,8 @@ export class GameController implements GameActions {
   private settlePromise: Promise<void> | null = null;
   /** Serializes every durable write so Hangar edits never interleave with run commits. */
   private storageQueue: Promise<void> = Promise.resolve();
+  /** Tracks latest in-flight settings mutation so rapid toggles never flicker back to stale values. */
+  private settingsMutationSeq = 0;
 
   private screen: HudSnapshot['screen'] = 'title';
   private paused = false;
@@ -1613,15 +1615,32 @@ export class GameController implements GameActions {
   }
 
   updateSettings(patch: Partial<UserSettingsSave>): void {
-    this.applySettingsToServices({ ...this.save.settings, ...patch });
-    this.commitHangar(
-      (s) => ({ ...s, settings: { ...s.settings, ...patch } }),
-      {
-        afterCommit: (res) => {
-          this.applySettingsToServices(res.squadron.settings);
-        },
-      },
-    );
+    const seq = ++this.settingsMutationSeq;
+    const nextSettings: UserSettingsSave = { ...this.save.settings, ...patch };
+    this.save = { ...this.save, settings: nextSettings };
+    this.applySettingsToServices(nextSettings);
+    this.pushSnapshot();
+    const storage = this.storage;
+    if (storage === null) return;
+    void this.enqueueStorage(async () => {
+      const res = await storage.commitHangarMutation((s) => ({
+        ...s,
+        settings: { ...s.settings, ...patch },
+      }));
+      if (seq === this.settingsMutationSeq) {
+        this.save = res.squadron;
+        this.applySettingsToServices(res.squadron.settings);
+      } else {
+        this.save = { ...res.squadron, settings: this.save.settings };
+      }
+      this.pushSnapshot();
+      return res;
+    }).catch((err: unknown) => {
+      const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Storage write failed.';
+      this.storageWarning = `Failed to save settings: ${detail}`;
+      this.audio.playUi('ui_error');
+      this.pushSnapshot();
+    });
   }
 
   /**
