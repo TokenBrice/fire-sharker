@@ -452,18 +452,19 @@ describe('patternModel (shot pattern preview)', () => {
 
 describe('weapon level copy', () => {
   it('weaponLevelDelta reads like an arcade power-up callout', () => {
-    expect(weaponLevelDelta('wpn_spread', 1, 2).text).toBe('LV1→2 · 5-WAY · +62%');
-    expect(weaponLevelDelta('wpn_beam', 3, 4)).toMatchObject({ to: 4, isMax: true, pattern: '5-LANE' });
+    expect(weaponLevelDelta('wpn_spread', 1, 2).text).toBe('LV1→2 · 5-WAY · +55%');
+    expect(weaponLevelDelta('wpn_beam', 3, 4)).toMatchObject({ to: 4, isMax: false, pattern: '5-LANE' });
+    expect(weaponLevelDelta('wpn_beam', 5, 6)).toMatchObject({ to: 6, isMax: true });
     expect(weaponPatternLabel('wpn_flame', 1)).toBe('3-PLUME');
   });
 
   it('next-level hint, P icons remaining and overdrive sub-steps', () => {
-    expect(nextLevelHint('wpn_spread', 1, 0)).toBe('NEXT: 5-WAY · 1 P');
-    expect(nextLevelHint('wpn_beam', 4, 0)).toBeNull();
-    expect(pIconsRemaining(4, 0)).toBe(0);
-    expect(overdriveBps(2, 1)).toBe(500);
-    expect(overdriveBps(2, 2)).toBe(1_000);
-    expect(overdriveBps(4, 3)).toBe(0);
+    expect(nextLevelHint('wpn_spread', 1, 0)).toBe('NEXT: 5-WAY · 2 P');
+    expect(nextLevelHint('wpn_beam', 6, 0)).toBeNull();
+    expect(pIconsRemaining(6, 0)).toBe(0);
+    expect(overdriveBps(2, 1)).toBe(400);
+    expect(overdriveBps(2, 2)).toBe(800);
+    expect(overdriveBps(6, 3)).toBe(0);
     for (const id of WEAPON_IDS) expect(WEAPON_TAGLINE[id].length).toBeGreaterThan(0);
   });
 
@@ -471,7 +472,7 @@ describe('weapon level copy', () => {
     let t = levelUpReducer(null, { weaponId: 'wpn_spread', level: 1, tick: 10, inCombat: true });
     expect(t.flash).toBeNull();
     t = levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20, inCombat: true });
-    expect(t.flash?.delta.text).toBe('LV1→2 · 5-WAY · +62%');
+    expect(t.flash?.delta.text).toBe('LV1→2 · 5-WAY · +55%');
     // Idempotent for the same snapshot (StrictMode double render).
     expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20, inCombat: true })).toBe(t);
     expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20 + LEVEL_UP_FLASH_TICKS - 1, inCombat: true }).flash).not.toBeNull();

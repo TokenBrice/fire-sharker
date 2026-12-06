@@ -931,25 +931,18 @@ describe.each(backends)('$name', ({ open }) => {
 /* ------------------------------------------------------------------ */
 
 describe('migrateSquadronSave / migrateCheckpoint — Phase 2 fixes', () => {
-  it('unlocks the full starter trinity by default and unions it into old saves', () => {
-    expect(createDefaultSquadronSave().unlockedWeapons).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam']);
-    expect(migrateSquadronSave({ schemaVersion: 1 })?.unlockedWeapons).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam']);
-    expect(migrateSquadronSave({ schemaVersion: 1, unlockedWeapons: ['wpn_spread'] })?.unlockedWeapons).toEqual([
-      'wpn_spread',
-      'wpn_flame',
-      'wpn_beam',
-    ]);
+  it('unlocks all 5 v0.4 starter weapons by default and unions them into old saves', () => {
+    const allStarter = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail'];
+    expect(createDefaultSquadronSave().unlockedWeapons).toEqual(allStarter);
+    expect(migrateSquadronSave({ schemaVersion: 1 })?.unlockedWeapons).toEqual(allStarter);
+    expect(migrateSquadronSave({ schemaVersion: 1, unlockedWeapons: ['wpn_spread'] })?.unlockedWeapons).toEqual(
+      allStarter,
+    );
     expect(migrateSquadronSave({ schemaVersion: 1, unlockedWeapons: ['wpn_shark_fire'] })?.unlockedWeapons).toEqual([
       'wpn_shark_fire',
-      'wpn_spread',
-      'wpn_flame',
-      'wpn_beam',
+      ...allStarter,
     ]);
-    expect(migrateSquadronSave({ schemaVersion: 1, unlockedWeapons: 'garbage' })?.unlockedWeapons).toEqual([
-      'wpn_spread',
-      'wpn_flame',
-      'wpn_beam',
-    ]);
+    expect(migrateSquadronSave({ schemaVersion: 1, unlockedWeapons: 'garbage' })?.unlockedWeapons).toEqual(allStarter);
   });
 
   it('strips modules equipped in the wrong slot or with an unknown tier, and dedupes Primary/Secondary', () => {

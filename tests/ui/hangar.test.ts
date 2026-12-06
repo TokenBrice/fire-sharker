@@ -403,7 +403,7 @@ describe('real airframe unlocks', () => {
     const c = mount(
       createElement(HangarScreen, {
         snapshot: hangarSnapshot({
-          salvage: 360,
+          salvage: 520,
           techTier: 3,
           unlockedAirframes: ['chassis_balanced', 'chassis_interceptor'],
           unlockedBlueprints: ['bp_chassis_gunship'],
@@ -474,8 +474,8 @@ describe('real airframe unlocks', () => {
     // Tech Tier gate enforced even when blueprint + salvage are owned.
     expect(airframeUnlockInfo({ ...withBps, techTier: 1 as const }, 'chassis_interceptor').state).toBe('locked');
     expect(airframeUnlockInfo({ ...withBps, salvage: 500, techTier: 2 as const }, 'chassis_gunship').state).toBe('locked');
-    expect(airframeUnlockInfo(withBps, 'chassis_gunship')).toMatchObject({ state: 'locked', needsBlueprint: false, cost: 350, currency: 'salvage' });
-    expect(airframeUnlockInfo({ ...withBps, salvage: 400 }, 'chassis_phantom')).toMatchObject({ state: 'affordable', needsBlueprint: false, cost: 400, currency: 'salvage' });
+    expect(airframeUnlockInfo(withBps, 'chassis_gunship')).toMatchObject({ state: 'locked', needsBlueprint: false, cost: 500, currency: 'salvage' });
+    expect(airframeUnlockInfo({ ...withBps, salvage: 800 }, 'chassis_phantom')).toMatchObject({ state: 'affordable', needsBlueprint: false, cost: 800, currency: 'salvage' });
   });
 });
 

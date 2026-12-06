@@ -210,7 +210,7 @@ describe('HUD weapon tier telemetry (v0.2)', () => {
     const pips = q(c, 'hud-p-progress-p1');
     expect(pips?.dataset['need']).toBe(String(pIconsRequiredForNextTier(2)));
     expect(pips?.querySelectorAll('.fs-pips i')).toHaveLength(pIconsRequiredForNextTier(2));
-    expect(q(c, 'hud-overdrive-p1')?.textContent).toBe('+5%');
+    expect(q(c, 'hud-overdrive-p1')?.textContent).toBe('+4%');
     expect(q(c, 'hud-next-p1')?.textContent).toMatch(/^NEXT: \d+-WAY · \d+ P$/);
     expect(q(c, 'hud-weapon-p1')?.textContent).toBe(WEAPON_SHORT.wpn_spread);
   });
@@ -219,7 +219,7 @@ describe('HUD weapon tier telemetry (v0.2)', () => {
     const c = mount(frame(1, 0, 100));
     expect(q(c, 'hud-levelup-p1')).toBeNull();
     act(() => root?.render(frame(2, 0, 101)));
-    expect(q(c, 'hud-levelup-p1')?.textContent).toContain('LV1→2 · 5-WAY · +62%');
+    expect(q(c, 'hud-levelup-p1')?.textContent).toContain('LV1→2 · 5-WAY · +55%');
     act(() => root?.render(frame(2, 0, 0)));
     expect(q(c, 'hud-levelup-p1')).toBeNull();
   });

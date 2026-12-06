@@ -1129,7 +1129,7 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
 
   it('enforces D3 Drop-In maxWeaponLevel = 3 (applyPowerIconToPilot, pIconsRequiredForNextTier, kind: max, beacon recovery) & D4 Drop-In reward rules', () => {
     expect(pIconsRequiredForNextTier(3, 3)).toBe(0);
-    expect(pIconsRequiredForNextTier(2, 3)).toBe(2);
+    expect(pIconsRequiredForNextTier(2, 3)).toBe(3);
 
     const dropInRules: Partial<RunRules> = {
       kind: 'drop_in',
@@ -1146,7 +1146,7 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(p1.weaponLevel).toBe(3);
     expect(applyPowerIconToPilot(p1, 3)).toBe('surplus');
 
-    // Drop P1 to Lv 2, collect 2 P icons -> levels to Lv 3 emitting weapon_level_up kind:'max'!
+    // Drop P1 to Lv 2, collect 3 P icons (v0.4 [2,3,4,5,6] curve) -> levels to Lv 3 emitting weapon_level_up kind:'max'!
     p1.weaponLevel = 2;
     p1.pProgress = 0;
     p2.weaponLevel = 2;
@@ -1155,6 +1155,11 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
     expect(p1.weaponLevel).toBe(2);
     expect(p1.pProgress).toBe(1);
+
+    spawnPickup(world, 'power', p1.x, p1.y, 0);
+    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+    expect(p1.weaponLevel).toBe(2);
+    expect(p1.pProgress).toBe(2);
 
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
@@ -1172,16 +1177,16 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(p1.weaponLevel).toBe(3);
     expect(world.economy.currentSectorSalvage - salvBefore).toBe(12);
 
-    // Beacon recovery in Drop-In respects maxWeaponLevel = 3 (untouched Lv 3 -> Lv 2, 2 banked icons -> Lv 3 kind:'max').
+    // Beacon recovery in Drop-In preserves Lv 3 under v0.4 zero hit-loss and clamps cleanly at maxWeaponLevel = 3.
     p2.status = 'DownedBeacon';
     p2.beacon.active = true;
     p2.beacon.x = p2.x;
     p2.beacon.y = p2.y;
     p2.beacon.remainingTicks = 1;
     p2.beacon.touchedByPartner = false;
-    p2.beacon.preDeathLevel = 3;
+    p2.beacon.preDeathLevel = 2;
     p2.beacon.preDeathPProgress = 0;
-    p2.beacon.interveningPIcons = 2;
+    p2.beacon.interveningPIcons = 3;
     p2.beacon.interveningPaidPIcons = 0;
     stepCollisionsShatterAndBeacons(world, CONTENT_REGISTRY);
     expect(p2.status).toBe('Alive');

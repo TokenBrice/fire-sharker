@@ -376,8 +376,8 @@ describe('GameController Phase 1 committee regression suite', () => {
     await internal.storageQueue;
     expect(dbg.getSnapshot().save.unlockedAirframes).toEqual(['chassis_balanced']);
 
-    // Raise Tech Tier to 3 (Act II reach), then craft Ironclad (350 Salvage) via Hangar.
-    await internal.storage!.commitHangarMutation((s) => ({ ...s, techTier: 3 }));
+    // Raise Tech Tier to 3 and top up Salvage to 530 (Ironclad costs 500 Salvage in v0.4), then craft via Hangar.
+    await internal.storage!.commitHangarMutation((s) => ({ ...s, techTier: 3, salvage: 530 }));
     c.updatePilotLoadout(0, {});
     await internal.storageQueue;
 

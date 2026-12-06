@@ -352,7 +352,7 @@ export class AudioEngine {
   handleEvents(events: readonly AudioSimEvent[]): void {
     const ctx = this.ctx;
     if (!ctx || !this.node || !this.unlocked || this.blurred || ctx.state !== 'running') return;
-    if (events.length === 0) return;
+    if (events.length === 0 && this.router.pendingDelayedCount === 0) return;
     const res = this.router.route(events, ctx.currentTime);
     for (const t of res.triggers) {
       this.outbox.push({ type: 'sfxTrigger', time: 0, sfx: t.sfx, gain: t.gain, pitch: t.pitch, pan: t.pan });
