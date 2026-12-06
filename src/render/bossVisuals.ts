@@ -123,6 +123,8 @@ export interface BossTrackRutSpec {
 /** v0.4 S1 Phase 3 charge-lunge rear exhaust flare styling. */
 export interface BossLungeExhaustSpec {
   readonly minPhaseIndex: number;
+  /** Pre-surge warning exhaust duration in sim ticks (48t on S1 Colossus). */
+  readonly warningTicks: number;
   readonly nozzleOffsets: readonly (readonly [number, number])[];
   readonly glowColor: number;
   readonly coreColor: number;
@@ -362,6 +364,7 @@ export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = {
   chainBlastPoints: BOSS_S1_CHAIN_BLAST_POINTS,
   lungeExhaust: {
     minPhaseIndex: 2,
+    warningTicks: 48,
     nozzleOffsets: [
       [-26, -34],
       [26, -34],
@@ -1330,7 +1333,7 @@ export function resolveBossPartVisualState(
   return { state: 'live', tint: 0xffffff };
 }
 
-/** Resolve phase/enrage-aware dynamic reactor core light color & intensity (S4 enrage & S6 overdrive). */
+/** Resolve phase/enrage-aware dynamic reactor core light color & intensity (S4 enrage & S6 Phase 2/3 jet overdrive). */
 export function resolveBossCoreLightOverride(
   spec: BossVisualSpec,
   coreIndex: number,
@@ -1343,6 +1346,16 @@ export function resolveBossCoreLightOverride(
     return {
       rgb: spec.jetOverdrive.overdriveLightRgb,
       intensity: spec.jetOverdrive.overdriveLightIntensity,
+    };
+  }
+  if (spec.jetOverdrive && phaseIndex >= spec.jetOverdrive.jetPhaseIndex) {
+    return {
+      rgb: [
+        (core.coreLightRgb[0] + spec.jetOverdrive.overdriveLightRgb[0]) * 0.5,
+        (core.coreLightRgb[1] + spec.jetOverdrive.overdriveLightRgb[1]) * 0.5,
+        (core.coreLightRgb[2] + spec.jetOverdrive.overdriveLightRgb[2]) * 0.5,
+      ],
+      intensity: (core.coreLightIntensity + spec.jetOverdrive.overdriveLightIntensity) * 0.5,
     };
   }
   if (spec.enragePalette && enrageVariant > 0) {

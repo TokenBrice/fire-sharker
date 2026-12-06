@@ -31,7 +31,13 @@ import type { EnemyBulletSlot, EnemySlot, PickupKind } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { hasActiveEnemyBullets, type ActiveBannerView } from './arcadeBanners';
 import { biomeForSector, type BiomeSectorId } from './biomes';
-import { getBossVisualSpec, getBossVisualSpecForSector, type BossVisualSpec } from './bossVisuals';
+import {
+  getBossVisualSpec,
+  getBossVisualSpecForSector,
+  resolveBossPartVisualState,
+  resolveBossThrusterTickShift,
+  type BossVisualSpec,
+} from './bossVisuals';
 import {
   DEFAULT_RENDER_ACCESSIBILITY,
   FILTERED_LAYERS,
@@ -715,6 +721,17 @@ function detectSoftwareWebGL(app: Application): boolean {
 // ─────────────────────────────────────────────────────────────────────────────
 // Sprite pooling
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** Resolve signed S5 Frost Crosswind direction (`-1` left, `+1` right) during telegraph & active gusts. */
+export function resolveBossWindDirection(
+  boss: Readonly<Pick<WorldState['boss'], 'windForceFx'>>,
+  lastWindCueSign: -1 | 0 | 1 = 0,
+): -1 | 1 {
+  if (boss.windForceFx < 0) return -1;
+  if (boss.windForceFx > 0) return 1;
+  if (lastWindCueSign < 0) return -1;
+  return 1;
+}
 
 class SpritePool {
   private readonly sprites: Sprite[] = [];
@@ -2705,7 +2722,12 @@ export class PixiRenderer {
         sp.alpha = 0.18;
       }
     } else if (biome.id === 'arctic_citadel' && atlas.has('fx_l2c_snow_mote')) {
-      const windDir = world.boss.active && world.boss.windForceFx !== 0 ? Math.sign(world.boss.windForceFx) : 1;
+      const hasWind =
+        world.boss.active &&
+        (world.boss.windTelegraphTicks > 0 || world.boss.windActiveTicks > 0 || world.boss.windForceFx !== 0);
+      const windDir = hasWind
+        ? resolveBossWindDirection(world.boss, this.vfx.living.boss.lastWindCueSign)
+        : 1;
       const windBoost = world.boss.active && world.boss.windActiveTicks > 0 ? 3.2 : 1.1;
       for (let i = 0; i < 6; i++) {
         const rawX = (i * 53 + tick * windDir * windBoost) % (PLAYFIELD_W + 32);
@@ -2733,7 +2755,9 @@ export class PixiRenderer {
     wg.clear();
     const boss = world.boss;
     if (boss.active && (boss.windTelegraphTicks > 0 || boss.windActiveTicks > 0 || boss.windForceFx !== 0)) {
-      const dir = boss.windForceFx < 0 ? -1 : 1;
+      const dir = resolveBossWindDirection(boss, this.vfx.living.boss.lastWindCueSign);
+      const bossSpec = boss.bossId !== null ? getBossVisualSpec(boss.bossId) : null;
+      const streakColor = bossSpec?.cryoAura?.windStreakColor ?? RUNTIME_COLORS.windStreak.color;
       const activeGust = boss.windActiveTicks > 0 || (boss.windTelegraphTicks === 0 && boss.windForceFx !== 0);
       const streakCount = activeGust ? 10 : 5;
       const streakAlpha = activeGust ? 0.36 : 0.22;
@@ -2749,7 +2773,7 @@ export class PixiRenderer {
           .lineTo(rx + dir * len, ry + 4 * RENDER_SCALE)
           .stroke({
             width: (activeGust ? 1.5 : 1) * RENDER_SCALE,
-            color: RUNTIME_COLORS.windStreak.color,
+            color: streakColor,
             alpha: streakAlpha,
             cap: 'round',
           });
@@ -2953,6 +2977,7 @@ export class PixiRenderer {
         const isAir = spec.layer === 'air';
         const pool = isAir ? this.airBossPool : this.bossPool;
         const flashPool = isAir ? this.airBossFlashPool : this.groundFlashPool;
+        const dmg = isAir ? this.airBossDamageGraphics : this.bossDamageGraphics;
         const shadowPool = isAir ? this.airShadowPool : this.contactShadowPool;
         const defaultShadowDx = isAir ? AIR_SHADOW_OFFSET_X : CONTACT_SHADOW_OFFSET_X;
         const defaultShadowDy = isAir ? AIR_SHADOW_OFFSET_Y : CONTACT_SHADOW_OFFSET_Y;
@@ -2960,11 +2985,11 @@ export class PixiRenderer {
         const bx = interpBossCoord(boss.x, boss.vx, alpha);
         const by = interpBossCoord(boss.y, boss.vy, alpha);
 
-        // 1. Under-hull animated layers (e.g. tight-cropped mirrored L/R treads or wakes)
+        // 1. Under-hull animated layers (e.g. tight-cropped mirrored L/R treads, wakes, or S6 jet-mode thrusters)
         for (let i = 0; i < spec.animatedLayers.length; i++) {
           const anim = spec.animatedLayers[i]!;
           if (anim.placement === 'over_hull' || anim.frames.length === 0) continue;
-          const shift = anim.tickShift ?? 2;
+          const shift = resolveBossThrusterTickShift(spec, anim.tickShift ?? 2, boss.phaseIndex);
           const frameId = anim.frames[(world.tick >> shift) % anim.frames.length]!;
           if (!atlas.has(frameId)) continue;
           const s = this.place(pool, atlas, frameId, bx + anim.offsetX, by + anim.offsetY);
@@ -3000,7 +3025,7 @@ export class PixiRenderer {
         for (let i = 0; i < spec.animatedLayers.length; i++) {
           const anim = spec.animatedLayers[i]!;
           if (anim.placement !== 'over_hull' || anim.frames.length === 0) continue;
-          const shift = anim.tickShift ?? 2;
+          const shift = resolveBossThrusterTickShift(spec, anim.tickShift ?? 2, boss.phaseIndex);
           const frameId = anim.frames[(world.tick >> shift) % anim.frames.length]!;
           if (!atlas.has(frameId)) continue;
           const s = this.place(pool, atlas, frameId, bx + anim.offsetX, by + anim.offsetY);
@@ -3038,7 +3063,30 @@ export class PixiRenderer {
             if (atlas.has(partSpec.liveSpriteId)) {
               const rec = this.vfx.living.getRecoilOffset(part.uid);
               const s = this.place(pool, atlas, partSpec.liveSpriteId, tx + rec.x, ty + rec.y);
-              if (partSpec.aimsAtPlayer !== false && hasTarget) {
+              const partVisual = resolveBossPartVisualState(
+                spec,
+                partSpec.partId,
+                boss.phaseIndex,
+                true,
+                part.shutterOpen,
+              );
+              const isShuttered = partVisual.state === 'shuttered' || !part.shutterOpen;
+              if (isShuttered) {
+                const closedTint =
+                  partVisual.state === 'shuttered'
+                    ? partVisual.tint
+                    : (spec.turretShutterCue?.closedTint ?? 0x6f757c);
+                s.tint = closedTint;
+                const rx = Math.round((tx + rec.x) * RENDER_SCALE);
+                const ry = Math.round((ty + rec.y) * RENDER_SCALE);
+                const half = 9 * RENDER_SCALE;
+                dmg.roundRect(rx - half, ry - half, half * 2, half * 2, 3)
+                  .fill({ color: closedTint, alpha: 0.72 })
+                  .stroke({ width: 1.5 * RENDER_SCALE, color: V03_LIVING.huskDark, alpha: 0.92 });
+                dmg.moveTo(rx - half + 2, ry)
+                  .lineTo(rx + half - 2, ry)
+                  .stroke({ width: RENDER_SCALE, color: V03_LIVING.huskDark, alpha: 0.9 });
+              } else if (partSpec.aimsAtPlayer !== false && hasTarget) {
                 s.rotation = turretBarrelRotation(this.aimX - tx, this.aimY - ty);
               }
               this.overlayFlash(flashPool, partSpec.liveSpriteId, s, part.uid);
@@ -3251,50 +3299,56 @@ export class PixiRenderer {
             core.alpha = 0.9;
           }
         } else if (atlas.has(spec.splitHulkSpriteId)) {
-          // Baked 2× split blackened hulk drifting downward & splitting apart across ticks 82..119
-          const hulkEntry = atlas.entry(spec.splitHulkSpriteId);
-          const hulkScale = RENDER_SCALE / this.spritePixelScale(spec.splitHulkSpriteId);
-          const halfLogicalW = (hulkEntry.width / this.spritePixelScale(spec.splitHulkSpriteId)) / 2;
-          const [leftX, rightX] = bossSplitHalfPositions(wx, wreck.splitGapPx, halfLogicalW);
-          const ry = Math.round(wy * RENDER_SCALE);
-          const shadowOffX = Math.round(shadowDx * RENDER_SCALE);
-          const shadowOffY = Math.round(shadowDy * RENDER_SCALE);
-          if (this.bossHulkLeftTex && this.bossHulkRightTex) {
-            const leftHalf = pool.next(this.bossHulkLeftTex);
-            leftHalf.anchor.set(0.5, 0.5);
-            leftHalf.scale.set(hulkScale, hulkScale);
-            leftHalf.position.set(Math.round(leftX * RENDER_SCALE), ry);
-            if (this.bossHulkLeftShadowTex) {
-              const leftSh = shadowPool.next(this.bossHulkLeftShadowTex);
-              leftSh.anchor.set(0.5, 0.5);
-              leftSh.scale.set(hulkScale, hulkScale);
-              leftSh.position.set(leftHalf.position.x + shadowOffX, leftHalf.position.y + shadowOffY);
-              leftSh.tint = 0x000000;
-              leftSh.alpha = AIR_SHADOW_ALPHA * 0.78;
-            }
+          // Baked 2× split blackened hulk drifting downward & splitting apart across ticks 82..154 (fading to 0 by age 155)
+          const hulkAlpha = Math.max(0, Math.min(1, wreck.splitHulkAlpha));
+          if (hulkAlpha > 0) {
+            const hulkEntry = atlas.entry(spec.splitHulkSpriteId);
+            const hulkScale = RENDER_SCALE / this.spritePixelScale(spec.splitHulkSpriteId);
+            const halfLogicalW = (hulkEntry.width / this.spritePixelScale(spec.splitHulkSpriteId)) / 2;
+            const [leftX, rightX] = bossSplitHalfPositions(wx, wreck.splitGapPx, halfLogicalW);
+            const ry = Math.round(wy * RENDER_SCALE);
+            const shadowOffX = Math.round(shadowDx * RENDER_SCALE);
+            const shadowOffY = Math.round(shadowDy * RENDER_SCALE);
+            if (this.bossHulkLeftTex && this.bossHulkRightTex) {
+              const leftHalf = pool.next(this.bossHulkLeftTex);
+              leftHalf.anchor.set(0.5, 0.5);
+              leftHalf.scale.set(hulkScale, hulkScale);
+              leftHalf.position.set(Math.round(leftX * RENDER_SCALE), ry);
+              leftHalf.alpha = hulkAlpha;
+              if (this.bossHulkLeftShadowTex) {
+                const leftSh = shadowPool.next(this.bossHulkLeftShadowTex);
+                leftSh.anchor.set(0.5, 0.5);
+                leftSh.scale.set(hulkScale, hulkScale);
+                leftSh.position.set(leftHalf.position.x + shadowOffX, leftHalf.position.y + shadowOffY);
+                leftSh.tint = 0x000000;
+                leftSh.alpha = AIR_SHADOW_ALPHA * 0.78 * hulkAlpha;
+              }
 
-            const rightHalf = pool.next(this.bossHulkRightTex);
-            rightHalf.anchor.set(0.5, 0.5);
-            rightHalf.scale.set(hulkScale, hulkScale);
-            rightHalf.position.set(Math.round(rightX * RENDER_SCALE), ry);
-            if (this.bossHulkRightShadowTex) {
-              const rightSh = shadowPool.next(this.bossHulkRightShadowTex);
-              rightSh.anchor.set(0.5, 0.5);
-              rightSh.scale.set(hulkScale, hulkScale);
-              rightSh.position.set(rightHalf.position.x + shadowOffX, rightHalf.position.y + shadowOffY);
-              rightSh.tint = 0x000000;
-              rightSh.alpha = AIR_SHADOW_ALPHA * 0.78;
+              const rightHalf = pool.next(this.bossHulkRightTex);
+              rightHalf.anchor.set(0.5, 0.5);
+              rightHalf.scale.set(hulkScale, hulkScale);
+              rightHalf.position.set(Math.round(rightX * RENDER_SCALE), ry);
+              rightHalf.alpha = hulkAlpha;
+              if (this.bossHulkRightShadowTex) {
+                const rightSh = shadowPool.next(this.bossHulkRightShadowTex);
+                rightSh.anchor.set(0.5, 0.5);
+                rightSh.scale.set(hulkScale, hulkScale);
+                rightSh.position.set(rightHalf.position.x + shadowOffX, rightHalf.position.y + shadowOffY);
+                rightSh.tint = 0x000000;
+                rightSh.alpha = AIR_SHADOW_ALPHA * 0.78 * hulkAlpha;
+              }
+            } else {
+              const hulk = this.place(pool, atlas, spec.splitHulkSpriteId, wx, wy);
+              hulk.alpha = hulkAlpha;
+              this.placeShadow(shadowPool, spec.splitHulkSpriteId, hulk, shadowDx, shadowDy, 0.78 * hulkAlpha);
             }
-          } else {
-            const hulk = this.place(pool, atlas, spec.splitHulkSpriteId, wx, wy);
-            this.placeShadow(shadowPool, spec.splitHulkSpriteId, hulk, shadowDx, shadowDy, 0.78);
+            // Subtle cooling molten slag embers pulsing down the torn central chasm (attenuated by hulkAlpha)
+            const rx = Math.round(wx * RENDER_SCALE);
+            const cool = Math.max(0.15, 1 - (wreck.ageTicks - 82) / 45) * hulkAlpha;
+            const pulse = 0.65 + 0.35 * Math.sin((this.vfx.vfxTick * Math.PI) / 6);
+            dmg.circle(rx, ry - 4, 8).fill({ color: V03_LIVING.huskEmber, alpha: 0.48 * cool * pulse });
+            dmg.circle(rx - 4, ry + 14, 5).fill({ color: V03_LIVING.huskEmber, alpha: 0.38 * cool });
           }
-          // Subtle cooling molten slag embers pulsing down the torn central chasm
-          const rx = Math.round(wx * RENDER_SCALE);
-          const cool = Math.max(0.15, 1 - (wreck.ageTicks - 82) / 45);
-          const pulse = 0.65 + 0.35 * Math.sin((this.vfx.vfxTick * Math.PI) / 6);
-          dmg.circle(rx, ry - 4, 8).fill({ color: V03_LIVING.huskEmber, alpha: 0.48 * cool * pulse });
-          dmg.circle(rx - 4, ry + 14, 5).fill({ color: V03_LIVING.huskEmber, alpha: 0.38 * cool });
         }
       }
     }
@@ -3705,39 +3759,50 @@ export class PixiRenderer {
     }
 
     // 3. S4 Twin-Hull Leviathan live dual-core Energy Tether glow (L5 aura under L6b_EnemyBeams)
-    if (boss.active && boss.bossId === 'boss_s4_twin_leviathan' && boss.coreUids.length >= 2) {
-      let c0: Readonly<EnemySlot> | null = null;
-      let c1: Readonly<EnemySlot> | null = null;
-      for (const en of world.pools.enemies) {
-        if (!en.active || en.hpSub <= 0) continue;
-        if (en.uid === boss.coreUids[0]) c0 = en;
-        else if (en.uid === boss.coreUids[1]) c1 = en;
+    // Strictly gated on an active dual-source tether bullet (dark during safe cooldown; dim vs bright for telegraph vs active!).
+    if (boss.active) {
+      let tetherBullet: Readonly<EnemyBulletSlot> | null = null;
+      for (const b of world.pools.enemyBullets) {
+        if (b.active && b.secondarySourceEnemyUid >= 0) {
+          tetherBullet = b;
+          break;
+        }
       }
-      if (c0 && c1) {
-        const x0 = Math.round(fx(c0.x) * RENDER_SCALE);
-        const y0 = Math.round(fx(c0.y) * RENDER_SCALE);
-        const x1 = Math.round(fx(c1.x) * RENDER_SCALE);
-        const y1 = Math.round(fx(c1.y) * RENDER_SCALE);
-        g.moveTo(x0, y0).lineTo(x1, y1).stroke({
-          width: (5 + 2 * pulse) * RENDER_SCALE,
-          color: RUNTIME_COLORS.tetherOuter.color,
-          alpha: 0.28 + 0.18 * pulse,
-          cap: 'round',
-        });
-        g.moveTo(x0, y0).lineTo(x1, y1).stroke({
-          width: 1.5 * RENDER_SCALE,
-          color: RUNTIME_COLORS.tetherCore.color,
-          alpha: 0.65 + 0.25 * pulse,
-          cap: 'round',
-        });
-        g.circle(x0, y0, (6 + 2 * pulse) * RENDER_SCALE).fill({
-          color: RUNTIME_COLORS.tetherOuter.color,
-          alpha: 0.32,
-        });
-        g.circle(x1, y1, (6 + 2 * pulse) * RENDER_SCALE).fill({
-          color: RUNTIME_COLORS.tetherOuter.color,
-          alpha: 0.32,
-        });
+      if (tetherBullet !== null) {
+        let c0: Readonly<EnemySlot> | null = null;
+        let c1: Readonly<EnemySlot> | null = null;
+        for (const en of world.pools.enemies) {
+          if (!en.active || en.hpSub <= 0) continue;
+          if (en.uid === tetherBullet.sourceEnemyUid) c0 = en;
+          else if (en.uid === tetherBullet.secondarySourceEnemyUid) c1 = en;
+        }
+        if (c0 && c1) {
+          const isTelegraph = tetherBullet.telegraphTicks > 0;
+          const x0 = Math.round(fx(c0.x) * RENDER_SCALE);
+          const y0 = Math.round(fx(c0.y) * RENDER_SCALE);
+          const x1 = Math.round(fx(c1.x) * RENDER_SCALE);
+          const y1 = Math.round(fx(c1.y) * RENDER_SCALE);
+          g.moveTo(x0, y0).lineTo(x1, y1).stroke({
+            width: (isTelegraph ? 2.5 + pulse : 5 + 2 * pulse) * RENDER_SCALE,
+            color: RUNTIME_COLORS.tetherOuter.color,
+            alpha: isTelegraph ? 0.14 + 0.1 * pulse : 0.28 + 0.18 * pulse,
+            cap: 'round',
+          });
+          g.moveTo(x0, y0).lineTo(x1, y1).stroke({
+            width: (isTelegraph ? 1 : 1.5) * RENDER_SCALE,
+            color: RUNTIME_COLORS.tetherCore.color,
+            alpha: isTelegraph ? 0.35 + 0.15 * pulse : 0.65 + 0.25 * pulse,
+            cap: 'round',
+          });
+          g.circle(x0, y0, (isTelegraph ? 3.5 + pulse : 6 + 2 * pulse) * RENDER_SCALE).fill({
+            color: RUNTIME_COLORS.tetherOuter.color,
+            alpha: isTelegraph ? 0.18 : 0.32,
+          });
+          g.circle(x1, y1, (isTelegraph ? 3.5 + pulse : 6 + 2 * pulse) * RENDER_SCALE).fill({
+            color: RUNTIME_COLORS.tetherOuter.color,
+            alpha: isTelegraph ? 0.18 : 0.32,
+          });
+        }
       }
     }
   }

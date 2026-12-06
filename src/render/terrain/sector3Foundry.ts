@@ -75,9 +75,10 @@ const S3_GANTRY_RIGHT_X = 251;
 const S3_BRIDGE_KINDS: readonly BridgeKind[] = ['slag_gantry'];
 const S3_WATER_CORRIDOR_2X: WaterCorridorBounds2x = { minX2x: 0, maxX2x: RENDER_W };
 
-/** Audited foundry furnace grate ember tones (`S <= 0.43, V <= 0.45`, zero forbidden-band hits). */
+/** Audited foundry furnace grate ember & frame tones (`S <= 0.43, V <= 0.45`, zero forbidden-band hits). */
 const S3_FURNACE_GLOW = 0x6c5140; // H=23°, S=0.407 <= 0.43, V=0.424 <= 0.45
 const S3_FURNACE_DEEP = 0x4b382d; // H=22°, S=0.400 <= 0.43, V=0.294 <= 0.45
+const S3_FURNACE_FRAME_HI = 0x52585e; // H=210°, S=0.128 <= 0.43, V=0.369 <= 0.45
 
 export class Sector3FoundryField implements BiomeTerrainField {
   private sectorId: BiomeSectorId | (string & {});
@@ -523,7 +524,7 @@ export class Sector3FoundryField implements BiomeTerrainField {
             const pitMaxX = inLeftPitX ? 118 : 186;
             const isFrame = lx < pitMinX + 2.2 || lx > pitMaxX - 2.2 || furnacePeriodY < 26.2 || furnacePeriodY > 65.8;
             if (isFrame) {
-              writePx(out, idx, lx < pitMinX + 2.2 ? pal.structHi : pal.structDark, 255, premultiply);
+              writePx(out, idx, lx < pitMinX + 2.2 ? S3_FURNACE_FRAME_HI : pal.structDark, 255, premultiply);
               continue;
             }
             // Heavy iron louver grate bars over recessed glowing furnace pit (V <= 0.45, S <= 0.43!)

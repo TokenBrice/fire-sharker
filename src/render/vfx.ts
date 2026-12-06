@@ -1951,6 +1951,12 @@ export class VfxSystem implements LivingWorldVfxSink {
         this.living.handleBossDefeated(e, world, x, y);
         break;
       }
+      case 'boss_attack_cue':
+        this.living.handleBossAttackCue(e, world);
+        break;
+      case 'boss_wind_cue':
+        this.living.handleBossWindCue(e);
+        break;
       case 'boss_warning':
         this.spawnCallout('BOSS WARNING', RUNTIME_COLORS.calloutWarning.color, PLAYFIELD_W / 2, PLAYFIELD_H / 2 - 20, true);
         break;

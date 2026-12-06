@@ -7,17 +7,18 @@
  *    `hasDecorativeTrain: false`, `hasDestructibleBridges: false`, `waterCorridorBounds2x() === null`).
  *  - `seg 0..1`: Open parting cloud sea returning `'cloud_abyss'` everywhere (`alpha === 0` everywhere on
  *    `L0c_Terrace` so `L0a` deep sky strata + distant airships & `L0b` billowing `cloud_sea` shine through!).
- *  - `seg 2..5`: Monumental `transitionWorldY`-anchored Sky Citadel Armored Flight `'deck'` spanning
- *    `x ∈ [28, 242] px` from `seg 2 transitionWorldY + 40 px` through `seg 5` until
- *    `seg 6 transitionWorldY + 12 px`:
+ *  - `seg 2..4`: Monumental `transitionWorldY`-anchored Sky Citadel Armored Flight `'deck'` spanning
+ *    `x ∈ [28, 242] px` from `seg 2 transitionWorldY + 40 px` through `seg 4`, tapering off during
+ *    `seg 5` ("Aft Deck Breakaway") at `seg 5 transitionWorldY + 12 px` (`+ 20 px` stern cap) so the
+ *    entire stern runout & all deck props exit the viewport BEFORE `seg 6` begins:
  *      - Twin carrier launch catapult tracks (`x = 96, 174`) with louvered jet blast deflectors
  *      - Recessed hangar elevator bays revealing docked fighter silhouettes (`[42..64]` & `[206..228]`)
  *      - Warm amber-gold runway guide-light strips along the central flight spine (`[122..148]`)
  *      - Beveled armored wing-root sponsons with brass trim & cast drop shadows
  *      - Glowing recessed coolant turbine shafts (`x = 78, 192`)
  *      - Emits `'deck_pylon'` & `'aerial_arch'` `L0d` biome prop stamps strictly on the active deck!
- *  - `seg 6..7` (including direct Boss Practice jump): Fortress deck stern tapers cleanly off at
- *    `seg 6 transitionWorldY`, returning pure `alpha === 0` on `L0c_Terrace` & `'cloud_abyss'` everywhere!
+ *  - `seg 6..7` (both campaign progression AND direct Boss Practice jump): pure `alpha === 0` on
+ *    `L0c_Terrace`, `0` visible `L0d` stamps, and `'cloud_abyss'` everywhere from frame 0 of `seg 6`!
  */
 import { RENDER_SCALE } from '@content/display';
 import type { BiomeSectorId, BiomeThemeDef } from '../biomes';
@@ -48,11 +49,12 @@ import type {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const S6_DECK_START_SEG = 2;
-export const S6_DECK_END_SEG = 6;
+/** Stern breakaway begins at Seg 5 ("Aft Deck Breakaway") so stern + props finish scrolling off before Seg 6 frame 0. */
+export const S6_DECK_END_SEG = 5;
 export const S6_DECK_MIN_X = 28;
 export const S6_DECK_MAX_X = 242;
 export const S6_DECK_START_OFFSET_Y = 40;
-/** Deck extends `12 px` north of seg 6 transitionWorldY to absorb max camera-shake vertical margin without a top-edge seam. */
+/** Deck extends `12 px` north of seg 5 transitionWorldY to absorb max camera-shake vertical margin without a Seg 4→5 seam. */
 export const S6_DECK_END_OFFSET_Y = 12;
 /** Visual tapered prow (south of deckStartWorldY) & stern (north of deckEndWorldY) silhouette cap lengths (logical px). */
 const S6_PROW_TAPER_PX = 14;
@@ -281,7 +283,7 @@ export class Sector6SkyField implements BiomeTerrainField {
     // Strictly ZERO L0d stamps on Seg 0..1 or Seg 6..7 open cloud_abyss!
     if (this.deckStartWorldY === null) return 0;
     const minDeckY = this.deckStartWorldY + 20;
-    const maxDeckY = this.deckEndWorldY !== null ? this.deckEndWorldY - 20 : Number.POSITIVE_INFINITY;
+    const maxDeckY = this.deckEndWorldY !== null ? this.deckEndWorldY - 12 : Number.POSITIVE_INFINITY;
     if (maxWorldY < minDeckY || minWorldY > maxDeckY) return 0;
 
     const spacing = 112;

@@ -1118,6 +1118,14 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
       );
       expect(visibleBefore.some((b) => b.worldY === 810), `S2 scroll=${seamScroll} has visible bridge at 810`).toBe(true);
 
+      const stampsBeforeAll: TerrainStamp[] = [];
+      field.queryCanopiesInWorldYRange(seamScroll - 36, seamScroll + PLAYFIELD_H + 36, stampsBeforeAll);
+      const visibleStampIdsBefore = stampsBeforeAll
+        .filter((s) => s.worldY + s.radius >= seamScroll && s.worldY - s.radius <= seamScroll + PLAYFIELD_H)
+        .map((s) => s.id)
+        .sort((a, b) => a - b);
+      expect(visibleStampIdsBefore, `S2 scroll=${seamScroll} includes radar tower 40001`).toContain(40_001);
+
       const gridBefore: SurfaceKind[] = [];
       for (let sy = 0; sy <= PLAYFIELD_H; sy += 6) {
         for (let sx = 0; sx < PLAYFIELD_W; sx += 9) {
@@ -1134,6 +1142,16 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
         (b) => b.worldY + b.spanH * 0.5 >= seamScroll && b.worldY - b.spanH * 0.5 <= seamScroll + PLAYFIELD_H,
       );
       expect(visibleAfter, `S2 scroll=${seamScroll} visible bridges preserved`).toEqual(visibleBefore);
+
+      const stampsAfterAll: TerrainStamp[] = [];
+      field.queryCanopiesInWorldYRange(seamScroll - 36, seamScroll + PLAYFIELD_H + 36, stampsAfterAll);
+      const visibleStampIdsAfter = stampsAfterAll
+        .filter((s) => s.worldY + s.radius >= seamScroll && s.worldY - s.radius <= seamScroll + PLAYFIELD_H)
+        .map((s) => s.id)
+        .sort((a, b) => a - b);
+      expect(visibleStampIdsAfter, `S2 scroll=${seamScroll} visible stamp IDs preserved across Seg 0->1`).toEqual(
+        visibleStampIdsBefore,
+      );
 
       let idx = 0;
       for (let sy = 0; sy <= PLAYFIELD_H; sy += 6) {
@@ -1472,7 +1490,8 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
       field.observeTimeline('sec_6_sky_citadel', 0, scrolls[0]!);
 
       let seg2TransY = 0;
-      let seg6TransY = 0;
+      let segEndTransY = 0;
+      let seg6ScrollPx = 0;
 
       for (let seg = 1; seg <= 7; seg++) {
         const scrollPx = scrolls[seg]!;
@@ -1492,11 +1511,12 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
         }
 
         if (seg === S6_DECK_START_SEG) seg2TransY = scrollPx + PLAYFIELD_H;
-        if (seg === S6_DECK_END_SEG) seg6TransY = scrollPx + PLAYFIELD_H;
+        if (seg === S6_DECK_END_SEG) segEndTransY = scrollPx + PLAYFIELD_H;
+        if (seg === 6) seg6ScrollPx = scrollPx;
       }
 
       expect(field.getDeckStartWorldY()).toBe(seg2TransY + S6_DECK_START_OFFSET_Y);
-      expect(field.getDeckEndWorldY()).toBe(seg6TransY + S6_DECK_END_OFFSET_Y);
+      expect(field.getDeckEndWorldY()).toBe(segEndTransY + S6_DECK_END_OFFSET_Y);
 
       // Seg 0..1 (below seg2TransY + 40): pure 'cloud_abyss' everywhere
       for (let wy = 0; wy < seg2TransY + S6_DECK_START_OFFSET_Y; wy += 47) {
@@ -1505,8 +1525,8 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
         }
       }
 
-      // Seg 2..5 (from seg2TransY + 40 through seg6TransY + S6_DECK_END_OFFSET_Y): 'deck' strictly inside [28..242], 'cloud_abyss' outside!
-      for (let wy = seg2TransY + S6_DECK_START_OFFSET_Y; wy <= seg6TransY + S6_DECK_END_OFFSET_Y; wy += 53) {
+      // Seg 2..4 through Seg 5 stern anchor: 'deck' strictly inside [28..242], 'cloud_abyss' outside!
+      for (let wy = seg2TransY + S6_DECK_START_OFFSET_Y; wy <= segEndTransY + S6_DECK_END_OFFSET_Y; wy += 53) {
         for (const sx of [S6_DECK_MIN_X, 48, 90, 135, 180, 222, S6_DECK_MAX_X]) {
           expect(field.sampleSurfaceAtWorld(sx, wy), `S6 deck inside x=${sx} wy=${wy}`).toBe('deck');
         }
@@ -1515,8 +1535,34 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
         }
       }
 
-      // Seg 6..7 (strictly above seg6TransY + S6_DECK_END_OFFSET_Y): stern tapers off cleanly back to pure 'cloud_abyss' everywhere!
-      for (let wy = seg6TransY + S6_DECK_END_OFFSET_Y + 1; wy <= seg6TransY + 900; wy += 43) {
+      // First campaign Seg 6 frame: 0 opaque L0c pixels & 0 visible stamps inside [seg6ScrollPx, seg6ScrollPx + PLAYFIELD_H]!
+      const seg6FrameBuf = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
+      const seg6MinRow2x = Math.round(seg6ScrollPx * RENDER_SCALE);
+      paintTerraceStripRgba({
+        out: seg6FrameBuf,
+        width: RENDER_W,
+        bufferHeight: RENDER_H,
+        minWorldRow2x: seg6MinRow2x,
+        maxWorldRow2x: seg6MinRow2x + RENDER_H - 1,
+        field,
+        theme,
+        premultiply: false,
+      });
+      let seg6OpaquePixels = 0;
+      for (let i = 3; i < seg6FrameBuf.length; i += 4) {
+        if (seg6FrameBuf[i]! > 0) seg6OpaquePixels++;
+      }
+      expect(seg6OpaquePixels, 'S6 first Seg 6 frame has 0 non-transparent L0c pixels').toBe(0);
+
+      const seg6Stamps: TerrainStamp[] = [];
+      field.queryCanopiesInWorldYRange(seg6ScrollPx - 36, seg6ScrollPx + PLAYFIELD_H + 36, seg6Stamps);
+      const seg6VisibleStamps = seg6Stamps.filter(
+        (s) => s.worldY + s.radius >= seg6ScrollPx && s.worldY - s.radius <= seg6ScrollPx + PLAYFIELD_H,
+      );
+      expect(seg6VisibleStamps, 'S6 first Seg 6 frame has 0 visible props').toHaveLength(0);
+
+      // Seg 6..7 (strictly above segEndTransY + S6_DECK_END_OFFSET_Y): pure 'cloud_abyss' everywhere!
+      for (let wy = segEndTransY + S6_DECK_END_OFFSET_Y + 1; wy <= segEndTransY + 900; wy += 43) {
         for (const sx of [10, 48, 135, 222, 260]) {
           expect(field.sampleSurfaceAtWorld(sx, wy), `S6 seg6..7 x=${sx} wy=${wy}`).toBe('cloud_abyss');
         }
@@ -1768,5 +1814,108 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
     } finally {
       hybrid.destroy();
     }
+  });
+
+  it('WT2-Rem-Render P0-4 & P0-5: real campaign S6 Seg 5->6 first frame has 0 opaque L0c pixels & 0 visible stamps, and S3 Seg 3 furnace grates strictly obey V <= 0.45 across all 5 display paths', () => {
+    // 1. P0-4: Real stepped campaign runs of Sector 6 (baseline & mastered) through Seg 5 -> Seg 6 transition
+    const s6Theme = BIOME_THEMES.sky_armada;
+    const s6Runs: readonly { readonly seed: number; readonly style: 'baseline' | 'mastered' }[] = [
+      { seed: 20260301, style: 'baseline' },
+      { seed: 6060, style: 'mastered' },
+    ];
+    for (const run of s6Runs) {
+      const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf('sec_6_sky_citadel');
+      const world = createCampaignWorld({
+        style: run.style,
+        seed: run.seed,
+        startSectorId: 'sec_6_sky_citadel',
+        maxSectorIndex: startSectorIndex,
+        p1WeaponId: 'wpn_spread',
+      });
+      const field = new Sector6SkyField('sec_6_sky_citadel');
+      const parentL0 = new Container({ label: `L0_S6_seg5_6_${run.style}` });
+      const ribbon = new TerrainRibbon(parentL0, field, s6Theme);
+      let checkedSeg6FirstFrame = false;
+      try {
+        while ((world.phase === 'Playing' || world.phase === 'RetrofitOffer') && world.tick < 20_000) {
+          if (world.phase === 'RetrofitOffer') {
+            resolveRetrofitOfferPickZero(world);
+            continue;
+          }
+          const p1Input = campaignBotInput(run.style, world, 0);
+          stepWorld(world, p1Input, 0, CONTENT_REGISTRY, { maxSectorIndex: startSectorIndex });
+          const scrollPx = world.timeline.totalScrollPxFx / FX_SCALE;
+          field.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, scrollPx);
+          if (world.timeline.segmentIndex === 6 && !checkedSeg6FirstFrame) {
+            ribbon.update({ scrollPx });
+            const visibleRgba = ribbon.readVisibleTerraceRgba(scrollPx);
+            let nonTransparent = 0;
+            for (let i = 3; i < visibleRgba.length; i += 4) {
+              if (visibleRgba[i]! > 0) nonTransparent++;
+            }
+            expect(nonTransparent, `S6 (${run.style}) first Seg 6 frame opaque L0c pixels`).toBe(0);
+
+            const stamps: TerrainStamp[] = [];
+            field.queryCanopiesInWorldYRange(scrollPx - 36, scrollPx + PLAYFIELD_H + 36, stamps);
+            const visibleStamps = stamps.filter(
+              (s) => s.worldY + s.radius >= scrollPx && s.worldY - s.radius <= scrollPx + PLAYFIELD_H,
+            );
+            expect(visibleStamps, `S6 (${run.style}) first Seg 6 frame visible L0d stamps`).toHaveLength(0);
+            checkedSeg6FirstFrame = true;
+            break;
+          }
+        }
+      } finally {
+        ribbon.destroy();
+      }
+      expect(checkedSeg6FirstFrame, `S6 (${run.style}) reached Seg 6`).toBe(true);
+    }
+
+    // 2. P0-5: Feature-specific S3 Seg 3 furnace-grate V <= 0.45 & 0 forbidden-band hits across all 5 display paths
+    const s3Theme = BIOME_THEMES.iron_rail;
+    const s3Field = new Sector3FoundryField('sec_3_foundry_rail');
+    s3Field.observeTimeline('sec_3_foundry_rail', 3, 200);
+    const minRow2x = 400; // wy = 200..560
+    const s3Buf = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
+    paintTerraceStripRgba({
+      out: s3Buf,
+      width: RENDER_W,
+      bufferHeight: RENDER_H,
+      minWorldRow2x: minRow2x,
+      maxWorldRow2x: minRow2x + RENDER_H - 1,
+      field: s3Field,
+      theme: s3Theme,
+      premultiply: false,
+    });
+    let gratePixelsChecked = 0;
+    let maxGrateV = 0;
+    for (let row = 0; row < RENDER_H; row++) {
+      const worldRow2x = minRow2x + (RENDER_H - 1 - row);
+      const wy = (worldRow2x + 0.5) / RENDER_SCALE;
+      const furnacePeriodY = ((wy % 96) + 96) % 96;
+      if (furnacePeriodY < 24 || furnacePeriodY > 68) continue;
+      for (let px = 0; px < RENDER_W; px++) {
+        const lx = (px + 0.5) / RENDER_SCALE;
+        const inPitX = (lx >= 84 && lx <= 118) || (lx >= 152 && lx <= 186);
+        if (!inPitX) continue;
+        const idx = (row * RENDER_W + px) * 4;
+        const r = s3Buf[idx]!;
+        const g = s3Buf[idx + 1]!;
+        const b = s3Buf[idx + 2]!;
+        expect(s3Buf[idx + 3]).toBe(255);
+        const hsv = rgbToHsv(r, g, b);
+        if (hsv.v > maxGrateV) maxGrateV = hsv.v;
+        expect(hsv.v, `S3 Seg 3 furnace grate px(${px},${row}) V <= 0.45`).toBeLessThanOrEqual(0.45 + 1e-6);
+        expect(hsv.s, `S3 Seg 3 furnace grate px(${px},${row}) S <= 0.43`).toBeLessThanOrEqual(0.43 + 1e-6);
+        expect(isInForbiddenBulletBand(r, g, b), `S3 grate raw forbidden`).toBe(false);
+        for (const [mName, matrix] of ALL_A11Y_MATRICES) {
+          const [mr, mg, mb] = applyColorMatrix(matrix, r, g, b, 255);
+          expect(isInForbiddenBulletBand(mr, mg, mb), `S3 grate ${mName} forbidden`).toBe(false);
+        }
+        gratePixelsChecked++;
+      }
+    }
+    expect(gratePixelsChecked).toBeGreaterThan(20_000);
+    expect(maxGrateV).toBeLessThanOrEqual(0.45 + 1e-6);
   });
 });

@@ -233,8 +233,12 @@ export interface BossLivingState {
   readonly wreckedSockets: [boolean, boolean, boolean, boolean];
   /** Live non-core hardpoint part IDs currently protected by a closed blast shutter (e.g. S3 Ph2+ turrets). */
   readonly shutteredPartIds: Set<string>;
-  /** True while an S1-style boss with `lungeExhaust` metadata is surging forward in its charge lunge. */
+  /** True while an S1-style boss with `lungeExhaust` metadata is in its 48t pre-surge warning or surging forward (`vy > 96`). */
   lungeExhaustActive: boolean;
+  /** Remaining ticks of S1 pre-surge lunge exhaust warning (48t on `'charge_warn'` / `'charge_lunge_warning'`). */
+  lungeWarningTicks: number;
+  /** Last signed S5 crosswind cue direction (`-1` left, `0` none, `+1` right) used as fallback during telegraph if `windForceFx === 0`. */
+  lastWindCueSign: -1 | 0 | 1;
   /** Active S6 jet-mode / overdrive visual tier (`0` = standard, `1` = Jet-Mode Ph2, `2` = Overdrive Ph3). */
   jetOverdriveTier: 0 | 1 | 2;
   /** Active boss enrage variant mirrored from `world.boss.enrageVariant` (e.g. S4 twin survivor). */
@@ -379,6 +383,7 @@ export const CONTRAIL_NODES = 14;
 export const BANK_HYSTERESIS = 0.15;
 export const BANK_SMOOTH_ALPHA = 0.35;
 export const BOSS_SHUTTER_ANIM_TICKS = 24;
+export const BOSS_LUNGE_WARNING_TICKS = 48;
 export const BOSS_IMPLOSION_FLASH_CAP = 0.45;
 export const BOSS_IMPLOSION_RING_INNER_R = 72;
 export const BOSS_IMPLOSION_RING_OUTER_R = 110;
@@ -752,6 +757,8 @@ export class LivingWorldSystem {
     wreckedSockets: [false, false, false, false],
     shutteredPartIds: new Set<string>(),
     lungeExhaustActive: false,
+    lungeWarningTicks: 0,
+    lastWindCueSign: 0,
     jetOverdriveTier: 0,
     enrageVariant: 0,
     aliveHardpoints: 0,
@@ -797,6 +804,7 @@ export class LivingWorldSystem {
   private lastObservedTick = -1;
   private lastScrollPx = 0;
   private lastWreckAge = -1;
+  private lungeExhaustLastEmitTick = -999;
   private fullDismantleBannerEmitted = false;
   private readonly lastLiveBoss: BossLiveSnapshot = {
     valid: false,
@@ -932,6 +940,9 @@ export class LivingWorldSystem {
     this.boss.shutteredPartIds.clear();
     this.prevShutteredPartIds.clear();
     this.boss.lungeExhaustActive = false;
+    this.boss.lungeWarningTicks = 0;
+    this.boss.lastWindCueSign = 0;
+    this.lungeExhaustLastEmitTick = -999;
     this.boss.jetOverdriveTier = 0;
     this.boss.enrageVariant = 0;
     this.boss.aliveHardpoints = 0;
@@ -992,6 +1003,9 @@ export class LivingWorldSystem {
     this.boss.shutteredPartIds.clear();
     this.prevShutteredPartIds.clear();
     this.boss.lungeExhaustActive = false;
+    this.boss.lungeWarningTicks = 0;
+    this.boss.lastWindCueSign = 0;
+    this.lungeExhaustLastEmitTick = -999;
     this.boss.jetOverdriveTier = 0;
     this.boss.enrageVariant = 0;
     this.boss.aliveHardpoints = 0;
@@ -1184,6 +1198,27 @@ export class LivingWorldSystem {
       }
     }
     return newlyCharred;
+  }
+
+  /** Handle `boss_attack_cue` events (arms 48t pre-surge lunge exhaust on `'charge_warn'` / `'charge_lunge_warning'`). */
+  handleBossAttackCue(e: Readonly<SimEvent>, world?: Readonly<WorldState>): void {
+    if (e.kind === 'charge_warn' || e.kind === 'charge_lunge_warning') {
+      const spec = getBossVisualSpec(world?.boss.bossId ?? this.boss.bossId);
+      this.boss.lungeWarningTicks = spec?.lungeExhaust?.warningTicks ?? BOSS_LUNGE_WARNING_TICKS;
+      this.boss.lungeExhaustActive = true;
+    } else if (e.kind === 'charge_lunge') {
+      // Keep 1-tick bridge into surge so `vy > 96` takes over with zero visual gap.
+      this.boss.lungeWarningTicks = Math.min(this.boss.lungeWarningTicks, 1);
+    }
+  }
+
+  /** Record the last signed S5 crosswind cue direction (`-1` left / `+1` right) as fallback during telegraph. */
+  handleBossWindCue(e: Readonly<SimEvent>): void {
+    if (e.value < 0 || e.kind === 'wind_left') {
+      this.boss.lastWindCueSign = -1;
+    } else if (e.value > 0 || e.kind === 'wind_right') {
+      this.boss.lastWindCueSign = 1;
+    }
   }
 
   /** Kick off the 24-tick sliding blast-shutter animation + twin horizontal pressurized steam jets. */
@@ -1829,8 +1864,14 @@ export class LivingWorldSystem {
 
       this.boss.scarTier = computeBossScarTier(b.coreHpSub, b.coreMaxHpSub);
       this.boss.enrageVariant = b.enrageVariant;
+      if (b.windForceFx !== 0) {
+        this.boss.lastWindCueSign = b.windForceFx < 0 ? -1 : 1;
+      } else if (b.windTelegraphTicks === 0 && b.windActiveTicks === 0) {
+        this.boss.lastWindCueSign = 0;
+      }
 
-      // v0.4 Boss visual cues: S3 turret shutter steam vents, S1 charge-lunge exhaust & S6 jet-mode overdrive
+      // v0.4 Boss visual cues: S3 turret shutter steam vents, S1 charge-lunge 48t warning + surge exhaust,
+      // S5 cryo pylon mist aura & S6 jet-mode overdrive
       const bxPx = b.x / FX_SCALE;
       const byPx = b.y / FX_SCALE;
       this.boss.shutteredPartIds.clear();
@@ -1876,25 +1917,74 @@ export class LivingWorldSystem {
         for (const pid of this.boss.shutteredPartIds) this.prevShutteredPartIds.add(pid);
 
         const lungeSpec = spec.lungeExhaust;
-        const lungeActive = Boolean(lungeSpec && b.phaseIndex >= lungeSpec.minPhaseIndex && b.vy > 96);
+        const activePhaseDef = contentBossDef?.phases[b.phaseIndex];
+        const inSimChargeWarn =
+          activePhaseDef?.motion?.kind === 'charge_lunge' && b.motionState.waypointIndex === 1;
+        const lungeActive = Boolean(
+          lungeSpec &&
+            b.phaseIndex >= lungeSpec.minPhaseIndex &&
+            (this.boss.lungeWarningTicks > 0 || inSimChargeWarn || b.vy > 96),
+        );
         this.boss.lungeExhaustActive = lungeActive;
-        if (lungeActive && lungeSpec && tickAdvanced && world.hitStopTicks === 0 && world.tick % 3 === 0) {
-          for (let n = 0; n < lungeSpec.nozzleOffsets.length; n++) {
-            const [ox, oy] = lungeSpec.nozzleOffsets[n]!;
-            const nx = bxPx + ox;
-            const ny = byPx + oy;
-            this.sink.spawnSparks(nx, ny, 3, 1.8, 12, false, lungeSpec.glowColor, lungeSpec.coreColor);
-            this.sink.spawnSmokePuff(
-              nx,
-              ny,
-              this.srand() * 0.25,
-              -0.85,
-              7,
-              0.32,
-              V03_LIVING.smokeMid,
-              20,
-              null,
-            );
+        if (lungeActive && lungeSpec && tickAdvanced && world.hitStopTicks === 0) {
+          if (world.tick % 3 === 0 || world.tick - this.lungeExhaustLastEmitTick >= 3) {
+            this.lungeExhaustLastEmitTick = world.tick;
+            for (let n = 0; n < lungeSpec.nozzleOffsets.length; n++) {
+              const [ox, oy] = lungeSpec.nozzleOffsets[n]!;
+              const nx = bxPx + ox;
+              const ny = byPx + oy;
+              this.sink.spawnSparks(nx, ny, 3, 1.8, 12, false, lungeSpec.glowColor, lungeSpec.coreColor);
+              this.sink.spawnSmokePuff(
+                nx,
+                ny,
+                this.srand() * 0.25,
+                -0.85,
+                7,
+                0.32,
+                V03_LIVING.smokeMid,
+                20,
+                null,
+              );
+            }
+          }
+        } else if (!lungeActive) {
+          this.lungeExhaustLastEmitTick = -999;
+        }
+
+        const cryoAura = spec.cryoAura;
+        if (cryoAura && tickAdvanced && world.hitStopTicks === 0 && world.tick % 6 === 0) {
+          for (let eIdx = 0; eIdx < cryoAura.emitterPartIds.length; eIdx++) {
+            const emitterPartId = cryoAura.emitterPartIds[eIdx]!;
+            if (!this.aliveBossPartUidScratch.has(emitterPartId)) continue;
+            for (let pIdx = 0; pIdx < spec.parts.length; pIdx++) {
+              const pSpec = spec.parts[pIdx]!;
+              if (pSpec.partId !== emitterPartId) continue;
+              const px = bxPx + pSpec.offsetX;
+              const py = byPx + pSpec.offsetY;
+              const sideSign = pSpec.offsetX < 0 ? -1 : 1;
+              this.sink.spawnSmokePuff(
+                px + this.srand() * 3,
+                py + this.srand() * 2,
+                sideSign * 0.35 + this.srand() * 0.15,
+                -0.45 - this.sink.rand() * 0.2,
+                6,
+                0.22,
+                cryoAura.mistColor,
+                18,
+                null,
+              );
+              this.sink.spawnSparks(
+                px,
+                py,
+                1,
+                0.7,
+                14,
+                false,
+                cryoAura.mistColor,
+                cryoAura.windStreakColor,
+              );
+              break;
+            }
           }
         }
 
@@ -1925,6 +2015,8 @@ export class LivingWorldSystem {
       } else {
         this.prevShutteredPartIds.clear();
         this.boss.lungeExhaustActive = false;
+        this.boss.lungeWarningTicks = 0;
+        this.lungeExhaustLastEmitTick = -999;
         this.boss.jetOverdriveTier = 0;
       }
 
@@ -1943,6 +2035,12 @@ export class LivingWorldSystem {
       this.lastLiveBoss.fullDismantled = b.fullDismantled;
       return;
     }
+
+    // Boss no longer active -> clear live lunge/wind cues cleanly.
+    this.boss.lungeExhaustActive = false;
+    this.boss.lungeWarningTicks = 0;
+    this.boss.lastWindCueSign = 0;
+    this.lungeExhaustLastEmitTick = -999;
 
     // Defeated boss → clock the 0–119 tick Boss Wreck Actor strictly from `sectorClearGraceTicks`.
     if (b.defeated && !b.timedOut && world.timeline.sectorClearGraceTicks > 0) {
@@ -2270,6 +2368,14 @@ export class LivingWorldSystem {
       this.boss.shutterOpenT = Math.min(1, 1 - this.boss.shutterAnimRemainingTicks / BOSS_SHUTTER_ANIM_TICKS);
     } else if (this.boss.armorBroken) {
       this.boss.shutterOpenT = 1;
+    }
+
+    // 2b. Decay S1 pre-surge lunge exhaust warning countdown (48t).
+    if (this.boss.lungeWarningTicks > 0) {
+      this.boss.lungeWarningTicks--;
+      if (this.boss.lungeWarningTicks === 0) {
+        this.boss.lungeExhaustActive = false;
+      }
     }
 
     // 3. Age charred ground husks & emit lazy dark smoke (alpha <= 0.40).

@@ -3,12 +3,13 @@
  * Fire Sharker v1.0 — Wave 1 WT1B Render Generalization, Hybrid Core+Sector Atlas,
  * PixiJS v8 5-Step Teardown, `prepareSector`, `L3_AirBoss` Ordering & VRAM Budget Tests.
  */
-import { TexturePool, type BufferImageSource } from 'pixi.js';
+import { TexturePool, type BufferImageSource, type Graphics, type Sprite } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import { BOSSES } from '@content/bosses';
 import { RENDER_H, RENDER_W } from '@content/display';
 import { LIVERY_ORDER } from '@content/liveries';
-import { FX_SCALE } from '@sim/constants';
+import { FX_SCALE, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
+import { pushEvent } from '@sim/state/events';
 import {
   BOSS_S1_VISUAL_SPEC,
   BOSS_S2_VISUAL_SPEC,
@@ -24,13 +25,14 @@ import {
   type BossVisualSpec,
 } from '@render/bossVisuals';
 import { createWorldState, type WorldState } from '@sim/state/world';
-import { allocBossEnemy } from '@sim/state/pools';
+import { allocBossEnemy, allocEnemyBullet } from '@sim/state/pools';
 import type { ResolvedPilotLoadout, SectorId } from '@content/types';
 import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
 import { DEFAULT_RENDER_ACCESSIBILITY } from '@render/filters';
 import { huskKindForEnemyId, shutterBunkerPose } from '@render/livingWorld';
 import { PLAYFIELD_H, RENDER_LAYERS } from '@render/palette';
-import { PixiRenderer, computeCapsuleBeamEndpoints } from '@render/renderer';
+import { PixiRenderer, computeCapsuleBeamEndpoints, resolveBossWindDirection } from '@render/renderer';
+import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
 import { needsSilhouetteSprite } from '@render/sprites/atlas';
 import { bakeSectorPack, registerSectorPackBaker, unregisterSectorPackBaker } from '@render/sprites/proceduralBakery';
 import { S4_OASIS_TRANSITION_PX } from '@render/terrain/sector4Dune';
@@ -516,14 +518,21 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     }
   });
 
-  it('P0-5: S4 Boss twin_orbit separationFx === 0 & WaterFilter disables on dry S4 segments (0, 6, 7, and 5 past bastion transition)', () => {
-    // 1. S4 Twin-Hull Leviathan sim part offsets match rendered catamaran hull sockets to the exact pixel
-    expect(BOSSES.boss_s4_twin_leviathan.motion).toEqual({
-      kind: 'twin_orbit',
-      amplitudeFx: 8_192,
-      periodTicks: 512,
-      separationFx: 0,
-    });
+  it('P0-5: S4 Boss twin_orbit sockets align with rendered catamaran hull & WaterFilter disables on dry S4 segments (0, 6, 7, and 5 past bastion transition)', () => {
+    // 1. S4 Twin-Hull Leviathan uses twin_orbit and its sim part offsets match rendered catamaran hull sockets to the exact pixel
+    expect(BOSSES.boss_s4_twin_leviathan.motion.kind).toBe('twin_orbit');
+    for (const partSpec of BOSS_S4_VISUAL_SPEC.parts) {
+      const defPart = BOSSES.boss_s4_twin_leviathan.parts.find((p) => p.id === partSpec.partId);
+      expect(defPart, partSpec.partId).toBeDefined();
+      expect(defPart!.offsetXFx / FX_SCALE, `${partSpec.partId} offsetX`).toBe(partSpec.offsetX);
+      expect(defPart!.offsetYFx / FX_SCALE, `${partSpec.partId} offsetY`).toBe(partSpec.offsetY);
+    }
+    for (const coreSpec of BOSS_S4_VISUAL_SPEC.cores) {
+      const defCore = BOSSES.boss_s4_twin_leviathan.parts.find((p) => p.id === coreSpec.corePartId);
+      expect(defCore, coreSpec.corePartId).toBeDefined();
+      expect(defCore!.offsetXFx / FX_SCALE, `${coreSpec.corePartId} offsetX`).toBe(coreSpec.offsetX);
+      expect(defCore!.offsetYFx / FX_SCALE, `${coreSpec.corePartId} offsetY`).toBe(coreSpec.offsetY);
+    }
 
     // 2. WaterFilter FBO disable on dry S4 desert segments (0, 6, 7, and 5 once scrollPx >= bastionStartWorldY + transitionPx)
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -733,6 +742,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       renderer.vfx.living.bossWreck.x = 135;
       renderer.vfx.living.bossWreck.y = 88;
       renderer.vfx.living.bossWreck.ageTicks = 96;
+      renderer.vfx.living.bossWreck.splitHulkAlpha = 1;
       renderer.vfx.living.bossWreck.splitGapPx = 12;
 
       priv.airShadowPool.begin();
@@ -893,6 +903,377 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     } finally {
       renderer.dispose();
       TexturePool.removeScreen(fakeExternalRendererUid);
+      getContextSpy.mockRestore();
+    }
+  });
+
+  it('WT2-Rem-Render: wires S3 closed-turret tint, S5 leftward wind telegraph streaks, S4 cooldown tether gate, splitHulkAlpha fade (age 140/155), S6 jet cadence & S4/S6 core light overrides', () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    const makeLoadout = (): ResolvedPilotLoadout => ({
+      ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
+      airframeId: 'chassis_balanced',
+      primaryWeaponId: 'wpn_spread',
+      primaryEvolutionId: null,
+      secondaryWeaponId: 'wpn_beam',
+      secondaryEvolutionId: null,
+      shieldCore: null,
+      wingman: null,
+      ordnance: null,
+      avionics: null,
+      weaponMasteryBps: 0,
+      verticalDpsBonusBps: 0,
+      capacitorRateBonusBps: 0,
+      maxShieldCharges: 2,
+      startingBombs: 3,
+      maxBombs: 6,
+      moveSpeedFx: 560,
+      focusSpeedFx: 280,
+      swapRampTicks: 24,
+      avionicsCooldownTicks: 600,
+      bombBossDamageCapSub: 60_000,
+      empBulletCap: 50,
+      shatterLockoutTicks: 180,
+      flags: 0,
+    });
+    const makeWorld = (sectorId: SectorId): WorldState =>
+      createWorldState({
+        contentHash: 1,
+        runSeed: 4040,
+        mode: 'solo',
+        sectorId,
+        sectorIndex: 0,
+        loadouts: [makeLoadout(), null],
+        startWeaponLevel: 1,
+        initialAutofire: [true, true],
+        initialRerolls: 1,
+      });
+
+    try {
+      renderer.initLightingFilters();
+      renderer.mountRuntimeResources({ initialSectorId: 'sec_3_foundry_rail' });
+      const priv = renderer as unknown as {
+        atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>;
+        vfx: {
+          ingestEvents: (ring: WorldState['events'], world?: Readonly<WorldState>) => void;
+          observeWorld: (world: Readonly<WorldState>) => void;
+          living: {
+            boss: { lastWindCueSign: -1 | 0 | 1 };
+            bossWreck: {
+              active: boolean;
+              bossId: string | null;
+              ageTicks: number;
+              showSplitHulk: boolean;
+              splitHulkAlpha: number;
+              splitGapPx: number;
+              x: number;
+              y: number;
+            };
+          };
+        };
+        bossPool: { sprites: Sprite[]; used: number };
+        airBossPool: { sprites: Sprite[]; used: number };
+        contactShadowPool: { begin(): void; end(): void; sprites: Sprite[]; used: number };
+        airShadowPool: { begin(): void; end(): void; sprites: Sprite[]; used: number };
+        bossDamageGraphics: Graphics;
+        flakGraphics: Graphics;
+        windGraphics: Graphics;
+        drawBoss: (w: Readonly<WorldState>, alpha: number, atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>) => void;
+        drawTerrain: (w: Readonly<WorldState>, alpha: number, atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>) => void;
+        drawThermalFlak: (w: Readonly<WorldState>, alpha: number) => void;
+      };
+
+      // 1. S3 Closed Turret Shutter Tint + armored plate during live turret draw
+      const wS3 = makeWorld('sec_3_foundry_rail');
+      wS3.tick = 10;
+      wS3.boss.active = true;
+      wS3.boss.bossId = 'boss_s3_rail_fortress';
+      wS3.boss.phaseIndex = 1;
+      wS3.boss.x = 135 * FX_SCALE;
+      wS3.boss.y = 88 * FX_SCALE;
+      const closedIdx = allocBossEnemy(wS3);
+      const closedPart = wS3.pools.enemies[closedIdx]!;
+      closedPart.bossPartId = 'boss_s3_rail_fortress_turret_fl';
+      closedPart.hpSub = 100_000;
+      closedPart.maxHpSub = 100_000;
+      closedPart.shutterOpen = false;
+      const openIdx = allocBossEnemy(wS3);
+      const openPart = wS3.pools.enemies[openIdx]!;
+      openPart.bossPartId = 'boss_s3_rail_fortress_turret_fr';
+      openPart.hpSub = 100_000;
+      openPart.maxHpSub = 100_000;
+      openPart.shutterOpen = true;
+
+      const dmgRoundRectSpy = vi.spyOn(priv.bossDamageGraphics, 'roundRect');
+      priv.contactShadowPool.begin();
+      priv.drawBoss(wS3, 1, priv.atlas);
+      priv.contactShadowPool.end();
+
+      const flTex = priv.atlas.get('boss_s3_turret_fl');
+      const frTex = priv.atlas.get('boss_s3_turret_fr');
+      const usedBossSprites = priv.bossPool.sprites.slice(0, priv.bossPool.used);
+      const flSprite = usedBossSprites.find((s) => s.texture === flTex);
+      const frSprite = usedBossSprites.find((s) => s.texture === frTex);
+      expect(flSprite).toBeDefined();
+      expect(frSprite).toBeDefined();
+      expect(flSprite!.tint).toBe(BOSS_S3_VISUAL_SPEC.turretShutterCue!.closedTint);
+      expect(frSprite!.tint).toBe(0xffffff);
+      expect(dmgRoundRectSpy).toHaveBeenCalledTimes(1);
+      dmgRoundRectSpy.mockRestore();
+
+      // 2. S5 Crosswind Telegraph Direction: strictly leftward during windTelegraphTicks > 0
+      //    both from world.boss.windForceFx = -90 AND from boss_wind_cue fallback when windForceFx === 0!
+      renderer.prepareSector('sec_5_frostbound_perimeter', 0);
+      const wS5 = makeWorld('sec_5_frostbound_perimeter');
+      wS5.tick = 15;
+      wS5.boss.active = true;
+      wS5.boss.bossId = 'boss_s5_cryo_carrier';
+      wS5.boss.windTelegraphTicks = 48;
+      wS5.boss.windActiveTicks = 0;
+      wS5.boss.windForceFx = -90;
+
+      expect(resolveBossWindDirection(wS5.boss, 0)).toBe(-1);
+      const recordWindVectors = (): Array<{ dx: number }> => {
+        const vecs: Array<{ dx: number }> = [];
+        let lastX = 0;
+        const moveSpy = vi.spyOn(priv.windGraphics, 'moveTo').mockImplementation((x: number, _y: number) => {
+          lastX = x;
+          return priv.windGraphics;
+        });
+        const lineSpy = vi.spyOn(priv.windGraphics, 'lineTo').mockImplementation((x: number, _y: number) => {
+          vecs.push({ dx: x - lastX });
+          return priv.windGraphics;
+        });
+        try {
+          priv.drawTerrain(wS5, 1, priv.atlas);
+        } finally {
+          moveSpy.mockRestore();
+          lineSpy.mockRestore();
+        }
+        return vecs;
+      };
+
+      const directLeftVecs = recordWindVectors();
+      expect(directLeftVecs).toHaveLength(5); // telegraph streak count
+      for (const v of directLeftVecs) expect(v.dx).toBeLessThan(0); // strictly LEFTWARD!
+
+      // Fallback case: windForceFx === 0 during telegraph, signed direction preserved from boss_wind_cue
+      wS5.boss.windForceFx = 0;
+      const windEv = pushEvent(wS5.events, 'boss_wind_cue', wS5.tick, 0)!;
+      windEv.kind = 'wind_left';
+      windEv.value = -90;
+      priv.vfx.ingestEvents(wS5.events, wS5);
+      priv.vfx.observeWorld(wS5);
+      expect(resolveBossWindDirection(wS5.boss, priv.vfx.living.boss.lastWindCueSign)).toBe(-1);
+      const fallbackLeftVecs = recordWindVectors();
+      expect(fallbackLeftVecs).toHaveLength(5);
+      for (const v of fallbackLeftVecs) expect(v.dx).toBeLessThan(0);
+
+      // 3. S4 Tether Glow Gate: strictly dark during safe cooldown, dimmer during telegraph, bright when active!
+      renderer.prepareSector('sec_4_scorched_dune', 0);
+      const wS4 = makeWorld('sec_4_scorched_dune');
+      wS4.tick = 20;
+      wS4.boss.active = true;
+      wS4.boss.bossId = 'boss_s4_twin_leviathan';
+      wS4.boss.x = 135 * FX_SCALE;
+      wS4.boss.y = 90 * FX_SCALE;
+      const cLIdx = allocBossEnemy(wS4);
+      const cL = wS4.pools.enemies[cLIdx]!;
+      cL.bossPartId = 'boss_s4_twin_leviathan_core_l';
+      cL.x = 101 * FX_SCALE;
+      cL.y = 90 * FX_SCALE;
+      cL.hpSub = 200_000;
+      cL.maxHpSub = 200_000;
+      const cRIdx = allocBossEnemy(wS4);
+      const cR = wS4.pools.enemies[cRIdx]!;
+      cR.bossPartId = 'boss_s4_twin_leviathan_core_r';
+      cR.x = 169 * FX_SCALE;
+      cR.y = 90 * FX_SCALE;
+      cR.hpSub = 200_000;
+      cR.maxHpSub = 200_000;
+      wS4.boss.coreUids = [cL.uid, cR.uid];
+
+      const captureFlakStrokes = (): Array<{ width: number; alpha: number }> => {
+        const strokes: Array<{ width: number; alpha: number }> = [];
+        const strokeSpy = vi.spyOn(priv.flakGraphics, 'stroke').mockImplementation((style: unknown) => {
+          const st = style as { width?: number; alpha?: number };
+          strokes.push({ width: st.width ?? 0, alpha: st.alpha ?? 0 });
+          return priv.flakGraphics;
+        });
+        try {
+          priv.drawThermalFlak(wS4, 1);
+        } finally {
+          strokeSpy.mockRestore();
+        }
+        return strokes;
+      };
+
+      // Cooldown (no active dual-source tether bullet): ZERO tether strokes!
+      expect(captureFlakStrokes()).toHaveLength(0);
+
+      // Active telegraph tether bullet -> dimmer, narrower warning glow
+      const tIdx = allocEnemyBullet(wS4);
+      const tBullet = wS4.pools.enemyBullets[tIdx]!;
+      tBullet.active = true;
+      tBullet.isBeam = true;
+      tBullet.sourceEnemyUid = cL.uid;
+      tBullet.secondarySourceEnemyUid = cR.uid;
+      tBullet.telegraphTicks = 24;
+      const teleStrokes = captureFlakStrokes();
+      expect(teleStrokes).toHaveLength(2);
+
+      // Active lethal tether bullet -> brighter, wider active glow
+      tBullet.telegraphTicks = 0;
+      const activeStrokes = captureFlakStrokes();
+      expect(activeStrokes).toHaveLength(2);
+      expect(activeStrokes[0]!.alpha).toBeGreaterThan(teleStrokes[0]!.alpha);
+      expect(activeStrokes[0]!.width).toBeGreaterThan(teleStrokes[0]!.width);
+
+      // 4. splitHulkAlpha applied to BOTH split-hulk wreck halves & their shadows (age 140 -> 0.5, age 155 -> 0)
+      renderer.prepareSector('sec_1_emerald_foothills', 0);
+      const wWreck = makeWorld('sec_1_emerald_foothills');
+      wWreck.tick = 1;
+      wWreck.boss.active = true;
+      wWreck.boss.bossId = 'boss_s1_colossus';
+      wWreck.boss.x = 135 * FX_SCALE;
+      wWreck.boss.y = 90 * FX_SCALE;
+      priv.vfx.observeWorld(wWreck);
+      wWreck.boss.active = false;
+      wWreck.boss.defeated = true;
+
+      // Age 125 -> splitHulkAlpha === 1.0 (capture full shadow alpha baseline)
+      wWreck.tick = 2;
+      wWreck.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 125;
+      priv.vfx.observeWorld(wWreck);
+      expect(priv.vfx.living.bossWreck.splitHulkAlpha).toBe(1);
+      priv.contactShadowPool.begin();
+      priv.drawBoss(wWreck, 1, priv.atlas);
+      priv.contactShadowPool.end();
+      const fullShadowAlpha = priv.contactShadowPool.sprites[0]!.alpha;
+      expect(fullShadowAlpha).toBeGreaterThan(0.2);
+
+      // Age 140 -> splitHulkAlpha === 0.5 (both halves & both shadows smoothly halved!)
+      wWreck.tick = 3;
+      wWreck.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 140;
+      priv.vfx.observeWorld(wWreck);
+      expect(priv.vfx.living.bossWreck.splitHulkAlpha).toBeCloseTo(0.5, 5);
+      priv.contactShadowPool.begin();
+      priv.drawBoss(wWreck, 1, priv.atlas);
+      priv.contactShadowPool.end();
+      expect(priv.bossPool.used).toBe(2);
+      expect(priv.bossPool.sprites[0]!.alpha).toBeCloseTo(0.5, 5);
+      expect(priv.bossPool.sprites[1]!.alpha).toBeCloseTo(0.5, 5);
+      expect(priv.contactShadowPool.used).toBe(2);
+      expect(priv.contactShadowPool.sprites[0]!.alpha).toBeCloseTo(fullShadowAlpha * 0.5, 5);
+      expect(priv.contactShadowPool.sprites[1]!.alpha).toBeCloseTo(fullShadowAlpha * 0.5, 5);
+
+      // Age 155 -> splitHulkAlpha === 0 (0 visible wreck sprites or shadows!)
+      wWreck.tick = 4;
+      wWreck.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 155;
+      priv.vfx.observeWorld(wWreck);
+      expect(priv.vfx.living.bossWreck.splitHulkAlpha).toBe(0);
+      priv.contactShadowPool.begin();
+      priv.drawBoss(wWreck, 1, priv.atlas);
+      priv.contactShadowPool.end();
+      expect(priv.bossPool.used).toBe(0);
+      expect(priv.contactShadowPool.used).toBe(0);
+
+      // 5. S6 jetOverdrive faster thruster animation cadence in drawBoss (Ph1 shift=1 vs Ph2 shift=0)
+      renderer.prepareSector('sec_6_sky_citadel', 0);
+      const wS6 = makeWorld('sec_6_sky_citadel');
+      wS6.boss.active = true;
+      wS6.boss.bossId = 'boss_s6_otakebi';
+      wS6.boss.x = 135 * FX_SCALE;
+      wS6.boss.y = 84 * FX_SCALE;
+
+      wS6.boss.phaseIndex = 0;
+      wS6.tick = 0;
+      priv.airShadowPool.begin();
+      priv.drawBoss(wS6, 1, priv.atlas);
+      priv.airShadowPool.end();
+      const ph1Tick0Tex = priv.airBossPool.sprites[0]!.texture;
+      wS6.tick = 1;
+      priv.airShadowPool.begin();
+      priv.drawBoss(wS6, 1, priv.atlas);
+      priv.airShadowPool.end();
+      expect(priv.airBossPool.sprites[0]!.texture).toBe(ph1Tick0Tex); // shift=1 holds frame on odd tick
+
+      wS6.boss.phaseIndex = 1; // Jet-Mode -> shift=0 advances frame EVERY tick!
+      wS6.tick = 0;
+      priv.airShadowPool.begin();
+      priv.drawBoss(wS6, 1, priv.atlas);
+      priv.airShadowPool.end();
+      const ph2Tick0Tex = priv.airBossPool.sprites[0]!.texture;
+      wS6.tick = 1;
+      priv.airShadowPool.begin();
+      priv.drawBoss(wS6, 1, priv.atlas);
+      priv.airShadowPool.end();
+      expect(priv.airBossPool.sprites[0]!.texture).not.toBe(ph2Tick0Tex);
+
+      // 6. S4 survivor enragePalette & S6 Phase 2/3 jetOverdrive core light overrides in packDynamicLights
+      const lightBuf = new SharedLightBuffer();
+      wS4.boss.enrageVariant = 1; // Right survivor enraged
+      const s4Count = packDynamicLights(lightBuf, {
+        world: wS4,
+        explosions: [],
+        scrollPx: 0,
+        vfxTick: 6,
+        bossShutterOpenT: 1,
+        bossCores: [
+          { corePartId: 'boss_s4_twin_leviathan_core_l', armorGroup: 0, armorBroken: true, shutterOpenT: 1, shutterAnimRemainingTicks: 0, uid: cL.uid, alive: false },
+          { corePartId: 'boss_s4_twin_leviathan_core_r', armorGroup: 1, armorBroken: true, shutterOpenT: 1, shutterAnimRemainingTicks: 0, uid: cR.uid, alive: true },
+        ],
+        alpha: 1,
+        shakeXPx: 0,
+        shakeYPx: 0,
+        maxLights: MAX_DYNAMIC_LIGHTS,
+        reducedFlash: false,
+      });
+      expect(s4Count).toBe(1);
+      expect([lightBuf.colorInt[0], lightBuf.colorInt[1], lightBuf.colorInt[2]]).toEqual(
+        BOSS_S4_VISUAL_SPEC.enragePalette!.rightSurvivorRgb.map((v) => expect.closeTo(v, 4)),
+      );
+      expect(lightBuf.colorInt[3]).toBeGreaterThan(BOSS_S4_VISUAL_SPEC.cores[1]!.coreLightIntensity * 1.1);
+
+      wS6.boss.phaseIndex = 1; // S6 Phase 2 mid-shift
+      wS6.boss.totalHardpoints = 4;
+      wS6.boss.destroyedHardpoints = 4;
+      const s6Ph2Count = packDynamicLights(lightBuf, {
+        world: wS6,
+        explosions: [],
+        scrollPx: 0,
+        vfxTick: 6,
+        bossShutterOpenT: 1,
+        alpha: 1,
+        shakeXPx: 0,
+        shakeYPx: 0,
+        maxLights: MAX_DYNAMIC_LIGHTS,
+        reducedFlash: false,
+      });
+      expect(s6Ph2Count).toBe(1);
+      const ph2Intensity = lightBuf.colorInt[3]!;
+      expect(ph2Intensity).toBeGreaterThan(BOSS_S6_VISUAL_SPEC.cores[0]!.coreLightIntensity);
+
+      wS6.boss.phaseIndex = 2; // S6 Phase 3 full jetOverdrive
+      const s6Ph3Count = packDynamicLights(lightBuf, {
+        world: wS6,
+        explosions: [],
+        scrollPx: 0,
+        vfxTick: 6,
+        bossShutterOpenT: 1,
+        alpha: 1,
+        shakeXPx: 0,
+        shakeYPx: 0,
+        maxLights: MAX_DYNAMIC_LIGHTS,
+        reducedFlash: false,
+      });
+      expect(s6Ph3Count).toBe(1);
+      expect([lightBuf.colorInt[0], lightBuf.colorInt[1], lightBuf.colorInt[2]]).toEqual(
+        BOSS_S6_VISUAL_SPEC.jetOverdrive!.overdriveLightRgb.map((v) => expect.closeTo(v, 4)),
+      );
+      expect(lightBuf.colorInt[3]).toBeGreaterThan(ph2Intensity);
+    } finally {
+      renderer.dispose();
       getContextSpy.mockRestore();
     }
   });
