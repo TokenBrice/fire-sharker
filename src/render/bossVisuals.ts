@@ -13,6 +13,7 @@
  */
 import type { AltitudeLayer } from '@content/types';
 import type { BiomeSectorId } from './biomes';
+import { FX, V03_LIVING, V04_PRESENTATION } from './palette';
 import type { SpriteId } from './sprites/proceduralBakery';
 
 export interface BossAnimatedLayerSpec {
@@ -119,6 +120,48 @@ export interface BossTrackRutSpec {
   readonly maxLengthPx: number;
 }
 
+/** v0.4 S1 Phase 3 charge-lunge rear exhaust flare styling. */
+export interface BossLungeExhaustSpec {
+  readonly minPhaseIndex: number;
+  readonly nozzleOffsets: readonly (readonly [number, number])[];
+  readonly glowColor: number;
+  readonly coreColor: number;
+}
+
+/** v0.4 S3 Phase 2+ alternating Left/Right turret blast-shutter visual cue metadata. */
+export interface BossTurretShutterCueSpec {
+  readonly minPhaseIndex: number;
+  /** Desaturated armor-plate tint applied while a turret's blast shutter is closed. */
+  readonly closedTint: number;
+  /** Pressurized steam-vent color emitted on shutter close/open transitions. */
+  readonly ventColor: number;
+  readonly steamJetLengthPx: number;
+}
+
+/** v0.4 S4 Twin-Hull survivor enrage lighting & aura overrides (`enrageVariant: 1 | 2`). */
+export interface BossEnragePaletteSpec {
+  readonly leftSurvivorRgb: readonly [number, number, number];
+  readonly rightSurvivorRgb: readonly [number, number, number];
+  readonly auraColor: number;
+}
+
+/** v0.4 S5 Cryo-Carrier arena debuff pylon & frost crosswind cue metadata. */
+export interface BossCryoAuraSpec {
+  readonly emitterPartIds: readonly string[];
+  readonly mistColor: number;
+  readonly windStreakColor: number;
+}
+
+/** v0.4 S6 Otakebi Phase 2 Wing-Break Jet-Mode & Phase 3 Core Overdrive metadata. */
+export interface BossJetOverdriveSpec {
+  readonly jetPhaseIndex: number;
+  readonly overdrivePhaseIndex: number;
+  readonly thrusterTickShift: number;
+  readonly overdriveLightRgb: readonly [number, number, number];
+  readonly overdriveLightIntensity: number;
+  readonly afterburnerOffsets: readonly (readonly [number, number])[];
+}
+
 export interface BossVisualSpec {
   readonly bossId: string;
   readonly sectorId: BiomeSectorId;
@@ -127,7 +170,7 @@ export interface BossVisualSpec {
   readonly hullSpriteId: SpriteId;
   readonly hullOffsetX: number;
   readonly hullOffsetY: number;
-  /** Split blackened hulk sprite revealed during ticks `82..119` of the defeat sequence. */
+  /** Split blackened hulk sprite revealed during ticks `82..154` of the defeat sequence (fading across `125..155`). */
   readonly splitHulkSpriteId: SpriteId;
   /** Animated layers under/over the hull (split L/R treads, wakes, rotors). */
   readonly animatedLayers: readonly BossAnimatedLayerSpec[];
@@ -145,6 +188,16 @@ export interface BossVisualSpec {
   readonly arcSocketOffsets: readonly (readonly [number, number])[];
   /** 14-point port→starboard multi-stage chain-detonation coordinates (ticks `12..64`). */
   readonly chainBlastPoints: readonly (readonly [number, number])[];
+  /** Optional v0.4 S1 charge-lunge rear exhaust cue metadata. */
+  readonly lungeExhaust?: BossLungeExhaustSpec;
+  /** Optional v0.4 S3 alternating turret blast-shutter cue metadata. */
+  readonly turretShutterCue?: BossTurretShutterCueSpec;
+  /** Optional v0.4 S4 twin-hull survivor enrage lighting metadata. */
+  readonly enragePalette?: BossEnragePaletteSpec;
+  /** Optional v0.4 S5 cryo-pylon emitter & crosswind cue metadata. */
+  readonly cryoAura?: BossCryoAuraSpec;
+  /** Optional v0.4 S6 wing-break jet-mode & core overdrive styling metadata. */
+  readonly jetOverdrive?: BossJetOverdriveSpec;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -307,6 +360,15 @@ export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = {
     [23, -16],
   ],
   chainBlastPoints: BOSS_S1_CHAIN_BLAST_POINTS,
+  lungeExhaust: {
+    minPhaseIndex: 2,
+    nozzleOffsets: [
+      [-26, -34],
+      [26, -34],
+    ],
+    glowColor: FX.fireOrange,
+    coreColor: FX.fireYellow,
+  },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -631,6 +693,12 @@ export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
     [28, -20],
   ],
   chainBlastPoints: BOSS_S3_CHAIN_BLAST_POINTS,
+  turretShutterCue: {
+    minPhaseIndex: 1,
+    closedTint: 0x6f757c,
+    ventColor: V03_LIVING.steamMid,
+    steamJetLengthPx: 18,
+  },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -808,6 +876,11 @@ export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = {
     [34, 0],
   ],
   chainBlastPoints: BOSS_S4_CHAIN_BLAST_POINTS,
+  enragePalette: {
+    leftSurvivorRgb: [1.0, 0.52, 0.16],
+    rightSurvivorRgb: [1.0, 0.78, 0.24],
+    auraColor: V04_PRESENTATION.phaseAmber,
+  },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -983,6 +1056,11 @@ export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = {
     [18, -22],
   ],
   chainBlastPoints: BOSS_S5_CHAIN_BLAST_POINTS,
+  cryoAura: {
+    emitterPartIds: ['boss_s5_cryo_carrier_pylon_l', 'boss_s5_cryo_carrier_pylon_r'],
+    mistColor: V04_PRESENTATION.cryoRing,
+    windStreakColor: V04_PRESENTATION.windStreak,
+  },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1163,6 +1241,17 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
     [26, 6],
   ],
   chainBlastPoints: BOSS_S6_CHAIN_BLAST_POINTS,
+  jetOverdrive: {
+    jetPhaseIndex: 1,
+    overdrivePhaseIndex: 2,
+    thrusterTickShift: 0,
+    overdriveLightRgb: [0.46, 0.94, 1.0],
+    overdriveLightIntensity: 0.62,
+    afterburnerOffsets: [
+      [-24, -56],
+      [24, -56],
+    ],
+  },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1216,4 +1305,63 @@ export function getBossVisualSpecForSector(sectorId: BiomeSectorId | (string & {
 /** List all registered boss visual IDs. */
 export function getRegisteredBossVisualIds(): readonly string[] {
   return [...BOSS_VISUAL_REGISTRY.keys()];
+}
+
+export type BossPartRenderVisualState = 'dormant' | 'wrecked' | 'shuttered' | 'live';
+
+/** Resolve a boss hardpoint's visual state & tint (handles staged dormancy & S3 turret shutters). */
+export function resolveBossPartVisualState(
+  spec: BossVisualSpec,
+  partId: string,
+  phaseIndex: number,
+  alive: boolean,
+  shutterOpen = true,
+): { readonly state: BossPartRenderVisualState; readonly tint: number } {
+  const part = spec.parts.find((p) => p.partId === partId);
+  const activationPhase = part?.activeFromPhase ?? 0;
+  if (!alive) {
+    return activationPhase > phaseIndex
+      ? { state: 'dormant', tint: 0xffffff }
+      : { state: 'wrecked', tint: 0xffffff };
+  }
+  if (!shutterOpen && spec.turretShutterCue && phaseIndex >= spec.turretShutterCue.minPhaseIndex) {
+    return { state: 'shuttered', tint: spec.turretShutterCue.closedTint };
+  }
+  return { state: 'live', tint: 0xffffff };
+}
+
+/** Resolve phase/enrage-aware dynamic reactor core light color & intensity (S4 enrage & S6 overdrive). */
+export function resolveBossCoreLightOverride(
+  spec: BossVisualSpec,
+  coreIndex: number,
+  phaseIndex: number,
+  enrageVariant = 0,
+): { readonly rgb: readonly [number, number, number]; readonly intensity: number } {
+  const core = spec.cores[coreIndex] ?? spec.cores[0];
+  if (!core) return { rgb: [1, 1, 1], intensity: 0 };
+  if (spec.jetOverdrive && phaseIndex >= spec.jetOverdrive.overdrivePhaseIndex) {
+    return {
+      rgb: spec.jetOverdrive.overdriveLightRgb,
+      intensity: spec.jetOverdrive.overdriveLightIntensity,
+    };
+  }
+  if (spec.enragePalette && enrageVariant > 0) {
+    return {
+      rgb: enrageVariant === 1 ? spec.enragePalette.rightSurvivorRgb : spec.enragePalette.leftSurvivorRgb,
+      intensity: Math.min(0.65, core.coreLightIntensity * 1.35),
+    };
+  }
+  return { rgb: core.coreLightRgb, intensity: core.coreLightIntensity };
+}
+
+/** Resolve thruster/animated layer cadence shift for S6 Wing-Break Jet-Mode / Core Overdrive. */
+export function resolveBossThrusterTickShift(
+  spec: BossVisualSpec,
+  defaultTickShift: number,
+  phaseIndex: number,
+): number {
+  if (spec.jetOverdrive && phaseIndex >= spec.jetOverdrive.jetPhaseIndex) {
+    return spec.jetOverdrive.thrusterTickShift;
+  }
+  return defaultTickShift;
 }

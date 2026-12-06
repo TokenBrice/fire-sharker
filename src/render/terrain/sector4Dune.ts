@@ -1,15 +1,19 @@
 /**
- * Fire Sharker v1.0 — Sector 4 "Scorched Dune Bastion" Terrain Field (`Sector4DuneField`, `sun_canyon`).
+ * Fire Sharker v0.4 — Sector 4 "Scorched Dune Bastion" Terrain Field (`Sector4DuneField`, `sun_canyon`).
  *
  * Pure headless spatial & surface-classification engine (ZERO PixiJS, ZERO DOM).
  * Implements `BiomeTerrainField` with:
- *  - Wind-rippled sandstone dunes (`'sand'`) + carved sandstone mesas & canyon bastion fortifications (`'concrete'`)
+ *  - Wind-rippled sandstone dunes (`'sand'`) + twin compacted desert supply convoy roads aligned to
+ *    `x ≈ 68` and `x ≈ 202` (`'road'`, tire ruts & mile markers under `enemy_desert_convoy`)
+ *  - Multi-tiered stepped sandstone mesas with cast SE shadows, sandbag trench networks & tank traps
  *  - Central `'water'` oasis river corridor strictly inside `x ∈ [114, 156] px` on oasis segments `1..4`
  *    (`waterCorridorBounds2x() = { minX2x: 228, maxX2x: 312 }`), returning `null` on dry bastion
  *    segments `0, 5, 6, 7`.
  *  - Guaranteed dry land flanks `x ∈ [28, 98]` and `x ∈ [172, 242]` (NEVER `'water'` across all segments).
- *  - Elastic-seam-safe `48 px` entry/exit transitions so zero visible pixels pop on segment advance.
- *  - Destructible sandstone/steel `'road'` bridges spanning the central oasis river on segments `1..4`.
+ *  - Upgraded Seg 5–7 central bastion (`x ∈ [80, 190]`, `'concrete'`): blast-scarred fortress airstrip
+ *    with runway chevrons, aircraft revetments, fuel manifolds & encroaching sand drifts.
+ *  - Elastic-seam-safe `48 px` entry/exit transitions & `0.3 px` bridge sliver continuity.
+ *  - Emits real date `'island_palm'` stamps along oasis banks AND sandstone `'desert_ruin'` pillars/boulders.
  *  - `hasDecorativeTrain: false`.
  */
 import { RENDER_SCALE } from '@content/display';
@@ -56,6 +60,10 @@ export const S4_OASIS_START_SEG = 1;
 export const S4_OASIS_END_SEG = 4;
 export const S4_BASTION_START_SEG = 5;
 export const S4_OASIS_TRANSITION_PX = 48;
+
+/** Twin compacted desert supply convoy roads aligned under `enemy_desert_convoy` lanes. */
+export const S4_CONVOY_ROAD_CENTERS: readonly [68, 202] = [68, 202];
+export const S4_CONVOY_ROAD_HALF_W = 8.5;
 
 const S4_OASIS_CORRIDOR_2X: WaterCorridorBounds2x = {
   minX2x: S4_OASIS_MIN_X * RENDER_SCALE, // 228
@@ -259,9 +267,16 @@ export class Sector4DuneField implements BiomeTerrainField {
       }
     }
 
-    // 3. Dry sandstone bastion deck fortifications on segments 5..7
+    // 3. Dry sandstone bastion airstrip fortifications on segments 5..7
     if (this.bastionBlendAt(worldY) >= 0.6 && x >= 80 && x <= 190) {
       return 'concrete';
+    }
+
+    // 4. Twin compacted desert supply convoy roads at x ≈ 68 and x ≈ 202 (solid!)
+    for (let i = 0; i < S4_CONVOY_ROAD_CENTERS.length; i++) {
+      if (Math.abs(x - S4_CONVOY_ROAD_CENTERS[i]!) <= S4_CONVOY_ROAD_HALF_W) {
+        return 'road';
+      }
     }
 
     return 'sand';
@@ -304,8 +319,8 @@ export class Sector4DuneField implements BiomeTerrainField {
   ): number {
     out.length = 0;
     const worldY = screenYToWorldY(screenY, scrollPx);
-    const minY = worldY - radiusPx - 12;
-    const maxY = worldY + radiusPx + 12;
+    const minY = worldY - radiusPx - 14;
+    const maxY = worldY + radiusPx + 14;
     const tmp: TerrainStamp[] = [];
     this.queryCanopiesInWorldYRange(minY, maxY, tmp);
     for (let i = 0; i < tmp.length; i++) {
@@ -320,20 +335,36 @@ export class Sector4DuneField implements BiomeTerrainField {
 
   queryCanopiesInWorldYRange(minWorldY: number, maxWorldY: number, out: TerrainStamp[]): number {
     out.length = 0;
-    if (this.oasisStartWorldY === null) return 0;
-    const spacing = 96;
-    const firstIdx = Math.max(0, Math.floor((minWorldY - 12) / spacing));
-    const lastIdx = Math.floor((maxWorldY + 12) / spacing);
-    for (let idx = firstIdx; idx <= lastIdx; idx++) {
-      const wy = idx * spacing + 42;
-      if (wy + 12 < minWorldY || wy - 12 > maxWorldY) continue;
-      if (this.oasisBlendAt(wy) < 0.85) continue;
-      // Place oasis palm tufts strictly along the narrow bank margins [104..110] and [160..166]
-      const side = (idx & 1) === 0 ? -1 : 1;
-      const x = side < 0 ? 105 + Math.round(ihash(idx, 11) * 4) : 161 + Math.round(ihash(idx, 17) * 4);
-      const variant: 0 | 1 = (idx & 2) === 0 ? 0 : 1;
-      out.push({ id: idx + 1, worldY: wy, x, radius: 8, variant, kind: 'island_palm' });
+
+    // 1. Date `'island_palm'` stamps strictly along the narrow oasis bank margins [104..110] and [160..166]
+    if (this.oasisStartWorldY !== null) {
+      const palmSpacing = 96;
+      const firstIdx = Math.max(0, Math.floor((minWorldY - 12) / palmSpacing));
+      const lastIdx = Math.floor((maxWorldY + 12) / palmSpacing);
+      for (let idx = firstIdx; idx <= lastIdx; idx++) {
+        const wy = idx * palmSpacing + 42;
+        if (wy + 12 < minWorldY || wy - 12 > maxWorldY) continue;
+        if (this.oasisBlendAt(wy) < 0.85) continue;
+        const side = (idx & 1) === 0 ? -1 : 1;
+        const x = side < 0 ? 105 + Math.round(ihash(idx, 11) * 4) : 161 + Math.round(ihash(idx, 17) * 4);
+        const variant: 0 | 1 = (idx & 2) === 0 ? 0 : 1;
+        out.push({ id: idx + 1, worldY: wy, x, radius: 8, variant, kind: 'island_palm' });
+      }
     }
+
+    // 2. Sandstone `'desert_ruin'` pillars & boulders flanking the outer canyon mesa shoulders (clear of convoy roads!)
+    const ruinSpacing = 124;
+    const firstRuin = Math.max(0, Math.floor((minWorldY - 14) / ruinSpacing));
+    const lastRuin = Math.floor((maxWorldY + 14) / ruinSpacing);
+    for (let idx = firstRuin; idx <= lastRuin; idx++) {
+      const wy = idx * ruinSpacing + 68;
+      if (wy + 14 < minWorldY || wy - 14 > maxWorldY) continue;
+      const side = (idx & 1) === 0 ? -1 : 1;
+      const x = side < 0 ? 28 + Math.round(ihash(idx, 41) * 10) : 232 + Math.round(ihash(idx, 47) * 10);
+      const variant: 0 | 1 = (idx & 2) === 0 ? 0 : 1;
+      out.push({ id: 50_000 + idx + 1, worldY: wy, x, radius: 10, variant, kind: 'desert_ruin' });
+    }
+
     return out.length;
   }
 
@@ -381,9 +412,19 @@ export class Sector4DuneField implements BiomeTerrainField {
         }
       }
 
-      // Outer carved sandstone mesa contours on far west (< 24) & far east (> 246)
-      const westMesaEdge = 17 + Math.sin(wy * 0.011) * 4.5 + (vnoise(wy * 0.06, 2.3) - 0.5) * 3.0;
-      const eastMesaEdge = 253 - Math.cos(wy * 0.0095) * 4.5 - (vnoise(wy * 0.06, 11.7) - 0.5) * 3.0;
+      // Multi-tiered stepped outer sandstone mesas (lower talus terrace + upper flat caprock)
+      const westLowerMesa = 22 + Math.sin(wy * 0.011) * 4.5 + (vnoise(wy * 0.06, 2.3) - 0.5) * 3.0;
+      const westUpperMesa = westLowerMesa - 8.5;
+      const eastLowerMesa = 248 - Math.cos(wy * 0.0095) * 4.5 - (vnoise(wy * 0.06, 11.7) - 0.5) * 3.0;
+      const eastUpperMesa = eastLowerMesa + 8.5;
+
+      // Periodic tactical desert trenches & tank traps along flank belts
+      const trenchMod = ((wy % 112) + 112) % 112;
+      const inTrenchBand = trenchMod >= 36 && trenchMod <= 54;
+      const mileMod = ((wy % 72) + 72) % 72;
+      const inMileMarker = mileMod >= 34 && mileMod <= 38;
+      const airstripDash = (((Math.floor(wy) % 24) + 24) % 24) < 12;
+      const chevronPeriod = ((wy % 120) + 120) % 120;
 
       for (let px = 0; px < width; px++) {
         const idx = rowOffset + px * 4;
@@ -404,8 +445,10 @@ export class Sector4DuneField implements BiomeTerrainField {
             }
             continue;
           }
-          // Stepped sandstone bank & oasis verge
-          const t = lx <= wLeft ? (lx - bankLeft) / Math.max(0.5, wLeft - bankLeft) : (bankRight - lx) / Math.max(0.5, bankRight - wRight);
+          const t =
+            lx <= wLeft
+              ? (lx - bankLeft) / Math.max(0.5, wLeft - bankLeft)
+              : (bankRight - lx) / Math.max(0.5, bankRight - wRight);
           const strata = (vnoise(lx * 0.25, wy * 0.2) - 0.5) * 0.25;
           const hex =
             t < 0.35
@@ -423,47 +466,169 @@ export class Sector4DuneField implements BiomeTerrainField {
           continue;
         }
 
-        // 2. Dry canyon bastion fortifications (segments 5..7, central spine x ∈ [80..190])
+        // 2. Upgraded Seg 5–7 Bastion (`[80..190]`): Blast-Scarred Fortress Airstrip
         if (bastion >= 0.55 && lx >= 80 && lx <= 190) {
-          const slab = 72;
-          const sx = (((px % slab) + slab) % slab);
-          const sy = (((worldRow2x % slab) + slab) % slab);
-          const isOuterWall = lx < 84 || lx > 186;
-          if (isOuterWall) {
+          const absC = Math.abs(lx - 135);
+          // Encroaching windblown sand drifts over outer runway shoulders
+          const sandEncroach = vnoise(lx * 0.09, wy * 0.07) * 9.5;
+          const distFromEdge = Math.min(lx - 80, 190 - lx);
+          if (distFromEdge < sandEncroach - 2.2 && bayerAt(px, worldRow2x) < 0.72) {
+            const sandHex = pickRamp4(0.55 + (vnoise(lx * 0.14, wy * 0.14) - 0.5) * 0.3, px, worldRow2x, pal.baseDark, pal.baseMid, pal.baseLight, pal.baseHi);
+            writePx(out, idx, sandHex, 255, premultiply);
+            continue;
+          }
+
+          // Outer crenelated aircraft revetment parapet walls (`[80..85]` & `[185..190]`)
+          if (lx < 85 || lx > 185) {
             const isCrenel = (Math.floor(wy / 14) & 1) === 0;
             writePx(out, idx, isCrenel ? pal.structHi : pal.structDark, 255, premultiply);
             continue;
           }
+
+          // Flanking concrete revetment bays & fuel-manifold piping (`[85..100]` & `[170..185]`)
+          if (absC >= 35) {
+            const bayMod = ((wy % 48) + 48) % 48;
+            const isBayDivider = bayMod < 3.5;
+            const isFuelPipe = Math.abs(absC - 42) < 1.2;
+            if (isBayDivider) {
+              writePx(out, idx, bayMod < 1.5 ? pal.structHi : pal.structDark, 255, premultiply);
+            } else if (isFuelPipe) {
+              writePx(out, idx, (Math.floor(wy / 8) & 1) === 0 ? pal.accentRust : pal.structMid, 255, premultiply);
+            } else {
+              const grain = (ihash(px >> 1, worldRow2x >> 1) - 0.5) * 0.2;
+              writePx(out, idx, pickRamp4(0.42 + grain, px, worldRow2x, pal.structDark, pal.structMid, pal.structDeck, pal.structHi), 255, premultiply);
+            }
+            continue;
+          }
+
+          // Runway threshold chevrons & centerline markings
+          if (absC < 1.3 && airstripDash) {
+            writePx(out, idx, pal.roadMark, 255, premultiply);
+            continue;
+          }
+          if (absC >= 29.5 && absC <= 31.2) {
+            writePx(out, idx, pal.roadMark, 255, premultiply);
+            continue;
+          }
+          // Bold V-shaped runway landing chevrons every 120 px
+          if (chevronPeriod >= 16 && chevronPeriod <= 36 && absC <= 22) {
+            const chevDist = Math.abs(chevronPeriod - 16 - absC * 0.85);
+            if (chevDist < 2.2) {
+              writePx(out, idx, pal.roadMark, 255, premultiply);
+              continue;
+            }
+          }
+
+          // Blast-scarred tarmac expansion slabs & scorch patches
+          const slab = 64;
+          const sx = ((px % slab) + slab) % slab;
+          const sy = ((worldRow2x % slab) + slab) % slab;
           if (sx <= 1 || sy <= 1) {
+            writePx(out, idx, pal.roadDark, 255, premultiply);
+            continue;
+          }
+          const blastNoise = vnoise(lx * 0.08 + 5.1, wy * 0.08 + 2.7);
+          const isScorch = blastNoise > 0.76 && Math.hypot((lx - 135) * 0.04, Math.sin(wy * 0.04)) > 0.35;
+          const grain = (ihash(px >> 1, worldRow2x >> 1) - 0.5) * 0.18;
+          const hex = isScorch
+            ? pal.roadDark
+            : pickRamp4(0.46 + grain, px, worldRow2x, pal.roadDark, pal.roadMid, pal.structMid, pal.structDeck);
+          writePx(out, idx, hex, 255, premultiply);
+          continue;
+        }
+
+        // 3. Multi-Tiered Stepped Outer Sandstone Mesas + Cast SE Shadows
+        if (lx < westLowerMesa || lx > eastLowerMesa) {
+          const onWest = lx < westLowerMesa;
+          const lowerEdgeDist = onWest ? westLowerMesa - lx : lx - eastLowerMesa;
+          const onUpper = onWest ? lx < westUpperMesa : lx > eastUpperMesa;
+          const upperEdgeDist = onWest ? westUpperMesa - lx : lx - eastUpperMesa;
+          const strata = (vnoise(lx * 0.14, wy * 0.11) - 0.5) * 0.28;
+          let hex: number;
+          if (lowerEdgeDist < 2.6) {
+            hex = onWest ? pal.cliffDark : pal.cliffHi;
+          } else if (onUpper && upperEdgeDist < 2.4) {
+            hex = onWest ? pal.cliffDark : pal.baseHi;
+          } else if (onUpper) {
+            // Sun-baked flat upper sandstone caprock plateau
+            hex = pickRamp4(0.58 + strata, px, worldRow2x, pal.cliffMid, pal.cliffLight, pal.cliffHi, pal.baseHi);
+          } else {
+            // Lower talus terrace shelf
+            hex = pickRamp4(0.36 + Math.min(0.32, lowerEdgeDist * 0.04) + strata, px, worldRow2x, pal.cliffDark, pal.cliffMid, pal.cliffLight, pal.cliffHi);
+          }
+          writePx(out, idx, hex, 255, premultiply);
+          continue;
+        }
+
+        // Cast SE drop shadow immediately east of the west mesa cliff wall
+        if (lx >= westLowerMesa && lx < westLowerMesa + 5.0) {
+          const shT = (lx - westLowerMesa) / 5.0;
+          if (shT < 0.55 || bayerAt(px, worldRow2x) > (shT - 0.55) * 2.2) {
+            writePx(out, idx, pal.cliffDark, 255, premultiply);
+            continue;
+          }
+        }
+
+        // 4. Twin Compacted Desert Supply Convoy Roads (`x ≈ 68` and `x ≈ 202`)
+        let onConvoyRoad = false;
+        for (let r = 0; r < S4_CONVOY_ROAD_CENTERS.length; r++) {
+          const rcx = S4_CONVOY_ROAD_CENTERS[r]!;
+          const dx = lx - rcx;
+          const adx = Math.abs(dx);
+          if (adx <= S4_CONVOY_ROAD_HALF_W + 2.5) {
+            onConvoyRoad = true;
+            // Periodic sandstone mile-marker posts just outside the road shoulder
+            if (inMileMarker && adx > S4_CONVOY_ROAD_HALF_W && adx <= S4_CONVOY_ROAD_HALF_W + 2.4 && ((r === 0 && dx < 0) || (r === 1 && dx > 0))) {
+              writePx(out, idx, mileMod < 36 ? pal.roadMark : pal.structDark, 255, premultiply);
+              break;
+            }
+            if (adx <= S4_CONVOY_ROAD_HALF_W) {
+              // Twin darkened heavy convoy tire ruts at ±3.8 px
+              const inRut = Math.abs(adx - 3.8) < 1.35;
+              const isEdgeBerm = adx > S4_CONVOY_ROAD_HALF_W - 1.4;
+              const dustDrift = vnoise(lx * 0.16, wy * 0.12);
+              const grit = (ihash(px >> 1, worldRow2x >> 1) - 0.5) * 0.18;
+              let hex: number;
+              if (inRut) {
+                hex = dustDrift > 0.72 ? pal.roadMid : pal.roadDark;
+              } else if (isEdgeBerm) {
+                hex = dx < 0 ? pal.baseHi : pal.baseDark;
+              } else if (dustDrift > 0.76) {
+                hex = pal.baseMid; // windblown sand drifting across convoy road
+              } else {
+                hex = pickRamp4(0.48 + grit, px, worldRow2x, pal.roadDark, pal.roadMid, pal.roadLight, pal.baseMid);
+              }
+              writePx(out, idx, hex, 255, premultiply);
+              break;
+            }
+            onConvoyRoad = false;
+          }
+        }
+        if (onConvoyRoad) continue;
+
+        // 5. Sandbag Trench Networks & Anti-Tank Traps on Dune Flanks (`[34..54]` & `[216..236]`)
+        if (inTrenchBand && ((lx >= 34 && lx <= 54) || (lx >= 216 && lx <= 236))) {
+          const zig = Math.sin(lx * 0.45) * 2.2;
+          const relY = trenchMod - 45 + zig;
+          if (Math.abs(relY) < 2.2) {
+            // Recessed shadowed trench ditch
             writePx(out, idx, pal.structDark, 255, premultiply);
             continue;
           }
-          if (sx === 2 || sy === slab - 1) {
-            writePx(out, idx, pal.structHi, 255, premultiply);
+          if (Math.abs(relY) < 4.4) {
+            // Segmented sandbag parapet berm
+            const bag = (Math.floor(lx * 0.65) & 1) === 0;
+            writePx(out, idx, relY < 0 ? (bag ? pal.roadMark : pal.baseLight) : pal.cliffMid, 255, premultiply);
             continue;
           }
-          // Recessed desert trench seams & weathered sandstone-concrete fortification plates
-          const grain = (vnoise(lx * 0.14, wy * 0.14) - 0.5) * 0.26 + (ihash(px >> 1, worldRow2x >> 1) - 0.5) * 0.12;
-          const hex = pickRamp4(0.48 + grain, px, worldRow2x, pal.structDark, pal.structMid, pal.structDeck, pal.structHi);
-          writePx(out, idx, hex, 255, premultiply);
-          continue;
-        }
-
-        // 3. Outer carved canyon sandstone mesas (far west/east border walls)
-        if (lx < westMesaEdge || lx > eastMesaEdge) {
-          const edgeDist = lx < westMesaEdge ? westMesaEdge - lx : lx - eastMesaEdge;
-          const terrace = (vnoise(lx * 0.12, wy * 0.1) - 0.5) * 0.26;
-          let hex: number;
-          if (edgeDist < 3.0) {
-            hex = lx < westMesaEdge ? pal.cliffDark : pal.cliffHi;
-          } else {
-            hex = pickRamp4(0.45 + Math.min(0.4, edgeDist * 0.04) + terrace, px, worldRow2x, pal.cliffDark, pal.cliffMid, pal.cliffLight, pal.cliffHi);
+          // Czech-hedgehog / concrete dragon's-teeth tank traps forward of the trench
+          if (relY > 5.0 && relY < 8.5 && ((Math.floor(lx) % 7) < 3)) {
+            writePx(out, idx, relY < 6.8 ? pal.structHi : pal.structDark, 255, premultiply);
+            continue;
           }
-          writePx(out, idx, hex, 255, premultiply);
-          continue;
         }
 
-        // 4. Wind-rippled sandstone dunes (`'sand'`, strictly from audited sun_canyon palette)
+        // 6. Wind-rippled sandstone dunes (`'sand'`, strictly from audited sun_canyon palette)
         const duneWave =
           0.5 +
           0.26 * Math.sin(lx * 0.045 + wy * 0.022 + Math.sin(wy * 0.008) * 1.4) +

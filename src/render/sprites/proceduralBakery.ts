@@ -77,6 +77,14 @@ import {
 import { bakeEnemySprites2x } from './bakery/enemies';
 import { bakeSector2Enemies2x, bakeSector3Enemies2x, bakeSector4Enemies2x } from './bakery/enemiesS2S4';
 import { bakeSector5Enemies2x, bakeSector6Enemies2x } from './bakery/enemiesS5S6';
+import {
+  bakeSector2Props2x,
+  bakeSector3Props2x,
+  bakeSector4Props2x,
+  bakeSector5Props2x,
+  bakeSector6Props2x,
+  bakeSharedPalmProps2x,
+} from './bakery/propsS2S6';
 import type { BakeOptions, BakedSprite2x } from './bakery/px2x';
 import { bakeTerrainAndFxSprites2x } from './bakery/terrainAndFx';
 import { bakeWeaponSprites2x } from './bakery/weapons';
@@ -229,6 +237,9 @@ export const SECTOR_2_SPRITE_IDS = [
   'husk_coastal_battery',
   's2_wave_glint_0',
   's2_wave_glint_1',
+  // L0d — Sector 2 Naval Landmarks (offshore radar tower / moored escort barge, 0 B extra VRAM)
+  'prop_rock_0',
+  'prop_rock_1',
 ] as const;
 
 /** Sector 3 Pack sprites (baked lazily by `bakeSectorPack('sec_3_foundry_rail')`, packs into 1024×512). */
@@ -266,6 +277,11 @@ export const SECTOR_3_SPRITE_IDS = [
   'enemy_foundry_interceptor',
   'husk_rail_car',
   'husk_heavy_crawler',
+  // L0d — Sector 3 Foundry Overhead Gantries & Smelter Vats (0 B extra VRAM)
+  'prop_s3_gantry_0',
+  'prop_s3_gantry_1',
+  'prop_s3_vat_0',
+  'prop_s3_vat_1',
 ] as const;
 
 /** Sector 4 Pack sprites (baked lazily by `bakeSectorPack('sec_4_scorched_dune')`, packs into 1024×512). */
@@ -302,6 +318,9 @@ export const SECTOR_4_SPRITE_IDS = [
   'enemy_rocket_battery_pod',
   'husk_desert_bunker',
   'husk_desert_convoy',
+  // L0d — Sector 4 Sandstone Desert Ruins & Boulders (0 B extra VRAM)
+  'prop_s4_ruin_0',
+  'prop_s4_ruin_1',
 ] as const;
 
 /** Sector 5 Pack sprites (baked lazily by `bakeSectorPack('sec_5_frostbound_perimeter')`, packs into 1024×512). */
@@ -338,6 +357,10 @@ export const SECTOR_5_SPRITE_IDS = [
   'enemy_cryo_mine_drone',
   'husk_radar_spire',
   'husk_turret_grid',
+  // L0d — Sector 5 Crystalline Ice Spires & Shattered Ice Rubble (0 B extra VRAM)
+  'prop_s5_ice_spire_0',
+  'prop_s5_ice_spire_1',
+  'prop_s5_ice_spire_shatter',
 ] as const;
 
 /** Sector 6 Pack sprites (baked lazily by `bakeSectorPack('sec_6_sky_citadel')`, packs into 1024×512). */
@@ -372,6 +395,11 @@ export const SECTOR_6_SPRITE_IDS = [
   'enemy_aegis_ace',
   'enemy_citadel_rail_drone',
   'husk_citadel_flak',
+  // L0d — Sector 6 Sky Citadel Deck Pylons & Aerial Buttress Arches (0 B extra VRAM)
+  'prop_s6_pylon_0',
+  'prop_s6_pylon_1',
+  'prop_s6_arch_0',
+  'prop_s6_arch_1',
 ] as const;
 
 /** Universal Core Atlas sprites (baked once at startup, packs into 1024×1024). */
@@ -530,6 +558,10 @@ export const CORE_SPRITE_IDS = [
   'fx_l2c_dust_streak',
   'fx_l2c_snow_mote',
   'fx_l2c_mach_cirrus',
+  // L0d — Shared S2/S4 Fronded Palm Props (Core Albedo, 0 B extra VRAM, bound on BOTH S2 & S4!)
+  'prop_s2_palm_0',
+  'prop_s2_palm_1',
+  'prop_s2_palm_char',
   // L0/L1/L5/L6/L7/L8 — Shared Clouds, Decals, Pyro/Water/Debris/Steam FX, Pickups, Bullets & HUD (49)
   'cloud_shadow_0',
   'cloud_wisp_0',
@@ -720,6 +752,7 @@ export function bakeCoreSprites(opts?: { readonly includeNormals?: boolean }): M
       includeFallbackTiles: false,
       excludeIds: NON_CORE_TERRAIN_IDS,
     }),
+    bakeSharedPalmProps2x({ includeNormals }),
   ];
   for (const map of sources) {
     for (const [k, v] of map) merged.set(k, v);
@@ -771,6 +804,7 @@ function bakeSector2Pack(opts: { readonly includeNormals: boolean }): Map<Sprite
       includeFallbackTiles: false,
       onlyIds: SECTOR_2_TERRAIN_IDS,
     }),
+    bakeSector2Props2x({ includeNormals }),
   ]) {
     for (const [k, v] of map) merged.set(k, v);
   }
@@ -786,7 +820,11 @@ function bakeSector2Pack(opts: { readonly includeNormals: boolean }): Map<Sprite
 function bakeSector3Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
   const includeNormals = opts.includeNormals;
   const merged = new Map<string, BakedSprite2x>();
-  for (const map of [bakeBossS3Sprites2x({ includeNormals }), bakeSector3Enemies2x({ includeNormals })]) {
+  for (const map of [
+    bakeBossS3Sprites2x({ includeNormals }),
+    bakeSector3Enemies2x({ includeNormals }),
+    bakeSector3Props2x({ includeNormals }),
+  ]) {
     for (const [k, v] of map) merged.set(k, v);
   }
   const out = new Map<SpriteId, RawBakedSprite>();
@@ -801,7 +839,11 @@ function bakeSector3Pack(opts: { readonly includeNormals: boolean }): Map<Sprite
 function bakeSector4Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
   const includeNormals = opts.includeNormals;
   const merged = new Map<string, BakedSprite2x>();
-  for (const map of [bakeBossS4Sprites2x({ includeNormals }), bakeSector4Enemies2x({ includeNormals })]) {
+  for (const map of [
+    bakeBossS4Sprites2x({ includeNormals }),
+    bakeSector4Enemies2x({ includeNormals }),
+    bakeSector4Props2x({ includeNormals }),
+  ]) {
     for (const [k, v] of map) merged.set(k, v);
   }
   const out = new Map<SpriteId, RawBakedSprite>();
@@ -816,7 +858,11 @@ function bakeSector4Pack(opts: { readonly includeNormals: boolean }): Map<Sprite
 function bakeSector5Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
   const includeNormals = opts.includeNormals;
   const merged = new Map<string, BakedSprite2x>();
-  for (const map of [bakeBossS5Sprites2x({ includeNormals }), bakeSector5Enemies2x({ includeNormals })]) {
+  for (const map of [
+    bakeBossS5Sprites2x({ includeNormals }),
+    bakeSector5Enemies2x({ includeNormals }),
+    bakeSector5Props2x({ includeNormals }),
+  ]) {
     for (const [k, v] of map) merged.set(k, v);
   }
   const out = new Map<SpriteId, RawBakedSprite>();
@@ -831,7 +877,11 @@ function bakeSector5Pack(opts: { readonly includeNormals: boolean }): Map<Sprite
 function bakeSector6Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
   const includeNormals = opts.includeNormals;
   const merged = new Map<string, BakedSprite2x>();
-  for (const map of [bakeBossS6Sprites2x({ includeNormals }), bakeSector6Enemies2x({ includeNormals })]) {
+  for (const map of [
+    bakeBossS6Sprites2x({ includeNormals }),
+    bakeSector6Enemies2x({ includeNormals }),
+    bakeSector6Props2x({ includeNormals }),
+  ]) {
     for (const [k, v] of map) merged.set(k, v);
   }
   const out = new Map<SpriteId, RawBakedSprite>();
@@ -955,6 +1005,12 @@ function buildAllSprites(includeNormals: boolean): Map<SpriteId, RawBakedSprite>
     bakeBossS6Sprites2x({ includeNormals }),
     bakeSector6Enemies2x({ includeNormals }),
     bakeWeaponSprites2x(),
+    bakeSharedPalmProps2x({ includeNormals }),
+    bakeSector2Props2x({ includeNormals }),
+    bakeSector3Props2x({ includeNormals }),
+    bakeSector4Props2x({ includeNormals }),
+    bakeSector5Props2x({ includeNormals }),
+    bakeSector6Props2x({ includeNormals }),
     bakeTerrainAndFxSprites2x({ includeNormals, includeFallbackTiles: true }),
   ];
   for (const map of sources) {

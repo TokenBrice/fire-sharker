@@ -1,17 +1,19 @@
 /**
- * Fire Sharker v1.0 — Sector 5 "Frostbound Perimeter" Terrain Field (`Sector5ArcticField`, `arctic_citadel`).
+ * Fire Sharker v0.4 — Sector 5 "Frostbound Perimeter" Terrain Field (`Sector5ArcticField`, `arctic_citadel`).
  *
  * Pure headless spatial & surface-classification engine (ZERO PixiJS, ZERO DOM).
  * Implements `BiomeTerrainField` with:
- *  - Twilight snow flats strictly obeying `V ∈ [0.25, 0.42]` (and `S <= 0.45`) with fractured
- *    glacial ice-plates, thin `baseHi` (`V <= 0.48`) frost rims along crevasse cliff edges, and
- *    armored arctic perimeter staging pads (`'concrete'`) on flanking shelves `x ∈ [20, 102]` and
- *    `x ∈ [168, 250] px` (100% solid `'ice'` / `'concrete'` across all segments & elastic transits).
+ *  - Wind-carved sastrugi snowdrifts, stepped glacial shelves & buried permafrost pipeline relays
+ *    strictly obeying `V ∈ [0.14, 0.42]` (and `S <= 0.45`) on Seg 0 shelves (`[20..102]` & `[168..250]`),
+ *    leaving `pal.baseHi` (`V <= 0.48`) strictly for thin glacial crevasse cliff rims!
+ *  - Upgraded Seg 5–7 cryo-citadel staging pads (`[30..98]` & `[172..240]`, `'concrete'`) with
+ *    recessed de-icing heat grates, armored blast doors & frost-rimmed power conduits.
  *  - Central dark-cobalt glacial crevasse corridor (`'water'`, `waterCorridorBounds2x = { minX2x: 224, maxX2x: 316 }`)
  *    strictly inside `x ∈ [112, 158] px` — completely disjoint from all S5 ground spawn lanes
- *    `x ∈ [32, 96]` and `[174, 238] px`.
+ *    `x ∈ [32, 96]` and `[174, 238] px` and S5 Cryo-Carrier treads (`±48 px`).
  *  - Destructible `ice_truss` steel/frost bridges spanning the central crevasse (intact → `'bridge'`,
  *    destroyed center `relX ∈ (0.27, 0.73)` → `'water'`, surviving abutments → `'bridge'`).
+ *  - Emits crystalline `'ice_spire'` `L0d` biome prop stamps (which shatter into jagged ice rubble!).
  *  - `hasDecorativeTrain: false`.
  */
 import { RENDER_SCALE } from '@content/display';
@@ -68,11 +70,19 @@ const S5_CREVASSE_CORRIDOR_2X: WaterCorridorBounds2x = {
 const S5_BRIDGE_KINDS: readonly BridgeKind[] = ['ice_truss'];
 
 /**
- * Twilight snow-flat upper cap swatch (`R=76, G=94, B=107` → `H = 205°, S = 0.290 <= 0.45, V = 0.4196 <= 0.42`).
- * Guarantees every pixel on S5 twilight snow flats strictly obeys `0.25 <= V <= 0.42`,
- * leaving `pal.baseHi` (`V = 0.478 <= 0.48`) strictly for thin glacial cliff rims!
+ * Audited S5 Seg 0 shelf palette swatches (EVERY swatch strictly `V ∈ [0.14, 0.42]`, `S <= 0.45`, 0 CVD hits):
+ *  - `S5_SNOW_FLAT_HI`: `0x4c5e6b` (`V = 0.4196 <= 0.42, S = 0.290`)
+ *  - `S5_DRIFT_SHADOW`: `0x1d2730` (`V = 0.1882 >= 0.14, S = 0.396`)
+ *  - `S5_PIPE_DARK`:    `0x222a32` (`V = 0.1961 >= 0.14, S = 0.320`)
+ *  - `S5_PIPE_MID`:     `0x39444e` (`V = 0.3059, S = 0.269`)
+ *  - `S5_PIPE_HI`:      `0x525f6a` (`V = 0.4157 <= 0.42, S = 0.226`)
  */
 const S5_SNOW_FLAT_HI = 0x4c5e6b;
+const S5_DRIFT_SHADOW = 0x1d2730;
+const S5_PIPE_DARK = 0x222a32;
+const S5_PIPE_MID = 0x39444e;
+const S5_PIPE_HI = 0x525f6a;
+
 /** Recessed arctic concrete perimeter slab dark/mid/light/bevel (all `V <= 0.415, S <= 0.28`). */
 const S5_PAD_SEAM = 0x262d33;
 const S5_PAD_DARK = 0x323b42;
@@ -297,8 +307,8 @@ export class Sector5ArcticField implements BiomeTerrainField {
   ): number {
     out.length = 0;
     const worldY = screenYToWorldY(screenY, scrollPx);
-    const minY = worldY - radiusPx - 12;
-    const maxY = worldY + radiusPx + 12;
+    const minY = worldY - radiusPx - 14;
+    const maxY = worldY + radiusPx + 14;
     const tmp: TerrainStamp[] = [];
     this.queryCanopiesInWorldYRange(minY, maxY, tmp);
     for (let i = 0; i < tmp.length; i++) {
@@ -313,17 +323,24 @@ export class Sector5ArcticField implements BiomeTerrainField {
 
   queryCanopiesInWorldYRange(minWorldY: number, maxWorldY: number, out: TerrainStamp[]): number {
     out.length = 0;
-    // Sparse crystalline ice-spire accents strictly along far outer glacial walls (< 15 or > 255)
-    const spacing = 112;
-    const firstIdx = Math.max(0, Math.floor((minWorldY - 10) / spacing));
-    const lastIdx = Math.floor((maxWorldY + 10) / spacing);
+    // 1. Crystalline `ice_spire` & frost-encrusted radar pylons along far outer glacial walls (< 16 or > 254)
+    const spacing = 104;
+    const firstIdx = Math.max(0, Math.floor((minWorldY - 14) / spacing));
+    const lastIdx = Math.floor((maxWorldY + 14) / spacing);
     for (let idx = firstIdx; idx <= lastIdx; idx++) {
-      const wy = idx * spacing + 48;
-      if (wy + 10 < minWorldY || wy - 10 > maxWorldY) continue;
+      const wy = idx * spacing + 44;
+      if (wy + 14 < minWorldY || wy - 14 > maxWorldY) continue;
       const side = (idx & 1) === 0 ? -1 : 1;
-      const x = side < 0 ? 10 + Math.round(ihash(idx, 31) * 4) : 256 + Math.round(ihash(idx, 43) * 4);
+      const x = side < 0 ? 11 + Math.round(ihash(idx, 31) * 4) : 255 + Math.round(ihash(idx, 43) * 4);
       const variant: 0 | 1 = (idx & 2) === 0 ? 0 : 1;
-      out.push({ id: idx + 1, worldY: wy, x, radius: 8, variant, kind: 'ice_spire' });
+      out.push({ id: idx * 2 + 1, worldY: wy, x, radius: 9, variant, kind: 'ice_spire' });
+
+      // 2. Sparse inner crevasse-rim crystalline spire accents (`x ≈ 104` / `x ≈ 166`, clear of spawn lanes & crevasse)
+      const innerWy = wy + 52;
+      if (innerWy + 12 >= minWorldY && innerWy - 12 <= maxWorldY) {
+        const innerX = side < 0 ? 166 : 104;
+        out.push({ id: idx * 2 + 2, worldY: innerWy, x: innerX, radius: 8, variant: variant === 0 ? 1 : 0, kind: 'ice_spire' });
+      }
     }
     return out.length;
   }
@@ -367,6 +384,10 @@ export class Sector5ArcticField implements BiomeTerrainField {
       const westRidge = 14.5 + Math.sin(wy * 0.013) * 3.0 + (vnoise(wy * 0.07, 1.9) - 0.5) * 2.2;
       const eastRidge = 255.5 - Math.cos(wy * 0.011) * 3.0 - (vnoise(wy * 0.07, 9.4) - 0.5) * 2.2;
 
+      // Periodic permafrost pipeline relay hubs (every 120 px) & cryo-citadel pad bay layout (every 96 px)
+      const pipeModY = ((wy % 120) + 120) % 120;
+      const padModY = ((wy % 96) + 96) % 96;
+
       for (let px = 0; px < width; px++) {
         const idx = rowOffset + px * 4;
         const lx = (px + 0.5) / RENDER_SCALE;
@@ -387,7 +408,6 @@ export class Sector5ArcticField implements BiomeTerrainField {
             continue;
           }
 
-          // Beveled glacial cliff wall with thin `baseHi` (`V <= 0.48`) frost rim right at the lip!
           const onWest = lx <= wLeft;
           const distToLip = onWest ? wLeft - lx : lx - wRight;
           const wallW = Math.max(0.5, onWest ? wLeft - cliffLeft : cliffRight - wRight);
@@ -396,7 +416,6 @@ export class Sector5ArcticField implements BiomeTerrainField {
 
           let hex: number;
           if (distToLip < 0.85) {
-            // Crisp thin `baseHi` sunlit ice rim along the crevasse drop-off
             hex = onWest ? pal.baseHi : pal.cliffHi;
           } else {
             const shade = (onWest ? 0.62 - t * 0.45 : 0.24 + t * 0.6) + strata;
@@ -428,19 +447,58 @@ export class Sector5ArcticField implements BiomeTerrainField {
           continue;
         }
 
-        // 3. Armored arctic perimeter concrete staging pads (Seg 5..7 on flanking shelves [30..98] & [172..240])
+        // 3. Upgraded Seg 5–7 Cryo-Citadel Pads (`[30..98]` & `[172..240]`):
+        //    recessed de-icing heat grates, armored blast doors & frost-rimmed power conduits!
         const inLeftPad = lx >= 30 && lx <= 98;
         const inRightPad = lx >= 172 && lx <= 240;
         if (citadel >= 0.55 && (inLeftPad || inRightPad)) {
-          const padLocalX = inLeftPad ? lx - 30 : lx - 172;
+          const padLocalX = inLeftPad ? lx - 30 : lx - 172; // 0..68
           const slab = 64;
           const sx = ((px % slab) + slab) % slab;
           const sy = ((worldRow2x % slab) + slab) % slab;
-          const isOuterTrim = padLocalX < 2.2 || padLocalX > 65.8;
-          if (isOuterTrim) {
-            writePx(out, idx, S5_PAD_SEAM, 255, premultiply);
+
+          // Heavy beveled pad perimeter curb
+          if (padLocalX < 2.2 || padLocalX > 65.8) {
+            writePx(out, idx, padLocalX < 2.2 ? S5_PAD_LIGHT : S5_PAD_SEAM, 255, premultiply);
             continue;
           }
+
+          // Vertical cryo power conduit trench running down inner edge of each staging pad
+          if (padLocalX >= 56 && padLocalX <= 61) {
+            const isConduitWall = padLocalX < 57.2 || padLocalX > 59.8;
+            const pulseNode = (Math.floor(wy / 12) & 1) === 0;
+            writePx(out, idx, isConduitWall ? S5_PAD_SEAM : pulseNode ? pal.waterLight : pal.midWater, 255, premultiply);
+            continue;
+          }
+
+          // Recessed warm-vented de-icing heat grates (`padModY ∈ [12..34]`, `padLocalX ∈ [10..48]`)
+          if (padModY >= 12 && padModY <= 34 && padLocalX >= 10 && padLocalX <= 48) {
+            const isGrateFrame = padLocalX < 12 || padLocalX > 46 || padModY < 14 || padModY > 32;
+            if (isGrateFrame) {
+              writePx(out, idx, padLocalX < 12 ? S5_PAD_LIGHT : S5_PAD_SEAM, 255, premultiply);
+            } else {
+              const isLouver = (worldRow2x % 6) < 3;
+              writePx(out, idx, isLouver ? S5_PAD_DARK : pal.accentRust, 255, premultiply);
+            }
+            continue;
+          }
+
+          // Heavy armored blast doors (`padModY ∈ [48..84]`, `padLocalX ∈ [10..48]`)
+          if (padModY >= 48 && padModY <= 84 && padLocalX >= 10 && padLocalX <= 48) {
+            const isDoorFrame = padLocalX < 12.2 || padLocalX > 45.8 || padModY < 50.2 || padModY > 81.8;
+            const isCenterSeam = Math.abs(padLocalX - 29) < 1.2;
+            const isLockBolt = Math.abs(padLocalX - 29) < 5.5 && Math.abs(padModY - 66) < 3.5;
+            if (isDoorFrame || isCenterSeam) {
+              writePx(out, idx, S5_PAD_SEAM, 255, premultiply);
+            } else if (isLockBolt) {
+              writePx(out, idx, Math.abs(padModY - 66) < 1.4 ? pal.accentRust : S5_PAD_LIGHT, 255, premultiply);
+            } else {
+              const chevron = ((px + (padLocalX < 29 ? worldRow2x : -worldRow2x)) & 15) < 4;
+              writePx(out, idx, chevron ? S5_PAD_LIGHT : S5_PAD_MID, 255, premultiply);
+            }
+            continue;
+          }
+
           if (sx <= 1 || sy <= 1) {
             writePx(out, idx, S5_PAD_SEAM, 255, premultiply);
             continue;
@@ -449,36 +507,97 @@ export class Sector5ArcticField implements BiomeTerrainField {
             writePx(out, idx, S5_PAD_LIGHT, 255, premultiply);
             continue;
           }
-          // Recessed frost-dusted tarmac seam & subtle snowdrift dust
           const grain = (vnoise(lx * 0.14, wy * 0.14) - 0.5) * 0.24 + (ihash(px >> 1, worldRow2x >> 1) - 0.5) * 0.12;
           const hex = pickRamp4(0.46 + grain, px, worldRow2x, S5_PAD_SEAM, S5_PAD_DARK, S5_PAD_MID, S5_PAD_LIGHT);
           writePx(out, idx, hex, 255, premultiply);
           continue;
         }
 
-        // 4. Twilight Snow Flats & Fractured Glacial Ice-Plates (STRICTLY V ∈ [0.25, 0.42], S <= 0.45!)
-        // Coarse polygonal ice-plate fracture field via two oblique wave lattices + noise warp
+        // 4. Buried Permafrost Pipeline Relays on Snow Shelves (strictly `V ∈ [0.14, 0.42]`, `S <= 0.45`!)
+        const pipeCenter = lx < 135 ? 54 : 216;
+        const dPipeX = lx - pipeCenter;
+        const snowCover = vnoise(lx * 0.08 + 3.1, wy * 0.055);
+        // Circular permafrost relay junction hatch every 120 px
+        const dRelay = Math.hypot(dPipeX, pipeModY - 60);
+        if (dRelay <= 9.5 && snowCover < 0.78) {
+          if (dRelay > 8.2) {
+            writePx(out, idx, dPipeX > 0 ? S5_DRIFT_SHADOW : S5_PIPE_HI, 255, premultiply);
+          } else if (dRelay < 3.0) {
+            writePx(out, idx, pal.accentRust, 255, premultiply);
+          } else {
+            const seam = Math.abs(dPipeX) < 0.9 || Math.abs(pipeModY - 60) < 0.9;
+            writePx(out, idx, seam ? S5_PIPE_DARK : dPipeX < 0 ? S5_PIPE_HI : S5_PIPE_MID, 255, premultiply);
+          }
+          continue;
+        }
+        // Partially buried vertical insulated pipeline conduit + cast SE shadow
+        if (Math.abs(dPipeX) <= 4.2 && snowCover < 0.58) {
+          const isClamp = (Math.floor(wy) % 16) < 2;
+          let hex: number;
+          if (dPipeX > 2.6) {
+            hex = S5_DRIFT_SHADOW;
+          } else if (isClamp) {
+            hex = S5_PIPE_DARK;
+          } else if (dPipeX < -0.8) {
+            hex = S5_PIPE_HI;
+          } else {
+            hex = S5_PIPE_MID;
+          }
+          writePx(out, idx, hex, 255, premultiply);
+          continue;
+        }
+
+        // 5. Wind-Carved Sastrugi Snowdrifts, Stepped Glacial Shelves & Fractured Ice-Plates
+        //    STRICTLY `V ∈ [0.14, 0.42]`, `S <= 0.45` on EVERY pixel!
         const warp = (vnoise(lx * 0.055, wy * 0.055) - 0.5) * 5.0;
         const plateA = Math.abs(Math.sin((lx + warp) * 0.075 + (wy - warp) * 0.042));
         const plateB = Math.abs(Math.cos((lx - warp) * 0.052 - (wy + warp) * 0.068));
         const fissure = Math.min(plateA, plateB);
 
+        // Stepped glacial shelf contour running parallel to the crevasse around x ≈ 78 / 192
+        const shelfWave = Math.sin(wy * 0.025) * 4.5 + (vnoise(wy * 0.08, 7.1) - 0.5) * 3.0;
+        const westStepX = 78 + shelfWave;
+        const eastStepX = 192 - shelfWave;
+        const dWestStep = lx - westStepX;
+        const dEastStep = eastStepX - lx;
+
+        // Wind-carved directional sastrugi drift wave
+        const sastrugiPhase = lx * 0.095 + wy * 0.048 + vnoise(lx * 0.05, wy * 0.05) * 2.8;
+        const sastrugi = Math.sin(sastrugiPhase);
+        const sastrugiSlope = Math.cos(sastrugiPhase);
+
         let hex: number;
-        if (fissure < 0.042) {
-          // Dark cobalt ice-plate fracture seam (V = 0.251)
-          hex = pal.baseDeep;
-        } else if (fissure < 0.088 && (plateA < plateB ? Math.cos((lx + warp) * 0.075 + (wy - warp) * 0.042) > 0 : Math.sin((lx - warp) * 0.052 - (wy + warp) * 0.068) < 0)) {
-          // Sunlit fractured plate bevel lip strictly capped at V = 0.420!
+        if (dWestStep >= 0 && dWestStep < 2.6) {
+          // Crisp cast shadow drop-off along stepped west glacial ledge (`V = 0.188 >= 0.14`)
+          hex = dWestStep < 1.3 ? S5_DRIFT_SHADOW : pal.baseDeep;
+        } else if (dWestStep < 0 && dWestStep > -1.8) {
           hex = S5_SNOW_FLAT_HI;
+        } else if (dEastStep >= 0 && dEastStep < 2.2) {
+          hex = S5_SNOW_FLAT_HI;
+        } else if (dEastStep < 0 && dEastStep > -2.4) {
+          hex = dEastStep > -1.2 ? S5_DRIFT_SHADOW : pal.baseDeep;
+        } else if (fissure < 0.042) {
+          // Dark cobalt ice-plate fracture seam (`V = 0.188..0.251`)
+          hex = fissure < 0.02 ? S5_DRIFT_SHADOW : pal.baseDeep;
+        } else if (
+          fissure < 0.088 &&
+          (plateA < plateB
+            ? Math.cos((lx + warp) * 0.075 + (wy - warp) * 0.042) > 0
+            : Math.sin((lx - warp) * 0.052 - (wy + warp) * 0.068) < 0)
+        ) {
+          hex = S5_SNOW_FLAT_HI;
+        } else if (sastrugi > 0.72 && sastrugiSlope < -0.15) {
+          // Leeward crisp sastrugi shadow trough (`V = 0.188 >= 0.14`)
+          hex = bayerAt(px, worldRow2x) < (sastrugi - 0.72) * 3.0 ? S5_DRIFT_SHADOW : pal.baseDeep;
         } else {
           const drift =
             0.5 +
             0.22 * Math.sin(lx * 0.036 + wy * 0.019) +
             0.18 * Math.cos(lx * 0.062 - wy * 0.028);
-          const windStreak = Math.sin(lx * 0.14 + wy * 0.08 + vnoise(lx * 0.06, wy * 0.06) * 2.2) * 0.11;
+          const windStreak = sastrugi * 0.14;
           const slope = -Math.cos(lx * 0.036 + wy * 0.019) * (sunDir[0] * 0.12 + sunDir[1] * 0.1);
           const micro = (ihash(px >> 1, worldRow2x >> 1) - 0.5) * 0.1;
-          const shade = drift * 0.65 + 0.16 + windStreak + slope + micro;
+          const shade = drift * 0.64 + 0.17 + windStreak + slope + micro;
           hex = pickRamp4(shade, px, worldRow2x, pal.baseDeep, pal.baseDark, pal.baseMid, S5_SNOW_FLAT_HI);
         }
 
