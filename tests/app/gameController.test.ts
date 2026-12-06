@@ -78,9 +78,9 @@ describe('GameController Phase 1 committee regression suite', () => {
 
     const snap = dbg.getSnapshot();
     expect(snap.debrief?.outcome).toBe('victory');
-    // Core (180) + Full Dismantle (140) + Sector No-Hit (60) = exact 380 (NOT 760!)
-    expect(snap.debrief?.rewards.salvage).toBe(380);
-    expect(snap.save.salvage).toBe(380);
+    // Core (185) + Full Dismantle (15) + Sector No-Hit (10) = exact 210 (NOT 420!)
+    expect(snap.debrief?.rewards.salvage).toBe(210);
+    expect(snap.save.salvage).toBe(210);
     expect(snap.save.stats.bestSector1Ticks).toBe(snap.debrief?.tick);
     expect(snap.save.unlockedBlueprints).toContain('bp_mod_shield_graze_siphon');
   });
@@ -360,10 +360,10 @@ describe('GameController Phase 1 committee regression suite', () => {
     await internal.storageQueue;
     expect(dbg.getSnapshot().save.unlockedAirframes).toEqual(['chassis_balanced']);
 
-    // Victory with full dismantle pays 380 Salvage (no S1 airframe auto-unlock).
+    // Victory with full dismantle pays 210 Salvage (no S1 airframe auto-unlock).
     dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 78 });
     await dbg.forceSettleSector1ForTest({ fullDismantle: true });
-    expect(dbg.getSnapshot().save.salvage).toBe(380);
+    expect(dbg.getSnapshot().save.salvage).toBe(210);
 
     // Grant Ironclad's Act II boss blueprint durably, first verifying Tech Tier 1 still blocks it.
     await internal.storage!.commitHangarMutation((s) => ({

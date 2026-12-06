@@ -19,7 +19,7 @@ export const SECTOR_1: SectorDef = {
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 1,
   bossId: 'boss_s1_colossus',
-  clearNoHitBonusSalvage: 30,
+  clearNoHitBonusSalvage: 10,
   clearXpReward: 120,
   segments: [
     /* ---- seg0: Opening Emerald Foothills Outpost (1_080t) ---- */

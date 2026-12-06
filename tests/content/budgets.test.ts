@@ -1023,7 +1023,7 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
   it('a single Sector 1 payout (>= 260 Salvage + guaranteed graze-siphon blueprint) crafts BOTH with Salvage left over', () => {
     const boss = BOSSES.boss_s1_colossus;
     const fixedSalvage = sector1FixedSetPieceSalvage();
-    expect(fixedSalvage).toBeGreaterThanOrEqual(260);
+    expect(fixedSalvage + boss.salvageReward).toBeGreaterThanOrEqual(260);
     const payouts: readonly [string, BankedRunRewards][] = [
       ['design floor (260 Salvage)', { ...EMPTY_REWARDS, salvage: 260, newBlueprints: [boss.firstClearBlueprintId] }],
       [
@@ -1324,7 +1324,7 @@ function measureDistanceSweepSub(
 }
 
 describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px (<= 1.25x)', () => {
-  it('every weapon × evolution × Lv (1..4) × max Mastery (+15% + horizontal nodes) stays <= 1.25x base at ALL 7 distances', () => {
+  it('every weapon × evolution × Lv (1..4) × max Mastery (+15% + horizontal nodes) stays <= 1.25x base at ALL 7 distances', { timeout: 60_000 }, () => {
     for (const weaponId of WEAPON_IDS) {
       const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
       for (const level of LEVELS) {

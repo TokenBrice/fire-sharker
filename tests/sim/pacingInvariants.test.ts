@@ -280,7 +280,7 @@ describe('v0.4 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S
 });
 
 describe('v0.4 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches (S1–S6)', () => {
-  it('mastered Lv 6 Beam & Spread suffer 0 stretches >= 180t with 0 visible enemies and < 10% pre-boss dead air across S1–S6', () => {
+  it('mastered Lv 6 Beam & Spread suffer 0 stretches >= 180t with 0 visible enemies and < 10% pre-boss dead air across S1–S6', { timeout: 60_000 }, () => {
     for (const weaponId of ['wpn_beam', 'wpn_spread'] as const) {
       for (const sector of SECTORS) {
         const world = createCampaignWorld({

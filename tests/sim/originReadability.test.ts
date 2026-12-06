@@ -88,7 +88,7 @@ function makeBossTestWorld(sectorId: SectorId, weaponId: 'wpn_spread' | 'wpn_bea
 }
 
 describe('v0.4 Origin-Readability Law — Full S1–S6 Replay Audit', () => {
-  it('enforces 0 off-screen non-boss shots, 0 orphaned bound beams, <= 2 px beam attachment & <= 384 fx/t boss slew across all 6 sectors', () => {
+  it('enforces 0 off-screen non-boss shots, 0 orphaned bound beams, <= 2 px beam attachment, <= 384 fx/t boss slew & < 1,800 bulletHighWater across all 6 sectors', { timeout: 60_000 }, () => {
     for (const sectorId of ALL_SECTORS) {
       const sectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(sectorId);
       const world = createCampaignWorld({
@@ -180,6 +180,7 @@ describe('v0.4 Origin-Readability Law — Full S1–S6 Replay Audit', () => {
       }
 
       expect(world.phase, `${sectorId} audit run cleared`).toBe('Victory');
+      expect(world.bulletHighWater, `${sectorId} bulletHighWater < 1800`).toBeLessThan(1_800);
     }
   });
 });
@@ -314,6 +315,17 @@ describe('v0.4 Origin-Readability Law — Targeted Unit Guarantees', () => {
       }
     }
     expect(sawTether, 'S4 dual-core tether spawned').toBe(true);
+    expect(BOSSES.boss_s4_twin_leviathan.motion).toEqual({
+      kind: 'twin_orbit',
+      amplitudeFx: 8_192,
+      periodTicks: 512,
+      separationFx: 0,
+    });
+    const spawnedTether = wRight.pools.enemyBullets.find(
+      (b) => b.active && b.isBeam && b.sourceEnemyUid === coreL.uid && b.secondarySourceEnemyUid === coreR.uid,
+    )!;
+    expect(spawnedTether.telegraphTicks).toBe(48);
+    expect(spawnedTether.maxAgeTicks).toBe(72);
 
     // Kill coreL -> tether cancels immediately & surviving Right Core enters Solar Lance Overclock (variant 1)!
     coreL.hpSub = 0;
@@ -421,35 +433,191 @@ describe('v0.4 Origin-Readability Law — Targeted Unit Guarantees', () => {
     expect(world.pools.enemies.some((e) => e.active && e.isBossAdd && e.enemyId === 'enemy_torpedo_bomber')).toBe(false);
   });
 
-  it('S1 Colossus mortar_zone telegraphs 48t then bursts 8 orbs, and Phase 3 charge_lunge suspends PBH', () => {
+  it('S5 Cryo-Carrier crosswind runs on a phase-relative clock with full 48t signed telegraph, 0 telegraph push, and clean phase-shift reset', () => {
+    const world = makeBossTestWorld('sec_5_frostbound_perimeter');
+    spawnBoss(world, 'boss_s5_cryo_carrier', CONTENT_REGISTRY);
+    world.boss.entryRemainingTicks = 0;
+    const core = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s5_cryo_carrier_core')!;
+    core.hpSub = Math.floor(core.maxHpSub * 0.5); // Phase 2 activates crosswind
+    world.boss.coreHpSub = core.hpSub;
+
+    // Position P1 centered so wind drift is never clamped by screen edges.
+    const p1 = world.players[0];
+    p1.x = fxFromInt(135);
+    p1.y = fxFromInt(300);
+    p1.prevX = p1.x;
+    p1.prevY = p1.y;
+
+    let teleStreak = 0;
+    let lastTeleSign = 0;
+    let activeGustsSeen = 0;
+    let shiftedMidGust = false;
+    let activeTicksInCurrentGust = 0;
+
+    for (let t = 0; t < 1_000; t++) {
+      p1.iFrames = 10;
+      p1.x = fxFromInt(135);
+      p1.prevX = p1.x;
+      const wasTelegraph = world.boss.windTelegraphTicks > 0;
+      const wasActive = world.boss.windActiveTicks > 0;
+      const expectedForceBefore = world.boss.windForceFx;
+
+      stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 4 });
+
+      // Step 2 movement used the previous tick's wind state:
+      if (wasTelegraph && !wasActive) {
+        expect(p1.x, `t=${t}: zero player push during wind telegraph`).toBe(fxFromInt(135));
+      } else if (wasActive) {
+        expect(p1.x - fxFromInt(135), `t=${t}: signed push during active gust`).toBe(expectedForceBefore);
+      } else {
+        expect(p1.x, `t=${t}: zero player push when wind idle`).toBe(fxFromInt(135));
+      }
+
+      // Inspect post-step wind state:
+      if (world.boss.windTelegraphTicks > 0) {
+        expect(world.boss.windActiveTicks).toBe(0);
+        expect(absInt(world.boss.windForceFx)).toBe(MAX_WIND_FORCE_FX);
+        if (teleStreak === 0) lastTeleSign = Math.sign(world.boss.windForceFx);
+        else expect(Math.sign(world.boss.windForceFx)).toBe(lastTeleSign);
+        teleStreak += 1;
+        activeTicksInCurrentGust = 0;
+      } else if (world.boss.windActiveTicks > 0) {
+        if (activeTicksInCurrentGust === 0) {
+          expect(teleStreak, `gust #${activeGustsSeen + 1} must be preceded by full 48t warning`).toBe(48);
+          expect(Math.sign(world.boss.windForceFx), 'active gust matches telegraph sign').toBe(lastTeleSign);
+          activeGustsSeen += 1;
+        }
+        activeTicksInCurrentGust += 1;
+        teleStreak = 0;
+
+        // Trigger Phase 2 -> Phase 3 shift MID-GUST!
+        if (!shiftedMidGust && activeTicksInCurrentGust === 20) {
+          shiftedMidGust = true;
+          core.hpSub = Math.floor(core.maxHpSub * 0.2);
+          world.boss.coreHpSub = core.hpSub;
+          stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 4 });
+          // Phase shift resets wind clock: must NEVER start Phase 3 mid-gust without a 48t warning!
+          expect(world.boss.phaseIndex).toBe(2);
+          expect(world.boss.windActiveTicks).toBe(0);
+          expect(world.boss.windTelegraphTicks).toBe(0);
+          expect(world.boss.windForceFx).toBe(0);
+          teleStreak = 0;
+          activeTicksInCurrentGust = 0;
+        }
+      } else {
+        expect(world.boss.windForceFx).toBe(0);
+        teleStreak = 0;
+        activeTicksInCurrentGust = 0;
+      }
+    }
+    expect(shiftedMidGust).toBe(true);
+    expect(activeGustsSeen).toBeGreaterThanOrEqual(3);
+  });
+
+  it('S1 Colossus mortar_zone spawns exact 8 orbs at 8 radial angles (even at nextUid=5000, both turret & hull), hits once, and Phase 3 emits charge_warn', () => {
     const world = makeBossTestWorld('sec_1_emerald_foothills');
+    // Realistic mid-stage UID counter (previously caused 2,035+ orb pool flood via sourceUid bug!).
+    world.nextUid = 5_000;
     spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
     world.boss.entryRemainingTicks = 0;
 
-    let sawMortar = false;
-    let sawImpact = false;
-    for (let t = 0; t < 260; t++) {
+    const EXPECTED_ANGLES = [0, 128, 256, 384, 512, 640, 768, 896];
+
+    // 1. Rear-turret mortar detonation (turret uid > 5000): exact 8 radial orbs, pool occupancy << 2048, single blast hit.
+    let sawTurretMortar = false;
+    let sawTurretImpact = false;
+    for (let t = 0; t < 300; t++) {
       world.players[0].iFrames = 10;
+      const aboutToDetonate = world.pools.hazards.find(
+        (h) => h.active && h.kind === 'mortar_zone' && h.telegraphTicks === 1,
+      );
+      if (world.pools.hazards.some((h) => h.active && h.kind === 'mortar_zone')) sawTurretMortar = true;
       stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
-      if (world.pools.hazards.some((h) => h.active && h.kind === 'mortar_zone')) sawMortar = true;
-      if (getEvents(world.events).some((ev) => ev.type === 'boss_attack_cue' && ev.kind === 'mortar_impact')) {
-        sawImpact = true;
+      if (aboutToDetonate !== undefined) {
+        expect(getEvents(world.events).some((ev) => ev.type === 'boss_attack_cue' && ev.kind === 'mortar_impact')).toBe(true);
+        const burstOrbs = world.pools.enemyBullets.filter(
+          (b) =>
+            b.active &&
+            b.ageTicks === 0 &&
+            b.shape === 'orb' &&
+            b.isBoss &&
+            b.x === aboutToDetonate.x &&
+            b.y === aboutToDetonate.y,
+        );
+        expect(burstOrbs).toHaveLength(8);
+        expect(burstOrbs.map((b) => b.angleAng).sort((a, b) => a - b)).toEqual(EXPECTED_ANGLES);
+        const activeBullets = world.pools.enemyBullets.filter((b) => b.active).length;
+        expect(activeBullets).toBeLessThan(64);
+        expect(world.bulletHighWater).toBeLessThan(128);
+        sawTurretImpact = true;
+
+        // P1-6 Double-Blast regression: fading visual ring ticks (remainingTicks < tickInterval, incl. <= 1) MUST NOT hit!
+        for (const b of world.pools.enemyBullets) b.active = false;
+        const p1 = world.players[0];
+        p1.x = aboutToDetonate.x;
+        p1.y = aboutToDetonate.y;
+        p1.prevX = p1.x;
+        p1.prevY = p1.y;
+        const shattersBeforeFade = p1.stats.shatters;
+        for (let fade = 0; fade < 14 && aboutToDetonate.active; fade++) {
+          for (const b of world.pools.enemyBullets) b.active = false;
+          p1.iFrames = 0;
+          p1.shieldCharges = 1;
+          stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+        }
+        expect(p1.stats.shatters, 'fading mortar_zone ring deals 0 extra hits').toBe(shattersBeforeFade);
         break;
       }
     }
-    expect(sawMortar).toBe(true);
-    expect(sawImpact).toBe(true);
+    expect(sawTurretMortar).toBe(true);
+    expect(sawTurretImpact).toBe(true);
 
-    // Push into Phase 3 (`charge_lunge`) and verify boss surges forward while PBH stays suspended.
+    // 2. Phase-2 hull-fired mortar (sourceUid = BOSS_HULL_SOURCE_UID = -1): ALSO spawns exact 8 radial orbs!
+    for (const e of world.pools.enemies) {
+      if (e.active && e.bossPartId !== null && !isBossCoreUid(world.boss, e.uid)) e.hpSub = 0;
+    }
+    for (const h of world.pools.hazards) h.active = false;
     const core = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s1_colossus_core')!;
+    core.hpSub = Math.floor(core.maxHpSub * 0.5);
+    world.boss.coreHpSub = core.hpSub;
+    let sawHullImpact = false;
+    for (let t = 0; t < 260; t++) {
+      world.players[0].iFrames = 10;
+      const aboutToDetonate = world.pools.hazards.find(
+        (h) => h.active && h.kind === 'mortar_zone' && h.telegraphTicks === 1,
+      );
+      stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+      if (aboutToDetonate !== undefined) {
+        const burstOrbs = world.pools.enemyBullets.filter(
+          (b) =>
+            b.active &&
+            b.ageTicks === 0 &&
+            b.shape === 'orb' &&
+            b.isBoss &&
+            b.x === aboutToDetonate.x &&
+            b.y === aboutToDetonate.y,
+        );
+        expect(burstOrbs).toHaveLength(8);
+        expect(burstOrbs.map((b) => b.angleAng).sort((a, b) => a - b)).toEqual(EXPECTED_ANGLES);
+        sawHullImpact = true;
+        break;
+      }
+    }
+    expect(sawHullImpact, 'Phase 2 hull-fired mortar spawns 8 radial orbs').toBe(true);
+
+    // 3. Phase 3 (`charge_lunge`) emits `charge_warn` on entering 48t warning, lunges forward, and suspends PBH.
     core.hpSub = Math.floor(core.maxHpSub * 0.25);
     world.boss.coreHpSub = core.hpSub;
     let maxBossY = world.boss.y;
+    let sawChargeWarn = false;
     for (let t = 0; t < 320; t++) {
       world.players[0].iFrames = 10;
       world.players[0].x = world.boss.x;
       world.players[0].y = world.boss.y + 2_048;
       stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+      if (getEvents(world.events).some((ev) => ev.type === 'boss_attack_cue' && ev.kind === 'charge_warn')) {
+        sawChargeWarn = true;
+      }
       if (world.boss.y > maxBossY) maxBossY = world.boss.y;
       if (world.boss.motionState.waypointIndex >= 1) {
         expect(world.boss.hazardState).not.toBe('warning');
@@ -457,6 +625,7 @@ describe('v0.4 Origin-Readability Law — Targeted Unit Guarantees', () => {
         expect(world.pools.hazards.some((h) => h.active && h.kind === 'thermal_aura')).toBe(false);
       }
     }
+    expect(sawChargeWarn, 'Phase 3 charge_lunge emits boss_attack_cue kind=charge_warn').toBe(true);
     expect(maxBossY).toBeGreaterThan(BOSSES.boss_s1_colossus.hoverYFx + fxFromInt(40));
   });
 });

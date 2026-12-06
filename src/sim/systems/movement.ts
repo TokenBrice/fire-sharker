@@ -31,7 +31,12 @@ export function stepPlayerMovement(world: WorldState, held: readonly [number, nu
   const victorySteeringLocked =
     inBossVictoryGrace && world.timeline.sectorClearGraceTicks <= VICTORY_AUTOPILOT_LOCK_TICKS;
   const rawWind =
-    world.boss.active && !world.boss.defeated && !world.boss.timedOut ? world.boss.windForceFx : 0;
+    world.boss.active &&
+    !world.boss.defeated &&
+    !world.boss.timedOut &&
+    world.boss.windActiveTicks > 0
+      ? world.boss.windForceFx
+      : 0;
   const cappedWind = clampInt(rawWind, -MAX_WIND_FORCE_FX, MAX_WIND_FORCE_FX);
 
   for (const p of world.players) {

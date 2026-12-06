@@ -89,6 +89,8 @@ function resetBossState(world: WorldState): void {
   boss.windForceFx = 0;
   boss.windTelegraphTicks = 0;
   boss.windActiveTicks = 0;
+  boss.windCycleTick = 0;
+  boss.coopSoloRescaled = false;
   boss.summonTimers = [];
   boss.summonSalvagePaid = 0;
   boss.shutterCycleTick = 0;

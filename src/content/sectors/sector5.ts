@@ -22,7 +22,7 @@ export const SECTOR_5: SectorDef = {
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 3,
   bossId: 'boss_s5_cryo_carrier',
-  clearNoHitBonusSalvage: 20,
+  clearNoHitBonusSalvage: 10,
   clearXpReward: 240,
   segments: [
     /* ---- seg0: Frostbound Perimeter Outpost (1_320t) ---- */

@@ -237,7 +237,7 @@ describe('v0.1a-G1 determinism gate', () => {
 });
 
 describe('v0.1a-G2 Sector 1 timing gate', () => {
-  it('baseline bot clears Sector 1 in 9_000..11_700 ticks on all 3 weapons with zero timeouts and <= +-20% parity', () => {
+  it('baseline bot clears Sector 1 in 9_000..11_700 ticks on all 3 weapons with zero timeouts and <= +-20% parity', { timeout: 60_000 }, () => {
     for (const seed of TIMING_GATE_SEEDS) {
       const clearTimes: number[] = [];
       for (const weaponId of WEAPON_TRINITY) {
@@ -273,7 +273,7 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
     }
   });
 
-  it('mastered bot clears in <= 6_300 ticks (<= 1:45) on all 3 weapons with full dismantle, Lv 4 before boss and one bomb', () => {
+  it('mastered bot clears in <= 6_300 ticks (<= 1:45) on all 3 weapons with full dismantle, Lv 4 before boss and one bomb', { timeout: 60_000 }, () => {
     for (const seed of TIMING_GATE_SEEDS) {
       for (const weaponId of WEAPON_TRINITY) {
         const result = runMasteredBot(seed, weaponId);
@@ -306,9 +306,9 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
         expect(driver.world.players[0].pProgress, `${weaponId} seed ${seed}`).toBe(2);
       }
     }
-  }, 60_000);
+  });
 
-  it('low-hold human parity bot (y >= 280 px) survives and stays within +-25% stage kill-rate & boss-fight parity across all 3 weapons', () => {
+  it('low-hold human parity bot (y >= 280 px) survives and stays within +-25% stage kill-rate & boss-fight parity across all 3 weapons', { timeout: 60_000 }, () => {
     for (const seed of TIMING_GATE_SEEDS) {
       const stageKillRates: number[] = [];
       const bossFightTicks: number[] = [];

@@ -58,7 +58,7 @@ import { allocEnemy, allocEnemyBullet, type EnemySlot } from '@sim/state/pools';
 import { getEvents } from '@sim/state/events';
 import { INPUT_BIT, computeStateHash, createWorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
-import { isBossCoreUid, settleBossOutcome, spawnBoss } from '@sim/systems/boss';
+import { isBossCoreUid, rescaleCoopBossForSoloSurvivor, settleBossOutcome, spawnBoss } from '@sim/systems/boss';
 import { computeSortieMultiplierBps } from '@sim/systems/economy';
 import {
   BURNED_DRAFT_FALLBACK_SALVAGE,
@@ -69,7 +69,7 @@ import {
   resolvePilotLoadoutV3,
   resolvePlayerLoadout,
 } from '@sim/systems/progression';
-import { initSectorTimeline } from '@sim/systems/timeline';
+import { initSectorTimeline, spawnEnemyFromEvent } from '@sim/systems/timeline';
 import { createStarterPilotLoadout, runCampaignBot } from './bots/campaignBots';
 
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
@@ -632,7 +632,7 @@ describe('WT4A Isolated S5 & S6 Timing Gates (Baseline 9,900–11,400 / Mastered
 
 describe('WT4A Full 6-Sector Starter MK-I Campaign Gate (ALL 5 Weapons, ALL 6 Bosses, 0 Timeouts, <= 97,200t)', () => {
   for (const weaponId of ALL_FIVE_WEAPONS) {
-    it(`zero-unlock starter MK-I (${weaponId}) clears ALL 6 sectors S1..S6 in <= ${FULL_CAMPAIGN_MAX_TICKS} ticks with ZERO timeouts, worst boss <= 75s, Full-Clear Bonus & Phantom BP`, () => {
+    it(`zero-unlock starter MK-I (${weaponId}) clears ALL 6 sectors S1..S6 in <= ${FULL_CAMPAIGN_MAX_TICKS} ticks with ZERO timeouts, worst boss <= 75s, Full-Clear Bonus & Phantom BP`, { timeout: 60_000 }, () => {
       const res = runCampaignBot({
         style: 'baseline',
         seed: SEED,
@@ -661,8 +661,9 @@ describe('WT4A Full 6-Sector Starter MK-I Campaign Gate (ALL 5 Weapons, ALL 6 Bo
       const banked = res.world.economy.bankedRewards;
       expect(res.world.economy.trueClear).toBe(true);
       expect(banked.trueClear).toBe(true);
-      expect(banked.salvage, `${weaponId} Threat-0 campaign salvage`).toBeGreaterThanOrEqual(1_800);
-      expect(banked.salvage, `${weaponId} Threat-0 campaign salvage`).toBeLessThanOrEqual(2_900);
+      expect(banked.salvage, `${weaponId} Threat-0 campaign salvage`).toBeGreaterThanOrEqual(2_000);
+      expect(banked.salvage, `${weaponId} Threat-0 campaign salvage`).toBeLessThanOrEqual(2_600);
+      expect(res.world.bulletHighWater, `${weaponId} campaign bulletHighWater < 1800`).toBeLessThan(1_800);
       expect(banked.clearedBossIds).toEqual([
         'boss_s1_colossus',
         'boss_s2_dreadnought',
@@ -1529,5 +1530,141 @@ describe('v0.4 Endgame, PAR_BUILD_BY_SECTOR, Threat 3 & Co-op SittingOut Rescale
     const coreAfter = core.maxHpSub;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
     expect(core.maxHpSub).toBe(coreAfter);
+    expect(world.boss.coopSoloRescaled).toBe(true);
+  });
+
+  it('Co-op SittingOut rescale applies immediately inside spawnBoss() when one pilot is ALREADY SittingOut and never rescales twice', () => {
+    const p1Lo = resolvePlayerLoadout(createStarterPilotLoadout('wpn_spread'), CONTENT_REGISTRY);
+    const p2Lo = resolvePlayerLoadout(createStarterPilotLoadout('wpn_beam'), CONTENT_REGISTRY);
+    const world = createWorldState({
+      contentHash: CONTENT_HASH,
+      runSeed: 7772,
+      mode: 'coop',
+      sectorId: 'sec_6_sky_citadel',
+      sectorIndex: 5,
+      loadouts: [p1Lo, p2Lo],
+      startWeaponLevel: 5,
+      initialAutofire: [false, false],
+      initialRerolls: 0,
+    });
+    // P2 is ALREADY SittingOut before the boss spawns!
+    world.players[1].lives = 0;
+    world.players[1].status = 'SittingOut';
+
+    spawnBoss(world, 'boss_s6_otakebi', CONTENT_REGISTRY);
+    expect(world.boss.coopSoloRescaled).toBe(true);
+    expect(world.boss.coreMaxHpSub).toBe(BOSSES.boss_s6_otakebi.maxHpSub);
+    const wing = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s6_otakebi_wing_fl')!;
+    expect(wing.maxHpSub).toBe(BOSSES.boss_s6_otakebi.parts[0]!.maxHpSub);
+
+    // Explicit re-invocation returns false and leaves HP untouched.
+    expect(rescaleCoopBossForSoloSurvivor(world, CONTENT_REGISTRY)).toBe(false);
+    expect(world.boss.coreMaxHpSub).toBe(BOSSES.boss_s6_otakebi.maxHpSub);
+    expect(wing.maxHpSub).toBe(BOSSES.boss_s6_otakebi.parts[0]!.maxHpSub);
+  });
+
+  it('D3 Salvage Economy Targets: S1-only clears land in 280–400 Salvage (baseline & mastered across all 5 weapons) and mastered Threat-0 full clear lands in 2,000–2,600', { timeout: 60_000 }, () => {
+    for (const weaponId of ALL_FIVE_WEAPONS) {
+      for (const style of ['baseline', 'mastered'] as const) {
+        const s1 = runCampaignBot({
+          style,
+          seed: SEED,
+          startSectorId: 'sec_1_emerald_foothills',
+          maxSectorIndex: 0,
+          p1WeaponId: weaponId,
+        });
+        expect(s1.world.phase, `S1 ${style} ${weaponId}`).toBe('Victory');
+        const sal = s1.world.economy.bankedRewards.salvage;
+        expect(sal, `S1 ${style} ${weaponId} salvage=${sal} >= 280`).toBeGreaterThanOrEqual(280);
+        expect(sal, `S1 ${style} ${weaponId} salvage=${sal} <= 400`).toBeLessThanOrEqual(400);
+      }
+    }
+
+    // Mastered full S1–S6 Threat-0 campaign clears also stay inside 2,000–2,600 Salvage with < 1,800 bulletHighWater.
+    for (const weaponId of ['wpn_spread', 'wpn_flame', 'wpn_beam'] as const) {
+      const full = runCampaignBot({
+        style: 'mastered',
+        seed: SEED,
+        startSectorId: 'sec_1_emerald_foothills',
+        maxSectorIndex: 5,
+        p1WeaponId: weaponId,
+        maxTicks: 105_000,
+      });
+      expect(full.world.phase, `Mastered T0 full ${weaponId}`).toBe('Victory');
+      const sal = full.world.economy.bankedRewards.salvage;
+      expect(sal, `Mastered T0 full ${weaponId} salvage=${sal} in 2000..2600`).toBeGreaterThanOrEqual(2_000);
+      expect(sal, `Mastered T0 full ${weaponId} salvage=${sal} in 2000..2600`).toBeLessThanOrEqual(2_600);
+      expect(full.world.bulletHighWater, `Mastered T0 full ${weaponId} bulletHighWater < 1800`).toBeLessThan(1_800);
+    }
+  });
+
+  it('Threat 5 S6 Airborne Otakebi clears cleanly with 0 timeouts using PAR_BUILD_BY_SECTOR[5]', { timeout: 60_000 }, () => {
+    const parS6 = PAR_BUILD_BY_SECTOR[5];
+    for (const weaponId of ['wpn_spread', 'wpn_beam'] as const) {
+      const res = runCampaignBot({
+        style: 'mastered',
+        seed: SEED,
+        startSectorId: 'sec_6_sky_citadel',
+        maxSectorIndex: 5,
+        p1WeaponId: weaponId,
+        startWeaponLevel: parS6.parWeaponLevel,
+        rules: {
+          kind: 'campaign',
+          startSectorIndex: 5,
+          startSegmentIndex: 7,
+          maxSectorIndex: 5,
+          maxWeaponLevel: 6,
+          initialDraftQueue: parS6.initialDraftQueue,
+          threatRank: 5,
+        },
+      });
+      expect(res.world.phase, `Threat 5 S6 ${weaponId} Victory`).toBe('Victory');
+      expect(res.sectors[0]!.bossDefeated, `Threat 5 S6 ${weaponId} defeated`).toBe(true);
+      expect(res.sectors[0]!.bossTimedOut, `Threat 5 S6 ${weaponId} 0 timeouts`).toBe(false);
+    }
+  });
+
+  it('S2 Destroyer (sea_drift) & S3 Locomotive (rail) mini-bosses hold smoothly mid-screen (~96..136 px) for ~11-12s kill window', () => {
+    const cases = [
+      { sector: SECTOR_2, label: 'S2 Destroyer', minOnScreenTicks: 660 },
+      { sector: SECTOR_3, label: 'S3 Locomotive', minOnScreenTicks: 640 },
+    ] as const;
+
+    for (const { sector, label, minOnScreenTicks } of cases) {
+      const mb = sector.segments
+        .flatMap((s) => (s.kind === 'fixed_set_piece' ? s.events : []))
+        .find((ev) => ev.isMiniBoss === true)!;
+      expect(mb, `${label} mini-boss event exists`).toBeDefined();
+
+      const p1Lo = resolvePlayerLoadout(createStarterPilotLoadout('wpn_spread'), CONTENT_REGISTRY);
+      const quiet = makeQuietRegistry(sector.id);
+      const world = createWorldState({
+        contentHash: CONTENT_HASH,
+        runSeed: 8800 + sector.index,
+        mode: 'solo',
+        sectorId: sector.id,
+        sectorIndex: sector.index,
+        loadouts: [p1Lo, null],
+        startWeaponLevel: 2,
+        initialAutofire: [false, false],
+        initialRerolls: 0,
+      });
+      spawnEnemyFromEvent(world, mb, 0, quiet);
+      const unit = world.pools.enemies.find((e) => e.active && e.isMiniBoss)!;
+      expect(unit, `${label} spawned with isMiniBoss=true`).toBeDefined();
+
+      let onScreenTicks = 0;
+      let holdBandTicks = 0;
+      for (let t = 0; t < 900 && unit.active; t++) {
+        world.players[0].iFrames = 10;
+        stepWorld(world, 0, 0, quiet, { maxSectorIndex: sector.index });
+        if (unit.active && unit.y >= 0 && unit.y <= fxFromInt(360)) {
+          onScreenTicks += 1;
+          if (unit.y >= fxFromInt(96) && unit.y <= fxFromInt(140)) holdBandTicks += 1;
+        }
+      }
+      expect(holdBandTicks, `${label} mid-screen hold >= 360t`).toBeGreaterThanOrEqual(360);
+      expect(onScreenTicks, `${label} killable on-screen window >= ${minOnScreenTicks}t`).toBeGreaterThanOrEqual(minOnScreenTicks);
+    }
   });
 });

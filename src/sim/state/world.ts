@@ -191,6 +191,10 @@ export interface BossRuntimeState {
   windTelegraphTicks: number;
   /** v0.4 S5 Wind gust active ticks remaining. */
   windActiveTicks: number;
+  /** v0.4 S5 Phase-relative crosswind cycle tick counter (reset on phase transition). */
+  windCycleTick: number;
+  /** v0.4 True once a co-op boss has been rescaled down for a solo survivor (`10_000 / 18_000`). */
+  coopSoloRescaled: boolean;
   /** v0.4 Per-summon-entry cooldown timers (e.g. S2 Dreadnought deck catapults). */
   summonTimers: number[];
   /** v0.4 Cumulative Salvage paid by boss adds in the current fight (capped per phase/boss). */
@@ -552,6 +556,8 @@ const BOSS: SchemaNode = schemaObj<BossRuntimeState>({
   windForceFx: NUM,
   windTelegraphTicks: NUM,
   windActiveTicks: NUM,
+  windCycleTick: NUM,
+  coopSoloRescaled: BOOL,
   summonTimers: arr(NUM),
   summonSalvagePaid: NUM,
   shutterCycleTick: NUM,
@@ -1072,6 +1078,8 @@ export function createWorldState(config: WorldConfig): WorldState {
       windForceFx: 0,
       windTelegraphTicks: 0,
       windActiveTicks: 0,
+      windCycleTick: 0,
+      coopSoloRescaled: false,
       summonTimers: [],
       summonSalvagePaid: 0,
       shutterCycleTick: 0,

@@ -430,16 +430,12 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
   const boss = world.boss;
   const bossDef = boss.bossId === null ? undefined : registry.bosses[boss.bossId];
   const shrapnel = p.retrofits.includes('rf_bomb_shrapnel') ? registry.retrofits.rf_bomb_shrapnel.effect : null;
-  const shrapnelBonusSub =
-    shrapnel !== null && shrapnel.kind === 'bomb_shrapnel'
-      ? shrapnel.count * scaleBps(BOMB_ENEMY_DAMAGE_SUB, shrapnel.damageBps)
-      : 0;
   const loadoutCapBps = divTrunc(p.loadout.bombBossDamageCapSub * BPS_ONE, BOMB_BOSS_DAMAGE_CAP_SUB);
   const bossCapSub =
     bossDef !== undefined
       ? scaleBps(bossDef.bombDamageCapSub, loadoutCapBps)
       : p.loadout.bombBossDamageCapSub;
-  let bossBudget = minInt(bossCapSub, maxInt(bossCapSub, BOMB_ENEMY_DAMAGE_SUB) + shrapnelBonusSub);
+  let bossBudget = bossCapSub;
   const coreArmorMult = bossCoreArmorMultBps(world, registry);
   const enemies = world.pools.enemies;
   const isCore = (e: EnemySlot): boolean => e.bossPartId !== null && isBossCoreUid(boss, e.uid);
@@ -1430,7 +1426,8 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
           }
           if (
             h.kind === 'mortar_zone' &&
-            (h.remainingTicks <= 1 || (h.tickInterval > 0 && h.remainingTicks === h.tickInterval)) &&
+            h.tickInterval > 0 &&
+            h.remainingTicks === h.tickInterval &&
             touchesPilot(p, h.x, h.y, PLAYER_HITBOX_R_FX + h.radiusFx)
           ) {
             hitHazard = true;

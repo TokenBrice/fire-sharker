@@ -998,6 +998,15 @@ describe('WT1A — Zero Hit/Death Power Loss, Cryo Chill & Boss Crosswind', () =
     const p2 = w.players[1];
     w.boss.active = true;
     w.boss.windForceFx = 500; // over-cap wind -> clamped to +90 fx/t
+    // During telegraph (windActiveTicks === 0), signed windForceFx is populated for render telegraphs with ZERO push!
+    w.boss.windTelegraphTicks = 48;
+    w.boss.windActiveTicks = 0;
+    const xTele0 = p1.x;
+    stepWorld(w, 0, 0, QUIET_REGISTRY);
+    expect(p1.x).toBe(xTele0);
+
+    w.boss.windTelegraphTicks = 0;
+    w.boss.windActiveTicks = 60;
 
     // Down P2 to a rescue beacon.
     p2.status = 'DownedBeacon';

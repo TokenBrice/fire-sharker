@@ -76,6 +76,7 @@ const SPIRAL_ANG_PER_TICK = 7;
 const ANGLE_PERIOD = 1024;
 const ANGLE_DOWN = 256;
 const HAZARD_ORB_RADIUS_FX = 640;
+const MORTAR_BURST_ORB_COUNT = 8;
 const THERMAL_AURA_TICK_INTERVAL = 15;
 /** The aura is re-armed every burning tick, so 2 ticks is one tick of slack past a missed refresh. */
 const THERMAL_AURA_REFRESH_TICKS = 2;
@@ -116,28 +117,52 @@ function bossHpScaleBps(world: WorldState, bossDef: BossDef): number {
   let baseScale: number = world.mode === 'coop' ? bossDef.coopHpScaleBps : BPS_ONE;
   // Once a co-op boss has been rescaled down for a solo survivor, newly unfolding staged parts
   // (e.g. S6 Otakebi Ph2/Ph3) also spawn at 1.0x solo HP rather than 1.8x.
-  if (world.mode === 'coop' && world.boss.active && world.boss.coreMaxHpSub > 0) {
-    const soloCoreMax = soloCoreMaxHpSubForBoss(world, bossDef);
-    if (world.boss.coreMaxHpSub <= soloCoreMax) baseScale = BPS_ONE;
+  if (world.mode === 'coop' && world.boss.active) {
+    if (world.boss.coopSoloRescaled) {
+      baseScale = BPS_ONE;
+    } else if (world.boss.coreMaxHpSub > 0) {
+      const soloCoreMax = soloCoreMaxHpSubForBoss(world, bossDef);
+      if (world.boss.coreMaxHpSub <= soloCoreMax) baseScale = BPS_ONE;
+    }
   }
   const threatHpBps = getThreatRankDef(world.rules.threatRank).bossHpBps;
   return threatHpBps !== BPS_ONE ? scaleBps(baseScale, threatHpBps) : baseScale;
 }
 
+function hasCoopSoloSurvivor(world: WorldState): boolean {
+  if (world.mode !== 'coop') return false;
+  const p0 = world.players[0];
+  const p1 = world.players[1];
+  if (!p0.active || !p1.active) return false;
+  const p0Out = p0.status === 'SittingOut' || p0.status === 'Eliminated';
+  const p1Out = p1.status === 'SittingOut' || p1.status === 'Eliminated';
+  return p0Out !== p1Out;
+}
+
 /**
- * Co-op SittingOut HP Rescale: when one co-op pilot transitions to `SittingOut`/`Eliminated`
+ * Co-op SittingOut HP Rescale: when one co-op pilot is (or transitions to) `SittingOut`/`Eliminated`
  * while a boss is active and the other pilot is still fighting, rescale remaining boss part
  * and core HP by `10_000 / 18_000` (`>= 1`) at most once per fight.
  */
 export function rescaleCoopBossForSoloSurvivor(world: WorldState, registry: ContentRegistry): boolean {
   const boss = world.boss;
-  if (world.mode !== 'coop' || !boss.active || boss.defeated || boss.timedOut || boss.bossId === null) {
+  if (
+    world.mode !== 'coop' ||
+    !boss.active ||
+    boss.defeated ||
+    boss.timedOut ||
+    boss.bossId === null ||
+    boss.coopSoloRescaled
+  ) {
     return false;
   }
   const bossDef = registry.bosses[boss.bossId];
   if (bossDef === undefined) return false;
   const soloCoreMax = soloCoreMaxHpSubForBoss(world, bossDef);
-  if (boss.coreMaxHpSub <= soloCoreMax) return false;
+  if (boss.coreMaxHpSub <= soloCoreMax) {
+    boss.coopSoloRescaled = true;
+    return false;
+  }
 
   const enemies = world.pools.enemies;
   for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
@@ -146,6 +171,7 @@ export function rescaleCoopBossForSoloSurvivor(world: WorldState, registry: Cont
     slot.hpSub = maxInt(1, divTrunc(slot.hpSub * BPS_ONE, COOP_BOSS_HP_SCALE_BPS));
     slot.maxHpSub = maxInt(1, divTrunc(slot.maxHpSub * BPS_ONE, COOP_BOSS_HP_SCALE_BPS));
   }
+  boss.coopSoloRescaled = true;
   boss.coreMaxHpSub = maxInt(1, divTrunc(boss.coreMaxHpSub * BPS_ONE, COOP_BOSS_HP_SCALE_BPS));
   boss.coreHpSub = computeTotalCoreHpSub(world, bossDef, bossHpScaleBps(world, bossDef));
   return true;
@@ -276,6 +302,9 @@ function activateStagedParts(
 
 export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRegistry): void {
   const bossDef = registry.bosses[bossId];
+  const boss = world.boss;
+  boss.coopSoloRescaled = false;
+  boss.coreMaxHpSub = 0;
   const hpScaleBps = bossHpScaleBps(world, bossDef);
   const isPractice = world.rules.kind === 'boss_practice';
   const initialPhaseIndex =
@@ -286,7 +315,6 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
     bossDef.phaseTrigger === 'core_hp' && initialPhaseIndex > 0
       ? at(bossDef.phases, initialPhaseIndex).hpThresholdBps
       : BPS_ONE;
-  const boss = world.boss;
   boss.active = true;
   boss.bossId = bossId;
   boss.x = divTrunc(PLAYFIELD_W_FX, 2);
@@ -319,6 +347,8 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
   boss.windForceFx = 0;
   boss.windTelegraphTicks = 0;
   boss.windActiveTicks = 0;
+  boss.windCycleTick = 0;
+  boss.coopSoloRescaled = false;
   boss.summonTimers = [];
   boss.summonSalvagePaid = 0;
   boss.shutterCycleTick = 0;
@@ -344,6 +374,11 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
   boss.coreMaxHpSub = totalCoreMaxHpSub;
   boss.coreHpSub = computeTotalCoreHpSub(world, bossDef, hpScaleBps);
   boss.destroyedHardpoints = 0;
+  // If one co-op pilot is already SittingOut / Eliminated when the boss spawns, apply the
+  // 10_000 / 18_000 solo-survivor rescale immediately and mark the fight rescaled.
+  if (hasCoopSoloSurvivor(world)) {
+    rescaleCoopBossForSoloSurvivor(world, registry);
+  }
   snapshotBossArmorAtTickStart(world);
 
   if (world.rules.rewardsEnabled && !isPractice && !world.economy.bankedRewards.reachedBossIds.includes(bossId)) {
@@ -662,7 +697,7 @@ function stepBossMotion(world: WorldState, bossDef: BossDef): void {
           if (ms.dwellTicks >= cruiseTicks && !fixedBeamHold) {
             ms.waypointIndex = 1;
             ms.dwellTicks = maxInt(1, motion.warningTicks);
-            emitBossAttackCue(world, boss.x, boss.y, 'charge_lunge_warning');
+            emitBossAttackCue(world, boss.x, boss.y, 'charge_warn', ms.dwellTicks);
           }
           break;
         }
@@ -852,6 +887,10 @@ function applyPhaseTransitionReset(
   boss.attackTimers = initPhaseTimers(nextPhase);
   boss.summonTimers = initSummonTimers(nextPhase);
   boss.shutterCycleTick = 0;
+  boss.windCycleTick = 0;
+  boss.windForceFx = 0;
+  boss.windTelegraphTicks = 0;
+  boss.windActiveTicks = 0;
   const prevMotion = prevPhase.motion ?? bossDef.motion;
   const nextMotion = nextPhase.motion ?? bossDef.motion;
   if (prevMotion.kind !== nextMotion.kind) {
@@ -1038,11 +1077,13 @@ function stepBossWind(world: WorldState, phase: BossPhaseDef): void {
     boss.windForceFx = 0;
     boss.windTelegraphTicks = 0;
     boss.windActiveTicks = 0;
+    boss.windCycleTick = 0;
     return;
   }
   const cycle = maxInt(we.telegraphTicks + we.durationTicks + 1, we.intervalTicks);
-  const cycleIdx = divTrunc(boss.elapsedTicks, cycle);
-  const cycleTick = boss.elapsedTicks % cycle;
+  const phaseTick = boss.windCycleTick;
+  const cycleIdx = divTrunc(phaseTick, cycle);
+  const cycleTick = phaseTick % cycle;
   const sign = we.alternating === false ? 1 : (cycleIdx & 1) === 0 ? 1 : -1;
   const forceFx = clampInt(absInt(we.forceFx), 0, MAX_WIND_FORCE_FX) * sign;
   const activeStart = maxInt(0, cycle - we.durationTicks);
@@ -1055,7 +1096,7 @@ function stepBossWind(world: WorldState, phase: BossPhaseDef): void {
   } else if (cycleTick < activeStart) {
     boss.windTelegraphTicks = activeStart - cycleTick;
     boss.windActiveTicks = 0;
-    boss.windForceFx = 0;
+    boss.windForceFx = forceFx;
     if (cycleTick === teleStart) {
       const cue = pushEvent(world.events, 'boss_wind_cue', world.tick);
       if (cue !== null) {
@@ -1070,6 +1111,7 @@ function stepBossWind(world: WorldState, phase: BossPhaseDef): void {
     boss.windActiveTicks = cycle - cycleTick;
     boss.windForceFx = forceFx;
   }
+  boss.windCycleTick += 1;
 }
 
 /** S4 Twin-Hull Leviathan live dual-source Energy Tether between `partAId` and `partBId`. */
@@ -1121,7 +1163,7 @@ function stepBossTether(world: WorldState, _bossDef: BossDef, phase: BossPhaseDe
       bullet.logicalBeamId = bullet.uid;
       bullet.telegraphTicks = tether.telegraphTicks;
       bullet.beamAngVelAng = 0;
-      bullet.maxAgeTicks = tether.telegraphTicks + tether.durationTicks;
+      bullet.maxAgeTicks = maxInt(1, tether.durationTicks);
       emitBossAttackCue(world, slotA.x, slotA.y, 'beam_charge');
     }
   }
@@ -1344,12 +1386,13 @@ function nearestAlivePilot(world: WorldState, x: number, y: number): PlayerState
   return best;
 }
 
-function emitBossAttackCue(world: WorldState, x: number, y: number, kind: string): void {
+function emitBossAttackCue(world: WorldState, x: number, y: number, kind: string, value = 0): void {
   const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
   if (cue !== null) {
     cue.xFx = x;
     cue.yFx = y;
     cue.kind = kind;
+    cue.value = value;
   }
 }
 
@@ -1463,7 +1506,7 @@ function emitBossZoneAttack(
     h.remainingTicks = durTicks;
     h.maxTicks = telegraphTicks;
     h.tickInterval = durTicks;
-    h.budgetRemainingSub = sourceUid;
+    h.budgetRemainingSub = MORTAR_BURST_ORB_COUNT;
   }
   emitBossAttackCue(world, x, y, 'mortar_zone');
 }
@@ -1780,6 +1823,7 @@ function cleanupBossEncounterArena(world: WorldState): void {
   world.boss.windForceFx = 0;
   world.boss.windTelegraphTicks = 0;
   world.boss.windActiveTicks = 0;
+  world.boss.windCycleTick = 0;
   world.boss.hazardState = 'idle';
   world.boss.hazardTicks = 0;
   for (const p of world.players) {

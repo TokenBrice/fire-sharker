@@ -330,7 +330,17 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
     if (absInt(e.x - p.x) > EVADE_SCAN_RANGE_FX || absInt(e.y - p.y) > EVADE_SCAN_RANGE_FX) continue;
     obs.push(e.x, e.y, e.vx, e.vy, PLAYER_HITBOX_R_FX + e.radiusFx);
   }
-  if (obs.length === 0 || p.iFrames >= EVADE_HORIZON_TICKS) return { needEvade: false, doomed: false, dirMask: 0 };
+  const mortars: number[] = [];
+  for (const h of world.pools.hazards) {
+    if (!h.active || h.kind !== 'mortar_zone') continue;
+    if (h.telegraphTicks > EVADE_HORIZON_TICKS) continue;
+    if (h.telegraphTicks === 0 && h.remainingTicks < h.tickInterval) continue;
+    if (absInt(h.x - p.x) > EVADE_SCAN_RANGE_FX || absInt(h.y - p.y) > EVADE_SCAN_RANGE_FX) continue;
+    mortars.push(h.x, h.y, PLAYER_HITBOX_R_FX + h.radiusFx, maxInt(1, h.telegraphTicks));
+  }
+  if ((obs.length === 0 && mortars.length === 0) || p.iFrames >= EVADE_HORIZON_TICKS) {
+    return { needEvade: false, doomed: false, dirMask: 0 };
+  }
 
   const speed = p.loadout.moveSpeedFx;
   const diag = fxMul(FX_INV_SQRT2, speed);
@@ -357,6 +367,19 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
         const r = at(obs, i + 4);
         const bx = at(obs, i) + at(obs, i + 2) * t - px;
         const by = at(obs, i + 1) + at(obs, i + 3) * t - py;
+        const dSq = bx * bx + by * by;
+        const slack = dSq - r * r;
+        if (slack < minSlack) minSlack = slack;
+        const safeSq = dSq - (r + EVADE_SAFE_CLEARANCE_FX) * (r + EVADE_SAFE_CLEARANCE_FX);
+        if (safeSq < minSafeSq) minSafeSq = safeSq;
+        const soft = dSq - (r + EVADE_SOFT_CLEARANCE_FX) * (r + EVADE_SOFT_CLEARANCE_FX);
+        if (soft < softSq) softSq = soft;
+      }
+      for (let i = 0; i < mortars.length; i += 4) {
+        if (t !== at(mortars, i + 3)) continue;
+        const r = at(mortars, i + 2);
+        const bx = at(mortars, i) - px;
+        const by = at(mortars, i + 1) - py;
         const dSq = bx * bx + by * by;
         const slack = dSq - r * r;
         if (slack < minSlack) minSlack = slack;

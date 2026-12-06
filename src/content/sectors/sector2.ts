@@ -25,7 +25,7 @@ export const SECTOR_2: SectorDef = {
   bossTrackId: 'bgm_boss_act',
   techTier: 1,
   bossId: 'boss_s2_dreadnought',
-  clearNoHitBonusSalvage: 20,
+  clearNoHitBonusSalvage: 10,
   clearXpReward: 150,
   segments: [
     /* ---- seg0: Open-Sea Vanguard (1_260t, sea + air only, ZERO land) ---- */

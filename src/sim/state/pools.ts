@@ -160,6 +160,8 @@ export interface EnemySlot {
   burnPilot: 0 | 1;
   coopOnly: boolean;
   isBossAdd: boolean;
+  /** v0.4 Elite stage mini-boss flag (used for mid-screen hold on sea_drift / rail). */
+  isMiniBoss: boolean;
   guaranteedDrop: GuaranteedDropKind | null;
   medalCount: number;
   stateParam: number;
@@ -300,6 +302,7 @@ export const ENEMY_DEFAULTS = {
   burnPilot: 0,
   coopOnly: false,
   isBossAdd: false,
+  isMiniBoss: false,
   guaranteedDrop: null,
   medalCount: 0,
   stateParam: 0,

@@ -25,7 +25,7 @@ export const SECTOR_3: SectorDef = {
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 2,
   bossId: 'boss_s3_rail_fortress',
-  clearNoHitBonusSalvage: 20,
+  clearNoHitBonusSalvage: 10,
   clearXpReward: 180,
   segments: [
     /* ---- seg0: Foundry Yard Entry (1_260t) ---- */

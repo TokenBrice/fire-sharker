@@ -930,13 +930,13 @@ describe('WT2A — 21 Field Retrofits (gating + live sim behaviors)', () => {
     expect(wakeHazard).toBeDefined();
     expect(wakeHazard!.damageSub).toBe(2_400);
 
-    // rf_dismantle_specialist: +25% Salvage payout on destroyed boss hardpoints (10 -> 12), 0 DPS.
+    // rf_dismantle_specialist: +25% Salvage payout on destroyed boss hardpoints (4 -> 5), 0 DPS.
     const dism = makeWorld({ retrofits: ['rf_dismantle_specialist'] });
     spawnBoss(dism, 'boss_s1_colossus', CONTENT_REGISTRY);
     const turret = dism.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s1_colossus_turret_fl')!;
     turret.hpSub = 0;
     stepPlayerDamageAndKills(dism, CONTENT_REGISTRY);
-    expect(dism.economy.currentSectorSalvage).toBe(scaleBps(10, 12_500));
+    expect(dism.economy.currentSectorSalvage).toBe(scaleBps(4, 12_500));
 
     // rf_coop_tether: Rescue Beacon lifetime 240t (4.0s) -> 300t (5.0s).
     const coop = makeWorld({ mode: 'coop', retrofits: ['rf_coop_tether'] });

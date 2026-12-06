@@ -224,6 +224,7 @@ export function spawnEnemyFromEvent(
   e.contactDamageSub = def.contactDamageSub;
   // Co-op-only escorts are pressure, never payout: 0 Salvage and 0 Capacitor.
   e.coopOnly = ev.coopOnly === true;
+  e.isMiniBoss = ev.isMiniBoss === true;
   e.salvageValue = e.coopOnly ? 0 : def.salvageValue;
   e.capacitorValue = e.coopOnly ? 0 : def.capacitorValue;
   e.score = def.score;

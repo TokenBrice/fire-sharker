@@ -21,7 +21,7 @@ export const SECTOR_4: SectorDef = {
   bossTrackId: 'bgm_boss_act',
   techTier: 2,
   bossId: 'boss_s4_twin_leviathan',
-  clearNoHitBonusSalvage: 20,
+  clearNoHitBonusSalvage: 10,
   clearXpReward: 200,
   segments: [
     /* ---- seg0: Dune Perimeter (1_260t, dry bastion) ---- */

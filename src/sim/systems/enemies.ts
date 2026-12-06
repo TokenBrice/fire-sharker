@@ -90,6 +90,13 @@ const ACE_AMBUSH_WEAVE_SPEED_FX = 256;
 const ACE_AMBUSH_EXIT_MIN_FX = 384;
 /** `sea_drift`: gentle +-12 px ocean swell around spawn column, 256 t period. */
 const SEA_DRIFT_AMPLITUDE_FX = 3_072;
+/** Elite mini-boss mid-screen cruise/brake hold on `sea_drift` / `rail` (390 t across y ≈ 96..136 px). */
+const MINIBOSS_HOLD_START_Y_FX = 96 * FX_SCALE;
+const MINIBOSS_HOLD_END_Y_FX = 136 * FX_SCALE;
+const MINIBOSS_HOLD_TICKS = 390;
+const MINIBOSS_HOLD_CREEP_VY_FX = 26;
+/** Defense-in-depth cap for radial mortar detonation bursts. */
+const MAX_MORTAR_BURST_ORBS = 32;
 
 /** Capsule beam defaults (overridden by optional `beamLengthFx` / `telegraphTicks` / `durationTicks`). */
 export const DEFAULT_BEAM_LENGTH_FX = 24_576; // 96 px
@@ -170,11 +177,13 @@ function estimateEnemyExitTick(world: WorldState, e: EnemySlot): number {
     }
     case 'rail': {
       const spd = world.timeline.scrollSpeedFx + e.vy;
-      return spd > 0 ? e.ageTicks + divTrunc(maxInt(0, BEAM_MAX_Y_FX - e.y), spd) : e.ageTicks + 1_000;
+      const holdRem = e.isMiniBoss ? maxInt(0, MINIBOSS_HOLD_TICKS - e.stateParam) : 0;
+      return spd > 0 ? e.ageTicks + holdRem + divTrunc(maxInt(0, BEAM_MAX_Y_FX - e.y), spd) : e.ageTicks + 1_000;
     }
     case 'sea_drift': {
       const spd = world.timeline.scrollSpeedFx + divTrunc(e.vy, 2);
-      return spd > 0 ? e.ageTicks + divTrunc(maxInt(0, BEAM_MAX_Y_FX - e.y), spd) : e.ageTicks + 1_000;
+      const holdRem = e.isMiniBoss ? maxInt(0, MINIBOSS_HOLD_TICKS - e.stateParam) : 0;
+      return spd > 0 ? e.ageTicks + holdRem + divTrunc(maxInt(0, BEAM_MAX_Y_FX - e.y), spd) : e.ageTicks + 1_000;
     }
     default:
       return e.vy > 0 ? e.ageTicks + divTrunc(maxInt(0, BEAM_MAX_Y_FX - e.y), e.vy) : e.ageTicks + 1_000;
@@ -314,9 +323,15 @@ function stepEnemyPath(world: WorldState, e: EnemySlot): void {
       break;
     }
     case 'rail':
-      // Locked strictly to the spawned track column while rolling relative to terrain scroll.
+      // Locked strictly to the spawned track column while rolling relative to terrain scroll;
+      // elite rail mini-bosses smoothly brake and hold mid-screen (~96..136 px) for a ~12 s kill window.
       e.x = e.spawnX;
-      e.y += world.timeline.scrollSpeedFx + e.vy;
+      if (e.isMiniBoss && e.y >= MINIBOSS_HOLD_START_Y_FX && e.stateParam < MINIBOSS_HOLD_TICKS) {
+        e.stateParam += 1;
+        e.y = minInt(MINIBOSS_HOLD_END_Y_FX, e.y + MINIBOSS_HOLD_CREEP_VY_FX);
+      } else {
+        e.y += world.timeline.scrollSpeedFx + e.vy;
+      }
       break;
     case 'strafe_h': {
       if (holdingBeam) {
@@ -392,7 +407,13 @@ function stepEnemyPath(world: WorldState, e: EnemySlot): void {
       break;
     }
     case 'sea_drift':
-      e.y += world.timeline.scrollSpeedFx + divTrunc(e.vy, 2);
+      // Elite naval mini-bosses smoothly brake and cruise mid-screen (~96..136 px) for a ~12 s kill window.
+      if (e.isMiniBoss && e.y >= MINIBOSS_HOLD_START_Y_FX && e.stateParam < MINIBOSS_HOLD_TICKS) {
+        e.stateParam += 1;
+        e.y = minInt(MINIBOSS_HOLD_END_Y_FX, e.y + MINIBOSS_HOLD_CREEP_VY_FX);
+      } else {
+        e.y += world.timeline.scrollSpeedFx + divTrunc(e.vy, 2);
+      }
       e.x = clampInt(
         e.spawnX + fxMul(fxSin((e.ageTicks * 4) & ANGLE_MASK), SEA_DRIFT_AMPLITUDE_FX),
         SINE_MARGIN_FX,
@@ -724,10 +745,11 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number): voi
 }
 
 function spawnMortarImpactOrbs(world: WorldState, x: number, y: number, count: number): void {
-  if (count <= 0) return;
+  const safeCount = clampInt(count, 0, MAX_MORTAR_BURST_ORBS);
+  if (safeCount <= 0) return;
   if (x < 0 || x > PLAYFIELD_W_FX || y < 0 || y > PLAYFIELD_H_FX) return;
-  const step = divTrunc(1024, count);
-  for (let i = 0; i < count; i++) {
+  const step = divTrunc(1024, safeCount);
+  for (let i = 0; i < safeCount; i++) {
     const idx = allocEnemyBullet(world);
     if (idx === -1) return;
     const b = world.pools.enemyBullets[idx] as EnemyBulletSlot;

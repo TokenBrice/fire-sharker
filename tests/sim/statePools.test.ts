@@ -318,6 +318,8 @@ function populate(world: WorldState): void {
   world.boss.windForceFx = -64;
   world.boss.windTelegraphTicks = 12;
   world.boss.windActiveTicks = 90;
+  world.boss.windCycleTick = 140;
+  world.boss.coopSoloRescaled = true;
   world.boss.summonTimers.push(180);
   world.boss.summonSalvagePaid = 45;
   world.boss.shutterCycleTick = 60;

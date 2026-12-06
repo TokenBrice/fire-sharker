@@ -23,7 +23,7 @@ export const SECTOR_6: SectorDef = {
   bossTrackId: 'bgm_boss_otakebi',
   techTier: 3,
   bossId: 'boss_s6_otakebi',
-  clearNoHitBonusSalvage: 20,
+  clearNoHitBonusSalvage: 10,
   clearXpReward: 300,
   segments: [
     /* ---- seg0: Parting Clouds Ascent (1_350t, 'cloud_abyss', ZERO ground spawns) ---- */

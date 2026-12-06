@@ -163,11 +163,7 @@ function setSentinel(p: PlayerState, id: number, value: number): void {
 /* ------------------------------------------------------------------ */
 
 function isCoreArmoredForSeeker(world: WorldState, e: EnemySlot): boolean {
-  if (e.bossPartId === null || !isBossCoreUid(world.boss, e.uid)) return false;
-  if (e.coreArmoredAtTickStart) return true;
-  // W0/v1.0 compatibility: before WT2A separates coreArmoredAtTickStart, boss.ts stores !groupGuarded in shutterOpen.
-  if (world.boss.aliveHardpointsAtTickStart > 0 && !e.shutterOpen) return true;
-  return false;
+  return e.bossPartId !== null && isBossCoreUid(world.boss, e.uid) && e.coreArmoredAtTickStart;
 }
 
 function isEligibleSeekerTarget(world: WorldState, e: EnemySlot, allowBoss: boolean): boolean {

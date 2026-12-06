@@ -354,7 +354,7 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
 
   const speed = p.chillTicks > 0 ? divTrunc(p.loadout.moveSpeedFx * 7, 10) : p.loadout.moveSpeedFx;
   const diag = fxMul(FX_INV_SQRT2, speed);
-  const windX = boss.active && !boss.defeated && !boss.timedOut ? boss.windForceFx : 0;
+  const windX = boss.active && !boss.defeated && !boss.timedOut && boss.windActiveTicks > 0 ? boss.windForceFx : 0;
   const desiredDx = (desiredMask & INPUT_BIT.LEFT) !== 0 ? -1 : (desiredMask & INPUT_BIT.RIGHT) !== 0 ? 1 : 0;
   const desiredDy = (desiredMask & INPUT_BIT.UP) !== 0 ? -1 : (desiredMask & INPUT_BIT.DOWN) !== 0 ? 1 : 0;
 
