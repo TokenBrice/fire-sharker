@@ -794,7 +794,9 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
   });
 
   it('WT1B Hybrid Core + Sector Atlas: omits normals/fallback tiles at runtime, dedupes P1/P2 silhouettes, fits <= 10 MB VRAM & bakes Core in <= 100 ms', () => {
-    // Warm V8 TurboFan JIT once so process.cpuUsage() measures pure bake CPU work rather than background JIT threads
+    // Warm V8 TurboFan JIT twice so background compiler threads finish before process.cpuUsage()
+    // measures pure bake CPU work (real single bake is ~20 ms).
+    bakeCoreSprites({ includeNormals: false });
     bakeCoreSprites({ includeNormals: false });
     const cpu0 = process.cpuUsage();
     const coreBaked = bakeCoreSprites({ includeNormals: false });

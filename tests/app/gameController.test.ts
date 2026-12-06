@@ -1236,6 +1236,7 @@ describe('GameController Phase 1 committee regression suite', () => {
 
     // Inject a durable failure on commitSortieSettlement (payout write fails).
     const firstRunId = internal.runId;
+    const realCommit = internal.storage!.commitSortieSettlement.bind(internal.storage!);
     const settleSpy = vi.spyOn(internal.storage!, 'commitSortieSettlement');
     settleSpy.mockRejectedValue(new Error('disk full on payout'));
     await internal.handleSortieEnd('victory');
@@ -1272,7 +1273,6 @@ describe('GameController Phase 1 committee regression suite', () => {
     await expect(closeHandler!()).rejects.toThrow('disk full on payout');
 
     // Final Council P0: Starting and aborting a DIFFERENT campaign must NEVER wipe Run 1's failed payout!
-    const realCommit = internal.storage!.commitSortieSettlement.bind(internal.storage!);
     settleSpy.mockImplementation(async (req) => {
       if ((req as { readonly runId?: string }).runId === firstRunId) throw new Error('disk full on payout');
       return realCommit(req);
