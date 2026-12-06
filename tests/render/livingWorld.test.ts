@@ -15,6 +15,13 @@ import {
 import { clearEvents, pushEvent } from '@sim/state/events';
 import { allocBossEnemy, allocEnemy, allocEnemyBullet, freeSlot } from '@sim/state/pools';
 import { computeStateHash, createWorldState, serializeWorldState, type WorldState } from '@sim/state/world';
+import { BIOME_THEMES } from '@render/biomes';
+import {
+  BOSS_S1_VISUAL_SPEC,
+  registerBossVisualSpec,
+  unregisterBossVisualSpec,
+  type BossVisualSpec,
+} from '@render/bossVisuals';
 import {
   BOSS_CHAIN_BLAST_POINTS,
   BOSS_IMPLOSION_FLASH_CAP,
@@ -1270,5 +1277,169 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     expect(vfx.rings.filter((r) => r.active)).toHaveLength(0);
     expect(vfx.steamArcs.filter((a) => a.active)).toHaveLength(0);
     expect(vfx.bombFlashAlpha).toBe(0);
+  });
+
+  it('WT1B §8.1 #10: routes slag_splash on slag, suppresses craters/husks on cloud_abyss, supports ocean_fleet bridges, gates train on hasDecorativeTrain, and handles multi-core custom BossVisualSpec', () => {
+    // 1. Slag surface: emits 'slag_splash' (amber-copper V03_LIVING.slagMid/slagFoam), 0 craters, 0 husks
+    const slagSampler = createMockSampler({ surfaceAt: () => 'slag' });
+    const wSlag = makeWorld(70, 'sec_3_foundry_rail');
+    const vfxSlag = new VfxSystem(wSlag.runSeed, {}, slagSampler);
+    const evSlag = pushEvent(wSlag.events, 'enemy_destroyed', wSlag.tick, 0)!;
+    evSlag.xFx = 100 * FX_SCALE;
+    evSlag.yFx = 150 * FX_SCALE;
+    evSlag.kind = 'ground';
+    evSlag.size = 'large';
+    vfxSlag.ingestEvents(wSlag.events, wSlag);
+
+    expect(vfxSlag.decals.filter((d) => d.active)).toHaveLength(0);
+    expect(vfxSlag.living.activeHuskCount()).toBe(0);
+    const slagFx = vfxSlag.waterFx.filter((w) => w.active);
+    expect(slagFx).toHaveLength(1);
+    expect(slagFx[0]!.kind).toBe('slag_splash');
+    for (const fx of slagFx) {
+      expect(fx.color).toBe(V03_LIVING.slagMid);
+      expect(fx.foamColor).toBe(V03_LIVING.slagFoam);
+    }
+
+    // 2. Cloud abyss surface: 0 craters, 0 husks, 0 water/slag FX
+    const cloudSampler = createMockSampler({ surfaceAt: () => 'cloud_abyss' });
+    const wCloud = makeWorld(71, 'sec_6_sky_citadel');
+    const vfxCloud = new VfxSystem(wCloud.runSeed, {}, cloudSampler);
+    const evCloud = pushEvent(wCloud.events, 'enemy_destroyed', wCloud.tick, 0)!;
+    evCloud.xFx = 120 * FX_SCALE;
+    evCloud.yFx = 140 * FX_SCALE;
+    evCloud.kind = 'ground';
+    evCloud.size = 'large';
+    vfxCloud.ingestEvents(wCloud.events, wCloud);
+
+    expect(vfxCloud.decals.filter((d) => d.active)).toHaveLength(0);
+    expect(vfxCloud.living.activeHuskCount()).toBe(0);
+    expect(vfxCloud.waterFx.filter((w) => w.active)).toHaveLength(0);
+
+    // 3. Ocean Fleet (`hasRiverGorge: false`, `hasDestructibleBridges: true`, `waterKillGeysers: true`):
+    //    sea_causeway bridges still collapse cleanly and spawn water geysers + girders
+    expect(BIOME_THEMES.ocean_fleet.hasRiverGorge).toBe(false);
+    expect(BIOME_THEMES.ocean_fleet.hasDestructibleBridges).toBe(true);
+    expect(BIOME_THEMES.ocean_fleet.waterKillGeysers).toBe(true);
+    const seaSampler = createMockSampler({
+      surfaceAt: () => 'water',
+      bridges: [{ id: 501, worldY: PLAYFIELD_H - 160, centerX: 135, spanW: 38, spanH: 20, kind: 'sea_causeway' }],
+    });
+    const wSea = makeWorld(72, 'sec_2_azure_armada');
+    const vfxSea = new VfxSystem(wSea.runSeed, {}, seaSampler);
+    const evSea = pushEvent(wSea.events, 'enemy_destroyed', wSea.tick, 0)!;
+    evSea.xFx = 135 * FX_SCALE;
+    evSea.yFx = 160 * FX_SCALE;
+    evSea.kind = 'ground';
+    evSea.size = 'large';
+    vfxSea.ingestEvents(wSea.events, wSea);
+    expect(vfxSea.living.destroyedBridgeIds.has(501)).toBe(true);
+    expect(vfxSea.debris.filter((d) => d.active && d.kind === 'girder')).toHaveLength(4);
+    expect(vfxSea.waterFx.filter((w) => w.active && w.kind === 'geyser').length).toBeGreaterThanOrEqual(2);
+
+    // 4. Decorative freight train is gated strictly on `field.hasDecorativeTrain` (suppressed on iron_rail & arctic_citadel!)
+    for (const secId of ['sec_3_foundry_rail', 'sec_5_frostbound'] as const) {
+      const wRail = makeWorld(73, secId);
+      const railField = new Sector1TerrainField(secId);
+      expect(railField.hasDecorativeTrain).toBe(false);
+      const vfxRail = new VfxSystem(wRail.runSeed, {}, railField);
+      wRail.tick = 10;
+      wRail.timeline.segmentIndex = 4; // Seg 5 rail corridor
+      wRail.timeline.totalScrollPxFx = 1_500 * FX_SCALE;
+      vfxRail.observeWorld(wRail);
+      expect(vfxRail.living.train.active, `${secId} must not spawn S1 decorative train`).toBe(false);
+    }
+
+    // 5. Data-driven multi-core custom BossVisualSpec (2 cores + 6 hardpoints across armorGroup 0 & 1)
+    const customBossId = 'boss_test_twin_core';
+    const customSpec: BossVisualSpec = {
+      ...BOSS_S1_VISUAL_SPEC,
+      bossId: customBossId,
+      sectorId: 'sec_4_scorched_dune',
+      layer: 'air',
+      cores: [
+        {
+          ...BOSS_S1_VISUAL_SPEC.cores[0]!,
+          corePartId: 'boss_test_core_left',
+          armorGroup: 0,
+          offsetX: -30,
+          offsetY: 0,
+        },
+        {
+          ...BOSS_S1_VISUAL_SPEC.cores[0]!,
+          corePartId: 'boss_test_core_right',
+          armorGroup: 1,
+          offsetX: 30,
+          offsetY: 0,
+        },
+      ],
+      parts: [
+        { ...BOSS_S1_VISUAL_SPEC.parts[0]!, partId: 'boss_test_p0', armorGroup: 0 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[1]!, partId: 'boss_test_p1', armorGroup: 0 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[2]!, partId: 'boss_test_p2', armorGroup: 0 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[0]!, partId: 'boss_test_p3', armorGroup: 1 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[1]!, partId: 'boss_test_p4', armorGroup: 1 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[2]!, partId: 'boss_test_p5', armorGroup: 1 },
+      ],
+    };
+
+    registerBossVisualSpec(customSpec);
+    try {
+      const wBoss = makeWorld(74, 'sec_4_scorched_dune');
+      wBoss.tick = 1;
+      wBoss.boss.active = true;
+      wBoss.boss.bossId = customBossId as unknown as WorldState['boss']['bossId'];
+      wBoss.boss.x = 135 * FX_SCALE;
+      wBoss.boss.y = 90 * FX_SCALE;
+      wBoss.boss.totalHardpoints = 6;
+      wBoss.boss.destroyedHardpoints = 0;
+      wBoss.boss.coreHpSub = 400_000;
+      wBoss.boss.coreMaxHpSub = 400_000;
+
+      const partSlots: number[] = [];
+      for (const pid of [
+        'boss_test_p0', 'boss_test_p1', 'boss_test_p2',
+        'boss_test_p3', 'boss_test_p4', 'boss_test_p5',
+        'boss_test_core_left', 'boss_test_core_right',
+      ]) {
+        const idx = allocBossEnemy(wBoss);
+        const slot = wBoss.pools.enemies[idx]!;
+        slot.bossPartId = pid as unknown as typeof slot.bossPartId;
+        slot.layer = 'air';
+        slot.x = wBoss.boss.x;
+        slot.y = wBoss.boss.y;
+        slot.hpSub = 100_000;
+        slot.maxHpSub = 100_000;
+        partSlots.push(idx);
+      }
+
+      const vfxBoss = new VfxSystem(wBoss.runSeed);
+      vfxBoss.observeWorld(wBoss);
+      expect(vfxBoss.living.boss.bossId).toBe(customBossId);
+      expect(vfxBoss.living.boss.layer).toBe('air');
+      expect(vfxBoss.living.boss.cores).toHaveLength(2);
+      expect(vfxBoss.living.boss.cores[0]!.armorBroken).toBe(false);
+      expect(vfxBoss.living.boss.cores[1]!.armorBroken).toBe(false);
+      expect(vfxBoss.living.boss.wreckedPartIds.size).toBe(0);
+
+      // Destroy all 3 armorGroup=0 parts -> ONLY left core breaks & slides open while right core stays sealed!
+      for (let i = 0; i < 3; i++) freeSlot(wBoss.pools.enemies, partSlots[i]!);
+      wBoss.boss.destroyedHardpoints = 3;
+      wBoss.tick = 2;
+      vfxBoss.observeWorld(wBoss);
+
+      expect(vfxBoss.living.boss.wreckedPartIds.has('boss_test_p0')).toBe(true);
+      expect(vfxBoss.living.boss.wreckedPartIds.has('boss_test_p1')).toBe(true);
+      expect(vfxBoss.living.boss.wreckedPartIds.has('boss_test_p2')).toBe(true);
+      expect(vfxBoss.living.boss.wreckedPartIds.has('boss_test_p3')).toBe(false);
+      expect(vfxBoss.living.boss.cores[0]!.armorBroken).toBe(true);
+      expect(vfxBoss.living.boss.cores[1]!.armorBroken).toBe(false);
+
+      for (let t = 0; t < BOSS_SHUTTER_ANIM_TICKS; t++) vfxBoss.step();
+      expect(vfxBoss.living.boss.cores[0]!.shutterOpenT).toBe(1);
+      expect(vfxBoss.living.boss.cores[1]!.shutterOpenT).toBe(0);
+    } finally {
+      unregisterBossVisualSpec(customBossId);
+    }
   });
 });

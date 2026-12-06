@@ -23,6 +23,24 @@ export type Pt2 = readonly [number, number];
 export type MaterialRamp = readonly number[];
 
 /** Pure baked output buffer returned by modular Wave 2 sub-bakers (matches `RawBakedSprite`). */
+/** Options controlling optional CPU normal generation & sprite subset filtering during baking. */
+export interface BakeOptions {
+  /** Generate CPU tangent-space `normalRgba` (default `true` for direct sub-baker calls & unit audits; `false` at runtime). */
+  readonly includeNormals?: boolean;
+  /** Include legacy `tile_s1_*` fallback tiles in `bakeTerrainAndFxSprites2x` (default `true`; `false` at runtime). */
+  readonly includeFallbackTiles?: boolean;
+  /** Optional allowlist of sprite IDs to bake (skips painting excluded sprites for fast cold-boot / lazy packs). */
+  readonly onlyIds?: ReadonlySet<string>;
+  /** Optional denylist of sprite IDs to skip baking. */
+  readonly excludeIds?: ReadonlySet<string>;
+}
+
+/** Resolve whether a sprite on `layer` should generate tangent-space `normalRgba`. */
+export function shouldBakeNormals(layer: RenderLayerId, includeNormals = true): boolean {
+  if (!includeNormals) return false;
+  return layer === 'L0_Terrain' || layer === 'L1_GroundFX' || layer === 'L2_GroundUnits' || layer === 'L3_AirUnits';
+}
+
 export interface BakedSprite2x {
   readonly id: string;
   readonly width: number;
@@ -45,6 +63,12 @@ const KEY_Z = 0.4737;
 const RIM_X = 0.52;
 const RIM_Y = 0.62;
 const RIM_Z = 0.5875;
+
+/** Precomputed normalized half-vector between view (0,0,1) and key light. */
+const HALF_LEN = Math.sqrt(KEY_X * KEY_X + KEY_Y * KEY_Y + (KEY_Z + 1) * (KEY_Z + 1));
+const HALF_X = KEY_X / HALF_LEN;
+const HALF_Y = KEY_Y / HALF_LEN;
+const HALF_Z = (KEY_Z + 1) / HALF_LEN;
 
 const BAYER4: readonly number[] = [
   0 / 16, 8 / 16, 2 / 16, 10 / 16,
@@ -70,23 +94,19 @@ export function bayer4(x: number, y: number): number {
 
 /** Evaluate directional key + rim normal intensity in `[0, 1]`. */
 export function shadeNormal(nx: number, ny: number, nz: number, specPower = 0): number {
-  const len = Math.hypot(nx, ny, nz) || 1;
-  const ux = nx / len;
-  const uy = ny / len;
-  const uz = nz / len;
-  const ndl = Math.max(0, ux * KEY_X + uy * KEY_Y + uz * KEY_Z);
-  const rim = Math.max(0, ux * RIM_X + uy * RIM_Y + uz * RIM_Z) * 0.14;
-  let lum = 0.1 + ndl * 0.8 + rim;
+  const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+  const inv = 1 / len;
+  const ux = nx * inv;
+  const uy = ny * inv;
+  const uz = nz * inv;
+  const ndl = ux * KEY_X + uy * KEY_Y + uz * KEY_Z;
+  const rim = ux * RIM_X + uy * RIM_Y + uz * RIM_Z;
+  let lum = 0.1 + (ndl > 0 ? ndl * 0.8 : 0) + (rim > 0 ? rim * 0.14 : 0);
   if (specPower > 0) {
-    // Half-vector between view (0,0,1) and key light
-    const hx = KEY_X;
-    const hy = KEY_Y;
-    const hz = KEY_Z + 1;
-    const hl = Math.hypot(hx, hy, hz) || 1;
-    const ndh = Math.max(0, (ux * hx + uy * hy + uz * hz) / hl);
-    lum += Math.pow(ndh, specPower) * 0.32;
+    const ndh = ux * HALF_X + uy * HALF_Y + uz * HALF_Z;
+    if (ndh > 0) lum += Math.pow(ndh, specPower) * 0.32;
   }
-  return clamp(lum, 0, 1);
+  return lum < 0 ? 0 : lum > 1 ? 1 : lum;
 }
 
 /** Map normalized shade `[0, 1]` onto an audited `MaterialRamp` using subtle Bayer dithering. */
@@ -109,7 +129,7 @@ export class Px2x {
   readonly nz: Float32Array;
   /** Bitmask: 1 = analytical normal explicitly written (don't overwrite with Sobel). */
   private readonly hasAnalyticNormal: Uint8Array;
-  readonly emissiveRgba: Uint8ClampedArray;
+  private _emissiveRgba: Uint8ClampedArray | null = null;
   private emissiveDirty = false;
 
   constructor(
@@ -123,8 +143,14 @@ export class Px2x {
     this.ny = new Float32Array(n);
     this.nz = new Float32Array(n);
     this.hasAnalyticNormal = new Uint8Array(n);
-    this.emissiveRgba = new Uint8ClampedArray(n * 4);
     this.nz.fill(1);
+  }
+
+  get emissiveRgba(): Uint8ClampedArray {
+    if (!this._emissiveRgba) {
+      this._emissiveRgba = new Uint8ClampedArray(this.w * this.h * 4);
+    }
+    return this._emissiveRgba;
   }
 
   inBounds(x: number, y: number): boolean {
@@ -153,10 +179,10 @@ export class Px2x {
     this.rgba[o + 3] = Math.max(0, Math.min(255, Math.round(alpha)));
     if (hVal !== undefined) this.height[p] = clamp(hVal, 0, 1);
     if (nx !== undefined && ny !== undefined && nz !== undefined) {
-      const len = Math.hypot(nx, ny, nz) || 1;
-      this.nx[p] = nx / len;
-      this.ny[p] = ny / len;
-      this.nz[p] = nz / len;
+      const inv = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+      this.nx[p] = nx * inv;
+      this.ny[p] = ny * inv;
+      this.nz[p] = nz * inv;
       this.hasAnalyticNormal[p] = 1;
     } else {
       // Clear stale analytic normals when flat/height-only primitives (`rect`, `panelSeam`, `line`) overwrite a plate
@@ -179,10 +205,30 @@ export class Px2x {
   ): void {
     const ix = Math.round(x);
     const iy = Math.round(y);
-    if (!this.inBounds(ix, iy)) return;
-    const lum = shadeNormal(nx, ny, nz, specPower);
-    const hex = pickRampHex(ramp, lum, ix, iy, dither);
-    this.set(ix, iy, hex, alpha, hVal, nx, ny, nz);
+    if (ix < 0 || iy < 0 || ix >= this.w || iy >= this.h) return;
+    const inv = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+    const ux = nx * inv;
+    const uy = ny * inv;
+    const uz = nz * inv;
+    const ndl = ux * KEY_X + uy * KEY_Y + uz * KEY_Z;
+    const rim = ux * RIM_X + uy * RIM_Y + uz * RIM_Z;
+    let lum = 0.1 + (ndl > 0 ? ndl * 0.8 : 0) + (rim > 0 ? rim * 0.14 : 0);
+    if (specPower > 0) {
+      const ndh = ux * HALF_X + uy * HALF_Y + uz * HALF_Z;
+      if (ndh > 0) lum += Math.pow(ndh, specPower) * 0.32;
+    }
+    const hex = pickRampHex(ramp, lum < 0 ? 0 : lum > 1 ? 1 : lum, ix, iy, dither);
+    const p = iy * this.w + ix;
+    const o = p * 4;
+    this.rgba[o] = (hex >>> 16) & 255;
+    this.rgba[o + 1] = (hex >>> 8) & 255;
+    this.rgba[o + 2] = hex & 255;
+    this.rgba[o + 3] = alpha <= 0 ? 0 : alpha >= 255 ? 255 : Math.round(alpha);
+    this.height[p] = hVal < 0 ? 0 : hVal > 1 ? 1 : hVal;
+    this.nx[p] = ux;
+    this.ny[p] = uy;
+    this.nz[p] = uz;
+    this.hasAnalyticNormal[p] = 1;
   }
 
   /** Paint emissive glow pixel (for cockpits, engines, reactors, energy cores). */
@@ -190,12 +236,13 @@ export class Px2x {
     const ix = Math.round(x);
     const iy = Math.round(y);
     if (!this.inBounds(ix, iy)) return;
+    const em = this.emissiveRgba;
     const o = (iy * this.w + ix) * 4;
     const clampedAlpha = Math.max(0, Math.min(255, Math.round(alpha)));
-    this.emissiveRgba[o] = (hex >>> 16) & 255;
-    this.emissiveRgba[o + 1] = (hex >>> 8) & 255;
-    this.emissiveRgba[o + 2] = hex & 255;
-    this.emissiveRgba[o + 3] = clampedAlpha;
+    em[o] = (hex >>> 16) & 255;
+    em[o + 1] = (hex >>> 8) & 255;
+    em[o + 2] = hex & 255;
+    em[o + 3] = clampedAlpha;
     if (clampedAlpha > 0) this.emissiveDirty = true;
   }
 
@@ -216,7 +263,7 @@ export class Px2x {
     this.rgba[o + 3] = 0;
     this.height[p] = 0;
     this.hasAnalyticNormal[p] = 0;
-    this.emissiveRgba[o + 3] = 0;
+    if (this._emissiveRgba) this._emissiveRgba[o + 3] = 0;
   }
 
   /** Solid flat rectangle (with optional height). */
@@ -562,10 +609,12 @@ export class Px2x {
             const gy =
               hAt(x - 1, y + 1) + 2 * hAt(x, y + 1) + hAt(x + 1, y + 1) -
               (hAt(x - 1, y - 1) + 2 * hAt(x, y - 1) + hAt(x + 1, y - 1));
-            const len = Math.hypot(-gx * 1.4, -gy * 1.4, 1) || 1;
-            ux = (-gx * 1.4) / len;
-            uy = (-gy * 1.4) / len;
-            uz = 1 / len;
+            const gsx = -gx * 1.4;
+            const gsy = -gy * 1.4;
+            const inv = 1 / (Math.sqrt(gsx * gsx + gsy * gsy + 1) || 1);
+            ux = gsx * inv;
+            uy = gsy * inv;
+            uz = inv;
           }
           const o = p * 4;
           normalRgba[o] = Math.round(clamp(ux * 0.5 + 0.5, 0, 1) * 255);
@@ -585,7 +634,7 @@ export class Px2x {
       layer,
       rgba: this.rgba,
       ...(normalRgba ? { normalRgba } : {}),
-      ...(this.emissiveDirty ? { emissiveRgba: this.emissiveRgba } : {}),
+      ...(this.emissiveDirty && this._emissiveRgba ? { emissiveRgba: this._emissiveRgba } : {}),
     };
   }
 }

@@ -513,6 +513,10 @@ export const V03_LIVING = {
   geyserBase: 0x3b5861,
   geyserMid: 0x5d7e85,
   geyserFoam: 0x8ea8ab,
+  // Muted amber-copper slag splashes for Sector 3 foundry troughs (never pure white)
+  slagBase: 0x573b2b,
+  slagMid: 0x7d573c,
+  slagFoam: 0xa67c56,
   // Dark tarnished brass casings (never medal-bright gold)
   casingDark: 0x4d3c1e,
   casingMid: 0x785f30,

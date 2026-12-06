@@ -3,6 +3,7 @@
  * Bakes every procedural sprite in Node (zero WebGL/DOM) and checks pixels directly.
  */
 import { describe, expect, it } from 'vitest';
+import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
   COLOR_BLIND_MODES,
@@ -29,8 +30,13 @@ import {
   type ColorMatrix,
 } from '@render/palette';
 import {
+  CORE_SPRITE_IDS,
+  FALLBACK_TILE_SPRITE_IDS,
+  SECTOR_1_SPRITE_IDS,
   SPRITE_IDS,
+  bakeCoreSprites,
   bakeProceduralSprites,
+  bakeSectorPack,
   type RawBakedSprite,
   type SpriteId,
 } from '@render/sprites/proceduralBakery';
@@ -74,9 +80,28 @@ const isMagenta = (r: number, g: number, b: number): boolean => {
 const isDark = (r: number, g: number, b: number): boolean => rgbToHsv(r, g, b).v <= 0.2;
 
 describe('procedural bakery', () => {
-  it('bakes every v0.1a + v0.1b + v0.2 + v0.3 2× sprite with exact dimensions and visible pixels', () => {
+  it('partitions Core, Sector 1, and Fallback Tile manifests cleanly and bakes every 2× sprite with visible pixels', () => {
     expect(baked.size).toBe(SPRITE_IDS.length);
-    expect(SPRITE_IDS.length).toBe(199); // full v0.3 native 2× manifest
+    expect(SPRITE_IDS.length).toBe(
+      CORE_SPRITE_IDS.length + SECTOR_1_SPRITE_IDS.length + FALLBACK_TILE_SPRITE_IDS.length,
+    );
+
+    const s1Set = new Set<string>(SECTOR_1_SPRITE_IDS);
+    const tileSet = new Set<string>(FALLBACK_TILE_SPRITE_IDS);
+    for (const id of CORE_SPRITE_IDS) {
+      expect(s1Set.has(id), `${id} duplicated in Sector 1`).toBe(false);
+      expect(tileSet.has(id), `${id} duplicated in Fallback Tiles`).toBe(false);
+      expect(id.startsWith('tile_s1_'), `${id} tile leaked into Core`).toBe(false);
+    }
+    for (const id of SECTOR_1_SPRITE_IDS) {
+      expect(tileSet.has(id), `${id} duplicated in Fallback Tiles`).toBe(false);
+    }
+
+    const coreBaked = bakeCoreSprites({ includeNormals: false });
+    const s1Baked = bakeSectorPack('sec_1_emerald_foothills', { includeNormals: false });
+    expect([...coreBaked.keys()].sort()).toEqual([...CORE_SPRITE_IDS].sort());
+    expect([...s1Baked.keys()].sort()).toEqual([...SECTOR_1_SPRITE_IDS].sort());
+
     for (const s of all) {
       expect(s.pixelScale, s.id).toBe(2);
       expect(s.rgba.length, s.id).toBe(s.width * s.height * 4);
@@ -139,9 +164,9 @@ describe('procedural bakery', () => {
       ordnance_mine: [28, 28],
       ordnance_heavy_rocket: [24, 40],
       boss_s1_hull: [232, 152],
-      boss_s1_treads_1: [232, 152],
-      boss_s1_treads_3: [232, 152],
-      boss_s1_hull_scar_3: [232, 152],
+      boss_s1_treads_1: [34, 144],
+      boss_s1_treads_3: [34, 144],
+      boss_s1_hull_scar_3: [82, 136],
       boss_s1_hulk_split: [232, 152],
       boss_s1_core_bay: [64, 56],
       boss_s1_shutter_left: [28, 48],
@@ -169,7 +194,7 @@ describe('procedural bakery', () => {
     expect(TILE_SIZE * TILE_COLS).toBe(PLAYFIELD_W);
     expect(TILE_SIZE * TILE_ROWS).toBe(PLAYFIELD_H);
     expect([TILE_COLS, TILE_ROWS]).toEqual([9, 12]);
-    expect(tiles.length).toBe(8);
+    expect(tiles.length).toBe(FALLBACK_TILE_SPRITE_IDS.length);
   });
 
   it('is fully deterministic', () => {
@@ -237,6 +262,10 @@ describe('Toaplan Palette Law', () => {
       expect(violations(nonBullets, isInForbiddenBulletBand, COLOR_BLIND_MATRICES[mode])).toEqual([]);
     });
   }
+
+  it('has zero non-bullet pixels in the forbidden band after the high_contrast ColorMatrix', () => {
+    expect(violations(nonBullets, isInForbiddenBulletBand, HIGH_CONTRAST_MATRIX)).toEqual([]);
+  });
 
   it('ships PixiJS-shaped 4×5 colour-blind matrices that keep white white (bullet cores survive)', () => {
     for (const mode of COLOR_BLIND_MODES) {

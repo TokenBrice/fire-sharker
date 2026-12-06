@@ -1,16 +1,20 @@
 /**
- * Unified shelf-packed `SpriteAtlas` (ARCHITECTURE.md §4.3, IMPLEMENTATION_PLAN_V0.3.md).
+ * Unified Hybrid Core + Lazy Sector `SpriteAtlas` & Premultiplied White `SilhouetteAtlas` (v1.0 WT1B).
  *
- * Every renderer draw call resolves sprites through `atlas.get(id)` / `atlas.entry(id)`.
- * Procedural sprites are shelf-packed into shared `2048×1024` premultiplied WebGL2
- * `BufferImageSource` pages with a `>= 1 px` edge-extrusion gutter around every frame
- * (preventing rotation bleed on quantized 16-angle sprites). Paired tangent-space
- * `normalRgba` and `emissiveRgba` sidecar pages are packed identically when present.
- *
- * Later, an Aseprite `sprites.png + sprites.json` export (with optional normal/emissive
- * sidecar sheets) can override any id via `loadAsepriteSheet()` with zero renderer or
- * gameplay changes. Single-frame `override()` calls `prev.texture.destroy(false)` so
- * shared shelf pages stay 100% live for every sibling frame.
+ * Key v1.0 VRAM & Performance Architecture (`<= 10 MB` Sprite/Atlas VRAM):
+ *  1. **Right-Sized Pages:**
+ *     - Core Albedo: `1024×1024` (`4.0 MB`, baked once at startup with `includeNormals: false`)
+ *     - Sector Albedo: `1024×512` (`2.0 MB`, mounted lazily per sector via `mountSectorPack`)
+ *  2. **Opt-in GPU Normals (`includeNormals: false` at runtime, `true` in unit audits):**
+ *     - Zero `atlas:normal:p*` pages uploaded at runtime (`-8 MB` VRAM savings).
+ *  3. **Split Premultiplied-Alpha White Silhouette Atlases (`2.0 MB` total):**
+ *     - Core Silhouette `512×512` (`1.0 MB`, automatically deduplicating identical P1/P2 airframe shapes!)
+ *     - Sector Silhouette `512×512` (`1.0 MB`)
+ *     - Uses `alphaMode: 'premultiplied-alpha'` + `1 px` gutter extrusion; serves BOTH white hit-flashes
+ *       (`tint = 0xffffff`) and dark shadows (`tint = 0x000000; alpha = AIR_SHADOW_ALPHA * callerAlpha`).
+ *  4. **Decoupled Runtime Emissive Sheet (`256×256` = `0.25 MB` per sector pack):**
+ *     - Independently shelf-packs ONLY runtime-rendered emissives (`boss_*_core_*`), keeping Core at `0 B`
+ *       and Sector 1 at `0.25 MB` instead of mirroring full albedo pages!
  */
 
 import { Assets, BufferImageSource, Rectangle, Texture, type Spritesheet, type TextureSource } from 'pixi.js';
@@ -18,9 +22,19 @@ import type { RawBakedSprite, SpriteId } from './proceduralBakery';
 
 export type { RawBakedSprite, SpriteId } from './proceduralBakery';
 
-/** Default WebGL2 shelf-atlas page dimensions & edge-extrusion gutter width (px). */
-export const ATLAS_PAGE_W = 2048;
-export const ATLAS_PAGE_H = 1024;
+/** Right-sized WebGL2 shelf-atlas page dimensions & edge-extrusion gutter width (px). */
+export const CORE_ATLAS_PAGE_W = 1024;
+export const CORE_ATLAS_PAGE_H = 1024;
+export const SECTOR_ATLAS_PAGE_W = 1024;
+export const SECTOR_ATLAS_PAGE_H = 512;
+export const SILHOUETTE_PAGE_W = 512;
+export const SILHOUETTE_PAGE_H = 512;
+export const EMISSIVE_PAGE_W = 256;
+export const EMISSIVE_PAGE_H = 256;
+
+/** Default shelf-atlas page dimensions (`1024×1024`). */
+export const ATLAS_PAGE_W = CORE_ATLAS_PAGE_W;
+export const ATLAS_PAGE_H = CORE_ATLAS_PAGE_H;
 export const ATLAS_GUTTER_PX = 1;
 
 /** Structural input accepted by `createPixiAtlas` (matches both `RawBakedSprite` & `BakedSprite2x`). */
@@ -58,6 +72,39 @@ export interface LoadAsepriteSheetOptions {
   readonly pixelScale?: 1 | 2;
 }
 
+export interface PixiAtlasOptions {
+  readonly pageW?: number;
+  readonly pageH?: number;
+  readonly emissivePageW?: number;
+  readonly emissivePageH?: number;
+  /**
+   * `'runtime'` shelf-packs ONLY runtime-rendered emissives (`boss_*_core_*`) into independent `256×256` pages.
+   * `'all'` shelf-packs every sprite carrying `emissiveRgba` into independent emissive pages.
+   * `'none'` skips emissive pages entirely.
+   */
+  readonly emissiveMode?: 'runtime' | 'all' | 'none';
+  /** Upload tangent-space normal pages if `normalRgba` is present (default `true` for standalone; `false` in runtime Hybrid). */
+  readonly includeNormals?: boolean;
+  /** Label prefix for GPU `BufferImageSource`s (e.g. `'core'` or `'sector:sec_1_emerald_foothills'`). */
+  readonly labelPrefix?: string;
+  /** Build a paired deduplicated premultiplied-alpha white `SilhouetteAtlas` (default `false` for standalone; `true` in Hybrid). */
+  readonly buildSilhouettes?: boolean;
+  readonly silhouettePageW?: number;
+  readonly silhouettePageH?: number;
+}
+
+export interface SilhouetteAtlas {
+  get(id: string): Texture | null;
+  has(id: string): boolean;
+  readonly pageSources: readonly BufferImageSource[];
+  /** Total sprites mapped into this silhouette atlas (including deduplicated P1/P2 aliases). */
+  readonly spriteCount: number;
+  /** Unique alpha shapes physically packed onto GPU silhouette pages. */
+  readonly uniqueShapeCount: number;
+  readonly vramBytes: number;
+  destroy(): void;
+}
+
 export interface SpriteAtlas {
   /** Texture for a sprite id (throws on unknown ids: a missing sprite is a content bug). */
   get(id: SpriteId): Texture;
@@ -65,8 +112,12 @@ export interface SpriteAtlas {
   entry(id: SpriteId): AtlasEntry;
   has(id: string): id is SpriteId;
   readonly ids: readonly SpriteId[];
-  /** Shared shelf-packed `BufferImageSource` pages owned by this atlas. */
+  /** Shared shelf-packed `BufferImageSource` pages owned by this atlas (albedo + optional normal/emissive/silhouette). */
   readonly pageSources: readonly BufferImageSource[];
+  /** Optional premultiplied-alpha white silhouette texture for hit-flash & shadow drawing. */
+  silhouette?(id: SpriteId): Texture | null;
+  /** Exact RGBA8 GPU VRAM across all active `pageSources` (bytes). */
+  readonly vramBytes?: number;
   /**
    * Replace one entry (Aseprite / hot-reload extension hook).
    * Calls `prev.texture.destroy(false)` so shared shelf pages remain intact for sibling frames;
@@ -79,6 +130,59 @@ export interface SpriteAtlas {
     anchorY?: number,
   ): void;
   destroy(): void;
+}
+
+export interface HybridSpriteAtlas extends SpriteAtlas {
+  silhouette(id: SpriteId): Texture | null;
+  readonly activeSectorId: string | null;
+  readonly corePageSources: readonly BufferImageSource[];
+  readonly sectorPageSources: readonly BufferImageSource[];
+  readonly coreVramBytes: number;
+  readonly sectorVramBytes: number;
+  readonly atlasVramBytes: number;
+  readonly vramBytes: number;
+  readonly coreSilhouetteSpriteCount: number;
+  readonly coreSilhouetteUniqueCount: number;
+  readonly sectorSilhouetteSpriteCount: number;
+  readonly sectorSilhouetteUniqueCount: number;
+  getCoreGpuSources(): readonly BufferImageSource[];
+  getSectorGpuSources(): readonly BufferImageSource[];
+  mountSectorPack(sectorId: string, sectorBaked: ReadonlyMap<string, AtlasBakedInput>): void;
+  unmountSectorPack(): void;
+}
+
+/** Returns true for sprites whose emissive sheet is sampled at runtime (`boss_*_core_*`). */
+export function isRuntimeEmissiveSpriteId(id: string): boolean {
+  return id.startsWith('boss_') && id.includes('_core_');
+}
+
+/** Returns true for L2/L3 unit sprites that require a white silhouette for hit-flashes or shadows. */
+export function needsSilhouetteSprite(raw: AtlasBakedInput): boolean {
+  if (raw.layer !== 'L2_GroundUnits' && raw.layer !== 'L3_AirUnits') return false;
+  const id = raw.id;
+  if (
+    id.startsWith('fx_prop_blur_') ||
+    id.startsWith('fx_afterburner_') ||
+    id.startsWith('wing_pod_lv') ||
+    id.startsWith('husk_') ||
+    id.startsWith('train_') ||
+    id.includes('_hull_scar_') ||
+    id.includes('_treads_') ||
+    id.includes('_turret_wreck')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** Compute exact RGBA8 GPU byte footprint of an array of `BufferImageSource`s. */
+export function computeSourcesVramBytes(sources: readonly BufferImageSource[]): number {
+  let bytes = 0;
+  for (let i = 0; i < sources.length; i++) {
+    const src = sources[i]!;
+    if (!src.destroyed) bytes += src.width * src.height * 4;
+  }
+  return bytes;
 }
 
 /**
@@ -120,69 +224,68 @@ interface Shelf {
   nextX: number;
 }
 
-interface Placement {
-  readonly raw: AtlasBakedInput;
+interface ShelfItem {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+interface GenericPlacement<T extends ShelfItem> {
+  readonly item: T;
   /** Interior top-left X inside the page (already inset by `ATLAS_GUTTER_PX`). */
   readonly x: number;
   /** Interior top-left Y inside the page (already inset by `ATLAS_GUTTER_PX`). */
   readonly y: number;
 }
 
-interface PackedPage {
+interface GenericPackedPage<T extends ShelfItem> {
   readonly width: number;
   readonly height: number;
   readonly shelves: Shelf[];
-  readonly placements: Placement[];
+  readonly placements: GenericPlacement<T>[];
   nextShelfY: number;
-  hasNormal: boolean;
-  hasEmissive: boolean;
 }
 
-function packIntoShelves(items: readonly AtlasBakedInput[]): PackedPage[] {
-  // Deterministic descending-height sort for tight shelf packing
+function packItemsIntoShelves<T extends ShelfItem>(
+  items: readonly T[],
+  pageW: number,
+  pageH: number,
+): GenericPackedPage<T>[] {
   const sorted = [...items].sort((a, b) => b.height - a.height || b.width - a.width || a.id.localeCompare(b.id));
-  const pages: PackedPage[] = [];
+  const pages: GenericPackedPage<T>[] = [];
 
-  const openPage = (minW: number, minH: number): PackedPage => {
-    const page: PackedPage = {
-      width: Math.max(ATLAS_PAGE_W, minW),
-      height: Math.max(ATLAS_PAGE_H, minH),
+  const openPage = (minW: number, minH: number): GenericPackedPage<T> => {
+    const page: GenericPackedPage<T> = {
+      width: Math.max(pageW, minW),
+      height: Math.max(pageH, minH),
       shelves: [],
       placements: [],
       nextShelfY: 0,
-      hasNormal: false,
-      hasEmissive: false,
     };
     pages.push(page);
     return page;
   };
 
-  for (const raw of sorted) {
-    const pw = raw.width + ATLAS_GUTTER_PX * 2;
-    const ph = raw.height + ATLAS_GUTTER_PX * 2;
+  for (const item of sorted) {
+    const pw = item.width + ATLAS_GUTTER_PX * 2;
+    const ph = item.height + ATLAS_GUTTER_PX * 2;
     let placed = false;
 
     for (const page of pages) {
-      // 1. Try existing shelves on this page
       for (const shelf of page.shelves) {
         if (shelf.h >= ph && shelf.nextX + pw <= page.width) {
-          page.placements.push({ raw, x: shelf.nextX + ATLAS_GUTTER_PX, y: shelf.y + ATLAS_GUTTER_PX });
+          page.placements.push({ item, x: shelf.nextX + ATLAS_GUTTER_PX, y: shelf.y + ATLAS_GUTTER_PX });
           shelf.nextX += pw;
-          if (raw.normalRgba) page.hasNormal = true;
-          if (raw.emissiveRgba) page.hasEmissive = true;
           placed = true;
           break;
         }
       }
       if (placed) break;
-      // 2. Open a new shelf on this page if room remains
       if (page.nextShelfY + ph <= page.height && pw <= page.width) {
         const shelf: Shelf = { y: page.nextShelfY, h: ph, nextX: pw };
         page.shelves.push(shelf);
         page.nextShelfY += ph;
-        page.placements.push({ raw, x: ATLAS_GUTTER_PX, y: shelf.y + ATLAS_GUTTER_PX });
-        if (raw.normalRgba) page.hasNormal = true;
-        if (raw.emissiveRgba) page.hasEmissive = true;
+        page.placements.push({ item, x: ATLAS_GUTTER_PX, y: shelf.y + ATLAS_GUTTER_PX });
         placed = true;
         break;
       }
@@ -193,9 +296,7 @@ function packIntoShelves(items: readonly AtlasBakedInput[]): PackedPage[] {
       const shelf: Shelf = { y: 0, h: ph, nextX: pw };
       page.shelves.push(shelf);
       page.nextShelfY = ph;
-      page.placements.push({ raw, x: ATLAS_GUTTER_PX, y: ATLAS_GUTTER_PX });
-      if (raw.normalRgba) page.hasNormal = true;
-      if (raw.emissiveRgba) page.hasEmissive = true;
+      page.placements.push({ item, x: ATLAS_GUTTER_PX, y: ATLAS_GUTTER_PX });
     }
   }
 
@@ -241,6 +342,200 @@ function blitWithGutter(
   }
 }
 
+/**
+ * Blit a single-channel alpha mask as premultiplied-alpha white (`R = A, G = A, B = A, A = A`)
+ * with `ATLAS_GUTTER_PX` clamped edge extrusion on all 4 sides & 4 corners.
+ */
+function blitWhiteSilhouetteWithGutter(
+  dst: Uint8ClampedArray,
+  pageW: number,
+  alphaMask: Uint8Array,
+  srcW: number,
+  srcH: number,
+  dstX: number,
+  dstY: number,
+): void {
+  const g = ATLAS_GUTTER_PX;
+  for (let y = -g; y < srcH + g; y++) {
+    const sy = y < 0 ? 0 : y >= srcH ? srcH - 1 : y;
+    const dy = dstY + y;
+    for (let x = -g; x < srcW + g; x++) {
+      const sx = x < 0 ? 0 : x >= srcW ? srcW - 1 : x;
+      const dx = dstX + x;
+      const a = alphaMask[sy * srcW + sx] ?? 0;
+      const doff = (dy * pageW + dx) * 4;
+      dst[doff] = a;
+      dst[doff + 1] = a;
+      dst[doff + 2] = a;
+      dst[doff + 3] = a;
+    }
+  }
+}
+
+function extractAlphaMaskAndHash(raw: AtlasBakedInput): { alpha: Uint8Array; hash: number } {
+  const count = raw.width * raw.height;
+  const alpha = new Uint8Array(count);
+  let h = 0x811c9dc5;
+  h = Math.imul(h ^ raw.width, 0x01000193);
+  h = Math.imul(h ^ raw.height, 0x01000193);
+  const rgba = raw.rgba;
+  for (let i = 0; i < count; i++) {
+    const a = rgba[i * 4 + 3] ?? 0;
+    alpha[i] = a;
+    h = Math.imul(h ^ a, 0x01000193);
+  }
+  return { alpha, hash: h >>> 0 };
+}
+
+function alphaMasksEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+interface UniqueSilhouetteShape extends ShelfItem {
+  readonly alpha: Uint8Array;
+  readonly members: AtlasBakedInput[];
+}
+
+/**
+ * Build a deduplicated premultiplied-alpha white `SilhouetteAtlas` (`512×512` default pages,
+ * `1 px` extruded gutter). Automatically collapses identical alpha masks (e.g. P1/P2 airframes
+ * and `plane_p*` aliases) onto the same packed silhouette frame.
+ */
+export function createSilhouetteAtlas(
+  baked: ReadonlyMap<string, AtlasBakedInput>,
+  opts?: {
+    readonly pageW?: number;
+    readonly pageH?: number;
+    readonly labelPrefix?: string;
+    readonly filter?: (raw: AtlasBakedInput) => boolean;
+  },
+): SilhouetteAtlas {
+  const pageW = opts?.pageW ?? SILHOUETTE_PAGE_W;
+  const pageH = opts?.pageH ?? SILHOUETTE_PAGE_H;
+  const prefix = opts?.labelPrefix ?? 'atlas';
+  const filter = opts?.filter ?? needsSilhouetteSprite;
+
+  const uniqueShapes: UniqueSilhouetteShape[] = [];
+  const buckets = new Map<number, UniqueSilhouetteShape[]>();
+  let totalSprites = 0;
+
+  // Deterministic ordering by sprite id
+  const candidates = [...baked.values()]
+    .filter(filter)
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  for (const raw of candidates) {
+    totalSprites++;
+    const { alpha, hash } = extractAlphaMaskAndHash(raw);
+    let bucket = buckets.get(hash);
+    let match: UniqueSilhouetteShape | null = null;
+    if (bucket) {
+      for (let i = 0; i < bucket.length; i++) {
+        const candidate = bucket[i]!;
+        if (
+          candidate.width === raw.width &&
+          candidate.height === raw.height &&
+          alphaMasksEqual(candidate.alpha, alpha)
+        ) {
+          match = candidate;
+          break;
+        }
+      }
+    }
+    if (match) {
+      match.members.push(raw);
+    } else {
+      const shape: UniqueSilhouetteShape = {
+        id: raw.id,
+        width: raw.width,
+        height: raw.height,
+        alpha,
+        members: [raw],
+      };
+      uniqueShapes.push(shape);
+      if (!bucket) {
+        bucket = [];
+        buckets.set(hash, bucket);
+      }
+      bucket.push(shape);
+    }
+  }
+
+  const packedPages = packItemsIntoShelves(uniqueShapes, pageW, pageH);
+  const pageSources: BufferImageSource[] = [];
+  const textures = new Map<string, Texture>();
+
+  packedPages.forEach((page, pageIdx) => {
+    const buf = new Uint8ClampedArray(page.width * page.height * 4);
+    for (const p of page.placements) {
+      blitWhiteSilhouetteWithGutter(buf, page.width, p.item.alpha, p.item.width, p.item.height, p.x, p.y);
+    }
+    const source = new BufferImageSource({
+      resource: buf,
+      width: page.width,
+      height: page.height,
+      format: 'rgba8unorm',
+      alphaMode: 'premultiplied-alpha',
+      scaleMode: 'nearest',
+      antialias: false,
+      autoGenerateMipmaps: false,
+      label: `${prefix}:silhouette:p${pageIdx}`,
+    });
+    pageSources.push(source);
+
+    for (const p of page.placements) {
+      for (const member of p.item.members) {
+        const tex = new Texture({
+          source,
+          frame: new Rectangle(p.x, p.y, member.width, member.height),
+          label: `silhouette:${member.id}`,
+          defaultAnchor: { x: member.anchorX, y: member.anchorY },
+        });
+        textures.set(member.id, tex);
+      }
+    }
+  });
+
+  let destroyed = false;
+  return {
+    get(id: string): Texture | null {
+      if (destroyed) return null;
+      return textures.get(id) ?? null;
+    },
+    has(id: string): boolean {
+      return !destroyed && textures.has(id);
+    },
+    get pageSources(): readonly BufferImageSource[] {
+      return pageSources;
+    },
+    get spriteCount(): number {
+      return totalSprites;
+    },
+    get uniqueShapeCount(): number {
+      return uniqueShapes.length;
+    },
+    get vramBytes(): number {
+      return computeSourcesVramBytes(pageSources);
+    },
+    destroy(): void {
+      if (destroyed) return;
+      destroyed = true;
+      for (const tex of textures.values()) {
+        tex.destroy(false);
+      }
+      textures.clear();
+      for (const src of pageSources) {
+        if (!src.destroyed) src.destroy();
+      }
+      pageSources.length = 0;
+    },
+  };
+}
+
 function wrapExternalTexture(tex: Texture, anchorX?: number, anchorY?: number): Texture {
   return new Texture({
     source: tex.source,
@@ -259,28 +554,85 @@ function wrapExternalTexture(tex: Texture, anchorX?: number, anchorY?: number): 
 
 class PixiSpriteAtlas implements SpriteAtlas {
   private readonly entries = new Map<SpriteId, AtlasEntry>();
-  private readonly _pageSources: BufferImageSource[] = [];
+  private readonly _albedoSources: BufferImageSource[] = [];
+  private readonly _normalSources: BufferImageSource[] = [];
+  private readonly _emissiveSources: BufferImageSource[] = [];
+  private readonly _allPageSources: BufferImageSource[] = [];
   private readonly pageSourceSet = new Set<TextureSource>();
   private readonly ownedSources = new Set<TextureSource>();
   private readonly externalSources = new Set<TextureSource>();
+  readonly silhouetteAtlas: SilhouetteAtlas | null;
   private destroyed = false;
 
-  constructor(baked: ReadonlyMap<string, AtlasBakedInput>) {
-    const pages = packIntoShelves([...baked.values()]);
+  constructor(baked: ReadonlyMap<string, AtlasBakedInput>, opts?: PixiAtlasOptions) {
+    const pageW = opts?.pageW ?? ATLAS_PAGE_W;
+    const pageH = opts?.pageH ?? ATLAS_PAGE_H;
+    const includeNormals = opts?.includeNormals ?? true;
+    const emissiveMode = opts?.emissiveMode ?? 'all';
+    const emissivePageW = opts?.emissivePageW ?? (emissiveMode === 'runtime' ? EMISSIVE_PAGE_W : 512);
+    const emissivePageH = opts?.emissivePageH ?? (emissiveMode === 'runtime' ? EMISSIVE_PAGE_H : 512);
+    const prefix = opts?.labelPrefix ?? 'atlas';
 
-    pages.forEach((page, pageIdx) => {
+    const items = [...baked.values()];
+
+    // 1. Independently shelf-pack emissive sprites into compact decoupled pages (never mirrored 1:1 with albedo!)
+    const emissiveTextures = new Map<string, Texture>();
+    if (emissiveMode !== 'none') {
+      const emissiveItems = items.filter(
+        (raw) =>
+          raw.emissiveRgba !== undefined &&
+          (emissiveMode === 'all' || isRuntimeEmissiveSpriteId(raw.id)),
+      );
+      if (emissiveItems.length > 0) {
+        const emissivePages = packItemsIntoShelves(emissiveItems, emissivePageW, emissivePageH);
+        emissivePages.forEach((ep, epIdx) => {
+          const buf = new Uint8ClampedArray(ep.width * ep.height * 4);
+          for (const p of ep.placements) {
+            blitWithGutter(buf, ep.width, p.item.emissiveRgba!, p.item.width, p.item.height, p.x, p.y, true);
+          }
+          const emissiveSource = new BufferImageSource({
+            resource: buf,
+            width: ep.width,
+            height: ep.height,
+            format: 'rgba8unorm',
+            alphaMode: 'premultiplied-alpha',
+            scaleMode: 'nearest',
+            antialias: false,
+            autoGenerateMipmaps: false,
+            label: `${prefix}:emissive:p${epIdx}`,
+          });
+          this._emissiveSources.push(emissiveSource);
+          this._allPageSources.push(emissiveSource);
+          this.pageSourceSet.add(emissiveSource);
+
+          for (const p of ep.placements) {
+            const raw = p.item;
+            emissiveTextures.set(
+              raw.id,
+              new Texture({
+                source: emissiveSource,
+                frame: new Rectangle(p.x, p.y, raw.width, raw.height),
+                label: `${raw.id}:emissive`,
+                defaultAnchor: { x: raw.anchorX, y: raw.anchorY },
+              }),
+            );
+          }
+        });
+      }
+    }
+
+    // 2. Shelf-pack Albedo (+ optional Normal pages ONLY when `includeNormals` and sprites carry `normalRgba`)
+    const albedoPages = packItemsIntoShelves(items, pageW, pageH);
+    albedoPages.forEach((page, pageIdx) => {
       const byteLen = page.width * page.height * 4;
       const albedoBuf = new Uint8ClampedArray(byteLen);
-      const normalBuf = page.hasNormal ? new Uint8ClampedArray(byteLen) : null;
-      const emissiveBuf = page.hasEmissive ? new Uint8ClampedArray(byteLen) : null;
+      const hasNormal = includeNormals && page.placements.some((p) => p.item.normalRgba !== undefined);
+      const normalBuf = hasNormal ? new Uint8ClampedArray(byteLen) : null;
 
       for (const p of page.placements) {
-        blitWithGutter(albedoBuf, page.width, p.raw.rgba, p.raw.width, p.raw.height, p.x, p.y, true);
-        if (normalBuf && p.raw.normalRgba) {
-          blitWithGutter(normalBuf, page.width, p.raw.normalRgba, p.raw.width, p.raw.height, p.x, p.y, false);
-        }
-        if (emissiveBuf && p.raw.emissiveRgba) {
-          blitWithGutter(emissiveBuf, page.width, p.raw.emissiveRgba, p.raw.width, p.raw.height, p.x, p.y, true);
+        blitWithGutter(albedoBuf, page.width, p.item.rgba, p.item.width, p.item.height, p.x, p.y, true);
+        if (normalBuf && p.item.normalRgba) {
+          blitWithGutter(normalBuf, page.width, p.item.normalRgba, p.item.width, p.item.height, p.x, p.y, false);
         }
       }
 
@@ -293,9 +645,10 @@ class PixiSpriteAtlas implements SpriteAtlas {
         scaleMode: 'nearest',
         antialias: false,
         autoGenerateMipmaps: false,
-        label: `atlas:albedo:p${pageIdx}`,
+        label: `${prefix}:albedo:p${pageIdx}`,
       });
-      this._pageSources.push(albedoSource);
+      this._albedoSources.push(albedoSource);
+      this._allPageSources.push(albedoSource);
       this.pageSourceSet.add(albedoSource);
 
       let normalSource: BufferImageSource | null = null;
@@ -309,31 +662,15 @@ class PixiSpriteAtlas implements SpriteAtlas {
           scaleMode: 'nearest',
           antialias: false,
           autoGenerateMipmaps: false,
-          label: `atlas:normal:p${pageIdx}`,
+          label: `${prefix}:normal:p${pageIdx}`,
         });
-        this._pageSources.push(normalSource);
+        this._normalSources.push(normalSource);
+        this._allPageSources.push(normalSource);
         this.pageSourceSet.add(normalSource);
       }
 
-      let emissiveSource: BufferImageSource | null = null;
-      if (emissiveBuf) {
-        emissiveSource = new BufferImageSource({
-          resource: emissiveBuf,
-          width: page.width,
-          height: page.height,
-          format: 'rgba8unorm',
-          alphaMode: 'premultiplied-alpha',
-          scaleMode: 'nearest',
-          antialias: false,
-          autoGenerateMipmaps: false,
-          label: `atlas:emissive:p${pageIdx}`,
-        });
-        this._pageSources.push(emissiveSource);
-        this.pageSourceSet.add(emissiveSource);
-      }
-
       for (const p of page.placements) {
-        const raw = p.raw;
+        const raw = p.item;
         const anchor = { x: raw.anchorX, y: raw.anchorY };
         const texture = new Texture({
           source: albedoSource,
@@ -350,15 +687,7 @@ class PixiSpriteAtlas implements SpriteAtlas {
                 defaultAnchor: anchor,
               })
             : null;
-        const emissiveTexture =
-          raw.emissiveRgba && emissiveSource
-            ? new Texture({
-                source: emissiveSource,
-                frame: new Rectangle(p.x, p.y, raw.width, raw.height),
-                label: `${raw.id}:emissive`,
-                defaultAnchor: anchor,
-              })
-            : null;
+        const emissiveTexture = emissiveTextures.get(raw.id) ?? null;
 
         this.entries.set(raw.id as SpriteId, {
           texture,
@@ -373,6 +702,21 @@ class PixiSpriteAtlas implements SpriteAtlas {
         });
       }
     });
+
+    // 3. Optional paired premultiplied-alpha white SilhouetteAtlas
+    if (opts?.buildSilhouettes) {
+      this.silhouetteAtlas = createSilhouetteAtlas(baked, {
+        pageW: opts.silhouettePageW ?? SILHOUETTE_PAGE_W,
+        pageH: opts.silhouettePageH ?? SILHOUETTE_PAGE_H,
+        labelPrefix: prefix,
+      });
+      for (const src of this.silhouetteAtlas.pageSources) {
+        this._allPageSources.push(src);
+        this.pageSourceSet.add(src);
+      }
+    } else {
+      this.silhouetteAtlas = null;
+    }
   }
 
   get ids(): readonly SpriteId[] {
@@ -380,7 +724,23 @@ class PixiSpriteAtlas implements SpriteAtlas {
   }
 
   get pageSources(): readonly BufferImageSource[] {
-    return this._pageSources;
+    return this._allPageSources;
+  }
+
+  get albedoPageSources(): readonly BufferImageSource[] {
+    return this._albedoSources;
+  }
+
+  get normalPageSources(): readonly BufferImageSource[] {
+    return this._normalSources;
+  }
+
+  get emissivePageSources(): readonly BufferImageSource[] {
+    return this._emissiveSources;
+  }
+
+  get vramBytes(): number {
+    return computeSourcesVramBytes(this._allPageSources);
   }
 
   has(id: string): id is SpriteId {
@@ -396,6 +756,11 @@ class PixiSpriteAtlas implements SpriteAtlas {
 
   get(id: SpriteId): Texture {
     return this.entry(id).texture;
+  }
+
+  silhouette(id: SpriteId): Texture | null {
+    if (this.destroyed || !this.silhouetteAtlas) return null;
+    return this.silhouetteAtlas.get(id);
   }
 
   private isSourceUsedElsewhere(src: TextureSource, ignoreId: SpriteId): boolean {
@@ -453,8 +818,6 @@ class PixiSpriteAtlas implements SpriteAtlas {
     const rawNormal = opts.normalTexture !== undefined ? opts.normalTexture : null;
     const rawEmissive = opts.emissiveTexture !== undefined ? opts.emissiveTexture : null;
 
-    // External textures (`ownsSource: false`) are wrapped in atlas-local Texture objects so
-    // `override()` / `atlas.destroy()` never destroys Pixi Assets' cached Texture instances.
     const nextTexture = opts.ownsSource === false ? wrapExternalTexture(texture, ax, ay) : texture;
     const nextNormal = rawNormal ? (opts.ownsSource === false ? wrapExternalTexture(rawNormal, ax, ay) : rawNormal) : null;
     const nextEmissive = rawEmissive
@@ -472,12 +835,10 @@ class PixiSpriteAtlas implements SpriteAtlas {
       const prevNormSrc = prev.normalTexture?.source;
       const prevEmisSrc = prev.emissiveTexture?.source;
 
-      // NEVER destroy(true) on a shared shelf page — destroy only the Texture wrapper
       if (prev.texture !== nextTexture) prev.texture.destroy(false);
       if (prev.normalTexture && prev.normalTexture !== nextNormal) prev.normalTexture.destroy(false);
       if (prev.emissiveTexture && prev.emissiveTexture !== nextEmissive) prev.emissiveTexture.destroy(false);
 
-      // Destroy underlying source ONLY if explicitly owned by this atlas and no sibling frame still uses it
       this.destroyOwnedSourceIfUnused(prevMainSrc, keepSources, id);
       this.destroyOwnedSourceIfUnused(prevNormSrc, keepSources, id);
       this.destroyOwnedSourceIfUnused(prevEmisSrc, keepSources, id);
@@ -510,10 +871,21 @@ class PixiSpriteAtlas implements SpriteAtlas {
     }
     this.entries.clear();
 
-    for (const src of this._pageSources) {
+    this.silhouetteAtlas?.destroy();
+
+    for (const src of this._albedoSources) {
       if (!src.destroyed) src.destroy();
     }
-    this._pageSources.length = 0;
+    for (const src of this._normalSources) {
+      if (!src.destroyed) src.destroy();
+    }
+    for (const src of this._emissiveSources) {
+      if (!src.destroyed) src.destroy();
+    }
+    this._albedoSources.length = 0;
+    this._normalSources.length = 0;
+    this._emissiveSources.length = 0;
+    this._allPageSources.length = 0;
     this.pageSourceSet.clear();
 
     for (const src of this.ownedSources) {
@@ -524,9 +896,196 @@ class PixiSpriteAtlas implements SpriteAtlas {
   }
 }
 
-/** Shelf-pack baked RGBA (+ optional normal/emissive) buffers into PixiJS v8 WebGL2 atlas pages. */
-export function createPixiAtlas<K extends string = SpriteId>(baked: ReadonlyMap<K, AtlasBakedInput>): SpriteAtlas {
-  return new PixiSpriteAtlas(baked);
+/** Shelf-pack baked RGBA (+ optional normal/emissive/silhouette) buffers into PixiJS v8 WebGL2 atlas pages. */
+export function createPixiAtlas<K extends string = SpriteId>(
+  baked: ReadonlyMap<K, AtlasBakedInput>,
+  opts?: PixiAtlasOptions,
+): SpriteAtlas {
+  return new PixiSpriteAtlas(baked, opts);
+}
+
+/**
+ * Runtime Hybrid Core + Lazy Sector Pack `SpriteAtlas` (`<= 10 MB` Sprite/Atlas VRAM):
+ *  - Core stays resident across the entire session (`1024×1024` albedo + `512×512` deduped silhouette = `5.0 MB`).
+ *  - Active Sector Pack mounts/unmounts cleanly per sector (`1024×512` albedo + `512×512` silhouette + `256×256` emissive = `3.25 MB`).
+ *  - Total active Sprite/Atlas VRAM = `8.25 MB <= 10.0 MB`!
+ */
+class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
+  private readonly core: PixiSpriteAtlas;
+  private sector: PixiSpriteAtlas | null = null;
+  private _activeSectorId: string | null = null;
+  private readonly includeNormals: boolean;
+  private destroyed = false;
+
+  constructor(
+    coreBaked: ReadonlyMap<string, AtlasBakedInput>,
+    opts?: { readonly includeNormals?: boolean },
+  ) {
+    this.includeNormals = opts?.includeNormals ?? false;
+    this.core = new PixiSpriteAtlas(coreBaked, {
+      pageW: CORE_ATLAS_PAGE_W,
+      pageH: CORE_ATLAS_PAGE_H,
+      emissiveMode: 'runtime',
+      emissivePageW: EMISSIVE_PAGE_W,
+      emissivePageH: EMISSIVE_PAGE_H,
+      includeNormals: this.includeNormals,
+      buildSilhouettes: true,
+      silhouettePageW: SILHOUETTE_PAGE_W,
+      silhouettePageH: SILHOUETTE_PAGE_H,
+      labelPrefix: 'core',
+    });
+  }
+
+  get activeSectorId(): string | null {
+    return this._activeSectorId;
+  }
+
+  get ids(): readonly SpriteId[] {
+    if (!this.sector) return this.core.ids;
+    const seen = new Set<SpriteId>(this.core.ids);
+    for (const id of this.sector.ids) seen.add(id);
+    return [...seen];
+  }
+
+  get corePageSources(): readonly BufferImageSource[] {
+    return this.core.pageSources;
+  }
+
+  get sectorPageSources(): readonly BufferImageSource[] {
+    return this.sector ? this.sector.pageSources : [];
+  }
+
+  get pageSources(): readonly BufferImageSource[] {
+    if (!this.sector) return this.core.pageSources;
+    return [...this.core.pageSources, ...this.sector.pageSources];
+  }
+
+  get coreVramBytes(): number {
+    return this.core.vramBytes;
+  }
+
+  get sectorVramBytes(): number {
+    return this.sector ? this.sector.vramBytes : 0;
+  }
+
+  get atlasVramBytes(): number {
+    return this.coreVramBytes + this.sectorVramBytes;
+  }
+
+  get vramBytes(): number {
+    return this.atlasVramBytes;
+  }
+
+  get coreSilhouetteSpriteCount(): number {
+    return this.core.silhouetteAtlas?.spriteCount ?? 0;
+  }
+
+  get coreSilhouetteUniqueCount(): number {
+    return this.core.silhouetteAtlas?.uniqueShapeCount ?? 0;
+  }
+
+  get sectorSilhouetteSpriteCount(): number {
+    return this.sector?.silhouetteAtlas?.spriteCount ?? 0;
+  }
+
+  get sectorSilhouetteUniqueCount(): number {
+    return this.sector?.silhouetteAtlas?.uniqueShapeCount ?? 0;
+  }
+
+  getCoreGpuSources(): readonly BufferImageSource[] {
+    return this.core.pageSources;
+  }
+
+  getSectorGpuSources(): readonly BufferImageSource[] {
+    return this.sector ? this.sector.pageSources : [];
+  }
+
+  has(id: string): id is SpriteId {
+    if (this.destroyed) return false;
+    return (this.sector?.has(id) ?? false) || this.core.has(id);
+  }
+
+  entry(id: SpriteId): AtlasEntry {
+    if (this.destroyed) throw new Error('HybridSpriteAtlas used after destroy()');
+    if (this.sector?.has(id)) return this.sector.entry(id);
+    return this.core.entry(id);
+  }
+
+  get(id: SpriteId): Texture {
+    return this.entry(id).texture;
+  }
+
+  silhouette(id: SpriteId): Texture | null {
+    if (this.destroyed) return null;
+    if (this.sector) {
+      const s = this.sector.silhouette(id);
+      if (s) return s;
+    }
+    return this.core.silhouette(id);
+  }
+
+  /**
+   * Unmount & destroy all GPU textures and `BufferImageSource`s belonging to the active Sector Pack.
+   * Callers MUST first detach all `SpritePool` textures (`Texture.EMPTY`) and destroy dynamic sub-textures!
+   */
+  unmountSectorPack(): void {
+    if (this.sector) {
+      this.sector.destroy();
+      this.sector = null;
+    }
+    this._activeSectorId = null;
+  }
+
+  /**
+   * Mount a freshly baked Sector Pack (`1024×512` albedo + `512×512` silhouette + `256×256` runtime emissive).
+   * Automatically destroys any previously mounted Sector Pack if still active.
+   */
+  mountSectorPack(sectorId: string, sectorBaked: ReadonlyMap<string, AtlasBakedInput>): void {
+    if (this.destroyed) throw new Error('HybridSpriteAtlas used after destroy()');
+    this.unmountSectorPack();
+    this.sector = new PixiSpriteAtlas(sectorBaked, {
+      pageW: SECTOR_ATLAS_PAGE_W,
+      pageH: SECTOR_ATLAS_PAGE_H,
+      emissiveMode: 'runtime',
+      emissivePageW: EMISSIVE_PAGE_W,
+      emissivePageH: EMISSIVE_PAGE_H,
+      includeNormals: this.includeNormals,
+      buildSilhouettes: true,
+      silhouettePageW: SILHOUETTE_PAGE_W,
+      silhouettePageH: SILHOUETTE_PAGE_H,
+      labelPrefix: `sector:${sectorId}`,
+    });
+    this._activeSectorId = sectorId;
+  }
+
+  override(
+    id: SpriteId,
+    texture: Texture,
+    optsOrAnchorX?: number | AtlasOverrideOptions,
+    anchorY?: number,
+  ): void {
+    if (this.destroyed) throw new Error('HybridSpriteAtlas used after destroy()');
+    if (this.sector?.has(id)) {
+      this.sector.override(id, texture, optsOrAnchorX, anchorY);
+    } else {
+      this.core.override(id, texture, optsOrAnchorX, anchorY);
+    }
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.unmountSectorPack();
+    this.core.destroy();
+  }
+}
+
+/** Create the runtime Hybrid Core + Lazy Sector Pack `SpriteAtlas`. */
+export function createHybridSpriteAtlas<K extends string = SpriteId>(
+  coreBaked: ReadonlyMap<K, AtlasBakedInput>,
+  opts?: { readonly includeNormals?: boolean },
+): HybridSpriteAtlas {
+  return new HybridPixiSpriteAtlas(coreBaked, opts);
 }
 
 function stripFrameExt(frameName: string): string {
@@ -559,12 +1118,6 @@ function isSidecarFrameCompatible(albedo: Texture, sidecar: Texture | undefined)
 /**
  * Extension hook: overlay an Aseprite "Array/Hash" JSON export (plus optional paired
  * `normalJsonUrl` and `emissiveJsonUrl` sidecar sheets) onto the atlas.
- * Frames named like a `SpriteId` (optionally with `.png`/`.aseprite`/`.ase`) replace the
- * procedural sprite; unknown frames are ignored. Frame `anchor`/`pivot` data is honoured.
- * Paired normal/emissive sidecars are validated for matching frame dimensions, origin, trim,
- * and rotation before attachment; mismatched sidecars are skipped safely.
- *
- * @returns ids that were overridden.
  */
 export async function loadAsepriteSheet(
   atlas: SpriteAtlas,

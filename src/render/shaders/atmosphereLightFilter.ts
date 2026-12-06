@@ -18,6 +18,8 @@ import { RENDER_SCALE } from '@content/display';
 import { FX_SCALE } from '@sim/constants';
 import type { WorldState } from '@sim/state/world';
 import { WEAPON } from '@render/palette';
+import { getBossVisualSpec } from '@render/bossVisuals';
+import type { BossCoreLivingState } from '@render/livingWorld';
 import type { ExplosionFx } from '@render/vfx';
 import { CHROMA_GATE_GLSL, applyChromaGateRgb } from './chromaGate';
 import { DEFAULT_FILTER_VERT, fastCos } from './waterFilter';
@@ -86,6 +88,8 @@ export interface PackDynamicLightsInput {
   readonly scrollPx: number;
   readonly vfxTick: number;
   readonly bossShutterOpenT: number;
+  /** Optional per-core live states from `LivingWorldSystem.boss.cores` (for multi-core bosses). */
+  readonly bossCores?: readonly Readonly<BossCoreLivingState>[];
   readonly alpha: number;
   readonly shakeXPx: number;
   readonly shakeYPx: number;
@@ -114,30 +118,50 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
   const { world, explosions, scrollPx, vfxTick, alpha, shakeXPx, shakeYPx, reducedFlash } = input;
   const flashScale = reducedFlash ? REDUCED_FLASH_LIGHT_SCALE : 1.0;
 
-  // 1. Boss Colossus exposed molten reactor
+  // 1. Active boss exposed reactor core(s) — data-driven via `BossVisualSpec` (single- or multi-core)
   const boss = world.boss;
-  if (boss.active && boss.bossId === 'boss_s1_colossus') {
-    const exposed = boss.totalHardpoints > 0 && boss.destroyedHardpoints >= boss.totalHardpoints;
-    const openT = exposed
-      ? input.bossShutterOpenT > 0.01
-        ? input.bossShutterOpenT
-        : 1.0
-      : input.bossShutterOpenT;
-    if (openT > 0.1) {
-      const bxLogical = Math.round((boss.x - boss.vx * (1 - alpha)) / FX_SCALE);
-      const byLogical = Math.round((boss.y - boss.vy * (1 - alpha)) / FX_SCALE);
-      const pulse = 0.85 + 0.15 * Math.sin((vfxTick * 2 * Math.PI) / 24);
-      buffer.push(
-        bxLogical * RENDER_SCALE + shakeXPx,
-        byLogical * RENDER_SCALE + shakeYPx,
-        110,
-        1.0,
-        1.0,
-        0.62,
-        0.14,
-        0.42 * openT * pulse * flashScale,
-        cap,
-      );
+  const bossSpec = boss.active && boss.bossId !== null ? getBossVisualSpec(boss.bossId) : null;
+  if (boss.active && bossSpec !== null) {
+    const bxLogical = Math.round((boss.x - boss.vx * (1 - alpha)) / FX_SCALE);
+    const byLogical = Math.round((boss.y - boss.vy * (1 - alpha)) / FX_SCALE);
+    const pulse = 0.85 + 0.15 * Math.sin((vfxTick * 2 * Math.PI) / 24);
+    const allHardpointsBroken =
+      boss.totalHardpoints > 0 && boss.destroyedHardpoints >= boss.totalHardpoints;
+    const bossCores = input.bossCores;
+
+    for (let c = 0; c < bossSpec.cores.length && buffer.count < cap; c++) {
+      const coreSpec = bossSpec.cores[c]!;
+      const liveCore = bossCores && c < bossCores.length ? bossCores[c] : undefined;
+      if (liveCore && !liveCore.alive) continue;
+
+      let openT: number;
+      if (liveCore) {
+        openT = liveCore.armorBroken
+          ? liveCore.shutterOpenT > 0.01
+            ? liveCore.shutterOpenT
+            : 1.0
+          : liveCore.shutterOpenT;
+      } else {
+        openT = allHardpointsBroken
+          ? input.bossShutterOpenT > 0.01
+            ? input.bossShutterOpenT
+            : 1.0
+          : input.bossShutterOpenT;
+      }
+
+      if (openT > 0.1) {
+        buffer.push(
+          (bxLogical + coreSpec.offsetX) * RENDER_SCALE + shakeXPx,
+          (byLogical + coreSpec.offsetY) * RENDER_SCALE + shakeYPx,
+          coreSpec.coreLightRadius2x,
+          1.0,
+          coreSpec.coreLightRgb[0],
+          coreSpec.coreLightRgb[1],
+          coreSpec.coreLightRgb[2],
+          coreSpec.coreLightIntensity * openT * pulse * flashScale,
+          cap,
+        );
+      }
     }
   }
 

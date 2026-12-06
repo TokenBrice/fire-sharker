@@ -7,13 +7,19 @@
  * on `L2b_AirShadows` visibly glide across the Colossus armor deck and weapon flashes.
  */
 import { BOSS_S1, ENEMY, FX, GROUND_FX } from '../../palette';
-import { Px2x, hash2d, pickRampHex, type BakedSprite2x, type MaterialRamp } from './px2x';
+import { Px2x, hash2d, pickRampHex, type BakeOptions, type BakedSprite2x, type MaterialRamp } from './px2x';
 
 const B = BOSS_S1;
 const E = ENEMY;
 
 /** Core bay center in `boss_s1_hull` (`232×152`) local 2× pixel space. */
 export const BOSS_S1_CORE_CENTER_2X = [116, 76] as const;
+
+/** Tight-cropped single-side animated tread strip dimensions (`34×144` native 2× px). */
+export const BOSS_S1_TREAD_SIZE_2X = [34, 144] as const;
+
+/** Tight-cropped half-hull progressive battle scar strip dimensions (`82×136` native 2× px). */
+export const BOSS_S1_SCAR_SIZE_2X = [82, 136] as const;
 
 /** 4 independent turret socket centers in `boss_s1_hull` (`232×152`) local 2× pixel space. */
 export const BOSS_S1_TURRET_SOCKETS_2X = {
@@ -37,7 +43,7 @@ function mod(a: number, n: number): number {
 // Main Colossus Hull (`232×152`)
 // ─────────────────────────────────────────────────────────────────────────────
 
-function bakeBossHull(): BakedSprite2x {
+function bakeBossHull(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(232, 152);
 
   // Outer track cutouts (x = 0..31 and x = 200..231) stay 100% transparent so animated
@@ -152,80 +158,79 @@ function bakeBossHull(): BakedSprite2x {
   }
 
   px.outline(E.outline, 1, false);
-  return px.finalize('boss_s1_hull', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('boss_s1_hull', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 4-Phase Articulated Outer Treads (`232×152`, 34px wide at x=0..33 & 198..231)
+// 4-Phase Tight-Cropped Single-Side Articulated Tread Strip (`34×144`, drawn L & mirrored R)
 // ─────────────────────────────────────────────────────────────────────────────
 
-function bakeBossTreads(frame: 0 | 1 | 2 | 3): BakedSprite2x {
-  const px = new Px2x(232, 152);
+function bakeBossTreads(frame: 0 | 1 | 2 | 3, includeNormals: boolean): BakedSprite2x {
+  const [tw, th] = BOSS_S1_TREAD_SIZE_2X; // 34×144 (maps identically to x=0..33 / 198..231, y=4..147)
+  const px = new Px2x(tw, th);
   const phase = frame * 2; // 4 phases over 8px cleat pitch
 
-  for (const tx of [0, 198]) {
-    for (let y = 4; y < 148; y++) {
-      const link = mod(y + phase, 8);
-      const isEndCap = y === 4 || y === 147;
-      for (let x = tx; x < tx + 34; x++) {
-        const lx = x - tx;
-        const isRail = lx <= 2 || lx >= 31;
-        const isGuide = (lx >= 9 && lx <= 12) || (lx >= 21 && lx <= 24);
-        let hex: number;
-        let hVal = 0.45;
-        let ny = 0;
+  for (let yLocal = 0; yLocal < th; yLocal++) {
+    const y = yLocal + 4;
+    const link = mod(y + phase, 8);
+    const isEndCap = yLocal === 0 || yLocal === th - 1;
+    for (let lx = 0; lx < tw; lx++) {
+      const isRail = lx <= 2 || lx >= 31;
+      const isGuide = (lx >= 9 && lx <= 12) || (lx >= 21 && lx <= 24);
+      let hex: number;
+      let hVal = 0.45;
+      let ny = 0;
 
-        if (isEndCap) {
-          hex = E.outline;
-          hVal = 0.2;
-        } else if (isRail) {
-          hex = lx === 0 || lx === 33 ? E.outline : lx === 1 || lx === 32 ? E.steelDark : E.steelDeep;
-          hVal = 0.55;
-        } else if (link === 0) {
-          // Sunlit top bevel of raised track cleat
-          hex = isGuide ? E.steelHi : E.steelLight;
-          hVal = 0.8;
-          ny = -0.7;
-        } else if (link === 1) {
-          // Flat crown of cleat
-          hex = isGuide ? E.steelLight : E.steel;
-          hVal = 0.78;
-          ny = -0.15;
-        } else if (link === 2) {
-          // Shaded underside of cleat
-          hex = E.steelDark;
-          hVal = 0.62;
-          ny = 0.65;
-        } else if (link === 3 || link === 4) {
-          // Mid-plate steel pad with recessed bolt groove
-          hex = lx > 4 && lx < 29 && lx % 5 === 0 ? E.steelDeep : E.treadLight;
-          hVal = 0.5;
-        } else if (link === 5) {
-          hex = E.tread;
-          hVal = 0.35;
-        } else {
-          // Deep link hinge trough
-          hex = link === 6 ? E.outline : E.tread;
-          hVal = 0.2;
-          ny = 0.4;
-        }
-
-        // Subtle cylindrical wrap shading near front/rear track rollers
-        if (!isEndCap && (y < 14 || y > 137)) {
-          if (hex === E.steelLight) hex = E.steel;
-          else if (hex === E.steel) hex = E.steelDark;
-          else if (hex === E.treadLight) hex = E.tread;
-        }
-
-        px.set(x, y, hex, 255, hVal, 0, ny, Math.sqrt(Math.max(0.2, 1 - ny * ny)));
+      if (isEndCap) {
+        hex = E.outline;
+        hVal = 0.2;
+      } else if (isRail) {
+        hex = lx === 0 || lx === 33 ? E.outline : lx === 1 || lx === 32 ? E.steelDark : E.steelDeep;
+        hVal = 0.55;
+      } else if (link === 0) {
+        // Sunlit top bevel of raised track cleat
+        hex = isGuide ? E.steelHi : E.steelLight;
+        hVal = 0.8;
+        ny = -0.7;
+      } else if (link === 1) {
+        // Flat crown of cleat
+        hex = isGuide ? E.steelLight : E.steel;
+        hVal = 0.78;
+        ny = -0.15;
+      } else if (link === 2) {
+        // Shaded underside of cleat
+        hex = E.steelDark;
+        hVal = 0.62;
+        ny = 0.65;
+      } else if (link === 3 || link === 4) {
+        // Mid-plate steel pad with recessed bolt groove
+        hex = lx > 4 && lx < 29 && lx % 5 === 0 ? E.steelDeep : E.treadLight;
+        hVal = 0.5;
+      } else if (link === 5) {
+        hex = E.tread;
+        hVal = 0.35;
+      } else {
+        // Deep link hinge trough
+        hex = link === 6 ? E.outline : E.tread;
+        hVal = 0.2;
+        ny = 0.4;
       }
+
+      // Subtle cylindrical wrap shading near front/rear track rollers
+      if (!isEndCap && (yLocal < 10 || yLocal > th - 11)) {
+        if (hex === E.steelLight) hex = E.steel;
+        else if (hex === E.steel) hex = E.steelDark;
+        else if (hex === E.treadLight) hex = E.tread;
+      }
+
+      px.set(lx, yLocal, hex, 255, hVal, 0, ny, Math.sqrt(Math.max(0.2, 1 - ny * ny)));
     }
   }
-  return px.finalize(`boss_s1_treads_${frame}`, 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize(`boss_s1_treads_${frame}`, 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Progressive Hull Damage Scar Overlays (`232×152`)
+// Progressive Tight-Cropped Half-Hull Damage Scar Strip (`82×136`, drawn L & mirrored R)
 // ─────────────────────────────────────────────────────────────────────────────
 
 function paintScorchBlast(px: Px2x, cx: number, cy: number, r: number, seed: number, withEmber: boolean): void {
@@ -284,42 +289,42 @@ function paintArmorCrack(
   }
 }
 
-function bakeBossHullScar(level: 1 | 2 | 3): BakedSprite2x {
-  const px = new Px2x(232, 152);
+function bakeBossHullScar(level: 1 | 2 | 3, includeNormals: boolean): BakedSprite2x {
+  // Tight-cropped left half-hull scar strip (`82×136`, covering hull x=34..115, y=10..145;
+  // placed at logical `(-20.5, +1)` and mirrored `(+20.5, +1)` via `BOSS_S1_VISUAL_SPEC`).
+  const [sw, sh] = BOSS_S1_SCAR_SIZE_2X;
+  const px = new Px2x(sw, sh);
+
   // Stage 1: initial scorch blasts & cracked glacis/sponson seams
-  paintScorchBlast(px, 66, 72, 13, 101, false);
-  paintScorchBlast(px, 166, 78, 12, 102, false);
-  paintArmorCrack(px, 52, 62, 82, 74, 11, false);
-  paintArmorCrack(px, 150, 118, 178, 134, 12, false);
+  paintScorchBlast(px, 32, 62, 13, 101, false);
+  paintArmorCrack(px, 18, 52, 48, 64, 11, false);
+  paintArmorCrack(px, 44, 108, 72, 124, 12, false);
 
   if (level >= 2) {
     // Stage 2: deeper hull breaches across rear radiator & front glacis + dim embers
-    paintScorchBlast(px, 98, 30, 15, 201, true);
-    paintScorchBlast(px, 146, 126, 16, 202, true);
-    paintArmorCrack(px, 42, 40, 74, 58, 21, true);
-    paintArmorCrack(px, 148, 54, 190, 72, 22, true);
-    paintArmorCrack(px, 84, 116, 128, 142, 23, true);
+    paintScorchBlast(px, 64, 20, 15, 201, true);
+    paintScorchBlast(px, 52, 116, 15, 202, true);
+    paintArmorCrack(px, 8, 30, 40, 48, 21, true);
+    paintArmorCrack(px, 50, 106, 78, 130, 23, true);
   }
 
   if (level >= 3) {
     // Stage 3: catastrophic structural fractures & hot ember fissures radiating from core bay
-    paintScorchBlast(px, 116, 118, 18, 301, true);
-    paintScorchBlast(px, 76, 122, 15, 302, true);
-    paintScorchBlast(px, 164, 48, 16, 303, true);
-    paintArmorCrack(px, 84, 48, 50, 20, 31, true);
-    paintArmorCrack(px, 148, 48, 184, 22, 32, true);
-    paintArmorCrack(px, 84, 104, 48, 138, 33, true);
-    paintArmorCrack(px, 148, 104, 186, 140, 34, true);
+    paintScorchBlast(px, 76, 108, 16, 301, true);
+    paintScorchBlast(px, 42, 112, 15, 302, true);
+    paintScorchBlast(px, 34, 38, 15, 303, true);
+    paintArmorCrack(px, 50, 38, 16, 10, 31, true);
+    paintArmorCrack(px, 50, 94, 14, 128, 33, true);
   }
 
-  return px.finalize(`boss_s1_hull_scar_${level}`, 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize(`boss_s1_hull_scar_${level}`, 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Split Blackened Smoldering Aftermath Wreck (`232×152`)
 // ─────────────────────────────────────────────────────────────────────────────
 
-function bakeBossHulkSplit(): BakedSprite2x {
+function bakeBossHulkSplit(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(232, 152);
 
   // Buckled charred left & right outer treads
@@ -384,14 +389,14 @@ function bakeBossHulkSplit(): BakedSprite2x {
   }
 
   px.outline(E.outline, 1, false);
-  return px.finalize('boss_s1_hulk_split', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('boss_s1_hulk_split', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 4 Independent Articulated Boss Turrets + 2 Wrecked Sockets
 // ─────────────────────────────────────────────────────────────────────────────
 
-function bakeBossTurretTwin(mirror: boolean): BakedSprite2x {
+function bakeBossTurretTwin(mirror: boolean, includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(36, 36);
   const c = 17.5;
   // Twin heavy autocannon barrels pointing down (+Y) with cooling collars & muzzle brakes
@@ -413,10 +418,10 @@ function bakeBossTurretTwin(mirror: boolean): BakedSprite2x {
     px.rivet(c + Math.cos(a) * 10.5, c - 2 + Math.sin(a) * 10.5, E.rivet, B.armorDeep);
   }
   px.outline(E.outline, 1, false);
-  return px.finalize(mirror ? 'boss_s1_turret_fr' : 'boss_s1_turret_fl', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize(mirror ? 'boss_s1_turret_fr' : 'boss_s1_turret_fl', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeBossTurretRocket(): BakedSprite2x {
+function bakeBossTurretRocket(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(40, 40);
   // Heavy beveled square armored 9-tube rocket pod housing
   px.bevelPlate(4, 4, 32, 30, ARMOR_RAMP, 3, 0.82, 16);
@@ -443,10 +448,10 @@ function bakeBossTurretRocket(): BakedSprite2x {
     px.rivet(rx, ry, E.rivet, B.armorDeep);
   }
   px.outline(E.outline, 1, false);
-  return px.finalize('boss_s1_turret_rl', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('boss_s1_turret_rl', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeBossTurretGatling(): BakedSprite2x {
+function bakeBossTurretGatling(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(40, 40);
   const cx = 19.5;
   // 5-barrel rotary gatling cluster pointing down (+Y)
@@ -466,10 +471,10 @@ function bakeBossTurretGatling(): BakedSprite2x {
   px.rivet(26, 8, E.rivet, B.armorDeep);
   px.rivet(10, 18, E.rivet, B.armorDeep);
   px.outline(E.outline, 1, false);
-  return px.finalize('boss_s1_turret_rr', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('boss_s1_turret_rr', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeBossTurretWreck(variant: 0 | 1): BakedSprite2x {
+function bakeBossTurretWreck(variant: 0 | 1, includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(36, 36);
   const c = 17.5;
   // Shattered charred steel turret ring
@@ -501,7 +506,7 @@ function bakeBossTurretWreck(variant: 0 | 1): BakedSprite2x {
     px.bevelPlate(21, 7, 8, 6, CHAR_RAMP, 1, 0.75, 10);
   }
   px.outline(E.outline, 1, false);
-  return px.finalize(variant === 0 ? 'boss_s1_turret_wreck' : 'boss_s1_turret_wreck_1', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize(variant === 0 ? 'boss_s1_turret_wreck' : 'boss_s1_turret_wreck_1', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -594,20 +599,20 @@ function paintShutterLeaf(
   px.rivet(ox + width - 6, oy + height - 6, E.rivet, E.steelDeep);
 }
 
-function bakeBossCoreBay(): BakedSprite2x {
+function bakeBossCoreBay(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(64, 56);
   paintCoreFrame(px);
   paintGlowingReactor(px);
-  return px.finalize('boss_s1_core_bay', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('boss_s1_core_bay', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeBossShutter(side: 'left' | 'right'): BakedSprite2x {
+function bakeBossShutter(side: 'left' | 'right', includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(28, 48);
   paintShutterLeaf(px, 0, 0, side, 28, 48);
-  return px.finalize(`boss_s1_shutter_${side}`, 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize(`boss_s1_shutter_${side}`, 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeBossCoreLocked(): BakedSprite2x {
+function bakeBossCoreLocked(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(64, 56);
   paintCoreFrame(px);
   // Closed 28×48 left & right shutter doors inside the 56×48 frame interior (x=4..59, y=4..51)
@@ -615,17 +620,17 @@ function bakeBossCoreLocked(): BakedSprite2x {
   paintShutterLeaf(px, 32, 4, 'right', 28, 48);
   // Central dark locking seam
   px.line(31, 4, 31, 51, E.outline, 255, 2);
-  return px.finalize('boss_s1_core_locked', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('boss_s1_core_locked', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeBossCoreExposed(): BakedSprite2x {
+function bakeBossCoreExposed(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(64, 56);
   paintCoreFrame(px);
   // Retracted shutter edges tucked into left/right bay pockets
   px.bevelPlate(4, 4, 6, 48, SHUTTER_RAMP, 1, 0.88, 16);
   px.bevelPlate(54, 4, 6, 48, SHUTTER_RAMP, 1, 0.88, 16);
   paintGlowingReactor(px);
-  return px.finalize('boss_s1_core_exposed', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('boss_s1_core_exposed', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -633,28 +638,29 @@ function bakeBossCoreExposed(): BakedSprite2x {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Bake all 20 native 2× Sector 1 Boss Siege-Tank Colossus sprites (`L2_GroundUnits`). */
-export function bakeBossS1Sprites2x(): Map<string, BakedSprite2x> {
+export function bakeBossS1Sprites2x(opts?: BakeOptions): Map<string, BakedSprite2x> {
+  const includeNormals = opts?.includeNormals !== false;
   const sprites: BakedSprite2x[] = [
-    bakeBossHull(),
-    bakeBossTreads(0),
-    bakeBossTreads(1),
-    bakeBossTreads(2),
-    bakeBossTreads(3),
-    bakeBossHullScar(1),
-    bakeBossHullScar(2),
-    bakeBossHullScar(3),
-    bakeBossHulkSplit(),
-    bakeBossTurretTwin(false),
-    bakeBossTurretTwin(true),
-    bakeBossTurretRocket(),
-    bakeBossTurretGatling(),
-    bakeBossTurretWreck(0),
-    bakeBossTurretWreck(1),
-    bakeBossCoreBay(),
-    bakeBossShutter('left'),
-    bakeBossShutter('right'),
-    bakeBossCoreLocked(),
-    bakeBossCoreExposed(),
+    bakeBossHull(includeNormals),
+    bakeBossTreads(0, includeNormals),
+    bakeBossTreads(1, includeNormals),
+    bakeBossTreads(2, includeNormals),
+    bakeBossTreads(3, includeNormals),
+    bakeBossHullScar(1, includeNormals),
+    bakeBossHullScar(2, includeNormals),
+    bakeBossHullScar(3, includeNormals),
+    bakeBossHulkSplit(includeNormals),
+    bakeBossTurretTwin(false, includeNormals),
+    bakeBossTurretTwin(true, includeNormals),
+    bakeBossTurretRocket(includeNormals),
+    bakeBossTurretGatling(includeNormals),
+    bakeBossTurretWreck(0, includeNormals),
+    bakeBossTurretWreck(1, includeNormals),
+    bakeBossCoreBay(includeNormals),
+    bakeBossShutter('left', includeNormals),
+    bakeBossShutter('right', includeNormals),
+    bakeBossCoreLocked(includeNormals),
+    bakeBossCoreExposed(includeNormals),
   ];
 
   const out = new Map<string, BakedSprite2x>();

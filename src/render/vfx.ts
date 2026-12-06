@@ -136,6 +136,9 @@ export const RUNTIME_COLORS = {
   geyserBase: { color: V03_LIVING.geyserBase, layer: 'L5_ExplosionsPickups' },
   geyserMid: { color: V03_LIVING.geyserMid, layer: 'L5_ExplosionsPickups' },
   geyserFoam: { color: V03_LIVING.geyserFoam, layer: 'L5_ExplosionsPickups' },
+  slagBase: { color: V03_LIVING.slagBase, layer: 'L5_ExplosionsPickups' },
+  slagMid: { color: V03_LIVING.slagMid, layer: 'L5_ExplosionsPickups' },
+  slagFoam: { color: V03_LIVING.slagFoam, layer: 'L5_ExplosionsPickups' },
   casingDark: { color: V03_LIVING.casingDark, layer: 'L5_ExplosionsPickups' },
   casingMid: { color: V03_LIVING.casingMid, layer: 'L5_ExplosionsPickups' },
   casingGlint: { color: V03_LIVING.casingGlint, layer: 'L5_ExplosionsPickups' },
@@ -965,6 +968,25 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.living.reset();
   }
 
+  /**
+   * Clear sector-scoped decals & living-world aftermath on sector swap (PixiJS v8 teardown step c)
+   * without resetting run RNG or pilot contrails/hit-flash timers.
+   */
+  clearSectorAftermath(): void {
+    for (const p of [
+      this.decals,
+      this.debris,
+      this.smokePuffs,
+      this.waterFx,
+      this.casings,
+      this.steamArcs,
+      this.enemyMuzzles,
+    ] as { active: boolean }[][]) {
+      for (const s of p) s.active = false;
+    }
+    this.living.clearSectorAftermath();
+  }
+
   /** Trigger a full VFX + living-world reset whenever `world.tick` rewinds (e.g. sortie restart). */
   private checkTickRewind(world?: Readonly<WorldState>): void {
     if (!world) return;
@@ -1250,8 +1272,8 @@ export class VfxSystem implements LivingWorldVfxSink {
     w.maxRadius = maxRadius;
     w.height = 0;
     w.maxHeight = maxHeight;
-    w.color = RUNTIME_COLORS.geyserMid.color;
-    w.foamColor = RUNTIME_COLORS.geyserFoam.color;
+    w.color = kind === 'slag_splash' ? RUNTIME_COLORS.slagMid.color : RUNTIME_COLORS.geyserMid.color;
+    w.foamColor = kind === 'slag_splash' ? RUNTIME_COLORS.slagFoam.color : RUNTIME_COLORS.geyserFoam.color;
     w.ageTicks = 0;
     w.maxTicks = Math.max(1, maxTicks);
     w.groundAnchored = groundScrollPx !== null;
