@@ -46,7 +46,17 @@ import { statSegments } from '@ui/viz/StatBar';
 import { costShortfall } from '@ui/viz/CostTag';
 import { SETTING_ROWS, activateSetting, adjustSetting, stepVolume } from '@ui/settings/SettingsPanel';
 import { promptGlyphs } from '@ui/kit';
-import { LEVEL_UP_FLASH_TICKS, SWAP_CUE_PULSE_TICKS, formatSwapKeyCap, levelUpReducer, swapCueReducer, swapPromptKeys } from '@ui/hud/CombatFrame';
+import {
+  LEVEL_UP_FLASH_TICKS,
+  SWAP_CUE_PULSE_TICKS,
+  formatSwapKeyCap,
+  holsteredWeaponId,
+  levelUpReducer,
+  pilotSwapModality,
+  primaryWeaponReducer,
+  swapCueReducer,
+  swapPromptKeys,
+} from '@ui/hud/CombatFrame';
 import { makeHudSnapshot } from './hudFixture';
 
 const withSave = (patch: Partial<SquadronSaveV1>): SquadronSaveV1 => ({ ...makeHudSnapshot().save, ...patch });
@@ -148,13 +158,48 @@ describe('format', () => {
       outDevH: 1440,
       isExactInteger: true,
     });
-    // Integer mode falls back cleanly to 3:4 fit when wellH < 720 (never clips or shrinks to 270×360).
-    for (const dpr of [1, 2]) {
-      const fb = fitPlayfieldDisplay(796, 648, dpr, 'integer');
-      expect(fb.displayW).toBe(486);
-      expect(fb.displayH).toBe(648);
-      expect(fb.logicalScale).toBe(1.8);
-      expect(fb.isExactInteger).toBe(false);
+    // Integer mode falls back cleanly to 3:4 fit when device well < 540×720 (e.g. 1280×720 at DPR 1).
+    const fb1x = fitPlayfieldDisplay(796, 648, 1, 'integer');
+    expect(fb1x).toEqual({
+      displayW: 486,
+      displayH: 648,
+      logicalScale: 1.8,
+      outDevW: 486,
+      outDevH: 648,
+      isExactInteger: false,
+    });
+    // Integer mode gates on device pixels: fractional DPR 1.25 and HiDPI DPR 2 fit >= 540×720 device px!
+    expect(fitPlayfieldDisplay(796, 648, 1.25, 'integer')).toEqual({
+      displayW: 432,
+      displayH: 576,
+      logicalScale: 1.6,
+      outDevW: 540,
+      outDevH: 720,
+      isExactInteger: true,
+    });
+    expect(fitPlayfieldDisplay(796, 648, 2, 'integer')).toEqual({
+      displayW: 270,
+      displayH: 360,
+      logicalScale: 1,
+      outDevW: 540,
+      outDevH: 720,
+      isExactInteger: true,
+    });
+    // Guard dpr < 1 (browser zoom-out) so CSS width/height NEVER exceed wellW / wellH.
+    for (const mode of ['sharp_fit', 'integer'] as const) {
+      for (const dpr of [0.5, 0.75, 0.8, 0.9, 1.25]) {
+        for (const [w, h] of [
+          [486, 648],
+          [501, 700],
+          [540, 720],
+          [796, 728],
+          [1000, 1000],
+        ] as const) {
+          const fit = fitPlayfieldDisplay(w, h, dpr, mode);
+          expect(fit.displayW, `${mode} ${w}x${h}@${dpr}`).toBeLessThanOrEqual(w);
+          expect(fit.displayH, `${mode} ${w}x${h}@${dpr}`).toBeLessThanOrEqual(h);
+        }
+      }
     }
   });
 
@@ -475,6 +520,89 @@ describe('weapon level copy', () => {
     expect(swapPromptKeys({ swap: ['KeyQ', 'KeyL'] })).toEqual(['Q']);
     expect(formatSwapKeyCap('Digit2')).toBe('2');
     expect(formatSwapKeyCap('Space')).toBe('SPC');
+  });
+
+  it('per-pilot swap modality uses coopInputStatus in 2P so P2 on gamepad never flips to keyboard when P1 types', () => {
+    const kbPad = { valid: true, reason: 'ok' as const, p1Source: 'keyboard', p2Source: 'gamepad:0' };
+    expect(pilotSwapModality(0, 'coop', kbPad, 'gamepad')).toBe('keyboard');
+    expect(pilotSwapModality(1, 'coop', kbPad, 'keyboard')).toBe('gamepad');
+    expect(pilotSwapModality(1, 'coop', kbPad, 'pointer')).toBe('gamepad');
+    // Swapped sources flip cleanly per pilot.
+    const padKb = { valid: true, reason: 'ok' as const, p1Source: 'gamepad:0', p2Source: 'keyboard' };
+    expect(pilotSwapModality(0, 'coop', padKb, 'keyboard')).toBe('gamepad');
+    expect(pilotSwapModality(1, 'coop', padKb, 'gamepad')).toBe('keyboard');
+    // Two gamepads keep both pilots on gamepad glyphs.
+    const twoPads = { valid: true, reason: 'ok' as const, p1Source: 'gamepad:0', p2Source: 'gamepad:1' };
+    expect(pilotSwapModality(0, 'coop', twoPads, 'keyboard')).toBe('gamepad');
+    expect(pilotSwapModality(1, 'coop', twoPads, 'keyboard')).toBe('gamepad');
+    // Solo follows global modality (pointer maps to keyboard swap cap).
+    expect(pilotSwapModality(0, 'solo', kbPad, 'gamepad')).toBe('gamepad');
+    expect(pilotSwapModality(0, 'solo', kbPad, 'keyboard')).toBe('keyboard');
+    expect(pilotSwapModality(0, 'solo', kbPad, 'pointer')).toBe('keyboard');
+  });
+
+  it('holsteredWeaponId shows the inactive weapon on the 2ND badge before and after swapping', () => {
+    // Explicit activeWeaponSlot + primaryWeaponId path.
+    expect(
+      holsteredWeaponId({
+        activeWeaponId: 'wpn_spread',
+        primaryWeaponId: 'wpn_spread',
+        secondaryWeaponId: 'wpn_flame',
+        activeWeaponSlot: 0,
+      }),
+    ).toBe('wpn_flame');
+    expect(
+      holsteredWeaponId({
+        activeWeaponId: 'wpn_flame',
+        primaryWeaponId: 'wpn_spread',
+        secondaryWeaponId: 'wpn_flame',
+        activeWeaponSlot: 1,
+      }),
+    ).toBe('wpn_spread');
+    expect(
+      holsteredWeaponId({
+        activeWeaponId: 'wpn_spread',
+        primaryWeaponId: 'wpn_spread',
+        secondaryWeaponId: null,
+        activeWeaponSlot: 0,
+      }),
+    ).toBeNull();
+
+    // Live reducer path (tracks primary across swaps from activeWeaponId + secondaryWeaponId).
+    let track = primaryWeaponReducer(null, {
+      activeWeaponId: 'wpn_spread',
+      secondaryWeaponId: 'wpn_flame',
+      tick: 10,
+      inCombat: true,
+    });
+    expect(track.primaryWeaponId).toBe('wpn_spread');
+    expect(holsteredWeaponId({ activeWeaponId: 'wpn_spread', secondaryWeaponId: 'wpn_flame' }, track.primaryWeaponId)).toBe('wpn_flame');
+    // StrictMode idempotent.
+    expect(
+      primaryWeaponReducer(track, {
+        activeWeaponId: 'wpn_spread',
+        secondaryWeaponId: 'wpn_flame',
+        tick: 10,
+        inCombat: true,
+      }),
+    ).toBe(track);
+    // Pilot swaps to secondary (wpn_flame) -> 2ND badge flips to holstered primary (wpn_spread)!
+    track = primaryWeaponReducer(track, {
+      activeWeaponId: 'wpn_flame',
+      secondaryWeaponId: 'wpn_flame',
+      tick: 25,
+      inCombat: true,
+    });
+    expect(track.primaryWeaponId).toBe('wpn_spread');
+    expect(holsteredWeaponId({ activeWeaponId: 'wpn_flame', secondaryWeaponId: 'wpn_flame' }, track.primaryWeaponId)).toBe('wpn_spread');
+    // Pilot swaps back to primary -> 2ND badge flips back to wpn_flame.
+    track = primaryWeaponReducer(track, {
+      activeWeaponId: 'wpn_spread',
+      secondaryWeaponId: 'wpn_flame',
+      tick: 50,
+      inCombat: true,
+    });
+    expect(holsteredWeaponId({ activeWeaponId: 'wpn_spread', secondaryWeaponId: 'wpn_flame' }, track.primaryWeaponId)).toBe('wpn_flame');
   });
 });
 

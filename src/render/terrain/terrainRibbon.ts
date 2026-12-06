@@ -18,16 +18,18 @@ import { PLAYFIELD_H, V03_LIVING } from '../palette';
 import {
   BRIDGE_SPAN_H,
   BRIDGE_SPAN_W,
-  MAX_CANOPY_RADIUS,
   RAIL_LEFT_X,
   RAIL_RIGHT_X,
   RAIL_TRACK_1_X,
   RAIL_TRACK_2_X,
+  RIVER_CLIFF_PAD,
   ROAD_HALF_WIDTH,
   ROAD_SHOULDER_HALF_WIDTH,
   Sector1TerrainField,
-  riverEnvelope,
+  riverCenterX,
+  riverHalfWidth,
   roadCenterX,
+  smoothstep,
   worldYToScreenY,
 } from './sectorTerrainField';
 import type { TerrainBridgeAnchor, TerrainCanopyStamp } from './types';
@@ -65,6 +67,25 @@ const BAYER4: readonly number[] = [
 
 /** Deep gorge drop shadow cast onto water by the west cliff (H ≈ 196°, S ≈ 0.40, V ≈ 0.11). */
 const GORGE_SHADOW_HEX = 0x10181b;
+
+/**
+ * Darker weathered ferro-concrete slab ramp for Seg 7–8 Fortress Staging Apron
+ * (target V ≈ 0.24–0.30, S <= 0.16, strictly palette-law & 4-CVD safe so 2P 0.40α Shark Fire pops).
+ */
+const CONCRETE_SEAM_DARK = 0x1b1e20;
+const CONCRETE_SLAB_DARK = 0x282c2e;
+const CONCRETE_SLAB_MID = 0x323739;
+const CONCRETE_SLAB_LIGHT = 0x3c4143;
+const CONCRETE_SLAB_BEVEL = 0x484e50;
+
+/** Discrete pre-baked pine canopy size tiers (rendered at exact `scale = 1`, zero fractional distortion). */
+export type CanopySizeTier = 'small' | 'mid' | 'large';
+const CANOPY_SIZE_TIERS: readonly CanopySizeTier[] = ['small', 'mid', 'large'];
+const CANOPY_SIZE_SCALES: Readonly<Record<CanopySizeTier, number>> = {
+  small: 0.68,
+  mid: 0.84,
+  large: 1.0,
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pure pixel & procedural noise helpers (zero allocations)
@@ -187,21 +208,22 @@ function sampleMeadowHex(
   const hy = hillField(lx, wy + 2.0) - hillField(lx, wy - 2.0);
   // Directional top-left sunlight slope shading (worldY grows upward, screenY grows downward).
   const slopeLight = -(hx * sunDir[0] - hy * sunDir[1]) * 1.45;
-  const micro = (ihash(px >> 1, worldRow2x >> 1) - 0.5) * 0.14;
-  const shade = h * 0.72 + 0.14 + slopeLight + micro;
+  // Soft 2×2 hi-bit grass-tuft modulation (cohesive pixel clusters, no harsh 1px dark speckles)
+  const cellX = px >> 1;
+  const cellY = worldRow2x >> 1;
+  const tuftHash = ihash(cellX, cellY);
+  const micro = (tuftHash - 0.5) * 0.1;
 
-  // Dappled moss patches & tiny muted wildflowers / pebble flecks (strictly palette-safe)
-  const mossNoise = vnoise(lx * 0.095 + 17, wy * 0.095 - 11);
-  if (mossNoise > 0.76 && ihash(px, worldRow2x) > 0.62) {
-    return pal.baseDeep;
-  }
-  const fleck = ihash(px * 3 + 11, worldRow2x * 5 + 7);
-  if (fleck > 0.992 && shade > 0.45) {
-    return pal.roadMark;
-  }
-  if (fleck < 0.012 && shade < 0.4) {
-    return pal.baseDark;
-  }
+  // Smooth dappled moss pockets & gentle 2×2 Bayer-dithered grass tufts
+  const mossNoise = vnoise(lx * 0.085 + 17, wy * 0.085 - 11);
+  const mossDip = mossNoise > 0.68 ? -((mossNoise - 0.68) / 0.32) * 0.24 : 0;
+  const tuftNoise = vnoise(lx * 0.13 - 9, wy * 0.13 + 23);
+  const tuftLift =
+    tuftNoise > 0.64 && tuftHash > 0.58 && ((px & 1) === 0 || (worldRow2x & 1) === 1)
+      ? 0.11
+      : 0;
+
+  const shade = h * 0.7 + 0.16 + slopeLight + micro + mossDip + tuftLift;
 
   return pickRamp5(
     shade,
@@ -215,9 +237,9 @@ function sampleMeadowHex(
   );
 }
 
-/** Evaluate riveted concrete Fortress Staging Apron pixel (`Seg 7–8`). */
+/** Evaluate darkened weathered ferro-concrete Fortress Staging Apron pixel (`Seg 7–8`). */
 function sampleConcreteHex(px: number, worldRow2x: number, lx: number, wy: number): number {
-  // Modular 45×45 logical px (90×90 hi-bit px) riveted concrete slabs
+  // Modular 45×45 logical px (90×90 hi-bit px) riveted ferro-concrete slabs
   const slabSize2x = 90;
   const cellX = Math.floor(px / slabSize2x);
   const cellY = Math.floor(worldRow2x / slabSize2x);
@@ -225,48 +247,55 @@ function sampleConcreteHex(px: number, worldRow2x: number, lx: number, wy: numbe
   const localY = ((worldRow2x % slabSize2x) + slabSize2x) % slabSize2x;
 
   // Recessed expansion joint seams between slabs
-  if (localX <= 1 || localY <= 1) return V03_LIVING.concreteSeam;
-  // Sunlit top-left slab bevel (north = high localY in worldRow2x, west = low localX)
-  if (localX === 2 || localY === slabSize2x - 1) return V03_LIVING.concreteHi;
+  if (localX <= 1 || localY <= 1) return CONCRETE_SEAM_DARK;
+  // Subtle sunlit top-left slab bevel (north = high localY in worldRow2x, west = low localX)
+  if (localX === 2 || localY === slabSize2x - 1) return CONCRETE_SLAB_BEVEL;
   // Shadowed bottom-right slab bevel
-  if (localX === slabSize2x - 1 || localY === 2) return V03_LIVING.concreteDark;
+  if (localX === slabSize2x - 1 || localY === 2) return V03_LIVING.concreteSeam;
 
   // Flanking yellow-ochre diagonal hazard chevron stripes along central staging lanes
   const inChevronBand = (lx >= 74 && lx <= 82) || (lx >= 188 && lx <= 196);
   if (inChevronBand) {
     const diag = ((px + worldRow2x) & 15);
-    return diag < 8 ? V03_LIVING.hazardYellow : V03_LIVING.concreteSeam;
+    return diag < 8 ? V03_LIVING.hazardYellow : CONCRETE_SEAM_DARK;
   }
 
   // Corner anchor rivet bolts on each concrete slab
-  const nearCornerX = localX >= 6 && localX <= 9 || localX >= slabSize2x - 10 && localX <= slabSize2x - 7;
-  const nearCornerY = localY >= 6 && localY <= 9 || localY >= slabSize2x - 10 && localY <= slabSize2x - 7;
+  const nearCornerX = (localX >= 6 && localX <= 9) || (localX >= slabSize2x - 10 && localX <= slabSize2x - 7);
+  const nearCornerY = (localY >= 6 && localY <= 9) || (localY >= slabSize2x - 10 && localY <= slabSize2x - 7);
   if (nearCornerX && nearCornerY) {
     const isHi = localX === 6 || localX === slabSize2x - 10 || localY === 9 || localY === slabSize2x - 7;
-    return isHi ? V03_LIVING.concreteHi : V03_LIVING.concreteSeam;
+    return isHi ? CONCRETE_SLAB_BEVEL : CONCRETE_SEAM_DARK;
   }
 
-  // Recessed armored blast grates centered in alternating slabs
-  if (((cellX + cellY) & 1) === 0 && localX >= 28 && localX <= 62 && localY >= 32 && localY <= 58) {
+  // Irregular armored blast grates on selected slabs (avoids rigid bright checkerboard repetition)
+  const slabRoll = ihash(cellX * 7 + 3, cellY * 11 + 5);
+  if (slabRoll > 0.68 && localX >= 28 && localX <= 62 && localY >= 32 && localY <= 58) {
     if (localX === 28 || localX === 62 || localY === 32 || localY === 58) {
-      return V03_LIVING.concreteSeam;
+      return CONCRETE_SEAM_DARK;
     }
-    // Parallel steel louver bars over deep blast pit
-    return (localY % 6) < 2 ? V03_LIVING.concreteLight : V03_LIVING.concreteSeam;
+    return (localY % 6) < 2 ? CONCRETE_SLAB_LIGHT : CONCRETE_SEAM_DARK;
   }
 
-  // Subtle concrete weathering + central heavy armor tread-wear lane
-  const wear = lx >= 96 && lx <= 174 ? -0.1 : 0;
-  const grain = (vnoise(lx * 0.14, wy * 0.14) - 0.5) * 0.32 + (ihash(px, worldRow2x) - 0.5) * 0.16;
-  const shade = 0.52 + wear + grain;
+  // Weathered expansion micro-cracks & battle-worn spalling seams across slabs
+  const crackField = Math.abs(vnoise(lx * 0.09 + 13.7, wy * 0.09 - 4.3) - 0.5);
+  if (crackField < 0.011 && vnoise(lx * 0.045 - 5.1, wy * 0.045 + 8.9) > 0.54) {
+    return crackField < 0.005 ? CONCRETE_SEAM_DARK : V03_LIVING.concreteSeam;
+  }
+
+  // Subtle per-slab weathering variation + central heavy armor tread-wear lane (V ≈ 0.24–0.30)
+  const slabTint = (ihash(cellX * 19 + 1, cellY * 23 + 7) - 0.5) * 0.22;
+  const wear = lx >= 96 && lx <= 174 ? -0.14 : 0;
+  const grain = (vnoise(lx * 0.14, wy * 0.14) - 0.5) * 0.28 + (ihash(px >> 1, worldRow2x >> 1) - 0.5) * 0.12;
+  const shade = 0.48 + slabTint + wear + grain;
   return pickRamp4(
     shade,
     px,
     worldRow2x,
-    V03_LIVING.concreteDark,
-    V03_LIVING.concreteMid,
-    V03_LIVING.concreteLight,
-    V03_LIVING.concreteHi,
+    CONCRETE_SLAB_DARK,
+    CONCRETE_SLAB_MID,
+    CONCRETE_SLAB_LIGHT,
+    CONCRETE_SLAB_BEVEL,
   );
 }
 
@@ -326,12 +355,33 @@ export function paintTerraceStripRgba(params: PaintTerraceStripParams): void {
     const wy = (worldRow2x + 0.5) / RENDER_SCALE;
     const apron = field.apronBlendAt(wy);
     const rail = hasRail ? field.railBlendAt(wy) : 0;
-    const env = hasGorge ? riverEnvelope(wy, apron) : null;
     const roadCx = roadCenterX(wy);
 
-    // Organic high-frequency crag jitter along the river cliff rims (logical px)
-    const cragL = hasGorge ? (vnoise(wy * 0.085, 3.1) - 0.5) * 2.2 : 0;
-    const cragR = hasGorge ? (vnoise(wy * 0.085, 19.7) - 0.5) * 2.2 : 0;
+    // Inline scalar river envelope math (zero per-row heap allocation!)
+    let riverActive = false;
+    let wLeft = -100;
+    let wRight = -100;
+    let cLeft = -100;
+    let cRight = -100;
+    if (hasGorge) {
+      const shift = apron > 0 ? smoothstep(0, 0.82, apron) * 60 : 0;
+      const widthScale = apron > 0 ? 1 - smoothstep(0.25, 0.9, apron) * 0.45 : 1;
+      const rCx = riverCenterX(wy) - shift;
+      const rHw = riverHalfWidth(wy) * widthScale;
+      const rLeft = rCx - rHw;
+      const rRight = rCx + rHw;
+      const rCliffRight = rRight + RIVER_CLIFF_PAD;
+      if (rCliffRight > 0) {
+        riverActive = true;
+        // Organic high-frequency crag jitter along the river cliff rims (logical px)
+        const cragL = (vnoise(wy * 0.085, 3.1) - 0.5) * 2.2;
+        const cragR = (vnoise(wy * 0.085, 19.7) - 0.5) * 2.2;
+        wLeft = rLeft + cragL * 0.35;
+        wRight = rRight + cragR * 0.35;
+        cLeft = rLeft - RIVER_CLIFF_PAD + cragL;
+        cRight = rCliffRight + cragR;
+      }
+    }
 
     // Road dash pattern (10 logical px dash, 12 logical px gap)
     const roadDashPhase = (((Math.floor(wy) % 22) + 22) % 22);
@@ -375,25 +425,20 @@ export function paintTerraceStripRgba(params: PaintTerraceStripParams): void {
           apron > 0.51
             ? sampleConcreteHex(px, worldRow2x, lx, wy)
             : pickRamp4(
-                0.35 + vergeNoise * 0.5,
+                0.35 + vergeNoise * 0.45,
                 px,
                 worldRow2x,
-                V03_LIVING.concreteDark,
-                V03_LIVING.concreteMid,
-                pal.cliffMid,
-                V03_LIVING.concreteLight,
+                CONCRETE_SEAM_DARK,
+                CONCRETE_SLAB_DARK,
+                CONCRETE_SLAB_MID,
+                CONCRETE_SLAB_LIGHT,
               );
         writePx(out, idx, hex, 255, premultiply);
         continue;
       }
 
       // ── 2. Sunken West River Gorge Cutout & Beveled Rocky Cliffs ───────────
-      if (env !== null && env.active) {
-        const wLeft = env.leftEdge + cragL * 0.35;
-        const wRight = env.rightEdge + cragR * 0.35;
-        const cLeft = env.cliffLeft + cragL;
-        const cRight = env.cliffRight + cragR;
-
+      if (riverActive) {
         // Inside the meandering river cutout: transparent so L0a_DeepGorge + L0b_Water show through!
         if (lx > wLeft && lx < wRight) {
           // West cliff casts a crisp dark drop shadow onto the water immediately east of wLeft
@@ -647,45 +692,54 @@ export function paintWaterRibbonRgba(
 
 /**
  * Pure headless organic multi-circle pine canopy / charred stump rasterizer (`64×64` 2× px).
- * Never draws square blocks — builds scalloped conifer bough clusters with cast ground shadow.
+ * Never draws square blocks — builds scalloped conifer bough clusters in 3 discrete pre-baked
+ * size tiers (`small`, `mid`, `large`) rendered at exact `scale = 1`, with soft drop shadows
+ * matching top-left directional sunlight (`theme.sunDir`).
  */
 export function bakeCanopyStampRgba(
   theme: BiomeThemeDef,
   variant: 0 | 1,
   charred: boolean,
   premultiply = false,
+  sizeTier: CanopySizeTier = 'large',
 ): Uint8ClampedArray {
   const size = CANOPY_TEX_SIZE;
   const out = new Uint8ClampedArray(size * size * 4);
   const pal = theme.palette;
+  const sunDir = theme.sunDir;
+  const sizeScale = CANOPY_SIZE_SCALES[sizeTier];
   const cx = size * 0.5;
   const cy = size * 0.5;
 
   if (charred) {
     // Charred scorch ring + splintered burnt pine trunk stump (all Palette-Law terrain safe)
+    const stumpR = 6.5 * sizeScale;
+    const coreR = 3.0 * sizeScale;
+    const ashR = 18.0 * sizeScale;
+    const ashSpan = Math.max(4, ashR - stumpR);
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const dx = x - cx;
         const dy = y - cy;
         const dist = Math.hypot(dx, dy);
         const angle = Math.atan2(dy, dx);
-        const ragged = Math.sin(angle * (variant === 0 ? 7 : 9) + variant) * 2.2;
+        const ragged = Math.sin(angle * (variant === 0 ? 7 : 9) + variant) * 2.2 * sizeScale;
         const idx = (y * size + x) * 4;
-        if (dist <= 6.5 + ragged * 0.45) {
+        if (dist <= stumpR + ragged * 0.45) {
           // Splintered burnt stump core
-          const lit = dx + dy < -1;
+          const lit = dx * sunDir[0] + dy * sunDir[1] > 0.5;
           const hex =
-            dist < 3.0
+            dist < coreR
               ? pal.accentRust
               : lit
                 ? V03_LIVING.huskRim
                 : V03_LIVING.huskMid;
           writePx(out, idx, hex, 255, premultiply);
-        } else if (dist <= 18.0 + ragged) {
+        } else if (dist <= ashR + ragged) {
           // Soft dark scorched ash ring on ground
-          const falloff = 1 - (dist - 6.5) / 14.0;
+          const falloff = 1 - (dist - stumpR) / ashSpan;
           const alpha = Math.max(0, Math.min(185, Math.round(falloff * 185)));
-          const hex = ihash(x, y) > 0.65 ? V03_LIVING.huskMid : V03_LIVING.huskDark;
+          const hex = ihash(x >> 1, y >> 1) > 0.62 ? V03_LIVING.huskMid : V03_LIVING.huskDark;
           if (alpha > 12) writePx(out, idx, hex, alpha, premultiply);
         }
       }
@@ -693,8 +747,8 @@ export function bakeCanopyStampRgba(
     return out;
   }
 
-  // Organic cluster of 6 overlapping circular conifer bough lobes
-  const lobes: readonly (readonly [number, number, number])[] =
+  // Organic cluster of 6 overlapping circular conifer bough lobes scaled cleanly to sizeTier
+  const baseLobes: readonly (readonly [number, number, number])[] =
     variant === 0
       ? [
           [0, 0, 17],
@@ -712,6 +766,15 @@ export function bakeCanopyStampRgba(
           [11, 6, 12],
           [-2, -11, 11],
         ];
+  const lobes: readonly (readonly [number, number, number])[] = baseLobes.map(([lx, ly, lr]) => [
+    lx * sizeScale,
+    ly * sizeScale,
+    lr * sizeScale,
+  ]);
+
+  // Cast shadow offset opposite top-left sunlight vector (falls toward bottom-right +x, +y)
+  const shadowOffX = -sunDir[0] * 7.8 * sizeScale;
+  const shadowOffY = -sunDir[1] * 7.8 * sizeScale;
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -730,7 +793,7 @@ export function bakeCanopyStampRgba(
         const d = Math.hypot(ddx, ddy);
         const ang = Math.atan2(ddy, ddx);
         // Jagged pine-needle silhouette modulation
-        const needle = Math.sin(ang * 9 + i * 1.7 + variant) * 1.45;
+        const needle = Math.sin(ang * 9 + i * 1.7 + variant) * 1.35 * sizeScale;
         const effR = lr + needle;
         if (d <= effR) {
           const depth = 1 - d / effR;
@@ -743,13 +806,13 @@ export function bakeCanopyStampRgba(
       }
 
       if (bestDepth >= 0) {
-        // Sunlit top-left dome shading over conifer crown
+        // Sunlit top-left dome shading over conifer crown (aligned with theme.sunDir)
+        const sunDot = bestLobeDx * sunDir[0] + bestLobeDy * sunDir[1];
         const domeLight =
           0.34 +
-          bestDepth * 0.42 -
-          bestLobeDx * 0.24 -
-          bestLobeDy * 0.24 +
-          (ihash(x, y) - 0.5) * 0.14;
+          bestDepth * 0.42 +
+          sunDot * 0.32 +
+          (ihash(x >> 1, y >> 1) - 0.5) * 0.1;
         const hex = pickRamp5(
           domeLight,
           x,
@@ -764,19 +827,26 @@ export function bakeCanopyStampRgba(
         continue;
       }
 
-      // 2. Soft offset cast shadow on ground (+5, +6 hi-bit px toward bottom-right)
-      let inShadow = false;
+      // 2. Subtle drop shadow cast toward bottom-right matching top-left sunlight
+      let bestShadow = 0;
       for (let i = 0; i < lobes.length; i++) {
         const [lx, ly, lr] = lobes[i]!;
-        const ddx = dxC - (lx + 5);
-        const ddy = dyC - (ly + 6);
-        if (ddx * ddx + ddy * ddy <= lr * lr) {
-          inShadow = true;
+        const ddx = dxC - (lx + shadowOffX);
+        const ddy = dyC - (ly + shadowOffY);
+        const d2 = ddx * ddx + ddy * ddy;
+        const coreR = lr * 0.96;
+        const penumbraR = lr * 1.1;
+        if (d2 <= coreR * coreR) {
+          bestShadow = 2;
           break;
+        } else if (d2 <= penumbraR * penumbraR) {
+          bestShadow = 1;
         }
       }
-      if (inShadow) {
-        writePx(out, idx, pal.canopyFloor, 140, premultiply);
+      if (bestShadow === 2) {
+        writePx(out, idx, pal.canopyFloor, 136, premultiply);
+      } else if (bestShadow === 1 && bayerAt(x, y) < 0.55) {
+        writePx(out, idx, pal.canopyFloor, 72, premultiply);
       }
     }
   }
@@ -993,9 +1063,17 @@ export class TerrainRibbon {
   private paintedMaxRow2x = 0;
   private lastLedgerRevision = -1;
 
-  // L0d_CanopyAndBridges (1.00× zero-GC pre-baked textures & pooled sprites)
-  private canopyIntactTex: readonly [Texture, Texture];
-  private canopyCharredTex: readonly [Texture, Texture];
+  // L0d_CanopyAndBridges (1.00× zero-GC pre-baked textures in 3 discrete sizes & pooled sprites)
+  private canopyIntactTex: readonly [
+    readonly [Texture, Texture],
+    readonly [Texture, Texture],
+    readonly [Texture, Texture],
+  ];
+  private canopyCharredTex: readonly [
+    readonly [Texture, Texture],
+    readonly [Texture, Texture],
+    readonly [Texture, Texture],
+  ];
   private bridgeRoadIntactTex: Texture;
   private bridgeRoadDestroyedTex: Texture;
   private bridgeRailIntactTex: Texture;
@@ -1072,15 +1150,9 @@ export class TerrainRibbon {
     this.terraceSpriteB = new Sprite({ texture: this.terraceTexture, roundPixels: true });
     this.terraceContainer.addChild(this.terraceSpriteA, this.terraceSpriteB);
 
-    // Pre-bake L0d canopy & bridge stamp textures ONCE
-    this.canopyIntactTex = [
-      this.bakeCanopyTex(theme, 0, false),
-      this.bakeCanopyTex(theme, 1, false),
-    ];
-    this.canopyCharredTex = [
-      this.bakeCanopyTex(theme, 0, true),
-      this.bakeCanopyTex(theme, 1, true),
-    ];
+    // Pre-bake L0d canopy (3 discrete sizes × 2 variants) & bridge stamp textures ONCE
+    this.canopyIntactTex = this.bakeCanopySet(theme, false);
+    this.canopyCharredTex = this.bakeCanopySet(theme, true);
     this.bridgeRoadIntactTex = this.bakeBridgeTex(theme, 'road', false);
     this.bridgeRoadDestroyedTex = this.bakeBridgeTex(theme, 'road', true);
     this.bridgeRailIntactTex = this.bakeBridgeTex(theme, 'rail', false);
@@ -1095,7 +1167,7 @@ export class TerrainRibbon {
       this.bridgeSprites.push(sp);
     }
     for (let i = 0; i < CANOPY_POOL_SIZE; i++) {
-      const sp = new Sprite({ texture: this.canopyIntactTex[0], roundPixels: true });
+      const sp = new Sprite({ texture: this.canopyIntactTex[2][0], roundPixels: true });
       sp.anchor.set(0.5, 0.5);
       sp.visible = false;
       this.canopyAndBridgesContainer.addChild(sp);
@@ -1115,14 +1187,8 @@ export class TerrainRibbon {
     this.waterSource.update();
 
     this.destroyStampTextures();
-    this.canopyIntactTex = [
-      this.bakeCanopyTex(theme, 0, false),
-      this.bakeCanopyTex(theme, 1, false),
-    ];
-    this.canopyCharredTex = [
-      this.bakeCanopyTex(theme, 0, true),
-      this.bakeCanopyTex(theme, 1, true),
-    ];
+    this.canopyIntactTex = this.bakeCanopySet(theme, false);
+    this.canopyCharredTex = this.bakeCanopySet(theme, true);
     this.bridgeRoadIntactTex = this.bakeBridgeTex(theme, 'road', false);
     this.bridgeRoadDestroyedTex = this.bakeBridgeTex(theme, 'road', true);
     this.bridgeRailIntactTex = this.bakeBridgeTex(theme, 'rail', false);
@@ -1133,7 +1199,7 @@ export class TerrainRibbon {
       this.bridgeSprites[i]!.visible = false;
     }
     for (let i = 0; i < this.canopySprites.length; i++) {
-      this.canopySprites[i]!.texture = this.canopyIntactTex[0];
+      this.canopySprites[i]!.texture = this.canopyIntactTex[2][0];
       this.canopySprites[i]!.visible = false;
     }
 
@@ -1157,13 +1223,14 @@ export class TerrainRibbon {
     const charredCanopyIds = opts.charredCanopyIds ?? EMPTY_ID_SET;
     const destroyedBridgeIds = opts.destroyedBridgeIds ?? EMPTY_ID_SET;
 
-    // ── 1. L0a_DeepGorge & L0b_Water (0.78× zero-drift parallax) ─────────────
+    // ── 1. L0a_DeepGorge & L0b_Water (0.78× zero-drift parallax, shake-safe [-24, 744) wrap) ──
     const parallaxPx2x = scrollPx * RENDER_SCALE * this.theme.deepParallaxRatio;
-    const py = Math.round(((parallaxPx2x % WATER_BUF_H) + WATER_BUF_H) % WATER_BUF_H);
-    this.gorgeSpriteA.position.set(0, py - WATER_BUF_H);
-    this.gorgeSpriteB.position.set(0, py);
-    this.waterSpriteA.position.set(0, py - WATER_BUF_H);
-    this.waterSpriteB.position.set(0, py);
+    const py = ((Math.round(parallaxPx2x) % WATER_BUF_H) + WATER_BUF_H) % WATER_BUF_H;
+    const baseY = py >= WATER_BUF_H - SHAKE_PAD_ROWS_2X ? py - WATER_BUF_H : py;
+    this.gorgeSpriteA.position.set(0, baseY - WATER_BUF_H);
+    this.gorgeSpriteB.position.set(0, baseY);
+    this.waterSpriteA.position.set(0, baseY - WATER_BUF_H);
+    this.waterSpriteB.position.set(0, baseY);
 
     // ── 2. L0c_Terrace (1.00× incremental toroidal strip) ────────────────────
     const scroll2x = Math.round(scrollPx * RENDER_SCALE);
@@ -1266,7 +1333,7 @@ export class TerrainRibbon {
       this.bridgeSprites[i]!.visible = false;
     }
 
-    // Organic pine canopy clusters
+    // Organic pine canopy clusters (3 discrete pre-baked sizes rendered at exact scale = 1)
     const canopyCount = this.field.queryCanopiesInWorldYRange(
       visMinWorldY,
       visMaxWorldY,
@@ -1277,11 +1344,11 @@ export class TerrainRibbon {
       const stamp = this.canopyScratch[i]!;
       const sp = this.canopySprites[i]!;
       const isCharred = charredCanopyIds.has(stamp.id);
+      const sizeIdx: 0 | 1 | 2 = stamp.radius <= 8 ? 0 : stamp.radius <= 10 ? 1 : 2;
       sp.texture = isCharred
-        ? this.canopyCharredTex[stamp.variant]
-        : this.canopyIntactTex[stamp.variant];
-      const scale = stamp.radius / MAX_CANOPY_RADIUS;
-      sp.scale.set(scale, scale);
+        ? this.canopyCharredTex[sizeIdx][stamp.variant]
+        : this.canopyIntactTex[sizeIdx][stamp.variant];
+      sp.scale.set(1, 1);
       sp.position.set(
         Math.round(stamp.x * RENDER_SCALE),
         Math.round(worldYToScreenY(stamp.worldY, scrollPx) * RENDER_SCALE),
@@ -1321,13 +1388,24 @@ export class TerrainRibbon {
     }
   }
 
-  private bakeCanopyTex(theme: BiomeThemeDef, variant: 0 | 1, charred: boolean): Texture {
-    const rgba = bakeCanopyStampRgba(theme, variant, charred, true);
+  private bakeCanopySet(
+    theme: BiomeThemeDef,
+    charred: boolean,
+  ): readonly [readonly [Texture, Texture], readonly [Texture, Texture], readonly [Texture, Texture]] {
+    return [
+      [this.bakeCanopyTex(theme, 0, charred, CANOPY_SIZE_TIERS[0]!), this.bakeCanopyTex(theme, 1, charred, CANOPY_SIZE_TIERS[0]!)],
+      [this.bakeCanopyTex(theme, 0, charred, CANOPY_SIZE_TIERS[1]!), this.bakeCanopyTex(theme, 1, charred, CANOPY_SIZE_TIERS[1]!)],
+      [this.bakeCanopyTex(theme, 0, charred, CANOPY_SIZE_TIERS[2]!), this.bakeCanopyTex(theme, 1, charred, CANOPY_SIZE_TIERS[2]!)],
+    ];
+  }
+
+  private bakeCanopyTex(theme: BiomeThemeDef, variant: 0 | 1, charred: boolean, sizeTier: CanopySizeTier): Texture {
+    const rgba = bakeCanopyStampRgba(theme, variant, charred, true, sizeTier);
     return createBufferTexture(
       rgba,
       CANOPY_TEX_SIZE,
       CANOPY_TEX_SIZE,
-      `terrain:canopy_${variant}_${charred ? 'char' : 'intact'}`,
+      `terrain:canopy_${sizeTier}_${variant}_${charred ? 'char' : 'intact'}`,
     ).texture;
   }
 
@@ -1342,10 +1420,14 @@ export class TerrainRibbon {
   }
 
   private destroyStampTextures(): void {
-    this.canopyIntactTex[0].destroy(true);
-    this.canopyIntactTex[1].destroy(true);
-    this.canopyCharredTex[0].destroy(true);
-    this.canopyCharredTex[1].destroy(true);
+    for (const pair of this.canopyIntactTex) {
+      pair[0].destroy(true);
+      pair[1].destroy(true);
+    }
+    for (const pair of this.canopyCharredTex) {
+      pair[0].destroy(true);
+      pair[1].destroy(true);
+    }
     this.bridgeRoadIntactTex.destroy(true);
     this.bridgeRoadDestroyedTex.destroy(true);
     this.bridgeRailIntactTex.destroy(true);

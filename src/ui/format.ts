@@ -248,9 +248,11 @@ export interface PlayfieldDisplayFit {
 /**
  * Unified v0.3 playfield display sizing for `540×720` (`RENDER_W × RENDER_H`):
  *  - `'sharp_fit'`: exact 3:4 fit filling `.fs-well`, snapping down within ±3% to exact integer
- *    multiples of `540×720` (e.g. `1280×800`'s 728 px well snaps to exact `540×720`).
- *  - `'integer'`: largest integer `k >= 1` of `540×720` fitting `.fs-well`, falling back cleanly
- *    to 3:4 fit when `wellW < 540 || wellH < 720` so `1280×720` never clips or shrinks to `270×360`.
+ *    multiples of `540×720` device pixels (e.g. `1280×800`'s 728 px well snaps to exact `540×720`).
+ *  - `'integer'`: gated on device pixels (`Math.floor(wellW * dpr) >= 540 && Math.floor(wellH * dpr) >= 720`),
+ *    picking the largest integer `k >= 1` of `540×720` device pixels, or falling back cleanly to 3:4 fit
+ *    when the physical well is smaller than `540×720` device pixels.
+ *  - Guards `dpr < 1` so `displayW` / `displayH` NEVER exceed `wellW` / `wellH`.
  */
 export function fitPlayfieldDisplay(
   wellW: number,
@@ -278,6 +280,8 @@ export function fitPlayfieldDisplay(
     };
   }
 
+  const devWellW = Math.floor(wellW * safeDpr);
+  const devWellH = Math.floor(wellH * safeDpr);
   const fitScale = Math.min(wellW / RENDER_W, wellH / RENDER_H);
   const fitCssW = RENDER_W * fitScale;
   const fitCssH = RENDER_H * fitScale;
@@ -286,8 +290,8 @@ export function fitPlayfieldDisplay(
   const makeInteger = (k: number): PlayfieldDisplayFit => {
     const outDevW = RENDER_W * k;
     const outDevH = RENDER_H * k;
-    const displayW = outDevW / safeDpr;
-    const displayH = outDevH / safeDpr;
+    const displayW = Math.min(wellW, outDevW / safeDpr);
+    const displayH = Math.min(wellH, outDevH / safeDpr);
     return {
       displayW,
       displayH,
@@ -298,49 +302,51 @@ export function fitPlayfieldDisplay(
     };
   };
 
-  if (mode === 'integer') {
-    if (wellW >= RENDER_W && wellH >= RENDER_H) {
-      const k = Math.max(1, Math.floor(devScale));
-      return makeInteger(k);
+  const makeFit = (): PlayfieldDisplayFit => {
+    let outDevW = Math.min(devWellW, Math.round(fitCssW * safeDpr));
+    let outDevH = Math.min(devWellH, Math.round(fitCssH * safeDpr));
+    let displayW: number;
+    let displayH: number;
+    if (outDevW >= 1 && outDevH >= 1) {
+      displayW = Math.min(wellW, outDevW / safeDpr);
+      displayH = Math.min(wellH, outDevH / safeDpr);
+    } else {
+      outDevW = Math.max(1, outDevW);
+      outDevH = Math.max(1, outDevH);
+      displayW = Math.min(wellW, fitCssW);
+      displayH = Math.min(wellH, fitCssH);
     }
-    const outDevW = Math.max(1, Math.round(fitCssW * safeDpr));
-    const outDevH = Math.max(1, Math.round(fitCssH * safeDpr));
-    const displayW = outDevW / safeDpr;
-    const displayH = outDevH / safeDpr;
+    const isExactInteger =
+      outDevW >= RENDER_W &&
+      outDevH >= RENDER_H &&
+      outDevW % RENDER_W === 0 &&
+      outDevH % RENDER_H === 0 &&
+      outDevW / RENDER_W === outDevH / RENDER_H;
     return {
       displayW,
       displayH,
       logicalScale: Math.round((displayW / LOGICAL_BASE_W) * 1000) / 1000,
       outDevW,
       outDevH,
-      isExactInteger: false,
+      isExactInteger,
     };
+  };
+
+  if (mode === 'integer') {
+    if (devWellW >= RENDER_W && devWellH >= RENDER_H) {
+      const k = Math.max(1, Math.floor(Math.min(devWellW / RENDER_W, devWellH / RENDER_H)));
+      return makeInteger(k);
+    }
+    return makeFit();
   }
 
   // 'sharp_fit': snap to exact integer multiple of 540×720 if within ±3% (never exceeding well bounds).
-  const k = Math.floor(devScale);
+  const k = Math.floor(Math.min(devWellW / RENDER_W, devWellH / RENDER_H));
   if (k >= 1 && (devScale - k) / devScale <= SHARP_FIT_INTEGER_SNAP_TOLERANCE) {
     return makeInteger(k);
   }
 
-  const outDevW = Math.max(1, Math.round(fitCssW * safeDpr));
-  const outDevH = Math.max(1, Math.round(fitCssH * safeDpr));
-  const displayW = outDevW / safeDpr;
-  const displayH = outDevH / safeDpr;
-  const isExactInteger =
-    outDevW >= RENDER_W &&
-    outDevH >= RENDER_H &&
-    outDevW % RENDER_W === 0 &&
-    outDevH % RENDER_H === 0 &&
-    outDevW / RENDER_W === outDevH / RENDER_H;
-  return {
-    displayW,
-    displayH,
-    logicalScale: Math.round((displayW / LOGICAL_BASE_W) * 1000) / 1000,
-    outDevW,
-    outDevH,
-    isExactInteger,
-  };
+  return makeFit();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

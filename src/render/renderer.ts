@@ -242,6 +242,8 @@ export const AIR_SHADOW_ALPHA = 0.42;
 export const CLOUD_SHADOW_MAX_ALPHA = 0.18;
 /** Attack-timer countdown threshold (ticks) that renders L6a_Telegraphs. */
 export const TELEGRAPH_WINDOW_TICKS = 12;
+/** Freight train car spacing (logical px), matching `TRAIN_CAR_SPACING_PX` in `livingWorld.ts`. */
+const FREIGHT_CAR_SPACING_PX = 28;
 
 const QUARTER_TURN = Math.PI / 2;
 const TWO_PI = Math.PI * 2;
@@ -579,6 +581,11 @@ export class PixiRenderer {
   private coverageDirty = true;
   /** Per-frame scratch (zero allocation in the hot path). */
   private readonly bossPartsScratch = new Map<string, Readonly<EnemySlot>>();
+  private readonly ribbonUpdateScratch: {
+    scrollPx: number;
+    charredCanopyIds: ReadonlySet<number>;
+    destroyedBridgeIds: ReadonlySet<number>;
+  };
   private prevActualScrollPx = 0;
   private currActualScrollPx = 0;
   private lastScrollTick = -1;
@@ -605,6 +612,11 @@ export class PixiRenderer {
       },
       this.terrainField,
     );
+    this.ribbonUpdateScratch = {
+      scrollPx: 0,
+      charredCanopyIds: this.vfx.living.charredCanopyIds,
+      destroyedBridgeIds: this.vfx.living.destroyedBridgeIds,
+    };
     this.a11y = createAccessibilityFilterController({ ...this.settings, colorBlindMode: 'off' });
 
     const layers = {} as LayerMap;
@@ -635,11 +647,12 @@ export class PixiRenderer {
     const l1ContactShadows = addSub(layers.L1_GroundFX, 'L1a_ContactShadows');
     l1ContactShadows.addChild(this.treadRutGraphics);
     const l1Decals = addSub(layers.L1_GroundFX, 'L1b_GroundDecals');
+    const l1Craters = new Container({ label: 'craters' });
+    l1Decals.addChild(l1Craters, this.huskGraphics);
     const l1Smoke = addSub(layers.L1_GroundFX, 'L1c_GroundSmoke');
     l1Smoke.addChild(this.smokeGraphics);
     this.contactShadowPool = new SpritePool(l1ContactShadows);
-    this.groundFxPool = new SpritePool(l1Decals);
-    l1Decals.addChild(this.huskGraphics);
+    this.groundFxPool = new SpritePool(l1Craters);
 
     // L2_GroundUnits: L2a_GroundAndBoss (ground + Boss Colossus), L2a_GroundFlash, L2b_AirShadows, L2c_MidAirClouds
     const l2GroundAndBoss = addSub(layers.L2_GroundUnits, 'L2a_GroundAndBoss');
@@ -805,12 +818,11 @@ export class PixiRenderer {
             this.activeSectorId = world.timeline.sectorId;
             ribbon.setTheme(biomeForSector(this.activeSectorId));
           }
-          this.terrainField.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, scrollPx);
-          ribbon.update({
-            scrollPx,
-            charredCanopyIds: this.vfx.living.charredCanopyIds,
-            destroyedBridgeIds: this.vfx.living.destroyedBridgeIds,
-          });
+          const scratch = this.ribbonUpdateScratch;
+          scratch.scrollPx = scrollPx;
+          scratch.charredCanopyIds = this.vfx.living.charredCanopyIds;
+          scratch.destroyedBridgeIds = this.vfx.living.destroyedBridgeIds;
+          ribbon.update(scratch);
         },
         reset: () => {
           this.terrainField.reset(this.activeSectorId);
@@ -890,13 +902,15 @@ export class PixiRenderer {
 
   /**
    * Unified canvas presentation:
-   * - `'sharp_fit'`: fills host (0,0 100%×100%, zero conflicting left/top offsets); sets
-   *   `image-rendering: pixelated` on exact integer multiples of 540×720 and `auto` otherwise.
-   * - `'integer'`: snaps to the largest integer `k >= 1` of 540×720 with device-pixel origin
-   *   snapping (`pixelated`) when the host fits ≥ 540×720, or falls back cleanly to 100% 3:4 fit
-   *   (`auto`) on sub-720p wells so 1280×720 never clips or shrinks to 270×360.
+   * - `'sharp_fit'`: fills host (0,0 100%×100%, `auto`) for fractional fits; when the host
+   *   is an exact integer multiple of 540×720 device pixels (`isExactInteger`), applies
+   *   device-pixel origin snapping (`fracX`/`fracY`) and `image-rendering: pixelated`.
+   * - `'integer'`: gated on device pixels (`devW >= RENDER_W && devH >= RENDER_H`), snaps to
+   *   the largest integer `k >= 1` of 540×720 with device-pixel origin snapping (`pixelated`),
+   *   or falls back cleanly to 100% 3:4 fit (`auto`) when the physical surface is < 540×720.
    */
   private applyCanvasPresentation(canvas: HTMLCanvasElement, devW: number, devH: number, dpr: number): void {
+    const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
     const mode = this.settings.displayScaleMode ?? 'sharp_fit';
     const kw = Math.round(devW / RENDER_W);
     const kh = Math.round(devH / RENDER_H);
@@ -906,26 +920,32 @@ export class PixiRenderer {
       Math.abs(devW - kw * RENDER_W) <= 1 &&
       Math.abs(devH - kh * RENDER_H) <= 1;
 
-    if (mode === 'integer' && devW >= RENDER_W && devH >= RENDER_H && devW / dpr >= RENDER_W - 0.5 && devH / dpr >= RENDER_H - 0.5) {
-      const k = Math.max(1, Math.floor(Math.min(devW / RENDER_W, devH / RENDER_H)));
-      const outW = RENDER_W * k;
-      const outH = RENDER_H * k;
+    const snapK =
+      mode === 'integer' && devW >= RENDER_W && devH >= RENDER_H
+        ? Math.max(1, Math.floor(Math.min(devW / RENDER_W, devH / RENDER_H)))
+        : isExactInteger
+          ? kw
+          : 0;
+
+    if (snapK >= 1) {
+      const outW = RENDER_W * snapK;
+      const outH = RENDER_H * snapK;
       const host = this.host;
       let fracX = 0;
       let fracY = 0;
       if (host) {
         const r = host.getBoundingClientRect();
-        const ox = (r.left + host.clientLeft) * dpr;
-        const oy = (r.top + host.clientTop) * dpr;
+        const ox = (r.left + host.clientLeft) * safeDpr;
+        const oy = (r.top + host.clientTop) * safeDpr;
         fracX = ox - Math.floor(ox);
         fracY = oy - Math.floor(oy);
       }
       const offX = Math.floor((devW - outW) / 2) - fracX;
       const offY = Math.floor((devH - outH) / 2) - fracY;
-      canvas.style.width = `${outW / dpr}px`;
-      canvas.style.height = `${outH / dpr}px`;
-      canvas.style.left = `${offX / dpr}px`;
-      canvas.style.top = `${offY / dpr}px`;
+      canvas.style.width = `${outW / safeDpr}px`;
+      canvas.style.height = `${outH / safeDpr}px`;
+      canvas.style.left = `${offX / safeDpr}px`;
+      canvas.style.top = `${offY / safeDpr}px`;
       canvas.style.imageRendering = 'pixelated';
       return;
     }
@@ -934,7 +954,7 @@ export class PixiRenderer {
     canvas.style.top = '0px';
     canvas.style.width = '100%';
     canvas.style.height = '100%';
-    canvas.style.imageRendering = isExactInteger ? 'pixelated' : 'auto';
+    canvas.style.imageRendering = 'auto';
   }
 
   // ───────────────────────────── settings ─────────────────────────────
@@ -1040,6 +1060,19 @@ export class PixiRenderer {
       else c.position.set(shakeXPx, shakeYPx);
     }
 
+    if (world.tick !== this.lastScrollTick) {
+      if (world.timeline.sectorId !== this.activeSectorId) {
+        this.activeSectorId = world.timeline.sectorId;
+        this.terrainRibbon?.setTheme(biomeForSector(this.activeSectorId));
+      }
+      // Un-ticked first frame or debug jump: always pass exact settled scrollPx, never interpolated!
+      this.terrainField.observeTimeline(
+        world.timeline.sectorId,
+        world.timeline.segmentIndex,
+        fx(world.timeline.totalScrollPxFx),
+      );
+    }
+
     if (this.hasScrollSample && world.tick === this.lastScrollTick) {
       this.scrollPxScratch = this.prevActualScrollPx + (this.currActualScrollPx - this.prevActualScrollPx) * alpha;
     } else {
@@ -1048,7 +1081,7 @@ export class PixiRenderer {
 
     this.drawTerrain(world, alpha, atlas);
     this.drawGroundFx(world, atlas);
-    this.drawLivingGroundAftermath(world);
+    this.drawLivingGroundAftermath(world, alpha);
 
     // Cross-pass altitude pools: ground contact shadows (L1a), ground+boss flashes (L2a), air shadows (L2b).
     this.contactShadowPool.begin();
@@ -1377,26 +1410,55 @@ export class PixiRenderer {
   }
 
   /** L1a tread ruts, L1b semantic charred ground husks, and L1c rising dark ground smoke. */
-  private drawLivingGroundAftermath(world: Readonly<WorldState>): void {
+  private drawLivingGroundAftermath(world: Readonly<WorldState>, alpha: number): void {
     const scrollPx = this.scrollPxScratch;
-    // 1. L1a — Two dedicated scrolling crushed mud tread-rut strips behind Boss Colossus
+    // 1. L1a — Dark concrete scuff tread marks trailing BELOW (+Y) Boss Colossus treads
     const ruts = this.treadRutGraphics;
     ruts.clear();
     const boss = world.boss;
     if (boss.active && boss.bossId === 'boss_s1_colossus') {
-      const bx = fx(boss.x);
-      const by = fx(boss.y);
-      const scrollMod = ((Math.round(scrollPx * RENDER_SCALE) % 16) + 16) % 16;
-      const leftX = Math.round((bx - 46) * RENDER_SCALE);
-      const rightX = Math.round((bx + 46) * RENDER_SCALE);
-      const topY = Math.round((by - 28) * RENDER_SCALE);
-      const startY = Math.max(0, topY - 220);
-      if (topY > startY) {
-        ruts.rect(leftX - 11, startY, 22, topY - startY).fill({ color: V03_LIVING.rutDark, alpha: 0.52 });
-        ruts.rect(rightX - 11, startY, 22, topY - startY).fill({ color: V03_LIVING.rutDark, alpha: 0.52 });
-        for (let y = startY + scrollMod; y < topY; y += 16) {
-          ruts.rect(leftX - 9, y, 18, 4).fill({ color: V03_LIVING.rutEdge, alpha: 0.55 });
-          ruts.rect(rightX - 9, y, 18, 4).fill({ color: V03_LIVING.rutEdge, alpha: 0.55 });
+      const bx = interpBossCoord(boss.x, boss.vx, alpha);
+      const by = interpBossCoord(boss.y, boss.vy, alpha);
+      const treadW = 20 * RENDER_SCALE; // 40 render px matching boss_s1_treads width
+      const treadHalfW = treadW / 2;
+      const leftX = Math.round((bx - 48) * RENDER_SCALE) - treadHalfW;
+      const rightX = Math.round((bx + 48) * RENDER_SCALE) - treadHalfW;
+      const startY = Math.round((by + 24) * RENDER_SCALE);
+      const maxLen = 180 * RENDER_SCALE; // 180 logical px trailing below treads
+      const endY = Math.min(RENDER_H + 24, startY + maxLen);
+      if (endY > startY) {
+        const span = endY - startY;
+        const segments = 9;
+        const segH = span / segments;
+        for (let i = 0; i < segments; i++) {
+          const sy = Math.round(startY + i * segH);
+          const nextY = Math.round(startY + (i + 1) * segH);
+          const h = nextY - sy;
+          if (h <= 0) continue;
+          const t = (sy + h * 0.5 - startY) / maxLen;
+          const fade = Math.max(0, 1 - t * t);
+          const stripAlpha = 0.38 * fade;
+          ruts.rect(leftX, sy, treadW, h).fill({ color: V03_LIVING.concreteSeam, alpha: stripAlpha });
+          ruts.rect(rightX, sy, treadW, h).fill({ color: V03_LIVING.concreteSeam, alpha: stripAlpha });
+          // Outer tread edge wear tracks
+          const edgeAlpha = stripAlpha * 0.85;
+          ruts.rect(leftX, sy, 3, h).fill({ color: V03_LIVING.huskDark, alpha: edgeAlpha });
+          ruts.rect(leftX + treadW - 3, sy, 3, h).fill({ color: V03_LIVING.huskDark, alpha: edgeAlpha });
+          ruts.rect(rightX, sy, 3, h).fill({ color: V03_LIVING.huskDark, alpha: edgeAlpha });
+          ruts.rect(rightX + treadW - 3, sy, 3, h).fill({ color: V03_LIVING.huskDark, alpha: edgeAlpha });
+        }
+        // Subtle ground-locked scrolling cleat bands moving downward (+Y) with scrollPx
+        const cleatPitch = 12;
+        const scrollMod = ((Math.round(scrollPx * RENDER_SCALE) % cleatPitch) + cleatPitch) % cleatPitch;
+        const startMod = ((startY % cleatPitch) + cleatPitch) % cleatPitch;
+        const firstCleat = startY + ((scrollMod - startMod + cleatPitch) % cleatPitch);
+        for (let y = firstCleat; y < endY - 2; y += cleatPitch) {
+          const t = (y - startY) / maxLen;
+          const fade = Math.max(0, 1 - t * t);
+          const cleatAlpha = 0.34 * fade;
+          if (cleatAlpha <= 0.02) continue;
+          ruts.rect(leftX + 4, y, treadW - 8, 3).fill({ color: V03_LIVING.huskDark, alpha: cleatAlpha });
+          ruts.rect(rightX + 4, y, treadW - 8, 3).fill({ color: V03_LIVING.huskDark, alpha: cleatAlpha });
         }
       }
     }
@@ -1439,14 +1501,33 @@ export class PixiRenderer {
     if (!tr.active) return;
     const scrollPx = this.scrollPxScratch;
     const cx = Math.round(tr.x * RENDER_SCALE);
-    const carStep = 34 * RENDER_SCALE;
+
+    // Draw couplers strictly between adjacent cars (i = 0..cars-2), connecting car (i+1)'s
+    // south coupling edge to car i's north edge (zero dangling bar behind the caboose).
+    for (let i = 0; i < tr.cars - 1; i++) {
+      const syA = worldYToScreenY(tr.worldY + i * FREIGHT_CAR_SPACING_PX, scrollPx);
+      const syB = worldYToScreenY(tr.worldY + (i + 1) * FREIGHT_CAR_SPACING_PX, scrollPx);
+      if (syA < -48 && syB < -48) continue;
+      if (syA > PLAYFIELD_H + 48 && syB > PLAYFIELD_H + 48) continue;
+      const cyA = Math.round(syA * RENDER_SCALE);
+      const cyB = Math.round(syB * RENDER_SCALE);
+      const hhA = i === 0 ? 24 : 22;
+      const hhB = 22;
+      const couplerTop = cyB + hhB - 2;
+      const couplerBot = cyA - hhA + 2;
+      const couplerH = couplerBot - couplerTop;
+      if (couplerH > 0) {
+        g.rect(cx - 2, couplerTop, 4, couplerH).fill({ color: V03_LIVING.huskRim, alpha: 0.95 });
+      }
+    }
+
     for (let i = 0; i < tr.cars; i++) {
-      const sy = worldYToScreenY(tr.worldY + i * 34, scrollPx);
+      const sy = worldYToScreenY(tr.worldY + i * FREIGHT_CAR_SPACING_PX, scrollPx);
       if (sy < -48 || sy > PLAYFIELD_H + 48) continue;
       const cy = Math.round(sy * RENDER_SCALE);
       const isLoco = i === 0;
       const hw = isLoco ? 13 : 12;
-      const hh = isLoco ? 28 : 25;
+      const hh = isLoco ? 24 : 22;
       // Contact shadow + dark chassis + riveted steel roof
       g.rect(cx - hw + 4, cy - hh + 5, hw * 2, hh * 2).fill({ color: 0x000000, alpha: 0.35 });
       g.rect(cx - hw, cy - hh, hw * 2, hh * 2)
@@ -1454,9 +1535,7 @@ export class PixiRenderer {
         .stroke({ width: 2, color: V03_LIVING.bridgeHi, alpha: 0.85 });
       g.rect(cx - hw + 4, cy - hh + 6, hw * 2 - 8, hh * 2 - 12).fill({ color: V03_LIVING.bridgeLight, alpha: 0.9 });
       if (isLoco) {
-        g.circle(cx, cy + hh - 10, 5).fill({ color: V03_LIVING.huskDark, alpha: 1 });
-      } else {
-        g.rect(cx - 2, cy - hh - Math.round((carStep - hh * 2) / 2), 4, 10).fill({ color: V03_LIVING.huskRim, alpha: 0.9 });
+        g.circle(cx, cy + hh - 9, 5).fill({ color: V03_LIVING.huskDark, alpha: 1 });
       }
     }
   }
@@ -1883,6 +1962,41 @@ export class PixiRenderer {
     pool.end();
   }
 
+  private isInRangeOfPilot(world: Readonly<WorldState>, oxFx: number, oyFx: number, rangeFx: number): boolean {
+    const rSq = rangeFx * rangeFx;
+    for (const p of world.players) {
+      if (!isDrawnPilot(p)) continue;
+      const dx = p.x - oxFx;
+      const dy = p.y - oyFx;
+      if (dx * dx + dy * dy <= rSq) return true;
+    }
+    return false;
+  }
+
+  private drawTelegraphRing(g: Graphics, lx: number, ly: number, timer: number, large: boolean): void {
+    const progress = 1 - (timer - 1) / TELEGRAPH_WINDOW_TICKS;
+    const rx = Math.round(lx * RENDER_SCALE);
+    const ry = Math.round(ly * RENDER_SCALE);
+    const minR = large ? 6 : 3;
+    const spanR = large ? 10 : 7;
+    const outerR = (minR + (1 - progress) * spanR) * RENDER_SCALE;
+    g.circle(rx, ry, outerR).stroke({
+      width: RENDER_SCALE,
+      color: ENEMY_BULLET.telegraph,
+      alpha: 0.35 + 0.55 * progress,
+    });
+    g.circle(rx, ry, (1.5 + progress * (large ? 2.5 : 1.5)) * RENDER_SCALE).fill({
+      color: ENEMY_BULLET.telegraph,
+      alpha: 0.35 + 0.5 * progress,
+    });
+    if (timer <= 4) {
+      g.circle(rx, ry, (large ? 2 : 1.5) * RENDER_SCALE).fill({
+        color: ENEMY_BULLET.core,
+        alpha: 0.85,
+      });
+    }
+  }
+
   /**
    * Pre-shot converging magenta telegraphs on `L6a_Telegraphs` (using `ENEMY_BULLET.telegraph`
    * directly, never `RUNTIME_COLORS`) for on-screen enemies & active Boss Colossus parts whose
@@ -1892,41 +2006,6 @@ export class PixiRenderer {
     const g = this.telegraphGraphics;
     g.clear();
     if (!this.shipDrawn[0] && !this.shipDrawn[1]) return;
-
-    const inRangeOfPilot = (oxFx: number, oyFx: number, rangeFx: number): boolean => {
-      const rSq = rangeFx * rangeFx;
-      for (const p of world.players) {
-        if (!isDrawnPilot(p)) continue;
-        const dx = p.x - oxFx;
-        const dy = p.y - oyFx;
-        if (dx * dx + dy * dy <= rSq) return true;
-      }
-      return false;
-    };
-
-    const drawRing = (lx: number, ly: number, timer: number, large: boolean): void => {
-      const progress = 1 - (timer - 1) / TELEGRAPH_WINDOW_TICKS;
-      const rx = Math.round(lx * RENDER_SCALE);
-      const ry = Math.round(ly * RENDER_SCALE);
-      const minR = large ? 6 : 3;
-      const spanR = large ? 10 : 7;
-      const outerR = (minR + (1 - progress) * spanR) * RENDER_SCALE;
-      g.circle(rx, ry, outerR).stroke({
-        width: RENDER_SCALE,
-        color: ENEMY_BULLET.telegraph,
-        alpha: 0.35 + 0.55 * progress,
-      });
-      g.circle(rx, ry, (1.5 + progress * (large ? 2.5 : 1.5)) * RENDER_SCALE).fill({
-        color: ENEMY_BULLET.telegraph,
-        alpha: 0.35 + 0.5 * progress,
-      });
-      if (timer <= 4) {
-        g.circle(rx, ry, (large ? 2 : 1.5) * RENDER_SCALE).fill({
-          color: ENEMY_BULLET.core,
-          alpha: 0.85,
-        });
-      }
-    };
 
     // Regular on-screen enemies
     const scrollSpeedFx = world.timeline.scrollSpeedFx;
@@ -1942,9 +2021,9 @@ export class PixiRenderer {
         const t = en.attackTimers[i];
         const atk = def.attacks[i];
         if (t === undefined || atk === undefined || t <= 0 || t > TELEGRAPH_WINDOW_TICKS) continue;
-        if (t < soonest && inRangeOfPilot(en.x, en.y, atk.rangeFx)) soonest = t;
+        if (t < soonest && this.isInRangeOfPilot(world, en.x, en.y, atk.rangeFx)) soonest = t;
       }
-      if (soonest <= TELEGRAPH_WINDOW_TICKS) drawRing(ex, ey, soonest, false);
+      if (soonest <= TELEGRAPH_WINDOW_TICKS) this.drawTelegraphRing(g, ex, ey, soonest, false);
     }
 
     // Active Boss Colossus core & turrets (only once entry is complete)
@@ -1961,9 +2040,9 @@ export class PixiRenderer {
           const t = boss.attackTimers[i];
           const atk = phase.coreAttacks[i];
           if (t === undefined || atk === undefined || t <= 0 || t > TELEGRAPH_WINDOW_TICKS) continue;
-          if (t < soonestCore && inRangeOfPilot(boss.x, boss.y, atk.rangeFx)) soonestCore = t;
+          if (t < soonestCore && this.isInRangeOfPilot(world, boss.x, boss.y, atk.rangeFx)) soonestCore = t;
         }
-        if (soonestCore <= TELEGRAPH_WINDOW_TICKS) drawRing(bx, by, soonestCore, true);
+        if (soonestCore <= TELEGRAPH_WINDOW_TICKS) this.drawTelegraphRing(g, bx, by, soonestCore, true);
       }
 
       const [cx, cy] = BOSS_S1_CORE_CENTER;
@@ -1971,21 +2050,28 @@ export class PixiRenderer {
       const top = by - cy;
       for (const en of world.pools.enemies) {
         if (!en.active || en.bossPartId === null || en.uid === boss.coreUid) continue;
-        const partDef = bossDef.parts.find((pt) => pt.id === en.bossPartId);
+        let partDef = null;
+        for (let p = 0; p < bossDef.parts.length; p++) {
+          const candidate = bossDef.parts[p];
+          if (candidate && candidate.id === en.bossPartId) {
+            partDef = candidate;
+            break;
+          }
+        }
         if (!partDef || partDef.attacks.length === 0) continue;
         let soonestPart = TELEGRAPH_WINDOW_TICKS + 1;
         for (let i = 0; i < partDef.attacks.length; i++) {
           const t = en.attackTimers[i];
           const atk = partDef.attacks[i];
           if (t === undefined || atk === undefined || t <= 0 || t > TELEGRAPH_WINDOW_TICKS) continue;
-          if (t < soonestPart && inRangeOfPilot(en.x, en.y, atk.rangeFx)) soonestPart = t;
+          if (t < soonestPart && this.isInRangeOfPilot(world, en.x, en.y, atk.rangeFx)) soonestPart = t;
         }
         if (soonestPart <= TELEGRAPH_WINDOW_TICKS) {
           const suffix = en.bossPartId.slice(-2) as TurretKey;
           const socket = BOSS_S1_TURRET_SOCKETS[suffix];
           const tx = socket ? left + socket[0] : fx(en.x);
           const ty = socket ? top + socket[1] : fx(en.y);
-          drawRing(tx, ty, soonestPart, false);
+          this.drawTelegraphRing(g, tx, ty, soonestPart, false);
         }
       }
     }

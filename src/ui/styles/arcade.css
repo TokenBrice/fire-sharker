@@ -588,27 +588,49 @@
 .fs-weapon-name { font: 700 16px/1 var(--font-display); letter-spacing: 0.06em; color: var(--hue, var(--ink)); }
 .fs-weapon-lv { font: 700 12px var(--font-mono); color: var(--ink); }
 .fs-weapon-lv.is-max { color: #1a1000; background: var(--amber); padding: 0 4px; }
-.fs-weapon-sub { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; justify-content: space-between; font-size: 11px; }
-.fs-secondary-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.fs-weapon-sub {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  white-space: nowrap;
+  min-width: 0;
+}
+.fs-weapon-sub .fs-badge {
+  padding: 1px 4px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+.fs-secondary-row {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  white-space: nowrap;
+}
 .fs-swap-cue {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 1px 4px;
-  font: 700 11px/1.2 var(--font-mono);
-  letter-spacing: 0.06em;
+  gap: 2px;
+  padding: 1px 3px;
+  font: 700 10px/1.2 var(--font-mono);
+  letter-spacing: 0.04em;
   color: var(--ink-dim);
   border: 1px solid var(--line);
   background: rgb(5 8 12 / 0.7);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .fs-swap-cue .fs-swap-key {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 14px;
-  padding: 0 3px;
-  font: 700 11px/12px var(--font-mono);
+  min-width: 13px;
+  padding: 0 2px;
+  font: 700 10px/12px var(--font-mono);
   border-bottom-width: 1px;
 }
 .fs-swap-cue.is-pulsing {
