@@ -1,9 +1,19 @@
 /**
  * Economy & pickups (canonical Step 10): the sortie multiplier, score / salvage /
- * blueprint-fragment crediting, power-icon tiering, and pickup flight (tractor
- * magnet, collection, medal chain & raw-medal Extends).
+ * blueprint-fragment crediting, power-icon tiering, pickup flight (tractor
+ * magnet, collection, medal chain & raw-medal Extends), and Challenge Contract evaluation.
  */
-import { LOADOUT_FLAG, type ContentRegistry, type ContractId, type WeaponId } from '@content/types';
+import { isKnownContractId } from '@content/contracts';
+import { getThreatRankDef } from '@content/threatRanks';
+import {
+  LOADOUT_FLAG,
+  MASTERY_FLAG,
+  PICKUP_PULL_MASK,
+  type ContentRegistry,
+  type ContractId,
+  type ModuleDef,
+  type WeaponId,
+} from '@content/types';
 import {
   BPS_ONE,
   CAPACITOR_MEDAL_BASE,
@@ -21,7 +31,7 @@ import {
 import { clampInt, divTrunc, fxAimVelocity, fxWithinRadius, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { allocPickup, freeSlot, type PickupKind } from '@sim/state/pools';
-import type { PlayerState, WorldState } from '@sim/state/world';
+import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { creditCapacitor } from './capacitor';
 
 /** Gentle downward drift for spawned pickups (0.625 px/tick). */
@@ -43,13 +53,18 @@ const FRAGMENT_PROGRESS_PER_FRAGMENT = 100;
 /** Tractor pull speed toward the attracting pilot (25 px/tick). */
 const MAGNET_PULL_SPEED_FX = 6_400;
 const MEDAL_MAGNET_RADIUS_BPS = 15_000;
-
-/** Threat Rank Salvage bonus step: +15% (+1,500 bps) per rank (0..5 => 1.00x..1.75x). */
-const THREAT_SALVAGE_STEP_BPS = 1_500;
-const MAX_THREAT_RANK = 5;
+/** Mastery Node 4 horizontal pickup-while-firing comfort bonus (+4 px, 0 DPS). */
+const PICKUP_COMFORT_BONUS_FX = 1_024;
+/** Negative sentinel in `beamGrazeCooldowns` storing Prototype Kill Surge's Medal Chain decay grace. */
+export const KILL_SURGE_CHAIN_GRACE_ID = -101;
+export const KILL_SURGE_CHAIN_GRACE_TICKS = 180;
+/** Challenge Contract thresholds. */
+const CONTRACT_SPEED_BLITZ_MAX_TICKS = 20_000;
+const CONTRACT_GRAZE_MASTER_TARGET = 250;
+const FINAL_CAMPAIGN_SECTOR_INDEX = 5;
 
 export function threatSalvageBpsForRank(threatRank: number): number {
-  return BPS_ONE + clampInt(threatRank, 0, MAX_THREAT_RANK) * THREAT_SALVAGE_STEP_BPS;
+  return getThreatRankDef(threatRank).salvageBps;
 }
 
 export function computeSortieMultiplierBps(world: WorldState): number {
@@ -121,6 +136,91 @@ export function recordCompletedContract(world: WorldState, contractId: ContractI
     return true;
   }
   return false;
+}
+
+function isPuristSquadron(world: WorldState): boolean {
+  for (const p of world.players) {
+    if (!p.active) continue;
+    const lo = p.loadout;
+    if (lo.airframeId !== 'chassis_balanced') return false;
+    if (lo.primaryEvolutionId !== null || lo.secondaryEvolutionId !== null) return false;
+    if (lo.shieldCore !== null || lo.wingman !== null || lo.ordnance !== null || lo.avionics !== null) return false;
+  }
+  return true;
+}
+
+function totalBombsUsed(world: WorldState): number {
+  let total = 0;
+  for (const p of world.players) {
+    if (p.active) total += p.stats.bombsUsed;
+  }
+  return total;
+}
+
+/**
+ * Deterministic sim-side Challenge Contract evaluator.
+ * Strictly gated on `world.rules.rewardsEnabled === true`.
+ */
+export function evaluateArmedContract(
+  world: WorldState,
+  trigger: 'boss_defeat' | 'graze',
+): ContractId | null {
+  if (!world.rules.rewardsEnabled) return null;
+  const contractId = world.rules.armedContractId;
+  if (contractId === null || !isKnownContractId(contractId)) return null;
+  if (world.economy.completedContractIds.includes(contractId)) return null;
+
+  const bossDefeated = trigger === 'boss_defeat' && world.boss.defeated && !world.boss.timedOut;
+  const sectorIdx = world.timeline.sectorIndex;
+  let satisfied = false;
+
+  switch (contractId) {
+    case 'contract_ghost_flight':
+      satisfied = bossDefeated && sectorIdx >= 1 && world.timeline.sectorNoHitValid;
+      break;
+    case 'contract_surgical_dismantle':
+      satisfied =
+        bossDefeated &&
+        world.boss.fullDismantled &&
+        (sectorIdx === 1 || sectorIdx === 3 || sectorIdx === 5);
+      break;
+    case 'contract_speed_blitz':
+      satisfied = bossDefeated && sectorIdx === 1 && world.tick <= CONTRACT_SPEED_BLITZ_MAX_TICKS;
+      break;
+    case 'contract_graze_master':
+      // Strictly >= 250 grazes per individual active pilot (never combined across 2P).
+      satisfied = world.players.some((p) => p.active && p.stats.grazes >= CONTRACT_GRAZE_MASTER_TARGET);
+      break;
+    case 'contract_purist_run':
+      satisfied =
+        bossDefeated &&
+        world.rules.kind === 'campaign' &&
+        world.rules.fullClearEligible &&
+        sectorIdx >= FINAL_CAMPAIGN_SECTOR_INDEX &&
+        isPuristSquadron(world);
+      break;
+    case 'contract_threat3_conqueror':
+      satisfied =
+        bossDefeated &&
+        world.rules.kind === 'campaign' &&
+        sectorIdx >= FINAL_CAMPAIGN_SECTOR_INDEX &&
+        world.rules.threatRank >= 3;
+      break;
+    case 'contract_iron_armada':
+      satisfied =
+        bossDefeated &&
+        world.rules.startSectorIndex === 0 &&
+        sectorIdx === 1 &&
+        totalBombsUsed(world) === 0;
+      break;
+    case 'contract_ace_collector':
+      satisfied = bossDefeated && world.economy.medalChainBps >= MEDAL_CHAIN_MAX_BPS;
+      break;
+  }
+
+  if (!satisfied) return null;
+  recordCompletedContract(world, contractId);
+  return contractId;
 }
 
 /**
@@ -199,13 +299,22 @@ export function spawnPickup(world: WorldState, kind: PickupKind, x: number, y: n
 
 export type PowerIconOutcome = 'leveled' | 'substep' | 'surplus' | 'banked';
 
+function killSurgeMedalBonusBps(p: PlayerState, registry?: ContentRegistry): number {
+  const equipped = p.loadout.shieldCore;
+  if (equipped === null || equipped.moduleId !== 'mod_shield_kill_surge' || registry === undefined) return 0;
+  const def: ModuleDef | undefined = registry.modules[equipped.moduleId];
+  if (def === undefined) return 0;
+  const beh = def.tiers[equipped.tier === 'standard' ? 0 : equipped.tier === 'military' ? 1 : 2].behavior;
+  return beh.kind === 'kill_surge' ? beh.medalBonusBps : 0;
+}
+
 /** Surplus power icons pay the Squadron once (fixed score + Salvage + capacitor credit). */
-export function awardPowerSurplus(world: WorldState): void {
+export function awardPowerSurplus(world: WorldState, registry?: ContentRegistry): void {
   addScore(world, POWER_SURPLUS_SCORE);
   addSalvage(world, POWER_SURPLUS_SALVAGE);
   for (const pl of world.players) {
     if (pl.active && pl.status === 'Alive') {
-      creditCapacitor(world, pl, POWER_SURPLUS_CAPACITOR, 'medal');
+      creditCapacitor(world, pl, POWER_SURPLUS_CAPACITOR, 'medal', killSurgeMedalBonusBps(pl, registry));
     }
   }
 }
@@ -239,9 +348,28 @@ export function isPilotInSortie(p: PlayerState): boolean {
   return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb' || p.status === 'DownedBeacon');
 }
 
-/** Tractor radius in Fx; 0 when the pilot has no medal tractor. */
-function magnetRadiusFx(p: PlayerState, registry: ContentRegistry): number {
-  let radius = (p.loadout.flags & LOADOUT_FLAG.MEDAL_TRACTOR) !== 0 ? MEDAL_TRACTOR_R_FX : 0;
+function pickupPullBit(kind: PickupKind): number {
+  switch (kind) {
+    case 'medal':
+      return PICKUP_PULL_MASK.MEDAL;
+    case 'bomb':
+      return PICKUP_PULL_MASK.BOMB;
+    case 'power':
+      return PICKUP_PULL_MASK.POWER;
+    default:
+      return 0;
+  }
+}
+
+/** Chain-neutral tractor radius in Fx (`max` of Medal Tractor and `rf_medal_magnet`); 0 when none applies. */
+function magnetRadiusForPickup(p: PlayerState, kind: PickupKind, registry: ContentRegistry): number {
+  let radius = 0;
+  if ((p.loadout.flags & LOADOUT_FLAG.MEDAL_TRACTOR) !== 0 || p.loadout.medalTractorRadiusFx > 0) {
+    const mask = p.loadout.medalTractorPullMask;
+    if (mask === 0 || (mask & pickupPullBit(kind)) !== 0) {
+      radius = p.loadout.medalTractorRadiusFx > 0 ? p.loadout.medalTractorRadiusFx : MEDAL_TRACTOR_R_FX;
+    }
+  }
   if (p.retrofits.includes('rf_medal_magnet')) {
     const effect = registry.retrofits.rf_medal_magnet.effect;
     const radiusBps = effect.kind === 'pickup_magnet' ? effect.radiusBps : MEDAL_MAGNET_RADIUS_BPS;
@@ -250,7 +378,26 @@ function magnetRadiusFx(p: PlayerState, registry: ContentRegistry): number {
   return radius;
 }
 
-function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number): boolean {
+function pickupCollectRadiusFx(p: PlayerState): number {
+  const masteryFlags = p.activeWeaponSlot === 0 ? p.loadout.primaryMasteryFlags : p.loadout.secondaryMasteryFlags;
+  const firing = (p.prevInputMask & INPUT_BIT.FIRE) !== 0 || p.autofireEnabled;
+  if (firing && (masteryFlags & MASTERY_FLAG.PICKUP_COMFORT) !== 0) {
+    return PLAYER_PICKUP_R_FX + PICKUP_COMFORT_BONUS_FX;
+  }
+  return PLAYER_PICKUP_R_FX;
+}
+
+function hasActiveChainGrace(world: WorldState): boolean {
+  for (const p of world.players) {
+    if (!p.active || p.status !== 'Alive') continue;
+    for (const c of p.beamGrazeCooldowns) {
+      if (c.beamId === KILL_SURGE_CHAIN_GRACE_ID && c.expiresTick > world.tick) return true;
+    }
+  }
+  return false;
+}
+
+function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number, registry: ContentRegistry): boolean {
   const pk = world.pools.pickups[pkIdx];
   if (pk === undefined) return false;
   let openRetrofit = false;
@@ -304,7 +451,7 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number)
         pl.beacon.interveningPIcons += 1;
         if (surplus) pl.beacon.interveningPaidPIcons += 1;
       }
-      if (surplus) awardPowerSurplus(world);
+      if (surplus) awardPowerSurplus(world, registry);
       break;
     }
     case 'medal': {
@@ -313,7 +460,9 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number)
       economy.medalChainBps = minInt(MEDAL_CHAIN_MAX_BPS, economy.medalChainBps + MEDAL_CHAIN_STEP_BPS);
       scoreValue = pk.value > 0 ? pk.value : MEDAL_DEFAULT_SCORE;
       addScore(world, scoreValue);
-      for (const pl of world.players) creditCapacitor(world, pl, CAPACITOR_MEDAL_BASE, 'medal');
+      for (const pl of world.players) {
+        creditCapacitor(world, pl, CAPACITOR_MEDAL_BASE, 'medal', killSurgeMedalBonusBps(pl, registry));
+      }
       for (const milestone of EXTEND_RAW_MEDAL_MILESTONES) {
         if (economy.rawMedalsCollected !== milestone) continue;
         awardExtend(world, collector.pilot);
@@ -382,7 +531,7 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
     let magnetDistSq = 0;
     for (const p of world.players) {
       if (!p.active || p.status !== 'Alive') continue;
-      const radius = magnetRadiusFx(p, registry);
+      const radius = magnetRadiusForPickup(p, pk.kind, registry);
       if (radius > 0 && fxWithinRadius(pk.x, pk.y, p.x, p.y, radius)) {
         const distSq = (p.x - pk.x) * (p.x - pk.x) + (p.y - pk.y) * (p.y - pk.y);
         if (magnet === null || distSq < magnetDistSq) {
@@ -390,7 +539,7 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
           magnetDistSq = distSq;
         }
       }
-      if (collector === null && fxWithinRadius(pk.x, pk.y, p.x, p.y, PLAYER_PICKUP_R_FX)) collector = p;
+      if (collector === null && fxWithinRadius(pk.x, pk.y, p.x, p.y, pickupCollectRadiusFx(p))) collector = p;
     }
 
     if (magnet !== null && collector === null) {
@@ -406,12 +555,12 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
     }
 
     if (collector !== null) {
-      if (collectPickup(world, collector, i)) openRetrofit = true;
+      if (collectPickup(world, collector, i, registry)) openRetrofit = true;
       continue;
     }
 
     if (pk.y > PLAYFIELD_H_FX + PICKUP_OFFSCREEN_MARGIN_FX) {
-      if (pk.kind === 'medal') {
+      if (pk.kind === 'medal' && !hasActiveChainGrace(world)) {
         world.economy.medalChainBps = maxInt(0, world.economy.medalChainBps - MEDAL_CHAIN_STEP_BPS);
         pushEvent(world.events, 'medal_missed', world.tick);
       }

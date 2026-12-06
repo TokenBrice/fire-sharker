@@ -31,10 +31,16 @@ export type ModuleTier = 'standard' | 'military' | 'prototype';
 export type ModuleId =
   | 'mod_shield_graze_siphon'
   | 'mod_shield_reinforced_cell'
+  | 'mod_shield_kill_surge'
   | 'mod_wing_point_defense'
+  | 'mod_wing_flank_turrets'
+  | 'mod_wing_micro_missile'
   | 'mod_ord_salvage_emp'
+  | 'mod_ord_napalm_barrage'
   | 'mod_avio_afterburner'
-  | 'mod_avio_power_retention';
+  | 'mod_avio_power_retention'
+  | 'mod_avio_medal_tractor'
+  | 'mod_avio_drone_focus';
 
 export type RetrofitId =
   | 'rf_armor_breaker'
@@ -47,7 +53,17 @@ export type RetrofitId =
   | 'rf_beam_harmonic'
   | 'rf_swap_shockwave'
   | 'rf_swap_quickdraw'
-  | 'rf_wingman_sync';
+  | 'rf_wingman_sync'
+  | 'rf_napalm_linger'
+  | 'rf_backdraft_shrapnel'
+  | 'rf_flak_fuse'
+  | 'rf_buckshot_point'
+  | 'rf_rail_overpierce'
+  | 'rf_arc_extra_hop'
+  | 'rf_emp_overclock'
+  | 'rf_afterburner_wake'
+  | 'rf_dismantle_specialist'
+  | 'rf_coop_tether';
 
 export type EnemyId =
   | 'enemy_infantry_squad'
@@ -78,10 +94,16 @@ export type BossPartId =
 export type BlueprintId =
   | 'bp_mod_shield_graze_siphon'
   | 'bp_mod_shield_reinforced_cell'
+  | 'bp_mod_shield_kill_surge'
   | 'bp_mod_wing_point_defense'
+  | 'bp_mod_wing_flank_turrets'
+  | 'bp_mod_wing_micro_missile'
   | 'bp_mod_ord_salvage_emp'
+  | 'bp_mod_ord_napalm_barrage'
   | 'bp_mod_avio_afterburner'
   | 'bp_mod_avio_power_retention'
+  | 'bp_mod_avio_medal_tractor'
+  | 'bp_mod_avio_drone_focus'
   | 'bp_evol_flame_napalm'
   | 'bp_evol_spread_buckshot'
   | 'bp_evol_beam_arc'
@@ -203,6 +225,25 @@ export const LOADOUT_FLAG = {
   GRAZE_SIPHON: 1 << 5,
   REINFORCED_PROTO: 1 << 6,
   PHANTOM_LOCK: 1 << 7,
+  KILL_SURGE: 1 << 8,
+  FLANK_TURRETS: 1 << 9,
+  MICRO_MISSILE: 1 << 10,
+  NAPALM_BARRAGE: 1 << 11,
+  DRONE_FOCUS: 1 << 12,
+} as const;
+
+/** Bitmask over `ResolvedPilotLoadout.medalTractorPullMask`. */
+export const PICKUP_PULL_MASK = {
+  MEDAL: 1 << 0,
+  BOMB: 1 << 1,
+  POWER: 1 << 2,
+} as const;
+
+/** Bitmask over `ResolvedPilotLoadout.{primary,secondary}MasteryFlags` (strictly DPS-neutral horizontal perks). */
+export const MASTERY_FLAG = {
+  PICKUP_COMFORT: 1 << 0,
+  SWAP_RAMP_TRIM: 1 << 1,
+  FOCUS_STEER_COMFORT: 1 << 2,
 } as const;
 
 export interface ResolvedModuleSlot {
@@ -362,6 +403,80 @@ export type ModuleEffectDef =
   | { readonly kind: 'afterburner'; readonly dashTicks: number; readonly speedFx: number; readonly cooldownTicks: number }
   | { readonly kind: 'power_retention'; readonly retentionBps: number };
 
+/** Authoritative v1.0 12-module behavioral effect union read by simulation systems. */
+export type ModuleBehaviorDef =
+  | {
+      readonly kind: 'graze_siphon';
+      readonly grazeBonusBps: number;
+      readonly overflowFragBonusBps: number;
+      readonly grazeMomentumBonusBps: number;
+      readonly gaugeUnits: number;
+    }
+  | {
+      readonly kind: 'kill_surge';
+      readonly killBonusBps: number;
+      readonly medalBonusBps: number;
+      readonly refreshesChainGrace: boolean;
+      readonly grazeCapacitorPenaltyBps: number;
+    }
+  | {
+      readonly kind: 'reinforced_cell';
+      readonly extraCharges: number;
+      readonly shatterLockoutTicks: number;
+      readonly clearsOrdnance: boolean;
+      readonly ramBoost: boolean;
+    }
+  | { readonly kind: 'point_defense'; readonly cooldownTicks: number; readonly rangeFx: number }
+  | {
+      readonly kind: 'flank_turrets';
+      readonly damageSub: number;
+      readonly cooldownTicks: number;
+      readonly dartsPerPod: number;
+      readonly tracksAirborneRadiusFx: number;
+    }
+  | {
+      readonly kind: 'micro_missile';
+      readonly missileCount: number;
+      readonly damageSub: number;
+      readonly cooldownTicks: number;
+      readonly retargetTicks: number;
+      readonly targetsGround: boolean;
+    }
+  | {
+      readonly kind: 'salvage_emp';
+      readonly bulletCap: number;
+      readonly salvagePerBullet: number;
+      readonly ordnanceSalvage: number;
+      readonly bombBossDamageCapSub?: number;
+    }
+  | {
+      readonly kind: 'napalm_barrage';
+      readonly zoneCount: number;
+      readonly radiusFx: number;
+      readonly dpsSub: number;
+      readonly durationTicks: number;
+      readonly bombBossDamageCapSub?: number;
+    }
+  | { readonly kind: 'afterburner'; readonly dashTicks: number; readonly speedFx: number; readonly cooldownTicks: number }
+  | {
+      readonly kind: 'power_retention';
+      readonly tier: 1 | 2 | 3;
+      readonly subProgressRetentionBps: number;
+      readonly dropsRecoveryShard: boolean;
+    }
+  | {
+      readonly kind: 'medal_tractor';
+      readonly radiusFx: number;
+      readonly pullMask: number;
+    }
+  | {
+      readonly kind: 'drone_focus';
+      readonly durationTicks: number;
+      readonly cooldownTicks: number;
+      readonly locksFlankForward: boolean;
+      readonly resetsWingmanCooldown: boolean;
+    };
+
 export type ModuleDrawbackDef =
   | { readonly kind: 'move_speed_bps'; readonly bps: number }
   | { readonly kind: 'capacitor_rate_bps'; readonly bps: number }
@@ -375,6 +490,7 @@ export interface ModuleTierDef {
   readonly salvageCost: number;
   readonly blueprintId: BlueprintId | null;
   readonly effect: ModuleEffectDef;
+  readonly behavior: ModuleBehaviorDef;
 }
 
 export interface ModuleDef {
@@ -412,12 +528,28 @@ export type RetrofitEffectDef =
   | { readonly kind: 'swap_quickdraw'; readonly rampDeltaBps: number }
   | { readonly kind: 'wingman_sync'; readonly bps: number };
 
+/** Authoritative v1.0 specialized retrofit behavior union read by simulation systems. */
+export type RetrofitBehaviorDef =
+  | { readonly kind: 'napalm_linger'; readonly extraDurationTicks: number }
+  | { readonly kind: 'backdraft_shrapnel'; readonly count: number; readonly damageSub: number; readonly spreadAng: number }
+  | { readonly kind: 'flak_fuse'; readonly extraShards: number; readonly bonusDamageBps: number }
+  | { readonly kind: 'buckshot_point'; readonly closeRangeFx: number; readonly closeDamageBps: number }
+  | { readonly kind: 'rail_overpierce'; readonly extraPierce: number }
+  | { readonly kind: 'arc_extra_hop'; readonly extraTargets: number }
+  | { readonly kind: 'emp_overclock'; readonly extraSalvagePerBullet: number }
+  | { readonly kind: 'afterburner_wake'; readonly radiusFx: number; readonly dpsSub: number; readonly durationTicks: number }
+  | { readonly kind: 'dismantle_specialist'; readonly hardpointSalvageBps: number }
+  | { readonly kind: 'coop_tether'; readonly beaconTicks: number };
+
 export interface RetrofitDef {
   readonly id: RetrofitId;
   readonly weight: number;
   readonly maxStacks: number;
   readonly requires: readonly LoadoutTag[];
+  /** Optional specific module prerequisite (enforced in `filterEligibleRetrofits` alongside `requires`). */
+  readonly requiresModuleId?: ModuleId;
   readonly effect: RetrofitEffectDef;
+  readonly behavior?: RetrofitBehaviorDef;
   // Safety literals: content data can never express these forbidden effects.
   readonly grantsShieldCharge: false;
   readonly bypassesCapacitorFloor: false;

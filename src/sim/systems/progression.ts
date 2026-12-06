@@ -1,11 +1,22 @@
 /**
- * Progression: persistent-loadout resolution (airframe + modules + evolutions → immutable
- * sim snapshot), power-budget accounting, in-run Retrofit offers, and pure Hangar crafting.
+ * Progression: persistent-loadout resolution (airframe + 12 modules + evolutions + weapon mastery
+ * → immutable sim snapshot), power-budget accounting, in-run 21-card Retrofit offers, and pure
+ * Hangar mutations (crafting, mastery unlock, contracts, liveries, loadout presets).
  */
 import { AIRFRAME_UNLOCK_RULES } from '@content/airframes';
+import { getContractDef } from '@content/contracts';
+import { LIVERIES, isLiveryId } from '@content/liveries';
+import {
+  MASTERY_TREES,
+  MAX_MASTERY_BONUS_BPS,
+  computeWeaponMasterySummary,
+  getMasteryNodeDef,
+  isSecondBranchEvolution,
+} from '@content/mastery';
 import type {
   BankedRunRewards,
   EquippedModuleSlot,
+  NamedLoadoutPreset,
   PilotLoadout,
   RetrofitCommand,
   RunMode,
@@ -18,7 +29,9 @@ import {
   type AirframeId,
   type BlueprintId,
   type ContentRegistry,
+  type ContractId,
   type EvolutionId,
+  type LiveryId,
   type LoadoutTag,
   type ModuleDef,
   type ModuleId,
@@ -32,7 +45,7 @@ import {
   type WeaponId,
   type WingmanKind,
 } from '@content/types';
-import { applyMilestoneUnlocks } from '@content/unlockRules';
+import { applyMilestoneUnlocks, presetSlotsForRank, rankFromXp, sanitizeLoadout } from '@content/unlockRules';
 import {
   BOMB_BOSS_DAMAGE_CAP_SUB,
   BOMB_EMP_MAX_BULLETS,
@@ -48,13 +61,10 @@ import type { PlayerState, WorldState } from '@sim/state/world';
 
 const MODULE_SLOTS: readonly ModuleSlot[] = ['shield_core', 'wingman', 'ordnance', 'avionics'];
 const PHANTOM_AIRFRAME = 'chassis_phantom';
-/** Hangar mastery is capped at +15% before the global permanent DPS clamp. */
-const MAX_MASTERY_BONUS_BPS = 1_500;
 /** Hard v1.0 shield charge ceiling across all builds. */
 const MAX_SHIELD_CHARGES_V1 = 2;
-/** Prototype Salvage EMP cuts the bomb boss damage cap to 60% (36_000 SubHp). */
-const PROTO_SALVAGE_EMP_BOSS_CAP_SUB = 36_000;
 const RETROFIT_OFFER_SIZE = 3;
+const MAX_PRESET_NAME_LEN = 24;
 
 /* ------------------------------------------------------------------ */
 /* Loadout resolution                                                  */
@@ -67,6 +77,8 @@ export interface ResolveLoadoutOpts {
   readonly secondaryMasteryBps?: number;
   readonly primaryMasteryFlags?: number;
   readonly secondaryMasteryFlags?: number;
+  /** Optional squadron weapon mastery table; explicit BPS/flags override derived values. */
+  readonly weaponMastery?: SquadronSaveV2['weaponMastery'];
   readonly secondaryUnlocked?: boolean;
 }
 
@@ -98,12 +110,13 @@ export function resolvePlayerLoadout(
   let moveSpeedFx = airframe.moveSpeedFx;
   let focusSpeedFx = airframe.focusSpeedFx;
   let avionicsCooldownTicks = 0;
+  let avionicsCooldownDrawbackTicks = 0;
   let activeKind: ActiveAvionicsKind = 'none';
   let dashTicks = 0;
   let dashSpeedFx = 0;
-  const droneFocusDurationTicks = 0;
+  let droneFocusDurationTicks = 0;
   let bombBossDamageCapSub = BOMB_BOSS_DAMAGE_CAP_SUB;
-  let verticalDpsBonusBps = 0;
+  const verticalDpsBonusBps = 0;
   let empBulletCap = BOMB_EMP_MAX_BULLETS;
   let empSalvagePerBullet = 0;
   let empOrdnanceSalvage = 0;
@@ -113,8 +126,8 @@ export function resolvePlayerLoadout(
   let shatterRamBoost = false;
   let wingmanKind: WingmanKind = 'none';
   let ordnanceKind: OrdnanceModuleKind = 'none';
-  const medalTractorRadiusFx = 0;
-  const medalTractorPullMask = 0;
+  let medalTractorRadiusFx = 0;
+  let medalTractorPullMask = 0;
 
   // A module equipped in the wrong slot (malformed save) is ignored entirely, never stacked.
   const resolvedModules: Record<ModuleSlot, EquippedModuleSlot | null> = { ...loadout.modules };
@@ -127,40 +140,67 @@ export function resolvePlayerLoadout(
       resolvedModules[slot] = null;
       continue;
     }
-    const effect = moduleTierDef(def, equipped.tier).effect;
-    switch (effect.kind) {
+    const behavior = moduleTierDef(def, equipped.tier).behavior;
+    switch (behavior.kind) {
       case 'graze_siphon':
         flags |= LOADOUT_FLAG.GRAZE_SIPHON;
         break;
+      case 'kill_surge':
+        flags |= LOADOUT_FLAG.KILL_SURGE;
+        break;
       case 'reinforced_cell':
-        maxShieldCharges += effect.extraCharges;
-        shatterLockoutTicks = effect.shatterLockoutTicks;
-        shatterClearsOrdnance = effect.clearsOrdnance;
-        shatterRamBoost = effect.ramBoost;
+        maxShieldCharges += behavior.extraCharges;
+        shatterLockoutTicks = behavior.shatterLockoutTicks;
+        shatterClearsOrdnance = behavior.clearsOrdnance;
+        shatterRamBoost = behavior.ramBoost;
         if (equipped.tier === 'prototype') flags |= LOADOUT_FLAG.REINFORCED_PROTO;
         break;
       case 'point_defense':
         flags |= LOADOUT_FLAG.POINT_DEFENSE;
         wingmanKind = 'point_defense';
         break;
+      case 'flank_turrets':
+        flags |= LOADOUT_FLAG.FLANK_TURRETS;
+        wingmanKind = 'flank_turrets';
+        break;
+      case 'micro_missile':
+        flags |= LOADOUT_FLAG.MICRO_MISSILE;
+        wingmanKind = 'micro_missile';
+        break;
       case 'salvage_emp':
         flags |= LOADOUT_FLAG.SALVAGE_EMP;
         ordnanceKind = 'salvage_emp';
-        empBulletCap = minInt(effect.bulletCap, BOMB_EMP_MAX_BULLETS);
-        empSalvagePerBullet = effect.salvagePerBullet;
-        empOrdnanceSalvage = effect.ordnanceSalvage;
-        if (equipped.tier === 'prototype') bombBossDamageCapSub = PROTO_SALVAGE_EMP_BOSS_CAP_SUB;
+        empBulletCap = minInt(behavior.bulletCap, BOMB_EMP_MAX_BULLETS);
+        empSalvagePerBullet = behavior.salvagePerBullet;
+        empOrdnanceSalvage = behavior.ordnanceSalvage;
+        if (behavior.bombBossDamageCapSub !== undefined) bombBossDamageCapSub = behavior.bombBossDamageCapSub;
+        break;
+      case 'napalm_barrage':
+        flags |= LOADOUT_FLAG.NAPALM_BARRAGE;
+        ordnanceKind = 'napalm_barrage';
+        if (behavior.bombBossDamageCapSub !== undefined) bombBossDamageCapSub = behavior.bombBossDamageCapSub;
         break;
       case 'afterburner':
         flags |= LOADOUT_FLAG.AFTERBURNER_DASH;
         activeKind = 'afterburner';
-        dashTicks = effect.dashTicks;
-        dashSpeedFx = effect.speedFx;
-        avionicsCooldownTicks = effect.cooldownTicks;
+        dashTicks = behavior.dashTicks;
+        dashSpeedFx = behavior.speedFx;
+        avionicsCooldownTicks = behavior.cooldownTicks;
         break;
       case 'power_retention':
         flags |= LOADOUT_FLAG.POWER_RETENTION;
-        powerRetentionTier = equipped.tier === 'standard' ? 1 : equipped.tier === 'military' ? 2 : 3;
+        powerRetentionTier = behavior.tier;
+        break;
+      case 'medal_tractor':
+        flags |= LOADOUT_FLAG.MEDAL_TRACTOR;
+        medalTractorRadiusFx = behavior.radiusFx;
+        medalTractorPullMask = behavior.pullMask;
+        break;
+      case 'drone_focus':
+        flags |= LOADOUT_FLAG.DRONE_FOCUS;
+        activeKind = 'drone_focus';
+        droneFocusDurationTicks = behavior.durationTicks;
+        avionicsCooldownTicks = behavior.cooldownTicks;
         break;
     }
     // Drawbacks apply only while the Prototype tier is equipped.
@@ -175,7 +215,7 @@ export function resolvePlayerLoadout(
           capacitorRateBonusBps += drawback.bps;
           break;
         case 'avionics_cooldown_ticks':
-          avionicsCooldownTicks += drawback.ticks;
+          avionicsCooldownDrawbackTicks += drawback.ticks;
           break;
         case 'max_shield_charges':
           maxShieldCharges += drawback.delta;
@@ -187,6 +227,9 @@ export function resolvePlayerLoadout(
     }
   }
 
+  avionicsCooldownTicks += avionicsCooldownDrawbackTicks;
+  maxBombs = maxInt(1, maxBombs);
+
   if (loadout.airframeId === PHANTOM_AIRFRAME) {
     maxShieldCharges = 1;
     capacitorRateBonusBps = 0;
@@ -197,8 +240,28 @@ export function resolvePlayerLoadout(
 
   const secondaryUnlocked = (opts.secondaryUnlocked ?? true) && loadout.secondaryWeaponId !== loadout.primaryWeaponId;
   const secondaryWeaponId = secondaryUnlocked ? loadout.secondaryWeaponId : null;
-  const primaryMasteryBps = clampInt(opts.primaryMasteryBps ?? opts.masteryBps ?? 0, 0, MAX_MASTERY_BONUS_BPS);
-  const secondaryMasteryBps = clampInt(opts.secondaryMasteryBps ?? 0, 0, MAX_MASTERY_BONUS_BPS);
+
+  const derivedPrimary =
+    opts.weaponMastery !== undefined
+      ? computeWeaponMasterySummary(loadout.primaryWeaponId, opts.weaponMastery[loadout.primaryWeaponId])
+      : { bonusBps: 0, flags: 0, hasSecondEvoNode: false };
+  const derivedSecondary =
+    secondaryWeaponId !== null && opts.weaponMastery !== undefined
+      ? computeWeaponMasterySummary(secondaryWeaponId, opts.weaponMastery[secondaryWeaponId])
+      : { bonusBps: 0, flags: 0, hasSecondEvoNode: false };
+
+  const primaryMasteryBps = clampInt(
+    opts.primaryMasteryBps ?? opts.masteryBps ?? derivedPrimary.bonusBps,
+    0,
+    MAX_MASTERY_BONUS_BPS,
+  );
+  const secondaryMasteryBps = clampInt(
+    opts.secondaryMasteryBps ?? derivedSecondary.bonusBps,
+    0,
+    MAX_MASTERY_BONUS_BPS,
+  );
+  const primaryMasteryFlags = opts.primaryMasteryFlags ?? derivedPrimary.flags;
+  const secondaryMasteryFlags = opts.secondaryMasteryFlags ?? derivedSecondary.flags;
 
   return {
     airframeId: loadout.airframeId,
@@ -213,12 +276,12 @@ export function resolvePlayerLoadout(
     weaponMasteryBps: primaryMasteryBps,
     primaryMasteryBps,
     secondaryMasteryBps,
-    primaryMasteryFlags: opts.primaryMasteryFlags ?? 0,
-    secondaryMasteryFlags: opts.secondaryMasteryFlags ?? 0,
+    primaryMasteryFlags,
+    secondaryMasteryFlags,
     verticalDpsBonusBps: minInt(verticalDpsBonusBps, MAX_PERM_DPS_BONUS_BPS),
     capacitorRateBonusBps: minInt(capacitorRateBonusBps, MAX_CAPACITOR_BONUS_BPS),
     maxShieldCharges,
-    startingBombs: airframe.startingBombs,
+    startingBombs: minInt(airframe.startingBombs, maxBombs),
     maxBombs,
     moveSpeedFx,
     focusSpeedFx,
@@ -254,8 +317,9 @@ export interface LoadoutPowerBudget {
 }
 
 export function computeLoadoutPowerBudget(resolved: ResolvedPilotLoadout): LoadoutPowerBudget {
+  const peakMastery = maxInt(maxInt(resolved.primaryMasteryBps, resolved.secondaryMasteryBps), resolved.weaponMasteryBps);
   return {
-    dpsBonusBps: minInt(resolved.weaponMasteryBps + resolved.verticalDpsBonusBps, MAX_PERM_DPS_BONUS_BPS),
+    dpsBonusBps: minInt(peakMastery + resolved.verticalDpsBonusBps, MAX_PERM_DPS_BONUS_BPS),
     maxDpsBonusBps: MAX_PERM_DPS_BONUS_BPS,
     capacitorBonusBps: minInt(resolved.capacitorRateBonusBps, MAX_CAPACITOR_BONUS_BPS),
     maxCapacitorBonusBps: MAX_CAPACITOR_BONUS_BPS,
@@ -287,12 +351,24 @@ export function getPilotLoadoutTags(p: PlayerState, mode: RunMode): ReadonlySet<
   return tags;
 }
 
+function pilotHasEquippedModule(p: PlayerState, moduleId: ModuleId): boolean {
+  const lo = p.loadout;
+  return (
+    lo.shieldCore?.moduleId === moduleId ||
+    lo.wingman?.moduleId === moduleId ||
+    lo.ordnance?.moduleId === moduleId ||
+    lo.avionics?.moduleId === moduleId
+  );
+}
+
 export function filterEligibleRetrofits(p: PlayerState, mode: RunMode, registry: ContentRegistry): RetrofitId[] {
   const tags = getPilotLoadoutTags(p, mode);
   const eligible: RetrofitId[] = [];
   for (const id of Object.keys(registry.retrofits) as RetrofitId[]) {
     const def = registry.retrofits[id];
-    if (p.retrofits.includes(id) || !def.requires.every((tag) => tags.has(tag))) continue;
+    if (p.retrofits.includes(id)) continue;
+    if (!def.requires.every((tag) => tags.has(tag))) continue;
+    if (def.requiresModuleId !== undefined && !pilotHasEquippedModule(p, def.requiresModuleId)) continue;
     eligible.push(id);
   }
   return eligible;
@@ -392,7 +468,7 @@ export function applyRetrofitCommand(world: WorldState, cmd: RetrofitCommand, re
 }
 
 /* ------------------------------------------------------------------ */
-/* Hangar crafting (pure, Tech Tier + Blueprint gated)                 */
+/* Hangar crafting, mastery, contracts, liveries & presets (pure)      */
 /* ------------------------------------------------------------------ */
 
 function union<T>(a: readonly T[], b: readonly T[]): T[] {
@@ -414,6 +490,11 @@ export function craftEvolution(save: SquadronSaveV2, evolutionId: EvolutionId, r
     !blueprintUnlocked(save, def.blueprintId)
   ) {
     return null;
+  }
+  // 2nd Evolution branch requires Node 2 Weapon Mastery on its base weapon.
+  if (isSecondBranchEvolution(evolutionId)) {
+    const mastery = computeWeaponMasterySummary(def.baseWeaponId, save.weaponMastery[def.baseWeaponId]);
+    if (!mastery.hasSecondEvoNode) return null;
   }
   return {
     ...save,
@@ -491,6 +572,131 @@ export function unlockAirframe(save: SquadronSaveV2, airframeId: AirframeId): Sq
   };
 }
 
+/**
+ * Unlocks one Weapon Mastery node sequentially once XP threshold & Salvage cost are met.
+ * Returns null when invalid, already owned, prerequisite missing, or insufficient XP/Salvage.
+ */
+export function unlockMasteryNode(
+  save: SquadronSaveV2,
+  weaponId: WeaponId,
+  nodeId: string,
+): SquadronSaveV2 | null {
+  const tree = MASTERY_TREES[weaponId];
+  const node = getMasteryNodeDef(weaponId, nodeId);
+  if (node === undefined) return null;
+  const entry = save.weaponMastery[weaponId];
+  if (entry.unlockedNodeIds.includes(node.id)) return null;
+  if (node.index > 0) {
+    const prevNode = tree.nodes[node.index - 1]!;
+    if (!entry.unlockedNodeIds.includes(prevNode.id)) return null;
+  }
+  if (entry.xp < node.xpRequired || save.salvage < node.salvageCost) return null;
+  return {
+    ...save,
+    salvage: save.salvage - node.salvageCost,
+    weaponMastery: {
+      ...save.weaponMastery,
+      [weaponId]: {
+        xp: entry.xp,
+        unlockedNodeIds: [...entry.unlockedNodeIds, node.id],
+      },
+    },
+  };
+}
+
+/**
+ * Arms a Challenge Contract by charging its non-refundable Salvage entry fee once.
+ * Rejects unknown, already-completed, already-armed, or unaffordable contracts.
+ */
+export function armContract(save: SquadronSaveV2, contractId: ContractId): SquadronSaveV2 | null {
+  const def = getContractDef(contractId);
+  if (def === undefined) return null;
+  if (save.contracts.completedIds.includes(def.id)) return null;
+  if (save.contracts.armedId === def.id) return null;
+  if (save.salvage < def.entryFeeSalvage) return null;
+  return {
+    ...save,
+    salvage: save.salvage - def.entryFeeSalvage,
+    contracts: {
+      ...save.contracts,
+      armedId: def.id,
+    },
+  };
+}
+
+/** Purchases a cosmetic Squadron Livery for Salvage (0 combat impact). */
+export function purchaseLivery(save: SquadronSaveV2, liveryId: LiveryId): SquadronSaveV2 | null {
+  if (!isLiveryId(liveryId)) return null;
+  const def = LIVERIES[liveryId];
+  if (save.unlockedLiveries.includes(liveryId)) return null;
+  if (def.salvageCost <= 0 || save.salvage < def.salvageCost) return null;
+  return {
+    ...save,
+    salvage: save.salvage - def.salvageCost,
+    unlockedLiveries: [...save.unlockedLiveries, liveryId],
+  };
+}
+
+/** Equips an unlocked cosmetic Squadron Livery for pilot 0 (1P) or 1 (2P). */
+export function equipLivery(save: SquadronSaveV2, pilot: 0 | 1, liveryId: LiveryId): SquadronSaveV2 | null {
+  if (!isLiveryId(liveryId)) return null;
+  if (!save.unlockedLiveries.includes(liveryId)) return null;
+  const next: readonly [LiveryId, LiveryId] =
+    pilot === 0 ? [liveryId, save.equippedLiveries[1]] : [save.equippedLiveries[0], liveryId];
+  return {
+    ...save,
+    equippedLiveries: next,
+  };
+}
+
+/** Saves a sanitized named loadout preset into `slotIndex` within Squadron Rank capacity. */
+export function saveLoadoutPreset(
+  save: SquadronSaveV2,
+  slotIndex: number,
+  name: string,
+  loadout: PilotLoadout,
+  registry?: Pick<ContentRegistry, 'airframes' | 'weapons' | 'evolutions' | 'modules'>,
+): SquadronSaveV2 | null {
+  const maxSlots = presetSlotsForRank(rankFromXp(save.squadronXp));
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= maxSlots) return null;
+  const presetId = `preset_${slotIndex + 1}`;
+  const trimmed = name.trim().slice(0, MAX_PRESET_NAME_LEN);
+  const finalName = trimmed.length > 0 ? trimmed : `PRESET ${slotIndex + 1}`;
+  const sanitized = sanitizeLoadout(save, loadout, registry);
+  const entry: NamedLoadoutPreset = { id: presetId, name: finalName, loadout: sanitized };
+  const next = [...save.loadoutPresets];
+  const existingIdx = next.findIndex((p) => p.id === presetId);
+  if (existingIdx >= 0) {
+    next[existingIdx] = entry;
+  } else if (slotIndex < next.length) {
+    next[slotIndex] = entry;
+  } else {
+    next.push(entry);
+  }
+  return {
+    ...save,
+    loadoutPresets: next.slice(0, maxSlots),
+  };
+}
+
+/** Applies a saved named loadout preset (by id or 0-based index) to pilot 0 or 1, re-sanitized. */
+export function applyLoadoutPreset(
+  save: SquadronSaveV2,
+  pilot: 0 | 1,
+  presetIdOrIndex: string | number,
+  registry?: Pick<ContentRegistry, 'airframes' | 'weapons' | 'evolutions' | 'modules'>,
+): SquadronSaveV2 | null {
+  const found =
+    typeof presetIdOrIndex === 'number'
+      ? save.loadoutPresets[presetIdOrIndex]
+      : save.loadoutPresets.find((p) => p.id === presetIdOrIndex);
+  if (found === undefined) return null;
+  const sanitized = sanitizeLoadout(save, found.loadout, registry);
+  return pilot === 0
+    ? { ...save, p1Loadout: sanitized }
+    : { ...save, p2Loadout: sanitized };
+}
+
 /** Credits banked run rewards and sortie stats; `updatedAtIso` is left for the platform layer to stamp. */
 export function applyDebriefPayout(
   save: SquadronSaveV2,
@@ -521,6 +727,14 @@ export function applyDebriefPayout(
       ? null
       : save.contracts.armedId;
 
+  const contractLiveries: LiveryId[] = [];
+  for (const cid of rewards.completedContractIds ?? []) {
+    const cdef = getContractDef(cid);
+    if (cdef !== undefined && cdef.rewardLiveryId !== null) contractLiveries.push(cdef.rewardLiveryId);
+  }
+  const unlockedLiveries =
+    contractLiveries.length > 0 ? union(save.unlockedLiveries, contractLiveries) : save.unlockedLiveries;
+
   const prevBestSector1 = save.stats.bestSector1Ticks;
   const bestSector1Ticks =
     statsUpdate.sector1Ticks === null
@@ -543,6 +757,7 @@ export function applyDebriefPayout(
     clearedBossIds: union(save.clearedBossIds, rewards.clearedBossIds),
     reachedBossIds: union(save.reachedBossIds, rewards.reachedBossIds),
     weaponMastery: mastery,
+    unlockedLiveries,
     contracts: { armedId, completedIds: completedContracts },
     bestSectorTicks,
     threatRankUnlocked: save.threatRankUnlocked || rewards.trueClear === true,

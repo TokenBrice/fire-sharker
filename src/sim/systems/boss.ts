@@ -5,6 +5,7 @@
  * encounter-relative spirals, phase adds, optional point-blank thermal flak) and
  * end-of-fight settlement (kill precedence over timeout, full-dismantle & D1/D4 hooks).
  */
+import { getThreatRankDef } from '@content/threatRanks';
 import type {
   BlueprintId,
   BossDef,
@@ -50,7 +51,7 @@ import {
   type HazardSlot,
 } from '@sim/state/pools';
 import type { BossRuntimeState, PlayerState, WorldState } from '@sim/state/world';
-import { addFragmentProgress, addSalvage, awardExtend } from './economy';
+import { addFragmentProgress, addSalvage, awardExtend, evaluateArmedContract } from './economy';
 import { computeBeamMaxAgeTicks, populateBeamFields } from './enemies';
 import { initEnemyShutter, initPathVelocity } from './timeline';
 
@@ -87,7 +88,14 @@ export function isBossCoreUid(boss: BossRuntimeState, uid: number): boolean {
 }
 
 function bossHpScaleBps(world: WorldState, bossDef: BossDef): number {
-  return world.mode === 'coop' ? bossDef.coopHpScaleBps : BPS_ONE;
+  const baseScale = world.mode === 'coop' ? bossDef.coopHpScaleBps : BPS_ONE;
+  const threatHpBps = getThreatRankDef(world.rules.threatRank).bossHpBps;
+  return threatHpBps !== BPS_ONE ? scaleBps(baseScale, threatHpBps) : baseScale;
+}
+
+function bossAttackCooldownTicks(world: WorldState, baseCooldownTicks: number): number {
+  const threatCdBps = getThreatRankDef(world.rules.threatRank).attackCooldownBps;
+  return threatCdBps !== BPS_ONE ? maxInt(1, scaleBps(baseCooldownTicks, threatCdBps)) : baseCooldownTicks;
 }
 
 function partPosition(boss: BossRuntimeState, bossDef: BossDef, part: BossPartDef): { x: number; y: number } {
@@ -564,7 +572,7 @@ function stepCoreAttacks(world: WorldState, registry: ContentRegistry, phase: Bo
     boss.attackTimers[i] = remaining;
     if (remaining <= 0) {
       fireAttack(world, registry, boss.x, boss.y, attack, boss.coreUid);
-      boss.attackTimers[i] = attack.cooldownTicks;
+      boss.attackTimers[i] = bossAttackCooldownTicks(world, attack.cooldownTicks);
     }
   }
 }
@@ -588,7 +596,7 @@ function stepPartAttacks(
       if (remaining <= 0) {
         const attack = at(part.attacks, t);
         fireAttack(world, registry, slot.x, slot.y, attack, slot.uid);
-        slot.attackTimers[t] = attack.cooldownTicks;
+        slot.attackTimers[t] = bossAttackCooldownTicks(world, attack.cooldownTicks);
       }
     }
   }
@@ -1038,6 +1046,9 @@ export function settleBossOutcome(
 
     // D1: Act-boss Extend funnels through the shared MAX_EXTENDS_PER_SORTIE = 2 gate.
     if (bossDef.extendOnDefeat) awardExtend(world, 0);
+
+    // Evaluate armed Challenge Contract strictly when rewardsEnabled === true.
+    evaluateArmedContract(world, 'boss_defeat');
 
     const bd = pushEvent(world.events, 'boss_defeated', world.tick);
     if (bd !== null) {

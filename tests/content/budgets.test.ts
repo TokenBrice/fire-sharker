@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { AIRFRAMES } from '@content/airframes';
 import { BOSSES } from '@content/bosses';
 import { ENEMIES, ORDNANCE } from '@content/enemies';
+import { MASTERY_TREES } from '@content/mastery';
 import { BLUEPRINTS, MODULES } from '@content/modules';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { RETROFITS } from '@content/retrofits';
@@ -53,7 +54,7 @@ import {
 import { divTrunc, fxFromInt, minInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { getEvents } from '@sim/state/events';
-import { allocEnemy, allocEnemyBullet, type EnemySlot } from '@sim/state/pools';
+import { allocBossEnemy, allocEnemy, allocEnemyBullet, type EnemySlot } from '@sim/state/pools';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import {
   applyDebriefPayout,
@@ -739,14 +740,7 @@ function eventTypes(world: WorldState): string[] {
 /* ------------------------------------------------------------------ */
 
 const AIRFRAME_IDS: readonly AirframeId[] = ['chassis_balanced', 'chassis_interceptor', 'chassis_gunship', 'chassis_phantom'];
-const MODULE_IDS: readonly ModuleId[] = [
-  'mod_shield_graze_siphon',
-  'mod_shield_reinforced_cell',
-  'mod_wing_point_defense',
-  'mod_ord_salvage_emp',
-  'mod_avio_afterburner',
-  'mod_avio_power_retention',
-];
+const MODULE_IDS: readonly ModuleId[] = Object.keys(MODULES) as ModuleId[];
 const TIERS: readonly ModuleTier[] = ['standard', 'military', 'prototype'];
 
 function auditResolved(resolved: ResolvedPilotLoadout, label: string): void {
@@ -866,8 +860,8 @@ describe('v0.1b-G1 Budget Gate — survival & capacitor budget audit', () => {
 describe('v0.1b-G1 Budget Gate — retrofit safety & eligibility', () => {
   const RETROFIT_IDS = Object.keys(RETROFITS) as RetrofitId[];
 
-  it('every retrofit carries all four safety literals as false', () => {
-    expect(RETROFIT_IDS.length).toBe(11);
+  it('every retrofit carries all four safety literals as false (full 21-card v1.0 pool)', () => {
+    expect(RETROFIT_IDS.length).toBe(21);
     for (const id of RETROFIT_IDS) {
       const def = RETROFITS[id];
       expect(def.grantsShieldCharge, id).toBe(false);
@@ -896,13 +890,25 @@ describe('v0.1b-G1 Budget Gate — retrofit safety & eligibility', () => {
     return p1;
   }
 
+  function hasModuleEquipped(p: PlayerState, modId: ModuleId): boolean {
+    const lo = p.loadout;
+    return (
+      lo.shieldCore?.moduleId === modId ||
+      lo.wingman?.moduleId === modId ||
+      lo.ordnance?.moduleId === modId ||
+      lo.avionics?.moduleId === modId
+    );
+  }
+
   function assertEligibility(p: PlayerState, mode: 'solo' | 'coop' = 'solo'): string[] {
     const eligible = filterEligibleRetrofits(p, mode, CONTENT_REGISTRY);
     const tags = getPilotLoadoutTags(p, mode);
     for (const id of RETROFIT_IDS) {
-      const required = RETROFITS[id].requires.every((tag) => tags.has(tag));
+      const def = RETROFITS[id];
+      const required = def.requires.every((tag) => tags.has(tag));
+      const modOk = def.requiresModuleId === undefined || hasModuleEquipped(p, def.requiresModuleId);
       const owned = p.retrofits.includes(id);
-      expect(eligible.includes(id), `${id} eligibility`).toBe(required && !owned);
+      expect(eligible.includes(id), `${id} eligibility`).toBe(required && modOk && !owned);
     }
     return eligible;
   }
@@ -1039,7 +1045,7 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
     expect(craftEvolution(save, 'evol_flame_napalm', CONTENT_REGISTRY)).toBeNull();
   });
 
-  it('v1.0 Tech Tier gates: T2 evolutions/modules require Tech Tier 2 and Prototypes require Tech Tier 3', () => {
+  it('v1.0 Tech Tier & Mastery gates: T2 2nd evolutions require Tech Tier 2 + Blueprint + Node 2 Mastery; Prototypes require Tech Tier 3', () => {
     const t2Blueprints: readonly BlueprintId[] = [
       'bp_evol_flame_napalm',
       'bp_evol_spread_buckshot',
@@ -1049,11 +1055,22 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
       'bp_mod_avio_afterburner',
       'bp_mod_avio_power_retention',
     ];
+    const withMasteryNode2: SquadronSaveV2['weaponMastery'] = {
+      wpn_spread: { xp: 300, unlockedNodeIds: [MASTERY_TREES.wpn_spread.nodes[0].id, MASTERY_TREES.wpn_spread.nodes[1].id] },
+      wpn_flame: { xp: 300, unlockedNodeIds: [MASTERY_TREES.wpn_flame.nodes[0].id, MASTERY_TREES.wpn_flame.nodes[1].id] },
+      wpn_beam: { xp: 300, unlockedNodeIds: [MASTERY_TREES.wpn_beam.nodes[0].id, MASTERY_TREES.wpn_beam.nodes[1].id] },
+    };
     const t1Rich: SquadronSaveV2 = { ...createDefaultSquadronSave(), salvage: 10_000, techTier: 1, unlockedBlueprints: [...t2Blueprints] };
     for (const id of ['evol_flame_napalm', 'evol_spread_buckshot', 'evol_beam_arc'] as const) {
       expect(CONTENT_REGISTRY.evolutions[id].techTier, id).toBe(2);
       expect(craftEvolution(t1Rich, id, CONTENT_REGISTRY), `${id} blocked @ T1`).toBeNull();
-      expect(craftEvolution({ ...t1Rich, techTier: 2 }, id, CONTENT_REGISTRY), `${id} craftable @ T2`).not.toBeNull();
+      // Blocked at T2 without Node 2 Mastery prerequisite!
+      expect(craftEvolution({ ...t1Rich, techTier: 2 }, id, CONTENT_REGISTRY), `${id} blocked without Mastery Node 2`).toBeNull();
+      // Craftable at T2 once Node 2 Mastery + Blueprint + Salvage are satisfied.
+      expect(
+        craftEvolution({ ...t1Rich, techTier: 2, weaponMastery: withMasteryNode2 }, id, CONTENT_REGISTRY),
+        `${id} craftable @ T2 + Mastery Node 2`,
+      ).not.toBeNull();
     }
     for (const id of ['mod_ord_salvage_emp', 'mod_shield_reinforced_cell', 'mod_avio_afterburner', 'mod_avio_power_retention'] as const) {
       expect(craftModuleTier(t1Rich, id, 'standard', CONTENT_REGISTRY), `${id} blocked @ T1`).toBeNull();
@@ -1234,5 +1251,234 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
     expect(cleaned.secondaryWeaponId).toBeNull();
     expect(cleaned.secondaryEvolutionId).toBeNull();
     expect(cleaned.modules.shield_core).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Mandatory v1.0 Delivered-DPS Sweep (6 distances + S1 Boss Cluster)  */
+/* ------------------------------------------------------------------ */
+
+const SWEEP_DISTANCES_PX = [36, 72, 96, 144, 200, 260] as const;
+const SWEEP_WINDOW_TICKS = 600; // 10 s @ 60 Hz (canonical measurement window)
+const SWEEP_DRAIN_TICKS = 240;
+
+function fullMasteryFor(weaponId: WeaponId): SquadronSaveV2['weaponMastery'] {
+  const tree = MASTERY_TREES[weaponId];
+  const empty = { xp: 0, unlockedNodeIds: [] as string[] };
+  return {
+    wpn_spread: empty,
+    wpn_flame: empty,
+    wpn_beam: empty,
+    [weaponId]: { xp: 1_500, unlockedNodeIds: tree.nodes.map((n) => n.id) },
+  };
+}
+
+function measureDistanceSweepSub(
+  weaponId: WeaponId,
+  evolutionId: EvolutionId | null,
+  level: 1 | 2 | 3 | 4,
+  distancePx: number,
+  maxMastery: boolean,
+): number {
+  const loadout = makeLoadout(weaponId, evolutionId);
+  const resolved = resolvePlayerLoadout(
+    loadout,
+    CONTENT_REGISTRY,
+    maxMastery ? { weaponMastery: fullMasteryFor(weaponId) } : { masteryBps: 0 },
+  );
+  const world = createWorldState({
+    contentHash: CONTENT_HASH,
+    runSeed: 11,
+    mode: 'solo',
+    sectorId: 'sec_1_emerald_foothills',
+    sectorIndex: 0,
+    loadouts: [resolved, null],
+    startWeaponLevel: level,
+    initialAutofire: [false, false],
+    initialRerolls: 0,
+  });
+  const target = spawnStationaryTarget(world, distancePx, TARGET_R_PX);
+  const hp0 = target.hpSub;
+  for (let t = 0; t < SWEEP_WINDOW_TICKS; t++) stepWorld(world, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+  for (let t = 0; t < SWEEP_DRAIN_TICKS; t++) {
+    if (!anyActiveShot(world) && target.burnTicks <= 0) break;
+    stepWorld(world, 0, 0, QUIET_REGISTRY);
+  }
+  return hp0 - target.hpSub;
+}
+
+/**
+ * Spawns S1 Colossus's real part layout (4 turrets + core, exact offsets & radii) at
+ * `bossCenterY = p1.y - 120 px` PLUS 3 nearby high-HP escorts within 56 px (one flanking left,
+ * one flanking right, one near the front turret) so Arc-Chain, Buckshot Splash, Flak Shrapnel,
+ * Napalm zones, and Wingmen are all stressed simultaneously against boss-part DPS!
+ */
+function measureBossClusterSub(
+  weaponId: WeaponId,
+  evolutionId: EvolutionId | null,
+  level: 1 | 2 | 3 | 4,
+  maxMastery: boolean,
+  aimOffsetPx: number,
+  wingmanMod?: { moduleId: ModuleId; tier: ModuleTier },
+): number {
+  const loadout = makeLoadout(weaponId, evolutionId, wingmanMod !== undefined ? { wingman: wingmanMod } : {});
+  const resolved = resolvePlayerLoadout(
+    loadout,
+    CONTENT_REGISTRY,
+    maxMastery ? { weaponMastery: fullMasteryFor(weaponId) } : { masteryBps: 0 },
+  );
+  const world = createWorldState({
+    contentHash: CONTENT_HASH,
+    runSeed: 22,
+    mode: 'solo',
+    sectorId: 'sec_1_emerald_foothills',
+    sectorIndex: 0,
+    loadouts: [resolved, null],
+    startWeaponLevel: level,
+    initialAutofire: [false, false],
+    initialRerolls: 0,
+  });
+  const p1 = world.players[0];
+  const bossDef = BOSSES.boss_s1_colossus;
+  const bossX = p1.x;
+  const bossY = p1.y - fxFromInt(120);
+  p1.x = bossX + fxFromInt(aimOffsetPx);
+  p1.prevX = p1.x;
+
+  // Mount real S1 Colossus part layout in boss-reserved slots (high HP so parts survive the full window).
+  const partSlots: EnemySlot[] = [];
+  for (const part of bossDef.parts) {
+    const idx = allocBossEnemy(world);
+    const slot = world.pools.enemies[idx] as EnemySlot;
+    slot.bossPartId = part.id;
+    slot.layer = bossDef.layer;
+    slot.x = bossX + part.offsetXFx;
+    slot.y = bossY + part.offsetYFx;
+    slot.spawnX = slot.x;
+    slot.spawnY = slot.y;
+    slot.hpSub = TARGET_HP_SUB;
+    slot.maxHpSub = TARGET_HP_SUB;
+    slot.armorBps = part.armorBps;
+    slot.radiusFx = part.hitboxRadiusFx;
+    slot.path = 'straight';
+    slot.stateParam = part.armorGroup;
+    slot.shutterOpen = true;
+    slot.attackTimers.length = 0;
+    if (part.role === 'core') {
+      world.boss.coreUid = slot.uid;
+      world.boss.coreUids.push(slot.uid);
+    }
+    partSlots.push(slot);
+  }
+  world.boss.active = true;
+  world.boss.bossId = bossDef.id;
+  world.boss.x = bossX;
+  world.boss.y = bossY;
+  world.boss.entryRemainingTicks = 0;
+  world.boss.totalHardpoints = 4;
+
+  // Non-overlapping escorts within 56 px of boss parts (both air & ground, triggering Arc/Splash/Flak/Wingmen).
+  const escortOffsets: readonly (readonly [number, number, 'air' | 'ground'])[] = [
+    [-44, 14, 'air'],   // 20 px left of turret_fl (within 56 px arc range)
+    [43, 14, 'air'],    // 20 px right of turret_fr (within 56 px arc range)
+    [16, 42, 'ground'], // 45 px from core & 29 px from turret_fr (within 56 px arc range, ground napalm)
+  ];
+  for (const [dxPx, dyPx, layer] of escortOffsets) {
+    const idx = allocEnemy(world);
+    const escort = world.pools.enemies[idx] as EnemySlot;
+    escort.layer = layer;
+    escort.path = 'straight';
+    escort.x = bossX + fxFromInt(dxPx);
+    escort.y = bossY + fxFromInt(dyPx);
+    escort.spawnX = escort.x;
+    escort.spawnY = escort.y;
+    escort.hpSub = TARGET_HP_SUB;
+    escort.maxHpSub = TARGET_HP_SUB;
+    escort.radiusFx = fxFromInt(12);
+    escort.attackTimers.length = 0;
+  }
+
+  const hpBefore = partSlots.reduce((sum, s) => sum + s.hpSub, 0);
+  // Keep boss stationary during the measurement window (Step 4+5+9 pipeline).
+  for (let t = 0; t < SWEEP_WINDOW_TICKS; t++) {
+    world.boss.x = bossX;
+    world.boss.y = bossY;
+    world.boss.elapsedTicks = 0;
+    stepWorld(world, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    // Keep parts locked at exact S1 offsets & reset boss AI timers so no bullets fire at P1.
+    for (let k = 0; k < bossDef.parts.length; k++) {
+      const part = bossDef.parts[k]!;
+      const slot = partSlots[k]!;
+      slot.x = bossX + part.offsetXFx;
+      slot.y = bossY + part.offsetYFx;
+      slot.attackTimers.length = 0;
+    }
+    for (const b of world.pools.enemyBullets) b.active = false;
+  }
+  for (let t = 0; t < 80; t++) {
+    if (!anyActiveShot(world)) break;
+    stepWorld(world, 0, 0, QUIET_REGISTRY);
+    for (const b of world.pools.enemyBullets) b.active = false;
+  }
+  const hpAfter = partSlots.reduce((sum, s) => sum + s.hpSub, 0);
+  return hpBefore - hpAfter;
+}
+
+describe('v1.0 Mandatory Delivered-DPS Sweep — 6 distances {36..260} px + S1 Colossus boss cluster (<= 1.25x)', () => {
+  it('every weapon × evolution × Lv (1..4) × max Mastery (+15% + horizontal nodes) stays <= 1.25x base at ALL 6 distances', () => {
+    for (const weaponId of WEAPON_IDS) {
+      const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
+      for (const level of LEVELS) {
+        for (const distPx of SWEEP_DISTANCES_PX) {
+          const baseSub = measureDistanceSweepSub(weaponId, null, level, distPx, false);
+          for (const evoId of evos) {
+            const maxedSub = measureDistanceSweepSub(weaponId, evoId, level, distPx, true);
+            const label = `${weaponId} + ${evoId ?? 'base'} Lv${level} @${distPx}px`;
+            if (baseSub === 0) {
+              // e.g., wpn_flame @ 260 px (beyond 250 px hard cap): maxed must also deliver 0!
+              expect(maxedSub, `${label} beyond cap`).toBe(0);
+            } else {
+              const ratio = maxedSub / baseSub;
+              expect(ratio, `${label} ratio=${ratio.toFixed(4)} (${maxedSub}/${baseSub})`).toBeLessThanOrEqual(1.25);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('every weapon × evolution × Lv (1..4) × max Mastery stays <= 1.25x base against S1 Colossus part layout + nearby escorts within 56 px', () => {
+    // Test both center-core aim (0 px) and front-left turret aim (-24 px) with escorts in front of turrets & core.
+    for (const aimOffsetPx of [0, -24]) {
+      for (const weaponId of WEAPON_IDS) {
+        const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
+        for (const level of LEVELS) {
+          const baseBossSub = measureBossClusterSub(weaponId, null, level, false, aimOffsetPx);
+          expect(baseBossSub, `base ${weaponId} Lv${level} aim=${aimOffsetPx}px hits boss`).toBeGreaterThan(0);
+          for (const evoId of evos) {
+            const maxedBossSub = measureBossClusterSub(weaponId, evoId, level, true, aimOffsetPx);
+            const ratio = maxedBossSub / baseBossSub;
+            expect(
+              ratio,
+              `S1 cluster ${weaponId} + ${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${ratio.toFixed(4)} (${maxedBossSub}/${baseBossSub})`,
+            ).toBeLessThanOrEqual(1.25);
+          }
+        }
+      }
+    }
+  });
+
+  it('Prototype Flank Turrets and Prototype Micro-Missiles add strictly 0 boss-part DPS in the S1 Colossus cluster', () => {
+    const baseSub = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, 0);
+    const withFlank = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, 0, {
+      moduleId: 'mod_wing_flank_turrets',
+      tier: 'prototype',
+    });
+    const withMissiles = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, 0, {
+      moduleId: 'mod_wing_micro_missile',
+      tier: 'prototype',
+    });
+    expect(withFlank).toBe(baseSub);
+    expect(withMissiles).toBe(baseSub);
   });
 });

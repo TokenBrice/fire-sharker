@@ -494,7 +494,8 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     expect(world.boss.defeated).toBe(true);
     expect(world.boss.fullDismantled).toBe(true);
     expect(world.phase).toBe('Playing'); // still not a loss while P2 sits out
-    const expectedSalvage = bossDef.salvageReward + bossDef.fullDismantleBonusSalvage + bossDef.parts.filter((part) => part.role === 'turret').length * 35;
+    const turretSalvage = p1.retrofits.includes('rf_dismantle_specialist') ? scaleBps(35, 12_500) : 35;
+    const expectedSalvage = bossDef.salvageReward + bossDef.fullDismantleBonusSalvage + bossDef.parts.filter((part) => part.role === 'turret').length * turretSalvage;
     expect(world.economy.currentSectorSalvage).toBe(expectedSalvage);
     expect(world.economy.bankedRewards.newBlueprints).toEqual([bossDef.firstClearBlueprintId]);
 
@@ -769,7 +770,7 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     });
     expect(CAPACITOR_GRAZE_BASE).toBe(3_000);
     expect(MAX_CAPACITOR_BONUS_BPS).toBe(5_000);
-    expect(MODULES.mod_shield_graze_siphon.tiers.map((t) => (t.effect.kind === 'graze_siphon' ? t.effect.gaugeUnits : -1))).toEqual([1_500, 3_000, 5_000]);
+    expect(MODULES.mod_shield_graze_siphon.tiers.map((t) => (t.behavior.kind === 'graze_siphon' ? t.behavior.grazeBonusBps : -1))).toEqual([2_500, 3_500, 5_000]);
     const TRICKLE = 20;
     const BOMB_FRAGS = 1_500;
 
@@ -796,26 +797,30 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
       return [credit(p1) - before[0] - trickle - BOMB_FRAGS, trickle];
     };
 
-    // MK-I (0 bps) + Standard siphon (1_500 units -> +5_000 bps): 3_000 x 1.50 = 4_500, exactly at the +50% ceiling.
+    // MK-I (0 bps) + Standard siphon (+2_500 bps): 3_000 x 1.25 = 3_750.
     let [units, other] = grazeCredit(siphon('chassis_balanced', 'standard'), false);
-    expect(units).toBe(4_500);
-    expect(scaleBps(CAPACITOR_GRAZE_BASE, BPS_ONE + 5_000)).toBe(4_500);
+    expect(units).toBe(3_750);
+    expect(scaleBps(CAPACITOR_GRAZE_BASE, BPS_ONE + 2_500)).toBe(3_750);
     expect(other).toBe(TRICKLE); // P2 never grazed: trickle only (MK-I has no capacitor bonus)
-    // Out of shields the graze itself doubles (6_000) and the siphon multiplier still applies once: 9_000.
+    // Out of shields the graze itself doubles (6_000) and Standard siphon (+25%) applies once: 7_500.
     [units] = grazeCredit(siphon('chassis_balanced', 'standard'), false, true);
-    expect(units).toBe(9_000);
-    // Overcharge (+2_500 bps) is summed in and clamped at the same ceiling: still 4_500.
+    expect(units).toBe(7_500);
+    // Overcharge (+2_500 bps) sums with Standard (+2_500 bps) right onto the +50% ceiling: 4_500.
     [units] = grazeCredit(siphon('chassis_balanced', 'standard'), true);
     expect(units).toBe(4_500);
-    // Military (3_000 units -> +10_000 bps) and Prototype (5_000 units -> +16_666 bps) siphons cap at +50% too.
-    [units] = grazeCredit(siphon('chassis_balanced', 'military'), false);
-    expect(units).toBe(4_500);
-    [units] = grazeCredit(siphon('chassis_balanced', 'prototype'), true);
-    expect(units).toBe(4_500);
-    // Interceptor (+1_500 bps airframe bonus) + Standard siphon: 3_000 + 1_500 + 5_000 = 9_500 -> clamped to +5_000.
+    // Military (+3_500 bps, shieldsEmpty isolates pure capacitor without full-shield +25% bomb-frag overflow): 6_000 x 1.35 = 8_100.
+    [units] = grazeCredit(siphon('chassis_balanced', 'military'), false, true);
+    expect(units).toBe(8_100);
+    // Prototype (+5_000 bps) + Overcharge (+2_500 bps) still clamps strictly at +50% (shieldsEmpty: 6_000 x 1.50 = 9_000).
+    [units] = grazeCredit(siphon('chassis_balanced', 'prototype'), true, true);
+    expect(units).toBe(9_000);
+    // Interceptor (+1_500 bps airframe bonus) + Standard siphon (+2_500 bps): 3_000 x 1.40 = 4_200.
     [units] = grazeCredit(siphon('chassis_interceptor', 'standard'), false);
-    expect(units).toBe(4_500);
-    // Phantom 0-upgrade lock: no airframe bonus, no siphon, no Overcharge -> the bare 3_000.
+    expect(units).toBe(4_200);
+    // Interceptor (+1_500 bps) + Military (+3_500 bps) + Overcharge (+2_500 bps) clamps at +50% (shieldsEmpty: 9_000).
+    [units] = grazeCredit(siphon('chassis_interceptor', 'military'), true, true);
+    expect(units).toBe(9_000);
+    // Phantom 0-upgrade lock: no airframe bonus, no siphon, no Overcharge, no overflow -> the bare 3_000.
     [units] = grazeCredit(siphon('chassis_phantom', 'prototype'), true);
     expect(units).toBe(3_000);
   });

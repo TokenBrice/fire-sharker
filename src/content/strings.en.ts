@@ -58,51 +58,75 @@ export const STRINGS_EN = {
       desc: 'Shark Fire plumes break destructible ordnance (missiles, mines, heavy rockets).',
     },
     evol_flame_napalm: {
-      name: 'Napalm',
-      desc: 'Plumes ignite targets: 24/36/48/60 HP/s for 3 s. -10% direct damage.',
+      name: 'Napalm Carpet',
+      desc: 'Spawns ground-only napalm zones (24/36/48/60 HP/s, 3 s, non-stacking). 0 boss damage. -10% direct.',
     },
     evol_spread_flak: {
       name: 'Flak',
       desc: 'Pellets burst into 3 shrapnel in a 34-degree cone at 35% damage on impact.',
     },
     evol_spread_buckshot: {
-      name: 'Buckshot',
-      desc: 'Pellets splash (16 px) for 30% damage to nearby targets. +5% single-target damage.',
+      name: 'Point-Blank Buckshot',
+      desc: 'Tightens inner fan with <=72 px burst, 16 px splash, and +0.5% gauge on airborne kills <=144 px.',
     },
     evol_beam_pierce: {
       name: 'Pierce',
       desc: 'Prism laser pierces through 2 extra targets at full damage.',
     },
     evol_beam_arc: {
-      name: 'Arc',
-      desc: 'Hits chain to 2 targets within 56 px for 35% damage. -5% direct damage.',
+      name: 'Arc-Chain Laser',
+      desc: 'Chains to 2 targets within 56 px for 35% (<=12% on 1 boss part). -5% direct damage.',
     },
   } satisfies Record<EvolutionId, Entry>,
 
   modules: {
     mod_shield_graze_siphon: {
       name: 'Graze Siphon',
-      desc: 'Shield Core. Each graze feeds 1500 gauge units toward the next shield charge.',
+      desc: 'Shield Core. +25%/+35%/+50% graze gauge. Military: +25% overflow bomb frags. Prototype: +15% graze momentum (-5% speed).',
     },
     mod_shield_reinforced_cell: {
       name: 'Reinforced Cell',
       desc: 'Shield Core. Shorter shatter lockout & ordnance-clearing pulse. Prototype: +1 max charge (max 2) at -40% recharge.',
     },
+    mod_shield_kill_surge: {
+      name: 'Kill Surge',
+      desc: 'Shield Core. +25% kill gauge; Military adds +35% kills & medals; Prototype +50% + chain grace (-50% graze gauge).',
+    },
     mod_wing_point_defense: {
       name: 'Point Defense',
       desc: 'Wingman. Autocannon intercepts destructible ordnance only (80 px, 45 t cooldown).',
+    },
+    mod_wing_flank_turrets: {
+      name: 'Flank Turrets',
+      desc: 'Wingman. Twin angled pods (120 SubHp / 12t); Military tracks air targets; Prototype 3-dart fan (-5% speed). 0 boss damage.',
+    },
+    mod_wing_micro_missile: {
+      name: 'Micro-Missile',
+      desc: 'Wingman. Homing missiles re-aimed every 6t (2x600 / 60t); Military targets ground; Prototype 4 missiles (-1 max bomb). 0 boss damage.',
     },
     mod_ord_salvage_emp: {
       name: 'Salvage EMP',
       desc: 'Ordnance. Smart Bomb converts up to 50 enemy bullets into Salvage (0 Capacitor). Prototype: 2 Salvage/bullet, 60% boss bomb cap.',
     },
+    mod_ord_napalm_barrage: {
+      name: 'Napalm Barrage',
+      desc: 'Ordnance. Smart Bomb deploys 4/6 spaced ground-only napalm zones (40 HP/s, 3s/4s, 0 boss damage). Prototype: 60% boss bomb cap.',
+    },
     mod_avio_afterburner: {
       name: 'Afterburner',
-      desc: 'Avionics. 10-tick 3.2x dash with no i-frames. 300 t cooldown.',
+      desc: 'Avionics. High-speed dash with no i-frames (10t / 14t Prototype).',
     },
     mod_avio_power_retention: {
       name: 'Power Retention',
-      desc: 'Avionics. Keeps part of a lost weapon tier on the first death each Act.',
+      desc: 'Avionics. First death per Act retains weapon tier (+50%/+100% P progress; Prototype drops 1 P shard at -10% gauge).',
+    },
+    mod_avio_medal_tractor: {
+      name: 'Medal Tractor',
+      desc: 'Avionics. Expands pickup pull radius: 36 px medals / 48 px + bombs / 64 px + P icons (-1 max bomb). Chain-neutral.',
+    },
+    mod_avio_drone_focus: {
+      name: 'Drone Focus',
+      desc: 'Avionics. Active (15s CD): 2x Wingman cadence for 3s/4s/5s; Military locks Flank Turrets; Prototype resets CD (-10% gauge).',
     },
   } satisfies Record<ModuleId, Entry>,
 
@@ -115,13 +139,19 @@ export const STRINGS_EN = {
   blueprints: {
     bp_mod_shield_graze_siphon: { name: 'Blueprint: Graze Siphon', desc: 'Unlocks the Graze Siphon Shield Core (Standard tier).' },
     bp_mod_shield_reinforced_cell: { name: 'Blueprint: Reinforced Cell', desc: 'Unlocks the Reinforced Cell Shield Core (Standard tier).' },
+    bp_mod_shield_kill_surge: { name: 'Blueprint: Kill Surge', desc: 'Unlocks the Kill Surge Shield Core (Standard tier).' },
     bp_mod_wing_point_defense: { name: 'Blueprint: Point Defense', desc: 'Unlocks the Point Defense Wingman (Standard tier).' },
+    bp_mod_wing_flank_turrets: { name: 'Blueprint: Flank Turrets', desc: 'Unlocks the Flank Turrets Wingman (Standard tier).' },
+    bp_mod_wing_micro_missile: { name: 'Blueprint: Micro-Missile', desc: 'Unlocks the Micro-Missile Wingman (Standard tier).' },
     bp_mod_ord_salvage_emp: { name: 'Blueprint: Salvage EMP', desc: 'Unlocks the Salvage EMP Ordnance module (Standard tier).' },
+    bp_mod_ord_napalm_barrage: { name: 'Blueprint: Napalm Barrage', desc: 'Unlocks the Napalm Barrage Ordnance module (Standard tier).' },
     bp_mod_avio_afterburner: { name: 'Blueprint: Afterburner', desc: 'Unlocks the Afterburner Avionics module (Standard tier).' },
     bp_mod_avio_power_retention: { name: 'Blueprint: Power Retention', desc: 'Unlocks the Power Retention Avionics module (Standard tier).' },
-    bp_evol_flame_napalm: { name: 'Blueprint: Napalm', desc: 'Unlocks the Napalm evolution for Shark Fire.' },
-    bp_evol_spread_buckshot: { name: 'Blueprint: Buckshot', desc: 'Unlocks the Buckshot evolution for the Chevron Fan.' },
-    bp_evol_beam_arc: { name: 'Blueprint: Arc', desc: 'Unlocks the Arc evolution for the Emerald Prism Beam.' },
+    bp_mod_avio_medal_tractor: { name: 'Blueprint: Medal Tractor', desc: 'Unlocks the Medal Tractor Avionics module (Standard tier).' },
+    bp_mod_avio_drone_focus: { name: 'Blueprint: Drone Focus', desc: 'Unlocks the Drone Focus Avionics module (Standard tier).' },
+    bp_evol_flame_napalm: { name: 'Blueprint: Napalm Carpet', desc: 'Unlocks the Napalm Carpet evolution for Shark Fire.' },
+    bp_evol_spread_buckshot: { name: 'Blueprint: Point-Blank Buckshot', desc: 'Unlocks the Point-Blank Buckshot evolution for the Chevron Fan.' },
+    bp_evol_beam_arc: { name: 'Blueprint: Arc-Chain Laser', desc: 'Unlocks the Arc-Chain Laser evolution for the Emerald Prism Beam.' },
     bp_chassis_interceptor: { name: 'Blueprint: Valkyrie', desc: 'Act I Boss blueprint. Unlocks the Valkyrie Interceptor airframe.' },
     bp_chassis_gunship: { name: 'Blueprint: Ironclad', desc: 'Act II Boss blueprint. Unlocks the Ironclad Gunship airframe.' },
     bp_chassis_phantom: { name: 'Blueprint: Phantom', desc: 'Act III Boss blueprint. Unlocks the Phantom Experimental airframe.' },
@@ -137,8 +167,18 @@ export const STRINGS_EN = {
     rf_spread_choke: { name: 'Choke', desc: 'Chevron Fan: +15% damage.' },
     rf_beam_harmonic: { name: 'Harmonic', desc: 'Emerald Prism Beam: +15% damage.' },
     rf_swap_shockwave: { name: 'Swap Shockwave', desc: 'Swapping weapons emits a 50 px shockwave (15 HP).' },
-    rf_swap_quickdraw: { name: 'Swap Quickdraw', desc: 'Weapon swap ramp time halved.' },
+    rf_swap_quickdraw: { name: 'Swap Quickdraw', desc: 'Weapon swap ramp time halved (clamped >= 6t).' },
     rf_wingman_sync: { name: 'Wingman Sync', desc: 'Wingman effectiveness +20%.' },
+    rf_napalm_linger: { name: 'Napalm Linger', desc: 'Napalm zones and burns persist +1.0 s longer.' },
+    rf_backdraft_shrapnel: { name: 'Backdraft Shrapnel', desc: 'Intercepting destructible ordnance emits 3 shrapnel shards.' },
+    rf_flak_fuse: { name: 'Flak Fuse', desc: 'Flak bursts fire +2 extra shrapnel at +15% shrapnel damage.' },
+    rf_buckshot_point: { name: 'Point-Blank Choke', desc: 'Buckshot deals +15% burst damage within 72 px.' },
+    rf_rail_overpierce: { name: 'Rail Overpierce', desc: 'Pierce lasers penetrate +2 additional non-boss targets.' },
+    rf_arc_extra_hop: { name: 'Arc Overcharge', desc: 'Arc-Chain hops to +1 extra non-boss target.' },
+    rf_emp_overclock: { name: 'EMP Overclock', desc: '+1 Salvage per converted bullet (within the 50-bullet cap).' },
+    rf_afterburner_wake: { name: 'Afterburner Wake', desc: 'Afterburner leaves a scorching ground-only jet wake.' },
+    rf_dismantle_specialist: { name: 'Dismantle Specialist', desc: '+25% Salvage payout from destroyed boss hardpoints (0 DPS).' },
+    rf_coop_tether: { name: 'Rescue Tether', desc: 'Extends Co-op Rescue Beacon lifetime from 4.0 s to 5.0 s.' },
   } satisfies Record<RetrofitId, Entry>,
 
   sectors: {
