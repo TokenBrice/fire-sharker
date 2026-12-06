@@ -72,8 +72,10 @@ export interface BiomeThemeDef {
   readonly waterPlane: WaterPlaneKind;
   /** Whether destroying a ground unit over `'water'` spawns a water geyser instead of a crater. */
   readonly waterKillGeysers: boolean;
-  /** Parallax speed ratio of L0a/L0b deep water/abyss relative to 1.00× sim ground scroll. */
-  readonly deepParallaxRatio: number;
+  /** Parallax speed ratio of L0a deep backdrop/gorge relative to 1.00× sim ground scroll. */
+  readonly deepBackdropParallaxRatio: number;
+  /** Parallax speed ratio of L0b water/abyss and `WaterFilter` relative to 1.00× sim ground scroll. */
+  readonly waterParallaxRatio: number;
   readonly waterMode: WaterShaderMode;
   readonly waterCurrentSpeed: number;
   /** Strictly <= 0.06 so water caustics never compete with L6 bullets. */
@@ -128,7 +130,8 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
     },
     waterPlane: 'sunken_gorge',
     waterKillGeysers: true,
-    deepParallaxRatio: 0.78,
+    deepBackdropParallaxRatio: 0.78,
+    waterParallaxRatio: 0.78,
     waterMode: 'river',
     waterCurrentSpeed: 1.4,
     causticStrength: 0.055,
@@ -178,8 +181,9 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       sunTint: 0x767262,
     },
     waterPlane: 'surface_ocean',
-    waterKillGeysers: false,
-    deepParallaxRatio: 1.0,
+    waterKillGeysers: true,
+    deepBackdropParallaxRatio: 0.85,
+    waterParallaxRatio: 1.0,
     waterMode: 'ocean',
     waterCurrentSpeed: 1.1,
     causticStrength: 0.05,
@@ -189,7 +193,7 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
     cloudShadowAlpha: 0.16,
     hasRiverGorge: false,
     hasRailCorridor: false,
-    hasDestructibleBridges: false,
+    hasDestructibleBridges: true,
   },
   iron_rail: {
     id: 'iron_rail',
@@ -230,7 +234,8 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
     },
     waterPlane: 'lava_trough',
     waterKillGeysers: false,
-    deepParallaxRatio: 0.8,
+    deepBackdropParallaxRatio: 0.8,
+    waterParallaxRatio: 0.8,
     waterMode: 'slag',
     waterCurrentSpeed: 0.7,
     causticStrength: 0.045,
@@ -281,7 +286,8 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
     },
     waterPlane: 'sunken_gorge',
     waterKillGeysers: true,
-    deepParallaxRatio: 0.76,
+    deepBackdropParallaxRatio: 0.76,
+    waterParallaxRatio: 0.76,
     waterMode: 'oasis',
     waterCurrentSpeed: 0.9,
     causticStrength: 0.045,
@@ -332,7 +338,8 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
     },
     waterPlane: 'sunken_gorge',
     waterKillGeysers: true,
-    deepParallaxRatio: 0.76,
+    deepBackdropParallaxRatio: 0.76,
+    waterParallaxRatio: 0.76,
     waterMode: 'ice',
     waterCurrentSpeed: 0.8,
     causticStrength: 0.04,
@@ -383,7 +390,8 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
     },
     waterPlane: 'sky_abyss',
     waterKillGeysers: false,
-    deepParallaxRatio: 0.65,
+    deepBackdropParallaxRatio: 0.55,
+    waterParallaxRatio: 0.65,
     waterMode: 'cloud_sea',
     waterCurrentSpeed: 1.6,
     causticStrength: 0.035,
@@ -406,12 +414,16 @@ export const BIOME_IDS: readonly BiomeId[] = [
   'sky_armada',
 ];
 
-const SECTOR_BIOME_MAP: Readonly<Record<SectorId, BiomeId>> = {
+const SECTOR_BIOME_MAP: Readonly<Record<string, BiomeId>> = {
   sec_1_emerald_foothills: 'emerald_foothills',
-  sec_2_test_fixture: 'ocean_fleet',
+  sec_2_azure_armada: 'ocean_fleet',
+  sec_3_foundry_rail: 'iron_rail',
+  sec_4_scorched_dune: 'sun_canyon',
+  sec_5_frostbound_perimeter: 'arctic_citadel',
+  sec_6_sky_citadel: 'sky_armada',
 };
 
 /** Resolve active `BiomeThemeDef` for any campaign `SectorId` (falls back to Sector 1). */
-export function biomeForSector(sectorId: SectorId): BiomeThemeDef {
+export function biomeForSector(sectorId: SectorId | string): BiomeThemeDef {
   return BIOME_THEMES[SECTOR_BIOME_MAP[sectorId] ?? 'emerald_foothills'];
 }

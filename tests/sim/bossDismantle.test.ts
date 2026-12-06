@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { RunMode } from '@content/saveTypes';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import type { EvolutionId, ResolvedPilotLoadout } from '@content/types';
+import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from './helpers/testRegistry';
 import {
   BOSS_CORE_ARMOR_MULT_BPS,
   BOSS_RESERVED_SLOTS,
@@ -43,6 +44,7 @@ const SOLO_TOTAL_HP_SUB = CORE_HP_SUB + 4 * TURRET_HP_SUB;
 const FIRST_CLEAR_BP = 'bp_mod_shield_graze_siphon' as const;
 
 const BASE_LOADOUT: ResolvedPilotLoadout = {
+  ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
   airframeId: 'chassis_balanced',
   primaryWeaponId: 'wpn_spread',
   primaryEvolutionId: null,
@@ -484,7 +486,8 @@ describe('anti-camp thermal flak', () => {
   it('camping within 38 px escalates warning to burning and spawns 8 non-grazeable radial orbs', () => {
     const world = spawnBossWorld('solo');
     const boss = world.boss;
-    const hazardDef = CONTENT_REGISTRY.bosses[BOSS_ID].pointBlankHazard;
+    const hazardDef = CONTENT_REGISTRY.bosses[BOSS_ID].pointBlankHazard!;
+    expect(hazardDef).not.toBeNull();
     expect(hazardDef.triggerRadiusFx).toBe(38 * FX_SCALE);
     expect(hazardDef.orbCount).toBe(8);
 
@@ -532,7 +535,8 @@ describe('anti-camp thermal flak', () => {
   it('the flak origin tracks the patrolling boss and the aura dies on the exact tick burning ends', () => {
     const world = spawnBossWorld('solo');
     const boss = world.boss;
-    const hazardDef = CONTENT_REGISTRY.bosses[BOSS_ID].pointBlankHazard;
+    const hazardDef = CONTENT_REGISTRY.bosses[BOSS_ID].pointBlankHazard!;
+    expect(hazardDef).not.toBeNull();
     boss.entryRemainingTicks = 0;
     // The patrol clock (`elapsedTicks`) only advances in Step 9, as in the real pipeline.
     const tickBoss = (): void => {

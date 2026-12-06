@@ -1849,7 +1849,7 @@ export class PixiRenderer {
       if (!riverOccluded) {
         const ws = this.waterUpdateScratch;
         ws.time = simTime;
-        ws.scrollPx = (((this.scrollPxScratch * biome.deepParallaxRatio * RENDER_SCALE) % 2048) + 2048) % 2048;
+        ws.scrollPx = (((this.scrollPxScratch * biome.waterParallaxRatio * RENDER_SCALE) % 2048) + 2048) % 2048;
         ws.shakeXPx = shakeXPx;
         ws.shakeYPx = shakeYPx;
         ws.causticStrength = Math.min(0.06, biome.causticStrength) * (reducedFlash ? 0.5 : 1.0);

@@ -27,6 +27,17 @@ import {
 export type PickupKind = 'power' | 'medal' | 'bomb' | 'salvage' | 'blueprint_fragment' | 'retrofit_crate';
 export type HazardKind = 'napalm' | 'bomb_blast' | 'shatter_pulse' | 'thermal_aura' | 'swap_shockwave';
 export type ExplosionSize = 'small' | 'medium' | 'large';
+export type HitSource =
+  | 'none'
+  | 'shot'
+  | 'wingman'
+  | 'bomb'
+  | 'bomb_shrapnel'
+  | 'splash'
+  | 'arc'
+  | 'shockwave'
+  | 'burn'
+  | 'ram';
 
 export interface EnemyBulletSlot {
   active: boolean;
@@ -36,6 +47,8 @@ export interface EnemyBulletSlot {
   vx: number;
   vy: number;
   radiusFx: number;
+  /** Capsule beam length in Fx (0 for point bullets). */
+  lengthFx: number;
   damageSub: number;
   shape: EnemyBulletShape;
   ordnanceKind: OrdnanceKind;
@@ -84,6 +97,8 @@ export interface PlayerShotSlot {
   isBombShrapnel: boolean;
   isArc: boolean;
   ordnanceBreaker: boolean;
+  homingTargetUid: number;
+  retargetTimerTicks: number;
 }
 
 export interface EnemySlot {
@@ -118,6 +133,8 @@ export interface EnemySlot {
   guaranteedDrop: GuaranteedDropKind | null;
   medalCount: number;
   stateParam: number;
+  lastHitSource: HitSource;
+  shutterOpen: boolean;
 }
 
 export interface PickupSlot {
@@ -156,6 +173,7 @@ export const ENEMY_BULLET_DEFAULTS = {
   vx: 0,
   vy: 0,
   radiusFx: 0,
+  lengthFx: 0,
   damageSub: 0,
   shape: 'orb',
   ordnanceKind: 'none',
@@ -201,6 +219,8 @@ export const PLAYER_SHOT_DEFAULTS = {
   isBombShrapnel: false,
   isArc: false,
   ordnanceBreaker: false,
+  homingTargetUid: -1,
+  retargetTimerTicks: 0,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;
 
 export const ENEMY_DEFAULTS = {
@@ -235,6 +255,8 @@ export const ENEMY_DEFAULTS = {
   guaranteedDrop: null,
   medalCount: 0,
   stateParam: 0,
+  lastHitSource: 'none',
+  shutterOpen: true,
 } as const satisfies Record<keyof EnemySlot, unknown>;
 
 export const PICKUP_DEFAULTS = {
@@ -277,6 +299,8 @@ export interface SimPools {
 export interface PoolHost {
   readonly pools: SimPools;
   nextUid: number;
+  bulletAllocCursor?: number;
+  bulletHighWater?: number;
 }
 
 type Defaults<S> = Readonly<Record<keyof S, unknown>>;

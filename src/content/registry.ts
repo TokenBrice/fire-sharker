@@ -7,7 +7,6 @@ import { ENEMIES, ORDNANCE } from './enemies';
 import { BLUEPRINTS, MODULES } from './modules';
 import { RETROFITS } from './retrofits';
 import { SECTOR_1 } from './sectors/sector1';
-import { SECTOR_2_FIXTURE } from './sectors/sector2Fixture';
 import type { ContentRegistry, SectorId } from './types';
 import { EVOLUTIONS, WEAPONS } from './weapons';
 
@@ -69,12 +68,10 @@ function hashValue(h: number, value: unknown): number {
 
 const SECTORS = {
   sec_1_emerald_foothills: SECTOR_1,
-  sec_2_test_fixture: SECTOR_2_FIXTURE,
 } as const;
 
 const SECTOR_ORDER: readonly SectorId[] = [
   'sec_1_emerald_foothills',
-  'sec_2_test_fixture',
 ] as const;
 
 export function computeContentHash(registry: Omit<ContentRegistry, 'contentHash'>): number {

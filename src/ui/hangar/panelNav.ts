@@ -4,12 +4,12 @@
 // active Arsenal panel). Panels allocate local indices 0..n-1 in render order, tag each stop with the
 // `HangarSubject` it represents (so the live Inspector follows focus) and report `n` so the screen can
 // size the cursor space. Every panel stop lives in the `arsenal` zone.
-import { createElement, useLayoutEffect, type ReactNode } from 'react';
+import { createElement, useLayoutEffect } from 'react';
 import type { GameActions, HangarTabId } from '@app/hudStore';
 import type { ModuleSlot } from '@content/types';
-import type { PilotLoadout, SquadronSaveV1 } from '@content/saveTypes';
+import type { PilotLoadout, SquadronSaveV2 } from '@content/saveTypes';
 import type { FocusNavItemProps } from '../nav/useFocusNav';
-import { Icon, cx } from '../kit';
+import { cx } from '../kit';
 import type { HangarSubject, Ribbon } from './hangarModel';
 
 export interface PanelItemOptions {
@@ -28,7 +28,7 @@ export interface PanelNav {
 export type HangarTab = HangarTabId;
 
 export interface HangarPanelProps {
-  readonly save: SquadronSaveV1;
+  readonly save: SquadronSaveV2;
   readonly pilot: 0 | 1;
   readonly loadout: PilotLoadout;
   readonly actions: GameActions;
@@ -37,9 +37,6 @@ export interface HangarPanelProps {
   readonly goToTab: (tab: HangarTab, match?: (s: HangarSubject) => boolean) => void;
   /** Jump to the Modules tab, focused on the first module for `slot`. */
   readonly browseSlot: (slot: ModuleSlot) => void;
-  /** `CLASSIFIED · HIGHER TECH LEVELS` disclosure state for this tab. */
-  readonly classifiedOpen: boolean;
-  readonly onToggleClassified: () => void;
   /** Subject currently shown in the Inspector (drives card highlight / preview morph). */
   readonly inspecting: HangarSubject | null;
 }
@@ -81,46 +78,7 @@ export function craftWithCue(_actions: GameActions, craft: () => boolean): void 
 // Shared Arsenal parts (plain createElement so this module stays a .ts file)
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Card state ribbon (EQUIPPED · OWNED · CRAFTABLE · NEED X · NEEDS BLUEPRINT · CLASSIFIED). */
+/** Card state ribbon (EQUIPPED · OWNED · CRAFTABLE · NEED X · NEEDS BLUEPRINT · TECH LOCKED). */
 export function StateRibbon(p: { readonly ribbon: Ribbon; readonly testId?: string }) {
   return createElement('span', { className: cx('fs-hangar-ribbon', `tone-${p.ribbon.tone}`), 'data-testid': p.testId }, p.ribbon.label);
-}
-
-/**
- * Single collapsed `CLASSIFIED · HIGHER TECH LEVELS` teaser for non-playable previews. Children only mount
- * (and only join spatial nav) while open, so a closed disclosure never leaves zero-size phantom stops.
- */
-export function ClassifiedDisclosure(p: {
-  readonly tab: HangarTab;
-  readonly nav: FocusNavItemProps;
-  readonly open: boolean;
-  readonly count: number;
-  readonly onToggle: () => void;
-  readonly children: ReactNode;
-}) {
-  if (p.count === 0) return null;
-  const summary = createElement(
-    'summary',
-    {
-      ...p.nav,
-      className: 'fs-hangar-classified-bar',
-      'data-testid': `classified-toggle-${p.tab}`,
-      'aria-expanded': p.open,
-      onClick: (e: { preventDefault(): void }) => {
-        e.preventDefault();
-        p.onToggle();
-      },
-    },
-    createElement(Icon, { name: 'lock', size: 12 }),
-    createElement('b', null, 'CLASSIFIED · HIGHER TECH LEVELS'),
-    createElement('span', { className: 'fs-hangar-classified-count' }, `${p.count} FILE${p.count === 1 ? '' : 'S'}`),
-    createElement('span', { className: 'fs-hangar-classified-hint' }, p.open ? 'HIDE' : 'REVEAL'),
-    createElement(Icon, { name: p.open ? 'arrowUp' : 'arrowDown', size: 10 }),
-  );
-  return createElement(
-    'details',
-    { className: cx('fs-hangar-classified', p.open && 'is-open'), open: p.open, 'data-testid': `classified-${p.tab}` },
-    summary,
-    p.open ? createElement('div', { className: 'fs-hangar-classified-body' }, p.children) : null,
-  );
 }

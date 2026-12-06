@@ -99,9 +99,11 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
   boss.hazardDwellTicks = 0;
   boss.hazardOriginX = boss.x;
   boss.hazardOriginY = boss.y;
+  boss.motionState = { waypointIndex: 0, dwellTicks: 0, phaseAng: 0 };
   boss.attackTimers = [];
   boss.spawnCursor = 0;
   boss.coreUid = -1;
+  boss.coreUids = [];
   boss.coreHpSub = 0;
   boss.coreMaxHpSub = 0;
   boss.totalHardpoints = 0;
@@ -133,6 +135,7 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
     slot.attackTimers = part.attacks.map((attack) => attack.firstShotDelayTicks);
     if (part.role === 'core') {
       boss.coreUid = slot.uid;
+      boss.coreUids.push(slot.uid);
       boss.coreHpSub = scaledHp;
       boss.coreMaxHpSub = scaledHp;
     } else {
@@ -493,6 +496,7 @@ function emitBullet(
 function stepPointBlankHazard(world: WorldState, bossDef: BossDef): void {
   const boss = world.boss;
   const hazard = bossDef.pointBlankHazard;
+  if (hazard === null) return;
   let pilotInside = false;
   for (const pilot of world.players) {
     if (pilot.status === 'Alive' && fxWithinRadius(pilot.x, pilot.y, boss.x, boss.y, hazard.triggerRadiusFx)) {

@@ -50,6 +50,7 @@ function resetBossState(world: WorldState): void {
   boss.totalHardpoints = 0;
   boss.destroyedHardpoints = 0;
   boss.coreUid = -1;
+  boss.coreUids = [];
   boss.coreHpSub = 0;
   boss.coreMaxHpSub = 0;
   boss.defeated = false;
@@ -61,6 +62,7 @@ function resetBossState(world: WorldState): void {
   boss.hazardDwellTicks = 0;
   boss.hazardOriginX = 0;
   boss.hazardOriginY = 0;
+  boss.motionState = { waypointIndex: 0, dwellTicks: 0, phaseAng: 0 };
   boss.attackTimers = [];
   boss.spawnCursor = 0;
 }

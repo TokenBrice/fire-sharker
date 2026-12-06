@@ -8,17 +8,16 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CoopInputBannerState, GameActions, HangarDeepLink, HudSnapshot } from '@app/hudStore';
-import type { SquadronSaveV1 } from '@content/saveTypes';
+import type { SquadronSaveV2 } from '@content/saveTypes';
 import type { BlueprintId } from '@content/types';
 import { AIRFRAME_UNLOCK_RULES } from '@content/airframes';
-import { BLUEPRINTS, V01B_PLAYABLE_EVOLUTIONS, V01B_PLAYABLE_MODULES } from '@content/modules';
+import { BLUEPRINTS } from '@content/modules';
 import { HANGAR_ZONES, HangarScreen } from '@ui/hangar/HangarScreen';
 import {
   airframeUnlockInfo,
   blueprintState,
   craftRibbon,
   equipEvolutionPatch,
-  isBlueprintTargetPlayable,
   readyCountByTab,
   shipStatRows,
   shipStats,
@@ -109,59 +108,50 @@ const press = (key: string): void => {
 const activeTestId = (): string | null => (document.activeElement as HTMLElement | null)?.getAttribute('data-testid') ?? null;
 const activeTab = (c: HTMLElement): string | null => c.querySelector('[role="tabpanel"]')?.getAttribute('data-tab') ?? null;
 
-function hangarSnapshot(savePatch: Partial<SquadronSaveV1> = {}, patch: Partial<HudSnapshot> = {}): HudSnapshot {
+function hangarSnapshot(savePatch: Partial<SquadronSaveV2> = {}, patch: Partial<HudSnapshot> = {}): HudSnapshot {
   const base = makeHudSnapshot();
   return makeHudSnapshot({ screen: 'hangar', save: { ...base.save, ...savePatch }, ...patch });
 }
 
 const ALL_BLUEPRINTS = Object.keys(BLUEPRINTS) as BlueprintId[];
-const PREVIEW_BP: BlueprintId = 'bp_mod_shield_reinforced_cell';
+const TIER_LOCKED_BP: BlueprintId = 'bp_mod_shield_reinforced_cell';
 const PLAYABLE_BP: BlueprintId = 'bp_mod_wing_point_defense';
 
-describe('blueprint preview gate', () => {
-  it('blueprints whose target is not playable are previews, never exchangeable', () => {
-    const rich = hangarSnapshot({ blueprintFragments: 9 }).save;
+describe('blueprint tech-tier gate', () => {
+  it('blueprints above current Tech Tier are tier_locked, never exchangeable', () => {
+    const richT1 = hangarSnapshot({ blueprintFragments: 9, techTier: 1 }).save;
     for (const id of ALL_BLUEPRINTS) {
-      const t = BLUEPRINTS[id].target;
-      const playable = t.kind === 'module' ? V01B_PLAYABLE_MODULES.has(t.moduleId) : V01B_PLAYABLE_EVOLUTIONS.has(t.evolutionId);
-      expect(isBlueprintTargetPlayable(id)).toBe(playable);
-      expect(blueprintState(rich, id)).toBe(playable ? 'exchangeable' : 'preview');
+      const eligible = BLUEPRINTS[id].techTier <= richT1.techTier;
+      expect(blueprintState(richT1, id), id).toBe(eligible ? 'exchangeable' : 'tier_locked');
     }
-    expect(blueprintState(rich, PREVIEW_BP)).toBe('preview');
-    // An already-unlocked blueprint stays unlocked even if its target is a preview.
-    expect(blueprintState({ ...rich, unlockedBlueprints: [PREVIEW_BP] }, PREVIEW_BP)).toBe('unlocked');
+    expect(blueprintState(richT1, TIER_LOCKED_BP)).toBe('tier_locked');
+    expect(blueprintState({ ...richT1, techTier: 2 }, TIER_LOCKED_BP)).toBe('exchangeable');
+    // An already-unlocked blueprint stays unlocked even if above current tech tier.
+    expect(blueprintState({ ...richT1, unlockedBlueprints: [TIER_LOCKED_BP] }, TIER_LOCKED_BP)).toBe('unlocked');
   });
 
-  it('collapses previews into the CLASSIFIED disclosure and refuses to spend Fragments on them', () => {
+  it('shows Tech-Tier-locked blueprints directly with TECH LOCKED badge and refuses to spend Fragments on them', () => {
     const actions = mockActions();
-    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ blueprintFragments: 9 }), actions }));
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ blueprintFragments: 9, techTier: 1 }), actions }));
     click(c, 'hangar-tab-blueprints');
-    // Collapsed by default: a single teaser bar, zero half-screen dithered clutter.
-    expect(byId(c, 'classified-toggle-blueprints').textContent).toContain('CLASSIFIED · HIGHER TECH LEVELS');
-    expect(has(c, `blueprint-${PREVIEW_BP}`)).toBe(false);
-    click(c, 'classified-toggle-blueprints');
-    expect(byId(c, 'classified-blueprints').hasAttribute('open')).toBe(true);
-    expect(byId(c, `blueprint-${PREVIEW_BP}`).getAttribute('data-state')).toBe('preview');
-    const badge = byId(c, `blueprint-preview-${PREVIEW_BP}`).textContent ?? '';
-    expect(badge).toContain('HIGHER TECH LEVEL');
+    expect(has(c, 'classified-toggle-blueprints')).toBe(false);
+    expect(byId(c, `blueprint-${TIER_LOCKED_BP}`).getAttribute('data-state')).toBe('tier_locked');
+    const badge = byId(c, `blueprint-tier-lock-${TIER_LOCKED_BP}`).textContent ?? '';
+    expect(badge).toContain('REQUIRES TECH LV 2');
     expect(badge).not.toContain('POST-v0.1');
-    const btn = byId(c, `unlock-${PREVIEW_BP}`);
+    const btn = byId(c, `unlock-${TIER_LOCKED_BP}`);
     expect(btn.getAttribute('aria-disabled')).toBe('true');
-    click(c, `unlock-${PREVIEW_BP}`);
+    click(c, `unlock-${TIER_LOCKED_BP}`);
     expect(actions.unlockBlueprintWithFragments).not.toHaveBeenCalled();
-    // Playable blueprints are still exchangeable and never badged as previews.
+    // Tech Tier 1 blueprints are still exchangeable and never badged as tier-locked.
     expect(byId(c, `blueprint-${PLAYABLE_BP}`).getAttribute('data-state')).toBe('exchangeable');
-    expect(has(c, `blueprint-preview-${PLAYABLE_BP}`)).toBe(false);
-    // Collapsing again unmounts the classified cards.
-    click(c, 'classified-toggle-blueprints');
-    expect(has(c, `blueprint-${PREVIEW_BP}`)).toBe(false);
+    expect(has(c, `blueprint-tier-lock-${PLAYABLE_BP}`)).toBe(false);
   });
 
-  it('ships zero dev strings (v0.1b / POST-v0.1) on any tab, even with every disclosure open', () => {
+  it('ships zero dev strings (v0.1b / POST-v0.1) on any tab', () => {
     const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ blueprintFragments: 9, salvage: 999 }), actions: mockActions() }));
     for (const tab of ['loadout', 'evolutions', 'modules', 'blueprints']) {
       click(c, `hangar-tab-${tab}`);
-      if (has(c, `classified-toggle-${tab}`)) click(c, `classified-toggle-${tab}`);
       expect(byId(c, `panel-${tab}`)).toBeTruthy();
       expect(c.textContent).not.toMatch(/v0\.1|POST-v0|v0\.2/i);
     }
@@ -225,9 +215,10 @@ describe('blocked 2P launch', () => {
 });
 
 describe('loadout: full starter-weapon trinity', () => {
-  it('with all 3 weapons unlocked, both hardpoints expose and swap the whole trinity', () => {
+  it('with all 3 weapons unlocked and secondary hardpoint unlocked, both hardpoints expose and swap the whole trinity', () => {
     const base = makeHudSnapshot().save;
-    const save: Partial<SquadronSaveV1> = {
+    const save: Partial<SquadronSaveV2> = {
+      secondaryHardpointUnlocked: true,
       unlockedWeapons: ['wpn_spread', 'wpn_flame', 'wpn_beam'],
       p1Loadout: { ...base.p1Loadout, primaryWeaponId: 'wpn_flame', primaryEvolutionId: null, secondaryWeaponId: 'wpn_spread', secondaryEvolutionId: null },
     };
@@ -336,7 +327,6 @@ describe('CRAFT & EQUIP (Inspector) vs inline craft-only / equip buttons', () =>
     const c = mount(createElement(HangarScreen, { snapshot: snap, actions: mockActions() }));
     for (const tab of ['loadout', 'evolutions', 'modules', 'blueprints']) {
       click(c, `hangar-tab-${tab}`);
-      if (has(c, `classified-toggle-${tab}`)) click(c, `classified-toggle-${tab}`);
       const first = c.querySelector<HTMLElement>(`[data-testid="panel-${tab}"] button[data-nav-index]`);
       if (first) act(() => first.focus());
       const ids = [...c.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'));
@@ -347,9 +337,14 @@ describe('CRAFT & EQUIP (Inspector) vs inline craft-only / equip buttons', () =>
 });
 
 describe('real airframe unlocks', () => {
-  it('exposes the exact AIRFRAME_UNLOCK_RULES and unlocks + equips via actions.unlockAirframe', () => {
+  it('exposes the exact AIRFRAME_UNLOCK_RULES and unlocks + equips via actions.unlockAirframe once blueprint is owned', () => {
     const actions = mockActions({ unlockAirframe: vi.fn(() => true) });
-    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ salvage: 320 }), actions }));
+    const c = mount(
+      createElement(HangarScreen, {
+        snapshot: hangarSnapshot({ salvage: 320, unlockedBlueprints: ['bp_chassis_interceptor'] }),
+        actions,
+      }),
+    );
     expect(byId(c, 'bay-airframe-name').textContent).toBe('MK-I FIRE SHARK');
     click(c, 'airframe-next');
     expect(byId(c, 'bay-airframe-name').textContent).toBe('VALKYRIE');
@@ -361,12 +356,12 @@ describe('real airframe unlocks', () => {
     expect(actions.unlockAirframe).toHaveBeenCalledWith('chassis_interceptor');
     expect(actions.selectAirframe).toHaveBeenCalledWith(0, 'chassis_interceptor');
 
-    // Ironclad (350) is not affordable with 320; Phantom needs a dismantle or 3 fragments.
+    // Ironclad (Act II boss blueprint + 350 Salvage) & Phantom (Act III boss blueprint + 400 Salvage) stay locked.
     click(c, 'airframe-next');
-    expect(byId(c, 'airframe-unlock-rule').textContent).toContain('CRAFT FOR 350 SALVAGE');
+    expect(byId(c, 'airframe-unlock-rule').textContent).toContain('ACT II BOSS BLUEPRINT');
     expect(byId(c, 'unlock-airframe-chassis_gunship').getAttribute('aria-disabled')).toBe('true');
     click(c, 'airframe-next');
-    expect(byId(c, 'airframe-unlock-rule').textContent).toContain('FULL BOSS DISMANTLE OR 3 FRAGMENTS');
+    expect(byId(c, 'airframe-unlock-rule').textContent).toContain('ACT III BOSS BLUEPRINT');
     expect(byId(c, 'unlock-airframe-chassis_phantom').getAttribute('aria-disabled')).toBe('true');
   });
 
@@ -384,21 +379,30 @@ describe('real airframe unlocks', () => {
     expect(has(c, 'phantom-tradeoff')).toBe(true);
   });
 
-  it('M2: an affordable Loadout airframe card is clickable and unlocks + equips; genuinely locked cards stay aria-disabled', () => {
+  it('M2: an affordable Loadout airframe card (blueprint + salvage) is clickable and unlocks + equips; genuinely locked cards stay aria-disabled', () => {
     const actions = mockActions({ unlockAirframe: vi.fn(() => true) });
-    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ salvage: 360, unlockedAirframes: ['chassis_balanced', 'chassis_interceptor'] }), actions }));
+    const c = mount(
+      createElement(HangarScreen, {
+        snapshot: hangarSnapshot({
+          salvage: 360,
+          unlockedAirframes: ['chassis_balanced', 'chassis_interceptor'],
+          unlockedBlueprints: ['bp_chassis_gunship'],
+        }),
+        actions,
+      }),
+    );
     expect(activeTab(c)).toBe('loadout');
     // Owned-but-unequipped is OWNED (READY is reserved for "craftable now" on the tabs).
     expect(byId(c, 'airframe-chassis_interceptor').textContent).toContain('OWNED');
     expect(byId(c, 'airframe-chassis_interceptor').textContent).not.toContain('READY');
-    // Ironclad (350 salvage) is affordable with 360: enabled, and a click unlocks + equips it.
+    // Ironclad (blueprint + 350 salvage) is affordable with 360: enabled, and a click unlocks + equips it.
     const gunship = byId(c, 'airframe-chassis_gunship');
     expect(gunship.getAttribute('aria-disabled')).toBeNull();
     expect(gunship.textContent).toContain('UNLOCK');
     click(c, 'airframe-chassis_gunship');
     expect(actions.unlockAirframe).toHaveBeenCalledWith('chassis_gunship');
     expect(actions.selectAirframe).toHaveBeenCalledWith(0, 'chassis_gunship');
-    // Phantom (dismantle or 3 fragments) is unaffordable: aria-disabled and inert.
+    // Phantom (missing blueprint + 400 salvage) is locked: aria-disabled and inert.
     expect(byId(c, 'airframe-chassis_phantom').getAttribute('aria-disabled')).toBe('true');
     click(c, 'airframe-chassis_phantom');
     expect(actions.unlockAirframe).toHaveBeenCalledTimes(1);
@@ -428,17 +432,25 @@ describe('real airframe unlocks', () => {
     expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe(activeTestId());
   });
 
-  it('airframeUnlockInfo mirrors the rule table', () => {
-    const save = { salvage: 300, blueprintFragments: 3, unlockedAirframes: ['chassis_balanced' as const] };
-    expect(airframeUnlockInfo(save, 'chassis_balanced').state).toBe('unlocked');
-    expect(airframeUnlockInfo(save, 'chassis_interceptor')).toMatchObject({ state: 'affordable', cost: 300, currency: 'salvage' });
-    expect(airframeUnlockInfo(save, 'chassis_gunship')).toMatchObject({ state: 'locked', cost: 350, currency: 'salvage' });
-    expect(airframeUnlockInfo(save, 'chassis_phantom')).toMatchObject({ state: 'affordable', cost: 3, currency: 'fragments' });
+  it('airframeUnlockInfo mirrors the v1.0 blueprint + salvage rule table', () => {
+    const noBp = { salvage: 500, blueprintFragments: 3, unlockedAirframes: ['chassis_balanced' as const], unlockedBlueprints: [] as BlueprintId[] };
+    expect(airframeUnlockInfo(noBp, 'chassis_balanced').state).toBe('unlocked');
+    expect(airframeUnlockInfo(noBp, 'chassis_interceptor')).toMatchObject({ state: 'locked', needsBlueprint: true, cost: 300, currency: 'salvage' });
+
+    const withBps = {
+      salvage: 340,
+      blueprintFragments: 3,
+      unlockedAirframes: ['chassis_balanced' as const],
+      unlockedBlueprints: ['bp_chassis_interceptor', 'bp_chassis_gunship', 'bp_chassis_phantom'] as BlueprintId[],
+    };
+    expect(airframeUnlockInfo(withBps, 'chassis_interceptor')).toMatchObject({ state: 'affordable', needsBlueprint: false, cost: 300, currency: 'salvage' });
+    expect(airframeUnlockInfo(withBps, 'chassis_gunship')).toMatchObject({ state: 'locked', needsBlueprint: false, cost: 350, currency: 'salvage' });
+    expect(airframeUnlockInfo({ ...withBps, salvage: 400 }, 'chassis_phantom')).toMatchObject({ state: 'affordable', needsBlueprint: false, cost: 400, currency: 'salvage' });
   });
 });
 
 describe('hangarFocusTarget deep link (Debrief → CRAFT {NAME} IN HANGAR)', () => {
-  const mountLinked = (target: HangarDeepLink, savePatch: Partial<SquadronSaveV1>) =>
+  const mountLinked = (target: HangarDeepLink, savePatch: Partial<SquadronSaveV2>) =>
     mount(createElement(HangarScreen, { snapshot: hangarSnapshot(savePatch, { hangarFocusTarget: target }), actions: mockActions() }));
 
   it('lands on the affordable evolution card with CRAFT & EQUIP ready', () => {
@@ -450,7 +462,11 @@ describe('hangarFocusTarget deep link (Debrief → CRAFT {NAME} IN HANGAR)', () 
   });
 
   it('honours module-tier, blueprint and airframe focus ids from craftableNow', () => {
-    const save = hangarSnapshot({ salvage: 500, blueprintFragments: 3, unlockedBlueprints: ['bp_mod_shield_graze_siphon'] }).save;
+    const save = hangarSnapshot({
+      salvage: 500,
+      blueprintFragments: 3,
+      unlockedBlueprints: ['bp_mod_shield_graze_siphon', 'bp_chassis_interceptor'],
+    }).save;
     const entries = craftableNow(save);
     for (const kind of ['module', 'blueprint', 'airframe'] as const) {
       const entry = entries.find((e) => e.kind === kind);
@@ -533,9 +549,11 @@ describe('zoned spatial navigation never teleports', () => {
       'hangar-back': rect(20, 20),
       'hangar-tab-evolutions': rect(800, 150),
       'craft-evol_flame_backdraft': rect(600, 300),
-      'craft-evol_spread_flak': rect(1000, 300),
-      'craft-evol_beam_pierce': rect(600, 450),
-      'classified-toggle-evolutions': rect(600, 520, 500),
+      'craft-evol_beam_pierce': rect(1000, 300),
+      'craft-evol_flame_napalm': rect(600, 450),
+      'craft-evol_spread_buckshot': rect(1000, 450),
+      'craft-evol_beam_arc': rect(600, 520),
+      'craft-evol_spread_flak': rect(1000, 520),
       'craft-equip-evol_spread_flak': rect(1100, 620),
     };
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {

@@ -7,12 +7,14 @@ import type {
   AirframeId,
   BlueprintId,
   BossId,
+  BossPartId,
   EvolutionId,
   ModuleId,
   ModuleSlot,
   ModuleTier,
   RetrofitId,
   SectorId,
+  UiCueType,
   WeaponId,
 } from '@content/types';
 import type {
@@ -20,13 +22,22 @@ import type {
   PilotLoadout,
   RetrofitCommandAction,
   RunMode,
-  SquadronSaveV1,
+  SquadronSaveV2,
   UserSettingsSave,
 } from '@content/saveTypes';
 import type { PilotStatus, RunPhase } from '@sim/state/world';
 import { BPS_ONE, GAUGE_FULL } from '@sim/constants';
 
+export type { UiCueType } from '@content/types';
+
 export type AppScreen = 'title' | 'hangar' | 'combat';
+
+export type SortieSelection =
+  | { readonly kind: 'campaign'; readonly threatRank: 0 | 1 | 2 | 3 | 4 | 5 }
+  | { readonly kind: 'drop_in'; readonly act: 2 | 3 }
+  | { readonly kind: 'boss_practice'; readonly bossId: BossId; readonly phase: 1 | 2 | 3; readonly weaponLevel: 3 | 4 };
+
+export const DEFAULT_SORTIE_SELECTION: SortieSelection = { kind: 'campaign', threatRank: 0 };
 
 export interface PilotHudSnapshot {
   readonly pilot: 0 | 1;
@@ -47,6 +58,7 @@ export interface PilotHudSnapshot {
   readonly activeEvolutionId: EvolutionId | null;
   readonly secondaryWeaponId: WeaponId | null;
   readonly weaponLevel: 1 | 2 | 3 | 4;
+  readonly maxWeaponLevel: 1 | 2 | 3 | 4;
   readonly pProgress: number;
   readonly swapRampTicksRemaining: number;
   readonly avionicsCooldownRemaining: number;
@@ -64,6 +76,21 @@ export interface PilotHudSnapshot {
   };
 }
 
+export interface BossPartHudEntry {
+  readonly id: BossPartId;
+  readonly label: string;
+  readonly role: 'core' | 'turret' | 'hardpoint';
+  readonly armorGroup: number;
+  readonly hpPct: number;
+  readonly state: 'alive' | 'destroyed' | 'dormant';
+}
+
+export interface BossCoreHudEntry {
+  readonly id: BossPartId;
+  readonly hpPct: number;
+  readonly armorActive: boolean;
+}
+
 export interface BossHudSnapshot {
   readonly active: boolean;
   readonly bossId: BossId | null;
@@ -76,6 +103,8 @@ export interface BossHudSnapshot {
    * the first `aliveHardpoints` pips (count-accurate, position-approximate).
    */
   readonly hardpointsAlive?: readonly boolean[];
+  readonly parts: readonly BossPartHudEntry[];
+  readonly cores: readonly BossCoreHudEntry[];
   readonly armorActive: boolean;
   readonly phaseIndex: number;
   readonly elapsedTicks: number;
@@ -86,6 +115,8 @@ export interface BossHudSnapshot {
 export interface RetrofitOfferHudSnapshot {
   readonly active: boolean;
   readonly pickIndex: number;
+  readonly pendingDrafts: number;
+  readonly draftTotal: number;
   readonly options: readonly [readonly RetrofitId[], readonly RetrofitId[]];
   readonly confirmed: readonly [boolean, boolean];
   readonly rerollsRemaining: readonly [number, number];
@@ -161,7 +192,8 @@ export interface HudSnapshot {
   readonly boss: BossHudSnapshot;
   readonly retrofitOffer: RetrofitOfferHudSnapshot;
   readonly debrief: DebriefSummarySnapshot | null;
-  readonly save: SquadronSaveV1;
+  readonly save: SquadronSaveV2;
+  readonly sortieSelection: SortieSelection;
   readonly hasResumableCheckpoint: boolean;
   readonly checkpointSectorId: SectorId | null;
   readonly tabLockConflict: boolean;
@@ -184,6 +216,7 @@ export interface GameActions {
     mode?: RunMode;
     p1PrimaryWeapon?: WeaponId;
     startWeaponLevel?: 1 | 2 | 3 | 4;
+    sortie?: SortieSelection;
   }): void;
   resumeCheckpoint(): void;
   discardCheckpoint(): void;
@@ -207,7 +240,7 @@ export interface GameActions {
   unlockAirframe(airframeId: AirframeId): boolean;
   selectAirframe(pilot: 0 | 1, airframeId: AirframeId): void;
   updateSettings(patch: Partial<UserSettingsSave>): void;
-  playUiCue(cue: 'ui_nav' | 'ui_confirm' | 'ui_cancel' | 'ui_error'): void;
+  playUiCue(cue: UiCueType): void;
 }
 
 export function createEmptyPilotHud(pilot: 0 | 1): PilotHudSnapshot {
@@ -228,6 +261,7 @@ export function createEmptyPilotHud(pilot: 0 | 1): PilotHudSnapshot {
     activeEvolutionId: null,
     secondaryWeaponId: 'wpn_flame',
     weaponLevel: 1,
+    maxWeaponLevel: 4,
     pProgress: 0,
     swapRampTicksRemaining: 0,
     avionicsCooldownRemaining: 0,
@@ -249,10 +283,11 @@ export function computeSortieMultiplierBps(
   medalChainBps: number,
   grazeMomentumBps: number,
   shatterDebtBps: number,
+  capBps = 30_000,
 ): number {
   const raw = BPS_ONE + medalChainBps + grazeMomentumBps - shatterDebtBps;
   if (raw < BPS_ONE) return BPS_ONE;
-  if (raw > 30_000) return 30_000;
+  if (raw > capBps) return capBps;
   return raw;
 }
 

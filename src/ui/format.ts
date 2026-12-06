@@ -184,14 +184,22 @@ export function describeModuleEffect(e: ModuleEffectDef): string {
     case 'reinforced_cell':
       return [
         e.extraCharges > 0 ? `+${e.extraCharges} MAX CHARGE` : null,
-        e.hpBps !== BPS_ONE ? `${formatBpsPercent(e.hpBps - BPS_ONE)} CHARGE HP` : null,
+        `${formatSeconds(e.shatterLockoutTicks)} LOCKOUT`,
+        e.clearsOrdnance ? 'CLEARS ORDNANCE' : null,
+        e.ramBoost ? 'RAM KNOCKBACK' : null,
       ]
         .filter((x): x is string => x !== null)
         .join(' · ');
     case 'point_defense':
       return `INTERCEPT ORDNANCE · ${px(e.rangeFx)}px · ${formatSeconds(e.cooldownTicks)} CD`;
     case 'salvage_emp':
-      return `CLEAR ${e.bulletCap} BULLETS · ${px(e.radiusFx)}px · ${formatSeconds(e.cooldownTicks)} CD`;
+      return [
+        `CONVERT ${e.bulletCap} BULLETS`,
+        `${e.salvagePerBullet} SALVAGE/EA`,
+        e.ordnanceSalvage > 0 ? `+${e.ordnanceSalvage} ORDNANCE` : null,
+      ]
+        .filter((x): x is string => x !== null)
+        .join(' · ');
     case 'afterburner':
       return `${e.dashTicks}t DASH · ${(e.speedFx / 640).toFixed(1)}× · ${formatSeconds(e.cooldownTicks)} CD`;
     case 'power_retention':
@@ -426,21 +434,26 @@ export function weaponLevelDelta(id: WeaponId, from: number, to: number): Weapon
 }
 
 /** P icons still needed to reach the next level (0 at MAX). */
-export function pIconsRemaining(level: number, pProgress: number): number {
-  const need = pIconsRequiredForNextTier(clampLevel(level));
+export function pIconsRemaining(level: number, pProgress: number, maxLevel: WeaponLevel = MAX_WEAPON_LEVEL): number {
+  const need = pIconsRequiredForNextTier(clampLevel(level), maxLevel);
   return Math.max(0, need - Math.max(0, Math.floor(pProgress)));
 }
 
 /** Anticipatory HUD hint: `"NEXT: 5-WAY · 1 P"` (`null` at MAX). */
-export function nextLevelHint(id: WeaponId, level: number, pProgress: number): string | null {
+export function nextLevelHint(
+  id: WeaponId,
+  level: number,
+  pProgress: number,
+  maxLevel: WeaponLevel = MAX_WEAPON_LEVEL,
+): string | null {
   const lv = clampLevel(level);
-  if (lv >= MAX_WEAPON_LEVEL) return null;
-  return `NEXT: ${weaponPatternLabel(id, lv + 1)} · ${pIconsRemaining(lv, pProgress)} P`;
+  if (lv >= maxLevel) return null;
+  return `NEXT: ${weaponPatternLabel(id, lv + 1)} · ${pIconsRemaining(lv, pProgress, maxLevel)} P`;
 }
 
 /** Active sub-step overdrive bonus in bps (+5% per intermediate P pip). */
-export function overdriveBps(level: number, pProgress: number): number {
-  if (clampLevel(level) >= MAX_WEAPON_LEVEL) return 0;
+export function overdriveBps(level: number, pProgress: number, maxLevel: WeaponLevel = MAX_WEAPON_LEVEL): number {
+  if (clampLevel(level) >= maxLevel) return 0;
   return Math.max(0, Math.floor(pProgress)) * P_SUBSTEP_DMG_BONUS_BPS;
 }
 

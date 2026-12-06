@@ -1,5 +1,5 @@
 // Shared HudSnapshot fixture for UI unit tests (and local visual harnesses).
-import { createEmptyPilotHud, type HudSnapshot } from '@app/hudStore';
+import { DEFAULT_SORTIE_SELECTION, createEmptyPilotHud, type HudSnapshot } from '@app/hudStore';
 import { createDefaultSquadronSave } from '@platform/storage';
 
 export function makeHudSnapshot(patch: Partial<HudSnapshot> = {}): HudSnapshot {
@@ -34,6 +34,8 @@ export function makeHudSnapshot(patch: Partial<HudSnapshot> = {}): HudSnapshot {
       coreMaxHpSub: 0,
       aliveHardpoints: 0,
       totalHardpoints: 4,
+      parts: [],
+      cores: [],
       armorActive: true,
       phaseIndex: 0,
       elapsedTicks: 0,
@@ -43,6 +45,8 @@ export function makeHudSnapshot(patch: Partial<HudSnapshot> = {}): HudSnapshot {
     retrofitOffer: {
       active: false,
       pickIndex: 0,
+      pendingDrafts: 0,
+      draftTotal: 0,
       options: [[], []],
       confirmed: [false, false],
       rerollsRemaining: [0, 0],
@@ -50,6 +54,7 @@ export function makeHudSnapshot(patch: Partial<HudSnapshot> = {}): HudSnapshot {
     },
     debrief: null,
     save,
+    sortieSelection: DEFAULT_SORTIE_SELECTION,
     hasResumableCheckpoint: false,
     checkpointSectorId: null,
     tabLockConflict: false,

@@ -7,7 +7,7 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/?unlockSecondary=1');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
 
     // Launch Solo Sector 1 from a fresh save.
@@ -159,7 +159,7 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
-    await page.goto('/');
+    await page.goto('/?unlockSecondary=1');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
 
     // Toggle 2P Co-op with no gamepad connected -> amber warning visible AND launch blocked on Title + Hangar!

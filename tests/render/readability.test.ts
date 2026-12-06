@@ -6,6 +6,7 @@
  * rasterizes the exact group-composited `L4_PlayerFire` footprint every tick.
  */
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
 import type { AirframeId, EvolutionId, ResolvedPilotLoadout, WeaponId } from '@content/types';
 import { WEAPONS } from '@content/weapons';
 import { FX_SCALE, SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, SHARK_FIRE_MAX_EDGE_FX } from '@sim/constants';
@@ -101,6 +102,7 @@ function opaquePixels(s: RawBakedSprite): [number, number, number][] {
 }
 
 const LOADOUT: ResolvedPilotLoadout = {
+  ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
   airframeId: 'chassis_balanced',
   primaryWeaponId: 'wpn_flame',
   primaryEvolutionId: 'evol_flame_backdraft',

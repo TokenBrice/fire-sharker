@@ -84,9 +84,81 @@ export type BlueprintId =
   | 'bp_mod_avio_power_retention'
   | 'bp_evol_flame_napalm'
   | 'bp_evol_spread_buckshot'
-  | 'bp_evol_beam_arc';
+  | 'bp_evol_beam_arc'
+  | 'bp_chassis_interceptor'
+  | 'bp_chassis_gunship'
+  | 'bp_chassis_phantom';
 
-export type SectorId = 'sec_1_emerald_foothills' | 'sec_2_test_fixture';
+export type SectorId = 'sec_1_emerald_foothills';
+
+/** Canonical 13-track OST catalog (re-exported by `src/audio/types.ts`). */
+export type TrackId =
+  | 'bgm_title'
+  | 'bgm_hangar'
+  | 'bgm_sector1'
+  | 'bgm_sector2'
+  | 'bgm_sector3'
+  | 'bgm_sector4'
+  | 'bgm_sector5'
+  | 'bgm_sector6'
+  | 'bgm_boss1'
+  | 'bgm_boss_act'
+  | 'bgm_boss_otakebi'
+  | 'bgm_victory'
+  | 'bgm_gameover';
+
+/** Sector-boss theme literal (kept as `'bgm_boss1'` for audio/replay compatibility). */
+export const BGM_BOSS_SECTOR = 'bgm_boss1' as const;
+
+/** UI audio cue literals (re-exported by `src/audio/types.ts` and `src/app/hudStore.ts`). */
+export type UiCueType =
+  | 'ui_nav'
+  | 'ui_confirm'
+  | 'ui_cancel'
+  | 'ui_error'
+  | 'ui_craft'
+  | 'ui_blueprint_unlock'
+  | 'ui_rank_up'
+  | 'ui_threat_select'
+  | 'ui_contract_complete';
+
+export type ContractId = string;
+export type LiveryId = string;
+export type SortieKind = 'campaign' | 'boss_practice' | 'drop_in';
+
+export interface RunRules {
+  readonly kind: SortieKind;
+  readonly startSectorIndex: number;
+  readonly startSegmentIndex: number;
+  readonly practicePhase: 1 | 2 | 3;
+  readonly maxSectorIndex: number;
+  readonly maxWeaponLevel: 1 | 2 | 3 | 4;
+  readonly rewardRateBps: number;
+  readonly rewardsEnabled: boolean;
+  readonly fragmentsEnabled: boolean;
+  readonly fullClearEligible: boolean;
+  readonly threatRank: number;
+  readonly sortieMultCapBps: number;
+  readonly grazeMomentumMaxBps: number;
+  readonly armedContractId: ContractId | null;
+}
+
+export const DEFAULT_RUN_RULES: RunRules = {
+  kind: 'campaign',
+  startSectorIndex: 0,
+  startSegmentIndex: 0,
+  practicePhase: 1,
+  maxSectorIndex: 0,
+  maxWeaponLevel: 4,
+  rewardRateBps: 10_000,
+  rewardsEnabled: true,
+  fragmentsEnabled: true,
+  fullClearEligible: true,
+  threatRank: 0,
+  sortieMultCapBps: 30_000,
+  grazeMomentumMaxBps: 15_000,
+  armedContractId: null,
+};
 
 export type TechTier = 1 | 2 | 3;
 
@@ -129,6 +201,10 @@ export interface ResolvedModuleSlot {
   readonly tier: ModuleTier;
 }
 
+export type ActiveAvionicsKind = 'none' | 'afterburner' | 'drone_focus';
+export type WingmanKind = 'none' | 'point_defense' | 'flank_turrets' | 'micro_missile';
+export type OrdnanceModuleKind = 'none' | 'salvage_emp' | 'napalm_barrage';
+
 export interface ResolvedPilotLoadout {
   readonly airframeId: AirframeId;
   readonly primaryWeaponId: WeaponId;
@@ -139,7 +215,12 @@ export interface ResolvedPilotLoadout {
   readonly wingman: ResolvedModuleSlot | null;
   readonly ordnance: ResolvedModuleSlot | null;
   readonly avionics: ResolvedModuleSlot | null;
+  /** Legacy alias mirroring `primaryMasteryBps` until W2A replaces reads. */
   readonly weaponMasteryBps: number;
+  readonly primaryMasteryBps: number;
+  readonly secondaryMasteryBps: number;
+  readonly primaryMasteryFlags: number;
+  readonly secondaryMasteryFlags: number;
   readonly verticalDpsBonusBps: number;
   readonly capacitorRateBonusBps: number;
   readonly maxShieldCharges: number;
@@ -149,9 +230,22 @@ export interface ResolvedPilotLoadout {
   readonly focusSpeedFx: number;
   readonly swapRampTicks: number;
   readonly avionicsCooldownTicks: number;
+  readonly activeKind: ActiveAvionicsKind;
+  readonly dashTicks: number;
+  readonly dashSpeedFx: number;
+  readonly droneFocusDurationTicks: number;
   readonly bombBossDamageCapSub: number;
   readonly empBulletCap: number;
+  readonly empSalvagePerBullet: number;
+  readonly empOrdnanceSalvage: number;
+  readonly powerRetentionTier: 0 | 1 | 2 | 3;
   readonly shatterLockoutTicks: number;
+  readonly shatterClearsOrdnance: boolean;
+  readonly shatterRamBoost: boolean;
+  readonly wingmanKind: WingmanKind;
+  readonly ordnanceKind: OrdnanceModuleKind;
+  readonly medalTractorRadiusFx: number;
+  readonly medalTractorPullMask: number;
   readonly flags: number;
 }
 
@@ -242,13 +336,19 @@ export interface EvolutionDef {
 
 export type ModuleEffectDef =
   | { readonly kind: 'graze_siphon'; readonly gaugeUnits: number }
-  | { readonly kind: 'reinforced_cell'; readonly extraCharges: number; readonly hpBps: number }
+  | {
+      readonly kind: 'reinforced_cell';
+      readonly extraCharges: number;
+      readonly shatterLockoutTicks: number;
+      readonly clearsOrdnance: boolean;
+      readonly ramBoost: boolean;
+    }
   | { readonly kind: 'point_defense'; readonly cooldownTicks: number; readonly rangeFx: number }
   | {
       readonly kind: 'salvage_emp';
-      readonly radiusFx: number;
       readonly bulletCap: number;
-      readonly cooldownTicks: number;
+      readonly salvagePerBullet: number;
+      readonly ordnanceSalvage: number;
     }
   | { readonly kind: 'afterburner'; readonly dashTicks: number; readonly speedFx: number; readonly cooldownTicks: number }
   | { readonly kind: 'power_retention'; readonly retentionBps: number };
@@ -262,6 +362,7 @@ export type ModuleDrawbackDef =
 
 export interface ModuleTierDef {
   readonly tier: ModuleTier;
+  readonly techTier: TechTier;
   readonly salvageCost: number;
   readonly blueprintId: BlueprintId | null;
   readonly effect: ModuleEffectDef;
@@ -277,7 +378,8 @@ export interface ModuleDef {
 
 export type BlueprintTarget =
   | { readonly kind: 'module'; readonly moduleId: ModuleId; readonly tier: ModuleTier }
-  | { readonly kind: 'evolution'; readonly evolutionId: EvolutionId };
+  | { readonly kind: 'evolution'; readonly evolutionId: EvolutionId }
+  | { readonly kind: 'airframe'; readonly airframeId: AirframeId };
 
 export interface BlueprintDef {
   readonly id: BlueprintId;
@@ -430,6 +532,10 @@ export type SegmentDef = FixedSetPieceSegmentDef | ElasticTransitSegmentDef | Bo
 export interface SectorDef {
   readonly id: SectorId;
   readonly index: number;
+  readonly actIndex: 1 | 2 | 3;
+  readonly actSalvageBps: number;
+  readonly trackId: TrackId;
+  readonly bossTrackId: TrackId;
   readonly techTier: TechTier;
   readonly bossId: BossId | null;
   readonly clearNoHitBonusSalvage: number;
@@ -441,11 +547,45 @@ export interface SectorDef {
 /* Bosses                                                              */
 /* ------------------------------------------------------------------ */
 
-export type BossPartRole = 'core' | 'turret';
+export type BossPartRole = 'core' | 'turret' | 'hardpoint';
+
+export type BossPhaseTrigger = 'core_hp' | 'parts_destroyed';
+
+export type BossMotionDef =
+  | {
+      readonly kind: 'patrol_sine';
+      readonly amplitudeFx: number;
+      readonly periodTicks: number;
+      readonly verticalAmpFx?: number;
+    }
+  | {
+      readonly kind: 'rail_traverse';
+      readonly trackXsFx: readonly number[];
+      readonly speedFx: number;
+      readonly dwellTicks: number;
+    }
+  | {
+      readonly kind: 'twin_orbit';
+      readonly amplitudeFx: number;
+      readonly periodTicks: number;
+      readonly separationFx: number;
+    }
+  | {
+      readonly kind: 'waypoints';
+      readonly points: readonly { readonly xFx: number; readonly yFx: number; readonly dwellTicks: number }[];
+      readonly speedFx: number;
+    };
+
+export interface BossHullContactBox {
+  readonly halfW: number;
+  readonly halfH: number;
+}
 
 export interface BossPartDef {
   readonly id: BossPartId;
   readonly role: BossPartRole;
+  readonly armorGroup: number;
+  readonly activeFromPhase?: number;
   readonly maxHpSub: number;
   readonly armorBps: number;
   readonly hitboxRadiusFx: number;
@@ -480,17 +620,22 @@ export interface PointBlankHazardDef {
 
 export interface BossDef {
   readonly id: BossId;
+  readonly layer: AltitudeLayer;
   readonly maxHpSub: number;
   readonly coopHpScaleBps: 18000;
   readonly coreArmorMultBps: 2500;
-  readonly timeoutTicks: 5400;
+  readonly timeoutTicks: number;
   readonly bombDamageCapSub: 60000;
+  readonly extendOnDefeat: boolean;
+  readonly motion: BossMotionDef;
+  readonly phaseTrigger: BossPhaseTrigger;
+  readonly hullContactBox?: BossHullContactBox;
   readonly entrySpeedFx: number;
   readonly hoverYFx: number;
   readonly contactDamageSub: number;
   readonly parts: readonly BossPartDef[];
   readonly phases: readonly BossPhaseDef[];
-  readonly pointBlankHazard: PointBlankHazardDef;
+  readonly pointBlankHazard: PointBlankHazardDef | null;
   readonly salvageReward: number;
   readonly timeoutSalvageReward: number;
   readonly firstClearBlueprintId: BlueprintId;

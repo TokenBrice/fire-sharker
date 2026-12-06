@@ -1,32 +1,30 @@
-// Fire Sharker v0.2 — Hangar EVOLUTIONS tab: field-ready weapon evolution branches as spacious `auto-fit`
-// Arsenal cards (state ribbon · cost · inline craft-only / equip buttons), with every non-playable branch
-// collapsed into one `CLASSIFIED · HIGHER TECH LEVELS` disclosure. The Inspector holds `CRAFT & EQUIP`.
+// Fire Sharker v1.0 — Hangar EVOLUTIONS tab: all weapon evolution branches as spacious `auto-fit`
+// Arsenal cards (state ribbon · cost · inline craft-only / equip buttons), gated by Tech Tier and
+// Blueprints. The Inspector holds `CRAFT & EQUIP`.
 import type { EvolutionId } from '@content/types';
 import { EVOLUTIONS } from '@content/weapons';
-import { V01B_PLAYABLE_EVOLUTIONS } from '@content/modules';
 import { STRINGS_EN } from '@content/strings.en';
 import { Icon, NavButton, cx } from '../kit';
 import { WEAPON_HUE } from '../format';
 import { CostTag } from '../viz/CostTag';
 import { ShotPatternPreview } from '../viz/ShotPatternPreview';
 import { craftRibbon, equipEvolutionPatch, evolutionCraftState, isEvolutionEquipped, salvageShort } from './hangarModel';
-import { ClassifiedDisclosure, StateRibbon, craftWithCue, createAllocator, useReportCount, type HangarPanelProps } from './panelNav';
+import { StateRibbon, craftWithCue, createAllocator, useReportCount, type HangarPanelProps } from './panelNav';
 
 const ALL_EVOLUTIONS = Object.keys(EVOLUTIONS) as EvolutionId[];
 /** Headline branches get top billing. */
 const FEATURED: readonly EvolutionId[] = ['evol_flame_backdraft', 'evol_spread_flak'];
 
-const sortEvos = (ids: readonly EvolutionId[]): EvolutionId[] =>
-  [...ids].sort((a, b) => {
-    const fa = FEATURED.indexOf(a);
-    const fb = FEATURED.indexOf(b);
-    return (fa < 0 ? 99 : fa) - (fb < 0 ? 99 : fb);
-  });
+const ORDERED_EVOLUTIONS: readonly EvolutionId[] = [...ALL_EVOLUTIONS].sort((a, b) => {
+  const ta = EVOLUTIONS[a].techTier;
+  const tb = EVOLUTIONS[b].techTier;
+  if (ta !== tb) return ta - tb;
+  const fa = FEATURED.indexOf(a);
+  const fb = FEATURED.indexOf(b);
+  return (fa < 0 ? 99 : fa) - (fb < 0 ? 99 : fb);
+});
 
-const PLAYABLE = sortEvos(ALL_EVOLUTIONS.filter((id) => V01B_PLAYABLE_EVOLUTIONS.has(id)));
-const CLASSIFIED = ALL_EVOLUTIONS.filter((id) => !V01B_PLAYABLE_EVOLUTIONS.has(id));
-
-export function EvolutionPanel({ save, pilot, loadout, actions, nav, classifiedOpen, onToggleClassified, inspecting }: HangarPanelProps) {
+export function EvolutionPanel({ save, pilot, loadout, actions, nav, inspecting }: HangarPanelProps) {
   const alloc = createAllocator(nav);
   const tag = pilot === 0 ? '1P' : '2P';
 
@@ -97,52 +95,14 @@ export function EvolutionPanel({ save, pilot, loadout, actions, nav, classifiedO
     );
   };
 
-  const classifiedNav = CLASSIFIED.length > 0 ? alloc.next() : null;
-  const classifiedCards = classifiedOpen
-    ? CLASSIFIED.map((id) => {
-        const def = EVOLUTIONS[id];
-        return (
-          <article
-            key={id}
-            className={cx('fs-hangar-card is-classified', `hue-${WEAPON_HUE[def.baseWeaponId]}`)}
-            data-testid={`evolution-${id}`}
-            data-state="preview"
-            onPointerMove={() => nav.inspect({ kind: 'evolution', id })}
-          >
-            <header className="fs-hangar-card-head">
-              <span className="fs-hangar-card-kicker">
-                {STRINGS_EN.weapons[def.baseWeaponId].name.toUpperCase()} · TECH LV {def.techTier}
-              </span>
-              <StateRibbon ribbon={craftRibbon('preview', false, 0)} />
-            </header>
-            <h4 className="fs-hangar-card-title">{STRINGS_EN.evolutions[id].name.toUpperCase()}</h4>
-            <p className="fs-hangar-card-desc">{STRINGS_EN.evolutions[id].desc}</p>
-            <footer className="fs-hangar-card-foot">
-              <span className="fs-hangar-card-note">
-                {def.blueprintId !== null ? `NEEDS ${STRINGS_EN.blueprints[def.blueprintId].name.toUpperCase()}` : `TECH LEVEL ${def.techTier}`}
-              </span>
-              <NavButton nav={alloc.next({ kind: 'evolution', id })} disabled className="fs-hangar-btn" testId={`preview-${id}`} onActivate={() => undefined}>
-                <Icon name="lock" size={11} /> CLASSIFIED
-              </NavButton>
-            </footer>
-          </article>
-        );
-      })
-    : null;
-
   const view = (
     <div className="fs-hangar-pane" data-testid="panel-evolutions">
       <section className="fs-hangar-block">
         <h3 className="fs-hangar-blockhead">
           WEAPON EVOLUTIONS <span className="fs-hangar-blockhint">ONE ACTIVE BRANCH PER WEAPON · CRAFT WITH SALVAGE</span>
         </h3>
-        <div className="fs-hangar-grid is-evo">{PLAYABLE.map(card)}</div>
+        <div className="fs-hangar-grid is-evo">{ORDERED_EVOLUTIONS.map(card)}</div>
       </section>
-      {classifiedNav !== null && (
-        <ClassifiedDisclosure tab="evolutions" nav={classifiedNav} open={classifiedOpen} count={CLASSIFIED.length} onToggle={onToggleClassified}>
-          <div className="fs-hangar-grid">{classifiedCards}</div>
-        </ClassifiedDisclosure>
-      )}
     </div>
   );
   useReportCount(nav, alloc.count());

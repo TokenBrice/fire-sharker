@@ -23,6 +23,7 @@
  *  - `hitbox_p1` & `hitbox_p2`: exact `8×8 = 64` pure-white `#ffffff` center pixels.
  */
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
 import type { EvolutionId, ResolvedPilotLoadout, WeaponId } from '@content/types';
 import { WEAPONS } from '@content/weapons';
 import { FX_SCALE } from '@sim/constants';
@@ -129,6 +130,7 @@ function findViolations(
 // ─────────────────────────────────────────────────────────────────────────────
 
 const LOADOUT: ResolvedPilotLoadout = {
+  ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
   airframeId: 'chassis_balanced',
   primaryWeaponId: 'wpn_flame',
   primaryEvolutionId: 'evol_flame_backdraft',

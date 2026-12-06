@@ -1286,14 +1286,18 @@ export class TerrainRibbon {
     const charredCanopyIds = opts.charredCanopyIds ?? EMPTY_ID_SET;
     const destroyedBridgeIds = opts.destroyedBridgeIds ?? EMPTY_ID_SET;
 
-    // ── 1. L0a_DeepGorge & L0b_Water (0.78× zero-drift parallax, shake-safe [-24, 744) wrap) ──
-    const parallaxPx2x = scrollPx * RENDER_SCALE * this.theme.deepParallaxRatio;
-    const py = ((Math.round(parallaxPx2x) % WATER_BUF_H) + WATER_BUF_H) % WATER_BUF_H;
-    const baseY = py >= WATER_BUF_H - SHAKE_PAD_ROWS_2X ? py - WATER_BUF_H : py;
-    this.gorgeSpriteA.position.set(0, baseY - WATER_BUF_H);
-    this.gorgeSpriteB.position.set(0, baseY);
-    this.waterSpriteA.position.set(0, baseY - WATER_BUF_H);
-    this.waterSpriteB.position.set(0, baseY);
+    // ── 1. L0a_DeepGorge & L0b_Water (split zero-drift parallax, shake-safe [-24, 744) wrap) ──
+    const deepPx2x = scrollPx * RENDER_SCALE * this.theme.deepBackdropParallaxRatio;
+    const deepPy = ((Math.round(deepPx2x) % WATER_BUF_H) + WATER_BUF_H) % WATER_BUF_H;
+    const deepBaseY = deepPy >= WATER_BUF_H - SHAKE_PAD_ROWS_2X ? deepPy - WATER_BUF_H : deepPy;
+    this.gorgeSpriteA.position.set(0, deepBaseY - WATER_BUF_H);
+    this.gorgeSpriteB.position.set(0, deepBaseY);
+
+    const waterPx2x = scrollPx * RENDER_SCALE * this.theme.waterParallaxRatio;
+    const waterPy = ((Math.round(waterPx2x) % WATER_BUF_H) + WATER_BUF_H) % WATER_BUF_H;
+    const waterBaseY = waterPy >= WATER_BUF_H - SHAKE_PAD_ROWS_2X ? waterPy - WATER_BUF_H : waterPy;
+    this.waterSpriteA.position.set(0, waterBaseY - WATER_BUF_H);
+    this.waterSpriteB.position.set(0, waterBaseY);
 
     // ── 2. L0c_Terrace (1.00× incremental toroidal strip) ────────────────────
     const scroll2x = Math.round(scrollPx * RENDER_SCALE);

@@ -49,12 +49,15 @@ import type {
   TerrainSurfaceSampler,
 } from '@render/terrain/types';
 import { RUNTIME_COLORS, VfxSystem } from '@render/vfx';
+import type { SectorId } from '@content/types';
+import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Test Fixtures & Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
 const LOADOUT: ResolvedPilotLoadout = {
+  ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
   airframeId: 'chassis_balanced',
   primaryWeaponId: 'wpn_spread',
   primaryEvolutionId: null,
@@ -82,13 +85,13 @@ const LOADOUT: ResolvedPilotLoadout = {
 
 function makeWorld(
   seed = 0x51a7,
-  sectorId: 'sec_1_emerald_foothills' | 'sec_2_test_fixture' = 'sec_1_emerald_foothills',
+  sectorId: SectorId | string = 'sec_1_emerald_foothills',
 ): WorldState {
   return createWorldState({
     contentHash: 0,
     runSeed: seed,
     mode: 'coop',
-    sectorId,
+    sectorId: sectorId as SectorId,
     sectorIndex: sectorId === 'sec_1_emerald_foothills' ? 0 : 1,
     loadouts: [LOADOUT, LOADOUT],
     startWeaponLevel: 2,
@@ -564,8 +567,8 @@ describe('Exact settled-slot ground husk matching & water routing', () => {
       expect(w.foamColor).toBe(V03_LIVING.geyserFoam);
     }
 
-    // Sector 2 (`ocean_fleet`): waterKillGeysers === false -> still no crater/husk, and no geyser
-    const w2 = makeWorld(14, 'sec_2_test_fixture');
+    // Sector 2 (`ocean_fleet`): waterKillGeysers === true -> spawns geyser + ripple, still no crater/husk
+    const w2 = makeWorld(14, 'sec_2_azure_armada');
     const vfx2 = new VfxSystem(w2.runSeed, {}, waterSampler);
     const ev2 = pushEvent(w2.events, 'enemy_destroyed', w2.tick, 0)!;
     ev2.xFx = 30 * FX_SCALE;
@@ -576,7 +579,21 @@ describe('Exact settled-slot ground husk matching & water routing', () => {
 
     expect(vfx2.decals.filter((d) => d.active)).toHaveLength(0);
     expect(vfx2.living.activeHuskCount()).toBe(0);
-    expect(vfx2.waterFx.filter((w) => w.active)).toHaveLength(0);
+    expect(vfx2.waterFx.filter((w) => w.active).some((w) => w.kind === 'geyser')).toBe(true);
+
+    // Sector 3 (`iron_rail`): waterKillGeysers === false -> still no crater/husk, and no water geyser
+    const w3 = makeWorld(15, 'sec_3_foundry_rail');
+    const vfx3 = new VfxSystem(w3.runSeed, {}, waterSampler);
+    const ev3 = pushEvent(w3.events, 'enemy_destroyed', w3.tick, 0)!;
+    ev3.xFx = 30 * FX_SCALE;
+    ev3.yFx = 160 * FX_SCALE;
+    ev3.kind = 'ground';
+    ev3.size = 'large';
+    vfx3.ingestEvents(w3.events, w3);
+
+    expect(vfx3.decals.filter((d) => d.active)).toHaveLength(0);
+    expect(vfx3.living.activeHuskCount()).toBe(0);
+    expect(vfx3.waterFx.filter((w) => w.active)).toHaveLength(0);
   });
 });
 

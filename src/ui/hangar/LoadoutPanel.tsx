@@ -2,7 +2,6 @@
 // hardpoints + their Evolution branches, and the 4 module slots (each opens its MODULES section — no more
 // blind cycling). Every stop feeds the live Inspector through its `HangarSubject`.
 import type { AirframeId, EvolutionId, ModuleSlot, WeaponId } from '@content/types';
-import { SLICE_UNLOCK_SECONDARY } from '@content/modules';
 import { STRINGS_EN } from '@content/strings.en';
 import { Badge, Icon, NavButton, cx } from '../kit';
 import { MODULE_SLOT_LABEL, MODULE_SLOT_ORDER, MODULE_TIER_SHORT, WEAPON_HUE, WEAPON_ORDER, WEAPON_SHORT, formatCount } from '../format';
@@ -33,7 +32,7 @@ export interface LoadoutPanelProps extends HangarPanelProps {
 export function LoadoutPanel({ save, pilot, loadout, actions, nav, browseSlot, onUnlockAirframe }: LoadoutPanelProps) {
   const alloc = createAllocator(nav);
   const tag = pilot === 0 ? '1P' : '2P';
-  const secondaryUnlocked = save.secondaryHardpointUnlocked || SLICE_UNLOCK_SECONDARY;
+  const secondaryUnlocked = save.secondaryHardpointUnlocked;
   const patch = (p: Parameters<typeof actions.updatePilotLoadout>[1]): void => {
     if (Object.keys(p).length === 0) return;
     actions.playUiCue('ui_confirm');

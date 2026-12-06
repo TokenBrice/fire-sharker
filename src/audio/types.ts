@@ -8,6 +8,9 @@
  * assignable to it.
  */
 
+import type { TrackId, UiCueType } from '@content/types';
+export { BGM_BOSS_SECTOR, type TrackId, type UiCueType } from '@content/types';
+
 // ---------------------------------------------------------------------------
 // Sim → Audio events
 // ---------------------------------------------------------------------------
@@ -42,10 +45,11 @@ export type AudioSimEventType =
   | 'extend_awarded'
   | 'retrofit_offer_opened'
   | 'retrofit_selected'
-  | 'sector_cleared';
-
-/** UI cues raised by menus / hangar (not sim events, same routing path). */
-export type UiCueType = 'ui_nav' | 'ui_confirm' | 'ui_cancel' | 'ui_error';
+  | 'sector_cleared'
+  | 'evolution_proc'
+  | 'wingman_fired'
+  | 'boss_phase_shift'
+  | 'boss_attack_cue';
 
 export type AudioEventType = AudioSimEventType | UiCueType;
 
@@ -243,8 +247,6 @@ export interface SfxDef {
 // ---------------------------------------------------------------------------
 // Music
 // ---------------------------------------------------------------------------
-
-export type TrackId = 'bgm_sector1' | 'bgm_boss1' | 'bgm_hangar';
 
 export interface DrumHit {
   readonly patch: string;

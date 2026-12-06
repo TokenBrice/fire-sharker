@@ -403,7 +403,7 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
   const airframe = AIRFRAMES[activeAirframeId];
   const swapMax = Math.max(airframe.swapRampTicks, p.swapRampTicksRemaining, 1);
   const evolution = p.activeEvolutionId !== null ? STRINGS_EN.evolutions[p.activeEvolutionId].name.toUpperCase() : null;
-  const isMax = p.weaponLevel === 4;
+  const isMax = p.weaponLevel >= p.maxWeaponLevel;
   const lockout = p.capacitorLockoutTicks > 0;
   const capTone = lockout ? 'crimson' : p.capacitorPercent >= 100 ? 'cyan' : 'emerald';
   const benched = p.status === 'SittingOut' || p.status === 'Eliminated' || !p.active;
@@ -414,9 +414,9 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
   const swapModality = pilotSwapModality(p.pilot, s.mode, s.coopInputStatus, modality);
   const swapPadFamily = pilotSwapPadFamily(p.pilot, s.mode, s.coopInputStatus, padFamily);
   const swapGlyphs = promptGlyphs('alt2', swapModality, swapPadFamily, swapPromptKeys(s.save.settings.keyBindings));
-  const pNeed = pIconsRequiredForNextTier(p.weaponLevel);
-  const overdrive = overdriveBps(p.weaponLevel, p.pProgress);
-  const hint = nextLevelHint(p.activeWeaponId, p.weaponLevel, p.pProgress);
+  const pNeed = pIconsRequiredForNextTier(p.weaponLevel, p.maxWeaponLevel);
+  const overdrive = overdriveBps(p.weaponLevel, p.pProgress, p.maxWeaponLevel);
+  const hint = nextLevelHint(p.activeWeaponId, p.weaponLevel, p.pProgress, p.maxWeaponLevel);
 
   return (
     <section
@@ -617,8 +617,9 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
     );
   }
   const hpPct = ratioPercent(boss.coreHpSub, boss.coreMaxHpSub);
+  const nonCoreParts = boss.parts.filter((part) => part.role !== 'core');
   const total = Math.max(boss.totalHardpoints, HARDPOINT_LABELS.length);
-  const alive = boss.hardpointsAlive ?? pipStates(boss.aliveHardpoints, total);
+  const fallbackAlive = boss.hardpointsAlive ?? pipStates(boss.aliveHardpoints, total);
   const remaining = Math.max(0, boss.timeoutTicks - boss.elapsedTicks);
   const urgent = remaining <= 15 * 60;
   return (
@@ -631,21 +632,46 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
       <div className="fs-boss-row">
         <span className="fs-boss-name">{STRINGS_EN.bosses[boss.bossId].name.toUpperCase()}</span>
         <span className="fs-boss-phase">PH {boss.phaseIndex + 1}</span>
-        <Gauge percent={hpPct} tone="crimson" segments={30} label="Boss core HP" className="fs-boss-hp" testId="boss-core-hp" />
+        {boss.cores.length > 1 ? (
+          boss.cores.map((core, idx) => (
+            <Gauge
+              key={core.id}
+              percent={core.hpPct}
+              tone="crimson"
+              segments={15}
+              label={`Boss core ${idx + 1} HP`}
+              className="fs-boss-hp"
+              testId={idx === 0 ? 'boss-core-hp' : `boss-core-hp-${idx}`}
+            />
+          ))
+        ) : (
+          <Gauge percent={hpPct} tone="crimson" segments={30} label="Boss core HP" className="fs-boss-hp" testId="boss-core-hp" />
+        )}
         <span className={cx('fs-boss-timer', urgent && 'is-urgent')} data-testid="boss-timer">
           {formatCountdown(remaining)}
         </span>
       </div>
       <div className="fs-boss-row">
         <span className="fs-hardpoints" role="list" aria-label="Hardpoints" data-testid="boss-hardpoints" data-alive={boss.aliveHardpoints}>
-          {HARDPOINT_LABELS.map((label, i) => {
-            const up = alive[i] === true;
-            return (
-              <span key={label} role="listitem" className={cx('fs-hardpoint', up ? 'is-up' : 'is-down')} aria-label={`${label} ${up ? 'online' : 'destroyed'}`}>
-                {label}
-              </span>
-            );
-          })}
+          {nonCoreParts.length > 0
+            ? nonCoreParts.map((part) => (
+                <span
+                  key={part.id}
+                  role="listitem"
+                  className={cx('fs-hardpoint', part.state === 'alive' ? 'is-up' : part.state === 'dormant' ? 'is-dormant' : 'is-down')}
+                  aria-label={`${part.label} ${part.state === 'alive' ? 'online' : part.state === 'dormant' ? 'dormant' : 'destroyed'}`}
+                >
+                  {part.label}
+                </span>
+              ))
+            : HARDPOINT_LABELS.map((label, i) => {
+                const up = fallbackAlive[i] === true;
+                return (
+                  <span key={label} role="listitem" className={cx('fs-hardpoint', up ? 'is-up' : 'is-down')} aria-label={`${label} ${up ? 'online' : 'destroyed'}`}>
+                    {label}
+                  </span>
+                );
+              })}
         </span>
         {boss.armorActive ? (
           <Badge tone="amber" testId="boss-armor">

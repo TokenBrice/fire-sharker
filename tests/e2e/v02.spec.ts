@@ -281,7 +281,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
 
-    // Clear Sector 1 with Full Boss Dismantle so Salvage >= 460, Blueprints & Valkyrie/Phantom auto-unlocks populate.
+    // Clear Sector 1 with Full Boss Dismantle so Salvage >= 380 & S1 Blueprint populate (v1.0: airframes need Act boss blueprints).
     await page.getByTestId('weapon-wpn_spread').click();
     await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
     await page.evaluate(async () => {
@@ -289,7 +289,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     });
     await expect(page.getByTestId('debrief-outcome')).toHaveAttribute('data-outcome', 'victory', { timeout: 10_000 });
 
-    // Reload from IndexedDB and verify populated rewards + airframe auto-unlocks.
+    // Reload from IndexedDB and verify populated rewards persist cleanly.
     await page.reload();
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
     const restored = await page.evaluate(() => {
@@ -302,8 +302,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     });
     expect(restored.salvage).toBeGreaterThanOrEqual(380);
     expect(restored.blueprints).toContain('bp_mod_shield_graze_siphon');
-    expect(restored.airframes).toContain('chassis_interceptor');
-    expect(restored.airframes).toContain('chassis_phantom');
+    expect(restored.airframes).toEqual(['chassis_balanced']);
 
     // Enter Squadron Hangar.
     await page.getByTestId('open-hangar').click();

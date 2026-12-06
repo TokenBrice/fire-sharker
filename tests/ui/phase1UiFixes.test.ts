@@ -85,6 +85,8 @@ function retrofitSnapshot(pickIndex: number): HudSnapshot {
     retrofitOffer: {
       active: true,
       pickIndex,
+      pendingDrafts: 0,
+      draftTotal: 1,
       options: [RETROFIT_IDS.slice(0, 3), []],
       confirmed: [false, false],
       rerollsRemaining: [1, 0],

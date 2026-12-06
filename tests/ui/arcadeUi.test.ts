@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { GameActions, PilotHudSnapshot } from '@app/hudStore';
 import type { AirframeId } from '@content/types';
-import type { PilotLoadout, SquadronSaveV1 } from '@content/saveTypes';
+import type { PilotLoadout, SquadronSaveV2 } from '@content/saveTypes';
 import {
   bossOutcomeLabel,
   describeDrawback,
@@ -64,7 +64,7 @@ import {
 } from '@ui/hud/CombatFrame';
 import { makeHudSnapshot } from './hudFixture';
 
-const withSave = (patch: Partial<SquadronSaveV1>): SquadronSaveV1 => ({ ...makeHudSnapshot().save, ...patch });
+const withSave = (patch: Partial<SquadronSaveV2>): SquadronSaveV2 => ({ ...makeHudSnapshot().save, ...patch });
 
 describe('format', () => {
   it('formats arcade readouts', () => {
@@ -269,14 +269,15 @@ describe('hangar model', () => {
   const base = makeHudSnapshot().save;
   const loadout: PilotLoadout = { ...base.p1Loadout, primaryWeaponId: 'wpn_flame', secondaryWeaponId: 'wpn_spread', secondaryEvolutionId: 'evol_spread_flak' };
 
-  it('gates evolution crafting by playable set, blueprint and salvage', () => {
+  it('gates evolution crafting by tech tier, blueprint and salvage', () => {
     expect(evolutionCraftState(base, 'evol_flame_backdraft')).toBe('insufficient_salvage');
     expect(evolutionCraftState(withSave({ salvage: 500 }), 'evol_flame_backdraft')).toBe('craftable');
     expect(evolutionCraftState(withSave({ salvage: 500, unlockedEvolutions: ['evol_flame_backdraft'] }), 'evol_flame_backdraft')).toBe('owned');
-    expect(evolutionCraftState(withSave({ salvage: 500 }), 'evol_flame_napalm')).toBe('preview');
+    expect(evolutionCraftState(withSave({ salvage: 500, techTier: 1 }), 'evol_flame_napalm')).toBe('tier_locked');
+    expect(evolutionCraftState(withSave({ salvage: 500, techTier: 2, unlockedBlueprints: ['bp_evol_flame_napalm'] }), 'evol_flame_napalm')).toBe('craftable');
   });
 
-  it('gates module tiers by blueprint and previous tier', () => {
+  it('gates module tiers by tech tier, blueprint and previous tier', () => {
     const rich = withSave({ salvage: 1_000 });
     expect(moduleTierCraftState(rich, 'mod_shield_graze_siphon', 'standard')).toBe('needs_blueprint');
     const bp = withSave({ salvage: 1_000, unlockedBlueprints: ['bp_mod_shield_graze_siphon'] });
@@ -285,7 +286,9 @@ describe('hangar model', () => {
     const owned = withSave({ ...bp, unlockedModules: { mod_shield_graze_siphon: ['standard'] } });
     expect(moduleTierCraftState(owned, 'mod_shield_graze_siphon', 'standard')).toBe('owned');
     expect(moduleTierCraftState(owned, 'mod_shield_graze_siphon', 'military')).toBe('craftable');
-    expect(moduleTierCraftState(owned, 'mod_ord_salvage_emp', 'standard')).toBe('preview');
+    expect(moduleTierCraftState(owned, 'mod_shield_graze_siphon', 'prototype')).toBe('tier_locked');
+    expect(moduleTierCraftState(owned, 'mod_ord_salvage_emp', 'standard')).toBe('tier_locked');
+    expect(moduleTierCraftState({ ...owned, techTier: 2, unlockedBlueprints: ['bp_mod_ord_salvage_emp'] }, 'mod_ord_salvage_emp', 'standard')).toBe('craftable');
   });
 
   it('exposes the 3-fragment exchange', () => {
@@ -334,10 +337,36 @@ describe('co-op input warning', () => {
   });
 });
 
-describe('reinforced cell summary', () => {
-  it('omits neutral charge HP on the prototype tier', () => {
-    expect(describeModuleEffect({ kind: 'reinforced_cell', extraCharges: 1, hpBps: 10_000 })).toBe('+1 MAX CHARGE');
-    expect(describeModuleEffect({ kind: 'reinforced_cell', extraCharges: 0, hpBps: 12_500 })).toBe('+25% CHARGE HP');
+describe('reinforced cell & salvage emp summaries', () => {
+  it('describes behavioral reinforced_cell tiers without dead CHARGE HP text', () => {
+    const proto = describeModuleEffect({
+      kind: 'reinforced_cell',
+      extraCharges: 1,
+      shatterLockoutTicks: 180,
+      clearsOrdnance: true,
+      ramBoost: true,
+    });
+    expect(proto).toContain('+1 MAX CHARGE');
+    expect(proto).toContain('3.0s LOCKOUT');
+    expect(proto).not.toContain('CHARGE HP');
+
+    const std = describeModuleEffect({
+      kind: 'reinforced_cell',
+      extraCharges: 0,
+      shatterLockoutTicks: 144,
+      clearsOrdnance: true,
+      ramBoost: false,
+    });
+    expect(std).toBe('2.4s LOCKOUT · CLEARS ORDNANCE');
+    expect(std).not.toContain('CHARGE HP');
+
+    const emp = describeModuleEffect({
+      kind: 'salvage_emp',
+      bulletCap: 50,
+      salvagePerBullet: 2,
+      ordnanceSalvage: 3,
+    });
+    expect(emp).toBe('CONVERT 50 BULLETS · 2 SALVAGE/EA · +3 ORDNANCE');
   });
 });
 

@@ -8,7 +8,7 @@
  */
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import type { PilotLoadout, RetrofitCommand } from '@content/saveTypes';
-import type { SectorId, WeaponId } from '@content/types';
+import { DEFAULT_RUN_RULES, type SectorId, type WeaponId } from '@content/types';
 import {
   BOMB_BOSS_DAMAGE_CAP_SUB,
   BOSS_RESERVED_SLOTS,
@@ -25,7 +25,7 @@ import { absInt, clampInt, divTrunc, fxMul, fxSin, FX_INV_SQRT2, maxInt, minInt 
 import {
   encodeReplayJson,
   ReplayRecorder,
-  type ReplayFileV1,
+  type ReplayFileV2,
   type ReplayHeader,
   type ReplayRetrofitFn,
   type ReplayStepFn,
@@ -49,7 +49,7 @@ export const SECTOR1_ONLY_STEP_OPTS: StepOptions = { maxSectorIndex: 0 };
 
 export interface Sector1BotResult {
   readonly world: WorldState;
-  readonly replay: ReplayFileV1;
+  readonly replay: ReplayFileV2;
   /** Tick the sortie reached `Victory` (includes the 120t sector-clear grace). */
   readonly clearTicks: number;
   /** Tick Boss Colossus spawned, i.e. the stage time before the boss. */
@@ -109,7 +109,8 @@ export function createWorldFromReplayHeader(header: ReplayHeader): WorldState {
     loadouts: [header.loadouts[0], header.loadouts[1]],
     startWeaponLevel: header.startWeaponLevel,
     initialAutofire: [header.initialAutofire[0], header.initialAutofire[1]],
-    initialRerolls: [header.initialRerolls[0], header.initialRerolls[1]],
+    initialRerolls: header.initialRerolls,
+    rules: header.rules,
   });
 }
 
@@ -152,9 +153,12 @@ export class Sector1BotDriver {
       mode: 'solo',
       sectorStart: SECTOR1_ID,
       finalSectorIndex: 0,
+      startSegmentIndex: 0,
+      practicePhase: 1,
+      rules: DEFAULT_RUN_RULES,
       startWeaponLevel: 1,
       initialAutofire: [false, false],
-      initialRerolls: [0, 0],
+      initialRerolls: 0,
       loadouts: [this.world.players[0].loadout, null],
     });
   }

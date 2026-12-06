@@ -131,7 +131,7 @@ function RetrofitCard(p: {
 
 /** Current build: active weapon + level, evolution, secondary and retrofits already taken. */
 function BuildStrip({ p, label }: { readonly p: PilotHudSnapshot; readonly label?: string }) {
-  const isMax = p.weaponLevel === 4;
+  const isMax = p.weaponLevel >= p.maxWeaponLevel;
   return (
     <div className="fs-rf-build" data-testid={`retrofit-build-p${p.pilot + 1}`}>
       <span className="fs-readout-label">{label ?? 'CURRENT BUILD'}</span>
@@ -165,13 +165,16 @@ export function retrofitCrateNumber(pickIndex: number): number {
 }
 
 function PickerHeader({ offer }: { readonly offer: RetrofitOfferHudSnapshot }) {
+  const draftCurrent =
+    offer.draftTotal > 1 ? Math.max(1, Math.min(offer.draftTotal, offer.draftTotal - offer.pendingDrafts + 1)) : 0;
   return (
     <header className="fs-rf-head">
       <span className="fs-kicker fs-rf-kicker" data-testid="retrofit-crate">
         FIELD RETROFIT · CRATE {retrofitCrateNumber(offer.pickIndex)}
+        {offer.draftTotal > 1 ? ` · DRAFT ${draftCurrent}/${offer.draftTotal}` : ''}
       </span>
       <h2 className="fs-modal-title" id="rf-title">
-        DRAFT 1 OF 3
+        {offer.draftTotal > 1 ? `DRAFT ${draftCurrent} OF ${offer.draftTotal}` : 'DRAFT 1 OF 3'}
       </h2>
       <span className="fs-rf-legend" aria-hidden="true">
         <i className="cat-offense" /> OFFENSE <i className="cat-defense" /> DEFENSE <i className="cat-utility" /> UTILITY

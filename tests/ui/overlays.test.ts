@@ -132,6 +132,8 @@ function coopRetrofit(opts: {
     retrofitOffer: {
       active: true,
       pickIndex: 1,
+      pendingDrafts: 0,
+      draftTotal: 1,
       options: [opts.p1Options ?? RETROFIT_IDS.slice(0, 3), RETROFIT_IDS.slice(3, 6)],
       confirmed: [false, false],
       rerollsRemaining: [0, 0],
@@ -179,7 +181,7 @@ describe('held-button edge guard (useFocusNav / useDualCursorNav)', () => {
     const snap = makeHudSnapshot({
       screen: 'combat',
       phase: 'RetrofitOffer',
-      retrofitOffer: { active: true, pickIndex: 1, options: [RETROFIT_IDS.slice(0, 3), []], confirmed: [false, false], rerollsRemaining: [0, 0], chosen: [null, null] },
+      retrofitOffer: { active: true, pickIndex: 1, pendingDrafts: 0, draftTotal: 1, options: [RETROFIT_IDS.slice(0, 3), []], confirmed: [false, false], rerollsRemaining: [0, 0], chosen: [null, null] },
     });
     mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions }));
     await frames(4);
@@ -399,7 +401,7 @@ describe('Retrofit card draft', () => {
     const snap = makeHudSnapshot({
       screen: 'combat',
       phase: 'RetrofitOffer',
-      retrofitOffer: { active: true, pickIndex: 0, options: [withReq, []], confirmed: [false, false], rerollsRemaining: [0, 0], chosen: [null, null] },
+      retrofitOffer: { active: true, pickIndex: 0, pendingDrafts: 0, draftTotal: 1, options: [withReq, []], confirmed: [false, false], rerollsRemaining: [0, 0], chosen: [null, null] },
     });
     const c = mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions: mockActions() }));
     for (const id of withReq) {

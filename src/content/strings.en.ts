@@ -86,7 +86,7 @@ export const STRINGS_EN = {
     },
     mod_shield_reinforced_cell: {
       name: 'Reinforced Cell',
-      desc: 'Shield Core. +25% charge HP. Prototype: +1 max charge but -40% recharge rate.',
+      desc: 'Shield Core. Shorter shatter lockout & ordnance-clearing pulse. Prototype: +1 max charge (max 2) at -40% recharge.',
     },
     mod_wing_point_defense: {
       name: 'Point Defense',
@@ -94,7 +94,7 @@ export const STRINGS_EN = {
     },
     mod_ord_salvage_emp: {
       name: 'Salvage EMP',
-      desc: 'Ordnance. EMP clears up to 50 standard bullets. Prototype: boss bomb damage capped at 60%.',
+      desc: 'Ordnance. Smart Bomb converts up to 50 enemy bullets into Salvage (0 Capacitor). Prototype: 2 Salvage/bullet, 60% boss bomb cap.',
     },
     mod_avio_afterburner: {
       name: 'Afterburner',
@@ -122,6 +122,9 @@ export const STRINGS_EN = {
     bp_evol_flame_napalm: { name: 'Blueprint: Napalm', desc: 'Unlocks the Napalm evolution for Shark Fire.' },
     bp_evol_spread_buckshot: { name: 'Blueprint: Buckshot', desc: 'Unlocks the Buckshot evolution for the Chevron Fan.' },
     bp_evol_beam_arc: { name: 'Blueprint: Arc', desc: 'Unlocks the Arc evolution for the Emerald Prism Beam.' },
+    bp_chassis_interceptor: { name: 'Blueprint: Valkyrie', desc: 'Act I Boss blueprint. Unlocks the Valkyrie Interceptor airframe.' },
+    bp_chassis_gunship: { name: 'Blueprint: Ironclad', desc: 'Act II Boss blueprint. Unlocks the Ironclad Gunship airframe.' },
+    bp_chassis_phantom: { name: 'Blueprint: Phantom', desc: 'Act III Boss blueprint. Unlocks the Phantom Experimental airframe.' },
   } satisfies Record<BlueprintId, Entry>,
 
   retrofits: {
@@ -140,7 +143,6 @@ export const STRINGS_EN = {
 
   sectors: {
     sec_1_emerald_foothills: { name: 'Emerald Foothills', desc: 'Sector 1. Tech level 1. Boss: S-1 Colossus.' },
-    sec_2_test_fixture: { name: 'Test Fixture', desc: 'Internal test sector. Not part of the campaign.' },
   } satisfies Record<SectorId, Entry>,
 
   bosses: {

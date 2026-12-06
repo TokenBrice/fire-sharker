@@ -5,17 +5,21 @@
  * `events` is per-tick output and deliberately excluded from the schema/hash.
  */
 import type { BankedRunRewards, RunMode } from '@content/saveTypes';
-import type {
-  BossId,
-  BlueprintId,
-  ResolvedModuleSlot,
-  ResolvedPilotLoadout,
-  RetrofitId,
-  SectorId,
-  SegmentDef,
+import {
+  DEFAULT_RUN_RULES,
+  type BossId,
+  type BlueprintId,
+  type ContractId,
+  type ResolvedModuleSlot,
+  type ResolvedPilotLoadout,
+  type RetrofitId,
+  type RunRules,
+  type SectorId,
+  type SegmentDef,
+  type WeaponId,
 } from '@content/types';
 import { BASE_STARTING_LIVES, PLAYFIELD_W_FX, PLAYER_MAX_Y_FX, SCROLL_BASE_FX, SIM_SCHEMA_VERSION, TICK_NEVER } from '@sim/constants';
-import { divFloor, divTrunc, fxFromInt } from '@sim/math/fixed';
+import { divFloor, divTrunc, fxFromInt, maxInt } from '@sim/math/fixed';
 import { LOOT_RNG_SALT, SIM_RNG_SALT, createRng, type RngState } from '@sim/math/rng';
 import { createEventRing, type SimEventRing } from './events';
 import {
@@ -114,6 +118,7 @@ export interface PlayerState {
   dashVy: number;
   fireCooldownTicks: number;
   droneCooldownTicks: number;
+  droneFocusTicks: number;
   autofireEnabled: boolean;
   prevInputMask: number;
   powerRetentionUsedThisAct: boolean;
@@ -122,6 +127,12 @@ export interface PlayerState {
   beamGrazeCooldowns: BeamGrazeCooldown[];
   beacon: RescueBeaconState;
   stats: PlayerStats;
+}
+
+export interface BossMotionState {
+  waypointIndex: number;
+  dwellTicks: number;
+  phaseAng: number;
 }
 
 export interface BossRuntimeState {
@@ -138,6 +149,7 @@ export interface BossRuntimeState {
   totalHardpoints: number;
   destroyedHardpoints: number;
   coreUid: number;
+  coreUids: number[];
   coreHpSub: number;
   coreMaxHpSub: number;
   defeated: boolean;
@@ -149,6 +161,7 @@ export interface BossRuntimeState {
   hazardDwellTicks: number;
   hazardOriginX: number;
   hazardOriginY: number;
+  motionState: BossMotionState;
   attackTimers: number[];
   spawnCursor: number;
 }
@@ -184,6 +197,12 @@ export interface EconomyState {
   currentSectorSalvage: number;
   currentSectorXp: number;
   currentSectorFragmentProgress: number;
+  bossesCleared: BossId[];
+  fullDismantles: number;
+  noHitSectors: number;
+  trueClear: boolean;
+  completedContractIds: ContractId[];
+  weaponMasteryXp: Partial<Record<WeaponId, number>>;
 }
 
 /** `BankedRunRewards` with the counters and collections writable so the run can bank rewards in place. */
@@ -197,6 +216,9 @@ export interface MutableBankedRewards
     | 'newBlueprints'
     | 'clearedBossIds'
     | 'reachedBossIds'
+    | 'weaponMasteryXp'
+    | 'completedContractIds'
+    | 'trueClear'
   > {
   salvage: number;
   squadronXp: number;
@@ -205,11 +227,17 @@ export interface MutableBankedRewards
   newBlueprints: BlueprintId[];
   clearedBossIds: BossId[];
   reachedBossIds: BossId[];
+  weaponMasteryXp: Partial<Record<WeaponId, number>>;
+  completedContractIds: ContractId[];
+  trueClear: boolean;
 }
 
 export interface RetrofitOfferState {
   active: boolean;
   pickIndex: number;
+  pendingDrafts: number;
+  draftTotal: number;
+  sharedRerollsRemaining: number;
   options: [RetrofitId[], RetrofitId[]];
   confirmed: [boolean, boolean];
   rerollCounts: [number, number];
@@ -221,9 +249,12 @@ export interface WorldState {
   contentHash: number;
   runSeed: number;
   mode: RunMode;
+  rules: RunRules;
   tick: number;
   hitStopTicks: number;
   nextUid: number;
+  bulletAllocCursor: number;
+  bulletHighWater: number;
   phase: RunPhase;
   simRng: RngState;
   lootRng: RngState;
@@ -246,7 +277,8 @@ export interface WorldConfig {
   readonly loadouts: readonly [ResolvedPilotLoadout, ResolvedPilotLoadout | null];
   readonly startWeaponLevel: 1 | 2 | 3 | 4;
   readonly initialAutofire: readonly [boolean, boolean];
-  readonly initialRerolls: readonly [number, number];
+  readonly initialRerolls: number | readonly [number, number];
+  readonly rules?: Partial<RunRules>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -297,6 +329,22 @@ function rowFields(defaults: Readonly<Record<string, unknown>>): Readonly<Record
 }
 
 const RNG: SchemaNode = schemaObj<RngState>({ state: NUM });
+const RUN_RULES_SCHEMA: SchemaNode = schemaObj<RunRules>({
+  kind: STR,
+  startSectorIndex: NUM,
+  startSegmentIndex: NUM,
+  practicePhase: NUM,
+  maxSectorIndex: NUM,
+  maxWeaponLevel: NUM,
+  rewardRateBps: NUM,
+  rewardsEnabled: BOOL,
+  fragmentsEnabled: BOOL,
+  fullClearEligible: BOOL,
+  threatRank: NUM,
+  sortieMultCapBps: NUM,
+  grazeMomentumMaxBps: NUM,
+  armedContractId: STR,
+}, false, true);
 const MODULE_SLOT_FIELDS = { moduleId: STR, tier: STR } satisfies Record<keyof ResolvedModuleSlot, SchemaNode>;
 const MODULE_SLOT_NULLABLE: SchemaNode = { k: 'obj', f: MODULE_SLOT_FIELDS, n: true, c: true };
 const LOADOUT: SchemaNode = schemaObj<ResolvedPilotLoadout>({
@@ -310,6 +358,10 @@ const LOADOUT: SchemaNode = schemaObj<ResolvedPilotLoadout>({
   ordnance: MODULE_SLOT_NULLABLE,
   avionics: MODULE_SLOT_NULLABLE,
   weaponMasteryBps: NUM,
+  primaryMasteryBps: NUM,
+  secondaryMasteryBps: NUM,
+  primaryMasteryFlags: NUM,
+  secondaryMasteryFlags: NUM,
   verticalDpsBonusBps: NUM,
   capacitorRateBonusBps: NUM,
   maxShieldCharges: NUM,
@@ -319,9 +371,22 @@ const LOADOUT: SchemaNode = schemaObj<ResolvedPilotLoadout>({
   focusSpeedFx: NUM,
   swapRampTicks: NUM,
   avionicsCooldownTicks: NUM,
+  activeKind: STR,
+  dashTicks: NUM,
+  dashSpeedFx: NUM,
+  droneFocusDurationTicks: NUM,
   bombBossDamageCapSub: NUM,
   empBulletCap: NUM,
+  empSalvagePerBullet: NUM,
+  empOrdnanceSalvage: NUM,
+  powerRetentionTier: NUM,
   shatterLockoutTicks: NUM,
+  shatterClearsOrdnance: BOOL,
+  shatterRamBoost: BOOL,
+  wingmanKind: STR,
+  ordnanceKind: STR,
+  medalTractorRadiusFx: NUM,
+  medalTractorPullMask: NUM,
   flags: NUM,
 }, false, true);
 const BANKED_REWARDS: SchemaNode = schemaObj<MutableBankedRewards>({
@@ -332,6 +397,9 @@ const BANKED_REWARDS: SchemaNode = schemaObj<MutableBankedRewards>({
   newBlueprints: arr(STR),
   clearedBossIds: arr(STR),
   reachedBossIds: arr(STR),
+  weaponMasteryXp: { k: 'rec', e: NUM },
+  completedContractIds: arr(STR),
+  trueClear: BOOL,
 });
 const PLAYER: SchemaNode = schemaObj<PlayerState>({
   pilot: NUM,
@@ -366,6 +434,7 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
   dashVy: NUM,
   fireCooldownTicks: NUM,
   droneCooldownTicks: NUM,
+  droneFocusTicks: NUM,
   autofireEnabled: BOOL,
   prevInputMask: NUM,
   powerRetentionUsedThisAct: BOOL,
@@ -392,6 +461,11 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
     deathbombs: NUM,
   }),
 });
+const BOSS_MOTION_STATE: SchemaNode = schemaObj<BossMotionState>({
+  waypointIndex: NUM,
+  dwellTicks: NUM,
+  phaseAng: NUM,
+});
 const BOSS: SchemaNode = schemaObj<BossRuntimeState>({
   active: BOOL,
   bossId: STR,
@@ -406,6 +480,7 @@ const BOSS: SchemaNode = schemaObj<BossRuntimeState>({
   totalHardpoints: NUM,
   destroyedHardpoints: NUM,
   coreUid: NUM,
+  coreUids: arr(NUM),
   coreHpSub: NUM,
   coreMaxHpSub: NUM,
   defeated: BOOL,
@@ -417,6 +492,7 @@ const BOSS: SchemaNode = schemaObj<BossRuntimeState>({
   hazardDwellTicks: NUM,
   hazardOriginX: NUM,
   hazardOriginY: NUM,
+  motionState: BOSS_MOTION_STATE,
   attackTimers: arr(NUM),
   spawnCursor: NUM,
 });
@@ -450,10 +526,19 @@ const ECONOMY: SchemaNode = schemaObj<EconomyState>({
   currentSectorSalvage: NUM,
   currentSectorXp: NUM,
   currentSectorFragmentProgress: NUM,
+  bossesCleared: arr(STR),
+  fullDismantles: NUM,
+  noHitSectors: NUM,
+  trueClear: BOOL,
+  completedContractIds: arr(STR),
+  weaponMasteryXp: { k: 'rec', e: NUM },
 });
 const RETROFIT_OFFER: SchemaNode = schemaObj<RetrofitOfferState>({
   active: BOOL,
   pickIndex: NUM,
+  pendingDrafts: NUM,
+  draftTotal: NUM,
+  sharedRerollsRemaining: NUM,
   options: { k: 'tuple', e: [arr(STR), arr(STR)] },
   confirmed: { k: 'tuple', e: [BOOL, BOOL] },
   rerollCounts: { k: 'tuple', e: [NUM, NUM] },
@@ -472,9 +557,12 @@ export const STATE_SCHEMA: SchemaNode = schemaObj<Omit<WorldState, 'events'>>({
   contentHash: NUM,
   runSeed: NUM,
   mode: STR,
+  rules: RUN_RULES_SCHEMA,
   tick: NUM,
   hitStopTicks: NUM,
   nextUid: NUM,
+  bulletAllocCursor: NUM,
+  bulletHighWater: NUM,
   phase: STR,
   simRng: RNG,
   lootRng: RNG,
@@ -725,6 +813,10 @@ const EMPTY_LOADOUT: ResolvedPilotLoadout = {
   ordnance: null,
   avionics: null,
   weaponMasteryBps: 0,
+  primaryMasteryBps: 0,
+  secondaryMasteryBps: 0,
+  primaryMasteryFlags: 0,
+  secondaryMasteryFlags: 0,
   verticalDpsBonusBps: 0,
   capacitorRateBonusBps: 0,
   maxShieldCharges: 0,
@@ -734,9 +826,22 @@ const EMPTY_LOADOUT: ResolvedPilotLoadout = {
   focusSpeedFx: 0,
   swapRampTicks: 0,
   avionicsCooldownTicks: 0,
+  activeKind: 'none',
+  dashTicks: 0,
+  dashSpeedFx: 0,
+  droneFocusDurationTicks: 0,
   bombBossDamageCapSub: 0,
   empBulletCap: 0,
+  empSalvagePerBullet: 0,
+  empOrdnanceSalvage: 0,
+  powerRetentionTier: 0,
   shatterLockoutTicks: 0,
+  shatterClearsOrdnance: false,
+  shatterRamBoost: false,
+  wingmanKind: 'none',
+  ordnanceKind: 'none',
+  medalTractorRadiusFx: 0,
+  medalTractorPullMask: 0,
   flags: 0,
 };
 
@@ -749,7 +854,7 @@ const EMPTY_CONFIG: WorldConfig = {
   loadouts: [EMPTY_LOADOUT, null],
   startWeaponLevel: 1,
   initialAutofire: [false, false],
-  initialRerolls: [0, 0],
+  initialRerolls: 0,
 };
 
 function createPlayer(
@@ -795,6 +900,7 @@ function createPlayer(
     dashVy: 0,
     fireCooldownTicks: 0,
     droneCooldownTicks: 0,
+    droneFocusTicks: 0,
     autofireEnabled: autofire,
     prevInputMask: 0,
     powerRetentionUsedThisAct: false,
@@ -822,20 +928,31 @@ export function createWorldState(config: WorldConfig): WorldState {
   const centerX = divTrunc(PLAYFIELD_W_FX, 2);
   const spawnY = PLAYER_MAX_Y_FX - fxFromInt(SPAWN_MARGIN_PX);
   const spread = coop ? fxFromInt(COOP_SPREAD_PX) : 0;
+  const rules: RunRules = {
+    ...DEFAULT_RUN_RULES,
+    startSectorIndex: config.sectorIndex,
+    ...config.rules,
+  };
+  const p1Rerolls = typeof config.initialRerolls === 'number' ? config.initialRerolls : config.initialRerolls[0];
+  const p2Rerolls = typeof config.initialRerolls === 'number' ? config.initialRerolls : config.initialRerolls[1];
+  const sharedRerolls = typeof config.initialRerolls === 'number' ? config.initialRerolls : maxInt(p1Rerolls, p2Rerolls);
   return {
     schemaVersion: SIM_SCHEMA_VERSION,
     contentHash: config.contentHash,
     runSeed: config.runSeed,
     mode: config.mode,
+    rules,
     tick: 0,
     hitStopTicks: 0,
     nextUid: 1,
+    bulletAllocCursor: 0,
+    bulletHighWater: 0,
     phase: 'Playing',
     simRng: createRng(config.runSeed, SIM_RNG_SALT),
     lootRng: createRng(config.runSeed, LOOT_RNG_SALT),
     players: [
-      createPlayer(0, true, config.loadouts[0], centerX - spread, spawnY, config.startWeaponLevel, config.initialAutofire[0], config.initialRerolls[0]),
-      createPlayer(1, coop, p2Loadout ?? config.loadouts[0], centerX + spread, spawnY, config.startWeaponLevel, config.initialAutofire[1], config.initialRerolls[1]),
+      createPlayer(0, true, config.loadouts[0], centerX - spread, spawnY, config.startWeaponLevel, config.initialAutofire[0], p1Rerolls),
+      createPlayer(1, coop, p2Loadout ?? config.loadouts[0], centerX + spread, spawnY, config.startWeaponLevel, config.initialAutofire[1], p2Rerolls),
     ],
     boss: {
       active: false,
@@ -851,6 +968,7 @@ export function createWorldState(config: WorldConfig): WorldState {
       totalHardpoints: 0,
       destroyedHardpoints: 0,
       coreUid: -1,
+      coreUids: [],
       coreHpSub: 0,
       coreMaxHpSub: 0,
       defeated: false,
@@ -862,13 +980,14 @@ export function createWorldState(config: WorldConfig): WorldState {
       hazardDwellTicks: 0,
       hazardOriginX: 0,
       hazardOriginY: 0,
+      motionState: { waypointIndex: 0, dwellTicks: 0, phaseAng: 0 },
       attackTimers: [],
       spawnCursor: 0,
     },
     timeline: {
       sectorId: config.sectorId,
       sectorIndex: config.sectorIndex,
-      segmentIndex: 0,
+      segmentIndex: rules.startSegmentIndex,
       segmentTick: 0,
       segmentKind: 'fixed_set_piece',
       isBossSegment: false,
@@ -899,14 +1018,26 @@ export function createWorldState(config: WorldConfig): WorldState {
         newBlueprints: [],
         clearedBossIds: [],
         reachedBossIds: [],
+        weaponMasteryXp: {},
+        completedContractIds: [],
+        trueClear: false,
       },
       currentSectorSalvage: 0,
       currentSectorXp: 0,
       currentSectorFragmentProgress: 0,
+      bossesCleared: [],
+      fullDismantles: 0,
+      noHitSectors: 0,
+      trueClear: false,
+      completedContractIds: [],
+      weaponMasteryXp: {},
     },
     retrofitOffer: {
       active: false,
       pickIndex: 0,
+      pendingDrafts: 0,
+      draftTotal: 0,
+      sharedRerollsRemaining: sharedRerolls,
       options: [[], []],
       confirmed: [false, false],
       rerollCounts: [0, 0],

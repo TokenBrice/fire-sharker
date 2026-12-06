@@ -1,14 +1,13 @@
-// Fire Sharker v0.2 — Hangar BLUEPRINTS tab: Fragment Exchange strip (3 Fragments → unlock the Blueprint of
-// your choice) + field-ready blueprint cards; every not-yet-playable blueprint collapses into the single
-// `CLASSIFIED · HIGHER TECH LEVELS` disclosure (never exchangeable, so Fragments can't be burned on it).
+// Fire Sharker v1.0 — Hangar BLUEPRINTS tab: Fragment Exchange strip (3 Fragments → unlock any
+// Tech-Tier-eligible Blueprint) + blueprint cards gated directly by Squadron Tech Tier.
 import type { BlueprintId } from '@content/types';
 import { BLUEPRINTS } from '@content/modules';
 import { STRINGS_EN } from '@content/strings.en';
 import { Badge, Icon, NavButton, Pips, cx } from '../kit';
 import { FRAGMENT_EXCHANGE_COST, MODULE_TIER_SHORT, pipStates } from '../format';
 import { CostTag, CurrencyAmount } from '../viz/CostTag';
-import { blueprintProgress, blueprintState, type HangarSubject, type Ribbon } from './hangarModel';
-import { ClassifiedDisclosure, StateRibbon, craftWithCue, createAllocator, useReportCount, type HangarPanelProps } from './panelNav';
+import { blueprintProgress, blueprintState, type BlueprintState, type HangarSubject, type Ribbon } from './hangarModel';
+import { StateRibbon, craftWithCue, createAllocator, useReportCount, type HangarPanelProps } from './panelNav';
 
 const HIGHLIGHT: Readonly<Partial<Record<BlueprintId, string>>> = {
   bp_mod_shield_graze_siphon: 'SECTOR 1 BOSS · GUARANTEED DROP',
@@ -21,33 +20,38 @@ const ORDER = (Object.keys(BLUEPRINTS) as BlueprintId[]).sort((a, b) => {
   return ha - hb || BLUEPRINTS[a].techTier - BLUEPRINTS[b].techTier;
 });
 
-const RIBBON: Readonly<Record<'unlocked' | 'exchangeable' | 'collecting', Ribbon>> = {
+const RIBBON: Readonly<Record<BlueprintState, Ribbon>> = {
   unlocked: { label: 'ARCHIVED', tone: 'emerald' },
   exchangeable: { label: 'EXCHANGEABLE', tone: 'violet' },
   collecting: { label: 'COLLECTING', tone: 'off' },
+  tier_locked: { label: 'TECH LOCKED', tone: 'off' },
 };
 
 /** Subject of the item a blueprint unlocks (for `goto-craft-*`). */
 function targetMatch(id: BlueprintId): (s: HangarSubject) => boolean {
   const t = BLUEPRINTS[id].target;
-  return t.kind === 'module'
-    ? (s) => s.kind === 'module' && s.id === t.moduleId && s.tier === t.tier
-    : (s) => s.kind === 'evolution' && s.id === t.evolutionId;
+  if (t.kind === 'module') return (s) => s.kind === 'module' && s.id === t.moduleId && s.tier === t.tier;
+  if (t.kind === 'airframe') return (s) => s.kind === 'airframe' && s.id === t.airframeId;
+  return (s) => s.kind === 'evolution' && s.id === t.evolutionId;
 }
 
-export function BlueprintPanel({ save, actions, nav, goToTab, classifiedOpen, onToggleClassified }: HangarPanelProps) {
+export function BlueprintPanel({ save, actions, nav, goToTab }: HangarPanelProps) {
   const alloc = createAllocator(nav);
   const unlockedCount = ORDER.filter((id) => save.unlockedBlueprints.includes(id)).length;
-  const playable = ORDER.filter((id) => blueprintState(save, id) !== 'preview');
-  const classified = ORDER.filter((id) => blueprintState(save, id) === 'preview');
 
   const head = (id: BlueprintId, ribbon: Ribbon) => {
     const def = BLUEPRINTS[id];
     const target = def.target;
+    const kindLabel =
+      target.kind === 'module'
+        ? `MODULE · ${MODULE_TIER_SHORT[target.tier]}`
+        : target.kind === 'airframe'
+          ? 'AIRFRAME'
+          : 'EVOLUTION';
     return (
       <header className="fs-hangar-card-head">
         <span className="fs-hangar-card-kicker">
-          {target.kind === 'module' ? `MODULE · ${MODULE_TIER_SHORT[target.tier]}` : 'EVOLUTION'} · TECH LV {def.techTier}
+          {kindLabel} · TECH LV {def.techTier}
         </span>
         <StateRibbon ribbon={ribbon} />
       </header>
@@ -57,11 +61,11 @@ export function BlueprintPanel({ save, actions, nav, goToTab, classifiedOpen, on
   const card = (id: BlueprintId) => {
     const def = BLUEPRINTS[id];
     const state = blueprintState(save, id);
-    if (state === 'preview') return null;
     const prog = blueprintProgress(save, id);
     const highlight = HIGHLIGHT[id];
     const target = def.target;
     const subject = { kind: 'blueprint', id } as const;
+    const targetTab = target.kind === 'module' ? 'modules' : target.kind === 'airframe' ? 'loadout' : 'evolutions';
     return (
       <article
         key={id}
@@ -88,10 +92,26 @@ export function BlueprintPanel({ save, actions, nav, goToTab, classifiedOpen, on
                 testId={`goto-craft-${id}`}
                 onActivate={() => {
                   actions.playUiCue('ui_nav');
-                  goToTab(target.kind === 'module' ? 'modules' : 'evolutions', targetMatch(id));
+                  goToTab(targetTab, targetMatch(id));
                 }}
               >
                 CRAFT <Icon name="chevronRight" size={10} />
+              </NavButton>
+            </>
+          ) : state === 'tier_locked' ? (
+            <>
+              <Badge tone="off" testId={`blueprint-tier-lock-${id}`}>
+                <Icon name="lock" size={10} /> REQUIRES TECH LV {def.techTier}
+              </Badge>
+              <NavButton
+                nav={alloc.next(subject)}
+                disabled
+                className="fs-hangar-btn"
+                testId={`unlock-${id}`}
+                ariaLabel={`${STRINGS_EN.blueprints[id].name}: requires Tech Level ${def.techTier}`}
+                onActivate={() => undefined}
+              >
+                <Icon name="lock" size={11} /> TECH LV {def.techTier}
               </NavButton>
             </>
           ) : (
@@ -99,7 +119,7 @@ export function BlueprintPanel({ save, actions, nav, goToTab, classifiedOpen, on
               <span className="fs-hangar-bpprog" title="Collected fragment progress">
                 <Pips states={pipStates(prog.have, prog.need)} tone="violet" label="Fragment progress" />
               </span>
-              <CostTag cost={FRAGMENT_EXCHANGE_COST} currency="fragments" have={save.blueprintFragments} compact />
+              <CostTag cost={def.fragmentsRequired} currency="fragments" have={save.blueprintFragments} compact />
               <NavButton
                 nav={alloc.next(subject)}
                 disabled={state !== 'exchangeable'}
@@ -118,41 +138,6 @@ export function BlueprintPanel({ save, actions, nav, goToTab, classifiedOpen, on
     );
   };
 
-  const classifiedNav = classified.length > 0 ? alloc.next() : null;
-  const classifiedCards = classifiedOpen
-    ? classified.map((id) => {
-        const subject = { kind: 'blueprint', id } as const;
-        return (
-          <article
-            key={id}
-            className="fs-hangar-card is-classified hue-violet"
-            data-testid={`blueprint-${id}`}
-            data-state="preview"
-            onPointerMove={() => nav.inspect(subject)}
-          >
-            {head(id, { label: 'CLASSIFIED', tone: 'off' })}
-            <h4 className="fs-hangar-card-title">{STRINGS_EN.blueprints[id].name.toUpperCase()}</h4>
-            <p className="fs-hangar-card-desc">{STRINGS_EN.blueprints[id].desc}</p>
-            <footer className="fs-hangar-card-foot">
-              <Badge tone="off" testId={`blueprint-preview-${id}`}>
-                <Icon name="lock" size={10} /> HIGHER TECH LEVEL
-              </Badge>
-              <NavButton
-                nav={alloc.next(subject)}
-                disabled
-                className="fs-hangar-btn"
-                testId={`unlock-${id}`}
-                ariaLabel={`${STRINGS_EN.blueprints[id].name}: classified, not exchangeable yet`}
-                onActivate={() => undefined}
-              >
-                <Icon name="lock" size={11} /> CLASSIFIED
-              </NavButton>
-            </footer>
-          </article>
-        );
-      })
-    : null;
-
   const view = (
     <div className="fs-hangar-pane" data-testid="panel-blueprints">
       <section className="fs-hangar-exchange" aria-label="Fragment exchange">
@@ -161,7 +146,7 @@ export function BlueprintPanel({ save, actions, nav, goToTab, classifiedOpen, on
           <CurrencyAmount amount={save.blueprintFragments} currency="fragments" testId="fragment-balance" className="fs-hangar-exchange-num" />
         </span>
         <p className="fs-hangar-exchange-copy">
-          <b>FRAGMENT EXCHANGE · {FRAGMENT_EXCHANGE_COST} FRAGMENTS → ANY FIELD-READY BLUEPRINT.</b> Boss kills and Full Dismantles drop
+          <b>FRAGMENT EXCHANGE · {FRAGMENT_EXCHANGE_COST} FRAGMENTS → ANY UNLOCKED-TIER BLUEPRINT.</b> Boss kills and Full Dismantles drop
           fragments; the Sector 1 Colossus always yields its Blueprint on first clear.
         </p>
         <span className="fs-hangar-exchange-count">
@@ -172,13 +157,7 @@ export function BlueprintPanel({ save, actions, nav, goToTab, classifiedOpen, on
         </span>
       </section>
 
-      <div className="fs-hangar-grid">{playable.map(card)}</div>
-
-      {classifiedNav !== null && (
-        <ClassifiedDisclosure tab="blueprints" nav={classifiedNav} open={classifiedOpen} count={classified.length} onToggle={onToggleClassified}>
-          <div className="fs-hangar-grid">{classifiedCards}</div>
-        </ClassifiedDisclosure>
-      )}
+      <div className="fs-hangar-grid">{ORDER.map(card)}</div>
     </div>
   );
   useReportCount(nav, alloc.count());

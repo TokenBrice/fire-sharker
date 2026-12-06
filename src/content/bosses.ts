@@ -16,17 +16,21 @@ import type { BossDef, BossId } from './types';
 export const BOSSES: Readonly<Record<BossId, BossDef>> = {
   boss_s1_colossus: {
     id: 'boss_s1_colossus',
+    layer: 'ground',
     maxHpSub: 560_000,
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: SECTOR1_BOSS_TIMEOUT_TICKS,
     bombDamageCapSub: BOMB_BOSS_DAMAGE_CAP_SUB,
+    extendOnDefeat: false,
+    motion: { kind: 'patrol_sine', amplitudeFx: 14_336, periodTicks: 512 },
+    phaseTrigger: 'core_hp',
     entrySpeedFx: 384,
     hoverYFx: 23_040,
     contactDamageSub: 300,
     parts: [
       {
-        id: 'boss_s1_colossus_turret_fl', role: 'turret', maxHpSub: 130_000, armorBps: 0,
+        id: 'boss_s1_colossus_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 130_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: -6_144, offsetYFx: 3_584, contactDamageSub: 200,
         salvageReward: 35, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
@@ -36,7 +40,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s1_colossus_turret_fr', role: 'turret', maxHpSub: 130_000, armorBps: 0,
+        id: 'boss_s1_colossus_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 130_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: 5_888, offsetYFx: 3_584, contactDamageSub: 200,
         salvageReward: 35, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
@@ -46,7 +50,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s1_colossus_turret_rl', role: 'turret', maxHpSub: 130_000, armorBps: 0,
+        id: 'boss_s1_colossus_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 130_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: -6_144, offsetYFx: -4_096, contactDamageSub: 200,
         salvageReward: 35, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
@@ -56,7 +60,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s1_colossus_turret_rr', role: 'turret', maxHpSub: 130_000, armorBps: 0,
+        id: 'boss_s1_colossus_turret_rr', role: 'turret', armorGroup: 0, maxHpSub: 130_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: 5_888, offsetYFx: -4_096, contactDamageSub: 200,
         salvageReward: 35, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
@@ -66,7 +70,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s1_colossus_core', role: 'core', maxHpSub: 560_000, armorBps: 0,
+        id: 'boss_s1_colossus_core', role: 'core', armorGroup: 0, maxHpSub: 560_000, armorBps: 0,
         hitboxRadiusFx: 5_120, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
         salvageReward: 180, fragmentProgress: 0, capacitorValue: 60_000,
         attacks: [],

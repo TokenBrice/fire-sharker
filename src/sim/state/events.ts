@@ -35,7 +35,11 @@ export type SimEventType =
   | 'extend_awarded'
   | 'retrofit_offer_opened'
   | 'retrofit_selected'
-  | 'sector_cleared';
+  | 'sector_cleared'
+  | 'evolution_proc'
+  | 'wingman_fired'
+  | 'boss_phase_shift'
+  | 'boss_attack_cue';
 
 export type SimEventSize = 'small' | 'medium' | 'large';
 
@@ -45,6 +49,8 @@ export interface SimEvent {
   pilot: 0 | 1;
   xFx: number;
   yFx: number;
+  fromXFx: number;
+  fromYFx: number;
   weapon: string;
   armored: boolean;
   size: SimEventSize;
@@ -65,6 +71,8 @@ function resetEvent(e: SimEvent, type: SimEventType, tick: number, pilot: 0 | 1)
   e.pilot = pilot;
   e.xFx = 0;
   e.yFx = 0;
+  e.fromXFx = 0;
+  e.fromYFx = 0;
   e.weapon = '';
   e.armored = false;
   e.size = 'small';
@@ -82,6 +90,8 @@ export function createEventRing(): SimEventRing {
       pilot: 0,
       xFx: 0,
       yFx: 0,
+      fromXFx: 0,
+      fromYFx: 0,
       weapon: '',
       armored: false,
       size: 'small',

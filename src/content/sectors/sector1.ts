@@ -6,11 +6,15 @@
 // Fixed set-piece salvage (full kill) = 754: seg1 141 / seg3 199 / seg5 198 / seg7 216,
 // so partial kills + the 180 boss core easily pay >= 260 Salvage on Run 1.
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
-import type { SectorDef } from '../types';
+import { BGM_BOSS_SECTOR, type SectorDef } from '../types';
 
 export const SECTOR_1: SectorDef = {
   id: 'sec_1_emerald_foothills',
   index: 0,
+  actIndex: 1,
+  actSalvageBps: 10_000,
+  trackId: 'bgm_sector1',
+  bossTrackId: BGM_BOSS_SECTOR,
   techTier: 1,
   bossId: 'boss_s1_colossus',
   clearNoHitBonusSalvage: 60,

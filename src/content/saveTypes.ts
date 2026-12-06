@@ -7,11 +7,14 @@ import type {
   AirframeId,
   BlueprintId,
   BossId,
+  ContractId,
   EvolutionId,
+  LiveryId,
   ModuleId,
   ModuleSlot,
   ModuleTier,
   ResolvedPilotLoadout,
+  RunRules,
   SectorId,
   TechTier,
   WeaponId,
@@ -75,10 +78,13 @@ export interface BankedRunRewards {
   readonly newBlueprints: readonly BlueprintId[];
   readonly clearedBossIds: readonly BossId[];
   readonly reachedBossIds: readonly BossId[];
+  readonly weaponMasteryXp?: Readonly<Partial<Record<WeaponId, number>>>;
+  readonly completedContractIds?: readonly ContractId[];
+  readonly trueClear?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
-/* Squadron save (single record, latest version)                       */
+/* Squadron save (V1 legacy + V2 canonical)                            */
 /* ------------------------------------------------------------------ */
 
 export interface SquadronStatsSave {
@@ -87,6 +93,22 @@ export interface SquadronStatsSave {
   readonly bestScoreCoop: number;
   readonly bestSector1Ticks: number | null;
   readonly totalFullDismantles: number;
+}
+
+export interface WeaponMasteryEntry {
+  readonly xp: number;
+  readonly unlockedNodeIds: readonly string[];
+}
+
+export interface NamedLoadoutPreset {
+  readonly id: string;
+  readonly name: string;
+  readonly loadout: PilotLoadout;
+}
+
+export interface ContractsSave {
+  readonly armedId: ContractId | null;
+  readonly completedIds: readonly ContractId[];
 }
 
 export interface SquadronSaveV1 {
@@ -117,8 +139,47 @@ export interface SquadronSaveV1 {
   readonly stats: SquadronStatsSave;
 }
 
+export interface SquadronSaveV2 {
+  readonly schemaVersion: 2;
+  readonly updatedAtIso: string;
+  readonly writerBuild: string;
+  readonly salvage: number;
+  readonly squadronXp: number;
+  readonly squadronRank: number;
+  readonly techTier: TechTier;
+  readonly blueprintFragments: number;
+  readonly blueprintFragmentProgress: Readonly<Partial<Record<BlueprintId, number>>>;
+  readonly unlockedBlueprints: readonly BlueprintId[];
+  readonly unlockedAirframes: readonly AirframeId[];
+  readonly secondaryHardpointUnlocked: boolean;
+  readonly unlockedWeapons: readonly WeaponId[];
+  readonly unlockedEvolutions: readonly EvolutionId[];
+  readonly unlockedModules: Readonly<Partial<Record<ModuleId, readonly ModuleTier[]>>>;
+  readonly unlockedActCiphers: number;
+  readonly unlockedBossPractice: readonly BossId[];
+  readonly clearedBossIds: readonly BossId[];
+  readonly reachedBossIds: readonly BossId[];
+  /** Boss IDs whose one-time +40 Reach XP bonus has already been paid on a non-abort commit. */
+  readonly reachXpPaidBossIds: readonly BossId[];
+  readonly settledRunIds: readonly string[];
+  readonly p1Loadout: PilotLoadout;
+  readonly p2Loadout: PilotLoadout;
+  readonly coopModeEnabled: boolean;
+  readonly loadoutPresets: readonly NamedLoadoutPreset[];
+  readonly weaponMastery: Readonly<Record<WeaponId, WeaponMasteryEntry>>;
+  readonly unlockedLiveries: readonly LiveryId[];
+  readonly equippedLiveries: readonly [LiveryId, LiveryId];
+  readonly contracts: ContractsSave;
+  readonly bestSectorTicks: Readonly<Partial<Record<SectorId, number>>>;
+  readonly bestCampaignTicks: number | null;
+  readonly threatRankUnlocked: boolean;
+  readonly maxThreatCleared: number;
+  readonly settings: UserSettingsSave;
+  readonly stats: SquadronStatsSave;
+}
+
 /* ------------------------------------------------------------------ */
-/* Run checkpoint (one per active run, written at sector boundaries)   */
+/* Unified launch contract & Run checkpoints                           */
 /* ------------------------------------------------------------------ */
 
 export type RunMode = 'solo' | 'coop';
@@ -129,6 +190,25 @@ export interface RetrofitCommand {
   readonly atTick: number;
   readonly pilot: 0 | 1;
   readonly action: RetrofitCommandAction;
+}
+
+/**
+ * Frozen sortie launch contract shared by live `startSortie`, `resumeCheckpoint`,
+ * and `buildWorldFromHeader` (replay reconstruction). Resume restores these frozen
+ * inputs instead of reloading live Hangar save state.
+ */
+export interface LaunchRunSpec {
+  readonly rules: RunRules;
+  readonly seed: number;
+  readonly mode: RunMode;
+  readonly sectorStart: SectorId;
+  readonly startWeaponLevel: 1 | 2 | 3 | 4;
+  readonly initialAutofire: readonly [boolean, boolean];
+  readonly p1Loadout: ResolvedPilotLoadout;
+  readonly p2Loadout: ResolvedPilotLoadout | null;
+  readonly ownedBlueprints: readonly BlueprintId[];
+  /** Shared Squadron Retrofit reroll token count frozen at sortie start (D6). */
+  readonly initialRerolls: number;
 }
 
 export interface RunCheckpointV1 {
@@ -151,6 +231,28 @@ export interface RunCheckpointV1 {
   readonly maxSectorIndex?: number;
 }
 
+export interface RunCheckpointV2 {
+  readonly schemaVersion: 2;
+  /** Durable owner of the single `run_checkpoint` slot; foreign writers are rejected. */
+  readonly ownerRunId: string;
+  readonly runId: string;
+  readonly savedAtIso: string;
+  readonly simSchemaVersion: number;
+  readonly contentHash: number;
+  readonly paidThroughSector: number;
+  readonly mode: RunMode;
+  readonly nextSectorId: SectorId;
+  readonly seed: number;
+  readonly launchSpec: LaunchRunSpec;
+  readonly p1LoadoutSnapshot: ResolvedPilotLoadout;
+  readonly p2LoadoutSnapshot: ResolvedPilotLoadout | null;
+  readonly worldSnapshot: unknown;
+  readonly inputLog: readonly number[];
+  readonly retrofitCommands: readonly RetrofitCommand[];
+  readonly bankedRewards: BankedRunRewards;
+  readonly maxSectorIndex?: number;
+}
+
 /* ------------------------------------------------------------------ */
 /* Single-transaction IndexedDB commits                                */
 /* ------------------------------------------------------------------ */
@@ -158,8 +260,8 @@ export interface RunCheckpointV1 {
 /** Checkpoint + squadron record written in ONE transaction (resume-or-restart safe). */
 export interface AtomicCheckpointCommit {
   readonly kind: 'checkpoint';
-  readonly checkpoint: RunCheckpointV1;
-  readonly squadron: SquadronSaveV1;
+  readonly checkpoint: RunCheckpointV2;
+  readonly squadron: SquadronSaveV2;
 }
 
 /** Payout + `settledRunIds` append + checkpoint delete in ONE transaction (idempotent). */
@@ -167,6 +269,6 @@ export interface AtomicSettlementCommit {
   readonly kind: 'settlement';
   readonly runId: string;
   readonly rewards: BankedRunRewards;
-  readonly squadron: SquadronSaveV1;
+  readonly squadron: SquadronSaveV2;
   readonly deleteCheckpointRunId: string | null;
 }

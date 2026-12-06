@@ -4,11 +4,11 @@
 // authority and may still refuse (returns false → UI plays `ui_error`).
 import type { HangarTabId } from '@app/hudStore';
 import type { AirframeId, BlueprintId, EvolutionId, ModuleId, ModuleSlot, ModuleTier, WeaponId } from '@content/types';
-import type { EquippedModuleSlot, PilotLoadout, SquadronSaveV1 } from '@content/saveTypes';
+import type { EquippedModuleSlot, PilotLoadout, SquadronSaveV2 } from '@content/saveTypes';
 import { AIRFRAMES, AIRFRAME_UNLOCK_RULES } from '@content/airframes';
 import { EVOLUTIONS } from '@content/weapons';
-import { BLUEPRINTS, MODULES, V01B_PLAYABLE_EVOLUTIONS, V01B_PLAYABLE_MODULES } from '@content/modules';
-import { FRAGMENT_EXCHANGE_COST, MODULE_TIER_ORDER, formatCount } from '../format';
+import { BLUEPRINTS, MODULES } from '@content/modules';
+import { MODULE_TIER_ORDER, formatCount } from '../format';
 import { craftableNow } from '../progressModel';
 
 export type CraftState =
@@ -17,8 +17,7 @@ export type CraftState =
   | 'insufficient_salvage'
   | 'needs_blueprint'
   | 'needs_previous_tier'
-  | 'tier_locked'
-  | 'preview';
+  | 'tier_locked';
 
 export const CRAFT_STATE_LABEL: Readonly<Record<CraftState, string>> = {
   owned: 'OWNED',
@@ -27,11 +26,10 @@ export const CRAFT_STATE_LABEL: Readonly<Record<CraftState, string>> = {
   needs_blueprint: 'REQUIRES BLUEPRINT',
   needs_previous_tier: 'CRAFT PREVIOUS TIER',
   tier_locked: 'TECH TIER LOCKED',
-  preview: 'PREVIEW',
 };
 
 type SaveLike = Pick<
-  SquadronSaveV1,
+  SquadronSaveV2,
   | 'salvage'
   | 'techTier'
   | 'unlockedBlueprints'
@@ -46,7 +44,6 @@ const hasBlueprint = (save: SaveLike, bp: BlueprintId | null): boolean => bp ===
 export function evolutionCraftState(save: SaveLike, id: EvolutionId): CraftState {
   const def = EVOLUTIONS[id];
   if (save.unlockedEvolutions.includes(id)) return 'owned';
-  if (!V01B_PLAYABLE_EVOLUTIONS.has(id)) return 'preview';
   if (def.techTier > save.techTier) return 'tier_locked';
   if (!hasBlueprint(save, def.blueprintId)) return 'needs_blueprint';
   if (save.salvage < def.salvageCost) return 'insufficient_salvage';
@@ -60,9 +57,9 @@ export function isModuleTierOwned(save: SaveLike, id: ModuleId, tier: ModuleTier
 export function moduleTierCraftState(save: SaveLike, id: ModuleId, tier: ModuleTier): CraftState {
   const def = MODULES[id];
   const tierDef = def.tiers.find((t) => t.tier === tier);
-  if (!tierDef) return 'preview';
+  if (!tierDef) return 'tier_locked';
   if (isModuleTierOwned(save, id, tier)) return 'owned';
-  if (!V01B_PLAYABLE_MODULES.has(id)) return 'preview';
+  if (tierDef.techTier > save.techTier) return 'tier_locked';
   if (!hasBlueprint(save, tierDef.blueprintId)) return 'needs_blueprint';
   const prev = MODULE_TIER_ORDER[MODULE_TIER_ORDER.indexOf(tier) - 1];
   if (prev !== undefined && !isModuleTierOwned(save, id, prev)) return 'needs_previous_tier';
@@ -70,22 +67,17 @@ export function moduleTierCraftState(save: SaveLike, id: ModuleId, tier: ModuleT
   return 'craftable';
 }
 
-export type BlueprintState = 'unlocked' | 'exchangeable' | 'collecting' | 'preview';
-
-/** Whether a blueprint's target can actually be crafted in this build. */
-export function isBlueprintTargetPlayable(id: BlueprintId): boolean {
-  const target = BLUEPRINTS[id].target;
-  return target.kind === 'module' ? V01B_PLAYABLE_MODULES.has(target.moduleId) : V01B_PLAYABLE_EVOLUTIONS.has(target.evolutionId);
-}
+export type BlueprintState = 'unlocked' | 'exchangeable' | 'collecting' | 'tier_locked';
 
 /**
- * Unlocked blueprints stay `unlocked`; otherwise a blueprint whose target is not playable
- * in this build is a `preview` (never `exchangeable`), so Fragments can't be burned on it.
+ * Unlocked blueprints stay `unlocked`; otherwise a blueprint above the squadron's
+ * current `techTier` is `tier_locked` (never `exchangeable`), so Fragments can't be spent early.
  */
 export function blueprintState(save: SaveLike, id: BlueprintId): BlueprintState {
   if (save.unlockedBlueprints.includes(id)) return 'unlocked';
-  if (!isBlueprintTargetPlayable(id)) return 'preview';
-  return save.blueprintFragments >= FRAGMENT_EXCHANGE_COST ? 'exchangeable' : 'collecting';
+  const bp = BLUEPRINTS[id];
+  if (bp.techTier > save.techTier) return 'tier_locked';
+  return save.blueprintFragments >= bp.fragmentsRequired ? 'exchangeable' : 'collecting';
 }
 
 export function blueprintProgress(save: SaveLike, id: BlueprintId): { readonly have: number; readonly need: number } {
@@ -288,8 +280,6 @@ export function craftRibbon(state: CraftState, equipped: boolean, salvageShort: 
       return { label: 'CRAFT PREVIOUS TIER', tone: 'off' };
     case 'tier_locked':
       return { label: 'TECH LOCKED', tone: 'off' };
-    case 'preview':
-      return { label: 'CLASSIFIED', tone: 'off' };
   }
 }
 
@@ -302,21 +292,23 @@ export interface AirframeUnlockInfo {
   readonly cost: number;
   readonly currency: 'salvage' | 'fragments' | null;
   readonly have: number;
+  readonly needsBlueprint: boolean;
 }
 
-type UnlockSave = Pick<SquadronSaveV1, 'salvage' | 'blueprintFragments' | 'unlockedAirframes'>;
+type UnlockSave = Pick<SquadronSaveV2, 'salvage' | 'blueprintFragments' | 'unlockedAirframes' | 'unlockedBlueprints'>;
 
 export function airframeUnlockInfo(save: UnlockSave, id: AirframeId): AirframeUnlockInfo {
   const rule = AIRFRAME_UNLOCK_RULES[id];
   const currency = rule.salvageCost > 0 ? 'salvage' : rule.fragmentCost > 0 ? 'fragments' : null;
   const cost = currency === 'salvage' ? rule.salvageCost : currency === 'fragments' ? rule.fragmentCost : 0;
   const have = currency === 'fragments' ? save.blueprintFragments : save.salvage;
+  const needsBlueprint = rule.blueprintId !== null && !save.unlockedBlueprints.includes(rule.blueprintId);
   const state: AirframeUnlockState = save.unlockedAirframes.includes(id)
     ? 'unlocked'
-    : currency !== null && have >= cost
+    : !needsBlueprint && currency !== null && have >= cost
       ? 'affordable'
       : 'locked';
-  return { state, summary: rule.summary, cost, currency, have };
+  return { state, summary: rule.summary, cost, currency, have, needsBlueprint };
 }
 
 /** Live "READY" badge counts per Hangar tab, from the shared `craftableNow(save)` selector. */
@@ -327,4 +319,4 @@ export function readyCountByTab(save: Parameters<typeof craftableNow>[0]): Reado
 }
 
 /** Salvage still missing for a craft (0 when affordable). */
-export const salvageShort = (save: Pick<SquadronSaveV1, 'salvage'>, cost: number): number => Math.max(0, cost - save.salvage);
+export const salvageShort = (save: Pick<SquadronSaveV2, 'salvage'>, cost: number): number => Math.max(0, cost - save.salvage);

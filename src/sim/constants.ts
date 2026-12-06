@@ -4,7 +4,7 @@
  * All rates are basis-points style integers (Bps: 10_000 = 100%).
  */
 
-export const SIM_SCHEMA_VERSION = 2 as const;
+export const SIM_SCHEMA_VERSION = 3 as const;
 export const TICK_HZ = 60;
 export const FX_SHIFT = 8;
 export const FX_SCALE = 256;
@@ -94,14 +94,17 @@ export const P_ICONS_FOR_NEXT_TIER = [1, 2, 3] as const;
 export const P_SUBSTEP_DMG_BONUS_BPS = 500;
 export const MAX_WEAPON_LEVEL = 4;
 
-/** Number of P icons needed to advance from `level` to `level + 1` (0 when already MAX). */
-export function pIconsRequiredForNextTier(level: 1 | 2 | 3 | 4): number {
-  return level >= MAX_WEAPON_LEVEL ? 0 : P_ICONS_FOR_NEXT_TIER[level - 1]!;
+/** Number of P icons needed to advance from `level` to `level + 1` (0 when already at `maxLevel`). */
+export function pIconsRequiredForNextTier(
+  level: 1 | 2 | 3 | 4,
+  maxLevel: 1 | 2 | 3 | 4 = MAX_WEAPON_LEVEL,
+): number {
+  return level >= maxLevel ? 0 : P_ICONS_FOR_NEXT_TIER[level - 1]!;
 }
 export const MAX_ENEMY_BULLETS = 2048;
 export const MAX_PLAYER_SHOTS = 1024;
 export const MAX_ENEMIES = 256;
-export const BOSS_RESERVED_SLOTS = 16;
+export const BOSS_RESERVED_SLOTS = 32;
 export const MAX_PICKUPS = 512;
 export const MAX_HAZARDS = 128;
-export const MAX_EVENTS_PER_TICK = 256;
+export const MAX_EVENTS_PER_TICK = 512;

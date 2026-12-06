@@ -11,6 +11,7 @@
  */
 import { ColorMatrixFilter } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import { FX_SCALE } from '@sim/constants';
 import type { ResolvedPilotLoadout } from '@content/types';
@@ -270,6 +271,7 @@ describe('WT3A — glProbe silent WebGL2 capability & shader compilation probe',
 
 describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
   const TEST_LOADOUT: ResolvedPilotLoadout = {
+    ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
     airframeId: 'chassis_balanced',
     primaryWeaponId: 'wpn_spread',
     primaryEvolutionId: null,

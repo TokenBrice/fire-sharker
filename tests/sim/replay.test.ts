@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
+import { DEFAULT_RUN_RULES } from '@content/types';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
 import {
   ReplayRecorder,
@@ -8,13 +9,13 @@ import {
   encodeReplayBinary,
   encodeReplayJson,
   verifyReplay,
-  type ReplayFileV1,
+  type ReplayFileV2,
 } from '@sim/replay';
 import { computeStateHash, createWorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { resolvePlayerLoadout } from '@sim/systems/progression';
 
-function recordShortReplay(ticks = 10): ReplayFileV1 {
+function recordShortReplay(ticks = 10): ReplayFileV2 {
   const loadout = resolvePlayerLoadout(
     {
       airframeId: 'chassis_balanced',
@@ -35,7 +36,8 @@ function recordShortReplay(ticks = 10): ReplayFileV1 {
     loadouts: [loadout, null],
     startWeaponLevel: 1,
     initialAutofire: [false, false],
-    initialRerolls: [1, 1],
+    initialRerolls: 1,
+    rules: DEFAULT_RUN_RULES,
   });
   const recorder = new ReplayRecorder({
     simSchemaVersion: SIM_SCHEMA_VERSION,
@@ -44,9 +46,12 @@ function recordShortReplay(ticks = 10): ReplayFileV1 {
     mode: 'solo',
     sectorStart: 'sec_1_emerald_foothills',
     finalSectorIndex: 0,
+    startSegmentIndex: 0,
+    practicePhase: 1,
+    rules: DEFAULT_RUN_RULES,
     startWeaponLevel: 1,
     initialAutofire: [false, false],
-    initialRerolls: [1, 1],
+    initialRerolls: 1,
     alreadyUnlockedBlueprints: [],
     loadouts: [loadout, null],
   });
@@ -60,7 +65,7 @@ function recordShortReplay(ticks = 10): ReplayFileV1 {
 describe('sim/replay schema verification & codecs', () => {
   it('verifyReplay immediately rejects a mismatched simSchemaVersion without creating or stepping the world', () => {
     const valid = recordShortReplay(8);
-    const staleSchema: ReplayFileV1 = { ...valid, simSchemaVersion: SIM_SCHEMA_VERSION - 1 };
+    const staleSchema: ReplayFileV2 = { ...valid, simSchemaVersion: SIM_SCHEMA_VERSION - 1 };
 
     const createWorldFn = vi.fn(() => {
       throw new Error('createWorldFn must not be called on schema mismatch');
@@ -100,6 +105,7 @@ describe('sim/replay schema verification & codecs', () => {
           startWeaponLevel: file.startWeaponLevel,
           initialAutofire: file.initialAutofire,
           initialRerolls: file.initialRerolls,
+          rules: file.rules,
         }),
     );
     expect(verdict).toEqual({
@@ -108,5 +114,14 @@ describe('sim/replay schema verification & codecs', () => {
       expectedHash: replay.finalStateHash,
       actualHash: replay.finalStateHash,
     });
+  });
+
+  it('explicitly rejects ReplayFileV1 in both JSON and FSHK binary codecs', () => {
+    const replay = recordShortReplay(4);
+    expect(() => decodeReplayJson(JSON.stringify({ ...replay, formatVersion: 1 }))).toThrow(/ReplayFileV1/);
+    const v1Bin = encodeReplayBinary(replay).slice();
+    v1Bin[4] = 1;
+    v1Bin[5] = 0;
+    expect(() => decodeReplayBinary(v1Bin)).toThrow(/ReplayFileV1/);
   });
 });

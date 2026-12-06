@@ -51,12 +51,14 @@ import { stepPlayerMovement } from '@sim/systems/movement';
 import { resolvePlayerLoadout } from '@sim/systems/progression';
 import { stepWeaponsAndWingmen } from '@sim/systems/weapons';
 import { stepWorld } from '@sim/step';
+import { DEFAULT_RESOLVED_LOADOUT_EXTRAS, TEST_CONTENT_REGISTRY } from './helpers/testRegistry';
 
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
 /* ------------------------------------------------------------------ */
 
 const BASE_LOADOUT: ResolvedPilotLoadout = {
+  ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
   airframeId: 'chassis_balanced',
   primaryWeaponId: 'wpn_spread',
   primaryEvolutionId: null,
@@ -256,7 +258,7 @@ describe('zero-credit capacitor gates', () => {
     // End to end: the sector hand-off tick itself credits nothing; the next sector resumes.
     world.timeline.sectorClearGraceTicks = 1;
     p.capacitorGauge = 0;
-    stepWorld(world, 0, 0, CONTENT_REGISTRY);
+    stepWorld(world, 0, 0, TEST_CONTENT_REGISTRY);
     expect(world.timeline.sectorClearGraceTicks).toBe(0);
     expect(world.timeline.sectorClearInvuln).toBe(false);
     expect(p.capacitorGauge).toBe(0);
@@ -823,7 +825,7 @@ describe('EMP and prototype bomb caps', () => {
     expect(coreHp).toBe(560_000);
   });
 
-  it('resolving a prototype Salvage EMP loadout yields the 36_000 cap and the 75-bullet EMP', () => {
+  it('resolving a prototype Salvage EMP loadout yields the 36_000 cap and the 50-bullet EMP cap', () => {
     const base: PilotLoadout = {
       airframeId: 'chassis_balanced',
       primaryWeaponId: 'wpn_spread',
@@ -840,7 +842,8 @@ describe('EMP and prototype bomb caps', () => {
     };
     const resolved = resolvePlayerLoadout(proto, CONTENT_REGISTRY);
     expect(resolved.bombBossDamageCapSub).toBe(36_000);
-    expect(resolved.empBulletCap).toBe(75); // tier-specific: prototype `salvage_emp.bulletCap`
+    expect(resolved.empBulletCap).toBe(50); // hard 50-bullet EMP cap across all tiers
+    expect(resolved.empSalvagePerBullet).toBe(2);
   });
 });
 

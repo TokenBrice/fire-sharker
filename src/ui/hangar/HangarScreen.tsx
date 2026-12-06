@@ -11,19 +11,18 @@
 // One zoned single cursor (topbar · coop · bay · tabs · arsenal · inspector) with explicit links and no
 // wrap: → from the Arsenal edge never teleports to LAUNCH, ↓ from the Inspector never jumps to the header.
 // Start/F launches, Q/E (LB/RB) cycle tabs, PgUp/PgDn (LT/RT) cycle airframes, Esc/B returns to Title.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { GameActions, HangarDeepLink, HangarTabId, HudSnapshot, PowerBudgetReadout } from '@app/hudStore';
 import type { ModuleSlot } from '@content/types';
-import type { PilotLoadout, SquadronSaveV1 } from '@content/saveTypes';
+import type { PilotLoadout, SquadronSaveV2 } from '@content/saveTypes';
 import { AIRFRAMES } from '@content/airframes';
 import { EVOLUTIONS } from '@content/weapons';
-import { BLUEPRINTS, MODULES, V01B_PLAYABLE_MODULES } from '@content/modules';
+import { BLUEPRINTS, MODULES } from '@content/modules';
 import { STRINGS_EN } from '@content/strings.en';
 import { useFocusNav, type FocusNavItemProps, type ZoneLinks } from '../nav/useFocusNav';
 import { getModality } from '../nav/inputModality';
 import { Badge, Gauge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type PromptAction, type Tone } from '../kit';
 import {
-  FRAGMENT_EXCHANGE_COST,
   MAX_SHIELD_CHARGES_CAP,
   MODULE_SLOT_LABEL,
   WEAPON_HUE,
@@ -190,14 +189,14 @@ interface InspectorView {
 }
 
 interface InspectorCtx {
-  readonly save: SquadronSaveV1;
+  readonly save: SquadronSaveV2;
   readonly loadout: PilotLoadout;
   readonly pilot: 0 | 1;
   readonly actions: GameActions;
   readonly tag: string;
   readonly goToTab: (tab: HangarTab, match?: Match) => void;
   readonly browseSlot: (slot: ModuleSlot) => void;
-  readonly unlockAirframe: (id: SquadronSaveV1['p1Loadout']['airframeId']) => void;
+  readonly unlockAirframe: (id: SquadronSaveV2['p1Loadout']['airframeId']) => void;
 }
 
 const NO_ACTION = (label: string): InspectorCta => ({ label, testId: 'inspector-action', enabled: false, amber: false, run: () => undefined });
@@ -341,7 +340,7 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
               },
             };
       } else {
-        cta = NO_ACTION(state === 'needs_blueprint' ? 'NEEDS BLUEPRINT' : state === 'tier_locked' ? 'TECH LOCKED' : 'CLASSIFIED');
+        cta = NO_ACTION(state === 'needs_blueprint' ? 'NEEDS BLUEPRINT' : `TECH LEVEL ${def.techTier}`);
       }
       return {
         kicker: `WEAPON EVOLUTION · ${STRINGS_EN.weapons[def.baseWeaponId].name.toUpperCase()}`,
@@ -349,7 +348,7 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
         desc: STRINGS_EN.evolutions[id].desc,
         ribbon: craftRibbon(state, equipped, short),
         chips,
-        cost: state === 'owned' || state === 'preview' ? null : { cost: def.salvageCost, currency: 'salvage', have: save.salvage },
+        cost: state === 'owned' ? null : { cost: def.salvageCost, currency: 'salvage', have: save.salvage },
         cta,
         alt,
       };
@@ -362,7 +361,6 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const slot = def.slot;
       const equipped = loadout.modules[slot]?.moduleId === id && loadout.modules[slot]?.tier === tier;
       const short = salvageShort(save, tierDef.salvageCost);
-      const playable = V01B_PLAYABLE_MODULES.has(id);
       const chips: InspectorChip[] = [{ text: describeModuleEffect(tierDef.effect), tone: 'cyan' }];
       if (tier === 'prototype') for (const d of def.drawbacks) chips.push({ text: `▼ ${describeDrawback(d)}`, tone: 'crimson' });
       const equip = (): void => actions.equipModule(pilot, slot, id, tier);
@@ -393,16 +391,20 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
         };
       } else {
         cta = NO_ACTION(
-          state === 'needs_blueprint' ? 'NEEDS BLUEPRINT' : state === 'needs_previous_tier' ? 'CRAFT PREVIOUS TIER FIRST' : state === 'tier_locked' ? 'TECH LOCKED' : 'CLASSIFIED',
+          state === 'needs_blueprint'
+            ? 'NEEDS BLUEPRINT'
+            : state === 'needs_previous_tier'
+              ? 'CRAFT PREVIOUS TIER FIRST'
+              : `TECH LEVEL ${tierDef.techTier}`,
         );
       }
       return {
-        kicker: `${MODULE_SLOT_LABEL[slot]} MODULE · ${STRINGS_EN.moduleTiers[tier].toUpperCase()}${playable ? '' : ' · HIGHER TECH LEVEL'}`,
+        kicker: `${MODULE_SLOT_LABEL[slot]} MODULE · ${STRINGS_EN.moduleTiers[tier].toUpperCase()} · TECH LV ${tierDef.techTier}`,
         title: STRINGS_EN.modules[id].name.toUpperCase(),
         desc: STRINGS_EN.modules[id].desc,
         ribbon: craftRibbon(state, equipped, short),
         chips,
-        cost: state === 'owned' || state === 'preview' ? null : { cost: tierDef.salvageCost, currency: 'salvage', have: save.salvage },
+        cost: state === 'owned' ? null : { cost: tierDef.salvageCost, currency: 'salvage', have: save.salvage },
         cta,
         alt,
       };
@@ -433,11 +435,17 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const state = blueprintState(save, id);
       const prog = blueprintProgress(save, id);
       const target = def.target;
-      const targetName = target.kind === 'module' ? `${STRINGS_EN.modules[target.moduleId].name} (${STRINGS_EN.moduleTiers[target.tier]})` : STRINGS_EN.evolutions[target.evolutionId].name;
+      const targetName =
+        target.kind === 'module'
+          ? `${STRINGS_EN.modules[target.moduleId].name} (${STRINGS_EN.moduleTiers[target.tier]})`
+          : target.kind === 'airframe'
+            ? STRINGS_EN.airframes[target.airframeId].name
+            : STRINGS_EN.evolutions[target.evolutionId].name;
+      const targetTab = target.kind === 'module' ? 'modules' : target.kind === 'airframe' ? 'loadout' : 'evolutions';
       const cta: InspectorCta =
         state === 'exchangeable'
           ? {
-              label: `EXCHANGE ${FRAGMENT_EXCHANGE_COST} FRAGMENTS`,
+              label: `EXCHANGE ${def.fragmentsRequired} FRAGMENTS`,
               testId: 'inspector-action',
               enabled: true,
               amber: true,
@@ -450,11 +458,15 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
                 enabled: true,
                 amber: false,
                 run: () =>
-                  c.goToTab(target.kind === 'module' ? 'modules' : 'evolutions', (s) =>
-                    target.kind === 'module' ? s.kind === 'module' && s.id === target.moduleId && s.tier === target.tier : s.kind === 'evolution' && s.id === target.evolutionId,
+                  c.goToTab(targetTab, (s) =>
+                    target.kind === 'module'
+                      ? s.kind === 'module' && s.id === target.moduleId && s.tier === target.tier
+                      : target.kind === 'airframe'
+                        ? s.kind === 'airframe' && s.id === target.airframeId
+                        : s.kind === 'evolution' && s.id === target.evolutionId,
                   ),
               }
-            : NO_ACTION(state === 'preview' ? 'CLASSIFIED' : `NEED ${FRAGMENT_EXCHANGE_COST - save.blueprintFragments} MORE`);
+            : NO_ACTION(state === 'tier_locked' ? `TECH LEVEL ${def.techTier}` : `NEED ${Math.max(0, def.fragmentsRequired - save.blueprintFragments)} MORE`);
       return {
         kicker: `BLUEPRINT · TECH LEVEL ${def.techTier}`,
         title: STRINGS_EN.blueprints[id].name.toUpperCase(),
@@ -464,14 +476,14 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
             ? { label: 'ARCHIVED', tone: 'emerald' }
             : state === 'exchangeable'
               ? { label: 'EXCHANGEABLE', tone: 'violet' }
-              : state === 'preview'
-                ? { label: 'CLASSIFIED', tone: 'off' }
+              : state === 'tier_locked'
+                ? { label: 'TECH LOCKED', tone: 'off' }
                 : { label: 'COLLECTING', tone: 'off' },
         chips: [
           { text: `UNLOCKS ${targetName.toUpperCase()}`, tone: 'cyan' },
           { text: `DROPS ${prog.have}/${prog.need}`, tone: 'violet' },
         ],
-        cost: state === 'unlocked' || state === 'preview' ? null : { cost: FRAGMENT_EXCHANGE_COST, currency: 'fragments', have: save.blueprintFragments },
+        cost: state === 'unlocked' || state === 'tier_locked' ? null : { cost: def.fragmentsRequired, currency: 'fragments', have: save.blueprintFragments },
         cta,
         alt: null,
       };
@@ -499,7 +511,6 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
   const [panelCount, setPanelCount] = useState(0);
   const [inspect, setInspect] = useState<HangarSubject | null>(null);
   const [previewLv, setPreviewLv] = useState<PreviewLevel>(1);
-  const [classified, setClassified] = useState<Readonly<Record<HangarTab, boolean>>>({ loadout: false, evolutions: false, modules: false, blueprints: false });
   const { containerRef, onConfirm } = useClickOnConfirm();
   // index → subject. Overwritten (never cleared) by every render so a concurrent render that is still in
   // flight can't blank it under an event handler; stops without a subject write `null`.
@@ -589,8 +600,6 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
   };
 
   const browseSlot = (slot: ModuleSlot): void => {
-    const hasPlayable = Object.values(MODULES).some((m) => m.slot === slot && V01B_PLAYABLE_MODULES.has(m.id));
-    if (!hasPlayable) setClassified((c) => ({ ...c, modules: true }));
     goToTab('modules', (x) => x.kind === 'module' && MODULES[x.id].slot === slot);
   };
 
@@ -695,10 +704,6 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
   useEffect(() => setInspect(null), [pilot]);
 
   const ready = readyCountByTab(save);
-  const toggleClassified = useCallback(() => {
-    actions.playUiCue('ui_nav');
-    setClassified((c) => ({ ...c, [activeTab.id]: !c[activeTab.id] }));
-  }, [actions, activeTab.id]);
   const panelProps: HangarPanelProps = {
     save,
     pilot,
@@ -707,8 +712,6 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     nav: panelNav,
     goToTab,
     browseSlot,
-    classifiedOpen: classified[activeTab.id],
-    onToggleClassified: toggleClassified,
     inspecting: inspect,
   };
 

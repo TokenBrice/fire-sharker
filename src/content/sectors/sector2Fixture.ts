@@ -6,9 +6,15 @@
 import { SCROLL_BASE_FX } from '../../sim/constants';
 import type { SectorDef } from '../types';
 
-export const SECTOR_2_FIXTURE: SectorDef = {
+export type TestFixtureSectorId = 'sec_2_test_fixture';
+
+export const SECTOR_2_FIXTURE: Omit<SectorDef, 'id'> & { readonly id: TestFixtureSectorId } = {
   id: 'sec_2_test_fixture',
   index: 1,
+  actIndex: 1,
+  actSalvageBps: 10_000,
+  trackId: 'bgm_sector2',
+  bossTrackId: 'bgm_boss_act',
   techTier: 1,
   bossId: null,
   clearNoHitBonusSalvage: 40,

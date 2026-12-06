@@ -43,10 +43,26 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
     }
   });
 
-  it('resolves biome themes for both Sector 1 and Sector 2 test fixture', () => {
+  it('resolves biome themes for all 6 campaign sectors, split L0a/L0b parallax ratios, and ocean_fleet flags', () => {
     expect(biomeForSector('sec_1_emerald_foothills').id).toBe('emerald_foothills');
-    expect(biomeForSector('sec_2_test_fixture').id).toBe('ocean_fleet');
+    expect(biomeForSector('sec_2_azure_armada').id).toBe('ocean_fleet');
+    expect(biomeForSector('sec_3_foundry_rail').id).toBe('iron_rail');
+    expect(biomeForSector('sec_4_scorched_dune').id).toBe('sun_canyon');
+    expect(biomeForSector('sec_5_frostbound_perimeter').id).toBe('arctic_citadel');
+    expect(biomeForSector('sec_6_sky_citadel').id).toBe('sky_armada');
     expect(BIOME_IDS).toHaveLength(6);
+
+    expect(BIOME_THEMES.ocean_fleet.deepBackdropParallaxRatio).toBe(0.85);
+    expect(BIOME_THEMES.ocean_fleet.waterParallaxRatio).toBe(1.0);
+    expect(BIOME_THEMES.ocean_fleet.waterKillGeysers).toBe(true);
+    expect(BIOME_THEMES.ocean_fleet.hasDestructibleBridges).toBe(true);
+
+    expect(BIOME_THEMES.sky_armada.deepBackdropParallaxRatio).toBe(0.55);
+    expect(BIOME_THEMES.sky_armada.waterParallaxRatio).toBe(0.65);
+    for (const id of BIOME_IDS) {
+      expect(BIOME_THEMES[id].deepBackdropParallaxRatio).toBeGreaterThan(0);
+      expect(BIOME_THEMES[id].waterParallaxRatio).toBeGreaterThan(0);
+    }
   });
 
   it('audits all 6 BiomeThemeDef palettes: S <= 0.45, V <= 0.48, 0 forbidden-band hits raw + all 4 CVD/HC matrices', () => {

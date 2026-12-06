@@ -2,10 +2,12 @@
 // Units: *Fx = Q24.8 (256 = 1 px) · *Sub = SubHp ×100 · *Bps = 10_000 = 1.00× · ticks @ 60 Hz.
 
 import type { SquadronSaveV1 } from './saveTypes';
-import type { AirframeDef, AirframeId } from './types';
+import type { AirframeDef, AirframeId, BlueprintId, TechTier } from './types';
 
 export interface AirframeUnlockRule {
-  readonly kind: 'starter' | 'clear_or_salvage' | 'salvage' | 'dismantle_or_fragments';
+  readonly kind: 'starter' | 'blueprint';
+  readonly blueprintId: BlueprintId | null;
+  readonly techTier: TechTier;
   readonly salvageCost: number;
   readonly fragmentCost: number;
   readonly summary: string;
@@ -14,33 +16,41 @@ export interface AirframeUnlockRule {
 export const AIRFRAME_UNLOCK_RULES: Readonly<Record<AirframeId, AirframeUnlockRule>> = {
   chassis_balanced: {
     kind: 'starter',
+    blueprintId: null,
+    techTier: 1,
     salvageCost: 0,
     fragmentCost: 0,
     summary: 'STARTER AIRFRAME',
   },
   chassis_interceptor: {
-    kind: 'clear_or_salvage',
+    kind: 'blueprint',
+    blueprintId: 'bp_chassis_interceptor',
+    techTier: 2,
     salvageCost: 300,
     fragmentCost: 0,
-    summary: 'CLEAR SECTOR 1 OR CRAFT FOR 300 SALVAGE',
+    summary: 'ACT I BOSS BLUEPRINT (SECTOR 2) + 300 SALVAGE',
   },
   chassis_gunship: {
-    kind: 'salvage',
+    kind: 'blueprint',
+    blueprintId: 'bp_chassis_gunship',
+    techTier: 3,
     salvageCost: 350,
     fragmentCost: 0,
-    summary: 'CRAFT FOR 350 SALVAGE',
+    summary: 'ACT II BOSS BLUEPRINT (SECTOR 4) + 350 SALVAGE',
   },
   chassis_phantom: {
-    kind: 'dismantle_or_fragments',
-    salvageCost: 0,
-    fragmentCost: 3,
-    summary: 'FULL BOSS DISMANTLE OR 3 FRAGMENTS',
+    kind: 'blueprint',
+    blueprintId: 'bp_chassis_phantom',
+    techTier: 3,
+    salvageCost: 400,
+    fragmentCost: 0,
+    summary: 'ACT III BOSS BLUEPRINT (SECTOR 6) + 400 SALVAGE',
   },
 };
 
 /**
- * Derives milestone airframe unlocks cleanly from durable save history so both
- * fresh clearances and migrated v0.1 saves receive earned chassis reliably.
+ * Legacy v0.1/v0.2 migration helper — strictly invoked ONCE inside `migrateV1toV2`
+ * to grandfather earned v0.3 chassis into `SquadronSaveV2`. Never call in live v1.0 code!
  */
 export function applyAirframeAutoUnlocks(save: SquadronSaveV1): SquadronSaveV1 {
   const next: AirframeId[] = [...save.unlockedAirframes];

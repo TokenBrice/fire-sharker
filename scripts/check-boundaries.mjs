@@ -85,6 +85,44 @@ const READONLY_SIM_VALUE_ALLOWLIST = new Set([
   'src/sim/state/events.ts',
 ]);
 
+const BANNED_TAURI_GLOBALS = new Set(['__TAURI__', '__TAURI_INTERNALS__']);
+
+const AUDIO_WORKLET_PURE_FILES = new Set([
+  'src/audio/fmCore.ts',
+  'src/audio/fmWorklet.ts',
+  'src/audio/patches.ts',
+  'src/audio/sfx.ts',
+]);
+
+const AUDIO_WORKLET_IMPORT_ALLOWLIST = new Set([
+  'src/audio/fmCore.ts',
+  'src/audio/patches.ts',
+  'src/audio/sfx.ts',
+  'src/audio/types.ts',
+]);
+
+const BANNED_WORKLET_GLOBALS = new Set([
+  'window',
+  'document',
+  'navigator',
+  'localStorage',
+  'sessionStorage',
+  'indexedDB',
+  'AudioContext',
+  'OfflineAudioContext',
+  'HTMLElement',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'fetch',
+  'URL',
+  'Blob',
+  'Worker',
+  'BroadcastChannel',
+  'performance',
+  'setTimeout',
+  'setInterval',
+]);
+
 /** @param {string} dir */
 function collectFiles(dir) {
   if (!fs.existsSync(dir)) return [];
@@ -159,6 +197,9 @@ for (const filePath of collectFiles(srcDir)) {
   const sf = ts.createSourceFile(filePath, code, ts.ScriptTarget.ES2022, true, scriptKind);
   const isSimOrContent = layer === 'sim' || layer === 'content';
   const isSimMath = rel.startsWith('src/sim/math/');
+  const isAudioWorkletPure = AUDIO_WORKLET_PURE_FILES.has(rel) || rel.startsWith('src/audio/tracks/');
+  const isFmWorklet = rel === 'src/audio/fmWorklet.ts';
+  const isPlatform = layer === 'platform';
 
   /** @param {ts.Node} node @param {string} spec @param {boolean} isTypeOnly */
   function checkImport(node, spec, isTypeOnly) {
@@ -167,6 +208,25 @@ for (const filePath of collectFiles(srcDir)) {
     // Allow Vite ?worker / ?url asset imports in audio/platform
     const cleanSpec = spec.split('?')[0];
     const targetRel = resolveTargetRel(filePath, cleanSpec);
+
+    // TAURI_LAYER_LEAK: @tauri-apps/* forbidden anywhere outside src/platform/**
+    if (!isPlatform && (cleanSpec === '@tauri-apps' || cleanSpec.startsWith('@tauri-apps/'))) {
+      report(sf, node, 'TAURI_LAYER_LEAK', `Tauri import '${spec}' forbidden outside src/platform/`);
+      return;
+    }
+
+    // AUDIO_WORKLET_IMPORT: fmWorklet.ts may only import from its strict DSP allowlist
+    if (isFmWorklet) {
+      if (targetRel === null || !AUDIO_WORKLET_IMPORT_ALLOWLIST.has(targetRel)) {
+        report(
+          sf,
+          node,
+          'AUDIO_WORKLET_IMPORT',
+          `fmWorklet.ts may only import from src/audio/{fmCore,patches,sfx,types}.ts (got '${spec}')`,
+        );
+      }
+      return;
+    }
 
     if (isSimOrContent) {
       if (targetRel === null) {
@@ -180,7 +240,36 @@ for (const filePath of collectFiles(srcDir)) {
       return;
     }
 
-    if (layer === 'render' || layer === 'audio') {
+    if (layer === 'audio') {
+      if (targetRel) {
+        const targetLayer = getLayer(targetRel);
+        if (targetLayer === 'render' || targetLayer === 'ui' || targetLayer === 'app' || targetLayer === 'platform') {
+          report(sf, node, 'AUDIO_LAYER_LEAK', `audio/ cannot import ${targetLayer}/ ('${spec}')`);
+          return;
+        }
+        if (targetLayer === 'sim' && !isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
+          report(
+            sf,
+            node,
+            'READONLY_CONSUMER',
+            `${layer}/ cannot value-import mutable sim module '${targetRel}' (use import type or whitelisted read-only helpers)`,
+          );
+        }
+      }
+      return;
+    }
+
+    if (layer === 'platform') {
+      if (targetRel) {
+        const targetLayer = getLayer(targetRel);
+        if (targetLayer === 'render' || targetLayer === 'ui' || targetLayer === 'app' || targetLayer === 'audio') {
+          report(sf, node, 'PLATFORM_LAYER_LEAK', `platform/ cannot import ${targetLayer}/ ('${spec}')`);
+        }
+      }
+      return;
+    }
+
+    if (layer === 'render') {
       if (targetRel && getLayer(targetRel) === 'sim') {
         if (!isTypeOnly && !READONLY_SIM_VALUE_ALLOWLIST.has(targetRel)) {
           report(
@@ -229,6 +318,39 @@ for (const filePath of collectFiles(srcDir)) {
       ts.isStringLiteral(node.arguments[0])
     ) {
       checkImport(node, node.arguments[0].text, false);
+    }
+
+    // 1b. TAURI_LAYER_LEAK: ban __TAURI__ / __TAURI_INTERNALS__ identifiers, property accesses, and string subscripts outside src/platform/
+    if (!isPlatform) {
+      if (ts.isIdentifier(node) && BANNED_TAURI_GLOBALS.has(node.text)) {
+        report(sf, node, 'TAURI_LAYER_LEAK', `Tauri global '${node.text}' forbidden outside src/platform/`);
+      } else if (
+        ts.isElementAccessExpression(node) &&
+        ts.isStringLiteral(node.argumentExpression) &&
+        BANNED_TAURI_GLOBALS.has(node.argumentExpression.text)
+      ) {
+        report(sf, node, 'TAURI_LAYER_LEAK', `Tauri global subscript '${node.argumentExpression.text}' forbidden outside src/platform/`);
+      } else if (
+        ts.isStringLiteral(node) &&
+        BANNED_TAURI_GLOBALS.has(node.text) &&
+        ts.isBinaryExpression(node.parent) &&
+        node.parent.operatorToken.kind === ts.SyntaxKind.InKeyword
+      ) {
+        report(sf, node, 'TAURI_LAYER_LEAK', `Tauri global check '${node.text}' forbidden outside src/platform/`);
+      }
+    }
+
+    // 1c. AUDIO_WORKLET_PURE: ban DOM & WebAudio-host globals in worklet DSP and track data modules
+    if (isAudioWorkletPure && ts.isIdentifier(node) && BANNED_WORKLET_GLOBALS.has(node.text)) {
+      const parent = node.parent;
+      const isPropName =
+        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+        (ts.isPropertyAssignment(parent) && parent.name === node) ||
+        (ts.isPropertySignature(parent) && parent.name === node) ||
+        (ts.isMethodDeclaration(parent) && parent.name === node);
+      if (!isPropName) {
+        report(sf, node, 'AUDIO_WORKLET_PURE', `Host/DOM global '${node.text}' forbidden in worklet-pure audio module '${rel}'`);
+      }
     }
 
     // 2. Determinism bans in src/sim/** and src/content/**

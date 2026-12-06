@@ -1,10 +1,13 @@
-// Fire Sharker v0.1 — IndexedDB persistence with single-transaction atomic commits.
+// Fire Sharker v1.0 — Transactional IndexedDB persistence (DB v2) with single-transaction
+// atomic commits, durable `ownerRunId` checkpoint locking, one-shot V1->V2 migration + backup,
+// and read-modify-write Hangar mutations.
 //
-// One object store holds two records: `squadron_save` (meta progression) and
-// `run_checkpoint` (the active run). Every credit of run rewards is applied inside the
-// SAME IndexedDB transaction that advances or deletes the checkpoint, so a crash can
-// never persist a payout and forget it (or the reverse). Checkpoint commits are
-// idempotent by `(runId, paidThroughSector)`; settlements by `settledRunIds`.
+// One object store holds `squadron_save`, `run_checkpoint`, and (on upgrade from v1)
+// `squadron_save_backup_v1`. Every reward credit, checkpoint advance, checkpoint retirement,
+// or Hangar mutation executes atomically inside a single transaction.
+import { AIRFRAMES, applyAirframeAutoUnlocks } from '../content/airframes';
+import { MODULES } from '../content/modules';
+import { CONTENT_REGISTRY } from '../content/registry';
 import type {
   AtomicCheckpointCommit,
   AtomicSettlementCommit,
@@ -13,48 +16,64 @@ import type {
   DisplayScaleMode,
   EquippedModuleSlot,
   GraphicsQuality,
+  LaunchRunSpec,
+  NamedLoadoutPreset,
   PilotLoadout,
   RetrofitCommand,
-  RunCheckpointV1,
+  RunCheckpointV2,
   RunMode,
   ScreenShakeMode,
   SquadronSaveV1,
+  SquadronSaveV2,
   UserSettingsSave,
+  WeaponMasteryEntry,
 } from '../content/saveTypes';
-import { applyAirframeAutoUnlocks } from '../content/airframes';
-import { MODULES } from '../content/modules';
-import type {
-  AirframeId,
-  BlueprintId,
-  BossId,
-  EvolutionId,
-  ModuleId,
-  ModuleSlot,
-  ModuleTier,
-  ResolvedPilotLoadout,
-  SectorId,
-  TechTier,
-  WeaponId,
+import {
+  DEFAULT_RUN_RULES,
+  type AirframeId,
+  type BlueprintId,
+  type BossId,
+  type ContractId,
+  type EvolutionId,
+  type LiveryId,
+  type ModuleId,
+  type ModuleSlot,
+  type ModuleTier,
+  type ResolvedPilotLoadout,
+  type RunRules,
+  type SectorId,
+  type SortieKind,
+  type TechTier,
+  type WeaponId,
 } from '../content/types';
+import { BOSS_REACH_XP_BONUS, STARTER_WEAPON_IDS, applyMilestoneUnlocks } from '../content/unlockRules';
+import { EVOLUTIONS, WEAPONS } from '../content/weapons';
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
 /* ------------------------------------------------------------------ */
 
 export const STORAGE_DB_NAME = 'fire_sharker_db';
-export const STORAGE_DB_VERSION = 1;
+export const STORAGE_DB_VERSION = 2;
 export const STORE_NAME = 'records';
 export const SQUADRON_SAVE_KEY = 'squadron_save';
+export const SQUADRON_BACKUP_V1_KEY = 'squadron_save_backup_v1';
 export const RUN_CHECKPOINT_KEY = 'run_checkpoint';
 export const TAB_LOCK_CHANNEL = 'fire_sharker_tab_lock';
+export const WRITER_BUILD = '1.0.0';
 
 export const MEMORY_DURABILITY_WARNING =
   'Storage unavailable (private browsing) — progress will not persist after closing this tab.';
 
+export const RETIRED_V1_CHECKPOINT_NOTICE =
+  'Previous v0.3 run checkpoint was retired on upgrade — all banked Squadron progress and Salvage were preserved.';
+
 const SAVE_EXPORT_FORMAT = 'fire_sharker_save';
 const DEFAULT_ARBITRATION_MS = 40;
 /** Starter trinity every squadron owns; old saves are migrated to include it. */
-export const STARTER_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
+export const STARTER_WEAPONS: readonly WeaponId[] = STARTER_WEAPON_IDS;
+/** Starter cosmetic liveries (P1 Crimson Classic, P2 Amber Ace). */
+export const DEFAULT_LIVERIES: readonly [LiveryId, LiveryId] = ['livery_crimson', 'livery_amber'];
 /** Idempotency ledger cap: only the most recent runs are remembered. */
 export const MAX_SETTLED_RUN_IDS = 64;
 
@@ -75,37 +94,75 @@ export type SortieOutcome = 'victory' | 'game_over' | 'abort';
  */
 export interface SettlementCommitRequest extends AtomicSettlementCommit {
   readonly outcome?: SortieOutcome;
+  /** False in Boss Practice (0 XP / 0 Reach XP / 0 stats writes). Defaults to true. */
+  readonly rewardsEnabled?: boolean;
+}
+
+export type CheckpointCommitResult =
+  | { readonly ok: true; readonly paid: boolean; readonly squadron: SquadronSaveV2 }
+  | {
+      readonly ok: false;
+      readonly conflict: 'foreign_checkpoint_owner' | 'tab_lock' | 'already_settled';
+      readonly ownerRunId?: string;
+      readonly squadron: SquadronSaveV2;
+    };
+
+export interface HangarMutationResult {
+  readonly ok: boolean;
+  readonly squadron: SquadronSaveV2;
 }
 
 export interface StorageAdapter {
   /** `true` for IndexedDB, `false` for the in-memory fallback. */
   readonly isDurable: boolean;
   readonly durabilityWarning: string | null;
+  readonly retiredCheckpointNotice: string | null;
   readonly lastResumeRejection: ResumeRejection;
   /** Invoked when another tab already owns the run this tab tried to resume. */
   onTabLockConflict: ((runId: string) => void) | null;
-  loadSquadron(): Promise<SquadronSaveV1 | null>;
-  saveSquadron(save: SquadronSaveV1): Promise<void>;
+  loadSquadron(): Promise<SquadronSaveV2 | null>;
+  saveSquadron(save: SquadronSaveV2): Promise<void>;
+  /**
+   * Transactional read-modify-write for all Hangar commands against current durable storage.
+   * Returns `{ ok: false, squadron: current }` without writing when `fn(current)` returns `null`.
+   */
+  commitHangarMutation(fn: (current: SquadronSaveV2) => SquadronSaveV2 | null): Promise<HangarMutationResult>;
+  /**
+   * Single-path Reach-on-Abort safety net: immediately persists an idempotent set union of
+   * `bossId` onto `reachedBossIds` (unlocking Boss Practice + next Tech Tier with 0 XP).
+   */
+  recordBossReached(bossId: BossId): Promise<SquadronSaveV2>;
   /** Returns `null` (and discards) stale or incompatible checkpoints; never touches `squadron_save`. */
-  loadCheckpoint(expectedSimSchema: number, expectedContentHash: number): Promise<RunCheckpointV1 | null>;
-  /** Credits the checkpoint's reward delta and stores both records in ONE transaction. */
-  commitSectorCheckpoint(req: AtomicCheckpointCommit): Promise<SquadronSaveV1>;
+  loadCheckpoint(expectedSimSchema: number, expectedContentHash: number): Promise<RunCheckpointV2 | null>;
+  /**
+   * Credits the checkpoint's reward delta and stores both records in ONE transaction.
+   * Rejects foreign runs (`existing.ownerRunId !== req.checkpoint.runId`) with an explicit conflict.
+   */
+  commitSectorCheckpoint(req: AtomicCheckpointCommit): Promise<CheckpointCommitResult>;
   /** Settles a run (payout + `settledRunIds` + checkpoint delete) in ONE transaction. */
-  commitSortieSettlement(req: SettlementCommitRequest): Promise<SquadronSaveV1>;
+  commitSortieSettlement(req: SettlementCommitRequest): Promise<SquadronSaveV2>;
   /** Acquires the multi-tab lease for `runId` and returns its checkpoint, or `null`. */
-  consumeCheckpointForResume(runId: string): Promise<RunCheckpointV1 | null>;
+  consumeCheckpointForResume(runId: string): Promise<RunCheckpointV2 | null>;
   /** Durably deletes `run_checkpoint` when it belongs to `runId`, then releases the tab lease. */
   deleteCheckpoint(runId: string): Promise<void>;
   /** Releases this tab's lease on `runId` (e.g. when a checkpoint fails to deserialize). */
   releaseRunLock(runId: string): void;
-  exportSaveJson(save: SquadronSaveV1): string;
-  importSaveJson(raw: string): SquadronSaveV1 | null;
+  exportSaveJson(save: SquadronSaveV2): string;
+  importSaveJson(raw: string): SquadronSaveV2 | null;
+  /** Parses raw or enveloped V1/V2 save JSON and writes it while retiring any active checkpoint atomically. */
+  importAndPersistSave(raw: string): Promise<SquadronSaveV2 | null>;
   close(): void;
 }
 
 export interface StorageAdapterOptions {
   /** BroadcastChannel arbitration window in ms (lower = faster resume; used by tests). */
   readonly arbitrationMs?: number;
+  /** Invoked before `open` resolves if another open connection blocks DB v1->v2 upgrade. */
+  readonly onBlocked?: () => void;
+  /** Invoked if another tab triggers a version change and this connection closes. */
+  readonly onVersionChange?: () => void;
+  /** Optional test hook executed inside the DB v1->v2 `onupgradeneeded` transaction before commit. */
+  readonly onUpgradeHook?: () => void;
 }
 
 /* ------------------------------------------------------------------ */
@@ -309,34 +366,76 @@ export const EMPTY_REWARDS: BankedRunRewards = {
   newBlueprints: [],
   clearedBossIds: [],
   reachedBossIds: [],
+  weaponMasteryXp: {},
+  completedContractIds: [],
+  trueClear: false,
 };
+
+interface CreditRewardsOptions {
+  readonly updatedAtIso?: string;
+  /** Pay +40 one-time Boss-Reach XP per newly-reached boss (false on abort or boss_practice). */
+  readonly payReachXp: boolean;
+}
 
 /**
  * Credits `total − credited` onto `base`. Banked reward counters are cumulative for a run,
  * so the delta is what has not been paid yet; list-shaped rewards are set unions.
  */
 function creditRewards(
-  base: SquadronSaveV1,
+  base: SquadronSaveV2,
   total: BankedRunRewards,
   credited: BankedRunRewards,
-  updatedAtIso: string = nowIso(),
-): SquadronSaveV1 {
+  opts: CreditRewardsOptions,
+): SquadronSaveV2 {
   const progress: Partial<Record<BlueprintId, number>> = { ...base.blueprintFragmentProgress };
   for (const id of Object.keys(total.blueprintFragmentProgress) as BlueprintId[]) {
     const gain = Math.max(0, (total.blueprintFragmentProgress[id] ?? 0) - (credited.blueprintFragmentProgress[id] ?? 0));
     if (gain > 0) progress[id] = (progress[id] ?? 0) + gain;
   }
-  return {
+
+  const totalMastery = total.weaponMasteryXp ?? {};
+  const creditedMastery = credited.weaponMasteryXp ?? {};
+  const mastery: Record<WeaponId, WeaponMasteryEntry> = {
+    wpn_spread: { ...base.weaponMastery.wpn_spread },
+    wpn_flame: { ...base.weaponMastery.wpn_flame },
+    wpn_beam: { ...base.weaponMastery.wpn_beam },
+  };
+  for (const id of Object.keys(totalMastery) as WeaponId[]) {
+    if (mastery[id] === undefined) continue;
+    const gain = Math.max(0, (totalMastery[id] ?? 0) - (creditedMastery[id] ?? 0));
+    if (gain > 0) mastery[id] = { ...mastery[id], xp: mastery[id].xp + gain };
+  }
+
+  const completedContracts = unionAll(base.contracts.completedIds, total.completedContractIds ?? []);
+  const armedId =
+    base.contracts.armedId !== null && completedContracts.includes(base.contracts.armedId)
+      ? null
+      : base.contracts.armedId;
+
+  let reachXpBonus = 0;
+  let reachXpPaidBossIds = base.reachXpPaidBossIds;
+  if (opts.payReachXp && total.reachedBossIds.length > 0) {
+    const newlyPaid = total.reachedBossIds.filter((id) => !base.reachXpPaidBossIds.includes(id));
+    if (newlyPaid.length > 0) {
+      reachXpBonus = newlyPaid.length * BOSS_REACH_XP_BONUS;
+      reachXpPaidBossIds = unionAll(base.reachXpPaidBossIds, newlyPaid);
+    }
+  }
+
+  return applyMilestoneUnlocks({
     ...base,
-    updatedAtIso,
+    updatedAtIso: opts.updatedAtIso ?? nowIso(),
     salvage: base.salvage + Math.max(0, total.salvage - credited.salvage),
-    squadronXp: base.squadronXp + Math.max(0, total.squadronXp - credited.squadronXp),
+    squadronXp: base.squadronXp + Math.max(0, total.squadronXp - credited.squadronXp) + reachXpBonus,
     blueprintFragments: base.blueprintFragments + Math.max(0, total.blueprintFragments - credited.blueprintFragments),
     blueprintFragmentProgress: progress,
     unlockedBlueprints: unionAll(base.unlockedBlueprints, total.newBlueprints),
     clearedBossIds: unionAll(base.clearedBossIds, total.clearedBossIds),
     reachedBossIds: unionAll(base.reachedBossIds, total.reachedBossIds),
-  };
+    reachXpPaidBossIds,
+    weaponMastery: mastery,
+    contracts: { armedId, completedIds: completedContracts },
+  });
 }
 
 function migrateRewards(raw: unknown): BankedRunRewards {
@@ -349,11 +448,14 @@ function migrateRewards(raw: unknown): BankedRunRewards {
     newBlueprints: strArray(raw.newBlueprints) as BlueprintId[],
     clearedBossIds: strArray(raw.clearedBossIds) as BossId[],
     reachedBossIds: strArray(raw.reachedBossIds) as BossId[],
+    weaponMasteryXp: numRecord(raw.weaponMasteryXp) as Partial<Record<WeaponId, number>>,
+    completedContractIds: strArray(raw.completedContractIds) as ContractId[],
+    trueClear: bool(raw.trueClear, false),
   };
 }
 
 /* ------------------------------------------------------------------ */
-/* Squadron save: defaults & migration                                 */
+/* Squadron save: defaults & V1 -> V2 lossless migration               */
 /* ------------------------------------------------------------------ */
 
 const MODULE_SLOTS: readonly ModuleSlot[] = ['shield_core', 'wingman', 'ordnance', 'avionics'];
@@ -361,6 +463,7 @@ const SCREEN_SHAKE_MODES: readonly ScreenShakeMode[] = ['full', 'reduced', 'off'
 const COLOR_BLIND_MODES: readonly ColorBlindMode[] = ['off', 'deuteranopia', 'protanopia', 'tritanopia', 'high_contrast'];
 const GRAPHICS_QUALITIES: readonly GraphicsQuality[] = ['auto', 'high', 'balanced', 'retro'];
 const DISPLAY_SCALE_MODES: readonly DisplayScaleMode[] = ['sharp_fit', 'integer'];
+const MODULE_TIERS: readonly ModuleTier[] = ['standard', 'military', 'prototype'];
 
 const DEFAULT_SETTINGS: UserSettingsSave = {
   alwaysShowHitbox: false,
@@ -379,7 +482,15 @@ const DEFAULT_SETTINGS: UserSettingsSave = {
   keyBindings: {},
 };
 
-export function createDefaultSquadronSave(): SquadronSaveV1 {
+function createDefaultMastery(): Record<WeaponId, WeaponMasteryEntry> {
+  return {
+    wpn_spread: { xp: 0, unlockedNodeIds: [] },
+    wpn_flame: { xp: 0, unlockedNodeIds: [] },
+    wpn_beam: { xp: 0, unlockedNodeIds: [] },
+  };
+}
+
+export function createDefaultSquadronSave(): SquadronSaveV2 {
   const loadout: PilotLoadout = {
     airframeId: 'chassis_balanced',
     primaryWeaponId: 'wpn_spread',
@@ -389,8 +500,9 @@ export function createDefaultSquadronSave(): SquadronSaveV1 {
     modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
   };
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     updatedAtIso: nowIso(),
+    writerBuild: WRITER_BUILD,
     salvage: 0,
     squadronXp: 0,
     squadronRank: 1,
@@ -407,18 +519,26 @@ export function createDefaultSquadronSave(): SquadronSaveV1 {
     unlockedBossPractice: [],
     clearedBossIds: [],
     reachedBossIds: [],
+    reachXpPaidBossIds: [],
     settledRunIds: [],
     p1Loadout: loadout,
     p2Loadout: loadout,
     coopModeEnabled: false,
     loadoutPresets: [],
+    weaponMastery: createDefaultMastery(),
+    unlockedLiveries: [...DEFAULT_LIVERIES],
+    equippedLiveries: [DEFAULT_LIVERIES[0], DEFAULT_LIVERIES[1]],
+    contracts: { armedId: null, completedIds: [] },
+    bestSectorTicks: {},
+    bestCampaignTicks: null,
+    threatRankUnlocked: false,
+    maxThreatCleared: 0,
     settings: { ...DEFAULT_SETTINGS, keyBindings: {} },
     stats: { totalSorties: 0, bestScoreSolo: 0, bestScoreCoop: 0, bestSector1Ticks: null, totalFullDismantles: 0 },
   };
 }
 
-const MODULE_TIERS: readonly ModuleTier[] = ['standard', 'military', 'prototype'];
-
+/** Validates all loadout IDs against `CONTENT_REGISTRY` (stripping unknown / mismatched entries). */
 function migrateLoadout(raw: unknown, fallback: PilotLoadout): PilotLoadout {
   if (!isRecord(raw)) return fallback;
   const modules: Record<ModuleSlot, EquippedModuleSlot | null> = { shield_core: null, wingman: null, ordnance: null, avionics: null };
@@ -431,17 +551,39 @@ function migrateLoadout(raw: unknown, fallback: PilotLoadout): PilotLoadout {
     if (!MODULE_TIERS.includes(slotRaw.tier as ModuleTier)) continue;
     modules[slot] = { moduleId: slotRaw.moduleId as ModuleId, tier: slotRaw.tier as ModuleTier };
   }
-  const primaryWeaponId = (typeof raw.primaryWeaponId === 'string' ? raw.primaryWeaponId : fallback.primaryWeaponId) as WeaponId;
-  let secondaryWeaponId = typeof raw.secondaryWeaponId === 'string' ? (raw.secondaryWeaponId as WeaponId) : null;
-  let secondaryEvolutionId = typeof raw.secondaryEvolutionId === 'string' ? (raw.secondaryEvolutionId as EvolutionId) : null;
+  const airframeId: AirframeId =
+    typeof raw.airframeId === 'string' && AIRFRAMES[raw.airframeId as AirframeId] !== undefined
+      ? (raw.airframeId as AirframeId)
+      : fallback.airframeId;
+  const primaryWeaponId: WeaponId =
+    typeof raw.primaryWeaponId === 'string' && WEAPONS[raw.primaryWeaponId as WeaponId] !== undefined
+      ? (raw.primaryWeaponId as WeaponId)
+      : fallback.primaryWeaponId;
+  let primaryEvolutionId: EvolutionId | null =
+    typeof raw.primaryEvolutionId === 'string' && EVOLUTIONS[raw.primaryEvolutionId as EvolutionId]?.baseWeaponId === primaryWeaponId
+      ? (raw.primaryEvolutionId as EvolutionId)
+      : null;
+  let secondaryWeaponId: WeaponId | null =
+    typeof raw.secondaryWeaponId === 'string' && WEAPONS[raw.secondaryWeaponId as WeaponId] !== undefined
+      ? (raw.secondaryWeaponId as WeaponId)
+      : null;
+  let secondaryEvolutionId: EvolutionId | null =
+    typeof raw.secondaryEvolutionId === 'string' &&
+    secondaryWeaponId !== null &&
+    EVOLUTIONS[raw.secondaryEvolutionId as EvolutionId]?.baseWeaponId === secondaryWeaponId
+      ? (raw.secondaryEvolutionId as EvolutionId)
+      : null;
   if (secondaryWeaponId === primaryWeaponId) {
     secondaryWeaponId = null;
     secondaryEvolutionId = null;
   }
+  if (primaryEvolutionId !== null && EVOLUTIONS[primaryEvolutionId]?.baseWeaponId !== primaryWeaponId) {
+    primaryEvolutionId = null;
+  }
   return {
-    airframeId: (typeof raw.airframeId === 'string' ? raw.airframeId : fallback.airframeId) as AirframeId,
+    airframeId,
     primaryWeaponId,
-    primaryEvolutionId: typeof raw.primaryEvolutionId === 'string' ? (raw.primaryEvolutionId as EvolutionId) : null,
+    primaryEvolutionId,
     secondaryWeaponId,
     secondaryEvolutionId,
     modules,
@@ -480,38 +622,83 @@ function migrateSettings(raw: unknown): UserSettingsSave {
   };
 }
 
+function migrateUnlockedModules(raw: unknown): Partial<Record<ModuleId, readonly ModuleTier[]>> {
+  const out: Partial<Record<ModuleId, readonly ModuleTier[]>> = {};
+  if (!isRecord(raw)) return out;
+  for (const [id, tiers] of Object.entries(raw)) {
+    if (CONTENT_REGISTRY.modules[id as ModuleId] === undefined) continue;
+    const clean = strArray(tiers).filter((t): t is ModuleTier => MODULE_TIERS.includes(t as ModuleTier));
+    if (clean.length > 0) out[id as ModuleId] = Array.from(new Set(clean));
+  }
+  return out;
+}
+
+function migrateMastery(raw: unknown): Record<WeaponId, WeaponMasteryEntry> {
+  const out = createDefaultMastery();
+  if (!isRecord(raw)) return out;
+  for (const wpn of STARTER_WEAPONS) {
+    const entry = raw[wpn];
+    if (!isRecord(entry)) continue;
+    out[wpn] = {
+      xp: Math.max(0, num(entry.xp, 0)),
+      unlockedNodeIds: Array.from(new Set(strArray(entry.unlockedNodeIds))),
+    };
+  }
+  return out;
+}
+
+function migrateNamedPresets(raw: unknown, fallback: PilotLoadout): NamedLoadoutPreset[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NamedLoadoutPreset[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!isRecord(item)) continue;
+    if (isRecord(item.loadout)) {
+      out.push({
+        id: str(item.id, `preset_${i + 1}`),
+        name: str(item.name, `PRESET ${i + 1}`),
+        loadout: migrateLoadout(item.loadout, fallback),
+      });
+    } else {
+      // Legacy V1 PilotLoadout[] preset shape
+      out.push({
+        id: `preset_${i + 1}`,
+        name: `PRESET ${i + 1}`,
+        loadout: migrateLoadout(item, fallback),
+      });
+    }
+  }
+  return out;
+}
+
 /**
- * Validates/migrates a raw `squadron_save` record to V1. Unknown versions and
- * non-objects yield `null`; individual corrupt or missing fields fall back to defaults
- * so one bad field never wipes the whole squadron.
+ * One-shot monotonic V1 -> V2 migration.
+ * - Grandfathers `secondaryHardpointUnlocked = true` for ALL existing V1 saves.
+ * - Runs legacy `applyAirframeAutoUnlocks` ONCE so v0.1-v0.3 clearances keep Valkyrie/Phantom.
+ * - Preserves all unlocked module tiers, presets, settled run IDs, and Sector 1 best time.
+ * - Validates all loadout IDs against `CONTENT_REGISTRY`.
  */
-export function migrateSquadronSave(raw: unknown): SquadronSaveV1 | null {
+export function migrateV1toV2(raw: unknown): SquadronSaveV2 | null {
   if (!isRecord(raw) || raw.schemaVersion !== 1) return null;
   const defaults = createDefaultSquadronSave();
   const stats = isRecord(raw.stats) ? raw.stats : {};
-  const unlockedModules: Partial<Record<ModuleId, readonly ModuleTier[]>> = {};
-  if (isRecord(raw.unlockedModules)) {
-    for (const [id, tiers] of Object.entries(raw.unlockedModules)) unlockedModules[id as ModuleId] = strArray(tiers) as ModuleTier[];
-  }
-  const presets: PilotLoadout[] = Array.isArray(raw.loadoutPresets)
-    ? raw.loadoutPresets.filter(isRecord).map((p) => migrateLoadout(p, defaults.p1Loadout))
-    : [];
-  return applyAirframeAutoUnlocks({
+  const bestSector1Ticks = typeof stats.bestSector1Ticks === 'number' && Number.isFinite(stats.bestSector1Ticks) ? stats.bestSector1Ticks : null;
+
+  const v1Normalized: SquadronSaveV1 = {
     schemaVersion: 1,
     updatedAtIso: str(raw.updatedAtIso, defaults.updatedAtIso),
     salvage: num(raw.salvage, 0),
     squadronXp: num(raw.squadronXp, 0),
-    squadronRank: num(raw.squadronRank, defaults.squadronRank),
-    techTier: isTechTier(raw.techTier) ? raw.techTier : defaults.techTier,
+    squadronRank: num(raw.squadronRank, 1),
+    techTier: isTechTier(raw.techTier) ? raw.techTier : 1,
     blueprintFragments: num(raw.blueprintFragments, 0),
     blueprintFragmentProgress: numRecord(raw.blueprintFragmentProgress) as Partial<Record<BlueprintId, number>>,
     unlockedBlueprints: strArray(raw.unlockedBlueprints) as BlueprintId[],
     unlockedAirframes: strArray(raw.unlockedAirframes) as AirframeId[],
-    secondaryHardpointUnlocked: bool(raw.secondaryHardpointUnlocked, false),
-    // Starter trinity is always unlocked so Flame & Beam show up in old saves' Hangars.
+    secondaryHardpointUnlocked: true,
     unlockedWeapons: unionAll(strArray(raw.unlockedWeapons) as WeaponId[], STARTER_WEAPONS),
     unlockedEvolutions: strArray(raw.unlockedEvolutions) as EvolutionId[],
-    unlockedModules,
+    unlockedModules: migrateUnlockedModules(raw.unlockedModules),
     unlockedActCiphers: num(raw.unlockedActCiphers, 0),
     unlockedBossPractice: strArray(raw.unlockedBossPractice) as BossId[],
     clearedBossIds: strArray(raw.clearedBossIds) as BossId[],
@@ -520,13 +707,138 @@ export function migrateSquadronSave(raw: unknown): SquadronSaveV1 | null {
     p1Loadout: migrateLoadout(raw.p1Loadout, defaults.p1Loadout),
     p2Loadout: migrateLoadout(raw.p2Loadout, defaults.p2Loadout),
     coopModeEnabled: bool(raw.coopModeEnabled, false),
-    loadoutPresets: presets,
+    loadoutPresets: [],
     settings: migrateSettings(raw.settings),
     stats: {
       totalSorties: num(stats.totalSorties, 0),
       bestScoreSolo: num(stats.bestScoreSolo, 0),
       bestScoreCoop: num(stats.bestScoreCoop, 0),
-      bestSector1Ticks: typeof stats.bestSector1Ticks === 'number' ? stats.bestSector1Ticks : null,
+      bestSector1Ticks,
+      totalFullDismantles: num(stats.totalFullDismantles, 0),
+    },
+  };
+
+  // One-shot legacy grandfathering for v0.1-v0.3 saves ONLY (never invoked in live v1.0 code).
+  const grandfathered = applyAirframeAutoUnlocks(v1Normalized);
+
+  const bestSectorTicks: Partial<Record<SectorId, number>> =
+    bestSector1Ticks !== null ? { sec_1_emerald_foothills: bestSector1Ticks } : {};
+
+  return applyMilestoneUnlocks({
+    schemaVersion: 2,
+    updatedAtIso: grandfathered.updatedAtIso,
+    writerBuild: WRITER_BUILD,
+    salvage: grandfathered.salvage,
+    squadronXp: grandfathered.squadronXp,
+    squadronRank: grandfathered.squadronRank,
+    techTier: grandfathered.techTier,
+    blueprintFragments: grandfathered.blueprintFragments,
+    blueprintFragmentProgress: grandfathered.blueprintFragmentProgress,
+    unlockedBlueprints: grandfathered.unlockedBlueprints,
+    unlockedAirframes: grandfathered.unlockedAirframes,
+    secondaryHardpointUnlocked: true, // Grandfathered for ALL existing V1 saves
+    unlockedWeapons: grandfathered.unlockedWeapons,
+    unlockedEvolutions: grandfathered.unlockedEvolutions,
+    unlockedModules: grandfathered.unlockedModules,
+    unlockedActCiphers: grandfathered.unlockedActCiphers,
+    unlockedBossPractice: grandfathered.unlockedBossPractice,
+    clearedBossIds: grandfathered.clearedBossIds,
+    reachedBossIds: grandfathered.reachedBossIds,
+    reachXpPaidBossIds: [...grandfathered.reachedBossIds],
+    settledRunIds: grandfathered.settledRunIds,
+    p1Loadout: grandfathered.p1Loadout,
+    p2Loadout: grandfathered.p2Loadout,
+    coopModeEnabled: grandfathered.coopModeEnabled,
+    loadoutPresets: migrateNamedPresets(raw.loadoutPresets, defaults.p1Loadout),
+    weaponMastery: createDefaultMastery(),
+    unlockedLiveries: [...DEFAULT_LIVERIES],
+    equippedLiveries: [DEFAULT_LIVERIES[0], DEFAULT_LIVERIES[1]],
+    contracts: { armedId: null, completedIds: [] },
+    bestSectorTicks,
+    bestCampaignTicks: null,
+    threatRankUnlocked: false,
+    maxThreatCleared: 0,
+    settings: grandfathered.settings,
+    stats: grandfathered.stats,
+  });
+}
+
+/**
+ * Validates/migrates a raw `squadron_save` record (V1 or V2) to `SquadronSaveV2`.
+ * Unknown versions and non-objects yield `null`; individual corrupt or missing fields
+ * fall back to defaults so one bad field never wipes the whole squadron.
+ */
+export function migrateSquadronSave(raw: unknown): SquadronSaveV2 | null {
+  if (!isRecord(raw)) return null;
+  if (raw.schemaVersion === 1) return migrateV1toV2(raw);
+  if (raw.schemaVersion !== 2) return null;
+
+  const defaults = createDefaultSquadronSave();
+  const stats = isRecord(raw.stats) ? raw.stats : {};
+  const bestSector1Ticks =
+    typeof stats.bestSector1Ticks === 'number' && Number.isFinite(stats.bestSector1Ticks) ? stats.bestSector1Ticks : null;
+  const rawBestSectorTicks = numRecord(raw.bestSectorTicks) as Partial<Record<SectorId, number>>;
+  if (bestSector1Ticks !== null && rawBestSectorTicks.sec_1_emerald_foothills === undefined) {
+    rawBestSectorTicks.sec_1_emerald_foothills = bestSector1Ticks;
+  }
+
+  const rawContracts = isRecord(raw.contracts) ? raw.contracts : {};
+  const rawEquipped = Array.isArray(raw.equippedLiveries) ? raw.equippedLiveries : [];
+  const equippedLiveries: readonly [LiveryId, LiveryId] = [
+    typeof rawEquipped[0] === 'string' ? rawEquipped[0] : DEFAULT_LIVERIES[0],
+    typeof rawEquipped[1] === 'string' ? rawEquipped[1] : DEFAULT_LIVERIES[1],
+  ];
+  const unlockedLiveries = unionAll(strArray(raw.unlockedLiveries), DEFAULT_LIVERIES);
+
+  const reachedBossIds = strArray(raw.reachedBossIds) as BossId[];
+  const reachXpPaidBossIds = Array.isArray(raw.reachXpPaidBossIds)
+    ? (strArray(raw.reachXpPaidBossIds) as BossId[])
+    : [];
+
+  return applyMilestoneUnlocks({
+    schemaVersion: 2,
+    updatedAtIso: str(raw.updatedAtIso, defaults.updatedAtIso),
+    writerBuild: str(raw.writerBuild, WRITER_BUILD),
+    salvage: num(raw.salvage, 0),
+    squadronXp: num(raw.squadronXp, 0),
+    squadronRank: num(raw.squadronRank, 1),
+    techTier: isTechTier(raw.techTier) ? raw.techTier : 1,
+    blueprintFragments: num(raw.blueprintFragments, 0),
+    blueprintFragmentProgress: numRecord(raw.blueprintFragmentProgress) as Partial<Record<BlueprintId, number>>,
+    unlockedBlueprints: strArray(raw.unlockedBlueprints) as BlueprintId[],
+    unlockedAirframes: strArray(raw.unlockedAirframes) as AirframeId[],
+    secondaryHardpointUnlocked: bool(raw.secondaryHardpointUnlocked, false),
+    unlockedWeapons: unionAll(strArray(raw.unlockedWeapons) as WeaponId[], STARTER_WEAPONS),
+    unlockedEvolutions: strArray(raw.unlockedEvolutions) as EvolutionId[],
+    unlockedModules: migrateUnlockedModules(raw.unlockedModules),
+    unlockedActCiphers: num(raw.unlockedActCiphers, 0),
+    unlockedBossPractice: strArray(raw.unlockedBossPractice) as BossId[],
+    clearedBossIds: strArray(raw.clearedBossIds) as BossId[],
+    reachedBossIds,
+    reachXpPaidBossIds,
+    settledRunIds: strArray(raw.settledRunIds).slice(-MAX_SETTLED_RUN_IDS),
+    p1Loadout: migrateLoadout(raw.p1Loadout, defaults.p1Loadout),
+    p2Loadout: migrateLoadout(raw.p2Loadout, defaults.p2Loadout),
+    coopModeEnabled: bool(raw.coopModeEnabled, false),
+    loadoutPresets: migrateNamedPresets(raw.loadoutPresets, defaults.p1Loadout),
+    weaponMastery: migrateMastery(raw.weaponMastery),
+    unlockedLiveries,
+    equippedLiveries,
+    contracts: {
+      armedId: typeof rawContracts.armedId === 'string' ? rawContracts.armedId : null,
+      completedIds: strArray(rawContracts.completedIds),
+    },
+    bestSectorTicks: rawBestSectorTicks,
+    bestCampaignTicks:
+      typeof raw.bestCampaignTicks === 'number' && Number.isFinite(raw.bestCampaignTicks) ? raw.bestCampaignTicks : null,
+    threatRankUnlocked: bool(raw.threatRankUnlocked, false),
+    maxThreatCleared: Math.max(0, num(raw.maxThreatCleared, 0)),
+    settings: migrateSettings(raw.settings),
+    stats: {
+      totalSorties: num(stats.totalSorties, 0),
+      bestScoreSolo: num(stats.bestScoreSolo, 0),
+      bestScoreCoop: num(stats.bestScoreCoop, 0),
+      bestSector1Ticks,
       totalFullDismantles: num(stats.totalFullDismantles, 0),
     },
   });
@@ -536,44 +848,132 @@ export function migrateSquadronSave(raw: unknown): SquadronSaveV1 | null {
 /* Checkpoint validation & migration                                   */
 /* ------------------------------------------------------------------ */
 
-function decodeCheckpoint(raw: unknown): RunCheckpointV1 | null {
-  if (!isRecord(raw) || raw.schemaVersion !== 1) return null;
+function decodeRunRules(raw: unknown): RunRules {
+  if (!isRecord(raw)) return DEFAULT_RUN_RULES;
+  const kind: SortieKind =
+    raw.kind === 'campaign' || raw.kind === 'boss_practice' || raw.kind === 'drop_in' ? raw.kind : 'campaign';
+  const practicePhase = raw.practicePhase === 2 ? 2 : raw.practicePhase === 3 ? 3 : 1;
+  const maxWeaponLevel =
+    raw.maxWeaponLevel === 1 || raw.maxWeaponLevel === 2 || raw.maxWeaponLevel === 3 || raw.maxWeaponLevel === 4
+      ? raw.maxWeaponLevel
+      : 4;
+  return {
+    kind,
+    startSectorIndex: num(raw.startSectorIndex, 0),
+    startSegmentIndex: num(raw.startSegmentIndex, 0),
+    practicePhase,
+    maxSectorIndex: num(raw.maxSectorIndex, 0),
+    maxWeaponLevel,
+    rewardRateBps: num(raw.rewardRateBps, 10_000),
+    rewardsEnabled: bool(raw.rewardsEnabled, true),
+    fragmentsEnabled: bool(raw.fragmentsEnabled, true),
+    fullClearEligible: bool(raw.fullClearEligible, true),
+    threatRank: num(raw.threatRank, 0),
+    sortieMultCapBps: num(raw.sortieMultCapBps, 30_000),
+    grazeMomentumMaxBps: num(raw.grazeMomentumMaxBps, 15_000),
+    armedContractId: typeof raw.armedContractId === 'string' ? raw.armedContractId : null,
+  };
+}
+
+function decodeLaunchSpec(
+  raw: unknown,
+  fallback: {
+    mode: RunMode;
+    seed: number;
+    sectorStart: SectorId;
+    p1Loadout: ResolvedPilotLoadout;
+    p2Loadout: ResolvedPilotLoadout | null;
+    maxSectorIndex: number;
+  },
+): LaunchRunSpec {
+  if (!isRecord(raw)) {
+    return {
+      rules: { ...DEFAULT_RUN_RULES, maxSectorIndex: fallback.maxSectorIndex },
+      seed: fallback.seed,
+      mode: fallback.mode,
+      sectorStart: fallback.sectorStart,
+      startWeaponLevel: 1,
+      initialAutofire: [true, true],
+      p1Loadout: fallback.p1Loadout,
+      p2Loadout: fallback.p2Loadout,
+      ownedBlueprints: [],
+      initialRerolls: 0,
+    };
+  }
+  const startWeaponLevel =
+    raw.startWeaponLevel === 1 || raw.startWeaponLevel === 2 || raw.startWeaponLevel === 3 || raw.startWeaponLevel === 4
+      ? raw.startWeaponLevel
+      : 1;
+  const af = Array.isArray(raw.initialAutofire) ? raw.initialAutofire : [true, true];
+  return {
+    rules: decodeRunRules(raw.rules),
+    seed: num(raw.seed, fallback.seed),
+    mode: raw.mode === 'coop' ? 'coop' : raw.mode === 'solo' ? 'solo' : fallback.mode,
+    sectorStart: (typeof raw.sectorStart === 'string' ? raw.sectorStart : fallback.sectorStart) as SectorId,
+    startWeaponLevel,
+    initialAutofire: [Boolean(af[0]), Boolean(af[1])],
+    p1Loadout: (isRecord(raw.p1Loadout) ? raw.p1Loadout : fallback.p1Loadout) as unknown as ResolvedPilotLoadout,
+    p2Loadout: (isRecord(raw.p2Loadout) ? raw.p2Loadout : fallback.p2Loadout) as unknown as ResolvedPilotLoadout | null,
+    ownedBlueprints: strArray(raw.ownedBlueprints) as BlueprintId[],
+    initialRerolls: Math.max(0, num(raw.initialRerolls, 0)),
+  };
+}
+
+function decodeCheckpoint(raw: unknown): RunCheckpointV2 | null {
+  if (!isRecord(raw) || raw.schemaVersion !== 2) return null;
   if (typeof raw.runId !== 'string' || raw.runId.length === 0) return null;
   if (typeof raw.simSchemaVersion !== 'number' || typeof raw.contentHash !== 'number') return null;
   if (typeof raw.paidThroughSector !== 'number' || raw.paidThroughSector < 0) return null;
   if (raw.mode !== 'solo' && raw.mode !== 'coop') return null;
   if (!isRecord(raw.p1LoadoutSnapshot)) return null;
   if (raw.p2LoadoutSnapshot !== null && !isRecord(raw.p2LoadoutSnapshot)) return null;
+  const ownerRunId = typeof raw.ownerRunId === 'string' && raw.ownerRunId.length > 0 ? raw.ownerRunId : raw.runId;
   const retrofitCommands: RetrofitCommand[] = Array.isArray(raw.retrofitCommands)
     ? (raw.retrofitCommands.filter(isRecord) as unknown as RetrofitCommand[])
     : [];
+  const nextSectorId = (typeof raw.nextSectorId === 'string' ? raw.nextSectorId : 'sec_1_emerald_foothills') as SectorId;
+  const seed = num(raw.seed, 0);
+  const p1LoadoutSnapshot = raw.p1LoadoutSnapshot as unknown as ResolvedPilotLoadout;
+  const p2LoadoutSnapshot = (raw.p2LoadoutSnapshot ?? null) as unknown as ResolvedPilotLoadout | null;
+  const validMaxSector =
+    typeof raw.maxSectorIndex === 'number' && Number.isFinite(raw.maxSectorIndex) && raw.maxSectorIndex >= 0
+      ? raw.maxSectorIndex
+      : undefined;
+  const launchSpec = decodeLaunchSpec(raw.launchSpec, {
+    mode: raw.mode as RunMode,
+    seed,
+    sectorStart: nextSectorId,
+    p1Loadout: p1LoadoutSnapshot,
+    p2Loadout: p2LoadoutSnapshot,
+    maxSectorIndex: validMaxSector ?? 0,
+  });
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    ownerRunId,
     runId: raw.runId,
     savedAtIso: str(raw.savedAtIso, ''),
     simSchemaVersion: raw.simSchemaVersion,
     contentHash: raw.contentHash,
     paidThroughSector: raw.paidThroughSector,
     mode: raw.mode as RunMode,
-    nextSectorId: (typeof raw.nextSectorId === 'string' ? raw.nextSectorId : 'sec_1_emerald_foothills') as SectorId,
-    seed: num(raw.seed, 0),
-    p1LoadoutSnapshot: raw.p1LoadoutSnapshot as unknown as ResolvedPilotLoadout,
-    p2LoadoutSnapshot: (raw.p2LoadoutSnapshot ?? null) as unknown as ResolvedPilotLoadout | null,
+    nextSectorId,
+    seed,
+    launchSpec,
+    p1LoadoutSnapshot,
+    p2LoadoutSnapshot,
     worldSnapshot: raw.worldSnapshot,
     inputLog: Array.isArray(raw.inputLog) ? raw.inputLog.filter((x): x is number => typeof x === 'number') : [],
     retrofitCommands,
     bankedRewards: migrateRewards(raw.bankedRewards),
-    ...(typeof raw.maxSectorIndex === 'number' && Number.isFinite(raw.maxSectorIndex) && raw.maxSectorIndex >= 0
-      ? { maxSectorIndex: raw.maxSectorIndex }
-      : {}),
+    ...(validMaxSector !== undefined ? { maxSectorIndex: validMaxSector } : {}),
   };
 }
 
 /**
  * Returns the checkpoint only when it matches the running build's sim schema and content
- * hash; stale or corrupt checkpoints yield `null`.
+ * hash; stale, V1, or corrupt checkpoints yield `null`.
  */
-export function migrateCheckpoint(raw: unknown, expectedSimSchema: number, expectedContentHash: number): RunCheckpointV1 | null {
+export function migrateCheckpoint(raw: unknown, expectedSimSchema: number, expectedContentHash: number): RunCheckpointV2 | null {
   const cp = decodeCheckpoint(raw);
   if (cp === null || cp.simSchemaVersion !== expectedSimSchema || cp.contentHash !== expectedContentHash) return null;
   return cp;
@@ -583,11 +983,11 @@ export function migrateCheckpoint(raw: unknown, expectedSimSchema: number, expec
 /* JSON export / import                                                */
 /* ------------------------------------------------------------------ */
 
-export function exportSaveJson(save: SquadronSaveV1): string {
-  return JSON.stringify({ format: SAVE_EXPORT_FORMAT, schemaVersion: 1, exportedAtIso: nowIso(), save });
+export function exportSaveJson(save: SquadronSaveV2): string {
+  return JSON.stringify({ format: SAVE_EXPORT_FORMAT, schemaVersion: 2, exportedAtIso: nowIso(), save });
 }
 
-export function importSaveJson(raw: string): SquadronSaveV1 | null {
+export function importSaveJson(raw: string): SquadronSaveV2 | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (isRecord(parsed) && parsed.format === SAVE_EXPORT_FORMAT) return migrateSquadronSave(parsed.save);
@@ -603,14 +1003,33 @@ export function importSaveJson(raw: string): SquadronSaveV1 | null {
 
 /**
  * Durable progression is taken from the record read inside the transaction; the caller's
- * snapshot only contributes run statistics, merged monotonically. Hangar purchases or payouts
+ * snapshot only contributes run statistics and monotonic flags. Hangar purchases or payouts
  * made by another tab (or an earlier checkpoint) can never be overwritten by a stale snapshot.
  */
-function mergeSettlementBase(stored: SquadronSaveV1, caller: SquadronSaveV1): SquadronSaveV1 {
+function mergeSettlementBase(stored: SquadronSaveV2, caller: SquadronSaveV2): SquadronSaveV2 {
   const a = stored.stats;
   const b = caller.stats;
+  const bestSectorTicks: Partial<Record<SectorId, number>> = { ...stored.bestSectorTicks };
+  for (const id of Object.keys(caller.bestSectorTicks) as SectorId[]) {
+    const bv = caller.bestSectorTicks[id];
+    if (bv === undefined) continue;
+    const av = bestSectorTicks[id];
+    bestSectorTicks[id] = av === undefined ? bv : Math.min(av, bv);
+  }
+  const bestCampaignTicks =
+    stored.bestCampaignTicks === null
+      ? caller.bestCampaignTicks
+      : caller.bestCampaignTicks === null
+        ? stored.bestCampaignTicks
+        : Math.min(stored.bestCampaignTicks, caller.bestCampaignTicks);
   return {
     ...stored,
+    secondaryHardpointUnlocked: stored.secondaryHardpointUnlocked || caller.secondaryHardpointUnlocked,
+    unlockedActCiphers: Math.max(stored.unlockedActCiphers, caller.unlockedActCiphers),
+    threatRankUnlocked: stored.threatRankUnlocked || caller.threatRankUnlocked,
+    maxThreatCleared: Math.max(stored.maxThreatCleared, caller.maxThreatCleared),
+    bestSectorTicks,
+    bestCampaignTicks,
     stats: {
       totalSorties: Math.max(a.totalSorties, b.totalSorties),
       bestScoreSolo: Math.max(a.bestScoreSolo, b.bestScoreSolo),
@@ -631,25 +1050,67 @@ abstract class BaseStorageAdapter implements StorageAdapter {
   lastResumeRejection: ResumeRejection = 'none';
   abstract readonly isDurable: boolean;
   abstract readonly durabilityWarning: string | null;
+  readonly retiredCheckpointNotice: string | null;
   private closed = false;
 
-  constructor(protected readonly store: TxStore) {}
+  constructor(
+    protected readonly store: TxStore,
+    retiredCheckpointNotice: string | null = null,
+  ) {
+    this.retiredCheckpointNotice = retiredCheckpointNotice;
+  }
 
   protected abstract acquireTabLock(runId: string): Promise<boolean>;
   protected abstract releaseTabLock(runId: string): void;
   protected abstract dispose(): void;
 
-  async loadSquadron(): Promise<SquadronSaveV1 | null> {
+  async loadSquadron(): Promise<SquadronSaveV2 | null> {
     return this.store.transaction('readonly', async (tx) => migrateSquadronSave(await tx.get(SQUADRON_SAVE_KEY)));
   }
 
-  async saveSquadron(save: SquadronSaveV1): Promise<void> {
+  async saveSquadron(save: SquadronSaveV2): Promise<void> {
     await this.store.transaction('readwrite', async (tx) => {
       await tx.put(SQUADRON_SAVE_KEY, save);
     });
   }
 
-  async loadCheckpoint(expectedSimSchema: number, expectedContentHash: number): Promise<RunCheckpointV1 | null> {
+  async commitHangarMutation(fn: (current: SquadronSaveV2) => SquadronSaveV2 | null): Promise<HangarMutationResult> {
+    return this.store.transaction('readwrite', async (tx) => {
+      const current = migrateSquadronSave(await tx.get(SQUADRON_SAVE_KEY)) ?? createDefaultSquadronSave();
+      const candidate = fn(current);
+      if (candidate === null) return { ok: false, squadron: current };
+      const persisted = applyMilestoneUnlocks({
+        ...candidate,
+        schemaVersion: 2,
+        writerBuild: WRITER_BUILD,
+        updatedAtIso: nowIso(),
+      });
+      await tx.put(SQUADRON_SAVE_KEY, persisted);
+      return { ok: true, squadron: persisted };
+    });
+  }
+
+  async recordBossReached(bossId: BossId): Promise<SquadronSaveV2> {
+    return this.store.transaction('readwrite', async (tx) => {
+      const current = migrateSquadronSave(await tx.get(SQUADRON_SAVE_KEY)) ?? createDefaultSquadronSave();
+      const next = applyMilestoneUnlocks({
+        ...current,
+        reachedBossIds: unionAll(current.reachedBossIds, [bossId]),
+      });
+      if (
+        next.reachedBossIds.length === current.reachedBossIds.length &&
+        next.unlockedBossPractice.length === current.unlockedBossPractice.length &&
+        next.techTier === current.techTier
+      ) {
+        return current;
+      }
+      const persisted: SquadronSaveV2 = { ...next, updatedAtIso: nowIso() };
+      await tx.put(SQUADRON_SAVE_KEY, persisted);
+      return persisted;
+    });
+  }
+
+  async loadCheckpoint(expectedSimSchema: number, expectedContentHash: number): Promise<RunCheckpointV2 | null> {
     return this.store.transaction('readwrite', async (tx) => {
       const raw = await tx.get(RUN_CHECKPOINT_KEY);
       if (raw === undefined) return null;
@@ -664,49 +1125,84 @@ abstract class BaseStorageAdapter implements StorageAdapter {
     });
   }
 
-  async commitSectorCheckpoint(req: AtomicCheckpointCommit): Promise<SquadronSaveV1> {
-    const next = req.checkpoint;
+  async commitSectorCheckpoint(req: AtomicCheckpointCommit): Promise<CheckpointCommitResult> {
+    const next: RunCheckpointV2 = {
+      ...req.checkpoint,
+      schemaVersion: 2,
+      ownerRunId: req.checkpoint.runId,
+    };
     // Claim the lease BEFORE opening the transaction: an IndexedDB transaction must not be
-    // held open across the async BroadcastChannel arbitration window. Owning the lease keeps
-    // another tab from resuming this live run while it is still being played here.
+    // held open across the async BroadcastChannel arbitration window.
     const ownsRun = await this.acquireTabLock(next.runId);
     return this.store.transaction('readwrite', async (tx) => {
       const storedSave = migrateSquadronSave(await tx.get(SQUADRON_SAVE_KEY));
       const storedCp = decodeCheckpoint(await tx.get(RUN_CHECKPOINT_KEY));
-      const alreadySettled = storedSave !== null && storedSave.settledRunIds.includes(next.runId);
-      const alreadyPaid =
-        storedCp !== null && storedCp.runId === next.runId && storedCp.paidThroughSector >= next.paidThroughSector;
-      // A retried (or older) boundary, or a settled run, must never pay twice.
-      if (alreadySettled || alreadyPaid) return storedSave ?? req.squadron;
-      // Another tab owns this run's lease: do not overwrite its checkpoint or payout.
-      if (!ownsRun) return storedSave ?? req.squadron;
-      const credited = storedCp !== null && storedCp.runId === next.runId ? storedCp.bankedRewards : EMPTY_REWARDS;
-      // Anchor to the durable record so Hangar purchases and other tabs' payouts survive.
       const base = storedSave ?? req.squadron;
-      const paid = applyAirframeAutoUnlocks(creditRewards(base, next.bankedRewards, credited, req.squadron.updatedAtIso));
+
+      // Settled runs never write or pay again.
+      if (storedSave !== null && storedSave.settledRunIds.includes(next.runId)) {
+        return { ok: false, conflict: 'already_settled', squadron: storedSave };
+      }
+
+      // Single-checkpoint durable owner enforcement: reject foreign runs with explicit conflict!
+      if (storedCp !== null && storedCp.ownerRunId !== next.runId) {
+        return {
+          ok: false,
+          conflict: 'foreign_checkpoint_owner',
+          ownerRunId: storedCp.ownerRunId,
+          squadron: base,
+        };
+      }
+
+      // Idempotent retry of same boundary (or older boundary) by the same owner.
+      if (storedCp !== null && storedCp.ownerRunId === next.runId && storedCp.paidThroughSector >= next.paidThroughSector) {
+        return { ok: true, paid: false, squadron: base };
+      }
+
+      // Another tab owns this run's lease: do not overwrite its checkpoint or payout.
+      if (!ownsRun) {
+        return { ok: false, conflict: 'tab_lock', squadron: base };
+      }
+
+      const credited = storedCp !== null && storedCp.ownerRunId === next.runId ? storedCp.bankedRewards : EMPTY_REWARDS;
+      const rewardsEnabled = next.launchSpec.rules.rewardsEnabled;
+      const paid = rewardsEnabled
+        ? creditRewards(base, next.bankedRewards, credited, {
+            updatedAtIso: req.squadron.updatedAtIso,
+            payReachXp: true,
+          })
+        : base;
       await tx.put(SQUADRON_SAVE_KEY, paid);
       await tx.put(RUN_CHECKPOINT_KEY, next);
-      return paid;
+      return { ok: true, paid: true, squadron: paid };
     });
   }
 
-  async commitSortieSettlement(req: SettlementCommitRequest): Promise<SquadronSaveV1> {
+  async commitSortieSettlement(req: SettlementCommitRequest): Promise<SquadronSaveV2> {
     const settledSave = await this.store.transaction('readwrite', async (tx) => {
       const storedSave = migrateSquadronSave(await tx.get(SQUADRON_SAVE_KEY));
       if (storedSave !== null && storedSave.settledRunIds.includes(req.runId)) return storedSave; // strict no-op
       const storedCp = decodeCheckpoint(await tx.get(RUN_CHECKPOINT_KEY));
-      const own = storedCp !== null && storedCp.runId === req.runId ? storedCp : null;
+      const own = storedCp !== null && storedCp.ownerRunId === req.runId ? storedCp : null;
       const credited = own !== null ? own.bankedRewards : EMPTY_REWARDS;
       const isFinal = req.outcome === 'victory' || req.outcome === 'game_over';
+      const rewardsEnabled = req.rewardsEnabled !== false;
+      if (!rewardsEnabled) {
+        // Boss Practice zero-leak contract: never mutate squadron_save!
+        if (storedCp !== null && req.deleteCheckpointRunId !== null && storedCp.ownerRunId === req.deleteCheckpointRunId) {
+          await tx.delete(RUN_CHECKPOINT_KEY);
+        }
+        return storedSave ?? req.squadron;
+      }
       // Abort banks only the checkpoint's uncredited delta — never post-checkpoint (mid-sector) earnings.
       const eligible = isFinal ? req.rewards : credited;
       const base = storedSave === null ? req.squadron : mergeSettlementBase(storedSave, req.squadron);
-      const settled: SquadronSaveV1 = applyAirframeAutoUnlocks({
-        ...creditRewards(base, eligible, credited),
+      const settled: SquadronSaveV2 = {
+        ...creditRewards(base, eligible, credited, { payReachXp: isFinal }),
         settledRunIds: unionAll(base.settledRunIds, [req.runId]).slice(-MAX_SETTLED_RUN_IDS),
-      });
+      };
       await tx.put(SQUADRON_SAVE_KEY, settled);
-      if (storedCp !== null && req.deleteCheckpointRunId !== null && storedCp.runId === req.deleteCheckpointRunId) {
+      if (storedCp !== null && req.deleteCheckpointRunId !== null && storedCp.ownerRunId === req.deleteCheckpointRunId) {
         await tx.delete(RUN_CHECKPOINT_KEY);
       }
       return settled;
@@ -718,7 +1214,7 @@ abstract class BaseStorageAdapter implements StorageAdapter {
   async deleteCheckpoint(runId: string): Promise<void> {
     await this.store.transaction('readwrite', async (tx) => {
       const raw: unknown = await tx.get(RUN_CHECKPOINT_KEY);
-      if (isRecord(raw) && raw.runId === runId) await tx.delete(RUN_CHECKPOINT_KEY);
+      if (isRecord(raw) && (raw.ownerRunId === runId || raw.runId === runId)) await tx.delete(RUN_CHECKPOINT_KEY);
     });
     this.releaseTabLock(runId);
   }
@@ -727,7 +1223,7 @@ abstract class BaseStorageAdapter implements StorageAdapter {
     this.releaseTabLock(runId);
   }
 
-  async consumeCheckpointForResume(runId: string): Promise<RunCheckpointV1 | null> {
+  async consumeCheckpointForResume(runId: string): Promise<RunCheckpointV2 | null> {
     const cp = decodeCheckpoint(await this.store.transaction('readonly', (tx) => tx.get(RUN_CHECKPOINT_KEY)));
     if (cp === null || cp.runId !== runId) {
       this.lastResumeRejection = 'missing';
@@ -741,12 +1237,24 @@ abstract class BaseStorageAdapter implements StorageAdapter {
     return cp;
   }
 
-  exportSaveJson(save: SquadronSaveV1): string {
+  exportSaveJson(save: SquadronSaveV2): string {
     return exportSaveJson(save);
   }
 
-  importSaveJson(raw: string): SquadronSaveV1 | null {
+  importSaveJson(raw: string): SquadronSaveV2 | null {
     return importSaveJson(raw);
+  }
+
+  async importAndPersistSave(raw: string): Promise<SquadronSaveV2 | null> {
+    const imported = importSaveJson(raw);
+    if (imported === null) return null;
+    const stamped: SquadronSaveV2 = { ...imported, updatedAtIso: nowIso() };
+    await this.store.transaction('readwrite', async (tx) => {
+      // Retire any active checkpoint inside the SAME transaction as the imported squadron replacement.
+      await tx.put(SQUADRON_SAVE_KEY, stamped);
+      await tx.delete(RUN_CHECKPOINT_KEY);
+    });
+    return stamped;
   }
 
   close(): void {
@@ -788,15 +1296,93 @@ function newTabId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-function openDatabase(): Promise<IDBDatabase> {
-  return new Promise<IDBDatabase>((resolve, reject) => {
+interface OpenDatabaseResult {
+  readonly db: IDBDatabase;
+  readonly retiredV1Checkpoint: boolean;
+}
+
+function openDatabase(options?: StorageAdapterOptions): Promise<OpenDatabaseResult> {
+  return new Promise<OpenDatabaseResult>((resolve, reject) => {
+    let retiredV1Checkpoint = false;
+    let upgradeError: unknown = null;
     const req = indexedDB.open(STORAGE_DB_NAME, STORAGE_DB_VERSION);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
+
+    req.onblocked = () => {
+      options?.onBlocked?.();
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));
+
+    req.onupgradeneeded = (ev: IDBVersionChangeEvent) => {
+      const db = req.result;
+      const tx = req.transaction;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+      if (ev.oldVersion > 0 && ev.oldVersion < 2 && tx !== null) {
+        const store = tx.objectStore(STORE_NAME);
+        let rawSave: unknown = undefined;
+        let rawCp: unknown = undefined;
+        let doneCount = 0;
+
+        const finishUpgrade = (): void => {
+          doneCount += 1;
+          if (doneCount < 2) return;
+          try {
+            if (rawSave !== undefined) {
+              // 1. Copy raw V1 squadron record to backup in the SAME transaction.
+              store.put(rawSave, SQUADRON_BACKUP_V1_KEY);
+              // 2. Run one-shot monotonic V1 -> V2 migration.
+              const migrated = migrateV1toV2(rawSave);
+              if (migrated !== null) {
+                store.put(migrated, SQUADRON_SAVE_KEY);
+              }
+            }
+            // 3. Retire any non-V2 run_checkpoint without double-paying.
+            if (rawCp !== undefined && (!isRecord(rawCp) || rawCp.schemaVersion !== 2)) {
+              store.delete(RUN_CHECKPOINT_KEY);
+              retiredV1Checkpoint = true;
+            }
+            options?.onUpgradeHook?.();
+          } catch (err) {
+            upgradeError = err;
+            try {
+              tx.abort();
+            } catch {
+              // transaction already aborted
+            }
+          }
+        };
+
+        const saveReq = store.get(SQUADRON_SAVE_KEY);
+        const cpReq = store.get(RUN_CHECKPOINT_KEY);
+        saveReq.onsuccess = () => {
+          rawSave = saveReq.result;
+          finishUpgrade();
+        };
+        cpReq.onsuccess = () => {
+          rawCp = cpReq.result;
+          finishUpgrade();
+        };
+        saveReq.onerror = () => {
+          upgradeError = saveReq.error ?? new Error('V1->V2 upgrade failed reading squadron_save');
+          try {
+            tx.abort();
+          } catch {
+            // already aborted
+          }
+        };
+        cpReq.onerror = () => {
+          upgradeError = cpReq.error ?? new Error('V1->V2 upgrade failed reading run_checkpoint');
+          try {
+            tx.abort();
+          } catch {
+            // already aborted
+          }
+        };
+      }
+    };
+
+    req.onsuccess = () => resolve({ db: req.result, retiredV1Checkpoint });
+    req.onerror = () => reject(upgradeError ?? req.error ?? new Error('IndexedDB open failed'));
   });
 }
 
@@ -813,7 +1399,8 @@ function requestPersistentStorage(): void {
 export class IndexedDBStorage extends BaseStorageAdapter {
   static async open(options?: StorageAdapterOptions): Promise<IndexedDBStorage> {
     if (typeof indexedDB === 'undefined') throw new DOMException('IndexedDB is not available', 'InvalidStateError');
-    return new IndexedDBStorage(await openDatabase(), options);
+    const { db, retiredV1Checkpoint } = await openDatabase(options);
+    return new IndexedDBStorage(db, options, retiredV1Checkpoint ? RETIRED_V1_CHECKPOINT_NOTICE : null);
   }
 
   override readonly isDurable = true;
@@ -829,10 +1416,13 @@ export class IndexedDBStorage extends BaseStorageAdapter {
     if (this.claimedRunId !== null) this.releaseTabLock(this.claimedRunId);
   };
 
-  private constructor(db: IDBDatabase, options?: StorageAdapterOptions) {
-    super(new IndexedDbTxStore(db));
+  private constructor(db: IDBDatabase, options?: StorageAdapterOptions, retiredCheckpointNotice: string | null = null) {
+    super(new IndexedDbTxStore(db), retiredCheckpointNotice);
     this.arbitrationMs = options?.arbitrationMs ?? DEFAULT_ARBITRATION_MS;
-    db.onversionchange = () => this.close();
+    db.onversionchange = () => {
+      options?.onVersionChange?.();
+      this.close();
+    };
     requestPersistentStorage();
     if (typeof BroadcastChannel !== 'undefined') {
       this.channel = new BroadcastChannel(TAB_LOCK_CHANNEL);

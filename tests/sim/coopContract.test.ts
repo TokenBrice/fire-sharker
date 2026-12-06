@@ -6,9 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
 import { ENEMIES } from '@content/enemies';
 import { MODULES } from '@content/modules';
-import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
+import { SEC_2_TEST_FIXTURE_ID, TEST_CONTENT_HASH as CONTENT_HASH, TEST_CONTENT_REGISTRY as CONTENT_REGISTRY } from './helpers/testRegistry';
 import type { PilotLoadout, RunMode } from '@content/saveTypes';
-import { LOADOUT_FLAG, type ContentRegistry, type SectorDef } from '@content/types';
+import { BGM_BOSS_SECTOR, LOADOUT_FLAG, type ContentRegistry, type SectorDef, type SectorId } from '@content/types';
 import {
   BPS_ONE,
   BOSS_RESERVED_SLOTS,
@@ -45,6 +45,10 @@ const REDEPLOY_Y_FX = 76_800; // 300 px sector hand-off line
 const QUIET_SECTOR_1: SectorDef = {
   id: 'sec_1_emerald_foothills',
   index: 0,
+  actIndex: 1,
+  actSalvageBps: 10_000,
+  trackId: 'bgm_sector1',
+  bossTrackId: BGM_BOSS_SECTOR,
   techTier: 1,
   bossId: null,
   clearNoHitBonusSalvage: 0,
@@ -68,7 +72,7 @@ const LOADOUT: PilotLoadout = {
 
 function makeWorld(
   mode: RunMode,
-  sectorId: 'sec_1_emerald_foothills' | 'sec_2_test_fixture' = 'sec_1_emerald_foothills',
+  sectorId: SectorId = 'sec_1_emerald_foothills',
   seed = SEED,
   loadout: PilotLoadout = LOADOUT,
 ): WorldState {
@@ -495,7 +499,7 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     expect(world.economy.bankedRewards.newBlueprints).toEqual([bossDef.firstClearBlueprintId]);
 
     stepProtected(world, CONTENT_REGISTRY, SECTOR_CLEAR_GRACE_TICKS, [0]);
-    expect(world.timeline.sectorId).toBe('sec_2_test_fixture');
+    expect(world.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);
     expect(world.timeline.sectorIndex).toBe(1);
     expect(world.boss.active).toBe(false);
     // Emergency redeploy: P2 is back with exactly one life and no shield.
@@ -527,7 +531,7 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     expect(world.phase).toBe('Playing');
     for (let t = 0; t < 1_000 && world.phase === 'Playing'; t++) stepProtected(world, CONTENT_REGISTRY, 1, [0, 1]);
     expect(world.phase).toBe('Victory');
-    expect(world.timeline.sectorId).toBe('sec_2_test_fixture');
+    expect(world.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);
     expect(p2.status).toBe('Alive');
     expect(p2.lives).toBe(1);
   });
@@ -1105,12 +1109,12 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     // The content marks them coopOnly on the boss phase and on the Sector 2 wave script.
     const bossCoopOnly = BOSSES.boss_s1_colossus.phases.flatMap((phase) => phase.spawnEvents).filter((ev) => ev.coopOnly === true);
     expect(bossCoopOnly.map((ev) => ev.enemyId)).toEqual(['enemy_flank_interceptor', 'enemy_flank_interceptor']);
-    const waveCoopOnly = CONTENT_REGISTRY.sectors.sec_2_test_fixture.segments.flatMap((seg) => (seg.kind === 'fixed_set_piece' ? seg.events : [])).filter((ev) => ev.coopOnly === true);
+    const waveCoopOnly = CONTENT_REGISTRY.sectors[SEC_2_TEST_FIXTURE_ID]!.segments.flatMap((seg) => (seg.kind === 'fixed_set_piece' ? seg.events : [])).filter((ev) => ev.coopOnly === true);
     expect(waveCoopOnly.map((ev) => ev.enemyId)).toEqual(['enemy_flank_interceptor']);
   });
 
   it('a wave-script coopOnly escort pays 0 Salvage on kill (unified 1× Squadron payout)', () => {
-    const world = makeWorld('coop', 'sec_2_test_fixture');
+    const world = makeWorld('coop', SEC_2_TEST_FIXTURE_ID);
     const p1 = world.players[0];
     const p2 = world.players[1];
     stepProtected(world, CONTENT_REGISTRY, 61, [0, 1]); // fixture tick 60 spawns the coopOnly flank interceptor
@@ -1125,7 +1129,7 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     expect(world.economy.currentSectorSalvage).toBe(salvageBefore); // 0 Salvage
     expect(world.economy.score).toBeGreaterThan(scoreBefore);
     // Solo never sees the escort at all.
-    const solo = makeWorld('solo', 'sec_2_test_fixture');
+    const solo = makeWorld('solo', SEC_2_TEST_FIXTURE_ID);
     stepProtected(solo, CONTENT_REGISTRY, 61, [0]);
     expect(solo.pools.enemies.filter((e) => e.active && e.enemyId === 'enemy_flank_interceptor')).toHaveLength(0);
     expect(p1.status).toBe('Alive');
@@ -1146,7 +1150,7 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
   });
 
   it('a stage coopOnly escort carries 0 Capacitor: killing it credits both pilots (iFrames === 0) nothing beyond the trickle', () => {
-    const world = makeWorld('coop', 'sec_2_test_fixture');
+    const world = makeWorld('coop', SEC_2_TEST_FIXTURE_ID);
     const p1 = world.players[0];
     const p2 = world.players[1];
     expect(ENEMIES.enemy_flank_interceptor.capacitorValue).toBe(5_000); // the escort's archetype DOES pay capacitor
@@ -1177,7 +1181,7 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
   });
 
   it('a non-coopOnly wave enemy still pays its archetype Capacitor (the 0 is specific to coopOnly)', () => {
-    const world = makeWorld('coop', 'sec_2_test_fixture');
+    const world = makeWorld('coop', SEC_2_TEST_FIXTURE_ID);
     const p1 = world.players[0];
     const p2 = world.players[1];
     // Fixture tick 30 spawns two scout fighters (the second at tick 70): paid enemies, not coopOnly.
@@ -1262,8 +1266,8 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     // Banked at the sector hand-off: identical Squadron payout, 1×.
     stepProtected(solo, CONTENT_REGISTRY, SECTOR_CLEAR_GRACE_TICKS, [0]);
     stepProtected(coop, CONTENT_REGISTRY, SECTOR_CLEAR_GRACE_TICKS, [0, 1]);
-    expect(solo.timeline.sectorId).toBe('sec_2_test_fixture');
-    expect(coop.timeline.sectorId).toBe('sec_2_test_fixture');
+    expect(solo.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);
+    expect(coop.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);
     expect(coop.economy.bankedRewards.salvage).toBe(solo.economy.bankedRewards.salvage);
     expect(coop.economy.bankedRewards.squadronXp).toBe(solo.economy.bankedRewards.squadronXp);
     expect(coop.economy.bankedRewards.blueprintFragments).toBe(solo.economy.bankedRewards.blueprintFragments);

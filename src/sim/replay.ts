@@ -1,10 +1,11 @@
 /**
- * Replay container (v1), recorder, JSON + binary codecs and verifier.
+ * Replay container (v2), recorder, JSON + binary codecs and verifier.
  * The `FSHK` binary container is hand-rolled (no TextEncoder/TextDecoder): fixed
  * little-endian header fields, length-prefixed UTF-8 strings, uint16 input pairs.
+ * Format v1 (`ReplayFileV1`) is explicitly rejected by both JSON and binary decoders.
  */
 import type { RetrofitCommand, RetrofitCommandAction, RunMode } from '@content/saveTypes';
-import type { BlueprintId, ResolvedPilotLoadout, SectorId } from '@content/types';
+import type { BlueprintId, ContractId, ResolvedPilotLoadout, RunRules, SectorId, SortieKind } from '@content/types';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
 import { divTrunc, maxInt } from '@sim/math/fixed';
 import { computeStateHash, type WorldState } from './state/world';
@@ -14,8 +15,8 @@ export interface ReplayCheckpoint {
   readonly hash: number;
 }
 
-export interface ReplayFileV1 {
-  readonly formatVersion: 1;
+export interface ReplayFileV2 {
+  readonly formatVersion: 2;
   readonly simSchemaVersion: number;
   readonly contentHash: number;
   /** uint32 (normalized with `>>> 0` by the recorder). */
@@ -23,14 +24,18 @@ export interface ReplayFileV1 {
   readonly mode: RunMode;
   readonly sectorStart: SectorId;
   readonly finalSectorIndex: number;
+  readonly startSegmentIndex: number;
+  readonly practicePhase: 1 | 2 | 3;
   readonly startWeaponLevel: 1 | 2 | 3 | 4;
+  readonly rules: RunRules;
   readonly initialAutofire: readonly [boolean, boolean];
-  readonly initialRerolls: readonly [number, number];
+  /** Shared Squadron Retrofit reroll token count frozen at sortie launch (D6). */
+  readonly initialRerolls: number;
   /**
    * Hangar blueprints already owned at recording time. Boss first-clear payouts branch on
    * it, so a replay only re-verifies when it carries the list itself.
    */
-  readonly alreadyUnlockedBlueprints?: readonly BlueprintId[];
+  readonly alreadyUnlockedBlueprints: readonly BlueprintId[];
   readonly loadouts: readonly [ResolvedPilotLoadout, ResolvedPilotLoadout | null];
   /** Flat uint16 stream: `inputs[2 * tick]` = P1 mask, `inputs[2 * tick + 1]` = P2 mask. */
   readonly inputs: readonly number[];
@@ -40,18 +45,26 @@ export interface ReplayFileV1 {
 }
 
 export type ReplayHeader = Omit<
-  ReplayFileV1,
-  'formatVersion' | 'inputs' | 'retrofitCommands' | 'checkpointHashes' | 'finalStateHash'
->;
+  ReplayFileV2,
+  'formatVersion' | 'inputs' | 'retrofitCommands' | 'checkpointHashes' | 'finalStateHash' | 'alreadyUnlockedBlueprints'
+> & {
+  readonly alreadyUnlockedBlueprints?: readonly BlueprintId[];
+};
 
 export class ReplayRecorder {
-  private readonly header: ReplayHeader;
+  private readonly header: Omit<ReplayHeader, 'alreadyUnlockedBlueprints'> & {
+    readonly alreadyUnlockedBlueprints: readonly BlueprintId[];
+  };
   private readonly inputs: number[] = [];
   private readonly retrofitCommands: RetrofitCommand[] = [];
   private readonly checkpointHashes: ReplayCheckpoint[] = [];
 
   constructor(header: ReplayHeader) {
-    this.header = { ...header, runSeed: header.runSeed >>> 0 };
+    this.header = {
+      ...header,
+      runSeed: header.runSeed >>> 0,
+      alreadyUnlockedBlueprints: [...(header.alreadyUnlockedBlueprints ?? [])],
+    };
   }
 
   get tickCount(): number {
@@ -70,19 +83,22 @@ export class ReplayRecorder {
     this.checkpointHashes.push({ tick, hash });
   }
 
-  finalize(finalStateHash: number): ReplayFileV1 {
+  finalize(finalStateHash: number): ReplayFileV2 {
     return {
-      formatVersion: 1,
+      formatVersion: 2,
       simSchemaVersion: this.header.simSchemaVersion,
       contentHash: this.header.contentHash,
       runSeed: this.header.runSeed,
       mode: this.header.mode,
       sectorStart: this.header.sectorStart,
       finalSectorIndex: this.header.finalSectorIndex,
+      startSegmentIndex: this.header.startSegmentIndex,
+      practicePhase: this.header.practicePhase,
       startWeaponLevel: this.header.startWeaponLevel,
+      rules: this.header.rules,
       initialAutofire: this.header.initialAutofire,
       initialRerolls: this.header.initialRerolls,
-      alreadyUnlockedBlueprints: this.header.alreadyUnlockedBlueprints ?? [],
+      alreadyUnlockedBlueprints: this.header.alreadyUnlockedBlueprints,
       loadouts: this.header.loadouts,
       inputs: this.inputs,
       retrofitCommands: this.retrofitCommands,
@@ -96,21 +112,55 @@ export class ReplayRecorder {
 /* JSON codec                                                          */
 /* ------------------------------------------------------------------ */
 
-function isReplayFileV1(data: unknown): data is ReplayFileV1 {
+const SORTIE_KINDS = ['campaign', 'boss_practice', 'drop_in'] as const satisfies readonly SortieKind[];
+
+function isRunRules(data: unknown): data is RunRules {
+  if (data === null || typeof data !== 'object') return false;
+  const r = data as Record<string, unknown>;
+  const kind = r['kind'];
+  const practicePhase = r['practicePhase'];
+  const maxWeaponLevel = r['maxWeaponLevel'];
+  const contractId = r['armedContractId'];
+  return (
+    (kind === 'campaign' || kind === 'boss_practice' || kind === 'drop_in') &&
+    typeof r['startSectorIndex'] === 'number' &&
+    typeof r['startSegmentIndex'] === 'number' &&
+    (practicePhase === 1 || practicePhase === 2 || practicePhase === 3) &&
+    typeof r['maxSectorIndex'] === 'number' &&
+    (maxWeaponLevel === 1 || maxWeaponLevel === 2 || maxWeaponLevel === 3 || maxWeaponLevel === 4) &&
+    typeof r['rewardRateBps'] === 'number' &&
+    typeof r['rewardsEnabled'] === 'boolean' &&
+    typeof r['fragmentsEnabled'] === 'boolean' &&
+    typeof r['fullClearEligible'] === 'boolean' &&
+    typeof r['threatRank'] === 'number' &&
+    typeof r['sortieMultCapBps'] === 'number' &&
+    typeof r['grazeMomentumMaxBps'] === 'number' &&
+    (contractId === null || typeof contractId === 'string')
+  );
+}
+
+function isReplayFileV2(data: unknown): data is ReplayFileV2 {
   if (data === null || typeof data !== 'object') return false;
   const r = data as Record<string, unknown>;
   const unlocked = r['alreadyUnlockedBlueprints'];
+  const practicePhase = r['practicePhase'];
+  const startWeaponLevel = r['startWeaponLevel'];
   return (
-    r['formatVersion'] === 1 &&
+    r['formatVersion'] === 2 &&
     typeof r['simSchemaVersion'] === 'number' &&
     typeof r['contentHash'] === 'number' &&
     typeof r['runSeed'] === 'number' &&
     (r['mode'] === 'solo' || r['mode'] === 'coop') &&
     typeof r['sectorStart'] === 'string' &&
     typeof r['finalSectorIndex'] === 'number' &&
-    typeof r['startWeaponLevel'] === 'number' &&
+    typeof r['startSegmentIndex'] === 'number' &&
+    (practicePhase === 1 || practicePhase === 2 || practicePhase === 3) &&
+    (startWeaponLevel === 1 || startWeaponLevel === 2 || startWeaponLevel === 3 || startWeaponLevel === 4) &&
+    isRunRules(r['rules']) &&
     Array.isArray(r['initialAutofire']) &&
-    Array.isArray(r['initialRerolls']) &&
+    r['initialAutofire'].length === 2 &&
+    typeof r['initialRerolls'] === 'number' &&
+    r['initialRerolls'] >= 0 &&
     (unlocked === undefined || (Array.isArray(unlocked) && unlocked.every((id) => typeof id === 'string'))) &&
     Array.isArray(r['loadouts']) &&
     r['loadouts'].length === 2 &&
@@ -121,14 +171,16 @@ function isReplayFileV1(data: unknown): data is ReplayFileV1 {
   );
 }
 
-export function encodeReplayJson(replay: ReplayFileV1): string {
+export function encodeReplayJson(replay: ReplayFileV2): string {
   return JSON.stringify(replay);
 }
 
-export function decodeReplayJson(json: string): ReplayFileV1 {
+export function decodeReplayJson(json: string): ReplayFileV2 {
   const data: unknown = JSON.parse(json);
-  if (!isReplayFileV1(data)) throw new Error('decodeReplayJson: not a ReplayFileV1');
-  // Older headers omit the unlock list; a replay recorded without it behaves as "nothing unlocked".
+  if (data !== null && typeof data === 'object' && (data as Record<string, unknown>)['formatVersion'] === 1) {
+    throw new Error('decodeReplayJson: ReplayFileV1 is unsupported; expected ReplayFileV2 (formatVersion: 2)');
+  }
+  if (!isReplayFileV2(data)) throw new Error('decodeReplayJson: not a ReplayFileV2');
   return data.alreadyUnlockedBlueprints === undefined ? { ...data, alreadyUnlockedBlueprints: [] } : data;
 }
 
@@ -208,7 +260,7 @@ function utf8Decode(bytes: Uint8Array): string {
 }
 
 /* ------------------------------------------------------------------ */
-/* Binary container `FSHK`                                             */
+/* Binary container `FSHK` (v2)                                        */
 /* ------------------------------------------------------------------ */
 
 const MAGIC = [0x46, 0x53, 0x48, 0x4b] as const;
@@ -291,7 +343,7 @@ class ByteReader {
   }
 }
 
-export function encodeReplayBinary(replay: ReplayFileV1): Uint8Array {
+export function encodeReplayBinary(replay: ReplayFileV2): Uint8Array {
   const w = new ByteWriter();
   for (const m of MAGIC) w.u8(m);
   w.u16(replay.formatVersion);
@@ -301,12 +353,37 @@ export function encodeReplayBinary(replay: ReplayFileV1): Uint8Array {
   w.u8(replay.mode === 'coop' ? 1 : 0);
   w.str(replay.sectorStart);
   w.u32(replay.finalSectorIndex);
+  w.u16(replay.startSegmentIndex);
+  w.u8(replay.practicePhase);
   w.u8(replay.startWeaponLevel);
+  // RunRules
+  const kindIdx = SORTIE_KINDS.indexOf(replay.rules.kind);
+  if (kindIdx === -1) throw new Error(`FSHK: unknown sortie kind '${replay.rules.kind}'`);
+  w.u8(kindIdx);
+  w.u32(replay.rules.startSectorIndex);
+  w.u16(replay.rules.startSegmentIndex);
+  w.u8(replay.rules.practicePhase);
+  w.u32(replay.rules.maxSectorIndex);
+  w.u8(replay.rules.maxWeaponLevel);
+  w.u32(replay.rules.rewardRateBps);
+  const ruleFlags =
+    (replay.rules.rewardsEnabled ? 1 : 0) |
+    (replay.rules.fragmentsEnabled ? 2 : 0) |
+    (replay.rules.fullClearEligible ? 4 : 0);
+  w.u8(ruleFlags);
+  w.u8(replay.rules.threatRank);
+  w.u32(replay.rules.sortieMultCapBps);
+  w.u32(replay.rules.grazeMomentumMaxBps);
+  if (replay.rules.armedContractId === null) {
+    w.u8(0);
+  } else {
+    w.u8(1);
+    w.str(replay.rules.armedContractId);
+  }
   w.u8(replay.initialAutofire[0] ? 1 : 0);
   w.u8(replay.initialAutofire[1] ? 1 : 0);
-  w.u16(replay.initialRerolls[0]);
-  w.u16(replay.initialRerolls[1]);
-  const unlocked = replay.alreadyUnlockedBlueprints ?? [];
+  w.u16(replay.initialRerolls);
+  const unlocked = replay.alreadyUnlockedBlueprints;
   w.u32(unlocked.length);
   for (const id of unlocked) w.str(id);
   for (const loadout of replay.loadouts) {
@@ -334,13 +411,14 @@ export function encodeReplayBinary(replay: ReplayFileV1): Uint8Array {
   return w.toBytes();
 }
 
-export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV1 {
+export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV2 {
   const r = new ByteReader(bytes);
   for (const m of MAGIC) {
     if (r.u8() !== m) throw new Error('FSHK: bad magic');
   }
   const formatVersion = r.u16();
-  if (formatVersion !== 1) throw new Error(`FSHK: unsupported format version ${formatVersion}`);
+  if (formatVersion === 1) throw new Error('FSHK: ReplayFileV1 is unsupported (expected format version 2)');
+  if (formatVersion !== 2) throw new Error(`FSHK: unsupported format version ${formatVersion}`);
   const simSchemaVersion = r.u16();
   if (simSchemaVersion !== SIM_SCHEMA_VERSION) throw new Error(`FSHK: unsupported sim schema ${simSchemaVersion}`);
   const contentHash = r.u32();
@@ -348,10 +426,50 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV1 {
   const mode: RunMode = r.u8() === 1 ? 'coop' : 'solo';
   const sectorStart = r.str() as SectorId;
   const finalSectorIndex = r.u32();
+  const startSegmentIndex = r.u16();
+  const practicePhase = r.u8() as 1 | 2 | 3;
+  if (practicePhase < 1 || practicePhase > 3) throw new Error(`FSHK: practicePhase ${practicePhase} out of range 1..3`);
   const startWeaponLevel = r.u8() as 1 | 2 | 3 | 4;
   if (startWeaponLevel < 1 || startWeaponLevel > 4) throw new Error(`FSHK: startWeaponLevel ${startWeaponLevel} out of range 1..4`);
+  // RunRules
+  const kind = SORTIE_KINDS[r.u8()];
+  if (kind === undefined) throw new Error('FSHK: unknown sortie kind');
+  const ruleStartSectorIndex = r.u32();
+  const ruleStartSegmentIndex = r.u16();
+  const rulePracticePhase = r.u8() as 1 | 2 | 3;
+  if (rulePracticePhase < 1 || rulePracticePhase > 3) {
+    throw new Error(`FSHK: rules.practicePhase ${rulePracticePhase} out of range 1..3`);
+  }
+  const ruleMaxSectorIndex = r.u32();
+  const ruleMaxWeaponLevel = r.u8() as 1 | 2 | 3 | 4;
+  if (ruleMaxWeaponLevel < 1 || ruleMaxWeaponLevel > 4) {
+    throw new Error(`FSHK: rules.maxWeaponLevel ${ruleMaxWeaponLevel} out of range 1..4`);
+  }
+  const rewardRateBps = r.u32();
+  const ruleFlags = r.u8();
+  const threatRank = r.u8();
+  const sortieMultCapBps = r.u32();
+  const grazeMomentumMaxBps = r.u32();
+  const hasContract = r.u8() === 1;
+  const armedContractId: ContractId | null = hasContract ? r.str() : null;
+  const rules: RunRules = {
+    kind,
+    startSectorIndex: ruleStartSectorIndex,
+    startSegmentIndex: ruleStartSegmentIndex,
+    practicePhase: rulePracticePhase,
+    maxSectorIndex: ruleMaxSectorIndex,
+    maxWeaponLevel: ruleMaxWeaponLevel,
+    rewardRateBps,
+    rewardsEnabled: (ruleFlags & 1) !== 0,
+    fragmentsEnabled: (ruleFlags & 2) !== 0,
+    fullClearEligible: (ruleFlags & 4) !== 0,
+    threatRank,
+    sortieMultCapBps,
+    grazeMomentumMaxBps,
+    armedContractId,
+  };
   const initialAutofire: [boolean, boolean] = [r.u8() === 1, r.u8() === 1];
-  const initialRerolls: [number, number] = [r.u16(), r.u16()];
+  const initialRerolls = r.u16();
   const alreadyUnlockedBlueprints: BlueprintId[] = [];
   const unlockedCount = r.u32();
   for (let i = 0; i < unlockedCount; i++) alreadyUnlockedBlueprints.push(r.str() as BlueprintId);
@@ -380,14 +498,17 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV1 {
   const finalStateHash = r.u32();
   if (!r.exhausted) throw new Error('FSHK: trailing bytes');
   return {
-    formatVersion: 1,
+    formatVersion: 2,
     simSchemaVersion,
     contentHash,
     runSeed,
     mode,
     sectorStart,
     finalSectorIndex,
+    startSegmentIndex,
+    practicePhase,
     startWeaponLevel,
+    rules,
     initialAutofire,
     initialRerolls,
     alreadyUnlockedBlueprints,
@@ -416,7 +537,7 @@ export interface ReplayStepFn {
 }
 
 export interface ReplayWorldFn {
-  (replay: ReplayFileV1): WorldState;
+  (replay: ReplayFileV2): WorldState;
 }
 
 export interface ReplayRetrofitFn {
@@ -429,7 +550,7 @@ export interface ReplayRetrofitFn {
  * hash is compared after the last tick.
  */
 export function verifyReplay(
-  replay: ReplayFileV1,
+  replay: ReplayFileV2,
   stepFn: ReplayStepFn,
   createWorldFn: ReplayWorldFn,
   applyRetrofitFn?: ReplayRetrofitFn,

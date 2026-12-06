@@ -1,14 +1,17 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PilotLoadout, BankedRunRewards, RunCheckpointV1 } from '../../src/content/saveTypes';
-import type { ResolvedPilotLoadout } from '../../src/content/types';
+import type { BankedRunRewards, LaunchRunSpec, PilotLoadout, RunCheckpointV2, SquadronSaveV1 } from '../../src/content/saveTypes';
+import { DEFAULT_RUN_RULES, type ResolvedPilotLoadout } from '../../src/content/types';
+import { BOSS_REACH_XP_BONUS } from '../../src/content/unlockRules';
 import {
   EMPTY_REWARDS,
   IndexedDBStorage,
   MAX_SETTLED_RUN_IDS,
   MEMORY_DURABILITY_WARNING,
   MemoryStorageAdapter,
+  RETIRED_V1_CHECKPOINT_NOTICE,
   RUN_CHECKPOINT_KEY,
+  SQUADRON_BACKUP_V1_KEY,
   STORAGE_DB_NAME,
   STORAGE_DB_VERSION,
   STORE_NAME,
@@ -19,6 +22,7 @@ import {
   migrateSquadronSave,
   type StorageAdapter,
 } from '../../src/platform/storage';
+import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
 
 const SIM_SCHEMA = 7;
 const CONTENT_HASH = 0x5eed1a2b;
@@ -29,6 +33,7 @@ function rewards(salvage: number, squadronXp = 0, extra: Partial<BankedRunReward
 
 function resolved(loadout: PilotLoadout): ResolvedPilotLoadout {
   return {
+    ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
     ...loadout,
     shieldCore: null,
     wingman: null,
@@ -51,24 +56,63 @@ function resolved(loadout: PilotLoadout): ResolvedPilotLoadout {
   };
 }
 
-function checkpoint(runId: string, paidThroughSector: number, bankedRewards: BankedRunRewards): RunCheckpointV1 {
+function launchSpec(p1: ResolvedPilotLoadout): LaunchRunSpec {
   return {
-    schemaVersion: 1,
+    rules: DEFAULT_RUN_RULES,
+    seed: 1234,
+    mode: 'solo',
+    sectorStart: 'sec_1_emerald_foothills',
+    p1Loadout: p1,
+    p2Loadout: null,
+    startWeaponLevel: 1,
+    initialAutofire: [false, false],
+    ownedBlueprints: [],
+    initialRerolls: 0,
+  };
+}
+
+function checkpoint(runId: string, paidThroughSector: number, bankedRewards: BankedRunRewards): RunCheckpointV2 {
+  const p1 = resolved(createDefaultSquadronSave().p1Loadout);
+  return {
+    schemaVersion: 2,
+    ownerRunId: runId,
     runId,
     savedAtIso: '2026-12-05T00:00:00.000Z',
     simSchemaVersion: SIM_SCHEMA,
     contentHash: CONTENT_HASH,
     paidThroughSector,
     mode: 'solo',
-    nextSectorId: 'sec_2_test_fixture',
+    nextSectorId: 'sec_1_emerald_foothills',
     seed: 1234,
-    p1LoadoutSnapshot: resolved(createDefaultSquadronSave().p1Loadout),
+    launchSpec: launchSpec(p1),
+    p1LoadoutSnapshot: p1,
     p2LoadoutSnapshot: null,
     worldSnapshot: { tick: 1000 },
     inputLog: [1, 2, 3],
     retrofitCommands: [],
     bankedRewards,
   };
+}
+
+function seedV1Database(records: Record<string, unknown>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(STORAGE_DB_NAME, 1);
+    open.onupgradeneeded = () => {
+      if (!open.result.objectStoreNames.contains(STORE_NAME)) open.result.createObjectStore(STORE_NAME);
+    };
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      for (const [k, v] of Object.entries(records)) store.put(v, k);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => reject(tx.error);
+    };
+  });
 }
 
 function commitCheckpoint(storage: StorageAdapter, runId: string, sector: number, banked: BankedRunRewards): Promise<void> {
@@ -185,7 +229,7 @@ describe.each(backends)('$name', ({ open }) => {
     expect(loaded).toEqual({ ...defaults, updatedAtIso: loaded?.updatedAtIso, salvage: 42, squadronXp: 7 });
   });
 
-  it('migrates partial V1 records and rejects unknown schemas', () => {
+  it('migrates partial V1 & V2 records and rejects unknown schemas', () => {
     const migrated = migrateSquadronSave({
       schemaVersion: 1,
       salvage: 50,
@@ -194,6 +238,8 @@ describe.each(backends)('$name', ({ open }) => {
       settings: { muted: true, screenShake: 'off' },
       stats: { bestSector1Ticks: 1234 },
     });
+    expect(migrated?.schemaVersion).toBe(2);
+    expect(migrated?.secondaryHardpointUnlocked).toBe(true); // grandfathered for all V1 saves
     expect(migrated?.salvage).toBe(50);
     expect(migrated?.settledRunIds).toEqual(['r0']);
     expect(migrated?.unlockedModules).toEqual({ mod_ord_salvage_emp: ['standard'] });
@@ -201,14 +247,16 @@ describe.each(backends)('$name', ({ open }) => {
     expect(migrated?.settings.screenShake).toBe('off');
     expect(migrated?.settings.masterVolume).toBe(0.8);
     expect(migrated?.stats.bestSector1Ticks).toBe(1234);
+    expect(migrated?.bestSectorTicks.sec_1_emerald_foothills).toBe(1234);
     expect(migrated?.p1Loadout.airframeId).toBe('chassis_balanced');
-    expect(migrateSquadronSave({ schemaVersion: 2, salvage: 1 })).toBeNull();
+    expect(migrateSquadronSave({ schemaVersion: 2, salvage: 1 })?.salvage).toBe(1);
+    expect(migrateSquadronSave({ schemaVersion: 3, salvage: 1 })).toBeNull();
     expect(migrateSquadronSave({ salvage: 1 })).toBeNull();
     expect(migrateSquadronSave('garbage')).toBeNull();
     expect(migrateSquadronSave(null)).toBeNull();
   });
 
-  it('exports and imports save JSON', async () => {
+  it('exports and imports V1 and V2 save JSON (raw + enveloped) and retires active checkpoint on importAndPersistSave', async () => {
     const storage = track(await open());
     const save = { ...createDefaultSquadronSave(), salvage: 10, unlockedAirframes: ['chassis_balanced', 'chassis_interceptor'] as const };
 
@@ -220,9 +268,32 @@ describe.each(backends)('$name', ({ open }) => {
     expect(storage.importSaveJson('not json')).toBeNull();
     expect(storage.importSaveJson('{}')).toBeNull();
     expect(storage.importSaveJson(JSON.stringify({ schemaVersion: 99 }))).toBeNull();
+
+    // Active checkpoint must be retired in the same transaction as importAndPersistSave (both V1 and V2).
+    await commitCheckpoint(storage, 'r-active', 1, rewards(100));
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).not.toBeNull();
+
+    const importedV2 = await storage.importAndPersistSave(json);
+    expect(importedV2?.salvage).toBe(10);
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
+
+    await commitCheckpoint(storage, 'r-active-2', 1, rewards(50));
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).not.toBeNull();
+    const rawV1 = JSON.stringify({
+      schemaVersion: 1,
+      salvage: 333,
+      secondaryHardpointUnlocked: false,
+      clearedBossIds: ['boss_s1_colossus'],
+    });
+    const importedV1 = await storage.importAndPersistSave(rawV1);
+    expect(importedV1?.schemaVersion).toBe(2);
+    expect(importedV1?.salvage).toBe(333);
+    expect(importedV1?.secondaryHardpointUnlocked).toBe(true);
+    expect(importedV1?.unlockedAirframes).toContain('chassis_interceptor');
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
   });
 
-  it('pays a sector checkpoint exactly once and advances by the uncredited delta', async () => {
+  it('pays a sector checkpoint exactly once and advances by the uncredited delta (with +40 one-time Reach XP)', async () => {
     const storage = track(await open());
     const banked1 = rewards(100, 40, {
       blueprintFragments: 3,
@@ -233,9 +304,12 @@ describe.each(backends)('$name', ({ open }) => {
     });
     const req = { kind: 'checkpoint', checkpoint: checkpoint('r1', 1, banked1), squadron: createDefaultSquadronSave() } as const;
 
-    const first = await storage.commitSectorCheckpoint(req);
+    const firstRes = await storage.commitSectorCheckpoint(req);
+    expect(firstRes.ok).toBe(true);
+    const first = firstRes.squadron;
     expect(first.salvage).toBe(100);
-    expect(first.squadronXp).toBe(40);
+    expect(first.squadronXp).toBe(40 + BOSS_REACH_XP_BONUS);
+    expect(first.reachXpPaidBossIds).toEqual(['boss_s1_colossus']);
     expect(first.blueprintFragments).toBe(3);
     expect(first.blueprintFragmentProgress).toEqual({ bp_mod_avio_afterburner: 2 });
     expect(first.unlockedBlueprints).toEqual(['bp_evol_beam_arc']);
@@ -244,27 +318,32 @@ describe.each(backends)('$name', ({ open }) => {
     expect(first.settledRunIds).toEqual([]);
 
     // Retrying the same boundary (crash/reload/retry) must not pay again.
-    const retry = await storage.commitSectorCheckpoint(req);
-    expect(retry).toEqual(first);
+    const retryRes = await storage.commitSectorCheckpoint(req);
+    expect(retryRes.ok).toBe(true);
+    expect(retryRes.squadron).toEqual(first);
     expect(await storage.loadSquadron()).toEqual(first);
     expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toEqual(req.checkpoint);
 
-    // Next boundary: only the delta is credited; lists stay idempotent.
+    // Next boundary: only the delta is credited; Reach XP does not double-pay; lists stay idempotent.
     const banked2 = rewards(250, 90, {
       ...banked1,
       blueprintFragmentProgress: { bp_mod_avio_afterburner: 5 },
       newBlueprints: ['bp_evol_beam_arc', 'bp_evol_spread_buckshot'],
     });
-    const second = await storage.commitSectorCheckpoint({ kind: 'checkpoint', checkpoint: checkpoint('r1', 2, banked2), squadron: retry });
+    const secondRes = await storage.commitSectorCheckpoint({ kind: 'checkpoint', checkpoint: checkpoint('r1', 2, banked2), squadron: retryRes.squadron });
+    expect(secondRes.ok).toBe(true);
+    const second = secondRes.squadron;
     expect(second.salvage).toBe(250);
-    expect(second.squadronXp).toBe(90);
+    expect(second.squadronXp).toBe(90 + BOSS_REACH_XP_BONUS);
     expect(second.blueprintFragments).toBe(3);
     expect(second.blueprintFragmentProgress).toEqual({ bp_mod_avio_afterburner: 5 });
     expect(second.unlockedBlueprints).toEqual(['bp_evol_beam_arc', 'bp_evol_spread_buckshot']);
     expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toMatchObject({ runId: 'r1', paidThroughSector: 2 });
 
     // A late retry of the older boundary is a strict no-op.
-    expect(await storage.commitSectorCheckpoint(req)).toEqual(second);
+    const lateOld = await storage.commitSectorCheckpoint(req);
+    expect(lateOld.ok).toBe(true);
+    expect(lateOld.squadron).toEqual(second);
   });
 
   it.each(['victory', 'game_over'] as const)(
@@ -303,7 +382,8 @@ describe.each(backends)('$name', ({ open }) => {
 
       // A checkpoint arriving for an already-settled run never pays either.
       const late = await storage.commitSectorCheckpoint({ kind: 'checkpoint', checkpoint: checkpoint('r1', 2, rewards(999)), squadron: settled });
-      expect(late).toEqual(settled);
+      expect(late.ok).toBe(false);
+      expect(late.squadron).toEqual(settled);
       expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
     },
   );
@@ -399,11 +479,13 @@ describe.each(backends)('$name', ({ open }) => {
       p2Loadout: { ...fresh.p2Loadout, airframeId: 'chassis_interceptor' },
     });
 
-    const paid = await storage.commitSectorCheckpoint({
+    const paidRes = await storage.commitSectorCheckpoint({
       kind: 'checkpoint',
       checkpoint: checkpoint('r1', 1, rewards(100)),
       squadron: staleSnapshot,
     });
+    expect(paidRes.ok).toBe(true);
+    const paid = paidRes.squadron;
     expect(paid.salvage).toBe(100);
     expect(paid.unlockedAirframes).toEqual(['chassis_balanced', 'chassis_interceptor']);
     expect(paid.p2Loadout.airframeId).toBe('chassis_interceptor');
@@ -474,6 +556,132 @@ describe.each(backends)('$name', ({ open }) => {
     expect(settled.settledRunIds).toHaveLength(MAX_SETTLED_RUN_IDS);
     expect(settled.settledRunIds[63]).toBe('r1');
     expect(settled.settledRunIds[0]).toBe('old_7');
+  });
+
+  it('rejects interleaved foreign-run checkpoint writes via durable ownerRunId without resetting credited deltas', async () => {
+    const storage = track(await open());
+    const resA1 = await storage.commitSectorCheckpoint({
+      kind: 'checkpoint',
+      checkpoint: checkpoint('runA', 1, rewards(100)),
+      squadron: createDefaultSquadronSave(),
+    });
+    expect(resA1.ok).toBe(true);
+    expect(resA1.squadron.salvage).toBe(100);
+
+    // Foreign run B attempts to overwrite the single checkpoint slot -> rejected cleanly!
+    const resB = await storage.commitSectorCheckpoint({
+      kind: 'checkpoint',
+      checkpoint: checkpoint('runB', 1, rewards(500)),
+      squadron: resA1.squadron,
+    });
+    expect(resB).toEqual({
+      ok: false,
+      conflict: 'foreign_checkpoint_owner',
+      ownerRunId: 'runA',
+      squadron: resA1.squadron,
+    });
+    expect((await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH))?.ownerRunId).toBe('runA');
+
+    // Run A advances to Sector 2 -> credits ONLY the +120 delta (never double-pays the first 100!).
+    const resA2 = await storage.commitSectorCheckpoint({
+      kind: 'checkpoint',
+      checkpoint: checkpoint('runA', 2, rewards(220)),
+      squadron: resA1.squadron,
+    });
+    expect(resA2.ok).toBe(true);
+    expect(resA2.squadron.salvage).toBe(220);
+  });
+
+  it('recordBossReached persists idempotently with 0 XP on spawn, +40 once on normal settlement, and 0 on abort / practice', async () => {
+    const storage = track(await open());
+    // 1. Immediate boss spawn reach: unlocks Boss Practice with 0 XP.
+    const reached = await storage.recordBossReached('boss_s1_colossus');
+    expect(reached.reachedBossIds).toEqual(['boss_s1_colossus']);
+    expect(reached.unlockedBossPractice).toContain('boss_s1_colossus');
+    expect(reached.squadronXp).toBe(0);
+    expect(reached.reachXpPaidBossIds).toEqual([]);
+
+    // Idempotent repeat call.
+    const reachedAgain = await storage.recordBossReached('boss_s1_colossus');
+    expect(reachedAgain.reachedBossIds).toEqual(['boss_s1_colossus']);
+    expect(reachedAgain.squadronXp).toBe(0);
+
+    // 2. Manual abort pays 0 Reach XP (while keeping Boss Practice unlocked!).
+    const afterAbort = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r-abort',
+      rewards: rewards(0, 0, { reachedBossIds: ['boss_s1_colossus'] }),
+      squadron: reached,
+      deleteCheckpointRunId: 'r-abort',
+      outcome: 'abort',
+    });
+    expect(afterAbort.squadronXp).toBe(0);
+    expect(afterAbort.reachXpPaidBossIds).toEqual([]);
+    expect(afterAbort.unlockedBossPractice).toContain('boss_s1_colossus');
+
+    // 3. Boss Practice settlement (`rewardsEnabled: false`) produces ZERO save mutation.
+    const beforePractice = await storage.loadSquadron();
+    const afterPractice = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r-practice',
+      rewards: rewards(999, 999, { reachedBossIds: ['boss_s1_colossus'], clearedBossIds: ['boss_s1_colossus'] }),
+      squadron: { ...beforePractice!, salvage: 999, stats: { ...beforePractice!.stats, totalSorties: 99 } },
+      deleteCheckpointRunId: 'r-practice',
+      outcome: 'victory',
+      rewardsEnabled: false,
+    });
+    expect(afterPractice).toEqual(beforePractice);
+
+    // 4. Normal non-abort settlement pays +40 Reach XP exactly ONCE.
+    const settled1 = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r-clear-1',
+      rewards: rewards(100, 100, { reachedBossIds: ['boss_s1_colossus'] }),
+      squadron: afterAbort,
+      deleteCheckpointRunId: 'r-clear-1',
+      outcome: 'victory',
+    });
+    expect(settled1.squadronXp).toBe(100 + BOSS_REACH_XP_BONUS);
+    expect(settled1.reachXpPaidBossIds).toEqual(['boss_s1_colossus']);
+
+    // 5. Second run reaching the same boss never pays Reach XP again.
+    const settled2 = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r-clear-2',
+      rewards: rewards(50, 100, { reachedBossIds: ['boss_s1_colossus'] }),
+      squadron: settled1,
+      deleteCheckpointRunId: 'r-clear-2',
+      outcome: 'victory',
+    });
+    expect(settled2.squadronXp).toBe(200 + BOSS_REACH_XP_BONUS);
+  });
+
+  it('commitHangarMutation executes atomic read-modify-write against durable storage without clobbering payouts', async () => {
+    const storage = track(await open());
+    await storage.saveSquadron({ ...createDefaultSquadronSave(), salvage: 50 });
+
+    // Refused mutation returns ok: false without modifying storage.
+    const refused = await storage.commitHangarMutation((s) => (s.salvage >= 200 ? { ...s, salvage: s.salvage - 200 } : null));
+    expect(refused.ok).toBe(false);
+    expect(refused.squadron.salvage).toBe(50);
+
+    // Concurrent payout raises durable salvage to 250 before Hangar mutation runs.
+    await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r-pay',
+      rewards: rewards(200),
+      squadron: createDefaultSquadronSave(),
+      deleteCheckpointRunId: 'r-pay',
+      outcome: 'victory',
+    });
+
+    const accepted = await storage.commitHangarMutation((s) =>
+      s.salvage >= 120 ? { ...s, salvage: s.salvage - 120, unlockedEvolutions: [...s.unlockedEvolutions, 'evol_flame_backdraft'] } : null,
+    );
+    expect(accepted.ok).toBe(true);
+    expect(accepted.squadron.salvage).toBe(130);
+    expect(accepted.squadron.unlockedEvolutions).toContain('evol_flame_backdraft');
+    expect((await storage.loadSquadron())?.salvage).toBe(130);
   });
 });
 
@@ -576,8 +784,8 @@ describe('IndexedDBStorage', () => {
     expect(dump.name).toBe(STORAGE_DB_NAME);
     expect(dump.version).toBe(STORAGE_DB_VERSION);
     expect(dump.keys.sort()).toEqual([RUN_CHECKPOINT_KEY, SQUADRON_SAVE_KEY].sort());
-    expect(dump.records[SQUADRON_SAVE_KEY]).toMatchObject({ schemaVersion: 1, salvage: 100 });
-    expect(dump.records[RUN_CHECKPOINT_KEY]).toMatchObject({ runId: 'r1', paidThroughSector: 1 });
+    expect(dump.records[SQUADRON_SAVE_KEY]).toMatchObject({ schemaVersion: 2, salvage: 100 });
+    expect(dump.records[RUN_CHECKPOINT_KEY]).toMatchObject({ schemaVersion: 2, ownerRunId: 'r1', runId: 'r1', paidThroughSector: 1 });
 
     await storage.commitSortieSettlement({
       kind: 'settlement',
@@ -755,34 +963,133 @@ describe('createStorageAdapter', () => {
   });
 });
 
-describe('v0.2 airframe auto-unlocks on settlement, checkpoint, and v0.1 migration', () => {
-  it('migrateSquadronSave retroactively unlocks Valkyrie and Phantom from durable v0.1 history', () => {
-    const v01Save = migrateSquadronSave({
+describe('v1.0 atomic DB v1 -> v2 upgrade, backup, rollback, blocked opener & migration', () => {
+  it('upgrades a genuine seeded DB-v1 fixture atomically: backs up V1, grandfathers secondary & legacy airframes, retires V1 checkpoint without double-paying', async () => {
+    const rawV1: Partial<SquadronSaveV1> = {
       schemaVersion: 1,
+      salvage: 250,
+      squadronXp: 450,
+      secondaryHardpointUnlocked: false,
       unlockedAirframes: ['chassis_balanced'],
       clearedBossIds: ['boss_s1_colossus'],
-      stats: { totalFullDismantles: 1 },
+      reachedBossIds: ['boss_s1_colossus'],
+      settledRunIds: ['v1-done'],
+      stats: {
+        totalSorties: 2,
+        bestScoreSolo: 50_000,
+        bestScoreCoop: 0,
+        bestSector1Ticks: 9_500,
+        totalFullDismantles: 1,
+      },
+    };
+    const rawV1Checkpoint = {
+      schemaVersion: 1,
+      runId: 'v1-live',
+      savedAtIso: '2026-12-05T00:00:00.000Z',
+      simSchemaVersion: 2,
+      contentHash: 0x1234,
+      paidThroughSector: 1,
+      mode: 'solo',
+      nextSectorId: 'sec_2_test_fixture',
+      seed: 99,
+      p1LoadoutSnapshot: resolved(createDefaultSquadronSave().p1Loadout),
+      p2LoadoutSnapshot: null,
+      worldSnapshot: { tick: 500 },
+      inputLog: [],
+      retrofitCommands: [],
+      bankedRewards: rewards(100, 40),
+    };
+    await seedV1Database({
+      [SQUADRON_SAVE_KEY]: rawV1,
+      [RUN_CHECKPOINT_KEY]: rawV1Checkpoint,
     });
-    expect(v01Save?.unlockedAirframes).toContain('chassis_balanced');
-    expect(v01Save?.unlockedAirframes).toContain('chassis_interceptor');
-    expect(v01Save?.unlockedAirframes).toContain('chassis_phantom');
+
+    const storage = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
+    expect(storage.retiredCheckpointNotice).toBe(RETIRED_V1_CHECKPOINT_NOTICE);
+
+    const loaded = await storage.loadSquadron();
+    expect(loaded).not.toBeNull();
+    expect(loaded!.schemaVersion).toBe(2);
+    expect(loaded!.salvage).toBe(250); // never double-pays retired V1 checkpoint's 100
+    expect(loaded!.secondaryHardpointUnlocked).toBe(true); // grandfathered for all V1 saves
+    expect(loaded!.unlockedAirframes).toContain('chassis_interceptor'); // one-shot legacy auto-unlock
+    expect(loaded!.unlockedAirframes).toContain('chassis_phantom'); // one-shot legacy auto-unlock
+    expect(loaded!.reachXpPaidBossIds).toEqual(['boss_s1_colossus']);
+    expect(loaded!.bestSectorTicks.sec_1_emerald_foothills).toBe(9_500);
+    expect(loaded!.squadronRank).toBe(3); // derived from 450 XP via unlockRules
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
+
+    const dump = await readRaw();
+    expect(dump.version).toBe(STORAGE_DB_VERSION);
+    expect(dump.keys.sort()).toEqual([SQUADRON_BACKUP_V1_KEY, SQUADRON_SAVE_KEY].sort());
+    expect(dump.records[SQUADRON_BACKUP_V1_KEY]).toMatchObject({ schemaVersion: 1, salvage: 250, secondaryHardpointUnlocked: false });
   });
 
-  it('IndexedDB commitSectorCheckpoint and commitSortieSettlement persist earned airframe auto-unlocks', async () => {
+  it('rolls back cleanly to DB v1 when onupgradeneeded fails mid-transaction, and succeeds on retry', async () => {
+    await seedV1Database({
+      [SQUADRON_SAVE_KEY]: { schemaVersion: 1, salvage: 123, secondaryHardpointUnlocked: false },
+    });
+
+    await expect(
+      IndexedDBStorage.open({
+        arbitrationMs: 5,
+        onUpgradeHook: () => {
+          throw new Error('simulated quota failure during upgrade');
+        },
+      }),
+    ).rejects.toThrow();
+
+    const afterFail = await readRaw();
+    expect(afterFail.version).toBe(1);
+    expect(afterFail.keys).toEqual([SQUADRON_SAVE_KEY]);
+    expect(afterFail.records[SQUADRON_SAVE_KEY]).toMatchObject({ schemaVersion: 1, salvage: 123 });
+
+    // Retry without failure succeeds cleanly.
     const storage = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
-    // Checkpoint with boss_s1_colossus cleared unlocks Valkyrie durably.
+    const loaded = await storage.loadSquadron();
+    expect(loaded?.schemaVersion).toBe(2);
+    expect(loaded?.salvage).toBe(123);
+    expect(loaded?.secondaryHardpointUnlocked).toBe(true);
+    const afterRetry = await readRaw();
+    expect(afterRetry.version).toBe(STORAGE_DB_VERSION);
+    expect(afterRetry.records[SQUADRON_BACKUP_V1_KEY]).toMatchObject({ schemaVersion: 1, salvage: 123 });
+  });
+
+  it('fires onBlocked when an older v1 handle stays open and completes once released', async () => {
+    await seedV1Database({ [SQUADRON_SAVE_KEY]: { schemaVersion: 1, salvage: 77 } });
+    // Hold an open v1 connection that ignores onversionchange until we explicitly close it.
+    const holder = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(STORAGE_DB_NAME, 1);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => resolve(req.result);
+    });
+
+    let blockedCount = 0;
+    const opening = IndexedDBStorage.open({
+      arbitrationMs: 5,
+      onBlocked: () => {
+        blockedCount += 1;
+        holder.close();
+      },
+    });
+    const storage = track(await opening);
+    expect(blockedCount).toBeGreaterThanOrEqual(1);
+    expect((await storage.loadSquadron())?.salvage).toBe(77);
+  });
+
+  it('live v1.0 checkpoint & settlement no longer run legacy S1 airframe auto-unlocks', async () => {
+    const storage = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
     const afterCp = await storage.commitSectorCheckpoint({
       kind: 'checkpoint',
       checkpoint: checkpoint('r-valk', 1, rewards(100, 20, { clearedBossIds: ['boss_s1_colossus'] })),
       squadron: createDefaultSquadronSave(),
     });
-    expect(afterCp.unlockedAirframes).toContain('chassis_interceptor');
-    expect(afterCp.unlockedAirframes).not.toContain('chassis_phantom');
+    expect(afterCp.ok).toBe(true);
+    expect(afterCp.squadron.unlockedAirframes).toEqual(['chassis_balanced']);
 
-    // Settlement with totalFullDismantles >= 1 unlocks Phantom durably.
     const withDismantle = {
-      ...afterCp,
-      stats: { ...afterCp.stats, totalFullDismantles: 1 },
+      ...afterCp.squadron,
+      stats: { ...afterCp.squadron.stats, totalFullDismantles: 1 },
     };
     const settled = await storage.commitSortieSettlement({
       kind: 'settlement',
@@ -792,8 +1099,6 @@ describe('v0.2 airframe auto-unlocks on settlement, checkpoint, and v0.1 migrati
       deleteCheckpointRunId: 'r-valk',
       outcome: 'victory',
     });
-    expect(settled.unlockedAirframes).toContain('chassis_interceptor');
-    expect(settled.unlockedAirframes).toContain('chassis_phantom');
-    expect((await storage.loadSquadron())?.unlockedAirframes).toEqual(settled.unlockedAirframes);
+    expect(settled.unlockedAirframes).toEqual(['chassis_balanced']);
   });
 });

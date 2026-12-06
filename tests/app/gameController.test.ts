@@ -7,13 +7,14 @@ import { SIM_SCHEMA_VERSION } from '@sim/constants';
 import type { WorldState } from '@sim/state/world';
 import { addFragmentProgress, addSalvage, bankCurrentSectorRewards, spawnPickup } from '@sim/systems/economy';
 import type { GamepadLike } from '@platform/inputPoller';
-import type { RunCheckpointV1 } from '@content/saveTypes';
+import type { RunCheckpointV2, SquadronSaveV2 } from '@content/saveTypes';
 
 interface ControllerInternals {
   readonly settlePromise: Promise<void> | null;
   readonly storageQueue: Promise<void>;
   readonly storage: {
-    loadCheckpoint(sim: number, hash: number): Promise<RunCheckpointV1 | null>;
+    loadCheckpoint(sim: number, hash: number): Promise<RunCheckpointV2 | null>;
+    commitHangarMutation(fn: (s: SquadronSaveV2) => SquadronSaveV2 | null): Promise<{ ok: boolean; squadron: SquadronSaveV2 }>;
   } | null;
   readonly audio: { playUi(cue: string): void };
   readonly inputPoller: { update(): void };
@@ -202,9 +203,11 @@ describe('GameController Phase 1 committee regression suite', () => {
   it('Phase 2: startSortie is blocked in coop mode without a valid 2P pair; the debug hook still launches headless 2P', async () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
     c.setCoopMode(true);
+    await internal.storageQueue;
     expect(dbg.getSnapshot().coopInputStatus.valid).toBe(false);
-    const playUi = vi.spyOn((c as unknown as ControllerInternals).audio, 'playUi');
+    const playUi = vi.spyOn(internal.audio, 'playUi');
 
     c.startSortie();
     expect(playUi).toHaveBeenCalledWith('ui_error');
@@ -242,7 +245,11 @@ describe('GameController Phase 1 committee regression suite', () => {
   it('Phase 2: Title weapon override never leaves Primary and Secondary identical', async () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+    // Unlock the secondary hardpoint in durable storage (v1.0: no longer unlocked via slice hack).
+    await internal.storage!.commitHangarMutation((s) => ({ ...s, secondaryHardpointUnlocked: true }));
     c.updatePilotLoadout(0, { secondaryWeaponId: 'wpn_beam', secondaryEvolutionId: 'evol_beam_pierce' });
+    await internal.storageQueue;
 
     // Overriding Primary with the Secondary weapon swaps the pair (evolutions follow).
     c.startSortie({ p1PrimaryWeapon: 'wpn_beam' });
@@ -312,33 +319,44 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(snap.debrief?.maxMedalChainBps).toBe(7_500);
     expect(snap.debrief?.peakWeaponLevel).toBe(3);
     expect(snap.debrief?.retrofitsTaken).toEqual(['rf_spread_choke']);
-    // Victory with full dismantle also auto-unlocks Valkyrie + Phantom on the durable save!
-    expect(snap.save.unlockedAirframes).toContain('chassis_interceptor');
-    expect(snap.save.unlockedAirframes).toContain('chassis_phantom');
+    // v1.0: Sector 1 full dismantle no longer auto-unlocks Valkyrie or Phantom (requires Act boss blueprints).
+    expect(snap.save.unlockedAirframes).toEqual(['chassis_balanced']);
   });
 
-  it('v0.2: unlockAirframe crafts locked chassis via Salvage/Fragments and openHangar propagates hangarFocusTarget', async () => {
+  it('v1.0: unlockAirframe crafts locked chassis via blueprint + Salvage through commitHangarMutation and openHangar propagates hangarFocusTarget', async () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
 
-    // Fresh save cannot unlock Ironclad (350 Salvage).
+    // Fresh save cannot unlock Ironclad (requires Act II boss blueprint + 350 Salvage).
     expect(c.unlockAirframe('chassis_gunship')).toBe(false);
+    await internal.storageQueue;
     expect(dbg.getSnapshot().save.unlockedAirframes).toEqual(['chassis_balanced']);
 
-    // Victory with full dismantle pays 380 Salvage + unlocks Valkyrie & Phantom automatically.
+    // Victory with full dismantle pays 380 Salvage (no S1 airframe auto-unlock).
     dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 78 });
     await dbg.forceSettleSector1ForTest({ fullDismantle: true });
     expect(dbg.getSnapshot().save.salvage).toBe(380);
 
-    // Open Hangar with a deep link target and craft Ironclad (350 Salvage).
+    // Grant Ironclad's Act II boss blueprint durably, then craft Ironclad (350 Salvage) via Hangar.
+    await internal.storage!.commitHangarMutation((s) => ({
+      ...s,
+      unlockedBlueprints: [...s.unlockedBlueprints, 'bp_chassis_gunship'],
+    }));
+    // Sync controller snapshot via a no-op loadout refresh or direct Hangar mutation.
+    c.updatePilotLoadout(0, {});
+    await internal.storageQueue;
+
     c.openHangar({ tab: 'loadout', focusId: 'chassis_gunship' });
     expect(dbg.getSnapshot().screen).toBe('hangar');
     expect(dbg.getSnapshot().hangarFocusTarget).toEqual({ tab: 'loadout', focusId: 'chassis_gunship' });
 
     expect(c.unlockAirframe('chassis_gunship')).toBe(true);
+    await internal.storageQueue;
     expect(dbg.getSnapshot().save.salvage).toBe(30);
     expect(dbg.getSnapshot().save.unlockedAirframes).toContain('chassis_gunship');
     expect(c.unlockAirframe('chassis_gunship')).toBe(false); // idempotent
+    await internal.storageQueue;
 
     // Returning to title clears hangarFocusTarget.
     c.openTitle();
@@ -412,19 +430,23 @@ describe('GameController Phase 1 committee regression suite', () => {
   it('v0.2 final polish: selectAirframe refuses locked airframes with ui_error', async () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
-    const playUi = vi.spyOn((c as unknown as ControllerInternals).audio, 'playUi');
+    const internal = c as unknown as ControllerInternals;
+    const playUi = vi.spyOn(internal.audio, 'playUi');
 
     expect(dbg.getSnapshot().save.unlockedAirframes).toEqual(['chassis_balanced']);
     c.selectAirframe(0, 'chassis_gunship');
+    await internal.storageQueue;
     expect(playUi).toHaveBeenCalledWith('ui_error');
     expect(dbg.getSnapshot().save.p1Loadout.airframeId).toBe('chassis_balanced');
 
-    // Once unlocked (e.g. Valkyrie via Sector 1 clear), selectAirframe succeeds.
-    dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 81 });
-    await dbg.forceSettleSector1ForTest({ fullDismantle: false });
-    expect(dbg.getSnapshot().save.unlockedAirframes).toContain('chassis_interceptor');
+    // Once unlocked durably (e.g. Valkyrie crafted from Act I blueprint), selectAirframe succeeds.
+    await internal.storage!.commitHangarMutation((s) => ({
+      ...s,
+      unlockedAirframes: [...s.unlockedAirframes, 'chassis_interceptor'],
+    }));
     playUi.mockClear();
     c.selectAirframe(0, 'chassis_interceptor');
+    await internal.storageQueue;
     expect(playUi).not.toHaveBeenCalledWith('ui_error');
     expect(dbg.getSnapshot().save.p1Loadout.airframeId).toBe('chassis_interceptor');
   });

@@ -10,26 +10,36 @@ import { describe, expect, it } from 'vitest';
 import { AIRFRAMES } from '@content/airframes';
 import { BOSSES } from '@content/bosses';
 import { ENEMIES, ORDNANCE } from '@content/enemies';
-import { BLUEPRINTS, MODULES, V01B_PLAYABLE_EVOLUTIONS, V01B_PLAYABLE_MODULES } from '@content/modules';
+import { BLUEPRINTS, MODULES } from '@content/modules';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { RETROFITS } from '@content/retrofits';
 import { SECTOR_1 } from '@content/sectors/sector1';
-import type { BankedRunRewards, PilotLoadout, SquadronSaveV1 } from '@content/saveTypes';
-import type {
-  AirframeId,
-  BlueprintId,
-  ContentRegistry,
-  EvolutionId,
-  ModuleId,
-  ModuleSlot,
-  ModuleTier,
-  OrdnanceKind,
-  ResolvedPilotLoadout,
-  RetrofitId,
-  SectorDef,
-  WeaponId,
+import type { BankedRunRewards, PilotLoadout, SquadronSaveV2 } from '@content/saveTypes';
+import {
+  BGM_BOSS_SECTOR,
+  LOADOUT_FLAG,
+  type AirframeId,
+  type BlueprintId,
+  type ContentRegistry,
+  type EvolutionId,
+  type ModuleId,
+  type ModuleSlot,
+  type ModuleTier,
+  type OrdnanceKind,
+  type ResolvedPilotLoadout,
+  type RetrofitId,
+  type SectorDef,
+  type WeaponId,
 } from '@content/types';
-import { LOADOUT_FLAG } from '@content/types';
+import {
+  applyMilestoneUnlocks,
+  moduleSlotCapacityForRank,
+  practicePerksForRank,
+  presetSlotsForRank,
+  rankFromXp,
+  rerollsForRank,
+  sanitizeLoadout,
+} from '@content/unlockRules';
 import {
   BOMB_EMP_MAX_BULLETS,
   BPS_ONE,
@@ -85,6 +95,10 @@ const LEVELS: readonly (1 | 2 | 3 | 4)[] = [1, 2, 3, 4];
 const QUIET_SECTOR_1: SectorDef = {
   id: 'sec_1_emerald_foothills',
   index: 0,
+  actIndex: 1,
+  actSalvageBps: 10_000,
+  trackId: 'bgm_sector1',
+  bossTrackId: BGM_BOSS_SECTOR,
   techTier: 1,
   bossId: null,
   clearNoHitBonusSalvage: 0,
@@ -481,12 +495,18 @@ describe('v0.1b-G1 Budget Gate — permanent single-target DPS budget (max maste
     expect(stackedResolved.avionics).toBeNull();
   });
 
-  it('resolvePlayerLoadout wires the tier-specific Salvage EMP bullet cap (50 / 60 / 75)', () => {
+  it('resolvePlayerLoadout wires the hard 50-bullet Salvage EMP cap across all 3 behavioral tiers', () => {
     expect(resolvePlayerLoadout(makeLoadout('wpn_spread', null), CONTENT_REGISTRY).empBulletCap).toBe(BOMB_EMP_MAX_BULLETS);
-    const caps: readonly (readonly [ModuleTier, number])[] = [['standard', 50], ['military', 60], ['prototype', 75]];
-    for (const [tier, cap] of caps) {
+    const tiers: readonly (readonly [ModuleTier, number, number])[] = [
+      ['standard', 1, 0],
+      ['military', 1, 3],
+      ['prototype', 2, 3],
+    ];
+    for (const [tier, salvagePerBullet, ordnanceSalvage] of tiers) {
       const resolved = resolvePlayerLoadout(makeLoadout('wpn_spread', null, { ordnance: { moduleId: 'mod_ord_salvage_emp', tier } }), CONTENT_REGISTRY);
-      expect(resolved.empBulletCap, tier).toBe(cap);
+      expect(resolved.empBulletCap, tier).toBe(50);
+      expect(resolved.empSalvagePerBullet, tier).toBe(salvagePerBullet);
+      expect(resolved.empOrdnanceSalvage, tier).toBe(ordnanceSalvage);
       expect((resolved.flags & LOADOUT_FLAG.SALVAGE_EMP) !== 0, tier).toBe(true);
     }
   });
@@ -734,14 +754,13 @@ function auditResolved(resolved: ResolvedPilotLoadout, label: string): void {
   // Capacitor rate bonus <= +50%.
   expect(resolved.capacitorRateBonusBps, `${label} capacitor`).toBeLessThanOrEqual(MAX_CAPACITOR_BONUS_BPS);
   expect(MAX_CAPACITOR_BONUS_BPS).toBe(5_000);
-  // Shield charges: <= 2, or 3 only via the Prototype Reinforced Cell with its -4_000 bps drawback.
-  if (resolved.maxShieldCharges > 2) {
-    expect(resolved.maxShieldCharges, `${label} charges`).toBe(3);
+  // Shield charges: strict v1.0 ceiling <= 2; reaching 2 requires Prototype Reinforced Cell (-4_000 bps drawback).
+  expect(resolved.maxShieldCharges, `${label} charges`).toBeLessThanOrEqual(2);
+  if (resolved.maxShieldCharges > 1) {
+    expect(resolved.maxShieldCharges, `${label} charges`).toBe(2);
     expect(resolved.shieldCore, `${label} reinforced proto`).toEqual({ moduleId: 'mod_shield_reinforced_cell', tier: 'prototype' });
-    expect(resolved.capacitorRateBonusBps, `${label} drawback`).toBe(airframe.capacitorRateBonusBps + PROTO_REINFORCED_PENALTY_BPS);
+    expect(resolved.capacitorRateBonusBps, `${label} drawback`).toBeLessThanOrEqual(airframe.capacitorRateBonusBps + PROTO_REINFORCED_PENALTY_BPS);
     expect(PROTO_REINFORCED_PENALTY_BPS).toBe(-4_000);
-  } else {
-    expect(resolved.maxShieldCharges, `${label} charges`).toBeLessThanOrEqual(2);
   }
   // Phantom lock: exactly one charge and zero capacitor bonus, whatever is equipped.
   if (resolved.airframeId === 'chassis_phantom') {
@@ -789,7 +808,13 @@ describe('v0.1b-G1 Budget Gate — survival & capacitor budget audit', () => {
   it('Prototype Reinforced Cell: +1 charge paid for with exactly -4_000 bps capacitor recharge', () => {
     const cell = MODULES.mod_shield_reinforced_cell;
     expect(cell.tiers[2]!.tier).toBe('prototype');
-    expect(cell.tiers[2]!.effect).toEqual({ kind: 'reinforced_cell', extraCharges: 1, hpBps: 10_000 });
+    expect(cell.tiers[2]!.effect).toEqual({
+      kind: 'reinforced_cell',
+      extraCharges: 1,
+      shatterLockoutTicks: 180,
+      clearsOrdnance: true,
+      ramBoost: true,
+    });
     expect(cell.drawbacks).toEqual([{ kind: 'capacitor_rate_bps', bps: -4_000 }]);
     for (const airframeId of AIRFRAME_IDS) {
       const airframe = AIRFRAMES[airframeId];
@@ -939,15 +964,15 @@ function sector1FixedSetPieceSalvage(): number {
   return total;
 }
 
-function craftBothAndAssert(paid: SquadronSaveV1, label: string): void {
+function craftBothAndAssert(paid: SquadronSaveV2, label: string): void {
   const afterEvolution = craftEvolution(paid, 'evol_flame_backdraft', CONTENT_REGISTRY);
   expect(afterEvolution, `${label} craft evolution`).not.toBeNull();
-  const withEvolution = afterEvolution as SquadronSaveV1;
+  const withEvolution = afterEvolution as SquadronSaveV2;
   expect(withEvolution.salvage).toBe(paid.salvage - 120);
   expect(withEvolution.unlockedEvolutions).toContain('evol_flame_backdraft');
   const afterModule = craftModuleTier(withEvolution, 'mod_shield_graze_siphon', 'standard', CONTENT_REGISTRY);
   expect(afterModule, `${label} craft module`).not.toBeNull();
-  const withModule = afterModule as SquadronSaveV1;
+  const withModule = afterModule as SquadronSaveV2;
   expect(withModule.salvage).toBe(paid.salvage - 220);
   expect(withModule.salvage, `${label} salvage left over`).toBeGreaterThan(0);
   expect(withModule.unlockedModules.mod_shield_graze_siphon).toEqual(['standard']);
@@ -956,18 +981,17 @@ function craftBothAndAssert(paid: SquadronSaveV1, label: string): void {
   expect(craftModuleTier(withModule, 'mod_shield_graze_siphon', 'standard', CONTENT_REGISTRY)).toBeNull();
 }
 
-describe('v0.1b-G1 Budget Gate — fresh-save Run-1 craftability', () => {
+describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unlockRules', () => {
   it('content costs: backdraft 120 Salvage (no blueprint), graze siphon 100 Salvage + blueprint', () => {
     const backdraft = CONTENT_REGISTRY.evolutions.evol_flame_backdraft;
     expect(backdraft.salvageCost).toBe(120);
     expect(backdraft.blueprintId).toBeNull();
     expect(backdraft.techTier).toBe(1);
-    expect(V01B_PLAYABLE_EVOLUTIONS.has('evol_flame_backdraft')).toBe(true);
     const siphon = MODULES.mod_shield_graze_siphon.tiers[0]!;
     expect(siphon.tier).toBe('standard');
+    expect(siphon.techTier).toBe(1);
     expect(siphon.salvageCost).toBe(100);
     expect(siphon.blueprintId).toBe('bp_mod_shield_graze_siphon');
-    expect(V01B_PLAYABLE_MODULES.has('mod_shield_graze_siphon')).toBe(true);
     expect(BLUEPRINTS.bp_mod_shield_graze_siphon.target).toEqual({ kind: 'module', moduleId: 'mod_shield_graze_siphon', tier: 'standard' });
     expect(BOSSES.boss_s1_colossus.firstClearBlueprintId).toBe('bp_mod_shield_graze_siphon');
   });
@@ -1010,13 +1034,13 @@ describe('v0.1b-G1 Budget Gate — fresh-save Run-1 craftability', () => {
   });
 
   it('the blueprint gate blocks mod_shield_graze_siphon and bp-gated evolutions without their blueprints', () => {
-    const save: SquadronSaveV1 = { ...createDefaultSquadronSave(), salvage: 1_000 };
+    const save: SquadronSaveV2 = { ...createDefaultSquadronSave(), salvage: 1_000, techTier: 2 };
     expect(craftModuleTier(save, 'mod_shield_graze_siphon', 'standard', CONTENT_REGISTRY)).toBeNull();
     expect(craftEvolution(save, 'evol_flame_napalm', CONTENT_REGISTRY)).toBeNull();
   });
 
-  it('v0.1b craft gates: preview (non-playable) modules and evolutions are rejected even with Salvage, blueprints and tech tier', () => {
-    const previewBlueprints: readonly BlueprintId[] = [
+  it('v1.0 Tech Tier gates: T2 evolutions/modules require Tech Tier 2 and Prototypes require Tech Tier 3', () => {
+    const t2Blueprints: readonly BlueprintId[] = [
       'bp_evol_flame_napalm',
       'bp_evol_spread_buckshot',
       'bp_evol_beam_arc',
@@ -1025,45 +1049,45 @@ describe('v0.1b-G1 Budget Gate — fresh-save Run-1 craftability', () => {
       'bp_mod_avio_afterburner',
       'bp_mod_avio_power_retention',
     ];
-    const rich: SquadronSaveV1 = { ...createDefaultSquadronSave(), salvage: 10_000, techTier: 2, unlockedBlueprints: [...previewBlueprints] };
+    const t1Rich: SquadronSaveV2 = { ...createDefaultSquadronSave(), salvage: 10_000, techTier: 1, unlockedBlueprints: [...t2Blueprints] };
     for (const id of ['evol_flame_napalm', 'evol_spread_buckshot', 'evol_beam_arc'] as const) {
-      expect(V01B_PLAYABLE_EVOLUTIONS.has(id), id).toBe(false);
       expect(CONTENT_REGISTRY.evolutions[id].techTier, id).toBe(2);
-      expect(craftEvolution(rich, id, CONTENT_REGISTRY), id).toBeNull();
-      expect(craftEvolution({ ...rich, techTier: 3 }, id, CONTENT_REGISTRY), `${id} @ tier 3`).toBeNull();
+      expect(craftEvolution(t1Rich, id, CONTENT_REGISTRY), `${id} blocked @ T1`).toBeNull();
+      expect(craftEvolution({ ...t1Rich, techTier: 2 }, id, CONTENT_REGISTRY), `${id} craftable @ T2`).not.toBeNull();
     }
     for (const id of ['mod_ord_salvage_emp', 'mod_shield_reinforced_cell', 'mod_avio_afterburner', 'mod_avio_power_retention'] as const) {
-      expect(V01B_PLAYABLE_MODULES.has(id), id).toBe(false);
-      expect(craftModuleTier(rich, id, 'standard', CONTENT_REGISTRY), id).toBeNull();
+      expect(craftModuleTier(t1Rich, id, 'standard', CONTENT_REGISTRY), `${id} blocked @ T1`).toBeNull();
+      expect(craftModuleTier({ ...t1Rich, techTier: 2 }, id, 'standard', CONTENT_REGISTRY), `${id} craftable @ T2`).not.toBeNull();
     }
-    expect(rich.salvage).toBe(10_000); // rejections never charge
-    // Every playable evolution is tech tier 1, so the tech-tier gate never blocks v0.1b content.
-    for (const id of V01B_PLAYABLE_EVOLUTIONS) expect(CONTENT_REGISTRY.evolutions[id].techTier, id).toBe(1);
-    expect(craftEvolution(rich, 'evol_flame_backdraft', CONTENT_REGISTRY)).not.toBeNull();
-    expect(craftEvolution({ ...rich, techTier: 1 }, 'evol_spread_flak', CONTENT_REGISTRY)).not.toBeNull();
+    expect(t1Rich.salvage).toBe(10_000); // rejections never charge
+    expect(craftEvolution(t1Rich, 'evol_flame_backdraft', CONTENT_REGISTRY)).not.toBeNull();
+    expect(craftEvolution(t1Rich, 'evol_spread_flak', CONTENT_REGISTRY)).not.toBeNull();
   });
 
-  it('v0.1b craft gates: module tiers are a ladder (Military needs Standard, Prototype needs Military)', () => {
-    const t1: SquadronSaveV1 = {
+  it('v1.0 craft gates: module tiers are a ladder and Prototype requires Tech Tier 3', () => {
+    const t1: SquadronSaveV2 = {
       ...createDefaultSquadronSave(),
       salvage: 10_000,
+      techTier: 1,
       unlockedBlueprints: ['bp_mod_wing_point_defense', 'bp_mod_shield_graze_siphon'],
     };
-    expect(t1.techTier).toBe(1);
     expect(craftModuleTier(t1, 'mod_wing_point_defense', 'military', CONTENT_REGISTRY)).toBeNull();
     expect(craftModuleTier(t1, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY)).toBeNull();
-    const withStandard = craftModuleTier(t1, 'mod_wing_point_defense', 'standard', CONTENT_REGISTRY) as SquadronSaveV1;
+    const withStandard = craftModuleTier(t1, 'mod_wing_point_defense', 'standard', CONTENT_REGISTRY) as SquadronSaveV2;
     expect(withStandard.unlockedModules.mod_wing_point_defense).toEqual(['standard']);
     expect(craftModuleTier(withStandard, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY)).toBeNull(); // military still locked
-    const withMilitary = craftModuleTier(withStandard, 'mod_wing_point_defense', 'military', CONTENT_REGISTRY) as SquadronSaveV1;
+    const withMilitary = craftModuleTier(withStandard, 'mod_wing_point_defense', 'military', CONTENT_REGISTRY) as SquadronSaveV2;
     expect(withMilitary.unlockedModules.mod_wing_point_defense).toEqual(['standard', 'military']);
-    const withPrototype = craftModuleTier(withMilitary, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY) as SquadronSaveV1;
+    // Prototype is locked at Tech Tier 1 and Tech Tier 2; unlocked at Tech Tier 3.
+    expect(craftModuleTier(withMilitary, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY)).toBeNull();
+    expect(craftModuleTier({ ...withMilitary, techTier: 2 }, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY)).toBeNull();
+    const withPrototype = craftModuleTier({ ...withMilitary, techTier: 3 }, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY) as SquadronSaveV2;
     expect(withPrototype.unlockedModules.mod_wing_point_defense).toEqual(['standard', 'military', 'prototype']);
     expect(withPrototype.salvage).toBe(10_000 - 100 - 240 - 420);
   });
 
-  it('Blueprint Fragments cannot be burned on v0.1b preview blueprints', () => {
-    const previewBlueprints: readonly BlueprintId[] = [
+  it('Blueprint Fragment exchange enforces Tech Tier (blocks T2/T3 prints at T1, unlocks them at matching tier)', () => {
+    const t2Blueprints: readonly BlueprintId[] = [
       'bp_evol_flame_napalm',
       'bp_evol_spread_buckshot',
       'bp_evol_beam_arc',
@@ -1072,58 +1096,121 @@ describe('v0.1b-G1 Budget Gate — fresh-save Run-1 craftability', () => {
       'bp_mod_avio_afterburner',
       'bp_mod_avio_power_retention',
     ];
-    const save: SquadronSaveV1 = { ...createDefaultSquadronSave(), blueprintFragments: 9 };
-    for (const id of previewBlueprints) {
+    const saveT1: SquadronSaveV2 = { ...createDefaultSquadronSave(), blueprintFragments: 9, techTier: 1 };
+    for (const id of t2Blueprints) {
       expect(BLUEPRINTS[id].fragmentsRequired, id).toBe(3);
-      expect(unlockBlueprintWithFragments(save, id, CONTENT_REGISTRY), id).toBeNull();
+      expect(unlockBlueprintWithFragments(saveT1, id, CONTENT_REGISTRY), `${id} blocked @ T1`).toBeNull();
+      expect(unlockBlueprintWithFragments({ ...saveT1, techTier: 2 }, id, CONTENT_REGISTRY), `${id} unlocked @ T2`).not.toBeNull();
     }
-    expect(save.blueprintFragments).toBe(9);
-    const wing = unlockBlueprintWithFragments(save, 'bp_mod_wing_point_defense', CONTENT_REGISTRY) as SquadronSaveV1;
+    expect(saveT1.blueprintFragments).toBe(9);
+    const wing = unlockBlueprintWithFragments(saveT1, 'bp_mod_wing_point_defense', CONTENT_REGISTRY) as SquadronSaveV2;
     expect(wing.blueprintFragments).toBe(6);
     expect(wing.unlockedBlueprints).toEqual(['bp_mod_wing_point_defense']);
     expect(unlockBlueprintWithFragments(wing, 'bp_mod_wing_point_defense', CONTENT_REGISTRY)).toBeNull(); // idempotent
-    expect(unlockBlueprintWithFragments({ ...save, blueprintFragments: 2 }, 'bp_mod_wing_point_defense', CONTENT_REGISTRY)).toBeNull();
-    expect(unlockBlueprintWithFragments(save, 'bp_mod_shield_graze_siphon', CONTENT_REGISTRY)).not.toBeNull();
+    expect(unlockBlueprintWithFragments({ ...saveT1, blueprintFragments: 2 }, 'bp_mod_wing_point_defense', CONTENT_REGISTRY)).toBeNull();
+    expect(unlockBlueprintWithFragments(saveT1, 'bp_mod_shield_graze_siphon', CONTENT_REGISTRY)).not.toBeNull();
   });
 
-  it('real airframe unlocks: craftable via Salvage/Fragments and auto-unlocked on Sector 1 clear / Full Dismantle', () => {
+  it('v1.0 airframe unlocks require Act I/II/III boss blueprints + Salvage (zero S1 auto-unlocks)', () => {
     const fresh = createDefaultSquadronSave();
     expect(fresh.unlockedAirframes).toEqual(['chassis_balanced']);
-    // Starter cannot be unlocked again; unaffordable chassis reject cleanly.
-    expect(unlockAirframe(fresh, 'chassis_balanced')).toBeNull();
-    expect(unlockAirframe(fresh, 'chassis_interceptor')).toBeNull();
-    expect(unlockAirframe(fresh, 'chassis_gunship')).toBeNull();
-    expect(unlockAirframe(fresh, 'chassis_phantom')).toBeNull();
+    // Starter cannot be unlocked again; missing blueprints reject even with huge Salvage.
+    const richNoBp: SquadronSaveV2 = { ...fresh, salvage: 5_000, blueprintFragments: 10, techTier: 3 };
+    expect(unlockAirframe(richNoBp, 'chassis_balanced')).toBeNull();
+    expect(unlockAirframe(richNoBp, 'chassis_interceptor')).toBeNull();
+    expect(unlockAirframe(richNoBp, 'chassis_gunship')).toBeNull();
+    expect(unlockAirframe(richNoBp, 'chassis_phantom')).toBeNull();
 
-    // Craft Valkyrie (300 Salvage), Ironclad (350 Salvage), Phantom (3 Fragments).
-    const funded: SquadronSaveV1 = { ...fresh, salvage: 700, blueprintFragments: 4 };
-    const withValk = unlockAirframe(funded, 'chassis_interceptor') as SquadronSaveV1;
-    expect(withValk.salvage).toBe(400);
+    // Sector 1 clear + full dismantle no longer auto-unlocks Valkyrie or Phantom.
+    const clearedS1 = applyDebriefPayout(
+      fresh,
+      { ...EMPTY_REWARDS, clearedBossIds: ['boss_s1_colossus'], reachedBossIds: ['boss_s1_colossus'] },
+      { mode: 'solo', score: 1_000, sector1Ticks: 5_000, fullDismantled: true },
+    );
+    expect(clearedS1.unlockedAirframes).toEqual(['chassis_balanced']);
+
+    // With boss blueprints owned, each chassis crafts for its exact Salvage cost (300 / 350 / 400).
+    const withBlueprints: SquadronSaveV2 = {
+      ...fresh,
+      salvage: 1_100,
+      techTier: 3,
+      unlockedBlueprints: ['bp_chassis_interceptor', 'bp_chassis_gunship', 'bp_chassis_phantom'],
+    };
+    const withValk = unlockAirframe(withBlueprints, 'chassis_interceptor') as SquadronSaveV2;
+    expect(withValk.salvage).toBe(800);
     expect(withValk.unlockedAirframes).toContain('chassis_interceptor');
     expect(unlockAirframe(withValk, 'chassis_interceptor')).toBeNull(); // idempotent
 
-    const withIron = unlockAirframe(withValk, 'chassis_gunship') as SquadronSaveV1;
-    expect(withIron.salvage).toBe(50);
+    const withIron = unlockAirframe(withValk, 'chassis_gunship') as SquadronSaveV2;
+    expect(withIron.salvage).toBe(450);
     expect(withIron.unlockedAirframes).toContain('chassis_gunship');
 
-    const withPhantom = unlockAirframe(withIron, 'chassis_phantom') as SquadronSaveV1;
-    expect(withPhantom.blueprintFragments).toBe(1);
+    const withPhantom = unlockAirframe(withIron, 'chassis_phantom') as SquadronSaveV2;
+    expect(withPhantom.salvage).toBe(50);
     expect(withPhantom.unlockedAirframes).toContain('chassis_phantom');
+  });
 
-    // Milestone auto-unlocks via applyDebriefPayout:
-    const cleared = applyDebriefPayout(
-      fresh,
-      { ...EMPTY_REWARDS, clearedBossIds: ['boss_s1_colossus'] },
-      { mode: 'solo', score: 1_000, sector1Ticks: 5_000, fullDismantled: false },
-    );
-    expect(cleared.unlockedAirframes).toContain('chassis_interceptor');
-    expect(cleared.unlockedAirframes).not.toContain('chassis_phantom');
+  it('unlockRules.ts: utility-only Squadron Rank tables, reach-only milestones & loadout sanitization', () => {
+    expect(rankFromXp(0)).toBe(1);
+    expect(rankFromXp(149)).toBe(1);
+    expect(rankFromXp(150)).toBe(2);
+    expect(rankFromXp(450)).toBe(3);
+    expect(rankFromXp(1_000)).toBe(4);
+    expect(rankFromXp(1_800)).toBe(5);
+    expect(rankFromXp(3_000)).toBe(6);
+    expect(rankFromXp(4_500)).toBe(7);
 
-    const dismantled = applyDebriefPayout(
-      cleared,
-      EMPTY_REWARDS,
-      { mode: 'solo', score: 2_000, sector1Ticks: 5_000, fullDismantled: true },
-    );
-    expect(dismantled.unlockedAirframes).toContain('chassis_phantom');
+    expect(moduleSlotCapacityForRank(1)).toBe(2);
+    expect(moduleSlotCapacityForRank(2)).toBe(2);
+    expect(moduleSlotCapacityForRank(3)).toBe(3);
+    expect(moduleSlotCapacityForRank(5)).toBe(3);
+    expect(moduleSlotCapacityForRank(6)).toBe(4);
+
+    expect(rerollsForRank(1)).toBe(0);
+    expect(rerollsForRank(3)).toBe(0);
+    expect(rerollsForRank(4)).toBe(1);
+    expect(rerollsForRank(6)).toBe(1);
+
+    expect(presetSlotsForRank(1)).toBe(0);
+    expect(presetSlotsForRank(2)).toBe(2);
+    expect(presetSlotsForRank(4)).toBe(2);
+    expect(presetSlotsForRank(5)).toBe(4);
+
+    expect(practicePerksForRank(1)).toEqual({ phaseSelect: false, level4Toggle: false });
+    expect(practicePerksForRank(2)).toEqual({ phaseSelect: true, level4Toggle: false });
+    expect(practicePerksForRank(4)).toEqual({ phaseSelect: true, level4Toggle: true });
+
+    // Reach-only milestone derivation: reaching a boss unlocks Boss Practice + Tech Tier, never Campaign Ciphers/Threat Ranks.
+    const reachedSave = applyMilestoneUnlocks({
+      ...createDefaultSquadronSave(),
+      squadronXp: 1_000,
+      reachedBossIds: ['boss_s1_colossus'],
+    });
+    expect(reachedSave.squadronRank).toBe(4);
+    expect(reachedSave.unlockedBossPractice).toContain('boss_s1_colossus');
+    expect(reachedSave.unlockedActCiphers).toBe(0);
+    expect(reachedSave.threatRankUnlocked).toBe(false);
+
+    // sanitizeLoadout strips unowned airframes, evolutions, secondary hardpoint, and duplicate weapons.
+    const base = createDefaultSquadronSave();
+    const dirty: PilotLoadout = {
+      airframeId: 'chassis_phantom',
+      primaryWeaponId: 'wpn_spread',
+      primaryEvolutionId: 'evol_spread_flak',
+      secondaryWeaponId: 'wpn_spread',
+      secondaryEvolutionId: 'evol_flame_backdraft',
+      modules: {
+        shield_core: { moduleId: 'mod_shield_graze_siphon', tier: 'standard' },
+        wingman: null,
+        ordnance: null,
+        avionics: null,
+      },
+    };
+    const cleaned = sanitizeLoadout(base, dirty);
+    expect(cleaned.airframeId).toBe('chassis_balanced');
+    expect(cleaned.primaryEvolutionId).toBeNull();
+    expect(cleaned.secondaryWeaponId).toBeNull();
+    expect(cleaned.secondaryEvolutionId).toBeNull();
+    expect(cleaned.modules.shield_core).toBeNull();
   });
 });

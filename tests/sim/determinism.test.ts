@@ -13,7 +13,7 @@ import {
   encodeReplayBinary,
   encodeReplayJson,
   verifyReplay,
-  type ReplayFileV1,
+  type ReplayFileV2,
 } from '@sim/replay';
 import { stepWorld } from '@sim/step';
 import { cloneWorldState, computeStateHash, restoreWorldState, type WorldState } from '@sim/state/world';
@@ -44,7 +44,7 @@ const CHECKPOINT_INTERVAL = 300;
 const CLONE_SNAPSHOT_TICK = 600;
 const CLONE_RESUME_TICK = 1_200;
 const BASELINE_CLEAR_MIN_TICKS = 9_000;
-const BASELINE_CLEAR_MAX_TICKS = 11_700;
+const BASELINE_CLEAR_MAX_TICKS = 11_400;
 const MASTERED_CLEAR_MAX_TICKS = 6_300;
 const BASELINE_MIN_SALVAGE = 260;
 const TIMING_GATE_SEEDS = [GOLDEN_REPLAY_SEED, 1, 777] as const;
@@ -72,7 +72,7 @@ function runChaosUntil(world: WorldState, toTick: number): void {
   }
 }
 
-function checkpointTicks(replay: ReplayFileV1): number[] {
+function checkpointTicks(replay: ReplayFileV2): number[] {
   return replay.checkpointHashes.map((cp) => cp.tick);
 }
 
@@ -122,7 +122,7 @@ describe('v0.1a-G1 determinism gate', () => {
       expect(verifyReplay(binary, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn).ok).toBe(true);
 
       // A single flipped checkpoint hash must be caught at exactly that tick.
-      const tampered: ReplayFileV1 = {
+      const tampered: ReplayFileV2 = {
         ...binary,
         checkpointHashes: binary.checkpointHashes.map((cp, i) => (i === 2 ? { ...cp, hash: cp.hash ^ 1 } : cp)),
       };
