@@ -3,6 +3,8 @@ import { AIRFRAME_HULLS } from '@content/airframeHulls';
 import { RENDER_H, RENDER_SCALE, RENDER_TILE_SIZE, RENDER_W } from '@content/display';
 import { BIOME_IDS, BIOME_THEMES, SECTOR_BIOME_MAP, biomeForSector, type BiomeSectorId } from '@render/biomes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
+import { WATER_BUF_H, paintDeepGorgeRgba, paintWaterRibbonRgba } from '@render/terrain/backdropRaster';
+import { RENDER_W as TERRAIN_W } from '@content/display';
 import {
   COLOR_BLIND_MATRICES,
   COLOR_BLIND_MODES,
@@ -150,5 +152,76 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
     expect(V03_LIVING.slagMid).toBeTypeOf('number');
     expect(V03_LIVING.slagFoam).toBeTypeOf('number');
     expect(violations).toEqual([]);
+  });
+
+  it('v0.4 S2 ocean, S3 slag, S5 crevasse & S6 volumetric cloud sea backdrops satisfy visual depth & Palette Law contracts', () => {
+    // 1. S2 Ocean: translucent troughs (alpha 145-175), surf dashes (waterFoam >= 2.5%), crest light (waterLight >= 10%)
+    const s2Theme = BIOME_THEMES.ocean_fleet;
+    expect(s2Theme.palette.troughWater).toBe(0x131c22);
+    const s2Water = new Uint8ClampedArray(TERRAIN_W * WATER_BUF_H * 4);
+    paintWaterRibbonRgba(s2Water, s2Theme, false);
+    let s2Total = 0;
+    let s2Foam = 0;
+    let s2Light = 0;
+    let s2TranslucentTrough = 0;
+    for (let i = 0; i < s2Water.length; i += 4) {
+      const a = s2Water[i + 3]!;
+      if (a === 0) continue;
+      s2Total++;
+      if (a >= 145 && a <= 175) s2TranslucentTrough++;
+      const hex = (s2Water[i]! << 16) | (s2Water[i + 1]! << 8) | s2Water[i + 2]!;
+      if (hex === s2Theme.palette.waterFoam) s2Foam++;
+      if (hex === s2Theme.palette.waterLight) s2Light++;
+    }
+    expect(s2TranslucentTrough / s2Total).toBeGreaterThan(0.1);
+    expect(s2Foam / s2Total).toBeGreaterThan(0.02);
+    expect(s2Light / s2Total).toBeGreaterThan(0.1);
+
+    // 2. S5 Ice crevasse: fixes deepWater = 0% bug (> 10% deep chasm water + alpha 180 openings!)
+    const s5Theme = BIOME_THEMES.arctic_citadel;
+    const s5Ice = new Uint8ClampedArray(TERRAIN_W * WATER_BUF_H * 4);
+    paintWaterRibbonRgba(s5Ice, s5Theme, false);
+    let s5Total = 0;
+    let s5Deep = 0;
+    let s5ChasmAlpha = 0;
+    for (let i = 0; i < s5Ice.length; i += 4) {
+      const a = s5Ice[i + 3]!;
+      if (a === 0) continue;
+      s5Total++;
+      if (a === 180) s5ChasmAlpha++;
+      const hex = (s5Ice[i]! << 16) | (s5Ice[i + 1]! << 8) | s5Ice[i + 2]!;
+      if (hex === s5Theme.palette.deepWater || hex === s5Theme.palette.troughWater) s5Deep++;
+    }
+    expect(s5Deep / s5Total).toBeGreaterThan(0.1);
+    expect(s5ChasmAlpha / s5Total).toBeGreaterThan(0.1);
+
+    // 3. S6 Volumetric Cloud Sea: sunlit #7a766b crowns + transparent twilight rifts exposing L0a escort airships
+    const s6Theme = BIOME_THEMES.sky_armada;
+    expect(s6Theme.palette.troughWater).toBe(0x141b24);
+    expect(s6Theme.palette.waterFoam).toBe(0x7a766b);
+    const s6Clouds = new Uint8ClampedArray(TERRAIN_W * WATER_BUF_H * 4);
+    const s6Deep = new Uint8ClampedArray(TERRAIN_W * WATER_BUF_H * 4);
+    paintDeepGorgeRgba(s6Deep, s6Theme, false);
+    paintWaterRibbonRgba(s6Clouds, s6Theme, false);
+    let s6Total = 0;
+    let s6Rifts = 0;
+    let s6Crowns = 0;
+    for (let i = 0; i < s6Clouds.length; i += 4) {
+      const a = s6Clouds[i + 3]!;
+      if (a === 0) continue;
+      s6Total++;
+      if (a < 160) s6Rifts++;
+      const hex = (s6Clouds[i]! << 16) | (s6Clouds[i + 1]! << 8) | s6Clouds[i + 2]!;
+      if (hex === s6Theme.palette.waterFoam) s6Crowns++;
+    }
+    expect(s6Rifts / s6Total).toBeGreaterThan(0.05);
+    expect(s6Crowns / s6Total).toBeGreaterThan(0.05);
+    // Verify L0a distant escort airship engine markers exist
+    let escortMarkers = 0;
+    for (let i = 0; i < s6Deep.length; i += 4) {
+      const hex = (s6Deep[i]! << 16) | (s6Deep[i + 1]! << 8) | s6Deep[i + 2]!;
+      if (hex === s6Theme.palette.roadMark) escortMarkers++;
+    }
+    expect(escortMarkers).toBeGreaterThan(0);
   });
 });

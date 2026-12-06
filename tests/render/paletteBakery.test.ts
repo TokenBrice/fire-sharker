@@ -23,6 +23,7 @@ import {
   TILE_COLS,
   TILE_ROWS,
   TILE_SIZE,
+  V04_PRESENTATION,
   WEAPON,
   applyColorMatrix,
   hexToHsv,
@@ -171,29 +172,54 @@ describe('procedural bakery', () => {
       drone_point_defense: [20, 20],
       shot_spread_lv1: [14, 16],
       shot_spread_lv2: [16, 18],
-      shot_spread_lv3: [20, 20],
-      shot_spread_lv4: [22, 24],
+      shot_spread_lv3: [18, 20],
+      shot_spread_lv4: [20, 22],
+      shot_spread_lv5: [22, 24],
+      shot_spread_lv6: [24, 26],
       shot_spread_lv1_side: [10, 10],
-      shot_spread_lv4_side: [14, 18],
+      shot_spread_lv4_side: [12, 16],
+      shot_spread_lv6_side: [14, 18],
       shot_spread_flak: [10, 10],
+      shot_seeker_lv1: [10, 14],
+      shot_seeker_lv6: [14, 20],
+      shot_seeker_needle_lv1: [8, 14],
+      shot_seeker_needle_lv6: [12, 24],
+      shot_rail_lv1: [10, 24],
+      shot_rail_lv6: [14, 44],
+      shot_rail_dart_lv1: [8, 14],
+      shot_rail_dart_lv6: [12, 22],
+      shot_rail_hyper: [18, 48],
       shot_wingman_dart: [8, 12],
       shot_wingman_missile: [10, 12],
       fx_arc_bolt: [10, 32],
-      shot_flame_lv1: [22, 40],
-      shot_flame_lv3_alt: [28, 48],
-      shot_flame_lv4: [32, 52],
-      shot_flame_backdraft_lv4: [32, 52],
+      shot_flame_lv1: [18, 34],
+      shot_flame_lv2: [20, 38],
+      shot_flame_lv3: [24, 42],
+      shot_flame_lv3_alt: [24, 42],
+      shot_flame_lv4: [26, 46],
+      shot_flame_lv5: [30, 50],
+      shot_flame_lv6: [32, 52],
+      shot_flame_backdraft_lv6: [32, 52],
       shot_flame_tip_0: [32, 32],
-      shot_beam_lv1: [12, 92],
-      shot_beam_lv2: [14, 92],
-      shot_beam_lv3: [18, 92],
-      shot_beam_lv4: [22, 92],
+      shot_beam_lv1: [10, 92],
+      shot_beam_lv2: [12, 92],
+      shot_beam_lv3: [14, 92],
+      shot_beam_lv4: [16, 92],
+      shot_beam_lv5: [18, 92],
+      shot_beam_lv6: [22, 92],
       shot_beam_wing: [8, 92],
       shot_beam_rail: [18, 92],
       shot_beam_arc: [12, 32],
       fx_muzzle_spread: [18, 10],
       fx_muzzle_flame: [18, 16],
       fx_muzzle_beam: [18, 24],
+      fx_muzzle_seeker: [18, 12],
+      fx_muzzle_rail: [20, 16],
+      fx_l2c_sea_spray: [32, 16],
+      fx_l2c_ember: [12, 12],
+      fx_l2c_dust_streak: [48, 12],
+      fx_l2c_snow_mote: [16, 16],
+      fx_l2c_mach_cirrus: [64, 20],
       pickup_p_glint: [24, 24],
       fx_beam_splash_0: [14, 14],
       fx_beam_splash_2: [14, 14],
@@ -311,15 +337,33 @@ describe('Toaplan Palette Law', () => {
     expect(WEAPON.spread).toMatchObject({ dark: 0x15a6cc, bright: 0x6ef2ff });
     expect(WEAPON.flame).toMatchObject({ outer: 0xd93814, mid: 0xff851b, core: 0xffdd66 });
     expect(WEAPON.beam).toMatchObject({ edge: 0x0a5a2a, dark: 0x12a850, mid: 0x24eb74, core: 0xb8ffd4, hot: 0xe8fff0 });
+    expect(WEAPON.seeker).toMatchObject({ deep: 0x364a08, dark: 0x73a612, bright: 0xb8f024, core: 0xe2ff6b, hot: 0xf7ffd6 });
+    expect(WEAPON.rail).toMatchObject({ deep: 0x0c285e, dark: 0x1a56bd, bright: 0x3b88f5, core: 0x82bfff, hot: 0xe8f4ff });
+    // Seeker Volt-Lime H 71-81 deg, Rail Electric Cobalt H 209-221 deg, Aegis in-world Electric Cobalt H <= 225 deg
+    for (const hex of Object.values(WEAPON.seeker)) {
+      const { h } = hexToHsv(hex);
+      expect(h, `seeker #${hex.toString(16)} H=${h.toFixed(1)}`).toBeGreaterThanOrEqual(70);
+      expect(h, `seeker #${hex.toString(16)} H=${h.toFixed(1)}`).toBeLessThanOrEqual(82);
+    }
+    for (const hex of Object.values(WEAPON.rail)) {
+      const { h } = hexToHsv(hex);
+      expect(h, `rail #${hex.toString(16)} H=${h.toFixed(1)}`).toBeGreaterThanOrEqual(205);
+      expect(h, `rail #${hex.toString(16)} H=${h.toFixed(1)}`).toBeLessThanOrEqual(225);
+    }
+    expect(hexToHsv(V04_PRESENTATION.aegisCobalt).h).toBeLessThanOrEqual(225);
+    expect(hexToHsv(V04_PRESENTATION.aegisCobaltHi).h).toBeLessThanOrEqual(225);
   });
 
-  it('v0.2 beam rim, flame cobalt lick and power payoff colours sit outside the magenta band (raw + every colour-blind matrix)', () => {
+  it('v0.2/v0.4 weapon, banner, hazard & power payoff colours sit outside the magenta band (raw + all 4 CVD/HC matrices)', () => {
     const v02 = [
       WEAPON.beam.edge,
       WEAPON.beam.hot,
       WEAPON.spread.deep,
       ...Object.values(WEAPON.flame),
+      ...Object.values(WEAPON.seeker),
+      ...Object.values(WEAPON.rail),
       ...Object.values(POWER),
+      ...Object.values(V04_PRESENTATION),
     ];
     for (const hex of v02) {
       const [r, g, b] = [(hex >>> 16) & 0xff, (hex >>> 8) & 0xff, hex & 0xff];
@@ -328,6 +372,8 @@ describe('Toaplan Palette Law', () => {
         const [r2, g2, b2] = applyColorMatrix(COLOR_BLIND_MATRICES[mode], r, g, b);
         expect(isInForbiddenBulletBand(r2, g2, b2), `#${hex.toString(16)} ${mode}`).toBe(false);
       }
+      const [rh, gh, bh] = applyColorMatrix(HIGH_CONTRAST_MATRIX, r, g, b);
+      expect(isInForbiddenBulletBand(rh, gh, bh), `#${hex.toString(16)} high_contrast`).toBe(false);
     }
     // The beam rim is a crisp, dark, saturated forest emerald (high contrast vs Sector 1 olive turf).
     const rim = hexToHsv(WEAPON.beam.edge);
@@ -451,10 +497,14 @@ describe('Toaplan Palette Law', () => {
       'shot_flame_lv3',
       'shot_flame_lv3_alt',
       'shot_flame_lv4',
+      'shot_flame_lv5',
+      'shot_flame_lv6',
       'shot_flame_backdraft_lv1',
       'shot_flame_backdraft_lv2',
       'shot_flame_backdraft_lv3',
       'shot_flame_backdraft_lv4',
+      'shot_flame_backdraft_lv5',
+      'shot_flame_backdraft_lv6',
       'shot_flame_tip_0',
       'shot_flame_tip_1',
     ] as const) {

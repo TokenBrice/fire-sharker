@@ -24,7 +24,16 @@ export type SurfaceKind =
 
 export type BridgeKind = 'road' | 'rail' | 'sea_causeway' | 'slag_gantry' | 'ice_truss';
 
-export type TerrainStampKind = 'canopy' | 'rock' | 'ice_spire' | 'deck_pylon' | 'island_palm';
+export type TerrainStampKind =
+  | 'canopy'
+  | 'rock'
+  | 'island_palm'
+  | 'ice_spire'
+  | 'foundry_gantry'
+  | 'foundry_vat'
+  | 'desert_ruin'
+  | 'deck_pylon'
+  | 'aerial_arch';
 
 export interface TerrainTransitionRecord {
   readonly segmentIndex: number;

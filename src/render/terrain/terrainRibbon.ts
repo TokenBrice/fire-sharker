@@ -15,6 +15,7 @@ import { BufferImageSource, Container, Rectangle, Sprite, Texture } from 'pixi.j
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import type { BiomeThemeDef } from '../biomes';
 import { PLAYFIELD_H, V03_LIVING } from '../palette';
+import type { SpriteAtlas } from '../sprites/atlas';
 import {
   GORGE_SHADOW_HEX,
   RIVER_ENVELOPE_MAX_X_2X,
@@ -64,9 +65,59 @@ export const CANOPY_TEX_SIZE = 64;
 export const BRIDGE_TEX_W = BRIDGE_SPAN_W * RENDER_SCALE + 8; // 84
 export const BRIDGE_TEX_H = BRIDGE_SPAN_H * RENDER_SCALE + 8; // 56
 
-/** Fixed zero-GC sprite pool capacities for `L0d_CanopyAndBridges`. */
+/** Fixed zero-GC sprite pool capacities for `L0d_CanopyAndBridges` & S2 `L0b_Water` glints. */
 const BRIDGE_POOL_SIZE = 8;
 const CANOPY_POOL_SIZE = 80;
+/** Zero-VRAM S2 software-WebGL ocean shimmer glint pool (`12–18` sprites). */
+export const S2_GLINT_POOL_SIZE = 16;
+
+/** Non-owning `stamp.kind` -> Sector Pack sprite ID candidates (never destroyed by `TerrainRibbon`). */
+export function resolveStampSpriteCandidates(
+  kind: TerrainStamp['kind'],
+  variant: 0 | 1,
+  charred: boolean,
+): readonly string[] | null {
+  switch (kind) {
+    case undefined:
+    case 'canopy':
+      return null;
+    case 'island_palm':
+      return charred
+        ? ['prop_s2_palm_char', `prop_s2_palm_${variant}`, 'prop_s2_palm_0']
+        : [`prop_s2_palm_${variant}`, 'prop_s2_palm_0'];
+    case 'foundry_gantry':
+      return [`prop_s3_gantry_${variant}`, 'prop_s3_gantry_0'];
+    case 'foundry_vat':
+      return [`prop_s3_vat_${variant}`, 'prop_s3_vat_0'];
+    case 'desert_ruin':
+      return [`prop_s4_ruin_${variant}`, 'prop_s4_ruin_0'];
+    case 'ice_spire':
+      return charred
+        ? ['prop_s5_ice_spire_shatter', `prop_s5_ice_spire_${variant}`, 'prop_s5_ice_spire_0']
+        : [`prop_s5_ice_spire_${variant}`, 'prop_s5_ice_spire_0'];
+    case 'deck_pylon':
+      return [`prop_s6_pylon_${variant}`, 'prop_s6_pylon_0'];
+    case 'aerial_arch':
+      return [`prop_s6_arch_${variant}`, 'prop_s6_arch_0'];
+    case 'rock':
+      return [`prop_rock_${variant}`, 'prop_rock_0'];
+  }
+}
+
+function lookupExternalStampTexture(
+  atlas: SpriteAtlas | null | undefined,
+  stamp: Readonly<TerrainStamp>,
+  charred: boolean,
+): Texture | null {
+  if (!atlas) return null;
+  const candidates = resolveStampSpriteCandidates(stamp.kind, stamp.variant, charred);
+  if (!candidates) return null;
+  for (let i = 0; i < candidates.length; i++) {
+    const id = candidates[i]!;
+    if (atlas.has(id)) return atlas.get(id);
+  }
+  return null;
+}
 
 /** Discrete pre-baked pine canopy size tiers (rendered at exact `scale = 1`, zero fractional distortion). */
 export type CanopySizeTier = 'small' | 'mid' | 'large';
@@ -510,6 +561,12 @@ export interface TerrainRibbonUpdateOptions {
   readonly charredCanopyIds?: ReadonlySet<number>;
   /** Optional set of bridge anchor IDs snapped into ruins by combat. */
   readonly destroyedBridgeIds?: ReadonlySet<number>;
+  /** Non-owning `SpriteAtlas` for biome `stamp.kind` props & optional S2 `s2_wave_glint_0/1` sprites. */
+  readonly atlas?: SpriteAtlas | null;
+  /** True when GPU `WaterFilter` is active on `L0b_Water` (hides software-WebGL S2 glint pool). */
+  readonly useWaterFilter?: boolean;
+  /** Deterministic animation tick for S2 software-WebGL glint sine drift & 12t frame swap. */
+  readonly animTick?: number;
 }
 
 const EMPTY_ID_SET: ReadonlySet<number> = new Set<number>();
@@ -535,13 +592,14 @@ export class TerrainRibbon {
   private lastCorridorMinX = -1;
   private lastCorridorMaxX = -1;
 
-  // L0b_Water (`540×780`, waterParallaxRatio)
+  // L0b_Water (`540×780`, waterParallaxRatio) + zero-VRAM S2 software-WebGL glint sprite pool
   private readonly waterRgba: Uint8ClampedArray;
   private readonly waterSource: BufferImageSource;
   private readonly waterTexture: Texture;
   private waterCorridorTexture: Texture | null = null;
   private readonly waterSpriteA: Sprite;
   private readonly waterSpriteB: Sprite;
+  private readonly glintSprites: Sprite[] = [];
 
   // L0c_Terrace (`540×780`, 1.00× incrementally row-updated toroidal strip)
   private readonly terraceRgba: Uint8ClampedArray;
@@ -564,17 +622,21 @@ export class TerrainRibbon {
     premultiply: boolean;
   };
 
-  // L0d_CanopyAndBridges (1.00× zero-GC pre-baked textures in 3 discrete sizes & pooled sprites)
-  private canopyIntactTex: readonly [
-    readonly [BakedTexHandle, BakedTexHandle],
-    readonly [BakedTexHandle, BakedTexHandle],
-    readonly [BakedTexHandle, BakedTexHandle],
-  ];
-  private canopyCharredTex: readonly [
-    readonly [BakedTexHandle, BakedTexHandle],
-    readonly [BakedTexHandle, BakedTexHandle],
-    readonly [BakedTexHandle, BakedTexHandle],
-  ];
+  // L0d_CanopyAndBridges (1.00× zero-GC pre-baked pine textures on S1 ONLY; null on S2–S6 saves 192 KiB!)
+  private canopyIntactTex:
+    | readonly [
+        readonly [BakedTexHandle, BakedTexHandle],
+        readonly [BakedTexHandle, BakedTexHandle],
+        readonly [BakedTexHandle, BakedTexHandle],
+      ]
+    | null = null;
+  private canopyCharredTex:
+    | readonly [
+        readonly [BakedTexHandle, BakedTexHandle],
+        readonly [BakedTexHandle, BakedTexHandle],
+        readonly [BakedTexHandle, BakedTexHandle],
+      ]
+    | null = null;
   private bridgeTexByKind = new Map<BridgeKind, BridgeStampPair>();
 
   private readonly bridgeSprites: Sprite[] = [];
@@ -649,8 +711,16 @@ export class TerrainRibbon {
     this.waterSpriteA = new Sprite({ texture: Texture.EMPTY, roundPixels: true });
     this.waterSpriteB = new Sprite({ texture: Texture.EMPTY, roundPixels: true });
     this.waterContainer.addChild(this.waterSpriteA, this.waterSpriteB);
+    for (let i = 0; i < S2_GLINT_POOL_SIZE; i++) {
+      const sp = new Sprite({ texture: Texture.EMPTY, roundPixels: true });
+      sp.anchor.set(0.5, 0.5);
+      sp.visible = false;
+      this.glintSprites.push(sp);
+    }
+    this.syncGlintParent();
 
     this.applyWaterCorridorBounds(field.waterCorridorBounds2x());
+    this.syncGlintParent();
 
     const terraceTex = createBufferTexture(this.terraceRgba, RENDER_W, TERRACE_BUF_H, 'terrain:L0c_Terrace');
     this.terraceSource = terraceTex.source;
@@ -659,9 +729,11 @@ export class TerrainRibbon {
     this.terraceSpriteB = new Sprite({ texture: this.terraceTexture, roundPixels: true });
     this.terraceContainer.addChild(this.terraceSpriteA, this.terraceSpriteB);
 
-    // Pre-bake L0d canopy (3 discrete sizes × 2 variants) & active bridge stamp textures
-    this.canopyIntactTex = this.bakeCanopySet(theme, false);
-    this.canopyCharredTex = this.bakeCanopySet(theme, true);
+    // Pre-bake L0d pine canopy textures ONLY on Sector 1 (`emerald_foothills`); S2–S6 skip them (saves 192 KiB!)
+    if (theme.id === 'emerald_foothills') {
+      this.canopyIntactTex = this.bakeCanopySet(theme, false);
+      this.canopyCharredTex = this.bakeCanopySet(theme, true);
+    }
     this.rebuildBridgeTextures(field, theme);
 
     // Pre-allocate zero-GC sprite pools for bridges (under) and canopies (over)
@@ -709,11 +781,14 @@ export class TerrainRibbon {
     field.paintWaterBackdrop(this.waterRgba, theme, true);
     this.waterSource.update();
     this.applyWaterCorridorBounds(field.waterCorridorBounds2x());
+    this.syncGlintParent();
 
-    // 3. Destroy old stamp textures & bake new sector's canopy + bridge stamps
+    // 3. Destroy old stamp textures & bake new sector's canopy (S1 only) + bridge stamps
     this.destroyStampTextures();
-    this.canopyIntactTex = this.bakeCanopySet(theme, false);
-    this.canopyCharredTex = this.bakeCanopySet(theme, true);
+    if (theme.id === 'emerald_foothills') {
+      this.canopyIntactTex = this.bakeCanopySet(theme, false);
+      this.canopyCharredTex = this.bakeCanopySet(theme, true);
+    }
     this.rebuildBridgeTextures(field, theme);
 
     // 4. Force full synchronous L0c repaint at `initialScrollPx`
@@ -736,23 +811,62 @@ export class TerrainRibbon {
     this.field.paintWaterBackdrop(this.waterRgba, theme, true);
     this.waterSource.update();
     this.applyWaterCorridorBounds(this.field.waterCorridorBounds2x());
+    this.syncGlintParent();
 
     this.destroyStampTextures();
-    this.canopyIntactTex = this.bakeCanopySet(theme, false);
-    this.canopyCharredTex = this.bakeCanopySet(theme, true);
+    if (theme.id === 'emerald_foothills') {
+      this.canopyIntactTex = this.bakeCanopySet(theme, false);
+      this.canopyCharredTex = this.bakeCanopySet(theme, true);
+    }
     this.rebuildBridgeTextures(this.field, theme);
 
     this.invalidate();
   }
 
+  /**
+   * PixiJS v8 safe teardown hook invoked by `PixiRenderer.clearSectorSpritePools()` (Step a)
+   * strictly BEFORE Step d `unmountSectorPack()`. Detaches all `L0d` biome prop sprites and
+   * `L0b` S2 software-WebGL glint sprites to `Texture.EMPTY` without destroying external atlas textures.
+   */
+  detachExternalStampSprites(): void {
+    for (let i = 0; i < this.canopySprites.length; i++) {
+      const sp = this.canopySprites[i]!;
+      sp.texture = Texture.EMPTY;
+      sp.visible = false;
+    }
+    for (let i = 0; i < this.glintSprites.length; i++) {
+      const sp = this.glintSprites[i]!;
+      sp.texture = Texture.EMPTY;
+      sp.visible = false;
+    }
+  }
+
+  /** Number of currently visible S2 software-WebGL ocean glint sprites (headless test inspection). */
+  get activeGlintCount(): number {
+    let n = 0;
+    for (let i = 0; i < this.glintSprites.length; i++) {
+      if (this.glintSprites[i]!.visible) n++;
+    }
+    return n;
+  }
+
+  /** True if S1 pine canopy textures are currently baked & resident in VRAM. */
+  get hasBakedPineCanopies(): boolean {
+    return this.canopyIntactTex !== null;
+  }
+
   /** Collect every active GPU `BufferImageSource` owned by this ribbon for `texSys.initSource` pre-warm. */
   getGpuSources(): BufferImageSource[] {
     const out: BufferImageSource[] = [this.gorgeSource, this.waterSource, this.terraceSource];
-    for (const pair of this.canopyIntactTex) {
-      out.push(pair[0].source, pair[1].source);
+    if (this.canopyIntactTex) {
+      for (const pair of this.canopyIntactTex) {
+        out.push(pair[0].source, pair[1].source);
+      }
     }
-    for (const pair of this.canopyCharredTex) {
-      out.push(pair[0].source, pair[1].source);
+    if (this.canopyCharredTex) {
+      for (const pair of this.canopyCharredTex) {
+        out.push(pair[0].source, pair[1].source);
+      }
     }
     for (const pair of this.bridgeTexByKind.values()) {
       out.push(pair.intact.source, pair.destroyed.source);
@@ -760,13 +874,15 @@ export class TerrainRibbon {
     return out;
   }
 
-  /** Exact GPU texture VRAM (RGBA8) owned by this `TerrainRibbon` (3 toroidal ribbons + stamps). */
+  /** Exact GPU texture VRAM (RGBA8) owned by this `TerrainRibbon` (3 toroidal ribbons + owned stamps). */
   getVramBytes(): number {
     let bytes =
       RENDER_W * WATER_BUF_H * 4 + // L0a_DeepGorge
       RENDER_W * WATER_BUF_H * 4 + // L0b_Water
       RENDER_W * TERRACE_BUF_H * 4; // L0c_Terrace
-    bytes += 12 * CANOPY_TEX_SIZE * CANOPY_TEX_SIZE * 4;
+    if (this.canopyIntactTex) {
+      bytes += 12 * CANOPY_TEX_SIZE * CANOPY_TEX_SIZE * 4;
+    }
     bytes += this.bridgeTexByKind.size * 2 * BRIDGE_TEX_W * BRIDGE_TEX_H * 4;
     return bytes;
   }
@@ -839,6 +955,37 @@ export class TerrainRibbon {
     const waterBaseY = waterPy >= WATER_BUF_H - SHAKE_PAD_ROWS_2X ? waterPy - WATER_BUF_H : waterPy;
     this.waterSpriteA.position.set(this.activeCorridorX, waterBaseY - WATER_BUF_H);
     this.waterSpriteB.position.set(this.activeCorridorX, waterBaseY);
+
+    // ── 1b. Zero-VRAM S2 software-WebGL ocean shimmer glint pool (hidden when WaterFilter is active!) ──
+    const atlas = opts.atlas ?? null;
+    const showS2Glints =
+      this.theme.waterMode === 'ocean' &&
+      !opts.useWaterFilter &&
+      atlas !== null &&
+      atlas.has('s2_wave_glint_0');
+    if (showS2Glints && atlas) {
+      const tick = opts.animTick ?? 0;
+      const stepFrame = ((Math.floor(tick) / 12) | 0) & 1;
+      const tex0 = atlas.get('s2_wave_glint_0' as never);
+      const tex1 = atlas.has('s2_wave_glint_1') ? atlas.get('s2_wave_glint_1' as never) : tex0;
+      const spanY = RENDER_H + 64;
+      for (let i = 0; i < this.glintSprites.length; i++) {
+        const sp = this.glintSprites[i]!;
+        const frameTex = ((i + stepFrame) & 1) === 0 ? tex0 : tex1;
+        const baseX = 36 + ((i * 97 + ((i >> 2) * 31)) % (RENDER_W - 72));
+        const driftX = Math.round(Math.sin(tick * 0.045 + i * 1.37) * 10);
+        const yOff = ((Math.round(waterPx2x) + i * 49) % spanY + spanY) % spanY - 32;
+        sp.texture = frameTex;
+        sp.position.set(baseX + driftX, yOff);
+        sp.alpha = 0.68;
+        sp.visible = true;
+      }
+    } else {
+      for (let i = 0; i < this.glintSprites.length; i++) {
+        const sp = this.glintSprites[i]!;
+        if (sp.visible) sp.visible = false;
+      }
+    }
 
     // ── 2. L0c_Terrace (1.00× incremental toroidal strip) ────────────────────
 
@@ -922,7 +1069,7 @@ export class TerrainRibbon {
       this.bridgeSprites[i]!.visible = false;
     }
 
-    // Organic pine canopy / biome prop stamps
+    // Organic pine canopy / biome `stamp.kind` prop stamps (non-owning atlas lookup for S2–S6 props)
     const canopyCount = this.field.queryCanopiesInWorldYRange(
       visMinWorldY,
       visMaxWorldY,
@@ -933,6 +1080,27 @@ export class TerrainRibbon {
       const stamp = this.canopyScratch[i]!;
       const sp = this.canopySprites[i]!;
       const isCharred = charredCanopyIds.has(stamp.id);
+      const kind = stamp.kind;
+      if (kind !== undefined && kind !== 'canopy') {
+        const extTex = lookupExternalStampTexture(atlas, stamp, isCharred);
+        if (!extTex) {
+          sp.visible = false;
+          continue;
+        }
+        sp.texture = extTex;
+        sp.scale.set(1, 1);
+        sp.position.set(
+          Math.round(stamp.x * RENDER_SCALE),
+          Math.round(worldYToScreenY(stamp.worldY, scrollPx) * RENDER_SCALE),
+        );
+        sp.visible = true;
+        continue;
+      }
+      // Sector 1 pine canopies (lazily baked if an S1 field is ever mounted under another theme)
+      if (!this.canopyIntactTex || !this.canopyCharredTex) {
+        this.canopyIntactTex = this.bakeCanopySet(this.theme, false);
+        this.canopyCharredTex = this.bakeCanopySet(this.theme, true);
+      }
       const sizeIdx: 0 | 1 | 2 = stamp.radius <= 8 ? 0 : stamp.radius <= 10 ? 1 : 2;
       sp.texture = isCharred
         ? this.canopyCharredTex[sizeIdx][stamp.variant].texture
@@ -975,6 +1143,10 @@ export class TerrainRibbon {
       this.waterContainer.destroy({ children: true });
       this.terraceContainer.destroy({ children: true });
       this.canopyAndBridgesContainer.destroy({ children: true });
+      for (const sp of this.glintSprites) {
+        if (!sp.destroyed) sp.destroy();
+      }
+      this.glintSprites.length = 0;
     } else {
       this.gorgeSpriteA.destroy();
       this.gorgeSpriteB.destroy();
@@ -984,8 +1156,10 @@ export class TerrainRibbon {
       this.terraceSpriteB.destroy();
       for (const sp of this.bridgeSprites) sp.destroy();
       for (const sp of this.canopySprites) sp.destroy();
+      for (const sp of this.glintSprites) sp.destroy();
       this.bridgeSprites.length = 0;
       this.canopySprites.length = 0;
+      this.glintSprites.length = 0;
     }
   }
 
@@ -1042,17 +1216,27 @@ export class TerrainRibbon {
     }
   }
 
+  private syncGlintParent(): void {
+    const attach = this.theme.waterMode === 'ocean';
+    for (let i = 0; i < this.glintSprites.length; i++) {
+      const sp = this.glintSprites[i]!;
+      if (attach) {
+        if (sp.parent !== this.waterContainer) this.waterContainer.addChild(sp);
+      } else {
+        sp.visible = false;
+        sp.texture = Texture.EMPTY;
+        if (sp.parent === this.waterContainer) this.waterContainer.removeChild(sp);
+      }
+    }
+  }
+
   private detachStampSprites(): void {
     for (let i = 0; i < this.bridgeSprites.length; i++) {
       const sp = this.bridgeSprites[i]!;
       sp.texture = Texture.EMPTY;
       sp.visible = false;
     }
-    for (let i = 0; i < this.canopySprites.length; i++) {
-      const sp = this.canopySprites[i]!;
-      sp.texture = Texture.EMPTY;
-      sp.visible = false;
-    }
+    this.detachExternalStampSprites();
   }
 
   private rebuildBridgeTextures(field: BiomeTerrainField, theme: BiomeThemeDef): void {
@@ -1118,13 +1302,20 @@ export class TerrainRibbon {
   }
 
   private destroyStampTextures(): void {
-    for (const pair of this.canopyIntactTex) {
-      pair[0].texture.destroy(true);
-      pair[1].texture.destroy(true);
+    // Only destroy TerrainRibbon-owned textures; NEVER destroy external SpriteAtlas textures!
+    if (this.canopyIntactTex) {
+      for (const pair of this.canopyIntactTex) {
+        pair[0].texture.destroy(true);
+        pair[1].texture.destroy(true);
+      }
+      this.canopyIntactTex = null;
     }
-    for (const pair of this.canopyCharredTex) {
-      pair[0].texture.destroy(true);
-      pair[1].texture.destroy(true);
+    if (this.canopyCharredTex) {
+      for (const pair of this.canopyCharredTex) {
+        pair[0].texture.destroy(true);
+        pair[1].texture.destroy(true);
+      }
+      this.canopyCharredTex = null;
     }
     for (const pair of this.bridgeTexByKind.values()) {
       pair.intact.texture.destroy(true);

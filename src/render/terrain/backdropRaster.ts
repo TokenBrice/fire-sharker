@@ -146,22 +146,57 @@ export function paintDeepGorgeRgba(
       let hex: number;
 
       if (mode === 'ocean') {
-        // Broad oceanic abyssal trenches & gentle bathymetric contours
+        // Submerged coral reefs, bathymetric shoals & sunken battleship silhouettes (0.85× L0a parallax)
+        const troughHex = pal.troughWater ?? pal.deepWater;
         const basin =
-          0.44 +
-          0.22 * Math.sin(x * 0.022 + theta * 2) +
-          0.18 * Math.cos(x * 0.037 - theta * 4) +
-          0.1 * Math.sin((x * 0.055 + theta * 3));
-        const grain = (ihash(x >> 2, (y >> 2) % (WATER_BUF_H >> 2)) - 0.5) * 0.14;
-        hex = pickRamp4(basin + grain, x, y, pal.deepWater, pal.baseDeep, pal.midWater, pal.baseDark);
-      } else if (mode === 'slag') {
-        // Cooled basaltic furnace trough crust plates
-        const crust =
           0.42 +
+          0.22 * Math.sin(x * 0.02 + theta * 2) +
+          0.18 * Math.cos(x * 0.035 - theta * 4) +
+          0.1 * Math.sin(x * 0.052 + theta * 3);
+        const shoalWave = Math.sin(x * 0.015 - theta * 1 + Math.cos(theta * 2) * 0.8);
+        const reefRidge = Math.cos(x * 0.048 + theta * 3 + Math.sin(x * 0.022) * 1.1);
+        const grain = (ihash(x >> 2, (y >> 2) % (WATER_BUF_H >> 2)) - 0.5) * 0.14;
+
+        // Two periodic sunken battleship silhouettes resting on the abyssal seabed
+        const wreck1Dx = x - 156;
+        const wreck1Dy = ((y - 210 + WATER_BUF_H) % WATER_BUF_H) - 180;
+        const wreck2Dx = x - 388;
+        const wreck2Dy = ((y - 590 + WATER_BUF_H) % WATER_BUF_H) - 180;
+        const inWreck = (dx: number, dy: number): number => {
+          // Slight diagonal hull tilt (~18 deg)
+          const u = dx * 0.95 + dy * 0.31;
+          const v = -dx * 0.31 + dy * 0.95;
+          const halfLen = 62;
+          const absV = Math.abs(v);
+          if (absV > halfLen) return 0;
+          const taper = absV > 36 ? 1 - (absV - 36) / (halfLen - 36) : 1;
+          const halfW = 13 * Math.max(0.15, taper);
+          if (Math.abs(u) > halfW) return 0;
+          // Superstructure & turret rings along centerline
+          if (Math.abs(u) < 5.5 && Math.abs(v + 6) < 16) return 2;
+          if (Math.abs(u) < 4.5 && (Math.abs(v - 28) < 5 || Math.abs(v + 30) < 5)) return 2;
+          return 1;
+        };
+        const wHit = Math.max(inWreck(wreck1Dx, wreck1Dy), inWreck(wreck2Dx, wreck2Dy));
+        if (wHit === 2) {
+          hex = pal.cliffDark;
+        } else if (wHit === 1) {
+          hex = pal.structDark;
+        } else if (shoalWave > 0.42 && reefRidge > 0.25) {
+          // Submerged coral reef shelf catching deep filtered teal light
+          hex = pickRamp4(0.55 + reefRidge * 0.35 + grain, x, y, pal.deepWater, pal.midWater, pal.shallowWater, pal.baseDark);
+        } else {
+          hex = pickRamp4(basin + grain, x, y, troughHex, pal.deepWater, pal.baseDeep, pal.midWater);
+        }
+      } else if (mode === 'slag') {
+        // Darker cooled basaltic furnace trough crust plates
+        const crustDark = pal.troughWater ?? pal.baseDeep;
+        const crust =
+          0.38 +
           0.24 * Math.sin(x * 0.065 + theta * 4) +
           0.2 * Math.cos(x * 0.095 - theta * 6);
-        const grit = (ihash(x >> 1, (y >> 1) % (WATER_BUF_H >> 1)) - 0.5) * 0.24;
-        hex = pickRamp4(crust + grit, x, y, pal.baseDeep, pal.cliffDark, pal.deepWater, pal.midWater);
+        const grit = (ihash(x >> 1, (y >> 1) % (WATER_BUF_H >> 1)) - 0.5) * 0.22;
+        hex = pickRamp4(crust + grit, x, y, crustDark, pal.baseDeep, pal.cliffDark, pal.deepWater);
       } else if (mode === 'oasis') {
         // Stepped sandstone canyon floor under oasis water
         const strata =
@@ -171,20 +206,44 @@ export function paintDeepGorgeRgba(
         const sand = (ihash(x >> 1, (y >> 1) % (WATER_BUF_H >> 1)) - 0.5) * 0.18;
         hex = pickRamp4(strata + sand, x, y, pal.deepWater, pal.cliffDark, pal.midWater, pal.shallowWater);
       } else if (mode === 'ice') {
-        // Deep glacial crevasse facets
+        // Deep glacial crevasse facets & dark chasm floor
+        const chasmDark = pal.troughWater ?? GORGE_SHADOW_HEX;
         const facet =
-          0.38 +
-          0.26 * Math.abs(Math.sin(x * 0.045 + theta * 3) - Math.cos(x * 0.062 - theta * 5)) +
-          0.12 * Math.sin(x * 0.12 + theta * 8);
-        hex = pickRamp4(facet, x, y, GORGE_SHADOW_HEX, pal.deepWater, pal.cliffDark, pal.midWater);
+          0.36 +
+          0.28 * Math.abs(Math.sin(x * 0.045 + theta * 3) - Math.cos(x * 0.062 - theta * 5)) +
+          0.14 * Math.sin(x * 0.12 + theta * 8);
+        hex = pickRamp4(facet, x, y, chasmDark, pal.deepWater, pal.cliffDark, pal.midWater);
       } else if (mode === 'cloud_sea') {
-        // Deep twilight sub-cloud horizon strata
+        // Twilight sub-cloud horizon strata + lower cloud deck + distant miniature escort airships
+        const canyonDark = pal.troughWater ?? pal.deepWater;
         const bank =
-          0.44 +
-          0.26 * Math.sin(x * 0.016 + theta * 2) +
-          0.18 * Math.cos(x * 0.031 - theta * 3) +
-          0.08 * Math.sin(x * 0.06 + theta * 5);
-        hex = pickRamp4(bank, x, y, pal.deepWater, pal.baseDeep, pal.midWater, pal.baseDark);
+          0.4 +
+          0.26 * Math.sin(x * 0.015 + theta * 2) +
+          0.18 * Math.cos(x * 0.029 - theta * 3) +
+          0.09 * Math.sin(x * 0.055 + theta * 5);
+        // Distant miniature escort airships cruising deep below the upper cumulus deck (0.55× parallax)
+        const escort = (cx: number, cy: number): number => {
+          const dx = x - cx;
+          const dy = ((y - cy + WATER_BUF_H + (WATER_BUF_H >> 1)) % WATER_BUF_H) - (WATER_BUF_H >> 1);
+          if (Math.abs(dy) > 22 || Math.abs(dx) > 16) return 0;
+          // Fuselage
+          if (Math.abs(dx) <= 3 && dy >= -18 && dy <= 16) return dy > 13 ? 3 : 2;
+          // Swept wings
+          if (dy >= -4 && dy <= 5 && Math.abs(dx) <= 14 - Math.abs(dy) * 1.1) return 1;
+          // Tailplane
+          if (dy >= 9 && dy <= 14 && Math.abs(dx) <= 7) return 1;
+          return 0;
+        };
+        const shipHit = Math.max(escort(118, 170), escort(418, 430), escort(256, 660));
+        if (shipHit === 3) {
+          hex = pal.roadMark; // muted engine exhaust glow (terrain-safe)
+        } else if (shipHit === 2) {
+          hex = pal.structMid;
+        } else if (shipHit === 1) {
+          hex = pal.structDark;
+        } else {
+          hex = pickRamp4(bank, x, y, canyonDark, pal.deepWater, pal.midWater, pal.shallowWater);
+        }
       } else {
         // Sector 1 'river' — exact v0.3 riverbed relief (zero visual regression)
         const strata =
@@ -237,30 +296,59 @@ export function paintWaterRibbonRgba(
       let alpha = 232;
 
       if (mode === 'ocean') {
-        // Broad horizontal oceanic swells + scattered wind-blown whitecaps
-        const swell1 = Math.sin(theta * 5 + x * 0.018 + Math.sin(x * 0.032) * 0.9);
-        const swell2 = Math.cos(theta * 9 - x * 0.034);
-        const chop = Math.sin(x * 0.085 + theta * 14);
-        const h = 0.45 + swell1 * 0.26 + swell2 * 0.16 + chop * 0.08;
-        if (swell1 > 0.88 && chop > 0.62 && ((x + (y << 1)) & 3) === 0) {
+        // Toaplan horizontal wave-crest rows + trough shadows + 4–12 px horizontal surf dashes
+        // Translucent troughs (alpha 145–175) expose 0.85× L0a submerged reefs, shoals & sunken wrecks!
+        const troughHex = pal.troughWater ?? pal.deepWater;
+        const rowWarp = Math.sin(x * 0.022 + theta * 2) * 1.15 + Math.cos(x * 0.055 - theta * 3) * 0.45;
+        const primarySwell = Math.sin(theta * 15 + rowWarp); // 15 horizontal wave rows per 780 px (~52 px pitch)
+        const secondarySwell = Math.cos(theta * 27 - x * 0.018 + Math.sin(x * 0.04) * 0.7);
+        const chop = Math.sin(x * 0.075 + theta * 12);
+        // Crest height [0..1]: broad sunlit horizontal crests & deep shadowed troughs
+        const h = 0.5 + primarySwell * 0.34 + secondarySwell * 0.14 + chop * 0.08;
+
+        // Horizontal 4–12 px (8–24 native 2× px) Toaplan surf dashes riding the upper crest lip
+        const dashRow = (y >> 1) % (WATER_BUF_H >> 1);
+        const dashSeg = Math.floor((x + Math.round(Math.sin(theta * 7) * 18)) / 24);
+        const dashRoll = ihash(dashSeg, dashRow >> 2);
+        const dashLocalX = ((x + Math.round(Math.sin(theta * 7) * 18)) % 24 + 24) % 24;
+        const dashLen = 8 + Math.floor(dashRoll * 15); // 8..22 native 2× px (= 4..11 logical px)
+        const onSurfDash =
+          primarySwell > 0.78 &&
+          secondarySwell > -0.15 &&
+          dashRoll > 0.42 &&
+          dashLocalX < dashLen;
+
+        if (onSurfDash) {
           hex = pal.waterFoam;
+          alpha = 244;
+        } else if (h > 0.78) {
+          // Bright crest shoulder (lifts waterLight share into ~12–16%)
+          hex = pickRamp4((h - 0.72) * 3.2, x, y, pal.shallowWater, pal.waterLight, pal.waterLight, pal.waterLight);
+          alpha = 236;
+        } else if (h < 0.28) {
+          // Deep wave trough shadow — translucent (alpha 145–175) to reveal 0.85× L0a reefs & sunken hulls!
+          hex = pickRamp4(h * 3.4, x, y, troughHex, troughHex, pal.deepWater, pal.midWater);
+          alpha = Math.round(145 + Math.max(0, h / 0.28) * 30);
         } else {
-          hex = pickRamp4(h, x, y, pal.deepWater, pal.midWater, pal.shallowWater, pal.waterLight);
+          hex = pickRamp4((h - 0.22) / 0.62, x, y, pal.deepWater, pal.midWater, pal.shallowWater, pal.waterLight);
+          alpha = 224;
         }
-        alpha = 240;
       } else if (mode === 'slag') {
-        // Viscous molten slag channels weaving between dark cooled foundry crust plates
+        // Darker cooled basalt crust plates (#1a1716, S <= 0.44) framing warm glowing molten slag veins
+        const crustDark = pal.troughWater ?? pal.deepWater;
         const cellA = Math.sin(x * 0.052 + theta * 3 + Math.cos(theta * 2) * 1.1);
         const cellB = Math.cos(x * 0.078 - theta * 5 + Math.sin(x * 0.025) * 0.8);
         const ridge = Math.abs(cellA + cellB);
         // Dark cooled crust plates where ridge is high, warm glowing slag veins where ridge is near 0
-        const heat = 1 - Math.min(1, ridge * 0.65);
+        const heat = 1 - Math.min(1, ridge * 0.72);
         const vein = Math.sin(x * 0.14 + theta * 7) * 0.08;
         if (heat > 0.88 && ((x + y) & 1) === 0) {
           hex = pal.waterFoam;
+        } else if (heat < 0.34) {
+          hex = pickRamp4(heat * 2.8, x, y, crustDark, crustDark, pal.deepWater, pal.midWater);
         } else {
           hex = pickRamp4(
-            heat * 0.92 + vein,
+            (heat - 0.26) * 1.25 + vein,
             x,
             y,
             pal.deepWater,
@@ -283,32 +371,56 @@ export function paintWaterRibbonRgba(
         }
         alpha = 228;
       } else if (mode === 'ice') {
-        // Crystalline glacial floe plates with crisp angular frost seams
-        const plateA = Math.sin(x * 0.058 + theta * 4);
-        const plateB = Math.cos(x * 0.044 - theta * 6 + x * 0.015);
+        // Fixed S5 crevasse: drifting angular ice floes over deep chasm water (deepWater > 18%, alpha 180 openings!)
+        const chasmDark = pal.troughWater ?? pal.deepWater;
+        const plateA = Math.sin(x * 0.056 + theta * 4);
+        const plateB = Math.cos(x * 0.044 - theta * 6 + x * 0.016);
+        const plateC = Math.sin(x * 0.092 - theta * 8);
+        // Faceted angular floe potential in [0..1]
+        const floeField = 0.5 + plateA * 0.34 + plateB * 0.28 + plateC * 0.09;
         const seam = Math.abs(plateA - plateB);
-        const frost = 0.42 + (plateA * 0.5 + 0.5) * 0.28 + (plateB * 0.5 + 0.5) * 0.18;
-        if (seam < 0.085 && ((x + y) & 1) === 0) {
+        if (floeField < 0.34) {
+          // Open glacial crevasse gap exposing L0a deep facets via alpha 180 parallax!
+          const depthT = Math.max(0, floeField / 0.34);
+          hex = pickRamp4(depthT, x, y, chasmDark, pal.deepWater, pal.deepWater, pal.midWater);
+          alpha = 180;
+        } else if (floeField < 0.42 || (seam < 0.075 && ((x + y) & 1) === 0)) {
+          // Crisp frosted bevel edge of drifting angular ice floes
           hex = pal.waterFoam;
+          alpha = 244;
         } else {
-          hex = pickRamp4(frost, x, y, pal.deepWater, pal.midWater, pal.shallowWater, pal.waterLight);
+          // Faceted ice floe slab surface
+          const slabT = (floeField - 0.34) / 0.72;
+          hex = pickRamp4(slabT, x, y, pal.midWater, pal.shallowWater, pal.waterLight, pal.waterLight);
+          alpha = 242;
         }
-        alpha = 242;
       } else if (mode === 'cloud_sea') {
-        // Soft billowing volumetric cloud decks (broad pillows, sunlit top-left crests)
-        const billow1 = Math.sin(x * 0.019 + theta * 2 + Math.cos(theta * 1) * 0.7);
-        const billow2 = Math.cos(x * 0.041 - theta * 4 + Math.sin(x * 0.014) * 1.2);
-        const wisp = Math.sin(x * 0.082 + theta * 6);
-        const cloud = 0.46 + billow1 * 0.28 + billow2 * 0.18 + wisp * 0.09;
-        // Sunlit top-left puff ridges
-        const crestSlope = Math.cos(x * 0.019 + theta * 2) * -0.06;
-        const t = cloud + crestSlope;
-        if (t > 0.86) {
-          hex = pickRamp4((t - 0.86) * 5, x, y, pal.shallowWater, pal.waterLight, pal.waterFoam, pal.waterFoam);
+        // Volumetric sunlit cumulus domes (#141b24 -> #7a766b) over twilight canyons with transparent rifts
+        const canyonDark = pal.troughWater ?? pal.deepWater;
+        // Multi-scale cumulus dome field (periodic in Y)
+        const dome1 = Math.sin(x * 0.017 + theta * 2 + Math.cos(theta * 1) * 0.75);
+        const dome2 = Math.cos(x * 0.036 - theta * 4 + Math.sin(x * 0.013) * 1.1);
+        const puff = Math.sin(x * 0.068 + theta * 6) * 0.14 + Math.cos(x * 0.052 - theta * 5) * 0.08;
+        const cloud = 0.48 + dome1 * 0.32 + dome2 * 0.22 + puff;
+        // Directional top-left sunlit dome slope (sunDir ≈ [-0.64, -0.77])
+        const slopeX = Math.cos(x * 0.017 + theta * 2) * 0.017 - Math.sin(x * 0.036 - theta * 4) * 0.036;
+        const slopeY = Math.cos(x * 0.017 + theta * 2) * 0.016 + Math.sin(x * 0.036 - theta * 4) * 0.032;
+        const sunLift = -(slopeX * theme.sunDir[0] + slopeY * theme.sunDir[1]) * 3.8;
+        const lit = cloud + sunLift;
+
+        if (cloud < 0.24) {
+          // Translucent twilight canyon rift exposing L0a lower clouds & distant escort airships!
+          hex = pickRamp4(Math.max(0, cloud / 0.24), x, y, canyonDark, canyonDark, pal.deepWater, pal.midWater);
+          alpha = Math.round(78 + Math.max(0, cloud / 0.24) * 68);
+        } else if (lit > 0.78) {
+          // Sunlit warm cumulus crown (#5f666c -> #7a766b)
+          hex = pickRamp4((lit - 0.76) * 3.6, x, y, pal.shallowWater, pal.waterLight, pal.waterFoam, pal.waterFoam);
+          alpha = 246;
         } else {
-          hex = pickRamp4(t, x, y, pal.deepWater, pal.midWater, pal.shallowWater, pal.waterLight);
+          // Mid-cloud volumetric body shaded from twilight canyon blue up to sunlit ridge
+          hex = pickRamp4((lit - 0.18) / 0.64, x, y, pal.deepWater, pal.midWater, pal.shallowWater, pal.waterLight);
+          alpha = 232;
         }
-        alpha = 224;
       } else {
         // Sector 1 'river' — exact v0.3 flowing river current bands (zero visual regression)
         const wave1 = Math.sin(x * 0.11 + theta * 7 + Math.sin(theta * 3) * 1.4);

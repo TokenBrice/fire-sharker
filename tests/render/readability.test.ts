@@ -686,7 +686,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     if (!s) throw new Error('no shot');
     s.active = true;
     s.weaponId = 'wpn_beam';
-    const pick = (level: 1 | 2 | 3 | 4, r: number): SpriteId => {
+    const pick = (level: 1 | 2 | 3 | 4 | 5 | 6, r: number): SpriteId => {
       s.weaponLevel = level;
       s.radiusFx = r;
       return playerShotSpriteId(s);
@@ -697,8 +697,19 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     expect(pick(3, 1536)).toBe('shot_beam_lv3');
     expect(pick(3, 1024)).toBe('shot_beam_wing');
     expect(pick(4, 1792)).toBe('shot_beam_lv4');
-    expect(pick(4, 1280)).toBe('shot_beam_lv2');
+    // Lv 4–6 inner lanes stay strictly <= 6 px logical (`shot_beam_lv1` = 5 px) so 7-lane Lv 6 stays <= 38 px/pilot
+    expect(pick(4, 1280)).toBe('shot_beam_lv1');
     expect(pick(4, 1024)).toBe('shot_beam_wing');
+    expect(pick(5, 1792)).toBe('shot_beam_lv5');
+    expect(pick(6, 1792)).toBe('shot_beam_lv6');
+    expect(pick(6, 1280)).toBe('shot_beam_lv1');
+    expect(pick(6, 1024)).toBe('shot_beam_wing');
+    // Hammer visual routing (`p.hammers` with legacy `shot.evolutionId` fallback)
+    world.players[0]!.hammers.push({ weaponId: 'wpn_beam', hammerId: 'ham1_beam_railbeam' });
+    expect(playerShotSpriteId(s, world.players)).toBe('shot_beam_wing');
+    s.radiusFx = 1792;
+    expect(playerShotSpriteId(s, world.players)).toBe('shot_beam_rail');
+    world.players[0]!.hammers.length = 0;
     // Spread: heavy centre chevron (vx === 0) vs sleeker side pellets.
     s.weaponId = 'wpn_spread';
     s.weaponLevel = 3;
@@ -874,8 +885,8 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
   });
 
   it('hit sparks scale 1/1/2/3 by weapon tier, weapon-tinted, capped at one burst per enemy per tick', () => {
-    expect([...HIT_SPARKS_BY_TIER]).toEqual([1, 1, 2, 3]);
-    for (const tier of [1, 2, 3, 4] as const) {
+    expect([...HIT_SPARKS_BY_TIER]).toEqual([1, 1, 2, 2, 3, 3]);
+    for (const tier of [1, 2, 3, 4, 5, 6] as const) {
       const world = coopWorld(30 + tier);
       const v = new VfxSystem(30 + tier);
       world.events.count = 0;
@@ -1534,29 +1545,77 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
       expect(playerShotSpriteId(s), `${wpn}/${evo} missile (locked)`).toBe('shot_wingman_missile');
     }
 
-    // Wingman pod layout mapping: twin drone_flank (±15, +8), twin drone_micro_missile (±15, +8), single drone_point_defense (-15, +8)
-    expect(resolvePilotWingmanPods({ wingmanKind: 'flank_turrets', wingman: null })).toEqual({
-      kind: 'flank_turrets',
-      spriteId: 'drone_flank',
-      offsets: [
-        [-15, 8],
-        [15, 8],
-      ],
-    });
-    expect(resolvePilotWingmanPods({ wingmanKind: 'micro_missile', wingman: null })).toEqual({
-      kind: 'micro_missile',
-      spriteId: 'drone_micro_missile',
-      offsets: [
-        [-15, 8],
-        [15, 8],
-      ],
-    });
-    expect(resolvePilotWingmanPods({ wingmanKind: 'point_defense', wingman: null })).toEqual({
-      kind: 'point_defense',
-      spriteId: 'drone_point_defense',
-      offsets: [[-15, 8]],
-    });
-    expect(resolvePilotWingmanPods({ wingmanKind: 'none', wingman: null })).toBeNull();
+    // Wingman pod layout mapping: up to 3 simultaneous Swarm Boon pods (Flank ±15,+8 · Missiles ±22,+12 · Point-Defense 0,+16)
+    expect(resolvePilotWingmanPods({ wingmanKind: 'flank_turrets', wingman: null })).toEqual([
+      {
+        kind: 'flank_turrets',
+        spriteId: 'drone_flank',
+        offsets: [
+          [-15, 8],
+          [15, 8],
+        ],
+      },
+    ]);
+    expect(resolvePilotWingmanPods({ wingmanKind: 'micro_missile', wingman: null })).toEqual([
+      {
+        kind: 'micro_missile',
+        spriteId: 'drone_micro_missile',
+        offsets: [
+          [-22, 12],
+          [22, 12],
+        ],
+      },
+    ]);
+    expect(resolvePilotWingmanPods({ wingmanKind: 'point_defense', wingman: null })).toEqual([
+      {
+        kind: 'point_defense',
+        spriteId: 'drone_point_defense',
+        offsets: [[0, 16]],
+      },
+    ]);
+    expect(resolvePilotWingmanPods({ wingmanKind: 'none', wingman: null })).toEqual([]);
+
+    // All 3 simultaneous Swarm Boons render 5 distinct pod sockets with ZERO coordinate overlap!
+    const allThree = resolvePilotWingmanPods({ wingmanKind: 'none', wingman: null }, [
+      { boonId: 'boon_swarm_flank_turrets', rarity: 'common', rank: 1 },
+      { boonId: 'boon_swarm_micro_missile', rarity: 'rare', rank: 1 },
+      { boonId: 'boon_swarm_point_defense', rarity: 'heroic', rank: 1 },
+    ]);
+    expect(allThree).toHaveLength(3);
+    const seenOffsets = new Set<string>();
+    for (const layout of allThree) {
+      for (const [ox, oy] of layout.offsets) {
+        const key = `${ox},${oy}`;
+        expect(seenOffsets.has(key), `duplicate pod offset ${key}`).toBe(false);
+        seenOffsets.add(key);
+      }
+    }
+    expect(seenOffsets.size).toBe(5);
+
+    // Nose rotation for wpn_seeker & homing wingman missiles: Math.atan2(vy, vx) + Math.PI / 2
+    const rotWorld = coopWorld(2099);
+    const seekerIdx = allocPlayerShot(rotWorld);
+    const seekerShot = rotWorld.pools.playerShots[seekerIdx]!;
+    seekerShot.active = true;
+    seekerShot.pilot = 0;
+    seekerShot.weaponId = 'wpn_seeker';
+    seekerShot.weaponLevel = 6;
+    seekerShot.turnRateAng = 16;
+    seekerShot.vx = 1024;
+    seekerShot.vy = -1024;
+    const missileIdx = allocPlayerShot(rotWorld);
+    const missileShot = rotWorld.pools.playerShots[missileIdx]!;
+    missileShot.active = true;
+    missileShot.pilot = 0;
+    missileShot.isWingman = true;
+    missileShot.homingTargetUid = 77;
+    missileShot.vx = -1024;
+    missileShot.vy = -1024;
+    const rotSamples = samplePlayerShots(rotWorld.pools.playerShots, 1, [], rotWorld.players);
+    expect(rotSamples[0]!.spriteId).toBe('shot_seeker_lv6');
+    expect(rotSamples[0]!.rotation).toBeCloseTo(Math.atan2(-1024, 1024) + Math.PI / 2, 5);
+    expect(rotSamples[1]!.spriteId).toBe('shot_wingman_missile');
+    expect(rotSamples[1]!.rotation).toBeCloseTo(Math.atan2(-1024, -1024) + Math.PI / 2, 5);
   });
 
   it('handles evolution_proc (arc_chain <= 6/pilot 4t TTL in L4, napalm_ignite <= 18t TTL on L5, flak_burst, backdraft), Salvage EMP ring & non-overlapping napalm scorches', () => {

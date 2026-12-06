@@ -48,6 +48,7 @@ export interface BiomePalette {
   readonly roadLight: number;
   readonly roadMark: number;
   // Deep valley / water / slag / cloud abyss (L0a/L0b)
+  readonly troughWater?: number;
   readonly deepWater: number;
   readonly midWater: number;
   readonly shallowWater: number;
@@ -167,11 +168,12 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       roadMid: 0x363d42,
       roadLight: 0x475056,
       roadMark: 0x737976,
-      deepWater: 0x1a262f,
-      midWater: 0x243440,
-      shallowWater: 0x2e4452,
-      waterLight: 0x3c5766,
-      waterFoam: 0x5e767a,
+      troughWater: 0x131c22,
+      deepWater: 0x1d2b34,
+      midWater: 0x2a3f4c,
+      shallowWater: 0x385764,
+      waterLight: 0x456f79,
+      waterFoam: 0x6d7a7a,
       structDark: 0x252b30,
       structMid: 0x39424a,
       structDeck: 0x4b555e,
@@ -219,7 +221,8 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       roadMid: 0x2e3134,
       roadLight: 0x3f4347,
       roadMark: 0x766c55,
-      deepWater: 0x28201b,
+      troughWater: 0x1a1716,
+      deepWater: 0x221b18,
       midWater: 0x3b2c23,
       shallowWater: 0x4f3a2d,
       waterLight: 0x644939,
@@ -323,6 +326,7 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       roadMid: 0x323b42,
       roadLight: 0x434e57,
       roadMark: 0x6c777a,
+      troughWater: 0x141b22,
       deepWater: 0x1b2630,
       midWater: 0x253542,
       shallowWater: 0x304554,
@@ -375,11 +379,12 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       roadMid: 0x303840,
       roadLight: 0x424c57,
       roadMark: 0x757463,
-      deepWater: 0x1b2530,
-      midWater: 0x253342,
-      shallowWater: 0x304254,
-      waterLight: 0x3e5469,
-      waterFoam: 0x5e707a,
+      troughWater: 0x141b24,
+      deepWater: 0x1d2734,
+      midWater: 0x2c3b4d,
+      shallowWater: 0x425161,
+      waterLight: 0x5f666c,
+      waterFoam: 0x7a766b,
       structDark: 0x282d33,
       structMid: 0x3c434a,
       structDeck: 0x525a61,
