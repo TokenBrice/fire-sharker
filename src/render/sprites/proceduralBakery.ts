@@ -2381,6 +2381,10 @@ export function spriteSize(id: SpriteId): { readonly width: number; readonly hei
   return { width: spec.w, height: spec.h };
 }
 
+export function spritePixelScale(_id: SpriteId): 1 | 2 {
+  return 1;
+}
+
 export function spriteLayer(id: SpriteId): RenderLayerId {
   const spec: SpriteSpec = SPRITES[id];
   return spec.layer;
