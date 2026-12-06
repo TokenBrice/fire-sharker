@@ -13,7 +13,8 @@
  * `b0` silhouette IoU < 0.70, and passes the >= 4-step / >= 0.12-delta anti-flatness craft gate.
  */
 import { AIRFRAME_HULLS, type HullPoint } from '@content/airframeHulls';
-import type { AirframeId } from '@content/types';
+import { LIVERIES, type LiveryRamp } from '@content/liveries';
+import type { AirframeId, LiveryId } from '@content/types';
 import {
   AIRFRAME,
   ENEMY,
@@ -22,7 +23,7 @@ import {
   POWER,
   V03_LIVING,
   WEAPON,
-  type PilotRamp,
+  hexToHsv,
 } from '../../palette';
 import { Px2x, type BakeOptions, type BakedSprite2x, type MaterialRamp, type Pt2 } from './px2x';
 
@@ -140,17 +141,26 @@ export const AIRFRAME_PROPULSION: Readonly<Record<AirframeId, AirframePropulsion
 
 const COWL_RAMP: MaterialRamp = [AIRFRAME.strut, AIRFRAME.cowl, AIRFRAME.cowlLight, AIRFRAME.cowlHi];
 const CANOPY_RAMP: MaterialRamp = [AIRFRAME.canopy, ENEMY.glass, ENEMY.glassHi, AIRFRAME.canopyHi, AIRFRAME.glint];
+const CANOPY_P2_CONTRAST_RAMP: MaterialRamp = [POWER.goldDeep, POWER.gold, POWER.goldHi, FX.flashCream, AIRFRAME.glint];
 const STEEL_RAMP: MaterialRamp = [ENEMY.steelDeep, ENEMY.steelDark, ENEMY.steel, ENEMY.steelLight, ENEMY.steelHi];
 const GOLD_RAMP: MaterialRamp = [POWER.goldDeep, PLAYER.p2.main, POWER.gold, POWER.goldHi];
+const P2_CONTRAST_CYAN_RAMP: MaterialRamp = [ENEMY.steelDeep, WEAPON.spread.dark, WEAPON.spread.bright, WEAPON.spread.core];
+const P2_CONTRAST_GOLD_RAMP: MaterialRamp = [ENEMY.steelDeep, POWER.goldDeep, POWER.gold, POWER.goldHi];
 
-function pilotBodyRamp(p: PilotRamp): MaterialRamp {
+function liveryBodyRamp(p: LiveryRamp): MaterialRamp {
   return [p.deep, p.dark, p.main, p.light, p.hi];
 }
 
-function pilotStripeRamp(p: PilotRamp, isP1: boolean): MaterialRamp {
-  return isP1
-    ? [ENEMY.tanDark, ENEMY.tanLight, p.stripe, FX.flashCream]
-    : [ENEMY.steelDeep, p.stripe, ENEMY.steelDark, ENEMY.steel];
+function isCoolLiveryRamp(p: LiveryRamp): boolean {
+  const { h, s } = hexToHsv(p.main);
+  return s >= 0.25 && h >= 150 && h <= 255;
+}
+
+function liveryStripeRamp(p: LiveryRamp, p2ContrastVariant: boolean): MaterialRamp {
+  if (p2ContrastVariant) {
+    return isCoolLiveryRamp(p) ? P2_CONTRAST_GOLD_RAMP : P2_CONTRAST_CYAN_RAMP;
+  }
+  return [ENEMY.steelDark, p.stripe, p.stripe, p.stripe];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -214,6 +224,36 @@ function captureAlphaMask(px: Px2x): Uint8Array {
   return mask;
 }
 
+/** Paint a crisp dark-bordered high-contrast P2 dorsal fuselage spine clipped strictly to `hullMask`. */
+function paintClippedP2Spine(
+  px: Px2x,
+  hullMask: Uint8Array,
+  yStart: number,
+  yEnd: number,
+  ramp: LiveryRamp,
+): void {
+  const useGold = isCoolLiveryRamp(ramp);
+  const accent = useGold ? POWER.gold : WEAPON.spread.bright;
+  const hi = useGold ? POWER.goldHi : WEAPON.spread.core;
+  const xMin = Math.floor(CX - 2.5);
+  const xMax = Math.ceil(CX + 2.5);
+  for (let y = Math.max(0, Math.round(yStart)); y <= Math.min(px.h - 1, Math.round(yEnd)); y++) {
+    for (let x = xMin; x <= xMax; x++) {
+      const idx = y * px.w + x;
+      if (hullMask[idx] === 0) continue;
+      const dist = Math.abs(x + 0.5 - CX);
+      if (dist >= 2.2) {
+        px.set(x, y, ENEMY.steelDeep, 255, 0.78);
+      } else if (dist >= 1.1) {
+        px.set(x, y, accent, 255, 0.86);
+      } else {
+        px.set(x, y, hi, 255, 0.92);
+        px.setEmissive(x, y, hi, 150);
+      }
+    }
+  }
+}
+
 /** Paint a 2× specular glass canopy dome with crisp dark frame & emissive sky glint. */
 function paintCanopy(
   px: Px2x,
@@ -223,18 +263,24 @@ function paintCanopy(
   ry: number,
   frameHex: number,
   rollTilt: number,
+  p2ContrastVariant = false,
 ): void {
   // Subtle dark metallic canopy frame rim
-  px.dome(cx + rollTilt * 0.4, cy, rx + 0.85, ry + 0.85, [frameHex, AIRFRAME.strut, AIRFRAME.cowl], 0.72, 8);
-  // Specular cyan/ice canopy glass + subtle emissive bounce
-  px.dome(cx + rollTilt * 0.5, cy, rx, ry, CANOPY_RAMP, 0.9, 28, AIRFRAME.canopyHi);
+  const frameRamp: MaterialRamp = p2ContrastVariant
+    ? [ENEMY.outline, ENEMY.steelDeep, AIRFRAME.strut]
+    : [frameHex, AIRFRAME.strut, AIRFRAME.cowl];
+  px.dome(cx + rollTilt * 0.4, cy, rx + 0.85, ry + 0.85, frameRamp, 0.72, 8);
+  // Specular cyan/ice canopy glass (or high-contrast gold visor for P2 co-op trim)
+  const glassRamp = p2ContrastVariant ? CANOPY_P2_CONTRAST_RAMP : CANOPY_RAMP;
+  const glintTint = p2ContrastVariant ? POWER.goldHi : AIRFRAME.canopyHi;
+  px.dome(cx + rollTilt * 0.5, cy, rx, ry, glassRamp, 0.9, 28, glintTint);
   // Crisp sunlit specular glint on upper-left quadrant
   const gx = Math.round(cx - rx * 0.35 + rollTilt * 0.4);
   const gy = Math.round(cy - ry * 0.4);
   px.set(gx, gy, AIRFRAME.glint, 255, 0.98, -0.5, -0.6, 0.62);
   px.setEmissive(gx, gy, AIRFRAME.glint, 220);
-  px.set(gx, gy + 1, AIRFRAME.canopyHi, 255, 0.95, -0.4, -0.4, 0.82);
-  px.setEmissive(gx, gy + 1, AIRFRAME.canopyHi, 160);
+  px.set(gx, gy + 1, glintTint, 255, 0.95, -0.4, -0.4, 0.82);
+  px.setEmissive(gx, gy + 1, glintTint, 160);
 }
 
 /** Draw mirrored structural panel seams from `AIRFRAME_HULLS[id].spars`. */
@@ -264,16 +310,22 @@ function paintHullSpars(
 // Per-chassis 2× Hi-Bit warbird painters
 // ─────────────────────────────────────────────────────────────────────────────
 
-function paintAirframe(
+/**
+ * Generalized 2× Hi-Bit airframe painter supporting ANY of the 4 Hangar airframes in ANY
+ * of the 8 Squadron Liveries (`LiveryRamp`), with optional high-contrast P2 co-op trim
+ * (bold contrasting wing-bands + dorsal fuselage spine + gold canopy trim) while keeping
+ * an identical alpha silhouette so Core Silhouette frames are reused for shadows & flashes.
+ */
+export function paintAirframe(
   px: Px2x,
   airframeId: AirframeId,
-  pilot: PilotIndex,
-  bankIdx: BankIdx,
+  ramp: LiveryRamp,
+  p2ContrastVariant = false,
+  bankIdx: BankIdx = 0,
 ): void {
-  const isP1 = pilot === 0;
-  const pRamp = isP1 ? PLAYER.p1 : PLAYER.p2;
-  const bodyRamp = pilotBodyRamp(pRamp);
-  const stripeRamp = pilotStripeRamp(pRamp, isP1);
+  const pRamp = ramp;
+  const bodyRamp = liveryBodyRamp(pRamp);
+  const stripeRamp = liveryStripeRamp(pRamp, p2ContrastVariant);
   const bank = BANK_TRANSFORMS[bankIdx];
   const spec = AIRFRAME_HULLS[airframeId];
 
@@ -289,13 +341,22 @@ function paintAirframe(
     });
     const hullMask = captureAlphaMask(px);
 
-    // Squadron stripes across mid-wings
+    // Squadron stripes across mid-wings (widened with dark contrast border on P2 contrast trim)
     for (const side of [-1, 1] as const) {
+      if (p2ContrastVariant) {
+        const borderPts: Pt2[] = [
+          mapHullPoint(side * 19, 58, bank, 1.04),
+          mapHullPoint(side * 40, 68, bank, 1.04),
+          mapHullPoint(side * 40, 99, bank, 1.04),
+          mapHullPoint(side * 19, 97, bank, 1.04),
+        ];
+        paintClippedWingStripe(px, hullMask, borderPts, [ENEMY.steelDeep, ENEMY.steelDeep], bank.rollTilt);
+      }
       const sPts: Pt2[] = [
-        mapHullPoint(side * 24, 62, bank, 1.04),
-        mapHullPoint(side * 34, 70, bank, 1.04),
-        mapHullPoint(side * 34, 96, bank, 1.04),
-        mapHullPoint(side * 24, 94, bank, 1.04),
+        mapHullPoint(side * (p2ContrastVariant ? 22 : 24), 62, bank, 1.04),
+        mapHullPoint(side * (p2ContrastVariant ? 37 : 34), 70, bank, 1.04),
+        mapHullPoint(side * (p2ContrastVariant ? 37 : 34), 96, bank, 1.04),
+        mapHullPoint(side * (p2ContrastVariant ? 22 : 24), 94, bank, 1.04),
       ];
       paintClippedWingStripe(px, hullMask, sPts, stripeRamp, bank.rollTilt);
     }
@@ -310,6 +371,7 @@ function paintAirframe(
     }
 
     paintHullSpars(px, airframeId, bank, pRamp.deep, pRamp.light, 1.04);
+    if (p2ContrastVariant) paintClippedP2Spine(px, hullMask, 12, 39, pRamp);
     // Tail rudder ridge
     px.panelSeam(CX, 32, CX, 39, pRamp.deep, pRamp.hi);
     // Wing root rivets
@@ -319,7 +381,7 @@ function paintAirframe(
       px.rivet(r1[0], r1[1], pRamp.hi, pRamp.deep);
       px.rivet(r2[0], r2[1], pRamp.hi, pRamp.deep);
     }
-    paintCanopy(px, CX, 18.5, 2.5, 4.5, pRamp.deep, bank.rollTilt);
+    paintCanopy(px, CX, 18.5, 2.5, 4.5, pRamp.deep, bank.rollTilt, p2ContrastVariant);
   } else if (airframeId === 'chassis_interceptor') {
     // Valkyrie — razor-thin needle-nose delta interceptor with forward canards & twin jets
     // Slightly narrower wing factor + crisp forward canards for distinct silhouette vs Balanced
@@ -340,7 +402,7 @@ function paintAirframe(
         mapHullPoint(side * 22, 50, bank, 0.9, 1.0),
         mapHullPoint(side * 5, 44, bank, 0.9, 1.0),
       ];
-      px.shadePoly(canard, bodyRamp, {
+      px.shadePoly(canard, p2ContrastVariant ? stripeRamp : bodyRamp, {
         rollTilt: bank.rollTilt,
         baseHeight: 0.7,
         specPower: 18,
@@ -352,10 +414,19 @@ function paintAirframe(
     const hullMask = captureAlphaMask(px);
     // Racing dart stripes along delta leading edges
     for (const side of [-1, 1] as const) {
+      if (p2ContrastVariant) {
+        const border: Pt2[] = [
+          mapHullPoint(side * 8, 58, bank, 0.9, 1.0),
+          mapHullPoint(side * 34, 84, bank, 0.9, 1.0),
+          mapHullPoint(side * 30, 105, bank, 0.9, 1.0),
+          mapHullPoint(side * 8, 99, bank, 0.9, 1.0),
+        ];
+        paintClippedWingStripe(px, hullMask, border, [ENEMY.steelDeep, ENEMY.steelDeep], bank.rollTilt);
+      }
       const stripe: Pt2[] = [
         mapHullPoint(side * 10, 62, bank, 0.9, 1.0),
-        mapHullPoint(side * 28, 86, bank, 0.9, 1.0),
-        mapHullPoint(side * 25, 102, bank, 0.9, 1.0),
+        mapHullPoint(side * (p2ContrastVariant ? 31 : 28), 86, bank, 0.9, 1.0),
+        mapHullPoint(side * (p2ContrastVariant ? 28 : 25), 102, bank, 0.9, 1.0),
         mapHullPoint(side * 10, 96, bank, 0.9, 1.0),
       ];
       paintClippedWingStripe(px, hullMask, stripe, stripeRamp, bank.rollTilt);
@@ -375,11 +446,12 @@ function paintAirframe(
     }
 
     paintHullSpars(px, airframeId, bank, pRamp.deep, pRamp.light, 0.9, 1.0);
+    if (p2ContrastVariant) paintClippedP2Spine(px, hullMask, 11, 37, pRamp);
     for (const side of [-1, 1] as const) {
       const r = mapHullPoint(side * 9, 76, bank, 0.9, 1.0);
       px.rivet(r[0], r[1], pRamp.hi, pRamp.deep);
     }
-    paintCanopy(px, CX, 17.5, 2.1, 5.2, pRamp.deep, bank.rollTilt);
+    paintCanopy(px, CX, 17.5, 2.1, 5.2, pRamp.deep, bank.rollTilt, p2ContrastVariant);
   } else if (airframeId === 'chassis_gunship') {
     // Ironclad — wide armored twin-nacelle flying fortress with broad wings & heavy tail
     const hullPts = buildHullPolygon(spec.half, bank, 1.04, 0);
@@ -394,11 +466,20 @@ function paintAirframe(
 
     // Broad armored wing stripes
     for (const side of [-1, 1] as const) {
+      if (p2ContrastVariant) {
+        const border: Pt2[] = [
+          mapHullPoint(side * 30, 49, bank, 1.04),
+          mapHullPoint(side * 51, 56, bank, 1.04),
+          mapHullPoint(side * 51, 100, bank, 1.04),
+          mapHullPoint(side * 30, 100, bank, 1.04),
+        ];
+        paintClippedWingStripe(px, hullMask, border, [ENEMY.steelDeep, ENEMY.steelDeep], bank.rollTilt);
+      }
       const stripe: Pt2[] = [
-        mapHullPoint(side * 34, 52, bank, 1.04),
-        mapHullPoint(side * 46, 58, bank, 1.04),
-        mapHullPoint(side * 46, 98, bank, 1.04),
-        mapHullPoint(side * 34, 98, bank, 1.04),
+        mapHullPoint(side * (p2ContrastVariant ? 33 : 34), 52, bank, 1.04),
+        mapHullPoint(side * (p2ContrastVariant ? 48 : 46), 58, bank, 1.04),
+        mapHullPoint(side * (p2ContrastVariant ? 48 : 46), 98, bank, 1.04),
+        mapHullPoint(side * (p2ContrastVariant ? 33 : 34), 98, bank, 1.04),
       ];
       paintClippedWingStripe(px, hullMask, stripe, stripeRamp, bank.rollTilt);
     }
@@ -427,11 +508,12 @@ function paintAirframe(
     px.line(21, 5.5, 21, 8.0, ENEMY.barrel, 255, 1);
 
     paintHullSpars(px, airframeId, bank, pRamp.deep, pRamp.hi, 1.04);
+    if (p2ContrastVariant) paintClippedP2Spine(px, hullMask, 14, 38, pRamp);
     // Heavy dorsal armor panel + rivets
     px.panelSeam(CX - 3, 27, CX + 3, 27, pRamp.deep, pRamp.hi);
     px.rivet(CX - 3, 29, pRamp.hi, pRamp.deep);
     px.rivet(CX + 2, 29, pRamp.hi, pRamp.deep);
-    paintCanopy(px, CX, 19.0, 3.1, 4.4, pRamp.deep, bank.rollTilt);
+    paintCanopy(px, CX, 19.0, 3.1, 4.4, pRamp.deep, bank.rollTilt, p2ContrastVariant);
   } else {
     // Phantom Experimental — stealth flying-wing chevron (zero protruding tailplane!)
     const hullPts = buildHullPolygon(spec.half, bank, 1.04, 1.5);
@@ -446,10 +528,19 @@ function paintAirframe(
 
     // Angular chevron wing stripes sweeping outward
     for (const side of [-1, 1] as const) {
+      if (p2ContrastVariant) {
+        const border: Pt2[] = [
+          mapHullPoint(side * 13, 44, bank, 1.04, 1.5),
+          mapHullPoint(side * 48, 86, bank, 1.04, 1.5),
+          mapHullPoint(side * 41, 111, bank, 1.04, 1.5),
+          mapHullPoint(side * 13, 77, bank, 1.04, 1.5),
+        ];
+        paintClippedWingStripe(px, hullMask, border, [ENEMY.steelDeep, ENEMY.steelDeep], bank.rollTilt);
+      }
       const stripe: Pt2[] = [
         mapHullPoint(side * 16, 48, bank, 1.04, 1.5),
-        mapHullPoint(side * 44, 88, bank, 1.04, 1.5),
-        mapHullPoint(side * 38, 108, bank, 1.04, 1.5),
+        mapHullPoint(side * (p2ContrastVariant ? 46 : 44), 88, bank, 1.04, 1.5),
+        mapHullPoint(side * (p2ContrastVariant ? 40 : 38), 108, bank, 1.04, 1.5),
         mapHullPoint(side * 16, 74, bank, 1.04, 1.5),
       ];
       paintClippedWingStripe(px, hullMask, stripe, stripeRamp, bank.rollTilt);
@@ -471,6 +562,7 @@ function paintAirframe(
       camberX: 0.5,
       camberY: 0.28,
     });
+    if (p2ContrastVariant) paintClippedP2Spine(px, hullMask, 8, 33, pRamp);
 
     // Wingtip stealth ECM needles
     for (const side of [-1, 1] as const) {
@@ -490,7 +582,7 @@ function paintAirframe(
       const r = mapHullPoint(side * 22, 82, bank, 1.04, 1.5);
       px.rivet(r[0], r[1], pRamp.hi, pRamp.deep);
     }
-    paintCanopy(px, CX, 19.5, 2.6, 4.8, AIRFRAME.strut, bank.rollTilt);
+    paintCanopy(px, CX, 19.5, 2.6, 4.8, AIRFRAME.strut, bank.rollTilt, p2ContrastVariant);
   }
 
   // Crisp 1px dark arcade outline around the entire warbird silhouette
@@ -638,8 +730,40 @@ function bakeDronePointDefense(includeNormals: boolean): BakedSprite2x {
   return px.finalize('drone_point_defense', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
 
+/** 2× Armored twin-bay micro-missile wingman pod (`20×20`, `L3_AirUnits`). */
+function bakeDroneMicroMissile(includeNormals: boolean): BakedSprite2x {
+  const px = new Px2x(20, 20);
+  // Swept lateral stabilizer stub fins
+  px.bevelPlate(1, 9, 4, 7, COWL_RAMP, 1, 0.58, 12);
+  px.bevelPlate(15, 9, 4, 7, COWL_RAMP, 1, 0.58, 12);
+  // Twin vertical armored missile launch tubes
+  px.cylinder(4, 3, 5, 13, 'vertical', STEEL_RAMP, 0.78, 18);
+  px.cylinder(11, 3, 5, 13, 'vertical', STEEL_RAMP, 0.78, 18);
+  // Central targeting avionics spine
+  px.bevelPlate(7, 4, 6, 12, COWL_RAMP, 1, 0.84, 20);
+  // Exposed micro-missile nose cones peeking out of twin forward bays
+  px.rect(5, 2, 3, 2, POWER.gold, 255, 0.9);
+  px.rect(12, 2, 3, 2, POWER.gold, 255, 0.9);
+  px.set(6, 2, FX.flashWhite, 255, 0.96);
+  px.set(13, 2, FX.flashWhite, 255, 0.96);
+  px.setEmissive(6, 2, FX.flashWhite, 230);
+  px.setEmissive(13, 2, FX.flashWhite, 230);
+  // Amber-gold target-acquisition optics dome + emissive glint
+  px.dome(9.5, 10.5, 2.4, 2.6, GOLD_RAMP, 0.92, 26, POWER.goldHi);
+  px.set(9, 10, POWER.goldHi, 255, 0.98);
+  px.setEmissive(9, 10, POWER.goldHi, 240);
+  // Panel rivets & rear thruster glow
+  px.rivet(5, 8, ENEMY.rivet, ENEMY.steelDeep);
+  px.rivet(13, 8, ENEMY.rivet, ENEMY.steelDeep);
+  px.rect(8, 16, 4, 2, WEAPON.flame.mid, 255, 0.5);
+  px.setEmissive(9, 17, WEAPON.flame.core, 210);
+  px.setEmissive(10, 17, WEAPON.flame.core, 210);
+  px.outline(ENEMY.outline, 1, false);
+  return px.finalize('drone_micro_missile', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
-// Public entry point
+// Public entry points (Core default bake + Lazy single-livery 5-bank CPU baker)
 // ─────────────────────────────────────────────────────────────────────────────
 
 const ALL_AIRFRAME_IDS: readonly AirframeId[] = [
@@ -650,9 +774,33 @@ const ALL_AIRFRAME_IDS: readonly AirframeId[] = [
 ];
 
 /**
- * Bake all native 2× player airframes (4 chassis × 2 pilots × 5 banks = 40 sprites),
+ * Lazily bake all 5 banking frames (`bm2..bp2`, native `40×44` 2×) for ONE `(airframeId, liveryId, p2ContrastVariant)`
+ * combination (~1.0 ms CPU time with `includeNormals: false`). Never invoked eagerly at startup for all 8 liveries.
+ */
+export function bakeAirframeLivery2x(
+  airframeId: AirframeId,
+  liveryId: LiveryId,
+  p2ContrastVariant = false,
+  opts?: BakeOptions,
+): Readonly<Record<BankIdx, BakedSprite2x>> {
+  const includeNormals = opts?.includeNormals === true;
+  const ramp = LIVERIES[liveryId].ramp;
+  const shortKey = AIRFRAME_SHORT_KEY[airframeId];
+  const variantTag = p2ContrastVariant ? '_p2c' : '';
+  const frames = {} as Record<BankIdx, BakedSprite2x>;
+  for (const bankIdx of BANK_INDICES) {
+    const id = `airframe_${shortKey}_${liveryId}${variantTag}_${BANK_SUFFIX[bankIdx]}`;
+    const px = new Px2x(SHIP_W, SHIP_H);
+    paintAirframe(px, airframeId, ramp, p2ContrastVariant, bankIdx);
+    frames[bankIdx] = px.finalize(id, 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
+  }
+  return frames;
+}
+
+/**
+ * Bake all native 2× default Core player airframes (4 chassis × 2 default liveries × 5 banks = 40 sprites),
  * 6 backward-compatible `plane_p{1,2}_{center,left,right}` aliases, 3 prop-blur frames,
- * 3 jet-afterburner frames, 3 wing pods (`lv2..4`), and 2 wingman drones (`57` sprites total).
+ * 3 jet-afterburner frames, 3 wing pods (`lv2..4`), and 3 wingman drones (`58` sprites total).
  */
 export function bakeAirframeSprites2x(opts?: BakeOptions): Map<string, BakedSprite2x> {
   const includeNormals = opts?.includeNormals !== false;
@@ -660,10 +808,11 @@ export function bakeAirframeSprites2x(opts?: BakeOptions): Map<string, BakedSpri
 
   for (const airframeId of ALL_AIRFRAME_IDS) {
     for (const pilot of [0, 1] as const) {
+      const ramp = pilot === 0 ? LIVERIES.livery_crimson.ramp : LIVERIES.livery_amber.ramp;
       for (const bankIdx of BANK_INDICES) {
         const id = airframeSpriteId(airframeId, pilot, bankIdx);
         const px = new Px2x(SHIP_W, SHIP_H);
-        paintAirframe(px, airframeId, pilot, bankIdx);
+        paintAirframe(px, airframeId, ramp, false, bankIdx);
         out.set(id, px.finalize(id, 'L3_AirUnits', 0.5, 0.5, 2, includeNormals));
       }
     }
@@ -703,9 +852,11 @@ export function bakeAirframeSprites2x(opts?: BakeOptions): Map<string, BakedSpri
     out.set(pod.id, pod);
   }
 
-  // Wingman drones
+  // Wingman drones (Flank Turret, Micro-Missile, Point-Defense)
   const flank = bakeDroneFlank(includeNormals);
   out.set(flank.id, flank);
+  const microMissile = bakeDroneMicroMissile(includeNormals);
+  out.set(microMissile.id, microMissile);
   const pd = bakeDronePointDefense(includeNormals);
   out.set(pd.id, pd);
 

@@ -6,6 +6,7 @@
 import type { BufferImageSource } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import { RENDER_H, RENDER_W } from '@content/display';
+import { LIVERY_ORDER } from '@content/liveries';
 import { FX_SCALE } from '@sim/constants';
 import {
   BOSS_S1_VISUAL_SPEC,
@@ -336,5 +337,65 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     const solid: readonly SurfaceKind[] = ['sand', 'ice', 'deck', 'bridge', 'forest', 'rail', 'road', 'concrete', 'turf'];
     for (const s of nonSolid) expect(isNonSolidSurface(s), s).toBe(true);
     for (const s of solid) expect(isNonSolidSurface(s), s).toBe(false);
+  });
+
+  it('WT2B PixiRenderer.setLiveries() lazily bakes LRU-8 liveries (< 300 KB), activates P2 auto-contrast trim on same colorGroup, enforces safe eviction teardown & stays <= 22 MB Total VRAM', () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const uploadedSources: BufferImageSource[] = [];
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.initLightingFilters();
+      renderer.mountRuntimeResources({
+        initSource: (src) => {
+          expect(src.destroyed, `initSource received destroyed source ${src.label}`).toBe(false);
+          uploadedSources.push(src);
+        },
+      });
+      const hybrid = renderer.getHybridAtlas()!;
+      expect(renderer.getLiveries()).toEqual(['livery_crimson', 'livery_amber']);
+      expect(renderer.isP2ContrastTrimActive()).toBe(false);
+
+      // Default liveries use Core Atlas directly: 0 lazy entries baked at startup!
+      const p1Default = renderer.resolvePilotAirframeTexture('chassis_balanced', 0, 0);
+      const p2Default = renderer.resolvePilotAirframeTexture('chassis_balanced', 1, 0);
+      expect(p1Default).not.toBeNull();
+      expect(p2Default).not.toBeNull();
+      expect(hybrid.liveryCacheSize).toBe(0);
+      expect(hybrid.liveryVramBytes).toBe(0);
+
+      // Same colorGroup (`livery_amber` + `livery_otakebi_gold`, both 'gold') triggers automatic P2 contrast trim!
+      renderer.setLiveries('livery_amber', 'livery_otakebi_gold');
+      expect(renderer.getLiveries()).toEqual(['livery_amber', 'livery_otakebi_gold']);
+      expect(renderer.isP2ContrastTrimActive()).toBe(true);
+      const p1Amber = renderer.resolvePilotAirframeTexture('chassis_balanced', 0, 0)!;
+      const p2GoldTrim = renderer.resolvePilotAirframeTexture('chassis_balanced', 1, 0)!;
+      expect(p1Amber.source.label).toContain('livery:chassis_balanced|livery_amber|std');
+      expect(p2GoldTrim.source.label).toContain('livery:chassis_balanced|livery_otakebi_gold|p2c');
+      expect(hybrid.liveryCacheSize).toBe(2);
+      expect(uploadedSources).toContain(p1Amber.source as BufferImageSource);
+      expect(uploadedSources).toContain(p2GoldTrim.source as BufferImageSource);
+
+      // Fill all 8 LRU slots across all 8 liveries, then trigger eviction cleanly with a 9th combination
+      for (const liv of LIVERY_ORDER) {
+        renderer.setLiveries(liv, 'livery_cobalt');
+        const tex = renderer.resolvePilotAirframeTexture('chassis_phantom', 0, 0);
+        expect(tex).not.toBeNull();
+        expect(tex!.destroyed).toBe(false);
+      }
+      expect(hybrid.liveryCacheSize).toBe(8);
+      // Oldest entry (`chassis_balanced|livery_amber|std`) was safely evicted & destroyed
+      expect(p1Amber.source.destroyed).toBe(true);
+
+      // Honest VRAM accounting with FULL LRU-8 livery cache + 2 RTs + filter FBOs stays strictly within budgets!
+      const twoRtBytes = 2 * RENDER_W * RENDER_H * 4;
+      const vram = renderer.getVramMetrics();
+      expect(vram.liveryAtlasVramBytes).toBe(hybrid.liveryVramBytes);
+      expect(vram.liveryAtlasVramBytes).toBeLessThan(300 * 1024);
+      expect(vram.atlasVramBytes).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
+      expect(vram.totalVramBytes + twoRtBytes).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
   });
 });

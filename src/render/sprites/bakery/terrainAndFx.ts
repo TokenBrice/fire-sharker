@@ -27,6 +27,7 @@ import {
   RENDER_TILE_SIZE,
   TERRAIN_S1,
   V03_LIVING,
+  WEAPON,
 } from '../../palette';
 import { Px2x, bayer4, clamp, hash2d, type BakeOptions, type BakedSprite2x, type MaterialRamp, type Pt2 } from './px2x';
 
@@ -929,6 +930,107 @@ function paintBombRing2x(px: Px2x): void {
 }
 
 /**
+ * 2× Salvage EMP expanding electromagnetic shockwave ring (`128×128`, `L5_ExplosionsPickups`).
+ * Electric cyan/ice-white ring with crisp radial arc crackles (0 forbidden-band hits raw + 4 CVD/HC).
+ */
+function paintEmpRing2x(px: Px2x): void {
+  const c = px.w * 0.5;
+  for (let y = 0; y < px.h; y++) {
+    const dy = y + 0.5 - c;
+    const dy2 = dy * dy;
+    for (let x = 0; x < px.w; x++) {
+      const dx = x + 0.5 - c;
+      const d = Math.sqrt(dx * dx + dy2);
+      const ang = Math.atan2(dy, dx);
+      const jag = Math.sin(ang * 16) * 1.4 + Math.cos(ang * 9) * 0.9;
+      const u = d - (56.0 + jag);
+      if (u >= 5.0 || u <= -16) continue;
+      if (Math.abs(u) < 1.9) {
+        px.set(x, y, FX.flashWhite, 255);
+        px.setEmissive(x, y, FX.flashWhite, 255);
+      } else if (Math.abs(u) < 4.4) {
+        const col = u > 0 ? WEAPON.spread.bright : WEAPON.spread.core;
+        px.set(x, y, col, 236);
+        px.setEmissive(x, y, col, 210);
+      } else if (u < 0 && bayer4(x, y) < (1 + u / 16) * 0.42) {
+        px.set(x, y, V.arcOuter, 125);
+      }
+    }
+  }
+  // 8 crisp electrostatic arc nodes spaced evenly around the EMP crest
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    const r0 = 51;
+    const r1 = 60;
+    const x0 = Math.round(c + Math.cos(a - 0.08) * r0);
+    const y0 = Math.round(c + Math.sin(a - 0.08) * r0);
+    const x1 = Math.round(c + Math.cos(a + 0.06) * r1);
+    const y1 = Math.round(c + Math.sin(a + 0.06) * r1);
+    px.line(x0, y0, x1, y1, V.arcCore, 240, 2);
+  }
+}
+
+/**
+ * 2× Napalm Barrage / Napalm Carpet ignition flash plume (`48×48`, `L5_ExplosionsPickups`).
+ * Rendered strictly as a brief `<= 18t` ignition flash above solid ground scorch decals.
+ */
+function paintNapalmBarragePlume2x(px: Px2x): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const cy = h * 0.54;
+  const maxR = 21;
+
+  const lobes: readonly (readonly [number, number, number, number])[] = [
+    [cx, cy, 11.5, 0.36],
+    [cx - 8, cy + 4, 8.5, 0.14],
+    [cx + 8, cy + 4, 8.5, 0.14],
+    [cx - 5, cy - 8, 8.0, 0.22],
+    [cx + 5, cy - 7, 8.2, 0.2],
+    [cx, cy - 12, 6.4, 0.18],
+    [cx - 11, cy - 2, 6.2, 0.05],
+    [cx + 11, cy - 1, 6.2, 0.05],
+  ];
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dxC = x + 0.5 - cx;
+      const dyC = y + 0.5 - cy;
+      const dCenter = Math.hypot(dxC, dyC);
+      const turb = (vnoise(x, y, 6, 0, 741) - 0.5) * 0.32;
+      let bestCover = -1;
+      let bestHeat = 0;
+      for (const [lx, ly, r, bias] of lobes) {
+        const effR = r * (1 + turb);
+        const lDist = Math.hypot(x + 0.5 - lx, y + 0.5 - ly);
+        if (lDist > effR) continue;
+        const cover = 1 - lDist / Math.max(1, effR);
+        const heat = cover * 0.72 + (1 - dCenter / maxR) * 0.45 + bias;
+        if (cover > bestCover) {
+          bestCover = cover;
+          bestHeat = heat;
+        }
+      }
+      if (bestCover < 0) continue;
+      const col = bestCover < 0.14 && bestHeat < 0.52 ? FX.fireDeep : pickDither(PYRO_RAMP, bestHeat, x, y, 0.24);
+      const alpha = bestCover < 0.18 ? 225 : 255;
+      px.set(x, y, col, alpha);
+      if (col === FX.flashWhite || col === FX.flashCream || col === FX.fireYellow) {
+        px.setEmissive(x, y, col, col === FX.flashWhite ? 255 : 210);
+      }
+    }
+  }
+  // Rising incendiary sparks above the flash crown
+  for (let k = 0; k < 8; k++) {
+    const sx = Math.round(cx + (hash2d(k, 1, 742) - 0.5) * 32);
+    const sy = Math.round(6 + hash2d(k, 2, 742) * 14);
+    const sc = (k & 1) === 0 ? FX.spark : FX.fireOrange;
+    px.rect(sx, sy, 2, 2, sc, 240);
+    px.setEmissive(sx, sy, sc, 210);
+  }
+}
+
+/**
  * 2× Muted cyan-grey water geyser splash (`36×56`, 4 frames).
  * NEVER uses `#ffffff` so water splashes cannot read as enemy bullet cores!
  */
@@ -1519,6 +1621,8 @@ export function bakeTerrainAndFxSprites2x(globalOpts?: BakeOptions): Map<string,
     bake(out, `fx_explosion_lg_${f}`, 64, 64, 'L5_ExplosionsPickups', (px) => paintExplosion2x(px, f, 6, 47), undefined, globalOpts);
   }
   bake(out, 'fx_bomb_ring', 128, 128, 'L5_ExplosionsPickups', paintBombRing2x, undefined, globalOpts);
+  bake(out, 'fx_emp_ring', 128, 128, 'L5_ExplosionsPickups', paintEmpRing2x, undefined, globalOpts);
+  bake(out, 'fx_napalm_barrage_plume', 48, 48, 'L5_ExplosionsPickups', paintNapalmBarragePlume2x, undefined, globalOpts);
   for (const f of [0, 1, 2, 3] as const) {
     bake(out, `fx_water_geyser_${f}`, 36, 56, 'L5_ExplosionsPickups', (px) => paintWaterGeyser2x(px, f), undefined, globalOpts);
   }

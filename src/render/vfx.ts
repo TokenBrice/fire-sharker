@@ -129,6 +129,9 @@ export const RUNTIME_COLORS = {
   wingGold: { color: POWER.gold, layer: 'L3_AirUnits' },
   wingGoldHi: { color: POWER.goldHi, layer: 'L3_AirUnits' },
   levelFlash: { color: FX.flashWhite, layer: 'L3_AirUnits' },
+  droneFocusGlow: { color: POWER.emeraldHi, layer: 'L3_AirUnits' },
+  empRing: { color: WEAPON.spread.bright, layer: 'L5_ExplosionsPickups' },
+  empRingCore: { color: WEAPON.spread.core, layer: 'L5_ExplosionsPickups' },
   // v0.3 living-world runtime colours (strictly non-L6, Palette Law audited)
   smokeDeep: { color: V03_LIVING.smokeDeep, layer: 'L1_GroundFX' },
   smokeMid: { color: V03_LIVING.smokeMid, layer: 'L1_GroundFX' },
@@ -184,6 +187,8 @@ export interface PlayerShotRenderSample {
    * at any interpolation alpha. `null` when the shot is not nose-anchored.
    */
   readonly maxBottom: number | null;
+  /** Optional rotation in radians (0 for axis-aligned shots; used by oriented L4 `fx_arc_bolt` chains). */
+  readonly rotation?: number;
 }
 
 type MutableSample = { -readonly [K in keyof PlayerShotRenderSample]: PlayerShotRenderSample[K] };
@@ -233,8 +238,15 @@ export const BEAM_WING_MAX_RADIUS_FX_LV3 = 1024;
 /** Lv 4 central core lane (`hitboxRadiusFx` 1792): the only lane drawn with the 11 px overcharged prism. */
 export const BEAM_LV4_CORE_MIN_RADIUS_FX = 1792;
 
-/** Sprite drawn for a player shot (level-distinct per weapon tier). */
+/** Sprite drawn for a player shot (wingman compact routing FIRST, then level-distinct per weapon tier). */
 export function playerShotSpriteId(shot: Readonly<PlayerShotSlot>): SpriteId {
+  // Check `shot.isWingman` FIRST so wingman shots always use compact `<= 10×12` sprites
+  // regardless of the pilot's active primary weapon (`wpn_flame` / `wpn_beam` / `wpn_spread`).
+  if (shot.isWingman) {
+    return shot.homingTargetUid >= 0 || shot.retargetTimerTicks > 0
+      ? 'shot_wingman_missile'
+      : 'shot_wingman_dart';
+  }
   const tier = tierOf(shot.weaponLevel);
   switch (shot.weaponId) {
     case 'wpn_flame':
@@ -275,10 +287,11 @@ function writeSample(
   scaleY: number,
   minTop: number,
   maxBottom: number | null = null,
+  rotation = 0,
 ): MutableSample {
   let sample = out[n] as MutableSample | undefined;
   if (!sample) {
-    sample = { spriteId, pilot, x, y, scaleX, scaleY, minTop, maxBottom };
+    sample = { spriteId, pilot, x, y, scaleX, scaleY, minTop, maxBottom, rotation };
     out[n] = sample;
   }
   sample.spriteId = spriteId;
@@ -289,6 +302,7 @@ function writeSample(
   sample.scaleY = scaleY;
   sample.minTop = minTop;
   sample.maxBottom = maxBottom;
+  sample.rotation = rotation;
   return sample;
 }
 
@@ -306,10 +320,12 @@ export function samplePlayerShots(
     const yFx = s.y - s.vy * (1 - a);
     let scaleX = 1;
     let scaleY = 1;
+    // Wingman shots are strictly exempt from FLAME_PLUME_GROWTH, flame tip-swap, range-cap clamp, and beam nose-clip.
+    const isWingman = s.isWingman;
     // Leading-edge wall: the sim pins `y - radius` at `originY - hardRangeCapFx`, so the
     // drawn plume may never reach above that row either (ceil = stay on the muzzle side).
-    const minTop = s.hardRangeCapFx > 0 ? Math.ceil((s.originY - s.hardRangeCapFx) / FX_SCALE) : -Infinity;
-    if (s.weaponId === 'wpn_flame') {
+    const minTop = !isWingman && s.hardRangeCapFx > 0 ? Math.ceil((s.originY - s.hardRangeCapFx) / FX_SCALE) : -Infinity;
+    if (!isWingman && s.weaponId === 'wpn_flame') {
       const range = s.hardRangeCapFx > 0 ? s.hardRangeCapFx : s.rangeFx;
       const t = range > 0 ? Math.min(1, Math.hypot(xFx - s.originX, yFx - s.originY) / range) : 0;
       scaleX = 1 + FLAME_PLUME_GROWTH_X * t;
@@ -317,11 +333,11 @@ export function samplePlayerShots(
     }
     // Nose anchor: Emerald Beam segments never draw below the muzzle nose they were fired
     // from (symmetric to the Shark Fire `minTop` wall), so no beam pixel crosses the fuselage.
-    const maxBottom = s.weaponId === 'wpn_beam' && !s.isArc ? Math.floor(s.originY / FX_SCALE) - MUZZLE_NOSE_DY : null;
-    const sample = writeSample(out, n, playerShotSpriteId(s), s.pilot, xFx / FX_SCALE, yFx / FX_SCALE, scaleX, scaleY, minTop, maxBottom);
+    const maxBottom = !isWingman && s.weaponId === 'wpn_beam' && !s.isArc ? Math.floor(s.originY / FX_SCALE) - MUZZLE_NOSE_DY : null;
+    const sample = writeSample(out, n, playerShotSpriteId(s), s.pilot, xFx / FX_SCALE, yFx / FX_SCALE, scaleX, scaleY, minTop, maxBottom, 0);
     // Range-cap burst-out: a plume whose leading edge reaches the cap swaps to the fiery
     // 2-frame crown instead of being squashed against the wall.
-    if (s.weaponId === 'wpn_flame' && isFlameTipFrame(sample)) {
+    if (!isWingman && s.weaponId === 'wpn_flame' && isFlameTipFrame(sample)) {
       sample.spriteId = ((s.uid + s.ageTicks) & 1) === 0 ? 'shot_flame_tip_0' : 'shot_flame_tip_1';
     }
     n++;
@@ -362,6 +378,32 @@ export function appendMuzzleSamples(
     const x = Math.round((p.prevX + (p.x - p.prevX) * a) / FX_SCALE);
     const y = Math.round((p.prevY + (p.y - p.prevY) * a) / FX_SCALE) - MUZZLE_NOSE_DY;
     writeSample(out, n, MUZZLE_SPRITES[m.kind], m.pilot, x, y, 1, 1, -Infinity);
+    n++;
+  }
+  out.length = n;
+  return out;
+}
+
+/**
+ * Append oriented `fx_arc_bolt` samples (`<= 6` active/pilot, `4t` TTL) into the SAME
+ * `L4_PlayerFire` RenderTexture and coverage measurer as primary shots & muzzle flares.
+ */
+export function appendArcBoltSamples(
+  vfx: Readonly<Pick<VfxSystem, 'arcBolts'>>,
+  out: PlayerShotRenderSample[],
+): PlayerShotRenderSample[] {
+  let n = out.length;
+  const logicalH = spriteSize('fx_arc_bolt').height / spritePixelScale('fx_arc_bolt');
+  for (const b of vfx.arcBolts) {
+    if (!b.active) continue;
+    const dx = b.toX - b.fromX;
+    const dy = b.toY - b.fromY;
+    const len = Math.max(8, Math.hypot(dx, dy));
+    const mx = (b.fromX + b.toX) * 0.5;
+    const my = (b.fromY + b.toY) * 0.5;
+    const rot = Math.atan2(dy, dx) - Math.PI / 2;
+    const scaleY = len / Math.max(1, logicalH);
+    writeSample(out, n, 'fx_arc_bolt', b.pilot, mx, my, 1, scaleY, -Infinity, null, rot);
     n++;
   }
   out.length = n;
@@ -487,11 +529,50 @@ export function rasterizePlayerVfxMask(
   const is2xMask = mask.length === RENDER_AREA_PX;
   const maskW = is2xMask ? RENDER_W : PLAYFIELD_W;
   const maskH = is2xMask ? RENDER_H : PLAYFIELD_H;
+  const scaleMul = is2xMask ? RENDER_SCALE : 1;
   let covered = 0;
   for (const shot of shots) {
     const sprite = bakedSprites.get(shot.spriteId);
     if (!sprite) continue;
     const ps = sprite.pixelScale ?? 1;
+    const rot = shot.rotation ?? 0;
+    if (rot !== 0) {
+      const logicalW = sprite.width / ps;
+      const logicalH = sprite.height / ps;
+      const width = Math.max(1, Math.round(logicalW * shot.scaleX)) * scaleMul;
+      const height = Math.max(1, Math.round(logicalH * shot.scaleY)) * scaleMul;
+      const cx = shot.x * scaleMul;
+      const cy = shot.y * scaleMul;
+      const cos = Math.cos(rot);
+      const sin = Math.sin(rot);
+      const hw = width * 0.5;
+      const hh = height * 0.5;
+      const boundX = Math.abs(cos) * hw + Math.abs(sin) * hh;
+      const boundY = Math.abs(sin) * hw + Math.abs(cos) * hh;
+      const x0 = Math.max(0, Math.floor(cx - boundX));
+      const y0 = Math.max(0, Math.floor(cy - boundY));
+      const x1 = Math.min(maskW, Math.ceil(cx + boundX));
+      const y1 = Math.min(maskH, Math.ceil(cy + boundY));
+      for (let y = y0; y < y1; y++) {
+        const dy = y + 0.5 - cy;
+        const dstRow = y * maskW;
+        for (let x = x0; x < x1; x++) {
+          const dx = x + 0.5 - cx;
+          const lx = dx * cos + dy * sin;
+          const ly = -dx * sin + dy * cos;
+          if (lx < -hw || lx >= hw || ly < -hh || ly >= hh) continue;
+          const u = Math.min(sprite.width - 1, Math.max(0, Math.floor(((lx + hw) * sprite.width) / width)));
+          const v = Math.min(sprite.height - 1, Math.max(0, Math.floor(((ly + hh) * sprite.height) / height)));
+          if ((sprite.rgba[(v * sprite.width + u) * 4 + 3] ?? 0) === 0) continue;
+          const di = dstRow + x;
+          if (mask[di] === 0) {
+            mask[di] = 1;
+            covered++;
+          }
+        }
+      }
+      continue;
+    }
     const r = shotScreenRectInto(shot, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY, ps, rasterRectScratch);
     if (is2xMask) {
       r.left *= RENDER_SCALE;
@@ -607,6 +688,7 @@ export interface SparkFx {
 export type RingKind =
   | 'shatter'
   | 'bomb'
+  | 'emp'
   | 'power_step'
   | 'power_level'
   | 'power_max'
@@ -660,6 +742,38 @@ export interface DecalFx {
   ageTicks: number;
   maxTicks: number;
 }
+
+/** L4 `fx_arc_bolt` jagged electric chain (`<= 6` active per pilot, `4t` TTL, drawn inside `playerFireRT`). */
+export interface ArcBoltFx {
+  active: boolean;
+  pilot: 0 | 1;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  ageTicks: number;
+  maxTicks: number;
+  flip: boolean;
+}
+
+/** L5 `fx_napalm_barrage_plume` brief ignition flash (strictly `<= 18t` TTL). */
+export interface NapalmPlumeFx {
+  active: boolean;
+  x: number;
+  y: number;
+  ageTicks: number;
+  maxTicks: number;
+  scale: number;
+  groundAnchored: boolean;
+  scrollAtSpawnPx: number;
+}
+
+export const MAX_ARC_BOLTS_PER_PILOT = 6;
+export const ARC_BOLT_TTL_TICKS = 4;
+export const EMP_RING_RADIUS_PX = 190;
+export const EMP_RING_TICKS = 28;
+export const NAPALM_PLUME_TTL_TICKS = 16;
+export const NAPALM_PLUME_MAX_TTL_TICKS = 18;
 
 export const HIT_FLASH_TICKS = 4;
 export const SHATTER_RING_RADIUS_PX = SHATTER_PULSE_R_FX / FX_SCALE; // 36
@@ -716,6 +830,7 @@ const MAX_WATER_FX = 32;
 const MAX_CASINGS = 96;
 const MAX_STEAM_ARCS = 32;
 const MAX_ENEMY_MUZZLES = 32;
+const MAX_NAPALM_PLUMES = 24;
 
 const SM_FRAMES: readonly SpriteId[] = ['fx_explosion_sm_0', 'fx_explosion_sm_1', 'fx_explosion_sm_2', 'fx_explosion_sm_3', 'fx_explosion_sm_4'];
 const LG_FRAMES: readonly SpriteId[] = [
@@ -763,6 +878,10 @@ export class VfxSystem implements LivingWorldVfxSink {
   readonly casings: CasingFx[];
   readonly steamArcs: SteamArcFx[];
   readonly enemyMuzzles: EnemyMuzzleFlashFx[];
+  /** L4 `fx_arc_bolt` chains partitioned strictly `6` slots per pilot (`0..5` P1, `6..11` P2). */
+  readonly arcBolts: ArcBoltFx[];
+  /** L5 `fx_napalm_barrage_plume` ignition flashes (strictly `<= 18t` TTL). */
+  readonly napalmPlumes: NapalmPlumeFx[];
   /** Headless living-world & boss chain-detonation observer (seeded strictly by `this.rng`). */
   readonly living: LivingWorldSystem;
   /** One muzzle flare per pilot (L4, refreshed by `player_shot_fired`). */
@@ -924,6 +1043,27 @@ export class VfxSystem implements LivingWorldVfxSink {
       ageTicks: 0,
       maxTicks: ENEMY_MUZZLE_MAX_TICKS,
     }));
+    this.arcBolts = makePool(MAX_ARC_BOLTS_PER_PILOT * 2, () => ({
+      active: false,
+      pilot: 0 as 0 | 1,
+      fromX: 0,
+      fromY: 0,
+      toX: 0,
+      toY: 0,
+      ageTicks: 0,
+      maxTicks: ARC_BOLT_TTL_TICKS,
+      flip: false,
+    }));
+    this.napalmPlumes = makePool(MAX_NAPALM_PLUMES, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      ageTicks: 0,
+      maxTicks: NAPALM_PLUME_TTL_TICKS,
+      scale: 1,
+      groundAnchored: false,
+      scrollAtSpawnPx: 0,
+    }));
     this.living = new LivingWorldSystem(this, terrainSampler);
   }
 
@@ -951,6 +1091,8 @@ export class VfxSystem implements LivingWorldVfxSink {
       this.casings,
       this.steamArcs,
       this.enemyMuzzles,
+      this.arcBolts,
+      this.napalmPlumes,
     ] as { active: boolean }[][]) {
       for (const s of p) s.active = false;
     }
@@ -981,6 +1123,8 @@ export class VfxSystem implements LivingWorldVfxSink {
       this.casings,
       this.steamArcs,
       this.enemyMuzzles,
+      this.arcBolts,
+      this.napalmPlumes,
     ] as { active: boolean }[][]) {
       for (const s of p) s.active = false;
     }
@@ -1169,7 +1313,7 @@ export class VfxSystem implements LivingWorldVfxSink {
   }
 
   /** Power escalation ring (`power_*` kinds); `pilot` makes it follow that ship. */
-  spawnPowerRing(kind: Exclude<RingKind, 'shatter' | 'bomb' | 'boss_shockwave'>, x: number, y: number, radius: number, ticks: number, color: number, delayTicks = 0, pilot: -1 | 0 | 1 = -1): void {
+  spawnPowerRing(kind: Exclude<RingKind, 'shatter' | 'bomb' | 'emp' | 'boss_shockwave'>, x: number, y: number, radius: number, ticks: number, color: number, delayTicks = 0, pilot: -1 | 0 | 1 = -1): void {
     const r = claimSlot(this.rings);
     r.active = true;
     r.kind = kind;
@@ -1334,6 +1478,64 @@ export class VfxSystem implements LivingWorldVfxSink {
     m.maxTicks = Math.min(4, Math.max(1, maxTicks));
   }
 
+  /** Spawn an L4 `fx_arc_bolt` jagged electric chain (`<= 6` active per pilot, `4t` TTL). */
+  spawnArcBolt(pilot: 0 | 1, fromX: number, fromY: number, toX: number, toY: number): void {
+    const start = pilot === 0 ? 0 : MAX_ARC_BOLTS_PER_PILOT;
+    const end = start + MAX_ARC_BOLTS_PER_PILOT;
+    let slot = this.arcBolts[start]!;
+    for (let i = start; i < end; i++) {
+      const candidate = this.arcBolts[i]!;
+      if (!candidate.active) {
+        slot = candidate;
+        break;
+      }
+      if (candidate.ageTicks > slot.ageTicks) slot = candidate;
+    }
+    slot.active = true;
+    slot.pilot = pilot;
+    slot.fromX = fromX;
+    slot.fromY = fromY;
+    slot.toX = toX;
+    slot.toY = toY;
+    slot.ageTicks = 0;
+    slot.maxTicks = ARC_BOLT_TTL_TICKS;
+    slot.flip = this.rand() < 0.5;
+  }
+
+  /** Spawn an L5 Salvage EMP expanding ring (`fx_emp_ring`). */
+  spawnEmpRing(x: number, y: number): void {
+    const r = claimSlot(this.rings);
+    r.active = true;
+    r.kind = 'emp';
+    r.x = x;
+    r.y = y;
+    r.ageTicks = 0;
+    r.maxTicks = EMP_RING_TICKS;
+    r.maxRadius = EMP_RING_RADIUS_PX;
+    r.delayTicks = 0;
+    r.color = RUNTIME_COLORS.empRing.color;
+    r.pilot = -1;
+  }
+
+  /** Spawn an L5 `fx_napalm_barrage_plume` ignition flash (strictly clamped to `<= 18t` TTL). */
+  spawnNapalmPlume(
+    x: number,
+    y: number,
+    groundScrollPx: number | null = null,
+    scale = 1,
+    ttlTicks = NAPALM_PLUME_TTL_TICKS,
+  ): void {
+    const p = claimSlot(this.napalmPlumes);
+    p.active = true;
+    p.x = x;
+    p.y = y;
+    p.ageTicks = 0;
+    p.maxTicks = Math.min(NAPALM_PLUME_MAX_TTL_TICKS, Math.max(1, ttlTicks));
+    p.scale = scale;
+    p.groundAnchored = groundScrollPx !== null;
+    p.scrollAtSpawnPx = groundScrollPx ?? 0;
+  }
+
   /** Trigger a flash clamped by both `maxAlpha` and `reducedFlash` accessibility cap. */
   triggerControlledFlash(maxAlpha: number): void {
     const cap = Math.min(maxAlpha, getBombFlashMaxAlpha(this.settings.reducedFlash));
@@ -1357,7 +1559,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.checkTickRewind(world);
     this.living.observeWorld(world);
     for (const s of world.pools.playerShots) {
-      if (!s.active || s.weaponId !== 'wpn_flame' || s.hardRangeCapFx <= 0) continue;
+      if (!s.active || s.isWingman || s.weaponId !== 'wpn_flame' || s.hardRangeCapFx <= 0) continue;
       const reachFx = s.originY - s.y + s.radiusFx;
       const speedFx = Math.abs(s.vy) + Math.abs(s.vx);
       if (reachFx < s.hardRangeCapFx - speedFx * 2) continue;
@@ -1532,12 +1734,51 @@ export class VfxSystem implements LivingWorldVfxSink {
         this.spawnCallout('EXTEND!', RUNTIME_COLORS.calloutExtend.color, x || PLAYFIELD_W / 2, (y || PLAYFIELD_H / 2) - 20);
         break;
       case 'bomb_detonated':
-      case 'deathbomb_save':
-        this.spawnRing('bomb', x, y);
+      case 'deathbomb_save': {
+        const pilotOrd = world?.players[e.pilot]?.loadout.ordnanceKind;
+        const isEmp = e.kind === 'salvage_emp' || pilotOrd === 'salvage_emp';
+        const isNapalmBarrage = e.kind === 'napalm_barrage' || pilotOrd === 'napalm_barrage';
+        if (isEmp) {
+          this.spawnEmpRing(x, y);
+        } else {
+          this.spawnRing('bomb', x, y);
+        }
+        if (isNapalmBarrage) {
+          const offsets: readonly (readonly [number, number])[] = [
+            [-44, -22],
+            [44, -22],
+            [-44, 26],
+            [44, 26],
+          ];
+          for (const [ox, oy] of offsets) {
+            const px = Math.min(PLAYFIELD_W - 18, Math.max(18, x + ox));
+            const py = Math.min(PLAYFIELD_H - 18, Math.max(18, y + oy));
+            this.spawnNapalmPlume(px, py, scrollPx, 1, NAPALM_PLUME_MAX_TTL_TICKS);
+          }
+        }
         this.triggerBombFlash();
         this.addShake(0.55);
         this.living.handleBombBlast(x, y, scrollPx, world);
         break;
+      }
+      case 'evolution_proc': {
+        if (e.kind === 'arc_chain') {
+          const hasFrom = e.fromXFx !== 0 || e.fromYFx !== 0;
+          const fromX = hasFrom ? e.fromXFx / FX_SCALE : x;
+          const fromY = hasFrom ? e.fromYFx / FX_SCALE : Math.max(0, y - 18);
+          this.spawnArcBolt(e.pilot, fromX, fromY, x, y);
+          this.spawnSparks(x, y, 2, 1.5, 8, false, RUNTIME_COLORS.sparkBeam.color, RUNTIME_COLORS.sparkBeamHot.color);
+        } else if (e.kind === 'napalm_ignite') {
+          this.spawnNapalmPlume(x, y, scrollPx, 0.9, NAPALM_PLUME_TTL_TICKS);
+          this.spawnSparks(x, y, 4, 1.5, 12, false, RUNTIME_COLORS.sparkFlame.color, RUNTIME_COLORS.flameEmberHot.color);
+        } else if (e.kind === 'flak_burst') {
+          this.spawnSparks(x, y, 6, 2.0, 10, false, RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.sparkHot.color);
+        } else if (e.kind === 'backdraft') {
+          this.spawnSparks(x, y, 8, 2.2, 12, false, RUNTIME_COLORS.sparkFlame.color, RUNTIME_COLORS.flameEmberHot.color);
+          this.spawnPowerRing('power_step', x, y, 16, 10, RUNTIME_COLORS.flameEmberHot.color);
+        }
+        break;
+      }
       case 'graze':
         this.spawnSparks(x, y, 3, 1.6, 9, true);
         break;
@@ -1712,6 +1953,16 @@ export class VfxSystem implements LivingWorldVfxSink {
       m.ageTicks++;
       if (m.ageTicks >= m.maxTicks) m.active = false;
     }
+    for (const b of this.arcBolts) {
+      if (!b.active) continue;
+      b.ageTicks++;
+      if (b.ageTicks >= b.maxTicks) b.active = false;
+    }
+    for (const np of this.napalmPlumes) {
+      if (!np.active) continue;
+      np.ageTicks++;
+      if (np.ageTicks >= np.maxTicks) np.active = false;
+    }
     this.living.step();
     if (this.bombFlashAlpha > 0) {
       const max = getBombFlashMaxAlpha(this.settings.reducedFlash);
@@ -1769,6 +2020,8 @@ export class VfxSystem implements LivingWorldVfxSink {
       this.casings,
       this.steamArcs,
       this.enemyMuzzles,
+      this.arcBolts,
+      this.napalmPlumes,
     ] as { active: boolean }[][]) {
       for (const s of p) if (s.active) n++;
     }
