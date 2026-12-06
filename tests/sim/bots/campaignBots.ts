@@ -45,7 +45,7 @@ import {
 import {
   ReplayRecorder,
   encodeReplayJson,
-  type ReplayFileV2,
+  type ReplayFileV3,
 } from '@sim/replay';
 import type { EnemySlot, PickupSlot } from '@sim/state/pools';
 import { computeStateHash, createWorldState, INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
@@ -937,13 +937,13 @@ export interface SectorGoldenReplayOptions {
 const GOLDEN_CHECKPOINT_INTERVAL_TICKS = 300;
 
 /**
- * Generates a deterministic single-sector `ReplayFileV2` (default 1,000 ticks exercising stage
+ * Generates a deterministic single-sector `ReplayFileV3` (default 1,000 ticks exercising stage
  * waves & combat) for cross-engine Node vs. Chromium/Firefox bit-identical verification.
  */
 export function generateSectorGoldenReplay(
   sectorId: SectorId,
   opts: SectorGoldenReplayOptions = {},
-): ReplayFileV2 {
+): ReplayFileV3 {
   const seed = (opts.seed ?? GOLDEN_SECTOR_SEEDS[sectorId]) >>> 0;
   const ticks = opts.ticks ?? 1_000;
   const style: CampaignBotStyle = opts.style ?? 'mastered';

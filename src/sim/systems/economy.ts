@@ -13,6 +13,7 @@ import {
   type ContractId,
   type ModuleDef,
   type WeaponId,
+  type WeaponLevel,
 } from '@content/types';
 import {
   BPS_ONE,
@@ -328,7 +329,7 @@ export function awardPowerSurplus(world: WorldState, registry?: ContentRegistry)
  */
 export function applyPowerIconToPilot(
   p: PlayerState,
-  maxWeaponLevel: 1 | 2 | 3 | 4 = MAX_WEAPON_LEVEL,
+  maxWeaponLevel: WeaponLevel = MAX_WEAPON_LEVEL,
 ): PowerIconOutcome {
   if (p.status === 'DownedBeacon') {
     p.beacon.interveningPIcons += 1;
@@ -339,7 +340,7 @@ export function applyPowerIconToPilot(
   p.pProgress += 1;
   if (p.pProgress >= required) {
     p.pProgress = 0;
-    p.weaponLevel = minInt(maxWeaponLevel, p.weaponLevel + 1) as 1 | 2 | 3 | 4;
+    p.weaponLevel = minInt(maxWeaponLevel, p.weaponLevel + 1) as WeaponLevel;
     return 'leveled';
   }
   return 'substep';

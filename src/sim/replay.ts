@@ -1,11 +1,25 @@
 /**
- * Replay container (v2), recorder, JSON + binary codecs and verifier.
+ * Replay container (v3), recorder, JSON + binary codecs and verifier.
  * The `FSHK` binary container is hand-rolled (no TextEncoder/TextDecoder): fixed
  * little-endian header fields, length-prefixed UTF-8 strings, uint16 input pairs.
- * Format v1 (`ReplayFileV1`) is explicitly rejected by both JSON and binary decoders.
+ * Formats v1 (`ReplayFileV1`) and v2 (`ReplayFileV2`) are explicitly rejected by
+ * both JSON and binary decoders.
  */
+import { MIRROR_NODE_ORDER, createDefaultMirrorRanks } from '@content/mirror';
 import type { LaunchRunSpec, RetrofitCommand, RetrofitCommandAction, RunMode } from '@content/saveTypes';
-import type { BlueprintId, BossId, ContentRegistry, ContractId, ResolvedPilotLoadout, RunRules, SectorId, SortieKind } from '@content/types';
+import type {
+  BlueprintId,
+  BossId,
+  ContentRegistry,
+  ContractId,
+  DraftKind,
+  MirrorNodeId,
+  ResolvedPilotLoadout,
+  RunRules,
+  SectorId,
+  SortieKind,
+  WeaponLevel,
+} from '@content/types';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
 import { clampInt, divTrunc, maxInt } from '@sim/math/fixed';
 import { computeStateHash, createWorldState, type WorldState } from './state/world';
@@ -16,8 +30,8 @@ export interface ReplayCheckpoint {
   readonly hash: number;
 }
 
-export interface ReplayFileV2 {
-  readonly formatVersion: 2;
+export interface ReplayFileV3 {
+  readonly formatVersion: 3;
   readonly simSchemaVersion: number;
   readonly contentHash: number;
   /** uint32 (normalized with `>>> 0` by the recorder). */
@@ -27,19 +41,20 @@ export interface ReplayFileV2 {
   readonly finalSectorIndex: number;
   readonly startSegmentIndex: number;
   readonly practicePhase: 1 | 2 | 3;
-  readonly startWeaponLevel: 1 | 2 | 3 | 4;
+  readonly startWeaponLevel: WeaponLevel;
   readonly rules: RunRules;
   readonly initialAutofire: readonly [boolean, boolean];
-  /** Shared Squadron Retrofit reroll token count frozen at sortie launch (D6). */
+  /** Shared Squadron draft reroll token count frozen at sortie launch (D6). */
   readonly initialRerolls: number;
+  /** Frozen v0.4 Mirror of Night node ranks at sortie launch. */
+  readonly mirrorRanks: Readonly<Record<MirrorNodeId, number>>;
   /**
-   * Hangar blueprints already owned at recording time. Boss first-clear payouts branch on
-   * it, so a replay only re-verifies when it carries the list itself.
+   * Hangar blueprints already owned at recording time (preserved for legacy compatibility
+   * until Wave 3 retires V2 blueprints).
    */
   readonly alreadyUnlockedBlueprints: readonly BlueprintId[];
   /**
-   * Campaign bosses already cleared prior to recording time. First-clear boss blueprint pools
-   * branch on this list so repeat clears always pay `duplicateBlueprintSalvage`.
+   * Campaign bosses already cleared prior to recording time.
    */
   readonly alreadyClearedBossIds?: readonly BossId[];
   readonly loadouts: readonly [ResolvedPilotLoadout, ResolvedPilotLoadout | null];
@@ -51,21 +66,44 @@ export interface ReplayFileV2 {
 }
 
 export type ReplayHeader = Omit<
-  ReplayFileV2,
+  ReplayFileV3,
   | 'formatVersion'
   | 'inputs'
   | 'retrofitCommands'
   | 'checkpointHashes'
   | 'finalStateHash'
+  | 'mirrorRanks'
   | 'alreadyUnlockedBlueprints'
   | 'alreadyClearedBossIds'
 > & {
+  readonly mirrorRanks?: Readonly<Record<MirrorNodeId, number>>;
   readonly alreadyUnlockedBlueprints?: readonly BlueprintId[];
   readonly alreadyClearedBossIds?: readonly BossId[];
 };
 
+function normalizeMirrorRanks(raw: Readonly<Partial<Record<MirrorNodeId, number>>> | undefined): Record<MirrorNodeId, number> {
+  const out = createDefaultMirrorRanks();
+  if (raw === undefined) return out;
+  for (const id of MIRROR_NODE_ORDER) {
+    const v = raw[id];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+      out[id] = v - (v % 1);
+    }
+  }
+  return out;
+}
+
+function normalizeRules(rules: RunRules): RunRules {
+  return {
+    ...rules,
+    mirrorDisabled: rules.mirrorDisabled ?? false,
+    initialDraftQueue: rules.initialDraftQueue !== undefined ? [...rules.initialDraftQueue] : [],
+  };
+}
+
 export class ReplayRecorder {
-  private readonly header: Omit<ReplayHeader, 'alreadyUnlockedBlueprints' | 'alreadyClearedBossIds'> & {
+  private readonly header: Omit<ReplayHeader, 'mirrorRanks' | 'alreadyUnlockedBlueprints' | 'alreadyClearedBossIds'> & {
+    readonly mirrorRanks: Readonly<Record<MirrorNodeId, number>>;
     readonly alreadyUnlockedBlueprints: readonly BlueprintId[];
     readonly alreadyClearedBossIds: readonly BossId[];
   };
@@ -77,6 +115,8 @@ export class ReplayRecorder {
     this.header = {
       ...header,
       runSeed: header.runSeed >>> 0,
+      rules: normalizeRules(header.rules),
+      mirrorRanks: normalizeMirrorRanks(header.mirrorRanks),
       alreadyUnlockedBlueprints: [...(header.alreadyUnlockedBlueprints ?? [])],
       alreadyClearedBossIds: [...(header.alreadyClearedBossIds ?? [])],
     };
@@ -98,9 +138,9 @@ export class ReplayRecorder {
     this.checkpointHashes.push({ tick, hash });
   }
 
-  finalize(finalStateHash: number): ReplayFileV2 {
+  finalize(finalStateHash: number): ReplayFileV3 {
     return {
-      formatVersion: 2,
+      formatVersion: 3,
       simSchemaVersion: this.header.simSchemaVersion,
       contentHash: this.header.contentHash,
       runSeed: this.header.runSeed,
@@ -113,6 +153,7 @@ export class ReplayRecorder {
       rules: this.header.rules,
       initialAutofire: this.header.initialAutofire,
       initialRerolls: this.header.initialRerolls,
+      mirrorRanks: this.header.mirrorRanks,
       alreadyUnlockedBlueprints: this.header.alreadyUnlockedBlueprints,
       alreadyClearedBossIds: this.header.alreadyClearedBossIds,
       loadouts: this.header.loadouts,
@@ -125,10 +166,48 @@ export class ReplayRecorder {
 }
 
 /* ------------------------------------------------------------------ */
-/* JSON codec                                                          */
+/* Validation helpers                                                  */
 /* ------------------------------------------------------------------ */
 
 const SORTIE_KINDS = ['campaign', 'boss_practice', 'drop_in'] as const satisfies readonly SortieKind[];
+const DRAFT_KINDS = ['boon', 'hammer_1', 'hammer_2'] as const satisfies readonly DraftKind[];
+const RETROFIT_ACTIONS = ['pick_0', 'pick_1', 'pick_2', 'reroll'] as const satisfies readonly RetrofitCommandAction[];
+
+function isWeaponLevel(v: unknown): v is WeaponLevel {
+  return v === 1 || v === 2 || v === 3 || v === 4 || v === 5 || v === 6;
+}
+
+function isDraftKind(v: unknown): v is DraftKind {
+  return v === 'boon' || v === 'hammer_1' || v === 'hammer_2';
+}
+
+function isRetrofitAction(v: unknown): v is RetrofitCommandAction {
+  return v === 'pick_0' || v === 'pick_1' || v === 'pick_2' || v === 'reroll';
+}
+
+function isNonNegativeInt(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v % 1 === 0;
+}
+
+function isValidRetrofitCommand(v: unknown): v is RetrofitCommand {
+  if (v === null || typeof v !== 'object') return false;
+  const c = v as Record<string, unknown>;
+  return isNonNegativeInt(c['atTick']) && (c['pilot'] === 0 || c['pilot'] === 1) && isRetrofitAction(c['action']);
+}
+
+function isMirrorRanksRecord(v: unknown): v is Readonly<Record<MirrorNodeId, number>> {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
+  const rec = v as Record<string, unknown>;
+  for (const id of MIRROR_NODE_ORDER) {
+    const val = rec[id];
+    if (val !== undefined && !isNonNegativeInt(val)) return false;
+  }
+  return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* JSON codec                                                          */
+/* ------------------------------------------------------------------ */
 
 function isRunRules(data: unknown): data is RunRules {
   if (data === null || typeof data !== 'object') return false;
@@ -137,13 +216,15 @@ function isRunRules(data: unknown): data is RunRules {
   const practicePhase = r['practicePhase'];
   const maxWeaponLevel = r['maxWeaponLevel'];
   const contractId = r['armedContractId'];
+  const mirrorDisabled = r['mirrorDisabled'];
+  const initialDraftQueue = r['initialDraftQueue'];
   return (
     (kind === 'campaign' || kind === 'boss_practice' || kind === 'drop_in') &&
     typeof r['startSectorIndex'] === 'number' &&
     typeof r['startSegmentIndex'] === 'number' &&
     (practicePhase === 1 || practicePhase === 2 || practicePhase === 3) &&
     typeof r['maxSectorIndex'] === 'number' &&
-    (maxWeaponLevel === 1 || maxWeaponLevel === 2 || maxWeaponLevel === 3 || maxWeaponLevel === 4) &&
+    isWeaponLevel(maxWeaponLevel) &&
     typeof r['rewardRateBps'] === 'number' &&
     typeof r['rewardsEnabled'] === 'boolean' &&
     typeof r['fragmentsEnabled'] === 'boolean' &&
@@ -151,19 +232,23 @@ function isRunRules(data: unknown): data is RunRules {
     typeof r['threatRank'] === 'number' &&
     typeof r['sortieMultCapBps'] === 'number' &&
     typeof r['grazeMomentumMaxBps'] === 'number' &&
-    (contractId === null || typeof contractId === 'string')
+    (contractId === null || typeof contractId === 'string') &&
+    (mirrorDisabled === undefined || typeof mirrorDisabled === 'boolean') &&
+    (initialDraftQueue === undefined || (Array.isArray(initialDraftQueue) && initialDraftQueue.every(isDraftKind)))
   );
 }
 
-function isReplayFileV2(data: unknown): data is ReplayFileV2 {
+function isReplayFileV3(data: unknown): data is ReplayFileV3 {
   if (data === null || typeof data !== 'object') return false;
   const r = data as Record<string, unknown>;
   const unlocked = r['alreadyUnlockedBlueprints'];
   const clearedBosses = r['alreadyClearedBossIds'];
+  const mirrorRanks = r['mirrorRanks'];
   const practicePhase = r['practicePhase'];
   const startWeaponLevel = r['startWeaponLevel'];
+  const commands = r['retrofitCommands'];
   return (
-    r['formatVersion'] === 2 &&
+    r['formatVersion'] === 3 &&
     typeof r['simSchemaVersion'] === 'number' &&
     typeof r['contentHash'] === 'number' &&
     typeof r['runSeed'] === 'number' &&
@@ -172,38 +257,45 @@ function isReplayFileV2(data: unknown): data is ReplayFileV2 {
     typeof r['finalSectorIndex'] === 'number' &&
     typeof r['startSegmentIndex'] === 'number' &&
     (practicePhase === 1 || practicePhase === 2 || practicePhase === 3) &&
-    (startWeaponLevel === 1 || startWeaponLevel === 2 || startWeaponLevel === 3 || startWeaponLevel === 4) &&
+    isWeaponLevel(startWeaponLevel) &&
     isRunRules(r['rules']) &&
     Array.isArray(r['initialAutofire']) &&
     r['initialAutofire'].length === 2 &&
     typeof r['initialRerolls'] === 'number' &&
     r['initialRerolls'] >= 0 &&
+    (mirrorRanks === undefined || isMirrorRanksRecord(mirrorRanks)) &&
     (unlocked === undefined || (Array.isArray(unlocked) && unlocked.every((id) => typeof id === 'string'))) &&
     (clearedBosses === undefined || (Array.isArray(clearedBosses) && clearedBosses.every((id) => typeof id === 'string'))) &&
     Array.isArray(r['loadouts']) &&
     r['loadouts'].length === 2 &&
     Array.isArray(r['inputs']) &&
-    Array.isArray(r['retrofitCommands']) &&
+    Array.isArray(commands) &&
+    commands.every(isValidRetrofitCommand) &&
     Array.isArray(r['checkpointHashes']) &&
     typeof r['finalStateHash'] === 'number'
   );
 }
 
-export function encodeReplayJson(replay: ReplayFileV2): string {
+export function encodeReplayJson(replay: ReplayFileV3): string {
   return JSON.stringify(replay);
 }
 
-export function decodeReplayJson(json: string): ReplayFileV2 {
+export function decodeReplayJson(json: string): ReplayFileV3 {
   const data: unknown = JSON.parse(json);
-  if (data !== null && typeof data === 'object' && (data as Record<string, unknown>)['formatVersion'] === 1) {
-    throw new Error('decodeReplayJson: ReplayFileV1 is unsupported; expected ReplayFileV2 (formatVersion: 2)');
+  if (data !== null && typeof data === 'object') {
+    const version = (data as Record<string, unknown>)['formatVersion'];
+    if (version === 1) {
+      throw new Error('decodeReplayJson: ReplayFileV1 is unsupported; expected ReplayFileV3 (formatVersion: 3)');
+    }
+    if (version === 2) {
+      throw new Error('decodeReplayJson: ReplayFileV2 is unsupported; expected ReplayFileV3 (formatVersion: 3)');
+    }
   }
-  if (!isReplayFileV2(data)) throw new Error('decodeReplayJson: not a ReplayFileV2');
-  const needsUnlocked = data.alreadyUnlockedBlueprints === undefined;
-  const needsCleared = data.alreadyClearedBossIds === undefined;
-  if (!needsUnlocked && !needsCleared) return data;
+  if (!isReplayFileV3(data)) throw new Error('decodeReplayJson: not a ReplayFileV3');
   return {
     ...data,
+    rules: normalizeRules(data.rules),
+    mirrorRanks: normalizeMirrorRanks(data.mirrorRanks),
     alreadyUnlockedBlueprints: data.alreadyUnlockedBlueprints ?? [],
     alreadyClearedBossIds: data.alreadyClearedBossIds ?? [],
   };
@@ -285,11 +377,10 @@ function utf8Decode(bytes: Uint8Array): string {
 }
 
 /* ------------------------------------------------------------------ */
-/* Binary container `FSHK` (v2)                                        */
+/* Binary container `FSHK` (v3)                                        */
 /* ------------------------------------------------------------------ */
 
 const MAGIC = [0x46, 0x53, 0x48, 0x4b] as const;
-const RETROFIT_ACTIONS = ['pick_0', 'pick_1', 'pick_2', 'reroll'] as const satisfies readonly RetrofitCommandAction[];
 
 class ByteWriter {
   private buf = new Uint8Array(256);
@@ -368,7 +459,7 @@ class ByteReader {
   }
 }
 
-export function encodeReplayBinary(replay: ReplayFileV2): Uint8Array {
+export function encodeReplayBinary(replay: ReplayFileV3): Uint8Array {
   const w = new ByteWriter();
   for (const m of MAGIC) w.u8(m);
   w.u16(replay.formatVersion);
@@ -394,7 +485,8 @@ export function encodeReplayBinary(replay: ReplayFileV2): Uint8Array {
   const ruleFlags =
     (replay.rules.rewardsEnabled ? 1 : 0) |
     (replay.rules.fragmentsEnabled ? 2 : 0) |
-    (replay.rules.fullClearEligible ? 4 : 0);
+    (replay.rules.fullClearEligible ? 4 : 0) |
+    (replay.rules.mirrorDisabled ? 8 : 0);
   w.u8(ruleFlags);
   w.u8(replay.rules.threatRank);
   w.u32(replay.rules.sortieMultCapBps);
@@ -405,9 +497,21 @@ export function encodeReplayBinary(replay: ReplayFileV2): Uint8Array {
     w.u8(1);
     w.str(replay.rules.armedContractId);
   }
+  const initialDraftQueue = replay.rules.initialDraftQueue ?? [];
+  w.u16(initialDraftQueue.length);
+  for (const dk of initialDraftQueue) {
+    const dkIdx = DRAFT_KINDS.indexOf(dk);
+    if (dkIdx === -1) throw new Error(`FSHK: unknown draft kind '${dk}'`);
+    w.u8(dkIdx);
+  }
   w.u8(replay.initialAutofire[0] ? 1 : 0);
   w.u8(replay.initialAutofire[1] ? 1 : 0);
   w.u16(replay.initialRerolls);
+  // Mirror ranks (fixed 10-node canonical order)
+  const mirrorRanks = normalizeMirrorRanks(replay.mirrorRanks);
+  for (const id of MIRROR_NODE_ORDER) {
+    w.u8(mirrorRanks[id] ?? 0);
+  }
   const unlocked = replay.alreadyUnlockedBlueprints;
   w.u32(unlocked.length);
   for (const id of unlocked) w.str(id);
@@ -424,10 +528,12 @@ export function encodeReplayBinary(replay: ReplayFileV2): Uint8Array {
   for (let t = 0; t < ticks; t++) w.u16(replay.inputs[2 * t + 1] ?? 0);
   w.u32(replay.retrofitCommands.length);
   for (const cmd of replay.retrofitCommands) {
-    w.u32(cmd.atTick);
-    w.u8(cmd.pilot);
+    if (cmd.pilot !== 0 && cmd.pilot !== 1) throw new Error(`FSHK: invalid command pilot ${String(cmd.pilot)}`);
+    if (!isNonNegativeInt(cmd.atTick)) throw new Error(`FSHK: invalid command tick ${String(cmd.atTick)}`);
     const action = RETROFIT_ACTIONS.indexOf(cmd.action);
     if (action === -1) throw new Error(`FSHK: unknown retrofit action '${cmd.action}'`);
+    w.u32(cmd.atTick);
+    w.u8(cmd.pilot);
     w.u8(action);
   }
   w.u32(replay.checkpointHashes.length);
@@ -439,14 +545,15 @@ export function encodeReplayBinary(replay: ReplayFileV2): Uint8Array {
   return w.toBytes();
 }
 
-export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV2 {
+export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV3 {
   const r = new ByteReader(bytes);
   for (const m of MAGIC) {
     if (r.u8() !== m) throw new Error('FSHK: bad magic');
   }
   const formatVersion = r.u16();
-  if (formatVersion === 1) throw new Error('FSHK: ReplayFileV1 is unsupported (expected format version 2)');
-  if (formatVersion !== 2) throw new Error(`FSHK: unsupported format version ${formatVersion}`);
+  if (formatVersion === 1) throw new Error('FSHK: ReplayFileV1 is unsupported (expected format version 3)');
+  if (formatVersion === 2) throw new Error('FSHK: ReplayFileV2 is unsupported (expected format version 3)');
+  if (formatVersion !== 3) throw new Error(`FSHK: unsupported format version ${formatVersion}`);
   const simSchemaVersion = r.u16();
   if (simSchemaVersion !== SIM_SCHEMA_VERSION) throw new Error(`FSHK: unsupported sim schema ${simSchemaVersion}`);
   const contentHash = r.u32();
@@ -457,8 +564,10 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV2 {
   const startSegmentIndex = r.u16();
   const practicePhase = r.u8() as 1 | 2 | 3;
   if (practicePhase < 1 || practicePhase > 3) throw new Error(`FSHK: practicePhase ${practicePhase} out of range 1..3`);
-  const startWeaponLevel = r.u8() as 1 | 2 | 3 | 4;
-  if (startWeaponLevel < 1 || startWeaponLevel > 4) throw new Error(`FSHK: startWeaponLevel ${startWeaponLevel} out of range 1..4`);
+  const startWeaponLevel = r.u8() as WeaponLevel;
+  if (!isWeaponLevel(startWeaponLevel)) {
+    throw new Error(`FSHK: startWeaponLevel ${startWeaponLevel} out of range 1..6`);
+  }
   // RunRules
   const kind = SORTIE_KINDS[r.u8()];
   if (kind === undefined) throw new Error('FSHK: unknown sortie kind');
@@ -469,9 +578,9 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV2 {
     throw new Error(`FSHK: rules.practicePhase ${rulePracticePhase} out of range 1..3`);
   }
   const ruleMaxSectorIndex = r.u32();
-  const ruleMaxWeaponLevel = r.u8() as 1 | 2 | 3 | 4;
-  if (ruleMaxWeaponLevel < 1 || ruleMaxWeaponLevel > 4) {
-    throw new Error(`FSHK: rules.maxWeaponLevel ${ruleMaxWeaponLevel} out of range 1..4`);
+  const ruleMaxWeaponLevel = r.u8() as WeaponLevel;
+  if (!isWeaponLevel(ruleMaxWeaponLevel)) {
+    throw new Error(`FSHK: rules.maxWeaponLevel ${ruleMaxWeaponLevel} out of range 1..6`);
   }
   const rewardRateBps = r.u32();
   const ruleFlags = r.u8();
@@ -480,6 +589,13 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV2 {
   const grazeMomentumMaxBps = r.u32();
   const hasContract = r.u8() === 1;
   const armedContractId: ContractId | null = hasContract ? r.str() : null;
+  const initialDraftQueueLen = r.u16();
+  const initialDraftQueue: DraftKind[] = [];
+  for (let i = 0; i < initialDraftQueueLen; i++) {
+    const dk = DRAFT_KINDS[r.u8()];
+    if (dk === undefined) throw new Error(`FSHK: unknown draft kind at index ${i}`);
+    initialDraftQueue.push(dk);
+  }
   const rules: RunRules = {
     kind,
     startSectorIndex: ruleStartSectorIndex,
@@ -495,9 +611,15 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV2 {
     sortieMultCapBps,
     grazeMomentumMaxBps,
     armedContractId,
+    mirrorDisabled: (ruleFlags & 8) !== 0,
+    initialDraftQueue,
   };
   const initialAutofire: [boolean, boolean] = [r.u8() === 1, r.u8() === 1];
   const initialRerolls = r.u16();
+  const mirrorRanks = createDefaultMirrorRanks();
+  for (const id of MIRROR_NODE_ORDER) {
+    mirrorRanks[id] = r.u8();
+  }
   const alreadyUnlockedBlueprints: BlueprintId[] = [];
   const unlockedCount = r.u32();
   for (let i = 0; i < unlockedCount; i++) alreadyUnlockedBlueprints.push(r.str() as BlueprintId);
@@ -518,10 +640,11 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV2 {
   const commandCount = r.u32();
   for (let i = 0; i < commandCount; i++) {
     const atTick = r.u32();
-    const pilot = r.u8() as 0 | 1;
+    const pilotRaw = r.u8();
+    if (pilotRaw !== 0 && pilotRaw !== 1) throw new Error(`FSHK: invalid pilot ${pilotRaw} at command ${i}`);
     const action = RETROFIT_ACTIONS[r.u8()];
     if (action === undefined) throw new Error(`FSHK: unknown retrofit action at command ${i}`);
-    retrofitCommands.push({ atTick, pilot, action });
+    retrofitCommands.push({ atTick, pilot: pilotRaw, action });
   }
   const checkpointHashes: ReplayCheckpoint[] = [];
   const checkpointCount = r.u32();
@@ -529,7 +652,7 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV2 {
   const finalStateHash = r.u32();
   if (!r.exhausted) throw new Error('FSHK: trailing bytes');
   return {
-    formatVersion: 2,
+    formatVersion: 3,
     simSchemaVersion,
     contentHash,
     runSeed,
@@ -542,6 +665,7 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV2 {
     rules,
     initialAutofire,
     initialRerolls,
+    mirrorRanks,
     alreadyUnlockedBlueprints,
     alreadyClearedBossIds,
     loadouts,
@@ -565,7 +689,7 @@ export function buildWorldFromLaunchSpec(
   registry: ContentRegistry,
   contentHash: number = registry.contentHash,
 ): WorldState {
-  const startWeaponLevel = clampInt(spec.startWeaponLevel, 1, spec.rules.maxWeaponLevel) as 1 | 2 | 3 | 4;
+  const startWeaponLevel = clampInt(spec.startWeaponLevel, 1, spec.rules.maxWeaponLevel) as WeaponLevel;
   const loadouts: readonly [ResolvedPilotLoadout, ResolvedPilotLoadout | null] =
     spec.mode === 'coop' ? [spec.p1Loadout, spec.p2Loadout] : [spec.p1Loadout, null];
   const world = createWorldState({
@@ -584,14 +708,14 @@ export function buildWorldFromLaunchSpec(
   return world;
 }
 
-/** Converts a `ReplayHeader` / `ReplayFileV2` into the canonical `LaunchRunSpec`. */
+/** Converts a `ReplayHeader` / `ReplayFileV3` into the canonical `LaunchRunSpec`. */
 export function launchSpecFromReplayHeader(header: ReplayHeader): LaunchRunSpec {
-  const rules: RunRules = {
+  const rules: RunRules = normalizeRules({
     ...header.rules,
     startSegmentIndex: header.rules.startSegmentIndex !== 0 ? header.rules.startSegmentIndex : header.startSegmentIndex,
     practicePhase: header.rules.practicePhase !== 1 ? header.rules.practicePhase : header.practicePhase,
-  };
-  const startWeaponLevel = clampInt(header.startWeaponLevel, 1, rules.maxWeaponLevel) as 1 | 2 | 3 | 4;
+  });
+  const startWeaponLevel = clampInt(header.startWeaponLevel, 1, rules.maxWeaponLevel) as WeaponLevel;
   return {
     rules,
     seed: header.runSeed,
@@ -604,12 +728,13 @@ export function launchSpecFromReplayHeader(header: ReplayHeader): LaunchRunSpec 
     ownedBlueprints: [...(header.alreadyUnlockedBlueprints ?? [])],
     alreadyClearedBossIds: [...(header.alreadyClearedBossIds ?? [])],
     initialRerolls: header.initialRerolls,
+    ...(header.mirrorRanks !== undefined ? { mirrorRanks: normalizeMirrorRanks(header.mirrorRanks) } : {}),
   };
 }
 
 /** Builds a `ReplayHeader` directly from a frozen `LaunchRunSpec`. */
 export function replayHeaderFromLaunchSpec(spec: LaunchRunSpec, contentHash: number): ReplayHeader {
-  const startWeaponLevel = clampInt(spec.startWeaponLevel, 1, spec.rules.maxWeaponLevel) as 1 | 2 | 3 | 4;
+  const startWeaponLevel = clampInt(spec.startWeaponLevel, 1, spec.rules.maxWeaponLevel) as WeaponLevel;
   return {
     simSchemaVersion: SIM_SCHEMA_VERSION,
     contentHash,
@@ -619,10 +744,11 @@ export function replayHeaderFromLaunchSpec(spec: LaunchRunSpec, contentHash: num
     finalSectorIndex: spec.rules.maxSectorIndex,
     startSegmentIndex: spec.rules.startSegmentIndex,
     practicePhase: spec.rules.practicePhase,
-    rules: spec.rules,
+    rules: normalizeRules(spec.rules),
     startWeaponLevel,
     initialAutofire: spec.initialAutofire,
     initialRerolls: spec.initialRerolls,
+    mirrorRanks: normalizeMirrorRanks(spec.mirrorRanks),
     alreadyUnlockedBlueprints: [...spec.ownedBlueprints],
     alreadyClearedBossIds: [...(spec.alreadyClearedBossIds ?? [])],
     loadouts: [spec.p1Loadout, spec.mode === 'coop' ? spec.p2Loadout : null],
@@ -648,7 +774,7 @@ export interface ReplayStepFn {
 }
 
 export interface ReplayWorldFn {
-  (replay: ReplayFileV2): WorldState;
+  (replay: ReplayFileV3): WorldState;
 }
 
 export interface ReplayRetrofitFn {
@@ -656,13 +782,15 @@ export interface ReplayRetrofitFn {
 }
 
 /**
- * Re-simulates from tick 0. Retrofit commands are applied before the tick they are
- * stamped with; checkpoint hashes are compared before stepping that tick; the final
- * hash is compared after the last tick. If `applyRetrofitFn` returns `false`, verification
- * fails immediately at that recorded tick.
+ * Re-simulates from tick 0.
+ *  - Validates command pilot, action, monotonic non-negative ticks, and zero trailing
+ *    unapplied commands (`cmd.atTick <= ticks`).
+ *  - Applies ALL commands stamped with `atTick === tick` in recorded order (including
+ *    chained tick-0 commands) BEFORE checking checkpoint hashes at that tick.
+ *  - Compares `finalStateHash` after the last tick (and any end-of-replay commands).
  */
 export function verifyReplay(
-  replay: ReplayFileV2,
+  replay: ReplayFileV3,
   stepFn: ReplayStepFn,
   createWorldFn: ReplayWorldFn,
   applyRetrofitFn?: ReplayRetrofitFn,
@@ -674,14 +802,36 @@ export function verifyReplay(
   if (replay.simSchemaVersion !== SIM_SCHEMA_VERSION) {
     return fail(0, replay.finalStateHash, 0);
   }
-  const world = createWorldFn(replay);
   const ticks = divTrunc(replay.inputs.length, 2);
   const commands = replay.retrofitCommands;
+  // Pre-validate command stream ordering, pilot, action, and bounds.
+  let prevCmdTick = 0;
+  for (let i = 0; i < commands.length; i++) {
+    const cmd = commands[i] as RetrofitCommand;
+    if (!isNonNegativeInt(cmd.atTick)) {
+      return fail(0, replay.finalStateHash, 0, `invalid command tick at index ${i}`);
+    }
+    if (cmd.pilot !== 0 && cmd.pilot !== 1) {
+      return fail(cmd.atTick, replay.finalStateHash, 0, `invalid command pilot '${String(cmd.pilot)}' at tick ${cmd.atTick}`);
+    }
+    if (!isRetrofitAction(cmd.action)) {
+      return fail(cmd.atTick, replay.finalStateHash, 0, `invalid command action '${String(cmd.action)}' at tick ${cmd.atTick}`);
+    }
+    if (cmd.atTick < prevCmdTick) {
+      return fail(cmd.atTick, replay.finalStateHash, 0, `out-of-order command at tick ${cmd.atTick} after tick ${prevCmdTick}`);
+    }
+    if (cmd.atTick > ticks) {
+      return fail(cmd.atTick, replay.finalStateHash, 0, `trailing unapplied command at tick ${cmd.atTick} beyond replay length ${ticks}`);
+    }
+    prevCmdTick = cmd.atTick;
+  }
+
+  const world = createWorldFn(replay);
   const checkpoints = replay.checkpointHashes;
   let nextCommand = 0;
   let nextCheckpoint = 0;
   for (let tick = 0; ; tick++) {
-    while (nextCommand < commands.length && (commands[nextCommand] as RetrofitCommand).atTick <= tick) {
+    while (nextCommand < commands.length && (commands[nextCommand] as RetrofitCommand).atTick === tick) {
       const cmd = commands[nextCommand++] as RetrofitCommand;
       if (applyRetrofitFn === undefined) {
         return fail(cmd.atTick, 0, 0, `retrofit command '${cmd.action}' (pilot ${cmd.pilot}) at tick ${cmd.atTick} rejected: no handler`);
@@ -703,6 +853,15 @@ export function verifyReplay(
     }
     if (tick >= ticks) break;
     stepFn(world, replay.inputs[2 * tick] ?? 0, replay.inputs[2 * tick + 1] ?? 0);
+  }
+  if (nextCommand < commands.length) {
+    const leftover = commands[nextCommand] as RetrofitCommand;
+    return fail(
+      leftover.atTick,
+      replay.finalStateHash,
+      computeStateHash(world),
+      `trailing unapplied command at tick ${leftover.atTick}`,
+    );
   }
   const actual = computeStateHash(world);
   if (actual !== replay.finalStateHash) return fail(ticks, replay.finalStateHash, actual);

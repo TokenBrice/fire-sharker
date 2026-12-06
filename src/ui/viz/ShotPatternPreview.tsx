@@ -57,6 +57,8 @@ const HUE: Readonly<Record<WeaponId, string>> = {
   wpn_spread: '#3fd6f0',
   wpn_flame: '#f5b324',
   wpn_beam: '#2ee58d',
+  wpn_seeker: '#b8f03f',
+  wpn_rail: '#3c8cf0',
 };
 
 const canAnimateCanvas = (): boolean => typeof navigator === 'undefined' || !/jsdom/i.test(navigator.userAgent);

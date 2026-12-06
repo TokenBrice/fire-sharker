@@ -817,10 +817,13 @@ export function applyDebriefPayout(
     const gain = rewards.blueprintFragmentProgress[id] ?? 0;
     if (gain > 0) progress[id] = (progress[id] ?? 0) + gain;
   }
+  const emptyMastery: WeaponMasteryEntry = { xp: 0, unlockedNodeIds: [] };
   const mastery: Record<WeaponId, WeaponMasteryEntry> = {
     wpn_spread: { ...save.weaponMastery.wpn_spread },
     wpn_flame: { ...save.weaponMastery.wpn_flame },
     wpn_beam: { ...save.weaponMastery.wpn_beam },
+    wpn_seeker: { ...(save.weaponMastery.wpn_seeker ?? emptyMastery) },
+    wpn_rail: { ...(save.weaponMastery.wpn_rail ?? emptyMastery) },
   };
   if (rewards.weaponMasteryXp !== undefined) {
     for (const id of Object.keys(rewards.weaponMasteryXp) as WeaponId[]) {

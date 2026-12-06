@@ -43,6 +43,7 @@ import {
   type SectorId,
   type UiCueType,
   type WeaponId,
+  type WeaponLevel,
 } from '@content/types';
 import {
   applyMilestoneUnlocks,
@@ -90,7 +91,7 @@ import {
   unlockMasteryNode as applyUnlockMasteryNode,
 } from '@sim/systems/progression';
 import { settleBossOutcome, spawnBoss } from '@sim/systems/boss';
-import type { ReplayFileV2, ReplayHeader } from '@sim/replay';
+import type { ReplayFileV3, ReplayHeader } from '@sim/replay';
 import {
   ReplayRecorder,
   buildWorldFromLaunchSpec,
@@ -126,7 +127,7 @@ export interface DirectCombatOptions {
   readonly weapon?: WeaponId;
   readonly secondaryWeaponId?: WeaponId | null;
   readonly evolution?: EvolutionId | null;
-  readonly startWeaponLevel?: 1 | 2 | 3 | 4;
+  readonly startWeaponLevel?: WeaponLevel;
   readonly seed?: number;
   readonly sectorId?: SectorId;
   readonly liveryIds?: readonly [LiveryId, LiveryId];
@@ -406,7 +407,7 @@ interface SortieLaunch {
   readonly mode: RunMode;
   readonly p1: PilotLoadout;
   readonly p2: PilotLoadout;
-  readonly startWeaponLevel?: 1 | 2 | 3 | 4;
+  readonly startWeaponLevel?: WeaponLevel;
   readonly seed: number;
   readonly sectorId?: SectorId;
   readonly maxSectorIndex: number;
@@ -486,7 +487,7 @@ export class GameController implements GameActions {
 
   private world: WorldState | null = null;
   private recorder: ReplayRecorder | null = null;
-  private lastReplay: ReplayFileV2 | null = null;
+  private lastReplay: ReplayFileV3 | null = null;
   private replayTruncated = false;
   private inputLog: number[] = [];
   private retrofitCommands: RetrofitCommand[] = [];
@@ -514,7 +515,7 @@ export class GameController implements GameActions {
   private audioUnlocked = false;
   private latencyProbeEnabled = false;
   private latencyMarkerEnabled = false;
-  private urlStartWeaponLevel: 1 | 2 | 3 | 4 = 1;
+  private urlStartWeaponLevel: WeaponLevel = 1;
   private lastSeenInputMs = 0;
   private pendingInputEventMs = -1;
   private lastInputToStepMs = 0;
@@ -543,7 +544,7 @@ export class GameController implements GameActions {
   private lastBossActive = false;
   private lastRetrofitActive = false;
   private maxMedalChainBps = 0;
-  private peakWeaponLevel: 1 | 2 | 3 | 4 = 1;
+  private peakWeaponLevel: WeaponLevel = 1;
 
   private initGeneration = 0;
   private initialized = false;
@@ -829,7 +830,7 @@ export class GameController implements GameActions {
     this.latencyMarkerEnabled = params.get('latencyMarker') === '1';
     const unlockSecondaryParam = params.get('unlockSecondary') === '1';
     const weaponLevel = Number(params.get('weaponLevel'));
-    this.urlStartWeaponLevel = weaponLevel >= 1 && weaponLevel <= 4 ? (weaponLevel as 1 | 2 | 3 | 4) : 1;
+    this.urlStartWeaponLevel = weaponLevel >= 1 && weaponLevel <= 6 ? (weaponLevel as WeaponLevel) : 1;
 
     const storage = await createStorageAdapter({
       onBlocked: () => {
@@ -1322,13 +1323,13 @@ export class GameController implements GameActions {
       CONTENT_REGISTRY.sectorOrder[rules.startSectorIndex] ??
       CONTENT_REGISTRY.sectorOrder[0] ??
       'sec_1_emerald_foothills';
-    const rawWeaponLevel: 1 | 2 | 3 | 4 =
+    const rawWeaponLevel: WeaponLevel =
       selection.kind === 'boss_practice'
         ? (selection.weaponLevel >= 4 ? 4 : 3)
         : selection.kind === 'drop_in'
           ? 3
           : (launch.startWeaponLevel ?? this.urlStartWeaponLevel);
-    const startWeaponLevel = Math.max(1, Math.min(rawWeaponLevel, rules.maxWeaponLevel)) as 1 | 2 | 3 | 4;
+    const startWeaponLevel = Math.max(1, Math.min(rawWeaponLevel, rules.maxWeaponLevel)) as WeaponLevel;
     const forceSec = launch.forceSecondaryUnlocked === true;
     const p1 = this.resolveLaunchLoadout(launch.p1, launch.evolution, forceSec);
     const p2 = this.resolveLaunchLoadout(launch.p2, launch.evolution, forceSec);
@@ -1510,7 +1511,7 @@ export class GameController implements GameActions {
         if (!retrofitsTaken.includes(rf)) retrofitsTaken.push(rf);
       }
     }
-    const peakWeaponLevel = Math.max(this.peakWeaponLevel, this.computePeakWeaponLevel(world)) as 1 | 2 | 3 | 4;
+    const peakWeaponLevel = Math.max(this.peakWeaponLevel, this.computePeakWeaponLevel(world)) as WeaponLevel;
     const maxMedalChainBps = Math.max(this.maxMedalChainBps, world.economy.medalChainBps);
     const debrief: DebriefSummarySnapshot = {
       outcome,
@@ -1736,7 +1737,7 @@ export class GameController implements GameActions {
   startSortie(opts?: {
     readonly mode?: RunMode;
     readonly p1PrimaryWeapon?: WeaponId;
-    readonly startWeaponLevel?: 1 | 2 | 3 | 4;
+    readonly startWeaponLevel?: WeaponLevel;
     readonly sortie?: SortieSelection;
   }): void {
     if (this.pendingHangarWrites === 0) {
@@ -1758,7 +1759,7 @@ export class GameController implements GameActions {
   private executeStartSortie(opts?: {
     readonly mode?: RunMode;
     readonly p1PrimaryWeapon?: WeaponId;
-    readonly startWeaponLevel?: 1 | 2 | 3 | 4;
+    readonly startWeaponLevel?: WeaponLevel;
     readonly sortie?: SortieSelection;
   }): void {
     const mode = opts?.mode ?? (this.save.coopModeEnabled ? 'coop' : 'solo');
@@ -2185,8 +2186,8 @@ export class GameController implements GameActions {
     );
   }
 
-  private computePeakWeaponLevel(world: WorldState): 1 | 2 | 3 | 4 {
-    let peak: 1 | 2 | 3 | 4 = 1;
+  private computePeakWeaponLevel(world: WorldState): WeaponLevel {
+    let peak: WeaponLevel = 1;
     for (const p of world.players) {
       if (p.active && p.weaponLevel > peak) peak = p.weaponLevel;
     }
@@ -2642,7 +2643,7 @@ export class GameController implements GameActions {
   /* HUD snapshot                                                        */
   /* ------------------------------------------------------------------ */
 
-  private pilotHud(p: WorldState['players'][number], maxWeaponLevel: 1 | 2 | 3 | 4): PilotHudSnapshot {
+  private pilotHud(p: WorldState['players'][number], maxWeaponLevel: WeaponLevel): PilotHudSnapshot {
     const loadout = p.loadout;
     const activePrimary = p.activeWeaponSlot === 0;
     const activeWeaponId = activePrimary ? loadout.primaryWeaponId : (loadout.secondaryWeaponId ?? loadout.primaryWeaponId);

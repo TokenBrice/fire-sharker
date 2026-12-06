@@ -36,6 +36,7 @@ import {
   MAX_EXTENDS_PER_SORTIE,
   PLAYFIELD_W_FX,
   SCROLL_BASE_FX,
+  SECTOR_CLEAR_GRACE_TICKS,
   SIM_SCHEMA_VERSION,
 } from '@sim/constants';
 import { fxFromInt, scaleBps } from '@sim/math/fixed';
@@ -781,7 +782,7 @@ describe('WT4A 2P Co-op 1.8x S6 Airborne Otakebi & D2 S6 Timeout Contract', () =
     world.players[0].iFrames = 200;
 
     // Trigger timeout, then drain sectorClearGraceTicks.
-    for (let t = 0; t < 150 && world.phase === 'Playing'; t++) {
+    for (let t = 0; t < SECTOR_CLEAR_GRACE_TICKS + 30 && world.phase === 'Playing'; t++) {
       world.players[0].iFrames = 10;
       stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
     }
@@ -1313,6 +1314,6 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
         expect(bIdx).toBeGreaterThanOrEqual(0);
       }
     }
-    expect(SIM_SCHEMA_VERSION).toBe(3);
+    expect(SIM_SCHEMA_VERSION).toBe(4);
   });
 });

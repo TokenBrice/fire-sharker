@@ -7,9 +7,13 @@
 import type { BankedRunRewards, RunMode } from '@content/saveTypes';
 import {
   DEFAULT_RUN_RULES,
-  type BossId,
+  type ActiveBoonEntry,
+  type ActiveHammerEntry,
   type BlueprintId,
+  type BossId,
   type ContractId,
+  type DraftKind,
+  type DraftOption,
   type ResolvedModuleSlot,
   type ResolvedPilotLoadout,
   type RetrofitId,
@@ -17,6 +21,7 @@ import {
   type SectorId,
   type SegmentDef,
   type WeaponId,
+  type WeaponLevel,
 } from '@content/types';
 import { BASE_STARTING_LIVES, PLAYFIELD_W_FX, PLAYER_MAX_Y_FX, SCROLL_BASE_FX, SIM_SCHEMA_VERSION, TICK_NEVER } from '@sim/constants';
 import { clampInt, divFloor, divTrunc, fxFromInt, maxInt } from '@sim/math/fixed';
@@ -73,7 +78,7 @@ export interface RescueBeaconState {
   y: number;
   remainingTicks: number;
   touchedByPartner: boolean;
-  preDeathLevel: 1 | 2 | 3 | 4;
+  preDeathLevel: WeaponLevel;
   preDeathPProgress: number;
   interveningPIcons: number;
   /** Subset of `interveningPIcons` whose physical pickup already paid Squadron surplus. */
@@ -108,7 +113,7 @@ export interface PlayerState {
   lastShatterTick: number;
   shatterWindowTicks: [number, number];
   activeWeaponSlot: 0 | 1;
-  weaponLevel: 1 | 2 | 3 | 4;
+  weaponLevel: WeaponLevel;
   pProgress: number;
   swapRampTicksRemaining: number;
   swapRetrofitCooldownTicks: number;
@@ -124,6 +129,20 @@ export interface PlayerState {
   powerRetentionUsedThisAct: boolean;
   retrofitRerollsRemaining: number;
   retrofits: RetrofitId[];
+  /** v0.4 S5 Cryo-zone chill debuff ticks (70% speed, +20% fractional cooldown). */
+  chillTicks: number;
+  /** v0.4 Fractional cooldown accumulator in bps for exact +20% chill slow across all 5 weapons. */
+  chillCdAccumBps: number;
+  /** v0.4 Cobalt Hyper-Rail shot cadence counter (every 4th shot / 3rd with Twin-Bore). */
+  railShotCounter: number;
+  /** v0.4 Lv-6 surplus P counter (every 3 -> Pom Overcharge +1 rank on an owned Boon). */
+  surplusPCount: number;
+  /** v0.4 Owned Sponsor Boons & Duo Synergies (up to MAX_BOONS_PER_PILOT = 24). */
+  boons: ActiveBoonEntry[];
+  /** v0.4 Owned Weapon Hammers keyed by weaponId (secondary-safe). */
+  hammers: ActiveHammerEntry[];
+  /** v0.4 Volt x Aegis Duo: credits +25% Capacitor when the 180t shatter lockout expires. */
+  pendingTempestRefill: boolean;
   beamGrazeCooldowns: BeamGrazeCooldown[];
   beacon: RescueBeaconState;
   stats: PlayerStats;
@@ -164,6 +183,20 @@ export interface BossRuntimeState {
   motionState: BossMotionState;
   attackTimers: number[];
   spawnCursor: number;
+  /** v0.4 S4 Ornstein & Smough surviving-core enrage variant (0 = none). */
+  enrageVariant: number;
+  /** v0.4 S5 Cryo-Carrier active horizontal wind force in Fx/tick (clamped to +/-MAX_WIND_FORCE_FX). */
+  windForceFx: number;
+  /** v0.4 S5 Wind warning telegraph ticks remaining. */
+  windTelegraphTicks: number;
+  /** v0.4 S5 Wind gust active ticks remaining. */
+  windActiveTicks: number;
+  /** v0.4 Per-summon-entry cooldown timers (e.g. S2 Dreadnought deck catapults). */
+  summonTimers: number[];
+  /** v0.4 Cumulative Salvage paid by boss adds in the current fight (capped per phase/boss). */
+  summonSalvagePaid: number;
+  /** v0.4 S3 Rail-Fortress alternating turret blast-shutter cycle tick counter. */
+  shutterCycleTick: number;
 }
 
 export interface TimelineState {
@@ -242,6 +275,12 @@ export interface RetrofitOfferState {
   confirmed: [boolean, boolean];
   rerollCounts: [number, number];
   chosen: [RetrofitId | null, RetrofitId | null];
+  /** v0.4 Active Hades draft kind ('boon' | 'hammer_1' | 'hammer_2'). */
+  draftKind: DraftKind;
+  /** v0.4 Ordered queue of pending v0.4 drafts (e.g. missed mid-sector zeppelin + post-boss Hammer). */
+  pendingQueue: DraftKind[];
+  /** v0.4 Offered Boon/Hammer cards per pilot (3 cards per unconfirmed pilot). */
+  draftOptions: [DraftOption[], DraftOption[]];
 }
 
 export interface WorldState {
@@ -275,7 +314,7 @@ export interface WorldConfig {
   readonly sectorId: SectorId;
   readonly sectorIndex: number;
   readonly loadouts: readonly [ResolvedPilotLoadout, ResolvedPilotLoadout | null];
-  readonly startWeaponLevel: 1 | 2 | 3 | 4;
+  readonly startWeaponLevel: WeaponLevel;
   readonly initialAutofire: readonly [boolean, boolean];
   readonly initialRerolls: number | readonly [number, number];
   readonly rules?: Partial<RunRules>;
@@ -344,6 +383,8 @@ const RUN_RULES_SCHEMA: SchemaNode = schemaObj<RunRules>({
   sortieMultCapBps: NUM,
   grazeMomentumMaxBps: NUM,
   armedContractId: STR,
+  mirrorDisabled: BOOL,
+  initialDraftQueue: arr(STR),
 }, false, true);
 const MODULE_SLOT_FIELDS = { moduleId: STR, tier: STR } satisfies Record<keyof ResolvedModuleSlot, SchemaNode>;
 const MODULE_SLOT_NULLABLE: SchemaNode = { k: 'obj', f: MODULE_SLOT_FIELDS, n: true, c: true };
@@ -443,6 +484,13 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
   powerRetentionUsedThisAct: BOOL,
   retrofitRerollsRemaining: NUM,
   retrofits: arr(STR),
+  chillTicks: NUM,
+  chillCdAccumBps: NUM,
+  railShotCounter: NUM,
+  surplusPCount: NUM,
+  boons: arr(schemaObj<ActiveBoonEntry>({ boonId: STR, rarity: STR, rank: NUM })),
+  hammers: arr(schemaObj<ActiveHammerEntry>({ weaponId: STR, hammerId: STR })),
+  pendingTempestRefill: BOOL,
   beamGrazeCooldowns: arr(schemaObj<BeamGrazeCooldown>({ beamId: NUM, expiresTick: NUM })),
   beacon: schemaObj<RescueBeaconState>({
     active: BOOL,
@@ -498,6 +546,13 @@ const BOSS: SchemaNode = schemaObj<BossRuntimeState>({
   motionState: BOSS_MOTION_STATE,
   attackTimers: arr(NUM),
   spawnCursor: NUM,
+  enrageVariant: NUM,
+  windForceFx: NUM,
+  windTelegraphTicks: NUM,
+  windActiveTicks: NUM,
+  summonTimers: arr(NUM),
+  summonSalvagePaid: NUM,
+  shutterCycleTick: NUM,
 });
 const TIMELINE: SchemaNode = schemaObj<TimelineState>({
   sectorId: STR,
@@ -536,6 +591,14 @@ const ECONOMY: SchemaNode = schemaObj<EconomyState>({
   completedContractIds: arr(STR),
   weaponMasteryXp: { k: 'rec', e: NUM },
 });
+const DRAFT_OPTION_SCHEMA: SchemaNode = schemaObj<DraftOption>({
+  kind: STR,
+  id: STR,
+  rarity: STR,
+  sponsorId: STR,
+  weaponId: STR,
+  nextRank: NUM,
+});
 const RETROFIT_OFFER: SchemaNode = schemaObj<RetrofitOfferState>({
   active: BOOL,
   pickIndex: NUM,
@@ -546,6 +609,9 @@ const RETROFIT_OFFER: SchemaNode = schemaObj<RetrofitOfferState>({
   confirmed: { k: 'tuple', e: [BOOL, BOOL] },
   rerollCounts: { k: 'tuple', e: [NUM, NUM] },
   chosen: { k: 'tuple', e: [STR, STR] },
+  draftKind: STR,
+  pendingQueue: arr(STR),
+  draftOptions: { k: 'tuple', e: [arr(DRAFT_OPTION_SCHEMA), arr(DRAFT_OPTION_SCHEMA)] },
 });
 const POOLS: SchemaNode = schemaObj<SimPools>({
   enemyBullets: { k: 'pool', f: rowFields(ENEMY_BULLET_DEFAULTS) },
@@ -869,7 +935,7 @@ function createPlayer(
   loadout: ResolvedPilotLoadout,
   x: number,
   y: number,
-  weaponLevel: 1 | 2 | 3 | 4,
+  weaponLevel: WeaponLevel,
   autofire: boolean,
   rerolls: number,
 ): PlayerState {
@@ -912,6 +978,13 @@ function createPlayer(
     powerRetentionUsedThisAct: false,
     retrofitRerollsRemaining: rerolls,
     retrofits: [],
+    chillTicks: 0,
+    chillCdAccumBps: 0,
+    railShotCounter: 0,
+    surplusPCount: 0,
+    boons: [],
+    hammers: [],
+    pendingTempestRefill: false,
     beamGrazeCooldowns: [],
     beacon: {
       active: false,
@@ -938,8 +1011,10 @@ export function createWorldState(config: WorldConfig): WorldState {
     ...DEFAULT_RUN_RULES,
     startSectorIndex: config.sectorIndex,
     ...config.rules,
+    mirrorDisabled: config.rules?.mirrorDisabled ?? DEFAULT_RUN_RULES.mirrorDisabled ?? false,
+    initialDraftQueue: config.rules?.initialDraftQueue ? [...config.rules.initialDraftQueue] : [],
   };
-  const startWeaponLevel = clampInt(config.startWeaponLevel, 1, rules.maxWeaponLevel) as 1 | 2 | 3 | 4;
+  const startWeaponLevel = clampInt(config.startWeaponLevel, 1, rules.maxWeaponLevel) as WeaponLevel;
   const p1Rerolls = typeof config.initialRerolls === 'number' ? config.initialRerolls : config.initialRerolls[0];
   const p2Rerolls = typeof config.initialRerolls === 'number' ? config.initialRerolls : config.initialRerolls[1];
   const sharedRerolls = typeof config.initialRerolls === 'number' ? config.initialRerolls : maxInt(p1Rerolls, p2Rerolls);
@@ -990,6 +1065,13 @@ export function createWorldState(config: WorldConfig): WorldState {
       motionState: { waypointIndex: 0, dwellTicks: 0, phaseAng: 0 },
       attackTimers: [],
       spawnCursor: 0,
+      enrageVariant: 0,
+      windForceFx: 0,
+      windTelegraphTicks: 0,
+      windActiveTicks: 0,
+      summonTimers: [],
+      summonSalvagePaid: 0,
+      shutterCycleTick: 0,
     },
     timeline: {
       sectorId: config.sectorId,
@@ -1049,6 +1131,9 @@ export function createWorldState(config: WorldConfig): WorldState {
       confirmed: [false, false],
       rerollCounts: [0, 0],
       chosen: [null, null],
+      draftKind: 'boon',
+      pendingQueue: [],
+      draftOptions: [[], []],
     },
     pools: createPools(),
     events: createEventRing(),

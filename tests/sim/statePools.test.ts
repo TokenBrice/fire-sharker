@@ -2,6 +2,7 @@
  * Step A2c: sim state pools, zero-alloc event ring, schema-driven WorldState and replay codec.
  */
 import { describe, expect, it } from 'vitest';
+import { createDefaultMirrorRanks } from '@content/mirror';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { RetrofitCommand } from '@content/saveTypes';
 import { DEFAULT_RUN_RULES, type AirframeId, type BlueprintId, type BossId, type ResolvedPilotLoadout, type RunRules } from '@content/types';
@@ -25,7 +26,7 @@ import {
   encodeReplayBinary,
   encodeReplayJson,
   verifyReplay,
-  type ReplayFileV2,
+  type ReplayFileV3,
   type ReplayStepFn,
 } from '@sim/replay';
 import {
@@ -273,6 +274,13 @@ function populate(world: WorldState): void {
   world.players[0].x += 100;
   world.players[0].stats.grazes = 5;
   world.players[0].retrofits.push('rf_armor_breaker');
+  world.players[0].chillTicks = 30;
+  world.players[0].chillCdAccumBps = 2_000;
+  world.players[0].railShotCounter = 3;
+  world.players[0].surplusPCount = 2;
+  world.players[0].boons.push({ boonId: 'boon_inferno_cinder_shots', rarity: 'rare', rank: 2 });
+  world.players[0].hammers.push({ weaponId: 'wpn_spread', hammerId: 'ham1_spread_flak' });
+  world.players[0].pendingTempestRefill = true;
   world.players[0].shatterWindowTicks = [10, 20];
   world.players[0].beamGrazeCooldowns.push({ beamId: 3, expiresTick: 40 });
   world.players[0].beacon.active = true;
@@ -287,9 +295,31 @@ function populate(world: WorldState): void {
     confirmed: [true, false],
     rerollCounts: [1, 0],
     chosen: ['rf_armor_breaker', null],
+    draftKind: 'hammer_1',
+    pendingQueue: ['boon'],
+    draftOptions: [
+      [
+        {
+          kind: 'hammer_1',
+          id: 'ham1_spread_flak',
+          rarity: 'common',
+          sponsorId: null,
+          weaponId: 'wpn_spread',
+          nextRank: 1,
+        },
+      ],
+      [],
+    ],
   };
   world.boss.bossId = 'boss_s1_colossus';
   world.boss.attackTimers.push(5);
+  world.boss.enrageVariant = 1;
+  world.boss.windForceFx = -64;
+  world.boss.windTelegraphTicks = 12;
+  world.boss.windActiveTicks = 90;
+  world.boss.summonTimers.push(180);
+  world.boss.summonSalvagePaid = 45;
+  world.boss.shutterCycleTick = 60;
   nextU32(world.simRng);
   nextU32(world.lootRng);
 }
@@ -415,7 +445,7 @@ const INPUTS: readonly (readonly [number, number])[] = [
 
 const RETROFIT_CMD: RetrofitCommand = { atTick: 2, pilot: 1, action: 'reroll' };
 
-function createWorldFromReplay(replay: ReplayFileV2): WorldState {
+function createWorldFromReplay(replay: ReplayFileV3): WorldState {
   return createWorldState({
     contentHash: replay.contentHash,
     runSeed: replay.runSeed,
@@ -470,9 +500,9 @@ function applyRetrofit(world: WorldState, cmd: RetrofitCommand): void {
   else pl.retrofits.push('rf_medal_magnet');
 }
 
-function buildReplay(): ReplayFileV2 {
+function buildReplay(): ReplayFileV3 {
   const recorder = new ReplayRecorder(HEADER);
-  const world = createWorldFromReplay({ ...HEADER, formatVersion: 2, alreadyUnlockedBlueprints: [], inputs: [], retrofitCommands: [], checkpointHashes: [], finalStateHash: 0 });
+  const world = createWorldFromReplay({ ...HEADER, formatVersion: 3, mirrorRanks: createDefaultMirrorRanks(), alreadyUnlockedBlueprints: [], inputs: [], retrofitCommands: [], checkpointHashes: [], finalStateHash: 0 });
   recorder.recordCheckpoint(0, computeStateHash(world));
   for (let t = 0; t < INPUTS.length; t++) {
     if (t === 2) {
@@ -492,7 +522,7 @@ function buildReplay(): ReplayFileV2 {
 describe('replay codec', () => {
   it('records ticks, retrofit commands and checkpoints', () => {
     const replay = buildReplay();
-    expect(replay.formatVersion).toBe(2);
+    expect(replay.formatVersion).toBe(3);
     expect(replay.inputs).toHaveLength(2 * INPUTS.length);
     expect(replay.inputs.slice(0, 2)).toEqual([INPUTS[0]![0], INPUTS[0]![1]]);
     expect(replay.retrofitCommands).toEqual([RETROFIT_CMD]);
@@ -501,27 +531,32 @@ describe('replay codec', () => {
     expect(new ReplayRecorder({ ...HEADER, runSeed: -1 }).finalize(0).runSeed).toBe(0xffff_ffff);
   });
 
-  it('round-trips JSON and explicitly rejects ReplayFileV1', () => {
+  it('round-trips JSON and explicitly rejects ReplayFileV1 and ReplayFileV2', () => {
     const replay = buildReplay();
     const json = encodeReplayJson(replay);
-    expect(json).toContain('"formatVersion":2');
+    expect(json).toContain('"formatVersion":3');
     expect(decodeReplayJson(json)).toEqual(replay);
     expect(() => decodeReplayJson('{"formatVersion":1}')).toThrow(/ReplayFileV1/);
-    expect(() => decodeReplayJson('{"formatVersion":3}')).toThrow(/ReplayFileV2/);
+    expect(() => decodeReplayJson('{"formatVersion":2}')).toThrow(/ReplayFileV2/);
+    expect(() => decodeReplayJson('{"formatVersion":4}')).toThrow(/ReplayFileV3/);
   });
 
-  it('round-trips the hand-rolled FSHK binary container and rejects V1', () => {
+  it('round-trips the hand-rolled FSHK binary container and rejects V1 and V2', () => {
     const replay = buildReplay();
     const bytes = encodeReplayBinary(replay);
     expect(Array.from(bytes.subarray(0, 4))).toEqual([0x46, 0x53, 0x48, 0x4b]);
     expect(decodeReplayBinary(bytes)).toEqual(replay);
     expect(decodeReplayBinary(bytes)!.loadouts[1]).toEqual(LOADOUT);
 
-    // Explicit V1 rejection in FSHK binary container.
+    // Explicit V1 and V2 rejection in FSHK binary container.
     const v1Bytes = bytes.slice();
     v1Bytes[4] = 1;
     v1Bytes[5] = 0;
     expect(() => decodeReplayBinary(v1Bytes)).toThrow(/ReplayFileV1/);
+    const v2Bytes = bytes.slice();
+    v2Bytes[4] = 2;
+    v2Bytes[5] = 0;
+    expect(() => decodeReplayBinary(v2Bytes)).toThrow(/ReplayFileV2/);
 
     const unicode: ResolvedPilotLoadout = { ...LOADOUT, airframeId: 'châssis_✈_balanced' as AirframeId };
     const solo = new ReplayRecorder({ ...HEADER, mode: 'solo', loadouts: [unicode, null] }).finalize(0);
@@ -574,7 +609,7 @@ describe('replay codec', () => {
       fullClearEligible: false,
       armedContractId: 'contract_ghost_flight',
     };
-    const createDropInWorld = (file: ReplayFileV2): WorldState => {
+    const createDropInWorld = (file: ReplayFileV3): WorldState => {
       const w = createWorldFromReplay(file);
       w.retrofitOffer.pendingDrafts = 4;
       w.retrofitOffer.draftTotal = 4;
@@ -593,7 +628,8 @@ describe('replay codec', () => {
     };
     const untouchedWorld = createDropInWorld({
       ...dropInHeader,
-      formatVersion: 2,
+      formatVersion: 3,
+      mirrorRanks: createDefaultMirrorRanks(),
       alreadyUnlockedBlueprints: [],
       inputs: [],
       retrofitCommands: [],
@@ -605,7 +641,8 @@ describe('replay codec', () => {
 
     const liveWorld = createDropInWorld({
       ...dropInHeader,
-      formatVersion: 2,
+      formatVersion: 3,
+      mirrorRanks: createDefaultMirrorRanks(),
       alreadyUnlockedBlueprints: [],
       inputs: [],
       retrofitCommands: [],
@@ -655,7 +692,7 @@ describe('replay codec', () => {
       });
 
       // Rejected command (extra reroll after shared reroll token is spent) MUST fail immediately!
-      const badReroll: ReplayFileV2 = {
+      const badReroll: ReplayFileV3 = {
         ...decoded,
         retrofitCommands: [
           ...tickZeroDrafts.slice(0, 5),
@@ -670,7 +707,7 @@ describe('replay codec', () => {
       expect(rejectedReroll.reason).toContain('0');
 
       // Rejected command when no offer is active (tick 1) MUST also fail immediately!
-      const badTick1: ReplayFileV2 = {
+      const badTick1: ReplayFileV3 = {
         ...decoded,
         retrofitCommands: [...tickZeroDrafts, { atTick: 1, pilot: 0, action: 'pick_0' }],
       };
@@ -692,7 +729,7 @@ describe('replay codec', () => {
       else world.economy.bankedRewards.newBlueprints.push(unlocked[0]!);
     };
     const recorder = new ReplayRecorder({ ...HEADER, alreadyUnlockedBlueprints: unlocked });
-    const world = createWorldFromReplay({ ...HEADER, formatVersion: 2, alreadyUnlockedBlueprints: unlocked, inputs: [], retrofitCommands: [], checkpointHashes: [], finalStateHash: 0 });
+    const world = createWorldFromReplay({ ...HEADER, formatVersion: 3, mirrorRanks: createDefaultMirrorRanks(), alreadyUnlockedBlueprints: unlocked, inputs: [], retrofitCommands: [], checkpointHashes: [], finalStateHash: 0 });
     for (const [p1, p2] of INPUTS) {
       recorder.recordTick(p1, p2);
       stepWithFirstClear(unlocked)(world, p1, p2);
@@ -720,8 +757,8 @@ describe('replay codec', () => {
       alreadyUnlockedBlueprints: [],
       alreadyClearedBossIds: [],
     });
-    expect(() => decodeReplayJson(JSON.stringify({ ...withoutList, alreadyUnlockedBlueprints: 'bp_mod_shield_graze_siphon' }))).toThrow(/ReplayFileV2/);
-    expect(() => decodeReplayJson(JSON.stringify({ ...withoutList, alreadyClearedBossIds: 'boss_s3_rail_fortress' }))).toThrow(/ReplayFileV2/);
+    expect(() => decodeReplayJson(JSON.stringify({ ...withoutList, alreadyUnlockedBlueprints: 'bp_mod_shield_graze_siphon' }))).toThrow(/ReplayFileV3/);
+    expect(() => decodeReplayJson(JSON.stringify({ ...withoutList, alreadyClearedBossIds: 'boss_s3_rail_fortress' }))).toThrow(/ReplayFileV3/);
 
     // Round-trip alreadyClearedBossIds through JSON + FSHK binary codecs.
     const clearedBosses: readonly BossId[] = ['boss_s1_colossus', 'boss_s3_rail_fortress'];
@@ -744,13 +781,13 @@ describe('replay codec', () => {
     const weaponLevelOffset = 4 + 2 + 2 + 4 + 4 + 1 + 4 + replay.sectorStart.length + 4 + 2 + 1;
     expect(bytes[weaponLevelOffset]).toBe(replay.startWeaponLevel);
     const badLevel = bytes.slice();
-    badLevel[weaponLevelOffset] = 5;
-    expect(() => decodeReplayBinary(badLevel)).toThrow(/startWeaponLevel 5/);
+    badLevel[weaponLevelOffset] = 7;
+    expect(() => decodeReplayBinary(badLevel)).toThrow(/startWeaponLevel 7/);
     const zeroLevel = bytes.slice();
     zeroLevel[weaponLevelOffset] = 0;
     expect(() => decodeReplayBinary(zeroLevel)).toThrow(/startWeaponLevel 0/);
 
-    const noP1 = encodeReplayBinary({ ...replay, loadouts: [null, null] as unknown as ReplayFileV2['loadouts'] });
+    const noP1 = encodeReplayBinary({ ...replay, loadouts: [null, null] as unknown as ReplayFileV3['loadouts'] });
     expect(() => decodeReplayBinary(noP1)).toThrow(/P1 loadout missing/);
 
     // A lone retrofit command is the last record before checkpointCount(4) + finalStateHash(4).

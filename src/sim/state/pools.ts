@@ -12,8 +12,10 @@ import type {
   EnemyPathKind,
   EvolutionId,
   GuaranteedDropKind,
+  HazardShape,
   OrdnanceKind,
   WeaponId,
+  WeaponLevel,
 } from '@content/types';
 import {
   BOSS_RESERVED_SLOTS,
@@ -25,7 +27,15 @@ import {
 } from '@sim/constants';
 
 export type PickupKind = 'power' | 'medal' | 'bomb' | 'salvage' | 'blueprint_fragment' | 'retrofit_crate';
-export type HazardKind = 'napalm' | 'bomb_blast' | 'shatter_pulse' | 'thermal_aura' | 'swap_shockwave';
+export type HazardKind =
+  | 'napalm'
+  | 'bomb_blast'
+  | 'shatter_pulse'
+  | 'thermal_aura'
+  | 'swap_shockwave'
+  | 'cryo_zone'
+  | 'slag_pool'
+  | 'mortar_zone';
 export type ExplosionSize = 'small' | 'medium' | 'large';
 export type HitSource =
   | 'none'
@@ -65,6 +75,14 @@ export interface EnemyBulletSlot {
   ageTicks: number;
   maxAgeTicks: number;
   angleAng: number;
+  /** v0.4 Origin-Readability: beam tracks source muzzle every tick after boss/part motion. */
+  bindToSource: boolean;
+  /** v0.4 Rotating sweep-beam angular velocity (Angle1024/tick). */
+  beamAngVelAng: number;
+  /** v0.4 Braking ordnance countdown (ticks before decelerating to halt; 0 = disabled). */
+  brakeAfterTicks: number;
+  /** v0.4 Dual-source beam endpoint uid (e.g. S4 twin-core tether; -1 = single-source). */
+  secondarySourceEnemyUid: number;
 }
 
 export interface PlayerShotSlot {
@@ -73,7 +91,7 @@ export interface PlayerShotSlot {
   pilot: 0 | 1;
   weaponId: WeaponId;
   evolutionId: EvolutionId | null;
-  weaponLevel: 1 | 2 | 3 | 4;
+  weaponLevel: WeaponLevel;
   x: number;
   y: number;
   prevX: number;
@@ -99,6 +117,18 @@ export interface PlayerShotSlot {
   ordnanceBreaker: boolean;
   homingTargetUid: number;
   retargetTimerTicks: number;
+  /** v0.4 Seeker steering rate (Angle1024/tick). */
+  turnRateAng: number;
+  /** v0.4 Heading angle (Angle1024) for nose-rotated seeker/ricochet projectiles. */
+  angleAng: number;
+  /** v0.4 Armor penetration strictly against `e.armorBps` (never `coreArmorMultBps`). */
+  armorPenBps: number;
+  /** v0.4 Remaining wall/enemy ricochet bounces. */
+  ricochetRemaining: number;
+  /** v0.4 Rail 4th-shot (or 3rd with Twin-Bore) automatic Hyper-Sabot flag. */
+  isHyperSabot: boolean;
+  /** v0.4 Bitmask of active Weapon Hammer modifiers on this shot. */
+  hammerFlags: number;
 }
 
 export interface EnemySlot {
@@ -135,6 +165,8 @@ export interface EnemySlot {
   stateParam: number;
   lastHitSource: HitSource;
   shutterOpen: boolean;
+  /** v0.4 Snapshot of boss-core armor lock at tick start (kept separate from turret `shutterOpen`). */
+  coreArmoredAtTickStart: boolean;
 }
 
 export interface PickupSlot {
@@ -163,6 +195,12 @@ export interface HazardSlot {
   maxTicks: number;
   tickInterval: number;
   budgetRemainingSub: number;
+  /** v0.4 Non-zero while hazard is in its telegraph warning phase before dealing damage/effects. */
+  telegraphTicks: number;
+  /** v0.4 Footprint geometry (`'circle'` uses `radiusFx`; `'rect'` uses `halfWFx`/`halfHFx`). */
+  shape: HazardShape;
+  halfWFx: number;
+  halfHFx: number;
 }
 
 export const ENEMY_BULLET_DEFAULTS = {
@@ -189,6 +227,10 @@ export const ENEMY_BULLET_DEFAULTS = {
   ageTicks: 0,
   maxAgeTicks: 0,
   angleAng: 0,
+  bindToSource: false,
+  beamAngVelAng: 0,
+  brakeAfterTicks: 0,
+  secondarySourceEnemyUid: -1,
 } as const satisfies Record<keyof EnemyBulletSlot, unknown>;
 
 export const PLAYER_SHOT_DEFAULTS = {
@@ -221,6 +263,12 @@ export const PLAYER_SHOT_DEFAULTS = {
   ordnanceBreaker: false,
   homingTargetUid: -1,
   retargetTimerTicks: 0,
+  turnRateAng: 0,
+  angleAng: 0,
+  armorPenBps: 0,
+  ricochetRemaining: 0,
+  isHyperSabot: false,
+  hammerFlags: 0,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;
 
 export const ENEMY_DEFAULTS = {
@@ -257,6 +305,7 @@ export const ENEMY_DEFAULTS = {
   stateParam: 0,
   lastHitSource: 'none',
   shutterOpen: true,
+  coreArmoredAtTickStart: false,
 } as const satisfies Record<keyof EnemySlot, unknown>;
 
 export const PICKUP_DEFAULTS = {
@@ -285,6 +334,10 @@ export const HAZARD_DEFAULTS = {
   maxTicks: 0,
   tickInterval: 0,
   budgetRemainingSub: 0,
+  telegraphTicks: 0,
+  shape: 'circle',
+  halfWFx: 0,
+  halfHFx: 0,
 } as const satisfies Record<keyof HazardSlot, unknown>;
 
 export interface SimPools {

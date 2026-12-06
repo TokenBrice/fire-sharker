@@ -6,12 +6,14 @@
 import { getThreatRankDef } from '@content/threatRanks';
 import {
   LOADOUT_FLAG,
+  getWeaponTier,
   type ContentRegistry,
   type EvolutionBehaviorDef,
   type ModuleBehaviorDef,
   type ModuleDef,
   type RetrofitEffectDef,
   type WeaponDef,
+  type WeaponLevel,
 } from '@content/types';
 import {
   BEAM_GRAZE_COOLDOWN_TICKS,
@@ -450,9 +452,9 @@ function emitAt(world: WorldState, type: 'shield_shatter' | 'player_death' | 'pl
 function applyPowerRetention(
   world: WorldState,
   p: PlayerState,
-  preDeathLevel: 1 | 2 | 3 | 4,
+  preDeathLevel: WeaponLevel,
   preDeathPProgress: number,
-  maxLevel: 1 | 2 | 3 | 4,
+  maxLevel: WeaponLevel,
 ): void {
   p.powerRetentionUsedThisAct = true;
   p.weaponLevel = preDeathLevel;
@@ -507,7 +509,7 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState, registry: Co
       applyPowerRetention(world, p, p.weaponLevel, p.pProgress, world.rules.maxWeaponLevel);
     } else {
       const oldLevel = p.weaponLevel;
-      p.weaponLevel = maxInt(1, p.weaponLevel - 1) as 1 | 2 | 3 | 4;
+      p.weaponLevel = maxInt(1, p.weaponLevel - 1) as WeaponLevel;
       p.pProgress = 0;
       if (p.weaponLevel < oldLevel) {
         const down = pushEvent(world.events, 'weapon_level_down', world.tick, p.pilot);
@@ -643,7 +645,7 @@ function stepRescueBeacons(world: WorldState): void {
     p.shieldCharges = 0;
     const maxLevel = world.rules.maxWeaponLevel;
     const powerRetention = (p.loadout.flags & LOADOUT_FLAG.POWER_RETENTION) !== 0 && !p.powerRetentionUsedThisAct;
-    const preDeathLevel = minInt(maxLevel, beacon.preDeathLevel) as 1 | 2 | 3 | 4;
+    const preDeathLevel = minInt(maxLevel, beacon.preDeathLevel) as WeaponLevel;
     if (beacon.touchedByPartner) {
       p.weaponLevel = preDeathLevel;
       p.pProgress = p.weaponLevel >= maxLevel ? 0 : beacon.preDeathPProgress;
@@ -651,7 +653,7 @@ function stepRescueBeacons(world: WorldState): void {
       applyPowerRetention(world, p, preDeathLevel, beacon.preDeathPProgress, maxLevel);
     } else {
       // Lv -1 exactly once.
-      p.weaponLevel = maxInt(1, preDeathLevel - 1) as 1 | 2 | 3 | 4;
+      p.weaponLevel = maxInt(1, preDeathLevel - 1) as WeaponLevel;
       p.pProgress = 0;
     }
     const startLevel = p.weaponLevel;
@@ -1489,9 +1491,9 @@ function spawnOrRefreshNapalmZone(
 }
 
 /** Scales glancing side-plume napalm burn proportionally to the plume's emitter share of the core plume. */
-function plumeBurnScaleBps(weaponDef: WeaponDef, weaponLevel: 1 | 2 | 3 | 4, radiusFx: number): number {
-  const tier = weaponDef.tiers[weaponLevel - 1];
-  if (tier === undefined || tier.emitters.length === 0) return BPS_ONE;
+function plumeBurnScaleBps(weaponDef: WeaponDef, weaponLevel: WeaponLevel, radiusFx: number): number {
+  const tier = getWeaponTier(weaponDef, weaponLevel);
+  if (tier.emitters.length === 0) return BPS_ONE;
   const coreDmg = tier.emitters[0]!.damageSub;
   if (coreDmg <= 0) return BPS_ONE;
   for (const emitter of tier.emitters) {
@@ -1763,9 +1765,8 @@ function applyArc(
 }
 
 /** Innate pierce count of the base weapon emitter matching this shot's level & hitbox radius. */
-function baseEmitterPierce(weaponDef: WeaponDef, weaponLevel: 1 | 2 | 3 | 4, radiusFx: number): number {
-  const tier = weaponDef.tiers[weaponLevel - 1];
-  if (tier === undefined) return 0;
+function baseEmitterPierce(weaponDef: WeaponDef, weaponLevel: WeaponLevel, radiusFx: number): number {
+  const tier = getWeaponTier(weaponDef, weaponLevel);
   for (const emitter of tier.emitters) {
     if (emitter.hitboxRadiusFx === radiusFx) return emitter.pierce;
   }

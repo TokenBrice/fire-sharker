@@ -4,27 +4,35 @@
 // state transitions / throttled HUD intervals (20–30 Hz), and React views subscribe
 // cleanly without touching PixiJS, AudioWorklet, or mutable WorldState.
 import type {
+  ActiveHammerEntry,
   AirframeId,
   BlueprintId,
   BossId,
   BossPartId,
   ContractId,
+  DraftKind,
+  DraftOption,
   EvolutionId,
   LiveryId,
+  MirrorNodeId,
   ModuleId,
   ModuleSlot,
   ModuleTier,
   RetrofitId,
   SectorId,
+  SponsorId,
   UiCueType,
   WeaponId,
+  WeaponLevel,
 } from '@content/types';
 import type {
   BankedRunRewards,
   PilotLoadout,
+  PilotLoadoutV3,
   RetrofitCommandAction,
   RunMode,
   SquadronSaveV2,
+  SquadronSaveV3,
   UserSettingsSave,
 } from '@content/saveTypes';
 import type { PilotStatus, RunPhase } from '@sim/state/world';
@@ -59,8 +67,8 @@ export interface PilotHudSnapshot {
   readonly activeWeaponId: WeaponId;
   readonly activeEvolutionId: EvolutionId | null;
   readonly secondaryWeaponId: WeaponId | null;
-  readonly weaponLevel: 1 | 2 | 3 | 4;
-  readonly maxWeaponLevel: 1 | 2 | 3 | 4;
+  readonly weaponLevel: WeaponLevel;
+  readonly maxWeaponLevel: WeaponLevel;
   readonly pProgress: number;
   readonly swapRampTicksRemaining: number;
   readonly avionicsCooldownRemaining: number;
@@ -154,8 +162,115 @@ export interface DebriefSummarySnapshot {
   readonly kills?: number;
   readonly grazes?: number;
   readonly maxMedalChainBps?: number;
-  readonly peakWeaponLevel?: 1 | 2 | 3 | 4;
+  readonly peakWeaponLevel?: WeaponLevel;
   readonly retrofitsTaken?: readonly RetrofitId[];
+}
+
+/* ------------------------------------------------------------------ */
+/* Frozen v0.4 App <-> UI Contracts (WT3A & WT3B code against these)   */
+/* ------------------------------------------------------------------ */
+
+export type HudBannerKind = 'sector_start' | 'miniboss_caution' | 'boss_warning' | 'boss_phase' | 'sector_clear';
+
+export interface HudBannerSnapshot {
+  readonly kind: HudBannerKind;
+  readonly headline: string;
+  readonly subtitle?: string;
+  readonly ticksRemaining: number;
+  readonly totalTicks: number;
+  /** Accessible audio-alert caption (e.g. '[KLAXON]', '[CHIME]', '[FANFARE]'). */
+  readonly audioCaption?: string;
+}
+
+export interface DraftOfferHudSnapshot {
+  readonly active: boolean;
+  readonly draftKind: DraftKind;
+  readonly pickIndex: number;
+  readonly pendingQueue: readonly DraftKind[];
+  readonly draftTotal: number;
+  readonly sharedRerollsRemaining: number;
+  readonly options: readonly [readonly DraftOption[], readonly DraftOption[]];
+  readonly confirmed: readonly [boolean, boolean];
+  readonly rerollCounts: readonly [number, number];
+  readonly chosen: readonly [DraftOption | null, DraftOption | null];
+}
+
+export interface MirrorHudNode {
+  readonly id: MirrorNodeId;
+  readonly name: string;
+  readonly shortName: string;
+  readonly description: string;
+  readonly rank: number;
+  readonly maxRank: number;
+  readonly nextCost: number | null;
+  readonly canAfford: boolean;
+  readonly rankSummaries: readonly string[];
+}
+
+export interface PilotBuildHudSummary {
+  /** Active Weapon Hammers (at most 2 per weapon: Hammer #1 + Hammer #2). */
+  readonly hammers: readonly ActiveHammerEntry[];
+  /** Count of owned Boons per Sponsor for compact HUD pips. */
+  readonly sponsorCounts: Readonly<Partial<Record<SponsorId, number>>>;
+  readonly totalBoons: number;
+  /** Surplus P icons collected at Lv 6 toward next Pom Overcharge (0..2). */
+  readonly surplusPCount: number;
+  readonly surplusPTarget: number;
+  readonly chilled: boolean;
+  readonly chillTicks: number;
+  readonly windDir: -1 | 0 | 1;
+}
+
+export type HangarTabIdV3 = 'loadout' | 'tech_tree' | 'squadron';
+
+export interface HangarDeepLinkV3 {
+  readonly tab?: HangarTabIdV3;
+  readonly focusId?: string;
+}
+
+export type SortieSelectionV3 =
+  | { readonly kind: 'campaign'; readonly threatRank: 0 | 1 | 2 | 3 | 4 | 5 }
+  | { readonly kind: 'drop_in'; readonly act: 2 | 3 }
+  | { readonly kind: 'boss_practice'; readonly bossId: BossId; readonly phase: 1 | 2 | 3; readonly weaponLevel: WeaponLevel };
+
+export type V3SaveHudSnapshot = SquadronSaveV3;
+
+/** Complete frozen v0.4 GameActions interface consumed by WT3A (controller) & WT3B (UI). */
+export interface V04GameActions {
+  // Sortie & checkpoint lifecycle
+  startSortie(opts?: {
+    readonly mode?: RunMode;
+    readonly p1PrimaryWeapon?: WeaponId;
+    readonly startWeaponLevel?: WeaponLevel;
+    readonly sortie?: SortieSelectionV3;
+  }): void;
+  resumeCheckpoint(): void;
+  discardCheckpoint(): void;
+  restartSortie(): void;
+  abortToHangar(): void;
+  // Navigation & pause
+  openHangar(target?: HangarDeepLinkV3): void;
+  openTitle(): void;
+  setPaused(paused: boolean): void;
+  // In-run Hades Draft
+  submitDraftPick(pilot: 0 | 1, action: RetrofitCommandAction): void;
+  // 3-Tab Mirror Hangar mutations
+  upgradeMirrorNode(nodeId: MirrorNodeId): boolean;
+  unlockAirframe(airframeId: AirframeId, equipForPilot?: 0 | 1): boolean;
+  setLoadout(pilot: 0 | 1, patch: Partial<PilotLoadoutV3>): void;
+  armContract(contractId: ContractId): boolean;
+  clearContract(): void;
+  purchaseLivery(liveryId: LiveryId, equipForPilot?: 0 | 1): boolean;
+  equipLivery(pilot: 0 | 1, liveryId: LiveryId): void;
+  // Replay, audio, display, settings & co-op
+  exportReplayJson(): string | null;
+  downloadReplay(): void;
+  toggleFullscreen(): void;
+  unlockAudio(): void;
+  setCoopMode(enabled: boolean): void;
+  swapCoopInputSources(): void;
+  updateSettings(patch: Partial<UserSettingsSave>): void;
+  playUiCue(cue: UiCueType): void;
 }
 
 export interface CoopInputBannerState {
@@ -224,7 +339,7 @@ export interface GameActions {
   startSortie(opts?: {
     mode?: RunMode;
     p1PrimaryWeapon?: WeaponId;
-    startWeaponLevel?: 1 | 2 | 3 | 4;
+    startWeaponLevel?: WeaponLevel;
     sortie?: SortieSelection;
   }): void;
   resumeCheckpoint(): void;

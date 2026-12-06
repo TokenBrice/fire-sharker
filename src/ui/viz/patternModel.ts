@@ -222,6 +222,8 @@ const KIND_OF: Readonly<Record<WeaponId, PreviewShotKind>> = {
   wpn_spread: 'spread',
   wpn_flame: 'flame',
   wpn_beam: 'beam',
+  wpn_seeker: 'spread',
+  wpn_rail: 'beam',
 };
 
 export class PatternSim {

@@ -264,6 +264,12 @@ export function playerShotSpriteId(shot: Readonly<PlayerShotSlot>): SpriteId {
     case 'wpn_spread':
       if (shot.isShrapnel) return 'shot_spread_flak';
       return shot.vx === 0 ? SPREAD_CENTER_IDS[tier] : SPREAD_SIDE_IDS[tier];
+    case 'wpn_seeker':
+      // W0 compile-safe stub; WT1B bakes dedicated Volt-Seeker sprites.
+      return SPREAD_SIDE_IDS[tier];
+    case 'wpn_rail':
+      // W0 compile-safe stub; WT1B bakes dedicated Cobalt Hyper-Rail sprites.
+      return BEAM_IDS[tier];
   }
 }
 

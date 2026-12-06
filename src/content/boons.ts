@@ -1,0 +1,866 @@
+// Fire Sharker v0.4 — Hades-Style In-Run Buildcraft Registries:
+//   - 5 Sponsors (Inferno, Volt, Ballistics, Swarm, Aegis)
+//   - 25 Core Boons (Rank 1..5, Common 1.0x / Rare 1.3x / Heroic 1.6x, zero drawbacks)
+//   - 6 Cross-Sponsor Duo Synergies
+//   - 15 Weapon Hammer #1s (Post-S1 Boss geometry transforms, <= 1.35x single-target)
+//   - 15 Weapon Hammer #2s (Post-S4 Boss apex mutators)
+//
+// Pure content data: zero DOM, zero Math.*, zero external imports.
+
+import type {
+  BoonId,
+  BoonRarity,
+  CoreBoonId,
+  DuoBoonId,
+  Hammer1Id,
+  Hammer2Id,
+  HammerId,
+  SponsorId,
+  WeaponId,
+} from './types';
+
+/* ------------------------------------------------------------------ */
+/* Sponsors                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface SponsorDef {
+  readonly id: SponsorId;
+  readonly name: string;
+  readonly shortName: string;
+  readonly tagline: string;
+  /** UI accent token (Aegis in-world VFX stays strictly Electric Cobalt H <= 225 deg). */
+  readonly uiAccentHex: string;
+  readonly worldAccentHex: string;
+}
+
+export const SPONSOR_ORDER: readonly SponsorId[] = [
+  'inferno',
+  'volt',
+  'ballistics',
+  'swarm',
+  'aegis',
+] as const;
+
+export const SPONSORS: Readonly<Record<SponsorId, SponsorDef>> = {
+  inferno: {
+    id: 'inferno',
+    name: 'INFERNO',
+    shortName: 'INF',
+    tagline: 'Thermal burns, napalm area denial & cryo purge.',
+    uiAccentHex: '#f57c24',
+    worldAccentHex: '#f57c24',
+  },
+  volt: {
+    id: 'volt',
+    name: 'VOLT',
+    shortName: 'VLT',
+    tagline: 'Graze momentum, Capacitor surge & forked arc chains.',
+    uiAccentHex: '#3fd6f0',
+    worldAccentHex: '#3fd6f0',
+  },
+  ballistics: {
+    id: 'ballistics',
+    name: 'BALLISTICS',
+    shortName: 'BAL',
+    tagline: 'Armor shred, hardpoint bounties, EMP bombs & quickdraw.',
+    uiAccentHex: '#d8b44c',
+    worldAccentHex: '#d8b44c',
+  },
+  swarm: {
+    id: 'swarm',
+    name: 'SWARM',
+    shortName: 'SWM',
+    tagline: 'Autonomous wingman pods, micro-missiles & Focus Overclock.',
+    uiAccentHex: '#2ee58d',
+    worldAccentHex: '#2ee58d',
+  },
+  aegis: {
+    id: 'aegis',
+    name: 'AEGIS',
+    shortName: 'AEG',
+    tagline: 'Shield defense, pickup magnet & optional Afterburner dash.',
+    uiAccentHex: '#8d7bf6',
+    worldAccentHex: '#3c8cf0',
+  },
+} as const;
+
+/** Rarity scalar in basis points (10_000 = 1.0x). */
+export const BOON_RARITY_MULT_BPS: Readonly<Record<BoonRarity, number>> = {
+  common: 10_000,
+  rare: 13_000,
+  heroic: 16_000,
+  duo: 10_000,
+} as const;
+
+/* ------------------------------------------------------------------ */
+/* Core Boons (25) & Duo Synergies (6)                                 */
+/* ------------------------------------------------------------------ */
+
+export interface BoonDef {
+  readonly id: BoonId;
+  readonly name: string;
+  readonly description: string;
+  readonly sponsorId: SponsorId;
+  /** Non-null only for the 6 cross-sponsor Duo Boons. */
+  readonly duoSponsors: readonly [SponsorId, SponsorId] | null;
+  readonly isDuo: boolean;
+  readonly maxRank: 1 | 5;
+  /** Integer primary effect scale per rank (1..5 for Core Boons, 1 for Duos). */
+  readonly valuesByRank: readonly number[];
+  readonly tags: readonly string[];
+  // Safety literals: Boons never break survival invariants.
+  readonly grantsShieldCharge: false;
+  readonly bypassesCapacitorFloor: false;
+  readonly grantsExtraLife: false;
+  readonly erasesStandardBullets: false;
+}
+
+const SAFE_BOON_LITERALS = {
+  grantsShieldCharge: false,
+  bypassesCapacitorFloor: false,
+  grantsExtraLife: false,
+  erasesStandardBullets: false,
+} as const;
+
+export const CORE_BOON_ORDER: readonly CoreBoonId[] = [
+  // Inferno
+  'boon_inferno_napalm_barrage',
+  'boon_inferno_cinder_shots',
+  'boon_inferno_scorched_detonation',
+  'boon_inferno_thermal_purge',
+  'boon_inferno_blazing_overdrive',
+  // Volt
+  'boon_volt_graze_siphon',
+  'boon_volt_kill_surge',
+  'boon_volt_static_arc',
+  'boon_volt_graze_radar',
+  'boon_volt_supercharge',
+  // Ballistics
+  'boon_ballistics_armor_breaker',
+  'boon_ballistics_dismantle_payday',
+  'boon_ballistics_bomb_shrapnel',
+  'boon_ballistics_salvage_emp',
+  'boon_ballistics_quickdraw_shockwave',
+  // Swarm
+  'boon_swarm_flank_turrets',
+  'boon_swarm_micro_missile',
+  'boon_swarm_point_defense',
+  'boon_swarm_wingman_sync',
+  'boon_swarm_focus_overclock',
+  // Aegis
+  'boon_aegis_reinforced_cell',
+  'boon_aegis_shielded_ram',
+  'boon_aegis_medal_tractor',
+  'boon_aegis_emergency_bulwark',
+  'boon_aegis_afterburner_thrusters',
+] as const;
+
+export const DUO_BOON_ORDER: readonly DuoBoonId[] = [
+  'duo_plasma_storm',
+  'duo_cinder_drones',
+  'duo_tempest_capacitor',
+  'duo_barrage_protocol',
+  'duo_thermobaric_payload',
+  'duo_vanguard_breaker',
+] as const;
+
+export const BOON_ORDER: readonly BoonId[] = [...CORE_BOON_ORDER, ...DUO_BOON_ORDER] as const;
+
+export const BOONS: Readonly<Record<BoonId, BoonDef>> = {
+  // ── INFERNO (5) ──
+  boon_inferno_napalm_barrage: {
+    id: 'boon_inferno_napalm_barrage',
+    name: 'Napalm Barrage',
+    description: 'Smart Bombs lay 4–6 ground napalm burn zones (0 boss damage).',
+    sponsorId: 'inferno',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [4, 4, 5, 5, 6],
+    tags: ['inferno', 'bomb', 'burn'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_inferno_cinder_shots: {
+    id: 'boon_inferno_cinder_shots',
+    name: 'Cinder Shots',
+    description: 'Primary & secondary hits ignite foes for 20–44 HP/s burn DoT.',
+    sponsorId: 'inferno',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [2_000, 2_600, 3_200, 3_800, 4_400],
+    tags: ['inferno', 'burn', 'weapon'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_inferno_scorched_detonation: {
+    id: 'boon_inferno_scorched_detonation',
+    name: 'Scorched Detonation',
+    description: 'Burning enemies detonate in a 28 px blast on death.',
+    sponsorId: 'inferno',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [1_800, 2_200, 2_600, 3_000, 3_400],
+    tags: ['inferno', 'burn', 'kill'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_inferno_thermal_purge: {
+    id: 'boon_inferno_thermal_purge',
+    name: 'Thermal Purge',
+    description: 'Kills and Smart Bombs immediately melt Cryo chill and emit a flare pulse.',
+    sponsorId: 'inferno',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [1_000, 1_200, 1_400, 1_600, 1_800],
+    tags: ['inferno', 'cryo_cleanse', 'kill'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_inferno_blazing_overdrive: {
+    id: 'boon_inferno_blazing_overdrive',
+    name: 'Blazing Overdrive',
+    description: '+6%–18% weapon fire cadence while holding a kill streak.',
+    sponsorId: 'inferno',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [600, 900, 1_200, 1_500, 1_800],
+    tags: ['inferno', 'cadence', 'weapon'],
+    ...SAFE_BOON_LITERALS,
+  },
+
+  // ── VOLT (5) ──
+  boon_volt_graze_siphon: {
+    id: 'boon_volt_graze_siphon',
+    name: 'Graze Siphon',
+    description: '+20%–50% Capacitor charge from grazes plus an arc spark.',
+    sponsorId: 'volt',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [2_000, 2_750, 3_500, 4_250, 5_000],
+    tags: ['volt', 'graze', 'capacitor'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_volt_kill_surge: {
+    id: 'boon_volt_kill_surge',
+    name: 'Kill Surge',
+    description: '+20%–50% Capacitor charge from kills and medals.',
+    sponsorId: 'volt',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [2_000, 2_750, 3_500, 4_250, 5_000],
+    tags: ['volt', 'kill', 'capacitor'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_volt_static_arc: {
+    id: 'boon_volt_static_arc',
+    name: 'Static Arc',
+    description: 'Every 6th shot forks a lightning bolt (shared 6-bolt cap, <= 12% boss cap).',
+    sponsorId: 'volt',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [600, 750, 900, 1_050, 1_200],
+    tags: ['volt', 'arc', 'weapon'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_volt_graze_radar: {
+    id: 'boon_volt_graze_radar',
+    name: 'Graze Radar',
+    description: 'Expands graze ring radius by +4 to +10 px.',
+    sponsorId: 'volt',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [1_024, 1_408, 1_792, 2_176, 2_560],
+    tags: ['volt', 'graze'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_volt_supercharge: {
+    id: 'boon_volt_supercharge',
+    name: 'Supercharge',
+    description: '+10%–22% weapon damage while at least 1 Shield Charge is active.',
+    sponsorId: 'volt',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [1_000, 1_300, 1_600, 1_900, 2_200],
+    tags: ['volt', 'shield', 'weapon'],
+    ...SAFE_BOON_LITERALS,
+  },
+
+  // ── BALLISTICS (5) ──
+  boon_ballistics_armor_breaker: {
+    id: 'boon_ballistics_armor_breaker',
+    name: 'Armor Breaker',
+    description: 'Shreds 25%–65% of enemy armor reduction (never bypasses boss core armor lock).',
+    sponsorId: 'ballistics',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [2_500, 3_500, 4_500, 5_500, 6_500],
+    tags: ['ballistics', 'armor_shred'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_ballistics_dismantle_payday: {
+    id: 'boon_ballistics_dismantle_payday',
+    name: 'Dismantle Payday',
+    description: '+10%–22% damage vs non-core boss hardpoints and +30% hardpoint Salvage.',
+    sponsorId: 'ballistics',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [1_000, 1_300, 1_600, 1_900, 2_200],
+    tags: ['ballistics', 'hardpoint', 'salvage'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_ballistics_bomb_shrapnel: {
+    id: 'boon_ballistics_bomb_shrapnel',
+    name: 'Bomb Shrapnel',
+    description: 'Smart Bombs burst into radial shrapnel shards (non-boss targets).',
+    sponsorId: 'ballistics',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [8, 10, 12, 14, 16],
+    tags: ['ballistics', 'bomb', 'shrapnel'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_ballistics_salvage_emp: {
+    id: 'boon_ballistics_salvage_emp',
+    name: 'Salvage EMP',
+    description: 'Smart Bombs convert up to 50 erased bullets/ordnance into Salvage (0 Capacitor).',
+    sponsorId: 'ballistics',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [1, 2, 2, 3, 3],
+    tags: ['ballistics', 'bomb', 'salvage'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_ballistics_quickdraw_shockwave: {
+    id: 'boon_ballistics_quickdraw_shockwave',
+    name: 'Quickdraw Shockwave',
+    description: 'Weapon swaps emit a clearing shockwave and brief damage surge (6 s shared ICD).',
+    sponsorId: 'ballistics',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [1_200, 1_500, 1_800, 2_100, 2_400],
+    tags: ['ballistics', 'swap'],
+    ...SAFE_BOON_LITERALS,
+  },
+
+  // ── SWARM (5) ──
+  boon_swarm_flank_turrets: {
+    id: 'boon_swarm_flank_turrets',
+    name: 'Flank Turrets',
+    description: 'Deploys twin auto-tracking flank pods at +/-15,+8 px (Swarm boss dmg <= 10%).',
+    sponsorId: 'swarm',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [1_000, 1_200, 1_400, 1_600, 1_800],
+    tags: ['swarm', 'pod'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_swarm_micro_missile: {
+    id: 'boon_swarm_micro_missile',
+    name: 'Micro-Missile Pod',
+    description: 'Launches homing micro-missile salvoes from +/-22,+12 px wing pods.',
+    sponsorId: 'swarm',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [2, 2, 3, 3, 4],
+    tags: ['swarm', 'pod', 'homing'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_swarm_point_defense: {
+    id: 'boon_swarm_point_defense',
+    name: 'Point-Defense Drone',
+    description: 'Trailing escort drone intercepts destructible missiles, mines & heavy rockets.',
+    sponsorId: 'swarm',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [45, 39, 33, 27, 22],
+    tags: ['swarm', 'pod', 'ordnance_defense'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_swarm_wingman_sync: {
+    id: 'boon_swarm_wingman_sync',
+    name: 'Wingman Sync',
+    description: '+15%–45% Swarm pod fire cadence and damage (capped inside 10% boss ceiling).',
+    sponsorId: 'swarm',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [1_500, 2_250, 3_000, 3_750, 4_500],
+    tags: ['swarm', 'pod_buff'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_swarm_focus_overclock: {
+    id: 'boon_swarm_focus_overclock',
+    name: 'Focus Overclock',
+    description: 'Holding FOCUS overclocks active Swarm pods to 1.5x cadence (no extra key).',
+    sponsorId: 'swarm',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [15_000, 15_500, 16_000, 16_500, 17_000],
+    tags: ['swarm', 'focus', 'pod_buff'],
+    ...SAFE_BOON_LITERALS,
+  },
+
+  // ── AEGIS (5) ──
+  boon_aegis_reinforced_cell: {
+    id: 'boon_aegis_reinforced_cell',
+    name: 'Reinforced Cell',
+    description: 'Reduces shield-shatter Capacitor lockout down to a 120t floor and clears ordnance within 36 px.',
+    sponsorId: 'aegis',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [165, 150, 140, 130, 120],
+    tags: ['aegis', 'shield'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_aegis_shielded_ram: {
+    id: 'boon_aegis_shielded_ram',
+    name: 'Shielded Ram',
+    description: 'While shielded, hull contact pushes and damages light airborne foes (0 Capacitor).',
+    sponsorId: 'aegis',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [1_500, 2_000, 2_500, 3_000, 3_500],
+    tags: ['aegis', 'shield', 'ram'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_aegis_medal_tractor: {
+    id: 'boon_aegis_medal_tractor',
+    name: 'Medal Tractor',
+    description: 'Expands pickup magnet radius to 36–68 px for medals, power icons, and bombs.',
+    sponsorId: 'aegis',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [9_216, 11_264, 13_312, 15_360, 17_408],
+    tags: ['aegis', 'magnet'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_aegis_emergency_bulwark: {
+    id: 'boon_aegis_emergency_bulwark',
+    name: 'Emergency Bulwark',
+    description: '+25%–60% Capacitor recharge while down to 1 reserve life (respects shield caps).',
+    sponsorId: 'aegis',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [2_500, 3_375, 4_250, 5_125, 6_000],
+    tags: ['aegis', 'capacitor'],
+    ...SAFE_BOON_LITERALS,
+  },
+  boon_aegis_afterburner_thrusters: {
+    id: 'boon_aegis_afterburner_thrusters',
+    name: 'Afterburner Thrusters',
+    description: 'Optional ACTIVE-key micro-dash with swept collision and zero i-frames.',
+    sponsorId: 'aegis',
+    duoSponsors: null,
+    isDuo: false,
+    maxRank: 5,
+    valuesByRank: [240, 210, 180, 150, 120],
+    tags: ['aegis', 'active_dash'],
+    ...SAFE_BOON_LITERALS,
+  },
+
+  // ── 6 CROSS-SPONSOR DUO SYNERGIES ──
+  duo_plasma_storm: {
+    id: 'duo_plasma_storm',
+    name: 'Plasma Storm',
+    description: 'DUO (Inferno x Volt): Volt lightning arcs detonate burning enemies.',
+    sponsorId: 'inferno',
+    duoSponsors: ['inferno', 'volt'],
+    isDuo: true,
+    maxRank: 1,
+    valuesByRank: [2_500],
+    tags: ['duo', 'inferno', 'volt'],
+    ...SAFE_BOON_LITERALS,
+  },
+  duo_cinder_drones: {
+    id: 'duo_cinder_drones',
+    name: 'Cinder Drones',
+    description: 'DUO (Inferno x Swarm): Swarm wingman pods ignite targets with Inferno burn DoT.',
+    sponsorId: 'inferno',
+    duoSponsors: ['inferno', 'swarm'],
+    isDuo: true,
+    maxRank: 1,
+    valuesByRank: [1_800],
+    tags: ['duo', 'inferno', 'swarm'],
+    ...SAFE_BOON_LITERALS,
+  },
+  duo_tempest_capacitor: {
+    id: 'duo_tempest_capacitor',
+    name: 'Tempest Capacitor',
+    description: 'DUO (Volt x Aegis): Shield Shatter unleashes an ordnance-clearing Volt chain and queues +25% Capacitor when lockout ends.',
+    sponsorId: 'volt',
+    duoSponsors: ['volt', 'aegis'],
+    isDuo: true,
+    maxRank: 1,
+    valuesByRank: [2_500],
+    tags: ['duo', 'volt', 'aegis'],
+    ...SAFE_BOON_LITERALS,
+  },
+  duo_barrage_protocol: {
+    id: 'duo_barrage_protocol',
+    name: 'Barrage Protocol',
+    description: 'DUO (Ballistics x Swarm): Smart Bombs and weapon swaps fire a triple Swarm salvo (6 s shared ICD).',
+    sponsorId: 'ballistics',
+    duoSponsors: ['ballistics', 'swarm'],
+    isDuo: true,
+    maxRank: 1,
+    valuesByRank: [3],
+    tags: ['duo', 'ballistics', 'swarm'],
+    ...SAFE_BOON_LITERALS,
+  },
+  duo_thermobaric_payload: {
+    id: 'duo_thermobaric_payload',
+    name: 'Thermobaric Payload',
+    description: 'DUO (Ballistics x Inferno): Bomb Shrapnel ignites mini-napalm puddles on impact.',
+    sponsorId: 'ballistics',
+    duoSponsors: ['ballistics', 'inferno'],
+    isDuo: true,
+    maxRank: 1,
+    valuesByRank: [120],
+    tags: ['duo', 'ballistics', 'inferno'],
+    ...SAFE_BOON_LITERALS,
+  },
+  duo_vanguard_breaker: {
+    id: 'duo_vanguard_breaker',
+    name: 'Vanguard Breaker',
+    description: 'DUO (Aegis x Ballistics): While shielded, +15% hardpoint damage and +25% enemy armor shred.',
+    sponsorId: 'aegis',
+    duoSponsors: ['aegis', 'ballistics'],
+    isDuo: true,
+    maxRank: 1,
+    valuesByRank: [1_500],
+    tags: ['duo', 'aegis', 'ballistics'],
+    ...SAFE_BOON_LITERALS,
+  },
+} as const;
+
+/* ------------------------------------------------------------------ */
+/* Weapon Hammers (15 Tier-1 + 15 Tier-2 = 30 total)                   */
+/* ------------------------------------------------------------------ */
+
+export interface HammerDef {
+  readonly id: HammerId;
+  readonly weaponId: WeaponId;
+  readonly tier: 1 | 2;
+  readonly name: string;
+  readonly description: string;
+  /** Direct single-target scalar in bps (Hammer #1 strictly <= 13_500 = 1.35x). */
+  readonly singleTargetBps: number;
+}
+
+export const HAMMER1_ORDER: readonly Hammer1Id[] = [
+  'ham1_spread_flak',
+  'ham1_spread_buckshot',
+  'ham1_spread_ricochet',
+  'ham1_flame_napalm',
+  'ham1_flame_backdraft',
+  'ham1_flame_jet_lance',
+  'ham1_beam_railbeam',
+  'ham1_beam_arc',
+  'ham1_beam_refraction',
+  'ham1_seeker_macross',
+  'ham1_seeker_breach',
+  'ham1_seeker_salvo',
+  'ham1_rail_ricochet',
+  'ham1_rail_rupture',
+  'ham1_rail_twin_bore',
+] as const;
+
+export const HAMMER2_ORDER: readonly Hammer2Id[] = [
+  'ham2_spread_overpressure',
+  'ham2_spread_shrapnel_fuse',
+  'ham2_spread_wide_sweep',
+  'ham2_flame_napalm_linger',
+  'ham2_flame_cinder_burst',
+  'ham2_flame_wildfire',
+  'ham2_beam_overpierce',
+  'ham2_beam_resonance',
+  'ham2_beam_prism_nova',
+  'ham2_seeker_swarm_echo',
+  'ham2_seeker_proximity_fuse',
+  'ham2_seeker_focus_overclock',
+  'ham2_rail_executioner',
+  'ham2_rail_hyper_resonance',
+  'ham2_rail_tungsten_core',
+] as const;
+
+export const HAMMER_ORDER: readonly HammerId[] = [...HAMMER1_ORDER, ...HAMMER2_ORDER] as const;
+
+export const HAMMERS_TIER1: Readonly<Record<Hammer1Id, HammerDef>> = {
+  ham1_spread_flak: {
+    id: 'ham1_spread_flak',
+    weaponId: 'wpn_spread',
+    tier: 1,
+    name: 'Flak Burst',
+    description: 'Chevron impacts burst into 3 shrapnel darts in a forward cone.',
+    singleTargetBps: 10_500,
+  },
+  ham1_spread_buckshot: {
+    id: 'ham1_spread_buckshot',
+    weaponId: 'wpn_spread',
+    tier: 1,
+    name: 'Point-Blank Buckshot',
+    description: 'Tightens close-range punch (+15% <= 72 px) with 16 px splash.',
+    singleTargetBps: 11_500,
+  },
+  ham1_spread_ricochet: {
+    id: 'ham1_spread_ricochet',
+    weaponId: 'wpn_spread',
+    tier: 1,
+    name: 'Wall-Bank Fan',
+    description: 'Outer chevrons ricochet off playfield edges back across the screen.',
+    singleTargetBps: 10_500,
+  },
+  ham1_flame_napalm: {
+    id: 'ham1_flame_napalm',
+    weaponId: 'wpn_flame',
+    tier: 1,
+    name: 'Napalm Carpet',
+    description: 'Plumes ignite enemies with lingering burn DoT.',
+    singleTargetBps: 10_000,
+  },
+  ham1_flame_backdraft: {
+    id: 'ham1_flame_backdraft',
+    weaponId: 'wpn_flame',
+    tier: 1,
+    name: 'Backdraft Ordnance-Cutter',
+    description: 'Shark Fire plumes slice through destructible missiles, mines & rockets.',
+    singleTargetBps: 11_000,
+  },
+  ham1_flame_jet_lance: {
+    id: 'ham1_flame_jet_lance',
+    weaponId: 'wpn_flame',
+    tier: 1,
+    name: 'Concentrated Jet Lance',
+    description: 'Narrows plumes into a high-pressure lance (<= 250 px, +1 pierce).',
+    singleTargetBps: 11_500,
+  },
+  ham1_beam_railbeam: {
+    id: 'ham1_beam_railbeam',
+    weaponId: 'wpn_beam',
+    tier: 1,
+    name: 'Overpierce Railbeam',
+    description: 'Prism beams pierce +2 extra targets along the laser column.',
+    singleTargetBps: 10_500,
+  },
+  ham1_beam_arc: {
+    id: 'ham1_beam_arc',
+    weaponId: 'wpn_beam',
+    tier: 1,
+    name: 'Arc-Chain Laser',
+    description: 'Laser hits chain to nearby targets (<= 1 boss-part hop @ 12%).',
+    singleTargetBps: 10_500,
+  },
+  ham1_beam_refraction: {
+    id: 'ham1_beam_refraction',
+    weaponId: 'wpn_beam',
+    tier: 1,
+    name: 'Refraction Prism',
+    description: 'Adds +/-12 deg slim flanking beams that collapse inward on FOCUS.',
+    singleTargetBps: 11_000,
+  },
+  ham1_seeker_macross: {
+    id: 'ham1_seeker_macross',
+    weaponId: 'wpn_seeker',
+    tier: 1,
+    name: 'Overlock Swarm',
+    description: '+2 micro-seekers per volley with instant relock chain on target kill.',
+    singleTargetBps: 11_500,
+  },
+  ham1_seeker_breach: {
+    id: 'ham1_seeker_breach',
+    weaponId: 'wpn_seeker',
+    tier: 1,
+    name: 'Hunter-Killer Breach',
+    description: 'Focus-locked seekers splash on impact and shred 25% enemy armor.',
+    singleTargetBps: 11_500,
+  },
+  ham1_seeker_salvo: {
+    id: 'ham1_seeker_salvo',
+    weaponId: 'wpn_seeker',
+    tier: 1,
+    name: 'High-Agility Salvo',
+    description: 'Double-burst seeker launch with sharp 22 Ang/t turn authority.',
+    singleTargetBps: 11_000,
+  },
+  ham1_rail_ricochet: {
+    id: 'ham1_rail_ricochet',
+    weaponId: 'wpn_rail',
+    tier: 1,
+    name: 'Pinball Sabot',
+    description: 'Tungsten sabots bounce twice off non-bosses (1 capped 12% boss bounce).',
+    singleTargetBps: 10_500,
+  },
+  ham1_rail_rupture: {
+    id: 'ham1_rail_rupture',
+    weaponId: 'wpn_rail',
+    tier: 1,
+    name: 'Mach Rupture',
+    description: 'Sabots break destructible ordnance and project a 28 px forward shock-cone.',
+    singleTargetBps: 11_000,
+  },
+  ham1_rail_twin_bore: {
+    id: 'ham1_rail_twin_bore',
+    weaponId: 'wpn_rail',
+    tier: 1,
+    name: 'Twin-Bore Accelerator',
+    description: 'Fires an automatic Hyper-Sabot every 3rd shot instead of every 4th.',
+    singleTargetBps: 11_500,
+  },
+} as const;
+
+export const HAMMERS_TIER2: Readonly<Record<Hammer2Id, HammerDef>> = {
+  ham2_spread_overpressure: {
+    id: 'ham2_spread_overpressure',
+    weaponId: 'wpn_spread',
+    tier: 2,
+    name: 'Overpressure Core',
+    description: '+20% impact damage on inner-cone chevron lanes.',
+    singleTargetBps: 12_000,
+  },
+  ham2_spread_shrapnel_fuse: {
+    id: 'ham2_spread_shrapnel_fuse',
+    weaponId: 'wpn_spread',
+    tier: 2,
+    name: 'Shrapnel Fuse',
+    description: 'Chevron hits burst 2 non-boss micro-splinters.',
+    singleTargetBps: 10_500,
+  },
+  ham2_spread_wide_sweep: {
+    id: 'ham2_spread_wide_sweep',
+    weaponId: 'wpn_spread',
+    tier: 2,
+    name: 'Wide Sweep',
+    description: '+2 flanking darts and 100% outer-range damage retention.',
+    singleTargetBps: 11_000,
+  },
+  ham2_flame_napalm_linger: {
+    id: 'ham2_flame_napalm_linger',
+    weaponId: 'wpn_flame',
+    tier: 2,
+    name: 'Lingering Napalm',
+    description: '+50% burn and napalm zone duration and blast radius.',
+    singleTargetBps: 11_000,
+  },
+  ham2_flame_cinder_burst: {
+    id: 'ham2_flame_cinder_burst',
+    weaponId: 'wpn_flame',
+    tier: 2,
+    name: 'Cinder Burst',
+    description: 'Close-range kills erupt into a radial ember ring.',
+    singleTargetBps: 10_500,
+  },
+  ham2_flame_wildfire: {
+    id: 'ham2_flame_wildfire',
+    weaponId: 'wpn_flame',
+    tier: 2,
+    name: 'Wildfire',
+    description: '+18% Shark Fire damage against burning enemies.',
+    singleTargetBps: 11_800,
+  },
+  ham2_beam_overpierce: {
+    id: 'ham2_beam_overpierce',
+    weaponId: 'wpn_beam',
+    tier: 2,
+    name: 'Apex Overpierce',
+    description: '+2 non-boss pierce targets and +15% width-safe core beam damage.',
+    singleTargetBps: 11_500,
+  },
+  ham2_beam_resonance: {
+    id: 'ham2_beam_resonance',
+    weaponId: 'wpn_beam',
+    tier: 2,
+    name: 'Harmonic Resonance',
+    description: 'Sustained laser hits on the same target ramp +4%/s up to +24%.',
+    singleTargetBps: 12_000,
+  },
+  ham2_beam_prism_nova: {
+    id: 'ham2_beam_prism_nova',
+    weaponId: 'wpn_beam',
+    tier: 2,
+    name: 'Prism Nova',
+    description: 'Beam kills emit 4-way non-boss micro-sparks.',
+    singleTargetBps: 10_500,
+  },
+  ham2_seeker_swarm_echo: {
+    id: 'ham2_seeker_swarm_echo',
+    weaponId: 'wpn_seeker',
+    tier: 2,
+    name: 'Swarm Echo',
+    description: 'Killed targets spawn 1 free rebound seeker missile.',
+    singleTargetBps: 10_500,
+  },
+  ham2_seeker_proximity_fuse: {
+    id: 'ham2_seeker_proximity_fuse',
+    weaponId: 'wpn_seeker',
+    tier: 2,
+    name: 'Proximity Fuse',
+    description: '+25% seeker flight speed and 18 px AoE detonation.',
+    singleTargetBps: 11_500,
+  },
+  ham2_seeker_focus_overclock: {
+    id: 'ham2_seeker_focus_overclock',
+    weaponId: 'wpn_seeker',
+    tier: 2,
+    name: 'Focus Overclock',
+    description: '+20% fire cadence while holding FOCUS lock.',
+    singleTargetBps: 12_000,
+  },
+  ham2_rail_executioner: {
+    id: 'ham2_rail_executioner',
+    weaponId: 'wpn_rail',
+    tier: 2,
+    name: 'Executioner Bore',
+    description: '+25% rail damage against targets above 75% HP.',
+    singleTargetBps: 11_500,
+  },
+  ham2_rail_hyper_resonance: {
+    id: 'ham2_rail_hyper_resonance',
+    weaponId: 'wpn_rail',
+    tier: 2,
+    name: 'Hyper-Resonance',
+    description: 'Weapon swap or graze burst primes an immediate Hyper-Sabot (6 s shared ICD).',
+    singleTargetBps: 11_000,
+  },
+  ham2_rail_tungsten_core: {
+    id: 'ham2_rail_tungsten_core',
+    weaponId: 'wpn_rail',
+    tier: 2,
+    name: 'Tungsten Core',
+    description: '+20% Hyper-Sabot damage and +50% non-boss shock splash.',
+    singleTargetBps: 12_000,
+  },
+} as const;
+
+export const HAMMERS: Readonly<Record<HammerId, HammerDef>> = {
+  ...HAMMERS_TIER1,
+  ...HAMMERS_TIER2,
+} as const;
+
+export function getHammersForWeapon(weaponId: WeaponId, tier: 1 | 2): readonly HammerDef[] {
+  const order = tier === 1 ? HAMMER1_ORDER : HAMMER2_ORDER;
+  const out: HammerDef[] = [];
+  for (const id of order) {
+    const def = HAMMERS[id];
+    if (def.weaponId === weaponId) out.push(def);
+  }
+  return out;
+}

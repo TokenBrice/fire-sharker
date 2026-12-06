@@ -25,7 +25,7 @@ import { absInt, clampInt, divTrunc, fxMul, fxSin, FX_INV_SQRT2, maxInt, minInt 
 import {
   encodeReplayJson,
   ReplayRecorder,
-  type ReplayFileV2,
+  type ReplayFileV3,
   type ReplayHeader,
   type ReplayRetrofitFn,
   type ReplayStepFn,
@@ -49,7 +49,7 @@ export const SECTOR1_ONLY_STEP_OPTS: StepOptions = { maxSectorIndex: 0 };
 
 export interface Sector1BotResult {
   readonly world: WorldState;
-  readonly replay: ReplayFileV2;
+  readonly replay: ReplayFileV3;
   /** Tick the sortie reached `Victory` (includes the 120t sector-clear grace). */
   readonly clearTicks: number;
   /** Tick Boss Colossus spawned, i.e. the stage time before the boss. */

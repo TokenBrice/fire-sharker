@@ -749,6 +749,8 @@ describe('WT2A — Weapon Mastery Trees & Fixed 1P/2P XP Pool', () => {
         wpn_spread: { xp: 1_500, unlockedNodeIds: [] },
         wpn_flame: { xp: 1_500, unlockedNodeIds: [] },
         wpn_beam: { xp: 1_500, unlockedNodeIds: [] },
+        wpn_seeker: { xp: 0, unlockedNodeIds: [] },
+        wpn_rail: { xp: 0, unlockedNodeIds: [] },
       },
     };
     const flameNodes = MASTERY_TREES.wpn_flame.nodes;

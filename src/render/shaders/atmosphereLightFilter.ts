@@ -13,6 +13,7 @@
  *  - All modes pass final RGB through `chromaGate(vec3)` and re-premultiply cleanly.
  *  - `L2b_AirShadows` and `L6..L8` NEVER receive this filter.
  */
+import type { WeaponId } from '@content/types';
 import { Filter, GlProgram, UniformGroup } from 'pixi.js';
 import { RENDER_SCALE } from '@content/display';
 import { FX_SCALE } from '@sim/constants';
@@ -203,7 +204,7 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
     let maxY = -Infinity;
     let muzzleX = 0;
     let muzzleY = 0;
-    let weaponId: 'wpn_spread' | 'wpn_flame' | 'wpn_beam' | null = null;
+    let weaponId: WeaponId | null = null;
 
     for (let i = 0; i < shots.length; i++) {
       const shot = shots[i]!;

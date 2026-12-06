@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createDefaultMirrorRanks } from '@content/mirror';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
-import { DEFAULT_RUN_RULES } from '@content/types';
+import { DEFAULT_RUN_RULES, PAR_BUILD_BY_SECTOR } from '@content/types';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
 import {
   ReplayRecorder,
@@ -12,7 +13,7 @@ import {
   launchSpecFromReplayHeader,
   replayHeaderFromLaunchSpec,
   verifyReplay,
-  type ReplayFileV2,
+  type ReplayFileV3,
 } from '@sim/replay';
 import { scaleBps } from '@sim/math/fixed';
 import { computeStateHash, createWorldState } from '@sim/state/world';
@@ -20,7 +21,7 @@ import { stepWorld } from '@sim/step';
 import { applyRetrofitCommand, resolvePlayerLoadout } from '@sim/systems/progression';
 import type { LaunchRunSpec } from '@content/saveTypes';
 
-function recordShortReplay(ticks = 10): ReplayFileV2 {
+function recordShortReplay(ticks = 10): ReplayFileV3 {
   const loadout = resolvePlayerLoadout(
     {
       airframeId: 'chassis_balanced',
@@ -70,7 +71,7 @@ function recordShortReplay(ticks = 10): ReplayFileV2 {
 describe('sim/replay schema verification & codecs', () => {
   it('verifyReplay immediately rejects a mismatched simSchemaVersion without creating or stepping the world', () => {
     const valid = recordShortReplay(8);
-    const staleSchema: ReplayFileV2 = { ...valid, simSchemaVersion: SIM_SCHEMA_VERSION - 1 };
+    const staleSchema: ReplayFileV3 = { ...valid, simSchemaVersion: SIM_SCHEMA_VERSION - 1 };
 
     const createWorldFn = vi.fn(() => {
       throw new Error('createWorldFn must not be called on schema mismatch');
@@ -121,13 +122,131 @@ describe('sim/replay schema verification & codecs', () => {
     });
   });
 
-  it('explicitly rejects ReplayFileV1 in both JSON and FSHK binary codecs', () => {
+  it('explicitly rejects ReplayFileV1 and ReplayFileV2 in both JSON and FSHK binary codecs', () => {
     const replay = recordShortReplay(4);
     expect(() => decodeReplayJson(JSON.stringify({ ...replay, formatVersion: 1 }))).toThrow(/ReplayFileV1/);
+    expect(() => decodeReplayJson(JSON.stringify({ ...replay, formatVersion: 2 }))).toThrow(/ReplayFileV2/);
     const v1Bin = encodeReplayBinary(replay).slice();
     v1Bin[4] = 1;
     v1Bin[5] = 0;
     expect(() => decodeReplayBinary(v1Bin)).toThrow(/ReplayFileV1/);
+    const v2Bin = encodeReplayBinary(replay).slice();
+    v2Bin[4] = 2;
+    v2Bin[5] = 0;
+    expect(() => decodeReplayBinary(v2Bin)).toThrow(/ReplayFileV2/);
+  });
+
+  it('v0.4 ReplayFileV3 round-trips WeaponLevel 1..6, mirrorRanks, mirrorDisabled, initialDraftQueue, ordered multi-command same-tick verification & rejects bad/trailing commands', () => {
+    const loadout = resolvePlayerLoadout(
+      {
+        airframeId: 'chassis_balanced',
+        primaryWeaponId: 'wpn_seeker',
+        primaryEvolutionId: null,
+        secondaryWeaponId: 'wpn_rail',
+        secondaryEvolutionId: null,
+        modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
+      },
+      CONTENT_REGISTRY,
+    );
+    const customMirror = {
+      ...createDefaultMirrorRanks(),
+      mirror_dual_hardpoint: 1,
+      mirror_rerolls: 3,
+      mirror_vanguard_drop: 1,
+    };
+    const spec: LaunchRunSpec = {
+      rules: {
+        ...DEFAULT_RUN_RULES,
+        kind: 'drop_in',
+        startSectorIndex: 4,
+        maxSectorIndex: 5,
+        maxWeaponLevel: 6,
+        mirrorDisabled: true,
+        initialDraftQueue: PAR_BUILD_BY_SECTOR[4].initialDraftQueue,
+      },
+      seed: 7777,
+      mode: 'solo',
+      sectorStart: 'sec_5_frostbound_perimeter',
+      startWeaponLevel: 6,
+      initialAutofire: [true, false],
+      p1Loadout: loadout,
+      p2Loadout: null,
+      ownedBlueprints: [],
+      initialRerolls: 3,
+      mirrorRanks: customMirror,
+    };
+
+    const recorder = new ReplayRecorder(replayHeaderFromLaunchSpec(spec, CONTENT_HASH));
+    const world = buildWorldFromLaunchSpec(spec, CONTENT_REGISTRY, CONTENT_HASH);
+    expect(world.players[0].weaponLevel).toBe(6);
+    expect(world.rules.maxWeaponLevel).toBe(6);
+    expect(world.rules.mirrorDisabled).toBe(true);
+    expect(world.rules.initialDraftQueue).toEqual(PAR_BUILD_BY_SECTOR[4].initialDraftQueue);
+
+    // Ordered multi-command chain at tick 0 (must execute in order BEFORE tick-0 checkpoint hash).
+    const appliedOrder: string[] = [];
+    const applyOrdered = (w: typeof world, cmd: { atTick: number; pilot: 0 | 1; action: string }): boolean => {
+      appliedOrder.push(`${cmd.atTick}:${cmd.pilot}:${cmd.action}`);
+      w.economy.score += cmd.action === 'reroll' ? 1 : 10;
+      return true;
+    };
+    const cmds = [
+      { atTick: 0, pilot: 0 as const, action: 'reroll' as const },
+      { atTick: 0, pilot: 0 as const, action: 'pick_1' as const },
+      { atTick: 0, pilot: 0 as const, action: 'pick_2' as const },
+    ];
+    for (const c of cmds) {
+      recorder.recordRetrofitCommand(c);
+      applyOrdered(world, c);
+    }
+    const postChainHash = computeStateHash(world);
+    recorder.recordCheckpoint(0, postChainHash);
+    for (let t = 0; t < 4; t++) {
+      recorder.recordTick(0, 0);
+      stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
+    }
+    const replay = recorder.finalize(computeStateHash(world));
+
+    for (const decoded of [decodeReplayJson(encodeReplayJson(replay)), decodeReplayBinary(encodeReplayBinary(replay))]) {
+      expect(decoded).toEqual(replay);
+      expect(decoded.formatVersion).toBe(3);
+      expect(decoded.startWeaponLevel).toBe(6);
+      expect(decoded.rules.maxWeaponLevel).toBe(6);
+      expect(decoded.rules.mirrorDisabled).toBe(true);
+      expect(decoded.rules.initialDraftQueue).toEqual(PAR_BUILD_BY_SECTOR[4].initialDraftQueue);
+      expect(decoded.mirrorRanks).toEqual(customMirror);
+
+      appliedOrder.length = 0;
+      const verdict = verifyReplay(
+        decoded,
+        (w, p1, p2) => stepWorld(w, p1, p2, CONTENT_REGISTRY, { maxSectorIndex: 5 }),
+        (f) => buildWorldFromLaunchSpec(launchSpecFromReplayHeader(f), CONTENT_REGISTRY, f.contentHash),
+        (w, c) => applyOrdered(w, c),
+      );
+      expect(verdict.ok).toBe(true);
+      expect(appliedOrder).toEqual(['0:0:reroll', '0:0:pick_1', '0:0:pick_2']);
+    }
+
+    // Reject invalid pilot, invalid action, negative/out-of-order tick, and trailing unapplied command!
+    const badPilot = { ...replay, retrofitCommands: [{ atTick: 0, pilot: 2 as unknown as 0, action: 'pick_0' as const }] };
+    expect(verifyReplay(badPilot, () => {}, () => world, () => true).ok).toBe(false);
+
+    const badAction = { ...replay, retrofitCommands: [{ atTick: 0, pilot: 0 as const, action: 'pick_9' as unknown as 'pick_0' }] };
+    expect(verifyReplay(badAction, () => {}, () => world, () => true).ok).toBe(false);
+
+    const outOfOrder = {
+      ...replay,
+      retrofitCommands: [
+        { atTick: 2, pilot: 0 as const, action: 'pick_0' as const },
+        { atTick: 1, pilot: 0 as const, action: 'pick_1' as const },
+      ],
+    };
+    expect(verifyReplay(outOfOrder, () => {}, () => world, () => true).reason).toMatch(/out-of-order/);
+
+    const trailing = { ...replay, retrofitCommands: [...cmds, { atTick: 99, pilot: 0 as const, action: 'pick_0' as const }] };
+    const trailingRes = verifyReplay(trailing, () => {}, () => world, () => true);
+    expect(trailingRes.ok).toBe(false);
+    expect(trailingRes.reason).toMatch(/trailing unapplied/);
   });
 
   it('P0-1: Phase-3 Boss Practice replay preserves startSegmentIndex=7 and practicePhase=3 across JSON + FSHK', () => {

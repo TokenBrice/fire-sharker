@@ -20,6 +20,8 @@ const EVOS_BY_WEAPON: Readonly<Record<WeaponId, readonly EvolutionId[]>> = {
   wpn_spread: ['evol_spread_flak', 'evol_spread_buckshot'],
   wpn_flame: ['evol_flame_backdraft', 'evol_flame_napalm'],
   wpn_beam: ['evol_beam_pierce', 'evol_beam_arc'],
+  wpn_seeker: [],
+  wpn_rail: [],
 };
 
 const TIER_TONE = { standard: 'cyan', military: 'amber', prototype: 'crimson' } as const;

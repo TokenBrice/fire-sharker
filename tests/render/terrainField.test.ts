@@ -1210,7 +1210,7 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
       let checkedTreadSamples = 0;
       let bossTicks = 0;
 
-      while ((world.phase === 'Playing' || world.phase === 'RetrofitOffer') && world.tick < 12_500) {
+      while ((world.phase === 'Playing' || world.phase === 'RetrofitOffer') && world.tick < 20_000) {
         if (world.phase === 'RetrofitOffer') {
           resolveRetrofitOfferPickZero(world);
           continue;

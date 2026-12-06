@@ -155,6 +155,94 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
     hitCapacitorGauge: 0,
     tags: ['wpn_spread'],
   },
+
+  // Volt-Seeker Swarm (W0 compile-safe Lv 1-4 stub; WT1A installs final 6-tier homing curves).
+  // 10 shots/s (cooldown 6t, 600 % 6 === 0). Emitted DPS: 190 / 285 / 395 / 530.
+  wpn_seeker: {
+    id: 'wpn_seeker',
+    tiers: [
+      {
+        level: 1,
+        cooldownTicks: 6,
+        emitters: [
+          { damageSub: 700, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+          { damageSub: 600, speedFx: 1792, count: 2, spreadAng: 64, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+        ],
+      },
+      {
+        level: 2,
+        cooldownTicks: 6,
+        emitters: [
+          { damageSub: 1050, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+          { damageSub: 900, speedFx: 1792, count: 2, spreadAng: 72, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+        ],
+      },
+      {
+        level: 3,
+        cooldownTicks: 6,
+        emitters: [
+          { damageSub: 1350, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+          { damageSub: 650, speedFx: 1792, count: 4, spreadAng: 96, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+        ],
+      },
+      {
+        level: 4,
+        cooldownTicks: 6,
+        emitters: [
+          { damageSub: 1700, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+          { damageSub: 900, speedFx: 1792, count: 4, spreadAng: 112, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+        ],
+      },
+    ],
+    falloff: { nearFx: 92_160, farFx: 92_160, farBps: 10_000 },
+    hitCapacitorGauge: 0,
+    tags: ['wpn_seeker'],
+  },
+
+  // Cobalt Hyper-Rail (W0 compile-safe Lv 1-4 stub; WT1A installs final 6-tier Hyper-Sabot curves).
+  // 10 shots/s (cooldown 6t, 600 % 6 === 0), supersonic 16 px/t (4096 fx/t). Emitted DPS: 205 / 310 / 435 / 590.
+  wpn_rail: {
+    id: 'wpn_rail',
+    tiers: [
+      {
+        level: 1,
+        cooldownTicks: 6,
+        emitters: [
+          { damageSub: 2050, speedFx: 4096, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+        ],
+      },
+      {
+        level: 2,
+        cooldownTicks: 6,
+        emitters: [
+          { damageSub: 2300, speedFx: 4096, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 896, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+          { damageSub: 400, speedFx: 4096, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1536, hitboxRadiusFx: 512, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+          { damageSub: 400, speedFx: 4096, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1536, hitboxRadiusFx: 512, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+        ],
+      },
+      {
+        level: 3,
+        cooldownTicks: 6,
+        emitters: [
+          { damageSub: 3150, speedFx: 4096, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+          { damageSub: 600, speedFx: 4096, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1792, hitboxRadiusFx: 512, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+          { damageSub: 600, speedFx: 4096, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1792, hitboxRadiusFx: 512, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+        ],
+      },
+      {
+        level: 4,
+        cooldownTicks: 6,
+        emitters: [
+          { damageSub: 4100, speedFx: 4096, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+          { damageSub: 900, speedFx: 4096, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -2048, hitboxRadiusFx: 640, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+          { damageSub: 900, speedFx: 4096, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 2048, hitboxRadiusFx: 640, rangeFx: 92_160, pierce: 0, lingerTicks: 0 },
+        ],
+      },
+    ],
+    falloff: { nearFx: 92_160, farFx: 92_160, farBps: 10_000 },
+    hitCapacitorGauge: 0,
+    tags: ['wpn_rail'],
+  },
 };
 
 export const EVOLUTIONS: Readonly<Record<EvolutionId, EvolutionDef>> = {

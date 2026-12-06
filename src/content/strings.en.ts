@@ -50,6 +50,14 @@ export const STRINGS_EN = {
       name: 'Cyan Chevron Fan',
       desc: 'Full-screen 3-to-9-way chevron fan. 260–732 close DPS, 75% at range for wide crowd control.',
     },
+    wpn_seeker: {
+      name: 'Volt-Seeker Swarm',
+      desc: 'Forward needles paired with curving homing seeker missiles. Hold FOCUS for single-target lock.',
+    },
+    wpn_rail: {
+      name: 'Cobalt Hyper-Rail',
+      desc: 'Supersonic tungsten sabots with 50% armor penetration and an automatic Hyper-Sabot every 4th shot.',
+    },
   } satisfies Record<WeaponId, Entry>,
 
   evolutions: {

@@ -418,6 +418,13 @@ function stepBossMotion(world: WorldState, bossDef: BossDef): void {
       }
       break;
     }
+    case 'charge_lunge':
+    case 'swoop_figure8':
+    case 'apex_weave': {
+      // W0 compile-safe stub; WT2A implements full v0.4 boss motion profiles.
+      boss.y = bossDef.hoverYFx;
+      break;
+    }
   }
 
   boss.vx = boss.x - prevX;

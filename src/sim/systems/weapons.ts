@@ -5,6 +5,7 @@
  */
 import {
   LOADOUT_FLAG,
+  getWeaponTier,
   type ContentRegistry,
   type EvolutionDef,
   type EvolutionId,
@@ -82,7 +83,7 @@ function activeMasteryBps(p: PlayerState): number {
 
 function fireWeapon(world: WorldState, p: PlayerState, weaponId: WeaponId, evolutionId: EvolutionId | null, registry: ContentRegistry): void {
   const weaponDef = registry.weapons[weaponId];
-  const tierDef = weaponDef.tiers[p.weaponLevel - 1]!;
+  const tierDef = getWeaponTier(weaponDef, p.weaponLevel);
   p.fireCooldownTicks = tierDef.cooldownTicks;
   const evolution: EvolutionDef | undefined = evolutionId === null ? undefined : registry.evolutions[evolutionId];
   const masteryBps = activeMasteryBps(p);

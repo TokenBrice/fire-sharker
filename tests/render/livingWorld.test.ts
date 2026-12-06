@@ -1258,8 +1258,8 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     world.boss.fullDismantled = true;
     world.boss.x = 135 * FX_SCALE;
     world.boss.y = 90 * FX_SCALE;
-    // age = 120 - 10 = 110 (well into split_hulk phase!)
-    world.timeline.sectorClearGraceTicks = 10;
+    // age = SECTOR_CLEAR_GRACE_TICKS - (SECTOR_CLEAR_GRACE_TICKS - 110) = 110 (well into split_hulk phase!)
+    world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 110;
 
     const vfx = new VfxSystem(world.runSeed);
     vfx.observeWorld(world);

@@ -14,7 +14,163 @@
 
 export type AirframeId = 'chassis_balanced' | 'chassis_interceptor' | 'chassis_gunship' | 'chassis_phantom';
 
-export type WeaponId = 'wpn_spread' | 'wpn_flame' | 'wpn_beam';
+export type WeaponId = 'wpn_spread' | 'wpn_flame' | 'wpn_beam' | 'wpn_seeker' | 'wpn_rail';
+
+export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6;
+
+/* ------------------------------------------------------------------ */
+/* v0.4 Hades Buildcraft & Mirror of Night identity unions             */
+/* ------------------------------------------------------------------ */
+
+export type SponsorId = 'inferno' | 'volt' | 'ballistics' | 'swarm' | 'aegis';
+
+export type BoonRarity = 'common' | 'rare' | 'heroic' | 'duo';
+
+export type DraftKind = 'boon' | 'hammer_1' | 'hammer_2';
+
+export type MirrorNodeId =
+  | 'mirror_dual_hardpoint'
+  | 'mirror_reserve_hull'
+  | 'mirror_shield_cap'
+  | 'mirror_rerolls'
+  | 'mirror_requisition'
+  | 'mirror_duo_resonance'
+  | 'mirror_vanguard_drop'
+  | 'mirror_thrusters'
+  | 'mirror_tractor_array'
+  | 'mirror_ordnance_bay';
+
+export type CoreBoonId =
+  // Inferno (5)
+  | 'boon_inferno_napalm_barrage'
+  | 'boon_inferno_cinder_shots'
+  | 'boon_inferno_scorched_detonation'
+  | 'boon_inferno_thermal_purge'
+  | 'boon_inferno_blazing_overdrive'
+  // Volt (5)
+  | 'boon_volt_graze_siphon'
+  | 'boon_volt_kill_surge'
+  | 'boon_volt_static_arc'
+  | 'boon_volt_graze_radar'
+  | 'boon_volt_supercharge'
+  // Ballistics (5)
+  | 'boon_ballistics_armor_breaker'
+  | 'boon_ballistics_dismantle_payday'
+  | 'boon_ballistics_bomb_shrapnel'
+  | 'boon_ballistics_salvage_emp'
+  | 'boon_ballistics_quickdraw_shockwave'
+  // Swarm (5)
+  | 'boon_swarm_flank_turrets'
+  | 'boon_swarm_micro_missile'
+  | 'boon_swarm_point_defense'
+  | 'boon_swarm_wingman_sync'
+  | 'boon_swarm_focus_overclock'
+  // Aegis (5)
+  | 'boon_aegis_reinforced_cell'
+  | 'boon_aegis_shielded_ram'
+  | 'boon_aegis_medal_tractor'
+  | 'boon_aegis_emergency_bulwark'
+  | 'boon_aegis_afterburner_thrusters';
+
+export type DuoBoonId =
+  | 'duo_plasma_storm'
+  | 'duo_cinder_drones'
+  | 'duo_tempest_capacitor'
+  | 'duo_barrage_protocol'
+  | 'duo_thermobaric_payload'
+  | 'duo_vanguard_breaker';
+
+export type BoonId = CoreBoonId | DuoBoonId;
+
+export type Hammer1Id =
+  | 'ham1_spread_flak'
+  | 'ham1_spread_buckshot'
+  | 'ham1_spread_ricochet'
+  | 'ham1_flame_napalm'
+  | 'ham1_flame_backdraft'
+  | 'ham1_flame_jet_lance'
+  | 'ham1_beam_railbeam'
+  | 'ham1_beam_arc'
+  | 'ham1_beam_refraction'
+  | 'ham1_seeker_macross'
+  | 'ham1_seeker_breach'
+  | 'ham1_seeker_salvo'
+  | 'ham1_rail_ricochet'
+  | 'ham1_rail_rupture'
+  | 'ham1_rail_twin_bore';
+
+export type Hammer2Id =
+  | 'ham2_spread_overpressure'
+  | 'ham2_spread_shrapnel_fuse'
+  | 'ham2_spread_wide_sweep'
+  | 'ham2_flame_napalm_linger'
+  | 'ham2_flame_cinder_burst'
+  | 'ham2_flame_wildfire'
+  | 'ham2_beam_overpierce'
+  | 'ham2_beam_resonance'
+  | 'ham2_beam_prism_nova'
+  | 'ham2_seeker_swarm_echo'
+  | 'ham2_seeker_proximity_fuse'
+  | 'ham2_seeker_focus_overclock'
+  | 'ham2_rail_executioner'
+  | 'ham2_rail_hyper_resonance'
+  | 'ham2_rail_tungsten_core';
+
+export type HammerId = Hammer1Id | Hammer2Id;
+
+export interface DraftOption {
+  readonly kind: DraftKind;
+  readonly id: BoonId | HammerId;
+  readonly rarity: BoonRarity;
+  readonly sponsorId: SponsorId | null;
+  readonly weaponId: WeaponId | null;
+  readonly nextRank: number;
+}
+
+export interface ActiveBoonEntry {
+  readonly boonId: BoonId;
+  readonly rarity: BoonRarity;
+  rank: number;
+}
+
+export interface ActiveHammerEntry {
+  readonly weaponId: WeaponId;
+  readonly hammerId: HammerId;
+}
+
+export interface ParSectorBuild {
+  readonly sectorIndex: 0 | 1 | 2 | 3 | 4 | 5;
+  readonly parWeaponLevel: WeaponLevel;
+  readonly parPips: number;
+  readonly initialDraftQueue: readonly DraftKind[];
+}
+
+/** Shared par build progression across Sectors 1–6 (Drop-In, Boss Practice & test gates). */
+export const PAR_BUILD_BY_SECTOR: readonly [
+  ParSectorBuild,
+  ParSectorBuild,
+  ParSectorBuild,
+  ParSectorBuild,
+  ParSectorBuild,
+  ParSectorBuild,
+] = [
+  { sectorIndex: 0, parWeaponLevel: 2, parPips: 0, initialDraftQueue: ['boon'] },
+  { sectorIndex: 1, parWeaponLevel: 3, parPips: 1, initialDraftQueue: ['hammer_1', 'boon', 'boon'] },
+  { sectorIndex: 2, parWeaponLevel: 4, parPips: 1, initialDraftQueue: ['hammer_1', 'boon', 'boon', 'boon', 'boon'] },
+  { sectorIndex: 3, parWeaponLevel: 5, parPips: 0, initialDraftQueue: ['hammer_1', 'boon', 'boon', 'boon', 'boon', 'boon'] },
+  {
+    sectorIndex: 4,
+    parWeaponLevel: 5,
+    parPips: 4,
+    initialDraftQueue: ['hammer_1', 'hammer_2', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon'],
+  },
+  {
+    sectorIndex: 5,
+    parWeaponLevel: 6,
+    parPips: 0,
+    initialDraftQueue: ['hammer_1', 'hammer_2', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon'],
+  },
+] as const;
 
 export type EvolutionId =
   | 'evol_flame_napalm'
@@ -250,7 +406,7 @@ export interface RunRules {
   readonly startSegmentIndex: number;
   readonly practicePhase: 1 | 2 | 3;
   readonly maxSectorIndex: number;
-  readonly maxWeaponLevel: 1 | 2 | 3 | 4;
+  readonly maxWeaponLevel: WeaponLevel;
   readonly rewardRateBps: number;
   readonly rewardsEnabled: boolean;
   readonly fragmentsEnabled: boolean;
@@ -259,6 +415,8 @@ export interface RunRules {
   readonly sortieMultCapBps: number;
   readonly grazeMomentumMaxBps: number;
   readonly armedContractId: ContractId | null;
+  readonly mirrorDisabled?: boolean;
+  readonly initialDraftQueue?: readonly DraftKind[];
 }
 
 export const DEFAULT_RUN_RULES: RunRules = {
@@ -276,6 +434,8 @@ export const DEFAULT_RUN_RULES: RunRules = {
   sortieMultCapBps: 30_000,
   grazeMomentumMaxBps: 15_000,
   armedContractId: null,
+  mirrorDisabled: false,
+  initialDraftQueue: [],
 };
 
 export type TechTier = 1 | 2 | 3;
@@ -422,7 +582,7 @@ export interface ProjectileEmitterDef {
 }
 
 export interface WeaponTierDef {
-  readonly level: 1 | 2 | 3 | 4;
+  readonly level: WeaponLevel;
   readonly cooldownTicks: number;
   readonly emitters: readonly ProjectileEmitterDef[];
 }
@@ -434,20 +594,30 @@ export interface RangeFalloffDef {
   readonly farBps: number;
 }
 
+export type WeaponTierTuple =
+  | readonly [WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef]
+  | readonly [WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef];
+
 export interface WeaponDef {
   readonly id: WeaponId;
-  readonly tiers: readonly [WeaponTierDef, WeaponTierDef, WeaponTierDef, WeaponTierDef];
+  readonly tiers: WeaponTierTuple;
   readonly falloff: RangeFalloffDef;
   readonly hardRangeCapFx?: number;
   readonly hitCapacitorGauge: number;
   readonly tags: readonly LoadoutTag[];
 }
 
+/** Safe tier lookup supporting both 4-tier (W0 transition) and 6-tier (v0.4) weapon definitions. */
+export function getWeaponTier(def: WeaponDef, level: WeaponLevel): WeaponTierDef {
+  const idx = level - 1;
+  return def.tiers[idx] ?? def.tiers[def.tiers.length - 1]!;
+}
+
 export type EvolutionBehaviorDef =
   | {
       readonly kind: 'burn';
       readonly dpsSub: number;
-      readonly dpsSubByLevel?: readonly [number, number, number, number];
+      readonly dpsSubByLevel?: readonly number[];
       readonly durationTicks: number;
     }
   | { readonly kind: 'ordnance_breaker' }
@@ -638,6 +808,10 @@ export type EnemyAttackPattern = 'aimed' | 'radial' | 'curtain' | 'spiral' | 'be
 
 export type GuaranteedDropKind = 'power' | 'bomb' | 'retrofit_crate' | 'blueprint_fragment' | 'medal_cache';
 
+export type BossZoneKind = 'cryo_zone' | 'slag_pool' | 'mortar_zone';
+
+export type HazardShape = 'circle' | 'rect';
+
 export interface EnemyAttackDef {
   readonly pattern: EnemyAttackPattern;
   readonly cooldownTicks: number;
@@ -655,6 +829,20 @@ export interface EnemyAttackDef {
   readonly beamLengthFx?: number;
   readonly telegraphTicks?: number;
   readonly durationTicks?: number;
+  readonly bindToSource?: boolean;
+  readonly beamAngVelAng?: number;
+  readonly brakeAfterTicks?: number;
+  readonly spiralAngPerTick?: number;
+  readonly spiralDir?: 1 | -1;
+  readonly burstCount?: number;
+  readonly burstGapTicks?: number;
+  readonly zoneKind?: BossZoneKind;
+  readonly zoneShape?: HazardShape;
+  readonly zoneRadiusFx?: number;
+  readonly zoneHalfWFx?: number;
+  readonly zoneHalfHFx?: number;
+  readonly zoneDurationTicks?: number;
+  readonly zoneTelegraphTicks?: number;
 }
 
 export interface EnemyDef {
@@ -719,6 +907,7 @@ export interface SpawnEventDef {
   readonly coopOnly?: boolean;
   readonly minThreatRank?: number;
   readonly guaranteedDrop?: GuaranteedDropKind;
+  readonly isMiniBoss?: boolean;
 }
 
 export interface ElasticVariantDef {
@@ -737,6 +926,7 @@ export interface FixedSetPieceSegmentDef {
   readonly durationTicks: number;
   readonly scrollSpeedFx: number;
   readonly events: readonly SpawnEventDef[];
+  readonly isBreatherTail?: boolean;
 }
 
 export interface ElasticTransitSegmentDef {
@@ -804,6 +994,30 @@ export type BossMotionDef =
       readonly kind: 'waypoints';
       readonly points: readonly { readonly xFx: number; readonly yFx: number; readonly dwellTicks: number }[];
       readonly speedFx: number;
+    }
+  | {
+      readonly kind: 'charge_lunge';
+      readonly lungeYFx: number;
+      readonly chargeSpeedFx: number;
+      readonly retreatSpeedFx: number;
+      readonly warningTicks: number;
+      readonly dwellTicks: number;
+      readonly cycleTicks: number;
+      readonly amplitudeFx?: number;
+      readonly periodTicks?: number;
+    }
+  | {
+      readonly kind: 'swoop_figure8';
+      readonly amplitudeXFx: number;
+      readonly amplitudeYFx: number;
+      readonly periodTicks: number;
+    }
+  | {
+      readonly kind: 'apex_weave';
+      readonly amplitudeXFx: number;
+      readonly amplitudeYFx: number;
+      readonly periodTicks: number;
+      readonly harmonic?: number;
     };
 
 export interface BossHullContactBox {
@@ -828,11 +1042,60 @@ export interface BossPartDef {
   readonly attacks: readonly EnemyAttackDef[];
 }
 
+export interface BossWindEventDef {
+  readonly intervalTicks: number;
+  readonly telegraphTicks: number;
+  readonly durationTicks: number;
+  readonly forceFx: number;
+  readonly alternating?: boolean;
+}
+
+export interface BossTetherAttackDef {
+  readonly partAId: BossPartId;
+  readonly partBId: BossPartId;
+  readonly damageSub: number;
+  readonly widthFx: number;
+  readonly telegraphTicks: number;
+  readonly durationTicks: number;
+  readonly cooldownTicks: number;
+}
+
+export interface BossPartShutterCycleDef {
+  readonly groupA: readonly BossPartId[];
+  readonly groupB: readonly BossPartId[];
+  readonly periodTicks: number;
+  readonly transitionTicks?: number;
+}
+
+export interface BossSummonDef {
+  readonly enemyId: EnemyId;
+  readonly count: number;
+  readonly path: EnemyPathKind;
+  readonly hpScaleBps: number;
+  readonly intervalTicks: number;
+  readonly initialDelayTicks: number;
+  readonly maxAlive: number;
+  readonly phaseAddSalvageCap: number;
+  readonly requiresPartId?: BossPartId;
+  readonly spawnFromPart?: boolean;
+}
+
 export interface BossPhaseDef {
   readonly hpThresholdBps: number;
   readonly coreAttacks: readonly EnemyAttackDef[];
   readonly activePartIds: readonly BossPartId[];
   readonly spawnEvents: readonly SpawnEventDef[];
+  readonly motion?: BossMotionDef;
+  readonly windEvent?: BossWindEventDef;
+  readonly tetherAttack?: BossTetherAttackDef;
+  readonly partShutterCycle?: BossPartShutterCycleDef;
+  readonly summons?: readonly BossSummonDef[];
+}
+
+export interface BossEnragePhaseDef extends BossPhaseDef {
+  readonly survivingPartId: BossPartId;
+  readonly variantIndex: number;
+  readonly label?: string;
 }
 
 export interface PointBlankHazardDef {
@@ -855,7 +1118,7 @@ export interface BossDef {
   readonly coopHpScaleBps: 18000;
   readonly coreArmorMultBps: 2500;
   readonly timeoutTicks: number;
-  readonly bombDamageCapSub: 60000;
+  readonly bombDamageCapSub: number;
   readonly extendOnDefeat: boolean;
   readonly motion: BossMotionDef;
   readonly phaseTrigger: BossPhaseTrigger;
@@ -865,6 +1128,7 @@ export interface BossDef {
   readonly contactDamageSub: number;
   readonly parts: readonly BossPartDef[];
   readonly phases: readonly BossPhaseDef[];
+  readonly enragePhases?: readonly BossEnragePhaseDef[];
   readonly pointBlankHazard: PointBlankHazardDef | null;
   readonly salvageReward: number;
   readonly timeoutSalvageReward: number;

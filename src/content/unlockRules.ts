@@ -5,15 +5,24 @@
 // `src/sim/**`, `src/platform/**`, and `src/ui/**`.
 import { AIRFRAMES } from './airframes';
 import { MODULES } from './modules';
-import type { EquippedModuleSlot, PilotLoadout, SquadronSaveV2 } from './saveTypes';
+import type { EquippedModuleSlot, PilotLoadout, PilotLoadoutV3, SquadronSaveV2, SquadronSaveV3 } from './saveTypes';
 import type { AirframeId, BossId, ContentRegistry, EvolutionId, ModuleId, ModuleSlot, ModuleTier, TechTier, WeaponId } from './types';
 import { EVOLUTIONS, WEAPONS } from './weapons';
 
 /** One-time Squadron XP awarded per first-ever boss reach (paid on non-abort commit only). */
 export const BOSS_REACH_XP_BONUS = 40;
 
-/** Starter weapon trinity every squadron owns. */
+/** Starter weapon trinity every v1.0 squadron owns (WT1A switches to all 5 starter weapons). */
 export const STARTER_WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
+
+/** Canonical v0.4 5-weapon starter roster (all 5 weapons unlocked from Sortie 1). */
+export const V04_STARTER_WEAPON_IDS: readonly WeaponId[] = [
+  'wpn_spread',
+  'wpn_flame',
+  'wpn_beam',
+  'wpn_seeker',
+  'wpn_rail',
+];
 
 const MODULE_SLOT_ORDER: readonly ModuleSlot[] = ['shield_core', 'wingman', 'ordnance', 'avionics'];
 
@@ -365,4 +374,107 @@ export function sanitizeLoadout(
     secondaryEvolutionId,
     modules,
   };
+}
+
+/**
+ * Derives durable v0.4 V3 progression milestones from `reachedBossIds` and Campaign-only
+ * `clearedBossIds`:
+ *  - `reachedBossIds` unlocks Boss Practice immediately (all phases & par weapon level).
+ *  - `clearedBossIds` derives `unlockedActCiphers` (S2 -> 1, S4 -> 2) and `threatRankUnlocked` (S6).
+ *  - Ensures MK-I airframe and all 5 v0.4 starter weapons are always unlocked.
+ */
+export function applyMilestoneUnlocksV3(save: SquadronSaveV3): SquadronSaveV3 {
+  let nextActCiphers = save.unlockedActCiphers;
+  let nextThreatUnlocked = save.threatRankUnlocked;
+  const nextPractice: BossId[] = [...save.unlockedBossPractice];
+  let practiceChanged = false;
+
+  for (const bossId of save.reachedBossIds) {
+    const milestone = BOSS_MILESTONES[bossId];
+    if (milestone === undefined) continue;
+    if (milestone.reach.unlockBossPractice && !nextPractice.includes(bossId)) {
+      nextPractice.push(bossId);
+      practiceChanged = true;
+    }
+  }
+
+  for (const bossId of save.clearedBossIds) {
+    const milestone = BOSS_MILESTONES[bossId];
+    if (milestone === undefined) continue;
+    if (milestone.defeat.minActCiphers > nextActCiphers) {
+      nextActCiphers = milestone.defeat.minActCiphers;
+    }
+    if (milestone.defeat.unlockThreatRanks) {
+      nextThreatUnlocked = true;
+    }
+  }
+
+  let airframesChanged = false;
+  const nextAirframes: AirframeId[] = [...save.unlockedAirframes];
+  if (!nextAirframes.includes('chassis_balanced')) {
+    nextAirframes.unshift('chassis_balanced');
+    airframesChanged = true;
+  }
+
+  let weaponsChanged = false;
+  const nextWeapons: WeaponId[] = [...save.unlockedWeapons];
+  for (const w of V04_STARTER_WEAPON_IDS) {
+    if (!nextWeapons.includes(w)) {
+      nextWeapons.push(w);
+      weaponsChanged = true;
+    }
+  }
+
+  if (
+    nextActCiphers === save.unlockedActCiphers &&
+    nextThreatUnlocked === save.threatRankUnlocked &&
+    !practiceChanged &&
+    !airframesChanged &&
+    !weaponsChanged
+  ) {
+    return save;
+  }
+
+  return {
+    ...save,
+    unlockedActCiphers: nextActCiphers,
+    threatRankUnlocked: nextThreatUnlocked,
+    unlockedBossPractice: practiceChanged ? nextPractice : save.unlockedBossPractice,
+    unlockedAirframes: airframesChanged ? nextAirframes : save.unlockedAirframes,
+    unlockedWeapons: weaponsChanged ? nextWeapons : save.unlockedWeapons,
+  };
+}
+
+/** Sanitizes a persistent v0.4 `PilotLoadoutV3` against ownership and `mirror_dual_hardpoint`. */
+export function sanitizeLoadoutV3(
+  save: SquadronSaveV3,
+  loadout: PilotLoadoutV3,
+  registry?: Pick<ContentRegistry, 'airframes' | 'weapons'>,
+): PilotLoadoutV3 {
+  const airframes = registry?.airframes ?? AIRFRAMES;
+  const weapons = registry?.weapons ?? WEAPONS;
+
+  const airframeId: AirframeId =
+    airframes[loadout.airframeId] !== undefined && save.unlockedAirframes.includes(loadout.airframeId)
+      ? loadout.airframeId
+      : 'chassis_balanced';
+
+  const primaryWeaponId: WeaponId =
+    weapons[loadout.primaryWeaponId] !== undefined && save.unlockedWeapons.includes(loadout.primaryWeaponId)
+      ? loadout.primaryWeaponId
+      : 'wpn_spread';
+
+  const dualUnlocked = (save.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1;
+  let secondaryWeaponId: WeaponId | null = null;
+  if (
+    dualUnlocked &&
+    loadout.secondaryWeaponId !== null &&
+    loadout.secondaryWeaponId !== primaryWeaponId &&
+    weapons[loadout.secondaryWeaponId] !== undefined &&
+    save.unlockedWeapons.includes(loadout.secondaryWeaponId)
+  ) {
+    secondaryWeaponId = loadout.secondaryWeaponId;
+  }
+
+  return { airframeId, primaryWeaponId, secondaryWeaponId };
 }

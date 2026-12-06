@@ -5,6 +5,7 @@
 import { RENDER_H, RENDER_SCALE, RENDER_W, type DisplayScaleMode } from '@content/display';
 import {
   PICKUP_PULL_MASK,
+  getWeaponTier,
   type LoadoutTag,
   type ModuleBehaviorDef,
   type ModuleDrawbackDef,
@@ -13,7 +14,9 @@ import {
   type RetrofitBehaviorDef,
   type RetrofitEffectDef,
   type WeaponId,
+  type WeaponLevel,
 } from '@content/types';
+export type { WeaponLevel } from '@content/types';
 import { STRINGS_EN } from '@content/strings.en';
 import { SQUADRON_RANK_STEP_AFTER_6, rankFromXp, xpThresholdForRank } from '@content/unlockRules';
 import { WEAPONS } from '@content/weapons';
@@ -25,13 +28,17 @@ export const WEAPON_SHORT: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'SPREAD',
   wpn_flame: 'SHARK FIRE',
   wpn_beam: 'BEAM',
+  wpn_seeker: 'SEEKER',
+  wpn_rail: 'RAIL',
 };
 
-/** Weapon identity colour token (matches the in-playfield shot hue families). */
+/** Weapon identity colour token (matches the in-playfield shot hue families; WT3B adds lime/cobalt UI tones). */
 export const WEAPON_HUE: Readonly<Record<WeaponId, 'cyan' | 'amber' | 'emerald'>> = {
   wpn_spread: 'cyan',
   wpn_flame: 'amber',
   wpn_beam: 'emerald',
+  wpn_seeker: 'emerald',
+  wpn_rail: 'cyan',
 };
 
 export const WEAPON_ORDER: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
@@ -417,27 +424,29 @@ export function fitPlayfieldDisplay(
 // v0.2 weapon level escalation (HUD delta badge, title cards, next-level hint)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type WeaponLevel = 1 | 2 | 3 | 4;
-
 /** Plain-English archetype tagline per weapon (title cards). */
 export const WEAPON_TAGLINE: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'FULL-SCREEN FAN · CROWD CONTROL',
   wpn_flame: 'CLOSE-TO-MID TORRENT · PIERCING BURN',
   wpn_beam: 'FULL-SCREEN LASER · PIERCING FOCUS',
+  wpn_seeker: 'HOMING SWARM · OFF-AXIS LOCK',
+  wpn_rail: 'SUPERSONIC SABOT · ARMOR PENETRATION',
 };
 
 const PATTERN_UNIT: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'WAY',
   wpn_flame: 'PLUME',
   wpn_beam: 'LANE',
+  wpn_seeker: 'POD',
+  wpn_rail: 'RAIL',
 };
 
-const clampLevel = (level: number): WeaponLevel => (level <= 1 ? 1 : level >= 4 ? 4 : (Math.floor(level) as WeaponLevel));
+const clampLevel = (level: number): WeaponLevel =>
+  level <= 1 ? 1 : level >= MAX_WEAPON_LEVEL ? MAX_WEAPON_LEVEL : (Math.floor(level) as WeaponLevel);
 
 /** Number of projectile streams fired per volley at `level`. */
 export function weaponStreamCount(id: WeaponId, level: number): number {
-  const tier = WEAPONS[id].tiers[clampLevel(level) - 1];
-  if (!tier) return 0;
+  const tier = getWeaponTier(WEAPONS[id], clampLevel(level));
   let n = 0;
   for (const e of tier.emitters) n += e.count;
   return n;
@@ -450,8 +459,7 @@ export function weaponPatternLabel(id: WeaponId, level: number): string {
 
 /** Total emitted DPS (HP/s, no falloff) at `level`: Σ(damageSub × count) × 60 / cooldown / 100. */
 export function weaponEmittedDps(id: WeaponId, level: number): number {
-  const tier = WEAPONS[id].tiers[clampLevel(level) - 1];
-  if (!tier) return 0;
+  const tier = getWeaponTier(WEAPONS[id], clampLevel(level));
   let sub = 0;
   for (const e of tier.emitters) sub += e.damageSub * e.count;
   return (sub * TICK_HZ) / Math.max(1, tier.cooldownTicks) / 100;

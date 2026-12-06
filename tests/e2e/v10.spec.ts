@@ -276,6 +276,8 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 6-Tab Hangar, Drop-In & Boss 
           wpn_spread: { xp: 1_500, unlockedNodeIds: [] },
           wpn_flame: { xp: 1_500, unlockedNodeIds: [] },
           wpn_beam: { xp: 1_500, unlockedNodeIds: [] },
+          wpn_seeker: { xp: 0, unlockedNodeIds: [] },
+          wpn_rail: { xp: 0, unlockedNodeIds: [] },
         },
       });
     });

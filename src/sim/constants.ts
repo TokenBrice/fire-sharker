@@ -4,7 +4,9 @@
  * All rates are basis-points style integers (Bps: 10_000 = 100%).
  */
 
-export const SIM_SCHEMA_VERSION = 3 as const;
+import type { WeaponLevel } from '@content/types';
+
+export const SIM_SCHEMA_VERSION = 4 as const;
 export const TICK_HZ = 60;
 export const FX_SHIFT = 8;
 export const FX_SCALE = 256;
@@ -77,7 +79,9 @@ export const BEAM_GRAZE_COOLDOWN_TICKS = 30;
 export const RESCUE_BEACON_FULL_TICKS = 240;
 export const RESCUE_BEACON_FAST_TICKS = 60;
 export const SECTOR1_BOSS_TIMEOUT_TICKS = 5_400;
-export const SECTOR_CLEAR_GRACE_TICKS = 120;
+export const SECTOR_CLEAR_GRACE_TICKS = 180;
+export const VICTORY_AUTOPILOT_LOCK_TICKS = 112;
+export const MIN_CHARGE_RECHARGE_TICKS_V4 = 2_400;
 
 // Limits
 export const BASE_STARTING_LIVES = 3;
@@ -88,18 +92,34 @@ export const BASE_MAX_BOMBS = 5;
 export const BOMB_EMP_MAX_BULLETS = 50;
 export const BOMB_BOSS_DAMAGE_CAP_SUB = 60_000;
 export const MAX_RETROFITS_PER_SORTIE = 5;
+export const MAX_BOONS_PER_PILOT = 24;
 /** P icons needed to advance FROM weaponLevel (index = level - 1: Lv1→2 = 1, Lv2→3 = 2, Lv3→4 = 3; 6 total to MAX). */
 export const P_ICONS_FOR_NEXT_TIER = [1, 2, 3] as const;
+/** v0.4 6-tier P icon curve (20 total to Lv 6; activated by WT1A alongside 6-tier weapon tables). */
+export const V04_MAX_WEAPON_LEVEL = 6 as const;
+export const V04_P_ICONS_FOR_NEXT_TIER = [2, 3, 4, 5, 6] as const;
 /** In-run damage bonus per intermediate pProgress pip (+5% / pip → Lv2+ = +5%, Lv3+ = +5%, Lv3++ = +10%). */
 export const P_SUBSTEP_DMG_BONUS_BPS = 500;
+export const P_SUBSTEP_CAP_BPS = 1_000;
+export const OVERCHARGE_SURPLUS_P_INTERVAL = 3;
 export const MAX_WEAPON_LEVEL = 4;
+
+// v0.4 Boss, debuff, economy & VFX caps
+export const BOSS_HULL_SOURCE_UID = -2;
+export const CHILL_MAX_TICKS = 90;
+export const CHILL_SPEED_BPS = 7_000;
+export const CHILL_COOLDOWN_BPS = 12_000;
+export const MAX_WIND_FORCE_FX = 90;
+export const SALVAGE_MULT_BONUS_DIVISOR = 4;
+export const MAX_ARC_BOLTS_PER_PILOT = 6;
 
 /** Number of P icons needed to advance from `level` to `level + 1` (0 when already at `maxLevel`). */
 export function pIconsRequiredForNextTier(
-  level: 1 | 2 | 3 | 4,
-  maxLevel: 1 | 2 | 3 | 4 = MAX_WEAPON_LEVEL,
+  level: WeaponLevel,
+  maxLevel: WeaponLevel = MAX_WEAPON_LEVEL,
 ): number {
-  return level >= maxLevel ? 0 : P_ICONS_FOR_NEXT_TIER[level - 1]!;
+  if (level >= maxLevel) return 0;
+  return P_ICONS_FOR_NEXT_TIER[level - 1] ?? V04_P_ICONS_FOR_NEXT_TIER[level - 1] ?? 0;
 }
 export const MAX_ENEMY_BULLETS = 2048;
 export const MAX_PLAYER_SHOTS = 1024;

@@ -39,7 +39,16 @@ export type SimEventType =
   | 'evolution_proc'
   | 'wingman_fired'
   | 'boss_phase_shift'
-  | 'boss_attack_cue';
+  | 'boss_attack_cue'
+  | 'boon_picked'
+  | 'hammer_picked'
+  | 'pom_overcharge'
+  | 'boss_enrage'
+  | 'boss_wind_cue'
+  | 'player_chilled'
+  | 'beam_cancelled'
+  | 'miniboss_warning'
+  | 'victory_flyoff';
 
 export type SimEventSize = 'small' | 'medium' | 'large';
 
