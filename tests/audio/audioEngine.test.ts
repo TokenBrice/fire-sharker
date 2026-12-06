@@ -53,12 +53,15 @@ import {
   type SfxIdV2,
 } from '@audio/sfx';
 import { BGM_HANGAR } from '@audio/tracks/hangar';
-import { ALL_TRACK_IDS, getTrackDef, trackForBoss, trackForSector } from '@audio/tracks/registry';
+import { ALL_TRACK_IDS, TRACK_REGISTRY, getTrackDef, trackForBoss, trackForSector } from '@audio/tracks/registry';
 import { BGM_BOSS1, BGM_SECTOR1 } from '@audio/tracks/sector1';
 import { BGM_SECTOR2 } from '@audio/tracks/sector2';
 import { BGM_SECTOR3 } from '@audio/tracks/sector3';
 import { BGM_SECTOR4 } from '@audio/tracks/sector4';
-import { BGM_BOSS_ACT } from '@audio/tracks/bosses';
+import { BGM_SECTOR5 } from '@audio/tracks/sector5';
+import { BGM_SECTOR6 } from '@audio/tracks/sector6';
+import { BGM_BOSS_ACT, BGM_BOSS_OTAKEBI } from '@audio/tracks/bosses';
+import { BGM_GAMEOVER, BGM_TITLE, BGM_VICTORY } from '@audio/tracks/ui';
 import type {
   AudioSimEvent,
   FmFeedback,
@@ -2221,7 +2224,7 @@ function renderFullTrack(track: TrackData): { name: string; rms: number; peak: n
 }
 
 describe('WT3C — Act I & Act II YM2612 FM-Rock OST', () => {
-  it('registry wires the real compositions for bgm_sector2/3/4 & bgm_boss_act while W4C slots stay clean fallbacks', () => {
+  it('registry wires the real compositions for bgm_sector2/3/4 & bgm_boss_act while W4C slots are now dedicated tracks', () => {
     expect(getTrackDef('bgm_sector2')).toBe(BGM_SECTOR2);
     expect(getTrackDef('bgm_sector3')).toBe(BGM_SECTOR3);
     expect(getTrackDef('bgm_sector4')).toBe(BGM_SECTOR4);
@@ -2232,12 +2235,12 @@ describe('WT3C — Act I & Act II YM2612 FM-Rock OST', () => {
     expect(trackForBoss('boss_s2_dreadnought')).toBe('bgm_boss_act');
     expect(trackForBoss('boss_s4_twin_leviathan')).toBe('bgm_boss_act');
     expect(trackForBoss('boss_s3_rail_fortress')).toBe('bgm_boss1');
-    // W4C slots remain untouched aliases / one-shot stingers (same notes as their bases, distinct ids).
+    // W4C slots are dedicated compositions now — never aliases of the Act I / II tracks.
     expect(getTrackDef('bgm_sector5').id).toBe('bgm_sector5');
-    expect(trackSignature(getTrackDef('bgm_sector5'))).toBe(trackSignature(BGM_SECTOR1));
-    expect(trackSignature(getTrackDef('bgm_sector6'))).toBe(trackSignature(BGM_SECTOR1));
-    expect(trackSignature(getTrackDef('bgm_boss_otakebi'))).toBe(trackSignature(BGM_BOSS1));
-    expect(trackSignature(getTrackDef('bgm_title'))).toBe(trackSignature(BGM_HANGAR));
+    expect(trackSignature(getTrackDef('bgm_sector5'))).not.toBe(trackSignature(BGM_SECTOR1));
+    expect(trackSignature(getTrackDef('bgm_sector6'))).not.toBe(trackSignature(BGM_SECTOR1));
+    expect(trackSignature(getTrackDef('bgm_boss_otakebi'))).not.toBe(trackSignature(BGM_BOSS1));
+    expect(trackSignature(getTrackDef('bgm_title'))).not.toBe(trackSignature(BGM_HANGAR));
     expect(getTrackDef('bgm_victory')).toMatchObject({ id: 'bgm_victory', loopMode: 'once', thenTrack: 'bgm_hangar' });
     expect(getTrackDef('bgm_gameover')).toMatchObject({ id: 'bgm_gameover', loopMode: 'once', thenTrack: 'bgm_hangar' });
     expect(getTrackDef('bgm_sector2')).not.toBe(getTrackDef('bgm_sector5'));
@@ -2424,5 +2427,276 @@ describe('WT3C — Act I & Act II YM2612 FM-Rock OST', () => {
     }
     expect(signatures.size).toBe(WT3C_PATCHES.length);
     expect(renders.size).toBe(WT3C_PATCHES.length);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v1.0 WT4C — Act III YM2612 OST (S5 / S6 / Otakebi / Title / Stingers)
+// ---------------------------------------------------------------------------
+
+/** id, track, bpm, key, intro bars, loop bars, in-key pitch classes. */
+const WT4C_LOOP_TRACKS: readonly [
+  TrackId,
+  TrackData,
+  number,
+  string,
+  number,
+  number,
+  Set<number>,
+][] = [
+  ['bgm_sector5', BGM_SECTOR5, 138, 'C# Dorian', 4, 16, scale('C#', 'D#', 'E', 'F#', 'G#', 'A#', 'B')],
+  ['bgm_sector6', BGM_SECTOR6, 152, 'E minor', 4, 16, scale('E', 'F#', 'G', 'A', 'B', 'C', 'D')],
+  ['bgm_boss_otakebi', BGM_BOSS_OTAKEBI, 168, 'E harmonic minor', 4, 16, scale('E', 'F#', 'G', 'A', 'B', 'C', 'D', 'D#')],
+  ['bgm_title', BGM_TITLE, 128, 'C major', 4, 16, scale('C', 'D', 'E', 'F', 'G', 'A', 'B')],
+];
+
+/** One-shot stingers: id, track, minimum / maximum duration in seconds, in-key pitch classes. */
+const WT4C_STINGERS: readonly [TrackId, TrackData, number, number, Set<number>][] = [
+  ['bgm_victory', BGM_VICTORY, 4, 6, scale('D', 'E', 'F#', 'G', 'A', 'B', 'C#')],
+  ['bgm_gameover', BGM_GAMEOVER, 3, 5, scale('E', 'F#', 'G', 'A', 'B', 'C', 'D')],
+];
+
+interface OnceRecorded {
+  ons: number;
+  readonly offs: number[];
+}
+
+function onceSink(): { sink: SequencerSink; rec: OnceRecorded } {
+  const rec: OnceRecorded = { ons: 0, offs: [] };
+  const sink: SequencerSink = {
+    noteOn: () => {
+      rec.ons++;
+    },
+    noteOff: (_channel, time) => {
+      rec.offs.push(time);
+    },
+    cancelAll: () => undefined,
+  };
+  return { sink, rec };
+}
+
+describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Stingers)', () => {
+  it('registry wires all 13 canonical TrackIds to dedicated, non-aliased compositions with unique signatures', () => {
+    expect(ALL_TRACK_IDS).toHaveLength(13);
+    for (const id of ALL_TRACK_IDS) {
+      expect(getTrackDef(id).id, id).toBe(id);
+      expect(TRACK_REGISTRY[id], id).toBe(getTrackDef(id));
+    }
+    expect(getTrackDef('bgm_title')).toBe(BGM_TITLE);
+    expect(getTrackDef('bgm_sector5')).toBe(BGM_SECTOR5);
+    expect(getTrackDef('bgm_sector6')).toBe(BGM_SECTOR6);
+    expect(getTrackDef('bgm_boss_otakebi')).toBe(BGM_BOSS_OTAKEBI);
+    expect(getTrackDef('bgm_victory')).toBe(BGM_VICTORY);
+    expect(getTrackDef('bgm_gameover')).toBe(BGM_GAMEOVER);
+    expect(trackForSector('sec_5_frostbound_perimeter')).toBe('bgm_sector5');
+    expect(trackForSector('sec_6_sky_citadel')).toBe('bgm_sector6');
+    expect(trackForBoss('boss_s6_otakebi')).toBe('bgm_boss_otakebi');
+    // ZERO tracks share an identical pattern/signature hash across ALL 13 TrackIds.
+    const signatures = ALL_TRACK_IDS.map((id) => trackSignature(getTrackDef(id)));
+    expect(new Set(signatures).size).toBe(ALL_TRACK_IDS.length);
+  });
+
+  it('each new track has its documented tempo, key, form and section channelPatches', () => {
+    interface WT4CForm {
+      readonly intro: string;
+      readonly introPatches: Readonly<Record<number, string>> | undefined;
+      readonly loop: readonly string[];
+      readonly bPatches: Readonly<Record<number, string>>;
+    }
+    const form: Readonly<Record<'bgm_sector5' | 'bgm_sector6' | 'bgm_boss_otakebi' | 'bgm_title', WT4CForm>> = {
+      bgm_sector5: {
+        intro: 'intro_glacier',
+        introPatches: undefined,
+        loop: ['loop_A_perimeter', 'loop_B_aurora'],
+        bPatches: { 1: 'brass_fanfare', 2: 'lead_shred', 3: 'bell_arctic' },
+      },
+      bgm_sector6: {
+        intro: 'intro_ascent',
+        introPatches: { 1: 'brass_fanfare' },
+        loop: ['loop_A_citadel', 'loop_B_triumph'],
+        bPatches: { 0: 'bass_slap', 2: 'horn_naval', 3: 'brass_fanfare' },
+      },
+      bgm_boss_otakebi: {
+        intro: 'intro_otakebi',
+        introPatches: { 1: 'brass_fanfare' },
+        loop: ['loop_A_shred', 'loop_B_heroic'],
+        bPatches: { 0: 'bass_slap', 2: 'brass_fanfare', 3: 'pad_shimmer' },
+      },
+      bgm_title: {
+        intro: 'intro_march',
+        introPatches: { 2: 'lead_shred' },
+        loop: ['loop_A_attract', 'loop_B_sortie'],
+        bPatches: { 1: 'lead_shred', 2: 'brass_fanfare', 3: 'pad_shimmer' },
+      },
+    };
+    for (const [id, track, bpm, key, introBars, loopBars] of WT4C_LOOP_TRACKS) {
+      const f = form[id as keyof typeof form];
+      expect(track.id).toBe(id);
+      expect(track.bpm).toBe(bpm);
+      expect(track.key).toBe(key);
+      expect(track.stepsPerBar).toBe(16);
+      const c = compileTrack(track);
+      expect(c.stepsPerBar).toBe(16);
+      expect(c.bpm).toBe(bpm);
+      expect(c.stepDur).toBeCloseTo(60 / bpm / 4, 9);
+      expect(c.loopStart).toBe(introBars * 16);
+      expect(c.totalSteps).toBe((introBars + loopBars) * 16);
+      // Intro + exactly two named loop sections (A / B), with the documented section patch swaps.
+      expect(track.intro.map((s) => s.name)).toEqual([f.intro]);
+      expect(track.loop.map((s) => s.name)).toEqual(f.loop);
+      expect(track.intro[0]?.channelPatches).toEqual(f.introPatches);
+      const b = track.loop[1];
+      expect(b?.channelPatches).toEqual(f.bPatches);
+      // Every B-section override really changes the channel's default patch.
+      for (const [ch, patch] of Object.entries(f.bPatches)) {
+        expect(track.channels.find((cdef) => cdef.channel === Number(ch))?.patch).not.toBe(patch);
+      }
+      // The B section is a real composition: every channel's A pattern is re-voiced / re-written.
+      const aPatterns = track.loop[0]?.patterns ?? {};
+      const bPatterns = b?.patterns ?? {};
+      expect(Object.keys(bPatterns).map(Number).sort()).toEqual(Object.keys(aPatterns).map(Number).sort());
+      for (const ch of Object.keys(aPatterns).map(Number)) expect(bPatterns[ch], `${id} loop ch${ch}`).not.toBe(aPatterns[ch]);
+    }
+    expect(new Set(WT4C_LOOP_TRACKS.map(([, , bpm]) => bpm)).size).toBe(4);
+    expect(new Set(WT4C_LOOP_TRACKS.map(([, , , key]) => key)).size).toBe(4);
+  });
+
+  it('every new track is in-key, uses all 7 music voices, references only existing patches and leans on the 9 new YM2612 patches', () => {
+    for (const [id, track, , , , , allowed] of WT4C_LOOP_TRACKS) {
+      for (const pc of pitchClasses(track)) expect(allowed.has(pc), `${id} pitch class ${pc}`).toBe(true);
+      const used = new Set(compileTrack(track).byStep.flatMap((s) => s.map((n) => n.channel)));
+      expect([...used].sort(), id).toEqual([0, 1, 2, 3, 4, 5, 6]);
+      for (const ch of track.channels) expect(ch.channel).toBeLessThan(MUSIC_VOICE_COUNT);
+      for (const section of [...track.intro, ...track.loop]) {
+        for (const [ch, override] of Object.entries(section.channelPatches ?? {})) {
+          expect(PATCH_BANK[override ?? ''], `${id}/${section.name} ch${ch} → ${override}`).toBeDefined();
+          expect(track.channels.find((c) => c.channel === Number(ch))?.patch, `${id}/${section.name} ch${ch}`).not.toBe(override);
+        }
+      }
+      for (const step of compileTrack(track).byStep) {
+        for (const n of step) expect(PATCH_BANK[n.patch], `${id} → ${n.patch}`).toBeDefined();
+      }
+      const usedPatches = new Set(compileTrack(track).byStep.flatMap((s) => s.map((n) => n.patch)));
+      const fresh = WT3C_PATCHES.filter((p) => usedPatches.has(p));
+      expect(fresh.length, `${id} new patches`).toBeGreaterThanOrEqual(4);
+    }
+    for (const [id, track, , , allowed] of WT4C_STINGERS) {
+      for (const pc of pitchClasses(track)) expect(allowed.has(pc), `${id} pitch class ${pc}`).toBe(true);
+      const used = new Set(compileTrack(track).byStep.flatMap((s) => s.map((n) => n.channel)));
+      expect([...used].sort(), id).toEqual([0, 1, 2, 3, 4, 5, 6]);
+      for (const step of compileTrack(track).byStep) {
+        for (const n of step) expect(PATCH_BANK[n.patch], `${id} → ${n.patch}`).toBeDefined();
+      }
+    }
+    // The stingers lean on the new patch set too.
+    const stingPatches = new Set(WT4C_STINGERS.flatMap(([, t]) => compileTrack(t).byStep.flatMap((s) => s.map((n) => n.patch))));
+    expect(WT3C_PATCHES.filter((p) => stingPatches.has(p)).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it.each([
+    ...WT4C_LOOP_TRACKS.map(([id, track]) => [id, track, 8] as const),
+    ['bgm_victory', BGM_VICTORY, 5] as const,
+    ['bgm_gameover', BGM_GAMEOVER, 4.5] as const,
+  ])('renders %s through Sequencer + FmSynth: finite, |sample| <= 1, peak <= 0.92, healthy RMS', (id, track, seconds) => {
+    const r = renderThroughSequencer(track, seconds);
+    expect(r.ons).toBeGreaterThan(40);
+    for (const [name, buf] of [['L', r.L], ['R', r.R]] as const) {
+      const s = stats(buf);
+      expect(s.finite, `${id}.${name} finite`).toBe(true);
+      expect(s.peak, `${id}.${name} |sample| <= 1`).toBeLessThanOrEqual(1);
+      expect(s.peak, `${id}.${name} peak <= 0.92`).toBeLessThanOrEqual(0.92);
+      expect(s.rms, `${id}.${name} healthy RMS`).toBeGreaterThan(0.02);
+    }
+  });
+
+  it('every section (including every channelPatches override) renders finite, bounded, audible PCM across a full pass', () => {
+    const all: readonly (readonly [TrackId, TrackData])[] = [
+      ...WT4C_LOOP_TRACKS.map(([id, t]) => [id, t] as const),
+      ...WT4C_STINGERS.map(([id, t]) => [id, t] as const),
+    ];
+    for (const [id, track] of all) {
+      const sections = renderFullTrack(track);
+      expect(sections.map((s) => s.name)).toEqual([...track.intro, ...track.loop].map((s) => s.name));
+      for (const s of sections) {
+        expect(s.notes, `${id}/${s.name} notes`).toBeGreaterThan(20);
+        expect(s.rms, `${id}/${s.name} audible`).toBeGreaterThan(0.05);
+        expect(s.peak, `${id}/${s.name} bounded`).toBeLessThanOrEqual(0.95);
+      }
+    }
+  });
+
+  it.each(WT4C_STINGERS)(
+    '%s is a one-shot stinger that fires onTrackEnd strictly after the final noteOff and chains into bgm_hangar',
+    (id, track, minSec, maxSec) => {
+      expect(track.loopMode).toBe('once');
+      expect(track.thenTrack).toBe('bgm_hangar');
+      const c = compileTrack(track);
+      const duration = c.totalSteps * c.stepDur;
+      expect(duration).toBeGreaterThanOrEqual(minSec);
+      expect(duration).toBeLessThanOrEqual(maxSec);
+
+      let now = 0;
+      const ended: TrackId[] = [];
+      const endedAt: number[] = [];
+      const { sink, rec } = onceSink();
+      const seq = new Sequencer(sink, () => now, {
+        timers: null,
+        onTrackEnd: (e) => {
+          ended.push(e);
+          endedAt.push(now);
+        },
+      });
+      seq.register(track);
+      seq.register(BGM_HANGAR);
+      seq.play(id);
+
+      const totalNotes = c.byStep.reduce((a, s) => a + s.length, 0);
+      let guard = 0;
+      while (rec.offs.length < totalNotes && guard++ < 4000) {
+        now += 0.02;
+        seq.tick();
+      }
+      expect(rec.offs).toHaveLength(totalNotes);
+      const lastOff = Math.max(...rec.offs.map((o) => o));
+
+      // Just before the final noteOff passes: the stinger still rings, nothing has ended.
+      now = lastOff - 0.002;
+      seq.tick();
+      expect(ended).toEqual([]);
+      expect(seq.state).toBe('playing');
+      expect(seq.currentTrack).toBe(id);
+
+      // Just after the final noteOff passes: onTrackEnd fires once and chains into the Hangar.
+      now = lastOff + 0.001;
+      seq.tick();
+      expect(ended).toEqual([id]);
+      expect(endedAt[0]).toBeGreaterThanOrEqual(lastOff);
+      expect(seq.currentTrack).toBe('bgm_hangar');
+      expect(seq.state).toBe('playing');
+    },
+  );
+
+  it('bgm_boss_otakebi escalates cleanly with setTempoScale(1.15): faster steps AND note-offs, finite, bounded, healthy', () => {
+    const base = renderThroughSequencer(BGM_BOSS_OTAKEBI, 6, 1);
+    const fast = renderThroughSequencer(BGM_BOSS_OTAKEBI, 6, 1.15);
+    // Step rate scales by the tempo factor (the sequencer gets ~15% further in the same wall time).
+    expect(fast.position / base.position).toBeGreaterThan(1.12);
+    expect(fast.position / base.position).toBeLessThan(1.18);
+    expect(fast.ons).toBeGreaterThan(base.ons);
+    // Bass note-on spacing AND note-off (key-down) time both track the scaled step length.
+    const stepDelta = (r: TrackRender): number => (r.onTimes[1] as number) - (r.onTimes[0] as number);
+    expect(stepDelta(fast) / stepDelta(base)).toBeCloseTo(1 / 1.15, 3);
+    const keyDown = (r: TrackRender): number => (r.offTimes[0] as number) - (r.onTimes[0] as number);
+    expect(keyDown(fast)).toBeLessThan(keyDown(base));
+    expect(keyDown(fast) / keyDown(base)).toBeCloseTo(1 / 1.15, 2);
+    // The escalated render stays finite, bounded, non-clipping and energetic.
+    for (const [name, buf] of [['L', fast.L], ['R', fast.R]] as const) {
+      const s = stats(buf);
+      expect(s.finite, `tempo 1.15 ${name} finite`).toBe(true);
+      expect(s.peak, `tempo 1.15 ${name} peak <= 0.92`).toBeLessThanOrEqual(0.92);
+      expect(s.rms, `tempo 1.15 ${name} healthy RMS`).toBeGreaterThan(0.02);
+    }
+    expect(MIN_TEMPO_SCALE).toBe(0.75);
+    expect(MAX_TEMPO_SCALE).toBe(1.25);
   });
 });

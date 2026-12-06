@@ -2,21 +2,24 @@
  * Fire Sharker v1.0 — 13-Track OST Catalog Registry.
  *
  * Maps all 6 sectors, all 6 bosses, and all 13 canonical `TrackId`s cleanly.
- * Act I / Act II sector themes (`bgm_sector1..4`) and the shared Act climax boss theme
- * (`bgm_boss_act`) are dedicated YM2612 compositions. Tracks whose compositions land in W4C
- * (S5 / S6 / Otakebi / Title / Victory / GameOver stingers) fall back gracefully to existing
- * tracks with distinct `id`s (one-shot `loopMode: 'once'` + `thenTrack: 'bgm_hangar'` for the
- * stingers), guaranteeing zero missing-track crashes.
+ * Every track is a dedicated YM2612 composition (no alias fallbacks): Act I / Act II
+ * sector themes (`bgm_sector1..4`), the shared Act climax boss theme (`bgm_boss_act`),
+ * the Act III pair (`bgm_sector5` / `bgm_sector6`), the final boss concerto
+ * (`bgm_boss_otakebi`), the title march (`bgm_title`) and the one-shot stingers
+ * (`bgm_victory` / `bgm_gameover`, both chaining into `bgm_hangar`).
  *
  * Pure data module (`AUDIO_WORKLET_PURE` compliant: zero DOM globals).
  */
-import { BGM_BOSS_SECTOR, type FmTrackDef, type TrackId } from '../types';
-import { BGM_BOSS_ACT } from './bosses';
+import type { FmTrackDef, TrackId } from '../types';
+import { BGM_BOSS_ACT, BGM_BOSS_OTAKEBI } from './bosses';
 import { BGM_HANGAR } from './hangar';
 import { BGM_BOSS1, BGM_SECTOR1 } from './sector1';
 import { BGM_SECTOR2 } from './sector2';
 import { BGM_SECTOR3 } from './sector3';
 import { BGM_SECTOR4 } from './sector4';
+import { BGM_SECTOR5 } from './sector5';
+import { BGM_SECTOR6 } from './sector6';
+import { BGM_GAMEOVER, BGM_TITLE, BGM_VICTORY } from './ui';
 
 export const ALL_TRACK_IDS: readonly TrackId[] = [
   'bgm_title',
@@ -44,36 +47,28 @@ const SECTOR_TRACK_MAP: Readonly<Record<string, TrackId>> = {
 };
 
 const BOSS_TRACK_MAP: Readonly<Record<string, TrackId>> = {
-  boss_s1_colossus: BGM_BOSS_SECTOR,
+  boss_s1_colossus: 'bgm_boss1',
   boss_s2_dreadnought: 'bgm_boss_act',
-  boss_s3_rail_fortress: BGM_BOSS_SECTOR,
+  boss_s3_rail_fortress: 'bgm_boss1',
   boss_s4_twin_leviathan: 'bgm_boss_act',
-  boss_s5_cryo_carrier: BGM_BOSS_SECTOR,
+  boss_s5_cryo_carrier: 'bgm_boss1',
   boss_s6_otakebi: 'bgm_boss_otakebi',
 };
 
-function aliasTrack(
-  base: FmTrackDef,
-  id: TrackId,
-  extra?: Pick<FmTrackDef, 'loopMode' | 'thenTrack'>,
-): FmTrackDef {
-  return extra ? { ...base, id, ...extra } : { ...base, id };
-}
-
 export const TRACK_REGISTRY: Readonly<Record<TrackId, FmTrackDef>> = Object.freeze({
-  bgm_title: aliasTrack(BGM_HANGAR, 'bgm_title'),
+  bgm_title: BGM_TITLE,
   bgm_hangar: BGM_HANGAR,
   bgm_sector1: BGM_SECTOR1,
   bgm_sector2: BGM_SECTOR2,
   bgm_sector3: BGM_SECTOR3,
   bgm_sector4: BGM_SECTOR4,
-  bgm_sector5: aliasTrack(BGM_SECTOR1, 'bgm_sector5'),
-  bgm_sector6: aliasTrack(BGM_SECTOR1, 'bgm_sector6'),
+  bgm_sector5: BGM_SECTOR5,
+  bgm_sector6: BGM_SECTOR6,
   bgm_boss1: BGM_BOSS1,
   bgm_boss_act: BGM_BOSS_ACT,
-  bgm_boss_otakebi: aliasTrack(BGM_BOSS1, 'bgm_boss_otakebi'),
-  bgm_victory: aliasTrack(BGM_HANGAR, 'bgm_victory', { loopMode: 'once', thenTrack: 'bgm_hangar' }),
-  bgm_gameover: aliasTrack(BGM_HANGAR, 'bgm_gameover', { loopMode: 'once', thenTrack: 'bgm_hangar' }),
+  bgm_boss_otakebi: BGM_BOSS_OTAKEBI,
+  bgm_victory: BGM_VICTORY,
+  bgm_gameover: BGM_GAMEOVER,
 });
 
 /** Resolve the stage `TrackId` for any campaign sector (defaults to `bgm_sector1`). */
@@ -83,7 +78,7 @@ export function trackForSector(sectorId: string): TrackId {
 
 /** Resolve the boss `TrackId` for any campaign boss (defaults to `bgm_boss1`). */
 export function trackForBoss(bossId: string): TrackId {
-  return BOSS_TRACK_MAP[bossId] ?? BGM_BOSS_SECTOR;
+  return BOSS_TRACK_MAP[bossId] ?? 'bgm_boss1';
 }
 
 /** Look up the `FmTrackDef` for any canonical `TrackId` (never throws / never returns undefined). */
