@@ -8,6 +8,7 @@
 // advance, checkpoint retirement, or Hangar mutation executes atomically in a single
 // transaction.
 import { AIRFRAMES, applyAirframeAutoUnlocks } from '../content/airframes';
+import { isLiveryId } from '../content/liveries';
 import { MODULES } from '../content/modules';
 import { CONTENT_REGISTRY } from '../content/registry';
 import type {
@@ -1061,10 +1062,10 @@ export function migrateSquadronSave(raw: unknown): SquadronSaveV2 | null {
   const rawContracts = isRecord(raw.contracts) ? raw.contracts : {};
   const rawEquipped = Array.isArray(raw.equippedLiveries) ? raw.equippedLiveries : [];
   const equippedLiveries: readonly [LiveryId, LiveryId] = [
-    typeof rawEquipped[0] === 'string' ? rawEquipped[0] : DEFAULT_LIVERIES[0],
-    typeof rawEquipped[1] === 'string' ? rawEquipped[1] : DEFAULT_LIVERIES[1],
+    isLiveryId(rawEquipped[0]) ? rawEquipped[0] : DEFAULT_LIVERIES[0],
+    isLiveryId(rawEquipped[1]) ? rawEquipped[1] : DEFAULT_LIVERIES[1],
   ];
-  const unlockedLiveries = unionAll(strArray(raw.unlockedLiveries), DEFAULT_LIVERIES);
+  const unlockedLiveries = unionAll(strArray(raw.unlockedLiveries).filter(isLiveryId), DEFAULT_LIVERIES);
 
   const reachedBossIds = strArray(raw.reachedBossIds) as BossId[];
   const reachXpPaidBossIds = Array.isArray(raw.reachXpPaidBossIds)

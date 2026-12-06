@@ -123,7 +123,16 @@ export type UiCueType =
   | 'ui_contract_complete';
 
 export type ContractId = string;
-export type LiveryId = string;
+export type LiveryColorGroup = 'red' | 'gold' | 'green' | 'blue' | 'slate';
+export type LiveryId =
+  | 'livery_crimson'
+  | 'livery_amber'
+  | 'livery_olive'
+  | 'livery_cobalt'
+  | 'livery_ochre'
+  | 'livery_arctic'
+  | 'livery_graphite'
+  | 'livery_otakebi_gold';
 export type SortieKind = 'campaign' | 'boss_practice' | 'drop_in';
 
 export interface RunRules {
