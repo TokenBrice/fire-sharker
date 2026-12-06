@@ -1274,16 +1274,25 @@ export class GameController implements GameActions {
           const sector = CONTENT_REGISTRY.sectors[this.world.timeline.sectorId];
           const seg = sector?.segments[opts.segmentIndex];
           if (sector && seg) {
+            if (opts.segmentIndex !== 0) {
+              this.replayTruncated = true;
+            }
             this.world.timeline.segmentIndex = opts.segmentIndex;
+            this.world.timeline.segmentKind = seg.kind;
             this.world.timeline.segmentTick = 0;
+            this.world.timeline.isBossSegment = seg.kind === 'boss';
             this.world.timeline.scrollSpeedFx =
               seg.kind === 'fixed_set_piece'
                 ? seg.scrollSpeedFx
                 : seg.kind === 'elastic_transit'
                   ? seg.baseScrollSpeedFx
                   : 256;
-            if (seg.kind === 'boss' && sector.bossId !== null && !this.world.boss.active) {
-              spawnBoss(this.world, sector.bossId, CONTENT_REGISTRY);
+            if (seg.kind === 'boss') {
+              if (sector.bossId !== null && !this.world.boss.active) {
+                spawnBoss(this.world, sector.bossId, CONTENT_REGISTRY);
+              }
+              this.lastBossActive = this.world.boss.active;
+              this.playScreenMusic();
             }
             this.pushSnapshot();
           }

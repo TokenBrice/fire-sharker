@@ -671,6 +671,10 @@ export class VfxSystem implements LivingWorldVfxSink {
   readonly pilotFlash: [number, number] = [0, 0];
   /** Sim tick of the event batch being ingested (per-tick caps reset when it changes). */
   private eventTick = -1;
+  /** Last observed sim tick for automatic full VFX reset on tick rewind. */
+  private lastObservedTick = -1;
+  /** Current cosmetic RNG seed (used when auto-resetting on tick rewind). */
+  private runSeed: number;
   /** Enemy uids that already produced a hit burst this tick. */
   private readonly hitBurstUids = new Set<number>();
   /** Highest weapon tier that landed a hit this tick (kill bursts inherit it). */
@@ -684,6 +688,7 @@ export class VfxSystem implements LivingWorldVfxSink {
   private settings: VfxSettings;
 
   constructor(runSeed: number, settings: Partial<VfxSettings> = {}, terrainSampler?: TerrainSurfaceSampler) {
+    this.runSeed = runSeed;
     this.rng = createRng(runSeed, VFX_RNG_SALT);
     this.settings = { screenShake: settings.screenShake ?? 'full', reducedFlash: settings.reducedFlash ?? false };
     this.explosions = makePool(MAX_EXPLOSIONS, () => ({
@@ -829,6 +834,7 @@ export class VfxSystem implements LivingWorldVfxSink {
 
   /** Reset every cosmetic effect and reseed (new sortie / checkpoint restore). */
   reset(runSeed: number): void {
+    this.runSeed = runSeed;
     const fresh = createRng(runSeed, VFX_RNG_SALT);
     this.rng.state = fresh.state;
     this.hitFlashMap.clear();
@@ -851,6 +857,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.pilotFlash[0] = 0;
     this.pilotFlash[1] = 0;
     this.eventTick = -1;
+    this.lastObservedTick = -1;
     this.hitBurstUids.clear();
     this.tickHitTier = 0;
     this.vfxTick = 0;
@@ -859,6 +866,15 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.shakeX = 0;
     this.shakeY = 0;
     this.living.reset();
+  }
+
+  /** Trigger a full VFX + living-world reset whenever `world.tick` rewinds (e.g. sortie restart). */
+  private checkTickRewind(world?: Readonly<WorldState>): void {
+    if (!world) return;
+    if (this.lastObservedTick >= 0 && world.tick < this.lastObservedTick) {
+      this.reset(this.runSeed);
+    }
+    this.lastObservedTick = world.tick;
   }
 
   setSettings(next: Partial<VfxSettings>): void {
@@ -1219,6 +1235,7 @@ export class VfxSystem implements LivingWorldVfxSink {
    * 250 px range wall shed a tiny L5 ember every ~4 ticks so the limit reads as fiery.
    */
   observeWorld(world: Readonly<WorldState>): void {
+    this.checkTickRewind(world);
     this.living.observeWorld(world);
     for (const s of world.pools.playerShots) {
       if (!s.active || s.weaponId !== 'wpn_flame' || s.hardRangeCapFx <= 0) continue;
@@ -1296,7 +1313,7 @@ export class VfxSystem implements LivingWorldVfxSink {
    * `kind === 'full_dismantle'` (or `world.boss.fullDismantled`) shows `FULL DISMANTLE!`.
    */
   ingestEvents(ring: Readonly<SimEventRing>, world?: Readonly<WorldState>): void {
-    this.living.checkTickReset(world);
+    this.checkTickRewind(world);
     const n = Math.min(ring.count, ring.events.length);
     for (let i = 0; i < n; i++) {
       const e = ring.events[i];

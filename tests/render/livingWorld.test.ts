@@ -27,6 +27,7 @@ import {
   RECOIL_DURATION_TICKS,
   RECOIL_MAX_PX,
   TRAIN_CARS,
+  TRAIN_TRACK_X,
   computeBossScarTier,
   huskKindForEnemyId,
   huskKindForFallbackSize,
@@ -36,6 +37,11 @@ import {
   wingtipContrails,
 } from '@render/livingWorld';
 import { PLAYFIELD_H, V03_LIVING } from '@render/palette';
+import {
+  RAIL_TRACK_1_X,
+  Sector1TerrainField,
+  worldYToScreenY,
+} from '@render/terrain/sectorTerrainField';
 import type {
   SurfaceKind,
   TerrainBridgeAnchor,
@@ -297,16 +303,26 @@ describe('LivingWorldSystem read-only immutability & reset safety', () => {
     ev.yFx = 120 * FX_SCALE;
     ev.kind = 'ground';
     ev.size = 'large';
+    // Also spawn a bullet casing & husk smoke puff so every outer VFX pool is populated before rewind
+    const bIdx = allocEnemyBullet(world);
+    world.pools.enemyBullets[bIdx]!.sourceEnemyUid = 55;
+    world.pools.enemyBullets[bIdx]!.vy = 512;
     vfx.ingestEvents(world.events, world);
     vfx.observeWorld(world);
+    for (let t = 0; t < 18; t++) vfx.step();
 
     expect(vfx.living.activeHuskCount()).toBe(1);
     expect(vfx.living.destroyedBridgeIds.size).toBe(1);
     expect(vfx.living.charredCanopyIds.size).toBe(1);
     expect(vfx.living.train.active).toBe(true);
+    expect(vfx.debris.some((d) => d.active)).toBe(true);
+    expect(vfx.waterFx.some((w) => w.active)).toBe(true);
+    expect(vfx.casings.some((c) => c.active)).toBe(true);
+    expect(vfx.smokePuffs.some((p) => p.active)).toBe(true);
 
     // Rewind tick (checkpoint/restart) without calling vfx.reset()
     clearEvents(world.events);
+    world.pools.enemyBullets[bIdx]!.active = false;
     world.tick = 1;
     world.timeline.segmentIndex = 0;
     vfx.observeWorld(world);
@@ -315,6 +331,34 @@ describe('LivingWorldSystem read-only immutability & reset safety', () => {
     expect(vfx.living.destroyedBridgeIds.size).toBe(0);
     expect(vfx.living.charredCanopyIds.size).toBe(0);
     expect(vfx.living.train.active).toBe(false);
+    // Outer VFX pools are 100% cleared with zero leaked particles from the previous sortie
+    expect(vfx.debris.some((d) => d.active)).toBe(false);
+    expect(vfx.waterFx.some((w) => w.active)).toBe(false);
+    expect(vfx.casings.some((c) => c.active)).toBe(false);
+    expect(vfx.smokePuffs.some((p) => p.active)).toBe(false);
+    expect(vfx.explosions.some((e) => e.active)).toBe(false);
+    expect(vfx.sparks.some((s) => s.active)).toBe(false);
+    expect(vfx.decals.some((d) => d.active)).toBe(false);
+
+    // Also verify automatic full reset when tick rewind is detected during ingestEvents()
+    world.tick = 40;
+    const ev2 = pushEvent(world.events, 'enemy_destroyed', world.tick, 0)!;
+    ev2.xFx = 90 * FX_SCALE;
+    ev2.yFx = 120 * FX_SCALE;
+    ev2.kind = 'ground';
+    ev2.size = 'large';
+    vfx.ingestEvents(world.events, world);
+    expect(vfx.explosions.some((e) => e.active)).toBe(true);
+    expect(vfx.sparks.some((s) => s.active)).toBe(true);
+
+    clearEvents(world.events);
+    world.tick = 2;
+    vfx.ingestEvents(world.events, world);
+    expect(vfx.explosions.some((e) => e.active)).toBe(false);
+    expect(vfx.sparks.some((s) => s.active)).toBe(false);
+    expect(vfx.debris.some((d) => d.active)).toBe(false);
+    expect(vfx.waterFx.some((w) => w.active)).toBe(false);
+    expect(vfx.living.activeHuskCount()).toBe(0);
   });
 });
 
@@ -423,6 +467,45 @@ describe('Exact settled-slot ground husk matching & water routing', () => {
     expect(husks[0]!.kind).toBe('husk_tank_light');
     // Only the 2 ground kills leave craters, never the ordnance intercept
     expect(vfx.decals.filter((d) => d.active)).toHaveLength(2);
+  });
+
+  it('matches exact spawn-tick ground kills via newly inactive freeSlot() metadata (AA turret -> husk_bunker, fuel depot -> husk_depot)', () => {
+    const world = makeWorld(120);
+    world.tick = 5;
+    const vfx = new VfxSystem(world.runSeed);
+    vfx.observeWorld(world);
+
+    // Tick 6: spawn & kill enemy_aa_turret (medium) and enemy_fuel_depot (large) on the SAME tick!
+    // Neither was cached on tick 5, yet freeSlot() retains enemyId, uid, x, y, layer.
+    world.tick = 6;
+    clearEvents(world.events);
+
+    const aaIdx = spawnGroundUnit(world, 'enemy_aa_turret', 100, 140);
+    const depotIdx = spawnGroundUnit(world, 'enemy_fuel_depot', 100, 140); // same coords to verify once-per-UID consumption
+    const aaSlot = world.pools.enemies[aaIdx]!;
+    const depotSlot = world.pools.enemies[depotIdx]!;
+
+    const aaEv = pushEvent(world.events, 'enemy_destroyed', world.tick, 0)!;
+    aaEv.xFx = aaSlot.x;
+    aaEv.yFx = aaSlot.y;
+    aaEv.kind = 'ground';
+    aaEv.size = 'medium';
+    freeSlot(world.pools.enemies, aaIdx);
+
+    const depotEv = pushEvent(world.events, 'enemy_destroyed', world.tick, 0)!;
+    depotEv.xFx = depotSlot.x;
+    depotEv.yFx = depotSlot.y;
+    depotEv.kind = 'ground';
+    depotEv.size = 'large';
+    freeSlot(world.pools.enemies, depotIdx);
+
+    vfx.ingestEvents(world.events, world);
+    vfx.observeWorld(world);
+
+    const husks = vfx.living.husks.filter((h) => h.active);
+    expect(husks.map((h) => h.kind)).toEqual(['husk_bunker', 'husk_depot']);
+    expect(husks.map((h) => h.kind)).not.toContain('husk_tank_light');
+    expect(husks.map((h) => h.kind)).not.toContain('husk_tank_heavy');
   });
 
   it('stores charred husks in a dedicated 48-slot ring buffer never evicted by craters and emits dark smoke <= 0.40 alpha', () => {
@@ -622,6 +705,46 @@ describe('Slot-indexed bullet recoil, muzzle flashes, brass casings & armored ri
       expect([RUNTIME_COLORS.ricochetSpark.color, RUNTIME_COLORS.ricochetHot.color]).toContain(s.color);
     }
   });
+
+  it('cleanly seeds existing mid-battle bullets (ageTicks > 1) on first attach without fake muzzle/casings while preserving fresh shots (ageTicks <= 1)', () => {
+    const world = makeWorld(23);
+    world.tick = 150;
+
+    // Old in-flight bullets from earlier ticks (ageTicks > 1)
+    const oldIdx = allocEnemyBullet(world);
+    const oldB = world.pools.enemyBullets[oldIdx]!;
+    oldB.sourceEnemyUid = 81;
+    oldB.x = 120 * FX_SCALE;
+    oldB.y = 140 * FX_SCALE;
+    oldB.vy = 512;
+    oldB.ageTicks = 12;
+
+    // Fresh shot fired on the attach tick (ageTicks <= 1)
+    const freshIdx = allocEnemyBullet(world);
+    const freshB = world.pools.enemyBullets[freshIdx]!;
+    freshB.sourceEnemyUid = 82;
+    freshB.x = 160 * FX_SCALE;
+    freshB.y = 110 * FX_SCALE;
+    freshB.vy = 512;
+    freshB.ageTicks = 1;
+
+    const vfx = new VfxSystem(world.runSeed);
+    vfx.observeWorld(world);
+
+    // Old bullet must NOT emit recoil/muzzle/casings; fresh shot MUST!
+    expect(vfx.living.recoil.has(81)).toBe(false);
+    expect(vfx.living.recoil.has(82)).toBe(true);
+    expect(vfx.enemyMuzzles.filter((m) => m.active)).toHaveLength(1);
+    expect(vfx.casings.filter((c) => c.active).length).toBeGreaterThanOrEqual(1);
+
+    // When attaching to a world with ONLY old bullets (ageTicks > 1), zero fake recoil/muzzle/casings emit
+    world.pools.enemyBullets[freshIdx]!.active = false;
+    const vfxOldOnly = new VfxSystem(world.runSeed);
+    vfxOldOnly.observeWorld(world);
+    expect(vfxOldOnly.living.recoil.size).toBe(0);
+    expect(vfxOldOnly.enemyMuzzles.filter((m) => m.active)).toHaveLength(0);
+    expect(vfxOldOnly.casings.filter((c) => c.active)).toHaveLength(0);
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -747,6 +870,111 @@ describe('Destructible bridges, charred canopies, off-screen pruning & freight t
     world.timeline.isBossSegment = true;
     vfx.observeWorld(world);
     expect(vfx.living.train.active).toBe(false);
+  });
+
+  it('syncs collapsed bridge IDs to Sector1TerrainField so kills over collapsed bridge spawn water geysers instead of floating craters/husks', () => {
+    const field = new Sector1TerrainField('sec_1_emerald_foothills');
+    const world = makeWorld(32);
+    world.tick = 1;
+    // Bridge slot 0 is at worldY = 390; place it at screenY = 180 -> scrollPx = 210
+    const scrollPx = 210;
+    world.timeline.totalScrollPxFx = scrollPx * FX_SCALE;
+    const vfx = new VfxSystem(world.runSeed, {}, field);
+    vfx.observeWorld(world);
+
+    const bridges: TerrainBridgeAnchor[] = [];
+    field.queryBridgesInWorldYRange(scrollPx, scrollPx + PLAYFIELD_H, bridges);
+    expect(bridges.length).toBeGreaterThanOrEqual(1);
+    const bridge = bridges[0]!;
+    const bridgeScreenY = worldYToScreenY(bridge.worldY, scrollPx);
+
+    // Intact bridge samples as 'bridge'
+    expect(field.sampleSurface(bridge.centerX, bridgeScreenY, scrollPx)).toBe('bridge');
+
+    // First kill on the bank collapses the bridge and syncs destroyedBridgeIds into Sector1TerrainField
+    world.tick = 2;
+    clearEvents(world.events);
+    const bankKill = pushEvent(world.events, 'enemy_destroyed', world.tick, 0)!;
+    bankKill.xFx = (bridge.centerX + bridge.spanW * 0.5 + 8) * FX_SCALE;
+    bankKill.yFx = bridgeScreenY * FX_SCALE;
+    bankKill.kind = 'ground';
+    bankKill.size = 'large';
+    vfx.ingestEvents(world.events, world);
+
+    expect(vfx.living.destroyedBridgeIds.has(bridge.id)).toBe(true);
+    expect(field.sampleSurface(bridge.centerX, bridgeScreenY, scrollPx)).toBe('water');
+    expect(field.sampleSurface(bridge.centerX - bridge.spanW * 0.5 + 2, bridgeScreenY, scrollPx)).toBe('bridge');
+
+    const husksBefore = vfx.living.activeHuskCount();
+    const decalsBefore = vfx.decals.filter((d) => d.active).length;
+    const geysersBefore = vfx.waterFx.filter((w) => w.active && w.kind === 'geyser').length;
+
+    // Subsequent kill right over the collapsed central channel produces water geyser and ZERO floating crater/husk
+    world.tick = 3;
+    clearEvents(world.events);
+    const chasmKill = pushEvent(world.events, 'enemy_destroyed', world.tick, 0)!;
+    chasmKill.xFx = bridge.centerX * FX_SCALE;
+    chasmKill.yFx = bridgeScreenY * FX_SCALE;
+    chasmKill.kind = 'ground';
+    chasmKill.size = 'large';
+    vfx.ingestEvents(world.events, world);
+
+    expect(vfx.living.activeHuskCount()).toBe(husksBefore);
+    expect(vfx.decals.filter((d) => d.active)).toHaveLength(decalsBefore);
+    expect(vfx.waterFx.filter((w) => w.active && w.kind === 'geyser').length).toBeGreaterThan(geysersBefore);
+  });
+
+  it('aligns Freight Train onto Track 1 (x = 220) inside the established Seg 5–6 rail corridor so sampleSurface is always rail', () => {
+    expect(TRAIN_TRACK_X).toBe(RAIL_TRACK_1_X);
+    expect(TRAIN_TRACK_X).toBe(220);
+
+    const field = new Sector1TerrainField('sec_1_emerald_foothills');
+    const world = makeWorld(33);
+    const vfx = new VfxSystem(world.runSeed, {}, field);
+
+    // Progress cleanly through Seg 1 -> Seg 4
+    const preSteps: readonly [number, number][] = [
+      [0, 0],
+      [1, 720],
+      [2, 1_300],
+      [3, 1_900],
+    ];
+    for (let i = 0; i < preSteps.length; i++) {
+      const [seg, sc] = preSteps[i]!;
+      world.tick = i + 1;
+      world.timeline.segmentIndex = seg;
+      world.timeline.totalScrollPxFx = sc * FX_SCALE;
+      vfx.observeWorld(world);
+    }
+    expect(vfx.living.train.active).toBe(false);
+
+    // Enter Seg 5 (segmentIndex = 4) and scroll 700 ticks across Seg 5 & Seg 6
+    let scrollPx = 2_400;
+    let sawOnScreen = false;
+    let sawSteam = false;
+    for (let t = 0; t < 700; t++) {
+      world.tick = 10 + t;
+      world.timeline.segmentIndex = t < 450 ? 4 : 5;
+      scrollPx += 1;
+      world.timeline.totalScrollPxFx = scrollPx * FX_SCALE;
+      vfx.observeWorld(world);
+      vfx.step();
+
+      if (vfx.living.train.active) {
+        const screenY = worldYToScreenY(vfx.living.train.worldY, scrollPx);
+        expect(vfx.living.train.x).toBe(RAIL_TRACK_1_X);
+        expect(field.sampleSurface(vfx.living.train.x, screenY, scrollPx)).toBe('rail');
+        if (screenY >= 0 && screenY <= PLAYFIELD_H) {
+          sawOnScreen = true;
+        }
+      }
+      if (vfx.smokePuffs.some((p) => p.active && p.color === V03_LIVING.steamMid)) {
+        sawSteam = true;
+      }
+    }
+
+    expect(sawOnScreen).toBe(true);
+    expect(sawSteam).toBe(true);
   });
 });
 
@@ -994,5 +1222,36 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     expect(vfx.living.bossWreck.baseY).toBe(84);
     expect(vfx.living.bossWreck.fullDismantled).toBe(true);
     expect(vfx.callouts.some((c) => c.active && c.text === 'FULL DISMANTLE!')).toBe(true);
+  });
+
+  it('initializes bossWreck pose directly on first attach at tick 110 without replaying past explosions', () => {
+    const world = makeWorld(62);
+    world.tick = 4_000;
+    world.boss.active = false;
+    world.boss.defeated = true;
+    world.boss.fullDismantled = true;
+    world.boss.x = 135 * FX_SCALE;
+    world.boss.y = 90 * FX_SCALE;
+    // age = 120 - 10 = 110 (well into split_hulk phase!)
+    world.timeline.sectorClearGraceTicks = 10;
+
+    const vfx = new VfxSystem(world.runSeed);
+    vfx.observeWorld(world);
+
+    const wreck = vfx.living.bossWreck;
+    expect(wreck.active).toBe(true);
+    expect(wreck.ageTicks).toBe(110);
+    expect(wreck.phase).toBe('split_hulk');
+    expect(wreck.showSplitHulk).toBe(true);
+    expect(wreck.detonationsFired).toBe(BOSS_CHAIN_BLAST_POINTS.length);
+    expect(wreck.implosionFired).toBe(true);
+    expect(wreck.driftY).toBeCloseTo((110 - 82) * 0.65, 5);
+    expect(wreck.splitGapPx).toBeGreaterThan(10);
+
+    // Zero replayed explosions, shockwaves, electric arcs, or implosion flash!
+    expect(vfx.explosions.filter((e) => e.active)).toHaveLength(0);
+    expect(vfx.rings.filter((r) => r.active)).toHaveLength(0);
+    expect(vfx.steamArcs.filter((a) => a.active)).toHaveLength(0);
+    expect(vfx.bombFlashAlpha).toBe(0);
   });
 });

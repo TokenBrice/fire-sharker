@@ -53,8 +53,11 @@ export const RIVER_CLIFF_PAD = 4.5;
 /** Deterministic bridge placement cadence along world-Y (logical px). */
 export const BRIDGE_OFFSET_Y = 390;
 export const BRIDGE_SPACING_Y = 420;
-export const BRIDGE_SPAN_W = 54;
+export const BRIDGE_SPAN_W = 38;
 export const BRIDGE_SPAN_H = 24;
+
+/** Sub-frame interpolation / jitter tolerance before treating a scroll decrease as a rewind (logical px). */
+export const SCROLL_REWIND_TOLERANCE_PX = 8;
 
 /** Deterministic pine canopy cell grid (logical px). */
 const CANOPY_CELL_W = 30;
@@ -219,6 +222,7 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
   private lastScrollPx = -1;
   private ledgerRevision = 0;
   private lastTransitionWasJump = false;
+  private destroyedBridgeIds: ReadonlySet<number> | null = null;
 
   /** Bounded ring cache of generated canopy cell rows for zero-GC scrolling. */
   private readonly canopyCache: CanopyCellRowCache[];
@@ -269,6 +273,15 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
     return this.railStartWorldY;
   }
 
+  /**
+   * Sync the active set of collapsed bridge IDs (owned by `LivingWorldSystem`) so
+   * `sampleSurface()` returns `'water'` across a collapsed bridge's open central channel
+   * while preserving `'bridge'` on its surviving west & east bank abutments.
+   */
+  setDestroyedBridges(ids: ReadonlySet<number> | null): void {
+    this.destroyedBridgeIds = ids;
+  }
+
   reset(sectorId?: SectorId): void {
     if (sectorId !== undefined) {
       this.sectorId = sectorId;
@@ -283,14 +296,18 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
     this.lastSegmentIndex = -1;
     this.lastScrollPx = -1;
     this.lastTransitionWasJump = true;
+    this.destroyedBridgeIds = null;
     this.ledgerRevision += 1;
     this.clearCanopyCache();
     this.clearBridgeCache();
   }
 
   observeTimeline(sectorId: SectorId, segmentIndex: number, scrollPx: number): void {
-    // Sector switch or rewind / sortie restart without explicit reset()
-    if (sectorId !== this.sectorId || (this.lastScrollPx >= 0 && scrollPx < this.lastScrollPx - 1e-3)) {
+    // Sector switch or genuine rewind (> jitter tolerance) / sortie restart without explicit reset()
+    if (
+      sectorId !== this.sectorId ||
+      (this.lastScrollPx >= 0 && scrollPx < this.lastScrollPx - SCROLL_REWIND_TOLERANCE_PX)
+    ) {
       this.reset(sectorId);
     }
 
@@ -316,6 +333,9 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
       return;
     }
 
+    // Tolerate sub-frame interpolation jitter without moving the scroll high-water mark backwards.
+    const effectiveScrollPx = Math.max(this.lastScrollPx, scrollPx);
+
     if (segmentIndex > this.lastSegmentIndex) {
       const isDebugSkip = segmentIndex > this.lastSegmentIndex + 1;
       // Normal +1 progression: record transition at top of playfield (`scrollPx + PLAYFIELD_H`)
@@ -323,8 +343,8 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
       // Multi-segment debug skip into Seg 7+: pre-seed `scrollPx - PLAYFIELD_H`.
       const transitionWorldY =
         isDebugSkip && segmentIndex >= SEG_INDEX_APRON_START
-          ? scrollPx - PLAYFIELD_H
-          : scrollPx + PLAYFIELD_H;
+          ? effectiveScrollPx - PLAYFIELD_H
+          : effectiveScrollPx + PLAYFIELD_H;
       for (let s = this.lastSegmentIndex + 1; s <= segmentIndex; s++) {
         this.recordTransition(s, transitionWorldY, isDebugSkip);
       }
@@ -336,7 +356,7 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
       return;
     }
 
-    this.lastScrollPx = scrollPx;
+    this.lastScrollPx = effectiveScrollPx;
   }
 
   /** Effective segment index at `worldY` according to the observed transition ledger. */
@@ -395,9 +415,19 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
     if (apron >= 0.5) return 'concrete';
 
     // Intact steel bridges span the river gorge and always count as solid `'bridge'`.
+    // Destroyed bridges expose open `'water'` across the collapsed central channel while
+    // preserving solid `'bridge'` on the surviving west & east bank abutments.
     if (this.hasDestructibleBridges) {
       const bridge = this.findBridgeAtWorld(x, worldY, 0);
-      if (bridge !== null) return 'bridge';
+      if (bridge !== null) {
+        if (this.destroyedBridgeIds !== null && this.destroyedBridgeIds.has(bridge.id)) {
+          const relX = (x - (bridge.centerX - bridge.spanW * 0.5)) / bridge.spanW;
+          if (relX > 0.27 && relX < 0.73) {
+            return 'water';
+          }
+        }
+        return 'bridge';
+      }
     }
 
     // Spawn-safe west river channel.
@@ -581,10 +611,13 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
       return cached.anchor;
     }
     const kind: 'road' | 'rail' = segIdx >= SEG_INDEX_RAIL_BRIDGE_START ? 'rail' : 'road';
+    const halfW = BRIDGE_SPAN_W * 0.5;
+    // Clamp bridge center so both west & east abutments stay strictly inside x ∈ [0..PLAYFIELD_W].
+    const centerX = Math.max(halfW, Math.min(PLAYFIELD_W - halfW, Math.round(env.centerX)));
     const anchor: TerrainBridgeAnchor = {
       id: slot + 1,
       worldY,
-      centerX: Math.round(env.centerX),
+      centerX,
       spanW: BRIDGE_SPAN_W,
       spanH: BRIDGE_SPAN_H,
       kind,
@@ -694,7 +727,8 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
         return false;
       }
       // Also avoid overlapping steel bridge abutments across the gorge.
-      if (this.hasDestructibleBridges && x <= env.centerX + BRIDGE_SPAN_W * 0.5 + radius + 4) {
+      const bridgeCenterX = Math.max(BRIDGE_SPAN_W * 0.5, Math.min(PLAYFIELD_W - BRIDGE_SPAN_W * 0.5, Math.round(env.centerX)));
+      if (this.hasDestructibleBridges && x <= bridgeCenterX + BRIDGE_SPAN_W * 0.5 + radius + 4) {
         const nearestSlot = Math.round((worldY - BRIDGE_OFFSET_Y) / BRIDGE_SPACING_Y);
         if (nearestSlot >= 0) {
           const by = BRIDGE_OFFSET_Y + nearestSlot * BRIDGE_SPACING_Y;
