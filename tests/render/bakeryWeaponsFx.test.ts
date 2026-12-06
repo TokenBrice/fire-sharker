@@ -1,0 +1,802 @@
+/**
+ * Fire Sharker v0.3 — Wave 2 (WT2B) Headless Audit Suite for Native 2× Weapons,
+ * Terrain Fallback, Husks, Freight Train, Pyro/Water/Debris VFX, Pickups & Sovereign `L6` Bullets.
+ *
+ * Audits every baked pixel from `bakery/weapons.ts` and `bakery/terrainAndFx.ts`:
+ *  - Exact 2× sprite manifest, dimensions, anchors, layers, determinism & `pixelScale: 2`.
+ *  - Toaplan Palette Law: 0 forbidden-band (`H 275°–345°, S > 0.25, V > 0.30`) hits on every
+ *    non-`L6` sprite BOTH raw AND after all 4 CVD/HC matrices (`deuteranopia`, `protanopia`,
+ *    `tritanopia`, `high_contrast`).
+ *  - Shark Fire plumes: opaque fill ratio strictly in `[0.50, 0.62]` (passing `[0.50, 0.65]`
+ *    Palette Law check), strictly monotonic Lv 1 → 4 opaque pixel growth.
+ *  - Spread: strictly monotonic Lv 1 → 4 opaque pixel growth (center & side).
+ *  - Emerald Beam: exact height `92` (`arc` `32`), seamless `period = 24 px` tiling across `72 px` pitch,
+ *    >= 90% continuous beam column, and `0 px` below nose.
+ *  - Worst-case 2P Lv 4 composed coverage gate via `measurePlayerVfxCoverage()` proving:
+ *      Spread <= 35% (`<= 136,080` render px), Flame < 25% (`< 97,200` render px), Beam < 28%.
+ *  - `tile_s1_*` `S <= 0.45, V <= 0.48`; `napalm_scorch_{0,1}` `a <= 102, S <= 0.45, V <= 0.35`.
+ *  - Water geysers & steam jets contain ZERO pure-white (`#ffffff`) pixels.
+ *  - Anti-flatness craft bar (`>= 4` brightness steps & `>= 0.12` value delta) + tangent-space normals
+ *    on armored freight train & charred husks.
+ *  - Sovereign `L6` bullets: exact 6 IDs, UNLIT (`normalRgba === undefined`, `emissiveRgba === undefined`),
+ *    `white >= 16`, `magenta >= 32`, `dark >= 36`, `_hc` dark `> base + 32`.
+ *  - `hitbox_p1` & `hitbox_p2`: exact `8×8 = 64` pure-white `#ffffff` center pixels.
+ */
+import { describe, expect, it } from 'vitest';
+import type { EvolutionId, ResolvedPilotLoadout, WeaponId } from '@content/types';
+import { WEAPONS } from '@content/weapons';
+import { FX_SCALE } from '@sim/constants';
+import { ANGLE_UP, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
+import { pushEvent } from '@sim/state/events';
+import { allocPlayerShot, freeSlot } from '@sim/state/pools';
+import { createWorldState, type WorldState } from '@sim/state/world';
+import { HIGH_CONTRAST_MATRIX } from '@render/filters';
+import {
+  COLOR_BLIND_MATRICES,
+  COLOR_BLIND_MODES,
+  ENEMY_BULLET_HUE_BAND,
+  NAPALM_MAX_ALPHA,
+  PLAYFIELD_H,
+  PLAYFIELD_W,
+  RENDER_LAYERS,
+  TERRAIN_LIMITS,
+  applyColorMatrix,
+  isInForbiddenBulletBand,
+  rgbToHsv,
+  type ColorMatrix,
+} from '@render/palette';
+import type { BakedSprite2x } from '@render/sprites/bakery/px2x';
+import { bakeTerrainAndFxSprites2x } from '@render/sprites/bakery/terrainAndFx';
+import { bakeWeaponSprites2x } from '@render/sprites/bakery/weapons';
+import type { RawBakedSprite, SpriteId } from '@render/sprites/proceduralBakery';
+import {
+  MUZZLE_NOSE_DY,
+  PLAYER_FIRE_MAX_COVERAGE_RENDER_PX,
+  RENDER_AREA_PX,
+  VfxSystem,
+  appendMuzzleSamples,
+  measurePlayerVfxCoverage,
+  playerShotSpriteId,
+  rasterizePlayerVfxMask,
+  samplePlayerShots,
+  type PlayerShotRenderSample,
+} from '@render/vfx';
+
+const weaponSprites = bakeWeaponSprites2x();
+const terrainFxSprites = bakeTerrainAndFxSprites2x();
+const allSprites = new Map<string, BakedSprite2x>([...weaponSprites, ...terrainFxSprites]);
+const allList = [...allSprites.values()];
+const bulletSprites = allList.filter((s) => s.layer === 'L6_EnemyBullets');
+const nonBulletSprites = allList.filter((s) => s.layer !== 'L6_EnemyBullets');
+
+const ALL_MATRICES: readonly (readonly [string, ColorMatrix])[] = [
+  ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
+  ['high_contrast', HIGH_CONTRAST_MATRIX] as const,
+];
+
+function* opaquePixels(s: BakedSprite2x): Generator<readonly [number, number, number, number, number]> {
+  for (let i = 0; i < s.rgba.length; i += 4) {
+    const a = s.rgba[i + 3]!;
+    if (a > 0) yield [s.rgba[i]!, s.rgba[i + 1]!, s.rgba[i + 2]!, a, i >> 2];
+  }
+}
+
+function opaqueCount(s: BakedSprite2x): number {
+  let n = 0;
+  for (let i = 3; i < s.rgba.length; i += 4) {
+    if ((s.rgba[i] ?? 0) > 0) n++;
+  }
+  return n;
+}
+
+function isWhite(r: number, g: number, b: number): boolean {
+  return r === 255 && g === 255 && b === 255;
+}
+
+function isMagenta(r: number, g: number, b: number): boolean {
+  const { h, s, v } = rgbToHsv(r, g, b);
+  return h >= ENEMY_BULLET_HUE_BAND.min && h <= ENEMY_BULLET_HUE_BAND.max && s > 0.5 && v > 0.5;
+}
+
+function isDark(r: number, g: number, b: number): boolean {
+  return rgbToHsv(r, g, b).v <= 0.2;
+}
+
+function findViolations(
+  sprites: readonly BakedSprite2x[],
+  predicate: (r: number, g: number, b: number) => boolean,
+  matrix?: ColorMatrix,
+): string[] {
+  const hits: string[] = [];
+  for (const s of sprites) {
+    let count = 0;
+    let first = '';
+    for (const [r0, g0, b0, a0, idx] of opaquePixels(s)) {
+      const [r, g, b] = matrix ? applyColorMatrix(matrix, r0, g0, b0, a0) : [r0, g0, b0];
+      if (predicate(r, g, b)) {
+        count++;
+        if (!first) first = ` e.g. (${idx % s.width},${Math.floor(idx / s.width)}) rgb(${r},${g},${b})`;
+      }
+    }
+    if (count > 0) hits.push(`${s.id}: ${count}px${first}`);
+  }
+  return hits;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Headless 2P Lv 4 Coverage Simulation Harness (mirrors readability.test.ts)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const LOADOUT: ResolvedPilotLoadout = {
+  airframeId: 'chassis_balanced',
+  primaryWeaponId: 'wpn_flame',
+  primaryEvolutionId: 'evol_flame_backdraft',
+  secondaryWeaponId: null,
+  secondaryEvolutionId: null,
+  shieldCore: null,
+  wingman: null,
+  ordnance: null,
+  avionics: null,
+  weaponMasteryBps: 0,
+  verticalDpsBonusBps: 0,
+  capacitorRateBonusBps: 0,
+  maxShieldCharges: 1,
+  startingBombs: 2,
+  maxBombs: 5,
+  moveSpeedFx: 640,
+  focusSpeedFx: 320,
+  swapRampTicks: 15,
+  avionicsCooldownTicks: 0,
+  bombBossDamageCapSub: 60_000,
+  empBulletCap: 50,
+  shatterLockoutTicks: 180,
+  flags: 0,
+};
+
+interface FireSim {
+  readonly world: WorldState;
+  readonly vfx: VfxSystem;
+  readonly samples: PlayerShotRenderSample[];
+  fired: number;
+}
+
+function createFireSim(seed: number): FireSim {
+  return {
+    world: createWorldState({
+      contentHash: 0,
+      runSeed: seed,
+      mode: 'coop',
+      sectorId: 'sec_1_emerald_foothills',
+      sectorIndex: 0,
+      loadouts: [LOADOUT, LOADOUT],
+      startWeaponLevel: 4,
+      initialAutofire: [true, true],
+      initialRerolls: [0, 0],
+    }),
+    vfx: new VfxSystem(seed),
+    samples: [],
+    fired: 0,
+  };
+}
+
+function fireTick(
+  sim: FireSim,
+  weaponId: WeaponId,
+  evolutionId: EvolutionId | null,
+  level: 1 | 2 | 3 | 4,
+  cooldown: number[],
+  pilots: readonly (0 | 1)[],
+): void {
+  const { world } = sim;
+  const def = WEAPONS[weaponId];
+  const tier = def.tiers[level - 1]!;
+  const cap = def.hardRangeCapFx ?? 0;
+  const shots = world.pools.playerShots;
+  world.events.count = 0;
+  world.tick++;
+  for (const pilot of pilots) {
+    const p = world.players[pilot];
+    if (!p) continue;
+    if ((cooldown[pilot] ?? 0) > 0) {
+      cooldown[pilot] = (cooldown[pilot] ?? 0) - 1;
+      continue;
+    }
+    cooldown[pilot] = tier.cooldownTicks - 1;
+    p.weaponLevel = level;
+    for (const em of tier.emitters) {
+      const originX = p.x + (em.offsetXFx ?? 0);
+      const originY = p.y - em.muzzleOffsetFx;
+      for (let i = 0; i < em.count; i++) {
+        const idx = allocPlayerShot(world);
+        expect(idx).toBeGreaterThanOrEqual(0);
+        const s = shots[idx]!;
+        const ang = ANGLE_UP + fanOffset(em.spreadAng, em.count, i);
+        s.active = true;
+        s.pilot = pilot;
+        s.weaponId = weaponId;
+        s.evolutionId = evolutionId;
+        s.weaponLevel = level;
+        s.x = originX;
+        s.y = originY;
+        s.originX = originX;
+        s.originY = originY;
+        s.vx = fxMul(fxCos(ang), em.speedFx);
+        s.vy = fxMul(fxSin(ang), em.speedFx);
+        s.radiusFx = em.hitboxRadiusFx;
+        s.damageSub = em.damageSub;
+        s.rangeFx = em.rangeFx;
+        s.hardRangeCapFx = cap;
+        s.maxAgeTicks = Math.max(1, Math.trunc(em.rangeFx / em.speedFx));
+        s.ordnanceBreaker = evolutionId === 'evol_flame_backdraft';
+        sim.fired++;
+      }
+    }
+    const ev = pushEvent(world.events, 'player_shot_fired', world.tick, pilot);
+    if (ev) {
+      ev.weapon = weaponId;
+      ev.value = level;
+      ev.xFx = p.x;
+      ev.yFx = p.y;
+    }
+  }
+  for (let i = 0; i < shots.length; i++) {
+    const s = shots[i];
+    if (!s?.active) continue;
+    s.x += s.vx;
+    s.y += s.vy;
+    s.ageTicks++;
+    if (s.hardRangeCapFx > 0) {
+      const minAllowedY = s.originY - s.hardRangeCapFx + s.radiusFx;
+      if (s.y <= minAllowedY) {
+        s.y = minAllowedY;
+        s.ageTicks = Math.max(s.ageTicks, s.maxAgeTicks);
+      }
+    }
+    if (
+      s.ageTicks > s.maxAgeTicks ||
+      s.y < -32 * FX_SCALE ||
+      s.y > (PLAYFIELD_H + 32) * FX_SCALE ||
+      s.x < -32 * FX_SCALE ||
+      s.x > (PLAYFIELD_W + 32) * FX_SCALE
+    ) {
+      freeSlot(shots, i);
+    }
+  }
+  sim.vfx.ingestEvents(world.events, world);
+  sim.vfx.observeWorld(world);
+  sim.vfx.step();
+}
+
+function sweepPilots(world: WorldState, t: number): void {
+  for (const p of world.players) {
+    p.prevX = p.x;
+    p.prevY = p.y;
+    const phase = (t * 3 + p.pilot * 115) % 460;
+    const xPx = 20 + (phase < 230 ? phase : 460 - phase);
+    const k = (t * 2 + p.pilot * 50) % 180;
+    const yPx = 250 + (k < 90 ? k % 90 : 90 - (k % 90));
+    p.x = (p.pilot === 0 ? xPx : PLAYFIELD_W - xPx) * FX_SCALE;
+    p.y = yPx * FX_SCALE;
+  }
+}
+
+function composedSamples(sim: FireSim, alpha: number): PlayerShotRenderSample[] {
+  samplePlayerShots(sim.world.pools.playerShots, alpha, sim.samples);
+  return appendMuzzleSamples(sim.vfx, sim.world, alpha, sim.samples);
+}
+
+// Cast weapon map for measurePlayerVfxCoverage (all L4 IDs match SpriteId)
+const bakedWeaponsAsMap = weaponSprites as unknown as ReadonlyMap<SpriteId, RawBakedSprite>;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Test Suites
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
+  it('bakes every expected 2× weapon, terrain, husk, train, pyro/water/debris, pickup, L6 bullet & HUD sprite', () => {
+    // Disjoint sprite IDs between weapons.ts and terrainAndFx.ts
+    for (const id of weaponSprites.keys()) {
+      expect(terrainFxSprites.has(id), `duplicate id ${id}`).toBe(false);
+    }
+
+    const expectedDims: Readonly<Record<string, readonly [number, number]>> = {
+      // Weapons: Shark Fire
+      shot_flame_lv1: [22, 40],
+      shot_flame_lv2: [24, 44],
+      shot_flame_lv3: [28, 48],
+      shot_flame_lv3_alt: [28, 48],
+      shot_flame_lv4: [32, 52],
+      shot_flame_backdraft_lv1: [22, 40],
+      shot_flame_backdraft_lv2: [24, 44],
+      shot_flame_backdraft_lv3: [28, 48],
+      shot_flame_backdraft_lv4: [32, 52],
+      shot_flame_tip_0: [32, 32],
+      shot_flame_tip_1: [32, 32],
+      // Weapons: Emerald Prism Beam
+      shot_beam_lv1: [12, 92],
+      shot_beam_lv2: [14, 92],
+      shot_beam_lv3: [18, 92],
+      shot_beam_lv4: [22, 92],
+      shot_beam_wing: [8, 92],
+      shot_beam_rail: [18, 92],
+      shot_beam_arc: [12, 32],
+      // Weapons: Spread
+      shot_spread_lv1: [14, 16],
+      shot_spread_lv2: [16, 18],
+      shot_spread_lv3: [20, 20],
+      shot_spread_lv4: [22, 24],
+      shot_spread_lv1_side: [10, 10],
+      shot_spread_lv2_side: [12, 12],
+      shot_spread_lv3_side: [12, 16],
+      shot_spread_lv4_side: [14, 18],
+      shot_spread_flak: [10, 10],
+      // Muzzles & Beam Splash
+      fx_muzzle_spread: [18, 10],
+      fx_muzzle_flame: [18, 16],
+      fx_muzzle_beam: [18, 24],
+      fx_beam_splash_0: [14, 14],
+      fx_beam_splash_1: [14, 14],
+      fx_beam_splash_2: [14, 14],
+      // L0 Terrain & Clouds
+      tile_s1_grass_0: [60, 60],
+      tile_s1_grass_1: [60, 60],
+      tile_s1_grass_2: [60, 60],
+      tile_s1_road_v: [60, 60],
+      tile_s1_road_bend: [60, 60],
+      tile_s1_river_0: [60, 60],
+      tile_s1_river_1: [60, 60],
+      tile_s1_bridge: [60, 60],
+      cloud_shadow_0: [128, 96],
+      cloud_wisp_0: [128, 96],
+      // L1 GroundFX & Husks
+      crater_sm: [32, 32],
+      crater_lg: [56, 56],
+      napalm_scorch_0: [48, 48],
+      napalm_scorch_1: [48, 48],
+      husk_tank_light: [36, 40],
+      husk_tank_heavy: [48, 56],
+      husk_bunker: [44, 44],
+      husk_depot: [36, 36],
+      husk_convoy: [40, 68],
+      // L2 Freight Train
+      train_loco: [32, 64],
+      train_flatcar_0: [30, 56],
+      train_flatcar_1: [30, 56],
+      // L5 Pyro, Bomb Ring, Water, Debris, Steam, Pickups, Beacons
+      fx_explosion_sm_0: [32, 32],
+      fx_explosion_sm_1: [32, 32],
+      fx_explosion_sm_2: [32, 32],
+      fx_explosion_sm_3: [32, 32],
+      fx_explosion_sm_4: [32, 32],
+      fx_explosion_lg_0: [64, 64],
+      fx_explosion_lg_1: [64, 64],
+      fx_explosion_lg_2: [64, 64],
+      fx_explosion_lg_3: [64, 64],
+      fx_explosion_lg_4: [64, 64],
+      fx_explosion_lg_5: [64, 64],
+      fx_bomb_ring: [128, 128],
+      fx_water_geyser_0: [36, 56],
+      fx_water_geyser_1: [36, 56],
+      fx_water_geyser_2: [36, 56],
+      fx_water_geyser_3: [36, 56],
+      fx_debris_plate_0: [16, 12],
+      fx_debris_plate_1: [16, 12],
+      fx_debris_plate_2: [16, 12],
+      fx_steam_jet_0: [20, 16],
+      fx_steam_jet_1: [20, 16],
+      fx_steam_jet_2: [20, 16],
+      pickup_p: [24, 24],
+      pickup_p_glint: [24, 24],
+      pickup_medal: [24, 24],
+      pickup_bomb: [24, 24],
+      pickup_salvage: [20, 20],
+      pickup_fragment: [24, 24],
+      pickup_blueprint: [24, 24],
+      rescue_beacon_0: [32, 32],
+      rescue_beacon_1: [32, 32],
+      // L6 Sovereign Bullets
+      bullet_enemy_orb: [16, 16],
+      bullet_enemy_orb_hc: [20, 20],
+      bullet_enemy_diamond: [20, 20],
+      bullet_enemy_diamond_hc: [24, 24],
+      bullet_enemy_needle: [12, 24],
+      bullet_enemy_needle_hc: [16, 28],
+      // L7 / L8 Hitboxes & HUD
+      hitbox_p1: [12, 12],
+      hitbox_p2: [12, 12],
+      graze_ring: [68, 68],
+      shatter_ring: [148, 148],
+      boss_pip_alive: [12, 12],
+      boss_pip_dead: [12, 12],
+    };
+
+    expect(allSprites.size).toBe(Object.keys(expectedDims).length);
+
+    for (const [id, [w, h]] of Object.entries(expectedDims)) {
+      const s = allSprites.get(id);
+      expect(s, `missing ${id}`).toBeDefined();
+      expect([s!.width, s!.height], id).toEqual([w, h]);
+      expect(s!.pixelScale, id).toBe(2);
+      expect(s!.rgba.length, id).toBe(w * h * 4);
+      expect(opaqueCount(s!), `${id} empty`).toBeGreaterThan(0);
+      expect(RENDER_LAYERS, id).toContain(s!.layer);
+    }
+
+    // Specific anchor checks
+    for (const id of ['fx_muzzle_spread', 'fx_muzzle_flame', 'fx_muzzle_beam'] as const) {
+      const s = weaponSprites.get(id)!;
+      expect([s.anchorX, s.anchorY], id).toEqual([0.5, 1]);
+      expect(s.layer, id).toBe('L4_PlayerFire');
+    }
+    for (const s of allList.filter((sp) => sp.id.startsWith('tile_s1_'))) {
+      expect([s.anchorX, s.anchorY], s.id).toEqual([0, 0]);
+      expect(s.layer, s.id).toBe('L0_Terrain');
+    }
+  });
+
+  it('is 100% deterministic across repeated bakes', () => {
+    const again = new Map<string, BakedSprite2x>([...bakeWeaponSprites2x(), ...bakeTerrainAndFxSprites2x()]);
+    for (const [id, s] of allSprites) {
+      const b = again.get(id)!;
+      expect(Buffer.from(b.rgba).equals(Buffer.from(s.rgba)), `${id} rgba`).toBe(true);
+      if (s.normalRgba) {
+        expect(Buffer.from(b.normalRgba!).equals(Buffer.from(s.normalRgba)), `${id} normalRgba`).toBe(true);
+      }
+      if (s.emissiveRgba) {
+        expect(Buffer.from(b.emissiveRgba!).equals(Buffer.from(s.emissiveRgba)), `${id} emissiveRgba`).toBe(true);
+      }
+    }
+  });
+});
+
+describe('Wave 2 (WT2B) — Toaplan Palette Law (Raw + All 4 CVD/HC Matrices)', () => {
+  it('has ZERO forbidden-band pixels on every non-L6 sprite (raw)', () => {
+    expect(findViolations(nonBulletSprites, isInForbiddenBulletBand)).toEqual([]);
+  });
+
+  it.each(ALL_MATRICES)('has ZERO forbidden-band pixels on every non-L6 sprite after %s', (_name, matrix) => {
+    expect(findViolations(nonBulletSprites, isInForbiddenBulletBand, matrix)).toEqual([]);
+  });
+
+  it('keeps all 8 tile_s1_* tiles strictly within TERRAIN_LIMITS (S <= 0.45, V <= 0.48)', () => {
+    const tiles = allList.filter((s) => s.id.startsWith('tile_s1_'));
+    expect(tiles).toHaveLength(8);
+    expect(
+      findViolations(tiles, (r, g, b) => {
+        const { s, v } = rgbToHsv(r, g, b);
+        return s > TERRAIN_LIMITS.maxS + 1e-9 || v > TERRAIN_LIMITS.maxV + 1e-9;
+      }),
+    ).toEqual([]);
+  });
+
+  it('keeps napalm_scorch_{0,1} strictly within alpha <= 102, S <= 0.45, V <= 0.35', () => {
+    const maxA = Math.floor(NAPALM_MAX_ALPHA * 255);
+    expect(maxA).toBe(102);
+    for (const id of ['napalm_scorch_0', 'napalm_scorch_1'] as const) {
+      const s = terrainFxSprites.get(id)!;
+      for (const [r, g, b, a] of opaquePixels(s)) {
+        expect(a, `${id} alpha`).toBeLessThanOrEqual(maxA);
+        const hsv = rgbToHsv(r, g, b);
+        expect(hsv.s, `${id} saturation`).toBeLessThanOrEqual(0.45 + 1e-9);
+        expect(hsv.v, `${id} value`).toBeLessThanOrEqual(0.35 + 1e-9);
+      }
+    }
+  });
+
+  it('keeps water geysers and steam jets muted (zero pure-white #ffffff pixels)', () => {
+    const mutedFx = [
+      'fx_water_geyser_0',
+      'fx_water_geyser_1',
+      'fx_water_geyser_2',
+      'fx_water_geyser_3',
+      'fx_steam_jet_0',
+      'fx_steam_jet_1',
+      'fx_steam_jet_2',
+    ].map((id) => terrainFxSprites.get(id)!);
+    expect(findViolations(mutedFx, isWhite)).toEqual([]);
+  });
+});
+
+describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Coverage Gate', () => {
+  it('Shark Fire plumes stay strictly within [0.50, 0.62] opaque fill ratio and grow monotonically Lv 1 → 4', () => {
+    const allFlames = [
+      'shot_flame_lv1',
+      'shot_flame_lv2',
+      'shot_flame_lv3',
+      'shot_flame_lv3_alt',
+      'shot_flame_lv4',
+      'shot_flame_backdraft_lv1',
+      'shot_flame_backdraft_lv2',
+      'shot_flame_backdraft_lv3',
+      'shot_flame_backdraft_lv4',
+      'shot_flame_tip_0',
+      'shot_flame_tip_1',
+    ];
+    for (const id of allFlames) {
+      const s = weaponSprites.get(id)!;
+      const fill = opaqueCount(s) / (s.width * s.height);
+      expect(fill, `${id} fill=${fill.toFixed(4)}`).toBeGreaterThanOrEqual(0.5);
+      expect(fill, `${id} fill=${fill.toFixed(4)}`).toBeLessThanOrEqual(0.62);
+    }
+
+    // Strict Lv 1 → 4 monotonic opaque pixel growth (normal & backdraft)
+    for (const family of [
+      ['shot_flame_lv1', 'shot_flame_lv2', 'shot_flame_lv3', 'shot_flame_lv4'],
+      ['shot_flame_backdraft_lv1', 'shot_flame_backdraft_lv2', 'shot_flame_backdraft_lv3', 'shot_flame_backdraft_lv4'],
+    ] as const) {
+      for (let i = 1; i < family.length; i++) {
+        expect(
+          opaqueCount(weaponSprites.get(family[i]!)!),
+          `${family[i]} > ${family[i - 1]}`,
+        ).toBeGreaterThan(opaqueCount(weaponSprites.get(family[i - 1]!)!));
+      }
+    }
+  });
+
+  it('Spread chevrons & per-volley footprints grow strictly monotonically Lv 1 → 4', () => {
+    for (const family of [
+      ['shot_spread_lv1', 'shot_spread_lv2', 'shot_spread_lv3', 'shot_spread_lv4'],
+      ['shot_spread_lv1_side', 'shot_spread_lv2_side', 'shot_spread_lv3_side', 'shot_spread_lv4_side'],
+    ] as const) {
+      for (let i = 1; i < family.length; i++) {
+        expect(
+          opaqueCount(weaponSprites.get(family[i]!)!),
+          `${family[i]} > ${family[i - 1]}`,
+        ).toBeGreaterThan(opaqueCount(weaponSprites.get(family[i - 1]!)!));
+      }
+    }
+
+    // Per-volley opaque footprint grows strictly monotonically Lv 1 → 4 for all 3 weapons
+    for (const weaponId of ['wpn_spread', 'wpn_flame', 'wpn_beam'] as const) {
+      let prevVolleyPx = 0;
+      for (const level of [1, 2, 3, 4] as const) {
+        const sim = createFireSim(9);
+        const tier = WEAPONS[weaponId].tiers[level - 1]!;
+        let volleyPx = 0;
+        for (const em of tier.emitters) {
+          for (let i = 0; i < em.count; i++) {
+            const idx = allocPlayerShot(sim.world);
+            const s = sim.world.pools.playerShots[idx]!;
+            s.active = true;
+            s.weaponId = weaponId;
+            s.weaponLevel = level;
+            s.radiusFx = em.hitboxRadiusFx;
+            s.vx = fxMul(fxCos(ANGLE_UP + fanOffset(em.spreadAng, em.count, i)), em.speedFx);
+            volleyPx += opaqueCount(weaponSprites.get(playerShotSpriteId(s))!);
+          }
+        }
+        expect(volleyPx, `${weaponId} Lv${level} volley`).toBeGreaterThan(prevVolleyPx);
+        prevVolleyPx = volleyPx;
+      }
+    }
+  });
+
+  it('Emerald Prism Beam keeps exact height 92 (arc 32), period-24 seamless tiling across 72 px pitch, and >= 90% continuity', () => {
+    for (const id of ['shot_beam_lv1', 'shot_beam_lv2', 'shot_beam_lv3', 'shot_beam_lv4', 'shot_beam_wing', 'shot_beam_rail'] as const) {
+      const s = weaponSprites.get(id)!;
+      expect(s.height, id).toBe(92);
+      // Seamless period-24 tiling: row y equals row y + 72 (shot pitch at 2×) for all overlap rows y ∈ [0..19]
+      for (let y = 0; y < 20; y++) {
+        for (let x = 0; x < s.width; x++) {
+          const a = (y * s.width + x) * 4;
+          const b = ((y + 72) * s.width + x) * 4;
+          expect(
+            [s.rgba[a], s.rgba[a + 1], s.rgba[a + 2], s.rgba[a + 3]],
+            `${id} tile mismatch at (${x},${y}) vs (${x},${y + 72})`,
+          ).toEqual([s.rgba[b], s.rgba[b + 1], s.rgba[b + 2], s.rgba[b + 3]]);
+        }
+      }
+    }
+    expect(weaponSprites.get('shot_beam_arc')!.height).toBe(32);
+
+    // Continuity & nose anchor check on native 2× mask
+    const mask = new Uint8Array(PLAYFIELD_W * PLAYFIELD_H);
+    const sim = createFireSim(0xb3a);
+    const cooldown = [0, 0];
+    const p = sim.world.players[0]!;
+    const muzzleY = 330;
+    p.x = p.prevX = 135 * FX_SCALE;
+    p.y = p.prevY = muzzleY * FX_SCALE;
+    const lanes = WEAPONS.wpn_beam.tiers[3]!.emitters.map((em) => 135 + (em.offsetXFx ?? 0) / FX_SCALE);
+    for (let t = 0; t < 45; t++) {
+      fireTick(sim, 'wpn_beam', null, 4, cooldown, [0]);
+      if (t < 33) continue;
+      for (const a of [0, 0.5, 1]) {
+        const shots = samplePlayerShots(sim.world.pools.playerShots, a, sim.samples);
+        rasterizePlayerVfxMask(shots, bakedWeaponsAsMap, mask);
+        const noseRow = Math.floor(p.y / FX_SCALE) - MUZZLE_NOSE_DY;
+        let below = 0;
+        for (let i = Math.max(0, noseRow) * PLAYFIELD_W; i < mask.length; i++) below += mask[i] ?? 0;
+        expect(below, `beam below nose at t=${t} a=${a}`).toBe(0);
+
+        rasterizePlayerVfxMask(composedSamples(sim, a), bakedWeaponsAsMap, mask);
+        for (const laneX of lanes) {
+          let lit = 0;
+          for (let y = 0; y < muzzleY; y++) if (mask[y * PLAYFIELD_W + Math.round(laneX)] === 1) lit++;
+          expect(lit / muzzleY, `Lv4 lane ${laneX} t${t} a${a}`).toBeGreaterThanOrEqual(0.9);
+        }
+      }
+    }
+  });
+
+  it('ALL 3 weapons at 2P Lv 4 stay strictly <= 35% (136,080 render px): Flame < 25% (< 97,200), Beam < 28%', () => {
+    const worstRenderPx = (weaponId: WeaponId, evolutionId: EvolutionId | null): number => {
+      const sim = createFireSim(0x35);
+      const cooldown = [0, 0];
+      let worst = 0;
+      for (let t = 0; t < 180; t++) {
+        sweepPilots(sim.world, t);
+        fireTick(sim, weaponId, evolutionId, 4, cooldown, [0, 1]);
+        for (const a of [0, 0.5, 1]) {
+          const cov = measurePlayerVfxCoverage(composedSamples(sim, a), bakedWeaponsAsMap);
+          expect(cov.withinBudget, `${weaponId} t=${t} a=${a}`).toBe(true);
+          worst = Math.max(worst, cov.coveredRenderPx);
+        }
+      }
+      return worst;
+    };
+
+    const spreadPx = worstRenderPx('wpn_spread', null);
+    const flamePx = worstRenderPx('wpn_flame', null);
+    const backdraftPx = worstRenderPx('wpn_flame', 'evol_flame_backdraft');
+    const beamPx = worstRenderPx('wpn_beam', null);
+
+    expect(spreadPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_RENDER_PX);
+    expect(flamePx).toBeLessThan(97_200);
+    expect(flamePx / RENDER_AREA_PX).toBeLessThan(0.25);
+    expect(backdraftPx).toBeLessThan(97_200);
+    expect(backdraftPx / RENDER_AREA_PX).toBeLessThan(0.25);
+    expect(beamPx / RENDER_AREA_PX).toBeLessThan(0.28);
+
+    // Beam Lv 1 → 4 monotonic opaque pixel growth & distinct animation frames
+    for (let i = 1; i < 4; i++) {
+      const prev = weaponSprites.get(`shot_beam_lv${i}`)!;
+      const curr = weaponSprites.get(`shot_beam_lv${i + 1}`)!;
+      expect(opaqueCount(curr)).toBeGreaterThan(opaqueCount(prev));
+    }
+    expect(
+      Buffer.from(weaponSprites.get('shot_flame_lv3')!.rgba).equals(
+        Buffer.from(weaponSprites.get('shot_flame_lv3_alt')!.rgba),
+      ),
+    ).toBe(false);
+    expect(
+      Buffer.from(weaponSprites.get('shot_flame_tip_0')!.rgba).equals(
+        Buffer.from(weaponSprites.get('shot_flame_tip_1')!.rgba),
+      ),
+    ).toBe(false);
+    expect(
+      Buffer.from(weaponSprites.get('fx_beam_splash_0')!.rgba).equals(
+        Buffer.from(weaponSprites.get('fx_beam_splash_1')!.rgba),
+      ),
+    ).toBe(false);
+    expect(
+      Buffer.from(weaponSprites.get('fx_beam_splash_1')!.rgba).equals(
+        Buffer.from(weaponSprites.get('fx_beam_splash_2')!.rgba),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('Wave 2 (WT2B) — Craft Anti-Flatness, Sovereign L6 Bullets & Exact Hitbox Core', () => {
+  it('multi-stage pyro fireballs & pickups achieve rich >= 4-level tonal depth and distinct animation frames', () => {
+    for (const id of [
+      'fx_explosion_sm_1',
+      'fx_explosion_sm_2',
+      'fx_explosion_lg_1',
+      'fx_explosion_lg_2',
+      'pickup_p',
+      'pickup_medal',
+      'pickup_bomb',
+      'pickup_blueprint',
+    ]) {
+      const s = terrainFxSprites.get(id)!;
+      const steps = new Set<number>();
+      let minV = 1;
+      let maxV = 0;
+      for (const [r, g, b] of opaquePixels(s)) {
+        const v = rgbToHsv(r, g, b).v;
+        steps.add(Math.round(v * 100));
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
+      }
+      expect(steps.size, `${id} brightness steps`).toBeGreaterThanOrEqual(4);
+      expect(maxV - minV, `${id} tonal value delta`).toBeGreaterThanOrEqual(0.25);
+    }
+
+    // Distinct animated VFX frames
+    for (const seq of [
+      ['fx_explosion_sm_0', 'fx_explosion_sm_1', 'fx_explosion_sm_2', 'fx_explosion_sm_3', 'fx_explosion_sm_4'],
+      ['fx_explosion_lg_0', 'fx_explosion_lg_1', 'fx_explosion_lg_2', 'fx_explosion_lg_3', 'fx_explosion_lg_4', 'fx_explosion_lg_5'],
+      ['fx_water_geyser_0', 'fx_water_geyser_1', 'fx_water_geyser_2', 'fx_water_geyser_3'],
+      ['fx_debris_plate_0', 'fx_debris_plate_1', 'fx_debris_plate_2'],
+      ['fx_steam_jet_0', 'fx_steam_jet_1', 'fx_steam_jet_2'],
+      ['rescue_beacon_0', 'rescue_beacon_1'],
+      ['pickup_p', 'pickup_p_glint'],
+      ['train_flatcar_0', 'train_flatcar_1'],
+    ] as const) {
+      for (let i = 1; i < seq.length; i++) {
+        expect(
+          Buffer.from(terrainFxSprites.get(seq[i]!)!.rgba).equals(Buffer.from(terrainFxSprites.get(seq[i - 1]!)!.rgba)),
+          `${seq[i]} differs from ${seq[i - 1]}`,
+        ).toBe(false);
+      }
+    }
+  });
+  it('armored freight train & charred husks achieve >= 4 brightness steps, >= 0.12 value delta & valid normal maps', () => {
+    const craftUnits = [
+      'train_loco',
+      'train_flatcar_0',
+      'train_flatcar_1',
+      'husk_tank_light',
+      'husk_tank_heavy',
+      'husk_bunker',
+      'husk_depot',
+      'husk_convoy',
+    ];
+    for (const id of craftUnits) {
+      const s = terrainFxSprites.get(id)!;
+      expect(s.normalRgba?.length, `${id} normalRgba`).toBe(s.width * s.height * 4);
+      const steps = new Set<number>();
+      let minV = 1;
+      let maxV = 0;
+      for (const [r, g, b] of opaquePixels(s)) {
+        const v = rgbToHsv(r, g, b).v;
+        steps.add(Math.round(v * 100));
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
+      }
+      expect(steps.size, `${id} brightness steps`).toBeGreaterThanOrEqual(4);
+      expect(maxV - minV, `${id} tonal value delta`).toBeGreaterThanOrEqual(0.12);
+    }
+  });
+
+  it('sovereign L6 bullets: exact 6 IDs, UNLIT, white >= 16, magenta >= 32, dark >= 36, _hc dark > base + 32', () => {
+    expect(bulletSprites.map((b) => b.id).sort()).toEqual([
+      'bullet_enemy_diamond',
+      'bullet_enemy_diamond_hc',
+      'bullet_enemy_needle',
+      'bullet_enemy_needle_hc',
+      'bullet_enemy_orb',
+      'bullet_enemy_orb_hc',
+    ]);
+
+    const darkCounts = new Map<string, number>();
+    for (const b of bulletSprites) {
+      // Sovereign L6 bullets are UNLIT: no normal map, no emissive map
+      expect(b.normalRgba, `${b.id} must not have normalRgba`).toBeUndefined();
+      expect(b.emissiveRgba, `${b.id} must not have emissiveRgba`).toBeUndefined();
+
+      let white = 0;
+      let magenta = 0;
+      let dark = 0;
+      for (const [r, g, bl] of opaquePixels(b)) {
+        if (isWhite(r, g, bl)) white++;
+        else if (isMagenta(r, g, bl)) magenta++;
+        else if (isDark(r, g, bl)) dark++;
+      }
+      expect(white, `${b.id} white core`).toBeGreaterThanOrEqual(16);
+      expect(magenta, `${b.id} magenta body`).toBeGreaterThanOrEqual(32);
+      expect(dark, `${b.id} dark outline`).toBeGreaterThanOrEqual(36);
+      darkCounts.set(b.id, dark);
+    }
+
+    for (const shape of ['orb', 'diamond', 'needle'] as const) {
+      const baseDark = darkCounts.get(`bullet_enemy_${shape}`)!;
+      const hcDark = darkCounts.get(`bullet_enemy_${shape}_hc`)!;
+      expect(hcDark, `${shape} _hc dark delta`).toBeGreaterThan(baseDark + 32);
+    }
+  });
+
+  it('hitbox_p1 & hitbox_p2 carry an EXACT 8×8 = 64 pure-white #ffffff center core', () => {
+    for (const id of ['hitbox_p1', 'hitbox_p2'] as const) {
+      const s = terrainFxSprites.get(id)!;
+      expect(s.layer).toBe('L7_PlayerHitboxes');
+      expect([s.width, s.height]).toEqual([12, 12]);
+      let white = 0;
+      for (const [r, g, b] of opaquePixels(s)) {
+        if (isWhite(r, g, b)) white++;
+      }
+      expect(white, `${id} pure-white pixels`).toBe(64);
+    }
+  });
+});
