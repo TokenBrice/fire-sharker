@@ -19,7 +19,7 @@ import type {
   SpawnEventDef,
 } from '@content/types';
 import { PLAYFIELD_W_FX, SCROLL_BASE_FX, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
-import { FX_INV_SQRT2, clampInt, divFloor, divTrunc, fxMul, minInt, scaleBps } from '@sim/math/fixed';
+import { FX_INV_SQRT2, clampInt, divFloor, divTrunc, fxMul, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { hash32 } from '@sim/math/rng';
 import { pushEvent } from '../state/events';
 import { allocEnemy, type EnemySlot } from '../state/pools';
@@ -109,9 +109,39 @@ export function initSectorTimeline(
   enterSegment(world, registry, clampedStart);
 }
 
+/** Forward-compatible movement path union until W3A widens `EnemyPathKind` in content/types.ts. */
+type ExtendedEnemyPathKind = EnemyPathKind | 'rail' | 'strafe_h' | 'ace_loop' | 'ace_ambush' | 'sea_drift';
+
+interface EnemyShutterDef {
+  readonly openTicks: number;
+  readonly closedTicks: number;
+}
+
+interface ExtendedEnemyDef extends EnemyDef {
+  readonly shutter?: EnemyShutterDef;
+}
+
+/** Initializes `shutterOpen` + `stateParam` from optional `EnemyDef.shutter` cadence. */
+export function initEnemyShutter(e: EnemySlot, def: EnemyDef): void {
+  const shutter = (def as ExtendedEnemyDef).shutter;
+  if (shutter === undefined) {
+    e.shutterOpen = true;
+    e.stateParam = 0;
+    return;
+  }
+  if (shutter.closedTicks > 0) {
+    e.shutterOpen = false;
+    e.stateParam = shutter.closedTicks;
+  } else {
+    e.shutterOpen = true;
+    e.stateParam = maxInt(1, shutter.openTicks);
+  }
+}
+
 /** Initial velocity for `path` so freshly spawned enemies actually move onto the playfield. */
 export function initPathVelocity(e: EnemySlot, def: EnemyDef, path: EnemyPathKind): void {
-  switch (path) {
+  const p = path as ExtendedEnemyPathKind;
+  switch (p) {
     case 'scroll_ground':
       e.vx = def.moveSpeedFx;
       e.vy = 0;
@@ -120,7 +150,18 @@ export function initPathVelocity(e: EnemySlot, def: EnemyDef, path: EnemyPathKin
     case 'sine':
     case 'dive':
     case 'hover_then_leave':
+    case 'rail':
+    case 'ace_loop':
+    case 'sea_drift':
       e.vx = 0;
+      e.vy = def.moveSpeedFx;
+      break;
+    case 'strafe_h':
+      e.vx = e.x < divTrunc(PLAYFIELD_W_FX, 2) ? def.moveSpeedFx : -def.moveSpeedFx;
+      e.vy = def.moveSpeedFx;
+      break;
+    case 'ace_ambush':
+      e.vx = e.x < divTrunc(PLAYFIELD_W_FX, 2) ? divTrunc(def.moveSpeedFx, 2) : -divTrunc(def.moveSpeedFx, 2);
       e.vy = def.moveSpeedFx;
       break;
     case 'fly_through': {
@@ -168,11 +209,11 @@ export function spawnEnemyFromEvent(
   e.score = def.score;
   e.explosionSize = def.explosionSize;
   e.path = ev.path;
-  e.coopOnly = ev.coopOnly === true;
   e.guaranteedDrop = ev.guaranteedDrop ?? def.guaranteedDrop ?? null;
   e.medalCount = def.medalCount ?? 0;
   e.attackTimers.length = 0;
   for (const attack of def.attacks) e.attackTimers.push(attack.firstShotDelayTicks);
+  initEnemyShutter(e, def);
   initPathVelocity(e, def, ev.path);
 }
 

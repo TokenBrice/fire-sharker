@@ -1,16 +1,20 @@
 /**
- * Sector 1 multi-part boss runtime: spawn, per-tick AI (entry, patrol, phase
- * transitions, core/turret attacks, phase adds, point-blank thermal flak) and
- * end-of-fight settlement (kill precedence over timeout, full-dismantle bonus).
+ * Generalized multi-core / staged boss runtime: spawn, per-tick AI (entry, 4 motion
+ * variants, core_hp & parts_destroyed phase transitions, activeFromPhase staged part
+ * activation, per-armorGroup tick-start snapshots, core/part attacks with capsule beams,
+ * encounter-relative spirals, phase adds, optional point-blank thermal flak) and
+ * end-of-fight settlement (kill precedence over timeout, full-dismantle & D1/D4 hooks).
  */
 import type {
   BlueprintId,
   BossDef,
   BossId,
   BossPartDef,
+  BossPartId,
   BossPhaseDef,
   ContentRegistry,
   EnemyAttackDef,
+  EnemyAttackPattern,
   PointBlankHazardDef,
   SpawnEventDef,
 } from '@content/types';
@@ -23,6 +27,7 @@ import {
   SECTOR_CLEAR_GRACE_TICKS,
 } from '@sim/constants';
 import {
+  absInt,
   clampInt,
   divTrunc,
   fxAimVelocity,
@@ -44,9 +49,12 @@ import {
   freeSlot,
   type HazardSlot,
 } from '@sim/state/pools';
-import type { PlayerState, WorldState } from '@sim/state/world';
-import { addFragmentProgress } from './economy';
-import { initPathVelocity } from './timeline';
+import type { BossRuntimeState, PlayerState, WorldState } from '@sim/state/world';
+import { addFragmentProgress, addSalvage, awardExtend } from './economy';
+import { computeBeamMaxAgeTicks, populateBeamFields } from './enemies';
+import { initEnemyShutter, initPathVelocity } from './timeline';
+
+type ExtendedEnemyAttackPattern = EnemyAttackPattern | 'beam' | 'rail_line';
 
 /* ------------------------------------------------------------------ */
 /* Tunables (boss runtime only; content data lives in @content/bosses) */
@@ -54,11 +62,7 @@ import { initPathVelocity } from './timeline';
 
 const BOSS_ENTRY_Y_FX = -12_288;
 const BOSS_ENTRY_TICKS = 120;
-/** Horizontal patrol amplitude: 56 px each side of playfield center. */
-const PATROL_AMPLITUDE_FX = 14_336;
-/** Angle1024 units advanced per tick: one full sine period every 512 ticks. */
-const PATROL_ANG_PER_TICK = 2;
-/** Spiral rotation speed for boss spiral patterns (Angle1024 per tick). */
+/** Spiral rotation speed for boss spiral patterns (Angle1024 per encounter tick). */
 const SPIRAL_ANG_PER_TICK = 7;
 const ANGLE_PERIOD = 1024;
 const ANGLE_DOWN = 256;
@@ -66,11 +70,122 @@ const HAZARD_ORB_RADIUS_FX = 640;
 const THERMAL_AURA_TICK_INTERVAL = 15;
 /** The aura is re-armed every burning tick, so 2 ticks is one tick of slack past a missed refresh. */
 const THERMAL_AURA_REFRESH_TICKS = 2;
+/** Default lifetime for stationary boss ordnance (e.g. cryo-mines with speedFx === 0). */
+const STATIC_BOSS_BULLET_MAX_AGE_TICKS = 600;
 /** Sentinel for a fully spawned phase spawn event in `boss.attackTimers`. */
 const SPAWN_EVENT_DONE = -1;
 
 function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
+}
+
+/** True iff `uid` belongs to one of the active boss's `role: 'core'` parts. */
+export function isBossCoreUid(boss: BossRuntimeState, uid: number): boolean {
+  if (uid < 0) return false;
+  if (boss.coreUids.length > 0) return boss.coreUids.includes(uid);
+  return uid === boss.coreUid;
+}
+
+function bossHpScaleBps(world: WorldState, bossDef: BossDef): number {
+  return world.mode === 'coop' ? bossDef.coopHpScaleBps : BPS_ONE;
+}
+
+function partPosition(boss: BossRuntimeState, bossDef: BossDef, part: BossPartDef): { x: number; y: number } {
+  let x = boss.x + part.offsetXFx;
+  let y = boss.y + part.offsetYFx;
+  if (bossDef.motion.kind === 'twin_orbit' && bossDef.motion.separationFx > 0) {
+    const angle = boss.motionState.phaseAng & (ANGLE_PERIOD - 1);
+    const orbitHalf = divTrunc(bossDef.motion.separationFx, 2);
+    const orbitDx = fxMul(fxSin(angle), orbitHalf);
+    const orbitDy = fxMul(fxSin((angle * 2) & (ANGLE_PERIOD - 1)), divTrunc(orbitHalf, 2));
+    const sign = (part.armorGroup & 1) === 0 ? -1 : 1;
+    x = clampInt(x + sign * orbitDx, 0, PLAYFIELD_W_FX);
+    y += -sign * orbitDy;
+  }
+  return { x, y };
+}
+
+function spawnBossPart(
+  world: WorldState,
+  bossDef: BossDef,
+  part: BossPartDef,
+  hpScaleBps: number,
+  coreHpScaleBps: number,
+): boolean {
+  const index = allocBossEnemy(world);
+  if (index === -1) return false;
+  const boss = world.boss;
+  const slot = at(world.pools.enemies, index);
+  const scaledHp = scaleBps(part.maxHpSub, hpScaleBps);
+  const initialHp =
+    part.role === 'core' && coreHpScaleBps !== BPS_ONE
+      ? maxInt(1, scaleBps(scaledHp, coreHpScaleBps))
+      : scaledHp;
+  const pos = partPosition(boss, bossDef, part);
+  slot.bossPartId = part.id;
+  slot.layer = bossDef.layer;
+  slot.x = pos.x;
+  slot.y = pos.y;
+  slot.spawnX = pos.x;
+  slot.spawnY = pos.y;
+  slot.hpSub = initialHp;
+  slot.maxHpSub = scaledHp;
+  slot.armorBps = part.armorBps;
+  slot.radiusFx = part.hitboxRadiusFx;
+  slot.contactDamageSub = part.contactDamageSub;
+  slot.salvageValue = part.salvageReward;
+  slot.capacitorValue = part.capacitorValue;
+  slot.explosionSize = 'large';
+  slot.path = 'straight';
+  // Persisted per-part armorGroup; on cores, `shutterOpen` holds the tick-start unarmored snapshot.
+  slot.stateParam = part.armorGroup;
+  slot.shutterOpen = true;
+  slot.attackTimers = part.attacks.map((attack) => attack.firstShotDelayTicks);
+  if (part.role === 'core') {
+    if (boss.coreUid < 0) boss.coreUid = slot.uid;
+    boss.coreUids.push(slot.uid);
+  } else {
+    boss.totalHardpoints += 1;
+  }
+  return true;
+}
+
+/**
+ * Total core HP across all living spawned cores plus still-dormant cores (`activeFromPhase > phaseIndex`),
+ * so `parts_destroyed` bosses with a Phase-3 core report 100% core HP until the core actually unfolds.
+ */
+function computeTotalCoreHpSub(world: WorldState, bossDef: BossDef, hpScaleBps: number): number {
+  const boss = world.boss;
+  let hp = 0;
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = at(world.pools.enemies, i);
+    if (slot.active && slot.bossPartId !== null && isBossCoreUid(boss, slot.uid) && slot.hpSub > 0) {
+      hp += slot.hpSub;
+    }
+  }
+  for (const part of bossDef.parts) {
+    if (part.role === 'core' && (part.activeFromPhase ?? 0) > boss.phaseIndex) {
+      hp += scaleBps(part.maxHpSub, hpScaleBps);
+    }
+  }
+  return hp;
+}
+
+/** Spawns staged `activeFromPhase` parts strictly once across `(prevPhaseIndex, nextPhaseIndex]`. */
+function activateStagedParts(
+  world: WorldState,
+  bossDef: BossDef,
+  prevPhaseIndex: number,
+  nextPhaseIndex: number,
+  hpScaleBps: number,
+): void {
+  if (nextPhaseIndex <= prevPhaseIndex) return;
+  for (const part of bossDef.parts) {
+    const activationPhase = part.activeFromPhase ?? 0;
+    if (activationPhase > prevPhaseIndex && activationPhase <= nextPhaseIndex) {
+      spawnBossPart(world, bossDef, part, hpScaleBps, BPS_ONE);
+    }
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -79,14 +194,16 @@ function at<T>(arr: readonly T[], index: number): T {
 
 export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRegistry): void {
   const bossDef = registry.bosses[bossId];
-  const hpScaleBps = world.mode === 'coop' ? bossDef.coopHpScaleBps : BPS_ONE;
+  const hpScaleBps = bossHpScaleBps(world, bossDef);
   const isPractice = world.rules.kind === 'boss_practice';
   const initialPhaseIndex =
     isPractice && world.rules.practicePhase > 1 && bossDef.phases.length > 0
       ? clampInt(world.rules.practicePhase - 1, 0, bossDef.phases.length - 1)
       : 0;
   const initialCoreHpBps =
-    initialPhaseIndex > 0 ? at(bossDef.phases, initialPhaseIndex).hpThresholdBps : BPS_ONE;
+    bossDef.phaseTrigger === 'core_hp' && initialPhaseIndex > 0
+      ? at(bossDef.phases, initialPhaseIndex).hpThresholdBps
+      : BPS_ONE;
   const boss = world.boss;
   boss.active = true;
   boss.bossId = bossId;
@@ -117,63 +234,75 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
   boss.destroyedHardpoints = 0;
   boss.aliveHardpointsAtTickStart = 0;
 
+  let totalCoreMaxHpSub = 0;
+  const initialPhaseDef = bossDef.phases[initialPhaseIndex];
   for (const part of bossDef.parts) {
-    const index = allocBossEnemy(world);
-    if (index === -1) continue;
-    const slot = at(world.pools.enemies, index);
-    const scaledHp = scaleBps(part.maxHpSub, hpScaleBps);
-    const initialHp =
-      part.role === 'core' && initialPhaseIndex > 0
-        ? maxInt(1, scaleBps(scaledHp, initialCoreHpBps))
-        : scaledHp;
-    slot.bossPartId = part.id;
-    // The Colossus is a ground siege tank: pilots fly over it without contact death (the
-    // thermal flak aura punishes camping) while every player shot still connects.
-    slot.layer = 'ground';
-    slot.x = boss.x + part.offsetXFx;
-    slot.y = boss.y + part.offsetYFx;
-    slot.spawnX = slot.x;
-    slot.spawnY = slot.y;
-    slot.hpSub = initialHp;
-    slot.maxHpSub = scaledHp;
-    slot.armorBps = part.armorBps;
-    slot.radiusFx = part.hitboxRadiusFx;
-    slot.contactDamageSub = part.contactDamageSub;
-    slot.salvageValue = part.salvageReward;
-    slot.capacitorValue = part.capacitorValue;
-    slot.explosionSize = 'large';
-    slot.path = 'straight';
-    slot.attackTimers = part.attacks.map((attack) => attack.firstShotDelayTicks);
-    if (part.role === 'core') {
-      boss.coreUid = slot.uid;
-      boss.coreUids.push(slot.uid);
-      boss.coreHpSub = initialHp;
-      boss.coreMaxHpSub = scaledHp;
-    } else {
-      boss.totalHardpoints += 1;
+    if (part.role === 'core') totalCoreMaxHpSub += scaleBps(part.maxHpSub, hpScaleBps);
+    const activationPhase = part.activeFromPhase ?? 0;
+    if (activationPhase > initialPhaseIndex) continue;
+    if (
+      bossDef.phaseTrigger === 'parts_destroyed' &&
+      initialPhaseIndex > 0 &&
+      part.role !== 'core' &&
+      activationPhase < initialPhaseIndex &&
+      !(initialPhaseDef?.activePartIds.includes(part.id) ?? false)
+    ) {
+      // Boss Practice starting in a later stage of a parts_destroyed boss skips earlier cleared pods.
+      continue;
     }
+    spawnBossPart(world, bossDef, part, hpScaleBps, part.role === 'core' ? initialCoreHpBps : BPS_ONE);
   }
-  boss.aliveHardpointsAtTickStart = boss.totalHardpoints;
+  boss.coreMaxHpSub = totalCoreMaxHpSub;
+  boss.coreHpSub = computeTotalCoreHpSub(world, bossDef, hpScaleBps);
   boss.destroyedHardpoints = 0;
+  snapshotBossArmorAtTickStart(world);
 
-  if (!isPractice && !world.economy.bankedRewards.reachedBossIds.includes(bossId)) {
+  if (world.rules.rewardsEnabled && !isPractice && !world.economy.bankedRewards.reachedBossIds.includes(bossId)) {
     world.economy.bankedRewards.reachedBossIds.push(bossId);
   }
   pushEvent(world.events, 'boss_spawned', world.tick);
 }
 
 /* ------------------------------------------------------------------ */
-/* Tick-start armor snapshot (Step 6, before bombs or shots)           */
+/* Tick-start per-armorGroup snapshot (Step 6, before bombs or shots)  */
 /* ------------------------------------------------------------------ */
 
 export function snapshotBossArmorAtTickStart(world: WorldState): void {
   const boss = world.boss;
-  let count = 0;
+  const enemies = world.pools.enemies;
+  let totalAliveHardpoints = 0;
   for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
-    const slot = at(world.pools.enemies, i);
-    if (slot.active && slot.bossPartId !== null && slot.uid !== boss.coreUid && slot.hpSub > 0) count += 1;
+    const slot = at(enemies, i);
+    if (slot.active && slot.bossPartId !== null && !isBossCoreUid(boss, slot.uid) && slot.hpSub > 0) {
+      totalAliveHardpoints += 1;
+    }
   }
-  boss.aliveHardpointsAtTickStart = count;
+  boss.aliveHardpointsAtTickStart = totalAliveHardpoints;
+
+  // Snapshot armor independently for every spawned core's `armorGroup` (`slot.stateParam`),
+  // counting only spawned active non-core hardpoints in that group.
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const core = at(enemies, i);
+    if (!core.active || core.bossPartId === null || !isBossCoreUid(boss, core.uid)) continue;
+    let groupGuarded = false;
+    if (totalAliveHardpoints > 0) {
+      const group = core.stateParam;
+      for (let j = 0; j < BOSS_RESERVED_SLOTS; j++) {
+        const hp = at(enemies, j);
+        if (
+          hp.active &&
+          hp.bossPartId !== null &&
+          !isBossCoreUid(boss, hp.uid) &&
+          hp.hpSub > 0 &&
+          hp.stateParam === group
+        ) {
+          groupGuarded = true;
+          break;
+        }
+      }
+    }
+    core.shutterOpen = !groupGuarded;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -196,19 +325,95 @@ export function stepBossAI(world: WorldState, registry: ContentRegistry): void {
     return;
   }
 
-  const prevX = boss.x;
-  const patrolAngle = (boss.elapsedTicks * PATROL_ANG_PER_TICK) & (ANGLE_PERIOD - 1);
-  boss.x = divTrunc(PLAYFIELD_W_FX, 2) + fxMul(fxSin(patrolAngle), PATROL_AMPLITUDE_FX);
-  boss.y = bossDef.hoverYFx;
-  boss.vx = boss.x - prevX;
-  boss.vy = 0;
+  stepBossMotion(world, bossDef);
   syncBossParts(world, bossDef);
 
   const phase = updatePhase(world, registry, bossDef);
+  syncBossParts(world, bossDef);
   stepCoreAttacks(world, registry, phase);
-  stepTurretAttacks(world, registry, bossDef, phase);
+  stepPartAttacks(world, registry, bossDef, phase);
   stepPhaseAdds(world, registry, bossDef, phase);
   stepPointBlankHazard(world, bossDef);
+}
+
+function stepBossMotion(world: WorldState, bossDef: BossDef): void {
+  const boss = world.boss;
+  const prevX = boss.x;
+  const prevY = boss.y;
+  const motion = bossDef.motion;
+  const ms = boss.motionState;
+
+  switch (motion.kind) {
+    case 'patrol_sine': {
+      const period = maxInt(1, motion.periodTicks);
+      const angle = divTrunc(boss.elapsedTicks * ANGLE_PERIOD, period) & (ANGLE_PERIOD - 1);
+      ms.phaseAng = angle;
+      boss.x = clampInt(divTrunc(PLAYFIELD_W_FX, 2) + fxMul(fxSin(angle), motion.amplitudeFx), 0, PLAYFIELD_W_FX);
+      if (motion.verticalAmpFx !== undefined && motion.verticalAmpFx !== 0) {
+        boss.y = bossDef.hoverYFx + fxMul(fxSin((angle * 2) & (ANGLE_PERIOD - 1)), motion.verticalAmpFx);
+      } else {
+        boss.y = bossDef.hoverYFx;
+      }
+      break;
+    }
+    case 'rail_traverse': {
+      boss.y = bossDef.hoverYFx;
+      if (motion.trackXsFx.length === 0) break;
+      const idx = clampInt(ms.waypointIndex, 0, motion.trackXsFx.length - 1);
+      const targetX = at(motion.trackXsFx, idx);
+      if (ms.dwellTicks > 0) {
+        ms.dwellTicks -= 1;
+        if (ms.dwellTicks === 0) ms.waypointIndex = (idx + 1) % motion.trackXsFx.length;
+      } else {
+        const step = maxInt(1, motion.speedFx);
+        const dx = targetX - boss.x;
+        if (absInt(dx) <= step) {
+          boss.x = targetX;
+          if (motion.dwellTicks > 0) ms.dwellTicks = motion.dwellTicks;
+          else ms.waypointIndex = (idx + 1) % motion.trackXsFx.length;
+        } else {
+          boss.x += dx > 0 ? step : -step;
+        }
+      }
+      break;
+    }
+    case 'twin_orbit': {
+      const period = maxInt(1, motion.periodTicks);
+      const angle = divTrunc(boss.elapsedTicks * ANGLE_PERIOD, period) & (ANGLE_PERIOD - 1);
+      ms.phaseAng = angle;
+      boss.x = clampInt(divTrunc(PLAYFIELD_W_FX, 2) + fxMul(fxSin(angle), motion.amplitudeFx), 0, PLAYFIELD_W_FX);
+      boss.y = bossDef.hoverYFx + fxMul(fxSin((angle * 2) & (ANGLE_PERIOD - 1)), divTrunc(motion.separationFx, 4));
+      break;
+    }
+    case 'waypoints': {
+      if (motion.points.length === 0) {
+        boss.y = bossDef.hoverYFx;
+        break;
+      }
+      const idx = clampInt(ms.waypointIndex, 0, motion.points.length - 1);
+      const wp = at(motion.points, idx);
+      if (ms.dwellTicks > 0) {
+        ms.dwellTicks -= 1;
+        if (ms.dwellTicks === 0) ms.waypointIndex = (idx + 1) % motion.points.length;
+      } else {
+        const step = maxInt(1, motion.speedFx);
+        if (fxWithinRadius(boss.x, boss.y, wp.xFx, wp.yFx, step)) {
+          boss.x = wp.xFx;
+          boss.y = wp.yFx;
+          if (wp.dwellTicks > 0) ms.dwellTicks = wp.dwellTicks;
+          else ms.waypointIndex = (idx + 1) % motion.points.length;
+        } else {
+          const vel = fxAimVelocity(wp.xFx - boss.x, wp.yFx - boss.y, step);
+          boss.x += vel.vx;
+          boss.y += vel.vy;
+        }
+      }
+      break;
+    }
+  }
+
+  boss.vx = boss.x - prevX;
+  boss.vy = boss.y - prevY;
 }
 
 function syncBossParts(world: WorldState, bossDef: BossDef): void {
@@ -218,48 +423,128 @@ function syncBossParts(world: WorldState, bossDef: BossDef): void {
     if (!slot.active || slot.bossPartId === null) continue;
     const part = findPart(bossDef, slot.bossPartId);
     if (part === undefined) continue;
-    slot.x = boss.x + part.offsetXFx;
-    slot.y = boss.y + part.offsetYFx;
+    const pos = partPosition(boss, bossDef, part);
+    slot.x = pos.x;
+    slot.y = pos.y;
   }
 }
 
-function findPart(bossDef: BossDef, partId: BossPartDef['id']): BossPartDef | undefined {
+function findPart(bossDef: BossDef, partId: BossPartId): BossPartDef | undefined {
   for (const part of bossDef.parts) {
     if (part.id === partId) return part;
   }
   return undefined;
 }
 
+function countAliveRequiredPartsForPhase(world: WorldState, bossDef: BossDef, phaseIndex: number): number {
+  const phase = at(bossDef.phases, phaseIndex);
+  const enemies = world.pools.enemies;
+  let requiredIds: readonly BossPartId[] = phase.activePartIds;
+  // Filter to non-core parts so a phase's listed core doesn't block a non-core gate.
+  let nonCoreListed = 0;
+  for (const id of requiredIds) {
+    const def = findPart(bossDef, id);
+    if (def !== undefined && def.role !== 'core') nonCoreListed += 1;
+  }
+
+  let alive = 0;
+  if (nonCoreListed > 0) {
+    for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+      const slot = at(enemies, i);
+      if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0) continue;
+      if (isBossCoreUid(world.boss, slot.uid)) continue;
+      if (requiredIds.includes(slot.bossPartId)) alive += 1;
+    }
+    return alive;
+  }
+
+  // Fallback: if `activePartIds` has no non-core parts, check all spawned active non-core parts.
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = at(enemies, i);
+    if (slot.active && slot.bossPartId !== null && !isBossCoreUid(world.boss, slot.uid) && slot.hpSub > 0) {
+      alive += 1;
+    }
+  }
+  return alive;
+}
+
+function spawnSkippedPhasePowerBlimps(
+  world: WorldState,
+  registry: ContentRegistry,
+  bossDef: BossDef,
+  prevPhaseIndex: number,
+  nextPhaseIndex: number,
+): void {
+  if (nextPhaseIndex <= prevPhaseIndex + 1) return;
+  for (let skipped = prevPhaseIndex + 1; skipped < nextPhaseIndex; skipped++) {
+    const skippedPhase = at(bossDef.phases, skipped);
+    for (const event of skippedPhase.spawnEvents) {
+      const drop = event.guaranteedDrop ?? registry.enemies[event.enemyId].guaranteedDrop ?? null;
+      if (event.atTick === 0 && drop === 'power') {
+        for (let k = 0; k < event.count; k++) {
+          spawnPhaseAdds(world, registry, bossDef, event, k);
+        }
+      }
+    }
+  }
+}
+
 /**
- * Picks the deepest phase whose `hpThresholdBps` still covers the core HP
- * percentage (thresholds are declared in descending order).
+ * Advances `boss.phaseIndex` monotonically via `core_hp` thresholds or `parts_destroyed`
+ * stage gates, activating `activeFromPhase` staged parts strictly once per phase transition.
  */
 function updatePhase(world: WorldState, registry: ContentRegistry, bossDef: BossDef): BossPhaseDef {
   const boss = world.boss;
-  const coreHpPctBps = divTrunc(boss.coreHpSub * BPS_ONE, maxInt(1, boss.coreMaxHpSub));
-  let phaseIndex = 0;
-  for (let i = 0; i < bossDef.phases.length; i++) {
-    if (at(bossDef.phases, i).hpThresholdBps >= coreHpPctBps) phaseIndex = i;
+  const hpScaleBps = bossHpScaleBps(world, bossDef);
+  boss.coreHpSub = computeTotalCoreHpSub(world, bossDef, hpScaleBps);
+
+  if (bossDef.phaseTrigger === 'parts_destroyed') {
+    if (boss.attackTimers.length === 0) {
+      boss.attackTimers = initPhaseTimers(at(bossDef.phases, boss.phaseIndex));
+    }
+    while (boss.phaseIndex < bossDef.phases.length - 1) {
+      if (countAliveRequiredPartsForPhase(world, bossDef, boss.phaseIndex) > 0) break;
+      const prevPhaseIndex = boss.phaseIndex;
+      const nextPhaseIndex = prevPhaseIndex + 1;
+      boss.phaseIndex = nextPhaseIndex;
+      activateStagedParts(world, bossDef, prevPhaseIndex, nextPhaseIndex, hpScaleBps);
+      boss.spawnCursor = 0;
+      boss.phaseAddsPaid = false;
+      boss.attackTimers = initPhaseTimers(at(bossDef.phases, nextPhaseIndex));
+      boss.coreHpSub = computeTotalCoreHpSub(world, bossDef, hpScaleBps);
+      const shift = pushEvent(world.events, 'boss_phase_shift', world.tick);
+      if (shift !== null) {
+        shift.xFx = boss.x;
+        shift.yFx = boss.y;
+        shift.value = nextPhaseIndex;
+      }
+    }
+    return at(bossDef.phases, boss.phaseIndex);
   }
+
+  const coreHpPctBps = divTrunc(boss.coreHpSub * BPS_ONE, maxInt(1, boss.coreMaxHpSub));
+  let computedPhaseIndex = 0;
+  for (let i = 0; i < bossDef.phases.length; i++) {
+    if (at(bossDef.phases, i).hpThresholdBps >= coreHpPctBps) computedPhaseIndex = i;
+  }
+  const phaseIndex = maxInt(boss.phaseIndex, computedPhaseIndex);
   if (phaseIndex !== boss.phaseIndex || boss.attackTimers.length === 0) {
     const prevPhaseIndex = boss.phaseIndex;
-    if (phaseIndex > prevPhaseIndex + 1) {
-      for (let skipped = prevPhaseIndex + 1; skipped < phaseIndex; skipped++) {
-        const skippedPhase = at(bossDef.phases, skipped);
-        for (const event of skippedPhase.spawnEvents) {
-          const drop = event.guaranteedDrop ?? registry.enemies[event.enemyId].guaranteedDrop ?? null;
-          if (event.atTick === 0 && drop === 'power') {
-            for (let k = 0; k < event.count; k++) {
-              spawnPhaseAdds(world, registry, bossDef, event, k);
-            }
-          }
-        }
+    if (phaseIndex > prevPhaseIndex) {
+      spawnSkippedPhasePowerBlimps(world, registry, bossDef, prevPhaseIndex, phaseIndex);
+      activateStagedParts(world, bossDef, prevPhaseIndex, phaseIndex, hpScaleBps);
+      const shift = pushEvent(world.events, 'boss_phase_shift', world.tick);
+      if (shift !== null) {
+        shift.xFx = boss.x;
+        shift.yFx = boss.y;
+        shift.value = phaseIndex;
       }
     }
     boss.phaseIndex = phaseIndex;
     boss.spawnCursor = 0;
     boss.phaseAddsPaid = false;
     boss.attackTimers = initPhaseTimers(at(bossDef.phases, phaseIndex));
+    boss.coreHpSub = computeTotalCoreHpSub(world, bossDef, hpScaleBps);
   }
   return at(bossDef.phases, phaseIndex);
 }
@@ -284,7 +569,7 @@ function stepCoreAttacks(world: WorldState, registry: ContentRegistry, phase: Bo
   }
 }
 
-function stepTurretAttacks(
+function stepPartAttacks(
   world: WorldState,
   registry: ContentRegistry,
   bossDef: BossDef,
@@ -293,10 +578,10 @@ function stepTurretAttacks(
   const boss = world.boss;
   for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
     const slot = at(world.pools.enemies, i);
-    if (!slot.active || slot.bossPartId === null || slot.uid === boss.coreUid || slot.hpSub <= 0) continue;
-    if (!phase.activePartIds.includes(slot.bossPartId)) continue;
+    if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0) continue;
     const part = findPart(bossDef, slot.bossPartId);
-    if (part === undefined) continue;
+    if (part === undefined || part.attacks.length === 0) continue;
+    if (!isBossCoreUid(boss, slot.uid) && !phase.activePartIds.includes(slot.bossPartId)) continue;
     for (let t = 0; t < slot.attackTimers.length && t < part.attacks.length; t++) {
       const remaining = at(slot.attackTimers, t) - 1;
       slot.attackTimers[t] = remaining;
@@ -363,7 +648,7 @@ function spawnPhaseAdds(
   slot.enemyId = event.enemyId;
   slot.layer = def.layer;
   slot.x = clampInt(baseX + stepX * spawnIndex, 0, PLAYFIELD_W_FX);
-  slot.y = -event.entryOffsetFx;
+  slot.y = 0 - event.entryOffsetFx;
   slot.spawnX = slot.x;
   slot.spawnY = slot.y;
   slot.hpSub = hp;
@@ -383,6 +668,7 @@ function spawnPhaseAdds(
   slot.attackTimers = slot.coopOnly ? [] : def.attacks.map((attack) => attack.firstShotDelayTicks);
   slot.isBossAdd = true;
   slot.guaranteedDrop = event.guaranteedDrop ?? def.guaranteedDrop ?? null;
+  initEnemyShutter(slot, def);
   initPathVelocity(slot, def, event.path);
   if (!slot.coopOnly) boss.spawnCursor += 1;
 }
@@ -395,7 +681,7 @@ function nearestAlivePilot(world: WorldState, x: number, y: number): PlayerState
   let best: PlayerState | null = null;
   let bestDistSq = 0;
   for (const pilot of world.players) {
-    if (pilot.status !== 'Alive') continue;
+    if (!pilot.active || pilot.status !== 'Alive') continue;
     const dx = pilot.x - x;
     const dy = pilot.y - y;
     const distSq = dx * dx + dy * dy;
@@ -415,13 +701,19 @@ function fireAttack(
   attack: EnemyAttackDef,
   sourceUid: number,
 ): void {
-  switch (attack.pattern) {
+  const pattern = attack.pattern as ExtendedEnemyAttackPattern;
+  switch (pattern) {
     case 'aimed': {
       const target = nearestAlivePilot(world, x, y);
-      if (attack.bulletCount === 1) {
+      const ordnance = attack.ordnanceKind === undefined ? undefined : registry.ordnance[attack.ordnanceKind];
+      const speedFx =
+        ordnance !== undefined && attack.bulletSpeedFx > 0 && ordnance.speedFx > 0
+          ? ordnance.speedFx
+          : attack.bulletSpeedFx;
+      if (attack.bulletCount === 1 && speedFx > 0) {
         // A single aimed shot uses the exact normalized velocity instead of the 10-bit angle table.
         const baseAngle = target !== null ? fxAtan2(target.y - y, target.x - x) : ANGLE_DOWN;
-        const velocity = target !== null ? fxAimVelocity(target.x - x, target.y - y, attack.bulletSpeedFx) : undefined;
+        const velocity = target !== null ? fxAimVelocity(target.x - x, target.y - y, speedFx) : undefined;
         emitBullet(world, registry, x, y, baseAngle, attack, sourceUid, velocity);
         break;
       }
@@ -439,9 +731,32 @@ function fireAttack(
       break;
     }
     case 'spiral': {
-      const baseAngle = (world.tick * SPIRAL_ANG_PER_TICK) & (ANGLE_PERIOD - 1);
+      // Encounter-relative `elapsedTicks` guarantees exact Boss Practice parity.
+      const baseAngle = (world.boss.elapsedTicks * SPIRAL_ANG_PER_TICK) & (ANGLE_PERIOD - 1);
       for (let i = 0; i < attack.bulletCount; i++) {
         emitBullet(world, registry, x, y, baseAngle + attack.spreadAng * i, attack, sourceUid);
+      }
+      break;
+    }
+    case 'beam': {
+      const target = nearestAlivePilot(world, x, y);
+      const baseAngle = target !== null ? fxAtan2(target.y - y, target.x - x) : ANGLE_DOWN;
+      emitFan(world, registry, x, y, attack, sourceUid, baseAngle);
+      const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
+      if (cue !== null) {
+        cue.xFx = x;
+        cue.yFx = y;
+        cue.kind = 'beam';
+      }
+      break;
+    }
+    case 'rail_line': {
+      emitFan(world, registry, x, y, attack, sourceUid, ANGLE_DOWN);
+      const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
+      if (cue !== null) {
+        cue.xFx = x;
+        cue.yFx = y;
+        cue.kind = 'rail_line';
       }
       break;
     }
@@ -478,10 +793,15 @@ function emitBullet(
   const index = allocEnemyBullet(world);
   if (index === -1) return;
   const bullet = at(world.pools.enemyBullets, index);
+  const ordnance = attack.ordnanceKind === undefined ? undefined : registry.ordnance[attack.ordnanceKind];
+  const speedFx =
+    ordnance !== undefined && attack.bulletSpeedFx > 0 && ordnance.speedFx > 0
+      ? ordnance.speedFx
+      : attack.bulletSpeedFx;
   bullet.x = x;
   bullet.y = y;
-  bullet.vx = velocity === undefined ? fxMul(fxCos(angle), attack.bulletSpeedFx) : velocity.vx;
-  bullet.vy = velocity === undefined ? fxMul(fxSin(angle), attack.bulletSpeedFx) : velocity.vy;
+  bullet.vx = speedFx === 0 ? 0 : velocity === undefined ? fxMul(fxCos(angle), speedFx) : velocity.vx;
+  bullet.vy = speedFx === 0 ? 0 : velocity === undefined ? fxMul(fxSin(angle), speedFx) : velocity.vy;
   bullet.radiusFx = attack.bulletRadiusFx;
   bullet.damageSub = attack.bulletDamageSub;
   bullet.shape = attack.bulletShape;
@@ -489,14 +809,16 @@ function emitBullet(
   bullet.isBoss = true;
   bullet.sourceEnemyUid = sourceUid;
   bullet.angleAng = angle & (ANGLE_PERIOD - 1);
-  bullet.maxAgeTicks = maxInt(1, divTrunc(attack.rangeFx, maxInt(1, attack.bulletSpeedFx)));
-  if (attack.ordnanceKind !== undefined) {
-    const ordnance = registry.ordnance[attack.ordnanceKind];
-    if (ordnance !== undefined) {
-      bullet.ordnanceKind = ordnance.kind;
-      bullet.hpSub = ordnance.hpSub;
-      bullet.maxHpSub = ordnance.hpSub;
-    }
+  const isBeam = populateBeamFields(bullet, attack);
+  bullet.maxAgeTicks = isBeam
+    ? computeBeamMaxAgeTicks(attack, speedFx, bullet.lengthFx)
+    : speedFx > 0
+      ? maxInt(1, divTrunc(attack.rangeFx, speedFx))
+      : STATIC_BOSS_BULLET_MAX_AGE_TICKS;
+  if (attack.ordnanceKind !== undefined && ordnance !== undefined) {
+    bullet.ordnanceKind = ordnance.kind;
+    bullet.hpSub = ordnance.hpSub;
+    bullet.maxHpSub = ordnance.hpSub;
   }
 }
 
@@ -510,7 +832,7 @@ function stepPointBlankHazard(world: WorldState, bossDef: BossDef): void {
   if (hazard === null) return;
   let pilotInside = false;
   for (const pilot of world.players) {
-    if (pilot.status === 'Alive' && fxWithinRadius(pilot.x, pilot.y, boss.x, boss.y, hazard.triggerRadiusFx)) {
+    if (pilot.active && pilot.status === 'Alive' && fxWithinRadius(pilot.x, pilot.y, boss.x, boss.y, hazard.triggerRadiusFx)) {
       pilotInside = true;
       break;
     }
@@ -631,24 +953,47 @@ export function settleBossOutcome(
   const bossId = boss.bossId;
   if (bossId === null) return;
   const bossDef = registry.bosses[bossId];
+  const hpScaleBps = bossHpScaleBps(world, bossDef);
 
-  let coreHpSub = 0;
+  let totalCoreDefs = 0;
+  let dormantCoreHpSub = 0;
+  for (const part of bossDef.parts) {
+    if (part.role === 'core') {
+      totalCoreDefs += 1;
+      if ((part.activeFromPhase ?? 0) > boss.phaseIndex) {
+        dormantCoreHpSub += scaleBps(part.maxHpSub, hpScaleBps);
+      }
+    }
+  }
+
+  let liveCoreHpSub = 0;
+  let anyCoreAlive = false;
+  let firstAliveCoreUid = -1;
   let remainingHardpoints = 0;
   for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
     const slot = at(world.pools.enemies, i);
     if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0) continue;
-    if (slot.uid === boss.coreUid) coreHpSub = slot.hpSub;
-    else remainingHardpoints += 1;
+    if (isBossCoreUid(boss, slot.uid)) {
+      anyCoreAlive = true;
+      liveCoreHpSub += slot.hpSub;
+      if (firstAliveCoreUid < 0) firstAliveCoreUid = slot.uid;
+    } else {
+      remainingHardpoints += 1;
+    }
   }
-  boss.coreHpSub = coreHpSub;
+  boss.coreHpSub = liveCoreHpSub + dormantCoreHpSub;
+  if (firstAliveCoreUid >= 0) boss.coreUid = firstAliveCoreUid;
 
-  // Pass 2 — boss kill always wins over the timeout.
-  if (boss.coreHpSub <= 0) {
+  const allCoresSpawned = totalCoreDefs > 0 && boss.coreUids.length >= totalCoreDefs && dormantCoreHpSub === 0;
+
+  // Pass 2 — boss defeat (ALL role:'core' parts dead) always outranks timeout.
+  if (allCoresSpawned && !anyCoreAlive) {
     boss.defeated = true;
     boss.timedOut = false;
     boss.active = false;
     deactivateBossParts(world);
     clearEnemyBullets(world);
+    releaseThermalAura(world);
     for (const pilot of world.players) {
       if (pilot.status === 'PendingDeathbomb') {
         pilot.status = 'Alive';
@@ -658,21 +1003,42 @@ export function settleBossOutcome(
     }
     world.timeline.sectorClearInvuln = true;
     world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
-    world.economy.currentSectorSalvage += bossDef.salvageReward;
-    const firstClear = bossDef.firstClearBlueprintId;
-    if (!alreadyUnlockedBlueprints.includes(firstClear) && !world.economy.bankedRewards.newBlueprints.includes(firstClear)) {
-      world.economy.bankedRewards.newBlueprints.push(firstClear);
-    } else {
-      world.economy.currentSectorSalvage += bossDef.duplicateBlueprintSalvage;
-    }
-    if (remainingHardpoints === 0) {
+
+    // Full Dismantle: every spawned non-core hardpoint across all armorGroups destroyed on/before final core death.
+    if (boss.totalHardpoints > 0 && remainingHardpoints === 0) {
       boss.fullDismantled = true;
-      world.economy.currentSectorSalvage += bossDef.fullDismantleBonusSalvage;
-      addFragmentProgress(world, bossDef.fullDismantleFragmentProgress);
+      if (world.rules.rewardsEnabled) {
+        world.economy.fullDismantles += 1;
+        addSalvage(world, bossDef.fullDismantleBonusSalvage);
+        addFragmentProgress(world, bossDef.fullDismantleFragmentProgress);
+      }
     }
-    if (!world.economy.bankedRewards.clearedBossIds.includes(bossId)) {
-      world.economy.bankedRewards.clearedBossIds.push(bossId);
+
+    addSalvage(world, bossDef.salvageReward);
+    if (world.rules.rewardsEnabled) {
+      if (world.rules.kind === 'drop_in') {
+        // D4: Drop-In writes reachedBossIds only (never clearedBossIds / newBlueprints)
+        // and always pays duplicateBlueprintSalvage (scaled 50% at banking via rewardRateBps).
+        addSalvage(world, bossDef.duplicateBlueprintSalvage);
+      } else if (world.rules.kind === 'campaign') {
+        const firstClear = bossDef.firstClearBlueprintId;
+        if (!alreadyUnlockedBlueprints.includes(firstClear) && !world.economy.bankedRewards.newBlueprints.includes(firstClear)) {
+          world.economy.bankedRewards.newBlueprints.push(firstClear);
+        } else {
+          addSalvage(world, bossDef.duplicateBlueprintSalvage);
+        }
+        if (!world.economy.bankedRewards.clearedBossIds.includes(bossId)) {
+          world.economy.bankedRewards.clearedBossIds.push(bossId);
+        }
+        if (!world.economy.bossesCleared.includes(bossId)) {
+          world.economy.bossesCleared.push(bossId);
+        }
+      }
     }
+
+    // D1: Act-boss Extend funnels through the shared MAX_EXTENDS_PER_SORTIE = 2 gate.
+    if (bossDef.extendOnDefeat) awardExtend(world, 0);
+
     const bd = pushEvent(world.events, 'boss_defeated', world.tick);
     if (bd !== null) {
       bd.xFx = boss.x;
@@ -683,7 +1049,7 @@ export function settleBossOutcome(
     return;
   }
 
-  // Pass 3 — timeout only while the core still stands.
+  // Pass 3 — timeout only while at least one core still stands (or remains dormant).
   if (boss.entryRemainingTicks === 0) {
     boss.elapsedTicks += 1;
     if (boss.elapsedTicks >= bossDef.timeoutTicks) {
@@ -692,7 +1058,8 @@ export function settleBossOutcome(
       boss.active = false;
       deactivateBossParts(world);
       clearEnemyBullets(world);
-      world.economy.currentSectorSalvage += bossDef.timeoutSalvageReward;
+      releaseThermalAura(world);
+      addSalvage(world, bossDef.timeoutSalvageReward);
       world.timeline.sectorClearInvuln = true;
       world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
       pushEvent(world.events, 'sector_cleared', world.tick);

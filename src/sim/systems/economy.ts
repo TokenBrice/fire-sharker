@@ -3,7 +3,7 @@
  * blueprint-fragment crediting, power-icon tiering, and pickup flight (tractor
  * magnet, collection, medal chain & raw-medal Extends).
  */
-import { LOADOUT_FLAG, type ContentRegistry } from '@content/types';
+import { LOADOUT_FLAG, type ContentRegistry, type ContractId, type WeaponId } from '@content/types';
 import {
   BPS_ONE,
   CAPACITOR_MEDAL_BASE,
@@ -44,11 +44,20 @@ const FRAGMENT_PROGRESS_PER_FRAGMENT = 100;
 const MAGNET_PULL_SPEED_FX = 6_400;
 const MEDAL_MAGNET_RADIUS_BPS = 15_000;
 
+/** Threat Rank Salvage bonus step: +15% (+1,500 bps) per rank (0..5 => 1.00x..1.75x). */
+const THREAT_SALVAGE_STEP_BPS = 1_500;
+const MAX_THREAT_RANK = 5;
+
+export function threatSalvageBpsForRank(threatRank: number): number {
+  return BPS_ONE + clampInt(threatRank, 0, MAX_THREAT_RANK) * THREAT_SALVAGE_STEP_BPS;
+}
+
 export function computeSortieMultiplierBps(world: WorldState): number {
+  const capBps = world.rules.sortieMultCapBps > 0 ? world.rules.sortieMultCapBps : SORTIE_MULT_MAX_BPS;
   return clampInt(
     BPS_ONE + world.economy.medalChainBps + world.economy.grazeMomentumBps - world.economy.shatterDebtBps,
     BPS_ONE,
-    SORTIE_MULT_MAX_BPS,
+    capBps,
   );
 }
 
@@ -57,35 +66,121 @@ export function addScore(world: WorldState, basePoints: number): void {
 }
 
 export function addSalvage(world: WorldState, amount: number): void {
-  if (amount > 0) world.economy.currentSectorSalvage += amount;
+  if (!world.rules.rewardsEnabled || amount <= 0) return;
+  world.economy.currentSectorSalvage += amount;
 }
 
 /** Ordinary Salvage (enemy kills, Salvage pickups) rides the sortie multiplier; fixed payouts use `addSalvage`. */
 export function addScaledSalvage(world: WorldState, rawSalvage: number): void {
+  if (!world.rules.rewardsEnabled || rawSalvage <= 0) return;
   addSalvage(world, scaleBps(rawSalvage, computeSortieMultiplierBps(world)));
 }
 
 /**
  * Sector fragment progress accumulates in isolation: nothing is banked until the sector
  * is banked, so a manual abort forfeits it while a clear or final death keeps 100%.
+ * Strictly no-ops when `rewardsEnabled === false` (Boss Practice) or `fragmentsEnabled === false` (Drop-In).
  */
 export function addFragmentProgress(world: WorldState, progress: number): void {
+  if (!world.rules.rewardsEnabled || !world.rules.fragmentsEnabled || progress <= 0) return;
   world.economy.currentSectorFragmentProgress += progress;
 }
 
 /**
- * Banks the sector's earnings: current Salvage and XP (+ `extraXp`) move to the run rewards
- * and every 100 fragment progress becomes one blueprint fragment; the remainder carries over.
+ * Credits fixed-pool Weapon Mastery XP on a sector clear (50/50 per pilot in 2P co-op;
+ * 100% of pilot share to launch-frozen primary, 50% to secondary). Zero-leak gated on `rewardsEnabled`.
  */
-export function bankCurrentSectorRewards(world: WorldState, extraXp = 0): void {
-  const economy = world.economy;
-  economy.bankedRewards.salvage += economy.currentSectorSalvage;
-  economy.bankedRewards.squadronXp += economy.currentSectorXp + extraXp;
-  const fragments = divTrunc(economy.currentSectorFragmentProgress, FRAGMENT_PROGRESS_PER_FRAGMENT);
-  if (fragments > 0) {
-    economy.bankedRewards.blueprintFragments += fragments;
-    economy.currentSectorFragmentProgress -= fragments * FRAGMENT_PROGRESS_PER_FRAGMENT;
+export function creditWeaponMasteryXp(world: WorldState, clearXpReward: number): void {
+  if (!world.rules.rewardsEnabled || clearXpReward <= 0) return;
+  const rewardRateBps = world.rules.rewardRateBps;
+  const pool = rewardRateBps !== BPS_ONE ? scaleBps(clearXpReward, rewardRateBps) : clearXpReward;
+  if (pool <= 0) return;
+  const activeCount = world.mode === 'coop' && world.players[1].active ? 2 : 1;
+  const share = divTrunc(pool, activeCount);
+  if (share <= 0) return;
+  const addMastery = (weaponId: WeaponId, delta: number): void => {
+    if (delta <= 0) return;
+    world.economy.weaponMasteryXp[weaponId] = (world.economy.weaponMasteryXp[weaponId] ?? 0) + delta;
+    world.economy.bankedRewards.weaponMasteryXp[weaponId] = (world.economy.bankedRewards.weaponMasteryXp[weaponId] ?? 0) + delta;
+  };
+  for (let i = 0; i < activeCount; i++) {
+    const lo = world.players[i]!.loadout;
+    addMastery(lo.primaryWeaponId, share);
+    if (lo.secondaryWeaponId !== null) addMastery(lo.secondaryWeaponId, divTrunc(share, 2));
   }
+}
+
+/** Records a completed Challenge Contract strictly when `rules.rewardsEnabled === true`. */
+export function recordCompletedContract(world: WorldState, contractId: ContractId): boolean {
+  if (!world.rules.rewardsEnabled) return false;
+  if (!world.economy.completedContractIds.includes(contractId)) {
+    world.economy.completedContractIds.push(contractId);
+  }
+  if (!world.economy.bankedRewards.completedContractIds.includes(contractId)) {
+    world.economy.bankedRewards.completedContractIds.push(contractId);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Single shared Extend gate (D1): both raw-medal milestones (`[30, 75]`) and Act-boss
+ * `extendOnDefeat` funnel here, strictly enforcing `MAX_EXTENDS_PER_SORTIE = 2`.
+ * Every active pilot not SittingOut/Eliminated (including DownedBeacon pilots) gains +1 life.
+ */
+export function awardExtend(world: WorldState, pilot: 0 | 1 = 0): boolean {
+  const economy = world.economy;
+  if (economy.extendsAwarded >= MAX_EXTENDS_PER_SORTIE) return false;
+  economy.extendsAwarded += 1;
+  for (const pl of world.players) {
+    if (pl.active && pl.status !== 'SittingOut' && pl.status !== 'Eliminated') pl.lives += 1;
+  }
+  const ext = pushEvent(world.events, 'extend_awarded', world.tick, pilot);
+  if (ext !== null) ext.value = 1;
+  return true;
+}
+
+/**
+ * Single reward-banking choke point: composes `actSalvageBps × rewardRateBps × threatSalvageBps`
+ * via sequential BigInt-safe `scaleBps`, scales XP by `rewardRateBps`, banks whole fragments when
+ * `fragmentsEnabled`, and credits Weapon Mastery XP on sector clear. Completely no-ops when
+ * `rules.rewardsEnabled === false` (Boss Practice zero-leak contract).
+ */
+export function bankCurrentSectorRewards(world: WorldState, extraXp = 0, registry?: ContentRegistry): void {
+  const economy = world.economy;
+  if (!world.rules.rewardsEnabled) {
+    economy.currentSectorSalvage = 0;
+    economy.currentSectorXp = 0;
+    economy.currentSectorFragmentProgress = 0;
+    return;
+  }
+
+  const actSalvageBps =
+    registry !== undefined ? (registry.sectors[world.timeline.sectorId]?.actSalvageBps ?? BPS_ONE) : BPS_ONE;
+  const rewardRateBps = world.rules.rewardRateBps;
+  const threatSalvageBps = threatSalvageBpsForRank(world.rules.threatRank);
+
+  let scaledSalvage = economy.currentSectorSalvage;
+  if (actSalvageBps !== BPS_ONE) scaledSalvage = scaleBps(scaledSalvage, actSalvageBps);
+  if (rewardRateBps !== BPS_ONE) scaledSalvage = scaleBps(scaledSalvage, rewardRateBps);
+  if (threatSalvageBps !== BPS_ONE) scaledSalvage = scaleBps(scaledSalvage, threatSalvageBps);
+  economy.bankedRewards.salvage += scaledSalvage;
+
+  const rawXp = economy.currentSectorXp + extraXp;
+  const scaledXp = rewardRateBps !== BPS_ONE ? scaleBps(rawXp, rewardRateBps) : rawXp;
+  economy.bankedRewards.squadronXp += scaledXp;
+
+  if (world.rules.fragmentsEnabled) {
+    const fragments = divTrunc(economy.currentSectorFragmentProgress, FRAGMENT_PROGRESS_PER_FRAGMENT);
+    if (fragments > 0) {
+      economy.bankedRewards.blueprintFragments += fragments;
+      economy.currentSectorFragmentProgress -= fragments * FRAGMENT_PROGRESS_PER_FRAGMENT;
+    }
+  } else {
+    economy.currentSectorFragmentProgress = 0;
+  }
+
+  if (extraXp > 0) creditWeaponMasteryXp(world, extraXp);
   economy.currentSectorSalvage = 0;
   economy.currentSectorXp = 0;
 }
@@ -117,20 +212,24 @@ export function awardPowerSurplus(world: WorldState): void {
 }
 
 /**
- * Advances the pilot's own power tier using the ramping [1, 2, 3] curve.
- * Icons caught while downed bank on the beacon instead.
+ * Advances the pilot's own power tier using the ramping [1, 2, 3] curve up to `maxWeaponLevel`
+ * (3 in Forward Airbase Drop-In, 4 in Campaign / Boss Practice). Icons caught while downed bank
+ * on the beacon instead.
  */
-export function applyPowerIconToPilot(p: PlayerState): PowerIconOutcome {
+export function applyPowerIconToPilot(
+  p: PlayerState,
+  maxWeaponLevel: 1 | 2 | 3 | 4 = MAX_WEAPON_LEVEL,
+): PowerIconOutcome {
   if (p.status === 'DownedBeacon') {
     p.beacon.interveningPIcons += 1;
     return 'banked';
   }
-  const required = pIconsRequiredForNextTier(p.weaponLevel);
+  const required = pIconsRequiredForNextTier(p.weaponLevel, maxWeaponLevel);
   if (required <= 0) return 'surplus';
   p.pProgress += 1;
   if (p.pProgress >= required) {
     p.pProgress = 0;
-    p.weaponLevel = minInt(MAX_WEAPON_LEVEL, p.weaponLevel + 1) as 1 | 2 | 3 | 4;
+    p.weaponLevel = minInt(maxWeaponLevel, p.weaponLevel + 1) as 1 | 2 | 3 | 4;
     return 'leveled';
   }
   return 'substep';
@@ -160,17 +259,19 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number)
 
   switch (pk.kind) {
     case 'power': {
-      // One icon advances every pilot's own tier; surplus pays the Squadron at most once.
+      // One icon advances every pilot's own tier up to `rules.maxWeaponLevel`; surplus pays once.
+      const maxLevel = world.rules.maxWeaponLevel;
       let surplus = false;
       for (const pl of world.players) {
         if (!isPilotInSortie(pl) || pl.status === 'DownedBeacon') continue;
         const oldLevel = pl.weaponLevel;
-        const outcome = applyPowerIconToPilot(pl);
+        const outcome = applyPowerIconToPilot(pl, maxLevel);
         const activeWeapon =
           pl.activeWeaponSlot === 0
             ? pl.loadout.primaryWeaponId
             : (pl.loadout.secondaryWeaponId ?? pl.loadout.primaryWeaponId);
         if (outcome === 'leveled') {
+          const reachedMax = pl.weaponLevel >= maxLevel;
           const ev = pushEvent(world.events, 'weapon_level_up', world.tick, pl.pilot);
           if (ev !== null) {
             ev.xFx = pl.x;
@@ -178,11 +279,11 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number)
             ev.weapon = activeWeapon;
             ev.chain = oldLevel;
             ev.value = pl.weaponLevel;
-            ev.kind = pl.weaponLevel === MAX_WEAPON_LEVEL ? 'max' : 'level';
+            ev.kind = reachedMax ? 'max' : 'level';
           }
           world.hitStopTicks = maxInt(
             world.hitStopTicks,
-            pl.weaponLevel === MAX_WEAPON_LEVEL ? MAX_LEVEL_HITSTOP_TICKS : LEVEL_UP_HITSTOP_TICKS,
+            reachedMax ? MAX_LEVEL_HITSTOP_TICKS : LEVEL_UP_HITSTOP_TICKS,
           );
         } else if (outcome === 'substep' || outcome === 'surplus') {
           if (outcome === 'surplus') surplus = true;
@@ -200,7 +301,7 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number)
       // Downed pilots bank the icon on the beacon — unless it could only ever redeploy as surplus.
       for (const pl of world.players) {
         if (!isPilotInSortie(pl) || pl.status !== 'DownedBeacon') continue;
-        if (surplus && pl.beacon.preDeathLevel >= MAX_WEAPON_LEVEL && pl.beacon.touchedByPartner) continue;
+        if (surplus && pl.beacon.preDeathLevel >= maxLevel && pl.beacon.touchedByPartner) continue;
         pl.beacon.interveningPIcons += 1;
         if (surplus) pl.beacon.interveningPaidPIcons += 1;
       }
@@ -214,17 +315,10 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number)
       scoreValue = pk.value > 0 ? pk.value : MEDAL_DEFAULT_SCORE;
       addScore(world, scoreValue);
       for (const pl of world.players) creditCapacitor(world, pl, CAPACITOR_MEDAL_BASE, 'medal');
-      if (economy.extendsAwarded < MAX_EXTENDS_PER_SORTIE) {
-        for (const milestone of EXTEND_RAW_MEDAL_MILESTONES) {
-          if (economy.rawMedalsCollected !== milestone) continue;
-          economy.extendsAwarded += 1;
-          for (const pl of world.players) {
-            if (pl.active && pl.status !== 'SittingOut' && pl.status !== 'Eliminated') pl.lives += 1;
-          }
-          const ext = pushEvent(world.events, 'extend_awarded', world.tick, collector.pilot);
-          if (ext !== null) ext.value = 1;
-          break;
-        }
+      for (const milestone of EXTEND_RAW_MEDAL_MILESTONES) {
+        if (economy.rawMedalsCollected !== milestone) continue;
+        awardExtend(world, collector.pilot);
+        break;
       }
       break;
     }

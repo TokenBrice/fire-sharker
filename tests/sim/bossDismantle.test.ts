@@ -486,8 +486,9 @@ describe('anti-camp thermal flak', () => {
   it('camping within 38 px escalates warning to burning and spawns 8 non-grazeable radial orbs', () => {
     const world = spawnBossWorld('solo');
     const boss = world.boss;
-    const hazardDef = CONTENT_REGISTRY.bosses[BOSS_ID].pointBlankHazard!;
+    const hazardDef = CONTENT_REGISTRY.bosses[BOSS_ID].pointBlankHazard;
     expect(hazardDef).not.toBeNull();
+    if (hazardDef === null) throw new Error('expected S1 Colossus pointBlankHazard');
     expect(hazardDef.triggerRadiusFx).toBe(38 * FX_SCALE);
     expect(hazardDef.orbCount).toBe(8);
 
@@ -535,8 +536,9 @@ describe('anti-camp thermal flak', () => {
   it('the flak origin tracks the patrolling boss and the aura dies on the exact tick burning ends', () => {
     const world = spawnBossWorld('solo');
     const boss = world.boss;
-    const hazardDef = CONTENT_REGISTRY.bosses[BOSS_ID].pointBlankHazard!;
+    const hazardDef = CONTENT_REGISTRY.bosses[BOSS_ID].pointBlankHazard;
     expect(hazardDef).not.toBeNull();
+    if (hazardDef === null) throw new Error('expected S1 Colossus pointBlankHazard');
     boss.entryRemainingTicks = 0;
     // The patrol clock (`elapsedTicks`) only advances in Step 9, as in the real pipeline.
     const tickBoss = (): void => {

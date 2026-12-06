@@ -388,23 +388,56 @@ function isRecyclableBullet(slot: EnemyBulletSlot): boolean {
 }
 
 /**
- * When full, deterministically recycles the oldest (lowest uid) active standard bullet.
- * Boss, beam and destructible-ordnance bullets are never recycled; returns -1 if none qualify.
+ * Allocates an enemy bullet starting from the persisted, hashed circular cursor
+ * `host.bulletAllocCursor` (O(1) amortized under normal load). When the pool is full,
+ * deterministically recycles the oldest (lowest uid) active standard bullet. Boss, beam
+ * and destructible-ordnance bullets are never recycled; returns -1 without mutating
+ * cursor, high-water, or nextUid when none qualify (preserving state hash on failure).
  */
 export function allocEnemyBullet(host: PoolHost): number {
   const pool = host.pools.enemyBullets;
-  const free = findFree(pool, 0, pool.length);
-  if (free !== -1) return claim(host, pool, ENEMY_BULLET_DEFAULTS, free);
-  let oldest = -1;
-  let oldestUid = 0;
-  for (let i = 0; i < pool.length; i++) {
-    const slot = at(pool, i);
-    if (isRecyclableBullet(slot) && (oldest === -1 || slot.uid < oldestUid)) {
-      oldest = i;
-      oldestUid = slot.uid;
+  const len = pool.length;
+  if (len === 0) return -1;
+  const rawCursor = host.bulletAllocCursor ?? 0;
+  const start = rawCursor >= 0 && rawCursor < len ? rawCursor : 0;
+
+  let chosen = -1;
+  for (let offset = 0; offset < len; offset++) {
+    const idx = start + offset < len ? start + offset : start + offset - len;
+    if (!at(pool, idx).active) {
+      chosen = idx;
+      break;
     }
   }
-  return oldest === -1 ? -1 : claim(host, pool, ENEMY_BULLET_DEFAULTS, oldest);
+
+  let wasFull = false;
+  if (chosen === -1) {
+    wasFull = true;
+    let oldest = -1;
+    let oldestUid = 0;
+    for (let i = 0; i < len; i++) {
+      const slot = at(pool, i);
+      if (isRecyclableBullet(slot) && (oldest === -1 || slot.uid < oldestUid)) {
+        oldest = i;
+        oldestUid = slot.uid;
+      }
+    }
+    if (oldest === -1) return -1;
+    chosen = oldest;
+  }
+
+  const index = claim(host, pool, ENEMY_BULLET_DEFAULTS, chosen);
+  host.bulletAllocCursor = chosen + 1 < len ? chosen + 1 : 0;
+
+  let activeCount = len;
+  if (!wasFull) {
+    activeCount = 0;
+    for (let i = 0; i < len; i++) {
+      if (at(pool, i).active) activeCount += 1;
+    }
+  }
+  if (activeCount > (host.bulletHighWater ?? 0)) host.bulletHighWater = activeCount;
+  return index;
 }
 
 export function allocPlayerShot(host: PoolHost): number {

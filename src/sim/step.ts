@@ -5,13 +5,14 @@
  */
 import type { BlueprintId, ContentRegistry } from '@content/types';
 import { CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS } from '@sim/constants';
-import { divTrunc } from '@sim/math/fixed';
+import { divTrunc, scaleBps } from '@sim/math/fixed';
 import { clearEvents } from '@sim/state/events';
+import { freeSlot } from '@sim/state/pools';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { snapshotBossArmorAtTickStart, settleBossOutcome, spawnBoss, stepBossAI } from './systems/boss';
 import { creditCapacitor } from './systems/capacitor';
 import { stepBombsAndDeathbombs, stepCollisionsShatterAndBeacons, stepGrazeRing, stepPlayerDamageAndKills } from './systems/combat';
-import { bankCurrentSectorRewards, stepPickupsAndEconomy } from './systems/economy';
+import { bankCurrentSectorRewards, stepPickupsAndEconomy, threatSalvageBpsForRank } from './systems/economy';
 import { stepMotionAndEnemyAI } from './systems/enemies';
 import { stepInputAndTimers } from './systems/input';
 import { stepPlayerMovement, tickDashCounters } from './systems/movement';
@@ -26,6 +27,10 @@ export interface StepOptions {
 
 /** Vertical redeploy line for sector hand-offs (300 px). */
 const SECTOR_REDEPLOY_Y_FX = 76_800;
+/** Final campaign sector index (0-based Sector 6: Sky Citadel "Otakebi"). */
+const FINAL_CAMPAIGN_SECTOR_INDEX = 5;
+/** Full-Clear Campaign Bonus (post-rate Salvage, scaled by Threat Rank multiplier only). */
+const FULL_CLEAR_BONUS_SALVAGE = 500;
 
 function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
@@ -67,26 +72,74 @@ function resetBossState(world: WorldState): void {
   boss.spawnCursor = 0;
 }
 
+/** Purges all surviving non-player sector entities cleanly before mounting the next sector. */
+function purgeSectorEntities(world: WorldState): void {
+  const { enemies, enemyBullets, playerShots, pickups, hazards } = world.pools;
+  for (let i = 0; i < enemies.length; i++) freeSlot(enemies, i);
+  for (let i = 0; i < enemyBullets.length; i++) freeSlot(enemyBullets, i);
+  for (let i = 0; i < playerShots.length; i++) freeSlot(playerShots, i);
+  for (let i = 0; i < pickups.length; i++) freeSlot(pickups, i);
+  for (let i = 0; i < hazards.length; i++) freeSlot(hazards, i);
+}
+
 /** Banks the sector's earnings; shield, capacitor, power tier and bombs carry over. */
 function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIndex: number): void {
   const economy = world.economy;
-  const sectorDef = registry.sectors[world.timeline.sectorId];
-  if (world.timeline.sectorNoHitValid) economy.currentSectorSalvage += sectorDef.clearNoHitBonusSalvage;
-  bankCurrentSectorRewards(world, sectorDef.clearXpReward);
+  const prevSectorDef = registry.sectors[world.timeline.sectorId];
+  // Captured before `resetBossState` clears them: a boss clear outranks a same-tick death.
+  const bossDefeated = world.boss.defeated && !world.boss.timedOut;
+  const bossTimedOut = world.boss.timedOut && !world.boss.defeated;
+  const isFinalSector =
+    world.timeline.sectorIndex >= maxSectorIndex ||
+    world.timeline.sectorIndex >= FINAL_CAMPAIGN_SECTOR_INDEX ||
+    world.timeline.sectorIndex + 1 >= registry.sectorOrder.length;
 
-  if (world.timeline.sectorIndex >= maxSectorIndex) {
+  if (world.timeline.sectorNoHitValid && world.rules.rewardsEnabled) {
+    economy.currentSectorSalvage += prevSectorDef.clearNoHitBonusSalvage;
+    economy.noHitSectors += 1;
+  }
+  bankCurrentSectorRewards(world, prevSectorDef.clearXpReward, registry);
+
+  if (isFinalSector) {
+    // D2: Timeout at the final boss (S6 or maxSectorIndex) ends the run with trueClear = false,
+    // zero Victory/Full-Clear Bonus, and NEVER redeploys a sitting-out co-op pilot.
+    if (bossTimedOut) {
+      economy.trueClear = false;
+      economy.bankedRewards.trueClear = false;
+      world.phase = 'GameOver';
+      return;
+    }
+    if (
+      world.rules.rewardsEnabled &&
+      world.rules.fullClearEligible &&
+      world.rules.kind === 'campaign' &&
+      bossDefeated &&
+      world.timeline.sectorIndex >= FINAL_CAMPAIGN_SECTOR_INDEX
+    ) {
+      const threatBps = threatSalvageBpsForRank(world.rules.threatRank);
+      economy.bankedRewards.salvage += scaleBps(FULL_CLEAR_BONUS_SALVAGE, threatBps);
+      economy.trueClear = true;
+      economy.bankedRewards.trueClear = true;
+    }
     world.phase = 'Victory';
     return;
   }
 
-  // Captured before `resetBossState` clears it: a boss clear outranks a same-tick death.
-  const bossDefeated = world.boss.defeated;
+  purgeSectorEntities(world);
+
   const nextIdx = world.timeline.sectorIndex + 1;
-  initSectorTimeline(world, at(registry.sectorOrder, nextIdx), nextIdx, registry);
+  const nextSectorId = at(registry.sectorOrder, nextIdx);
+  const nextSectorDef = registry.sectors[nextSectorId];
+  if (nextSectorDef.actIndex > prevSectorDef.actIndex) {
+    for (const p of world.players) p.powerRetentionUsedThisAct = false;
+  }
+
+  initSectorTimeline(world, nextSectorId, nextIdx, registry);
   resetBossState(world);
 
-  // Co-op emergency redeploy: a 0-life pilot sitting out comes back for the new sector, and
-  // so does a pilot eliminated on the very tick the boss fell (the kill outranked that death).
+  // D2 Co-op emergency redeploy (Sectors 1–5 on boss clear OR timeout): a 0-life pilot
+  // sitting out comes back for the new sector, and so does a pilot eliminated on the exact
+  // tick the boss fell (the kill outranked that death). Never runs on S6 / final boss.
   for (const p of world.players) {
     if (!p.active) continue;
     if (p.status !== 'SittingOut' && !(bossDefeated && p.status === 'Eliminated')) continue;
@@ -112,6 +165,15 @@ export function stepWorld(
 ): void {
   clearEvents(world.events);
   if (world.phase !== 'Playing') return;
+  if (
+    world.tick === 0 &&
+    world.rules.kind === 'drop_in' &&
+    world.retrofitOffer.pendingDrafts > 0 &&
+    !world.retrofitOffer.active
+  ) {
+    if (openRetrofitOffer(world, registry)) return;
+    world.retrofitOffer.pendingDrafts = 0;
+  }
   if (world.hitStopTicks > 0) {
     world.hitStopTicks -= 1;
     for (const p of world.players) {
@@ -160,13 +222,16 @@ export function stepWorld(
     const sortieLost = world.mode === 'solo' ? p1.status === 'Eliminated' : !isActiveOrFunded(p1) && !isActiveOrFunded(p2);
     if (sortieLost) {
       // Final death banks the sector's Salvage / XP / Fragments (a manual abort forfeits them).
-      bankCurrentSectorRewards(world);
+      bankCurrentSectorRewards(world, 0, registry);
       world.phase = 'GameOver';
     }
   }
 
   if (world.phase === 'Playing' && timelineRes.sectorFinished) {
-    advanceSector(world, registry, opts?.maxSectorIndex ?? registry.sectorOrder.length - 1);
+    const effectiveMaxSectorIndex =
+      opts?.maxSectorIndex ??
+      (world.rules.kind === 'boss_practice' ? world.rules.maxSectorIndex : registry.sectorOrder.length - 1);
+    advanceSector(world, registry, effectiveMaxSectorIndex);
   }
 
   world.tick += 1;

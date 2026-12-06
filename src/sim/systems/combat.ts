@@ -15,11 +15,14 @@ import {
   CAPACITOR_GRAZE_BASE,
   CAPACITOR_LOCKOUT_TICKS,
   DEATHBOMB_WINDOW_TICKS,
-  MAX_WEAPON_LEVEL,
   MIN_CHARGE_RECHARGE_TICKS,
+  PLAYFIELD_H_FX,
+  PLAYFIELD_W_FX,
   PLAYER_GRAZE_R_FX,
   PLAYER_HITBOX_R_FX,
+  PLAYER_MAX_X_FX,
   PLAYER_MAX_Y_FX,
+  PLAYER_MIN_X_FX,
   PLAYER_MIN_Y_FX,
   RESCUE_BEACON_FAST_TICKS,
   RESCUE_BEACON_FULL_TICKS,
@@ -38,6 +41,7 @@ import {
   clampInt,
   divFloor,
   divTrunc,
+  fxAimVelocity,
   fxCos,
   fxMul,
   fxSegmentHitsCircle,
@@ -48,8 +52,17 @@ import {
   scaleBps,
 } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
-import { allocHazard, allocPlayerShot, freeSlot, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
+import {
+  allocHazard,
+  allocPlayerShot,
+  freeSlot,
+  type EnemyBulletSlot,
+  type EnemySlot,
+  type HitSource,
+  type PlayerShotSlot,
+} from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
+import { isBossCoreUid } from './boss';
 import { addBombFragments, creditCapacitor } from './capacitor';
 import {
   LEVEL_UP_HITSTOP_TICKS,
@@ -91,9 +104,34 @@ const ARMOR_BREAKER_BPS = 2_000;
 const NAPALM_RADIUS_FX = 4_096;
 const SHRAPNEL_MAX_AGE_TICKS = 30;
 const SHRAPNEL_RADIUS_FX = 640;
+/** Shielded airborne ramming: light craft threshold, ram damage (2,500 SubHp), and push distances. */
+const LIGHT_AIR_MAX_HP_SUB = 12_000;
+const SHIELD_RAM_DAMAGE_SUB = 2_500;
+const SHIELD_RAM_PUSH_FX = 6_144; // 24 px
+const SHIELD_RAM_BOOST_PUSH_FX = 10_240; // 40 px
+const BOSS_PUSH_CLEARANCE_FX = 1_024; // 4 px beyond core hitbox
+const ENEMY_PUSH_TOP_MARGIN_FX = 4_096;
+/** Deterministic 5-medal symmetrical arc offsets for `medal_cache` drops (Q24.8 Fx). */
+const MEDAL_CACHE_ARC_OFFSETS: readonly (readonly [number, number])[] = [
+  [-4_096, 512],
+  [-2_048, -512],
+  [0, -1_024],
+  [2_048, -512],
+  [4_096, 512],
+];
 
 function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
+}
+
+function bossCoreArmorMultBps(world: WorldState, registry: ContentRegistry): number {
+  const bossId = world.boss.bossId;
+  return bossId === null ? BOSS_CORE_ARMOR_MULT_BPS : (registry.bosses[bossId]?.coreArmorMultBps ?? BOSS_CORE_ARMOR_MULT_BPS);
+}
+
+/** True when core slot `e` was guarded by at least one spawned hardpoint in its `armorGroup` at tick start. */
+function isCoreArmoredAtTickStart(world: WorldState, e: EnemySlot): boolean {
+  return isBossCoreUid(world.boss, e.uid) && world.boss.aliveHardpointsAtTickStart > 0 && !e.shutterOpen;
 }
 
 /* ------------------------------------------------------------------ */
@@ -137,43 +175,63 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     b.active = false;
   }
 
-  // Regular enemies take a flat hit; boss parts share one capped damage budget.
+  // Regular enemies take a flat hit; ALL boss parts share ONE capped damage budget honoring both
+  // `loadout.bombBossDamageCapSub` and `bossDef.bombDamageCapSub` plus per-group `coreArmorMultBps`.
   const boss = world.boss;
+  const bossDef = boss.bossId === null ? undefined : registry.bosses[boss.bossId];
   const shrapnel = p.retrofits.includes('rf_bomb_shrapnel') ? registry.retrofits.rf_bomb_shrapnel.effect : null;
   const shrapnelBonusSub =
     shrapnel !== null && shrapnel.kind === 'bomb_shrapnel'
       ? shrapnel.count * scaleBps(BOMB_ENEMY_DAMAGE_SUB, shrapnel.damageBps)
       : 0;
-  let bossBudget = minInt(p.loadout.bombBossDamageCapSub, BOMB_ENEMY_DAMAGE_SUB + shrapnelBonusSub);
+  const bossCapSub =
+    bossDef !== undefined
+      ? minInt(p.loadout.bombBossDamageCapSub, bossDef.bombDamageCapSub)
+      : p.loadout.bombBossDamageCapSub;
+  let bossBudget = minInt(bossCapSub, BOMB_ENEMY_DAMAGE_SUB + shrapnelBonusSub);
+  const coreArmorMult = bossCoreArmorMultBps(world, registry);
   const enemies = world.pools.enemies;
-  const isCore = (e: EnemySlot): boolean => e.bossPartId !== null && e.uid === boss.coreUid;
-  const isHardpoint = (e: EnemySlot): boolean => e.bossPartId !== null && e.uid !== boss.coreUid;
+  const isCore = (e: EnemySlot): boolean => e.bossPartId !== null && isBossCoreUid(boss, e.uid);
+  const isHardpoint = (e: EnemySlot): boolean => e.bossPartId !== null && !isBossCoreUid(boss, e.uid);
 
   // Pass 1 — hardpoints. Reserved slots are allocated in `bossDef.parts` declaration
-  // order, so this spends the budget in the canonical deterministic turret order.
+  // order, so this spends the shared budget in canonical deterministic turret order.
   for (let i = 0; i < BOSS_RESERVED_SLOTS && bossBudget > 0; i++) {
     const e = at(enemies, i);
     if (!e.active || e.hpSub <= 0 || !isHardpoint(e)) continue;
     const spent = minInt(bossBudget, e.hpSub);
     e.hpSub -= spent;
+    e.lastHitSource = 'bomb';
     bossBudget -= spent;
     if (e.hpSub <= 0) p.stats.kills += 1;
   }
-  // Pass 2 — whatever budget is left hits the core, obeying the tick-start armor
-  // snapshot (25% damage while any hardpoint still stands).
-  if (bossBudget > 0) {
-    for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
-      const e = at(enemies, i);
-      if (!e.active || e.hpSub <= 0 || !isCore(e)) continue;
-      e.hpSub -= boss.aliveHardpointsAtTickStart > 0 ? scaleBps(bossBudget, BOSS_CORE_ARMOR_MULT_BPS) : bossBudget;
-      break;
+  // Pass 2 — remaining shared budget hits surviving cores, each obeying its own `armorGroup`
+  // tick-start snapshot (`coreArmorMultBps` while any hardpoint in its group stood at tick start).
+  for (let i = 0; i < BOSS_RESERVED_SLOTS && bossBudget > 0; i++) {
+    const e = at(enemies, i);
+    if (!e.active || e.hpSub <= 0 || !isCore(e)) continue;
+    const armored = isCoreArmoredAtTickStart(world, e);
+    const maxDealt = armored ? scaleBps(bossBudget, coreArmorMult) : bossBudget;
+    const dealt = minInt(maxDealt, e.hpSub);
+    e.hpSub -= dealt;
+    e.lastHitSource = 'bomb';
+    if (e.hpSub > 0) {
+      bossBudget = 0;
+    } else if (!armored) {
+      bossBudget -= dealt;
+    } else if (coreArmorMult > 0) {
+      const budgetUsed = divTrunc(dealt * BPS_ONE + coreArmorMult - 1, coreArmorMult);
+      bossBudget = maxInt(0, bossBudget - budgetUsed);
+    } else {
+      bossBudget = 0;
     }
   }
-  // Pass 3 — every other enemy takes a flat hit.
+  // Pass 3 — every other vulnerable enemy takes a flat hit (closed shutter bunkers are invulnerable).
   for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const e = at(enemies, i);
-    if (!e.active || e.hpSub <= 0) continue;
+    if (!e.active || e.hpSub <= 0 || !e.shutterOpen) continue;
     e.hpSub -= BOMB_ENEMY_DAMAGE_SUB;
+    e.lastHitSource = 'bomb';
     if (e.hpSub <= 0) p.stats.kills += 1;
   }
 
@@ -340,7 +398,7 @@ function absorbShatter(world: WorldState, p: PlayerState): void {
     world.tick - p.lastShatterTick < SHATTER_CHAIN_WINDOW_TICKS ? SHATTER_IFRAMES_CHAIN_TICKS : SHATTER_IFRAMES_BASE_TICKS;
   p.shatterWindowTicks = [p.shatterWindowTicks[1], world.tick];
   p.lastShatterTick = world.tick;
-  p.capacitorLockoutTicks = CAPACITOR_LOCKOUT_TICKS;
+  p.capacitorLockoutTicks = p.loadout.shatterLockoutTicks > 0 ? p.loadout.shatterLockoutTicks : CAPACITOR_LOCKOUT_TICKS;
 
   // Immediate zero-credit shatter pulse, before graze or any later pass this tick.
   for (const b of world.pools.enemyBullets) {
@@ -376,21 +434,24 @@ function absorbShatter(world: WorldState, p: PlayerState): void {
   emitAt(world, 'shield_shatter', p);
 }
 
-function resolveCoreHit(world: WorldState, p: PlayerState): void {
+type CoreHitOutcome = 'shatter' | 'deathbomb' | 'death';
+
+function resolveCoreHit(world: WorldState, p: PlayerState): CoreHitOutcome {
   // 2-Shatter Breaker: a third shatter inside 10 s cannot be absorbed.
   const recentA = world.tick - p.shatterWindowTicks[0] < SHATTER_BREAKER_WINDOW_TICKS ? 1 : 0;
   const recentB = world.tick - p.shatterWindowTicks[1] < SHATTER_BREAKER_WINDOW_TICKS ? 1 : 0;
   if (p.shieldCharges > 0 && recentA + recentB < 2) {
     absorbShatter(world, p);
-    return;
+    return 'shatter';
   }
   if (p.bombs > 0) {
     // Frozen: Step 6 of T+1..T+3 still accepts the deathbomb.
     p.status = 'PendingDeathbomb';
     p.deathbombWindowTicks = DEATHBOMB_WINDOW_TICKS;
-    return;
+    return 'deathbomb';
   }
   finalizeUnshieldedDeath(world, p);
+  return 'death';
 }
 
 function stepRescueBeacons(world: WorldState): void {
@@ -427,15 +488,16 @@ function stepRescueBeacons(world: WorldState): void {
     beacon.active = false;
     p.iFrames = RESPAWN_IFRAMES_TICKS;
     p.shieldCharges = 0;
+    const maxLevel = world.rules.maxWeaponLevel;
     const powerRetention = (p.loadout.flags & LOADOUT_FLAG.POWER_RETENTION) !== 0 && !p.powerRetentionUsedThisAct;
-    const preDeathLevel = beacon.preDeathLevel;
+    const preDeathLevel = minInt(maxLevel, beacon.preDeathLevel) as 1 | 2 | 3 | 4;
     if (beacon.touchedByPartner || powerRetention) {
       if (!beacon.touchedByPartner && powerRetention) p.powerRetentionUsedThisAct = true;
-      p.weaponLevel = beacon.preDeathLevel;
-      p.pProgress = beacon.preDeathPProgress;
+      p.weaponLevel = preDeathLevel;
+      p.pProgress = p.weaponLevel >= maxLevel ? 0 : beacon.preDeathPProgress;
     } else {
       // Lv -1 exactly once.
-      p.weaponLevel = maxInt(1, beacon.preDeathLevel - 1) as 1 | 2 | 3 | 4;
+      p.weaponLevel = maxInt(1, preDeathLevel - 1) as 1 | 2 | 3 | 4;
       p.pProgress = 0;
     }
     const startLevel = p.weaponLevel;
@@ -446,15 +508,15 @@ function stepRescueBeacons(world: WorldState): void {
     beacon.interveningPaidPIcons = 0;
     let replayedSubstep = false;
     let unpaidSurplusCount = 0;
-    // Process unpaid icons first (advancing toward MAX before triggering surplus), then paid icons
+    // Process unpaid icons first (advancing toward maxLevel before triggering surplus), then paid icons
     // (which already paid Squadron surplus at pickup time and must never trigger a second payout).
     for (let k = 0; k < unpaidIcons; k++) {
-      const outcome = applyPowerIconToPilot(p);
+      const outcome = applyPowerIconToPilot(p, maxLevel);
       if (outcome === 'surplus') unpaidSurplusCount += 1;
       else if (outcome === 'substep') replayedSubstep = true;
     }
     for (let k = 0; k < paidIcons; k++) {
-      const outcome = applyPowerIconToPilot(p);
+      const outcome = applyPowerIconToPilot(p, maxLevel);
       if (outcome === 'substep') replayedSubstep = true;
     }
     for (let k = 0; k < unpaidSurplusCount; k++) awardPowerSurplus(world);
@@ -472,6 +534,7 @@ function stepRescueBeacons(world: WorldState): void {
       }
     }
     if (p.weaponLevel > startLevel) {
+      const reachedMax = p.weaponLevel >= maxLevel;
       const up = pushEvent(world.events, 'weapon_level_up', world.tick, p.pilot);
       if (up !== null) {
         up.xFx = p.x;
@@ -479,11 +542,11 @@ function stepRescueBeacons(world: WorldState): void {
         up.weapon = activeWeapon;
         up.chain = startLevel;
         up.value = p.weaponLevel;
-        up.kind = p.weaponLevel === MAX_WEAPON_LEVEL ? 'max' : 'level';
+        up.kind = reachedMax ? 'max' : 'level';
       }
       world.hitStopTicks = maxInt(
         world.hitStopTicks,
-        p.weaponLevel === MAX_WEAPON_LEVEL ? MAX_LEVEL_HITSTOP_TICKS : LEVEL_UP_HITSTOP_TICKS,
+        reachedMax ? MAX_LEVEL_HITSTOP_TICKS : LEVEL_UP_HITSTOP_TICKS,
       );
     } else if (unpaidSurplusCount > 0) {
       const pk = pushEvent(world.events, 'power_pickup', world.tick, p.pilot);
@@ -518,60 +581,359 @@ function stepPendingDeathbombs(world: WorldState): void {
   }
 }
 
+/** BigInt 2D orientation cross product `(a - o) x (b - o)` for exact segment intersection. */
+function crossBig(ox: bigint, oy: bigint, ax: bigint, ay: bigint, bx: bigint, by: bigint): bigint {
+  return (ax - ox) * (by - oy) - (ay - oy) * (bx - ox);
+}
+
+function onSegmentBig(ax: bigint, ay: bigint, bx: bigint, by: bigint, px: bigint, py: bigint): boolean {
+  const minX = ax < bx ? ax : bx;
+  const maxX = ax > bx ? ax : bx;
+  const minY = ay < by ? ay : by;
+  const maxY = ay > by ? ay : by;
+  return px >= minX && px <= maxX && py >= minY && py <= maxY;
+}
+
+/** Exact closed-segment intersection (proper or improper) in BigInt integer arithmetic. */
+function segmentsIntersect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+): boolean {
+  const Ax = BigInt(ax);
+  const Ay = BigInt(ay);
+  const Bx = BigInt(bx);
+  const By = BigInt(by);
+  const Cx = BigInt(cx);
+  const Cy = BigInt(cy);
+  const Dx = BigInt(dx);
+  const Dy = BigInt(dy);
+  const d1 = crossBig(Cx, Cy, Dx, Dy, Ax, Ay);
+  const d2 = crossBig(Cx, Cy, Dx, Dy, Bx, By);
+  const d3 = crossBig(Ax, Ay, Bx, By, Cx, Cy);
+  const d4 = crossBig(Ax, Ay, Bx, By, Dx, Dy);
+  if (((d1 > 0n && d2 < 0n) || (d1 < 0n && d2 > 0n)) && ((d3 > 0n && d4 < 0n) || (d3 < 0n && d4 > 0n))) {
+    return true;
+  }
+  if (d1 === 0n && onSegmentBig(Cx, Cy, Dx, Dy, Ax, Ay)) return true;
+  if (d2 === 0n && onSegmentBig(Cx, Cy, Dx, Dy, Bx, By)) return true;
+  if (d3 === 0n && onSegmentBig(Ax, Ay, Bx, By, Cx, Cy)) return true;
+  if (d4 === 0n && onSegmentBig(Ax, Ay, Bx, By, Dx, Dy)) return true;
+  return false;
+}
+
 /** Swept test while dashing, point test otherwise. */
 function touchesPilot(p: PlayerState, x: number, y: number, radiusFx: number): boolean {
   if (p.dashTicksRemaining > 0) return fxSegmentHitsCircle(p.prevX, p.prevY, p.x, p.y, x, y, radiusFx);
   return fxWithinRadius(p.x, p.y, x, y, radiusFx);
 }
 
-function stepCoreHitboxCollisions(world: WorldState): void {
+/**
+ * Bullet / capsule-beam intersection test against pilot circle (radius `combinedRadiusFx`).
+ * Capsule beams (`b.isBeam && b.lengthFx > 0`) test the segment along `(b.angleAng, b.lengthFx)`
+ * via `fxSegmentHitsCircle`, and when `swept` is true (Afterburner dash) perform exact
+ * segment-vs-segment distance <= radius so dashing across a beam midpoint can never tunnel.
+ */
+function bulletTouchesPilot(
+  p: PlayerState,
+  b: EnemyBulletSlot,
+  combinedRadiusFx: number,
+  swept: boolean,
+): boolean {
+  if (!b.isBeam || b.lengthFx <= 0) {
+    if (swept) return fxSegmentHitsCircle(p.prevX, p.prevY, p.x, p.y, b.x, b.y, combinedRadiusFx);
+    return fxWithinRadius(p.x, p.y, b.x, b.y, combinedRadiusFx);
+  }
+  const endX = b.x + fxMul(fxCos(b.angleAng), b.lengthFx);
+  const endY = b.y + fxMul(fxSin(b.angleAng), b.lengthFx);
+  if (!swept || (p.prevX === p.x && p.prevY === p.y)) {
+    return fxSegmentHitsCircle(b.x, b.y, endX, endY, p.x, p.y, combinedRadiusFx);
+  }
+  return (
+    segmentsIntersect(p.prevX, p.prevY, p.x, p.y, b.x, b.y, endX, endY) ||
+    fxSegmentHitsCircle(b.x, b.y, endX, endY, p.prevX, p.prevY, combinedRadiusFx) ||
+    fxSegmentHitsCircle(b.x, b.y, endX, endY, p.x, p.y, combinedRadiusFx) ||
+    fxSegmentHitsCircle(p.prevX, p.prevY, p.x, p.y, b.x, b.y, combinedRadiusFx) ||
+    fxSegmentHitsCircle(p.prevX, p.prevY, p.x, p.y, endX, endY, combinedRadiusFx)
+  );
+}
+
+function circleHitsBox(
+  px: number,
+  py: number,
+  cx: number,
+  cy: number,
+  halfW: number,
+  halfH: number,
+  radiusFx: number,
+): boolean {
+  const nx = clampInt(px, cx - halfW, cx + halfW);
+  const ny = clampInt(py, cy - halfH, cy + halfH);
+  return fxWithinRadius(px, py, nx, ny, radiusFx);
+}
+
+/** Exact circle-vs-AABB contact test (swept across dash segment while dashing). */
+function pilotTouchesBox(
+  p: PlayerState,
+  cx: number,
+  cy: number,
+  halfW: number,
+  halfH: number,
+  radiusFx: number,
+): boolean {
+  if (circleHitsBox(p.x, p.y, cx, cy, halfW, halfH, radiusFx)) return true;
+  if (p.dashTicksRemaining <= 0 || (p.prevX === p.x && p.prevY === p.y)) return false;
+  if (circleHitsBox(p.prevX, p.prevY, cx, cy, halfW, halfH, radiusFx)) return true;
+  const x0 = cx - halfW - radiusFx;
+  const x1 = cx + halfW + radiusFx;
+  const y0 = cy - halfH - radiusFx;
+  const y1 = cy + halfH + radiusFx;
+  return (
+    segmentsIntersect(p.prevX, p.prevY, p.x, p.y, x0, y0, x1, y0) ||
+    segmentsIntersect(p.prevX, p.prevY, p.x, p.y, x1, y0, x1, y1) ||
+    segmentsIntersect(p.prevX, p.prevY, p.x, p.y, x1, y1, x0, y1) ||
+    segmentsIntersect(p.prevX, p.prevY, p.x, p.y, x0, y1, x0, y0)
+  );
+}
+
+function isInsidePlayfield(x: number, y: number): boolean {
+  return x >= PLAYER_MIN_X_FX && x <= PLAYER_MAX_X_FX && y >= PLAYER_MIN_Y_FX && y <= PLAYER_MAX_Y_FX;
+}
+
+/**
+ * Deterministic post-shatter push-out placing `p` strictly outside the AABB
+ * `[cx - halfW, cx + halfW] x [cy - halfH, cy + halfH]` and strictly inside the playfield,
+ * cleanly handling exact-center overlaps and playfield-edge overlaps.
+ */
+function pushPilotOutOfBox(p: PlayerState, cx: number, cy: number, halfW: number, halfH: number): void {
+  const pad = PLAYER_HITBOX_R_FX + BOSS_PUSH_CLEARANCE_FX;
+  const downY = cy + halfH + pad;
+  const upY = cy - halfH - pad;
+  const leftX = cx - halfW - pad;
+  const rightX = cx + halfW + pad;
+  const clampedX = clampInt(p.x, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
+  const clampedY = clampInt(p.y, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
+
+  // Priority order on tie or exact-center overlap: Down (+Y), Left (-X), Right (+X), Up (-Y).
+  const cardinals: readonly (readonly [number, number])[] = [
+    [clampedX, downY],
+    [leftX, clampedY],
+    [rightX, clampedY],
+    [clampedX, upY],
+  ];
+
+  const exactCenter = p.x === cx && p.y === cy;
+  let bestX = clampedX;
+  let bestY = clampedY;
+  let bestDist = -1;
+
+  for (const [tx, ty] of cardinals) {
+    if (!isInsidePlayfield(tx, ty)) continue;
+    if (circleHitsBox(tx, ty, cx, cy, halfW, halfH, PLAYER_HITBOX_R_FX)) continue;
+    if (exactCenter) {
+      bestX = tx;
+      bestY = ty;
+      bestDist = 0;
+      break;
+    }
+    const dist = absInt(tx - p.x) + absInt(ty - p.y);
+    if (bestDist < 0 || dist < bestDist) {
+      bestDist = dist;
+      bestX = tx;
+      bestY = ty;
+    }
+  }
+
+  if (bestDist < 0) {
+    // Corner fallback when the box straddles multiple playfield edges simultaneously.
+    const corners: readonly (readonly [number, number])[] = [
+      [clampInt(leftX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(downY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
+      [clampInt(rightX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(downY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
+      [clampInt(leftX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(upY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
+      [clampInt(rightX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(upY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
+    ];
+    let bestScore = -1;
+    for (const [tx, ty] of corners) {
+      const clear = !circleHitsBox(tx, ty, cx, cy, halfW, halfH, PLAYER_HITBOX_R_FX);
+      const dist = absInt(tx - cx) + absInt(ty - cy);
+      const score = (clear ? 1_000_000 : 0) + dist;
+      if (score > bestScore) {
+        bestScore = score;
+        bestX = tx;
+        bestY = ty;
+      }
+    }
+  }
+
+  p.x = bestX;
+  p.y = bestY;
+  p.prevX = bestX;
+  p.prevY = bestY;
+  p.dashTicksRemaining = 0;
+}
+
+/** Deterministic push-out from an airborne boss part circle (and optional parent hull box). */
+function pushPilotOutOfAirBossPart(
+  p: PlayerState,
+  e: EnemySlot,
+  bossX: number,
+  bossY: number,
+  hullBox?: { readonly halfW: number; readonly halfH: number },
+): void {
+  const requiredR = e.radiusFx + PLAYER_HITBOX_R_FX + BOSS_PUSH_CLEARANCE_FX;
+  const dx = p.x - e.x;
+  const dy = p.y - e.y;
+  const vel = dx === 0 && dy === 0 ? { vx: 0, vy: requiredR } : fxAimVelocity(dx, dy, requiredR);
+  const candX = clampInt(e.x + vel.vx, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
+  const candY = clampInt(e.y + vel.vy, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
+  const clearOfPart = !fxWithinRadius(candX, candY, e.x, e.y, e.radiusFx + PLAYER_HITBOX_R_FX);
+  const clearOfHull = hullBox === undefined || !circleHitsBox(candX, candY, bossX, bossY, hullBox.halfW, hullBox.halfH, PLAYER_HITBOX_R_FX);
+  if (clearOfPart && clearOfHull) {
+    p.x = candX;
+    p.y = candY;
+    p.prevX = candX;
+    p.prevY = candY;
+    p.dashTicksRemaining = 0;
+    return;
+  }
+  if (hullBox !== undefined) {
+    pushPilotOutOfBox(p, bossX, bossY, maxInt(hullBox.halfW, e.radiusFx), maxInt(hullBox.halfH, e.radiusFx));
+  } else {
+    pushPilotOutOfBox(p, e.x, e.y, e.radiusFx, e.radiusFx);
+  }
+}
+
+/** Shielded airborne ram: pushes light airborne craft away and deals 2,500 SubHp with `lastHitSource = 'ram'`. */
+function applyShieldedAirborneRam(p: PlayerState, e: EnemySlot): void {
+  if (e.bossPartId !== null || e.layer !== 'air') return;
+  if (maxInt(e.maxHpSub, e.hpSub) > LIGHT_AIR_MAX_HP_SUB) return;
+  e.hpSub -= SHIELD_RAM_DAMAGE_SUB;
+  e.lastHitSource = 'ram';
+  if (e.hpSub <= 0) p.stats.kills += 1;
+  const pushFx = p.loadout.shatterRamBoost ? SHIELD_RAM_BOOST_PUSH_FX : SHIELD_RAM_PUSH_FX;
+  const dx = e.x - p.x;
+  const dy = e.y - p.y;
+  const push = dx === 0 && dy === 0 ? { vx: 0, vy: -pushFx } : fxAimVelocity(dx, dy, pushFx);
+  e.x = clampInt(e.x + push.vx, 0, PLAYFIELD_W_FX);
+  e.y = clampInt(e.y + push.vy, -ENEMY_PUSH_TOP_MARGIN_FX, PLAYFIELD_H_FX);
+}
+
+/** Detonates a mine / heavy_rocket with `blastRadiusFx > 0`, hitting every vulnerable pilot inside the blast. */
+function detonateOrdnanceBlast(world: WorldState, b: EnemyBulletSlot, blastRadiusFx: number): void {
+  const bx = b.x;
+  const by = b.y;
+  b.active = false;
+  const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
+  if (ev !== null) {
+    ev.xFx = bx;
+    ev.yFx = by;
+    ev.size = 'medium';
+    ev.kind = 'ordnance';
+  }
+  for (const pl of world.players) {
+    if (!pl.active || pl.status !== 'Alive' || pl.iFrames !== 0) continue;
+    if (touchesPilot(pl, bx, by, PLAYER_HITBOX_R_FX + blastRadiusFx)) {
+      resolveCoreHit(world, pl);
+    }
+  }
+}
+
+function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry): void {
   if (world.timeline.sectorClearInvuln) return;
+
+  // Fuse-expired ordnance with blastRadiusFx > 0 detonates before per-pilot checks.
+  const bullets = world.pools.enemyBullets;
+  for (let i = 0; i < bullets.length; i++) {
+    const b = at(bullets, i);
+    if (!b.active || b.telegraphTicks !== 0 || b.ordnanceKind === 'none') continue;
+    if (b.ageTicks < b.maxAgeTicks) continue;
+    const ord = registry.ordnance[b.ordnanceKind];
+    if (ord !== undefined && ord.blastRadiusFx > 0) {
+      detonateOrdnanceBlast(world, b, ord.blastRadiusFx);
+    }
+  }
+
+  const boss = world.boss;
+  const bossDef = boss.active && boss.bossId !== null ? registry.bosses[boss.bossId] : undefined;
+  const airBossHullBox = bossDef !== undefined && bossDef.layer === 'air' ? bossDef.hullContactBox : undefined;
+
   for (const p of world.players) {
     if (!p.active || p.status !== 'Alive' || p.iFrames !== 0) continue;
-    let hit = false;
+    const swept = p.dashTicksRemaining > 0;
 
-    const bullets = world.pools.enemyBullets;
+    let hitBullet: EnemyBulletSlot | null = null;
+    let hitBulletIndex = -1;
     for (let i = 0; i < bullets.length; i++) {
       const b = at(bullets, i);
       if (!b.active || b.telegraphTicks !== 0) continue;
-      if (!touchesPilot(p, b.x, b.y, PLAYER_HITBOX_R_FX + b.radiusFx)) continue;
-      if (!b.isBeam) freeSlot(bullets, i);
-      hit = true;
+      if (!bulletTouchesPilot(p, b, PLAYER_HITBOX_R_FX + b.radiusFx, swept)) continue;
+      hitBullet = b;
+      hitBulletIndex = i;
       break;
     }
-    if (hit) {
+    if (hitBullet !== null) {
+      const ord = hitBullet.ordnanceKind === 'none' ? undefined : registry.ordnance[hitBullet.ordnanceKind];
+      if (!hitBullet.isBeam) {
+        if (ord !== undefined && ord.blastRadiusFx > 0) {
+          detonateOrdnanceBlast(world, hitBullet, ord.blastRadiusFx);
+          continue;
+        }
+        freeSlot(bullets, hitBulletIndex);
+      }
       resolveCoreHit(world, p);
+      continue;
+    }
+
+    // Airborne boss hull contact box (independent of destructible wing/pylon pods).
+    if (airBossHullBox !== undefined && pilotTouchesBox(p, boss.x, boss.y, airBossHullBox.halfW, airBossHullBox.halfH, PLAYER_HITBOX_R_FX)) {
+      const outcome = resolveCoreHit(world, p);
+      if (outcome === 'shatter') pushPilotOutOfBox(p, boss.x, boss.y, airBossHullBox.halfW, airBossHullBox.halfH);
       continue;
     }
 
     // Only air-layer bodies collide with the ship; ground units never do.
+    // Preserve struck body identity for deterministic post-shatter push-out and shielded ramming.
     const enemies = world.pools.enemies;
+    let struckEnemy: EnemySlot | null = null;
     for (let i = 0; i < enemies.length; i++) {
       const e = at(enemies, i);
       if (!e.active || e.hpSub <= 0 || e.layer !== 'air') continue;
       if (!touchesPilot(p, e.x, e.y, PLAYER_HITBOX_R_FX + e.radiusFx)) continue;
-      hit = true;
+      struckEnemy = e;
       break;
     }
-    if (hit) {
-      resolveCoreHit(world, p);
+    if (struckEnemy !== null) {
+      const outcome = resolveCoreHit(world, p);
+      if (outcome === 'shatter') {
+        if (struckEnemy.bossPartId !== null) {
+          pushPilotOutOfAirBossPart(p, struckEnemy, boss.x, boss.y, airBossHullBox);
+        } else {
+          applyShieldedAirborneRam(p, struckEnemy);
+        }
+      }
       continue;
     }
 
+    let hitHazard = false;
     for (const h of world.pools.hazards) {
       if (h.active && h.kind === 'thermal_aura' && touchesPilot(p, h.x, h.y, PLAYER_HITBOX_R_FX + h.radiusFx)) {
-        hit = true;
+        hitHazard = true;
         break;
       }
     }
-    if (hit) resolveCoreHit(world, p);
+    if (hitHazard) resolveCoreHit(world, p);
   }
 }
 
-export function stepCollisionsShatterAndBeacons(world: WorldState, _registry: ContentRegistry): void {
+export function stepCollisionsShatterAndBeacons(world: WorldState, registry: ContentRegistry): void {
   stepRescueBeacons(world);
   stepPendingDeathbombs(world);
-  stepCoreHitboxCollisions(world);
+  stepCoreHitboxCollisions(world, registry);
 }
 
 /* ------------------------------------------------------------------ */
@@ -617,11 +979,14 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
     const siphonBonusBps = (p.loadout.flags & LOADOUT_FLAG.GRAZE_SIPHON) !== 0
       ? divTrunc(grazeSiphonUnits(p, registry) * BPS_ONE, CAPACITOR_GRAZE_BASE)
       : 0;
+    const grazeMaxBps = world.rules.grazeMomentumMaxBps > 0 ? world.rules.grazeMomentumMaxBps : GRAZE_MOMENTUM_MAX_BPS;
+    const moved = p.prevX !== p.x || p.prevY !== p.y;
     for (const b of world.pools.enemyBullets) {
       if (!b.active || b.telegraphTicks !== 0 || !b.grazeEligible) continue;
-      if (!fxWithinRadius(p.x, p.y, b.x, b.y, grazeR + b.radiusFx)) continue;
+      if (!bulletTouchesPilot(p, b, grazeR + b.radiusFx, b.isBeam && moved)) continue;
       if (b.isBeam) {
-        if (beamGrazeOnCooldown(p, b.logicalBeamId, world.tick)) continue;
+        const beamKey = b.logicalBeamId >= 0 ? b.logicalBeamId : b.uid;
+        if (beamGrazeOnCooldown(p, beamKey, world.tick)) continue;
       } else {
         if ((b.grazedMask & pilotBit) !== 0) continue;
         b.grazedMask |= pilotBit;
@@ -630,7 +995,7 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
       const grazeUnits = p.shieldCharges === 0 ? CAPACITOR_GRAZE_BASE * 2 : CAPACITOR_GRAZE_BASE;
       creditCapacitor(world, p, grazeUnits, 'graze', siphonBonusBps);
       addBombFragments(world, p, BOMB_FRAG_GRAZE_DIRECT);
-      world.economy.grazeMomentumBps = minInt(GRAZE_MOMENTUM_MAX_BPS, world.economy.grazeMomentumBps + GRAZE_MOMENTUM_STEP_BPS);
+      world.economy.grazeMomentumBps = minInt(grazeMaxBps, world.economy.grazeMomentumBps + GRAZE_MOMENTUM_STEP_BPS);
       p.stats.grazes += 1;
       addScore(world, GRAZE_SCORE);
       const e = pushEvent(world.events, 'graze', world.tick, p.pilot);
@@ -667,7 +1032,7 @@ function shotHitsCircle(s: PlayerShotSlot, cx: number, cy: number, radiusFx: num
   return fxSegmentHitsCircle(s.prevX, s.prevY, s.x, s.y, cx, cy, r);
 }
 
-function stepOrdnanceIntercepts(world: WorldState): void {
+function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): void {
   const bullets = world.pools.enemyBullets;
   for (const s of world.pools.playerShots) {
     if (!s.active || !s.ordnanceBreaker) continue;
@@ -675,7 +1040,11 @@ function stepOrdnanceIntercepts(world: WorldState): void {
       const b = at(bullets, i);
       if (!b.active || b.ordnanceKind === 'none' || s.hitUids.includes(b.uid)) continue;
       if (!shotHitsCircle(s, b.x, b.y, b.radiusFx)) continue;
-      b.hpSub -= s.damageSub;
+      const ord = registry.ordnance[b.ordnanceKind];
+      const minHitDamage = ord?.minHitDamageSub ?? 0;
+      if (s.damageSub >= minHitDamage) {
+        b.hpSub -= s.damageSub;
+      }
       s.hitUids.push(b.uid);
       if (b.hpSub <= 0) {
         // Intercepted ordnance pays nothing.
@@ -701,10 +1070,15 @@ function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentReg
   return scaleBps(damageSub, BPS_ONE - divTrunc((BPS_ONE - falloff.farBps) * past, span));
 }
 
-/** Boss-core armor while any hardpoint stood at tick start; stops beam pierce. */
-function armoredCoreDamage(world: WorldState, e: EnemySlot, damageSub: number): number | null {
-  if (e.uid !== world.boss.coreUid || world.boss.aliveHardpointsAtTickStart <= 0) return null;
-  return scaleBps(damageSub, BOSS_CORE_ARMOR_MULT_BPS);
+/** Boss-core armor while any hardpoint in that core's `armorGroup` stood at tick start; stops beam pierce. */
+function armoredCoreDamage(
+  world: WorldState,
+  e: EnemySlot,
+  damageSub: number,
+  registry: ContentRegistry,
+): number | null {
+  if (!isCoreArmoredAtTickStart(world, e)) return null;
+  return scaleBps(damageSub, bossCoreArmorMultBps(world, registry));
 }
 
 function spawnCosmeticHazard(world: WorldState, kind: 'napalm', pilot: 0 | 1, x: number, y: number, ticks: number, damageSub: number): void {
@@ -722,8 +1096,8 @@ function spawnCosmeticHazard(world: WorldState, kind: 'napalm', pilot: 0 | 1, x:
 }
 
 function applyBurn(world: WorldState, e: EnemySlot, s: PlayerShotSlot, behavior: Extract<EvolutionBehaviorDef, { kind: 'burn' }>): void {
-  // Boss parts are ground-layer for contact purposes only; napalm never DoTs them.
-  if (e.layer !== 'ground' || e.bossPartId !== null) return;
+  // Boss parts are ground-layer for contact purposes only; napalm never DoTs them or closed bunkers.
+  if (e.layer !== 'ground' || e.bossPartId !== null || !e.shutterOpen) return;
   e.burnTicks = behavior.durationTicks;
   e.burnDpsSub = behavior.dpsSubByLevel !== undefined ? at(behavior.dpsSubByLevel, s.weaponLevel - 1) : behavior.dpsSub;
   e.burnPilot = s.pilot;
@@ -764,21 +1138,41 @@ function spawnFlakShrapnel(
   }
 }
 
-/** Secondary splash / arc damage honors the boss-core armor multiplier. */
-function secondaryDamage(world: WorldState, e: EnemySlot, damageSub: number): void {
-  const armored = armoredCoreDamage(world, e, damageSub);
+/** Secondary splash / arc / shockwave damage honors per-group boss-core armor and closed shutters. */
+function secondaryDamage(
+  world: WorldState,
+  e: EnemySlot,
+  damageSub: number,
+  source: HitSource,
+  registry: ContentRegistry,
+): void {
+  if (e.bossPartId === null && !e.shutterOpen) return;
+  const armored = armoredCoreDamage(world, e, damageSub, registry);
   e.hpSub -= armored ?? damageSub;
+  e.lastHitSource = source;
 }
 
-function applySplash(world: WorldState, primary: EnemySlot, damageSub: number, behavior: Extract<EvolutionBehaviorDef, { kind: 'splash' }>): void {
+function applySplash(
+  world: WorldState,
+  primary: EnemySlot,
+  damageSub: number,
+  behavior: Extract<EvolutionBehaviorDef, { kind: 'splash' }>,
+  registry: ContentRegistry,
+): void {
   for (const e of world.pools.enemies) {
     if (!e.active || e.hpSub <= 0 || e.uid === primary.uid) continue;
     if (!fxWithinRadius(primary.x, primary.y, e.x, e.y, behavior.radiusFx)) continue;
-    secondaryDamage(world, e, damageSub);
+    secondaryDamage(world, e, damageSub, 'splash', registry);
   }
 }
 
-function applyArc(world: WorldState, primary: EnemySlot, damageSub: number, behavior: Extract<EvolutionBehaviorDef, { kind: 'arc' }>): void {
+function applyArc(
+  world: WorldState,
+  primary: EnemySlot,
+  damageSub: number,
+  behavior: Extract<EvolutionBehaviorDef, { kind: 'arc' }>,
+  registry: ContentRegistry,
+): void {
   // Chains to the nearest neighbours, one scan per hop, never repeating a target.
   const hit: EnemySlot[] = [];
   for (let hop = 0; hop < behavior.chainTargets; hop++) {
@@ -786,6 +1180,7 @@ function applyArc(world: WorldState, primary: EnemySlot, damageSub: number, beha
     let bestDistSq = 0;
     for (const e of world.pools.enemies) {
       if (!e.active || e.hpSub <= 0 || e.uid === primary.uid || hit.includes(e)) continue;
+      if (e.bossPartId === null && !e.shutterOpen) continue;
       if (!fxWithinRadius(primary.x, primary.y, e.x, e.y, behavior.chainRangeFx)) continue;
       const distSq = (e.x - primary.x) * (e.x - primary.x) + (e.y - primary.y) * (e.y - primary.y);
       if (best === null || distSq < bestDistSq) {
@@ -794,7 +1189,7 @@ function applyArc(world: WorldState, primary: EnemySlot, damageSub: number, beha
       }
     }
     if (best === null) return;
-    secondaryDamage(world, best, damageSub);
+    secondaryDamage(world, best, damageSub, 'arc', registry);
     hit.push(best);
   }
 }
@@ -813,11 +1208,28 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
       if (s.isBombShrapnel && e.bossPartId !== null) continue;
       if (!shotHitsCircle(s, e.x, e.y, e.radiusFx)) continue;
 
+      // Closed shutter bunkers deflect shots with 0 damage and metallic armor clink.
+      if (e.bossPartId === null && !e.shutterOpen) {
+        s.pierceRemaining = 0;
+        s.hitUids.push(e.uid);
+        const deflect = pushEvent(world.events, 'enemy_hit', world.tick, s.pilot);
+        if (deflect !== null) {
+          deflect.armored = true;
+          deflect.weapon = weaponDef.id;
+          deflect.xFx = s.x;
+          deflect.yFx = s.y;
+          deflect.chain = s.weaponLevel;
+          deflect.value = e.uid;
+        }
+        if (spendPierce(s)) break;
+        continue;
+      }
+
       let dmg = s.isWingman ? s.damageSub : applyFalloff(s.damageSub, s, registry);
       let armored = false;
-      const coreDmg = armoredCoreDamage(world, e, dmg);
+      const coreDmg = armoredCoreDamage(world, e, dmg, registry);
       if (coreDmg !== null) {
-        // Armored core: 25% damage and the beam pierce stops here.
+        // Armored core: `coreArmorMultBps` damage and beam pierce stops here.
         dmg = coreDmg;
         armored = true;
         s.pierceRemaining = 0;
@@ -829,6 +1241,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
       if (e.bossPartId !== null) s.pierceRemaining = 0;
 
       e.hpSub -= dmg;
+      e.lastHitSource = s.isBombShrapnel ? 'bomb_shrapnel' : s.isWingman ? 'wingman' : 'shot';
       if (e.hpSub <= 0) shooter.stats.kills += 1;
       s.hitUids.push(e.uid);
       const hit = pushEvent(world.events, 'enemy_hit', world.tick, s.pilot);
@@ -851,10 +1264,10 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
               if (!s.isShrapnel) spawnFlakShrapnel(world, s, e.uid, behavior);
               break;
             case 'splash':
-              applySplash(world, e, scaleBps(s.damageSub, behavior.splashBps), behavior);
+              applySplash(world, e, scaleBps(s.damageSub, behavior.splashBps), behavior, registry);
               break;
             case 'arc':
-              if (!s.isArc) applyArc(world, e, scaleBps(s.damageSub, behavior.chainBps), behavior);
+              if (!s.isArc) applyArc(world, e, scaleBps(s.damageSub, behavior.chainBps), behavior, registry);
               break;
             default:
               break;
@@ -867,11 +1280,16 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
   }
 }
 
-function stepHazardsAndBurn(world: WorldState): void {
+function stepHazardsAndBurn(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   for (const e of enemies) {
     if (!e.active || e.hpSub <= 0 || e.burnTicks <= 0) continue;
+    if (e.bossPartId === null && !e.shutterOpen) {
+      e.burnTicks -= 1;
+      continue;
+    }
     e.hpSub -= divTrunc(e.burnDpsSub, TICK_HZ);
+    e.lastHitSource = 'burn';
     e.burnTicks -= 1;
   }
   for (const h of world.pools.hazards) {
@@ -879,9 +1297,29 @@ function stepHazardsAndBurn(world: WorldState): void {
     // so exactly one elapsed tick identifies their spawn tick.
     if (!h.active || h.kind !== 'swap_shockwave' || h.maxTicks - h.remainingTicks !== 1) continue;
     for (const e of enemies) {
-      if (e.active && e.hpSub > 0 && fxWithinRadius(h.x, h.y, e.x, e.y, h.radiusFx)) secondaryDamage(world, e, h.damageSub);
+      if (e.active && e.hpSub > 0 && fxWithinRadius(h.x, h.y, e.x, e.y, h.radiusFx)) {
+        secondaryDamage(world, e, h.damageSub, 'shockwave', registry);
+      }
     }
   }
+}
+
+function hasOtherLivingOrDormantCore(world: WorldState, deadCoreUid: number, registry: ContentRegistry): boolean {
+  const boss = world.boss;
+  const enemies = world.pools.enemies;
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = at(enemies, i);
+    if (slot.active && slot.bossPartId !== null && slot.uid !== deadCoreUid && isBossCoreUid(boss, slot.uid) && slot.hpSub > 0) {
+      return true;
+    }
+  }
+  const bossDef = boss.bossId === null ? undefined : registry.bosses[boss.bossId];
+  if (bossDef !== undefined) {
+    for (const part of bossDef.parts) {
+      if (part.role === 'core' && (part.activeFromPhase ?? 0) > boss.phaseIndex) return true;
+    }
+  }
+  return false;
 }
 
 function settleKills(world: WorldState, registry: ContentRegistry): void {
@@ -889,32 +1327,72 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
   const boss = world.boss;
   for (let i = 0; i < enemies.length; i++) {
     const e = at(enemies, i);
-    if (!e.active || e.hpSub > 0 || e.uid === boss.coreUid) continue;
+    if (!e.active || e.hpSub > 0) continue;
+
+    if (e.bossPartId !== null && isBossCoreUid(boss, e.uid)) {
+      // Leave the final core to `settleBossOutcome`; retire non-final cores in multi-core bosses
+      // without ever counting a core as a dismantled hardpoint.
+      if (!hasOtherLivingOrDormantCore(world, e.uid, registry)) continue;
+      if (e.lastHitSource !== 'ram') {
+        for (const pl of world.players) creditCapacitor(world, pl, e.capacitorValue, 'kill');
+      }
+      const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
+      if (ev !== null) {
+        ev.size = 'large';
+        ev.kind = e.layer;
+        ev.xFx = e.x;
+        ev.yFx = e.y;
+      }
+      freeSlot(enemies, i);
+      if (boss.coreUid === e.uid) {
+        boss.coreUid = -1;
+        for (let j = 0; j < BOSS_RESERVED_SLOTS; j++) {
+          const other = at(enemies, j);
+          if (other.active && other.bossPartId !== null && isBossCoreUid(boss, other.uid) && other.hpSub > 0) {
+            boss.coreUid = other.uid;
+            break;
+          }
+        }
+      }
+      continue;
+    }
 
     if (e.bossPartId !== null) {
+      const destroyedGroup = e.stateParam;
       boss.destroyedHardpoints += 1;
       addSalvage(world, e.salvageValue);
       const bossDef = boss.bossId === null ? undefined : registry.bosses[boss.bossId];
       const part = bossDef === undefined ? undefined : bossDef.parts.find((candidate) => candidate.id === e.bossPartId);
       addFragmentProgress(world, part === undefined ? 0 : part.fragmentProgress);
       addScore(world, BOSS_HARDPOINT_SCORE);
-      for (const pl of world.players) creditCapacitor(world, pl, e.capacitorValue, 'kill');
+      if (e.lastHitSource !== 'ram') {
+        for (const pl of world.players) creditCapacitor(world, pl, e.capacitorValue, 'kill');
+      }
       const ev = pushEvent(world.events, 'boss_hardpoint_destroyed', world.tick);
       if (ev !== null) {
         ev.xFx = e.x;
         ev.yFx = e.y;
       }
       freeSlot(enemies, i);
-      let remainingTurrets = 0;
+      let remainingInGroup = 0;
       for (let j = 0; j < BOSS_RESERVED_SLOTS; j++) {
         const part2 = at(enemies, j);
-        if (part2.active && part2.bossPartId !== null && part2.uid !== boss.coreUid && part2.hpSub > 0) remainingTurrets += 1;
+        if (
+          part2.active &&
+          part2.bossPartId !== null &&
+          !isBossCoreUid(boss, part2.uid) &&
+          part2.hpSub > 0 &&
+          part2.stateParam === destroyedGroup
+        ) {
+          remainingInGroup += 1;
+        }
       }
-      if (remainingTurrets === 0) {
+      if (remainingInGroup === 0) {
         const broken = pushEvent(world.events, 'boss_armor_broken', world.tick);
         if (broken !== null) {
           broken.xFx = boss.x;
           broken.yFx = boss.y;
+          broken.value = destroyedGroup;
         }
       }
       continue;
@@ -922,8 +1400,22 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
 
     if (!e.coopOnly) addScaledSalvage(world, e.salvageValue);
     addScore(world, e.score);
-    for (const pl of world.players) creditCapacitor(world, pl, e.capacitorValue, 'kill');
-    if (e.guaranteedDrop === 'power' || e.guaranteedDrop === 'bomb' || e.guaranteedDrop === 'retrofit_crate' || e.guaranteedDrop === 'blueprint_fragment') {
+    // Ram kills (`lastHitSource === 'ram'`) credit 0 Capacitor to ANY pilot (1P or 2P).
+    if (e.lastHitSource !== 'ram') {
+      for (const pl of world.players) creditCapacitor(world, pl, e.capacitorValue, 'kill');
+    }
+    if (e.guaranteedDrop === 'medal_cache') {
+      for (const [dx, dy] of MEDAL_CACHE_ARC_OFFSETS) {
+        const mx = clampInt(e.x + dx, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
+        const my = clampInt(e.y + dy, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
+        spawnPickup(world, 'medal', mx, my, 0);
+      }
+    } else if (
+      e.guaranteedDrop === 'power' ||
+      e.guaranteedDrop === 'bomb' ||
+      e.guaranteedDrop === 'retrofit_crate' ||
+      e.guaranteedDrop === 'blueprint_fragment'
+    ) {
       spawnPickup(world, e.guaranteedDrop, e.x, e.y, 0);
     }
     for (let m = 0; m < e.medalCount; m++) spawnPickup(world, 'medal', e.x, e.y, 0);
@@ -939,8 +1431,8 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
 }
 
 export function stepPlayerDamageAndKills(world: WorldState, registry: ContentRegistry): void {
-  stepOrdnanceIntercepts(world);
+  stepOrdnanceIntercepts(world, registry);
   stepShotsVsEnemies(world, registry);
-  stepHazardsAndBurn(world);
+  stepHazardsAndBurn(world, registry);
   settleKills(world, registry);
 }

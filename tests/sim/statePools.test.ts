@@ -118,7 +118,6 @@ describe('sim pools', () => {
     expect(pools.hazards).toHaveLength(MAX_HAZARDS);
 
     const cases = [
-      { pool: pools.enemyBullets, offset: 0, defaults: ENEMY_BULLET_DEFAULTS, alloc: () => allocEnemyBullet(world) },
       { pool: pools.playerShots, offset: 0, defaults: PLAYER_SHOT_DEFAULTS, alloc: () => allocPlayerShot(world) },
       { pool: pools.enemies, offset: BOSS_RESERVED_SLOTS, defaults: ENEMY_DEFAULTS, alloc: () => allocEnemy(world) },
       { pool: pools.enemies, offset: 0, defaults: ENEMY_DEFAULTS, alloc: () => allocBossEnemy(world) },
@@ -141,6 +140,36 @@ describe('sim pools', () => {
       expect(second).toBe(first);
       expect(c.pool[second]).toEqual({ ...c.defaults, uid: uidBefore + 1 });
     }
+
+    // Enemy bullets use the persisted circular `bulletAllocCursor`: freeing slot 0 advances to slot 1,
+    // and wrapping back around to slot 0 fully resets every poisoned field while tracking `bulletHighWater`.
+    const bulletUid0 = world.nextUid;
+    const b0 = allocEnemyBullet(world);
+    expect(b0).toBe(0);
+    expect(world.bulletAllocCursor).toBe(1);
+    expect(world.bulletHighWater).toBe(1);
+    expect(pools.enemyBullets[0]).toEqual({ ...ENEMY_BULLET_DEFAULTS, uid: bulletUid0 });
+    poison(pools.enemyBullets[0]!);
+    freeSlot(pools.enemyBullets, 0);
+    expect(pools.enemyBullets[0]!.active).toBe(false);
+
+    const b1 = allocEnemyBullet(world);
+    expect(b1).toBe(1);
+    expect(world.bulletAllocCursor).toBe(2);
+    expect(world.bulletHighWater).toBe(1);
+    freeSlot(pools.enemyBullets, 1);
+
+    // Advance cursor to the last slot and wrap back to slot 0 to verify poisoned reuse reset.
+    world.bulletAllocCursor = MAX_ENEMY_BULLETS - 1;
+    const bLast = allocEnemyBullet(world);
+    expect(bLast).toBe(MAX_ENEMY_BULLETS - 1);
+    expect(world.bulletAllocCursor).toBe(0);
+    const wrappedUid = world.nextUid;
+    const bWrap = allocEnemyBullet(world);
+    expect(bWrap).toBe(0);
+    expect(world.bulletAllocCursor).toBe(1);
+    expect(world.bulletHighWater).toBe(2);
+    expect(pools.enemyBullets[0]).toEqual({ ...ENEMY_BULLET_DEFAULTS, uid: wrappedUid });
   });
 
   it('reserves enemy slots 0..31 exclusively for boss parts', () => {
@@ -167,13 +196,18 @@ describe('sim pools', () => {
     b[3]!.x = 1234;
     const uidBefore = world.nextUid;
     expect(allocEnemyBullet(world)).toBe(3);
+    expect(world.bulletAllocCursor).toBe(4);
+    expect(world.bulletHighWater).toBe(MAX_ENEMY_BULLETS);
     expect(b[3]).toEqual({ ...ENEMY_BULLET_DEFAULTS, uid: uidBefore });
     expect(b[0]!.active && b[1]!.active && b[2]!.active).toBe(true);
     // Oldest is decided by uid, so the next recycle moves on to slot 4 (slot 3 is now youngest).
     expect(allocEnemyBullet(world)).toBe(4);
+    expect(world.bulletAllocCursor).toBe(5);
     for (const s of b) s.isBoss = true;
     const before = computeStateHash(world);
+    const cursorBefore = world.bulletAllocCursor;
     expect(allocEnemyBullet(world)).toBe(-1);
+    expect(world.bulletAllocCursor).toBe(cursorBefore);
     expect(computeStateHash(world)).toBe(before);
     expect(b.filter((s) => s.active)).toHaveLength(MAX_ENEMY_BULLETS);
   });
@@ -309,6 +343,8 @@ describe('WorldState schema', () => {
       (w) => void (w.runSeed += 1),
       (w) => void (w.mode = 'solo'),
       (w) => void (w.nextUid += 1),
+      (w) => void (w.bulletAllocCursor = (w.bulletAllocCursor + 1) % MAX_ENEMY_BULLETS),
+      (w) => void (w.bulletHighWater += 1),
       (w) => void (w.phase = 'SectorClear'),
       (w) => void (w.simRng.state ^= 1),
       (w) => void (w.lootRng.state ^= 1),
