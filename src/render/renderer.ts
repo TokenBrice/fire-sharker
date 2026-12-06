@@ -24,16 +24,18 @@ import {
   type RenderDiagnostics,
 } from '@content/display';
 import { ENEMIES } from '@content/enemies';
-import type { EnemyId } from '@content/types';
+import type { EnemyId, SectorId } from '@content/types';
 import { FX_SCALE } from '@sim/constants';
 import type { EnemyBulletSlot, EnemySlot, PickupKind } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
+import { biomeForSector } from './biomes';
 import {
   DEFAULT_RENDER_ACCESSIBILITY,
   createAccessibilityFilterController,
   type AccessibilityFilterController,
   type RenderAccessibilitySettings,
 } from './filters';
+import { shutterBunkerPose } from './livingWorld';
 import { rasterizeText } from './pixelFont';
 import {
   ENEMY_BULLET,
@@ -43,8 +45,11 @@ import {
   PLAYFIELD_W,
   RENDER_LAYERS,
   TILE_SIZE,
+  V03_LIVING,
   type RenderLayerId,
 } from './palette';
+import { Sector1TerrainField, worldYToScreenY } from './terrain/sectorTerrainField';
+import { TerrainRibbon } from './terrain/terrainRibbon';
 import { createPixiAtlas, type SpriteAtlas } from './sprites/atlas';
 import {
   BOSS_S1_CORE_CENTER,
@@ -517,18 +522,27 @@ export class PixiRenderer {
   private readonly l0CanopyAndBridges: Container;
   private readonly fallbackTerrainContainer: Container;
   private readonly terrainPool: SpritePool;
+  private readonly terrainField: Sector1TerrainField;
+  private terrainRibbon: TerrainRibbon | null = null;
+  private activeSectorId: SectorId = 'sec_1_emerald_foothills';
   private terrainHook: TerrainRenderHook | null = null;
 
   // L1 — Ground FX
   private readonly contactShadowPool: SpritePool;
+  private readonly treadRutGraphics = new Graphics({ label: 'L1a_TreadRuts' });
   private readonly groundFxPool: SpritePool;
+  private readonly huskGraphics = new Graphics({ label: 'L1b_Husks' });
+  private readonly smokeGraphics = new Graphics({ label: 'L1c_Smoke' });
   // L2 — Ground Units, Boss Colossus, Air Shadows (over Boss!), Mid-Air Clouds
+  private readonly trainGraphics = new Graphics({ label: 'L2a_Train' });
   private readonly groundUnitPool: SpritePool;
   private readonly bossPool: SpritePool;
+  private readonly bossDamageGraphics = new Graphics({ label: 'L2a_BossDamage' });
   private readonly groundFlashPool: SpritePool;
   private readonly airShadowPool: SpritePool;
   private readonly cloudPool: SpritePool;
   // L3 — Airborne Units & Players
+  private readonly contrailGraphics = new Graphics({ label: 'L3a_ContrailsGfx' });
   private readonly airUnitPool: SpritePool;
   private readonly airFlashPool: SpritePool;
   private readonly playerPool: SpritePool;
@@ -541,6 +555,7 @@ export class PixiRenderer {
   private readonly playerFireSprite = new Sprite(Texture.EMPTY);
   // L5
   private readonly flakGraphics = new Graphics({ label: 'L5_flak' });
+  private readonly waterDebrisGraphics = new Graphics({ label: 'L5a_WaterAndDebrisGfx' });
   private readonly fxPool: SpritePool;
   private readonly fxGraphics = new Graphics({ label: 'L5_rings' });
   private readonly bombFlash = new Sprite(Texture.WHITE);
@@ -581,10 +596,15 @@ export class PixiRenderer {
     this.baked = options.baked ?? bakeProceduralSprites();
     this.settings = { ...(options.accessibility ?? DEFAULT_RENDER_ACCESSIBILITY) };
     this.latencyMarkerEnabled = options.latencyMarker ?? readLatencyMarkerFlag();
-    this.vfx = new VfxSystem(options.runSeed ?? 0, {
-      screenShake: this.settings.screenShake,
-      reducedFlash: this.settings.reducedFlash,
-    });
+    this.terrainField = new Sector1TerrainField('sec_1_emerald_foothills');
+    this.vfx = new VfxSystem(
+      options.runSeed ?? 0,
+      {
+        screenShake: this.settings.screenShake,
+        reducedFlash: this.settings.reducedFlash,
+      },
+      this.terrainField,
+    );
     this.a11y = createAccessibilityFilterController({ ...this.settings, colorBlindMode: 'off' });
 
     const layers = {} as LayerMap;
@@ -613,16 +633,19 @@ export class PixiRenderer {
 
     // L1_GroundFX: L1a_ContactShadows, L1b_GroundDecals, L1c_GroundSmoke
     const l1ContactShadows = addSub(layers.L1_GroundFX, 'L1a_ContactShadows');
+    l1ContactShadows.addChild(this.treadRutGraphics);
     const l1Decals = addSub(layers.L1_GroundFX, 'L1b_GroundDecals');
-    addSub(layers.L1_GroundFX, 'L1c_GroundSmoke');
+    const l1Smoke = addSub(layers.L1_GroundFX, 'L1c_GroundSmoke');
+    l1Smoke.addChild(this.smokeGraphics);
     this.contactShadowPool = new SpritePool(l1ContactShadows);
     this.groundFxPool = new SpritePool(l1Decals);
+    l1Decals.addChild(this.huskGraphics);
 
     // L2_GroundUnits: L2a_GroundAndBoss (ground + Boss Colossus), L2a_GroundFlash, L2b_AirShadows, L2c_MidAirClouds
     const l2GroundAndBoss = addSub(layers.L2_GroundUnits, 'L2a_GroundAndBoss');
     const l2Ground = new Container({ label: 'ground' });
     const l2Boss = new Container({ label: 'boss' });
-    l2GroundAndBoss.addChild(l2Ground, l2Boss);
+    l2GroundAndBoss.addChild(this.trainGraphics, l2Ground, l2Boss, this.bossDamageGraphics);
     this.groundUnitPool = new SpritePool(l2Ground);
     this.bossPool = new SpritePool(l2Boss);
     const l2GroundFlash = addSub(layers.L2_GroundUnits, 'L2a_GroundFlash');
@@ -633,7 +656,8 @@ export class PixiRenderer {
     this.cloudPool = new SpritePool(l2MidAirClouds);
 
     // L3_AirUnits: L3a_Contrails, L3b_AirUnits, L3c_AirFlash, L3d_Players
-    addSub(layers.L3_AirUnits, 'L3a_Contrails');
+    const l3Contrails = addSub(layers.L3_AirUnits, 'L3a_Contrails');
+    l3Contrails.addChild(this.contrailGraphics);
     const l3AirUnits = addSub(layers.L3_AirUnits, 'L3b_AirUnits');
     const l3AirFlash = addSub(layers.L3_AirUnits, 'L3c_AirFlash');
     const l3Players = addSub(layers.L3_AirUnits, 'L3d_Players');
@@ -650,7 +674,8 @@ export class PixiRenderer {
 
     // L5_ExplosionsPickups: L5_flak (MUST stay child [0]), L5a_WaterAndDebris, fx, L5_rings, bombFlash
     layers.L5_ExplosionsPickups.addChild(this.flakGraphics);
-    addSub(layers.L5_ExplosionsPickups, 'L5a_WaterAndDebris');
+    const l5WaterAndDebris = addSub(layers.L5_ExplosionsPickups, 'L5a_WaterAndDebris');
+    l5WaterAndDebris.addChild(this.waterDebrisGraphics);
     const l5Fx = addSub(layers.L5_ExplosionsPickups, 'fx');
     this.fxPool = new SpritePool(l5Fx);
     layers.L5_ExplosionsPickups.addChild(this.fxGraphics);
@@ -764,6 +789,39 @@ export class PixiRenderer {
     this.isSoftwareWebGL = detectSoftwareWebGL(app);
     this.atlas = createPixiAtlas(this.baked);
     this.prebakeUnitSilhouettes();
+
+    // Wire continuous organic 540×720 Sector 1 TerrainRibbon into L0a..L0d unless caller installed a custom hook.
+    if (!this.terrainHook) {
+      const ribbon = new TerrainRibbon(
+        this.layers.L0_Terrain,
+        this.terrainField,
+        biomeForSector(this.activeSectorId),
+        this.getTerrainContainers(),
+      );
+      this.terrainRibbon = ribbon;
+      this.setTerrainHook({
+        update: (world, scrollPx) => {
+          if (world.timeline.sectorId !== this.activeSectorId) {
+            this.activeSectorId = world.timeline.sectorId;
+            ribbon.setTheme(biomeForSector(this.activeSectorId));
+          }
+          this.terrainField.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, scrollPx);
+          ribbon.update({
+            scrollPx,
+            charredCanopyIds: this.vfx.living.charredCanopyIds,
+            destroyedBridgeIds: this.vfx.living.destroyedBridgeIds,
+          });
+        },
+        reset: () => {
+          this.terrainField.reset(this.activeSectorId);
+          ribbon.invalidate();
+        },
+        destroy: () => {
+          ribbon.destroy();
+          this.terrainRibbon = null;
+        },
+      });
+    }
 
     const rtOptions = { width: RENDER_W, height: RENDER_H, resolution: 1, scaleMode: 'nearest', antialias: false } as const;
     this.playerFireRT = RenderTexture.create({ ...rtOptions, label: 'playerFireRT' });
@@ -943,6 +1001,11 @@ export class PixiRenderer {
       this.currActualScrollPx = actualScrollPx;
     }
     this.lastScrollTick = world.tick;
+    if (world.timeline.sectorId !== this.activeSectorId) {
+      this.activeSectorId = world.timeline.sectorId;
+      this.terrainRibbon?.setTheme(biomeForSector(this.activeSectorId));
+    }
+    this.terrainField.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, actualScrollPx);
     this.vfx.ingestEvents(world.events, world);
     this.vfx.observeWorld(world);
     this.vfx.step();
@@ -950,6 +1013,7 @@ export class PixiRenderer {
 
   resetVfx(runSeed: number): void {
     this.vfx.reset(runSeed);
+    this.terrainField.reset(this.activeSectorId);
     this.prevActualScrollPx = 0;
     this.currActualScrollPx = 0;
     this.lastScrollTick = -1;
@@ -984,22 +1048,26 @@ export class PixiRenderer {
 
     this.drawTerrain(world, alpha, atlas);
     this.drawGroundFx(world, atlas);
+    this.drawLivingGroundAftermath(world);
 
     // Cross-pass altitude pools: ground contact shadows (L1a), ground+boss flashes (L2a), air shadows (L2b).
     this.contactShadowPool.begin();
     this.groundFlashPool.begin();
     this.airShadowPool.begin();
 
+    this.drawFreightTrain();
     this.drawEnemies(world, alpha, atlas);
     this.drawBoss(world, alpha, atlas);
 
     this.contactShadowPool.end();
     this.groundFlashPool.end();
 
+    this.drawContrails();
     this.drawPlayers(world, alpha, atlas);
     this.airShadowPool.end();
 
     this.drawPlayerFire(world, alpha, atlas, app);
+    this.drawLivingWaterAndDebris();
     this.drawFxAndPickups(world, alpha, atlas);
     this.drawEnemyBullets(world, alpha, atlas);
     this.drawHitboxes(world, alpha, atlas);
@@ -1175,9 +1243,13 @@ export class PixiRenderer {
     const enemyId = en.enemyId;
     if (enemyId === null) return;
     let id = ENEMY_SPRITES[enemyId];
-    if (enemyId === 'enemy_shutter_bunker' && en.stateParam !== 0) id = 'enemy_bunker_open';
-    const x = interpEnemyX(en, alpha);
-    const y = interpEnemyY(en, scrollSpeedFx, alpha);
+    if (enemyId === 'enemy_shutter_bunker') {
+      const pose = shutterBunkerPose(en.attackTimers[0]);
+      id = pose === 'closed' ? 'enemy_bunker_closed' : 'enemy_bunker_open';
+    }
+    const recoil = this.vfx.living.getRecoilOffset(en.uid);
+    const x = interpEnemyX(en, alpha) + (ground ? recoil.x : 0);
+    const y = interpEnemyY(en, scrollSpeedFx, alpha) + (ground ? recoil.y : 0);
     const rotation = ROTATING_ENEMIES.has(enemyId) && (en.vx !== 0 || en.vy !== 0) ? quantize16(faceVelocity(en.vx, en.vy)) : 0;
     if (enemyId === 'enemy_infantry_squad') {
       for (const [ox, oy] of INFANTRY_OFFSETS) {
@@ -1202,8 +1274,13 @@ export class PixiRenderer {
   private drawBoss(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     const pool = this.bossPool;
     const flashPool = this.groundFlashPool;
+    const dmg = this.bossDamageGraphics;
     pool.begin();
+    dmg.clear();
     const boss = world.boss;
+    const livingBoss = this.vfx.living.boss;
+    const wreck = this.vfx.living.bossWreck;
+
     if (boss.active && boss.bossId === 'boss_s1_colossus') {
       const bx = interpBossCoord(boss.x, boss.vx, alpha);
       const by = interpBossCoord(boss.y, boss.vy, alpha);
@@ -1230,7 +1307,8 @@ export class PixiRenderer {
         if (part) {
           turretsAlive++;
           const id = TURRET_SPRITES[key];
-          const s = this.place(pool, atlas, id, tx, ty);
+          const rec = this.vfx.living.getRecoilOffset(part.uid);
+          const s = this.place(pool, atlas, id, tx + rec.x, ty + rec.y);
           if (hasTarget) s.rotation = turretBarrelRotation(this.aimX - tx, this.aimY - ty);
           this.overlayFlash(flashPool, id, s, part.uid);
         } else {
@@ -1245,11 +1323,244 @@ export class PixiRenderer {
         glow.blendMode = 'add';
         glow.alpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24));
       }
+      // Progressive hull crack/scorch scar overlays driven by LivingWorldSystem scarTier (1..3)
+      if (livingBoss.scarTier >= 1) {
+        const bxp = Math.round(bx * RENDER_SCALE);
+        const byp = Math.round(by * RENDER_SCALE);
+        dmg.moveTo(bxp - 44, byp - 18).lineTo(bxp - 26, byp - 6).lineTo(bxp - 34, byp + 10)
+          .stroke({ width: 2, color: V03_LIVING.huskDark, alpha: 0.75 });
+        if (livingBoss.scarTier >= 2) {
+          dmg.moveTo(bxp + 40, byp - 20).lineTo(bxp + 20, byp + 2).lineTo(bxp + 34, byp + 22)
+            .stroke({ width: 2, color: V03_LIVING.huskDark, alpha: 0.85 });
+          dmg.circle(bxp - 24, byp + 16, 8).fill({ color: V03_LIVING.huskDark, alpha: 0.45 });
+        }
+        if (livingBoss.scarTier >= 3) {
+          dmg.moveTo(bxp - 14, byp - 44).lineTo(bxp + 6, byp - 28).lineTo(bxp - 4, byp - 12)
+            .stroke({ width: 3, color: V03_LIVING.huskEmber, alpha: 0.7 });
+          dmg.circle(bxp + 26, byp - 14, 10).fill({ color: V03_LIVING.huskDark, alpha: 0.55 });
+        }
+      }
       if (boss.coreUid > 0) this.overlayFlash(flashPool, coreId, core, boss.coreUid);
       parts.clear();
+    } else if (wreck.active) {
+      // 0–119 tick Boss Chain-Detonation & Split Blackened Hulk aftermath actor
+      const wx = wreck.x;
+      const wy = wreck.y;
+      if (!wreck.showSplitHulk) {
+        const hull = this.place(pool, atlas, 'boss_s1_hull', wx, wy);
+        hull.tint = wreck.phase === 'implosion' ? 0xfff0cc : 0xb8b2a8;
+        this.placeShadow(this.contactShadowPool, 'boss_s1_hull', hull, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.8);
+        const [cx, cy] = BOSS_S1_CORE_CENTER;
+        for (const key of TURRET_KEYS) {
+          const [sx, sy] = BOSS_S1_TURRET_SOCKETS[key];
+          this.place(pool, atlas, 'boss_s1_turret_wreck', wx - cx + sx, wy - cy + sy);
+        }
+        const core = this.place(pool, atlas, 'boss_s1_core_exposed', wx, wy);
+        core.alpha = 0.9;
+      } else {
+        // Split blackened iron hulk halves drifting downward across ticks 82..119
+        const rx = Math.round(wx * RENDER_SCALE);
+        const ry = Math.round(wy * RENDER_SCALE);
+        const gap = Math.round(wreck.splitGapPx * RENDER_SCALE);
+        dmg.rect(rx - 108 - gap, ry - 66, 102, 132).fill({ color: V03_LIVING.huskDark, alpha: 0.92 })
+          .stroke({ width: 2, color: V03_LIVING.huskRim, alpha: 0.75 });
+        dmg.rect(rx + 6 + gap, ry - 66, 102, 132).fill({ color: V03_LIVING.huskDark, alpha: 0.92 })
+          .stroke({ width: 2, color: V03_LIVING.huskRim, alpha: 0.75 });
+        dmg.rect(rx - 96 - gap, ry - 52, 78, 22).fill({ color: V03_LIVING.huskMid, alpha: 0.85 });
+        dmg.rect(rx + 18 + gap, ry - 52, 78, 22).fill({ color: V03_LIVING.huskMid, alpha: 0.85 });
+        dmg.circle(rx - 12 - gap, ry, 10).fill({ color: V03_LIVING.huskEmber, alpha: 0.65 });
+        dmg.circle(rx + 12 + gap, ry, 10).fill({ color: V03_LIVING.huskEmber, alpha: 0.65 });
+      }
     }
     pool.end();
     this.drawThermalFlak(world, alpha);
+  }
+
+  /** L1a tread ruts, L1b semantic charred ground husks, and L1c rising dark ground smoke. */
+  private drawLivingGroundAftermath(world: Readonly<WorldState>): void {
+    const scrollPx = this.scrollPxScratch;
+    // 1. L1a — Two dedicated scrolling crushed mud tread-rut strips behind Boss Colossus
+    const ruts = this.treadRutGraphics;
+    ruts.clear();
+    const boss = world.boss;
+    if (boss.active && boss.bossId === 'boss_s1_colossus') {
+      const bx = fx(boss.x);
+      const by = fx(boss.y);
+      const scrollMod = ((Math.round(scrollPx * RENDER_SCALE) % 16) + 16) % 16;
+      const leftX = Math.round((bx - 46) * RENDER_SCALE);
+      const rightX = Math.round((bx + 46) * RENDER_SCALE);
+      const topY = Math.round((by - 28) * RENDER_SCALE);
+      const startY = Math.max(0, topY - 220);
+      if (topY > startY) {
+        ruts.rect(leftX - 11, startY, 22, topY - startY).fill({ color: V03_LIVING.rutDark, alpha: 0.52 });
+        ruts.rect(rightX - 11, startY, 22, topY - startY).fill({ color: V03_LIVING.rutDark, alpha: 0.52 });
+        for (let y = startY + scrollMod; y < topY; y += 16) {
+          ruts.rect(leftX - 9, y, 18, 4).fill({ color: V03_LIVING.rutEdge, alpha: 0.55 });
+          ruts.rect(rightX - 9, y, 18, 4).fill({ color: V03_LIVING.rutEdge, alpha: 0.55 });
+        }
+      }
+    }
+
+    // 2. L1b — Dedicated 48-slot charred ground husks (anchored to scrollPx)
+    const hg = this.huskGraphics;
+    hg.clear();
+    for (const h of this.vfx.living.husks) {
+      if (!h.active) continue;
+      const sy = VfxSystem.groundAnchoredY(h.y, h.scrollAtSpawnPx, scrollPx);
+      if (sy < -40 || sy > PLAYFIELD_H + 40) continue;
+      const rx = Math.round(h.x * RENDER_SCALE);
+      const ry = Math.round(sy * RENDER_SCALE);
+      const hw = h.kind === 'husk_tank_heavy' ? 22 : h.kind === 'husk_convoy' ? 18 : 16;
+      const hh = h.kind === 'husk_convoy' ? 30 : h.kind === 'husk_tank_heavy' ? 26 : 18;
+      hg.roundRect(rx - hw, ry - hh, hw * 2, hh * 2, 4).fill({ color: V03_LIVING.huskDark, alpha: 0.9 });
+      hg.roundRect(rx - hw + 3, ry - hh + 3, hw * 2 - 6, hh * 2 - 6, 2)
+        .stroke({ width: 2, color: V03_LIVING.huskRim, alpha: 0.7 });
+      hg.circle(rx, ry, Math.max(4, Math.floor(hw * 0.35))).fill({ color: V03_LIVING.huskEmber, alpha: 0.48 });
+    }
+
+    // 3. L1c — Rising dark smoke plumes (strictly <= 0.40 alpha)
+    const sg = this.smokeGraphics;
+    sg.clear();
+    for (const sm of this.vfx.smokePuffs) {
+      if (!sm.active) continue;
+      const sy = sm.groundAnchored ? VfxSystem.groundAnchoredY(sm.y, sm.scrollAtSpawnPx, scrollPx) : sm.y;
+      if (sy < -40 || sy > PLAYFIELD_H + 40) continue;
+      const life = 1 - sm.ageTicks / Math.max(1, sm.maxTicks);
+      sg.circle(Math.round(sm.x * RENDER_SCALE), Math.round(sy * RENDER_SCALE), Math.max(2, sm.radius * RENDER_SCALE))
+        .fill({ color: sm.color, alpha: Math.min(0.4, sm.alpha * life) });
+    }
+  }
+
+  /** L2a decorative Armored Freight Train rolling through Sector 1 Seg 5–6 rail corridor. */
+  private drawFreightTrain(): void {
+    const g = this.trainGraphics;
+    g.clear();
+    const tr = this.vfx.living.train;
+    if (!tr.active) return;
+    const scrollPx = this.scrollPxScratch;
+    const cx = Math.round(tr.x * RENDER_SCALE);
+    const carStep = 34 * RENDER_SCALE;
+    for (let i = 0; i < tr.cars; i++) {
+      const sy = worldYToScreenY(tr.worldY + i * 34, scrollPx);
+      if (sy < -48 || sy > PLAYFIELD_H + 48) continue;
+      const cy = Math.round(sy * RENDER_SCALE);
+      const isLoco = i === 0;
+      const hw = isLoco ? 13 : 12;
+      const hh = isLoco ? 28 : 25;
+      // Contact shadow + dark chassis + riveted steel roof
+      g.rect(cx - hw + 4, cy - hh + 5, hw * 2, hh * 2).fill({ color: 0x000000, alpha: 0.35 });
+      g.rect(cx - hw, cy - hh, hw * 2, hh * 2)
+        .fill({ color: isLoco ? V03_LIVING.bridgeDark : V03_LIVING.bridgeMid, alpha: 1 })
+        .stroke({ width: 2, color: V03_LIVING.bridgeHi, alpha: 0.85 });
+      g.rect(cx - hw + 4, cy - hh + 6, hw * 2 - 8, hh * 2 - 12).fill({ color: V03_LIVING.bridgeLight, alpha: 0.9 });
+      if (isLoco) {
+        g.circle(cx, cy + hh - 10, 5).fill({ color: V03_LIVING.huskDark, alpha: 1 });
+      } else {
+        g.rect(cx - 2, cy - hh - Math.round((carStep - hh * 2) / 2), 4, 10).fill({ color: V03_LIVING.huskRim, alpha: 0.9 });
+      }
+    }
+  }
+
+  /** L3a subtle muted cool-silver wingtip contrails (zero GC). */
+  private drawContrails(): void {
+    const g = this.contrailGraphics;
+    g.clear();
+    for (let pilot = 0; pilot < 2; pilot++) {
+      const pair = this.vfx.living.wingtipContrails(pilot as 0 | 1);
+      for (let side = 0; side < 2; side++) {
+        const ribbon = pair[side]!;
+        if (ribbon.activeCount === 0) continue;
+        for (const node of ribbon.nodes) {
+          if (!node.active || node.alpha <= 0.01) continue;
+          const r = Math.max(1.5, (1 - node.ageTicks / Math.max(1, node.maxTicks)) * 2.5);
+          g.circle(Math.round(node.x * RENDER_SCALE), Math.round(node.y * RENDER_SCALE), r)
+            .fill({ color: V03_LIVING.contrail, alpha: Math.min(0.28, node.alpha) });
+        }
+      }
+    }
+  }
+
+  /** L5a muted cyan-grey water geysers & ripples, tumbling hull debris, dark-brass casings, steam/arcs, enemy muzzles. */
+  private drawLivingWaterAndDebris(): void {
+    const g = this.waterDebrisGraphics;
+    g.clear();
+    const scrollPx = this.scrollPxScratch;
+
+    // 1. Water geysers & concentric ripples (muted cyan-grey — never pure white!)
+    for (const wf of this.vfx.waterFx) {
+      if (!wf.active) continue;
+      const sy = wf.groundAnchored ? VfxSystem.groundAnchoredY(wf.y, wf.scrollAtSpawnPx, scrollPx) : wf.y;
+      if (sy < -48 || sy > PLAYFIELD_H + 48) continue;
+      const rx = Math.round(wf.x * RENDER_SCALE);
+      const ry = Math.round(sy * RENDER_SCALE);
+      const t = wf.ageTicks / Math.max(1, wf.maxTicks);
+      const fade = 1 - t;
+      if (wf.kind === 'ripple') {
+        g.circle(rx, ry, Math.max(3, wf.radius * RENDER_SCALE))
+          .stroke({ width: 2, color: wf.foamColor, alpha: 0.65 * fade });
+      } else {
+        const h = Math.max(6, wf.height * RENDER_SCALE);
+        const w = Math.max(4, wf.radius * RENDER_SCALE);
+        g.ellipse(rx, ry - h * 0.45, w, h * 0.55).fill({ color: wf.color, alpha: 0.85 * fade });
+        g.ellipse(rx, ry - h * 0.55, w * 0.55, h * 0.42).fill({ color: wf.foamColor, alpha: 0.85 * fade });
+      }
+    }
+
+    // 2. Tumbling steel debris & bridge girders (low-luminance charcoal/steel under L6!)
+    for (const db of this.vfx.debris) {
+      if (!db.active) continue;
+      const sy = db.groundAnchored ? VfxSystem.groundAnchoredY(db.y, db.scrollAtSpawnPx, scrollPx) : db.y;
+      if (sy < -32 || sy > PLAYFIELD_H + 32) continue;
+      const fade = Math.min(1, (1 - db.ageTicks / Math.max(1, db.maxTicks)) * 2);
+      const rx = Math.round(db.x * RENDER_SCALE);
+      const ry = Math.round(sy * RENDER_SCALE);
+      const len = (db.kind === 'girder' ? 14 : db.kind === 'armor_plate' ? 10 : 7) * db.scale;
+      const thick = (db.kind === 'girder' ? 4 : 6) * db.scale;
+      const c = Math.cos(db.rotation);
+      const s = Math.sin(db.rotation);
+      g.moveTo(rx - c * len * 0.5, ry - s * len * 0.5)
+        .lineTo(rx + c * len * 0.5, ry + s * len * 0.5)
+        .stroke({ width: thick, color: db.color, alpha: 0.9 * fade });
+    }
+
+    // 3. Dark tarnished brass casings
+    for (const cs of this.vfx.casings) {
+      if (!cs.active) continue;
+      const fade = 1 - cs.ageTicks / Math.max(1, cs.maxTicks);
+      g.rect(Math.round(cs.x * RENDER_SCALE) - 2, Math.round(cs.y * RENDER_SCALE) - 1, 4, 3)
+        .fill({ color: cs.color, alpha: 0.9 * fade });
+    }
+
+    // 4. Pressurized steam jets & blue electrical arcs
+    for (const sa of this.vfx.steamArcs) {
+      if (!sa.active) continue;
+      const fade = 1 - sa.ageTicks / Math.max(1, sa.maxTicks);
+      const rx = Math.round(sa.x * RENDER_SCALE);
+      const ry = Math.round(sa.y * RENDER_SCALE);
+      if (sa.kind === 'electric_arc') {
+        const ex = Math.round(sa.endX * RENDER_SCALE);
+        const ey = Math.round(sa.endY * RENDER_SCALE);
+        const mx = Math.round((rx + ex) * 0.5 + (((sa.ageTicks & 1) === 0 ? 1 : -1) * 4));
+        const my = Math.round((ry + ey) * 0.5 + (((sa.ageTicks & 2) === 0 ? 1 : -1) * 4));
+        g.moveTo(rx, ry).lineTo(mx, my).lineTo(ex, ey)
+          .stroke({ width: Math.max(2, sa.width * RENDER_SCALE), color: sa.color, alpha: 0.85 * fade });
+        g.moveTo(rx, ry).lineTo(mx, my).lineTo(ex, ey)
+          .stroke({ width: 1.5, color: sa.coreColor, alpha: 0.95 * fade });
+      } else {
+        g.circle(rx, ry, Math.max(3, sa.width * RENDER_SCALE * (0.6 + 0.6 * (1 - fade))))
+          .fill({ color: sa.color, alpha: 0.55 * fade });
+      }
+    }
+
+    // 5. Brief <= 4-tick amber barrel muzzle flashes
+    for (const mf of this.vfx.enemyMuzzles) {
+      if (!mf.active) continue;
+      const fade = 1 - mf.ageTicks / Math.max(1, mf.maxTicks);
+      const rx = Math.round(mf.x * RENDER_SCALE);
+      const ry = Math.round(mf.y * RENDER_SCALE);
+      g.circle(rx, ry, 5 * fade + 2).fill({ color: RUNTIME_COLORS.enemyMuzzleFlash.color, alpha: 0.9 * fade });
+      g.circle(rx, ry, 2.5 * fade + 1).fill({ color: RUNTIME_COLORS.enemyMuzzleCore.color, alpha: 0.95 * fade });
+    }
   }
 
   /**
@@ -1495,11 +1806,13 @@ export class PixiRenderer {
 
     for (const r of this.vfx.rings) {
       if (!r.active) continue;
-      if (r.kind === 'bomb') {
+      if (r.kind === 'bomb' || r.kind === 'boss_shockwave') {
+        if (r.delayTicks > 0) continue;
         const { radius, alpha: ra } = VfxSystem.ringState(r);
         const rx = Math.round(r.x * RENDER_SCALE);
         const ry = Math.round(r.y * RENDER_SCALE);
-        g.circle(rx, ry, radius * RENDER_SCALE).stroke({ width: 3 * RENDER_SCALE, color: RUNTIME_COLORS.bombRingWarm.color, alpha: ra * 0.6 });
+        const outerCol = r.kind === 'boss_shockwave' ? r.color : RUNTIME_COLORS.bombRingWarm.color;
+        g.circle(rx, ry, radius * RENDER_SCALE).stroke({ width: 3 * RENDER_SCALE, color: outerCol, alpha: ra * 0.65 });
         g.circle(rx, ry, Math.max(1, radius - 3) * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.bombRing.color, alpha: ra });
       } else if (r.kind !== 'shatter') {
         this.drawPowerRing(r);

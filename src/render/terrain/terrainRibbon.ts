@@ -965,6 +965,7 @@ export class TerrainRibbon {
   readonly terraceContainer: Container;
   readonly canopyAndBridgesContainer: Container;
 
+  private readonly ownsContainers: boolean;
   private readonly field: Sector1TerrainField;
   private theme: BiomeThemeDef;
 
@@ -1007,22 +1008,40 @@ export class TerrainRibbon {
 
   private destroyed = false;
 
-  constructor(parentL0: Container, field: Sector1TerrainField, theme: BiomeThemeDef) {
+  constructor(
+    parentL0: Container,
+    field: Sector1TerrainField,
+    theme: BiomeThemeDef,
+    existingContainers?: {
+      readonly deepGorge: Container;
+      readonly water: Container;
+      readonly terrace: Container;
+      readonly canopyAndBridges: Container;
+    },
+  ) {
     this.field = field;
     this.theme = theme;
+    this.ownsContainers = existingContainers === undefined;
 
-    // Mount exact 4 canonical L0 child containers in strict bottom→top order
-    this.deepGorgeContainer = new Container({ label: 'L0a_DeepGorge' });
-    this.waterContainer = new Container({ label: 'L0b_Water' });
-    this.terraceContainer = new Container({ label: 'L0c_Terrace' });
-    this.canopyAndBridgesContainer = new Container({ label: 'L0d_CanopyAndBridges' });
+    if (existingContainers) {
+      this.deepGorgeContainer = existingContainers.deepGorge;
+      this.waterContainer = existingContainers.water;
+      this.terraceContainer = existingContainers.terrace;
+      this.canopyAndBridgesContainer = existingContainers.canopyAndBridges;
+    } else {
+      // Mount exact 4 canonical L0 child containers in strict bottom→top order
+      this.deepGorgeContainer = new Container({ label: 'L0a_DeepGorge' });
+      this.waterContainer = new Container({ label: 'L0b_Water' });
+      this.terraceContainer = new Container({ label: 'L0c_Terrace' });
+      this.canopyAndBridgesContainer = new Container({ label: 'L0d_CanopyAndBridges' });
 
-    parentL0.addChild(
-      this.deepGorgeContainer,
-      this.waterContainer,
-      this.terraceContainer,
-      this.canopyAndBridgesContainer,
-    );
+      parentL0.addChild(
+        this.deepGorgeContainer,
+        this.waterContainer,
+        this.terraceContainer,
+        this.canopyAndBridgesContainer,
+      );
+    }
 
     // Allocate toroidal RGBA buffers ONCE
     this.gorgeRgba = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
@@ -1283,10 +1302,23 @@ export class TerrainRibbon {
     this.terraceTexture.destroy(true);
     this.destroyStampTextures();
 
-    this.deepGorgeContainer.destroy({ children: true });
-    this.waterContainer.destroy({ children: true });
-    this.terraceContainer.destroy({ children: true });
-    this.canopyAndBridgesContainer.destroy({ children: true });
+    if (this.ownsContainers) {
+      this.deepGorgeContainer.destroy({ children: true });
+      this.waterContainer.destroy({ children: true });
+      this.terraceContainer.destroy({ children: true });
+      this.canopyAndBridgesContainer.destroy({ children: true });
+    } else {
+      this.gorgeSpriteA.destroy();
+      this.gorgeSpriteB.destroy();
+      this.waterSpriteA.destroy();
+      this.waterSpriteB.destroy();
+      this.terraceSpriteA.destroy();
+      this.terraceSpriteB.destroy();
+      for (const sp of this.bridgeSprites) sp.destroy();
+      for (const sp of this.canopySprites) sp.destroy();
+      this.bridgeSprites.length = 0;
+      this.canopySprites.length = 0;
+    }
   }
 
   private bakeCanopyTex(theme: BiomeThemeDef, variant: 0 | 1, charred: boolean): Texture {
