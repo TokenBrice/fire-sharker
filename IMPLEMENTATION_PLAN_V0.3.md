@@ -45,7 +45,7 @@ Every wave and 3-model review checkpoint MUST prove all 7 invariants:
    - `GraphicsQuality = 'auto' | 'high' | 'balanced' | 'retro'` (default `'auto'`, persisted cleanly without mutating user choice).
    - Detect WebGL2 capability (`gl instanceof WebGL2RenderingContext`) + software WebGL (`gl.RENDERER` + optional `WEBGL_debug_renderer_info` matching `/SwiftShader|llvmpipe|Software|Basic Render Driver/i`). Under `'auto'`, hardware GPU resolves to `'high'` and software WebGL resolves to `'balanced'` (overridable via `?graphics=high|balanced|retro` or explicit user setting).
    - **Silent Pre-Attach Shader Probe (`probeGlProgram`):** Compile and link preprocessed GLSL source directly against `gl` right after `app.init()`, checking `COMPILE_STATUS`/`LINK_STATUS` silently without logging and deleting probe objects; downgrade to `'retro'` (`shaderFallback = true`) before attaching Pixi filters on any error → guaranteed **zero `console.error`**. Set `preferredFragmentPrecision: 'highp'` on all custom GLSL filters.
-   - Preserve `v01a.spec.ts:76` `latency.p95Frames <= 2.0` on Chromium SwiftShader (under `'balanced'`, run `WaterFilter` + `AtmosphereLightFilter` on `L0_Terrain` only with `<= 8` lights, skipping `L2a`/`L3` passes & rim light; full 3-layer lighting + rim light runs on `'high'`).
+   - Preserve `v01a.spec.ts:76` `latency.p95Frames <= 2.0` on Chromium SwiftShader (under `'balanced'`, hardware WebGL runs `WaterFilter` + `AtmosphereLightFilter` on `L0_Terrain` with shader clouds & `<= 8` lights plus the `sceneRT` sharp-bilinear present pass while skipping `L2a`/`L3` lighting & rim passes; software WebGL `'balanced'` keeps `L0` dynamic lighting while bypassing the nested `WaterFilter` FBO, shader clouds, and `sceneRT` present pass only on software WebGL so SwiftShader passes `p95Frames <= 2.0`; full 3-layer lighting + rim light runs on `'high'`).
 
 ---
 
@@ -63,11 +63,11 @@ playfield (this.root) — 9 canonical direct children (UNCHANGED)
 │   ├── L1a_ContactShadows       (1.00× tight +3,+4px ground-unit contact AO + 2 scrolling tiled Colossus tread-rut strips)
 │   ├── L1b_GroundDecals         (1.00× craters, napalm scorch <= 0.40α, collapsed bridge spans, dedicated 48-slot charred husk pool)
 │   └── L1c_GroundSmoke          (1.00× rising dark smoke plumes from husks/depots, alpha <= 0.40)
-├── [2] L2_GroundUnits           (a11y filtered on parent, shaken)
-│   ├── L2a_GroundAndBoss        (AtmosphereLightFilter on high ONLY here! Ground enemies w/ split turrets, armored freight train, Boss Colossus)
-│   ├── L2a_GroundFlash          (pre-baked hit-flash silhouettes for ground units & boss parts)
-│   ├── L2b_AirShadows           (+22,+26 logical px offset pre-baked dark silhouettes of ALL L3 air units & players — glides OVER Boss, UNLIT!)
-│   └── L2c_MidAirClouds         (retro-mode cloud shadows <= 0.18α + wispy haze; shader cloud shadows disable L2c shadow sprites so no double-up)
+├── [2] L2_GroundUnits           (UNFILTERED parent container so L2b_AirShadows stays 100% isolated, shaken)
+│   ├── L2a_GroundAndBoss        (strict [AtmosphereLightFilter (high), a11y ColorMatrixFilter]; ground enemies w/ split turrets, armored freight train, Boss Colossus)
+│   ├── L2a_GroundFlash          (a11y filtered; pre-baked hit-flash silhouettes for ground units & boss parts)
+│   ├── L2b_AirShadows           (+22,+26 logical px offset pre-baked dark silhouettes of ALL L3 air units & players — glides OVER Boss, 100% UNLIT & UNFILTERED!)
+│   └── L2c_MidAirClouds         (a11y filtered; retro-mode cloud shadows <= 0.18α + wispy haze; shader cloud shadows disable L2c shadow sprites so no double-up)
 ├── [3] L3_AirUnits              (a11y filtered, AtmosphereLightFilter on high w/ smoothstep(0.6,0.9,a) rim gate, shaken)
 │   ├── L3a_Contrails            (wingtip contrail ribbons & engine exhausts)
 │   ├── L3b_AirUnits             (airborne enemies, blimps, zeppelins)

@@ -1,6 +1,6 @@
 import { Container } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
-import { RENDER_SCALE, RENDER_W } from '@content/display';
+import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { FX_SCALE } from '@sim/constants';
 import { stepWorld } from '@sim/step';
@@ -572,6 +572,66 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
     expect(field.getLedgerRevision()).toBeGreaterThan(segBoundaries.length);
     expect(field.getTransitions()).toHaveLength(1);
 
+    ribbon.destroy();
+  });
+
+  it('P1 regression: same-scroll rewind from segmentIndex=7 @ scrollPx=0 back to segmentIndex=0 @ scrollPx=0 repaints all 388,800 pixels cleanly', () => {
+    const sectorId = 'sec_1_emerald_foothills' as const;
+    const theme = BIOME_THEMES.emerald_foothills;
+
+    // Reference: fresh TerrainRibbon painted directly at segmentIndex=0, scrollPx=0
+    const refParent = new Container({ label: 'L0_Terrain_ref' });
+    const refField = new Sector1TerrainField(sectorId);
+    const refRibbon = new TerrainRibbon(refParent, refField, theme);
+    refField.observeTimeline(sectorId, 0, 0);
+    refRibbon.update({ scrollPx: 0 });
+    const expectedVisible = refRibbon.readVisibleTerraceRgba(0);
+    expect(expectedVisible.length).toBe(RENDER_W * RENDER_H * 4); // 388,800 px × 4 bytes = 1,555,200 bytes
+
+    // Target: start at segmentIndex=7 @ scrollPx=0 (concrete fortress apron)
+    const parent = new Container({ label: 'L0_Terrain_rewind' });
+    const field = new Sector1TerrainField(sectorId);
+    const ribbon = new TerrainRibbon(parent, field, theme);
+    field.observeTimeline(sectorId, 7, 0);
+    ribbon.update({ scrollPx: 0 });
+
+    // Sanity check: Seg 7 concrete viewport MUST differ substantially from Seg 0 meadow/river viewport
+    const seg7Visible = ribbon.readVisibleTerraceRgba(0);
+    let seg7DiffBytes = 0;
+    for (let i = 0; i < expectedVisible.length; i++) {
+      if (seg7Visible[i] !== expectedVisible[i]) seg7DiffBytes++;
+    }
+    expect(seg7DiffBytes).toBeGreaterThan(500_000);
+
+    // Path A: explicit reset() + observeTimeline(sectorId, 0, 0) at the EXACT same scrollPx=0
+    const genBefore = field.getResetGeneration();
+    field.reset();
+    field.observeTimeline(sectorId, 0, 0);
+    expect(field.getResetGeneration()).toBe(genBefore + 1);
+    expect(field.wasLastTransitionJump()).toBe(true);
+    ribbon.update({ scrollPx: 0 });
+
+    const afterExplicitReset = ribbon.readVisibleTerraceRgba(0);
+    let explicitMismatches = 0;
+    for (let i = 0; i < expectedVisible.length; i++) {
+      if (afterExplicitReset[i] !== expectedVisible[i]) explicitMismatches++;
+    }
+    expect(explicitMismatches).toBe(0);
+
+    // Path B: jump back to segmentIndex=7 @ scrollPx=0, then implicit rewind observeTimeline(sectorId, 0, 0)
+    field.observeTimeline(sectorId, 7, 0);
+    ribbon.update({ scrollPx: 0 });
+    field.observeTimeline(sectorId, 0, 0);
+    ribbon.update({ scrollPx: 0 });
+
+    const afterImplicitRewind = ribbon.readVisibleTerraceRgba(0);
+    let implicitMismatches = 0;
+    for (let i = 0; i < expectedVisible.length; i++) {
+      if (afterImplicitRewind[i] !== expectedVisible[i]) implicitMismatches++;
+    }
+    expect(implicitMismatches).toBe(0);
+
+    refRibbon.destroy();
     ribbon.destroy();
   });
 });

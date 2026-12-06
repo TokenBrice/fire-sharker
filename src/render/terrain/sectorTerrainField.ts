@@ -221,6 +221,8 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
   private lastSegmentIndex = -1;
   private lastScrollPx = -1;
   private ledgerRevision = 0;
+  private resetGeneration = 0;
+  private pendingResetJump = false;
   private lastTransitionWasJump = false;
   private destroyedBridgeIds: ReadonlySet<number> | null = null;
 
@@ -253,6 +255,11 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
   /** Monotonically incremented whenever the transition ledger changes or resets. */
   getLedgerRevision(): number {
     return this.ledgerRevision;
+  }
+
+  /** Monotonically incremented on every `reset()` so same-scroll rewinds always force full repaint. */
+  getResetGeneration(): number {
+    return this.resetGeneration;
   }
 
   /** True if the most recent ledger change was a reset or non-contiguous jump. */
@@ -295,6 +302,8 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
     this.apronStartWorldY = null;
     this.lastSegmentIndex = -1;
     this.lastScrollPx = -1;
+    this.resetGeneration += 1;
+    this.pendingResetJump = true;
     this.lastTransitionWasJump = true;
     this.destroyedBridgeIds = null;
     this.ledgerRevision += 1;
@@ -312,10 +321,13 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
     }
 
     if (this.lastSegmentIndex === -1) {
-      // Initial observation
+      // Initial observation (preserve jump flag if immediately following reset() so same-scroll rewinds invalidate!)
       if (segmentIndex === 0) {
-        this.recordTransition(0, Math.min(0, scrollPx), false);
+        const fromReset = this.pendingResetJump;
+        this.pendingResetJump = false;
+        this.recordTransition(0, Math.min(0, scrollPx), fromReset);
       } else {
+        this.pendingResetJump = false;
         // Direct entry / debug jump into a later segment (e.g. Seg 7 at scrollPx === 0):
         // pre-seed `transitionWorldY = scrollPx - PLAYFIELD_H` so the entire visible playfield
         // starts seamlessly in that segment's biome without waiting for a scroll-in.

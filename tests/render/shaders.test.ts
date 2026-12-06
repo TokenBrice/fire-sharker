@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Fire Sharker v0.3 — Wave 3 WT3A Headless WebGL2 Shader, Lighting & Palette Law Unit Tests.
  *
@@ -8,12 +9,14 @@
  *  - Zero-GC `packDynamicLights` priority, grouping, caps (`8` vs `16`), and `reducedFlash` `0.35×` proof.
  *  - GLSL ES 3.00 contract & `PixiRenderer` unfiltered layer isolation assertions.
  */
+import { ColorMatrixFilter } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import { FX_SCALE } from '@sim/constants';
 import type { ResolvedPilotLoadout } from '@content/types';
 import { createWorldState, type WorldState } from '@sim/state/world';
-import { HIGH_CONTRAST_MATRIX } from '@render/filters';
+import { BIOME_THEMES } from '@render/biomes';
+import { DEFAULT_RENDER_ACCESSIBILITY, HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
   COLOR_BLIND_MODES,
@@ -26,15 +29,24 @@ import {
 import { PixiRenderer } from '@render/renderer';
 import {
   ATMOSPHERE_LIGHT_FRAG,
+  AtmosphereLightFilter,
   BALANCED_MAX_LIGHTS,
   MAX_DYNAMIC_LIGHTS,
   SharedLightBuffer,
+  evalCloudShadowMask,
+  evalL0TerrainRgb,
   packDynamicLights,
 } from '@render/shaders/atmosphereLightFilter';
 import { CHROMA_GATE_GLSL, applyChromaGateRgb } from '@render/shaders/chromaGate';
 import { isWebGL2Context, prepareGlsl300, probeGlProgram, type GlProbeContext } from '@render/shaders/glProbe';
 import { SHARP_BILINEAR_FRAG, SHARP_BILINEAR_VERT } from '@render/shaders/sharpBilinearFilter';
-import { DEFAULT_FILTER_VERT, WATER_FILTER_FRAG } from '@render/shaders/waterFilter';
+import {
+  DEFAULT_FILTER_VERT,
+  WATER_FILTER_FRAG,
+  WaterFilter,
+  evalWaterCausticRgb,
+  fastCos,
+} from '@render/shaders/waterFilter';
 import type { ExplosionFx } from '@render/vfx';
 
 function hsvToRgb01(hDeg: number, s: number, v: number): [number, number, number] {
@@ -538,13 +550,36 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
     expect(WATER_FILTER_FRAG.startsWith('#version 300 es')).toBe(true);
     expect(WATER_FILTER_FRAG).toContain('chromaGate(');
     expect(WATER_FILTER_FRAG).toContain('uInputClamp');
+    expect(WATER_FILTER_FRAG).toContain('uniform vec4 uGlobalFrame;');
+    expect(WATER_FILTER_FRAG).toContain('uOutputFrame.xy + uGlobalFrame.xy - uShakePx');
     expect(WATER_FILTER_FRAG).toContain('c.rgb / c.a');
 
     expect(ATMOSPHERE_LIGHT_FRAG.startsWith('#version 300 es')).toBe(true);
     expect(ATMOSPHERE_LIGHT_FRAG).toContain('chromaGate(');
     expect(ATMOSPHERE_LIGHT_FRAG).toContain('uInputClamp');
+    expect(ATMOSPHERE_LIGHT_FRAG).toContain('uniform vec4 uGlobalFrame;');
+    expect(ATMOSPHERE_LIGHT_FRAG).toContain('uOutputFrame.xy + uGlobalFrame.xy');
+    expect(ATMOSPHERE_LIGHT_FRAG).toContain('vTextureCoord + uSunDir * uInputSize.zw');
+    expect(ATMOSPHERE_LIGHT_FRAG).not.toContain('vTextureCoord - uSunDir * uInputSize.zw');
+    expect(ATMOSPHERE_LIGHT_FRAG).not.toContain('uLayerMode == 0 ||');
+    expect(ATMOSPHERE_LIGHT_FRAG).not.toContain('smoothstep(320.0, 0.0');
+    expect(ATMOSPHERE_LIGHT_FRAG).toContain('(1.0 - smoothstep(0.0, 320.0, sp.y))');
     expect(ATMOSPHERE_LIGHT_FRAG).toContain('smoothstep(0.6, 0.9, c.a)');
     expect(ATMOSPHERE_LIGHT_FRAG).toContain('clampMaxValue(');
+
+    // Verify ZERO reversed smoothstep(edge0, edge1, ...) calls exist in either custom shader
+    for (const [name, src] of [
+      ['WATER_FILTER_FRAG', WATER_FILTER_FRAG],
+      ['ATMOSPHERE_LIGHT_FRAG', ATMOSPHERE_LIGHT_FRAG],
+    ] as const) {
+      const matches = [...src.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g)];
+      expect(matches.length, `${name} should contain numeric smoothstep calls`).toBeGreaterThan(0);
+      for (const m of matches) {
+        const edge0 = Number(m[1]);
+        const edge1 = Number(m[2]);
+        expect(edge0, `${name} reversed smoothstep(${edge0}, ${edge1}, ...)`).toBeLessThan(edge1);
+      }
+    }
 
     // SharpBilinearFilter runs AFTER L6 bullets are composited into sceneRT — MUST NOT apply chromaGate!
     expect(SHARP_BILINEAR_FRAG.startsWith('#version 300 es')).toBe(true);
@@ -552,16 +587,267 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
     expect(SHARP_BILINEAR_FRAG).not.toContain('chromaGate');
   });
 
-  it('keeps L2b_AirShadows and L6..L8 100% unfiltered on PixiRenderer and reports accurate diagnostics defaults', () => {
+  it('proves fastCos polarity, C1 scroll-wrap continuity across 2047.99 -> 0.0, and hard brightness/caustic caps', () => {
+    // 1. fastCos polarity matches +cos(x): fastCos(0) == +1, fastCos(pi) == -1, fastCos(pi/2) == 0
+    expect(fastCos(0)).toBeCloseTo(1.0, 5);
+    expect(fastCos(Math.PI)).toBeCloseTo(-1.0, 5);
+    expect(fastCos(Math.PI / 2)).toBeCloseTo(0.0, 5);
+    expect(fastCos(2 * Math.PI)).toBeCloseTo(1.0, 5);
+
+    // 2. Exact C1 continuity across scrollPx wrapping 2047.99 -> 0.0 over the ENTIRE 540×720 grid
+    let maxCloudDelta = 0;
+    let maxWaterDelta = 0;
+    const biome = BIOME_THEMES.emerald_foothills;
+    for (let y = 0; y < RENDER_H; y++) {
+      for (let x = 0; x < RENDER_W; x++) {
+        const cBefore = evalCloudShadowMask(x, y, 2047.99, 12.5, 2, -2);
+        const cAfter = evalCloudShadowMask(x, y, 0.0, 12.5, 2, -2);
+        const dc = Math.abs(cAfter - cBefore);
+        if (dc > maxCloudDelta) maxCloudDelta = dc;
+
+        const wBefore = evalWaterCausticRgb({
+          r: 0.16,
+          g: 0.25,
+          b: 0.27,
+          x,
+          y,
+          time: 12.5,
+          scrollPx: 2047.99,
+          shakeXPx: 2,
+          shakeYPx: -2,
+          causticStrength: biome.causticStrength,
+          currentSpeed: biome.waterCurrentSpeed,
+          waterMode: biome.waterMode,
+          maxValue: 0.46,
+        });
+        const wAfter = evalWaterCausticRgb({
+          r: 0.16,
+          g: 0.25,
+          b: 0.27,
+          x,
+          y,
+          time: 12.5,
+          scrollPx: 0.0,
+          shakeXPx: 2,
+          shakeYPx: -2,
+          causticStrength: biome.causticStrength,
+          currentSpeed: biome.waterCurrentSpeed,
+          waterMode: biome.waterMode,
+          maxValue: 0.46,
+        });
+        const dw = Math.max(
+          Math.abs(wAfter[0] - wBefore[0]),
+          Math.abs(wAfter[1] - wBefore[1]),
+          Math.abs(wAfter[2] - wBefore[2]),
+        );
+        if (dw > maxWaterDelta) maxWaterDelta = dw;
+      }
+    }
+    expect(maxCloudDelta).toBeLessThan(0.01);
+    expect(maxWaterDelta).toBeLessThan(0.01);
+
+    // 3. Hard brightness & caustic caps across extreme light + albedo inputs
+    const extremeLights = new SharedLightBuffer();
+    for (let i = 0; i < MAX_DYNAMIC_LIGHTS; i++) {
+      extremeLights.push(270, 180, 400, 1, 1.0, 0.2, 0.95, 2.5);
+    }
+
+    const extremeAlbedos: readonly (readonly [number, number, number])[] = [
+      [1.0, 1.0, 1.0],
+      [1.0, 0.0, 1.0],
+      [0.95, 0.85, 0.15],
+      [0.45, 0.48, 0.44],
+    ];
+    for (const [r, g, b] of extremeAlbedos) {
+      // L0 standard cap V <= 0.52
+      const [lr, lg, lb] = evalL0TerrainRgb({
+        r,
+        g,
+        b,
+        x: 270,
+        y: 180,
+        sunTintHex: 0xffffff,
+        sunStrength: 1.0,
+        hazeTintHex: 0x99ccff,
+        hazeAlpha: 1.0,
+        cloudScrollPx: 128,
+        time: 5.0,
+        cloudShadowAlpha: 0.0,
+        maxTerrainV: 0.52,
+        lightGain: 2.0,
+        lights: extremeLights,
+      });
+      expect(Math.max(lr, lg, lb)).toBeLessThanOrEqual(0.52 + 1e-6);
+      expect(isInForbiddenBulletBand(Math.round(lr * 255), Math.round(lg * 255), Math.round(lb * 255))).toBe(false);
+
+      // L0 high_contrast cap V <= 0.44
+      const [hcr, hcg, hcb] = evalL0TerrainRgb({
+        r,
+        g,
+        b,
+        x: 270,
+        y: 40,
+        sunTintHex: 0xffffff,
+        sunStrength: 1.0,
+        hazeTintHex: 0xffffff,
+        hazeAlpha: 1.0,
+        cloudScrollPx: 128,
+        time: 5.0,
+        cloudShadowAlpha: 0.0,
+        maxTerrainV: 0.44,
+        lightGain: 2.0,
+        lights: extremeLights,
+      });
+      expect(Math.max(hcr, hcg, hcb)).toBeLessThanOrEqual(0.44 + 1e-6);
+      expect(isInForbiddenBulletBand(Math.round(hcr * 255), Math.round(hcg * 255), Math.round(hcb * 255))).toBe(false);
+
+      // Water cap V <= 0.46 (and <= 0.40 HC) + causticStrength strictly clamped <= 0.06
+      const clampedAtMax = evalWaterCausticRgb({
+        r,
+        g,
+        b,
+        x: 80,
+        y: 220,
+        time: 3.2,
+        scrollPx: 64,
+        causticStrength: 0.06,
+        currentSpeed: 2.0,
+        waterMode: 'river',
+        maxValue: 0.46,
+      });
+      const clampedFromOver = evalWaterCausticRgb({
+        r,
+        g,
+        b,
+        x: 80,
+        y: 220,
+        time: 3.2,
+        scrollPx: 64,
+        causticStrength: 50.0,
+        currentSpeed: 2.0,
+        waterMode: 'river',
+        maxValue: 0.46,
+      });
+      expect(clampedFromOver).toEqual(clampedAtMax);
+      expect(Math.max(...clampedFromOver)).toBeLessThanOrEqual(0.46 + 1e-6);
+      expect(
+        isInForbiddenBulletBand(
+          Math.round(clampedFromOver[0] * 255),
+          Math.round(clampedFromOver[1] * 255),
+          Math.round(clampedFromOver[2] * 255),
+        ),
+      ).toBe(false);
+
+      const waterHc = evalWaterCausticRgb({
+        r,
+        g,
+        b,
+        x: 80,
+        y: 220,
+        time: 3.2,
+        scrollPx: 64,
+        causticStrength: 0.06,
+        currentSpeed: 2.0,
+        waterMode: 'slag',
+        maxValue: 0.40,
+      });
+      expect(Math.max(...waterHc)).toBeLessThanOrEqual(0.40 + 1e-6);
+    }
+  });
+
+  it('wires live [lighting, colorMatrix] chains on PixiRenderer with 100% L2b_AirShadows & L6..L8 isolation', () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
-      const airShadows = renderer.getSubContainer('L2b_AirShadows');
-      expect(airShadows).not.toBeNull();
-      expect(airShadows?.filters ?? []).toHaveLength(0);
-      expect(renderer.getLayer('L6_EnemyBullets').filters ?? []).toHaveLength(0);
-      expect(renderer.getLayer('L7_PlayerHitboxes').filters ?? []).toHaveLength(0);
-      expect(renderer.getLayer('L8_InWorldHUD').filters ?? []).toHaveLength(0);
+      // Instantiate live WaterFilter + AtmosphereLightFilter chain headlessly and enable deuteranopia + high tier
+      renderer.initLightingFilters();
+      renderer.setAccessibility({
+        ...DEFAULT_RENDER_ACCESSIBILITY,
+        colorBlindMode: 'deuteranopia',
+        graphicsQuality: 'high',
+      });
 
+      const highWire = renderer.inspectFilterWiring();
+
+      // Strict [lighting, colorMatrix] order on L0_Terrain, L2a_GroundAndBoss, L3_AirUnits
+      expect(highWire.L0_Terrain.count).toBe(2);
+      expect(highWire.L0_Terrain.filters[0]).toBeInstanceOf(AtmosphereLightFilter);
+      expect(highWire.L0_Terrain.filters[1]).toBeInstanceOf(ColorMatrixFilter);
+      expect(highWire.L0_Terrain.hasFilterArea).toBe(true);
+
+      expect(highWire.L0b_Water.count).toBe(1);
+      expect(highWire.L0b_Water.filters[0]).toBeInstanceOf(WaterFilter);
+      expect(highWire.L0b_Water.hasFilterArea).toBe(true);
+
+      expect(highWire.L2a_GroundAndBoss.count).toBe(2);
+      expect(highWire.L2a_GroundAndBoss.filters[0]).toBeInstanceOf(AtmosphereLightFilter);
+      expect(highWire.L2a_GroundAndBoss.filters[1]).toBeInstanceOf(ColorMatrixFilter);
+      expect(highWire.L2a_GroundAndBoss.hasFilterArea).toBe(true);
+
+      expect(highWire.L3_AirUnits.count).toBe(2);
+      expect(highWire.L3_AirUnits.filters[0]).toBeInstanceOf(AtmosphereLightFilter);
+      expect(highWire.L3_AirUnits.filters[1]).toBeInstanceOf(ColorMatrixFilter);
+      expect(highWire.L3_AirUnits.hasFilterArea).toBe(true);
+
+      // Single a11y filter + shake-compensated filterArea on L1, L2a_GroundFlash, L2c_MidAirClouds, L4, L5
+      for (const id of [
+        'L1_GroundFX',
+        'L2a_GroundFlash',
+        'L2c_MidAirClouds',
+        'L4_PlayerFire',
+        'L5_ExplosionsPickups',
+      ] as const) {
+        expect(highWire[id].count, id).toBe(1);
+        expect(highWire[id].filters[0], id).toBeInstanceOf(ColorMatrixFilter);
+        expect(highWire[id].hasFilterArea, `${id} filterArea`).toBe(true);
+      }
+
+      // Parent L2_GroundUnits MUST NEVER have filters so L2b_AirShadows has ZERO filtered ancestors!
+      expect(highWire.L2_GroundUnits.count).toBe(0);
+      expect(highWire.L2_GroundUnits.hasFilterArea).toBe(false);
+      expect(highWire.L2b_AirShadows.count).toBe(0);
+      expect(highWire.L2b_AirShadows.hasFilteredAncestor).toBe(false);
+      expect(highWire.L2b_AirShadows.hasFilterArea).toBe(false);
+
+      // L6..L8 are 100% unfiltered & unlit with zero filtered ancestors
+      for (const id of ['L6_EnemyBullets', 'L7_PlayerHitboxes', 'L8_InWorldHUD'] as const) {
+        expect(highWire[id].count, id).toBe(0);
+        expect(highWire[id].hasFilteredAncestor, `${id} ancestor`).toBe(false);
+        expect(highWire[id].hasFilterArea, `${id} filterArea`).toBe(false);
+      }
+
+      // Verify balanced + high_contrast: L0 has [lighting, colorMatrix], L2a/L3 drop lighting and keep [colorMatrix]
+      renderer.setAccessibility({
+        ...DEFAULT_RENDER_ACCESSIBILITY,
+        colorBlindMode: 'high_contrast',
+        graphicsQuality: 'balanced',
+      });
+      const balWire = renderer.inspectFilterWiring();
+      expect(balWire.L0_Terrain.count).toBe(2);
+      expect(balWire.L0_Terrain.filters[0]).toBeInstanceOf(AtmosphereLightFilter);
+      expect(balWire.L0_Terrain.filters[1]).toBeInstanceOf(ColorMatrixFilter);
+      expect(balWire.L2a_GroundAndBoss.count).toBe(1);
+      expect(balWire.L2a_GroundAndBoss.filters[0]).toBeInstanceOf(ColorMatrixFilter);
+      expect(balWire.L3_AirUnits.count).toBe(1);
+      expect(balWire.L3_AirUnits.filters[0]).toBeInstanceOf(ColorMatrixFilter);
+      expect(balWire.L2_GroundUnits.count).toBe(0);
+      expect(balWire.L2b_AirShadows.count).toBe(0);
+      expect(balWire.L2b_AirShadows.hasFilteredAncestor).toBe(false);
+
+      // Verify retro + colorBlindMode off: ALL filters & filterAreas cleanly detached
+      renderer.setAccessibility({
+        ...DEFAULT_RENDER_ACCESSIBILITY,
+        colorBlindMode: 'off',
+        graphicsQuality: 'retro',
+      });
+      const retroWire = renderer.inspectFilterWiring();
+      for (const [id, entry] of Object.entries(retroWire)) {
+        expect(entry.count, `${id} retro count`).toBe(0);
+        expect(entry.hasFilterArea, `${id} retro filterArea`).toBe(false);
+      }
+
+      // Restore defaults & verify diagnostics
+      renderer.setAccessibility(DEFAULT_RENDER_ACCESSIBILITY);
       const diag = renderer.getRenderDiagnostics(60);
       expect(diag.canvasW).toBe(RENDER_W);
       expect(diag.canvasH).toBe(RENDER_H);
@@ -574,6 +860,7 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
       expect(diag.fps).toBe(60);
     } finally {
       renderer.dispose();
+      getContextSpy.mockRestore();
     }
   });
 });

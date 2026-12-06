@@ -1064,6 +1064,18 @@ export class TerrainRibbon {
   private paintedMinRow2x = 1;
   private paintedMaxRow2x = 0;
   private lastLedgerRevision = -1;
+  private lastResetGeneration = -1;
+  private readonly terracePaintScratch: {
+    out: Uint8ClampedArray;
+    width: number;
+    bufferHeight: number;
+    minWorldRow2x: number;
+    maxWorldRow2x: number;
+    field: Sector1TerrainField;
+    theme: BiomeThemeDef;
+    toroidal: boolean;
+    premultiply: boolean;
+  };
 
   // L0d_CanopyAndBridges (1.00× zero-GC pre-baked textures in 3 discrete sizes & pooled sprites)
   private canopyIntactTex: readonly [
@@ -1127,6 +1139,17 @@ export class TerrainRibbon {
     this.gorgeRgba = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
     this.waterRgba = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
     this.terraceRgba = new Uint8ClampedArray(RENDER_W * TERRACE_BUF_H * 4);
+    this.terracePaintScratch = {
+      out: this.terraceRgba,
+      width: RENDER_W,
+      bufferHeight: TERRACE_BUF_H,
+      minWorldRow2x: 0,
+      maxWorldRow2x: 0,
+      field: this.field,
+      theme: this.theme,
+      toroidal: true,
+      premultiply: true,
+    };
 
     paintDeepGorgeRgba(this.gorgeRgba, theme, true);
     paintWaterRibbonRgba(this.waterRgba, theme, true);
@@ -1181,6 +1204,7 @@ export class TerrainRibbon {
   setTheme(theme: BiomeThemeDef): void {
     if (this.destroyed || theme === this.theme) return;
     this.theme = theme;
+    this.terracePaintScratch.theme = theme;
 
     paintDeepGorgeRgba(this.gorgeRgba, theme, true);
     this.gorgeSource.update();
@@ -1215,6 +1239,22 @@ export class TerrainRibbon {
   }
 
   /**
+   * Read-only view of the visible `RENDER_W × RENDER_H` (`540×720`, 388,800 px) terrace
+   * viewport unpacked top→bottom from the toroidal buffer for the given `scrollPx`.
+   */
+  readVisibleTerraceRgba(scrollPx: number, out = new Uint8ClampedArray(RENDER_W * RENDER_H * 4)): Uint8ClampedArray {
+    const scroll2x = Math.round(scrollPx * RENDER_SCALE);
+    const rowBytes = RENDER_W * 4;
+    for (let screenRow = 0; screenRow < RENDER_H; screenRow++) {
+      const worldRow2x = scroll2x + (RENDER_H - 1 - screenRow);
+      const bufRow = (((-worldRow2x) % TERRACE_BUF_H) + TERRACE_BUF_H) % TERRACE_BUF_H;
+      const srcOff = bufRow * rowBytes;
+      out.set(this.terraceRgba.subarray(srcOff, srcOff + rowBytes), screenRow * rowBytes);
+    }
+    return out;
+  }
+
+  /**
    * Update all 4 `L0` terrain sublayers for the current `scrollPx` with ZERO per-frame
    * heap allocations during normal scrolling.
    */
@@ -1239,9 +1279,15 @@ export class TerrainRibbon {
     const desiredMin = scroll2x - SHAKE_PAD_ROWS_2X;
     const desiredMax = scroll2x + RENDER_H - 1 + SHAKE_PAD_ROWS_2X;
 
-    // React cleanly to elastic-transit ledger updates without repainting visible rows
+    // React cleanly to elastic-transit ledger updates without repainting visible rows.
+    // Any monotonic `resetGeneration` bump always forces full invalidation (including same-scroll rewinds!).
+    const resetGen = this.field.getResetGeneration();
     const rev = this.field.getLedgerRevision();
-    if (rev !== this.lastLedgerRevision) {
+    if (resetGen !== this.lastResetGeneration) {
+      this.lastResetGeneration = resetGen;
+      this.lastLedgerRevision = rev;
+      this.invalidate();
+    } else if (rev !== this.lastLedgerRevision) {
       this.lastLedgerRevision = rev;
       if (this.field.wasLastTransitionJump()) {
         this.invalidate();
@@ -1265,36 +1311,20 @@ export class TerrainRibbon {
     if (alreadyCovered) {
       // Every visible + shake-padded row is already cached in the toroidal buffer (0 CPU, 0 GPU upload).
     } else if (isContiguousForward) {
-      // Batched incremental scroll: paint a 32-row lookahead strip (~16× fewer texSubImage2D calls!)
+      // Batched incremental scroll: paint a 4-row lookahead strip (~0.3ms CPU, 50% fewer GPU uploads).
       const paintTo = desiredMax + TERRACE_LOOKAHEAD_ROWS_2X;
-      paintTerraceStripRgba({
-        out: this.terraceRgba,
-        width: RENDER_W,
-        bufferHeight: TERRACE_BUF_H,
-        minWorldRow2x: this.paintedMaxRow2x + 1,
-        maxWorldRow2x: paintTo,
-        field: this.field,
-        theme: this.theme,
-        toroidal: true,
-        premultiply: true,
-      });
+      this.terracePaintScratch.minWorldRow2x = this.paintedMaxRow2x + 1;
+      this.terracePaintScratch.maxWorldRow2x = paintTo;
+      paintTerraceStripRgba(this.terracePaintScratch);
       this.paintedMaxRow2x = paintTo;
       this.paintedMinRow2x = Math.max(this.paintedMinRow2x, paintTo - TERRACE_BUF_H + 1);
       dirty = true;
     } else {
       // Full repaint on init, reset, rewind, or debug jump (includes 1 lookahead batch)
       const paintTo = desiredMax + TERRACE_LOOKAHEAD_ROWS_2X;
-      paintTerraceStripRgba({
-        out: this.terraceRgba,
-        width: RENDER_W,
-        bufferHeight: TERRACE_BUF_H,
-        minWorldRow2x: desiredMin,
-        maxWorldRow2x: paintTo,
-        field: this.field,
-        theme: this.theme,
-        toroidal: true,
-        premultiply: true,
-      });
+      this.terracePaintScratch.minWorldRow2x = desiredMin;
+      this.terracePaintScratch.maxWorldRow2x = paintTo;
+      paintTerraceStripRgba(this.terracePaintScratch);
       this.paintedMinRow2x = desiredMin;
       this.paintedMaxRow2x = paintTo;
       dirty = true;

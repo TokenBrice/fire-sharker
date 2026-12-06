@@ -19,8 +19,8 @@ import { FX_SCALE } from '@sim/constants';
 import type { WorldState } from '@sim/state/world';
 import { WEAPON } from '@render/palette';
 import type { ExplosionFx } from '@render/vfx';
-import { CHROMA_GATE_GLSL } from './chromaGate';
-import { DEFAULT_FILTER_VERT } from './waterFilter';
+import { CHROMA_GATE_GLSL, applyChromaGateRgb } from './chromaGate';
+import { DEFAULT_FILTER_VERT, fastCos } from './waterFilter';
 
 export const MAX_DYNAMIC_LIGHTS = 16;
 export const BALANCED_MAX_LIGHTS = 8;
@@ -295,6 +295,7 @@ uniform sampler2D uTexture;
 uniform vec4 uInputSize;
 uniform vec4 uInputClamp;
 uniform vec4 uOutputFrame;
+uniform vec4 uGlobalFrame;
 
 uniform vec4 uLightsPosRad[16];
 uniform vec4 uLightsColorInt[16];
@@ -306,9 +307,10 @@ uniform vec4 uHazeTint;
 uniform vec4 uCloudParams;
 uniform vec4 uCaps;
 ${CHROMA_GATE_GLSL}
+// Fast periodic C1 cosine approximation matching +cos(x) (fastCos(0) == +1.0, fastCos(pi) == -1.0).
 float fastCos(float x) {
     float t = abs(fract(x * 0.15915494) * 2.0 - 1.0);
-    return 1.0 - 2.0 * t * t * (3.0 - 2.0 * t);
+    return 2.0 * t * t * (3.0 - 2.0 * t) - 1.0;
 }
 
 void main(void) {
@@ -319,8 +321,8 @@ void main(void) {
         return;
     }
 
-    vec3 rgb = (uLayerMode == 0 || c.a >= 0.999) ? c.rgb : (c.rgb / c.a);
-    vec2 sp = vTextureCoord * uInputSize.xy + uOutputFrame.xy;
+    vec3 rgb = (c.a >= 0.999) ? c.rgb : (c.rgb / c.a);
+    vec2 sp = vTextureCoord * uInputSize.xy + uOutputFrame.xy + uGlobalFrame.xy;
 
     // Accumulate dynamic point/reactor/weapon lights (zero-sqrt smooth cubic squared-distance falloff).
     vec3 dynLight = vec3(0.0);
@@ -350,24 +352,26 @@ void main(void) {
         float shadowAlpha = min(0.18, max(0.0, uCloudParams.z));
         if (shadowAlpha > 0.001) {
             vec2 cp = sp - uCaps.zw;
-            cp.y -= uCloudParams.x * 1.35;
+            cp.y -= uCloudParams.x;
             cp.x += uCloudParams.y * 14.0;
-            float band1 = fastCos(cp.x * 0.0085 + cp.y * 0.0062 - 1.5708);
-            float band2 = fastCos(cp.x * 0.0052 - cp.y * 0.0091 + 0.1292);
+            // Y spatial frequencies aligned to exact integer multiples of 2*pi/2048 (2 and 3)
+            // for C1-seamless wrap when pre-multiplied uCloudParams.x wraps at 2048.
+            float band1 = fastCos(cp.x * 0.0085 + cp.y * 0.006135923 - 1.5708);
+            float band2 = fastCos(cp.x * 0.0052 - cp.y * 0.009203885 + 0.1292);
             float cloudMask = smoothstep(0.18, 0.78, 0.5 * band1 + 0.5 * band2);
             rgb *= (1.0 - cloudMask * shadowAlpha);
         }
 
-        float topHaze = smoothstep(320.0, 0.0, sp.y) * (uHazeTint.a * 0.35);
+        float topHaze = (1.0 - smoothstep(0.0, 320.0, sp.y)) * (uHazeTint.a * 0.35);
         rgb = mix(rgb, uHazeTint.rgb, clamp(topHaze, 0.0, 0.16));
 
         rgb += dynLight * 0.65;
         rgb = clampMaxValue(rgb, uCaps.x);
     } else {
-        // L2a_GroundAndBoss (1) & L3_AirUnits (2): 1-texel directional rim + dynamic specular bounce.
+        // L2a_GroundAndBoss (1) & L3_AirUnits (2): 1-texel directional key rim (+uSunDir faces sun) + bounce.
         float rimStrength = uCloudParams.w;
         if (rimStrength > 0.001) {
-            vec2 rimUv = clamp(vTextureCoord - uSunDir * uInputSize.zw, uInputClamp.xy, uInputClamp.zw);
+            vec2 rimUv = clamp(vTextureCoord + uSunDir * uInputSize.zw, uInputClamp.xy, uInputClamp.zw);
             float neighborA = texture(uTexture, rimUv).a;
             float edge = clamp(1.0 - neighborA, 0.0, 1.0);
             float alphaGate = (uLayerMode == 2) ? smoothstep(0.6, 0.9, c.a) : 1.0;
@@ -382,6 +386,130 @@ void main(void) {
     finalColor = vec4(clamp(rgb, 0.0, 1.0) * c.a, c.a);
 }
 `;
+
+function glslSmoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Pure TypeScript mirror of `ATMOSPHERE_LIGHT_FRAG`'s Mode-0 cloud shadow mask `[0, 1]`.
+ * `cloudScrollPx` is pre-multiplied by `1.35` and wrapped modulo `2048` identically to `uCloudParams.x`.
+ */
+export function evalCloudShadowMask(
+  x: number,
+  y: number,
+  cloudScrollPx: number,
+  time: number,
+  shakeXPx = 0,
+  shakeYPx = 0,
+): number {
+  const cpX = x - shakeXPx + time * 14.0;
+  const cpY = y - shakeYPx - cloudScrollPx;
+  const band1 = fastCos(cpX * 0.0085 + cpY * 0.006135923 - 1.5708);
+  const band2 = fastCos(cpX * 0.0052 - cpY * 0.009203885 + 0.1292);
+  return glslSmoothstep(0.18, 0.78, 0.5 * band1 + 0.5 * band2);
+}
+
+export interface EvalL0TerrainInput {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+  readonly x: number;
+  readonly y: number;
+  readonly sunTintHex: number;
+  readonly sunStrength: number;
+  readonly hazeTintHex: number;
+  readonly hazeAlpha: number;
+  readonly cloudScrollPx: number;
+  readonly time: number;
+  readonly cloudShadowAlpha: number;
+  readonly maxTerrainV: number;
+  readonly lightGain?: number;
+  readonly shakeXPx?: number;
+  readonly shakeYPx?: number;
+  readonly lights?: Readonly<SharedLightBuffer>;
+  readonly lightCount?: number;
+}
+
+/** Pure TypeScript mirror of `ATMOSPHERE_LIGHT_FRAG` Mode 0 (`L0_Terrain`) on straight `[0, 1]` RGB. */
+export function evalL0TerrainRgb(input: EvalL0TerrainInput): [number, number, number] {
+  const shakeXPx = input.shakeXPx ?? 0;
+  const shakeYPx = input.shakeYPx ?? 0;
+  const lightGain = input.lightGain ?? 1.0;
+
+  let dynR = 0;
+  let dynG = 0;
+  let dynB = 0;
+  const lights = input.lights;
+  const count = lights ? Math.max(0, Math.min(MAX_DYNAMIC_LIGHTS, (input.lightCount ?? lights.count) | 0)) : 0;
+  if (lights && count > 0) {
+    for (let i = 0; i < count; i++) {
+      const o = i * 4;
+      const dx = input.x - (lights.posRad[o] ?? 0);
+      const dy = input.y - (lights.posRad[o + 1] ?? 0);
+      const rad = Math.max(1.0, lights.posRad[o + 2] ?? 1);
+      const r2 = rad * rad;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < r2) {
+        const t = 1.0 - d2 / r2;
+        const att = t * t * t;
+        const ci = (lights.colorInt[o + 3] ?? 0) * att;
+        dynR += (lights.colorInt[o] ?? 0) * ci;
+        dynG += (lights.colorInt[o + 1] ?? 0) * ci;
+        dynB += (lights.colorInt[o + 2] ?? 0) * ci;
+      }
+    }
+    dynR *= lightGain;
+    dynG *= lightGain;
+    dynB *= lightGain;
+  }
+
+  const sunTintR = ((input.sunTintHex >>> 16) & 255) / 255;
+  const sunTintG = ((input.sunTintHex >>> 8) & 255) / 255;
+  const sunTintB = (input.sunTintHex & 255) / 255;
+  const sunGrad = Math.max(0, Math.min(1, 1.0 - (input.x * (0.45 / 540.0) + input.y * (0.55 / 720.0))));
+  const sunFactor = input.sunStrength * (0.08 + 0.06 * sunGrad);
+  let r = input.r + sunTintR * sunFactor;
+  let g = input.g + sunTintG * sunFactor;
+  let b = input.b + sunTintB * sunFactor;
+
+  const shadowAlpha = Math.min(0.18, Math.max(0.0, input.cloudShadowAlpha));
+  if (shadowAlpha > 0.001) {
+    const cloudMask = evalCloudShadowMask(input.x, input.y, input.cloudScrollPx, input.time, shakeXPx, shakeYPx);
+    const dim = 1.0 - cloudMask * shadowAlpha;
+    r *= dim;
+    g *= dim;
+    b *= dim;
+  }
+
+  const hazeTintR = ((input.hazeTintHex >>> 16) & 255) / 255;
+  const hazeTintG = ((input.hazeTintHex >>> 8) & 255) / 255;
+  const hazeTintB = (input.hazeTintHex & 255) / 255;
+  const topHaze = Math.max(0, Math.min(0.16, (1.0 - glslSmoothstep(0.0, 320.0, input.y)) * (input.hazeAlpha * 0.35)));
+  r = r + (hazeTintR - r) * topHaze;
+  g = g + (hazeTintG - g) * topHaze;
+  b = b + (hazeTintB - b) * topHaze;
+
+  r += dynR * 0.65;
+  g += dynG * 0.65;
+  b += dynB * 0.65;
+
+  const v = Math.max(r, g, b);
+  if (v > input.maxTerrainV && v > 1e-6) {
+    const k = input.maxTerrainV / v;
+    r *= k;
+    g *= k;
+    b *= k;
+  }
+
+  const [gr, gg, gb] = applyChromaGateRgb(r, g, b);
+  return [
+    Math.max(0, Math.min(1, gr)),
+    Math.max(0, Math.min(1, gg)),
+    Math.max(0, Math.min(1, gb)),
+  ];
+}
 
 export interface AtmosphereLightUpdate {
   readonly lightCount: number;

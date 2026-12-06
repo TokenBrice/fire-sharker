@@ -112,6 +112,18 @@
     box-shadow: none;
   }
 }
+@keyframes fs-swap-cue-pulse {
+  0%, 49% {
+    border-color: var(--cyan);
+    background: color-mix(in srgb, var(--cyan) 24%, #05080c);
+    box-shadow: 0 0 6px rgb(63 214 240 / 0.45);
+  }
+  50%, 100% {
+    border-color: color-mix(in srgb, var(--cyan) 55%, #05080c);
+    background: color-mix(in srgb, var(--cyan) 10%, #05080c);
+    box-shadow: none;
+  }
+}
 .is-pulse, .is-blink { animation: fs-blink 0.8s steps(1, end) infinite; }
 .fs-boss-armor-broken,
 .fs-boss-armor-broken.is-pulse {
@@ -653,10 +665,11 @@
   border-bottom-width: 1px;
 }
 .fs-swap-cue.is-pulsing {
+  opacity: 1;
   color: var(--cyan);
   border-color: var(--cyan);
   background: color-mix(in srgb, var(--cyan) 14%, #05080c);
-  animation: fs-blink 0.8s steps(1, end) infinite;
+  animation: fs-swap-cue-pulse 0.8s steps(1, end) infinite;
 }
 .fs-p-progress { display: inline-flex; align-items: center; gap: 4px; font: 700 11px var(--font-mono); color: var(--amber); }
 .fs-swap, .fs-avionics { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; font: 700 11px var(--font-mono); }

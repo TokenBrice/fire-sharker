@@ -8,7 +8,7 @@
  */
 import { Filter, GlProgram, UniformGroup } from 'pixi.js';
 import type { WaterShaderMode } from '@render/biomes';
-import { CHROMA_GATE_GLSL } from './chromaGate';
+import { CHROMA_GATE_GLSL, applyChromaGateRgb } from './chromaGate';
 
 /** PixiJS v8 `defaultFilter.vert` in GLSL ES 3.00. */
 export const DEFAULT_FILTER_VERT = /* glsl */ `#version 300 es
@@ -55,6 +55,7 @@ uniform sampler2D uTexture;
 uniform vec4 uInputSize;
 uniform vec4 uInputClamp;
 uniform vec4 uOutputFrame;
+uniform vec4 uGlobalFrame;
 
 uniform float uTime;
 uniform float uScrollPx;
@@ -64,10 +65,10 @@ uniform float uCurrentSpeed;
 uniform float uWaterMode;
 uniform float uMaxValue;
 ${CHROMA_GATE_GLSL}
-// Fast periodic C1 cosine approximation (avoids expensive transcendental sin/cos in software WebGL).
+// Fast periodic C1 cosine approximation matching +cos(x) (fastCos(0) == +1.0, fastCos(pi) == -1.0).
 float fastCos(float x) {
     float t = abs(fract(x * 0.15915494) * 2.0 - 1.0);
-    return 1.0 - 2.0 * t * t * (3.0 - 2.0 * t);
+    return 2.0 * t * t * (3.0 - 2.0 * t) - 1.0;
 }
 
 void main(void) {
@@ -80,23 +81,24 @@ void main(void) {
 
     vec3 rgb = c.rgb / c.a;
 
-    // World-locked water coordinates in native 540x720 render pixels (immune to camera shake).
-    vec2 wp = vTextureCoord * uInputSize.xy + uOutputFrame.xy - uShakePx;
+    // World-locked water coordinates in native 540x720 render pixels (nested-filter & shake safe).
+    vec2 wp = vTextureCoord * uInputSize.xy + uOutputFrame.xy + uGlobalFrame.xy - uShakePx;
     wp.y -= uScrollPx;
 
     float flow = uTime * max(0.25, uCurrentSpeed);
 
-    // Dual-octave non-axis-aligned wave interference for organic specular caustics.
-    float w1 = fastCos(wp.x * 0.085 + wp.y * 0.032 - flow * 1.65 - 1.5708)
-             * fastCos(wp.x * 0.048 - wp.y * 0.068 - flow * 1.15);
-    float w2 = fastCos(wp.x * 0.145 - wp.y * 0.095 + flow * 2.10 - 1.5708)
-             * fastCos(wp.x * 0.072 + wp.y * 0.115 - flow * 1.40 - 1.5708);
+    // Dual-octave non-axis-aligned wave interference with Y frequencies aligned to exact integer
+    // multiples of 2*pi/2048 (10, 22, 31, 37) for C1-seamless wrap at uScrollPx == 2048.
+    float w1 = fastCos(wp.x * 0.085 + wp.y * 0.030679616 - flow * 1.65 - 1.5708)
+             * fastCos(wp.x * 0.048 - wp.y * 0.067495155 - flow * 1.15);
+    float w2 = fastCos(wp.x * 0.145 - wp.y * 0.095106809 + flow * 2.10 - 1.5708)
+             * fastCos(wp.x * 0.072 + wp.y * 0.113514578 - flow * 1.40 - 1.5708);
     float caustic = smoothstep(0.18, 0.85, 0.5 + 0.34 * w1 + 0.24 * w2);
 
-    // Current-aligned foam/shallow shimmer concentrated on brighter water pixels.
+    // Current-aligned foam/shallow shimmer (Y freq = 72 * 2*pi/2048) on brighter water pixels.
     float lum = max(rgb.r, max(rgb.g, rgb.b));
     float shallowMask = smoothstep(0.18, 0.42, lum);
-    float ripple = smoothstep(0.55, 0.96, fastCos(wp.y * 0.22 - flow * 2.6 + fastCos(wp.x * 0.11) * 1.8 - 1.5708));
+    float ripple = smoothstep(0.55, 0.96, fastCos(wp.y * 0.220893233 - flow * 2.6 + fastCos(wp.x * 0.11) * 1.8 - 1.5708));
 
     // Mode-specific caustic highlight tint (strictly outside reserved magenta band).
     vec3 tint = vec3(0.72, 0.96, 1.0); // river / ocean / oasis cool aquamarine
@@ -117,6 +119,99 @@ void main(void) {
     finalColor = vec4(clamp(rgb, 0.0, 1.0) * c.a, c.a);
 }
 `;
+
+export interface EvalWaterCausticInput {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+  readonly x: number;
+  readonly y: number;
+  readonly time: number;
+  readonly scrollPx: number;
+  readonly shakeXPx?: number;
+  readonly shakeYPx?: number;
+  readonly causticStrength: number;
+  readonly currentSpeed: number;
+  readonly waterMode: WaterShaderMode;
+  readonly maxValue: number;
+}
+
+function glslFract(x: number): number {
+  return x - Math.floor(x);
+}
+
+function glslSmoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Pure TypeScript mirror of GLSL `fastCos(float x)` (`fastCos(0) === +1`, `fastCos(π) === -1`). */
+export function fastCos(x: number): number {
+  const t = Math.abs(glslFract(x * 0.15915494) * 2.0 - 1.0);
+  return 2.0 * t * t * (3.0 - 2.0 * t) - 1.0;
+}
+
+/** Pure TypeScript mirror of `WATER_FILTER_FRAG` (operates on normalized `[0, 1]` straight RGB). */
+export function evalWaterCausticRgb(input: EvalWaterCausticInput): [number, number, number] {
+  const wpX = input.x - (input.shakeXPx ?? 0);
+  const wpY = input.y - (input.shakeYPx ?? 0) - input.scrollPx;
+  const flow = input.time * Math.max(0.25, input.currentSpeed);
+
+  const w1 =
+    fastCos(wpX * 0.085 + wpY * 0.030679616 - flow * 1.65 - 1.5708) *
+    fastCos(wpX * 0.048 - wpY * 0.067495155 - flow * 1.15);
+  const w2 =
+    fastCos(wpX * 0.145 - wpY * 0.095106809 + flow * 2.1 - 1.5708) *
+    fastCos(wpX * 0.072 + wpY * 0.113514578 - flow * 1.4 - 1.5708);
+  const caustic = glslSmoothstep(0.18, 0.85, 0.5 + 0.34 * w1 + 0.24 * w2);
+
+  const lum = Math.max(input.r, input.g, input.b);
+  const shallowMask = glslSmoothstep(0.18, 0.42, lum);
+  const ripple = glslSmoothstep(
+    0.55,
+    0.96,
+    fastCos(wpY * 0.220893233 - flow * 2.6 + fastCos(wpX * 0.11) * 1.8 - 1.5708),
+  );
+
+  const modeIdx = WATER_MODE_INDEX[input.waterMode];
+  let tintR = 0.72;
+  let tintG = 0.96;
+  let tintB = 1.0;
+  if (modeIdx > 1.5 && modeIdx < 2.5) {
+    tintR = 1.0;
+    tintG = 0.62;
+    tintB = 0.26;
+  } else if (modeIdx > 3.5 && modeIdx < 4.5) {
+    tintR = 0.76;
+    tintG = 0.94;
+    tintB = 1.0;
+  } else if (modeIdx > 4.5) {
+    tintR = 0.96;
+    tintG = 0.94;
+    tintB = 0.84;
+  }
+
+  const strength = Math.min(0.06, Math.max(0.0, input.causticStrength));
+  const boost = caustic * strength + ripple * shallowMask * strength * 0.45;
+  let r = input.r + tintR * boost;
+  let g = input.g + tintG * boost;
+  let b = input.b + tintB * boost;
+
+  const v = Math.max(r, g, b);
+  if (v > input.maxValue && v > 1e-6) {
+    const k = input.maxValue / v;
+    r *= k;
+    g *= k;
+    b *= k;
+  }
+
+  const [gr, gg, gb] = applyChromaGateRgb(r, g, b);
+  return [
+    Math.max(0, Math.min(1, gr)),
+    Math.max(0, Math.min(1, gg)),
+    Math.max(0, Math.min(1, gb)),
+  ];
+}
 
 export interface WaterFilterUpdate {
   readonly time: number;
