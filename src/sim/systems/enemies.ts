@@ -19,6 +19,7 @@ import {
   maxInt,
   minInt,
 } from '@sim/math/fixed';
+import { pushEvent } from '../state/events';
 import { allocEnemyBullet, freeSlot, type EnemyBulletSlot, type EnemySlot, type HazardSlot, type PlayerShotSlot } from '../state/pools';
 import type { PlayerState, WorldState } from '../state/world';
 
@@ -397,6 +398,9 @@ export function spawnEnemyAttack(
   const exact = pattern === 'aimed' && attack.bulletCount === 1 && speedFx > 0
     ? fxAimVelocity(target.x - originX, target.y - originY, speedFx)
     : null;
+  let spawnedBeam = false;
+  let spawnedTelegraphBeam = false;
+  let spawnedOrdnance = false;
   for (let i = 0; i < attack.bulletCount; i++) {
     const index = allocEnemyBullet(world);
     if (index === -1) continue;
@@ -414,11 +418,31 @@ export function spawnEnemyAttack(
     b.sourceEnemyUid = sourceUid;
     b.isBoss = isBoss;
     const isBeam = populateBeamFields(b, attack);
+    if (isBeam) {
+      spawnedBeam = true;
+      if (b.telegraphTicks > 0) spawnedTelegraphBeam = true;
+    }
     b.maxAgeTicks = isBeam ? computeBeamMaxAgeTicks(attack, speedFx, b.lengthFx) : ENEMY_BULLET_MAX_AGE_TICKS;
     if (attack.ordnanceKind !== undefined && ordnance !== undefined) {
       b.ordnanceKind = attack.ordnanceKind;
       b.hpSub = ordnance.hpSub;
       b.maxHpSub = ordnance.hpSub;
+      spawnedOrdnance = true;
+    }
+  }
+  if (spawnedBeam) {
+    const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
+    if (cue !== null) {
+      cue.kind = spawnedTelegraphBeam ? 'beam_charge' : 'beam_fire';
+      cue.xFx = originX;
+      cue.yFx = originY;
+    }
+  } else if (spawnedOrdnance) {
+    const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
+    if (cue !== null) {
+      cue.kind = 'mine_deploy';
+      cue.xFx = originX;
+      cue.yFx = originY;
     }
   }
 }
@@ -455,7 +479,17 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number): voi
     if (b.telegraphTicks > 0) {
       // Beams emitted during `stepEnemies` on this tick keep their full telegraph count
       // through this tick's collision pass, matching boss beams emitted in `stepBossAI`.
-      if (b.uid < deferTelegraphFromUid) b.telegraphTicks -= 1;
+      if (b.uid < deferTelegraphFromUid) {
+        b.telegraphTicks -= 1;
+        if (b.telegraphTicks === 0 && b.isBeam) {
+          const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
+          if (cue !== null) {
+            cue.kind = 'beam_fire';
+            cue.xFx = b.x;
+            cue.yFx = b.y;
+          }
+        }
+      }
       continue;
     }
     b.x += b.vx;

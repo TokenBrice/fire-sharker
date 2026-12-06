@@ -1719,4 +1719,36 @@ describe('v1.0 atomic DB v1 -> v2 upgrade, backup, rollback, blocked opener & mi
     });
     expect(settled.unlockedAirframes).toEqual(['chassis_balanced']);
   });
+
+  it('WT2-Rem Seat 2: commitSortieSettlement durably unlocks contract reward liveries & migrateSquadronSave resets unowned equipped liveries', async () => {
+    const storage = track(await IndexedDBStorage.open({ arbitrationMs: 5 }));
+    const armed = {
+      ...createDefaultSquadronSave(),
+      contracts: { armedId: 'contract_ghost_flight', completedIds: [] },
+    };
+    const settled = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r-ghost-contract',
+      rewards: rewards(120, 40, { completedContractIds: ['contract_ghost_flight'] }),
+      squadron: armed,
+      deleteCheckpointRunId: null,
+      outcome: 'victory',
+    });
+    expect(settled.contracts.completedIds).toContain('contract_ghost_flight');
+    expect(settled.contracts.armedId).toBeNull();
+    expect(settled.unlockedLiveries).toContain('livery_graphite');
+
+    // Verify durable persistence on reload.
+    const reloaded = await storage.loadSquadron();
+    expect(reloaded?.unlockedLiveries).toContain('livery_graphite');
+
+    // Save normalization: equippedLiveries not present in unlockedLiveries fall back to DEFAULT_LIVERIES[i].
+    const normalized = migrateSquadronSave({
+      ...createDefaultSquadronSave(),
+      unlockedLiveries: ['livery_crimson', 'livery_amber'],
+      equippedLiveries: ['livery_otakebi_gold', 'livery_graphite'],
+    });
+    expect(normalized).not.toBeNull();
+    expect(normalized!.equippedLiveries).toEqual(['livery_crimson', 'livery_amber']);
+  });
 });

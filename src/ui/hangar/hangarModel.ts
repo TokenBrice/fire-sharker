@@ -208,8 +208,8 @@ export function shipStats(airframeId: AirframeId, modules: Readonly<Record<Modul
     if (eq === null) continue;
     const def = MODULES[eq.moduleId];
     if (def.slot !== slot) continue;
-    const effect = def.tiers.find((t) => t.tier === eq.tier)?.effect;
-    if (effect?.kind === 'reinforced_cell') maxShieldCharges += effect.extraCharges;
+    const behavior = def.tiers.find((t) => t.tier === eq.tier)?.behavior;
+    if (behavior?.kind === 'reinforced_cell') maxShieldCharges += behavior.extraCharges;
     if (eq.tier !== 'prototype') continue;
     for (const d of def.drawbacks) {
       if (d.kind === 'move_speed_bps') {
@@ -220,13 +220,22 @@ export function shipStats(airframeId: AirframeId, modules: Readonly<Record<Modul
       else if (d.kind === 'max_bombs') maxBombs += d.delta;
     }
   }
+  maxBombs = Math.max(1, maxBombs);
   if (airframeId === 'chassis_phantom') {
     maxShieldCharges = 1;
-    capacitorRateBonusBps = 0;
+    capacitorRateBonusBps = Math.min(0, capacitorRateBonusBps);
   } else {
     maxShieldCharges = Math.max(1, Math.min(MAX_SHIELD_CHARGES_CAP, maxShieldCharges));
   }
-  return { moveSpeedFx, focusSpeedFx, maxShieldCharges, startingBombs: af.startingBombs, maxBombs, swapRampTicks: af.swapRampTicks, capacitorRateBonusBps };
+  return {
+    moveSpeedFx,
+    focusSpeedFx,
+    maxShieldCharges,
+    startingBombs: Math.min(af.startingBombs, maxBombs),
+    maxBombs,
+    swapRampTicks: af.swapRampTicks,
+    capacitorRateBonusBps,
+  };
 }
 
 export type StatKey = 'speed' | 'focus' | 'shields' | 'bombs' | 'swap' | 'gauge';

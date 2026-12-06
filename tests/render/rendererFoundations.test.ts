@@ -398,4 +398,38 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       getContextSpy.mockRestore();
     }
   });
+
+  it('WT2-Rem Seat 3: mid-frame LRU livery eviction detaches only sprites referencing evicted source without hiding already-drawn pilot', () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.initLightingFilters();
+      renderer.mountRuntimeResources();
+      // Fill 7 LRU slots with distinct entries before the frame starts.
+      for (let i = 0; i < 7; i++) {
+        renderer.setLiveries(LIVERY_ORDER[i]!, 'livery_cobalt');
+        renderer.resolvePilotAirframeTexture('chassis_gunship', 0, 0);
+      }
+      // Configure P1 & P2 liveries BEFORE the frame (both will cache-miss mid-frame; P2 triggers LRU eviction of slot 0).
+      renderer.setLiveries(LIVERY_ORDER[7]!, 'livery_graphite');
+      const p0Tex = renderer.resolvePilotAirframeTexture('chassis_gunship', 0, 0)!; // fills slot 8 (no eviction yet)
+      const pool = (renderer as unknown as {
+        playerPool: { begin(): void; next(t: typeof p0Tex): { visible: boolean; texture: typeof p0Tex } };
+      }).playerPool;
+      pool.begin();
+      const p0Sprite = pool.next(p0Tex);
+      expect(p0Sprite.visible).toBe(true);
+      expect(p0Sprite.texture).toBe(p0Tex);
+
+      // Mid-frame Pilot 1 miss inserts 9th entry, evicting slot 0 (NOT `p0Tex.source`)!
+      const p1Tex = renderer.resolvePilotAirframeTexture('chassis_phantom', 1, 0)!;
+      expect(p1Tex.destroyed).toBe(false);
+      // Pilot 0's already-drawn sprite MUST remain visible and bound to `p0Tex`!
+      expect(p0Sprite.visible).toBe(true);
+      expect(p0Sprite.texture).toBe(p0Tex);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
+  });
 });

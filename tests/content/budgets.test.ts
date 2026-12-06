@@ -46,12 +46,13 @@ import {
   BPS_ONE,
   MAX_CAPACITOR_BONUS_BPS,
   MAX_PERM_DPS_BONUS_BPS,
+  PLAYFIELD_W_FX,
   PROTO_REINFORCED_PENALTY_BPS,
   P_SUBSTEP_DMG_BONUS_BPS,
   SHARK_FIRE_MAX_EDGE_FX,
   TICK_HZ,
 } from '@sim/constants';
-import { divTrunc, fxFromInt, minInt, scaleBps } from '@sim/math/fixed';
+import { divTrunc, fxFromInt, fxWithinRadius, minInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { getEvents } from '@sim/state/events';
 import { allocBossEnemy, allocEnemy, allocEnemyBullet, type EnemySlot } from '@sim/state/pools';
@@ -703,7 +704,7 @@ describe('v0.1b-G1 Budget Gate — Destructible Ordnance intercepts', () => {
   });
 
   it('tier stats: Military / Prototype cooldowns (30 / 20 vs 45) and the Prototype 100 px reach', () => {
-    expect(MODULES.mod_wing_point_defense.tiers.map((t) => t.effect)).toEqual([
+    expect(MODULES.mod_wing_point_defense.tiers.map((t) => t.behavior)).toEqual([
       { kind: 'point_defense', cooldownTicks: 45, rangeFx: 20_480 },
       { kind: 'point_defense', cooldownTicks: 30, rangeFx: 20_480 },
       { kind: 'point_defense', cooldownTicks: 20, rangeFx: 25_600 },
@@ -756,10 +757,10 @@ function auditResolved(resolved: ResolvedPilotLoadout, label: string): void {
     expect(resolved.capacitorRateBonusBps, `${label} drawback`).toBeLessThanOrEqual(airframe.capacitorRateBonusBps + PROTO_REINFORCED_PENALTY_BPS);
     expect(PROTO_REINFORCED_PENALTY_BPS).toBe(-4_000);
   }
-  // Phantom lock: exactly one charge and zero capacitor bonus, whatever is equipped.
+  // Phantom lock: exactly one charge and no positive capacitor bonus (negative Prototype drawbacks still apply).
   if (resolved.airframeId === 'chassis_phantom') {
     expect(resolved.maxShieldCharges, `${label} phantom charges`).toBe(1);
-    expect(resolved.capacitorRateBonusBps, `${label} phantom capacitor`).toBe(0);
+    expect(resolved.capacitorRateBonusBps, `${label} phantom capacitor`).toBeLessThanOrEqual(0);
     expect((resolved.flags & LOADOUT_FLAG.PHANTOM_LOCK) !== 0).toBe(true);
   }
   // Permanent DPS bonus (mastery clamped) and capacitor budget reported by the resolver.
@@ -802,7 +803,7 @@ describe('v0.1b-G1 Budget Gate — survival & capacitor budget audit', () => {
   it('Prototype Reinforced Cell: +1 charge paid for with exactly -4_000 bps capacitor recharge', () => {
     const cell = MODULES.mod_shield_reinforced_cell;
     expect(cell.tiers[2]!.tier).toBe('prototype');
-    expect(cell.tiers[2]!.effect).toEqual({
+    expect(cell.tiers[2]!.behavior).toEqual({
       kind: 'reinforced_cell',
       extraCharges: 1,
       shatterLockoutTicks: 180,
@@ -824,16 +825,16 @@ describe('v0.1b-G1 Budget Gate — survival & capacitor budget audit', () => {
       expect(military.capacitorRateBonusBps, `${airframeId} military capacitor`).toBe(airframe.capacitorRateBonusBps);
       if (airframeId === 'chassis_phantom') {
         expect(proto.maxShieldCharges).toBe(1);
-        expect(proto.capacitorRateBonusBps).toBe(0);
+        expect(proto.capacitorRateBonusBps).toBe(-4_000);
       } else {
         expect(proto.maxShieldCharges, `${airframeId} proto charges`).toBe(airframe.maxShieldCharges + 1);
         expect(proto.capacitorRateBonusBps, `${airframeId} proto capacitor`).toBe(airframe.capacitorRateBonusBps - 4_000);
-        expect((proto.flags & LOADOUT_FLAG.REINFORCED_PROTO) !== 0).toBe(true);
+        expect(proto.shieldCore).toEqual({ moduleId: 'mod_shield_reinforced_cell', tier: 'prototype' });
       }
     }
   });
 
-  it('chassis_phantom hard-locks maxShieldCharges === 1 and capacitorRateBonusBps === 0 with any loadout', () => {
+  it('chassis_phantom hard-locks maxShieldCharges === 1 and blocks positive capacitor bonuses while honoring Prototype drawbacks', () => {
     const resolved = resolvePlayerLoadout(
       {
         ...makeLoadout('wpn_beam', 'evol_beam_pierce', {
@@ -848,7 +849,7 @@ describe('v0.1b-G1 Budget Gate — survival & capacitor budget audit', () => {
       { masteryBps: MASTERY_MAX_BPS },
     );
     expect(resolved.maxShieldCharges).toBe(1);
-    expect(resolved.capacitorRateBonusBps).toBe(0);
+    expect(resolved.capacitorRateBonusBps).toBe(-5_000);
     expect((resolved.flags & LOADOUT_FLAG.PHANTOM_LOCK) !== 0).toBe(true);
   });
 });
@@ -1258,9 +1259,11 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
 /* Mandatory v1.0 Delivered-DPS Sweep (6 distances + S1 Boss Cluster)  */
 /* ------------------------------------------------------------------ */
 
-const SWEEP_DISTANCES_PX = [36, 72, 96, 144, 200, 260] as const;
+const SWEEP_DISTANCES_PX = [36, 72, 96, 144, 200, 260, 300] as const;
 const SWEEP_WINDOW_TICKS = 600; // 10 s @ 60 Hz (canonical measurement window)
 const SWEEP_DRAIN_TICKS = 240;
+const BOSS_CLUSTER_AIM_OFFSETS_PX = [-56, -24, 0, 23, 55] as const;
+const ESCORT_AIM_OFFSETS_PX = [-56, 55] as const;
 
 function fullMasteryFor(weaponId: WeaponId): SquadronSaveV2['weaponMastery'] {
   const tree = MASTERY_TREES[weaponId];
@@ -1307,11 +1310,18 @@ function measureDistanceSweepSub(
   return hp0 - target.hpSub;
 }
 
+interface BossClusterSample {
+  readonly bossSub: number;
+  readonly escortSub: number;
+  readonly totalSub: number;
+}
+
 /**
  * Spawns S1 Colossus's real part layout (4 turrets + core, exact offsets & radii) at
- * `bossCenterY = p1.y - 120 px` PLUS 3 nearby high-HP escorts within 56 px (one flanking left,
- * one flanking right, one near the front turret) so Arc-Chain, Buckshot Splash, Flak Shrapnel,
- * Napalm zones, and Wingmen are all stressed simultaneously against boss-part DPS!
+ * Colossus's ACTUAL runtime hover position `(PLAYFIELD_W_FX / 2, bossDef.hoverYFx)` with
+ * P1 anchored `120 px` below (`bossY + 120 px`) PLUS 3 nearby high-HP escorts within 56 px
+ * of boss parts during Step 9 collision (explicitly asserted!) so Arc-Chain, Buckshot Splash,
+ * Flak Shrapnel, Napalm zones, and Wingmen are all stressed simultaneously against boss-part DPS.
  */
 function measureBossClusterSub(
   weaponId: WeaponId,
@@ -1320,7 +1330,7 @@ function measureBossClusterSub(
   maxMastery: boolean,
   aimOffsetPx: number,
   wingmanMod?: { moduleId: ModuleId; tier: ModuleTier },
-): number {
+): BossClusterSample {
   const loadout = makeLoadout(weaponId, evolutionId, wingmanMod !== undefined ? { wingman: wingmanMod } : {});
   const resolved = resolvePlayerLoadout(
     loadout,
@@ -1340,10 +1350,14 @@ function measureBossClusterSub(
   });
   const p1 = world.players[0];
   const bossDef = BOSSES.boss_s1_colossus;
-  const bossX = p1.x;
-  const bossY = p1.y - fxFromInt(120);
+  // Anchor to Colossus's exact runtime stationary position under `patrol_sine` at `elapsedTicks = 0`
+  // so `stepBossAI` keeps every boss part aligned with the escorts during Step 9 collision!
+  const bossX = divTrunc(PLAYFIELD_W_FX, 2);
+  const bossY = bossDef.hoverYFx;
   p1.x = bossX + fxFromInt(aimOffsetPx);
+  p1.y = bossY + fxFromInt(120);
   p1.prevX = p1.x;
+  p1.prevY = p1.y;
 
   // Mount real S1 Colossus part layout in boss-reserved slots (high HP so parts survive the full window).
   const partSlots: EnemySlot[] = [];
@@ -1377,12 +1391,13 @@ function measureBossClusterSub(
   world.boss.entryRemainingTicks = 0;
   world.boss.totalHardpoints = 4;
 
-  // Non-overlapping escorts within 56 px of boss parts (both air & ground, triggering Arc/Splash/Flak/Wingmen).
+  // Non-overlapping escorts anchored within <= 56 px of Colossus's runtime boss parts (air & ground).
   const escortOffsets: readonly (readonly [number, number, 'air' | 'ground'])[] = [
-    [-44, 14, 'air'],   // 20 px left of turret_fl (within 56 px arc range)
-    [43, 14, 'air'],    // 20 px right of turret_fr (within 56 px arc range)
-    [16, 42, 'ground'], // 45 px from core & 29 px from turret_fr (within 56 px arc range, ground napalm)
+    [-56, 14, 'air'],  // 32 px left of turret_fl (-24, 14) -> within 56 px arc range
+    [55, 14, 'air'],   // 32 px right of turret_fr (+23, 14) -> within 56 px arc range
+    [0, 42, 'ground'], // 42 px from core, 37 px from turret_fl, 36 px from turret_fr -> within 56 px arc range & ground napalm
   ];
+  const escortSlots: EnemySlot[] = [];
   for (const [dxPx, dyPx, layer] of escortOffsets) {
     const idx = allocEnemy(world);
     const escort = world.pools.enemies[idx] as EnemySlot;
@@ -1396,36 +1411,48 @@ function measureBossClusterSub(
     escort.maxHpSub = TARGET_HP_SUB;
     escort.radiusFx = fxFromInt(12);
     escort.attackTimers.length = 0;
+    escortSlots.push(escort);
   }
 
-  const hpBefore = partSlots.reduce((sum, s) => sum + s.hpSub, 0);
-  // Keep boss stationary during the measurement window (Step 4+5+9 pipeline).
+  const bossHpBefore = partSlots.reduce((sum, s) => sum + s.hpSub, 0);
+  const escortHpBefore = escortSlots.reduce((sum, s) => sum + s.hpSub, 0);
+  const arcRangeFx = fxFromInt(56);
+  // Keep boss stationary at `(bossX, bossY)` during the full Step 4+5+9 pipeline.
   for (let t = 0; t < SWEEP_WINDOW_TICKS; t++) {
     world.boss.x = bossX;
     world.boss.y = bossY;
     world.boss.elapsedTicks = 0;
     stepWorld(world, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    // Keep parts locked at exact S1 offsets & reset boss AI timers so no bullets fire at P1.
+    if (t === 0) {
+      // Explicitly verify boss stayed at runtime `hoverYFx` (`120 px` above P1) and every escort is <= 56 px from a boss part!
+      expect(world.boss.y).toBe(bossY);
+      expect(p1.y - world.boss.y).toBe(fxFromInt(120));
+      for (const escort of escortSlots) {
+        const within56 = partSlots.some((part) => fxWithinRadius(escort.x, escort.y, part.x, part.y, arcRangeFx));
+        expect(within56, 'escort anchored within 56 px of boss part during runtime collision').toBe(true);
+      }
+    }
     for (let k = 0; k < bossDef.parts.length; k++) {
-      const part = bossDef.parts[k]!;
       const slot = partSlots[k]!;
-      slot.x = bossX + part.offsetXFx;
-      slot.y = bossY + part.offsetYFx;
       slot.attackTimers.length = 0;
     }
     for (const b of world.pools.enemyBullets) b.active = false;
   }
   for (let t = 0; t < 80; t++) {
-    if (!anyActiveShot(world)) break;
+    if (!anyActiveShot(world) && escortSlots.every((e) => e.burnTicks <= 0)) break;
+    world.boss.x = bossX;
+    world.boss.y = bossY;
+    world.boss.elapsedTicks = 0;
     stepWorld(world, 0, 0, QUIET_REGISTRY);
     for (const b of world.pools.enemyBullets) b.active = false;
   }
-  const hpAfter = partSlots.reduce((sum, s) => sum + s.hpSub, 0);
-  return hpBefore - hpAfter;
+  const bossSub = bossHpBefore - partSlots.reduce((sum, s) => sum + s.hpSub, 0);
+  const escortSub = escortHpBefore - escortSlots.reduce((sum, s) => sum + s.hpSub, 0);
+  return { bossSub, escortSub, totalSub: bossSub + escortSub };
 }
 
-describe('v1.0 Mandatory Delivered-DPS Sweep — 6 distances {36..260} px + S1 Colossus boss cluster (<= 1.25x)', () => {
-  it('every weapon × evolution × Lv (1..4) × max Mastery (+15% + horizontal nodes) stays <= 1.25x base at ALL 6 distances', () => {
+describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1 Colossus boss cluster (<= 1.25x)', () => {
+  it('every weapon × evolution × Lv (1..4) × max Mastery (+15% + horizontal nodes) stays <= 1.25x base at ALL 7 distances', () => {
     for (const weaponId of WEAPON_IDS) {
       const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
       for (const level of LEVELS) {
@@ -1435,7 +1462,7 @@ describe('v1.0 Mandatory Delivered-DPS Sweep — 6 distances {36..260} px + S1 C
             const maxedSub = measureDistanceSweepSub(weaponId, evoId, level, distPx, true);
             const label = `${weaponId} + ${evoId ?? 'base'} Lv${level} @${distPx}px`;
             if (baseSub === 0) {
-              // e.g., wpn_flame @ 260 px (beyond 250 px hard cap): maxed must also deliver 0!
+              // e.g., wpn_flame @ 260/300 px (beyond 250 px hard cap): maxed must also deliver 0!
               expect(maxedSub, `${label} beyond cap`).toBe(0);
             } else {
               const ratio = maxedSub / baseSub;
@@ -1447,37 +1474,67 @@ describe('v1.0 Mandatory Delivered-DPS Sweep — 6 distances {36..260} px + S1 C
     }
   });
 
-  it('every weapon × evolution × Lv (1..4) × max Mastery stays <= 1.25x base against S1 Colossus part layout + nearby escorts within 56 px', () => {
-    // Test both center-core aim (0 px) and front-left turret aim (-24 px) with escorts in front of turrets & core.
-    for (const aimOffsetPx of [0, -24]) {
-      for (const weaponId of WEAPON_IDS) {
-        const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
-        for (const level of LEVELS) {
-          const baseBossSub = measureBossClusterSub(weaponId, null, level, false, aimOffsetPx);
-          expect(baseBossSub, `base ${weaponId} Lv${level} aim=${aimOffsetPx}px hits boss`).toBeGreaterThan(0);
-          for (const evoId of evos) {
-            const maxedBossSub = measureBossClusterSub(weaponId, evoId, level, true, aimOffsetPx);
-            const ratio = maxedBossSub / baseBossSub;
-            expect(
-              ratio,
-              `S1 cluster ${weaponId} + ${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${ratio.toFixed(4)} (${maxedBossSub}/${baseBossSub})`,
-            ).toBeLessThanOrEqual(1.25);
+  it('every weapon × evolution × Lv (1..4) × max Mastery stays <= 1.25x base against S1 Colossus runtime layout + <=56px escorts across boss & escort aim offsets', () => {
+    for (const weaponId of WEAPON_IDS) {
+      const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
+      for (const level of LEVELS) {
+        const baseSamples = new Map<number, BossClusterSample>();
+        let peakBaseBoss = 0;
+        let peakBaseTotal = 0;
+        for (const aimOffsetPx of BOSS_CLUSTER_AIM_OFFSETS_PX) {
+          const base = measureBossClusterSub(weaponId, null, level, false, aimOffsetPx);
+          baseSamples.set(aimOffsetPx, base);
+          if (base.bossSub > peakBaseBoss) peakBaseBoss = base.bossSub;
+          if (base.totalSub > peakBaseTotal) peakBaseTotal = base.totalSub;
+        }
+        expect(peakBaseBoss, `base ${weaponId} Lv${level} peak boss hit`).toBeGreaterThan(0);
+
+        for (const evoId of evos) {
+          let peakEvoBoss = 0;
+          for (const aimOffsetPx of BOSS_CLUSTER_AIM_OFFSETS_PX) {
+            const base = baseSamples.get(aimOffsetPx)!;
+            const maxed = measureBossClusterSub(weaponId, evoId, level, true, aimOffsetPx);
+            if (maxed.bossSub > peakEvoBoss) peakEvoBoss = maxed.bossSub;
+
+            // For every aim offset where base hits the boss directly (>= 50% of peak), assert evoBoss <= 1.25x baseBoss.
+            if (base.bossSub >= peakBaseBoss * 0.5) {
+              const bossRatio = maxed.bossSub / base.bossSub;
+              expect(
+                bossRatio,
+                `S1 cluster boss ${weaponId} + ${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${bossRatio.toFixed(4)} (${maxed.bossSub}/${base.bossSub})`,
+              ).toBeLessThanOrEqual(1.25);
+            }
+
+            // At escort-facing aim offsets, total cluster DPS (boss + escorts) must stay bounded <= 1.25x max(peakBaseTotal, base.totalSub).
+            if ((ESCORT_AIM_OFFSETS_PX as readonly number[]).includes(aimOffsetPx)) {
+              const denom = Math.max(peakBaseTotal, base.totalSub);
+              const totalRatio = maxed.totalSub / denom;
+              expect(
+                totalRatio,
+                `S1 cluster escort-aim total ${weaponId} + ${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${totalRatio.toFixed(4)} (${maxed.totalSub}/${denom})`,
+              ).toBeLessThanOrEqual(1.25);
+            }
           }
+          const peakRatio = peakEvoBoss / peakBaseBoss;
+          expect(
+            peakRatio,
+            `S1 cluster peak boss ${weaponId} + ${evoId ?? 'base'} Lv${level} ratio=${peakRatio.toFixed(4)} (${peakEvoBoss}/${peakBaseBoss})`,
+          ).toBeLessThanOrEqual(1.25);
         }
       }
     }
   });
 
   it('Prototype Flank Turrets and Prototype Micro-Missiles add strictly 0 boss-part DPS in the S1 Colossus cluster', () => {
-    const baseSub = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, 0);
+    const baseSub = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, 0).bossSub;
     const withFlank = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, 0, {
       moduleId: 'mod_wing_flank_turrets',
       tier: 'prototype',
-    });
+    }).bossSub;
     const withMissiles = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, 0, {
       moduleId: 'mod_wing_micro_missile',
       tier: 'prototype',
-    });
+    }).bossSub;
     expect(withFlank).toBe(baseSub);
     expect(withMissiles).toBe(baseSub);
   });

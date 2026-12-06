@@ -8,6 +8,7 @@
 // advance, checkpoint retirement, or Hangar mutation executes atomically in a single
 // transaction.
 import { AIRFRAMES, applyAirframeAutoUnlocks } from '../content/airframes';
+import { getContractDef } from '../content/contracts';
 import { isLiveryId } from '../content/liveries';
 import { MODULES } from '../content/modules';
 import { CONTENT_REGISTRY } from '../content/registry';
@@ -688,6 +689,14 @@ function creditRewards(
       ? null
       : base.contracts.armedId;
 
+  const contractLiveries: LiveryId[] = [];
+  for (const cid of total.completedContractIds ?? []) {
+    const cdef = getContractDef(cid);
+    if (cdef !== undefined && cdef.rewardLiveryId !== null) contractLiveries.push(cdef.rewardLiveryId);
+  }
+  const unlockedLiveries =
+    contractLiveries.length > 0 ? unionAll(base.unlockedLiveries, contractLiveries) : base.unlockedLiveries;
+
   let reachXpBonus = 0;
   let reachXpPaidBossIds = base.reachXpPaidBossIds;
   if (opts.payReachXp && total.reachedBossIds.length > 0) {
@@ -710,6 +719,7 @@ function creditRewards(
     reachedBossIds: unionAll(base.reachedBossIds, total.reachedBossIds),
     reachXpPaidBossIds,
     weaponMastery: mastery,
+    unlockedLiveries,
     contracts: { armedId, completedIds: completedContracts },
     threatRankUnlocked: base.threatRankUnlocked || total.trueClear === true,
   });
@@ -1060,12 +1070,12 @@ export function migrateSquadronSave(raw: unknown): SquadronSaveV2 | null {
   }
 
   const rawContracts = isRecord(raw.contracts) ? raw.contracts : {};
+  const unlockedLiveries = unionAll(strArray(raw.unlockedLiveries).filter(isLiveryId), DEFAULT_LIVERIES);
   const rawEquipped = Array.isArray(raw.equippedLiveries) ? raw.equippedLiveries : [];
   const equippedLiveries: readonly [LiveryId, LiveryId] = [
-    isLiveryId(rawEquipped[0]) ? rawEquipped[0] : DEFAULT_LIVERIES[0],
-    isLiveryId(rawEquipped[1]) ? rawEquipped[1] : DEFAULT_LIVERIES[1],
+    isLiveryId(rawEquipped[0]) && unlockedLiveries.includes(rawEquipped[0]) ? rawEquipped[0] : DEFAULT_LIVERIES[0],
+    isLiveryId(rawEquipped[1]) && unlockedLiveries.includes(rawEquipped[1]) ? rawEquipped[1] : DEFAULT_LIVERIES[1],
   ];
-  const unlockedLiveries = unionAll(strArray(raw.unlockedLiveries).filter(isLiveryId), DEFAULT_LIVERIES);
 
   const reachedBossIds = strArray(raw.reachedBossIds) as BossId[];
   const reachXpPaidBossIds = Array.isArray(raw.reachXpPaidBossIds)

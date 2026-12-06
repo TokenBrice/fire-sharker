@@ -5,8 +5,6 @@
 
 import { PICKUP_PULL_MASK, type BlueprintDef, type BlueprintId, type ModuleDef, type ModuleId } from './types';
 
-const PROTO_ORDNANCE_BOSS_CAP_SUB = 36_000;
-
 export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
   /* ---------------------------------------------------------------- */
   /* Shield Core (3 modules)                                          */
@@ -22,13 +20,11 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 1,
         salvageCost: 100,
         blueprintId: 'bp_mod_shield_graze_siphon',
-        effect: { kind: 'graze_siphon', gaugeUnits: 750 },
         behavior: {
           kind: 'graze_siphon',
           grazeBonusBps: 2_500,
           overflowFragBonusBps: 0,
           grazeMomentumBonusBps: 0,
-          gaugeUnits: 750,
         },
       },
       {
@@ -36,13 +32,11 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 1,
         salvageCost: 240,
         blueprintId: null,
-        effect: { kind: 'graze_siphon', gaugeUnits: 1_050 },
         behavior: {
           kind: 'graze_siphon',
           grazeBonusBps: 3_500,
           overflowFragBonusBps: 2_500,
           grazeMomentumBonusBps: 0,
-          gaugeUnits: 1_050,
         },
       },
       {
@@ -50,13 +44,11 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 3,
         salvageCost: 420,
         blueprintId: null,
-        effect: { kind: 'graze_siphon', gaugeUnits: 1_500 },
         behavior: {
           kind: 'graze_siphon',
           grazeBonusBps: 5_000,
           overflowFragBonusBps: 2_500,
           grazeMomentumBonusBps: 1_500,
-          gaugeUnits: 1_500,
         },
       },
     ],
@@ -74,7 +66,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 120,
         blueprintId: 'bp_mod_shield_reinforced_cell',
-        effect: { kind: 'reinforced_cell', extraCharges: 0, shatterLockoutTicks: 144, clearsOrdnance: true, ramBoost: false },
         behavior: { kind: 'reinforced_cell', extraCharges: 0, shatterLockoutTicks: 144, clearsOrdnance: true, ramBoost: false },
       },
       {
@@ -82,7 +73,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 260,
         blueprintId: null,
-        effect: { kind: 'reinforced_cell', extraCharges: 0, shatterLockoutTicks: 126, clearsOrdnance: true, ramBoost: true },
         behavior: { kind: 'reinforced_cell', extraCharges: 0, shatterLockoutTicks: 126, clearsOrdnance: true, ramBoost: true },
       },
       {
@@ -90,7 +80,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 3,
         salvageCost: 440,
         blueprintId: null,
-        effect: { kind: 'reinforced_cell', extraCharges: 1, shatterLockoutTicks: 180, clearsOrdnance: true, ramBoost: true },
         behavior: { kind: 'reinforced_cell', extraCharges: 1, shatterLockoutTicks: 180, clearsOrdnance: true, ramBoost: true },
       },
     ],
@@ -108,13 +97,11 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 1,
         salvageCost: 100,
         blueprintId: 'bp_mod_shield_kill_surge',
-        effect: { kind: 'graze_siphon', gaugeUnits: 750 },
         behavior: {
           kind: 'kill_surge',
           killBonusBps: 2_500,
           medalBonusBps: 0,
           refreshesChainGrace: false,
-          grazeCapacitorPenaltyBps: 0,
         },
       },
       {
@@ -122,13 +109,11 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 1,
         salvageCost: 240,
         blueprintId: null,
-        effect: { kind: 'graze_siphon', gaugeUnits: 1_050 },
         behavior: {
           kind: 'kill_surge',
           killBonusBps: 3_500,
           medalBonusBps: 3_500,
           refreshesChainGrace: false,
-          grazeCapacitorPenaltyBps: 0,
         },
       },
       {
@@ -136,17 +121,15 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 3,
         salvageCost: 420,
         blueprintId: null,
-        effect: { kind: 'graze_siphon', gaugeUnits: 1_500 },
         behavior: {
           kind: 'kill_surge',
           killBonusBps: 5_000,
           medalBonusBps: 5_000,
           refreshesChainGrace: true,
-          grazeCapacitorPenaltyBps: -5_000,
         },
       },
     ],
-    drawbacks: [],
+    drawbacks: [{ kind: 'graze_capacitor_bps', bps: -5_000 }],
     tags: ['has_shield_core'],
   },
 
@@ -164,7 +147,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 1,
         salvageCost: 100,
         blueprintId: 'bp_mod_wing_point_defense',
-        effect: { kind: 'point_defense', cooldownTicks: 45, rangeFx: 20_480 },
         behavior: { kind: 'point_defense', cooldownTicks: 45, rangeFx: 20_480 },
       },
       {
@@ -172,7 +154,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 1,
         salvageCost: 240,
         blueprintId: null,
-        effect: { kind: 'point_defense', cooldownTicks: 30, rangeFx: 20_480 },
         behavior: { kind: 'point_defense', cooldownTicks: 30, rangeFx: 20_480 },
       },
       {
@@ -180,7 +161,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 3,
         salvageCost: 420,
         blueprintId: null,
-        effect: { kind: 'point_defense', cooldownTicks: 20, rangeFx: 25_600 },
         behavior: { kind: 'point_defense', cooldownTicks: 20, rangeFx: 25_600 },
       },
     ],
@@ -188,7 +168,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
     tags: ['has_wingman'],
   },
 
-  // Wingman — twin flank pods (±20 px, ±64 Ang, 120 SubHp / 12t); 0 boss-part damage, never intercepts bullets.
+  // Wingman — twin flank pods (±15 px, ±64 Ang, 120 SubHp / 12t); 0 boss-part damage, never intercepts bullets.
   mod_wing_flank_turrets: {
     id: 'mod_wing_flank_turrets',
     slot: 'wingman',
@@ -198,7 +178,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 1,
         salvageCost: 120,
         blueprintId: 'bp_mod_wing_flank_turrets',
-        effect: { kind: 'point_defense', cooldownTicks: 12, rangeFx: 16_384 },
         behavior: {
           kind: 'flank_turrets',
           damageSub: 120,
@@ -212,7 +191,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 260,
         blueprintId: null,
-        effect: { kind: 'point_defense', cooldownTicks: 12, rangeFx: 16_384 },
         behavior: {
           kind: 'flank_turrets',
           damageSub: 120,
@@ -226,7 +204,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 3,
         salvageCost: 440,
         blueprintId: null,
-        effect: { kind: 'point_defense', cooldownTicks: 12, rangeFx: 16_384 },
         behavior: {
           kind: 'flank_turrets',
           damageSub: 120,
@@ -250,7 +227,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 140,
         blueprintId: 'bp_mod_wing_micro_missile',
-        effect: { kind: 'point_defense', cooldownTicks: 60, rangeFx: 46_080 },
         behavior: {
           kind: 'micro_missile',
           missileCount: 2,
@@ -265,7 +241,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 280,
         blueprintId: null,
-        effect: { kind: 'point_defense', cooldownTicks: 60, rangeFx: 46_080 },
         behavior: {
           kind: 'micro_missile',
           missileCount: 2,
@@ -280,7 +255,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 3,
         salvageCost: 460,
         blueprintId: null,
-        effect: { kind: 'point_defense', cooldownTicks: 60, rangeFx: 46_080 },
         behavior: {
           kind: 'micro_missile',
           missileCount: 4,
@@ -310,7 +284,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 120,
         blueprintId: 'bp_mod_ord_salvage_emp',
-        effect: { kind: 'salvage_emp', bulletCap: 50, salvagePerBullet: 1, ordnanceSalvage: 0 },
         behavior: { kind: 'salvage_emp', bulletCap: 50, salvagePerBullet: 1, ordnanceSalvage: 0 },
       },
       {
@@ -318,7 +291,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 260,
         blueprintId: null,
-        effect: { kind: 'salvage_emp', bulletCap: 50, salvagePerBullet: 1, ordnanceSalvage: 3 },
         behavior: { kind: 'salvage_emp', bulletCap: 50, salvagePerBullet: 1, ordnanceSalvage: 3 },
       },
       {
@@ -326,17 +298,15 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 3,
         salvageCost: 460,
         blueprintId: null,
-        effect: { kind: 'salvage_emp', bulletCap: 50, salvagePerBullet: 2, ordnanceSalvage: 3 },
         behavior: {
           kind: 'salvage_emp',
           bulletCap: 50,
           salvagePerBullet: 2,
           ordnanceSalvage: 3,
-          bombBossDamageCapSub: PROTO_ORDNANCE_BOSS_CAP_SUB,
         },
       },
     ],
-    drawbacks: [],
+    drawbacks: [{ kind: 'bomb_boss_cap_bps', bps: -4_000 }],
     tags: ['has_ordnance_mod'],
   },
 
@@ -351,7 +321,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 140,
         blueprintId: 'bp_mod_ord_napalm_barrage',
-        effect: { kind: 'salvage_emp', bulletCap: 0, salvagePerBullet: 0, ordnanceSalvage: 0 },
         behavior: {
           kind: 'napalm_barrage',
           zoneCount: 4,
@@ -365,7 +334,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 280,
         blueprintId: null,
-        effect: { kind: 'salvage_emp', bulletCap: 0, salvagePerBullet: 0, ordnanceSalvage: 0 },
         behavior: {
           kind: 'napalm_barrage',
           zoneCount: 6,
@@ -379,18 +347,16 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 3,
         salvageCost: 460,
         blueprintId: null,
-        effect: { kind: 'salvage_emp', bulletCap: 0, salvagePerBullet: 0, ordnanceSalvage: 0 },
         behavior: {
           kind: 'napalm_barrage',
           zoneCount: 6,
           radiusFx: 6_144,
           dpsSub: 4_000,
           durationTicks: 240,
-          bombBossDamageCapSub: PROTO_ORDNANCE_BOSS_CAP_SUB,
         },
       },
     ],
-    drawbacks: [],
+    drawbacks: [{ kind: 'bomb_boss_cap_bps', bps: -4_000 }],
     tags: ['has_ordnance_mod'],
   },
 
@@ -408,7 +374,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 100,
         blueprintId: 'bp_mod_avio_afterburner',
-        effect: { kind: 'afterburner', dashTicks: 10, speedFx: 2048, cooldownTicks: 300 },
         behavior: { kind: 'afterburner', dashTicks: 10, speedFx: 2048, cooldownTicks: 300 },
       },
       {
@@ -416,7 +381,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 240,
         blueprintId: null,
-        effect: { kind: 'afterburner', dashTicks: 10, speedFx: 2048, cooldownTicks: 240 },
         behavior: { kind: 'afterburner', dashTicks: 10, speedFx: 2048, cooldownTicks: 240 },
       },
       {
@@ -424,7 +388,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 3,
         salvageCost: 420,
         blueprintId: null,
-        effect: { kind: 'afterburner', dashTicks: 14, speedFx: 2304, cooldownTicks: 300 },
         behavior: { kind: 'afterburner', dashTicks: 14, speedFx: 2304, cooldownTicks: 300 },
       },
     ],
@@ -442,24 +405,21 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 140,
         blueprintId: 'bp_mod_avio_power_retention',
-        effect: { kind: 'power_retention', retentionBps: 5_000 },
-        behavior: { kind: 'power_retention', tier: 1, subProgressRetentionBps: 0, dropsRecoveryShard: false },
+        behavior: { kind: 'power_retention', subProgressRetentionBps: 0, dropsRecoveryShard: false },
       },
       {
         tier: 'military',
         techTier: 2,
         salvageCost: 280,
         blueprintId: null,
-        effect: { kind: 'power_retention', retentionBps: 7_500 },
-        behavior: { kind: 'power_retention', tier: 2, subProgressRetentionBps: 5_000, dropsRecoveryShard: false },
+        behavior: { kind: 'power_retention', subProgressRetentionBps: 5_000, dropsRecoveryShard: false },
       },
       {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 460,
         blueprintId: null,
-        effect: { kind: 'power_retention', retentionBps: 10_000 },
-        behavior: { kind: 'power_retention', tier: 3, subProgressRetentionBps: 10_000, dropsRecoveryShard: true },
+        behavior: { kind: 'power_retention', subProgressRetentionBps: 10_000, dropsRecoveryShard: true },
       },
     ],
     drawbacks: [{ kind: 'capacitor_rate_bps', bps: -1_000 }],
@@ -476,7 +436,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 1,
         salvageCost: 100,
         blueprintId: 'bp_mod_avio_medal_tractor',
-        effect: { kind: 'power_retention', retentionBps: 3_600 },
         behavior: {
           kind: 'medal_tractor',
           radiusFx: 9_216, // 36 px
@@ -488,7 +447,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 240,
         blueprintId: null,
-        effect: { kind: 'power_retention', retentionBps: 4_800 },
         behavior: {
           kind: 'medal_tractor',
           radiusFx: 12_288, // 48 px
@@ -500,7 +458,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 3,
         salvageCost: 420,
         blueprintId: null,
-        effect: { kind: 'power_retention', retentionBps: 6_400 },
         behavior: {
           kind: 'medal_tractor',
           radiusFx: 16_384, // 64 px
@@ -522,7 +479,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 120,
         blueprintId: 'bp_mod_avio_drone_focus',
-        effect: { kind: 'afterburner', dashTicks: 180, speedFx: 1280, cooldownTicks: 900 },
         behavior: {
           kind: 'drone_focus',
           durationTicks: 180,
@@ -536,7 +492,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 2,
         salvageCost: 260,
         blueprintId: null,
-        effect: { kind: 'afterburner', dashTicks: 240, speedFx: 1280, cooldownTicks: 900 },
         behavior: {
           kind: 'drone_focus',
           durationTicks: 240,
@@ -550,7 +505,6 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         techTier: 3,
         salvageCost: 440,
         blueprintId: null,
-        effect: { kind: 'afterburner', dashTicks: 300, speedFx: 1280, cooldownTicks: 900 },
         behavior: {
           kind: 'drone_focus',
           durationTicks: 300,

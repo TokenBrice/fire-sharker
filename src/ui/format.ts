@@ -3,14 +3,15 @@
 // Everything here maps integer sim/save units (ticks, bps, SubHp, gauge %) to short
 // arcade-cabinet readouts. No React, no DOM, no sim mutation.
 import { RENDER_H, RENDER_SCALE, RENDER_W, type DisplayScaleMode } from '@content/display';
-import type {
-  LoadoutTag,
-  ModuleDrawbackDef,
-  ModuleEffectDef,
-  ModuleSlot,
-  ModuleTier,
-  RetrofitEffectDef,
-  WeaponId,
+import {
+  PICKUP_PULL_MASK,
+  type LoadoutTag,
+  type ModuleBehaviorDef,
+  type ModuleDrawbackDef,
+  type ModuleSlot,
+  type ModuleTier,
+  type RetrofitEffectDef,
+  type WeaponId,
 } from '@content/types';
 import { STRINGS_EN } from '@content/strings.en';
 import { SQUADRON_RANK_STEP_AFTER_6, rankFromXp, xpThresholdForRank } from '@content/unlockRules';
@@ -177,34 +178,83 @@ export function bossOutcomeLabel(d: {
 
 const px = (fx: number): number => Math.round(fx / 256);
 
-/** One-line tactical summary of a module tier effect. */
-export function describeModuleEffect(e: ModuleEffectDef): string {
-  switch (e.kind) {
+/** One-line tactical summary of a module tier behavior (all 12 v1.0 modules). */
+export function describeModuleEffect(b: ModuleBehaviorDef): string {
+  switch (b.kind) {
     case 'graze_siphon':
-      return `+${formatCount(e.gaugeUnits)} SHIELD GAUGE PER GRAZE`;
+      return [
+        `${formatBpsPercent(b.grazeBonusBps)} GRAZE CAP`,
+        b.overflowFragBonusBps > 0 ? `${formatBpsPercent(b.overflowFragBonusBps)} OVERFLOW FRAGS` : null,
+        b.grazeMomentumBonusBps > 0 ? `${formatBpsPercent(b.grazeMomentumBonusBps)} MOMENTUM` : null,
+      ]
+        .filter((x): x is string => x !== null)
+        .join(' · ');
+    case 'kill_surge':
+      return [
+        `${formatBpsPercent(b.killBonusBps)} KILL CAP`,
+        b.medalBonusBps > 0 ? `${formatBpsPercent(b.medalBonusBps)} MEDAL CAP` : null,
+        b.refreshesChainGrace ? 'CHAIN GRACE REFRESH' : null,
+      ]
+        .filter((x): x is string => x !== null)
+        .join(' · ');
     case 'reinforced_cell':
       return [
-        e.extraCharges > 0 ? `+${e.extraCharges} MAX CHARGE` : null,
-        `${formatSeconds(e.shatterLockoutTicks)} LOCKOUT`,
-        e.clearsOrdnance ? 'CLEARS ORDNANCE' : null,
-        e.ramBoost ? 'RAM KNOCKBACK' : null,
+        b.extraCharges > 0 ? `+${b.extraCharges} MAX CHARGE` : null,
+        `${formatSeconds(b.shatterLockoutTicks)} LOCKOUT`,
+        b.clearsOrdnance ? 'CLEARS ORDNANCE' : null,
+        b.ramBoost ? 'RAM KNOCKBACK' : null,
       ]
         .filter((x): x is string => x !== null)
         .join(' · ');
     case 'point_defense':
-      return `INTERCEPT ORDNANCE · ${px(e.rangeFx)}px · ${formatSeconds(e.cooldownTicks)} CD`;
+      return `INTERCEPT ORDNANCE · ${px(b.rangeFx)}px · ${formatSeconds(b.cooldownTicks)} CD`;
+    case 'flank_turrets':
+      return [
+        `${b.dartsPerPod * 2} FLANK DARTS · ${formatSeconds(b.cooldownTicks)} CD`,
+        b.tracksAirborneRadiusFx > 0 ? `TRACKS AIR ${px(b.tracksAirborneRadiusFx)}px` : 'FIXED ±22.5°',
+        '0 BOSS DMG',
+      ].join(' · ');
+    case 'micro_missile':
+      return [
+        `${b.missileCount} HOMING MISSILES · ${formatSeconds(b.cooldownTicks)} CD`,
+        b.targetsGround ? 'AIR + GROUND' : 'AIR ONLY',
+        '0 BOSS DMG',
+      ].join(' · ');
     case 'salvage_emp':
       return [
-        `CONVERT ${e.bulletCap} BULLETS`,
-        `${e.salvagePerBullet} SALVAGE/EA`,
-        e.ordnanceSalvage > 0 ? `+${e.ordnanceSalvage} ORDNANCE` : null,
+        `CONVERT ${b.bulletCap} BULLETS`,
+        `${b.salvagePerBullet} SALVAGE/EA`,
+        b.ordnanceSalvage > 0 ? `+${b.ordnanceSalvage} ORDNANCE` : null,
       ]
         .filter((x): x is string => x !== null)
         .join(' · ');
+    case 'napalm_barrage':
+      return `${b.zoneCount} GROUND NAPALM ZONES · ${formatSeconds(b.durationTicks)} · 0 BOSS DMG`;
     case 'afterburner':
-      return `${e.dashTicks}t DASH · ${(e.speedFx / 640).toFixed(1)}× · ${formatSeconds(e.cooldownTicks)} CD`;
+      return `${b.dashTicks}t DASH · ${(b.speedFx / 640).toFixed(1)}× · ${formatSeconds(b.cooldownTicks)} CD`;
     case 'power_retention':
-      return `RETAIN ${formatBpsPercent(e.retentionBps, false)} OF LOST TIER`;
+      return [
+        'RETAIN WEAPON TIER (1/ACT)',
+        b.subProgressRetentionBps > 0 ? `+${formatBpsPercent(b.subProgressRetentionBps, false)} P PROGRESS` : null,
+        b.dropsRecoveryShard ? '+1 RECOVERY SHARD' : null,
+      ]
+        .filter((x): x is string => x !== null)
+        .join(' · ');
+    case 'medal_tractor': {
+      const pulls: string[] = [];
+      if ((b.pullMask & PICKUP_PULL_MASK.MEDAL) !== 0) pulls.push('MEDALS');
+      if ((b.pullMask & PICKUP_PULL_MASK.BOMB) !== 0) pulls.push('BOMBS');
+      if ((b.pullMask & PICKUP_PULL_MASK.POWER) !== 0) pulls.push('POWER');
+      return `TRACTOR ${px(b.radiusFx)}px · ${pulls.join(' + ')}`;
+    }
+    case 'drone_focus':
+      return [
+        `2× WINGMAN CADENCE · ${formatSeconds(b.durationTicks)} · ${formatSeconds(b.cooldownTicks)} CD`,
+        b.locksFlankForward ? 'LOCKS FLANK FWD' : null,
+        b.resetsWingmanCooldown ? 'RESETS WINGMAN CD' : null,
+      ]
+        .filter((x): x is string => x !== null)
+        .join(' · ');
   }
 }
 
@@ -215,6 +265,10 @@ export function describeDrawback(d: ModuleDrawbackDef): string {
       return `${formatBpsPercent(d.bps)} MOVE SPEED`;
     case 'capacitor_rate_bps':
       return `${formatBpsPercent(d.bps)} CAPACITOR RATE`;
+    case 'graze_capacitor_bps':
+      return `${formatBpsPercent(d.bps)} GRAZE CAPACITOR`;
+    case 'bomb_boss_cap_bps':
+      return `${formatBpsPercent(d.bps)} BOSS BOMB CAP`;
     case 'avionics_cooldown_ticks':
       return `+${formatSeconds(d.ticks)} AVIONICS CD`;
     case 'max_shield_charges':

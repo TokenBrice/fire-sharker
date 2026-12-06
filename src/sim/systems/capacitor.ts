@@ -50,12 +50,13 @@ export function creditCapacitor(
   if (source === 'trickle' && world.timeline.isBossSegment) return 0;
 
   const isPhantom = (p.loadout.flags & LOADOUT_FLAG.PHANTOM_LOCK) !== 0;
-  let effectiveBonus = isPhantom
-    ? 0
-    : clampInt(p.loadout.capacitorRateBonusBps, MIN_CAPACITOR_BONUS_BPS, MAX_CAPACITOR_BONUS_BPS);
-  if (!isPhantom) effectiveBonus = minInt(effectiveBonus + extraBonusBps, MAX_CAPACITOR_BONUS_BPS);
+  const capCeiling = isPhantom ? 0 : MAX_CAPACITOR_BONUS_BPS;
+  // Phantom hard-blocks positive bonuses (ceiling 0) while still honoring negative Prototype drawbacks.
+  let effectiveBonus = clampInt(p.loadout.capacitorRateBonusBps, MIN_CAPACITOR_BONUS_BPS, capCeiling);
+  const appliedExtra = isPhantom ? minInt(0, extraBonusBps) : extraBonusBps;
+  effectiveBonus = clampInt(effectiveBonus + appliedExtra, MIN_CAPACITOR_BONUS_BPS, capCeiling);
   if (!isPhantom && source === 'graze' && p.retrofits.includes('rf_graze_overcharge')) {
-    effectiveBonus = minInt(effectiveBonus + GRAZE_OVERCHARGE_BPS, MAX_CAPACITOR_BONUS_BPS);
+    effectiveBonus = minInt(effectiveBonus + GRAZE_OVERCHARGE_BPS, capCeiling);
   }
   const scaled = scaleBps(rawUnits, BPS_ONE + effectiveBonus);
   if (scaled <= 0) return 0;

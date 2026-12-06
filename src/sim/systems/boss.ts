@@ -701,6 +701,15 @@ function nearestAlivePilot(world: WorldState, x: number, y: number): PlayerState
   return best;
 }
 
+function emitBossAttackCue(world: WorldState, x: number, y: number, kind: string): void {
+  const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
+  if (cue !== null) {
+    cue.xFx = x;
+    cue.yFx = y;
+    cue.kind = kind;
+  }
+}
+
 function fireAttack(
   world: WorldState,
   registry: ContentRegistry,
@@ -710,6 +719,7 @@ function fireAttack(
   sourceUid: number,
 ): void {
   const pattern = attack.pattern as ExtendedEnemyAttackPattern;
+  const uidBefore = world.nextUid;
   switch (pattern) {
     case 'aimed': {
       const target = nearestAlivePilot(world, x, y);
@@ -750,24 +760,26 @@ function fireAttack(
       const target = nearestAlivePilot(world, x, y);
       const baseAngle = target !== null ? fxAtan2(target.y - y, target.x - x) : ANGLE_DOWN;
       emitFan(world, registry, x, y, attack, sourceUid, baseAngle);
-      const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
-      if (cue !== null) {
-        cue.xFx = x;
-        cue.yFx = y;
-        cue.kind = 'beam';
-      }
       break;
     }
     case 'rail_line': {
       emitFan(world, registry, x, y, attack, sourceUid, ANGLE_DOWN);
-      const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
-      if (cue !== null) {
-        cue.xFx = x;
-        cue.yFx = y;
-        cue.kind = 'rail_line';
-      }
       break;
     }
+  }
+  if (world.nextUid === uidBefore) return;
+  const isBeamAttack = pattern === 'beam' || pattern === 'rail_line' || attack.isBeam === true;
+  if (isBeamAttack) {
+    let hasTelegraph = false;
+    for (const b of world.pools.enemyBullets) {
+      if (b.active && b.uid >= uidBefore && b.isBeam && b.telegraphTicks > 0) {
+        hasTelegraph = true;
+        break;
+      }
+    }
+    emitBossAttackCue(world, x, y, hasTelegraph ? 'beam_charge' : 'beam_fire');
+  } else if (attack.ordnanceKind !== undefined && registry.ordnance[attack.ordnanceKind] !== undefined) {
+    emitBossAttackCue(world, x, y, 'mine_deploy');
   }
 }
 

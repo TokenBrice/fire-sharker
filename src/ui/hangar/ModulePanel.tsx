@@ -49,7 +49,7 @@ export function ModulePanel({ save, pilot, loadout, actions, nav }: HangarPanelP
                   <Badge tone={TIER_TONE[tier]}>{STRINGS_EN.moduleTiers[tier].toUpperCase()}</Badge>
                   <StateRibbon ribbon={craftRibbon(state, equipped, salvageShort(save, tierDef.salvageCost))} />
                 </span>
-                <span className="fs-hangar-tiereffect">{describeModuleEffect(tierDef.effect)}</span>
+                <span className="fs-hangar-tiereffect">{describeModuleEffect(tierDef.behavior)}</span>
                 {tier === 'prototype' &&
                   def.drawbacks.map((d, i) => (
                     <span key={i} className="fs-hangar-drawback">

@@ -8,6 +8,8 @@
  *  - Survival ceilings (<= 2 shields, Phantom lock, <= +50% Cap, >= 60s floor, <= 2 hits/10s, EMP <= 50 / 0 Cap)
  */
 import { describe, expect, it } from 'vitest';
+import { SfxRouter } from '@audio/sfx';
+import type { AudioSimEvent, SfxId } from '@audio/types';
 import { BOSSES } from '@content/bosses';
 import { CONTRACT_ORDER, CONTRACTS, type KnownContractId } from '@content/contracts';
 import { LIVERIES } from '@content/liveries';
@@ -49,14 +51,15 @@ import {
   SHATTER_PULSE_R_FX,
   TICK_HZ,
 } from '@sim/constants';
-import { fxFromInt, scaleBps } from '@sim/math/fixed';
+import { fxFromInt, fxWithinRadius, scaleBps } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
-import { allocBossEnemy, allocEnemy, allocEnemyBullet, type EnemySlot } from '@sim/state/pools';
+import { allocBossEnemy, allocEnemy, allocEnemyBullet, allocHazard, type EnemySlot } from '@sim/state/pools';
 import { INPUT_BIT, createWorldState, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { settleBossOutcome, snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
 import { stepBombsAndDeathbombs, stepCollisionsShatterAndBeacons, stepGrazeRing, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { bankCurrentSectorRewards, creditWeaponMasteryXp, evaluateArmedContract, spawnPickup } from '@sim/systems/economy';
+import { spawnEnemyAttack } from '@sim/systems/enemies';
 import { SWAP_RAMP_MIN_TICKS, stepInputAndTimers } from '@sim/systems/input';
 import { stepPlayerMovement } from '@sim/systems/movement';
 import {
@@ -1135,5 +1138,397 @@ describe('WT2A — 8 Challenge Contracts, Threat Ranks (0..5), Liveries & Preset
     expect(GAUGE_FULL).toBe(600_000);
     expect(BPS_ONE).toBe(10_000);
     expect(CAPACITOR_GRAZE_BASE).toBe(3_000);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 6. WT2-Rem Regressions (Seats 0, 1, 2, 4)                           */
+/* ------------------------------------------------------------------ */
+
+describe('WT2-Rem — Council P0 Regressions & Real Sim -> SfxRouter Integration', () => {
+  it('Seat 0: armored-escort Arc boss hop is <= 12% of post-armor primaryDmgSub, and multi-hop stays <= 56 px from previous hop', () => {
+    const world = makeWorld({ p1: makeLoadout('wpn_beam', 'evol_beam_arc'), level: 1 });
+    const p1 = world.players[0];
+
+    // 1. Armored escort (50% armor -> primaryDmgSub = 5_000 on 10_000 raw shot) near boss turret (20 px away).
+    const armoredEscort = spawnEnemy(world, 0, 80, { layer: 'air', hpSub: 100_000, maxHpSub: 100_000, armorBps: 5_000 });
+    const tIdx = allocBossEnemy(world);
+    const turret = world.pools.enemies[tIdx]!;
+    turret.bossPartId = 'boss_s1_colossus_turret_fl';
+    turret.x = armoredEscort.x - fxFromInt(20);
+    turret.y = armoredEscort.y;
+    turret.hpSub = 100_000;
+    turret.maxHpSub = 100_000;
+    turret.radiusFx = fxFromInt(10);
+
+    const s = world.pools.playerShots[0]!;
+    Object.assign(s, {
+      active: true,
+      uid: 700,
+      pilot: 0,
+      weaponId: 'wpn_beam',
+      evolutionId: 'evol_beam_arc',
+      weaponLevel: 1,
+      x: armoredEscort.x,
+      y: armoredEscort.y,
+      prevX: armoredEscort.x,
+      prevY: armoredEscort.y + 512,
+      originX: p1.x,
+      originY: p1.y,
+      radiusFx: 512,
+      damageSub: 10_000,
+      pierceRemaining: 0,
+      hitUids: [],
+      isArc: false,
+      isWingman: false,
+      isShrapnel: false,
+      isBombShrapnel: false,
+      ordnanceBreaker: false,
+    });
+    stepPlayerDamageAndKills(world, QUIET_REGISTRY);
+    const primaryDelivered = 100_000 - armoredEscort.hpSub;
+    const bossArcDmg = 100_000 - turret.hpSub;
+    expect(primaryDelivered).toBe(5_000);
+    expect(bossArcDmg).toBe(600); // strictly <= 12% of primaryDelivered (5_000), NOT 1_200 from raw 10_000!
+    expect(bossArcDmg).toBeLessThanOrEqual(scaleBps(primaryDelivered, 1_200));
+
+    // 2. Multi-hop chains within 56 px of PREVIOUS target (fromX, fromY), never jumping > 56 px across primary!
+    const w2 = makeWorld({ p1: makeLoadout('wpn_beam', 'evol_beam_arc'), level: 1 });
+    const primary = spawnEnemy(w2, 0, 100, { layer: 'air', hpSub: 100_000, maxHpSub: 100_000 });
+    const hop1Target = spawnEnemy(w2, -40, 100, { layer: 'air', hpSub: 100_000, maxHpSub: 100_000 }); // 40 px left of primary
+    const hop2NearPrev = spawnEnemy(w2, -80, 100, { layer: 'air', hpSub: 100_000, maxHpSub: 100_000 }); // 40 px left of hop1, 80 px from primary
+    const farOtherSide = spawnEnemy(w2, 42, 100, { layer: 'air', hpSub: 100_000, maxHpSub: 100_000 }); // 42 px right of primary, 82 px from hop1
+    const s2 = w2.pools.playerShots[0]!;
+    Object.assign(s2, {
+      active: true,
+      uid: 701,
+      pilot: 0,
+      weaponId: 'wpn_beam',
+      evolutionId: 'evol_beam_arc',
+      weaponLevel: 1,
+      x: primary.x,
+      y: primary.y,
+      prevX: primary.x,
+      prevY: primary.y + 512,
+      originX: w2.players[0].x,
+      originY: w2.players[0].y,
+      radiusFx: 512,
+      damageSub: 10_000,
+      pierceRemaining: 0,
+      hitUids: [],
+      isArc: false,
+      isWingman: false,
+      isShrapnel: false,
+      isBombShrapnel: false,
+      ordnanceBreaker: false,
+    });
+    stepPlayerDamageAndKills(w2, QUIET_REGISTRY);
+    expect(100_000 - hop1Target.hpSub).toBe(3_500);
+    expect(100_000 - hop2NearPrev.hpSub).toBe(3_500);
+    expect(farOtherSide.hpSub).toBe(100_000); // 82 px from hop1 -> NOT reached!
+    const arcEvs = getEvents(w2.events).filter((ev) => ev.type === 'evolution_proc' && ev.kind === 'arc_chain');
+    expect(arcEvs).toHaveLength(2);
+    for (const ev of arcEvs) {
+      expect(fxWithinRadius(ev.fromXFx, ev.fromYFx, ev.xFx, ev.yFx, fxFromInt(56))).toBe(true);
+    }
+  });
+
+  it('Seat 0: expired napalm burn resets burnDpsSub to 0 and allows subsequent lower-DPS burn/zone to overwrite cleanly', () => {
+    const w = makeWorld({ p1: makeLoadout('wpn_flame', 'evol_flame_napalm'), level: 4 });
+    const g = spawnEnemy(w, 0, 80, { layer: 'ground', hpSub: 500_000, maxHpSub: 500_000 });
+    // Simulate a Lv 4 burn (6_000 SubHp/s) with 1 tick remaining.
+    g.burnTicks = 1;
+    g.burnDpsSub = 6_000;
+    g.burnPilot = 0;
+    stepPlayerDamageAndKills(w, QUIET_REGISTRY);
+    expect(g.burnTicks).toBe(0);
+    expect(g.burnDpsSub).toBe(0);
+
+    // Re-ignite with a Lv 1 napalm shot (2_400 SubHp/s) — must overwrite, NOT keep stale 6_000!
+    const s = w.pools.playerShots[0]!;
+    Object.assign(s, {
+      active: true,
+      uid: 710,
+      pilot: 0,
+      weaponId: 'wpn_flame',
+      evolutionId: 'evol_flame_napalm',
+      weaponLevel: 1,
+      x: g.x,
+      y: g.y,
+      prevX: g.x,
+      prevY: g.y + 256,
+      originX: w.players[0].x,
+      originY: w.players[0].y,
+      radiusFx: 1_024,
+      damageSub: 100,
+      pierceRemaining: 0,
+      hitUids: [],
+      isArc: false,
+      isWingman: false,
+      isShrapnel: false,
+      isBombShrapnel: false,
+      ordnanceBreaker: false,
+    });
+    stepPlayerDamageAndKills(w, QUIET_REGISTRY);
+    expect(g.burnDpsSub).toBe(2_400);
+
+    // Also verify ground napalm hazard zone overwrites after burn expires (even if a stale burnDpsSub existed).
+    g.burnTicks = 0;
+    g.burnDpsSub = 9_999;
+    for (const h of w.pools.hazards) h.active = false;
+    const hIdx = allocHazard(w);
+    const hz = w.pools.hazards[hIdx]!;
+    hz.kind = 'napalm';
+    hz.pilot = 0;
+    hz.x = g.x;
+    hz.y = g.y;
+    hz.radiusFx = fxFromInt(24);
+    hz.damageSub = 3_000;
+    hz.remainingTicks = 60;
+    hz.maxTicks = 60;
+    stepPlayerDamageAndKills(w, QUIET_REGISTRY);
+    expect(g.burnDpsSub).toBe(3_000);
+  });
+
+  it('Seat 1: all 12 Prototype modules carry canonical drawbacks & Phantom honors negative Capacitor drawbacks while blocking positive bonuses', () => {
+    // Every single one of the 12 modules declares at least one canonical drawback in `drawbacks`.
+    for (const def of Object.values(MODULES)) {
+      expect(def.drawbacks.length, `${def.id} drawbacks`).toBeGreaterThanOrEqual(1);
+    }
+    expect(MODULES.mod_shield_kill_surge.drawbacks).toEqual([{ kind: 'graze_capacitor_bps', bps: -5_000 }]);
+    expect(MODULES.mod_ord_salvage_emp.drawbacks).toEqual([{ kind: 'bomb_boss_cap_bps', bps: -4_000 }]);
+    expect(MODULES.mod_ord_napalm_barrage.drawbacks).toEqual([{ kind: 'bomb_boss_cap_bps', bps: -4_000 }]);
+
+    // Phantom + Kill Surge Proto: positive +50% kill bonus is BLOCKED (0%), while -50% graze drawback IS HONORED!
+    const wPhantom = makeWorld({
+      p1: makeLoadout(
+        'wpn_spread',
+        null,
+        {
+          shield_core: { moduleId: 'mod_shield_kill_surge', tier: 'prototype' },
+          avionics: { moduleId: 'mod_avio_power_retention', tier: 'prototype' },
+        },
+        { airframeId: 'chassis_phantom' },
+      ),
+    });
+    const p = wPhantom.players[0];
+    expect(p.loadout.capacitorRateBonusBps).toBe(-1_000); // -10% Power Retention Proto drawback honored!
+    expect(p.loadout.grazeCapacitorDrawbackBps).toBe(-5_000); // -50% Kill Surge Proto drawback honored!
+    p.shieldCharges = 0;
+    p.capacitorGauge = 0;
+    spawnBullet(wPhantom, p.x + fxFromInt(8), p.y);
+    stepGrazeRing(wPhantom, QUIET_REGISTRY);
+    // Out-of-shield graze base = 6_000; with -10% loadout + -50% graze drawback = -60% -> 40% = 2_400!
+    expect(p.capacitorGauge).toBe(scaleBps(CAPACITOR_GRAZE_BASE * 2, 4_000));
+  });
+
+  it('Seat 2: out-of-order saveLoadoutPreset & applyLoadoutPreset preserve canonical preset_N slots and enforce rank capacity', () => {
+    let save: SquadronSaveV2 = { ...createDefaultSquadronSave(), squadronXp: 150 }; // Rank 2 -> 2 slots (0, 1)
+    const loFlame = makeLoadout('wpn_flame');
+    const loBeam = makeLoadout('wpn_beam');
+
+    // Save slotIndex = 1 FIRST, then slotIndex = 0.
+    save = saveLoadoutPreset(save, 1, 'SLOT TWO', loBeam, CONTENT_REGISTRY)!;
+    expect(save.loadoutPresets.map((p) => p.id)).toEqual(['preset_2']);
+    // Before slot 0 is saved, applying slot 0 must return null (NOT wrongly apply preset_2!), while slot 1 works.
+    expect(applyLoadoutPreset(save, 0, 0, CONTENT_REGISTRY)).toBeNull();
+    expect(applyLoadoutPreset(save, 0, 1, CONTENT_REGISTRY)?.p1Loadout.primaryWeaponId).toBe('wpn_beam');
+
+    save = saveLoadoutPreset(save, 0, 'SLOT ONE', loFlame, CONTENT_REGISTRY)!;
+    expect(save.loadoutPresets.map((p) => p.id)).toEqual(['preset_1', 'preset_2']);
+    expect(save.loadoutPresets.map((p) => p.name)).toEqual(['SLOT ONE', 'SLOT TWO']);
+
+    const applied0 = applyLoadoutPreset(save, 0, 0, CONTENT_REGISTRY)!;
+    const applied1 = applyLoadoutPreset(save, 1, 1, CONTENT_REGISTRY)!;
+    expect(applied0.p1Loadout.primaryWeaponId).toBe('wpn_flame');
+    expect(applied1.p2Loadout.primaryWeaponId).toBe('wpn_beam');
+    // Out-of-range slot index / id rejected cleanly.
+    expect(applyLoadoutPreset(save, 0, 2, CONTENT_REGISTRY)).toBeNull();
+    expect(applyLoadoutPreset(save, 0, 'preset_3', CONTENT_REGISTRY)).toBeNull();
+  });
+
+  it('Seat 4: real Sim -> SfxRouter integration verifies all 6 evolutions, 2 layered bombs, 3 wingmen, 2 active avionics & 4 boss attack cues', () => {
+    const routeAll = (events: readonly AudioSimEvent[]): SfxId[] => {
+      const router = new SfxRouter();
+      const out: SfxId[] = [];
+      let t = 1;
+      for (const e of events) {
+        const res = router.route([e], t);
+        for (const tr of res.triggers) out.push(tr.sfx);
+        t += 0.25;
+      }
+      return out;
+    };
+
+    const snapshotEvents = (w: WorldState): AudioSimEvent[] => getEvents(w.events).map((ev) => ({ ...ev }));
+
+    // 1. All 6 evolution procs from real sim execution
+    // 1a. evol_flame_napalm -> proc_napalm_ignite
+    const wNapalm = makeWorld({ p1: makeLoadout('wpn_flame', 'evol_flame_napalm'), level: 1 });
+    spawnEnemy(wNapalm, 0, 50, { layer: 'ground', hpSub: 100_000, maxHpSub: 100_000 });
+    const napalmEvs: AudioSimEvent[] = [];
+    for (let i = 0; i < 15; i++) {
+      stepWorld(wNapalm, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      napalmEvs.push(...snapshotEvents(wNapalm));
+    }
+    expect(routeAll(napalmEvs)).toContain('proc_napalm_ignite');
+
+    // 1b. evol_flame_backdraft -> evol_backdraft_burst
+    const wBackdraft = makeWorld({ p1: makeLoadout('wpn_flame', 'evol_flame_backdraft'), level: 4 });
+    const bIdx = allocEnemyBullet(wBackdraft);
+    const mine = wBackdraft.pools.enemyBullets[bIdx]!;
+    mine.x = wBackdraft.players[0].x;
+    mine.y = wBackdraft.players[0].y - fxFromInt(30);
+    mine.radiusFx = fxFromInt(10);
+    mine.ordnanceKind = 'mine';
+    mine.hpSub = 100;
+    mine.maxHpSub = 100;
+    mine.maxAgeTicks = 120;
+    const bdEvs: AudioSimEvent[] = [];
+    for (let i = 0; i < 10; i++) {
+      stepWorld(wBackdraft, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      bdEvs.push(...snapshotEvents(wBackdraft));
+    }
+    expect(routeAll(bdEvs)).toContain('evol_backdraft_burst');
+
+    // 1c. evol_spread_flak -> proc_flak_burst
+    const wFlak = makeWorld({ p1: makeLoadout('wpn_spread', 'evol_spread_flak'), level: 1 });
+    spawnEnemy(wFlak, 0, 50, { layer: 'air', hpSub: 100_000, maxHpSub: 100_000 });
+    const flakEvs: AudioSimEvent[] = [];
+    for (let i = 0; i < 15; i++) {
+      stepWorld(wFlak, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      flakEvs.push(...snapshotEvents(wFlak));
+    }
+    expect(routeAll(flakEvs)).toContain('proc_flak_burst');
+
+    // 1d. evol_spread_buckshot -> evol_buckshot_blast
+    const wBuck = makeWorld({ p1: makeLoadout('wpn_spread', 'evol_spread_buckshot'), level: 1 });
+    spawnEnemy(wBuck, 0, 40, { layer: 'air', hpSub: 100_000, maxHpSub: 100_000 });
+    const buckEvs: AudioSimEvent[] = [];
+    for (let i = 0; i < 15; i++) {
+      stepWorld(wBuck, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      buckEvs.push(...snapshotEvents(wBuck));
+    }
+    expect(routeAll(buckEvs)).toContain('evol_buckshot_blast');
+
+    // 1e. evol_beam_pierce -> evol_rail_pierce
+    const wPierce = makeWorld({ p1: makeLoadout('wpn_beam', 'evol_beam_pierce'), level: 1 });
+    spawnEnemy(wPierce, 0, 50, { layer: 'air', hpSub: 100_000, maxHpSub: 100_000 });
+    const pierceEvs: AudioSimEvent[] = [];
+    for (let i = 0; i < 10; i++) {
+      stepWorld(wPierce, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      pierceEvs.push(...snapshotEvents(wPierce));
+    }
+    expect(routeAll(pierceEvs)).toContain('evol_rail_pierce');
+
+    // 1f. evol_beam_arc -> proc_arc_chain
+    const wArc = makeWorld({ p1: makeLoadout('wpn_beam', 'evol_beam_arc'), level: 1 });
+    spawnEnemy(wArc, 0, 50, { layer: 'air', hpSub: 100_000, maxHpSub: 100_000 });
+    spawnEnemy(wArc, 25, 50, { layer: 'air', hpSub: 100_000, maxHpSub: 100_000 });
+    const arcEvs: AudioSimEvent[] = [];
+    for (let i = 0; i < 10; i++) {
+      stepWorld(wArc, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      arcEvs.push(...snapshotEvents(wArc));
+    }
+    expect(routeAll(arcEvs)).toContain('proc_arc_chain');
+
+    // 2. Both layered smart bombs (and Napalm Barrage must NOT emit redundant proc_napalm_ignite!)
+    const wEmp = makeWorld({ p1: makeLoadout('wpn_spread', null, { ordnance: { moduleId: 'mod_ord_salvage_emp', tier: 'standard' } }) });
+    stepWorld(wEmp, INPUT_BIT.BOMB, 0, QUIET_REGISTRY);
+    stepWorld(wEmp, 0, 0, QUIET_REGISTRY);
+    expect(routeAll(snapshotEvents(wEmp))).toContain('bomb_salvage_emp');
+
+    const wBarrage = makeWorld({ p1: makeLoadout('wpn_spread', null, { ordnance: { moduleId: 'mod_ord_napalm_barrage', tier: 'standard' } }) });
+    stepWorld(wBarrage, INPUT_BIT.BOMB, 0, QUIET_REGISTRY);
+    stepWorld(wBarrage, 0, 0, QUIET_REGISTRY);
+    const barrageSfx = routeAll(snapshotEvents(wBarrage));
+    expect(barrageSfx).toContain('bomb_napalm_barrage');
+    expect(barrageSfx).not.toContain('proc_napalm_ignite');
+
+    // 3. All 3 wingmen (also assert Flank Turret pod spawn X-offset aligns at ±15 px with renderer!)
+    const wPd = makeWorld({ p1: makeLoadout('wpn_spread', null, { wingman: { moduleId: 'mod_wing_point_defense', tier: 'standard' } }) });
+    const ordIdx = allocEnemyBullet(wPd);
+    wPd.pools.enemyBullets[ordIdx]!.x = wPd.players[0].x;
+    wPd.pools.enemyBullets[ordIdx]!.y = wPd.players[0].y - fxFromInt(40);
+    wPd.pools.enemyBullets[ordIdx]!.ordnanceKind = 'missile';
+    wPd.pools.enemyBullets[ordIdx]!.hpSub = 500;
+    stepWorld(wPd, 0, 0, QUIET_REGISTRY);
+    expect(routeAll(snapshotEvents(wPd))).toContain('wingman_pd_zap');
+
+    const wFlank = makeWorld({ p1: makeLoadout('wpn_spread', null, { wingman: { moduleId: 'mod_wing_flank_turrets', tier: 'standard' } }) });
+    spawnEnemy(wFlank, 0, 60, { layer: 'air', hpSub: 100_000, maxHpSub: 100_000 });
+    stepWorld(wFlank, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    expect(routeAll(snapshotEvents(wFlank))).toContain('wingman_flank_dart');
+    const flankDarts = wFlank.pools.playerShots.filter((sh) => sh.active && sh.isWingman);
+    expect(flankDarts.map((sh) => sh.originX - wFlank.players[0].x).sort((a, b) => a - b)).toEqual([-fxFromInt(15), fxFromInt(15)]);
+
+    const wMissile = makeWorld({ p1: makeLoadout('wpn_spread', null, { wingman: { moduleId: 'mod_wing_micro_missile', tier: 'standard' } }) });
+    spawnEnemy(wMissile, 0, 60, { layer: 'air', hpSub: 100_000, maxHpSub: 100_000 });
+    stepWorld(wMissile, 0, 0, QUIET_REGISTRY);
+    expect(routeAll(snapshotEvents(wMissile))).toContain('wingman_missile_launch');
+
+    // 4. Both active avionics
+    const wDash = makeWorld({ p1: makeLoadout('wpn_spread', null, { avionics: { moduleId: 'mod_avio_afterburner', tier: 'standard' } }) });
+    stepWorld(wDash, INPUT_BIT.ACTIVE, 0, QUIET_REGISTRY);
+    expect(routeAll(snapshotEvents(wDash))).toContain('avio_afterburner_dash');
+
+    const wFocus = makeWorld({ p1: makeLoadout('wpn_spread', null, { avionics: { moduleId: 'mod_avio_drone_focus', tier: 'standard' } }) });
+    stepWorld(wFocus, INPUT_BIT.ACTIVE, 0, QUIET_REGISTRY);
+    expect(routeAll(snapshotEvents(wFocus))).toContain('avio_drone_focus');
+
+    // 5. All 4 boss attack cues (beam_charge, beam_fire, shutter_clang, mine_deploy)
+    // 5a & 5b: beam_charge on telegraph spawn, beam_fire on telegraph 1 -> 0 discharge
+    const wBeamCue = makeWorld();
+    const beamAttack = {
+      pattern: 'rail_line' as unknown as 'aimed',
+      cooldownTicks: 60,
+      firstShotDelayTicks: 1,
+      rangeFx: fxFromInt(300),
+      bulletShape: 'needle' as const,
+      bulletDamageSub: 100,
+      bulletSpeedFx: 0,
+      bulletCount: 1,
+      spreadAng: 0,
+      bulletRadiusFx: 512,
+      grazeEligible: true,
+      isBeam: true,
+      telegraphTicks: 2,
+    };
+    spawnEnemyAttack(wBeamCue, 1, wBeamCue.players[0].x, fxFromInt(40), beamAttack, true, QUIET_REGISTRY);
+    expect(routeAll(snapshotEvents(wBeamCue))).toContain('boss_beam_charge');
+    stepWorld(wBeamCue, 0, 0, QUIET_REGISTRY); // 2 -> 1
+    expect(routeAll(snapshotEvents(wBeamCue))).not.toContain('boss_beam_fire');
+    stepWorld(wBeamCue, 0, 0, QUIET_REGISTRY); // 1 -> 0 discharge!
+    expect(routeAll(snapshotEvents(wBeamCue))).toContain('boss_beam_fire');
+
+    // 5c: shutter_clang on closed shutter deflection
+    const wShutter = makeWorld({ p1: makeLoadout('wpn_beam'), level: 1 });
+    const bunker = spawnEnemy(wShutter, 0, 40, { layer: 'ground', hpSub: 50_000, maxHpSub: 50_000 });
+    bunker.shutterOpen = false;
+    const shutterEvs: AudioSimEvent[] = [];
+    for (let i = 0; i < 10; i++) {
+      stepWorld(wShutter, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      shutterEvs.push(...snapshotEvents(wShutter));
+    }
+    expect(routeAll(shutterEvs)).toContain('boss_shutter_clang');
+
+    // 5d: mine_deploy on ordnance/mine spawn
+    const wMineCue = makeWorld();
+    const mineAttack = {
+      pattern: 'aimed' as const,
+      cooldownTicks: 60,
+      firstShotDelayTicks: 1,
+      rangeFx: fxFromInt(300),
+      bulletShape: 'orb' as const,
+      bulletDamageSub: 100,
+      bulletSpeedFx: 0,
+      bulletCount: 1,
+      spreadAng: 0,
+      bulletRadiusFx: 768,
+      grazeEligible: false,
+      ordnanceKind: 'mine' as const,
+    };
+    spawnEnemyAttack(wMineCue, 2, wMineCue.players[0].x, fxFromInt(60), mineAttack, true, QUIET_REGISTRY);
+    expect(routeAll(snapshotEvents(wMineCue))).toContain('boss_mine_deploy');
   });
 });

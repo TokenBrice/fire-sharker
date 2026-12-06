@@ -611,7 +611,7 @@ describe('Command Deck view-model', () => {
     expect(proto.moveSpeedFx).toBeLessThan(640);
     const phantom = shipStats('chassis_phantom', { ...empty, shield_core: { moduleId: 'mod_shield_reinforced_cell', tier: 'prototype' } });
     expect(phantom.maxShieldCharges).toBe(1);
-    expect(phantom.capacitorRateBonusBps).toBe(0);
+    expect(phantom.capacitorRateBonusBps).toBe(-4_000);
   });
 
   it('state ribbons and focus ids', () => {

@@ -361,7 +361,7 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const slot = def.slot;
       const equipped = loadout.modules[slot]?.moduleId === id && loadout.modules[slot]?.tier === tier;
       const short = salvageShort(save, tierDef.salvageCost);
-      const chips: InspectorChip[] = [{ text: describeModuleEffect(tierDef.effect), tone: 'cyan' }];
+      const chips: InspectorChip[] = [{ text: describeModuleEffect(tierDef.behavior), tone: 'cyan' }];
       if (tier === 'prototype') for (const d of def.drawbacks) chips.push({ text: `▼ ${describeDrawback(d)}`, tone: 'crimson' });
       const equip = (): void => actions.equipModule(pilot, slot, id, tier);
       let cta: InspectorCta;
@@ -423,7 +423,7 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
               ? `Empty. ${owned} owned module tier${owned === 1 ? '' : 's'} fit this slot — browse them in MODULES.`
               : 'Empty. Craft a module for this slot in MODULES (some need a Blueprint first).',
         ribbon: cur !== null ? { label: 'FITTED', tone: 'emerald' } : { label: 'EMPTY', tone: 'off' },
-        chips: cur !== null ? [{ text: describeModuleEffect(MODULES[cur.moduleId].tiers.find((t) => t.tier === cur.tier)!.effect), tone: 'cyan' }] : [],
+        chips: cur !== null ? [{ text: describeModuleEffect(MODULES[cur.moduleId].tiers.find((t) => t.tier === cur.tier)!.behavior), tone: 'cyan' }] : [],
         cost: null,
         cta: { label: 'BROWSE MODULES', testId: 'inspector-action', enabled: true, amber: false, run: () => c.browseSlot(slot) },
         alt: cur !== null ? { label: 'UNEQUIP', run: () => actions.equipModule(pilot, slot, null) } : null,

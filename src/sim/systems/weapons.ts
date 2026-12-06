@@ -36,9 +36,9 @@ import { INPUT_BIT, type PlayerState, type WorldState } from '../state/world';
 
 /** `rf_spread_choke`: Cyan Chevron fans tighten to 75% of their base spread. */
 const SPREAD_CHOKE_ANG_BPS = 7_500;
-/** `evol_spread_buckshot`: concentrates inner Spread lanes (spreadAng <= 24) to 75%. */
+/** `evol_spread_buckshot`: concentrates inner Spread lanes (spreadAng <= 24) to 80% for close-range burst. */
 const BUCKSHOT_INNER_MAX_SPREAD_ANG = 24;
-const BUCKSHOT_INNER_SPREAD_ANG_BPS = 7_500;
+const BUCKSHOT_INNER_SPREAD_ANG_BPS = 8_000;
 
 /** Wingman Point Defense defaults (80 px range, 12 px/tick intercept dart). */
 const DRONE_RANGE_FX = 20_480;
@@ -51,8 +51,8 @@ const DRONE_MAX_AGE_TICKS = 30;
 /** `rf_wingman_sync` keeps 80% of the wingman cooldown. */
 const DRONE_SYNC_COOLDOWN_BPS = 8_000;
 
-/** Flank Turrets geometry: ±20 px pods, ±64 Ang default cant, 10 px/t dart. */
-const FLANK_POD_OFFSET_X_FX = 5_120; // 20 px
+/** Flank Turrets geometry: ±15 px pods (aligned with renderer WINGMAN_POD_LAYOUTS), ±64 Ang default cant, 10 px/t dart. */
+const FLANK_POD_OFFSET_X_FX = 3_840; // 15 px
 const FLANK_POD_CANT_ANG = 64; // 22.5 deg
 const FLANK_PROTO_FAN_SPREAD_ANG = 32;
 const FLANK_DART_SPEED_FX = 2_560; // 10 px/t

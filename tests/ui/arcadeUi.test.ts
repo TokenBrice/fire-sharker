@@ -215,9 +215,46 @@ describe('format', () => {
     expect(bossOutcomeLabel({ bossDefeated: false, bossTimedOut: false, bossFullDismantled: false })).toBe('NOT ENGAGED');
   });
 
-  it('describes module effects and drawbacks', () => {
-    expect(describeModuleEffect({ kind: 'graze_siphon', gaugeUnits: 1_500 })).toBe('+1,500 SHIELD GAUGE PER GRAZE');
+  it('describes module behaviors and drawbacks for all 12 modules', () => {
+    expect(
+      describeModuleEffect({
+        kind: 'graze_siphon',
+        grazeBonusBps: 5_000,
+        overflowFragBonusBps: 2_500,
+        grazeMomentumBonusBps: 1_500,
+      }),
+    ).toBe('+50% GRAZE CAP · +25% OVERFLOW FRAGS · +15% MOMENTUM');
+    expect(
+      describeModuleEffect({
+        kind: 'flank_turrets',
+        damageSub: 120,
+        cooldownTicks: 12,
+        dartsPerPod: 3,
+        tracksAirborneRadiusFx: 16_384,
+      }),
+    ).toBe('6 FLANK DARTS · 0.2s CD · TRACKS AIR 64px · 0 BOSS DMG');
+    expect(
+      describeModuleEffect({
+        kind: 'micro_missile',
+        missileCount: 4,
+        damageSub: 600,
+        cooldownTicks: 60,
+        retargetTicks: 6,
+        targetsGround: true,
+      }),
+    ).toBe('4 HOMING MISSILES · 1.0s CD · AIR + GROUND · 0 BOSS DMG');
+    expect(
+      describeModuleEffect({
+        kind: 'napalm_barrage',
+        zoneCount: 6,
+        radiusFx: 6_144,
+        dpsSub: 4_000,
+        durationTicks: 240,
+      }),
+    ).toBe('6 GROUND NAPALM ZONES · 4.0s · 0 BOSS DMG');
     expect(describeDrawback({ kind: 'capacitor_rate_bps', bps: -4_000 })).toBe('−40% CAPACITOR RATE');
+    expect(describeDrawback({ kind: 'graze_capacitor_bps', bps: -5_000 })).toBe('−50% GRAZE CAPACITOR');
+    expect(describeDrawback({ kind: 'bomb_boss_cap_bps', bps: -4_000 })).toBe('−40% BOSS BOMB CAP');
     expect(describeDrawback({ kind: 'max_bombs', delta: -1 })).toBe('−1 MAX BOMBS');
   });
 });

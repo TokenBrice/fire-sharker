@@ -670,6 +670,17 @@ class SpritePool {
     }
   }
 
+  /** Detach only pooled sprites backed by `source` without resetting `used` mid-frame. */
+  detachTextureSource(source: unknown): void {
+    for (const s of this.sprites) {
+      if (s.destroyed || s.texture == null) continue;
+      if (s.texture.source === source) {
+        s.texture = Texture.EMPTY;
+        s.visible = false;
+      }
+    }
+  }
+
   /** Detach every pooled sprite from its texture (PixiJS v8 safe teardown before destroying TextureSources). */
   clearTextures(): void {
     this.used = 0;
@@ -1433,9 +1444,10 @@ export class PixiRenderer {
       this.hybridAtlas = null;
     } else {
       const hybrid = createHybridSpriteAtlas(this.bakedCore, { includeNormals: false });
-      hybrid.setLiveryEvictCallback(() => {
-        // Strict PixiJS v8 teardown order: detach pilot sprites BEFORE evicted BufferImageSource.destroy()
-        this.playerPool.clearTextures();
+      hybrid.setLiveryEvictCallback((evicted) => {
+        // Strict PixiJS v8 teardown order: detach only sprites referencing the evicted BufferImageSource
+        // (without resetting `used` mid-frame so an already-drawn co-op pilot never vanishes for 1 frame).
+        this.playerPool.detachTextureSource(evicted.source);
       });
       const sectorBaked = bakeSectorPack(sectorId, { includeNormals: false });
       hybrid.mountSectorPack(sectorId, sectorBaked);

@@ -223,12 +223,9 @@ export const LOADOUT_FLAG = {
   SALVAGE_EMP: 1 << 3,
   POINT_DEFENSE: 1 << 4,
   GRAZE_SIPHON: 1 << 5,
-  REINFORCED_PROTO: 1 << 6,
   PHANTOM_LOCK: 1 << 7,
-  KILL_SURGE: 1 << 8,
   FLANK_TURRETS: 1 << 9,
   MICRO_MISSILE: 1 << 10,
-  NAPALM_BARRAGE: 1 << 11,
   DRONE_FOCUS: 1 << 12,
 } as const;
 
@@ -273,6 +270,7 @@ export interface ResolvedPilotLoadout {
   readonly secondaryMasteryFlags: number;
   readonly verticalDpsBonusBps: number;
   readonly capacitorRateBonusBps: number;
+  readonly grazeCapacitorDrawbackBps: number;
   readonly maxShieldCharges: number;
   readonly startingBombs: number;
   readonly maxBombs: number;
@@ -284,11 +282,13 @@ export interface ResolvedPilotLoadout {
   readonly dashTicks: number;
   readonly dashSpeedFx: number;
   readonly droneFocusDurationTicks: number;
+  readonly droneFocusResetsWingmanCooldown: boolean;
   readonly bombBossDamageCapSub: number;
   readonly empBulletCap: number;
   readonly empSalvagePerBullet: number;
   readonly empOrdnanceSalvage: number;
-  readonly powerRetentionTier: 0 | 1 | 2 | 3;
+  readonly powerRetentionSubProgressBps: number;
+  readonly powerRetentionDropsShard: boolean;
   readonly shatterLockoutTicks: number;
   readonly shatterClearsOrdnance: boolean;
   readonly shatterRamBoost: boolean;
@@ -384,40 +384,19 @@ export interface EvolutionDef {
 /* Modules & blueprints                                                */
 /* ------------------------------------------------------------------ */
 
-export type ModuleEffectDef =
-  | { readonly kind: 'graze_siphon'; readonly gaugeUnits: number }
-  | {
-      readonly kind: 'reinforced_cell';
-      readonly extraCharges: number;
-      readonly shatterLockoutTicks: number;
-      readonly clearsOrdnance: boolean;
-      readonly ramBoost: boolean;
-    }
-  | { readonly kind: 'point_defense'; readonly cooldownTicks: number; readonly rangeFx: number }
-  | {
-      readonly kind: 'salvage_emp';
-      readonly bulletCap: number;
-      readonly salvagePerBullet: number;
-      readonly ordnanceSalvage: number;
-    }
-  | { readonly kind: 'afterburner'; readonly dashTicks: number; readonly speedFx: number; readonly cooldownTicks: number }
-  | { readonly kind: 'power_retention'; readonly retentionBps: number };
-
-/** Authoritative v1.0 12-module behavioral effect union read by simulation systems. */
+/** Authoritative v1.0 12-module behavioral effect union read by simulation systems & Hangar UI. */
 export type ModuleBehaviorDef =
   | {
       readonly kind: 'graze_siphon';
       readonly grazeBonusBps: number;
       readonly overflowFragBonusBps: number;
       readonly grazeMomentumBonusBps: number;
-      readonly gaugeUnits: number;
     }
   | {
       readonly kind: 'kill_surge';
       readonly killBonusBps: number;
       readonly medalBonusBps: number;
       readonly refreshesChainGrace: boolean;
-      readonly grazeCapacitorPenaltyBps: number;
     }
   | {
       readonly kind: 'reinforced_cell';
@@ -447,7 +426,6 @@ export type ModuleBehaviorDef =
       readonly bulletCap: number;
       readonly salvagePerBullet: number;
       readonly ordnanceSalvage: number;
-      readonly bombBossDamageCapSub?: number;
     }
   | {
       readonly kind: 'napalm_barrage';
@@ -455,12 +433,10 @@ export type ModuleBehaviorDef =
       readonly radiusFx: number;
       readonly dpsSub: number;
       readonly durationTicks: number;
-      readonly bombBossDamageCapSub?: number;
     }
   | { readonly kind: 'afterburner'; readonly dashTicks: number; readonly speedFx: number; readonly cooldownTicks: number }
   | {
       readonly kind: 'power_retention';
-      readonly tier: 1 | 2 | 3;
       readonly subProgressRetentionBps: number;
       readonly dropsRecoveryShard: boolean;
     }
@@ -480,6 +456,8 @@ export type ModuleBehaviorDef =
 export type ModuleDrawbackDef =
   | { readonly kind: 'move_speed_bps'; readonly bps: number }
   | { readonly kind: 'capacitor_rate_bps'; readonly bps: number }
+  | { readonly kind: 'graze_capacitor_bps'; readonly bps: number }
+  | { readonly kind: 'bomb_boss_cap_bps'; readonly bps: number }
   | { readonly kind: 'avionics_cooldown_ticks'; readonly ticks: number }
   | { readonly kind: 'max_shield_charges'; readonly delta: number }
   | { readonly kind: 'max_bombs'; readonly delta: number };
@@ -489,7 +467,6 @@ export interface ModuleTierDef {
   readonly techTier: TechTier;
   readonly salvageCost: number;
   readonly blueprintId: BlueprintId | null;
-  readonly effect: ModuleEffectDef;
   readonly behavior: ModuleBehaviorDef;
 }
 

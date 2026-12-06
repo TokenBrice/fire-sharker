@@ -179,7 +179,7 @@ export function stepInputAndTimers(
       } else if (effectiveActiveKind === 'drone_focus') {
         p.droneFocusTicks = p.loadout.droneFocusDurationTicks;
         p.avionicsCooldownRemaining = p.loadout.avionicsCooldownTicks;
-        if (p.loadout.avionics?.tier === 'prototype') {
+        if (p.loadout.droneFocusResetsWingmanCooldown) {
           p.droneCooldownTicks = 0;
         }
         const e = pushEvent(world.events, 'avionics_activated', world.tick, p.pilot);

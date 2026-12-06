@@ -105,6 +105,7 @@ export function resolvePlayerLoadout(
 
   let flags = 0;
   let capacitorRateBonusBps = airframe.capacitorRateBonusBps;
+  let grazeCapacitorDrawbackBps = 0;
   let maxShieldCharges = airframe.maxShieldCharges;
   let maxBombs = airframe.maxBombs;
   let moveSpeedFx = airframe.moveSpeedFx;
@@ -115,12 +116,14 @@ export function resolvePlayerLoadout(
   let dashTicks = 0;
   let dashSpeedFx = 0;
   let droneFocusDurationTicks = 0;
+  let droneFocusResetsWingmanCooldown = false;
   let bombBossDamageCapSub = BOMB_BOSS_DAMAGE_CAP_SUB;
   const verticalDpsBonusBps = 0;
   let empBulletCap = BOMB_EMP_MAX_BULLETS;
   let empSalvagePerBullet = 0;
   let empOrdnanceSalvage = 0;
-  let powerRetentionTier: 0 | 1 | 2 | 3 = 0;
+  let powerRetentionSubProgressBps = 0;
+  let powerRetentionDropsShard = false;
   let shatterLockoutTicks = 0;
   let shatterClearsOrdnance = false;
   let shatterRamBoost = false;
@@ -146,14 +149,12 @@ export function resolvePlayerLoadout(
         flags |= LOADOUT_FLAG.GRAZE_SIPHON;
         break;
       case 'kill_surge':
-        flags |= LOADOUT_FLAG.KILL_SURGE;
         break;
       case 'reinforced_cell':
         maxShieldCharges += behavior.extraCharges;
         shatterLockoutTicks = behavior.shatterLockoutTicks;
         shatterClearsOrdnance = behavior.clearsOrdnance;
         shatterRamBoost = behavior.ramBoost;
-        if (equipped.tier === 'prototype') flags |= LOADOUT_FLAG.REINFORCED_PROTO;
         break;
       case 'point_defense':
         flags |= LOADOUT_FLAG.POINT_DEFENSE;
@@ -173,12 +174,9 @@ export function resolvePlayerLoadout(
         empBulletCap = minInt(behavior.bulletCap, BOMB_EMP_MAX_BULLETS);
         empSalvagePerBullet = behavior.salvagePerBullet;
         empOrdnanceSalvage = behavior.ordnanceSalvage;
-        if (behavior.bombBossDamageCapSub !== undefined) bombBossDamageCapSub = behavior.bombBossDamageCapSub;
         break;
       case 'napalm_barrage':
-        flags |= LOADOUT_FLAG.NAPALM_BARRAGE;
         ordnanceKind = 'napalm_barrage';
-        if (behavior.bombBossDamageCapSub !== undefined) bombBossDamageCapSub = behavior.bombBossDamageCapSub;
         break;
       case 'afterburner':
         flags |= LOADOUT_FLAG.AFTERBURNER_DASH;
@@ -189,7 +187,8 @@ export function resolvePlayerLoadout(
         break;
       case 'power_retention':
         flags |= LOADOUT_FLAG.POWER_RETENTION;
-        powerRetentionTier = behavior.tier;
+        powerRetentionSubProgressBps = behavior.subProgressRetentionBps;
+        powerRetentionDropsShard = behavior.dropsRecoveryShard;
         break;
       case 'medal_tractor':
         flags |= LOADOUT_FLAG.MEDAL_TRACTOR;
@@ -200,6 +199,7 @@ export function resolvePlayerLoadout(
         flags |= LOADOUT_FLAG.DRONE_FOCUS;
         activeKind = 'drone_focus';
         droneFocusDurationTicks = behavior.durationTicks;
+        droneFocusResetsWingmanCooldown = behavior.resetsWingmanCooldown;
         avionicsCooldownTicks = behavior.cooldownTicks;
         break;
     }
@@ -213,6 +213,12 @@ export function resolvePlayerLoadout(
           break;
         case 'capacitor_rate_bps':
           capacitorRateBonusBps += drawback.bps;
+          break;
+        case 'graze_capacitor_bps':
+          grazeCapacitorDrawbackBps += drawback.bps;
+          break;
+        case 'bomb_boss_cap_bps':
+          bombBossDamageCapSub = scaleBps(bombBossDamageCapSub, maxInt(0, BPS_ONE + drawback.bps));
           break;
         case 'avionics_cooldown_ticks':
           avionicsCooldownDrawbackTicks += drawback.ticks;
@@ -232,7 +238,8 @@ export function resolvePlayerLoadout(
 
   if (loadout.airframeId === PHANTOM_AIRFRAME) {
     maxShieldCharges = 1;
-    capacitorRateBonusBps = 0;
+    // Phantom hard-blocks positive Capacitor bonuses while still honoring negative Prototype drawbacks.
+    capacitorRateBonusBps = minInt(0, capacitorRateBonusBps);
     flags |= LOADOUT_FLAG.PHANTOM_LOCK;
   } else {
     maxShieldCharges = clampInt(maxShieldCharges, 1, MAX_SHIELD_CHARGES_V1);
@@ -280,6 +287,7 @@ export function resolvePlayerLoadout(
     secondaryMasteryFlags,
     verticalDpsBonusBps: minInt(verticalDpsBonusBps, MAX_PERM_DPS_BONUS_BPS),
     capacitorRateBonusBps: minInt(capacitorRateBonusBps, MAX_CAPACITOR_BONUS_BPS),
+    grazeCapacitorDrawbackBps,
     maxShieldCharges,
     startingBombs: minInt(airframe.startingBombs, maxBombs),
     maxBombs,
@@ -291,11 +299,13 @@ export function resolvePlayerLoadout(
     dashTicks,
     dashSpeedFx,
     droneFocusDurationTicks,
+    droneFocusResetsWingmanCooldown,
     bombBossDamageCapSub,
     empBulletCap,
     empSalvagePerBullet,
     empOrdnanceSalvage,
-    powerRetentionTier,
+    powerRetentionSubProgressBps,
+    powerRetentionDropsShard,
     shatterLockoutTicks,
     shatterClearsOrdnance,
     shatterRamBoost,
@@ -649,6 +659,12 @@ export function equipLivery(save: SquadronSaveV2, pilot: 0 | 1, liveryId: Livery
   };
 }
 
+function parsePresetSlotIndex(id: string): number {
+  const match = /^preset_(\d+)$/.exec(id);
+  if (match === null) return Number.MAX_SAFE_INTEGER;
+  return Number.parseInt(match[1]!, 10) - 1;
+}
+
 /** Saves a sanitized named loadout preset into `slotIndex` within Squadron Rank capacity. */
 export function saveLoadoutPreset(
   save: SquadronSaveV2,
@@ -668,28 +684,35 @@ export function saveLoadoutPreset(
   const existingIdx = next.findIndex((p) => p.id === presetId);
   if (existingIdx >= 0) {
     next[existingIdx] = entry;
-  } else if (slotIndex < next.length) {
-    next[slotIndex] = entry;
   } else {
     next.push(entry);
   }
+  next.sort((a, b) => parsePresetSlotIndex(a.id) - parsePresetSlotIndex(b.id));
   return {
     ...save,
     loadoutPresets: next.slice(0, maxSlots),
   };
 }
 
-/** Applies a saved named loadout preset (by id or 0-based index) to pilot 0 or 1, re-sanitized. */
+/** Applies a saved named loadout preset (by canonical id or 0-based slot index) to pilot 0 or 1, re-sanitized. */
 export function applyLoadoutPreset(
   save: SquadronSaveV2,
   pilot: 0 | 1,
   presetIdOrIndex: string | number,
   registry?: Pick<ContentRegistry, 'airframes' | 'weapons' | 'evolutions' | 'modules'>,
 ): SquadronSaveV2 | null {
-  const found =
-    typeof presetIdOrIndex === 'number'
-      ? save.loadoutPresets[presetIdOrIndex]
-      : save.loadoutPresets.find((p) => p.id === presetIdOrIndex);
+  const maxSlots = presetSlotsForRank(rankFromXp(save.squadronXp));
+  if (maxSlots <= 0) return null;
+  let found: NamedLoadoutPreset | undefined;
+  if (typeof presetIdOrIndex === 'number') {
+    if (!Number.isInteger(presetIdOrIndex) || presetIdOrIndex < 0 || presetIdOrIndex >= maxSlots) return null;
+    const canonicalId = `preset_${presetIdOrIndex + 1}`;
+    found = save.loadoutPresets.find((p) => p.id === canonicalId);
+  } else {
+    const slotIdx = parsePresetSlotIndex(presetIdOrIndex);
+    if (slotIdx !== Number.MAX_SAFE_INTEGER && (slotIdx < 0 || slotIdx >= maxSlots)) return null;
+    found = save.loadoutPresets.find((p) => p.id === presetIdOrIndex);
+  }
   if (found === undefined) return null;
   const sanitized = sanitizeLoadout(save, found.loadout, registry);
   return pilot === 0
