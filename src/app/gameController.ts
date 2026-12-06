@@ -405,8 +405,41 @@ function bossTempoScaleForPhase(phaseIndex: number): number {
   return 1.0;
 }
 
+function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'then' in value &&
+    typeof (value as PromiseLike<unknown>).then === 'function'
+  );
+}
+
+type StorageErrorScope =
+  | 'settlement'
+  | 'practice_settlement'
+  | 'checkpoint'
+  | 'settings'
+  | 'hangar'
+  | 'boss_reach'
+  | 'resume';
+
+export interface RendererFactoryOptions {
+  readonly host: HTMLElement;
+  readonly accessibility: RenderAccessibilitySettings;
+  readonly latencyMarker: boolean;
+  readonly runSeed: number;
+}
+
 export interface GameControllerOptions {
   readonly hostWindow?: HostWindowAdapter;
+  /**
+   * Headless / no-canvas mode for unit tests that run without mounting a canvas.
+   * Defaults to `false` so browser/desktop launches keep `FixedLoop` paused until
+   * `mountCanvas()` + `prepareSector()` have completed.
+   */
+  readonly disableRenderer?: boolean;
+  /** Optional renderer factory for tests exercising `mountCanvas()` without WebGL. */
+  readonly createRenderer?: (opts: RendererFactoryOptions) => PixiRenderer;
 }
 
 export class GameController implements GameActions {
@@ -417,17 +450,21 @@ export class GameController implements GameActions {
   private storage: StorageAdapter | null = null;
   private checkpoint: RunCheckpointV2 | null = null;
   private readonly hostWindow: HostWindowAdapter;
+  private readonly disableRenderer: boolean;
+  private readonly createRenderer: ((opts: RendererFactoryOptions) => PixiRenderer) | undefined;
   private readonly audio = new AudioEngine();
   private readonly inputPoller: InputPoller;
   private readonly loop: FixedLoop;
   private renderer: PixiRenderer | null = null;
+  private rendererInitPending = false;
   private rendererGeneration = 0;
-  /** Monotonic sequence guard against stale async `prepareSector` completions. */
+  /** Monotonic sequence guard against stale async `prepareSector` / launch / restart completions. */
   private transitionSeq = 0;
-  private pendingRetrofitSectorPrewarm: SectorId | null = null;
+  private preparingSector = false;
+  private preparedSectorId: SectorId | null = null;
   private activeStingerTrack: 'bgm_victory' | 'bgm_gameover' | null = null;
   private lastBossPhaseIndex = -1;
-  private unresolvedStorageError: unknown = null;
+  private readonly unresolvedStorageErrors = new Map<StorageErrorScope, Error>();
 
   private world: WorldState | null = null;
   private recorder: ReplayRecorder | null = null;
@@ -447,6 +484,9 @@ export class GameController implements GameActions {
   private settlePromise: Promise<void> | null = null;
   /** Serializes every durable write so Hangar edits never interleave with run commits. */
   private storageQueue: Promise<void> = Promise.resolve();
+  /** Tracks pending Hangar writes so `startSortie` never freezes stale loadout/contract/mastery state. */
+  private pendingHangarWrites = 0;
+  private hangarWriteQueue: Promise<void> = Promise.resolve();
   /** Tracks latest in-flight settings mutation so rapid toggles never flicker back to stale values. */
   private settingsMutationSeq = 0;
 
@@ -493,6 +533,8 @@ export class GameController implements GameActions {
 
   constructor(options: GameControllerOptions = {}) {
     this.hostWindow = options.hostWindow ?? createHostWindowAdapter();
+    this.disableRenderer = options.disableRenderer ?? false;
+    this.createRenderer = options.createRenderer;
     this.hudStore = new HudStore(this.buildSnapshot());
     this.actions = {
       startSortie: (opts) => this.startSortie(opts),
@@ -553,6 +595,7 @@ export class GameController implements GameActions {
         this.inputPoller.clearHeldUntilRelease();
         if (this.screen === 'combat' && this.world?.phase === 'Playing' && !this.paused) {
           this.paused = true;
+          this.syncLoopRunState();
           this.syncInputCapture();
           this.pushSnapshot();
         }
@@ -570,14 +613,15 @@ export class GameController implements GameActions {
   }
 
   /** Runs `op` after every previously queued storage write has settled. */
-  private enqueueStorage<T>(op: () => Promise<T>): Promise<T> {
+  private enqueueStorage<T>(scope: StorageErrorScope, op: () => Promise<T>): Promise<T> {
     const run = this.storageQueue.then(async () => {
       try {
         const result = await op();
-        this.unresolvedStorageError = null;
+        this.unresolvedStorageErrors.delete(scope);
         return result;
       } catch (err: unknown) {
-        this.unresolvedStorageError = err;
+        const error = err instanceof Error ? err : new Error(String(err));
+        this.unresolvedStorageErrors.set(scope, error);
         throw err;
       }
     });
@@ -589,13 +633,58 @@ export class GameController implements GameActions {
   }
 
   private async flushPendingStorage(): Promise<void> {
-    if (this.settlePromise !== null) {
-      await this.settlePromise;
+    let drainedQueue: Promise<void> | null = null;
+    let drainedSettle: Promise<void> | null = null;
+    while (
+      this.storageQueue !== drainedQueue ||
+      (this.settlePromise !== null && this.settlePromise !== drainedSettle)
+    ) {
+      const currentSettle: Promise<void> | null = this.settlePromise;
+      if (currentSettle !== null && currentSettle !== drainedSettle) {
+        drainedSettle = currentSettle;
+        await currentSettle;
+      }
+      const currentQueue: Promise<void> = this.storageQueue;
+      if (currentQueue !== drainedQueue) {
+        drainedQueue = currentQueue;
+        await currentQueue;
+      }
     }
-    await this.storageQueue;
-    if (this.unresolvedStorageError !== null) {
-      throw this.unresolvedStorageError;
+    if (this.unresolvedStorageErrors.size > 0) {
+      if (this.unresolvedStorageErrors.size === 1) {
+        const [only] = this.unresolvedStorageErrors.values();
+        throw only;
+      }
+      const messages = Array.from(this.unresolvedStorageErrors.entries())
+        .map(([scope, err]) => `${scope}: ${err.message}`)
+        .join('; ');
+      throw new Error(`Unresolved storage write failures (${messages})`);
     }
+  }
+
+  private isRendererReady(): boolean {
+    return this.renderer !== null && !this.rendererInitPending;
+  }
+
+  private canRunSimulation(): boolean {
+    if (this.screen !== 'combat') return false;
+    if (this.paused) return false;
+    if (this.settling) return false;
+    if (this.world === null || this.world.phase !== 'Playing') return false;
+    if (this.preparingSector) return false;
+    if (!this.disableRenderer) {
+      if (!this.isRendererReady()) return false;
+      if (this.preparedSectorId !== this.world.timeline.sectorId) return false;
+    }
+    return true;
+  }
+
+  private syncLoopRunState(): void {
+    if (this.screen !== 'combat') {
+      this.loop.setPaused(false);
+      return;
+    }
+    this.loop.setPaused(!this.canRunSimulation());
   }
 
   private syncRendererLiveries(save: SquadronSaveV2 = this.save): void {
@@ -610,33 +699,46 @@ export class GameController implements GameActions {
   /**
    * Pauses `FixedLoop`, runs `renderer.prepareSector(sectorId, initialScrollPx)` (handling both
    * synchronous `PixiRenderer` calls and Promise-returning test doubles), and unpauses only if
-   * the monotonic `transitionSeq` token is still current and `shouldUnpause()` holds.
+   * the monotonic `transitionSeq` token is still current and `canRunSimulation()` holds.
    */
   private runSectorPrewarm(
     sectorId: SectorId,
     initialScrollPx: number,
     seq: number,
-    shouldUnpause: () => boolean,
+    onPrepared?: () => void,
   ): void {
-    this.loop.setPaused(true);
+    this.preparingSector = true;
+    this.preparedSectorId = null;
+    this.syncLoopRunState();
+
+    if (this.disableRenderer) {
+      if (seq !== this.transitionSeq) return;
+      this.preparedSectorId = sectorId;
+      this.preparingSector = false;
+      onPrepared?.();
+      this.syncLoopRunState();
+      return;
+    }
+
+    if (!this.isRendererReady()) {
+      // Canvas/renderer is not mounted or still initializing; `mountCanvas()` will prepare once ready.
+      return;
+    }
+
     let result: unknown = undefined;
     try {
-      result = this.renderer?.prepareSector(sectorId, initialScrollPx);
+      result = this.renderer!.prepareSector(sectorId, initialScrollPx);
     } catch {
       // Non-fatal in headless/fallback environments
     }
     const finish = (): void => {
       if (seq !== this.transitionSeq) return;
-      if (shouldUnpause()) {
-        this.loop.setPaused(this.paused);
-      }
+      this.preparedSectorId = sectorId;
+      this.preparingSector = false;
+      onPrepared?.();
+      this.syncLoopRunState();
     };
-    if (
-      result !== null &&
-      typeof result === 'object' &&
-      'then' in result &&
-      typeof (result as PromiseLike<unknown>).then === 'function'
-    ) {
+    if (isPromiseLike(result)) {
       void Promise.resolve(result).then(finish, finish);
     } else {
       finish();
@@ -723,6 +825,7 @@ export class GameController implements GameActions {
         this.pushSnapshot();
       } else if (event.code === 'F11' || (event.altKey && (event.code === 'Enter' || event.key === 'Enter'))) {
         event.preventDefault();
+        if (event.repeat) return;
         this.toggleFullscreen();
       }
     };
@@ -759,7 +862,8 @@ export class GameController implements GameActions {
   dispose(): void {
     this.initGeneration++;
     this.transitionSeq++;
-    this.pendingRetrofitSectorPrewarm = null;
+    this.preparingSector = false;
+    this.preparedSectorId = null;
     this.initialized = false;
     for (const dispose of this.disposers.splice(0).reverse()) dispose();
     this.loop.dispose();
@@ -774,31 +878,103 @@ export class GameController implements GameActions {
     const generation = ++this.rendererGeneration;
     const previous = this.renderer;
     this.renderer = null;
+    this.rendererInitPending = false;
+    this.preparedSectorId = null;
     previous?.dispose();
-    if (host === null) return;
+    if (host === null) {
+      this.syncLoopRunState();
+      return;
+    }
 
-    const renderer = new PixiRenderer({
+    const rendererOpts: RendererFactoryOptions = {
       host,
       accessibility: toRenderA11y(this.save.settings),
       latencyMarker: this.latencyMarkerEnabled,
       runSeed: this.currentSeed,
-    });
+    };
+    const renderer =
+      this.createRenderer !== undefined ? this.createRenderer(rendererOpts) : new PixiRenderer(rendererOpts);
     renderer.setCoverageOverlay(this.showF3Overlay);
     renderer.setLiveries(this.save.equippedLiveries[0], this.save.equippedLiveries[1]);
-    if (this.world !== null) {
-      renderer.prepareSector(
-        this.world.timeline.sectorId,
-        Math.floor(this.world.timeline.totalScrollPxFx / 256),
-      );
-    }
     this.renderer = renderer;
-    void renderer.init().then((ok) => {
-      if (generation !== this.rendererGeneration) {
-        renderer.dispose();
-        return;
+    this.rendererInitPending = true;
+
+    const mountWorld = this.world;
+    const initialSectorId: SectorId | null = mountWorld !== null ? mountWorld.timeline.sectorId : null;
+    const initialScrollPx =
+      mountWorld !== null ? Math.floor(mountWorld.timeline.totalScrollPxFx / 256) : 0;
+    let prewarmResult: unknown = undefined;
+    if (initialSectorId !== null) {
+      this.preparingSector = true;
+      this.syncLoopRunState();
+      // Queue target sector BEFORE init() so PixiRenderer.mountRuntimeResources() bakes the
+      // right sector once on boot instead of baking S1 and immediately tearing it down.
+      try {
+        prewarmResult = renderer.prepareSector(initialSectorId, initialScrollPx);
+      } catch {
+        // Non-fatal in fallback environments
       }
-      if (!ok) this.renderer = null;
-    });
+    } else {
+      this.syncLoopRunState();
+    }
+
+    const seqAtMount = this.transitionSeq;
+    const prewarmPromise =
+      initialSectorId !== null && isPromiseLike(prewarmResult)
+        ? Promise.resolve(prewarmResult).then(
+            () => undefined,
+            () => undefined,
+          )
+        : Promise.resolve();
+
+    void Promise.all([Promise.resolve(renderer.init()), prewarmPromise]).then(
+      ([ok]) => {
+        if (generation !== this.rendererGeneration) {
+          renderer.dispose();
+          return;
+        }
+        this.rendererInitPending = false;
+        if (!ok) {
+          this.renderer = null;
+          this.preparingSector = false;
+          this.preparedSectorId = null;
+          this.syncLoopRunState();
+          return;
+        }
+        const currentWorld = this.world;
+        if (currentWorld === null || this.screen !== 'combat') {
+          this.preparingSector = false;
+          this.preparedSectorId = initialSectorId;
+          this.syncLoopRunState();
+          return;
+        }
+        const neededSectorId = currentWorld.timeline.sectorId;
+        if (seqAtMount === this.transitionSeq && initialSectorId === neededSectorId) {
+          this.preparedSectorId = neededSectorId;
+          this.preparingSector = false;
+          this.syncLoopRunState();
+        } else {
+          renderer.resetVfx(this.currentSeed);
+          const seq = ++this.transitionSeq;
+          this.runSectorPrewarm(
+            neededSectorId,
+            Math.floor(currentWorld.timeline.totalScrollPxFx / 256),
+            seq,
+          );
+        }
+      },
+      () => {
+        if (generation !== this.rendererGeneration) {
+          renderer.dispose();
+          return;
+        }
+        this.renderer = null;
+        this.rendererInitPending = false;
+        this.preparingSector = false;
+        this.preparedSectorId = null;
+        this.syncLoopRunState();
+      },
+    );
   }
 
   /* ------------------------------------------------------------------ */
@@ -811,7 +987,7 @@ export class GameController implements GameActions {
     if (this.markerFlashTicks > 0) this.markerFlashTicks -= 1;
     if (this.bossWarningTicks === 0) this.alertBanner = null;
 
-    if (world === null || world.phase !== 'Playing' || this.paused) return;
+    if (world === null || world.phase !== 'Playing' || this.paused || this.preparingSector) return;
 
     const lastInputMs = this.inputPoller.getLastInputEventMs();
     if (lastInputMs > this.lastSeenInputMs) {
@@ -827,6 +1003,7 @@ export class GameController implements GameActions {
   }
 
   private stepWorldOnce(world: WorldState, p1Mask: number, p2Mask: number): void {
+    const prevSectorId = world.timeline.sectorId;
     this.recorder?.recordTick(p1Mask, p2Mask);
     this.inputLog.push(p1Mask, p2Mask);
     stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, {
@@ -846,7 +1023,19 @@ export class GameController implements GameActions {
 
     const evs = getEvents(world.events);
     this.audio.handleEvents(evs);
-    this.renderer?.onSimTick(world);
+
+    const sectorChanged =
+      world.timeline.sectorId !== prevSectorId || world.timeline.sectorIndex !== this.lastSectorIndex;
+    const needsSectorPrepare =
+      sectorChanged ||
+      (!this.disableRenderer && this.isRendererReady() && this.preparedSectorId !== world.timeline.sectorId);
+
+    if (!needsSectorPrepare) {
+      if (!this.preparingSector && this.isRendererReady() && this.preparedSectorId === world.timeline.sectorId) {
+        this.renderer!.onSimTick(world);
+      }
+    }
+
     for (const ev of evs) {
       if (ev.type === 'boss_spawned') {
         if (world.boss.bossId !== null) {
@@ -857,7 +1046,7 @@ export class GameController implements GameActions {
           const reachedBossId = world.boss.bossId;
           const storage = this.storage;
           if (storage !== null) {
-            void this.enqueueStorage(async () => {
+            void this.enqueueStorage('boss_reach', async () => {
               const updated = await storage.recordBossReached(reachedBossId);
               this.save = updated;
               this.pushSnapshot();
@@ -883,25 +1072,29 @@ export class GameController implements GameActions {
       this.audio.setTempoScale(1.0);
     }
 
-    if (world.timeline.sectorIndex !== this.lastSectorIndex) {
+    if (sectorChanged) {
       this.lastSectorIndex = world.timeline.sectorIndex;
       this.commitSectorCheckpoint(world);
       this.lastBossPhaseIndex = -1;
       this.audio.setTempoScale(1.0);
       // Sector music resumes once the previous act's boss track has ended.
       this.playScreenMusic();
-      if (world.phase === 'RetrofitOffer') {
-        this.pendingRetrofitSectorPrewarm = world.timeline.sectorId;
-      } else if (world.phase === 'Playing') {
-        // Path 6: RetrofitOffer skipped (e.g. MAX_RETROFITS_PER_SORTIE = 5) — pre-warm cleanly before resuming.
-        const seq = ++this.transitionSeq;
-        this.runSectorPrewarm(
-          world.timeline.sectorId,
-          Math.floor(world.timeline.totalScrollPxFx / 256),
-          seq,
-          () => this.world === world && this.screen === 'combat' && world.phase === 'Playing' && !this.settling,
-        );
-      }
+    }
+
+    if (needsSectorPrepare) {
+      // Pause immediately and run ONE `prepareSector` BEFORE forwarding `onSimTick` for the new sector
+      // (covers both Path 5 inter-sector RetrofitOffer and Path 6 skipped-Retrofit at MAX_RETROFITS_PER_SORTIE).
+      const seq = ++this.transitionSeq;
+      this.runSectorPrewarm(
+        world.timeline.sectorId,
+        Math.floor(world.timeline.totalScrollPxFx / 256),
+        seq,
+        () => {
+          if (this.world === world) {
+            this.renderer?.onSimTick(world);
+          }
+        },
+      );
     }
 
     const phaseChanged = world.phase !== this.lastPhase;
@@ -913,6 +1106,7 @@ export class GameController implements GameActions {
     this.lastRetrofitActive = world.retrofitOffer.active;
 
     if (phaseChanged) {
+      this.syncLoopRunState();
       this.syncInputCapture();
     }
 
@@ -927,8 +1121,13 @@ export class GameController implements GameActions {
 
   private onRender(alpha: number): void {
     const world = this.world;
-    if (world !== null && this.renderer !== null) {
-      this.renderer.render({ world, alpha, inputFrame: this.pendingInputFrame });
+    if (
+      world !== null &&
+      this.isRendererReady() &&
+      !this.preparingSector &&
+      this.preparedSectorId === world.timeline.sectorId
+    ) {
+      this.renderer!.render({ world, alpha, inputFrame: this.pendingInputFrame });
       this.pendingInputFrame = false;
     }
     if (this.pendingInputEventMs >= 0) {
@@ -1040,12 +1239,11 @@ export class GameController implements GameActions {
       CONTENT_REGISTRY.sectorOrder[0] ??
       'sec_1_emerald_foothills';
     const rawWeaponLevel: 1 | 2 | 3 | 4 =
-      launch.startWeaponLevel ??
-      (selection.kind === 'boss_practice'
-        ? selection.weaponLevel
+      selection.kind === 'boss_practice'
+        ? (selection.weaponLevel >= 4 ? 4 : 3)
         : selection.kind === 'drop_in'
           ? 3
-          : this.urlStartWeaponLevel);
+          : (launch.startWeaponLevel ?? this.urlStartWeaponLevel);
     const startWeaponLevel = Math.max(1, Math.min(rawWeaponLevel, rules.maxWeaponLevel)) as 1 | 2 | 3 | 4;
     const forceSec = launch.forceSecondaryUnlocked === true;
     const p1 = this.resolveLaunchLoadout(launch.p1, launch.evolution, forceSec);
@@ -1077,7 +1275,8 @@ export class GameController implements GameActions {
     const priorCheckpoint = this.checkpoint;
     const hadTabLockConflict = this.tabLockConflict;
     const seq = ++this.transitionSeq;
-    this.pendingRetrofitSectorPrewarm = null;
+    this.preparingSector = true;
+    this.preparedSectorId = null;
     this.activeStingerTrack = null;
     this.lastBossPhaseIndex = -1;
     this.audio.setTempoScale(1.0);
@@ -1104,38 +1303,42 @@ export class GameController implements GameActions {
     this.lastLaunch = launch;
     this.activeSortieSelection = launch.sortie ?? DEFAULT_SORTIE_SELECTION;
 
-    // Starting a new run cleanly discards an unlocked local checkpoint (tombstoning its ownerRunId),
-    // while preserving a foreign checkpoint held by another active tab.
-    if (priorCheckpoint !== null && this.storage !== null) {
-      const storage = this.storage;
-      const priorOwnerRunId = priorCheckpoint.ownerRunId || priorCheckpoint.runId;
-      if (!hadTabLockConflict) {
+    // Starting a new non-practice run cleanly discards an unlocked local checkpoint
+    // (tombstoning its ownerRunId), while preserving a foreign checkpoint held by another
+    // active tab. Boss Practice NEVER deletes or tombstones a resumable Campaign checkpoint.
+    const isBossPractice = this.activeSortieSelection.kind === 'boss_practice';
+    if (!isBossPractice) {
+      if (priorCheckpoint !== null && this.storage !== null) {
+        const storage = this.storage;
+        const priorOwnerRunId = priorCheckpoint.ownerRunId || priorCheckpoint.runId;
+        if (!hadTabLockConflict) {
+          this.checkpoint = null;
+          this.tabLockConflict = false;
+        }
+        void this.enqueueStorage('checkpoint', async () => {
+          const discarded = await storage.discardUnlockedCheckpoint(priorOwnerRunId);
+          if (discarded) {
+            if (this.checkpoint !== null && (this.checkpoint.ownerRunId === priorOwnerRunId || this.checkpoint.runId === priorOwnerRunId)) {
+              this.checkpoint = null;
+            }
+            this.tabLockConflict = false;
+            const refreshed = await storage.loadSquadron();
+            if (refreshed !== null) this.save = refreshed;
+          } else {
+            const liveForeign = await storage.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH).catch(() => priorCheckpoint);
+            this.checkpoint = liveForeign ?? priorCheckpoint;
+            this.tabLockConflict = true;
+          }
+          this.pushSnapshot();
+        }).catch((err: unknown) => {
+          const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Checkpoint cleanup failed.';
+          this.storageWarning = `Failed to retire previous checkpoint: ${detail}`;
+          this.pushSnapshot();
+        });
+      } else {
         this.checkpoint = null;
         this.tabLockConflict = false;
       }
-      void this.enqueueStorage(async () => {
-        const discarded = await storage.discardUnlockedCheckpoint(priorOwnerRunId);
-        if (discarded) {
-          if (this.checkpoint !== null && (this.checkpoint.ownerRunId === priorOwnerRunId || this.checkpoint.runId === priorOwnerRunId)) {
-            this.checkpoint = null;
-          }
-          this.tabLockConflict = false;
-          const refreshed = await storage.loadSquadron();
-          if (refreshed !== null) this.save = refreshed;
-        } else {
-          const liveForeign = await storage.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH).catch(() => priorCheckpoint);
-          this.checkpoint = liveForeign ?? priorCheckpoint;
-          this.tabLockConflict = true;
-        }
-        this.pushSnapshot();
-      }).catch((err: unknown) => {
-        const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Checkpoint cleanup failed.';
-        this.storageWarning = `Failed to retire previous checkpoint: ${detail}`;
-        this.pushSnapshot();
-      });
-    } else {
-      this.checkpoint = null;
-      this.tabLockConflict = false;
     }
 
     const { world, header, launchSpec } = this.buildWorld(launch);
@@ -1158,7 +1361,6 @@ export class GameController implements GameActions {
       world.timeline.sectorId,
       Math.floor(world.timeline.totalScrollPxFx / 256),
       seq,
-      () => this.world === world && this.screen === 'combat' && !this.settling,
     );
     this.pushSnapshot();
   }
@@ -1168,11 +1370,11 @@ export class GameController implements GameActions {
     if (world === null) return Promise.resolve();
     if (this.settlePromise !== null) return this.settlePromise;
     this.transitionSeq++;
-    this.pendingRetrofitSectorPrewarm = null;
+    this.preparingSector = false;
     this.lastBossPhaseIndex = -1;
     this.audio.setTempoScale(1.0);
     this.settling = true;
-    this.loop.setPaused(true);
+    this.syncLoopRunState();
     this.syncInputCapture();
 
     const finalStateHash = computeStateHash(world);
@@ -1265,45 +1467,50 @@ export class GameController implements GameActions {
     // pre-settlement snapshot over the payout that just landed.
     const commit: Promise<SquadronSaveV2> =
       storage === null
-        ? Promise.resolve(memoryFallbackSave)
-        : this.enqueueStorage(async () => {
-            try {
-              const next = await storage.commitSortieSettlement({
-                kind: 'settlement',
-                runId,
-                rewards,
-                squadron: statsOnlyBase,
-                deleteCheckpointRunId: runId,
-                outcome,
-                rewardsEnabled,
-              });
-              this.save = next;
-              return next;
-            } catch (err: unknown) {
-              const fallback = buildFallbackSave(this.save);
-              this.save = fallback;
-              this.unresolvedStorageError = err;
-              return fallback;
-            }
+        ? Promise.resolve().then(() => {
+            this.save = memoryFallbackSave;
+            return memoryFallbackSave;
+          })
+        : this.enqueueStorage(rewardsEnabled ? 'settlement' : 'practice_settlement', async () => {
+            const next = await storage.commitSortieSettlement({
+              kind: 'settlement',
+              runId,
+              rewards,
+              squadron: statsOnlyBase,
+              deleteCheckpointRunId: rewardsEnabled ? runId : null,
+              outcome,
+              rewardsEnabled,
+            });
+            this.save = next;
+            return next;
           });
-    const promise = commit.then(() => {
-      if (
-        this.runId === runId &&
-        this.checkpoint !== null &&
-        (this.checkpoint.ownerRunId === runId || this.checkpoint.runId === runId)
-      ) {
-        this.checkpoint = null;
-      }
-      if (this.runId === runId && this.screen === 'combat') this.debrief = debrief;
-      this.pushSnapshot();
-    });
+    const promise = commit.then(
+      () => {
+        if (
+          this.runId === runId &&
+          this.checkpoint !== null &&
+          (this.checkpoint.ownerRunId === runId || this.checkpoint.runId === runId)
+        ) {
+          this.checkpoint = null;
+        }
+        if (this.runId === runId && this.screen === 'combat') this.debrief = debrief;
+        this.pushSnapshot();
+      },
+      (err: unknown) => {
+        const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Settlement write failed.';
+        this.storageWarning = `Failed to save sortie settlement: ${detail}`;
+        this.audio.playUi('ui_error');
+        if (this.runId === runId && this.screen === 'combat') this.debrief = debrief;
+        this.pushSnapshot();
+      },
+    );
     this.settlePromise = promise;
     return promise;
   }
 
   private commitSectorCheckpoint(world: WorldState): void {
     const storage = this.storage;
-    if (storage === null) return;
+    if (storage === null || world.rules.kind === 'boss_practice') return;
     const p1Loadout = at(world.players, 0).loadout;
     const p2Loadout = world.mode === 'coop' ? at(world.players, 1).loadout : null;
     const launchSpec: LaunchRunSpec = this.activeLaunchSpec ?? {
@@ -1339,7 +1546,7 @@ export class GameController implements GameActions {
       bankedRewards: toBankedRewards(world.economy.bankedRewards),
       maxSectorIndex: this.currentMaxSectorIndex,
     };
-    void this.enqueueStorage(async () => {
+    void this.enqueueStorage('checkpoint', async () => {
       const res = await storage.commitSectorCheckpoint({ kind: 'checkpoint', checkpoint, squadron: this.save });
       this.save = res.squadron;
       if (res.ok) {
@@ -1365,7 +1572,8 @@ export class GameController implements GameActions {
 
   private leaveCombat(screen: 'title' | 'hangar'): void {
     this.transitionSeq++;
-    this.pendingRetrofitSectorPrewarm = null;
+    this.preparingSector = false;
+    this.preparedSectorId = null;
     this.activeStingerTrack = null;
     this.lastBossPhaseIndex = -1;
     this.audio.setTempoScale(1.0);
@@ -1375,9 +1583,9 @@ export class GameController implements GameActions {
     this.debrief = null;
     // An in-flight settlement keeps tracked via `settlePromise` so awaiters get the real commit.
     this.paused = false;
-    this.loop.setPaused(false);
     this.inputPoller.clearHeldUntilRelease();
     this.screen = screen;
+    this.syncLoopRunState();
     this.syncInputCapture();
     this.playScreenMusic();
     this.pushSnapshot();
@@ -1437,6 +1645,28 @@ export class GameController implements GameActions {
     readonly startWeaponLevel?: 1 | 2 | 3 | 4;
     readonly sortie?: SortieSelection;
   }): void {
+    if (this.pendingHangarWrites === 0) {
+      this.executeStartSortie(opts);
+      return;
+    }
+    const seq = ++this.transitionSeq;
+    void (async () => {
+      let drained: Promise<void> | null = null;
+      while (this.pendingHangarWrites > 0 && this.hangarWriteQueue !== drained) {
+        drained = this.hangarWriteQueue;
+        await drained;
+      }
+      if (seq !== this.transitionSeq) return;
+      this.executeStartSortie(opts);
+    })();
+  }
+
+  private executeStartSortie(opts?: {
+    readonly mode?: RunMode;
+    readonly p1PrimaryWeapon?: WeaponId;
+    readonly startWeaponLevel?: 1 | 2 | 3 | 4;
+    readonly sortie?: SortieSelection;
+  }): void {
     const mode = opts?.mode ?? (this.save.coopModeEnabled ? 'coop' : 'solo');
     if (mode === 'coop') {
       this.coopInputStatus = this.inputPoller.validateCoopInputs();
@@ -1468,12 +1698,13 @@ export class GameController implements GameActions {
             }
           : { ...p1Base, primaryWeaponId: override, primaryEvolutionId: null };
     }
+    const campaignWeaponLevel = sortie.kind === 'campaign' ? opts?.startWeaponLevel : undefined;
     this.hangarFocusTarget = null;
     this.launchSortie({
       mode,
       p1,
       p2: this.save.p2Loadout,
-      ...(opts?.startWeaponLevel !== undefined ? { startWeaponLevel: opts.startWeaponLevel } : {}),
+      ...(campaignWeaponLevel !== undefined ? { startWeaponLevel: campaignWeaponLevel } : {}),
       seed: freshSeed(),
       maxSectorIndex: Math.max(0, CONTENT_REGISTRY.sectorOrder.length - 1),
       evolution: null,
@@ -1487,7 +1718,7 @@ export class GameController implements GameActions {
     if (storage === null || checkpoint === null) return;
     const runId = checkpoint.ownerRunId || checkpoint.runId;
     const seq = ++this.transitionSeq;
-    void this.enqueueStorage(async () => {
+    void this.enqueueStorage('resume', async () => {
       try {
         const cp = await storage.consumeCheckpointForResume(runId);
         if (seq !== this.transitionSeq) {
@@ -1507,7 +1738,8 @@ export class GameController implements GameActions {
         }
         const world = deserializeWorldState(cp.worldSnapshot);
         const spec = cp.launchSpec;
-        this.pendingRetrofitSectorPrewarm = null;
+        this.preparingSector = true;
+        this.preparedSectorId = null;
         this.activeStingerTrack = null;
         this.lastBossPhaseIndex = world.boss.active ? world.boss.phaseIndex : -1;
         this.loop.setPaused(true);
@@ -1550,7 +1782,6 @@ export class GameController implements GameActions {
           world.timeline.sectorId,
           Math.floor(world.timeline.totalScrollPxFx / 256),
           seq,
-          () => this.world === world && this.screen === 'combat' && !this.settling,
         );
         this.pushSnapshot();
       } catch {
@@ -1570,7 +1801,7 @@ export class GameController implements GameActions {
     this.pushSnapshot();
     if (storage === null || checkpoint === null) return;
     const targetRunId = checkpoint.ownerRunId || checkpoint.runId;
-    void this.enqueueStorage(async () => {
+    void this.enqueueStorage('checkpoint', async () => {
       await storage.deleteCheckpoint(targetRunId);
       const refreshed = await storage.loadSquadron();
       if (refreshed !== null) this.save = refreshed;
@@ -1602,7 +1833,7 @@ export class GameController implements GameActions {
       return;
     }
     this.paused = paused;
-    this.loop.setPaused(paused);
+    this.syncLoopRunState();
     this.inputPoller.clearHeldUntilRelease();
     this.syncInputCapture();
     this.pushSnapshot();
@@ -1626,7 +1857,13 @@ export class GameController implements GameActions {
     if (this.settling) return; // an in-flight restart launches once its settlement lands
     // The abandoned run is settled atomically (payout, checkpoint delete, tab-lock release) first.
     this.loop.setPaused(true);
-    void this.handleSortieEnd('abort').then(launch, launch);
+    const settle = this.handleSortieEnd('abort');
+    const restartSeq = this.transitionSeq;
+    const launchIfCurrent = (): void => {
+      if (restartSeq !== this.transitionSeq || this.screen !== 'combat') return;
+      launch();
+    };
+    void settle.then(launchIfCurrent, launchIfCurrent);
   }
 
   abortToHangar(): void {
@@ -1664,19 +1901,20 @@ export class GameController implements GameActions {
         this.recorder?.recordCheckpoint(world.tick, computeStateHash(world));
       }
       this.inputPoller.clearHeldUntilRelease();
-      const targetSectorId = this.pendingRetrofitSectorPrewarm;
-      this.pendingRetrofitSectorPrewarm = null;
-      if (targetSectorId !== null) {
-        // Path 5: Inter-sector RetrofitOffer transition into the next sector — pre-warm before unpausing.
+      if (
+        !this.disableRenderer &&
+        this.isRendererReady() &&
+        !this.preparingSector &&
+        this.preparedSectorId !== world.timeline.sectorId
+      ) {
         const seq = ++this.transitionSeq;
         this.runSectorPrewarm(
-          targetSectorId,
+          world.timeline.sectorId,
           Math.floor(world.timeline.totalScrollPxFx / 256),
           seq,
-          () => this.world === world && this.screen === 'combat' && world.phase === 'Playing' && !this.settling,
         );
       } else {
-        this.loop.setPaused(this.paused);
+        this.syncLoopRunState();
       }
       this.syncInputCapture();
     }
@@ -1957,7 +2195,7 @@ export class GameController implements GameActions {
     this.pushSnapshot();
     const storage = this.storage;
     if (storage === null) return;
-    void this.enqueueStorage(async () => {
+    void this.enqueueStorage('settings', async () => {
       const res = await storage.commitHangarMutation((s) => ({
         ...s,
         settings: { ...s.settings, ...patch },
@@ -2004,21 +2242,30 @@ export class GameController implements GameActions {
       }
       return optimisticOk;
     }
-    void this.enqueueStorage(async () => {
-      const res = await storage.commitHangarMutation(mutate);
-      this.save = res.squadron;
-      opts?.afterCommit?.(res);
-      if (opts?.playCraftCues) {
-        this.audio.playUi(res.ok ? 'ui_confirm' : 'ui_error');
+    this.pendingHangarWrites += 1;
+    const write = this.enqueueStorage('hangar', async () => {
+      try {
+        const res = await storage.commitHangarMutation(mutate);
+        this.save = res.squadron;
+        opts?.afterCommit?.(res);
+        if (opts?.playCraftCues) {
+          this.audio.playUi(res.ok ? 'ui_confirm' : 'ui_error');
+        }
+        this.pushSnapshot();
+        return res;
+      } finally {
+        this.pendingHangarWrites -= 1;
       }
-      this.pushSnapshot();
-      return res;
-    }).catch((err: unknown) => {
-      const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Storage write failed.';
-      this.storageWarning = `Failed to save Hangar changes: ${detail}`;
-      this.audio.playUi('ui_error');
-      this.pushSnapshot();
-    });
+    }).then(
+      () => undefined,
+      (err: unknown) => {
+        const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Storage write failed.';
+        this.storageWarning = `Failed to save Hangar changes: ${detail}`;
+        this.audio.playUi('ui_error');
+        this.pushSnapshot();
+      },
+    );
+    this.hangarWriteQueue = write;
     return optimisticOk;
   }
 

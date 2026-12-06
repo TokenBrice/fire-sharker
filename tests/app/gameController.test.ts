@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GameController } from '@app/gameController';
+import { GameController, type GameControllerOptions } from '@app/gameController';
 import type { HostWindowAdapter } from '@platform/hostWindow';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
@@ -31,6 +31,7 @@ interface ControllerInternals {
     loadSquadron(): Promise<SquadronSaveV2 | null>;
     loadCheckpoint(sim: number, hash: number): Promise<RunCheckpointV2 | null>;
     commitSectorCheckpoint(req: AtomicCheckpointCommit): Promise<CheckpointCommitResult>;
+    commitSortieSettlement(req: unknown): Promise<SquadronSaveV2>;
     commitHangarMutation(fn: (s: SquadronSaveV2) => SquadronSaveV2 | null): Promise<{ ok: boolean; squadron: SquadronSaveV2 }>;
   } | null;
   readonly audio: AudioEngine;
@@ -55,7 +56,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     for (const c of controllers.splice(0)) c.dispose();
   });
 
-  async function bootFresh(): Promise<GameController> {
+  async function bootFresh(options?: GameControllerOptions): Promise<GameController> {
     // Wipe fake-indexeddb cleanly between tests.
     await new Promise<void>((resolve) => {
       const req = indexedDB.deleteDatabase('fire_sharker_db');
@@ -63,7 +64,7 @@ describe('GameController Phase 1 committee regression suite', () => {
       req.onerror = () => resolve();
       req.onblocked = () => resolve();
     });
-    const c = new GameController();
+    const c = new GameController(options);
     controllers.push(c);
     await c.init();
     return c;
@@ -127,7 +128,7 @@ describe('GameController Phase 1 committee regression suite', () => {
   });
 
   it('C3 + M4: 300-tick boundary Retrofit pick passes verifyReplay() and recovers cleanly after window blur', async () => {
-    const c = await bootFresh();
+    const c = await bootFresh({ disableRenderer: true });
     const dbg = window.__fireSharkerDebug!;
     dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 45 });
     const world = dbg.getWorldState()!;
@@ -1206,5 +1207,635 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(c.armContract(null)).toBe(true);
     await internal.storageQueue;
     expect(dbg.getSnapshot().save.contracts.armedId).toBeNull();
+  });
+
+  /* --- WT5-Rem-App Remediation Suite (6 P0s, 2 P1s, 1 Nit) ----------------- */
+
+  it('WT5-Rem P0-1: failed settlement stays unresolved across unrelated writes and rejects desktop close-flush', async () => {
+    let closeHandler: (() => Promise<void>) | null = null;
+    const hostWindow: HostWindowAdapter = {
+      toggleFullscreen: vi.fn(async () => true),
+      isFullscreen: vi.fn(async () => false),
+      saveTextFile: vi.fn(async () => undefined),
+      bindCloseFlush: vi.fn((fn) => {
+        closeHandler = fn;
+        return () => {
+          closeHandler = null;
+        };
+      }),
+    };
+
+    const c = await bootFresh({ hostWindow });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 501 });
+    const world = dbg.getWorldState()!;
+    addSalvage(world, 250);
+    bankCurrentSectorRewards(world, 0, CONTENT_REGISTRY);
+
+    // Inject a durable failure on commitSortieSettlement (payout write fails).
+    vi.spyOn(internal.storage!, 'commitSortieSettlement').mockRejectedValueOnce(new Error('disk full on payout'));
+    await internal.handleSortieEnd('victory');
+
+    // Must NOT pretend the payout succeeded and must keep storageWarning populated.
+    expect(dbg.getSnapshot().save.salvage).toBe(0);
+    expect(dbg.getSnapshot().storageWarning).toContain('disk full on payout');
+
+    // An unrelated succeeding write (equipLivery -> 'hangar' scope, updateSettings -> 'settings' scope)
+    // must NEVER clear the unresolved 'settlement' error!
+    c.equipLivery(0, 'livery_amber');
+    c.updateSettings({ muted: true });
+    await internal.storageQueue;
+    expect(dbg.getSnapshot().save.equippedLiveries[0]).toBe('livery_amber');
+    expect(dbg.getSnapshot().storageWarning).toContain('disk full on payout');
+
+    // Desktop close-flush MUST reject so hostWindow keeps the window open and protects the payout.
+    await expect(closeHandler!()).rejects.toThrow('disk full on payout');
+
+    // Also verify a failed 'settings' write is not cleared by a succeeding 'hangar' write,
+    // and only clears once 'settings' itself succeeds.
+    vi.spyOn(internal.storage!, 'commitHangarMutation').mockRejectedValueOnce(new Error('settings write failed'));
+    c.updateSettings({ muted: false });
+    await internal.storageQueue;
+    c.equipLivery(0, 'livery_crimson');
+    await internal.storageQueue;
+    await expect(closeHandler!()).rejects.toThrow(/settlement: disk full on payout.*settings: settings write failed/);
+
+    // Retrying settings clears ONLY 'settings'; 'settlement' still blocks close until settlement succeeds.
+    c.updateSettings({ muted: false });
+    await internal.storageQueue;
+    await expect(closeHandler!()).rejects.toThrow('disk full on payout');
+
+    // A succeeding settlement clears 'settlement', allowing close-flush to resolve cleanly.
+    dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 502 });
+    await internal.handleSortieEnd('victory');
+    await expect(closeHandler!()).resolves.toBeUndefined();
+  });
+
+  it('WT5-Rem P0-2: flushPendingStorage drains newly enqueued writes while an earlier write is in flight', async () => {
+    let closeHandler: (() => Promise<void>) | null = null;
+    const hostWindow: HostWindowAdapter = {
+      toggleFullscreen: vi.fn(async () => true),
+      isFullscreen: vi.fn(async () => false),
+      saveTextFile: vi.fn(async () => undefined),
+      bindCloseFlush: vi.fn((fn) => {
+        closeHandler = fn;
+        return () => {
+          closeHandler = null;
+        };
+      }),
+    };
+
+    const c = await bootFresh({ hostWindow });
+    const internal = c as unknown as ControllerInternals;
+    const realCommit = internal.storage!.commitHangarMutation.bind(internal.storage!);
+
+    let resolveA!: () => void;
+    let resolveB!: () => void;
+    const gateA = new Promise<void>((res) => {
+      resolveA = res;
+    });
+    const gateB = new Promise<void>((res) => {
+      resolveB = res;
+    });
+    let callCount = 0;
+    vi.spyOn(internal.storage!, 'commitHangarMutation').mockImplementation(async (fn) => {
+      callCount += 1;
+      if (callCount === 1) {
+        await gateA;
+      } else if (callCount === 2) {
+        await gateB;
+      }
+      return realCommit(fn);
+    });
+
+    // Queue write A and immediately kick off close-flush.
+    c.equipLivery(0, 'livery_amber');
+    let flushDone = false;
+    const flushPromise = closeHandler!().then(() => {
+      flushDone = true;
+    });
+
+    // While write A is still in flight, enqueue write B.
+    c.updateSettings({ muted: true });
+
+    // Finish write A — flush MUST NOT resolve while write B is still pending!
+    resolveA();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(flushDone).toBe(false);
+
+    // Finish write B — now flush resolves cleanly.
+    resolveB();
+    await flushPromise;
+    expect(flushDone).toBe(true);
+    expect(window.__fireSharkerDebug!.getSnapshot().save.settings.muted).toBe(true);
+  });
+
+  it('WT5-Rem P0-3: Launch, Resume, setPaused(false), and Drop-In draft completion stay paused until mountCanvas + prepareSector complete', async () => {
+    let resolveInit!: (ok: boolean) => void;
+    let resolvePrepare!: () => void;
+    let deferInit = false;
+    let deferPrepare = false;
+    const prepareSectorSpy = vi.fn((_sectorId: string, _scrollPx?: number) => {
+      if (deferPrepare) {
+        return new Promise<void>((res) => {
+          resolvePrepare = res;
+        });
+      }
+      return undefined;
+    });
+
+    const c = await bootFresh({
+      createRenderer: () =>
+        ({
+          init: vi.fn(() =>
+            deferInit
+              ? new Promise<boolean>((res) => {
+                  resolveInit = res;
+                })
+              : Promise.resolve(true),
+          ),
+          prepareSector: prepareSectorSpy,
+          setCoverageOverlay: vi.fn(),
+          setLiveries: vi.fn(),
+          resetVfx: vi.fn(),
+          onSimTick: vi.fn(),
+          render: vi.fn(),
+          dispose: vi.fn(),
+        }) as unknown as PixiRenderer,
+    });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    // 1. Launching from Title BEFORE mountCanvas MUST keep FixedLoop paused (zero pre-mount tick).
+    c.startSortie({ mode: 'solo' });
+    expect(dbg.getSnapshot().screen).toBe('combat');
+    expect(internal.loop.isPaused()).toBe(true);
+
+    // Calling setPaused(false) before canvas mount must NOT unpause early.
+    c.setPaused(false);
+    expect(internal.loop.isPaused()).toBe(true);
+
+    // Mounting canvas with async init + async prepareSector keeps loop paused until BOTH resolve.
+    deferInit = true;
+    deferPrepare = true;
+    const host = document.createElement('div');
+    c.mountCanvas(host);
+    expect(prepareSectorSpy).toHaveBeenCalledTimes(1);
+    expect(prepareSectorSpy).toHaveBeenCalledWith('sec_1_emerald_foothills', 0);
+    expect(internal.loop.isPaused()).toBe(true);
+
+    // setPaused(false) while prepareSector/init are still pending must NOT unpause early.
+    c.setPaused(false);
+    expect(internal.loop.isPaused()).toBe(true);
+
+    resolveInit(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(internal.loop.isPaused()).toBe(true); // prepareSector still pending!
+
+    resolvePrepare();
+    await new Promise<void>((res) => setTimeout(res, 0));
+    expect(internal.loop.isPaused()).toBe(false);
+
+    // 2. Checkpoint Resume from Title (after unmount) stays paused until mountCanvas + prepareSector finish.
+    const world1 = dbg.getWorldState()!;
+    addSalvage(world1, 50);
+    bankCurrentSectorRewards(world1, 0, CONTENT_REGISTRY);
+    internal.commitSectorCheckpoint(world1);
+    await internal.storageQueue;
+    c.mountCanvas(null);
+    c.openTitle();
+    expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
+
+    prepareSectorSpy.mockClear();
+    c.resumeCheckpoint();
+    await internal.storageQueue;
+    expect(dbg.getSnapshot().screen).toBe('combat');
+    expect(internal.loop.isPaused()).toBe(true);
+
+    deferInit = false;
+    deferPrepare = true;
+    c.mountCanvas(host);
+    expect(prepareSectorSpy).toHaveBeenCalledTimes(1);
+    expect(internal.loop.isPaused()).toBe(true);
+    resolvePrepare();
+    await new Promise<void>((res) => setTimeout(res, 0));
+    expect(internal.loop.isPaused()).toBe(false);
+
+    // 3. Drop-In draft completion (submitRetrofitAction -> Playing) must NOT unpause while prepareSector is pending.
+    c.mountCanvas(null);
+    c.abortToHangar();
+    await internal.settlePromise;
+    await internal.storageQueue;
+
+    await internal.storage!.commitHangarMutation((s) => ({ ...s, unlockedActCiphers: 1 }));
+    c.updatePilotLoadout(0, {});
+    await internal.storageQueue;
+
+    prepareSectorSpy.mockClear();
+    c.startSortie({ mode: 'solo', sortie: { kind: 'drop_in', act: 2 } });
+    const dropWorld = dbg.getWorldState()!;
+    expect(dropWorld.phase).toBe('RetrofitOffer');
+    expect(internal.loop.isPaused()).toBe(true);
+
+    deferInit = false;
+    deferPrepare = true;
+    c.mountCanvas(host);
+    expect(prepareSectorSpy).toHaveBeenCalledWith('sec_3_foundry_rail', 0);
+
+    // Finish both Act II drafts while prepareSector is still pending!
+    c.submitRetrofitAction(0, 'pick_0');
+    c.submitRetrofitAction(0, 'pick_0');
+    expect(dropWorld.phase).toBe('Playing');
+    expect(internal.loop.isPaused()).toBe(true); // MUST NOT unpause early!
+
+    resolvePrepare();
+    await new Promise<void>((res) => setTimeout(res, 0));
+    expect(internal.loop.isPaused()).toBe(false);
+  });
+
+  it('WT5-Rem P0-4: both inter-sector paths (RetrofitOffer & skipped-Retrofit) call prepareSector ONCE before onSimTick ever sees S2', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    // Simulate PixiRenderer's auto-prepare check inside onSimTick: if onSimTick is ever called
+    // with a sectorId !== activeSectorId, it would call prepareSector a second time (the bug!).
+    let activeSectorId: string | null = null;
+    const callLog: string[] = [];
+    let pendingPrepare: (() => void) | null = null;
+    let asyncMode = false;
+
+    const prepareSector = vi.fn((sectorId: string, _scrollPx?: number) => {
+      callLog.push(`prepare:start:${sectorId}`);
+      if (asyncMode) {
+        return new Promise<void>((res) => {
+          pendingPrepare = () => {
+            activeSectorId = sectorId;
+            callLog.push(`prepare:end:${sectorId}`);
+            res();
+          };
+        });
+      }
+      activeSectorId = sectorId;
+      callLog.push(`prepare:end:${sectorId}`);
+      return undefined;
+    });
+    const onSimTick = vi.fn((w: WorldState) => {
+      callLog.push(`onSimTick:${w.timeline.sectorId}`);
+      if (w.timeline.sectorId !== activeSectorId) {
+        prepareSector(w.timeline.sectorId, Math.floor(w.timeline.totalScrollPxFx / 256));
+      }
+    });
+
+    internal.renderer = {
+      prepareSector,
+      setLiveries: vi.fn(),
+      resetVfx: vi.fn(),
+      onSimTick,
+      render: vi.fn(),
+      dispose: vi.fn(),
+    } as unknown as PixiRenderer;
+
+    // Path 5: Inter-sector RetrofitOffer (S1 -> S2 with < 5 retrofits).
+    c.startSortie({ mode: 'solo' });
+    const worldA = dbg.getWorldState()!;
+    callLog.length = 0;
+    prepareSector.mockClear();
+    onSimTick.mockClear();
+
+    asyncMode = true;
+    worldA.timeline.sectorIndex = 0;
+    worldA.timeline.sectorId = 'sec_1_emerald_foothills';
+    worldA.timeline.sectorClearGraceTicks = 1;
+    internal.stepWorldOnce(worldA, 0, 0);
+
+    expect(worldA.timeline.sectorId).toBe('sec_2_azure_armada');
+    expect(worldA.phase).toBe('RetrofitOffer');
+    expect(internal.loop.isPaused()).toBe(true);
+    // onSimTick MUST NOT have seen sec_2_azure_armada prior to prepareSector completing!
+    expect(onSimTick).not.toHaveBeenCalled();
+    expect(prepareSector).toHaveBeenCalledTimes(1);
+    expect(prepareSector).toHaveBeenCalledWith('sec_2_azure_armada', 0);
+
+    // Complete async prepareSector(S2): onSimTick now sees S2 AFTER prepare:end, loop stays paused for RetrofitOffer.
+    pendingPrepare!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(callLog).toEqual([
+      'prepare:start:sec_2_azure_armada',
+      'prepare:end:sec_2_azure_armada',
+      'onSimTick:sec_2_azure_armada',
+    ]);
+    expect(internal.loop.isPaused()).toBe(true);
+
+    // Picking the Retrofit transitions to Playing WITHOUT calling prepareSector(S2) a second time!
+    c.submitRetrofitAction(0, 'pick_0');
+    expect(worldA.phase).toBe('Playing');
+    expect(internal.loop.isPaused()).toBe(false);
+    expect(prepareSector).toHaveBeenCalledTimes(1);
+
+    // Path 6: Inter-sector skipped RetrofitOffer (MAX_RETROFITS_PER_SORTIE = 5, S1 -> S2 directly to Playing).
+    c.abortToHangar();
+    await internal.settlePromise;
+    await internal.storageQueue;
+    asyncMode = false;
+    c.startSortie({ mode: 'solo' });
+    const worldB = dbg.getWorldState()!;
+    worldB.players[0].retrofits = [
+      'rf_armor_breaker',
+      'rf_medal_magnet',
+      'rf_graze_overcharge',
+      'rf_bomb_shrapnel',
+      'rf_graze_radar',
+    ];
+    callLog.length = 0;
+    prepareSector.mockClear();
+    onSimTick.mockClear();
+
+    asyncMode = true;
+    worldB.timeline.sectorIndex = 0;
+    worldB.timeline.sectorId = 'sec_1_emerald_foothills';
+    worldB.timeline.sectorClearGraceTicks = 1;
+    internal.stepWorldOnce(worldB, 0, 0);
+
+    expect(worldB.timeline.sectorId).toBe('sec_2_azure_armada');
+    expect(worldB.phase).toBe('Playing');
+    expect(internal.loop.isPaused()).toBe(true);
+    expect(onSimTick).not.toHaveBeenCalled();
+    expect(prepareSector).toHaveBeenCalledTimes(1);
+
+    pendingPrepare!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(callLog).toEqual([
+      'prepare:start:sec_2_azure_armada',
+      'prepare:end:sec_2_azure_armada',
+      'onSimTick:sec_2_azure_armada',
+    ]);
+    expect(prepareSector).toHaveBeenCalledTimes(1);
+    expect(internal.loop.isPaused()).toBe(false);
+  });
+
+  it('WT5-Rem P0-5: launching, restarting, and exiting Boss Practice preserves a resumable Campaign checkpoint', async () => {
+    const { c, internal } = await bootWithBankedCheckpoint(505);
+    const dbg = window.__fireSharkerDebug!;
+    const campaignRunId = internal.runId;
+    const expectedCheckpointSector = dbg.getSnapshot().checkpointSectorId;
+    expect(expectedCheckpointSector).not.toBeNull();
+
+    // Unlock Boss Practice for S1 boss, return to Title.
+    await internal.storage!.commitHangarMutation((s) => ({
+      ...s,
+      unlockedBossPractice: ['boss_s1_colossus'],
+    }));
+    c.updatePilotLoadout(0, {});
+    await internal.storageQueue;
+    c.openTitle();
+    expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
+
+    // 1. Launch Boss Practice -> Campaign checkpoint MUST remain intact!
+    c.startSortie({
+      mode: 'solo',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 3 },
+    });
+    await internal.storageQueue;
+    expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
+    expect(dbg.getSnapshot().checkpointSectorId).toBe(expectedCheckpointSector);
+    expect(dbg.getSnapshot().save.settledRunIds).not.toContain(campaignRunId);
+    expect((await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH))?.ownerRunId).toBe(campaignRunId);
+
+    // 2. Restart Boss Practice -> Campaign checkpoint STILL preserved!
+    c.restartSortie();
+    await internal.settlePromise;
+    await internal.storageQueue;
+    await Promise.resolve();
+    expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
+    expect(dbg.getSnapshot().checkpointSectorId).toBe(expectedCheckpointSector);
+    expect(dbg.getSnapshot().save.settledRunIds).not.toContain(campaignRunId);
+    expect((await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH))?.ownerRunId).toBe(campaignRunId);
+
+    // 3. Abort / exit Boss Practice to Hangar & Title -> Campaign checkpoint STILL resumable!
+    c.abortToHangar();
+    await internal.settlePromise;
+    await internal.storageQueue;
+    c.openTitle();
+    expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
+    expect(dbg.getSnapshot().checkpointSectorId).toBe(expectedCheckpointSector);
+    expect((await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH))?.ownerRunId).toBe(campaignRunId);
+
+    // 4. Resuming the preserved Campaign checkpoint succeeds cleanly!
+    c.resumeCheckpoint();
+    await internal.storageQueue;
+    expect(dbg.getSnapshot().screen).toBe('combat');
+    expect(internal.runId).toBe(campaignRunId);
+  });
+
+  it('WT5-Rem P0-6: public startSortie enforces Boss Practice R4 weapon gate & Drop-In locked Lv 3 against opts.startWeaponLevel', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    // Seed Rank 1 with Boss Practice + Act II Cipher unlocked (R4 Lv 4 perk NOT unlocked).
+    await internal.storage!.commitHangarMutation((s) => ({
+      ...s,
+      squadronRank: 1,
+      squadronXp: 0,
+      unlockedBossPractice: ['boss_s1_colossus'],
+      unlockedActCiphers: 1,
+    }));
+    c.updatePilotLoadout(0, {});
+    await internal.storageQueue;
+
+    // 1. Boss Practice at R1 with opts.startWeaponLevel = 4 MUST stay Lv 3 (cannot bypass R4 gate!).
+    c.startSortie({
+      mode: 'solo',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 3 },
+      startWeaponLevel: 4,
+    });
+    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(3);
+    c.openTitle();
+
+    // 2. Drop-In with opts.startWeaponLevel = 1 MUST stay strictly Lv 3!
+    c.startSortie({
+      mode: 'solo',
+      sortie: { kind: 'drop_in', act: 2 },
+      startWeaponLevel: 1,
+    });
+    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(3);
+    c.openTitle();
+
+    // 3. Boss Practice at R4 with weaponLevel = 4 ignores opts.startWeaponLevel = 1 (stays Lv 4).
+    await internal.storage!.commitHangarMutation((s) => ({
+      ...s,
+      squadronRank: 4,
+      squadronXp: 1_000,
+    }));
+    c.updatePilotLoadout(0, {});
+    await internal.storageQueue;
+    c.startSortie({
+      mode: 'solo',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 4 },
+      startWeaponLevel: 1,
+    });
+    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(4);
+    c.openTitle();
+
+    // 4. Campaign still honors explicit opts.startWeaponLevel (and defaults to 1).
+    c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 }, startWeaponLevel: 2 });
+    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(2);
+    c.openTitle();
+    c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 } });
+    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(1);
+  });
+
+  it('WT5-Rem P1-1: abortToHangar / openTitle cancels a pending async restartSortie continuation', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+    const realSettle = internal.storage!.commitSortieSettlement.bind(internal.storage!);
+
+    c.startSortie({ mode: 'solo' });
+    expect(dbg.getSnapshot().screen).toBe('combat');
+
+    let releaseSettle!: () => void;
+    const settleGate = new Promise<void>((res) => {
+      releaseSettle = res;
+    });
+    vi.spyOn(internal.storage!, 'commitSortieSettlement').mockImplementationOnce(async (req) => {
+      await settleGate;
+      return realSettle(req);
+    });
+
+    // Trigger restart (settlement is now in flight), then immediately abort to Hangar.
+    c.restartSortie();
+    c.abortToHangar();
+    expect(dbg.getSnapshot().screen).toBe('hangar');
+
+    // Release the pending settlement and flush microtasks — restart MUST NOT yank user back to combat!
+    releaseSettle();
+    await internal.settlePromise;
+    await internal.storageQueue;
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(dbg.getSnapshot().screen).toBe('hangar');
+    expect(dbg.getWorldState()).toBeNull();
+  });
+
+  it('WT5-Rem P1-2: startSortie awaits pending Hangar commits before freezing LaunchRunSpec and respects transitionSeq cancellation', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+    const setLiveries = vi.fn();
+    internal.renderer = {
+      prepareSector: vi.fn(),
+      setLiveries,
+      resetVfx: vi.fn(),
+      onSimTick: vi.fn(),
+      render: vi.fn(),
+      dispose: vi.fn(),
+    } as unknown as PixiRenderer;
+
+    // Seed Salvage (for contract entry fee), an owned module, mastery XP, and an unlocked livery.
+    await internal.storage!.commitHangarMutation((s) => ({
+      ...s,
+      salvage: 2_000,
+      unlockedModules: { ...s.unlockedModules, mod_wing_point_defense: ['standard'] },
+      weaponMastery: { ...s.weaponMastery, wpn_spread: { xp: 200, unlockedNodeIds: [] } },
+      unlockedLiveries: [...s.unlockedLiveries, 'livery_amber'],
+    }));
+    c.updatePilotLoadout(0, {});
+    await internal.storageQueue;
+
+    const realCommit = internal.storage!.commitHangarMutation.bind(internal.storage!);
+    let releaseHangar!: () => void;
+    const hangarGate = new Promise<void>((res) => {
+      releaseHangar = res;
+    });
+    const spy = vi.spyOn(internal.storage!, 'commitHangarMutation').mockImplementationOnce(async (fn) => {
+      await hangarGate;
+      return realCommit(fn);
+    });
+
+    // Trigger Hangar edits and IMMEDIATELY start sortie before IndexedDB commits settle!
+    c.armContract('contract_ghost_flight');
+    c.equipModule(0, 'wingman', 'mod_wing_point_defense', 'standard');
+    c.equipLivery(0, 'livery_amber');
+    c.unlockMasteryNode('wpn_spread', 0);
+    c.startSortie({ mode: 'solo' });
+
+    // Launch must wait for pending Hangar commits instead of freezing stale state.
+    expect(dbg.getWorldState()).toBeNull();
+
+    releaseHangar();
+    await internal.storageQueue;
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const world = dbg.getWorldState()!;
+    expect(world).not.toBeNull();
+    expect(world.rules.armedContractId).toBe('contract_ghost_flight');
+    expect(world.players[0].loadout.wingman).toEqual({
+      moduleId: 'mod_wing_point_defense',
+      tier: 'standard',
+    });
+    expect(
+      (internal.activeLaunchSpec?.p1Loadout.primaryMasteryBps ?? 0) > 0 ||
+        (internal.activeLaunchSpec?.p1Loadout.primaryMasteryFlags ?? 0) !== 0,
+    ).toBe(true);
+    expect(dbg.getSnapshot().save.weaponMastery.wpn_spread.unlockedNodeIds).toContain('mastery_spread_n1');
+    expect(setLiveries).toHaveBeenLastCalledWith('livery_amber', 'livery_amber');
+
+    // Cancellation: if user navigates away (openTitle) while startSortie awaits a Hangar commit, launch is cancelled.
+    c.openTitle();
+    let releaseSecond!: () => void;
+    const secondGate = new Promise<void>((res) => {
+      releaseSecond = res;
+    });
+    spy.mockImplementationOnce(async (fn) => {
+      await secondGate;
+      return realCommit(fn);
+    });
+    c.equipLivery(0, 'livery_crimson');
+    c.startSortie({ mode: 'solo' });
+    c.openTitle();
+    releaseSecond();
+    await internal.storageQueue;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(dbg.getSnapshot().screen).toBe('title');
+    expect(dbg.getWorldState()).toBeNull();
+  });
+
+  it('WT5-Rem Nit: F11 and Alt+Enter keydown handler ignores event.repeat while still preventing default', async () => {
+    const hostWindow: HostWindowAdapter = {
+      toggleFullscreen: vi.fn(async () => true),
+      isFullscreen: vi.fn(async () => false),
+      saveTextFile: vi.fn(async () => undefined),
+      bindCloseFlush: vi.fn(() => () => undefined),
+    };
+    await bootFresh({ hostWindow });
+
+    const f11Repeat = new KeyboardEvent('keydown', { key: 'F11', code: 'F11', repeat: true, cancelable: true });
+    const altEnterRepeat = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      altKey: true,
+      repeat: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(f11Repeat);
+    window.dispatchEvent(altEnterRepeat);
+    expect(f11Repeat.defaultPrevented).toBe(true);
+    expect(altEnterRepeat.defaultPrevented).toBe(true);
+    expect(hostWindow.toggleFullscreen).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F11', code: 'F11', repeat: false, cancelable: true }));
+    expect(hostWindow.toggleFullscreen).toHaveBeenCalledTimes(1);
   });
 });
