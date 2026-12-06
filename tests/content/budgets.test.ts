@@ -1364,6 +1364,26 @@ const BOSS_CLUSTER_CONFIGS: readonly BossClusterConfig[] = [
       [0, -40, 'ground'],
     ],
   },
+  {
+    bossId: 'boss_s5_cryo_carrier',
+    aimOffsetsPx: [-64, -34, -18, 0, 18, 34, 64],
+    escortAimOffsetsPx: [-64, 64],
+    escortOffsets: [
+      [-64, 18, 'air'],
+      [64, 18, 'air'],
+      [0, 42, 'ground'],
+    ],
+  },
+  {
+    bossId: 'boss_s6_otakebi',
+    aimOffsetsPx: [-76, -52, -26, 0, 26, 52, 76],
+    escortAimOffsetsPx: [-76, 76],
+    escortOffsets: [
+      [-76, 16, 'air'],
+      [76, 16, 'air'],
+      [0, 42, 'air'],
+    ],
+  },
 ];
 
 /**
@@ -1508,7 +1528,7 @@ function measureBossClusterSub(
   return { bossSub, escortSub, totalSub: bossSub + escortSub };
 }
 
-describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1–S4 Boss Clusters (<= 1.25x)', () => {
+describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1–S6 Boss Clusters (<= 1.25x)', () => {
   it('every weapon × evolution × Lv (1..4) × max Mastery (+15% + horizontal nodes) stays <= 1.25x base at ALL 7 distances', () => {
     for (const weaponId of WEAPON_IDS) {
       const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
@@ -1587,7 +1607,7 @@ describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1�
     });
   }
 
-  it('Prototype Flank Turrets and Prototype Micro-Missiles add strictly 0 boss-part DPS across S1–S4 boss clusters', () => {
+  it('Prototype Flank Turrets and Prototype Micro-Missiles add strictly 0 boss-part DPS across S1–S6 boss clusters', () => {
     for (const clusterCfg of BOSS_CLUSTER_CONFIGS) {
       const aimX = clusterCfg.bossId === 'boss_s4_twin_leviathan' ? -34 : 0;
       const baseSub = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, aimX, undefined, clusterCfg).bossSub;

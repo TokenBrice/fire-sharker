@@ -97,7 +97,7 @@ function sectorFixedRawMedals(sector: SectorDef): number {
 
 describe('WT3A Content & Locked Cross-Worktree Geometry Contract (S2–S4)', () => {
   it('registers all 4 sectors, 4 bosses, 17 new S2–S4 enemies, 18 new BossPartIds & STRINGS_EN entries', () => {
-    expect(CONTENT_REGISTRY.sectorOrder).toEqual([
+    expect(CONTENT_REGISTRY.sectorOrder.slice(0, 4)).toEqual([
       'sec_1_emerald_foothills',
       'sec_2_azure_armada',
       'sec_3_foundry_rail',

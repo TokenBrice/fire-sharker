@@ -107,6 +107,20 @@ export function initSectorTimeline(
   t.sectorClearInvuln = false;
   t.sectorNoHitValid = true;
   enterSegment(world, registry, clampedStart);
+
+  // Initialize tick-0 Forward Airbase Drop-In draft counts (2 for Act II, 4 for Act III) on normal starts;
+  // clear them if a caller jumps directly to a boss segment at tick 0.
+  if (world.tick === 0 && world.rules.kind === 'drop_in' && !world.retrofitOffer.active && world.retrofitOffer.pickIndex === 0) {
+    if (clampedStart === 0 && !t.isBossSegment) {
+      const actIndex = registry.sectors[sectorId]?.actIndex ?? (sectorIndex >= 4 ? 3 : sectorIndex >= 2 ? 2 : 1);
+      const drafts = actIndex >= 3 ? 4 : actIndex >= 2 ? 2 : 0;
+      world.retrofitOffer.draftTotal = drafts;
+      world.retrofitOffer.pendingDrafts = drafts;
+    } else {
+      world.retrofitOffer.draftTotal = 0;
+      world.retrofitOffer.pendingDrafts = 0;
+    }
+  }
 }
 
 /** Forward-compatible movement path union until W3A widens `EnemyPathKind` in content/types.ts. */

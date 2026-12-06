@@ -373,6 +373,117 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
         ordnanceKind: 'heavy_rocket' },
     ],
   },
+
+  /* ---------------- Sector 5: Frostbound Perimeter ---------------- */
+
+  enemy_radar_spire: {
+    id: 'enemy_radar_spire', layer: 'ground', surface: 'land', maxHpSub: 18_000, armorBps: 1_500,
+    hitboxRadiusFx: 3_584, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 20,
+    capacitorValue: 15_000, score: 700, explosionSize: 'large', tags: ['structure'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 160, firstShotDelayTicks: 80, rangeFx: 76_800,
+        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+        bulletCount: 1, spreadAng: 0, bulletRadiusFx: 384, grazeEligible: true },
+    ],
+  },
+
+  enemy_turret_grid_node: {
+    id: 'enemy_turret_grid_node', layer: 'ground', surface: 'land', maxHpSub: 22_000, armorBps: 2_000,
+    hitboxRadiusFx: 3_584, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 18,
+    capacitorValue: 16_000, score: 720, explosionSize: 'large', tags: ['structure'],
+    attacks: [
+      { pattern: 'curtain', cooldownTicks: 155, firstShotDelayTicks: 65, rangeFx: 76_800,
+        bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+        bulletCount: 5, spreadAng: 192, bulletRadiusFx: 512, grazeEligible: true },
+    ],
+  },
+
+  enemy_cryo_interceptor: {
+    id: 'enemy_cryo_interceptor', layer: 'air', maxHpSub: 10_000, armorBps: 0,
+    hitboxRadiusFx: 2_560, moveSpeedFx: 480, contactDamageSub: 100, salvageValue: 12,
+    capacitorValue: 9_000, score: 400, explosionSize: 'small', tags: ['aerial'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 105, firstShotDelayTicks: 40, rangeFx: 76_800,
+        bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+        bulletCount: 2, spreadAng: 32, bulletRadiusFx: 448, grazeEligible: true },
+    ],
+  },
+
+  enemy_glacier_gunship: {
+    id: 'enemy_glacier_gunship', layer: 'air', maxHpSub: 32_000, armorBps: 1_500,
+    hitboxRadiusFx: 4_608, moveSpeedFx: 192, contactDamageSub: 200, salvageValue: 26,
+    capacitorValue: 24_000, score: 1_300, explosionSize: 'large', tags: ['aerial'],
+    attacks: [
+      { pattern: 'beam', cooldownTicks: 200, firstShotDelayTicks: 80, rangeFx: 92_160,
+        bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
+        bulletCount: 2, spreadAng: 64, bulletRadiusFx: 1_024, grazeEligible: true,
+        isBeam: true, beamLengthFx: 61_440, telegraphTicks: 48, durationTicks: 32 },
+    ],
+  },
+
+  enemy_cryo_mine_drone: {
+    id: 'enemy_cryo_mine_drone', layer: 'air', maxHpSub: 16_000, armorBps: 500,
+    hitboxRadiusFx: 3_328, moveSpeedFx: 256, contactDamageSub: 150, salvageValue: 16,
+    capacitorValue: 13_000, score: 640, explosionSize: 'medium', tags: ['aerial'],
+    attacks: [
+      { pattern: 'curtain', cooldownTicks: 155, firstShotDelayTicks: 60, rangeFx: 92_160,
+        bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
+        bulletCount: 1, spreadAng: 0, bulletRadiusFx: 768, grazeEligible: true,
+        ordnanceKind: 'mine' },
+    ],
+  },
+
+  /* ---------------- Sector 6: Sky Citadel "Otakebi" ---------------- */
+
+  enemy_sky_frigate: {
+    id: 'enemy_sky_frigate', layer: 'air', maxHpSub: 28_000, armorBps: 1_500,
+    hitboxRadiusFx: 5_120, moveSpeedFx: 160, contactDamageSub: 200, salvageValue: 28,
+    capacitorValue: 26_000, score: 1_400, explosionSize: 'large', medalCount: 3,
+    tags: ['aerial', 'armor'],
+    attacks: [
+      { pattern: 'radial', cooldownTicks: 175, firstShotDelayTicks: 80, rangeFx: 76_800,
+        bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+        bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 512, grazeEligible: true },
+      { pattern: 'aimed', cooldownTicks: 220, firstShotDelayTicks: 150, rangeFx: 92_160,
+        bulletShape: 'diamond', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+        bulletCount: 1, spreadAng: 0, bulletRadiusFx: 448, grazeEligible: true,
+        ordnanceKind: 'heavy_rocket' },
+    ],
+  },
+
+  enemy_citadel_flak_turret: {
+    id: 'enemy_citadel_flak_turret', layer: 'ground', surface: 'land', maxHpSub: 24_000, armorBps: 2_000,
+    hitboxRadiusFx: 3_584, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 20,
+    capacitorValue: 18_000, score: 800, explosionSize: 'large', tags: ['structure'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 125, firstShotDelayTicks: 50, rangeFx: 76_800,
+        bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+        bulletCount: 3, spreadAng: 56, bulletRadiusFx: 448, grazeEligible: true },
+    ],
+  },
+
+  enemy_aegis_ace: {
+    id: 'enemy_aegis_ace', layer: 'air', maxHpSub: 11_000, armorBps: 500,
+    hitboxRadiusFx: 2_816, moveSpeedFx: 480, contactDamageSub: 150, salvageValue: 16,
+    capacitorValue: 12_000, score: 600, explosionSize: 'medium', tags: ['aerial'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 105, firstShotDelayTicks: 35, rangeFx: 76_800,
+        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+        bulletCount: 3, spreadAng: 44, bulletRadiusFx: 384, grazeEligible: true },
+    ],
+  },
+
+  enemy_citadel_rail_drone: {
+    id: 'enemy_citadel_rail_drone', layer: 'air', maxHpSub: 16_000, armorBps: 500,
+    hitboxRadiusFx: 3_072, moveSpeedFx: 256, contactDamageSub: 150, salvageValue: 18,
+    capacitorValue: 14_000, score: 720, explosionSize: 'medium', tags: ['aerial'],
+    attacks: [
+      { pattern: 'beam', cooldownTicks: 195, firstShotDelayTicks: 70, rangeFx: 92_160,
+        bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
+        bulletCount: 1, spreadAng: 0, bulletRadiusFx: 1_024, grazeEligible: true,
+        isBeam: true, beamLengthFx: 61_440, telegraphTicks: 46, durationTicks: 32 },
+    ],
+  },
 };
 
 /* ------------------------------------------------------------------ */

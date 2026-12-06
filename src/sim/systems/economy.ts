@@ -68,7 +68,9 @@ export function threatSalvageBpsForRank(threatRank: number): number {
 }
 
 export function computeSortieMultiplierBps(world: WorldState): number {
-  const capBps = world.rules.sortieMultCapBps > 0 ? world.rules.sortieMultCapBps : SORTIE_MULT_MAX_BPS;
+  const threatCapBps = getThreatRankDef(world.rules.threatRank).sortieMultCapBps;
+  const ruleCapBps = world.rules.sortieMultCapBps > 0 ? world.rules.sortieMultCapBps : SORTIE_MULT_MAX_BPS;
+  const capBps = maxInt(ruleCapBps, threatCapBps);
   return clampInt(
     BPS_ONE + world.economy.medalChainBps + world.economy.grazeMomentumBps - world.economy.shatterDebtBps,
     BPS_ONE,

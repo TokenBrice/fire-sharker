@@ -10,6 +10,8 @@ import { SECTOR_1 } from './sectors/sector1';
 import { SECTOR_2 } from './sectors/sector2';
 import { SECTOR_3 } from './sectors/sector3';
 import { SECTOR_4 } from './sectors/sector4';
+import { SECTOR_5 } from './sectors/sector5';
+import { SECTOR_6 } from './sectors/sector6';
 import type { ContentRegistry, SectorId } from './types';
 import { EVOLUTIONS, WEAPONS } from './weapons';
 
@@ -74,6 +76,8 @@ const SECTORS = {
   sec_2_azure_armada: SECTOR_2,
   sec_3_foundry_rail: SECTOR_3,
   sec_4_scorched_dune: SECTOR_4,
+  sec_5_frostbound_perimeter: SECTOR_5,
+  sec_6_sky_citadel: SECTOR_6,
 } as const;
 
 const SECTOR_ORDER: readonly SectorId[] = [
@@ -81,6 +85,8 @@ const SECTOR_ORDER: readonly SectorId[] = [
   'sec_2_azure_armada',
   'sec_3_foundry_rail',
   'sec_4_scorched_dune',
+  'sec_5_frostbound_perimeter',
+  'sec_6_sky_citadel',
 ] as const;
 
 export function computeContentHash(registry: Omit<ContentRegistry, 'contentHash'>): number {

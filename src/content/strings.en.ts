@@ -186,6 +186,8 @@ export const STRINGS_EN = {
     sec_2_azure_armada: { name: 'Azure Armada', desc: 'Sector 2. Act I (1.0x Salvage). Boss: S-2 Dreadnought Battleship.' },
     sec_3_foundry_rail: { name: 'Foundry Rail Corridor', desc: 'Sector 3. Act II (1.3x Salvage). Boss: S-3 Armored Rail-Fortress.' },
     sec_4_scorched_dune: { name: 'Scorched Dune Bastion', desc: 'Sector 4. Act II (1.3x Salvage). Boss: S-4 Twin-Hull Leviathan.' },
+    sec_5_frostbound_perimeter: { name: 'Frostbound Perimeter', desc: 'Sector 5. Act III (1.6x Salvage). Boss: S-5 Cryo-Carrier Vanguard.' },
+    sec_6_sky_citadel: { name: 'Sky Citadel "Otakebi"', desc: 'Sector 6. Act III (1.6x Salvage). Boss: S-6 Airborne Otakebi.' },
   } satisfies Record<SectorId, Entry>,
 
   bosses: {
@@ -204,6 +206,14 @@ export const STRINGS_EN = {
     boss_s4_twin_leviathan: {
       name: 'S-4 Twin-Hull Leviathan',
       desc: 'Dual-core desert dreadnought with independent hull armor groups and crossfire beams. 90 s timeout.',
+    },
+    boss_s5_cryo_carrier: {
+      name: 'S-5 Cryo-Carrier',
+      desc: 'Glacial fortress carrier deploying stationary crystal-mine lattices and radial curtains. 85 s timeout.',
+    },
+    boss_s6_otakebi: {
+      name: 'S-6 Airborne Otakebi',
+      desc: 'Three-stage airborne command dreadnought. Strip outer wings, then plasma pylons, then expose the core. 90 s timeout.',
     },
   } satisfies Record<BossId, Entry>,
 

@@ -576,20 +576,13 @@ describe('replay codec', () => {
     };
     const createDropInWorld = (file: ReplayFileV2): WorldState => {
       const w = createWorldFromReplay(file);
-      w.retrofitOffer.pendingDrafts = 3;
+      w.retrofitOffer.pendingDrafts = 4;
       w.retrofitOffer.draftTotal = 4;
       openRetrofitOffer(w, CONTENT_REGISTRY);
       return w;
     };
-    const applyDropInCmd = (w: WorldState, cmd: RetrofitCommand): boolean => {
-      const ok = applyRetrofitCommand(w, cmd, CONTENT_REGISTRY);
-      if (!ok) return false;
-      if (!w.retrofitOffer.active && w.retrofitOffer.pendingDrafts > 0) {
-        w.retrofitOffer.pendingDrafts -= 1;
-        openRetrofitOffer(w, CONTENT_REGISTRY);
-      }
-      return true;
-    };
+    const applyDropInCmd = (w: WorldState, cmd: RetrofitCommand): boolean =>
+      applyRetrofitCommand(w, cmd, CONTENT_REGISTRY);
 
     const dropInHeader = {
       ...HEADER,

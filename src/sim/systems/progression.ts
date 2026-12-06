@@ -58,6 +58,7 @@ import { clampInt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { LOOT_RNG_SALT, createRng, hash32, nextInt } from '@sim/math/rng';
 import { pushEvent } from '@sim/state/events';
 import type { PlayerState, WorldState } from '@sim/state/world';
+import { addSalvage } from './economy';
 
 const MODULE_SLOTS: readonly ModuleSlot[] = ['shield_core', 'wingman', 'ordnance', 'avionics'];
 const PHANTOM_AIRFRAME = 'chassis_phantom';
@@ -65,6 +66,8 @@ const PHANTOM_AIRFRAME = 'chassis_phantom';
 const MAX_SHIELD_CHARGES_V1 = 2;
 const RETROFIT_OFFER_SIZE = 3;
 const MAX_PRESET_NAME_LEN = 24;
+/** Fallback Salvage credited per burned Drop-In Retrofit draft when no eligible cards remain. */
+export const BURNED_DRAFT_FALLBACK_SALVAGE = 50;
 
 /* ------------------------------------------------------------------ */
 /* Loadout resolution                                                  */
@@ -446,8 +449,75 @@ export function openRetrofitOffer(world: WorldState, registry: ContentRegistry):
   return true;
 }
 
+/** Returns the canonical tick-0 Retrofit draft count for a Drop-In run (2 for Act II, 4 for Act III). */
+export function dropInDraftCount(world: WorldState, registry: ContentRegistry): number {
+  if (world.rules.kind !== 'drop_in') return 0;
+  const sectorDef = registry.sectors[world.timeline.sectorId];
+  const actIndex =
+    sectorDef !== undefined
+      ? sectorDef.actIndex
+      : world.rules.startSectorIndex >= 4
+        ? 3
+        : world.rules.startSectorIndex >= 2
+          ? 2
+          : 1;
+  if (actIndex >= 3) return 4;
+  if (actIndex >= 2) return 2;
+  return 0;
+}
+
+/**
+ * Pays clean fallback Salvage for any unopenable remaining Drop-In drafts and clears
+ * `pendingDrafts` & `draftTotal` to 0 so no stale draft count ever leaks.
+ */
+export function burnDraftsToSalvage(world: WorldState): number {
+  const offer = world.retrofitOffer;
+  const burned = maxInt(0, offer.pendingDrafts);
+  const payout = burned * BURNED_DRAFT_FALLBACK_SALVAGE;
+  if (payout > 0) addSalvage(world, payout);
+  offer.pendingDrafts = 0;
+  offer.draftTotal = 0;
+  offer.active = false;
+  if (world.phase === 'RetrofitOffer') world.phase = 'Playing';
+  return payout;
+}
+
+/**
+ * Initializes `pendingDrafts` & `draftTotal` on a tick-0 Forward Airbase Drop-In start
+ * (2 for Act II / S3, 4 for Act III / S5) and opens the first Retrofit offer.
+ * Falls back cleanly to `burnDraftsToSalvage` if no eligible cards exist.
+ */
+export function ensureDropInDraftsStarted(world: WorldState, registry: ContentRegistry): boolean {
+  if (
+    world.tick !== 0 ||
+    world.rules.kind !== 'drop_in' ||
+    world.timeline.segmentIndex !== 0 ||
+    world.timeline.isBossSegment
+  ) {
+    return false;
+  }
+  const offer = world.retrofitOffer;
+  if (offer.active) return true;
+  if (offer.pickIndex > 0) return false;
+  if (offer.pendingDrafts === 0 && offer.draftTotal === 0) {
+    const count = dropInDraftCount(world, registry);
+    if (count <= 0) return false;
+    offer.draftTotal = count;
+    offer.pendingDrafts = count;
+  }
+  if (offer.pendingDrafts > 0) {
+    if (openRetrofitOffer(world, registry)) return true;
+    burnDraftsToSalvage(world);
+  }
+  return false;
+}
+
 export function applyRetrofitCommand(world: WorldState, cmd: RetrofitCommand, registry: ContentRegistry): boolean {
   const offer = world.retrofitOffer;
+  // Replay verification executes tick-0 Drop-In commands before stepWorld(tick 0); ensure Draft 1 is open.
+  if (!offer.active && world.tick === 0 && world.rules.kind === 'drop_in') {
+    ensureDropInDraftsStarted(world, registry);
+  }
   if (!offer.active || offer.confirmed[cmd.pilot]) return false;
   const p = world.players[cmd.pilot];
 
@@ -473,6 +543,18 @@ export function applyRetrofitCommand(world: WorldState, cmd: RetrofitCommand, re
   if (offer.confirmed[0] && offer.confirmed[1]) {
     offer.active = false;
     world.phase = 'Playing';
+    if (offer.pendingDrafts > 0) {
+      offer.pendingDrafts -= 1;
+      if (offer.pendingDrafts > 0) {
+        if (!openRetrofitOffer(world, registry)) {
+          burnDraftsToSalvage(world);
+        }
+      } else {
+        offer.draftTotal = 0;
+      }
+    } else {
+      offer.draftTotal = 0;
+    }
   }
   return true;
 }

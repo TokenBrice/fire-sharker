@@ -16,7 +16,7 @@ import { bankCurrentSectorRewards, stepPickupsAndEconomy, threatSalvageBpsForRan
 import { stepMotionAndEnemyAI } from './systems/enemies';
 import { stepInputAndTimers } from './systems/input';
 import { stepPlayerMovement, tickDashCounters } from './systems/movement';
-import { openRetrofitOffer } from './systems/progression';
+import { ensureDropInDraftsStarted, openRetrofitOffer } from './systems/progression';
 import { initSectorTimeline, stepTimeline, type TimelineStepResult } from './systems/timeline';
 import { stepWeaponsAndWingmen } from './systems/weapons';
 
@@ -169,11 +169,10 @@ export function stepWorld(
   if (
     world.tick === 0 &&
     world.rules.kind === 'drop_in' &&
-    world.retrofitOffer.pendingDrafts > 0 &&
-    !world.retrofitOffer.active
+    !world.retrofitOffer.active &&
+    ensureDropInDraftsStarted(world, registry)
   ) {
-    if (openRetrofitOffer(world, registry)) return;
-    world.retrofitOffer.pendingDrafts = 0;
+    return;
   }
   if (world.hitStopTicks > 0) {
     world.hitStopTicks -= 1;

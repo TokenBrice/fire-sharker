@@ -3,6 +3,7 @@
  * collisions with the shield-shatter breaker, co-op rescue beacons, the graze ring,
  * and player-shot damage / kill settlement.
  */
+import { getThreatRankDef } from '@content/threatRanks';
 import {
   LOADOUT_FLAG,
   type ContentRegistry,
@@ -50,6 +51,7 @@ import {
   divFloor,
   divTrunc,
   fxAimVelocity,
+  fxAtan2,
   fxCos,
   fxMul,
   fxSegmentHitsCircle,
@@ -61,6 +63,7 @@ import {
 } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import {
+  allocEnemyBullet,
   allocHazard,
   allocPlayerShot,
   freeSlot,
@@ -157,6 +160,13 @@ const MEDAL_CACHE_ARC_OFFSETS: readonly (readonly [number, number])[] = [
   [2_048, -512],
   [4_096, 512],
 ];
+/** Close-range-safe Threat Rank >= 2 revenge bullet safeguards. */
+const REVENGE_MAX_PER_TICK = 4;
+const REVENGE_MIN_PLAYER_DIST_FX = 12_288; // 48 px universal distance backstop
+const REVENGE_BULLET_SPEED_FX = 384; // <= 410 (ENEMY_BULLET_SLOW_FX)
+const REVENGE_BULLET_RADIUS_FX = 384;
+const REVENGE_BULLET_DAMAGE_SUB = 100;
+const REVENGE_BULLET_MAX_AGE_TICKS = 600;
 
 function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
@@ -1225,7 +1235,9 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
       grazeMomentumBonusBps > 0
         ? scaleBps(GRAZE_MOMENTUM_STEP_BPS, BPS_ONE + grazeMomentumBonusBps)
         : GRAZE_MOMENTUM_STEP_BPS;
-    const grazeMaxBps = world.rules.grazeMomentumMaxBps > 0 ? world.rules.grazeMomentumMaxBps : GRAZE_MOMENTUM_MAX_BPS;
+    const threatGrazeMaxBps = getThreatRankDef(world.rules.threatRank).grazeMomentumMaxBps;
+    const ruleGrazeMaxBps = world.rules.grazeMomentumMaxBps > 0 ? world.rules.grazeMomentumMaxBps : GRAZE_MOMENTUM_MAX_BPS;
+    const grazeMaxBps = maxInt(ruleGrazeMaxBps, threatGrazeMaxBps);
     const moved = p.prevX !== p.x || p.prevY !== p.y;
     for (const b of world.pools.enemyBullets) {
       if (!b.active || b.telegraphTicks !== 0 || !b.grazeEligible) continue;
@@ -1906,11 +1918,103 @@ function hardpointSalvagePayout(world: WorldState, baseSalvage: number, registry
   return baseSalvage;
 }
 
+function isBossDyingThisTick(world: WorldState, registry: ContentRegistry): boolean {
+  const boss = world.boss;
+  if (boss.defeated || boss.timedOut) return true;
+  if (!boss.active || boss.bossId === null) return false;
+  const bossDef = registry.bosses[boss.bossId];
+  if (bossDef === undefined) return false;
+  let totalCoreDefs = 0;
+  for (const part of bossDef.parts) {
+    if (part.role === 'core') {
+      totalCoreDefs += 1;
+      if ((part.activeFromPhase ?? 0) > boss.phaseIndex) return false;
+    }
+  }
+  if (totalCoreDefs === 0 || boss.coreUids.length < totalCoreDefs) return false;
+  const enemies = world.pools.enemies;
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = at(enemies, i);
+    if (slot.active && slot.bossPartId !== null && isBossCoreUid(boss, slot.uid) && slot.hpSub > 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Spawns one Threat Rank >= 2 close-range-safe revenge bullet obeying ALL 7 Hard Safeguards:
+ *  1. Standard recyclable bullet (`isBoss: false`, `ordnanceKind: 'none'`, `grazeEligible: true`, `speedFx <= 410`).
+ *  2. Caller enforces world-global `<= 4` revenge bullets per tick.
+ *  3. Suppressed for `'bomb'`, `'bomb_shrapnel'`, `'arc'`, and `'ram'` kills (`lastHitSource`).
+ *  4. Suppressed during `sectorClearInvuln` (`sectorClearGraceTicks > 0`).
+ *  5. Universal `r < 48 px` distance backstop from ANY active alive player.
+ *  6. Never spawned by boss parts (`bossPartId === null`) or during boss death purge.
+ */
+function trySpawnRevengeBullet(world: WorldState, e: EnemySlot): boolean {
+  if (e.bossPartId !== null) return false;
+  if (world.timeline.sectorClearInvuln || world.timeline.sectorClearGraceTicks > 0) return false;
+  if (
+    e.lastHitSource === 'bomb' ||
+    e.lastHitSource === 'bomb_shrapnel' ||
+    e.lastHitSource === 'arc' ||
+    e.lastHitSource === 'ram'
+  ) {
+    return false;
+  }
+  if (e.x < 0 || e.x > PLAYFIELD_W_FX || e.y < 0 || e.y > PLAYFIELD_H_FX) return false;
+
+  let target: PlayerState | null = null;
+  let bestDistSq = 0;
+  for (const pl of world.players) {
+    if (!pl.active || pl.status !== 'Alive') continue;
+    // Universal r < 48 px distance backstop protects Shark Fire, Buckshot, and shielded ramming.
+    if (fxWithinRadius(e.x, e.y, pl.x, pl.y, REVENGE_MIN_PLAYER_DIST_FX - 1)) return false;
+    const dx = pl.x - e.x;
+    const dy = pl.y - e.y;
+    const dSq = dx * dx + dy * dy;
+    if (target === null || dSq < bestDistSq) {
+      target = pl;
+      bestDistSq = dSq;
+    }
+  }
+  if (target === null) return false;
+
+  const idx = allocEnemyBullet(world);
+  if (idx === -1) return false;
+  const b = at(world.pools.enemyBullets, idx);
+  const vel = fxAimVelocity(target.x - e.x, target.y - e.y, REVENGE_BULLET_SPEED_FX);
+  b.x = e.x;
+  b.y = e.y;
+  b.vx = vel.vx;
+  b.vy = vel.vy;
+  b.radiusFx = REVENGE_BULLET_RADIUS_FX;
+  b.lengthFx = 0;
+  b.damageSub = REVENGE_BULLET_DAMAGE_SUB;
+  b.shape = 'orb';
+  b.ordnanceKind = 'none';
+  b.sourceEnemyUid = e.uid;
+  b.isBoss = false;
+  b.isBeam = false;
+  b.logicalBeamId = -1;
+  b.telegraphTicks = 0;
+  b.grazeEligible = true;
+  b.maxAgeTicks = REVENGE_BULLET_MAX_AGE_TICKS;
+  b.angleAng = fxAtan2(target.y - e.y, target.x - e.x) & (FULL_TURN_ANG - 1);
+  return true;
+}
+
 function settleKills(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   const boss = world.boss;
   let brokenGroupsMask = 0;
   let brokenGroupsOverflow: number[] | null = null;
+  const revengeEnabled =
+    getThreatRankDef(world.rules.threatRank).revengeBullets &&
+    !world.timeline.sectorClearInvuln &&
+    world.timeline.sectorClearGraceTicks === 0 &&
+    !isBossDyingThisTick(world, registry);
+  let revengeSpawnedThisTick = 0;
   for (let i = 0; i < enemies.length; i++) {
     const e = at(enemies, i);
     if (!e.active || e.hpSub > 0) continue;
@@ -2023,6 +2127,9 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
       spawnPickup(world, e.guaranteedDrop, e.x, e.y, 0);
     }
     for (let m = 0; m < e.medalCount; m++) spawnPickup(world, 'medal', e.x, e.y, 0);
+    if (revengeEnabled && revengeSpawnedThisTick < REVENGE_MAX_PER_TICK) {
+      if (trySpawnRevengeBullet(world, e)) revengeSpawnedThisTick += 1;
+    }
     const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
     if (ev !== null) {
       ev.size = e.explosionSize;

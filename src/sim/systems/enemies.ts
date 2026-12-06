@@ -3,8 +3,9 @@
  * leading-edge clamp), non-boss enemy paths and attacks, enemy bullet /
  * destructible-ordnance flight and hazard countdowns.
  */
+import { getThreatRankDef } from '@content/threatRanks';
 import type { ContentRegistry, EnemyAttackDef, EnemyAttackPattern, EnemyDef, EnemyPathKind } from '@content/types';
-import { PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
+import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
 import {
   ANGLE_DOWN,
   absInt,
@@ -18,6 +19,7 @@ import {
   fxWithinRadius,
   maxInt,
   minInt,
+  scaleBps,
 } from '@sim/math/fixed';
 import { pushEvent } from '../state/events';
 import { allocEnemyBullet, freeSlot, type EnemyBulletSlot, type EnemySlot, type HazardSlot, type PlayerShotSlot } from '../state/pools';
@@ -92,6 +94,9 @@ const ENEMY_BULLET_MAX_AGE_TICKS = 600;
 /** `spiral`: the ring rotates by this many Angle1024 units per tick. */
 const SPIRAL_ANG_PER_TICK = 5;
 const ANGLE_MASK = 1023;
+/** While any active on-screen `enemy_radar_spire` stands, escort cooldowns shrink to 83.33% (~+20% fire cadence). */
+const RADAR_SPIRE_COOLDOWN_BPS = 8_333;
+const RADAR_SPIRE_ONSCREEN_TOP_FX = -4_096;
 
 /** Populates `isBeam`, `lengthFx`, `telegraphTicks` and `logicalBeamId` for beam / rail_line attacks. */
 export function populateBeamFields(b: EnemyBulletSlot, attack: EnemyAttackDef): boolean {
@@ -315,7 +320,46 @@ function isEnemyOffscreen(e: EnemySlot): boolean {
   );
 }
 
-function stepEnemyAttacks(world: WorldState, e: EnemySlot, attacks: readonly EnemyAttackDef[], registry: ContentRegistry): void {
+function hasActiveRadarSpire(world: WorldState): boolean {
+  const enemies = world.pools.enemies;
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i] as EnemySlot;
+    if (
+      e.active &&
+      e.bossPartId === null &&
+      e.enemyId === 'enemy_radar_spire' &&
+      e.hpSub > 0 &&
+      e.y >= RADAR_SPIRE_ONSCREEN_TOP_FX &&
+      e.y <= PLAYFIELD_H_FX
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function enemyAttackCooldownTicks(
+  world: WorldState,
+  e: EnemySlot,
+  baseCooldownTicks: number,
+  radarBoostActive: boolean,
+): number {
+  let cd = baseCooldownTicks;
+  const threatCdBps = getThreatRankDef(world.rules.threatRank).attackCooldownBps;
+  if (threatCdBps !== BPS_ONE) cd = scaleBps(cd, threatCdBps);
+  if (radarBoostActive && e.enemyId !== 'enemy_radar_spire') {
+    cd = scaleBps(cd, RADAR_SPIRE_COOLDOWN_BPS);
+  }
+  return maxInt(1, cd);
+}
+
+function stepEnemyAttacks(
+  world: WorldState,
+  e: EnemySlot,
+  attacks: readonly EnemyAttackDef[],
+  registry: ContentRegistry,
+  radarBoostActive: boolean,
+): void {
   for (let i = 0; i < attacks.length; i++) {
     const timer = e.attackTimers[i];
     if (timer === undefined) continue;
@@ -325,13 +369,14 @@ function stepEnemyAttacks(world: WorldState, e: EnemySlot, attacks: readonly Ene
       continue;
     }
     const attack = attacks[i]!;
-    e.attackTimers[i] = attack.cooldownTicks;
+    e.attackTimers[i] = enemyAttackCooldownTicks(world, e, attack.cooldownTicks, radarBoostActive);
     spawnEnemyAttack(world, e.uid, e.x, e.y, attack, false, registry, e.isBossAdd);
   }
 }
 
 function stepEnemies(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
+  const radarBoostActive = hasActiveRadarSpire(world);
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i] as EnemySlot;
     if (!e.active || e.bossPartId !== null) continue;
@@ -344,7 +389,7 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
     }
     if (def !== undefined) {
       stepEnemyShutter(e, def);
-      if (e.shutterOpen) stepEnemyAttacks(world, e, def.attacks, registry);
+      if (e.shutterOpen) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
     }
   }
 }

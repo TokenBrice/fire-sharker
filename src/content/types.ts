@@ -100,13 +100,26 @@ export type EnemyId =
   | 'enemy_desert_convoy'
   | 'enemy_dune_skimmer'
   | 'enemy_mirage_ace'
-  | 'enemy_rocket_battery';
+  | 'enemy_rocket_battery'
+  // Sector 5 — Frostbound Perimeter
+  | 'enemy_radar_spire'
+  | 'enemy_turret_grid_node'
+  | 'enemy_cryo_interceptor'
+  | 'enemy_glacier_gunship'
+  | 'enemy_cryo_mine_drone'
+  // Sector 6 — Sky Citadel "Otakebi"
+  | 'enemy_sky_frigate'
+  | 'enemy_citadel_flak_turret'
+  | 'enemy_aegis_ace'
+  | 'enemy_citadel_rail_drone';
 
 export type BossId =
   | 'boss_s1_colossus'
   | 'boss_s2_dreadnought'
   | 'boss_s3_rail_fortress'
-  | 'boss_s4_twin_leviathan';
+  | 'boss_s4_twin_leviathan'
+  | 'boss_s5_cryo_carrier'
+  | 'boss_s6_otakebi';
 
 export type BossPartId =
   | 'boss_s1_colossus_core'
@@ -131,7 +144,21 @@ export type BossPartId =
   | 'boss_s4_twin_leviathan_turret_fl'
   | 'boss_s4_twin_leviathan_turret_rl'
   | 'boss_s4_twin_leviathan_turret_fr'
-  | 'boss_s4_twin_leviathan_turret_rr';
+  | 'boss_s4_twin_leviathan_turret_rr'
+  | 'boss_s5_cryo_carrier_core'
+  | 'boss_s5_cryo_carrier_turret_fl'
+  | 'boss_s5_cryo_carrier_turret_fr'
+  | 'boss_s5_cryo_carrier_turret_rl'
+  | 'boss_s5_cryo_carrier_turret_rr'
+  | 'boss_s5_cryo_carrier_pylon_l'
+  | 'boss_s5_cryo_carrier_pylon_r'
+  | 'boss_s6_otakebi_wing_fl'
+  | 'boss_s6_otakebi_wing_fr'
+  | 'boss_s6_otakebi_wing_rl'
+  | 'boss_s6_otakebi_wing_rr'
+  | 'boss_s6_otakebi_pylon_l'
+  | 'boss_s6_otakebi_pylon_r'
+  | 'boss_s6_otakebi_core';
 
 export type BlueprintId =
   | 'bp_mod_shield_graze_siphon'
@@ -157,7 +184,9 @@ export type SectorId =
   | 'sec_1_emerald_foothills'
   | 'sec_2_azure_armada'
   | 'sec_3_foundry_rail'
-  | 'sec_4_scorched_dune';
+  | 'sec_4_scorched_dune'
+  | 'sec_5_frostbound_perimeter'
+  | 'sec_6_sky_citadel';
 
 /** Canonical 13-track OST catalog (re-exported by `src/audio/types.ts`). */
 export type TrackId =

@@ -13,6 +13,7 @@ import type { PilotLoadout, RetrofitCommand, RunMode } from '@content/saveTypes'
 import {
   DEFAULT_RUN_RULES,
   type BlueprintId,
+  type BossId,
   type RunRules,
   type SectorId,
   type WeaponId,
@@ -46,6 +47,7 @@ import { computeStateHash, createWorldState, INPUT_BIT, type PlayerState, type W
 import { stepWorld } from '@sim/step';
 import { isBossCoreUid } from '@sim/systems/boss';
 import { applyRetrofitCommand, resolvePlayerLoadout } from '@sim/systems/progression';
+import { initSectorTimeline } from '@sim/systems/timeline';
 
 /* ------------------------------------------------------------------ */
 /* Public types                                                        */
@@ -83,6 +85,7 @@ export interface CampaignRunOptions {
   readonly startWeaponLevel?: 1 | 2 | 3 | 4;
   readonly rules?: Partial<RunRules>;
   readonly alreadyUnlockedBlueprints?: readonly BlueprintId[];
+  readonly alreadyClearedBossIds?: readonly BossId[];
   readonly maxTicks?: number;
 }
 
@@ -92,6 +95,7 @@ export interface CampaignRunResult {
   readonly stageTicks: number;
   readonly bossTicks: number;
   readonly stateHash: number;
+  readonly totalShatters: number;
   readonly sectors: readonly SectorRunTelemetry[];
   readonly retrofitCommands: readonly RetrofitCommand[];
 }
@@ -128,7 +132,7 @@ export function createCampaignWorld(opts: CampaignRunOptions): WorldState {
     maxSectorIndex,
     ...opts.rules,
   };
-  return createWorldState({
+  const world = createWorldState({
     contentHash: CONTENT_HASH,
     runSeed: opts.seed >>> 0,
     mode,
@@ -140,6 +144,8 @@ export function createCampaignWorld(opts: CampaignRunOptions): WorldState {
     initialRerolls: 0,
     rules,
   });
+  initSectorTimeline(world, opts.startSectorId, startSectorIndex, CONTENT_REGISTRY, rules.startSegmentIndex);
+  return world;
 }
 
 /* ------------------------------------------------------------------ */
@@ -285,7 +291,10 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
     if (absInt(e.x - p.x) > EVADE_SCAN_RANGE_FX || absInt(e.y - p.y) > EVADE_SCAN_RANGE_FX) continue;
     obs.push(e.x, e.y, e.vx, e.vy, PLAYER_HITBOX_R_FX + e.radiusFx);
   }
-  if ((obs.length === 0 && beams.length === 0) || p.iFrames >= EVADE_HORIZON_TICKS) {
+  const boss = world.boss;
+  const bossDef = boss.active && boss.bossId !== null ? CONTENT_REGISTRY.bosses[boss.bossId] : undefined;
+  const airBossHullBox = bossDef !== undefined && bossDef.layer === 'air' ? bossDef.hullContactBox : undefined;
+  if ((obs.length === 0 && beams.length === 0 && airBossHullBox === undefined) || p.iFrames >= EVADE_HORIZON_TICKS) {
     return { needEvade: false, doomed: false, dirMask: 0 };
   }
 
@@ -337,6 +346,25 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
           const soft = dSq - softR * softR;
           if (soft < softSq) softSq = soft;
         }
+      }
+
+      if (airBossHullBox !== undefined) {
+        const cx = boss.x + boss.vx * t;
+        const cy = boss.y + boss.vy * t;
+        const nx = clampInt(px, cx - airBossHullBox.halfW, cx + airBossHullBox.halfW);
+        const ny = clampInt(py, cy - airBossHullBox.halfH, cy + airBossHullBox.halfH);
+        const bx = nx - px;
+        const by = ny - py;
+        const dSq = bx * bx + by * by;
+        const r = PLAYER_HITBOX_R_FX;
+        const slack = dSq - r * r;
+        if (slack < minSlack) minSlack = slack;
+        const safeR = r + EVADE_SAFE_CLEARANCE_FX + 1_024;
+        const safeSq = dSq - safeR * safeR;
+        if (safeSq < minSafeSq) minSafeSq = safeSq;
+        const softR = r + EVADE_SOFT_CLEARANCE_FX + 512;
+        const soft = dSq - softR * softR;
+        if (soft < softSq) softSq = soft;
       }
     }
 
@@ -543,7 +571,8 @@ function baselineAim(world: WorldState, p: PlayerState, carrier: EnemySlot | nul
     : carrier ?? nearestEnemy(world, p, enemyOnField);
   if (target === null) return moveTo(p, divTrunc(PLAYFIELD_W_FX, 2), BASELINE_HOLD_Y_FX);
 
-  let aimX = target.bossPartId !== null ? target.x + world.boss.vx * 4 : predictX(p, target);
+  const bossLeadTicks = clampInt(divTrunc(maxInt(0, p.y - target.y), maxInt(1, weaponShotSpeedFx(p))), 1, 5);
+  let aimX = target.bossPartId !== null ? target.x + world.boss.vx * bossLeadTicks : predictX(p, target);
   if (target.bossPartId !== null && !isBossCoreUid(world.boss, target.uid) && target.y < world.boss.y) {
     aimX += target.x >= world.boss.x ? 1_536 : -1_536;
   }
@@ -755,7 +784,8 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
   const maxSectorIndex = opts.maxSectorIndex ?? startSectorIndex;
   const maxTicks = opts.maxTicks ?? (maxSectorIndex - startSectorIndex + 1) * 20_000;
   const unlockedBps = opts.alreadyUnlockedBlueprints ?? [];
-  const stepOpts = { maxSectorIndex, alreadyUnlockedBlueprints: unlockedBps };
+  const clearedBossIds = opts.alreadyClearedBossIds ?? [];
+  const stepOpts = { maxSectorIndex, alreadyUnlockedBlueprints: unlockedBps, alreadyClearedBossIds: clearedBossIds };
   const retrofitCommands: RetrofitCommand[] = [];
   const sectors: SectorRunTelemetry[] = [];
 
@@ -863,6 +893,7 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
     stageTicks: firstStage,
     bossTicks: world.tick - firstStage,
     stateHash: computeStateHash(world),
+    totalShatters: world.players[0].stats.shatters + world.players[1].stats.shatters,
     sectors,
     retrofitCommands,
   };
