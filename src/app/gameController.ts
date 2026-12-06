@@ -31,6 +31,7 @@ import type {
   RetrofitId,
   WeaponId,
 } from '@content/types';
+import type { GraphicsQuality, RenderDiagnostics } from '@content/display';
 import type {
   BankedRunRewards,
   PilotLoadout,
@@ -79,11 +80,15 @@ import { AudioEngine } from '@audio/engine';
 
 export interface DirectCombatOptions {
   readonly mode?: RunMode;
+  readonly airframeId?: AirframeId;
   readonly weapon?: WeaponId;
+  readonly secondaryWeaponId?: WeaponId | null;
   readonly evolution?: EvolutionId | null;
   readonly startWeaponLevel?: 1 | 2 | 3 | 4;
   readonly seed?: number;
   readonly maxSectorIndex?: number;
+  readonly graphicsQuality?: GraphicsQuality;
+  readonly segmentIndex?: number;
 }
 
 export interface ReplayVerifyReport {
@@ -101,6 +106,7 @@ export interface FireSharkerDebugApi {
   getWorldState(): WorldState | null;
   getLatencyStats(): LatencyProbeSnapshot;
   getCoverageStats(): CoverageReadout;
+  getRenderDiagnostics(): RenderDiagnostics;
   startDirectCombat(opts?: DirectCombatOptions): void;
   forceSettleSector1ForTest(opts?: { readonly fullDismantle?: boolean }): Promise<void>;
   dispatchTestKey(code: string, down: boolean): void;
@@ -133,6 +139,8 @@ function toRenderA11y(settings: UserSettingsSave): RenderAccessibilitySettings {
     reducedFlash: settings.reducedFlash,
     colorBlindMode: settings.colorBlindMode,
     audioAlertBanners: settings.audioAlertBanners,
+    graphicsQuality: settings.graphicsQuality,
+    displayScaleMode: settings.displayScaleMode,
   };
 }
 
@@ -198,6 +206,7 @@ interface SortieLaunch {
   readonly seed: number;
   readonly maxSectorIndex: number;
   readonly evolution: EvolutionId | null;
+  readonly forceSecondaryUnlocked?: boolean;
 }
 
 export class GameController implements GameActions {
@@ -576,17 +585,22 @@ export class GameController implements GameActions {
   /* Sortie lifecycle                                                    */
   /* ------------------------------------------------------------------ */
 
-  private resolveLaunchLoadout(loadout: PilotLoadout, evolution: EvolutionId | null): ResolvedPilotLoadout {
+  private resolveLaunchLoadout(
+    loadout: PilotLoadout,
+    evolution: EvolutionId | null,
+    forceSecondaryUnlocked = false,
+  ): ResolvedPilotLoadout {
     const resolved = resolvePlayerLoadout(loadout, CONTENT_REGISTRY, {
-      secondaryUnlocked: SLICE_UNLOCK_SECONDARY || this.save.secondaryHardpointUnlocked,
+      secondaryUnlocked: forceSecondaryUnlocked || SLICE_UNLOCK_SECONDARY || this.save.secondaryHardpointUnlocked,
     });
     return evolution === null ? resolved : { ...resolved, primaryEvolutionId: evolution };
   }
 
   private buildWorld(launch: SortieLaunch): { readonly world: WorldState; readonly header: ReplayHeader } {
     const sectorStart = CONTENT_REGISTRY.sectorOrder[0] ?? 'sec_1_emerald_foothills';
-    const p1 = this.resolveLaunchLoadout(launch.p1, launch.evolution);
-    const p2 = this.resolveLaunchLoadout(launch.p2, launch.evolution);
+    const forceSec = launch.forceSecondaryUnlocked === true;
+    const p1 = this.resolveLaunchLoadout(launch.p1, launch.evolution, forceSec);
+    const p2 = this.resolveLaunchLoadout(launch.p2, launch.evolution, forceSec);
     const loadouts: readonly [ResolvedPilotLoadout, ResolvedPilotLoadout | null] =
       launch.mode === 'coop' ? [p1, p2] : [p1, null];
     const initialAutofire: readonly [boolean, boolean] = [
@@ -1215,12 +1229,37 @@ export class GameController implements GameActions {
       getWorldState: () => this.world,
       getLatencyStats: () => this.hudStore.getSnapshot().latency,
       getCoverageStats: () => this.renderer?.getLastCoverageStats() ?? EMPTY_COVERAGE,
+      getRenderDiagnostics: () =>
+        this.renderer?.getRenderDiagnostics(this.fps) ?? {
+          canvasW: 0,
+          canvasH: 0,
+          requestedQuality: this.save.settings.graphicsQuality,
+          effectiveQuality: this.save.settings.graphicsQuality === 'auto' ? 'high' : this.save.settings.graphicsQuality,
+          displayScaleMode: this.save.settings.displayScaleMode,
+          isSoftwareWebGL: false,
+          shaderFallback: false,
+          activeLights: 0,
+          presentPassActive: false,
+          fps: this.fps,
+        },
       startDirectCombat: (opts) => {
         const seed = opts?.seed ?? freshSeed();
-        const p1Base = this.save.p1Loadout;
-        const p2Base = this.save.p2Loadout;
-        const p1: PilotLoadout = opts?.weapon !== undefined ? { ...p1Base, primaryWeaponId: opts.weapon } : p1Base;
-        const p2: PilotLoadout = opts?.weapon !== undefined ? { ...p2Base, primaryWeaponId: opts.weapon } : p2Base;
+        if (opts?.graphicsQuality !== undefined) {
+          this.updateSettings({ graphicsQuality: opts.graphicsQuality });
+        }
+        const patchLoadout = (base: PilotLoadout): PilotLoadout => {
+          const primaryWeaponId = opts?.weapon ?? base.primaryWeaponId;
+          const rawSecondary = opts?.secondaryWeaponId !== undefined ? opts.secondaryWeaponId : base.secondaryWeaponId;
+          const secondaryWeaponId = rawSecondary === primaryWeaponId ? null : rawSecondary;
+          return {
+            ...base,
+            airframeId: opts?.airframeId ?? base.airframeId,
+            primaryWeaponId,
+            secondaryWeaponId,
+          };
+        };
+        const p1 = patchLoadout(this.save.p1Loadout);
+        const p2 = patchLoadout(this.save.p2Loadout);
         this.launchSortie({
           mode: opts?.mode ?? 'solo',
           p1,
@@ -1229,7 +1268,26 @@ export class GameController implements GameActions {
           seed,
           maxSectorIndex: opts?.maxSectorIndex ?? 0,
           evolution: opts?.evolution ?? null,
+          forceSecondaryUnlocked: opts?.secondaryWeaponId !== undefined && opts.secondaryWeaponId !== null,
         });
+        if (opts?.segmentIndex !== undefined && this.world !== null) {
+          const sector = CONTENT_REGISTRY.sectors[this.world.timeline.sectorId];
+          const seg = sector?.segments[opts.segmentIndex];
+          if (sector && seg) {
+            this.world.timeline.segmentIndex = opts.segmentIndex;
+            this.world.timeline.segmentTick = 0;
+            this.world.timeline.scrollSpeedFx =
+              seg.kind === 'fixed_set_piece'
+                ? seg.scrollSpeedFx
+                : seg.kind === 'elastic_transit'
+                  ? seg.baseScrollSpeedFx
+                  : 256;
+            if (seg.kind === 'boss' && sector.bossId !== null && !this.world.boss.active) {
+              spawnBoss(this.world, sector.bossId, CONTENT_REGISTRY);
+            }
+            this.pushSnapshot();
+          }
+        }
       },
       forceSettleSector1ForTest: async (opts) => {
         const world = this.world;

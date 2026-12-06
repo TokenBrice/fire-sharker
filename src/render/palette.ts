@@ -17,6 +17,10 @@
 // Playfield & layer contract
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { RENDER_H, RENDER_SCALE, RENDER_TILE_SIZE, RENDER_W } from '@content/display';
+
+export { RENDER_H, RENDER_SCALE, RENDER_TILE_SIZE, RENDER_W };
+
 export const PLAYFIELD_W = 270;
 export const PLAYFIELD_H = 360;
 export const TILE_SIZE = 30;
@@ -468,6 +472,59 @@ export const HUD = {
   pipDead: 0x4a4f55,
   pipDeadX: 0x23272b,
   pipOutline: 0x0c0d0f,
+} as const;
+
+/**
+ * Fire Sharker v0.3 living-world & industrial set-piece palette tokens (Approach E).
+ * Audited against the Palette Law raw and across all 4 accessibility matrices:
+ *  - Concrete apron & rail steel respect terrain value ceilings (`S <= 0.45, V <= 0.48`).
+ *  - Geyser foam is muted cyan-grey (never pure white, so it never reads as bullet cores).
+ *  - Brass casings are dark tarnished brass (never bright gold, so they never read as medals).
+ */
+export const V03_LIVING = {
+  // Fortress concrete apron (L0c, S <= 0.45, V <= 0.48)
+  concreteDark: 0x2e3233,
+  concreteMid: 0x414647,
+  concreteLight: 0x555b5c,
+  concreteHi: 0x676d6e,
+  concreteSeam: 0x212426,
+  hazardYellow: 0x766742,
+  // Dual-track rail corridor & bridge steel (L0c/L0d, S <= 0.45, V <= 0.48)
+  ballastDark: 0x2a2724,
+  ballastMid: 0x3d3833,
+  sleeperDark: 0x30261e,
+  railSteel: 0x61696e,
+  railHi: 0x71787a,
+  bridgeDark: 0x242829,
+  bridgeMid: 0x393f40,
+  bridgeLight: 0x505859,
+  bridgeHi: 0x697273,
+  // Charred husks, tread ruts & dark smoke (L1/L5)
+  huskDark: 0x161819,
+  huskMid: 0x26292b,
+  huskRim: 0x3d4042,
+  huskEmber: 0x6e3a1e,
+  rutDark: 0x1c2115,
+  rutEdge: 0x2c3321,
+  smokeDeep: 0x181c1f,
+  smokeMid: 0x2b3136,
+  smokeSoft: 0x424a50,
+  // Muted cyan-grey water geysers & ripples (never pure white)
+  geyserBase: 0x3b5861,
+  geyserMid: 0x5d7e85,
+  geyserFoam: 0x8ea8ab,
+  // Dark tarnished brass casings (never medal-bright gold)
+  casingDark: 0x4d3c1e,
+  casingMid: 0x785f30,
+  casingGlint: 0x997d42,
+  // Electrical arcs & pressurized steam (L5/L2)
+  arcOuter: 0x2bb8d6,
+  arcCore: 0xc2f2fa,
+  steamShadow: 0x6d7980,
+  steamMid: 0x96a3aa,
+  steamLight: 0xbac5ca,
+  // Wingtip contrails (L3a, muted cool silver)
+  contrail: 0xc8d2d6,
 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────

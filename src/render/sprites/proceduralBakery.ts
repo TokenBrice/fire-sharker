@@ -41,6 +41,8 @@ export interface RawBakedSprite {
   readonly id: SpriteId;
   readonly width: number;
   readonly height: number;
+  /** Native pixel multiplier (1 for legacy 270×360 sprites, 2 for v0.3 540×720 Hi-Bit sprites). */
+  readonly pixelScale?: 1 | 2;
   /** Normalized anchor (0–1), PixiJS `Sprite.anchor` convention. */
   readonly anchorX: number;
   readonly anchorY: number;
@@ -48,6 +50,10 @@ export interface RawBakedSprite {
   readonly layer: RenderLayerId;
   /** Straight (non-premultiplied) RGBA8, row-major, `width * height * 4` bytes. */
   readonly rgba: Uint8ClampedArray;
+  /** Optional tangent-space normal map RGBA8 (`width * height * 4` bytes) for v0.3 2× sprites. */
+  readonly normalRgba?: Uint8ClampedArray;
+  /** Optional emissive mask RGBA8 (`width * height * 4` bytes) for cockpits/reactors/engines. */
+  readonly emissiveRgba?: Uint8ClampedArray;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -39,6 +39,9 @@ export interface PilotLoadout {
 /* Settings                                                            */
 /* ------------------------------------------------------------------ */
 
+import type { DisplayScaleMode, GraphicsQuality } from './display';
+export type { DisplayScaleMode, GraphicsQuality } from './display';
+
 export type ScreenShakeMode = 'full' | 'reduced' | 'off';
 
 export type ColorBlindMode = 'off' | 'deuteranopia' | 'protanopia' | 'tritanopia' | 'high_contrast';
@@ -55,6 +58,8 @@ export interface UserSettingsSave {
   readonly musicVolume: number;
   readonly sfxVolume: number;
   readonly muted: boolean;
+  readonly graphicsQuality: GraphicsQuality;
+  readonly displayScaleMode: DisplayScaleMode;
   readonly keyBindings: Readonly<Record<string, readonly string[]>>;
 }
 

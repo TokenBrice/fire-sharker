@@ -10,7 +10,9 @@ import type {
   AtomicSettlementCommit,
   BankedRunRewards,
   ColorBlindMode,
+  DisplayScaleMode,
   EquippedModuleSlot,
+  GraphicsQuality,
   PilotLoadout,
   RetrofitCommand,
   RunCheckpointV1,
@@ -357,6 +359,8 @@ function migrateRewards(raw: unknown): BankedRunRewards {
 const MODULE_SLOTS: readonly ModuleSlot[] = ['shield_core', 'wingman', 'ordnance', 'avionics'];
 const SCREEN_SHAKE_MODES: readonly ScreenShakeMode[] = ['full', 'reduced', 'off'];
 const COLOR_BLIND_MODES: readonly ColorBlindMode[] = ['off', 'deuteranopia', 'protanopia', 'tritanopia', 'high_contrast'];
+const GRAPHICS_QUALITIES: readonly GraphicsQuality[] = ['auto', 'high', 'balanced', 'retro'];
+const DISPLAY_SCALE_MODES: readonly DisplayScaleMode[] = ['sharp_fit', 'integer'];
 
 const DEFAULT_SETTINGS: UserSettingsSave = {
   alwaysShowHitbox: false,
@@ -370,6 +374,8 @@ const DEFAULT_SETTINGS: UserSettingsSave = {
   musicVolume: 0.6,
   sfxVolume: 0.8,
   muted: false,
+  graphicsQuality: 'auto',
+  displayScaleMode: 'sharp_fit',
   keyBindings: {},
 };
 
@@ -464,6 +470,12 @@ function migrateSettings(raw: unknown): UserSettingsSave {
     musicVolume: num(raw.musicVolume, DEFAULT_SETTINGS.musicVolume),
     sfxVolume: num(raw.sfxVolume, DEFAULT_SETTINGS.sfxVolume),
     muted: bool(raw.muted, DEFAULT_SETTINGS.muted),
+    graphicsQuality: GRAPHICS_QUALITIES.includes(raw.graphicsQuality as GraphicsQuality)
+      ? (raw.graphicsQuality as GraphicsQuality)
+      : DEFAULT_SETTINGS.graphicsQuality,
+    displayScaleMode: DISPLAY_SCALE_MODES.includes(raw.displayScaleMode as DisplayScaleMode)
+      ? (raw.displayScaleMode as DisplayScaleMode)
+      : DEFAULT_SETTINGS.displayScaleMode,
     keyBindings,
   };
 }

@@ -13,6 +13,7 @@
  * - All cosmetic randomness lives in `VfxSystem` (isolated `vfxRng`).
  */
 import { Application, BufferImageSource, Container, Graphics, RenderTexture, Sprite, Texture } from 'pixi.js';
+import type { RenderDiagnostics } from '@content/display';
 import type { EnemyId } from '@content/types';
 import { FX_SCALE } from '@sim/constants';
 import type { EnemyBulletSlot, EnemySlot, PickupKind } from '@sim/state/pools';
@@ -685,6 +686,24 @@ export class PixiRenderer {
       this.coverageDirty = false;
     }
     return this.lastCoverage;
+  }
+
+  /** Runtime render & shader diagnostics (extended with live WebGL2/shader telemetry in Wave 1/3). */
+  getRenderDiagnostics(fps = 0): RenderDiagnostics {
+    const req = this.settings.graphicsQuality ?? 'auto';
+    const eff = req === 'auto' ? 'high' : req;
+    return {
+      canvasW: this.app?.canvas.width ?? PLAYFIELD_W,
+      canvasH: this.app?.canvas.height ?? PLAYFIELD_H,
+      requestedQuality: req,
+      effectiveQuality: eff,
+      displayScaleMode: this.settings.displayScaleMode ?? 'sharp_fit',
+      isSoftwareWebGL: false,
+      shaderFallback: false,
+      activeLights: 0,
+      presentPassActive: false,
+      fps,
+    };
   }
 
   // ───────────────────────────── sim hooks ─────────────────────────────

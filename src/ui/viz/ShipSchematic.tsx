@@ -5,10 +5,11 @@
 // (tabIndex −1); the Hangar Command Deck can overlay its own nav buttons using
 // `schematicSocketAnchor()` percentages.
 import type { AirframeId } from '@content/types';
+import { AIRFRAME_HULLS, type AirframeHullSpec, type HullPoint, type HullSocketId } from '@content/airframeHulls';
 import { STRINGS_EN } from '@content/strings.en';
 import { cx } from '../kit';
 
-export type SocketId = 'primary' | 'secondary' | 'shield_core' | 'wingman' | 'ordnance' | 'avionics';
+export type SocketId = HullSocketId;
 
 export const SCHEMATIC_SOCKET_ORDER: readonly SocketId[] = ['primary', 'secondary', 'shield_core', 'wingman', 'ordnance', 'avionics'];
 
@@ -54,43 +55,6 @@ const VIEW_X = -26;
 const VIEW_W = VB_W - 2 * VIEW_X;
 export const SCHEMATIC_VIEWBOX = `${VIEW_X} 0 ${VIEW_W} ${VB_H}`;
 
-type Pt = readonly [number, number];
-
-interface HullSpec {
-  /** Right-half outline from nose (x = 0) to tail centre, in hull-local coords (x offset from centreline). */
-  readonly half: readonly Pt[];
-  readonly sockets: Readonly<Record<SocketId, Pt>>;
-  /** Extra structural detail lines (mirrored). */
-  readonly spars: readonly (readonly [Pt, Pt])[];
-}
-
-const HULLS: Readonly<Record<AirframeId, HullSpec>> = {
-  // MK-I Fire Shark — balanced swept-wing shark fighter.
-  chassis_balanced: {
-    half: [[0, 8], [6, 30], [9, 54], [46, 82], [48, 94], [11, 90], [10, 108], [24, 120], [24, 128], [0, 124]],
-    sockets: { primary: [0, 22], secondary: [0, 50], shield_core: [0, 72], wingman: [-38, 84], ordnance: [34, 84], avionics: [0, 108] },
-    spars: [[[9, 58], [40, 82]], [[4, 36], [4, 100]]],
-  },
-  // Valkyrie — slender long-nose interceptor.
-  chassis_interceptor: {
-    half: [[0, 2], [4, 28], [7, 58], [36, 92], [38, 102], [8, 98], [7, 114], [18, 124], [18, 132], [0, 128]],
-    sockets: { primary: [0, 18], secondary: [0, 48], shield_core: [0, 74], wingman: [-30, 94], ordnance: [28, 94], avionics: [0, 112] },
-    spars: [[[7, 64], [30, 92]], [[3, 30], [3, 106]]],
-  },
-  // Ironclad — wide armoured twin-engine gunship.
-  chassis_gunship: {
-    half: [[0, 14], [10, 24], [14, 44], [54, 64], [58, 92], [18, 98], [18, 112], [32, 120], [32, 132], [0, 128]],
-    sockets: { primary: [0, 26], secondary: [0, 52], shield_core: [0, 76], wingman: [-44, 80], ordnance: [42, 80], avionics: [0, 110] },
-    spars: [[[14, 50], [50, 68]], [[26, 70], [26, 96]], [[8, 30], [8, 104]]],
-  },
-  // Phantom Experimental — stealth flying-wing chevron.
-  chassis_phantom: {
-    half: [[0, 8], [18, 46], [58, 100], [54, 110], [26, 102], [12, 120], [0, 110]],
-    sockets: { primary: [0, 24], secondary: [0, 50], shield_core: [0, 76], wingman: [-40, 96], ordnance: [38, 96], avionics: [0, 100] },
-    spars: [[[10, 40], [44, 98]], [[0, 30], [24, 100]]],
-  },
-};
-
 const LABEL_SLOTS: Readonly<Record<SocketId, { readonly side: 'l' | 'r'; readonly y: number }>> = {
   primary: { side: 'l', y: 20 },
   shield_core: { side: 'l', y: 70 },
@@ -100,9 +64,9 @@ const LABEL_SLOTS: Readonly<Record<SocketId, { readonly side: 'l' | 'r'; readonl
   avionics: { side: 'r', y: 120 },
 };
 
-const toPath = (pts: readonly Pt[]): string => `M${pts.map(([x, y]) => `${x},${y}`).join('L')}Z`;
+const toPath = (pts: readonly HullPoint[]): string => `M${pts.map(([x, y]) => `${x},${y}`).join('L')}Z`;
 
-function hullOutline(spec: HullSpec): string {
+function hullOutline(spec: AirframeHullSpec): string {
   const right = spec.half.map(([x, y]) => [CX + x, y] as const);
   const left = [...spec.half].reverse().map(([x, y]) => [CX - x, y] as const);
   return toPath([...right, ...left]);
@@ -110,7 +74,7 @@ function hullOutline(spec: HullSpec): string {
 
 /** Socket anchor as % of the schematic box (for overlaying nav buttons in the Hangar). */
 export function schematicSocketAnchor(airframeId: AirframeId, id: SocketId): { readonly xPct: number; readonly yPct: number } {
-  const [x, y] = HULLS[airframeId].sockets[id];
+  const [x, y] = AIRFRAME_HULLS[airframeId].sockets[id];
   return { xPct: ((CX + x - VIEW_X) * 100) / VIEW_W, yPct: (y * 100) / VB_H };
 }
 
@@ -123,7 +87,7 @@ const TONE_HEX: Readonly<Record<SocketTone, string>> = {
 };
 
 export function ShipSchematic(p: ShipSchematicProps) {
-  const spec = HULLS[p.airframeId];
+  const spec = AIRFRAME_HULLS[p.airframeId];
   const compact = p.compact === true;
   const name = STRINGS_EN.airframes[p.airframeId].name;
   return (
