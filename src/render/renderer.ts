@@ -835,6 +835,7 @@ export class PixiRenderer {
   private readonly playerFireContainer = new Container({ label: 'playerFire' });
   private readonly playerShotPool: SpritePool;
   private playerFireRT: RenderTexture | null = null;
+  private playerFireCropTex: Texture | null = null;
   private readonly playerFireSprite = new Sprite(Texture.EMPTY);
   // L5
   private readonly flakGraphics = new Graphics({ label: 'L5_flak' });
@@ -1193,20 +1194,104 @@ export class PixiRenderer {
 
     const rtOptions = { width: RENDER_W, height: RENDER_H, resolution: 1, scaleMode: 'nearest', antialias: false } as const;
     this.playerFireRT = RenderTexture.create({ ...rtOptions, label: 'playerFireRT' });
-    this.playerFireSprite.texture = this.playerFireRT;
+    this.playerFireCropTex = new Texture({
+      source: this.playerFireRT.source,
+      frame: new Rectangle(0, 0, RENDER_W, RENDER_H),
+      dynamic: true,
+      label: 'playerFireComposite:crop',
+    });
+    this.playerFireSprite.texture = this.playerFireCropTex;
 
     app.stage.addChild(this.root);
     this.applyAccessibility();
-    // Pre-paint initial terrain rows & warm active WebGL2 filters BEFORE mounting canvas
-    // so frame 1 of combat has zero terrain-fill or shader-compile hitch.
+    // Pre-paint initial terrain rows, pre-upload atlas/silhouette textures, and warm active
+    // WebGL2 filters, Sprite multi-texture batching, playerFireRT FBO + composite blit, and
+    // Graphics fill+stroke pipelines BEFORE mounting canvas so frames 0-2 of combat have zero
+    // texture-upload, FBO-alloc, or SwiftShader JIT shader-compile latency spikes.
     if (this.terrainRibbon) {
       this.ribbonUpdateScratch.scrollPx = 0;
       this.terrainRibbon.update(this.ribbonUpdateScratch);
     }
-    if (!this.shaderFallback && this.effectiveGraphicsQuality() !== 'retro') {
-      this.fullPlayfieldFilterArea.set(0, 0, RENDER_W, RENDER_H);
-      this.l0WaterFilterArea.set(0, 0, RIVER_ENVELOPE_MAX_X_2X + 8, RENDER_H);
-      app.render();
+    const texSys = (app.renderer as unknown as { texture?: { initSource?: (src: unknown) => void } }).texture;
+    if (texSys?.initSource) {
+      for (const src of this.atlas.pageSources) {
+        texSys.initSource(src);
+      }
+      for (const tex of this.shadowTextures.values()) {
+        texSys.initSource(tex.source);
+      }
+      for (const tex of this.flashTextures.values()) {
+        texSys.initSource(tex.source);
+      }
+    }
+    const warmTex = this.atlas.get('enemy_aa_turret');
+    const warmShotTex = this.atlas.get('shot_spread_lv1');
+    this.playerShotPool.begin();
+    const warmShot = this.playerShotPool.next(warmShotTex);
+    warmShot.position.set(16, 16);
+    warmShot.scale.set(1, 1);
+    this.playerShotPool.end();
+    if (this.playerFireRT) {
+      app.renderer.render({
+        container: this.playerFireContainer,
+        target: this.playerFireRT,
+        clear: true,
+        clearColor: TRANSPARENT_CLEAR,
+      });
+    }
+    this.playerFireCropTex.frame.set(0, 0, 48, 48);
+    this.playerFireCropTex.update();
+    this.playerFireSprite.position.set(0, 0);
+    this.playerFireSprite.alpha = 0.7;
+    this.playerFireSprite.visible = true;
+
+    this.playerPool.begin();
+    const warmShip = this.playerPool.next(warmTex);
+    warmShip.position.set(64, 64);
+    this.playerPool.end();
+
+    this.hitboxGraphics
+      .rect(0, 0, 2, 2)
+      .fill({ color: 0xffffff, alpha: 0.01 })
+      .circle(8, 8, 4)
+      .stroke({ width: 1, color: 0xffffff, alpha: 0.01 });
+
+    this.sharedLights.clear();
+    this.sharedLights.push(64, 64, 80, 0, 1.0, 0.67, 0.27, 0.5);
+    this.l0LightFilter?.update({
+      lightCount: 1,
+      sunDirX: -0.7071,
+      sunDirY: -0.7071,
+      sunTintHex: 0xffe4a8,
+      sunStrength: 0.25,
+      hazeTintHex: 0x7098a8,
+      hazeAlpha: 0.14,
+      scrollPx: 0,
+      time: 0,
+      cloudShadowAlpha: 0,
+      maxTerrainV: 0.52,
+      lightGain: 1,
+      rimStrength: 0,
+      shakeXPx: 0,
+      shakeYPx: 0,
+    });
+    this.fullPlayfieldFilterArea.set(0, 0, RENDER_W, RENDER_H);
+    this.l0WaterFilterArea.set(0, 0, RIVER_ENVELOPE_MAX_X_2X + 8, RENDER_H);
+    app.render();
+
+    // Cleanly reset all warmup sprites/graphics before revealing the live canvas
+    this.playerShotPool.begin();
+    this.playerShotPool.end();
+    this.playerPool.begin();
+    this.playerPool.end();
+    this.playerFireSprite.visible = false;
+    this.hitboxGraphics.clear();
+    this.sharedLights.clear();
+    // On software WebGL (SwiftShader), wait once for the warmup frame's JIT shader
+    // compiles and texture uploads to retire BEFORE mounting `<canvas>` so combat
+    // frames 0-2 never stall behind an in-flight init compile.
+    if (this.isSoftwareWebGL && gl) {
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     }
     this.mountCanvas(app.canvas);
     return true;
@@ -2663,6 +2748,10 @@ export class PixiRenderer {
     const pool = this.playerShotPool;
     pool.begin();
     const r = this.shotRectScratch;
+    let minX: number = RENDER_W;
+    let minY: number = RENDER_H;
+    let maxX = 0;
+    let maxY = 0;
     for (const sample of samples) {
       const e = atlas.entry(sample.spriteId);
       const ps = this.spritePixelScale(sample.spriteId);
@@ -2683,21 +2772,41 @@ export class PixiRenderer {
       r.top = top;
       r.width = width;
       r.height = height;
+      const rx = Math.round(r.left * RENDER_SCALE);
+      const ry = Math.round(r.top * RENDER_SCALE);
+      const rw = Math.ceil(r.width * RENDER_SCALE);
+      const rh = Math.ceil(r.height * RENDER_SCALE);
+      if (rx < minX) minX = rx;
+      if (ry < minY) minY = ry;
+      if (rx + rw > maxX) maxX = rx + rw;
+      if (ry + rh > maxY) maxY = ry + rh;
       const s = pool.next(e.texture);
       s.anchor.set(0, 0);
-      s.position.set(Math.round(r.left * RENDER_SCALE), Math.round(r.top * RENDER_SCALE));
+      s.position.set(rx, ry);
       s.scale.set((r.width * RENDER_SCALE) / e.width, (r.height * RENDER_SCALE) / e.height);
     }
     pool.end();
 
     // P1 + P2 shots live in the same 1.0-alpha 540×720 RT; one composite at the group alpha.
-    // Skip clearing/blitting the full 540×720 RT when zero shots or muzzle flares are active.
-    if (samples.length === 0) {
+    // Crop the composite sprite frame tightly to active shot bounds (with `.update()` to notify
+    // Sprite geometry + UVs) so empty RT pixels aren't alpha-blended across the playfield.
+    const bx0 = Math.max(0, minX - 2);
+    const by0 = Math.max(0, minY - 2);
+    const bx1 = Math.min(RENDER_W, maxX + 2);
+    const by1 = Math.min(RENDER_H, maxY + 2);
+    if (samples.length === 0 || bx1 <= bx0 || by1 <= by0) {
       this.playerFireSprite.visible = false;
     } else {
       this.playerFireSprite.visible = true;
       if (this.playerFireRT) {
         app.renderer.render({ container: this.playerFireContainer, target: this.playerFireRT, clear: true, clearColor: TRANSPARENT_CLEAR });
+      }
+      if (this.playerFireCropTex) {
+        this.playerFireCropTex.frame.set(bx0, by0, bx1 - bx0, by1 - by0);
+        this.playerFireCropTex.update();
+        this.playerFireSprite.position.set(bx0, by0);
+      } else {
+        this.playerFireSprite.position.set(0, 0);
       }
       this.playerFireSprite.alpha = playerFireGroupAlpha(world.mode);
     }
@@ -3100,6 +3209,8 @@ export class PixiRenderer {
       app.stage.removeChild(this.root);
     }
     this.playerFireSprite.texture = Texture.EMPTY;
+    this.playerFireCropTex?.destroy(false);
+    this.playerFireCropTex = null;
     this.playerFireRT?.destroy(true);
     this.playerFireRT = null;
     this.root.destroy({ children: true });

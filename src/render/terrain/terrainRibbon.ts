@@ -11,7 +11,7 @@
  * `bakeCanopyStampRgba`, `bakeBridgeStampRgba`) are exported so Vitest can audit every painted pixel
  * against `TERRAIN_LIMITS` (`S <= 0.45, V <= 0.48`) and 0 forbidden-band hits raw + all 4 CVD/HC matrices.
  */
-import { BufferImageSource, Container, Sprite, Texture } from 'pixi.js';
+import { BufferImageSource, Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import type { BiomePalette, BiomeThemeDef } from '../biomes';
 import { PLAYFIELD_H, V03_LIVING } from '../palette';
@@ -1045,6 +1045,7 @@ export class TerrainRibbon {
   private readonly gorgeRgba: Uint8ClampedArray;
   private readonly gorgeSource: BufferImageSource;
   private readonly gorgeTexture: Texture;
+  private readonly gorgeCorridorTexture: Texture;
   private readonly gorgeSpriteA: Sprite;
   private readonly gorgeSpriteB: Sprite;
 
@@ -1052,6 +1053,7 @@ export class TerrainRibbon {
   private readonly waterRgba: Uint8ClampedArray;
   private readonly waterSource: BufferImageSource;
   private readonly waterTexture: Texture;
+  private readonly waterCorridorTexture: Texture;
   private readonly waterSpriteA: Sprite;
   private readonly waterSpriteB: Sprite;
 
@@ -1154,18 +1156,31 @@ export class TerrainRibbon {
     paintDeepGorgeRgba(this.gorgeRgba, theme, true);
     paintWaterRibbonRgba(this.waterRgba, theme, true);
 
+    const corridorW = Math.min(RENDER_W, RIVER_ENVELOPE_MAX_X_2X + 12);
     const gorgeTex = createBufferTexture(this.gorgeRgba, RENDER_W, WATER_BUF_H, 'terrain:L0a_DeepGorge');
     this.gorgeSource = gorgeTex.source;
     this.gorgeTexture = gorgeTex.texture;
-    this.gorgeSpriteA = new Sprite({ texture: this.gorgeTexture, roundPixels: true });
-    this.gorgeSpriteB = new Sprite({ texture: this.gorgeTexture, roundPixels: true });
+    this.gorgeCorridorTexture = new Texture({
+      source: this.gorgeSource,
+      frame: new Rectangle(0, 0, corridorW, WATER_BUF_H),
+      label: 'terrain:L0a_DeepGorge:corridor',
+    });
+    const activeGorgeTex = theme.waterPlane === 'sunken_gorge' ? this.gorgeCorridorTexture : this.gorgeTexture;
+    this.gorgeSpriteA = new Sprite({ texture: activeGorgeTex, roundPixels: true });
+    this.gorgeSpriteB = new Sprite({ texture: activeGorgeTex, roundPixels: true });
     this.deepGorgeContainer.addChild(this.gorgeSpriteA, this.gorgeSpriteB);
 
     const waterTex = createBufferTexture(this.waterRgba, RENDER_W, WATER_BUF_H, 'terrain:L0b_Water');
     this.waterSource = waterTex.source;
     this.waterTexture = waterTex.texture;
-    this.waterSpriteA = new Sprite({ texture: this.waterTexture, roundPixels: true });
-    this.waterSpriteB = new Sprite({ texture: this.waterTexture, roundPixels: true });
+    this.waterCorridorTexture = new Texture({
+      source: this.waterSource,
+      frame: new Rectangle(0, 0, corridorW, WATER_BUF_H),
+      label: 'terrain:L0b_Water:corridor',
+    });
+    const activeWaterTex = theme.waterPlane === 'sunken_gorge' ? this.waterCorridorTexture : this.waterTexture;
+    this.waterSpriteA = new Sprite({ texture: activeWaterTex, roundPixels: true });
+    this.waterSpriteB = new Sprite({ texture: activeWaterTex, roundPixels: true });
     this.waterContainer.addChild(this.waterSpriteA, this.waterSpriteB);
 
     const terraceTex = createBufferTexture(this.terraceRgba, RENDER_W, TERRACE_BUF_H, 'terrain:L0c_Terrace');
@@ -1208,9 +1223,15 @@ export class TerrainRibbon {
 
     paintDeepGorgeRgba(this.gorgeRgba, theme, true);
     this.gorgeSource.update();
+    const activeGorgeTex = theme.waterPlane === 'sunken_gorge' ? this.gorgeCorridorTexture : this.gorgeTexture;
+    this.gorgeSpriteA.texture = activeGorgeTex;
+    this.gorgeSpriteB.texture = activeGorgeTex;
 
     paintWaterRibbonRgba(this.waterRgba, theme, true);
     this.waterSource.update();
+    const activeWaterTex = theme.waterPlane === 'sunken_gorge' ? this.waterCorridorTexture : this.waterTexture;
+    this.waterSpriteA.texture = activeWaterTex;
+    this.waterSpriteB.texture = activeWaterTex;
 
     this.destroyStampTextures();
     this.canopyIntactTex = this.bakeCanopySet(theme, false);
@@ -1298,7 +1319,9 @@ export class TerrainRibbon {
       }
     }
 
-    let dirty = false;
+    let dirtyFull = false;
+    let dirtyFromRow = 0;
+    let dirtyToRow = -1;
     const hasValidWindow = this.paintedMinRow2x <= this.paintedMaxRow2x;
     const alreadyCovered =
       hasValidWindow && desiredMin >= this.paintedMinRow2x && desiredMax <= this.paintedMaxRow2x;
@@ -1311,14 +1334,16 @@ export class TerrainRibbon {
     if (alreadyCovered) {
       // Every visible + shake-padded row is already cached in the toroidal buffer (0 CPU, 0 GPU upload).
     } else if (isContiguousForward) {
-      // Batched incremental scroll: paint a 4-row lookahead strip (~0.3ms CPU, 50% fewer GPU uploads).
+      // Batched incremental scroll: paint a 4-row lookahead strip & upload ONLY those rows via partial texSubImage2D!
+      const fromRow = this.paintedMaxRow2x + 1;
       const paintTo = desiredMax + TERRACE_LOOKAHEAD_ROWS_2X;
-      this.terracePaintScratch.minWorldRow2x = this.paintedMaxRow2x + 1;
+      this.terracePaintScratch.minWorldRow2x = fromRow;
       this.terracePaintScratch.maxWorldRow2x = paintTo;
       paintTerraceStripRgba(this.terracePaintScratch);
       this.paintedMaxRow2x = paintTo;
       this.paintedMinRow2x = Math.max(this.paintedMinRow2x, paintTo - TERRACE_BUF_H + 1);
-      dirty = true;
+      dirtyFromRow = fromRow;
+      dirtyToRow = paintTo;
     } else {
       // Full repaint on init, reset, rewind, or debug jump (includes 1 lookahead batch)
       const paintTo = desiredMax + TERRACE_LOOKAHEAD_ROWS_2X;
@@ -1327,11 +1352,22 @@ export class TerrainRibbon {
       paintTerraceStripRgba(this.terracePaintScratch);
       this.paintedMinRow2x = desiredMin;
       this.paintedMaxRow2x = paintTo;
-      dirty = true;
+      dirtyFull = true;
     }
 
-    if (dirty) {
+    if (dirtyFull) {
       this.terraceSource.update();
+    } else if (dirtyToRow >= dirtyFromRow) {
+      // As worldRow2x increases [dirtyFromRow..dirtyToRow], toroidal bufRow decreases monotonically
+      // from bufHi down to bufLo. Upload 1 contiguous span (or 2 when wrapping across row 0).
+      const bufHi = (((-dirtyFromRow) % TERRACE_BUF_H) + TERRACE_BUF_H) % TERRACE_BUF_H;
+      const bufLo = (((-dirtyToRow) % TERRACE_BUF_H) + TERRACE_BUF_H) % TERRACE_BUF_H;
+      if (bufLo <= bufHi) {
+        this.terraceSource.update(bufLo * RENDER_W, (bufHi + 1) * RENDER_W);
+      } else {
+        this.terraceSource.update(0, (bufHi + 1) * RENDER_W);
+        this.terraceSource.update(bufLo * RENDER_W, TERRACE_BUF_H * RENDER_W);
+      }
     }
 
     // Position the 2 toroidal sprites to cover [-SHAKE_PAD, RENDER_H + SHAKE_PAD] seamlessly
@@ -1402,7 +1438,9 @@ export class TerrainRibbon {
     if (this.destroyed) return;
     this.destroyed = true;
 
+    this.gorgeCorridorTexture.destroy(false);
     this.gorgeTexture.destroy(true);
+    this.waterCorridorTexture.destroy(false);
     this.waterTexture.destroy(true);
     this.terraceTexture.destroy(true);
     this.destroyStampTextures();
