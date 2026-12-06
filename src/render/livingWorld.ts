@@ -44,7 +44,10 @@ export type HuskKind =
   | 'husk_rail_car'
   | 'husk_heavy_crawler'
   | 'husk_desert_bunker'
-  | 'husk_desert_convoy';
+  | 'husk_desert_convoy'
+  | 'husk_radar_spire'
+  | 'husk_turret_grid'
+  | 'husk_citadel_flak';
 
 export type ActiveHuskKind = Exclude<HuskKind, 'none'>;
 
@@ -453,6 +456,14 @@ export function huskKindForEnemyId(enemyId: EnemyId | (string & {}) | null): Hus
     case 'enemy_desert_convoy':
     case 'enemy_dune_skimmer':
       return 'husk_desert_convoy';
+    // Sector 5 arctic perimeter ground emplacements
+    case 'enemy_radar_spire':
+      return 'husk_radar_spire';
+    case 'enemy_turret_grid_node':
+      return 'husk_turret_grid';
+    // Sector 6 sky citadel deck emplacements
+    case 'enemy_citadel_flak_turret':
+      return 'husk_citadel_flak';
     default:
       return 'none';
   }
@@ -1694,20 +1705,24 @@ export class LivingWorldSystem {
 
           let groupParts = 0;
           let aliveGroupParts = 0;
+          let dormantGroupParts = 0;
           for (let p = 0; p < spec.parts.length; p++) {
             const partSpec = spec.parts[p]!;
             if (partSpec.armorGroup !== coreSpec.armorGroup) continue;
             const partAlive = this.aliveBossPartUidScratch.has(partSpec.partId);
             if (!partAlive && partActivationPhase(partSpec.partId, partSpec.activeFromPhase) > b.phaseIndex) {
+              dormantGroupParts++;
               continue;
             }
             groupParts++;
             if (partAlive) aliveGroupParts++;
           }
           const coreBroken =
-            spec.cores.length === 1
-              ? globalArmorBroken || (b.totalHardpoints === 0 && groupParts > 0 && aliveGroupParts === 0)
-              : globalArmorBroken || (groupParts > 0 && aliveGroupParts === 0);
+            dormantGroupParts > 0
+              ? false
+              : spec.cores.length === 1
+                ? globalArmorBroken || (b.totalHardpoints === 0 && groupParts > 0 && aliveGroupParts === 0)
+                : globalArmorBroken || (groupParts > 0 && aliveGroupParts === 0);
 
           const wasBroken = coreState.armorBroken;
           coreState.armorBroken = coreBroken;

@@ -70,6 +70,24 @@ import {
   oasisCenterX,
 } from '@render/terrain/sector4Dune';
 import {
+  S5_CREVASSE_MAX_X,
+  S5_CREVASSE_MIN_X,
+  S5_LEFT_SHELF_MAX_X,
+  S5_LEFT_SHELF_MIN_X,
+  S5_RIGHT_SHELF_MAX_X,
+  S5_RIGHT_SHELF_MIN_X,
+  Sector5ArcticField,
+  crevasseCenterX,
+} from '@render/terrain/sector5Arctic';
+import {
+  S6_DECK_END_SEG,
+  S6_DECK_MAX_X,
+  S6_DECK_MIN_X,
+  S6_DECK_START_OFFSET_Y,
+  S6_DECK_START_SEG,
+  Sector6SkyField,
+} from '@render/terrain/sector6Sky';
+import {
   isNonSolidSurface,
   type BridgeKind,
   type SurfaceKind,
@@ -1237,5 +1255,288 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
       expect(mismatches, `${run.sectorId} (${run.style}) surface mismatches`).toEqual([]);
       expect(checkedEnemyTicks, `${run.sectorId} (${run.style}) checked ground/sea enemy ticks`).toBeGreaterThan(200);
     }
+  });
+});
+
+describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainFields, Snow V<=0.42 & Zero-Spawn-Surface-Mismatch Audits', () => {
+  it('registers dedicated BiomeTerrainField factories for S5 (including sec_5_frostbound alias) and S6 in getTerrainFieldForSector()', () => {
+    const f5 = getTerrainFieldForSector('sec_5_frostbound_perimeter');
+    const f5Alias = getTerrainFieldForSector('sec_5_frostbound');
+    const f6 = getTerrainFieldForSector('sec_6_sky_citadel');
+
+    expect(f5).toBeInstanceOf(Sector5ArcticField);
+    expect(f5Alias).toBeInstanceOf(Sector5ArcticField);
+    expect(f6).toBeInstanceOf(Sector6SkyField);
+
+    expect(f5.hasDecorativeTrain).toBe(false);
+    expect(f5Alias.hasDecorativeTrain).toBe(false);
+    expect(f6.hasDecorativeTrain).toBe(false);
+  });
+
+  it('S5 Frostbound Perimeter (arctic_citadel): snow flats V∈[0.25,0.42], crevasse [112..158] water, shelves [20..102]/[168..250] solid ice/concrete, ice_truss bridge & Palette Law', () => {
+    const theme = BIOME_THEMES.arctic_citadel;
+    expect(theme.waterMode).toBe('ice');
+    expect(theme.hasDestructibleBridges).toBe(true);
+
+    const profiles = [
+      [0, 560, 1_180, 1_840, 2_490, 3_150, 3_810, 4_480],
+      [0, 740.25, 1_620.5, 2_390, 3_320.75, 4_110, 4_980.5, 5_740],
+      [0, 420, 960, 1_510, 2_080, 2_760, 3_420, 4_060],
+    ];
+
+    for (const scrolls of profiles) {
+      const field = new Sector5ArcticField('sec_5_frostbound_perimeter');
+      expect(field.hasDecorativeTrain).toBe(false);
+      expect(field.supportedBridgeKinds).toEqual(['ice_truss']);
+      expect(field.waterCorridorBounds2x()).toEqual({ minX2x: 224, maxX2x: 316 });
+
+      field.observeTimeline('sec_5_frostbound_perimeter', 0, scrolls[0]!);
+
+      for (let seg = 1; seg <= 7; seg++) {
+        const scrollPx = scrolls[seg]!;
+        const before: SurfaceKind[] = [];
+        for (let sy = 0; sy <= PLAYFIELD_H; sy += 12) {
+          for (let sx = 0; sx < PLAYFIELD_W; sx += 15) {
+            before.push(field.sampleSurface(sx, sy, scrollPx));
+          }
+        }
+        field.observeTimeline('sec_5_frostbound_perimeter', seg, scrollPx);
+        let idx = 0;
+        for (let sy = 0; sy <= PLAYFIELD_H; sy += 12) {
+          for (let sx = 0; sx < PLAYFIELD_W; sx += 15) {
+            expect(field.sampleSurface(sx, sy, scrollPx), `S5 elastic seam seg=${seg} (${sx},${sy})`).toBe(before[idx]);
+            idx++;
+          }
+        }
+      }
+
+      // Flanking shelves [20..102] & [168..250] (including all S5 ground spawn lanes [32..96] & [174..238])
+      // MUST ALWAYS return solid `'ice'` or `'concrete'` (NEVER water!)
+      for (let wy = 0; wy <= 5_400; wy += 23) {
+        for (const sx of [S5_LEFT_SHELF_MIN_X, 32, 64, 96, S5_LEFT_SHELF_MAX_X, S5_RIGHT_SHELF_MIN_X, 174, 206, 238, S5_RIGHT_SHELF_MAX_X]) {
+          const surf = field.sampleSurfaceAtWorld(sx, wy);
+          expect(surf === 'ice' || surf === 'concrete', `S5 shelf x=${sx} wy=${wy} got=${surf}`).toBe(true);
+        }
+        // Central crevasse centerline strictly inside [112..158] returns 'water' (or 'bridge' on ice_truss spans)
+        const cx = crevasseCenterX(wy);
+        expect(cx).toBeGreaterThan(S5_CREVASSE_MIN_X);
+        expect(cx).toBeLessThan(S5_CREVASSE_MAX_X);
+        const cSurf = field.sampleSurfaceAtWorld(cx, wy);
+        expect(cSurf === 'water' || cSurf === 'bridge', `S5 crevasse center wy=${wy} got=${cSurf}`).toBe(true);
+      }
+
+      // Destructible ice_truss bridge intact -> 'bridge', destroyed center -> 'water', abutments -> 'bridge'
+      const bridges: TerrainBridgeAnchor[] = [];
+      field.queryBridgesInWorldYRange(0, 2_000, bridges);
+      expect(bridges.length).toBeGreaterThan(0);
+      const b = bridges[0]!;
+      expect(b.kind).toBe('ice_truss');
+      expect(field.sampleSurfaceAtWorld(b.centerX, b.worldY)).toBe('bridge');
+      field.setDestroyedBridges(new Set([b.id]));
+      expect(field.sampleSurfaceAtWorld(b.centerX, b.worldY)).toBe('water');
+      expect(field.sampleSurfaceAtWorld(b.centerX - b.spanW * 0.42, b.worldY)).toBe('bridge');
+    }
+
+    // Palette Law + S5 Snow Flats V ∈ [0.25, 0.42] audit across L0a / L0b / L0c (early snow flats + late citadel pads)
+    const field = new Sector5ArcticField('sec_5_frostbound_perimeter');
+    field.observeTimeline('sec_5_frostbound_perimeter', 0, 0);
+    const deep = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+    const water = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+    const terrace = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
+    field.paintDeepBackdrop(deep, theme, false);
+    field.paintWaterBackdrop(water, theme, false);
+    paintTerraceStripRgba({
+      out: terrace,
+      width: RENDER_W,
+      bufferHeight: RENDER_H,
+      minWorldRow2x: 0,
+      maxWorldRow2x: RENDER_H - 1,
+      field,
+      theme,
+      premultiply: false,
+    });
+    expect(auditTerrainRgbaBuffer(deep, 'S5_L0a').violations).toEqual([]);
+    expect(auditTerrainRgbaBuffer(water, 'S5_L0b').violations).toEqual([]);
+    const tAudit = auditTerrainRgbaBuffer(terrace, 'S5_L0c_snow');
+    expect(tAudit.checkedPixels).toBeGreaterThan(200_000);
+    expect(tAudit.violations).toEqual([]);
+
+    // Strictly verify EVERY twilight snow flat pixel on [20..102] & [168..250] obeys V ∈ [0.25, 0.42] and S <= 0.45!
+    let snowChecked = 0;
+    for (let row = 0; row < RENDER_H; row++) {
+      for (let px = 0; px < RENDER_W; px++) {
+        const lx = (px + 0.5) / RENDER_SCALE;
+        const onShelf =
+          (lx >= S5_LEFT_SHELF_MIN_X && lx <= S5_LEFT_SHELF_MAX_X) ||
+          (lx >= S5_RIGHT_SHELF_MIN_X && lx <= S5_RIGHT_SHELF_MAX_X);
+        if (!onShelf) continue;
+        const idx = (row * RENDER_W + px) * 4;
+        const a = terrace[idx + 3]!;
+        expect(a).toBe(255);
+        const hsv = rgbToHsv(terrace[idx]!, terrace[idx + 1]!, terrace[idx + 2]!);
+        expect(hsv.v, `S5 snow flat px(${px},${row}) V`).toBeGreaterThanOrEqual(0.25 - 1e-6);
+        expect(hsv.v, `S5 snow flat px(${px},${row}) V`).toBeLessThanOrEqual(0.42 + 1e-6);
+        expect(hsv.s, `S5 snow flat px(${px},${row}) S`).toBeLessThanOrEqual(TERRAIN_LIMITS.maxS + 1e-6);
+        snowChecked++;
+      }
+    }
+    expect(snowChecked).toBeGreaterThan(150_000);
+
+    // Also audit Seg 6 armored arctic perimeter concrete pads
+    field.observeTimeline('sec_5_frostbound_perimeter', 6, 0);
+    paintTerraceStripRgba({
+      out: terrace,
+      width: RENDER_W,
+      bufferHeight: RENDER_H,
+      minWorldRow2x: 0,
+      maxWorldRow2x: RENDER_H - 1,
+      field,
+      theme,
+      premultiply: false,
+    });
+    expect(auditTerrainRgbaBuffer(terrace, 'S5_L0c_citadel').violations).toEqual([]);
+  });
+
+  it('S6 Sky Citadel (sky_armada): dual-depth sky, seg 0..1 & 6..7 cloud_abyss (alpha 0), seg 2..5 transitionWorldY-anchored deck [28..242], elastic continuity & Palette Law', () => {
+    const theme = BIOME_THEMES.sky_armada;
+    expect(theme.deepBackdropParallaxRatio).toBe(0.55);
+    expect(theme.waterParallaxRatio).toBe(0.65);
+    expect(theme.waterMode).toBe('cloud_sea');
+    expect(theme.hasDestructibleBridges).toBe(false);
+
+    const profiles = [
+      [0, 520, 1_140, 1_860, 2_540, 3_210, 3_920, 4_600],
+      [0, 780.5, 1_690.25, 2_480, 3_410.75, 4_290, 5_120.5, 5_900],
+      [0, 410, 890, 1_470, 2_090, 2_720, 3_360, 4_010],
+    ];
+
+    for (const scrolls of profiles) {
+      const field = new Sector6SkyField('sec_6_sky_citadel');
+      expect(field.hasDecorativeTrain).toBe(false);
+      expect(field.supportedBridgeKinds).toEqual([]);
+      expect(field.waterCorridorBounds2x()).toBeNull();
+
+      field.observeTimeline('sec_6_sky_citadel', 0, scrolls[0]!);
+
+      let seg2TransY = 0;
+      let seg6TransY = 0;
+
+      for (let seg = 1; seg <= 7; seg++) {
+        const scrollPx = scrolls[seg]!;
+        const before: SurfaceKind[] = [];
+        for (let sy = 0; sy <= PLAYFIELD_H; sy += 12) {
+          for (let sx = 0; sx < PLAYFIELD_W; sx += 15) {
+            before.push(field.sampleSurface(sx, sy, scrollPx));
+          }
+        }
+        field.observeTimeline('sec_6_sky_citadel', seg, scrollPx);
+        let idx = 0;
+        for (let sy = 0; sy <= PLAYFIELD_H; sy += 12) {
+          for (let sx = 0; sx < PLAYFIELD_W; sx += 15) {
+            expect(field.sampleSurface(sx, sy, scrollPx), `S6 elastic seam seg=${seg} (${sx},${sy})`).toBe(before[idx]);
+            idx++;
+          }
+        }
+
+        if (seg === S6_DECK_START_SEG) seg2TransY = scrollPx + PLAYFIELD_H;
+        if (seg === S6_DECK_END_SEG) seg6TransY = scrollPx + PLAYFIELD_H;
+      }
+
+      expect(field.getDeckStartWorldY()).toBe(seg2TransY + S6_DECK_START_OFFSET_Y);
+      expect(field.getDeckEndWorldY()).toBe(seg6TransY);
+
+      // Seg 0..1 (below seg2TransY + 40): pure 'cloud_abyss' everywhere
+      for (let wy = 0; wy < seg2TransY + S6_DECK_START_OFFSET_Y; wy += 47) {
+        for (const sx of [10, 28, 48, 135, 222, 242, 260]) {
+          expect(field.sampleSurfaceAtWorld(sx, wy), `S6 seg0..1 x=${sx} wy=${wy}`).toBe('cloud_abyss');
+        }
+      }
+
+      // Seg 2..5 (from seg2TransY + 40 through seg6TransY): 'deck' strictly inside [28..242], 'cloud_abyss' outside!
+      for (let wy = seg2TransY + S6_DECK_START_OFFSET_Y; wy <= seg6TransY; wy += 53) {
+        for (const sx of [S6_DECK_MIN_X, 48, 90, 135, 180, 222, S6_DECK_MAX_X]) {
+          expect(field.sampleSurfaceAtWorld(sx, wy), `S6 deck inside x=${sx} wy=${wy}`).toBe('deck');
+        }
+        for (const sx of [0, 12, 27, 243, 258, 269]) {
+          expect(field.sampleSurfaceAtWorld(sx, wy), `S6 deck outside x=${sx} wy=${wy}`).toBe('cloud_abyss');
+        }
+      }
+
+      // Seg 6..7 (strictly above seg6TransY): stern tapers off cleanly back to pure 'cloud_abyss' everywhere!
+      for (let wy = seg6TransY + 1; wy <= seg6TransY + 900; wy += 43) {
+        for (const sx of [10, 48, 135, 222, 260]) {
+          expect(field.sampleSurfaceAtWorld(sx, wy), `S6 seg6..7 x=${sx} wy=${wy}`).toBe('cloud_abyss');
+        }
+      }
+
+      const bridges: TerrainBridgeAnchor[] = [];
+      expect(field.queryBridgesInWorldYRange(0, 6_000, bridges)).toBe(0);
+    }
+
+    // Verify L0c_Terrace alpha === 0 everywhere on seg 0..1 AND on direct Boss Practice jump to seg 7
+    const abyssField = new Sector6SkyField('sec_6_sky_citadel');
+    abyssField.observeTimeline('sec_6_sky_citadel', 0, 0);
+    const abyssTerrace = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
+    paintTerraceStripRgba({
+      out: abyssTerrace,
+      width: RENDER_W,
+      bufferHeight: RENDER_H,
+      minWorldRow2x: 0,
+      maxWorldRow2x: RENDER_H - 1,
+      field: abyssField,
+      theme,
+      premultiply: false,
+    });
+    for (let i = 3; i < abyssTerrace.length; i += 4) {
+      expect(abyssTerrace[i]).toBe(0);
+    }
+
+    const bossPracticeField = new Sector6SkyField('sec_6_sky_citadel');
+    bossPracticeField.observeTimeline('sec_6_sky_citadel', 7, 0);
+    expect(bossPracticeField.sampleSurface(135, 180, 0)).toBe('cloud_abyss');
+    paintTerraceStripRgba({
+      out: abyssTerrace,
+      width: RENDER_W,
+      bufferHeight: RENDER_H,
+      minWorldRow2x: 0,
+      maxWorldRow2x: RENDER_H - 1,
+      field: bossPracticeField,
+      theme,
+      premultiply: false,
+    });
+    for (let i = 3; i < abyssTerrace.length; i += 4) {
+      expect(abyssTerrace[i]).toBe(0);
+    }
+
+    // Palette Law audit on S6 L0a / L0b / L0c (covering full fortress deck + prow/stern caps)
+    const deckField = new Sector6SkyField('sec_6_sky_citadel');
+    deckField.observeTimeline('sec_6_sky_citadel', 0, 0);
+    deckField.observeTimeline('sec_6_sky_citadel', 1, 100);
+    deckField.observeTimeline('sec_6_sky_citadel', 2, 200); // deckStart = 200 + 360 + 40 = 600
+    deckField.observeTimeline('sec_6_sky_citadel', 3, 400);
+    deckField.observeTimeline('sec_6_sky_citadel', 4, 500);
+    deckField.observeTimeline('sec_6_sky_citadel', 5, 550);
+    deckField.observeTimeline('sec_6_sky_citadel', 6, 580); // deckEnd = 580 + 360 = 940
+
+    const deep = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+    const water = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+    const deckTerrace = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
+    deckField.paintDeepBackdrop(deep, theme, false);
+    deckField.paintWaterBackdrop(water, theme, false);
+    paintTerraceStripRgba({
+      out: deckTerrace,
+      width: RENDER_W,
+      bufferHeight: RENDER_H,
+      minWorldRow2x: 1_160, // wy = 580 (covers prow taper, full deck body, and stern taper!)
+      maxWorldRow2x: 1_160 + RENDER_H - 1,
+      field: deckField,
+      theme,
+      premultiply: false,
+    });
+    expect(auditTerrainRgbaBuffer(deep, 'S6_L0a').violations).toEqual([]);
+    expect(auditTerrainRgbaBuffer(water, 'S6_L0b').violations).toEqual([]);
+    const dAudit = auditTerrainRgbaBuffer(deckTerrace, 'S6_L0c_deck');
+    expect(dAudit.checkedPixels).toBeGreaterThan(150_000);
+    expect(dAudit.violations).toEqual([]);
   });
 });

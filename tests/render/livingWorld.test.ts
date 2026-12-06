@@ -22,6 +22,8 @@ import {
   unregisterBossVisualSpec,
   type BossVisualSpec,
 } from '@render/bossVisuals';
+import { Sector5ArcticField } from '@render/terrain/sector5Arctic';
+import { Sector6SkyField } from '@render/terrain/sector6Sky';
 import {
   BOSS_CHAIN_BLAST_POINTS,
   BOSS_IMPLOSION_FLASH_CAP,
@@ -1535,5 +1537,84 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     } finally {
       unregisterBossVisualSpec(customBossId);
     }
+  });
+
+  it('WT4B S5 arctic husks/crevasse geysers, S6 cloud_abyss 0-crater/0-husk suppression & S6 staged Otakebi shutter guard', () => {
+    // 1. S5 Arctic: shelves spawn husk_radar_spire / husk_turret_grid; central crevasse spawns water geyser (0 craters/husks)
+    const s5Field = new Sector5ArcticField('sec_5_frostbound_perimeter');
+    s5Field.observeTimeline('sec_5_frostbound_perimeter', 0, 0);
+    const w5 = makeWorld(501, 'sec_5_frostbound_perimeter');
+    const vfx5 = new VfxSystem(w5.runSeed, {}, s5Field);
+
+    expect(huskKindForEnemyId('enemy_radar_spire')).toBe('husk_radar_spire');
+    expect(huskKindForEnemyId('enemy_turret_grid_node')).toBe('husk_turret_grid');
+    expect(huskKindForEnemyId('enemy_citadel_flak_turret')).toBe('husk_citadel_flak');
+
+    // Destroy over central crevasse water (x = 135, y = 200 -> worldY = 160, clear of bridges at 390)
+    const evCrevasse = pushEvent(w5.events, 'enemy_destroyed', w5.tick, 0)!;
+    evCrevasse.xFx = 135 * FX_SCALE;
+    evCrevasse.yFx = 200 * FX_SCALE;
+    evCrevasse.kind = 'ground';
+    evCrevasse.size = 'medium';
+    vfx5.ingestEvents(w5.events, w5);
+    expect(vfx5.decals.filter((d) => d.active)).toHaveLength(0);
+    expect(vfx5.living.activeHuskCount()).toBe(0);
+    expect(vfx5.waterFx.filter((w) => w.active && w.kind === 'geyser').length).toBeGreaterThanOrEqual(1);
+
+    // 2. S6 Sky Citadel: cloud_abyss (seg 0..1 & seg 6..7) suppresses ALL craters, husks & geysers; deck (seg 2..5) spawns craters!
+    const s6Field = new Sector6SkyField('sec_6_sky_citadel');
+    s6Field.observeTimeline('sec_6_sky_citadel', 7, 0); // Open cloud_abyss finale
+    const w6 = makeWorld(601, 'sec_6_sky_citadel');
+    w6.timeline.segmentIndex = 7;
+    const vfx6 = new VfxSystem(w6.runSeed, {}, s6Field);
+    const evAbyss = pushEvent(w6.events, 'enemy_destroyed', w6.tick, 0)!;
+    evAbyss.xFx = 135 * FX_SCALE;
+    evAbyss.yFx = 180 * FX_SCALE;
+    evAbyss.kind = 'ground';
+    evAbyss.size = 'large';
+    vfx6.ingestEvents(w6.events, w6);
+
+    expect(vfx6.decals.filter((d) => d.active)).toHaveLength(0);
+    expect(vfx6.living.activeHuskCount()).toBe(0);
+    expect(vfx6.waterFx.filter((w) => w.active)).toHaveLength(0);
+
+    // Switch onto S6 fortress deck (seg 3) -> ground kill on x=135 spawns crater cleanly
+    s6Field.reset('sec_6_sky_citadel');
+    s6Field.observeTimeline('sec_6_sky_citadel', 3, 0);
+    const w6Deck = makeWorld(603, 'sec_6_sky_citadel');
+    w6Deck.timeline.segmentIndex = 3;
+    const vfx6Deck = new VfxSystem(w6Deck.runSeed, {}, s6Field);
+    const evDeck = pushEvent(w6Deck.events, 'enemy_destroyed', w6Deck.tick, 0)!;
+    evDeck.xFx = 135 * FX_SCALE;
+    evDeck.yFx = 180 * FX_SCALE;
+    evDeck.kind = 'ground';
+    evDeck.size = 'large';
+    vfx6Deck.ingestEvents(w6Deck.events, w6Deck);
+    expect(vfx6Deck.decals.filter((d) => d.active)).toHaveLength(1);
+
+    // 3. S6 Otakebi staged parts_destroyed shutter guard:
+    //    When all 4 Ph1 wings die while Ph2 pylons (`activeFromPhase: 1`) are still dormant (phaseIndex === 0),
+    //    core armor MUST stay locked until Ph2 pylons are also cleared!
+    const wOtakebi = makeWorld(602, 'sec_6_sky_citadel');
+    wOtakebi.tick = 1;
+    wOtakebi.boss.active = true;
+    wOtakebi.boss.bossId = 'boss_s6_otakebi' as unknown as WorldState['boss']['bossId'];
+    wOtakebi.boss.phaseIndex = 0;
+    wOtakebi.boss.totalHardpoints = 4;
+    wOtakebi.boss.destroyedHardpoints = 4; // Exact Ph1->Ph2 transition tick before Ph2 pylons spawn!
+    wOtakebi.boss.coreHpSub = 840_000;
+    wOtakebi.boss.coreMaxHpSub = 840_000;
+    const vfxOtakebi = new VfxSystem(wOtakebi.runSeed, {}, s6Field);
+    vfxOtakebi.observeWorld(wOtakebi);
+    expect(vfxOtakebi.living.boss.cores[0]!.armorBroken).toBe(false);
+    expect(vfxOtakebi.living.boss.shutterOpenT).toBe(0);
+
+    // Once in Phase 2 (phaseIndex = 1) with all 6 hardpoints destroyed, core opens cleanly!
+    wOtakebi.boss.phaseIndex = 2;
+    wOtakebi.boss.totalHardpoints = 6;
+    wOtakebi.boss.destroyedHardpoints = 6;
+    wOtakebi.tick = 2;
+    vfxOtakebi.observeWorld(wOtakebi);
+    expect(vfxOtakebi.living.boss.cores[0]!.armorBroken).toBe(true);
   });
 });
