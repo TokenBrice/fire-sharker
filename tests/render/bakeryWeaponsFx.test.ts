@@ -333,6 +333,10 @@ describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
       shot_spread_lv3_side: [12, 16],
       shot_spread_lv4_side: [14, 18],
       shot_spread_flak: [10, 10],
+      // Wingman compact shots (<= 10×12 at 2×) & L4 Arc-Chain bolt
+      shot_wingman_dart: [8, 12],
+      shot_wingman_missile: [10, 12],
+      fx_arc_bolt: [10, 32],
       // Muzzles & Beam Splash
       fx_muzzle_spread: [18, 10],
       fx_muzzle_flame: [18, 16],
@@ -378,6 +382,8 @@ describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
       fx_explosion_lg_4: [64, 64],
       fx_explosion_lg_5: [64, 64],
       fx_bomb_ring: [128, 128],
+      fx_emp_ring: [128, 128],
+      fx_napalm_barrage_plume: [48, 48],
       fx_water_geyser_0: [36, 56],
       fx_water_geyser_1: [36, 56],
       fx_water_geyser_2: [36, 56],

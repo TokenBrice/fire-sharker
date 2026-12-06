@@ -9,7 +9,8 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Assets, BufferImageSource, Rectangle, Texture, type Spritesheet } from 'pixi.js';
-import type { AirframeId } from '@content/types';
+import { LIVERY_ORDER } from '@content/liveries';
+import type { AirframeId, LiveryId } from '@content/types';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
@@ -28,6 +29,7 @@ import {
   ATLAS_PAGE_W,
   EMISSIVE_PAGE_H,
   EMISSIVE_PAGE_W,
+  LIVERY_CACHE_MAX_ENTRIES,
   SECTOR_ATLAS_PAGE_H,
   SECTOR_ATLAS_PAGE_W,
   SILHOUETTE_PAGE_H,
@@ -49,6 +51,7 @@ import {
   AIRFRAME_WING_POD_SOCKETS,
   BANK_TRANSFORMS,
   airframeSpriteId,
+  bakeAirframeLivery2x,
   bakeAirframeSprites2x,
   bankSideScale,
   type BankIdx,
@@ -125,8 +128,8 @@ function wingHalfSpan(s: BakedSprite2x, side: 'left' | 'right'): number {
 
 describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed Atlas', () => {
   it('bakes complete manifests with exact 2× dimensions, layers, anchors & determinism', () => {
-    // 1. Airframes: 40 chassis×pilot×bank + 6 compat + 3 prop + 3 afterburner + 3 wing pods + 2 drones = 57
-    expect(airframeMap.size).toBe(57);
+    // 1. Airframes: 40 chassis×pilot×bank + 6 compat + 3 prop + 3 afterburner + 3 wing pods + 3 drones = 58
+    expect(airframeMap.size).toBe(58);
     const chassisIds: readonly AirframeId[] = [
       'chassis_balanced',
       'chassis_interceptor',
@@ -172,6 +175,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
       wing_pod_lv3: [6, 10],
       wing_pod_lv4: [6, 10],
       drone_flank: [20, 20],
+      drone_micro_missile: [20, 20],
       drone_point_defense: [20, 20],
     };
     for (const [id, [w, h]] of Object.entries(expectedAirframeAux)) {
@@ -377,6 +381,8 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
       'airframe_phantom_p2_b0',
       'fx_afterburner_1',
       'wing_pod_lv4',
+      'drone_flank',
+      'drone_micro_missile',
       'drone_point_defense',
       'enemy_boss_drone',
       'boss_s1_hull',
@@ -872,5 +878,88 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
 
     hybrid.destroy();
     for (const src of coreSources) expect(src.destroyed, src.label).toBe(true);
+  });
+
+  it('WT2B Lazy 8-Livery Bakery & LRU-8 GPU Cache: < 5 ms bake, < 300 KB VRAM, Core Silhouette reuse & strict eviction teardown', () => {
+    const coreBaked = bakeCoreSprites({ includeNormals: false });
+    const s1Baked = bakeSectorPack('sec_1_emerald_foothills', { includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+    hybrid.mountSectorPack('sec_1_emerald_foothills', s1Baked);
+
+    // Startup: 0 lazy liveries eagerly baked!
+    expect(hybrid.liveryCacheSize).toBe(0);
+    expect(hybrid.liveryVramBytes).toBe(0);
+    expect(hybrid.liveryCacheMaxEntries).toBe(LIVERY_CACHE_MAX_ENTRIES);
+    expect(LIVERY_CACHE_MAX_ENTRIES).toBe(8);
+
+    // Warm JIT once on bakeAirframeLivery2x, then time a single lazy 5-bank CPU bake (< 5 ms)
+    bakeAirframeLivery2x('chassis_balanced', 'livery_cobalt', false, { includeNormals: false });
+    const cpu0 = process.cpuUsage();
+    const lazyFrames = bakeAirframeLivery2x('chassis_interceptor', 'livery_otakebi_gold', true, {
+      includeNormals: false,
+    });
+    const cpuDelta = process.cpuUsage(cpu0);
+    const lazyCpuMs = (cpuDelta.user + cpuDelta.system) / 1000;
+    expect(lazyCpuMs).toBeLessThan(5);
+    for (const bank of [-2, -1, 0, 1, 2] as const) {
+      expect([lazyFrames[bank].width, lazyFrames[bank].height]).toEqual([40, 44]);
+      expect(lazyFrames[bank].normalRgba).toBeUndefined();
+    }
+
+    // Track eviction callback ordering: callback MUST fire BEFORE evicted BufferImageSource is destroyed!
+    const evictedEvents: Array<{ key: string; destroyedAtCallback: boolean; source: BufferImageSource }> = [];
+    hybrid.setLiveryEvictCallback((info) => {
+      evictedEvents.push({
+        key: info.key,
+        destroyedAtCallback: info.source.destroyed,
+        source: info.source,
+      });
+    });
+
+    // Populate all 8 LRU slots across the 8 Squadron Liveries
+    const entrySources = new Map<LiveryId, BufferImageSource>();
+    for (const liv of LIVERY_ORDER) {
+      const tex = hybrid.getLiveryTexture('chassis_balanced', liv, 0, false);
+      expect(tex.destroyed).toBe(false);
+      expect([tex.frame.width, tex.frame.height]).toEqual([40, 44]);
+      entrySources.set(liv, tex.source as BufferImageSource);
+    }
+    expect(hybrid.liveryCacheSize).toBe(8);
+    expect(evictedEvents).toHaveLength(0);
+    // Strict < 300 KB total LRU-8 VRAM & total Sprite/Atlas VRAM <= 10 MB!
+    expect(hybrid.liveryVramBytes).toBeGreaterThan(0);
+    expect(hybrid.liveryVramBytes).toBeLessThan(300 * 1024);
+    expect(hybrid.liveryVramBytes).toBeLessThan(300_000);
+    expect(hybrid.atlasVramBytes).toBeLessThanOrEqual(10 * 1024 * 1024);
+
+    // Core Silhouette reuse: zero extra silhouette sources created; shadows reuse Core Silhouette frames
+    const silCountBefore = hybrid.getCoreGpuSources().filter((s) => s.label.includes('silhouette')).length;
+    expect(silCountBefore).toBe(1);
+    expect(hybrid.silhouette(airframeSpriteId('chassis_balanced', 0, 0))).not.toBeNull();
+    expect(hybrid.silhouette('drone_micro_missile')).not.toBeNull();
+
+    // Refresh LRU order of the 1st livery (`livery_crimson`) so the 2nd (`livery_amber`) becomes LRU!
+    const refreshed = hybrid.getLiveryTexture('chassis_balanced', 'livery_crimson', 2, false);
+    expect(refreshed.source).toBe(entrySources.get('livery_crimson'));
+    expect(evictedEvents).toHaveLength(0);
+
+    // Inserting a 9th distinct entry (P2 contrast trim) MUST evict `livery_amber` strictly in teardown order
+    const ninthTex = hybrid.getLiveryTexture('chassis_balanced', 'livery_crimson', 0, true);
+    expect(ninthTex.destroyed).toBe(false);
+    expect(hybrid.liveryCacheSize).toBe(8);
+    expect(hybrid.liveryVramBytes).toBeLessThan(300 * 1024);
+    expect(evictedEvents).toHaveLength(1);
+    expect(evictedEvents[0]!.key).toBe('chassis_balanced|livery_amber|std');
+    expect(evictedEvents[0]!.destroyedAtCallback).toBe(false);
+    expect(evictedEvents[0]!.source.destroyed).toBe(true);
+    expect(entrySources.get('livery_crimson')!.destroyed).toBe(false);
+
+    // Destroying hybrid atlas cleans up every remaining livery BufferImageSource
+    const remainingLiverySources = hybrid.getLiveryGpuSources();
+    expect(remainingLiverySources).toHaveLength(8);
+    hybrid.destroy();
+    for (const src of remainingLiverySources) {
+      expect(src.destroyed, src.label).toBe(true);
+    }
   });
 });

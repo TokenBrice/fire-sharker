@@ -24,7 +24,8 @@ import {
   type RenderDiagnostics,
 } from '@content/display';
 import { ENEMIES } from '@content/enemies';
-import type { AirframeId, EnemyId, SectorId } from '@content/types';
+import { isLiveryId, needsCoopLiveryContrastTrim } from '@content/liveries';
+import type { AirframeId, EnemyId, LiveryId, SectorId, WingmanKind } from '@content/types';
 import { FX_SCALE } from '@sim/constants';
 import type { EnemyBulletSlot, EnemySlot, PickupKind } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
@@ -85,6 +86,7 @@ import {
 import {
   RUNTIME_COLORS,
   VfxSystem,
+  appendArcBoltSamples,
   appendMuzzleSamples,
   measurePlayerVfxCoverage,
   samplePlayerShots,
@@ -498,6 +500,78 @@ export function computeCapsuleBeamEndpoints(
   };
 }
 
+export interface WingmanPodLayout {
+  readonly kind: Exclude<WingmanKind, 'none'>;
+  readonly spriteId: SpriteId;
+  /** Logical offsets `(dx, dy)` relative to the pilot's anchor. */
+  readonly offsets: readonly (readonly [number, number])[];
+}
+
+const WINGMAN_POD_LAYOUTS: Readonly<Record<Exclude<WingmanKind, 'none'>, WingmanPodLayout>> = {
+  flank_turrets: {
+    kind: 'flank_turrets',
+    spriteId: 'drone_flank',
+    offsets: [
+      [-15, 8],
+      [15, 8],
+    ],
+  },
+  micro_missile: {
+    kind: 'micro_missile',
+    spriteId: 'drone_micro_missile',
+    offsets: [
+      [-15, 8],
+      [15, 8],
+    ],
+  },
+  point_defense: {
+    kind: 'point_defense',
+    spriteId: 'drone_point_defense',
+    offsets: [[-15, 8]],
+  },
+};
+
+/** Resolve which wingman pod sprite(s) and relative offsets render for a pilot's loadout. */
+export function resolvePilotWingmanPods(
+  loadout: Readonly<Pick<PlayerState['loadout'], 'wingmanKind' | 'wingman'>>,
+): WingmanPodLayout | null {
+  if (loadout.wingmanKind !== 'none') {
+    return WINGMAN_POD_LAYOUTS[loadout.wingmanKind];
+  }
+  if (!loadout.wingman) return null;
+  const modId = loadout.wingman.moduleId;
+  if (modId.includes('point_defense')) return WINGMAN_POD_LAYOUTS.point_defense;
+  if (modId.includes('micro_missile')) return WINGMAN_POD_LAYOUTS.micro_missile;
+  return WINGMAN_POD_LAYOUTS.flank_turrets;
+}
+
+export interface NapalmDecalPlacement {
+  x: number;
+  y: number;
+  r: number;
+}
+
+/**
+ * True when placing a `napalm_scorch` decal of visual radius `r` at `(x, y)` does not overlap
+ * any already-placed decal this frame (guaranteeing combined ground scorch alpha stays `<= 40%`).
+ */
+export function canPlaceNonOverlappingNapalmDecal(
+  placed: readonly Readonly<NapalmDecalPlacement>[],
+  count: number,
+  x: number,
+  y: number,
+  r: number,
+): boolean {
+  for (let i = 0; i < count; i++) {
+    const p = placed[i]!;
+    const dx = x - p.x;
+    const dy = y - p.y;
+    const minDist = r + p.r;
+    if (dx * dx + dy * dy < minDist * minDist) return false;
+  }
+  return true;
+}
+
 /** Infantry squad trooper offsets (px) around the squad anchor. */
 const INFANTRY_OFFSETS: readonly (readonly [number, number])[] = [
   [-5, 2],
@@ -610,6 +684,7 @@ export interface RendererVramMetrics {
   readonly atlasVramBytes: number;
   readonly coreAtlasVramBytes: number;
   readonly sectorAtlasVramBytes: number;
+  readonly liveryAtlasVramBytes: number;
   readonly terrainRibbonVramBytes: number;
   readonly renderTargetsVramBytes: number;
   readonly filterFboVramBytes: number;
@@ -902,6 +977,9 @@ export class PixiRenderer {
   private dynamicTexBossId: string | null = null;
   private readonly napalmHazardScroll = new Map<number, NapalmHazardTrack>();
   private napalmFrameSeq = 0;
+  private readonly placedNapalmScratch: NapalmDecalPlacement[] = [];
+  private readonly pilotLiveries: [LiveryId, LiveryId] = ['livery_crimson', 'livery_amber'];
+  private readonly uploadedLiverySources = new WeakSet<BufferImageSource>();
   private readonly shotRectScratch = { left: 0, top: 0, width: 0, height: 0 };
   private readonly shotSamples: PlayerShotRenderSample[] = [];
   private coverageOverlay = false;
@@ -1355,6 +1433,10 @@ export class PixiRenderer {
       this.hybridAtlas = null;
     } else {
       const hybrid = createHybridSpriteAtlas(this.bakedCore, { includeNormals: false });
+      hybrid.setLiveryEvictCallback(() => {
+        // Strict PixiJS v8 teardown order: detach pilot sprites BEFORE evicted BufferImageSource.destroy()
+        this.playerPool.clearTextures();
+      });
       const sectorBaked = bakeSectorPack(sectorId, { includeNormals: false });
       hybrid.mountSectorPack(sectorId, sectorBaked);
       this.syncMergedBakedView(sectorBaked);
@@ -1421,6 +1503,58 @@ export class PixiRenderer {
   /** Active `HybridSpriteAtlas` (if initialized without custom baked map), for diagnostics & tests. */
   getHybridAtlas(): HybridSpriteAtlas | null {
     return this.hybridAtlas;
+  }
+
+  /**
+   * Configure cosmetic Squadron Liveries for P1 and P2 (outside `ResolvedPilotLoadout` & sim hash).
+   * Whenever `needsCoopLiveryContrastTrim(p1, p2)` is true (same livery OR same `colorGroup`),
+   * P2 automatically receives a lazily-baked high-contrast wing-band, dorsal spine & canopy trim.
+   * Never eagerly bakes all 8 liveries; textures are lazily CPU-baked on demand into the LRU-8 cache.
+   */
+  setLiveries(p1: LiveryId, p2: LiveryId): void {
+    const nextP1: LiveryId = isLiveryId(p1) ? p1 : 'livery_crimson';
+    const nextP2: LiveryId = isLiveryId(p2) ? p2 : 'livery_amber';
+    if (this.pilotLiveries[0] === nextP1 && this.pilotLiveries[1] === nextP2) return;
+    this.pilotLiveries[0] = nextP1;
+    this.pilotLiveries[1] = nextP2;
+    this.playerPool.clearTextures();
+  }
+
+  /** Current cosmetic `[p1LiveryId, p2LiveryId]` pair. */
+  getLiveries(): readonly [LiveryId, LiveryId] {
+    return [this.pilotLiveries[0], this.pilotLiveries[1]];
+  }
+
+  /** True when P2 auto-contrast trim is active for the currently selected `[p1, p2]` liveries. */
+  isP2ContrastTrimActive(): boolean {
+    return needsCoopLiveryContrastTrim(this.pilotLiveries[0], this.pilotLiveries[1]);
+  }
+
+  /**
+   * Resolve the live albedo `Texture` for a pilot's airframe & bank angle, using Core Atlas for
+   * default `(p1=crimson, p2=amber)` without contrast trim and lazily baking into `HybridSpriteAtlas`'s
+   * LRU-8 livery cache (`< 300 KB`) for all other combinations.
+   */
+  resolvePilotAirframeTexture(airframeId: AirframeId, pilot: 0 | 1, bankIdx: BankIdx): Texture | null {
+    const atlas = this.atlas;
+    if (!atlas) return null;
+    const liveryId = this.pilotLiveries[pilot];
+    const p2Contrast = pilot === 1 && needsCoopLiveryContrastTrim(this.pilotLiveries[0], this.pilotLiveries[1]);
+    const isDefaultCore =
+      !p2Contrast &&
+      ((pilot === 0 && liveryId === 'livery_crimson') || (pilot === 1 && liveryId === 'livery_amber'));
+    if (isDefaultCore || !this.hybridAtlas) {
+      return atlas.get(airframeSpriteId(airframeId, pilot, bankIdx));
+    }
+    const tex = this.hybridAtlas.getLiveryTexture(airframeId, liveryId, bankIdx, p2Contrast);
+    if (this.runtimeInitSourceHook) {
+      const src = tex.source as BufferImageSource;
+      if (!src.destroyed && !this.uploadedLiverySources.has(src)) {
+        this.uploadedLiverySources.add(src);
+        this.runtimeInitSourceHook(src);
+      }
+    }
+    return tex;
   }
 
   /**
@@ -1955,7 +2089,8 @@ export class PixiRenderer {
         ? computeSourcesVramBytes(this.atlas.pageSources)
         : 0;
     const sectorAtlasVramBytes = this.hybridAtlas ? this.hybridAtlas.sectorVramBytes : 0;
-    const atlasVramBytes = coreAtlasVramBytes + sectorAtlasVramBytes;
+    const liveryAtlasVramBytes = this.hybridAtlas ? this.hybridAtlas.liveryVramBytes : 0;
+    const atlasVramBytes = coreAtlasVramBytes + sectorAtlasVramBytes + liveryAtlasVramBytes;
     const terrainRibbonVramBytes = this.terrainRibbon ? this.terrainRibbon.getVramBytes() : 0;
     const renderTargetsVramBytes =
       (this.playerFireRT ? RENDER_W * RENDER_H * 4 : 0) +
@@ -1993,6 +2128,7 @@ export class PixiRenderer {
       atlasVramBytes,
       coreAtlasVramBytes,
       sectorAtlasVramBytes,
+      liveryAtlasVramBytes,
       terrainRibbonVramBytes,
       renderTargetsVramBytes,
       filterFboVramBytes,
@@ -2373,6 +2509,7 @@ export class PixiRenderer {
 
     const frameSeq = ++this.napalmFrameSeq;
     const scrollSpeedFx = world.timeline.scrollSpeedFx;
+    let placedNapalmCount = 0;
     for (const h of world.pools.hazards) {
       if (!h.active) continue;
       if (h.kind !== 'napalm' && h.kind !== 'bomb_blast') continue;
@@ -2397,12 +2534,29 @@ export class PixiRenderer {
       const surface = this.terrainField.sampleSurface(hx, hy, scrollPx);
       if (isNonSolidSurface(surface)) continue;
 
+      // Enforce non-overlapping spacing so combined scorch alpha stays strictly <= 40% (`NAPALM_MAX_ALPHA`).
+      const largeZone = fx(h.radiusFx) >= 20;
+      const visualRadius = largeZone ? 24 : 12;
+      if (!canPlaceNonOverlappingNapalmDecal(this.placedNapalmScratch, placedNapalmCount, hx, hy, visualRadius)) {
+        continue;
+      }
+      let slot = this.placedNapalmScratch[placedNapalmCount];
+      if (!slot) {
+        slot = { x: hx, y: hy, r: visualRadius };
+        this.placedNapalmScratch.push(slot);
+      } else {
+        slot.x = hx;
+        slot.y = hy;
+        slot.r = visualRadius;
+      }
+      placedNapalmCount++;
+
       const id: SpriteId = (h.uid & 1) === 0 ? 'napalm_scorch_0' : 'napalm_scorch_1';
       const s = this.place(pool, atlas, id, hx, hy);
       const life = h.maxTicks > 0 ? Math.min(1, (h.remainingTicks / h.maxTicks) * 1.5) : 1;
       // `napalm_scorch_{0,1}` are already baked at <= NAPALM_MAX_ALPHA (alpha <= 102); never double-alpha!
       s.alpha = life;
-      if (fx(h.radiusFx) >= 20) s.scale.set(s.scale.x * 2, s.scale.y * 2);
+      if (largeZone) s.scale.set(s.scale.x * 2, s.scale.y * 2);
     }
     // Prune expired napalm hazard records cleanly
     if (this.napalmHazardScroll.size > 0) {
@@ -3189,13 +3343,34 @@ export class PixiRenderer {
       const blink = p.iFrames > 0 && ((world.tick >> 2) & 1) === 1;
       const unitAlpha = blink ? 0.35 : 1;
 
-      // Wingman drone (orbiting on left flank)
-      if (p.loadout.wingman) {
-        const pod: SpriteId = p.loadout.wingman.moduleId.includes('point_defense') ? 'drone_point_defense' : 'drone_flank';
-        const bob = Math.round(Math.sin(((world.tick + p.pilot * 20) * 2 * Math.PI) / 60));
-        const d = this.place(pool, atlas, pod, x - 15, y + 8 + bob);
-        if (blink) d.alpha = 0.35;
-        this.placeShadow(this.airShadowPool, pod, d, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, unitAlpha);
+      // Wingman pods (`drone_flank` ±15,+8 / `drone_micro_missile` ±15,+8 / `drone_point_defense` -15,+8)
+      const wingmanLayout = resolvePilotWingmanPods(p.loadout);
+      if (wingmanLayout) {
+        const pod = wingmanLayout.spriteId;
+        const focusActive = p.droneFocusTicks > 0;
+        const focusPulse = focusActive ? 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 14) : 0;
+        for (let wIdx = 0; wIdx < wingmanLayout.offsets.length; wIdx++) {
+          const [ox, oy] = wingmanLayout.offsets[wIdx]!;
+          const bob = Math.round(Math.sin(((world.tick + p.pilot * 20 + wIdx * 15) * 2 * Math.PI) / 60));
+          const pxPod = x + ox;
+          const pyPod = y + oy + bob;
+          if (focusActive) {
+            const glowSil = this.flashTexture(pod);
+            if (glowSil) {
+              const gPod = pool.next(glowSil);
+              const podSc = (RENDER_SCALE / this.spritePixelScale(pod)) * 1.18;
+              gPod.anchor.set(0.5, 0.5);
+              gPod.scale.set(podSc, podSc);
+              gPod.position.set(Math.round(pxPod * RENDER_SCALE), Math.round(pyPod * RENDER_SCALE));
+              gPod.tint = RUNTIME_COLORS.droneFocusGlow.color;
+              gPod.blendMode = 'add';
+              gPod.alpha = (0.24 + 0.18 * focusPulse) * unitAlpha;
+            }
+          }
+          const d = this.place(pool, atlas, pod, pxPod, pyPod);
+          if (blink) d.alpha = 0.35;
+          this.placeShadow(this.airShadowPool, pod, d, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, unitAlpha);
+        }
       }
 
       // Jet afterburners render beneath the fuselage nozzle before the hull
@@ -3209,8 +3384,19 @@ export class PixiRenderer {
         }
       }
 
-      // 5-angle banked 2× Hangar airframe + matching air shadow on L2b_AirShadows
-      const s = this.place(pool, atlas, id, x, y);
+      // 5-angle banked 2× Hangar airframe (lazy LRU-8 Squadron Livery or Core default) + Core Silhouette air shadow
+      const liveryTex = this.resolvePilotAirframeTexture(airframeId, p.pilot, bank5);
+      const s = liveryTex
+        ? (() => {
+            const e = atlas.entry(id);
+            const sp = pool.next(liveryTex);
+            const sc = RENDER_SCALE / this.spritePixelScale(id);
+            sp.anchor.set(e.anchorX, e.anchorY);
+            sp.scale.set(sc, sc);
+            sp.position.set(Math.round(x * RENDER_SCALE), Math.round(y * RENDER_SCALE));
+            return sp;
+          })()
+        : this.place(pool, atlas, id, x, y);
       if (blink) s.alpha = 0.35;
       this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, unitAlpha);
 
@@ -3294,8 +3480,9 @@ export class PixiRenderer {
     // Hit-stop freezes the sim (no shot motion), so sample at alpha 1: frozen shots never wobble.
     const shotAlpha = world.hitStopTicks > 0 ? 1 : alpha;
     const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples);
-    // Muzzle flares share the same L4 RenderTexture (and coverage budget) as the shots.
+    // Muzzle flares & L4 `fx_arc_bolt` chains share the SAME L4 RenderTexture (and coverage budget) as the shots.
     appendMuzzleSamples(this.vfx, world, shotAlpha, samples);
+    appendArcBoltSamples(this.vfx, samples);
     this.coverageDirty = true;
     const pool = this.playerShotPool;
     pool.begin();
@@ -3311,6 +3498,27 @@ export class PixiRenderer {
       const logicalH = e.height / ps;
       const width = Math.max(1, Math.round(logicalW * sample.scaleX));
       let height = Math.max(1, Math.round(logicalH * sample.scaleY));
+      const rot = sample.rotation ?? 0;
+      if (rot !== 0) {
+        const cx = Math.round(sample.x * RENDER_SCALE);
+        const cy = Math.round(sample.y * RENDER_SCALE);
+        const rw = width * RENDER_SCALE;
+        const rh = height * RENDER_SCALE;
+        const cos = Math.abs(Math.cos(rot));
+        const sin = Math.abs(Math.sin(rot));
+        const halfW = Math.ceil((cos * rw + sin * rh) * 0.5);
+        const halfH = Math.ceil((sin * rw + cos * rh) * 0.5);
+        if (cx - halfW < minX) minX = cx - halfW;
+        if (cy - halfH < minY) minY = cy - halfH;
+        if (cx + halfW > maxX) maxX = cx + halfW;
+        if (cy + halfH > maxY) maxY = cy + halfH;
+        const s = pool.next(e.texture);
+        s.anchor.set(0.5, 0.5);
+        s.position.set(cx, cy);
+        s.rotation = rot;
+        s.scale.set(rw / e.width, rh / e.height);
+        continue;
+      }
       let top = Math.round(sample.y - e.anchorY * height);
       if (top < sample.minTop) {
         height = Math.max(1, top + height - sample.minTop);
@@ -3379,6 +3587,18 @@ export class PixiRenderer {
       if (!frame) continue;
       const s = this.place(pool, atlas, frame, e.x, VfxSystem.explosionScreenY(e, scrollPx));
       s.scale.set(s.scale.x * e.scale, s.scale.y * e.scale);
+    }
+    // Brief `<= 18t` Napalm Barrage / Napalm Carpet ignition flashes on L5
+    for (const np of this.vfx.napalmPlumes) {
+      if (!np.active) continue;
+      const ny = np.groundAnchored ? VfxSystem.groundAnchoredY(np.y, np.scrollAtSpawnPx, scrollPx) : np.y;
+      if (ny < -40 || ny > PLAYFIELD_H + 40) continue;
+      const t = np.ageTicks / Math.max(1, np.maxTicks);
+      const grow = 0.72 + 0.44 * Math.sin(Math.min(1, t * 1.35) * Math.PI * 0.5);
+      const fade = Math.max(0, 1 - t * t);
+      const s = this.place(pool, atlas, 'fx_napalm_barrage_plume', np.x, ny);
+      s.scale.set(s.scale.x * np.scale * grow, s.scale.y * np.scale * grow);
+      s.alpha = fade * 0.92;
     }
     for (const sp of this.vfx.sparks) {
       if (!sp.active) continue;
@@ -3459,7 +3679,23 @@ export class PixiRenderer {
 
     for (const r of this.vfx.rings) {
       if (!r.active) continue;
-      if (r.kind === 'bomb' || r.kind === 'boss_shockwave') {
+      if (r.kind === 'emp') {
+        if (r.delayTicks > 0) continue;
+        const { radius, alpha: ra } = VfxSystem.ringState(r);
+        if (atlas.has('fx_emp_ring')) {
+          const emp = this.place(pool, atlas, 'fx_emp_ring', r.x, r.y);
+          const sc = Math.max(0.15, radius / 28.5);
+          emp.scale.set(emp.scale.x * sc, emp.scale.y * sc);
+          emp.alpha = ra * 0.9;
+        }
+        const rx = Math.round(r.x * RENDER_SCALE);
+        const ry = Math.round(r.y * RENDER_SCALE);
+        g.circle(rx, ry, Math.max(2, radius - 3) * RENDER_SCALE).stroke({
+          width: RENDER_SCALE,
+          color: RUNTIME_COLORS.empRingCore.color,
+          alpha: ra * 0.85,
+        });
+      } else if (r.kind === 'bomb' || r.kind === 'boss_shockwave') {
         if (r.delayTicks > 0) continue;
         const { radius, alpha: ra } = VfxSystem.ringState(r);
         const rx = Math.round(r.x * RENDER_SCALE);

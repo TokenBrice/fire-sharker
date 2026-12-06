@@ -14,7 +14,7 @@
  *  - Spread chevrons carry 2 px dark teal contrast bevels (`WEAPON.spread.deep`) and pure-white
  *    leading arrowhead tips with strictly monotonic Lv 1 → 4 opaque pixel growth.
  */
-import { FX, WEAPON } from '../../palette';
+import { ENEMY, FX, POWER, WEAPON } from '../../palette';
 import { Px2x, bayer4, clamp, hash2d, type BakedSprite2x, type MaterialRamp } from './px2x';
 
 type Tier = 1 | 2 | 3 | 4;
@@ -967,6 +967,141 @@ function paintSpreadFlak2x(px: Px2x): void {
   px.setEmissive(5, 5, FX.flashWhite, 255);
 }
 
+/**
+ * Compact 2× Wingman dart (`8×12`, strictly `<= 10×12`) for Flank Turrets & Point-Defense.
+ * Crisp cyan/white needle chevron with dark teal contrast bevel so 2P Drone Focus stays low-coverage.
+ */
+function paintWingmanDart2x(px: Px2x): void {
+  const cx = 4;
+  px.fillPoly(
+    [
+      [cx, 0.4],
+      [7.4, 6.4],
+      [6.2, 11.2],
+      [cx, 8.8],
+      [1.8, 11.2],
+      [0.6, 6.4],
+    ],
+    SP.deep,
+  );
+  px.fillPoly(
+    [
+      [cx, 1.8],
+      [6.2, 6.5],
+      [cx, 7.6],
+      [1.8, 6.5],
+    ],
+    SP.bright,
+  );
+  px.rect(3, 2, 2, 3, FX.flashWhite);
+  px.rect(3, 5, 2, 2, SP.core);
+  px.setEmissive(3, 2, FX.flashWhite, 255);
+  px.setEmissive(4, 2, FX.flashWhite, 255);
+  px.setEmissive(3, 3, FX.flashWhite, 240);
+  px.setEmissive(4, 3, FX.flashWhite, 240);
+  px.setEmissive(3, 5, SP.core, 190);
+  px.setEmissive(4, 5, SP.core, 190);
+}
+
+/**
+ * Compact 2× Wingman homing micro-missile (`10×12`, strictly `<= 10×12`).
+ * Charcoal-steel fuselage, swept stub fins, bright gold/white nose cone, and amber thruster glint.
+ */
+function paintWingmanMissile2x(px: Px2x): void {
+  // Swept tail fins
+  px.fillPoly(
+    [
+      [1, 8.5],
+      [9, 8.5],
+      [9.4, 10.6],
+      [0.6, 10.6],
+    ],
+    ENEMY.steelDark,
+  );
+  // Armored missile body
+  px.rect(3, 3, 4, 7, ENEMY.steel, 255);
+  px.rect(3, 3, 2, 6, ENEMY.steelLight, 255);
+  px.rect(6, 4, 1, 5, ENEMY.steelDeep, 255);
+  // High-visibility gold/white seeker nose cone
+  px.fillPoly(
+    [
+      [5, 0.5],
+      [7.2, 3.4],
+      [2.8, 3.4],
+    ],
+    POWER.gold,
+  );
+  px.rect(4, 1, 2, 2, FX.flashWhite);
+  // Crisp dark contrast outline before tail thruster
+  px.outline(ENEMY.outline, 1, false);
+  // Tiny blazing thruster flame at tail
+  px.rect(4, 10, 2, 1, FL.core, 255);
+  px.rect(4, 11, 2, 1, FL.mid, 235);
+  px.setEmissive(4, 1, FX.flashWhite, 240);
+  px.setEmissive(5, 1, FX.flashWhite, 240);
+  px.setEmissive(4, 10, FL.core, 235);
+  px.setEmissive(5, 10, FL.core, 235);
+}
+
+/**
+ * Compact 2× L4 `fx_arc_bolt` jagged emerald-white electric chain (`10×32`).
+ * Drawn inside `L4_PlayerFire`'s `playerFireRT` connecting chained targets (`<= 6` active/pilot, `4t` TTL).
+ */
+function paintArcBolt2x(px: Px2x): void {
+  const spine: readonly (readonly [number, number])[] = [
+    [5, 0],
+    [2, 5],
+    [7, 11],
+    [2, 17],
+    [7, 23],
+    [4, 28],
+    [5, 31],
+  ];
+  const fork: readonly (readonly [number, number])[] = [
+    [7, 11],
+    [9, 14],
+    [8, 17],
+  ];
+  // Crisp dark emerald outer contrast halo
+  for (let i = 0; i < spine.length - 1; i++) {
+    const [x0, y0] = spine[i]!;
+    const [x1, y1] = spine[i + 1]!;
+    px.line(x0, y0, x1, y1, BM.dark, 255, 3);
+  }
+  for (let i = 0; i < fork.length - 1; i++) {
+    const [x0, y0] = fork[i]!;
+    const [x1, y1] = fork[i + 1]!;
+    px.line(x0, y0, x1, y1, BM.dark, 255, 2);
+  }
+  px.outline(BM.edge, 1, false);
+  // Vivid emerald arc body
+  for (let i = 0; i < spine.length - 1; i++) {
+    const [x0, y0] = spine[i]!;
+    const [x1, y1] = spine[i + 1]!;
+    px.line(x0, y0, x1, y1, BM.mid, 255, 2);
+  }
+  for (let i = 0; i < fork.length - 1; i++) {
+    const [x0, y0] = fork[i]!;
+    const [x1, y1] = fork[i + 1]!;
+    px.line(x0, y0, x1, y1, BM.core, 255, 1);
+  }
+  // Incandescent `#E8FFF0` core filament
+  for (let i = 0; i < spine.length - 1; i++) {
+    const [x0, y0] = spine[i]!;
+    const [x1, y1] = spine[i + 1]!;
+    px.line(x0, y0, x1, y1, BM.hot, 255, 1);
+  }
+  for (let y = 0; y < px.h; y++) {
+    for (let x = 0; x < px.w; x++) {
+      const o = (y * px.w + x) * 4;
+      if ((px.rgba[o + 3] ?? 0) === 0) continue;
+      const hex = (px.rgba[o]! << 16) | (px.rgba[o + 1]! << 8) | px.rgba[o + 2]!;
+      if (hex === BM.hot) px.setEmissive(x, y, BM.hot, 255);
+      else if (hex === BM.core) px.setEmissive(x, y, BM.core, 200);
+    }
+  }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // L4 Muzzle Flares (anchor [0.5, 1]) & L5 Beam Impact Splash (3 frames)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1232,6 +1367,11 @@ export function bakeWeaponSprites2x(): Map<string, BakedSprite2x> {
   bake(out, 'shot_spread_lv3_side', 12, 16, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 3, true));
   bake(out, 'shot_spread_lv4_side', 14, 18, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 4, true));
   bake(out, 'shot_spread_flak', 10, 10, 'L4_PlayerFire', paintSpreadFlak2x);
+
+  // Wingman compact shots (`<= 10×12` at 2×) & L4 Arc-Chain bolt (L4)
+  bake(out, 'shot_wingman_dart', 8, 12, 'L4_PlayerFire', paintWingmanDart2x);
+  bake(out, 'shot_wingman_missile', 10, 12, 'L4_PlayerFire', paintWingmanMissile2x);
+  bake(out, 'fx_arc_bolt', 10, 32, 'L4_PlayerFire', paintArcBolt2x);
 
   // Muzzles (L4, anchor [0.5, 1]) & Beam Impact Splash (L5)
   bake(out, 'fx_muzzle_spread', 18, 10, 'L4_PlayerFire', paintMuzzleSpread2x, 0.5, 1);
