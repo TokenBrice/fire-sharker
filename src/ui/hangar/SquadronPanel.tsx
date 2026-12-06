@@ -13,7 +13,7 @@ import {
 import { Badge, Icon, NavButton, cx } from '../kit';
 import { WEAPON_SHORT, formatCount } from '../format';
 import { CostTag } from '../viz/CostTag';
-import { salvageShort } from './hangarModel';
+import { salvageShort, type HangarSubject } from './hangarModel';
 import { StateRibbon, craftWithCue, createAllocator, useReportCount, type HangarPanelProps } from './panelNav';
 
 export type SquadronSubTab = 'rank' | 'presets' | 'liveries' | 'contracts';
@@ -59,7 +59,20 @@ function rampColors(ramp: LiveryRamp): readonly string[] {
   ];
 }
 
-export function SquadronPanel({ save, pilot, actions, nav }: HangarPanelProps) {
+function firstSubjectForSubTab(st: SquadronSubTab): HangarSubject {
+  switch (st) {
+    case 'rank':
+      return { kind: 'rank', rank: SQUADRON_RANK_LADDER[0]!.rank };
+    case 'presets':
+      return { kind: 'preset', slotIndex: 0 };
+    case 'liveries':
+      return { kind: 'livery', id: LIVERY_ORDER[0]! };
+    case 'contracts':
+      return { kind: 'contract', id: CONTRACT_ORDER[0]! };
+  }
+}
+
+export function SquadronPanel({ save, coop, pilot, actions, nav }: HangarPanelProps) {
   const [subTab, setSubTab] = useState<SquadronSubTab>('rank');
   const alloc = createAllocator(nav);
   const tag = pilot === 0 ? '1P' : '2P';
@@ -67,7 +80,18 @@ export function SquadronPanel({ save, pilot, actions, nav }: HangarPanelProps) {
   const maxPresets = presetSlotsForRank(save.squadronRank);
   const moduleCap = moduleSlotCapacityForRank(save.squadronRank);
   const rerolls = rerollsForRank(save.squadronRank);
-  const contrastTrimActive = needsCoopLiveryContrastTrim(save.equippedLiveries[0], save.equippedLiveries[1]);
+  const contrastTrimActive = coop && needsCoopLiveryContrastTrim(save.equippedLiveries[0], save.equippedLiveries[1]);
+  const armedContractId =
+    save.contracts.armedId !== null && save.contracts.armedId in CONTRACTS
+      ? (save.contracts.armedId as keyof typeof CONTRACTS)
+      : null;
+
+  const selectSubTab = (next: SquadronSubTab): void => {
+    actions.playUiCue('ui_nav');
+    setSubTab(next);
+    nav.resetArsenalZone();
+    nav.syncInspect(firstSubjectForSubTab(next));
+  };
 
   const view = (
     <div className="fs-hangar-pane fs-hangar-squadron" data-testid="panel-squadron" data-subtab={subTab}>
@@ -81,10 +105,7 @@ export function SquadronPanel({ save, pilot, actions, nav }: HangarPanelProps) {
             selected={subTab === st.id}
             className={cx('fs-squadron-subbtn', subTab === st.id && 'is-active')}
             testId={`squadron-subtab-${st.id}`}
-            onActivate={() => {
-              actions.playUiCue('ui_nav');
-              setSubTab(st.id);
-            }}
+            onActivate={() => selectSubTab(st.id)}
           >
             {st.label}
           </NavButton>
@@ -197,11 +218,15 @@ export function SquadronPanel({ save, pilot, actions, nav }: HangarPanelProps) {
         <section className="fs-hangar-block" data-testid="squadron-pane-liveries" aria-label="Squadron liveries">
           <header className="fs-hangar-blockhead">
             SQUADRON LIVERIES ({save.unlockedLiveries.length}/{LIVERY_ORDER.length} OWNED)
-            <span className="fs-hangar-blockhint">COSMETIC ONLY · 1P: {LIVERIES[save.equippedLiveries[0]].name} · 2P: {LIVERIES[save.equippedLiveries[1]].name}</span>
+            <span className="fs-hangar-blockhint">
+              {coop
+                ? `COSMETIC ONLY · 1P: ${LIVERIES[save.equippedLiveries[0]].name} · 2P: ${LIVERIES[save.equippedLiveries[1]].name}`
+                : `COSMETIC ONLY · 1P: ${LIVERIES[save.equippedLiveries[0]].name}`}
+            </span>
           </header>
           {contrastTrimActive && (
             <div className="fs-banner tone-amber fs-livery-contrast" data-testid="livery-contrast-notice">
-              <Icon name="warning" size={12} /> 2P AUTO-CONTRAST TRIM ACTIVE — P1 &amp; P2 SHARE THE{' '}
+              <Icon name="warning" size={12} /> 2P CO-OP: AUTO-CONTRAST TRIM ACTIVE — P1 &amp; P2 SHARE THE{' '}
               <strong>{LIVERIES[save.equippedLiveries[0]].colorGroup.toUpperCase()}</strong> COLOR GROUP (HIGH-VISIBILITY P2 WING BANDS APPLIED IN CO-OP).
             </div>
           )}
@@ -259,31 +284,26 @@ export function SquadronPanel({ save, pilot, actions, nav }: HangarPanelProps) {
                     </span>
                   )}
                   <footer className="fs-hangar-card-foot">
-                    {owned ? (
-                      <NavButton
-                        nav={alloc.next(subject)}
-                        pressed={equippedForPilot}
-                        disabled={equippedForPilot}
-                        className={cx('fs-hangar-btn', !equippedForPilot && 'is-go')}
-                        testId={`livery-equip-${id}`}
-                        onActivate={() => actions.equipLivery(pilot, id)}
-                      >
-                        {equippedForPilot ? `EQUIPPED ${tag}` : `EQUIP ${tag}`}
-                      </NavButton>
-                    ) : (
-                      <>
-                        <CostTag cost={def.salvageCost} currency="salvage" have={save.salvage} compact />
-                        <NavButton
-                          nav={alloc.next(subject)}
-                          disabled={!affordable}
-                          className={cx('fs-hangar-btn', affordable && 'is-craft')}
-                          testId={`livery-buy-${id}`}
-                          onActivate={() => craftWithCue(actions, () => actions.purchaseLivery(id))}
-                        >
+                    {!owned && <CostTag cost={def.salvageCost} currency="salvage" have={save.salvage} compact />}
+                    <NavButton
+                      nav={alloc.next(subject)}
+                      {...(owned ? { pressed: equippedForPilot } : {})}
+                      disabled={owned ? equippedForPilot : !affordable}
+                      className={cx('fs-hangar-btn', owned ? !equippedForPilot && 'is-go' : affordable && 'is-craft')}
+                      testId={owned ? `livery-equip-${id}` : `livery-buy-${id}`}
+                      onActivate={() => {
+                        if (owned) actions.equipLivery(pilot, id);
+                        else craftWithCue(actions, () => actions.purchaseLivery(id));
+                      }}
+                    >
+                      {owned ? (
+                        equippedForPilot ? `EQUIPPED ${tag}` : `EQUIP ${tag}`
+                      ) : (
+                        <>
                           <Icon name="craft" size={11} /> BUY
-                        </NavButton>
-                      </>
-                    )}
+                        </>
+                      )}
+                    </NavButton>
                   </footer>
                 </article>
               );
@@ -297,27 +317,12 @@ export function SquadronPanel({ save, pilot, actions, nav }: HangarPanelProps) {
         <section className="fs-hangar-block" data-testid="squadron-pane-contracts" aria-label="Challenge contracts">
           <header className="fs-hangar-blockhead">
             CHALLENGE CONTRACTS ({save.contracts.completedIds.length}/{CONTRACT_ORDER.length} COMPLETED)
-            <span className="fs-hangar-blockhint">
-              {save.contracts.armedId !== null && save.contracts.armedId in CONTRACTS
-                ? `ARMED: ${CONTRACTS[save.contracts.armedId as keyof typeof CONTRACTS].name.toUpperCase()}`
-                : 'NON-REFUNDABLE ENTRY FEE · COSMETIC REWARDS'}
+            <span className="fs-hangar-blockhint" data-testid="contracts-header-hint">
+              {armedContractId !== null
+                ? `ARMED: ${CONTRACTS[armedContractId].name.toUpperCase()} · ENTRY FEE IS NON-REFUNDABLE`
+                : 'ENTRY FEE IS NON-REFUNDABLE · COSMETIC REWARDS'}
             </span>
           </header>
-          {save.contracts.armedId !== null && (
-            <div className="fs-contract-armed-bar">
-              <Badge tone="amber" testId="contract-armed-badge">
-                ARMED · {CONTRACTS[save.contracts.armedId as keyof typeof CONTRACTS]?.name.toUpperCase() ?? save.contracts.armedId}
-              </Badge>
-              <NavButton
-                nav={alloc.next()}
-                className="fs-hangar-btn"
-                testId="contract-clear"
-                onActivate={() => craftWithCue(actions, () => actions.armContract(null))}
-              >
-                CLEAR ARMED CONTRACT
-              </NavButton>
-            </div>
-          )}
           <div className="fs-hangar-grid">
             {CONTRACT_ORDER.map((id) => {
               const def = CONTRACTS[id];
@@ -354,45 +359,51 @@ export function SquadronPanel({ save, pilot, actions, nav }: HangarPanelProps) {
                     <Badge tone="violet">REWARD LIVERY · {LIVERIES[def.rewardLiveryId].name}</Badge>
                   )}
                   <footer className="fs-hangar-card-foot">
-                    {completed ? (
-                      <NavButton
-                        nav={alloc.next(subject)}
-                        disabled
-                        className="fs-hangar-btn"
-                        testId={`contract-arm-${id}`}
-                        onActivate={() => undefined}
-                      >
-                        ✓ COMPLETED
-                      </NavButton>
-                    ) : armed ? (
-                      <NavButton
-                        nav={alloc.next(subject)}
-                        pressed
-                        className="fs-hangar-btn"
-                        testId={`contract-arm-${id}`}
-                        onActivate={() => craftWithCue(actions, () => actions.armContract(null))}
-                      >
-                        DISARM
-                      </NavButton>
-                    ) : (
-                      <>
-                        <CostTag cost={def.entryFeeSalvage} currency="salvage" have={save.salvage} compact />
-                        <NavButton
-                          nav={alloc.next(subject)}
-                          disabled={!affordable}
-                          className={cx('fs-hangar-btn', affordable && 'is-craft')}
-                          testId={`contract-arm-${id}`}
-                          onActivate={() => craftWithCue(actions, () => actions.armContract(id))}
-                        >
-                          <Icon name="target" size={11} /> ARM
-                        </NavButton>
-                      </>
+                    {!completed && !armed && (
+                      <CostTag cost={def.entryFeeSalvage} currency="salvage" have={save.salvage} compact />
                     )}
+                    <NavButton
+                      nav={alloc.next(subject)}
+                      {...(armed ? { pressed: true } : {})}
+                      disabled={completed || (!armed && !affordable)}
+                      className={cx('fs-hangar-btn', !completed && !armed && affordable && 'is-craft')}
+                      testId={`contract-arm-${id}`}
+                      onActivate={() => {
+                        if (completed) return;
+                        if (armed) craftWithCue(actions, () => actions.armContract(null));
+                        else craftWithCue(actions, () => actions.armContract(id));
+                      }}
+                    >
+                      {completed ? (
+                        '✓ COMPLETED'
+                      ) : armed ? (
+                        'DISARM'
+                      ) : (
+                        <>
+                          <Icon name="target" size={11} /> ARM
+                        </>
+                      )}
+                    </NavButton>
                   </footer>
                 </article>
               );
             })}
           </div>
+          {armedContractId !== null && (
+            <div className="fs-contract-armed-bar">
+              <Badge tone="amber" testId="contract-armed-badge">
+                ARMED · {CONTRACTS[armedContractId].name.toUpperCase()}
+              </Badge>
+              <NavButton
+                nav={alloc.next({ kind: 'contract', id: armedContractId })}
+                className="fs-hangar-btn"
+                testId="contract-clear"
+                onActivate={() => craftWithCue(actions, () => actions.armContract(null))}
+              >
+                CLEAR ARMED CONTRACT
+              </NavButton>
+            </div>
+          )}
         </section>
       )}
     </div>

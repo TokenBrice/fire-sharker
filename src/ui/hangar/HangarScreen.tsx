@@ -200,6 +200,7 @@ interface InspectorView {
 
 interface InspectorCtx {
   readonly save: SquadronSaveV2;
+  readonly coop: boolean;
   readonly loadout: PilotLoadout;
   readonly pilot: 0 | 1;
   readonly actions: GameActions;
@@ -526,13 +527,18 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const node = tree.nodes[subject.nodeIndex] ?? tree.nodes[0];
       const state = masteryNodeState(save, subject.weaponId, node.index);
       const short = salvageShort(save, node.salvageCost);
-      const xpMet = save.weaponMastery[subject.weaponId].xp >= node.xpRequired;
+      const xpHave = save.weaponMastery[subject.weaponId].xp;
+      const xpShort = Math.max(0, node.xpRequired - xpHave);
+      const xpMet = xpShort === 0;
       const chips: InspectorChip[] = [
         {
           text: node.kind === 'calibration' ? '+5% CALIBRATION' : 'DPS-NEUTRAL UTILITY',
           tone: node.kind === 'calibration' ? 'amber' : 'cyan',
         },
-        { text: `REQ ${formatCount(node.xpRequired)} XP`, tone: xpMet ? 'emerald' : 'off' },
+        {
+          text: xpMet ? `REQ ${formatCount(node.xpRequired)} XP` : `NEED ${formatCount(xpShort)} MORE XP`,
+          tone: xpMet ? 'emerald' : 'off',
+        },
       ];
       if (node.unlocksSecondEvolution) {
         chips.push({ text: 'UNLOCKS 2ND EVOLUTION BRANCH', tone: 'violet' });
@@ -552,7 +558,7 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
                 : state === 'insufficient_salvage'
                   ? `NEED ${formatCount(short)} MORE`
                   : state === 'insufficient_xp'
-                    ? `NEED ${formatCount(node.xpRequired)} XP`
+                    ? `NEED ${formatCount(xpShort)} MORE XP`
                     : 'UNLOCK PREVIOUS NODE',
             );
       return {
@@ -564,7 +570,11 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
             ? { label: 'UNLOCKED', tone: 'emerald' }
             : state === 'unlockable'
               ? { label: 'READY', tone: 'amber' }
-              : { label: 'LOCKED', tone: 'off' },
+              : state === 'insufficient_salvage'
+                ? { label: 'NEED SALVAGE', tone: 'crimson' }
+                : state === 'insufficient_xp'
+                  ? { label: 'NEED XP', tone: 'off' }
+                  : { label: 'LOCKED', tone: 'off' },
         chips,
         cost: state === 'unlocked' ? null : { cost: node.salvageCost, currency: 'salvage', have: save.salvage },
         cta,
@@ -634,14 +644,14 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const owned = save.unlockedLiveries.includes(subject.id);
       const equipped = save.equippedLiveries[pilot] === subject.id;
       const otherLivery = save.equippedLiveries[pilot === 0 ? 1 : 0];
-      const sharesGroup = needsCoopLiveryContrastTrim(subject.id, otherLivery);
+      const sharesGroup = c.coop && needsCoopLiveryContrastTrim(subject.id, otherLivery);
       const affordable = !owned && def.salvageCost > 0 && save.salvage >= def.salvageCost;
       const short = salvageShort(save, def.salvageCost);
       const chips: InspectorChip[] = [
         { text: `COLOR GROUP · ${def.colorGroup.toUpperCase()}`, tone: 'cyan' },
         { text: 'COSMETIC ONLY', tone: 'neutral' },
       ];
-      if (sharesGroup) chips.push({ text: '2P AUTO-CONTRAST TRIM ACTIVE', tone: 'amber' });
+      if (sharesGroup) chips.push({ text: '2P CO-OP: AUTO-CONTRAST TRIM ACTIVE', tone: 'amber' });
       const cta: InspectorCta = owned
         ? equipped
           ? NO_ACTION(`EQUIPPED ON ${tag}`)
@@ -676,10 +686,21 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const def = CONTRACTS[subject.id];
       const completed = save.contracts.completedIds.includes(subject.id);
       const armed = save.contracts.armedId === subject.id;
+      const otherArmed = save.contracts.armedId !== null && save.contracts.armedId !== subject.id;
       const affordable = !completed && !armed && save.salvage >= def.entryFeeSalvage;
       const short = salvageShort(save, def.entryFeeSalvage);
       const chips: InspectorChip[] = [{ text: `BADGE · ${def.rewardBadgeName}`, tone: 'cyan' }];
       if (def.rewardLiveryId !== null) chips.push({ text: `LIVERY · ${LIVERIES[def.rewardLiveryId].name}`, tone: 'violet' });
+      if (!completed) {
+        chips.push({
+          text: armed
+            ? 'ENTRY FEE IS NON-REFUNDABLE · NO REFUND ON DISARM'
+            : otherArmed
+              ? 'ENTRY FEE IS NON-REFUNDABLE · REPLACES ARMED CONTRACT'
+              : 'ENTRY FEE IS NON-REFUNDABLE',
+          tone: 'amber',
+        });
+      }
       const cta: InspectorCta = completed
         ? NO_ACTION('COMPLETED')
         : armed
@@ -778,6 +799,8 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     if (t !== tab) {
       actions.playUiCue('ui_nav');
       if (opts.keepInspect !== true) setInspect(null);
+      navRef.current?.resetZoneMemory('arsenal');
+      navRef.current?.resetZoneMemory('subtabs');
     }
     setTab(t);
     if (opts.focusTab !== false) navRef.current?.setFocusedIndex(tabBase + t);
@@ -830,7 +853,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     else goToTab('loadout', (x) => x.kind === 'slot' && x.slot === id);
   };
 
-  const ctx: InspectorCtx = { save, loadout, pilot, actions, tag, goToTab, browseSlot, unlockAirframe: (id) => unlockAirframe(id) };
+  const ctx: InspectorCtx = { save, coop, loadout, pilot, actions, tag, goToTab, browseSlot, unlockAirframe: (id) => unlockAirframe(id) };
   const view = inspectorView(subject, ctx);
 
   const focus = useFocusNav({
@@ -863,7 +886,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     },
   });
   navRef.current = focus;
-  const { getItemProps, setFocusedIndex } = focus;
+  const { getItemProps, setFocusedIndex, resetZoneMemory } = focus;
 
   const item = (index: number, zone: string, sub?: HangarSubject, disabled?: boolean): FocusNavItemProps => {
     subjects.current.set(index, sub ?? null);
@@ -883,8 +906,12 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
       inspect: (sub) => {
         if (getModality() === 'pointer') setInspect((cur) => (sameSubject(cur, sub) ? cur : sub));
       },
+      syncInspect: (sub) => {
+        setInspect((cur) => (cur === null && sub === null ? cur : cur !== null && sub !== null && sameSubject(cur, sub) ? cur : sub));
+      },
+      resetArsenalZone: () => resetZoneMemory('arsenal'),
     }),
-    [getItemProps, panelBase],
+    [getItemProps, panelBase, resetZoneMemory],
   );
 
   // Resolve a pending deep link / socket jump once the target panel has rendered and reported its stops.
@@ -917,6 +944,8 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     if (target.tab !== undefined) {
       setTab(tabIndexOf(target.tab));
       setInspect(null);
+      navRef.current?.resetZoneMemory('arsenal');
+      navRef.current?.resetZoneMemory('subtabs');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed structurally by targetKey
   }, [targetKey]);
@@ -927,6 +956,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
   const ready = readyCountByTab(save);
   const panelProps: HangarPanelProps = {
     save,
+    coop,
     pilot,
     loadout,
     actions,

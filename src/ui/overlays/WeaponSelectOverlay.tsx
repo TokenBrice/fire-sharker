@@ -8,7 +8,7 @@
 //
 // Zoned single-cursor nav (top ↕ mode ↕ submode ↕ deck ↕ checkpoint) — no global wrap teleports.
 // Every activation funnels through `onClick`, so mouse, keyboard and gamepad share one code path.
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { GameActions, HudSnapshot, SortieSelection } from '@app/hudStore';
 import type { BossId, SortieKind, WeaponId } from '@content/types';
 import { STRINGS_EN } from '@content/strings.en';
@@ -32,7 +32,7 @@ export interface WeaponSelectOverlayProps {
   readonly actions: GameActions;
 }
 
-const TITLE_ZONES: ZoneLinks = {
+export const TITLE_ZONES: ZoneLinks = {
   top: { down: 'mode' },
   mode: { up: 'top', down: 'submode' },
   submode: { up: 'mode', down: 'deck' },
@@ -61,16 +61,15 @@ const SORTIE_TYPES: readonly { readonly kind: SortieKind; readonly label: string
  */
 const WEAPON_SUBTITLE: Partial<Readonly<Record<WeaponId, string>>> = { wpn_flame: 'MULTI-PLUME TORRENT' };
 
-// Stable base index map: 0..2 weapons · 3 hangar · 4 mode · 5 options · 6 controls · [7 resume · 8 discard]
-// · 9..11 sortie type · 12+ conditional sub-picker pills.
+// Stable base index map: 0..2 weapons · 3 hangar · 4 mode · 5 options · 6 controls
+// · 7..9 sortie type · 10..10+subItemCount-1 conditional sub-picker pills
+// · [idxResume · idxDiscard] optional checkpoint controls (always trailing so discarding never leaves holes).
 const IDX_HANGAR = 3;
 const IDX_MODE = 4;
 const IDX_OPTIONS = 5;
 const IDX_CONTROLS = 6;
-const IDX_RESUME = 7;
-const IDX_DISCARD = 8;
-const IDX_SORTIE_BASE = 9;
-const IDX_SUB_BASE = 12;
+const IDX_SORTIE_BASE = 7;
+const IDX_SUB_BASE = 10;
 
 type Sheet = 'options' | 'controls' | null;
 
@@ -126,21 +125,47 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
         ? unlockedBosses.length + 3 + 2
         : 0;
 
+  const subEnd = IDX_SUB_BASE + subItemCount;
+  const idxResume = subEnd;
+  const idxDiscard = subEnd + 1;
+
   const lastWeapon = Math.max(0, WEAPON_ORDER.indexOf(save.p1Loadout.primaryWeaponId));
   const toggleMode = (): void => {
     actions.playUiCue('ui_confirm');
     actions.setCoopMode(!coop);
   };
   const nav = useFocusNav({
-    itemCount: IDX_SUB_BASE + subItemCount,
+    itemCount: subEnd + (hasCheckpoint ? 2 : 0),
     enabled: sheet === null,
-    initialIndex: hasCheckpoint ? IDX_RESUME : lastWeapon,
+    initialIndex: hasCheckpoint ? idxResume : lastWeapon,
     zoneLinks: TITLE_ZONES,
     onConfirm,
     onAlt2: toggleMode,
     onBlocked: () => actions.playUiCue('ui_error'),
     onFocusChange: () => actions.playUiCue('ui_nav'),
   });
+
+  const { focusedIndex, setFocusedIndex, resetZoneMemory } = nav;
+  const prevHasCheckpoint = useRef(hasCheckpoint);
+  useLayoutEffect(() => {
+    const wasCheckpoint = prevHasCheckpoint.current;
+    prevHasCheckpoint.current = hasCheckpoint;
+    if (wasCheckpoint && !hasCheckpoint) {
+      resetZoneMemory('checkpoint');
+      if (focusedIndex >= subEnd) {
+        setFocusedIndex(launchBlocked ? IDX_HANGAR : lastWeapon);
+      }
+    }
+  }, [hasCheckpoint, focusedIndex, subEnd, launchBlocked, lastWeapon, setFocusedIndex, resetZoneMemory]);
+
+  const prevSortieKind = useRef(sortieKind);
+  useLayoutEffect(() => {
+    if (prevSortieKind.current !== sortieKind) {
+      prevSortieKind.current = sortieKind;
+      resetZoneMemory('submode');
+      resetZoneMemory('checkpoint');
+    }
+  }, [sortieKind, resetZoneMemory]);
 
   const buildSortieSelection = (): SortieSelection => {
     if (sortieKind === 'drop_in') {
@@ -383,6 +408,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
                       className={cx('fs-sub-pill', selected && 'is-active', locked && 'is-locked')}
                       testId={`practice-phase-${ph}`}
                       ariaLabel={locked ? `Phase ${ph} (locked: requires Squadron Rank 2)` : `Phase ${ph}`}
+                      onDisabledActivate={() => actions.playUiCue('ui_error')}
                       onActivate={() => {
                         actions.playUiCue('ui_confirm');
                         setPracticePhase(ph);
@@ -410,6 +436,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
                       className={cx('fs-sub-pill', selected && 'is-active', locked && 'is-locked')}
                       testId={`practice-lv-${lv}`}
                       ariaLabel={locked ? 'Weapon Level 4 (locked: requires Squadron Rank 4)' : `Weapon Level ${lv}`}
+                      onDisabledActivate={() => actions.playUiCue('ui_error')}
                       onActivate={() => {
                         actions.playUiCue('ui_confirm');
                         setPracticeWeaponLv(lv);
@@ -450,11 +477,11 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
             <span className="fs-checkpoint-tag">
               <Icon name="star" size={12} /> CHECKPOINT BANKED
             </span>
-            <NavButton nav={nav.getItemProps(IDX_RESUME, { zone: 'checkpoint' })} onActivate={() => actions.resumeCheckpoint()} className="fs-btn-cta" testId="resume-checkpoint">
+            <NavButton nav={nav.getItemProps(idxResume, { zone: 'checkpoint' })} onActivate={() => actions.resumeCheckpoint()} className="fs-btn-cta" testId="resume-checkpoint">
               <Icon name="play" size={12} /> RESUME CHECKPOINT
               {s.checkpointSectorId !== null && <small> · {STRINGS_EN.sectors[s.checkpointSectorId].name.toUpperCase()}</small>}
             </NavButton>
-            <NavButton nav={nav.getItemProps(IDX_DISCARD, { zone: 'checkpoint' })} onActivate={() => actions.discardCheckpoint()} className="fs-btn-danger" testId="discard-checkpoint">
+            <NavButton nav={nav.getItemProps(idxDiscard, { zone: 'checkpoint' })} onActivate={() => actions.discardCheckpoint()} className="fs-btn-danger" testId="discard-checkpoint">
               <Icon name="close" size={12} /> DISCARD CHECKPOINT
             </NavButton>
           </section>

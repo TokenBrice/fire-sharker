@@ -349,8 +349,8 @@ const ACT_ROMAN = ['', 'I', 'II', 'III'] as const;
 function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all' | 'score' | 'sector' }) {
   const chainPct = ratioPercent(s.medalChainBps, MEDAL_CHAIN_MAX_BPS);
   const sectorDef = CONTENT_REGISTRY.sectors[s.sectorId];
-  const showActMult = sectorDef.actSalvageBps > 10_000;
   const sel = s.sortieSelection;
+  const showActMult = sectorDef.actSalvageBps > 10_000 && sel.kind !== 'boss_practice';
   const modeBadge: { readonly text: string; readonly tone: 'violet' | 'cyan' | 'crimson' } | null =
     sel.kind === 'boss_practice'
       ? { text: `PRACTICE · PH${sel.phase}`, tone: 'violet' }
@@ -472,7 +472,11 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
       )}
       {p.status === 'SittingOut' && (
         <div className="fs-sitout" data-testid={`hud-sitout-${slot}`}>
-          {s.sectorIndex >= 5 ? 'SITTING OUT · FINAL SECTOR' : 'SITTING OUT · REJOINS NEXT SECTOR'}
+          {s.sortieSelection.kind === 'boss_practice'
+            ? 'SITTING OUT · PRACTICE'
+            : s.sectorIndex >= 5
+              ? 'SITTING OUT · FINAL SECTOR'
+              : 'SITTING OUT · REJOINS NEXT SECTOR'}
         </div>
       )}
 
@@ -665,11 +669,12 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
             <Gauge
               key={core.id}
               percent={core.hpPct}
-              tone="crimson"
+              tone={core.armorActive ? 'amber' : 'crimson'}
               segments={15}
-              label={`Boss core ${idx + 1} HP`}
-              className="fs-boss-hp"
+              label={`Boss core ${idx + 1} HP (${core.armorActive ? 'armored' : 'exposed'})`}
+              className={cx('fs-boss-hp', core.armorActive ? 'is-armored' : 'is-exposed')}
               testId={idx === 0 ? 'boss-core-hp' : `boss-core-hp-${idx}`}
+              data-armor={core.armorActive ? 'active' : 'broken'}
             />
           ))
         ) : (

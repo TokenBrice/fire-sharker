@@ -273,6 +273,8 @@ export function useClickOnConfirm(): {
 export interface NavButtonProps {
   readonly nav: FocusNavItemProps;
   readonly onActivate: () => void;
+  /** Optional feedback handler fired when a disabled (`aria-disabled`) button is clicked or confirmed. */
+  readonly onDisabledActivate?: () => void;
   readonly disabled?: boolean;
   readonly className?: string;
   readonly testId?: string;
@@ -314,6 +316,7 @@ export function NavButton(p: NavButtonProps) {
       className={cx('fs-btn', p.className)}
       onClick={() => {
         if (p.disabled !== true) p.onActivate();
+        else p.onDisabledActivate?.();
       }}
     >
       {p.children}
@@ -341,6 +344,7 @@ export function Gauge(p: {
   readonly label?: string;
   readonly testId?: string;
   readonly className?: string;
+  readonly 'data-armor'?: 'active' | 'broken';
 }) {
   const pct = Math.max(0, Math.min(100, Math.round(p.percent)));
   return (
@@ -352,6 +356,7 @@ export function Gauge(p: {
       aria-valuenow={pct}
       aria-label={p.label}
       data-testid={p.testId}
+      data-armor={p['data-armor']}
       style={{ ['--fill' as string]: `${pct}%`, ['--segments' as string]: String(p.segments ?? 20) }}
     >
       <div className="fs-gauge-fill" />

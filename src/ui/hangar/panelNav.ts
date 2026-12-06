@@ -25,12 +25,17 @@ export interface PanelNav {
   readonly setCount: (count: number) => void;
   /** Pointer travel over a card (pointer modality only): preview it in the Inspector without moving the cursor. */
   readonly inspect: (subject: HangarSubject) => void;
+  /** Explicitly sync or clear the Inspector subject (e.g. when switching Squadron sub-pills). */
+  readonly syncInspect: (subject: HangarSubject | null) => void;
+  /** Clear remembered cursor memory for the `arsenal` zone (e.g. when switching sub-pills). */
+  readonly resetArsenalZone: () => void;
 }
 
 export type HangarTab = HangarTabId;
 
 export interface HangarPanelProps {
   readonly save: SquadronSaveV2;
+  readonly coop: boolean;
   readonly pilot: 0 | 1;
   readonly loadout: PilotLoadout;
   readonly actions: GameActions;

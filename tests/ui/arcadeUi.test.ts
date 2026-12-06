@@ -817,4 +817,105 @@ describe('viz + settings helpers', () => {
       expect(html).not.toContain('MK-I FIRE SHARK');
     }
   });
+
+  it('WT5-Rem-UI: S4 dual-core per-core data-armor cue, Boss Practice hides Act Salvage multiplier, and 2P Boss Practice sit-out banner', () => {
+    const noop = (): void => undefined;
+    const actions: GameActions = {
+      startSortie: noop,
+      resumeCheckpoint: noop,
+      discardCheckpoint: noop,
+      openHangar: noop,
+      openTitle: noop,
+      setPaused: noop,
+      restartSortie: noop,
+      abortToHangar: noop,
+      submitRetrofitAction: noop,
+      exportReplayJson: () => null,
+      downloadReplay: noop,
+      toggleFullscreen: noop,
+      unlockAudio: noop,
+      setCoopMode: noop,
+      swapCoopInputSources: noop,
+      updatePilotLoadout: noop,
+      equipModule: noop,
+      craftEvolution: () => false,
+      craftModuleTier: () => false,
+      unlockBlueprintWithFragments: () => false,
+      unlockAirframe: () => false,
+      selectAirframe: noop,
+      unlockMasteryNode: () => false,
+      savePreset: () => false,
+      applyPreset: () => false,
+      purchaseLivery: () => false,
+      equipLivery: noop,
+      armContract: () => false,
+      updateSettings: noop,
+      playUiCue: noop,
+    };
+
+    // 1. S4 Twin-Hull Leviathan dual cores: core 0 armored (amber, data-armor="active"), core 1 exposed (crimson, data-armor="broken").
+    const base = makeHudSnapshot({ screen: 'combat', sectorId: 'sec_4_scorched_dune', sectorIndex: 3 });
+    const s4Snap = makeHudSnapshot({
+      ...base,
+      boss: {
+        ...base.boss,
+        active: true,
+        bossId: 'boss_s4_twin_leviathan',
+        coreHpSub: 800,
+        coreMaxHpSub: 1000,
+        armorActive: true,
+        cores: [
+          { id: 'boss_s4_twin_leviathan_core_l', hpPct: 90, armorActive: true },
+          { id: 'boss_s4_twin_leviathan_core_r', hpPct: 55, armorActive: false },
+        ],
+      },
+    });
+    const s4Html = renderToStaticMarkup(createElement(CombatFrame, { snapshot: s4Snap, actions, canvasMountRef: { current: null } }));
+    expect(s4Html).toContain('data-testid="boss-core-hp"');
+    expect(s4Html).toContain('data-testid="boss-core-hp-1"');
+    expect(s4Html).toContain('aria-label="Boss core 1 HP (armored)"');
+    expect(s4Html).toContain('aria-label="Boss core 2 HP (exposed)"');
+    expect(s4Html).toContain('data-armor="active"');
+    expect(s4Html).toContain('data-armor="broken"');
+    expect(s4Html).toContain('tone-amber fs-boss-hp is-armored');
+    expect(s4Html).toContain('tone-crimson fs-boss-hp is-exposed');
+    expect(s4Html).toContain('data-testid="boss-armor"');
+
+    // 2. Act III Campaign shows Act Salvage multiplier; Boss Practice on Act III hides it; 2P sit-out text varies by mode/sector.
+    const act3Campaign = makeHudSnapshot({
+      screen: 'combat',
+      mode: 'coop',
+      sectorId: 'sec_6_sky_citadel',
+      sectorIndex: 5,
+      sortieSelection: { kind: 'campaign', threatRank: 0 },
+      pilots: [base.pilots[0], { ...base.pilots[1], status: 'SittingOut' }],
+    });
+    const act3CampaignHtml = renderToStaticMarkup(
+      createElement(CombatFrame, { snapshot: act3Campaign, actions, canvasMountRef: { current: null } }),
+    );
+    expect(act3CampaignHtml).toContain('data-testid="hud-act-mult"');
+    expect(act3CampaignHtml).toContain('ACT III · 1.60×');
+    expect(act3CampaignHtml).toContain('SITTING OUT · FINAL SECTOR');
+
+    const practiceAct3 = makeHudSnapshot({
+      ...act3Campaign,
+      sortieSelection: { kind: 'boss_practice', bossId: 'boss_s6_otakebi', phase: 2, weaponLevel: 4 },
+    });
+    const practiceHtml = renderToStaticMarkup(
+      createElement(CombatFrame, { snapshot: practiceAct3, actions, canvasMountRef: { current: null } }),
+    );
+    expect(practiceHtml).not.toContain('data-testid="hud-act-mult"');
+    expect(practiceHtml).not.toContain('ACT III · 1.60×');
+    expect(practiceHtml).toContain('SITTING OUT · PRACTICE');
+
+    const midSectorCampaign = makeHudSnapshot({
+      ...act3Campaign,
+      sectorId: 'sec_3_foundry_rail',
+      sectorIndex: 2,
+    });
+    const midSectorHtml = renderToStaticMarkup(
+      createElement(CombatFrame, { snapshot: midSectorCampaign, actions, canvasMountRef: { current: null } }),
+    );
+    expect(midSectorHtml).toContain('SITTING OUT · REJOINS NEXT SECTOR');
+  });
 });
