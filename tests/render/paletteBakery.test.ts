@@ -35,6 +35,9 @@ import {
   CORE_SPRITE_IDS,
   FALLBACK_TILE_SPRITE_IDS,
   SECTOR_1_SPRITE_IDS,
+  SECTOR_2_SPRITE_IDS,
+  SECTOR_3_SPRITE_IDS,
+  SECTOR_4_SPRITE_IDS,
   SPRITE_IDS,
   airframeSpriteId,
   bakeAirframeLivery2x,
@@ -85,27 +88,46 @@ const isMagenta = (r: number, g: number, b: number): boolean => {
 const isDark = (r: number, g: number, b: number): boolean => rgbToHsv(r, g, b).v <= 0.2;
 
 describe('procedural bakery', () => {
-  it('partitions Core, Sector 1, and Fallback Tile manifests cleanly and bakes every 2× sprite with visible pixels', () => {
+  it('partitions Core, Sectors 1–4, and Fallback Tile manifests cleanly and bakes every 2× sprite with visible pixels', () => {
     expect(baked.size).toBe(SPRITE_IDS.length);
     expect(SPRITE_IDS.length).toBe(
-      CORE_SPRITE_IDS.length + SECTOR_1_SPRITE_IDS.length + FALLBACK_TILE_SPRITE_IDS.length,
+      CORE_SPRITE_IDS.length +
+        SECTOR_1_SPRITE_IDS.length +
+        SECTOR_2_SPRITE_IDS.length +
+        SECTOR_3_SPRITE_IDS.length +
+        SECTOR_4_SPRITE_IDS.length +
+        FALLBACK_TILE_SPRITE_IDS.length,
     );
 
-    const s1Set = new Set<string>(SECTOR_1_SPRITE_IDS);
-    const tileSet = new Set<string>(FALLBACK_TILE_SPRITE_IDS);
-    for (const id of CORE_SPRITE_IDS) {
-      expect(s1Set.has(id), `${id} duplicated in Sector 1`).toBe(false);
-      expect(tileSet.has(id), `${id} duplicated in Fallback Tiles`).toBe(false);
-      expect(id.startsWith('tile_s1_'), `${id} tile leaked into Core`).toBe(false);
+    const partitions: readonly (readonly [string, readonly string[]])[] = [
+      ['core', CORE_SPRITE_IDS],
+      ['sec1', SECTOR_1_SPRITE_IDS],
+      ['sec2', SECTOR_2_SPRITE_IDS],
+      ['sec3', SECTOR_3_SPRITE_IDS],
+      ['sec4', SECTOR_4_SPRITE_IDS],
+      ['fallback', FALLBACK_TILE_SPRITE_IDS],
+    ];
+    const seen = new Map<string, string>();
+    for (const [label, ids] of partitions) {
+      for (const id of ids) {
+        expect(seen.has(id), `${id} duplicated between ${seen.get(id)} and ${label}`).toBe(false);
+        seen.set(id, label);
+      }
     }
-    for (const id of SECTOR_1_SPRITE_IDS) {
-      expect(tileSet.has(id), `${id} duplicated in Fallback Tiles`).toBe(false);
+    for (const id of CORE_SPRITE_IDS) {
+      expect(id.startsWith('tile_s1_'), `${id} tile leaked into Core`).toBe(false);
     }
 
     const coreBaked = bakeCoreSprites({ includeNormals: false });
     const s1Baked = bakeSectorPack('sec_1_emerald_foothills', { includeNormals: false });
+    const s2Baked = bakeSectorPack('sec_2_azure_armada', { includeNormals: false });
+    const s3Baked = bakeSectorPack('sec_3_foundry_rail', { includeNormals: false });
+    const s4Baked = bakeSectorPack('sec_4_scorched_dune', { includeNormals: false });
     expect([...coreBaked.keys()].sort()).toEqual([...CORE_SPRITE_IDS].sort());
     expect([...s1Baked.keys()].sort()).toEqual([...SECTOR_1_SPRITE_IDS].sort());
+    expect([...s2Baked.keys()].sort()).toEqual([...SECTOR_2_SPRITE_IDS].sort());
+    expect([...s3Baked.keys()].sort()).toEqual([...SECTOR_3_SPRITE_IDS].sort());
+    expect([...s4Baked.keys()].sort()).toEqual([...SECTOR_4_SPRITE_IDS].sort());
 
     for (const s of all) {
       expect(s.pixelScale, s.id).toBe(2);
@@ -183,6 +205,31 @@ describe('procedural bakery', () => {
       boss_s1_core_exposed: [64, 56],
       boss_s1_turret_fl: [36, 36],
       boss_s1_turret_rr: [40, 40],
+      // Sector 2–4 locked boss & key enemy dimensions
+      boss_s2_hull: [260, 160],
+      boss_s2_hulk_split: [260, 160],
+      boss_s2_wake_0: [36, 148],
+      boss_s2_core_exposed: [64, 56],
+      enemy_gunboat: [34, 52],
+      enemy_destroyer: [48, 84],
+      enemy_sea_convoy: [44, 76],
+      enemy_coastal_battery: [42, 42],
+      boss_s3_hull: [240, 170],
+      boss_s3_hulk_split: [240, 170],
+      boss_s3_bogie_0: [30, 156],
+      boss_s3_core_exposed: [64, 56],
+      enemy_rail_locomotive: [34, 64],
+      enemy_rail_flak_car: [32, 54],
+      enemy_rail_cannon_car: [32, 58],
+      enemy_heavy_crawler: [48, 54],
+      boss_s4_hull: [260, 150],
+      boss_s4_hulk_split: [260, 150],
+      boss_s4_treads_0: [36, 140],
+      boss_s4_core_exposed: [52, 48],
+      enemy_desert_bunker_closed: [44, 44],
+      enemy_desert_bunker_open: [44, 44],
+      enemy_desert_convoy: [42, 68],
+      enemy_rocket_battery: [42, 42],
       fx_explosion_sm_4: [32, 32],
       fx_explosion_lg_5: [64, 64],
       fx_bomb_ring: [128, 128],

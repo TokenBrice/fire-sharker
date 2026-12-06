@@ -532,6 +532,8 @@ export class TerrainRibbon {
   private readonly gorgeSpriteA: Sprite;
   private readonly gorgeSpriteB: Sprite;
   private activeCorridorX = 0;
+  private lastCorridorMinX = -1;
+  private lastCorridorMaxX = -1;
 
   // L0b_Water (`540×780`, waterParallaxRatio)
   private readonly waterRgba: Uint8ClampedArray;
@@ -825,9 +827,11 @@ export class TerrainRibbon {
     if (resetGen !== this.lastResetGeneration) {
       this.lastResetGeneration = resetGen;
       this.lastLedgerRevision = rev;
+      this.syncDynamicWaterCorridorBounds();
       this.invalidate();
     } else if (rev !== this.lastLedgerRevision) {
       this.lastLedgerRevision = rev;
+      this.syncDynamicWaterCorridorBounds();
       if (this.field.wasLastTransitionJump()) {
         this.invalidate();
       } else if (this.paintedMaxRow2x >= scroll2x + RENDER_H) {
@@ -982,6 +986,15 @@ export class TerrainRibbon {
     }
   }
 
+  private syncDynamicWaterCorridorBounds(): void {
+    const bounds = this.field.waterCorridorBounds2x();
+    const minX = bounds !== null ? Math.max(0, Math.min(RENDER_W - 1, Math.floor(bounds.minX2x))) : -1;
+    const maxX = bounds !== null ? Math.max(minX + 1, Math.min(RENDER_W, Math.ceil(bounds.maxX2x))) : -1;
+    if (minX !== this.lastCorridorMinX || maxX !== this.lastCorridorMaxX) {
+      this.applyWaterCorridorBounds(bounds);
+    }
+  }
+
   private applyWaterCorridorBounds(bounds: WaterCorridorBounds2x): void {
     // Detach sprites before destroying old corridor sub-textures (PixiJS v8 safe!)
     this.gorgeSpriteA.texture = Texture.EMPTY;
@@ -997,6 +1010,8 @@ export class TerrainRibbon {
     if (bounds !== null) {
       const minX = Math.max(0, Math.min(RENDER_W - 1, Math.floor(bounds.minX2x)));
       const maxX = Math.max(minX + 1, Math.min(RENDER_W, Math.ceil(bounds.maxX2x)));
+      this.lastCorridorMinX = minX;
+      this.lastCorridorMaxX = maxX;
       const w = maxX - minX;
       this.activeCorridorX = minX;
       this.gorgeCorridorTexture = new Texture({
@@ -1014,6 +1029,8 @@ export class TerrainRibbon {
       this.waterSpriteA.texture = this.waterCorridorTexture;
       this.waterSpriteB.texture = this.waterCorridorTexture;
     } else {
+      this.lastCorridorMinX = -1;
+      this.lastCorridorMaxX = -1;
       this.activeCorridorX = 0;
       this.gorgeSpriteA.texture = this.gorgeTexture;
       this.gorgeSpriteB.texture = this.gorgeTexture;

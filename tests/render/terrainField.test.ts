@@ -45,7 +45,37 @@ import {
   paintTerraceStripRgba,
   paintWaterRibbonRgba,
 } from '@render/terrain/terrainRibbon';
-import type { BridgeKind, SurfaceKind, TerrainBridgeAnchor, TerrainCanopyStamp } from '@render/terrain/types';
+import {
+  S2_ISLAND_OFFSET_END_Y,
+  S2_ISLAND_OFFSET_START_Y,
+  S2_ISLAND_SEGMENTS,
+  S2_LEFT_ISLAND_MAX_X,
+  S2_LEFT_ISLAND_MIN_X,
+  S2_RIGHT_ISLAND_MAX_X,
+  S2_RIGHT_ISLAND_MIN_X,
+  Sector2OceanField,
+} from '@render/terrain/sector2Ocean';
+import {
+  S3_RAIL_HALF_WIDTH,
+  S3_RAIL_TRACK_CENTERS,
+  S3_SLAG_LEFT_MAX_X,
+  S3_SLAG_RIGHT_MIN_X,
+  Sector3FoundryField,
+} from '@render/terrain/sector3Foundry';
+import {
+  S4_OASIS_MAX_X,
+  S4_OASIS_MIN_X,
+  S4_OASIS_TRANSITION_PX,
+  Sector4DuneField,
+  oasisCenterX,
+} from '@render/terrain/sector4Dune';
+import {
+  isNonSolidSurface,
+  type BridgeKind,
+  type SurfaceKind,
+  type TerrainBridgeAnchor,
+  type TerrainCanopyStamp,
+} from '@render/terrain/types';
 import {
   GOLDEN_REPLAY_SEED,
   SECTOR1_ONLY_STEP_OPTS,
@@ -734,5 +764,286 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
     } finally {
       unregisterTerrainFieldFactory(customSector);
     }
+  });
+});
+
+describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surface-Mismatch & Palette Law Audits', () => {
+  it('registers dedicated BiomeTerrainField factories for S1, S2, S3, and S4 in getTerrainFieldForSector()', () => {
+    const f1 = getTerrainFieldForSector('sec_1_emerald_foothills');
+    const f2 = getTerrainFieldForSector('sec_2_azure_armada');
+    const f3 = getTerrainFieldForSector('sec_3_foundry_rail');
+    const f4 = getTerrainFieldForSector('sec_4_scorched_dune');
+
+    expect(f1).toBeInstanceOf(Sector1TerrainField);
+    expect(f2).toBeInstanceOf(Sector2OceanField);
+    expect(f3).toBeInstanceOf(Sector3FoundryField);
+    expect(f4).toBeInstanceOf(Sector4DuneField);
+
+    expect(f1.hasDecorativeTrain).toBe(true);
+    expect(f2.hasDecorativeTrain).toBe(false);
+    expect(f3.hasDecorativeTrain).toBe(false);
+    expect(f4.hasDecorativeTrain).toBe(false);
+  });
+
+  it('S2 Azure Armada (ocean_fleet): transitionWorldY-anchored islands on segs 1,3,5, open sea [88..182] always water, sea_causeway P1-2, elastic continuity & Palette Law', () => {
+    const theme = BIOME_THEMES.ocean_fleet;
+    expect(theme.hasDestructibleBridges).toBe(true);
+    expect(theme.waterKillGeysers).toBe(true);
+
+    // Randomized elastic-transit scroll lengths across 3 distinct pacing profiles
+    const profiles = [
+      [0, 520, 1_180, 1_790, 2_510, 3_080, 3_760, 4_420],
+      [0, 845.5, 1_912.25, 2_605, 3_880.75, 4_620, 5_490.5, 6_210],
+      [0, 390, 910, 1_440, 2_120, 2_890, 3_600, 4_250],
+    ];
+
+    for (const scrolls of profiles) {
+      const field = new Sector2OceanField('sec_2_azure_armada');
+      expect(field.waterCorridorBounds2x()).toBeNull();
+      expect(field.supportedBridgeKinds).toEqual(['sea_causeway']);
+
+      field.observeTimeline('sec_2_azure_armada', 0, scrolls[0]!);
+
+      for (let seg = 1; seg <= 7; seg++) {
+        const scrollPx = scrolls[seg]!;
+        // Capture full visible grid BEFORE segment advance to prove zero elastic-seam popping
+        const before: SurfaceKind[] = [];
+        for (let sy = 0; sy <= PLAYFIELD_H; sy += 12) {
+          for (let sx = 0; sx < PLAYFIELD_W; sx += 15) {
+            before.push(field.sampleSurface(sx, sy, scrollPx));
+          }
+        }
+        field.observeTimeline('sec_2_azure_armada', seg, scrollPx);
+        let idx = 0;
+        for (let sy = 0; sy <= PLAYFIELD_H; sy += 12) {
+          for (let sx = 0; sx < PLAYFIELD_W; sx += 15) {
+            expect(field.sampleSurface(sx, sy, scrollPx), `S2 elastic seam seg=${seg} (${sx},${sy})`).toBe(before[idx]);
+            idx++;
+          }
+        }
+
+        const transitionWorldY = scrollPx + PLAYFIELD_H;
+
+        // Open sea shipping lane [88..182] is ALWAYS 'water' across all worldY
+        for (let wyOff = 0; wyOff <= 320; wyOff += 16) {
+          const wy = transitionWorldY + wyOff;
+          for (let sx = 88; sx <= 182; sx += 6) {
+            expect(field.sampleSurfaceAtWorld(sx, wy), `S2 sea lane seg=${seg} x=${sx} wy=${wy}`).toBe('water');
+          }
+        }
+
+        // Island segments 1, 3, 5 anchor coastal land strictly at [18..72] & [198..252], +30..+240 past transitionWorldY
+        if (S2_ISLAND_SEGMENTS.has(seg)) {
+          for (let wyOff = S2_ISLAND_OFFSET_START_Y; wyOff <= S2_ISLAND_OFFSET_END_Y; wyOff += 15) {
+            const wy = transitionWorldY + wyOff;
+            for (const sx of [S2_LEFT_ISLAND_MIN_X, 30, 44, 58, S2_LEFT_ISLAND_MAX_X, S2_RIGHT_ISLAND_MIN_X, 212, 226, 240, S2_RIGHT_ISLAND_MAX_X]) {
+              const surf = field.sampleSurfaceAtWorld(sx, wy);
+              expect(isNonSolidSurface(surf), `S2 island solid seg=${seg} x=${sx} off=${wyOff} got=${surf}`).toBe(false);
+            }
+          }
+        }
+      }
+
+      // Wave 1 Seat 3 P1-2: sea_causeway bridges intact -> 'bridge', destroyed center -> 'water'
+      const bridges: TerrainBridgeAnchor[] = [];
+      field.queryBridgesInWorldYRange(0, 2_000, bridges);
+      expect(bridges.length).toBeGreaterThan(0);
+      const b = bridges[0]!;
+      expect(b.kind).toBe('sea_causeway');
+      expect(b.centerX + b.spanW * 0.5 < 88 || b.centerX - b.spanW * 0.5 > 182).toBe(true);
+      expect(field.sampleSurfaceAtWorld(b.centerX, b.worldY)).toBe('bridge');
+      field.setDestroyedBridges(new Set([b.id]));
+      expect(field.sampleSurfaceAtWorld(b.centerX, b.worldY)).toBe('water');
+      expect(field.sampleSurfaceAtWorld(b.centerX - b.spanW * 0.42, b.worldY)).toBe('bridge');
+    }
+
+    // Palette Law audit on S2 L0a / L0b / L0c (covering both open ocean & coastal islands)
+    const field = new Sector2OceanField('sec_2_azure_armada');
+    field.observeTimeline('sec_2_azure_armada', 1, 0);
+    const deep = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+    const water = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+    const terrace = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
+    field.paintDeepBackdrop(deep, theme, false);
+    field.paintWaterBackdrop(water, theme, false);
+    paintTerraceStripRgba({
+      out: terrace,
+      width: RENDER_W,
+      bufferHeight: RENDER_H,
+      minWorldRow2x: 0,
+      maxWorldRow2x: RENDER_H - 1,
+      field,
+      theme,
+      premultiply: false,
+    });
+    expect(auditTerrainRgbaBuffer(deep, 'S2_L0a').violations).toEqual([]);
+    expect(auditTerrainRgbaBuffer(water, 'S2_L0b').violations).toEqual([]);
+    const tAudit = auditTerrainRgbaBuffer(terrace, 'S2_L0c');
+    expect(tAudit.checkedPixels).toBeGreaterThan(20_000);
+    expect(tAudit.violations).toEqual([]);
+  });
+
+  it('S3 Foundry Rail (iron_rail): 3 rail tracks {68,135,202}, dual slag troughs [0..34]/[236..270], land [44..226], slag_gantry P1-2 & slag S<=0.44', () => {
+    const theme = BIOME_THEMES.iron_rail;
+    const field = new Sector3FoundryField('sec_3_foundry_rail');
+    expect(field.supportedBridgeKinds).toEqual(['slag_gantry']);
+    const bounds = field.waterCorridorBounds2x();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.minX2x).toBe(0);
+    expect(bounds!.maxX2x).toBe(RENDER_W);
+
+    field.observeTimeline('sec_3_foundry_rail', 0, 0);
+    for (let seg = 1; seg <= 7; seg++) {
+      field.observeTimeline('sec_3_foundry_rail', seg, seg * 537.5);
+    }
+
+    // 1. All 3 rail tracks {68, 135, 202} (±8 px) ALWAYS return 'rail' across all worldY
+    for (let wy = 0; wy <= 5_000; wy += 23) {
+      for (const cx of S3_RAIL_TRACK_CENTERS) {
+        for (const dx of [-S3_RAIL_HALF_WIDTH, -4, 0, 4, S3_RAIL_HALF_WIDTH]) {
+          expect(field.sampleSurfaceAtWorld(cx + dx, wy), `S3 rail x=${cx + dx} wy=${wy}`).toBe('rail');
+        }
+      }
+      // 2. Non-rail land corridor [44..226] NEVER returns 'slag' or 'water'
+      for (let sx = 44; sx <= 226; sx += 7) {
+        const surf = field.sampleSurfaceAtWorld(sx, wy);
+        expect(surf, `S3 land x=${sx} wy=${wy}`).not.toBe('slag');
+        expect(surf, `S3 land x=${sx} wy=${wy}`).not.toBe('water');
+      }
+      // 3. Dual side slag troughs [0..34] & [236..270] return 'slag' (or 'bridge' on an intact slag_gantry)
+      for (const sx of [2, 16, S3_SLAG_LEFT_MAX_X, S3_SLAG_RIGHT_MIN_X, 254, 268]) {
+        const surf = field.sampleSurfaceAtWorld(sx, wy);
+        const onBridge = field.findBridgeNear(sx, worldYToScreenY(wy, 0), 0, 0) !== null;
+        expect(surf, `S3 slag x=${sx} wy=${wy}`).toBe(onBridge ? 'bridge' : 'slag');
+      }
+    }
+
+    // 4. Wave 1 Seat 3 P1-2: slag_gantry intact -> 'bridge', destroyed center -> 'slag'
+    const gantries: TerrainBridgeAnchor[] = [];
+    field.queryBridgesInWorldYRange(0, 2_000, gantries);
+    expect(gantries.length).toBeGreaterThanOrEqual(2);
+    const g0 = gantries[0]!;
+    expect(g0.kind).toBe('slag_gantry');
+    expect(field.sampleSurfaceAtWorld(g0.centerX, g0.worldY)).toBe('bridge');
+    field.setDestroyedBridges(new Set([g0.id]));
+    expect(field.sampleSurfaceAtWorld(g0.centerX, g0.worldY)).toBe('slag');
+    expect(field.sampleSurfaceAtWorld(g0.centerX - g0.spanW * 0.42, g0.worldY)).toBe('bridge');
+
+    // 5. Palette Law audit on S3 L0a / L0b / L0c + strict slag S <= 0.44
+    const deep = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+    const water = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+    const terrace = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
+    field.paintDeepBackdrop(deep, theme, false);
+    field.paintWaterBackdrop(water, theme, false);
+    paintTerraceStripRgba({
+      out: terrace,
+      width: RENDER_W,
+      bufferHeight: RENDER_H,
+      minWorldRow2x: 0,
+      maxWorldRow2x: RENDER_H - 1,
+      field,
+      theme,
+      premultiply: false,
+    });
+    expect(auditTerrainRgbaBuffer(deep, 'S3_L0a').violations).toEqual([]);
+    expect(auditTerrainRgbaBuffer(water, 'S3_L0b').violations).toEqual([]);
+    expect(auditTerrainRgbaBuffer(terrace, 'S3_L0c').violations).toEqual([]);
+    for (let i = 0; i < water.length; i += 4) {
+      if (water[i + 3]! === 0) continue;
+      expect(rgbToHsv(water[i]!, water[i + 1]!, water[i + 2]!).s).toBeLessThanOrEqual(0.44 + 1e-6);
+    }
+  });
+
+  it('S4 Scorched Dune (sun_canyon): oasis corridor [114..156] on segs 1..4, null on dry 0,5,6,7, flanks [28..98]/[172..242] never water, elastic continuity & Palette Law', () => {
+    const theme = BIOME_THEMES.sun_canyon;
+    const profiles = [
+      [0, 480, 1_040, 1_610, 2_240, 2_890, 3_520, 4_180],
+      [0, 725.5, 1_510.25, 2_390, 3_115.75, 4_020, 4_810.5, 5_640],
+    ];
+
+    for (const scrolls of profiles) {
+      const field = new Sector4DuneField('sec_4_scorched_dune');
+      field.observeTimeline('sec_4_scorched_dune', 0, scrolls[0]!);
+      expect(field.waterCorridorBounds2x()).toBeNull();
+      // Dry segment 0 has zero water anywhere
+      for (let sx = 0; sx < PLAYFIELD_W; sx += 9) {
+        expect(field.sampleSurface(sx, 180, scrolls[0]!)).not.toBe('water');
+      }
+
+      for (let seg = 1; seg <= 7; seg++) {
+        const scrollPx = scrolls[seg]!;
+        const before: SurfaceKind[] = [];
+        for (let sy = 0; sy <= PLAYFIELD_H; sy += 12) {
+          for (let sx = 0; sx < PLAYFIELD_W; sx += 15) {
+            before.push(field.sampleSurface(sx, sy, scrollPx));
+          }
+        }
+        field.observeTimeline('sec_4_scorched_dune', seg, scrollPx);
+        let idx = 0;
+        for (let sy = 0; sy <= PLAYFIELD_H; sy += 12) {
+          for (let sx = 0; sx < PLAYFIELD_W; sx += 15) {
+            expect(field.sampleSurface(sx, sy, scrollPx), `S4 elastic seam seg=${seg} (${sx},${sy})`).toBe(before[idx]);
+            idx++;
+          }
+        }
+
+        if (seg >= 1 && seg <= 4) {
+          expect(field.waterCorridorBounds2x()).toEqual({
+            minX2x: S4_OASIS_MIN_X * RENDER_SCALE,
+            maxX2x: S4_OASIS_MAX_X * RENDER_SCALE,
+          });
+          // Well past oasis transition, central oasis centerline is 'water' (or 'bridge' on a crossing)
+          const wy = scrollPx + PLAYFIELD_H + S4_OASIS_TRANSITION_PX + 80;
+          const cx = oasisCenterX(wy);
+          expect(cx).toBeGreaterThanOrEqual(S4_OASIS_MIN_X);
+          expect(cx).toBeLessThanOrEqual(S4_OASIS_MAX_X);
+          const midSurf = field.sampleSurfaceAtWorld(cx, wy);
+          expect(midSurf === 'water' || midSurf === 'bridge').toBe(true);
+        } else {
+          // Dry bastion segments 5, 6, 7 return null corridor bounds & zero water once past transition
+          expect(field.waterCorridorBounds2x()).toBeNull();
+          const dryWy = scrollPx + PLAYFIELD_H + S4_OASIS_TRANSITION_PX + 80;
+          for (let sx = 0; sx < PLAYFIELD_W; sx += 9) {
+            expect(field.sampleSurfaceAtWorld(sx, dryWy), `S4 dry bastion seg=${seg} x=${sx}`).not.toBe('water');
+          }
+        }
+
+        // Land flanks [28..98] & [172..242] NEVER return 'water' on ANY segment
+        for (let wyOff = 0; wyOff <= 280; wyOff += 20) {
+          const wy = scrollPx + PLAYFIELD_H + wyOff;
+          for (let sx = 28; sx <= 98; sx += 7) {
+            expect(field.sampleSurfaceAtWorld(sx, wy), `S4 west flank seg=${seg} x=${sx}`).not.toBe('water');
+          }
+          for (let sx = 172; sx <= 242; sx += 7) {
+            expect(field.sampleSurfaceAtWorld(sx, wy), `S4 east flank seg=${seg} x=${sx}`).not.toBe('water');
+          }
+        }
+      }
+    }
+
+    // Palette Law audit on S4 L0a / L0b (full width covering central oasis!) / L0c across oasis + bastion
+    const field = new Sector4DuneField('sec_4_scorched_dune');
+    field.observeTimeline('sec_4_scorched_dune', 1, 0);
+    const deep = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+    const water = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+    const terrace = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
+    field.paintDeepBackdrop(deep, theme, false);
+    field.paintWaterBackdrop(water, theme, false);
+    // Confirm central oasis column (x2x = 270) is actually painted in L0b!
+    const centerAlpha = water[(100 * RENDER_W + 270) * 4 + 3]!;
+    expect(centerAlpha).toBeGreaterThan(200);
+
+    paintTerraceStripRgba({
+      out: terrace,
+      width: RENDER_W,
+      bufferHeight: RENDER_H,
+      minWorldRow2x: 0,
+      maxWorldRow2x: RENDER_H - 1,
+      field,
+      theme,
+      premultiply: false,
+    });
+    expect(auditTerrainRgbaBuffer(deep, 'S4_L0a').violations).toEqual([]);
+    expect(auditTerrainRgbaBuffer(water, 'S4_L0b').violations).toEqual([]);
+    expect(auditTerrainRgbaBuffer(terrace, 'S4_L0c').violations).toEqual([]);
   });
 });

@@ -206,6 +206,8 @@ export function needsSilhouetteSprite(raw: AtlasBakedInput): boolean {
     id.startsWith('husk_') ||
     id.includes('_hull_scar_') ||
     id.includes('_treads_') ||
+    id.includes('_wake_') ||
+    id.includes('_bogie_') ||
     id.includes('_turret_wreck')
   ) {
     return false;

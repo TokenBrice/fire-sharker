@@ -22,7 +22,12 @@ import {
   rgbToHsv,
   type ColorMatrix,
 } from '@render/palette';
-import { BOSS_S1_VISUAL_SPEC } from '@render/bossVisuals';
+import {
+  BOSS_S1_VISUAL_SPEC,
+  BOSS_S2_VISUAL_SPEC,
+  BOSS_S3_VISUAL_SPEC,
+  BOSS_S4_VISUAL_SPEC,
+} from '@render/bossVisuals';
 import {
   ATLAS_GUTTER_PX,
   ATLAS_PAGE_H,
@@ -79,7 +84,7 @@ const AUDIT_MATRICES: readonly (readonly [string, ColorMatrix | null])[] = [
   ['high_contrast', HIGH_CONTRAST_MATRIX],
 ];
 
-function* opaquePixels(s: BakedSprite2x): Generator<readonly [number, number, number, number, number]> {
+function* opaquePixels(s: { readonly rgba: Uint8ClampedArray }): Generator<readonly [number, number, number, number, number]> {
   for (let i = 0; i < s.rgba.length; i += 4) {
     const a = s.rgba[i + 3]!;
     if (a > 0) yield [s.rgba[i]!, s.rgba[i + 1]!, s.rgba[i + 2]!, a, i >> 2];
@@ -960,6 +965,105 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     hybrid.destroy();
     for (const src of remainingLiverySources) {
       expect(src.destroyed, src.label).toBe(true);
+    }
+  });
+
+  it('WT3B S2–S4 Sector Packs each fit inside 1024×512 Albedo, 512×512 Silhouette, 256×256 Emissive (<= 10 MB Atlas VRAM) & match locked boss specs', () => {
+    const coreBaked = bakeCoreSprites({ includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+    try {
+      const sectors = [
+        {
+          sectorId: 'sec_2_azure_armada' as const,
+          spec: BOSS_S2_VISUAL_SPEC,
+          expectedBossDims: [260, 160] as const,
+          expectedCoreIds: ['boss_s2_dreadnought_core'],
+          expectedParts: [
+            ['boss_s2_dreadnought_turret_fl', -36, 18, 0],
+            ['boss_s2_dreadnought_turret_fr', 36, 18, 0],
+            ['boss_s2_dreadnought_turret_rl', -38, -16, 0],
+            ['boss_s2_dreadnought_turret_rr', 38, -16, 0],
+            ['boss_s2_dreadnought_aa_l', -18, -22, 0],
+            ['boss_s2_dreadnought_aa_r', 18, -22, 0],
+          ] as const,
+        },
+        {
+          sectorId: 'sec_3_foundry_rail' as const,
+          spec: BOSS_S3_VISUAL_SPEC,
+          expectedBossDims: [240, 170] as const,
+          expectedCoreIds: ['boss_s3_rail_fortress_core'],
+          expectedParts: [
+            ['boss_s3_rail_fortress_turret_fl', -28, 20, 0],
+            ['boss_s3_rail_fortress_turret_fr', 28, 20, 0],
+            ['boss_s3_rail_fortress_turret_rl', -28, -20, 0],
+            ['boss_s3_rail_fortress_turret_rr', 28, -20, 0],
+          ] as const,
+        },
+        {
+          sectorId: 'sec_4_scorched_dune' as const,
+          spec: BOSS_S4_VISUAL_SPEC,
+          expectedBossDims: [260, 150] as const,
+          expectedCoreIds: ['boss_s4_twin_leviathan_core_l', 'boss_s4_twin_leviathan_core_r'],
+          expectedParts: [
+            ['boss_s4_twin_leviathan_turret_fl', -46, 18, 0],
+            ['boss_s4_twin_leviathan_turret_rl', -46, -18, 0],
+            ['boss_s4_twin_leviathan_turret_fr', 46, 18, 1],
+            ['boss_s4_twin_leviathan_turret_rr', 46, -18, 1],
+          ] as const,
+        },
+      ];
+
+      for (const { sectorId, spec, expectedBossDims, expectedCoreIds, expectedParts } of sectors) {
+        const pack = bakeSectorPack(sectorId, { includeNormals: false });
+        // 1. Audit every sprite in pack for 0 forbidden-band hits across raw + 4 CVD/HC matrices
+        for (const sprite of pack.values()) {
+          expect(sprite.pixelScale, sprite.id).toBe(2);
+          for (const [label, mat] of AUDIT_MATRICES) {
+            for (const [r0, g0, b0, a0] of opaquePixels(sprite)) {
+              const [r, g, b] = mat ? applyColorMatrix(mat, r0, g0, b0, a0) : [r0, g0, b0];
+              expect(isInForbiddenBulletBand(r, g, b), `${sprite.id} (${label})`).toBe(false);
+            }
+          }
+        }
+
+        // 2. Mount pack into HybridSpriteAtlas and verify exact page sizes & <= 10 MB Atlas VRAM
+        hybrid.mountSectorPack(sectorId, pack);
+        const sources = hybrid.getSectorGpuSources();
+        const albedoPages = sources.filter((s) => s.label.includes('albedo'));
+        const silPages = sources.filter((s) => s.label.includes('silhouette'));
+        const emPages = sources.filter((s) => s.label.includes('emissive'));
+
+        expect(albedoPages, `${sectorId} albedo page count`).toHaveLength(1);
+        expect([albedoPages[0]!.width, albedoPages[0]!.height], `${sectorId} albedo dims`).toEqual([
+          SECTOR_ATLAS_PAGE_W,
+          SECTOR_ATLAS_PAGE_H,
+        ]);
+        expect(silPages, `${sectorId} silhouette page count`).toHaveLength(1);
+        expect([silPages[0]!.width, silPages[0]!.height], `${sectorId} silhouette dims`).toEqual([
+          SILHOUETTE_PAGE_W,
+          SILHOUETTE_PAGE_H,
+        ]);
+        expect(emPages, `${sectorId} emissive page count`).toHaveLength(1);
+        expect([emPages[0]!.width, emPages[0]!.height], `${sectorId} emissive dims`).toEqual([
+          EMISSIVE_PAGE_W,
+          EMISSIVE_PAGE_H,
+        ]);
+
+        expect(hybrid.sectorVramBytes, `${sectorId} sector VRAM`).toBe(3_407_872); // 2.0 + 1.0 + 0.25 MB
+        expect(hybrid.atlasVramBytes, `${sectorId} active atlas VRAM`).toBeLessThanOrEqual(10 * 1024 * 1024);
+
+        // 3. Verify locked boss dimensions, runtime emissives & exact BossPartId offsets
+        const hull = hybrid.entry(spec.hullSpriteId);
+        expect([hull.width, hull.height], spec.bossId).toEqual(expectedBossDims);
+        expect(spec.cores.map((c) => c.corePartId)).toEqual(expectedCoreIds);
+        for (const core of spec.cores) {
+          expect(hybrid.entry(core.baySpriteId).emissiveTexture, `${spec.bossId} bay emissive`).not.toBeNull();
+          expect(hybrid.entry(core.exposedSpriteId).emissiveTexture, `${spec.bossId} exposed emissive`).not.toBeNull();
+        }
+        expect(spec.parts.map((p) => [p.partId, p.offsetX, p.offsetY, p.armorGroup])).toEqual(expectedParts);
+      }
+    } finally {
+      hybrid.destroy();
     }
   });
 });

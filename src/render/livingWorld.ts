@@ -39,7 +39,12 @@ export type HuskKind =
   | 'husk_tank_heavy'
   | 'husk_bunker'
   | 'husk_depot'
-  | 'husk_convoy';
+  | 'husk_convoy'
+  | 'husk_coastal_battery'
+  | 'husk_rail_car'
+  | 'husk_heavy_crawler'
+  | 'husk_desert_bunker'
+  | 'husk_desert_convoy';
 
 export type ActiveHuskKind = Exclude<HuskKind, 'none'>;
 
@@ -410,10 +415,13 @@ export const DEFAULT_TERRAIN_SAMPLER: TerrainSurfaceSampler = {
   },
 };
 
-/** Map a ground `EnemyId` to its semantic charred husk kind. */
-export function huskKindForEnemyId(enemyId: EnemyId | null): HuskKind {
+/** Map a ground `EnemyId` (S1–S4+) to its semantic charred husk kind. */
+export function huskKindForEnemyId(enemyId: EnemyId | (string & {}) | null): HuskKind {
   switch (enemyId) {
     case 'enemy_infantry_squad':
+    case 'enemy_gunboat':
+    case 'enemy_destroyer':
+    case 'enemy_sea_convoy':
       return 'none';
     case 'enemy_light_tank':
       return 'husk_tank_light';
@@ -427,6 +435,24 @@ export function huskKindForEnemyId(enemyId: EnemyId | null): HuskKind {
       return 'husk_depot';
     case 'enemy_supply_convoy_truck':
       return 'husk_convoy';
+    // Sector 2 land battery
+    case 'enemy_coastal_battery':
+      return 'husk_coastal_battery';
+    // Sector 3 rail cars & foundry ground armor
+    case 'enemy_rail_locomotive':
+    case 'enemy_rail_flak_car':
+    case 'enemy_rail_cannon_car':
+      return 'husk_rail_car';
+    case 'enemy_heavy_crawler':
+    case 'enemy_slag_minelayer':
+      return 'husk_heavy_crawler';
+    // Sector 4 desert ground fortifications & convoys
+    case 'enemy_desert_shutter_bunker':
+    case 'enemy_rocket_battery':
+      return 'husk_desert_bunker';
+    case 'enemy_desert_convoy':
+    case 'enemy_dune_skimmer':
+      return 'husk_desert_convoy';
     default:
       return 'none';
   }

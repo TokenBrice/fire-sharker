@@ -39,6 +39,9 @@ import type {
   TerrainTransitionRecord,
   WaterCorridorBounds2x,
 } from './types';
+import { Sector2OceanField } from './sector2Ocean';
+import { Sector3FoundryField } from './sector3Foundry';
+import { Sector4DuneField } from './sector4Dune';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Layout constants (logical 270×360 playfield pixels)
@@ -1213,7 +1216,14 @@ export class Sector1TerrainField implements BiomeTerrainField {
 
 export type TerrainFieldFactory = (sectorId: BiomeSectorId | (string & {})) => BiomeTerrainField;
 
-const TERRAIN_FIELD_FACTORIES = new Map<string, TerrainFieldFactory>();
+const BUILTIN_TERRAIN_FIELD_FACTORIES: ReadonlyMap<string, TerrainFieldFactory> = new Map<string, TerrainFieldFactory>([
+  ['sec_1_emerald_foothills', (sectorId) => new Sector1TerrainField(sectorId)],
+  ['sec_2_azure_armada', (sectorId) => new Sector2OceanField(sectorId)],
+  ['sec_3_foundry_rail', (sectorId) => new Sector3FoundryField(sectorId)],
+  ['sec_4_scorched_dune', (sectorId) => new Sector4DuneField(sectorId)],
+]);
+
+const TERRAIN_FIELD_FACTORIES = new Map<string, TerrainFieldFactory>(BUILTIN_TERRAIN_FIELD_FACTORIES);
 
 /** Register a dedicated `BiomeTerrainField` implementation for a campaign sector (S2–S6 in W3B/W4B). */
 export function registerTerrainFieldFactory(
@@ -1223,9 +1233,14 @@ export function registerTerrainFieldFactory(
   TERRAIN_FIELD_FACTORIES.set(sectorId, factory);
 }
 
-/** Remove a registered terrain field factory (primarily for unit-test cleanup). */
+/** Remove a custom terrain field factory override (restoring built-in S1–S4 factories if registered). */
 export function unregisterTerrainFieldFactory(sectorId: BiomeSectorId | (string & {})): void {
-  TERRAIN_FIELD_FACTORIES.delete(sectorId);
+  const builtin = BUILTIN_TERRAIN_FIELD_FACTORIES.get(sectorId);
+  if (builtin) {
+    TERRAIN_FIELD_FACTORIES.set(sectorId, builtin);
+  } else {
+    TERRAIN_FIELD_FACTORIES.delete(sectorId);
+  }
 }
 
 /** Instantiate the active `BiomeTerrainField` for any campaign sector (defaults to `Sector1TerrainField`). */
