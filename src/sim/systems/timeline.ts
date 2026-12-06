@@ -217,16 +217,19 @@ export function spawnEnemyFromEvent(
   initPathVelocity(e, def, ev.path);
 }
 
-function eventActiveInMode(ev: SpawnEventDef, coop: boolean): boolean {
-  return coop || ev.coopOnly !== true;
+function eventActiveInWorld(ev: SpawnEventDef, coop: boolean, threatRank: number): boolean {
+  if (!coop && ev.coopOnly === true) return false;
+  if (ev.minThreatRank !== undefined && threatRank < ev.minThreatRank) return false;
+  return true;
 }
 
 /** Dispatches every spawn of `events` whose expanded tick equals the current segment tick. */
 function dispatchSpawnEvents(world: WorldState, events: readonly SpawnEventDef[], registry: ContentRegistry): void {
   const tick = world.timeline.segmentTick;
   const coop = world.mode === 'coop';
+  const threatRank = world.rules.threatRank;
   for (const ev of events) {
-    if (!eventActiveInMode(ev, coop)) continue;
+    if (!eventActiveInWorld(ev, coop, threatRank)) continue;
     for (let i = 0; i < ev.count; i++) {
       if (tick === ev.atTick + i * ev.spacingTicks) spawnEnemyFromEvent(world, ev, i, registry);
     }
@@ -234,10 +237,10 @@ function dispatchSpawnEvents(world: WorldState, events: readonly SpawnEventDef[]
 }
 
 /** Last tick on which `events` spawns anything in the current mode; -1 when nothing spawns. */
-function lastSpawnTick(events: readonly SpawnEventDef[], coop: boolean): number {
+function lastSpawnTick(events: readonly SpawnEventDef[], coop: boolean, threatRank: number): number {
   let last = -1;
   for (const ev of events) {
-    if (!eventActiveInMode(ev, coop)) continue;
+    if (!eventActiveInWorld(ev, coop, threatRank)) continue;
     const end = ev.atTick + (ev.count - 1) * ev.spacingTicks;
     if (end > last) last = end;
   }
@@ -284,7 +287,7 @@ function stepElasticTransit(
   const subWave = subWaveAt(seg, t.elasticSubWaveIndex);
   const variant = subWave.variants[t.elasticVariantIndex] as ElasticVariantDef;
   dispatchSpawnEvents(world, variant.events, registry);
-  const lastTick = lastSpawnTick(variant.events, world.mode === 'coop');
+  const lastTick = lastSpawnTick(variant.events, world.mode === 'coop', world.rules.threatRank);
   const timeout = isFinal ? ELASTIC_FINAL_TIMEOUT_TICKS : ELASTIC_FILLER_TIMEOUT_TICKS;
   const cleared = t.segmentTick > lastTick && (countAirEnemies(world) === 0 || t.segmentTick >= lastTick + timeout);
   if (!cleared) {

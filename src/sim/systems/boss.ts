@@ -645,6 +645,7 @@ function spawnPhaseAdds(
   spawnIndex: number,
 ): void {
   if (event.coopOnly === true && world.mode !== 'coop') return;
+  if (event.minThreatRank !== undefined && world.rules.threatRank < event.minThreatRank) return;
   const def = registry.enemies[event.enemyId];
   const baseX = scaleBps(PLAYFIELD_W_FX, event.xFracBps);
   const stepX = scaleBps(PLAYFIELD_W_FX, event.xStepBps);
@@ -1041,9 +1042,19 @@ export function settleBossOutcome(
         // and always pays duplicateBlueprintSalvage (scaled 50% at banking via rewardRateBps).
         addSalvage(world, bossDef.duplicateBlueprintSalvage);
       } else if (world.rules.kind === 'campaign') {
-        const firstClear = bossDef.firstClearBlueprintId;
-        if (!alreadyUnlockedBlueprints.includes(firstClear) && !world.economy.bankedRewards.newBlueprints.includes(firstClear)) {
-          world.economy.bankedRewards.newBlueprints.push(firstClear);
+        const pool = bossDef.firstClearBlueprintPool ?? [bossDef.firstClearBlueprintId];
+        let awardedBlueprint: BlueprintId | null = null;
+        for (const bpId of pool) {
+          if (
+            !alreadyUnlockedBlueprints.includes(bpId) &&
+            !world.economy.bankedRewards.newBlueprints.includes(bpId)
+          ) {
+            awardedBlueprint = bpId;
+            break;
+          }
+        }
+        if (awardedBlueprint !== null) {
+          world.economy.bankedRewards.newBlueprints.push(awardedBlueprint);
         } else {
           addSalvage(world, bossDef.duplicateBlueprintSalvage);
         }

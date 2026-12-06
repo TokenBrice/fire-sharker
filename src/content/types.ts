@@ -80,16 +80,58 @@ export type EnemyId =
   | 'enemy_heavy_gunship'
   | 'enemy_red_blimp'
   | 'enemy_retrofit_zeppelin'
-  | 'enemy_boss_drone';
+  | 'enemy_boss_drone'
+  // Sector 2 — Azure Armada
+  | 'enemy_gunboat'
+  | 'enemy_destroyer'
+  | 'enemy_sea_convoy'
+  | 'enemy_torpedo_bomber'
+  | 'enemy_coastal_battery'
+  | 'enemy_carrier_ace'
+  // Sector 3 — Foundry Rail Corridor
+  | 'enemy_rail_locomotive'
+  | 'enemy_rail_flak_car'
+  | 'enemy_rail_cannon_car'
+  | 'enemy_heavy_crawler'
+  | 'enemy_slag_minelayer'
+  | 'enemy_foundry_interceptor'
+  // Sector 4 — Scorched Dune Bastion
+  | 'enemy_desert_shutter_bunker'
+  | 'enemy_desert_convoy'
+  | 'enemy_dune_skimmer'
+  | 'enemy_mirage_ace'
+  | 'enemy_rocket_battery';
 
-export type BossId = 'boss_s1_colossus';
+export type BossId =
+  | 'boss_s1_colossus'
+  | 'boss_s2_dreadnought'
+  | 'boss_s3_rail_fortress'
+  | 'boss_s4_twin_leviathan';
 
 export type BossPartId =
   | 'boss_s1_colossus_core'
   | 'boss_s1_colossus_turret_fl'
   | 'boss_s1_colossus_turret_fr'
   | 'boss_s1_colossus_turret_rl'
-  | 'boss_s1_colossus_turret_rr';
+  | 'boss_s1_colossus_turret_rr'
+  | 'boss_s2_dreadnought_core'
+  | 'boss_s2_dreadnought_turret_fl'
+  | 'boss_s2_dreadnought_turret_fr'
+  | 'boss_s2_dreadnought_turret_rl'
+  | 'boss_s2_dreadnought_turret_rr'
+  | 'boss_s2_dreadnought_aa_l'
+  | 'boss_s2_dreadnought_aa_r'
+  | 'boss_s3_rail_fortress_core'
+  | 'boss_s3_rail_fortress_turret_fl'
+  | 'boss_s3_rail_fortress_turret_fr'
+  | 'boss_s3_rail_fortress_turret_rl'
+  | 'boss_s3_rail_fortress_turret_rr'
+  | 'boss_s4_twin_leviathan_core_l'
+  | 'boss_s4_twin_leviathan_core_r'
+  | 'boss_s4_twin_leviathan_turret_fl'
+  | 'boss_s4_twin_leviathan_turret_rl'
+  | 'boss_s4_twin_leviathan_turret_fr'
+  | 'boss_s4_twin_leviathan_turret_rr';
 
 export type BlueprintId =
   | 'bp_mod_shield_graze_siphon'
@@ -111,7 +153,11 @@ export type BlueprintId =
   | 'bp_chassis_gunship'
   | 'bp_chassis_phantom';
 
-export type SectorId = 'sec_1_emerald_foothills';
+export type SectorId =
+  | 'sec_1_emerald_foothills'
+  | 'sec_2_azure_armada'
+  | 'sec_3_foundry_rail'
+  | 'sec_4_scorched_dune';
 
 /** Canonical 13-track OST catalog (re-exported by `src/audio/types.ts`). */
 export type TrackId =
@@ -540,7 +586,14 @@ export interface RetrofitDef {
 
 export type EnemyTag = 'infantry' | 'armor' | 'structure' | 'supply' | 'aerial' | 'boss_drone';
 
-export type EnemyAttackPattern = 'aimed' | 'radial' | 'curtain' | 'spiral';
+export type EnemySurfaceKind = 'land' | 'sea';
+
+export interface EnemyShutterDef {
+  readonly openTicks: number;
+  readonly closedTicks: number;
+}
+
+export type EnemyAttackPattern = 'aimed' | 'radial' | 'curtain' | 'spiral' | 'beam' | 'rail_line';
 
 export type GuaranteedDropKind = 'power' | 'bomb' | 'retrofit_crate' | 'blueprint_fragment' | 'medal_cache';
 
@@ -558,11 +611,16 @@ export interface EnemyAttackDef {
   readonly grazeEligible: boolean;
   readonly ordnanceKind?: Exclude<OrdnanceKind, 'none'>;
   readonly isBeam?: boolean;
+  readonly beamLengthFx?: number;
+  readonly telegraphTicks?: number;
+  readonly durationTicks?: number;
 }
 
 export interface EnemyDef {
   readonly id: EnemyId;
   readonly layer: AltitudeLayer;
+  /** Render/terrain placement hint for ground-layer units (`'land'` default when omitted). */
+  readonly surface?: EnemySurfaceKind;
   readonly maxHpSub: number;
   readonly armorBps: number;
   readonly hitboxRadiusFx: number;
@@ -574,6 +632,7 @@ export interface EnemyDef {
   readonly explosionSize: 'small' | 'medium' | 'large';
   readonly guaranteedDrop?: GuaranteedDropKind;
   readonly medalCount?: number;
+  readonly shutter?: EnemyShutterDef;
   readonly tags: readonly EnemyTag[];
   readonly attacks: readonly EnemyAttackDef[];
 }
@@ -593,7 +652,18 @@ export interface DestructibleOrdnanceDef {
 /* Waves, segments & sectors                                           */
 /* ------------------------------------------------------------------ */
 
-export type EnemyPathKind = 'scroll_ground' | 'straight' | 'sine' | 'dive' | 'hover_then_leave' | 'fly_through';
+export type EnemyPathKind =
+  | 'scroll_ground'
+  | 'straight'
+  | 'sine'
+  | 'dive'
+  | 'hover_then_leave'
+  | 'fly_through'
+  | 'rail'
+  | 'strafe_h'
+  | 'ace_loop'
+  | 'ace_ambush'
+  | 'sea_drift';
 
 export interface SpawnEventDef {
   readonly atTick: number;
@@ -606,6 +676,7 @@ export interface SpawnEventDef {
   readonly hpScaleBps: number;
   readonly path: EnemyPathKind;
   readonly coopOnly?: boolean;
+  readonly minThreatRank?: number;
   readonly guaranteedDrop?: GuaranteedDropKind;
 }
 
@@ -757,6 +828,8 @@ export interface BossDef {
   readonly salvageReward: number;
   readonly timeoutSalvageReward: number;
   readonly firstClearBlueprintId: BlueprintId;
+  /** Optional ordered pool for dynamic first-unowned Campaign blueprint drops (e.g. S3 T2 Evolutions). */
+  readonly firstClearBlueprintPool?: readonly BlueprintId[];
   readonly duplicateBlueprintSalvage: number;
   readonly fullDismantleBonusSalvage: number;
   readonly fullDismantleFragmentProgress: number;

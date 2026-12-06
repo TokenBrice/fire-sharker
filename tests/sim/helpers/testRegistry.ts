@@ -17,7 +17,7 @@ const TEST_BASE: Omit<ContentRegistry, 'contentHash'> = {
     ...prodBase.sectors,
     [SEC_2_TEST_FIXTURE_ID]: SECTOR_2_FIXTURE as unknown as SectorDef,
   },
-  sectorOrder: [...prodBase.sectorOrder, SEC_2_TEST_FIXTURE_ID],
+  sectorOrder: ['sec_1_emerald_foothills', SEC_2_TEST_FIXTURE_ID],
 };
 
 export const TEST_CONTENT_HASH: number = computeContentHash(TEST_BASE);

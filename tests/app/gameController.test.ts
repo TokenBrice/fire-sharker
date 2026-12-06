@@ -549,11 +549,11 @@ describe('GameController Phase 1 committee regression suite', () => {
     const dropInWorld = dbg.getWorldState()!;
     expect(dropInWorld.rules.kind).toBe('drop_in');
     expect(dropInWorld.players[0].weaponLevel).toBe(3); // clamped to drop_in maxWeaponLevel = 3
-    initSectorTimeline(dropInWorld, 'sec_1_emerald_foothills', 0, CONTENT_REGISTRY, 7);
+    initSectorTimeline(dropInWorld, dropInWorld.timeline.sectorId, dropInWorld.timeline.sectorIndex, CONTENT_REGISTRY, 7);
     internal.stepWorldOnce(dropInWorld, 0, 0);
     await internal.storageQueue;
-    expect(dbg.getSnapshot().save.reachedBossIds).toContain('boss_s1_colossus');
-    expect(dbg.getSnapshot().save.unlockedBossPractice).toContain('boss_s1_colossus');
+    expect(dbg.getSnapshot().save.reachedBossIds).toContain('boss_s3_rail_fortress');
+    expect(dbg.getSnapshot().save.unlockedBossPractice).toContain('boss_s3_rail_fortress');
     expect(dbg.getSnapshot().save.squadronXp).toBe(0); // Reach-on-Abort safety net pays 0 XP
 
     // 3. Campaign on a fresh save also calls recordBossReached on boss_spawned.
@@ -672,7 +672,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(resumed.retrofitOffer.sharedRerollsRemaining).toBe(0);
     expect(internal.activeLaunchSpec?.initialRerolls).toBe(0);
     expect(internal.activeLaunchSpec?.ownedBlueprints).toEqual([]);
-    expect(internal.activeLaunchSpec?.sectorStart).toBe('sec_1_emerald_foothills');
+    expect(internal.activeLaunchSpec?.sectorStart).toBe('sec_3_foundry_rail');
   });
 
   it('WT0-Rem (d): D6 rerollsForRank gives 0 shared rerolls at R1-3 and 1 shared token at R4+', async () => {

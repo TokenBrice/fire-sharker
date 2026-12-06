@@ -182,13 +182,28 @@ export const STRINGS_EN = {
   } satisfies Record<RetrofitId, Entry>,
 
   sectors: {
-    sec_1_emerald_foothills: { name: 'Emerald Foothills', desc: 'Sector 1. Tech level 1. Boss: S-1 Colossus.' },
+    sec_1_emerald_foothills: { name: 'Emerald Foothills', desc: 'Sector 1. Act I (1.0x Salvage). Boss: S-1 Colossus.' },
+    sec_2_azure_armada: { name: 'Azure Armada', desc: 'Sector 2. Act I (1.0x Salvage). Boss: S-2 Dreadnought Battleship.' },
+    sec_3_foundry_rail: { name: 'Foundry Rail Corridor', desc: 'Sector 3. Act II (1.3x Salvage). Boss: S-3 Armored Rail-Fortress.' },
+    sec_4_scorched_dune: { name: 'Scorched Dune Bastion', desc: 'Sector 4. Act II (1.3x Salvage). Boss: S-4 Twin-Hull Leviathan.' },
   } satisfies Record<SectorId, Entry>,
 
   bosses: {
     boss_s1_colossus: {
       name: 'S-1 Colossus',
       desc: 'Four-turret land dreadnought. Strip the turrets, then the exposed core. 90 s timeout.',
+    },
+    boss_s2_dreadnought: {
+      name: 'S-2 Dreadnought',
+      desc: 'Six-hardpoint ocean battleship. Clear deck turrets and AA batteries to crack the citadel. 90 s timeout.',
+    },
+    boss_s3_rail_fortress: {
+      name: 'S-3 Rail-Fortress',
+      desc: 'Three-track armored juggernaut with longitudinal railgun beams. Dismantle all 4 rail turrets. 85 s timeout.',
+    },
+    boss_s4_twin_leviathan: {
+      name: 'S-4 Twin-Hull Leviathan',
+      desc: 'Dual-core desert dreadnought with independent hull armor groups and crossfire beams. 90 s timeout.',
     },
   } satisfies Record<BossId, Entry>,
 

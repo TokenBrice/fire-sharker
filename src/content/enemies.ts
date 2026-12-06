@@ -176,6 +176,203 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
         bulletCount: 1, spreadAng: 0, bulletRadiusFx: 384, grazeEligible: true },
     ],
   },
+
+  /* ------------------- Sector 2: Azure Armada ------------------- */
+
+  enemy_gunboat: {
+    id: 'enemy_gunboat', layer: 'ground', surface: 'sea', maxHpSub: 9_000, armorBps: 500,
+    hitboxRadiusFx: 3_072, moveSpeedFx: 48, contactDamageSub: 100, salvageValue: 9,
+    capacitorValue: 6_500, score: 300, explosionSize: 'medium', tags: ['armor'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 115, firstShotDelayTicks: 55, rangeFx: 74_240,
+        bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+        bulletCount: 1, spreadAng: 0, bulletRadiusFx: 448, grazeEligible: true },
+    ],
+  },
+
+  enemy_destroyer: {
+    id: 'enemy_destroyer', layer: 'ground', surface: 'sea', maxHpSub: 26_000, armorBps: 2_000,
+    hitboxRadiusFx: 4_608, moveSpeedFx: 32, contactDamageSub: 200, salvageValue: 22,
+    capacitorValue: 20_000, score: 950, explosionSize: 'large', tags: ['armor'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 145, firstShotDelayTicks: 60, rangeFx: 76_800,
+        bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+        bulletCount: 2, spreadAng: 36, bulletRadiusFx: 448, grazeEligible: true },
+      { pattern: 'aimed', cooldownTicks: 170, firstShotDelayTicks: 120, rangeFx: 76_800,
+        bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+        bulletCount: 3, spreadAng: 64, bulletRadiusFx: 512, grazeEligible: true },
+    ],
+  },
+
+  enemy_sea_convoy: {
+    id: 'enemy_sea_convoy', layer: 'ground', surface: 'sea', maxHpSub: 28_000, armorBps: 1_000,
+    hitboxRadiusFx: 4_608, moveSpeedFx: 24, contactDamageSub: 200, salvageValue: 26,
+    capacitorValue: 22_000, score: 1_100, explosionSize: 'large',
+    guaranteedDrop: 'blueprint_fragment', medalCount: 5, tags: ['supply', 'armor'],
+    attacks: [],
+  },
+
+  enemy_torpedo_bomber: {
+    id: 'enemy_torpedo_bomber', layer: 'air', maxHpSub: 14_000, armorBps: 0,
+    hitboxRadiusFx: 3_328, moveSpeedFx: 320, contactDamageSub: 150, salvageValue: 13,
+    capacitorValue: 11_000, score: 480, explosionSize: 'medium', tags: ['aerial'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 160, firstShotDelayTicks: 50, rangeFx: 92_160,
+        bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+        bulletCount: 1, spreadAng: 0, bulletRadiusFx: 512, grazeEligible: true,
+        ordnanceKind: 'missile' },
+    ],
+  },
+
+  enemy_coastal_battery: {
+    id: 'enemy_coastal_battery', layer: 'ground', surface: 'land', maxHpSub: 22_000, armorBps: 2_000,
+    hitboxRadiusFx: 3_840, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 18,
+    capacitorValue: 16_000, score: 700, explosionSize: 'large', tags: ['structure'],
+    attacks: [
+      { pattern: 'curtain', cooldownTicks: 170, firstShotDelayTicks: 75, rangeFx: 76_800,
+        bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+        bulletCount: 5, spreadAng: 200, bulletRadiusFx: 512, grazeEligible: true },
+    ],
+  },
+
+  enemy_carrier_ace: {
+    id: 'enemy_carrier_ace', layer: 'air', maxHpSub: 9_500, armorBps: 0,
+    hitboxRadiusFx: 2_560, moveSpeedFx: 448, contactDamageSub: 100, salvageValue: 11,
+    capacitorValue: 8_500, score: 380, explosionSize: 'small', tags: ['aerial'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 105, firstShotDelayTicks: 40, rangeFx: 76_800,
+        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+        bulletCount: 2, spreadAng: 28, bulletRadiusFx: 384, grazeEligible: true },
+    ],
+  },
+
+  /* --------------- Sector 3: Foundry Rail Corridor --------------- */
+
+  enemy_rail_locomotive: {
+    id: 'enemy_rail_locomotive', layer: 'ground', surface: 'land', maxHpSub: 30_000, armorBps: 2_000,
+    hitboxRadiusFx: 4_096, moveSpeedFx: 48, contactDamageSub: 200, salvageValue: 24,
+    capacitorValue: 22_000, score: 1_000, explosionSize: 'large', medalCount: 2,
+    tags: ['armor'],
+    attacks: [
+      { pattern: 'curtain', cooldownTicks: 160, firstShotDelayTicks: 65, rangeFx: 76_800,
+        bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+        bulletCount: 5, spreadAng: 180, bulletRadiusFx: 512, grazeEligible: true },
+    ],
+  },
+
+  enemy_rail_flak_car: {
+    id: 'enemy_rail_flak_car', layer: 'ground', surface: 'land', maxHpSub: 16_000, armorBps: 1_500,
+    hitboxRadiusFx: 3_584, moveSpeedFx: 48, contactDamageSub: 200, salvageValue: 14,
+    capacitorValue: 12_000, score: 520, explosionSize: 'medium', tags: ['armor'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 95, firstShotDelayTicks: 45, rangeFx: 76_800,
+        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+        bulletCount: 2, spreadAng: 36, bulletRadiusFx: 384, grazeEligible: true },
+    ],
+  },
+
+  enemy_rail_cannon_car: {
+    id: 'enemy_rail_cannon_car', layer: 'ground', surface: 'land', maxHpSub: 20_000, armorBps: 1_500,
+    hitboxRadiusFx: 3_584, moveSpeedFx: 48, contactDamageSub: 200, salvageValue: 18,
+    capacitorValue: 15_000, score: 700, explosionSize: 'large', tags: ['armor'],
+    attacks: [
+      { pattern: 'rail_line', cooldownTicks: 195, firstShotDelayTicks: 75, rangeFx: 92_160,
+        bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
+        bulletCount: 1, spreadAng: 0, bulletRadiusFx: 1_024, grazeEligible: true,
+        isBeam: true, beamLengthFx: 61_440, telegraphTicks: 45, durationTicks: 35 },
+    ],
+  },
+
+  enemy_heavy_crawler: {
+    id: 'enemy_heavy_crawler', layer: 'ground', surface: 'land', maxHpSub: 28_000, armorBps: 2_500,
+    hitboxRadiusFx: 4_352, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 22,
+    capacitorValue: 20_000, score: 900, explosionSize: 'large', tags: ['armor'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 145, firstShotDelayTicks: 70, rangeFx: 76_800,
+        bulletShape: 'diamond', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+        bulletCount: 3, spreadAng: 64, bulletRadiusFx: 448, grazeEligible: true },
+    ],
+  },
+
+  enemy_slag_minelayer: {
+    id: 'enemy_slag_minelayer', layer: 'air', maxHpSub: 18_000, armorBps: 500,
+    hitboxRadiusFx: 3_584, moveSpeedFx: 256, contactDamageSub: 150, salvageValue: 16,
+    capacitorValue: 14_000, score: 620, explosionSize: 'medium', tags: ['aerial'],
+    attacks: [
+      { pattern: 'curtain', cooldownTicks: 150, firstShotDelayTicks: 60, rangeFx: 92_160,
+        bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
+        bulletCount: 1, spreadAng: 0, bulletRadiusFx: 768, grazeEligible: true,
+        ordnanceKind: 'mine' },
+    ],
+  },
+
+  enemy_foundry_interceptor: {
+    id: 'enemy_foundry_interceptor', layer: 'air', maxHpSub: 8_000, armorBps: 0,
+    hitboxRadiusFx: 2_304, moveSpeedFx: 448, contactDamageSub: 100, salvageValue: 9,
+    capacitorValue: 6_500, score: 280, explosionSize: 'small', tags: ['aerial'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 100, firstShotDelayTicks: 40, rangeFx: 74_240,
+        bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+        bulletCount: 1, spreadAng: 0, bulletRadiusFx: 448, grazeEligible: true },
+    ],
+  },
+
+  /* ---------------- Sector 4: Scorched Dune Bastion ---------------- */
+
+  enemy_desert_shutter_bunker: {
+    id: 'enemy_desert_shutter_bunker', layer: 'ground', surface: 'land', maxHpSub: 22_000, armorBps: 2_000,
+    hitboxRadiusFx: 3_584, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 18,
+    capacitorValue: 16_000, score: 680, explosionSize: 'large',
+    shutter: { openTicks: 150, closedTicks: 90 }, tags: ['structure'],
+    attacks: [
+      { pattern: 'curtain', cooldownTicks: 120, firstShotDelayTicks: 30, rangeFx: 76_800,
+        bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+        bulletCount: 5, spreadAng: 192, bulletRadiusFx: 512, grazeEligible: true },
+    ],
+  },
+
+  enemy_desert_convoy: {
+    id: 'enemy_desert_convoy', layer: 'ground', surface: 'land', maxHpSub: 30_000, armorBps: 1_500,
+    hitboxRadiusFx: 4_096, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 28,
+    capacitorValue: 24_000, score: 1_200, explosionSize: 'large',
+    guaranteedDrop: 'blueprint_fragment', medalCount: 5, tags: ['supply', 'armor'],
+    attacks: [],
+  },
+
+  enemy_dune_skimmer: {
+    id: 'enemy_dune_skimmer', layer: 'air', maxHpSub: 9_000, armorBps: 0,
+    hitboxRadiusFx: 2_560, moveSpeedFx: 480, contactDamageSub: 100, salvageValue: 10,
+    capacitorValue: 7_500, score: 320, explosionSize: 'small', tags: ['aerial'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 105, firstShotDelayTicks: 40, rangeFx: 74_240,
+        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+        bulletCount: 2, spreadAng: 32, bulletRadiusFx: 384, grazeEligible: true },
+    ],
+  },
+
+  enemy_mirage_ace: {
+    id: 'enemy_mirage_ace', layer: 'air', maxHpSub: 14_000, armorBps: 0,
+    hitboxRadiusFx: 2_816, moveSpeedFx: 448, contactDamageSub: 150, salvageValue: 15,
+    capacitorValue: 12_000, score: 550, explosionSize: 'medium', guaranteedDrop: 'power',
+    tags: ['aerial', 'supply'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 110, firstShotDelayTicks: 35, rangeFx: 76_800,
+        bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+        bulletCount: 3, spreadAng: 48, bulletRadiusFx: 448, grazeEligible: true },
+    ],
+  },
+
+  enemy_rocket_battery: {
+    id: 'enemy_rocket_battery', layer: 'ground', surface: 'land', maxHpSub: 24_000, armorBps: 2_000,
+    hitboxRadiusFx: 3_840, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 20,
+    capacitorValue: 18_000, score: 780, explosionSize: 'large', tags: ['structure'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 170, firstShotDelayTicks: 75, rangeFx: 92_160,
+        bulletShape: 'diamond', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+        bulletCount: 2, spreadAng: 48, bulletRadiusFx: 512, grazeEligible: true,
+        ordnanceKind: 'heavy_rocket' },
+    ],
+  },
 };
 
 /* ------------------------------------------------------------------ */

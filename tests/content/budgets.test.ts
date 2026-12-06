@@ -21,6 +21,7 @@ import {
   LOADOUT_FLAG,
   type AirframeId,
   type BlueprintId,
+  type BossId,
   type ContentRegistry,
   type EvolutionId,
   type ModuleId,
@@ -1262,8 +1263,6 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
 const SWEEP_DISTANCES_PX = [36, 72, 96, 144, 200, 260, 300] as const;
 const SWEEP_WINDOW_TICKS = 600; // 10 s @ 60 Hz (canonical measurement window)
 const SWEEP_DRAIN_TICKS = 240;
-const BOSS_CLUSTER_AIM_OFFSETS_PX = [-56, -24, 0, 23, 55] as const;
-const ESCORT_AIM_OFFSETS_PX = [-56, 55] as const;
 
 function fullMasteryFor(weaponId: WeaponId): SquadronSaveV2['weaponMastery'] {
   const tree = MASTERY_TREES[weaponId];
@@ -1316,12 +1315,61 @@ interface BossClusterSample {
   readonly totalSub: number;
 }
 
+interface BossClusterConfig {
+  readonly bossId: BossId;
+  readonly aimOffsetsPx: readonly number[];
+  readonly escortAimOffsetsPx: readonly number[];
+  readonly escortOffsets: readonly (readonly [number, number, 'air' | 'ground'])[];
+}
+
+const BOSS_CLUSTER_CONFIGS: readonly BossClusterConfig[] = [
+  {
+    bossId: 'boss_s1_colossus',
+    aimOffsetsPx: [-56, -24, 0, 23, 55],
+    escortAimOffsetsPx: [-56, 55],
+    escortOffsets: [
+      [-56, 14, 'air'],
+      [55, 14, 'air'],
+      [0, 42, 'ground'],
+    ],
+  },
+  {
+    bossId: 'boss_s2_dreadnought',
+    aimOffsetsPx: [-66, -36, 0, 36, 66],
+    escortAimOffsetsPx: [-66, 66],
+    escortOffsets: [
+      [-66, 18, 'air'],
+      [66, 18, 'air'],
+      [0, -44, 'ground'],
+    ],
+  },
+  {
+    bossId: 'boss_s3_rail_fortress',
+    aimOffsetsPx: [-58, -28, 0, 28, 58],
+    escortAimOffsetsPx: [-58, 58],
+    escortOffsets: [
+      [-58, 20, 'air'],
+      [58, 20, 'air'],
+      [0, 44, 'ground'],
+    ],
+  },
+  {
+    bossId: 'boss_s4_twin_leviathan',
+    aimOffsetsPx: [-72, -46, -34, 0, 34, 46, 72],
+    escortAimOffsetsPx: [-72, 72],
+    escortOffsets: [
+      [-72, 18, 'air'],
+      [72, 18, 'air'],
+      [0, -40, 'ground'],
+    ],
+  },
+];
+
 /**
- * Spawns S1 Colossus's real part layout (4 turrets + core, exact offsets & radii) at
- * Colossus's ACTUAL runtime hover position `(PLAYFIELD_W_FX / 2, bossDef.hoverYFx)` with
- * P1 anchored `120 px` below (`bossY + 120 px`) PLUS 3 nearby high-HP escorts within 56 px
- * of boss parts during Step 9 collision (explicitly asserted!) so Arc-Chain, Buckshot Splash,
- * Flak Shrapnel, Napalm zones, and Wingmen are all stressed simultaneously against boss-part DPS.
+ * Spawns any real boss's part layout (exact offsets & radii) at its runtime hover position
+ * `(PLAYFIELD_W_FX / 2, bossDef.hoverYFx)` with P1 anchored `120 px` below PLUS 3 nearby
+ * high-HP escorts within 56 px of boss parts during Step 9 collision so Arc-Chain, Buckshot
+ * Splash, Flak Shrapnel, Napalm zones, and Wingmen are all stressed simultaneously.
  */
 function measureBossClusterSub(
   weaponId: WeaponId,
@@ -1330,6 +1378,7 @@ function measureBossClusterSub(
   maxMastery: boolean,
   aimOffsetPx: number,
   wingmanMod?: { moduleId: ModuleId; tier: ModuleTier },
+  clusterCfg: BossClusterConfig = BOSS_CLUSTER_CONFIGS[0]!,
 ): BossClusterSample {
   const loadout = makeLoadout(weaponId, evolutionId, wingmanMod !== undefined ? { wingman: wingmanMod } : {});
   const resolved = resolvePlayerLoadout(
@@ -1349,9 +1398,7 @@ function measureBossClusterSub(
     initialRerolls: 0,
   });
   const p1 = world.players[0];
-  const bossDef = BOSSES.boss_s1_colossus;
-  // Anchor to Colossus's exact runtime stationary position under `patrol_sine` at `elapsedTicks = 0`
-  // so `stepBossAI` keeps every boss part aligned with the escorts during Step 9 collision!
+  const bossDef = BOSSES[clusterCfg.bossId];
   const bossX = divTrunc(PLAYFIELD_W_FX, 2);
   const bossY = bossDef.hoverYFx;
   p1.x = bossX + fxFromInt(aimOffsetPx);
@@ -1359,8 +1406,9 @@ function measureBossClusterSub(
   p1.prevX = p1.x;
   p1.prevY = p1.y;
 
-  // Mount real S1 Colossus part layout in boss-reserved slots (high HP so parts survive the full window).
+  // Mount real boss part layout in boss-reserved slots (high HP so parts survive the full window).
   const partSlots: EnemySlot[] = [];
+  let hardpointCount = 0;
   for (const part of bossDef.parts) {
     const idx = allocBossEnemy(world);
     const slot = world.pools.enemies[idx] as EnemySlot;
@@ -1379,8 +1427,10 @@ function measureBossClusterSub(
     slot.shutterOpen = true;
     slot.attackTimers.length = 0;
     if (part.role === 'core') {
-      world.boss.coreUid = slot.uid;
+      if (world.boss.coreUid < 0) world.boss.coreUid = slot.uid;
       world.boss.coreUids.push(slot.uid);
+    } else {
+      hardpointCount += 1;
     }
     partSlots.push(slot);
   }
@@ -1389,16 +1439,10 @@ function measureBossClusterSub(
   world.boss.x = bossX;
   world.boss.y = bossY;
   world.boss.entryRemainingTicks = 0;
-  world.boss.totalHardpoints = 4;
+  world.boss.totalHardpoints = hardpointCount;
 
-  // Non-overlapping escorts anchored within <= 56 px of Colossus's runtime boss parts (air & ground).
-  const escortOffsets: readonly (readonly [number, number, 'air' | 'ground'])[] = [
-    [-56, 14, 'air'],  // 32 px left of turret_fl (-24, 14) -> within 56 px arc range
-    [55, 14, 'air'],   // 32 px right of turret_fr (+23, 14) -> within 56 px arc range
-    [0, 42, 'ground'], // 42 px from core, 37 px from turret_fl, 36 px from turret_fr -> within 56 px arc range & ground napalm
-  ];
   const escortSlots: EnemySlot[] = [];
-  for (const [dxPx, dyPx, layer] of escortOffsets) {
+  for (const [dxPx, dyPx, layer] of clusterCfg.escortOffsets) {
     const idx = allocEnemy(world);
     const escort = world.pools.enemies[idx] as EnemySlot;
     escort.layer = layer;
@@ -1422,14 +1466,16 @@ function measureBossClusterSub(
     world.boss.x = bossX;
     world.boss.y = bossY;
     world.boss.elapsedTicks = 0;
+    world.boss.motionState.waypointIndex = 0;
+    world.boss.motionState.dwellTicks = 999;
+    world.boss.motionState.phaseAng = 0;
     stepWorld(world, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
     if (t === 0) {
-      // Explicitly verify boss stayed at runtime `hoverYFx` (`120 px` above P1) and every escort is <= 56 px from a boss part!
       expect(world.boss.y).toBe(bossY);
       expect(p1.y - world.boss.y).toBe(fxFromInt(120));
       for (const escort of escortSlots) {
         const within56 = partSlots.some((part) => fxWithinRadius(escort.x, escort.y, part.x, part.y, arcRangeFx));
-        expect(within56, 'escort anchored within 56 px of boss part during runtime collision').toBe(true);
+        expect(within56, `${bossDef.id} escort anchored within 56 px of boss part during runtime collision`).toBe(true);
       }
     }
     for (let k = 0; k < bossDef.parts.length; k++) {
@@ -1443,6 +1489,8 @@ function measureBossClusterSub(
     world.boss.x = bossX;
     world.boss.y = bossY;
     world.boss.elapsedTicks = 0;
+    world.boss.motionState.dwellTicks = 999;
+    world.boss.motionState.phaseAng = 0;
     stepWorld(world, 0, 0, QUIET_REGISTRY);
     for (const b of world.pools.enemyBullets) b.active = false;
   }
@@ -1451,7 +1499,7 @@ function measureBossClusterSub(
   return { bossSub, escortSub, totalSub: bossSub + escortSub };
 }
 
-describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1 Colossus boss cluster (<= 1.25x)', () => {
+describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1–S4 Boss Clusters (<= 1.25x)', () => {
   it('every weapon × evolution × Lv (1..4) × max Mastery (+15% + horizontal nodes) stays <= 1.25x base at ALL 7 distances', () => {
     for (const weaponId of WEAPON_IDS) {
       const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
@@ -1474,68 +1522,81 @@ describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1 C
     }
   });
 
-  it('every weapon × evolution × Lv (1..4) × max Mastery stays <= 1.25x base against S1 Colossus runtime layout + <=56px escorts across boss & escort aim offsets', () => {
-    for (const weaponId of WEAPON_IDS) {
-      const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
-      for (const level of LEVELS) {
-        const baseSamples = new Map<number, BossClusterSample>();
-        let peakBaseBoss = 0;
-        let peakBaseTotal = 0;
-        for (const aimOffsetPx of BOSS_CLUSTER_AIM_OFFSETS_PX) {
-          const base = measureBossClusterSub(weaponId, null, level, false, aimOffsetPx);
-          baseSamples.set(aimOffsetPx, base);
-          if (base.bossSub > peakBaseBoss) peakBaseBoss = base.bossSub;
-          if (base.totalSub > peakBaseTotal) peakBaseTotal = base.totalSub;
-        }
-        expect(peakBaseBoss, `base ${weaponId} Lv${level} peak boss hit`).toBeGreaterThan(0);
-
-        for (const evoId of evos) {
-          let peakEvoBoss = 0;
-          for (const aimOffsetPx of BOSS_CLUSTER_AIM_OFFSETS_PX) {
-            const base = baseSamples.get(aimOffsetPx)!;
-            const maxed = measureBossClusterSub(weaponId, evoId, level, true, aimOffsetPx);
-            if (maxed.bossSub > peakEvoBoss) peakEvoBoss = maxed.bossSub;
-
-            // For every aim offset where base hits the boss directly (>= 50% of peak), assert evoBoss <= 1.25x baseBoss.
-            if (base.bossSub >= peakBaseBoss * 0.5) {
-              const bossRatio = maxed.bossSub / base.bossSub;
-              expect(
-                bossRatio,
-                `S1 cluster boss ${weaponId} + ${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${bossRatio.toFixed(4)} (${maxed.bossSub}/${base.bossSub})`,
-              ).toBeLessThanOrEqual(1.25);
-            }
-
-            // At escort-facing aim offsets, total cluster DPS (boss + escorts) must stay bounded <= 1.25x max(peakBaseTotal, base.totalSub).
-            if ((ESCORT_AIM_OFFSETS_PX as readonly number[]).includes(aimOffsetPx)) {
-              const denom = Math.max(peakBaseTotal, base.totalSub);
-              const totalRatio = maxed.totalSub / denom;
-              expect(
-                totalRatio,
-                `S1 cluster escort-aim total ${weaponId} + ${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${totalRatio.toFixed(4)} (${maxed.totalSub}/${denom})`,
-              ).toBeLessThanOrEqual(1.25);
-            }
+  for (const clusterCfg of BOSS_CLUSTER_CONFIGS) {
+    it(`every weapon × evolution × Lv (1..4) × max Mastery stays <= 1.25x base against ${clusterCfg.bossId} runtime layout + <=56px escorts`, () => {
+      for (const weaponId of WEAPON_IDS) {
+        const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
+        for (const level of LEVELS) {
+          const baseSamples = new Map<number, BossClusterSample>();
+          let peakBaseBoss = 0;
+          let peakBaseTotal = 0;
+          for (const aimOffsetPx of clusterCfg.aimOffsetsPx) {
+            const base = measureBossClusterSub(weaponId, null, level, false, aimOffsetPx, undefined, clusterCfg);
+            baseSamples.set(aimOffsetPx, base);
+            if (base.bossSub > peakBaseBoss) peakBaseBoss = base.bossSub;
+            if (base.totalSub > peakBaseTotal) peakBaseTotal = base.totalSub;
           }
-          const peakRatio = peakEvoBoss / peakBaseBoss;
-          expect(
-            peakRatio,
-            `S1 cluster peak boss ${weaponId} + ${evoId ?? 'base'} Lv${level} ratio=${peakRatio.toFixed(4)} (${peakEvoBoss}/${peakBaseBoss})`,
-          ).toBeLessThanOrEqual(1.25);
+          expect(peakBaseBoss, `${clusterCfg.bossId} base ${weaponId} Lv${level} peak boss hit`).toBeGreaterThan(0);
+
+          for (const evoId of evos) {
+            let peakEvoBoss = 0;
+            for (const aimOffsetPx of clusterCfg.aimOffsetsPx) {
+              const base = baseSamples.get(aimOffsetPx)!;
+              const maxed = measureBossClusterSub(weaponId, evoId, level, true, aimOffsetPx, undefined, clusterCfg);
+              if (maxed.bossSub > peakEvoBoss) peakEvoBoss = maxed.bossSub;
+
+              if (base.bossSub >= peakBaseBoss * 0.5) {
+                const bossRatio = maxed.bossSub / base.bossSub;
+                expect(
+                  bossRatio,
+                  `${clusterCfg.bossId} boss ${weaponId} + ${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${bossRatio.toFixed(4)} (${maxed.bossSub}/${base.bossSub})`,
+                ).toBeLessThanOrEqual(1.25);
+              }
+
+              if (clusterCfg.escortAimOffsetsPx.includes(aimOffsetPx)) {
+                const denom = Math.max(peakBaseTotal, base.totalSub);
+                const totalRatio = maxed.totalSub / denom;
+                expect(
+                  totalRatio,
+                  `${clusterCfg.bossId} escort-aim total ${weaponId} + ${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${totalRatio.toFixed(4)} (${maxed.totalSub}/${denom})`,
+                ).toBeLessThanOrEqual(1.25);
+              }
+            }
+            const peakRatio = peakEvoBoss / peakBaseBoss;
+            expect(
+              peakRatio,
+              `${clusterCfg.bossId} peak boss ${weaponId} + ${evoId ?? 'base'} Lv${level} ratio=${peakRatio.toFixed(4)} (${peakEvoBoss}/${peakBaseBoss})`,
+            ).toBeLessThanOrEqual(1.25);
+          }
         }
       }
-    }
-  });
+    });
+  }
 
-  it('Prototype Flank Turrets and Prototype Micro-Missiles add strictly 0 boss-part DPS in the S1 Colossus cluster', () => {
-    const baseSub = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, 0).bossSub;
-    const withFlank = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, 0, {
-      moduleId: 'mod_wing_flank_turrets',
-      tier: 'prototype',
-    }).bossSub;
-    const withMissiles = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, 0, {
-      moduleId: 'mod_wing_micro_missile',
-      tier: 'prototype',
-    }).bossSub;
-    expect(withFlank).toBe(baseSub);
-    expect(withMissiles).toBe(baseSub);
+  it('Prototype Flank Turrets and Prototype Micro-Missiles add strictly 0 boss-part DPS across S1–S4 boss clusters', () => {
+    for (const clusterCfg of BOSS_CLUSTER_CONFIGS) {
+      const aimX = clusterCfg.bossId === 'boss_s4_twin_leviathan' ? -34 : 0;
+      const baseSub = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, aimX, undefined, clusterCfg).bossSub;
+      const withFlank = measureBossClusterSub(
+        'wpn_beam',
+        'evol_beam_arc',
+        4,
+        true,
+        aimX,
+        { moduleId: 'mod_wing_flank_turrets', tier: 'prototype' },
+        clusterCfg,
+      ).bossSub;
+      const withMissiles = measureBossClusterSub(
+        'wpn_beam',
+        'evol_beam_arc',
+        4,
+        true,
+        aimX,
+        { moduleId: 'mod_wing_micro_missile', tier: 'prototype' },
+        clusterCfg,
+      ).bossSub;
+      expect(withFlank, `${clusterCfg.bossId} flank turrets`).toBe(baseSub);
+      expect(withMissiles, `${clusterCfg.bossId} micro-missiles`).toBe(baseSub);
+    }
   });
 });

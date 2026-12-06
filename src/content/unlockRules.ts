@@ -205,9 +205,13 @@ function maxTechTier(a: TechTier, b: TechTier): TechTier {
 export function applyMilestoneUnlocks(save: SquadronSaveV2): SquadronSaveV2 {
   const nextRank = rankFromXp(save.squadronXp);
   let nextTechTier: TechTier = save.techTier;
+  let nextActCiphers = save.unlockedActCiphers;
+  let nextSecondary = save.secondaryHardpointUnlocked;
+  let nextThreatUnlocked = save.threatRankUnlocked;
   const nextPractice: BossId[] = [...save.unlockedBossPractice];
   let practiceChanged = false;
 
+  // Reach-only safety net: Boss Practice + Tech Tier (never Ciphers/Secondary/Threat Ranks).
   for (const bossId of save.reachedBossIds) {
     const milestone = BOSS_MILESTONES[bossId];
     if (milestone === undefined) continue;
@@ -215,6 +219,21 @@ export function applyMilestoneUnlocks(save: SquadronSaveV2): SquadronSaveV2 {
     if (milestone.reach.unlockBossPractice && !nextPractice.includes(bossId)) {
       nextPractice.push(bossId);
       practiceChanged = true;
+    }
+  }
+
+  // Campaign-only defeat milestones: `clearedBossIds` is strictly populated in-sim on Campaign clears.
+  for (const bossId of save.clearedBossIds) {
+    const milestone = BOSS_MILESTONES[bossId];
+    if (milestone === undefined) continue;
+    if (milestone.defeat.minActCiphers > nextActCiphers) {
+      nextActCiphers = milestone.defeat.minActCiphers;
+    }
+    if (milestone.defeat.unlockSecondaryHardpoint) {
+      nextSecondary = true;
+    }
+    if (milestone.defeat.unlockThreatRanks) {
+      nextThreatUnlocked = true;
     }
   }
 
@@ -237,6 +256,9 @@ export function applyMilestoneUnlocks(save: SquadronSaveV2): SquadronSaveV2 {
   if (
     nextRank === save.squadronRank &&
     nextTechTier === save.techTier &&
+    nextActCiphers === save.unlockedActCiphers &&
+    nextSecondary === save.secondaryHardpointUnlocked &&
+    nextThreatUnlocked === save.threatRankUnlocked &&
     !practiceChanged &&
     !airframesChanged &&
     !weaponsChanged
@@ -248,6 +270,9 @@ export function applyMilestoneUnlocks(save: SquadronSaveV2): SquadronSaveV2 {
     ...save,
     squadronRank: nextRank,
     techTier: nextTechTier,
+    unlockedActCiphers: nextActCiphers,
+    secondaryHardpointUnlocked: nextSecondary,
+    threatRankUnlocked: nextThreatUnlocked,
     unlockedBossPractice: practiceChanged ? nextPractice : save.unlockedBossPractice,
     unlockedAirframes: airframesChanged ? nextAirframes : save.unlockedAirframes,
     unlockedWeapons: weaponsChanged ? nextWeapons : save.unlockedWeapons,
