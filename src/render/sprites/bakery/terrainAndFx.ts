@@ -47,7 +47,6 @@ function mod(a: number, n: number): number {
 }
 
 function vnoise(x: number, y: number, cell: number, period: number, seed: number): number {
-  const n = period > 0 ? Math.max(1, Math.round(period / cell)) : 0;
   const gx = x / cell;
   const gy = y / cell;
   const x0 = Math.floor(gx);
@@ -57,11 +56,26 @@ function vnoise(x: number, y: number, cell: number, period: number, seed: number
   const sx = fx * fx * (3 - 2 * fx);
   const sy = fy * fy * (3 - 2 * fy);
   const s = seed + cell * 131;
-  const lat = (i: number, j: number): number => (n > 0 ? hash2d(mod(i, n), mod(j, n), s) : hash2d(i, j, s));
-  const a = lat(x0, y0);
-  const b = lat(x0 + 1, y0);
-  const c = lat(x0, y0 + 1);
-  const d = lat(x0 + 1, y0 + 1);
+  let a: number;
+  let b: number;
+  let c: number;
+  let d: number;
+  if (period > 0) {
+    const n = Math.max(1, Math.round(period / cell));
+    const ix0 = mod(x0, n);
+    const ix1 = mod(x0 + 1, n);
+    const iy0 = mod(y0, n);
+    const iy1 = mod(y0 + 1, n);
+    a = hash2d(ix0, iy0, s);
+    b = hash2d(ix1, iy0, s);
+    c = hash2d(ix0, iy1, s);
+    d = hash2d(ix1, iy1, s);
+  } else {
+    a = hash2d(x0, y0, s);
+    b = hash2d(x0 + 1, y0, s);
+    c = hash2d(x0, y0 + 1, s);
+    d = hash2d(x0 + 1, y0 + 1, s);
+  }
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
 
@@ -352,31 +366,43 @@ function paintBridge2x(px: Px2x, seed: number): void {
   }
 }
 
-function cloudField2x(
+function evalCloudField2x(
+  x: number,
+  y: number,
   seed: number,
   lobes: readonly (readonly [number, number, number, number])[],
-): (x: number, y: number) => number {
-  return (x, y) => {
-    let f = 0;
-    for (const [cx, cy, rx, ry] of lobes) {
-      const nx = (x + 0.5 - cx) / rx;
-      const ny = (y + 0.5 - cy) / ry;
-      f = Math.max(f, 1 - (nx * nx + ny * ny));
-    }
-    return f + (vnoise(x, y, 12, 0, seed) - 0.5) * 0.42 + (vnoise(x, y, 6, 0, seed + 1) - 0.5) * 0.16;
-  };
+): number {
+  let f = 0;
+  for (let i = 0; i < lobes.length; i++) {
+    const l = lobes[i]!;
+    const nx = (x + 0.5 - l[0]) / l[2];
+    const ny = (y + 0.5 - l[1]) / l[3];
+    const d = 1 - (nx * nx + ny * ny);
+    if (d > f) f = d;
+  }
+  return f + (vnoise(x, y, 12, 0, seed) - 0.5) * 0.42 + (vnoise(x, y, 6, 0, seed + 1) - 0.5) * 0.16;
 }
 
+const CLOUD_SHADOW_LOBES = [
+  [44, 48, 36, 26],
+  [76, 40, 32, 24],
+  [88, 60, 28, 20],
+  [56, 64, 30, 18],
+] as const;
+
+const CLOUD_WISP_LOBES = [
+  [36, 52, 28, 18],
+  [64, 44, 32, 20],
+  [92, 52, 26, 16],
+  [60, 60, 36, 14],
+] as const;
+
 function paintCloudShadow2x(px: Px2x): void {
-  const f = cloudField2x(900, [
-    [44, 48, 36, 26],
-    [76, 40, 32, 24],
-    [88, 60, 28, 20],
-    [56, 64, 30, 18],
-  ]);
-  for (let y = 0; y < px.h; y++) {
-    for (let x = 0; x < px.w; x++) {
-      const v = f(x, y);
+  const w = px.w;
+  const h = px.h;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const v = evalCloudField2x(x, y, 900, CLOUD_SHADOW_LOBES);
       if (v > 0.52) px.set(x, y, T.cloudShadow, 84);
       else if (v > 0.18 && bayer4(x, y) < (v - 0.18) / 0.34) px.set(x, y, T.cloudShadow, 84);
     }
@@ -384,18 +410,24 @@ function paintCloudShadow2x(px: Px2x): void {
 }
 
 function paintCloudWisp2x(px: Px2x): void {
-  const f = cloudField2x(1200, [
-    [36, 52, 28, 18],
-    [64, 44, 32, 20],
-    [92, 52, 26, 16],
-    [60, 60, 36, 14],
-  ]);
-  for (let y = 0; y < px.h; y++) {
-    for (let x = 0; x < px.w; x++) {
-      const v = f(x, y);
+  const w = px.w;
+  const h = px.h;
+  const field = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      field[row + x] = evalCloudField2x(x, y, 1200, CLOUD_WISP_LOBES);
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const v = field[row + x]!;
       if (v < 0.15) continue;
-      const shaded = f(x - 4, y - 6) < 0.32;
-      const c = shaded ? T.cloudWispShade : T.cloudWisp;
+      const sx = x - 4;
+      const sy = y - 6;
+      const sv = sx >= 0 && sy >= 0 ? field[sy * w + sx]! : evalCloudField2x(sx, sy, 1200, CLOUD_WISP_LOBES);
+      const c = sv < 0.32 ? T.cloudWispShade : T.cloudWisp;
       if (v > 0.56) px.set(x, y, c, 120);
       else if (bayer4(x, y) < (v - 0.15) / 0.41) px.set(x, y, c, 72);
     }
