@@ -74,10 +74,11 @@ const isMagenta = (r: number, g: number, b: number): boolean => {
 const isDark = (r: number, g: number, b: number): boolean => rgbToHsv(r, g, b).v <= 0.2;
 
 describe('procedural bakery', () => {
-  it('bakes every v0.1a + v0.1b sprite with exact dimensions and visible pixels', () => {
+  it('bakes every v0.1a + v0.1b + v0.2 + v0.3 2× sprite with exact dimensions and visible pixels', () => {
     expect(baked.size).toBe(SPRITE_IDS.length);
-    expect(SPRITE_IDS.length).toBe(116); // full v0.1a + v0.1b + v0.2 level-distinct weapon manifest
+    expect(SPRITE_IDS.length).toBe(199); // full v0.3 native 2× manifest
     for (const s of all) {
+      expect(s.pixelScale, s.id).toBe(2);
       expect(s.rgba.length, s.id).toBe(s.width * s.height * 4);
       expect([...pixels(s)].length, `${s.id} is empty`).toBeGreaterThan(0);
       expect(RENDER_LAYERS).toContain(s.layer);
@@ -86,66 +87,79 @@ describe('procedural bakery', () => {
     }
   });
 
-  it('matches the authored sprite size contract', () => {
+  it('matches the authored native 2× sprite size contract', () => {
     const expected: Partial<Record<SpriteId, readonly [number, number]>> = {
-      tile_s1_grass_0: [30, 30],
-      tile_s1_bridge: [30, 30],
-      cloud_shadow_0: [64, 48],
-      cloud_wisp_0: [64, 48],
-      crater_sm: [16, 16],
-      crater_lg: [28, 28],
-      napalm_scorch_1: [24, 24],
-      plane_p1_center: [20, 22],
-      plane_p2_right: [20, 22],
-      drone_flank: [10, 10],
-      shot_spread_lv1: [7, 8],
-      shot_spread_lv2: [7, 9],
-      shot_spread_lv3: [9, 11],
-      shot_spread_lv4: [11, 12],
-      shot_spread_lv1_side: [5, 5],
-      shot_spread_lv4_side: [7, 9],
-      shot_spread_flak: [5, 5],
-      shot_flame_lv1: [11, 20],
-      shot_flame_lv3_alt: [15, 24],
-      shot_flame_lv4: [16, 26],
-      shot_flame_backdraft_lv4: [16, 26],
-      shot_flame_tip_0: [16, 16],
-      shot_beam_lv1: [6, 46],
-      shot_beam_lv2: [7, 46],
-      shot_beam_lv3: [9, 46],
-      shot_beam_lv4: [11, 46],
-      shot_beam_wing: [4, 46],
-      shot_beam_rail: [9, 46],
-      shot_beam_arc: [6, 16],
-      fx_muzzle_spread: [9, 5],
-      fx_muzzle_flame: [9, 8],
-      fx_muzzle_beam: [9, 12],
-      pickup_p_glint: [12, 12],
-      fx_beam_splash_0: [5, 5],
-      enemy_supply_convoy: [20, 34],
-      enemy_heavy_gunship: [30, 26],
-      blimp_red_carrier: [26, 44],
-      zeppelin_retrofit: [36, 54],
-      ordnance_missile: [8, 16],
-      ordnance_mine: [14, 14],
-      ordnance_heavy_rocket: [12, 20],
-      boss_s1_hull: [116, 76],
-      boss_s1_treads_1: [116, 76],
-      boss_s1_core_exposed: [32, 28],
-      boss_s1_turret_fl: [18, 18],
-      boss_s1_turret_rr: [20, 20],
-      fx_explosion_sm_4: [16, 16],
-      fx_explosion_lg_5: [32, 32],
-      fx_bomb_ring: [64, 64],
-      pickup_salvage: [10, 10],
-      rescue_beacon_1: [16, 16],
-      bullet_enemy_orb: [8, 8],
-      bullet_enemy_diamond: [10, 10],
-      bullet_enemy_needle: [6, 12],
-      hitbox_p1: [6, 6],
-      graze_ring: [34, 34],
-      shatter_ring: [74, 74],
-      boss_pip_dead: [6, 6],
+      tile_s1_grass_0: [60, 60],
+      tile_s1_bridge: [60, 60],
+      cloud_shadow_0: [128, 96],
+      cloud_wisp_0: [128, 96],
+      crater_sm: [32, 32],
+      crater_lg: [56, 56],
+      napalm_scorch_1: [48, 48],
+      husk_tank_heavy: [48, 56],
+      train_loco: [32, 64],
+      airframe_balanced_p1_b0: [40, 44],
+      airframe_phantom_p2_bp2: [40, 44],
+      plane_p1_center: [40, 44],
+      plane_p2_right: [40, 44],
+      drone_flank: [20, 20],
+      shot_spread_lv1: [14, 16],
+      shot_spread_lv2: [16, 18],
+      shot_spread_lv3: [20, 20],
+      shot_spread_lv4: [22, 24],
+      shot_spread_lv1_side: [10, 10],
+      shot_spread_lv4_side: [14, 18],
+      shot_spread_flak: [10, 10],
+      shot_flame_lv1: [22, 40],
+      shot_flame_lv3_alt: [28, 48],
+      shot_flame_lv4: [32, 52],
+      shot_flame_backdraft_lv4: [32, 52],
+      shot_flame_tip_0: [32, 32],
+      shot_beam_lv1: [12, 92],
+      shot_beam_lv2: [14, 92],
+      shot_beam_lv3: [18, 92],
+      shot_beam_lv4: [22, 92],
+      shot_beam_wing: [8, 92],
+      shot_beam_rail: [18, 92],
+      shot_beam_arc: [12, 32],
+      fx_muzzle_spread: [18, 10],
+      fx_muzzle_flame: [18, 16],
+      fx_muzzle_beam: [18, 24],
+      pickup_p_glint: [24, 24],
+      fx_beam_splash_0: [14, 14],
+      fx_beam_splash_2: [14, 14],
+      fx_water_geyser_3: [36, 56],
+      enemy_tank_heavy_turret: [32, 40],
+      enemy_bunker_half: [44, 44],
+      enemy_supply_convoy: [40, 68],
+      enemy_heavy_gunship: [60, 52],
+      blimp_red_carrier: [52, 88],
+      zeppelin_retrofit: [72, 108],
+      ordnance_missile: [16, 32],
+      ordnance_mine: [28, 28],
+      ordnance_heavy_rocket: [24, 40],
+      boss_s1_hull: [232, 152],
+      boss_s1_treads_1: [232, 152],
+      boss_s1_treads_3: [232, 152],
+      boss_s1_hull_scar_3: [232, 152],
+      boss_s1_hulk_split: [232, 152],
+      boss_s1_core_bay: [64, 56],
+      boss_s1_shutter_left: [32, 56],
+      boss_s1_core_exposed: [64, 56],
+      boss_s1_turret_fl: [36, 36],
+      boss_s1_turret_rr: [40, 40],
+      fx_explosion_sm_4: [32, 32],
+      fx_explosion_lg_5: [64, 64],
+      fx_bomb_ring: [128, 128],
+      pickup_salvage: [20, 20],
+      rescue_beacon_1: [32, 32],
+      bullet_enemy_orb: [16, 16],
+      bullet_enemy_diamond: [20, 20],
+      bullet_enemy_needle: [12, 24],
+      hitbox_p1: [12, 12],
+      graze_ring: [68, 68],
+      shatter_ring: [148, 148],
+      boss_pip_dead: [12, 12],
     };
     for (const [id, [w, h]] of Object.entries(expected) as [SpriteId, readonly [number, number]][]) {
       const s = baked.get(id);
@@ -328,10 +342,10 @@ describe('Toaplan Palette Law', () => {
     }
   });
 
-  it('player hitbox markers keep a pure-white 4×4 core', () => {
+  it('player hitbox markers keep a pure-white 8×8 native 2× core (4×4 logical)', () => {
     for (const id of ['hitbox_p1', 'hitbox_p2'] as const) {
       const white = [...pixels(baked.get(id)!)].filter(([r, g, b]) => isWhite(r, g, b)).length;
-      expect(white).toBe(16);
+      expect(white).toBe(64);
     }
   });
 });

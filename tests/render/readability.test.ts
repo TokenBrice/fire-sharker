@@ -160,6 +160,13 @@ describe('v01a 9-layer order & group-composited L4 alpha', () => {
     expect(r.ready).toBe(false);
     // L4 holds ONLY the single shared P1+P2 composite (never raw shot sprites).
     expect(r.getLayer('L4_PlayerFire').children.map((c) => c.label)).toEqual(['playerFireComposite']);
+    // Altitude Z-order: L2b_AirShadows sits strictly above L2a_GroundAndBoss and L2a_GroundFlash (air shadows glide over Boss Colossus!).
+    const l2Labels = r.getLayer('L2_GroundUnits').children.map((c) => c.label);
+    expect(l2Labels.indexOf('L2b_AirShadows')).toBeGreaterThan(l2Labels.indexOf('L2a_GroundAndBoss'));
+    expect(l2Labels.indexOf('L2b_AirShadows')).toBeGreaterThan(l2Labels.indexOf('L2a_GroundFlash'));
+    for (const [id, sp] of baked) {
+      if (id.startsWith('boss_s1_')) expect(sp.layer, id).toBe('L2_GroundUnits');
+    }
     r.dispose();
     r.dispose(); // idempotent
   });
@@ -307,10 +314,11 @@ describe('v01b coverage measurer semantics', () => {
   });
   const alphaCount = (id: SpriteId): number => opaquePixels(baked.get(id) as RawBakedSprite).length;
 
-  it('a single unscaled on-screen shot covers exactly its alpha > 0 pixels', () => {
+  it('a single unscaled on-screen shot covers exactly its alpha > 0 native 2× pixels', () => {
     const s = measurePlayerVfxCoverage([shot(135, 180)], baked);
-    expect(s.coveredPx).toBe(alphaCount('shot_flame_lv4'));
-    expect(s.coverageRatio).toBeCloseTo(s.coveredPx / (PLAYFIELD_W * PLAYFIELD_H), 12);
+    expect(s.coveredRenderPx).toBe(alphaCount('shot_flame_lv4'));
+    expect(s.coveredPx).toBe(Math.round(s.coveredRenderPx / 4));
+    expect(s.coverageRatio).toBeCloseTo(s.coveredRenderPx / (PLAYFIELD_W * PLAYFIELD_H * 4), 12);
     expect(s.withinBudget).toBe(true);
   });
 
@@ -469,7 +477,9 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       for (const em of tier.emitters) expect((em.speedFx * tier.cooldownTicks) / FX_SCALE).toBe(36);
     }
     for (const id of ['shot_beam_lv1', 'shot_beam_lv2', 'shot_beam_lv3', 'shot_beam_lv4', 'shot_beam_wing', 'shot_beam_rail'] as const) {
-      expect(baked.get(id)?.height, id).toBe(46);
+      const sp = baked.get(id)!;
+      expect(sp.height, id).toBe(92);
+      expect(sp.height / (sp.pixelScale ?? 1), `${id} logical`).toBe(46);
     }
   });
 
@@ -571,7 +581,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
             for (const sm of shots) {
               expect(sm.maxBottom).not.toBeNull();
               const sp = baked.get(sm.spriteId)!;
-              const r = shotScreenRect(sm, sp.width, sp.height, sp.anchorX, sp.anchorY);
+              const r = shotScreenRect(sm, sp.width, sp.height, sp.anchorX, sp.anchorY, sp.pixelScale);
               expect(r.top + r.height, `Lv${level} t${t} a${a}`).toBeLessThanOrEqual(sm.maxBottom!);
               beamSamples++;
             }
@@ -589,7 +599,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
   it('a beam segment entirely behind its nose is hidden (zero rect), never drawn through the fuselage', () => {
     const sample: PlayerShotRenderSample = { spriteId: 'shot_beam_lv4', pilot: 0, x: 135, y: 340, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: 300 };
     const sp = baked.get('shot_beam_lv4')!;
-    const r = shotScreenRect(sample, sp.width, sp.height, sp.anchorX, sp.anchorY);
+    const r = shotScreenRect(sample, sp.width, sp.height, sp.anchorX, sp.anchorY, sp.pixelScale);
     expect(r.width * r.height).toBe(0);
     expect(measurePlayerVfxCoverage([sample], baked).coveredPx).toBe(0);
   });
@@ -699,8 +709,9 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       for (const id of ids) {
         const sp = baked.get(id)!;
         if (id.startsWith('shot_flame')) {
-          expect(sp.width).toBeLessThanOrEqual(16);
-          expect(sp.height).toBeLessThanOrEqual(26);
+          const ps = sp.pixelScale ?? 1;
+          expect(sp.width / ps).toBeLessThanOrEqual(16);
+          expect(sp.height / ps).toBeLessThanOrEqual(26);
         }
       }
     }
@@ -865,17 +876,20 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
     }
   });
 
-  it('beam hits spawn a crisp 2-frame 5×5 emerald-white burn point at the exact impact', () => {
+  it('beam hits spawn a crisp 3-frame 14×14 (2×) emerald-white burn point at the exact impact', () => {
     const world = coopWorld(40);
     const v = new VfxSystem(40);
     emit(v, world, 'enemy_hit', 77, 66, { value: 9, chain: 2, weapon: 'wpn_beam' });
     const splash = v.explosions.find((e) => e.active && e.frames[0] === 'fx_beam_splash_0');
     expect(splash).toMatchObject({ x: 77, y: 66, scale: 1 });
-    expect(baked.get('fx_beam_splash_0')).toMatchObject({ width: 5, height: 5, layer: 'L5_ExplosionsPickups' });
+    expect(baked.get('fx_beam_splash_0')).toMatchObject({ width: 14, height: 14, pixelScale: 2, layer: 'L5_ExplosionsPickups' });
     expect(VfxSystem.explosionFrame(splash!)).toBe('fx_beam_splash_0');
     v.step();
     v.step();
     expect(VfxSystem.explosionFrame(splash!)).toBe('fx_beam_splash_1');
+    v.step();
+    v.step();
+    expect(VfxSystem.explosionFrame(splash!)).toBe('fx_beam_splash_2');
     v.step();
     v.step();
     expect(splash!.active).toBe(false);
@@ -957,13 +971,21 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
         expect(Math.abs(l.dx)).toBeLessThanOrEqual(10);
       }
     }
-    // Plane art wing row: pips sit on opaque wing pixels of the 20×22 plane.
-    const plane = baked.get('plane_p1_center')!;
-    for (const pip of wingtipPips(4)) {
-      for (let k = 0; k < pip.w; k++) {
-        const sx = 10 + pip.dx + k;
-        const sy = 11 + pip.dy;
-        expect(plane.rgba[(sy * plane.width + sx) * 4 + 3], `pip @${sx},${sy}`).toBe(255);
+    // Plane art wing rows: pips sit on opaque wing pixels of ALL 4 Hangar 40×44 (2×) airframes.
+    const airframes = [
+      ['chassis_balanced', 'airframe_balanced_p1_b0'],
+      ['chassis_interceptor', 'airframe_interceptor_p1_b0'],
+      ['chassis_gunship', 'airframe_gunship_p1_b0'],
+      ['chassis_phantom', 'airframe_phantom_p1_b0'],
+    ] as const;
+    for (const [airframeId, spriteId] of airframes) {
+      const plane = baked.get(spriteId)!;
+      for (const pip of wingtipPips(4, 0, airframeId)) {
+        for (let k = 0; k < pip.w; k++) {
+          const sx = 20 + (pip.dx + k) * 2;
+          const sy = 22 + pip.dy * 2;
+          expect(plane.rgba[(sy * plane.width + sx) * 4 + 3], `${spriteId} pip @${sx},${sy}`).toBe(255);
+        }
       }
     }
     for (const k of ['wingPip', 'wingPipHi', 'wingGold', 'wingGoldHi'] as const) expect(RUNTIME_COLORS[k].layer).toBe('L3_AirUnits');
@@ -1323,11 +1345,11 @@ describe('v02 Shark Fire plume: drawn leading edge never passes the 250 px hard 
               const sprite = baked.get(sample.spriteId);
               if (!sprite) throw new Error(`missing ${sample.spriteId}`);
               expect(flameSprites).toContain(sample.spriteId);
-              const r = shotScreenRect(sample, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY);
+              const r = shotScreenRect(sample, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY, sprite.pixelScale);
               const reach = s.originY / FX_SCALE - r.top;
               worstReachPx = Math.max(worstReachPx, reach);
               expect(reach, `${sample.spriteId} Lv${tier.level} y=${s.y} a=${a}`).toBeLessThanOrEqual(capPx);
-              const unclamped = shotScreenRect({ ...sample, minTop: -Infinity }, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY);
+              const unclamped = shotScreenRect({ ...sample, minTop: -Infinity }, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY, sprite.pixelScale);
               if (unclamped.top < r.top) clampedFrames++;
               if (sample.spriteId.startsWith('shot_flame_tip')) tipFrames++;
               expect(r.height).toBeGreaterThanOrEqual(1);
@@ -1350,7 +1372,7 @@ describe('v02 Shark Fire plume: drawn leading edge never passes the 250 px hard 
     const sample: PlayerShotRenderSample = { spriteId: 'shot_flame_backdraft_lv4', pilot: 0, x: 135, y: 160, scaleX: 1.35, scaleY: 1.25, minTop: 155, maxBottom: null };
     const sprite = baked.get('shot_flame_backdraft_lv4');
     if (!sprite) throw new Error('missing sprite');
-    const r = shotScreenRect(sample, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY);
+    const r = shotScreenRect(sample, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY, sprite.pixelScale);
     expect(r.top).toBe(155);
     const clamped = measurePlayerVfxCoverage([sample], baked).coveredPx;
     const free = measurePlayerVfxCoverage([{ ...sample, minTop: -Infinity }], baked).coveredPx;

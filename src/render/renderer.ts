@@ -24,7 +24,7 @@ import {
   type RenderDiagnostics,
 } from '@content/display';
 import { ENEMIES } from '@content/enemies';
-import type { EnemyId, SectorId } from '@content/types';
+import type { AirframeId, EnemyId, SectorId } from '@content/types';
 import { FX_SCALE } from '@sim/constants';
 import type { EnemyBulletSlot, EnemySlot, PickupKind } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
@@ -52,9 +52,13 @@ import { Sector1TerrainField, worldYToScreenY } from './terrain/sectorTerrainFie
 import { TerrainRibbon } from './terrain/terrainRibbon';
 import { createPixiAtlas, type SpriteAtlas } from './sprites/atlas';
 import {
+  AIRFRAME_PROPULSION,
+  AIRFRAME_WING_POD_SOCKETS,
   BOSS_S1_CORE_CENTER,
   BOSS_S1_TURRET_SOCKETS,
+  airframeSpriteId,
   bakeProceduralSprites,
+  type BankIdx,
   type RawBakedSprite,
   type SpriteId,
 } from './sprites/proceduralBakery';
@@ -179,6 +183,51 @@ const TURRET_SPRITES: Readonly<Record<TurretKey, SpriteId>> = {
   rl: 'boss_s1_turret_rl',
   rr: 'boss_s1_turret_rr',
 };
+const BOSS_TREAD_FRAMES: readonly SpriteId[] = [
+  'boss_s1_treads_0',
+  'boss_s1_treads_1',
+  'boss_s1_treads_2',
+  'boss_s1_treads_3',
+];
+const BOSS_SCAR_SPRITES: readonly SpriteId[] = [
+  'boss_s1_hull_scar_1',
+  'boss_s1_hull_scar_2',
+  'boss_s1_hull_scar_3',
+];
+const PROP_BLUR_FRAMES: readonly SpriteId[] = ['fx_prop_blur_0', 'fx_prop_blur_1', 'fx_prop_blur_2'];
+const AFTERBURNER_FRAMES: readonly SpriteId[] = ['fx_afterburner_0', 'fx_afterburner_1', 'fx_afterburner_2'];
+const WATER_GEYSER_FRAMES: readonly SpriteId[] = [
+  'fx_water_geyser_0',
+  'fx_water_geyser_1',
+  'fx_water_geyser_2',
+  'fx_water_geyser_3',
+];
+const DEBRIS_PLATE_SPRITES: readonly SpriteId[] = ['fx_debris_plate_0', 'fx_debris_plate_1', 'fx_debris_plate_2'];
+const STEAM_JET_SPRITES: readonly SpriteId[] = ['fx_steam_jet_0', 'fx_steam_jet_1', 'fx_steam_jet_2'];
+
+interface SplitTurretSpec {
+  readonly id: SpriteId;
+  /** Local turret ring offset along hull forward (+Y) in logical px. */
+  readonly offsetY: number;
+}
+
+const ENEMY_SPLIT_TURRETS: Readonly<Partial<Record<EnemyId, SplitTurretSpec>>> = {
+  enemy_light_tank: { id: 'enemy_tank_light_turret', offsetY: 0.5 },
+  enemy_heavy_tank: { id: 'enemy_tank_heavy_turret', offsetY: 0.5 },
+  enemy_aa_turret: { id: 'enemy_aa_turret_gun', offsetY: 0 },
+};
+
+function bankSideScale(side: -1 | 1, bank: BankIdx): number {
+  if (bank === 0) return 1;
+  if (side < 0) {
+    if (bank === -2) return 0.72;
+    if (bank === -1) return 0.88;
+    return bank === 2 ? 0.96 : 0.98;
+  }
+  if (bank === 2) return 0.72;
+  if (bank === 1) return 0.88;
+  return bank === -2 ? 0.96 : 0.98;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Ship wingtip power lights (L3, zero L4 coverage cost)
@@ -193,34 +242,46 @@ export interface WingtipPip {
   readonly gold: boolean;
 }
 
-/** Wingtip columns of the 20×22 plane (centre-anchored), symmetric about x = −0.5. */
-const WING_TIP_DX = 9;
-const WING_INNER_DX = 6;
-const WING_PIP_DY = -4;
-/** Banked (low) wing is foreshortened to 0.74× in the procedural plane art. */
-const BANK_FORESHORTEN = 0.74;
+interface AirframeWingPipSpec {
+  readonly tipDx: number;
+  readonly innerDx: number;
+  readonly dy: number;
+}
+
+/** Per-airframe wing rows aligned directly onto the opaque wings of the 40×44 (2×) hulls. */
+const AIRFRAME_WING_PIPS: Readonly<Record<AirframeId, AirframeWingPipSpec>> = {
+  chassis_balanced: { tipDx: 8, innerDx: 5, dy: 2 },
+  chassis_interceptor: { tipDx: 6, innerDx: 4, dy: 4 },
+  chassis_gunship: { tipDx: 9, innerDx: 6, dy: 1 },
+  chassis_phantom: { tipDx: 9, innerDx: 6, dy: 4 },
+};
 
 /**
  * Wingtip energy pips for a weapon level: Lv 1 none, Lv 2 two tip lights, Lv 3 four lights
- * (tips + inner), Lv 4 bright gold wings (four 2 px gold bars). `bank`: −1 left wing low,
- * +1 right wing low (matches `plane_p*_left/right`).
+ * (tips + inner), Lv 4 bright gold wings (four 2 px gold bars). `bank`: negative = left wing
+ * low, positive = right wing low (`-2..+2` matching the 5-angle banked airframe art).
  */
-export function wingtipPips(weaponLevel: number, bank: -1 | 0 | 1 = 0): readonly WingtipPip[] {
+export function wingtipPips(
+  weaponLevel: number,
+  bank: BankIdx = 0,
+  airframeId: AirframeId = 'chassis_balanced',
+): readonly WingtipPip[] {
   if (weaponLevel <= 1) return [];
+  const spec = AIRFRAME_WING_PIPS[airframeId];
   const gold = weaponLevel >= 4;
   const w: 1 | 2 = gold ? 2 : 1;
   const span = (dx: number, side: -1 | 1): number => {
-    const k = bank !== 0 && side === bank ? BANK_FORESHORTEN : 1;
+    const k = bankSideScale(side, bank);
     // left side spans [-dx, ...], right side mirrors around −0.5
     return side < 0 ? -Math.round(dx * k) : Math.round((dx - 1) * k) - (w - 1);
   };
   const out: WingtipPip[] = [
-    { dx: span(WING_TIP_DX, -1), dy: WING_PIP_DY, w, gold },
-    { dx: span(WING_TIP_DX, 1), dy: WING_PIP_DY, w, gold },
+    { dx: span(spec.tipDx, -1), dy: spec.dy, w, gold },
+    { dx: span(spec.tipDx, 1), dy: spec.dy, w, gold },
   ];
   if (weaponLevel >= 3) {
-    out.push({ dx: span(WING_INNER_DX, -1), dy: WING_PIP_DY, w, gold });
-    out.push({ dx: span(WING_INNER_DX, 1), dy: WING_PIP_DY, w, gold });
+    out.push({ dx: span(spec.innerDx, -1), dy: spec.dy, w, gold });
+    out.push({ dx: span(spec.innerDx, 1), dy: spec.dy, w, gold });
   }
   return out;
 }
@@ -242,8 +303,14 @@ export const AIR_SHADOW_ALPHA = 0.42;
 export const CLOUD_SHADOW_MAX_ALPHA = 0.18;
 /** Attack-timer countdown threshold (ticks) that renders L6a_Telegraphs. */
 export const TELEGRAPH_WINDOW_TICKS = 12;
-/** Freight train car spacing (logical px), matching `TRAIN_CAR_SPACING_PX` in `livingWorld.ts`. */
-const FREIGHT_CAR_SPACING_PX = 28;
+/** Freight train car spacing (logical px) sized for 2× `train_loco` (32 logical H) + `train_flatcar_*` (28 logical H). */
+const FREIGHT_LOCO_HALF_H = 16;
+const FREIGHT_CAR_HALF_H = 14;
+const FREIGHT_COUPLER_GAP = 3;
+function freightCarWorldOffset(carIdx: number): number {
+  if (carIdx <= 0) return 0;
+  return FREIGHT_LOCO_HALF_H + FREIGHT_CAR_HALF_H + FREIGHT_COUPLER_GAP + (carIdx - 1) * (FREIGHT_CAR_HALF_H * 2 + FREIGHT_COUPLER_GAP);
+}
 
 const QUARTER_TURN = Math.PI / 2;
 const TWO_PI = Math.PI * 2;
@@ -533,10 +600,11 @@ export class PixiRenderer {
   private readonly contactShadowPool: SpritePool;
   private readonly treadRutGraphics = new Graphics({ label: 'L1a_TreadRuts' });
   private readonly groundFxPool: SpritePool;
-  private readonly huskGraphics = new Graphics({ label: 'L1b_Husks' });
+  private readonly huskPool: SpritePool;
   private readonly smokeGraphics = new Graphics({ label: 'L1c_Smoke' });
   // L2 — Ground Units, Boss Colossus, Air Shadows (over Boss!), Mid-Air Clouds
-  private readonly trainGraphics = new Graphics({ label: 'L2a_Train' });
+  private readonly trainGraphics = new Graphics({ label: 'L2a_TrainCouplers' });
+  private readonly trainPool: SpritePool;
   private readonly groundUnitPool: SpritePool;
   private readonly bossPool: SpritePool;
   private readonly bossDamageGraphics = new Graphics({ label: 'L2a_BossDamage' });
@@ -558,6 +626,7 @@ export class PixiRenderer {
   // L5
   private readonly flakGraphics = new Graphics({ label: 'L5_flak' });
   private readonly waterDebrisGraphics = new Graphics({ label: 'L5a_WaterAndDebrisGfx' });
+  private readonly waterDebrisPool: SpritePool;
   private readonly fxPool: SpritePool;
   private readonly fxGraphics = new Graphics({ label: 'L5_rings' });
   private readonly bombFlash = new Sprite(Texture.WHITE);
@@ -648,17 +717,21 @@ export class PixiRenderer {
     l1ContactShadows.addChild(this.treadRutGraphics);
     const l1Decals = addSub(layers.L1_GroundFX, 'L1b_GroundDecals');
     const l1Craters = new Container({ label: 'craters' });
-    l1Decals.addChild(l1Craters, this.huskGraphics);
+    const l1Husks = new Container({ label: 'husks' });
+    l1Decals.addChild(l1Craters, l1Husks);
     const l1Smoke = addSub(layers.L1_GroundFX, 'L1c_GroundSmoke');
     l1Smoke.addChild(this.smokeGraphics);
     this.contactShadowPool = new SpritePool(l1ContactShadows);
     this.groundFxPool = new SpritePool(l1Craters);
+    this.huskPool = new SpritePool(l1Husks);
 
     // L2_GroundUnits: L2a_GroundAndBoss (ground + Boss Colossus), L2a_GroundFlash, L2b_AirShadows, L2c_MidAirClouds
     const l2GroundAndBoss = addSub(layers.L2_GroundUnits, 'L2a_GroundAndBoss');
+    const l2Train = new Container({ label: 'train' });
     const l2Ground = new Container({ label: 'ground' });
     const l2Boss = new Container({ label: 'boss' });
-    l2GroundAndBoss.addChild(this.trainGraphics, l2Ground, l2Boss, this.bossDamageGraphics);
+    l2GroundAndBoss.addChild(this.trainGraphics, l2Train, l2Ground, l2Boss, this.bossDamageGraphics);
+    this.trainPool = new SpritePool(l2Train);
     this.groundUnitPool = new SpritePool(l2Ground);
     this.bossPool = new SpritePool(l2Boss);
     const l2GroundFlash = addSub(layers.L2_GroundUnits, 'L2a_GroundFlash');
@@ -688,7 +761,9 @@ export class PixiRenderer {
     // L5_ExplosionsPickups: L5_flak (MUST stay child [0]), L5a_WaterAndDebris, fx, L5_rings, bombFlash
     layers.L5_ExplosionsPickups.addChild(this.flakGraphics);
     const l5WaterAndDebris = addSub(layers.L5_ExplosionsPickups, 'L5a_WaterAndDebris');
-    l5WaterAndDebris.addChild(this.waterDebrisGraphics);
+    const l5WaterDebrisSprites = new Container({ label: 'waterDebrisSprites' });
+    l5WaterAndDebris.addChild(this.waterDebrisGraphics, l5WaterDebrisSprites);
+    this.waterDebrisPool = new SpritePool(l5WaterDebrisSprites);
     const l5Fx = addSub(layers.L5_ExplosionsPickups, 'fx');
     this.fxPool = new SpritePool(l5Fx);
     layers.L5_ExplosionsPickups.addChild(this.fxGraphics);
@@ -850,6 +925,15 @@ export class PixiRenderer {
   private prebakeUnitSilhouettes(): void {
     for (const [id, raw] of this.baked) {
       if (raw.layer !== 'L2_GroundUnits' && raw.layer !== 'L3_AirUnits') continue;
+      if (
+        id.startsWith('fx_prop_blur_') ||
+        id.startsWith('fx_afterburner_') ||
+        id.startsWith('boss_s1_hull_scar_') ||
+        id.startsWith('boss_s1_treads_') ||
+        id.startsWith('boss_s1_turret_wreck')
+      ) {
+        continue;
+      }
       if (!this.flashTextures.has(id)) {
         this.flashTextures.set(id, textureFromRgba(silhouetteOf(raw), raw.width, raw.height, `flash:${id}`));
       }
@@ -1081,14 +1165,14 @@ export class PixiRenderer {
 
     this.drawTerrain(world, alpha, atlas);
     this.drawGroundFx(world, atlas);
-    this.drawLivingGroundAftermath(world, alpha);
+    this.drawLivingGroundAftermath(world, alpha, atlas);
 
     // Cross-pass altitude pools: ground contact shadows (L1a), ground+boss flashes (L2a), air shadows (L2b).
     this.contactShadowPool.begin();
     this.groundFlashPool.begin();
     this.airShadowPool.begin();
 
-    this.drawFreightTrain();
+    this.drawFreightTrain(atlas);
     this.drawEnemies(world, alpha, atlas);
     this.drawBoss(world, alpha, atlas);
 
@@ -1100,7 +1184,7 @@ export class PixiRenderer {
     this.airShadowPool.end();
 
     this.drawPlayerFire(world, alpha, atlas, app);
-    this.drawLivingWaterAndDebris();
+    this.drawLivingWaterAndDebris(atlas);
     this.drawFxAndPickups(world, alpha, atlas);
     this.drawEnemyBullets(world, alpha, atlas);
     this.drawHitboxes(world, alpha, atlas);
@@ -1257,7 +1341,7 @@ export class PixiRenderer {
     for (const en of world.pools.enemies) {
       if (!en.active || en.bossPartId !== null || en.enemyId === null) continue;
       const ground = en.layer === 'ground';
-      this.drawEnemy(en, alpha, world.timeline.scrollSpeedFx, atlas, ground, ground ? gp : ap, ground ? gf : af);
+      this.drawEnemy(world, en, alpha, world.timeline.scrollSpeedFx, atlas, ground, ground ? gp : ap, ground ? gf : af);
     }
     gp.end();
     ap.end();
@@ -1265,6 +1349,7 @@ export class PixiRenderer {
   }
 
   private drawEnemy(
+    world: Readonly<WorldState>,
     en: Readonly<EnemySlot>,
     alpha: number,
     scrollSpeedFx: number,
@@ -1278,21 +1363,24 @@ export class PixiRenderer {
     let id = ENEMY_SPRITES[enemyId];
     if (enemyId === 'enemy_shutter_bunker') {
       const pose = shutterBunkerPose(en.attackTimers[0]);
-      id = pose === 'closed' ? 'enemy_bunker_closed' : 'enemy_bunker_open';
+      id = pose === 'closed' ? 'enemy_bunker_closed' : pose === 'half' ? 'enemy_bunker_half' : 'enemy_bunker_open';
     }
     const recoil = this.vfx.living.getRecoilOffset(en.uid);
-    const x = interpEnemyX(en, alpha) + (ground ? recoil.x : 0);
-    const y = interpEnemyY(en, scrollSpeedFx, alpha) + (ground ? recoil.y : 0);
+    const splitTurret = ENEMY_SPLIT_TURRETS[enemyId];
+    const baseX = interpEnemyX(en, alpha) + (ground && !splitTurret ? recoil.x : 0);
+    const baseY = interpEnemyY(en, scrollSpeedFx, alpha) + (ground && !splitTurret ? recoil.y : 0);
     const rotation = ROTATING_ENEMIES.has(enemyId) && (en.vx !== 0 || en.vy !== 0) ? quantize16(faceVelocity(en.vx, en.vy)) : 0;
     if (enemyId === 'enemy_infantry_squad') {
-      for (const [ox, oy] of INFANTRY_OFFSETS) {
-        const s = this.place(pool, atlas, id, x + ox, y + oy);
-        if (ground) this.placeShadow(this.contactShadowPool, id, s, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.85);
-        this.overlayFlash(flashPool, id, s, en.uid);
+      for (let idx = 0; idx < INFANTRY_OFFSETS.length; idx++) {
+        const [ox, oy] = INFANTRY_OFFSETS[idx]!;
+        const frameId: SpriteId = (((world.tick >> 3) + idx) & 1) === 0 ? 'enemy_infantry' : 'enemy_infantry_1';
+        const s = this.place(pool, atlas, frameId, baseX + ox, baseY + oy);
+        if (ground) this.placeShadow(this.contactShadowPool, frameId, s, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.85);
+        this.overlayFlash(flashPool, frameId, s, en.uid);
       }
       return;
     }
-    const s = this.place(pool, atlas, id, x, y);
+    const s = this.place(pool, atlas, id, baseX, baseY);
     s.rotation = rotation;
     if (ground) {
       this.placeShadow(this.contactShadowPool, id, s, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.85);
@@ -1301,6 +1389,22 @@ export class PixiRenderer {
       this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, 1);
     }
     this.overlayFlash(flashPool, id, s, en.uid);
+
+    // Split rotating gun turret (tanks & AA emplacement): tracks nearest player & takes barrel recoil independently!
+    if (splitTurret) {
+      const cosR = Math.cos(rotation);
+      const sinR = Math.sin(rotation);
+      const tx = baseX - sinR * splitTurret.offsetY + recoil.x;
+      const ty = baseY + cosR * splitTurret.offsetY + recoil.y;
+      const turret = this.place(pool, atlas, splitTurret.id, tx, ty);
+      turret.rotation = this.nearestPlayer(world, tx, ty)
+        ? quantize16(faceVelocity(this.aimX - tx, this.aimY - ty))
+        : rotation;
+      if (ground) {
+        this.placeShadow(this.contactShadowPool, splitTurret.id, turret, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.72);
+      }
+      this.overlayFlash(flashPool, splitTurret.id, turret, en.uid);
+    }
   }
 
   // L2a boss (relocated under L2_GroundUnits so L2b_AirShadows glide over the Colossus!) ──
@@ -1322,8 +1426,14 @@ export class PixiRenderer {
       const top = by - cy;
       const hull = this.place(pool, atlas, 'boss_s1_hull', bx, by);
       this.placeShadow(this.contactShadowPool, 'boss_s1_hull', hull, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.9);
-      const treadFrame: SpriteId = ((world.tick >> 2) & 1) === 0 ? 'boss_s1_treads_0' : 'boss_s1_treads_1';
+      const treadFrame = BOSS_TREAD_FRAMES[(world.tick >> 2) & 3]!;
       this.place(pool, atlas, treadFrame, bx, by);
+
+      // Progressive baked 2× battle scars (tier 1..3) layered cleanly over hull plates & treads
+      if (livingBoss.scarTier >= 1) {
+        const scarId = BOSS_SCAR_SPRITES[Math.min(2, livingBoss.scarTier - 1)]!;
+        this.place(pool, atlas, scarId, bx, by);
+      }
 
       const parts = this.bossPartsScratch;
       parts.clear();
@@ -1345,35 +1455,50 @@ export class PixiRenderer {
           if (hasTarget) s.rotation = turretBarrelRotation(this.aimX - tx, this.aimY - ty);
           this.overlayFlash(flashPool, id, s, part.uid);
         } else {
-          this.place(pool, atlas, 'boss_s1_turret_wreck', tx, ty);
+          const wreckId: SpriteId = key === 'fr' || key === 'rl' ? 'boss_s1_turret_wreck_1' : 'boss_s1_turret_wreck';
+          this.place(pool, atlas, wreckId, tx, ty);
         }
       }
+
+      // Core bay + 24-tick retracting blast shutters (`boss_s1_core_locked` → sliding leaves → `boss_s1_core_exposed`)
       const exposed = boss.totalHardpoints > 0 ? boss.destroyedHardpoints >= boss.totalHardpoints : turretsAlive === 0;
-      const coreId: SpriteId = exposed ? 'boss_s1_core_exposed' : 'boss_s1_core_locked';
-      const core = this.place(pool, atlas, coreId, left + cx, top + cy);
-      if (exposed) {
-        const glow = this.place(pool, atlas, 'boss_s1_core_exposed', left + cx, top + cy);
+      const coreX = left + cx;
+      const coreY = top + cy;
+      const openT = exposed
+        ? livingBoss.shutterAnimRemainingTicks > 0
+          ? livingBoss.shutterOpenT
+          : 1
+        : livingBoss.shutterOpenT;
+      const pulse = 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
+      let coreSprite: Sprite;
+      let coreFlashId: SpriteId;
+
+      if (openT <= 0.01) {
+        coreFlashId = 'boss_s1_core_locked';
+        coreSprite = this.place(pool, atlas, coreFlashId, coreX, coreY);
+      } else if (openT < 0.99) {
+        coreFlashId = 'boss_s1_core_bay';
+        coreSprite = this.place(pool, atlas, coreFlashId, coreX, coreY);
+        const glow = this.place(pool, atlas, 'boss_s1_core_bay', coreX, coreY);
         glow.blendMode = 'add';
-        glow.alpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24));
+        glow.alpha = (0.22 + 0.34 * pulse) * Math.min(1, openT * 1.4);
+        // Retract left & right blast shutters cleanly inside the ±14 logical-px recessed bay rails
+        const leafLogicalW = 14 - openT * 11; // 14 → 3 logical px
+        const leafScaleX = leafLogicalW / 16; // sprite is 32px = 16 logical px wide
+        const leafScaleY = 48 / 56;
+        const leftDoor = this.place(pool, atlas, 'boss_s1_shutter_left', coreX - 14 + leafLogicalW * 0.5, coreY);
+        leftDoor.scale.set(leftDoor.scale.x * leafScaleX, leftDoor.scale.y * leafScaleY);
+        const rightDoor = this.place(pool, atlas, 'boss_s1_shutter_right', coreX + 14 - leafLogicalW * 0.5, coreY);
+        rightDoor.scale.set(rightDoor.scale.x * leafScaleX, rightDoor.scale.y * leafScaleY);
+      } else {
+        coreFlashId = 'boss_s1_core_exposed';
+        coreSprite = this.place(pool, atlas, coreFlashId, coreX, coreY);
+        const glow = this.place(pool, atlas, 'boss_s1_core_exposed', coreX, coreY);
+        glow.blendMode = 'add';
+        glow.alpha = 0.25 + 0.35 * pulse;
       }
-      // Progressive hull crack/scorch scar overlays driven by LivingWorldSystem scarTier (1..3)
-      if (livingBoss.scarTier >= 1) {
-        const bxp = Math.round(bx * RENDER_SCALE);
-        const byp = Math.round(by * RENDER_SCALE);
-        dmg.moveTo(bxp - 44, byp - 18).lineTo(bxp - 26, byp - 6).lineTo(bxp - 34, byp + 10)
-          .stroke({ width: 2, color: V03_LIVING.huskDark, alpha: 0.75 });
-        if (livingBoss.scarTier >= 2) {
-          dmg.moveTo(bxp + 40, byp - 20).lineTo(bxp + 20, byp + 2).lineTo(bxp + 34, byp + 22)
-            .stroke({ width: 2, color: V03_LIVING.huskDark, alpha: 0.85 });
-          dmg.circle(bxp - 24, byp + 16, 8).fill({ color: V03_LIVING.huskDark, alpha: 0.45 });
-        }
-        if (livingBoss.scarTier >= 3) {
-          dmg.moveTo(bxp - 14, byp - 44).lineTo(bxp + 6, byp - 28).lineTo(bxp - 4, byp - 12)
-            .stroke({ width: 3, color: V03_LIVING.huskEmber, alpha: 0.7 });
-          dmg.circle(bxp + 26, byp - 14, 10).fill({ color: V03_LIVING.huskDark, alpha: 0.55 });
-        }
-      }
-      if (boss.coreUid > 0) this.overlayFlash(flashPool, coreId, core, boss.coreUid);
+
+      if (boss.coreUid > 0) this.overlayFlash(flashPool, coreFlashId, coreSprite, boss.coreUid);
       parts.clear();
     } else if (wreck.active) {
       // 0–119 tick Boss Chain-Detonation & Split Blackened Hulk aftermath actor
@@ -1383,34 +1508,34 @@ export class PixiRenderer {
         const hull = this.place(pool, atlas, 'boss_s1_hull', wx, wy);
         hull.tint = wreck.phase === 'implosion' ? 0xfff0cc : 0xb8b2a8;
         this.placeShadow(this.contactShadowPool, 'boss_s1_hull', hull, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.8);
+        this.place(pool, atlas, 'boss_s1_hull_scar_3', wx, wy);
         const [cx, cy] = BOSS_S1_CORE_CENTER;
         for (const key of TURRET_KEYS) {
           const [sx, sy] = BOSS_S1_TURRET_SOCKETS[key];
-          this.place(pool, atlas, 'boss_s1_turret_wreck', wx - cx + sx, wy - cy + sy);
+          const wreckId: SpriteId = key === 'fr' || key === 'rl' ? 'boss_s1_turret_wreck_1' : 'boss_s1_turret_wreck';
+          this.place(pool, atlas, wreckId, wx - cx + sx, wy - cy + sy);
         }
         const core = this.place(pool, atlas, 'boss_s1_core_exposed', wx, wy);
         core.alpha = 0.9;
       } else {
-        // Split blackened iron hulk halves drifting downward across ticks 82..119
+        // Baked 2× split blackened iron hulk drifting downward across ticks 82..119
+        const hulk = this.place(pool, atlas, 'boss_s1_hulk_split', wx, wy);
+        this.placeShadow(this.contactShadowPool, 'boss_s1_hulk_split', hulk, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.78);
+        // Subtle cooling molten slag embers pulsing down the torn central chasm
         const rx = Math.round(wx * RENDER_SCALE);
         const ry = Math.round(wy * RENDER_SCALE);
-        const gap = Math.round(wreck.splitGapPx * RENDER_SCALE);
-        dmg.rect(rx - 108 - gap, ry - 66, 102, 132).fill({ color: V03_LIVING.huskDark, alpha: 0.92 })
-          .stroke({ width: 2, color: V03_LIVING.huskRim, alpha: 0.75 });
-        dmg.rect(rx + 6 + gap, ry - 66, 102, 132).fill({ color: V03_LIVING.huskDark, alpha: 0.92 })
-          .stroke({ width: 2, color: V03_LIVING.huskRim, alpha: 0.75 });
-        dmg.rect(rx - 96 - gap, ry - 52, 78, 22).fill({ color: V03_LIVING.huskMid, alpha: 0.85 });
-        dmg.rect(rx + 18 + gap, ry - 52, 78, 22).fill({ color: V03_LIVING.huskMid, alpha: 0.85 });
-        dmg.circle(rx - 12 - gap, ry, 10).fill({ color: V03_LIVING.huskEmber, alpha: 0.65 });
-        dmg.circle(rx + 12 + gap, ry, 10).fill({ color: V03_LIVING.huskEmber, alpha: 0.65 });
+        const cool = Math.max(0.15, 1 - (wreck.ageTicks - 82) / 45);
+        const pulse = 0.65 + 0.35 * Math.sin((this.vfx.vfxTick * Math.PI) / 6);
+        dmg.circle(rx, ry - 4, 8).fill({ color: V03_LIVING.huskEmber, alpha: 0.48 * cool * pulse });
+        dmg.circle(rx - 4, ry + 14, 5).fill({ color: V03_LIVING.huskEmber, alpha: 0.38 * cool });
       }
     }
     pool.end();
     this.drawThermalFlak(world, alpha);
   }
 
-  /** L1a tread ruts, L1b semantic charred ground husks, and L1c rising dark ground smoke. */
-  private drawLivingGroundAftermath(world: Readonly<WorldState>, alpha: number): void {
+  /** L1a tread ruts, L1b 2× baked charred ground husks, and L1c rising dark ground smoke. */
+  private drawLivingGroundAftermath(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     const scrollPx = this.scrollPxScratch;
     // 1. L1a — Dark concrete scuff tread marks trailing BELOW (+Y) Boss Colossus treads
     const ruts = this.treadRutGraphics;
@@ -1463,22 +1588,17 @@ export class PixiRenderer {
       }
     }
 
-    // 2. L1b — Dedicated 48-slot charred ground husks (anchored to scrollPx)
-    const hg = this.huskGraphics;
-    hg.clear();
+    // 2. L1b — Dedicated 48-slot 2× baked charred ground husks (anchored to scrollPx)
+    const hp = this.huskPool;
+    hp.begin();
     for (const h of this.vfx.living.husks) {
       if (!h.active) continue;
       const sy = VfxSystem.groundAnchoredY(h.y, h.scrollAtSpawnPx, scrollPx);
       if (sy < -40 || sy > PLAYFIELD_H + 40) continue;
-      const rx = Math.round(h.x * RENDER_SCALE);
-      const ry = Math.round(sy * RENDER_SCALE);
-      const hw = h.kind === 'husk_tank_heavy' ? 22 : h.kind === 'husk_convoy' ? 18 : 16;
-      const hh = h.kind === 'husk_convoy' ? 30 : h.kind === 'husk_tank_heavy' ? 26 : 18;
-      hg.roundRect(rx - hw, ry - hh, hw * 2, hh * 2, 4).fill({ color: V03_LIVING.huskDark, alpha: 0.9 });
-      hg.roundRect(rx - hw + 3, ry - hh + 3, hw * 2 - 6, hh * 2 - 6, 2)
-        .stroke({ width: 2, color: V03_LIVING.huskRim, alpha: 0.7 });
-      hg.circle(rx, ry, Math.max(4, Math.floor(hw * 0.35))).fill({ color: V03_LIVING.huskEmber, alpha: 0.48 });
+      const s = this.place(hp, atlas, h.kind, h.x, sy);
+      s.alpha = 0.96;
     }
+    hp.end();
 
     // 3. L1c — Rising dark smoke plumes (strictly <= 0.40 alpha)
     const sg = this.smokeGraphics;
@@ -1493,26 +1613,30 @@ export class PixiRenderer {
     }
   }
 
-  /** L2a decorative Armored Freight Train rolling through Sector 1 Seg 5–6 rail corridor. */
-  private drawFreightTrain(): void {
+  /** L2a decorative 2× Armored Freight Train rolling through Sector 1 Seg 5–6 rail corridor. */
+  private drawFreightTrain(atlas: SpriteAtlas): void {
     const g = this.trainGraphics;
+    const pool = this.trainPool;
     g.clear();
+    pool.begin();
     const tr = this.vfx.living.train;
-    if (!tr.active) return;
+    if (!tr.active) {
+      pool.end();
+      return;
+    }
     const scrollPx = this.scrollPxScratch;
     const cx = Math.round(tr.x * RENDER_SCALE);
 
-    // Draw couplers strictly between adjacent cars (i = 0..cars-2), connecting car (i+1)'s
-    // south coupling edge to car i's north edge (zero dangling bar behind the caboose).
+    // Draw steel couplers strictly between adjacent cars (i = 0..cars-2; zero dangling bar behind caboose)
     for (let i = 0; i < tr.cars - 1; i++) {
-      const syA = worldYToScreenY(tr.worldY + i * FREIGHT_CAR_SPACING_PX, scrollPx);
-      const syB = worldYToScreenY(tr.worldY + (i + 1) * FREIGHT_CAR_SPACING_PX, scrollPx);
+      const syA = worldYToScreenY(tr.worldY + freightCarWorldOffset(i), scrollPx);
+      const syB = worldYToScreenY(tr.worldY + freightCarWorldOffset(i + 1), scrollPx);
       if (syA < -48 && syB < -48) continue;
       if (syA > PLAYFIELD_H + 48 && syB > PLAYFIELD_H + 48) continue;
       const cyA = Math.round(syA * RENDER_SCALE);
       const cyB = Math.round(syB * RENDER_SCALE);
-      const hhA = i === 0 ? 24 : 22;
-      const hhB = 22;
+      const hhA = (i === 0 ? FREIGHT_LOCO_HALF_H : FREIGHT_CAR_HALF_H) * RENDER_SCALE;
+      const hhB = FREIGHT_CAR_HALF_H * RENDER_SCALE;
       const couplerTop = cyB + hhB - 2;
       const couplerBot = cyA - hhA + 2;
       const couplerH = couplerBot - couplerTop;
@@ -1522,22 +1646,13 @@ export class PixiRenderer {
     }
 
     for (let i = 0; i < tr.cars; i++) {
-      const sy = worldYToScreenY(tr.worldY + i * FREIGHT_CAR_SPACING_PX, scrollPx);
+      const sy = worldYToScreenY(tr.worldY + freightCarWorldOffset(i), scrollPx);
       if (sy < -48 || sy > PLAYFIELD_H + 48) continue;
-      const cy = Math.round(sy * RENDER_SCALE);
-      const isLoco = i === 0;
-      const hw = isLoco ? 13 : 12;
-      const hh = isLoco ? 24 : 22;
-      // Contact shadow + dark chassis + riveted steel roof
-      g.rect(cx - hw + 4, cy - hh + 5, hw * 2, hh * 2).fill({ color: 0x000000, alpha: 0.35 });
-      g.rect(cx - hw, cy - hh, hw * 2, hh * 2)
-        .fill({ color: isLoco ? V03_LIVING.bridgeDark : V03_LIVING.bridgeMid, alpha: 1 })
-        .stroke({ width: 2, color: V03_LIVING.bridgeHi, alpha: 0.85 });
-      g.rect(cx - hw + 4, cy - hh + 6, hw * 2 - 8, hh * 2 - 12).fill({ color: V03_LIVING.bridgeLight, alpha: 0.9 });
-      if (isLoco) {
-        g.circle(cx, cy + hh - 9, 5).fill({ color: V03_LIVING.huskDark, alpha: 1 });
-      }
+      const carId: SpriteId = i === 0 ? 'train_loco' : (i & 1) === 1 ? 'train_flatcar_0' : 'train_flatcar_1';
+      const s = this.place(pool, atlas, carId, tr.x, sy);
+      this.placeShadow(this.contactShadowPool, carId, s, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.82);
     }
+    pool.end();
   }
 
   /** L3a subtle muted cool-silver wingtip contrails (zero GC). */
@@ -1559,47 +1674,57 @@ export class PixiRenderer {
     }
   }
 
-  /** L5a muted cyan-grey water geysers & ripples, tumbling hull debris, dark-brass casings, steam/arcs, enemy muzzles. */
-  private drawLivingWaterAndDebris(): void {
+  /** L5a 2× water geysers/ripples, baked tumbling armor debris, dark-brass casings, steam jets/arcs, enemy muzzles. */
+  private drawLivingWaterAndDebris(atlas: SpriteAtlas): void {
     const g = this.waterDebrisGraphics;
+    const pool = this.waterDebrisPool;
     g.clear();
+    pool.begin();
     const scrollPx = this.scrollPxScratch;
 
-    // 1. Water geysers & concentric ripples (muted cyan-grey — never pure white!)
+    // 1. Water geysers (2× 4-frame plumes) & concentric ripples (muted cyan-grey — never pure white!)
     for (const wf of this.vfx.waterFx) {
       if (!wf.active) continue;
       const sy = wf.groundAnchored ? VfxSystem.groundAnchoredY(wf.y, wf.scrollAtSpawnPx, scrollPx) : wf.y;
       if (sy < -48 || sy > PLAYFIELD_H + 48) continue;
-      const rx = Math.round(wf.x * RENDER_SCALE);
-      const ry = Math.round(sy * RENDER_SCALE);
       const t = wf.ageTicks / Math.max(1, wf.maxTicks);
       const fade = 1 - t;
       if (wf.kind === 'ripple') {
-        g.circle(rx, ry, Math.max(3, wf.radius * RENDER_SCALE))
+        g.circle(Math.round(wf.x * RENDER_SCALE), Math.round(sy * RENDER_SCALE), Math.max(3, wf.radius * RENDER_SCALE))
           .stroke({ width: 2, color: wf.foamColor, alpha: 0.65 * fade });
       } else {
-        const h = Math.max(6, wf.height * RENDER_SCALE);
-        const w = Math.max(4, wf.radius * RENDER_SCALE);
-        g.ellipse(rx, ry - h * 0.45, w, h * 0.55).fill({ color: wf.color, alpha: 0.85 * fade });
-        g.ellipse(rx, ry - h * 0.55, w * 0.55, h * 0.42).fill({ color: wf.foamColor, alpha: 0.85 * fade });
+        const frame = Math.min(3, Math.floor(t * 4));
+        const geyserId = WATER_GEYSER_FRAMES[frame]!;
+        const sc = Math.max(0.55, Math.min(1.15, wf.maxHeight / 22));
+        const s = this.place(pool, atlas, geyserId, wf.x, sy - 10 * sc);
+        s.scale.set(s.scale.x * sc, s.scale.y * sc);
+        s.alpha = t > 0.7 ? Math.max(0.15, (1 - t) / 0.3) * 0.92 : 0.92;
       }
     }
 
-    // 2. Tumbling steel debris & bridge girders (low-luminance charcoal/steel under L6!)
-    for (const db of this.vfx.debris) {
+    // 2. Tumbling 2× steel armor debris plates & rotating bridge girders (low-luminance under L6!)
+    for (let i = 0; i < this.vfx.debris.length; i++) {
+      const db = this.vfx.debris[i]!;
       if (!db.active) continue;
       const sy = db.groundAnchored ? VfxSystem.groundAnchoredY(db.y, db.scrollAtSpawnPx, scrollPx) : db.y;
       if (sy < -32 || sy > PLAYFIELD_H + 32) continue;
       const fade = Math.min(1, (1 - db.ageTicks / Math.max(1, db.maxTicks)) * 2);
-      const rx = Math.round(db.x * RENDER_SCALE);
-      const ry = Math.round(sy * RENDER_SCALE);
-      const len = (db.kind === 'girder' ? 14 : db.kind === 'armor_plate' ? 10 : 7) * db.scale;
-      const thick = (db.kind === 'girder' ? 4 : 6) * db.scale;
-      const c = Math.cos(db.rotation);
-      const s = Math.sin(db.rotation);
-      g.moveTo(rx - c * len * 0.5, ry - s * len * 0.5)
-        .lineTo(rx + c * len * 0.5, ry + s * len * 0.5)
-        .stroke({ width: thick, color: db.color, alpha: 0.9 * fade });
+      if (db.kind === 'girder') {
+        const rx = Math.round(db.x * RENDER_SCALE);
+        const ry = Math.round(sy * RENDER_SCALE);
+        const len = 14 * db.scale;
+        const c = Math.cos(db.rotation);
+        const s = Math.sin(db.rotation);
+        g.moveTo(rx - c * len * 0.5, ry - s * len * 0.5)
+          .lineTo(rx + c * len * 0.5, ry + s * len * 0.5)
+          .stroke({ width: 4 * db.scale, color: db.color, alpha: 0.9 * fade });
+      } else {
+        const plateId = DEBRIS_PLATE_SPRITES[i % 3]!;
+        const s = this.place(pool, atlas, plateId, db.x, sy);
+        s.rotation = db.rotation;
+        s.scale.set(s.scale.x * db.scale, s.scale.y * db.scale);
+        s.alpha = 0.92 * fade;
+      }
     }
 
     // 3. Dark tarnished brass casings
@@ -1610,13 +1735,14 @@ export class PixiRenderer {
         .fill({ color: cs.color, alpha: 0.9 * fade });
     }
 
-    // 4. Pressurized steam jets & blue electrical arcs
+    // 4. Pressurized 2× steam jets & blue electrical arcs
     for (const sa of this.vfx.steamArcs) {
       if (!sa.active) continue;
-      const fade = 1 - sa.ageTicks / Math.max(1, sa.maxTicks);
-      const rx = Math.round(sa.x * RENDER_SCALE);
-      const ry = Math.round(sa.y * RENDER_SCALE);
+      const t = sa.ageTicks / Math.max(1, sa.maxTicks);
+      const fade = 1 - t;
       if (sa.kind === 'electric_arc') {
+        const rx = Math.round(sa.x * RENDER_SCALE);
+        const ry = Math.round(sa.y * RENDER_SCALE);
         const ex = Math.round(sa.endX * RENDER_SCALE);
         const ey = Math.round(sa.endY * RENDER_SCALE);
         const mx = Math.round((rx + ex) * 0.5 + (((sa.ageTicks & 1) === 0 ? 1 : -1) * 4));
@@ -1626,8 +1752,12 @@ export class PixiRenderer {
         g.moveTo(rx, ry).lineTo(mx, my).lineTo(ex, ey)
           .stroke({ width: 1.5, color: sa.coreColor, alpha: 0.95 * fade });
       } else {
-        g.circle(rx, ry, Math.max(3, sa.width * RENDER_SCALE * (0.6 + 0.6 * (1 - fade))))
-          .fill({ color: sa.color, alpha: 0.55 * fade });
+        const steamId = STEAM_JET_SPRITES[Math.min(2, Math.floor(t * 3))]!;
+        const s = this.place(pool, atlas, steamId, sa.x, sa.y);
+        if (sa.vx !== 0 || sa.vy !== 0) s.rotation = Math.atan2(sa.vy, sa.vx);
+        const sc = 0.7 + 0.55 * t;
+        s.scale.set(s.scale.x * sc, s.scale.y * sc);
+        s.alpha = 0.65 * fade;
       }
     }
 
@@ -1640,6 +1770,7 @@ export class PixiRenderer {
       g.circle(rx, ry, 5 * fade + 2).fill({ color: RUNTIME_COLORS.enemyMuzzleFlash.color, alpha: 0.9 * fade });
       g.circle(rx, ry, 2.5 * fade + 1).fill({ color: RUNTIME_COLORS.enemyMuzzleCore.color, alpha: 0.95 * fade });
     }
+    pool.end();
   }
 
   /**
@@ -1696,6 +1827,7 @@ export class PixiRenderer {
     pool.begin();
     this.shipDrawn[0] = false;
     this.shipDrawn[1] = false;
+    const propFrame = (this.vfx.vfxTick >> 1) % 3;
     for (const p of world.players) {
       if (!isDrawnPilot(p)) continue;
       const x = fx(p.prevX + (p.x - p.prevX) * alpha);
@@ -1703,23 +1835,60 @@ export class PixiRenderer {
       this.shipX[p.pilot] = x;
       this.shipY[p.pilot] = y;
       this.shipDrawn[p.pilot] = true;
-      const dx = p.x - p.prevX;
-      const bank = dx > 64 ? 'right' : dx < -64 ? 'left' : 'center';
-      const id = `plane_p${p.pilot + 1}_${bank}` as SpriteId;
+      const bank5 = this.vfx.living.pilotBankIndex(p.pilot);
+      const airframeId = p.loadout.airframeId;
+      const id = airframeSpriteId(airframeId, p.pilot, bank5);
       const blink = p.iFrames > 0 && ((world.tick >> 2) & 1) === 1;
-      const shadowAlpha = blink ? 0.35 : 1;
+      const unitAlpha = blink ? 0.35 : 1;
+
+      // Wingman drone (orbiting on left flank)
       if (p.loadout.wingman) {
         const pod: SpriteId = p.loadout.wingman.moduleId.includes('point_defense') ? 'drone_point_defense' : 'drone_flank';
         const bob = Math.round(Math.sin(((world.tick + p.pilot * 20) * 2 * Math.PI) / 60));
         const d = this.place(pool, atlas, pod, x - 15, y + 8 + bob);
         if (blink) d.alpha = 0.35;
-        this.placeShadow(this.airShadowPool, pod, d, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, shadowAlpha);
+        this.placeShadow(this.airShadowPool, pod, d, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, unitAlpha);
       }
+
+      // Jet afterburners render beneath the fuselage nozzle before the hull
+      const prop = AIRFRAME_PROPULSION[airframeId];
+      if (prop.kind === 'jet') {
+        const jetId = AFTERBURNER_FRAMES[propFrame]!;
+        for (const [ox, oy] of prop.offsets) {
+          const sx = ox === 0 ? 0 : ox * bankSideScale(ox < 0 ? -1 : 1, bank5);
+          const jet = this.place(pool, atlas, jetId, x + sx, y + oy);
+          jet.alpha = blink ? 0.3 : 0.92;
+        }
+      }
+
+      // 5-angle banked 2× Hangar airframe + matching air shadow on L2b_AirShadows
       const s = this.place(pool, atlas, id, x, y);
       if (blink) s.alpha = 0.35;
-      // Player air-shadow on L2b_AirShadows: glides visibly over terrain, tanks, and Boss Colossus!
-      this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, shadowAlpha);
-      this.drawWingtipPips(pool, p.weaponLevel, bank === 'left' ? -1 : bank === 'right' ? 1 : 0, s.position.x, s.position.y, blink);
+      this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, unitAlpha);
+
+      // Socketed wing weapon pods at Lv 2+ (foreshortened cleanly with roll angle)
+      if (p.weaponLevel >= 2) {
+        const podId: SpriteId = p.weaponLevel >= 4 ? 'wing_pod_lv4' : p.weaponLevel === 3 ? 'wing_pod_lv3' : 'wing_pod_lv2';
+        const sockets = AIRFRAME_WING_POD_SOCKETS[airframeId];
+        for (const [ox, oy] of sockets) {
+          const sx = ox * bankSideScale(ox < 0 ? -1 : 1, bank5);
+          const pod = this.place(pool, atlas, podId, x + sx, y + oy);
+          if (blink) pod.alpha = 0.35;
+        }
+      }
+
+      // Propeller blur discs render over the nose / nacelle spinners
+      if (prop.kind === 'prop') {
+        const propId = PROP_BLUR_FRAMES[propFrame]!;
+        for (const [ox, oy] of prop.offsets) {
+          const sx = ox === 0 ? 0 : ox * bankSideScale(ox < 0 ? -1 : 1, bank5);
+          const disc = this.place(pool, atlas, propId, x + sx, y + oy);
+          disc.alpha = blink ? 0.3 : 0.88;
+        }
+      }
+
+      this.drawWingtipPips(pool, p.weaponLevel, bank5, airframeId, s.position.x, s.position.y, blink);
+
       // Level-up white silhouette flash (6 ticks, reduced-flash aware).
       const fa = this.vfx.pilotFlashAlpha(p.pilot);
       if (fa > 0) {
@@ -1737,8 +1906,16 @@ export class PixiRenderer {
   }
 
   /** Crisp glowing wingtip power lights on L3 (Lv 2: 2, Lv 3: 4, Lv 4: gold wings), scaled 2×. */
-  private drawWingtipPips(pool: SpritePool, weaponLevel: number, bank: -1 | 0 | 1, xRenderPx: number, yRenderPx: number, blink: boolean): void {
-    const pips = wingtipPips(weaponLevel, bank);
+  private drawWingtipPips(
+    pool: SpritePool,
+    weaponLevel: number,
+    bank: BankIdx,
+    airframeId: AirframeId,
+    xRenderPx: number,
+    yRenderPx: number,
+    blink: boolean,
+  ): void {
+    const pips = wingtipPips(weaponLevel, bank, airframeId);
     if (pips.length === 0) return;
     const pulse = 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
     const hot = pulse > 0.7;

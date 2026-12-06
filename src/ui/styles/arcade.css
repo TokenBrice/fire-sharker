@@ -599,9 +599,10 @@
   min-width: 0;
 }
 .fs-weapon-sub .fs-badge {
-  padding: 1px 4px;
-  font-size: 10px;
-  letter-spacing: 0.04em;
+  padding: 0 3px;
+  font-size: 11px;
+  line-height: 1.25;
+  letter-spacing: 0.03em;
 }
 .fs-secondary-row {
   display: inline-flex;
@@ -615,9 +616,9 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 1px 3px;
-  font: 700 10px/1.2 var(--font-mono);
-  letter-spacing: 0.04em;
+  padding: 0 3px;
+  font: 700 11px/1.2 var(--font-mono);
+  letter-spacing: 0.03em;
   color: var(--ink-dim);
   border: 1px solid var(--line);
   background: rgb(5 8 12 / 0.7);
@@ -630,7 +631,7 @@
   justify-content: center;
   min-width: 13px;
   padding: 0 2px;
-  font: 700 10px/12px var(--font-mono);
+  font: 700 11px/12px var(--font-mono);
   border-bottom-width: 1px;
 }
 .fs-swap-cue.is-pulsing {

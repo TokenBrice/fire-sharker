@@ -91,7 +91,7 @@ export const RUNTIME_COLORS = {
   beaconRingDark: { color: PICKUP.beaconRingDark, layer: 'L5_ExplosionsPickups' },
   warheadPulse: { color: ORDNANCE.warhead, layer: 'L5_ExplosionsPickups' },
   warheadFlash: { color: ORDNANCE.warheadFlash, layer: 'L5_ExplosionsPickups' },
-  coreGlow: { color: FX.fireYellow, layer: 'L3_AirUnits' },
+  coreGlow: { color: FX.fireYellow, layer: 'L2_GroundUnits' },
   shieldHalo: { color: HUD.shatter, layer: 'L7_PlayerHitboxes' },
   shatterRing: { color: HUD.shatter, layer: 'L8_InWorldHUD' },
   shatterCore: { color: HUD.shatterCore, layer: 'L8_InWorldHUD' },
@@ -659,7 +659,7 @@ export const HIT_SPARKS_BY_TIER: readonly [number, number, number, number] = [1,
 export const LV4_KILL_SPARK_SCALE = 1.5;
 /** Shark Fire plumes at the 250 px cap shed an ember roughly every 4 ticks. */
 export const FLAME_EMBER_PERIOD = 4;
-const BEAM_SPLASH_FRAMES: readonly SpriteId[] = ['fx_beam_splash_0', 'fx_beam_splash_1'];
+const BEAM_SPLASH_FRAMES: readonly SpriteId[] = ['fx_beam_splash_0', 'fx_beam_splash_1', 'fx_beam_splash_2'];
 
 const MAX_EXPLOSIONS = 96;
 const MAX_SPARKS = 384;
