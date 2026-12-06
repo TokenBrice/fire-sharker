@@ -210,6 +210,11 @@ export class Sector4DuneField implements BiomeTerrainField {
     this.lastScrollPx = effectiveScrollPx;
   }
 
+  /** World-Y where dry bastion transition begins (Seg 5+), or `null` before Seg 5. */
+  getBastionStartWorldY(): number | null {
+    return this.bastionStartWorldY;
+  }
+
   /** Smooth `0..1` oasis river blend (active on segments `1..4`, dry `0` on `0` and `5..7`). */
   oasisBlendAt(worldY: number): number {
     if (this.oasisStartWorldY === null || worldY <= this.oasisStartWorldY) return 0;
@@ -495,7 +500,9 @@ export class Sector4DuneField implements BiomeTerrainField {
   private buildBridgeSlot(slot: number): TerrainBridgeAnchor | null {
     if (slot < 0) return null;
     const worldY = BRIDGE_OFFSET_Y + slot * BRIDGE_SPACING_Y;
-    if (this.oasisBlendAt(worldY) < 0.85) return null;
+    // Check south edge (`worldY - BRIDGE_SPAN_H * 0.5`) so any bridge with even 0.3 px visible
+    // at/below `bastionStartWorldY` stays invariant across the Seg 4 -> 5 elastic seam!
+    if (this.oasisBlendAt(worldY - BRIDGE_SPAN_H * 0.5) < 0.85) return null;
     const centerX = Math.round(oasisCenterX(worldY));
     return {
       id: slot + 1,

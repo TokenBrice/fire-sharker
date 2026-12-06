@@ -84,6 +84,7 @@ import {
   sector1BotInput,
   type Sector1BotStyle,
 } from '../sim/bots/sector1Bots';
+import { campaignBotInput, createCampaignWorld } from '../sim/bots/campaignBots';
 
 const ALL_A11Y_MATRICES = [
   ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
@@ -1045,5 +1046,196 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
     expect(auditTerrainRgbaBuffer(deep, 'S4_L0a').violations).toEqual([]);
     expect(auditTerrainRgbaBuffer(water, 'S4_L0b').violations).toEqual([]);
     expect(auditTerrainRgbaBuffer(terrace, 'S4_L0c').violations).toEqual([]);
+  });
+
+  it('P0-5 S4 1-Frame Water Corridor Glitch Regression: waterSpriteA/B & gorgeSpriteA/B snap to x === 0 immediately on the Seg 4 -> 5 transition frame', () => {
+    const parentL0 = new Container({ label: 'L0_Terrain_S4_corridor' });
+    const field = new Sector4DuneField('sec_4_scorched_dune');
+    const ribbon = new TerrainRibbon(parentL0, field, BIOME_THEMES.sun_canyon);
+    try {
+      // Advance smoothly from Seg 0 -> Seg 4 (oasis corridor active: minX2x = 228)
+      field.observeTimeline('sec_4_scorched_dune', 0, 0);
+      ribbon.update({ scrollPx: 0 });
+      expect(ribbon.waterContainer.children[0]!.position.x).toBe(0);
+
+      field.observeTimeline('sec_4_scorched_dune', 1, 500);
+      ribbon.update({ scrollPx: 500 });
+      expect(ribbon.waterContainer.children[0]!.position.x).toBe(S4_OASIS_MIN_X * RENDER_SCALE);
+
+      field.observeTimeline('sec_4_scorched_dune', 4, 2_200);
+      ribbon.update({ scrollPx: 2_200 });
+      expect(ribbon.waterContainer.children[0]!.position.x).toBe(228);
+      expect(ribbon.waterContainer.children[1]!.position.x).toBe(228);
+
+      // Exact Seg 4 -> 5 transition frame: waterCorridorBounds2x() drops to null -> position.x MUST be 0 on THIS VERY FRAME!
+      field.observeTimeline('sec_4_scorched_dune', 5, 2_800);
+      ribbon.update({ scrollPx: 2_800 });
+      expect(ribbon.waterContainer.children[0]!.position.x).toBe(0);
+      expect(ribbon.waterContainer.children[1]!.position.x).toBe(0);
+      expect(ribbon.deepGorgeContainer.children[0]!.position.x).toBe(0);
+      expect(ribbon.deepGorgeContainer.children[1]!.position.x).toBe(0);
+      expect(field.getBastionStartWorldY()).toBe(2_800 + PLAYFIELD_H);
+    } finally {
+      ribbon.destroy();
+    }
+  });
+
+  it('P0-5 S2 scrollPx = 450 (and 438) Elastic-Seam Bridge Continuity & S4 0.3 px Bridge Sliver Continuity', () => {
+    // 1. S2 Azure Armada: visible sea_causeway at worldY = 810 MUST NOT pop when Seg 0 -> 1 hits at scrollPx = 450 or 438!
+    for (const seamScroll of [438, 450]) {
+      const field = new Sector2OceanField('sec_2_azure_armada');
+      field.observeTimeline('sec_2_azure_armada', 0, 0);
+
+      const bridgesBefore: TerrainBridgeAnchor[] = [];
+      field.queryBridgesInWorldYRange(seamScroll - BRIDGE_SPAN_H, seamScroll + PLAYFIELD_H + BRIDGE_SPAN_H, bridgesBefore);
+      const visibleBefore = bridgesBefore.filter(
+        (b) => b.worldY + b.spanH * 0.5 >= seamScroll && b.worldY - b.spanH * 0.5 <= seamScroll + PLAYFIELD_H,
+      );
+      expect(visibleBefore.some((b) => b.worldY === 810), `S2 scroll=${seamScroll} has visible bridge at 810`).toBe(true);
+
+      const gridBefore: SurfaceKind[] = [];
+      for (let sy = 0; sy <= PLAYFIELD_H; sy += 6) {
+        for (let sx = 0; sx < PLAYFIELD_W; sx += 9) {
+          gridBefore.push(field.sampleSurface(sx, sy, seamScroll));
+        }
+      }
+
+      // Cross Seg 0 -> 1 elastic seam at exact seamScroll
+      field.observeTimeline('sec_2_azure_armada', 1, seamScroll);
+
+      const bridgesAfter: TerrainBridgeAnchor[] = [];
+      field.queryBridgesInWorldYRange(seamScroll - BRIDGE_SPAN_H, seamScroll + PLAYFIELD_H + BRIDGE_SPAN_H, bridgesAfter);
+      const visibleAfter = bridgesAfter.filter(
+        (b) => b.worldY + b.spanH * 0.5 >= seamScroll && b.worldY - b.spanH * 0.5 <= seamScroll + PLAYFIELD_H,
+      );
+      expect(visibleAfter, `S2 scroll=${seamScroll} visible bridges preserved`).toEqual(visibleBefore);
+
+      let idx = 0;
+      for (let sy = 0; sy <= PLAYFIELD_H; sy += 6) {
+        for (let sx = 0; sx < PLAYFIELD_W; sx += 9) {
+          expect(field.sampleSurface(sx, sy, seamScroll), `S2 scroll=${seamScroll} (${sx},${sy})`).toBe(gridBefore[idx]);
+          idx++;
+        }
+      }
+    }
+
+    // 2. S4 Scorched Dune: a bridge whose south edge sits 0.3 px below bastionStartWorldY MUST NOT pop across Seg 4 -> 5!
+    // Slot 3 bridge sits at worldY = 390 + 3 * 420 = 1650 (south edge = 1638).
+    // At scrollPx = 1638.3 - 360 = 1278.3, bastionStartWorldY = 1638.3 -> south edge 1638 is 0.3 px inside viewport!
+    const s4 = new Sector4DuneField('sec_4_scorched_dune');
+    s4.observeTimeline('sec_4_scorched_dune', 0, 0);
+    s4.observeTimeline('sec_4_scorched_dune', 1, 200);
+    s4.observeTimeline('sec_4_scorched_dune', 2, 500);
+    s4.observeTimeline('sec_4_scorched_dune', 3, 800);
+    s4.observeTimeline('sec_4_scorched_dune', 4, 1100);
+    const sliverScroll = 1278.3;
+    const s4Before: TerrainBridgeAnchor[] = [];
+    s4.queryBridgesInWorldYRange(sliverScroll - BRIDGE_SPAN_H, sliverScroll + PLAYFIELD_H + BRIDGE_SPAN_H, s4Before);
+    const s4VisibleBefore = s4Before.filter(
+      (b) => b.worldY + b.spanH * 0.5 >= sliverScroll && b.worldY - b.spanH * 0.5 <= sliverScroll + PLAYFIELD_H,
+    );
+    expect(s4VisibleBefore.some((b) => b.worldY === 1650)).toBe(true);
+    const surfBefore = s4.sampleSurfaceAtWorld(oasisCenterX(1650), 1638);
+    expect(surfBefore).toBe('bridge');
+
+    s4.observeTimeline('sec_4_scorched_dune', 5, sliverScroll);
+
+    const s4After: TerrainBridgeAnchor[] = [];
+    s4.queryBridgesInWorldYRange(sliverScroll - BRIDGE_SPAN_H, sliverScroll + PLAYFIELD_H + BRIDGE_SPAN_H, s4After);
+    const s4VisibleAfter = s4After.filter(
+      (b) => b.worldY + b.spanH * 0.5 >= sliverScroll && b.worldY - b.spanH * 0.5 <= sliverScroll + PLAYFIELD_H,
+    );
+    expect(s4VisibleAfter).toEqual(s4VisibleBefore);
+    expect(s4.sampleSurfaceAtWorld(oasisCenterX(1650), 1638)).toBe('bridge');
+  });
+
+  it('P0-5 Real-Sim S2–S4 Zero-Spawn-Surface-Mismatch Gate: 0 ground/sea/rail/slag/oasis mismatches across live stepped runs with varied seeds & elastic transits', () => {
+    const S2_SEA_VESSELS = new Set(['enemy_gunboat', 'enemy_destroyer', 'enemy_sea_convoy']);
+    const S3_RAIL_UNITS = new Set(['enemy_rail_locomotive', 'enemy_rail_flak_car', 'enemy_rail_cannon_car']);
+
+    const runs: readonly {
+      readonly sectorId: 'sec_2_azure_armada' | 'sec_3_foundry_rail' | 'sec_4_scorched_dune';
+      readonly seed: number;
+      readonly style: 'baseline' | 'mastered';
+    }[] = [
+      { sectorId: 'sec_2_azure_armada', seed: 20260301, style: 'baseline' },
+      { sectorId: 'sec_2_azure_armada', seed: 9091, style: 'mastered' },
+      { sectorId: 'sec_3_foundry_rail', seed: 20260301, style: 'baseline' },
+      { sectorId: 'sec_3_foundry_rail', seed: 4242, style: 'mastered' },
+      { sectorId: 'sec_4_scorched_dune', seed: 20260301, style: 'baseline' },
+      { sectorId: 'sec_4_scorched_dune', seed: 7777, style: 'mastered' },
+    ];
+
+    for (const run of runs) {
+      const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(run.sectorId);
+      const world = createCampaignWorld({
+        style: run.style,
+        seed: run.seed,
+        startSectorId: run.sectorId,
+        maxSectorIndex: startSectorIndex,
+        p1WeaponId: 'wpn_spread',
+      });
+      const field = getTerrainFieldForSector(run.sectorId);
+      const mismatches: string[] = [];
+      let checkedEnemyTicks = 0;
+      let bossTicks = 0;
+
+      while ((world.phase === 'Playing' || world.phase === 'RetrofitOffer') && world.tick < 12_500) {
+        if (world.phase === 'RetrofitOffer') {
+          resolveRetrofitOfferPickZero(world);
+          continue;
+        }
+        const p1Input = campaignBotInput(run.style, world, 0);
+        stepWorld(world, p1Input, 0, CONTENT_REGISTRY, { maxSectorIndex: startSectorIndex });
+
+        const scrollPx = world.timeline.totalScrollPxFx / FX_SCALE;
+        field.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, scrollPx);
+
+        for (let i = 0; i < world.pools.enemies.length; i++) {
+          const e = world.pools.enemies[i]!;
+          if (!e.active || e.bossPartId !== null || e.enemyId === null) continue;
+          const def = CONTENT_REGISTRY.enemies[e.enemyId];
+          if (def.layer !== 'ground') continue;
+          const sx = e.x / FX_SCALE;
+          const sy = e.y / FX_SCALE;
+          if (sy < 0 || sy > PLAYFIELD_H) continue;
+
+          checkedEnemyTicks += 1;
+          const surf = field.sampleSurface(sx, sy, scrollPx);
+          let bad = false;
+
+          if (run.sectorId === 'sec_2_azure_armada') {
+            if (S2_SEA_VESSELS.has(e.enemyId)) {
+              bad = surf !== 'water';
+            } else {
+              bad = isNonSolidSurface(surf);
+            }
+          } else if (run.sectorId === 'sec_3_foundry_rail') {
+            if (S3_RAIL_UNITS.has(e.enemyId)) {
+              bad = surf !== 'rail';
+            } else {
+              bad = isNonSolidSurface(surf);
+            }
+          } else if (run.sectorId === 'sec_4_scorched_dune') {
+            bad = isNonSolidSurface(surf);
+          }
+
+          if (bad && mismatches.length < 10) {
+            mismatches.push(
+              `${run.sectorId} seed=${run.seed} style=${run.style} tick=${world.tick} seg=${world.timeline.segmentIndex} ` +
+                `${e.enemyId} at (${sx.toFixed(1)}, ${sy.toFixed(1)}) scroll=${scrollPx.toFixed(1)} surf=${surf}`,
+            );
+          }
+        }
+
+        if (world.timeline.segmentIndex >= 7) {
+          bossTicks += 1;
+          if (bossTicks >= 120) break;
+        }
+      }
+
+      expect(mismatches, `${run.sectorId} (${run.style}) surface mismatches`).toEqual([]);
+      expect(checkedEnemyTicks, `${run.sectorId} (${run.style}) checked ground/sea enemy ticks`).toBeGreaterThan(200);
+    }
   });
 });

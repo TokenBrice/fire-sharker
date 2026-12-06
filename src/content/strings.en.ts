@@ -63,7 +63,7 @@ export const STRINGS_EN = {
     },
     evol_spread_flak: {
       name: 'Flak',
-      desc: 'Pellets burst into 3 shrapnel in a 34-degree cone at 35% damage on impact.',
+      desc: 'Pellets burst into 3 shrapnel in a 34-degree cone on impact (<=12% total). -5% direct damage.',
     },
     evol_spread_buckshot: {
       name: 'Point-Blank Buckshot',
@@ -75,7 +75,7 @@ export const STRINGS_EN = {
     },
     evol_beam_arc: {
       name: 'Arc-Chain Laser',
-      desc: 'Chains to 2 targets within 56 px for 35% (<=12% on 1 boss part). -5% direct damage.',
+      desc: 'Chains to 2 targets within 56 px for 6% each (<=12% total/shot, <=1 boss part). -5% direct damage.',
     },
   } satisfies Record<EvolutionId, Entry>,
 

@@ -1184,6 +1184,7 @@ function decodeLaunchSpec(
       p1Loadout: fallback.p1Loadout,
       p2Loadout: fallback.p2Loadout,
       ownedBlueprints: [],
+      alreadyClearedBossIds: [],
       initialRerolls: 0,
     };
   }
@@ -1202,6 +1203,9 @@ function decodeLaunchSpec(
     p1Loadout: (isRecord(raw.p1Loadout) ? raw.p1Loadout : fallback.p1Loadout) as unknown as ResolvedPilotLoadout,
     p2Loadout: (isRecord(raw.p2Loadout) ? raw.p2Loadout : fallback.p2Loadout) as unknown as ResolvedPilotLoadout | null,
     ownedBlueprints: strArray(raw.ownedBlueprints) as BlueprintId[],
+    ...(raw.alreadyClearedBossIds !== undefined
+      ? { alreadyClearedBossIds: strArray(raw.alreadyClearedBossIds) as BossId[] }
+      : {}),
     initialRerolls: Math.max(0, num(raw.initialRerolls, 0)),
   };
 }

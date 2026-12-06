@@ -3,7 +3,7 @@
  * simulation by exactly one tick while `phase === 'Playing'`; offer / victory /
  * game-over phases freeze the world (no tick advancement) until resolved.
  */
-import type { BlueprintId, ContentRegistry } from '@content/types';
+import type { BlueprintId, BossId, ContentRegistry } from '@content/types';
 import { CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS } from '@sim/constants';
 import { divTrunc, scaleBps } from '@sim/math/fixed';
 import { clearEvents } from '@sim/state/events';
@@ -22,6 +22,7 @@ import { stepWeaponsAndWingmen } from './systems/weapons';
 
 export interface StepOptions {
   readonly alreadyUnlockedBlueprints?: readonly BlueprintId[];
+  readonly alreadyClearedBossIds?: readonly BossId[];
   readonly maxSectorIndex?: number;
 }
 
@@ -208,7 +209,7 @@ export function stepWorld(
   stepGrazeRing(world, registry);
   // 9. Player damage & kills, then boss outcome (passes 2 & 3).
   stepPlayerDamageAndKills(world, registry);
-  settleBossOutcome(world, registry, opts?.alreadyUnlockedBlueprints ?? []);
+  settleBossOutcome(world, registry, opts?.alreadyUnlockedBlueprints ?? [], opts?.alreadyClearedBossIds ?? []);
   // 10. Pickups & economy.
   const econRes = stepPickupsAndEconomy(world, registry);
   if (econRes.openRetrofit) openRetrofitOffer(world, registry);

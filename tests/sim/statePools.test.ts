@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { RetrofitCommand } from '@content/saveTypes';
-import { DEFAULT_RUN_RULES, type AirframeId, type BlueprintId, type ResolvedPilotLoadout, type RunRules } from '@content/types';
+import { DEFAULT_RUN_RULES, type AirframeId, type BlueprintId, type BossId, type ResolvedPilotLoadout, type RunRules } from '@content/types';
 import { applyRetrofitCommand, openRetrofitOffer } from '@sim/systems/progression';
 import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from './helpers/testRegistry';
 import {
@@ -721,9 +721,27 @@ describe('replay codec', () => {
 
     // Headers recorded without the field decode as "nothing unlocked"; a non-list is malformed.
     const legacy = buildReplay();
-    const { alreadyUnlockedBlueprints: _omitted, ...withoutList } = legacy;
-    expect(decodeReplayJson(JSON.stringify(withoutList))).toEqual({ ...legacy, alreadyUnlockedBlueprints: [] });
+    const { alreadyUnlockedBlueprints: _omitted, alreadyClearedBossIds: _omittedCleared, ...withoutList } = legacy;
+    expect(decodeReplayJson(JSON.stringify(withoutList))).toEqual({
+      ...legacy,
+      alreadyUnlockedBlueprints: [],
+      alreadyClearedBossIds: [],
+    });
     expect(() => decodeReplayJson(JSON.stringify({ ...withoutList, alreadyUnlockedBlueprints: 'bp_mod_shield_graze_siphon' }))).toThrow(/ReplayFileV2/);
+    expect(() => decodeReplayJson(JSON.stringify({ ...withoutList, alreadyClearedBossIds: 'boss_s3_rail_fortress' }))).toThrow(/ReplayFileV2/);
+
+    // Round-trip alreadyClearedBossIds through JSON + FSHK binary codecs.
+    const clearedBosses: readonly BossId[] = ['boss_s1_colossus', 'boss_s3_rail_fortress'];
+    const recCleared = new ReplayRecorder({ ...HEADER, alreadyUnlockedBlueprints: unlocked, alreadyClearedBossIds: clearedBosses });
+    const repCleared = recCleared.finalize(0);
+    expect(repCleared.alreadyClearedBossIds).toEqual(clearedBosses);
+    for (const decoded of [
+      decodeReplayJson(encodeReplayJson(repCleared)),
+      decodeReplayBinary(encodeReplayBinary(repCleared)),
+    ]) {
+      expect(decoded).toEqual(repCleared);
+      expect(decoded.alreadyClearedBossIds).toEqual(clearedBosses);
+    }
   });
 
   it('rejects malformed binary headers and retrofit commands', () => {

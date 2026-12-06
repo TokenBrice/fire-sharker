@@ -553,7 +553,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     timeoutTicks: 5_400,
     bombDamageCapSub: BOMB_BOSS_DAMAGE_CAP_SUB,
     extendOnDefeat: true,
-    motion: { kind: 'twin_orbit', amplitudeFx: 8_192, periodTicks: 512, separationFx: 4_096 },
+    motion: { kind: 'twin_orbit', amplitudeFx: 8_192, periodTicks: 512, separationFx: 0 },
     phaseTrigger: 'core_hp',
     entrySpeedFx: 384,
     hoverYFx: 23_040,

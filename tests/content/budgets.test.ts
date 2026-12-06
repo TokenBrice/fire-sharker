@@ -1356,9 +1356,10 @@ const BOSS_CLUSTER_CONFIGS: readonly BossClusterConfig[] = [
   {
     bossId: 'boss_s4_twin_leviathan',
     aimOffsetsPx: [-72, -46, -34, 0, 34, 46, 72],
-    escortAimOffsetsPx: [-72, 72],
+    escortAimOffsetsPx: [-72, -34, 72],
     escortOffsets: [
       [-72, 18, 'air'],
+      [-34, 14, 'air'],
       [72, 18, 'air'],
       [0, -40, 'ground'],
     ],
@@ -1484,8 +1485,16 @@ function measureBossClusterSub(
     }
     for (const b of world.pools.enemyBullets) b.active = false;
   }
-  for (let t = 0; t < 80; t++) {
-    if (!anyActiveShot(world) && escortSlots.every((e) => e.burnTicks <= 0)) break;
+  for (let t = 0; t < 180; t++) {
+    const anyNapalm = world.pools.hazards.some((h) => h.active && h.kind === 'napalm');
+    if (
+      !anyActiveShot(world) &&
+      !anyNapalm &&
+      partSlots.every((p) => p.burnTicks <= 0) &&
+      escortSlots.every((e) => e.burnTicks <= 0)
+    ) {
+      break;
+    }
     world.boss.x = bossX;
     world.boss.y = bossY;
     world.boss.elapsedTicks = 0;
@@ -1524,17 +1533,16 @@ describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1�
 
   for (const clusterCfg of BOSS_CLUSTER_CONFIGS) {
     it(`every weapon × evolution × Lv (1..4) × max Mastery stays <= 1.25x base against ${clusterCfg.bossId} runtime layout + <=56px escorts`, () => {
+      const violations: string[] = [];
       for (const weaponId of WEAPON_IDS) {
         const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
         for (const level of LEVELS) {
           const baseSamples = new Map<number, BossClusterSample>();
           let peakBaseBoss = 0;
-          let peakBaseTotal = 0;
           for (const aimOffsetPx of clusterCfg.aimOffsetsPx) {
             const base = measureBossClusterSub(weaponId, null, level, false, aimOffsetPx, undefined, clusterCfg);
             baseSamples.set(aimOffsetPx, base);
             if (base.bossSub > peakBaseBoss) peakBaseBoss = base.bossSub;
-            if (base.totalSub > peakBaseTotal) peakBaseTotal = base.totalSub;
           }
           expect(peakBaseBoss, `${clusterCfg.bossId} base ${weaponId} Lv${level} peak boss hit`).toBeGreaterThan(0);
 
@@ -1547,29 +1555,35 @@ describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1�
 
               if (base.bossSub >= peakBaseBoss * 0.5) {
                 const bossRatio = maxed.bossSub / base.bossSub;
-                expect(
-                  bossRatio,
-                  `${clusterCfg.bossId} boss ${weaponId} + ${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${bossRatio.toFixed(4)} (${maxed.bossSub}/${base.bossSub})`,
-                ).toBeLessThanOrEqual(1.25);
+                if (bossRatio > 1.25) {
+                  violations.push(
+                    `boss ${weaponId}+${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${bossRatio.toFixed(4)} (${maxed.bossSub}/${base.bossSub})`,
+                  );
+                }
               }
 
-              if (clusterCfg.escortAimOffsetsPx.includes(aimOffsetPx)) {
-                const denom = Math.max(peakBaseTotal, base.totalSub);
-                const totalRatio = maxed.totalSub / denom;
-                expect(
-                  totalRatio,
-                  `${clusterCfg.bossId} escort-aim total ${weaponId} + ${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${totalRatio.toFixed(4)} (${maxed.totalSub}/${denom})`,
-                ).toBeLessThanOrEqual(1.25);
+              // P0-4 Tightened Sweep: at EVERY sampled aim offset (boss AND escort-facing),
+              // compare total cluster delivered damage `(boss + escorts)` directly against
+              // SAME-POSITION base weapon delivered damage whenever `base.totalSub > 0`!
+              if (base.totalSub > 0) {
+                const totalRatio = maxed.totalSub / base.totalSub;
+                if (totalRatio > 1.25) {
+                  violations.push(
+                    `total ${weaponId}+${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${totalRatio.toFixed(4)} (${maxed.totalSub}/${base.totalSub})`,
+                  );
+                }
               }
             }
             const peakRatio = peakEvoBoss / peakBaseBoss;
-            expect(
-              peakRatio,
-              `${clusterCfg.bossId} peak boss ${weaponId} + ${evoId ?? 'base'} Lv${level} ratio=${peakRatio.toFixed(4)} (${peakEvoBoss}/${peakBaseBoss})`,
-            ).toBeLessThanOrEqual(1.25);
+            if (peakRatio > 1.25) {
+              violations.push(
+                `peak ${weaponId}+${evoId ?? 'base'} Lv${level} ratio=${peakRatio.toFixed(4)} (${peakEvoBoss}/${peakBaseBoss})`,
+              );
+            }
           }
         }
       }
+      expect(violations, `${clusterCfg.bossId} cluster DPS violations`).toEqual([]);
     });
   }
 

@@ -182,19 +182,19 @@ export const EVOLUTIONS: Readonly<Record<EvolutionId, EvolutionDef>> = {
     tags: ['evol_flame_napalm'],
   },
 
-  /** Playable — pellets burst into 3 shrapnel (33.75° cone) at 35% damage. */
+  /** Playable — pellets burst into 3 shrapnel (33.75° cone) at 4% delivered hit each (<= 12% total); -5% direct. */
   evol_spread_flak: {
     id: 'evol_spread_flak',
     baseWeaponId: 'wpn_spread',
     techTier: 1,
     salvageCost: 120,
     blueprintId: null,
-    singleTargetBps: 10_000,
-    behaviors: [{ kind: 'shrapnel', count: 3, spreadAng: 96, damageBps: 3_500 }],
+    singleTargetBps: 9_500,
+    behaviors: [{ kind: 'shrapnel', count: 3, spreadAng: 96, damageBps: 400 }],
     tags: ['evol_spread_flak'],
   },
 
-  /** Pellets splash (16 px) for 30% to neighbours; +5% single-target. */
+  /** Pellets splash (16 px) for 20% to neighbours; +5% single-target. */
   evol_spread_buckshot: {
     id: 'evol_spread_buckshot',
     baseWeaponId: 'wpn_spread',
@@ -202,7 +202,7 @@ export const EVOLUTIONS: Readonly<Record<EvolutionId, EvolutionDef>> = {
     salvageCost: 180,
     blueprintId: 'bp_evol_spread_buckshot',
     singleTargetBps: 10_500,
-    behaviors: [{ kind: 'splash', radiusFx: 4_096, splashBps: 3_000 }],
+    behaviors: [{ kind: 'splash', radiusFx: 4_096, splashBps: 2_000 }],
     tags: ['evol_spread_buckshot'],
   },
 
@@ -218,7 +218,7 @@ export const EVOLUTIONS: Readonly<Record<EvolutionId, EvolutionDef>> = {
     tags: ['evol_beam_pierce'],
   },
 
-  /** Hits arc to 2 chain targets within 56 px for 35%; −5% direct damage. */
+  /** Hits arc to 2 chain targets within 56 px for 6% each (<= 12% cumulative per shot); −5% direct damage. */
   evol_beam_arc: {
     id: 'evol_beam_arc',
     baseWeaponId: 'wpn_beam',
@@ -226,7 +226,7 @@ export const EVOLUTIONS: Readonly<Record<EvolutionId, EvolutionDef>> = {
     salvageCost: 180,
     blueprintId: 'bp_evol_beam_arc',
     singleTargetBps: 9_500,
-    behaviors: [{ kind: 'arc', chainTargets: 2, chainRangeFx: 14_336, chainBps: 3_500 }],
+    behaviors: [{ kind: 'arc', chainTargets: 2, chainRangeFx: 14_336, chainBps: 600 }],
     tags: ['evol_beam_arc'],
   },
 };

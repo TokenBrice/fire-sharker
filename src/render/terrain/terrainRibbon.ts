@@ -804,24 +804,12 @@ export class TerrainRibbon {
     const charredCanopyIds = opts.charredCanopyIds ?? EMPTY_ID_SET;
     const destroyedBridgeIds = opts.destroyedBridgeIds ?? EMPTY_ID_SET;
 
-    // ── 1. L0a_DeepGorge & L0b_Water (split zero-drift parallax, shake-safe [-24, 744) wrap) ──
-    const deepPx2x = scrollPx * RENDER_SCALE * this.theme.deepBackdropParallaxRatio;
-    const deepPy = ((Math.round(deepPx2x) % WATER_BUF_H) + WATER_BUF_H) % WATER_BUF_H;
-    const deepBaseY = deepPy >= WATER_BUF_H - SHAKE_PAD_ROWS_2X ? deepPy - WATER_BUF_H : deepPy;
-    this.gorgeSpriteA.position.set(this.activeCorridorX, deepBaseY - WATER_BUF_H);
-    this.gorgeSpriteB.position.set(this.activeCorridorX, deepBaseY);
-
-    const waterPx2x = scrollPx * RENDER_SCALE * this.theme.waterParallaxRatio;
-    const waterPy = ((Math.round(waterPx2x) % WATER_BUF_H) + WATER_BUF_H) % WATER_BUF_H;
-    const waterBaseY = waterPy >= WATER_BUF_H - SHAKE_PAD_ROWS_2X ? waterPy - WATER_BUF_H : waterPy;
-    this.waterSpriteA.position.set(this.activeCorridorX, waterBaseY - WATER_BUF_H);
-    this.waterSpriteB.position.set(this.activeCorridorX, waterBaseY);
-
-    // ── 2. L0c_Terrace (1.00× incremental toroidal strip) ────────────────────
     const scroll2x = Math.round(scrollPx * RENDER_SCALE);
     const desiredMin = scroll2x - SHAKE_PAD_ROWS_2X;
     const desiredMax = scroll2x + RENDER_H - 1 + SHAKE_PAD_ROWS_2X;
 
+    // Sync reset/ledger revision + dynamic water corridor bounds BEFORE positioning L0a/L0b sprites
+    // so S4 oasis -> dry bastion transitions (Seg 4 -> 5) snap `activeCorridorX` to 0 on frame 0!
     const resetGen = this.field.getResetGeneration();
     const rev = this.field.getLedgerRevision();
     if (resetGen !== this.lastResetGeneration) {
@@ -838,6 +826,21 @@ export class TerrainRibbon {
         this.paintedMaxRow2x = scroll2x + RENDER_H - 1;
       }
     }
+
+    // ── 1. L0a_DeepGorge & L0b_Water (split zero-drift parallax, shake-safe [-24, 744) wrap) ──
+    const deepPx2x = scrollPx * RENDER_SCALE * this.theme.deepBackdropParallaxRatio;
+    const deepPy = ((Math.round(deepPx2x) % WATER_BUF_H) + WATER_BUF_H) % WATER_BUF_H;
+    const deepBaseY = deepPy >= WATER_BUF_H - SHAKE_PAD_ROWS_2X ? deepPy - WATER_BUF_H : deepPy;
+    this.gorgeSpriteA.position.set(this.activeCorridorX, deepBaseY - WATER_BUF_H);
+    this.gorgeSpriteB.position.set(this.activeCorridorX, deepBaseY);
+
+    const waterPx2x = scrollPx * RENDER_SCALE * this.theme.waterParallaxRatio;
+    const waterPy = ((Math.round(waterPx2x) % WATER_BUF_H) + WATER_BUF_H) % WATER_BUF_H;
+    const waterBaseY = waterPy >= WATER_BUF_H - SHAKE_PAD_ROWS_2X ? waterPy - WATER_BUF_H : waterPy;
+    this.waterSpriteA.position.set(this.activeCorridorX, waterBaseY - WATER_BUF_H);
+    this.waterSpriteB.position.set(this.activeCorridorX, waterBaseY);
+
+    // ── 2. L0c_Terrace (1.00× incremental toroidal strip) ────────────────────
 
     let dirtyFull = false;
     let dirtyFromRow = 0;

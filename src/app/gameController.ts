@@ -28,6 +28,7 @@ import {
   DEFAULT_RUN_RULES,
   type AirframeId,
   type BlueprintId,
+  type BossId,
   type BossPartId,
   type EvolutionId,
   type ModuleId,
@@ -429,6 +430,7 @@ export class GameController implements GameActions {
   private readonly latencySamples: number[] = [];
   private pendingInputFrame = false;
   private runStartUnlockedBlueprints: readonly BlueprintId[] = [];
+  private runStartClearedBossIds: readonly BossId[] = [];
   private bossWarningTicks = 0;
   private alertBanner: string | null = null;
   private fpsFrames = 0;
@@ -699,6 +701,7 @@ export class GameController implements GameActions {
     this.inputLog.push(p1Mask, p2Mask);
     stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, {
       alreadyUnlockedBlueprints: this.runStartUnlockedBlueprints,
+      alreadyClearedBossIds: this.runStartClearedBossIds,
       maxSectorIndex: this.currentMaxSectorIndex,
     });
     if (world.economy.medalChainBps > this.maxMedalChainBps) {
@@ -903,6 +906,7 @@ export class GameController implements GameActions {
       startWeaponLevel,
       initialAutofire,
       ownedBlueprints: [...this.runStartUnlockedBlueprints],
+      alreadyClearedBossIds: [...this.runStartClearedBossIds],
       initialRerolls,
     };
     const world = buildWorldFromLaunchSpec(launchSpec, CONTENT_REGISTRY, CONTENT_HASH);
@@ -931,6 +935,7 @@ export class GameController implements GameActions {
     this.maxMedalChainBps = 0;
     this.currentSeed = launch.seed;
     this.runStartUnlockedBlueprints = [...this.save.unlockedBlueprints];
+    this.runStartClearedBossIds = [...this.save.clearedBossIds];
     this.runId = freshRunId(launch.seed);
     this.lastLaunch = launch;
     if (launch.sortie !== undefined) {
@@ -1121,6 +1126,7 @@ export class GameController implements GameActions {
       startWeaponLevel: at(world.players, 0).weaponLevel,
       initialAutofire: [at(world.players, 0).autofireEnabled, at(world.players, 1).autofireEnabled],
       ownedBlueprints: [...this.runStartUnlockedBlueprints],
+      alreadyClearedBossIds: [...this.runStartClearedBossIds],
       initialRerolls: world.retrofitOffer.sharedRerollsRemaining,
     };
     const checkpoint: RunCheckpointV2 = {
@@ -1288,6 +1294,7 @@ export class GameController implements GameActions {
         this.currentMaxSectorIndex = cp.maxSectorIndex ?? spec.rules.maxSectorIndex;
         // Restore frozen launch inputs from RunCheckpointV2 — never reload live Hangar state.
         this.runStartUnlockedBlueprints = [...spec.ownedBlueprints];
+        this.runStartClearedBossIds = [...(spec.alreadyClearedBossIds ?? [])];
         this.activeLaunchSpec = spec;
         this.activeSortieSelection = sortieSelectionFromSpec(spec);
         this.runId = cp.ownerRunId || cp.runId;
@@ -1722,6 +1729,7 @@ export class GameController implements GameActions {
           (world, p1Mask, p2Mask) =>
             stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, {
               alreadyUnlockedBlueprints: replay.alreadyUnlockedBlueprints ?? [],
+              alreadyClearedBossIds: replay.alreadyClearedBossIds ?? [],
               maxSectorIndex: replay.finalSectorIndex,
             }),
           (file) => this.buildWorldFromHeader(file),
@@ -1829,7 +1837,7 @@ export class GameController implements GameActions {
           const isCore = slot.uid === world.boss.coreUid;
           if (isCore || fullDismantle) slot.hpSub = 0;
         }
-        settleBossOutcome(world, CONTENT_REGISTRY, this.save.unlockedBlueprints);
+        settleBossOutcome(world, CONTENT_REGISTRY, this.runStartUnlockedBlueprints, this.runStartClearedBossIds);
         this.lastPhase = world.phase;
         this.pushSnapshot();
         for (let i = 0; i < 2 * SECTOR_CLEAR_GRACE_SAFE_STEPS && world.phase !== 'Victory' && world.phase !== 'GameOver'; i++) {

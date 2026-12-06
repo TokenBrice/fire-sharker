@@ -196,11 +196,14 @@ function maxTechTier(a: TechTier, b: TechTier): TechTier {
 }
 
 /**
- * Derives `squadronRank`, `techTier`, and `unlockedBossPractice` strictly from durable
- * XP + `reachedBossIds` ONLY.
- *
- * Never grants Campaign-only unlocks (Act Ciphers, Secondary Hardpoint, Airframe
- * Blueprints, or Threat Ranks) so Forward Airbase Drop-In can never bypass Act clears.
+ * Derives durable progression milestones from `squadronXp`, `reachedBossIds`, and
+ * Campaign-only `clearedBossIds`:
+ *  - `reachedBossIds` (populated by Campaign AND Forward Airbase Drop-In) unlocks ONLY
+ *    the reach-only safety nets: `techTier` and `unlockedBossPractice`.
+ *  - `clearedBossIds` (populated strictly in-sim on Campaign boss clears, NEVER Drop-In)
+ *    unlocks Act Ciphers (`unlockedActCiphers`), Secondary Hardpoint, Threat Ranks, and
+ *    Campaign-clear airframe unlocks.
+ *  - `squadronXp` derives `squadronRank` and rank-gated airframes.
  */
 export function applyMilestoneUnlocks(save: SquadronSaveV2): SquadronSaveV2 {
   const nextRank = rankFromXp(save.squadronXp);

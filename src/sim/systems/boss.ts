@@ -968,6 +968,7 @@ export function settleBossOutcome(
   world: WorldState,
   registry: ContentRegistry,
   alreadyUnlockedBlueprints: readonly BlueprintId[],
+  alreadyClearedBossIds: readonly BossId[] = [],
 ): void {
   const boss = world.boss;
   if (!boss.active || boss.defeated || boss.timedOut) return;
@@ -1042,15 +1043,20 @@ export function settleBossOutcome(
         // and always pays duplicateBlueprintSalvage (scaled 50% at banking via rewardRateBps).
         addSalvage(world, bossDef.duplicateBlueprintSalvage);
       } else if (world.rules.kind === 'campaign') {
-        const pool = bossDef.firstClearBlueprintPool ?? [bossDef.firstClearBlueprintId];
+        const isFirstClear =
+          !alreadyClearedBossIds.includes(bossId) &&
+          !world.economy.bankedRewards.clearedBossIds.includes(bossId);
         let awardedBlueprint: BlueprintId | null = null;
-        for (const bpId of pool) {
-          if (
-            !alreadyUnlockedBlueprints.includes(bpId) &&
-            !world.economy.bankedRewards.newBlueprints.includes(bpId)
-          ) {
-            awardedBlueprint = bpId;
-            break;
+        if (isFirstClear) {
+          const pool = bossDef.firstClearBlueprintPool ?? [bossDef.firstClearBlueprintId];
+          for (const bpId of pool) {
+            if (
+              !alreadyUnlockedBlueprints.includes(bpId) &&
+              !world.economy.bankedRewards.newBlueprints.includes(bpId)
+            ) {
+              awardedBlueprint = bpId;
+              break;
+            }
           }
         }
         if (awardedBlueprint !== null) {

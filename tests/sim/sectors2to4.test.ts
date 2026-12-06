@@ -452,10 +452,11 @@ describe('WT3A Campaign Milestones, S3 Dynamic T2 Drop & S4 Dual-Core Armor', ()
     expect(dropInReachOnly.secondaryHardpointUnlocked).toBe(false);
   });
 
-  it('S3 Boss first Campaign defeat dynamically awards the first unowned Tier 2 Weapon Evolution Blueprint, paying duplicate Salvage when all 3 are owned', () => {
+  it('S3 Boss first Campaign defeat awards first unowned Tier 2 Weapon Evolution Blueprint, and ANY repeat S3 clear pays duplicate Salvage even with unowned pool blueprints remaining', () => {
     const killS3 = (
       owned: readonly BlueprintId[],
       kind: 'campaign' | 'drop_in' | 'boss_practice' = 'campaign',
+      alreadyClearedBossIds: readonly BossId[] = [],
     ) => {
       const resolved = resolvePlayerLoadout(createStarterPilotLoadout('wpn_spread'), CONTENT_REGISTRY);
       const world = createWorldState({
@@ -480,27 +481,38 @@ describe('WT3A Campaign Milestones, S3 Dynamic T2 Drop & S4 Dual-Core Armor', ()
         const slot = world.pools.enemies[i]!;
         if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
       }
-      settleBossOutcome(world, CONTENT_REGISTRY, owned);
+      settleBossOutcome(world, CONTENT_REGISTRY, owned, alreadyClearedBossIds);
       return world;
     };
 
-    // 1) Owns none -> bp_evol_flame_napalm
-    const w0 = killS3([]);
+    // 1) 1st S3 Campaign clear (`alreadyClearedBossIds: []`) owning none -> bp_evol_flame_napalm
+    const w0 = killS3([], 'campaign', []);
     expect(w0.economy.bankedRewards.newBlueprints).toEqual(['bp_evol_flame_napalm']);
+    expect(w0.economy.bankedRewards.clearedBossIds).toContain('boss_s3_rail_fortress');
     expect(w0.economy.currentSectorSalvage).toBe(
       BOSSES.boss_s3_rail_fortress.salvageReward + BOSSES.boss_s3_rail_fortress.fullDismantleBonusSalvage,
     );
 
-    // 2) Owns Napalm -> bp_evol_spread_buckshot
-    const w1 = killS3(['bp_evol_flame_napalm']);
+    // 2) 2nd S3 Campaign clear (`alreadyClearedBossIds: ['boss_s3_rail_fortress']`, with 2 T2 blueprints STILL unowned!)
+    //    MUST pay `duplicateBlueprintSalvage` and award ZERO new blueprints!
+    const wRepeat = killS3(['bp_evol_flame_napalm'], 'campaign', ['boss_s3_rail_fortress']);
+    expect(wRepeat.economy.bankedRewards.newBlueprints).toEqual([]);
+    expect(wRepeat.economy.currentSectorSalvage).toBe(
+      BOSSES.boss_s3_rail_fortress.salvageReward +
+        BOSSES.boss_s3_rail_fortress.fullDismantleBonusSalvage +
+        BOSSES.boss_s3_rail_fortress.duplicateBlueprintSalvage,
+    );
+
+    // 3) 1st S3 Campaign clear when Napalm was crafted earlier via fragments -> next unowned (bp_evol_spread_buckshot)
+    const w1 = killS3(['bp_evol_flame_napalm'], 'campaign', []);
     expect(w1.economy.bankedRewards.newBlueprints).toEqual(['bp_evol_spread_buckshot']);
 
-    // 3) Owns Napalm + Buckshot -> bp_evol_beam_arc
-    const w2 = killS3(['bp_evol_flame_napalm', 'bp_evol_spread_buckshot']);
+    // 4) 1st S3 Campaign clear when Napalm + Buckshot were crafted earlier -> bp_evol_beam_arc
+    const w2 = killS3(['bp_evol_flame_napalm', 'bp_evol_spread_buckshot'], 'campaign', []);
     expect(w2.economy.bankedRewards.newBlueprints).toEqual(['bp_evol_beam_arc']);
 
-    // 4) Owns all 3 -> duplicateBlueprintSalvage (no new blueprint!)
-    const w3 = killS3(['bp_evol_flame_napalm', 'bp_evol_spread_buckshot', 'bp_evol_beam_arc']);
+    // 5) 1st S3 Campaign clear owning all 3 -> duplicateBlueprintSalvage (no new blueprint!)
+    const w3 = killS3(['bp_evol_flame_napalm', 'bp_evol_spread_buckshot', 'bp_evol_beam_arc'], 'campaign', []);
     expect(w3.economy.bankedRewards.newBlueprints).toEqual([]);
     expect(w3.economy.currentSectorSalvage).toBe(
       BOSSES.boss_s3_rail_fortress.salvageReward +
@@ -508,12 +520,12 @@ describe('WT3A Campaign Milestones, S3 Dynamic T2 Drop & S4 Dual-Core Armor', ()
         BOSSES.boss_s3_rail_fortress.duplicateBlueprintSalvage,
     );
 
-    // 5) Drop-In & Boss Practice NEVER grant T2 evolution blueprints!
-    const wDropIn = killS3([], 'drop_in');
+    // 6) Drop-In & Boss Practice NEVER grant T2 evolution blueprints!
+    const wDropIn = killS3([], 'drop_in', []);
     expect(wDropIn.economy.bankedRewards.newBlueprints).toEqual([]);
     expect(wDropIn.economy.bankedRewards.clearedBossIds).toEqual([]);
 
-    const wPractice = killS3([], 'boss_practice');
+    const wPractice = killS3([], 'boss_practice', []);
     expect(wPractice.economy.bankedRewards.newBlueprints).toEqual([]);
     expect(wPractice.economy.currentSectorSalvage).toBe(0);
   });

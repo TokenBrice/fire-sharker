@@ -514,10 +514,10 @@ export class Sector2OceanField implements BiomeTerrainField {
     return null;
   }
 
-  private findIslandWithMargin(worldY: number, margin: number): IslandAnchor | null {
+  private findIslandWithMargin(worldY: number, southMargin: number, northMargin = southMargin): IslandAnchor | null {
     for (let i = 0; i < this.islands.length; i++) {
       const isl = this.islands[i]!;
-      if (worldY >= isl.startY - margin && worldY <= isl.endY + margin) return isl;
+      if (worldY >= isl.startY - southMargin && worldY <= isl.endY + northMargin) return isl;
     }
     return null;
   }
@@ -525,8 +525,12 @@ export class Sector2OceanField implements BiomeTerrainField {
   private buildBridgeSlot(slot: number): TerrainBridgeAnchor | null {
     if (slot < 0) return null;
     const worldY = BRIDGE_OFFSET_Y + slot * BRIDGE_SPACING_Y;
-    // Never place a sea_causeway overlapping a coastal island band
-    if (this.findIslandWithMargin(worldY, BRIDGE_SPAN_H + 10) !== null) return null;
+    // Never place a sea_causeway overlapping a coastal island band, while clamping the south
+    // margin strictly < (S2_ISLAND_OFFSET_START_Y - BRIDGE_SPAN_H * 0.5 = 18 px) so an already-
+    // visible bridge at/below `transitionWorldY` NEVER pops across an elastic segment seam!
+    const southMargin = Math.max(0, S2_ISLAND_OFFSET_START_Y - BRIDGE_SPAN_H * 0.5 - 1);
+    const northMargin = BRIDGE_SPAN_H + 10;
+    if (this.findIslandWithMargin(worldY, southMargin, northMargin) !== null) return null;
     const centerX = (slot & 1) === 0 ? S2_CAUSEWAY_LEFT_X : S2_CAUSEWAY_RIGHT_X;
     return {
       id: slot + 1,

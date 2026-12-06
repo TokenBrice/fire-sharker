@@ -5,7 +5,7 @@
  * Format v1 (`ReplayFileV1`) is explicitly rejected by both JSON and binary decoders.
  */
 import type { LaunchRunSpec, RetrofitCommand, RetrofitCommandAction, RunMode } from '@content/saveTypes';
-import type { BlueprintId, ContentRegistry, ContractId, ResolvedPilotLoadout, RunRules, SectorId, SortieKind } from '@content/types';
+import type { BlueprintId, BossId, ContentRegistry, ContractId, ResolvedPilotLoadout, RunRules, SectorId, SortieKind } from '@content/types';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
 import { clampInt, divTrunc, maxInt } from '@sim/math/fixed';
 import { computeStateHash, createWorldState, type WorldState } from './state/world';
@@ -37,6 +37,11 @@ export interface ReplayFileV2 {
    * it, so a replay only re-verifies when it carries the list itself.
    */
   readonly alreadyUnlockedBlueprints: readonly BlueprintId[];
+  /**
+   * Campaign bosses already cleared prior to recording time. First-clear boss blueprint pools
+   * branch on this list so repeat clears always pay `duplicateBlueprintSalvage`.
+   */
+  readonly alreadyClearedBossIds?: readonly BossId[];
   readonly loadouts: readonly [ResolvedPilotLoadout, ResolvedPilotLoadout | null];
   /** Flat uint16 stream: `inputs[2 * tick]` = P1 mask, `inputs[2 * tick + 1]` = P2 mask. */
   readonly inputs: readonly number[];
@@ -47,14 +52,22 @@ export interface ReplayFileV2 {
 
 export type ReplayHeader = Omit<
   ReplayFileV2,
-  'formatVersion' | 'inputs' | 'retrofitCommands' | 'checkpointHashes' | 'finalStateHash' | 'alreadyUnlockedBlueprints'
+  | 'formatVersion'
+  | 'inputs'
+  | 'retrofitCommands'
+  | 'checkpointHashes'
+  | 'finalStateHash'
+  | 'alreadyUnlockedBlueprints'
+  | 'alreadyClearedBossIds'
 > & {
   readonly alreadyUnlockedBlueprints?: readonly BlueprintId[];
+  readonly alreadyClearedBossIds?: readonly BossId[];
 };
 
 export class ReplayRecorder {
-  private readonly header: Omit<ReplayHeader, 'alreadyUnlockedBlueprints'> & {
+  private readonly header: Omit<ReplayHeader, 'alreadyUnlockedBlueprints' | 'alreadyClearedBossIds'> & {
     readonly alreadyUnlockedBlueprints: readonly BlueprintId[];
+    readonly alreadyClearedBossIds: readonly BossId[];
   };
   private readonly inputs: number[] = [];
   private readonly retrofitCommands: RetrofitCommand[] = [];
@@ -65,6 +78,7 @@ export class ReplayRecorder {
       ...header,
       runSeed: header.runSeed >>> 0,
       alreadyUnlockedBlueprints: [...(header.alreadyUnlockedBlueprints ?? [])],
+      alreadyClearedBossIds: [...(header.alreadyClearedBossIds ?? [])],
     };
   }
 
@@ -100,6 +114,7 @@ export class ReplayRecorder {
       initialAutofire: this.header.initialAutofire,
       initialRerolls: this.header.initialRerolls,
       alreadyUnlockedBlueprints: this.header.alreadyUnlockedBlueprints,
+      alreadyClearedBossIds: this.header.alreadyClearedBossIds,
       loadouts: this.header.loadouts,
       inputs: this.inputs,
       retrofitCommands: this.retrofitCommands,
@@ -144,6 +159,7 @@ function isReplayFileV2(data: unknown): data is ReplayFileV2 {
   if (data === null || typeof data !== 'object') return false;
   const r = data as Record<string, unknown>;
   const unlocked = r['alreadyUnlockedBlueprints'];
+  const clearedBosses = r['alreadyClearedBossIds'];
   const practicePhase = r['practicePhase'];
   const startWeaponLevel = r['startWeaponLevel'];
   return (
@@ -163,6 +179,7 @@ function isReplayFileV2(data: unknown): data is ReplayFileV2 {
     typeof r['initialRerolls'] === 'number' &&
     r['initialRerolls'] >= 0 &&
     (unlocked === undefined || (Array.isArray(unlocked) && unlocked.every((id) => typeof id === 'string'))) &&
+    (clearedBosses === undefined || (Array.isArray(clearedBosses) && clearedBosses.every((id) => typeof id === 'string'))) &&
     Array.isArray(r['loadouts']) &&
     r['loadouts'].length === 2 &&
     Array.isArray(r['inputs']) &&
@@ -182,7 +199,14 @@ export function decodeReplayJson(json: string): ReplayFileV2 {
     throw new Error('decodeReplayJson: ReplayFileV1 is unsupported; expected ReplayFileV2 (formatVersion: 2)');
   }
   if (!isReplayFileV2(data)) throw new Error('decodeReplayJson: not a ReplayFileV2');
-  return data.alreadyUnlockedBlueprints === undefined ? { ...data, alreadyUnlockedBlueprints: [] } : data;
+  const needsUnlocked = data.alreadyUnlockedBlueprints === undefined;
+  const needsCleared = data.alreadyClearedBossIds === undefined;
+  if (!needsUnlocked && !needsCleared) return data;
+  return {
+    ...data,
+    alreadyUnlockedBlueprints: data.alreadyUnlockedBlueprints ?? [],
+    alreadyClearedBossIds: data.alreadyClearedBossIds ?? [],
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -387,6 +411,9 @@ export function encodeReplayBinary(replay: ReplayFileV2): Uint8Array {
   const unlocked = replay.alreadyUnlockedBlueprints;
   w.u32(unlocked.length);
   for (const id of unlocked) w.str(id);
+  const clearedBosses = replay.alreadyClearedBossIds ?? [];
+  w.u32(clearedBosses.length);
+  for (const id of clearedBosses) w.str(id);
   for (const loadout of replay.loadouts) {
     w.u8(loadout === null ? 0 : 1);
     if (loadout !== null) w.str(JSON.stringify(loadout));
@@ -474,6 +501,9 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV2 {
   const alreadyUnlockedBlueprints: BlueprintId[] = [];
   const unlockedCount = r.u32();
   for (let i = 0; i < unlockedCount; i++) alreadyUnlockedBlueprints.push(r.str() as BlueprintId);
+  const alreadyClearedBossIds: BossId[] = [];
+  const clearedBossCount = r.u32();
+  for (let i = 0; i < clearedBossCount; i++) alreadyClearedBossIds.push(r.str() as BossId);
   const loadouts: [ResolvedPilotLoadout, ResolvedPilotLoadout | null] = [null as unknown as ResolvedPilotLoadout, null];
   for (let i = 0; i < 2; i++) {
     const present = r.u8() === 1;
@@ -513,6 +543,7 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV2 {
     initialAutofire,
     initialRerolls,
     alreadyUnlockedBlueprints,
+    alreadyClearedBossIds,
     loadouts,
     inputs,
     retrofitCommands,
@@ -571,6 +602,7 @@ export function launchSpecFromReplayHeader(header: ReplayHeader): LaunchRunSpec 
     p1Loadout: header.loadouts[0],
     p2Loadout: header.mode === 'coop' ? header.loadouts[1] : null,
     ownedBlueprints: [...(header.alreadyUnlockedBlueprints ?? [])],
+    alreadyClearedBossIds: [...(header.alreadyClearedBossIds ?? [])],
     initialRerolls: header.initialRerolls,
   };
 }
@@ -592,6 +624,7 @@ export function replayHeaderFromLaunchSpec(spec: LaunchRunSpec, contentHash: num
     initialAutofire: spec.initialAutofire,
     initialRerolls: spec.initialRerolls,
     alreadyUnlockedBlueprints: [...spec.ownedBlueprints],
+    alreadyClearedBossIds: [...(spec.alreadyClearedBossIds ?? [])],
     loadouts: [spec.p1Loadout, spec.mode === 'coop' ? spec.p2Loadout : null],
   };
 }

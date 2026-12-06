@@ -63,6 +63,7 @@ import {
 import { isWebGL2Context, probeGlProgram } from './shaders/glProbe';
 import { SHARP_BILINEAR_FRAG, SHARP_BILINEAR_VERT, SharpBilinearFilter } from './shaders/sharpBilinearFilter';
 import { DEFAULT_FILTER_VERT, WATER_FILTER_FRAG, WaterFilter, type WaterFilterUpdate } from './shaders/waterFilter';
+import { S4_OASIS_TRANSITION_PX, Sector4DuneField } from './terrain/sector4Dune';
 import { getTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
 import { RIVER_ENVELOPE_MAX_X_2X, TerrainRibbon } from './terrain/terrainRibbon';
 import { isNonSolidSurface, type BiomeTerrainField } from './terrain/types';
@@ -148,7 +149,7 @@ export function terrainTileAt(col: number, worldRow: number, animTick = 0): Spri
   return 'tile_s1_grass_0';
 }
 
-const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
+export const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
   // Sector 1 + Universal
   enemy_infantry_squad: 'enemy_infantry',
   enemy_light_tank: 'enemy_tank_light',
@@ -206,7 +207,7 @@ const ROTATING_ENEMIES: ReadonlySet<string> = new Set<string>([
 ]);
 
 /** Sea surface vessels that emit animated V-shaped bow/stern wake ripples. */
-const SEA_WAKE_ENEMIES: ReadonlySet<string> = new Set<string>([
+export const SEA_WAKE_ENEMIES: ReadonlySet<string> = new Set<string>([
   'enemy_gunboat',
   'enemy_destroyer',
   'enemy_sea_convoy',
@@ -244,13 +245,13 @@ const WATER_GEYSER_FRAMES: readonly SpriteId[] = [
 const DEBRIS_PLATE_SPRITES: readonly SpriteId[] = ['fx_debris_plate_0', 'fx_debris_plate_1', 'fx_debris_plate_2'];
 const STEAM_JET_SPRITES: readonly SpriteId[] = ['fx_steam_jet_0', 'fx_steam_jet_1', 'fx_steam_jet_2'];
 
-interface SplitTurretSpec {
+export interface SplitTurretSpec {
   readonly id: SpriteId;
   /** Local turret ring offset along hull forward (+Y) in logical px. */
   readonly offsetY: number;
 }
 
-const ENEMY_SPLIT_TURRETS: Readonly<Partial<Record<string, SplitTurretSpec>>> = {
+export const ENEMY_SPLIT_TURRETS: Readonly<Partial<Record<string, SplitTurretSpec>>> = {
   enemy_light_tank: { id: 'enemy_tank_light_turret', offsetY: 0.5 },
   enemy_heavy_tank: { id: 'enemy_tank_heavy_turret', offsetY: 0.5 },
   enemy_aa_turret: { id: 'enemy_aa_turret_gun', offsetY: 0 },
@@ -2367,11 +2368,22 @@ export class PixiRenderer {
     const simTime = (((world.tick + alpha) / 60) % 3600 + 3600) % 3600;
 
     if (this.waterFilter) {
-      // Skip WaterFilter when the opaque Sector 1 Boss concrete apron completely occludes L0b_Water
+      // Skip WaterFilter when water is completely occluded / dry:
+      //  - S1 Boss concrete apron (`segmentIndex >= 7`)
+      //  - S4 dry desert / bastion segments (`0`, `6`, `7`, and `5` once `scrollPx >= bastionStartWorldY + S4_OASIS_TRANSITION_PX`)
+      const s4DryDesert =
+        biome.id === 'sun_canyon' &&
+        (world.timeline.segmentIndex === 0 ||
+          world.timeline.segmentIndex >= 6 ||
+          (world.timeline.segmentIndex === 5 &&
+            this.terrainField instanceof Sector4DuneField &&
+            this.terrainField.getBastionStartWorldY() !== null &&
+            this.scrollPxScratch >= this.terrainField.getBastionStartWorldY()! + S4_OASIS_TRANSITION_PX));
       const riverOccluded =
-        biome.waterPlane === 'sunken_gorge' &&
-        biome.id === 'emerald_foothills' &&
-        world.timeline.segmentIndex >= 7;
+        (biome.waterPlane === 'sunken_gorge' &&
+          biome.id === 'emerald_foothills' &&
+          world.timeline.segmentIndex >= 7) ||
+        s4DryDesert;
       this.waterFilter.enabled = !riverOccluded;
       if (!riverOccluded) {
         const ws = this.waterUpdateScratch;

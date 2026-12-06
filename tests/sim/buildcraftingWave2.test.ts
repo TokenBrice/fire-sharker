@@ -372,10 +372,11 @@ describe('WT2A — All 6 Evolutions', () => {
     });
     stepPlayerDamageAndKills(world, QUIET_REGISTRY);
 
-    // Boss Cluster Rule: at most ONE boss part hopped (turret1 at 10 px), turret2 untouched even with rf_arc_extra_hop!
-    expect(100_000 - turret1.hpSub).toBe(1_200); // strictly <= 12% of 10_000!
+    // Boss Cluster Rule: at most ONE boss part hopped (turret1 at 16 px), turret2 untouched even with rf_arc_extra_hop!
+    // Per-hop arc is 6% (<= 12% cumulative across base 2 hops so 0.95 × 1.12 × 1.15 = 1.224 <= 1.25×).
+    expect(100_000 - turret1.hpSub).toBe(600); // strictly <= 12% of 10_000!
     expect(turret2.hpSub).toBe(100_000); // 2nd boss part NEVER hopped!
-    expect(100_000 - escortB.hpSub).toBe(3_500); // non-boss escort takes full 35%!
+    expect(100_000 - escortB.hpSub).toBe(600); // non-boss escort takes 6% arc hop!
     expect(escortC.hpSub).toBe(100_000); // already-pierced UID NEVER re-hit!
 
     const arcEvents = getEvents(world.events).filter((e) => e.type === 'evolution_proc' && e.kind === 'arc_chain');
@@ -1189,7 +1190,7 @@ describe('WT2-Rem — Council P0 Regressions & Real Sim -> SfxRouter Integration
     const primaryDelivered = 100_000 - armoredEscort.hpSub;
     const bossArcDmg = 100_000 - turret.hpSub;
     expect(primaryDelivered).toBe(5_000);
-    expect(bossArcDmg).toBe(600); // strictly <= 12% of primaryDelivered (5_000), NOT 1_200 from raw 10_000!
+    expect(bossArcDmg).toBe(300); // 6% of primaryDelivered (5_000) — strictly <= 12% and NOT computed from raw 10_000!
     expect(bossArcDmg).toBeLessThanOrEqual(scaleBps(primaryDelivered, 1_200));
 
     // 2. Multi-hop chains within 56 px of PREVIOUS target (fromX, fromY), never jumping > 56 px across primary!
@@ -1223,8 +1224,8 @@ describe('WT2-Rem — Council P0 Regressions & Real Sim -> SfxRouter Integration
       ordnanceBreaker: false,
     });
     stepPlayerDamageAndKills(w2, QUIET_REGISTRY);
-    expect(100_000 - hop1Target.hpSub).toBe(3_500);
-    expect(100_000 - hop2NearPrev.hpSub).toBe(3_500);
+    expect(100_000 - hop1Target.hpSub).toBe(600);
+    expect(100_000 - hop2NearPrev.hpSub).toBe(600);
     expect(farOtherSide.hpSub).toBe(100_000); // 82 px from hop1 -> NOT reached!
     const arcEvs = getEvents(w2.events).filter((ev) => ev.type === 'evolution_proc' && ev.kind === 'arc_chain');
     expect(arcEvs).toHaveLength(2);

@@ -10,8 +10,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Assets, BufferImageSource, Rectangle, Texture, type Spritesheet } from 'pixi.js';
 import { LIVERY_ORDER } from '@content/liveries';
-import type { AirframeId, LiveryId } from '@content/types';
+import { CONTENT_REGISTRY } from '@content/registry';
+import type { AirframeId, EnemyId, LiveryId } from '@content/types';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
+import { huskKindForEnemyId } from '@render/livingWorld';
+import { ENEMY_SPLIT_TURRETS, ENEMY_SPRITES, SEA_WAKE_ENEMIES } from '@render/renderer';
+import { appendArcBoltSamples, isFlameTipFrame } from '@render/vfx';
 import {
   COLOR_BLIND_MATRICES,
   COLOR_BLIND_MODES,
@@ -1065,5 +1069,142 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     } finally {
       hybrid.destroy();
     }
+  });
+
+  it('P0-1 Exhaustive Cross-Sector Sprite Invariant: EVERY enemy spawned in S1–S4 sectors + boss add-waves resolves all sprites, split turrets, wakes & ground husks inside Core ∪ SectorPack', () => {
+    const coreBaked = bakeCoreSprites({ includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+    try {
+      for (const sectorId of CONTENT_REGISTRY.sectorOrder) {
+        const sectorDef = CONTENT_REGISTRY.sectors[sectorId];
+        const pack = bakeSectorPack(sectorId, { includeNormals: false });
+        hybrid.mountSectorPack(sectorId, pack);
+
+        // Verify Core + mounted sector pack stays within exact page & <= 10 MB Atlas VRAM budget
+        expect(hybrid.coreVramBytes, `${sectorId} Core VRAM`).toBe(5 * 1024 * 1024);
+        expect(hybrid.atlasVramBytes, `${sectorId} active Atlas VRAM`).toBeLessThanOrEqual(10 * 1024 * 1024);
+
+        const available = new Set<string>([...coreBaked.keys(), ...pack.keys()]);
+        const spawnedEnemies = new Set<EnemyId>();
+
+        for (const seg of sectorDef.segments) {
+          if (seg.kind === 'fixed_set_piece') {
+            for (const ev of seg.events) spawnedEnemies.add(ev.enemyId);
+          } else if (seg.kind === 'elastic_transit') {
+            for (const sw of [...seg.fillerSubWaves, seg.finalSubWave]) {
+              for (const v of sw.variants) {
+                for (const ev of v.events) spawnedEnemies.add(ev.enemyId);
+              }
+            }
+          } else if (seg.kind === 'boss') {
+            const bossDef = CONTENT_REGISTRY.bosses[seg.bossId];
+            for (const phase of bossDef.phases) {
+              for (const ev of phase.spawnEvents) spawnedEnemies.add(ev.enemyId);
+            }
+          }
+        }
+        if (sectorDef.bossId !== null) {
+          for (const phase of CONTENT_REGISTRY.bosses[sectorDef.bossId].phases) {
+            for (const ev of phase.spawnEvents) spawnedEnemies.add(ev.enemyId);
+          }
+        }
+
+        expect(spawnedEnemies.size, `${sectorId} spawned enemy count`).toBeGreaterThan(0);
+
+        for (const enemyId of spawnedEnemies) {
+          const baseSprite = ENEMY_SPRITES[enemyId];
+          expect(baseSprite, `${sectorId}: ENEMY_SPRITES[${enemyId}] defined`).toBeDefined();
+          expect(available.has(baseSprite!), `${sectorId}: ${enemyId} -> ${baseSprite} in Core ∪ Pack`).toBe(true);
+          expect(hybrid.has(baseSprite!), `${sectorId}: hybrid.has(${baseSprite})`).toBe(true);
+
+          if (enemyId === 'enemy_shutter_bunker') {
+            for (const poseId of ['enemy_bunker_closed', 'enemy_bunker_half', 'enemy_bunker_open'] as const) {
+              expect(available.has(poseId), `${sectorId}: ${poseId}`).toBe(true);
+            }
+          }
+          if (enemyId === 'enemy_desert_shutter_bunker') {
+            for (const poseId of [
+              'enemy_desert_bunker_closed',
+              'enemy_desert_bunker_half',
+              'enemy_desert_bunker_open',
+            ] as const) {
+              expect(available.has(poseId), `${sectorId}: ${poseId}`).toBe(true);
+            }
+          }
+          if (enemyId === 'enemy_infantry_squad') {
+            expect(available.has('enemy_infantry_1'), `${sectorId}: enemy_infantry_1`).toBe(true);
+          }
+
+          const splitTurret = ENEMY_SPLIT_TURRETS[enemyId];
+          if (splitTurret) {
+            expect(
+              available.has(splitTurret.id),
+              `${sectorId}: ${enemyId} split turret ${splitTurret.id} in Core ∪ Pack`,
+            ).toBe(true);
+            expect(hybrid.has(splitTurret.id), `${sectorId}: hybrid.has(${splitTurret.id})`).toBe(true);
+          }
+
+          if (SEA_WAKE_ENEMIES.has(enemyId)) {
+            expect(available.has('fx_sea_wake_0'), `${sectorId}: ${enemyId} fx_sea_wake_0`).toBe(true);
+            expect(available.has('fx_sea_wake_1'), `${sectorId}: ${enemyId} fx_sea_wake_1`).toBe(true);
+          }
+
+          const enemyDef = CONTENT_REGISTRY.enemies[enemyId];
+          if (enemyDef.layer === 'ground') {
+            const huskKind = huskKindForEnemyId(enemyId);
+            if (huskKind !== 'none') {
+              expect(
+                available.has(huskKind),
+                `${sectorId}: ground ${enemyId} husk ${huskKind} in Core ∪ Pack`,
+              ).toBe(true);
+              expect(hybrid.has(huskKind), `${sectorId}: hybrid.has(${huskKind})`).toBe(true);
+            }
+          }
+        }
+      }
+    } finally {
+      hybrid.destroy();
+    }
+  });
+
+  it('P0-2 vfx.ts Core metadata queries (isFlameTipFrame / appendArcBoltSamples) stay strictly O(1) Core-only without baking S1–S4 sector packs', () => {
+    // Ensure Core metadata is warm (as at renderer boot), then verify zero-spike calls
+    bakeCoreSprites({ includeNormals: false });
+    const sample = {
+      spriteId: 'shot_flame_lv4' as SpriteId,
+      pilot: 0 as const,
+      x: 135,
+      y: 100,
+      scaleX: 1,
+      scaleY: 1,
+      minTop: 95,
+      maxBottom: null,
+    };
+    const t0 = performance.now();
+    const isTip = isFlameTipFrame(sample);
+    const out: Parameters<typeof appendArcBoltSamples>[1] = [];
+    appendArcBoltSamples(
+      {
+        arcBolts: [
+          {
+            active: true,
+            pilot: 0,
+            fromX: 100,
+            fromY: 120,
+            toX: 140,
+            toY: 80,
+            ageTicks: 0,
+            maxTicks: 4,
+            flip: false,
+          },
+        ],
+      },
+      out,
+    );
+    const elapsedMs = performance.now() - t0;
+    expect(typeof isTip).toBe('boolean');
+    expect(out).toHaveLength(1);
+    expect(out[0]!.spriteId).toBe('fx_arc_bolt');
+    expect(elapsedMs).toBeLessThan(5);
   });
 });

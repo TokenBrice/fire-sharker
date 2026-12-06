@@ -50,7 +50,7 @@ import {
   type WaterFx,
   type WaterFxKind,
 } from './livingWorld';
-import { spritePixelScale, spriteSize, type RawBakedSprite, type SpriteId } from './sprites/proceduralBakery';
+import { coreSpritePixelScale, coreSpriteSize, type RawBakedSprite, type SpriteId } from './sprites/proceduralBakery';
 import type { TerrainSurfaceSampler } from './terrain/types';
 
 export type {
@@ -270,8 +270,8 @@ export function playerShotSpriteId(shot: Readonly<PlayerShotSlot>): SpriteId {
 /** True when a Shark Fire plume's drawn leading edge is pinned at the 250 px range cap. */
 export function isFlameTipFrame(sample: Readonly<PlayerShotRenderSample>): boolean {
   if (!Number.isFinite(sample.minTop)) return false;
-  // Normalize sprite height by its pixelScale (1 for legacy 270×360, 2 for v0.3 540×720).
-  const logicalH = spriteSize(sample.spriteId).height / spritePixelScale(sample.spriteId);
+  // Normalize sprite height by its pixelScale (Core-only cached metadata; never triggers buildAllSprites).
+  const logicalH = coreSpriteSize(sample.spriteId).height / coreSpritePixelScale(sample.spriteId);
   const h = Math.max(1, Math.round(logicalH * sample.scaleY));
   return Math.round(sample.y - 0.5 * h) < sample.minTop;
 }
@@ -393,7 +393,7 @@ export function appendArcBoltSamples(
   out: PlayerShotRenderSample[],
 ): PlayerShotRenderSample[] {
   let n = out.length;
-  const logicalH = spriteSize('fx_arc_bolt').height / spritePixelScale('fx_arc_bolt');
+  const logicalH = coreSpriteSize('fx_arc_bolt').height / coreSpritePixelScale('fx_arc_bolt');
   for (const b of vfx.arcBolts) {
     if (!b.active) continue;
     const dx = b.toX - b.fromX;

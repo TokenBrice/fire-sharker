@@ -207,6 +207,8 @@ export interface LaunchRunSpec {
   readonly p1Loadout: ResolvedPilotLoadout;
   readonly p2Loadout: ResolvedPilotLoadout | null;
   readonly ownedBlueprints: readonly BlueprintId[];
+  /** Boss IDs already cleared in Campaign before sortie launch (frozen for repeat-clear blueprint gating). */
+  readonly alreadyClearedBossIds?: readonly BossId[];
   /** Shared Squadron Retrofit reroll token count frozen at sortie start (D6). */
   readonly initialRerolls: number;
 }

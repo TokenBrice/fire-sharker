@@ -119,8 +119,9 @@ const BUCKSHOT_FAR_FX = 36_864; // 144 px
 const BUCKSHOT_FAR_BPS = 4_500;
 const BUCKSHOT_CLOSE_KILL_RADIUS_FX = 36_864; // 144 px
 const BUCKSHOT_CLOSE_KILL_CAP_UNITS = 3_000; // +0.5% of GAUGE_FULL (600_000)
-/** `evol_beam_arc`: boss-part arc hop ceiling <= 12% and <= 1 boss-part hop per shot (sentinel in hitUids). */
+/** `evol_beam_arc`: boss-part arc hop ceiling <= 12%, cumulative base arc budget <= 12%/shot, <= 1 boss-part hop per shot. */
 const ARC_BOSS_PART_MAX_BPS = 1_200;
+const ARC_SHOT_MAX_TOTAL_BPS = 1_200;
 const ARC_BOSS_HOP_SENTINEL = -2;
 /** `mod_ord_napalm_barrage`: spaced ground-only zone layout offsets (Q24.8 Fx). */
 const NAPALM_BARRAGE_OFFSETS_4: readonly (readonly [number, number])[] = [
@@ -1465,6 +1466,7 @@ function spawnFlakShrapnel(
   s: PlayerShotSlot,
   shooter: PlayerState,
   primaryUid: number,
+  primaryDmgSub: number,
   behavior: Extract<EvolutionBehaviorDef, { kind: 'shrapnel' }>,
   registry: ContentRegistry,
 ): void {
@@ -1497,7 +1499,7 @@ function spawnFlakShrapnel(
     shard.vx = fxMul(fxCos(ANGLE_UP + offset), speedFx);
     shard.vy = fxMul(fxSin(ANGLE_UP + offset), speedFx);
     shard.radiusFx = SHRAPNEL_RADIUS_FX;
-    shard.damageSub = scaleBps(s.damageSub, damageBps);
+    shard.damageSub = scaleBps(primaryDmgSub, damageBps);
     shard.maxAgeTicks = SHRAPNEL_MAX_AGE_TICKS;
     shard.rangeFx = speedFx * SHRAPNEL_MAX_AGE_TICKS;
     shard.isShrapnel = true;
@@ -1597,14 +1599,17 @@ function applyArc(
   const extraNonBossHops = extraBeh?.kind === 'arc_extra_hop' ? extraBeh.extraTargets : 0;
   const totalHops = baseHops + extraNonBossHops;
   let bossHopUsed = s.hitUids.includes(ARC_BOSS_HOP_SENTINEL);
+  let baseBudgetBpsRemaining = ARC_SHOT_MAX_TOTAL_BPS;
   // Chains to nearest neighbours within range, never re-hitting pierced targets (`s.hitUids`).
-  // Boss Cluster Budget Rule: ANY arc hop landing on ANY boss part (whether primary was a boss
-  // part OR an escort!) deals <= 12%, <= 1 boss-part hop per shot; `rf_arc_extra_hop` is non-boss only.
+  // Boss Cluster Budget Rule: cumulative base arc hops stay <= 12% of `primaryDmgSub` per shot
+  // (so 0.95 × 1.12 × 1.15 = 1.224 <= 1.25× across ANY boss+escort cluster), with <= 1 boss-part
+  // hop per shot; `rf_arc_extra_hop` adds a non-boss-only extra hop in-run.
   const hit: EnemySlot[] = [];
   let fromX = primary.x;
   let fromY = primary.y;
   for (let hop = 0; hop < totalHops; hop++) {
-    const allowBoss = hop < baseHops && !bossHopUsed;
+    const isExtraRetrofitHop = hop >= baseHops;
+    const allowBoss = !isExtraRetrofitHop && !bossHopUsed;
     let best: EnemySlot | null = null;
     let bestDistSq = 0;
     for (const e of world.pools.enemies) {
@@ -1621,19 +1626,23 @@ function applyArc(
     if (best === null) return;
 
     const isBossPart = best.bossPartId !== null;
-    let hopBase = s.damageSub;
-    if (isBossPart) {
-      // Boss-part arc hop <= 12% is ALWAYS computed from `primaryDmgSub` (post-armor delivered hit),
-      // so an armored escort never routes > 12% of its delivered hit into a boss part.
-      hopBase = primaryDmgSub;
-      if (primary.bossPartId === null && world.boss.aliveHardpointsAtTickStart > 0) {
-        hopBase = scaleBps(hopBase, bossCoreArmorMultBps(world, registry));
-      }
+    // Always base arc damage on `primaryDmgSub` (post-armor delivered hit) so hitting an armored
+    // boss core never amplifies cluster damage above base Beam.
+    let hopBase = primaryDmgSub;
+    if (isBossPart && primary.bossPartId === null && world.boss.aliveHardpointsAtTickStart > 0) {
+      hopBase = scaleBps(hopBase, bossCoreArmorMultBps(world, registry));
     }
-    const hopBps = isBossPart ? minInt(behavior.chainBps, ARC_BOSS_PART_MAX_BPS) : behavior.chainBps;
+    let hopBps = isBossPart ? minInt(behavior.chainBps, ARC_BOSS_PART_MAX_BPS) : behavior.chainBps;
+    if (!isExtraRetrofitHop) {
+      hopBps = minInt(hopBps, baseBudgetBpsRemaining);
+      if (hopBps <= 0) return;
+    }
     const hopDmg = scaleBps(hopBase, hopBps);
     const res = secondaryDamage(world, best, hopDmg, 'arc', registry, shooter);
     if (!res.applied) return;
+    if (!isExtraRetrofitHop) {
+      baseBudgetBpsRemaining -= hopBps;
+    }
     if (isBossPart) {
       bossHopUsed = true;
       s.hitUids.push(ARC_BOSS_HOP_SENTINEL);
@@ -1747,7 +1756,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
               applyBurn(world, e, s, shooter, behavior, registry);
               break;
             case 'shrapnel':
-              if (!s.isShrapnel) spawnFlakShrapnel(world, s, shooter, e.uid, behavior, registry);
+              if (!s.isShrapnel) spawnFlakShrapnel(world, s, shooter, e.uid, dmg, behavior, registry);
               break;
             case 'splash': {
               const splashed = applySplash(world, s, shooter, e, scaleBps(dmg, behavior.splashBps), behavior, registry);

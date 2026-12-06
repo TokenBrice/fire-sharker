@@ -648,12 +648,13 @@ describe('GameController Phase 1 committee regression suite', () => {
     c.openTitle();
     expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
 
-    // Upgrade Hangar save durably to Rank 5 (would grant 1 reroll) and unlock a blueprint.
+    // Upgrade Hangar save durably to Rank 5 (would grant 1 reroll), unlock a blueprint, and mark S3 cleared.
     await internal.storage!.commitHangarMutation((s) => ({
       ...s,
       squadronXp: 2_000,
       squadronRank: 5,
       unlockedBlueprints: [...s.unlockedBlueprints, 'bp_mod_shield_graze_siphon'],
+      clearedBossIds: [...s.clearedBossIds, 'boss_s3_rail_fortress'],
     }));
     c.updatePilotLoadout(0, {});
     await internal.storageQueue;
@@ -672,6 +673,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(resumed.retrofitOffer.sharedRerollsRemaining).toBe(0);
     expect(internal.activeLaunchSpec?.initialRerolls).toBe(0);
     expect(internal.activeLaunchSpec?.ownedBlueprints).toEqual([]);
+    expect(internal.activeLaunchSpec?.alreadyClearedBossIds).toEqual([]);
     expect(internal.activeLaunchSpec?.sectorStart).toBe('sec_3_foundry_rail');
   });
 

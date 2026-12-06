@@ -102,7 +102,7 @@ export {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Partitioned v1.0 Sprite Manifests (Core 145 + Sector 1 46 + Fallback Tiles 8 = 199)
+// Partitioned v1.0 Sprite Manifests (Core 152 + S1 39 + S2 33 + S3 31 + S4 30 + Fallback Tiles 8 = 293)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Legacy S1 fallback terrain tiles (excluded from runtime Core bake; kept for legacy/readability audits). */
@@ -140,7 +140,7 @@ export const SECTOR_1_SPRITE_IDS = [
   'boss_s1_shutter_right',
   'boss_s1_core_locked',
   'boss_s1_core_exposed',
-  // L2/L3 — Sector 1 Ground & Air Enemies (18)
+  // L2/L3 — Sector 1 Ground & Air Enemies (12; 6 universal cross-sector enemies live in CORE_SPRITE_IDS)
   'enemy_infantry',
   'enemy_infantry_1',
   'enemy_tank_light',
@@ -152,18 +152,11 @@ export const SECTOR_1_SPRITE_IDS = [
   'enemy_bunker_open',
   'enemy_aa_turret',
   'enemy_aa_turret_gun',
-  'enemy_fuel_depot',
-  'enemy_bomb_depot',
   'enemy_supply_convoy',
-  'enemy_fighter_scout',
-  'enemy_flank_interceptor',
-  'enemy_missile_corvette',
-  'enemy_heavy_gunship',
-  // L1/L2 — Sector 1 Charred Husks & Armored Freight Train (8)
+  // L1/L2 — Sector 1 Charred Husks & Armored Freight Train (7; husk_depot lives in CORE_SPRITE_IDS)
   'husk_tank_light',
   'husk_tank_heavy',
   'husk_bunker',
-  'husk_depot',
   'husk_convoy',
   'train_loco',
   'train_flatcar_0',
@@ -344,7 +337,14 @@ export const CORE_SPRITE_IDS = [
   'drone_flank',
   'drone_micro_missile',
   'drone_point_defense',
-  // L3/L5 — Universal Blimps, Boss Drone & Destructible Ordnance (6)
+  // L2/L3/L5 — Universal Cross-Sector Enemies, Blimps, Boss Drone, Depot Husk & Destructible Ordnance (13)
+  'enemy_fuel_depot',
+  'enemy_bomb_depot',
+  'enemy_fighter_scout',
+  'enemy_flank_interceptor',
+  'enemy_missile_corvette',
+  'enemy_heavy_gunship',
+  'husk_depot',
   'enemy_boss_drone',
   'blimp_red_carrier',
   'zeppelin_retrofit',
@@ -468,6 +468,12 @@ export const SECTOR_4_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SECTO
 export const FALLBACK_TILE_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(FALLBACK_TILE_SPRITE_IDS);
 
 const CORE_ENEMY_IDS: ReadonlySet<string> = new Set<string>([
+  'enemy_fuel_depot',
+  'enemy_bomb_depot',
+  'enemy_fighter_scout',
+  'enemy_flank_interceptor',
+  'enemy_missile_corvette',
+  'enemy_heavy_gunship',
   'enemy_boss_drone',
   'blimp_red_carrier',
   'zeppelin_retrofit',
@@ -488,20 +494,13 @@ const SECTOR_1_ENEMY_IDS: ReadonlySet<string> = new Set<string>([
   'enemy_bunker_open',
   'enemy_aa_turret',
   'enemy_aa_turret_gun',
-  'enemy_fuel_depot',
-  'enemy_bomb_depot',
   'enemy_supply_convoy',
-  'enemy_fighter_scout',
-  'enemy_flank_interceptor',
-  'enemy_missile_corvette',
-  'enemy_heavy_gunship',
 ]);
 
 const SECTOR_1_TERRAIN_IDS: ReadonlySet<string> = new Set<string>([
   'husk_tank_light',
   'husk_tank_heavy',
   'husk_bunker',
-  'husk_depot',
   'husk_convoy',
   'train_loco',
   'train_flatcar_0',
@@ -573,6 +572,7 @@ export function bakeCoreSprites(opts?: { readonly includeNormals?: boolean }): M
     if (!raw) throw new Error(`proceduralBakery: missing Core sprite '${id}'`);
     out.set(id, { ...raw, id });
   }
+  recordCoreMetadata(out);
   return out;
 }
 
@@ -694,6 +694,50 @@ export function bakeSectorPack(
 let cachedFullBakedMap: Map<SpriteId, RawBakedSprite> | null = null;
 let cachedFastBakedMap: Map<SpriteId, RawBakedSprite> | null = null;
 let cachedSizeMap: Map<SpriteId, { readonly width: number; readonly height: number }> | null = null;
+let cachedCoreMetaMap: Map<
+  SpriteId,
+  { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
+> | null = null;
+
+function recordCoreMetadata(coreMap: ReadonlyMap<SpriteId, RawBakedSprite>): void {
+  if (cachedCoreMetaMap !== null) return;
+  const meta = new Map<
+    SpriteId,
+    { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
+  >();
+  for (const [id, s] of coreMap) {
+    meta.set(id, {
+      size: { width: s.width, height: s.height },
+      pixelScale: s.pixelScale ?? 1,
+      layer: s.layer,
+    });
+  }
+  cachedCoreMetaMap = meta;
+}
+
+function cachedCoreMeta(): Map<
+  SpriteId,
+  { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
+> {
+  if (cachedCoreMetaMap === null) {
+    bakeCoreSprites({ includeNormals: false });
+  }
+  return cachedCoreMetaMap!;
+}
+
+/** Fast Core-only metadata query (cached once from `bakeCoreSprites({ includeNormals: false })`, never bakes S1–S6 sector packs). */
+export function coreSpriteSize(id: SpriteId): { readonly width: number; readonly height: number } {
+  const entry = cachedCoreMeta().get(id);
+  if (!entry) throw new Error(`proceduralBakery: '${id}' is not in Core manifest`);
+  return entry.size;
+}
+
+/** Fast Core-only pixelScale query (cached once from `bakeCoreSprites({ includeNormals: false })`, never bakes S1–S6 sector packs). */
+export function coreSpritePixelScale(id: SpriteId): 1 | 2 {
+  const entry = cachedCoreMeta().get(id);
+  if (!entry) throw new Error(`proceduralBakery: '${id}' is not in Core manifest`);
+  return entry.pixelScale;
+}
 
 function buildAllSprites(includeNormals: boolean): Map<SpriteId, RawBakedSprite> {
   const merged = new Map<string, BakedSprite2x>();
@@ -744,14 +788,23 @@ function cachedSizes(): Map<SpriteId, { readonly width: number; readonly height:
 }
 
 export function spriteSize(id: SpriteId): { readonly width: number; readonly height: number } {
+  if (CORE_SPRITE_ID_SET.has(id)) {
+    return cachedCoreMeta().get(id)!.size;
+  }
   return cachedSizes().get(id)!;
 }
 
 export function spritePixelScale(id: SpriteId): 1 | 2 {
+  if (CORE_SPRITE_ID_SET.has(id)) {
+    return cachedCoreMeta().get(id)!.pixelScale;
+  }
   return cachedMetaSprites().get(id)?.pixelScale ?? 1;
 }
 
 export function spriteLayer(id: SpriteId): RenderLayerId {
+  if (CORE_SPRITE_ID_SET.has(id)) {
+    return cachedCoreMeta().get(id)!.layer;
+  }
   return cachedMetaSprites().get(id)!.layer;
 }
 
