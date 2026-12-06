@@ -49,6 +49,12 @@ function mockActions(): GameActions {
     unlockBlueprintWithFragments: vi.fn(() => false),
     unlockAirframe: vi.fn(() => false),
     selectAirframe: vi.fn(noop),
+    unlockMasteryNode: vi.fn(() => false),
+    savePreset: vi.fn(() => false),
+    applyPreset: vi.fn(() => false),
+    purchaseLivery: vi.fn(() => false),
+    equipLivery: vi.fn(noop),
+    armContract: vi.fn(() => false),
     updateSettings: vi.fn(noop),
     playUiCue: vi.fn(noop),
   };
@@ -497,5 +503,133 @@ describe('Title / Pause micro-polish', () => {
     const labels = [...c.querySelectorAll('.fs-readout-label')].map((e) => e.textContent);
     expect(labels).toContain('MULT');
     expect(labels).not.toContain('MULTIPLIER');
+  });
+});
+
+describe('WT5A Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', () => {
+  it('Title mounts 3-way SORTIE TYPE inside fs-title-mode and shows conditional Threat / Drop-In / Boss Practice sub-pickers', () => {
+    const actions = mockActions();
+    const base = makeHudSnapshot();
+    const unlockedSave = {
+      ...base.save,
+      threatRankUnlocked: true,
+      unlockedActCiphers: 2,
+      unlockedBossPractice: ['boss_s1_colossus', 'boss_s4_twin_leviathan'] as const,
+      squadronRank: 4,
+      squadronXp: 1_000,
+    };
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ save: unlockedSave }), actions }));
+
+    // 3-way segmented control lives inside fs-title-mode.
+    const modeBox = c.querySelector('.fs-title-mode')!;
+    expect(modeBox.querySelector('[data-testid="sortie-type-campaign"]')).not.toBeNull();
+    expect(modeBox.querySelector('[data-testid="sortie-type-drop_in"]')).not.toBeNull();
+    expect(modeBox.querySelector('[data-testid="sortie-type-boss_practice"]')).not.toBeNull();
+
+    // Threat Rank sub-picker appears when threatRankUnlocked=true; selecting Threat 3 launches with sortie.
+    expect(c.querySelector('[data-testid="sortie-sub-campaign"]')).not.toBeNull();
+    click(c, 'threat-rank-3');
+    expect(byId(c, 'threat-rank-info').textContent).toContain('3.90×');
+    click(c, 'weapon-wpn_flame');
+    expect(actions.startSortie).toHaveBeenCalledWith({
+      mode: 'solo',
+      p1PrimaryWeapon: 'wpn_flame',
+      sortie: { kind: 'campaign', threatRank: 3 },
+    });
+
+    // Switch to Drop-In -> select Act III -> launch.
+    click(c, 'sortie-type-drop_in');
+    expect(c.querySelector('[data-testid="sortie-sub-drop_in"]')).not.toBeNull();
+    click(c, 'dropin-act-3');
+    click(c, 'weapon-wpn_beam');
+    expect(actions.startSortie).toHaveBeenLastCalledWith({
+      mode: 'solo',
+      p1PrimaryWeapon: 'wpn_beam',
+      sortie: { kind: 'drop_in', act: 3 },
+    });
+
+    // Switch to Boss Practice -> select boss, Phase 2, Weapon Lv 4 -> launch.
+    click(c, 'sortie-type-boss_practice');
+    expect(c.querySelector('[data-testid="sortie-sub-boss_practice"]')).not.toBeNull();
+    click(c, 'practice-boss-boss_s4_twin_leviathan');
+    click(c, 'practice-phase-2');
+    click(c, 'practice-lv-4');
+    click(c, 'weapon-wpn_spread');
+    expect(actions.startSortie).toHaveBeenLastCalledWith({
+      mode: 'solo',
+      p1PrimaryWeapon: 'wpn_spread',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s4_twin_leviathan', phase: 2, weaponLevel: 4 },
+    });
+  });
+
+  it('Title blocks launch with explicit reason when Drop-In or Boss Practice is locked', () => {
+    const actions = mockActions();
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot(), actions }));
+    // Fresh save: no campaign Threat sub-picker.
+    expect(c.querySelector('[data-testid="sortie-sub-campaign"]')).toBeNull();
+
+    click(c, 'sortie-type-drop_in');
+    expect(byId(c, 'dropin-info').textContent).toContain('ACT II CIPHER');
+    click(c, 'weapon-wpn_spread');
+    expect(actions.startSortie).not.toHaveBeenCalled();
+
+    click(c, 'sortie-type-boss_practice');
+    expect(byId(c, 'sortie-lock-reason').textContent).toContain('REACH ANY BOSS');
+    click(c, 'weapon-wpn_spread');
+    expect(actions.startSortie).not.toHaveBeenCalled();
+  });
+
+  it('RetrofitPickerOverlay shows retrofit-draft-progress (DRAFT n/k) alongside CRATE n when draftTotal > 1', () => {
+    const base = makeHudSnapshot({ screen: 'combat', phase: 'RetrofitOffer' });
+    const ids = Object.keys(RETROFITS) as RetrofitId[];
+    const snap = makeHudSnapshot({
+      screen: 'combat',
+      phase: 'RetrofitOffer',
+      retrofitOffer: {
+        ...base.retrofitOffer,
+        active: true,
+        pickIndex: 2,
+        pendingDrafts: 2,
+        draftTotal: 2,
+        options: [ids.slice(0, 3), []],
+      },
+    });
+    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions: mockActions() }));
+    expect(byId(c, 'retrofit-crate').textContent).toContain('CRATE 2');
+    expect(byId(c, 'retrofit-draft-progress').textContent).toBe('DRAFT 1/2');
+  });
+
+  it('DebriefOverlay renders Boss Practice ZERO SAVE IMPACT, Campaign Clear, and completed contracts banners', () => {
+    const practiceSnap = debriefSnapshot(0);
+    const withPractice = makeHudSnapshot({
+      ...practiceSnap,
+      debrief: {
+        ...practiceSnap.debrief!,
+        sortieSelection: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 2, weaponLevel: 3 },
+        rewards: {
+          ...practiceSnap.debrief!.rewards,
+          salvage: 0,
+          squadronXp: 0,
+          blueprintFragments: 0,
+          newBlueprints: [],
+        },
+      },
+    });
+    const c1 = mount(createElement(DebriefOverlay, { snapshot: withPractice, actions: mockActions() }));
+    expect(byId(c1, 'debrief-outcome').textContent).toBe('BOSS PRACTICE COMPLETE');
+    expect(byId(c1, 'debrief-practice-notice').textContent).toContain('ZERO SAVE IMPACT');
+
+    const campaignClearSnap = makeHudSnapshot({
+      ...practiceSnap,
+      debrief: {
+        ...practiceSnap.debrief!,
+        trueClear: true,
+        sortieSelection: { kind: 'campaign', threatRank: 2 },
+        completedContracts: ['contract_ghost_flight'],
+      },
+    });
+    act(() => root?.render(createElement(DebriefOverlay, { snapshot: campaignClearSnap, actions: mockActions() })));
+    expect(byId(c1, 'debrief-outcome').textContent).toBe('CAMPAIGN CLEARED!');
+    expect(byId(c1, 'debrief-completed-contracts').textContent).toContain('GHOST FLIGHT');
   });
 });

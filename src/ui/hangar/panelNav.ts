@@ -16,6 +16,8 @@ export interface PanelItemOptions {
   readonly disabled?: boolean;
   /** What the Inspector shows while this stop holds the cursor. */
   readonly subject?: HangarSubject;
+  /** Focus zone inside the Arsenal pane (`'arsenal'` default; `'subtabs'` for Squadron sub-pills). */
+  readonly zone?: 'arsenal' | 'subtabs';
 }
 
 export interface PanelNav {
@@ -48,12 +50,18 @@ export interface HangarPanelProps {
  * card to read why it is locked); `NavButton`'s `aria-disabled` guard blocks activation.
  */
 export function createAllocator(nav: PanelNav): {
-  next(subject?: HangarSubject): FocusNavItemProps;
+  next(subject?: HangarSubject, opts?: Omit<PanelItemOptions, 'subject'>): FocusNavItemProps;
   readonly count: () => number;
 } {
   let n = 0;
   return {
-    next: (subject) => nav.item(n++, subject === undefined ? undefined : { subject }),
+    next: (subject, opts) =>
+      nav.item(
+        n++,
+        subject === undefined && opts === undefined
+          ? undefined
+          : { ...(subject !== undefined ? { subject } : {}), ...opts },
+      ),
     count: () => n,
   };
 }

@@ -45,6 +45,12 @@ function mockActions(): GameActions {
     unlockBlueprintWithFragments: vi.fn(() => false),
     unlockAirframe: vi.fn(() => false),
     selectAirframe: vi.fn(noop),
+    unlockMasteryNode: vi.fn(() => false),
+    savePreset: vi.fn(() => false),
+    applyPreset: vi.fn(() => false),
+    purchaseLivery: vi.fn(() => false),
+    equipLivery: vi.fn(noop),
+    armContract: vi.fn(() => false),
     updateSettings: vi.fn(noop),
     playUiCue: vi.fn(noop),
   };
@@ -222,5 +228,51 @@ describe('HUD weapon tier telemetry (v0.2)', () => {
     const c = mount(frame(4, 0, 50));
     expect(q(c, 'hud-p-progress-p1')).toBeNull();
     expect(q(c, 'hud-next-p1')).toBeNull();
+  });
+
+  it('WT5A: CombatFrame renders dual-core BossStrip, dormant PH2 pills, Act mult/mode badges, Drop-In Lv 3 MAX, and Sector 6 sit-out banner', () => {
+    const base = makeHudSnapshot({ screen: 'combat' });
+    const p1: PilotHudSnapshot = { ...base.pilots[0], weaponLevel: 3, maxWeaponLevel: 3, pProgress: 0 };
+    const p2: PilotHudSnapshot = { ...base.pilots[1], status: 'SittingOut', active: false };
+    const snap = makeHudSnapshot({
+      screen: 'combat',
+      mode: 'coop',
+      sectorId: 'sec_6_sky_citadel',
+      sectorIndex: 5,
+      sortieSelection: { kind: 'drop_in', act: 3 },
+      pilots: [p1, p2],
+      boss: {
+        ...base.boss,
+        active: true,
+        bossId: 'boss_s6_otakebi',
+        phaseIndex: 0,
+        coreHpSub: 500,
+        coreMaxHpSub: 1000,
+        cores: [
+          { id: 'boss_s4_twin_leviathan_core_l', hpPct: 50, armorActive: true },
+          { id: 'boss_s4_twin_leviathan_core_r', hpPct: 75, armorActive: false },
+        ],
+        parts: [
+          { id: 'boss_s4_twin_leviathan_core_l', label: 'CORE-L', role: 'core', armorGroup: 0, state: 'alive', hpPct: 50 },
+          { id: 'boss_s4_twin_leviathan_core_r', label: 'CORE-R', role: 'core', armorGroup: 1, state: 'alive', hpPct: 75 },
+          { id: 'boss_s6_otakebi_wing_fl', label: 'T-L', role: 'turret', armorGroup: 0, state: 'alive', hpPct: 100 },
+          { id: 'boss_s6_otakebi_pylon_l', label: 'SP-L', role: 'hardpoint', armorGroup: 0, state: 'dormant', hpPct: 100, activeFromPhase: 1 },
+        ],
+        aliveHardpoints: 1,
+        totalHardpoints: 2,
+        armorActive: true,
+      },
+    });
+    const c = mount(createElement(CombatFrame, { snapshot: snap, actions: mockActions(), canvasMountRef: { current: null } }));
+    expect(q(c, 'boss-core-hp')).not.toBeNull();
+    expect(q(c, 'boss-core-hp-1')).not.toBeNull();
+    const dormant = c.querySelector('.fs-hardpoint.is-dormant');
+    expect(dormant?.textContent).toContain('SP-L');
+    expect(dormant?.textContent).toContain('PH2');
+    expect(q(c, 'hud-act-mult')?.textContent).toContain('ACT III · 1.60×');
+    expect(q(c, 'hud-mode-badge')?.textContent).toContain('DROP-IN · 50%');
+    expect(q(c, 'hud-p-progress-p1')).toBeNull();
+    expect(c.querySelector('[data-testid="hud-pilot-p1"] .fs-weapon-lv')?.textContent).toBe('MAX');
+    expect(q(c, 'hud-sitout-p2')?.textContent).toBe('SITTING OUT · FINAL SECTOR');
   });
 });

@@ -309,16 +309,19 @@
   flex: 1 1 0;
   min-width: 0;
   min-height: 34px;
-  padding: 5px 10px;
-  gap: 8px;
-  font-size: 13px;
-  letter-spacing: 0.12em;
+  padding: 5px 6px;
+  gap: 5px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--ink-dim);
   background: var(--panel-lo);
   border: 0;
   border-top: 2px solid var(--line);
   box-shadow: inset 1px 0 0 #000, inset -1px 0 0 #000;
-  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 100%, 0 100%);
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 100%, 0 100%);
 }
 .fs-root .fs-hangar-tabbtn:hover { color: var(--ink); background: var(--panel); }
 .fs-root .fs-hangar-tabbtn.is-active {
@@ -332,13 +335,16 @@
 .fs-hangar-ready {
   display: inline-flex;
   align-items: center;
-  padding: 1px 5px;
-  font: 700 11px/1.2 var(--font-mono);
-  letter-spacing: 0.06em;
+  justify-content: center;
+  min-width: 18px;
+  padding: 1px 4px;
+  font: 700 11px/1.15 var(--font-mono);
+  letter-spacing: 0.04em;
   color: #0a0418;
   background: var(--violet);
   box-shadow: 0 0 0 1px #000;
   white-space: nowrap;
+  flex: none;
 }
 
 .fs-hangar-scroll {
@@ -531,7 +537,113 @@
 .fs-hangar-tierhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
 .fs-hangar-tiereffect { font: 500 12px/1.35 var(--font-mono); color: var(--ink); }
 .fs-hangar-drawback { font: 700 11px/1.3 var(--font-mono); letter-spacing: 0.04em; color: var(--crimson); }
+.fs-hangar-modwarn { white-space: normal; line-height: 1.25; }
 .fs-hangar-tierfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: auto; }
+
+/* Mastery tab */
+.fs-mastery-weapon {
+  padding: 10px 12px;
+  background: var(--surface-lo);
+  border: 1px solid #000;
+  box-shadow: inset 0 0 0 1px var(--line), inset 3px 0 0 var(--hue, var(--cyan)), var(--hard);
+}
+.fs-mastery-head { align-items: center; gap: 6px 10px; }
+.fs-mastery-title { font: 700 15px/1.1 var(--font-display); letter-spacing: 0.06em; color: var(--hue, var(--ink)); }
+.fs-mastery-track {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+.fs-mastery-node {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px 9px;
+  background: var(--well);
+  border: 1px solid #000;
+  border-top: 2px solid var(--line);
+}
+.fs-mastery-node.is-calibration { border-top-color: var(--amber); }
+.fs-mastery-node.is-horizontal { border-top-color: var(--cyan); }
+.fs-mastery-node.is-unlocked { background: #0c1915; box-shadow: inset 0 0 0 1px var(--emerald); }
+.fs-mastery-node.is-unlockable { box-shadow: inset 0 0 0 1px var(--amber); }
+.fs-mastery-node-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.fs-mastery-step { font: 700 11px/1 var(--font-mono); color: var(--ink-dim); letter-spacing: 0.08em; }
+.fs-mastery-node-name { margin: 0; font: 700 15px/1.05 var(--font-display); letter-spacing: 0.04em; color: var(--ink); }
+.fs-mastery-node-desc { margin: 0; font: 400 11px/1.35 var(--font-mono); color: var(--ink-dim); }
+.fs-mastery-node-req { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font: 700 11px/1.2 var(--font-mono); }
+.fs-mastery-xp-req { color: var(--ink-faint); }
+.fs-mastery-xp-req.is-met { color: var(--emerald); }
+.fs-mastery-node-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: auto; padding-top: 4px; }
+
+/* Squadron tab (sub-pills + rank ladder + presets + liveries + contracts) */
+.fs-squadron-subtabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.fs-root .fs-squadron-subbtn {
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  color: var(--ink-dim);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line), var(--hard);
+}
+.fs-root .fs-squadron-subbtn:hover { color: var(--ink); background: var(--panel-lo); }
+.fs-root .fs-squadron-subbtn.is-active {
+  color: #031217;
+  background: var(--cyan);
+  box-shadow: inset 0 0 0 1px #000, var(--hard);
+}
+
+.fs-rank-ladder { display: flex; flex-direction: column; gap: 6px; }
+.fs-root .fs-rank-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  text-align: left;
+  background: var(--surface-lo);
+  box-shadow: inset 0 0 0 1px var(--line), var(--hard);
+}
+.fs-root .fs-rank-row.is-unlocked { box-shadow: inset 0 0 0 1px var(--emerald), inset 3px 0 0 var(--emerald), var(--hard); }
+.fs-root .fs-rank-row.is-locked { color: var(--ink-dim); background: var(--well); }
+.fs-rank-num { font: 700 18px/1 var(--font-display); color: var(--cyan); letter-spacing: 0.06em; }
+.fs-rank-row.is-unlocked .fs-rank-num { color: var(--emerald); }
+.fs-rank-perks { font: 700 12px/1.25 var(--font-mono); letter-spacing: 0.06em; color: var(--ink); white-space: normal; }
+.fs-rank-xp { font: 500 11px/1 var(--font-mono); color: var(--ink-dim); white-space: nowrap; }
+
+.fs-livery-swatches {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  height: 16px;
+  padding: 2px;
+  background: #000;
+  border: 1px solid var(--line);
+}
+.fs-livery-swatches i { display: block; height: 100%; }
+.fs-livery-contrast { font-size: 11px; }
+.fs-livery-pilots { display: inline-flex; gap: 4px; align-items: center; }
+
+.fs-contract-armed-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--amber) 10%, #05080c);
+  border: 1px solid var(--amber);
+}
 
 /* Blueprints */
 .fs-hangar-exchange {

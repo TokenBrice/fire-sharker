@@ -9,6 +9,7 @@ import type { BossHudSnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from
 import { RENDER_H, RENDER_W, type DisplayScaleMode } from '@content/display';
 import type { PilotLoadout, UserSettingsSave } from '@content/saveTypes';
 import { AIRFRAMES } from '@content/airframes';
+import { CONTENT_REGISTRY } from '@content/registry';
 import { STRINGS_EN } from '@content/strings.en';
 import { MEDAL_CHAIN_MAX_BPS, pIconsRequiredForNextTier } from '@sim/constants';
 import type { WeaponId } from '@content/types';
@@ -343,8 +344,21 @@ function useLevelUpFlash(p: PilotHudSnapshot, s: HudSnapshot): LevelUpTrack['fla
 // Telemetry blocks
 // ─────────────────────────────────────────────────────────────────────────────
 
+const ACT_ROMAN = ['', 'I', 'II', 'III'] as const;
+
 function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all' | 'score' | 'sector' }) {
   const chainPct = ratioPercent(s.medalChainBps, MEDAL_CHAIN_MAX_BPS);
+  const sectorDef = CONTENT_REGISTRY.sectors[s.sectorId];
+  const showActMult = sectorDef.actSalvageBps > 10_000;
+  const sel = s.sortieSelection;
+  const modeBadge: { readonly text: string; readonly tone: 'violet' | 'cyan' | 'crimson' } | null =
+    sel.kind === 'boss_practice'
+      ? { text: `PRACTICE · PH${sel.phase}`, tone: 'violet' }
+      : sel.kind === 'drop_in'
+        ? { text: 'DROP-IN · 50%', tone: 'cyan' }
+        : sel.threatRank > 0
+          ? { text: `THREAT ${sel.threatRank}`, tone: 'crimson' }
+          : null;
   return (
     <section className="fs-panel fs-score-block" aria-label="Sortie telemetry">
       {part !== 'sector' && (
@@ -364,6 +378,20 @@ function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all'
         <>
           <Readout label={STRINGS_EN.hud.sector} value={`${String(s.sectorIndex + 1).padStart(2, '0')}`} testId="hud-sector" />
           <div className="fs-sector-name">{STRINGS_EN.sectors[s.sectorId].name.toUpperCase()}</div>
+          {(showActMult || modeBadge !== null) && (
+            <div className="fs-score-badges">
+              {showActMult && (
+                <Badge tone="amber" testId="hud-act-mult">
+                  ACT {ACT_ROMAN[sectorDef.actIndex] ?? sectorDef.actIndex} · {formatMultiplier(sectorDef.actSalvageBps)}
+                </Badge>
+              )}
+              {modeBadge !== null && (
+                <Badge tone={modeBadge.tone} testId="hud-mode-badge">
+                  {modeBadge.text}
+                </Badge>
+              )}
+            </div>
+          )}
           <div className="fs-readout">
             <span className="fs-readout-label">{STRINGS_EN.hud.extend}S</span>
             <Pips states={pipStates(s.extendsAwarded, MAX_EXTENDS)} tone="emerald" label="Extends" testId="hud-extends" />
@@ -444,7 +472,7 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
       )}
       {p.status === 'SittingOut' && (
         <div className="fs-sitout" data-testid={`hud-sitout-${slot}`}>
-          SITTING OUT · REJOINS NEXT SECTOR
+          {s.sectorIndex >= 5 ? 'SITTING OUT · FINAL SECTOR' : 'SITTING OUT · REJOINS NEXT SECTOR'}
         </div>
       )}
 
@@ -654,16 +682,21 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
       <div className="fs-boss-row">
         <span className="fs-hardpoints" role="list" aria-label="Hardpoints" data-testid="boss-hardpoints" data-alive={boss.aliveHardpoints}>
           {nonCoreParts.length > 0
-            ? nonCoreParts.map((part) => (
-                <span
-                  key={part.id}
-                  role="listitem"
-                  className={cx('fs-hardpoint', part.state === 'alive' ? 'is-up' : part.state === 'dormant' ? 'is-dormant' : 'is-down')}
-                  aria-label={`${part.label} ${part.state === 'alive' ? 'online' : part.state === 'dormant' ? 'dormant' : 'destroyed'}`}
-                >
-                  {part.label}
-                </span>
-              ))
+            ? nonCoreParts.map((part) => {
+                const phTag = part.state === 'dormant' ? `PH${(part.activeFromPhase ?? 1) + 1}` : null;
+                return (
+                  <span
+                    key={part.id}
+                    role="listitem"
+                    className={cx('fs-hardpoint', part.state === 'alive' ? 'is-up' : part.state === 'dormant' ? 'is-dormant' : 'is-down')}
+                    data-state={part.state}
+                    aria-label={`${part.label} ${part.state === 'alive' ? 'online' : part.state === 'dormant' ? `dormant until ${phTag}` : 'destroyed'}`}
+                  >
+                    {part.label}
+                    {phTag !== null && <span className="fs-hardpoint-ph">{phTag}</span>}
+                  </span>
+                );
+              })
             : HARDPOINT_LABELS.map((label, i) => {
                 const up = fallbackAlive[i] === true;
                 return (

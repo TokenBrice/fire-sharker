@@ -57,6 +57,12 @@ function mockActions(overrides: Partial<GameActions> = {}): GameActions {
     unlockBlueprintWithFragments: vi.fn(() => true),
     unlockAirframe: vi.fn(() => false),
     selectAirframe: vi.fn(noop),
+    unlockMasteryNode: vi.fn(() => false),
+    savePreset: vi.fn(() => false),
+    applyPreset: vi.fn(() => false),
+    purchaseLivery: vi.fn(() => false),
+    equipLivery: vi.fn(noop),
+    armContract: vi.fn(() => false),
     updateSettings: vi.fn(noop),
     playUiCue: vi.fn(noop),
     ...overrides,
@@ -154,7 +160,7 @@ describe('blueprint tech-tier gate', () => {
 
   it('ships zero dev strings (v0.1b / POST-v0.1) on any tab', () => {
     const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ blueprintFragments: 9, salvage: 999 }), actions: mockActions() }));
-    for (const tab of ['loadout', 'evolutions', 'modules', 'blueprints']) {
+    for (const tab of ['loadout', 'evolutions', 'modules', 'blueprints', 'mastery', 'squadron']) {
       click(c, `hangar-tab-${tab}`);
       expect(byId(c, `panel-${tab}`)).toBeTruthy();
       expect(c.textContent).not.toMatch(/v0\.1|POST-v0|v0\.2/i);
@@ -331,13 +337,20 @@ describe('CRAFT & EQUIP (Inspector) vs inline craft-only / equip buttons', () =>
   it('never renders duplicate data-testids (cards vs Inspector) on any tab', () => {
     const snap = hangarSnapshot({ salvage: 500, blueprintFragments: 9, unlockedBlueprints: ['bp_mod_shield_graze_siphon'] }, { mode: 'coop' });
     const c = mount(createElement(HangarScreen, { snapshot: snap, actions: mockActions() }));
-    for (const tab of ['loadout', 'evolutions', 'modules', 'blueprints']) {
+    for (const tab of ['loadout', 'evolutions', 'modules', 'blueprints', 'mastery', 'squadron']) {
       click(c, `hangar-tab-${tab}`);
       const first = c.querySelector<HTMLElement>(`[data-testid="panel-${tab}"] button[data-nav-index]`);
       if (first) act(() => first.focus());
       const ids = [...c.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'));
       const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
       expect(dupes, `tab ${tab}`).toEqual([]);
+    }
+    // Check every Squadron sub-tab too.
+    for (const sub of ['rank', 'presets', 'liveries', 'contracts']) {
+      click(c, `squadron-subtab-${sub}`);
+      const ids = [...c.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid'));
+      const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
+      expect(dupes, `squadron subtab ${sub}`).toEqual([]);
     }
   });
 });
@@ -511,7 +524,7 @@ describe('READY badges & tabs', () => {
     expect(counts.evolutions).toBe(3);
   });
 
-  it('Q/E cycle tabs (LOADOUT · EVOLUTIONS · MODULES · BLUEPRINTS), Esc returns to Title', () => {
+  it('Q/E cycle all 6 tabs (LOADOUT · EVOS · MODULES · PRINTS · MASTERY · SQUADRON), Esc returns to Title', () => {
     const actions = mockActions();
     const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(), actions }));
     expect(activeTab(c)).toBe('loadout');
@@ -522,9 +535,13 @@ describe('READY badges & tabs', () => {
     press('e');
     expect(activeTab(c)).toBe('blueprints');
     press('e');
+    expect(activeTab(c)).toBe('mastery');
+    press('e');
+    expect(activeTab(c)).toBe('squadron');
+    press('e');
     expect(activeTab(c)).toBe('loadout');
     press('q');
-    expect(activeTab(c)).toBe('blueprints');
+    expect(activeTab(c)).toBe('squadron');
     press('Escape');
     expect(actions.openTitle).toHaveBeenCalledTimes(1);
     for (const id of ['hangar-screen', 'hangar-back', 'squadron-rank', 'salvage-readout', 'fragments-readout', 'power-budget', 'budget-dps', 'budget-capacitor', 'budget-shields', 'prompt-bar']) {
@@ -621,5 +638,110 @@ describe('Command Deck view-model', () => {
     expect(craftRibbon('insufficient_salvage', false, 40).label).toBe('NEED 40');
     expect(craftRibbon('needs_blueprint', false, 0).label).toBe('NEEDS BLUEPRINT');
     expect(subjectFocusId({ kind: 'module', id: 'mod_shield_graze_siphon', tier: 'standard' })).toBe('mod_shield_graze_siphon-standard');
+  });
+});
+
+describe('WT5A 6-Tab Hangar: Mastery, Squadron, and Drone Focus warning', () => {
+  it('MasteryPanel shows calibration vs DPS-neutral nodes, 2nd Evo gate, ready count, and invokes unlockMasteryNode', () => {
+    const actions = mockActions({ unlockMasteryNode: vi.fn(() => true) });
+    const baseSave = hangarSnapshot({ salvage: 500 }).save;
+    const save: SquadronSaveV2 = {
+      ...baseSave,
+      weaponMastery: {
+        ...baseSave.weaponMastery,
+        wpn_spread: { xp: 350, unlockedNodeIds: ['mastery_spread_n1'] },
+      },
+    };
+    const counts = readyCountByTab(save);
+    expect(counts.mastery).toBe(1);
+
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(save), actions }));
+    expect(byId(c, 'hangar-tab-ready-mastery').getAttribute('data-count')).toBe('1');
+    click(c, 'hangar-tab-mastery');
+    expect(has(c, 'mastery-tree-wpn_spread')).toBe(true);
+    expect(has(c, 'mastery-tree-wpn_flame')).toBe(true);
+    expect(has(c, 'mastery-tree-wpn_beam')).toBe(true);
+    expect(byId(c, 'mastery-wpn_spread-0').textContent).toContain('+5% CALIBRATION');
+    expect(byId(c, 'mastery-wpn_spread-1').textContent).toContain('DPS-NEUTRAL UTILITY');
+    expect(byId(c, 'mastery-wpn_spread-1').textContent).toContain('2ND EVO GATE');
+    expect(byId(c, 'mastery-cal-wpn_spread').textContent).toContain('+5% / +15% MAX');
+
+    click(c, 'unlock-mastery-wpn_spread-1');
+    expect(actions.unlockMasteryNode).toHaveBeenCalledWith('wpn_spread', 1);
+  });
+
+  it('SquadronPanel renders 4 sub-tabs (Rank, Presets, Liveries + contrast notice, Contracts) and wires mutations', () => {
+    const actions = mockActions({
+      savePreset: vi.fn(() => true),
+      applyPreset: vi.fn(() => true),
+      purchaseLivery: vi.fn(() => true),
+      armContract: vi.fn(() => true),
+    });
+    const baseSave = hangarSnapshot({ salvage: 1_500, squadronRank: 2, squadronXp: 200 }).save;
+    const save: SquadronSaveV2 = {
+      ...baseSave,
+      // Both P1 & P2 in crimson group -> auto-contrast notice must render
+      equippedLiveries: ['livery_crimson', 'livery_crimson'],
+      loadoutPresets: [{ id: 'preset_1', name: 'Boss Rush', loadout: baseSave.p1Loadout }],
+    };
+
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(save), actions }));
+    click(c, 'hangar-tab-squadron');
+
+    // Rank sub-tab is default and sits under subtabs focus zone.
+    expect(has(c, 'squadron-pane-rank')).toBe(true);
+    expect(byId(c, 'squadron-subtab-rank').getAttribute('data-nav-zone')).toBe('subtabs');
+    expect(has(c, 'squadron-rank-1')).toBe(true);
+    expect(has(c, 'squadron-rank-6')).toBe(true);
+
+    // Presets sub-tab: R2 unlocks slots 0 & 1; slot 2 locked.
+    click(c, 'squadron-subtab-presets');
+    expect(has(c, 'squadron-pane-presets')).toBe(true);
+    expect(byId(c, 'preset-slot-0').getAttribute('data-state')).toBe('saved');
+    expect(byId(c, 'preset-slot-2').getAttribute('data-state')).toBe('locked');
+    click(c, 'preset-save-1');
+    expect(actions.savePreset).toHaveBeenCalledWith(1, undefined, 0);
+    click(c, 'preset-apply-0');
+    expect(actions.applyPreset).toHaveBeenCalledWith(0, 0);
+
+    // Liveries sub-tab: contrast notice renders when P1/P2 share colorGroup.
+    click(c, 'squadron-subtab-liveries');
+    expect(has(c, 'squadron-pane-liveries')).toBe(true);
+    expect(has(c, 'livery-contrast-notice')).toBe(true);
+    click(c, 'livery-equip-livery_amber');
+    expect(actions.equipLivery).toHaveBeenCalledWith(0, 'livery_amber');
+    click(c, 'livery-buy-livery_arctic');
+    expect(actions.purchaseLivery).toHaveBeenCalledWith('livery_arctic');
+
+    // Contracts sub-tab: arming a contract invokes actions.armContract.
+    click(c, 'squadron-subtab-contracts');
+    expect(has(c, 'squadron-pane-contracts')).toBe(true);
+    click(c, 'contract-arm-contract_ghost_flight');
+    expect(actions.armContract).toHaveBeenCalledWith('contract_ghost_flight');
+  });
+
+  it('ModulePanel and Inspector show crimson Drone Focus no-wingman warning when wingman slot is empty', () => {
+    const actions = mockActions();
+    const emptySave = hangarSnapshot({ salvage: 500, techTier: 3 }).save;
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(emptySave), actions }));
+    click(c, 'hangar-tab-modules');
+    expect(has(c, 'drone-focus-warning')).toBe(true);
+    expect(byId(c, 'drone-focus-warning').textContent).toContain('NO WINGMAN EQUIPPED');
+    unmount();
+
+    // Once a wingman module is equipped, the warning disappears.
+    const withWingman: SquadronSaveV2 = {
+      ...emptySave,
+      p1Loadout: {
+        ...emptySave.p1Loadout,
+        modules: {
+          ...emptySave.p1Loadout.modules,
+          wingman: { moduleId: 'mod_wing_point_defense', tier: 'standard' },
+        },
+      },
+    };
+    const c2 = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(withWingman), actions }));
+    click(c2, 'hangar-tab-modules');
+    expect(has(c2, 'drone-focus-warning')).toBe(false);
   });
 });

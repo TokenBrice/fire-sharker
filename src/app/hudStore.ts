@@ -8,7 +8,9 @@ import type {
   BlueprintId,
   BossId,
   BossPartId,
+  ContractId,
   EvolutionId,
+  LiveryId,
   ModuleId,
   ModuleSlot,
   ModuleTier,
@@ -83,6 +85,8 @@ export interface BossPartHudEntry {
   readonly armorGroup: number;
   readonly hpPct: number;
   readonly state: 'alive' | 'destroyed' | 'dormant';
+  /** 0-based phase index when this part activates (e.g. `1` = Phase 2 staged pods). */
+  readonly activeFromPhase?: number;
 }
 
 export interface BossCoreHudEntry {
@@ -123,7 +127,7 @@ export interface RetrofitOfferHudSnapshot {
   readonly chosen: readonly [RetrofitId | null, RetrofitId | null];
 }
 
-export type HangarTabId = 'loadout' | 'evolutions' | 'modules' | 'blueprints';
+export type HangarTabId = 'loadout' | 'evolutions' | 'modules' | 'blueprints' | 'mastery' | 'squadron';
 
 export interface HangarDeepLink {
   readonly tab?: HangarTabId;
@@ -142,6 +146,11 @@ export interface DebriefSummarySnapshot {
   readonly sectorNoHit: boolean;
   readonly rewards: BankedRunRewards;
   readonly hasReplay: boolean;
+  readonly sortieSelection?: SortieSelection;
+  readonly trueClear?: boolean;
+  readonly completedContracts?: readonly ContractId[];
+  readonly sectorId?: SectorId;
+  readonly sectorIndex?: number;
   readonly kills?: number;
   readonly grazes?: number;
   readonly maxMedalChainBps?: number;
@@ -239,6 +248,12 @@ export interface GameActions {
   unlockBlueprintWithFragments(blueprintId: BlueprintId): boolean;
   unlockAirframe(airframeId: AirframeId, equipForPilot?: 0 | 1): boolean;
   selectAirframe(pilot: 0 | 1, airframeId: AirframeId): void;
+  unlockMasteryNode(weaponId: WeaponId, nodeIndex: number): boolean;
+  savePreset(slotIndex: number, name?: string, pilot?: 0 | 1): boolean;
+  applyPreset(slotIndex: number, pilot: 0 | 1): boolean;
+  purchaseLivery(liveryId: LiveryId, equipForPilot?: 0 | 1): boolean;
+  equipLivery(pilot: 0 | 1, liveryId: LiveryId): void;
+  armContract(contractId: ContractId | null): boolean;
   updateSettings(patch: Partial<UserSettingsSave>): void;
   playUiCue(cue: UiCueType): void;
 }

@@ -782,6 +782,12 @@ describe('viz + settings helpers', () => {
       unlockBlueprintWithFragments: () => false,
       unlockAirframe: () => false,
       selectAirframe: noop,
+      unlockMasteryNode: () => false,
+      savePreset: () => false,
+      applyPreset: () => false,
+      purchaseLivery: () => false,
+      equipLivery: noop,
+      armContract: () => false,
       updateSettings: noop,
       playUiCue: noop,
     };

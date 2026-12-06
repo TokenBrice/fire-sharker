@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GameController } from '@app/gameController';
+import type { HostWindowAdapter } from '@platform/hostWindow';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
 import {
@@ -18,6 +19,8 @@ import { initSectorTimeline } from '@sim/systems/timeline';
 import type { GamepadLike } from '@platform/inputPoller';
 import type { AtomicCheckpointCommit, LaunchRunSpec, RunCheckpointV2, SquadronSaveV2 } from '@content/saveTypes';
 import type { CheckpointCommitResult } from '@platform/storage';
+import type { AudioEngine } from '@audio/engine';
+import type { PixiRenderer } from '@render/renderer';
 
 interface ControllerInternals {
   readonly settlePromise: Promise<void> | null;
@@ -30,11 +33,14 @@ interface ControllerInternals {
     commitSectorCheckpoint(req: AtomicCheckpointCommit): Promise<CheckpointCommitResult>;
     commitHangarMutation(fn: (s: SquadronSaveV2) => SquadronSaveV2 | null): Promise<{ ok: boolean; squadron: SquadronSaveV2 }>;
   } | null;
-  readonly audio: { playUi(cue: string): void };
+  readonly audio: AudioEngine;
+  readonly loop: { isPaused(): boolean };
+  renderer: PixiRenderer | null;
   readonly inputPoller: { update(): void };
   commitSectorCheckpoint(world: WorldState): void;
   stepWorldOnce(world: WorldState, p1Mask: number, p2Mask: number): void;
   handleSortieEnd(outcome: 'victory' | 'game_over' | 'abort'): Promise<void>;
+  playScreenMusic(): void;
 }
 
 function makePad(index: number): GamepadLike {
@@ -533,6 +539,17 @@ describe('GameController Phase 1 committee regression suite', () => {
     const dbg = window.__fireSharkerDebug!;
     const internal = c as unknown as ControllerInternals;
 
+    // Seed Boss Practice unlock (S1 boss unlocked, R4 for Phase 3 + Lv 4) and Act II Cipher for Drop-In.
+    await internal.storage!.commitHangarMutation((s) => ({
+      ...s,
+      unlockedBossPractice: ['boss_s1_colossus'],
+      unlockedActCiphers: 1,
+      squadronRank: 4,
+      squadronXp: 1_000,
+    }));
+    c.updatePilotLoadout(0, {});
+    await internal.storageQueue;
+
     // 1. Boss Practice (Phase 3, Lv 4): starts at boss segment (7), spawns Phase 3 (index 2), does NOT record reach.
     c.startSortie({
       mode: 'solo',
@@ -547,8 +564,8 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(practiceWorld.boss.active).toBe(true);
     expect(practiceWorld.boss.phaseIndex).toBe(2);
     expect(dbg.getSnapshot().save.reachedBossIds).toEqual([]);
-    expect(dbg.getSnapshot().save.unlockedBossPractice).toEqual([]);
-    expect(dbg.getSnapshot().save.squadronXp).toBe(0);
+    expect(dbg.getSnapshot().save.unlockedBossPractice).toEqual(['boss_s1_colossus']);
+    expect(dbg.getSnapshot().save.squadronXp).toBe(1_000);
 
     // 2. Drop-In defaults to weaponLevel 3 (clamped <= maxWeaponLevel 3) and records boss reach on boss_spawned.
     c.abortToHangar();
@@ -563,7 +580,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     await internal.storageQueue;
     expect(dbg.getSnapshot().save.reachedBossIds).toContain('boss_s3_rail_fortress');
     expect(dbg.getSnapshot().save.unlockedBossPractice).toContain('boss_s3_rail_fortress');
-    expect(dbg.getSnapshot().save.squadronXp).toBe(0); // Reach-on-Abort safety net pays 0 XP
+    expect(dbg.getSnapshot().save.squadronXp).toBe(1_000); // Reach-on-Abort safety net pays 0 XP
 
     // 3. Campaign on a fresh save also calls recordBossReached on boss_spawned.
     const c2 = await bootFresh();
@@ -644,6 +661,11 @@ describe('GameController Phase 1 committee regression suite', () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
     const internal = c as unknown as ControllerInternals;
+
+    // Unlock Act II Cipher while staying at Rank 1 (0 rerolls, 0 blueprints).
+    await internal.storage!.commitHangarMutation((s) => ({ ...s, unlockedActCiphers: 1 }));
+    c.updatePilotLoadout(0, {});
+    await internal.storageQueue;
 
     // Launch a Drop-In sortie at Rank 1 (0 rerolls, 0 blueprints), checkpoint, return to Title.
     c.startSortie({ mode: 'solo', sortie: { kind: 'drop_in', act: 2 } });
@@ -880,5 +902,309 @@ describe('GameController Phase 1 committee regression suite', () => {
       c.abortToHangar();
       await internal.storageQueue;
     }
+  });
+
+  /* --- WT5A Full Integration Suite ----------------------------------------- */
+
+  it('WT5A (1): HostWindow wiring — F11/Alt+Enter fullscreen, Escape stays Pause, saveTextFile replay export, bindCloseFlush + destroy cleanup', async () => {
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase('fire_sharker_db');
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    });
+
+    let closeHandler: (() => Promise<void>) | null = null;
+    const unbindClose = vi.fn(() => {
+      closeHandler = null;
+    });
+    const hostWindow: HostWindowAdapter = {
+      toggleFullscreen: vi.fn(async () => true),
+      isFullscreen: vi.fn(async () => false),
+      saveTextFile: vi.fn(async () => undefined),
+      bindCloseFlush: vi.fn((fn) => {
+        closeHandler = fn;
+        return unbindClose;
+      }),
+    };
+
+    const c = new GameController({ hostWindow });
+    controllers.push(c);
+    await c.init();
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    expect(hostWindow.bindCloseFlush).toHaveBeenCalledTimes(1);
+    expect(closeHandler).not.toBeNull();
+
+    // F11 and Alt+Enter route through toggleFullscreen.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F11', code: 'F11', cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', altKey: true, cancelable: true }));
+    expect(hostWindow.toggleFullscreen).toHaveBeenCalledTimes(2);
+
+    // Escape NEVER toggles fullscreen (strictly Pause).
+    c.startSortie({ mode: 'solo' });
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', cancelable: true }));
+    expect(hostWindow.toggleFullscreen).toHaveBeenCalledTimes(2);
+
+    // downloadReplay routes through saveTextFile.
+    const world = dbg.getWorldState()!;
+    internal.stepWorldOnce(world, 0, 0);
+    await internal.handleSortieEnd('victory');
+    c.downloadReplay();
+    expect(hostWindow.saveTextFile).toHaveBeenCalledTimes(1);
+    const [fileName, payload] = (hostWindow.saveTextFile as ReturnType<typeof vi.fn>).mock.calls[0]!;
+    expect(fileName).toMatch(/^fire_sharker_replay_.*\.json$/);
+    expect(JSON.parse(payload).finalStateHash).toBeDefined();
+
+    // bindCloseFlush awaits pending storage writes and preserves unresolved write errors.
+    vi.spyOn(internal.storage!, 'commitHangarMutation').mockRejectedValueOnce(new Error('flush boom'));
+    c.updateSettings({ muted: true });
+    await expect(closeHandler!()).rejects.toThrow('flush boom');
+
+    // destroy() cleans up close listener.
+    c.destroy();
+    expect(unbindClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('WT5A (2): 13-track OST routing, Victory/GameOver stingers not clobbered by playScreenMusic, and boss phase tempo escalation', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    const playMusic = vi.spyOn(internal.audio, 'playMusic');
+    const setTempo = vi.spyOn(internal.audio, 'setTempoScale');
+
+    c.openTitle();
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_title');
+    c.openHangar();
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_hangar');
+
+    // Campaign launch plays Sector 1 track & resets tempo to 1.0.
+    c.startSortie({ mode: 'solo' });
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_sector1');
+    expect(setTempo).toHaveBeenLastCalledWith(1.0);
+
+    // Spawning S1 boss switches to bgm_boss1 and tracks phase tempo 1.0 -> 1.07 -> 1.15.
+    const world = dbg.getWorldState()!;
+    initSectorTimeline(world, 'sec_1_emerald_foothills', 0, CONTENT_REGISTRY, 7);
+    internal.stepWorldOnce(world, 0, 0);
+    expect(world.boss.active).toBe(true);
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_boss1');
+    expect(setTempo).toHaveBeenLastCalledWith(1.0);
+
+    world.boss.phaseIndex = 1;
+    internal.stepWorldOnce(world, 0, 0);
+    expect(setTempo).toHaveBeenLastCalledWith(1.07);
+
+    world.boss.phaseIndex = 2;
+    internal.stepWorldOnce(world, 0, 0);
+    expect(setTempo).toHaveBeenLastCalledWith(1.15);
+
+    // Victory debrief plays bgm_victory (chaining to bgm_hangar via thenTrack), resets tempo to 1.0, and playScreenMusic() must NOT clobber it!
+    playMusic.mockClear();
+    await internal.handleSortieEnd('victory');
+    expect(setTempo).toHaveBeenLastCalledWith(1.0);
+    expect(playMusic).toHaveBeenCalledWith('bgm_victory');
+    playMusic.mockClear();
+    internal.playScreenMusic();
+    expect(playMusic).not.toHaveBeenCalled();
+
+    // Leaving debrief (openHangar) clears stinger guard and plays bgm_hangar.
+    c.openHangar();
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_hangar');
+
+    // Game Over debrief plays bgm_gameover.
+    playMusic.mockClear();
+    c.startSortie({ mode: 'solo' });
+    await internal.handleSortieEnd('game_over');
+    expect(playMusic).toHaveBeenCalledWith('bgm_gameover');
+  });
+
+  it('WT5A (3): universal prepareSector pre-warm (incl. Path 6 skipped RetrofitOffer & async race guard) + setLiveries sync', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    let resolveAsyncPrepare: (() => void) | null = null;
+    const prepareSector = vi.fn((_sectorId: string, _scrollPx?: number) => {
+      if (resolveAsyncPrepare !== null) {
+        return new Promise<void>((res) => {
+          resolveAsyncPrepare = res;
+        });
+      }
+      return undefined;
+    });
+    const setLiveries = vi.fn();
+    internal.renderer = {
+      prepareSector,
+      setLiveries,
+      resetVfx: vi.fn(),
+      onSimTick: vi.fn(),
+      render: vi.fn(),
+      setReducedFlash: vi.fn(),
+      dispose: vi.fn(),
+    } as unknown as PixiRenderer;
+
+    // 1. Campaign launch calls prepareSector + setLiveries.
+    c.startSortie({ mode: 'solo' });
+    expect(prepareSector).toHaveBeenCalledWith('sec_1_emerald_foothills', 0);
+    expect(setLiveries).toHaveBeenCalledWith('livery_crimson', 'livery_amber');
+    expect(internal.loop.isPaused()).toBe(false);
+
+    // 2. Path 6: Sector transition when RetrofitOffer is skipped at MAX_RETROFITS_PER_SORTIE = 5 still pre-warms Sector 2!
+    prepareSector.mockClear();
+    const world = dbg.getWorldState()!;
+    world.players[0].retrofits = [
+      'rf_armor_breaker',
+      'rf_medal_magnet',
+      'rf_graze_overcharge',
+      'rf_bomb_shrapnel',
+      'rf_graze_radar',
+    ];
+    // Simulate end-of-sector grace tick hitting 0 so stepWorld advances directly to Sector 2 while skipping RetrofitOffer.
+    world.timeline.sectorIndex = 0;
+    world.timeline.sectorId = 'sec_1_emerald_foothills';
+    world.timeline.sectorClearGraceTicks = 1;
+    internal.stepWorldOnce(world, 0, 0);
+    expect(world.phase).toBe('Playing');
+    expect(world.timeline.sectorId).toBe('sec_2_azure_armada');
+    expect(prepareSector).toHaveBeenCalledWith('sec_2_azure_armada', 0);
+
+    // 3. Stale async prepareSector race guard: if a second launch supersedes a pending async prepareSector,
+    // resolving the first (stale) promise MUST NOT unpause the loop while the newer launch's prepare is still pending!
+    prepareSector.mockClear();
+    let finishStale!: () => void;
+    let finishFresh!: () => void;
+    prepareSector
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((res) => {
+            finishStale = res;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((res) => {
+            finishFresh = res;
+          }),
+      );
+    c.restartSortie();
+    await internal.settlePromise;
+    await internal.storageQueue;
+    expect(internal.loop.isPaused()).toBe(true);
+    // Start a fresh sortie while the first prepareSector is still in flight.
+    c.startSortie({ mode: 'solo' });
+    expect(internal.loop.isPaused()).toBe(true);
+    // Resolving the stale promise must NOT unpause the loop.
+    finishStale();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(internal.loop.isPaused()).toBe(true);
+    // Only resolving the current launch's prepareSector unpauses the loop.
+    finishFresh();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(internal.loop.isPaused()).toBe(false);
+    c.openTitle();
+
+    // 4. Hangar equipLivery & purchaseLivery immediately sync renderer.setLiveries.
+    setLiveries.mockClear();
+    await internal.storage!.commitHangarMutation((s) => ({ ...s, salvage: 2_000 }));
+    c.updatePilotLoadout(0, {});
+    await internal.storageQueue;
+    c.equipLivery(0, 'livery_amber');
+    await internal.storageQueue;
+    expect(setLiveries).toHaveBeenLastCalledWith('livery_amber', 'livery_amber');
+    const bought = c.purchaseLivery('livery_arctic', 1);
+    expect(bought).toBe(true);
+    await internal.storageQueue;
+    expect(setLiveries).toHaveBeenLastCalledWith('livery_amber', 'livery_arctic');
+  });
+
+  it('WT5A (4): Threat Rank HUD sortieMultiplierBps cap (W4 P1-2), mode unlock gates, and transactional Hangar mutations', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+    const playUi = vi.spyOn(internal.audio, 'playUi');
+
+    // 1. Fresh save rejects Threat > 0, Drop-In, and locked Boss Practice with ui_error.
+    c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 3 } });
+    expect(dbg.getSnapshot().screen).toBe('title');
+    expect(playUi).toHaveBeenLastCalledWith('ui_error');
+
+    playUi.mockClear();
+    c.startSortie({ mode: 'solo', sortie: { kind: 'drop_in', act: 2 } });
+    expect(dbg.getSnapshot().screen).toBe('title');
+    expect(playUi).toHaveBeenLastCalledWith('ui_error');
+
+    playUi.mockClear();
+    c.startSortie({ mode: 'solo', sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 3 } });
+    expect(dbg.getSnapshot().screen).toBe('title');
+    expect(playUi).toHaveBeenLastCalledWith('ui_error');
+
+    // 2. Unlock Threat Ranks and verify W4 Seat 1 P1-2: Threat 3 displays up to 3.9x (39_000 bps) & Threat 5 up to 4.5x (45_000 bps)!
+    await internal.storage!.commitHangarMutation((s) => ({
+      ...s,
+      threatRankUnlocked: true,
+      salvage: 2_000,
+      squadronRank: 2,
+      squadronXp: 200,
+      weaponMastery: {
+        ...s.weaponMastery,
+        wpn_spread: { xp: 200, unlockedNodeIds: [] },
+      },
+    }));
+    c.updatePilotLoadout(0, {});
+    await internal.storageQueue;
+
+    c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 3 } });
+    const wT3 = dbg.getWorldState()!;
+    wT3.economy.medalChainBps = 20_000;
+    wT3.economy.grazeMomentumBps = 19_000;
+    internal.stepWorldOnce(wT3, 0, 0);
+    internal.stepWorldOnce(wT3, 0, 0);
+    expect(dbg.getSnapshot().sortieMultiplierBps).toBe(39_000);
+    c.abortToHangar();
+    await internal.settlePromise;
+    await internal.storageQueue;
+
+    c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 5 } });
+    const wT5 = dbg.getWorldState()!;
+    wT5.economy.medalChainBps = 20_000;
+    wT5.economy.grazeMomentumBps = 25_000;
+    internal.stepWorldOnce(wT5, 0, 0);
+    internal.stepWorldOnce(wT5, 0, 0);
+    expect(dbg.getSnapshot().sortieMultiplierBps).toBe(45_000);
+    c.abortToHangar();
+    await internal.settlePromise;
+    await internal.storageQueue;
+
+    // 3. Transactional Hangar mutations: unlockMasteryNode, savePreset, applyPreset, purchaseLivery, equipLivery, armContract.
+    expect(c.unlockMasteryNode('wpn_spread', 0)).toBe(true);
+    await internal.storageQueue;
+    expect(dbg.getSnapshot().save.weaponMastery.wpn_spread.unlockedNodeIds).toContain('mastery_spread_n1');
+
+    c.updatePilotLoadout(0, { primaryWeaponId: 'wpn_beam' });
+    await internal.storageQueue;
+    expect(c.savePreset(0, 'Beam Rig', 0)).toBe(true);
+    await internal.storageQueue;
+    c.updatePilotLoadout(0, { primaryWeaponId: 'wpn_spread' });
+    await internal.storageQueue;
+    expect(c.applyPreset(0, 0)).toBe(true);
+    await internal.storageQueue;
+    expect(dbg.getSnapshot().save.p1Loadout.primaryWeaponId).toBe('wpn_beam');
+
+    expect(c.purchaseLivery('livery_cobalt', 0)).toBe(true);
+    await internal.storageQueue;
+    expect(dbg.getSnapshot().save.unlockedLiveries).toContain('livery_cobalt');
+    expect(dbg.getSnapshot().save.equippedLiveries[0]).toBe('livery_cobalt');
+
+    expect(c.armContract('contract_ghost_flight')).toBe(true);
+    await internal.storageQueue;
+    expect(dbg.getSnapshot().save.contracts.armedId).toBe('contract_ghost_flight');
+    expect(c.armContract(null)).toBe(true);
+    await internal.storageQueue;
+    expect(dbg.getSnapshot().save.contracts.armedId).toBeNull();
   });
 });

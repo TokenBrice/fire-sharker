@@ -314,6 +314,8 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
       'hangar-tab-evolutions',
       'hangar-tab-modules',
       'hangar-tab-blueprints',
+      'hangar-tab-mastery',
+      'hangar-tab-squadron',
     ]) {
       await page.getByTestId(tabId).click();
       await waitForLayoutFrames(page);
@@ -337,6 +339,8 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
         'hangar-tab-evolutions',
         'hangar-tab-modules',
         'hangar-tab-blueprints',
+        'hangar-tab-mastery',
+        'hangar-tab-squadron',
       ]) {
         await expect(page.getByTestId(testId)).toBeVisible();
         await assertInViewport(page, `[data-testid="${testId}"]`, `${testId} @ ${width}x${height}`);

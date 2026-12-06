@@ -6,6 +6,7 @@
 // Replay download + deterministic state hash live in a collapsible "Replay & Verification" disclosure.
 import { useEffect, useState, type ReactNode } from 'react';
 import type { DebriefSummarySnapshot, GameActions, HudSnapshot } from '@app/hudStore';
+import { CONTRACTS } from '@content/contracts';
 import { STRINGS_EN } from '@content/strings.en';
 import { craftableNow, nextUpgradeGoal, type CraftableEntry } from '../progressModel';
 import { useFocusNav, type ZoneLinks } from '../nav/useFocusNav';
@@ -19,14 +20,40 @@ export interface DebriefOverlayProps {
 }
 
 function outcomeBanner(d: DebriefSummarySnapshot): { readonly text: string; readonly sub: string; readonly tone: 'emerald' | 'crimson' | 'amber' } {
+  const sel = d.sortieSelection;
+  if (sel?.kind === 'boss_practice') {
+    if (d.outcome === 'victory') {
+      return { text: 'BOSS PRACTICE COMPLETE', sub: 'ZERO SAVE IMPACT · SIMULATION RECORD ONLY', tone: 'emerald' };
+    }
+    return {
+      text: 'PRACTICE ENDED',
+      sub: 'ZERO SAVE IMPACT · ADJUST PHASE OR LOADOUT TO RETRY',
+      tone: d.outcome === 'abort' ? 'amber' : 'crimson',
+    };
+  }
   switch (d.outcome) {
     case 'victory':
+      if (d.trueClear === true) {
+        return { text: 'CAMPAIGN CLEARED!', sub: 'ALL 6 SECTORS CONQUERED · THREAT RANKS UNLOCKED', tone: 'emerald' };
+      }
+      if (sel?.kind === 'drop_in') {
+        return { text: 'DROP-IN CLEARED!', sub: 'FORWARD AIRBASE SORTIE COMPLETE · 50% SALVAGE & XP AWARDED', tone: 'emerald' };
+      }
       return { text: 'SECTOR CLEARED!', sub: 'MISSION ACCOMPLISHED · ALL PILOTS RETURN TO BASE', tone: 'emerald' };
     case 'game_over':
       return { text: 'SORTIE FAILED', sub: 'SQUADRON DOWN · SALVAGE RECOVERED FROM THE WRECKAGE', tone: 'crimson' };
     case 'abort':
       return { text: 'SORTIE ABORTED', sub: 'PILOTS RECALLED · MID-SECTOR SALVAGE FORFEITED', tone: 'amber' };
   }
+}
+
+function sortieModeTag(d: DebriefSummarySnapshot): string | null {
+  const sel = d.sortieSelection;
+  if (!sel) return null;
+  if (sel.kind === 'boss_practice') return `BOSS PRACTICE · PH${sel.phase} · LV ${sel.weaponLevel}`;
+  if (sel.kind === 'drop_in') return `DROP-IN ACT ${sel.act === 2 ? 'II' : 'III'} · 50%`;
+  if (sel.threatRank > 0) return `THREAT ${sel.threatRank}`;
+  return null;
 }
 
 const DEBRIEF_ZONES: ZoneLinks = {
@@ -116,6 +143,9 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
   if (d === null) return null;
 
   const banner = outcomeBanner(d);
+  const modeTag = sortieModeTag(d);
+  const isPractice = d.sortieSelection?.kind === 'boss_practice';
+  const peakMaxLv = d.sortieSelection?.kind === 'drop_in' ? 3 : 4;
   const boss = bossOutcomeLabel(d);
   const r = d.rewards;
   const xp = xpMilestone(s.save.squadronXp);
@@ -134,6 +164,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
         <header className={cx('fs-debrief-head', `tone-${banner.tone}`)}>
           <span className="fs-kicker">
             {STRINGS_EN.debrief.title} · SORTIE REPORT · {d.mode === 'coop' ? '2P CO-OP' : 'SOLO'}
+            {modeTag !== null && ` · ${modeTag}`}
           </span>
           <h2 id="debrief-title" className="fs-debrief-banner" data-testid="debrief-outcome" data-outcome={d.outcome}>
             {banner.text}
@@ -190,8 +221,8 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
                 </Tile>
               )}
               {d.peakWeaponLevel !== undefined && (
-                <Tile icon="powerUp" label="PEAK LV" tone={d.peakWeaponLevel === 4 ? 'amber' : 'cyan'} testId="debrief-peak-lv">
-                  {d.peakWeaponLevel === 4 ? 'MAX' : `LV ${d.peakWeaponLevel}`}
+                <Tile icon="powerUp" label="PEAK LV" tone={d.peakWeaponLevel >= peakMaxLv ? 'amber' : 'cyan'} testId="debrief-peak-lv">
+                  {d.peakWeaponLevel >= peakMaxLv ? 'MAX' : `LV ${d.peakWeaponLevel}`}
                 </Tile>
               )}
             </div>
@@ -209,7 +240,14 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
 
           <aside className="fs-debrief-side">
             <section className="fs-payout" aria-label="Squadron payout" data-testid="debrief-payout">
-              <h3 className="fs-section-head">SQUADRON PAYOUT</h3>
+              <h3 className="fs-section-head">
+                SQUADRON PAYOUT
+                {isPractice && (
+                  <Badge tone="violet" testId="debrief-practice-notice">
+                    ZERO SAVE IMPACT
+                  </Badge>
+                )}
+              </h3>
               <div className="fs-ledger-row is-salvage">
                 <span>
                   <Icon name="salvage" size={14} /> {STRINGS_EN.hangar.salvage}
@@ -235,6 +273,19 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
                     {r.newBlueprints.map((id) => (
                       <li key={id}>
                         <Badge tone="violet">UNLOCKED</Badge> {STRINGS_EN.blueprints[id].name.toUpperCase()}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {d.completedContracts !== undefined && d.completedContracts.length > 0 && (
+                <div className="fs-new-bps" data-testid="debrief-completed-contracts">
+                  <span className="fs-readout-label">CONTRACTS CLEARED</span>
+                  <ul>
+                    {d.completedContracts.map((id) => (
+                      <li key={id}>
+                        <Badge tone="emerald">CLEARED</Badge>{' '}
+                        {(id in CONTRACTS ? CONTRACTS[id as keyof typeof CONTRACTS].name : id).toUpperCase()}
                       </li>
                     ))}
                   </ul>

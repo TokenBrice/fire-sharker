@@ -3,12 +3,14 @@
 // These only decide what the UI *offers*; `GameActions` (progression.ts) remains the
 // authority and may still refuse (returns false → UI plays `ui_error`).
 import type { HangarTabId } from '@app/hudStore';
-import type { AirframeId, BlueprintId, EvolutionId, ModuleId, ModuleSlot, ModuleTier, WeaponId } from '@content/types';
+import type { AirframeId, BlueprintId, EvolutionId, LiveryId, ModuleId, ModuleSlot, ModuleTier, WeaponId } from '@content/types';
 import type { EquippedModuleSlot, PilotLoadout, SquadronSaveV2 } from '@content/saveTypes';
+import type { KnownContractId } from '@content/contracts';
 import { AIRFRAMES, AIRFRAME_UNLOCK_RULES } from '@content/airframes';
+import { MASTERY_TREES } from '@content/mastery';
 import { EVOLUTIONS } from '@content/weapons';
 import { BLUEPRINTS, MODULES } from '@content/modules';
-import { MAX_SHIELD_CHARGES_CAP, MODULE_TIER_ORDER, formatCount } from '../format';
+import { MAX_SHIELD_CHARGES_CAP, MODULE_TIER_ORDER, WEAPON_ORDER, formatCount } from '../format';
 import { craftableNow } from '../progressModel';
 
 export type CraftState =
@@ -161,7 +163,12 @@ export type HangarSubject =
   | { readonly kind: 'evolution'; readonly id: EvolutionId }
   | { readonly kind: 'module'; readonly id: ModuleId; readonly tier: ModuleTier }
   | { readonly kind: 'slot'; readonly slot: ModuleSlot }
-  | { readonly kind: 'blueprint'; readonly id: BlueprintId };
+  | { readonly kind: 'blueprint'; readonly id: BlueprintId }
+  | { readonly kind: 'mastery'; readonly weaponId: WeaponId; readonly nodeIndex: 0 | 1 | 2 | 3 | 4 }
+  | { readonly kind: 'rank'; readonly rank: number }
+  | { readonly kind: 'preset'; readonly slotIndex: number }
+  | { readonly kind: 'livery'; readonly id: LiveryId }
+  | { readonly kind: 'contract'; readonly id: KnownContractId };
 
 /**
  * Stable focus key of a subject. Matches `CraftableEntry.focusId` from `progressModel` for evolutions
@@ -179,6 +186,16 @@ export function subjectFocusId(s: HangarSubject): string {
       return `${s.hardpoint}-${s.id ?? 'none'}`;
     case 'slot':
       return `slot-${s.slot}`;
+    case 'mastery':
+      return `mastery-${s.weaponId}-${s.nodeIndex}`;
+    case 'rank':
+      return `rank-${s.rank}`;
+    case 'preset':
+      return `preset-${s.slotIndex}`;
+    case 'livery':
+      return `livery-${s.id}`;
+    case 'contract':
+      return `contract-${s.id}`;
   }
 }
 
@@ -325,10 +342,52 @@ export function airframeUnlockInfo(save: UnlockSave, id: AirframeId): AirframeUn
   return { state, summary: rule.summary, cost, currency, have, needsBlueprint };
 }
 
-/** Live "READY" badge counts per Hangar tab, from the shared `craftableNow(save)` selector. */
-export function readyCountByTab(save: Parameters<typeof craftableNow>[0]): Readonly<Record<HangarTabId, number>> {
-  const out: Record<HangarTabId, number> = { loadout: 0, evolutions: 0, modules: 0, blueprints: 0 };
+export type MasteryNodeState =
+  | 'unlocked'
+  | 'unlockable'
+  | 'insufficient_salvage'
+  | 'insufficient_xp'
+  | 'needs_previous';
+
+export function masteryNodeState(
+  save: Pick<SquadronSaveV2, 'salvage' | 'weaponMastery'>,
+  weaponId: WeaponId,
+  nodeIndex: 0 | 1 | 2 | 3 | 4,
+): MasteryNodeState {
+  const tree = MASTERY_TREES[weaponId];
+  const node = tree.nodes[nodeIndex];
+  const entry = save.weaponMastery[weaponId];
+  if (entry.unlockedNodeIds.includes(node.id)) return 'unlocked';
+  if (nodeIndex > 0) {
+    const prev = tree.nodes[nodeIndex - 1]!;
+    if (!entry.unlockedNodeIds.includes(prev.id)) return 'needs_previous';
+  }
+  if (entry.xp < node.xpRequired) return 'insufficient_xp';
+  if (save.salvage < node.salvageCost) return 'insufficient_salvage';
+  return 'unlockable';
+}
+
+/** Live "READY" badge counts per Hangar tab, from the shared `craftableNow(save)` selector + Mastery nodes. */
+export function readyCountByTab(
+  save: Parameters<typeof craftableNow>[0] & { readonly weaponMastery?: SquadronSaveV2['weaponMastery'] },
+): Readonly<Record<HangarTabId, number>> {
+  const out: Record<HangarTabId, number> = {
+    loadout: 0,
+    evolutions: 0,
+    modules: 0,
+    blueprints: 0,
+    mastery: 0,
+    squadron: 0,
+  };
   for (const e of craftableNow(save)) out[e.tab] += 1;
+  if (save.weaponMastery !== undefined) {
+    const ms = { salvage: save.salvage, weaponMastery: save.weaponMastery };
+    for (const w of WEAPON_ORDER) {
+      for (const idx of [0, 1, 2, 3, 4] as const) {
+        if (masteryNodeState(ms, w, idx) === 'unlockable') out.mastery += 1;
+      }
+    }
+  }
   return out;
 }
 

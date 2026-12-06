@@ -179,7 +179,7 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
 
 function PilotLine({ p, coop }: { readonly p: PilotHudSnapshot; readonly coop: boolean }) {
   const slot = p.pilot === 0 ? 'p1' : 'p2';
-  const isMax = p.weaponLevel === 4;
+  const isMax = p.weaponLevel >= p.maxWeaponLevel;
   return (
     <div className={cx('fs-run-pilot', `is-${slot}`)} data-testid={`pause-weapons-${slot}`}>
       {coop && <span className={cx('fs-pilot-tag', `is-${slot}`)}>{p.pilot === 0 ? '1P' : '2P'}</span>}

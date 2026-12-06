@@ -23,12 +23,18 @@ export function ModulePanel({ save, pilot, loadout, actions, nav }: HangarPanelP
   const moduleCard = (id: ModuleId, slot: ModuleSlot) => {
     const def = MODULES[id];
     const equippedHere = loadout.modules[slot]?.moduleId === id;
+    const droneFocusNoWingman = id === 'mod_avio_drone_focus' && loadout.modules.wingman === null;
     return (
       <article key={id} className={cx('fs-hangar-modcard', equippedHere && 'is-equipped')} data-testid={`module-${id}`}>
         <header className="fs-hangar-modhead">
           <h4 className="fs-hangar-card-title">{STRINGS_EN.modules[id].name.toUpperCase()}</h4>
           <span className="fs-hangar-card-kicker">{MODULE_SLOT_LABEL[slot]}</span>
           <p className="fs-hangar-card-desc">{STRINGS_EN.modules[id].desc}</p>
+          {droneFocusNoWingman && (
+            <Badge tone="crimson" testId="drone-focus-warning" className="fs-hangar-modwarn">
+              <Icon name="warning" size={11} /> NO WINGMAN EQUIPPED — DRONE FOCUS HAS NO TARGET
+            </Badge>
+          )}
         </header>
         <div className="fs-hangar-tiers">
           {MODULE_TIER_ORDER.map((tier) => {

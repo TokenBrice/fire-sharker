@@ -169,10 +169,16 @@ function PickerHeader({ offer }: { readonly offer: RetrofitOfferHudSnapshot }) {
     offer.draftTotal > 1 ? Math.max(1, Math.min(offer.draftTotal, offer.draftTotal - offer.pendingDrafts + 1)) : 0;
   return (
     <header className="fs-rf-head">
-      <span className="fs-kicker fs-rf-kicker" data-testid="retrofit-crate">
-        FIELD RETROFIT · CRATE {retrofitCrateNumber(offer.pickIndex)}
-        {offer.draftTotal > 1 ? ` · DRAFT ${draftCurrent}/${offer.draftTotal}` : ''}
-      </span>
+      <div className="fs-rf-kicker-row">
+        <span className="fs-kicker fs-rf-kicker" data-testid="retrofit-crate">
+          FIELD RETROFIT · CRATE {retrofitCrateNumber(offer.pickIndex)}
+        </span>
+        {offer.draftTotal > 1 && (
+          <Badge tone="cyan" testId="retrofit-draft-progress">
+            DRAFT {draftCurrent}/{offer.draftTotal}
+          </Badge>
+        )}
+      </div>
       <h2 className="fs-modal-title" id="rf-title">
         {offer.draftTotal > 1 ? `DRAFT ${draftCurrent} OF ${offer.draftTotal}` : 'DRAFT 1 OF 3'}
       </h2>

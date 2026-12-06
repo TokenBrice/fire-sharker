@@ -16,9 +16,13 @@ import type { GameActions, HangarDeepLink, HangarTabId, HudSnapshot, PowerBudget
 import type { ModuleSlot } from '@content/types';
 import type { PilotLoadout, SquadronSaveV2 } from '@content/saveTypes';
 import { AIRFRAMES } from '@content/airframes';
+import { CONTRACTS } from '@content/contracts';
 import { EVOLUTIONS } from '@content/weapons';
+import { LIVERIES, needsCoopLiveryContrastTrim } from '@content/liveries';
+import { MASTERY_TREES } from '@content/mastery';
 import { BLUEPRINTS, MODULES } from '@content/modules';
 import { STRINGS_EN } from '@content/strings.en';
+import { presetSlotsForRank } from '@content/unlockRules';
 import { useFocusNav, type FocusNavItemProps, type ZoneLinks } from '../nav/useFocusNav';
 import { getModality } from '../nav/inputModality';
 import { Badge, Gauge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type PromptAction, type Tone } from '../kit';
@@ -46,6 +50,8 @@ import { LoadoutPanel } from './LoadoutPanel';
 import { EvolutionPanel } from './EvolutionPanel';
 import { BlueprintPanel } from './BlueprintPanel';
 import { ModulePanel } from './ModulePanel';
+import { MasteryPanel } from './MasteryPanel';
+import { SquadronPanel, SQUADRON_RANK_LADDER } from './SquadronPanel';
 import {
   AIRFRAME_ORDER,
   airframeUnlockInfo,
@@ -55,6 +61,7 @@ import {
   equipEvolutionPatch,
   evolutionCraftState,
   isEvolutionEquipped,
+  masteryNodeState,
   moduleTierCraftState,
   ownedModuleOptions,
   primaryWeaponPatch,
@@ -79,18 +86,21 @@ export interface HangarScreenProps {
 
 export const HANGAR_TABS: readonly { readonly id: HangarTab; readonly label: string }[] = [
   { id: 'loadout', label: 'LOADOUT' },
-  { id: 'evolutions', label: 'EVOLUTIONS' },
+  { id: 'evolutions', label: 'EVOS' },
   { id: 'modules', label: 'MODULES' },
-  { id: 'blueprints', label: 'BLUEPRINTS' },
+  { id: 'blueprints', label: 'PRINTS' },
+  { id: 'mastery', label: 'MASTERY' },
+  { id: 'squadron', label: 'SQUADRON' },
 ];
 
-/** Zone graph: explicit links only, empty zones (e.g. `coop` in 1P) are hopped over. */
+/** Zone graph: explicit links only, empty zones (e.g. `coop` in 1P, `subtabs` outside Squadron) are hopped over. */
 export const HANGAR_ZONES: ZoneLinks = {
   topbar: { down: 'coop' },
   coop: { up: 'topbar', down: 'tabs' },
   bay: { up: 'coop', right: 'arsenal' },
-  tabs: { up: 'coop', down: 'arsenal', left: 'bay' },
-  arsenal: { up: 'tabs', down: 'inspector', left: 'bay' },
+  tabs: { up: 'coop', down: 'subtabs', left: 'bay' },
+  subtabs: { up: 'tabs', down: 'arsenal', left: 'bay' },
+  arsenal: { up: 'subtabs', down: 'inspector', left: 'bay' },
   inspector: { up: 'arsenal', left: 'bay' },
 };
 
@@ -362,6 +372,9 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const equipped = loadout.modules[slot]?.moduleId === id && loadout.modules[slot]?.tier === tier;
       const short = salvageShort(save, tierDef.salvageCost);
       const chips: InspectorChip[] = [{ text: describeModuleEffect(tierDef.behavior), tone: 'cyan' }];
+      if (id === 'mod_avio_drone_focus' && loadout.modules.wingman === null) {
+        chips.push({ text: 'NO WINGMAN EQUIPPED — DRONE FOCUS HAS NO TARGET', tone: 'crimson' });
+      }
       if (tier === 'prototype') for (const d of def.drawbacks) chips.push({ text: `▼ ${describeDrawback(d)}`, tone: 'crimson' });
       const equip = (): void => actions.equipModule(pilot, slot, id, tier);
       let cta: InspectorCta;
@@ -413,6 +426,11 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const slot = subject.slot;
       const cur = loadout.modules[slot];
       const owned = ownedModuleOptions(save, slot).length;
+      const slotChips: InspectorChip[] =
+        cur !== null ? [{ text: describeModuleEffect(MODULES[cur.moduleId].tiers.find((t) => t.tier === cur.tier)!.behavior), tone: 'cyan' }] : [];
+      if (cur !== null && cur.moduleId === 'mod_avio_drone_focus' && loadout.modules.wingman === null) {
+        slotChips.push({ text: 'NO WINGMAN EQUIPPED — DRONE FOCUS HAS NO TARGET', tone: 'crimson' });
+      }
       return {
         kicker: `${tag} MODULE SLOT`,
         title: MODULE_SLOT_LABEL[slot],
@@ -423,7 +441,7 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
               ? `Empty. ${owned} owned module tier${owned === 1 ? '' : 's'} fit this slot — browse them in MODULES.`
               : 'Empty. Craft a module for this slot in MODULES (some need a Blueprint first).',
         ribbon: cur !== null ? { label: 'FITTED', tone: 'emerald' } : { label: 'EMPTY', tone: 'off' },
-        chips: cur !== null ? [{ text: describeModuleEffect(MODULES[cur.moduleId].tiers.find((t) => t.tier === cur.tier)!.behavior), tone: 'cyan' }] : [],
+        chips: slotChips,
         cost: null,
         cta: { label: 'BROWSE MODULES', testId: 'inspector-action', enabled: true, amber: false, run: () => c.browseSlot(slot) },
         alt: cur !== null ? { label: 'UNEQUIP', run: () => actions.equipModule(pilot, slot, null) } : null,
@@ -499,6 +517,195 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
           state === 'unlocked' || state === 'tier_locked' || target.kind === 'airframe'
             ? null
             : { cost: def.fragmentsRequired, currency: 'fragments', have: save.blueprintFragments },
+        cta,
+        alt: null,
+      };
+    }
+    case 'mastery': {
+      const tree = MASTERY_TREES[subject.weaponId];
+      const node = tree.nodes[subject.nodeIndex] ?? tree.nodes[0];
+      const state = masteryNodeState(save, subject.weaponId, node.index);
+      const short = salvageShort(save, node.salvageCost);
+      const xpMet = save.weaponMastery[subject.weaponId].xp >= node.xpRequired;
+      const chips: InspectorChip[] = [
+        {
+          text: node.kind === 'calibration' ? '+5% CALIBRATION' : 'DPS-NEUTRAL UTILITY',
+          tone: node.kind === 'calibration' ? 'amber' : 'cyan',
+        },
+        { text: `REQ ${formatCount(node.xpRequired)} XP`, tone: xpMet ? 'emerald' : 'off' },
+      ];
+      if (node.unlocksSecondEvolution) {
+        chips.push({ text: 'UNLOCKS 2ND EVOLUTION BRANCH', tone: 'violet' });
+      }
+      const cta: InspectorCta =
+        state === 'unlockable'
+          ? {
+              label: 'UNLOCK NODE',
+              testId: 'inspector-action',
+              enabled: true,
+              amber: true,
+              run: () => craftWithCue(actions, () => actions.unlockMasteryNode(subject.weaponId, node.index)),
+            }
+          : NO_ACTION(
+              state === 'unlocked'
+                ? 'UNLOCKED'
+                : state === 'insufficient_salvage'
+                  ? `NEED ${formatCount(short)} MORE`
+                  : state === 'insufficient_xp'
+                    ? `NEED ${formatCount(node.xpRequired)} XP`
+                    : 'UNLOCK PREVIOUS NODE',
+            );
+      return {
+        kicker: `WEAPON MASTERY · ${STRINGS_EN.weapons[subject.weaponId].name.toUpperCase()} · NODE ${node.index + 1}`,
+        title: node.name.toUpperCase(),
+        desc: node.description,
+        ribbon:
+          state === 'unlocked'
+            ? { label: 'UNLOCKED', tone: 'emerald' }
+            : state === 'unlockable'
+              ? { label: 'READY', tone: 'amber' }
+              : { label: 'LOCKED', tone: 'off' },
+        chips,
+        cost: state === 'unlocked' ? null : { cost: node.salvageCost, currency: 'salvage', have: save.salvage },
+        cta,
+        alt: null,
+      };
+    }
+    case 'rank': {
+      const m = SQUADRON_RANK_LADDER.find((r) => r.rank === subject.rank) ?? SQUADRON_RANK_LADDER[0]!;
+      const unlocked = save.squadronRank >= m.rank;
+      const xpNeed = Math.max(0, m.xp - save.squadronXp);
+      return {
+        kicker: `SQUADRON RANK ${String(m.rank).padStart(2, '0')} · UTILITY MILESTONE`,
+        title: m.perks,
+        desc: m.detail,
+        ribbon: unlocked ? { label: 'UNLOCKED', tone: 'emerald' } : { label: 'LOCKED', tone: 'off' },
+        chips: [
+          { text: `THRESHOLD ${formatCount(m.xp)} XP`, tone: unlocked ? 'emerald' : 'cyan' },
+          { text: 'UTILITY ONLY · 0 PASSIVE DPS/HP', tone: 'neutral' },
+        ],
+        cost: null,
+        cta: NO_ACTION(unlocked ? 'PERK ACTIVE' : `NEED ${formatCount(xpNeed)} XP`),
+        alt: null,
+      };
+    }
+    case 'preset': {
+      const maxPresets = presetSlotsForRank(save.squadronRank);
+      const unlocked = subject.slotIndex < maxPresets;
+      const reqRank = subject.slotIndex < 2 ? 2 : 5;
+      const canonicalId = `preset_${subject.slotIndex + 1}`;
+      const entry = save.loadoutPresets.find((p) => p.id === canonicalId) ?? null;
+      const cta: InspectorCta = !unlocked
+        ? NO_ACTION(`NEED RANK ${reqRank}`)
+        : entry !== null
+          ? {
+              label: `APPLY TO ${tag}`,
+              testId: 'inspector-action',
+              enabled: true,
+              amber: false,
+              run: () => craftWithCue(actions, () => actions.applyPreset(subject.slotIndex, pilot)),
+            }
+          : {
+              label: `SAVE ${tag} TO SLOT`,
+              testId: 'inspector-action',
+              enabled: true,
+              amber: true,
+              run: () => craftWithCue(actions, () => actions.savePreset(subject.slotIndex, undefined, pilot)),
+            };
+      return {
+        kicker: `LOADOUT PRESET · SLOT ${subject.slotIndex + 1}`,
+        title: entry ? entry.name.toUpperCase() : `PRESET ${subject.slotIndex + 1}`,
+        desc: !unlocked
+          ? `Reach Squadron Rank ${reqRank} to unlock this named loadout preset slot.`
+          : entry !== null
+            ? `Saved build: ${STRINGS_EN.airframes[entry.loadout.airframeId].name}, ${STRINGS_EN.weapons[entry.loadout.primaryWeaponId].name}.`
+            : `Empty slot. Store ${tag}'s current airframe, weapons, evolutions, and modules for instant swap.`,
+        ribbon: !unlocked ? { label: `RANK ${reqRank}`, tone: 'off' } : entry !== null ? { label: 'SAVED', tone: 'cyan' } : { label: 'EMPTY', tone: 'off' },
+        chips: [{ text: `UNLOCKED SLOTS ${maxPresets}/4`, tone: 'neutral' }],
+        cost: null,
+        cta,
+        alt: unlocked && entry !== null
+          ? { label: `OVERWRITE ${tag}`, run: () => craftWithCue(actions, () => actions.savePreset(subject.slotIndex, undefined, pilot)) }
+          : null,
+      };
+    }
+    case 'livery': {
+      const def = LIVERIES[subject.id];
+      const owned = save.unlockedLiveries.includes(subject.id);
+      const equipped = save.equippedLiveries[pilot] === subject.id;
+      const otherLivery = save.equippedLiveries[pilot === 0 ? 1 : 0];
+      const sharesGroup = needsCoopLiveryContrastTrim(subject.id, otherLivery);
+      const affordable = !owned && def.salvageCost > 0 && save.salvage >= def.salvageCost;
+      const short = salvageShort(save, def.salvageCost);
+      const chips: InspectorChip[] = [
+        { text: `COLOR GROUP · ${def.colorGroup.toUpperCase()}`, tone: 'cyan' },
+        { text: 'COSMETIC ONLY', tone: 'neutral' },
+      ];
+      if (sharesGroup) chips.push({ text: '2P AUTO-CONTRAST TRIM ACTIVE', tone: 'amber' });
+      const cta: InspectorCta = owned
+        ? equipped
+          ? NO_ACTION(`EQUIPPED ON ${tag}`)
+          : {
+              label: `EQUIP ${tag}`,
+              testId: 'inspector-action',
+              enabled: true,
+              amber: false,
+              run: () => actions.equipLivery(pilot, subject.id),
+            }
+        : affordable
+          ? {
+              label: `BUY & EQUIP ${tag}`,
+              testId: 'inspector-action',
+              enabled: true,
+              amber: true,
+              run: () => craftWithCue(actions, () => actions.purchaseLivery(subject.id, pilot)),
+            }
+          : NO_ACTION(`NEED ${formatCount(short)} MORE`);
+      return {
+        kicker: `SQUADRON LIVERY · ${def.colorGroup.toUpperCase()}`,
+        title: def.name,
+        desc: def.description,
+        ribbon: equipped ? { label: `EQUIPPED ${tag}`, tone: 'emerald' } : owned ? { label: 'OWNED', tone: 'cyan' } : affordable ? { label: 'PURCHASABLE', tone: 'amber' } : { label: 'LOCKED', tone: 'off' },
+        chips,
+        cost: owned ? null : { cost: def.salvageCost, currency: 'salvage', have: save.salvage },
+        cta,
+        alt: affordable ? { label: 'BUY ONLY', run: () => craftWithCue(actions, () => actions.purchaseLivery(subject.id)) } : null,
+      };
+    }
+    case 'contract': {
+      const def = CONTRACTS[subject.id];
+      const completed = save.contracts.completedIds.includes(subject.id);
+      const armed = save.contracts.armedId === subject.id;
+      const affordable = !completed && !armed && save.salvage >= def.entryFeeSalvage;
+      const short = salvageShort(save, def.entryFeeSalvage);
+      const chips: InspectorChip[] = [{ text: `BADGE · ${def.rewardBadgeName}`, tone: 'cyan' }];
+      if (def.rewardLiveryId !== null) chips.push({ text: `LIVERY · ${LIVERIES[def.rewardLiveryId].name}`, tone: 'violet' });
+      const cta: InspectorCta = completed
+        ? NO_ACTION('COMPLETED')
+        : armed
+          ? {
+              label: 'DISARM CONTRACT',
+              testId: 'inspector-action',
+              enabled: true,
+              amber: false,
+              run: () => craftWithCue(actions, () => actions.armContract(null)),
+            }
+          : affordable
+            ? {
+                label: 'ARM CONTRACT',
+                testId: 'inspector-action',
+                enabled: true,
+                amber: true,
+                run: () => craftWithCue(actions, () => actions.armContract(subject.id)),
+              }
+            : NO_ACTION(`NEED ${formatCount(short)} MORE`);
+      return {
+        kicker: 'CHALLENGE CONTRACT · COSMETIC REWARD',
+        title: def.name.toUpperCase(),
+        desc: def.description,
+        ribbon: completed ? { label: 'COMPLETED', tone: 'emerald' } : armed ? { label: 'ARMED', tone: 'amber' } : affordable ? { label: 'READY', tone: 'cyan' } : { label: 'LOCKED', tone: 'off' },
+        chips,
+        cost: completed || armed ? null : { cost: def.entryFeeSalvage, currency: 'salvage', have: save.salvage },
         cta,
         alt: null,
       };
@@ -667,7 +874,8 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     () => ({
       item: (local, opts) => {
         subjects.current.set(panelBase + local, opts?.subject ?? null);
-        return getItemProps(panelBase + local, opts?.disabled === true ? { zone: 'arsenal', disabled: true } : { zone: 'arsenal' });
+        const zone = opts?.zone ?? 'arsenal';
+        return getItemProps(panelBase + local, opts?.disabled === true ? { zone, disabled: true } : { zone });
       },
       setCount: setPanelCount,
       // Only real pointer travel previews a card: a resting cursor that a scroll slides under never steals
@@ -1031,8 +1239,8 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
                 >
                   {t.label}
                   {ready[t.id] > 0 && (
-                    <span className="fs-hangar-ready" data-testid={`hangar-tab-ready-${t.id}`} data-count={ready[t.id]}>
-                      {ready[t.id]} READY
+                    <span className="fs-hangar-ready" data-testid={`hangar-tab-ready-${t.id}`} data-count={ready[t.id]} title={`${ready[t.id]} ready`}>
+                      {ready[t.id]}
                     </span>
                   )}
                 </NavButton>
@@ -1047,6 +1255,8 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
               {activeTab.id === 'evolutions' && <EvolutionPanel {...panelProps} />}
               {activeTab.id === 'modules' && <ModulePanel {...panelProps} />}
               {activeTab.id === 'blueprints' && <BlueprintPanel {...panelProps} />}
+              {activeTab.id === 'mastery' && <MasteryPanel {...panelProps} />}
+              {activeTab.id === 'squadron' && <SquadronPanel {...panelProps} />}
             </div>
 
             <aside className="fs-hangar-inspector" aria-live="polite" aria-label="Inspector" data-testid="hangar-inspector" data-subject={subjectFocusId(subject)}>
