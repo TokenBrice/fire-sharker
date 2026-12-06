@@ -1816,6 +1816,10 @@ export class GameController implements GameActions {
         this.loop.setPaused(true);
         // The forced kill is not in the input log, so the recording can no longer verify.
         this.replayTruncated = true;
+        // Cap this Sector-1-only test settle helper at Sector 1 so clearing Colossus settles
+        // cleanly to Victory Debrief instead of advancing into Sector 2's RetrofitOffer.
+        this.currentMaxSectorIndex = 0;
+        world.rules = { ...world.rules, maxSectorIndex: 0 };
         if (!world.boss.active && !world.boss.defeated && world.phase === 'Playing') {
           spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
         }
