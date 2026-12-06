@@ -55,6 +55,10 @@ import {
 import { BGM_HANGAR } from '@audio/tracks/hangar';
 import { ALL_TRACK_IDS, getTrackDef, trackForBoss, trackForSector } from '@audio/tracks/registry';
 import { BGM_BOSS1, BGM_SECTOR1 } from '@audio/tracks/sector1';
+import { BGM_SECTOR2 } from '@audio/tracks/sector2';
+import { BGM_SECTOR3 } from '@audio/tracks/sector3';
+import { BGM_SECTOR4 } from '@audio/tracks/sector4';
+import { BGM_BOSS_ACT } from '@audio/tracks/bosses';
 import type {
   AudioSimEvent,
   FmFeedback,
@@ -2074,5 +2078,351 @@ describe('SfxRouter v1.0 — Full 22-Cue SFX Bank, Proc Cap & Cooldown Routing',
     expect(SFX_BANK.weapon_level_max.steps.filter((st) => st.patch === 'sfx_brass_stab').map((st) => st.note).slice(0, 4)).toEqual([86, 90, 93, 98]);
     expect(SFX_BANK.bomb_salvage_emp.steps.some((st) => st.patch === 'sfx_chime')).toBe(true);
     expect(SFX_BANK.bomb_napalm_barrage.steps.some((st) => st.patch === 'psg_roar')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v1.0 WT3C — Act I & Act II YM2612 FM-Rock OST (S2 / S3 / S4 / Act Boss)
+// ---------------------------------------------------------------------------
+
+/** The 9 new multi-biome YM2612 patches (melodic + percussive). */
+const WT3C_PATCHES = [
+  'horn_naval',
+  'anvil_clang',
+  'reed_phrygian',
+  'bass_overdrive',
+  'bell_arctic',
+  'brass_fanfare',
+  'timpani_sub',
+  'lead_shred',
+  'pad_shimmer',
+] as const;
+
+/** id, track, bpm, key, stepsPerBar, intro bars, loop bars, in-key pitch classes. */
+const WT3C_TRACKS: readonly [
+  TrackId,
+  TrackData,
+  number,
+  string,
+  12 | 16,
+  number,
+  number,
+  Set<number>,
+][] = [
+  ['bgm_sector2', BGM_SECTOR2, 134, 'D minor', 12, 4, 16, scale('D', 'E', 'F', 'G', 'A', 'Bb', 'C', 'C#')],
+  ['bgm_sector3', BGM_SECTOR3, 146, 'F# Phrygian', 16, 2, 16, scale('F#', 'G', 'A', 'B', 'C#', 'D', 'E')],
+  ['bgm_sector4', BGM_SECTOR4, 142, 'E Phrygian dominant', 16, 2, 16, scale('E', 'F', 'G#', 'A', 'B', 'C', 'D')],
+  ['bgm_boss_act', BGM_BOSS_ACT, 160, 'C Phrygian', 16, 4, 16, scale('C', 'Db', 'D', 'Eb', 'F', 'G', 'Ab', 'Bb', 'B')],
+];
+
+interface TrackRender {
+  readonly L: Float32Array;
+  readonly R: Float32Array;
+  readonly ons: number;
+  readonly position: number;
+  /** Bass-channel (ch0) note-on / note-off times, for tempo-scaling measurements. */
+  readonly onTimes: number[];
+  readonly offTimes: number[];
+}
+
+/** Drive the real 25 ms lookahead `Sequencer` into `FmSynthCore` and render `seconds` of music. */
+function renderThroughSequencer(track: TrackData, seconds: number, tempoScale = 1): TrackRender {
+  const core = makeCore();
+  let now = 0;
+  let ons = 0;
+  const onTimes: number[] = [];
+  const offTimes: number[] = [];
+  const sink: SequencerSink = {
+    noteOn: (channel, patch, note, velocity, pan, time) => {
+      ons++;
+      if (channel === 0) onTimes.push(time);
+      core.handleMessage({ type: 'noteOn', time, channel, patch, note, velocity, pan });
+    },
+    noteOff: (channel, time) => {
+      if (channel === 0) offTimes.push(time);
+      core.handleMessage({ type: 'noteOff', time, channel });
+    },
+    cancelAll: () => undefined,
+  };
+  const seq = new Sequencer(sink, () => now, { timers: null });
+  seq.setTempoScale(tempoScale);
+  seq.register(track);
+  seq.play(track.id);
+  const total = Math.round(seconds * SR);
+  const L = new Float32Array(total);
+  const R = new Float32Array(total);
+  const block = Math.round(0.025 * SR);
+  let pos = 0;
+  while (pos < total) {
+    seq.tick();
+    const n = Math.min(block, total - pos);
+    core.render(n);
+    L.set(core.musicL.subarray(0, n), pos);
+    R.set(core.musicR.subarray(0, n), pos);
+    pos += n;
+    now += n / SR;
+  }
+  return { L, R, ons, position: seq.position, onTimes, offTimes };
+}
+
+/** Full structural signature (every note: channel, patch, pitch, length, velocity) ignoring the id. */
+function trackSignature(track: TrackData): string {
+  const c = compileTrack(track);
+  return JSON.stringify([
+    c.stepsPerBar,
+    c.bpm,
+    c.byStep.map((step) => step.map((n) => [n.channel, n.patch, n.note, n.steps, Math.round(n.vel * 100)])),
+  ]);
+}
+
+/** Render every section back-to-back (direct step scheduling) and measure each section's PCM. */
+function renderFullTrack(track: TrackData): { name: string; rms: number; peak: number; notes: number }[] {
+  const c = compileTrack(track);
+  const core = makeCore();
+  const spb = Math.round(c.stepDur * SR);
+  const out: { name: string; rms: number; peak: number; notes: number }[] = [];
+  let offset = 0;
+  for (const section of [...track.intro, ...track.loop]) {
+    const steps = section.bars * c.stepsPerBar;
+    let sum = 0;
+    let peak = 0;
+    let n = 0;
+    let notes = 0;
+    let finite = true;
+    for (let st = 0; st < steps; st++) {
+      for (const note of c.byStep[offset + st] ?? []) {
+        notes++;
+        core.handleMessage({
+          type: 'noteOn',
+          time: 0,
+          channel: note.channel,
+          patch: note.patch,
+          note: note.note,
+          velocity: note.vel,
+          pan: note.pan,
+          duration: note.steps * c.stepDur,
+        });
+      }
+      core.render(spb);
+      for (let i = 0; i < spb; i++) {
+        const l = core.musicL[i] as number;
+        const r = core.musicR[i] as number;
+        if (!Number.isFinite(l) || !Number.isFinite(r)) finite = false;
+        sum += l * l + r * r;
+        peak = Math.max(peak, Math.abs(l), Math.abs(r));
+        n += 2;
+      }
+    }
+    offset += steps;
+    expect(finite, `${track.id}/${section.name} finite`).toBe(true);
+    out.push({ name: section.name, rms: Math.sqrt(sum / n), peak, notes });
+  }
+  return out;
+}
+
+describe('WT3C — Act I & Act II YM2612 FM-Rock OST', () => {
+  it('registry wires the real compositions for bgm_sector2/3/4 & bgm_boss_act while W4C slots stay clean fallbacks', () => {
+    expect(getTrackDef('bgm_sector2')).toBe(BGM_SECTOR2);
+    expect(getTrackDef('bgm_sector3')).toBe(BGM_SECTOR3);
+    expect(getTrackDef('bgm_sector4')).toBe(BGM_SECTOR4);
+    expect(getTrackDef('bgm_boss_act')).toBe(BGM_BOSS_ACT);
+    expect(trackForSector('sec_2_azure_armada')).toBe('bgm_sector2');
+    expect(trackForSector('sec_3_foundry_rail')).toBe('bgm_sector3');
+    expect(trackForSector('sec_4_scorched_dune')).toBe('bgm_sector4');
+    expect(trackForBoss('boss_s2_dreadnought')).toBe('bgm_boss_act');
+    expect(trackForBoss('boss_s4_twin_leviathan')).toBe('bgm_boss_act');
+    expect(trackForBoss('boss_s3_rail_fortress')).toBe('bgm_boss1');
+    // W4C slots remain untouched aliases / one-shot stingers (same notes as their bases, distinct ids).
+    expect(getTrackDef('bgm_sector5').id).toBe('bgm_sector5');
+    expect(trackSignature(getTrackDef('bgm_sector5'))).toBe(trackSignature(BGM_SECTOR1));
+    expect(trackSignature(getTrackDef('bgm_sector6'))).toBe(trackSignature(BGM_SECTOR1));
+    expect(trackSignature(getTrackDef('bgm_boss_otakebi'))).toBe(trackSignature(BGM_BOSS1));
+    expect(trackSignature(getTrackDef('bgm_title'))).toBe(trackSignature(BGM_HANGAR));
+    expect(getTrackDef('bgm_victory')).toMatchObject({ id: 'bgm_victory', loopMode: 'once', thenTrack: 'bgm_hangar' });
+    expect(getTrackDef('bgm_gameover')).toMatchObject({ id: 'bgm_gameover', loopMode: 'once', thenTrack: 'bgm_hangar' });
+    expect(getTrackDef('bgm_sector2')).not.toBe(getTrackDef('bgm_sector5'));
+    expect(getTrackDef('bgm_boss_act')).not.toBe(getTrackDef('bgm_boss_otakebi'));
+  });
+
+  it('bgm_sector2 is a 12/8 march while S3 / S4 / Act Boss are 4/4, each with distinct tempo, key, form and section channelPatches', () => {
+    /** Exact form per track: intro name, intro / B-section `channelPatches`, loop section names. */
+    interface WT3CForm {
+      readonly intro: string;
+      readonly introPatches: Readonly<Record<number, string>> | undefined;
+      readonly loop: readonly string[];
+      readonly bPatches: Readonly<Record<number, string>>;
+    }
+    const form: Readonly<Record<'bgm_sector2' | 'bgm_sector3' | 'bgm_sector4' | 'bgm_boss_act', WT3CForm>> = {
+      bgm_sector2: {
+        intro: 'intro_fanfare',
+        introPatches: { 1: 'brass_fanfare' },
+        loop: ['loop_A_gallop', 'loop_B_overdrive'],
+        bPatches: { 0: 'bass_overdrive', 1: 'brass_fanfare', 2: 'pad_shimmer', 3: 'ep_tine' },
+      },
+      bgm_sector3: { intro: 'intro_klaxon', introPatches: undefined, loop: ['loop_A_train', 'loop_B_soar'], bPatches: { 2: 'brass_fanfare' } },
+      bgm_sector4: {
+        intro: 'intro_sirocco',
+        introPatches: undefined,
+        loop: ['loop_A_caravan', 'loop_B_mirage'],
+        bPatches: { 1: 'horn_naval', 2: 'reed_phrygian', 3: 'pad_shimmer' },
+      },
+      bgm_boss_act: {
+        intro: 'intro_tension',
+        introPatches: { 1: 'brass_fanfare' },
+        loop: ['loop_A_relentless', 'loop_B_double_time'],
+        bPatches: { 2: 'brass_fanfare', 3: 'bell_arctic' },
+      },
+    };
+    for (const [id, track, bpm, key, spb, introBars, loopBars] of WT3C_TRACKS) {
+      const f = form[id as keyof typeof form];
+      expect(track.id).toBe(id);
+      expect(track.bpm).toBe(bpm);
+      expect(track.key).toBe(key);
+      expect(track.stepsPerBar).toBe(spb);
+      const c = compileTrack(track);
+      expect(c.stepsPerBar).toBe(spb);
+      expect(c.bpm).toBe(bpm);
+      expect(c.stepDur).toBeCloseTo(60 / bpm / (spb / 4), 9);
+      expect(c.loopStart).toBe(introBars * spb);
+      expect(c.totalSteps).toBe((introBars + loopBars) * spb);
+      // Intro + exactly two named loop sections (A / B), with the documented section patch swaps.
+      expect(track.intro.map((s) => s.name)).toEqual([f.intro]);
+      expect(track.loop.map((s) => s.name)).toEqual(f.loop);
+      expect(track.intro[0]?.channelPatches).toEqual(f.introPatches);
+      const b = track.loop[1];
+      expect(b?.channelPatches).toEqual(f.bPatches);
+      // Every B-section override really changes the channel's default patch.
+      for (const [ch, patch] of Object.entries(f.bPatches)) {
+        expect(track.channels.find((cdef) => cdef.channel === Number(ch))?.patch).not.toBe(patch);
+      }
+      // The B section is a real composition: every channel's A pattern is re-voiced / re-written.
+      const aPatterns = track.loop[0]?.patterns ?? {};
+      const bPatterns = b?.patterns ?? {};
+      expect(Object.keys(bPatterns).map(Number).sort()).toEqual(Object.keys(aPatterns).map(Number).sort());
+      for (const ch of Object.keys(aPatterns).map(Number)) expect(bPatterns[ch], `${id} loop ch${ch}`).not.toBe(aPatterns[ch]);
+    }
+    // 12/8 gallop: 12 tokens per bar, 3 steps per dotted-quarter beat.
+    expect(BGM_SECTOR2.stepsPerBar).toBe(12);
+    expect(compileTrack(BGM_SECTOR2).stepDur).toBeCloseTo(60 / 134 / 3, 9);
+    expect(new Set(WT3C_TRACKS.map(([, , bpm]) => bpm)).size).toBe(4);
+    expect(new Set(WT3C_TRACKS.map(([, , , key]) => key)).size).toBe(4);
+  });
+
+  it('every new track is in-key, uses all 7 music voices, references only existing patches, and the 4 compositions are non-aliased', () => {
+    for (const [id, track, , , , , , allowed] of WT3C_TRACKS) {
+      for (const pc of pitchClasses(track)) expect(allowed.has(pc), `${id} pitch class ${pc}`).toBe(true);
+      const used = new Set(compileTrack(track).byStep.flatMap((s) => s.map((n) => n.channel)));
+      expect([...used].sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+      for (const ch of track.channels) expect(ch.channel).toBeLessThan(MUSIC_VOICE_COUNT);
+      for (const section of [...track.intro, ...track.loop]) {
+        for (const [ch, override] of Object.entries(section.channelPatches ?? {})) {
+          expect(PATCH_BANK[override ?? ''], `${id}/${section.name} ch${ch} → ${override}`).toBeDefined();
+          expect(track.channels.find((c) => c.channel === Number(ch))?.patch, `${id}/${section.name} ch${ch}`).not.toBe(override);
+        }
+      }
+      for (const step of compileTrack(track).byStep) {
+        for (const n of step) expect(PATCH_BANK[n.patch], `${id} → ${n.patch}`).toBeDefined();
+      }
+      // Every composition leans on the new multi-biome patch set.
+      const usedPatches = new Set(compileTrack(track).byStep.flatMap((s) => s.map((n) => n.patch)));
+      const fresh = WT3C_PATCHES.filter((p) => usedPatches.has(p));
+      expect(fresh.length, `${id} new patches`).toBeGreaterThanOrEqual(4);
+    }
+    // Collectively the OST exercises all 9 new patches.
+    const allUsed = new Set(WT3C_TRACKS.flatMap(([, t]) => compileTrack(t).byStep.flatMap((s) => s.map((n) => n.patch))));
+    for (const p of WT3C_PATCHES) expect(allUsed.has(p), `patch ${p} used`).toBe(true);
+    // Non-aliased: unique signatures across the 4 new tracks AND the 3 pre-existing compositions.
+    const signatures = [...WT3C_TRACKS.map(([, t]) => trackSignature(t)), trackSignature(BGM_SECTOR1), trackSignature(BGM_BOSS1), trackSignature(BGM_HANGAR)];
+    expect(new Set(signatures).size).toBe(signatures.length);
+  });
+
+  it.each(WT3C_TRACKS)(
+    'renders multiple seconds of %s through Sequencer + FmSynth: finite, |sample| <= 1, healthy RMS, non-clipping',
+    (id, track) => {
+      const c = compileTrack(track);
+      const r = renderThroughSequencer(track, 9);
+      expect(r.ons).toBeGreaterThan(100);
+      // The 9 s pass leaves the intro and enters the loop.
+      expect(r.position).toBeGreaterThan(c.loopStart);
+      for (const [name, buf] of [['L', r.L], ['R', r.R]] as const) {
+        const s = stats(buf);
+        expect(s.finite, `${id}.${name} finite`).toBe(true);
+        expect(s.peak, `${id}.${name} bounded`).toBeLessThanOrEqual(1);
+        expect(s.peak, `${id}.${name} non-clipping headroom`).toBeLessThanOrEqual(0.9);
+        expect(s.rms, `${id}.${name} healthy RMS`).toBeGreaterThan(0.02);
+        // Dynamic, not a single sustained block: every 1 s window is audible.
+        for (let sec = 0; sec < 9; sec++) {
+          const w = stats(buf.subarray(sec * SR, (sec + 1) * SR));
+          expect(w.rms, `${id}.${name} second ${sec}`).toBeGreaterThan(0.02);
+        }
+      }
+    },
+  );
+
+  it('every section (including every channelPatches override) renders finite, bounded, audible PCM across a full pass', () => {
+    for (const [id, track] of WT3C_TRACKS) {
+      const sections = renderFullTrack(track);
+      expect(sections.map((s) => s.name)).toEqual([...track.intro, ...track.loop].map((s) => s.name));
+      for (const s of sections) {
+        expect(s.notes, `${id}/${s.name} notes`).toBeGreaterThan(40);
+        expect(s.rms, `${id}/${s.name} audible`).toBeGreaterThan(0.05);
+        expect(s.peak, `${id}/${s.name} bounded`).toBeLessThanOrEqual(0.95);
+      }
+    }
+  });
+
+  it('bgm_boss_act escalates cleanly with setTempoScale(1.15): faster steps AND note-offs, finite, bounded, healthy', () => {
+    const base = renderThroughSequencer(BGM_BOSS_ACT, 6, 1);
+    const fast = renderThroughSequencer(BGM_BOSS_ACT, 6, 1.15);
+    // Step rate scales by the tempo factor (the sequencer gets ~15% further in the same wall time).
+    expect(fast.position / base.position).toBeGreaterThan(1.12);
+    expect(fast.position / base.position).toBeLessThan(1.18);
+    expect(fast.ons).toBeGreaterThan(base.ons);
+    // Bass note-on spacing AND note-off (key-down) time both track the scaled step length
+    // (the 12 ms articulation gate stays constant).
+    const gate = 0.012;
+    const stepDur = 60 / 160 / 4;
+    const stepDelta = (r: TrackRender): number => (r.onTimes[1] as number) - (r.onTimes[0] as number);
+    expect(stepDelta(base)).toBeCloseTo(2 * stepDur, 6);
+    expect(stepDelta(fast) / stepDelta(base)).toBeCloseTo(1 / 1.15, 3);
+    const keyDown = (r: TrackRender): number => (r.offTimes[0] as number) - (r.onTimes[0] as number);
+    expect(keyDown(base)).toBeCloseTo(2 * stepDur - gate, 6);
+    expect(keyDown(fast)).toBeCloseTo((2 * stepDur) / 1.15 - gate, 6);
+    expect(keyDown(fast)).toBeLessThan(keyDown(base));
+    // The escalated render stays finite, bounded, non-clipping and energetic.
+    for (const [name, buf] of [['L', fast.L], ['R', fast.R]] as const) {
+      const s = stats(buf);
+      expect(s.finite, `tempo 1.15 ${name} finite`).toBe(true);
+      expect(s.peak, `tempo 1.15 ${name} non-clipping`).toBeLessThanOrEqual(0.9);
+      expect(s.rms, `tempo 1.15 ${name} healthy RMS`).toBeGreaterThan(0.02);
+    }
+    // Still clamped into the documented boss-phase escalation window.
+    expect(MIN_TEMPO_SCALE).toBe(0.75);
+    expect(MAX_TEMPO_SCALE).toBe(1.25);
+  });
+
+  it('all 9 new YM2612 patches render finite, bounded, audible and mutually distinct audio', () => {
+    const low = new Set(['bass_overdrive', 'timpani_sub']);
+    const signatures = new Set<string>();
+    const renders = new Set<string>();
+    for (const name of WT3C_PATCHES) {
+      const patch = PATCH_BANK[name] as FmPatch;
+      expect(patch.kind).toBe('fm');
+      expect(patch.name).toBe(name);
+      expect(patch.ops).toHaveLength(4);
+      signatures.add(`${patch.alg}/${patch.fb}/${JSON.stringify(patch.ops)}`);
+      const core = makeCore();
+      core.noteOn(0, name, low.has(name) ? 36 : 60, 1);
+      const buf = renderFrames(core, SR);
+      const s = stats(buf);
+      expect(s.finite, name).toBe(true);
+      expect(s.peak, `${name} bounded`).toBeLessThanOrEqual(1);
+      expect(s.peak, `${name} audible`).toBeGreaterThan(0.05);
+      expect(s.rms, `${name} energy`).toBeGreaterThan(0.005);
+      expect(s.zeroCrossings, `${name} tone`).toBeGreaterThan(0);
+      renders.add(`${s.zeroCrossings}/${s.rms.toFixed(3)}`);
+    }
+    expect(signatures.size).toBe(WT3C_PATCHES.length);
+    expect(renders.size).toBe(WT3C_PATCHES.length);
   });
 });
