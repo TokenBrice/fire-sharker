@@ -1,0 +1,715 @@
+/**
+ * Fire Sharker v0.3 — Organic Sector 1 Terrain Field (`Sector1TerrainField`).
+ *
+ * Pure headless spatial & surface-classification engine (ZERO PixiJS, ZERO DOM).
+ * Implements `TerrainSurfaceSampler` from `./types` and provides deterministic
+ * world-space geometry for:
+ *  - Spawn-safe west river gorge (verified 0 overlap with all `scroll_ground` spawns
+ *    in `src/content/sectors/sector1.ts`, smoothly curving off-screen left as Seg 7
+ *    Fortress Apron scrolls in).
+ *  - Winding eastern tarmac supply road aligned with `enemy_supply_convoy_truck`.
+ *  - Seg 5–6 dual-track railway corridor on the east shoulder.
+ *  - Seg 7–8 riveted concrete fortress staging apron (`90 px` smooth transition).
+ *  - Elastic-transit boundary ledger preventing visible row popping across elastic seams.
+ *  - Deterministic steel river bridges (`road` in Seg 1–3, `rail` in Seg 4–6) and
+ *    organic circular pine canopy clusters placed strictly on `'turf'`.
+ */
+import type { SectorId } from '@content/types';
+import { biomeForSector } from '../biomes';
+import { PLAYFIELD_H, PLAYFIELD_W } from '../palette';
+import type {
+  SurfaceKind,
+  TerrainBridgeAnchor,
+  TerrainCanopyStamp,
+  TerrainSurfaceSampler,
+  TerrainTransitionRecord,
+} from './types';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Layout constants (logical 270×360 playfield pixels)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Length of the smooth Seg 7 Fortress Apron terrain transition in logical px. */
+export const APRON_TRANSITION_PX = 90;
+
+/** Length of the smooth Seg 5 dual-track rail corridor entry transition in logical px. */
+export const RAIL_TRANSITION_PX = 48;
+
+/** Supply road tarmac half-width (logical px). */
+export const ROAD_HALF_WIDTH = 11;
+/** Supply road outer curb + verge half-width (logical px). */
+export const ROAD_SHOULDER_HALF_WIDTH = 14.5;
+
+/** Dual-track railway corridor bounds on the east shoulder (logical px). */
+export const RAIL_LEFT_X = 214;
+export const RAIL_RIGHT_X = 236;
+export const RAIL_CENTER_X = (RAIL_LEFT_X + RAIL_RIGHT_X) * 0.5; // 225
+export const RAIL_TRACK_1_X = 220;
+export const RAIL_TRACK_2_X = 230;
+
+/** River cliff lip padding outside the water channel (logical px). */
+export const RIVER_CLIFF_PAD = 4.5;
+
+/** Deterministic bridge placement cadence along world-Y (logical px). */
+export const BRIDGE_OFFSET_Y = 390;
+export const BRIDGE_SPACING_Y = 420;
+export const BRIDGE_SPAN_W = 54;
+export const BRIDGE_SPAN_H = 24;
+
+/** Deterministic pine canopy cell grid (logical px). */
+const CANOPY_CELL_W = 30;
+const CANOPY_CELL_H = 32;
+const CANOPY_COLS = Math.floor(PLAYFIELD_W / CANOPY_CELL_W); // 9
+export const MAX_CANOPY_RADIUS = 12;
+
+/** Segment index thresholds (0-based in `SECTOR_1.segments`). */
+export const SEG_INDEX_RAIL_START = 4; // Seg 5: Armored Depot
+export const SEG_INDEX_APRON_START = 6; // Seg 7: Fortress Approach
+export const SEG_INDEX_RAIL_BRIDGE_START = 3; // Seg 4–5 bridges are steel rail trusses
+
+/**
+ * Safety offset above `transitionWorldY` before rail/canopy exclusion activates.
+ * Guarantees that any canopy whose disc touches `screenY >= 0` on the exact tick a
+ * segment advances is NEVER retroactively removed (strict elastic-seam continuity).
+ */
+const SEAM_CANOPY_SAFE_OFFSET = MAX_CANOPY_RADIUS + 2;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Pure math & coordinate helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function smoothstep(edge0: number, edge1: number, x: number): number {
+  if (edge1 <= edge0) return x >= edge1 ? 1 : 0;
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Convert logical screen Y (`0` top .. `360` bottom) + `scrollPx` to invariant `worldY`. */
+export function screenYToWorldY(screenY: number, scrollPx: number): number {
+  return scrollPx + (PLAYFIELD_H - screenY);
+}
+
+/** Convert invariant `worldY` + `scrollPx` to logical screen Y (`0` top .. `360` bottom). */
+export function worldYToScreenY(worldY: number, scrollPx: number): number {
+  return scrollPx + PLAYFIELD_H - worldY;
+}
+
+/** Deterministic unsigned 32-bit hash returning `[0, 1)`. */
+function hash2(a: number, b: number): number {
+  let h = Math.imul((a | 0) ^ 0x27d4eb2d, 0x165667b1) ^ Math.imul((b | 0) ^ 0x9e3779b9, 0x85ebca77);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h ^= h >>> 12;
+  return (h >>> 0) / 0x1_0000_0000;
+}
+
+/**
+ * Spawn-safe west river centerline (logical px).
+ *
+ * `centerX ∈ [12.5, 27.5]`; combined with `riverHalfWidth ∈ [8.0, 10.0]`, water stays
+ * strictly inside `x ∈ [2.5, 37.5]` — leaving a full `>= 3.0 px` dry margin west of the
+ * leftmost pre-apron `scroll_ground` spawn in `sector1.ts` (`enemy_fuel_depot` at
+ * `xFracBps = 1_500` → `x = 40.5 px`), while Seg 7's `x = 27.0 px` fuel depot spawns
+ * `150 px` past the Fortress Apron transition where the river has already curved off-screen.
+ */
+export function riverCenterX(worldY: number): number {
+  return 20 + 5.0 * Math.sin(worldY * 0.0045) + 2.5 * Math.sin(worldY * 0.011);
+}
+
+/** Organic meandering river half-width (logical px, `[8.0, 10.0]`). */
+export function riverHalfWidth(worldY: number): number {
+  return 9.0 + 1.0 * Math.sin(worldY * 0.0073 + 0.6);
+}
+
+/** Winding eastern tarmac supply road centerline (logical px, `[132, 168]`). */
+export function roadCenterX(worldY: number): number {
+  return 150 + 18 * Math.sin(worldY * 0.0032);
+}
+
+export interface RiverEnvelope {
+  readonly active: boolean;
+  readonly centerX: number;
+  readonly halfWidth: number;
+  readonly leftEdge: number;
+  readonly rightEdge: number;
+  readonly cliffLeft: number;
+  readonly cliffRight: number;
+}
+
+/**
+ * Compute the meandering west river envelope at `worldY` for a given `apron` blend (`0..1`).
+ * As `apron` ramps from `0` to `1` across the `90 px` Seg 7 transition, the river smoothly
+ * curves off-screen to the left so the Fortress Staging Apron takes over cleanly.
+ */
+export function riverEnvelope(worldY: number, apron = 0): RiverEnvelope {
+  const shift = apron > 0 ? smoothstep(0, 0.82, apron) * 60 : 0;
+  const widthScale = apron > 0 ? 1 - smoothstep(0.25, 0.9, apron) * 0.45 : 1;
+  const centerX = riverCenterX(worldY) - shift;
+  const halfWidth = riverHalfWidth(worldY) * widthScale;
+  const leftEdge = centerX - halfWidth;
+  const rightEdge = centerX + halfWidth;
+  const cliffLeft = leftEdge - RIVER_CLIFF_PAD;
+  const cliffRight = rightEdge + RIVER_CLIFF_PAD;
+  return {
+    active: cliffRight > 0,
+    centerX,
+    halfWidth,
+    leftEdge,
+    rightEdge,
+    cliffLeft,
+    cliffRight,
+  };
+}
+
+/**
+ * Smooth `0..1` blend factor for the Seg 7–8 riveted concrete Fortress Staging Apron.
+ * Returns `0` for all `worldY <= apronStartWorldY` (guaranteeing zero popping at the
+ * moment Seg 7 begins scrolling in at the top edge of the screen) and `1` once `worldY`
+ * is at least `APRON_TRANSITION_PX` (`90 px`) into Seg 7.
+ */
+export function apronBlend(worldY: number, apronStartWorldY: number | null = null): number {
+  if (apronStartWorldY === null || worldY <= apronStartWorldY) return 0;
+  return smoothstep(apronStartWorldY, apronStartWorldY + APRON_TRANSITION_PX, worldY);
+}
+
+/**
+ * Smooth `0..1` blend factor for the Seg 5–6 east-shoulder dual-track rail corridor.
+ * Ramps in smoothly over `RAIL_TRANSITION_PX` once Seg 5 scrolls in, and tapers out
+ * cleanly as the Seg 7 concrete fortress apron takes over.
+ */
+export function railBlend(
+  worldY: number,
+  railStartWorldY: number | null = null,
+  apronStartWorldY: number | null = null,
+): number {
+  if (railStartWorldY === null || worldY <= railStartWorldY) return 0;
+  const enter = smoothstep(railStartWorldY, railStartWorldY + RAIL_TRANSITION_PX, worldY);
+  const apron = apronBlend(worldY, apronStartWorldY);
+  const exit = 1 - smoothstep(0.1, 0.55, apron);
+  return enter * exit;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sector1TerrainField
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface CanopyCellRowCache {
+  cellRow: number;
+  stamps: TerrainCanopyStamp[];
+}
+
+interface BridgeSlotCache {
+  slot: number;
+  segIdx: number;
+  anchor: TerrainBridgeAnchor | null;
+}
+
+const CANOPY_CACHE_SIZE = 64;
+const BRIDGE_CACHE_SIZE = 8;
+
+export class Sector1TerrainField implements TerrainSurfaceSampler {
+  private sectorId: SectorId;
+  private hasRiverGorge: boolean;
+  private hasRailCorridor: boolean;
+  private hasDestructibleBridges: boolean;
+
+  private readonly transitions: TerrainTransitionRecord[] = [];
+  private railStartWorldY: number | null = null;
+  private apronStartWorldY: number | null = null;
+  private lastSegmentIndex = -1;
+  private lastScrollPx = -1;
+  private ledgerRevision = 0;
+  private lastTransitionWasJump = false;
+
+  /** Bounded ring cache of generated canopy cell rows for zero-GC scrolling. */
+  private readonly canopyCache: CanopyCellRowCache[];
+  /** Bounded ring cache of deterministic bridge anchors for zero-GC scrolling. */
+  private readonly bridgeCache: BridgeSlotCache[];
+
+  constructor(sectorId: SectorId = 'sec_1_emerald_foothills') {
+    this.sectorId = sectorId;
+    const biome = biomeForSector(sectorId);
+    this.hasRiverGorge = biome.hasRiverGorge;
+    this.hasRailCorridor = biome.hasRailCorridor;
+    this.hasDestructibleBridges = biome.hasDestructibleBridges;
+
+    this.canopyCache = new Array<CanopyCellRowCache>(CANOPY_CACHE_SIZE);
+    for (let i = 0; i < CANOPY_CACHE_SIZE; i++) {
+      this.canopyCache[i] = { cellRow: Number.NaN, stamps: [] };
+    }
+    this.bridgeCache = new Array<BridgeSlotCache>(BRIDGE_CACHE_SIZE);
+    for (let i = 0; i < BRIDGE_CACHE_SIZE; i++) {
+      this.bridgeCache[i] = { slot: -1, segIdx: -1, anchor: null };
+    }
+  }
+
+  get currentSectorId(): SectorId {
+    return this.sectorId;
+  }
+
+  /** Monotonically incremented whenever the transition ledger changes or resets. */
+  getLedgerRevision(): number {
+    return this.ledgerRevision;
+  }
+
+  /** True if the most recent ledger change was a reset or non-contiguous jump. */
+  wasLastTransitionJump(): boolean {
+    return this.lastTransitionWasJump;
+  }
+
+  /** Read-only snapshot of recorded elastic-transit segment crossings. */
+  getTransitions(): readonly TerrainTransitionRecord[] {
+    return this.transitions;
+  }
+
+  getApronStartWorldY(): number | null {
+    return this.apronStartWorldY;
+  }
+
+  getRailStartWorldY(): number | null {
+    return this.railStartWorldY;
+  }
+
+  reset(sectorId?: SectorId): void {
+    if (sectorId !== undefined) {
+      this.sectorId = sectorId;
+      const biome = biomeForSector(sectorId);
+      this.hasRiverGorge = biome.hasRiverGorge;
+      this.hasRailCorridor = biome.hasRailCorridor;
+      this.hasDestructibleBridges = biome.hasDestructibleBridges;
+    }
+    this.transitions.length = 0;
+    this.railStartWorldY = null;
+    this.apronStartWorldY = null;
+    this.lastSegmentIndex = -1;
+    this.lastScrollPx = -1;
+    this.lastTransitionWasJump = true;
+    this.ledgerRevision += 1;
+    this.clearCanopyCache();
+    this.clearBridgeCache();
+  }
+
+  observeTimeline(sectorId: SectorId, segmentIndex: number, scrollPx: number): void {
+    // Sector switch or rewind / sortie restart without explicit reset()
+    if (sectorId !== this.sectorId || (this.lastScrollPx >= 0 && scrollPx < this.lastScrollPx - 1e-3)) {
+      this.reset(sectorId);
+    }
+
+    if (this.lastSegmentIndex === -1) {
+      // Initial observation
+      if (segmentIndex === 0) {
+        this.recordTransition(0, Math.min(0, scrollPx), false);
+      } else {
+        // Direct entry / debug jump into a later segment (e.g. Seg 7 at scrollPx === 0):
+        // pre-seed `transitionWorldY = scrollPx - PLAYFIELD_H` so the entire visible playfield
+        // starts seamlessly in that segment's biome without waiting for a scroll-in.
+        const seededY = scrollPx - PLAYFIELD_H;
+        this.recordTransition(segmentIndex, seededY, true);
+        if (segmentIndex >= SEG_INDEX_RAIL_START && this.railStartWorldY === null) {
+          this.railStartWorldY = seededY;
+        }
+        if (segmentIndex >= SEG_INDEX_APRON_START && this.apronStartWorldY === null) {
+          this.apronStartWorldY = seededY;
+        }
+      }
+      this.lastSegmentIndex = segmentIndex;
+      this.lastScrollPx = scrollPx;
+      return;
+    }
+
+    if (segmentIndex > this.lastSegmentIndex) {
+      const isDebugSkip = segmentIndex > this.lastSegmentIndex + 1;
+      // Normal +1 progression: record transition at top of playfield (`scrollPx + PLAYFIELD_H`)
+      // so zero visible rows ever repaint or teleport across elastic transits.
+      // Multi-segment debug skip into Seg 7+: pre-seed `scrollPx - PLAYFIELD_H`.
+      const transitionWorldY =
+        isDebugSkip && segmentIndex >= SEG_INDEX_APRON_START
+          ? scrollPx - PLAYFIELD_H
+          : scrollPx + PLAYFIELD_H;
+      for (let s = this.lastSegmentIndex + 1; s <= segmentIndex; s++) {
+        this.recordTransition(s, transitionWorldY, isDebugSkip);
+      }
+      this.lastSegmentIndex = segmentIndex;
+    } else if (segmentIndex < this.lastSegmentIndex) {
+      // Defensive: timeline jumped backward (debug reset)
+      this.reset(sectorId);
+      this.observeTimeline(sectorId, segmentIndex, scrollPx);
+      return;
+    }
+
+    this.lastScrollPx = scrollPx;
+  }
+
+  /** Effective segment index at `worldY` according to the observed transition ledger. */
+  segmentAtWorldY(worldY: number): number {
+    let seg = 0;
+    for (let i = 0; i < this.transitions.length; i++) {
+      const rec = this.transitions[i]!;
+      if (worldY >= rec.transitionWorldY) {
+        seg = rec.segmentIndex;
+      } else {
+        break;
+      }
+    }
+    return seg;
+  }
+
+  /** `0..1` Fortress Concrete Apron blend at `worldY`. */
+  apronBlendAt(worldY: number): number {
+    return apronBlend(worldY, this.apronStartWorldY);
+  }
+
+  /** `0..1` Seg 5–6 east-shoulder railway corridor blend at `worldY`. */
+  railBlendAt(worldY: number): number {
+    if (!this.hasRailCorridor) return 0;
+    return railBlend(worldY, this.railStartWorldY, this.apronStartWorldY);
+  }
+
+  /** Active river envelope at `worldY` (respecting biome & Seg 7 apron curve-out). */
+  riverEnvelopeAt(worldY: number): RiverEnvelope {
+    if (!this.hasRiverGorge) {
+      return {
+        active: false,
+        centerX: -100,
+        halfWidth: 0,
+        leftEdge: -100,
+        rightEdge: -100,
+        cliffLeft: -100,
+        cliffRight: -100,
+      };
+    }
+    return riverEnvelope(worldY, this.apronBlendAt(worldY));
+  }
+
+  /**
+   * Sample ground surface classification at a logical screen coordinate `(screenX, screenY)`
+   * for the given accumulated `scrollPx`. Pure & deterministic given the observed ledger.
+   */
+  sampleSurface(screenX: number, screenY: number, scrollPx: number): SurfaceKind {
+    const worldY = screenYToWorldY(screenY, scrollPx);
+    return this.sampleSurfaceAtWorld(screenX, worldY);
+  }
+
+  /** Direct world-coordinate surface sampler (used by `TerrainRibbon` & tests). */
+  sampleSurfaceAtWorld(x: number, worldY: number): SurfaceKind {
+    const apron = this.apronBlendAt(worldY);
+    if (apron >= 0.5) return 'concrete';
+
+    // Intact steel bridges span the river gorge and always count as solid `'bridge'`.
+    if (this.hasDestructibleBridges) {
+      const bridge = this.findBridgeAtWorld(x, worldY, 0);
+      if (bridge !== null) return 'bridge';
+    }
+
+    // Spawn-safe west river channel.
+    if (this.hasRiverGorge) {
+      const env = riverEnvelope(worldY, apron);
+      if (env.active && x >= env.leftEdge && x <= env.rightEdge) {
+        return 'water';
+      }
+    }
+
+    // Seg 5–6 dual-track rail corridor on the east shoulder.
+    if (this.railBlendAt(worldY) >= 0.5 && x >= RAIL_LEFT_X && x <= RAIL_RIGHT_X) {
+      return 'rail';
+    }
+
+    // Winding eastern tarmac supply road.
+    if (Math.abs(x - roadCenterX(worldY)) <= ROAD_HALF_WIDTH) {
+      return 'road';
+    }
+
+    // Organic circular pine canopy clusters (placed strictly on turf).
+    if (this.isPointInCanopy(x, worldY)) {
+      return 'forest';
+    }
+
+    return 'turf';
+  }
+
+  findBridgeNear(
+    screenX: number,
+    screenY: number,
+    scrollPx: number,
+    padPx = 0,
+  ): TerrainBridgeAnchor | null {
+    if (!this.hasDestructibleBridges) return null;
+    const worldY = screenYToWorldY(screenY, scrollPx);
+    return this.findBridgeAtWorld(screenX, worldY, padPx);
+  }
+
+  /**
+   * Collect all deterministic bridge anchors overlapping `[minWorldY, maxWorldY]` into `out`
+   * (clears `out` first, returns count).
+   */
+  queryBridgesInWorldYRange(
+    minWorldY: number,
+    maxWorldY: number,
+    out: TerrainBridgeAnchor[],
+  ): number {
+    out.length = 0;
+    if (!this.hasDestructibleBridges || maxWorldY < BRIDGE_OFFSET_Y - BRIDGE_SPAN_H) return 0;
+    const halfH = BRIDGE_SPAN_H * 0.5;
+    const firstSlot = Math.max(
+      0,
+      Math.floor((minWorldY - halfH - BRIDGE_OFFSET_Y) / BRIDGE_SPACING_Y),
+    );
+    const lastSlot = Math.floor((maxWorldY + halfH - BRIDGE_OFFSET_Y) / BRIDGE_SPACING_Y);
+    for (let slot = firstSlot; slot <= lastSlot; slot++) {
+      const anchor = this.buildBridgeSlot(slot);
+      if (anchor === null) continue;
+      if (anchor.worldY + halfH < minWorldY || anchor.worldY - halfH > maxWorldY) continue;
+      out.push(anchor);
+    }
+    return out.length;
+  }
+
+  queryCanopiesNear(
+    screenX: number,
+    screenY: number,
+    scrollPx: number,
+    radiusPx: number,
+    out: TerrainCanopyStamp[],
+  ): number {
+    out.length = 0;
+    const worldY = screenYToWorldY(screenY, scrollPx);
+    const searchPad = radiusPx + MAX_CANOPY_RADIUS;
+    const minRow = Math.floor((worldY - searchPad) / CANOPY_CELL_H);
+    const maxRow = Math.floor((worldY + searchPad) / CANOPY_CELL_H);
+    for (let row = minRow; row <= maxRow; row++) {
+      const stamps = this.getCanopyRow(row);
+      for (let i = 0; i < stamps.length; i++) {
+        const s = stamps[i]!;
+        const dx = s.x - screenX;
+        const dy = s.worldY - worldY;
+        const rSum = radiusPx + s.radius;
+        if (dx * dx + dy * dy <= rSum * rSum) {
+          out.push(s);
+        }
+      }
+    }
+    return out.length;
+  }
+
+  /**
+   * Collect all organic pine canopy stamps whose disc overlaps `[minWorldY, maxWorldY]` into `out`
+   * (zero-GC during steady scrolling thanks to the bounded cell-row cache).
+   */
+  queryCanopiesInWorldYRange(
+    minWorldY: number,
+    maxWorldY: number,
+    out: TerrainCanopyStamp[],
+  ): number {
+    out.length = 0;
+    const minRow = Math.floor((minWorldY - MAX_CANOPY_RADIUS) / CANOPY_CELL_H);
+    const maxRow = Math.floor((maxWorldY + MAX_CANOPY_RADIUS) / CANOPY_CELL_H);
+    for (let row = minRow; row <= maxRow; row++) {
+      const stamps = this.getCanopyRow(row);
+      for (let i = 0; i < stamps.length; i++) {
+        const s = stamps[i]!;
+        if (s.worldY + s.radius < minWorldY || s.worldY - s.radius > maxWorldY) continue;
+        out.push(s);
+      }
+    }
+    return out.length;
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Internal helpers
+  // ───────────────────────────────────────────────────────────────────────────
+
+  private recordTransition(segmentIndex: number, transitionWorldY: number, isJump: boolean): void {
+    this.transitions.push({ segmentIndex, transitionWorldY });
+    if (segmentIndex >= SEG_INDEX_RAIL_START && this.railStartWorldY === null) {
+      this.railStartWorldY = transitionWorldY;
+    }
+    if (segmentIndex >= SEG_INDEX_APRON_START && this.apronStartWorldY === null) {
+      this.apronStartWorldY = transitionWorldY;
+    }
+    this.lastTransitionWasJump = isJump;
+    this.ledgerRevision += 1;
+    if (isJump) {
+      this.clearCanopyCache();
+      this.clearBridgeCache();
+    } else {
+      this.clearBridgeCache();
+      // Only invalidate cached canopy rows strictly above the new transition seam
+      // so rows already visible on screen remain untouched.
+      const seamCellRow = Math.floor(transitionWorldY / CANOPY_CELL_H);
+      for (let i = 0; i < CANOPY_CACHE_SIZE; i++) {
+        const entry = this.canopyCache[i]!;
+        if (!Number.isNaN(entry.cellRow) && entry.cellRow >= seamCellRow) {
+          entry.cellRow = Number.NaN;
+          entry.stamps.length = 0;
+        }
+      }
+    }
+  }
+
+  private clearCanopyCache(): void {
+    for (let i = 0; i < CANOPY_CACHE_SIZE; i++) {
+      this.canopyCache[i]!.cellRow = Number.NaN;
+      this.canopyCache[i]!.stamps.length = 0;
+    }
+  }
+
+  private clearBridgeCache(): void {
+    for (let i = 0; i < BRIDGE_CACHE_SIZE; i++) {
+      this.bridgeCache[i]!.slot = -1;
+      this.bridgeCache[i]!.segIdx = -1;
+      this.bridgeCache[i]!.anchor = null;
+    }
+  }
+
+  private buildBridgeSlot(slot: number): TerrainBridgeAnchor | null {
+    if (slot < 0 || !this.hasDestructibleBridges || !this.hasRiverGorge) return null;
+    const worldY = BRIDGE_OFFSET_Y + slot * BRIDGE_SPACING_Y;
+    const halfH = BRIDGE_SPAN_H * 0.5;
+    // Exclude bridges strictly above `apronStartWorldY + halfH` so no bridge whose span is
+    // already touching `screenY >= 0` ever disappears on the tick Seg 7 begins scrolling in.
+    if (this.apronStartWorldY !== null && worldY > this.apronStartWorldY + halfH) {
+      return null;
+    }
+    const apron = this.apronBlendAt(worldY);
+    if (apron >= 0.45) return null;
+    const env = riverEnvelope(worldY, apron);
+    if (!env.active) return null;
+    // Sample segment at the bridge's leading (south) edge so `kind` never flips once visible.
+    const segIdx = this.segmentAtWorldY(worldY - halfH);
+    const cacheIdx = slot & (BRIDGE_CACHE_SIZE - 1);
+    const cached = this.bridgeCache[cacheIdx]!;
+    if (cached.slot === slot && cached.segIdx === segIdx && cached.anchor !== null) {
+      return cached.anchor;
+    }
+    const kind: 'road' | 'rail' = segIdx >= SEG_INDEX_RAIL_BRIDGE_START ? 'rail' : 'road';
+    const anchor: TerrainBridgeAnchor = {
+      id: slot + 1,
+      worldY,
+      centerX: Math.round(env.centerX),
+      spanW: BRIDGE_SPAN_W,
+      spanH: BRIDGE_SPAN_H,
+      kind,
+    };
+    cached.slot = slot;
+    cached.segIdx = segIdx;
+    cached.anchor = anchor;
+    return anchor;
+  }
+
+  private findBridgeAtWorld(x: number, worldY: number, padPx: number): TerrainBridgeAnchor | null {
+    const halfW = BRIDGE_SPAN_W * 0.5 + padPx;
+    const halfH = BRIDGE_SPAN_H * 0.5 + padPx;
+    const firstSlot = Math.max(
+      0,
+      Math.floor((worldY - halfH - BRIDGE_OFFSET_Y) / BRIDGE_SPACING_Y),
+    );
+    const lastSlot = Math.floor((worldY + halfH - BRIDGE_OFFSET_Y) / BRIDGE_SPACING_Y);
+    for (let slot = firstSlot; slot <= lastSlot; slot++) {
+      const b = this.buildBridgeSlot(slot);
+      if (b === null) continue;
+      if (Math.abs(x - b.centerX) <= halfW && Math.abs(worldY - b.worldY) <= halfH) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  private isPointInCanopy(x: number, worldY: number): boolean {
+    const minRow = Math.floor((worldY - MAX_CANOPY_RADIUS) / CANOPY_CELL_H);
+    const maxRow = Math.floor((worldY + MAX_CANOPY_RADIUS) / CANOPY_CELL_H);
+    for (let row = minRow; row <= maxRow; row++) {
+      const stamps = this.getCanopyRow(row);
+      for (let i = 0; i < stamps.length; i++) {
+        const s = stamps[i]!;
+        const dx = x - s.x;
+        const dy = worldY - s.worldY;
+        if (dx * dx + dy * dy <= s.radius * s.radius) return true;
+      }
+    }
+    return false;
+  }
+
+  private getCanopyRow(cellRow: number): readonly TerrainCanopyStamp[] {
+    const slotIdx = ((cellRow % CANOPY_CACHE_SIZE) + CANOPY_CACHE_SIZE) % CANOPY_CACHE_SIZE;
+    const entry = this.canopyCache[slotIdx]!;
+    if (entry.cellRow === cellRow) return entry.stamps;
+
+    entry.cellRow = cellRow;
+    entry.stamps.length = 0;
+
+    if (cellRow < -2) return entry.stamps;
+
+    // Coarse grove cluster noise so pine canopies form organic groves instead of grids.
+    for (let col = 0; col < CANOPY_COLS; col++) {
+      const cluster = hash2(col >> 1, Math.floor(cellRow / 2));
+      const roll = hash2(col * 31 + 7, cellRow * 17 + 13);
+      // Spawn canopy clusters primarily inside grove patches, plus occasional lone pines.
+      if (!(cluster > 0.48 && roll > 0.36) && roll < 0.87) continue;
+
+      const jx = hash2(col * 53 + 11, cellRow * 29 + 5);
+      const jy = hash2(col * 71 + 3, cellRow * 43 + 19);
+      const jr = hash2(col * 97 + 23, cellRow * 61 + 2);
+
+      const radius = Math.round(7 + jr * (MAX_CANOPY_RADIUS - 7)); // 7..12 logical px
+      const x = Math.round(col * CANOPY_CELL_W + 6 + jx * (CANOPY_CELL_W - 12));
+      const worldY = Math.round(cellRow * CANOPY_CELL_H + 6 + jy * (CANOPY_CELL_H - 12));
+
+      if (!this.isValidCanopyPlacement(x, worldY, radius)) continue;
+
+      const id = (((cellRow + 1024) & 0xfffff) * 16) + col + 1;
+      const variant: 0 | 1 = hash2(col * 19 + 41, cellRow * 37 + 9) > 0.5 ? 1 : 0;
+      entry.stamps.push({ id, worldY, x, radius, variant });
+    }
+
+    return entry.stamps;
+  }
+
+  private isValidCanopyPlacement(x: number, worldY: number, radius: number): boolean {
+    // Keep canopy discs comfortably inside playfield horizontal bounds.
+    if (x < radius + 2 || x > PLAYFIELD_W - radius - 2) return false;
+
+    // Strictly excluded once Seg 7 Fortress Apron starts (using SEAM_CANOPY_SAFE_OFFSET
+    // so canopies already visible at the top edge when Seg 7 starts never pop out).
+    if (
+      this.apronStartWorldY !== null &&
+      worldY > this.apronStartWorldY + SEAM_CANOPY_SAFE_OFFSET
+    ) {
+      return false;
+    }
+
+    // Strictly away from Seg 5–6 east-shoulder railway corridor.
+    if (
+      this.hasRailCorridor &&
+      this.railStartWorldY !== null &&
+      worldY > this.railStartWorldY + SEAM_CANOPY_SAFE_OFFSET &&
+      x >= RAIL_LEFT_X - radius - 4 &&
+      x <= RAIL_RIGHT_X + radius + 4
+    ) {
+      return false;
+    }
+
+    // Strictly away from the west river gorge & rocky cliff lips.
+    if (this.hasRiverGorge) {
+      const env = riverEnvelope(worldY, 0);
+      if (x >= env.cliffLeft - radius - 3 && x <= env.cliffRight + radius + 3) {
+        return false;
+      }
+      // Also avoid overlapping steel bridge abutments across the gorge.
+      if (this.hasDestructibleBridges && x <= env.centerX + BRIDGE_SPAN_W * 0.5 + radius + 4) {
+        const nearestSlot = Math.round((worldY - BRIDGE_OFFSET_Y) / BRIDGE_SPACING_Y);
+        if (nearestSlot >= 0) {
+          const by = BRIDGE_OFFSET_Y + nearestSlot * BRIDGE_SPACING_Y;
+          if (Math.abs(worldY - by) <= BRIDGE_SPAN_H * 0.5 + radius + 4) {
+            return false;
+          }
+        }
+      }
+    }
+
+    // Strictly away from the winding eastern supply road & verges.
+    if (Math.abs(x - roadCenterX(worldY)) <= ROAD_SHOULDER_HALF_WIDTH + radius + 2) {
+      return false;
+    }
+
+    return true;
+  }
+}

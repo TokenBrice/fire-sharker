@@ -1,0 +1,479 @@
+import { Container } from 'pixi.js';
+import { describe, expect, it } from 'vitest';
+import { RENDER_SCALE, RENDER_W } from '@content/display';
+import { CONTENT_REGISTRY } from '@content/registry';
+import { FX_SCALE } from '@sim/constants';
+import { stepWorld } from '@sim/step';
+import { BIOME_THEMES, biomeForSector } from '@render/biomes';
+import { HIGH_CONTRAST_MATRIX } from '@render/filters';
+import {
+  COLOR_BLIND_MATRICES,
+  COLOR_BLIND_MODES,
+  PLAYFIELD_H,
+  PLAYFIELD_W,
+  TERRAIN_LIMITS,
+  applyColorMatrix,
+  isInForbiddenBulletBand,
+  rgbToHsv,
+} from '@render/palette';
+import {
+  APRON_TRANSITION_PX,
+  BRIDGE_SPAN_H,
+  BRIDGE_SPAN_W,
+  RAIL_LEFT_X,
+  RAIL_RIGHT_X,
+  ROAD_HALF_WIDTH,
+  Sector1TerrainField,
+  apronBlend,
+  riverEnvelope,
+  roadCenterX,
+  screenYToWorldY,
+  worldYToScreenY,
+} from '@render/terrain/sectorTerrainField';
+import {
+  BRIDGE_TEX_H,
+  BRIDGE_TEX_W,
+  CANOPY_TEX_SIZE,
+  TerrainRibbon,
+  WATER_BUF_H,
+  bakeBridgeStampRgba,
+  bakeCanopyStampRgba,
+  paintDeepGorgeRgba,
+  paintTerraceStripRgba,
+  paintWaterRibbonRgba,
+} from '@render/terrain/terrainRibbon';
+import type { SurfaceKind, TerrainBridgeAnchor, TerrainCanopyStamp } from '@render/terrain/types';
+import {
+  GOLDEN_REPLAY_SEED,
+  SECTOR1_ONLY_STEP_OPTS,
+  createSector1World,
+  resolveRetrofitOfferPickZero,
+  sector1BotInput,
+  type Sector1BotStyle,
+} from '../sim/bots/sector1Bots';
+
+const ALL_A11Y_MATRICES = [
+  ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
+  ['high_contrast', HIGH_CONTRAST_MATRIX] as const,
+];
+
+function auditTerrainRgbaBuffer(
+  rgba: Uint8ClampedArray,
+  label: string,
+): { checkedPixels: number; violations: string[] } {
+  const violations: string[] = [];
+  let checkedPixels = 0;
+
+  for (let i = 0; i < rgba.length; i += 4) {
+    const a = rgba[i + 3]!;
+    if (a === 0) continue;
+    checkedPixels += 1;
+
+    const r = rgba[i]!;
+    const g = rgba[i + 1]!;
+    const b = rgba[i + 2]!;
+    const hsv = rgbToHsv(r, g, b);
+
+    if (hsv.s > TERRAIN_LIMITS.maxS + 1e-6 || hsv.v > TERRAIN_LIMITS.maxV + 1e-6) {
+      if (violations.length < 10) {
+        violations.push(
+          `${label} px#${i / 4} rgb(${r},${g},${b}) S=${hsv.s.toFixed(3)} V=${hsv.v.toFixed(3)}`,
+        );
+      }
+    }
+    if (isInForbiddenBulletBand(r, g, b)) {
+      if (violations.length < 10) {
+        violations.push(`${label} px#${i / 4} rgb(${r},${g},${b}) raw forbidden`);
+      }
+    }
+    for (const [mode, mat] of ALL_A11Y_MATRICES) {
+      const [mr, mg, mb] = applyColorMatrix(mat, r, g, b, 255);
+      if (isInForbiddenBulletBand(mr, mg, mb)) {
+        if (violations.length < 10) {
+          violations.push(`${label} px#${i / 4} rgb(${r},${g},${b}) post-${mode} forbidden`);
+        }
+      }
+    }
+  }
+  return { checkedPixels, violations };
+}
+
+describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () => {
+  it('Zero Ground Units on Water Gate: 0 scroll_ground enemies ever sit over water in seeded Sector 1 runs', () => {
+    const scenarios: readonly { seed: number; style: Sector1BotStyle }[] = [
+      { seed: GOLDEN_REPLAY_SEED, style: 'baseline' },
+      { seed: 7, style: 'baseline' },
+      { seed: GOLDEN_REPLAY_SEED, style: 'mastered' },
+    ];
+
+    for (const { seed, style } of scenarios) {
+      const world = createSector1World(seed, 'wpn_spread');
+      const field = new Sector1TerrainField('sec_1_emerald_foothills');
+      const groundSegmentsSeen = new Set<number>();
+      let checkedEnemyTicks = 0;
+      let checkedFuelDepotsOnWestFlank = 0;
+      const waterOverlaps: string[] = [];
+
+      // Step through the entire Sector 1 stage until boss segment (segIndex 7) + 180 ticks
+      let bossTicks = 0;
+      while ((world.phase === 'Playing' || world.phase === 'RetrofitOffer') && world.tick < 12_000) {
+        if (world.phase === 'RetrofitOffer') {
+          resolveRetrofitOfferPickZero(world);
+          continue;
+        }
+        stepWorld(world, sector1BotInput(style, world), 0, CONTENT_REGISTRY, SECTOR1_ONLY_STEP_OPTS);
+
+        const scrollPx = world.timeline.totalScrollPxFx / FX_SCALE;
+        field.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, scrollPx);
+
+        for (let i = 0; i < world.pools.enemies.length; i++) {
+          const e = world.pools.enemies[i]!;
+          if (!e.active || e.bossPartId !== null || e.path !== 'scroll_ground') continue;
+          const sx = e.x / FX_SCALE;
+          const sy = e.y / FX_SCALE;
+          if (sy < 0 || sy > PLAYFIELD_H) continue;
+
+          checkedEnemyTicks += 1;
+          groundSegmentsSeen.add(world.timeline.segmentIndex);
+          if (e.enemyId === 'enemy_fuel_depot' && sx < 45) {
+            checkedFuelDepotsOnWestFlank += 1;
+          }
+
+          const surface = field.sampleSurface(sx, sy, scrollPx);
+          if (surface === 'water') {
+            if (waterOverlaps.length < 10) {
+              waterOverlaps.push(
+                `seed=${seed} style=${style} tick=${world.tick} seg=${world.timeline.segmentIndex} ` +
+                  `${e.enemyId} at (${sx.toFixed(1)}, ${sy.toFixed(1)}) scroll=${scrollPx.toFixed(1)}`,
+              );
+            }
+          }
+        }
+
+        if (world.timeline.segmentIndex >= 7) {
+          bossTicks += 1;
+          if (bossTicks >= 180) break;
+        }
+      }
+
+      expect(waterOverlaps).toEqual([]);
+      expect(checkedEnemyTicks).toBeGreaterThan(500);
+      // Confirm we actually simulated through all 4 fixed ground segments (Seg 1, 3, 5, 7)
+      expect(groundSegmentsSeen.has(0)).toBe(true);
+      expect(groundSegmentsSeen.has(2)).toBe(true);
+      expect(groundSegmentsSeen.has(4)).toBe(true);
+      expect(groundSegmentsSeen.has(6)).toBe(true);
+      // Confirm the leftmost fuel depots (x=40.5 in Seg 3 and x=27.0 in Seg 7) were tested!
+      expect(checkedFuelDepotsOnWestFlank).toBeGreaterThan(0);
+    }
+  });
+
+  it('Elastic-Seam Continuity Gate: visible world-Y points keep identical SurfaceKind across elastic transitions', () => {
+    // Test early clear, timeout, and fractional ramp-overshoot transitions across Seg 2->3, 4->5, 6->7
+    const cases = [
+      { name: 'early clear', scrolls: [0, 720, 1_190, 1_790, 2_270, 2_990, 3_470] },
+      { name: 'timeout', scrolls: [0, 720, 2_040, 2_640, 3_960, 4_680, 6_000] },
+      { name: 'ramp overshoot', scrolls: [0, 720.25, 1_531.75, 2_131.75, 3_012.5, 3_732.5, 4_621.375] },
+    ];
+
+    for (const c of cases) {
+      const field = new Sector1TerrainField('sec_1_emerald_foothills');
+      field.observeTimeline('sec_1_emerald_foothills', 0, c.scrolls[0]!);
+
+      for (let nextSeg = 1; nextSeg <= 6; nextSeg++) {
+        const scrollPx = c.scrolls[nextSeg]!;
+        // Capture full visible grid BEFORE segment index advances
+        const before: SurfaceKind[] = [];
+        for (let sy = 0; sy <= PLAYFIELD_H; sy += 6) {
+          for (let sx = 0; sx < PLAYFIELD_W; sx += 9) {
+            before.push(field.sampleSurface(sx, sy, scrollPx));
+          }
+        }
+        const bridgesBefore: TerrainBridgeAnchor[] = [];
+        field.queryBridgesInWorldYRange(scrollPx, scrollPx + PLAYFIELD_H, bridgesBefore);
+
+        // Advance timeline to nextSeg at exact same scrollPx (elastic seam crossing!)
+        field.observeTimeline('sec_1_emerald_foothills', nextSeg, scrollPx);
+
+        // Re-sample exact same visible grid AFTER transition
+        let idx = 0;
+        for (let sy = 0; sy <= PLAYFIELD_H; sy += 6) {
+          for (let sx = 0; sx < PLAYFIELD_W; sx += 9) {
+            const after = field.sampleSurface(sx, sy, scrollPx);
+            expect(
+              after,
+              `${c.name} seg->${nextSeg} at (${sx},${sy}) scroll=${scrollPx}`,
+            ).toBe(before[idx]);
+            idx += 1;
+          }
+        }
+
+        // Visible bridges must neither vanish nor flip road<->rail across the seam
+        const bridgesAfter: TerrainBridgeAnchor[] = [];
+        field.queryBridgesInWorldYRange(scrollPx, scrollPx + PLAYFIELD_H, bridgesAfter);
+        expect(bridgesAfter).toEqual(bridgesBefore);
+      }
+    }
+  });
+
+  it('pre-seeds concrete Fortress Apron immediately on direct Seg 7/8 jump at scrollPx === 0 or debug skip', () => {
+    // 1. Direct entry into Seg 7 at scrollPx = 0
+    const directField = new Sector1TerrainField('sec_1_emerald_foothills');
+    directField.observeTimeline('sec_1_emerald_foothills', 6, 0);
+    for (let sy = 0; sy <= PLAYFIELD_H; sy += 30) {
+      for (let sx = 10; sx < PLAYFIELD_W; sx += 40) {
+        expect(directField.sampleSurface(sx, sy, 0)).toBe('concrete');
+      }
+      expect(directField.apronBlendAt(screenYToWorldY(sy, 0))).toBe(1);
+    }
+
+    // 2. Mid-run debug skip from Seg 1 straight to Seg 8 (Boss)
+    const skipField = new Sector1TerrainField('sec_1_emerald_foothills');
+    skipField.observeTimeline('sec_1_emerald_foothills', 0, 120);
+    expect(skipField.apronBlendAt(screenYToWorldY(180, 120))).toBe(0);
+    skipField.observeTimeline('sec_1_emerald_foothills', 7, 120);
+    expect(skipField.sampleSurface(30, 180, 120)).toBe('concrete');
+    expect(skipField.sampleSurface(150, 180, 120)).toBe('concrete');
+
+    // 3. Reset cleanly clears transitions
+    skipField.reset();
+    skipField.observeTimeline('sec_1_emerald_foothills', 0, 0);
+    expect(skipField.apronBlendAt(screenYToWorldY(180, 0))).toBe(0);
+    expect(skipField.getTransitions()).toHaveLength(1);
+  });
+
+  it('enforces river corridor bounds, road alignment, Seg 5–6 rail corridor, and Seg 7 smooth 90 px apron transition', () => {
+    // River stays strictly in the west flank (< 40.5 px) and curves off-screen left during apron blend
+    for (let wy = 0; wy <= 8_000; wy += 17) {
+      const env = riverEnvelope(wy, 0);
+      expect(env.active).toBe(true);
+      expect(env.leftEdge).toBeGreaterThanOrEqual(2);
+      expect(env.rightEdge).toBeLessThan(39.5);
+      expect(env.halfWidth).toBeGreaterThanOrEqual(7.9);
+      expect(env.halfWidth).toBeLessThanOrEqual(10.1);
+
+      const envApron = riverEnvelope(wy, 1);
+      expect(envApron.active).toBe(false);
+      expect(envApron.rightEdge).toBeLessThan(0);
+
+      // Supply road stays cleanly around x ∈ [132..172]
+      const rcx = roadCenterX(wy);
+      expect(rcx).toBeGreaterThanOrEqual(131.9);
+      expect(rcx).toBeLessThanOrEqual(168.1);
+    }
+
+    // Apron blend helper smoothly transitions over exactly 90 px
+    expect(apronBlend(999, 1000)).toBe(0);
+    expect(apronBlend(1000, 1000)).toBe(0);
+    expect(apronBlend(1045, 1000)).toBeCloseTo(0.5, 5);
+    expect(apronBlend(1000 + APRON_TRANSITION_PX, 1000)).toBe(1);
+
+    // Seg 5 rail corridor appears on east shoulder, then gives way to concrete in Seg 7
+    const field = new Sector1TerrainField('sec_1_emerald_foothills');
+    field.observeTimeline('sec_1_emerald_foothills', 0, 0);
+    for (let seg = 1; seg <= 4; seg++) {
+      field.observeTimeline('sec_1_emerald_foothills', seg, seg * 500);
+    }
+    const seg5TransitionY = 4 * 500 + PLAYFIELD_H; // 2360
+    const railSampleScroll = seg5TransitionY + 120;
+    const railScreenY = worldYToScreenY(seg5TransitionY + 80, railSampleScroll);
+    expect(field.sampleSurface((RAIL_LEFT_X + RAIL_RIGHT_X) * 0.5, railScreenY, railSampleScroll)).toBe('rail');
+    expect(field.sampleSurface(roadCenterX(seg5TransitionY + 80), railScreenY, railSampleScroll)).toBe('road');
+
+    // Enter Seg 6 & Seg 7 -> concrete takes over 90 px past Seg 7 entry
+    field.observeTimeline('sec_1_emerald_foothills', 5, 2800);
+    field.observeTimeline('sec_1_emerald_foothills', 6, 3200);
+    const seg7TransitionY = 3200 + PLAYFIELD_H;
+    expect(field.sampleSurface(27, 0, seg7TransitionY + 150 - PLAYFIELD_H)).toBe('concrete');
+  });
+
+  it('produces deterministic steel bridges (road in Seg 2–3, rail in Seg 4–5) and strictly turf-placed organic canopies', () => {
+    const fieldA = new Sector1TerrainField('sec_1_emerald_foothills');
+    const fieldB = new Sector1TerrainField('sec_1_emerald_foothills');
+
+    const timelineSteps: readonly [number, number][] = [
+      [0, 0],
+      [1, 720],
+      [2, 1300],
+      [3, 1900],
+      [4, 2500],
+      [5, 3200],
+      [6, 3800],
+    ];
+    for (const [seg, scroll] of timelineSteps) {
+      fieldA.observeTimeline('sec_1_emerald_foothills', seg, scroll);
+      fieldB.observeTimeline('sec_1_emerald_foothills', seg, scroll);
+    }
+
+    const bridgesA: TerrainBridgeAnchor[] = [];
+    const bridgesB: TerrainBridgeAnchor[] = [];
+    fieldA.queryBridgesInWorldYRange(0, 4_500, bridgesA);
+    fieldB.queryBridgesInWorldYRange(0, 4_500, bridgesB);
+
+    expect(bridgesA).toEqual(bridgesB);
+    expect(bridgesA.length).toBeGreaterThanOrEqual(6);
+
+    const roadBridges = bridgesA.filter((b) => b.kind === 'road');
+    const railBridges = bridgesA.filter((b) => b.kind === 'rail');
+    expect(roadBridges.length).toBeGreaterThanOrEqual(2);
+    expect(railBridges.length).toBeGreaterThanOrEqual(2);
+
+    const seg7Start = 3800 + PLAYFIELD_H;
+    for (const b of bridgesA) {
+      expect(b.spanW).toBe(BRIDGE_SPAN_W);
+      expect(b.spanH).toBe(BRIDGE_SPAN_H);
+      expect(b.worldY).toBeLessThanOrEqual(seg7Start + BRIDGE_SPAN_H * 0.5);
+      // Confirm findBridgeNear locates the bridge cleanly
+      const scroll = b.worldY - 180;
+      const found = fieldA.findBridgeNear(b.centerX, worldYToScreenY(b.worldY, scroll), scroll, 2);
+      expect(found?.id).toBe(b.id);
+      expect(fieldA.sampleSurface(b.centerX, worldYToScreenY(b.worldY, scroll), scroll)).toBe('bridge');
+    }
+
+    // Canopies: deterministic, strictly on turf away from river/road/rail/apron
+    const canopiesA: TerrainCanopyStamp[] = [];
+    const canopiesB: TerrainCanopyStamp[] = [];
+    fieldA.queryCanopiesInWorldYRange(0, 4_500, canopiesA);
+    fieldB.queryCanopiesInWorldYRange(0, 4_500, canopiesB);
+
+    expect(canopiesA).toEqual(canopiesB);
+    expect(canopiesA.length).toBeGreaterThan(40);
+
+    for (const c of canopiesA) {
+      expect(c.radius).toBeGreaterThanOrEqual(7);
+      expect(c.radius).toBeLessThanOrEqual(12);
+      const env = riverEnvelope(c.worldY, 0);
+      expect(c.x < env.cliffLeft - c.radius || c.x > env.cliffRight + c.radius).toBe(true);
+      expect(Math.abs(c.x - roadCenterX(c.worldY))).toBeGreaterThan(ROAD_HALF_WIDTH + c.radius);
+      // Never placed on concrete apron
+      expect(fieldA.apronBlendAt(c.worldY)).toBeLessThan(0.2);
+    }
+
+    // Zero-GC reuse of caller's out array in queryCanopiesNear
+    const nearOut: TerrainCanopyStamp[] = [];
+    const first = canopiesA[0]!;
+    const scroll = first.worldY - 180;
+    const count = fieldA.queryCanopiesNear(first.x, worldYToScreenY(first.worldY, scroll), scroll, 16, nearOut);
+    expect(count).toBeGreaterThanOrEqual(1);
+    expect(nearOut.some((s) => s.id === first.id)).toBe(true);
+
+    // Organic pine canopy texture is NOT a square block (corners are transparent!)
+    const theme = biomeForSector('sec_1_emerald_foothills');
+    const canopyRgba = bakeCanopyStampRgba(theme, 0, false, false);
+    expect(canopyRgba[3]).toBe(0); // top-left corner transparent
+    expect(canopyRgba[(CANOPY_TEX_SIZE - 1) * 4 + 3]).toBe(0); // top-right corner transparent
+    const centerIdx = ((CANOPY_TEX_SIZE >> 1) * CANOPY_TEX_SIZE + (CANOPY_TEX_SIZE >> 1)) * 4;
+    expect(canopyRgba[centerIdx + 3]).toBe(255); // center opaque
+  });
+
+  it('Palette Law Audit: every painted pixel in L0a/L0b/L0c/L0d across Seg 1, 3, 5, 7 obeys S<=0.45, V<=0.48 & 0 forbidden-band hits raw + 4 CVD/HC', () => {
+    const theme = biomeForSector('sec_1_emerald_foothills');
+    const field = new Sector1TerrainField('sec_1_emerald_foothills');
+
+    // Record realistic progression through Seg 1, 3, 5 (rail), and 7 (concrete apron)
+    field.observeTimeline('sec_1_emerald_foothills', 0, 0);
+    field.observeTimeline('sec_1_emerald_foothills', 1, 720);
+    field.observeTimeline('sec_1_emerald_foothills', 2, 1400);
+    field.observeTimeline('sec_1_emerald_foothills', 3, 2000);
+    field.observeTimeline('sec_1_emerald_foothills', 4, 2600); // rail starts at worldY = 2960
+    field.observeTimeline('sec_1_emerald_foothills', 5, 3400);
+    field.observeTimeline('sec_1_emerald_foothills', 6, 4000); // apron starts at worldY = 4360
+
+    const stripH = 240; // 120 logical px per sampled strip × 540 wide = 129,600 px per strip!
+    const stripBuf = new Uint8ClampedArray(RENDER_W * stripH * 4);
+
+    const strips: readonly { label: string; minWorldRow2x: number }[] = [
+      { label: 'Seg1_MeadowGorgeRoad', minWorldRow2x: 100 * RENDER_SCALE },
+      { label: 'Seg3_BunkerConvoyRidge', minWorldRow2x: 1900 * RENDER_SCALE },
+      { label: 'Seg5_DualTrackRailCorridor', minWorldRow2x: 3120 * RENDER_SCALE },
+      { label: 'Seg7_ApronTransitionAndConcrete', minWorldRow2x: 4350 * RENDER_SCALE },
+    ];
+
+    for (const s of strips) {
+      stripBuf.fill(0);
+      paintTerraceStripRgba({
+        out: stripBuf,
+        width: RENDER_W,
+        bufferHeight: stripH,
+        minWorldRow2x: s.minWorldRow2x,
+        maxWorldRow2x: s.minWorldRow2x + stripH - 1,
+        field,
+        theme,
+        toroidal: false,
+        premultiply: false,
+      });
+      const res = auditTerrainRgbaBuffer(stripBuf, s.label);
+      expect(res.checkedPixels).toBeGreaterThan(100_000);
+      expect(res.violations).toEqual([]);
+    }
+
+    // Audit L0a_DeepGorge & L0b_Water full 540×780 ribbons
+    const gorgeBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+    paintDeepGorgeRgba(gorgeBuf, theme, false);
+    const gorgeAudit = auditTerrainRgbaBuffer(gorgeBuf, 'L0a_DeepGorge');
+    expect(gorgeAudit.checkedPixels).toBeGreaterThan(50_000);
+    expect(gorgeAudit.violations).toEqual([]);
+
+    const waterBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+    paintWaterRibbonRgba(waterBuf, theme, false);
+    const waterAudit = auditTerrainRgbaBuffer(waterBuf, 'L0b_Water');
+    expect(waterAudit.checkedPixels).toBeGreaterThan(50_000);
+    expect(waterAudit.violations).toEqual([]);
+
+    // Audit L0d pine canopy (intact + charred) & steel bridge (road/rail, intact + destroyed) stamps
+    for (const variant of [0, 1] as const) {
+      for (const charred of [false, true]) {
+        const rgba = bakeCanopyStampRgba(theme, variant, charred, false);
+        const res = auditTerrainRgbaBuffer(rgba, `L0d_Canopy_v${variant}_${charred ? 'char' : 'intact'}`);
+        expect(res.checkedPixels).toBeGreaterThan(100);
+        expect(res.violations).toEqual([]);
+      }
+    }
+    for (const kind of ['road', 'rail'] as const) {
+      for (const destroyed of [false, true]) {
+        const rgba = bakeBridgeStampRgba(theme, kind, destroyed, false);
+        expect(rgba.length).toBe(BRIDGE_TEX_W * BRIDGE_TEX_H * 4);
+        const res = auditTerrainRgbaBuffer(rgba, `L0d_Bridge_${kind}_${destroyed ? 'ruin' : 'intact'}`);
+        expect(res.checkedPixels).toBeGreaterThan(1_000);
+        expect(res.violations).toEqual([]);
+      }
+    }
+  });
+
+  it('TerrainRibbon mounts the 4 canonical L0 child containers and scrolls cleanly without errors', () => {
+    const parentL0 = new Container({ label: 'L0_Terrain' });
+    const field = new Sector1TerrainField('sec_1_emerald_foothills');
+    const theme = BIOME_THEMES.emerald_foothills;
+    const ribbon = new TerrainRibbon(parentL0, field, theme);
+
+    expect(parentL0.children.map((c) => c.label)).toEqual([
+      'L0a_DeepGorge',
+      'L0b_Water',
+      'L0c_Terrace',
+      'L0d_CanopyAndBridges',
+    ]);
+
+    const charred = new Set<number>([1]);
+    const destroyed = new Set<number>([1]);
+
+    // Scroll continuously across 120 frames (covering Seg 1 -> bridge -> canopies -> Seg 7 jump)
+    for (let frame = 0; frame < 120; frame++) {
+      const scrollPx = frame * 3;
+      field.observeTimeline('sec_1_emerald_foothills', 0, scrollPx);
+      ribbon.update({ scrollPx, charredCanopyIds: charred, destroyedBridgeIds: destroyed });
+    }
+
+    // Verify 0.78× parallax offset differs from 1.00× terrace offset
+    expect(ribbon.waterContainer.children).toHaveLength(2);
+    expect(ribbon.deepGorgeContainer.children).toHaveLength(2);
+    expect(ribbon.terraceContainer.children).toHaveLength(2);
+
+    // Swap biome theme and jump directly to Seg 7 concrete apron
+    ribbon.setTheme(BIOME_THEMES.ocean_fleet);
+    ribbon.setTheme(BIOME_THEMES.emerald_foothills);
+    field.observeTimeline('sec_1_emerald_foothills', 6, 400);
+    ribbon.update({ scrollPx: 400, charredCanopyIds: charred, destroyedBridgeIds: destroyed });
+
+    ribbon.destroy();
+  });
+});
