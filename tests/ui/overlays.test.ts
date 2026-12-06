@@ -630,6 +630,167 @@ describe('WT5A Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', (
     });
     act(() => root?.render(createElement(DebriefOverlay, { snapshot: campaignClearSnap, actions: mockActions() })));
     expect(byId(c1, 'debrief-outcome').textContent).toBe('CAMPAIGN CLEARED!');
+    expect(byId(c1, 'debrief-overlay').textContent).toContain('FULL-CLEAR BONUS CREDITED');
+    expect(byId(c1, 'debrief-overlay').textContent).toContain('THREAT RANKS UNLOCKED');
     expect(byId(c1, 'debrief-completed-contracts').textContent).toContain('GHOST FLIGHT');
+  });
+
+  it('WT5-Rem-UI P0-1: Title TITLE_ZONES traversal (top <-> mode <-> submode <-> deck <-> checkpoint) & discarding checkpoint via Enter never leaves BODY focus or unmounted index holes', () => {
+    const rect = (x: number, y: number, w = 100, h = 32) => ({ x, y, w, h });
+    const RECTS: Record<string, ReturnType<typeof rect>> = {
+      'open-options': rect(900, 20),
+      'open-controls': rect(1020, 20),
+      'mode-toggle': rect(200, 100),
+      'sortie-type-campaign': rect(400, 100),
+      'sortie-type-drop_in': rect(520, 100),
+      'sortie-type-boss_practice': rect(640, 100),
+      'threat-rank-0': rect(400, 150),
+      'threat-rank-1': rect(460, 150),
+      'threat-rank-2': rect(520, 150),
+      'threat-rank-3': rect(580, 150),
+      'threat-rank-4': rect(640, 150),
+      'threat-rank-5': rect(700, 150),
+      'weapon-wpn_spread': rect(200, 320),
+      'weapon-wpn_flame': rect(400, 320),
+      'weapon-wpn_beam': rect(600, 320),
+      'open-hangar': rect(800, 320),
+      'resume-checkpoint': rect(400, 500),
+      'discard-checkpoint': rect(560, 500),
+    };
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const r = RECTS[this.getAttribute('data-testid') ?? ''] ?? rect(-4000, -4000, 1, 1);
+      return { x: r.x, y: r.y, left: r.x, top: r.y, width: r.w, height: r.h, right: r.x + r.w, bottom: r.y + r.h, toJSON: () => r } as DOMRect;
+    });
+
+    try {
+      const base = makeHudSnapshot();
+      let hasCheckpoint = true;
+      const unlockedSave = {
+        ...base.save,
+        threatRankUnlocked: true,
+        p1Loadout: { ...base.save.p1Loadout, primaryWeaponId: 'wpn_flame' as const },
+      };
+      const actions = mockActions();
+      vi.mocked(actions.discardCheckpoint).mockImplementation(() => {
+        hasCheckpoint = false;
+      });
+      const makeSnap = () =>
+        makeHudSnapshot({
+          save: unlockedSave,
+          hasResumableCheckpoint: hasCheckpoint,
+          checkpointSectorId: hasCheckpoint ? 'sec_2_azure_armada' : null,
+        });
+
+      const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeSnap(), actions }));
+      const activeId = (): string | null => (document.activeElement as HTMLElement | null)?.getAttribute('data-testid') ?? null;
+
+      // Verify contiguous indices with zero holes (0..N-1).
+      const navIndices = () =>
+        [...c.querySelectorAll<HTMLElement>('[data-nav-index]')]
+          .map((el) => Number(el.getAttribute('data-nav-index')))
+          .sort((a, b) => a - b);
+      expect(navIndices()).toEqual(Array.from({ length: navIndices().length }, (_, i) => i));
+
+      // Initial focus starts on resume-checkpoint when a checkpoint is banked.
+      expect(activeId()).toBe('resume-checkpoint');
+
+      // Directional traversal: checkpoint -> deck -> submode -> mode -> top -> back down to checkpoint.
+      tap('ArrowUp');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('deck');
+      tap('ArrowUp');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('submode');
+      tap('ArrowUp');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('mode');
+      tap('ArrowUp');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('top');
+      tap('ArrowDown');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('mode');
+      tap('ArrowDown');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('submode');
+      tap('ArrowDown');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('deck');
+      tap('ArrowDown');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('checkpoint');
+
+      // Move to discard-checkpoint and discard via keyboard Enter.
+      tap('ArrowRight');
+      expect(activeId()).toBe('discard-checkpoint');
+      tap('Enter');
+      expect(actions.discardCheckpoint).toHaveBeenCalledTimes(1);
+
+      // Re-render with hasResumableCheckpoint = false.
+      act(() => root?.render(createElement(WeaponSelectOverlay, { snapshot: makeSnap(), actions })));
+
+      // Focus MUST land on a mounted deck weapon card (lastWeapon = wpn_flame), NEVER BODY, and zero index holes!
+      expect(document.activeElement?.tagName).not.toBe('BODY');
+      expect(activeId()).toBe('weapon-wpn_flame');
+      expect(navIndices()).toEqual(Array.from({ length: navIndices().length }, (_, i) => i));
+
+      // ArrowUp from deck goes cleanly to submode (NEVER teleports to open-controls!).
+      tap('ArrowUp');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('submode');
+      expect(activeId()).not.toBe('open-controls');
+
+      // Also verify launchBlocked (invalid 2P co-op) falls back to open-hangar when discarding checkpoint.
+      hasCheckpoint = true;
+      const blockedActions = mockActions();
+      vi.mocked(blockedActions.discardCheckpoint).mockImplementation(() => {
+        hasCheckpoint = false;
+      });
+      const makeBlockedSnap = () =>
+        makeHudSnapshot({
+          mode: 'coop',
+          coopInputStatus: MISSING_P2,
+          hasResumableCheckpoint: hasCheckpoint,
+          checkpointSectorId: hasCheckpoint ? 'sec_2_azure_armada' : null,
+        });
+      act(() => root?.unmount());
+      const c2 = mount(createElement(WeaponSelectOverlay, { snapshot: makeBlockedSnap(), actions: blockedActions }));
+      expect((document.activeElement as HTMLElement | null)?.getAttribute('data-testid')).toBe('resume-checkpoint');
+      tap('ArrowRight');
+      expect((document.activeElement as HTMLElement | null)?.getAttribute('data-testid')).toBe('discard-checkpoint');
+      tap('Enter');
+      act(() => root?.render(createElement(WeaponSelectOverlay, { snapshot: makeBlockedSnap(), actions: blockedActions })));
+      expect(document.activeElement?.tagName).not.toBe('BODY');
+      expect((document.activeElement as HTMLElement | null)?.getAttribute('data-testid')).toBe('open-hangar');
+      expect(c2.querySelector('[data-testid="discard-checkpoint"]')).toBeNull();
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
+  it('WT5-Rem-UI polish: locked Boss Practice Phase & Level pills emit ui_error when activated', () => {
+    const actions = mockActions();
+    const base = makeHudSnapshot();
+    const rank1Save = {
+      ...base.save,
+      squadronRank: 1,
+      unlockedBossPractice: ['boss_s1_colossus'] as const,
+    };
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ save: rank1Save }), actions }));
+    click(c, 'sortie-type-boss_practice');
+    vi.mocked(actions.playUiCue).mockClear();
+
+    // Phase 2 (requires Rank 2) & Lv 4 (requires Rank 4) are locked and emit ui_error on click & keyboard Enter.
+    const ph2 = byId(c, 'practice-phase-2');
+    const lv4 = byId(c, 'practice-lv-4');
+    expect(ph2.getAttribute('aria-disabled')).toBe('true');
+    expect(lv4.getAttribute('aria-disabled')).toBe('true');
+
+    click(c, 'practice-phase-2');
+    expect(actions.playUiCue).toHaveBeenLastCalledWith('ui_error');
+    vi.mocked(actions.playUiCue).mockClear();
+
+    act(() => lv4.focus());
+    tap('Enter');
+    expect(actions.playUiCue).toHaveBeenLastCalledWith('ui_error');
+
+    // Launch still uses Phase 1 / Lv 3 (locked selections did not mutate state).
+    click(c, 'weapon-wpn_spread');
+    expect(actions.startSortie).toHaveBeenLastCalledWith({
+      mode: 'solo',
+      p1PrimaryWeapon: 'wpn_spread',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 3 },
+    });
   });
 });

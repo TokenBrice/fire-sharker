@@ -94,31 +94,36 @@ export function MasteryPanel({ save, actions, nav }: HangarPanelProps) {
                       )}
                     </div>
                     <footer className="fs-mastery-node-foot">
-                      {state === 'unlocked' ? (
-                        <NavButton
-                          nav={alloc.next(subject)}
-                          pressed
-                          className="fs-hangar-btn"
-                          testId={`unlock-mastery-${weaponId}-${node.index}`}
-                          onActivate={() => undefined}
-                        >
-                          ✓ OWNED
-                        </NavButton>
-                      ) : (
-                        <>
-                          <CostTag cost={node.salvageCost} currency="salvage" have={save.salvage} compact />
-                          <NavButton
-                            nav={alloc.next(subject)}
-                            disabled={state !== 'unlockable'}
-                            className={cx('fs-hangar-btn', state === 'unlockable' && 'is-craft')}
-                            testId={`unlock-mastery-${weaponId}-${node.index}`}
-                            onActivate={() => craftWithCue(actions, () => actions.unlockMasteryNode(weaponId, node.index))}
-                          >
-                            <Icon name={state === 'unlockable' ? 'craft' : 'lock'} size={11} />
-                            {state === 'unlockable' ? 'UNLOCK' : state === 'insufficient_xp' ? 'NEED XP' : 'LOCKED'}
-                          </NavButton>
-                        </>
+                      {state !== 'unlocked' && (
+                        <CostTag cost={node.salvageCost} currency="salvage" have={save.salvage} compact />
                       )}
+                      <NavButton
+                        nav={alloc.next(subject)}
+                        {...(state === 'unlocked' ? { pressed: true } : {})}
+                        disabled={state !== 'unlocked' && state !== 'unlockable'}
+                        className={cx('fs-hangar-btn', state === 'unlockable' && 'is-craft')}
+                        testId={`unlock-mastery-${weaponId}-${node.index}`}
+                        onActivate={() => {
+                          if (state === 'unlockable') {
+                            craftWithCue(actions, () => actions.unlockMasteryNode(weaponId, node.index));
+                          }
+                        }}
+                      >
+                        {state === 'unlocked' ? (
+                          '✓ OWNED'
+                        ) : (
+                          <>
+                            <Icon name={state === 'unlockable' ? 'craft' : 'lock'} size={11} />
+                            {state === 'unlockable'
+                              ? 'UNLOCK'
+                              : state === 'insufficient_salvage'
+                                ? 'NEED SALVAGE'
+                                : state === 'insufficient_xp'
+                                  ? 'NEED XP'
+                                  : 'LOCKED'}
+                          </>
+                        )}
+                      </NavButton>
                     </footer>
                   </article>
                 );

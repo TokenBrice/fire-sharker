@@ -34,7 +34,7 @@ function outcomeBanner(d: DebriefSummarySnapshot): { readonly text: string; read
   switch (d.outcome) {
     case 'victory':
       if (d.trueClear === true) {
-        return { text: 'CAMPAIGN CLEARED!', sub: 'ALL 6 SECTORS CONQUERED · THREAT RANKS UNLOCKED', tone: 'emerald' };
+        return { text: 'CAMPAIGN CLEARED!', sub: 'ALL 6 SECTORS CONQUERED · FULL-CLEAR BONUS CREDITED · THREAT RANKS UNLOCKED', tone: 'emerald' };
       }
       if (sel?.kind === 'drop_in') {
         return { text: 'DROP-IN CLEARED!', sub: 'FORWARD AIRBASE SORTIE COMPLETE · 50% SALVAGE & XP AWARDED', tone: 'emerald' };

@@ -809,6 +809,8 @@ export interface FocusNavItemProps {
 export interface FocusNavResult {
   readonly focusedIndex: number;
   setFocusedIndex(index: number): void;
+  /** Clear remembered last-focused index for one zone (or all zones when omitted). */
+  resetZoneMemory(zone?: string): void;
   getItemProps(index: number, opts?: FocusNavItemOptions): FocusNavItemProps;
 }
 
@@ -871,9 +873,14 @@ export function useFocusNav(options: FocusNavOptions): FocusNavResult {
     [itemCount],
   );
 
-  // Clamp if the list shrinks.
+  const resetZoneMemory = useCallback((zone?: string) => {
+    if (zone === undefined) lastByZone.current.clear();
+    else lastByZone.current.delete(zone);
+  }, []);
+
+  // Clamp if the list shrinks (read `indexRef.current` so a parent `useLayoutEffect` redirect isn't clobbered).
   useEffect(() => {
-    if (itemCount > 0 && focusedIndex >= itemCount) setFocusedIndex(itemCount - 1);
+    if (itemCount > 0 && indexRef.current >= itemCount) setFocusedIndex(itemCount - 1);
   }, [itemCount, focusedIndex, setFocusedIndex]);
 
   // The single cursor is the only owner of native focus. Scroll minimally (no centre-jumping).
@@ -994,7 +1001,7 @@ export function useFocusNav(options: FocusNavOptions): FocusNavResult {
     [focusedIndex, setFocusedIndex],
   );
 
-  return { focusedIndex, setFocusedIndex, getItemProps };
+  return { focusedIndex, setFocusedIndex, resetZoneMemory, getItemProps };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

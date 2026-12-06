@@ -592,7 +592,7 @@ describe('zoned spatial navigation never teleports', () => {
       'craft-equip-evol_spread_flak': rect(1100, 620),
     };
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const r = RECTS[this.getAttribute('data-testid') ?? ''] ?? rect(-4000, -4000, 1, 1);
+      const r = RECTS[this.getAttribute('data-testid') ?? ''] ?? rect(4000, 4000, 1, 1);
       return { x: r.x, y: r.y, left: r.x, top: r.y, width: r.w, height: r.h, right: r.x + r.w, bottom: r.y + r.h, toJSON: () => r } as DOMRect;
     });
     const actions = mockActions();
@@ -704,20 +704,205 @@ describe('WT5A 6-Tab Hangar: Mastery, Squadron, and Drone Focus warning', () => 
     click(c, 'preset-apply-0');
     expect(actions.applyPreset).toHaveBeenCalledWith(0, 0);
 
-    // Liveries sub-tab: contrast notice renders when P1/P2 share colorGroup.
+    // Liveries sub-tab: solo hides 2P contrast banner so solo players aren't confused.
     click(c, 'squadron-subtab-liveries');
     expect(has(c, 'squadron-pane-liveries')).toBe(true);
-    expect(has(c, 'livery-contrast-notice')).toBe(true);
+    expect(has(c, 'livery-contrast-notice')).toBe(false);
     click(c, 'livery-equip-livery_amber');
     expect(actions.equipLivery).toHaveBeenCalledWith(0, 'livery_amber');
     click(c, 'livery-buy-livery_arctic');
     expect(actions.purchaseLivery).toHaveBeenCalledWith('livery_arctic');
 
-    // Contracts sub-tab: arming a contract invokes actions.armContract.
+    // Contracts sub-tab: arming a contract invokes actions.armContract and shows persistent non-refundable hint.
     click(c, 'squadron-subtab-contracts');
     expect(has(c, 'squadron-pane-contracts')).toBe(true);
+    expect(byId(c, 'contracts-header-hint').textContent).toContain('ENTRY FEE IS NON-REFUNDABLE');
     click(c, 'contract-arm-contract_ghost_flight');
     expect(actions.armContract).toHaveBeenCalledWith('contract_ghost_flight');
+  });
+
+  it('WT5-Rem-UI P0-1 & P1-1: arming/disarming a contract via keyboard keeps focus index & Inspector locked and keeps NON-REFUNDABLE visible', () => {
+    const baseSave = hangarSnapshot({ salvage: 2_000 }).save;
+    let curSave: SquadronSaveV2 = { ...baseSave };
+    const actions = mockActions({
+      armContract: vi.fn((id) => {
+        curSave = { ...curSave, contracts: { ...curSave.contracts, armedId: id } };
+        return true;
+      }),
+    });
+
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(curSave), actions }));
+    click(c, 'hangar-tab-squadron');
+    click(c, 'squadron-subtab-contracts');
+
+    // Focus the 2nd contract card (index invariant before/after arming).
+    const card2Before = byId(c, 'contract-arm-contract_surgical_dismantle');
+    const navIdxBefore = card2Before.getAttribute('data-nav-index');
+    focusEl(c, 'contract-arm-contract_surgical_dismantle');
+    expect(activeTestId()).toBe('contract-arm-contract_surgical_dismantle');
+    expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe('contract-contract_surgical_dismantle');
+    expect(byId(c, 'hangar-inspector').textContent).toContain('ENTRY FEE IS NON-REFUNDABLE');
+
+    // 1st Enter arms contract_surgical_dismantle -> re-render with updated save.
+    press('Enter');
+    expect(actions.armContract).toHaveBeenLastCalledWith('contract_surgical_dismantle');
+    act(() => root?.render(createElement(HangarScreen, { snapshot: hangarSnapshot(curSave), actions })));
+
+    // Card focus index MUST be 100% invariant, CLEAR ARMED CONTRACT is placed AFTER all 8 cards,
+    // native focus stays on the exact same card, and Inspector stays synced with DISARM + NON-REFUNDABLE.
+    const card2After = byId(c, 'contract-arm-contract_surgical_dismantle');
+    expect(card2After.getAttribute('data-nav-index')).toBe(navIdxBefore);
+    expect(Number(byId(c, 'contract-clear').getAttribute('data-nav-index'))).toBeGreaterThan(Number(navIdxBefore));
+    expect(activeTestId()).toBe('contract-arm-contract_surgical_dismantle');
+    expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe('contract-contract_surgical_dismantle');
+    expect(byId(c, 'inspector-action').textContent).toContain('DISARM CONTRACT');
+    expect(byId(c, 'hangar-inspector').textContent).toContain('ENTRY FEE IS NON-REFUNDABLE');
+    expect(byId(c, 'contracts-header-hint').textContent).toContain('ARMED:');
+    expect(byId(c, 'contracts-header-hint').textContent).toContain('ENTRY FEE IS NON-REFUNDABLE');
+
+    // Inspecting a different contract while one is armed also warns NON-REFUNDABLE & REPLACES ARMED CONTRACT.
+    focusEl(c, 'contract-arm-contract_ghost_flight');
+    expect(byId(c, 'hangar-inspector').textContent).toContain('ENTRY FEE IS NON-REFUNDABLE');
+    expect(byId(c, 'hangar-inspector').textContent).toContain('REPLACES ARMED CONTRACT');
+
+    // Refocus armed card and press Enter a 2nd time -> disarms the SAME contract (never arms a neighbor!).
+    focusEl(c, 'contract-arm-contract_surgical_dismantle');
+    press('Enter');
+    expect(actions.armContract).toHaveBeenLastCalledWith(null);
+    act(() => root?.render(createElement(HangarScreen, { snapshot: hangarSnapshot(curSave), actions })));
+    expect(activeTestId()).toBe('contract-arm-contract_surgical_dismantle');
+    expect(byId(c, 'contract-arm-contract_surgical_dismantle').getAttribute('data-nav-index')).toBe(navIdxBefore);
+    expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe('contract-contract_surgical_dismantle');
+    expect(has(c, 'contract-clear')).toBe(false);
+  });
+
+  it('WT5-Rem-UI P1-2 & P1-3: tabs <-> subtabs <-> arsenal traversal, skipping subtabs, resetting stale arsenal memory, Inspector sync & 2P Presets/Liveries', () => {
+    const rect = (x: number, y: number, w = 80, h = 28) => ({ x, y, w, h });
+    const RECTS: Record<string, ReturnType<typeof rect>> = {
+      'hangar-tab-loadout': rect(600, 140),
+      'hangar-tab-evolutions': rect(700, 140),
+      'hangar-tab-modules': rect(800, 140),
+      'hangar-tab-blueprints': rect(900, 140),
+      'hangar-tab-mastery': rect(1000, 140),
+      'hangar-tab-squadron': rect(1100, 140),
+      'squadron-subtab-rank': rect(600, 200),
+      'squadron-subtab-presets': rect(720, 200),
+      'squadron-subtab-liveries': rect(840, 200),
+      'squadron-subtab-contracts': rect(960, 200),
+      'squadron-rank-1': rect(600, 280),
+      'squadron-rank-2': rect(600, 320),
+      'squadron-rank-3': rect(600, 360),
+      'squadron-rank-4': rect(600, 400),
+      'squadron-rank-5': rect(600, 440),
+      'squadron-rank-6': rect(600, 480),
+      'preset-save-0': rect(720, 280),
+      'preset-apply-0': rect(820, 280),
+      'preset-save-1': rect(720, 360),
+      'preset-apply-1': rect(820, 360),
+      'preset-save-2': rect(720, 440),
+      'preset-apply-2': rect(820, 440),
+      'livery-equip-livery_crimson': rect(840, 280),
+      'livery-buy-livery_arctic': rect(840, 360),
+      'craft-evol_flame_backdraft': rect(700, 280),
+      'craft-evol_spread_flak': rect(700, 360),
+      'slot-avionics': rect(600, 500),
+    };
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const r = RECTS[this.getAttribute('data-testid') ?? ''] ?? rect(4000, 4000, 1, 1);
+      return { x: r.x, y: r.y, left: r.x, top: r.y, width: r.w, height: r.h, right: r.x + r.w, bottom: r.y + r.h, toJSON: () => r } as DOMRect;
+    });
+
+    const baseSave = hangarSnapshot({ salvage: 1_500, squadronRank: 2, squadronXp: 200 }).save;
+    const save: SquadronSaveV2 = {
+      ...baseSave,
+      equippedLiveries: ['livery_crimson', 'livery_crimson'],
+      loadoutPresets: [{ id: 'preset_1', name: 'Boss Rush', loadout: baseSave.p1Loadout }],
+    };
+    const actions = mockActions({
+      savePreset: vi.fn(() => true),
+      applyPreset: vi.fn(() => true),
+      purchaseLivery: vi.fn(() => true),
+    });
+
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(save, { mode: 'coop' }), actions }));
+
+    // Focus a deep item in LOADOUT (populates `arsenal` zone memory with a deep index).
+    focusEl(c, 'slot-avionics');
+    expect(activeTestId()).toBe('slot-avionics');
+
+    // Switch to EVOS via `e`: non-Squadron tab skips `subtabs` and resets stale `arsenal` zone memory.
+    press('e');
+    expect(activeTab(c)).toBe('evolutions');
+    expect(activeTestId()).toBe('hangar-tab-evolutions');
+    press('ArrowDown');
+    expect(activeTestId()).toBe('craft-evol_flame_backdraft');
+    press('ArrowUp');
+    expect(activeTestId()).toBe('hangar-tab-evolutions');
+
+    // Switch to SQUADRON -> tabs -> ArrowDown lands in `subtabs` -> ArrowDown lands in `arsenal` -> ArrowUp returns to `subtabs` -> ArrowUp returns to `tabs`.
+    click(c, 'hangar-tab-squadron');
+    expect(activeTestId()).toBe('hangar-tab-squadron');
+    press('ArrowDown');
+    expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('subtabs');
+    focusEl(c, 'squadron-subtab-rank');
+    press('ArrowDown');
+    expect(activeTestId()).toBe('squadron-rank-1');
+    // Move deep inside RANK & PERKS (Rank 5).
+    focusEl(c, 'squadron-rank-5');
+    expect(activeTestId()).toBe('squadron-rank-5');
+    // Traverse back up to subtabs, switch to LIVERIES, inspect an affordable buyable livery.
+    focusEl(c, 'squadron-subtab-liveries');
+    press('Enter');
+    expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe('livery-livery_crimson');
+    // In 2P co-op, auto-contrast notice AND Inspector chip render when P1/P2 share colorGroup.
+    expect(has(c, 'livery-contrast-notice')).toBe(true);
+    expect(byId(c, 'hangar-inspector').textContent).toContain('2P CO-OP: AUTO-CONTRAST TRIM');
+
+    focusEl(c, 'livery-buy-livery_arctic');
+    expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe('livery-livery_arctic');
+    expect(byId(c, 'inspector-action').textContent).toContain('BUY & EQUIP');
+
+    // Switch to PRESETS sub-pill -> Inspector MUST immediately sync to Preset Slot 1 (no stale BUY & EQUIP livery!)
+    // AND stale `arsenal` zone memory must reset so ArrowDown lands cleanly on item 0 (`preset-save-0`).
+    focusEl(c, 'squadron-subtab-presets');
+    press('Enter');
+    expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe('preset-0');
+    expect(byId(c, 'inspector-action').textContent).not.toContain('BUY & EQUIP');
+    press('ArrowDown');
+    expect(activeTestId()).toBe('preset-save-0');
+    press('ArrowUp');
+    expect(activeTestId()).toBe('squadron-subtab-presets');
+    press('ArrowUp');
+    expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('tabs');
+
+    // 2P Presets & Liveries equip: switch pilot to 2P and verify pilot=1 is passed.
+    click(c, 'pilot-select-p2');
+    click(c, 'preset-save-1');
+    expect(actions.savePreset).toHaveBeenCalledWith(1, undefined, 1);
+    click(c, 'preset-apply-0');
+    expect(actions.applyPreset).toHaveBeenCalledWith(0, 1);
+    click(c, 'squadron-subtab-liveries');
+    click(c, 'livery-equip-livery_amber');
+    expect(actions.equipLivery).toHaveBeenCalledWith(1, 'livery_amber');
+  });
+
+  it('WT5-Rem-UI Mastery polish: shows NEED SALVAGE when XP is met and missing XP delta in Inspector', () => {
+    const baseSave = hangarSnapshot({ salvage: 10 }).save;
+    const save: SquadronSaveV2 = {
+      ...baseSave,
+      weaponMastery: {
+        ...baseSave.weaponMastery,
+        wpn_spread: { xp: 150, unlockedNodeIds: [] }, // N1 needs 120 XP (met) + 60 Salvage (short -> NEED SALVAGE)
+        wpn_flame: { xp: 40, unlockedNodeIds: [] }, // N1 needs 120 XP (short by 80 XP -> NEED 80 MORE XP)
+      },
+    };
+    const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(save), actions: mockActions() }));
+    click(c, 'hangar-tab-mastery');
+    expect(byId(c, 'unlock-mastery-wpn_spread-0').textContent).toContain('NEED SALVAGE');
+    expect(byId(c, 'unlock-mastery-wpn_spread-0').textContent).not.toContain('LOCKED');
+
+    focusEl(c, 'unlock-mastery-wpn_flame-0');
+    expect(byId(c, 'hangar-inspector').textContent).toContain('NEED 80 MORE XP');
   });
 
   it('ModulePanel and Inspector show crimson Drone Focus no-wingman warning when wingman slot is empty', () => {
