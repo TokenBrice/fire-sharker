@@ -231,6 +231,14 @@ export interface BossLivingState {
   readonly wreckedPartIds: Set<string>;
   /** Backwards-compatible 4-slot view synced to the first 4 parts in `spec.parts`. */
   readonly wreckedSockets: [boolean, boolean, boolean, boolean];
+  /** Live non-core hardpoint part IDs currently protected by a closed blast shutter (e.g. S3 Ph2+ turrets). */
+  readonly shutteredPartIds: Set<string>;
+  /** True while an S1-style boss with `lungeExhaust` metadata is surging forward in its charge lunge. */
+  lungeExhaustActive: boolean;
+  /** Active S6 jet-mode / overdrive visual tier (`0` = standard, `1` = Jet-Mode Ph2, `2` = Overdrive Ph3). */
+  jetOverdriveTier: 0 | 1 | 2;
+  /** Active boss enrage variant mirrored from `world.boss.enrageVariant` (e.g. S4 twin survivor). */
+  enrageVariant: number;
   aliveHardpoints: number;
 }
 
@@ -239,20 +247,22 @@ export interface BossWreckState {
   bossId: string | null;
   layer: AltitudeLayer;
   phase: BossWreckPhase;
-  /** Sequencer age `0..119`, clocked strictly from `120 - world.timeline.sectorClearGraceTicks`. */
+  /** Sequencer age `0..SECTOR_CLEAR_GRACE_TICKS-1`, clocked strictly from `SECTOR_CLEAR_GRACE_TICKS - world.timeline.sectorClearGraceTicks`. */
   ageTicks: number;
   baseX: number;
   baseY: number;
-  /** Current rendered anchor including seizure tremble (`0..12`) or downward drift (`82..119`). */
+  /** Current rendered anchor including seizure tremble (`0..12`) or downward drift (`82..179`). */
   x: number;
   y: number;
   trembleX: number;
   trembleY: number;
-  /** Smooth downward drift driven solely by sequencer ticks during `82..119` (independent of frozen `scrollPx`). */
+  /** Smooth downward drift driven solely by sequencer ticks during `82..179` (independent of frozen `scrollPx`). */
   driftY: number;
-  /** True during ticks `82..119` to reveal the split blackened hulk. */
+  /** True during ticks `82..179` to reveal the split blackened hulk. */
   showSplitHulk: boolean;
-  /** Separation gap (px) between port and starboard split hulk halves during `82..119`. */
+  /** Smooth split-hulk alpha fadeout (`1` across `82..125`, linearly `1 → 0` across `125..155`, `0` for `>= 155`) under the 180t Victory Dance. */
+  splitHulkAlpha: number;
+  /** Separation gap (px) between port and starboard split hulk halves during `82..179`. */
   splitGapPx: number;
   fullDismantled: boolean;
   readonly wreckedPartIds: Set<string>;
@@ -372,6 +382,8 @@ export const BOSS_SHUTTER_ANIM_TICKS = 24;
 export const BOSS_IMPLOSION_FLASH_CAP = 0.45;
 export const BOSS_IMPLOSION_RING_INNER_R = 72;
 export const BOSS_IMPLOSION_RING_OUTER_R = 110;
+export const SPLIT_HULK_FADE_START_AGE = 125;
+export const SPLIT_HULK_FADE_END_AGE = 155;
 export const TRAIN_TRACK_X = 220;
 export const TRAIN_CARS = 4;
 const TRAIN_CAR_SPACING_PX = 28;
@@ -507,6 +519,20 @@ export function computeBossScarTier(coreHpSub: number, coreMaxHpSub: number): Bo
   if (ratio < 0.45) return 2;
   if (ratio < 0.7) return 1;
   return 0;
+}
+
+/**
+ * Compute smooth split-hulk alpha across the 180-tick Victory Dance grace window:
+ *  - `age < 82`: `0` (pre-split phases)
+ *  - `82 <= age <= 125`: `1` (full visibility during early drift & formation align)
+ *  - `125 < age < 155`: smooth linear fade `1 → 0` so the plane fly-off (`140..175`) reads crystal-clear
+ *  - `age >= 155`: `0`
+ */
+export function computeSplitHulkAlpha(ageTicks: number): number {
+  if (ageTicks < 82) return 0;
+  if (ageTicks <= SPLIT_HULK_FADE_START_AGE) return 1;
+  if (ageTicks >= SPLIT_HULK_FADE_END_AGE) return 0;
+  return (SPLIT_HULK_FADE_END_AGE - ageTicks) / (SPLIT_HULK_FADE_END_AGE - SPLIT_HULK_FADE_START_AGE);
 }
 
 const BANK_T1 = 0.22;
@@ -724,10 +750,14 @@ export class LivingWorldSystem {
     cores: [],
     wreckedPartIds: new Set<string>(),
     wreckedSockets: [false, false, false, false],
+    shutteredPartIds: new Set<string>(),
+    lungeExhaustActive: false,
+    jetOverdriveTier: 0,
+    enrageVariant: 0,
     aliveHardpoints: 0,
   };
 
-  /** 0–119 tick Boss Wreck Actor & chain-detonation sequencer. */
+  /** 0–179 tick Boss Wreck Actor & chain-detonation sequencer (with smooth split-hulk fadeout across 125..155). */
   readonly bossWreck: BossWreckState = {
     active: false,
     bossId: null,
@@ -742,6 +772,7 @@ export class LivingWorldSystem {
     trembleY: 0,
     driftY: 0,
     showSplitHulk: false,
+    splitHulkAlpha: 0,
     splitGapPx: 0,
     fullDismantled: false,
     wreckedPartIds: new Set<string>(),
@@ -760,6 +791,8 @@ export class LivingWorldSystem {
   private readonly bulletGroupByUid = new Map<number, BulletGroupScratch>();
   private readonly canopyScratch: TerrainCanopyStamp[] = [];
   private readonly aliveBossPartUidScratch = new Map<string, number>();
+  private readonly prevShutteredPartIds = new Set<string>();
+  private readonly aliveBossPartShutteredScratch = new Set<string>();
 
   private lastObservedTick = -1;
   private lastScrollPx = 0;
@@ -896,6 +929,11 @@ export class LivingWorldSystem {
     this.boss.wreckedSockets[1] = false;
     this.boss.wreckedSockets[2] = false;
     this.boss.wreckedSockets[3] = false;
+    this.boss.shutteredPartIds.clear();
+    this.prevShutteredPartIds.clear();
+    this.boss.lungeExhaustActive = false;
+    this.boss.jetOverdriveTier = 0;
+    this.boss.enrageVariant = 0;
     this.boss.aliveHardpoints = 0;
 
     this.resetBossWreck();
@@ -951,6 +989,11 @@ export class LivingWorldSystem {
     this.boss.wreckedSockets[1] = false;
     this.boss.wreckedSockets[2] = false;
     this.boss.wreckedSockets[3] = false;
+    this.boss.shutteredPartIds.clear();
+    this.prevShutteredPartIds.clear();
+    this.boss.lungeExhaustActive = false;
+    this.boss.jetOverdriveTier = 0;
+    this.boss.enrageVariant = 0;
     this.boss.aliveHardpoints = 0;
 
     this.resetBossWreck();
@@ -979,6 +1022,7 @@ export class LivingWorldSystem {
     this.bossWreck.trembleY = 0;
     this.bossWreck.driftY = 0;
     this.bossWreck.showSplitHulk = false;
+    this.bossWreck.splitHulkAlpha = 0;
     this.bossWreck.splitGapPx = 0;
     this.bossWreck.fullDismantled = false;
     this.bossWreck.wreckedPartIds.clear();
@@ -1367,7 +1411,7 @@ export class LivingWorldSystem {
     this.refreshGroundCache(world);
     this.observePilots(world, tickAdvanced);
     this.observeFreightTrain(world, scrollPx, tickAdvanced);
-    this.observeBoss(world, isFirstAttach);
+    this.observeBoss(world, isFirstAttach, tickAdvanced);
     this.pruneOffscreenDestroyed(scrollPx);
   }
 
@@ -1638,7 +1682,7 @@ export class LivingWorldSystem {
     }
   }
 
-  private observeBoss(world: Readonly<WorldState>, isFirstAttach: boolean): void {
+  private observeBoss(world: Readonly<WorldState>, isFirstAttach: boolean, tickAdvanced: boolean): void {
     const b = world.boss;
     const spec = getBossVisualSpec(b.bossId);
 
@@ -1652,11 +1696,15 @@ export class LivingWorldSystem {
 
       // Scan live boss part slots `0..BOSS_RESERVED_SLOTS-1` once (zero heap allocations).
       this.aliveBossPartUidScratch.clear();
+      this.aliveBossPartShutteredScratch.clear();
       const limit = Math.min(BOSS_RESERVED_SLOTS, world.pools.enemies.length);
       for (let i = 0; i < limit; i++) {
         const slot = world.pools.enemies[i]!;
         if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0) continue;
         this.aliveBossPartUidScratch.set(slot.bossPartId, slot.uid);
+        if (!slot.shutterOpen) {
+          this.aliveBossPartShutteredScratch.add(slot.bossPartId);
+        }
       }
 
       // Derive variable-length wreckedPartIds & backwards-compatible 4-slot wreckedSockets from `spec.parts`.
@@ -1780,13 +1828,112 @@ export class LivingWorldSystem {
       }
 
       this.boss.scarTier = computeBossScarTier(b.coreHpSub, b.coreMaxHpSub);
+      this.boss.enrageVariant = b.enrageVariant;
+
+      // v0.4 Boss visual cues: S3 turret shutter steam vents, S1 charge-lunge exhaust & S6 jet-mode overdrive
+      const bxPx = b.x / FX_SCALE;
+      const byPx = b.y / FX_SCALE;
+      this.boss.shutteredPartIds.clear();
+      if (spec) {
+        const shutterCue = spec.turretShutterCue;
+        for (let k = 0; k < spec.parts.length; k++) {
+          const pSpec = spec.parts[k]!;
+          const isShuttered =
+            this.aliveBossPartUidScratch.has(pSpec.partId) && this.aliveBossPartShutteredScratch.has(pSpec.partId);
+          if (isShuttered) {
+            this.boss.shutteredPartIds.add(pSpec.partId);
+          }
+          if (
+            shutterCue &&
+            b.phaseIndex >= shutterCue.minPhaseIndex &&
+            !isFirstAttach &&
+            tickAdvanced &&
+            world.hitStopTicks === 0 &&
+            this.aliveBossPartUidScratch.has(pSpec.partId)
+          ) {
+            const wasShuttered = this.prevShutteredPartIds.has(pSpec.partId);
+            if (isShuttered !== wasShuttered) {
+              const sideSign = pSpec.offsetX < 0 ? -1 : 1;
+              const sx = bxPx + pSpec.offsetX;
+              const sy = byPx + pSpec.offsetY;
+              this.sink.spawnSteamArc(
+                'steam_jet',
+                sx,
+                sy,
+                sx + sideSign * shutterCue.steamJetLengthPx,
+                sy,
+                sideSign * 1.1,
+                -0.1,
+                3,
+                shutterCue.ventColor,
+                V03_LIVING.steamLight,
+                14,
+              );
+            }
+          }
+        }
+        this.prevShutteredPartIds.clear();
+        for (const pid of this.boss.shutteredPartIds) this.prevShutteredPartIds.add(pid);
+
+        const lungeSpec = spec.lungeExhaust;
+        const lungeActive = Boolean(lungeSpec && b.phaseIndex >= lungeSpec.minPhaseIndex && b.vy > 96);
+        this.boss.lungeExhaustActive = lungeActive;
+        if (lungeActive && lungeSpec && tickAdvanced && world.hitStopTicks === 0 && world.tick % 3 === 0) {
+          for (let n = 0; n < lungeSpec.nozzleOffsets.length; n++) {
+            const [ox, oy] = lungeSpec.nozzleOffsets[n]!;
+            const nx = bxPx + ox;
+            const ny = byPx + oy;
+            this.sink.spawnSparks(nx, ny, 3, 1.8, 12, false, lungeSpec.glowColor, lungeSpec.coreColor);
+            this.sink.spawnSmokePuff(
+              nx,
+              ny,
+              this.srand() * 0.25,
+              -0.85,
+              7,
+              0.32,
+              V03_LIVING.smokeMid,
+              20,
+              null,
+            );
+          }
+        }
+
+        const jetSpec = spec.jetOverdrive;
+        const jetTier: 0 | 1 | 2 = jetSpec
+          ? b.phaseIndex >= jetSpec.overdrivePhaseIndex
+            ? 2
+            : b.phaseIndex >= jetSpec.jetPhaseIndex
+              ? 1
+              : 0
+          : 0;
+        this.boss.jetOverdriveTier = jetTier;
+        if (jetSpec && jetTier >= 1 && tickAdvanced && world.hitStopTicks === 0 && world.tick % (jetTier === 2 ? 3 : 5) === 0) {
+          for (let n = 0; n < jetSpec.afterburnerOffsets.length; n++) {
+            const [ox, oy] = jetSpec.afterburnerOffsets[n]!;
+            this.sink.spawnSparks(
+              bxPx + ox,
+              byPx + oy,
+              jetTier === 2 ? 3 : 2,
+              2.1,
+              10,
+              false,
+              V03_LIVING.arcOuter,
+              V03_LIVING.arcCore,
+            );
+          }
+        }
+      } else {
+        this.prevShutteredPartIds.clear();
+        this.boss.lungeExhaustActive = false;
+        this.boss.jetOverdriveTier = 0;
+      }
 
       // Capture last live articulation snapshot for seamless defeat transition even if event dropped.
       this.lastLiveBoss.valid = true;
       this.lastLiveBoss.bossId = b.bossId;
       this.lastLiveBoss.layer = this.boss.layer;
-      this.lastLiveBoss.xPx = b.x / FX_SCALE;
-      this.lastLiveBoss.yPx = b.y / FX_SCALE;
+      this.lastLiveBoss.xPx = bxPx;
+      this.lastLiveBoss.yPx = byPx;
       this.lastLiveBoss.wreckedPartIds.clear();
       for (const pid of this.boss.wreckedPartIds) this.lastLiveBoss.wreckedPartIds.add(pid);
       this.lastLiveBoss.wreckedSockets[0] = this.boss.wreckedSockets[0];
@@ -1865,6 +2012,7 @@ export class LivingWorldSystem {
     }
 
     w.ageTicks = targetAge;
+    w.splitHulkAlpha = computeSplitHulkAlpha(targetAge);
     if (targetAge < 12) {
       w.phase = 'seizure';
       w.showSplitHulk = false;
@@ -2045,8 +2193,11 @@ export class LivingWorldSystem {
       return;
     }
 
-    // Ticks 82–119: split blackened hulk drifting smoothly downward, emitting lazy dark smoke.
-    if (age >= 82 && (age - 82) % 4 === 0) {
+    // Ticks 82–138: split blackened hulk drifting smoothly downward, emitting lazy dark smoke
+    // attenuated by `splitHulkAlpha` (stops cleanly before Mach fly-off at age 140..175!).
+    if (age >= 82 && age < 138 && (age - 82) % 4 === 0) {
+      const fadeAlpha = computeSplitHulkAlpha(age);
+      if (fadeAlpha <= 0.05) return;
       const driftY = (age - 82) * 0.65;
       const gap = Math.min(14, 2 + (age - 82) * 0.35);
       const side = ((age - 82) & 4) === 0 ? -1 : 1;
@@ -2056,7 +2207,7 @@ export class LivingWorldSystem {
         this.srand() * 0.2,
         -0.35 - this.sink.rand() * 0.2,
         10 + Math.round(this.sink.rand() * 4),
-        0.34,
+        Math.min(HUSK_SMOKE_MAX_ALPHA, 0.34 * fadeAlpha),
         V03_LIVING.smokeDeep,
         32,
         null,

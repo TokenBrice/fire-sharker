@@ -44,6 +44,7 @@ import {
   paintDeepGorgeRgba,
   paintTerraceStripRgba,
   paintWaterRibbonRgba,
+  resolveStampSpriteCandidates,
 } from '@render/terrain/terrainRibbon';
 import {
   S2_ISLAND_OFFSET_END_Y,
@@ -54,6 +55,7 @@ import {
   S2_RIGHT_ISLAND_MAX_X,
   S2_RIGHT_ISLAND_MIN_X,
   Sector2OceanField,
+  sampleNavalLandmarkAtWorld,
 } from '@render/terrain/sector2Ocean';
 import {
   S3_RAIL_HALF_WIDTH,
@@ -63,12 +65,15 @@ import {
   Sector3FoundryField,
 } from '@render/terrain/sector3Foundry';
 import {
+  S4_CONVOY_ROAD_CENTERS,
   S4_OASIS_MAX_X,
   S4_OASIS_MIN_X,
   S4_OASIS_TRANSITION_PX,
   Sector4DuneField,
   oasisCenterX,
 } from '@render/terrain/sector4Dune';
+import { createHybridSpriteAtlas } from '@render/sprites/atlas';
+import { bakeCoreSprites, bakeSectorPack } from '@render/sprites/proceduralBakery';
 import {
   S5_CREVASSE_MAX_X,
   S5_CREVASSE_MIN_X,
@@ -94,6 +99,7 @@ import {
   type SurfaceKind,
   type TerrainBridgeAnchor,
   type TerrainCanopyStamp,
+  type TerrainStamp,
 } from '@render/terrain/types';
 import {
   GOLDEN_REPLAY_SEED,
@@ -1317,7 +1323,7 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
     expect(f6.hasDecorativeTrain).toBe(false);
   });
 
-  it('S5 Frostbound Perimeter (arctic_citadel): snow flats V∈[0.25,0.42], crevasse [112..158] water, shelves [20..102]/[168..250] solid ice/concrete, ice_truss bridge & Palette Law', () => {
+  it('S5 Frostbound Perimeter (arctic_citadel): snow flats V∈[0.14,0.42], crevasse [112..158] water, shelves [20..102]/[168..250] solid ice/concrete, ice_truss bridge & Palette Law', () => {
     const theme = BIOME_THEMES.arctic_citadel;
     expect(theme.waterMode).toBe('ice');
     expect(theme.hasDestructibleBridges).toBe(true);
@@ -1405,8 +1411,9 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
     expect(tAudit.checkedPixels).toBeGreaterThan(200_000);
     expect(tAudit.violations).toEqual([]);
 
-    // Strictly verify EVERY twilight snow flat pixel on [20..102] & [168..250] obeys V ∈ [0.25, 0.42] and S <= 0.45!
+    // Strictly verify EVERY twilight snow flat pixel on [20..102] & [168..250] obeys V ∈ [0.14, 0.42] and S <= 0.45!
     let snowChecked = 0;
+    let minSnowV = 1;
     for (let row = 0; row < RENDER_H; row++) {
       for (let px = 0; px < RENDER_W; px++) {
         const lx = (px + 0.5) / RENDER_SCALE;
@@ -1418,13 +1425,15 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
         const a = terrace[idx + 3]!;
         expect(a).toBe(255);
         const hsv = rgbToHsv(terrace[idx]!, terrace[idx + 1]!, terrace[idx + 2]!);
-        expect(hsv.v, `S5 snow flat px(${px},${row}) V`).toBeGreaterThanOrEqual(0.25 - 1e-6);
+        if (hsv.v < minSnowV) minSnowV = hsv.v;
+        expect(hsv.v, `S5 snow flat px(${px},${row}) V`).toBeGreaterThanOrEqual(0.14 - 1e-6);
         expect(hsv.v, `S5 snow flat px(${px},${row}) V`).toBeLessThanOrEqual(0.42 + 1e-6);
         expect(hsv.s, `S5 snow flat px(${px},${row}) S`).toBeLessThanOrEqual(TERRAIN_LIMITS.maxS + 1e-6);
         snowChecked++;
       }
     }
     expect(snowChecked).toBeGreaterThan(150_000);
+    expect(minSnowV).toBeLessThan(0.25); // crisp cast sastrugi & pipeline shadows active!
 
     // Also audit Seg 6 armored arctic perimeter concrete pads
     field.observeTimeline('sec_5_frostbound_perimeter', 6, 0);
@@ -1582,5 +1591,182 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
     const dAudit = auditTerrainRgbaBuffer(deckTerrace, 'S6_L0c_deck');
     expect(dAudit.checkedPixels).toBeGreaterThan(150_000);
     expect(dAudit.violations).toEqual([]);
+  });
+
+  it('WT2B S2–S6 Visual Overhaul: anchored S2 causeways & distinct islands, 3-Act S3 foundry, S4 convoy roads, non-pine biome L0d stamps & HybridSpriteAtlas binding', () => {
+    // 1. S2 Azure Armada: EVERY sea_causeway has solid anchor piers on both ends, zero overlap with [88..182],
+    //    and Seg 1 vs Seg 3 vs Seg 5 coastal islands are visually differentiated!
+    const s2 = new Sector2OceanField('sec_2_azure_armada');
+    s2.observeTimeline('sec_2_azure_armada', 0, 0);
+    const s2Bridges: TerrainBridgeAnchor[] = [];
+    s2.queryBridgesInWorldYRange(0, 2_000, s2Bridges);
+    expect(s2Bridges.length).toBeGreaterThanOrEqual(4);
+    for (const b of s2Bridges) {
+      const westEnd = b.centerX - b.spanW * 0.5;
+      const eastEnd = b.centerX + b.spanW * 0.5;
+      expect(sampleNavalLandmarkAtWorld(westEnd + 1, b.worldY), `S2 bridge ${b.id} west anchor`).not.toBeNull();
+      expect(sampleNavalLandmarkAtWorld(eastEnd - 1, b.worldY), `S2 bridge ${b.id} east anchor`).not.toBeNull();
+      // Destroyed bridge center stays strictly open 'water'
+      expect(sampleNavalLandmarkAtWorld(b.centerX, b.worldY), `S2 bridge ${b.id} center clear`).toBeNull();
+    }
+    for (let wy = 0; wy <= 2_400; wy += 19) {
+      for (let x = 88; x <= 182; x += 6) {
+        expect(sampleNavalLandmarkAtWorld(x, wy), `S2 shipping lane x=${x} wy=${wy}`).toBeNull();
+      }
+    }
+
+    // Visually compare S2 Seg 1 (volcanic fuel tanks) vs Seg 3 (naval drydock) vs Seg 5 (sea-fortress)
+    const renderS2Island = (seg: 1 | 3 | 5): Uint8ClampedArray => {
+      const f = new Sector2OceanField('sec_2_azure_armada');
+      f.observeTimeline('sec_2_azure_armada', seg, 0);
+      const buf = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
+      paintTerraceStripRgba({
+        out: buf,
+        width: RENDER_W,
+        bufferHeight: RENDER_H,
+        minWorldRow2x: 0,
+        maxWorldRow2x: RENDER_H - 1,
+        field: f,
+        theme: BIOME_THEMES.ocean_fleet,
+        premultiply: false,
+      });
+      expect(auditTerrainRgbaBuffer(buf, `S2_seg${seg}`).violations).toEqual([]);
+      return buf;
+    };
+    const s2Seg1 = renderS2Island(1);
+    const s2Seg3 = renderS2Island(3);
+    const s2Seg5 = renderS2Island(5);
+    const diffPx = (a: Uint8ClampedArray, b: Uint8ClampedArray): number => {
+      let d = 0;
+      for (let i = 0; i < a.length; i += 4) {
+        if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) d++;
+      }
+      return d;
+    };
+    expect(diffPx(s2Seg1, s2Seg3)).toBeGreaterThan(20_000);
+    expect(diffPx(s2Seg3, s2Seg5)).toBeGreaterThan(20_000);
+    expect(diffPx(s2Seg1, s2Seg5)).toBeGreaterThan(20_000);
+
+    // 2. S3 Foundry: 3-Act progression (Seg 0 Yard vs Seg 3 Smelter Core vs Seg 6 Fortress Deck) passes Palette Law & differs visibly
+    const renderS3Act = (seg: 0 | 3 | 6): Uint8ClampedArray => {
+      const f = new Sector3FoundryField('sec_3_foundry_rail');
+      f.observeTimeline('sec_3_foundry_rail', seg, 200);
+      const buf = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
+      paintTerraceStripRgba({
+        out: buf,
+        width: RENDER_W,
+        bufferHeight: RENDER_H,
+        minWorldRow2x: 400,
+        maxWorldRow2x: 400 + RENDER_H - 1,
+        field: f,
+        theme: BIOME_THEMES.iron_rail,
+        premultiply: false,
+      });
+      expect(auditTerrainRgbaBuffer(buf, `S3_seg${seg}`).violations).toEqual([]);
+      return buf;
+    };
+    const s3Act1 = renderS3Act(0);
+    const s3Act2 = renderS3Act(3);
+    const s3Act3 = renderS3Act(6);
+    expect(diffPx(s3Act1, s3Act2)).toBeGreaterThan(15_000);
+    expect(diffPx(s3Act2, s3Act3)).toBeGreaterThan(40_000);
+
+    // 3. S4 Dune: twin supply convoy roads at x = 68 & 202 return 'road' (solid!), bastion Seg 6 airstrip passes Palette Law
+    const s4 = new Sector4DuneField('sec_4_scorched_dune');
+    s4.observeTimeline('sec_4_scorched_dune', 0, 0);
+    for (const rx of S4_CONVOY_ROAD_CENTERS) {
+      expect(s4.sampleSurfaceAtWorld(rx, 180)).toBe('road');
+    }
+    const s4Bastion = new Sector4DuneField('sec_4_scorched_dune');
+    s4Bastion.observeTimeline('sec_4_scorched_dune', 6, 0);
+    const s4Buf = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
+    paintTerraceStripRgba({
+      out: s4Buf,
+      width: RENDER_W,
+      bufferHeight: RENDER_H,
+      minWorldRow2x: 0,
+      maxWorldRow2x: RENDER_H - 1,
+      field: s4Bastion,
+      theme: BIOME_THEMES.sun_canyon,
+      premultiply: false,
+    });
+    expect(auditTerrainRgbaBuffer(s4Buf, 'S4_airstrip_seg6').violations).toEqual([]);
+
+    // 4. S2–S6 non-pine L0d stamps bind cleanly against REAL HybridSpriteAtlas packs (0 pine fallback, 0 missing sprites!)
+    const coreBaked = bakeCoreSprites({ includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+    try {
+      const checks: readonly {
+        readonly sectorId:
+          | 'sec_2_azure_armada'
+          | 'sec_3_foundry_rail'
+          | 'sec_4_scorched_dune'
+          | 'sec_5_frostbound_perimeter'
+          | 'sec_6_sky_citadel';
+        readonly expectedKinds: readonly string[];
+        readonly setup: (f: ReturnType<typeof getTerrainFieldForSector>) => void;
+      }[] = [
+        {
+          sectorId: 'sec_2_azure_armada',
+          expectedKinds: ['island_palm', 'rock'],
+          setup: (f) => f.observeTimeline('sec_2_azure_armada', 1, 0),
+        },
+        {
+          sectorId: 'sec_3_foundry_rail',
+          expectedKinds: ['foundry_gantry', 'foundry_vat'],
+          setup: (f) => f.observeTimeline('sec_3_foundry_rail', 2, 0),
+        },
+        {
+          sectorId: 'sec_4_scorched_dune',
+          expectedKinds: ['island_palm', 'desert_ruin'],
+          setup: (f) => f.observeTimeline('sec_4_scorched_dune', 2, 0),
+        },
+        {
+          sectorId: 'sec_5_frostbound_perimeter',
+          expectedKinds: ['ice_spire'],
+          setup: (f) => f.observeTimeline('sec_5_frostbound_perimeter', 1, 0),
+        },
+        {
+          sectorId: 'sec_6_sky_citadel',
+          expectedKinds: ['deck_pylon', 'aerial_arch'],
+          setup: (f) => f.observeTimeline('sec_6_sky_citadel', 3, 0),
+        },
+      ];
+
+      for (const { sectorId, expectedKinds, setup } of checks) {
+        hybrid.mountSectorPack(sectorId, bakeSectorPack(sectorId, { includeNormals: false }));
+        const field = getTerrainFieldForSector(sectorId);
+        setup(field);
+        const stamps: TerrainStamp[] = [];
+        field.queryCanopiesInWorldYRange(0, 600, stamps);
+        expect(stamps.length, `${sectorId} emits L0d props`).toBeGreaterThan(0);
+
+        const kindsFound = new Set<string>();
+        for (const st of stamps) {
+          expect(st.kind, `${sectorId} stamp ${st.id} must not be S1 pine canopy`).toBeDefined();
+          expect(st.kind).not.toBe('canopy');
+          kindsFound.add(st.kind!);
+          for (const charred of [false, true] as const) {
+            const cands = resolveStampSpriteCandidates(st.kind, st.variant, charred);
+            expect(cands, `${sectorId} ${st.kind} candidates`).not.toBeNull();
+            expect(
+              cands!.some((id) => hybrid.has(id)),
+              `${sectorId} ${st.kind} (charred=${charred}) resolves in HybridSpriteAtlas`,
+            ).toBe(true);
+          }
+        }
+        for (const k of expectedKinds) {
+          expect(kindsFound.has(k), `${sectorId} emits stamp.kind=${k}`).toBe(true);
+        }
+      }
+
+      // S6 Seg 0..1 & Seg 6..7 (Boss Practice) MUST emit 0 L0d stamps over open cloud_abyss!
+      const s6Empty = new Sector6SkyField('sec_6_sky_citadel');
+      s6Empty.observeTimeline('sec_6_sky_citadel', 7, 0);
+      const s6Stamps: TerrainStamp[] = [];
+      expect(s6Empty.queryCanopiesInWorldYRange(0, 1_000, s6Stamps)).toBe(0);
+    } finally {
+      hybrid.destroy();
+    }
   });
 });

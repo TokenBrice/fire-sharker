@@ -18,7 +18,13 @@ import { computeStateHash, createWorldState, serializeWorldState, type WorldStat
 import { BIOME_THEMES } from '@render/biomes';
 import {
   BOSS_S1_VISUAL_SPEC,
+  BOSS_S3_VISUAL_SPEC,
+  BOSS_S4_VISUAL_SPEC,
+  BOSS_S6_VISUAL_SPEC,
   registerBossVisualSpec,
+  resolveBossCoreLightOverride,
+  resolveBossPartVisualState,
+  resolveBossThrusterTickShift,
   unregisterBossVisualSpec,
   type BossVisualSpec,
 } from '@render/bossVisuals';
@@ -35,9 +41,12 @@ import {
   MAX_HUSKS,
   RECOIL_DURATION_TICKS,
   RECOIL_MAX_PX,
+  SPLIT_HULK_FADE_END_AGE,
+  SPLIT_HULK_FADE_START_AGE,
   TRAIN_CARS,
   TRAIN_TRACK_X,
   computeBossScarTier,
+  computeSplitHulkAlpha,
   huskKindForEnemyId,
   huskKindForFallbackSize,
   pilotBankIndex,
@@ -1632,5 +1641,100 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     expect(vfxOtakebi.living.boss.cores[0]!.alive).toBe(true);
     expect(vfxOtakebi.living.boss.cores[0]!.armorBroken).toBe(true);
     expect(vfxOtakebi.living.boss.armorBroken).toBe(true);
+  });
+
+  it('WT2B Boss Visuals Polish: smooth split-hulk alpha fadeout across age 125..155, S1 lunge exhaust, S3 turret shutter steam cues & S6 jet-mode overdrive metadata', () => {
+    // 1. Pure computeSplitHulkAlpha curve across 180t Victory Dance grace window
+    expect(SPLIT_HULK_FADE_START_AGE).toBe(125);
+    expect(SPLIT_HULK_FADE_END_AGE).toBe(155);
+    expect(computeSplitHulkAlpha(81)).toBe(0);
+    expect(computeSplitHulkAlpha(82)).toBe(1);
+    expect(computeSplitHulkAlpha(125)).toBe(1);
+    expect(computeSplitHulkAlpha(140)).toBeCloseTo(0.5, 5);
+    expect(computeSplitHulkAlpha(155)).toBe(0);
+    expect(computeSplitHulkAlpha(179)).toBe(0);
+
+    // Live sequencer sets bossWreck.splitHulkAlpha smoothly & stops dark smoke before Mach fly-off (age >= 138)
+    const wFade = makeWorld(701);
+    wFade.tick = 1;
+    spawnColossus(wFade, 135, 90);
+    const vfxFade = new VfxSystem(wFade.runSeed);
+    vfxFade.observeWorld(wFade);
+    wFade.boss.active = false;
+    wFade.boss.defeated = true;
+    for (let age = 0; age < SECTOR_CLEAR_GRACE_TICKS; age++) {
+      wFade.tick = 10 + age;
+      wFade.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - age;
+      const smokeBefore = vfxFade.smokePuffs.filter((s) => s.active && s.ageTicks === 0).length;
+      vfxFade.observeWorld(wFade);
+      expect(vfxFade.living.bossWreck.splitHulkAlpha).toBeCloseTo(computeSplitHulkAlpha(age), 5);
+      if (age >= 140) {
+        const smokeNew = vfxFade.smokePuffs.filter((s) => s.active && s.ageTicks === 0).length;
+        expect(smokeNew).toBe(smokeBefore);
+      }
+      vfxFade.step();
+    }
+
+    // 2. S1 Phase 3 charge-lunge rear exhaust flares
+    expect(BOSS_S1_VISUAL_SPEC.lungeExhaust?.nozzleOffsets).toHaveLength(2);
+    const wS1 = makeWorld(702);
+    wS1.tick = 3;
+    spawnColossus(wS1, 135, 96);
+    wS1.boss.phaseIndex = 2;
+    wS1.boss.vy = 220;
+    const vfxS1 = new VfxSystem(wS1.runSeed);
+    vfxS1.observeWorld(wS1);
+    expect(vfxS1.living.boss.lungeExhaustActive).toBe(true);
+    expect(vfxS1.sparks.filter((s) => s.active).length).toBeGreaterThanOrEqual(6);
+
+    // 3. S3 Phase 2+ turret shutter closed visual state + pressurized steam-vent emission on close
+    expect(BOSS_S3_VISUAL_SPEC.turretShutterCue).toBeDefined();
+    expect(resolveBossPartVisualState(BOSS_S3_VISUAL_SPEC, 'boss_s3_rail_fortress_turret_fl', 1, true, false)).toEqual({
+      state: 'shuttered',
+      tint: BOSS_S3_VISUAL_SPEC.turretShutterCue!.closedTint,
+    });
+    const wS3 = makeWorld(703, 'sec_3_foundry_rail');
+    wS3.tick = 1;
+    wS3.boss.active = true;
+    wS3.boss.bossId = 'boss_s3_rail_fortress' as unknown as WorldState['boss']['bossId'];
+    wS3.boss.phaseIndex = 1;
+    wS3.boss.x = 135 * FX_SCALE;
+    wS3.boss.y = 88 * FX_SCALE;
+    const tIdx = allocBossEnemy(wS3);
+    const tSlot = wS3.pools.enemies[tIdx]!;
+    tSlot.bossPartId = 'boss_s3_rail_fortress_turret_fl' as unknown as typeof tSlot.bossPartId;
+    tSlot.hpSub = 100_000;
+    tSlot.maxHpSub = 100_000;
+    tSlot.shutterOpen = true;
+    const vfxS3 = new VfxSystem(wS3.runSeed);
+    vfxS3.observeWorld(wS3);
+    expect(vfxS3.living.boss.shutteredPartIds.has('boss_s3_rail_fortress_turret_fl')).toBe(false);
+    // Close shutter on tick 2 -> tracks shutteredPartIds & emits directional steam_jet!
+    wS3.tick = 2;
+    tSlot.shutterOpen = false;
+    vfxS3.observeWorld(wS3);
+    expect(vfxS3.living.boss.shutteredPartIds.has('boss_s3_rail_fortress_turret_fl')).toBe(true);
+    expect(vfxS3.steamArcs.some((a) => a.active && a.kind === 'steam_jet')).toBe(true);
+
+    // 4. S4 enrage light override & S6 Jet-Mode / Core Overdrive metadata + afterburner sparks
+    expect(resolveBossCoreLightOverride(BOSS_S4_VISUAL_SPEC, 0, 1, 1).rgb).toEqual(
+      BOSS_S4_VISUAL_SPEC.enragePalette!.rightSurvivorRgb,
+    );
+    expect(resolveBossThrusterTickShift(BOSS_S6_VISUAL_SPEC, 1, 0)).toBe(1);
+    expect(resolveBossThrusterTickShift(BOSS_S6_VISUAL_SPEC, 1, 1)).toBe(0);
+    expect(resolveBossCoreLightOverride(BOSS_S6_VISUAL_SPEC, 0, 2, 0).intensity).toBe(
+      BOSS_S6_VISUAL_SPEC.jetOverdrive!.overdriveLightIntensity,
+    );
+    const wS6 = makeWorld(704, 'sec_6_sky_citadel');
+    wS6.tick = 6;
+    wS6.boss.active = true;
+    wS6.boss.bossId = 'boss_s6_otakebi' as unknown as WorldState['boss']['bossId'];
+    wS6.boss.phaseIndex = 2;
+    wS6.boss.x = 135 * FX_SCALE;
+    wS6.boss.y = 84 * FX_SCALE;
+    const vfxS6 = new VfxSystem(wS6.runSeed);
+    vfxS6.observeWorld(wS6);
+    expect(vfxS6.living.boss.jetOverdriveTier).toBe(2);
+    expect(vfxS6.sparks.filter((s) => s.active).length).toBeGreaterThanOrEqual(4);
   });
 });

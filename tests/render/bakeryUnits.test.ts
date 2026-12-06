@@ -1392,4 +1392,44 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
       hybrid.destroy();
     }
   });
+
+  it('WT2B Biome L0d Props pack at 0 B extra VRAM across Core + S2–S6 (0 silhouettes, 0 emissives, sectorVramBytes === 3_407_872)', () => {
+    const coreBaked = bakeCoreSprites({ includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+    try {
+      expect(hybrid.coreVramBytes).toBe(5 * 1024 * 1024);
+      // Shared S2/S4 palm props live in Core Albedo with 0 silhouette & 0 emissive
+      for (const id of ['prop_s2_palm_0', 'prop_s2_palm_1', 'prop_s2_palm_char'] as const) {
+        expect(hybrid.has(id), id).toBe(true);
+        expect(hybrid.silhouette(id), `${id} no silhouette`).toBeNull();
+        expect(hybrid.entry(id).emissiveTexture, `${id} no emissive`).toBeNull();
+      }
+
+      const sectorProps: readonly (readonly [
+        'sec_2_azure_armada' | 'sec_3_foundry_rail' | 'sec_4_scorched_dune' | 'sec_5_frostbound_perimeter' | 'sec_6_sky_citadel',
+        readonly SpriteId[],
+      ])[] = [
+        ['sec_2_azure_armada', ['prop_rock_0', 'prop_rock_1', 's2_wave_glint_0', 's2_wave_glint_1']],
+        ['sec_3_foundry_rail', ['prop_s3_gantry_0', 'prop_s3_gantry_1', 'prop_s3_vat_0', 'prop_s3_vat_1']],
+        ['sec_4_scorched_dune', ['prop_s4_ruin_0', 'prop_s4_ruin_1']],
+        ['sec_5_frostbound_perimeter', ['prop_s5_ice_spire_0', 'prop_s5_ice_spire_1', 'prop_s5_ice_spire_shatter']],
+        ['sec_6_sky_citadel', ['prop_s6_pylon_0', 'prop_s6_pylon_1', 'prop_s6_arch_0', 'prop_s6_arch_1']],
+      ];
+
+      for (const [sectorId, propIds] of sectorProps) {
+        const pack = bakeSectorPack(sectorId, { includeNormals: false });
+        hybrid.mountSectorPack(sectorId, pack);
+        expect(hybrid.sectorVramBytes, `${sectorId} exact 0 B extra VRAM`).toBe(3_407_872);
+        expect(hybrid.atlasVramBytes, `${sectorId} <= 10 MB Atlas`).toBeLessThanOrEqual(10 * 1024 * 1024);
+        for (const id of propIds) {
+          expect(pack.has(id), `${sectorId} pack has ${id}`).toBe(true);
+          expect(hybrid.has(id), `${sectorId} hybrid has ${id}`).toBe(true);
+          expect(hybrid.silhouette(id), `${id} no silhouette`).toBeNull();
+          expect(hybrid.entry(id).emissiveTexture, `${id} no emissive`).toBeNull();
+        }
+      }
+    } finally {
+      hybrid.destroy();
+    }
+  });
 });

@@ -812,6 +812,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
         expect(hybrid.activeSectorId).toBe(nextSector);
 
         const vram = renderer.getVramMetrics();
+        expect(hybrid.sectorVramBytes, `${nextSector} exact 0 B extra VRAM sector pack`).toBe(3_407_872);
         expect(vram.atlasVramBytes, `${nextSector} sprite/atlas VRAM <= 10 MB`).toBeLessThanOrEqual(
           SPRITE_ATLAS_VRAM_BUDGET_BYTES,
         );

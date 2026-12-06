@@ -1,19 +1,23 @@
 /**
- * Fire Sharker v1.0 — Sector 6 "Sky Citadel 'Otakebi'" Terrain Field (`Sector6SkyField`, `sky_armada`).
+ * Fire Sharker v0.4 — Sector 6 "Sky Citadel 'Otakebi'" Terrain Field (`Sector6SkyField`, `sky_armada`).
  *
  * Pure headless spatial & surface-classification engine (ZERO PixiJS, ZERO DOM).
  * Implements `BiomeTerrainField` with:
  *  - Dual-depth sky (`deepBackdropParallaxRatio: 0.55`, `waterParallaxRatio: 0.65`, `cloud_sea`,
  *    `hasDecorativeTrain: false`, `hasDestructibleBridges: false`, `waterCorridorBounds2x() === null`).
- *  - `seg 0..1`: Open parting cloud sea returning `'cloud_abyss'` everywhere (alpha `0` on `L0c_Terrace`
- *    so `L0a` deep sky strata + `L0b` billowing `cloud_sea` shine through!).
- *  - `seg 2..5`: `transitionWorldY`-anchored Sky Citadel Armored Fortress `'deck'` spanning
+ *  - `seg 0..1`: Open parting cloud sea returning `'cloud_abyss'` everywhere (`alpha === 0` everywhere on
+ *    `L0c_Terrace` so `L0a` deep sky strata + distant airships & `L0b` billowing `cloud_sea` shine through!).
+ *  - `seg 2..5`: Monumental `transitionWorldY`-anchored Sky Citadel Armored Flight `'deck'` spanning
  *    `x ∈ [28, 242] px` from `seg 2 transitionWorldY + 40 px` through `seg 5` until
- *    `seg 6 transitionWorldY` — sculpted gunmetal/brass deck plating, armored transverse ribs,
- *    catwalk gratings, central gilded flight spine, and glowing beacon vents (strictly obeying
- *    `S <= 0.45, V <= 0.48`), returning `'deck'` inside `[28, 242]` and `'cloud_abyss'` outside.
- *  - `seg 6..7`: Fortress deck stern tapers cleanly off at `seg 6 transitionWorldY`, receding back
- *    into pure open `'cloud_abyss'` for the Airborne Otakebi finale (**ZERO craters/husks/scorch!**).
+ *    `seg 6 transitionWorldY + 12 px`:
+ *      - Twin carrier launch catapult tracks (`x = 96, 174`) with louvered jet blast deflectors
+ *      - Recessed hangar elevator bays revealing docked fighter silhouettes (`[42..64]` & `[206..228]`)
+ *      - Warm amber-gold runway guide-light strips along the central flight spine (`[122..148]`)
+ *      - Beveled armored wing-root sponsons with brass trim & cast drop shadows
+ *      - Glowing recessed coolant turbine shafts (`x = 78, 192`)
+ *      - Emits `'deck_pylon'` & `'aerial_arch'` `L0d` biome prop stamps strictly on the active deck!
+ *  - `seg 6..7` (including direct Boss Practice jump): Fortress deck stern tapers cleanly off at
+ *    `seg 6 transitionWorldY`, returning pure `alpha === 0` on `L0c_Terrace` & `'cloud_abyss'` everywhere!
  */
 import { RENDER_SCALE } from '@content/display';
 import type { BiomeSectorId, BiomeThemeDef } from '../biomes';
@@ -55,6 +59,24 @@ const S6_PROW_TAPER_PX = 14;
 const S6_STERN_TAPER_PX = 20;
 
 const S6_BRIDGE_KINDS: readonly BridgeKind[] = [];
+
+/** Test whether `(dx, dy)` falls inside a miniature docked fighter silhouette inside a recessed hangar bay. */
+function isDockedFighterPixel(dx: number, dy: number): 0 | 1 | 2 {
+  const adx = Math.abs(dx);
+  // Nose & fuselage spine
+  if (adx <= 1.6 && dy >= -11 && dy <= 10) {
+    if (dy >= -6 && dy <= -1 && adx <= 1.0) return 2; // canopy glint
+    return 1;
+  }
+  // Swept delta wings
+  if (dy >= -2 && dy <= 5) {
+    const wingSpan = 7.5 - Math.abs(dy - 2) * 1.15;
+    if (adx <= wingSpan) return 1;
+  }
+  // Twin tail stabilizers
+  if (dy >= 7 && dy <= 10 && adx <= 4.2) return 1;
+  return 0;
+}
 
 export class Sector6SkyField implements BiomeTerrainField {
   private sectorId: BiomeSectorId | (string & {});
@@ -156,11 +178,9 @@ export class Sector6SkyField implements BiomeTerrainField {
         const seededY = scrollPx - PLAYFIELD_H;
         this.recordTransition(segmentIndex, seededY, true);
         if (segmentIndex >= S6_DECK_START_SEG && segmentIndex < S6_DECK_END_SEG) {
-          // Direct entry into deck segments 2..5: entire visible playfield starts on the armored deck.
           this.deckStartWorldY = seededY;
           this.deckEndWorldY = null;
         } else if (segmentIndex >= S6_DECK_END_SEG) {
-          // Direct entry into Seg 6..7 (e.g. Otakebi Boss Practice): pure open `'cloud_abyss'`.
           this.deckStartWorldY = null;
           this.deckEndWorldY = seededY;
         }
@@ -176,7 +196,6 @@ export class Sector6SkyField implements BiomeTerrainField {
       const isDebugSkip = segmentIndex > this.lastSegmentIndex + 1;
       const transitionWorldY = effectiveScrollPx + PLAYFIELD_H;
       if (isDebugSkip && segmentIndex >= S6_DECK_END_SEG) {
-        // Multi-segment debug skip straight to Seg 6..7 finale: open cloud_abyss immediately.
         this.deckStartWorldY = null;
         this.deckEndWorldY = effectiveScrollPx - PLAYFIELD_H;
         for (let s = this.lastSegmentIndex + 1; s <= segmentIndex; s++) {
@@ -185,7 +204,6 @@ export class Sector6SkyField implements BiomeTerrainField {
         this.lastTransitionWasJump = true;
         this.ledgerRevision += 1;
       } else if (isDebugSkip && segmentIndex >= S6_DECK_START_SEG && this.lastSegmentIndex < S6_DECK_START_SEG) {
-        // Multi-segment debug skip straight onto deck segments 2..5
         this.deckStartWorldY = effectiveScrollPx - PLAYFIELD_H;
         for (let s = this.lastSegmentIndex + 1; s <= segmentIndex; s++) {
           this.transitions.push({ segmentIndex: s, transitionWorldY: effectiveScrollPx - PLAYFIELD_H });
@@ -238,23 +256,53 @@ export class Sector6SkyField implements BiomeTerrainField {
   }
 
   queryCanopiesNear(
-    _screenX: number,
-    _screenY: number,
-    _scrollPx: number,
-    _radiusPx: number,
+    screenX: number,
+    screenY: number,
+    scrollPx: number,
+    radiusPx: number,
     out: TerrainStamp[],
   ): number {
     out.length = 0;
-    return 0;
+    const worldY = screenYToWorldY(screenY, scrollPx);
+    const tmp: TerrainStamp[] = [];
+    this.queryCanopiesInWorldYRange(worldY - radiusPx - 20, worldY + radiusPx + 20, tmp);
+    for (let i = 0; i < tmp.length; i++) {
+      const s = tmp[i]!;
+      const dx = s.x - screenX;
+      const dy = s.worldY - worldY;
+      const rSum = radiusPx + s.radius;
+      if (dx * dx + dy * dy <= rSum * rSum) out.push(s);
+    }
+    return out.length;
   }
 
-  queryCanopiesInWorldYRange(
-    _minWorldY: number,
-    _maxWorldY: number,
-    out: TerrainStamp[],
-  ): number {
+  queryCanopiesInWorldYRange(minWorldY: number, maxWorldY: number, out: TerrainStamp[]): number {
     out.length = 0;
-    return 0;
+    // Strictly ZERO L0d stamps on Seg 0..1 or Seg 6..7 open cloud_abyss!
+    if (this.deckStartWorldY === null) return 0;
+    const minDeckY = this.deckStartWorldY + 20;
+    const maxDeckY = this.deckEndWorldY !== null ? this.deckEndWorldY - 20 : Number.POSITIVE_INFINITY;
+    if (maxWorldY < minDeckY || minWorldY > maxDeckY) return 0;
+
+    const spacing = 112;
+    const firstIdx = Math.max(0, Math.floor((Math.max(minWorldY, minDeckY) - this.deckStartWorldY - 20) / spacing));
+    const lastIdx = Math.floor((Math.min(maxWorldY, maxDeckY) - this.deckStartWorldY + 20) / spacing);
+    for (let idx = firstIdx; idx <= lastIdx; idx++) {
+      const wy = this.deckStartWorldY + 32 + idx * spacing;
+      if (wy < minDeckY || wy > maxDeckY || wy + 18 < minWorldY || wy - 18 > maxWorldY) continue;
+      const variant: 0 | 1 = (idx & 1) === 0 ? 0 : 1;
+      // Twin port & starboard gunwale `deck_pylon` communications towers & dorsal trusses
+      out.push({ id: idx * 3 + 1, worldY: wy, x: 35, radius: 10, variant, kind: 'deck_pylon' });
+      out.push({ id: idx * 3 + 2, worldY: wy, x: 235, radius: 10, variant: variant === 0 ? 1 : 0, kind: 'deck_pylon' });
+
+      // Alternating `aerial_arch` armored buttress overhangs framing the catapult deck shoulders
+      const archWy = wy + 56;
+      if (archWy >= minDeckY && archWy <= maxDeckY && archWy + 18 >= minWorldY && archWy - 18 <= maxWorldY) {
+        const archX = (idx & 1) === 0 ? 52 : 218;
+        out.push({ id: idx * 3 + 3, worldY: archWy, x: archX, radius: 12, variant, kind: 'aerial_arch' });
+      }
+    }
+    return out.length;
   }
 
   paintTerraceRows(params: PaintTerraceRowsParams): void {
@@ -299,15 +347,13 @@ export class Sector6SkyField implements BiomeTerrainField {
       let isSternCap = false;
 
       if (wy < deckStart) {
-        // Tapered armored fortress bow prow scrolling into view at seg 2 transitionWorldY + 40
-        const t = (deckStart - wy) / S6_PROW_TAPER_PX; // 0 at deckStart -> 1 at tip
+        const t = (deckStart - wy) / S6_PROW_TAPER_PX;
         const inset = t * 56;
         minX = S6_DECK_MIN_X + inset;
         maxX = S6_DECK_MAX_X - inset;
         isProwCap = true;
       } else if (deckEnd !== null && wy > deckEnd) {
-        // Tapered armored fortress stern receding cleanly into open cloud_abyss at seg 6 transitionWorldY
-        const t = (wy - deckEnd) / S6_STERN_TAPER_PX; // 0 at deckEnd -> 1 at stern tip
+        const t = (wy - deckEnd) / S6_STERN_TAPER_PX;
         const inset = t * 64;
         minX = S6_DECK_MIN_X + inset;
         maxX = S6_DECK_MAX_X - inset;
@@ -317,17 +363,28 @@ export class Sector6SkyField implements BiomeTerrainField {
       const relY = wy - deckStart;
       const ribMod = ((Math.floor(relY) % 48) + 48) % 48;
       const isTransverseRib = ribMod < 4;
-      const isBeaconBand = ribMod >= 22 && ribMod <= 26;
       const isRunwayDash = (((Math.floor(relY) % 24) + 24) % 24) < 12;
+      const guideLightMod = ((Math.floor(relY) % 16) + 16) % 16;
+      const isGuideLight = guideLightMod >= 5 && guideLightMod <= 9;
+
+      // Periodic deck set-piece zones (catapult deflectors, hangar elevator bays, coolant turbines)
+      const catMod = ((relY % 96) + 96) % 96;
+      const inBlastDeflectorY = catMod >= 12 && catMod <= 24;
+      const turbineDy = catMod - 64;
+      const hangarMod = ((relY % 128) + 128) % 128;
+      const inHangarBayY = hangarMod >= 28 && hangarMod <= 76;
+      const hangarDy = hangarMod - 52;
+      const sponsonMod = ((relY % 80) + 80) % 80;
+      const inSponsonBlock = sponsonMod >= 14 && sponsonMod <= 66;
 
       for (let px = 0; px < width; px++) {
         const idx = rowOffset + px * 4;
         const lx = (px + 0.5) / RENDER_SCALE;
 
-        // Outside fortress silhouette: subtle drop shadow on starboard/east cloud edge, pure alpha 0 elsewhere
+        // Outside fortress silhouette: crisp starboard drop shadow onto cloud sea, pure alpha 0 elsewhere
         if (lx < minX || lx > maxX) {
-          if (lx > maxX && lx <= maxX + 6.0) {
-            const alpha = Math.round((1 - (lx - maxX) / 6.0) * 140);
+          if (lx > maxX && lx <= maxX + 7.5) {
+            const alpha = Math.round((1 - (lx - maxX) / 7.5) * 150);
             writePx(out, idx, GORGE_SHADOW_HEX, alpha, premultiply);
           } else {
             out[idx] = 0;
@@ -338,15 +395,19 @@ export class Sector6SkyField implements BiomeTerrainField {
           continue;
         }
 
-        // 1. Tapered stern/prow armored bulkhead trim & thruster vents
+        // 1. Tapered stern/prow armored bulkhead trim & thruster exhaust vents
         if (isSternCap || isProwCap) {
           const distEdge = Math.min(lx - minX, maxX - lx);
           if (distEdge < 3.5) {
             writePx(out, idx, lx < 135 ? pal.structHi : pal.structDark, 255, premultiply);
             continue;
           }
-          if (isSternCap && wy > deckEnd! + 6 && wy < deckEnd! + 15 && (Math.abs(lx - 105) < 8 || Math.abs(lx - 165) < 8)) {
-            // Stern recessed thruster exhaust vents
+          if (
+            isSternCap &&
+            wy > deckEnd! + 6 &&
+            wy < deckEnd! + 15 &&
+            (Math.abs(lx - 105) < 8 || Math.abs(lx - 165) < 8)
+          ) {
             const ventCore = Math.abs(lx - 105) < 4 || Math.abs(lx - 165) < 4;
             writePx(out, idx, ventCore ? pal.waterLight : pal.structDark, 255, premultiply);
             continue;
@@ -357,38 +418,131 @@ export class Sector6SkyField implements BiomeTerrainField {
           continue;
         }
 
-        // 2. Outer armored gunwales & brass trim rails (`x ∈ [28..35]` & `[235..242]`)
+        // 2. Beveled Armored Wing-Root Sponsons & Brass Gunwales (`x ∈ [28..40]` & `[230..242]`)
         const distWall = Math.min(lx - S6_DECK_MIN_X, S6_DECK_MAX_X - lx);
-        if (distWall < 7.0) {
-          if (distWall < 1.5) {
-            writePx(out, idx, lx < 135 ? pal.structHi : pal.structDark, 255, premultiply);
-          } else if (distWall >= 4.5 && distWall < 6.0) {
-            // Subtle muted gilded brass gunwale stripe (`roadMark`: V=0.459, S=0.154)
-            writePx(out, idx, (Math.floor(relY / 16) & 1) === 0 ? pal.roadMark : pal.accentRust, 255, premultiply);
+        if (distWall < 12.0) {
+          const onWest = lx < 135;
+          if (distWall < 1.8) {
+            writePx(out, idx, onWest ? pal.structHi : pal.structDark, 255, premultiply);
+          } else if (distWall < 5.0) {
+            // Sloped armored wing-root sponson bevel
+            const sponsonTone = inSponsonBlock ? (onWest ? pal.structDeck : pal.structMid) : pal.structDark;
+            writePx(out, idx, sponsonTone, 255, premultiply);
+          } else if (distWall < 6.6) {
+            // Gilded brass gunwale trim rail (strictly audited `roadMark` / `accentRust`)
+            writePx(out, idx, (Math.floor(relY / 14) & 1) === 0 ? pal.roadMark : pal.accentRust, 255, premultiply);
+          } else if (distWall < 9.5) {
+            // Cast deck shadow inboard of raised sponson parapet
+            writePx(out, idx, onWest ? pal.roadDark : pal.structMid, 255, premultiply);
           } else {
-            const crenel = (Math.floor(relY / 12) & 1) === 0;
-            writePx(out, idx, crenel ? pal.structDeck : pal.structDark, 255, premultiply);
+            writePx(out, idx, pal.structDeck, 255, premultiply);
           }
           continue;
         }
 
-        // 3. Recessed steel catwalk gratings (`x ∈ [62..74]` & `[196..208]`)
-        const inCatwalk = (lx >= 62 && lx <= 74) || (lx >= 196 && lx <= 208);
-        if (inCatwalk) {
-          const isRail = lx < 63.5 || (lx > 72.5 && lx < 135) || (lx >= 135 && lx < 197.5) || lx > 206.5;
-          if (isRail) {
-            writePx(out, idx, pal.structHi, 255, premultiply);
-          } else if (isBeaconBand && ((lx >= 65 && lx <= 71) || (lx >= 199 && lx <= 205))) {
-            // Glowing fortress beacon vents (strictly palette-law safe `sunTint` / `waterLight`)
-            writePx(out, idx, ribMod === 24 ? pal.sunTint : pal.waterLight, 255, premultiply);
+        // 3. Recessed Hangar Elevator Bays Revealing Docked Fighter Silhouettes (`[42..64]` & `[206..228]`)
+        const inLeftHangar = inHangarBayY && lx >= 42 && lx <= 64;
+        const inRightHangar = inHangarBayY && lx >= 206 && lx <= 228;
+        if (inLeftHangar || inRightHangar) {
+          const hMinX = inLeftHangar ? 42 : 206;
+          const hMaxX = inLeftHangar ? 64 : 228;
+          const hCx = (hMinX + hMaxX) * 0.5;
+          const isCoaming = lx < hMinX + 2.0 || lx > hMaxX - 2.0 || hangarMod < 30.0 || hangarMod > 74.0;
+          if (isCoaming) {
+            const stripe = ((px + worldRow2x) & 7) < 4;
+            writePx(out, idx, stripe ? pal.roadMark : pal.structDark, 255, premultiply);
+            continue;
+          }
+          // Recessed shadow along west/north walls of the elevator pit
+          if (lx < hMinX + 4.0 || hangarMod > 71.0) {
+            writePx(out, idx, pal.baseDeep, 255, premultiply);
+            continue;
+          }
+          // Docked interceptor silhouette inside the lower hangar bay
+          const fighterHit = isDockedFighterPixel(lx - hCx, hangarDy);
+          if (fighterHit === 2) {
+            writePx(out, idx, pal.sunTint, 255, premultiply);
+          } else if (fighterHit === 1) {
+            writePx(out, idx, lx < hCx ? pal.structHi : pal.structDeck, 255, premultiply);
           } else {
-            const grateSlot = ((px & 3) < 2) && ((worldRow2x & 3) < 2);
-            writePx(out, idx, grateSlot ? pal.roadDark : pal.structMid, 255, premultiply);
+            // Dark recessed hangar deck floor grid
+            const grid = (px % 12 === 0) || (worldRow2x % 12 === 0);
+            writePx(out, idx, grid ? pal.structDark : pal.roadDark, 255, premultiply);
           }
           continue;
         }
 
-        // 4. Armored transverse citadel hull ribs (every 48 logical px)
+        // 4. Glowing Recessed Coolant Turbine Shafts (`x = 78` & `x = 192`, `catMod` centered at `64`)
+        const dTurbL = Math.hypot(lx - 78, turbineDy);
+        const dTurbR = Math.hypot(lx - 192, turbineDy);
+        const dTurb = Math.min(dTurbL, dTurbR);
+        if (dTurb <= 9.5) {
+          const tCx = dTurbL < dTurbR ? 78 : 192;
+          if (dTurb > 7.8) {
+            writePx(out, idx, lx < tCx ? pal.structHi : pal.structDark, 255, premultiply);
+          } else if (dTurb < 2.6) {
+            writePx(out, idx, pal.structMid, 255, premultiply);
+          } else {
+            // 6-blade shadowed impeller rotor over muted cyan-slate coolant core glow
+            const ang = Math.atan2(turbineDy, lx - tCx);
+            const blade = Math.sin(ang * 6) > 0.25;
+            writePx(out, idx, blade ? pal.roadDark : dTurb < 5.4 ? pal.waterLight : pal.shallowWater, 255, premultiply);
+          }
+          continue;
+        }
+
+        // 5. Twin Carrier Launch Catapult Tracks (`x = 96` & `x = 174`, ±6 px) with Jet Blast Deflectors
+        const dCatL = Math.abs(lx - 96);
+        const dCatR = Math.abs(lx - 174);
+        const dCat = Math.min(dCatL, dCatR);
+        if (dCat <= 6.2) {
+          if (inBlastDeflectorY && dCat <= 5.6) {
+            // Angled louvered jet blast deflector plate behind catapult launch point
+            const isFrame = dCat > 4.6 || catMod < 13.5 || catMod > 22.5;
+            const isLouver = (Math.floor(catMod) & 1) === 0;
+            writePx(out, idx, isFrame ? pal.structDark : isLouver ? pal.structHi : pal.accentRust, 255, premultiply);
+          } else if (dCat < 1.1) {
+            // Recessed catapult shuttle slot
+            writePx(out, idx, pal.baseDeep, 255, premultiply);
+          } else if (dCat < 2.4) {
+            // Machined steel catapult launch rail
+            writePx(out, idx, (Math.floor(relY) & 7) < 2 ? pal.roadMark : pal.structHi, 255, premultiply);
+          } else if (dCat > 5.0) {
+            writePx(out, idx, pal.structDark, 255, premultiply);
+          } else {
+            // Catapult deck runway strip with guide chevrons
+            const notch = (((Math.floor(relY) % 16) + 16) % 16) < 3;
+            writePx(out, idx, notch ? pal.structMid : pal.roadMid, 255, premultiply);
+          }
+          continue;
+        }
+
+        // 6. Central Gilded Flight Runway Spine (`x ∈ [122..148]`) + Warm Amber-Gold Guide-Light Strips
+        if (lx >= 122 && lx <= 148) {
+          const absCenter = Math.abs(lx - 135);
+          if (absCenter > 11.5) {
+            writePx(out, idx, pal.structDark, 255, premultiply);
+          } else if (absCenter >= 8.2 && absCenter <= 10.6) {
+            // Continuous warm amber-gold runway guide-light strips (strictly palette-law safe `sunTint` / `roadMark` / `accentRust`)
+            if (isGuideLight) {
+              writePx(out, idx, guideLightMod === 7 ? pal.sunTint : pal.roadMark, 255, premultiply);
+            } else {
+              writePx(out, idx, pal.roadDark, 255, premultiply);
+            }
+          } else if (absCenter < 1.0 && isRunwayDash) {
+            writePx(out, idx, pal.roadMark, 255, premultiply);
+          } else if (ribMod >= 22 && ribMod <= 26 && absCenter >= 3.0 && absCenter <= 6.5) {
+            // Runway distance threshold bars
+            writePx(out, idx, pal.roadMark, 255, premultiply);
+          } else {
+            const grain = (ihash(px >> 1, worldRow2x >> 1) - 0.5) * 0.2;
+            const hex = pickRamp4(0.42 + grain, px, worldRow2x, pal.roadDark, pal.roadMid, pal.roadLight, pal.structDeck);
+            writePx(out, idx, hex, 255, premultiply);
+          }
+          continue;
+        }
+
+        // 7. Armored transverse citadel hull ribs (every 48 logical px)
         if (isTransverseRib) {
           const hex =
             ribMod === 0
@@ -402,24 +556,7 @@ export class Sector6SkyField implements BiomeTerrainField {
           continue;
         }
 
-        // 5. Central gilded citadel flight runway spine (`x ∈ [122..148]`)
-        if (lx >= 122 && lx <= 148) {
-          const absCenter = Math.abs(lx - 135);
-          if (absCenter > 11.5) {
-            writePx(out, idx, pal.structDark, 255, premultiply);
-          } else if (absCenter < 0.8 && isRunwayDash) {
-            writePx(out, idx, pal.roadMark, 255, premultiply);
-          } else if (isBeaconBand && absCenter >= 7.5 && absCenter <= 10.5) {
-            writePx(out, idx, ribMod === 24 ? pal.sunTint : pal.accentRust, 255, premultiply);
-          } else {
-            const grain = (ihash(px >> 1, worldRow2x >> 1) - 0.5) * 0.2;
-            const hex = pickRamp4(0.42 + grain, px, worldRow2x, pal.roadDark, pal.roadMid, pal.roadLight, pal.structDeck);
-            writePx(out, idx, hex, 255, premultiply);
-          }
-          continue;
-        }
-
-        // 6. Sculpted gunmetal & riveted brass armored fortress deck plating
+        // 8. Sculpted gunmetal & riveted brass armored fortress deck plating
         const panelW = 56;
         const panelH = 48;
         const pxMod = ((px % panelW) + panelW) % panelW;
@@ -432,7 +569,6 @@ export class Sector6SkyField implements BiomeTerrainField {
           writePx(out, idx, pal.structHi, 255, premultiply);
           continue;
         }
-        // Corner rivets
         const nearX = (pxMod >= 5 && pxMod <= 7) || (pxMod >= panelW - 8 && pxMod <= panelW - 6);
         const nearY = (pyMod >= 5 && pyMod <= 7) || (pyMod >= panelH - 8 && pyMod <= panelH - 6);
         if (nearX && nearY) {

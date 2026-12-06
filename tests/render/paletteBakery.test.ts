@@ -304,6 +304,25 @@ describe('procedural bakery', () => {
       hitbox_p1: [12, 12],
       graze_ring: [68, 68],
       shatter_ring: [148, 148],
+      // L0d Biome Props (WT2B, 0 B extra VRAM)
+      prop_s2_palm_0: [48, 48],
+      prop_s2_palm_1: [48, 48],
+      prop_s2_palm_char: [44, 44],
+      prop_rock_0: [44, 44],
+      prop_rock_1: [44, 56],
+      prop_s3_gantry_0: [64, 36],
+      prop_s3_gantry_1: [64, 36],
+      prop_s3_vat_0: [48, 48],
+      prop_s3_vat_1: [48, 48],
+      prop_s4_ruin_0: [48, 48],
+      prop_s4_ruin_1: [48, 48],
+      prop_s5_ice_spire_0: [44, 52],
+      prop_s5_ice_spire_1: [44, 52],
+      prop_s5_ice_spire_shatter: [44, 44],
+      prop_s6_pylon_0: [40, 52],
+      prop_s6_pylon_1: [44, 48],
+      prop_s6_arch_0: [64, 40],
+      prop_s6_arch_1: [64, 40],
       boss_pip_dead: [12, 12],
     };
     for (const [id, [w, h]] of Object.entries(expected) as [SpriteId, readonly [number, number]][]) {
@@ -315,6 +334,60 @@ describe('procedural bakery', () => {
     expect(TILE_SIZE * TILE_ROWS).toBe(PLAYFIELD_H);
     expect([TILE_COLS, TILE_ROWS]).toEqual([9, 12]);
     expect(tiles.length).toBe(FALLBACK_TILE_SPRITE_IDS.length);
+  });
+
+  it('WT2B Biome L0d Props obey TERRAIN_LIMITS (S <= 0.45, V <= 0.48), 5-path CVD, anti-flatness & shattered ice has zero wood hues', () => {
+    const propIds: readonly SpriteId[] = [
+      'prop_s2_palm_0',
+      'prop_s2_palm_1',
+      'prop_s2_palm_char',
+      'prop_rock_0',
+      'prop_rock_1',
+      'prop_s3_gantry_0',
+      'prop_s3_gantry_1',
+      'prop_s3_vat_0',
+      'prop_s3_vat_1',
+      'prop_s4_ruin_0',
+      'prop_s4_ruin_1',
+      'prop_s5_ice_spire_0',
+      'prop_s5_ice_spire_1',
+      'prop_s5_ice_spire_shatter',
+      'prop_s6_pylon_0',
+      'prop_s6_pylon_1',
+      'prop_s6_arch_0',
+      'prop_s6_arch_1',
+    ];
+    const props = propIds.map((id) => baked.get(id)!);
+    for (const p of props) {
+      expect(p, 'prop defined').toBeDefined();
+      expect(p.layer, `${p.id} layer`).toBe('L0_Terrain');
+      expect(p.emissiveRgba, `${p.id} no emissive`).toBeUndefined();
+      const vSteps = new Set<number>();
+      for (const [r, g, b] of pixels(p)) {
+        const { s, v } = rgbToHsv(r, g, b);
+        expect(s, `${p.id} S <= ${TERRAIN_LIMITS.maxS}`).toBeLessThanOrEqual(TERRAIN_LIMITS.maxS + 1e-6);
+        expect(v, `${p.id} V <= ${TERRAIN_LIMITS.maxV}`).toBeLessThanOrEqual(TERRAIN_LIMITS.maxV + 1e-6);
+        vSteps.add(Math.round(v * 100));
+      }
+      expect(vSteps.size, `${p.id} tonal depth >= 4 steps`).toBeGreaterThanOrEqual(4);
+    }
+
+    // 5-path CVD / HC forbidden-band audit across all biome props
+    expect(violations(props, isInForbiddenBulletBand)).toEqual([]);
+    for (const mode of COLOR_BLIND_MODES) {
+      expect(violations(props, isInForbiddenBulletBand, COLOR_BLIND_MATRICES[mode])).toEqual([]);
+    }
+    expect(violations(props, isInForbiddenBulletBand, HIGH_CONTRAST_MATRIX)).toEqual([]);
+
+    // S5 shattered ice rubble MUST stay strictly cool glacial blue-slate (ZERO burnt-wood brown/orange hues!)
+    const iceShatter = baked.get('prop_s5_ice_spire_shatter')!;
+    for (const [r, g, b] of pixels(iceShatter)) {
+      const { h, s } = rgbToHsv(r, g, b);
+      if (s > 0.05) {
+        expect(h, `prop_s5_ice_spire_shatter cool glacial hue (got H=${h.toFixed(1)})`).toBeGreaterThanOrEqual(175);
+        expect(h, `prop_s5_ice_spire_shatter cool glacial hue (got H=${h.toFixed(1)})`).toBeLessThanOrEqual(245);
+      }
+    }
   });
 
   it('is fully deterministic', () => {
