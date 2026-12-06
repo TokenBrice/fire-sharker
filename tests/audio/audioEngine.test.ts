@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AudioEngine } from '@audio/engine';
+import { AudioEngine, MAX_DECODED_STREAM_CACHE, STREAM_FADE_S } from '@audio/engine';
 import {
   FmSynthCore,
   LFSR_SEED,
@@ -15,6 +15,8 @@ import {
 } from '@audio/fmCore';
 import { PATCH_BANK } from '@audio/patches';
 import {
+  MAX_TEMPO_SCALE,
+  MIN_TEMPO_SCALE,
   SCHEDULER_INTERVAL_MS,
   SCHEDULER_LOOKAHEAD_S,
   Sequencer,
@@ -24,31 +26,41 @@ import {
   type SequencerTimers,
 } from '@audio/sequencer';
 import {
+  AUDIO_PLAYFIELD_W_FX,
   BEAM_SHOT_COOLDOWN_S,
   FLAME_SHOT_COOLDOWN_S,
   GRAZE_COOLDOWN_S,
   LEVEL_UP_COOLDOWN_S,
   LEVEL_UP_LV3_PITCH,
+  MAX_EVENT_PAN,
   MAX_OVERLAPPING_EXPLOSIONS,
+  MAX_PROCS_PER_WINDOW,
   MAX_SHOT_BOOST_DB,
   POWER_STEP_PITCH,
+  PROC_WINDOW_S,
   SFX_BANK,
   SfxRouter,
   hitTierGain,
   medalChainPitch,
+  panFromXFx,
   sfxForEvent,
   shotTierGain,
+  type SfxIdV2,
 } from '@audio/sfx';
 import { BGM_HANGAR } from '@audio/tracks/hangar';
+import { ALL_TRACK_IDS, getTrackDef, trackForBoss, trackForSector } from '@audio/tracks/registry';
 import { BGM_BOSS1, BGM_SECTOR1 } from '@audio/tracks/sector1';
 import type {
   AudioSimEvent,
   FmFeedback,
   FmOperatorSpec,
   FmPatch,
+  OggTrackOverride,
   SfxId,
   SynthPatch,
   TrackData,
+  TrackId,
+  UiCueType,
   YmAlgorithm,
 } from '@audio/types';
 
@@ -269,17 +281,17 @@ describe('SN76489 PSG — 16-bit Sega LFSR', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 24-voice pool & priority stealing
+// 32-voice pool & priority stealing
 // ---------------------------------------------------------------------------
 
-describe('24-voice pool — priority stealing', () => {
-  it('has 6 FM + 1 PSG music channels and 17 SFX voices', () => {
+describe('32-voice pool — priority stealing', () => {
+  it('has 6 FM + 1 PSG music channels and 25 SFX voices', () => {
     const core = makeCore();
     expect(core.voices).toHaveLength(VOICE_COUNT);
-    expect(VOICE_COUNT).toBe(24);
+    expect(VOICE_COUNT).toBe(32);
     expect(MUSIC_VOICE_COUNT).toBe(7);
     expect(SFX_VOICE_FIRST).toBe(7);
-    expect(SFX_VOICE_COUNT).toBe(17);
+    expect(SFX_VOICE_COUNT).toBe(25);
   });
 
   it('SFX never steal music channels', () => {
@@ -292,7 +304,7 @@ describe('24-voice pool — priority stealing', () => {
     }
   });
 
-  it('steals the oldest lowest-priority voice when all 17 SFX voices are busy', () => {
+  it('steals the oldest lowest-priority voice when all 25 SFX voices are busy', () => {
     const core = makeCore();
     for (let i = 0; i < SFX_VOICE_COUNT; i++) core.triggerSfx('graze');
     const sfxVoices = core.voices.slice(SFX_VOICE_FIRST);
@@ -933,6 +945,770 @@ describe('AudioEngine StrictMode lifecycle recovery', () => {
       expect(events).toEqual([false]);
     } finally {
       globalThis.AudioWorkletNode = origNode;
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v1.0 WT1C-Audio — Sequencer v2, Registry, LRU-2 Streaming, Pan Law, Proc Cap
+// ---------------------------------------------------------------------------
+
+describe('Sequencer v2 — loopMode: once, stepsPerBar, channelPatches, tempoScale', () => {
+  interface DetailedRecorded {
+    ons: { channel: number; patch: string; note: number; time: number }[];
+    offs: { channel: number; time: number }[];
+    cancels: number;
+  }
+
+  function detailedSink(): { sink: SequencerSink; rec: DetailedRecorded } {
+    const rec: DetailedRecorded = { ons: [], offs: [], cancels: 0 };
+    const sink: SequencerSink = {
+      noteOn: (channel, patch, note, _v, _pan, time) => rec.ons.push({ channel, patch, note, time }),
+      noteOff: (channel, time) => rec.offs.push({ channel, time }),
+      cancelAll: () => {
+        rec.cancels++;
+      },
+    };
+    return { sink, rec };
+  }
+
+  const makeOneShot = (thenTrack?: TrackId, silent = false): TrackData => ({
+    id: 'bgm_victory',
+    title: 'Victory Stinger',
+    bpm: 120, // stepDur = 0.125s at 16 steps/bar (1 bar = 2.0s)
+    key: 'D major',
+    loopMode: 'once',
+    ...(thenTrack ? { thenTrack } : {}),
+    channels: [{ channel: 0, patch: 'lead_heroic', volume: 1, pan: 0 }],
+    intro: [
+      {
+        name: 'fanfare',
+        bars: 1,
+        patterns: {
+          0: silent
+            ? '. . . . . . . . . . . . . . . .'
+            : 'D5 - . . F#5 - . . A5 - . . D6 - - -',
+        },
+      },
+    ],
+    loop: [],
+  });
+
+  it('loopMode: once fires onTrackEnd AFTER the last scheduled noteOff passes and never cuts off early or spins forever', () => {
+    let now = 0;
+    const { sink, rec } = detailedSink();
+    const ended: TrackId[] = [];
+    const cleared: unknown[] = [];
+    const timers: SequencerTimers = {
+      setInterval: () => 42,
+      clearInterval: (h) => cleared.push(h),
+    };
+    const seq = new Sequencer(sink, () => now, { timers, onTrackEnd: (id) => ended.push(id) });
+    seq.register(makeOneShot());
+    seq.play('bgm_victory');
+
+    // Advance until all 4 notes are scheduled (step reaches 16), before final noteOff passes.
+    while (rec.offs.length < 4 && now < 3) {
+      now += 0.025;
+      seq.tick();
+    }
+    expect(rec.ons).toHaveLength(4);
+    expect(rec.offs).toHaveLength(4);
+    const lastNoteOff = Math.max(...rec.offs.map((o) => o.time));
+
+    // Just before lastNoteOff: must NOT have fired onTrackEnd or stopped (final note rings cleanly!).
+    now = lastNoteOff - 0.002;
+    seq.tick();
+    expect(ended).toEqual([]);
+    expect(seq.state).toBe('playing');
+    expect(rec.cancels).toBe(0);
+
+    // Just after lastNoteOff: onTrackEnd fires once, timer stops, sequencer stops cleanly!
+    now = lastNoteOff + 0.001;
+    seq.tick();
+    expect(ended).toEqual(['bgm_victory']);
+    expect(seq.state).toBe('stopped');
+    expect(seq.currentTrack).toBeNull();
+    expect(cleared).toContain(42);
+
+    // Further ticks do not re-fire or schedule extra notes (no silent spin).
+    now += 10;
+    seq.tick();
+    expect(ended).toEqual(['bgm_victory']);
+    expect(rec.ons).toHaveLength(4);
+
+    // Silent one-shot track also terminates cleanly after its bar duration without spinning forever.
+    now = 0;
+    const silentEnded: TrackId[] = [];
+    const seq2 = new Sequencer(sink, () => now, { timers: null, onTrackEnd: (id) => silentEnded.push(id) });
+    seq2.register(makeOneShot(undefined, true));
+    seq2.play('bgm_victory');
+    for (let k = 0; k < 120; k++) {
+      now += 0.025;
+      seq2.tick();
+    }
+    expect(silentEnded).toEqual(['bgm_victory']);
+    expect(seq2.state).toBe('stopped');
+  });
+
+  it('loopMode: once + thenTrack transitions automatically to follow-up track after last noteOff', () => {
+    let now = 0;
+    const { sink, rec } = detailedSink();
+    const ended: TrackId[] = [];
+    const seq = new Sequencer(sink, () => now, { timers: null, onTrackEnd: (id) => ended.push(id) });
+    seq.register(makeOneShot('bgm_hangar'));
+    seq.register(BGM_HANGAR);
+    seq.play('bgm_victory');
+
+    for (let k = 0; k < 120; k++) {
+      now += 0.025;
+      seq.tick();
+    }
+    expect(ended).toEqual(['bgm_victory']);
+    expect(seq.currentTrack).toBe('bgm_hangar');
+    expect(seq.state).toBe('playing');
+    // Hangar notes were scheduled after the 4 stinger notes.
+    expect(rec.ons.length).toBeGreaterThan(4);
+  });
+
+  it('supports stepsPerBar: 12 (12/8 triplet feel: stepDur = 60 / bpm / 3) vs default 16', () => {
+    const tripletTrack: TrackData = {
+      id: 'bgm_sector2',
+      title: 'Triplet Armada',
+      bpm: 120,
+      key: 'A minor',
+      stepsPerBar: 12,
+      channels: [{ channel: 0, patch: 'bass_slap', volume: 1, pan: 0 }],
+      intro: [],
+      loop: [
+        {
+          name: 'triplet_bar',
+          bars: 1,
+          patterns: { 0: 'A2 . . C3 . . E3 . . A3 . .' }, // 12 tokens
+        },
+      ],
+    };
+    const c12 = compileTrack(tripletTrack);
+    expect(c12.stepsPerBar).toBe(12);
+    expect(c12.totalSteps).toBe(12);
+    expect(c12.stepDur).toBeCloseTo(60 / 120 / 3, 9);
+
+    const c16 = compileTrack(BGM_SECTOR1);
+    expect(c16.stepsPerBar).toBe(16);
+    expect(c16.stepDur).toBeCloseTo(60 / BGM_SECTOR1.bpm / 4, 9);
+
+    // Scheduling confirms 3-step intervals = 3 * (60/120/3) = 0.5 s per beat.
+    let now = 0;
+    const { sink, rec } = detailedSink();
+    const seq = new Sequencer(sink, () => now, { timers: null });
+    seq.register(tripletTrack);
+    seq.play('bgm_sector2');
+    for (let k = 0; k < 60; k++) {
+      now += 0.025;
+      seq.tick();
+    }
+    expect(rec.ons.length).toBeGreaterThanOrEqual(4);
+    expect((rec.ons[1]!.time - rec.ons[0]!.time)).toBeCloseTo(0.5, 6);
+  });
+
+  it('supports section-level channelPatches overrides dynamically without mutating other sections', () => {
+    const switchingTrack: TrackData = {
+      id: 'bgm_sector3',
+      title: 'Section Switch',
+      bpm: 120,
+      key: 'D minor',
+      channels: [{ channel: 1, patch: 'lead_heroic', volume: 0.9, pan: 0 }],
+      intro: [
+        {
+          name: 'sec_a',
+          bars: 1,
+          patterns: { 1: 'D5 - . . . . . . . . . . . . . .' },
+        },
+      ],
+      loop: [
+        {
+          name: 'sec_b_override',
+          bars: 1,
+          channelPatches: { 1: 'brass_harmony' },
+          patterns: { 1: 'A5 - . . . . . . . . . . . . . .' },
+        },
+        {
+          name: 'sec_c_default',
+          bars: 1,
+          patterns: { 1: 'F5 - . . . . . . . . . . . . . .' },
+        },
+      ],
+    };
+    const compiled = compileTrack(switchingTrack);
+    expect(compiled.byStep[0]?.[0]?.patch).toBe('lead_heroic');
+    expect(compiled.byStep[16]?.[0]?.patch).toBe('brass_harmony');
+    expect(compiled.byStep[32]?.[0]?.patch).toBe('lead_heroic');
+  });
+
+  it('setTempoScale clamps to [0.75, 1.25] and scales BOTH step dur and noteOff times cleanly', () => {
+    const simpleTrack: TrackData = {
+      id: 'bgm_boss_act',
+      title: 'Tempo Test',
+      bpm: 120, // base stepDur = 0.125s
+      key: 'E minor',
+      channels: [{ channel: 0, patch: 'bass_slap', volume: 1, pan: 0 }],
+      intro: [],
+      loop: [
+        {
+          name: 'bar',
+          bars: 1,
+          patterns: { 0: 'E2 - - - G2 - - - A2 - - - B2 - - -' }, // 4-step notes
+        },
+      ],
+    };
+
+    const measure = (requestedScale: number): { applied: number; stepDelta: number; noteLen: number } => {
+      let now = 0;
+      const { sink, rec } = detailedSink();
+      const seq = new Sequencer(sink, () => now, { timers: null });
+      const applied = seq.setTempoScale(requestedScale);
+      seq.register(simpleTrack);
+      seq.play('bgm_boss_act');
+      for (let k = 0; k < 60; k++) {
+        now += 0.025;
+        seq.tick();
+      }
+      return {
+        applied,
+        stepDelta: rec.ons[1]!.time - rec.ons[0]!.time,
+        noteLen: rec.offs[0]!.time - rec.ons[0]!.time,
+      };
+    };
+
+    expect(MIN_TEMPO_SCALE).toBe(0.75);
+    expect(MAX_TEMPO_SCALE).toBe(1.25);
+
+    const normal = measure(1.0);
+    const fast = measure(2.0); // clamped to 1.25
+    const slow = measure(0.2); // clamped to 0.75
+    const nanScale = measure(Number.NaN);
+
+    expect(fast.applied).toBe(1.25);
+    expect(slow.applied).toBe(0.75);
+    expect(nanScale.applied).toBe(1);
+
+    // Base 4-step interval = 0.5s. At 1.25x -> 0.4s; at 0.75x -> 0.6667s.
+    expect(normal.stepDelta).toBeCloseTo(0.5, 6);
+    expect(fast.stepDelta).toBeCloseTo(0.5 / 1.25, 6);
+    expect(slow.stepDelta).toBeCloseTo(0.5 / 0.75, 6);
+
+    // NoteOff duration also scales cleanly (`4 * dur - 0.012`).
+    expect(normal.noteLen).toBeCloseTo(0.5 - 0.012, 6);
+    expect(fast.noteLen).toBeCloseTo(0.5 / 1.25 - 0.012, 6);
+    expect(slow.noteLen).toBeCloseTo(0.5 / 0.75 - 0.012, 6);
+  });
+});
+
+describe('Track Registry — 13-Track Catalog, Sector & Boss Mapping', () => {
+  it('maps all 6 sectors and all 6 bosses cleanly with safe fallbacks', () => {
+    expect(trackForSector('sec_1_emerald_foothills')).toBe('bgm_sector1');
+    expect(trackForSector('sec_2_azure_armada')).toBe('bgm_sector2');
+    expect(trackForSector('sec_3_foundry_rail')).toBe('bgm_sector3');
+    expect(trackForSector('sec_4_scorched_dune')).toBe('bgm_sector4');
+    expect(trackForSector('sec_5_frostbound_perimeter')).toBe('bgm_sector5');
+    expect(trackForSector('sec_6_sky_citadel')).toBe('bgm_sector6');
+    expect(trackForSector('unknown_sector')).toBe('bgm_sector1');
+
+    expect(trackForBoss('boss_s1_colossus')).toBe('bgm_boss1');
+    expect(trackForBoss('boss_s2_dreadnought')).toBe('bgm_boss_act');
+    expect(trackForBoss('boss_s3_rail_fortress')).toBe('bgm_boss1');
+    expect(trackForBoss('boss_s4_twin_leviathan')).toBe('bgm_boss_act');
+    expect(trackForBoss('boss_s5_cryo_carrier')).toBe('bgm_boss1');
+    expect(trackForBoss('boss_s6_otakebi')).toBe('bgm_boss_otakebi');
+    expect(trackForBoss('unknown_boss')).toBe('bgm_boss1');
+  });
+
+  it('provides a valid compilable FmTrackDef for all 13 canonical TrackIds with zero missing patches', () => {
+    expect(ALL_TRACK_IDS).toHaveLength(13);
+    for (const id of ALL_TRACK_IDS) {
+      const def = getTrackDef(id);
+      expect(def.id).toBe(id);
+      const compiled = compileTrack(def);
+      expect(compiled.totalSteps).toBeGreaterThan(0);
+      for (const step of compiled.byStep) {
+        for (const n of step) {
+          expect(PATCH_BANK[n.patch], `${id} → ${n.patch}`).toBeDefined();
+        }
+      }
+    }
+    expect(getTrackDef('bgm_victory').loopMode).toBe('once');
+    expect(getTrackDef('bgm_victory').thenTrack).toBe('bgm_hangar');
+    expect(getTrackDef('bgm_gameover').loopMode).toBe('once');
+    expect(getTrackDef('bgm_gameover').thenTrack).toBe('bgm_hangar');
+  });
+});
+
+describe('AudioEngine v1.0 — LRU-2 .ogg Streaming, 20ms Fade, Zero Speculative 404 & Blob-URL Fallback', () => {
+  interface MockBufferSource {
+    buffer: AudioBuffer | null;
+    loop: boolean;
+    loopStart: number;
+    loopEnd: number;
+    playbackRate: { value: number };
+    onended: (() => void) | null;
+    started: boolean;
+    stoppedAt: number | undefined;
+    disconnected: boolean;
+    connect: () => void;
+    disconnect: () => void;
+    start: () => void;
+    stop: (when?: number) => void;
+  }
+
+  interface MockGainNode {
+    gain: {
+      value: number;
+      setValueAtTimeCalls: [number, number][];
+      linearRampCalls: [number, number][];
+      cancelCalls: number[];
+      setValueAtTime: (v: number, t: number) => void;
+      linearRampToValueAtTime: (v: number, t: number) => void;
+      cancelScheduledValues: (t: number) => void;
+      setTargetAtTime: (v: number, t: number, tc: number) => void;
+    };
+    disconnected: boolean;
+    connect: () => void;
+    disconnect: () => void;
+  }
+
+  function makeStreamHarness(opts: {
+    addModule?: (url: string | URL) => Promise<void>;
+    decodeAudioData?: (buf: ArrayBuffer) => Promise<AudioBuffer>;
+  } = {}) {
+    const sources: MockBufferSource[] = [];
+    const gains: MockGainNode[] = [];
+    const makeGain = (): MockGainNode => {
+      const g: MockGainNode = {
+        gain: {
+          value: 1,
+          setValueAtTimeCalls: [],
+          linearRampCalls: [],
+          cancelCalls: [],
+          setValueAtTime(v, t) {
+            this.setValueAtTimeCalls.push([v, t]);
+          },
+          linearRampToValueAtTime(v, t) {
+            this.linearRampCalls.push([v, t]);
+          },
+          cancelScheduledValues(t) {
+            this.cancelCalls.push(t);
+          },
+          setTargetAtTime() {},
+        },
+        disconnected: false,
+        connect() {},
+        disconnect() {
+          this.disconnected = true;
+        },
+      };
+      gains.push(g);
+      return g;
+    };
+    const comp = {
+      threshold: { value: 0 },
+      knee: { value: 0 },
+      ratio: { value: 0 },
+      attack: { value: 0 },
+      release: { value: 0 },
+      connect() {},
+    };
+    const ctx = {
+      state: 'suspended' as AudioContextState,
+      currentTime: 5,
+      destination: {},
+      addEventListener: () => {},
+      createDynamicsCompressor: () => comp,
+      createGain: makeGain,
+      createBufferSource: (): MockBufferSource => {
+        const src: MockBufferSource = {
+          buffer: null,
+          loop: false,
+          loopStart: 0,
+          loopEnd: 0,
+          playbackRate: { value: 1 },
+          onended: null,
+          started: false,
+          stoppedAt: undefined,
+          disconnected: false,
+          connect() {},
+          disconnect() {
+            this.disconnected = true;
+          },
+          start() {
+            this.started = true;
+          },
+          stop(when?: number) {
+            this.stoppedAt = when;
+          },
+        };
+        sources.push(src);
+        return src;
+      },
+      decodeAudioData: opts.decodeAudioData ?? (async (buf: ArrayBuffer) => ({ byteLength: buf.byteLength }) as unknown as AudioBuffer),
+      audioWorklet: { addModule: opts.addModule ?? (async () => {}) },
+      resume: async () => {
+        ctx.state = 'running';
+      },
+      suspend: async () => {
+        ctx.state = 'suspended';
+      },
+      close: async () => {
+        ctx.state = 'closed';
+      },
+    };
+    return { ctx: ctx as unknown as AudioContext, rawCtx: ctx, sources, gains };
+  }
+
+  const flushMicrotasks = async (): Promise<void> => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  it('makes ZERO speculative 404 fetches across all 13 TrackIds by default (100% FM)', async () => {
+    const origNode = globalThis.AudioWorkletNode;
+    const origFetch = globalThis.fetch;
+    const fetchedUrls: string[] = [];
+    globalThis.AudioWorkletNode = class {
+      port = { postMessage: () => {} };
+      connect() {}
+      disconnect() {}
+    } as unknown as typeof AudioWorkletNode;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      fetchedUrls.push(String(input));
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const h = makeStreamHarness();
+      const engine = new AudioEngine({
+        createContext: () => h.ctx,
+        workletUrl: 'data:text/javascript,',
+        sequencerTimers: null,
+      });
+      await engine.unlock();
+      for (const id of ALL_TRACK_IDS) {
+        engine.playMusic(id);
+        engine.sequencer.tick();
+      }
+      await flushMicrotasks();
+      expect(fetchedUrls).toEqual([]);
+      expect(engine.decodedCacheSize).toBe(0);
+      await engine.dispose();
+    } finally {
+      globalThis.AudioWorkletNode = origNode;
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('LRU-2 decoded AudioBuffer cache evicts oldest beyond 2 tracks, supports .ogg -> .m4a fallbackUrls, 20ms fade, loop points & onended', async () => {
+    const origNode = globalThis.AudioWorkletNode;
+    const origFetch = globalThis.fetch;
+    const fetchedUrls: string[] = [];
+    globalThis.AudioWorkletNode = class {
+      port = { postMessage: () => {} };
+      connect() {}
+      disconnect() {}
+    } as unknown as typeof AudioWorkletNode;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      fetchedUrls.push(url);
+      if (url.endsWith('.ogg') && url.includes('sector2')) {
+        return new Response(null, { status: 404 });
+      }
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new ArrayBuffer(16),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    try {
+      expect(MAX_DECODED_STREAM_CACHE).toBe(2);
+      expect(STREAM_FADE_S).toBe(0.02);
+      const h = makeStreamHarness();
+      const engine = new AudioEngine({
+        createContext: () => h.ctx,
+        workletUrl: 'data:text/javascript,',
+        sequencerTimers: null,
+      });
+      await engine.unlock();
+
+      // Track 1: .ogg succeeds and enters LRU-2 cache.
+      engine.setTrackOverride('bgm_sector1', {
+        url: '/audio/sector1.ogg',
+        loop: true,
+        loopStartSec: 1.5,
+        loopEndSec: 32.0,
+      });
+      engine.playMusic('bgm_sector1');
+      await flushMicrotasks();
+      expect(engine.decodedCacheKeys).toEqual(['/audio/sector1.ogg']);
+      expect(h.sources[0]?.loop).toBe(true);
+      expect(h.sources[0]?.loopStart).toBe(1.5);
+      expect(h.sources[0]?.loopEnd).toBe(32.0);
+      const s1Gain = h.gains[h.gains.length - 1]!;
+
+      // Track 2: .ogg returns 404 -> falls back cleanly to .m4a! Also fades Track 1 over 20 ms!
+      engine.setTrackOverride('bgm_sector2', {
+        url: '/audio/sector2.ogg',
+        fallbackUrls: ['/audio/sector2.m4a'],
+        loop: true,
+      });
+      h.rawCtx.currentTime = 10;
+      engine.playMusic('bgm_sector2');
+      await flushMicrotasks();
+      expect(fetchedUrls).toEqual(['/audio/sector1.ogg', '/audio/sector2.ogg', '/audio/sector2.m4a']);
+      expect(engine.decodedCacheKeys).toEqual(['/audio/sector1.ogg', '/audio/sector2.m4a']);
+      // Track 1 faded over 20ms (`10 + 0.02`) before stopping!
+      expect(s1Gain.gain.linearRampCalls).toEqual([[0, 10.02]]);
+      expect(h.sources[0]?.stoppedAt).toBeCloseTo(10.02, 6);
+
+      // Re-access Track 1 so Track 1 becomes MRU and Track 2 becomes LRU (no re-fetch!).
+      const fetchCountBeforeReuse = fetchedUrls.length;
+      h.rawCtx.currentTime = 12;
+      engine.playMusic('bgm_sector1');
+      await flushMicrotasks();
+      expect(fetchedUrls.length).toBe(fetchCountBeforeReuse);
+      expect(engine.decodedCacheKeys).toEqual(['/audio/sector2.m4a', '/audio/sector1.ogg']);
+
+      // Track 3 (one-shot with onended): evicts LRU Track 2 (/audio/sector2.m4a), retaining Track 1 + Track 3!
+      let onendedFired = 0;
+      const victoryOverride: OggTrackOverride = {
+        url: '/audio/victory.ogg',
+        loop: false,
+        onended: () => {
+          onendedFired++;
+        },
+      };
+      engine.setTrackOverride('bgm_victory', victoryOverride);
+      engine.setTempoScale(1.2);
+      h.rawCtx.currentTime = 15;
+      engine.playMusic('bgm_victory');
+      await flushMicrotasks();
+      expect(engine.decodedCacheSize).toBe(2);
+      expect(engine.decodedCacheKeys).toEqual(['/audio/sector1.ogg', '/audio/victory.ogg']);
+
+      const victorySrc = h.sources[h.sources.length - 1]!;
+      expect(victorySrc.loop).toBe(false);
+      expect(victorySrc.playbackRate.value).toBe(1.2);
+      // Natural end triggers onended and transitions automatically to bgm_hangar (FM)!
+      victorySrc.onended?.();
+      expect(onendedFired).toBe(1);
+      expect(engine.sequencer.currentTrack).toBe('bgm_hangar');
+      expect(engine.sequencer.isStreaming).toBe(false);
+
+      await engine.dispose();
+      expect(engine.decodedCacheSize).toBe(0);
+    } finally {
+      globalThis.AudioWorkletNode = origNode;
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('Blob-URL audioWorklet.addModule() fallback revokes Blob URL on both success & failure and clears rejected initPromise for retry', async () => {
+    const origNode = globalThis.AudioWorkletNode;
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    globalThis.AudioWorkletNode = class {
+      port = { postMessage: () => {} };
+      connect() {}
+      disconnect() {}
+    } as unknown as typeof AudioWorkletNode;
+
+    const createdBlobs: string[] = [];
+    const revokedBlobs: string[] = [];
+    URL.createObjectURL = (() => {
+      const id = `blob:test-${createdBlobs.length + 1}`;
+      createdBlobs.push(id);
+      return id;
+    }) as typeof URL.createObjectURL;
+    URL.revokeObjectURL = ((u: string) => {
+      revokedBlobs.push(u);
+    }) as typeof URL.revokeObjectURL;
+
+    try {
+      // Case 1: primary fails, Blob fallback succeeds -> Blob URL revoked after resolve.
+      const calls1: string[] = [];
+      const h1 = makeStreamHarness({
+        addModule: async (url) => {
+          const s = String(url);
+          calls1.push(s);
+          if (!s.startsWith('blob:')) throw new Error('protocol blocked');
+        },
+      });
+      const engine1 = new AudioEngine({
+        createContext: () => h1.ctx,
+        workletUrl: 'tauri://localhost/fmWorklet.js',
+        workletFallbackSource: 'registerProcessor("fire-sharker-fm", class {});',
+        sequencerTimers: null,
+      });
+      await engine1.init();
+      expect(calls1).toEqual(['tauri://localhost/fmWorklet.js', 'blob:test-1']);
+      expect(revokedBlobs).toEqual(['blob:test-1']);
+      await engine1.dispose();
+
+      // Case 2: BOTH primary and Blob fail on attempt 1 -> Blob URL revoked AND rejected initPromise cleared so retry succeeds!
+      let attempt = 0;
+      const h2 = makeStreamHarness({
+        addModule: async (url) => {
+          const s = String(url);
+          if (attempt === 0) {
+            throw new Error(`transient fail on ${s}`);
+          }
+          if (!s.startsWith('blob:')) throw new Error('primary still blocked');
+        },
+      });
+      const engine2 = new AudioEngine({
+        createContext: () => h2.ctx,
+        workletUrl: 'tauri://localhost/fmWorklet.js',
+        workletFallbackSource: 'registerProcessor("fire-sharker-fm", class {});',
+        sequencerTimers: null,
+      });
+      await expect(engine2.init()).rejects.toThrow('transient fail');
+      expect(revokedBlobs).toEqual(['blob:test-1', 'blob:test-2']);
+
+      // Retry after cleared initPromise succeeds cleanly!
+      attempt = 1;
+      await engine2.init();
+      expect(revokedBlobs).toEqual(['blob:test-1', 'blob:test-2', 'blob:test-3']);
+      await engine2.dispose();
+    } finally {
+      globalThis.AudioWorkletNode = origNode;
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
+});
+
+describe('SfxRouter v1.0 — Canonical SfxId, Safe Pan Law, Proc Cap & New Events', () => {
+  it('unifies SfxIdV2 into canonical SfxId', () => {
+    const v2: SfxIdV2 = 'weapon_level_max';
+    const canonical: SfxId = v2;
+    expect(SFX_BANK[canonical].id).toBe('weapon_level_max');
+  });
+
+  it('enforces xFx > 0 && step.pan === 0 pan law: xFx = 0 stays centered, ±0.45 range, authored step.pan preserved', () => {
+    expect(MAX_EVENT_PAN).toBe(0.45);
+    expect(panFromXFx(undefined)).toBe(0);
+    expect(panFromXFx(0)).toBe(0);
+    expect(panFromXFx(-100)).toBe(0);
+    expect(panFromXFx(AUDIO_PLAYFIELD_W_FX / 2)).toBeCloseTo(0, 6);
+    expect(panFromXFx(1)).toBeCloseTo(-0.45, 3);
+    expect(panFromXFx(AUDIO_PLAYFIELD_W_FX)).toBeCloseTo(0.45, 6);
+    expect(panFromXFx(AUDIO_PLAYFIELD_W_FX * 2)).toBeCloseTo(0.45, 6);
+
+    const r = new SfxRouter();
+    // Non-positional boss_warning at xFx = 0 must NOT pan hard-left!
+    const warn = r.route([ev('boss_warning', { xFx: 0 })], 0);
+    expect(warn.triggers[0]?.pan).toBe(0);
+
+    // Positional explosion on right edge pans to +0.45.
+    const expRight = r.route([ev('enemy_destroyed', { size: 'small', xFx: AUDIO_PLAYFIELD_W_FX })], 1);
+    expect(expRight.triggers[0]?.pan).toBeCloseTo(0.45, 6);
+
+    // Positional hit near left edge pans to ~ -0.45.
+    const hitLeft = r.route([ev('enemy_hit', { xFx: 1 })], 2);
+    expect(hitLeft.triggers[0]?.pan).toBeCloseTo(-0.45, 3);
+
+    // Authored stereo spread (step.pan !== 0) is preserved verbatim in FmSynthCore!
+    const coreCentered = makeCore();
+    coreCentered.triggerSfx('shield_shatter', 1, 0, 0);
+    const corePanned = makeCore();
+    corePanned.triggerSfx('shield_shatter', 1, 0, 0.45);
+    // Step 0 of shield_shatter has step.pan === 0 (psg_glass_crash) -> receives event pan (+0.45: gainR > gainL).
+    const glassCentered = coreCentered.voices[SFX_VOICE_FIRST]!;
+    const glassPanned = corePanned.voices[SFX_VOICE_FIRST]!;
+    expect(glassCentered.gainL).toBeCloseTo(glassCentered.gainR, 6);
+    expect(glassPanned.gainR).toBeGreaterThan(glassPanned.gainL);
+    // Steps 1 & 2 of shield_shatter have authored step.pan = -0.2 & +0.2 -> preserved identically!
+    const alarmLeftCentered = coreCentered.voices[SFX_VOICE_FIRST + 1]!;
+    const alarmLeftPanned = corePanned.voices[SFX_VOICE_FIRST + 1]!;
+    expect(alarmLeftPanned.gainL).toBeCloseTo(alarmLeftCentered.gainL, 9);
+    expect(alarmLeftPanned.gainR).toBeCloseTo(alarmLeftCentered.gainR, 9);
+    const alarmRightCentered = coreCentered.voices[SFX_VOICE_FIRST + 2]!;
+    const alarmRightPanned = corePanned.voices[SFX_VOICE_FIRST + 2]!;
+    expect(alarmRightPanned.gainL).toBeCloseTo(alarmRightCentered.gainL, 9);
+    expect(alarmRightPanned.gainR).toBeCloseTo(alarmRightCentered.gainR, 9);
+  });
+
+  it('enforces global proc sliding window cap: MAX_PROCS_PER_WINDOW = 2 per 100 ms across arc/napalm/flak', () => {
+    expect(MAX_PROCS_PER_WINDOW).toBe(2);
+    expect(PROC_WINDOW_S).toBe(0.1);
+    expect(SFX_BANK.proc_arc_chain.category).toBe('proc');
+    expect(SFX_BANK.proc_napalm_ignite.category).toBe('proc');
+    expect(SFX_BANK.proc_flak_burst.category).toBe('proc');
+
+    const r = new SfxRouter();
+    // 1st proc at t = 0.00 -> admitted
+    expect(r.route([ev('evolution_proc', { kind: 'arc_chain' })], 0).triggers.map((t) => t.sfx)).toEqual(['proc_arc_chain']);
+    // 2nd proc at t = 0.04 -> admitted (mixed kind!)
+    expect(r.route([ev('evolution_proc', { kind: 'napalm_ignite' })], 0.04).triggers.map((t) => t.sfx)).toEqual(['proc_napalm_ignite']);
+    // 3rd proc at t = 0.08 -> dropped (2 already in [0.00, 0.08] < 100ms)
+    expect(r.route([ev('evolution_proc', { kind: 'flak_burst' })], 0.08).triggers).toHaveLength(0);
+    expect(r.activeProcs(0.08)).toBe(2);
+    // At t = 0.10 -> t=0.00 expired, t=0.04 still inside window -> 1 slot open, admitted!
+    expect(r.route([ev('evolution_proc', { kind: 'flak_burst' })], 0.1).triggers.map((t) => t.sfx)).toEqual(['proc_flak_burst']);
+    // At t = 0.12 -> t=0.04 & t=0.10 both within 100ms -> dropped!
+    expect(r.route([ev('evolution_proc', { kind: 'arc_chain' })], 0.12).triggers).toHaveLength(0);
+    // At t = 0.14 -> t=0.04 expired -> admitted!
+    expect(r.route([ev('evolution_proc', { kind: 'arc_chain' })], 0.14).triggers.map((t) => t.sfx)).toEqual(['proc_arc_chain']);
+  });
+
+  it('handles weapon_level_up kind: max (including Drop-In Lv 3) plus all 4 new sim events and 5 new UI cues', () => {
+    const r = new SfxRouter();
+    // Drop-In Lv 3 cap sends kind: 'max' with value: 3 -> must play MAX fanfare!
+    expect(sfxForEvent(ev('weapon_level_up', { kind: 'max', value: 3 }))?.id).toBe('weapon_level_max');
+
+    const simEvents: AudioSimEvent[] = [
+      ev('evolution_proc', { kind: 'arc_chain' }),
+      ev('evolution_proc', { kind: 'napalm_ignite' }),
+      ev('wingman_fired', { pilot: 0 }),
+      ev('boss_phase_shift'),
+      ev('boss_attack_cue'),
+    ];
+    const simRes = r.route(simEvents, 0);
+    expect(simRes.triggers.map((t) => t.sfx)).toEqual([
+      'proc_arc_chain',
+      'proc_napalm_ignite',
+      'wingman_shot',
+      'boss_phase_shift',
+      'boss_attack_cue',
+    ]);
+
+    const newUiCues: readonly UiCueType[] = [
+      'ui_craft',
+      'ui_blueprint_unlock',
+      'ui_rank_up',
+      'ui_threat_select',
+      'ui_contract_complete',
+    ];
+    const uiRes = r.route(newUiCues.map((c) => ev(c)), 1);
+    expect(uiRes.triggers.map((t) => t.sfx)).toEqual([...newUiCues]);
+
+    // Every new SFX renders finite, audible audio through FmSynthCore.
+    const newIds: readonly SfxId[] = [
+      'proc_arc_chain',
+      'proc_napalm_ignite',
+      'proc_flak_burst',
+      'wingman_shot',
+      'boss_phase_shift',
+      'boss_attack_cue',
+      'ui_craft',
+      'ui_blueprint_unlock',
+      'ui_rank_up',
+      'ui_threat_select',
+      'ui_contract_complete',
+    ];
+    for (const id of newIds) {
+      const core = makeCore();
+      core.triggerSfx(id);
+      const st = stats(renderFrames(core, SR / 2, 'sfx'));
+      expect(st.finite, id).toBe(true);
+      expect(st.peak, id).toBeGreaterThan(0.005);
     }
   });
 });
