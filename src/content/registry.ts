@@ -113,3 +113,6 @@ export const CONTENT_REGISTRY: ContentRegistry = {
   ...BASE_CONTENT,
   contentHash: CONTENT_HASH,
 };
+
+export { BOONS, HAMMERS, SPONSORS } from './boons';
+export { MIRROR_NODES } from './mirror';

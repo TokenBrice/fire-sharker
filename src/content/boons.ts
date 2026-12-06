@@ -8,6 +8,8 @@
 // Pure content data: zero DOM, zero Math.*, zero external imports.
 
 import type {
+  ActiveBoonEntry,
+  ActiveHammerEntry,
   BoonId,
   BoonRarity,
   CoreBoonId,
@@ -863,4 +865,186 @@ export function getHammersForWeapon(weaponId: WeaponId, tier: 1 | 2): readonly H
     if (def.weaponId === weaponId) out.push(def);
   }
   return out;
+}
+
+export function isBoonId(value: unknown): value is BoonId {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(BOONS, value);
+}
+
+export function isHammerId(value: unknown): value is HammerId {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(HAMMERS, value);
+}
+
+const INVERSE_COOLDOWN_BOONS: Readonly<Record<string, number>> = {
+  boon_swarm_point_defense: 15,
+  boon_aegis_reinforced_cell: 120,
+  boon_aegis_afterburner_thrusters: 90,
+};
+
+/**
+ * Pure integer Boon value lookup applying rank (1..maxRank) and rarity scalar (`1.0x / 1.3x / 1.6x`).
+ * Inverse cooldown Boons scale downward with rarity while honoring hard survival floors
+ * (e.g. Reinforced Cell lockout >= 120t).
+ */
+export function getBoonEffectiveValue(boonId: BoonId, rank: number, rarity: BoonRarity): number {
+  const def = BOONS[boonId];
+  const idx = rank <= 1 ? 0 : rank >= def.valuesByRank.length ? def.valuesByRank.length - 1 : rank - 1;
+  const base = def.valuesByRank[idx] ?? def.valuesByRank[0] ?? 0;
+  if (def.isDuo || rarity === 'common' || rarity === 'duo') return base;
+  const multBps = BOON_RARITY_MULT_BPS[rarity];
+  const floor = INVERSE_COOLDOWN_BOONS[boonId];
+  if (floor !== undefined) {
+    // Inverse scaling: Rare (1.3x) -> ~85% cooldown, Heroic (1.6x) -> ~75% cooldown, clamped >= floor.
+    const invBps = rarity === 'heroic' ? 7_500 : 8_500;
+    const scaled = ((base * invBps) - ((base * invBps) % 10_000)) / 10_000;
+    return scaled < floor ? floor : scaled;
+  }
+  // Discrete count Boons scale gently so Napalm Barrage stays 4..6 and Micro-Missile stays 2..5.
+  if (boonId === 'boon_inferno_napalm_barrage') {
+    const bonus = rarity === 'heroic' ? 1 : 0;
+    const v = base + bonus;
+    return v > 6 ? 6 : v;
+  }
+  if (boonId === 'boon_swarm_micro_missile') {
+    const bonus = rarity === 'heroic' ? 1 : 0;
+    return base + bonus;
+  }
+  if (boonId === 'boon_ballistics_salvage_emp') {
+    const bonus = rarity === 'heroic' ? 1 : 0;
+    return base + bonus;
+  }
+  if (boonId === 'boon_swarm_focus_overclock') {
+    // Base is 15_000..17_000 (1.5x..1.7x); scale only the bonus above 10_000.
+    const bonus = base - 10_000;
+    const scaledBonus = ((bonus * multBps) - ((bonus * multBps) % 10_000)) / 10_000;
+    return 10_000 + scaledBonus;
+  }
+  const prod = base * multBps;
+  return (prod - (prod % 10_000)) / 10_000;
+}
+
+/** Returns all Duo Boon IDs eligible for a pilot owning `ownedSponsors` and `ownedBoonIds`. */
+export function getEligibleDuoIds(
+  ownedSponsors: ReadonlySet<SponsorId>,
+  ownedBoonIds: ReadonlySet<BoonId>,
+): DuoBoonId[] {
+  const out: DuoBoonId[] = [];
+  for (const id of DUO_BOON_ORDER) {
+    if (ownedBoonIds.has(id)) continue;
+    const def = BOONS[id];
+    if (def.duoSponsors === null) continue;
+    if (ownedSponsors.has(def.duoSponsors[0]) && ownedSponsors.has(def.duoSponsors[1])) {
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+/** Bitmask over `PlayerShotSlot.hammerFlags` for all 30 Weapon Hammers + v0.4 Swarm Boon shots. */
+export const HAMMER_FLAG = {
+  SPREAD_FLAK: 1 << 0,
+  SPREAD_BUCKSHOT: 1 << 1,
+  SPREAD_RICOCHET: 1 << 2,
+  SPREAD_OVERPRESSURE: 1 << 3,
+  SPREAD_SHRAPNEL_FUSE: 1 << 4,
+  SPREAD_WIDE_SWEEP: 1 << 5,
+  FLAME_NAPALM: 1 << 6,
+  FLAME_BACKDRAFT: 1 << 7,
+  FLAME_JET_LANCE: 1 << 8,
+  FLAME_NAPALM_LINGER: 1 << 9,
+  FLAME_CINDER_BURST: 1 << 10,
+  FLAME_WILDFIRE: 1 << 11,
+  BEAM_RAILBEAM: 1 << 12,
+  BEAM_ARC: 1 << 13,
+  BEAM_REFRACTION: 1 << 14,
+  BEAM_OVERPIERCE: 1 << 15,
+  BEAM_RESONANCE: 1 << 16,
+  BEAM_PRISM_NOVA: 1 << 17,
+  SEEKER_MACROSS: 1 << 18,
+  SEEKER_BREACH: 1 << 19,
+  SEEKER_SALVO: 1 << 20,
+  SEEKER_SWARM_ECHO: 1 << 21,
+  SEEKER_PROXIMITY_FUSE: 1 << 22,
+  SEEKER_FOCUS_OVERCLOCK: 1 << 23,
+  RAIL_RICOCHET: 1 << 24,
+  RAIL_RUPTURE: 1 << 25,
+  RAIL_TWIN_BORE: 1 << 26,
+  RAIL_EXECUTIONER: 1 << 27,
+  RAIL_HYPER_RESONANCE: 1 << 28,
+  RAIL_TUNGSTEN_CORE: 1 << 29,
+  SWARM_BOON_SHOT: 1 << 30,
+} as const;
+
+export const HAMMER_ID_TO_FLAG: Readonly<Record<HammerId, number>> = {
+  ham1_spread_flak: HAMMER_FLAG.SPREAD_FLAK,
+  ham1_spread_buckshot: HAMMER_FLAG.SPREAD_BUCKSHOT,
+  ham1_spread_ricochet: HAMMER_FLAG.SPREAD_RICOCHET,
+  ham2_spread_overpressure: HAMMER_FLAG.SPREAD_OVERPRESSURE,
+  ham2_spread_shrapnel_fuse: HAMMER_FLAG.SPREAD_SHRAPNEL_FUSE,
+  ham2_spread_wide_sweep: HAMMER_FLAG.SPREAD_WIDE_SWEEP,
+  ham1_flame_napalm: HAMMER_FLAG.FLAME_NAPALM,
+  ham1_flame_backdraft: HAMMER_FLAG.FLAME_BACKDRAFT,
+  ham1_flame_jet_lance: HAMMER_FLAG.FLAME_JET_LANCE,
+  ham2_flame_napalm_linger: HAMMER_FLAG.FLAME_NAPALM_LINGER,
+  ham2_flame_cinder_burst: HAMMER_FLAG.FLAME_CINDER_BURST,
+  ham2_flame_wildfire: HAMMER_FLAG.FLAME_WILDFIRE,
+  ham1_beam_railbeam: HAMMER_FLAG.BEAM_RAILBEAM,
+  ham1_beam_arc: HAMMER_FLAG.BEAM_ARC,
+  ham1_beam_refraction: HAMMER_FLAG.BEAM_REFRACTION,
+  ham2_beam_overpierce: HAMMER_FLAG.BEAM_OVERPIERCE,
+  ham2_beam_resonance: HAMMER_FLAG.BEAM_RESONANCE,
+  ham2_beam_prism_nova: HAMMER_FLAG.BEAM_PRISM_NOVA,
+  ham1_seeker_macross: HAMMER_FLAG.SEEKER_MACROSS,
+  ham1_seeker_breach: HAMMER_FLAG.SEEKER_BREACH,
+  ham1_seeker_salvo: HAMMER_FLAG.SEEKER_SALVO,
+  ham2_seeker_swarm_echo: HAMMER_FLAG.SEEKER_SWARM_ECHO,
+  ham2_seeker_proximity_fuse: HAMMER_FLAG.SEEKER_PROXIMITY_FUSE,
+  ham2_seeker_focus_overclock: HAMMER_FLAG.SEEKER_FOCUS_OVERCLOCK,
+  ham1_rail_ricochet: HAMMER_FLAG.RAIL_RICOCHET,
+  ham1_rail_rupture: HAMMER_FLAG.RAIL_RUPTURE,
+  ham1_rail_twin_bore: HAMMER_FLAG.RAIL_TWIN_BORE,
+  ham2_rail_executioner: HAMMER_FLAG.RAIL_EXECUTIONER,
+  ham2_rail_hyper_resonance: HAMMER_FLAG.RAIL_HYPER_RESONANCE,
+  ham2_rail_tungsten_core: HAMMER_FLAG.RAIL_TUNGSTEN_CORE,
+};
+
+export function findActiveBoon(boons: readonly ActiveBoonEntry[], boonId: BoonId): ActiveBoonEntry | undefined {
+  for (let i = 0; i < boons.length; i++) {
+    const b = boons[i]!;
+    if (b.boonId === boonId) return b;
+  }
+  return undefined;
+}
+
+export function hasActiveBoon(boons: readonly ActiveBoonEntry[], boonId: BoonId): boolean {
+  return findActiveBoon(boons, boonId) !== undefined;
+}
+
+export function getActiveBoonValue(boons: readonly ActiveBoonEntry[], boonId: BoonId): number {
+  const entry = findActiveBoon(boons, boonId);
+  if (entry === undefined) return 0;
+  return getBoonEffectiveValue(boonId, entry.rank, entry.rarity);
+}
+
+export function hasActiveHammer(
+  hammers: readonly ActiveHammerEntry[],
+  weaponId: WeaponId,
+  hammerId: HammerId,
+): boolean {
+  for (let i = 0; i < hammers.length; i++) {
+    const h = hammers[i]!;
+    if (h.weaponId === weaponId && h.hammerId === hammerId) return true;
+  }
+  return false;
+}
+
+export function computeWeaponHammerFlags(hammers: readonly ActiveHammerEntry[], weaponId: WeaponId): number {
+  let mask = 0;
+  for (let i = 0; i < hammers.length; i++) {
+    const h = hammers[i]!;
+    if (h.weaponId === weaponId) {
+      mask |= HAMMER_ID_TO_FLAG[h.hammerId];
+    }
+  }
+  return mask;
 }

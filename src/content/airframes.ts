@@ -13,6 +13,14 @@ export interface AirframeUnlockRule {
   readonly summary: string;
 }
 
+/** Direct v0.4 Salvage unlock prices (zero Blueprint or Tech Tier gates in V3 Hangar). */
+export const AIRFRAME_SALVAGE_COSTS: Readonly<Record<AirframeId, number>> = {
+  chassis_balanced: 0,
+  chassis_interceptor: 300,
+  chassis_gunship: 500,
+  chassis_phantom: 800,
+};
+
 export const AIRFRAME_UNLOCK_RULES: Readonly<Record<AirframeId, AirframeUnlockRule>> = {
   chassis_balanced: {
     kind: 'starter',
@@ -34,17 +42,17 @@ export const AIRFRAME_UNLOCK_RULES: Readonly<Record<AirframeId, AirframeUnlockRu
     kind: 'blueprint',
     blueprintId: 'bp_chassis_gunship',
     techTier: 3,
-    salvageCost: 350,
+    salvageCost: 500,
     fragmentCost: 0,
-    summary: 'ACT II BOSS BLUEPRINT (SECTOR 4) + 350 SALVAGE',
+    summary: 'ACT II BOSS BLUEPRINT (SECTOR 4) + 500 SALVAGE',
   },
   chassis_phantom: {
     kind: 'blueprint',
     blueprintId: 'bp_chassis_phantom',
     techTier: 3,
-    salvageCost: 400,
+    salvageCost: 800,
     fragmentCost: 0,
-    summary: 'ACT III BOSS BLUEPRINT (SECTOR 6) + 400 SALVAGE',
+    summary: 'ACT III BOSS BLUEPRINT (SECTOR 6) + 800 SALVAGE',
   },
 };
 

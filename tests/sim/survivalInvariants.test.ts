@@ -33,7 +33,7 @@ import {
   SHATTER_PULSE_R_FX,
   TICK_NEVER,
 } from '@sim/constants';
-import { divFloor, fxSegmentHitsCircle } from '@sim/math/fixed';
+import { fxSegmentHitsCircle } from '@sim/math/fixed';
 import { allocEnemy, allocEnemyBullet, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
@@ -155,7 +155,7 @@ function shatterHit(world: WorldState): void {
 /* ------------------------------------------------------------------ */
 
 describe('zero-credit capacitor gates', () => {
-  const SOURCES: readonly CapSource[] = ['trickle', 'graze', 'kill', 'medal'];
+  const SOURCES: readonly CapSource[] = ['trickle', 'graze', 'kill', 'medal', 'tempest'];
 
   const GATES: readonly { readonly name: string; readonly apply: (p: PlayerState, world: WorldState) => void }[] = [
     { name: 'iFrames', apply: (p) => void (p.iFrames = BOMB_POST_BLAST_IFRAMES_TICKS) },
@@ -169,6 +169,7 @@ describe('zero-credit capacitor gates', () => {
     kill: 30_000,
     medal: CAPACITOR_MEDAL_BASE,
     close_kill: 0,
+    tempest: 150_000,
   };
 
   for (const gate of GATES) {
@@ -457,7 +458,7 @@ describe('2-Shatter Breaker', () => {
 /* ------------------------------------------------------------------ */
 
 describe('ShatterPulse', () => {
-  it('clears bullets within 36 px on the same tick, credits 0 and halves the sortie multiplier', () => {
+  it('clears bullets within 36 px on the same tick, credits 0 and trims sortie bonus by -25%', () => {
     const world = makeWorld();
     const p = p1(world);
     p.shieldCharges = 1;
@@ -485,24 +486,25 @@ describe('ShatterPulse', () => {
     expect(pulse?.radiusFx).toBe(SHATTER_PULSE_R_FX);
     expect(pulse?.pilot).toBe(0);
 
+    // Bonus 10_000 * 0.75 = 7_500 -> sortie mult 17_500 (x1.75), debt = 2_500.
     expect(world.economy.medalChainBps).toBe(10_000);
-    expect(world.economy.shatterDebtBps).toBe(10_000);
-    expect(computeSortieMultiplierBps(world)).toBe(divFloor(before, 2));
+    expect(world.economy.shatterDebtBps).toBe(2_500);
+    expect(computeSortieMultiplierBps(world)).toBe(17_500);
   });
 
-  it('a graze-only x2.50 multiplier halves to exactly x1.25, and mixed chains split the halving', () => {
+  it('a graze-only x2.50 multiplier trims its bonus -25% to x2.125, and mixed chains split the trim', () => {
     const grazeOnly = makeWorld();
     const pA = p1(grazeOnly);
     pA.shieldCharges = 1;
     grazeOnly.economy.grazeMomentumBps = 15_000;
     expect(computeSortieMultiplierBps(grazeOnly)).toBe(25_000);
     shatterHit(grazeOnly);
-    expect(grazeOnly.economy.grazeMomentumBps).toBe(2_500);
+    expect(grazeOnly.economy.grazeMomentumBps).toBe(11_250);
     expect(grazeOnly.economy.shatterDebtBps).toBe(0);
     expect(grazeOnly.economy.medalChainBps).toBe(0);
-    expect(computeSortieMultiplierBps(grazeOnly)).toBe(12_500);
+    expect(computeSortieMultiplierBps(grazeOnly)).toBe(21_250);
 
-    // x2.50 from medal 5_000 + graze 10_000: the medal chain absorbs the cut, graze is preserved.
+    // x2.50 from medal 5_000 + graze 10_000: bonus 15_000 -> 11_250 (medal 5_000 kept, graze trimmed to 6_250).
     const mixed = makeWorld();
     const pB = p1(mixed);
     pB.shieldCharges = 1;
@@ -511,9 +513,9 @@ describe('ShatterPulse', () => {
     expect(computeSortieMultiplierBps(mixed)).toBe(25_000);
     shatterHit(mixed);
     expect(mixed.economy.medalChainBps).toBe(5_000);
-    expect(mixed.economy.grazeMomentumBps).toBe(0);
-    expect(mixed.economy.shatterDebtBps).toBe(2_500);
-    expect(computeSortieMultiplierBps(mixed)).toBe(12_500);
+    expect(mixed.economy.grazeMomentumBps).toBe(6_250);
+    expect(mixed.economy.shatterDebtBps).toBe(0);
+    expect(computeSortieMultiplierBps(mixed)).toBe(21_250);
 
     // Below x1.00 there is nothing to halve.
     const floor = makeWorld();
@@ -924,8 +926,8 @@ describe('Shark Fire leading-edge cap', () => {
     const originY = 80_000;
     const target = spawnDummy(world, originY - SHARK_FIRE_MAX_EDGE_FX);
     fireAndFly(world);
-    // Leading edge pinned at 250 px -> plume center at dy = 242 px (radius 8 px) -> falloff 7_664 bps -> 996 SubHp.
-    expect(target.hpSub).toBe(1_000_000 - 996);
+    // Leading edge pinned at 250 px -> plume center at dy = 242 px (radius 8 px) -> falloff 7_664 bps -> 881 SubHp (v0.4 Lv 1 Flame 1_150 SubHp base).
+    expect(target.hpSub).toBe(1_000_000 - 881);
   });
 
   it('the plume never reaches a target beyond the 250 px leading edge', () => {
@@ -956,6 +958,6 @@ describe('Shark Fire leading-edge cap', () => {
     stepWeaponsAndWingmen(world, [INPUT_BIT.FIRE, 0], CONTENT_REGISTRY);
     stepMotionAndEnemyAI(world, CONTENT_REGISTRY);
     stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
-    expect(target.hpSub).toBe(100_000 - 650);
+    expect(target.hpSub).toBe(100_000 - 490);
   });
 });

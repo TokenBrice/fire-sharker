@@ -268,7 +268,7 @@ describe('v0.1b-G3 Co-op Gate — no friendly fire, no player-player collision',
 /* ------------------------------------------------------------------ */
 
 describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
-  it('an unshielded P2 death costs only P2 a life and opens a 240t beacon; untouched expiry applies Lv -1 exactly once', () => {
+  it('an unshielded P2 death costs only P2 a life and opens a 240t beacon; untouched expiry preserves Lv & pProgress (v0.4 zero hit-loss)', () => {
     expect(RESCUE_BEACON_FULL_TICKS).toBe(240);
     expect(RESPAWN_IFRAMES_TICKS).toBe(120);
     const world = makeWorld('coop');
@@ -299,17 +299,17 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
     step(world, QUIET_REGISTRY); // tick 240: untouched expiry
     expect(p2.status).toBe('Alive');
     expect(p2.beacon.active).toBe(false);
-    expect(p2.weaponLevel).toBe(2); // Lv -1, never Lv 1
-    expect(p2.pProgress).toBe(0);
+    expect(p2.weaponLevel).toBe(3); // v0.4 zero hit/death power loss
+    expect(p2.pProgress).toBe(2);
     expect(p2.shieldCharges).toBe(0);
     expect(p2.iFrames).toBe(RESPAWN_IFRAMES_TICKS);
     expect(p2.lives).toBe(2);
     expect(p2.bombs).toBe(0);
     expect(eventTypes(world)).toContain('player_respawn');
-    expect(tickEvents(world).find((e) => e.type === 'weapon_level_down')).toMatchObject({ pilot: 1, value: 2 });
+    expect(tickEvents(world).find((e) => e.type === 'weapon_level_down')).toBeUndefined();
 
     stepN(world, QUIET_REGISTRY, 300);
-    expect(p2.weaponLevel).toBe(2); // the penalty is never applied a second time
+    expect(p2.weaponLevel).toBe(3);
     expect(p2.lives).toBe(2);
     expect(p2.shieldCharges).toBe(0); // no free shield
     expect(p2.bombs).toBe(0);
@@ -326,27 +326,28 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
     expect(p2.status).toBe('DownedBeacon');
 
     // Two shared P icons collected by P1 while P2 is down:
-    // Icon #1 levels P1 Lv1->Lv2 (with 2t hit-stop); Icon #2 advances P1 to Lv2+ (pProgress 1).
+    // v0.4 [2, 3, 4, 5, 6] curve: Icon #1 advances P1 to Lv1+ (pProgress 1); Icon #2 levels P1 Lv1->Lv2 (with 2t hit-stop).
     // P2 banks both icons on the beacon while downed.
+    spawnPickup(world, 'power', p1.x, p1.y, 0);
+    step(world, QUIET_REGISTRY);
+    expect(p1.weaponLevel).toBe(1);
+    expect(p1.pProgress).toBe(1);
+    expect(world.hitStopTicks).toBe(0);
+    expect(p2.beacon.interveningPIcons).toBe(1);
+    expect(p2.weaponLevel).toBe(3);
+    expect(p2.status).toBe('DownedBeacon');
+
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
     expect(p1.weaponLevel).toBe(2);
     expect(p1.pProgress).toBe(0);
     expect(world.hitStopTicks).toBe(2);
-    expect(p2.beacon.interveningPIcons).toBe(1);
-    expect(p2.weaponLevel).toBe(3);
-    expect(p2.status).toBe('DownedBeacon');
-    // Drain the 2-tick level-up hit-stop before collecting the second icon.
-    stepN(world, QUIET_REGISTRY, 2);
-    expect(world.hitStopTicks).toBe(0);
-
-    spawnPickup(world, 'power', p1.x, p1.y, 0);
-    step(world, QUIET_REGISTRY);
-    expect(p1.weaponLevel).toBe(2);
-    expect(p1.pProgress).toBe(1);
     expect(p2.beacon.interveningPIcons).toBe(2);
     expect(p2.weaponLevel).toBe(3);
     expect(p2.status).toBe('DownedBeacon');
+    // Drain the 2-tick level-up hit-stop before flying to the beacon.
+    stepN(world, QUIET_REGISTRY, 2);
+    expect(world.hitStopTicks).toBe(0);
 
     // P1 flies within the 20 px touch radius.
     p1.x = p2.beacon.x;
@@ -363,8 +364,8 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
     }
     expect(p2.status).toBe('Alive');
     expect(ticks).toBeLessThanOrEqual(RESCUE_BEACON_FAST_TICKS + 1);
-    expect(p2.weaponLevel).toBe(3); // tier preserved by the touch
-    expect(p2.pProgress).toBe(2); // pre-death 0 + 2 intervening icons (3 needed for Lv 4)
+    expect(p2.weaponLevel).toBe(3); // tier preserved
+    expect(p2.pProgress).toBe(2); // pre-death 0 + 2 intervening icons (4 needed for Lv 4 on v0.4 curve)
     expect(tickEvents(world).filter((e) => e.type === 'power_pickup')).toHaveLength(1); // coalesced single callout
     expect(p2.shieldCharges).toBe(0);
     expect(p2.iFrames).toBe(RESPAWN_IFRAMES_TICKS);
@@ -421,11 +422,11 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
     // A downed pilot can never pick or reroll.
     expect(applyRetrofitCommand(world, { atTick: world.tick, pilot: 1, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(false);
 
-    // P icons caught by P1 while P2 is downed keep banking on the beacon (P1 Lv 1 -> Lv 2, not surplus).
+    // P icons caught by P1 while P2 is downed keep banking on the beacon (P1 Lv 1 -> Lv 1+, not surplus).
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
-    expect(p1.weaponLevel).toBe(2);
-    expect(p1.pProgress).toBe(0);
+    expect(p1.weaponLevel).toBe(1);
+    expect(p1.pProgress).toBe(1);
     expect(p2.beacon.interveningPIcons).toBe(1);
     expect(p2.status).toBe('DownedBeacon');
   });
@@ -503,13 +504,13 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     expect(world.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);
     expect(world.timeline.sectorIndex).toBe(1);
     expect(world.boss.active).toBe(false);
-    // Emergency redeploy: P2 is back with exactly one life and no shield.
+    // Emergency redeploy: P2 is back at canonical 2P formation X (159 px = CENTER_X + 24 px) with 1 life and no shield.
     expect(p2.status).toBe('Alive');
     expect(p2.active).toBe(true);
     expect(p2.lives).toBe(1);
     expect(p2.shieldCharges).toBe(0);
     expect(p2.iFrames).toBe(RESPAWN_IFRAMES_TICKS);
-    expect(p2.x).toBe(CENTER_X_FX);
+    expect(p2.x).toBe(CENTER_X_FX + 6_144);
     expect(p2.y).toBe(REDEPLOY_Y_FX);
     // P1 keeps everything they carried into the hand-off.
     expect(p1.status).toBe('Alive');
@@ -613,19 +614,22 @@ describe('v0.1b-G3 Co-op Gate — simultaneous double-down', () => {
 /* ------------------------------------------------------------------ */
 
 describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze', () => {
-  it('one P icon advances BOTH pilots along the ramping [1, 2, 3] curve (6 total to Lv 4) with deterministic hit-stop and events', () => {
-    expect(P_ICONS_FOR_NEXT_TIER).toEqual([1, 2, 3]);
+  it('one P icon advances BOTH pilots along the v0.4 ramping [2, 3, 4, 5, 6] curve (9 total to Lv 4 cap) with deterministic hit-stop and events', () => {
+    expect(P_ICONS_FOR_NEXT_TIER).toEqual([2, 3, 4, 5, 6]);
     const world = makeWorld('coop');
     const p1 = world.players[0];
     const p2 = world.players[1];
-    // Expected [level, pProgress, hitStopTicks, eventType] after each of 6 icons from Lv 1 -> Lv 4.
+    // Expected [level, pProgress, hitStopTicks, eventType] after each of 9 icons from Lv 1 -> Lv 4 (rules.maxWeaponLevel = 4).
     const steps: readonly (readonly [number, number, number, 'weapon_level_up' | 'power_pickup'])[] = [
-      [2, 0, 2, 'weapon_level_up'], // #1: Lv 1 -> Lv 2 (1 icon)
-      [2, 1, 0, 'power_pickup'],    // #2: Lv 2+
-      [3, 0, 2, 'weapon_level_up'], // #3: Lv 2 -> Lv 3 (2 icons)
-      [3, 1, 0, 'power_pickup'],    // #4: Lv 3+
-      [3, 2, 0, 'power_pickup'],    // #5: Lv 3++
-      [4, 0, 4, 'weapon_level_up'], // #6: Lv 3 -> Lv 4 MAX (3 icons, 4t hit-stop)
+      [1, 1, 0, 'power_pickup'],    // #1: Lv 1+
+      [2, 0, 2, 'weapon_level_up'], // #2: Lv 1 -> Lv 2 (2 icons)
+      [2, 1, 0, 'power_pickup'],    // #3: Lv 2+
+      [2, 2, 0, 'power_pickup'],    // #4: Lv 2++
+      [3, 0, 2, 'weapon_level_up'], // #5: Lv 2 -> Lv 3 (3 icons)
+      [3, 1, 0, 'power_pickup'],    // #6: Lv 3+
+      [3, 2, 0, 'power_pickup'],    // #7: Lv 3++
+      [3, 3, 0, 'power_pickup'],    // #8: Lv 3+++
+      [4, 0, 4, 'weapon_level_up'], // #9: Lv 3 -> Lv 4 MAX (4 icons, 4t hit-stop)
     ];
     for (const [expLv, expProg, expHitStop, expEv] of steps) {
       while (world.hitStopTicks > 0) step(world, QUIET_REGISTRY);
@@ -642,7 +646,7 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
         expect(evs[0]!.kind).toBe('max');
       }
     }
-    // Drain 4-tick MAX hit-stop, then collect a 7th surplus P icon: pays Squadron ONCE.
+    // Drain 4-tick MAX hit-stop, then collect a 10th surplus P icon: pays Squadron ONCE.
     stepN(world, QUIET_REGISTRY, 4);
     expect(world.hitStopTicks).toBe(0);
     p1.shieldCharges = 0;
@@ -659,19 +663,21 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     expect(p2.capacitorGauge).toBe(30_000 + 20);
   });
 
-  it('weapon_level_down fires only when level strictly drops (never at Lv 1 or when Power Retention saves the tier)', () => {
+  it('zero hit/death power loss: unshielded deaths at any tier preserve weaponLevel and emit zero weapon_level_down', () => {
     // Lv 1 solo death: no level drop -> no weapon_level_down event.
     const lv1World = makeWorld('solo');
     expect(lv1World.players[0].weaponLevel).toBe(1);
     forceUnshieldedHit(lv1World, QUIET_REGISTRY, 0);
     expect(eventTypes(lv1World)).not.toContain('weapon_level_down');
 
-    // Lv 3 solo death without Power Retention -> drops to Lv 2 and emits weapon_level_down.
+    // Lv 3 solo death without Power Retention -> v0.4 zero hit-loss preserves Lv 3 & pProgress!
     const lv3World = makeWorld('solo');
     lv3World.players[0].weaponLevel = 3;
+    lv3World.players[0].pProgress = 2;
     forceUnshieldedHit(lv3World, QUIET_REGISTRY, 0);
-    expect(lv3World.players[0].weaponLevel).toBe(2);
-    expect(tickEvents(lv3World).find((e) => e.type === 'weapon_level_down')).toMatchObject({ pilot: 0, value: 2 });
+    expect(lv3World.players[0].weaponLevel).toBe(3);
+    expect(lv3World.players[0].pProgress).toBe(2);
+    expect(eventTypes(lv3World)).not.toContain('weapon_level_down');
 
     // Lv 3 solo death WITH Power Retention -> keeps Lv 3 and emits zero weapon_level_down.
     const retainedWorld = makeWorld('solo', 'sec_1_emerald_foothills', SEED, {
@@ -838,14 +844,12 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     p1.y = p2.beacon.y;
     step(world, QUIET_REGISTRY);
     expect(p2.beacon.touchedByPartner).toBe(true);
-    // P1 (Lv 1) catches a power icon while P2 is down: P1 levels to Lv 2 (2t hit-stop), P2 banks it (no surplus yet).
+    // P1 (Lv 1) catches a power icon while P2 is down: P1 advances to Lv 1+ (0 hit-stop), P2 banks it (no surplus yet).
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
-    expect(p1.weaponLevel).toBe(2);
-    expect(p1.pProgress).toBe(0);
+    expect(p1.weaponLevel).toBe(1);
+    expect(p1.pProgress).toBe(1);
     expect(p2.beacon.interveningPIcons).toBe(1);
-    // Drain the 2-tick level-up hit-stop before counting beacon redeploy ticks.
-    stepN(world, QUIET_REGISTRY, 2);
     let salvageBefore = world.economy.currentSectorSalvage;
     let scoreBefore = world.economy.score;
     let ticks = 0;
@@ -897,7 +901,7 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     expect(world.economy.currentSectorSalvage).toBe(salvageBefore + 12);
     expect(world.economy.score).toBe(scoreBefore + 1_000);
 
-    // An untouched Lv 4 beacon redeploys at Lv 3, so a banked icon is real progress, never surplus.
+    // An untouched Lv 4 beacon also redeploys at Lv 4 (v0.4 zero death power loss), so a surplus icon is NOT banked and pays strictly once.
     const world2 = makeWorld('coop');
     const q1 = world2.players[0];
     const q2 = world2.players[1];
@@ -908,11 +912,11 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     spawnPickup(world2, 'power', q1.x, q1.y, 0);
     step(world2, QUIET_REGISTRY);
     expect(world2.economy.currentSectorSalvage - salvage2).toBe(12); // P1's surplus, once
-    expect(q2.beacon.interveningPIcons).toBe(1); // banked: the Lv -1 redeploy can use it
+    expect(q2.beacon.interveningPIcons).toBe(0); // not banked: untouched redeploy stays Lv 4
     stepN(world2, QUIET_REGISTRY, RESCUE_BEACON_FULL_TICKS);
     expect(q2.status).toBe('Alive');
-    expect(q2.weaponLevel).toBe(3);
-    expect(q2.pProgress).toBe(1);
+    expect(q2.weaponLevel).toBe(4);
+    expect(q2.pProgress).toBe(0);
     expect(world2.economy.currentSectorSalvage).toBe(salvage2 + 12); // no second payout
 
     // Even if P1 (Lv 4) collects an icon BEFORE touching P2's Lv 4 beacon and touches it afterwards,
@@ -942,14 +946,14 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     const p1 = world.players[0];
     const p2 = world.players[1];
     p1.weaponLevel = 3;
-    p1.pProgress = 2;
+    p1.pProgress = 3; // 1 pip short of Lv 4 on v0.4 [2, 3, 4, 5, 6] curve
     p2.weaponLevel = 3;
-    p2.pProgress = 2;
+    p2.pProgress = 3;
 
     forceUnshieldedHit(world, QUIET_REGISTRY, 1);
     expect(p2.status).toBe('DownedBeacon');
     expect(p2.beacon.preDeathLevel).toBe(3);
-    expect(p2.beacon.preDeathPProgress).toBe(2);
+    expect(p2.beacon.preDeathPProgress).toBe(3);
 
     // P1 touches P2's beacon so P2 will redeploy at Lv 3++ (1 pip short of Lv 4).
     p1.x = p2.beacon.x;

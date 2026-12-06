@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { AIRFRAMES } from '@content/airframes';
+import { BOONS, HAMMERS } from '@content/boons';
 import { BOSSES } from '@content/bosses';
 import { ENEMIES, ORDNANCE } from '@content/enemies';
 import { MASTERY_TREES } from '@content/mastery';
@@ -18,11 +19,14 @@ import { SECTOR_1 } from '@content/sectors/sector1';
 import type { BankedRunRewards, PilotLoadout, SquadronSaveV2 } from '@content/saveTypes';
 import {
   BGM_BOSS_SECTOR,
+  DEFAULT_RUN_RULES,
   LOADOUT_FLAG,
+  PAR_BUILD_BY_SECTOR,
   type AirframeId,
   type BlueprintId,
   type ContentRegistry,
   type EvolutionId,
+  type HammerId,
   type ModuleId,
   type ModuleSlot,
   type ModuleTier,
@@ -31,6 +35,7 @@ import {
   type RetrofitId,
   type SectorDef,
   type WeaponId,
+  type WeaponLevel,
 } from '@content/types';
 import {
   applyMilestoneUnlocks,
@@ -46,7 +51,10 @@ import {
   BPS_ONE,
   MAX_CAPACITOR_BONUS_BPS,
   MAX_PERM_DPS_BONUS_BPS,
+  MAX_WEAPON_LEVEL,
   PROTO_REINFORCED_PENALTY_BPS,
+  P_ICONS_FOR_NEXT_TIER,
+  P_SUBSTEP_CAP_BPS,
   P_SUBSTEP_DMG_BONUS_BPS,
   SHARK_FIRE_MAX_EDGE_FX,
   TICK_HZ,
@@ -90,7 +98,9 @@ const MASTERY_MAX_BPS = 1_500;
 const DRAIN_MAX_TICKS = 400;
 
 const WEAPON_IDS: readonly WeaponId[] = ['wpn_beam', 'wpn_flame', 'wpn_spread'];
+const ALL_5_WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail'];
 const LEVELS: readonly (1 | 2 | 3 | 4)[] = [1, 2, 3, 4];
+const ALL_6_LEVELS: readonly WeaponLevel[] = [1, 2, 3, 4, 5, 6];
 
 /** Sector 1 with every scripted spawn removed so only the fixture target exists. */
 const QUIET_SECTOR_1: SectorDef = {
@@ -292,12 +302,12 @@ describe('v0.1b-G1 Budget Gate — sim-delivered DPS at every tier', () => {
     }
   });
 
-  it('Lv 4 wpn_flame delivers 684.00 close DPS, positive seared DPS near the 250 px edge, and 0 DPS beyond 250 px', () => {
+  it('Lv 4 wpn_flame delivers 625.00 close DPS, positive seared DPS near the 250 px edge, and 0 DPS beyond 250 px', () => {
     expect(CONTENT_REGISTRY.weapons.wpn_flame.hardRangeCapFx).toBe(SHARK_FIRE_MAX_EDGE_FX);
     expect(SHARK_FIRE_MAX_EDGE_FX).toBe(250 * 256);
     const inRange = measureDps({ weaponId: 'wpn_flame', evolutionId: null, level: 4, masteryBps: 0, wingman: false, distancePx: PB_PX });
-    expect(inRange.removedSub).toBe(684_000);
-    expect(dps(inRange.removedSub)).toBe(684);
+    expect(inRange.removedSub).toBe(625_000);
+    expect(dps(inRange.removedSub)).toBe(625);
     const nearEdge = measureDps({ weaponId: 'wpn_flame', evolutionId: null, level: 4, masteryBps: 0, wingman: false, distancePx: FLAME_NEAR_EDGE_PX });
     expect(nearEdge.removedSub).toBeGreaterThan(200_000);
     expect(nearEdge.removedSub).toBeLessThan(inRange.removedSub);
@@ -306,8 +316,8 @@ describe('v0.1b-G1 Budget Gate — sim-delivered DPS at every tier', () => {
     expect(dps(beyond.removedSub)).toBe(0);
   });
 
-  it('wpn_beam: 260 / 380 / 430 / 550 DPS at every tier, identical at point-blank and long range', () => {
-    const expected = [260_000, 380_000, 430_000, 550_000];
+  it('wpn_beam: 196 / 295 / 410 / 550 DPS at Lv 1..4, identical at point-blank and long range', () => {
+    const expected = [196_000, 295_000, 410_000, 550_000];
     for (const distancePx of [PB_PX, LONG_PX]) {
       for (const level of LEVELS) {
         const sample = baseSample('wpn_beam', level, distancePx);
@@ -317,8 +327,8 @@ describe('v0.1b-G1 Budget Gate — sim-delivered DPS at every tier', () => {
     }
   });
 
-  it('wpn_flame: 276 / 408 / 528 / 684 close DPS, active at 240 px near-edge, and 0 beyond the 250 px hard cap', () => {
-    const expected = [276_000, 408_000, 528_000, 684_000];
+  it('wpn_flame: 215 / 325 / 460 / 625 close DPS at Lv 1..4, active at 240 px near-edge, and 0 beyond the 250 px hard cap', () => {
+    const expected = [215_000, 325_000, 460_000, 625_000];
     for (const level of LEVELS) {
       const inRange = baseSample('wpn_flame', level);
       expect(inRange.removedSub, `wpn_flame Lv${level}`).toBe(expected[level - 1]);
@@ -329,10 +339,10 @@ describe('v0.1b-G1 Budget Gate — sim-delivered DPS at every tier', () => {
     }
   });
 
-  it('wpn_spread: exact point-blank 260 / 420 / 570 / 732 DPS and long-range falloff 144 / 297 / 342 / 421.2 DPS', () => {
-    const expectedPb = [260_000, 420_000, 570_000, 732_000];
+  it('wpn_spread: exact point-blank 200 / 310 / 440 / 600 DPS and long-range falloff 117 / 243 / 306 / 387 DPS at Lv 1..4', () => {
+    const expectedPb = [200_000, 310_000, 440_000, 600_000];
     // Exact integer scaling at farBps = 9_000 across center + inner pair at 260 px.
-    const expectedLong = [144_000, 297_000, 342_000, 421_200];
+    const expectedLong = [117_000, 243_000, 306_000, 387_000];
     for (const level of LEVELS) {
       const pb = baseSample('wpn_spread', level);
       expect(pb.removedSub, `wpn_spread Lv${level} PB`).toBe(expectedPb[level - 1]);
@@ -342,21 +352,23 @@ describe('v0.1b-G1 Budget Gate — sim-delivered DPS at every tier', () => {
     }
   });
 
-  it('sub-step overdrive (+5% per pip) always leaves a >= +15% jump from Lv 3++ to Lv 4 across all 3 weapons', () => {
-    expect(P_SUBSTEP_DMG_BONUS_BPS).toBe(500);
+  it('sub-step overdrive (+4% per pip, capped at +10%) always leaves a >= +15% jump from Lv 3+++ to Lv 4 across all 3 legacy weapons', () => {
+    expect(P_SUBSTEP_DMG_BONUS_BPS).toBe(400);
+    expect(P_SUBSTEP_CAP_BPS).toBe(1_000);
+    expect(P_ICONS_FOR_NEXT_TIER).toEqual([2, 3, 4, 5, 6]);
     for (const weaponId of WEAPON_IDS) {
-      const lv3PlusPlus = measureDps({
+      const lv3MaxPips = measureDps({
         weaponId,
         evolutionId: null,
         level: 3,
         masteryBps: 0,
         wingman: false,
         distancePx: PB_PX,
-        pProgress: 2,
+        pProgress: 3,
       });
       const lv4 = baseSample(weaponId, 4, PB_PX);
-      const jumpRatio = (lv4.removedSub - lv3PlusPlus.removedSub) / lv3PlusPlus.removedSub;
-      expect(jumpRatio, `${weaponId} Lv3++ -> Lv4 jump`).toBeGreaterThanOrEqual(0.15);
+      const jumpRatio = (lv4.removedSub - lv3MaxPips.removedSub) / lv3MaxPips.removedSub;
+      expect(jumpRatio, `${weaponId} Lv3+++ -> Lv4 jump`).toBeGreaterThanOrEqual(0.15);
     }
   });
 });
@@ -517,13 +529,13 @@ describe('v0.1b-G1 Budget Gate — permanent single-target DPS budget (max maste
 /* ------------------------------------------------------------------ */
 
 describe('v0.1b-G1 Budget Gate — evol_flame_napalm ground DoT', () => {
-  it('declares 2_400 / 3_600 / 4_800 / 6_000 SubHp/s for 3 s and the live sim delivers exactly that per tick', () => {
+  it('declares 1_800 / 2_700 / 3_600 / 4_800 / 6_000 / 7_200 SubHp/s for 3 s and the live sim delivers exactly that per tick', () => {
     const evo = CONTENT_REGISTRY.evolutions.evol_flame_napalm;
     expect(evo.singleTargetBps).toBe(9_000);
     const behavior = evo.behaviors[0];
     if (behavior === undefined || behavior.kind !== 'burn' || behavior.dpsSubByLevel === undefined) throw new Error('napalm must burn');
     const byLevel = behavior.dpsSubByLevel;
-    expect(byLevel).toEqual([2_400, 3_600, 4_800, 6_000]);
+    expect(byLevel).toEqual([1_800, 2_700, 3_600, 4_800, 6_000, 7_200]);
     expect(behavior.durationTicks).toBe(180);
     for (const level of LEVELS) {
       const world = makeSoloWorld(makeLoadout('wpn_flame', 'evol_flame_napalm'), level, 0, false);
@@ -1165,7 +1177,7 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
     // Tech Tier gate enforced even when boss blueprints + salvage are present.
     const withBlueprints: SquadronSaveV2 = {
       ...fresh,
-      salvage: 1_100,
+      salvage: 1_650,
       techTier: 3,
       unlockedBlueprints: ['bp_chassis_interceptor', 'bp_chassis_gunship', 'bp_chassis_phantom'],
     };
@@ -1173,14 +1185,14 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
     expect(unlockAirframe({ ...withBlueprints, techTier: 2 }, 'chassis_gunship')).toBeNull();
     expect(unlockAirframe({ ...withBlueprints, techTier: 2 }, 'chassis_phantom')).toBeNull();
 
-    // With boss blueprints + matching Tech Tier owned, each chassis crafts for its exact Salvage cost (300 / 350 / 400).
+    // With boss blueprints + matching Tech Tier owned, each chassis crafts for its v0.4 Salvage cost (300 / 500 / 800).
     const withValk = unlockAirframe(withBlueprints, 'chassis_interceptor') as SquadronSaveV2;
-    expect(withValk.salvage).toBe(800);
+    expect(withValk.salvage).toBe(1_350);
     expect(withValk.unlockedAirframes).toContain('chassis_interceptor');
     expect(unlockAirframe(withValk, 'chassis_interceptor')).toBeNull(); // idempotent
 
     const withIron = unlockAirframe(withValk, 'chassis_gunship') as SquadronSaveV2;
-    expect(withIron.salvage).toBe(450);
+    expect(withIron.salvage).toBe(850);
     expect(withIron.unlockedAirframes).toContain('chassis_gunship');
 
     const withPhantom = unlockAirframe(withIron, 'chassis_phantom') as SquadronSaveV2;
@@ -1331,6 +1343,199 @@ describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px (<= 1.
           }
         }
       }
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* v0.4 W1 Exit Gate — 5 Weapons Lv 1->6, Par TTK & Hades DPS Caps     */
+/* ------------------------------------------------------------------ */
+
+function measureV04Dps(opts: {
+  readonly weaponId: WeaponId;
+  readonly level: WeaponLevel;
+  readonly distancePx?: number;
+  readonly pProgress?: number;
+  readonly hammers?: readonly HammerId[];
+  readonly boons?: readonly { readonly id: keyof typeof BOONS; readonly rarity: 'common' | 'rare' | 'heroic'; readonly rank: number }[];
+  readonly isBossPart?: boolean;
+  readonly focus?: boolean;
+}): number {
+  const resolved = resolvePlayerLoadout(makeLoadout(opts.weaponId, null), CONTENT_REGISTRY, { masteryBps: 0 });
+  const world = createWorldState({
+    contentHash: CONTENT_HASH,
+    runSeed: 17,
+    mode: 'solo',
+    sectorId: 'sec_1_emerald_foothills',
+    sectorIndex: 0,
+    loadouts: [resolved, null],
+    startWeaponLevel: opts.level,
+    initialAutofire: [false, false],
+    initialRerolls: 0,
+    rules: { ...DEFAULT_RUN_RULES, maxWeaponLevel: 6 },
+  });
+  const p = world.players[0];
+  p.pProgress = opts.pProgress ?? 0;
+  for (const hId of opts.hammers ?? []) {
+    p.hammers.push({ weaponId: opts.weaponId, hammerId: hId });
+  }
+  for (const b of opts.boons ?? []) {
+    p.boons.push({ boonId: b.id, rarity: b.rarity, rank: b.rank });
+  }
+  const target = spawnStationaryTarget(world, opts.distancePx ?? PB_PX, TARGET_R_PX);
+  if (opts.isBossPart) {
+    target.bossPartId = 'boss_s1_colossus_core';
+    target.layer = 'ground';
+  }
+  const hp0 = target.hpSub;
+  const inputMask = INPUT_BIT.FIRE | (opts.focus ? INPUT_BIT.FOCUS : 0);
+  for (let t = 0; t < WINDOW_TICKS; t++) {
+    stepWorld(world, inputMask, 0, QUIET_REGISTRY);
+  }
+  for (let t = 0; t < DRAIN_MAX_TICKS; t++) {
+    if (!anyActiveShot(world) && target.burnTicks <= 0) break;
+    stepWorld(world, 0, 0, QUIET_REGISTRY);
+  }
+  expect(target.hpSub).toBeGreaterThan(0);
+  return hp0 - target.hpSub;
+}
+
+describe('v0.4 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps, Par TTK & Hades Caps', () => {
+  const EXPECTED_V04_DPS: Readonly<Record<WeaponId, readonly [number, number, number, number, number, number]>> = {
+    wpn_beam: [196, 295, 410, 550, 720, 920],
+    wpn_flame: [215, 325, 460, 625, 825, 1_050],
+    wpn_spread: [200, 310, 440, 600, 800, 1_040],
+    wpn_seeker: [190, 285, 395, 530, 690, 880],
+    wpn_rail: [205, 310, 435, 590, 775, 1_000],
+  };
+
+  it('all 5 weapons define 6 tiers (MAX_WEAPON_LEVEL = 6), satisfy 600 % cooldownTicks === 0, and deliver exact v0.4 DPS', () => {
+    expect(MAX_WEAPON_LEVEL).toBe(6);
+    for (const weaponId of ALL_5_WEAPON_IDS) {
+      const def = CONTENT_REGISTRY.weapons[weaponId];
+      expect(def.tiers).toHaveLength(6);
+      for (const level of ALL_6_LEVELS) {
+        const tier = def.tiers[level - 1]!;
+        expect(tier.level).toBe(level);
+        expect(WINDOW_TICKS % tier.cooldownTicks, `${weaponId} Lv${level} cd=${tier.cooldownTicks}`).toBe(0);
+        // Seeker homing wing missiles need ~110 px flight to curve onto the forward target.
+        const distPx = weaponId === 'wpn_seeker' ? 110 : PB_PX;
+        const removedSub = measureV04Dps({ weaponId, level, distancePx: distPx });
+        const expectedSub = EXPECTED_V04_DPS[weaponId][level - 1]! * 1_000;
+        expect(removedSub, `${weaponId} Lv${level}`).toBe(expectedSub);
+      }
+    }
+  });
+
+  it('every tier jump L (capped +10% substep pips) -> L+1 (base) is >= +15% across all 5 weapons', () => {
+    for (const weaponId of ALL_5_WEAPON_IDS) {
+      const distPx = weaponId === 'wpn_seeker' ? 110 : PB_PX;
+      for (let level = 1 as WeaponLevel; level < 6; level = (level + 1) as WeaponLevel) {
+        const maxPipsBeforeLevelUp = P_ICONS_FOR_NEXT_TIER[level - 1]! - 1;
+        const cappedSub = measureV04Dps({ weaponId, level, distancePx: distPx, pProgress: maxPipsBeforeLevelUp });
+        const nextSub = measureV04Dps({ weaponId, level: (level + 1) as WeaponLevel, distancePx: distPx, pProgress: 0 });
+        const jumpRatio = (nextSub - cappedSub) / cappedSub;
+        expect(jumpRatio, `${weaponId} Lv${level}+${maxPipsBeforeLevelUp} -> Lv${level + 1}`).toBeGreaterThanOrEqual(0.15);
+      }
+    }
+  });
+
+  it('projected par TTK <= 70 s for all 5 weapons against derived v0.4 S1-S6 boss HP [5600..24800]', () => {
+    const V04_BOSS_HP = [5_600, 8_600, 12_200, 16_200, 20_400, 24_800] as const;
+    const HAMMER_CREDIT = [1.0, 1.15, 1.2, 1.2, 1.35, 1.35] as const;
+    for (const weaponId of ALL_5_WEAPON_IDS) {
+      const distPx = weaponId === 'wpn_seeker' ? 110 : PB_PX;
+      for (let s = 0; s < 6; s++) {
+        const par = PAR_BUILD_BY_SECTOR[s]!;
+        const removedSub = measureV04Dps({
+          weaponId,
+          level: par.parWeaponLevel,
+          pProgress: par.parPips,
+          distancePx: distPx,
+        });
+        const measuredDps = dps(removedSub);
+        const projectedTtkSec = V04_BOSS_HP[s]! / (measuredDps * 0.31 * HAMMER_CREDIT[s]!);
+        expect(
+          projectedTtkSec,
+          `${weaponId} S${s + 1} (Lv${par.parWeaponLevel}+${par.parPips}, ${measuredDps.toFixed(1)} DPS, TTK=${projectedTtkSec.toFixed(1)}s)`,
+        ).toBeLessThanOrEqual(70);
+      }
+    }
+  });
+
+  it('every Weapon Hammer #1 stays <= 1.35x single-target base DPS across all 5 weapons', () => {
+    const hammer1List = Object.values(HAMMERS).filter((h) => h.tier === 1);
+    expect(hammer1List).toHaveLength(15);
+    for (const h of hammer1List) {
+      const distPx = h.weaponId === 'wpn_seeker' ? 110 : PB_PX;
+      const baseSub = measureV04Dps({ weaponId: h.weaponId, level: 4, distancePx: distPx });
+      const hamSub = measureV04Dps({ weaponId: h.weaponId, level: 4, distancePx: distPx, hammers: [h.id] });
+      const ratio = hamSub / baseSub;
+      expect(ratio, `${h.id} single-target ratio=${ratio.toFixed(4)}`).toBeLessThanOrEqual(1.35);
+      expect(ratio, `${h.id} non-degenerate`).toBeGreaterThanOrEqual(0.8);
+    }
+  });
+
+  it('full Hades build (Hammer #1 + Hammer #2 + max-rank Heroic Boons + Duos) stays <= 2.0x base on boss target', () => {
+    const FULL_BUILD_BOONS = [
+      { id: 'boon_volt_supercharge', rarity: 'heroic', rank: 5 },
+      { id: 'boon_inferno_cinder_shots', rarity: 'heroic', rank: 5 },
+      { id: 'boon_inferno_blazing_overdrive', rarity: 'heroic', rank: 5 },
+      { id: 'boon_volt_static_arc', rarity: 'heroic', rank: 5 },
+      { id: 'boon_ballistics_dismantle_payday', rarity: 'heroic', rank: 5 },
+      { id: 'boon_swarm_flank_turrets', rarity: 'heroic', rank: 5 },
+      { id: 'boon_swarm_micro_missile', rarity: 'heroic', rank: 5 },
+      { id: 'boon_swarm_wingman_sync', rarity: 'heroic', rank: 5 },
+      { id: 'boon_swarm_focus_overclock', rarity: 'heroic', rank: 5 },
+      { id: 'duo_plasma_storm', rarity: 'heroic', rank: 1 },
+      { id: 'duo_cinder_drones', rarity: 'heroic', rank: 1 },
+      { id: 'duo_vanguard_breaker', rarity: 'heroic', rank: 1 },
+    ] as const;
+    const REPRESENTATIVE_HAMMERS: Readonly<Record<WeaponId, readonly [HammerId, HammerId]>> = {
+      wpn_spread: ['ham1_spread_buckshot', 'ham2_spread_overpressure'],
+      wpn_flame: ['ham1_flame_jet_lance', 'ham2_flame_wildfire'],
+      wpn_beam: ['ham1_beam_railbeam', 'ham2_beam_resonance'],
+      wpn_seeker: ['ham1_seeker_macross', 'ham2_seeker_focus_overclock'],
+      wpn_rail: ['ham1_rail_twin_bore', 'ham2_rail_tungsten_core'],
+    };
+    for (const weaponId of ALL_5_WEAPON_IDS) {
+      const distPx = weaponId === 'wpn_seeker' ? 110 : PB_PX;
+      const baseSub = measureV04Dps({ weaponId, level: 6, distancePx: distPx, isBossPart: true });
+      const builtSub = measureV04Dps({
+        weaponId,
+        level: 6,
+        distancePx: distPx,
+        isBossPart: true,
+        hammers: REPRESENTATIVE_HAMMERS[weaponId],
+        boons: FULL_BUILD_BOONS,
+        focus: true,
+      });
+      const ratio = builtSub / baseSub;
+      expect(ratio, `${weaponId} full Hades build boss ratio=${ratio.toFixed(4)}`).toBeLessThanOrEqual(2.0);
+    }
+  });
+
+  it('all 5 Swarm Boons combined stay <= 10% of base weapon boss-part damage', () => {
+    const ALL_SWARM_BOONS = [
+      { id: 'boon_swarm_flank_turrets', rarity: 'heroic', rank: 5 },
+      { id: 'boon_swarm_micro_missile', rarity: 'heroic', rank: 5 },
+      { id: 'boon_swarm_point_defense', rarity: 'heroic', rank: 5 },
+      { id: 'boon_swarm_wingman_sync', rarity: 'heroic', rank: 5 },
+      { id: 'boon_swarm_focus_overclock', rarity: 'heroic', rank: 5 },
+    ] as const;
+    for (const weaponId of ALL_5_WEAPON_IDS) {
+      const distPx = weaponId === 'wpn_seeker' ? 110 : PB_PX;
+      const baseSub = measureV04Dps({ weaponId, level: 6, distancePx: distPx, isBossPart: true });
+      const withSwarmSub = measureV04Dps({
+        weaponId,
+        level: 6,
+        distancePx: distPx,
+        isBossPart: true,
+        boons: ALL_SWARM_BOONS,
+        focus: true,
+      });
+      const addedRatio = (withSwarmSub - baseSub) / baseSub;
+      expect(addedRatio, `${weaponId} all Swarm boons boss delta=${(addedRatio * 100).toFixed(2)}%`).toBeLessThanOrEqual(0.10);
     }
   });
 });

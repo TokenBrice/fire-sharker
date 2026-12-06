@@ -3,6 +3,7 @@
  * blueprint-fragment crediting, power-icon tiering, pickup flight (tractor
  * magnet, collection, medal chain & raw-medal Extends), and Challenge Contract evaluation.
  */
+import { BOONS, getActiveBoonValue } from '@content/boons';
 import { isKnownContractId } from '@content/contracts';
 import { getThreatRankDef } from '@content/threatRanks';
 import {
@@ -19,17 +20,21 @@ import {
   BPS_ONE,
   CAPACITOR_MEDAL_BASE,
   EXTEND_RAW_MEDAL_MILESTONES,
+  GAUGE_FULL,
   MAX_EXTENDS_PER_SORTIE,
   MAX_WEAPON_LEVEL,
   MEDAL_CHAIN_MAX_BPS,
   MEDAL_CHAIN_STEP_BPS,
   MEDAL_TRACTOR_R_FX,
+  OVERCHARGE_SURPLUS_P_INTERVAL,
   PLAYFIELD_H_FX,
   PLAYER_PICKUP_R_FX,
+  SALVAGE_MULT_BONUS_DIVISOR,
   SORTIE_MULT_MAX_BPS,
   pIconsRequiredForNextTier,
 } from '@sim/constants';
 import { clampInt, divTrunc, fxAimVelocity, fxWithinRadius, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { nextInt } from '@sim/math/rng';
 import { pushEvent } from '@sim/state/events';
 import { allocPickup, freeSlot, type PickupKind } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
@@ -46,7 +51,15 @@ const FRAGMENT_DEFAULT_VALUE = 100;
 export const POWER_SURPLUS_SCORE = 1_000;
 const POWER_SURPLUS_SALVAGE = 12;
 const POWER_SURPLUS_CAPACITOR = 30_000;
-/** Hit-stop freeze ticks on weapon level-up (4 t on MAX Lv 4, 2 t on Lv 2/3). */
+/** v0.4 Pom Overcharge payout (every 3 surplus P at Lv 6 MAX; replaces POWER_SURPLUS_SALVAGE = 12). */
+export const POM_OVERCHARGE_SALVAGE = 25;
+/** +8% of GAUGE_FULL (600_000) = 48_000 Capacitor units on Pom Overcharge. */
+export const POM_OVERCHARGE_CAPACITOR = divTrunc(GAUGE_FULL * 8, 100);
+/** Mirror V3 tractor salvage bonus bits (matching progression.ts). */
+const MIRROR_FLAG_V3 = 1 << 16;
+const MIRROR_TRACTOR_SHIFT = 24;
+const MIRROR_TRACTOR_SALVAGE_STEP_BPS = 1_000;
+/** Hit-stop freeze ticks on weapon level-up (4 t on MAX, 2 t on intermediate levels). */
 export const LEVEL_UP_HITSTOP_TICKS = 2;
 export const MAX_LEVEL_HITSTOP_TICKS = 4;
 /** Each 100 units of sector fragment progress banks one blueprint fragment. */
@@ -60,7 +73,7 @@ const PICKUP_COMFORT_BONUS_FX = 1_024;
 export const KILL_SURGE_CHAIN_GRACE_ID = -101;
 export const KILL_SURGE_CHAIN_GRACE_TICKS = 180;
 /** Challenge Contract thresholds. */
-const CONTRACT_SPEED_BLITZ_MAX_TICKS = 20_000;
+export const CONTRACT_SPEED_BLITZ_MAX_TICKS = 27_000;
 const CONTRACT_GRAZE_MASTER_TARGET = 250;
 const FINAL_CAMPAIGN_SECTOR_INDEX = 5;
 
@@ -79,6 +92,27 @@ export function computeSortieMultiplierBps(world: WorldState): number {
   );
 }
 
+/**
+ * Decoupled v0.4 Salvage multiplier (`SALVAGE_MULT_BONUS_DIVISOR = 4`):
+ * caps at `1.0x–1.5x` at Threat 0 (vs 3.0x Score) and `1.875x` at Threat 5 (vs 4.5x Score).
+ */
+export function computeSalvageMultiplierBps(world: WorldState): number {
+  const scoreMult = computeSortieMultiplierBps(world);
+  const bonus = maxInt(0, scoreMult - BPS_ONE);
+  return BPS_ONE + divTrunc(bonus, SALVAGE_MULT_BONUS_DIVISOR);
+}
+
+function mirrorTractorSalvageBonusBps(world: WorldState): number {
+  if (world.rules.mirrorDisabled) return 0;
+  let bestRank = 0;
+  for (const p of world.players) {
+    if (!p.active || (p.loadout.flags & MIRROR_FLAG_V3) === 0) continue;
+    const rank = (p.loadout.flags >>> MIRROR_TRACTOR_SHIFT) & 0x3;
+    if (rank > bestRank) bestRank = rank;
+  }
+  return bestRank * MIRROR_TRACTOR_SALVAGE_STEP_BPS;
+}
+
 export function addScore(world: WorldState, basePoints: number): void {
   world.economy.score += scaleBps(basePoints, computeSortieMultiplierBps(world));
 }
@@ -88,10 +122,10 @@ export function addSalvage(world: WorldState, amount: number): void {
   world.economy.currentSectorSalvage += amount;
 }
 
-/** Ordinary Salvage (enemy kills, Salvage pickups) rides the sortie multiplier; fixed payouts use `addSalvage`. */
+/** Ordinary Salvage (enemy kills, Salvage pickups) rides the decoupled Salvage multiplier (1.0x–1.5x at T0). */
 export function addScaledSalvage(world: WorldState, rawSalvage: number): void {
   if (!world.rules.rewardsEnabled || rawSalvage <= 0) return;
-  addSalvage(world, scaleBps(rawSalvage, computeSortieMultiplierBps(world)));
+  addSalvage(world, scaleBps(rawSalvage, computeSalvageMultiplierBps(world)));
 }
 
 /**
@@ -142,6 +176,7 @@ export function recordCompletedContract(world: WorldState, contractId: ContractI
 }
 
 function isPuristSquadron(world: WorldState): boolean {
+  if (world.rules.mirrorDisabled !== true) return false;
   for (const p of world.players) {
     if (!p.active) continue;
     const lo = p.loadout;
@@ -261,8 +296,10 @@ export function bankCurrentSectorRewards(world: WorldState, extraXp: number, reg
   const actSalvageBps = registry.sectors[world.timeline.sectorId]?.actSalvageBps ?? BPS_ONE;
   const rewardRateBps = world.rules.rewardRateBps;
   const threatSalvageBps = threatSalvageBpsForRank(world.rules.threatRank);
+  const mirrorTractorBps = mirrorTractorSalvageBonusBps(world);
 
   let scaledSalvage = economy.currentSectorSalvage;
+  if (mirrorTractorBps > 0) scaledSalvage = scaleBps(scaledSalvage, BPS_ONE + mirrorTractorBps);
   if (actSalvageBps !== BPS_ONE) scaledSalvage = scaleBps(scaledSalvage, actSalvageBps);
   if (rewardRateBps !== BPS_ONE) scaledSalvage = scaleBps(scaledSalvage, rewardRateBps);
   if (threatSalvageBps !== BPS_ONE) scaledSalvage = scaleBps(scaledSalvage, threatSalvageBps);
@@ -303,12 +340,16 @@ export function spawnPickup(world: WorldState, kind: PickupKind, x: number, y: n
 export type PowerIconOutcome = 'leveled' | 'substep' | 'surplus' | 'banked';
 
 function killSurgeMedalBonusBps(p: PlayerState, registry?: ContentRegistry): number {
+  let bonus = getActiveBoonValue(p.boons, 'boon_volt_kill_surge');
   const equipped = p.loadout.shieldCore;
-  if (equipped === null || equipped.moduleId !== 'mod_shield_kill_surge' || registry === undefined) return 0;
-  const def: ModuleDef | undefined = registry.modules[equipped.moduleId];
-  if (def === undefined) return 0;
-  const beh = def.tiers[equipped.tier === 'standard' ? 0 : equipped.tier === 'military' ? 1 : 2].behavior;
-  return beh.kind === 'kill_surge' ? beh.medalBonusBps : 0;
+  if (equipped !== null && equipped.moduleId === 'mod_shield_kill_surge' && registry !== undefined) {
+    const def: ModuleDef | undefined = registry.modules[equipped.moduleId];
+    if (def !== undefined) {
+      const beh = def.tiers[equipped.tier === 'standard' ? 0 : equipped.tier === 'military' ? 1 : 2].behavior;
+      if (beh.kind === 'kill_surge') bonus += beh.medalBonusBps;
+    }
+  }
+  return bonus;
 }
 
 /** Surplus power icons pay the Squadron once (fixed score + Salvage + capacitor credit). */
@@ -319,6 +360,39 @@ export function awardPowerSurplus(world: WorldState, registry?: ContentRegistry)
     if (pl.active && pl.status === 'Alive') {
       creditCapacitor(world, pl, POWER_SURPLUS_CAPACITOR, 'medal', killSurgeMedalBonusBps(pl, registry));
     }
+  }
+}
+
+/**
+ * v0.4 Pom Overcharge: every 3 surplus P icons at Lv 6 MAX upgrades one owned Core Boon
+ * on `collector` by +1 Rank and pays +25 Salvage (replacing POWER_SURPLUS_SALVAGE = 12) + +8% Capacitor.
+ */
+function triggerPomOvercharge(world: WorldState, collector: PlayerState, registry?: ContentRegistry): void {
+  const upgradeable = collector.boons.filter((b) => {
+    const def = BOONS[b.boonId];
+    return !def.isDuo && b.rank < def.maxRank;
+  });
+  let upgradedId = '';
+  let upgradedRank = 0;
+  if (upgradeable.length > 0) {
+    const picked = upgradeable[nextInt(world.lootRng, upgradeable.length)]!;
+    picked.rank += 1;
+    upgradedId = picked.boonId;
+    upgradedRank = picked.rank;
+  }
+  addScore(world, POWER_SURPLUS_SCORE);
+  addSalvage(world, POM_OVERCHARGE_SALVAGE);
+  for (const pl of world.players) {
+    if (pl.active && pl.status === 'Alive') {
+      creditCapacitor(world, pl, POM_OVERCHARGE_CAPACITOR, 'medal', killSurgeMedalBonusBps(pl, registry));
+    }
+  }
+  const ev = pushEvent(world.events, 'pom_overcharge', world.tick, collector.pilot);
+  if (ev !== null) {
+    ev.xFx = collector.x;
+    ev.yFx = collector.y;
+    ev.kind = upgradedId;
+    ev.value = upgradedRank;
   }
 }
 
@@ -364,14 +438,19 @@ function pickupPullBit(kind: PickupKind): number {
   }
 }
 
-/** Chain-neutral tractor radius in Fx (`max` of Medal Tractor and `rf_medal_magnet`); 0 when none applies. */
+/** Chain-neutral tractor radius in Fx (`max` of Medal Tractor, Aegis Boon, and `rf_medal_magnet`); 0 when none applies. */
 function magnetRadiusForPickup(p: PlayerState, kind: PickupKind, registry: ContentRegistry): number {
   let radius = 0;
+  const pullBit = pickupPullBit(kind);
   if ((p.loadout.flags & LOADOUT_FLAG.MEDAL_TRACTOR) !== 0 || p.loadout.medalTractorRadiusFx > 0) {
     const mask = p.loadout.medalTractorPullMask;
-    if (mask === 0 || (mask & pickupPullBit(kind)) !== 0) {
+    if (mask === 0 || (mask & pullBit) !== 0) {
       radius = p.loadout.medalTractorRadiusFx > 0 ? p.loadout.medalTractorRadiusFx : MEDAL_TRACTOR_R_FX;
     }
+  }
+  if (pullBit !== 0) {
+    const boonTractorFx = getActiveBoonValue(p.boons, 'boon_aegis_medal_tractor');
+    if (boonTractorFx > radius) radius = boonTractorFx;
   }
   if (p.retrofits.includes('rf_medal_magnet')) {
     const effect = registry.retrofits.rf_medal_magnet.effect;
@@ -450,11 +529,24 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number,
       // Downed pilots bank the icon on the beacon — unless it could only ever redeploy as surplus.
       for (const pl of world.players) {
         if (!isPilotInSortie(pl) || pl.status !== 'DownedBeacon') continue;
-        if (surplus && pl.beacon.preDeathLevel >= maxLevel && pl.beacon.touchedByPartner) continue;
+        if (surplus && pl.beacon.preDeathLevel >= maxLevel) continue;
         pl.beacon.interveningPIcons += 1;
         if (surplus) pl.beacon.interveningPaidPIcons += 1;
       }
-      if (surplus) awardPowerSurplus(world, registry);
+      if (surplus) {
+        // At Lv 6 MAX, every 3 surplus P icons on the collecting pilot triggers Pom Overcharge (+25 Salvage replacing +12).
+        if (maxLevel >= 6 && collector.weaponLevel >= maxLevel) {
+          collector.surplusPCount += 1;
+          if (collector.surplusPCount >= OVERCHARGE_SURPLUS_P_INTERVAL) {
+            collector.surplusPCount = 0;
+            triggerPomOvercharge(world, collector, registry);
+          } else {
+            awardPowerSurplus(world, registry);
+          }
+        } else {
+          awardPowerSurplus(world, registry);
+        }
+      }
       break;
     }
     case 'medal': {
@@ -509,6 +601,9 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number,
 export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegistry): { openRetrofit: boolean } {
   let openRetrofit = false;
   const pickups = world.pools.pickups;
+  const inBossVictoryGrace =
+    world.timeline.sectorClearInvuln && world.boss.defeated && !world.boss.timedOut;
+
   for (let i = 0; i < pickups.length; i++) {
     const pk = pickups[i];
     if (pk === undefined || !pk.active) continue;
@@ -534,12 +629,20 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
     let magnetDistSq = 0;
     for (const p of world.players) {
       if (!p.active || p.status !== 'Alive') continue;
-      const radius = magnetRadiusForPickup(p, pk.kind, registry);
-      if (radius > 0 && fxWithinRadius(pk.x, pk.y, p.x, p.y, radius)) {
-        const distSq = (p.x - pk.x) * (p.x - pk.x) + (p.y - pk.y) * (p.y - pk.y);
+      const distSq = (p.x - pk.x) * (p.x - pk.x) + (p.y - pk.y) * (p.y - pk.y);
+      if (inBossVictoryGrace) {
+        // Victory Dance Sim Contract: auto-vacuum all active pickups toward nearest Alive pilot.
         if (magnet === null || distSq < magnetDistSq) {
           magnet = p;
           magnetDistSq = distSq;
+        }
+      } else {
+        const radius = magnetRadiusForPickup(p, pk.kind, registry);
+        if (radius > 0 && fxWithinRadius(pk.x, pk.y, p.x, p.y, radius)) {
+          if (magnet === null || distSq < magnetDistSq) {
+            magnet = p;
+            magnetDistSq = distSq;
+          }
         }
       }
       if (collector === null && fxWithinRadius(pk.x, pk.y, p.x, p.y, pickupCollectRadiusFx(p))) collector = p;
@@ -563,9 +666,12 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
     }
 
     if (pk.y > PLAYFIELD_H_FX + PICKUP_OFFSCREEN_MARGIN_FX) {
-      if (pk.kind === 'medal' && !hasActiveChainGrace(world)) {
+      if (pk.kind === 'medal' && !inBossVictoryGrace && !hasActiveChainGrace(world)) {
         world.economy.medalChainBps = maxInt(0, world.economy.medalChainBps - MEDAL_CHAIN_STEP_BPS);
         pushEvent(world.events, 'medal_missed', world.tick);
+      } else if (pk.kind === 'retrofit_crate') {
+        // Guaranteed Draft Queue: missed mid-sector Zeppelin crate queues `'boon'` for post-boss clear.
+        world.retrofitOffer.pendingQueue.push('boon');
       }
       freeSlot(pickups, i);
     }

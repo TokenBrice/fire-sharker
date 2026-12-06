@@ -16,7 +16,12 @@ import { bankCurrentSectorRewards, stepPickupsAndEconomy, threatSalvageBpsForRan
 import { stepMotionAndEnemyAI } from './systems/enemies';
 import { stepInputAndTimers } from './systems/input';
 import { stepPlayerMovement, tickDashCounters } from './systems/movement';
-import { openRetrofitOffer } from './systems/progression';
+import {
+  isHadesBuildcraftWorld,
+  openRetrofitOffer,
+  postBossDraftKindForSector,
+  queueDraft,
+} from './systems/progression';
 import { initSectorTimeline, stepTimeline, type TimelineStepResult } from './systems/timeline';
 import { stepWeaponsAndWingmen } from './systems/weapons';
 
@@ -28,6 +33,8 @@ export interface StepOptions {
 
 /** Vertical redeploy line for sector hand-offs (300 px). */
 const SECTOR_REDEPLOY_Y_FX = 76_800;
+/** Canonical 2P sector launch offsets (±24 px from center -> 111 px / 159 px). */
+const COOP_REDEPLOY_SPREAD_FX = 6_144;
 /** Final campaign sector index (0-based Sector 6: Sky Citadel "Otakebi"). */
 const FINAL_CAMPAIGN_SECTOR_INDEX = 5;
 /** Full-Clear Campaign Bonus (post-rate Salvage, scaled by Threat Rank multiplier only). */
@@ -71,6 +78,13 @@ function resetBossState(world: WorldState): void {
   boss.motionState = { waypointIndex: 0, dwellTicks: 0, phaseAng: 0 };
   boss.attackTimers = [];
   boss.spawnCursor = 0;
+  boss.enrageVariant = 0;
+  boss.windForceFx = 0;
+  boss.windTelegraphTicks = 0;
+  boss.windActiveTicks = 0;
+  boss.summonTimers = [];
+  boss.summonSalvagePaid = 0;
+  boss.shutterCycleTick = 0;
 }
 
 /** Purges all surviving non-player sector entities cleanly before mounting the next sector. */
@@ -126,9 +140,20 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
     return;
   }
 
+  // Guaranteed Draft Queue: if any uncollected mid-sector retrofit_crate pickup remains on field
+  // before purge, preserve it as a queued `'boon'` draft for post-boss clear.
+  const prevSectorIndex = world.timeline.sectorIndex;
+  if (bossDefeated && isHadesBuildcraftWorld(world)) {
+    for (const pk of world.pools.pickups) {
+      if (pk.active && pk.kind === 'retrofit_crate') {
+        queueDraft(world, 'boon');
+      }
+    }
+  }
+
   purgeSectorEntities(world);
 
-  const nextIdx = world.timeline.sectorIndex + 1;
+  const nextIdx = prevSectorIndex + 1;
   const nextSectorId = at(registry.sectorOrder, nextIdx);
   const nextSectorDef = registry.sectors[nextSectorId];
   if (nextSectorDef.actIndex > prevSectorDef.actIndex) {
@@ -138,23 +163,45 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   initSectorTimeline(world, nextSectorId, nextIdx, registry);
   resetBossState(world);
 
-  // D2 Co-op emergency redeploy (Sectors 1–5 on boss clear OR timeout): a 0-life pilot
-  // sitting out comes back for the new sector, and so does a pilot eliminated on the exact
-  // tick the boss fell (the kill outranked that death). Never runs on S6 / final boss.
+  const centerX = divTrunc(PLAYFIELD_W_FX, 2);
+  const isCoop = world.mode === 'coop' && world.players[1].active;
+  const canonicalX = (pilot: 0 | 1): number =>
+    isCoop ? (pilot === 0 ? centerX - COOP_REDEPLOY_SPREAD_FX : centerX + COOP_REDEPLOY_SPREAD_FX) : centerX;
+
+  // D2 Co-op emergency redeploy + Victory Dance canonical bottom launch redeploy (Sectors 1–5).
   for (const p of world.players) {
     if (!p.active) continue;
-    if (p.status !== 'SittingOut' && !(bossDefeated && p.status === 'Eliminated')) continue;
-    p.status = 'Alive';
-    p.lives = 1;
-    p.shieldCharges = 0;
-    p.iFrames = RESPAWN_IFRAMES_TICKS;
-    p.x = divTrunc(PLAYFIELD_W_FX, 2);
-    p.y = SECTOR_REDEPLOY_Y_FX;
-    p.prevX = p.x;
-    p.prevY = p.y;
+    p.chillTicks = 0;
+    p.chillCdAccumBps = 0;
+    if (p.status === 'SittingOut' || (bossDefeated && p.status === 'Eliminated')) {
+      p.status = 'Alive';
+      p.lives = 1;
+      p.shieldCharges = 0;
+      p.iFrames = RESPAWN_IFRAMES_TICKS;
+      p.x = canonicalX(p.pilot);
+      p.y = SECTOR_REDEPLOY_Y_FX;
+      p.prevX = p.x;
+      p.prevY = p.y;
+    } else if (bossDefeated && p.status === 'Alive') {
+      // Canonical bottom launch redeploy `(135, 300)` 1P / `(111/159, 300)` 2P after Victory Dance fly-off.
+      p.x = canonicalX(p.pilot);
+      p.y = SECTOR_REDEPLOY_Y_FX;
+      p.prevX = p.x;
+      p.prevY = p.y;
+    }
   }
 
-  openRetrofitOffer(world, registry);
+  if (isHadesBuildcraftWorld(world)) {
+    if (bossDefeated) {
+      // Queue post-boss Hammer #1 (S1), Hammer #2 (S4), or Sponsor Boon (S2/S3/S5) ahead of any missed mid-sector crates.
+      world.retrofitOffer.pendingQueue.unshift(postBossDraftKindForSector(prevSectorIndex));
+    }
+    if (world.retrofitOffer.pendingQueue.length > 0) {
+      openRetrofitOffer(world, registry, undefined, true);
+    }
+  } else {
+    openRetrofitOffer(world, registry);
+  }
 }
 
 export function stepWorld(
@@ -187,7 +234,21 @@ export function stepWorld(
   // 4. Weapons & wingmen.
   stepWeaponsAndWingmen(world, held, registry);
   // 5. Shot / enemy / bullet motion and enemy + boss AI.
+  // Track mid-sector retrofit_crate carriers (e.g. enemy_retrofit_zeppelin) across motion culling:
+  // if one escapes off-screen unkilled, guarantee its `'boon'` draft in `pendingQueue` for post-boss clear.
+  let crateCarriersBefore = 0;
+  for (const e of world.pools.enemies) {
+    if (e.active && e.bossPartId === null && e.guaranteedDrop === 'retrofit_crate') crateCarriersBefore += 1;
+  }
   stepMotionAndEnemyAI(world, registry);
+  if (crateCarriersBefore > 0) {
+    let crateCarriersAfter = 0;
+    for (const e of world.pools.enemies) {
+      if (e.active && e.bossPartId === null && e.guaranteedDrop === 'retrofit_crate') crateCarriersAfter += 1;
+    }
+    const escaped = crateCarriersBefore - crateCarriersAfter;
+    for (let k = 0; k < escaped; k++) queueDraft(world, 'boon');
+  }
   stepBossAI(world, registry);
   // 6. Boss armor snapshot, then bombs & deathbombs.
   snapshotBossArmorAtTickStart(world);

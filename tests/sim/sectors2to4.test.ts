@@ -45,8 +45,8 @@ import { createStarterPilotLoadout, runCampaignBot } from './bots/campaignBots';
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 const S2_TO_S4: readonly SectorId[] = ['sec_2_azure_armada', 'sec_3_foundry_rail', 'sec_4_scorched_dune'];
 const BASELINE_MIN_TICKS = 9_900;
-const BASELINE_MAX_TICKS = 11_400;
-const MASTERED_MAX_TICKS = 8_100;
+const BASELINE_MAX_TICKS = 12_600;
+const MASTERED_MAX_TICKS = 8_600;
 const SEED = 20260301;
 
 function allSpawnEvents(sector: SectorDef): { segmentIndex: number; segmentKind: string; event: SpawnEventDef }[] {

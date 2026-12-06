@@ -4,13 +4,19 @@
 import type {
   AirframeId,
   BlueprintId,
+  BoonId,
   BossId,
   EvolutionId,
+  HammerId,
+  MirrorNodeId,
   ModuleId,
   RetrofitId,
   SectorId,
+  SponsorId,
   WeaponId,
 } from './types';
+import { BOONS, HAMMERS, SPONSORS } from './boons';
+import { MIRROR_NODES } from './mirror';
 
 interface Entry {
   readonly name: string;
@@ -40,23 +46,23 @@ export const STRINGS_EN = {
   weapons: {
     wpn_beam: {
       name: 'Emerald Prism Beam',
-      desc: 'Continuous 360 px prism laser with innate pierce. 260/380/500/660 DPS, full damage at any range.',
+      desc: 'Continuous 360 px prism laser (2–7 lanes, Lv 1–6) with innate pierce and zero range falloff. 196–920 DPS.',
     },
     wpn_flame: {
       name: 'Shark Fire',
-      desc: '250 px multi-plume torrent (3–6 plumes) with close sear and innate pierce. 276–684 close DPS.',
+      desc: '250 px multi-plume torrent (3–8 plumes, Lv 1–6) with close sear and innate pierce (1–3). 215–1,050 close DPS.',
     },
     wpn_spread: {
       name: 'Cyan Chevron Fan',
-      desc: 'Full-screen 3-to-9-way chevron fan. 260–732 close DPS, 75% at range for wide crowd control.',
+      desc: 'Full-screen 3-to-13-way chevron fan (Lv 1–6). 200–1,040 point-blank DPS, 90% outer retention.',
     },
     wpn_seeker: {
       name: 'Volt-Seeker Swarm',
-      desc: 'Forward needles paired with curving homing seeker missiles. Hold FOCUS for single-target lock.',
+      desc: 'Forward pulse needles paired with curving homing seeker missiles (Lv 1–6, 190–880 DPS). Hold FOCUS for single-target lock.',
     },
     wpn_rail: {
       name: 'Cobalt Hyper-Rail',
-      desc: 'Supersonic tungsten sabots with 50% armor penetration and an automatic Hyper-Sabot every 4th shot.',
+      desc: 'Supersonic 16 px/t tungsten sabots (50% armor pen, Lv 1–6, 205–1,000 DPS) with an automatic Hyper-Sabot every 4th shot.',
     },
   } satisfies Record<WeaponId, Entry>,
 
@@ -334,4 +340,59 @@ export const STRINGS_EN = {
     memoryStorage: 'STORAGE UNAVAILABLE: PROGRESS WILL NOT BE SAVED THIS SESSION.',
     gamepadAudioUnlock: 'PRESS KEY / CLICK TO ENABLE AUDIO',
   } satisfies Record<string, string>,
+
+  sponsors: Object.fromEntries(
+    (Object.keys(SPONSORS) as SponsorId[]).map((id) => [
+      id,
+      { name: SPONSORS[id].name, desc: SPONSORS[id].tagline },
+    ]),
+  ) as Record<SponsorId, Entry>,
+
+  boons: Object.fromEntries(
+    (Object.keys(BOONS) as BoonId[]).map((id) => [
+      id,
+      { name: BOONS[id].name, desc: BOONS[id].description },
+    ]),
+  ) as Record<BoonId, Entry>,
+
+  hammers: Object.fromEntries(
+    (Object.keys(HAMMERS) as HammerId[]).map((id) => [
+      id,
+      { name: HAMMERS[id].name, desc: HAMMERS[id].description },
+    ]),
+  ) as Record<HammerId, Entry>,
+
+  mirror: Object.fromEntries(
+    (Object.keys(MIRROR_NODES) as MirrorNodeId[]).map((id) => [
+      id,
+      { name: MIRROR_NODES[id].name, desc: MIRROR_NODES[id].description },
+    ]),
+  ) as Record<MirrorNodeId, Entry>,
+
+  bossSubtitles: {
+    boss_s1_colossus: 'IRONCLAD SIEGE CHARGER',
+    boss_s2_dreadnought: 'NAVAL FLEET SUMMONER',
+    boss_s3_rail_fortress: 'TRACK-SWITCH RAIL FORTRESS',
+    boss_s4_twin_leviathan: 'TWIN-HULL DREADNOUGHT',
+    boss_s5_cryo_carrier: 'CRYO-DEBUFFER CARRIER',
+    boss_s6_otakebi: 'AIRBORNE SKY CITADEL',
+  } satisfies Record<BossId, string>,
+
+  sectorActs: {
+    sec_1_emerald_foothills: 'ACT I // SECTOR 01',
+    sec_2_azure_armada: 'ACT I // SECTOR 02',
+    sec_3_foundry_rail: 'ACT II // SECTOR 03',
+    sec_4_scorched_dune: 'ACT II // SECTOR 04',
+    sec_5_frostbound_perimeter: 'ACT III // SECTOR 05',
+    sec_6_sky_citadel: 'ACT III // SECTOR 06',
+  } satisfies Record<SectorId, string>,
+
+  miniBosses: {
+    sec_1_emerald_foothills: 'VANGUARD COMMAND GUNSHIP',
+    sec_2_azure_armada: 'ARMADA FLAGSHIP DESTROYER',
+    sec_3_foundry_rail: 'FURNACE SIEGE LOCOMOTIVE',
+    sec_4_scorched_dune: 'MIRAGE COMMAND ACE',
+    sec_5_frostbound_perimeter: 'GLACIER COMMAND GUNSHIP',
+    sec_6_sky_citadel: 'CITADEL AEGIS WING LEADER',
+  } satisfies Record<SectorId, string>,
 };

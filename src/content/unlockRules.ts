@@ -12,9 +12,6 @@ import { EVOLUTIONS, WEAPONS } from './weapons';
 /** One-time Squadron XP awarded per first-ever boss reach (paid on non-abort commit only). */
 export const BOSS_REACH_XP_BONUS = 40;
 
-/** Starter weapon trinity every v1.0 squadron owns (WT1A switches to all 5 starter weapons). */
-export const STARTER_WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
-
 /** Canonical v0.4 5-weapon starter roster (all 5 weapons unlocked from Sortie 1). */
 export const V04_STARTER_WEAPON_IDS: readonly WeaponId[] = [
   'wpn_spread',
@@ -23,6 +20,9 @@ export const V04_STARTER_WEAPON_IDS: readonly WeaponId[] = [
   'wpn_seeker',
   'wpn_rail',
 ];
+
+/** Starter weapon roster every squadron owns (all 5 v0.4 weapons unlocked from Sortie 1). */
+export const STARTER_WEAPON_IDS: readonly WeaponId[] = V04_STARTER_WEAPON_IDS;
 
 const MODULE_SLOT_ORDER: readonly ModuleSlot[] = ['shield_core', 'wingman', 'ordnance', 'avionics'];
 

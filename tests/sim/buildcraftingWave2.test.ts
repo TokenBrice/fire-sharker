@@ -223,10 +223,10 @@ describe('WT2A — All 6 Evolutions', () => {
     while (world.pools.playerShots.some((s) => s.active)) stepWorld(world, 0, 0, QUIET_REGISTRY);
     expect(zone.y).toBeGreaterThan(yBefore);
 
-    // Burn obeys 50% armorBps: Lv 2 = 3_600/60 = 60 SubHp/t -> 30 SubHp/t with 50% armor!
+    // Burn obeys 50% armorBps: v0.4 Lv 2 = 2_700/60 = 45 SubHp/t -> 22 SubHp/t (divFloor) with 50% armor!
     const hpBefore = armoredGround.hpSub;
     stepWorld(world, 0, 0, QUIET_REGISTRY);
-    expect(hpBefore - armoredGround.hpSub).toBe(30);
+    expect(hpBefore - armoredGround.hpSub).toBe(22);
 
     // Non-stacking rule: spawn a second stronger overlapping napalm zone (6_000 SubHp/s) right on a fresh ground enemy,
     // plus a weaker zone (2_400 SubHp/s) -> max DPS (6_000 = 100 SubHp/t) wins, NEVER stacked (140)!
@@ -631,7 +631,7 @@ describe('WT2A — All 12 Modules × 3 Behavioral Tiers', () => {
     expect(pro.players[0].iFrames).toBe(0);
   });
 
-  it('mod_avio_power_retention: first death per Act retains tier (Std 0% P, Mil 50% P, Proto 100% P + recovery P shard at -10% Cap); second death drops Lv -1', () => {
+  it('mod_avio_power_retention: v0.4 zero hit-loss preserves tier & pProgress on every death; Prototype still drops 1 recovery P shard once per Act at -10% Cap', () => {
     const runFirstAndSecondDeath = (tier: ModuleTier) => {
       const w = makeWorld({ p1: makeLoadout('wpn_spread', null, { avionics: { moduleId: 'mod_avio_power_retention', tier } }), level: 3 });
       const p = w.players[0];
@@ -647,7 +647,7 @@ describe('WT2A — All 12 Modules × 3 Behavioral Tiers', () => {
         shardsDropped: w.pools.pickups.filter((pk) => pk.active && pk.kind === 'power').length,
         capRate: p.loadout.capacitorRateBonusBps,
       };
-      // Second death in same Act: drops Lv 3 -> Lv 2!
+      // Second death in same Act: v0.4 zero hit-loss preserves Lv 3!
       p.iFrames = 0;
       p.shieldCharges = 0;
       spawnBullet(w, p.x, p.y);
@@ -656,16 +656,16 @@ describe('WT2A — All 12 Modules × 3 Behavioral Tiers', () => {
     };
 
     const std = runFirstAndSecondDeath('standard');
-    expect(std.afterFirst).toEqual({ level: 3, pProgress: 0, used: true, shardsDropped: 0, capRate: 0 });
-    expect(std.afterSecondLevel).toBe(2);
+    expect(std.afterFirst).toEqual({ level: 3, pProgress: 2, used: false, shardsDropped: 0, capRate: 0 });
+    expect(std.afterSecondLevel).toBe(3);
 
     const mil = runFirstAndSecondDeath('military');
-    expect(mil.afterFirst).toEqual({ level: 3, pProgress: 1, used: true, shardsDropped: 0, capRate: 0 });
-    expect(mil.afterSecondLevel).toBe(2);
+    expect(mil.afterFirst).toEqual({ level: 3, pProgress: 2, used: false, shardsDropped: 0, capRate: 0 });
+    expect(mil.afterSecondLevel).toBe(3);
 
     const pro = runFirstAndSecondDeath('prototype');
     expect(pro.afterFirst).toEqual({ level: 3, pProgress: 2, used: true, shardsDropped: 1, capRate: -1_000 });
-    expect(pro.afterSecondLevel).toBe(2);
+    expect(pro.afterSecondLevel).toBe(3);
   });
 
   it('mod_avio_medal_tractor: Std 36 px medals, Mil 48 px medals+bombs, Proto 64 px medals+bombs+P (-1 max bomb); chain-neutral max with rf_medal_magnet', () => {
@@ -956,26 +956,30 @@ describe('WT2A — 21 Field Retrofits (gating + live sim behaviors)', () => {
 /* ------------------------------------------------------------------ */
 
 describe('WT2A — 8 Challenge Contracts, Threat Ranks (0..5), Liveries & Presets', () => {
-  it('armContract charges entry fee (150-600), rejects completed/armed/unaffordable, stays armed on fail, unlocks cosmetic Livery on completion', () => {
+  it('armContract is free (0 entry fee), rejects completed/armed, stays armed on fail, unlocks cosmetic Livery & pays first-completion Salvage bounty', () => {
     expect(CONTRACT_ORDER).toHaveLength(8);
     for (const id of CONTRACT_ORDER) {
-      expect(CONTRACTS[id].entryFeeSalvage).toBeGreaterThanOrEqual(150);
-      expect(CONTRACTS[id].entryFeeSalvage).toBeLessThanOrEqual(600);
+      expect(CONTRACTS[id].entryFeeSalvage).toBe(0);
+      expect(CONTRACTS[id].feeSalvage).toBe(0);
+      expect(CONTRACTS[id].rewardSalvage).toBeGreaterThanOrEqual(250);
+      expect(CONTRACTS[id].rewardSalvage).toBeLessThanOrEqual(800);
     }
     const poor = createDefaultSquadronSave();
-    expect(armContract(poor, 'contract_ghost_flight')).toBeNull();
+    const armedPoor = armContract(poor, 'contract_ghost_flight')!;
+    expect(armedPoor).not.toBeNull();
+    expect(armedPoor.salvage).toBe(0);
 
     const rich: SquadronSaveV2 = { ...poor, salvage: 1_000 };
     const armed = armContract(rich, 'contract_ghost_flight')!;
-    expect(armed.salvage).toBe(1_000 - CONTRACTS.contract_ghost_flight.entryFeeSalvage);
+    expect(armed.salvage).toBe(1_000);
     expect(armed.contracts.armedId).toBe('contract_ghost_flight');
     expect(armContract(armed, 'contract_ghost_flight')).toBeNull(); // already armed
 
-    // Failed run payout keeps contract armed (non-refundable).
+    // Failed run payout keeps contract armed.
     const afterFail = applyDebriefPayout(armed, EMPTY_REWARDS, { mode: 'solo', score: 0, sector1Ticks: null, fullDismantled: false });
     expect(afterFail.contracts.armedId).toBe('contract_ghost_flight');
 
-    // Completion clears armedId, adds to completedIds, and unlocks reward Livery!
+    // Completion clears armedId, adds to completedIds, unlocks reward Livery, and pays explicit Salvage bounty!
     const afterWin = applyDebriefPayout(
       afterFail,
       { ...EMPTY_REWARDS, completedContractIds: ['contract_ghost_flight'] },
@@ -984,6 +988,7 @@ describe('WT2A — 8 Challenge Contracts, Threat Ranks (0..5), Liveries & Preset
     expect(afterWin.contracts.armedId).toBeNull();
     expect(afterWin.contracts.completedIds).toContain('contract_ghost_flight');
     expect(afterWin.unlockedLiveries).toContain('livery_graphite');
+    expect(afterWin.salvage).toBe(1_000 + CONTRACTS.contract_ghost_flight.rewardSalvage);
     expect(armContract({ ...afterWin, salvage: 1_000 }, 'contract_ghost_flight')).toBeNull(); // rejects completedIds!
   });
 
@@ -997,6 +1002,7 @@ describe('WT2A — 8 Challenge Contracts, Threat Ranks (0..5), Liveries & Preset
         tick?: number;
         threatRank?: number;
         rewardsEnabled?: boolean;
+        mirrorDisabled?: boolean;
         p1?: PilotLoadout;
         mode?: 'solo' | 'coop';
         retrofits?: readonly RetrofitId[];
@@ -1011,6 +1017,7 @@ describe('WT2A — 8 Challenge Contracts, Threat Ranks (0..5), Liveries & Preset
           armedContractId: contractId,
           threatRank: opts.threatRank ?? 0,
           rewardsEnabled: opts.rewardsEnabled ?? true,
+          ...(opts.mirrorDisabled !== undefined ? { mirrorDisabled: opts.mirrorDisabled } : {}),
         },
       });
       w.timeline.sectorIndex = opts.sectorIndex ?? 1;
@@ -1031,9 +1038,9 @@ describe('WT2A — 8 Challenge Contracts, Threat Ranks (0..5), Liveries & Preset
     expect(evaluateArmedContract(setupBossWin('contract_surgical_dismantle', { sectorIndex: 0, fullDismantled: true }), 'boss_defeat')).toBeNull();
     expect(evaluateArmedContract(setupBossWin('contract_surgical_dismantle', { sectorIndex: 1, fullDismantled: true }), 'boss_defeat')).toBe('contract_surgical_dismantle');
 
-    // 3. Speed Blitz (S2 boss defeat at tick <= 20_000).
-    expect(evaluateArmedContract(setupBossWin('contract_speed_blitz', { sectorIndex: 1, tick: 20_001 }), 'boss_defeat')).toBeNull();
-    expect(evaluateArmedContract(setupBossWin('contract_speed_blitz', { sectorIndex: 1, tick: 20_000 }), 'boss_defeat')).toBe('contract_speed_blitz');
+    // 3. Speed Blitz (S2 boss defeat at tick <= 27_000, v0.4 7.5 min threshold).
+    expect(evaluateArmedContract(setupBossWin('contract_speed_blitz', { sectorIndex: 1, tick: 27_001 }), 'boss_defeat')).toBeNull();
+    expect(evaluateArmedContract(setupBossWin('contract_speed_blitz', { sectorIndex: 1, tick: 27_000 }), 'boss_defeat')).toBe('contract_speed_blitz');
 
     // 4. Graze Master (>= 250 per individual pilot; 130 + 130 = 260 combined in 2P MUST fail!).
     const gmCoop = setupBossWin('contract_graze_master', { mode: 'coop' });
@@ -1043,11 +1050,21 @@ describe('WT2A — 8 Challenge Contracts, Threat Ranks (0..5), Liveries & Preset
     gmCoop.players[1].stats.grazes = 250;
     expect(evaluateArmedContract(gmCoop, 'graze')).toBe('contract_graze_master');
 
-    // 5. Purist Run (MK-I, 4 null modules, null evos, mandatory retrofits exempt, S6 clear).
-    const puristOk = setupBossWin('contract_purist_run', { sectorIndex: 5, retrofits: ['rf_armor_breaker', 'rf_medal_magnet'] });
+    // 5. Purist Run (MK-I, Mirror disabled, 4 null modules, null evos, mandatory retrofits exempt, S6 clear).
+    const puristOk = setupBossWin('contract_purist_run', {
+      sectorIndex: 5,
+      mirrorDisabled: true,
+      retrofits: ['rf_armor_breaker', 'rf_medal_magnet'],
+    });
     expect(evaluateArmedContract(puristOk, 'boss_defeat')).toBe('contract_purist_run');
+    const puristMirrorOn = setupBossWin('contract_purist_run', {
+      sectorIndex: 5,
+      mirrorDisabled: false,
+    });
+    expect(evaluateArmedContract(puristMirrorOn, 'boss_defeat')).toBeNull();
     const puristMod = setupBossWin('contract_purist_run', {
       sectorIndex: 5,
+      mirrorDisabled: true,
       p1: makeLoadout('wpn_spread', null, { shield_core: { moduleId: 'mod_shield_graze_siphon', tier: 'standard' } }),
     });
     expect(evaluateArmedContract(puristMod, 'boss_defeat')).toBeNull();
@@ -1273,7 +1290,7 @@ describe('WT2-Rem — Council P0 Regressions & Real Sim -> SfxRouter Integration
       ordnanceBreaker: false,
     });
     stepPlayerDamageAndKills(w, QUIET_REGISTRY);
-    expect(g.burnDpsSub).toBe(2_400);
+    expect(g.burnDpsSub).toBe(1_800);
 
     // Also verify ground napalm hazard zone overwrites after burn expires (even if a stale burnDpsSub existed).
     g.burnTicks = 0;

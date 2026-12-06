@@ -3,13 +3,14 @@
  * applies the loadout rate modifier and routes units either into the shield-charge
  * gauge (clamped at 100%) or, when all charges are held, 1:1 into bomb fragments.
  */
+import { getActiveBoonValue } from '@content/boons';
 import { LOADOUT_FLAG } from '@content/types';
 import { BPS_ONE, GAUGE_FULL, MAX_CAPACITOR_BONUS_BPS } from '@sim/constants';
 import { clampInt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import type { PlayerState, WorldState } from '@sim/state/world';
 
-export type CapSource = 'trickle' | 'graze' | 'kill' | 'medal' | 'close_kill';
+export type CapSource = 'trickle' | 'graze' | 'kill' | 'medal' | 'close_kill' | 'tempest';
 
 const GRAZE_OVERCHARGE_BPS = 2_500;
 const MIN_CAPACITOR_BONUS_BPS = -9_000;
@@ -49,16 +50,26 @@ export function creditCapacitor(
   if (world.timeline.sectorClearInvuln || world.timeline.sectorClearGraceTicks > 0 || rawUnits <= 0) return 0;
   if (source === 'trickle' && world.timeline.isBossSegment) return 0;
 
-  const isPhantom = (p.loadout.flags & LOADOUT_FLAG.PHANTOM_LOCK) !== 0;
-  const capCeiling = isPhantom ? 0 : MAX_CAPACITOR_BONUS_BPS;
-  // Phantom hard-blocks positive bonuses (ceiling 0) while still honoring negative Prototype drawbacks.
-  let effectiveBonus = clampInt(p.loadout.capacitorRateBonusBps, MIN_CAPACITOR_BONUS_BPS, capCeiling);
-  const appliedExtra = isPhantom ? minInt(0, extraBonusBps) : extraBonusBps;
-  effectiveBonus = clampInt(effectiveBonus + appliedExtra, MIN_CAPACITOR_BONUS_BPS, capCeiling);
-  if (!isPhantom && source === 'graze' && p.retrofits.includes('rf_graze_overcharge')) {
-    effectiveBonus = minInt(effectiveBonus + GRAZE_OVERCHARGE_BPS, capCeiling);
+  let scaled = rawUnits;
+  if (source !== 'tempest') {
+    const isPhantom = (p.loadout.flags & LOADOUT_FLAG.PHANTOM_LOCK) !== 0;
+    const capCeiling = isPhantom ? 0 : MAX_CAPACITOR_BONUS_BPS;
+    // Phantom hard-blocks positive bonuses (ceiling 0) while still honoring negative Prototype drawbacks.
+    let effectiveBonus = clampInt(p.loadout.capacitorRateBonusBps, MIN_CAPACITOR_BONUS_BPS, capCeiling);
+    const appliedExtra = isPhantom ? minInt(0, extraBonusBps) : extraBonusBps;
+    effectiveBonus = clampInt(effectiveBonus + appliedExtra, MIN_CAPACITOR_BONUS_BPS, capCeiling);
+    // v0.4 Aegis Boon: Emergency Bulwark (+25%..+60% Capacitor recharge when down to 1 life; respects ceiling & Phantom lock).
+    if (!isPhantom && p.lives <= 1) {
+      const bulwarkBps = getActiveBoonValue(p.boons, 'boon_aegis_emergency_bulwark');
+      if (bulwarkBps > 0) {
+        effectiveBonus = minInt(effectiveBonus + bulwarkBps, capCeiling);
+      }
+    }
+    if (!isPhantom && source === 'graze' && p.retrofits.includes('rf_graze_overcharge')) {
+      effectiveBonus = minInt(effectiveBonus + GRAZE_OVERCHARGE_BPS, capCeiling);
+    }
+    scaled = scaleBps(rawUnits, BPS_ONE + effectiveBonus);
   }
-  const scaled = scaleBps(rawUnits, BPS_ONE + effectiveBonus);
   if (scaled <= 0) return 0;
 
   if (p.shieldCharges >= p.loadout.maxShieldCharges) {

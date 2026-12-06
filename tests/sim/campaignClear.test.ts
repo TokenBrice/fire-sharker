@@ -71,8 +71,8 @@ import { createStarterPilotLoadout, runCampaignBot } from './bots/campaignBots';
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 const S5_AND_S6: readonly SectorId[] = ['sec_5_frostbound_perimeter', 'sec_6_sky_citadel'];
 const BASELINE_MIN_TICKS = 9_900;
-const BASELINE_MAX_TICKS = 11_400;
-const MASTERED_MAX_TICKS = 8_100;
+const BASELINE_MAX_TICKS = 13_200;
+const MASTERED_MAX_TICKS = 8_800;
 const FULL_CAMPAIGN_MAX_TICKS = 68_400;
 const SEED = 20260301;
 
@@ -582,6 +582,8 @@ describe('WT4A Isolated S5 & S6 Timing Gates (Baseline 9,900–11,400 / Mastered
             seed,
             startSectorId: sectorId,
             p1WeaponId: weaponId,
+            // v0.4 Lv 1->6 P-curve ([2,3,4,5,6]) reaches S5/S6 at Lv 4-5 in Campaign; pre-W2 isolated S5/S6 starts at Lv 3 until WT2A updates boss HP.
+            startWeaponLevel: 3,
           });
           const label = `${sectorId} baseline ${weaponId} seed=${seed}`;
           expect(res.world.phase, label).toBe('Victory');

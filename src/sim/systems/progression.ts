@@ -3,7 +3,16 @@
  * → immutable sim snapshot), power-budget accounting, in-run 21-card Retrofit offers, and pure
  * Hangar mutations (crafting, mastery unlock, contracts, liveries, loadout presets).
  */
-import { AIRFRAME_UNLOCK_RULES } from '@content/airframes';
+import { AIRFRAME_SALVAGE_COSTS, AIRFRAME_UNLOCK_RULES } from '@content/airframes';
+import {
+  BOONS,
+  CORE_BOON_ORDER,
+  HAMMERS,
+  getEligibleDuoIds,
+  getHammersForWeapon,
+  isBoonId,
+  isHammerId,
+} from '@content/boons';
 import { getContractDef } from '@content/contracts';
 import { LIVERIES, isLiveryId } from '@content/liveries';
 import {
@@ -13,26 +22,35 @@ import {
   getMasteryNodeDef,
   isSecondBranchEvolution,
 } from '@content/mastery';
+import { MIRROR_NODES, getMirrorNodeCost } from '@content/mirror';
 import type {
   BankedRunRewards,
   EquippedModuleSlot,
   NamedLoadoutPreset,
   PilotLoadout,
+  PilotLoadoutV3,
   RetrofitCommand,
   RunMode,
   SquadronSaveV2,
+  SquadronSaveV3,
   WeaponMasteryEntry,
 } from '@content/saveTypes';
 import {
   LOADOUT_FLAG,
+  PICKUP_PULL_MASK,
   type ActiveAvionicsKind,
   type AirframeId,
   type BlueprintId,
+  type BoonId,
+  type BoonRarity,
   type ContentRegistry,
   type ContractId,
+  type DraftKind,
+  type DraftOption,
   type EvolutionId,
   type LiveryId,
   type LoadoutTag,
+  type MirrorNodeId,
   type ModuleDef,
   type ModuleId,
   type ModuleSlot,
@@ -42,17 +60,28 @@ import {
   type ResolvedModuleSlot,
   type ResolvedPilotLoadout,
   type RetrofitId,
+  type SponsorId,
   type WeaponId,
   type WingmanKind,
 } from '@content/types';
-import { applyMilestoneUnlocks, presetSlotsForRank, rankFromXp, sanitizeLoadout } from '@content/unlockRules';
 import {
+  applyMilestoneUnlocks,
+  applyMilestoneUnlocksV3,
+  presetSlotsForRank,
+  rankFromXp,
+  sanitizeLoadout,
+} from '@content/unlockRules';
+import {
+  BASE_STARTING_LIVES,
   BOMB_BOSS_DAMAGE_CAP_SUB,
   BOMB_EMP_MAX_BULLETS,
   BPS_ONE,
+  MAX_BOONS_PER_PILOT,
   MAX_CAPACITOR_BONUS_BPS,
   MAX_PERM_DPS_BONUS_BPS,
   MAX_RETROFITS_PER_SORTIE,
+  MIN_CHARGE_RECHARGE_TICKS,
+  MIN_CHARGE_RECHARGE_TICKS_V4,
 } from '@sim/constants';
 import { clampInt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { LOOT_RNG_SALT, createRng, hash32, nextInt } from '@sim/math/rng';
@@ -324,6 +353,282 @@ export function resolvePlayerLoadout(
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* v0.4 Mirror of Night V3 bit-packing & loadout resolution            */
+/* ------------------------------------------------------------------ */
+
+/** Upper bits of `ResolvedPilotLoadout.flags` (bits 16..28, disjoint from LOADOUT_FLAG 0..12). */
+const MIRROR_FLAG_V3 = 1 << 16;
+const MIRROR_RESERVE_HULL_SHIFT = 17; // 2 bits (0..2)
+const MIRROR_SHIELD_CAP_R1_BIT = 1 << 19; // 1 bit (40s -> 32s min recharge)
+const MIRROR_REQUISITION_SHIFT = 20; // 2 bits (0..3)
+const MIRROR_DUO_RESONANCE_SHIFT = 22; // 2 bits (0..2)
+const MIRROR_TRACTOR_SHIFT = 24; // 2 bits (0..2)
+const MIRROR_VANGUARD_DROP_BIT = 1 << 26; // 1 bit
+const MIRROR_REROLLS_SHIFT = 27; // 2 bits (0..3)
+
+/** Shield-cap R1 reduces V4 minimum shield recharge from 40 s (2,400t) to 32 s (1,920t). */
+export const MIRROR_SHIELD_CAP_R1_RECHARGE_TICKS = 1_920;
+/** Passive pickup magnet radii for `mirror_tractor_array` Ranks 1 & 2 (28 px / 44 px). */
+const MIRROR_TRACTOR_R1_FX = 7_168;
+const MIRROR_TRACTOR_R2_FX = 11_264;
+/** `mirror_thrusters` flight speed bonus (+6% / +12%). */
+const MIRROR_THRUSTERS_STEP_BPS = 600;
+/** `mirror_tractor_array` Salvage bonus (+10% / +20%). */
+const MIRROR_TRACTOR_SALVAGE_STEP_BPS = 1_000;
+/** `mirror_requisition` Rare & Heroic Boon odds bonus (+10% / +20% / +30%). */
+const MIRROR_REQUISITION_STEP_BPS = 1_000;
+/** `mirror_duo_resonance` Duo Synergy offer odds bonus (+10% / +20%). */
+const MIRROR_DUO_RESONANCE_STEP_BPS = 1_000;
+
+export interface MirrorRunBonuses {
+  readonly dualHardpoint: boolean;
+  readonly extraLives: number;
+  readonly minChargeRechargeTicks: number;
+  readonly extraShieldCharges: number;
+  readonly sharedRerolls: number;
+  readonly requisitionBonusBps: number;
+  readonly duoOddsBonusBps: number;
+  readonly vanguardDrop: boolean;
+  readonly moveSpeedBonusBps: number;
+  readonly tractorRadiusFx: number;
+  readonly salvageBonusBps: number;
+  readonly extraBombs: number;
+}
+
+function mirrorRank(
+  ranks: Readonly<Partial<Record<MirrorNodeId, number>>>,
+  id: MirrorNodeId,
+  disabled: boolean,
+): number {
+  if (disabled) return 0;
+  const maxRank = MIRROR_NODES[id].maxRank;
+  return clampInt(ranks[id] ?? 0, 0, maxRank);
+}
+
+/** Pure derivation of all 10 Mirror of Night node effects (all 0 when `mirrorDisabled === true`). */
+export function computeMirrorRunBonuses(
+  mirrorRanks: Readonly<Partial<Record<MirrorNodeId, number>>>,
+  mirrorDisabled = false,
+): MirrorRunBonuses {
+  const dual = mirrorRank(mirrorRanks, 'mirror_dual_hardpoint', mirrorDisabled);
+  const reserve = mirrorRank(mirrorRanks, 'mirror_reserve_hull', mirrorDisabled);
+  const shieldCap = mirrorRank(mirrorRanks, 'mirror_shield_cap', mirrorDisabled);
+  const rerolls = mirrorRank(mirrorRanks, 'mirror_rerolls', mirrorDisabled);
+  const requisition = mirrorRank(mirrorRanks, 'mirror_requisition', mirrorDisabled);
+  const duoRes = mirrorRank(mirrorRanks, 'mirror_duo_resonance', mirrorDisabled);
+  const vanguard = mirrorRank(mirrorRanks, 'mirror_vanguard_drop', mirrorDisabled);
+  const thrusters = mirrorRank(mirrorRanks, 'mirror_thrusters', mirrorDisabled);
+  const tractor = mirrorRank(mirrorRanks, 'mirror_tractor_array', mirrorDisabled);
+  const ordnance = mirrorRank(mirrorRanks, 'mirror_ordnance_bay', mirrorDisabled);
+
+  return {
+    dualHardpoint: dual >= 1,
+    extraLives: reserve,
+    minChargeRechargeTicks: shieldCap >= 1 ? MIRROR_SHIELD_CAP_R1_RECHARGE_TICKS : MIN_CHARGE_RECHARGE_TICKS_V4,
+    extraShieldCharges: shieldCap >= 2 ? 1 : 0,
+    sharedRerolls: rerolls,
+    requisitionBonusBps: requisition * MIRROR_REQUISITION_STEP_BPS,
+    duoOddsBonusBps: duoRes * MIRROR_DUO_RESONANCE_STEP_BPS,
+    vanguardDrop: vanguard >= 1,
+    moveSpeedBonusBps: thrusters * MIRROR_THRUSTERS_STEP_BPS,
+    tractorRadiusFx: tractor >= 2 ? MIRROR_TRACTOR_R2_FX : tractor === 1 ? MIRROR_TRACTOR_R1_FX : 0,
+    salvageBonusBps: tractor * MIRROR_TRACTOR_SALVAGE_STEP_BPS,
+    extraBombs: ordnance,
+  };
+}
+
+export function isMirrorV3Loadout(loadout: ResolvedPilotLoadout): boolean {
+  return (loadout.flags & MIRROR_FLAG_V3) !== 0;
+}
+
+export function mirrorReserveHullBonus(loadout: ResolvedPilotLoadout, mirrorDisabled = false): number {
+  if (mirrorDisabled || !isMirrorV3Loadout(loadout)) return 0;
+  return (loadout.flags >>> MIRROR_RESERVE_HULL_SHIFT) & 0x3;
+}
+
+export function mirrorMinChargeRechargeTicks(loadout: ResolvedPilotLoadout, mirrorDisabled = false): number {
+  if (!isMirrorV3Loadout(loadout)) return MIN_CHARGE_RECHARGE_TICKS;
+  if (!mirrorDisabled && (loadout.flags & MIRROR_SHIELD_CAP_R1_BIT) !== 0) {
+    return MIRROR_SHIELD_CAP_R1_RECHARGE_TICKS;
+  }
+  return MIN_CHARGE_RECHARGE_TICKS_V4;
+}
+
+export function mirrorRequisitionBonusBps(loadout: ResolvedPilotLoadout, mirrorDisabled = false): number {
+  if (mirrorDisabled || !isMirrorV3Loadout(loadout)) return 0;
+  return ((loadout.flags >>> MIRROR_REQUISITION_SHIFT) & 0x3) * MIRROR_REQUISITION_STEP_BPS;
+}
+
+export function mirrorDuoOddsBonusBps(loadout: ResolvedPilotLoadout, mirrorDisabled = false): number {
+  if (mirrorDisabled || !isMirrorV3Loadout(loadout)) return 0;
+  return ((loadout.flags >>> MIRROR_DUO_RESONANCE_SHIFT) & 0x3) * MIRROR_DUO_RESONANCE_STEP_BPS;
+}
+
+export function mirrorSalvageBonusBps(world: WorldState): number {
+  if (world.rules.mirrorDisabled) return 0;
+  let bestRank = 0;
+  for (const p of world.players) {
+    if (!p.active || !isMirrorV3Loadout(p.loadout)) continue;
+    const r = (p.loadout.flags >>> MIRROR_TRACTOR_SHIFT) & 0x3;
+    if (r > bestRank) bestRank = r;
+  }
+  return bestRank * MIRROR_TRACTOR_SALVAGE_STEP_BPS;
+}
+
+export function mirrorHasVanguardDrop(world: WorldState): boolean {
+  if (world.rules.mirrorDisabled) return false;
+  for (const p of world.players) {
+    if (p.active && isMirrorV3Loadout(p.loadout) && (p.loadout.flags & MIRROR_VANGUARD_DROP_BIT) !== 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function mirrorSharedRerollsFromWorld(world: WorldState): number {
+  if (world.rules.mirrorDisabled) return 0;
+  let best = 0;
+  for (const p of world.players) {
+    if (!p.active || !isMirrorV3Loadout(p.loadout)) continue;
+    const r = (p.loadout.flags >>> MIRROR_REROLLS_SHIFT) & 0x3;
+    if (r > best) best = r;
+  }
+  return best;
+}
+
+/**
+ * Resolves a v0.4 `PilotLoadoutV3` + 10-node Mirror of Night ranks into an immutable
+ * `ResolvedPilotLoadout`. Zero Mirror DPS bonuses, zero innate Dash (`Afterburner Thrusters`
+ * is strictly an opt-in Aegis Boon), Phantom hard-locked to 1 Shield Charge & 0 cap bonus,
+ * and all 10 Mirror nodes suppressed to 0 when `mirrorDisabled === true`.
+ */
+export function resolvePilotLoadoutV3(
+  loadout: PilotLoadoutV3,
+  mirrorRanks: Readonly<Partial<Record<MirrorNodeId, number>>>,
+  registry: ContentRegistry,
+  opts: { readonly mirrorDisabled?: boolean } = {},
+): ResolvedPilotLoadout {
+  const disabled = opts.mirrorDisabled === true;
+  const airframe = registry.airframes[loadout.airframeId];
+  const bonuses = computeMirrorRunBonuses(mirrorRanks, disabled);
+
+  const reserveRank = mirrorRank(mirrorRanks, 'mirror_reserve_hull', disabled);
+  const shieldCapRank = mirrorRank(mirrorRanks, 'mirror_shield_cap', disabled);
+  const reqRank = mirrorRank(mirrorRanks, 'mirror_requisition', disabled);
+  const duoRank = mirrorRank(mirrorRanks, 'mirror_duo_resonance', disabled);
+  const tractorRank = mirrorRank(mirrorRanks, 'mirror_tractor_array', disabled);
+  const rerollRank = mirrorRank(mirrorRanks, 'mirror_rerolls', disabled);
+
+  let flags = MIRROR_FLAG_V3;
+  flags |= (reserveRank & 0x3) << MIRROR_RESERVE_HULL_SHIFT;
+  if (shieldCapRank >= 1) flags |= MIRROR_SHIELD_CAP_R1_BIT;
+  flags |= (reqRank & 0x3) << MIRROR_REQUISITION_SHIFT;
+  flags |= (duoRank & 0x3) << MIRROR_DUO_RESONANCE_SHIFT;
+  flags |= (tractorRank & 0x3) << MIRROR_TRACTOR_SHIFT;
+  if (bonuses.vanguardDrop) flags |= MIRROR_VANGUARD_DROP_BIT;
+  flags |= (rerollRank & 0x3) << MIRROR_REROLLS_SHIFT;
+
+  if (bonuses.tractorRadiusFx > 0) flags |= LOADOUT_FLAG.MEDAL_TRACTOR;
+
+  let maxShieldCharges = airframe.maxShieldCharges + bonuses.extraShieldCharges;
+  let capacitorRateBonusBps = airframe.capacitorRateBonusBps;
+  if (loadout.airframeId === PHANTOM_AIRFRAME) {
+    maxShieldCharges = 1;
+    capacitorRateBonusBps = minInt(0, capacitorRateBonusBps);
+    flags |= LOADOUT_FLAG.PHANTOM_LOCK;
+  } else {
+    maxShieldCharges = clampInt(maxShieldCharges, 1, MAX_SHIELD_CHARGES_V1);
+  }
+
+  const moveSpeedFx =
+    bonuses.moveSpeedBonusBps > 0
+      ? scaleBps(airframe.moveSpeedFx, BPS_ONE + bonuses.moveSpeedBonusBps)
+      : airframe.moveSpeedFx;
+  const focusSpeedFx =
+    bonuses.moveSpeedBonusBps > 0
+      ? scaleBps(airframe.focusSpeedFx, BPS_ONE + bonuses.moveSpeedBonusBps)
+      : airframe.focusSpeedFx;
+
+  const secondaryWeaponId: WeaponId | null =
+    bonuses.dualHardpoint &&
+    loadout.secondaryWeaponId !== null &&
+    loadout.secondaryWeaponId !== loadout.primaryWeaponId
+      ? loadout.secondaryWeaponId
+      : null;
+
+  const maxBombs = maxInt(1, airframe.maxBombs + bonuses.extraBombs);
+  const startingBombs = minInt(maxBombs, airframe.startingBombs + bonuses.extraBombs);
+
+  return {
+    airframeId: loadout.airframeId,
+    primaryWeaponId: loadout.primaryWeaponId,
+    primaryEvolutionId: null,
+    secondaryWeaponId,
+    secondaryEvolutionId: null,
+    shieldCore: null,
+    wingman: null,
+    ordnance: null,
+    avionics: null,
+    weaponMasteryBps: 0,
+    primaryMasteryBps: 0,
+    secondaryMasteryBps: 0,
+    primaryMasteryFlags: 0,
+    secondaryMasteryFlags: 0,
+    verticalDpsBonusBps: 0,
+    capacitorRateBonusBps: minInt(capacitorRateBonusBps, MAX_CAPACITOR_BONUS_BPS),
+    grazeCapacitorDrawbackBps: 0,
+    maxShieldCharges,
+    startingBombs,
+    maxBombs,
+    moveSpeedFx,
+    focusSpeedFx,
+    swapRampTicks: airframe.swapRampTicks,
+    avionicsCooldownTicks: 0,
+    activeKind: 'none',
+    dashTicks: 0,
+    dashSpeedFx: 0,
+    droneFocusDurationTicks: 0,
+    droneFocusResetsWingmanCooldown: false,
+    bombBossDamageCapSub: BOMB_BOSS_DAMAGE_CAP_SUB,
+    empBulletCap: BOMB_EMP_MAX_BULLETS,
+    empSalvagePerBullet: 0,
+    empOrdnanceSalvage: 0,
+    powerRetentionSubProgressBps: 0,
+    powerRetentionDropsShard: false,
+    shatterLockoutTicks: 0,
+    shatterClearsOrdnance: false,
+    shatterRamBoost: false,
+    wingmanKind: 'none',
+    ordnanceKind: 'none',
+    medalTractorRadiusFx: bonuses.tractorRadiusFx,
+    medalTractorPullMask:
+      bonuses.tractorRadiusFx > 0
+        ? PICKUP_PULL_MASK.MEDAL | PICKUP_PULL_MASK.BOMB | PICKUP_PULL_MASK.POWER
+        : 0,
+    flags,
+  };
+}
+
+/** Applies start-of-sortie Mirror bonuses (reserve hull lives & shared rerolls) once at tick 0. */
+export function applyMirrorStartBonuses(world: WorldState): void {
+  if (world.tick !== 0) return;
+  const disabled = world.rules.mirrorDisabled === true;
+  for (const p of world.players) {
+    if (!p.active || !isMirrorV3Loadout(p.loadout)) continue;
+    const extraLives = mirrorReserveHullBonus(p.loadout, disabled);
+    if (extraLives > 0 && p.lives === BASE_STARTING_LIVES) {
+      p.lives = BASE_STARTING_LIVES + extraLives;
+    }
+  }
+  const rerolls = mirrorSharedRerollsFromWorld(world);
+  if (rerolls > world.retrofitOffer.sharedRerollsRemaining) {
+    world.retrofitOffer.sharedRerollsRemaining = rerolls;
+    world.players[0].retrofitRerollsRemaining = rerolls;
+    world.players[1].retrofitRerollsRemaining = rerolls;
+  }
+}
+
 export interface LoadoutPowerBudget {
   readonly dpsBonusBps: number;
   readonly maxDpsBonusBps: number;
@@ -418,16 +723,287 @@ function rollRetrofitOptions(world: WorldState, pilot: 0 | 1, registry: ContentR
   return picked;
 }
 
+/* ------------------------------------------------------------------ */
+/* v0.4 Hades-Style Buildcraft Drafts (Boons, Duos, Hammers #1 & #2)   */
+/* ------------------------------------------------------------------ */
+
+const RARITY_ORDER: Readonly<Record<BoonRarity, number>> = {
+  common: 0,
+  rare: 1,
+  heroic: 2,
+  duo: 3,
+};
+
+const BASE_DUO_OFFER_BPS = 2_000;
+const BOSS_DUO_OFFER_BPS = 3_500;
+
+/** Canonical post-boss draft kind per cleared sector (0-based S1..S5). */
+export function postBossDraftKindForSector(sectorIndex: number): DraftKind {
+  if (sectorIndex === 0) return 'hammer_1';
+  if (sectorIndex === 3) return 'hammer_2';
+  return 'boon';
+}
+
+/** True when this world uses the v0.4 Hades Boon/Hammer draft system rather than legacy V2 Retrofits. */
+export function isHadesBuildcraftWorld(world: WorldState): boolean {
+  if (isMirrorV3Loadout(world.players[0].loadout)) return true;
+  if (world.rules.maxWeaponLevel >= 6) return true;
+  if ((world.rules.initialDraftQueue?.length ?? 0) > 0) return true;
+  if (world.retrofitOffer.pendingQueue.length > 0) return true;
+  if (world.players[0].boons.length > 0 || world.players[0].hammers.length > 0) return true;
+  if (world.players[1].boons.length > 0 || world.players[1].hammers.length > 0) return true;
+  return false;
+}
+
+/** Appends a guaranteed v0.4 draft (`'boon' | 'hammer_1' | 'hammer_2'`) to `offer.pendingQueue`. */
+export function queueDraft(world: WorldState, kind: DraftKind): void {
+  world.retrofitOffer.pendingQueue.push(kind);
+}
+
+function pilotActiveWeapon(p: PlayerState): WeaponId {
+  return p.activeWeaponSlot === 0
+    ? p.loadout.primaryWeaponId
+    : (p.loadout.secondaryWeaponId ?? p.loadout.primaryWeaponId);
+}
+
+function canReceiveHadesDraft(p: PlayerState): boolean {
+  return p.active && p.status === 'Alive';
+}
+
+function rollBoonRarity(
+  rng: ReturnType<typeof createRng>,
+  p: PlayerState,
+  mirrorDisabled: boolean,
+  isBossDraft: boolean,
+): BoonRarity {
+  const bonusBps = mirrorRequisitionBonusBps(p.loadout, mirrorDisabled);
+  const baseCommon = isBossDraft ? 4_000 : 6_500;
+  const commonWeight = maxInt(500, baseCommon - bonusBps);
+  const upgradedPool = BPS_ONE - commonWeight;
+  // Rare gets 65% of the non-common pool, Heroic gets 35%.
+  const heroicWeight = scaleBps(upgradedPool, 3_500);
+  const rareWeight = upgradedPool - heroicWeight;
+  const roll = nextInt(rng, BPS_ONE);
+  if (roll < heroicWeight) return 'heroic';
+  if (roll < heroicWeight + rareWeight) return 'rare';
+  return 'common';
+}
+
+function rollHammerOptions(
+  world: WorldState,
+  pilot: 0 | 1,
+  tier: 1 | 2,
+): DraftOption[] {
+  const p = world.players[pilot];
+  const offer = world.retrofitOffer;
+  const weaponId = pilotActiveWeapon(p);
+  const candidates = getHammersForWeapon(weaponId, tier).filter(
+    (h) => !p.hammers.some((owned) => owned.weaponId === weaponId && owned.hammerId === h.id),
+  );
+  if (candidates.length === 0) return [];
+  const pool = [...candidates];
+  const rng = createRng(hash32(world.runSeed, offer.pickIndex, pilot, offer.rerollCounts[pilot] + tier * 17), LOOT_RNG_SALT);
+  const picked: DraftOption[] = [];
+  while (picked.length < RETROFIT_OFFER_SIZE && pool.length > 0) {
+    const idx = nextInt(rng, pool.length);
+    const ham = pool[idx]!;
+    picked.push({
+      kind: tier === 1 ? 'hammer_1' : 'hammer_2',
+      id: ham.id,
+      rarity: 'heroic',
+      sponsorId: null,
+      weaponId,
+      nextRank: 1,
+    });
+    pool[idx] = pool[pool.length - 1]!;
+    pool.pop();
+  }
+  return picked;
+}
+
+function rollBoonOptions(
+  world: WorldState,
+  pilot: 0 | 1,
+  isBossDraft: boolean,
+): DraftOption[] {
+  const p = world.players[pilot];
+  const offer = world.retrofitOffer;
+  const mirrorDisabled = world.rules.mirrorDisabled === true;
+  const rng = createRng(hash32(world.runSeed, offer.pickIndex, pilot, offer.rerollCounts[pilot]), LOOT_RNG_SALT);
+
+  const ownedMap = new Map<BoonId, { rarity: BoonRarity; rank: number }>();
+  const ownedSponsors = new Set<SponsorId>();
+  for (const entry of p.boons) {
+    ownedMap.set(entry.boonId, { rarity: entry.rarity, rank: entry.rank });
+    const def = BOONS[entry.boonId];
+    if (!def.isDuo) ownedSponsors.add(def.sponsorId);
+  }
+  const ownedIds = new Set<BoonId>(ownedMap.keys());
+  const atCap = p.boons.length >= MAX_BOONS_PER_PILOT;
+
+  const picked: DraftOption[] = [];
+
+  // 1. Check cross-Sponsor Duo eligibility (occupies 1 of the 3 draft slots when rolled).
+  if (!atCap) {
+    const eligibleDuos = getEligibleDuoIds(ownedSponsors, ownedIds);
+    if (eligibleDuos.length > 0) {
+      const duoChanceBps = minInt(
+        8_500,
+        (isBossDraft ? BOSS_DUO_OFFER_BPS : BASE_DUO_OFFER_BPS) + mirrorDuoOddsBonusBps(p.loadout, mirrorDisabled),
+      );
+      if (nextInt(rng, BPS_ONE) < duoChanceBps) {
+        const duoId = eligibleDuos[nextInt(rng, eligibleDuos.length)]!;
+        const def = BOONS[duoId];
+        picked.push({
+          kind: 'boon',
+          id: duoId,
+          rarity: 'duo',
+          sponsorId: def.sponsorId,
+          weaponId: null,
+          nextRank: 1,
+        });
+      }
+    }
+  }
+
+  // 2. Build eligible Core Boon pool (either new Boon if < MAX_BOONS_PER_PILOT or upgradeable rank < maxRank).
+  const pool: BoonId[] = [];
+  for (const id of CORE_BOON_ORDER) {
+    const existing = ownedMap.get(id);
+    if (existing !== undefined) {
+      if (existing.rank < BOONS[id].maxRank) pool.push(id);
+    } else if (!atCap) {
+      pool.push(id);
+    }
+  }
+
+  while (picked.length < RETROFIT_OFFER_SIZE && pool.length > 0) {
+    const idx = nextInt(rng, pool.length);
+    const id = pool[idx]!;
+    pool[idx] = pool[pool.length - 1]!;
+    pool.pop();
+    const def = BOONS[id];
+    const existing = ownedMap.get(id);
+    const rolledRarity = rollBoonRarity(rng, p, mirrorDisabled, isBossDraft);
+    const finalRarity: BoonRarity =
+      existing !== undefined && RARITY_ORDER[existing.rarity] > RARITY_ORDER[rolledRarity]
+        ? existing.rarity
+        : rolledRarity;
+    picked.push({
+      kind: 'boon',
+      id,
+      rarity: finalRarity,
+      sponsorId: def.sponsorId,
+      weaponId: null,
+      nextRank: existing !== undefined ? minInt(def.maxRank, existing.rank + 1) : 1,
+    });
+  }
+
+  return picked;
+}
+
+function rollHadesDraftOptions(
+  world: WorldState,
+  pilot: 0 | 1,
+  draftKind: DraftKind,
+  isBossDraft: boolean,
+): DraftOption[] {
+  if (draftKind === 'hammer_1' || draftKind === 'hammer_2') {
+    const tier: 1 | 2 = draftKind === 'hammer_1' ? 1 : 2;
+    const hammers = rollHammerOptions(world, pilot, tier);
+    if (hammers.length > 0) return hammers;
+    // Fallback to Boon draft if pilot already owns all 3 Hammers of this tier for their active weapon.
+    return rollBoonOptions(world, pilot, true);
+  }
+  return rollBoonOptions(world, pilot, isBossDraft);
+}
+
+/** Opens a v0.4 Hades Boon or Weapon Hammer draft offer (`'boon' | 'hammer_1' | 'hammer_2'`). */
+export function openDraftOffer(
+  world: WorldState,
+  draftKind: DraftKind,
+  isBossDraft = false,
+): boolean {
+  if (!world.players.some(canReceiveHadesDraft)) return false;
+
+  const offer = world.retrofitOffer;
+  world.phase = 'RetrofitOffer';
+  offer.active = true;
+  offer.draftKind = draftKind;
+  offer.pickIndex += 1;
+  offer.confirmed = [false, false];
+  offer.chosen = [null, null];
+  offer.rerollCounts = [0, 0];
+  offer.options = [[], []];
+  offer.draftOptions = [[], []];
+
+  for (const pilot of [0, 1] as const) {
+    if (!canReceiveHadesDraft(world.players[pilot])) {
+      offer.confirmed[pilot] = true;
+      continue;
+    }
+    const cards = rollHadesDraftOptions(world, pilot, draftKind, isBossDraft);
+    offer.draftOptions[pilot] = cards;
+    if (cards.length === 0) offer.confirmed[pilot] = true;
+  }
+
+  if (offer.confirmed[0] && offer.confirmed[1]) {
+    offer.active = false;
+    world.phase = 'Playing';
+    return false;
+  }
+  pushEvent(world.events, 'retrofit_offer_opened', world.tick);
+  return true;
+}
+
+function openNextQueuedDraft(world: WorldState, registry: ContentRegistry, isBossDraft = false): boolean {
+  const offer = world.retrofitOffer;
+  while (offer.pendingQueue.length > 0) {
+    const nextKind = offer.pendingQueue.shift()!;
+    if (openDraftOffer(world, nextKind, isBossDraft)) {
+      offer.pendingDrafts = offer.pendingQueue.length + 1;
+      return true;
+    }
+  }
+  offer.pendingDrafts = 0;
+  offer.draftTotal = 0;
+  offer.active = false;
+  if (world.phase === 'RetrofitOffer') world.phase = 'Playing';
+  // Never leave unused registry arg flagged.
+  void registry;
+  return false;
+}
+
 function canReceiveRetrofitOffer(p: PlayerState): boolean {
   return p.active && p.status === 'Alive' && p.retrofits.length < MAX_RETROFITS_PER_SORTIE;
 }
 
-export function openRetrofitOffer(world: WorldState, registry: ContentRegistry): boolean {
+export function openRetrofitOffer(
+  world: WorldState,
+  registry: ContentRegistry,
+  draftKind?: DraftKind,
+  isBossDraft = false,
+): boolean {
+  if (draftKind !== undefined) {
+    return openDraftOffer(world, draftKind, isBossDraft);
+  }
+  if (isHadesBuildcraftWorld(world)) {
+    if (world.retrofitOffer.pendingQueue.length > 0) {
+      if (world.retrofitOffer.draftTotal === 0) {
+        world.retrofitOffer.draftTotal = world.retrofitOffer.pendingQueue.length;
+      }
+      return openNextQueuedDraft(world, registry, isBossDraft);
+    }
+    return openDraftOffer(world, 'boon', isBossDraft);
+  }
+
   if (!world.players.some(canReceiveRetrofitOffer)) return false;
 
   const offer = world.retrofitOffer;
   world.phase = 'RetrofitOffer';
   offer.active = true;
+  offer.draftKind = 'boon';
+  offer.draftOptions = [[], []];
   offer.pickIndex += 1;
   offer.confirmed = [false, false];
   offer.chosen = [null, null];
@@ -476,10 +1052,11 @@ export function dropInDraftCount(world: WorldState, registry: ContentRegistry): 
  */
 export function burnDraftsToSalvage(world: WorldState): number {
   const offer = world.retrofitOffer;
-  const burned = maxInt(0, offer.pendingDrafts);
+  const burned = maxInt(0, maxInt(offer.pendingDrafts, offer.pendingQueue.length));
   const payout = burned * BURNED_DRAFT_FALLBACK_SALVAGE;
   if (payout > 0) addSalvage(world, payout);
   offer.pendingDrafts = 0;
+  offer.pendingQueue.length = 0;
   offer.draftTotal = 0;
   offer.active = false;
   if (world.phase === 'RetrofitOffer') world.phase = 'Playing';
@@ -487,22 +1064,48 @@ export function burnDraftsToSalvage(world: WorldState): number {
 }
 
 /**
- * Initializes `pendingDrafts` & `draftTotal` on a tick-0 Forward Airbase Drop-In start
- * (2 for Act II / S3, 4 for Act III / S5) and opens the first Retrofit offer.
- * Falls back cleanly to `burnDraftsToSalvage` if no eligible cards exist.
+ * Initializes tick-0 draft queues (`rules.initialDraftQueue` for Vanguard Drop, Drop-In &
+ * Boss Practice `PAR_BUILD_BY_SECTOR`, Mirror Vanguard Drop, or legacy Drop-In drafts)
+ * and opens the first draft offer cleanly.
  */
 export function ensureDropInDraftsStarted(world: WorldState, registry: ContentRegistry): boolean {
+  if (world.tick !== 0) return false;
+  const offer = world.retrofitOffer;
+  if (offer.active) return true;
+  if (offer.pickIndex > 0) return false;
+
+  const initialQueue = world.rules.initialDraftQueue;
+  if (initialQueue !== undefined && initialQueue.length > 0) {
+    offer.pendingQueue = [...initialQueue];
+    offer.draftTotal = initialQueue.length;
+    offer.pendingDrafts = initialQueue.length;
+    if (openNextQueuedDraft(world, registry, false)) return true;
+    burnDraftsToSalvage(world);
+    return false;
+  }
+
+  // Mirror Vanguard Drop: Campaign tick-0 starter Sponsor Boon draft.
   if (
-    world.tick !== 0 ||
+    world.rules.kind === 'campaign' &&
+    world.timeline.segmentIndex === 0 &&
+    !world.timeline.isBossSegment &&
+    mirrorHasVanguardDrop(world)
+  ) {
+    offer.pendingQueue = ['boon'];
+    offer.draftTotal = 1;
+    offer.pendingDrafts = 1;
+    if (openNextQueuedDraft(world, registry, false)) return true;
+    burnDraftsToSalvage(world);
+    return false;
+  }
+
+  if (
     world.rules.kind !== 'drop_in' ||
     world.timeline.segmentIndex !== 0 ||
     world.timeline.isBossSegment
   ) {
     return false;
   }
-  const offer = world.retrofitOffer;
-  if (offer.active) return true;
-  if (offer.pickIndex > 0) return false;
   if (offer.pendingDrafts === 0 && offer.draftTotal === 0) {
     const count = dropInDraftCount(world, registry);
     if (count <= 0) return false;
@@ -518,12 +1121,20 @@ export function ensureDropInDraftsStarted(world: WorldState, registry: ContentRe
 
 export function applyRetrofitCommand(world: WorldState, cmd: RetrofitCommand, registry: ContentRegistry): boolean {
   const offer = world.retrofitOffer;
-  // Replay verification executes tick-0 Drop-In commands before stepWorld(tick 0); ensure Draft 1 is open.
-  if (!offer.active && world.tick === 0 && world.rules.kind === 'drop_in') {
+  // Replay verification executes tick-0 Drop-In/Vanguard/Practice commands before stepWorld(tick 0).
+  if (
+    !offer.active &&
+    world.tick === 0 &&
+    (world.rules.kind === 'drop_in' ||
+      (world.rules.initialDraftQueue?.length ?? 0) > 0 ||
+      mirrorHasVanguardDrop(world))
+  ) {
     ensureDropInDraftsStarted(world, registry);
   }
   if (!offer.active || offer.confirmed[cmd.pilot]) return false;
   const p = world.players[cmd.pilot];
+
+  const isHadesOffer = offer.draftOptions[0].length > 0 || offer.draftOptions[1].length > 0;
 
   if (cmd.action === 'reroll') {
     if (offer.sharedRerollsRemaining <= 0) return false;
@@ -531,11 +1142,67 @@ export function applyRetrofitCommand(world: WorldState, cmd: RetrofitCommand, re
     world.players[0].retrofitRerollsRemaining = offer.sharedRerollsRemaining;
     world.players[1].retrofitRerollsRemaining = offer.sharedRerollsRemaining;
     offer.rerollCounts[cmd.pilot] += 1;
-    offer.options[cmd.pilot] = rollRetrofitOptions(world, cmd.pilot, registry);
+    if (isHadesOffer) {
+      offer.draftOptions[cmd.pilot] = rollHadesDraftOptions(world, cmd.pilot, offer.draftKind, false);
+    } else {
+      offer.options[cmd.pilot] = rollRetrofitOptions(world, cmd.pilot, registry);
+    }
     return true;
   }
 
   const index = cmd.action === 'pick_0' ? 0 : cmd.action === 'pick_1' ? 1 : 2;
+
+  if (isHadesOffer) {
+    const card = offer.draftOptions[cmd.pilot][index];
+    if (card === undefined) return false;
+    if ((card.kind === 'hammer_1' || card.kind === 'hammer_2') && isHammerId(card.id)) {
+      const weaponId = card.weaponId ?? pilotActiveWeapon(p);
+      if (p.hammers.some((h) => h.weaponId === weaponId && h.hammerId === card.id)) return false;
+      p.hammers.push({ weaponId, hammerId: card.id });
+      const ev = pushEvent(world.events, 'hammer_picked', world.tick, cmd.pilot);
+      if (ev !== null) {
+        ev.kind = card.id;
+        ev.weapon = weaponId;
+        ev.value = HAMMERS[card.id].tier;
+      }
+    } else if (isBoonId(card.id)) {
+      const def = BOONS[card.id];
+      const existing = p.boons.find((b) => b.boonId === card.id);
+      let newRank = 1;
+      if (existing !== undefined) {
+        if (existing.rank >= def.maxRank) return false;
+        existing.rank = minInt(def.maxRank, existing.rank + 1);
+        newRank = existing.rank;
+      } else {
+        if (p.boons.length >= MAX_BOONS_PER_PILOT) return false;
+        p.boons.push({ boonId: card.id, rarity: card.rarity, rank: 1 });
+      }
+      const ev = pushEvent(world.events, 'boon_picked', world.tick, cmd.pilot);
+      if (ev !== null) {
+        ev.kind = card.id;
+        ev.value = newRank;
+        ev.chain = RARITY_ORDER[card.rarity];
+      }
+    } else {
+      return false;
+    }
+
+    offer.confirmed[cmd.pilot] = true;
+    if (offer.confirmed[0] && offer.confirmed[1]) {
+      offer.active = false;
+      world.phase = 'Playing';
+      if (offer.pendingQueue.length > 0) {
+        if (!openNextQueuedDraft(world, registry, false)) {
+          burnDraftsToSalvage(world);
+        }
+      } else {
+        offer.pendingDrafts = 0;
+        offer.draftTotal = 0;
+      }
+    }
+    return true;
+  }
+
   const choice = offer.options[cmd.pilot][index];
   if (choice === undefined || p.retrofits.includes(choice)) return false;
   p.retrofits.push(choice);
@@ -840,9 +1507,15 @@ export function applyDebriefPayout(
       : save.contracts.armedId;
 
   const contractLiveries: LiveryId[] = [];
+  let contractBonusSalvage = 0;
   for (const cid of rewards.completedContractIds ?? []) {
     const cdef = getContractDef(cid);
-    if (cdef !== undefined && cdef.rewardLiveryId !== null) contractLiveries.push(cdef.rewardLiveryId);
+    if (cdef === undefined) continue;
+    if (cdef.rewardLiveryId !== null) contractLiveries.push(cdef.rewardLiveryId);
+    // First-completion Salvage bounty strictly from set-difference vs stored `completedIds`.
+    if (!save.contracts.completedIds.includes(cid)) {
+      contractBonusSalvage += cdef.rewardSalvage;
+    }
   }
   const unlockedLiveries =
     contractLiveries.length > 0 ? union(save.unlockedLiveries, contractLiveries) : save.unlockedLiveries;
@@ -861,7 +1534,7 @@ export function applyDebriefPayout(
   const solo = statsUpdate.mode === 'solo';
   return applyMilestoneUnlocks({
     ...save,
-    salvage: save.salvage + rewards.salvage,
+    salvage: save.salvage + rewards.salvage + contractBonusSalvage,
     squadronXp: save.squadronXp + rewards.squadronXp,
     blueprintFragments: save.blueprintFragments + rewards.blueprintFragments,
     blueprintFragmentProgress: progress,
@@ -869,6 +1542,105 @@ export function applyDebriefPayout(
     clearedBossIds: union(save.clearedBossIds, rewards.clearedBossIds),
     reachedBossIds: union(save.reachedBossIds, rewards.reachedBossIds),
     weaponMastery: mastery,
+    unlockedLiveries,
+    contracts: { armedId, completedIds: completedContracts },
+    bestSectorTicks,
+    threatRankUnlocked: save.threatRankUnlocked || rewards.trueClear === true,
+    stats: {
+      totalSorties: save.stats.totalSorties + 1,
+      bestScoreSolo: solo ? maxInt(save.stats.bestScoreSolo, statsUpdate.score) : save.stats.bestScoreSolo,
+      bestScoreCoop: solo ? save.stats.bestScoreCoop : maxInt(save.stats.bestScoreCoop, statsUpdate.score),
+      bestSector1Ticks,
+      totalFullDismantles: save.stats.totalFullDismantles + (statsUpdate.fullDismantled ? 1 : 0),
+    },
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* v0.4 V3 Hangar Pure Mutations (Mirror, Airframes, Free Contracts)   */
+/* ------------------------------------------------------------------ */
+
+export function upgradeMirrorNodeV3(save: SquadronSaveV3, nodeId: MirrorNodeId): SquadronSaveV3 | null {
+  const currentRank = save.mirrorRanks[nodeId] ?? 0;
+  const cost = getMirrorNodeCost(nodeId, currentRank);
+  if (cost === null || save.salvage < cost) return null;
+  return {
+    ...save,
+    salvage: save.salvage - cost,
+    mirrorRanks: {
+      ...save.mirrorRanks,
+      [nodeId]: currentRank + 1,
+    },
+  };
+}
+
+export function unlockAirframeV3(save: SquadronSaveV3, airframeId: AirframeId): SquadronSaveV3 | null {
+  if (save.unlockedAirframes.includes(airframeId)) return null;
+  const cost = AIRFRAME_SALVAGE_COSTS[airframeId];
+  if (cost <= 0 || save.salvage < cost) return null;
+  return {
+    ...save,
+    salvage: save.salvage - cost,
+    unlockedAirframes: [...save.unlockedAirframes, airframeId],
+  };
+}
+
+export function armContractV3(save: SquadronSaveV3, contractId: ContractId | null): SquadronSaveV3 | null {
+  if (contractId === null) {
+    return save.contracts.armedId === null ? null : { ...save, contracts: { ...save.contracts, armedId: null } };
+  }
+  const def = getContractDef(contractId);
+  if (def === undefined) return null;
+  if (save.contracts.completedIds.includes(def.id)) return null;
+  if (save.contracts.armedId === def.id) return null;
+  return {
+    ...save,
+    contracts: { ...save.contracts, armedId: def.id },
+  };
+}
+
+export function applyDebriefPayoutV3(
+  save: SquadronSaveV3,
+  rewards: BankedRunRewards,
+  statsUpdate: { mode: RunMode; score: number; sector1Ticks: number | null; fullDismantled: boolean },
+): SquadronSaveV3 {
+  const completedContracts = union(save.contracts.completedIds, rewards.completedContractIds ?? []);
+  const armedId =
+    save.contracts.armedId !== null && completedContracts.includes(save.contracts.armedId)
+      ? null
+      : save.contracts.armedId;
+
+  const contractLiveries: LiveryId[] = [];
+  let contractBonusSalvage = 0;
+  for (const cid of rewards.completedContractIds ?? []) {
+    const cdef = getContractDef(cid);
+    if (cdef === undefined) continue;
+    if (cdef.rewardLiveryId !== null) contractLiveries.push(cdef.rewardLiveryId);
+    if (!save.contracts.completedIds.includes(cid)) {
+      contractBonusSalvage += cdef.rewardSalvage;
+    }
+  }
+  const unlockedLiveries =
+    contractLiveries.length > 0 ? union(save.unlockedLiveries, contractLiveries) : save.unlockedLiveries;
+
+  const prevBestSector1 = save.stats.bestSector1Ticks;
+  const bestSector1Ticks =
+    statsUpdate.sector1Ticks === null
+      ? prevBestSector1
+      : prevBestSector1 === null
+        ? statsUpdate.sector1Ticks
+        : minInt(prevBestSector1, statsUpdate.sector1Ticks);
+  const bestSectorTicks =
+    bestSector1Ticks === null
+      ? { ...save.bestSectorTicks }
+      : { ...save.bestSectorTicks, sec_1_emerald_foothills: bestSector1Ticks };
+  const solo = statsUpdate.mode === 'solo';
+
+  return applyMilestoneUnlocksV3({
+    ...save,
+    salvage: save.salvage + rewards.salvage + contractBonusSalvage,
+    clearedBossIds: union(save.clearedBossIds, rewards.clearedBossIds),
+    reachedBossIds: union(save.reachedBossIds, rewards.reachedBossIds),
     unlockedLiveries,
     contracts: { armedId, completedIds: completedContracts },
     bestSectorTicks,

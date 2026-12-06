@@ -1,15 +1,20 @@
 /**
  * Edge-latched input + per-tick pilot timers: autofire toggle, shield-charge mint,
- * weapon swap ramp (with Mastery trim >= 6t floor and swap-shockwave / quickdraw retrofits),
- * and active Avionics dispatch (`afterburner`, `drone_focus`).
+ * Tempest Capacitor post-lockout refill, chill decay, weapon swap ramp (sharing
+ * SWAP_RETROFIT_ICD_TICKS across Quickdraw Shockwave, Hyper-Resonance & Barrage Protocol),
+ * and active Avionics / opt-in Aegis Afterburner Thrusters dispatch.
  */
-import type { ContentRegistry } from '@content/types';
+import { getActiveBoonValue, hasActiveBoon, hasActiveHammer } from '@content/boons';
+import type { ContentRegistry, WeaponId } from '@content/types';
 import { LOADOUT_FLAG, MASTERY_FLAG } from '@content/types';
-import { BPS_ONE, GAUGE_FULL, MIN_CHARGE_RECHARGE_TICKS, SWAP_RETROFIT_ICD_TICKS } from '@sim/constants';
-import { DIR8_X, DIR8_Y, DIR_UP, fxMul, maxInt, scaleBps } from '@sim/math/fixed';
+import { BPS_ONE, GAUGE_FULL, SWAP_RETROFIT_ICD_TICKS } from '@sim/constants';
+import { DIR8_X, DIR8_Y, DIR_UP, fxMul, fxWithinRadius, maxInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { allocHazard } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
+import { creditCapacitor } from './capacitor';
+import { mirrorMinChargeRechargeTicks } from './progression';
+import { spawnBarrageProtocolSalvo } from './weapons';
 
 export interface InputFrame {
   pressed: [number, number];
@@ -23,18 +28,34 @@ export const SWAP_RAMP_MIN_TICKS = 6;
 /** Mastery horizontal swap-ramp trim (-3t, clamped >= 6t). */
 const MASTERY_SWAP_RAMP_TRIM_TICKS = 3;
 const SWAP_SHOCKWAVE_TICKS = 8;
+const QUICKDRAW_SHOCKWAVE_RADIUS_FX = 14_336; // 56 px
+const QUICKDRAW_SURGE_TICKS = 120;
+/** Negative sentinel in `beamGrazeCooldowns` tracking Quickdraw Shockwave's brief damage surge. */
+export const QUICKDRAW_SURGE_SENTINEL_ID = -204;
+/** Volt x Aegis Tempest Capacitor post-lockout credit (+25% of GAUGE_FULL = 150,000). */
+const TEMPEST_REFILL_UNITS = 150_000;
 const DASH_TICKS = 10;
 const DASH_SPEED_BPS = 32_000;
 const DEFAULT_WAKE_RADIUS_FX = 5_120;
 const DEFAULT_WAKE_DPS_SUB = 2_400;
 const DEFAULT_WAKE_DURATION_TICKS = 90;
 
-function activeWeaponId(p: PlayerState): string {
+function activeWeaponId(p: PlayerState): WeaponId {
   return p.activeWeaponSlot === 0 ? p.loadout.primaryWeaponId : (p.loadout.secondaryWeaponId ?? p.loadout.primaryWeaponId);
 }
 
 function activeMasteryFlags(p: PlayerState): number {
   return p.activeWeaponSlot === 0 ? p.loadout.primaryMasteryFlags : p.loadout.secondaryMasteryFlags;
+}
+
+function setTimerSentinel(p: PlayerState, id: number, expiresTick: number): void {
+  for (const c of p.beamGrazeCooldowns) {
+    if (c.beamId === id) {
+      c.expiresTick = expiresTick;
+      return;
+    }
+  }
+  p.beamGrazeCooldowns.push({ beamId: id, expiresTick });
 }
 
 export function stepInputAndTimers(
@@ -45,6 +66,8 @@ export function stepInputAndTimers(
 ): InputFrame {
   const pressed: [number, number] = [0, 0];
   const held: [number, number] = [0, 0];
+  const inBossVictoryGrace =
+    world.timeline.sectorClearInvuln && world.boss.defeated && !world.boss.timedOut;
 
   for (const pilot of [0, 1] as const) {
     const p = world.players[pilot];
@@ -56,6 +79,7 @@ export function stepInputAndTimers(
 
     if ((rising & INPUT_BIT.AUTOFIRE_TOGGLE) !== 0) p.autofireEnabled = !p.autofireEnabled;
 
+    const prevLockout = p.capacitorLockoutTicks;
     p.iFrames = maxInt(0, p.iFrames - 1);
     p.capacitorLockoutTicks = maxInt(0, p.capacitorLockoutTicks - 1);
     p.swapRetrofitCooldownTicks = maxInt(0, p.swapRetrofitCooldownTicks - 1);
@@ -63,14 +87,25 @@ export function stepInputAndTimers(
     p.fireCooldownTicks = maxInt(0, p.fireCooldownTicks - 1);
     p.droneCooldownTicks = maxInt(0, p.droneCooldownTicks - 1);
     p.droneFocusTicks = maxInt(0, p.droneFocusTicks - 1);
+    if (p.chillTicks > 0) {
+      p.chillTicks = maxInt(0, p.chillTicks - 1);
+      if (p.chillTicks === 0) p.chillCdAccumBps = 0;
+    }
 
+    // Volt x Aegis Tempest Capacitor Duo: credit +25% Capacitor the exact tick lockout reaches 0 (never during lockout!).
+    if (p.pendingTempestRefill && prevLockout > 0 && p.capacitorLockoutTicks === 0) {
+      p.pendingTempestRefill = false;
+      creditCapacitor(world, p, TEMPEST_REFILL_UNITS, 'tempest', 0);
+    }
+
+    const minRechargeTicks = mirrorMinChargeRechargeTicks(p.loadout, world.rules.mirrorDisabled === true);
     const shieldRoom = p.status === 'Alive' && p.shieldCharges < p.loadout.maxShieldCharges;
     const capacitorOpen = p.iFrames === 0 && p.capacitorLockoutTicks === 0 && world.timeline.sectorClearGraceTicks === 0;
     if (shieldRoom && capacitorOpen) p.chargeMintCooldownTicks = maxInt(0, p.chargeMintCooldownTicks - 1);
     if (shieldRoom && p.chargeMintCooldownTicks === 0 && p.capacitorGauge >= GAUGE_FULL) {
       p.shieldCharges += 1;
       p.capacitorGauge = 0;
-      if (p.shieldCharges < p.loadout.maxShieldCharges) p.chargeMintCooldownTicks = MIN_CHARGE_RECHARGE_TICKS;
+      if (p.shieldCharges < p.loadout.maxShieldCharges) p.chargeMintCooldownTicks = minRechargeTicks;
       const ready = pushEvent(world.events, 'shield_ready', world.tick, p.pilot);
       if (ready !== null) {
         ready.xFx = p.x;
@@ -111,36 +146,85 @@ export function stepInputAndTimers(
         p.swapRampTicksRemaining === 0 &&
         p.status === 'Alive' &&
         p.swapRetrofitCooldownTicks === 0 &&
-        p.retrofits.includes('rf_swap_shockwave')
+        !inBossVictoryGrace
       ) {
-        p.swapRetrofitCooldownTicks = SWAP_RETROFIT_ICD_TICKS;
-        const shockwave = registry.retrofits.rf_swap_shockwave.effect;
-        const index = allocHazard(world);
-        if (index !== -1) {
-          const h = world.pools.hazards[index];
-          if (h !== undefined) {
-            h.kind = 'swap_shockwave';
-            h.pilot = p.pilot;
-            h.x = p.x;
-            h.y = p.y;
-            h.radiusFx = shockwave.kind === 'swap_shockwave' ? shockwave.radiusFx : 0;
-            h.damageSub = shockwave.kind === 'swap_shockwave' ? shockwave.damageSub : 0;
-            h.remainingTicks = SWAP_SHOCKWAVE_TICKS;
-            h.maxTicks = SWAP_SHOCKWAVE_TICKS;
+        const hasLegacySwap = p.retrofits.includes('rf_swap_shockwave');
+        const quickdrawDmg = getActiveBoonValue(p.boons, 'boon_ballistics_quickdraw_shockwave');
+        const hasHyperRes =
+          activeWeaponId(p) === 'wpn_rail' &&
+          hasActiveHammer(p.hammers, 'wpn_rail', 'ham2_rail_hyper_resonance');
+        const hasBarrage = hasActiveBoon(p.boons, 'duo_barrage_protocol');
+
+        if (hasLegacySwap || quickdrawDmg > 0 || hasHyperRes || hasBarrage) {
+          p.swapRetrofitCooldownTicks = SWAP_RETROFIT_ICD_TICKS;
+
+          if (hasLegacySwap || quickdrawDmg > 0) {
+            const shockwave = hasLegacySwap ? registry.retrofits.rf_swap_shockwave.effect : null;
+            const radiusFx =
+              quickdrawDmg > 0
+                ? QUICKDRAW_SHOCKWAVE_RADIUS_FX
+                : shockwave?.kind === 'swap_shockwave'
+                  ? shockwave.radiusFx
+                  : 0;
+            const damageSub =
+              quickdrawDmg > 0
+                ? quickdrawDmg
+                : shockwave?.kind === 'swap_shockwave'
+                  ? shockwave.damageSub
+                  : 0;
+            const index = allocHazard(world);
+            if (index !== -1) {
+              const h = world.pools.hazards[index];
+              if (h !== undefined) {
+                h.kind = 'swap_shockwave';
+                h.pilot = p.pilot;
+                h.x = p.x;
+                h.y = p.y;
+                h.radiusFx = radiusFx;
+                h.damageSub = damageSub;
+                h.remainingTicks = SWAP_SHOCKWAVE_TICKS;
+                h.maxTicks = SWAP_SHOCKWAVE_TICKS;
+              }
+            }
+            if (quickdrawDmg > 0) {
+              // Quickdraw Shockwave clears non-beam bullets within 56 px (0 Capacitor) & grants brief surge.
+              for (const b of world.pools.enemyBullets) {
+                if (!b.active || b.isBeam) continue;
+                if (fxWithinRadius(b.x, b.y, p.x, p.y, QUICKDRAW_SHOCKWAVE_RADIUS_FX)) b.active = false;
+              }
+              setTimerSentinel(p, QUICKDRAW_SURGE_SENTINEL_ID, world.tick + QUICKDRAW_SURGE_TICKS);
+            }
+          }
+
+          if (hasHyperRes) {
+            const period = hasActiveHammer(p.hammers, 'wpn_rail', 'ham1_rail_twin_bore') ? 3 : 4;
+            p.railShotCounter = period - 1;
+          }
+
+          if (hasBarrage) {
+            spawnBarrageProtocolSalvo(world, p);
           }
         }
       }
     }
 
-    if (p.status === 'Alive' && (rising & INPUT_BIT.ACTIVE) !== 0 && p.avionicsCooldownRemaining === 0) {
+    if (
+      !inBossVictoryGrace &&
+      p.status === 'Alive' &&
+      (rising & INPUT_BIT.ACTIVE) !== 0 &&
+      p.avionicsCooldownRemaining === 0
+    ) {
+      const boonAfterburnerCd = getActiveBoonValue(p.boons, 'boon_aegis_afterburner_thrusters');
       const effectiveActiveKind =
-        p.loadout.activeKind !== 'none'
-          ? p.loadout.activeKind
-          : (p.loadout.flags & LOADOUT_FLAG.AFTERBURNER_DASH) !== 0
-            ? 'afterburner'
-            : (p.loadout.flags & LOADOUT_FLAG.DRONE_FOCUS) !== 0
-              ? 'drone_focus'
-              : 'none';
+        boonAfterburnerCd > 0
+          ? 'afterburner'
+          : p.loadout.activeKind !== 'none'
+            ? p.loadout.activeKind
+            : (p.loadout.flags & LOADOUT_FLAG.AFTERBURNER_DASH) !== 0
+              ? 'afterburner'
+              : (p.loadout.flags & LOADOUT_FLAG.DRONE_FOCUS) !== 0
+                ? 'drone_focus'
+                : 'none';
 
       if (effectiveActiveKind === 'afterburner') {
         const heldDir = mask & DIR_MASK;
@@ -151,7 +235,8 @@ export function stepInputAndTimers(
         p.dashTicksRemaining = dashTicks;
         p.dashVx = fxMul(DIR8_X[dir] ?? 0, dashSpeed);
         p.dashVy = fxMul(DIR8_Y[dir] ?? 0, dashSpeed);
-        p.avionicsCooldownRemaining = p.loadout.avionicsCooldownTicks;
+        p.avionicsCooldownRemaining =
+          boonAfterburnerCd > 0 ? boonAfterburnerCd : p.loadout.avionicsCooldownTicks;
         const e = pushEvent(world.events, 'avionics_activated', world.tick, p.pilot);
         if (e !== null) {
           e.kind = 'afterburner';
@@ -195,7 +280,7 @@ export function stepInputAndTimers(
     let write = 0;
     for (let i = 0; i < p.beamGrazeCooldowns.length; i++) {
       const c = p.beamGrazeCooldowns[i];
-      if (c !== undefined && c.expiresTick > world.tick) {
+      if (c !== undefined && (c.beamId <= -200 || c.expiresTick > world.tick)) {
         p.beamGrazeCooldowns[write] = c;
         write += 1;
       }

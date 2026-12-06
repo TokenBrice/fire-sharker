@@ -93,16 +93,16 @@ export const BOMB_EMP_MAX_BULLETS = 50;
 export const BOMB_BOSS_DAMAGE_CAP_SUB = 60_000;
 export const MAX_RETROFITS_PER_SORTIE = 5;
 export const MAX_BOONS_PER_PILOT = 24;
-/** P icons needed to advance FROM weaponLevel (index = level - 1: Lv1→2 = 1, Lv2→3 = 2, Lv3→4 = 3; 6 total to MAX). */
-export const P_ICONS_FOR_NEXT_TIER = [1, 2, 3] as const;
-/** v0.4 6-tier P icon curve (20 total to Lv 6; activated by WT1A alongside 6-tier weapon tables). */
+/** P icons needed to advance FROM weaponLevel (index = level - 1: Lv1→2 = 2, Lv2→3 = 3, Lv3→4 = 4, Lv4→5 = 5, Lv5→6 = 6; 20 total to MAX). */
+export const P_ICONS_FOR_NEXT_TIER = [2, 3, 4, 5, 6] as const;
+/** v0.4 6-tier P icon curve (20 total to Lv 6; active canonical constants). */
 export const V04_MAX_WEAPON_LEVEL = 6 as const;
-export const V04_P_ICONS_FOR_NEXT_TIER = [2, 3, 4, 5, 6] as const;
-/** In-run damage bonus per intermediate pProgress pip (+5% / pip → Lv2+ = +5%, Lv3+ = +5%, Lv3++ = +10%). */
-export const P_SUBSTEP_DMG_BONUS_BPS = 500;
+export const V04_P_ICONS_FOR_NEXT_TIER = P_ICONS_FOR_NEXT_TIER;
+/** In-run damage bonus per intermediate pProgress pip (+4% / pip, capped at +10% so every tier jump stays >= +15%). */
+export const P_SUBSTEP_DMG_BONUS_BPS = 400;
 export const P_SUBSTEP_CAP_BPS = 1_000;
 export const OVERCHARGE_SURPLUS_P_INTERVAL = 3;
-export const MAX_WEAPON_LEVEL = 4;
+export const MAX_WEAPON_LEVEL = 6 as const;
 
 // v0.4 Boss, debuff, economy & VFX caps
 export const BOSS_HULL_SOURCE_UID = -2;
@@ -112,6 +112,14 @@ export const CHILL_COOLDOWN_BPS = 12_000;
 export const MAX_WIND_FORCE_FX = 90;
 export const SALVAGE_MULT_BONUS_DIVISOR = 4;
 export const MAX_ARC_BOLTS_PER_PILOT = 6;
+/** Hard floor for Reinforced Cell shatter Capacitor lockout (2.0 s). */
+export const REINFORCED_CELL_LOCKOUT_FLOOR_TICKS = 120;
+/** Hard ceiling for cumulative direct weapon Boon+Hammer scaling so full builds stay <= 2.0x on boss clusters. */
+export const MAX_HADES_WEAPON_DMG_BPS = 17_500;
+/** Hard ceiling for Swarm wingman damage share against boss parts (10% of active weapon base damage). */
+export const SWARM_BOSS_DAMAGE_CAP_BPS = 1_000;
+/** Safety bullet-clear shockwave radius on hull death (48 px). */
+export const DEATH_CLEAR_RADIUS_FX = 12_288;
 
 /** Number of P icons needed to advance from `level` to `level + 1` (0 when already at `maxLevel`). */
 export function pIconsRequiredForNextTier(
