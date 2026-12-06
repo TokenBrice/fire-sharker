@@ -1926,7 +1926,7 @@ export class PixiRenderer {
     }
 
     const useWater = shadersAllowed && this.waterFilter !== null && (highTier || !this.isSoftwareWebGL);
-    const useL0Light = shadersAllowed && this.l0LightFilter !== null;
+    const useL0Light = shadersAllowed && this.l0LightFilter !== null && (highTier || !this.isSoftwareWebGL);
     const useL2aLight = highTier && this.l2aLightFilter !== null;
     const useL3Light = highTier && this.l3LightFilter !== null;
 

@@ -41,9 +41,16 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     // Launch Solo combat from Title screen using Spread.
     await page.getByTestId('weapon-wpn_spread').click();
     await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
+    // Wait until async prepareSector() + FixedLoop priming frame have finished and combat is actively stepping.
+    await page.waitForFunction(
+      () => (window.__fireSharkerDebug?.getSnapshot().tick ?? 0) >= 2,
+      undefined,
+      { timeout: 10_000 },
+    );
 
-    // Drive real keyboard inputs across multiple frames to feed the latency probe.
-    for (let i = 0; i < 12; i++) {
+    // Drive 40 real keyboard inputs across ~2.2s of live combat so p95 is a true 95th percentile
+    // (12 samples makes Math.ceil(12 * 0.95) - 1 === max/p100, which fails on any 1 OS preemption).
+    for (let i = 0; i < 40; i++) {
       const key = i % 2 === 0 ? 'ArrowLeft' : 'ArrowRight';
       await page.keyboard.down(key);
       await page.keyboard.down('KeyZ');
@@ -72,7 +79,7 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     expect(stats.canvasW).toBeGreaterThanOrEqual(270);
     expect(stats.canvasH).toBeGreaterThanOrEqual(360);
     expect(stats.latency.enabled).toBe(true);
-    expect(stats.latency.sampleCount).toBeGreaterThan(0);
+    expect(stats.latency.sampleCount).toBeGreaterThanOrEqual(30);
     expect(stats.latency.p95Frames).toBeLessThanOrEqual(2.0);
 
     // Capture a live Sector 1 combat screenshot at crisp 2x integer scaling.
