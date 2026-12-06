@@ -67,6 +67,39 @@ async function getSelectorRect(page: Page, selector: string): Promise<ViewportRe
   }, selector);
 }
 
+const SETTING_ROW_SUFFIXES = [
+  'mute',
+  'master',
+  'music',
+  'sfx',
+  'graphics',
+  'scaling',
+  'hitbox',
+  'shake',
+  'flash',
+  'colorblind',
+] as const;
+
+async function assertNoModalOverflow(page: Page, selector: string, label = selector): Promise<void> {
+  const dims = await page.evaluate((sel) => {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (!el) return null;
+    return {
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    };
+  }, selector);
+  expect(dims, `${label} should exist`).not.toBeNull();
+  expect(dims!.scrollHeight, `${label} vertical scroll (${dims!.scrollHeight} > ${dims!.clientHeight})`).toBeLessThanOrEqual(
+    dims!.clientHeight + 1,
+  );
+  expect(dims!.scrollWidth, `${label} horizontal scroll (${dims!.scrollWidth} > ${dims!.clientWidth})`).toBeLessThanOrEqual(
+    dims!.clientWidth + 1,
+  );
+}
+
 async function assertInViewport(page: Page, selector: string, label = selector): Promise<void> {
   const r = await getSelectorRect(page, selector);
   expect(r.width, `${label} width`).toBeGreaterThan(0);
@@ -214,23 +247,22 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     await checkTitleAtViewport(1920, 1080, 'test-results/v02-title-1920x1080.png');
     await checkTitleAtViewport(1280, 720, 'test-results/v02-title-1280x720.png');
 
-    // Open Options modal from Title at 1280x720, verify settings rows render cleanly & fit viewport, then close it.
+    // Open Options modal from Title at 1280x720, verify all 10 settings rows + close fit viewport with zero scroll.
     await page.getByTestId('open-options').click();
     await expect(page.getByTestId('options-overlay')).toBeVisible();
     await waitForLayoutFrames(page);
+    await assertNoDocumentOverflow(page);
+    await assertNoModalOverflow(page, '[data-testid="options-overlay"]', 'options overlay @ 1280x720');
+    await assertNoModalOverflow(page, '[data-testid="options-overlay"] .fs-modal-card', 'options modal card @ 1280x720');
     await assertInViewport(page, '[data-testid="options-overlay"] .fs-modal-card', 'options modal @ 1280x720');
-    for (const rowId of [
-      'options-mute',
-      'options-master',
-      'options-music',
-      'options-sfx',
-      'options-hitbox',
-      'options-shake',
-      'options-flash',
-      'options-colorblind',
-    ]) {
+    for (const suffix of SETTING_ROW_SUFFIXES) {
+      const rowId = `options-${suffix}`;
       await expect(page.getByTestId(rowId)).toBeVisible();
+      await assertInViewport(page, `[data-testid="${rowId}"]`, `${rowId} @ 1280x720`);
     }
+    await expect(page.getByTestId('options-close')).toBeVisible();
+    await assertInViewport(page, '[data-testid="options-close"]', 'options-close @ 1280x720');
+    await assertMinVisibleFontSize(page, 11);
     await page.getByTestId('options-close').click();
     await expect(page.getByTestId('options-overlay')).toBeHidden();
     expect(errors).toEqual([]);
@@ -357,12 +389,24 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
       timeout: 5_000,
     });
 
-    // Press Escape -> Pause overlay fits inside 1280x720 viewport with zero clipping.
+    // Press Escape -> Solo Pause overlay fits inside 1280x720 viewport with zero clipping or modal scroll.
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('pause-overlay')).toBeVisible({ timeout: 5_000 });
     await waitForLayoutFrames(page);
-    await assertInViewport(page, '[data-testid="pause-overlay"] .fs-modal-card', 'pause-overlay card @ 1280x720');
     await assertNoDocumentOverflow(page);
+    await assertNoModalOverflow(page, '[data-testid="pause-overlay"]', 'pause-overlay (solo) @ 1280x720');
+    await assertNoModalOverflow(page, '[data-testid="pause-overlay"] .fs-modal-card', 'pause-overlay card (solo) @ 1280x720');
+    await assertInViewport(page, '[data-testid="pause-overlay"] .fs-modal-card', 'pause-overlay card @ 1280x720');
+    for (const actionId of ['pause-resume', 'pause-restart', 'pause-abort']) {
+      await expect(page.getByTestId(actionId)).toBeVisible();
+      await assertInViewport(page, `[data-testid="${actionId}"]`, `${actionId} (solo) @ 1280x720`);
+    }
+    for (const suffix of SETTING_ROW_SUFFIXES) {
+      const rowId = `pause-${suffix}`;
+      await expect(page.getByTestId(rowId)).toBeVisible();
+      await assertInViewport(page, `[data-testid="${rowId}"]`, `${rowId} (solo) @ 1280x720`);
+    }
+    await assertMinVisibleFontSize(page, 11);
     await page.screenshot({ path: 'test-results/v02-pause-1280x720.png' });
 
     // Resume cleanly.
@@ -449,6 +493,36 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     // Deep-link from Debrief craft funnel directly into Hangar.
     await page.getByTestId('debrief-craft').click();
     await expect(page.getByTestId('hangar-screen')).toBeVisible({ timeout: 5_000 });
+
+    // Co-op Pause (including CoopInputWarning when 2P pad is missing) must also fit 1280x720 with zero scroll.
+    await page.evaluate(() => {
+      window.__fireSharkerDebug!.startDirectCombat({
+        mode: 'coop',
+        weapon: 'wpn_spread',
+        startWeaponLevel: 1,
+        seed: 20260405,
+      });
+    });
+    await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('pause-overlay')).toBeVisible({ timeout: 5_000 });
+    await waitForLayoutFrames(page);
+    await expect(page.getByTestId('coop-warning')).toBeVisible();
+    await assertNoDocumentOverflow(page);
+    await assertNoModalOverflow(page, '[data-testid="pause-overlay"]', 'pause-overlay (coop) @ 1280x720');
+    await assertNoModalOverflow(page, '[data-testid="pause-overlay"] .fs-modal-card', 'pause-overlay card (coop) @ 1280x720');
+    await assertInViewport(page, '[data-testid="pause-overlay"] .fs-modal-card', 'pause-overlay card (coop) @ 1280x720');
+    await assertInViewport(page, '[data-testid="coop-warning"]', 'coop-warning (pause) @ 1280x720');
+    for (const actionId of ['pause-resume', 'pause-restart', 'pause-abort']) {
+      await expect(page.getByTestId(actionId)).toBeVisible();
+      await assertInViewport(page, `[data-testid="${actionId}"]`, `${actionId} (coop) @ 1280x720`);
+    }
+    for (const suffix of SETTING_ROW_SUFFIXES) {
+      const rowId = `pause-${suffix}`;
+      await expect(page.getByTestId(rowId)).toBeVisible();
+      await assertInViewport(page, `[data-testid="${rowId}"]`, `${rowId} (coop) @ 1280x720`);
+    }
+    await assertMinVisibleFontSize(page, 11);
 
     expect(errors).toEqual([]);
   });

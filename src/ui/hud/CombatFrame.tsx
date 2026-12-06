@@ -6,16 +6,18 @@
 // The only thing that may cover it is `children` (modal overlays: pause / retrofit / debrief).
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { BossHudSnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
-import type { PilotLoadout } from '@content/saveTypes';
+import { RENDER_H, RENDER_W, type DisplayScaleMode } from '@content/display';
+import type { PilotLoadout, UserSettingsSave } from '@content/saveTypes';
 import { AIRFRAMES } from '@content/airframes';
 import { STRINGS_EN } from '@content/strings.en';
-import { MEDAL_CHAIN_MAX_BPS, PLAYFIELD_H_PX, PLAYFIELD_W_PX, pIconsRequiredForNextTier } from '@sim/constants';
+import { MEDAL_CHAIN_MAX_BPS, pIconsRequiredForNextTier } from '@sim/constants';
 import type { WeaponId } from '@content/types';
-import { Badge, Gauge, Icon, Pips, Readout, cx } from '../kit';
+import { Badge, Gauge, Icon, Pips, Readout, cx, promptGlyphs } from '../kit';
+import { useInputModality } from '../nav/inputModality';
 import {
   WEAPON_HUE,
   WEAPON_SHORT,
-  fitPlayfieldScale,
+  fitPlayfieldDisplay,
   formatBpsPercent,
   formatCount,
   formatCountdown,
@@ -28,6 +30,7 @@ import {
   pipStates,
   ratioPercent,
   weaponLevelDelta,
+  type PlayfieldDisplayFit,
   type WeaponLevelDelta,
 } from '../format';
 import { BezelBadges } from './BezelBadges';
@@ -42,22 +45,30 @@ export interface CombatFrameProps {
 const MAX_EXTENDS = 2;
 /** Level-up delta badge lifetime in sim ticks (frozen while paused). */
 export const LEVEL_UP_FLASH_TICKS = 150;
+/** Weapon-swap HUD cue pulse duration in sim ticks (10s @ 60 Hz; pause-safe). */
+export const SWAP_CUE_PULSE_TICKS = 600;
 const MAX_SHIP_PIPS = 6;
 const HARDPOINT_LABELS = ['FL', 'FR', 'RL', 'RR'] as const;
 const VFX_COVERAGE_BUDGET_PCT = 35;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Integer playfield scaling
+// Unified 540×720 playfield display scaling
 // ─────────────────────────────────────────────────────────────────────────────
 
-function usePlayfieldScale(wellRef: RefObject<HTMLDivElement | null>): number {
-  const [scale, setScale] = useState(2);
+function usePlayfieldDisplay(
+  wellRef: RefObject<HTMLDivElement | null>,
+  mode: DisplayScaleMode,
+): PlayfieldDisplayFit {
+  const [fit, setFit] = useState<PlayfieldDisplayFit>(() =>
+    fitPlayfieldDisplay(RENDER_W, RENDER_H, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, mode),
+  );
   useLayoutEffect(() => {
     const el = wellRef.current;
     if (!el) return;
     const measure = (): void => {
       const r = el.getBoundingClientRect();
-      setScale(fitPlayfieldScale(r.width, r.height, PLAYFIELD_W_PX, PLAYFIELD_H_PX));
+      const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+      setFit(fitPlayfieldDisplay(r.width, r.height, dpr, mode));
     };
     measure();
     if (typeof ResizeObserver === 'undefined') {
@@ -66,9 +77,110 @@ function usePlayfieldScale(wellRef: RefObject<HTMLDivElement | null>): number {
     }
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
-  }, [wellRef]);
-  return scale;
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [wellRef, mode]);
+  return fit;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Weapon-swap HUD cue tracking (pure reducer — pause-safe & StrictMode idempotent)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface SwapCueTrack {
+  readonly weaponId: WeaponId;
+  readonly startTick: number;
+  readonly lastTick: number;
+  readonly dismissed: boolean;
+  readonly pulsing: boolean;
+}
+
+export interface SwapCueSample {
+  readonly activeWeaponId: WeaponId;
+  readonly hasSecondary: boolean;
+  readonly swapRampTicksRemaining: number;
+  readonly tick: number;
+  readonly inCombat: boolean;
+  readonly reducedFlash: boolean;
+}
+
+/**
+ * Tracks the non-intrusive HUD weapon-swap cue pulse.
+ *  - Driven strictly from sim `s.tick` (pause-safe).
+ *  - Resets on `tick === 0 || tick < prev.lastTick || !inCombat`.
+ *  - Dismisses once the pilot swaps (`activeWeaponId !== prev.weaponId || swapRampTicksRemaining > 0`)
+ *    or after `SWAP_CUE_PULSE_TICKS` (600 ticks).
+ *  - Pulse is disabled whenever `reducedFlash` is enabled.
+ */
+export function swapCueReducer(prev: SwapCueTrack | null, n: SwapCueSample): SwapCueTrack {
+  if (prev === null || !n.inCombat || n.tick === 0 || n.tick < prev.lastTick) {
+    const dismissed = !n.hasSecondary || n.swapRampTicksRemaining > 0;
+    const pulsing = n.inCombat && !dismissed && !n.reducedFlash;
+    if (
+      prev !== null &&
+      prev.weaponId === n.activeWeaponId &&
+      prev.startTick === n.tick &&
+      prev.lastTick === n.tick &&
+      prev.dismissed === dismissed &&
+      prev.pulsing === pulsing
+    ) {
+      return prev;
+    }
+    return { weaponId: n.activeWeaponId, startTick: n.tick, lastTick: n.tick, dismissed, pulsing };
+  }
+  const swapped = n.activeWeaponId !== prev.weaponId || n.swapRampTicksRemaining > 0;
+  const dismissed = prev.dismissed || !n.hasSecondary || swapped;
+  const pulsing = !dismissed && !n.reducedFlash && n.tick - prev.startTick < SWAP_CUE_PULSE_TICKS;
+  if (
+    prev.weaponId === n.activeWeaponId &&
+    prev.lastTick === n.tick &&
+    prev.dismissed === dismissed &&
+    prev.pulsing === pulsing
+  ) {
+    return prev;
+  }
+  return {
+    weaponId: n.activeWeaponId,
+    startTick: prev.startTick,
+    lastTick: n.tick,
+    dismissed,
+    pulsing,
+  };
+}
+
+/** Format a KeyboardEvent `code` into a short keycap label for the swap cue chip. */
+export function formatSwapKeyCap(code: string): string {
+  if (code.startsWith('Key') && code.length === 4) return code.slice(3).toUpperCase();
+  if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
+  if (code === 'Space') return 'SPC';
+  if (code === 'Tab') return 'TAB';
+  if (code === 'ShiftLeft' || code === 'ShiftRight') return 'SHIFT';
+  if (code === 'ControlLeft' || code === 'ControlRight') return 'CTRL';
+  return code.toUpperCase();
+}
+
+/** Primary swap keycap derived from `settings.keyBindings.swap` (defaults to `['C']`). */
+export function swapPromptKeys(keyBindings: UserSettingsSave['keyBindings']): readonly string[] {
+  const bound = keyBindings['swap'];
+  const first = bound?.[0];
+  if (first !== undefined && first.length > 0) return [formatSwapKeyCap(first)];
+  return ['C'];
+}
+
+function useSwapCue(p: PilotHudSnapshot, s: HudSnapshot): SwapCueTrack {
+  const ref = useRef<SwapCueTrack | null>(null);
+  ref.current = swapCueReducer(ref.current, {
+    activeWeaponId: p.activeWeaponId,
+    hasSecondary: p.secondaryWeaponId !== null,
+    swapRampTicksRemaining: p.swapRampTicksRemaining,
+    tick: s.tick,
+    inCombat: s.screen === 'combat',
+    reducedFlash: s.save.settings.reducedFlash,
+  });
+  return ref.current;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -179,6 +291,9 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
   const capTone = lockout ? 'crimson' : p.capacitorPercent >= 100 ? 'cyan' : 'emerald';
   const benched = p.status === 'SittingOut' || p.status === 'Eliminated' || !p.active;
   const levelUp = useLevelUpFlash(p, s);
+  const swapCue = useSwapCue(p, s);
+  const { modality, padFamily } = useInputModality();
+  const swapGlyphs = promptGlyphs('alt2', modality, padFamily, swapPromptKeys(s.save.settings.keyBindings));
   const pNeed = pIconsRequiredForNextTier(p.weaponLevel);
   const overdrive = overdriveBps(p.weaponLevel, p.pProgress);
   const hint = nextLevelHint(p.activeWeaponId, p.weaponLevel, p.pProgress);
@@ -299,7 +414,31 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
         )}
         <div className="fs-weapon-sub">
           {p.secondaryWeaponId !== null ? (
-            <Badge tone="neutral">2ND {WEAPON_SHORT[p.secondaryWeaponId]}</Badge>
+            <span className="fs-secondary-row">
+              <Badge tone="neutral">2ND {WEAPON_SHORT[p.secondaryWeaponId]}</Badge>
+              <span
+                className={cx('fs-swap-cue', swapCue.pulsing && 'is-pulsing')}
+                data-testid={`hud-swap-cue-${slot}`}
+                data-pulsing={swapCue.pulsing ? 'true' : 'false'}
+              >
+                {swapGlyphs.map((g, i) =>
+                  g.kind === 'cap' || g.kind === 'face' ? (
+                    <kbd key={i} className="fs-swap-key">
+                      {g.text}
+                    </kbd>
+                  ) : g.kind === 'ps' ? (
+                    <kbd key={i} className="fs-swap-key" aria-label={g.shape}>
+                      <svg width="10" height="10" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                        <path d="M8 3.2L12.8 12H3.2Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+                      </svg>
+                    </kbd>
+                  ) : (
+                    <Icon key={i} name={g.icon} size={11} />
+                  ),
+                )}
+                <span>SWAP</span>
+              </span>
+            </span>
           ) : (
             <span className="fs-dim">NO SECONDARY</span>
           )}
@@ -429,7 +568,7 @@ function DevReadout({ s }: { readonly s: HudSnapshot }) {
 
 export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: CombatFrameProps) {
   const wellRef = useRef<HTMLDivElement | null>(null);
-  const scale = usePlayfieldScale(wellRef);
+  const displayFit = usePlayfieldDisplay(wellRef, s.save.settings.displayScaleMode);
   const coop = s.mode === 'coop';
   const [p1, p2] = s.pilots;
 
@@ -475,8 +614,9 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
             className="fs-playfield"
             ref={canvasMountRef}
             data-testid="playfield-mount"
-            data-scale={scale}
-            style={{ width: PLAYFIELD_W_PX * scale, height: PLAYFIELD_H_PX * scale }}
+            data-scale={displayFit.logicalScale}
+            data-scale-mode={s.save.settings.displayScaleMode}
+            style={{ width: displayFit.displayW, height: displayFit.displayH }}
           />
         </div>
       </main>

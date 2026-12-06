@@ -448,9 +448,8 @@
   position: relative;
   background: var(--well);
   box-shadow: 0 0 0 1px var(--line-hi), 0 0 0 3px #000, 0 0 0 4px var(--line);
-  image-rendering: pixelated;
 }
-.fs-playfield > canvas { width: 100% !important; height: 100% !important; }
+.fs-playfield > canvas { display: block; }
 
 /* Boss telemetry strip (above the well, never on it) */
 .fs-boss-strip {
@@ -590,6 +589,34 @@
 .fs-weapon-lv { font: 700 12px var(--font-mono); color: var(--ink); }
 .fs-weapon-lv.is-max { color: #1a1000; background: var(--amber); padding: 0 4px; }
 .fs-weapon-sub { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; justify-content: space-between; font-size: 11px; }
+.fs-secondary-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.fs-swap-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 4px;
+  font: 700 11px/1.2 var(--font-mono);
+  letter-spacing: 0.06em;
+  color: var(--ink-dim);
+  border: 1px solid var(--line);
+  background: rgb(5 8 12 / 0.7);
+  white-space: nowrap;
+}
+.fs-swap-cue .fs-swap-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  padding: 0 3px;
+  font: 700 11px/12px var(--font-mono);
+  border-bottom-width: 1px;
+}
+.fs-swap-cue.is-pulsing {
+  color: var(--cyan);
+  border-color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 14%, #05080c);
+  animation: fs-blink 0.8s steps(1, end) infinite;
+}
 .fs-p-progress { display: inline-flex; align-items: center; gap: 4px; font: 700 11px var(--font-mono); color: var(--amber); }
 .fs-swap, .fs-avionics { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; font: 700 11px var(--font-mono); }
 .fs-avionics { grid-template-columns: 1fr auto; }
@@ -1542,12 +1569,32 @@
   .fs-marquee-title { font-size: clamp(40px, 8svh, 72px); }
   .fs-wcard-tagline { min-height: 0; }
   .fs-rf-slot { min-height: 200px; }
-  .fs-modal { padding: 10px; }
-  .fs-modal-card { padding: 12px 14px 14px; gap: 8px; }
-  .fs-tile { padding: 6px 8px; }
+  .fs-modal { padding: 8px; }
+  .fs-modal-card { padding: 10px 14px 12px; gap: 6px; }
+  .fs-modal-card.fs-pause { padding: 8px 14px 10px; gap: 5px; }
+  .fs-pause .fs-modal-title { font-size: 24px; }
+  .fs-tile { padding: 5px 8px; }
   .fs-tile > b { font-size: var(--t-ui); }
-  .fs-pause .fs-menu .fs-btn { min-height: 30px; }
-  .fs-setting-row { min-height: 27px; }
+  .fs-pause-left,
+  .fs-pause-right { gap: 5px; }
+  .fs-pause .fs-menu { gap: 5px; }
+  .fs-pause .fs-menu .fs-btn { min-height: 28px; padding: 3px 10px; }
+  .fs-pause .fs-section-head { margin: 0 0 3px; padding-bottom: 2px; }
+  .fs-pause .fs-banner { padding: 3px 8px 3px 16px; line-height: 1.25; }
+  .fs-pause .fs-modal-note { line-height: 1.3; }
+  .fs-pause .fs-abort-note { line-height: 1.3; }
+  .fs-settings-panel { gap: 3px; }
+  .fs-settings-group { gap: 3px; }
+  .fs-settings-group[data-group-head]:not(:first-child) { margin-top: 3px; }
+  .fs-setting-row { min-height: 25px; padding: 2px 4px 2px 10px; }
+  .fs-step { width: 20px; height: 20px; }
+  .fs-run-summary { gap: 4px; }
+  .fs-run-pilot { padding: 3px 8px; }
+  .fs-pause-controls { padding: 5px 8px; }
+  .fs-pause .fs-controls { gap: 1px; }
+  .fs-pause .fs-controls.is-compact .fs-controls-row { padding: 0; line-height: 1.2; }
+  .fs-pause .fs-controls.is-compact .fs-glyph { height: 15px; min-width: 16px; }
+  .fs-prompt-bar { min-height: 22px; }
 }
 @media (max-width: 1100px) {
   .fs-deck { grid-template-columns: repeat(3, minmax(0, 1fr)); }

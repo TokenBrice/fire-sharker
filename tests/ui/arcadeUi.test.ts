@@ -4,6 +4,7 @@ import {
   bossOutcomeLabel,
   describeDrawback,
   describeModuleEffect,
+  fitPlayfieldDisplay,
   fitPlayfieldScale,
   formatBpsPercent,
   formatClock,
@@ -45,7 +46,7 @@ import { statSegments } from '@ui/viz/StatBar';
 import { costShortfall } from '@ui/viz/CostTag';
 import { SETTING_ROWS, activateSetting, adjustSetting, stepVolume } from '@ui/settings/SettingsPanel';
 import { promptGlyphs } from '@ui/kit';
-import { LEVEL_UP_FLASH_TICKS, levelUpReducer } from '@ui/hud/CombatFrame';
+import { LEVEL_UP_FLASH_TICKS, SWAP_CUE_PULSE_TICKS, formatSwapKeyCap, levelUpReducer, swapCueReducer, swapPromptKeys } from '@ui/hud/CombatFrame';
 import { makeHudSnapshot } from './hudFixture';
 
 const withSave = (patch: Partial<SquadronSaveV1>): SquadronSaveV1 => ({ ...makeHudSnapshot().save, ...patch });
@@ -91,6 +92,70 @@ describe('format', () => {
     expect(fitPlayfieldScale(1200, 1100)).toBe(3);
     expect(fitPlayfieldScale(300, 400)).toBe(1);
     expect(fitPlayfieldScale(135, 180)).toBeCloseTo(0.5);
+  });
+
+  it('fitPlayfieldDisplay handles sharp_fit (±3% integer snap) and integer (clean <720 fallback)', () => {
+    // 1280×800 well (~728px tall) is within ±3% of 720 -> snaps cleanly to exact 540×720 (data-scale = 2).
+    expect(fitPlayfieldDisplay(796, 728, 1, 'sharp_fit')).toEqual({
+      displayW: 540,
+      displayH: 720,
+      logicalScale: 2,
+      outDevW: 540,
+      outDevH: 720,
+      isExactInteger: true,
+    });
+    // 1280×800 at DPR 2 snaps to exact 2× of 540×720 device pixels (1080×1440 dev -> 540×720 CSS).
+    expect(fitPlayfieldDisplay(796, 728, 2, 'sharp_fit')).toEqual({
+      displayW: 540,
+      displayH: 720,
+      logicalScale: 2,
+      outDevW: 1080,
+      outDevH: 1440,
+      isExactInteger: true,
+    });
+    // 1280×720 well (~648px tall) fills exact 3:4 (486×648) under sharp_fit.
+    expect(fitPlayfieldDisplay(796, 648, 1, 'sharp_fit')).toEqual({
+      displayW: 486,
+      displayH: 648,
+      logicalScale: 1.8,
+      outDevW: 486,
+      outDevH: 648,
+      isExactInteger: false,
+    });
+    // 1920×1080 well (~1008px tall) fills exact 3:4 (756×1008) under sharp_fit.
+    expect(fitPlayfieldDisplay(1436, 1008, 1, 'sharp_fit')).toEqual({
+      displayW: 756,
+      displayH: 1008,
+      logicalScale: 2.8,
+      outDevW: 756,
+      outDevH: 1008,
+      isExactInteger: false,
+    });
+    // Integer mode picks largest k >= 1 of 540×720 when well >= 540×720.
+    expect(fitPlayfieldDisplay(1436, 1008, 1, 'integer')).toEqual({
+      displayW: 540,
+      displayH: 720,
+      logicalScale: 2,
+      outDevW: 540,
+      outDevH: 720,
+      isExactInteger: true,
+    });
+    expect(fitPlayfieldDisplay(2400, 2088, 1, 'integer')).toEqual({
+      displayW: 1080,
+      displayH: 1440,
+      logicalScale: 4,
+      outDevW: 1080,
+      outDevH: 1440,
+      isExactInteger: true,
+    });
+    // Integer mode falls back cleanly to 3:4 fit when wellH < 720 (never clips or shrinks to 270×360).
+    for (const dpr of [1, 2]) {
+      const fb = fitPlayfieldDisplay(796, 648, dpr, 'integer');
+      expect(fb.displayW).toBe(486);
+      expect(fb.displayH).toBe(648);
+      expect(fb.logicalScale).toBe(1.8);
+      expect(fb.isExactInteger).toBe(false);
+    }
   });
 
   it('labels boss outcomes with dismantle precedence', () => {
@@ -298,6 +363,119 @@ describe('weapon level copy', () => {
     expect(levelUpReducer(t, { weaponId: 'wpn_beam', level: 2, tick: 21, inCombat: true }).flash).toBeNull();
     expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 21, inCombat: false }).flash).toBeNull();
   });
+
+  it('HUD swap-cue reducer pulses for 600 ticks, dismisses on swap, respects reducedFlash, and resets cleanly', () => {
+    expect(SWAP_CUE_PULSE_TICKS).toBe(600);
+    // Initial combat frame with secondary weapon -> pulsing.
+    let c = swapCueReducer(null, {
+      activeWeaponId: 'wpn_spread',
+      hasSecondary: true,
+      swapRampTicksRemaining: 0,
+      tick: 10,
+      inCombat: true,
+      reducedFlash: false,
+    });
+    expect(c).toMatchObject({ dismissed: false, pulsing: true, startTick: 10 });
+    // StrictMode idempotent on identical sample.
+    expect(
+      swapCueReducer(c, {
+        activeWeaponId: 'wpn_spread',
+        hasSecondary: true,
+        swapRampTicksRemaining: 0,
+        tick: 10,
+        inCombat: true,
+        reducedFlash: false,
+      }),
+    ).toBe(c);
+    // Still pulsing at startTick + 599; stops pulsing at startTick + 600.
+    expect(
+      swapCueReducer(c, {
+        activeWeaponId: 'wpn_spread',
+        hasSecondary: true,
+        swapRampTicksRemaining: 0,
+        tick: 10 + SWAP_CUE_PULSE_TICKS - 1,
+        inCombat: true,
+        reducedFlash: false,
+      }).pulsing,
+    ).toBe(true);
+    expect(
+      swapCueReducer(c, {
+        activeWeaponId: 'wpn_spread',
+        hasSecondary: true,
+        swapRampTicksRemaining: 0,
+        tick: 10 + SWAP_CUE_PULSE_TICKS,
+        inCombat: true,
+        reducedFlash: false,
+      }).pulsing,
+    ).toBe(false);
+    // reducedFlash disables pulse without dismissing.
+    const rf = swapCueReducer(c, {
+      activeWeaponId: 'wpn_spread',
+      hasSecondary: true,
+      swapRampTicksRemaining: 0,
+      tick: 20,
+      inCombat: true,
+      reducedFlash: true,
+    });
+    expect(rf.pulsing).toBe(false);
+    expect(rf.dismissed).toBe(false);
+    // Dismisses immediately on weapon change or active swap ramp.
+    const swapped = swapCueReducer(c, {
+      activeWeaponId: 'wpn_flame',
+      hasSecondary: true,
+      swapRampTicksRemaining: 0,
+      tick: 25,
+      inCombat: true,
+      reducedFlash: false,
+    });
+    expect(swapped.dismissed).toBe(true);
+    expect(swapped.pulsing).toBe(false);
+    const ramping = swapCueReducer(c, {
+      activeWeaponId: 'wpn_spread',
+      hasSecondary: true,
+      swapRampTicksRemaining: 12,
+      tick: 25,
+      inCombat: true,
+      reducedFlash: false,
+    });
+    expect(ramping.dismissed).toBe(true);
+    expect(ramping.pulsing).toBe(false);
+    // Resets on tick === 0, tick rewind (< lastTick), or leaving combat.
+    expect(
+      swapCueReducer(swapped, {
+        activeWeaponId: 'wpn_spread',
+        hasSecondary: true,
+        swapRampTicksRemaining: 0,
+        tick: 0,
+        inCombat: true,
+        reducedFlash: false,
+      }),
+    ).toMatchObject({ dismissed: false, pulsing: true, startTick: 0 });
+    expect(
+      swapCueReducer(swapped, {
+        activeWeaponId: 'wpn_spread',
+        hasSecondary: true,
+        swapRampTicksRemaining: 0,
+        tick: 5,
+        inCombat: true,
+        reducedFlash: false,
+      }),
+    ).toMatchObject({ dismissed: false, pulsing: true, startTick: 5 });
+    const left = swapCueReducer(c, {
+      activeWeaponId: 'wpn_spread',
+      hasSecondary: true,
+      swapRampTicksRemaining: 0,
+      tick: 30,
+      inCombat: false,
+      reducedFlash: false,
+    });
+    expect(left.pulsing).toBe(false);
+    // Keycap formatting & rebound swap key lookup.
+    expect(swapPromptKeys({})).toEqual(['C']);
+    expect(swapPromptKeys({ swap: ['KeyQ', 'KeyL'] })).toEqual(['Q']);
+    expect(formatSwapKeyCap('Digit2')).toBe('2');
+    expect(formatSwapKeyCap('Space')).toBe('SPC');
+  });
 });
 
 describe('progression funnel', () => {
@@ -346,14 +524,27 @@ describe('viz + settings helpers', () => {
     expect(statSegments(9, null, 5)).toEqual(['on', 'on', 'on', 'on', 'on']);
   });
 
-  it('settings: ←/→ adjust is bounded, confirm cycles / wraps', () => {
+  it('settings: 10 rows with graphics/scaling cycles, bounded volume adjust, and confirm wrap', () => {
     const s = makeHudSnapshot().save.settings;
-    expect(SETTING_ROWS).toHaveLength(8);
+    expect(SETTING_ROWS).toHaveLength(10);
+    expect(SETTING_ROWS).toEqual(['sound', 'master', 'music', 'sfx', 'graphics', 'scaling', 'hitbox', 'shake', 'flash', 'colorblind']);
     expect(adjustSetting({ ...s, masterVolume: 1 }, 'master', 1)).toBeNull();
     expect(adjustSetting({ ...s, masterVolume: 0.5 }, 'master', -1)).toEqual({ masterVolume: 0.4 });
     expect(activateSetting({ ...s, masterVolume: 1 }, 'master')).toEqual({ masterVolume: 0 });
     expect(adjustSetting({ ...s, screenShake: 'full' }, 'shake', -1)).toEqual({ screenShake: 'off' });
     expect(adjustSetting({ ...s, muted: false }, 'sound', 1)).toEqual({ muted: true });
+    // Graphics quality cycle: auto -> high -> balanced -> retro -> auto
+    expect(adjustSetting({ ...s, graphicsQuality: 'auto' }, 'graphics', 1)).toEqual({ graphicsQuality: 'high' });
+    expect(adjustSetting({ ...s, graphicsQuality: 'high' }, 'graphics', 1)).toEqual({ graphicsQuality: 'balanced' });
+    expect(adjustSetting({ ...s, graphicsQuality: 'balanced' }, 'graphics', 1)).toEqual({ graphicsQuality: 'retro' });
+    expect(adjustSetting({ ...s, graphicsQuality: 'retro' }, 'graphics', 1)).toEqual({ graphicsQuality: 'auto' });
+    expect(adjustSetting({ ...s, graphicsQuality: 'auto' }, 'graphics', -1)).toEqual({ graphicsQuality: 'retro' });
+    expect(activateSetting({ ...s, graphicsQuality: 'auto' }, 'graphics')).toEqual({ graphicsQuality: 'high' });
+    // Display scaling cycle: sharp_fit <-> integer
+    expect(adjustSetting({ ...s, displayScaleMode: 'sharp_fit' }, 'scaling', 1)).toEqual({ displayScaleMode: 'integer' });
+    expect(adjustSetting({ ...s, displayScaleMode: 'integer' }, 'scaling', 1)).toEqual({ displayScaleMode: 'sharp_fit' });
+    expect(adjustSetting({ ...s, displayScaleMode: 'sharp_fit' }, 'scaling', -1)).toEqual({ displayScaleMode: 'integer' });
+    expect(activateSetting({ ...s, displayScaleMode: 'sharp_fit' }, 'scaling')).toEqual({ displayScaleMode: 'integer' });
     expect(stepVolume(0.95, 1)).toBe(1);
   });
 

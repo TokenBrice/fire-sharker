@@ -1,19 +1,29 @@
 /**
- * PixiJS v8 WebGL2 renderer (ARCHITECTURE §4, CORE_DESIGN §8.1, IMPLEMENTATION_PLAN §5.1).
+ * PixiJS v8 WebGL2 renderer (ARCHITECTURE §4, CORE_DESIGN §8.1, IMPLEMENTATION_PLAN_V0.3.md).
  *
- * - Strict 9-layer hierarchy (`RENDER_LAYERS`), read-only consumer of `WorldState`.
- * - 270×360 logical backbuffer at `resolution: 1`; the canvas is CSS-scaled by an exact
- *   integer `k` computed from `devicePixelContentBoxSize`, with a device-pixel origin snap,
- *   so every logical pixel is an exact `k×k` block of physical pixels.
+ * - Strict 9-layer hierarchy (`RENDER_LAYERS`) with altitude-separated sub-containers,
+ *   read-only consumer of `WorldState`.
+ * - 540×720 (`RENDER_W × RENDER_H`, `RENDER_SCALE = 2`) native Hi-Bit backbuffer at
+ *   `resolution: 1`, `autoDensity: false`, `antialias: false`, `roundPixels: true`.
+ *   Legacy 1× sprites render at `scale = 2`; native 2× sprites render at `scale = 1`.
  * - `L4_PlayerFire` is group-composited as ONE shared layer: every pilot's shots render at
- *   alpha 1.0 into a single offscreen `RenderTexture`, which is then displayed ONCE at the
- *   group alpha (0.70 solo, 0.40 local 2P). Overlapping P1 + P2 plumes never stack opacity.
- * - Accessibility colour matrices apply to `FILTERED_LAYERS` only; `L6_EnemyBullets` and
- *   `L7_PlayerHitboxes` are never filtered or dimmed.
+ *   alpha 1.0 into a single 540×720 offscreen `RenderTexture`, which is then displayed ONCE
+ *   at the group alpha (0.70 solo, 0.40 local 2P). Overlapping P1 + P2 plumes never stack.
+ * - Accessibility colour matrices apply to `FILTERED_LAYERS` only; `L6_EnemyBullets`,
+ *   `L7_PlayerHitboxes`, and `L8_InWorldHUD` are never filtered or dimmed.
  * - All cosmetic randomness lives in `VfxSystem` (isolated `vfxRng`).
  */
 import { Application, BufferImageSource, Container, Graphics, RenderTexture, Sprite, Texture } from 'pixi.js';
-import type { RenderDiagnostics } from '@content/display';
+import { BOSSES } from '@content/bosses';
+import {
+  RENDER_H,
+  RENDER_SCALE,
+  RENDER_TILE_SIZE,
+  RENDER_W,
+  type EffectiveGraphicsQuality,
+  type RenderDiagnostics,
+} from '@content/display';
+import { ENEMIES } from '@content/enemies';
 import type { EnemyId } from '@content/types';
 import { FX_SCALE } from '@sim/constants';
 import type { EnemyBulletSlot, EnemySlot, PickupKind } from '@sim/state/pools';
@@ -26,6 +36,7 @@ import {
 } from './filters';
 import { rasterizeText } from './pixelFont';
 import {
+  ENEMY_BULLET,
   NAPALM_MAX_ALPHA,
   PLAYER_FIRE_GROUP_ALPHA,
   PLAYFIELD_H,
@@ -209,10 +220,23 @@ export function wingtipPips(weaponLevel: number, bank: -1 | 0 | 1 = 0): readonly
   return out;
 }
 
-/** Thermal flak ring radii (px). */
+/** Thermal flak ring radii (logical px). */
 export const FLAK_WARNING_RING_R = 38;
 export const FLAK_BURN_RING_R = 24;
 export const LATENCY_MARKER_SIZE = 16;
+
+/** Tight ground-unit / Boss Colossus contact shadow offset (logical px). */
+export const CONTACT_SHADOW_OFFSET_X = 3;
+export const CONTACT_SHADOW_OFFSET_Y = 4;
+/** Airborne enemy & player cast shadow offset onto L2b_AirShadows (logical px). */
+export const AIR_SHADOW_OFFSET_X = 22;
+export const AIR_SHADOW_OFFSET_Y = 26;
+/** Pre-baked silhouette shadow alpha (pure black at 0.42). */
+export const AIR_SHADOW_ALPHA = 0.42;
+/** Mid-air cloud shadow alpha cap (never muddies ground contrast). */
+export const CLOUD_SHADOW_MAX_ALPHA = 0.18;
+/** Attack-timer countdown threshold (ticks) that renders L6a_Telegraphs. */
+export const TELEGRAPH_WINDOW_TICKS = 12;
 
 const QUARTER_TURN = Math.PI / 2;
 const TWO_PI = Math.PI * 2;
@@ -327,6 +351,40 @@ function silhouetteOf(raw: RawBakedSprite): Uint8ClampedArray {
   return out;
 }
 
+/** Pure black silhouette at alpha 0.42 for crisp airborne & ground contact shadows. */
+function shadowSilhouetteOf(raw: RawBakedSprite): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(raw.rgba.length);
+  const shadowAlpha = Math.round(255 * AIR_SHADOW_ALPHA);
+  for (let i = 0; i < raw.rgba.length; i += 4) {
+    if ((raw.rgba[i + 3] ?? 0) === 0) continue;
+    out[i] = 0;
+    out[i + 1] = 0;
+    out[i + 2] = 0;
+    out[i + 3] = shadowAlpha;
+  }
+  return out;
+}
+
+const SOFTWARE_GL_RE = /SwiftShader|llvmpipe|Software|Basic Render Driver/i;
+
+function detectSoftwareWebGL(app: Application): boolean {
+  try {
+    const renderer = app.renderer as unknown as { gl?: WebGLRenderingContext | WebGL2RenderingContext };
+    const gl = renderer?.gl;
+    if (!gl) return false;
+    const baseRenderer = String(gl.getParameter(gl.RENDERER) ?? '');
+    if (SOFTWARE_GL_RE.test(baseRenderer)) return true;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (dbg) {
+      const unmasked = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '');
+      if (SOFTWARE_GL_RE.test(unmasked)) return true;
+    }
+  } catch {
+    // WebGL context probe unavailable; treat as hardware.
+  }
+  return false;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Sprite pooling
 // ─────────────────────────────────────────────────────────────────────────────
@@ -403,6 +461,22 @@ export interface CoverageReadout {
   readonly coverageRatio: number;
 }
 
+/** Sub-containers under `L0_Terrain` exposed for `TerrainRibbon` integration (Wave 1 merge). */
+export interface TerrainContainers {
+  readonly deepGorge: Container;
+  readonly water: Container;
+  readonly terrace: Container;
+  readonly canopyAndBridges: Container;
+}
+
+/** Clean hook allowing `TerrainRibbon` (WT1B) to take over `L0_Terrain` without touching `renderer.ts` internals. */
+export interface TerrainRenderHook {
+  attach?(containers: TerrainContainers): void;
+  update(world: Readonly<WorldState>, scrollPx: number, alpha: number, atlas: SpriteAtlas): void;
+  reset?(sectorId?: WorldState['timeline']['sectorId']): void;
+  destroy?(): void;
+}
+
 type LayerMap = Record<RenderLayerId, Container>;
 
 function readLatencyMarkerFlag(): boolean {
@@ -426,21 +500,35 @@ export class PixiRenderer {
   private settings: RenderAccessibilitySettings;
   private readonly a11y: AccessibilityFilterController;
   private readonly latencyMarkerEnabled: boolean;
+  private isSoftwareWebGL = false;
+  private lastHostDevW = 0;
+  private lastHostDevH = 0;
+  private lastHostDpr = 1;
 
   /** Shaken playfield (L0..L7) + steady HUD layer (L8), in strict order. */
   private readonly root = new Container({ label: 'playfield' });
   private readonly layers: LayerMap;
+  private readonly subContainers = new Map<string, Container>();
 
-  // L0
+  // L0 — altitude-separated terrain sub-containers
+  private readonly l0DeepGorge: Container;
+  private readonly l0Water: Container;
+  private readonly l0Terrace: Container;
+  private readonly l0CanopyAndBridges: Container;
+  private readonly fallbackTerrainContainer: Container;
   private readonly terrainPool: SpritePool;
-  private readonly cloudPool: SpritePool;
-  // L1
+  private terrainHook: TerrainRenderHook | null = null;
+
+  // L1 — Ground FX
+  private readonly contactShadowPool: SpritePool;
   private readonly groundFxPool: SpritePool;
-  // L2
+  // L2 — Ground Units, Boss Colossus, Air Shadows (over Boss!), Mid-Air Clouds
   private readonly groundUnitPool: SpritePool;
-  private readonly groundFlashPool: SpritePool;
-  // L3
   private readonly bossPool: SpritePool;
+  private readonly groundFlashPool: SpritePool;
+  private readonly airShadowPool: SpritePool;
+  private readonly cloudPool: SpritePool;
+  // L3 — Airborne Units & Players
   private readonly airUnitPool: SpritePool;
   private readonly airFlashPool: SpritePool;
   private readonly playerPool: SpritePool;
@@ -456,17 +544,19 @@ export class PixiRenderer {
   private readonly fxPool: SpritePool;
   private readonly fxGraphics = new Graphics({ label: 'L5_rings' });
   private readonly bombFlash = new Sprite(Texture.WHITE);
-  // L6
+  // L6 (UNFILTERED, UNLIT)
+  private readonly telegraphGraphics = new Graphics({ label: 'L6a_Telegraphs' });
   private readonly bulletPool: SpritePool;
-  // L7
+  // L7 (UNFILTERED, UNLIT)
   private readonly hitboxGraphics = new Graphics({ label: 'L7_halo' });
   private readonly hitboxPool: SpritePool;
-  // L8
+  // L8 (UNFILTERED, UNSHAKEN)
   private readonly hudGraphics = new Graphics({ label: 'L8_rings' });
   private readonly hudPool: SpritePool;
   private readonly latencyMarker = new Sprite(Texture.WHITE);
 
   private readonly flashTextures = new Map<SpriteId, Texture>();
+  private readonly shadowTextures = new Map<SpriteId, Texture>();
   private readonly textTextures = new Map<string, Texture>();
   private readonly shotSamples: PlayerShotRenderSample[] = [];
   private coverageOverlay = false;
@@ -474,6 +564,10 @@ export class PixiRenderer {
   private coverageDirty = true;
   /** Per-frame scratch (zero allocation in the hot path). */
   private readonly bossPartsScratch = new Map<string, Readonly<EnemySlot>>();
+  private prevActualScrollPx = 0;
+  private currActualScrollPx = 0;
+  private lastScrollTick = -1;
+  private hasScrollSample = false;
   private scrollPxScratch = 0;
   private aimX = 0;
   private aimY = 0;
@@ -501,49 +595,89 @@ export class PixiRenderer {
     }
     this.layers = layers;
 
-    const sub = (layer: RenderLayerId, label: string): SpritePool => {
+    const addSub = (parent: Container, label: string): Container => {
       const c = new Container({ label });
-      layers[layer].addChild(c);
-      return new SpritePool(c);
+      parent.addChild(c);
+      this.subContainers.set(label, c);
+      return c;
     };
-    this.terrainPool = sub('L0_Terrain', 'tiles');
-    this.cloudPool = sub('L0_Terrain', 'clouds');
-    this.groundFxPool = sub('L1_GroundFX', 'decals');
-    this.groundUnitPool = sub('L2_GroundUnits', 'ground');
-    this.groundFlashPool = sub('L2_GroundUnits', 'groundFlash');
-    this.bossPool = sub('L3_AirUnits', 'boss');
-    this.airUnitPool = sub('L3_AirUnits', 'air');
-    this.airFlashPool = sub('L3_AirUnits', 'airFlash');
-    this.playerPool = sub('L3_AirUnits', 'players');
 
+    // L0_Terrain: L0a_DeepGorge, L0b_Water, L0c_Terrace, L0d_CanopyAndBridges
+    this.l0DeepGorge = addSub(layers.L0_Terrain, 'L0a_DeepGorge');
+    this.l0Water = addSub(layers.L0_Terrain, 'L0b_Water');
+    this.l0Terrace = addSub(layers.L0_Terrain, 'L0c_Terrace');
+    this.l0CanopyAndBridges = addSub(layers.L0_Terrain, 'L0d_CanopyAndBridges');
+    this.fallbackTerrainContainer = new Container({ label: 'tiles' });
+    this.l0Terrace.addChild(this.fallbackTerrainContainer);
+    this.terrainPool = new SpritePool(this.fallbackTerrainContainer);
+
+    // L1_GroundFX: L1a_ContactShadows, L1b_GroundDecals, L1c_GroundSmoke
+    const l1ContactShadows = addSub(layers.L1_GroundFX, 'L1a_ContactShadows');
+    const l1Decals = addSub(layers.L1_GroundFX, 'L1b_GroundDecals');
+    addSub(layers.L1_GroundFX, 'L1c_GroundSmoke');
+    this.contactShadowPool = new SpritePool(l1ContactShadows);
+    this.groundFxPool = new SpritePool(l1Decals);
+
+    // L2_GroundUnits: L2a_GroundAndBoss (ground + Boss Colossus), L2a_GroundFlash, L2b_AirShadows, L2c_MidAirClouds
+    const l2GroundAndBoss = addSub(layers.L2_GroundUnits, 'L2a_GroundAndBoss');
+    const l2Ground = new Container({ label: 'ground' });
+    const l2Boss = new Container({ label: 'boss' });
+    l2GroundAndBoss.addChild(l2Ground, l2Boss);
+    this.groundUnitPool = new SpritePool(l2Ground);
+    this.bossPool = new SpritePool(l2Boss);
+    const l2GroundFlash = addSub(layers.L2_GroundUnits, 'L2a_GroundFlash');
+    this.groundFlashPool = new SpritePool(l2GroundFlash);
+    const l2AirShadows = addSub(layers.L2_GroundUnits, 'L2b_AirShadows');
+    this.airShadowPool = new SpritePool(l2AirShadows);
+    const l2MidAirClouds = addSub(layers.L2_GroundUnits, 'L2c_MidAirClouds');
+    this.cloudPool = new SpritePool(l2MidAirClouds);
+
+    // L3_AirUnits: L3a_Contrails, L3b_AirUnits, L3c_AirFlash, L3d_Players
+    addSub(layers.L3_AirUnits, 'L3a_Contrails');
+    const l3AirUnits = addSub(layers.L3_AirUnits, 'L3b_AirUnits');
+    const l3AirFlash = addSub(layers.L3_AirUnits, 'L3c_AirFlash');
+    const l3Players = addSub(layers.L3_AirUnits, 'L3d_Players');
+    this.airUnitPool = new SpritePool(l3AirUnits);
+    this.airFlashPool = new SpritePool(l3AirFlash);
+    this.playerPool = new SpritePool(l3Players);
+
+    // L4_PlayerFire: SOLE child playerFireComposite (blendMode: 'normal')
     this.playerShotPool = new SpritePool(this.playerFireContainer);
     this.playerFireSprite.label = 'playerFireComposite';
     this.playerFireSprite.roundPixels = true;
     this.playerFireSprite.blendMode = 'normal';
     layers.L4_PlayerFire.addChild(this.playerFireSprite);
 
-    // Thermal flak ring: shaken with the boss (L0..L7 share the shake offset), drawn
-    // under explosions/pickups and well under L6 enemy bullets / L7 hitboxes.
+    // L5_ExplosionsPickups: L5_flak (MUST stay child [0]), L5a_WaterAndDebris, fx, L5_rings, bombFlash
     layers.L5_ExplosionsPickups.addChild(this.flakGraphics);
-    this.fxPool = sub('L5_ExplosionsPickups', 'fx');
+    addSub(layers.L5_ExplosionsPickups, 'L5a_WaterAndDebris');
+    const l5Fx = addSub(layers.L5_ExplosionsPickups, 'fx');
+    this.fxPool = new SpritePool(l5Fx);
     layers.L5_ExplosionsPickups.addChild(this.fxGraphics);
     this.bombFlash.label = 'bombFlash';
-    this.bombFlash.width = PLAYFIELD_W;
-    this.bombFlash.height = PLAYFIELD_H;
+    this.bombFlash.width = RENDER_W;
+    this.bombFlash.height = RENDER_H;
     this.bombFlash.visible = false;
     // Above explosions/pickups, below enemy bullets and hitboxes: never washes out L6/L7.
     layers.L5_ExplosionsPickups.addChild(this.bombFlash);
 
-    this.bulletPool = sub('L6_EnemyBullets', 'bullets');
+    // L6_EnemyBullets: L6a_Telegraphs, bullets (UNFILTERED, UNLIT)
+    layers.L6_EnemyBullets.addChild(this.telegraphGraphics);
+    const l6Bullets = addSub(layers.L6_EnemyBullets, 'bullets');
+    this.bulletPool = new SpritePool(l6Bullets);
 
+    // L7_PlayerHitboxes: L7_halo, hitboxes (UNFILTERED, UNLIT)
     layers.L7_PlayerHitboxes.addChild(this.hitboxGraphics);
-    this.hitboxPool = sub('L7_PlayerHitboxes', 'hitboxes');
+    const l7Hitboxes = addSub(layers.L7_PlayerHitboxes, 'hitboxes');
+    this.hitboxPool = new SpritePool(l7Hitboxes);
 
+    // L8_InWorldHUD: L8_rings, callouts, latencyMarker (UNFILTERED, UNSHAKEN)
     layers.L8_InWorldHUD.addChild(this.hudGraphics);
-    this.hudPool = sub('L8_InWorldHUD', 'callouts');
+    const l8Callouts = addSub(layers.L8_InWorldHUD, 'callouts');
+    this.hudPool = new SpritePool(l8Callouts);
     this.latencyMarker.label = 'latencyMarker';
-    this.latencyMarker.width = LATENCY_MARKER_SIZE;
-    this.latencyMarker.height = LATENCY_MARKER_SIZE;
+    this.latencyMarker.width = LATENCY_MARKER_SIZE * RENDER_SCALE;
+    this.latencyMarker.height = LATENCY_MARKER_SIZE * RENDER_SCALE;
     this.latencyMarker.visible = false;
     layers.L8_InWorldHUD.addChild(this.latencyMarker);
   }
@@ -555,6 +689,36 @@ export class PixiRenderer {
 
   getLayer(id: RenderLayerId): Container {
     return this.layers[id];
+  }
+
+  /** Lookup any named altitude sub-container (`L0a_DeepGorge`, `L2a_GroundAndBoss`, `L3a_Contrails`, etc.). */
+  getSubContainer(label: string): Container | null {
+    return this.subContainers.get(label) ?? null;
+  }
+
+  /** Direct access to the 4 `L0_Terrain` altitude sub-containers for `TerrainRibbon` wiring. */
+  getTerrainContainers(): TerrainContainers {
+    return {
+      deepGorge: this.l0DeepGorge,
+      water: this.l0Water,
+      terrace: this.l0Terrace,
+      canopyAndBridges: this.l0CanopyAndBridges,
+    };
+  }
+
+  /** Attach or detach a custom terrain renderer (e.g. `TerrainRibbon` in Wave 1 integration). */
+  setTerrainHook(hook: TerrainRenderHook | null): void {
+    if (this.terrainHook === hook) return;
+    this.terrainHook?.destroy?.();
+    this.terrainHook = hook;
+    if (hook) {
+      this.terrainPool.begin();
+      this.terrainPool.end();
+      this.fallbackTerrainContainer.visible = false;
+      hook.attach?.(this.getTerrainContainers());
+    } else {
+      this.fallbackTerrainContainer.visible = true;
+    }
   }
 
   get ready(): boolean {
@@ -580,8 +744,8 @@ export class PixiRenderer {
     const app = new Application();
     await app.init({
       preference: 'webgl',
-      width: PLAYFIELD_W,
-      height: PLAYFIELD_H,
+      width: RENDER_W,
+      height: RENDER_H,
       resolution: 1,
       autoDensity: false,
       antialias: false,
@@ -597,9 +761,11 @@ export class PixiRenderer {
       return false;
     }
     this.app = app;
+    this.isSoftwareWebGL = detectSoftwareWebGL(app);
     this.atlas = createPixiAtlas(this.baked);
+    this.prebakeUnitSilhouettes();
 
-    const rtOptions = { width: PLAYFIELD_W, height: PLAYFIELD_H, resolution: 1, scaleMode: 'nearest', antialias: false } as const;
+    const rtOptions = { width: RENDER_W, height: RENDER_H, resolution: 1, scaleMode: 'nearest', antialias: false } as const;
     this.playerFireRT = RenderTexture.create({ ...rtOptions, label: 'playerFireRT' });
     this.playerFireSprite.texture = this.playerFireRT;
 
@@ -610,14 +776,37 @@ export class PixiRenderer {
     return true;
   }
 
+  /** Pre-bake white hit-flash & crisp black 0.42α shadow silhouettes at init (zero mid-combat allocation). */
+  private prebakeUnitSilhouettes(): void {
+    for (const [id, raw] of this.baked) {
+      if (raw.layer !== 'L2_GroundUnits' && raw.layer !== 'L3_AirUnits') continue;
+      if (!this.flashTextures.has(id)) {
+        this.flashTextures.set(id, textureFromRgba(silhouetteOf(raw), raw.width, raw.height, `flash:${id}`));
+      }
+      if (!this.shadowTextures.has(id)) {
+        this.shadowTextures.set(id, textureFromRgba(shadowSilhouetteOf(raw), raw.width, raw.height, `shadow:${id}`));
+      }
+    }
+  }
+
   private mountCanvas(canvas: HTMLCanvasElement): void {
     const host = this.host;
-    canvas.style.imageRendering = 'pixelated';
     canvas.style.display = 'block';
     if (!host) return;
     if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
     canvas.style.position = 'absolute';
     host.appendChild(canvas);
+    const updateFromHost = (devW: number, devH: number, dpr: number): void => {
+      this.lastHostDevW = devW;
+      this.lastHostDevH = devH;
+      this.lastHostDpr = dpr;
+      this.applyCanvasPresentation(canvas, devW, devH, dpr);
+    };
+    const initDpr = window.devicePixelRatio || 1;
+    const initRect = host.getBoundingClientRect();
+    if (initRect.width > 0 && initRect.height > 0) {
+      updateFromHost(Math.round(initRect.width * initDpr), Math.round(initRect.height * initDpr), initDpr);
+    }
     const ro = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
@@ -625,7 +814,7 @@ export class PixiRenderer {
       const box = entry.devicePixelContentBoxSize?.[0];
       const devW = box ? box.inlineSize : Math.round(entry.contentRect.width * dpr);
       const devH = box ? box.blockSize : Math.round(entry.contentRect.height * dpr);
-      this.applyIntegerScale(canvas, devW, devH, dpr);
+      updateFromHost(devW, devH, dpr);
     });
     try {
       ro.observe(host, { box: 'device-pixel-content-box' });
@@ -635,27 +824,59 @@ export class PixiRenderer {
     this.resizeObserver = ro;
   }
 
-  /** Exact integer `k×k` device-pixel scaling, centered and snapped to the device-pixel grid. */
-  private applyIntegerScale(canvas: HTMLCanvasElement, devW: number, devH: number, dpr: number): void {
-    const k = Math.max(1, Math.floor(Math.min(devW / PLAYFIELD_W, devH / PLAYFIELD_H)));
-    const outW = PLAYFIELD_W * k;
-    const outH = PLAYFIELD_H * k;
-    const host = this.host;
-    let fracX = 0;
-    let fracY = 0;
-    if (host) {
-      const r = host.getBoundingClientRect();
-      const ox = (r.left + host.clientLeft) * dpr;
-      const oy = (r.top + host.clientTop) * dpr;
-      fracX = ox - Math.floor(ox);
-      fracY = oy - Math.floor(oy);
+  private refreshCanvasPresentation(): void {
+    const canvas = this.app?.canvas;
+    if (!canvas || this.lastHostDevW <= 0 || this.lastHostDevH <= 0) return;
+    this.applyCanvasPresentation(canvas, this.lastHostDevW, this.lastHostDevH, this.lastHostDpr);
+  }
+
+  /**
+   * Unified canvas presentation:
+   * - `'sharp_fit'`: fills host (0,0 100%×100%, zero conflicting left/top offsets); sets
+   *   `image-rendering: pixelated` on exact integer multiples of 540×720 and `auto` otherwise.
+   * - `'integer'`: snaps to the largest integer `k >= 1` of 540×720 with device-pixel origin
+   *   snapping (`pixelated`) when the host fits ≥ 540×720, or falls back cleanly to 100% 3:4 fit
+   *   (`auto`) on sub-720p wells so 1280×720 never clips or shrinks to 270×360.
+   */
+  private applyCanvasPresentation(canvas: HTMLCanvasElement, devW: number, devH: number, dpr: number): void {
+    const mode = this.settings.displayScaleMode ?? 'sharp_fit';
+    const kw = Math.round(devW / RENDER_W);
+    const kh = Math.round(devH / RENDER_H);
+    const isExactInteger =
+      kw >= 1 &&
+      kw === kh &&
+      Math.abs(devW - kw * RENDER_W) <= 1 &&
+      Math.abs(devH - kh * RENDER_H) <= 1;
+
+    if (mode === 'integer' && devW >= RENDER_W && devH >= RENDER_H && devW / dpr >= RENDER_W - 0.5 && devH / dpr >= RENDER_H - 0.5) {
+      const k = Math.max(1, Math.floor(Math.min(devW / RENDER_W, devH / RENDER_H)));
+      const outW = RENDER_W * k;
+      const outH = RENDER_H * k;
+      const host = this.host;
+      let fracX = 0;
+      let fracY = 0;
+      if (host) {
+        const r = host.getBoundingClientRect();
+        const ox = (r.left + host.clientLeft) * dpr;
+        const oy = (r.top + host.clientTop) * dpr;
+        fracX = ox - Math.floor(ox);
+        fracY = oy - Math.floor(oy);
+      }
+      const offX = Math.floor((devW - outW) / 2) - fracX;
+      const offY = Math.floor((devH - outH) / 2) - fracY;
+      canvas.style.width = `${outW / dpr}px`;
+      canvas.style.height = `${outH / dpr}px`;
+      canvas.style.left = `${offX / dpr}px`;
+      canvas.style.top = `${offY / dpr}px`;
+      canvas.style.imageRendering = 'pixelated';
+      return;
     }
-    const offX = Math.floor((devW - outW) / 2) - fracX;
-    const offY = Math.floor((devH - outH) / 2) - fracY;
-    canvas.style.width = `${outW / dpr}px`;
-    canvas.style.height = `${outH / dpr}px`;
-    canvas.style.left = `${offX / dpr}px`;
-    canvas.style.top = `${offY / dpr}px`;
+
+    canvas.style.left = '0px';
+    canvas.style.top = '0px';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.imageRendering = isExactInteger ? 'pixelated' : 'auto';
   }
 
   // ───────────────────────────── settings ─────────────────────────────
@@ -670,6 +891,7 @@ export class PixiRenderer {
     if (!this.app) return;
     this.a11y.apply(this.settings);
     this.layers.L0_Terrain.tint = this.a11y.getTerrainDimTint();
+    this.refreshCanvasPresentation();
   }
 
   /** F3 live coverage readout. */
@@ -688,17 +910,18 @@ export class PixiRenderer {
     return this.lastCoverage;
   }
 
-  /** Runtime render & shader diagnostics (extended with live WebGL2/shader telemetry in Wave 1/3). */
+  /** Runtime render & shader diagnostics (extended with shader telemetry in Wave 3). */
   getRenderDiagnostics(fps = 0): RenderDiagnostics {
     const req = this.settings.graphicsQuality ?? 'auto';
-    const eff = req === 'auto' ? 'high' : req;
+    const eff: EffectiveGraphicsQuality =
+      req === 'auto' ? (this.isSoftwareWebGL ? 'balanced' : 'high') : req;
     return {
-      canvasW: this.app?.canvas.width ?? PLAYFIELD_W,
-      canvasH: this.app?.canvas.height ?? PLAYFIELD_H,
+      canvasW: this.app?.canvas.width ?? RENDER_W,
+      canvasH: this.app?.canvas.height ?? RENDER_H,
       requestedQuality: req,
       effectiveQuality: eff,
       displayScaleMode: this.settings.displayScaleMode ?? 'sharp_fit',
-      isSoftwareWebGL: false,
+      isSoftwareWebGL: this.isSoftwareWebGL,
       shaderFallback: false,
       activeLights: 0,
       presentPassActive: false,
@@ -710,6 +933,16 @@ export class PixiRenderer {
 
   /** Call once after every sim tick: consumes the tick's events and advances VFX by one tick. */
   onSimTick(world: Readonly<WorldState>): void {
+    const actualScrollPx = fx(world.timeline.totalScrollPxFx);
+    if (!this.hasScrollSample || world.tick <= this.lastScrollTick || actualScrollPx < this.currActualScrollPx) {
+      this.prevActualScrollPx = actualScrollPx;
+      this.currActualScrollPx = actualScrollPx;
+      this.hasScrollSample = true;
+    } else {
+      this.prevActualScrollPx = this.currActualScrollPx;
+      this.currActualScrollPx = actualScrollPx;
+    }
+    this.lastScrollTick = world.tick;
     this.vfx.ingestEvents(world.events, world);
     this.vfx.observeWorld(world);
     this.vfx.step();
@@ -717,6 +950,11 @@ export class PixiRenderer {
 
   resetVfx(runSeed: number): void {
     this.vfx.reset(runSeed);
+    this.prevActualScrollPx = 0;
+    this.currActualScrollPx = 0;
+    this.lastScrollTick = -1;
+    this.hasScrollSample = false;
+    this.terrainHook?.reset?.();
   }
 
   // ───────────────────────────── frame ─────────────────────────────
@@ -729,19 +967,38 @@ export class PixiRenderer {
     const alpha = Math.min(1, Math.max(0, frame.alpha));
     if (this.textTextures.size > 96) this.flushTextTextures();
 
-    // Shake: L0..L7 move together; L8 HUD stays steady.
+    // Shake rounded consistently to native 540×720 render pixels: L0..L7 move as one grid; L8 stays steady.
+    const shakeXPx = Math.round(this.vfx.shakeX * RENDER_SCALE);
+    const shakeYPx = Math.round(this.vfx.shakeY * RENDER_SCALE);
     for (const id of RENDER_LAYERS) {
       const c = this.layers[id];
       if (id === 'L8_InWorldHUD') c.position.set(0, 0);
-      else c.position.set(this.vfx.shakeX, this.vfx.shakeY);
+      else c.position.set(shakeXPx, shakeYPx);
     }
 
-    this.scrollPxScratch = interpScrollPx(world.timeline, alpha);
-    this.drawTerrain(world, atlas);
+    if (this.hasScrollSample && world.tick === this.lastScrollTick) {
+      this.scrollPxScratch = this.prevActualScrollPx + (this.currActualScrollPx - this.prevActualScrollPx) * alpha;
+    } else {
+      this.scrollPxScratch = interpScrollPx(world.timeline, alpha);
+    }
+
+    this.drawTerrain(world, alpha, atlas);
     this.drawGroundFx(world, atlas);
+
+    // Cross-pass altitude pools: ground contact shadows (L1a), ground+boss flashes (L2a), air shadows (L2b).
+    this.contactShadowPool.begin();
+    this.groundFlashPool.begin();
+    this.airShadowPool.begin();
+
     this.drawEnemies(world, alpha, atlas);
     this.drawBoss(world, alpha, atlas);
+
+    this.contactShadowPool.end();
+    this.groundFlashPool.end();
+
     this.drawPlayers(world, alpha, atlas);
+    this.airShadowPool.end();
+
     this.drawPlayerFire(world, alpha, atlas, app);
     this.drawFxAndPickups(world, alpha, atlas);
     this.drawEnemyBullets(world, alpha, atlas);
@@ -751,23 +1008,27 @@ export class PixiRenderer {
     app.render();
   }
 
+  private spritePixelScale(id: SpriteId): 1 | 2 {
+    const entry = this.atlas?.entry(id) as ({ readonly pixelScale?: 1 | 2 } | undefined);
+    return entry?.pixelScale ?? this.baked.get(id)?.pixelScale ?? 1;
+  }
+
   private place(pool: SpritePool, atlas: SpriteAtlas, id: SpriteId, x: number, y: number): Sprite {
     const e = atlas.entry(id);
     const s = pool.next(e.texture);
+    const sc = RENDER_SCALE / this.spritePixelScale(id);
     s.anchor.set(e.anchorX, e.anchorY);
-    s.position.set(Math.round(x), Math.round(y));
+    s.scale.set(sc, sc);
+    s.position.set(Math.round(x * RENDER_SCALE), Math.round(y * RENDER_SCALE));
     return s;
   }
 
   private flashTexture(id: SpriteId): Texture | null {
-    let t = this.flashTextures.get(id);
-    if (!t) {
-      const raw = this.baked.get(id);
-      if (!raw) return null;
-      t = textureFromRgba(silhouetteOf(raw), raw.width, raw.height, `flash:${id}`);
-      this.flashTextures.set(id, t);
-    }
-    return t;
+    return this.flashTextures.get(id) ?? null;
+  }
+
+  private shadowTexture(id: SpriteId): Texture | null {
+    return this.shadowTextures.get(id) ?? null;
   }
 
   /** Overlay a white silhouette matching `base` (same transform) when the uid is flashing. */
@@ -784,11 +1045,26 @@ export class PixiRenderer {
     s.alpha = a;
   }
 
+  /** Place a pre-baked dark silhouette shadow matching `base` at logical `(dx, dy)` offset. */
+  private placeShadow(pool: SpritePool, id: SpriteId, base: Sprite, dxLogical: number, dyLogical: number, alpha = 1): void {
+    const t = this.shadowTexture(id);
+    if (!t) return;
+    const sh = pool.next(t);
+    sh.anchor.copyFrom(base.anchor);
+    sh.position.set(
+      base.position.x + Math.round(dxLogical * RENDER_SCALE),
+      base.position.y + Math.round(dyLogical * RENDER_SCALE),
+    );
+    sh.rotation = base.rotation;
+    sh.scale.copyFrom(base.scale);
+    sh.alpha = alpha;
+  }
+
   private textTexture(text: string, color: number): Texture {
     const key = `${text}|${color}`;
     let t = this.textTextures.get(key);
     if (!t) {
-      const r = rasterizeText(text, color, RUNTIME_COLORS.calloutOutline.color);
+      const r = rasterizeText(text, color, RUNTIME_COLORS.calloutOutline.color, RENDER_SCALE);
       t = textureFromRgba(r.rgba, r.width, r.height, `text:${text}`);
       this.textTextures.set(key, t);
     }
@@ -802,34 +1078,44 @@ export class PixiRenderer {
     this.textTextures.clear();
   }
 
-  // L0 ───────────────────────────────────────────────────────────────
-  private drawTerrain(world: Readonly<WorldState>, atlas: SpriteAtlas): void {
+  // L0 + L2c clouds ──────────────────────────────────────────────────
+  private drawTerrain(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     const scrollPx = this.scrollPxScratch;
-    const baseRow = Math.floor(scrollPx / TILE_SIZE);
-    const offset = Math.floor(scrollPx - baseRow * TILE_SIZE);
-    const pool = this.terrainPool;
-    pool.begin();
-    for (let j = 0; j < TERRAIN_GRID_ROWS; j++) {
-      const worldRow = baseRow + (TERRAIN_GRID_ROWS - 1 - j);
-      const y = (j - 1) * TILE_SIZE + offset;
-      for (let col = 0; col < TERRAIN_GRID_COLS; col++) {
-        this.place(pool, atlas, terrainTileAt(col, worldRow, world.tick), col * TILE_SIZE, y);
+    if (this.terrainHook) {
+      this.terrainHook.update(world, scrollPx, alpha, atlas);
+    } else {
+      const baseRow = Math.floor(scrollPx / TILE_SIZE);
+      const offsetRenderPx = Math.round((scrollPx - baseRow * TILE_SIZE) * RENDER_SCALE);
+      const pool = this.terrainPool;
+      pool.begin();
+      for (let j = 0; j < TERRAIN_GRID_ROWS; j++) {
+        const worldRow = baseRow + (TERRAIN_GRID_ROWS - 1 - j);
+        const yRenderPx = (j - 1) * RENDER_TILE_SIZE + offsetRenderPx;
+        for (let col = 0; col < TERRAIN_GRID_COLS; col++) {
+          const id = terrainTileAt(col, worldRow, world.tick);
+          const e = atlas.entry(id);
+          const s = pool.next(e.texture);
+          const sc = RENDER_SCALE / this.spritePixelScale(id);
+          s.anchor.set(e.anchorX, e.anchorY);
+          s.scale.set(sc, sc);
+          s.position.set(col * RENDER_TILE_SIZE, yRenderPx);
+        }
       }
+      pool.end();
     }
-    pool.end();
 
-    // Parallax cloud shadows (faster than the ground) + one high wisp.
+    // Mid-air parallax cloud shadows on L2c_MidAirClouds (clamped <= 0.18 alpha).
     const clouds = this.cloudPool;
     clouds.begin();
     const span = PLAYFIELD_H + 96;
     for (let i = 0; i < 2; i++) {
       const cy = ((scrollPx * 1.5 + i * 230) % span) - 48;
       const s = this.place(clouds, atlas, 'cloud_shadow_0', 50 + i * 150, cy);
-      s.alpha = 0.32;
+      s.alpha = Math.min(CLOUD_SHADOW_MAX_ALPHA, 0.18);
     }
     const wy = ((scrollPx * 2.2 + 120) % span) - 48;
     const wisp = this.place(clouds, atlas, 'cloud_wisp_0', 200, wy);
-    wisp.alpha = 0.22;
+    wisp.alpha = Math.min(CLOUD_SHADOW_MAX_ALPHA, 0.18);
     clouds.end();
   }
 
@@ -853,7 +1139,7 @@ export class PixiRenderer {
       const s = this.place(pool, atlas, id, fx(h.x), fx(h.y));
       const life = h.maxTicks > 0 ? Math.min(1, (h.remainingTicks / h.maxTicks) * 1.5) : 1;
       s.alpha = NAPALM_MAX_ALPHA * life;
-      if (fx(h.radiusFx) >= 20) s.scale.set(2, 2);
+      if (fx(h.radiusFx) >= 20) s.scale.set(s.scale.x * 2, s.scale.y * 2);
     }
     pool.end();
   }
@@ -865,21 +1151,27 @@ export class PixiRenderer {
     const ap = this.airUnitPool;
     const af = this.airFlashPool;
     gp.begin();
-    gf.begin();
     ap.begin();
     af.begin();
     for (const en of world.pools.enemies) {
       if (!en.active || en.bossPartId !== null || en.enemyId === null) continue;
       const ground = en.layer === 'ground';
-      this.drawEnemy(en, alpha, world.timeline.scrollSpeedFx, atlas, ground ? gp : ap, ground ? gf : af);
+      this.drawEnemy(en, alpha, world.timeline.scrollSpeedFx, atlas, ground, ground ? gp : ap, ground ? gf : af);
     }
     gp.end();
-    gf.end();
     ap.end();
     af.end();
   }
 
-  private drawEnemy(en: Readonly<EnemySlot>, alpha: number, scrollSpeedFx: number, atlas: SpriteAtlas, pool: SpritePool, flashPool: SpritePool): void {
+  private drawEnemy(
+    en: Readonly<EnemySlot>,
+    alpha: number,
+    scrollSpeedFx: number,
+    atlas: SpriteAtlas,
+    ground: boolean,
+    pool: SpritePool,
+    flashPool: SpritePool,
+  ): void {
     const enemyId = en.enemyId;
     if (enemyId === null) return;
     let id = ENEMY_SPRITES[enemyId];
@@ -890,18 +1182,26 @@ export class PixiRenderer {
     if (enemyId === 'enemy_infantry_squad') {
       for (const [ox, oy] of INFANTRY_OFFSETS) {
         const s = this.place(pool, atlas, id, x + ox, y + oy);
+        if (ground) this.placeShadow(this.contactShadowPool, id, s, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.85);
         this.overlayFlash(flashPool, id, s, en.uid);
       }
       return;
     }
     const s = this.place(pool, atlas, id, x, y);
     s.rotation = rotation;
+    if (ground) {
+      this.placeShadow(this.contactShadowPool, id, s, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.85);
+    } else {
+      // Airborne enemy shadow on L2b_AirShadows: glides over terrain, tanks, and Boss Colossus.
+      this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, 1);
+    }
     this.overlayFlash(flashPool, id, s, en.uid);
   }
 
-  // L3 boss ──────────────────────────────────────────────────────────
+  // L2a boss (relocated under L2_GroundUnits so L2b_AirShadows glide over the Colossus!) ──
   private drawBoss(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     const pool = this.bossPool;
+    const flashPool = this.groundFlashPool;
     pool.begin();
     const boss = world.boss;
     if (boss.active && boss.bossId === 'boss_s1_colossus') {
@@ -910,7 +1210,8 @@ export class PixiRenderer {
       const [cx, cy] = BOSS_S1_CORE_CENTER;
       const left = bx - cx;
       const top = by - cy;
-      this.place(pool, atlas, 'boss_s1_hull', bx, by);
+      const hull = this.place(pool, atlas, 'boss_s1_hull', bx, by);
+      this.placeShadow(this.contactShadowPool, 'boss_s1_hull', hull, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.9);
       const treadFrame: SpriteId = ((world.tick >> 2) & 1) === 0 ? 'boss_s1_treads_0' : 'boss_s1_treads_1';
       this.place(pool, atlas, treadFrame, bx, by);
 
@@ -931,7 +1232,7 @@ export class PixiRenderer {
           const id = TURRET_SPRITES[key];
           const s = this.place(pool, atlas, id, tx, ty);
           if (hasTarget) s.rotation = turretBarrelRotation(this.aimX - tx, this.aimY - ty);
-          this.overlayFlash(pool, id, s, part.uid);
+          this.overlayFlash(flashPool, id, s, part.uid);
         } else {
           this.place(pool, atlas, 'boss_s1_turret_wreck', tx, ty);
         }
@@ -944,7 +1245,7 @@ export class PixiRenderer {
         glow.blendMode = 'add';
         glow.alpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24));
       }
-      if (boss.coreUid > 0) this.overlayFlash(pool, coreId, core, boss.coreUid);
+      if (boss.coreUid > 0) this.overlayFlash(flashPool, coreId, core, boss.coreUid);
       parts.clear();
     }
     pool.end();
@@ -961,18 +1262,22 @@ export class PixiRenderer {
     g.clear();
     const boss = world.boss;
     if (!boss.active || (boss.hazardState !== 'warning' && boss.hazardState !== 'burning')) return;
-    const hx = interpBossCoord(boss.x, boss.vx, alpha);
-    const hy = interpBossCoord(boss.y, boss.vy, alpha);
+    const hx = interpBossCoord(boss.x, boss.vx, alpha) * RENDER_SCALE;
+    const hy = interpBossCoord(boss.y, boss.vy, alpha) * RENDER_SCALE;
     if (boss.hazardState === 'warning') {
       const hot = ((world.tick >> 2) & 1) === 0;
-      g.circle(hx, hy, FLAK_WARNING_RING_R).stroke({
-        width: 2,
+      g.circle(hx, hy, FLAK_WARNING_RING_R * RENDER_SCALE).stroke({
+        width: 2 * RENDER_SCALE,
         color: hot ? RUNTIME_COLORS.flakWarningHi.color : RUNTIME_COLORS.flakWarning.color,
         alpha: 0.9,
       });
     } else {
-      g.circle(hx, hy, FLAK_BURN_RING_R).fill({ color: RUNTIME_COLORS.flakBurn.color, alpha: 0.16 });
-      g.circle(hx, hy, FLAK_BURN_RING_R).stroke({ width: 2, color: RUNTIME_COLORS.flakBurn.color, alpha: 0.85 });
+      g.circle(hx, hy, FLAK_BURN_RING_R * RENDER_SCALE).fill({ color: RUNTIME_COLORS.flakBurn.color, alpha: 0.16 });
+      g.circle(hx, hy, FLAK_BURN_RING_R * RENDER_SCALE).stroke({
+        width: 2 * RENDER_SCALE,
+        color: RUNTIME_COLORS.flakBurn.color,
+        alpha: 0.85,
+      });
     }
   }
 
@@ -995,7 +1300,7 @@ export class PixiRenderer {
     return found;
   }
 
-  // L3 players ───────────────────────────────────────────────────────
+  // L3d players ──────────────────────────────────────────────────────
   private drawPlayers(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     const pool = this.playerPool;
     pool.begin();
@@ -1012,14 +1317,18 @@ export class PixiRenderer {
       const bank = dx > 64 ? 'right' : dx < -64 ? 'left' : 'center';
       const id = `plane_p${p.pilot + 1}_${bank}` as SpriteId;
       const blink = p.iFrames > 0 && ((world.tick >> 2) & 1) === 1;
+      const shadowAlpha = blink ? 0.35 : 1;
       if (p.loadout.wingman) {
         const pod: SpriteId = p.loadout.wingman.moduleId.includes('point_defense') ? 'drone_point_defense' : 'drone_flank';
         const bob = Math.round(Math.sin(((world.tick + p.pilot * 20) * 2 * Math.PI) / 60));
         const d = this.place(pool, atlas, pod, x - 15, y + 8 + bob);
         if (blink) d.alpha = 0.35;
+        this.placeShadow(this.airShadowPool, pod, d, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, shadowAlpha);
       }
       const s = this.place(pool, atlas, id, x, y);
       if (blink) s.alpha = 0.35;
+      // Player air-shadow on L2b_AirShadows: glides visibly over terrain, tanks, and Boss Colossus!
+      this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, shadowAlpha);
       this.drawWingtipPips(pool, p.weaponLevel, bank === 'left' ? -1 : bank === 'right' ? 1 : 0, s.position.x, s.position.y, blink);
       // Level-up white silhouette flash (6 ticks, reduced-flash aware).
       const fa = this.vfx.pilotFlashAlpha(p.pilot);
@@ -1029,6 +1338,7 @@ export class PixiRenderer {
           const f = pool.next(t);
           f.anchor.copyFrom(s.anchor);
           f.position.copyFrom(s.position);
+          f.scale.copyFrom(s.scale);
           f.alpha = fa;
         }
       }
@@ -1036,8 +1346,8 @@ export class PixiRenderer {
     pool.end();
   }
 
-  /** Crisp 1–2 px glowing wingtip power lights on L3 (Lv 2: 2, Lv 3: 4, Lv 4: gold wings). */
-  private drawWingtipPips(pool: SpritePool, weaponLevel: number, bank: -1 | 0 | 1, x: number, y: number, blink: boolean): void {
+  /** Crisp glowing wingtip power lights on L3 (Lv 2: 2, Lv 3: 4, Lv 4: gold wings), scaled 2×. */
+  private drawWingtipPips(pool: SpritePool, weaponLevel: number, bank: -1 | 0 | 1, xRenderPx: number, yRenderPx: number, blink: boolean): void {
     const pips = wingtipPips(weaponLevel, bank);
     if (pips.length === 0) return;
     const pulse = 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
@@ -1045,9 +1355,9 @@ export class PixiRenderer {
     for (const pip of pips) {
       const s = pool.next(Texture.WHITE);
       s.anchor.set(0, 0);
-      s.position.set(x + pip.dx, y + pip.dy);
-      s.width = pip.w;
-      s.height = 1;
+      s.position.set(xRenderPx + pip.dx * RENDER_SCALE, yRenderPx + pip.dy * RENDER_SCALE);
+      s.width = pip.w * RENDER_SCALE;
+      s.height = RENDER_SCALE;
       s.tint = pip.gold
         ? hot
           ? RUNTIME_COLORS.wingGoldHi.color
@@ -1071,16 +1381,19 @@ export class PixiRenderer {
     pool.begin();
     for (const sample of samples) {
       const e = atlas.entry(sample.spriteId);
-      const r = shotScreenRect(sample, e.width, e.height, e.anchorX, e.anchorY);
+      const ps = this.spritePixelScale(sample.spriteId);
+      const logicalW = e.width / ps;
+      const logicalH = e.height / ps;
+      const r = shotScreenRect(sample, logicalW, logicalH, e.anchorX, e.anchorY);
       if (r.width <= 0 || r.height <= 0) continue; // fully clipped behind the nose
       const s = pool.next(e.texture);
       s.anchor.set(0, 0);
-      s.position.set(r.left, r.top);
-      s.scale.set(r.width / e.width, r.height / e.height);
+      s.position.set(Math.round(r.left * RENDER_SCALE), Math.round(r.top * RENDER_SCALE));
+      s.scale.set((r.width * RENDER_SCALE) / e.width, (r.height * RENDER_SCALE) / e.height);
     }
     pool.end();
 
-    // P1 + P2 shots live in the same 1.0-alpha RT; one composite at the group alpha.
+    // P1 + P2 shots live in the same 1.0-alpha 540×720 RT; one composite at the group alpha.
     if (this.playerFireRT) {
       app.renderer.render({ container: this.playerFireContainer, target: this.playerFireRT, clear: true, clearColor: TRANSPARENT_CLEAR });
     }
@@ -1101,15 +1414,15 @@ export class PixiRenderer {
       const frame = VfxSystem.explosionFrame(e);
       if (!frame) continue;
       const s = this.place(pool, atlas, frame, e.x, VfxSystem.explosionScreenY(e, scrollPx));
-      s.scale.set(e.scale, e.scale);
+      s.scale.set(s.scale.x * e.scale, s.scale.y * e.scale);
     }
     for (const sp of this.vfx.sparks) {
       if (!sp.active) continue;
       const s = pool.next(Texture.WHITE);
       s.anchor.set(0, 0);
-      s.position.set(Math.round(sp.x), Math.round(sp.y));
-      s.width = sp.size;
-      s.height = sp.size;
+      s.position.set(Math.round(sp.x * RENDER_SCALE), Math.round(sp.y * RENDER_SCALE));
+      s.width = sp.size * RENDER_SCALE;
+      s.height = sp.size * RENDER_SCALE;
       s.tint = sp.color;
       s.alpha = Math.min(1, (sp.life / sp.maxLife) * 1.6);
     }
@@ -1131,16 +1444,26 @@ export class PixiRenderer {
     for (const p of world.players) {
       const b = p.beacon;
       if (!b.active) continue;
-      const bx = Math.round(fx(b.x));
-      const by = Math.round(fx(b.y));
+      const bxLogical = fx(b.x);
+      const byLogical = fx(b.y);
+      const bx = Math.round(bxLogical * RENDER_SCALE);
+      const by = Math.round(byLogical * RENDER_SCALE);
       const pulse = this.vfx.beaconPulse();
-      g.circle(bx, by, 11 + Math.round(pulse * 3)).stroke({ width: 1, color: RUNTIME_COLORS.beaconRingDark.color, alpha: 0.35 + 0.35 * pulse });
+      g.circle(bx, by, (11 + Math.round(pulse * 3)) * RENDER_SCALE).stroke({
+        width: RENDER_SCALE,
+        color: RUNTIME_COLORS.beaconRingDark.color,
+        alpha: 0.35 + 0.35 * pulse,
+      });
       const frac = VfxSystem.beaconFraction(b.remainingTicks);
       if (frac > 0) {
         const start = -QUARTER_TURN;
-        g.arc(bx, by, 14, start, start + frac * Math.PI * 2).stroke({ width: 2, color: RUNTIME_COLORS.beaconRing.color, alpha: 0.9 });
+        g.arc(bx, by, 14 * RENDER_SCALE, start, start + frac * Math.PI * 2).stroke({
+          width: 2 * RENDER_SCALE,
+          color: RUNTIME_COLORS.beaconRing.color,
+          alpha: 0.9,
+        });
       }
-      this.place(pool, atlas, ((this.vfx.vfxTick >> 3) & 1) === 0 ? 'rescue_beacon_0' : 'rescue_beacon_1', bx, by);
+      this.place(pool, atlas, ((this.vfx.vfxTick >> 3) & 1) === 0 ? 'rescue_beacon_0' : 'rescue_beacon_1', bxLogical, byLogical);
     }
 
     // Destructible Ordnance (above player fire, ice-white warhead, never magenta/amber).
@@ -1152,16 +1475,20 @@ export class PixiRenderer {
       const s = this.place(pool, atlas, id, x, y);
       const moving = b.vx !== 0 || b.vy !== 0;
       if (b.ordnanceKind !== 'mine' && moving) s.rotation = quantize16(faceVelocity(b.vx, b.vy));
-      // Pulsing warhead highlight at the nose (forward = sprite +y rotated).
+      // Pulsing warhead highlight at the nose (forward = sprite +y rotated); normalize height by pixelScale.
       const e = atlas.entry(id);
-      const nose = b.ordnanceKind === 'mine' ? 0 : e.height / 2 - 3;
+      const logicalH = e.height / this.spritePixelScale(id);
+      const nose = b.ordnanceKind === 'mine' ? 0 : logicalH / 2 - 3;
       const fwd = s.rotation + QUARTER_TURN;
       const pulse = this.vfx.warheadPulse(b.uid);
       const w = pool.next(Texture.WHITE);
       w.anchor.set(0.5, 0.5);
-      w.position.set(Math.round(x + Math.cos(fwd) * nose), Math.round(y + Math.sin(fwd) * nose));
-      w.width = 2;
-      w.height = 2;
+      w.position.set(
+        Math.round((x + Math.cos(fwd) * nose) * RENDER_SCALE),
+        Math.round((y + Math.sin(fwd) * nose) * RENDER_SCALE),
+      );
+      w.width = 2 * RENDER_SCALE;
+      w.height = 2 * RENDER_SCALE;
       w.tint = pulse > 0.75 ? RUNTIME_COLORS.warheadFlash.color : RUNTIME_COLORS.warheadPulse.color;
       w.alpha = 0.35 + 0.65 * pulse;
     }
@@ -1170,18 +1497,20 @@ export class PixiRenderer {
       if (!r.active) continue;
       if (r.kind === 'bomb') {
         const { radius, alpha: ra } = VfxSystem.ringState(r);
-        g.circle(Math.round(r.x), Math.round(r.y), radius).stroke({ width: 3, color: RUNTIME_COLORS.bombRingWarm.color, alpha: ra * 0.6 });
-        g.circle(Math.round(r.x), Math.round(r.y), Math.max(1, radius - 3)).stroke({ width: 1, color: RUNTIME_COLORS.bombRing.color, alpha: ra });
+        const rx = Math.round(r.x * RENDER_SCALE);
+        const ry = Math.round(r.y * RENDER_SCALE);
+        g.circle(rx, ry, radius * RENDER_SCALE).stroke({ width: 3 * RENDER_SCALE, color: RUNTIME_COLORS.bombRingWarm.color, alpha: ra * 0.6 });
+        g.circle(rx, ry, Math.max(1, radius - 3) * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.bombRing.color, alpha: ra });
       } else if (r.kind !== 'shatter') {
         this.drawPowerRing(r);
       }
     }
 
-    // Power callouts (POWER +1!, LEVEL UP!, MAX POWER!) live on L5: crisp outline, never above L6 bullets.
+    // Power callouts (POWER +1!, LEVEL UP!, MAX POWER!) live on L5: crisp 2× outline, never above L6 bullets.
     for (const c of this.vfx.callouts) {
       if (!c.active || c.layer !== 'L5_ExplosionsPickups') continue;
       const s = pool.next(this.textTexture(c.text, c.color));
-      s.position.set(Math.round(c.x), Math.round(c.y));
+      s.position.set(Math.round(c.x * RENDER_SCALE), Math.round(c.y * RENDER_SCALE));
       s.alpha = Math.min(1, ((c.maxTicks - c.ageTicks) / c.maxTicks) * 3);
     }
     pool.end();
@@ -1198,25 +1527,34 @@ export class PixiRenderer {
       if (r.pilot === -1) return;
       const p: 0 | 1 = r.pilot;
       if (!this.shipDrawn[p]) return;
-      const x = Math.round(this.shipX[p]);
-      const y = Math.round(this.shipY[p]);
+      const x = Math.round(this.shipX[p] * RENDER_SCALE);
+      const y = Math.round(this.shipY[p] * RENDER_SCALE);
       const pulse = this.vfx.auraPulse();
       const fade = Math.min(1, (r.maxTicks - r.ageTicks) / 15);
-      g.circle(x, y, r.maxRadius + (pulse > 0.75 ? 1 : 0)).stroke({ width: 1, color: r.color, alpha: (0.3 + 0.4 * pulse) * fade });
+      g.circle(x, y, (r.maxRadius + (pulse > 0.75 ? 1 : 0)) * RENDER_SCALE).stroke({
+        width: RENDER_SCALE,
+        color: r.color,
+        alpha: (0.3 + 0.4 * pulse) * fade,
+      });
       return;
     }
     const { radius, alpha: ra } = VfxSystem.ringState(r);
-    const x = Math.round(r.x);
-    const y = Math.round(r.y);
-    const width = r.kind === 'power_step' ? 1 : 2;
-    g.circle(x, y, radius).stroke({ width, color: r.color, alpha: ra * 0.85 });
+    const x = Math.round(r.x * RENDER_SCALE);
+    const y = Math.round(r.y * RENDER_SCALE);
+    const width = (r.kind === 'power_step' ? 1 : 2) * RENDER_SCALE;
+    g.circle(x, y, radius * RENDER_SCALE).stroke({ width, color: r.color, alpha: ra * 0.85 });
     if (r.kind !== 'power_step') {
-      g.circle(x, y, Math.max(1, radius - 3)).stroke({ width: 1, color: RUNTIME_COLORS.powerRingHi.color, alpha: ra * 0.5 });
+      g.circle(x, y, Math.max(1, radius - 3) * RENDER_SCALE).stroke({
+        width: RENDER_SCALE,
+        color: RUNTIME_COLORS.powerRingHi.color,
+        alpha: ra * 0.5,
+      });
     }
   }
 
-  // L6 ───────────────────────────────────────────────────────────────
+  // L6 (UNFILTERED, UNLIT) ───────────────────────────────────────────
   private drawEnemyBullets(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
+    this.drawTelegraphs(world, alpha);
     const pool = this.bulletPool;
     pool.begin();
     const hc = this.a11y.useHighContrastBullets(this.settings.colorBlindMode) ? 1 : 0;
@@ -1232,7 +1570,115 @@ export class PixiRenderer {
     pool.end();
   }
 
-  // L7 ───────────────────────────────────────────────────────────────
+  /**
+   * Pre-shot converging magenta telegraphs on `L6a_Telegraphs` (using `ENEMY_BULLET.telegraph`
+   * directly, never `RUNTIME_COLORS`) for on-screen enemies & active Boss Colossus parts whose
+   * `attackTimers` are <= `TELEGRAPH_WINDOW_TICKS` (12 ticks) while a drawn pilot is in range.
+   */
+  private drawTelegraphs(world: Readonly<WorldState>, alpha: number): void {
+    const g = this.telegraphGraphics;
+    g.clear();
+    if (!this.shipDrawn[0] && !this.shipDrawn[1]) return;
+
+    const inRangeOfPilot = (oxFx: number, oyFx: number, rangeFx: number): boolean => {
+      const rSq = rangeFx * rangeFx;
+      for (const p of world.players) {
+        if (!isDrawnPilot(p)) continue;
+        const dx = p.x - oxFx;
+        const dy = p.y - oyFx;
+        if (dx * dx + dy * dy <= rSq) return true;
+      }
+      return false;
+    };
+
+    const drawRing = (lx: number, ly: number, timer: number, large: boolean): void => {
+      const progress = 1 - (timer - 1) / TELEGRAPH_WINDOW_TICKS;
+      const rx = Math.round(lx * RENDER_SCALE);
+      const ry = Math.round(ly * RENDER_SCALE);
+      const minR = large ? 6 : 3;
+      const spanR = large ? 10 : 7;
+      const outerR = (minR + (1 - progress) * spanR) * RENDER_SCALE;
+      g.circle(rx, ry, outerR).stroke({
+        width: RENDER_SCALE,
+        color: ENEMY_BULLET.telegraph,
+        alpha: 0.35 + 0.55 * progress,
+      });
+      g.circle(rx, ry, (1.5 + progress * (large ? 2.5 : 1.5)) * RENDER_SCALE).fill({
+        color: ENEMY_BULLET.telegraph,
+        alpha: 0.35 + 0.5 * progress,
+      });
+      if (timer <= 4) {
+        g.circle(rx, ry, (large ? 2 : 1.5) * RENDER_SCALE).fill({
+          color: ENEMY_BULLET.core,
+          alpha: 0.85,
+        });
+      }
+    };
+
+    // Regular on-screen enemies
+    const scrollSpeedFx = world.timeline.scrollSpeedFx;
+    for (const en of world.pools.enemies) {
+      if (!en.active || en.bossPartId !== null || en.enemyId === null) continue;
+      const def = ENEMIES[en.enemyId];
+      if (!def || def.attacks.length === 0) continue;
+      const ex = interpEnemyX(en, alpha);
+      const ey = interpEnemyY(en, scrollSpeedFx, alpha);
+      if (ex < -8 || ex > PLAYFIELD_W + 8 || ey < -8 || ey > PLAYFIELD_H + 8) continue;
+      let soonest = TELEGRAPH_WINDOW_TICKS + 1;
+      for (let i = 0; i < def.attacks.length; i++) {
+        const t = en.attackTimers[i];
+        const atk = def.attacks[i];
+        if (t === undefined || atk === undefined || t <= 0 || t > TELEGRAPH_WINDOW_TICKS) continue;
+        if (t < soonest && inRangeOfPilot(en.x, en.y, atk.rangeFx)) soonest = t;
+      }
+      if (soonest <= TELEGRAPH_WINDOW_TICKS) drawRing(ex, ey, soonest, false);
+    }
+
+    // Active Boss Colossus core & turrets (only once entry is complete)
+    const boss = world.boss;
+    if (boss.active && !boss.defeated && !boss.timedOut && boss.entryRemainingTicks === 0 && boss.bossId !== null) {
+      const bossDef = BOSSES[boss.bossId];
+      if (!bossDef) return;
+      const bx = interpBossCoord(boss.x, boss.vx, alpha);
+      const by = interpBossCoord(boss.y, boss.vy, alpha);
+      const phase = bossDef.phases[boss.phaseIndex];
+      if (phase) {
+        let soonestCore = TELEGRAPH_WINDOW_TICKS + 1;
+        for (let i = 0; i < phase.coreAttacks.length; i++) {
+          const t = boss.attackTimers[i];
+          const atk = phase.coreAttacks[i];
+          if (t === undefined || atk === undefined || t <= 0 || t > TELEGRAPH_WINDOW_TICKS) continue;
+          if (t < soonestCore && inRangeOfPilot(boss.x, boss.y, atk.rangeFx)) soonestCore = t;
+        }
+        if (soonestCore <= TELEGRAPH_WINDOW_TICKS) drawRing(bx, by, soonestCore, true);
+      }
+
+      const [cx, cy] = BOSS_S1_CORE_CENTER;
+      const left = bx - cx;
+      const top = by - cy;
+      for (const en of world.pools.enemies) {
+        if (!en.active || en.bossPartId === null || en.uid === boss.coreUid) continue;
+        const partDef = bossDef.parts.find((pt) => pt.id === en.bossPartId);
+        if (!partDef || partDef.attacks.length === 0) continue;
+        let soonestPart = TELEGRAPH_WINDOW_TICKS + 1;
+        for (let i = 0; i < partDef.attacks.length; i++) {
+          const t = en.attackTimers[i];
+          const atk = partDef.attacks[i];
+          if (t === undefined || atk === undefined || t <= 0 || t > TELEGRAPH_WINDOW_TICKS) continue;
+          if (t < soonestPart && inRangeOfPilot(en.x, en.y, atk.rangeFx)) soonestPart = t;
+        }
+        if (soonestPart <= TELEGRAPH_WINDOW_TICKS) {
+          const suffix = en.bossPartId.slice(-2) as TurretKey;
+          const socket = BOSS_S1_TURRET_SOCKETS[suffix];
+          const tx = socket ? left + socket[0] : fx(en.x);
+          const ty = socket ? top + socket[1] : fx(en.y);
+          drawRing(tx, ty, soonestPart, false);
+        }
+      }
+    }
+  }
+
+  // L7 (UNFILTERED, UNLIT) ───────────────────────────────────────────
   private drawHitboxes(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     const pool = this.hitboxPool;
     const g = this.hitboxGraphics;
@@ -1240,25 +1686,29 @@ export class PixiRenderer {
     g.clear();
     for (const p of world.players) {
       if (!isDrawnPilot(p)) continue;
-      const x = Math.round(fx(p.prevX + (p.x - p.prevX) * alpha));
-      const y = Math.round(fx(p.prevY + (p.y - p.prevY) * alpha));
+      const lx = fx(p.prevX + (p.x - p.prevX) * alpha);
+      const ly = fx(p.prevY + (p.y - p.prevY) * alpha);
+      const rx = Math.round(lx * RENDER_SCALE);
+      const ry = Math.round(ly * RENDER_SCALE);
       const focus = (p.prevInputMask & INPUT_BIT.FOCUS) !== 0;
       if (p.shieldCharges > 0) {
-        g.circle(x, y, 13).stroke({ width: 1, color: RUNTIME_COLORS.shieldHalo.color, alpha: 0.55 });
-        if (p.shieldCharges > 1) g.circle(x, y, 15).stroke({ width: 1, color: RUNTIME_COLORS.shieldHalo.color, alpha: 0.3 });
+        g.circle(rx, ry, 13 * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.shieldHalo.color, alpha: 0.55 });
+        if (p.shieldCharges > 1) {
+          g.circle(rx, ry, 15 * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.shieldHalo.color, alpha: 0.3 });
+        }
       }
       if (focus) {
-        const ring = this.place(pool, atlas, 'graze_ring', x, y);
+        const ring = this.place(pool, atlas, 'graze_ring', lx, ly);
         ring.alpha = 0.35;
       }
       if (focus || this.settings.alwaysShowHitbox) {
-        this.place(pool, atlas, p.pilot === 0 ? 'hitbox_p1' : 'hitbox_p2', x, y);
+        this.place(pool, atlas, p.pilot === 0 ? 'hitbox_p1' : 'hitbox_p2', lx, ly);
       }
     }
     pool.end();
   }
 
-  // L8 ───────────────────────────────────────────────────────────────
+  // L8 (UNFILTERED, UNSHAKEN) ────────────────────────────────────────
   private drawHud(frame: RenderFrameInput): void {
     const pool = this.hudPool;
     const g = this.hudGraphics;
@@ -1267,14 +1717,16 @@ export class PixiRenderer {
     for (const r of this.vfx.rings) {
       if (!r.active || r.kind !== 'shatter') continue;
       const { radius, alpha: ra } = VfxSystem.ringState(r);
-      g.circle(Math.round(r.x), Math.round(r.y), radius).stroke({ width: 2, color: RUNTIME_COLORS.shatterRing.color, alpha: ra * 0.8 });
-      g.circle(Math.round(r.x), Math.round(r.y), Math.max(1, radius - 2)).stroke({ width: 1, color: RUNTIME_COLORS.shatterCore.color, alpha: ra });
+      const rx = Math.round(r.x * RENDER_SCALE);
+      const ry = Math.round(r.y * RENDER_SCALE);
+      g.circle(rx, ry, radius * RENDER_SCALE).stroke({ width: 2 * RENDER_SCALE, color: RUNTIME_COLORS.shatterRing.color, alpha: ra * 0.8 });
+      g.circle(rx, ry, Math.max(1, radius - 2) * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.shatterCore.color, alpha: ra });
     }
     for (const c of this.vfx.callouts) {
       if (!c.active || c.layer !== 'L8_InWorldHUD') continue;
       if (c.banner && ((c.ageTicks >> 3) & 1) === 1) continue;
       const s = pool.next(this.textTexture(c.text, c.color));
-      s.position.set(Math.round(c.x), Math.round(c.y));
+      s.position.set(Math.round(c.x * RENDER_SCALE), Math.round(c.y * RENDER_SCALE));
       const fade = c.banner ? 1 : Math.min(1, ((c.maxTicks - c.ageTicks) / c.maxTicks) * 3);
       s.alpha = fade;
     }
@@ -1283,7 +1735,7 @@ export class PixiRenderer {
       const text = `COV ${(cov.coverageRatio * 100).toFixed(1)}% ${cov.coveredPx}`;
       const s = pool.next(this.textTexture(text, RUNTIME_COLORS.debugReadout.color));
       s.anchor.set(1, 0);
-      s.position.set(PLAYFIELD_W - 2, 2);
+      s.position.set(RENDER_W - 2 * RENDER_SCALE, 2 * RENDER_SCALE);
     }
     this.latencyMarker.visible = this.latencyMarkerEnabled && frame.inputFrame === true;
     pool.end();
@@ -1294,6 +1746,8 @@ export class PixiRenderer {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.terrainHook?.destroy?.();
+    this.terrainHook = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.a11y.destroy();
@@ -1309,8 +1763,11 @@ export class PixiRenderer {
     this.playerFireContainer.destroy({ children: true });
     for (const t of this.flashTextures.values()) t.destroy(true);
     this.flashTextures.clear();
+    for (const t of this.shadowTextures.values()) t.destroy(true);
+    this.shadowTextures.clear();
     for (const t of this.textTextures.values()) t.destroy(true);
     this.textTextures.clear();
+    this.subContainers.clear();
     this.atlas?.destroy();
     this.atlas = null;
     app?.destroy({ removeView: true }, { children: true });

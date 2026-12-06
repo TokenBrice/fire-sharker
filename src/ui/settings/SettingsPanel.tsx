@@ -4,15 +4,38 @@
 // cycled with confirm. The mouse `−` / `+` steppers are `tabIndex={-1}` and live outside spatial nav,
 // cutting the old 14 nav stops down to 8 rows.
 import type { GameActions } from '@app/hudStore';
-import type { ColorBlindMode, ScreenShakeMode, UserSettingsSave } from '@content/saveTypes';
+import type { ColorBlindMode, DisplayScaleMode, GraphicsQuality, ScreenShakeMode, UserSettingsSave } from '@content/saveTypes';
 import type { FocusNavItemProps } from '../nav/useFocusNav';
 import { Icon, cx } from '../kit';
 
-export type SettingKey = 'sound' | 'master' | 'music' | 'sfx' | 'hitbox' | 'shake' | 'flash' | 'colorblind';
+export type SettingKey =
+  | 'sound'
+  | 'master'
+  | 'music'
+  | 'sfx'
+  | 'graphics'
+  | 'scaling'
+  | 'hitbox'
+  | 'shake'
+  | 'flash'
+  | 'colorblind';
 
-export const SETTING_ROWS: readonly SettingKey[] = ['sound', 'master', 'music', 'sfx', 'hitbox', 'shake', 'flash', 'colorblind'];
+export const SETTING_ROWS: readonly SettingKey[] = [
+  'sound',
+  'master',
+  'music',
+  'sfx',
+  'graphics',
+  'scaling',
+  'hitbox',
+  'shake',
+  'flash',
+  'colorblind',
+];
 export const SETTINGS_ROW_COUNT = SETTING_ROWS.length;
 
+const GRAPHICS_CYCLE: readonly GraphicsQuality[] = ['auto', 'high', 'balanced', 'retro'];
+const SCALING_CYCLE: readonly DisplayScaleMode[] = ['sharp_fit', 'integer'];
 const SHAKE_CYCLE: readonly ScreenShakeMode[] = ['full', 'reduced', 'off'];
 const COLOR_CYCLE: readonly ColorBlindMode[] = ['off', 'deuteranopia', 'protanopia', 'tritanopia', 'high_contrast'];
 export const VOLUME_STEP = 0.1;
@@ -23,6 +46,8 @@ const ROW_TESTID: Readonly<Record<SettingKey, string>> = {
   master: 'master',
   music: 'music',
   sfx: 'sfx',
+  graphics: 'graphics',
+  scaling: 'scaling',
   hitbox: 'hitbox',
   shake: 'shake',
   flash: 'flash',
@@ -34,6 +59,8 @@ const ROW_LABEL: Readonly<Record<SettingKey, string>> = {
   master: 'MASTER',
   music: 'MUSIC',
   sfx: 'SFX',
+  graphics: 'GRAPHICS',
+  scaling: 'SCALING',
   hitbox: 'ALWAYS SHOW HITBOX',
   shake: 'SCREEN SHAKE',
   flash: 'REDUCED FLASH',
@@ -63,6 +90,10 @@ export function adjustSetting(s: UserSettingsSave, key: SettingKey, dir: -1 | 1)
   switch (key) {
     case 'sound':
       return { muted: !s.muted };
+    case 'graphics':
+      return { graphicsQuality: stepList(GRAPHICS_CYCLE, s.graphicsQuality, dir) };
+    case 'scaling':
+      return { displayScaleMode: stepList(SCALING_CYCLE, s.displayScaleMode, dir) };
     case 'hitbox':
       return { alwaysShowHitbox: !s.alwaysShowHitbox };
     case 'flash':
@@ -92,6 +123,10 @@ function rowValue(s: UserSettingsSave, key: SettingKey): { readonly text: string
   switch (key) {
     case 'sound':
       return { text: s.muted ? 'MUTED' : 'ON', on: !s.muted };
+    case 'graphics':
+      return { text: s.graphicsQuality.toUpperCase(), on: s.graphicsQuality !== 'retro' };
+    case 'scaling':
+      return { text: s.displayScaleMode.replace('_', ' ').toUpperCase(), on: true };
     case 'hitbox':
       return { text: s.alwaysShowHitbox ? 'ON' : 'OFF', on: s.alwaysShowHitbox };
     case 'flash':
@@ -135,7 +170,7 @@ export function SettingsPanel(p: SettingsPanelProps) {
         const v = rowValue(s, key);
         const isVolume = VOLUME_KEY[key] !== undefined;
         const isToggle = key === 'sound' || key === 'hitbox' || key === 'flash';
-        const head = row === 0 ? 'AUDIO' : row === 4 ? 'ACCESSIBILITY' : null;
+        const head = row === 0 ? 'AUDIO' : row === 4 ? 'DISPLAY & ACCESSIBILITY' : null;
         return (
           <div key={key} className="fs-settings-group" data-group-head={head ?? undefined}>
             {head !== null && <span className="fs-settings-head">{head}</span>}

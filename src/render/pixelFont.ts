@@ -75,16 +75,25 @@ export interface RasterText {
   readonly rgba: Uint8ClampedArray;
 }
 
-export function measureText(text: string): { readonly width: number; readonly height: number } {
+export function measureText(text: string, scale = 1): { readonly width: number; readonly height: number } {
+  const s = Math.max(1, Math.floor(scale));
   const n = Math.max(1, text.length);
-  return { width: n * ADVANCE - 1 + PAD * 2, height: GLYPH_H + PAD * 2 };
+  return { width: (n * ADVANCE - 1 + PAD * 2) * s, height: (GLYPH_H + PAD * 2) * s };
 }
 
-/** Rasterize `text` with a solid fill and a 1 px 8-neighbour dark outline (always crisp, no AA). */
-export function rasterizeText(text: string, fill: number, outline: number): RasterText {
-  const { width, height } = measureText(text);
+/**
+ * Rasterize `text` with a solid fill and a 1 px (in base glyph space) 8-neighbour dark outline
+ * (always crisp, no AA). Pass `scale = RENDER_SCALE` (2) for native 540×720 callouts.
+ */
+export function rasterizeText(text: string, fill: number, outline: number, scale = 1): RasterText {
+  const s = Math.max(1, Math.floor(scale));
+  const base = measureText(text, 1);
+  const bw = base.width;
+  const bh = base.height;
+  const width = bw * s;
+  const height = bh * s;
   const rgba = new Uint8ClampedArray(width * height * 4);
-  const ink = new Uint8Array(width * height);
+  const ink = new Uint8Array(bw * bh);
   for (let i = 0; i < text.length; i++) {
     const ch = text[i] ?? ' ';
     const bits = GLYPH_BITS.get(ch) ?? GLYPH_BITS.get(ch.toUpperCase());
@@ -92,21 +101,32 @@ export function rasterizeText(text: string, fill: number, outline: number): Rast
     const ox = PAD + i * ADVANCE;
     for (let y = 0; y < GLYPH_H; y++) {
       for (let x = 0; x < GLYPH_W; x++) {
-        if (bits[y * GLYPH_W + x] === 1) ink[(PAD + y) * width + ox + x] = 1;
+        if (bits[y * GLYPH_W + x] === 1) ink[(PAD + y) * bw + ox + x] = 1;
       }
     }
   }
-  const put = (i: number, c: number): void => {
-    rgba[i * 4] = (c >>> 16) & 0xff;
-    rgba[i * 4 + 1] = (c >>> 8) & 0xff;
-    rgba[i * 4 + 2] = c & 0xff;
-    rgba[i * 4 + 3] = 255;
+  const putBlock = (bx: number, by: number, c: number): void => {
+    const r = (c >>> 16) & 0xff;
+    const g = (c >>> 8) & 0xff;
+    const b = c & 0xff;
+    const x0 = bx * s;
+    const y0 = by * s;
+    for (let sy = 0; sy < s; sy++) {
+      const rowOff = (y0 + sy) * width + x0;
+      for (let sx = 0; sx < s; sx++) {
+        const idx = (rowOff + sx) * 4;
+        rgba[idx] = r;
+        rgba[idx + 1] = g;
+        rgba[idx + 2] = b;
+        rgba[idx + 3] = 255;
+      }
+    }
   };
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = y * width + x;
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
+      const i = y * bw + x;
       if (ink[i] === 1) {
-        put(i, fill);
+        putBlock(x, y, fill);
         continue;
       }
       let near = false;
@@ -114,13 +134,13 @@ export function rasterizeText(text: string, fill: number, outline: number): Rast
         for (let dx = -1; dx <= 1; dx++) {
           const nx = x + dx;
           const ny = y + dy;
-          if (nx >= 0 && ny >= 0 && nx < width && ny < height && ink[ny * width + nx] === 1) {
+          if (nx >= 0 && ny >= 0 && nx < bw && ny < bh && ink[ny * bw + nx] === 1) {
             near = true;
             break;
           }
         }
       }
-      if (near) put(i, outline);
+      if (near) putBlock(x, y, outline);
     }
   }
   return { width, height, rgba };
