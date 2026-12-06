@@ -127,7 +127,10 @@ export function createAccessibilityFilterController(
   let layers: Partial<Record<FilteredLayerId, FilterSlot>> = {};
 
   const ensureFilter = (): ColorMatrixFilter => {
-    filter ??= new ColorMatrixFilter();
+    filter ??= new ColorMatrixFilter({ resolution: 1, antialias: false, padding: 0 });
+    filter.resolution = 1;
+    filter.antialias = 'off';
+    filter.padding = 0;
     return filter;
   };
 

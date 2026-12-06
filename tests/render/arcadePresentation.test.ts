@@ -3,7 +3,7 @@
  * Fire Sharker v0.4 — WT1B Arcade Presentation, Banners, 180-Tick Victory Dance,
  * Origin-Readability Beam Telegraphs, Boss Hazards & TerrainRibbon Safe Teardown Tests.
  */
-import { Container, Texture } from 'pixi.js';
+import { Container } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
 import type { ResolvedPilotLoadout, SectorId } from '@content/types';
@@ -17,13 +17,15 @@ import {
   BOSS_WARNING_TICKS,
   MINIBOSS_BANNER_TICKS,
   SECTOR_START_TICKS,
+  hasActiveEnemyBullets,
 } from '@render/arcadeBanners';
 import { BIOME_THEMES } from '@render/biomes';
 import { DEFAULT_RENDER_ACCESSIBILITY } from '@render/filters';
 import { PLAYFIELD_H, RENDER_LAYERS, V04_PRESENTATION } from '@render/palette';
 import { measureText, rasterizeText } from '@render/pixelFont';
 import { PixiRenderer } from '@render/renderer';
-import type { SpriteAtlas } from '@render/sprites/atlas';
+import { createHybridSpriteAtlas } from '@render/sprites/atlas';
+import { bakeCoreSprites, bakeSectorPack } from '@render/sprites/proceduralBakery';
 import { getTerrainFieldForSector } from '@render/terrain/sectorTerrainField';
 import { S2_GLINT_POOL_SIZE, TerrainRibbon, resolveStampSpriteCandidates } from '@render/terrain/terrainRibbon';
 import type { TerrainStamp } from '@render/terrain/types';
@@ -246,6 +248,216 @@ describe('WT1B — Arcade Banners (L5 vs L8 Layering, Non-Obscuration & reducedF
       getContextSpy.mockRestore();
     }
   });
+
+  it('Astra P0-1: demotes boss_warning strictly to L5 whenever live enemy bullets exist, syncs mid-entry remaining ticks directly, and expires immediately at entryRemainingTicks === 0', () => {
+    const world = makeWorld('solo', 'sec_2_azure_armada', 1);
+    world.boss.active = true;
+    world.boss.bossId = 'boss_s2_dreadnought';
+    // Mid-entry attachment with 27 remaining ticks (NEVER a fresh 120t or clamped 30t!)
+    world.boss.entryRemainingTicks = 27;
+
+    const banners = new ArcadeBannerSystem();
+    expect(hasActiveEnemyBullets(world)).toBe(false);
+    banners.observeWorld(world);
+
+    // Bullet-clear playfield: promotes to L8_InWorldHUD with exact remaining ticks === 27
+    const clearWarn = banners.getLayerBanner('L8_InWorldHUD', false);
+    expect(clearWarn).not.toBeNull();
+    expect(clearWarn!.kind).toBe('boss_warning');
+    expect(clearWarn!.layer).toBe('L8_InWorldHUD');
+    expect(clearWarn!.maxTicks - clearWarn!.ageTicks).toBe(27);
+    expect(banners.getLayerBanner('L5_ExplosionsPickups', false)).toBeNull();
+
+    // Spawn a live enemy bullet -> MUST immediately fall back to L5_ExplosionsPickups (under L6 bullets!)
+    const bi = allocEnemyBullet(world);
+    const bullet = world.pools.enemyBullets[bi]!;
+    bullet.x = 135 * FX_SCALE;
+    bullet.y = 140 * FX_SCALE;
+    expect(hasActiveEnemyBullets(world)).toBe(true);
+    banners.observeWorld(world);
+
+    expect(banners.getLayerBanner('L8_InWorldHUD', false)).toBeNull();
+    const l5Warn = banners.getLayerBanner('L5_ExplosionsPickups', false);
+    expect(l5Warn).not.toBeNull();
+    expect(l5Warn!.kind).toBe('boss_warning');
+    expect(l5Warn!.layer).toBe('L5_ExplosionsPickups');
+
+    // Also verify PixiRenderer routes bullet-present boss_warning to L5 (and suppresses legacy L8 BOSS WARNING callout!)
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources();
+      const ev = pushEvent(world.events, 'boss_warning', world.tick, 0)!;
+      ev.xFx = 135 * FX_SCALE;
+      ev.yFx = 120 * FX_SCALE;
+      renderer.vfx.ingestEvents(world.events, world);
+      renderer.vfx.observeWorld(world);
+
+      const priv = renderer as unknown as {
+        atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>;
+        l5BannerPool: { readonly used: number };
+        hudPool: { readonly used: number };
+        drawFxAndPickups(w: WorldState, alpha: number, atlas: unknown): void;
+        drawHud(frame: { world: WorldState; alpha: number }): void;
+      };
+      priv.drawFxAndPickups(world, 1, priv.atlas);
+      priv.drawHud({ world, alpha: 1 });
+      // Warning banner drew on L5, while L8 stayed 100% clear (zero bullet obscuration!)
+      expect(priv.l5BannerPool.used).toBeGreaterThan(0);
+      expect(priv.hudPool.used).toBe(0);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
+
+    // Clear bullets -> promotes cleanly back to L8_InWorldHUD
+    bullet.active = false;
+    expect(hasActiveEnemyBullets(world)).toBe(false);
+    banners.observeWorld(world);
+    expect(banners.getLayerBanner('L8_InWorldHUD', false)?.kind).toBe('boss_warning');
+    expect(banners.getLayerBanner('L5_ExplosionsPickups', false)).toBeNull();
+
+    // Exact tick world.boss.entryRemainingTicks === 0 -> immediately expires boss_warning!
+    world.boss.entryRemainingTicks = 0;
+    banners.observeWorld(world);
+    expect(banners.getLayerBanner('L8_InWorldHUD', false)).toBeNull();
+    expect(banners.getLayerBanner('L5_ExplosionsPickups', false)).toBeNull();
+    expect(banners.isBossWarningActive()).toBe(false);
+  });
+
+  it('Astra P1: Boss Timeout renders neutral TIME UP // TARGET ESCAPED instead of TARGET DESTROYED', () => {
+    const world = makeWorld('solo', 'sec_3_foundry_rail', 2);
+    world.boss.active = false;
+    world.boss.defeated = false;
+    world.boss.timedOut = true;
+    world.boss.fullDismantled = false;
+    world.timeline.sectorClearInvuln = true;
+    world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 24;
+
+    const banners = new ArcadeBannerSystem();
+    pushEvent(world.events, 'sector_cleared', 100, 0);
+    banners.ingestEvent(world.events.events[0]!, world);
+    banners.observeWorld(world);
+
+    const phaseA = banners.getLayerBanner('L8_InWorldHUD', false);
+    expect(phaseA).not.toBeNull();
+    expect(phaseA!.headline).toBe('TIME UP // TARGET ESCAPED');
+    expect(phaseA!.headline).not.toContain('DESTROYED');
+
+    world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 100;
+    banners.observeWorld(world);
+    const phaseB = banners.getLayerBanner('L8_InWorldHUD', false);
+    expect(phaseB).not.toBeNull();
+    expect(phaseB!.headline).toBe('SECTOR 03 CLEAR');
+    expect(phaseB!.kicker).toBe('SORTIE COMPLETE');
+    expect(phaseB!.subtitle).toBe('TARGET ESCAPED');
+  });
+
+  it('Astra P1: L5 banner graphics sit strictly BEFORE L5 banner text, chevron tapes counter-scroll, and reducedFlash removes iFrame/telegraph blinking', () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const renderer = new PixiRenderer({
+      latencyMarker: false,
+      accessibility: { ...DEFAULT_RENDER_ACCESSIBILITY, reducedFlash: true },
+    });
+    try {
+      renderer.mountRuntimeResources();
+      // 1. L5_bannerBg Graphics MUST sit strictly BEFORE L5_bannerText sprites (and after L5_flak at [0])
+      const l5Labels = renderer.getLayer('L5_ExplosionsPickups').children.map((c) => c.label);
+      expect(l5Labels[0]).toBe('L5_flak');
+      const bgIdx = l5Labels.indexOf('L5_bannerBg');
+      const textIdx = l5Labels.indexOf('L5_bannerText');
+      const flashIdx = l5Labels.indexOf('bombFlash');
+      expect(bgIdx).toBeGreaterThan(0);
+      expect(textIdx).toBeGreaterThan(bgIdx);
+      expect(flashIdx).toBeGreaterThan(textIdx);
+
+      // 2. Opposite chevron scrolling direction: top poly shifts +dx, bottom poly shifts -dx!
+      const banners = new ArcadeBannerSystem();
+      banners.triggerBossWarning('boss_s1_colossus', BOSS_WARNING_TICKS);
+      const v0 = banners.getLayerBanner('L8_InWorldHUD', false)!;
+      banners.step();
+      banners.step();
+      const v2 = banners.getLayerBanner('L8_InWorldHUD', false)!;
+      expect(v2.chevronOffsetPx).toBeGreaterThan(v0.chevronOffsetPx);
+
+      const priv = renderer as unknown as {
+        atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>;
+        hudPool: { begin(): void; end(): void };
+        drawArcadeBanner(view: NonNullable<typeof v0>, g: unknown, pool: unknown): void;
+        drawPlayers(w: WorldState, alpha: number, atlas: unknown): void;
+        drawEnemyBullets(w: WorldState, alpha: number, atlas: unknown): void;
+      };
+      const collectChevronXs = (view: NonNullable<typeof v0>): { topXs: number[]; botXs: number[] } => {
+        const topXs: number[] = [];
+        const botXs: number[] = [];
+        const yBot2x = Math.round(view.yBottom * 2);
+        const yTop2x = Math.round(view.yTop * 2);
+        const spyGraphics = {
+          rect() {
+            return this;
+          },
+          poly(pts: number[]) {
+            if (pts.length >= 2) {
+              const px0 = pts[0]!;
+              const py0 = pts[1]!;
+              if (py0 === yTop2x + 12) topXs.push(px0);
+              else if (py0 === yBot2x) botXs.push(px0);
+            }
+            return this;
+          },
+          fill() {
+            return this;
+          },
+        };
+        priv.hudPool.begin();
+        priv.drawArcadeBanner(view, spyGraphics, priv.hudPool);
+        priv.hudPool.end();
+        return { topXs, botXs };
+      };
+      const p0 = collectChevronXs(v0);
+      const p2 = collectChevronXs(v2);
+      expect(p0.topXs.length).toBeGreaterThan(4);
+      expect(p0.botXs.length).toBeGreaterThan(4);
+      const dTop = p2.topXs[0]! - p0.topXs[0]!;
+      const dBot = p2.botXs[0]! - p0.botXs[0]!;
+      expect(dTop).toBeGreaterThan(0); // Top scrolls RIGHT
+      expect(dBot).toBeLessThan(0); // Bottom scrolls LEFT
+      expect(dBot).toBe(-dTop);
+
+      // 3. reducedFlash === true: invulnerable pilot & non-beam telegraphed bullet hold steady opacity across ticks!
+      const world = makeWorld('solo', 'sec_1_emerald_foothills', 0);
+      world.players[0]!.iFrames = 60;
+      const bi = allocEnemyBullet(world);
+      const b = world.pools.enemyBullets[bi]!;
+      b.x = 135 * FX_SCALE;
+      b.y = 140 * FX_SCALE;
+      b.telegraphTicks = 12;
+
+      const pilotAlphas: number[] = [];
+      const bulletAlphas: number[] = [];
+      const l3Players = renderer.getSubContainer('L3d_Players')!;
+      const l6Bullets = renderer.getSubContainer('bullets')!;
+      for (const tick of [0, 2, 4, 6, 8]) {
+        world.tick = tick;
+        priv.drawPlayers(world, 1, priv.atlas);
+        priv.drawEnemyBullets(world, 1, priv.atlas);
+        const visPlayer = l3Players.children.find((c) => c.visible);
+        const visBullet = l6Bullets.children.find((c) => c.visible);
+        expect(visPlayer).toBeDefined();
+        expect(visBullet).toBeDefined();
+        pilotAlphas.push(visPlayer!.alpha);
+        bulletAlphas.push(visBullet!.alpha);
+      }
+      // Every tick has identical steady readable opacity (zero rapid blink!)
+      expect(new Set(pilotAlphas).size).toBe(1);
+      expect(pilotAlphas[0]).toBeGreaterThanOrEqual(0.5);
+      expect(new Set(bulletAlphas).size).toBe(1);
+      expect(bulletAlphas[0]).toBeCloseTo(0.55, 2);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
+  });
 });
 
 describe('WT1B — 180-Tick Hybrid Plane Victory Dance & S2–S6 Cosmetic Fly-In', () => {
@@ -360,60 +572,165 @@ describe('WT1B — 180-Tick Hybrid Plane Victory Dance & S2–S6 Cosmetic Fly-In
     expect(fDone.phase).toBe('inactive');
     expect(fDone.overrideActive).toBe(false);
   });
+
+  it('Astra P1: S6 Salute (age 102..139) & Mach Climb (age 148..175) emit real golden wingtip contrail ribbons, and VictoryDance is single-owner of tail Mach shock rings (no duplicate center ring & no late-attach replay)', () => {
+    // 1. S6 golden wingtip contrail ribbons emitted directly from VictoryDance coordinates even with stationary sim pilot!
+    const wS6 = makeWorld('coop', 'sec_6_sky_citadel', 5);
+    wS6.timeline.sectorClearInvuln = true;
+    wS6.boss.defeated = true;
+    wS6.boss.timedOut = false;
+    const vfx = new VfxSystem(0x5600);
+
+    let saluteActiveNodes = 0;
+    let climbActiveNodes = 0;
+    let ringsAt140 = 0;
+
+    for (let age = 68; age <= 175; age++) {
+      wS6.tick = 1000 + age;
+      wS6.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - age;
+      // Fire the exact sim `victory_flyoff` event at age 140 (graceTicks === 40) to prove zero duplicate center-screen ring!
+      wS6.events.count = 0;
+      if (age === 140) {
+        pushEvent(wS6.events, 'victory_flyoff', wS6.tick, 0);
+      }
+      vfx.ingestEvents(wS6.events, wS6);
+      vfx.observeWorld(wS6);
+
+      if (age === 140) {
+        const activeMachRings = vfx.rings.filter((r) => r.active && r.kind === 'boss_shockwave');
+        ringsAt140 = activeMachRings.length;
+        // 2P: EXACTLY 2 per-pilot tail Mach shock rings (at x=106 and x=164), ZERO duplicate center-screen ring at x=135!
+        expect(activeMachRings).toHaveLength(2);
+        expect(activeMachRings.map((r) => Math.round(r.x)).sort((a, b) => a - b)).toEqual([
+          VICTORY_2P_LEFT_X,
+          VICTORY_2P_RIGHT_X,
+        ]);
+      }
+
+      if (age === 120) {
+        const p0Pairs = vfx.living.wingtipContrails(0);
+        const p1Pairs = vfx.living.wingtipContrails(1);
+        saluteActiveNodes =
+          p0Pairs[0].activeCount + p0Pairs[1].activeCount + p1Pairs[0].activeCount + p1Pairs[1].activeCount;
+      }
+      if (age === 160) {
+        const p0Pairs = vfx.living.wingtipContrails(0);
+        const p1Pairs = vfx.living.wingtipContrails(1);
+        climbActiveNodes =
+          p0Pairs[0].activeCount + p0Pairs[1].activeCount + p1Pairs[0].activeCount + p1Pairs[1].activeCount;
+      }
+      vfx.step();
+    }
+    expect(ringsAt140).toBe(2);
+    expect(saluteActiveNodes).toBeGreaterThan(20);
+    expect(climbActiveNodes).toBeGreaterThan(20);
+
+    // 2. Suppress Mach shock ring replay when first attaching AFTER age 140 (e.g. age = 148)
+    const lateDance = new VictoryDanceController();
+    const wLate = makeWorld('solo', 'sec_6_sky_citadel', 5);
+    wLate.timeline.sectorClearInvuln = true;
+    wLate.boss.defeated = true;
+    wLate.boss.timedOut = false;
+    wLate.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 148;
+    lateDance.observeWorld(wLate);
+    expect(lateDance.pendingMachRing).toBe(false);
+    wLate.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 149;
+    lateDance.observeWorld(wLate);
+    expect(lateDance.pendingMachRing).toBe(false);
+  });
 });
 
 describe('WT1B — TerrainRibbon stamp.kind Dispatch, Safe Teardown, S2 Glint Pool & Beam/Hazard Renderers', () => {
-  it('skips S1 pine baking on S2–S6 (saves 192 KiB), dispatches stamp.kind without destroying atlas textures, and toggles S2 glints', () => {
+  it('Astra P0-2: mounts REAL S2 Sector Pack (zero mock textures!) and activates/hides s2_wave_glint_{0,1} strictly from real waterFilterAttached state', () => {
+    // 1. Mount REAL Core + Sector 2 Pack into HybridSpriteAtlas (ZERO mock textures!)
+    const coreBaked = bakeCoreSprites({ includeNormals: false });
+    const s2Baked = bakeSectorPack('sec_2_azure_armada', { includeNormals: false });
+    expect(s2Baked.has('s2_wave_glint_0')).toBe(true);
+    expect(s2Baked.has('s2_wave_glint_1')).toBe(true);
+    expect([s2Baked.get('s2_wave_glint_0')!.width, s2Baked.get('s2_wave_glint_0')!.height]).toEqual([64, 32]);
+    expect(s2Baked.get('s2_wave_glint_0')!.layer).toBe('L0_Terrain');
+
+    const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+    hybrid.mountSectorPack('sec_2_azure_armada', s2Baked);
+
     const parent = new Container({ label: 'L0_test' });
     const s2Field = getTerrainFieldForSector('sec_2_azure_armada');
     const ribbon = new TerrainRibbon(parent, s2Field, BIOME_THEMES.ocean_fleet);
 
-    // 1. S2 skips baking 12×64×64 pine canopies (saving 192 KiB!)
-    expect(ribbon.hasBakedPineCanopies).toBe(false);
+    try {
+      // S2 skips baking 12×64×64 pine canopies (saving 192 KiB!)
+      expect(ribbon.hasBakedPineCanopies).toBe(false);
 
-    // 2. External atlas textures for stamp.kind & S2 software-WebGL glints are NEVER destroyed by TerrainRibbon
-    const fakePalmTex = new Texture({ source: Texture.WHITE.source, label: 'fake:prop_s2_palm_0' });
-    const fakeGlint0 = new Texture({ source: Texture.WHITE.source, label: 'fake:s2_wave_glint_0' });
-    const fakeGlint1 = new Texture({ source: Texture.WHITE.source, label: 'fake:s2_wave_glint_1' });
-    const fakeMap = new Map<string, Texture>([
-      ['prop_s2_palm_0', fakePalmTex],
-      ['s2_wave_glint_0', fakeGlint0],
-      ['s2_wave_glint_1', fakeGlint1],
-    ]);
-    const mockAtlas = {
-      has: (id: string) => fakeMap.has(id),
-      get: (id: string) => fakeMap.get(id)!,
-    } as unknown as SpriteAtlas;
+      // Candidate resolution covers every widened TerrainStampKind
+      expect(resolveStampSpriteCandidates('island_palm', 0, false)).toContain('prop_s2_palm_0');
+      expect(resolveStampSpriteCandidates('foundry_gantry', 1, false)).toContain('prop_s3_gantry_1');
+      expect(resolveStampSpriteCandidates('foundry_vat', 0, false)).toContain('prop_s3_vat_0');
+      expect(resolveStampSpriteCandidates('desert_ruin', 1, false)).toContain('prop_s4_ruin_1');
+      expect(resolveStampSpriteCandidates('ice_spire', 0, true)).toContain('prop_s5_ice_spire_shatter');
+      expect(resolveStampSpriteCandidates('deck_pylon', 0, false)).toContain('prop_s6_pylon_0');
+      expect(resolveStampSpriteCandidates('aerial_arch', 1, false)).toContain('prop_s6_arch_1');
+      const sampleStamp: TerrainStamp = { id: 1, worldY: 120, x: 42, radius: 10, variant: 0, kind: 'island_palm' };
+      expect(sampleStamp.kind).toBe('island_palm');
 
-    // Candidate resolution covers every widened TerrainStampKind
-    expect(resolveStampSpriteCandidates('island_palm', 0, false)).toContain('prop_s2_palm_0');
-    expect(resolveStampSpriteCandidates('foundry_gantry', 1, false)).toContain('prop_s3_gantry_1');
-    expect(resolveStampSpriteCandidates('foundry_vat', 0, false)).toContain('prop_s3_vat_0');
-    expect(resolveStampSpriteCandidates('desert_ruin', 1, false)).toContain('prop_s4_ruin_1');
-    expect(resolveStampSpriteCandidates('ice_spire', 0, true)).toContain('prop_s5_ice_spire_shatter');
-    expect(resolveStampSpriteCandidates('deck_pylon', 0, false)).toContain('prop_s6_pylon_0');
-    expect(resolveStampSpriteCandidates('aerial_arch', 1, false)).toContain('prop_s6_arch_1');
-    const sampleStamp: TerrainStamp = { id: 1, worldY: 120, x: 42, radius: 10, variant: 0, kind: 'island_palm' };
-    expect(sampleStamp.kind).toBe('island_palm');
+      const realGlint0 = hybrid.get('s2_wave_glint_0');
+      const realGlint1 = hybrid.get('s2_wave_glint_1');
 
-    // Software-WebGL fallback (`useWaterFilter: false`): 16 pooled glint sprites visible!
-    ribbon.update({ scrollPx: 60, atlas: mockAtlas, useWaterFilter: false, animTick: 24 });
-    expect(ribbon.activeGlintCount).toBe(S2_GLINT_POOL_SIZE);
+      // Software-WebGL / detached WaterFilter (`useWaterFilter: false`): 16 real glint sprites visible!
+      ribbon.update({ scrollPx: 60, atlas: hybrid, useWaterFilter: false, animTick: 24 });
+      expect(ribbon.activeGlintCount).toBe(S2_GLINT_POOL_SIZE);
 
-    // GPU WaterFilter enabled (`useWaterFilter: true`): glint sprites hidden!
-    ribbon.update({ scrollPx: 64, atlas: mockAtlas, useWaterFilter: true, animTick: 25 });
-    expect(ribbon.activeGlintCount).toBe(0);
+      // GPU WaterFilter attached (`useWaterFilter: true`): glint sprites hidden!
+      ribbon.update({ scrollPx: 64, atlas: hybrid, useWaterFilter: true, animTick: 25 });
+      expect(ribbon.activeGlintCount).toBe(0);
 
-    // Safe PixiJS v8 teardown detaches external sprites WITHOUT destroying atlas-owned textures!
-    ribbon.detachExternalStampSprites();
-    expect(ribbon.activeGlintCount).toBe(0);
-    ribbon.destroy();
-    expect(fakePalmTex.destroyed).toBe(false);
-    expect(fakeGlint0.destroyed).toBe(false);
-    expect(fakeGlint1.destroyed).toBe(false);
-    fakePalmTex.destroy(false);
-    fakeGlint0.destroy(false);
-    fakeGlint1.destroy(false);
+      // Safe PixiJS v8 teardown detaches external sprites WITHOUT destroying real atlas textures!
+      ribbon.detachExternalStampSprites();
+      expect(ribbon.activeGlintCount).toBe(0);
+      ribbon.destroy();
+      expect(realGlint0.destroyed).toBe(false);
+      expect(realGlint1.destroyed).toBe(false);
+    } finally {
+      hybrid.destroy();
+    }
+
+    // 2. End-to-end PixiRenderer production wiring: balanced SwiftShader / retro detaches WaterFilter -> real S2 glints activate!
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.initLightingFilters();
+      renderer.mountRuntimeResources({ initialSectorId: 'sec_2_azure_armada' });
+      const s2World = makeWorld('solo', 'sec_2_azure_armada', 1);
+      const priv = renderer as unknown as {
+        isSoftwareWebGL: boolean;
+        terrainRibbon: TerrainRibbon;
+        atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>;
+        syncLayerFilters(): void;
+        drawTerrain(w: WorldState, alpha: number, atlas: unknown): void;
+      };
+
+      // Balanced SwiftShader (`isSoftwareWebGL = true, graphicsQuality = 'auto'`): WaterFilter DETACHED -> glints ACTIVE!
+      priv.isSoftwareWebGL = true;
+      renderer.setAccessibility({ ...DEFAULT_RENDER_ACCESSIBILITY, graphicsQuality: 'auto' });
+      expect(renderer.isWaterFilterAttached).toBe(false);
+      priv.drawTerrain(s2World, 0, priv.atlas);
+      expect(priv.terrainRibbon.activeGlintCount).toBe(S2_GLINT_POOL_SIZE);
+
+      // Retro mode: WaterFilter DETACHED -> glints ACTIVE!
+      priv.isSoftwareWebGL = false;
+      renderer.setAccessibility({ ...DEFAULT_RENDER_ACCESSIBILITY, graphicsQuality: 'retro' });
+      expect(renderer.isWaterFilterAttached).toBe(false);
+      priv.drawTerrain(s2World, 0, priv.atlas);
+      expect(priv.terrainRibbon.activeGlintCount).toBe(S2_GLINT_POOL_SIZE);
+
+      // High quality GPU mode: WaterFilter ATTACHED -> glints HIDDEN!
+      renderer.setAccessibility({ ...DEFAULT_RENDER_ACCESSIBILITY, graphicsQuality: 'high' });
+      expect(renderer.isWaterFilterAttached).toBe(true);
+      priv.drawTerrain(s2World, 0, priv.atlas);
+      expect(priv.terrainRibbon.activeGlintCount).toBe(0);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
   });
 
   it('renders beam telegraphs + sweep arcs even when !shipDrawn, plus v0.4 mortar_zone, slag_pool, cryo_zone & S4 tether cleanly', () => {

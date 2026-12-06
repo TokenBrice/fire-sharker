@@ -1009,6 +1009,20 @@ export class LivingWorldSystem {
     return this.contrails[pilot];
   }
 
+  /** Directly emit a pair of wingtip contrail ribbon nodes (used by S6 Victory Dance salute & Mach climb). */
+  emitWingtipContrail(
+    pilot: 0 | 1,
+    leftX: number,
+    leftY: number,
+    rightX: number,
+    rightY: number,
+    alpha = 0.62,
+  ): void {
+    const pair = this.contrails[pilot];
+    pushContrailNode(pair[0], leftX, leftY, alpha);
+    pushContrailNode(pair[1], rightX, rightY, alpha);
+  }
+
   /** Current recoil pixel offset for an enemy/turret UID (zero-GC scratch object). */
   getRecoilOffset(uid: number): Readonly<{ x: number; y: number }> {
     const r = this.recoil.get(uid);

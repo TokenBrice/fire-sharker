@@ -121,6 +121,31 @@ export function pickRampHex(ramp: MaterialRamp, shade01: number, x: number, y: n
   return ramp[frac > threshold ? hi : lo]!;
 }
 
+const EMPTY_F32 = new Float32Array(0);
+const EMPTY_U8 = new Uint8Array(0);
+
+function sortScanlineXs(xs: number[]): void {
+  const len = xs.length;
+  if (len <= 1) return;
+  if (len === 2) {
+    if (xs[0]! > xs[1]!) {
+      const t = xs[0]!;
+      xs[0] = xs[1]!;
+      xs[1] = t;
+    }
+    return;
+  }
+  for (let i = 1; i < len; i++) {
+    const v = xs[i]!;
+    let j = i - 1;
+    while (j >= 0 && xs[j]! > v) {
+      xs[j + 1] = xs[j]!;
+      j--;
+    }
+    xs[j + 1] = v;
+  }
+}
+
 export class Px2x {
   readonly rgba: Uint8ClampedArray;
   readonly height: Float32Array;
@@ -129,21 +154,32 @@ export class Px2x {
   readonly nz: Float32Array;
   /** Bitmask: 1 = analytical normal explicitly written (don't overwrite with Sobel). */
   private readonly hasAnalyticNormal: Uint8Array;
+  private readonly trackNormals: boolean;
   private _emissiveRgba: Uint8ClampedArray | null = null;
   private emissiveDirty = false;
 
   constructor(
     readonly w: number,
     readonly h: number,
+    trackNormals = true,
   ) {
     const n = w * h;
     this.rgba = new Uint8ClampedArray(n * 4);
-    this.height = new Float32Array(n);
-    this.nx = new Float32Array(n);
-    this.ny = new Float32Array(n);
-    this.nz = new Float32Array(n);
-    this.hasAnalyticNormal = new Uint8Array(n);
-    this.nz.fill(1);
+    this.trackNormals = trackNormals;
+    if (trackNormals) {
+      this.height = new Float32Array(n);
+      this.nx = new Float32Array(n);
+      this.ny = new Float32Array(n);
+      this.nz = new Float32Array(n);
+      this.hasAnalyticNormal = new Uint8Array(n);
+      this.nz.fill(1);
+    } else {
+      this.height = EMPTY_F32;
+      this.nx = EMPTY_F32;
+      this.ny = EMPTY_F32;
+      this.nz = EMPTY_F32;
+      this.hasAnalyticNormal = EMPTY_U8;
+    }
   }
 
   get emissiveRgba(): Uint8ClampedArray {
@@ -176,7 +212,8 @@ export class Px2x {
     this.rgba[o] = (hex >>> 16) & 255;
     this.rgba[o + 1] = (hex >>> 8) & 255;
     this.rgba[o + 2] = hex & 255;
-    this.rgba[o + 3] = Math.max(0, Math.min(255, Math.round(alpha)));
+    this.rgba[o + 3] = alpha <= 0 ? 0 : alpha >= 255 ? 255 : Math.round(alpha);
+    if (!this.trackNormals) return;
     if (hVal !== undefined) this.height[p] = clamp(hVal, 0, 1);
     if (nx !== undefined && ny !== undefined && nz !== undefined) {
       const inv = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
@@ -224,6 +261,7 @@ export class Px2x {
     this.rgba[o + 1] = (hex >>> 8) & 255;
     this.rgba[o + 2] = hex & 255;
     this.rgba[o + 3] = alpha <= 0 ? 0 : alpha >= 255 ? 255 : Math.round(alpha);
+    if (!this.trackNormals) return;
     this.height[p] = hVal < 0 ? 0 : hVal > 1 ? 1 : hVal;
     this.nx[p] = ux;
     this.ny[p] = uy;
@@ -261,8 +299,10 @@ export class Px2x {
     this.rgba[o + 1] = 0;
     this.rgba[o + 2] = 0;
     this.rgba[o + 3] = 0;
-    this.height[p] = 0;
-    this.hasAnalyticNormal[p] = 0;
+    if (this.trackNormals) {
+      this.height[p] = 0;
+      this.hasAnalyticNormal[p] = 0;
+    }
     if (this._emissiveRgba) this._emissiveRgba[o + 3] = 0;
   }
 
@@ -272,9 +312,41 @@ export class Px2x {
     const y0 = Math.max(0, Math.round(y));
     const x1 = Math.min(this.w, Math.round(x + w));
     const y1 = Math.min(this.h, Math.round(y + h));
+    if (x0 >= x1 || y0 >= y1) return;
+    const r = (hex >>> 16) & 255;
+    const g = (hex >>> 8) & 255;
+    const b = hex & 255;
+    const a = alpha <= 0 ? 0 : alpha >= 255 ? 255 : Math.round(alpha);
+    const rgba = this.rgba;
+    const stride = this.w;
+    if (!this.trackNormals) {
+      for (let yy = y0; yy < y1; yy++) {
+        let o = (yy * stride + x0) * 4;
+        for (let xx = x0; xx < x1; xx++) {
+          rgba[o] = r;
+          rgba[o + 1] = g;
+          rgba[o + 2] = b;
+          rgba[o + 3] = a;
+          o += 4;
+        }
+      }
+      return;
+    }
+    const ch = clamp(hVal, 0, 1);
+    const height = this.height;
+    const hasAnalytic = this.hasAnalyticNormal;
     for (let yy = y0; yy < y1; yy++) {
+      let p = yy * stride + x0;
+      let o = p * 4;
       for (let xx = x0; xx < x1; xx++) {
-        this.set(xx, yy, hex, alpha, hVal);
+        rgba[o] = r;
+        rgba[o + 1] = g;
+        rgba[o + 2] = b;
+        rgba[o + 3] = a;
+        height[p] = ch;
+        hasAnalytic[p] = 0;
+        p++;
+        o += 4;
       }
     }
   }
@@ -438,7 +510,7 @@ export class Px2x {
           xs.push(x1 + ((sy - yA) * (x2 - x1)) / (yB - yA));
         }
       }
-      xs.sort((a, b) => a - b);
+      sortScanlineXs(xs);
       for (let k = 0; k + 1 < xs.length; k += 2) {
         const lx = Math.max(0, Math.ceil(xs[k]! - 0.5));
         const rxEnd = Math.min(this.w - 1, Math.floor(xs[k + 1]! - 0.5));
@@ -467,6 +539,17 @@ export class Px2x {
     }
     const y0 = Math.max(0, Math.floor(minY));
     const y1 = Math.min(this.h - 1, Math.ceil(maxY));
+    const r = (hex >>> 16) & 255;
+    const g = (hex >>> 8) & 255;
+    const b = hex & 255;
+    const a = alpha <= 0 ? 0 : alpha >= 255 ? 255 : Math.round(alpha);
+    const rgba = this.rgba;
+    const stride = this.w;
+    const track = this.trackNormals;
+    const hasH = hVal !== undefined;
+    const ch = hasH ? clamp(hVal, 0, 1) : 0;
+    const height = this.height;
+    const hasAnalytic = this.hasAnalyticNormal;
     const xs: number[] = [];
     for (let y = y0; y <= y1; y++) {
       xs.length = 0;
@@ -478,11 +561,26 @@ export class Px2x {
           xs.push(x1 + ((sy - yA) * (x2 - x1)) / (yB - yA));
         }
       }
-      xs.sort((a, b) => a - b);
+      sortScanlineXs(xs);
+      const rowBase = y * stride;
       for (let k = 0; k + 1 < xs.length; k += 2) {
         const lx = Math.max(0, Math.ceil(xs[k]! - 0.5));
-        const rxEnd = Math.min(this.w - 1, Math.floor(xs[k + 1]! - 0.5));
-        for (let x = lx; x <= rxEnd; x++) this.set(x, y, hex, alpha, hVal);
+        const rxEnd = Math.min(stride - 1, Math.floor(xs[k + 1]! - 0.5));
+        if (lx > rxEnd) continue;
+        let p = rowBase + lx;
+        let o = p * 4;
+        for (let x = lx; x <= rxEnd; x++) {
+          rgba[o] = r;
+          rgba[o + 1] = g;
+          rgba[o + 2] = b;
+          rgba[o + 3] = a;
+          if (track) {
+            if (hasH) height[p] = ch;
+            hasAnalytic[p] = 0;
+          }
+          p++;
+          o += 4;
+        }
       }
     }
   }
@@ -590,7 +688,7 @@ export class Px2x {
     includeNormals = layer === 'L0_Terrain' || layer === 'L1_GroundFX' || layer === 'L2_GroundUnits' || layer === 'L3_AirUnits',
   ): BakedSprite2x {
     let normalRgba: Uint8ClampedArray | undefined;
-    if (includeNormals) {
+    if (includeNormals && this.trackNormals) {
       normalRgba = new Uint8ClampedArray(this.w * this.h * 4);
       for (let y = 0; y < this.h; y++) {
         for (let x = 0; x < this.w; x++) {

@@ -339,11 +339,11 @@ const RAIL_DART_IDS: Readonly<Record<Tier, SpriteId>> = {
   6: 'shot_rail_dart_lv6',
 };
 
-/** Emerald Beam outer emitters (`radiusFx <= 768`, or `<= 1024` from Lv 3) use the slim wing beam (`<= 4 px` logical). */
+/** Emerald Beam outer wing emitter threshold (`radiusFx <= 768` at Lv 1–3, `<= 512` at Lv 4–6). */
 export const BEAM_WING_MAX_RADIUS_FX = 768;
-export const BEAM_WING_MAX_RADIUS_FX_LV3 = 1024;
-/** Lv 4–6 central core lane (`hitboxRadiusFx` >= 1792): inner lanes stay slim (`<= 6 px`) so 7-lane Lv 6 stays `<= 38 px`/pilot. */
-export const BEAM_LV4_CORE_MIN_RADIUS_FX = 1792;
+export const BEAM_WING_MAX_RADIUS_FX_LV4 = 512;
+/** Lv 4–6 core lane threshold (`radiusFx >= 1024`; inner `768` lanes stay slim `shot_beam_lv1` = 5 px so 7-lane Lv 6 stays `<= 38 px`/pilot). */
+export const BEAM_LV4_CORE_MIN_RADIUS_FX = 1024;
 /** Escort Cobalt Rail dart threshold (`hitboxRadiusFx <= 640`). */
 export const RAIL_DART_MAX_RADIUS_FX = 640;
 
@@ -387,15 +387,18 @@ export function playerShotSpriteId(
     }
     case 'wpn_beam': {
       if (shot.isArc) return 'shot_beam_arc';
-      if (shot.radiusFx <= BEAM_WING_MAX_RADIUS_FX || (tier >= 3 && shot.radiusFx <= BEAM_WING_MAX_RADIUS_FX_LV3)) {
+      const wingMaxRadius = tier >= 4 ? BEAM_WING_MAX_RADIUS_FX_LV4 : BEAM_WING_MAX_RADIUS_FX;
+      if (shot.radiusFx <= wingMaxRadius) {
         return 'shot_beam_wing';
+      }
+      // Lv 4–6 inner flanking lanes (`radiusFx = 768`) stay slim (`shot_beam_lv1` = 5 px logical) so 7-lane Lv 6 stays <= 38 px/pilot!
+      if (tier >= 4 && shot.radiusFx < BEAM_LV4_CORE_MIN_RADIUS_FX) {
+        return 'shot_beam_lv1';
       }
       const hasRailbeam =
         pilotHasHammer(pilots, shot.pilot, 'wpn_beam', 'ham1_beam_railbeam') ||
         shot.evolutionId === 'evol_beam_pierce';
       if (hasRailbeam) return 'shot_beam_rail';
-      // Lv 4–6 inner lanes stay strictly <= 6 px logical (`shot_beam_lv1` = 5 px) so 7-lane Lv 6 <= 38 px/pilot!
-      if (tier >= 4 && shot.radiusFx < BEAM_LV4_CORE_MIN_RADIUS_FX) return 'shot_beam_lv1';
       return BEAM_IDS[tier];
     }
     case 'wpn_spread':
@@ -1285,6 +1288,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.living.reset();
     this.banners.reset();
     this.victoryDance.reset();
+    this.lastVictoryContrailAge = -1;
   }
 
   /**
@@ -1308,6 +1312,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.living.clearSectorAftermath();
     this.banners.clearSector();
     this.victoryDance.reset();
+    this.lastVictoryContrailAge = -1;
   }
 
   /** Trigger a full VFX + living-world reset whenever `world.tick` rewinds (e.g. sortie restart). */
@@ -1738,6 +1743,8 @@ export class VfxSystem implements LivingWorldVfxSink {
     m.ticks = MUZZLE_TICKS[kind];
   }
 
+  private lastVictoryContrailAge = -1;
+
   /**
    * Per-tick read-only world observation (after `ingestEvents`): Shark Fire plumes at the
    * 250 px range wall shed a tiny L5 ember every ~4 ticks so the limit reads as fiery.
@@ -1747,13 +1754,35 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.living.observeWorld(world);
     this.banners.observeWorld(world);
     this.victoryDance.observeWorld(world);
+    const poses = this.victoryDance.sample(world, 0);
     if (this.victoryDance.pendingMachRing) {
       this.victoryDance.pendingMachRing = false;
-      const poses = this.victoryDance.sample(world, 0);
       for (let i = 0; i < 2; i++) {
         const p = world.players[i];
         if (!p || !p.active || (p.status !== 'Alive' && p.status !== 'PendingDeathbomb')) continue;
-        this.spawnBossShockwaveRing(poses[i]!.x, poses[i]!.y, 38, 16, RUNTIME_COLORS.machRing.color);
+        this.spawnBossShockwaveRing(poses[i]!.x, poses[i]!.y + 12, 38, 16, RUNTIME_COLORS.machRing.color);
+      }
+    }
+    // Emit golden wingtip contrail ribbon nodes during S6 360° Barrel-Roll Salute (age 102..139) & Mach Climb (age 148..175)
+    const danceAge = poses[0]!.ageTicks;
+    if (danceAge < 0) {
+      this.lastVictoryContrailAge = -1;
+    } else if (danceAge !== this.lastVictoryContrailAge && world.hitStopTicks === 0) {
+      this.lastVictoryContrailAge = danceAge;
+      for (let i = 0; i < 2; i++) {
+        const p = world.players[i];
+        if (!p || !p.active || (p.status !== 'Alive' && p.status !== 'PendingDeathbomb')) continue;
+        const pose = poses[i]!;
+        if (!pose.visible || !pose.goldenContrails) continue;
+        if (pose.phase !== 'wing_salute' && pose.phase !== 'mach_climb') continue;
+        this.living.emitWingtipContrail(
+          i as 0 | 1,
+          pose.leftWingtipX,
+          pose.leftWingtipY,
+          pose.rightWingtipX,
+          pose.rightWingtipY,
+          0.62,
+        );
       }
     }
     for (const s of world.pools.playerShots) {
@@ -2068,7 +2097,8 @@ export class VfxSystem implements LivingWorldVfxSink {
         );
         break;
       case 'victory_flyoff':
-        this.spawnBossShockwaveRing(x || PLAYFIELD_W / 2, y || 248, 42, 18, RUNTIME_COLORS.machRing.color);
+        // Per-pilot tail Mach shock ring is owned exclusively by `VictoryDanceController` on `139 → 140`;
+        // never spawn a duplicate center-screen shock ring here!
         this.spawnSparks(x || PLAYFIELD_W / 2, y || 248, 12, 2.4, 16, false, RUNTIME_COLORS.machRing.color, RUNTIME_COLORS.victoryGoldHot.color);
         break;
       case 'beam_cancelled':

@@ -3,7 +3,7 @@
  * Fire Sharker v1.0 — Wave 1 WT1B Render Generalization, Hybrid Core+Sector Atlas,
  * PixiJS v8 5-Step Teardown, `prepareSector`, `L3_AirBoss` Ordering & VRAM Budget Tests.
  */
-import type { BufferImageSource } from 'pixi.js';
+import { TexturePool, type BufferImageSource } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import { BOSSES } from '@content/bosses';
 import { RENDER_H, RENDER_W } from '@content/display';
@@ -823,6 +823,75 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       }
     } finally {
       renderer.dispose();
+      getContextSpy.mockRestore();
+    }
+  });
+
+  it('Astra P0-3: keeps Pixi TexturePool backing FBOs compact (540×720, NEVER 810×1024) and total VRAM <= 22.0 MiB at fractional 810×1080 + colorBlindMode + high quality + full LRU-8 liveries on Sector 2', () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const fakeExternalRendererUid = 999_810;
+    // Simulate fractional 1920×1080 display (`810×1080` backbuffer = 1.5× scale) registered on Pixi TexturePool!
+    TexturePool.setScreenSize(fakeExternalRendererUid, 810, 1080, 1);
+    const renderer = new PixiRenderer({
+      latencyMarker: false,
+      accessibility: {
+        ...DEFAULT_RENDER_ACCESSIBILITY,
+        graphicsQuality: 'high',
+        colorBlindMode: 'deuteranopia',
+        displayScaleMode: 'sharp_fit',
+      },
+    });
+    try {
+      renderer.initLightingFilters();
+      renderer.mountRuntimeResources({ initialSectorId: 'sec_2_azure_armada' });
+      renderer.setAccessibility({
+        ...DEFAULT_RENDER_ACCESSIBILITY,
+        graphicsQuality: 'high',
+        colorBlindMode: 'deuteranopia',
+        displayScaleMode: 'sharp_fit',
+      });
+
+      // Populate full LRU-8 livery cache for worst-case VRAM!
+      for (const liv of LIVERY_ORDER) {
+        renderer.setLiveries(liv, 'livery_cobalt');
+        renderer.resolvePilotAirframeTexture('chassis_balanced', 0, 0);
+      }
+
+      // Simulate active fractional present pass (`810×1080` backbuffer)
+      const priv = renderer as unknown as {
+        presentPassActive: boolean;
+        waterFilter: { resolution: number | 'inherit' } | null;
+        l0LightFilter: { resolution: number | 'inherit' } | null;
+        l2aLightFilter: { resolution: number | 'inherit' } | null;
+        l3LightFilter: { resolution: number | 'inherit' } | null;
+        a11y: { filter: { resolution: number | 'inherit' } | null };
+      };
+      priv.presentPassActive = true;
+
+      // 1. Every post-chain filter explicitly pins `resolution === 1`!
+      expect(priv.waterFilter?.resolution).toBe(1);
+      expect(priv.l0LightFilter?.resolution).toBe(1);
+      expect(priv.l2aLightFilter?.resolution).toBe(1);
+      expect(priv.l3LightFilter?.resolution).toBe(1);
+      expect(priv.a11y.filter?.resolution).toBe(1);
+
+      // 2. Pixi TexturePool resolves `540×720` playfield filter FBOs to exact `540×720` (NEVER `810×1024`!)
+      const backing = TexturePool.getOptimalSize(RENDER_W, RENDER_H, 1);
+      expect(backing).toEqual({ width: RENDER_W, height: RENDER_H });
+
+      // 3. Honest total backing VRAM (including playerFireRT + sceneRT + full LRU-8 + color-blind + high on S2) <= 22.0 MiB!
+      const twoRtBytes = 2 * RENDER_W * RENDER_H * 4;
+      const vram = renderer.getVramMetrics();
+      const totalWithRts = vram.totalVramBytes + twoRtBytes;
+      expect(totalWithRts).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
+      expect(totalWithRts / MB).toBeLessThanOrEqual(20.5);
+
+      // Verify clean screen cleanup on dispose (without renderer's 540×720 registration, 810×1080 screen yields 810×1024!)
+      renderer.dispose();
+      expect(TexturePool.getOptimalSize(RENDER_W, RENDER_H, 1)).toEqual({ width: 810, height: 1024 });
+    } finally {
+      renderer.dispose();
+      TexturePool.removeScreen(fakeExternalRendererUid);
       getContextSpy.mockRestore();
     }
   });

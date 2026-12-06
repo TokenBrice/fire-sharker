@@ -72,58 +72,21 @@ const FLAME_HEAT_BOOST: Readonly<Record<Tier, number>> = {
   6: 1.2,
 };
 
-/**
- * Evaluate a 2× Shark Fire plume silhouette with scalloped crest lobes and organic
- * internal lacy negative-space flame curls so fill ratio stays strictly in `[0.50, 0.62]`.
- *
- * Returns lateral distance `u ∈ [0, 1]` from the fiery spine, or `-1` if transparent.
- */
-function evalFlameMask2x(
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  seed: number,
-  lacyStrength: number,
-): number {
-  const t = (y + 0.5) / h; // 0 = leading crest (top), 1 = trailing tail (bottom)
-  const head = (0.31 * (h - 8)) / h;
+// Reusable module-level scratch buffers for flame plume & edge-depth baking (zero per-sprite GC!)
+let scratchMask = new Uint8Array(0);
+let scratchUField = new Float32Array(0);
+let scratchExterior = new Uint8Array(0);
+let scratchQueue = new Int32Array(0);
+let scratchDepth = new Uint8Array(0);
 
-  let env: number;
-  if (t < head) {
-    const k = (head - t) / head;
-    env = Math.sqrt(Math.max(0, 1 - k * k));
-  } else {
-    env = Math.pow(Math.max(0, (1 - t) / (1 - head)), 0.78);
+function ensureFlameScratch(total: number): void {
+  if (scratchMask.length < total) {
+    scratchMask = new Uint8Array(total);
+    scratchUField = new Float32Array(total);
+    scratchExterior = new Uint8Array(total);
+    scratchQueue = new Int32Array(total);
+    scratchDepth = new Uint8Array(total);
   }
-
-  // Scalloped flame crest ripples along the upper-to-mid flanks
-  const scallop = 1 + 0.075 * Math.sin(t * 20 + seed * 1.9) * Math.sin(t * Math.PI);
-  // Lively S-curve tongue sway toward the tail
-  const sway = Math.sin(t * 9.5 + seed * 1.7) * 0.07 * t;
-  const hw = (w * 0.5 - 0.35) * env * scallop;
-  if (hw < 0.75) return -1;
-
-  const dx = x + 0.5 - w * 0.5 - sway * w;
-  const u = Math.abs(dx) / hw;
-  if (u > 1) return -1;
-
-  // Subtle lacy negative-space flame curls (organic rising eddy pockets in mid/lower flanks)
-  if (lacyStrength > 0 && t > 0.36 && t < 0.88 && u > 0.34 && u < 0.82) {
-    const side = dx >= 0 ? 1 : -1;
-    const waveA = Math.sin(t * 22 + side * 1.35 + seed * 2.3);
-    const waveB = Math.cos(u * 11.5 - t * 9.5 + seed * 0.9);
-    const eddy = waveA * 0.55 + waveB * 0.45;
-    if (eddy > 1 - lacyStrength) return -1;
-  }
-
-  // Forked flame wisp notch near the very bottom tail tip
-  if (t > 0.82 && u < 0.22 * ((t - 0.82) / 0.18)) {
-    const notchWave = Math.sin(seed * 3.1 + t * 14);
-    if (notchWave > -0.15) return -1;
-  }
-
-  return u;
 }
 
 /**
@@ -136,47 +99,83 @@ function evalFlameMask2x(
  */
 function computeEdgeDepth(mask: Uint8Array, w: number, h: number): Uint8Array {
   const total = w * h;
-  const exterior = new Uint8Array(total);
-  const queue = new Int32Array(total);
+  ensureFlameScratch(total);
+  const exterior = scratchExterior;
+  const queue = scratchQueue;
+  const depth = scratchDepth;
+  exterior.fill(0, 0, total);
+  depth.fill(0, 0, total);
   let head = 0;
   let tail = 0;
 
-  const enqueue = (idx: number): void => {
-    if (mask[idx] === 0 && exterior[idx] === 0) {
-      exterior[idx] = 1;
-      queue[tail++] = idx;
-    }
-  };
-
   for (let x = 0; x < w; x++) {
-    enqueue(x);
-    enqueue((h - 1) * w + x);
+    if (mask[x] === 0 && exterior[x] === 0) {
+      exterior[x] = 1;
+      queue[tail++] = x;
+    }
+    const bot = (h - 1) * w + x;
+    if (mask[bot] === 0 && exterior[bot] === 0) {
+      exterior[bot] = 1;
+      queue[tail++] = bot;
+    }
   }
   for (let y = 1; y < h - 1; y++) {
-    enqueue(y * w);
-    enqueue(y * w + (w - 1));
+    const left = y * w;
+    if (mask[left] === 0 && exterior[left] === 0) {
+      exterior[left] = 1;
+      queue[tail++] = left;
+    }
+    const right = left + w - 1;
+    if (mask[right] === 0 && exterior[right] === 0) {
+      exterior[right] = 1;
+      queue[tail++] = right;
+    }
   }
 
   while (head < tail) {
     const cur = queue[head++]!;
     const cx = cur % w;
     const cy = (cur - cx) / w;
-    if (cx > 0) enqueue(cur - 1);
-    if (cx + 1 < w) enqueue(cur + 1);
-    if (cy > 0) enqueue(cur - w);
-    if (cy + 1 < h) enqueue(cur + w);
+    if (cx > 0) {
+      const ni = cur - 1;
+      if (mask[ni] === 0 && exterior[ni] === 0) {
+        exterior[ni] = 1;
+        queue[tail++] = ni;
+      }
+    }
+    if (cx + 1 < w) {
+      const ni = cur + 1;
+      if (mask[ni] === 0 && exterior[ni] === 0) {
+        exterior[ni] = 1;
+        queue[tail++] = ni;
+      }
+    }
+    if (cy > 0) {
+      const ni = cur - w;
+      if (mask[ni] === 0 && exterior[ni] === 0) {
+        exterior[ni] = 1;
+        queue[tail++] = ni;
+      }
+    }
+    if (cy + 1 < h) {
+      const ni = cur + w;
+      if (mask[ni] === 0 && exterior[ni] === 0) {
+        exterior[ni] = 1;
+        queue[tail++] = ni;
+      }
+    }
   }
 
-  const depth = new Uint8Array(total);
   for (let y = 0; y < h; y++) {
+    const row = y * w;
+    const yEdge = y === 0 || y === h - 1;
     for (let x = 0; x < w; x++) {
-      const i = y * w + x;
+      const i = row + x;
       if (mask[i] === 0) continue;
       const border4 =
+        yEdge ||
         x === 0 ||
         x === w - 1 ||
-        y === 0 ||
-        y === h - 1 ||
         exterior[i - 1] === 1 ||
         exterior[i + 1] === 1 ||
         exterior[i - w] === 1 ||
@@ -185,8 +184,9 @@ function computeEdgeDepth(mask: Uint8Array, w: number, h: number): Uint8Array {
     }
   }
   for (let y = 1; y < h - 1; y++) {
+    const row = y * w;
     for (let x = 1; x < w - 1; x++) {
-      const i = y * w + x;
+      const i = row + x;
       if (depth[i] !== 3) continue;
       if (depth[i - 1] === 1 || depth[i + 1] === 1 || depth[i - w] === 1 || depth[i + w] === 1) {
         depth[i] = 2;
@@ -199,52 +199,95 @@ function computeEdgeDepth(mask: Uint8Array, w: number, h: number): Uint8Array {
 function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boolean): void {
   const w = px.w;
   const h = px.h;
-  const mask = new Uint8Array(w * h);
-  const uField = new Float32Array(w * h);
+  const total = w * h;
+  ensureFlameScratch(total);
+  const mask = scratchMask;
+  const uField = scratchUField;
+  mask.fill(0, 0, total);
 
   // Calibrated lacy curl strength per tier so every plume Lv 1..6 sits cleanly in [0.50, 0.62]
   const lacyStrength =
     level === 1 ? 0.1 : level === 2 ? 0.13 : level === 3 ? 0.15 : level === 4 ? 0.16 : level === 5 ? 0.17 : 0.16;
+  const lacyThresh = 1 - lacyStrength;
+  const head = (0.31 * (h - 8)) / h;
+  const invHead = 1 / head;
+  const invTail = 1 / (1 - head);
+  const halfWBase = w * 0.5 - 0.35;
+  const halfWCenter = w * 0.5;
+  const seed19 = seed * 1.9;
+  const seed17 = seed * 1.7;
+  const seed23 = seed * 2.3;
+  const seed09 = seed * 0.9;
+  const seed31 = seed * 3.1;
+  const seed14 = seed * 1.4;
+  const noiseSeed = seed * 31 + level;
 
+  // Hoist all per-row envelope, scallop, sway & notch math outside the inner x loop!
   for (let y = 0; y < h; y++) {
+    const t = (y + 0.5) / h;
+    let env: number;
+    if (t < head) {
+      const k = (head - t) * invHead;
+      env = Math.sqrt(Math.max(0, 1 - k * k));
+    } else {
+      env = Math.pow(Math.max(0, (1 - t) * invTail), 0.78);
+    }
+    const scallop = 1 + 0.075 * Math.sin(t * 20 + seed19) * Math.sin(t * Math.PI);
+    const hw = halfWBase * env * scallop;
+    if (hw < 0.75) continue;
+
+    const invHw = 1 / hw;
+    const centerShift = halfWCenter + Math.sin(t * 9.5 + seed17) * 0.07 * t * w;
+    const inLacyBand = lacyStrength > 0 && t > 0.36 && t < 0.88;
+    const waveAPos = inLacyBand ? Math.sin(t * 22 + 1.35 + seed23) * 0.55 : 0;
+    const waveANeg = inLacyBand ? Math.sin(t * 22 - 1.35 + seed23) * 0.55 : 0;
+    const t95Seed = -t * 9.5 + seed09;
+    const inNotchBand = t > 0.82 && Math.sin(seed31 + t * 14) > -0.15;
+    const notchMaxU = inNotchBand ? 0.22 * ((t - 0.82) / 0.18) : -1;
+    const row = y * w;
+
     for (let x = 0; x < w; x++) {
-      const u = evalFlameMask2x(x, y, w, h, seed, lacyStrength);
-      if (u >= 0) {
-        const i = y * w + x;
-        mask[i] = 1;
-        uField[i] = u;
+      const dx = x + 0.5 - centerShift;
+      const u = Math.abs(dx) * invHw;
+      if (u > 1) continue;
+      if (inLacyBand && u > 0.34 && u < 0.82) {
+        const eddy = (dx >= 0 ? waveAPos : waveANeg) + Math.cos(u * 11.5 + t95Seed) * 0.45;
+        if (eddy > lacyThresh) continue;
       }
+      if (inNotchBand && u < notchMaxU) continue;
+      const i = row + x;
+      mask[i] = 1;
+      uField[i] = u;
     }
   }
 
   const depth = computeEdgeDepth(mask, w, h);
   const ramp = backdraft ? BACKDRAFT_RAMPS[level] : FLAME_RAMPS[level];
   const boost = FLAME_HEAT_BOOST[level];
+  const backdraftRimT = level >= 3 ? 0.68 : 0.58;
 
   for (let y = 0; y < h; y++) {
     const t = (y + 0.5) / h;
+    const row = y * w;
+    const tHeat = 1.14 - t * 0.84;
+    const tSwirl = t * 15 + seed14;
     for (let x = 0; x < w; x++) {
-      const i = y * w + x;
+      const i = row + x;
       if (mask[i] === 0) continue;
       const d = depth[i]!;
       const u = uField[i]!;
 
       if (backdraft) {
-        // Backdraft: crisp 1 px dark-seared outer rim, then 2 px superheated golden halo,
-        // then roaring incandescent core so it reads clearly from standard Shark Fire.
         if (d === 1) {
-          const rimCol = t > (level >= 3 ? 0.68 : 0.58) ? FL.deep : BD.rimDark;
-          px.set(x, y, rimCol, 255);
+          px.set(x, y, t > backdraftRimT ? FL.deep : BD.rimDark, 255);
           continue;
         }
         if (d === 2 || u > 0.78) {
-          const haloCol = t > 0.72 ? BD.rimDark : BD.rim;
-          px.set(x, y, haloCol, 255);
+          px.set(x, y, t > 0.72 ? BD.rimDark : BD.rim, 255);
           px.setEmissive(x, y, BD.rim, 160);
           continue;
         }
       } else {
-        // Crisp 1–2 px dark-seared outer contour (`WEAPON.flame.deep`) for razor pop at 0.40 alpha
         if (d === 1) {
           px.set(x, y, FL.deep, 255);
           continue;
@@ -255,13 +298,10 @@ function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boole
         }
       }
 
-      // Incandescent flame interior with internal swirling heat ribs:
-      // steep lateral falloff keeps FL.outer/FL.mid/BD.outer vivid orange-gold across ~55–65%
-      // of the plume body while focusing FL.hot/FL.white into a crisp 15–20% inner plasma spine.
-      const swirl = Math.sin(t * 15 - u * 5.5 + seed * 1.4) * 0.08;
-      const noise = (hash2d(x, y, seed * 31 + level) - 0.5) * 0.12;
+      const swirl = Math.sin(tSwirl - u * 5.5) * 0.08;
+      const noise = (hash2d(x, y, noiseSeed) - 0.5) * 0.12;
       const radial = Math.pow(Math.max(0, 1 - u * 0.88), 1.15);
-      const heat = radial * (1.14 - t * 0.84) + swirl + noise;
+      const heat = radial * tHeat + swirl + noise;
       const scaledHeat = heat * boost - 0.05;
       const c = pickDither(ramp, scaledHeat, x, y, 0.24);
       px.set(x, y, c, 255);
@@ -273,12 +313,12 @@ function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boole
   }
 
   // Backdraft evolution/Hammer signature 2 px cobalt plasma lick along the top leading crest
-  // (strictly for Backdraft; normal Shark Fire Lv 1..6 stays pure blazing orange-gold!)
   if (backdraft && level >= 4) {
     const capY = Math.ceil(h * 0.22);
     for (let y = 0; y < capY; y++) {
+      const row = y * w;
       for (let x = 0; x < w; x++) {
-        const i = y * w + x;
+        const i = row + x;
         if (depth[i] === 1 && (y === 0 || mask[i - w] === 0)) {
           const hi = ((x + y) & 2) === 0;
           px.set(x, y, hi ? FL.cobaltHi : FL.cobalt, 255);
@@ -296,12 +336,19 @@ function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boole
  * 2× Range-cap burst-out (`32×32`): flared multi-tongue crown of incandescent fire with
  * dark-seared outer contour and internal lacy curls (`fill ∈ [0.50, 0.62]`).
  */
+const FLAME_TIP_RAMP: MaterialRamp = [FL.outer, FL.outer, FL.mid, FL.mid, FL.core, FL.hot, FL.white];
+
 function paintFlameTip2x(px: Px2x, frame: 0 | 1): void {
   const w = px.w;
   const h = px.h;
+  const total = w * h;
+  ensureFlameScratch(total);
   const cx = w * 0.5;
-  const mask = new Uint8Array(w * h);
-  const uField = new Float32Array(w * h);
+  const mask = scratchMask;
+  const uField = scratchUField;
+  mask.fill(0, 0, total);
+  const frame155 = frame * 1.55;
+  const frame21 = frame * 2.1;
 
   for (let y = 0; y < h; y++) {
     const t = (y + 0.5) / h; // 0 = crown top, 1 = tail base
@@ -309,37 +356,39 @@ function paintFlameTip2x(px: Px2x, frame: 0 | 1): void {
       t < 0.44
         ? (w * 0.5 - 0.4) * (0.56 + 0.44 * Math.sin((t / 0.44) * Math.PI * 0.5))
         : (w * 0.5 - 0.4) * Math.pow(Math.max(0, (1 - t) / 0.56), 0.85);
+    const invHalfW = 1 / Math.max(0.001, halfW);
+    const inCrown = t < 0.32;
+    const inEddy = t > 0.42 && t < 0.82;
+    const eddyPos = inEddy ? Math.sin(t * 20 + 1.2 + frame21) : 0;
+    const eddyNeg = inEddy ? Math.sin(t * 20 - 1.2 + frame21) : 0;
+    const row = y * w;
     for (let x = 0; x < w; x++) {
       const dx = x + 0.5 - cx;
-      if (Math.abs(dx) > halfW) continue;
-
-      // Multi-tongue flame licks along the top crown
-      if (t < 0.32) {
-        const lobe = Math.abs(Math.sin((x + 0.5) * 0.62 + frame * 1.55));
+      const absDx = Math.abs(dx);
+      if (absDx > halfW) continue;
+      if (inCrown) {
+        const lobe = Math.abs(Math.sin((x + 0.5) * 0.62 + frame155));
         if (t < 0.31 * (1 - lobe * 0.96)) continue;
       }
-
-      const u = Math.abs(dx) / Math.max(0.001, halfW);
-
-      // Subtle lacy negative-space swirl pockets in lower flanks
-      if (t > 0.42 && t < 0.82 && u > 0.38 && u < 0.84) {
-        const eddy = Math.sin(t * 20 + (dx >= 0 ? 1.2 : -1.2) + frame * 2.1);
-        if (eddy > 0.72) continue;
+      const u = absDx * invHalfW;
+      if (inEddy && u > 0.38 && u < 0.84) {
+        if ((dx >= 0 ? eddyPos : eddyNeg) > 0.72) continue;
       }
-
-      const i = y * w + x;
+      const i = row + x;
       mask[i] = 1;
       uField[i] = u;
     }
   }
 
   const depth = computeEdgeDepth(mask, w, h);
-  const ramp: MaterialRamp = [FL.outer, FL.outer, FL.mid, FL.mid, FL.core, FL.hot, FL.white];
+  const seed = 77 + frame;
 
   for (let y = 0; y < h; y++) {
     const t = (y + 0.5) / h;
+    const row = y * w;
+    const tFactor = 1.1 - Math.abs(t - 0.4) * 1.05;
     for (let x = 0; x < w; x++) {
-      const i = y * w + x;
+      const i = row + x;
       if (mask[i] === 0) continue;
       const d = depth[i]!;
       const u = uField[i]!;
@@ -354,8 +403,8 @@ function paintFlameTip2x(px: Px2x, frame: 0 | 1): void {
       }
 
       const radial = Math.pow(Math.max(0, 1 - u * 0.88), 1.15);
-      const heat = radial * (1.1 - Math.abs(t - 0.4) * 1.05) + (hash2d(x, y, 77 + frame) - 0.5) * 0.14;
-      const c = pickDither(ramp, heat * 1.12 - 0.06, x, y, 0.24);
+      const heat = radial * tFactor + (hash2d(x, y, seed) - 0.5) * 0.14;
+      const c = pickDither(FLAME_TIP_RAMP, heat * 1.12 - 0.06, x, y, 0.24);
       px.set(x, y, c, 255);
       if (heat > 0.54) px.setEmissive(x, y, c, 220);
     }
@@ -430,37 +479,53 @@ function paintBeamSegment2x(px: Px2x, level: Tier | 'wing'): void {
   const h = px.h;
   const profile = BEAM_PROFILES[level];
   const half = (w - 1) * 0.5;
+  const isWing = level === 'wing';
+  const isOvercharged = !isWing && level >= 4;
+  const rgba = px.rgba;
+
+  // Precompute per-column chevron offsets and lifted colors outside the 92-row inner loop!
+  const colBase = new Int32Array(w);
+  const colLifted = new Int32Array(w);
+  const colChevShift = new Int32Array(w);
+  const colInHarmonic = new Uint8Array(w);
+  for (let x = 0; x < w; x++) {
+    const base = profile[x] ?? BM.edge;
+    const dist = Math.abs(x - half);
+    colBase[x] = base;
+    colLifted[x] = liftBeamColor(base);
+    colChevShift[x] = Math.round(dist * 1.4);
+    colInHarmonic[x] = dist <= 4.0 ? 1 : 0;
+  }
 
   for (let y = 0; y < h; y++) {
-    const subPulse = mod(y, 12);
+    const subPulse = y % 12;
+    const harmonicRow = isOvercharged && subPulse >= 5 && subPulse <= 6;
+    const edgeShimmerRow = !isWing && y % 6 === 2;
+    let o = y * w * 4;
     for (let x = 0; x < w; x++) {
-      let c = profile[x] ?? BM.edge;
+      let c = colBase[x]!;
       const isOuterSheath = x < 2 || x >= w - 2;
-      const dist = Math.abs(x - half);
-
-      // Period-24 px upward-pointing scrolling chevron energy wavefront (`72 % 24 === 0`)
-      const chevPhase = mod(y - Math.round(dist * 1.4), 24);
-      const onChevronCrest = chevPhase === 0 || chevPhase === 1;
-      const onChevronTrail = chevPhase === 2 || chevPhase === 3;
+      const chevPhase = (((y - colChevShift[x]!) % 24) + 24) % 24;
+      const onChevronCrest = chevPhase <= 1;
 
       if (!isOuterSheath) {
-        if (onChevronCrest) {
-          c = liftBeamColor(c);
-        } else if (onChevronTrail && level !== 'wing') {
-          c = liftBeamColor(c);
-        } else if (level !== 'wing' && level >= 4 && subPulse >= 5 && subPulse <= 6 && dist <= 4.0) {
-          // Secondary crystalline prism harmonic on Lv 4–6 overcharged beam
-          c = liftBeamColor(c);
-        } else if (level !== 'wing' && mod(y, 6) === 2 && (x === 2 || x === w - 3)) {
-          // Flowing plasma edge shimmer
-          c = liftBeamColor(c);
+        if (
+          onChevronCrest ||
+          (!isWing && chevPhase <= 3) ||
+          (harmonicRow && colInHarmonic[x] === 1) ||
+          (edgeShimmerRow && (x === 2 || x === w - 3))
+        ) {
+          c = colLifted[x]!;
         }
-      } else if ((x === 1 || x === w - 2) && onChevronCrest && level !== 'wing') {
-        // Subtle bevel glint along the inner pixel of the 2 px dark emerald sheath
+      } else if ((x === 1 || x === w - 2) && onChevronCrest && !isWing) {
         c = BM.dark;
       }
 
-      px.set(x, y, c, 255);
+      rgba[o] = (c >>> 16) & 255;
+      rgba[o + 1] = (c >>> 8) & 255;
+      rgba[o + 2] = c & 255;
+      rgba[o + 3] = 255;
+      o += 4;
       if (c === BM.hot) {
         px.setEmissive(x, y, BM.hot, 255);
       } else if (c === BM.core) {
@@ -1749,7 +1814,7 @@ function bake(
   anchorX = 0.5,
   anchorY = 0.5,
 ): void {
-  const px = new Px2x(w, h);
+  const px = new Px2x(w, h, false);
   paint(px);
   out.set(id, px.finalize(id, layer, anchorX, anchorY, 2, false));
 }

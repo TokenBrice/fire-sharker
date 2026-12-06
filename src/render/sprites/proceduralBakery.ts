@@ -215,7 +215,7 @@ export const SECTOR_2_SPRITE_IDS = [
   'boss_s2_shutter_right',
   'boss_s2_core_locked',
   'boss_s2_core_exposed',
-  // L1/L2/L3 — Sector 2 Naval & Air Enemies, Sea Wakes & Coastal Husk (11)
+  // L0/L1/L2/L3 — Sector 2 Naval & Air Enemies, Sea Wakes, Coastal Husk & Software-WebGL Ocean Glints (13)
   'enemy_gunboat',
   'enemy_destroyer',
   'enemy_destroyer_turret',
@@ -227,6 +227,8 @@ export const SECTOR_2_SPRITE_IDS = [
   'fx_sea_wake_0',
   'fx_sea_wake_1',
   'husk_coastal_battery',
+  's2_wave_glint_0',
+  's2_wave_glint_1',
 ] as const;
 
 /** Sector 3 Pack sprites (baked lazily by `bakeSectorPack('sec_3_foundry_rail')`, packs into 1024×512). */
@@ -653,6 +655,16 @@ const SECTOR_1_TERRAIN_IDS: ReadonlySet<string> = new Set<string>([
   'train_flatcar_1',
 ]);
 
+const SECTOR_2_TERRAIN_IDS: ReadonlySet<string> = new Set<string>([
+  's2_wave_glint_0',
+  's2_wave_glint_1',
+]);
+
+const NON_CORE_TERRAIN_IDS: ReadonlySet<string> = new Set<string>([
+  ...SECTOR_1_TERRAIN_IDS,
+  ...SECTOR_2_TERRAIN_IDS,
+]);
+
 export interface RawBakedSprite {
   readonly id: SpriteId;
   readonly width: number;
@@ -706,7 +718,7 @@ export function bakeCoreSprites(opts?: { readonly includeNormals?: boolean }): M
     bakeTerrainAndFxSprites2x({
       includeNormals,
       includeFallbackTiles: false,
-      excludeIds: SECTOR_1_TERRAIN_IDS,
+      excludeIds: NON_CORE_TERRAIN_IDS,
     }),
   ];
   for (const map of sources) {
@@ -751,7 +763,15 @@ function bakeSector1Pack(opts: { readonly includeNormals: boolean }): Map<Sprite
 function bakeSector2Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
   const includeNormals = opts.includeNormals;
   const merged = new Map<string, BakedSprite2x>();
-  for (const map of [bakeBossS2Sprites2x({ includeNormals }), bakeSector2Enemies2x({ includeNormals })]) {
+  for (const map of [
+    bakeBossS2Sprites2x({ includeNormals }),
+    bakeSector2Enemies2x({ includeNormals }),
+    bakeTerrainAndFxSprites2x({
+      includeNormals: false,
+      includeFallbackTiles: false,
+      onlyIds: SECTOR_2_TERRAIN_IDS,
+    }),
+  ]) {
     for (const [k, v] of map) merged.set(k, v);
   }
   const out = new Map<SpriteId, RawBakedSprite>();

@@ -790,7 +790,7 @@ export function bakeAirframeLivery2x(
   const frames = {} as Record<BankIdx, BakedSprite2x>;
   for (const bankIdx of BANK_INDICES) {
     const id = `airframe_${shortKey}_${liveryId}${variantTag}_${BANK_SUFFIX[bankIdx]}`;
-    const px = new Px2x(SHIP_W, SHIP_H);
+    const px = new Px2x(SHIP_W, SHIP_H, includeNormals);
     paintAirframe(px, airframeId, ramp, p2ContrastVariant, bankIdx);
     frames[bankIdx] = px.finalize(id, 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
   }
@@ -811,7 +811,7 @@ export function bakeAirframeSprites2x(opts?: BakeOptions): Map<string, BakedSpri
       const ramp = pilot === 0 ? LIVERIES.livery_crimson.ramp : LIVERIES.livery_amber.ramp;
       for (const bankIdx of BANK_INDICES) {
         const id = airframeSpriteId(airframeId, pilot, bankIdx);
-        const px = new Px2x(SHIP_W, SHIP_H);
+        const px = new Px2x(SHIP_W, SHIP_H, includeNormals);
         paintAirframe(px, airframeId, ramp, false, bankIdx);
         out.set(id, px.finalize(id, 'L3_AirUnits', 0.5, 0.5, 2, includeNormals));
       }
