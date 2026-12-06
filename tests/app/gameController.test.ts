@@ -160,7 +160,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     const internal = c as unknown as ControllerInternals;
     // Bank 100 Sector-1 salvage into a durable checkpoint (credit applied at commit).
     addSalvage(world, 100);
-    bankCurrentSectorRewards(world);
+    bankCurrentSectorRewards(world, 0, CONTENT_REGISTRY);
     internal.commitSectorCheckpoint(world);
     await internal.storageQueue;
     expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
@@ -582,7 +582,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 92 });
     const worldB = dbg.getWorldState()!;
     addSalvage(worldB, 75);
-    bankCurrentSectorRewards(worldB);
+    bankCurrentSectorRewards(worldB, 0, CONTENT_REGISTRY);
     internal.commitSectorCheckpoint(worldB);
     await internal.storageQueue;
 
@@ -621,7 +621,7 @@ describe('GameController Phase 1 committee regression suite', () => {
 
     const freshWorld = dbg2.getWorldState()!;
     addSalvage(freshWorld, 80);
-    bankCurrentSectorRewards(freshWorld);
+    bankCurrentSectorRewards(freshWorld, 0, CONTENT_REGISTRY);
     internal2.commitSectorCheckpoint(freshWorld);
     await internal2.storageQueue;
 
@@ -642,7 +642,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(world1.retrofitOffer.sharedRerollsRemaining).toBe(0);
     expect(world1.rules.kind).toBe('drop_in');
     addSalvage(world1, 40);
-    bankCurrentSectorRewards(world1);
+    bankCurrentSectorRewards(world1, 0, CONTENT_REGISTRY);
     internal.commitSectorCheckpoint(world1);
     await internal.storageQueue;
     c.openTitle();

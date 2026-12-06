@@ -146,7 +146,7 @@ export function awardExtend(world: WorldState, pilot: 0 | 1 = 0): boolean {
  * `fragmentsEnabled`, and credits Weapon Mastery XP on sector clear. Completely no-ops when
  * `rules.rewardsEnabled === false` (Boss Practice zero-leak contract).
  */
-export function bankCurrentSectorRewards(world: WorldState, extraXp = 0, registry?: ContentRegistry): void {
+export function bankCurrentSectorRewards(world: WorldState, extraXp: number, registry: ContentRegistry): void {
   const economy = world.economy;
   if (!world.rules.rewardsEnabled) {
     economy.currentSectorSalvage = 0;
@@ -155,8 +155,7 @@ export function bankCurrentSectorRewards(world: WorldState, extraXp = 0, registr
     return;
   }
 
-  const actSalvageBps =
-    registry !== undefined ? (registry.sectors[world.timeline.sectorId]?.actSalvageBps ?? BPS_ONE) : BPS_ONE;
+  const actSalvageBps = registry.sectors[world.timeline.sectorId]?.actSalvageBps ?? BPS_ONE;
   const rewardRateBps = world.rules.rewardRateBps;
   const threatSalvageBps = threatSalvageBpsForRank(world.rules.threatRank);
 

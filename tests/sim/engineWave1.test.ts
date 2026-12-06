@@ -36,6 +36,7 @@ import {
   BOMB_BOSS_DAMAGE_CAP_SUB,
   BOMB_EMP_MAX_BULLETS,
   BOSS_RESERVED_SLOTS,
+  FX_SCALE,
   MAX_EXTENDS_PER_SORTIE,
   PLAYFIELD_W_FX,
   PLAYER_HITBOX_R_FX,
@@ -48,7 +49,7 @@ import {
   SECTOR_CLEAR_GRACE_TICKS,
   pIconsRequiredForNextTier,
 } from '@sim/constants';
-import { divTrunc, scaleBps } from '@sim/math/fixed';
+import { ANGLE_DOWN, divTrunc, fxWithinRadius, scaleBps } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
 import {
   allocEnemy,
@@ -1270,5 +1271,295 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(world.economy.trueClear).toBe(false);
     expect(world.economy.completedContractIds).toEqual([]);
     expect(world.economy.weaponMasteryXp).toEqual({});
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* WT1-Rem — Wave 1 Review Council P0 & P1 Regression Gates            */
+/* ------------------------------------------------------------------ */
+
+describe('WT1-Rem remediation regression gates', () => {
+  it('P0-1a: airborne pod push-out near left playfield edge clears BOTH struck pod circle and boss hullContactBox', () => {
+    const baseBoss = makeAirborneStagedBoss();
+    const podRadiusFx = 14 * FX_SCALE; // 14 px
+    const bossDef: BossDef = {
+      ...baseBoss,
+      hullContactBox: { halfW: 36 * FX_SCALE, halfH: 20 * FX_SCALE },
+      parts: [
+        {
+          ...baseBoss.parts[0]!,
+          id: 'boss_s1_colossus_turret_fl',
+          activeFromPhase: 0,
+          hitboxRadiusFx: podRadiusFx,
+          offsetXFx: -48 * FX_SCALE, // puts pod at x = 16 px when boss.x = 64 px
+          offsetYFx: 0,
+        },
+        {
+          ...baseBoss.parts[1]!,
+          id: 'boss_s1_colossus_turret_fr',
+          activeFromPhase: 0,
+          hitboxRadiusFx: podRadiusFx,
+          offsetXFx: 48 * FX_SCALE,
+          offsetYFx: 0,
+        },
+        {
+          ...baseBoss.parts[4]!,
+          id: 'boss_s1_colossus_core',
+          activeFromPhase: 0,
+          offsetXFx: 0,
+          offsetYFx: 0,
+        },
+      ],
+    };
+    const reg = registryWithBoss(bossDef);
+    const world = makeWorld({ loadout: { maxShieldCharges: 2 } });
+    spawnBoss(world, bossDef.id, reg);
+    world.boss.entryRemainingTicks = 0;
+    world.boss.x = 64 * FX_SCALE;
+    world.boss.y = 120 * FX_SCALE;
+    // Sync parts explicitly to world.boss position
+    const pod = activeBossSlots(world).find((s) => s.bossPartId === 'boss_s1_colossus_turret_fl')!;
+    pod.x = 16 * FX_SCALE; // exact council probe: pod at x = 16 px with 14 px contact radius
+    pod.y = 120 * FX_SCALE;
+    const otherPod = activeBossSlots(world).find((s) => s.bossPartId === 'boss_s1_colossus_turret_fr')!;
+    otherPod.x = 112 * FX_SCALE;
+    otherPod.y = 120 * FX_SCALE;
+    const core = activeBossSlots(world).find((s) => s.bossPartId === 'boss_s1_colossus_core')!;
+    core.x = world.boss.x;
+    core.y = world.boss.y;
+
+    // Place shielded pilot between pod center and left wall so radial -X push clamps against PLAYER_MIN_X_FX (8 px).
+    const p1 = world.players[0];
+    p1.x = 12 * FX_SCALE;
+    p1.y = 120 * FX_SCALE;
+    p1.prevX = p1.x;
+    p1.prevY = p1.y;
+    p1.shieldCharges = 2;
+    p1.iFrames = 0;
+
+    stepCollisionsShatterAndBeacons(world, reg);
+    expect(p1.shieldCharges).toBe(1);
+    expect(p1.x).toBeGreaterThanOrEqual(PLAYER_MIN_X_FX);
+    expect(p1.x).toBeLessThanOrEqual(PLAYER_MAX_X_FX);
+    expect(p1.y).toBeGreaterThanOrEqual(PLAYER_MIN_Y_FX);
+    expect(p1.y).toBeLessThanOrEqual(PLAYER_MAX_Y_FX);
+
+    // Must be strictly outside the struck pod's contact circle
+    expect(fxWithinRadius(p1.x, p1.y, pod.x, pod.y, pod.radiusFx + PLAYER_HITBOX_R_FX)).toBe(false);
+    // Must be strictly outside ALL active airborne boss parts
+    for (const part of activeBossSlots(world)) {
+      expect(fxWithinRadius(p1.x, p1.y, part.x, part.y, part.radiusFx + PLAYER_HITBOX_R_FX)).toBe(false);
+    }
+    // Must be strictly outside the boss hullContactBox
+    const box = bossDef.hullContactBox!;
+    const nx = Math.max(world.boss.x - box.halfW, Math.min(p1.x, world.boss.x + box.halfW));
+    const ny = Math.max(world.boss.y - box.halfH, Math.min(p1.y, world.boss.y + box.halfH));
+    expect(fxWithinRadius(p1.x, p1.y, nx, ny, PLAYER_HITBOX_R_FX)).toBe(false);
+  });
+
+  it('P0-1b: swept hull collision uses exact rounded corners so a diagonal dash passing 2.83 px from a corner does NOT shatter', () => {
+    const bossDef = makeAirborneStagedBoss({
+      hullContactBox: { halfW: 48 * FX_SCALE, halfH: 24 * FX_SCALE },
+    });
+    const reg = registryWithBoss(bossDef);
+    const world = makeWorld({ loadout: { maxShieldCharges: 2 } });
+    spawnBoss(world, bossDef.id, reg);
+    world.boss.entryRemainingTicks = 0;
+    world.boss.x = 120 * FX_SCALE;
+    world.boss.y = 100 * FX_SCALE;
+    // Move pods far away so only hullContactBox is under test
+    for (const s of activeBossSlots(world)) {
+      s.x = world.boss.x;
+      s.y = world.boss.y;
+      s.radiusFx = FX_SCALE;
+    }
+
+    const bx1 = world.boss.x + bossDef.hullContactBox!.halfW; // 168 px
+    const by1 = world.boss.y + bossDef.hullContactBox!.halfH; // 124 px
+
+    // Diagonal dash from (bx1, by1 + 4 px) to (bx1 + 4 px, by1):
+    // closest point to corner (bx1, by1) is midpoint (bx1 + 2 px, by1 + 2 px), distance = sqrt(8) ≈ 2.828 px > 2 px!
+    const p1 = world.players[0];
+    p1.dashTicksRemaining = 5;
+    p1.prevX = bx1;
+    p1.prevY = by1 + 4 * FX_SCALE;
+    p1.x = bx1 + 4 * FX_SCALE;
+    p1.y = by1;
+    p1.shieldCharges = 2;
+    p1.iFrames = 0;
+    stepCollisionsShatterAndBeacons(world, reg);
+    expect(p1.shieldCharges).toBe(2);
+    expect(p1.stats.shatters).toBe(0);
+
+    // Control: diagonal dash from (bx1, by1 + 2 px) to (bx1 + 2 px, by1):
+    // closest point to corner (bx1, by1) is (bx1 + 1 px, by1 + 1 px), distance = sqrt(2) ≈ 1.414 px <= 2 px -> MUST shatter!
+    p1.dashTicksRemaining = 5;
+    p1.prevX = bx1;
+    p1.prevY = by1 + 2 * FX_SCALE;
+    p1.x = bx1 + 2 * FX_SCALE;
+    p1.y = by1;
+    p1.iFrames = 0;
+    stepCollisionsShatterAndBeacons(world, reg);
+    expect(p1.shieldCharges).toBe(1);
+    expect(p1.stats.shatters).toBe(1);
+  });
+
+  it('P0-2: both enemy rail_line/beam and boss beam guarantee exact harmless telegraphTicks through stepWorld before hitting', () => {
+    for (const telegraphTicks of [1, 3] as const) {
+      // 1. Enemy rail_line beam via stepWorld
+      const railAttack: EnemyAttackDef & { beamLengthFx: number; telegraphTicks: number; durationTicks: number } = {
+        pattern: 'rail_line' as EnemyAttackDef['pattern'],
+        cooldownTicks: 200,
+        firstShotDelayTicks: 1,
+        rangeFx: 80_000,
+        bulletShape: 'needle',
+        bulletDamageSub: 100,
+        bulletSpeedFx: 0,
+        bulletCount: 1,
+        spreadAng: 0,
+        bulletRadiusFx: 1_024,
+        grazeEligible: true,
+        isBeam: true,
+        beamLengthFx: 40_000,
+        telegraphTicks,
+        durationTicks: 30,
+      };
+      const enemyDef: EnemyDef = {
+        ...CONTENT_REGISTRY.enemies.enemy_aa_turret,
+        attacks: [railAttack],
+      };
+      const enemyReg: ContentRegistry = {
+        ...CONTENT_REGISTRY,
+        enemies: { ...CONTENT_REGISTRY.enemies, enemy_aa_turret: enemyDef },
+      };
+      const wEnemy = makeWorld({ loadout: { maxShieldCharges: 2 } });
+      wEnemy.timeline.scrollSpeedFx = 0;
+      const pEnemy = wEnemy.players[0];
+      pEnemy.x = 34_560;
+      pEnemy.y = 40_000;
+      pEnemy.prevX = pEnemy.x;
+      pEnemy.prevY = pEnemy.y;
+      pEnemy.shieldCharges = 2;
+      pEnemy.iFrames = 0;
+
+      const idx = allocEnemy(wEnemy);
+      const turret = wEnemy.pools.enemies[idx]!;
+      turret.enemyId = 'enemy_aa_turret';
+      turret.layer = 'ground';
+      turret.path = 'scroll_ground';
+      turret.x = 34_560;
+      turret.y = 20_000;
+      turret.hpSub = 50_000;
+      turret.maxHpSub = 50_000;
+      turret.radiusFx = 3_072;
+      turret.shutterOpen = true;
+      turret.attackTimers = [1];
+
+      // Spawn tick t + remaining telegraph ticks (telegraphTicks total harmless ticks)
+      for (let tick = 0; tick < telegraphTicks; tick++) {
+        stepWorld(wEnemy, 0, 0, enemyReg, { maxSectorIndex: 0 });
+        const beam = wEnemy.pools.enemyBullets.find((b) => b.active && b.isBeam);
+        expect(beam, `enemy beam telegraph=${telegraphTicks} tick=${tick} must exist`).toBeDefined();
+        expect(beam!.telegraphTicks).toBe(telegraphTicks - tick);
+        expect(pEnemy.shieldCharges, `enemy beam must be harmless on telegraph tick ${tick}`).toBe(2);
+      }
+      // Exact tick telegraph expires -> becomes lethal!
+      stepWorld(wEnemy, 0, 0, enemyReg, { maxSectorIndex: 0 });
+      expect(pEnemy.shieldCharges, `enemy beam telegraph=${telegraphTicks} must hit on tick ${telegraphTicks}`).toBe(1);
+
+      // 2. Boss beam via stepWorld
+      const bossBeamAttack: EnemyAttackDef & { beamLengthFx: number; telegraphTicks: number; durationTicks: number } = {
+        ...railAttack,
+        pattern: 'beam' as EnemyAttackDef['pattern'],
+      };
+      const baseBoss = CONTENT_REGISTRY.bosses.boss_s1_colossus;
+      const bossDef: BossDef = {
+        ...baseBoss,
+        pointBlankHazard: null,
+        parts: baseBoss.parts.map((pt) => ({ ...pt, attacks: [] })),
+        phases: baseBoss.phases.map((ph, i) =>
+          i === 0 ? { ...ph, coreAttacks: [bossBeamAttack], spawnEvents: [] } : { ...ph, coreAttacks: [], spawnEvents: [] },
+        ),
+      };
+      const bossReg = registryWithBoss(bossDef);
+      const wBoss = makeWorld({ loadout: { maxShieldCharges: 2 } });
+      spawnBoss(wBoss, bossDef.id, bossReg);
+      wBoss.boss.entryRemainingTicks = 0;
+      wBoss.boss.x = 34_560;
+      wBoss.boss.y = 20_000;
+      wBoss.boss.attackTimers = [1];
+      const pBoss = wBoss.players[0];
+      pBoss.x = 34_560;
+      pBoss.y = 40_000;
+      pBoss.prevX = pBoss.x;
+      pBoss.prevY = pBoss.y;
+      pBoss.shieldCharges = 2;
+      pBoss.iFrames = 0;
+
+      for (let tick = 0; tick < telegraphTicks; tick++) {
+        stepWorld(wBoss, 0, 0, bossReg, { maxSectorIndex: 0 });
+        const beam = wBoss.pools.enemyBullets.find((b) => b.active && b.isBeam);
+        expect(beam, `boss beam telegraph=${telegraphTicks} tick=${tick} must exist`).toBeDefined();
+        expect(beam!.telegraphTicks).toBe(telegraphTicks - tick);
+        expect(pBoss.shieldCharges, `boss beam must be harmless on telegraph tick ${tick}`).toBe(2);
+      }
+      stepWorld(wBoss, 0, 0, bossReg, { maxSectorIndex: 0 });
+      expect(pBoss.shieldCharges, `boss beam telegraph=${telegraphTicks} must hit on tick ${telegraphTicks}`).toBe(1);
+    }
+  });
+
+  it('P1-1: wide capsule beam at x = -17 px with radius = 26 px is NOT prematurely culled and hits pilot at x = 8 px', () => {
+    const world = makeWorld({ loadout: { maxShieldCharges: 2 } });
+    const p1 = world.players[0];
+    p1.x = 8 * FX_SCALE; // 2_048 Fx (left playfield edge)
+    p1.y = 80 * FX_SCALE;
+    p1.prevX = p1.x;
+    p1.prevY = p1.y;
+    p1.shieldCharges = 2;
+    p1.iFrames = 0;
+
+    const idx = allocEnemyBullet(world);
+    const beam = world.pools.enemyBullets[idx]!;
+    beam.isBeam = true;
+    beam.logicalBeamId = beam.uid;
+    beam.x = -17 * FX_SCALE; // -4_352 Fx (< -BULLET_OFFSCREEN_MARGIN_FX = -4_096 Fx!)
+    beam.y = 20 * FX_SCALE;
+    beam.vx = 0;
+    beam.vy = 0;
+    beam.angleAng = ANGLE_DOWN;
+    beam.lengthFx = 120 * FX_SCALE;
+    beam.radiusFx = 26 * FX_SCALE; // 6_656 Fx -> reaches x = +9 px!
+    beam.telegraphTicks = 0;
+    beam.maxAgeTicks = 60;
+
+    stepMotionAndEnemyAI(world, CONTENT_REGISTRY);
+    expect(beam.active).toBe(true); // NOT prematurely culled!
+
+    stepCollisionsShatterAndBeacons(world, CONTENT_REGISTRY);
+    expect(p1.shieldCharges).toBe(1); // Hits pilot at x = 8 px!
+
+    // Once beyond -(BULLET_OFFSCREEN_MARGIN_FX + radiusFx), it IS cleanly culled.
+    beam.x = -43 * FX_SCALE; // -11_008 Fx < -(4_096 + 6_656 = 10_752 Fx)
+    stepMotionAndEnemyAI(world, CONTENT_REGISTRY);
+    expect(beam.active).toBe(false);
+  });
+
+  it('P1-2: destroying two guards of the same armorGroup on the same tick emits boss_armor_broken strictly once', () => {
+    const bossDef = makeTwinCoreBoss();
+    const reg = registryWithBoss(bossDef);
+    const world = makeWorld();
+    spawnBoss(world, bossDef.id, reg);
+    world.boss.entryRemainingTicks = 0;
+
+    // Kill both guards of armorGroup 0 on the exact same tick (turret_fl and turret_rl).
+    const g0Guards = activeBossSlots(world).filter(
+      (s) => !isBossCoreUid(world.boss, s.uid) && s.stateParam === 0,
+    );
+    expect(g0Guards.length).toBeGreaterThanOrEqual(2);
+    for (const guard of g0Guards) guard.hpSub = 0;
+
+    stepPlayerDamageAndKills(world, reg);
+    const brokenGroup0 = getEvents(world.events).filter((e) => e.type === 'boss_armor_broken' && e.value === 0);
+    expect(brokenGroup0).toHaveLength(1);
   });
 });

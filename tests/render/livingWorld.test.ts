@@ -1442,4 +1442,98 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
       unregisterBossVisualSpec(customBossId);
     }
   });
+
+  it('forwards boss_armor_broken armorGroup per-core without clobbering cores[0], gates dormant activeFromPhase parts, and wires shutterBunkerPose to en.shutterOpen', () => {
+    // 1. Shutter-bunker pose agrees strictly with sim en.shutterOpen when enemy def has shutter
+    expect(shutterBunkerPose(100, true, true)).toBe('open');
+    expect(shutterBunkerPose(0, false, true)).toBe('closed');
+    expect(shutterBunkerPose(20, false, true)).toBe('closed');
+
+    // 2. Dual-core boss + dormant staged part (activeFromPhase = 1)
+    const customBossId = 'boss_test_rem_multicore';
+    const customSpec: BossVisualSpec = {
+      ...BOSS_S1_VISUAL_SPEC,
+      bossId: customBossId,
+      sectorId: 'sec_4_scorched_dune',
+      cores: [
+        { ...BOSS_S1_VISUAL_SPEC.cores[0]!, corePartId: 'boss_rem_core_0', armorGroup: 0, offsetX: -28 },
+        { ...BOSS_S1_VISUAL_SPEC.cores[0]!, corePartId: 'boss_rem_core_1', armorGroup: 1, offsetX: 28 },
+      ],
+      parts: [
+        { ...BOSS_S1_VISUAL_SPEC.parts[0]!, partId: 'boss_rem_p0', armorGroup: 0, activeFromPhase: 0 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[1]!, partId: 'boss_rem_p1', armorGroup: 1, activeFromPhase: 0 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[2]!, partId: 'boss_rem_staged', armorGroup: 0, activeFromPhase: 1 },
+      ],
+    };
+
+    registerBossVisualSpec(customSpec);
+    try {
+      const wBoss = makeWorld(91, 'sec_4_scorched_dune');
+      wBoss.tick = 1;
+      wBoss.boss.active = true;
+      wBoss.boss.phaseIndex = 0;
+      wBoss.boss.bossId = customBossId as unknown as WorldState['boss']['bossId'];
+      wBoss.boss.x = 135 * FX_SCALE;
+      wBoss.boss.y = 90 * FX_SCALE;
+      wBoss.boss.totalHardpoints = 2;
+      wBoss.boss.destroyedHardpoints = 0;
+      wBoss.boss.coreHpSub = 400_000;
+      wBoss.boss.coreMaxHpSub = 400_000;
+
+      const slots = new Map<string, number>();
+      for (const pid of ['boss_rem_p0', 'boss_rem_p1', 'boss_rem_core_0', 'boss_rem_core_1']) {
+        const idx = allocBossEnemy(wBoss);
+        const slot = wBoss.pools.enemies[idx]!;
+        slot.bossPartId = pid as unknown as typeof slot.bossPartId;
+        slot.layer = 'ground';
+        slot.x = wBoss.boss.x;
+        slot.y = wBoss.boss.y;
+        slot.hpSub = 100_000;
+        slot.maxHpSub = 100_000;
+        slots.set(pid, idx);
+      }
+
+      const vfx = new VfxSystem(wBoss.runSeed);
+      vfx.observeWorld(wBoss);
+      // Unspawned activeFromPhase=1 staged part MUST NOT be marked wrecked in phaseIndex=0!
+      expect(vfx.living.boss.wreckedPartIds.has('boss_rem_staged')).toBe(false);
+      expect(vfx.living.boss.wreckedSockets[2]).toBe(false);
+
+      // Break armorGroup = 1 FIRST and dispatch boss_armor_broken with value = 1
+      freeSlot(wBoss.pools.enemies, slots.get('boss_rem_p1')!);
+      wBoss.boss.destroyedHardpoints = 1;
+      wBoss.tick = 2;
+      const ev1 = pushEvent(wBoss.events, 'boss_armor_broken', wBoss.tick, 0)!;
+      ev1.xFx = wBoss.boss.x;
+      ev1.yFx = wBoss.boss.y;
+      ev1.value = 1;
+      vfx.ingestEvents(wBoss.events, wBoss);
+      vfx.observeWorld(wBoss);
+
+      // Only cores[1] opens; cores[0] and top-level boss.shutterOpenT remain sealed (0)!
+      expect(vfx.living.boss.cores[0]!.armorBroken).toBe(false);
+      expect(vfx.living.boss.cores[0]!.shutterOpenT).toBe(0);
+      expect(vfx.living.boss.cores[0]!.shutterAnimRemainingTicks).toBe(0);
+      expect(vfx.living.boss.cores[1]!.armorBroken).toBe(true);
+      expect(vfx.living.boss.cores[1]!.shutterAnimRemainingTicks).toBe(BOSS_SHUTTER_ANIM_TICKS);
+      expect(vfx.living.boss.shutterOpenT).toBe(0);
+
+      for (let t = 0; t < BOSS_SHUTTER_ANIM_TICKS / 2; t++) vfx.step();
+      vfx.observeWorld(wBoss);
+      expect(vfx.living.boss.cores[0]!.shutterOpenT).toBe(0);
+      expect(vfx.living.boss.cores[1]!.shutterOpenT).toBeCloseTo(0.5, 5);
+      expect(vfx.living.boss.shutterOpenT).toBe(0);
+
+      for (let t = 0; t < BOSS_SHUTTER_ANIM_TICKS / 2; t++) vfx.step();
+      expect(vfx.living.boss.cores[1]!.shutterOpenT).toBe(1);
+
+      // Now advance to phaseIndex = 1 (without boss_rem_staged alive) -> now marked wrecked
+      wBoss.boss.phaseIndex = 1;
+      wBoss.tick = 3;
+      vfx.observeWorld(wBoss);
+      expect(vfx.living.boss.wreckedPartIds.has('boss_rem_staged')).toBe(true);
+    } finally {
+      unregisterBossVisualSpec(customBossId);
+    }
+  });
 });

@@ -19,6 +19,7 @@ import {
 import { DEFAULT_RENDER_ACCESSIBILITY } from '@render/filters';
 import { RENDER_LAYERS } from '@render/palette';
 import { PixiRenderer, computeCapsuleBeamEndpoints } from '@render/renderer';
+import { needsSilhouetteSprite } from '@render/sprites/atlas';
 import { bakeSectorPack, registerSectorPackBaker, unregisterSectorPackBaker } from '@render/sprites/proceduralBakery';
 import { isNonSolidSurface, type SurfaceKind } from '@render/terrain/types';
 
@@ -226,15 +227,15 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     expect(getBossVisualSpec('boss_s6_test_otakebi')).toBeNull();
   });
 
-  it('computes oriented capsule-beam endpoints for velocity-aligned and angleAng-aligned enemy beams', () => {
-    // 1. Velocity-aligned beam moving straight down (+Y) with alpha interpolation
+  it('computes oriented capsule-beam endpoints strictly from angleAng even when velocity differs', () => {
+    // 1. Moving beam pointing straight down (angleAng = 256) with alpha interpolation
     const downward = computeCapsuleBeamEndpoints(
       {
         x: 135 * FX_SCALE,
         y: 120 * FX_SCALE,
         vx: 0,
         vy: 10 * FX_SCALE,
-        angleAng: 0,
+        angleAng: 256,
         lengthFx: 80 * FX_SCALE,
         radiusFx: 6 * FX_SCALE,
       },
@@ -246,7 +247,27 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     expect(downward.y1).toBeCloseTo(195, 5); // 115 + 80
     expect(downward.radiusPx).toBeCloseTo(6, 5);
 
-    // 2. Stationary beam aligned via 1024-step angleAng (256 = +90 deg = +Y, 512 = 180 deg = -X)
+    // 2. Sweeping beam moving horizontally (+X) while oriented straight down (angleAng = 256):
+    //    origin interpolates along vx, but endpoints align strictly with angleAng (matching sim!).
+    const sweeping = computeCapsuleBeamEndpoints(
+      {
+        x: 140 * FX_SCALE,
+        y: 80 * FX_SCALE,
+        vx: 10 * FX_SCALE,
+        vy: 0,
+        angleAng: 256,
+        lengthFx: 64 * FX_SCALE,
+        radiusFx: 5 * FX_SCALE,
+      },
+      0.5,
+    );
+    expect(sweeping.x0).toBeCloseTo(135, 5);
+    expect(sweeping.y0).toBeCloseTo(80, 5);
+    expect(sweeping.x1).toBeCloseTo(135, 5);
+    expect(sweeping.y1).toBeCloseTo(144, 5);
+    expect(sweeping.radiusPx).toBeCloseTo(5, 5);
+
+    // 3. Stationary beam aligned via 1024-step angleAng (512 = 180 deg = -X)
     const stationaryLeft = computeCapsuleBeamEndpoints(
       {
         x: 200 * FX_SCALE,
@@ -265,7 +286,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     expect(stationaryLeft.y1).toBeCloseTo(90, 5);
     expect(stationaryLeft.radiusPx).toBeCloseTo(4, 5);
 
-    // 3. Minimum length (8 px) & radius (2 px) clamps
+    // 4. Minimum length (8 px) & radius (2 px) clamps
     const clamped = computeCapsuleBeamEndpoints(
       {
         x: 50 * FX_SCALE,
@@ -280,6 +301,34 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     );
     expect(clamped.x1 - clamped.x0).toBeCloseTo(8, 5);
     expect(clamped.radiusPx).toBe(2);
+  });
+
+  it('includes S1 freight train sprites in silhouette atlas while staying inside 512x512 silhouette and 10 MB atlas budgets', () => {
+    const s1Baked = bakeSectorPack('sec_1_emerald_foothills');
+    const trainSprites = [...s1Baked.values()].filter((s) => s.id.startsWith('train_'));
+    expect(trainSprites.length).toBeGreaterThan(0);
+    for (const s of trainSprites) {
+      expect(needsSilhouetteSprite(s), `train sprite ${s.id} must have a contact shadow silhouette`).toBe(true);
+    }
+
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources();
+      const hybrid = renderer.getHybridAtlas()!;
+      for (const s of trainSprites) {
+        expect(hybrid.silhouette(s.id), `${s.id} silhouette`).not.toBeNull();
+      }
+      const silSources = hybrid.getSectorGpuSources().filter((src) => src.label.includes('silhouette'));
+      expect(silSources).toHaveLength(1);
+      expect(silSources[0]!.width).toBeLessThanOrEqual(512);
+      expect(silSources[0]!.height).toBeLessThanOrEqual(512);
+      expect(silSources[0]!.width * silSources[0]!.height * 4).toBeLessThanOrEqual(1 * MB);
+      expect(hybrid.atlasVramBytes).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
   });
 
   it('classifies liquid/abyss surfaces strictly via isNonSolidSurface() for crater/husk/napalm gating', () => {

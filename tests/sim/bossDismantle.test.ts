@@ -431,7 +431,7 @@ describe('full dismantle', () => {
     expect(world.economy.currentSectorFragmentProgress).toBe(200);
 
     // Banking the sector converts exactly the whole fragments; the remainder would carry over.
-    bankCurrentSectorRewards(world);
+    bankCurrentSectorRewards(world, 0, CONTENT_REGISTRY);
     expect(world.economy.bankedRewards.blueprintFragments).toBe(2);
     expect(world.economy.currentSectorFragmentProgress).toBe(0);
     expect(world.economy.bankedRewards.salvage).toBe(460);

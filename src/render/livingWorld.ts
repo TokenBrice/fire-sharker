@@ -8,7 +8,8 @@
  * Uses clean semantic effect kinds (`HuskKind`, `DebrisKind`, `WaterFxKind`, `SteamArcKind`)
  * so Wave 1 compiles and runs standalone without referencing Wave 2 `SpriteId`s.
  */
-import type { AltitudeLayer, BossId, EnemyId, EnemyPathKind } from '@content/types';
+import { BOSSES } from '@content/bosses';
+import type { AltitudeLayer, BossDef, BossId, EnemyId, EnemyPathKind } from '@content/types';
 import {
   BOSS_RESERVED_SLOTS,
   FX_SCALE,
@@ -445,9 +446,16 @@ export function huskKindForFallbackSize(size: SimEventSize): HuskKind {
 
 /**
  * 3-stage Shutter Bunker pose helper, symmetric around the 0 / 180 cooldown seam.
+ * When `hasShutter` is true (enemy def declares an explicit sim `shutter` cadence),
+ * pose follows `shutterOpen` directly so visuals always agree with sim damage eligibility.
  * Guards `undefined` (returns `'closed'`).
  */
-export function shutterBunkerPose(attackTimer0: number | undefined): ShutterPose {
+export function shutterBunkerPose(
+  attackTimer0: number | undefined,
+  shutterOpen?: boolean,
+  hasShutter = false,
+): ShutterPose {
+  if (hasShutter) return shutterOpen ? 'open' : 'closed';
   if (attackTimer0 === undefined || !Number.isFinite(attackTimer0)) return 'closed';
   if (attackTimer0 <= 24 || attackTimer0 >= 164) return 'open';
   if (attackTimer0 <= 38 || attackTimer0 >= 150) return 'half';
@@ -1086,16 +1094,22 @@ export class LivingWorldSystem {
   /** Kick off the 24-tick sliding blast-shutter animation + twin horizontal pressurized steam jets. */
   handleBossArmorBroken(x: number, y: number, armorGroup?: number): void {
     this.boss.armorBroken = true;
-    this.boss.shutterAnimRemainingTicks = BOSS_SHUTTER_ANIM_TICKS;
-    this.boss.shutterOpenT = 0;
-    for (let i = 0; i < this.boss.cores.length; i++) {
-      const c = this.boss.cores[i]!;
-      if (armorGroup !== undefined && c.armorGroup !== armorGroup) continue;
-      if (!c.armorBroken || c.shutterOpenT < 0.05) {
-        c.armorBroken = true;
-        c.shutterAnimRemainingTicks = BOSS_SHUTTER_ANIM_TICKS;
-        c.shutterOpenT = 0;
+    if (this.boss.cores.length > 0) {
+      for (let i = 0; i < this.boss.cores.length; i++) {
+        const c = this.boss.cores[i]!;
+        if (armorGroup !== undefined && c.armorGroup !== armorGroup) continue;
+        if (!c.armorBroken || c.shutterOpenT < 0.05) {
+          c.armorBroken = true;
+          c.shutterAnimRemainingTicks = BOSS_SHUTTER_ANIM_TICKS;
+          c.shutterOpenT = 0;
+        }
       }
+      const primary = this.boss.cores[0]!;
+      this.boss.shutterAnimRemainingTicks = primary.shutterAnimRemainingTicks;
+      this.boss.shutterOpenT = primary.shutterOpenT;
+    } else {
+      this.boss.shutterAnimRemainingTicks = BOSS_SHUTTER_ANIM_TICKS;
+      this.boss.shutterOpenT = 0;
     }
     // Twin horizontal pressurized steam jets venting from left & right shutter seams.
     this.sink.spawnSteamArc(
@@ -1595,19 +1609,34 @@ export class LivingWorldSystem {
       }
 
       // Derive variable-length wreckedPartIds & backwards-compatible 4-slot wreckedSockets from `spec.parts`.
+      // Dormant `activeFromPhase` staged parts (`activationPhase > b.phaseIndex`) are never marked wrecked.
+      const contentBossDef: BossDef | undefined =
+        b.bossId !== null && b.bossId in BOSSES ? BOSSES[b.bossId] : undefined;
+      const partActivationPhase = (partId: string, specPhase: number | undefined): number => {
+        if (specPhase !== undefined) return specPhase;
+        if (contentBossDef !== undefined) {
+          for (let j = 0; j < contentBossDef.parts.length; j++) {
+            const pDef = contentBossDef.parts[j]!;
+            if (pDef.id === partId) return pDef.activeFromPhase ?? 0;
+          }
+        }
+        return 0;
+      };
+
       this.boss.wreckedPartIds.clear();
       let aliveCount = 0;
       if (spec) {
         for (let k = 0; k < spec.parts.length; k++) {
           const partSpec = spec.parts[k]!;
           const isAlive = this.aliveBossPartUidScratch.has(partSpec.partId);
+          const isDormant = !isAlive && partActivationPhase(partSpec.partId, partSpec.activeFromPhase) > b.phaseIndex;
           if (isAlive) {
             aliveCount++;
-          } else {
+          } else if (!isDormant) {
             this.boss.wreckedPartIds.add(partSpec.partId);
           }
           if (k < 4) {
-            this.boss.wreckedSockets[k] = !isAlive;
+            this.boss.wreckedSockets[k] = !isAlive && !isDormant;
           }
         }
         for (let k = spec.parts.length; k < 4; k++) {
@@ -1641,10 +1670,13 @@ export class LivingWorldSystem {
           let aliveGroupParts = 0;
           for (let p = 0; p < spec.parts.length; p++) {
             const partSpec = spec.parts[p]!;
-            if (partSpec.armorGroup === coreSpec.armorGroup) {
-              groupParts++;
-              if (this.aliveBossPartUidScratch.has(partSpec.partId)) aliveGroupParts++;
+            if (partSpec.armorGroup !== coreSpec.armorGroup) continue;
+            const partAlive = this.aliveBossPartUidScratch.has(partSpec.partId);
+            if (!partAlive && partActivationPhase(partSpec.partId, partSpec.activeFromPhase) > b.phaseIndex) {
+              continue;
             }
+            groupParts++;
+            if (partAlive) aliveGroupParts++;
           }
           const coreBroken =
             spec.cores.length === 1
@@ -1672,17 +1704,13 @@ export class LivingWorldSystem {
         }
       }
 
-      // Keep top-level `boss.armorBroken` & `boss.shutterOpenT` synced cleanly with primary core.
+      // Derive top-level `boss.armorBroken` & `boss.shutterOpenT` cleanly from `cores[0]`
+      // when per-core states exist (never clobbering `cores[0]` with another group's timer).
       this.boss.armorBroken = anyCoreBroken;
       if (this.boss.cores.length > 0) {
         const primary = this.boss.cores[0]!;
-        if (this.boss.shutterAnimRemainingTicks > 0) {
-          this.boss.shutterOpenT = Math.min(1, 1 - this.boss.shutterAnimRemainingTicks / BOSS_SHUTTER_ANIM_TICKS);
-          primary.shutterAnimRemainingTicks = this.boss.shutterAnimRemainingTicks;
-          primary.shutterOpenT = this.boss.shutterOpenT;
-        } else {
-          this.boss.shutterOpenT = primary.shutterOpenT;
-        }
+        this.boss.shutterAnimRemainingTicks = primary.shutterAnimRemainingTicks;
+        this.boss.shutterOpenT = primary.shutterOpenT;
       } else if (anyCoreBroken) {
         if (this.boss.shutterAnimRemainingTicks > 0) {
           this.boss.shutterOpenT = Math.min(1, 1 - this.boss.shutterAnimRemainingTicks / BOSS_SHUTTER_ANIM_TICKS);
@@ -2015,21 +2043,25 @@ export class LivingWorldSystem {
       }
     }
 
-    // 2. Advance 24-tick boss blast-shutter slide animation (top-level + per-core).
-    if (this.boss.shutterAnimRemainingTicks > 0) {
+    // 2. Advance 24-tick boss blast-shutter slide animation (per-core, then derive top-level).
+    if (this.boss.cores.length > 0) {
+      for (let i = 0; i < this.boss.cores.length; i++) {
+        const c = this.boss.cores[i]!;
+        if (c.shutterAnimRemainingTicks > 0) {
+          c.shutterAnimRemainingTicks--;
+          c.shutterOpenT = Math.min(1, 1 - c.shutterAnimRemainingTicks / BOSS_SHUTTER_ANIM_TICKS);
+        } else if (c.armorBroken) {
+          c.shutterOpenT = 1;
+        }
+      }
+      const primary = this.boss.cores[0]!;
+      this.boss.shutterAnimRemainingTicks = primary.shutterAnimRemainingTicks;
+      this.boss.shutterOpenT = primary.shutterOpenT;
+    } else if (this.boss.shutterAnimRemainingTicks > 0) {
       this.boss.shutterAnimRemainingTicks--;
       this.boss.shutterOpenT = Math.min(1, 1 - this.boss.shutterAnimRemainingTicks / BOSS_SHUTTER_ANIM_TICKS);
     } else if (this.boss.armorBroken) {
       this.boss.shutterOpenT = 1;
-    }
-    for (let i = 0; i < this.boss.cores.length; i++) {
-      const c = this.boss.cores[i]!;
-      if (c.shutterAnimRemainingTicks > 0) {
-        c.shutterAnimRemainingTicks--;
-        c.shutterOpenT = Math.min(1, 1 - c.shutterAnimRemainingTicks / BOSS_SHUTTER_ANIM_TICKS);
-      } else if (c.armorBroken) {
-        c.shutterOpenT = 1;
-      }
     }
 
     // 3. Age charred ground husks & emit lazy dark smoke (alpha <= 0.40).

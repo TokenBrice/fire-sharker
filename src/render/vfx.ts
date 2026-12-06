@@ -1511,7 +1511,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       case 'boss_armor_broken':
         this.spawnExplosion('medium', x, y);
         this.addShake(0.3);
-        this.living.handleBossArmorBroken(x, y);
+        this.living.handleBossArmorBroken(x, y, e.value);
         break;
       case 'boss_defeated': {
         this.living.handleBossDefeated(e, world, x, y);

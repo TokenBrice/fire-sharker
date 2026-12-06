@@ -484,17 +484,9 @@ export function computeCapsuleBeamEndpoints(
 ): CapsuleBeamGeometry {
   const ox = fx(b.x - b.vx * (1 - alpha));
   const oy = fx(b.y - b.vy * (1 - alpha));
-  let dx: number;
-  let dy: number;
-  if (b.vx !== 0 || b.vy !== 0) {
-    const len = Math.hypot(b.vx, b.vy);
-    dx = b.vx / len;
-    dy = b.vy / len;
-  } else {
-    const rad = (b.angleAng / 1024) * TWO_PI;
-    dx = Math.cos(rad);
-    dy = Math.sin(rad);
-  }
+  const rad = (b.angleAng / 1024) * TWO_PI;
+  const dx = Math.cos(rad);
+  const dy = Math.sin(rad);
   const lengthPx = Math.max(8, fx(b.lengthFx));
   const radiusPx = Math.max(2, fx(b.radiusFx));
   return {
@@ -2454,7 +2446,8 @@ export class PixiRenderer {
     if (enemyId === null) return;
     let id = ENEMY_SPRITES[enemyId];
     if (enemyId === 'enemy_shutter_bunker') {
-      const pose = shutterBunkerPose(en.attackTimers[0]);
+      const enemyDef = ENEMIES[enemyId] as (typeof ENEMIES)[typeof enemyId] & { readonly shutter?: unknown };
+      const pose = shutterBunkerPose(en.attackTimers[0], en.shutterOpen, enemyDef.shutter !== undefined);
       id = pose === 'closed' ? 'enemy_bunker_closed' : pose === 'half' ? 'enemy_bunker_half' : 'enemy_bunker_open';
     }
     const recoil = this.vfx.living.getRecoilOffset(en.uid);
@@ -2594,6 +2587,7 @@ export class PixiRenderer {
         for (const en of world.pools.enemies) {
           if (en.active && en.bossPartId !== null) parts.set(en.bossPartId, en);
         }
+        const contentBossDef = boss.bossId in BOSSES ? BOSSES[boss.bossId] : undefined;
         let hardpointsAlive = 0;
         const hasTarget = this.nearestPlayer(world, bx, by);
         for (let i = 0; i < spec.parts.length; i++) {
@@ -2611,8 +2605,20 @@ export class PixiRenderer {
               }
               this.overlayFlash(flashPool, partSpec.liveSpriteId, s, part.uid);
             }
-          } else if (atlas.has(partSpec.wreckedSpriteId)) {
-            this.place(pool, atlas, partSpec.wreckedSpriteId, tx, ty);
+          } else {
+            let activationPhase = partSpec.activeFromPhase;
+            if (activationPhase === undefined && contentBossDef !== undefined) {
+              for (let j = 0; j < contentBossDef.parts.length; j++) {
+                const pDef = contentBossDef.parts[j]!;
+                if (pDef.id === partSpec.partId) {
+                  activationPhase = pDef.activeFromPhase ?? 0;
+                  break;
+                }
+              }
+            }
+            if ((activationPhase ?? 0) <= boss.phaseIndex && atlas.has(partSpec.wreckedSpriteId)) {
+              this.place(pool, atlas, partSpec.wreckedSpriteId, tx, ty);
+            }
           }
         }
 
@@ -2623,6 +2629,7 @@ export class PixiRenderer {
         for (let c = 0; c < spec.cores.length; c++) {
           const coreSpec = spec.cores[c]!;
           const liveCore = c < livingBoss.cores.length ? livingBoss.cores[c] : undefined;
+          const coreAlive = !liveCore || liveCore.alive;
           const coreX = bx + coreSpec.offsetX;
           const coreY = by + coreSpec.offsetY;
           const coreExposed = liveCore ? liveCore.armorBroken : globalExposed;
@@ -2650,14 +2657,16 @@ export class PixiRenderer {
             coreFlashId = coreSpec.baySpriteId;
             if (atlas.has(coreFlashId)) {
               coreSprite = this.place(pool, atlas, coreFlashId, coreX, coreY);
-              const coreEntry = atlas.entry(coreFlashId);
-              const glow = pool.next(coreEntry.emissiveTexture ?? coreEntry.texture);
-              const coreSc = RENDER_SCALE / this.spritePixelScale(coreFlashId);
-              glow.anchor.set(coreEntry.anchorX, coreEntry.anchorY);
-              glow.scale.set(coreSc, coreSc);
-              glow.position.copyFrom(coreSprite.position);
-              glow.blendMode = 'add';
-              glow.alpha = (0.22 + 0.34 * pulse) * Math.min(1, openT * 1.4);
+              if (coreAlive) {
+                const coreEntry = atlas.entry(coreFlashId);
+                const glow = pool.next(coreEntry.emissiveTexture ?? coreEntry.texture);
+                const coreSc = RENDER_SCALE / this.spritePixelScale(coreFlashId);
+                glow.anchor.set(coreEntry.anchorX, coreEntry.anchorY);
+                glow.scale.set(coreSc, coreSc);
+                glow.position.copyFrom(coreSprite.position);
+                glow.blendMode = 'add';
+                glow.alpha = (0.22 + 0.34 * pulse) * Math.min(1, openT * 1.4);
+              }
             }
 
             // Retract left & right blast shutters at 1:1 native pixels into bay pockets
@@ -2708,7 +2717,7 @@ export class PixiRenderer {
                 Math.round(coreY * RENDER_SCALE),
               );
             }
-          } else {
+          } else if (coreAlive) {
             coreFlashId = coreSpec.exposedSpriteId;
             if (atlas.has(coreFlashId)) {
               coreSprite = this.place(pool, atlas, coreFlashId, coreX, coreY);

@@ -677,7 +677,12 @@ function circleHitsBox(
   return fxWithinRadius(px, py, nx, ny, radiusFx);
 }
 
-/** Exact circle-vs-AABB contact test (swept across dash segment while dashing). */
+/**
+ * Exact circle-vs-AABB contact test (swept across dash segment while dashing).
+ * Evaluates true rounded-corner distance (`distance(segment, AABB) <= radiusFx`) via
+ * endpoint containment, the 4 offset AABB edges, and the 4 corner circles in BigInt
+ * fixed-point arithmetic so diagonal dashes passing outside a corner never falsely shatter.
+ */
 function pilotTouchesBox(
   p: PlayerState,
   cx: number,
@@ -689,15 +694,23 @@ function pilotTouchesBox(
   if (circleHitsBox(p.x, p.y, cx, cy, halfW, halfH, radiusFx)) return true;
   if (p.dashTicksRemaining <= 0 || (p.prevX === p.x && p.prevY === p.y)) return false;
   if (circleHitsBox(p.prevX, p.prevY, cx, cy, halfW, halfH, radiusFx)) return true;
-  const x0 = cx - halfW - radiusFx;
-  const x1 = cx + halfW + radiusFx;
-  const y0 = cy - halfH - radiusFx;
-  const y1 = cy + halfH + radiusFx;
+  const bx0 = cx - halfW;
+  const bx1 = cx + halfW;
+  const by0 = cy - halfH;
+  const by1 = cy + halfH;
+  const ax = p.prevX;
+  const ay = p.prevY;
+  const bx = p.x;
+  const by = p.y;
   return (
-    segmentsIntersect(p.prevX, p.prevY, p.x, p.y, x0, y0, x1, y0) ||
-    segmentsIntersect(p.prevX, p.prevY, p.x, p.y, x1, y0, x1, y1) ||
-    segmentsIntersect(p.prevX, p.prevY, p.x, p.y, x1, y1, x0, y1) ||
-    segmentsIntersect(p.prevX, p.prevY, p.x, p.y, x0, y1, x0, y0)
+    segmentsIntersect(ax, ay, bx, by, bx0, by0 - radiusFx, bx1, by0 - radiusFx) ||
+    segmentsIntersect(ax, ay, bx, by, bx0, by1 + radiusFx, bx1, by1 + radiusFx) ||
+    segmentsIntersect(ax, ay, bx, by, bx0 - radiusFx, by0, bx0 - radiusFx, by1) ||
+    segmentsIntersect(ax, ay, bx, by, bx1 + radiusFx, by0, bx1 + radiusFx, by1) ||
+    fxSegmentHitsCircle(ax, ay, bx, by, bx0, by0, radiusFx) ||
+    fxSegmentHitsCircle(ax, ay, bx, by, bx1, by0, radiusFx) ||
+    fxSegmentHitsCircle(ax, ay, bx, by, bx1, by1, radiusFx) ||
+    fxSegmentHitsCircle(ax, ay, bx, by, bx0, by1, radiusFx)
   );
 }
 
@@ -705,41 +718,85 @@ function isInsidePlayfield(x: number, y: number): boolean {
   return x >= PLAYER_MIN_X_FX && x <= PLAYER_MAX_X_FX && y >= PLAYER_MIN_Y_FX && y <= PLAYER_MAX_Y_FX;
 }
 
+function placePushedPilot(p: PlayerState, x: number, y: number): void {
+  p.x = x;
+  p.y = y;
+  p.prevX = x;
+  p.prevY = y;
+  p.dashTicksRemaining = 0;
+}
+
+/** True iff `(x, y)` lies inside the playfield and clears the hull box, struck pod, and all active air boss parts. */
+function isClearOfAirBossObstacles(
+  world: WorldState,
+  x: number,
+  y: number,
+  bossX: number,
+  bossY: number,
+  hullBox?: { readonly halfW: number; readonly halfH: number },
+  struckPart?: EnemySlot,
+): boolean {
+  if (!isInsidePlayfield(x, y)) return false;
+  if (hullBox !== undefined && circleHitsBox(x, y, bossX, bossY, hullBox.halfW, hullBox.halfH, PLAYER_HITBOX_R_FX)) {
+    return false;
+  }
+  if (struckPart !== undefined && fxWithinRadius(x, y, struckPart.x, struckPart.y, struckPart.radiusFx + PLAYER_HITBOX_R_FX)) {
+    return false;
+  }
+  const enemies = world.pools.enemies;
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = at(enemies, i);
+    if (!slot.active || slot.hpSub <= 0 || slot.bossPartId === null || slot.layer !== 'air') continue;
+    if (fxWithinRadius(x, y, slot.x, slot.y, slot.radiusFx + PLAYER_HITBOX_R_FX)) return false;
+  }
+  return true;
+}
+
 /**
- * Deterministic post-shatter push-out placing `p` strictly outside the AABB
- * `[cx - halfW, cx + halfW] x [cy - halfH, cy + halfH]` and strictly inside the playfield,
- * cleanly handling exact-center overlaps and playfield-edge overlaps.
+ * Deterministic post-shatter push-out placing `p` strictly inside the playfield and strictly
+ * outside the airborne boss hull AABB, the struck pod's world circle (if any), and every active
+ * airborne boss part. Handles exact-center and playfield-edge overlaps cleanly.
  */
-function pushPilotOutOfBox(p: PlayerState, cx: number, cy: number, halfW: number, halfH: number): void {
+function pushPilotOutOfAirBoss(
+  world: WorldState,
+  p: PlayerState,
+  bossX: number,
+  bossY: number,
+  hullBox?: { readonly halfW: number; readonly halfH: number },
+  struckPart?: EnemySlot,
+): void {
   const pad = PLAYER_HITBOX_R_FX + BOSS_PUSH_CLEARANCE_FX;
-  const downY = cy + halfH + pad;
-  const upY = cy - halfH - pad;
-  const leftX = cx - halfW - pad;
-  const rightX = cx + halfW + pad;
   const clampedX = clampInt(p.x, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
   const clampedY = clampInt(p.y, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
 
-  // Priority order on tie or exact-center overlap: Down (+Y), Left (-X), Right (+X), Up (-Y).
-  const cardinals: readonly (readonly [number, number])[] = [
-    [clampedX, downY],
-    [leftX, clampedY],
-    [rightX, clampedY],
-    [clampedX, upY],
-  ];
+  if (struckPart !== undefined) {
+    const requiredR = struckPart.radiusFx + pad;
+    const dx = p.x - struckPart.x;
+    const dy = p.y - struckPart.y;
+    const vel = dx === 0 && dy === 0 ? { vx: 0, vy: requiredR } : fxAimVelocity(dx, dy, requiredR);
+    const candX = clampInt(struckPart.x + vel.vx, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
+    const candY = clampInt(struckPart.y + vel.vy, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
+    if (isClearOfAirBossObstacles(world, candX, candY, bossX, bossY, hullBox, struckPart)) {
+      placePushedPilot(p, candX, candY);
+      return;
+    }
+  }
 
-  const exactCenter = p.x === cx && p.y === cy;
+  const exactCenter =
+    struckPart !== undefined
+      ? p.x === struckPart.x && p.y === struckPart.y
+      : p.x === bossX && p.y === bossY;
   let bestX = clampedX;
   let bestY = clampedY;
   let bestDist = -1;
 
-  for (const [tx, ty] of cardinals) {
-    if (!isInsidePlayfield(tx, ty)) continue;
-    if (circleHitsBox(tx, ty, cx, cy, halfW, halfH, PLAYER_HITBOX_R_FX)) continue;
+  const tryCandidate = (tx: number, ty: number): boolean => {
+    if (!isClearOfAirBossObstacles(world, tx, ty, bossX, bossY, hullBox, struckPart)) return false;
     if (exactCenter) {
       bestX = tx;
       bestY = ty;
       bestDist = 0;
-      break;
+      return true;
     }
     const dist = absInt(tx - p.x) + absInt(ty - p.y);
     if (bestDist < 0 || dist < bestDist) {
@@ -747,65 +804,107 @@ function pushPilotOutOfBox(p: PlayerState, cx: number, cy: number, halfW: number
       bestX = tx;
       bestY = ty;
     }
+    return false;
+  };
+
+  // Priority order on tie or exact-center overlap: Down (+Y), Left (-X), Right (+X), Up (-Y).
+  if (struckPart !== undefined) {
+    const r = struckPart.radiusFx + pad;
+    const px = struckPart.x;
+    const py = struckPart.y;
+    const podCandidates: readonly (readonly [number, number])[] = [
+      [clampedX, py + r],
+      [px, py + r],
+      [px - r, clampedY],
+      [px - r, py],
+      [px + r, clampedY],
+      [px + r, py],
+      [clampedX, py - r],
+      [px, py - r],
+      [clampInt(px - r, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(py + r, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
+      [clampInt(px + r, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(py + r, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
+      [clampInt(px - r, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(py - r, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
+      [clampInt(px + r, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(py - r, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
+    ];
+    for (const [tx, ty] of podCandidates) {
+      if (tryCandidate(tx, ty)) {
+        placePushedPilot(p, bestX, bestY);
+        return;
+      }
+    }
   }
 
-  if (bestDist < 0) {
-    // Corner fallback when the box straddles multiple playfield edges simultaneously.
-    const corners: readonly (readonly [number, number])[] = [
+  if (hullBox !== undefined) {
+    const downY = bossY + hullBox.halfH + pad;
+    const upY = bossY - hullBox.halfH - pad;
+    const leftX = bossX - hullBox.halfW - pad;
+    const rightX = bossX + hullBox.halfW + pad;
+    const hullCandidates: readonly (readonly [number, number])[] = [
+      [clampedX, downY],
+      [leftX, clampedY],
+      [rightX, clampedY],
+      [clampedX, upY],
       [clampInt(leftX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(downY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
       [clampInt(rightX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(downY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
       [clampInt(leftX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(upY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
       [clampInt(rightX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(upY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
     ];
-    let bestScore = -1;
-    for (const [tx, ty] of corners) {
-      const clear = !circleHitsBox(tx, ty, cx, cy, halfW, halfH, PLAYER_HITBOX_R_FX);
-      const dist = absInt(tx - cx) + absInt(ty - cy);
-      const score = (clear ? 1_000_000 : 0) + dist;
-      if (score > bestScore) {
-        bestScore = score;
-        bestX = tx;
-        bestY = ty;
+    for (const [tx, ty] of hullCandidates) {
+      if (tryCandidate(tx, ty)) {
+        placePushedPilot(p, bestX, bestY);
+        return;
       }
     }
   }
 
-  p.x = bestX;
-  p.y = bestY;
-  p.prevX = bestX;
-  p.prevY = bestY;
-  p.dashTicksRemaining = 0;
-}
+  if (bestDist < 0) {
+    // Union AABB enclosing hull + struck pod + all active airborne boss parts guarantees clearance.
+    let minX = hullBox !== undefined ? bossX - hullBox.halfW : struckPart !== undefined ? struckPart.x - struckPart.radiusFx : bossX;
+    let maxX = hullBox !== undefined ? bossX + hullBox.halfW : struckPart !== undefined ? struckPart.x + struckPart.radiusFx : bossX;
+    let minY = hullBox !== undefined ? bossY - hullBox.halfH : struckPart !== undefined ? struckPart.y - struckPart.radiusFx : bossY;
+    let maxY = hullBox !== undefined ? bossY + hullBox.halfH : struckPart !== undefined ? struckPart.y + struckPart.radiusFx : bossY;
+    if (struckPart !== undefined) {
+      minX = minInt(minX, struckPart.x - struckPart.radiusFx);
+      maxX = maxInt(maxX, struckPart.x + struckPart.radiusFx);
+      minY = minInt(minY, struckPart.y - struckPart.radiusFx);
+      maxY = maxInt(maxY, struckPart.y + struckPart.radiusFx);
+    }
+    const enemies = world.pools.enemies;
+    for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+      const slot = at(enemies, i);
+      if (!slot.active || slot.hpSub <= 0 || slot.bossPartId === null || slot.layer !== 'air') continue;
+      minX = minInt(minX, slot.x - slot.radiusFx);
+      maxX = maxInt(maxX, slot.x + slot.radiusFx);
+      minY = minInt(minY, slot.y - slot.radiusFx);
+      maxY = maxInt(maxY, slot.y + slot.radiusFx);
+    }
+    const uDownY = maxY + pad;
+    const uUpY = minY - pad;
+    const uLeftX = minX - pad;
+    const uRightX = maxX + pad;
+    const unionCandidates: readonly (readonly [number, number])[] = [
+      [clampedX, uDownY],
+      [uLeftX, clampedY],
+      [uRightX, clampedY],
+      [clampedX, uUpY],
+      [clampInt(uLeftX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(uDownY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
+      [clampInt(uRightX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(uDownY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
+      [clampInt(uLeftX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(uUpY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
+      [clampInt(uRightX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(uUpY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX)],
+      [PLAYER_MIN_X_FX, PLAYER_MAX_Y_FX],
+      [PLAYER_MAX_X_FX, PLAYER_MAX_Y_FX],
+      [PLAYER_MIN_X_FX, PLAYER_MIN_Y_FX],
+      [PLAYER_MAX_X_FX, PLAYER_MIN_Y_FX],
+    ];
+    for (const [tx, ty] of unionCandidates) {
+      if (tryCandidate(tx, ty)) {
+        placePushedPilot(p, bestX, bestY);
+        return;
+      }
+    }
+  }
 
-/** Deterministic push-out from an airborne boss part circle (and optional parent hull box). */
-function pushPilotOutOfAirBossPart(
-  p: PlayerState,
-  e: EnemySlot,
-  bossX: number,
-  bossY: number,
-  hullBox?: { readonly halfW: number; readonly halfH: number },
-): void {
-  const requiredR = e.radiusFx + PLAYER_HITBOX_R_FX + BOSS_PUSH_CLEARANCE_FX;
-  const dx = p.x - e.x;
-  const dy = p.y - e.y;
-  const vel = dx === 0 && dy === 0 ? { vx: 0, vy: requiredR } : fxAimVelocity(dx, dy, requiredR);
-  const candX = clampInt(e.x + vel.vx, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
-  const candY = clampInt(e.y + vel.vy, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
-  const clearOfPart = !fxWithinRadius(candX, candY, e.x, e.y, e.radiusFx + PLAYER_HITBOX_R_FX);
-  const clearOfHull = hullBox === undefined || !circleHitsBox(candX, candY, bossX, bossY, hullBox.halfW, hullBox.halfH, PLAYER_HITBOX_R_FX);
-  if (clearOfPart && clearOfHull) {
-    p.x = candX;
-    p.y = candY;
-    p.prevX = candX;
-    p.prevY = candY;
-    p.dashTicksRemaining = 0;
-    return;
-  }
-  if (hullBox !== undefined) {
-    pushPilotOutOfBox(p, bossX, bossY, maxInt(hullBox.halfW, e.radiusFx), maxInt(hullBox.halfH, e.radiusFx));
-  } else {
-    pushPilotOutOfBox(p, e.x, e.y, e.radiusFx, e.radiusFx);
-  }
+  placePushedPilot(p, bestX, bestY);
 }
 
 /** Shielded airborne ram: pushes light airborne craft away and deals 2,500 SubHp with `lastHitSource = 'ram'`. */
@@ -892,7 +991,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
     // Airborne boss hull contact box (independent of destructible wing/pylon pods).
     if (airBossHullBox !== undefined && pilotTouchesBox(p, boss.x, boss.y, airBossHullBox.halfW, airBossHullBox.halfH, PLAYER_HITBOX_R_FX)) {
       const outcome = resolveCoreHit(world, p);
-      if (outcome === 'shatter') pushPilotOutOfBox(p, boss.x, boss.y, airBossHullBox.halfW, airBossHullBox.halfH);
+      if (outcome === 'shatter') pushPilotOutOfAirBoss(world, p, boss.x, boss.y, airBossHullBox);
       continue;
     }
 
@@ -911,7 +1010,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
       const outcome = resolveCoreHit(world, p);
       if (outcome === 'shatter') {
         if (struckEnemy.bossPartId !== null) {
-          pushPilotOutOfAirBossPart(p, struckEnemy, boss.x, boss.y, airBossHullBox);
+          pushPilotOutOfAirBoss(world, p, boss.x, boss.y, airBossHullBox, struckEnemy);
         } else {
           applyShieldedAirborneRam(p, struckEnemy);
         }
@@ -1325,6 +1424,8 @@ function hasOtherLivingOrDormantCore(world: WorldState, deadCoreUid: number, reg
 function settleKills(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   const boss = world.boss;
+  let brokenGroupsMask = 0;
+  let brokenGroupsOverflow: number[] | null = null;
   for (let i = 0; i < enemies.length; i++) {
     const e = at(enemies, i);
     if (!e.active || e.hpSub > 0) continue;
@@ -1388,11 +1489,29 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         }
       }
       if (remainingInGroup === 0) {
-        const broken = pushEvent(world.events, 'boss_armor_broken', world.tick);
-        if (broken !== null) {
-          broken.xFx = boss.x;
-          broken.yFx = boss.y;
-          broken.value = destroyedGroup;
+        let alreadyEmitted = false;
+        if (destroyedGroup >= 0 && destroyedGroup < 31) {
+          const bit = 1 << destroyedGroup;
+          if ((brokenGroupsMask & bit) !== 0) {
+            alreadyEmitted = true;
+          } else {
+            brokenGroupsMask |= bit;
+          }
+        } else {
+          if (brokenGroupsOverflow === null) brokenGroupsOverflow = [];
+          if (brokenGroupsOverflow.includes(destroyedGroup)) {
+            alreadyEmitted = true;
+          } else {
+            brokenGroupsOverflow.push(destroyedGroup);
+          }
+        }
+        if (!alreadyEmitted) {
+          const broken = pushEvent(world.events, 'boss_armor_broken', world.tick);
+          if (broken !== null) {
+            broken.xFx = boss.x;
+            broken.yFx = boss.y;
+            broken.value = destroyedGroup;
+          }
         }
       }
       continue;

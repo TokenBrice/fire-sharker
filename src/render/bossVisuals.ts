@@ -81,6 +81,8 @@ export interface BossPartVisualSpec {
   readonly partId: string;
   /** Armor group this hardpoint belongs to. */
   readonly armorGroup: number;
+  /** Optional 0-based `BossPartDef.activeFromPhase` (dormant until `boss.phaseIndex >= activeFromPhase`). */
+  readonly activeFromPhase?: number;
   /** Logical X/Y offset from boss center `(bx, by)`. */
   readonly offsetX: number;
   readonly offsetY: number;

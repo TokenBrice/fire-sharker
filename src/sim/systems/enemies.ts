@@ -425,6 +425,7 @@ export function spawnEnemyAttack(
 
 function isBulletOffscreen(b: EnemyBulletSlot): boolean {
   if (b.isBeam && b.lengthFx > 0) {
+    const margin = BULLET_OFFSCREEN_MARGIN_FX + maxInt(0, b.radiusFx);
     const endX = b.x + fxMul(fxCos(b.angleAng), b.lengthFx);
     const endY = b.y + fxMul(fxSin(b.angleAng), b.lengthFx);
     const minX = minInt(b.x, endX);
@@ -432,10 +433,10 @@ function isBulletOffscreen(b: EnemyBulletSlot): boolean {
     const minY = minInt(b.y, endY);
     const maxY = maxInt(b.y, endY);
     return (
-      maxX < -BULLET_OFFSCREEN_MARGIN_FX ||
-      minX > PLAYFIELD_W_FX + BULLET_OFFSCREEN_MARGIN_FX ||
-      maxY < -BULLET_OFFSCREEN_MARGIN_FX ||
-      minY > PLAYFIELD_H_FX + BULLET_OFFSCREEN_MARGIN_FX
+      maxX < -margin ||
+      minX > PLAYFIELD_W_FX + margin ||
+      maxY < -margin ||
+      minY > PLAYFIELD_H_FX + margin
     );
   }
   return (
@@ -446,13 +447,15 @@ function isBulletOffscreen(b: EnemyBulletSlot): boolean {
   );
 }
 
-function stepEnemyBullets(world: WorldState): void {
+function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number): void {
   const bullets = world.pools.enemyBullets;
   for (let i = 0; i < bullets.length; i++) {
     const b = bullets[i] as EnemyBulletSlot;
     if (!b.active) continue;
     if (b.telegraphTicks > 0) {
-      b.telegraphTicks -= 1;
+      // Beams emitted during `stepEnemies` on this tick keep their full telegraph count
+      // through this tick's collision pass, matching boss beams emitted in `stepBossAI`.
+      if (b.uid < deferTelegraphFromUid) b.telegraphTicks -= 1;
       continue;
     }
     b.x += b.vx;
@@ -476,7 +479,8 @@ function stepHazards(world: WorldState): void {
 
 export function stepMotionAndEnemyAI(world: WorldState, registry: ContentRegistry): void {
   stepPlayerShots(world);
+  const uidBeforeEnemies = world.nextUid;
   stepEnemies(world, registry);
-  stepEnemyBullets(world);
+  stepEnemyBullets(world, uidBeforeEnemies);
   stepHazards(world);
 }

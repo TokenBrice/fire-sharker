@@ -435,6 +435,13 @@ function decodeFileStore(raw: string | null): DecodedFileStore {
     throw new FileStoreError('Save store is corrupt: unrecognized save document', 'load');
   }
 
+  if (isRecord(squadron) && typeof squadron.schemaVersion === 'number' && squadron.schemaVersion > 2) {
+    throw new FileStoreError(
+      `Save store squadron schema version ${String(squadron.schemaVersion)} is not supported`,
+      'load',
+    );
+  }
+
   let retiredOwnerId: string | null = null;
   let retiredV1Checkpoint = false;
   if (checkpoint !== undefined && (!isRecord(checkpoint) || checkpoint.schemaVersion !== 2)) {
@@ -545,8 +552,8 @@ class FileTxStore implements TxStore {
     const records = decoded.records;
     const json = serializeFileStore(records);
     if (decoded.needsRewrite) {
-      this.onUpgradeHook?.();
       try {
+        this.onUpgradeHook?.();
         await this.bridge.writeStoreAtomic(json);
       } catch (err) {
         throw new FileStoreError(`Save store upgrade failed: ${errorDetail(err)}`, 'upgrade');

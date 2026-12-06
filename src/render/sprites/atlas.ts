@@ -165,7 +165,6 @@ export function needsSilhouetteSprite(raw: AtlasBakedInput): boolean {
     id.startsWith('fx_afterburner_') ||
     id.startsWith('wing_pod_lv') ||
     id.startsWith('husk_') ||
-    id.startsWith('train_') ||
     id.includes('_hull_scar_') ||
     id.includes('_treads_') ||
     id.includes('_turret_wreck')

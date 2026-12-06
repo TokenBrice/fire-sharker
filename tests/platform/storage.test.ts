@@ -1453,17 +1453,28 @@ describe('TauriFileStorage / FileTxStore', () => {
     expect(store.primary).toBe(truncated);
     expect(store.writes).toEqual([]);
 
-    // Valid JSON objects that are not a recognizable store document are refused as well.
+    // Valid JSON objects that are not a recognizable store document (or carry future squadron schemas) are refused as well.
     for (const [doc, pattern] of [
       [JSON.stringify({ hello: 'world' }), /unrecognized/],
       [JSON.stringify({ formatVersion: 7, squadron: null, checkpoint: null }), /not supported/],
+      [JSON.stringify({ formatVersion: 2, squadron: { schemaVersion: 3, salvage: 999 }, checkpoint: null }), /not supported/],
       [JSON.stringify({ formatVersion: 2 }), /without records/],
       [JSON.stringify({ format: 'fire_sharker_save' }), /without a save/],
     ] as const) {
       store.primary = doc;
+      await expect(createTauriFileStorageAdapter(store)).rejects.toMatchObject({ name: 'FileStoreError', reason: 'load' });
       await expect(createTauriFileStorageAdapter(store)).rejects.toThrow(pattern);
       expect(store.primary).toBe(doc);
     }
+    expect(store.writes).toEqual([]);
+
+    // Forward-compat future squadron schemaVersion > 2 never gets silently wiped via createStorageAdapter.
+    const futureDoc = JSON.stringify({ formatVersion: 2, squadron: { schemaVersion: 3, salvage: 999 }, checkpoint: null });
+    store.primary = futureDoc;
+    const futureFallback = track(await createStorageAdapter({ tauriBridge: store }));
+    expect(futureFallback).toBeInstanceOf(MemoryStorageAdapter);
+    expect(futureFallback.durabilityWarning).toBe(FILE_STORE_CORRUPT_WARNING);
+    expect(store.primary).toBe(futureDoc);
     expect(store.writes).toEqual([]);
 
     // Unparseable JSON that slips past native validation is still an explicit load error.
@@ -1486,14 +1497,27 @@ describe('TauriFileStorage / FileTxStore', () => {
     await expect(createTauriFileStorageAdapter(store)).rejects.toMatchObject({ name: 'FileStoreError', reason: 'upgrade' });
     expect(store.primary).toBe(legacy);
 
-    // A failing onUpgradeHook aborts the upgrade the same way (DB v1->v2 rollback parity).
+    // A failing onUpgradeHook aborts the upgrade as FileStoreError('upgrade') (DB v1->v2 rollback parity).
     await expect(
       createTauriFileStorageAdapter(store, {
         onUpgradeHook: () => {
           throw new Error('simulated quota failure during upgrade');
         },
       }),
-    ).rejects.toThrow(/simulated quota failure during upgrade/);
+    ).rejects.toMatchObject({ name: 'FileStoreError', reason: 'upgrade', message: expect.stringMatching(/simulated quota failure during upgrade/) });
+    expect(store.primary).toBe(legacy);
+
+    // And createStorageAdapter maps a failing onUpgradeHook cleanly to FILE_STORE_UPGRADE_FALLBACK_WARNING.
+    const hookFallback = track(
+      await createStorageAdapter({
+        tauriBridge: store,
+        onUpgradeHook: () => {
+          throw new Error('simulated hook failure');
+        },
+      }),
+    );
+    expect(hookFallback).toBeInstanceOf(MemoryStorageAdapter);
+    expect(hookFallback.durabilityWarning).toBe(FILE_STORE_UPGRADE_FALLBACK_WARNING);
     expect(store.primary).toBe(legacy);
 
     const storage = track(await createTauriFileStorageAdapter(store));
