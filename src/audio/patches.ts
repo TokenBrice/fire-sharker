@@ -524,6 +524,383 @@ export const PSG_SQUARE: PsgPatch = {
   gain: 0.2,
 };
 
+// ---------------------------------------------------------------------------
+// v1.0 SFX patches — evolution procs, wingmen, avionics, layered bombs, boss cues
+// ---------------------------------------------------------------------------
+
+/** High-voltage arc crack: FB-7 noise summed with bright ×7/×13 partials and a 14-semitone snap. */
+export const SFX_ARC_CRACK: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_arc_crack',
+  alg: 7,
+  fb: 7,
+  ops: [
+    op(1, 20, 0, 0.06, 15, 0, 0.02),
+    op(7, 30, 0, 0.05, 15, 0, 0.02, 2),
+    op(13, 34, 0, 0.04, 15, 0, 0.02, -3),
+    op(2, 26, 0, 0.06, 15, 0, 0.02),
+  ],
+  gain: 0.5,
+  pitchSweep: { semitones: 14, time: 0.012 },
+};
+
+/** Fast-clocked white-noise static (arc / rail / EMP crackle). */
+export const PSG_STATIC: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_static',
+  mode: 'white',
+  divider: 1,
+  attack: 0,
+  decay: 0.07,
+  sustain: 15,
+  release: 0.01,
+  gain: 0.3,
+};
+
+/** Resonant low-mid thump: pure 1→2→3→4 cascade with a narrow-band index. */
+export const SFX_RESO_THUMP: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_reso_thump',
+  alg: 0,
+  fb: 2,
+  ops: [
+    op(1, 18, 0, 0.3, 15, 0, 0.08),
+    op(3, 40, 0, 0.25, 15, 0, 0.08),
+    op(1, 30, 0, 0.3, 15, 0, 0.08),
+    op(1, 0, 0, 0.35, 15, 0, 0.1),
+  ],
+  gain: 0.55,
+  pitchSweep: { semitones: 7, time: 0.08 },
+};
+
+/** Incendiary sizzle: mid-clocked noise with a soft 5 ms attack. */
+export const PSG_SIZZLE: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_sizzle',
+  mode: 'white',
+  divider: 2,
+  attack: 0.005,
+  decay: 0.35,
+  sustain: 15,
+  release: 0.08,
+  gain: 0.22,
+};
+
+/** Flak airburst pop: FB-7 noise into an inharmonic ×3/×5/×7 metallic cluster. */
+export const SFX_FLAK_POP: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_flak_pop',
+  alg: 6,
+  fb: 7,
+  ops: [
+    op(15, 14, 0, 0.09, 15, 0, 0.03),
+    op(1, 22, 0, 0.08, 15, 0, 0.03),
+    op(3, 30, 0, 0.07, 15, 0, 0.03, 3),
+    op(7, 32, 0, 0.06, 15, 0, 0.03, -3),
+  ],
+  gain: 0.42,
+  pitchSweep: { semitones: 10, time: 0.02 },
+};
+
+/** Heavy scatter thump: one gritty modulator driving ×1/×2/×3 carriers with an 18-semitone drop. */
+export const SFX_SCATTER_THUMP: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_scatter_thump',
+  alg: 5,
+  fb: 6,
+  ops: [
+    op(1, 22, 0, 0.3, 15, 0, 0.08),
+    op(1, 4, 0, 0.28, 15, 0, 0.08),
+    op(2, 16, 0, 0.2, 15, 0, 0.08, 1),
+    op(3, 22, 0, 0.16, 15, 0, 0.08, -1),
+  ],
+  gain: 0.7,
+  pitchSweep: { semitones: 18, time: 0.06 },
+};
+
+/** Railgun crack: ×15/×14 shriek partials with an instant 24-semitone snap. */
+export const SFX_RAIL_CRACK: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_rail_crack',
+  alg: 4,
+  fb: 7,
+  ops: [
+    op(15, 12, 0, 0.05, 15, 0, 0.02),
+    op(14, 20, 0, 0.05, 15, 0, 0.02, 1),
+    op(1, 24, 0, 0.04, 15, 0, 0.02),
+    op(9, 26, 0, 0.05, 15, 0, 0.02, -1),
+  ],
+  gain: 0.55,
+  pitchSweep: { semitones: 24, time: 0.01 },
+};
+
+/** Falling sweep (rail pierce tail, beam discharge). */
+export const SFX_SWEEP_DOWN: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_sweep_down',
+  alg: 4,
+  fb: 3,
+  ops: [
+    op(1, 28, 0, 0.6, 15, 0, 0.05),
+    op(1, 4, 0.004, 0.6, 15, 0, 0.06),
+    op(2, 34, 0, 0.5, 15, 0, 0.05),
+    op(2, 12, 0.004, 0.5, 15, 0, 0.06),
+  ],
+  gain: 0.34,
+  pitchSweep: { semitones: 24, time: 0.14 },
+};
+
+/** Backdraft "whoomp": fast low-clocked noise whose pitch falls an octave. */
+export const PSG_WHOOMP: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_whoomp',
+  mode: 'white',
+  divider: 4,
+  attack: 0.005,
+  decay: 0.5,
+  sustain: 15,
+  release: 0.12,
+  gain: 0.4,
+  pitchSweep: { semitones: 12, time: 0.15 },
+};
+
+/** Backdraft ignition boom: long noisy cascade with a 20-semitone drop. */
+export const SFX_BACKDRAFT: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_backdraft',
+  alg: 0,
+  fb: 7,
+  ops: [
+    op(2, 20, 0, 0.6, 15, 0, 0.15),
+    op(1, 24, 0, 0.5, 15, 0, 0.15),
+    op(1, 22, 0, 0.45, 15, 0, 0.15),
+    op(1, 0, 0, 0.8, 15, 0, 0.2),
+  ],
+  gain: 0.7,
+  pitchSweep: { semitones: 20, time: 0.1 },
+};
+
+/** Wingman dart: bright rising 12-semitone pew. */
+export const SFX_DART: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_dart',
+  alg: 4,
+  fb: 4,
+  ops: [
+    op(1, 24, 0, 0.08, 15, 0, 0.03),
+    op(2, 10, 0, 0.07, 15, 0, 0.03),
+    op(3, 30, 0, 0.06, 15, 0, 0.03),
+    op(4, 14, 0, 0.07, 15, 0, 0.03),
+  ],
+  gain: 0.3,
+  pitchSweep: { semitones: -12, time: 0.03 },
+};
+
+/** Micro-missile launch whoosh. */
+export const PSG_MISSILE: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_missile',
+  mode: 'white',
+  divider: 5,
+  attack: 0.01,
+  decay: 0.4,
+  sustain: 15,
+  release: 0.1,
+  gain: 0.28,
+  pitchSweep: { semitones: 7, time: 0.2 },
+};
+
+/** Point-defense zap: inharmonic ×9/×13/×7 shriek with a 15-semitone snap in 12 ms. */
+export const SFX_PD_ZAP: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_pd_zap',
+  alg: 7,
+  fb: 6,
+  ops: [
+    op(9, 22, 0, 0.035, 15, 0, 0.015),
+    op(13, 28, 0, 0.03, 15, 0, 0.015, 2),
+    op(1, 18, 0, 0.04, 15, 0, 0.015),
+    op(7, 30, 0, 0.03, 15, 0, 0.015, -2),
+  ],
+  gain: 0.4,
+  pitchSweep: { semitones: 15, time: 0.012 },
+};
+
+/** Afterburner roar: mid-clocked noise with a 30 ms attack and a falling octave. */
+export const PSG_AFTERBURNER: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_afterburner',
+  mode: 'white',
+  divider: 9,
+  attack: 0.03,
+  decay: 0.7,
+  sustain: 15,
+  release: 0.15,
+  gain: 0.32,
+  pitchSweep: { semitones: 12, time: 0.25 },
+};
+
+/** FM jet roar: FB-7 ×15 noise into detuned ×1/×2 carriers with fast vibrato. */
+export const SFX_ROAR: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_roar',
+  alg: 6,
+  fb: 7,
+  ops: [
+    op(15, 10, 0, 0.7, 15, 0, 0.15),
+    op(1, 24, 0, 0.7, 15, 0, 0.15),
+    op(1, 20, 0, 0.7, 15, 0, 0.15, 2),
+    op(2, 26, 0, 0.7, 15, 0, 0.15, -2),
+  ],
+  gain: 0.35,
+  pitchSweep: { semitones: 12, time: 0.2 },
+  vibrato: { rate: 11, cents: 30, delay: 0 },
+};
+
+/** Lock-on chirp: short rising 7-semitone blip. */
+export const SFX_CHIRP: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_chirp',
+  alg: 4,
+  fb: 2,
+  ops: [
+    op(1, 26, 0, 0.1, 15, 0, 0.03),
+    op(1, 8, 0, 0.09, 15, 0, 0.03),
+    op(2, 32, 0, 0.08, 15, 0, 0.03),
+    op(1, 14, 0, 0.08, 15, 0, 0.03),
+  ],
+  gain: 0.32,
+  pitchSweep: { semitones: -7, time: 0.03 },
+};
+
+/** EMP sweep: slow-attack tone with a long 19-semitone fall and a 9 Hz wobble. */
+export const SFX_EMP: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_emp',
+  alg: 4,
+  fb: 1,
+  ops: [
+    op(1, 18, 0.08, 0.9, 15, 0, 0.2),
+    op(1, 6, 0.08, 0.9, 15, 0, 0.2),
+    op(3, 30, 0.08, 0.8, 15, 0, 0.2),
+    op(1, 10, 0.08, 0.9, 15, 0, 0.2),
+  ],
+  gain: 0.36,
+  pitchSweep: { semitones: 19, time: 0.5 },
+  vibrato: { rate: 9, cents: 45, delay: 0 },
+};
+
+/** Metallic salvage chime: inharmonic ×3/×4/×7/×11 additive bell. */
+export const SFX_CHIME: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_chime',
+  alg: 7,
+  fb: 0,
+  ops: [
+    op(3, 26, 0, 0.6, 15, 0, 0.25),
+    op(4, 30, 0, 0.55, 15, 0, 0.25, 2),
+    op(7, 34, 0, 0.5, 15, 0, 0.25, -2),
+    op(11, 22, 0, 0.45, 15, 0, 0.25),
+  ],
+  gain: 0.3,
+};
+
+/** Sub drop: pure sine falling 24 semitones over a quarter second. */
+export const SFX_SUB_DROP: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_sub_drop',
+  alg: 0,
+  fb: 0,
+  ops: [
+    op(1, 40, 0, 0.6, 15, 0, 0.2),
+    op(1, 44, 0, 0.6, 15, 0, 0.2),
+    op(1, 36, 0, 0.6, 15, 0, 0.2),
+    op(1, 0, 0, 0.6, 15, 0, 0.2),
+  ],
+  gain: 0.8,
+  pitchSweep: { semitones: 24, time: 0.25 },
+};
+
+/** Incendiary carpet roar: slow low-clocked noise bed. */
+export const PSG_ROAR: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_roar',
+  mode: 'white',
+  divider: 18,
+  attack: 0.02,
+  decay: 1.4,
+  sustain: 15,
+  release: 0.25,
+  gain: 0.34,
+  pitchSweep: { semitones: 5, time: 0.4 },
+};
+
+/** Capacitor charge whine: slow-attack sine swelling up 19 semitones with vibrato. */
+export const SFX_WHINE: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_whine',
+  alg: 0,
+  fb: 0,
+  ops: [
+    op(1, 30, 0.25, 1.0, 8, 0, 0.08),
+    op(1, 40, 0.25, 1.0, 8, 0, 0.08),
+    op(1, 34, 0.25, 1.0, 8, 0, 0.08),
+    op(1, 4, 0.25, 1.0, 8, 0, 0.08),
+  ],
+  gain: 0.42,
+  pitchSweep: { semitones: -19, time: 0.45 },
+  vibrato: { rate: 6, cents: 25, delay: 0.1 },
+};
+
+/** Heavy beam discharge: sustained additive ×1/×2/×3/×4 stack with fast vibrato. */
+export const SFX_DISCHARGE: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_discharge',
+  alg: 7,
+  fb: 6,
+  ops: [
+    op(1, 16, 0, 0.7, 15, 0, 0.12),
+    op(2, 20, 0, 0.7, 15, 0, 0.12, 1),
+    op(3, 24, 0, 0.6, 15, 0, 0.12),
+    op(4, 28, 0, 0.6, 15, 0, 0.12, -1),
+  ],
+  gain: 0.36,
+  pitchSweep: { semitones: 12, time: 0.3 },
+  vibrato: { rate: 14, cents: 30, delay: 0 },
+};
+
+/** Armored clang: inharmonic ×1/×3/×5/×2 metallic decay. */
+export const SFX_CLANG: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_clang',
+  alg: 7,
+  fb: 2,
+  ops: [
+    op(1, 24, 0, 0.5, 15, 0, 0.2),
+    op(3, 28, 0, 0.45, 15, 0, 0.2, 3),
+    op(5, 30, 0, 0.4, 15, 0, 0.2, -3),
+    op(2, 20, 0, 0.5, 15, 0, 0.2, 1),
+  ],
+  gain: 0.42,
+  pitchSweep: { semitones: 5, time: 0.03 },
+};
+
+/** Mechanical clunk: (1 + (2→3)) → 4 with a 10-semitone knock. */
+export const SFX_CLUNK: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_clunk',
+  alg: 2,
+  fb: 4,
+  ops: [
+    op(1, 26, 0, 0.12, 15, 0, 0.05),
+    op(1, 20, 0, 0.1, 15, 0, 0.05),
+    op(4, 30, 0, 0.08, 15, 0, 0.05),
+    op(1, 4, 0, 0.14, 15, 0, 0.05),
+  ],
+  gain: 0.5,
+  pitchSweep: { semitones: 10, time: 0.025 },
+};
+
 const ALL_PATCHES: readonly SynthPatch[] = [
   BASS_SLAP,
   LEAD_HEROIC,
@@ -559,6 +936,30 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   SFX_FALL,
   PSG_WHOOSH,
   PSG_SQUARE,
+  SFX_ARC_CRACK,
+  PSG_STATIC,
+  SFX_RESO_THUMP,
+  PSG_SIZZLE,
+  SFX_FLAK_POP,
+  SFX_SCATTER_THUMP,
+  SFX_RAIL_CRACK,
+  SFX_SWEEP_DOWN,
+  PSG_WHOOMP,
+  SFX_BACKDRAFT,
+  SFX_DART,
+  PSG_MISSILE,
+  SFX_PD_ZAP,
+  PSG_AFTERBURNER,
+  SFX_ROAR,
+  SFX_CHIRP,
+  SFX_EMP,
+  SFX_CHIME,
+  SFX_SUB_DROP,
+  PSG_ROAR,
+  SFX_WHINE,
+  SFX_DISCHARGE,
+  SFX_CLANG,
+  SFX_CLUNK,
 ];
 
 /** Patch bank keyed by patch name (shared by the worklet and tests). */

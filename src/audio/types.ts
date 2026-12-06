@@ -69,7 +69,14 @@ export interface AudioSimEvent {
   readonly armored?: boolean;
   /** `enemy_destroyed`: explosion class. */
   readonly size?: ExplosionSize;
-  /** `pickup_collected`: pickup kind (`power`, `medal`, `bomb`, `shield`, ...). */
+  /**
+   * Sub-kind payload. `pickup_collected`: pickup kind (`power`, `medal`, `bomb`, `shield`, ...).
+   * Known values: `evolution_proc` → `'arc_chain' | 'napalm_ignite' | 'flak_burst' |
+   * 'backdraft' | 'buckshot' | 'rail_pierce'`; `wingman_fired` → `'flank_turrets' | 'micro_missile' |
+   * 'point_defense'`; `boss_attack_cue` → `'beam_charge' | 'beam_fire' | 'shutter_clang' | 'mine_deploy'`;
+   * `avionics_activated` → `'afterburner' | 'drone_focus'`; `bomb_detonated` → `'salvage_emp' |
+   * 'napalm_barrage'`; `weapon_level_up` → `'max'`; `power_pickup` → `'surplus'`.
+   */
   readonly kind?: string;
   /** `pickup_collected` (medal): current medal-chain index → climbing bell pitch; `enemy_hit`: weaponLevel. */
   readonly chain?: number;
@@ -179,10 +186,17 @@ export type SfxId =
   | 'shot_flame_hi'
   | 'shot_beam_hi'
   | 'wingman_shot'
+  | 'wingman_flank_dart'
+  | 'wingman_missile_launch'
+  | 'wingman_pd_zap'
   | 'weapon_swap'
   | 'avionics'
+  | 'avio_afterburner_dash'
+  | 'avio_drone_focus'
   | 'bomb_launch'
   | 'bomb_detonate'
+  | 'bomb_salvage_emp'
+  | 'bomb_napalm_barrage'
   | 'deathbomb_save'
   | 'shield_shatter'
   | 'shield_ready'
@@ -200,12 +214,19 @@ export type SfxId =
   | 'proc_arc_chain'
   | 'proc_napalm_ignite'
   | 'proc_flak_burst'
+  | 'evol_buckshot_blast'
+  | 'evol_rail_pierce'
+  | 'evol_backdraft_burst'
   | 'boss_warning'
   | 'boss_spawn'
   | 'boss_hardpoint'
   | 'boss_armor_break'
   | 'boss_phase_shift'
   | 'boss_attack_cue'
+  | 'boss_beam_charge'
+  | 'boss_beam_fire'
+  | 'boss_shutter_clang'
+  | 'boss_mine_deploy'
   | 'boss_defeat_chain'
   | 'pickup_power'
   | 'pickup_power_surplus'
