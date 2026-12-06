@@ -399,7 +399,8 @@ export function showAvionicsRow(p: Pick<PilotHudSnapshot, 'avionicsCooldownRemai
 function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tags: PilotPanelHangarTags; readonly s: HudSnapshot }) {
   const slot = p.pilot === 0 ? 'p1' : 'p2';
   const status = pilotStatusLabel(p.status);
-  const airframe = AIRFRAMES[tags.airframeId];
+  const activeAirframeId = p.airframeId ?? tags.airframeId;
+  const airframe = AIRFRAMES[activeAirframeId];
   const swapMax = Math.max(airframe.swapRampTicks, p.swapRampTicksRemaining, 1);
   const evolution = p.activeEvolutionId !== null ? STRINGS_EN.evolutions[p.activeEvolutionId].name.toUpperCase() : null;
   const isMax = p.weaponLevel === 4;
@@ -426,7 +427,9 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
     >
       <header className="fs-pilot-head">
         <span className="fs-pilot-tag">{p.pilot === 0 ? '1P' : '2P'}</span>
-        <span className="fs-pilot-airframe">{STRINGS_EN.airframes[tags.airframeId].name.toUpperCase()}</span>
+        <span className="fs-pilot-airframe" data-testid={`hud-airframe-${slot}`}>
+          {STRINGS_EN.airframes[activeAirframeId].name.toUpperCase()}
+        </span>
         <Badge tone={status.tone === 'ok' ? 'emerald' : status.tone === 'warn' ? 'amber' : status.tone === 'danger' ? 'crimson' : 'off'} pulse={status.tone === 'danger'}>
           {status.label}
         </Badge>
@@ -649,7 +652,7 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
             75% ARMOR ACTIVE
           </Badge>
         ) : (
-          <Badge tone="emerald" pulse testId="boss-armor">
+          <Badge tone="emerald" pulse testId="boss-armor" className="fs-boss-armor-broken">
             ARMOR BROKEN!
           </Badge>
         )}

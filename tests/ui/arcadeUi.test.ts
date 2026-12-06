@@ -1,4 +1,8 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import type { GameActions, PilotHudSnapshot } from '@app/hudStore';
+import type { AirframeId } from '@content/types';
 import type { PilotLoadout, SquadronSaveV1 } from '@content/saveTypes';
 import {
   bossOutcomeLabel,
@@ -47,6 +51,7 @@ import { costShortfall } from '@ui/viz/CostTag';
 import { SETTING_ROWS, activateSetting, adjustSetting, stepVolume } from '@ui/settings/SettingsPanel';
 import { promptGlyphs } from '@ui/kit';
 import {
+  CombatFrame,
   LEVEL_UP_FLASH_TICKS,
   SWAP_CUE_PULSE_TICKS,
   formatSwapKeyCap,
@@ -681,5 +686,60 @@ describe('viz + settings helpers', () => {
     expect(promptGlyphs('confirm', 'gamepad', 'ps')[0]).toMatchObject({ kind: 'ps' });
     expect(promptGlyphs('confirm', 'pointer', 'generic')).toEqual([{ kind: 'icon', icon: 'mouse' }]);
     expect(promptGlyphs('cancel', 'keyboard', 'generic', ['X'])).toEqual([{ kind: 'cap', text: 'X' }]);
+  });
+
+  it('CombatFrame displays the active sortie airframe name even when saved p1Loadout is chassis_balanced', () => {
+    const noop = (): void => undefined;
+    const actions: GameActions = {
+      startSortie: noop,
+      resumeCheckpoint: noop,
+      discardCheckpoint: noop,
+      openHangar: noop,
+      openTitle: noop,
+      setPaused: noop,
+      restartSortie: noop,
+      abortToHangar: noop,
+      submitRetrofitAction: noop,
+      exportReplayJson: () => null,
+      downloadReplay: noop,
+      toggleFullscreen: noop,
+      unlockAudio: noop,
+      setCoopMode: noop,
+      swapCoopInputSources: noop,
+      updatePilotLoadout: noop,
+      equipModule: noop,
+      craftEvolution: () => false,
+      craftModuleTier: () => false,
+      unlockBlueprintWithFragments: () => false,
+      unlockAirframe: () => false,
+      selectAirframe: noop,
+      updateSettings: noop,
+      playUiCue: noop,
+    };
+
+    const cases: readonly (readonly [AirframeId, string])[] = [
+      ['chassis_interceptor', 'VALKYRIE'],
+      ['chassis_gunship', 'IRONCLAD'],
+      ['chassis_phantom', 'PHANTOM'],
+    ];
+
+    for (const [airframeId, expectedLabel] of cases) {
+      const base = makeHudSnapshot({ screen: 'combat' });
+      expect(base.save.p1Loadout.airframeId).toBe('chassis_balanced');
+      const liveP1: PilotHudSnapshot = { ...base.pilots[0], airframeId };
+      const snapshot = makeHudSnapshot({
+        screen: 'combat',
+        pilots: [liveP1, base.pilots[1]],
+        save: {
+          ...base.save,
+          p1Loadout: { ...base.save.p1Loadout, airframeId: 'chassis_balanced' },
+        },
+      });
+      const html = renderToStaticMarkup(
+        createElement(CombatFrame, { snapshot, actions, canvasMountRef: { current: null } }),
+      );
+      expect(html).toContain(expectedLabel);
+      expect(html).not.toContain('MK-I FIRE SHARK');
+    }
   });
 });

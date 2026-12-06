@@ -6,7 +6,7 @@
  * rasterizes the exact group-composited `L4_PlayerFire` footprint every tick.
  */
 import { describe, expect, it } from 'vitest';
-import type { EvolutionId, ResolvedPilotLoadout, WeaponId } from '@content/types';
+import type { AirframeId, EvolutionId, ResolvedPilotLoadout, WeaponId } from '@content/types';
 import { WEAPONS } from '@content/weapons';
 import { FX_SCALE, SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, SHARK_FIRE_MAX_EDGE_FX } from '@sim/constants';
 import { ANGLE_UP, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
@@ -39,6 +39,7 @@ import {
 import { rasterizeText } from '@render/pixelFont';
 import {
   PixiRenderer,
+  bossSplitHalfPositions,
   interpBossCoord,
   interpEnemyX,
   interpEnemyY,
@@ -50,7 +51,13 @@ import {
   wingtipPips,
   wrapAngle,
 } from '@render/renderer';
-import { bakeProceduralSprites, type RawBakedSprite, type SpriteId } from '@render/sprites/proceduralBakery';
+import {
+  airframeSpriteId,
+  bakeProceduralSprites,
+  type BankIdx,
+  type RawBakedSprite,
+  type SpriteId,
+} from '@render/sprites/proceduralBakery';
 import {
   BOMB_RING_TICKS,
   HIT_FLASH_TICKS,
@@ -317,7 +324,7 @@ describe('v01b coverage measurer semantics', () => {
   it('a single unscaled on-screen shot covers exactly its alpha > 0 native 2× pixels', () => {
     const s = measurePlayerVfxCoverage([shot(135, 180)], baked);
     expect(s.coveredRenderPx).toBe(alphaCount('shot_flame_lv4'));
-    expect(s.coveredPx).toBe(Math.round(s.coveredRenderPx / 4));
+    expect(s.coveredPx).toBe(Math.ceil(s.coveredRenderPx / 4));
     expect(s.coverageRatio).toBeCloseTo(s.coveredRenderPx / (PLAYFIELD_W * PLAYFIELD_H * 4), 12);
     expect(s.withinBudget).toBe(true);
   });
@@ -971,20 +978,34 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
         expect(Math.abs(l.dx)).toBeLessThanOrEqual(10);
       }
     }
-    // Plane art wing rows: pips sit on opaque wing pixels of ALL 4 Hangar 40×44 (2×) airframes.
-    const airframes = [
-      ['chassis_balanced', 'airframe_balanced_p1_b0'],
-      ['chassis_interceptor', 'airframe_interceptor_p1_b0'],
-      ['chassis_gunship', 'airframe_gunship_p1_b0'],
-      ['chassis_phantom', 'airframe_phantom_p1_b0'],
-    ] as const;
-    for (const [airframeId, spriteId] of airframes) {
-      const plane = baked.get(spriteId)!;
-      for (const pip of wingtipPips(4, 0, airframeId)) {
-        for (let k = 0; k < pip.w; k++) {
-          const sx = 20 + (pip.dx + k) * 2;
-          const sy = 22 + pip.dy * 2;
-          expect(plane.rgba[(sy * plane.width + sx) * 4 + 3], `${spriteId} pip @${sx},${sy}`).toBe(255);
+    // Zero-GC: repeated lookups return the exact same static precomputed array.
+    expect(wingtipPips(1)).toBe(wingtipPips(1));
+    expect(wingtipPips(4, 0, 'chassis_balanced')).toBe(wingtipPips(4, 0, 'chassis_balanced'));
+
+    // Plane art wing rows: ALL 4 native pixels per logical pip pixel sit on opaque (alpha===255)
+    // wing pixels across ALL 4 Hangar 40×44 (2×) airframes × ALL 5 banking angles (-2..+2) × ALL levels (2..4).
+    const airframes: readonly AirframeId[] = [
+      'chassis_balanced',
+      'chassis_interceptor',
+      'chassis_gunship',
+      'chassis_phantom',
+    ];
+    const banks: readonly BankIdx[] = [-2, -1, 0, 1, 2];
+    for (const airframeId of airframes) {
+      for (const bank of banks) {
+        const spriteId = airframeSpriteId(airframeId, 0, bank);
+        const plane = baked.get(spriteId)!;
+        for (const level of [2, 3, 4] as const) {
+          for (const pip of wingtipPips(level, bank, airframeId)) {
+            for (let k = 0; k < pip.w; k++) {
+              const sx = 20 + (pip.dx + k) * 2;
+              const sy = 22 + pip.dy * 2;
+              expect(plane.rgba[(sy * plane.width + sx) * 4 + 3], `${spriteId} Lv${level} (${sx},${sy})`).toBe(255);
+              expect(plane.rgba[(sy * plane.width + (sx + 1)) * 4 + 3], `${spriteId} Lv${level} (${sx + 1},${sy})`).toBe(255);
+              expect(plane.rgba[((sy + 1) * plane.width + sx) * 4 + 3], `${spriteId} Lv${level} (${sx},${sy + 1})`).toBe(255);
+              expect(plane.rgba[((sy + 1) * plane.width + (sx + 1)) * 4 + 3], `${spriteId} Lv${level} (${sx + 1},${sy + 1})`).toBe(255);
+            }
+          }
         }
       }
     }
@@ -1415,6 +1436,23 @@ describe('v01a thermal flak ring: shaken with the boss, under enemy bullets', ()
     for (const a of [0, 0.25, 0.5, 0.75, 1]) {
       expect(interpBossCoord(x, vx, a)).toBe(Math.round((x - vx * (1 - a)) / FX_SCALE));
       expect(Number.isInteger(interpBossCoord(x, vx, a))).toBe(true);
+    }
+  });
+
+  it('bossSplitHalfPositions separates port and starboard hulk halves strictly by 2 * splitGapPx', () => {
+    const wx = 135;
+    const [baseL, baseR] = bossSplitHalfPositions(wx, 0);
+    expect(baseL).toBe(wx - 29);
+    expect(baseR).toBe(wx + 29);
+    expect(baseR - baseL).toBe(58);
+    let prevDist = baseR - baseL;
+    for (const gap of [2, 5.5, 10, 14]) {
+      const [l, r] = bossSplitHalfPositions(wx, gap);
+      expect(l).toBeCloseTo(baseL - gap, 9);
+      expect(r).toBeCloseTo(baseR + gap, 9);
+      expect(r - l).toBeCloseTo(58 + 2 * gap, 9);
+      expect(r - l).toBeGreaterThan(prevDist);
+      prevDist = r - l;
     }
   });
 });
