@@ -7,8 +7,8 @@
  *  - `src/render/sprites/bakery/bossS1.ts` (20 Boss S1 Colossus sprites on L2_GroundUnits)
  *  - `src/render/sprites/atlas.ts` (2048×1024 shelf-packer, 1px gutter extrusion, safe single-frame override)
  */
-import { describe, expect, it } from 'vitest';
-import { BufferImageSource, Texture } from 'pixi.js';
+import { describe, expect, it, vi } from 'vitest';
+import { Assets, BufferImageSource, Rectangle, Texture, type Spritesheet } from 'pixi.js';
 import type { AirframeId } from '@content/types';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
@@ -26,13 +26,16 @@ import {
   ATLAS_PAGE_H,
   ATLAS_PAGE_W,
   createPixiAtlas,
+  loadAsepriteSheet,
   type SpriteId,
 } from '@render/sprites/atlas';
 import {
   AIRFRAME_PROPULSION,
   AIRFRAME_WING_POD_SOCKETS,
+  BANK_TRANSFORMS,
   airframeSpriteId,
   bakeAirframeSprites2x,
+  bankSideScale,
   type BankIdx,
 } from '@render/sprites/bakery/airframes';
 import {
@@ -142,9 +145,9 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
 
     // Auxiliary propulsion, wing pods & 2× wingman drones
     const expectedAirframeAux: Readonly<Record<string, readonly [number, number]>> = {
-      fx_prop_blur_0: [28, 6],
-      fx_prop_blur_1: [28, 6],
-      fx_prop_blur_2: [28, 6],
+      fx_prop_blur_0: [16, 4],
+      fx_prop_blur_1: [16, 4],
+      fx_prop_blur_2: [16, 4],
       fx_afterburner_0: [12, 16],
       fx_afterburner_1: [12, 16],
       fx_afterburner_2: [12, 16],
@@ -220,8 +223,8 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
       boss_s1_turret_wreck: [36, 36],
       boss_s1_turret_wreck_1: [36, 36],
       boss_s1_core_bay: [64, 56],
-      boss_s1_shutter_left: [32, 56],
-      boss_s1_shutter_right: [32, 56],
+      boss_s1_shutter_left: [28, 48],
+      boss_s1_shutter_right: [28, 48],
       boss_s1_core_locked: [64, 56],
       boss_s1_core_exposed: [64, 56],
     };
@@ -505,5 +508,234 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     expect(sharedEmissiveSource.destroyed).toBe(true);
     expect(customSource2.destroyed).toBe(true);
     expect(() => atlas.entry(siblingId)).toThrow();
+  });
+
+  it('preserves ownsSource: false external Textures/sources via atlas-local wrappers and destroys shared ownsSource: true sources cleanly', async () => {
+    const atlas = createPixiAtlas(allUnitsMap);
+    const idA = 'airframe_balanced_p1_b0' as SpriteId;
+    const idB = 'airframe_gunship_p1_b0' as SpriteId;
+    const idC = 'airframe_interceptor_p1_b0' as SpriteId;
+    const idD = 'airframe_phantom_p1_b0' as SpriteId;
+
+    // 1. ownsSource: false wraps incoming Textures so override() and destroy() NEVER destroy external Textures or sources
+    const extSrc = new BufferImageSource({
+      resource: new Uint8ClampedArray(64 * 64 * 4).fill(255),
+      width: 64,
+      height: 64,
+      format: 'rgba8unorm',
+      alphaMode: 'premultiplied-alpha',
+      scaleMode: 'nearest',
+    });
+    const extNormSrc = new BufferImageSource({
+      resource: new Uint8ClampedArray(64 * 64 * 4).fill(128),
+      width: 64,
+      height: 64,
+      format: 'rgba8unorm',
+      alphaMode: 'no-premultiply-alpha',
+      scaleMode: 'nearest',
+    });
+    const extTex = new Texture({
+      source: extSrc,
+      frame: new Rectangle(4, 4, 40, 44),
+      orig: new Rectangle(0, 0, 40, 44),
+      trim: new Rectangle(0, 0, 40, 44),
+      rotate: 0,
+      label: 'ext:albedo',
+    });
+    const extNorm = new Texture({
+      source: extNormSrc,
+      frame: new Rectangle(8, 8, 40, 44),
+      orig: new Rectangle(0, 0, 40, 44),
+      trim: new Rectangle(0, 0, 40, 44),
+      rotate: 0,
+      label: 'ext:normal',
+    });
+
+    atlas.override(idA, extTex, { normalTexture: extNorm, pixelScale: 2, ownsSource: false });
+    const entryA = atlas.entry(idA);
+    // Wrapped in atlas-local Texture instances sharing the underlying source & frame metadata
+    expect(entryA.texture).not.toBe(extTex);
+    expect(entryA.texture.source).toBe(extSrc);
+    expect([entryA.texture.frame.x, entryA.texture.frame.y, entryA.texture.frame.width, entryA.texture.frame.height]).toEqual([4, 4, 40, 44]);
+    expect(entryA.normalTexture).not.toBe(extNorm);
+    expect(entryA.normalTexture!.source).toBe(extNormSrc);
+
+    // 2. Multi-frame shared ownsSource: true source stays alive when one frame is replaced and IS destroyed on atlas.destroy()
+    const ownedSharedSrc = new BufferImageSource({
+      resource: new Uint8ClampedArray(128 * 64 * 4).fill(220),
+      width: 128,
+      height: 64,
+      format: 'rgba8unorm',
+      alphaMode: 'premultiplied-alpha',
+      scaleMode: 'nearest',
+    });
+    const ownedFrame1 = new Texture({ source: ownedSharedSrc, frame: new Rectangle(0, 0, 40, 44), label: 'owned:1' });
+    const ownedFrame2 = new Texture({ source: ownedSharedSrc, frame: new Rectangle(44, 0, 40, 44), label: 'owned:2' });
+    atlas.override(idB, ownedFrame1, { pixelScale: 2, ownsSource: true });
+    atlas.override(idC, ownedFrame2, { pixelScale: 2, ownsSource: true });
+
+    // Overriding idB with a different source keeps ownedSharedSrc alive while idC still references it
+    const ownedSoloSrc = new BufferImageSource({
+      resource: new Uint8ClampedArray(40 * 44 * 4).fill(180),
+      width: 40,
+      height: 44,
+      format: 'rgba8unorm',
+      alphaMode: 'premultiplied-alpha',
+      scaleMode: 'nearest',
+    });
+    const ownedSoloTex = new Texture({ source: ownedSoloSrc, label: 'owned:solo' });
+    atlas.override(idB, ownedSoloTex, { pixelScale: 2, ownsSource: true });
+    expect(ownedFrame1.destroyed).toBe(true);
+    expect(ownedSharedSrc.destroyed).toBe(false);
+    expect(ownedFrame2.destroyed).toBe(false);
+
+    // 3. loadAsepriteSheet validates paired normal/emissive sidecars (skips mismatched dimensions/rotate/trim safely)
+    const goodSidecar = new Texture({
+      source: extNormSrc,
+      frame: new Rectangle(0, 0, 40, 44),
+      orig: new Rectangle(0, 0, 40, 44),
+      rotate: 0,
+    });
+    const badSidecar = new Texture({
+      source: extNormSrc,
+      frame: new Rectangle(0, 0, 32, 32), // mismatched dimensions!
+      orig: new Rectangle(0, 0, 32, 32),
+      rotate: 0,
+    });
+    const sheetAlbedo = new Texture({
+      source: extSrc,
+      frame: new Rectangle(0, 0, 40, 44),
+      orig: new Rectangle(0, 0, 40, 44),
+      rotate: 0,
+    });
+    const loadSpy = vi.spyOn(Assets, 'load').mockImplementation((async (url: string) => {
+      if (url === 'albedo.json') {
+        return { textureSource: extSrc, textures: { [`${idD}.png`]: sheetAlbedo } } as unknown as Spritesheet;
+      }
+      if (url === 'normal.json') {
+        return { textureSource: extNormSrc, textures: { [`${idD}.png`]: goodSidecar } } as unknown as Spritesheet;
+      }
+      return { textureSource: extNormSrc, textures: { [`${idD}.png`]: badSidecar } } as unknown as Spritesheet;
+    }) as typeof Assets.load);
+    try {
+      const replaced = await loadAsepriteSheet(atlas, 'albedo.json', {
+        normalJsonUrl: 'normal.json',
+        emissiveJsonUrl: 'emissive.json',
+        pixelScale: 2,
+      });
+      expect(replaced).toEqual([idD]);
+      expect(atlas.entry(idD).normalTexture).not.toBeNull();
+      expect(atlas.entry(idD).emissiveTexture).toBeNull(); // mismatched sidecar safely skipped!
+    } finally {
+      loadSpy.mockRestore();
+    }
+
+    // Destroying atlas destroys owned wrappers & ownedSharedSrc/ownedSoloSrc, but NEVER external Textures/sources
+    atlas.destroy();
+    expect(ownedSharedSrc.destroyed).toBe(true);
+    expect(ownedSoloSrc.destroyed).toBe(true);
+    expect(extTex.destroyed).toBe(false);
+    expect(extSrc.destroyed).toBe(false);
+    expect(extNorm.destroyed).toBe(false);
+    expect(extNormSrc.destroyed).toBe(false);
+    expect(sheetAlbedo.destroyed).toBe(false);
+    expect(goodSidecar.destroyed).toBe(false);
+
+    // Cleanup test-owned external fixtures
+    extTex.destroy(false);
+    extNorm.destroy(false);
+    sheetAlbedo.destroy(false);
+    goodSidecar.destroy(false);
+    badSidecar.destroy(false);
+    extSrc.destroy();
+    extNormSrc.destroy();
+  });
+
+  it('aligns propulsion offsets onto opaque b0 nacelle/nozzle pixels, keeps Gunship nacelles symmetric & twin props non-overlapping, and keeps Boss hull outer track cutouts transparent', () => {
+    // 1. Exported BANK_TRANSFORMS & bankSideScale stay consistent
+    expect(bankSideScale(-1, 0)).toBe(1);
+    expect(bankSideScale(1, 0)).toBe(1);
+    expect(bankSideScale(-1, -2)).toBe(BANK_TRANSFORMS[-2].leftScale);
+    expect(bankSideScale(1, 2)).toBe(BANK_TRANSFORMS[2].rightScale);
+
+    // 2. Every airframe's propulsion offset lands on or adjacent to (<= 1px) opaque pixels on b0
+    const chassisIds: readonly AirframeId[] = [
+      'chassis_balanced',
+      'chassis_interceptor',
+      'chassis_gunship',
+      'chassis_phantom',
+    ];
+    for (const cid of chassisIds) {
+      const b0 = airframeMap.get(airframeSpriteId(cid, 0, 0))!;
+      const spec = AIRFRAME_PROPULSION[cid];
+      for (const [ox, oy] of spec.offsets) {
+        const px = Math.round(b0.width * b0.anchorX - 0.5 + ox * b0.pixelScale);
+        const py = Math.round(b0.height * b0.anchorY - 0.5 + oy * b0.pixelScale);
+        let hits = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const x = px + dx;
+            const y = py + dy;
+            if (x >= 0 && x < b0.width && y >= 0 && y < b0.height && b0.rgba[(y * b0.width + x) * 4 + 3]! > 0) {
+              hits++;
+            }
+          }
+        }
+        expect(hits, `${cid} propulsion offset [${ox}, ${oy}] -> (${px}, ${py})`).toBeGreaterThan(0);
+      }
+    }
+
+    // 3. Gunship twin nacelles & nose bay on b0 are strictly symmetric around CX = 19.5 (x vs 39 - x)
+    const gunshipB0 = airframeMap.get('airframe_gunship_p1_b0')!;
+    for (let y = 9; y <= 16; y++) {
+      for (let x = 0; x < 20; x++) {
+        const aL = gunshipB0.rgba[(y * gunshipB0.width + x) * 4 + 3]! > 0;
+        const aR = gunshipB0.rgba[(y * gunshipB0.width + (39 - x)) * 4 + 3]! > 0;
+        expect(aL, `gunship forward symmetry at (${x}, ${y}) vs (${39 - x}, ${y})`).toBe(aR);
+      }
+    }
+    for (let y = 9; y <= 29; y++) {
+      for (let x = 8; x <= 13; x++) {
+        const aL = gunshipB0.rgba[(y * gunshipB0.width + x) * 4 + 3]! > 0;
+        const aR = gunshipB0.rgba[(y * gunshipB0.width + (39 - x)) * 4 + 3]! > 0;
+        expect(aL, `gunship nacelle body symmetry at (${x}, ${y}) vs (${39 - x}, ${y})`).toBe(aR);
+      }
+    }
+
+    // 4. Twin 16×4 prop discs on chassis_gunship have ZERO horizontal overlap and stay inside 39px wingspan
+    const prop = airframeMap.get('fx_prop_blur_0')!;
+    expect([prop.width, prop.height]).toEqual([16, 4]);
+    const [leftOff, rightOff] = AIRFRAME_PROPULSION.chassis_gunship.offsets;
+    const leftCenter2x = leftOff![0] * 2;
+    const rightCenter2x = rightOff![0] * 2;
+    const halfPropW = prop.width * 0.5;
+    expect(leftCenter2x + halfPropW).toBeLessThan(rightCenter2x - halfPropW); // clean gap, zero overlap!
+    expect(rightCenter2x + halfPropW - (leftCenter2x - halfPropW)).toBeLessThanOrEqual(39);
+
+    // 5. Boss Colossus hull leaves outer track cutouts (x = 0..31 and x = 200..231) 100% transparent,
+    //    while 34px treads (x = 0..33 and x = 198..231) sit cleanly underneath.
+    const bossHull = bossMap.get('boss_s1_hull')!;
+    let cutoutOpaque = 0;
+    for (let y = 0; y < bossHull.height; y++) {
+      for (let x = 0; x < bossHull.width; x++) {
+        if (x <= 31 || x >= 200) {
+          if (bossHull.rgba[(y * bossHull.width + x) * 4 + 3]! > 0) cutoutOpaque++;
+        }
+      }
+    }
+    expect(cutoutOpaque).toBe(0);
+
+    const treads0 = bossMap.get('boss_s1_treads_0')!;
+    let leftMaxX = -1;
+    let rightMinX = treads0.width;
+    for (let y = 0; y < treads0.height; y++) {
+      for (let x = 0; x < treads0.width; x++) {
+        if (treads0.rgba[(y * treads0.width + x) * 4 + 3]! === 0) continue;
+        if (x < 116 && x > leftMaxX) leftMaxX = x;
+        if (x >= 116 && x < rightMinX) rightMinX = x;
+      }
+    }
+    expect(leftMaxX).toBe(33); // x = 0..33 (34px wide)
+    expect(rightMinX).toBe(198); // x = 198..231 (34px wide)
   });
 });

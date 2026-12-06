@@ -13,13 +13,16 @@ import type { RenderLayerId } from '../palette';
 import {
   AIRFRAME_PROPULSION,
   AIRFRAME_WING_POD_SOCKETS,
+  BANK_TRANSFORMS,
   airframeSpriteId,
   bakeAirframeSprites2x,
+  bankSideScale,
   type AirframePropulsionSpec,
   type AirframeShortKey,
   type AirframeSpriteId,
   type BankIdx,
   type BankSuffix,
+  type BankTransform,
   type PilotIndex,
 } from './bakery/airframes';
 import {
@@ -35,14 +38,17 @@ import { bakeWeaponSprites2x } from './bakery/weapons';
 export {
   AIRFRAME_PROPULSION,
   AIRFRAME_WING_POD_SOCKETS,
+  BANK_TRANSFORMS,
   BOSS_S1_CORE_CENTER_2X,
   BOSS_S1_TURRET_SOCKETS_2X,
   airframeSpriteId,
+  bankSideScale,
   type AirframePropulsionSpec,
   type AirframeShortKey,
   type AirframeSpriteId,
   type BankIdx,
   type BankSuffix,
+  type BankTransform,
   type PilotIndex,
 };
 
@@ -294,6 +300,7 @@ export const BOSS_S1_CORE_CENTER = [
 ] as const;
 
 let cachedBakedMap: Map<SpriteId, RawBakedSprite> | null = null;
+let cachedSizeMap: Map<SpriteId, { readonly width: number; readonly height: number }> | null = null;
 
 function buildAllSprites(): Map<SpriteId, RawBakedSprite> {
   const merged = new Map<string, BakedSprite2x>();
@@ -321,13 +328,22 @@ function cachedSprites(): Map<SpriteId, RawBakedSprite> {
   return cachedBakedMap;
 }
 
+function cachedSizes(): Map<SpriteId, { readonly width: number; readonly height: number }> {
+  if (!cachedSizeMap) {
+    cachedSizeMap = new Map();
+    for (const [id, s] of cachedSprites()) {
+      cachedSizeMap.set(id, { width: s.width, height: s.height });
+    }
+  }
+  return cachedSizeMap;
+}
+
 export function spriteSize(id: SpriteId): { readonly width: number; readonly height: number } {
-  const s = cachedSprites().get(id)!;
-  return { width: s.width, height: s.height };
+  return cachedSizes().get(id)!;
 }
 
 export function spritePixelScale(id: SpriteId): 1 | 2 {
-  return cachedSprites().get(id)?.pixelScale ?? 2;
+  return cachedSprites().get(id)?.pixelScale ?? 1;
 }
 
 export function spriteLayer(id: SpriteId): RenderLayerId {

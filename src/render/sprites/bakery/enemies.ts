@@ -11,7 +11,7 @@
  *  - Destructible Ordnance (`L5_ExplosionsPickups`, `pixelScale: 2`) strictly uses charcoal steel +
  *    ice-white warheads (`ORDNANCE.*`): 0 forbidden-band pixels, 0 amber pixels, >= 8 ice-white warhead px.
  */
-import { AIRFRAME, BOSS_S1, ENEMY, FX, ORDNANCE } from '../../palette';
+import { AIRFRAME, BOSS_S1, ENEMY, FX, ORDNANCE, V03_LIVING } from '../../palette';
 import { Px2x, hash2d, pickRampHex, shadeNormal, type BakedSprite2x, type MaterialRamp, type Pt2 } from './px2x';
 
 const E = ENEMY;
@@ -19,7 +19,8 @@ const O = ORDNANCE;
 
 const OLIVE_RAMP: MaterialRamp = [E.oliveDeep, E.oliveDark, E.olive, E.oliveLight, E.oliveHi];
 const STEEL_RAMP: MaterialRamp = [E.steelDeep, E.steelDark, E.steel, E.steelLight, E.steelHi];
-const CONCRETE_RAMP: MaterialRamp = [E.concreteDark, E.concrete, E.concreteLight, E.rivet];
+// Concrete stays capped at muted `E.concreteLight` (never bright `#c8d0d6` rivet) so bunkers/AA never compete with L6 cores
+const CONCRETE_RAMP: MaterialRamp = [V03_LIVING.concreteDark, E.concreteDark, E.concrete, E.concreteLight];
 const TAN_RAMP: MaterialRamp = [E.tanDark, E.tan, E.tanLight, E.tanHi];
 const GLASS_RAMP: MaterialRamp = [E.glass, AIRFRAME.canopy, E.glassHi, AIRFRAME.canopyHi, AIRFRAME.glint];
 const BLIMP_RED_RAMP: MaterialRamp = [E.blimpRedDeep, E.blimpRedDark, E.blimpRed, E.blimpRedLight, E.blimpRedHi];
@@ -266,8 +267,8 @@ function bakeBunker(state: 'closed' | 'half' | 'open'): BakedSprite2x {
   ];
   px.shadePoly(oct, CONCRETE_RAMP, { baseHeight: 0.74, specPower: 10, camberX: 0.45, camberY: 0.45 });
   // Concrete expansion seams & rivets
-  px.panelSeam(12, 12, 31, 12, E.concreteDark, E.rivet);
-  px.panelSeam(12, 31, 31, 31, E.concreteDark, E.rivet);
+  px.panelSeam(12, 12, 31, 12, E.concreteDark, E.concreteLight);
+  px.panelSeam(12, 31, 31, 31, E.concreteDark, E.concreteLight);
   for (const [rx, ry] of [
     [14, 8],
     [28, 8],

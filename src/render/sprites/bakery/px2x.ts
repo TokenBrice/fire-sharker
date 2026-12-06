@@ -150,7 +150,7 @@ export class Px2x {
     this.rgba[o] = (hex >>> 16) & 255;
     this.rgba[o + 1] = (hex >>> 8) & 255;
     this.rgba[o + 2] = hex & 255;
-    this.rgba[o + 3] = alpha & 255;
+    this.rgba[o + 3] = Math.max(0, Math.min(255, Math.round(alpha)));
     if (hVal !== undefined) this.height[p] = clamp(hVal, 0, 1);
     if (nx !== undefined && ny !== undefined && nz !== undefined) {
       const len = Math.hypot(nx, ny, nz) || 1;
@@ -158,6 +158,9 @@ export class Px2x {
       this.ny[p] = ny / len;
       this.nz[p] = nz / len;
       this.hasAnalyticNormal[p] = 1;
+    } else {
+      // Clear stale analytic normals when flat/height-only primitives (`rect`, `panelSeam`, `line`) overwrite a plate
+      this.hasAnalyticNormal[p] = 0;
     }
   }
 
@@ -188,11 +191,12 @@ export class Px2x {
     const iy = Math.round(y);
     if (!this.inBounds(ix, iy)) return;
     const o = (iy * this.w + ix) * 4;
+    const clampedAlpha = Math.max(0, Math.min(255, Math.round(alpha)));
     this.emissiveRgba[o] = (hex >>> 16) & 255;
     this.emissiveRgba[o + 1] = (hex >>> 8) & 255;
     this.emissiveRgba[o + 2] = hex & 255;
-    this.emissiveRgba[o + 3] = alpha & 255;
-    if (alpha > 0) this.emissiveDirty = true;
+    this.emissiveRgba[o + 3] = clampedAlpha;
+    if (clampedAlpha > 0) this.emissiveDirty = true;
   }
 
   alphaAt(x: number, y: number): number {
@@ -436,8 +440,8 @@ export class Px2x {
     }
   }
 
-  /** Bresenham line with optional thickness. */
-  line(x0: number, y0: number, x1: number, y1: number, hex: number, alpha = 255, thickness = 1): void {
+  /** Bresenham line with optional thickness and height value. */
+  line(x0: number, y0: number, x1: number, y1: number, hex: number, alpha = 255, thickness = 1, hVal?: number): void {
     let ax = Math.round(x0);
     let ay = Math.round(y0);
     const bx = Math.round(x1);
@@ -447,14 +451,16 @@ export class Px2x {
     const sx = ax < bx ? 1 : -1;
     const sy = ay < by ? 1 : -1;
     let err = dx - dy;
-    const r = Math.max(0, Math.floor((thickness - 1) / 2));
+    const t = Math.max(1, Math.round(thickness));
+    const rLo = -Math.floor((t - 1) / 2);
+    const rHi = Math.ceil((t - 1) / 2);
     for (;;) {
-      if (r === 0) {
-        this.set(ax, ay, hex, alpha);
+      if (rLo === 0 && rHi === 0) {
+        this.set(ax, ay, hex, alpha, hVal);
       } else {
-        for (let oy = -r; oy <= r; oy++) {
-          for (let ox = -r; ox <= r; ox++) {
-            this.set(ax + ox, ay + oy, hex, alpha);
+        for (let oy = rLo; oy <= rHi; oy++) {
+          for (let ox = rLo; ox <= rHi; ox++) {
+            this.set(ax + ox, ay + oy, hex, alpha, hVal);
           }
         }
       }
@@ -481,10 +487,19 @@ export class Px2x {
 
   /** Engraved 2× recessed panel seam (dark crease + crisp sunlit bottom-right catch-edge). */
   panelSeam(x0: number, y0: number, x1: number, y1: number, darkHex: number, hiHex?: number): void {
-    this.line(x0, y0, x1, y1, darkHex, 255, 1);
+    this.line(x0, y0, x1, y1, darkHex, 255, 1, 0.25);
     if (hiHex !== undefined) {
       const horiz = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
-      this.line(x0 + (horiz ? 0 : 1), y0 + (horiz ? 1 : 0), x1 + (horiz ? 0 : 1), y1 + (horiz ? 1 : 0), hiHex, 255, 1);
+      this.line(
+        x0 + (horiz ? 0 : 1),
+        y0 + (horiz ? 1 : 0),
+        x1 + (horiz ? 0 : 1),
+        y1 + (horiz ? 1 : 0),
+        hiHex,
+        255,
+        1,
+        0.82,
+      );
     }
   }
 

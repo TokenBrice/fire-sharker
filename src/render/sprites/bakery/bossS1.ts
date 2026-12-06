@@ -40,18 +40,15 @@ function mod(a: number, n: number): number {
 function bakeBossHull(): BakedSprite2x {
   const px = new Px2x(232, 152);
 
-  // Recessed outer tread wells (x = 0..39 and x = 192..231; 40px tracks animate over these)
-  px.rect(0, 4, 40, 144, E.tread, 255, 0.25);
-  px.rect(192, 4, 40, 144, E.tread, 255, 0.25);
-  for (const wx of [6, 198]) {
-    for (let y = 14; y < 142; y += 22) {
-      px.dome(wx + 14, y + 6, 9, 8, [E.tread, E.treadLight, E.steelDark], 0.4, 8);
-    }
-  }
+  // Outer track cutouts (x = 0..31 and x = 200..231) stay 100% transparent so animated
+  // `boss_s1_treads_{0..3}` draw cleanly UNDER `boss_s1_hull` while sponsons & dozer sit ON TOP.
+  // Inner structural tread wells stay tucked strictly behind sponsons (x = 33..39 / 192..198).
+  px.rect(33, 8, 7, 136, E.tread, 255, 0.25);
+  px.rect(192, 8, 7, 136, E.tread, 255, 0.25);
 
-  // Heavy beveled armored side sponsons (x = 32..48, x = 184..200)
-  px.bevelPlate(32, 8, 16, 136, ARMOR_RAMP, 3, 0.72, 14);
-  px.bevelPlate(184, 8, 16, 136, ARMOR_RAMP, 3, 0.72, 14);
+  // Heavy beveled armored side sponsons (x = 33..47, x = 184..198; crisp 1px outline lands at 32 & 199)
+  px.bevelPlate(33, 8, 15, 136, ARMOR_RAMP, 3, 0.72, 14);
+  px.bevelPlate(184, 8, 15, 136, ARMOR_RAMP, 3, 0.72, 14);
   for (let y = 14; y <= 136; y += 10) {
     px.rivet(36, y, E.rivet, B.armorDeep);
     px.rivet(43, y + 4, E.rivet, B.armorDeep);
@@ -159,26 +156,30 @@ function bakeBossHull(): BakedSprite2x {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 4-Phase Articulated Outer Treads (`232×152`, 40px wide at x=0..39 & 192..231)
+// 4-Phase Articulated Outer Treads (`232×152`, 34px wide at x=0..33 & 198..231)
 // ─────────────────────────────────────────────────────────────────────────────
 
 function bakeBossTreads(frame: 0 | 1 | 2 | 3): BakedSprite2x {
   const px = new Px2x(232, 152);
   const phase = frame * 2; // 4 phases over 8px cleat pitch
 
-  for (const tx of [0, 192]) {
+  for (const tx of [0, 198]) {
     for (let y = 4; y < 148; y++) {
       const link = mod(y + phase, 8);
-      for (let x = tx; x < tx + 40; x++) {
+      const isEndCap = y === 4 || y === 147;
+      for (let x = tx; x < tx + 34; x++) {
         const lx = x - tx;
-        const isRail = lx <= 2 || lx >= 37;
-        const isGuide = (lx >= 11 && lx <= 14) || (lx >= 25 && lx <= 28);
+        const isRail = lx <= 2 || lx >= 31;
+        const isGuide = (lx >= 9 && lx <= 12) || (lx >= 21 && lx <= 24);
         let hex: number;
         let hVal = 0.45;
         let ny = 0;
 
-        if (isRail) {
-          hex = lx === 0 || lx === 39 ? E.outline : lx === 1 || lx === 37 ? E.steelDark : E.steelDeep;
+        if (isEndCap) {
+          hex = E.outline;
+          hVal = 0.2;
+        } else if (isRail) {
+          hex = lx === 0 || lx === 33 ? E.outline : lx === 1 || lx === 32 ? E.steelDark : E.steelDeep;
           hVal = 0.55;
         } else if (link === 0) {
           // Sunlit top bevel of raised track cleat
@@ -197,7 +198,7 @@ function bakeBossTreads(frame: 0 | 1 | 2 | 3): BakedSprite2x {
           ny = 0.65;
         } else if (link === 3 || link === 4) {
           // Mid-plate steel pad with recessed bolt groove
-          hex = lx > 5 && lx < 34 && lx % 6 === 0 ? E.steelDeep : E.treadLight;
+          hex = lx > 4 && lx < 29 && lx % 5 === 0 ? E.steelDeep : E.treadLight;
           hVal = 0.5;
         } else if (link === 5) {
           hex = E.tread;
@@ -210,7 +211,7 @@ function bakeBossTreads(frame: 0 | 1 | 2 | 3): BakedSprite2x {
         }
 
         // Subtle cylindrical wrap shading near front/rear track rollers
-        if (y < 14 || y > 137) {
+        if (!isEndCap && (y < 14 || y > 137)) {
           if (hex === E.steelLight) hex = E.steel;
           else if (hex === E.steel) hex = E.steelDark;
           else if (hex === E.treadLight) hex = E.tread;
@@ -220,7 +221,6 @@ function bakeBossTreads(frame: 0 | 1 | 2 | 3): BakedSprite2x {
       }
     }
   }
-  px.outline(E.outline, 1, false);
   return px.finalize(`boss_s1_treads_${frame}`, 'L2_GroundUnits', 0.5, 0.5, 2);
 }
 
@@ -559,32 +559,39 @@ function paintGlowingReactor(px: Px2x): void {
   px.dome(cx - 1.5, cy - 1.5, 4.5, 4.0, [B.coreLight, B.coreHot, B.coreWhite], 0.98, 28, B.coreWhite);
 }
 
-function paintShutterLeaf(px: Px2x, ox: number, side: 'left' | 'right', width: number, height: number): void {
-  px.bevelPlate(ox, 0, width, height, SHUTTER_RAMP, 3, 0.86, 18);
+function paintShutterLeaf(
+  px: Px2x,
+  ox: number,
+  oy: number,
+  side: 'left' | 'right',
+  width: number,
+  height: number,
+): void {
+  px.bevelPlate(ox, oy, width, height, SHUTTER_RAMP, 3, 0.86, 18);
   // Diagonal structural armor reinforcement ribs
-  for (let y = 8; y < height - 8; y += 12) {
+  for (let y = 6; y < height - 10; y += 12) {
     if (side === 'left') {
-      px.panelSeam(ox + 3, y, ox + width - 7, y + 6, E.steelDeep, B.shutterHi);
+      px.panelSeam(ox + 3, oy + y, ox + width - 7, oy + y + 6, E.steelDeep, B.shutterHi);
     } else {
-      px.panelSeam(ox + width - 4, y, ox + 6, y + 6, E.steelDeep, B.shutterHi);
+      px.panelSeam(ox + width - 4, oy + y, ox + 6, oy + y + 6, E.steelDeep, B.shutterHi);
     }
   }
   // Yellow-black hazard warning chevron strip along the meeting edge
   const edgeX = side === 'left' ? ox + width - 5 : ox + 1;
-  for (let y = 4; y < height - 4; y++) {
+  for (let y = 3; y < height - 3; y++) {
     for (let dx = 0; dx < 4; dx++) {
       const band = (((y + (side === 'left' ? dx : -dx)) >> 2) & 1) === 0;
-      px.set(edgeX + dx, y, band ? E.hazard : E.outline, 255, 0.88);
+      px.set(edgeX + dx, oy + y, band ? E.hazard : E.outline, 255, 0.88);
     }
   }
   // Heavy locking clamp latch on meeting seam
   const clampX = side === 'left' ? ox + width - 8 : ox;
-  px.bevelPlate(clampX, Math.floor(height / 2) - 5, 8, 10, STEEL_RAMP, 1, 0.92, 20);
+  px.bevelPlate(clampX, oy + Math.floor(height / 2) - 5, 8, 10, STEEL_RAMP, 1, 0.92, 20);
   // Corner rivets
-  px.rivet(ox + 3, 4, E.rivet, E.steelDeep);
-  px.rivet(ox + width - 6, 4, E.rivet, E.steelDeep);
-  px.rivet(ox + 3, height - 7, E.rivet, E.steelDeep);
-  px.rivet(ox + width - 6, height - 7, E.rivet, E.steelDeep);
+  px.rivet(ox + 3, oy + 3, E.rivet, E.steelDeep);
+  px.rivet(ox + width - 6, oy + 3, E.rivet, E.steelDeep);
+  px.rivet(ox + 3, oy + height - 6, E.rivet, E.steelDeep);
+  px.rivet(ox + width - 6, oy + height - 6, E.rivet, E.steelDeep);
 }
 
 function bakeBossCoreBay(): BakedSprite2x {
@@ -595,20 +602,17 @@ function bakeBossCoreBay(): BakedSprite2x {
 }
 
 function bakeBossShutter(side: 'left' | 'right'): BakedSprite2x {
-  const px = new Px2x(32, 56);
-  paintShutterLeaf(px, 0, side, 32, 56);
+  const px = new Px2x(28, 48);
+  paintShutterLeaf(px, 0, 0, side, 28, 48);
   return px.finalize(`boss_s1_shutter_${side}`, 'L2_GroundUnits', 0.5, 0.5, 2);
 }
 
 function bakeBossCoreLocked(): BakedSprite2x {
   const px = new Px2x(64, 56);
   paintCoreFrame(px);
-  // Closed left & right shutter doors inside the frame
-  paintShutterLeaf(px, 4, 'left', 28, 56);
-  paintShutterLeaf(px, 32, 'right', 28, 56);
-  // Re-stamp top & bottom frame borders cleanly over shutter ends
-  px.bevelPlate(0, 0, 64, 4, STEEL_RAMP, 1, 0.92, 18);
-  px.bevelPlate(0, 52, 64, 4, STEEL_RAMP, 1, 0.92, 18);
+  // Closed 28×48 left & right shutter doors inside the 56×48 frame interior (x=4..59, y=4..51)
+  paintShutterLeaf(px, 4, 4, 'left', 28, 48);
+  paintShutterLeaf(px, 32, 4, 'right', 28, 48);
   // Central dark locking seam
   px.line(31, 4, 31, 51, E.outline, 255, 2);
   return px.finalize('boss_s1_core_locked', 'L2_GroundUnits', 0.5, 0.5, 2);

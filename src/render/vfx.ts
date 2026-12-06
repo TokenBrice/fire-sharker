@@ -192,6 +192,13 @@ export interface ScreenRect {
   readonly height: number;
 }
 
+export interface MutableScreenRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 /**
  * Flame plumes widen as they travel (tapered Shark Fire), reaching 1.35× width at the range
  * cap (v0.2: 3→6 plumes per volley, so the per-plume growth is kept tight for the 2P budget).
@@ -359,23 +366,23 @@ export function appendMuzzleSamples(
 }
 
 /**
- * Integer destination rect of a sample. The renderer places each L4 sprite with anchor 0
- * at `(left, top)` and size `width × height`, so this IS the on-screen footprint (also
- * rasterized by `measurePlayerVfxCoverage`).
+ * Zero-GC variant of `shotScreenRect`: writes the integer logical destination rect of `sample`
+ * directly into `out` and returns `out`.
  *
  * Range-capped plumes are compressed against `sample.minTop` (bottom edge kept), so the
  * drawn leading edge never extends past the sim's hard range cap from the muzzle.
  * Nose-anchored beam segments are cut at `sample.maxBottom` (top edge kept); a segment
  * entirely below its nose returns a zero-size rect (hidden).
  */
-export function shotScreenRect(
+export function shotScreenRectInto(
   sample: PlayerShotRenderSample,
   spriteW: number,
   spriteH: number,
   anchorX: number,
   anchorY: number,
-  pixelScale: 1 | 2 = 1,
-): ScreenRect {
+  pixelScale: 1 | 2,
+  out: MutableScreenRect,
+): MutableScreenRect {
   const logicalW = spriteW / pixelScale;
   const logicalH = spriteH / pixelScale;
   const width = Math.max(1, Math.round(logicalW * sample.scaleX));
@@ -387,14 +394,40 @@ export function shotScreenRect(
   }
   if (sample.maxBottom !== null && top + height > sample.maxBottom) {
     height = sample.maxBottom - top;
-    if (height <= 0) return { left: Math.round(sample.x - anchorX * width), top: sample.maxBottom, width: 0, height: 0 };
+    if (height <= 0) {
+      out.left = Math.round(sample.x - anchorX * width);
+      out.top = sample.maxBottom;
+      out.width = 0;
+      out.height = 0;
+      return out;
+    }
   }
-  return {
-    left: Math.round(sample.x - anchorX * width),
-    top,
-    width,
-    height,
-  };
+  out.left = Math.round(sample.x - anchorX * width);
+  out.top = top;
+  out.width = width;
+  out.height = height;
+  return out;
+}
+
+/**
+ * Integer destination rect of a sample. The renderer places each L4 sprite with anchor 0
+ * at `(left, top)` and size `width × height`, so this IS the on-screen footprint (also
+ * rasterized by `measurePlayerVfxCoverage`).
+ */
+export function shotScreenRect(
+  sample: PlayerShotRenderSample,
+  spriteW: number,
+  spriteH: number,
+  anchorX: number,
+  anchorY: number,
+  pixelScale: 1 | 2 = 1,
+): ScreenRect {
+  return shotScreenRectInto(sample, spriteW, spriteH, anchorX, anchorY, pixelScale, {
+    left: 0,
+    top: 0,
+    width: 0,
+    height: 0,
+  });
 }
 
 /** Native `540×720` (`RENDER_W × RENDER_H`) destination rect matching `shotScreenRect` identically. */
@@ -406,13 +439,17 @@ export function shotRenderRect(
   anchorY: number,
   pixelScale: 1 | 2 = 1,
 ): ScreenRect {
-  const r = shotScreenRect(sample, spriteW, spriteH, anchorX, anchorY, pixelScale);
-  return {
-    left: r.left * RENDER_SCALE,
-    top: r.top * RENDER_SCALE,
-    width: r.width * RENDER_SCALE,
-    height: r.height * RENDER_SCALE,
-  };
+  const out = shotScreenRectInto(sample, spriteW, spriteH, anchorX, anchorY, pixelScale, {
+    left: 0,
+    top: 0,
+    width: 0,
+    height: 0,
+  });
+  out.left *= RENDER_SCALE;
+  out.top *= RENDER_SCALE;
+  out.width *= RENDER_SCALE;
+  out.height *= RENDER_SCALE;
+  return out;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -430,8 +467,8 @@ export interface CoverageStats {
   readonly withinBudget: boolean;
 }
 
-const coverageMask = new Uint8Array(PLAYFIELD_AREA_PX);
 const coverageMask2x = new Uint8Array(RENDER_AREA_PX);
+const rasterRectScratch: MutableScreenRect = { left: 0, top: 0, width: 0, height: 0 };
 
 /**
  * Rasterize the exact `L4_PlayerFire` footprint into either a logical `270 × 360` (`97,200`)
@@ -452,9 +489,13 @@ export function rasterizePlayerVfxMask(
     const sprite = bakedSprites.get(shot.spriteId);
     if (!sprite) continue;
     const ps = sprite.pixelScale ?? 1;
-    const r = is2xMask
-      ? shotRenderRect(shot, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY, ps)
-      : shotScreenRect(shot, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY, ps);
+    const r = shotScreenRectInto(shot, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY, ps, rasterRectScratch);
+    if (is2xMask) {
+      r.left *= RENDER_SCALE;
+      r.top *= RENDER_SCALE;
+      r.width *= RENDER_SCALE;
+      r.height *= RENDER_SCALE;
+    }
     if (r.width <= 0 || r.height <= 0) continue;
     const x0 = Math.max(0, r.left);
     const y0 = Math.max(0, r.top);
@@ -479,38 +520,38 @@ export function rasterizePlayerVfxMask(
 }
 
 /**
+ * Rasterize the exact `L4_PlayerFire` footprint into a native `540 × 720` (`RENDER_AREA_PX`)
+ * union mask (`1` = lit). Returns the exact number of lit native render pixels.
+ */
+export function rasterizePlayerVfxMaskNative(
+  shots: readonly PlayerShotRenderSample[],
+  bakedSprites: ReadonlyMap<SpriteId, RawBakedSprite>,
+  mask: Uint8Array = coverageMask2x,
+): number {
+  if (mask.length !== RENDER_AREA_PX) {
+    throw new RangeError(`rasterizePlayerVfxMaskNative: expected mask length ${RENDER_AREA_PX}, got ${mask.length}`);
+  }
+  return rasterizePlayerVfxMask(shots, bakedSprites, mask);
+}
+
+/**
  * Rasterizes every shot's baked sprite (alpha > 0, nearest sampling, matching the GPU)
- * into a union mask. Uses `540×720` native resolution whenever any active shot uses a
- * `pixelScale === 2` sprite (reporting exact `coveredRenderPx`, exact `coverageRatio`,
- * and conservative logical-equivalent `coveredPx = Math.ceil(coveredRenderPx / 4)`),
- * and stays 1:1 with `270×360` when all active shots are `1×`.
+ * into the native `540×720` union mask for budget decisions — even when all active shots
+ * have `pixelScale === 1` — so partial sub-texel coverage at scaled edges is never lost.
+ * Reports exact `coveredRenderPx`, exact `coverageRatio`, conservative logical-equivalent
+ * `coveredPx = Math.ceil(coveredRenderPx / 4)`, and `withinBudget = coveredRenderPx <= PLAYER_FIRE_MAX_COVERAGE_PX * 4`.
  */
 export function measurePlayerVfxCoverage(
   shots: readonly PlayerShotRenderSample[],
   bakedSprites: ReadonlyMap<SpriteId, RawBakedSprite>,
 ): CoverageStats {
-  let has2x = false;
-  for (const s of shots) {
-    if ((bakedSprites.get(s.spriteId)?.pixelScale ?? 1) === 2) {
-      has2x = true;
-      break;
-    }
-  }
-  if (has2x) {
-    const coveredRenderPx = rasterizePlayerVfxMask(shots, bakedSprites, coverageMask2x);
-    return {
-      coveredPx: Math.ceil(coveredRenderPx / (RENDER_SCALE * RENDER_SCALE)),
-      coveredRenderPx,
-      coverageRatio: coveredRenderPx / RENDER_AREA_PX,
-      withinBudget: coveredRenderPx <= PLAYER_FIRE_MAX_COVERAGE_RENDER_PX,
-    };
-  }
-  const covered = rasterizePlayerVfxMask(shots, bakedSprites, coverageMask);
+  const coveredRenderPx = rasterizePlayerVfxMaskNative(shots, bakedSprites, coverageMask2x);
+  const scaleArea = RENDER_SCALE * RENDER_SCALE;
   return {
-    coveredPx: covered,
-    coveredRenderPx: covered * RENDER_SCALE * RENDER_SCALE,
-    coverageRatio: covered / PLAYFIELD_AREA_PX,
-    withinBudget: covered <= PLAYER_FIRE_MAX_COVERAGE_PX,
+    coveredPx: Math.ceil(coveredRenderPx / scaleArea),
+    coveredRenderPx,
+    coverageRatio: coveredRenderPx / RENDER_AREA_PX,
+    withinBudget: coveredRenderPx <= PLAYER_FIRE_MAX_COVERAGE_PX * scaleArea,
   };
 }
 

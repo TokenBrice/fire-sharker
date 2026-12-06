@@ -40,6 +40,7 @@ import {
   PLAYFIELD_W,
   RENDER_LAYERS,
   TERRAIN_LIMITS,
+  WEAPON,
   applyColorMatrix,
   isInForbiddenBulletBand,
   rgbToHsv,
@@ -674,6 +675,125 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
         Buffer.from(weaponSprites.get('fx_beam_splash_2')!.rgba),
       ),
     ).toBe(false);
+  });
+
+  it('1× scaled L4 coverage enforces exact native 540×720 budget (136,080 passes, 136,082 fails, 5 native px -> coveredPx === 2)', () => {
+    const make1x = (id: SpriteId, w: number, h: number, litCoords: readonly (readonly [number, number])[]): RawBakedSprite => {
+      const rgba = new Uint8ClampedArray(w * h * 4);
+      for (const [x, y] of litCoords) {
+        const o = (y * w + x) * 4;
+        rgba[o] = 255;
+        rgba[o + 1] = 160;
+        rgba[o + 2] = 40;
+        rgba[o + 3] = 255;
+      }
+      return { id, width: w, height: h, pixelScale: 1, anchorX: 0, anchorY: 0, layer: 'L4_PlayerFire', rgba };
+    };
+    const make1xRect = (id: SpriteId, w: number, h: number, litCount: number): RawBakedSprite => {
+      const rgba = new Uint8ClampedArray(w * h * 4);
+      for (let i = 0; i < litCount; i++) {
+        rgba[i * 4] = 255;
+        rgba[i * 4 + 1] = 160;
+        rgba[i * 4 + 2] = 40;
+        rgba[i * 4 + 3] = 255;
+      }
+      return { id, width: w, height: h, pixelScale: 1, anchorX: 0, anchorY: 0, layer: 'L4_PlayerFire', rgba };
+    };
+    const makeSample = (id: SpriteId, x: number, y: number, scaleX = 1, scaleY = 1): PlayerShotRenderSample => ({
+      spriteId: id,
+      pilot: 0,
+      x,
+      y,
+      scaleX,
+      scaleY,
+      minTop: -Infinity,
+      maxBottom: null,
+    });
+
+    // 1. Exact 136,080 native render px (270×126 = 34,020 logical px × 4) passes with withinBudget: true
+    const passMap = new Map<SpriteId, RawBakedSprite>([
+      ['shot_flame_lv4', make1xRect('shot_flame_lv4', PLAYFIELD_W, 126, 34_020)],
+    ]);
+    const cPass = measurePlayerVfxCoverage([makeSample('shot_flame_lv4', 0, 0)], passMap);
+    expect(cPass.coveredRenderPx).toBe(136_080);
+    expect(cPass.coveredPx).toBe(34_020);
+    expect(cPass.withinBudget).toBe(true);
+
+    // 2. 1× scaled shot reaching 136,082 native render px MUST fail (withinBudget: false)!
+    //    Base: 34,019 logical px = 136,076 native px.
+    //    Scaled 3×1 1× sprite with scaleX = 4/3 (logical w=4, native w=8) and texel (0,0) lit:
+    //    on 270×360 logical mask it hits 1 px (old shortcut: 34,019 + 1 = 34,020 -> FALSE PASS!),
+    //    while on native 540×720 it hits 3×2 = 6 native px (136,076 + 6 = 136,082 -> FAIL!).
+    const failMap = new Map<SpriteId, RawBakedSprite>([
+      ['shot_flame_lv4', make1xRect('shot_flame_lv4', PLAYFIELD_W, 126, 34_019)],
+      ['shot_flame_lv1', make1x('shot_flame_lv1', 3, 1, [[0, 0]])],
+    ]);
+    const cFail = measurePlayerVfxCoverage(
+      [makeSample('shot_flame_lv4', 0, 0), makeSample('shot_flame_lv1', 0, 200, 4 / 3, 1)],
+      failMap,
+    );
+    expect(cFail.coveredRenderPx).toBe(136_082);
+    expect(cFail.coveredPx).toBe(34_021);
+    expect(cFail.withinBudget).toBe(false);
+
+    // 3. 5 native render px from a scaled 1× sprite yields coveredPx === Math.ceil(5 / 4) === 2
+    //    5×5 1× sprite scaled to 3×3 logical (6×6 native): texels at u/v ∈ {0, 1, 3, 4} map to 1×1 native px each!
+    const fiveMap = new Map<SpriteId, RawBakedSprite>([
+      [
+        'shot_spread_lv1',
+        make1x('shot_spread_lv1', 5, 5, [
+          [0, 0],
+          [1, 0],
+          [3, 0],
+          [4, 0],
+          [0, 1],
+        ]),
+      ],
+    ]);
+    const cFive = measurePlayerVfxCoverage([makeSample('shot_spread_lv1', 10, 10, 3 / 5, 3 / 5)], fiveMap);
+    expect(cFive.coveredRenderPx).toBe(5);
+    expect(cFive.coveredPx).toBe(2);
+    expect(cFive.withinBudget).toBe(true);
+  });
+
+  it('Shark Fire Lv 4 blazes vivid orange-gold with zero cobalt cap, Backdraft Lv 4 keeps cobalt crest, and Beam Lv 4 keeps 2px hot spine', () => {
+    const FL = WEAPON.flame;
+    const BM = WEAPON.beam;
+    const flame4 = weaponSprites.get('shot_flame_lv4')!;
+    let body = 0;
+    let orange = 0;
+    let hotWhite = 0;
+    let cobalt = 0;
+    for (const [r, g, b] of opaquePixels(flame4)) {
+      const hex = (r << 16) | (g << 8) | b;
+      if (hex === FL.cobalt || hex === FL.cobaltHi) cobalt++;
+      if (hex === FL.deep) continue;
+      body++;
+      if (hex === FL.outer || hex === FL.mid) orange++;
+      if (hex === FL.hot || hex === FL.white) hotWhite++;
+    }
+    expect(cobalt).toBe(0);
+    expect(orange / body).toBeGreaterThanOrEqual(0.5);
+    expect(hotWhite / body).toBeLessThanOrEqual(0.25);
+
+    const backdraft4 = weaponSprites.get('shot_flame_backdraft_lv4')!;
+    let bdCobalt = 0;
+    for (const [r, g, b] of opaquePixels(backdraft4)) {
+      const hex = (r << 16) | (g << 8) | b;
+      if (hex === FL.cobalt || hex === FL.cobaltHi) bdCobalt++;
+    }
+    expect(bdCobalt).toBeGreaterThan(0);
+
+    const beam4 = weaponSprites.get('shot_beam_lv4')!;
+    let midPx = 0;
+    let hotPx = 0;
+    for (const [r, g, b] of opaquePixels(beam4)) {
+      const hex = (r << 16) | (g << 8) | b;
+      if (hex === BM.mid) midPx++;
+      if (hex === BM.hot) hotPx++;
+    }
+    // Saturated BM.mid stays dominant over narrow 2px BM.hot core
+    expect(midPx).toBeGreaterThan(hotPx * 2);
   });
 });
 

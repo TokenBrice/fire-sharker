@@ -90,9 +90,9 @@ function premultiply(src: Uint8ClampedArray): Uint8ClampedArray {
   const out = new Uint8ClampedArray(src.length);
   for (let i = 0; i < src.length; i += 4) {
     const a = src[i + 3] ?? 0;
-    out[i] = ((src[i] ?? 0) * a + 127) / 255;
-    out[i + 1] = ((src[i + 1] ?? 0) * a + 127) / 255;
-    out[i + 2] = ((src[i + 2] ?? 0) * a + 127) / 255;
+    out[i] = (((src[i] ?? 0) * a + 127) / 255) | 0;
+    out[i + 1] = (((src[i + 1] ?? 0) * a + 127) / 255) | 0;
+    out[i + 2] = (((src[i + 2] ?? 0) * a + 127) / 255) | 0;
     out[i + 3] = a;
   }
   return out;
@@ -227,9 +227,9 @@ function blitWithGutter(
       const doff = (dy * pageW + dx) * 4;
       const a = src[so + 3] ?? 0;
       if (doPremultiply) {
-        dst[doff] = ((src[so] ?? 0) * a + 127) / 255;
-        dst[doff + 1] = ((src[so + 1] ?? 0) * a + 127) / 255;
-        dst[doff + 2] = ((src[so + 2] ?? 0) * a + 127) / 255;
+        dst[doff] = (((src[so] ?? 0) * a + 127) / 255) | 0;
+        dst[doff + 1] = (((src[so + 1] ?? 0) * a + 127) / 255) | 0;
+        dst[doff + 2] = (((src[so + 2] ?? 0) * a + 127) / 255) | 0;
         dst[doff + 3] = a;
       } else {
         dst[doff] = src[so] ?? 0;
@@ -241,12 +241,28 @@ function blitWithGutter(
   }
 }
 
+function wrapExternalTexture(tex: Texture, anchorX?: number, anchorY?: number): Texture {
+  return new Texture({
+    source: tex.source,
+    frame: tex.frame.clone(),
+    orig: tex.orig.clone(),
+    ...(tex.trim ? { trim: tex.trim.clone() } : {}),
+    rotate: tex.rotate,
+    ...(tex.label ? { label: tex.label } : {}),
+    ...(anchorX !== undefined && anchorY !== undefined
+      ? { defaultAnchor: { x: anchorX, y: anchorY } }
+      : tex.defaultAnchor
+        ? { defaultAnchor: { x: tex.defaultAnchor.x, y: tex.defaultAnchor.y } }
+        : {}),
+  });
+}
+
 class PixiSpriteAtlas implements SpriteAtlas {
   private readonly entries = new Map<SpriteId, AtlasEntry>();
   private readonly _pageSources: BufferImageSource[] = [];
   private readonly pageSourceSet = new Set<TextureSource>();
-  private readonly unsharedOverrideSources = new Set<TextureSource>();
-  private readonly sharedExternalSources = new Set<TextureSource>();
+  private readonly ownedSources = new Set<TextureSource>();
+  private readonly externalSources = new Set<TextureSource>();
   private destroyed = false;
 
   constructor(baked: ReadonlyMap<string, AtlasBakedInput>) {
@@ -392,33 +408,29 @@ class PixiSpriteAtlas implements SpriteAtlas {
     return false;
   }
 
-  private registerOverrideSource(src: TextureSource, id: SpriteId, ownsSource: boolean | undefined): void {
+  private registerOverrideSource(src: TextureSource, ownsSource: boolean | undefined): void {
     if (this.pageSourceSet.has(src)) return;
     if (ownsSource === false) {
-      this.unsharedOverrideSources.delete(src);
-      this.sharedExternalSources.add(src);
+      this.ownedSources.delete(src);
+      this.externalSources.add(src);
       return;
     }
-    if (this.sharedExternalSources.has(src)) return;
-    if (this.isSourceUsedElsewhere(src, id)) {
-      this.unsharedOverrideSources.delete(src);
-      this.sharedExternalSources.add(src);
+    if (ownsSource === true) {
+      this.externalSources.delete(src);
+      this.ownedSources.add(src);
       return;
     }
-    this.unsharedOverrideSources.add(src);
+    if (this.externalSources.has(src)) return;
+    this.ownedSources.add(src);
   }
 
-  private destroyUnsharedSourceIfOwned(src: TextureSource | undefined, keepSources: ReadonlySet<TextureSource>, id: SpriteId): void {
+  private destroyOwnedSourceIfUnused(src: TextureSource | undefined, keepSources: ReadonlySet<TextureSource>, id: SpriteId): void {
     if (!src) return;
     if (keepSources.has(src)) return;
     if (this.pageSourceSet.has(src)) return;
-    if (!this.unsharedOverrideSources.has(src)) return;
-    if (this.isSourceUsedElsewhere(src, id)) {
-      this.unsharedOverrideSources.delete(src);
-      this.sharedExternalSources.add(src);
-      return;
-    }
-    this.unsharedOverrideSources.delete(src);
+    if (!this.ownedSources.has(src)) return;
+    if (this.isSourceUsedElsewhere(src, id)) return;
+    this.ownedSources.delete(src);
     if (!src.destroyed) src.destroy();
   }
 
@@ -438,10 +450,20 @@ class PixiSpriteAtlas implements SpriteAtlas {
     const ax = opts.anchorX ?? prev?.anchorX ?? texture.defaultAnchor?.x ?? 0.5;
     const ay = opts.anchorY ?? prev?.anchorY ?? texture.defaultAnchor?.y ?? 0.5;
     const pixelScale = opts.pixelScale ?? prev?.pixelScale ?? 1;
-    const nextNormal = opts.normalTexture !== undefined ? opts.normalTexture : null;
-    const nextEmissive = opts.emissiveTexture !== undefined ? opts.emissiveTexture : null;
+    const rawNormal = opts.normalTexture !== undefined ? opts.normalTexture : null;
+    const rawEmissive = opts.emissiveTexture !== undefined ? opts.emissiveTexture : null;
 
-    const keepSources = new Set<TextureSource>([texture.source]);
+    // External textures (`ownsSource: false`) are wrapped in atlas-local Texture objects so
+    // `override()` / `atlas.destroy()` never destroys Pixi Assets' cached Texture instances.
+    const nextTexture = opts.ownsSource === false ? wrapExternalTexture(texture, ax, ay) : texture;
+    const nextNormal = rawNormal ? (opts.ownsSource === false ? wrapExternalTexture(rawNormal, ax, ay) : rawNormal) : null;
+    const nextEmissive = rawEmissive
+      ? opts.ownsSource === false
+        ? wrapExternalTexture(rawEmissive, ax, ay)
+        : rawEmissive
+      : null;
+
+    const keepSources = new Set<TextureSource>([nextTexture.source]);
     if (nextNormal) keepSources.add(nextNormal.source);
     if (nextEmissive) keepSources.add(nextEmissive.source);
 
@@ -451,24 +473,24 @@ class PixiSpriteAtlas implements SpriteAtlas {
       const prevEmisSrc = prev.emissiveTexture?.source;
 
       // NEVER destroy(true) on a shared shelf page — destroy only the Texture wrapper
-      if (prev.texture !== texture) prev.texture.destroy(false);
+      if (prev.texture !== nextTexture) prev.texture.destroy(false);
       if (prev.normalTexture && prev.normalTexture !== nextNormal) prev.normalTexture.destroy(false);
       if (prev.emissiveTexture && prev.emissiveTexture !== nextEmissive) prev.emissiveTexture.destroy(false);
 
-      // Only destroy underlying source if `prev` was itself an unshared override
-      this.destroyUnsharedSourceIfOwned(prevMainSrc, keepSources, id);
-      this.destroyUnsharedSourceIfOwned(prevNormSrc, keepSources, id);
-      this.destroyUnsharedSourceIfOwned(prevEmisSrc, keepSources, id);
+      // Destroy underlying source ONLY if explicitly owned by this atlas and no sibling frame still uses it
+      this.destroyOwnedSourceIfUnused(prevMainSrc, keepSources, id);
+      this.destroyOwnedSourceIfUnused(prevNormSrc, keepSources, id);
+      this.destroyOwnedSourceIfUnused(prevEmisSrc, keepSources, id);
     }
 
-    this.registerOverrideSource(texture.source, id, opts.ownsSource);
-    if (nextNormal) this.registerOverrideSource(nextNormal.source, id, opts.ownsSource);
-    if (nextEmissive) this.registerOverrideSource(nextEmissive.source, id, opts.ownsSource);
+    this.registerOverrideSource(nextTexture.source, opts.ownsSource);
+    if (nextNormal) this.registerOverrideSource(nextNormal.source, opts.ownsSource);
+    if (nextEmissive) this.registerOverrideSource(nextEmissive.source, opts.ownsSource);
 
     this.entries.set(id, {
-      texture,
-      width: texture.frame.width,
-      height: texture.frame.height,
+      texture: nextTexture,
+      width: nextTexture.frame.width,
+      height: nextTexture.frame.height,
       pixelScale,
       anchorX: ax,
       anchorY: ay,
@@ -494,11 +516,11 @@ class PixiSpriteAtlas implements SpriteAtlas {
     this._pageSources.length = 0;
     this.pageSourceSet.clear();
 
-    for (const src of this.unsharedOverrideSources) {
+    for (const src of this.ownedSources) {
       if (!src.destroyed) src.destroy();
     }
-    this.unsharedOverrideSources.clear();
-    this.sharedExternalSources.clear();
+    this.ownedSources.clear();
+    this.externalSources.clear();
   }
 }
 
@@ -519,11 +541,28 @@ function indexSheetFrames(sheet: Spritesheet): Map<string, Texture> {
   return out;
 }
 
+function rectsEqual(a: Rectangle | undefined, b: Rectangle | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
+function isSidecarFrameCompatible(albedo: Texture, sidecar: Texture | undefined): sidecar is Texture {
+  if (!sidecar) return false;
+  if (sidecar.frame.width !== albedo.frame.width || sidecar.frame.height !== albedo.frame.height) return false;
+  if (!rectsEqual(sidecar.orig, albedo.orig)) return false;
+  if (!rectsEqual(sidecar.trim, albedo.trim)) return false;
+  if (sidecar.rotate !== albedo.rotate) return false;
+  return true;
+}
+
 /**
  * Extension hook: overlay an Aseprite "Array/Hash" JSON export (plus optional paired
  * `normalJsonUrl` and `emissiveJsonUrl` sidecar sheets) onto the atlas.
  * Frames named like a `SpriteId` (optionally with `.png`/`.aseprite`/`.ase`) replace the
  * procedural sprite; unknown frames are ignored. Frame `anchor`/`pivot` data is honoured.
+ * Paired normal/emissive sidecars are validated for matching frame dimensions, origin, trim,
+ * and rotation before attachment; mismatched sidecars are skipped safely.
  *
  * @returns ids that were overridden.
  */
@@ -550,11 +589,13 @@ export async function loadAsepriteSheet(
     const id = stripFrameExt(frameName);
     if (!atlas.has(id)) continue;
     const anchor = texture.defaultAnchor;
+    const rawNormal = normalMap?.get(id);
+    const rawEmissive = emissiveMap?.get(id);
     atlas.override(id, texture, {
       ...(anchor ? { anchorX: anchor.x, anchorY: anchor.y } : {}),
       ...(opts?.pixelScale !== undefined ? { pixelScale: opts.pixelScale } : {}),
-      normalTexture: normalMap?.get(id) ?? null,
-      emissiveTexture: emissiveMap?.get(id) ?? null,
+      normalTexture: isSidecarFrameCompatible(texture, rawNormal) ? rawNormal : null,
+      emissiveTexture: isSidecarFrameCompatible(texture, rawEmissive) ? rawEmissive : null,
       ownsSource: false,
     });
     replaced.push(id);

@@ -144,7 +144,7 @@ describe('procedural bakery', () => {
       boss_s1_hull_scar_3: [232, 152],
       boss_s1_hulk_split: [232, 152],
       boss_s1_core_bay: [64, 56],
-      boss_s1_shutter_left: [32, 56],
+      boss_s1_shutter_left: [28, 48],
       boss_s1_core_exposed: [64, 56],
       boss_s1_turret_fl: [36, 36],
       boss_s1_turret_rr: [40, 40],

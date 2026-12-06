@@ -50,19 +50,25 @@ const BANK_SUFFIX: Readonly<Record<BankIdx, BankSuffix>> = {
 
 const BANK_INDICES: readonly BankIdx[] = [-2, -1, 0, 1, 2];
 
-interface BankTransform {
+export interface BankTransform {
   readonly leftScale: number;
   readonly rightScale: number;
   readonly rollTilt: number;
 }
 
-const BANK_TRANSFORMS: Readonly<Record<BankIdx, BankTransform>> = {
+export const BANK_TRANSFORMS: Readonly<Record<BankIdx, BankTransform>> = {
   [-2]: { leftScale: 0.72, rightScale: 0.96, rollTilt: -0.88 },
   [-1]: { leftScale: 0.88, rightScale: 0.98, rollTilt: -0.44 },
   [0]: { leftScale: 1.0, rightScale: 1.0, rollTilt: 0 },
   [1]: { leftScale: 0.98, rightScale: 0.88, rollTilt: 0.44 },
   [2]: { leftScale: 0.96, rightScale: 0.72, rollTilt: 0.88 },
 };
+
+/** Foreshortening scale factor for port (`-1`) or starboard (`+1`) wing sockets at a given bank angle. */
+export function bankSideScale(side: -1 | 1, bank: BankIdx): number {
+  const t = BANK_TRANSFORMS[bank];
+  return side < 0 ? t.leftScale : t.rightScale;
+}
 
 /** Resolve the canonical 2× airframe sprite id for a given chassis, pilot (`0 | 1`), and bank step (`-2..+2`). */
 export function airframeSpriteId(airframeId: AirframeId, pilot: PilotIndex, bankIdx: BankIdx): AirframeSpriteId {
@@ -106,25 +112,25 @@ export interface AirframePropulsionSpec {
 export const AIRFRAME_PROPULSION: Readonly<Record<AirframeId, AirframePropulsionSpec>> = {
   chassis_balanced: {
     kind: 'prop',
-    offsets: [[0, -9.5]],
+    offsets: [[0, -9.2]],
   },
   chassis_interceptor: {
     kind: 'jet',
     offsets: [
-      [-2.0, 10.0],
-      [2.0, 10.0],
+      [-1.25, 9.5],
+      [1.25, 9.5],
     ],
   },
   chassis_gunship: {
     kind: 'prop',
     offsets: [
-      [-5.0, -5.0],
-      [5.0, -5.0],
+      [-4.5, -6.2],
+      [4.5, -6.2],
     ],
   },
   chassis_phantom: {
     kind: 'jet',
-    offsets: [[0, 7.5]],
+    offsets: [[0, 6.5]],
   },
 };
 
@@ -359,12 +365,13 @@ function paintAirframe(
     px.cylinder(CX - 1.4, 2.0, 2.8, 10.0, 'vertical', COWL_RAMP, 0.84, 24);
     px.line(CX, 1, CX, 4, AIRFRAME.cowlHi, 255, 1);
 
-    // Twin jet afterburner nozzles at tail with subtle cyan/amber inner glow
+    // Twin jet afterburner nozzles at tail with subtle cyan/amber inner glow (exact ±1.25 logical px on b0)
     for (const side of [-1, 1] as const) {
-      const nx = CX + side * 2.4 * (side < 0 ? bank.leftScale : bank.rightScale);
-      px.cylinder(nx - 1.3, 37.5, 2.6, 4.2, 'vertical', STEEL_RAMP, 0.72, 18);
-      px.set(nx, 41, WEAPON.spread.bright, 255, 0.5);
-      px.setEmissive(nx, 41, WEAPON.spread.bright, 230);
+      const nx = CX + side * 2.5 * bankSideScale(side, bankIdx);
+      const x0 = Math.round(nx - 1.0);
+      px.cylinder(x0, 37.5, 3, 4.2, 'vertical', STEEL_RAMP, 0.72, 18);
+      px.set(Math.round(nx), 41, WEAPON.spread.bright, 255, 0.5);
+      px.setEmissive(Math.round(nx), 41, WEAPON.spread.bright, 230);
     }
 
     paintHullSpars(px, airframeId, bank, pRamp.deep, pRamp.light, 0.9, 1.0);
@@ -396,22 +403,28 @@ function paintAirframe(
       paintClippedWingStripe(px, hullMask, stripe, stripeRamp, bank.rollTilt);
     }
 
-    // Twin oversized outboard cylindrical propeller nacelles jutting forward of the wing!
+    // Twin oversized outboard cylindrical propeller nacelles strictly symmetric at CX ± 9 (±4.5 logical px on b0)
+    const nacY = OFFSET_Y + 36 * SCALE_Y;
     for (const side of [-1, 1] as const) {
-      const nac = mapHullPoint(side * 28, 36, bank, 1.04);
-      const nacW = Math.max(3.6, 4.8 * (side < 0 ? bank.leftScale : bank.rightScale));
-      px.cylinder(nac[0] - nacW * 0.5, nac[1], nacW, 18.5, 'vertical', COWL_RAMP, 0.82, 20);
+      const scale = bankSideScale(side, bankIdx);
+      const nacX = CX + side * 9.0 * scale;
+      const nacW = bankIdx === 0 ? 6 : Math.max(4, Math.round(5.0 * scale));
+      const capW = bankIdx === 0 ? 4 : Math.max(3, Math.round(3.6 * scale));
+      const bodyX0 = Math.round(nacX - (nacW - 1) * 0.5);
+      const capX0 = Math.round(nacX - (capW - 1) * 0.5);
+      px.cylinder(bodyX0, nacY, nacW, 18.5, 'vertical', COWL_RAMP, 0.82, 20);
       // Armored nose cowling cap & intake
-      px.cylinder(nac[0] - nacW * 0.4, nac[1] - 2.0, nacW * 0.8, 3.0, 'vertical', STEEL_RAMP, 0.88, 24);
+      px.cylinder(capX0, nacY - 2.0, capW, 3.0, 'vertical', STEEL_RAMP, 0.88, 24);
       // Nacelle armor rivets
-      px.rivet(nac[0] - 0.8, nac[1] + 4, AIRFRAME.cowlHi, AIRFRAME.strut);
-      px.rivet(nac[0] - 0.8, nac[1] + 13, AIRFRAME.cowlHi, AIRFRAME.strut);
+      const rx = Math.round(nacX - 0.5);
+      px.rivet(rx, nacY + 4, AIRFRAME.cowlHi, AIRFRAME.strut);
+      px.rivet(rx, nacY + 13, AIRFRAME.cowlHi, AIRFRAME.strut);
     }
 
-    // Broad central armored nose cannon bay & glacis
-    px.bevelPlate(CX - 3.6, 7.0, 7.2, 7.5, COWL_RAMP, 2, 0.78, 16);
-    px.line(CX - 1.5, 5.5, CX - 1.5, 8.0, ENEMY.barrel, 255, 1);
-    px.line(CX + 1.5, 5.5, CX + 1.5, 8.0, ENEMY.barrel, 255, 1);
+    // Broad central armored nose cannon bay & glacis (x = 16..23, strictly symmetric around CX = 19.5)
+    px.bevelPlate(16, 7.0, 8, 7.5, COWL_RAMP, 2, 0.78, 16);
+    px.line(18, 5.5, 18, 8.0, ENEMY.barrel, 255, 1);
+    px.line(21, 5.5, 21, 8.0, ENEMY.barrel, 255, 1);
 
     paintHullSpars(px, airframeId, bank, pRamp.deep, pRamp.hi, 1.04);
     // Heavy dorsal armor panel + rivets
@@ -489,29 +502,29 @@ function paintAirframe(
 // ─────────────────────────────────────────────────────────────────────────────
 
 function bakePropBlur(frame: 0 | 1 | 2): BakedSprite2x {
-  const px = new Px2x(28, 6);
-  // Translucent spinning 2× propeller blur disc with strobing blade tips & hub spinner
-  const tipOffset = frame * 3;
-  for (let x = 2; x < 26; x++) {
-    const dist = Math.abs(x - 13.5) / 12.0;
-    const baseAlpha = Math.round((1 - dist * 0.55) * 165);
-    const bladeBand = ((x + tipOffset) % 6) < 2;
+  const px = new Px2x(16, 4);
+  // Crisp 16×4 (8 logical px wide) translucent spinning 2× propeller blur disc with strobing blade tips & hub spinner
+  const tipOffset = frame * 2;
+  for (let x = 0; x < 16; x++) {
+    const dist = Math.abs(x - 7.5) / 7.5;
+    const baseAlpha = Math.round((1 - dist * 0.5) * 175);
+    const bladeBand = ((x + tipOffset) % 4) < 2;
     const topHex = bladeBand ? AIRFRAME.cowlHi : AIRFRAME.prop;
     const botHex = bladeBand ? AIRFRAME.prop : AIRFRAME.cowlLight;
-    px.set(x, 2, topHex, Math.min(240, baseAlpha + 35), 0.7);
-    px.set(x, 3, botHex, baseAlpha, 0.5);
-    if (dist < 0.72) {
-      px.set(x, 1, AIRFRAME.cowlLight, Math.round(baseAlpha * 0.45), 0.4);
-      px.set(x, 4, AIRFRAME.cowl, Math.round(baseAlpha * 0.45), 0.4);
+    px.set(x, 1, topHex, Math.min(240, baseAlpha + 35), 0.7);
+    px.set(x, 2, botHex, baseAlpha, 0.5);
+    if (dist < 0.55) {
+      px.set(x, 0, AIRFRAME.cowlLight, Math.round(baseAlpha * 0.45), 0.4);
+      px.set(x, 3, AIRFRAME.cowl, Math.round(baseAlpha * 0.45), 0.4);
     }
   }
   // Strobing bright blade tips (shifted per frame for crisp 60Hz spin)
-  const lx = 2 + frame * 2;
-  const rx = 25 - frame * 2;
-  px.set(lx, 2, AIRFRAME.glint, 230, 0.9);
-  px.set(rx, 2, AIRFRAME.glint, 230, 0.9);
+  const lx = 1 + frame;
+  const rx = 14 - frame;
+  px.set(lx, 1, AIRFRAME.glint, 235, 0.9);
+  px.set(rx, 1, AIRFRAME.glint, 235, 0.9);
   // Central spinner nut
-  px.dome(13.5, 2.5, 2.2, 2.0, COWL_RAMP, 0.85, 24);
+  px.dome(7.5, 1.5, 1.8, 1.4, COWL_RAMP, 0.85, 24);
   return px.finalize(`fx_prop_blur_${frame}`, 'L3_AirUnits', 0.5, 0.5, 2, false);
 }
 

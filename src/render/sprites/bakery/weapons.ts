@@ -44,24 +44,24 @@ function pickDither(ramp: MaterialRamp, t: number, x: number, y: number, dither 
 // ─────────────────────────────────────────────────────────────────────────────
 
 const FLAME_RAMPS: Readonly<Record<Tier, MaterialRamp>> = {
-  1: [FL.outer, FL.mid, FL.core, FL.hot],
-  2: [FL.outer, FL.mid, FL.core, FL.gold, FL.hot],
-  3: [FL.outer, FL.mid, FL.core, FL.gold, FL.hot, FL.white],
-  4: [FL.mid, FL.core, FL.gold, FL.hot, FL.white],
+  1: [FL.outer, FL.outer, FL.mid, FL.mid, FL.core, FL.hot],
+  2: [FL.outer, FL.outer, FL.mid, FL.mid, FL.core, FL.hot],
+  3: [FL.outer, FL.outer, FL.mid, FL.mid, FL.core, FL.hot, FL.white],
+  4: [FL.outer, FL.outer, FL.mid, FL.mid, FL.core, FL.hot, FL.white],
 };
 
 const BACKDRAFT_RAMPS: Readonly<Record<Tier, MaterialRamp>> = {
-  1: [BD.outer, FL.mid, BD.core, FL.hot],
-  2: [BD.outer, FL.mid, BD.core, FL.hot],
-  3: [BD.outer, BD.core, FL.gold, FL.hot, BD.white],
-  4: [BD.core, FL.gold, FL.hot, BD.white],
+  1: [FL.outer, BD.outer, FL.mid, BD.core, FL.hot],
+  2: [BD.outer, BD.outer, FL.mid, BD.core, FL.hot],
+  3: [BD.outer, BD.outer, FL.mid, FL.mid, BD.core, FL.hot, BD.white],
+  4: [BD.outer, BD.outer, FL.mid, FL.mid, BD.core, FL.hot, BD.white],
 };
 
 const FLAME_HEAT_BOOST: Readonly<Record<Tier, number>> = {
-  1: 1.05,
-  2: 1.18,
-  3: 1.32,
-  4: 1.46,
+  1: 1.0,
+  2: 1.06,
+  3: 1.12,
+  4: 1.18,
 };
 
 /**
@@ -119,11 +119,47 @@ function evalFlameMask2x(
 }
 
 /**
- * Compute pixel distance from the nearest transparent pixel (1 = 4-connected border,
- * 2 = second-ring inner contour, 3+ = deep interior).
+ * Compute pixel distance from the EXTERIOR transparent background (flood-filled from the
+ * canvas border) so dark-seared contours ONLY ring the outer silhouette and NEVER outline
+ * internal lacy negative-space curl holes!
+ *
+ * Values: `0` = transparent, `1` = 4-connected exterior border, `2` = second-ring outer shell,
+ * `3` = interior (including pixels adjacent to internal curl holes).
  */
 function computeEdgeDepth(mask: Uint8Array, w: number, h: number): Uint8Array {
-  const depth = new Uint8Array(w * h);
+  const total = w * h;
+  const exterior = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const enqueue = (idx: number): void => {
+    if (mask[idx] === 0 && exterior[idx] === 0) {
+      exterior[idx] = 1;
+      queue[tail++] = idx;
+    }
+  };
+
+  for (let x = 0; x < w; x++) {
+    enqueue(x);
+    enqueue((h - 1) * w + x);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    enqueue(y * w);
+    enqueue(y * w + (w - 1));
+  }
+
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const cx = cur % w;
+    const cy = (cur - cx) / w;
+    if (cx > 0) enqueue(cur - 1);
+    if (cx + 1 < w) enqueue(cur + 1);
+    if (cy > 0) enqueue(cur - w);
+    if (cy + 1 < h) enqueue(cur + w);
+  }
+
+  const depth = new Uint8Array(total);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = y * w + x;
@@ -133,10 +169,10 @@ function computeEdgeDepth(mask: Uint8Array, w: number, h: number): Uint8Array {
         x === w - 1 ||
         y === 0 ||
         y === h - 1 ||
-        mask[i - 1] === 0 ||
-        mask[i + 1] === 0 ||
-        mask[i - w] === 0 ||
-        mask[i + w] === 0;
+        exterior[i - 1] === 1 ||
+        exterior[i + 1] === 1 ||
+        exterior[i - w] === 1 ||
+        exterior[i + w] === 1;
       depth[i] = border4 ? 1 : 3;
     }
   }
@@ -210,21 +246,26 @@ function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boole
         }
       }
 
-      // Incandescent flame interior with internal swirling heat ribs
-      const swirl = Math.sin(t * 15 - u * 5.5 + seed * 1.4) * 0.1;
-      const noise = (hash2d(x, y, seed * 31 + level) - 0.5) * 0.14;
-      const heat = (1 - u * 0.88) * (1.18 - t * 0.84) + swirl + noise;
-      const c = pickDither(ramp, heat * boost - 0.08, x, y, 0.24);
+      // Incandescent flame interior with internal swirling heat ribs:
+      // steep lateral falloff keeps FL.outer/FL.mid/BD.outer vivid orange-gold across ~55–65%
+      // of the plume body while focusing FL.hot/FL.white into a crisp 15–20% inner plasma spine.
+      const swirl = Math.sin(t * 15 - u * 5.5 + seed * 1.4) * 0.08;
+      const noise = (hash2d(x, y, seed * 31 + level) - 0.5) * 0.12;
+      const radial = Math.pow(Math.max(0, 1 - u * 0.88), 1.15);
+      const heat = radial * (1.14 - t * 0.84) + swirl + noise;
+      const scaledHeat = heat * boost - 0.05;
+      const c = pickDither(ramp, scaledHeat, x, y, 0.24);
       px.set(x, y, c, 255);
 
-      if (heat * boost > 0.62) {
-        px.setEmissive(x, y, c, Math.round(clamp((heat * boost - 0.52) * 280, 70, 240)));
+      if (scaledHeat > 0.56) {
+        px.setEmissive(x, y, c, Math.round(clamp((scaledHeat - 0.48) * 280, 70, 240)));
       }
     }
   }
 
-  // Lv 4 signature 2 px cobalt plasma lick along the top leading crest (non-backdraft only)
-  if (!backdraft && level === 4) {
+  // Backdraft evolution signature 2 px cobalt plasma lick along the top leading crest
+  // (strictly for Backdraft evolution; normal Shark Fire Lv 4 stays pure blazing orange-gold!)
+  if (backdraft && level === 4) {
     const capY = Math.ceil(h * 0.22);
     for (let y = 0; y < capY; y++) {
       for (let x = 0; x < w; x++) {
@@ -284,7 +325,7 @@ function paintFlameTip2x(px: Px2x, frame: 0 | 1): void {
   }
 
   const depth = computeEdgeDepth(mask, w, h);
-  const ramp: MaterialRamp = [FL.outer, FL.mid, FL.core, FL.gold, FL.hot, FL.white];
+  const ramp: MaterialRamp = [FL.outer, FL.outer, FL.mid, FL.mid, FL.core, FL.hot, FL.white];
 
   for (let y = 0; y < h; y++) {
     const t = (y + 0.5) / h;
@@ -303,10 +344,11 @@ function paintFlameTip2x(px: Px2x, frame: 0 | 1): void {
         continue;
       }
 
-      const heat = (1 - u * 0.85) * (1.24 - Math.abs(t - 0.4) * 1.05) + (hash2d(x, y, 77 + frame) - 0.5) * 0.18;
-      const c = pickDither(ramp, heat * 1.25 - 0.05, x, y, 0.24);
+      const radial = Math.pow(Math.max(0, 1 - u * 0.88), 1.15);
+      const heat = radial * (1.1 - Math.abs(t - 0.4) * 1.05) + (hash2d(x, y, 77 + frame) - 0.5) * 0.14;
+      const c = pickDither(ramp, heat * 1.12 - 0.06, x, y, 0.24);
       px.set(x, y, c, 255);
-      if (heat > 0.58) px.setEmissive(x, y, c, 220);
+      if (heat > 0.54) px.setEmissive(x, y, c, 220);
     }
   }
 }
@@ -342,15 +384,15 @@ const BEAM_PROFILES: Readonly<Record<Tier | 'wing', readonly number[]>> = {
     BM.dark, BM.dark,
     BM.edge, BM.edge,
   ],
-  // 22 px Lv 4: 4 px razor-bright `#E8FFF0` inner plasma filament
+  // 22 px Lv 4: 2 px razor-bright `#E8FFF0` inner plasma spine flanked by punchy `BM.mid` (`0x24eb74`)
   4: [
     BM.edge, BM.edge,
     BM.dark, BM.dark,
-    BM.mid, BM.mid,
-    BM.core, BM.core, BM.core,
-    BM.hot, BM.hot, BM.hot, BM.hot,
-    BM.core, BM.core, BM.core,
-    BM.mid, BM.mid,
+    BM.mid, BM.mid, BM.mid, BM.mid,
+    BM.core, BM.core,
+    BM.hot, BM.hot,
+    BM.core, BM.core,
+    BM.mid, BM.mid, BM.mid, BM.mid,
     BM.dark, BM.dark,
     BM.edge, BM.edge,
   ],
@@ -380,10 +422,10 @@ function paintBeamSegment2x(px: Px2x, level: Tier | 'wing'): void {
 
       if (!isOuterSheath) {
         if (onChevronCrest) {
-          c = level === 4 ? liftBeamColor(liftBeamColor(c)) : liftBeamColor(c);
+          c = liftBeamColor(c);
         } else if (onChevronTrail && level !== 'wing') {
           c = liftBeamColor(c);
-        } else if (level === 4 && subPulse >= 5 && subPulse <= 6 && dist <= 5.5) {
+        } else if (level === 4 && subPulse >= 5 && subPulse <= 6 && dist <= 4.0) {
           // Secondary crystalline prism harmonic on Lv 4 overcharged beam
           c = liftBeamColor(c);
         } else if (level !== 'wing' && mod(y, 6) === 2 && (x === 2 || x === w - 3)) {
