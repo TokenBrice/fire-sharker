@@ -130,14 +130,15 @@ void main(void) {
         ripple = smoothstep(0.55, 0.96, fastCos(wp.y * 0.220893233 - flow * 2.6 + fastCos(wp.x * 0.11) * 1.8 - 1.5708));
         tint = vec3(0.72, 0.96, 1.0);
     } else if (uWaterMode < 1.5) {
-        // Mode 1: ocean (Sector 2 — broad horizontal swells, Y freqs = 12, 20, 28, 40, 24)
-        float w1 = fastCos(wp.x * 0.024 + wp.y * 0.036815539 - flow * 1.15 - 1.5708)
-                 * fastCos(wp.x * 0.018 - wp.y * 0.061359232 - flow * 0.85);
-        float w2 = fastCos(wp.x * 0.045 - wp.y * 0.085902924 + flow * 1.35 - 1.5708)
-                 * fastCos(wp.x * 0.031 + wp.y * 0.122718463 - flow * 0.95 - 1.5708);
-        caustic = smoothstep(0.20, 0.86, 0.5 + 0.38 * w1 + 0.20 * w2);
-        ripple = smoothstep(0.58, 0.95, fastCos(wp.y * 0.073631078 - flow * 1.5 + fastCos(wp.x * 0.035) * 1.4 - 1.5708));
-        tint = vec3(0.68, 0.92, 1.0);
+        // Mode 1: ocean (Sector 2 — Toaplan horizontal wave-crest rows & glancing shimmer, Y freqs = 16, 28, 40, 56, 32)
+        float w1 = fastCos(wp.x * 0.016 + wp.y * 0.049087385 - flow * 1.25 - 1.5708)
+                 * fastCos(wp.x * 0.012 - wp.y * 0.085902924 - flow * 0.90);
+        float w2 = fastCos(wp.x * 0.034 - wp.y * 0.122718463 + flow * 1.45 - 1.5708)
+                 * fastCos(wp.x * 0.022 + wp.y * 0.171805848 - flow * 1.05 - 1.5708);
+        float crestRow = fastCos(wp.y * 0.098174770 - flow * 1.65 + fastCos(wp.x * 0.024) * 1.25 - 1.5708);
+        caustic = smoothstep(0.18, 0.84, 0.52 + 0.36 * w1 + 0.22 * w2);
+        ripple = smoothstep(0.52, 0.94, crestRow);
+        tint = vec3(0.72, 0.94, 0.98);
     } else if (uWaterMode < 2.5) {
         // Mode 2: slag (Sector 3 — viscous pulsing molten veins, Y freqs = 8, 14, 18, 28, 16; S <= 0.44)
         float sFlow = flow * 0.55;
@@ -267,22 +268,19 @@ export function evalWaterCausticRgb(input: EvalWaterCausticInput): [number, numb
     tintG = 0.96;
     tintB = 1.0;
   } else if (modeIdx < 1.5) {
-    // ocean
+    // ocean (Toaplan horizontal wave-crest rows, exact 2*pi/2048 Y multiples: 16, 28, 40, 56, 32)
     const w1 =
-      fastCos(wpX * 0.024 + wpY * 0.036815539 - flow * 1.15 - 1.5708) *
-      fastCos(wpX * 0.018 - wpY * 0.061359232 - flow * 0.85);
+      fastCos(wpX * 0.016 + wpY * 0.049087385 - flow * 1.25 - 1.5708) *
+      fastCos(wpX * 0.012 - wpY * 0.085902924 - flow * 0.9);
     const w2 =
-      fastCos(wpX * 0.045 - wpY * 0.085902924 + flow * 1.35 - 1.5708) *
-      fastCos(wpX * 0.031 + wpY * 0.122718463 - flow * 0.95 - 1.5708);
-    caustic = glslSmoothstep(0.2, 0.86, 0.5 + 0.38 * w1 + 0.2 * w2);
-    ripple = glslSmoothstep(
-      0.58,
-      0.95,
-      fastCos(wpY * 0.073631078 - flow * 1.5 + fastCos(wpX * 0.035) * 1.4 - 1.5708),
-    );
-    tintR = 0.68;
-    tintG = 0.92;
-    tintB = 1.0;
+      fastCos(wpX * 0.034 - wpY * 0.122718463 + flow * 1.45 - 1.5708) *
+      fastCos(wpX * 0.022 + wpY * 0.171805848 - flow * 1.05 - 1.5708);
+    const crestRow = fastCos(wpY * 0.09817477 - flow * 1.65 + fastCos(wpX * 0.024) * 1.25 - 1.5708);
+    caustic = glslSmoothstep(0.18, 0.84, 0.52 + 0.36 * w1 + 0.22 * w2);
+    ripple = glslSmoothstep(0.52, 0.94, crestRow);
+    tintR = 0.72;
+    tintG = 0.94;
+    tintB = 0.98;
   } else if (modeIdx < 2.5) {
     // slag
     const sFlow = flow * 0.55;

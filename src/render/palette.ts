@@ -377,6 +377,73 @@ export const WEAPON = {
    * Sector 1 olive grass, then `dark → mid → core → hot` toward the `#E8FFF0` centre.
    */
   beam: { edge: 0x0a5a2a, dark: 0x12a850, mid: 0x24eb74, core: 0xb8ffd4, hot: 0xe8fff0 },
+  /**
+   * Volt-Seeker Swarm (v0.4): 5-path CVD-verified Volt-Lime ramp (H 72–77°, 69° CVD margin).
+   */
+  seeker: {
+    deep: 0x364a08,
+    dark: 0x73a612,
+    bright: 0xb8f024,
+    core: 0xe2ff6b,
+    hot: 0xf7ffd6,
+  },
+  /**
+   * Cobalt Hyper-Rail (v0.4): 5-path CVD-verified Electric Cobalt ramp (H 209–221°, >= 35° CVD margin).
+   */
+  rail: {
+    deep: 0x0c285e,
+    dark: 0x1a56bd,
+    bright: 0x3b88f5,
+    core: 0x82bfff,
+    hot: 0xe8f4ff,
+  },
+} as const;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// v0.4 — Arcade Banners, Boss Hazards & Aegis In-World Tokens (5-Path CVD-Safe)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Audited v0.4 presentation & hazard tokens (zero forbidden magenta/violet in-world;
+ * Aegis in-world VFX stays strictly Electric Cobalt H <= 225°).
+ */
+export const V04_PRESENTATION = {
+  // Arcade WARNING! & Caution banners (vermilion H ~6.5°, amber H ~45.6°)
+  bannerBg: 0x140d0a,
+  bannerBorder: 0x2a1a12,
+  warningVermilion: 0xd8321e,
+  warningVermilionDark: 0x8a1e12,
+  warningAmber: 0xf0be26,
+  warningText: 0xfff4d6,
+  cautionAmber: 0xf0be26,
+  cautionDark: 0x1c1710,
+  sectorCyan: 0x6ef2ff,
+  sectorGold: 0xffd24a,
+  phaseAmber: 0xff9a1f,
+  clearGold: 0xffd24a,
+  clearCream: 0xfff4c8,
+  pomGold: 0xffd75a,
+  pomLime: 0xb8f024,
+  // Boss hazards (S1 Mortar, S3 Slag Lane, S4 Energy Tether, S5 Cryo & Frost Crosswind)
+  mortarRing: 0xe87a1e,
+  mortarCore: 0xffc94a,
+  mortarFill: 0xd9481a,
+  slagWarning: 0xf0be26,
+  slagGlow: 0xff7a1a,
+  slagHot: 0xffd24a,
+  cryoRing: 0x52c8e8,
+  cryoFill: 0x2b8fb0,
+  cryoFrost: 0xc8f4ff,
+  tetherOuter: 0x3b88f5,
+  tetherCore: 0xe8f4ff,
+  windStreak: 0xb8dce8,
+  // Aegis in-world Electric Cobalt (H ~215° <= 225°; violet strictly UI-chrome only!)
+  aegisCobalt: 0x3b88f5,
+  aegisCobaltHi: 0x82bfff,
+  // S6 Victory Barrel-Roll golden contrails & Mach shock-ring
+  victoryGold: 0xffd75a,
+  victoryGoldHot: 0xfff4c8,
+  machRing: 0xc8f4ff,
 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -303,36 +303,73 @@ describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
     }
 
     const expectedDims: Readonly<Record<string, readonly [number, number]>> = {
-      // Weapons: Shark Fire
-      shot_flame_lv1: [22, 40],
-      shot_flame_lv2: [24, 44],
-      shot_flame_lv3: [28, 48],
-      shot_flame_lv3_alt: [28, 48],
-      shot_flame_lv4: [32, 52],
-      shot_flame_backdraft_lv1: [22, 40],
-      shot_flame_backdraft_lv2: [24, 44],
-      shot_flame_backdraft_lv3: [28, 48],
-      shot_flame_backdraft_lv4: [32, 52],
+      // Weapons: Shark Fire Lv 1..6 (monotonically re-graded strictly inside <= 32×52)
+      shot_flame_lv1: [18, 34],
+      shot_flame_lv2: [20, 38],
+      shot_flame_lv3: [24, 42],
+      shot_flame_lv3_alt: [24, 42],
+      shot_flame_lv4: [26, 46],
+      shot_flame_lv5: [30, 50],
+      shot_flame_lv6: [32, 52],
+      shot_flame_backdraft_lv1: [18, 34],
+      shot_flame_backdraft_lv2: [20, 38],
+      shot_flame_backdraft_lv3: [24, 42],
+      shot_flame_backdraft_lv4: [26, 46],
+      shot_flame_backdraft_lv5: [30, 50],
+      shot_flame_backdraft_lv6: [32, 52],
       shot_flame_tip_0: [32, 32],
       shot_flame_tip_1: [32, 32],
-      // Weapons: Emerald Prism Beam
-      shot_beam_lv1: [12, 92],
-      shot_beam_lv2: [14, 92],
-      shot_beam_lv3: [18, 92],
-      shot_beam_lv4: [22, 92],
+      // Weapons: Emerald Prism Beam Lv 1..6 (7-lane total <= 38 px/pilot)
+      shot_beam_lv1: [10, 92],
+      shot_beam_lv2: [12, 92],
+      shot_beam_lv3: [14, 92],
+      shot_beam_lv4: [16, 92],
+      shot_beam_lv5: [18, 92],
+      shot_beam_lv6: [22, 92],
       shot_beam_wing: [8, 92],
       shot_beam_rail: [18, 92],
       shot_beam_arc: [12, 32],
-      // Weapons: Spread
+      // Weapons: Spread Lv 1..6
       shot_spread_lv1: [14, 16],
       shot_spread_lv2: [16, 18],
-      shot_spread_lv3: [20, 20],
-      shot_spread_lv4: [22, 24],
+      shot_spread_lv3: [18, 20],
+      shot_spread_lv4: [20, 22],
+      shot_spread_lv5: [22, 24],
+      shot_spread_lv6: [24, 26],
       shot_spread_lv1_side: [10, 10],
-      shot_spread_lv2_side: [12, 12],
-      shot_spread_lv3_side: [12, 16],
-      shot_spread_lv4_side: [14, 18],
+      shot_spread_lv2_side: [10, 12],
+      shot_spread_lv3_side: [12, 14],
+      shot_spread_lv4_side: [12, 16],
+      shot_spread_lv5_side: [14, 16],
+      shot_spread_lv6_side: [14, 18],
       shot_spread_flak: [10, 10],
+      // Weapons: Volt-Seeker Swarm Lv 1..6 (v0.4)
+      shot_seeker_lv1: [10, 14],
+      shot_seeker_lv2: [10, 16],
+      shot_seeker_lv3: [12, 16],
+      shot_seeker_lv4: [12, 18],
+      shot_seeker_lv5: [14, 18],
+      shot_seeker_lv6: [14, 20],
+      shot_seeker_needle_lv1: [8, 14],
+      shot_seeker_needle_lv2: [8, 16],
+      shot_seeker_needle_lv3: [10, 18],
+      shot_seeker_needle_lv4: [10, 20],
+      shot_seeker_needle_lv5: [12, 22],
+      shot_seeker_needle_lv6: [12, 24],
+      // Weapons: Cobalt Hyper-Rail Lv 1..6 + Hyper-Sabot (v0.4)
+      shot_rail_lv1: [10, 24],
+      shot_rail_lv2: [10, 28],
+      shot_rail_lv3: [12, 32],
+      shot_rail_lv4: [12, 36],
+      shot_rail_lv5: [14, 40],
+      shot_rail_lv6: [14, 44],
+      shot_rail_dart_lv1: [8, 14],
+      shot_rail_dart_lv2: [8, 16],
+      shot_rail_dart_lv3: [10, 18],
+      shot_rail_dart_lv4: [10, 20],
+      shot_rail_dart_lv5: [12, 20],
+      shot_rail_dart_lv6: [12, 22],
+      shot_rail_hyper: [18, 48],
       // Wingman compact shots (<= 10×12 at 2×) & L4 Arc-Chain bolt
       shot_wingman_dart: [8, 12],
       shot_wingman_missile: [10, 12],
@@ -341,9 +378,17 @@ describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
       fx_muzzle_spread: [18, 10],
       fx_muzzle_flame: [18, 16],
       fx_muzzle_beam: [18, 24],
+      fx_muzzle_seeker: [18, 12],
+      fx_muzzle_rail: [20, 16],
       fx_beam_splash_0: [14, 14],
       fx_beam_splash_1: [14, 14],
       fx_beam_splash_2: [14, 14],
+      // Compact L2c Biome Ambient Particles (Core Albedo)
+      fx_l2c_sea_spray: [32, 16],
+      fx_l2c_ember: [12, 12],
+      fx_l2c_dust_streak: [48, 12],
+      fx_l2c_snow_mote: [16, 16],
+      fx_l2c_mach_cirrus: [64, 20],
       // L0 Terrain & Clouds
       tile_s1_grass_0: [60, 60],
       tile_s1_grass_1: [60, 60],
@@ -432,7 +477,7 @@ describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
     }
 
     // Specific anchor checks
-    for (const id of ['fx_muzzle_spread', 'fx_muzzle_flame', 'fx_muzzle_beam'] as const) {
+    for (const id of ['fx_muzzle_spread', 'fx_muzzle_flame', 'fx_muzzle_beam', 'fx_muzzle_seeker', 'fx_muzzle_rail'] as const) {
       const s = weaponSprites.get(id)!;
       expect([s.anchorX, s.anchorY], id).toEqual([0.5, 1]);
       expect(s.layer, id).toBe('L4_PlayerFire');
@@ -507,31 +552,44 @@ describe('Wave 2 (WT2B) — Toaplan Palette Law (Raw + All 4 CVD/HC Matrices)', 
 });
 
 describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Coverage Gate', () => {
-  it('Shark Fire plumes stay strictly within [0.50, 0.62] opaque fill ratio and grow monotonically Lv 1 → 4', () => {
+  it('Shark Fire plumes stay strictly within [0.50, 0.62] opaque fill ratio and grow monotonically Lv 1 → 6 inside <= 32×52', () => {
     const allFlames = [
       'shot_flame_lv1',
       'shot_flame_lv2',
       'shot_flame_lv3',
       'shot_flame_lv3_alt',
       'shot_flame_lv4',
+      'shot_flame_lv5',
+      'shot_flame_lv6',
       'shot_flame_backdraft_lv1',
       'shot_flame_backdraft_lv2',
       'shot_flame_backdraft_lv3',
       'shot_flame_backdraft_lv4',
+      'shot_flame_backdraft_lv5',
+      'shot_flame_backdraft_lv6',
       'shot_flame_tip_0',
       'shot_flame_tip_1',
     ];
     for (const id of allFlames) {
       const s = weaponSprites.get(id)!;
+      expect(s.width, id).toBeLessThanOrEqual(32);
+      expect(s.height, id).toBeLessThanOrEqual(52);
       const fill = opaqueCount(s) / (s.width * s.height);
       expect(fill, `${id} fill=${fill.toFixed(4)}`).toBeGreaterThanOrEqual(0.5);
       expect(fill, `${id} fill=${fill.toFixed(4)}`).toBeLessThanOrEqual(0.62);
     }
 
-    // Strict Lv 1 → 4 monotonic opaque pixel growth (normal & backdraft)
+    // Strict Lv 1 → 6 monotonic opaque pixel growth (normal & backdraft)
     for (const family of [
-      ['shot_flame_lv1', 'shot_flame_lv2', 'shot_flame_lv3', 'shot_flame_lv4'],
-      ['shot_flame_backdraft_lv1', 'shot_flame_backdraft_lv2', 'shot_flame_backdraft_lv3', 'shot_flame_backdraft_lv4'],
+      ['shot_flame_lv1', 'shot_flame_lv2', 'shot_flame_lv3', 'shot_flame_lv4', 'shot_flame_lv5', 'shot_flame_lv6'],
+      [
+        'shot_flame_backdraft_lv1',
+        'shot_flame_backdraft_lv2',
+        'shot_flame_backdraft_lv3',
+        'shot_flame_backdraft_lv4',
+        'shot_flame_backdraft_lv5',
+        'shot_flame_backdraft_lv6',
+      ],
     ] as const) {
       for (let i = 1; i < family.length; i++) {
         expect(
@@ -542,10 +600,36 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     }
   });
 
-  it('Spread chevrons & per-volley footprints grow strictly monotonically Lv 1 → 4', () => {
+  it('All 5 weapon families grow strictly monotonically Lv 1 → 6 (sprites AND per-volley footprints)', () => {
     for (const family of [
-      ['shot_spread_lv1', 'shot_spread_lv2', 'shot_spread_lv3', 'shot_spread_lv4'],
-      ['shot_spread_lv1_side', 'shot_spread_lv2_side', 'shot_spread_lv3_side', 'shot_spread_lv4_side'],
+      ['shot_spread_lv1', 'shot_spread_lv2', 'shot_spread_lv3', 'shot_spread_lv4', 'shot_spread_lv5', 'shot_spread_lv6'],
+      [
+        'shot_spread_lv1_side',
+        'shot_spread_lv2_side',
+        'shot_spread_lv3_side',
+        'shot_spread_lv4_side',
+        'shot_spread_lv5_side',
+        'shot_spread_lv6_side',
+      ],
+      ['shot_beam_lv1', 'shot_beam_lv2', 'shot_beam_lv3', 'shot_beam_lv4', 'shot_beam_lv5', 'shot_beam_lv6'],
+      ['shot_seeker_lv1', 'shot_seeker_lv2', 'shot_seeker_lv3', 'shot_seeker_lv4', 'shot_seeker_lv5', 'shot_seeker_lv6'],
+      [
+        'shot_seeker_needle_lv1',
+        'shot_seeker_needle_lv2',
+        'shot_seeker_needle_lv3',
+        'shot_seeker_needle_lv4',
+        'shot_seeker_needle_lv5',
+        'shot_seeker_needle_lv6',
+      ],
+      ['shot_rail_lv1', 'shot_rail_lv2', 'shot_rail_lv3', 'shot_rail_lv4', 'shot_rail_lv5', 'shot_rail_lv6'],
+      [
+        'shot_rail_dart_lv1',
+        'shot_rail_dart_lv2',
+        'shot_rail_dart_lv3',
+        'shot_rail_dart_lv4',
+        'shot_rail_dart_lv5',
+        'shot_rail_dart_lv6',
+      ],
     ] as const) {
       for (let i = 1; i < family.length; i++) {
         expect(
@@ -554,6 +638,10 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
         ).toBeGreaterThan(opaqueCount(weaponSprites.get(family[i - 1]!)!));
       }
     }
+    // Hyper-Sabot is strictly beefier than Lv 6 base rail sabot
+    expect(opaqueCount(weaponSprites.get('shot_rail_hyper')!)).toBeGreaterThan(
+      opaqueCount(weaponSprites.get('shot_rail_lv6')!),
+    );
 
     // Per-volley opaque footprint grows strictly monotonically Lv 1 → 4 for all 3 weapons
     for (const weaponId of ['wpn_spread', 'wpn_flame', 'wpn_beam'] as const) {
@@ -581,7 +669,16 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
   });
 
   it('Emerald Prism Beam keeps exact height 92 (arc 32), period-24 seamless tiling across 72 px pitch, and >= 90% continuity', () => {
-    for (const id of ['shot_beam_lv1', 'shot_beam_lv2', 'shot_beam_lv3', 'shot_beam_lv4', 'shot_beam_wing', 'shot_beam_rail'] as const) {
+    for (const id of [
+      'shot_beam_lv1',
+      'shot_beam_lv2',
+      'shot_beam_lv3',
+      'shot_beam_lv4',
+      'shot_beam_lv5',
+      'shot_beam_lv6',
+      'shot_beam_wing',
+      'shot_beam_rail',
+    ] as const) {
       const s = weaponSprites.get(id)!;
       expect(s.height, id).toBe(92);
       // Seamless period-24 tiling: row y equals row y + 72 (shot pitch at 2×) for all overlap rows y ∈ [0..19]
@@ -764,44 +861,181 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     expect(cFive.withinBudget).toBe(true);
   });
 
-  it('Shark Fire Lv 4 blazes vivid orange-gold with zero cobalt cap, Backdraft Lv 4 keeps cobalt crest, and Beam Lv 4 keeps 2px hot spine', () => {
+  it('Shark Fire Lv 4–6 blaze vivid orange-gold with zero cobalt cap, Backdraft Lv 4–6 keep cobalt crest, and Beam Lv 6 keeps 2px hot spine + 7-lane <= 38 px/pilot cap', () => {
     const FL = WEAPON.flame;
     const BM = WEAPON.beam;
-    const flame4 = weaponSprites.get('shot_flame_lv4')!;
-    let body = 0;
-    let orange = 0;
-    let hotWhite = 0;
-    let cobalt = 0;
-    for (const [r, g, b] of opaquePixels(flame4)) {
-      const hex = (r << 16) | (g << 8) | b;
-      if (hex === FL.cobalt || hex === FL.cobaltHi) cobalt++;
-      if (hex === FL.deep) continue;
-      body++;
-      if (hex === FL.outer || hex === FL.mid) orange++;
-      if (hex === FL.hot || hex === FL.white) hotWhite++;
+    for (const fid of ['shot_flame_lv4', 'shot_flame_lv5', 'shot_flame_lv6'] as const) {
+      const flame = weaponSprites.get(fid)!;
+      let body = 0;
+      let orange = 0;
+      let hotWhite = 0;
+      let cobalt = 0;
+      for (const [r, g, b] of opaquePixels(flame)) {
+        const hex = (r << 16) | (g << 8) | b;
+        if (hex === FL.cobalt || hex === FL.cobaltHi) cobalt++;
+        if (hex === FL.deep) continue;
+        body++;
+        if (hex === FL.outer || hex === FL.mid) orange++;
+        if (hex === FL.hot || hex === FL.white) hotWhite++;
+      }
+      expect(cobalt, fid).toBe(0);
+      expect(orange / body, fid).toBeGreaterThanOrEqual(0.5);
+      expect(hotWhite / body, fid).toBeLessThanOrEqual(0.25);
     }
-    expect(cobalt).toBe(0);
-    expect(orange / body).toBeGreaterThanOrEqual(0.5);
-    expect(hotWhite / body).toBeLessThanOrEqual(0.25);
 
-    const backdraft4 = weaponSprites.get('shot_flame_backdraft_lv4')!;
+    const backdraft6 = weaponSprites.get('shot_flame_backdraft_lv6')!;
     let bdCobalt = 0;
-    for (const [r, g, b] of opaquePixels(backdraft4)) {
+    for (const [r, g, b] of opaquePixels(backdraft6)) {
       const hex = (r << 16) | (g << 8) | b;
       if (hex === FL.cobalt || hex === FL.cobaltHi) bdCobalt++;
     }
     expect(bdCobalt).toBeGreaterThan(0);
 
-    const beam4 = weaponSprites.get('shot_beam_lv4')!;
+    const beam6 = weaponSprites.get('shot_beam_lv6')!;
     let midPx = 0;
     let hotPx = 0;
-    for (const [r, g, b] of opaquePixels(beam4)) {
+    for (const [r, g, b] of opaquePixels(beam6)) {
       const hex = (r << 16) | (g << 8) | b;
       if (hex === BM.mid) midPx++;
       if (hex === BM.hot) hotPx++;
     }
-    // Saturated BM.mid stays dominant over narrow 2px BM.hot core
+    // Saturated BM.mid stays dominant over narrow 2px BM.hot core on max-tier Lv 6 beam
     expect(midPx).toBeGreaterThan(hotPx * 2);
+
+    // 7-lane Lv 6 Beam hard-cap: core <= 12 px, inner <= 6 px, outer <= 4 px, total <= 38 px/pilot!
+    const coreLogicalW = weaponSprites.get('shot_beam_lv6')!.width / 2;
+    const innerLogicalW = weaponSprites.get('shot_beam_lv1')!.width / 2;
+    const outerLogicalW = weaponSprites.get('shot_beam_wing')!.width / 2;
+    expect(coreLogicalW).toBeLessThanOrEqual(12);
+    expect(innerLogicalW).toBeLessThanOrEqual(6);
+    expect(outerLogicalW).toBeLessThanOrEqual(4);
+    expect(coreLogicalW + 2 * innerLogicalW + 4 * outerLogicalW).toBeLessThanOrEqual(38);
+  });
+
+  it('v0.4 worst-case static 2P Lv 6 coverage stays strictly <= 35% (136,080 render px) across ALL 5 weapons (7-lane Beam, 13-fan Spread, 6-plume Flame, Seeker, Rail)', () => {
+    const test2pLv6 = (samples: PlayerShotRenderSample[], label: string): number => {
+      const cov = measurePlayerVfxCoverage(samples, bakedWeaponsAsMap);
+      expect(cov.withinBudget, `${label} cov=${(cov.coverageRatio * 100).toFixed(2)}%`).toBe(true);
+      expect(cov.coveredRenderPx, label).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_RENDER_PX);
+      return cov.coverageRatio;
+    };
+
+    // 1. Worst static 2P 7-lane Lv 6 Beam (both pilots parked at y=330, full screen height + 6 arc bolts each)
+    const beamSamples: PlayerShotRenderSample[] = [];
+    const laneSpec: readonly (readonly [number, SpriteId])[] = [
+      [0, 'shot_beam_lv6'],
+      [-10, 'shot_beam_lv1'],
+      [10, 'shot_beam_lv1'],
+      [-19, 'shot_beam_wing'],
+      [19, 'shot_beam_wing'],
+      [-27, 'shot_beam_wing'],
+      [27, 'shot_beam_wing'],
+    ];
+    for (const [pilot, px] of [
+      [0, 90],
+      [1, 180],
+    ] as const) {
+      for (const [dx, id] of laneSpec) {
+        for (let y = 18; y <= 318; y += 36) {
+          beamSamples.push({ spriteId: id, pilot, x: px + dx, y, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: 322 });
+        }
+      }
+      beamSamples.push({ spriteId: 'fx_muzzle_beam', pilot, x: px, y: 322, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
+      for (let a = 0; a < 6; a++) {
+        beamSamples.push({ spriteId: 'fx_arc_bolt', pilot, x: px + (a - 2.5) * 14, y: 120 + a * 18, scaleX: 1, scaleY: 1.4, minTop: -Infinity, maxBottom: null, rotation: 0.4 * a });
+      }
+    }
+    const beamRatio = test2pLv6(beamSamples, '2P Lv6 7-lane Beam + 12 Arcs');
+    expect(beamRatio).toBeLessThanOrEqual(0.35);
+
+    // 2. Worst static 2P 13-fan Lv 6 Spread
+    const spreadSamples: PlayerShotRenderSample[] = [];
+    for (const [pilot, px] of [
+      [0, 90],
+      [1, 180],
+    ] as const) {
+      for (let row = 0; row < 8; row++) {
+        const y = 310 - row * 40;
+        spreadSamples.push({ spriteId: 'shot_spread_lv6', pilot, x: px, y, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
+        for (let k = 1; k <= 6; k++) {
+          const dx = k * (6 + row * 3);
+          spreadSamples.push({ spriteId: 'shot_spread_lv6_side', pilot, x: px - dx, y: y + k * 2, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
+          spreadSamples.push({ spriteId: 'shot_spread_lv6_side', pilot, x: px + dx, y: y + k * 2, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
+        }
+      }
+      spreadSamples.push({ spriteId: 'fx_muzzle_spread', pilot, x: px, y: 322, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
+    }
+    test2pLv6(spreadSamples, '2P Lv6 13-fan Spread');
+
+    // 3. Worst static 2P Lv 6 Shark Fire (6 plumes, 250 px hard cap)
+    const flameSamples: PlayerShotRenderSample[] = [];
+    for (const [pilot, px] of [
+      [0, 90],
+      [1, 180],
+    ] as const) {
+      for (let row = 0; row < 6; row++) {
+        const y = 312 - row * 40;
+        const t = row / 5;
+        for (const dx of [-24, -14, -5, 5, 14, 24]) {
+          flameSamples.push({ spriteId: 'shot_flame_lv6', pilot, x: px + dx * (0.5 + 0.5 * t), y, scaleX: 1 + 0.35 * t, scaleY: 1 + 0.25 * t, minTop: 80, maxBottom: null });
+        }
+      }
+      flameSamples.push({ spriteId: 'fx_muzzle_flame', pilot, x: px, y: 322, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
+    }
+    test2pLv6(flameSamples, '2P Lv6 Shark Fire');
+
+    // 4. Worst static 2P Lv 6 Volt-Seeker Swarm (nose-rotated seekers + straight needles)
+    const seekerSamples: PlayerShotRenderSample[] = [];
+    for (const [pilot, px] of [
+      [0, 90],
+      [1, 180],
+    ] as const) {
+      for (let row = 0; row < 8; row++) {
+        const y = 310 - row * 38;
+        seekerSamples.push({ spriteId: 'shot_seeker_needle_lv6', pilot, x: px - 6, y, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
+        seekerSamples.push({ spriteId: 'shot_seeker_needle_lv6', pilot, x: px + 6, y, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
+        for (let k = 0; k < 6; k++) {
+          seekerSamples.push({
+            spriteId: 'shot_seeker_lv6',
+            pilot,
+            x: px + (k - 2.5) * 18,
+            y: y + (k & 1) * 10,
+            scaleX: 1,
+            scaleY: 1,
+            minTop: -Infinity,
+            maxBottom: null,
+            rotation: (k - 2.5) * 0.22,
+          });
+        }
+      }
+      seekerSamples.push({ spriteId: 'fx_muzzle_seeker', pilot, x: px, y: 322, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
+    }
+    test2pLv6(seekerSamples, '2P Lv6 Volt-Seeker');
+
+    // 5. Worst static 2P Lv 6 Cobalt Hyper-Rail (Hyper-Sabot + escort darts)
+    const railSamples: PlayerShotRenderSample[] = [];
+    for (const [pilot, px] of [
+      [0, 90],
+      [1, 180],
+    ] as const) {
+      for (let row = 0; row < 5; row++) {
+        const y = 300 - row * 64;
+        railSamples.push({
+          spriteId: row % 4 === 0 ? 'shot_rail_hyper' : 'shot_rail_lv6',
+          pilot,
+          x: px,
+          y,
+          scaleX: 1,
+          scaleY: 1,
+          minTop: -Infinity,
+          maxBottom: null,
+        });
+        railSamples.push({ spriteId: 'shot_rail_dart_lv6', pilot, x: px - 12, y: y + 6, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
+        railSamples.push({ spriteId: 'shot_rail_dart_lv6', pilot, x: px + 12, y: y + 6, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
+      }
+      railSamples.push({ spriteId: 'fx_muzzle_rail', pilot, x: px, y: 322, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
+    }
+    test2pLv6(railSamples, '2P Lv6 Cobalt Hyper-Rail');
   });
 });
 

@@ -14,15 +14,17 @@
  *  - Spread chevrons carry 2 px dark teal contrast bevels (`WEAPON.spread.deep`) and pure-white
  *    leading arrowhead tips with strictly monotonic Lv 1 → 4 opaque pixel growth.
  */
-import { ENEMY, FX, POWER, WEAPON } from '../../palette';
+import { ENEMY, FX, POWER, TERRAIN_S1, V03_LIVING, WEAPON } from '../../palette';
 import { Px2x, bayer4, clamp, hash2d, type BakedSprite2x, type MaterialRamp } from './px2x';
 
-type Tier = 1 | 2 | 3 | 4;
+type Tier = 1 | 2 | 3 | 4 | 5 | 6;
 
 const FL = WEAPON.flame;
 const BD = WEAPON.backdraft;
 const BM = WEAPON.beam;
 const SP = WEAPON.spread;
+const SK = WEAPON.seeker;
+const RL = WEAPON.rail;
 
 function mod(a: number, n: number): number {
   return ((a % n) + n) % n;
@@ -48,6 +50,8 @@ const FLAME_RAMPS: Readonly<Record<Tier, MaterialRamp>> = {
   2: [FL.outer, FL.outer, FL.mid, FL.mid, FL.core, FL.hot],
   3: [FL.outer, FL.outer, FL.mid, FL.mid, FL.core, FL.hot, FL.white],
   4: [FL.outer, FL.outer, FL.mid, FL.mid, FL.core, FL.hot, FL.white],
+  5: [FL.outer, FL.outer, FL.mid, FL.mid, FL.core, FL.hot, FL.white],
+  6: [FL.outer, FL.outer, FL.mid, FL.mid, FL.core, FL.hot, FL.white],
 };
 
 const BACKDRAFT_RAMPS: Readonly<Record<Tier, MaterialRamp>> = {
@@ -55,13 +59,17 @@ const BACKDRAFT_RAMPS: Readonly<Record<Tier, MaterialRamp>> = {
   2: [BD.outer, BD.outer, FL.mid, BD.core, FL.hot],
   3: [BD.outer, BD.outer, FL.mid, FL.mid, BD.core, FL.hot, BD.white],
   4: [BD.outer, BD.outer, FL.mid, FL.mid, BD.core, FL.hot, BD.white],
+  5: [BD.outer, BD.outer, FL.mid, FL.mid, BD.core, FL.hot, BD.white],
+  6: [BD.outer, BD.outer, FL.mid, FL.mid, BD.core, FL.hot, BD.white],
 };
 
 const FLAME_HEAT_BOOST: Readonly<Record<Tier, number>> = {
-  1: 1.0,
-  2: 1.06,
-  3: 1.12,
-  4: 1.18,
+  1: 0.98,
+  2: 1.03,
+  3: 1.08,
+  4: 1.13,
+  5: 1.16,
+  6: 1.2,
 };
 
 /**
@@ -194,8 +202,9 @@ function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boole
   const mask = new Uint8Array(w * h);
   const uField = new Float32Array(w * h);
 
-  // Calibrated lacy curl strength per tier so every plume sits cleanly in [0.53, 0.59]
-  const lacyStrength = level === 1 ? 0.14 : level === 2 ? 0.16 : level === 3 ? 0.17 : 0.16;
+  // Calibrated lacy curl strength per tier so every plume Lv 1..6 sits cleanly in [0.50, 0.62]
+  const lacyStrength =
+    level === 1 ? 0.1 : level === 2 ? 0.13 : level === 3 ? 0.15 : level === 4 ? 0.16 : level === 5 ? 0.17 : 0.16;
 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -263,9 +272,9 @@ function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boole
     }
   }
 
-  // Backdraft evolution signature 2 px cobalt plasma lick along the top leading crest
-  // (strictly for Backdraft evolution; normal Shark Fire Lv 4 stays pure blazing orange-gold!)
-  if (backdraft && level === 4) {
+  // Backdraft evolution/Hammer signature 2 px cobalt plasma lick along the top leading crest
+  // (strictly for Backdraft; normal Shark Fire Lv 1..6 stays pure blazing orange-gold!)
+  if (backdraft && level >= 4) {
     const capY = Math.ceil(h * 0.22);
     for (let y = 0; y < capY; y++) {
       for (let x = 0; x < w; x++) {
@@ -366,14 +375,28 @@ function liftBeamColor(c: number): number {
 }
 
 const BEAM_PROFILES: Readonly<Record<Tier | 'wing', readonly number[]>> = {
-  // 8 px wing rail: 2 px edge sheath + mid + 2 px hot filament
+  // 8 px (4 px logical) wing rail: 2 px edge sheath + mid + 2 px hot filament
   wing: [BM.edge, BM.edge, BM.mid, BM.hot, BM.hot, BM.mid, BM.edge, BM.edge],
-  // 12 px Lv 1: 2 px edge | dark | mid | core | 2 px hot | core | mid | dark | 2 px edge
-  1: [BM.edge, BM.edge, BM.dark, BM.mid, BM.core, BM.hot, BM.hot, BM.core, BM.mid, BM.dark, BM.edge, BM.edge],
-  // 14 px Lv 2
-  2: [BM.edge, BM.edge, BM.dark, BM.mid, BM.mid, BM.core, BM.hot, BM.hot, BM.core, BM.mid, BM.mid, BM.dark, BM.edge, BM.edge],
-  // 18 px Lv 3
-  3: [
+  // 10 px (5 px logical) Lv 1 & inner lane (<= 6 px logical cap!)
+  1: [BM.edge, BM.edge, BM.mid, BM.core, BM.hot, BM.hot, BM.core, BM.mid, BM.edge, BM.edge],
+  // 12 px (6 px logical) Lv 2
+  2: [BM.edge, BM.edge, BM.dark, BM.mid, BM.core, BM.hot, BM.hot, BM.core, BM.mid, BM.dark, BM.edge, BM.edge],
+  // 14 px (7 px logical) Lv 3
+  3: [BM.edge, BM.edge, BM.dark, BM.mid, BM.mid, BM.core, BM.hot, BM.hot, BM.core, BM.mid, BM.mid, BM.dark, BM.edge, BM.edge],
+  // 16 px (8 px logical) Lv 4
+  4: [
+    BM.edge, BM.edge,
+    BM.dark, BM.dark,
+    BM.mid, BM.mid,
+    BM.core,
+    BM.hot, BM.hot,
+    BM.core,
+    BM.mid, BM.mid,
+    BM.dark, BM.dark,
+    BM.edge, BM.edge,
+  ],
+  // 18 px (9 px logical) Lv 5
+  5: [
     BM.edge, BM.edge,
     BM.dark, BM.dark,
     BM.mid, BM.mid,
@@ -384,8 +407,8 @@ const BEAM_PROFILES: Readonly<Record<Tier | 'wing', readonly number[]>> = {
     BM.dark, BM.dark,
     BM.edge, BM.edge,
   ],
-  // 22 px Lv 4: 2 px razor-bright `#E8FFF0` inner plasma spine flanked by punchy `BM.mid` (`0x24eb74`)
-  4: [
+  // 22 px (11 px logical <= 12 px cap!) Lv 6: 2 px razor-bright `#E8FFF0` inner plasma spine flanked by punchy `BM.mid`
+  6: [
     BM.edge, BM.edge,
     BM.dark, BM.dark,
     BM.mid, BM.mid, BM.mid, BM.mid,
@@ -425,8 +448,8 @@ function paintBeamSegment2x(px: Px2x, level: Tier | 'wing'): void {
           c = liftBeamColor(c);
         } else if (onChevronTrail && level !== 'wing') {
           c = liftBeamColor(c);
-        } else if (level === 4 && subPulse >= 5 && subPulse <= 6 && dist <= 4.0) {
-          // Secondary crystalline prism harmonic on Lv 4 overcharged beam
+        } else if (level !== 'wing' && level >= 4 && subPulse >= 5 && subPulse <= 6 && dist <= 4.0) {
+          // Secondary crystalline prism harmonic on Lv 4–6 overcharged beam
           c = liftBeamColor(c);
         } else if (level !== 'wing' && mod(y, 6) === 2 && (x === 2 || x === w - 3)) {
           // Flowing plasma edge shimmer
@@ -707,69 +730,79 @@ function paintSpreadChevron2x(px: Px2x, level: Tier, side: boolean): void {
         FX.flashWhite,
       );
     } else {
-      // 22×24 overcharged Lv 4 tri-fin super-lance
+      // Lv 4 (20×22), Lv 5 (22×24), Lv 6 (24×26) overcharged tri-fin super-lances
+      const wingY = h * 0.475;
+      const tipY = h * 0.825;
+      const innerX = level === 4 ? 4.4 : level === 5 ? 5.2 : 5.8;
+      const innerY = h * 0.685;
+      const tailX = level === 4 ? 2.8 : level === 5 ? 3.4 : 3.8;
+      const tailY = h - 1.2;
+      const notchY = h - 3.4;
       outlinePoly([
         [cx, 0.4],
-        [w - 0.4, 11.4],
-        [w - 1.8, 19.8],
-        [cx + 5.2, 16.4],
-        [cx + 3.4, 22.8],
-        [cx, 20.6],
-        [cx - 3.4, 22.8],
-        [cx - 5.2, 16.4],
-        [1.8, 19.8],
-        [0.4, 11.4],
+        [w - 0.4, wingY],
+        [w - 1.8, tipY],
+        [cx + innerX, innerY],
+        [cx + tailX, tailY],
+        [cx, notchY],
+        [cx - tailX, tailY],
+        [cx - innerX, innerY],
+        [1.8, tipY],
+        [0.4, wingY],
       ]);
       px.fillPoly(
         [
           [cx, 2.2],
-          [w - 2.4, 11.6],
-          [w - 3.6, 17.2],
-          [cx + 4.4, 14.2],
-          [cx + 2.2, 20.2],
-          [cx, 18.4],
-          [cx - 2.2, 20.2],
-          [cx - 4.4, 14.2],
-          [3.6, 17.2],
-          [2.4, 11.6],
+          [w - 2.4, wingY + 0.2],
+          [w - 3.6, tipY - 2.4],
+          [cx + innerX - 0.8, innerY - 2.0],
+          [cx + tailX - 1.0, tailY - 2.4],
+          [cx, notchY - 2.0],
+          [cx - tailX + 1.0, tailY - 2.4],
+          [cx - innerX + 0.8, innerY - 2.0],
+          [3.6, tipY - 2.4],
+          [2.4, wingY + 0.2],
         ],
         SP.dark,
       );
       px.fillPoly(
         [
           [cx, 3.0],
-          [w - 4.2, 11.2],
-          [cx + 4.2, 12.6],
-          [cx, 17.0],
-          [cx - 4.2, 12.6],
-          [4.2, 11.2],
+          [w - 4.0, wingY - 0.2],
+          [cx + innerX - 1.0, h * 0.525],
+          [cx, h * 0.71],
+          [cx - innerX + 1.0, h * 0.525],
+          [4.0, wingY - 0.2],
         ],
         SP.bright,
       );
       px.fillPoly(
         [
           [cx, 3.6],
-          [cx + 4.2, 10.6],
-          [cx, 14.8],
-          [cx - 4.2, 10.6],
+          [cx + innerX - 1.0, h * 0.44],
+          [cx, h * 0.62],
+          [cx - innerX + 1.0, h * 0.44],
         ],
         SP.core,
       );
       px.fillPoly(
         [
           [cx, 2.0],
-          [cx + 2.4, 7.4],
-          [cx, 10.6],
-          [cx - 2.4, 7.4],
+          [cx + 2.4, h * 0.31],
+          [cx, h * 0.44],
+          [cx - 2.4, h * 0.31],
         ],
         FX.flashWhite,
       );
-      // Secondary lateral contrast notches for hi-bit depth
-      px.rect(cx - 5, 12, 2, 2, SP.deep);
-      px.rect(cx + 3, 12, 2, 2, SP.deep);
+      // Secondary lateral contrast notches for hi-bit depth on Lv 5–6
+      if (level >= 5) {
+        const ny = Math.round(h * 0.5);
+        px.rect(Math.round(cx - 5), ny, 2, 2, SP.deep);
+        px.rect(Math.round(cx + 3), ny, 2, 2, SP.deep);
+      }
     }
   } else {
-    // Side pellets: 10×10, 12×12, 12×16, 14×18 sleeker angled darts
+    // Side pellets: 10×10, 10×12, 12×14, 12×16, 14×16, 14×18 sleeker angled darts
     if (level === 1) {
       outlinePoly([
         [cx, 0.5],
@@ -794,122 +827,81 @@ function paintSpreadChevron2x(px: Px2x, level: Tier, side: boolean): void {
       outlinePoly([
         [cx, 0.5],
         [w - 0.6, 6.2],
-        [w - 1.8, 11.2],
+        [w - 1.6, 11.2],
         [cx + 1.4, 9.2],
         [cx, 11.4],
         [cx - 1.4, 9.2],
-        [1.8, 11.2],
+        [1.6, 11.2],
         [0.6, 6.2],
       ]);
       px.fillPoly(
         [
           [cx, 2.2],
-          [w - 2.4, 6.4],
-          [cx + 1.4, 7.8],
+          [w - 2.2, 6.4],
+          [cx + 1.3, 7.8],
           [cx, 9.4],
-          [cx - 1.4, 7.8],
-          [2.4, 6.4],
+          [cx - 1.3, 7.8],
+          [2.2, 6.4],
         ],
         SP.dark,
       );
       px.fillPoly(
         [
           [cx, 2.6],
-          [w - 3.4, 6.2],
+          [w - 3.0, 6.2],
           [cx, 8.0],
-          [3.4, 6.2],
+          [3.0, 6.2],
         ],
         SP.bright,
       );
       px.rect(cx - 1, 2, 2, 3, FX.flashWhite);
       px.rect(cx - 1, 5, 2, 2, SP.core);
-    } else if (level === 3) {
-      outlinePoly([
-        [cx, 0.4],
-        [w - 0.5, 7.2],
-        [w - 1.6, 13.8],
-        [cx + 1.8, 11.4],
-        [cx, 15.2],
-        [cx - 1.8, 11.4],
-        [1.6, 13.8],
-        [0.5, 7.2],
-      ]);
-      px.fillPoly(
-        [
-          [cx, 2.2],
-          [w - 2.3, 7.4],
-          [w - 2.8, 11.4],
-          [cx + 1.5, 9.8],
-          [cx, 13.0],
-          [cx - 1.5, 9.8],
-          [2.8, 11.4],
-          [2.3, 7.4],
-        ],
-        SP.dark,
-      );
-      px.fillPoly(
-        [
-          [cx, 3.0],
-          [w - 3.2, 7.4],
-          [cx + 1.2, 8.8],
-          [cx, 11.0],
-          [cx - 1.2, 8.8],
-          [3.2, 7.4],
-        ],
-        SP.bright,
-      );
-      px.fillPoly(
-        [
-          [cx, 3.4],
-          [cx + 2.0, 7.0],
-          [cx, 9.2],
-          [cx - 2.0, 7.0],
-        ],
-        SP.core,
-      );
-      px.rect(cx - 1, 2, 2, 4, FX.flashWhite);
     } else {
-      // 14×18 Lv 4 heavy side dart
+      // Lv 3 (12×14), Lv 4 (12×16), Lv 5 (14×16), Lv 6 (14×18) heavy side darts
+      const wingY = h * 0.46;
+      const tipY = h - 2.0;
+      const innerX = w >= 14 ? 2.2 : 1.8;
+      const innerY = h * 0.72;
       outlinePoly([
         [cx, 0.4],
-        [w - 0.5, 8.2],
-        [w - 1.6, 15.8],
-        [cx + 2.2, 12.8],
-        [cx, 17.4],
-        [cx - 2.2, 12.8],
-        [1.6, 15.8],
-        [0.5, 8.2],
+        [w - 0.5, wingY],
+        [w - 1.5, tipY],
+        [cx + innerX, innerY],
+        [cx, h - 0.6],
+        [cx - innerX, innerY],
+        [1.5, tipY],
+        [0.5, wingY],
       ]);
       px.fillPoly(
         [
           [cx, 2.2],
-          [w - 2.3, 8.6],
-          [w - 3.0, 13.2],
-          [cx + 2.0, 11.0],
-          [cx, 15.0],
-          [cx - 2.0, 11.0],
-          [3.0, 13.2],
-          [2.3, 8.6],
+          [w - 2.2, wingY + 0.3],
+          [w - 2.8, tipY - 2.4],
+          [cx + innerX - 0.3, innerY - 1.6],
+          [cx, h - 2.8],
+          [cx - innerX + 0.3, innerY - 1.6],
+          [2.8, tipY - 2.4],
+          [2.2, wingY + 0.3],
         ],
         SP.dark,
       );
       px.fillPoly(
         [
           [cx, 3.0],
-          [w - 3.4, 8.4],
-          [cx + 1.8, 9.6],
-          [cx, 13.0],
-          [cx - 1.8, 9.6],
-          [3.4, 8.4],
+          [w - 3.2, wingY + 0.2],
+          [cx + innerX - 0.5, h * 0.55],
+          [cx, h * 0.72],
+          [cx - innerX + 0.5, h * 0.55],
+          [3.2, wingY + 0.2],
         ],
         SP.bright,
       );
       px.fillPoly(
         [
           [cx, 3.4],
-          [cx + 2.4, 7.8],
-          [cx, 11.0],
-          [cx - 2.4, 7.8],
+          [cx + innerX, h * 0.44],
+          [cx, h * 0.61],
+          [cx - innerX, h * 0.44],
         ],
         SP.core,
       );
@@ -1312,7 +1304,439 @@ function paintBeamSplash2x(px: Px2x, frame: 0 | 1 | 2): void {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Public 2× Weapon Bakery Entrypoint
+// Volt-Seeker Swarm (v0.4: 5-path CVD-verified Volt-Lime homing darts & needles)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function paintSeekerDart2x(px: Px2x, level: Tier): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const finY = h * 0.58;
+  const tailY = h - 1.2;
+  const waist = Math.max(2.0, w * 0.24);
+
+  // Dark olive-lime outer silhouette (crisp contrast over all 6 biomes)
+  px.fillPoly(
+    [
+      [cx, 0.4],
+      [cx + waist + 0.8, h * 0.36],
+      [w - 0.5, finY],
+      [w - 1.4, tailY],
+      [cx + waist * 0.7, h * 0.78],
+      [cx, h - 0.5],
+      [cx - waist * 0.7, h * 0.78],
+      [1.4, tailY],
+      [0.5, finY],
+      [cx - waist - 0.8, h * 0.36],
+    ],
+    SK.deep,
+  );
+  // Swept volt-lime fuselage & stabilizer fins
+  px.fillPoly(
+    [
+      [cx, 1.8],
+      [cx + waist, h * 0.38],
+      [w - 2.1, finY + 0.4],
+      [w - 2.6, tailY - 2.0],
+      [cx + waist * 0.5, h * 0.7],
+      [cx, h - 2.6],
+      [cx - waist * 0.5, h * 0.7],
+      [2.6, tailY - 2.0],
+      [2.1, finY + 0.4],
+      [cx - waist, h * 0.38],
+    ],
+    SK.dark,
+  );
+  px.fillPoly(
+    [
+      [cx, 2.4],
+      [cx + waist * 0.85, h * 0.45],
+      [cx + waist * 0.45, h * 0.72],
+      [cx, h - 3.6],
+      [cx - waist * 0.45, h * 0.72],
+      [cx - waist * 0.85, h * 0.45],
+    ],
+    SK.bright,
+  );
+  // Luminous volt-lime core & incandescent nose seeker tip
+  px.fillPoly(
+    [
+      [cx, 2.8],
+      [cx + Math.max(1.5, waist * 0.55), h * 0.48],
+      [cx, h * 0.68],
+      [cx - Math.max(1.5, waist * 0.55), h * 0.48],
+    ],
+    SK.core,
+  );
+  px.rect(Math.round(cx - 1), 2, 2, level >= 4 ? 4 : 3, SK.hot);
+  // Tail thruster glow
+  px.rect(Math.round(cx - 1), h - 3, 2, 2, level >= 5 ? SK.hot : SK.core);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      if ((px.rgba[o + 3] ?? 0) === 0) continue;
+      const hex = (px.rgba[o]! << 16) | (px.rgba[o + 1]! << 8) | px.rgba[o + 2]!;
+      if (hex === SK.hot) px.setEmissive(x, y, SK.hot, 255);
+      else if (hex === SK.core) px.setEmissive(x, y, SK.core, 200);
+    }
+  }
+}
+
+function paintSeekerNeedle2x(px: Px2x, level: Tier): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const hw = w * 0.5 - 0.5;
+
+  px.fillPoly(
+    [
+      [cx, 0.4],
+      [cx + hw, h * 0.42],
+      [cx + hw * 0.72, h - 1.0],
+      [cx, h * 0.86],
+      [cx - hw * 0.72, h - 1.0],
+      [cx - hw, h * 0.42],
+    ],
+    SK.deep,
+  );
+  px.fillPoly(
+    [
+      [cx, 2.0],
+      [cx + Math.max(1.4, hw - 1.6), h * 0.44],
+      [cx + Math.max(1.0, hw * 0.45), h - 2.6],
+      [cx, h * 0.78],
+      [cx - Math.max(1.0, hw * 0.45), h - 2.6],
+      [cx - Math.max(1.4, hw - 1.6), h * 0.44],
+    ],
+    SK.bright,
+  );
+  const coreW = level >= 5 ? 4 : 2;
+  px.rect(Math.round(cx - coreW * 0.5), 3, coreW, Math.max(4, h - 8), SK.core);
+  px.rect(Math.round(cx - 1), 2, 2, Math.max(4, Math.floor(h * 0.45)), SK.hot);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      if ((px.rgba[o + 3] ?? 0) === 0) continue;
+      const hex = (px.rgba[o]! << 16) | (px.rgba[o + 1]! << 8) | px.rgba[o + 2]!;
+      if (hex === SK.hot) px.setEmissive(x, y, SK.hot, 255);
+      else if (hex === SK.core) px.setEmissive(x, y, SK.core, 190);
+    }
+  }
+}
+
+function paintMuzzleSeeker2x(px: Px2x): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  px.fillPoly(
+    [
+      [1.2, 2.0],
+      [5.8, 5.2],
+      [cx, 0.8],
+      [w - 5.8, 5.2],
+      [w - 1.2, 2.0],
+      [w - 3.6, 8.2],
+      [cx + 3.0, h - 0.5],
+      [cx - 3.0, h - 0.5],
+      [3.6, 8.2],
+    ],
+    SK.deep,
+  );
+  px.fillPoly(
+    [
+      [2.8, 3.0],
+      [6.4, 6.0],
+      [cx, 2.2],
+      [w - 6.4, 6.0],
+      [w - 2.8, 3.0],
+      [w - 4.8, 7.8],
+      [cx + 2.2, h - 1.2],
+      [cx - 2.2, h - 1.2],
+      [4.8, 7.8],
+    ],
+    SK.bright,
+  );
+  px.rect(cx - 2, h - 5, 4, 4, SK.core);
+  px.rect(cx - 1, h - 4, 2, 3, SK.hot);
+  px.setEmissive(cx - 1, h - 3, SK.hot, 255);
+  px.setEmissive(cx, h - 3, SK.hot, 255);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Cobalt Hyper-Rail (v0.4: 5-path CVD-verified Electric Cobalt sabots & Mach lance)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function paintRailSabot2x(px: Px2x, level: Tier): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const hw = w * 0.5 - 0.5;
+
+  // Dark cobalt armored magnetic sheath
+  px.fillPoly(
+    [
+      [cx, 0.4],
+      [cx + hw, h * 0.24],
+      [cx + hw * 0.82, h - 1.5],
+      [cx, h - 0.5],
+      [cx - hw * 0.82, h - 1.5],
+      [cx - hw, h * 0.24],
+    ],
+    RL.deep,
+  );
+  // Electric cobalt outer energy jacket
+  px.fillPoly(
+    [
+      [cx, 2.0],
+      [cx + Math.max(1.8, hw - 1.5), h * 0.26],
+      [cx + Math.max(1.4, hw * 0.6), h - 3.2],
+      [cx, h - 2.0],
+      [cx - Math.max(1.4, hw * 0.6), h - 3.2],
+      [cx - Math.max(1.8, hw - 1.5), h * 0.26],
+    ],
+    RL.dark,
+  );
+  // Bright cobalt rail spine
+  const spineW = level >= 5 ? 6 : 4;
+  px.rect(Math.round(cx - spineW * 0.5), 4, spineW, Math.max(8, h - 8), RL.bright);
+  px.rect(Math.round(cx - 1), 2, 2, Math.max(10, h - 5), RL.core);
+  px.rect(Math.round(cx - 1), 2, 2, Math.max(6, Math.floor(h * 0.42)), RL.hot);
+
+  // Supersonic shock rings every 10 px on Lv 3..6
+  if (level >= 3) {
+    for (let ry = 10; ry < h - 6; ry += 10) {
+      px.rect(1, ry, w - 2, 2, RL.core);
+      px.rect(Math.round(cx - 1), ry, 2, 2, RL.hot);
+    }
+  }
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      if ((px.rgba[o + 3] ?? 0) === 0) continue;
+      const hex = (px.rgba[o]! << 16) | (px.rgba[o + 1]! << 8) | px.rgba[o + 2]!;
+      if (hex === RL.hot) px.setEmissive(x, y, RL.hot, 255);
+      else if (hex === RL.core) px.setEmissive(x, y, RL.core, 200);
+    }
+  }
+}
+
+function paintRailDart2x(px: Px2x, level: Tier): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const hw = w * 0.5 - 0.5;
+
+  px.fillPoly(
+    [
+      [cx, 0.4],
+      [cx + hw, h * 0.36],
+      [cx + hw * 0.65, h - 0.8],
+      [cx, h * 0.84],
+      [cx - hw * 0.65, h - 0.8],
+      [cx - hw, h * 0.36],
+    ],
+    RL.deep,
+  );
+  px.fillPoly(
+    [
+      [cx, 2.0],
+      [cx + Math.max(1.4, hw - 1.5), h * 0.38],
+      [cx + Math.max(1.0, hw * 0.4), h - 2.6],
+      [cx, h * 0.76],
+      [cx - Math.max(1.0, hw * 0.4), h - 2.6],
+      [cx - Math.max(1.4, hw - 1.5), h * 0.38],
+    ],
+    RL.bright,
+  );
+  px.rect(Math.round(cx - 1), 2, 2, Math.max(4, h - 6), RL.core);
+  px.rect(Math.round(cx - 1), 2, 2, level >= 4 ? 5 : 3, RL.hot);
+}
+
+/** 18×48 4th-shot auto Hyper-Sabot with twin Mach shock cones & incandescent tungsten core. */
+function paintRailHyper2x(px: Px2x): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+
+  // Main sabot lance body
+  px.fillPoly(
+    [
+      [cx, 0.4],
+      [cx + 5.6, 12],
+      [cx + 4.4, h - 1.6],
+      [cx, h - 0.4],
+      [cx - 4.4, h - 1.6],
+      [cx - 5.6, 12],
+    ],
+    RL.deep,
+  );
+  // Twin Mach shock-collar wings (upper & mid)
+  for (const sy of [13, 27]) {
+    px.fillPoly(
+      [
+        [cx, sy - 4],
+        [w - 0.5, sy + 2.5],
+        [w - 2.0, sy + 5.2],
+        [cx, sy + 1.2],
+        [2.0, sy + 5.2],
+        [0.5, sy + 2.5],
+      ],
+      RL.deep,
+    );
+    px.fillPoly(
+      [
+        [cx, sy - 2.2],
+        [w - 2.2, sy + 2.4],
+        [cx, sy + 0.4],
+        [2.2, sy + 2.4],
+      ],
+      RL.core,
+    );
+  }
+  px.fillPoly(
+    [
+      [cx, 2.0],
+      [cx + 4.0, 12],
+      [cx + 3.0, h - 3.0],
+      [cx, h - 1.8],
+      [cx - 3.0, h - 3.0],
+      [cx - 4.0, 12],
+    ],
+    RL.bright,
+  );
+  px.rect(cx - 2, 4, 4, h - 8, RL.core);
+  px.rect(cx - 1, 2, 2, h - 5, RL.hot);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      if ((px.rgba[o + 3] ?? 0) === 0) continue;
+      const hex = (px.rgba[o]! << 16) | (px.rgba[o + 1]! << 8) | px.rgba[o + 2]!;
+      if (hex === RL.hot) px.setEmissive(x, y, RL.hot, 255);
+      else if (hex === RL.core) px.setEmissive(x, y, RL.core, 210);
+    }
+  }
+}
+
+function paintMuzzleRail2x(px: Px2x): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  // Horizontal rail-crack shock bar + tall central cobalt spike
+  px.rect(0, h - 6, w, 4, RL.deep);
+  px.rect(1, h - 5, w - 2, 2, RL.core);
+  px.fillPoly(
+    [
+      [cx, 0.5],
+      [cx + 4.5, h - 5],
+      [cx + 3.0, h - 0.5],
+      [cx - 3.0, h - 0.5],
+      [cx - 4.5, h - 5],
+    ],
+    RL.deep,
+  );
+  px.fillPoly(
+    [
+      [cx, 2.2],
+      [cx + 3.0, h - 5],
+      [cx + 2.0, h - 1.2],
+      [cx - 2.0, h - 1.2],
+      [cx - 3.0, h - 5],
+    ],
+    RL.bright,
+  );
+  px.rect(cx - 1, 3, 2, h - 5, RL.hot);
+  px.setEmissive(cx - 1, h - 5, RL.hot, 255);
+  px.setEmissive(cx, h - 5, RL.hot, 255);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Compact L2c Biome Ambient Particles (Core Albedo, 0 B extra VRAM, 0 silhouettes)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function paintL2cSeaSpray2x(px: Px2x): void {
+  const w = px.w;
+  const h = px.h;
+  const cy = h * 0.5;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (x + 0.5 - w * 0.5) / (w * 0.48);
+      const dy = (y + 0.5 - cy) / (h * 0.42);
+      const d = dx * dx + dy * dy;
+      if (d > 1) continue;
+      const n = hash2d(x >> 1, y >> 1, 19);
+      const a = Math.round((1 - d) * (130 + n * 75));
+      if (a < 28) continue;
+      const hex = d < 0.35 ? V03_LIVING.geyserFoam : V03_LIVING.geyserMid;
+      px.set(x, y, hex, a);
+    }
+  }
+}
+
+function paintL2cEmber2x(px: Px2x): void {
+  const cx = px.w * 0.5;
+  const cy = px.h * 0.5;
+  for (let y = 0; y < px.h; y++) {
+    for (let x = 0; x < px.w; x++) {
+      const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+      if (d > 5.2) continue;
+      if (d < 1.8) px.set(x, y, FL.core, 240);
+      else if (d < 3.4) px.set(x, y, FL.mid, 190);
+      else px.set(x, y, FL.outer, 110);
+    }
+  }
+}
+
+function paintL2cDustStreak2x(px: Px2x): void {
+  const w = px.w;
+  const h = px.h;
+  const cy = h * 0.5;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (x + 0.5 - w * 0.5) / (w * 0.49);
+      const dy = (y + 0.5 - cy + Math.sin(x * 0.14) * 1.4) / (h * 0.34);
+      const d = dx * dx + dy * dy;
+      if (d > 1) continue;
+      const a = Math.round((1 - d) * 155);
+      if (a < 24) continue;
+      px.set(x, y, d < 0.4 ? ENEMY.tanLight : ENEMY.tan, a);
+    }
+  }
+}
+
+function paintL2cSnowMote2x(px: Px2x): void {
+  const cx = px.w * 0.5;
+  const cy = px.h * 0.5;
+  // Crisp diagonal frost crystal / blizzard snowflake
+  px.line(2, 2, 13, 13, TERRAIN_S1.cloudWispShade, 165, 2);
+  px.line(13, 2, 2, 13, TERRAIN_S1.cloudWispShade, 165, 2);
+  px.line(cx, 1, cx, 14, TERRAIN_S1.cloudWisp, 210, 2);
+  px.line(1, cy, 14, cy, TERRAIN_S1.cloudWisp, 210, 2);
+  px.rect(6, 6, 4, 4, TERRAIN_S1.cloudWisp, 235);
+}
+
+function paintL2cMachCirrus2x(px: Px2x): void {
+  const w = px.w;
+  const h = px.h;
+  const cy = h * 0.5;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (x + 0.5 - w * 0.5) / (w * 0.49);
+      const dy = (y + 0.5 - cy + Math.sin(x * 0.09) * 1.8) / (h * 0.36);
+      const d = dx * dx + dy * dy;
+      if (d > 1) continue;
+      const a = Math.round((1 - d) * 165);
+      if (a < 22) continue;
+      px.set(x, y, d < 0.35 ? TERRAIN_S1.cloudWisp : TERRAIN_S1.cloudWispShade, a);
+    }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Public 2× Weapon & L2c Ambient Bakery Entrypoint
 // ─────────────────────────────────────────────────────────────────────────────
 
 function bake(
@@ -1333,40 +1757,79 @@ function bake(
 export function bakeWeaponSprites2x(): Map<string, BakedSprite2x> {
   const out = new Map<string, BakedSprite2x>();
 
-  // Shark Fire (L4)
-  bake(out, 'shot_flame_lv1', 22, 40, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 1, 0, false));
-  bake(out, 'shot_flame_lv2', 24, 44, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 2, 1, false));
-  bake(out, 'shot_flame_lv3', 28, 48, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 3, 2, false));
-  bake(out, 'shot_flame_lv3_alt', 28, 48, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 3, 6, false));
-  bake(out, 'shot_flame_lv4', 32, 52, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 4, 3, false));
+  // Shark Fire Lv 1..6 (L4, strictly monotonically re-graded inside <= 32×52)
+  bake(out, 'shot_flame_lv1', 18, 34, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 1, 0, false));
+  bake(out, 'shot_flame_lv2', 20, 38, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 2, 1, false));
+  bake(out, 'shot_flame_lv3', 24, 42, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 3, 2, false));
+  bake(out, 'shot_flame_lv3_alt', 24, 42, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 3, 6, false));
+  bake(out, 'shot_flame_lv4', 26, 46, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 4, 3, false));
+  bake(out, 'shot_flame_lv5', 30, 50, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 5, 4, false));
+  bake(out, 'shot_flame_lv6', 32, 52, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 6, 7, false));
 
-  bake(out, 'shot_flame_backdraft_lv1', 22, 40, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 1, 5, true));
-  bake(out, 'shot_flame_backdraft_lv2', 24, 44, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 2, 5, true));
-  bake(out, 'shot_flame_backdraft_lv3', 28, 48, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 3, 5, true));
-  bake(out, 'shot_flame_backdraft_lv4', 32, 52, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 4, 5, true));
+  bake(out, 'shot_flame_backdraft_lv1', 18, 34, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 1, 5, true));
+  bake(out, 'shot_flame_backdraft_lv2', 20, 38, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 2, 5, true));
+  bake(out, 'shot_flame_backdraft_lv3', 24, 42, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 3, 5, true));
+  bake(out, 'shot_flame_backdraft_lv4', 26, 46, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 4, 5, true));
+  bake(out, 'shot_flame_backdraft_lv5', 30, 50, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 5, 5, true));
+  bake(out, 'shot_flame_backdraft_lv6', 32, 52, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 6, 5, true));
 
   bake(out, 'shot_flame_tip_0', 32, 32, 'L4_PlayerFire', (px) => paintFlameTip2x(px, 0));
   bake(out, 'shot_flame_tip_1', 32, 32, 'L4_PlayerFire', (px) => paintFlameTip2x(px, 1));
 
-  // Emerald Prism Beam (L4)
-  bake(out, 'shot_beam_lv1', 12, 92, 'L4_PlayerFire', (px) => paintBeamSegment2x(px, 1));
-  bake(out, 'shot_beam_lv2', 14, 92, 'L4_PlayerFire', (px) => paintBeamSegment2x(px, 2));
-  bake(out, 'shot_beam_lv3', 18, 92, 'L4_PlayerFire', (px) => paintBeamSegment2x(px, 3));
-  bake(out, 'shot_beam_lv4', 22, 92, 'L4_PlayerFire', (px) => paintBeamSegment2x(px, 4));
+  // Emerald Prism Beam Lv 1..6 (L4, 7-lane Lv 6 total logical width <= 38 px/pilot)
+  bake(out, 'shot_beam_lv1', 10, 92, 'L4_PlayerFire', (px) => paintBeamSegment2x(px, 1));
+  bake(out, 'shot_beam_lv2', 12, 92, 'L4_PlayerFire', (px) => paintBeamSegment2x(px, 2));
+  bake(out, 'shot_beam_lv3', 14, 92, 'L4_PlayerFire', (px) => paintBeamSegment2x(px, 3));
+  bake(out, 'shot_beam_lv4', 16, 92, 'L4_PlayerFire', (px) => paintBeamSegment2x(px, 4));
+  bake(out, 'shot_beam_lv5', 18, 92, 'L4_PlayerFire', (px) => paintBeamSegment2x(px, 5));
+  bake(out, 'shot_beam_lv6', 22, 92, 'L4_PlayerFire', (px) => paintBeamSegment2x(px, 6));
   bake(out, 'shot_beam_wing', 8, 92, 'L4_PlayerFire', (px) => paintBeamSegment2x(px, 'wing'));
   bake(out, 'shot_beam_rail', 18, 92, 'L4_PlayerFire', paintBeamRail2x);
   bake(out, 'shot_beam_arc', 12, 32, 'L4_PlayerFire', paintBeamArc2x);
 
-  // Spread (L4)
+  // Spread Lv 1..6 (L4)
   bake(out, 'shot_spread_lv1', 14, 16, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 1, false));
   bake(out, 'shot_spread_lv2', 16, 18, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 2, false));
-  bake(out, 'shot_spread_lv3', 20, 20, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 3, false));
-  bake(out, 'shot_spread_lv4', 22, 24, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 4, false));
+  bake(out, 'shot_spread_lv3', 18, 20, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 3, false));
+  bake(out, 'shot_spread_lv4', 20, 22, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 4, false));
+  bake(out, 'shot_spread_lv5', 22, 24, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 5, false));
+  bake(out, 'shot_spread_lv6', 24, 26, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 6, false));
   bake(out, 'shot_spread_lv1_side', 10, 10, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 1, true));
-  bake(out, 'shot_spread_lv2_side', 12, 12, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 2, true));
-  bake(out, 'shot_spread_lv3_side', 12, 16, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 3, true));
-  bake(out, 'shot_spread_lv4_side', 14, 18, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 4, true));
+  bake(out, 'shot_spread_lv2_side', 10, 12, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 2, true));
+  bake(out, 'shot_spread_lv3_side', 12, 14, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 3, true));
+  bake(out, 'shot_spread_lv4_side', 12, 16, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 4, true));
+  bake(out, 'shot_spread_lv5_side', 14, 16, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 5, true));
+  bake(out, 'shot_spread_lv6_side', 14, 18, 'L4_PlayerFire', (px) => paintSpreadChevron2x(px, 6, true));
   bake(out, 'shot_spread_flak', 10, 10, 'L4_PlayerFire', paintSpreadFlak2x);
+
+  // Volt-Seeker Swarm Lv 1..6 (L4, Volt-Lime H 72–77°)
+  bake(out, 'shot_seeker_lv1', 10, 14, 'L4_PlayerFire', (px) => paintSeekerDart2x(px, 1));
+  bake(out, 'shot_seeker_lv2', 10, 16, 'L4_PlayerFire', (px) => paintSeekerDart2x(px, 2));
+  bake(out, 'shot_seeker_lv3', 12, 16, 'L4_PlayerFire', (px) => paintSeekerDart2x(px, 3));
+  bake(out, 'shot_seeker_lv4', 12, 18, 'L4_PlayerFire', (px) => paintSeekerDart2x(px, 4));
+  bake(out, 'shot_seeker_lv5', 14, 18, 'L4_PlayerFire', (px) => paintSeekerDart2x(px, 5));
+  bake(out, 'shot_seeker_lv6', 14, 20, 'L4_PlayerFire', (px) => paintSeekerDart2x(px, 6));
+  bake(out, 'shot_seeker_needle_lv1', 8, 14, 'L4_PlayerFire', (px) => paintSeekerNeedle2x(px, 1));
+  bake(out, 'shot_seeker_needle_lv2', 8, 16, 'L4_PlayerFire', (px) => paintSeekerNeedle2x(px, 2));
+  bake(out, 'shot_seeker_needle_lv3', 10, 18, 'L4_PlayerFire', (px) => paintSeekerNeedle2x(px, 3));
+  bake(out, 'shot_seeker_needle_lv4', 10, 20, 'L4_PlayerFire', (px) => paintSeekerNeedle2x(px, 4));
+  bake(out, 'shot_seeker_needle_lv5', 12, 22, 'L4_PlayerFire', (px) => paintSeekerNeedle2x(px, 5));
+  bake(out, 'shot_seeker_needle_lv6', 12, 24, 'L4_PlayerFire', (px) => paintSeekerNeedle2x(px, 6));
+
+  // Cobalt Hyper-Rail Lv 1..6 + 4th-shot Hyper-Sabot (L4, Electric Cobalt H 209–221°)
+  bake(out, 'shot_rail_lv1', 10, 24, 'L4_PlayerFire', (px) => paintRailSabot2x(px, 1));
+  bake(out, 'shot_rail_lv2', 10, 28, 'L4_PlayerFire', (px) => paintRailSabot2x(px, 2));
+  bake(out, 'shot_rail_lv3', 12, 32, 'L4_PlayerFire', (px) => paintRailSabot2x(px, 3));
+  bake(out, 'shot_rail_lv4', 12, 36, 'L4_PlayerFire', (px) => paintRailSabot2x(px, 4));
+  bake(out, 'shot_rail_lv5', 14, 40, 'L4_PlayerFire', (px) => paintRailSabot2x(px, 5));
+  bake(out, 'shot_rail_lv6', 14, 44, 'L4_PlayerFire', (px) => paintRailSabot2x(px, 6));
+  bake(out, 'shot_rail_dart_lv1', 8, 14, 'L4_PlayerFire', (px) => paintRailDart2x(px, 1));
+  bake(out, 'shot_rail_dart_lv2', 8, 16, 'L4_PlayerFire', (px) => paintRailDart2x(px, 2));
+  bake(out, 'shot_rail_dart_lv3', 10, 18, 'L4_PlayerFire', (px) => paintRailDart2x(px, 3));
+  bake(out, 'shot_rail_dart_lv4', 10, 20, 'L4_PlayerFire', (px) => paintRailDart2x(px, 4));
+  bake(out, 'shot_rail_dart_lv5', 12, 20, 'L4_PlayerFire', (px) => paintRailDart2x(px, 5));
+  bake(out, 'shot_rail_dart_lv6', 12, 22, 'L4_PlayerFire', (px) => paintRailDart2x(px, 6));
+  bake(out, 'shot_rail_hyper', 18, 48, 'L4_PlayerFire', paintRailHyper2x);
 
   // Wingman compact shots (`<= 10×12` at 2×) & L4 Arc-Chain bolt (L4)
   bake(out, 'shot_wingman_dart', 8, 12, 'L4_PlayerFire', paintWingmanDart2x);
@@ -1377,10 +1840,19 @@ export function bakeWeaponSprites2x(): Map<string, BakedSprite2x> {
   bake(out, 'fx_muzzle_spread', 18, 10, 'L4_PlayerFire', paintMuzzleSpread2x, 0.5, 1);
   bake(out, 'fx_muzzle_flame', 18, 16, 'L4_PlayerFire', paintMuzzleFlame2x, 0.5, 1);
   bake(out, 'fx_muzzle_beam', 18, 24, 'L4_PlayerFire', paintMuzzleBeam2x, 0.5, 1);
+  bake(out, 'fx_muzzle_seeker', 18, 12, 'L4_PlayerFire', paintMuzzleSeeker2x, 0.5, 1);
+  bake(out, 'fx_muzzle_rail', 20, 16, 'L4_PlayerFire', paintMuzzleRail2x, 0.5, 1);
 
   bake(out, 'fx_beam_splash_0', 14, 14, 'L5_ExplosionsPickups', (px) => paintBeamSplash2x(px, 0));
   bake(out, 'fx_beam_splash_1', 14, 14, 'L5_ExplosionsPickups', (px) => paintBeamSplash2x(px, 1));
   bake(out, 'fx_beam_splash_2', 14, 14, 'L5_ExplosionsPickups', (px) => paintBeamSplash2x(px, 2));
+
+  // Compact L2c Biome Ambient Particles (Core Albedo, layer L0_Terrain => 0 silhouette VRAM)
+  bake(out, 'fx_l2c_sea_spray', 32, 16, 'L0_Terrain', paintL2cSeaSpray2x);
+  bake(out, 'fx_l2c_ember', 12, 12, 'L0_Terrain', paintL2cEmber2x);
+  bake(out, 'fx_l2c_dust_streak', 48, 12, 'L0_Terrain', paintL2cDustStreak2x);
+  bake(out, 'fx_l2c_snow_mote', 16, 16, 'L0_Terrain', paintL2cSnowMote2x);
+  bake(out, 'fx_l2c_mach_cirrus', 64, 20, 'L0_Terrain', paintL2cMachCirrus2x);
 
   return out;
 }

@@ -44,6 +44,14 @@ const SPREAD_R = ((WEAPON.spread.bright >>> 16) & 255) / 255;
 const SPREAD_G = ((WEAPON.spread.bright >>> 8) & 255) / 255;
 const SPREAD_B = (WEAPON.spread.bright & 255) / 255;
 
+const SEEKER_R = ((WEAPON.seeker.bright >>> 16) & 255) / 255;
+const SEEKER_G = ((WEAPON.seeker.bright >>> 8) & 255) / 255;
+const SEEKER_B = (WEAPON.seeker.bright & 255) / 255;
+
+const RAIL_R = ((WEAPON.rail.bright >>> 16) & 255) / 255;
+const RAIL_G = ((WEAPON.rail.bright >>> 8) & 255) / 255;
+const RAIL_B = (WEAPON.rail.bright & 255) / 255;
+
 /** Zero-GC shared dynamic light buffer referenced by all 3 `AtmosphereLightFilter` instances. */
 export class SharedLightBuffer {
   /** Packed `[xRenderPx, yRenderPx, radiusRenderPx, kind]` × 16. */
@@ -276,6 +284,57 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
           BEAM_R,
           BEAM_G,
           BEAM_B,
+          0.26 * flashScale,
+          cap,
+        );
+      }
+    } else if (weaponId === 'wpn_seeker') {
+      buffer.push(
+        muzzleX * RENDER_SCALE + shakeXPx,
+        (muzzleY - 12) * RENDER_SCALE + shakeYPx,
+        66,
+        0.0,
+        SEEKER_R,
+        SEEKER_G,
+        SEEKER_B,
+        0.26 * flashScale,
+        cap,
+      );
+      if (count >= 2 && buffer.count < cap) {
+        buffer.push(
+          avgX * RENDER_SCALE + shakeXPx,
+          avgY * RENDER_SCALE + shakeYPx,
+          76,
+          0.0,
+          SEEKER_R,
+          SEEKER_G,
+          SEEKER_B,
+          0.24 * flashScale,
+          cap,
+        );
+      }
+    } else if (weaponId === 'wpn_rail') {
+      buffer.push(
+        muzzleX * RENDER_SCALE + shakeXPx,
+        (muzzleY - 16) * RENDER_SCALE + shakeYPx,
+        74,
+        0.0,
+        RAIL_R,
+        RAIL_G,
+        RAIL_B,
+        0.3 * flashScale,
+        cap,
+      );
+      if (spanY > 24 && buffer.count < cap) {
+        const frontY = minY + spanY * 0.35;
+        buffer.push(
+          avgX * RENDER_SCALE + shakeXPx,
+          frontY * RENDER_SCALE + shakeYPx,
+          82,
+          0.0,
+          RAIL_R,
+          RAIL_G,
+          RAIL_B,
           0.26 * flashScale,
           cap,
         );

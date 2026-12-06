@@ -591,6 +591,65 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
     expect(spreadCount).toBe(2);
     expect(buf.colorInt[2]).toBeCloseTo((WEAPON.spread.bright & 255) / 255, 3);
 
+    // v0.4 Volt-Seeker emits WEAPON.seeker.bright volt-lime light
+    for (const s of world.pools.playerShots) s.active = false;
+    for (let i = 0; i < 3; i++) {
+      const s = world.pools.playerShots[i]!;
+      s.active = true;
+      s.pilot = 0;
+      s.weaponId = 'wpn_seeker';
+      s.x = (110 + i * 10) * FX_SCALE;
+      s.prevX = s.x;
+      s.y = (170 - i * 12) * FX_SCALE;
+      s.prevY = s.y;
+      s.originX = 120 * FX_SCALE;
+      s.originY = 240 * FX_SCALE;
+    }
+    const seekerCount = packDynamicLights(buf, {
+      world,
+      explosions: [],
+      scrollPx: 0,
+      vfxTick: 0,
+      bossShutterOpenT: 0,
+      alpha: 1,
+      shakeXPx: 0,
+      shakeYPx: 0,
+      maxLights: MAX_DYNAMIC_LIGHTS,
+      reducedFlash: false,
+    });
+    expect(seekerCount).toBe(2);
+    expect(buf.colorInt[0]).toBeCloseTo(((WEAPON.seeker.bright >>> 16) & 255) / 255, 3);
+    expect(buf.colorInt[1]).toBeCloseTo(((WEAPON.seeker.bright >>> 8) & 255) / 255, 3);
+
+    // v0.4 Cobalt Hyper-Rail emits WEAPON.rail.bright electric-cobalt light
+    for (const s of world.pools.playerShots) s.active = false;
+    for (let i = 0; i < 2; i++) {
+      const s = world.pools.playerShots[i]!;
+      s.active = true;
+      s.pilot = 0;
+      s.weaponId = 'wpn_rail';
+      s.x = 135 * FX_SCALE;
+      s.prevX = s.x;
+      s.y = (200 - i * 60) * FX_SCALE;
+      s.prevY = s.y;
+      s.originX = 135 * FX_SCALE;
+      s.originY = 240 * FX_SCALE;
+    }
+    const railCount = packDynamicLights(buf, {
+      world,
+      explosions: [],
+      scrollPx: 0,
+      vfxTick: 0,
+      bossShutterOpenT: 0,
+      alpha: 1,
+      shakeXPx: 0,
+      shakeYPx: 0,
+      maxLights: MAX_DYNAMIC_LIGHTS,
+      reducedFlash: false,
+    });
+    expect(railCount).toBe(2);
+    expect(buf.colorInt[2]).toBeCloseTo((WEAPON.rail.bright & 255) / 255, 3);
+
     // Zero buffer reallocation across repeated calls
     expect(buf.posRad).toBe(posRef);
     expect(buf.colorInt).toBe(colRef);
