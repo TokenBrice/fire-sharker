@@ -72,6 +72,14 @@ const S2_CAUSEWAY_RIGHT_X = 206;
 
 const S2_BRIDGE_KINDS: readonly BridgeKind[] = ['sea_causeway'];
 
+/**
+ * Visibility-safe island exclusion margins shared by BOTH `sea_causeway` bridges AND their
+ * crowning offshore radar towers: south margin stays strictly `< (S2_ISLAND_OFFSET_START_Y - BRIDGE_SPAN_H * 0.5 = 18 px)`
+ * so already-visible bridges & radar towers at/below `transitionWorldY` (e.g. `scrollPx = 438`) NEVER pop across elastic seams!
+ */
+const S2_BRIDGE_ISLAND_SOUTH_MARGIN = Math.max(0, S2_ISLAND_OFFSET_START_Y - BRIDGE_SPAN_H * 0.5 - 1);
+const S2_BRIDGE_ISLAND_NORTH_MARGIN = BRIDGE_SPAN_H + 10;
+
 /** Mid-channel flanking atoll/jetty world-Y phase (halfway between bridge slots 390 + k*420 -> 180 + k*420). */
 const S2_ATOLL_OFFSET_Y = 180;
 
@@ -435,13 +443,14 @@ export class Sector2OceanField implements BiomeTerrainField {
       }
     }
 
-    // 3. Offshore radar towers crowning breakwater piers at bridge slots (strictly clear of bridge span)
+    // 3. Offshore radar towers crowning breakwater piers at bridge slots (strictly clear of bridge span,
+    //    sharing the exact visibility-safe island exclusion as bridges so scrollPx = 438 never pops!)
     const firstBridge = Math.max(0, Math.floor((minWorldY - 30 - BRIDGE_OFFSET_Y) / BRIDGE_SPACING_Y));
     const lastBridge = Math.floor((maxWorldY + 30 - BRIDGE_OFFSET_Y) / BRIDGE_SPACING_Y);
     for (let slot = firstBridge; slot <= lastBridge; slot++) {
       const by = BRIDGE_OFFSET_Y + slot * BRIDGE_SPACING_Y;
       if (by + 28 < minWorldY || by - 28 > maxWorldY) continue;
-      if (this.findIslandWithMargin(by, 24) !== null) continue;
+      if (this.findIslandWithMargin(by, S2_BRIDGE_ISLAND_SOUTH_MARGIN, S2_BRIDGE_ISLAND_NORTH_MARGIN) !== null) continue;
       const px = (slot & 1) === 0 ? 22 : 248;
       out.push({ id: 40_000 + slot, worldY: by - 14, x: px, radius: 10, variant: 0, kind: 'rock' });
     }
@@ -874,12 +883,9 @@ export class Sector2OceanField implements BiomeTerrainField {
   private buildBridgeSlot(slot: number): TerrainBridgeAnchor | null {
     if (slot < 0) return null;
     const worldY = BRIDGE_OFFSET_Y + slot * BRIDGE_SPACING_Y;
-    // Never place a sea_causeway overlapping a coastal island band, while clamping the south
-    // margin strictly < (S2_ISLAND_OFFSET_START_Y - BRIDGE_SPAN_H * 0.5 = 18 px) so an already-
-    // visible bridge at/below `transitionWorldY` NEVER pops across an elastic segment seam!
-    const southMargin = Math.max(0, S2_ISLAND_OFFSET_START_Y - BRIDGE_SPAN_H * 0.5 - 1);
-    const northMargin = BRIDGE_SPAN_H + 10;
-    if (this.findIslandWithMargin(worldY, southMargin, northMargin) !== null) return null;
+    if (this.findIslandWithMargin(worldY, S2_BRIDGE_ISLAND_SOUTH_MARGIN, S2_BRIDGE_ISLAND_NORTH_MARGIN) !== null) {
+      return null;
+    }
     const centerX = (slot & 1) === 0 ? S2_CAUSEWAY_LEFT_X : S2_CAUSEWAY_RIGHT_X;
     return {
       id: slot + 1,

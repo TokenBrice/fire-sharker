@@ -19,7 +19,7 @@ import { RENDER_SCALE } from '@content/display';
 import { FX_SCALE } from '@sim/constants';
 import type { WorldState } from '@sim/state/world';
 import { WEAPON } from '@render/palette';
-import { getBossVisualSpec } from '@render/bossVisuals';
+import { getBossVisualSpec, resolveBossCoreLightOverride } from '@render/bossVisuals';
 import type { BossCoreLivingState } from '@render/livingWorld';
 import type { ExplosionFx } from '@render/vfx';
 import { CHROMA_GATE_GLSL, applyChromaGateRgb } from './chromaGate';
@@ -159,15 +159,16 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
       }
 
       if (openT > 0.1) {
+        const coreLight = resolveBossCoreLightOverride(bossSpec, c, boss.phaseIndex, boss.enrageVariant);
         buffer.push(
           (bxLogical + coreSpec.offsetX) * RENDER_SCALE + shakeXPx,
           (byLogical + coreSpec.offsetY) * RENDER_SCALE + shakeYPx,
           coreSpec.coreLightRadius2x,
           1.0,
-          coreSpec.coreLightRgb[0],
-          coreSpec.coreLightRgb[1],
-          coreSpec.coreLightRgb[2],
-          coreSpec.coreLightIntensity * openT * pulse * flashScale,
+          coreLight.rgb[0],
+          coreLight.rgb[1],
+          coreLight.rgb[2],
+          coreLight.intensity * openT * pulse * flashScale,
           cap,
         );
       }

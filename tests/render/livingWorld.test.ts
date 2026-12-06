@@ -20,6 +20,7 @@ import {
   BOSS_S1_VISUAL_SPEC,
   BOSS_S3_VISUAL_SPEC,
   BOSS_S4_VISUAL_SPEC,
+  BOSS_S5_VISUAL_SPEC,
   BOSS_S6_VISUAL_SPEC,
   registerBossVisualSpec,
   resolveBossCoreLightOverride,
@@ -35,6 +36,7 @@ import {
   BOSS_IMPLOSION_FLASH_CAP,
   BOSS_IMPLOSION_RING_INNER_R,
   BOSS_IMPLOSION_RING_OUTER_R,
+  BOSS_LUNGE_WARNING_TICKS,
   BOSS_SHUTTER_ANIM_TICKS,
   CONTRAIL_NODES,
   HUSK_SMOKE_MAX_ALPHA,
@@ -1736,5 +1738,127 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     vfxS6.observeWorld(wS6);
     expect(vfxS6.living.boss.jetOverdriveTier).toBe(2);
     expect(vfxS6.sparks.filter((s) => s.active).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('WT2-Rem-Render: S1 48t pre-surge lunge exhaust (charge_warn + charge_lunge_warning + sim waypoint 1), S5 cryoAura pylon mist & wind cue sign fallback', () => {
+    // 1. S1 48t pre-surge lunge exhaust driven by 'boss_attack_cue' ('charge_warn' and 'charge_lunge_warning') with vy === 0!
+    for (const cueKind of ['charge_warn', 'charge_lunge_warning'] as const) {
+      const wWarn = makeWorld(710);
+      wWarn.tick = 1;
+      spawnColossus(wWarn, 135, 96);
+      wWarn.boss.phaseIndex = 2;
+      wWarn.boss.vy = 0; // NOT surging yet!
+      const vfxWarn = new VfxSystem(wWarn.runSeed);
+      vfxWarn.observeWorld(wWarn);
+      expect(vfxWarn.living.boss.lungeExhaustActive).toBe(false);
+      expect(vfxWarn.living.boss.lungeWarningTicks).toBe(0);
+
+      // Fire pre-surge cue on tick 2 (not a multiple of 3 -> still emits immediately on warning onset!)
+      wWarn.tick = 2;
+      clearEvents(wWarn.events);
+      const cue = pushEvent(wWarn.events, 'boss_attack_cue', wWarn.tick, 0)!;
+      cue.kind = cueKind;
+      cue.xFx = wWarn.boss.x;
+      cue.yFx = wWarn.boss.y;
+      vfxWarn.ingestEvents(wWarn.events, wWarn);
+      expect(vfxWarn.living.boss.lungeWarningTicks).toBe(BOSS_LUNGE_WARNING_TICKS);
+
+      let activeWarnTicks = 0;
+      let sawPreSurgeSparks = false;
+      let sawPreSurgeSmoke = false;
+      for (let i = 0; i < BOSS_LUNGE_WARNING_TICKS; i++) {
+        wWarn.tick = 2 + i;
+        vfxWarn.observeWorld(wWarn);
+        if (vfxWarn.living.boss.lungeExhaustActive) activeWarnTicks++;
+        if (vfxWarn.sparks.some((s) => s.active && s.color === BOSS_S1_VISUAL_SPEC.lungeExhaust!.glowColor)) {
+          sawPreSurgeSparks = true;
+        }
+        if (vfxWarn.smokePuffs.some((p) => p.active && p.color === V03_LIVING.smokeMid)) {
+          sawPreSurgeSmoke = true;
+        }
+        vfxWarn.step();
+      }
+      expect(activeWarnTicks, `${cueKind} active for all 48 warning ticks`).toBe(BOSS_LUNGE_WARNING_TICKS);
+      expect(sawPreSurgeSparks, `${cueKind} emits pre-surge exhaust sparks`).toBe(true);
+      expect(sawPreSurgeSmoke, `${cueKind} emits pre-surge exhaust smoke`).toBe(true);
+
+      // Tick 49 with vy === 0 decays cleanly back to inactive
+      wWarn.tick = 2 + BOSS_LUNGE_WARNING_TICKS;
+      vfxWarn.observeWorld(wWarn);
+      expect(vfxWarn.living.boss.lungeWarningTicks).toBe(0);
+      expect(vfxWarn.living.boss.lungeExhaustActive).toBe(false);
+
+      // Surge vy > 96 reactivates exhaust seamlessly
+      wWarn.tick += 1;
+      wWarn.boss.vy = 200;
+      vfxWarn.observeWorld(wWarn);
+      expect(vfxWarn.living.boss.lungeExhaustActive).toBe(true);
+    }
+
+    // 1b. Direct sim state fallback (`motionState.waypointIndex === 1` on S1 Ph3 charge_lunge) without event
+    const wSimWarn = makeWorld(711);
+    wSimWarn.tick = 3;
+    spawnColossus(wSimWarn, 135, 96);
+    wSimWarn.boss.phaseIndex = 2;
+    wSimWarn.boss.vy = 0;
+    wSimWarn.boss.motionState.waypointIndex = 1;
+    const vfxSimWarn = new VfxSystem(wSimWarn.runSeed);
+    vfxSimWarn.observeWorld(wSimWarn);
+    expect(vfxSimWarn.living.boss.lungeExhaustActive).toBe(true);
+    expect(vfxSimWarn.sparks.filter((s) => s.active).length).toBeGreaterThanOrEqual(6);
+    expect(vfxSimWarn.smokePuffs.filter((p) => p.active).length).toBeGreaterThanOrEqual(2);
+
+    // 2. S5 Cryo-Carrier subtle cryoAura pylon mist puffs & frost motes on live pylons (stops when destroyed)
+    const wS5 = makeWorld(712, 'sec_5_frostbound_perimeter');
+    wS5.tick = 6;
+    wS5.boss.active = true;
+    wS5.boss.bossId = 'boss_s5_cryo_carrier' as unknown as WorldState['boss']['bossId'];
+    wS5.boss.x = 135 * FX_SCALE;
+    wS5.boss.y = 88 * FX_SCALE;
+    const pLIdx = allocBossEnemy(wS5);
+    const pL = wS5.pools.enemies[pLIdx]!;
+    pL.bossPartId = 'boss_s5_cryo_carrier_pylon_l' as unknown as typeof pL.bossPartId;
+    pL.hpSub = 50_000;
+    pL.maxHpSub = 50_000;
+    const pRIdx = allocBossEnemy(wS5);
+    const pR = wS5.pools.enemies[pRIdx]!;
+    pR.bossPartId = 'boss_s5_cryo_carrier_pylon_r' as unknown as typeof pR.bossPartId;
+    pR.hpSub = 50_000;
+    pR.maxHpSub = 50_000;
+
+    const vfxS5 = new VfxSystem(wS5.runSeed);
+    vfxS5.observeWorld(wS5);
+    const cryoMistColor = BOSS_S5_VISUAL_SPEC.cryoAura!.mistColor;
+    const mistPuffs = vfxS5.smokePuffs.filter((p) => p.active && p.color === cryoMistColor);
+    expect(mistPuffs).toHaveLength(2);
+    expect(vfxS5.sparks.filter((s) => s.active && (s.color === cryoMistColor || s.color === BOSS_S5_VISUAL_SPEC.cryoAura!.windStreakColor)).length).toBe(2);
+
+    // Destroy both cryo pylons -> zero new cryo mist puffs emitted
+    freeSlot(wS5.pools.enemies, pLIdx);
+    freeSlot(wS5.pools.enemies, pRIdx);
+    for (const p of vfxS5.smokePuffs) p.active = false;
+    wS5.tick = 12;
+    vfxS5.observeWorld(wS5);
+    expect(vfxS5.smokePuffs.filter((p) => p.active && p.color === cryoMistColor)).toHaveLength(0);
+
+    // 3. S5 boss_wind_cue records signed fallback direction (-1 left / +1 right) and clears when idle
+    wS5.tick = 13;
+    wS5.boss.windTelegraphTicks = 48;
+    wS5.boss.windActiveTicks = 0;
+    wS5.boss.windForceFx = 0;
+    clearEvents(wS5.events);
+    const windEv = pushEvent(wS5.events, 'boss_wind_cue', wS5.tick, 0)!;
+    windEv.kind = 'wind_left';
+    windEv.value = -90;
+    vfxS5.ingestEvents(wS5.events, wS5);
+    vfxS5.observeWorld(wS5);
+    expect(vfxS5.living.boss.lastWindCueSign).toBe(-1);
+
+    wS5.tick = 14;
+    wS5.boss.windTelegraphTicks = 0;
+    wS5.boss.windActiveTicks = 0;
+    wS5.boss.windForceFx = 0;
+    vfxS5.observeWorld(wS5);
+    expect(vfxS5.living.boss.lastWindCueSign).toBe(0);
   });
 });
