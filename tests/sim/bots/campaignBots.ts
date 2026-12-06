@@ -913,6 +913,20 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
   sec_6_sky_citadel: 20261006,
 };
 
+/**
+ * Frozen v1.0 per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot,
+ * `GOLDEN_SECTOR_SEEDS`). Asserted across Node, Chromium, and Firefox so any cross-engine
+ * determinism drift fails immediately even if all engines drift identically.
+ */
+export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
+  sec_1_emerald_foothills: 0x6a60740f,
+  sec_2_azure_armada: 0x2a9683f5,
+  sec_3_foundry_rail: 0x3ec9044e,
+  sec_4_scorched_dune: 0xab44b966,
+  sec_5_frostbound_perimeter: 0x2446704b,
+  sec_6_sky_citadel: 0x6ae84918,
+};
+
 export interface SectorGoldenReplayOptions {
   readonly seed?: number;
   readonly ticks?: number;

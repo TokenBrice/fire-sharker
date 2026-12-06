@@ -689,8 +689,7 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const otherArmed = save.contracts.armedId !== null && save.contracts.armedId !== subject.id;
       const affordable = !completed && !armed && save.salvage >= def.entryFeeSalvage;
       const short = salvageShort(save, def.entryFeeSalvage);
-      const chips: InspectorChip[] = [{ text: `BADGE · ${def.rewardBadgeName}`, tone: 'cyan' }];
-      if (def.rewardLiveryId !== null) chips.push({ text: `LIVERY · ${LIVERIES[def.rewardLiveryId].name}`, tone: 'violet' });
+      const chips: InspectorChip[] = [];
       if (!completed) {
         chips.push({
           text: armed
@@ -701,6 +700,8 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
           tone: 'amber',
         });
       }
+      chips.push({ text: `BADGE · ${def.rewardBadgeName}`, tone: 'cyan' });
+      if (def.rewardLiveryId !== null) chips.push({ text: `LIVERY · ${LIVERIES[def.rewardLiveryId].name}`, tone: 'violet' });
       const cta: InspectorCta = completed
         ? NO_ACTION('COMPLETED')
         : armed

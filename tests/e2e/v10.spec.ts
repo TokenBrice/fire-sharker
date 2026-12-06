@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { SectorId } from '../../src/content/types';
 import { decodeReplayJson } from '../../src/sim/replay';
-import { generateSectorGoldenReplayJson } from '../sim/bots/campaignBots';
+import { GOLDEN_SECTOR_HASHES, generateSectorGoldenReplayJson } from '../sim/bots/campaignBots';
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 const MAX_ATLAS_VRAM_BYTES = 10 * 1024 * 1024;
@@ -206,15 +206,18 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 6-Tab Hangar, Drop-In & Boss 
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
 
     for (const { sectorId, json, decoded } of sectorReplays) {
+      const frozenHash = GOLDEN_SECTOR_HASHES[sectorId];
+      expect(decoded.finalStateHash, `${sectorId} Node hash matches frozen v1.0 golden`).toBe(frozenHash);
+
       const report = await page.evaluate((payload) => {
         return window.__fireSharkerDebug!.runReplayJson(payload);
       }, json);
 
       expect(report.ok, `${sectorId} replay must verify cleanly (${report.reason ?? 'ok'})`).toBe(true);
       expect(report.mismatchTick, `${sectorId} mismatchTick`).toBe(-1);
-      expect(report.expectedHash, `${sectorId} expectedHash`).toBe(decoded.finalStateHash);
-      expect(report.actualHash, `${sectorId} actualHash`).toBe(decoded.finalStateHash);
-      expect(report.finalStateHash, `${sectorId} finalStateHash`).toBe(decoded.finalStateHash);
+      expect(report.expectedHash, `${sectorId} expectedHash`).toBe(frozenHash);
+      expect(report.actualHash, `${sectorId} actualHash`).toBe(frozenHash);
+      expect(report.finalStateHash, `${sectorId} finalStateHash`).toBe(frozenHash);
       expect(report.tick, `${sectorId} tick count`).toBeGreaterThanOrEqual(900);
     }
 

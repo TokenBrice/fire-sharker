@@ -1235,7 +1235,9 @@ describe('GameController Phase 1 committee regression suite', () => {
     bankCurrentSectorRewards(world, 0, CONTENT_REGISTRY);
 
     // Inject a durable failure on commitSortieSettlement (payout write fails).
-    vi.spyOn(internal.storage!, 'commitSortieSettlement').mockRejectedValueOnce(new Error('disk full on payout'));
+    const firstRunId = internal.runId;
+    const settleSpy = vi.spyOn(internal.storage!, 'commitSortieSettlement');
+    settleSpy.mockRejectedValue(new Error('disk full on payout'));
     await internal.handleSortieEnd('victory');
 
     // Must NOT pretend the payout succeeded and must keep storageWarning populated.
@@ -1243,14 +1245,14 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(dbg.getSnapshot().storageWarning).toContain('disk full on payout');
 
     // An unrelated succeeding write (equipLivery -> 'hangar' scope, updateSettings -> 'settings' scope)
-    // must NEVER clear the unresolved 'settlement' error!
+    // must NEVER clear the unresolved `settlement:<runId>` error!
     c.equipLivery(0, 'livery_amber');
     c.updateSettings({ muted: true });
     await internal.storageQueue;
     expect(dbg.getSnapshot().save.equippedLiveries[0]).toBe('livery_amber');
     expect(dbg.getSnapshot().storageWarning).toContain('disk full on payout');
 
-    // Desktop close-flush MUST reject so hostWindow keeps the window open and protects the payout.
+    // Desktop close-flush MUST reject while storage is still failing, keeping the window open.
     await expect(closeHandler!()).rejects.toThrow('disk full on payout');
 
     // Also verify a failed 'settings' write is not cleared by a succeeding 'hangar' write,
@@ -1260,17 +1262,35 @@ describe('GameController Phase 1 committee regression suite', () => {
     await internal.storageQueue;
     c.equipLivery(0, 'livery_crimson');
     await internal.storageQueue;
-    await expect(closeHandler!()).rejects.toThrow(/settlement: disk full on payout.*settings: settings write failed/);
+    await expect(closeHandler!()).rejects.toThrow(
+      new RegExp(`settlement:${firstRunId}: disk full on payout.*settings: settings write failed`),
+    );
 
-    // Retrying settings clears ONLY 'settings'; 'settlement' still blocks close until settlement succeeds.
+    // Retrying settings clears ONLY 'settings'; Run 1's settlement still blocks close.
     c.updateSettings({ muted: false });
     await internal.storageQueue;
     await expect(closeHandler!()).rejects.toThrow('disk full on payout');
 
-    // A succeeding settlement clears 'settlement', allowing close-flush to resolve cleanly.
+    // Final Council P0: Starting and aborting a DIFFERENT campaign must NEVER wipe Run 1's failed payout!
+    const realCommit = internal.storage!.commitSortieSettlement.bind(internal.storage!);
+    settleSpy.mockImplementation(async (req) => {
+      if ((req as { readonly runId?: string }).runId === firstRunId) throw new Error('disk full on payout');
+      return realCommit(req);
+    });
     dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 502 });
-    await internal.handleSortieEnd('victory');
+    await internal.handleSortieEnd('abort');
+    expect(dbg.getSnapshot().save.salvage).toBe(0);
+    expect(dbg.getSnapshot().save.settledRunIds).not.toContain(firstRunId);
+    await expect(closeHandler!()).rejects.toThrow('disk full on payout');
+
+    // Once storage recovers, close-flush retries Run 1's retained settlement, commits its payout
+    // + settledRunIds entry to disk, and only then resolves cleanly.
+    settleSpy.mockRestore();
     await expect(closeHandler!()).resolves.toBeUndefined();
+    const persisted = await internal.storage!.loadSquadron();
+    expect(persisted?.salvage).toBeGreaterThanOrEqual(250);
+    expect(persisted?.settledRunIds).toContain(firstRunId);
+    expect(dbg.getSnapshot().storageWarning).toBeNull();
   });
 
   it('WT5-Rem P0-2: flushPendingStorage drains newly enqueued writes while an earlier write is in flight', async () => {
@@ -1837,5 +1857,80 @@ describe('GameController Phase 1 committee regression suite', () => {
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F11', code: 'F11', repeat: false, cancelable: true }));
     expect(hostWindow.toggleFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('Final Council P1: failed prepareSector (sync throw or async reject) keeps combat paused and never forwards onSimTick', async () => {
+    const onSimTickSectors: string[] = [];
+    let failMode: 'none' | 'throw' | 'reject' = 'none';
+    const fakeRenderer = {
+      init: vi.fn(async () => true),
+      prepareSector: vi.fn((sectorId: string) => {
+        if (failMode === 'throw') throw new Error(`sync boom on ${sectorId}`);
+        if (failMode === 'reject') return Promise.reject(new Error(`async boom on ${sectorId}`));
+        return undefined;
+      }),
+      onSimTick: vi.fn((w: { timeline: { sectorId: string } }) => {
+        onSimTickSectors.push(w.timeline.sectorId);
+      }),
+      render: vi.fn(),
+      resetVfx: vi.fn(),
+      setAccessibility: vi.fn(),
+      setCoverageOverlay: vi.fn(),
+      setLiveries: vi.fn(),
+      getLastCoverageStats: vi.fn(() => ({ coveredPx: 0, coverageRatio: 0 })),
+      dispose: vi.fn(),
+    } as unknown as PixiRenderer;
+
+    const c = await bootFresh({
+      disableRenderer: false,
+      createRenderer: () => fakeRenderer,
+    });
+    const internal = c as unknown as {
+      loop: { isPaused(): boolean };
+      runSectorPrewarm: (sectorId: string, scrollPx: number, seq: number, onPrepared?: () => void) => void;
+      transitionSeq: number;
+      preparedSectorId: string | null;
+      preparingSector: boolean;
+    };
+    const dbg = window.__fireSharkerDebug!;
+
+    // 1. Mount-time async rejection keeps combat paused with preparedSectorId === null.
+    failMode = 'reject';
+    c.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread' });
+    c.mountCanvas(document.createElement('div'));
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(internal.loop.isPaused()).toBe(true);
+    expect(internal.preparedSectorId).toBeNull();
+    expect(internal.preparingSector).toBe(true);
+    expect(dbg.getSnapshot().alertBanner).toBe('SECTOR LOAD FAILED');
+
+    // 2. Normal launch succeeds; then a sync throw during S2 pre-warm keeps combat paused & skips onPrepared.
+    failMode = 'none';
+    c.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread' });
+    await Promise.resolve();
+    expect(internal.loop.isPaused()).toBe(false);
+    expect(internal.preparedSectorId).toBe('sec_1_emerald_foothills');
+
+    failMode = 'throw';
+    const onPrepared = vi.fn();
+    internal.runSectorPrewarm('sec_2_azure_armada', 0, ++internal.transitionSeq, onPrepared);
+    expect(onPrepared).not.toHaveBeenCalled();
+    expect(internal.loop.isPaused()).toBe(true);
+    expect(internal.preparedSectorId).toBeNull();
+    expect(internal.preparingSector).toBe(true);
+    expect(onSimTickSectors).not.toContain('sec_2_azure_armada');
+
+    // 3. Async rejection during S2 pre-warm also keeps combat paused & skips onPrepared.
+    failMode = 'reject';
+    internal.runSectorPrewarm('sec_2_azure_armada', 0, ++internal.transitionSeq, onPrepared);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onPrepared).not.toHaveBeenCalled();
+    expect(internal.loop.isPaused()).toBe(true);
+    expect(internal.preparedSectorId).toBeNull();
+    expect(internal.preparingSector).toBe(true);
+    expect(onSimTickSectors).not.toContain('sec_2_azure_armada');
   });
 });

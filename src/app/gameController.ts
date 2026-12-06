@@ -112,6 +112,7 @@ import {
   createDefaultSquadronSave,
   createStorageAdapter,
   type HangarMutationResult,
+  type SettlementCommitRequest,
   type StorageAdapter,
 } from '@platform/storage';
 import type { RenderAccessibilitySettings } from '@render/filters';
@@ -430,7 +431,7 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
 }
 
 type StorageErrorScope =
-  | 'settlement'
+  | `settlement:${string}`
   | 'practice_settlement'
   | 'checkpoint'
   | 'settings'
@@ -480,6 +481,8 @@ export class GameController implements GameActions {
   private activeStingerTrack: 'bgm_victory' | 'bgm_gameover' | null = null;
   private lastBossPhaseIndex = -1;
   private readonly unresolvedStorageErrors = new Map<StorageErrorScope, Error>();
+  /** Retains failed reward-bearing settlements keyed by `runId` until that exact run commits. */
+  private readonly pendingFailedSettlements = new Map<string, SettlementCommitRequest>();
 
   private world: WorldState | null = null;
   private recorder: ReplayRecorder | null = null;
@@ -647,7 +650,7 @@ export class GameController implements GameActions {
     return run;
   }
 
-  private async flushPendingStorage(): Promise<void> {
+  private async drainStorageQueues(): Promise<void> {
     let drainedQueue: Promise<void> | null = null;
     let drainedSettle: Promise<void> | null = null;
     while (
@@ -664,6 +667,37 @@ export class GameController implements GameActions {
         drainedQueue = currentQueue;
         await currentQueue;
       }
+    }
+  }
+
+  private async retryPendingFailedSettlements(): Promise<void> {
+    const storage = this.storage;
+    if (storage === null || this.pendingFailedSettlements.size === 0) return;
+    const entries = Array.from(this.pendingFailedSettlements.entries());
+    for (const [failedRunId, req] of entries) {
+      const scope: StorageErrorScope = `settlement:${failedRunId}`;
+      try {
+        await this.enqueueStorage(scope, async () => {
+          const next = await storage.commitSortieSettlement(req);
+          this.save = next;
+          this.pendingFailedSettlements.delete(failedRunId);
+          return next;
+        });
+        if (this.unresolvedStorageErrors.size === 0) {
+          this.storageWarning = null;
+        }
+        this.pushSnapshot();
+      } catch {
+        // Retain failedRunId in `pendingFailedSettlements` & `unresolvedStorageErrors`.
+      }
+    }
+  }
+
+  private async flushPendingStorage(): Promise<void> {
+    await this.drainStorageQueues();
+    if (this.pendingFailedSettlements.size > 0) {
+      await this.retryPendingFailedSettlements();
+      await this.drainStorageQueues();
     }
     if (this.unresolvedStorageErrors.size > 0) {
       if (this.unresolvedStorageErrors.size === 1) {
@@ -749,10 +783,11 @@ export class GameController implements GameActions {
     }
 
     let result: unknown = undefined;
+    let syncFailed = false;
     try {
       result = this.renderer!.prepareSector(sectorId, initialScrollPx);
     } catch {
-      // Non-fatal in headless/fallback environments
+      syncFailed = true;
     }
     const finish = (): void => {
       if (seq !== this.transitionSeq) return;
@@ -761,8 +796,19 @@ export class GameController implements GameActions {
       onPrepared?.();
       this.syncLoopRunState();
     };
-    if (isPromiseLike(result)) {
-      void Promise.resolve(result).then(finish, finish);
+    const fail = (): void => {
+      if (seq !== this.transitionSeq) return;
+      // Keep simulation paused & sector unprepared so `onSimTick` never runs against an unready pack.
+      this.preparedSectorId = null;
+      this.preparingSector = true;
+      this.alertBanner = 'SECTOR LOAD FAILED';
+      this.syncLoopRunState();
+      this.pushSnapshot();
+    };
+    if (syncFailed) {
+      fail();
+    } else if (isPromiseLike(result)) {
+      void Promise.resolve(result).then(finish, fail);
     } else {
       finish();
     }
@@ -927,6 +973,7 @@ export class GameController implements GameActions {
     const initialScrollPx =
       mountWorld !== null ? Math.floor(mountWorld.timeline.totalScrollPxFx / 256) : 0;
     let prewarmResult: unknown = undefined;
+    let prewarmSyncFailed = false;
     if (initialSectorId !== null) {
       this.preparingSector = true;
       this.syncLoopRunState();
@@ -935,23 +982,24 @@ export class GameController implements GameActions {
       try {
         prewarmResult = renderer.prepareSector(initialSectorId, initialScrollPx);
       } catch {
-        // Non-fatal in fallback environments
+        prewarmSyncFailed = true;
       }
     } else {
       this.syncLoopRunState();
     }
 
     const seqAtMount = this.transitionSeq;
-    const prewarmPromise =
-      initialSectorId !== null && isPromiseLike(prewarmResult)
+    const prewarmPromise: Promise<boolean> = prewarmSyncFailed
+      ? Promise.resolve(false)
+      : initialSectorId !== null && isPromiseLike(prewarmResult)
         ? Promise.resolve(prewarmResult).then(
-            () => undefined,
-            () => undefined,
+            () => true,
+            () => false,
           )
-        : Promise.resolve();
+        : Promise.resolve(true);
 
     void Promise.all([Promise.resolve(renderer.init()), prewarmPromise]).then(
-      ([ok]) => {
+      ([ok, prewarmOk]) => {
         if (generation !== this.rendererGeneration) {
           renderer.dispose();
           return;
@@ -967,12 +1015,20 @@ export class GameController implements GameActions {
         const currentWorld = this.world;
         if (currentWorld === null || this.screen !== 'combat') {
           this.preparingSector = false;
-          this.preparedSectorId = initialSectorId;
+          this.preparedSectorId = prewarmOk ? initialSectorId : null;
           this.syncLoopRunState();
           return;
         }
         const neededSectorId = currentWorld.timeline.sectorId;
         if (seqAtMount === this.transitionSeq && initialSectorId === neededSectorId) {
+          if (!prewarmOk) {
+            this.preparedSectorId = null;
+            this.preparingSector = true;
+            this.alertBanner = 'SECTOR LOAD FAILED';
+            this.syncLoopRunState();
+            this.pushSnapshot();
+            return;
+          }
           this.preparedSectorId = neededSectorId;
           this.preparingSector = false;
           this.syncLoopRunState();
@@ -1491,6 +1547,18 @@ export class GameController implements GameActions {
     }
 
     const storage = this.storage;
+    const settlementReq: SettlementCommitRequest = {
+      kind: 'settlement',
+      runId,
+      rewards,
+      squadron: statsOnlyBase,
+      deleteCheckpointRunId: rewardsEnabled ? runId : null,
+      outcome,
+      rewardsEnabled,
+    };
+    const settlementScope: StorageErrorScope = rewardsEnabled
+      ? `settlement:${runId}`
+      : 'practice_settlement';
     // The save is assigned inside the queued op so the next queued write never persists a
     // pre-settlement snapshot over the payout that just landed.
     const commit: Promise<SquadronSaveV2> =
@@ -1499,18 +1567,16 @@ export class GameController implements GameActions {
             this.save = memoryFallbackSave;
             return memoryFallbackSave;
           })
-        : this.enqueueStorage(rewardsEnabled ? 'settlement' : 'practice_settlement', async () => {
-            const next = await storage.commitSortieSettlement({
-              kind: 'settlement',
-              runId,
-              rewards,
-              squadron: statsOnlyBase,
-              deleteCheckpointRunId: rewardsEnabled ? runId : null,
-              outcome,
-              rewardsEnabled,
-            });
-            this.save = next;
-            return next;
+        : this.enqueueStorage(settlementScope, async () => {
+            try {
+              const next = await storage.commitSortieSettlement(settlementReq);
+              this.save = next;
+              if (rewardsEnabled) this.pendingFailedSettlements.delete(runId);
+              return next;
+            } catch (err) {
+              if (rewardsEnabled) this.pendingFailedSettlements.set(runId, settlementReq);
+              throw err;
+            }
           });
     const promise = commit.then(
       () => {
