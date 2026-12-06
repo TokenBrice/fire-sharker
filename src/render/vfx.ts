@@ -27,10 +27,39 @@ import {
   PLAYFIELD_H,
   PLAYFIELD_W,
   POWER,
+  V03_LIVING,
   WEAPON,
   type RenderLayerId,
 } from './palette';
+import {
+  ENEMY_MUZZLE_MAX_TICKS,
+  HUSK_SMOKE_MAX_ALPHA,
+  LivingWorldSystem,
+  type CasingFx,
+  type DebrisFx,
+  type DebrisKind,
+  type EnemyMuzzleFlashFx,
+  type LivingWorldVfxSink,
+  type SmokePuffFx,
+  type SteamArcFx,
+  type SteamArcKind,
+  type WaterFx,
+  type WaterFxKind,
+} from './livingWorld';
 import { spriteSize, type RawBakedSprite, type SpriteId } from './sprites/proceduralBakery';
+import type { TerrainSurfaceSampler } from './terrain/types';
+
+export type {
+  CasingFx,
+  DebrisFx,
+  DebrisKind,
+  EnemyMuzzleFlashFx,
+  SmokePuffFx,
+  SteamArcFx,
+  SteamArcKind,
+  WaterFx,
+  WaterFxKind,
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Runtime overlay colours (everything the renderer draws procedurally, not baked)
@@ -96,6 +125,31 @@ export const RUNTIME_COLORS = {
   wingGold: { color: POWER.gold, layer: 'L3_AirUnits' },
   wingGoldHi: { color: POWER.goldHi, layer: 'L3_AirUnits' },
   levelFlash: { color: FX.flashWhite, layer: 'L3_AirUnits' },
+  // v0.3 living-world runtime colours (strictly non-L6, Palette Law audited)
+  smokeDeep: { color: V03_LIVING.smokeDeep, layer: 'L1_GroundFX' },
+  smokeMid: { color: V03_LIVING.smokeMid, layer: 'L1_GroundFX' },
+  smokeSoft: { color: V03_LIVING.smokeSoft, layer: 'L1_GroundFX' },
+  geyserBase: { color: V03_LIVING.geyserBase, layer: 'L5_ExplosionsPickups' },
+  geyserMid: { color: V03_LIVING.geyserMid, layer: 'L5_ExplosionsPickups' },
+  geyserFoam: { color: V03_LIVING.geyserFoam, layer: 'L5_ExplosionsPickups' },
+  casingDark: { color: V03_LIVING.casingDark, layer: 'L5_ExplosionsPickups' },
+  casingMid: { color: V03_LIVING.casingMid, layer: 'L5_ExplosionsPickups' },
+  casingGlint: { color: V03_LIVING.casingGlint, layer: 'L5_ExplosionsPickups' },
+  arcOuter: { color: V03_LIVING.arcOuter, layer: 'L5_ExplosionsPickups' },
+  arcCore: { color: V03_LIVING.arcCore, layer: 'L5_ExplosionsPickups' },
+  steamShadow: { color: V03_LIVING.steamShadow, layer: 'L5_ExplosionsPickups' },
+  steamMid: { color: V03_LIVING.steamMid, layer: 'L5_ExplosionsPickups' },
+  steamLight: { color: V03_LIVING.steamLight, layer: 'L5_ExplosionsPickups' },
+  contrail: { color: V03_LIVING.contrail, layer: 'L3_AirUnits' },
+  contactShadow: { color: V03_LIVING.huskDark, layer: 'L1_GroundFX' },
+  airShadow: { color: V03_LIVING.huskDark, layer: 'L2_GroundUnits' },
+  ricochetSpark: { color: ENEMY.steelHi, layer: 'L5_ExplosionsPickups' },
+  ricochetHot: { color: FX.flashWhite, layer: 'L5_ExplosionsPickups' },
+  enemyMuzzleFlash: { color: FX.fireOrange, layer: 'L5_ExplosionsPickups' },
+  enemyMuzzleCore: { color: FX.fireYellow, layer: 'L5_ExplosionsPickups' },
+  debrisSteel: { color: V03_LIVING.bridgeLight, layer: 'L5_ExplosionsPickups' },
+  debrisArmor: { color: V03_LIVING.huskRim, layer: 'L5_ExplosionsPickups' },
+  bossImplosionRing: { color: FX.flashCream, layer: 'L5_ExplosionsPickups' },
 } as const satisfies Record<string, RuntimeColor>;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -450,7 +504,14 @@ export interface SparkFx {
  * `power_max` (staggered MAX POWER rings) and `power_aura` (90-tick pulsing gold ring that
  * follows its pilot) are all drawn on shaken `L5`, strictly under `L6` enemy bullets.
  */
-export type RingKind = 'shatter' | 'bomb' | 'power_step' | 'power_level' | 'power_max' | 'power_aura';
+export type RingKind =
+  | 'shatter'
+  | 'bomb'
+  | 'power_step'
+  | 'power_level'
+  | 'power_max'
+  | 'power_aura'
+  | 'boss_shockwave';
 
 export interface RingFx {
   active: boolean;
@@ -549,6 +610,12 @@ const MAX_SPARKS = 384;
 const MAX_RINGS = 16;
 const MAX_CALLOUTS = 16;
 const MAX_DECALS = 48;
+const MAX_DEBRIS = 64;
+const MAX_SMOKE_PUFFS = 64;
+const MAX_WATER_FX = 32;
+const MAX_CASINGS = 96;
+const MAX_STEAM_ARCS = 32;
+const MAX_ENEMY_MUZZLES = 32;
 
 const SM_FRAMES: readonly SpriteId[] = ['fx_explosion_sm_0', 'fx_explosion_sm_1', 'fx_explosion_sm_2', 'fx_explosion_sm_3', 'fx_explosion_sm_4'];
 const LG_FRAMES: readonly SpriteId[] = [
@@ -579,7 +646,7 @@ function claimSlot<T extends { active: boolean; ageTicks: number }>(pool: T[]): 
   return oldest;
 }
 
-export class VfxSystem {
+export class VfxSystem implements LivingWorldVfxSink {
   /** Isolated cosmetic RNG (`VFX_RNG_SALT`); never touches `simRng` / `lootRng`. */
   readonly rng: RngState;
   /** Entity uid → remaining white-flash ticks (cosmetic only). */
@@ -589,6 +656,15 @@ export class VfxSystem {
   readonly rings: RingFx[];
   readonly callouts: CalloutFx[];
   readonly decals: DecalFx[];
+  /** v0.3 semantic living-world pooled VFX. */
+  readonly debris: DebrisFx[];
+  readonly smokePuffs: SmokePuffFx[];
+  readonly waterFx: WaterFx[];
+  readonly casings: CasingFx[];
+  readonly steamArcs: SteamArcFx[];
+  readonly enemyMuzzles: EnemyMuzzleFlashFx[];
+  /** Headless living-world & boss chain-detonation observer (seeded strictly by `this.rng`). */
+  readonly living: LivingWorldSystem;
   /** One muzzle flare per pilot (L4, refreshed by `player_shot_fired`). */
   readonly muzzles: readonly [MuzzleFx, MuzzleFx];
   /** Per-pilot level-up white-silhouette flash (remaining ticks). */
@@ -607,7 +683,7 @@ export class VfxSystem {
   shakeY = 0;
   private settings: VfxSettings;
 
-  constructor(runSeed: number, settings: Partial<VfxSettings> = {}) {
+  constructor(runSeed: number, settings: Partial<VfxSettings> = {}, terrainSampler?: TerrainSurfaceSampler) {
     this.rng = createRng(runSeed, VFX_RNG_SALT);
     this.settings = { screenShake: settings.screenShake ?? 'full', reducedFlash: settings.reducedFlash ?? false };
     this.explosions = makePool(MAX_EXPLOSIONS, () => ({
@@ -660,6 +736,95 @@ export class VfxSystem {
       ageTicks: 0,
       maxTicks: 1,
     }));
+    this.debris = makePool(MAX_DEBRIS, () => ({
+      active: false,
+      kind: 'armor_plate' as DebrisKind,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      rotation: 0,
+      vRot: 0,
+      scale: 1,
+      color: V03_LIVING.huskRim,
+      ageTicks: 0,
+      maxTicks: 1,
+      groundAnchored: false,
+      scrollAtSpawnPx: 0,
+    }));
+    this.smokePuffs = makePool(MAX_SMOKE_PUFFS, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 2,
+      maxRadius: 8,
+      alpha: 0.3,
+      color: V03_LIVING.smokeMid,
+      ageTicks: 0,
+      maxTicks: 1,
+      groundAnchored: false,
+      scrollAtSpawnPx: 0,
+    }));
+    this.waterFx = makePool(MAX_WATER_FX, () => ({
+      active: false,
+      kind: 'geyser' as WaterFxKind,
+      x: 0,
+      y: 0,
+      radius: 2,
+      maxRadius: 16,
+      height: 0,
+      maxHeight: 20,
+      color: V03_LIVING.geyserMid,
+      foamColor: V03_LIVING.geyserFoam,
+      ageTicks: 0,
+      maxTicks: 1,
+      groundAnchored: false,
+      scrollAtSpawnPx: 0,
+    }));
+    this.casings = makePool(MAX_CASINGS, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      rotation: 0,
+      vRot: 0,
+      color: V03_LIVING.casingMid,
+      ageTicks: 0,
+      maxTicks: 1,
+    }));
+    this.steamArcs = makePool(MAX_STEAM_ARCS, () => ({
+      active: false,
+      kind: 'steam_jet' as SteamArcKind,
+      x: 0,
+      y: 0,
+      endX: 0,
+      endY: 0,
+      vx: 0,
+      vy: 0,
+      width: 2,
+      color: V03_LIVING.steamMid,
+      coreColor: V03_LIVING.steamLight,
+      ageTicks: 0,
+      maxTicks: 1,
+    }));
+    this.enemyMuzzles = makePool(MAX_ENEMY_MUZZLES, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      dirX: 0,
+      dirY: 1,
+      ageTicks: 0,
+      maxTicks: ENEMY_MUZZLE_MAX_TICKS,
+    }));
+    this.living = new LivingWorldSystem(this, terrainSampler);
+  }
+
+  /** Attach or clear the `TerrainSurfaceSampler` used by `LivingWorldSystem`. */
+  setTerrainSampler(sampler: TerrainSurfaceSampler | null): void {
+    this.living.setTerrainSampler(sampler);
   }
 
   /** Reset every cosmetic effect and reseed (new sortie / checkpoint restore). */
@@ -667,7 +832,20 @@ export class VfxSystem {
     const fresh = createRng(runSeed, VFX_RNG_SALT);
     this.rng.state = fresh.state;
     this.hitFlashMap.clear();
-    for (const p of [this.explosions, this.sparks, this.rings, this.callouts, this.decals, this.muzzles] as { active: boolean }[][]) {
+    for (const p of [
+      this.explosions,
+      this.sparks,
+      this.rings,
+      this.callouts,
+      this.decals,
+      this.muzzles,
+      this.debris,
+      this.smokePuffs,
+      this.waterFx,
+      this.casings,
+      this.steamArcs,
+      this.enemyMuzzles,
+    ] as { active: boolean }[][]) {
       for (const s of p) s.active = false;
     }
     this.pilotFlash[0] = 0;
@@ -680,6 +858,7 @@ export class VfxSystem {
     this.shakeTrauma = 0;
     this.shakeX = 0;
     this.shakeY = 0;
+    this.living.reset();
   }
 
   setSettings(next: Partial<VfxSettings>): void {
@@ -855,7 +1034,7 @@ export class VfxSystem {
   }
 
   /** Power escalation ring (`power_*` kinds); `pilot` makes it follow that ship. */
-  spawnPowerRing(kind: Exclude<RingKind, 'shatter' | 'bomb'>, x: number, y: number, radius: number, ticks: number, color: number, delayTicks = 0, pilot: -1 | 0 | 1 = -1): void {
+  spawnPowerRing(kind: Exclude<RingKind, 'shatter' | 'bomb' | 'boss_shockwave'>, x: number, y: number, radius: number, ticks: number, color: number, delayTicks = 0, pilot: -1 | 0 | 1 = -1): void {
     const r = claimSlot(this.rings);
     r.active = true;
     r.kind = kind;
@@ -867,6 +1046,163 @@ export class VfxSystem {
     r.delayTicks = delayTicks;
     r.color = color;
     r.pilot = pilot;
+  }
+
+  /** Expanding shockwave ring emitted by the Boss Colossus reactor implosion. */
+  spawnBossShockwaveRing(x: number, y: number, maxRadius: number, maxTicks: number, color: number, delayTicks = 0): void {
+    const r = claimSlot(this.rings);
+    r.active = true;
+    r.kind = 'boss_shockwave';
+    r.x = x;
+    r.y = y;
+    r.ageTicks = 0;
+    r.maxTicks = maxTicks;
+    r.maxRadius = maxRadius;
+    r.delayTicks = delayTicks;
+    r.color = color;
+    r.pilot = -1;
+  }
+
+  spawnDebris(
+    kind: DebrisKind,
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    vRot: number,
+    maxTicks: number,
+    color: number,
+    groundScrollPx: number | null = null,
+    scale = 1,
+  ): void {
+    const d = claimSlot(this.debris);
+    d.active = true;
+    d.kind = kind;
+    d.x = x;
+    d.y = y;
+    d.vx = vx;
+    d.vy = vy;
+    d.rotation = this.rand() * Math.PI * 2;
+    d.vRot = vRot;
+    d.scale = scale;
+    d.color = color;
+    d.ageTicks = 0;
+    d.maxTicks = Math.max(1, maxTicks);
+    d.groundAnchored = groundScrollPx !== null;
+    d.scrollAtSpawnPx = groundScrollPx ?? 0;
+  }
+
+  spawnSmokePuff(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    maxRadius: number,
+    alpha: number,
+    color: number,
+    maxTicks: number,
+    groundScrollPx: number | null = null,
+  ): void {
+    const s = claimSlot(this.smokePuffs);
+    s.active = true;
+    s.x = x;
+    s.y = y;
+    s.vx = vx;
+    s.vy = vy;
+    s.radius = Math.max(2, maxRadius * 0.35);
+    s.maxRadius = maxRadius;
+    s.alpha = Math.min(HUSK_SMOKE_MAX_ALPHA, Math.max(0, alpha));
+    s.color = color;
+    s.ageTicks = 0;
+    s.maxTicks = Math.max(1, maxTicks);
+    s.groundAnchored = groundScrollPx !== null;
+    s.scrollAtSpawnPx = groundScrollPx ?? 0;
+  }
+
+  spawnWaterFx(
+    kind: WaterFxKind,
+    x: number,
+    y: number,
+    maxRadius: number,
+    maxHeight: number,
+    maxTicks: number,
+    groundScrollPx: number | null = null,
+  ): void {
+    const w = claimSlot(this.waterFx);
+    w.active = true;
+    w.kind = kind;
+    w.x = x;
+    w.y = y;
+    w.radius = 2;
+    w.maxRadius = maxRadius;
+    w.height = 0;
+    w.maxHeight = maxHeight;
+    w.color = RUNTIME_COLORS.geyserMid.color;
+    w.foamColor = RUNTIME_COLORS.geyserFoam.color;
+    w.ageTicks = 0;
+    w.maxTicks = Math.max(1, maxTicks);
+    w.groundAnchored = groundScrollPx !== null;
+    w.scrollAtSpawnPx = groundScrollPx ?? 0;
+  }
+
+  spawnCasing(x: number, y: number, vx: number, vy: number, vRot: number, color: number, maxTicks: number): void {
+    const c = claimSlot(this.casings);
+    c.active = true;
+    c.x = x;
+    c.y = y;
+    c.vx = vx;
+    c.vy = vy;
+    c.rotation = this.rand() * Math.PI * 2;
+    c.vRot = vRot;
+    c.color = color;
+    c.ageTicks = 0;
+    c.maxTicks = Math.max(1, maxTicks);
+  }
+
+  spawnSteamArc(
+    kind: SteamArcKind,
+    x: number,
+    y: number,
+    endX: number,
+    endY: number,
+    vx: number,
+    vy: number,
+    width: number,
+    color: number,
+    coreColor: number,
+    maxTicks: number,
+  ): void {
+    const a = claimSlot(this.steamArcs);
+    a.active = true;
+    a.kind = kind;
+    a.x = x;
+    a.y = y;
+    a.endX = endX;
+    a.endY = endY;
+    a.vx = vx;
+    a.vy = vy;
+    a.width = width;
+    a.color = color;
+    a.coreColor = coreColor;
+    a.ageTicks = 0;
+    a.maxTicks = Math.max(1, maxTicks);
+  }
+
+  spawnEnemyMuzzle(x: number, y: number, dirX: number, dirY: number, maxTicks = ENEMY_MUZZLE_MAX_TICKS): void {
+    const m = claimSlot(this.enemyMuzzles);
+    m.active = true;
+    m.x = x;
+    m.y = y;
+    m.dirX = dirX;
+    m.dirY = dirY;
+    m.ageTicks = 0;
+    m.maxTicks = Math.min(4, Math.max(1, maxTicks));
+  }
+
+  /** Trigger a flash clamped by both `maxAlpha` and `reducedFlash` accessibility cap. */
+  triggerControlledFlash(maxAlpha: number): void {
+    const cap = Math.min(maxAlpha, getBombFlashMaxAlpha(this.settings.reducedFlash));
+    if (cap > this.bombFlashAlpha) this.bombFlashAlpha = cap;
   }
 
   /** Refresh a pilot's muzzle flare (L4). */
@@ -883,6 +1219,7 @@ export class VfxSystem {
    * 250 px range wall shed a tiny L5 ember every ~4 ticks so the limit reads as fiery.
    */
   observeWorld(world: Readonly<WorldState>): void {
+    this.living.observeWorld(world);
     for (const s of world.pools.playerShots) {
       if (!s.active || s.weaponId !== 'wpn_flame' || s.hardRangeCapFx <= 0) continue;
       const reachFx = s.originY - s.y + s.radiusFx;
@@ -959,6 +1296,7 @@ export class VfxSystem {
    * `kind === 'full_dismantle'` (or `world.boss.fullDismantled`) shows `FULL DISMANTLE!`.
    */
   ingestEvents(ring: Readonly<SimEventRing>, world?: Readonly<WorldState>): void {
+    this.living.checkTickReset(world);
     const n = Math.min(ring.count, ring.events.length);
     for (let i = 0; i < n; i++) {
       const e = ring.events[i];
@@ -989,6 +1327,19 @@ export class VfxSystem {
           if (this.hitBurstUids.has(uid)) break;
           this.hitBurstUids.add(uid);
         }
+        if (e.armored) {
+          this.spawnSparks(
+            x,
+            y,
+            Math.max(2, (HIT_SPARKS_BY_TIER[tier - 1] ?? 1) + 1),
+            1.8 + 0.25 * tier,
+            10,
+            false,
+            RUNTIME_COLORS.ricochetSpark.color,
+            RUNTIME_COLORS.ricochetHot.color,
+          );
+          break;
+        }
         const beam = e.weapon.includes('beam');
         const [color, hot] = beam
           ? [RUNTIME_COLORS.sparkBeam.color, RUNTIME_COLORS.sparkBeamHot.color]
@@ -1007,25 +1358,27 @@ export class VfxSystem {
         const ground = e.kind === 'ground';
         const killTier = Math.max(e.chain, this.tickHitTier);
         this.spawnExplosion(stage, x, y, 0, ground ? scrollPx : null, killTier >= 4 ? LV4_KILL_SPARK_SCALE : 1);
-        if (ground) this.spawnDecal(stage === 'small' ? 'crater_sm' : 'crater_lg', x, y, scrollPx);
+        if (ground) {
+          const res = this.living.handleGroundDestroyed(e, world, x, y, scrollPx);
+          if (res.spawnCrater) this.spawnDecal(stage === 'small' ? 'crater_sm' : 'crater_lg', x, y, scrollPx);
+        } else if (e.kind !== '') {
+          this.living.charCanopiesNear(x, y, scrollPx);
+        }
         if (e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 10);
         break;
       }
       case 'boss_hardpoint_destroyed':
         this.spawnExplosion('large', x, y);
+        this.living.charCanopiesNear(x, y, scrollPx);
         if (e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 14);
         break;
       case 'boss_armor_broken':
         this.spawnExplosion('medium', x, y);
         this.addShake(0.3);
+        this.living.handleBossArmorBroken(x, y);
         break;
       case 'boss_defeated': {
-        for (let k = 0; k < 4; k++) {
-          this.spawnExplosion('large', x + Math.round(this.srand() * 30), y + Math.round(this.srand() * 20), k * 6);
-        }
-        this.addShake(0.6);
-        const full = e.kind === 'full_dismantle' || (world?.boss.fullDismantled ?? false);
-        if (full) this.spawnCallout('FULL DISMANTLE!', RUNTIME_COLORS.calloutDismantle.color, PLAYFIELD_W / 2, PLAYFIELD_H / 2 - 40, true);
+        this.living.handleBossDefeated(e, world, x, y);
         break;
       }
       case 'boss_warning':
@@ -1047,6 +1400,7 @@ export class VfxSystem {
         this.spawnRing('bomb', x, y);
         this.triggerBombFlash();
         this.addShake(0.55);
+        this.living.handleBombBlast(x, y, scrollPx, world);
         break;
       case 'graze':
         this.spawnSparks(x, y, 3, 1.6, 9, true);
@@ -1162,6 +1516,67 @@ export class VfxSystem {
       d.ageTicks++;
       if (d.ageTicks >= d.maxTicks) d.active = false;
     }
+    for (const d of this.debris) {
+      if (!d.active) continue;
+      d.x += d.vx;
+      d.y += d.vy;
+      d.vx *= 0.96;
+      d.vy = d.vy * 0.96 + 0.04;
+      d.rotation += d.vRot;
+      d.ageTicks++;
+      if (d.ageTicks >= d.maxTicks) d.active = false;
+    }
+    for (const p of this.smokePuffs) {
+      if (!p.active) continue;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.ageTicks++;
+      const t = p.ageTicks / p.maxTicks;
+      p.radius = p.maxRadius * (0.35 + 0.65 * Math.min(1, t));
+      if (p.ageTicks >= p.maxTicks) p.active = false;
+    }
+    for (const w of this.waterFx) {
+      if (!w.active) continue;
+      w.ageTicks++;
+      const t = Math.min(1, w.ageTicks / w.maxTicks);
+      if (w.kind === 'geyser') {
+        // Rise briskly to peak height, then collapse back into spray.
+        const arc = Math.sin(t * Math.PI);
+        w.height = w.maxHeight * arc;
+        w.radius = w.maxRadius * (0.4 + 0.6 * t);
+      } else {
+        const eased = 1 - (1 - t) * (1 - t);
+        w.radius = Math.max(2, w.maxRadius * eased);
+      }
+      if (w.ageTicks >= w.maxTicks) w.active = false;
+    }
+    for (const c of this.casings) {
+      if (!c.active) continue;
+      c.x += c.vx;
+      c.y += c.vy;
+      c.vx *= 0.94;
+      c.vy = c.vy * 0.94 + 0.06;
+      c.rotation += c.vRot;
+      c.ageTicks++;
+      if (c.ageTicks >= c.maxTicks) c.active = false;
+    }
+    for (const a of this.steamArcs) {
+      if (!a.active) continue;
+      if (a.kind === 'steam_jet') {
+        a.x += a.vx * 0.25;
+        a.y += a.vy * 0.25;
+        a.endX += a.vx;
+        a.endY += a.vy;
+      }
+      a.ageTicks++;
+      if (a.ageTicks >= a.maxTicks) a.active = false;
+    }
+    for (const m of this.enemyMuzzles) {
+      if (!m.active) continue;
+      m.ageTicks++;
+      if (m.ageTicks >= m.maxTicks) m.active = false;
+    }
+    this.living.step();
     if (this.bombFlashAlpha > 0) {
       const max = getBombFlashMaxAlpha(this.settings.reducedFlash);
       this.bombFlashAlpha = Math.max(0, this.bombFlashAlpha - max / BOMB_FLASH_TICKS);
@@ -1204,8 +1619,21 @@ export class VfxSystem {
   }
 
   activeCount(): number {
-    let n = this.hitFlashMap.size;
-    for (const p of [this.explosions, this.sparks, this.rings, this.callouts, this.decals, this.muzzles] as { active: boolean }[][]) {
+    let n = this.hitFlashMap.size + this.living.activeHuskCount();
+    for (const p of [
+      this.explosions,
+      this.sparks,
+      this.rings,
+      this.callouts,
+      this.decals,
+      this.muzzles,
+      this.debris,
+      this.smokePuffs,
+      this.waterFx,
+      this.casings,
+      this.steamArcs,
+      this.enemyMuzzles,
+    ] as { active: boolean }[][]) {
       for (const s of p) if (s.active) n++;
     }
     return n;
