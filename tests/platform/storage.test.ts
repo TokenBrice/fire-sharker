@@ -3,8 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BankedRunRewards, LaunchRunSpec, PilotLoadout, RunCheckpointV2, SquadronSaveV1 } from '../../src/content/saveTypes';
 import { DEFAULT_RUN_RULES, type ResolvedPilotLoadout } from '../../src/content/types';
 import { BOSS_REACH_XP_BONUS } from '../../src/content/unlockRules';
+import { TauriStoreCommands, type TauriCoreBridge } from '../../src/platform/tauriBridge';
 import {
   EMPTY_REWARDS,
+  FILE_STORE_CORRUPT_WARNING,
+  FILE_STORE_FORMAT_VERSION,
+  FILE_STORE_UPGRADE_FALLBACK_WARNING,
   IndexedDBStorage,
   MAX_SETTLED_RUN_IDS,
   MEMORY_DURABILITY_WARNING,
@@ -16,9 +20,11 @@ import {
   STORAGE_DB_VERSION,
   STORE_NAME,
   SQUADRON_SAVE_KEY,
+  TauriFileStorage,
   UPGRADE_FALLBACK_WARNING,
   createDefaultSquadronSave,
   createStorageAdapter,
+  createTauriFileStorageAdapter,
   migrateCheckpoint,
   migrateSquadronSave,
   type StorageAdapter,
@@ -187,6 +193,90 @@ function deleteDatabase(): Promise<void> {
   });
 }
 
+/* --- in-memory stand-in for src-tauri/src/storage.rs (StoreLock), exposed as a TauriCoreBridge --- */
+
+function isValidStore(raw: string): boolean {
+  try {
+    const v: unknown = JSON.parse(raw);
+    return typeof v === 'object' && v !== null && !Array.isArray(v);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Faithful desktop store double: a validated primary plus `.bak`, atomic replace on every
+ * acknowledged write, recovery from `.bak` on a corrupt primary, and an explicit read
+ * error when both are corrupt. `failNextWrites` simulates disk-full / I/O failures.
+ */
+class FakeTauriStore implements TauriCoreBridge {
+  primary: string | null = null;
+  backup: string | null = null;
+  /** Payloads acknowledged by the native side, in order. */
+  readonly writes: string[] = [];
+  /** Command names received through `invoke`, in order. */
+  readonly invoked: string[] = [];
+  /** Number of upcoming `fs_store_write_atomic` calls to reject. */
+  failNextWrites = 0;
+
+  invoke<T>(cmd: string, args?: Record<string, unknown> | null): Promise<T> {
+    this.invoked.push(cmd);
+    const payload = args?.payload;
+    switch (cmd) {
+      case TauriStoreCommands.read:
+        return this.readStore() as Promise<T>;
+      case TauriStoreCommands.writeAtomic:
+        if (typeof payload !== 'string') return Promise.reject(new Error(`invalid ${cmd} payload`));
+        return this.writeAtomic(payload) as Promise<T>;
+      default:
+        return Promise.reject(new Error(`unsupported command: ${cmd}`));
+    }
+  }
+
+  private readStore(): Promise<string | null> {
+    if (this.primary === null) return Promise.resolve(null);
+    if (isValidStore(this.primary)) return Promise.resolve(this.primary);
+    if (this.backup !== null && isValidStore(this.backup)) return Promise.resolve(this.backup);
+    return Promise.reject(new Error('store is corrupt and no backup exists'));
+  }
+
+  private writeAtomic(payload: string): Promise<void> {
+    if (!isValidStore(payload)) {
+      return Promise.reject(new Error('refusing to write a store payload that is not a JSON object'));
+    }
+    if (this.failNextWrites > 0) {
+      this.failNextWrites -= 1;
+      return Promise.reject(new Error('failed to write store payload: No space left on device (os error 28)'));
+    }
+    // Only a validated primary is promoted to `.bak`; the replace itself is atomic.
+    if (this.primary !== null && isValidStore(this.primary)) this.backup = this.primary;
+    this.primary = payload;
+    this.writes.push(payload);
+    return Promise.resolve();
+  }
+
+  envelope(): Record<string, unknown> {
+    expect(this.primary).not.toBeNull();
+    return JSON.parse(this.primary ?? 'null') as Record<string, unknown>;
+  }
+}
+
+/** `window.__TAURI__` global shape that `getTauriBridge()` accepts. */
+function fakeTauriGlobal(core: TauriCoreBridge): Record<string, unknown> {
+  return {
+    core,
+    window: {
+      getCurrentWindow: () => ({
+        setFullscreen: async () => undefined,
+        isFullscreen: async () => false,
+        destroy: async () => undefined,
+        close: async () => undefined,
+        onCloseRequested: async () => () => undefined,
+      }),
+    },
+  };
+}
+
 let opened: StorageAdapter[] = [];
 
 function track<T extends StorageAdapter>(adapter: T): T {
@@ -204,12 +294,13 @@ beforeEach(cleanup);
 afterEach(cleanup);
 
 /* ------------------------------------------------------------------ */
-/* Shared atomic / idempotency contract — both backends                */
+/* Shared atomic / idempotency contract — all three backends           */
 /* ------------------------------------------------------------------ */
 
 const backends = [
   { name: 'IndexedDBStorage', open: () => IndexedDBStorage.open({ arbitrationMs: 5 }) },
   { name: 'MemoryStorageAdapter', open: async () => new MemoryStorageAdapter() },
+  { name: 'TauriFileStorage', open: async () => createTauriFileStorageAdapter(new FakeTauriStore()) },
 ];
 
 describe.each(backends)('$name', ({ open }) => {
@@ -1129,6 +1220,340 @@ describe('createStorageAdapter', () => {
     expect(fallback.durabilityWarning).toBe(UPGRADE_FALLBACK_WARNING);
     expect(fallback.durabilityWarning).not.toBe(MEMORY_DURABILITY_WARNING);
     expect(fallback.durabilityWarning).not.toContain('private browsing');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* TauriFileStorage / FileTxStore: transactional desktop file backend  */
+/* ------------------------------------------------------------------ */
+
+describe('TauriFileStorage / FileTxStore', () => {
+  const rawV1Save = () => ({
+    schemaVersion: 1,
+    salvage: 250,
+    squadronXp: 450,
+    secondaryHardpointUnlocked: false,
+    unlockedAirframes: ['chassis_balanced'],
+    clearedBossIds: ['boss_s1_colossus'],
+    reachedBossIds: ['boss_s1_colossus'],
+    settledRunIds: ['v1-done'],
+    stats: { totalSorties: 2, bestScoreSolo: 50_000, bestScoreCoop: 0, bestSector1Ticks: 9_500, totalFullDismantles: 1 },
+  });
+  const rawV1Checkpoint = () => ({
+    schemaVersion: 1,
+    runId: 'v1-live',
+    paidThroughSector: 1,
+    mode: 'solo',
+    bankedRewards: rewards(100, 40),
+  });
+
+  it('keeps squadron, checkpoint and backupV1 in ONE envelope and clears the checkpoint on settlement', async () => {
+    const store = new FakeTauriStore();
+    const storage = track(await createTauriFileStorageAdapter(store));
+    expect(storage).toBeInstanceOf(TauriFileStorage);
+    expect(storage.isDurable).toBe(true);
+    expect(storage.durabilityWarning).toBeNull();
+    expect(store.primary).toBeNull(); // opening a fresh store never writes anything
+
+    await commitCheckpoint(storage, 'r1', 1, rewards(100));
+    const envelope = store.envelope();
+    expect(Object.keys(envelope).sort()).toEqual(['backupV1', 'checkpoint', 'formatVersion', 'squadron']);
+    expect(envelope.formatVersion).toBe(FILE_STORE_FORMAT_VERSION);
+    expect(envelope.squadron).toMatchObject({ schemaVersion: 2, salvage: 100 });
+    expect(envelope.checkpoint).toMatchObject({ schemaVersion: 2, ownerRunId: 'r1', runId: 'r1', paidThroughSector: 1 });
+    expect(envelope.backupV1).toBeNull();
+    expect(store.invoked).toEqual([TauriStoreCommands.read, TauriStoreCommands.writeAtomic]);
+
+    await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r1',
+      rewards: rewards(120),
+      squadron: (await storage.loadSquadron()) ?? createDefaultSquadronSave(),
+      deleteCheckpointRunId: 'r1',
+      outcome: 'victory',
+    });
+    expect(store.envelope()).toMatchObject({ squadron: { salvage: 120, settledRunIds: ['r1'] }, checkpoint: null });
+  });
+
+  it('upgrades a legacy V1 envelope on open: backs up V1, grandfathers, retires the V1 checkpoint without double-paying', async () => {
+    const store = new FakeTauriStore();
+    store.primary = JSON.stringify({ formatVersion: 2, squadron: rawV1Save(), checkpoint: rawV1Checkpoint() });
+    const storage = track(await createTauriFileStorageAdapter(store));
+    expect(storage.retiredCheckpointNotice).toBe(RETIRED_V1_CHECKPOINT_NOTICE);
+
+    const loaded = await storage.loadSquadron();
+    expect(loaded).toMatchObject({
+      schemaVersion: 2,
+      salvage: 250, // the retired V1 checkpoint's 100 is never paid
+      secondaryHardpointUnlocked: true,
+      reachXpPaidBossIds: ['boss_s1_colossus'],
+      squadronRank: 3,
+    });
+    expect(loaded!.unlockedAirframes).toEqual(expect.arrayContaining(['chassis_interceptor', 'chassis_phantom']));
+    expect(loaded!.settledRunIds).toEqual(expect.arrayContaining(['v1-done', 'v1-live']));
+    expect(loaded!.bestSectorTicks.sec_1_emerald_foothills).toBe(9_500);
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
+
+    // Backup, migrated save, and checkpoint retirement were persisted in ONE atomic upgrade write.
+    const envelope = store.envelope();
+    expect(envelope.formatVersion).toBe(FILE_STORE_FORMAT_VERSION);
+    expect(envelope.backupV1).toEqual(rawV1Save());
+    expect(envelope.checkpoint).toBeNull();
+    expect(envelope.squadron).toMatchObject({ schemaVersion: 2, salvage: 250, secondaryHardpointUnlocked: true });
+    expect(store.writes).toHaveLength(1);
+
+    // The retired V1 run is tombstoned: a late checkpoint for it can never pay.
+    const late = await storage.commitSectorCheckpoint({
+      kind: 'checkpoint',
+      checkpoint: checkpoint('v1-live', 2, rewards(999)),
+      squadron: loaded!,
+    });
+    expect(late).toMatchObject({ ok: false, conflict: 'already_settled' });
+    expect(late.squadron.salvage).toBe(250);
+  });
+
+  it.each([
+    ['raw', (save: ReturnType<typeof rawV1Save>) => JSON.stringify(save)],
+    [
+      'export-enveloped',
+      (save: ReturnType<typeof rawV1Save>) =>
+        JSON.stringify({ format: 'fire_sharker_save', schemaVersion: 1, exportedAtIso: '2026-12-05T00:00:00.000Z', save }),
+    ],
+  ])('migrates a %s V1 save document into the canonical envelope with backupV1', async (_label, encode) => {
+    const store = new FakeTauriStore();
+    store.primary = encode(rawV1Save());
+    const storage = track(await createTauriFileStorageAdapter(store));
+    expect(storage.retiredCheckpointNotice).toBeNull();
+    expect(await storage.loadSquadron()).toMatchObject({ schemaVersion: 2, salvage: 250, secondaryHardpointUnlocked: true });
+    expect(store.envelope()).toMatchObject({ formatVersion: FILE_STORE_FORMAT_VERSION, backupV1: rawV1Save(), checkpoint: null });
+    expect(store.writes).toHaveLength(1);
+  });
+
+  it('restores squadron, checkpoint and backupV1 identically on a fresh adapter without rewriting a canonical envelope', async () => {
+    const store = new FakeTauriStore();
+    store.primary = JSON.stringify({ formatVersion: 2, squadron: rawV1Save(), checkpoint: rawV1Checkpoint() });
+    const first = track(await createTauriFileStorageAdapter(store));
+    await commitCheckpoint(first, 'r1', 1, rewards(100, 40));
+    const squadron = await first.loadSquadron();
+    const cp = await first.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH);
+    expect(cp).toMatchObject({ runId: 'r1', ownerRunId: 'r1' });
+    const writesAfterFirstSession = store.writes.length;
+    first.close();
+
+    const second = track(await createTauriFileStorageAdapter(store));
+    expect(second.retiredCheckpointNotice).toBeNull(); // the upgrade already ran
+    expect(await second.loadSquadron()).toEqual(squadron);
+    expect(await second.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toEqual(cp);
+    expect(store.envelope()).toMatchObject({ formatVersion: FILE_STORE_FORMAT_VERSION, backupV1: rawV1Save() });
+    expect(store.writes).toHaveLength(writesAfterFirstSession);
+
+    // The reloaded adapter credits only the uncredited delta on settlement.
+    const settled = await second.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'r1',
+      rewards: rewards(160, 55),
+      squadron: squadron!,
+      deleteCheckpointRunId: 'r1',
+      outcome: 'victory',
+    });
+    expect(settled.salvage).toBe(250 + 160);
+    expect(settled.squadronXp).toBe(450 + 55);
+    expect(settled.settledRunIds).toEqual(expect.arrayContaining(['v1-done', 'v1-live', 'r1']));
+    expect(store.envelope()).toMatchObject({ checkpoint: null, backupV1: rawV1Save() });
+  });
+
+  it('publishes a candidate only after the native write is acknowledged and rolls back completely on failure', async () => {
+    const store = new FakeTauriStore();
+    const storage = track(await createTauriFileStorageAdapter(store));
+    await commitCheckpoint(storage, 'r1', 1, rewards(100));
+    const storedBefore = store.primary;
+    const backupBefore = store.backup;
+    const squadronBefore = await storage.loadSquadron();
+    const writesBefore = store.writes.length;
+
+    // Disk full: the settlement rejects, and neither the stored document nor the in-memory state moves.
+    store.failNextWrites = 1;
+    const settlement = {
+      kind: 'settlement' as const,
+      runId: 'r1',
+      rewards: rewards(160, 55),
+      squadron: squadronBefore!,
+      deleteCheckpointRunId: 'r1',
+      outcome: 'victory' as const,
+    };
+    await expect(storage.commitSortieSettlement(settlement)).rejects.toThrow(/No space left on device/);
+    expect(store.primary).toBe(storedBefore);
+    expect(store.backup).toBe(backupBefore);
+    expect(store.writes).toHaveLength(writesBefore);
+    expect(await storage.loadSquadron()).toEqual(squadronBefore);
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toMatchObject({ runId: 'r1', paidThroughSector: 1 });
+
+    // A throwing callback rolls back as well, and a refused mutation never touches the disk.
+    await expect(
+      storage.commitHangarMutation(() => {
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    expect((await storage.commitHangarMutation(() => null)).ok).toBe(false);
+    expect(store.primary).toBe(storedBefore);
+    expect(store.writes).toHaveLength(writesBefore);
+
+    // Once the disk recovers, the very same settlement commits exactly once from the last committed state.
+    const settled = await storage.commitSortieSettlement(settlement);
+    expect(settled.salvage).toBe(160);
+    expect(settled.squadronXp).toBe(55);
+    expect(settled.settledRunIds).toEqual(['r1']);
+    expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
+    expect(await storage.loadSquadron()).toEqual(settled);
+    expect(store.envelope()).toMatchObject({
+      squadron: { salvage: 160, squadronXp: 55, settledRunIds: ['r1'] },
+      checkpoint: null,
+    });
+    expect(store.writes).toHaveLength(writesBefore + 1);
+  });
+
+  it('serializes concurrent read-modify-write transactions so no payout is lost', async () => {
+    const store = new FakeTauriStore();
+    const storage = track(await createTauriFileStorageAdapter(store));
+    await storage.saveSquadron(createDefaultSquadronSave());
+    const stale = createDefaultSquadronSave();
+
+    await Promise.all([
+      storage.commitSortieSettlement({
+        kind: 'settlement',
+        runId: 'r1',
+        rewards: rewards(100, 10),
+        squadron: stale,
+        deleteCheckpointRunId: 'r1',
+        outcome: 'victory',
+      }),
+      storage.commitSortieSettlement({
+        kind: 'settlement',
+        runId: 'r2',
+        rewards: rewards(50, 5),
+        squadron: stale,
+        deleteCheckpointRunId: 'r2',
+        outcome: 'victory',
+      }),
+      storage.commitHangarMutation((s) => ({ ...s, salvage: s.salvage + 1 })),
+    ]);
+
+    const final = await storage.loadSquadron();
+    expect(final).toMatchObject({ salvage: 151, squadronXp: 15, settledRunIds: ['r1', 'r2'] });
+    expect(store.envelope().squadron).toMatchObject({ salvage: 151, squadronXp: 15, settledRunIds: ['r1', 'r2'] });
+  });
+
+  it('surfaces an explicit load error for a corrupt store instead of creating a fresh save', async () => {
+    const truncated = '{"formatVersion":2,"squadron":{"schemaVersion":2,"salvage":';
+    const store = new FakeTauriStore();
+    store.primary = truncated;
+    // Native read failure (corrupt primary, no backup) propagates as an explicit error.
+    await expect(createTauriFileStorageAdapter(store)).rejects.toMatchObject({ name: 'FileStoreError', reason: 'load' });
+    await expect(createTauriFileStorageAdapter(store)).rejects.toThrow(/store is corrupt and no backup exists/);
+    expect(store.primary).toBe(truncated);
+    expect(store.writes).toEqual([]);
+
+    // Valid JSON objects that are not a recognizable store document are refused as well.
+    for (const [doc, pattern] of [
+      [JSON.stringify({ hello: 'world' }), /unrecognized/],
+      [JSON.stringify({ formatVersion: 7, squadron: null, checkpoint: null }), /not supported/],
+      [JSON.stringify({ formatVersion: 2 }), /without records/],
+      [JSON.stringify({ format: 'fire_sharker_save' }), /without a save/],
+    ] as const) {
+      store.primary = doc;
+      await expect(createTauriFileStorageAdapter(store)).rejects.toThrow(pattern);
+      expect(store.primary).toBe(doc);
+    }
+    expect(store.writes).toEqual([]);
+
+    // Unparseable JSON that slips past native validation is still an explicit load error.
+    const leaky: TauriCoreBridge = { invoke: <T>() => Promise.resolve('not json' as unknown as T) };
+    await expect(createTauriFileStorageAdapter(leaky)).rejects.toThrow(/unparseable JSON/);
+
+    // The native side recovers a validated `.bak`: the adapter loads it instead of failing.
+    store.primary = truncated;
+    store.backup = JSON.stringify({ formatVersion: 2, squadron: { schemaVersion: 2, salvage: 77 }, checkpoint: null, backupV1: null });
+    const recovered = track(await createTauriFileStorageAdapter(store));
+    expect(await recovered.loadSquadron()).toMatchObject({ salvage: 77 });
+    expect(store.primary).toBe(truncated); // loading never writes
+  });
+
+  it('leaves a legacy document untouched when the upgrade write fails, then upgrades cleanly on retry', async () => {
+    const legacy = JSON.stringify(rawV1Save());
+    const store = new FakeTauriStore();
+    store.primary = legacy;
+    store.failNextWrites = 1;
+    await expect(createTauriFileStorageAdapter(store)).rejects.toMatchObject({ name: 'FileStoreError', reason: 'upgrade' });
+    expect(store.primary).toBe(legacy);
+
+    // A failing onUpgradeHook aborts the upgrade the same way (DB v1->v2 rollback parity).
+    await expect(
+      createTauriFileStorageAdapter(store, {
+        onUpgradeHook: () => {
+          throw new Error('simulated quota failure during upgrade');
+        },
+      }),
+    ).rejects.toThrow(/simulated quota failure during upgrade/);
+    expect(store.primary).toBe(legacy);
+
+    const storage = track(await createTauriFileStorageAdapter(store));
+    expect(await storage.loadSquadron()).toMatchObject({ schemaVersion: 2, salvage: 250, secondaryHardpointUnlocked: true });
+    expect(store.envelope()).toMatchObject({ formatVersion: FILE_STORE_FORMAT_VERSION, backupV1: rawV1Save() });
+  });
+
+  it('falls back to memory with a store-specific warning while leaving the damaged or un-upgraded file untouched', async () => {
+    const corrupt = new FakeTauriStore();
+    corrupt.primary = '{"formatVersion":2,"squadron":';
+    const corruptFallback = track(await createStorageAdapter({ tauriBridge: corrupt }));
+    expect(corruptFallback).toBeInstanceOf(MemoryStorageAdapter);
+    expect(corruptFallback.isDurable).toBe(false);
+    expect(corruptFallback.durabilityWarning).toBe(FILE_STORE_CORRUPT_WARNING);
+    expect(corruptFallback.durabilityWarning).not.toContain('private browsing');
+    expect(corrupt.primary).toBe('{"formatVersion":2,"squadron":');
+    expect(corrupt.writes).toEqual([]);
+
+    const stale = new FakeTauriStore();
+    stale.primary = JSON.stringify(rawV1Save());
+    stale.failNextWrites = 1;
+    const upgradeFallback = track(await createStorageAdapter({ tauriBridge: stale }));
+    expect(upgradeFallback).toBeInstanceOf(MemoryStorageAdapter);
+    expect(upgradeFallback.durabilityWarning).toBe(FILE_STORE_UPGRADE_FALLBACK_WARNING);
+    expect(upgradeFallback.durabilityWarning).not.toBe(MEMORY_DURABILITY_WARNING);
+    expect(stale.primary).toBe(JSON.stringify(rawV1Save()));
+  });
+
+  it('createStorageAdapter auto-selects the Tauri file store when a runtime is present and IndexedDB otherwise', async () => {
+    const store = new FakeTauriStore();
+    const explicit = track(await createStorageAdapter({ arbitrationMs: 5, tauriBridge: store }));
+    expect(explicit).toBeInstanceOf(TauriFileStorage);
+    expect(explicit.isDurable).toBe(true);
+    await commitCheckpoint(explicit, 'r1', 1, rewards(100));
+    expect(store.invoked).toContain(TauriStoreCommands.read);
+    expect(store.invoked).toContain(TauriStoreCommands.writeAtomic);
+    expect(store.envelope()).toMatchObject({ formatVersion: 2, squadron: { salvage: 100 }, checkpoint: { runId: 'r1' } });
+
+    // Detected `window.__TAURI__` runtime (no explicit option).
+    vi.stubGlobal('__TAURI__', fakeTauriGlobal(store));
+    try {
+      const detected = track(await createStorageAdapter());
+      expect(detected).toBeInstanceOf(TauriFileStorage);
+      expect(await detected.loadSquadron()).toMatchObject({ salvage: 100 });
+      // An explicit `null` forces the Web path even when a runtime is present.
+      expect(track(await createStorageAdapter({ arbitrationMs: 5, tauriBridge: null }))).toBeInstanceOf(IndexedDBStorage);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // No runtime → IndexedDB, unchanged.
+    expect(track(await createStorageAdapter({ arbitrationMs: 5 }))).toBeInstanceOf(IndexedDBStorage);
+  });
+
+  it('closes idempotently and rejects further transactions', async () => {
+    const storage = track(await createTauriFileStorageAdapter(new FakeTauriStore()));
+    await storage.saveSquadron(createDefaultSquadronSave());
+    storage.close();
+    storage.close();
+    await expect(storage.loadSquadron()).rejects.toThrow(/closed/);
   });
 });
 
