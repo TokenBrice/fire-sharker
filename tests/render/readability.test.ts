@@ -7,14 +7,16 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
-import type { AirframeId, EvolutionId, ResolvedPilotLoadout, WeaponId } from '@content/types';
+import { CONTENT_REGISTRY } from '@content/registry';
+import { LOADOUT_FLAG, type AirframeId, type EvolutionId, type ResolvedPilotLoadout, type WeaponId } from '@content/types';
 import { WEAPONS } from '@content/weapons';
 import { FX_SCALE, SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, SHARK_FIRE_MAX_EDGE_FX } from '@sim/constants';
 import { ANGLE_UP, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
 import { LOOT_RNG_SALT, SIM_RNG_SALT, VFX_RNG_SALT, createRng } from '@sim/math/rng';
 import { pushEvent } from '@sim/state/events';
 import { allocPlayerShot, freeSlot, type EnemySlot } from '@sim/state/pools';
-import { computeStateHash, createWorldState, serializeWorldState, type WorldState } from '@sim/state/world';
+import { INPUT_BIT, computeStateHash, createWorldState, serializeWorldState, type WorldState } from '@sim/state/world';
+import { stepWorld } from '@sim/step';
 import {
   FILTERED_LAYERS,
   HIGH_CONTRAST_MATRIX,
@@ -692,22 +694,24 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       return playerShotSpriteId(s);
     };
     expect(pick(1, 1024)).toBe('shot_beam_lv1');
-    expect(pick(2, 1024)).toBe('shot_beam_lv2');
+    expect(pick(2, 1280)).toBe('shot_beam_lv2');
     expect(pick(2, 768)).toBe('shot_beam_wing');
-    expect(pick(3, 1536)).toBe('shot_beam_lv3');
-    expect(pick(3, 1024)).toBe('shot_beam_wing');
-    expect(pick(4, 1792)).toBe('shot_beam_lv4');
-    // Lv 4–6 inner lanes stay strictly <= 6 px logical (`shot_beam_lv1` = 5 px) so 7-lane Lv 6 stays <= 38 px/pilot
-    expect(pick(4, 1280)).toBe('shot_beam_lv1');
-    expect(pick(4, 1024)).toBe('shot_beam_wing');
-    expect(pick(5, 1792)).toBe('shot_beam_lv5');
-    expect(pick(6, 1792)).toBe('shot_beam_lv6');
-    expect(pick(6, 1280)).toBe('shot_beam_lv1');
-    expect(pick(6, 1024)).toBe('shot_beam_wing');
+    expect(pick(3, 1024)).toBe('shot_beam_lv3');
+    expect(pick(3, 768)).toBe('shot_beam_wing');
+    expect(pick(4, 1280)).toBe('shot_beam_lv4');
+    // Lv 4–6 inner lanes (`radiusFx = 768`) stay strictly <= 6 px logical (`shot_beam_lv1` = 5 px) so 7-lane Lv 6 stays <= 38 px/pilot
+    expect(pick(4, 768)).toBe('shot_beam_lv1');
+    expect(pick(4, 512)).toBe('shot_beam_wing');
+    expect(pick(5, 1024)).toBe('shot_beam_lv5');
+    expect(pick(5, 768)).toBe('shot_beam_lv1');
+    expect(pick(5, 512)).toBe('shot_beam_wing');
+    expect(pick(6, 1280)).toBe('shot_beam_lv6');
+    expect(pick(6, 768)).toBe('shot_beam_lv1');
+    expect(pick(6, 512)).toBe('shot_beam_wing');
     // Hammer visual routing (`p.hammers` with legacy `shot.evolutionId` fallback)
     world.players[0]!.hammers.push({ weaponId: 'wpn_beam', hammerId: 'ham1_beam_railbeam' });
     expect(playerShotSpriteId(s, world.players)).toBe('shot_beam_wing');
-    s.radiusFx = 1792;
+    s.radiusFx = 1280;
     expect(playerShotSpriteId(s, world.players)).toBe('shot_beam_rail');
     world.players[0]!.hammers.length = 0;
     // Spread: heavy centre chevron (vx === 0) vs sleeker side pellets.
@@ -1884,4 +1888,98 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
       expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
     },
   );
+
+  it('Astra P0-4: real end-to-end stepWorld -> samplePlayerShots static 2P Lv 6 Beam + Wingmen + Hammers + 6 Arcs/pilot ACTUALLY renders shot_beam_lv6 AND stays <= 35% (<= 34,020 logical px)', () => {
+    const beamLoadout: ResolvedPilotLoadout = {
+      ...LOADOUT,
+      primaryWeaponId: 'wpn_beam',
+      primaryEvolutionId: null,
+      wingman: { moduleId: 'mod_wing_flank_turrets', tier: 'prototype' },
+      wingmanKind: 'flank_turrets',
+      flags: LOADOUT.flags | LOADOUT_FLAG.FLANK_TURRETS,
+    };
+    const world = createWorldState({
+      contentHash: 0,
+      runSeed: 0x0406,
+      mode: 'coop',
+      sectorId: 'sec_1_emerald_foothills',
+      sectorIndex: 0,
+      loadouts: [beamLoadout, beamLoadout],
+      startWeaponLevel: 6,
+      initialAutofire: [true, true],
+      initialRerolls: [0, 0],
+    });
+    // Place both pilots static in canonical side-by-side firing lanes (zero overlap = maximum coverage!)
+    world.players[0]!.x = world.players[0]!.prevX = 84 * FX_SCALE;
+    world.players[0]!.y = world.players[0]!.prevY = 318 * FX_SCALE;
+    world.players[1]!.x = world.players[1]!.prevX = 186 * FX_SCALE;
+    world.players[1]!.y = world.players[1]!.prevY = 318 * FX_SCALE;
+    for (const p of world.players) {
+      p.weaponLevel = 6;
+      p.iFrames = 999;
+      p.hammers.push(
+        { weaponId: 'wpn_beam', hammerId: 'ham2_beam_overpierce' },
+        { weaponId: 'wpn_beam', hammerId: 'ham2_beam_resonance' },
+      );
+      p.boons.push(
+        { boonId: 'boon_swarm_flank_turrets', rarity: 'rare', rank: 2 },
+        { boonId: 'boon_swarm_micro_missile', rarity: 'rare', rank: 2 },
+      );
+    }
+
+    const vfx = new VfxSystem(0x0406);
+    const samples: PlayerShotRenderSample[] = [];
+    let lv6CoreSeen = 0;
+    let innerLaneSeen = 0;
+    let wingLaneSeen = 0;
+    let wingmanSeen = 0;
+    let maxCoveredPx = 0;
+
+    for (let t = 0; t < 48; t++) {
+      // Keep pilots static & invulnerable while real stepWorld fires Lv 6 Beam + Wingmen + Hammers!
+      world.players[0]!.x = 84 * FX_SCALE;
+      world.players[0]!.y = 318 * FX_SCALE;
+      world.players[1]!.x = 186 * FX_SCALE;
+      world.players[1]!.y = 318 * FX_SCALE;
+      stepWorld(world, INPUT_BIT.FIRE, INPUT_BIT.FIRE, CONTENT_REGISTRY);
+      vfx.ingestEvents(world.events, world);
+      vfx.observeWorld(world);
+      vfx.step();
+
+      // Also inject full 6 active fx_arc_bolt chains per pilot (worst-case 12 simultaneous bolts!)
+      if (t >= 18) {
+        for (const pilot of [0, 1] as const) {
+          for (let c = 0; c < MAX_ARC_BOLTS_PER_PILOT; c++) {
+            const x0 = 40 + pilot * 110 + c * 12;
+            const y0 = 70 + ((t + c * 13) % 100);
+            vfx.spawnArcBolt(pilot, x0, y0, x0 + 32, y0 - 20);
+          }
+        }
+      }
+
+      samplePlayerShots(world.pools.playerShots, 1, samples, world.players);
+      appendMuzzleSamples(vfx, world, 1, samples);
+      appendArcBoltSamples(vfx, samples);
+
+      if (t >= 24) {
+        for (const sm of samples) {
+          if (sm.spriteId === 'shot_beam_lv6') lv6CoreSeen++;
+          else if (sm.spriteId === 'shot_beam_lv1') innerLaneSeen++;
+          else if (sm.spriteId === 'shot_beam_wing') wingLaneSeen++;
+          else if (sm.spriteId === 'shot_wingman_dart' || sm.spriteId === 'shot_wingman_missile') wingmanSeen++;
+        }
+        const cov = measurePlayerVfxCoverage(samples, baked);
+        maxCoveredPx = Math.max(maxCoveredPx, cov.coveredPx);
+        expect(cov.coveredPx, `static 2P Lv6 Beam tick ${t}`).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
+        expect(cov.withinBudget, `static 2P Lv6 Beam tick ${t}`).toBe(true);
+      }
+    }
+
+    expect(lv6CoreSeen, 'real stepWorld Lv 6 Beam MUST render shot_beam_lv6 core sprites').toBeGreaterThan(0);
+    expect(innerLaneSeen, 'real stepWorld Lv 6 Beam MUST render inner shot_beam_lv1 lanes').toBeGreaterThan(0);
+    expect(wingLaneSeen, 'real stepWorld Lv 6 Beam MUST render outer shot_beam_wing lanes').toBeGreaterThan(0);
+    expect(wingmanSeen, 'real stepWorld Wingmen MUST fire compact sprites').toBeGreaterThan(0);
+    expect(maxCoveredPx).toBeGreaterThan(10_000);
+    expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
+  });
 });

@@ -400,9 +400,43 @@ const CLOUD_WISP_LOBES = [
 function paintCloudShadow2x(px: Px2x): void {
   const w = px.w;
   const h = px.h;
+  const l0 = CLOUD_SHADOW_LOBES[0];
+  const l1 = CLOUD_SHADOW_LOBES[1];
+  const l2 = CLOUD_SHADOW_LOBES[2];
+  const l3 = CLOUD_SHADOW_LOBES[3];
+  const invRx0 = 1 / l0[2], invRx1 = 1 / l1[2], invRx2 = 1 / l2[2], invRx3 = 1 / l3[2];
+  const invRy0 = 1 / l0[3], invRy1 = 1 / l1[3], invRy2 = 1 / l2[3], invRy3 = 1 / l3[3];
+  const s12 = 900 + 12 * 131;
+  const s6 = 901 + 6 * 131;
+
   for (let y = 0; y < h; y++) {
+    const yc = y + 0.5;
+    const ny0 = (yc - l0[1]) * invRy0, ny02 = ny0 * ny0;
+    const ny1 = (yc - l1[1]) * invRy1, ny12 = ny1 * ny1;
+    const ny2 = (yc - l2[1]) * invRy2, ny22 = ny2 * ny2;
+    const ny3 = (yc - l3[1]) * invRy3, ny32 = ny3 * ny3;
+    const gy12 = y / 12, y0_12 = Math.floor(gy12), fy12 = gy12 - y0_12, sy12 = fy12 * fy12 * (3 - 2 * fy12);
+    const gy6 = y / 6, y0_6 = Math.floor(gy6), fy6 = gy6 - y0_6, sy6 = fy6 * fy6 * (3 - 2 * fy6);
+
     for (let x = 0; x < w; x++) {
-      const v = evalCloudField2x(x, y, 900, CLOUD_SHADOW_LOBES);
+      const xc = x + 0.5;
+      let f = 0;
+      const nx0 = (xc - l0[0]) * invRx0, d0 = 1 - (nx0 * nx0 + ny02); if (d0 > f) f = d0;
+      const nx1 = (xc - l1[0]) * invRx1, d1 = 1 - (nx1 * nx1 + ny12); if (d1 > f) f = d1;
+      const nx2 = (xc - l2[0]) * invRx2, d2 = 1 - (nx2 * nx2 + ny22); if (d2 > f) f = d2;
+      const nx3 = (xc - l3[0]) * invRx3, d3 = 1 - (nx3 * nx3 + ny32); if (d3 > f) f = d3;
+
+      const gx12 = x / 12, x0_12 = Math.floor(gx12), fx12 = gx12 - x0_12, sx12 = fx12 * fx12 * (3 - 2 * fx12);
+      const a12 = hash2d(x0_12, y0_12, s12), b12 = hash2d(x0_12 + 1, y0_12, s12);
+      const c12 = hash2d(x0_12, y0_12 + 1, s12), e12 = hash2d(x0_12 + 1, y0_12 + 1, s12);
+      const n12 = a12 + (b12 - a12) * sx12 + (c12 - a12) * sy12 + (a12 - b12 - c12 + e12) * sx12 * sy12;
+
+      const gx6 = x / 6, x0_6 = Math.floor(gx6), fx6 = gx6 - x0_6, sx6 = fx6 * fx6 * (3 - 2 * fx6);
+      const a6 = hash2d(x0_6, y0_6, s6), b6 = hash2d(x0_6 + 1, y0_6, s6);
+      const c6 = hash2d(x0_6, y0_6 + 1, s6), e6 = hash2d(x0_6 + 1, y0_6 + 1, s6);
+      const n6 = a6 + (b6 - a6) * sx6 + (c6 - a6) * sy6 + (a6 - b6 - c6 + e6) * sx6 * sy6;
+
+      const v = f + (n12 - 0.5) * 0.42 + (n6 - 0.5) * 0.16;
       if (v > 0.52) px.set(x, y, T.cloudShadow, 84);
       else if (v > 0.18 && bayer4(x, y) < (v - 0.18) / 0.34) px.set(x, y, T.cloudShadow, 84);
     }
@@ -413,10 +447,44 @@ function paintCloudWisp2x(px: Px2x): void {
   const w = px.w;
   const h = px.h;
   const field = new Float32Array(w * h);
+  const l0 = CLOUD_WISP_LOBES[0];
+  const l1 = CLOUD_WISP_LOBES[1];
+  const l2 = CLOUD_WISP_LOBES[2];
+  const l3 = CLOUD_WISP_LOBES[3];
+  const invRx0 = 1 / l0[2], invRx1 = 1 / l1[2], invRx2 = 1 / l2[2], invRx3 = 1 / l3[2];
+  const invRy0 = 1 / l0[3], invRy1 = 1 / l1[3], invRy2 = 1 / l2[3], invRy3 = 1 / l3[3];
+  const s12 = 1200 + 12 * 131;
+  const s6 = 1201 + 6 * 131;
+
   for (let y = 0; y < h; y++) {
     const row = y * w;
+    const yc = y + 0.5;
+    const ny0 = (yc - l0[1]) * invRy0, ny02 = ny0 * ny0;
+    const ny1 = (yc - l1[1]) * invRy1, ny12 = ny1 * ny1;
+    const ny2 = (yc - l2[1]) * invRy2, ny22 = ny2 * ny2;
+    const ny3 = (yc - l3[1]) * invRy3, ny32 = ny3 * ny3;
+    const gy12 = y / 12, y0_12 = Math.floor(gy12), fy12 = gy12 - y0_12, sy12 = fy12 * fy12 * (3 - 2 * fy12);
+    const gy6 = y / 6, y0_6 = Math.floor(gy6), fy6 = gy6 - y0_6, sy6 = fy6 * fy6 * (3 - 2 * fy6);
+
     for (let x = 0; x < w; x++) {
-      field[row + x] = evalCloudField2x(x, y, 1200, CLOUD_WISP_LOBES);
+      const xc = x + 0.5;
+      let f = 0;
+      const nx0 = (xc - l0[0]) * invRx0, d0 = 1 - (nx0 * nx0 + ny02); if (d0 > f) f = d0;
+      const nx1 = (xc - l1[0]) * invRx1, d1 = 1 - (nx1 * nx1 + ny12); if (d1 > f) f = d1;
+      const nx2 = (xc - l2[0]) * invRx2, d2 = 1 - (nx2 * nx2 + ny22); if (d2 > f) f = d2;
+      const nx3 = (xc - l3[0]) * invRx3, d3 = 1 - (nx3 * nx3 + ny32); if (d3 > f) f = d3;
+
+      const gx12 = x / 12, x0_12 = Math.floor(gx12), fx12 = gx12 - x0_12, sx12 = fx12 * fx12 * (3 - 2 * fx12);
+      const a12 = hash2d(x0_12, y0_12, s12), b12 = hash2d(x0_12 + 1, y0_12, s12);
+      const c12 = hash2d(x0_12, y0_12 + 1, s12), e12 = hash2d(x0_12 + 1, y0_12 + 1, s12);
+      const n12 = a12 + (b12 - a12) * sx12 + (c12 - a12) * sy12 + (a12 - b12 - c12 + e12) * sx12 * sy12;
+
+      const gx6 = x / 6, x0_6 = Math.floor(gx6), fx6 = gx6 - x0_6, sx6 = fx6 * fx6 * (3 - 2 * fx6);
+      const a6 = hash2d(x0_6, y0_6, s6), b6 = hash2d(x0_6 + 1, y0_6, s6);
+      const c6 = hash2d(x0_6, y0_6 + 1, s6), e6 = hash2d(x0_6 + 1, y0_6 + 1, s6);
+      const n6 = a6 + (b6 - a6) * sx6 + (c6 - a6) * sy6 + (a6 - b6 - c6 + e6) * sx6 * sy6;
+
+      field[row + x] = f + (n12 - 0.5) * 0.42 + (n6 - 0.5) * 0.16;
     }
   }
   for (let y = 0; y < h; y++) {
@@ -430,6 +498,54 @@ function paintCloudWisp2x(px: Px2x): void {
       const c = sv < 0.32 ? T.cloudWispShade : T.cloudWisp;
       if (v > 0.56) px.set(x, y, c, 120);
       else if (bayer4(x, y) < (v - 0.15) / 0.41) px.set(x, y, c, 72);
+    }
+  }
+}
+
+/**
+ * Sector 2 Azure Armada software-WebGL ocean shimmer glint (`64×32`, `L0_Terrain`, Palette-Law 5-path safe).
+ * Uses audited `ocean_fleet` water tones (`S <= 0.45, V <= 0.48`) so pooled L0b glints animate crisp Toaplan
+ * horizontal wave crests when GPU `WaterFilter` is detached (balanced SwiftShader / retro) with `0 B` extra VRAM.
+ */
+function paintS2WaveGlint2x(px: Px2x, frame: 0 | 1): void {
+  const w = px.w;
+  const h = px.h;
+  const shallow = 0x385764;
+  const light = 0x456f79;
+  const foam = 0x6d7a7a;
+  const phaseShift = frame === 0 ? 0 : 12;
+  const ribbons: readonly (readonly [number, number, number, number])[] =
+    frame === 0
+      ? [
+          [7, 30, 22, 2.2],
+          [16, 34, 27, 2.6],
+          [24, 24, 18, 2.0],
+        ]
+      : [
+          [8, 26, 20, 2.0],
+          [17, 36, 28, 2.6],
+          [25, 30, 21, 2.2],
+        ];
+
+  for (let i = 0; i < ribbons.length; i++) {
+    const [cy, cx, halfSpan, halfThick] = ribbons[i]!;
+    for (let y = Math.max(0, Math.floor(cy - halfThick - 2)); y <= Math.min(h - 1, Math.ceil(cy + halfThick + 2)); y++) {
+      for (let x = 0; x < w; x++) {
+        const dx = (x - cx) / halfSpan;
+        if (Math.abs(dx) > 1.0) continue;
+        const rippleY = Math.sin((x + phaseShift) * 0.22 + i * 1.9) * 1.1;
+        const dy = (y - (cy + rippleY)) / (halfThick * (1 - 0.55 * dx * dx));
+        const d2 = dx * dx * 0.45 + dy * dy;
+        if (d2 > 1.0) continue;
+        const falloff = 1 - d2;
+        if (falloff > 0.62) {
+          px.set(x, y, foam, Math.round(145 + falloff * 60));
+        } else if (falloff > 0.30) {
+          px.set(x, y, light, Math.round(96 + falloff * 75));
+        } else if (bayer4(x + phaseShift, y) < falloff * 2.4) {
+          px.set(x, y, shallow, 84);
+        }
+      }
     }
   }
 }
@@ -850,44 +966,50 @@ function paintExplosion2x(px: Px2x, frame: number, frames: number, seed: number)
 
   // Hollowing core void radius in late frames so billowing curls break apart dramatically
   const voidR = p > 0.52 ? maxR * ((p - 0.52) / 0.48) * 0.52 : 0;
+  const turbCell = size >= 48 ? 7 : 5;
+  const turbSeed = seed + frame * 19;
+  const invMaxR = 1 / Math.max(1, maxR);
+  const frameHeatOffset = (frame === 0 ? 0.36 : 0) - p * 0.88;
+  const lobeLen = lobes.length;
 
   for (let y = 0; y < size; y++) {
+    const yc = y + 0.5;
+    const dyC = yc - cy;
+    const dyC2 = dyC * dyC;
     for (let x = 0; x < size; x++) {
-      const dxC = x + 0.5 - cx;
-      const dyC = y + 0.5 - cy;
-      const dCenter = Math.sqrt(dxC * dxC + dyC * dyC);
-      const turb = (vnoise(x, y, size >= 48 ? 7 : 5, 0, seed + frame * 19) - 0.5) * 0.28;
+      const xc = x + 0.5;
+      const dxC = xc - cx;
+      const dCenter = Math.sqrt(dxC * dxC + dyC2);
+      const turb = (vnoise(x, y, turbCell, 0, turbSeed) - 0.5) * 0.28;
 
       if (voidR > 0 && dCenter < voidR * (1 + turb * 1.4)) continue;
 
       // Evaluate strongest enclosing billowing puff
       let bestCover = -1;
       let bestHeat = 0;
-      for (const lb of lobes) {
-        const ldx = x + 0.5 - lb.lx;
-        const ldy = y + 0.5 - lb.ly;
-        const effR = lb.r * (1 + turb);
+      const turbScale = 1 + turb;
+      const distTerm = (1 - dCenter * invMaxR) * 0.48 + frameHeatOffset;
+      for (let li = 0; li < lobeLen; li++) {
+        const lb = lobes[li]!;
+        const ldx = xc - lb.lx;
+        const ldy = yc - lb.ly;
+        const effR = lb.r * turbScale;
         const rad = effR > 1 ? effR : 1;
         const lDist2 = ldx * ldx + ldy * ldy;
         if (lDist2 > rad * rad) continue;
         const lDist = Math.sqrt(lDist2);
         const cover = 1 - lDist / rad;
+        if (cover <= bestCover) continue;
         // Directional shading inside each puff: side facing explosion core burns hot,
         // outer billowing cheek rolls into deep red & dark charcoal smoke!
         const towardCenter =
           dCenter > 0.5 ? -(ldx * dxC + ldy * dyC) / ((lDist > 1 ? lDist : 1) * dCenter) : 1;
-        const distNorm = dCenter / Math.max(1, maxR);
-        const lobeHeat =
+        bestCover = cover;
+        bestHeat =
           cover * 0.65 +
           (0.5 + 0.5 * towardCenter) * 0.38 +
-          (1 - distNorm) * 0.48 -
-          p * 0.88 +
-          lb.heatBias +
-          (frame === 0 ? 0.36 : 0);
-        if (cover > bestCover) {
-          bestCover = cover;
-          bestHeat = lobeHeat;
-        }
+          distTerm +
+          lb.heatBias;
       }
 
       if (bestCover < 0) continue;
@@ -939,12 +1061,17 @@ function paintExplosion2x(px: Px2x, frame: number, frames: number, seed: number)
 
 function paintBombRing2x(px: Px2x): void {
   const c = px.w * 0.5;
+  const minD2 = 38.9 * 38.9;
+  const maxD2 = 61.7 * 61.7;
   for (let y = 0; y < px.h; y++) {
     const dy = y + 0.5 - c;
     const dy2 = dy * dy;
+    if (dy2 > maxD2) continue;
     for (let x = 0; x < px.w; x++) {
       const dx = x + 0.5 - c;
-      const d = Math.sqrt(dx * dx + dy2);
+      const d2 = dx * dx + dy2;
+      if (d2 < minD2 || d2 > maxD2) continue;
+      const d = Math.sqrt(d2);
       const u = d - 57.0;
       if (u >= 4.6 || u <= -18) continue;
       if (Math.abs(u) < 1.8) {
@@ -967,12 +1094,18 @@ function paintBombRing2x(px: Px2x): void {
  */
 function paintEmpRing2x(px: Px2x): void {
   const c = px.w * 0.5;
+  // |jag| <= 2.3, so u in (-16, 5) requires d in (37.7, 63.3)
+  const minD2 = 37.6 * 37.6;
+  const maxD2 = 63.4 * 63.4;
   for (let y = 0; y < px.h; y++) {
     const dy = y + 0.5 - c;
     const dy2 = dy * dy;
+    if (dy2 > maxD2) continue;
     for (let x = 0; x < px.w; x++) {
       const dx = x + 0.5 - c;
-      const d = Math.sqrt(dx * dx + dy2);
+      const d2 = dx * dx + dy2;
+      if (d2 < minD2 || d2 > maxD2) continue;
+      const d = Math.sqrt(d2);
       const ang = Math.atan2(dy, dx);
       const jag = Math.sin(ang * 16) * 1.4 + Math.cos(ang * 9) * 0.9;
       const u = d - (56.0 + jag);
@@ -1024,23 +1157,33 @@ function paintNapalmBarragePlume2x(px: Px2x): void {
     [cx + 11, cy - 1, 6.2, 0.05],
   ];
 
+  const invMaxR = 1 / maxR;
+  const lobeLen = lobes.length;
   for (let y = 0; y < h; y++) {
+    const yc = y + 0.5;
+    const dyC = yc - cy;
+    const dyC2 = dyC * dyC;
     for (let x = 0; x < w; x++) {
-      const dxC = x + 0.5 - cx;
-      const dyC = y + 0.5 - cy;
-      const dCenter = Math.hypot(dxC, dyC);
+      const xc = x + 0.5;
+      const dxC = xc - cx;
+      const dCenter = Math.sqrt(dxC * dxC + dyC2);
       const turb = (vnoise(x, y, 6, 0, 741) - 0.5) * 0.32;
+      const turbScale = 1 + turb;
       let bestCover = -1;
       let bestHeat = 0;
-      for (const [lx, ly, r, bias] of lobes) {
-        const effR = r * (1 + turb);
-        const lDist = Math.hypot(x + 0.5 - lx, y + 0.5 - ly);
-        if (lDist > effR) continue;
-        const cover = 1 - lDist / Math.max(1, effR);
-        const heat = cover * 0.72 + (1 - dCenter / maxR) * 0.45 + bias;
+      const centerHeat = (1 - dCenter * invMaxR) * 0.45;
+      for (let li = 0; li < lobeLen; li++) {
+        const lobe = lobes[li]!;
+        const effR = lobe[2] * turbScale;
+        const ldx = xc - lobe[0];
+        const ldy = yc - lobe[1];
+        const lDist2 = ldx * ldx + ldy * ldy;
+        if (lDist2 > effR * effR) continue;
+        const lDist = Math.sqrt(lDist2);
+        const cover = 1 - lDist / (effR > 1 ? effR : 1);
         if (cover > bestCover) {
           bestCover = cover;
-          bestHeat = heat;
+          bestHeat = cover * 0.72 + centerHeat + lobe[3];
         }
       }
       if (bestCover < 0) continue;
@@ -1542,12 +1685,17 @@ function paintGrazeRing2x(px: Px2x): void {
 
 function paintShatterRing2x(px: Px2x): void {
   const c = px.w * 0.5;
+  const minD2 = 56.9 * 56.9;
+  const maxD2 = 73.1 * 73.1;
   for (let y = 0; y < px.h; y++) {
     const dy = y + 0.5 - c;
     const dy2 = dy * dy;
+    if (dy2 > maxD2) continue;
     for (let x = 0; x < px.w; x++) {
       const dx = x + 0.5 - c;
-      const d = Math.sqrt(dx * dx + dy2);
+      const d2 = dx * dx + dy2;
+      if (d2 < minD2 || d2 > maxD2) continue;
+      const d = Math.sqrt(d2);
       const u = d - 69.0;
       if (u >= 4.0 || u <= -12) continue;
       const ang = Math.atan2(dy, dx);
@@ -1599,14 +1747,14 @@ function bake(
 ): void {
   if (globalOpts?.onlyIds && !globalOpts.onlyIds.has(id)) return;
   if (globalOpts?.excludeIds && globalOpts.excludeIds.has(id)) return;
-  const px = new Px2x(w, h);
-  paint(px);
   const ax = opts?.anchorX ?? 0.5;
   const ay = opts?.anchorY ?? 0.5;
   const defaultNormals =
     opts?.includeNormals ??
     (layer === 'L0_Terrain' || layer === 'L1_GroundFX' || layer === 'L2_GroundUnits' || layer === 'L3_AirUnits');
   const normals = globalOpts?.includeNormals === false ? false : defaultNormals;
+  const px = new Px2x(w, h, normals);
+  paint(px);
   out.set(id, px.finalize(id, layer, ax, ay, 2, normals));
 }
 
@@ -1628,6 +1776,8 @@ export function bakeTerrainAndFxSprites2x(globalOpts?: BakeOptions): Map<string,
   }
   bake(out, 'cloud_shadow_0', 128, 96, 'L0_Terrain', paintCloudShadow2x, { includeNormals: false }, globalOpts);
   bake(out, 'cloud_wisp_0', 128, 96, 'L0_Terrain', paintCloudWisp2x, { includeNormals: false }, globalOpts);
+  bake(out, 's2_wave_glint_0', 64, 32, 'L0_Terrain', (px) => paintS2WaveGlint2x(px, 0), { includeNormals: false }, globalOpts);
+  bake(out, 's2_wave_glint_1', 64, 32, 'L0_Terrain', (px) => paintS2WaveGlint2x(px, 1), { includeNormals: false }, globalOpts);
 
   // L1 — 2× craters, napalm scorch & 5 charred ground husks
   bake(out, 'crater_sm', 32, 32, 'L1_GroundFX', (px) => paintCrater2x(px, 11), undefined, globalOpts);

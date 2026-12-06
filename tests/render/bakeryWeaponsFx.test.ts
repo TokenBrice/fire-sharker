@@ -24,13 +24,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
-import type { EvolutionId, ResolvedPilotLoadout, WeaponId } from '@content/types';
+import { CONTENT_REGISTRY } from '@content/registry';
+import { LOADOUT_FLAG, type EvolutionId, type ResolvedPilotLoadout, type WeaponId } from '@content/types';
 import { WEAPONS } from '@content/weapons';
 import { FX_SCALE } from '@sim/constants';
 import { ANGLE_UP, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { allocPlayerShot, freeSlot } from '@sim/state/pools';
-import { createWorldState, type WorldState } from '@sim/state/world';
+import { INPUT_BIT, createWorldState, type WorldState } from '@sim/state/world';
+import { stepWorld } from '@sim/step';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
@@ -52,10 +54,12 @@ import { bakeTerrainAndFxSprites2x } from '@render/sprites/bakery/terrainAndFx';
 import { bakeWeaponSprites2x } from '@render/sprites/bakery/weapons';
 import type { RawBakedSprite, SpriteId } from '@render/sprites/proceduralBakery';
 import {
+  MAX_ARC_BOLTS_PER_PILOT,
   MUZZLE_NOSE_DY,
   PLAYER_FIRE_MAX_COVERAGE_RENDER_PX,
   RENDER_AREA_PX,
   VfxSystem,
+  appendArcBoltSamples,
   appendMuzzleSamples,
   measurePlayerVfxCoverage,
   playerShotSpriteId,
@@ -400,6 +404,8 @@ describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
       tile_s1_bridge: [60, 60],
       cloud_shadow_0: [128, 96],
       cloud_wisp_0: [128, 96],
+      s2_wave_glint_0: [64, 32],
+      s2_wave_glint_1: [64, 32],
       // L1 GroundFX & Husks
       crater_sm: [32, 32],
       crater_lg: [56, 56],
@@ -1036,6 +1042,72 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
       railSamples.push({ spriteId: 'fx_muzzle_rail', pilot, x: px, y: 322, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: null });
     }
     test2pLv6(railSamples, '2P Lv6 Cobalt Hyper-Rail');
+  });
+
+  it('Astra P0-4: real stepWorld -> samplePlayerShots Lv 1..6 wpn_beam renders every core sprite shot_beam_lv1..6 and static 2P Lv 6 stays <= 35%', () => {
+    for (const lvl of [1, 2, 3, 4, 5, 6] as const) {
+      const beamLoadout: ResolvedPilotLoadout = {
+        ...LOADOUT,
+        primaryWeaponId: 'wpn_beam',
+        primaryEvolutionId: null,
+        wingman: lvl === 6 ? { moduleId: 'mod_wing_flank_turrets', tier: 'prototype' } : null,
+        wingmanKind: lvl === 6 ? 'flank_turrets' : 'none',
+        flags: lvl === 6 ? LOADOUT.flags | LOADOUT_FLAG.FLANK_TURRETS : LOADOUT.flags,
+      };
+      const world = createWorldState({
+        contentHash: 0,
+        runSeed: 0x0600 + lvl,
+        mode: 'coop',
+        sectorId: 'sec_1_emerald_foothills',
+        sectorIndex: 0,
+        loadouts: [beamLoadout, beamLoadout],
+        startWeaponLevel: lvl,
+        initialAutofire: [true, true],
+        initialRerolls: [0, 0],
+      });
+      world.players[0]!.x = world.players[0]!.prevX = 84 * FX_SCALE;
+      world.players[0]!.y = world.players[0]!.prevY = 318 * FX_SCALE;
+      world.players[1]!.x = world.players[1]!.prevX = 186 * FX_SCALE;
+      world.players[1]!.y = world.players[1]!.prevY = 318 * FX_SCALE;
+      for (const p of world.players) {
+        p.weaponLevel = lvl;
+        p.iFrames = 999;
+        if (lvl === 6) {
+          p.hammers.push({ weaponId: 'wpn_beam', hammerId: 'ham2_beam_overpierce' });
+        }
+      }
+
+      const vfx = new VfxSystem(0x0600 + lvl);
+      const samples: PlayerShotRenderSample[] = [];
+      let sawCore = false;
+      const expectedCoreId: SpriteId = `shot_beam_lv${lvl}`;
+      const steps = lvl === 6 ? 36 : 8;
+      for (let t = 0; t < steps; t++) {
+        stepWorld(world, INPUT_BIT.FIRE, INPUT_BIT.FIRE, CONTENT_REGISTRY);
+        vfx.ingestEvents(world.events, world);
+        vfx.observeWorld(world);
+        vfx.step();
+        if (lvl === 6 && t >= 20) {
+          for (const pilot of [0, 1] as const) {
+            for (let c = 0; c < MAX_ARC_BOLTS_PER_PILOT; c++) {
+              vfx.spawnArcBolt(pilot, 40 + pilot * 110 + c * 10, 90, 72 + pilot * 110 + c * 10, 68);
+            }
+          }
+        }
+        samplePlayerShots(world.pools.playerShots, 1, samples, world.players);
+        appendMuzzleSamples(vfx, world, 1, samples);
+        appendArcBoltSamples(vfx, samples);
+        if (samples.some((sm) => sm.spriteId === expectedCoreId)) sawCore = true;
+        if (lvl === 6 && t >= 24) {
+          const cov = measurePlayerVfxCoverage(samples, bakedWeaponsAsMap);
+          expect(cov.coveredRenderPx, `real stepWorld 2P Lv6 Beam tick ${t}`).toBeLessThanOrEqual(
+            PLAYER_FIRE_MAX_COVERAGE_RENDER_PX,
+          );
+          expect(cov.withinBudget).toBe(true);
+        }
+      }
+      expect(sawCore, `real stepWorld Lv ${lvl} wpn_beam must render ${expectedCoreId}`).toBe(true);
+    }
   });
 });
 

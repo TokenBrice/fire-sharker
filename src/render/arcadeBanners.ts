@@ -169,6 +169,16 @@ interface InternalBannerSlot {
   bossId: BossId | null;
   fullDismantled: boolean;
   noHitValid: boolean;
+  timedOut: boolean;
+}
+
+/** True iff at least one active enemy projectile/beam/ordnance exists on the playfield. */
+export function hasActiveEnemyBullets(world: Readonly<WorldState>): boolean {
+  const bullets = world.pools.enemyBullets;
+  for (let i = 0; i < bullets.length; i++) {
+    if (bullets[i]!.active) return true;
+  }
+  return false;
 }
 
 function emptySlot(layer: BannerLayer): InternalBannerSlot {
@@ -185,6 +195,7 @@ function emptySlot(layer: BannerLayer): InternalBannerSlot {
     bossId: null,
     fullDismantled: false,
     noHitValid: false,
+    timedOut: false,
   };
 }
 
@@ -199,6 +210,7 @@ export class ArcadeBannerSystem {
   private lastAnnouncedSectorKey = '';
   private lastBossEntryActive = false;
   private lastClearGraceActive = false;
+  private liveEnemyBulletsPresent = false;
 
   reset(): void {
     this.l5Slot.active = false;
@@ -206,6 +218,7 @@ export class ArcadeBannerSystem {
     this.lastAnnouncedSectorKey = '';
     this.lastBossEntryActive = false;
     this.lastClearGraceActive = false;
+    this.liveEnemyBulletsPresent = false;
   }
 
   /** Clear sector-scoped live banners on sector transition without leaking stale alerts. */
@@ -214,6 +227,7 @@ export class ArcadeBannerSystem {
     this.l8Slot.active = false;
     this.lastBossEntryActive = false;
     this.lastClearGraceActive = false;
+    this.liveEnemyBulletsPresent = false;
   }
 
   triggerSectorStart(sectorId: SectorId | string): void {
@@ -243,18 +257,19 @@ export class ArcadeBannerSystem {
   }
 
   triggerBossWarning(bossId: BossId | null, durationTicks = BOSS_WARNING_TICKS): void {
-    // Dismiss any lingering L5 banner so WARNING! commands the empty entry screen cleanly.
+    // Dismiss any lingering L5 banner so WARNING! commands the entry sequence cleanly.
     this.l5Slot.active = false;
     const s = this.l8Slot;
     s.active = true;
     s.kind = 'boss_warning';
     s.layer = 'L8_InWorldHUD';
     s.ageTicks = 0;
-    s.maxTicks = Math.max(30, durationTicks);
+    s.maxTicks = Math.max(1, Math.trunc(durationTicks));
     s.kicker = 'WARNING! WARNING! WARNING!';
     s.headline = 'WARNING!';
     s.subtitle = bossSubtitle(bossId);
     s.bossId = bossId;
+    s.timedOut = false;
   }
 
   triggerBossPhase(bossId: BossId | null, phaseIndex: number, enrageVariant = 0, kind = ''): void {
@@ -275,27 +290,33 @@ export class ArcadeBannerSystem {
     fullDismantled: boolean,
     noHitValid: boolean,
     initialAgeTicks = 0,
+    timedOut = false,
   ): void {
     this.l5Slot.active = false;
     const meta = sectorMeta(sectorId);
     const s = this.l8Slot;
+    const effectiveFullDismantled = !timedOut && fullDismantled;
+    const effectiveNoHit = !timedOut && noHitValid;
     s.active = true;
     s.kind = 'sector_clear';
     s.layer = 'L8_InWorldHUD';
     s.ageTicks = Math.max(0, initialAgeTicks);
     s.maxTicks = SECTOR_CLEAR_BANNER_TICKS;
-    s.kicker = 'TARGET DESTROYED';
+    s.kicker = timedOut ? 'TIME UP // TARGET ESCAPED' : 'TARGET DESTROYED';
     s.headline = meta.clearTitle;
-    s.subtitle = fullDismantled && noHitValid
-      ? 'FULL DISMANTLE! + NO-HIT BONUS'
-      : fullDismantled
-        ? 'FULL DISMANTLE!'
-        : noHitValid
-          ? 'NO-HIT BONUS'
-          : '';
+    s.subtitle = timedOut
+      ? 'TARGET ESCAPED'
+      : effectiveFullDismantled && effectiveNoHit
+        ? 'FULL DISMANTLE! + NO-HIT BONUS'
+        : effectiveFullDismantled
+          ? 'FULL DISMANTLE!'
+          : effectiveNoHit
+            ? 'NO-HIT BONUS'
+            : '';
     s.sectorId = sectorId;
-    s.fullDismantled = fullDismantled;
-    s.noHitValid = noHitValid;
+    s.fullDismantled = effectiveFullDismantled;
+    s.noHitValid = effectiveNoHit;
+    s.timedOut = timedOut;
   }
 
   /** Consume sim events relevant to arcade banners (pure read-only on `world`). */
@@ -306,7 +327,10 @@ export class ArcadeBannerSystem {
         break;
       case 'boss_warning': {
         const bossId = world?.boss.bossId ?? null;
-        const dur = world && world.boss.entryRemainingTicks > 0 ? world.boss.entryRemainingTicks : BOSS_WARNING_TICKS;
+        const dur =
+          world && world.boss.active && world.boss.entryRemainingTicks > 0
+            ? world.boss.entryRemainingTicks
+            : BOSS_WARNING_TICKS;
         this.triggerBossWarning(bossId, dur);
         break;
       }
@@ -334,9 +358,10 @@ export class ArcadeBannerSystem {
       case 'sector_cleared': {
         if (this.l8Slot.active && this.l8Slot.kind === 'sector_clear') break;
         const sectorId = world?.timeline.sectorId ?? 'sec_1_emerald_foothills';
-        const fullDismantled = world?.boss.fullDismantled ?? false;
-        const noHit = world?.timeline.sectorNoHitValid ?? false;
-        this.triggerSectorClear(sectorId, fullDismantled, noHit, 0);
+        const timedOut = world?.boss.timedOut ?? false;
+        const fullDismantled = !timedOut && (world?.boss.fullDismantled ?? false);
+        const noHit = !timedOut && (world?.timeline.sectorNoHitValid ?? false);
+        this.triggerSectorClear(sectorId, fullDismantled, noHit, 0, timedOut);
         break;
       }
       default:
@@ -347,6 +372,7 @@ export class ArcadeBannerSystem {
   /** Observe live `WorldState` for Sector Start cards & boss entry / clear grace synchronization. */
   observeWorld(world: Readonly<WorldState>): void {
     const isBossPractice = world.rules.kind === 'boss_practice';
+    this.liveEnemyBulletsPresent = hasActiveEnemyBullets(world);
 
     // 1. Sector Start Title Card (skipped in Boss Practice!)
     const sectorKey = `${world.timeline.sectorIndex}:${world.timeline.sectorId}`;
@@ -357,34 +383,57 @@ export class ArcadeBannerSystem {
       }
     }
 
-    // 2. Sync Boss Entry WARNING! banner if boss entry started without a prior event
+    // 2. Sync Boss Entry WARNING! banner:
+    //    - On mid-entry attachment, initialize remaining ticks strictly from `world.boss.entryRemainingTicks` (NEVER a fresh 120t!).
+    //    - Keep remaining ticks bounded by `world.boss.entryRemainingTicks` while entry runs.
+    //    - Immediately expire `boss_warning` the exact tick `world.boss.entryRemainingTicks === 0` (when boss is active or exited entry).
     const bossEntryNow = world.boss.active && world.boss.entryRemainingTicks > 0;
     if (bossEntryNow) {
       if (!this.lastBossEntryActive && (!this.l8Slot.active || this.l8Slot.kind !== 'boss_warning')) {
-        this.triggerBossWarning(world.boss.bossId, Math.max(world.boss.entryRemainingTicks, BOSS_WARNING_TICKS));
-      } else if (this.l8Slot.active && this.l8Slot.kind === 'boss_warning' && world.boss.bossId !== null) {
-        this.l8Slot.bossId = world.boss.bossId;
-        this.l8Slot.subtitle = bossSubtitle(world.boss.bossId);
+        this.triggerBossWarning(world.boss.bossId, world.boss.entryRemainingTicks);
+      } else if (this.l8Slot.active && this.l8Slot.kind === 'boss_warning') {
+        if (world.boss.bossId !== null) {
+          this.l8Slot.bossId = world.boss.bossId;
+          this.l8Slot.subtitle = bossSubtitle(world.boss.bossId);
+        }
+        const remaining = this.l8Slot.maxTicks - this.l8Slot.ageTicks;
+        if (remaining > world.boss.entryRemainingTicks) {
+          this.l8Slot.maxTicks = this.l8Slot.ageTicks + world.boss.entryRemainingTicks;
+        }
       }
+    } else if (
+      this.l8Slot.active &&
+      this.l8Slot.kind === 'boss_warning' &&
+      ((world.boss.active && world.boss.entryRemainingTicks === 0) || this.lastBossEntryActive)
+    ) {
+      this.l8Slot.active = false;
     }
     this.lastBossEntryActive = bossEntryNow;
 
     // 3. Synchronize Sector Clear age strictly with `SECTOR_CLEAR_GRACE_TICKS - sectorClearGraceTicks`
+    //    (renders neutral `TIME UP // TARGET ESCAPED` when `world.boss.timedOut === true`!).
     const inClearGrace =
-      world.timeline.sectorClearInvuln && world.boss.defeated && !world.boss.timedOut;
+      world.timeline.sectorClearInvuln && (world.boss.defeated || world.boss.timedOut);
     if (inClearGrace) {
+      const timedOut = world.boss.timedOut;
       const clearAge = Math.max(0, SECTOR_CLEAR_GRACE_TICKS - world.timeline.sectorClearGraceTicks);
       if (!this.lastClearGraceActive && (!this.l8Slot.active || this.l8Slot.kind !== 'sector_clear')) {
         this.triggerSectorClear(
           world.timeline.sectorId,
-          world.boss.fullDismantled,
-          world.timeline.sectorNoHitValid,
+          !timedOut && world.boss.fullDismantled,
+          !timedOut && world.timeline.sectorNoHitValid,
           clearAge,
+          timedOut,
         );
       } else if (this.l8Slot.active && this.l8Slot.kind === 'sector_clear') {
         this.l8Slot.ageTicks = clearAge;
-        this.l8Slot.fullDismantled = world.boss.fullDismantled;
-        this.l8Slot.noHitValid = world.timeline.sectorNoHitValid;
+        this.l8Slot.timedOut = timedOut;
+        this.l8Slot.fullDismantled = !timedOut && world.boss.fullDismantled;
+        this.l8Slot.noHitValid = !timedOut && world.timeline.sectorNoHitValid;
+        if (timedOut) {
+          this.l8Slot.kicker = 'TIME UP // TARGET ESCAPED';
+          this.l8Slot.subtitle = 'TARGET ESCAPED';
+        }
       }
     }
     this.lastClearGraceActive = inClearGrace;
@@ -401,22 +450,51 @@ export class ArcadeBannerSystem {
     }
   }
 
-  /** Build the view for a specific layer (`L5_ExplosionsPickups` or `L8_InWorldHUD`), or `null` if inactive. */
-  getLayerBanner(layer: BannerLayer, reducedFlash: boolean): ActiveBannerView | null {
-    const slot = layer === 'L8_InWorldHUD' ? this.l8Slot : this.l5Slot;
-    if (!slot.active) return null;
-    return this.buildView(slot, reducedFlash);
+  /** True while a `boss_warning` banner is active (whether currently on L8 or demoted to L5). */
+  isBossWarningActive(): boolean {
+    return this.l8Slot.active && this.l8Slot.kind === 'boss_warning';
+  }
+
+  /**
+   * Build the view for a specific layer (`L5_ExplosionsPickups` or `L8_InWorldHUD`), or `null` if inactive.
+   * Whenever live enemy bullets are present (`hasLiveBullets ?? this.liveEnemyBulletsPresent`),
+   * `boss_warning` is strictly demoted to `L5_ExplosionsPickups` (under `L6_EnemyBullets` & `L7_PlayerHitboxes`)
+   * and promoted to `L8_InWorldHUD` ONLY when the playfield is genuinely bullet-clear.
+   */
+  getLayerBanner(
+    layer: BannerLayer,
+    reducedFlash: boolean,
+    hasLiveBullets?: boolean,
+  ): ActiveBannerView | null {
+    const bulletsPresent = hasLiveBullets ?? this.liveEnemyBulletsPresent;
+    const warningDemotedToL5 =
+      this.l8Slot.active && this.l8Slot.kind === 'boss_warning' && bulletsPresent;
+
+    if (layer === 'L8_InWorldHUD') {
+      if (!this.l8Slot.active || warningDemotedToL5) return null;
+      return this.buildView(this.l8Slot, reducedFlash, 'L8_InWorldHUD');
+    }
+
+    if (warningDemotedToL5) {
+      return this.buildView(this.l8Slot, reducedFlash, 'L5_ExplosionsPickups');
+    }
+    if (!this.l5Slot.active) return null;
+    return this.buildView(this.l5Slot, reducedFlash, 'L5_ExplosionsPickups');
   }
 
   /** Convenience helper returning the highest-priority active banner (L8 takes priority over L5). */
-  getPrimaryBanner(reducedFlash: boolean): ActiveBannerView | null {
+  getPrimaryBanner(reducedFlash: boolean, hasLiveBullets?: boolean): ActiveBannerView | null {
     return (
-      this.getLayerBanner('L8_InWorldHUD', reducedFlash) ??
-      this.getLayerBanner('L5_ExplosionsPickups', reducedFlash)
+      this.getLayerBanner('L8_InWorldHUD', reducedFlash, hasLiveBullets) ??
+      this.getLayerBanner('L5_ExplosionsPickups', reducedFlash, hasLiveBullets)
     );
   }
 
-  private buildView(slot: Readonly<InternalBannerSlot>, reducedFlash: boolean): ActiveBannerView | null {
+  private buildView(
+    slot: Readonly<InternalBannerSlot>,
+    reducedFlash: boolean,
+    effectiveLayer: BannerLayer,
+  ): ActiveBannerView | null {
     const age = slot.ageTicks;
     const max = Math.max(1, slot.maxTicks);
     const fadeIn = Math.min(1, (age + 1) / 10);
@@ -480,7 +558,7 @@ export class ArcadeBannerSystem {
       case 'boss_warning':
         return {
           kind: 'boss_warning',
-          layer: 'L8_InWorldHUD',
+          layer: effectiveLayer,
           yTop: 98,
           yBottom: 174,
           ageTicks: age,
@@ -531,11 +609,13 @@ export class ArcadeBannerSystem {
         };
 
       case 'sector_clear': {
-        // Phase A (age 12..62): TARGET DESTROYED
-        // Phase B (age 76..176): 2× SECTOR 0X CLEAR + FULL DISMANTLE! / NO-HIT BONUS
+        // Phase A (age 12..62): TARGET DESTROYED (or TIME UP // TARGET ESCAPED on boss timeout!)
+        // Phase B (age 76..176): 2× SECTOR 0X CLEAR + FULL DISMANTLE! / NO-HIT BONUS (or TARGET ESCAPED on timeout)
         if (age < 12 || (age > 62 && age < 76) || age > 176) return null;
         if (age <= 62) {
           const localAlpha = Math.min(1, (age - 11) / 6, (63 - age) / 8);
+          const accent = slot.timedOut ? V04_PRESENTATION.clearCream : V04_PRESENTATION.clearGold;
+          const border = slot.timedOut ? V04_PRESENTATION.bannerBorder : V04_PRESENTATION.clearGold;
           return {
             kind: 'sector_clear',
             layer: 'L8_InWorldHUD',
@@ -545,23 +625,25 @@ export class ArcadeBannerSystem {
             maxTicks: max,
             alpha: Math.max(0, localAlpha),
             kicker: '',
-            kickerColor: V04_PRESENTATION.clearGold,
-            headline: 'TARGET DESTROYED',
+            kickerColor: accent,
+            headline: slot.timedOut ? 'TIME UP // TARGET ESCAPED' : 'TARGET DESTROYED',
             headlineScale: 1,
-            headlineColor: V04_PRESENTATION.clearGold,
+            headlineColor: accent,
             subtitle: '',
             subtitleColor: V04_PRESENTATION.clearCream,
             hasChevrons: false,
-            chevronPrimaryColor: V04_PRESENTATION.clearGold,
+            chevronPrimaryColor: accent,
             chevronSecondaryColor: V04_PRESENTATION.bannerBg,
             chevronOffsetPx: 0,
             bgColor: V04_PRESENTATION.bannerBg,
-            borderColor: V04_PRESENTATION.clearGold,
+            borderColor: border,
             blinkVisible: true,
             flashPulse: 0,
           };
         }
         const localAlpha = Math.min(1, (age - 75) / 8, (177 - age) / 10);
+        const accent = slot.timedOut ? V04_PRESENTATION.clearCream : V04_PRESENTATION.clearGold;
+        const border = slot.timedOut ? V04_PRESENTATION.bannerBorder : V04_PRESENTATION.clearGold;
         return {
           kind: 'sector_clear',
           layer: 'L8_InWorldHUD',
@@ -570,19 +652,19 @@ export class ArcadeBannerSystem {
           ageTicks: age,
           maxTicks: max,
           alpha: Math.max(0, localAlpha),
-          kicker: 'MISSION ACCOMPLISHED',
-          kickerColor: V04_PRESENTATION.clearGold,
+          kicker: slot.timedOut ? 'SORTIE COMPLETE' : 'MISSION ACCOMPLISHED',
+          kickerColor: accent,
           headline: slot.headline,
           headlineScale: 2,
           headlineColor: V04_PRESENTATION.clearCream,
-          subtitle: slot.subtitle,
-          subtitleColor: V04_PRESENTATION.clearGold,
+          subtitle: slot.timedOut ? 'TARGET ESCAPED' : slot.subtitle,
+          subtitleColor: accent,
           hasChevrons: false,
-          chevronPrimaryColor: V04_PRESENTATION.clearGold,
+          chevronPrimaryColor: accent,
           chevronSecondaryColor: V04_PRESENTATION.bannerBg,
           chevronOffsetPx: 0,
           bgColor: V04_PRESENTATION.bannerBg,
-          borderColor: V04_PRESENTATION.clearGold,
+          borderColor: border,
           blinkVisible: true,
           flashPulse: 0,
         };

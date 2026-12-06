@@ -966,8 +966,8 @@ export class TerrainRibbon {
     if (showS2Glints && atlas) {
       const tick = opts.animTick ?? 0;
       const stepFrame = ((Math.floor(tick) / 12) | 0) & 1;
-      const tex0 = atlas.get('s2_wave_glint_0' as never);
-      const tex1 = atlas.has('s2_wave_glint_1') ? atlas.get('s2_wave_glint_1' as never) : tex0;
+      const tex0 = atlas.get('s2_wave_glint_0');
+      const tex1 = atlas.has('s2_wave_glint_1') ? atlas.get('s2_wave_glint_1') : tex0;
       const spanY = RENDER_H + 64;
       for (let i = 0; i < this.glintSprites.length; i++) {
         const sp = this.glintSprites[i]!;

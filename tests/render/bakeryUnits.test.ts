@@ -793,18 +793,26 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     expect(rightTreadSpec!.mirrorX).toBe(true);
   });
 
-  it('WT1B Hybrid Core + Sector Atlas: omits normals/fallback tiles at runtime, dedupes P1/P2 silhouettes, fits <= 10 MB VRAM & bakes Core in <= 100 ms', () => {
-    // Warm V8 TurboFan JIT twice so background compiler threads finish before process.cpuUsage()
-    // measures pure bake CPU work (real single bake is ~20 ms).
-    bakeCoreSprites({ includeNormals: false });
-    bakeCoreSprites({ includeNormals: false });
-    const cpu0 = process.cpuUsage();
-    const coreBaked = bakeCoreSprites({ includeNormals: false });
-    const cpuDelta = process.cpuUsage(cpu0);
-    const bakeCpuMs = (cpuDelta.user + cpuDelta.system) / 1000;
+  it('WT1B Hybrid Core + Sector Atlas: omits normals/fallback tiles at runtime, dedupes P1/P2 silhouettes, fits <= 10 MB VRAM & guards cold vs warm bakeCoreSprites CPU time', () => {
+    // Guard BOTH cold (first invocation in test, includes V8 parallel TurboFan JIT threads)
+    // AND warm (steady-state post-JIT) bakeCoreSprites CPU times cleanly!
+    const coldCpu0 = process.cpuUsage();
+    const coldCoreBaked = bakeCoreSprites({ includeNormals: false });
+    const coldCpuDelta = process.cpuUsage(coldCpu0);
+    const coldBakeCpuMs = (coldCpuDelta.user + coldCpuDelta.system) / 1000;
 
-    // CPU-time budget (immune to OS scheduler preemption across 29 concurrent forked Vitest workers)
-    expect(bakeCpuMs).toBeLessThan(100);
+    // Warm V8 TurboFan JIT once more, then measure steady-state warm bake CPU time
+    bakeCoreSprites({ includeNormals: false });
+    const warmCpu0 = process.cpuUsage();
+    const coreBaked = bakeCoreSprites({ includeNormals: false });
+    const warmCpuDelta = process.cpuUsage(warmCpu0);
+    const warmBakeCpuMs = (warmCpuDelta.user + warmCpuDelta.system) / 1000;
+
+    // CPU-time budgets (immune to OS scheduler preemption across concurrent forked Vitest workers;
+    // cold includes parallel V8 JIT compilation threads ~150 ms CPU / ~60 ms wall; warm is ~40 ms CPU / ~20 ms wall)
+    expect(coldCoreBaked.size).toBe(CORE_SPRITE_IDS.length);
+    expect(coldBakeCpuMs, `cold bakeCoreSprites CPU ${coldBakeCpuMs.toFixed(1)} ms`).toBeLessThan(260);
+    expect(warmBakeCpuMs, `warm bakeCoreSprites CPU ${warmBakeCpuMs.toFixed(1)} ms`).toBeLessThan(80);
     expect(coreBaked.size).toBe(CORE_SPRITE_IDS.length);
     for (const tileId of FALLBACK_TILE_SPRITE_IDS) {
       expect(coreBaked.has(tileId), `${tileId} excluded from Core`).toBe(false);

@@ -70,6 +70,11 @@ export interface PilotDancePose {
   ageTicks: number;
   /** Barrel-roll angle in radians (`0` outside S6 salute). */
   barrelRollRad: number;
+  /** Sampled left/right wingtip coordinates (logical px) for golden S6 barrel-roll & Mach-climb contrails. */
+  leftWingtipX: number;
+  leftWingtipY: number;
+  rightWingtipX: number;
+  rightWingtipY: number;
 }
 
 function makeDefaultPose(): PilotDancePose {
@@ -88,6 +93,10 @@ function makeDefaultPose(): PilotDancePose {
     phase: 'inactive',
     ageTicks: -1,
     barrelRollRad: 0,
+    leftWingtipX: VICTORY_1P_X - 10,
+    leftWingtipY: VICTORY_FORMATION_Y + 4,
+    rightWingtipX: VICTORY_1P_X + 10,
+    rightWingtipY: VICTORY_FORMATION_Y + 4,
   };
 }
 
@@ -140,14 +149,16 @@ export class VictoryDanceController {
   private readonly startY: [number, number] = [VICTORY_FORMATION_Y, VICTORY_FORMATION_Y];
   private anchorCaptured = false;
   private machRingEmitted = false;
+  private lastObservedAge = -1;
   private readonly poses: [PilotDancePose, PilotDancePose] = [makeDefaultPose(), makeDefaultPose()];
 
-  /** True on the exact tick `age === 140` when the Mach shock-ring fires (consumed once per clear). */
+  /** True on the exact `139 → 140` transition when the per-pilot tail Mach shock-ring fires (consumed once per clear). */
   pendingMachRing = false;
 
   reset(): void {
     this.anchorCaptured = false;
     this.machRingEmitted = false;
+    this.lastObservedAge = -1;
     this.pendingMachRing = false;
     this.poses[0].overrideActive = false;
     this.poses[0].phase = 'inactive';
@@ -161,13 +172,15 @@ export class VictoryDanceController {
 
   /**
    * Observe one sim tick of `WorldState` (called from `VfxSystem.observeWorld`) to capture
-   * formation-align anchors at `age >= 68` and trigger the `age === 140` Mach shock-ring.
+   * formation-align anchors at `age >= 68` and trigger the per-pilot tail Mach shock-ring on the
+   * genuine `139 → 140` transition (suppressing replay when first attaching after `age 140`).
    */
   observeWorld(world: Readonly<WorldState>): void {
     this.pendingMachRing = false;
     if (!isInBossVictoryGrace(world)) {
       this.anchorCaptured = false;
       this.machRingEmitted = false;
+      this.lastObservedAge = -1;
       return;
     }
     const age = Math.max(0, SECTOR_CLEAR_GRACE_TICKS - world.timeline.sectorClearGraceTicks);
@@ -179,10 +192,18 @@ export class VictoryDanceController {
         this.startY[i] = p ? p.y / FX_SCALE : VICTORY_FORMATION_Y;
       }
     }
-    if (age >= 140 && !this.machRingEmitted) {
+    if (this.lastObservedAge === -1 && age > 140) {
+      // Mid-grace late attachment after age 140: suppress replay of the Mach shock ring!
+      this.machRingEmitted = true;
+    } else if (
+      age >= 140 &&
+      !this.machRingEmitted &&
+      ((this.lastObservedAge >= 0 && this.lastObservedAge < 140) || age === 140)
+    ) {
       this.machRingEmitted = true;
       this.pendingMachRing = true;
     }
+    this.lastObservedAge = age;
   }
 
   /**
@@ -222,6 +243,10 @@ export class VictoryDanceController {
         pose.phase = 'inactive';
         pose.ageTicks = -1;
         pose.barrelRollRad = 0;
+        pose.leftWingtipX = pose.x - 10;
+        pose.leftWingtipY = pose.y + 4;
+        pose.rightWingtipX = pose.x + 10;
+        pose.rightWingtipY = pose.y + 4;
       }
       return this.poses;
     }
@@ -248,6 +273,10 @@ export class VictoryDanceController {
         pose.phase = 'sector_flyin';
         pose.ageTicks = world.timeline.segmentTick;
         pose.barrelRollRad = 0;
+        pose.leftWingtipX = pose.x - 10;
+        pose.leftWingtipY = pose.y + 4;
+        pose.rightWingtipX = pose.x + 10;
+        pose.rightWingtipY = pose.y + 4;
       }
       return this.poses;
     }
@@ -361,6 +390,22 @@ export class VictoryDanceController {
         pose.bankIdx = 0;
         pose.shadowScale = 0.25;
         pose.shadowAlpha = 0;
+      }
+
+      // Compute exact wingtip coordinates (helical roll projection during S6 360° barrel-roll; full span during Mach climb)
+      if (pose.barrelRollRad !== 0) {
+        const wx = 10 * Math.cos(pose.barrelRollRad);
+        const wy = 3.5 * Math.sin(pose.barrelRollRad);
+        pose.leftWingtipX = pose.x - wx;
+        pose.leftWingtipY = pose.y + 4 - wy;
+        pose.rightWingtipX = pose.x + wx;
+        pose.rightWingtipY = pose.y + 4 + wy;
+      } else {
+        const halfSpan = 10 - Math.abs(pose.bankIdx) * 1.5;
+        pose.leftWingtipX = pose.x - halfSpan;
+        pose.leftWingtipY = pose.y + 4;
+        pose.rightWingtipX = pose.x + halfSpan;
+        pose.rightWingtipY = pose.y + 4;
       }
     }
 

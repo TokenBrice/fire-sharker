@@ -13,7 +13,7 @@
  *   `L7_PlayerHitboxes`, and `L8_InWorldHUD` are never filtered or dimmed.
  * - All cosmetic randomness lives in `VfxSystem` (isolated `vfxRng`).
  */
-import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture, type Filter } from 'pixi.js';
+import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture, TexturePool, type Filter } from 'pixi.js';
 import { BOSSES } from '@content/bosses';
 import {
   RENDER_H,
@@ -29,7 +29,7 @@ import type { ActiveBoonEntry, AirframeId, LiveryId, SectorId, WingmanKind } fro
 import { FX_SCALE } from '@sim/constants';
 import type { EnemyBulletSlot, EnemySlot, PickupKind } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
-import type { ActiveBannerView } from './arcadeBanners';
+import { hasActiveEnemyBullets, type ActiveBannerView } from './arcadeBanners';
 import { biomeForSector, type BiomeSectorId } from './biomes';
 import { getBossVisualSpec, getBossVisualSpecForSector, type BossVisualSpec } from './bossVisuals';
 import {
@@ -931,6 +931,10 @@ export class PixiRenderer {
   private rendererBackH: number = RENDER_H;
   private activeLightsCount = 0;
   private l0ShaderActive = false;
+  private waterFilterAttached = false;
+  /** Unique negative virtual-screen UID registering the native `540×720` `sceneRT` size in Pixi's `TexturePool`. */
+  private static nextSceneScreenUid = -1000;
+  private readonly sceneScreenUid = PixiRenderer.nextSceneScreenUid--;
 
   // Preallocated shake-compensated filter areas (zero per-frame GC)
   private readonly fullPlayfieldFilterArea = new Rectangle(0, 0, RENDER_W, RENDER_H);
@@ -1051,6 +1055,8 @@ export class PixiRenderer {
   private readonly waterDebrisPool: SpritePool;
   private readonly fxPool: SpritePool;
   private readonly fxGraphics = new Graphics({ label: 'L5_rings' });
+  private readonly l5BannerGraphics = new Graphics({ label: 'L5_bannerBg' });
+  private readonly l5BannerPool: SpritePool;
   private readonly bombFlash = new Sprite(Texture.WHITE);
   // L6 (UNFILTERED, UNLIT)
   private readonly telegraphGraphics = new Graphics({ label: 'L6a_Telegraphs' });
@@ -1239,7 +1245,7 @@ export class PixiRenderer {
     this.playerFireSprite.blendMode = 'normal';
     layers.L4_PlayerFire.addChild(this.playerFireSprite);
 
-    // L5_ExplosionsPickups: L5_flak (MUST stay child [0]), L5a_WaterAndDebris, fx, L5_rings, bombFlash
+    // L5_ExplosionsPickups: L5_flak (MUST stay child [0]), L5a_WaterAndDebris, fx, L5_rings, L5_bannerBg -> L5_bannerText, bombFlash
     layers.L5_ExplosionsPickups.addChild(this.flakGraphics);
     const l5WaterAndDebris = addSub(layers.L5_ExplosionsPickups, 'L5a_WaterAndDebris');
     const l5WaterDebrisSprites = new Container({ label: 'waterDebrisSprites' });
@@ -1248,6 +1254,10 @@ export class PixiRenderer {
     const l5Fx = addSub(layers.L5_ExplosionsPickups, 'fx');
     this.fxPool = new SpritePool(l5Fx);
     layers.L5_ExplosionsPickups.addChild(this.fxGraphics);
+    // Dedicated L5 banner graphics STRICTLY BEFORE L5 banner text sprites (restores 100% text contrast over backdrop!)
+    layers.L5_ExplosionsPickups.addChild(this.l5BannerGraphics);
+    const l5BannerText = addSub(layers.L5_ExplosionsPickups, 'L5_bannerText');
+    this.l5BannerPool = new SpritePool(l5BannerText);
     this.bombFlash.label = 'bombFlash';
     this.bombFlash.width = RENDER_W;
     this.bombFlash.height = RENDER_H;
@@ -1358,6 +1368,9 @@ export class PixiRenderer {
     this.isSoftwareWebGL = detectSoftwareWebGL(app);
     this.rendererBackW = RENDER_W;
     this.rendererBackH = RENDER_H;
+    // Register native `540×720` sceneRT size in Pixi's TexturePool so fractional backbuffers (e.g. `810×1080`)
+    // NEVER inflate `resolution: 1` playfield filter FBOs to `810×1024`!
+    TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, RENDER_H, 1);
 
     // Silent pre-attach WebGL2 capability & GLSL ES 3.00 compile/link probe (zero console.error)
     const gl = (app.renderer as unknown as { gl?: WebGLRenderingContext | WebGL2RenderingContext }).gl;
@@ -1517,6 +1530,7 @@ export class PixiRenderer {
   }): void {
     if (this.disposed || this.runtimeMounted) return;
     this.runtimeMounted = true;
+    TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, RENDER_H, 1);
     this.runtimeInitSourceHook = hooks?.initSource ?? null;
     this.runtimeWarmupDrawHook = hooks?.onWarmupDraw ?? null;
 
@@ -1571,7 +1585,7 @@ export class PixiRenderer {
           scratch.charredCanopyIds = this.vfx.living.charredCanopyIds;
           scratch.destroyedBridgeIds = this.vfx.living.destroyedBridgeIds;
           scratch.atlas = this.atlas;
-          scratch.useWaterFilter = this.waterFilter !== null && this.waterFilter.enabled && !this.shaderFallback;
+          scratch.useWaterFilter = this.waterFilterAttached && this.waterFilter !== null && this.waterFilter.enabled;
           scratch.animTick = world.tick;
           ribbon.update(scratch);
         },
@@ -1592,7 +1606,7 @@ export class PixiRenderer {
       });
       this.ribbonUpdateScratch.scrollPx = initialScroll;
       this.ribbonUpdateScratch.atlas = this.atlas;
-      this.ribbonUpdateScratch.useWaterFilter = this.waterFilter !== null && this.waterFilter.enabled && !this.shaderFallback;
+      this.ribbonUpdateScratch.useWaterFilter = this.waterFilterAttached && this.waterFilter !== null && this.waterFilter.enabled;
       this.ribbonUpdateScratch.animTick = 0;
       ribbon.update(this.ribbonUpdateScratch);
     }
@@ -1613,6 +1627,11 @@ export class PixiRenderer {
   /** Active `HybridSpriteAtlas` (if initialized without custom baked map), for diagnostics & tests. */
   getHybridAtlas(): HybridSpriteAtlas | null {
     return this.hybridAtlas;
+  }
+
+  /** True iff `WaterFilter` is genuinely attached to `L0b_Water`'s `filters` array (false on detached balanced SwiftShader / retro). */
+  get isWaterFilterAttached(): boolean {
+    return this.waterFilterAttached;
   }
 
   /**
@@ -1775,6 +1794,8 @@ export class PixiRenderer {
     this.smokeGraphics.clear();
     this.waterDebrisGraphics.clear();
     this.flakGraphics.clear();
+    this.l5BannerGraphics.clear();
+    this.l5BannerPool.clearTextures();
     this.windGraphics.clear();
   }
 
@@ -1941,10 +1962,16 @@ export class PixiRenderer {
    */
   initLightingFilters(): void {
     if (this.disposed) return;
+    TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, RENDER_H, 1);
     this.waterFilter ??= new WaterFilter();
     this.l0LightFilter ??= new AtmosphereLightFilter(0, this.sharedLights);
     this.l2aLightFilter ??= new AtmosphereLightFilter(1, this.sharedLights);
     this.l3LightFilter ??= new AtmosphereLightFilter(2, this.sharedLights);
+    // Pin explicit resolution: 1 so Pixi TexturePool never upscales pixel-art filter FBOs on fractional displays.
+    this.waterFilter.resolution = 1;
+    this.l0LightFilter.resolution = 1;
+    this.l2aLightFilter.resolution = 1;
+    this.l3LightFilter.resolution = 1;
     this.syncLayerFilters();
   }
 
@@ -1964,6 +1991,9 @@ export class PixiRenderer {
     const a11yFilter: Filter | null =
       this.settings.colorBlindMode === 'off' ? null : this.a11y.filter;
     if (a11yFilter) {
+      a11yFilter.resolution = 1;
+      a11yFilter.antialias = 'off';
+      a11yFilter.padding = 0;
       a11yFilter.clipToViewport = false;
     }
 
@@ -1976,8 +2006,10 @@ export class PixiRenderer {
     this.l0ShaderActive = useShaderClouds;
 
     // L0b_Water: WaterFilter only (parent L0_Terrain handles a11y ColorMatrixFilter)
-    this.l0Water.filters = useWater && this.waterFilter ? [this.waterFilter] : null;
-    setFilterArea(this.l0Water, useWater ? this.l0WaterFilterArea : null);
+    const attachWater = useWater && this.waterFilter !== null;
+    this.waterFilterAttached = attachWater;
+    this.l0Water.filters = attachWater ? [this.waterFilter!] : null;
+    setFilterArea(this.l0Water, attachWater ? this.l0WaterFilterArea : null);
 
     // L0_Terrain: strict [lighting, colorMatrix] order
     if (useL0Light && this.l0LightFilter) {
@@ -2145,10 +2177,12 @@ export class PixiRenderer {
     if (wantPresentPass) {
       this.presentPassActive = true;
       this.resizeBackbufferIfNeeded(outDevW, outDevH);
+      TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, RENDER_H, 1);
       this.sharpBilinearFilter?.setSizes(RENDER_W, RENDER_H, outDevW, outDevH);
     } else {
       this.presentPassActive = false;
       this.resizeBackbufferIfNeeded(RENDER_W, RENDER_H);
+      TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, RENDER_H, 1);
     }
 
     canvas.style.left = '0px';
@@ -2209,25 +2243,59 @@ export class PixiRenderer {
       (this.playerFireRT ? RENDER_W * RENDER_H * 4 : 0) +
       (this.sceneRT ? RENDER_W * RENDER_H * 4 : 0);
 
-    const eff = this.effectiveGraphicsQuality();
-    const hasPlayfieldFilter =
-      (!this.shaderFallback && eff !== 'retro') || this.settings.colorBlindMode !== 'off';
+    const l0Filters = this.layers.L0_Terrain.filters ?? [];
+    const l2aFilters = this.l2GroundAndBoss.filters ?? [];
+    const l3Filters = this.layers.L3_AirUnits.filters ?? [];
+    const l1Filters = this.layers.L1_GroundFX.filters ?? [];
+    const l4Filters = this.layers.L4_PlayerFire.filters ?? [];
+    const l5Filters = this.layers.L5_ExplosionsPickups.filters ?? [];
+    const maxPlayfieldChain = Math.max(
+      l0Filters.length,
+      l2aFilters.length,
+      l3Filters.length,
+      l1Filters.length,
+      l4Filters.length,
+      l5Filters.length,
+    );
+    const hasPlayfieldFilter = maxPlayfieldChain > 0;
     const waterFilterActive =
-      !this.shaderFallback &&
-      eff !== 'retro' &&
-      this.waterFilter !== null &&
-      this.waterFilter.enabled &&
-      (this.l0Water.filters?.length ?? 0) > 0;
+      this.waterFilterAttached && this.waterFilter !== null && this.waterFilter.enabled;
+
+    // Account honestly for PixiJS v8 `TexturePool.getOptimalSize(...)` backing allocations!
+    const playfieldRes = this.l0LightFilter?.resolution === 'inherit'
+      ? 1
+      : Math.min(
+          typeof this.l0LightFilter?.resolution === 'number' ? this.l0LightFilter.resolution : 1,
+          typeof this.a11y.filter?.resolution === 'number' ? this.a11y.filter.resolution : 1,
+        );
+    const playfieldBacking = TexturePool.getOptimalSize(RENDER_W, RENDER_H, playfieldRes);
+    const waterW = Math.max(1, Math.round(this.l0WaterFilterArea.width));
+    const waterH = Math.max(1, Math.round(this.l0WaterFilterArea.height));
+    const waterRes = typeof this.waterFilter?.resolution === 'number' ? this.waterFilter.resolution : 1;
+    const waterBacking = TexturePool.getOptimalSize(waterW, waterH, waterRes);
+    const waterSharesPlayfieldBucket =
+      waterBacking.width === playfieldBacking.width && waterBacking.height === playfieldBacking.height;
+
     let filterFboVramBytes = 0;
     if (hasPlayfieldFilter) {
-      // PixiJS v8 filter system reuses up to 2 pooled playfield-sized FBO textures across layers.
-      filterFboVramBytes += 2 * RENDER_W * RENDER_H * 4;
+      // PixiJS v8 FilterSystem holds 2 simultaneous textures in the playfield bucket when a layer chains
+      // >= 2 filters (e.g. [AtmosphereLightFilter, ColorMatrixFilter]) OR when nested L0b_Water shares the bucket.
+      const playfieldFboCount =
+        maxPlayfieldChain >= 2 || (waterFilterActive && l0Filters.length > 0 && waterSharesPlayfieldBucket)
+          ? 2
+          : 1;
+      filterFboVramBytes += playfieldFboCount * playfieldBacking.width * playfieldBacking.height * 4;
     }
-    if (waterFilterActive) {
-      filterFboVramBytes +=
-        Math.max(1, Math.round(this.l0WaterFilterArea.width)) *
-        Math.max(1, Math.round(this.l0WaterFilterArea.height)) *
-        4;
+    if (waterFilterActive && (!hasPlayfieldFilter || !waterSharesPlayfieldBucket)) {
+      filterFboVramBytes += waterBacking.width * waterBacking.height * 4;
+    }
+    if (this.presentPassActive) {
+      const presentBacking = TexturePool.getOptimalSize(
+        Math.max(1, Math.round(this.presentFilterArea.width)),
+        Math.max(1, Math.round(this.presentFilterArea.height)),
+        1,
+      );
+      filterFboVramBytes += presentBacking.width * presentBacking.height * 4;
     }
 
     let textCacheVramBytes = 0;
@@ -2568,6 +2636,7 @@ export class PixiRenderer {
   private flushTextTextures(): void {
     this.hudPool.clearTextures();
     this.fxPool.clearTextures();
+    this.l5BannerPool.clearTextures();
     for (const t of this.textTextures.values()) t.destroy(true);
     this.textTextures.clear();
   }
@@ -3356,7 +3425,7 @@ export class PixiRenderer {
     pool.end();
   }
 
-  /** L3a subtle muted cool-silver wingtip contrails (or golden during S6 Victory Barrel-Roll; zero GC). */
+  /** L3a subtle muted cool-silver wingtip contrails (or bright golden helical ribbons during S6 Victory Salute & Mach Climb; zero GC). */
   private drawContrails(world: Readonly<WorldState>, alpha: number): void {
     const g = this.contrailGraphics;
     g.clear();
@@ -3364,16 +3433,25 @@ export class PixiRenderer {
     for (let pilot = 0; pilot < 2; pilot++) {
       const golden = dancePoses[pilot]!.goldenContrails;
       const color = golden ? RUNTIME_COLORS.victoryGold.color : V03_LIVING.contrail;
-      const maxAlpha = golden ? 0.62 : 0.28;
+      const maxAlpha = golden ? 0.72 : 0.28;
       const pair = this.vfx.living.wingtipContrails(pilot as 0 | 1);
       for (let side = 0; side < 2; side++) {
         const ribbon = pair[side]!;
         if (ribbon.activeCount === 0) continue;
         for (const node of ribbon.nodes) {
           if (!node.active || node.alpha <= 0.01) continue;
-          const r = Math.max(1.5, (1 - node.ageTicks / Math.max(1, node.maxTicks)) * (golden ? 3.2 : 2.5));
-          g.circle(Math.round(node.x * RENDER_SCALE), Math.round(node.y * RENDER_SCALE), r)
-            .fill({ color, alpha: Math.min(maxAlpha, node.alpha * (golden ? 1.8 : 1)) });
+          const life = 1 - node.ageTicks / Math.max(1, node.maxTicks);
+          const rx = Math.round(node.x * RENDER_SCALE);
+          const ry = Math.round(node.y * RENDER_SCALE);
+          const r = Math.max(1.5, life * (golden ? 3.5 : 2.5));
+          const a = Math.min(maxAlpha, node.alpha * (golden ? 1.8 : 1));
+          g.circle(rx, ry, r).fill({ color, alpha: a });
+          if (golden && life > 0.25) {
+            g.circle(rx, ry, Math.max(1, r * 0.48)).fill({
+              color: RUNTIME_COLORS.victoryGoldHot.color,
+              alpha: Math.min(0.85, a * 1.1),
+            });
+          }
         }
       }
     }
@@ -3703,14 +3781,20 @@ export class PixiRenderer {
       const bank5: BankIdx = pose.overrideActive ? pose.bankIdx : this.vfx.living.pilotBankIndex(p.pilot);
       const airframeId = p.loadout.airframeId;
       const id = airframeSpriteId(airframeId, p.pilot, bank5);
-      const blink = !pose.overrideActive && p.iFrames > 0 && ((world.tick >> 2) & 1) === 1;
-      const unitAlpha = blink ? 0.35 : 1;
+      const isInvuln = !pose.overrideActive && p.iFrames > 0;
+      const blink = isInvuln && !this.settings.reducedFlash && ((world.tick >> 2) & 1) === 1;
+      // Under `reducedFlash`, invulnerable pilots use steady readable opacity (0.65) instead of rapid blinking!
+      const unitAlpha = isInvuln ? (this.settings.reducedFlash ? 0.65 : blink ? 0.35 : 1) : 1;
 
       // Up to 3 simultaneous Swarm Boon wingman pods (Flank ±15,+8 · Missiles ±22,+12 · Point-Defense 0,+16)
       const wingmanLayouts = resolvePilotWingmanPods(p.loadout, p.boons);
       if (wingmanLayouts.length > 0) {
         const focusActive = p.droneFocusTicks > 0;
-        const focusPulse = focusActive ? 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 14) : 0;
+        const focusPulse = focusActive
+          ? this.settings.reducedFlash
+            ? 0.5
+            : 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 14)
+          : 0;
         for (let lIdx = 0; lIdx < wingmanLayouts.length; lIdx++) {
           const wingmanLayout = wingmanLayouts[lIdx]!;
           const pod = wingmanLayout.spriteId;
@@ -3733,7 +3817,7 @@ export class PixiRenderer {
               }
             }
             const d = this.place(pool, atlas, pod, pxPod, pyPod);
-            if (blink) d.alpha = 0.35;
+            if (unitAlpha < 1) d.alpha = unitAlpha;
             this.placeShadow(
               this.airShadowPool,
               pod,
@@ -3757,7 +3841,7 @@ export class PixiRenderer {
           if (pose.afterburnerScale !== 1) {
             jet.scale.set(jet.scale.x * Math.min(1.5, pose.afterburnerScale), jet.scale.y * pose.afterburnerScale);
           }
-          jet.alpha = blink ? 0.3 : 0.92;
+          jet.alpha = 0.92 * unitAlpha;
         }
       }
 
@@ -3778,7 +3862,7 @@ export class PixiRenderer {
             sp.scale.x *= pose.scaleX;
             return sp;
           })();
-      if (blink) s.alpha = 0.35;
+      if (unitAlpha < 1) s.alpha = unitAlpha;
       const shTex = this.shadowTexture(id);
       if (shTex && pose.shadowAlpha > 0.01) {
         const sh = this.airShadowPool.next(shTex);
@@ -3801,7 +3885,7 @@ export class PixiRenderer {
           const sx = ox * bankSideScale(ox < 0 ? -1 : 1, bank5) * pose.scaleX;
           const pod = this.place(pool, atlas, podId, x + sx, y + oy);
           pod.scale.x *= pose.scaleX;
-          if (blink) pod.alpha = 0.35;
+          if (unitAlpha < 1) pod.alpha = unitAlpha;
         }
       }
 
@@ -3816,11 +3900,11 @@ export class PixiRenderer {
           const sx = ox === 0 ? 0 : ox * propScaleX * pose.scaleX;
           const disc = this.place(pool, atlas, propId, x + sx, y + oy);
           disc.scale.x *= propScaleX * pose.scaleX;
-          disc.alpha = blink ? 0.3 : 0.88;
+          disc.alpha = 0.88 * unitAlpha;
         }
       }
 
-      this.drawWingtipPips(pool, p.weaponLevel, bank5, airframeId, s.position.x, s.position.y, blink);
+      this.drawWingtipPips(pool, p.weaponLevel, bank5, airframeId, s.position.x, s.position.y, unitAlpha);
 
       // S5 Cryo-zone pale frost rim on chilled pilots (`p.chillTicks > 0`)
       if (p.chillTicks > 0) {
@@ -3860,11 +3944,11 @@ export class PixiRenderer {
     airframeId: AirframeId,
     xRenderPx: number,
     yRenderPx: number,
-    blink: boolean,
+    unitAlpha: number,
   ): void {
     const pips = wingtipPips(weaponLevel, bank, airframeId);
     if (pips.length === 0) return;
-    const pulse = 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
+    const pulse = this.settings.reducedFlash ? 0.5 : 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
     const hot = pulse > 0.7;
     for (const pip of pips) {
       const s = pool.next(Texture.WHITE);
@@ -3879,7 +3963,7 @@ export class PixiRenderer {
         : hot
           ? RUNTIME_COLORS.wingPipHi.color
           : RUNTIME_COLORS.wingPip.color;
-      s.alpha = blink ? 0.35 : 0.75 + 0.25 * pulse;
+      s.alpha = (0.75 + 0.25 * pulse) * unitAlpha;
     }
   }
 
@@ -4124,11 +4208,16 @@ export class PixiRenderer {
       s.alpha = Math.min(1, ((c.maxTicks - c.ageTicks) / c.maxTicks) * 3);
     }
 
-    // Live-combat arcade banners (`sector_start`, `miniboss`, `boss_phase`) strictly on L5 (under L6 bullets!)
-    const l5Banner = this.vfx.banners.getLayerBanner('L5_ExplosionsPickups', this.settings.reducedFlash);
+    // Live-combat arcade banners (`sector_start`, `miniboss`, `boss_phase`, AND bullet-demoted `boss_warning`)
+    // strictly on L5 (under L6 bullets!) with dedicated backdrop Graphics strictly BEFORE banner text sprites!
+    this.l5BannerGraphics.clear();
+    this.l5BannerPool.begin();
+    const hasLiveBullets = hasActiveEnemyBullets(world);
+    const l5Banner = this.vfx.banners.getLayerBanner('L5_ExplosionsPickups', this.settings.reducedFlash, hasLiveBullets);
     if (l5Banner) {
-      this.drawArcadeBanner(l5Banner, g, pool);
+      this.drawArcadeBanner(l5Banner, this.l5BannerGraphics, this.l5BannerPool);
     }
+    this.l5BannerPool.end();
     pool.end();
 
     this.bombFlash.visible = this.vfx.bombFlashAlpha > 0;
@@ -4243,7 +4332,10 @@ export class PixiRenderer {
       if (b.shape === 'needle') {
         s.rotation = b.vx !== 0 || b.vy !== 0 ? faceVelocity(b.vx, b.vy) : (b.angleAng / 1024) * Math.PI * 2 - QUARTER_TURN;
       }
-      if (b.telegraphTicks > 0) s.alpha = ((world.tick >> 1) & 1) === 0 ? 0.55 : 0.3;
+      if (b.telegraphTicks > 0) {
+        // Under `reducedFlash`, non-beam bullet telegraphs hold steady readable opacity instead of rapid blinking!
+        s.alpha = this.settings.reducedFlash ? 0.55 : ((world.tick >> 1) & 1) === 0 ? 0.55 : 0.3;
+      }
     }
     pool.end();
   }
@@ -4510,17 +4602,16 @@ export class PixiRenderer {
       const stripeW = 8 * RENDER_SCALE;
       const period = stripeW * 2;
       const offTop = Math.round(view.chevronOffsetPx * RENDER_SCALE);
-      const offBot = period - offTop;
-      // Top tape scrolls right; bottom tape scrolls left (counter-scrolling!)
+      // Top tape scrolls right (+offTop); bottom tape scrolls left (-offTop) — true counter-scrolling!
       g.rect(0, yTop2x, RENDER_W, tapeH).fill({ color: view.chevronSecondaryColor, alpha: 0.92 * a });
       g.rect(0, yBot2x - tapeH, RENDER_W, tapeH).fill({ color: view.chevronSecondaryColor, alpha: 0.92 * a });
-      for (let x = -period; x < RENDER_W + period; x += period) {
+      for (let x = -period; x < RENDER_W + period * 2; x += period) {
         const tx = x + offTop;
         g.poly([tx, yTop2x + tapeH, tx + stripeW, yTop2x + tapeH, tx + stripeW + tapeH, yTop2x, tx + tapeH, yTop2x]).fill({
           color: view.chevronPrimaryColor,
           alpha: 0.95 * a,
         });
-        const bx = x - offBot;
+        const bx = x - offTop;
         g.poly([bx, yBot2x, bx + stripeW, yBot2x, bx + stripeW - tapeH, yBot2x - tapeH, bx - tapeH, yBot2x - tapeH]).fill({
           color: view.chevronPrimaryColor,
           alpha: 0.95 * a,
@@ -4575,14 +4666,16 @@ export class PixiRenderer {
       g.circle(rx, ry, radius * RENDER_SCALE).stroke({ width: 2 * RENDER_SCALE, color: RUNTIME_COLORS.shatterRing.color, alpha: ra * 0.8 });
       g.circle(rx, ry, Math.max(1, radius - 2) * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.shatterCore.color, alpha: ra });
     }
-    // Zero-bullet ceremonial arcade banners (`boss_warning`, `sector_clear`) on L8 upper-mid band (leaving y ∈ [180..360] open!)
-    const l8Banner = this.vfx.banners.getLayerBanner('L8_InWorldHUD', this.settings.reducedFlash);
+    // Zero-bullet ceremonial arcade banners (`boss_warning` ONLY when bullet-clear, `sector_clear`) on L8 upper-mid band
+    const hasLiveBullets = hasActiveEnemyBullets(frame.world);
+    const l8Banner = this.vfx.banners.getLayerBanner('L8_InWorldHUD', this.settings.reducedFlash, hasLiveBullets);
     if (l8Banner) {
       this.drawArcadeBanner(l8Banner, g, pool);
     }
+    const suppressLegacyBanner = l8Banner !== null || this.vfx.banners.isBossWarningActive();
     for (const c of this.vfx.callouts) {
       if (!c.active || c.layer !== 'L8_InWorldHUD') continue;
-      if (c.banner && l8Banner !== null) continue;
+      if (c.banner && suppressLegacyBanner) continue;
       // Strictly respect `settings.reducedFlash` (zero unconditional blink!).
       if (c.banner && !this.settings.reducedFlash && ((c.ageTicks >> 3) & 1) === 1) continue;
       const s = pool.next(this.textTexture(c.text, c.color));
@@ -4615,6 +4708,7 @@ export class PixiRenderer {
       setFilterArea(this.layers[id], null);
     }
     this.l0Water.filters = null;
+    this.waterFilterAttached = false;
     setFilterArea(this.l0Water, null);
     this.l2GroundAndBoss.filters = null;
     setFilterArea(this.l2GroundAndBoss, null);
@@ -4653,6 +4747,7 @@ export class PixiRenderer {
     this.playerShotPool.clearTextures();
     this.waterDebrisPool.clearTextures();
     this.fxPool.clearTextures();
+    this.l5BannerPool.clearTextures();
     this.bulletPool.clearTextures();
     this.hitboxPool.clearTextures();
     this.hudPool.clearTextures();
@@ -4676,6 +4771,7 @@ export class PixiRenderer {
     this.runtimeMounted = false;
     this.runtimeInitSourceHook = null;
     this.runtimeWarmupDrawHook = null;
+    TexturePool.removeScreen(this.sceneScreenUid);
     app?.destroy({ removeView: true }, { children: true });
   }
 }
