@@ -573,6 +573,7 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
   sector_start: {
     priority: 6,
     category: 'system',
+    cooldown: 0.2,
     steps: [s('sfx_radar_ping', 86, 0, 0.06, 0.55), s('sfx_radar_ping', 93, 0.09, 0.09, 0.65)],
   },
   /** 0.45 s 2-ping caution radar alert for mid-sector Elite Mini-Bosses. */
@@ -1083,6 +1084,8 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
       return { id: 'miniboss_caution', pitch: 0, gain: 1 };
     case 'victory_flyoff':
       return { id: 'victory_flyoff', pitch: 0, gain: 1 };
+    case 'sector_start':
+      return { id: 'sector_start', pitch: 0, gain: 1 };
     case 'beam_cancelled':
       return null;
     case 'ui_craft':
@@ -1176,6 +1179,11 @@ export class SfxRouter {
       if (item.dueAt < earliest) earliest = item.dueAt;
     }
     return earliest;
+  }
+
+  /** Drops any deferred triggers (e.g. post-boss-implosion `sector_clear` fanfare) without resetting cooldowns. */
+  clearPendingDelayed(): void {
+    this.delayed.length = 0;
   }
 
   reset(): void {

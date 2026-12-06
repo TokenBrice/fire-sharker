@@ -362,6 +362,21 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
     pushEvent(world.events, 'sector_cleared', world.tick);
     return { shouldSpawnBoss: null, sectorFinished: false };
   }
+  // Emit `sector_start` strictly once per eligible sector start (campaign / drop-in seg 0 tick 1; never in boss practice).
+  if (
+    t.segmentIndex === 0 &&
+    t.segmentTick === 0 &&
+    t.elasticSubWaveIndex === 0 &&
+    !t.isBossSegment &&
+    seg.kind !== 'boss' &&
+    world.rules.kind !== 'boss_practice'
+  ) {
+    const startEv = pushEvent(world.events, 'sector_start', world.tick);
+    if (startEv !== null) {
+      startEv.kind = t.sectorId;
+      startEv.value = t.sectorIndex;
+    }
+  }
   switch (seg.kind) {
     case 'fixed_set_piece':
       stepFixedSetPiece(world, seg, registry);

@@ -281,6 +281,8 @@ export interface RetrofitOfferState {
   pendingQueue: DraftKind[];
   /** v0.4 Offered Boon/Hammer cards per pilot (3 cards per unconfirmed pilot). */
   draftOptions: [DraftOption[], DraftOption[]];
+  /** v0.4 True when the active draft came from a defeated boss (preserves boss Rare/Duo odds on reroll). */
+  isBossDraft: boolean;
 }
 
 export interface WorldState {
@@ -612,6 +614,7 @@ const RETROFIT_OFFER: SchemaNode = schemaObj<RetrofitOfferState>({
   draftKind: STR,
   pendingQueue: arr(STR),
   draftOptions: { k: 'tuple', e: [arr(DRAFT_OPTION_SCHEMA), arr(DRAFT_OPTION_SCHEMA)] },
+  isBossDraft: BOOL,
 });
 const POOLS: SchemaNode = schemaObj<SimPools>({
   enemyBullets: { k: 'pool', f: rowFields(ENEMY_BULLET_DEFAULTS) },
@@ -1134,6 +1137,7 @@ export function createWorldState(config: WorldConfig): WorldState {
       draftKind: 'boon',
       pendingQueue: [],
       draftOptions: [[], []],
+      isBossDraft: false,
     },
     pools: createPools(),
     events: createEventRing(),

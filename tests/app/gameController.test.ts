@@ -1933,4 +1933,104 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(internal.preparingSector).toBe(true);
     expect(onSimTickSectors).not.toContain('sec_2_azure_armada');
   });
+
+  it('Astra P0-5: submitRetrofitAction immediately dispatches ONLY newly appended hammer_picked/boon_picked events to audio & VFX (even for P1 while P2 is choosing)', async () => {
+    const ingestedEventTypes: Array<{ pilot: number; type: string }> = [];
+    const fakeVfx = {
+      ingestEvents: vi.fn((ring: { events: ReadonlyArray<{ type: string; pilot: number }>; count: number }) => {
+        for (let i = 0; i < ring.count; i++) {
+          const e = ring.events[i]!;
+          ingestedEventTypes.push({ pilot: e.pilot, type: e.type });
+        }
+      }),
+    };
+    const fakeRenderer = {
+      vfx: fakeVfx,
+      init: vi.fn(async () => true),
+      prepareSector: vi.fn(),
+      onSimTick: vi.fn(),
+      render: vi.fn(),
+      resetVfx: vi.fn(),
+      setAccessibility: vi.fn(),
+      setCoverageOverlay: vi.fn(),
+      setLiveries: vi.fn(),
+      getLastCoverageStats: vi.fn(() => ({ coveredPx: 0, coverageRatio: 0 })),
+      dispose: vi.fn(),
+    } as unknown as PixiRenderer;
+
+    const c = await bootFresh({
+      disableRenderer: false,
+      createRenderer: () => fakeRenderer,
+    });
+    const internal = c as unknown as ControllerInternals & {
+      audio: {
+        handleEvents(events: readonly { type: string; pilot?: number }[]): void;
+        clearPendingDelayed(): void;
+      };
+    };
+    const dbg = window.__fireSharkerDebug!;
+
+    dbg.startDirectCombat({ mode: 'coop', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 99 });
+    c.mountCanvas(document.createElement('div'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const world = dbg.getWorldState()!;
+    // Open a Hades Hammer #1 draft in co-op; world.events now already contains `retrofit_offer_opened` at index 0!
+    world.rules = { ...world.rules, maxWeaponLevel: 6 };
+    world.phase = 'RetrofitOffer';
+    world.retrofitOffer.active = true;
+    world.retrofitOffer.draftKind = 'hammer_1';
+    world.retrofitOffer.isBossDraft = true;
+    world.retrofitOffer.confirmed = [false, false];
+    world.retrofitOffer.draftOptions = [
+      [{ kind: 'hammer_1', id: 'ham1_spread_flak', rarity: 'heroic', sponsorId: null, weaponId: 'wpn_spread', nextRank: 1 }],
+      [{ kind: 'boon', id: 'boon_volt_supercharge', rarity: 'rare', sponsorId: 'volt', weaponId: null, nextRank: 1 }],
+    ];
+    // Seed an earlier ring entry that MUST NOT be replayed on submitRetrofitAction.
+    world.events.count = 1;
+    world.events.events[0]!.type = 'retrofit_offer_opened';
+    world.events.events[0]!.pilot = 0;
+
+    const handleEventsSpy = vi.spyOn(internal.audio, 'handleEvents');
+
+    // 1. P1 picks Hammer while P2 is still choosing (`world.phase` remains `RetrofitOffer`).
+    c.submitRetrofitAction(0, 'pick_0');
+    expect(world.phase).toBe('RetrofitOffer');
+    expect(handleEventsSpy).toHaveBeenCalledTimes(1);
+    expect(handleEventsSpy.mock.calls[0]?.[0].map((e) => `${e.pilot}:${e.type}`)).toEqual(['0:hammer_picked']);
+    expect(fakeVfx.ingestEvents).toHaveBeenCalledTimes(1);
+    expect(ingestedEventTypes).toEqual([{ pilot: 0, type: 'hammer_picked' }]);
+
+    // 2. P2 picks Boon on the same frozen tick: ONLY P2's `boon_picked` is dispatched (never replaying P1 or earlier ring slots!).
+    handleEventsSpy.mockClear();
+    fakeVfx.ingestEvents.mockClear();
+    ingestedEventTypes.length = 0;
+
+    c.submitRetrofitAction(1, 'pick_0');
+    expect(world.phase).toBe('Playing');
+    expect(handleEventsSpy).toHaveBeenCalledTimes(1);
+    expect(handleEventsSpy.mock.calls[0]?.[0].map((e) => `${e.pilot}:${e.type}`)).toEqual(['1:boon_picked']);
+    expect(fakeVfx.ingestEvents).toHaveBeenCalledTimes(1);
+    expect(ingestedEventTypes).toEqual([{ pilot: 1, type: 'boon_picked' }]);
+  });
+
+  it('WT1-Rem Audio P1: abortToHangar and restartSortie clear pending delayed SFX so sector_clear never leaks into Hangar', async () => {
+    const c = await bootFresh();
+    const internal = c as unknown as ControllerInternals & {
+      audio: { clearPendingDelayed(): void };
+    };
+    c.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread' });
+    const clearSpy = vi.spyOn(internal.audio, 'clearPendingDelayed');
+
+    c.restartSortie();
+    await internal.settlePromise;
+    await Promise.resolve();
+    expect(clearSpy).toHaveBeenCalled();
+
+    clearSpy.mockClear();
+    c.abortToHangar();
+    await internal.settlePromise;
+    expect(clearSpy).toHaveBeenCalled();
+  });
 });

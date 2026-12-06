@@ -48,7 +48,8 @@ export type SimEventType =
   | 'player_chilled'
   | 'beam_cancelled'
   | 'miniboss_warning'
-  | 'victory_flyoff';
+  | 'victory_flyoff'
+  | 'sector_start';
 
 export type SimEventSize = 'small' | 'medium' | 'large';
 

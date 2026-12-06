@@ -755,8 +755,9 @@ export function isHadesBuildcraftWorld(world: WorldState): boolean {
   return false;
 }
 
-/** Appends a guaranteed v0.4 draft (`'boon' | 'hammer_1' | 'hammer_2'`) to `offer.pendingQueue`. */
+/** Appends a guaranteed v0.4 draft (`'boon' | 'hammer_1' | 'hammer_2'`) to `offer.pendingQueue` (strictly gated on Hades worlds). */
 export function queueDraft(world: WorldState, kind: DraftKind): void {
+  if (!isHadesBuildcraftWorld(world)) return;
   world.retrofitOffer.pendingQueue.push(kind);
 }
 
@@ -766,8 +767,9 @@ function pilotActiveWeapon(p: PlayerState): WeaponId {
     : (p.loadout.secondaryWeaponId ?? p.loadout.primaryWeaponId);
 }
 
+/** In Hades co-op, DownedBeacon pilots remain eligible for Boon/Hammer drafts (only Eliminated/SittingOut are excluded). */
 function canReceiveHadesDraft(p: PlayerState): boolean {
-  return p.active && p.status === 'Alive';
+  return p.active && p.status !== 'Eliminated' && p.status !== 'SittingOut';
 }
 
 function rollBoonRarity(
@@ -930,6 +932,7 @@ export function openDraftOffer(
   world.phase = 'RetrofitOffer';
   offer.active = true;
   offer.draftKind = draftKind;
+  offer.isBossDraft = isBossDraft;
   offer.pickIndex += 1;
   offer.confirmed = [false, false];
   offer.chosen = [null, null];
@@ -949,6 +952,7 @@ export function openDraftOffer(
 
   if (offer.confirmed[0] && offer.confirmed[1]) {
     offer.active = false;
+    offer.isBossDraft = false;
     world.phase = 'Playing';
     return false;
   }
@@ -968,10 +972,24 @@ function openNextQueuedDraft(world: WorldState, registry: ContentRegistry, isBos
   offer.pendingDrafts = 0;
   offer.draftTotal = 0;
   offer.active = false;
+  offer.isBossDraft = false;
   if (world.phase === 'RetrofitOffer') world.phase = 'Playing';
   // Never leave unused registry arg flagged.
   void registry;
   return false;
+}
+
+/** Drains `offer.pendingQueue` (e.g. post-boss Hammer/Boon + missed mid-sector crates) without adding an extra crate Boon. */
+export function openQueuedDrafts(
+  world: WorldState,
+  registry: ContentRegistry,
+  isBossDraft = false,
+): boolean {
+  if (!isHadesBuildcraftWorld(world) || world.retrofitOffer.pendingQueue.length === 0) return false;
+  if (world.retrofitOffer.draftTotal === 0) {
+    world.retrofitOffer.draftTotal = world.retrofitOffer.pendingQueue.length;
+  }
+  return openNextQueuedDraft(world, registry, isBossDraft);
 }
 
 function canReceiveRetrofitOffer(p: PlayerState): boolean {
@@ -989,9 +1007,9 @@ export function openRetrofitOffer(
   }
   if (isHadesBuildcraftWorld(world)) {
     if (world.retrofitOffer.pendingQueue.length > 0) {
-      if (world.retrofitOffer.draftTotal === 0) {
-        world.retrofitOffer.draftTotal = world.retrofitOffer.pendingQueue.length;
-      }
+      // Mid-sector crate pickup while drafts are already queued: preserve all queued drafts and append this crate's Boon.
+      world.retrofitOffer.pendingQueue.push('boon');
+      world.retrofitOffer.draftTotal = world.retrofitOffer.pendingQueue.length;
       return openNextQueuedDraft(world, registry, isBossDraft);
     }
     return openDraftOffer(world, 'boon', isBossDraft);
@@ -1003,6 +1021,7 @@ export function openRetrofitOffer(
   world.phase = 'RetrofitOffer';
   offer.active = true;
   offer.draftKind = 'boon';
+  offer.isBossDraft = false;
   offer.draftOptions = [[], []];
   offer.pickIndex += 1;
   offer.confirmed = [false, false];
@@ -1059,6 +1078,7 @@ export function burnDraftsToSalvage(world: WorldState): number {
   offer.pendingQueue.length = 0;
   offer.draftTotal = 0;
   offer.active = false;
+  offer.isBossDraft = false;
   if (world.phase === 'RetrofitOffer') world.phase = 'Playing';
   return payout;
 }
@@ -1143,7 +1163,7 @@ export function applyRetrofitCommand(world: WorldState, cmd: RetrofitCommand, re
     world.players[1].retrofitRerollsRemaining = offer.sharedRerollsRemaining;
     offer.rerollCounts[cmd.pilot] += 1;
     if (isHadesOffer) {
-      offer.draftOptions[cmd.pilot] = rollHadesDraftOptions(world, cmd.pilot, offer.draftKind, false);
+      offer.draftOptions[cmd.pilot] = rollHadesDraftOptions(world, cmd.pilot, offer.draftKind, offer.isBossDraft);
     } else {
       offer.options[cmd.pilot] = rollRetrofitOptions(world, cmd.pilot, registry);
     }
@@ -1164,14 +1184,21 @@ export function applyRetrofitCommand(world: WorldState, cmd: RetrofitCommand, re
         ev.kind = card.id;
         ev.weapon = weaponId;
         ev.value = HAMMERS[card.id].tier;
+        ev.xFx = p.x;
+        ev.yFx = p.y;
       }
     } else if (isBoonId(card.id)) {
       const def = BOONS[card.id];
       const existing = p.boons.find((b) => b.boonId === card.id);
       let newRank = 1;
+      let effectiveRarity: BoonRarity = card.rarity;
       if (existing !== undefined) {
         if (existing.rank >= def.maxRank) return false;
         existing.rank = minInt(def.maxRank, existing.rank + 1);
+        if (RARITY_ORDER[card.rarity] > RARITY_ORDER[existing.rarity]) {
+          existing.rarity = card.rarity;
+        }
+        effectiveRarity = existing.rarity;
         newRank = existing.rank;
       } else {
         if (p.boons.length >= MAX_BOONS_PER_PILOT) return false;
@@ -1181,7 +1208,9 @@ export function applyRetrofitCommand(world: WorldState, cmd: RetrofitCommand, re
       if (ev !== null) {
         ev.kind = card.id;
         ev.value = newRank;
-        ev.chain = RARITY_ORDER[card.rarity];
+        ev.chain = RARITY_ORDER[effectiveRarity];
+        ev.xFx = p.x;
+        ev.yFx = p.y;
       }
     } else {
       return false;
@@ -1190,6 +1219,7 @@ export function applyRetrofitCommand(world: WorldState, cmd: RetrofitCommand, re
     offer.confirmed[cmd.pilot] = true;
     if (offer.confirmed[0] && offer.confirmed[1]) {
       offer.active = false;
+      offer.isBossDraft = false;
       world.phase = 'Playing';
       if (offer.pendingQueue.length > 0) {
         if (!openNextQueuedDraft(world, registry, false)) {

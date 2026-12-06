@@ -30,6 +30,7 @@ import {
   CHILL_COOLDOWN_BPS,
   MAX_HADES_WEAPON_DMG_BPS,
   MAX_PERM_DPS_BONUS_BPS,
+  PILOT_SENTINEL_ID,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
   P_SUBSTEP_CAP_BPS,
@@ -112,13 +113,15 @@ const MICRO_MISSILE_RETARGET_TICKS = 6;
 const SWARM_MISSILE_BASE_CD = 72;
 const SWARM_MISSILE_BASE_DMG_SUB = 900;
 
-/** Sentinel IDs inside `p.beamGrazeCooldowns` (strictly <= -200, never evicted by tick compaction). */
-export const STATIC_ARC_COUNTER_SENTINEL_ID = -203;
-const QUICKDRAW_SURGE_SENTINEL_ID = -204;
-const SWARM_MISSILE_CD_SENTINEL_ID = -205;
-const SWARM_PD_CD_SENTINEL_ID = -206;
-const CADENCE_ACCUM_SENTINEL_ID = -207;
-const SEEKER_RR_SENTINEL_ID = -208;
+/** Centralized sentinel IDs inside `p.beamGrazeCooldowns` (strictly <= -200, never evicted by tick compaction). */
+export const STATIC_ARC_COUNTER_SENTINEL_ID = PILOT_SENTINEL_ID.STATIC_ARC_COUNTER;
+const QUICKDRAW_SURGE_SENTINEL_ID = PILOT_SENTINEL_ID.QUICKDRAW_SURGE;
+const SWARM_MISSILE_CD_SENTINEL_ID = PILOT_SENTINEL_ID.SWARM_MISSILE_CD;
+const SWARM_PD_CD_SENTINEL_ID = PILOT_SENTINEL_ID.SWARM_PD_CD;
+const SWARM_FLANK_CD_SENTINEL_ID = PILOT_SENTINEL_ID.SWARM_FLANK_CD;
+const CADENCE_ACCUM_SENTINEL_ID = PILOT_SENTINEL_ID.CADENCE_ACCUM;
+const SEEKER_RR_SENTINEL_ID = PILOT_SENTINEL_ID.SEEKER_RR;
+const OVERDRIVE_KILL_EXPIRES_SENTINEL_ID = PILOT_SENTINEL_ID.OVERDRIVE_KILL_EXPIRES;
 
 const ANGLE_MASK = 1023;
 const QUICKDRAW_SURGE_BONUS_BPS = 1_500;
@@ -196,6 +199,7 @@ function findSeekerTarget(
   focusHeld: boolean,
   rrIndex: number,
   excludeUid = -1,
+  allowBoss = true,
 ): EnemySlot | null {
   const enemies = world.pools.enemies;
   const eligible: EnemySlot[] = [];
@@ -204,7 +208,7 @@ function findSeekerTarget(
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i]!;
     if (e.uid === excludeUid) continue;
-    if (!isEligibleSeekerTarget(world, e, true)) continue;
+    if (!isEligibleSeekerTarget(world, e, allowBoss)) continue;
     eligible.push(e);
     if (e.bossPartId !== null && isBossCoreUid(world.boss, e.uid)) {
       if (unarmoredCores === null) unarmoredCores = [];
@@ -247,10 +251,10 @@ function findSeekerTarget(
   return eligible[pick]!;
 }
 
-function findEligibleSeekerByUid(world: WorldState, uid: number): EnemySlot | null {
+function findEligibleSeekerByUid(world: WorldState, uid: number, allowBoss = true): EnemySlot | null {
   if (uid < 0) return null;
   for (const e of world.pools.enemies) {
-    if (e.uid === uid) return isEligibleSeekerTarget(world, e, true) ? e : null;
+    if (e.uid === uid) return isEligibleSeekerTarget(world, e, allowBoss) ? e : null;
   }
   return null;
 }
@@ -284,8 +288,10 @@ function stepSeekerAndRicochetShots(world: WorldState, held: readonly [number, n
     const owner = world.players[shot.pilot];
     const focusHeld = (held[shot.pilot] & INPUT_BIT.FOCUS) !== 0;
     const instantRelock = (shot.hammerFlags & HAMMER_FLAG.SEEKER_MACROSS) !== 0;
+    // Non-boss-damaging shrapnel seekers (e.g. Swarm Echo rebound) never lock onto boss parts.
+    const allowBoss = !shot.isShrapnel;
 
-    let target = findEligibleSeekerByUid(world, shot.homingTargetUid);
+    let target = findEligibleSeekerByUid(world, shot.homingTargetUid, allowBoss);
     if (shot.retargetTimerTicks > 0) shot.retargetTimerTicks -= 1;
     const needRetarget =
       shot.retargetTimerTicks <= 0 ||
@@ -295,7 +301,7 @@ function stepSeekerAndRicochetShots(world: WorldState, held: readonly [number, n
       shot.retargetTimerTicks = SEEKER_RETARGET_TICKS;
       if (focusHeld || target === null) {
         const rr = getSentinel(owner, SEEKER_RR_SENTINEL_ID);
-        target = findSeekerTarget(world, shot.x, shot.y, owner.x, focusHeld, rr);
+        target = findSeekerTarget(world, shot.x, shot.y, owner.x, focusHeld, rr, -1, allowBoss);
         setSentinel(owner, SEEKER_RR_SENTINEL_ID, rr + 1);
         shot.homingTargetUid = target !== null ? target.uid : -1;
       }
@@ -330,7 +336,8 @@ export function spawnReboundSeeker(
   const index = allocPlayerShot(world);
   if (index === -1) return;
   const shot = world.pools.playerShots[index] as PlayerShotSlot;
-  const target = findSeekerTarget(world, fromX, fromY, p.x, false, 0, killedUid);
+  // Swarm Echo rebound seekers are shrapnel (non-boss-damaging) so never lock onto boss parts.
+  const target = findSeekerTarget(world, fromX, fromY, p.x, false, 0, killedUid, false);
   const ang = target !== null ? (fxAtan2(target.y - fromY, target.x - fromX) & ANGLE_MASK) : ANGLE_UP;
   const speedFx = hasActiveHammer(p.hammers, 'wpn_seeker', 'ham2_seeker_proximity_fuse')
     ? scaleBps(1792, SEEKER_PROXIMITY_SPEED_BPS)
@@ -421,10 +428,14 @@ function computeEffectiveCooldown(
 ): number {
   let cd = baseCooldown;
 
-  // Cadence boosts (`boon_inferno_blazing_overdrive` at high streak & `ham2_seeker_focus_overclock`).
+  // Cadence boosts (`boon_inferno_blazing_overdrive` during active medal/graze streak or rolling kill window & `ham2_seeker_focus_overclock`).
   let speedUpBps = 0;
   const overdriveBps = getActiveBoonValue(p.boons, 'boon_inferno_blazing_overdrive');
-  if (overdriveBps > 0 && (world.economy.medalChainBps >= 2_500 || p.stats.kills >= 3)) {
+  const hasOverdriveStreak =
+    world.economy.medalChainBps >= 2_500 ||
+    world.economy.grazeMomentumBps >= 2_500 ||
+    getSentinel(p, OVERDRIVE_KILL_EXPIRES_SENTINEL_ID) > world.tick;
+  if (overdriveBps > 0 && hasOverdriveStreak) {
     speedUpBps += minInt(overdriveBps, 2_000);
   }
   if (focusHeld && weaponId === 'wpn_seeker' && hasActiveHammer(p.hammers, 'wpn_seeker', 'ham2_seeker_focus_overclock')) {
@@ -557,10 +568,16 @@ function fireWeapon(
     p.railShotCounter = isHyperVolley ? 0 : p.railShotCounter + 1;
   }
 
-  // Static Arc volley counter (every 6th volley enables Static Arc fork on first impact).
+  // Static Arc volley counter: tag every 6th volley with `HAMMER_FLAG.STATIC_ARC_VOLLEY` (gated by volley, not wall clock).
+  let volleyHammerFlags = hammerFlags;
   if (hasActiveBoon(p.boons, 'boon_volt_static_arc')) {
     const nextCount = getSentinel(p, STATIC_ARC_COUNTER_SENTINEL_ID) + 1;
-    setSentinel(p, STATIC_ARC_COUNTER_SENTINEL_ID, nextCount >= 6 ? 0 : nextCount);
+    if (nextCount >= 6) {
+      setSentinel(p, STATIC_ARC_COUNTER_SENTINEL_ID, 0);
+      volleyHammerFlags |= HAMMER_FLAG.STATIC_ARC_VOLLEY;
+    } else {
+      setSentinel(p, STATIC_ARC_COUNTER_SENTINEL_ID, nextCount);
+    }
   }
 
   for (let emIdx = 0; emIdx < tierDef.emitters.length; emIdx++) {
@@ -578,7 +595,7 @@ function fireWeapon(
       ordnanceBreaker,
       choke,
       focusHeld,
-      hammerFlags,
+      volleyHammerFlags,
       isHyperVolley,
     );
   }
@@ -599,7 +616,7 @@ function fireWeapon(
       ordnanceBreaker,
       choke,
       focusHeld,
-      hammerFlags,
+      volleyHammerFlags,
       false,
     );
   }
@@ -607,7 +624,7 @@ function fireWeapon(
   // `ham1_beam_refraction`: +/-12 deg (+/-34 Ang) slim flanking beams (<= 4 px) collapsing to +/-8 Ang on FOCUS.
   if (weaponId === 'wpn_beam' && (hammerFlags & HAMMER_FLAG.BEAM_REFRACTION) !== 0) {
     const coreEmitter = tierDef.emitters[0]!;
-    const refrDmg = scaleBps(coreEmitter.damageSub, 2_500);
+    const refrDmg = scaleBps(coreEmitter.damageSub, 2_000);
     spawnEmitterShots(
       world,
       p,
@@ -632,12 +649,12 @@ function fireWeapon(
       ordnanceBreaker,
       false,
       focusHeld,
-      hammerFlags,
+      volleyHammerFlags,
       false,
     );
   }
 
-  // `ham1_seeker_macross`: +2 micro-seekers per volley (damage tuned cleanly inside <= 1.35x Hammer #1 cap).
+  // `ham1_seeker_macross`: +2 micro-seekers per volley (damage tuned cleanly inside <= 1.35x Hammer #1 cap across Lv 1-6).
   if (weaponId === 'wpn_seeker' && (hammerFlags & HAMMER_FLAG.SEEKER_MACROSS) !== 0) {
     const seekerEm = tierDef.emitters[tierDef.emitters.length - 1]!;
     spawnEmitterShots(
@@ -648,7 +665,7 @@ function fireWeapon(
       0,
       {
         ...seekerEm,
-        damageSub: scaleBps(seekerEm.damageSub, 3_000),
+        damageSub: scaleBps(seekerEm.damageSub, 2_500),
         count: 2,
         spreadAng: minInt(160, seekerEm.spreadAng + 24),
       },
@@ -658,7 +675,7 @@ function fireWeapon(
       ordnanceBreaker,
       false,
       focusHeld,
-      hammerFlags,
+      volleyHammerFlags,
       false,
     );
   }
@@ -1079,50 +1096,54 @@ function stepSwarmBoons(
   const missileCount = getActiveBoonValue(p.boons, 'boon_swarm_micro_missile');
   const pdBaseCd = getActiveBoonValue(p.boons, 'boon_swarm_point_defense');
 
-  // 1. Flank Turrets (±15,+8 px auto-tracking pods) using p.droneCooldownTicks.
-  if (flankDmgBase > 0 && p.droneCooldownTicks === 0) {
-    const target = findSeekerTarget(world, p.x, p.y, p.x, focusHeld, 0);
-    if (firing || target !== null) {
-      const dartDmg = scaleBps(flankDmgBase, BPS_ONE + syncBps);
-      const pods: readonly (readonly [number, number])[] = [
-        [-FLANK_POD_OFFSET_X_FX, ANGLE_UP - FLANK_POD_CANT_ANG],
-        [FLANK_POD_OFFSET_X_FX, ANGLE_UP + FLANK_POD_CANT_ANG],
-      ];
-      let spawned = false;
-      for (const [offsetX, defaultAng] of pods) {
-        const index = allocPlayerShot(world);
-        if (index === -1) continue;
-        const shot = world.pools.playerShots[index] as PlayerShotSlot;
-        const podX = p.x + offsetX;
-        const podY = p.y + FLANK_BOON_OFFSET_Y_FX;
-        const ang =
-          target !== null ? (fxAtan2(target.y - podY, target.x - podX) & ANGLE_MASK) : defaultAng;
-        shot.pilot = p.pilot;
-        shot.weaponId = weaponId;
-        shot.evolutionId = null;
-        shot.weaponLevel = p.weaponLevel;
-        shot.x = podX;
-        shot.y = podY;
-        shot.prevX = podX;
-        shot.prevY = podY;
-        shot.originX = podX;
-        shot.originY = podY;
-        shot.vx = fxMul(fxCos(ang), FLANK_DART_SPEED_FX);
-        shot.vy = fxMul(fxSin(ang), FLANK_DART_SPEED_FX);
-        shot.radiusFx = FLANK_DART_RADIUS_FX;
-        shot.damageSub = dartDmg;
-        shot.pierceRemaining = 0;
-        shot.maxAgeTicks = FLANK_DART_MAX_AGE_TICKS;
-        shot.rangeFx = FLANK_DART_SPEED_FX * FLANK_DART_MAX_AGE_TICKS;
-        shot.hardRangeCapFx = 0;
-        shot.isWingman = true;
-        shot.ordnanceBreaker = false;
-        shot.hammerFlags = HAMMER_FLAG.SWARM_BOON_SHOT;
-        spawned = true;
-      }
-      if (spawned) {
-        p.droneCooldownTicks = applyWingmanCooldown(p, SWARM_FLANK_BASE_CD, focusHeld);
-        emitWingmanFired(world, p, 'flank_turrets');
+  // 1. Flank Turrets (±15,+8 px auto-tracking pods) using dedicated sentinel cooldown (independent from legacy wingman).
+  if (flankDmgBase > 0) {
+    const nextReadyTick = getSentinel(p, SWARM_FLANK_CD_SENTINEL_ID);
+    if (world.tick >= nextReadyTick) {
+      const target = findSeekerTarget(world, p.x, p.y, p.x, focusHeld, 0);
+      if (firing || target !== null) {
+        const dartDmg = scaleBps(flankDmgBase, BPS_ONE + syncBps);
+        const pods: readonly (readonly [number, number])[] = [
+          [-FLANK_POD_OFFSET_X_FX, ANGLE_UP - FLANK_POD_CANT_ANG],
+          [FLANK_POD_OFFSET_X_FX, ANGLE_UP + FLANK_POD_CANT_ANG],
+        ];
+        let spawned = false;
+        for (const [offsetX, defaultAng] of pods) {
+          const index = allocPlayerShot(world);
+          if (index === -1) continue;
+          const shot = world.pools.playerShots[index] as PlayerShotSlot;
+          const podX = p.x + offsetX;
+          const podY = p.y + FLANK_BOON_OFFSET_Y_FX;
+          const ang =
+            target !== null ? (fxAtan2(target.y - podY, target.x - podX) & ANGLE_MASK) : defaultAng;
+          shot.pilot = p.pilot;
+          shot.weaponId = weaponId;
+          shot.evolutionId = null;
+          shot.weaponLevel = p.weaponLevel;
+          shot.x = podX;
+          shot.y = podY;
+          shot.prevX = podX;
+          shot.prevY = podY;
+          shot.originX = podX;
+          shot.originY = podY;
+          shot.vx = fxMul(fxCos(ang), FLANK_DART_SPEED_FX);
+          shot.vy = fxMul(fxSin(ang), FLANK_DART_SPEED_FX);
+          shot.radiusFx = FLANK_DART_RADIUS_FX;
+          shot.damageSub = dartDmg;
+          shot.pierceRemaining = 0;
+          shot.maxAgeTicks = FLANK_DART_MAX_AGE_TICKS;
+          shot.rangeFx = FLANK_DART_SPEED_FX * FLANK_DART_MAX_AGE_TICKS;
+          shot.hardRangeCapFx = 0;
+          shot.isWingman = true;
+          shot.ordnanceBreaker = false;
+          shot.hammerFlags = HAMMER_FLAG.SWARM_BOON_SHOT;
+          spawned = true;
+        }
+        if (spawned) {
+          const cd = applyWingmanCooldown(p, SWARM_FLANK_BASE_CD, focusHeld);
+          setSentinel(p, SWARM_FLANK_CD_SENTINEL_ID, world.tick + cd);
+          emitWingmanFired(world, p, 'flank_turrets');
+        }
       }
     }
   }

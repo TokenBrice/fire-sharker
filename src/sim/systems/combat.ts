@@ -23,6 +23,7 @@ import {
 } from '@content/types';
 import {
   BEAM_GRAZE_COOLDOWN_TICKS,
+  BLAZING_OVERDRIVE_KILL_WINDOW_TICKS,
   BOMB_EMP_MAX_BULLETS,
   BOMB_FRAG_GRAZE_DIRECT,
   BOMB_MAX_HOLD_TICKS,
@@ -36,6 +37,7 @@ import {
   DEATHBOMB_WINDOW_TICKS,
   DEATH_CLEAR_RADIUS_FX,
   MAX_ARC_BOLTS_PER_PILOT,
+  PILOT_SENTINEL_ID,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
   PLAYER_GRAZE_R_FX,
@@ -104,7 +106,7 @@ import {
   spawnPickup,
 } from './economy';
 import { mirrorMinChargeRechargeTicks } from './progression';
-import { STATIC_ARC_COUNTER_SENTINEL_ID, spawnBarrageProtocolSalvo, spawnReboundSeeker } from './weapons';
+import { spawnBarrageProtocolSalvo, spawnReboundSeeker } from './weapons';
 
 /* ------------------------------------------------------------------ */
 /* Tunables                                                            */
@@ -183,13 +185,14 @@ const REVENGE_BULLET_RADIUS_FX = 384;
 const REVENGE_BULLET_DAMAGE_SUB = 100;
 const REVENGE_BULLET_MAX_AGE_TICKS = 600;
 
-/** Negative sentinels in `beamGrazeCooldowns` for Beam Harmonic Resonance & v0.4 boss DPS caps (<= -200). */
-const BEAM_RESONANCE_TARGET_ID = -201;
-const BEAM_RESONANCE_HITS_ID = -202;
-const SWARM_BOSS_WINDOW_START_ID = -203;
-const SWARM_BOSS_WINDOW_DMG_ID = -204;
-const HADES_BOSS_WINDOW_START_ID = -205;
-const HADES_BOSS_WINDOW_DMG_ID = -206;
+/** Centralized sentinels in `beamGrazeCooldowns` for Beam Harmonic Resonance & v0.4 boss DPS caps (<= -200). */
+const BEAM_RESONANCE_TARGET_ID = PILOT_SENTINEL_ID.BEAM_RESONANCE_TARGET;
+const BEAM_RESONANCE_HITS_ID = PILOT_SENTINEL_ID.BEAM_RESONANCE_HITS;
+const SWARM_BOSS_WINDOW_START_ID = PILOT_SENTINEL_ID.SWARM_BOSS_WINDOW_START;
+const SWARM_BOSS_WINDOW_DMG_ID = PILOT_SENTINEL_ID.SWARM_BOSS_WINDOW_DMG;
+const HADES_BOSS_WINDOW_START_ID = PILOT_SENTINEL_ID.HADES_BOSS_WINDOW_START;
+const HADES_BOSS_WINDOW_DMG_ID = PILOT_SENTINEL_ID.HADES_BOSS_WINDOW_DMG;
+const OVERDRIVE_KILL_EXPIRES_ID = PILOT_SENTINEL_ID.OVERDRIVE_KILL_EXPIRES;
 /** Per-60t boss-part caps (9.5% Swarm <= 10%; 192% full Hades build <= 200% even across boundary ticks). */
 const SWARM_BOSS_CAP_BPS_SAFE = 950;
 const HADES_BOSS_CAP_BPS_SAFE = 19_200;
@@ -225,6 +228,12 @@ function setCombatSentinel(p: PlayerState, id: number, value: number): void {
     }
   }
   p.beamGrazeCooldowns.push({ beamId: id, expiresTick: value });
+}
+
+/** Increments pilot kill counter and refreshes the rolling kill window for Inferno `boon_inferno_blazing_overdrive`. */
+function recordPilotKill(world: WorldState, p: PlayerState): void {
+  p.stats.kills += 1;
+  setCombatSentinel(p, OVERDRIVE_KILL_EXPIRES_ID, world.tick + BLAZING_OVERDRIVE_KILL_WINDOW_TICKS);
 }
 
 function bossCoreArmorMultBps(world: WorldState, registry: ContentRegistry): number {
@@ -278,7 +287,7 @@ function applyNonBossAoePulse(
     const res = secondaryDamage(world, e, damageSub, source, registry, shooter);
     if (!res.applied) continue;
     hitAny = true;
-    if (e.hpSub <= 0) shooter.stats.kills += 1;
+    if (e.hpSub <= 0) recordPilotKill(world, shooter);
     const hit = pushEvent(world.events, 'enemy_hit', world.tick, shooter.pilot);
     if (hit !== null) {
       hit.armored = res.armored;
@@ -436,7 +445,7 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     e.hpSub -= spent;
     e.lastHitSource = 'bomb';
     bossBudget -= spent;
-    if (e.hpSub <= 0) p.stats.kills += 1;
+    if (e.hpSub <= 0) recordPilotKill(world, p);
   }
   // Pass 2 — remaining shared budget hits surviving cores, each obeying its own `armorGroup`
   // tick-start snapshot (`coreArmorMultBps` while any hardpoint in its group stood at tick start).
@@ -465,7 +474,7 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     if (!e.active || e.hpSub <= 0 || !e.shutterOpen) continue;
     e.hpSub -= BOMB_ENEMY_DAMAGE_SUB;
     e.lastHitSource = 'bomb';
-    if (e.hpSub <= 0) p.stats.kills += 1;
+    if (e.hpSub <= 0) recordPilotKill(world, p);
   }
 
   // `rf_bomb_shrapnel` or `boon_ballistics_bomb_shrapnel`: radial shards that only damage non-boss enemies.
@@ -1263,13 +1272,13 @@ function pushPilotOutOfAirBoss(
 }
 
 /** Shielded airborne ram: pushes light airborne craft away and deals 2,500 SubHp (or Aegis Shielded Ram Boon value) with `lastHitSource = 'ram'` (0 Capacitor). */
-function applyShieldedAirborneRam(p: PlayerState, e: EnemySlot): void {
+function applyShieldedAirborneRam(world: WorldState, p: PlayerState, e: EnemySlot): void {
   if (e.bossPartId !== null || e.layer !== 'air') return;
   if (maxInt(e.maxHpSub, e.hpSub) > LIGHT_AIR_MAX_HP_SUB) return;
   const boonRamDmg = getActiveBoonValue(p.boons, 'boon_aegis_shielded_ram');
   e.hpSub -= maxInt(SHIELD_RAM_DAMAGE_SUB, boonRamDmg);
   e.lastHitSource = 'ram';
-  if (e.hpSub <= 0) p.stats.kills += 1;
+  if (e.hpSub <= 0) recordPilotKill(world, p);
   const pushFx = p.loadout.shatterRamBoost || boonRamDmg > 0 ? SHIELD_RAM_BOOST_PUSH_FX : SHIELD_RAM_PUSH_FX;
   const dx = e.x - p.x;
   const dy = e.y - p.y;
@@ -1382,7 +1391,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
         if (struckEnemy !== null) {
           const outcome = resolveCoreHit(world, p, registry);
           if (outcome === 'shatter' && struckEnemy.bossPartId === null) {
-            applyShieldedAirborneRam(p, struckEnemy);
+            applyShieldedAirborneRam(world, p, struckEnemy);
           }
           hitResolved = true;
         }
@@ -1578,7 +1587,7 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
           const res = secondaryDamage(world, sparkTarget, GRAZE_SPARK_DAMAGE_SUB, 'arc', registry, p);
           if (res.applied) {
             grazeSparksUsed += 1;
-            if (sparkTarget.hpSub <= 0) p.stats.kills += 1;
+            if (sparkTarget.hpSub <= 0) recordPilotKill(world, p);
             const arcEv = pushEvent(world.events, 'evolution_proc', world.tick, p.pilot);
             if (arcEv !== null) {
               arcEv.kind = 'arc_chain';
@@ -1903,7 +1912,7 @@ function spawnFlakShrapnel(
   }
 }
 
-/** Secondary damage honoring per-group boss-core armor, `armorBps` + `rf_armor_breaker`, and closed shutters. */
+/** Secondary damage honoring per-group boss-core armor, `armorBps` + `rf_armor_breaker`, closed shutters, and Hades boss DPS cap. */
 function secondaryDamage(
   world: WorldState,
   e: EnemySlot,
@@ -1920,6 +1929,28 @@ function secondaryDamage(
     const effectiveArmor = effectiveEnemyArmorBps(e, shooter, 0);
     dmg = scaleBps(dmg, BPS_ONE - effectiveArmor);
     if (effectiveArmor > 0) armored = true;
+  }
+  // Route secondary damage on boss parts (arcs, graze sparks, swap shockwaves) through the Hades per-second boss cap bucket.
+  if (
+    e.bossPartId !== null &&
+    shooter !== undefined &&
+    (shooter.boons.length > 0 || shooter.hammers.length > 0)
+  ) {
+    const activeWpnId =
+      shooter.activeWeaponSlot === 0
+        ? shooter.loadout.primaryWeaponId
+        : (shooter.loadout.secondaryWeaponId ?? shooter.loadout.primaryWeaponId);
+    const weaponDef = registry.weapons[activeWpnId];
+    const hadesBudget = scaleBps(baseWeaponDpsSub(weaponDef, shooter.weaponLevel), HADES_BOSS_CAP_BPS_SAFE);
+    dmg = clampPerSecondBossBucket(
+      world,
+      shooter,
+      HADES_BOSS_WINDOW_START_ID,
+      HADES_BOSS_WINDOW_DMG_ID,
+      hadesBudget,
+      dmg,
+    );
+    if (dmg <= 0) return { applied: false, armored };
   }
   e.hpSub -= dmg;
   e.lastHitSource = source;
@@ -1951,7 +1982,7 @@ function applySplash(
     if (!res.applied) continue;
     triggered = true;
     if (e.hpSub <= 0) {
-      shooter.stats.kills += 1;
+      recordPilotKill(world, shooter);
       if (s.evolutionId === 'evol_spread_buckshot') creditBuckshotCloseKill(world, shooter, e);
     }
     const hit = pushEvent(world.events, 'enemy_hit', world.tick, s.pilot);
@@ -2040,7 +2071,7 @@ function applyArc(
     } else {
       s.hitUids.push(ARC_HIT_UID_OFFSET - best.uid);
     }
-    if (best.hpSub <= 0) shooter.stats.kills += 1;
+    if (best.hpSub <= 0) recordPilotKill(world, shooter);
 
     // Inferno x Volt Duo (`duo_plasma_storm`): Volt arcs detonate burning enemies.
     if (hasPlasmaStorm && best.burnTicks > 0 && best.bossPartId === null) {
@@ -2317,7 +2348,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
       let buckshotCloseKill = false;
       const killed = e.hpSub <= 0;
       if (killed) {
-        shooter.stats.kills += 1;
+        recordPilotKill(world, shooter);
         if (s.evolutionId === 'evol_spread_buckshot') {
           buckshotCloseKill = creditBuckshotCloseKill(world, shooter, e);
         }
@@ -2484,13 +2515,13 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
           );
         }
 
-        // Volt `boon_volt_static_arc`: every 6th volley forks lightning bolt (<= 12% boss cap, shared 6-bolt cap).
+        // Volt `boon_volt_static_arc`: every 6th volley (tagged by `HAMMER_FLAG.STATIC_ARC_VOLLEY`) forks lightning bolt (<= 12% boss cap, shared 6-bolt cap).
         const staticArcBps = getActiveBoonValue(shooter.boons, 'boon_volt_static_arc');
         if (
           staticArcBps > 0 &&
           !s.isArc &&
           !staticArcUsedThisTick[s.pilot] &&
-          getCombatSentinel(shooter, STATIC_ARC_COUNTER_SENTINEL_ID) === 0
+          (s.hammerFlags & HAMMER_FLAG.STATIC_ARC_VOLLEY) !== 0
         ) {
           staticArcUsedThisTick[s.pilot] = true;
           applyArc(
@@ -2567,7 +2598,7 @@ function stepHazardsAndBurn(world: WorldState, registry: ContentRegistry): void 
       for (const e of enemies) {
         if (e.active && e.hpSub > 0 && fxWithinRadius(h.x, h.y, e.x, e.y, h.radiusFx)) {
           const res = secondaryDamage(world, e, h.damageSub, 'shockwave', registry, pilot);
-          if (res.applied && e.hpSub <= 0) pilot.stats.kills += 1;
+          if (res.applied && e.hpSub <= 0) recordPilotKill(world, pilot);
         }
       }
     }
@@ -2595,7 +2626,7 @@ function stepHazardsAndBurn(world: WorldState, registry: ContentRegistry): void 
     e.lastHitSource = 'burn';
     e.burnTicks -= 1;
     if (e.burnTicks <= 0) e.burnDpsSub = 0;
-    if (e.hpSub <= 0) burner.stats.kills += 1;
+    if (e.hpSub <= 0) recordPilotKill(world, burner);
   }
 }
 

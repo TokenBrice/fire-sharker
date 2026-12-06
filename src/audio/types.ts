@@ -58,7 +58,8 @@ export type AudioSimEventType =
   | 'player_chilled'
   | 'beam_cancelled'
   | 'miniboss_warning'
-  | 'victory_flyoff';
+  | 'victory_flyoff'
+  | 'sector_start';
 
 export type AudioEventType = AudioSimEventType | UiCueType;
 

@@ -121,6 +121,37 @@ export const SWARM_BOSS_DAMAGE_CAP_BPS = 1_000;
 /** Safety bullet-clear shockwave radius on hull death (48 px). */
 export const DEATH_CLEAR_RADIUS_FX = 12_288;
 
+/**
+ * Centralized sentinel IDs stored in `PlayerState.beamGrazeCooldowns`.
+ * All values are strictly `<= -200` (never evicted by beam-graze tick compaction
+ * and never colliding with positive enemy beam UIDs) and guaranteed unique across systems.
+ */
+export const PILOT_SENTINEL_ID = {
+  // combat.ts — Beam Harmonic Resonance & per-second boss-part DPS cap buckets
+  BEAM_RESONANCE_TARGET: -201,
+  BEAM_RESONANCE_HITS: -202,
+  SWARM_BOSS_WINDOW_START: -203,
+  SWARM_BOSS_WINDOW_DMG: -204,
+  HADES_BOSS_WINDOW_START: -205,
+  HADES_BOSS_WINDOW_DMG: -206,
+
+  // weapons.ts & input.ts — Volley counters, timers, accumulators & Swarm pod cooldowns
+  STATIC_ARC_COUNTER: -207,
+  QUICKDRAW_SURGE: -208,
+  SWARM_MISSILE_CD: -209,
+  SWARM_PD_CD: -210,
+  SWARM_FLANK_CD: -211,
+  CADENCE_ACCUM: -212,
+  SEEKER_RR: -213,
+
+  // combat.ts / economy.ts / weapons.ts — Rolling grace & Blazing Overdrive kill-window timers
+  KILL_SURGE_CHAIN_GRACE: -214,
+  OVERDRIVE_KILL_EXPIRES: -215,
+} as const;
+
+/** Rolling kill-window duration (3.0 s) keeping Inferno `boon_inferno_blazing_overdrive` active after a kill. */
+export const BLAZING_OVERDRIVE_KILL_WINDOW_TICKS = 180;
+
 /** Number of P icons needed to advance from `level` to `level + 1` (0 when already at `maxLevel`). */
 export function pIconsRequiredForNextTier(
   level: WeaponLevel,

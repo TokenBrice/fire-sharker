@@ -677,7 +677,7 @@ export const HAMMERS_TIER1: Readonly<Record<Hammer1Id, HammerDef>> = {
     tier: 1,
     name: 'Refraction Prism',
     description: 'Adds +/-12 deg slim flanking beams that collapse inward on FOCUS.',
-    singleTargetBps: 11_000,
+    singleTargetBps: 10_500,
   },
   ham1_seeker_macross: {
     id: 'ham1_seeker_macross',
@@ -685,7 +685,7 @@ export const HAMMERS_TIER1: Readonly<Record<Hammer1Id, HammerDef>> = {
     tier: 1,
     name: 'Overlock Swarm',
     description: '+2 micro-seekers per volley with instant relock chain on target kill.',
-    singleTargetBps: 11_500,
+    singleTargetBps: 11_000,
   },
   ham1_seeker_breach: {
     id: 'ham1_seeker_breach',
@@ -881,6 +881,11 @@ const INVERSE_COOLDOWN_BOONS: Readonly<Record<string, number>> = {
   boon_aegis_afterburner_thrusters: 90,
 };
 
+/** Hard Heroic rarity scaling ceilings so utility/cadence Boons never break playfield geometry or pacing. */
+const MAX_MEDAL_TRACTOR_FX = 19_456; // 76 px
+const MAX_GRAZE_RADAR_FX = 3_072; // 12 px
+const MAX_FOCUS_OVERCLOCK_BPS = 17_500; // 1.75x
+
 /**
  * Pure integer Boon value lookup applying rank (1..maxRank) and rarity scalar (`1.0x / 1.3x / 1.6x`).
  * Inverse cooldown Boons scale downward with rarity while honoring hard survival floors
@@ -914,13 +919,21 @@ export function getBoonEffectiveValue(boonId: BoonId, rank: number, rarity: Boon
     return base + bonus;
   }
   if (boonId === 'boon_swarm_focus_overclock') {
-    // Base is 15_000..17_000 (1.5x..1.7x); scale only the bonus above 10_000.
+    // Base is 15_000..17_000 (1.5x..1.7x); scale only the bonus above 10_000, clamped <= 1.75x.
     const bonus = base - 10_000;
     const scaledBonus = ((bonus * multBps) - ((bonus * multBps) % 10_000)) / 10_000;
-    return 10_000 + scaledBonus;
+    const v = 10_000 + scaledBonus;
+    return v > MAX_FOCUS_OVERCLOCK_BPS ? MAX_FOCUS_OVERCLOCK_BPS : v;
   }
   const prod = base * multBps;
-  return (prod - (prod % 10_000)) / 10_000;
+  const res = (prod - (prod % 10_000)) / 10_000;
+  if (boonId === 'boon_aegis_medal_tractor') {
+    return res > MAX_MEDAL_TRACTOR_FX ? MAX_MEDAL_TRACTOR_FX : res;
+  }
+  if (boonId === 'boon_volt_graze_radar') {
+    return res > MAX_GRAZE_RADAR_FX ? MAX_GRAZE_RADAR_FX : res;
+  }
+  return res;
 }
 
 /** Returns all Duo Boon IDs eligible for a pilot owning `ownedSponsors` and `ownedBoonIds`. */
@@ -973,6 +986,8 @@ export const HAMMER_FLAG = {
   RAIL_HYPER_RESONANCE: 1 << 28,
   RAIL_TUNGSTEN_CORE: 1 << 29,
   SWARM_BOON_SHOT: 1 << 30,
+  /** Tagged on every 6th weapon volley when Volt `boon_volt_static_arc` is active. */
+  STATIC_ARC_VOLLEY: 1 << 31,
 } as const;
 
 export const HAMMER_ID_TO_FLAG: Readonly<Record<HammerId, number>> = {

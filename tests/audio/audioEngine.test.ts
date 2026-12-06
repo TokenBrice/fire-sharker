@@ -2858,6 +2858,7 @@ describe('v0.4 WT1C — Seeker/Rail Weapons, Hades Progression, Klaxon Ducking &
       [ev('ui_craft'), 'ui_craft'],
       [ev('miniboss_warning'), 'miniboss_caution'],
       [ev('victory_flyoff'), 'victory_flyoff'],
+      [ev('sector_start'), 'sector_start'],
       [ev('boss_enrage'), 'boss_enrage'],
       [ev('boss_wind_cue'), 'boss_wind_cue'],
       [ev('player_chilled'), 'player_chilled'],
@@ -2875,6 +2876,7 @@ describe('v0.4 WT1C — Seeker/Rail Weapons, Hades Progression, Klaxon Ducking &
       'pom_overcharge',
       'miniboss_warning',
       'victory_flyoff',
+      'sector_start',
       'boss_enrage',
       'boss_wind_cue',
       'player_chilled',
@@ -2953,13 +2955,100 @@ describe('v0.4 WT1C — Seeker/Rail Weapons, Hades Progression, Klaxon Ducking &
     expect(solo.triggers.map((t) => t.sfx)).toEqual(['sector_clear']);
     expect(rSolo.pendingDelayedCount).toBe(0);
 
-    // Case 4: reset() drops any pending delayed fanfare cleanly.
+    // Case 4: reset() and clearPendingDelayed() drop any pending delayed fanfare cleanly.
     const rReset = new SfxRouter();
     rReset.route([ev('boss_defeated'), ev('sector_cleared')], 40);
     expect(rReset.pendingDelayedCount).toBe(1);
     rReset.reset();
     expect(rReset.pendingDelayedCount).toBe(0);
     expect(rReset.route([], 45).triggers).toEqual([]);
+
+    // Case 5: clearPendingDelayed() cancels deferred sector_clear without clearing cooldown state.
+    const rClear = new SfxRouter();
+    rClear.route([ev('boss_defeated'), ev('sector_cleared')], 50);
+    expect(rClear.pendingDelayedCount).toBe(1);
+    rClear.clearPendingDelayed();
+    expect(rClear.pendingDelayedCount).toBe(0);
+    expect(rClear.nextDelayedAt()).toBeNull();
+    expect(rClear.route([], 55).triggers).toEqual([]);
+  });
+
+  it('WT1-Rem AudioEngine.clearPendingDelayed() prevents delayed sector_clear fanfare from leaking after sortie abort', async () => {
+    const origNode = globalThis.AudioWorkletNode;
+    type PostedMsg = { type: string; sfx?: string; messages?: readonly PostedMsg[] };
+    const posted: PostedMsg[] = [];
+    globalThis.AudioWorkletNode = class {
+      port = { postMessage: (msg: PostedMsg) => posted.push(msg) };
+      connect() {}
+      disconnect() {}
+    } as unknown as typeof AudioWorkletNode;
+
+    const node = {
+      threshold: { value: 0 },
+      knee: { value: 0 },
+      ratio: { value: 0 },
+      attack: { value: 0 },
+      release: { value: 0 },
+      gain: { value: 1, cancelScheduledValues() {}, setValueAtTime() {}, setTargetAtTime() {}, linearRampToValueAtTime() {} },
+      connect() {},
+      disconnect() {},
+    };
+    const fakeCtx = {
+      state: 'suspended' as AudioContextState,
+      currentTime: 10,
+      destination: {},
+      addEventListener() {},
+      createDynamicsCompressor: () => node,
+      audioWorklet: { addModule: async () => {} },
+      createGain: () => node,
+      resume: async () => {
+        fakeCtx.state = 'running';
+      },
+      suspend: async () => {
+        fakeCtx.state = 'suspended';
+      },
+      close: async () => {
+        fakeCtx.state = 'closed';
+      },
+    };
+
+    try {
+      const engine = new AudioEngine({
+        createContext: () => fakeCtx as unknown as AudioContext,
+        workletUrl: 'data:text/javascript,',
+        sequencerTimers: null,
+      });
+      await engine.unlock();
+
+      // Queue delayed sector_clear via boss_defeated + sector_cleared.
+      engine.handleEvents([ev('boss_defeated'), ev('sector_cleared')]);
+      const msgsBefore = posted.flatMap((m) => (m.type === 'batch' ? (m.messages ?? []) : [m]));
+      expect(msgsBefore.some((m) => m.type === 'sfxTrigger' && m.sfx === 'boss_defeat_chain')).toBe(true);
+      expect(msgsBefore.some((m) => m.type === 'sfxTrigger' && m.sfx === 'sector_clear')).toBe(false);
+
+      // Abort sortie -> clearPendingDelayed() drops the queued fanfare!
+      engine.clearPendingDelayed();
+      posted.length = 0;
+
+      // Advance past +1.25 s and trigger a Hangar UI event: sector_clear must NEVER leak!
+      fakeCtx.currentTime = 12;
+      engine.playUi('ui_nav');
+      const msgsAfter = posted.flatMap((m) => (m.type === 'batch' ? (m.messages ?? []) : [m]));
+      expect(msgsAfter.some((m) => m.type === 'sfxTrigger' && m.sfx === 'sector_clear')).toBe(false);
+      expect(msgsAfter.some((m) => m.type === 'sfxTrigger' && m.sfx === 'ui_nav')).toBe(true);
+      await engine.dispose();
+    } finally {
+      globalThis.AudioWorkletNode = origNode;
+    }
+  });
+
+  it('WT1-Rem sector_start SFX routes cleanly once per eligible sector start (campaign & drop-in seg 0 tick 1, never boss practice)', () => {
+    const r = new SfxRouter();
+    const res = r.route([ev('sector_start', { kind: 'sec_1_emerald_foothills', value: 0 })], 1.0);
+    expect(res.triggers.map((t) => t.sfx)).toEqual(['sector_start']);
+    // Respects cooldown so duplicate emissions on the same tick cannot double-fire.
+    const dup = r.route([ev('sector_start', { kind: 'sec_1_emerald_foothills', value: 0 })], 1.01);
+    expect(dup.triggers).toEqual([]);
   });
 
   it('preserves 32-voice pool, priority-10 protection, 2/100ms proc cap, and leaves all 13 OST tracks passing DSP bounds untouched', () => {

@@ -27,6 +27,7 @@ import {
   MEDAL_CHAIN_STEP_BPS,
   MEDAL_TRACTOR_R_FX,
   OVERCHARGE_SURPLUS_P_INTERVAL,
+  PILOT_SENTINEL_ID,
   PLAYFIELD_H_FX,
   PLAYER_PICKUP_R_FX,
   SALVAGE_MULT_BONUS_DIVISOR,
@@ -70,7 +71,7 @@ const MEDAL_MAGNET_RADIUS_BPS = 15_000;
 /** Mastery Node 4 horizontal pickup-while-firing comfort bonus (+4 px, 0 DPS). */
 const PICKUP_COMFORT_BONUS_FX = 1_024;
 /** Negative sentinel in `beamGrazeCooldowns` storing Prototype Kill Surge's Medal Chain decay grace. */
-export const KILL_SURGE_CHAIN_GRACE_ID = -101;
+export const KILL_SURGE_CHAIN_GRACE_ID = PILOT_SENTINEL_ID.KILL_SURGE_CHAIN_GRACE;
 export const KILL_SURGE_CHAIN_GRACE_TICKS = 180;
 /** Challenge Contract thresholds. */
 export const CONTRACT_SPEED_BLITZ_MAX_TICKS = 27_000;
@@ -598,8 +599,18 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number,
   return openRetrofit;
 }
 
-export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegistry): { openRetrofit: boolean } {
+export interface PickupEconomyStepResult {
+  readonly openRetrofit: boolean;
+  readonly cratePickups: number;
+  readonly queuedVictoryCrates: number;
+  readonly missedCrates: number;
+}
+
+export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegistry): PickupEconomyStepResult {
   let openRetrofit = false;
+  let cratePickups = 0;
+  let queuedVictoryCrates = 0;
+  let missedCrates = 0;
   const pickups = world.pools.pickups;
   const inBossVictoryGrace =
     world.timeline.sectorClearInvuln && world.boss.defeated && !world.boss.timedOut;
@@ -661,7 +672,15 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
     }
 
     if (collector !== null) {
-      if (collectPickup(world, collector, i, registry)) openRetrofit = true;
+      if (collectPickup(world, collector, i, registry)) {
+        if (inBossVictoryGrace) {
+          // Never interrupt the 180t victory dance with a crate modal: queue its Boon cleanly for post-flyoff!
+          queuedVictoryCrates += 1;
+        } else {
+          openRetrofit = true;
+          cratePickups += 1;
+        }
+      }
       continue;
     }
 
@@ -670,11 +689,11 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
         world.economy.medalChainBps = maxInt(0, world.economy.medalChainBps - MEDAL_CHAIN_STEP_BPS);
         pushEvent(world.events, 'medal_missed', world.tick);
       } else if (pk.kind === 'retrofit_crate') {
-        // Guaranteed Draft Queue: missed mid-sector Zeppelin crate queues `'boon'` for post-boss clear.
-        world.retrofitOffer.pendingQueue.push('boon');
+        // Guaranteed Draft Queue (gated on `isHadesBuildcraftWorld` in `step.ts` so legacy V2 never switches mode).
+        missedCrates += 1;
       }
       freeSlot(pickups, i);
     }
   }
-  return { openRetrofit };
+  return { openRetrofit, cratePickups, queuedVictoryCrates, missedCrates };
 }

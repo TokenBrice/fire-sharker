@@ -1437,6 +1437,7 @@ export class GameController implements GameActions {
     this.recorder = new ReplayRecorder(header);
     this.syncRendererLiveries(this.save);
     this.renderer?.resetVfx(launch.seed);
+    this.audio.clearPendingDelayed();
     this.screen = 'combat';
     this.syncInputCapture();
     this.coopInputStatus = this.inputPoller.validateCoopInputs();
@@ -1458,6 +1459,9 @@ export class GameController implements GameActions {
     this.preparingSector = false;
     this.lastBossPhaseIndex = -1;
     this.audio.setTempoScale(1.0);
+    if (outcome === 'abort') {
+      this.audio.clearPendingDelayed();
+    }
     this.settling = true;
     this.syncLoopRunState();
     this.syncInputCapture();
@@ -1672,6 +1676,7 @@ export class GameController implements GameActions {
     this.activeStingerTrack = null;
     this.lastBossPhaseIndex = -1;
     this.audio.setTempoScale(1.0);
+    this.audio.clearPendingDelayed();
     this.world = null;
     this.recorder = null;
     this.lastReplay = null;
@@ -1979,15 +1984,25 @@ export class GameController implements GameActions {
   submitRetrofitAction(pilot: 0 | 1, action: RetrofitCommandAction): void {
     const world = this.world;
     if (world === null || world.phase !== 'RetrofitOffer') return;
+    const beforeCount = world.events.count;
     const cmd: RetrofitCommand = { atTick: world.tick, pilot, action };
     const ok = applyRetrofitCommand(world, cmd, CONTENT_REGISTRY);
     if (!ok) {
       this.audio.playUi('ui_error');
       return;
     }
+    const appended = world.events.events.slice(beforeCount, world.events.count);
+    if (appended.length > 0) {
+      this.audio.handleEvents(appended);
+      if (this.isRendererReady() && this.renderer?.vfx !== undefined) {
+        this.renderer.vfx.ingestEvents({ events: appended, count: appended.length }, world);
+      }
+    }
     this.recorder?.recordRetrofitCommand(cmd);
     this.retrofitCommands.push(cmd);
-    this.audio.playUi('ui_confirm');
+    if (appended.length === 0) {
+      this.audio.playUi('ui_confirm');
+    }
     this.lastRetrofitActive = world.retrofitOffer.active;
     const nextPhase = (world as WorldState).phase;
     this.lastPhase = nextPhase;

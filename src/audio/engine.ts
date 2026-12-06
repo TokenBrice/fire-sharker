@@ -326,6 +326,7 @@ export class AudioEngine {
 
   async dispose(): Promise<void> {
     this.detachGestures?.();
+    this.router.clearPendingDelayed();
     this.sequencer.stop();
     this.stopStream(true, true);
     this.decoded.clear();
@@ -363,6 +364,11 @@ export class AudioEngine {
 
   playUi(cue: UiCueType): void {
     this.handleEvents([{ type: cue }]);
+  }
+
+  /** Drops any deferred triggers (e.g. delayed `sector_clear` fanfare) when aborting/exiting a sortie. */
+  clearPendingDelayed(): void {
+    this.router.clearPendingDelayed();
   }
 
   // ----- Music ----------------------------------------------------------------

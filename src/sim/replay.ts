@@ -5,7 +5,7 @@
  * Formats v1 (`ReplayFileV1`) and v2 (`ReplayFileV2`) are explicitly rejected by
  * both JSON and binary decoders.
  */
-import { MIRROR_NODE_ORDER, createDefaultMirrorRanks } from '@content/mirror';
+import { MIRROR_NODES, MIRROR_NODE_ORDER, createDefaultMirrorRanks } from '@content/mirror';
 import type { LaunchRunSpec, RetrofitCommand, RetrofitCommandAction, RunMode } from '@content/saveTypes';
 import type {
   BlueprintId,
@@ -87,7 +87,8 @@ function normalizeMirrorRanks(raw: Readonly<Partial<Record<MirrorNodeId, number>
   for (const id of MIRROR_NODE_ORDER) {
     const v = raw[id];
     if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
-      out[id] = v - (v % 1);
+      const floored = v - (v % 1);
+      out[id] = clampInt(floored, 0, MIRROR_NODES[id].maxRank);
     }
   }
   return out;

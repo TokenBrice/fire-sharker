@@ -129,7 +129,7 @@ export interface DraftOption {
 
 export interface ActiveBoonEntry {
   readonly boonId: BoonId;
-  readonly rarity: BoonRarity;
+  rarity: BoonRarity;
   rank: number;
 }
 

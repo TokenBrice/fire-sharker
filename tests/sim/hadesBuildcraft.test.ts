@@ -17,6 +17,7 @@ import {
   HAMMER1_ORDER,
   HAMMER2_ORDER,
   HAMMERS,
+  HAMMER_FLAG,
   SPONSOR_ORDER,
   SPONSORS,
   getBoonEffectiveValue,
@@ -50,6 +51,7 @@ import {
 import { STARTER_WEAPON_IDS } from '@content/unlockRules';
 import { EMPTY_REWARDS, createDefaultSquadronSaveV3 } from '@platform/storage';
 import {
+  BLAZING_OVERDRIVE_KILL_WINDOW_TICKS,
   BOSS_CORE_ARMOR_MULT_BPS,
   BOSS_RESERVED_SLOTS,
   CAPACITOR_LOCKOUT_TICKS,
@@ -62,6 +64,7 @@ import {
   MAX_WIND_FORCE_FX,
   MIN_CHARGE_RECHARGE_TICKS,
   OVERCHARGE_SURPLUS_P_INTERVAL,
+  PILOT_SENTINEL_ID,
   PLAYFIELD_W_FX,
   P_ICONS_FOR_NEXT_TIER,
   P_SUBSTEP_CAP_BPS,
@@ -72,6 +75,7 @@ import {
   SECTOR_CLEAR_GRACE_TICKS,
   SHARK_FIRE_MAX_EDGE_FX,
   SWAP_RETROFIT_ICD_TICKS,
+  TICK_HZ,
   VICTORY_AUTOPILOT_LOCK_TICKS,
 } from '@sim/constants';
 import { absInt, divTrunc, fxFromInt, scaleBps } from '@sim/math/fixed';
@@ -84,6 +88,7 @@ import {
   type EnemySlot,
 } from '@sim/state/pools';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
+import { ReplayRecorder } from '@sim/replay';
 import { stepWorld } from '@sim/step';
 import { snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
 import {
@@ -99,9 +104,13 @@ import {
   applyDebriefPayoutV3,
   applyRetrofitCommand,
   armContractV3,
+  isHadesBuildcraftWorld,
   openDraftOffer,
+  openRetrofitOffer,
   postBossDraftKindForSector,
+  queueDraft,
   resolvePilotLoadoutV3,
+  resolvePlayerLoadout,
   unlockAirframeV3,
   upgradeMirrorNodeV3,
 } from '@sim/systems/progression';
@@ -1233,5 +1242,568 @@ describe('WT1A — Mirror V3 (10 Nodes + mirrorDisabled), Salvage Rebalance & Fr
     expect(paid.salvage).toBe(550 + 100 + CONTRACTS.contract_ace_collector.rewardSalvage);
     expect(paid.contracts.completedIds).toContain('contract_ace_collector');
     expect(paid.contracts.armedId).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 8. WT1-Rem-Sim — P0-1 Sentinel Collision & Opus P1 Regression Suite */
+/* ------------------------------------------------------------------ */
+
+describe('WT1-Rem-Sim — Sentinel Collision P0-1 & Opus P1 Buildcraft Integrity', () => {
+  const spawnDummyEnemy = (
+    world: WorldState,
+    xFx: number,
+    yFx: number,
+    hpSub: number,
+    opts: Partial<EnemySlot> = {},
+  ): EnemySlot =>
+    spawnTarget(world, divTrunc(xFx, 256), divTrunc(yFx, 256), {
+      x: xFx,
+      y: yFx,
+      spawnX: xFx,
+      spawnY: yFx,
+      hpSub,
+      maxHpSub: hpSub,
+      ...opts,
+    });
+
+  it('P0-1: PILOT_SENTINEL_ID values are strictly unique and all <= -200', () => {
+    const vals = Object.values(PILOT_SENTINEL_ID);
+    expect(vals.length).toBeGreaterThanOrEqual(15);
+    expect(new Set(vals).size).toBe(vals.length);
+    for (const v of vals) {
+      expect(v).toBeLessThanOrEqual(-200);
+    }
+  });
+
+  it('P0-1a: Micro-Missile Pod boss damage & Point-Defense Drone ordnance intercepts keep growing over >= 10 1-second windows (zero plateau)', () => {
+    // 1. Micro-Missile Pod boss damage over 12 consecutive 60-tick windows grows monotonically.
+    const wM = makeHadesWorld({ p1: makeV3Loadout('wpn_spread'), level: 6 });
+    const pM = wM.players[0];
+    addBoon(pM, 'boon_swarm_micro_missile', 5, 'heroic');
+    addBoon(pM, 'boon_swarm_wingman_sync', 5, 'heroic');
+    const boss = spawnDummyEnemy(wM, pM.x, pM.y - fxFromInt(120), 50_000_000, {
+      bossPartId: 'boss_s1_colossus_core',
+      layer: 'ground',
+    });
+    const hp0 = boss.hpSub;
+    let prevDamage = 0;
+    const windowDeltas: number[] = [];
+    for (let win = 0; win < 12; win++) {
+      for (let t = 0; t < TICK_HZ; t++) {
+        stepWorld(wM, 0, 0, QUIET_REGISTRY);
+      }
+      const totalDmg = hp0 - boss.hpSub;
+      windowDeltas.push(totalDmg - prevDamage);
+      prevDamage = totalDmg;
+    }
+    // After initial missile travel (window 0), every single subsequent 1-second window must deal > 0 boss damage!
+    for (let win = 1; win < 12; win++) {
+      expect(windowDeltas[win]!, `Micro-Missile window ${win} delta`).toBeGreaterThan(0);
+    }
+
+    // 2. Point-Defense Drone keeps firing & intercepting ordnance over 12 consecutive 60-tick windows while pilot fires at boss!
+    const wPd = makeHadesWorld({ p1: makeV3Loadout('wpn_spread'), level: 6 });
+    const pPd = wPd.players[0];
+    addBoon(pPd, 'boon_swarm_point_defense', 5, 'heroic');
+    spawnDummyEnemy(wPd, pPd.x, pPd.y - fxFromInt(72), 50_000_000, {
+      bossPartId: 'boss_s1_colossus_core',
+      layer: 'ground',
+    });
+    const pdShotsByWindow: number[] = [];
+    for (let win = 0; win < 12; win++) {
+      let fired = 0;
+      for (let t = 0; t < TICK_HZ; t++) {
+        if (t % 20 === 0) {
+          const bIdx = allocEnemyBullet(wPd);
+          if (bIdx !== -1) {
+            const b = wPd.pools.enemyBullets[bIdx] as EnemyBulletSlot;
+            b.x = pPd.x;
+            b.y = pPd.y - fxFromInt(48);
+            b.vx = 0;
+            b.vy = 0;
+            b.radiusFx = fxFromInt(5);
+            b.ordnanceKind = 'missile';
+            b.maxAgeTicks = 180;
+          }
+        }
+        stepWorld(wPd, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+        for (const ev of getEvents(wPd.events)) {
+          if (ev.type === 'wingman_fired' && ev.kind === 'point_defense') fired += 1;
+        }
+      }
+      pdShotsByWindow.push(fired);
+    }
+    for (let win = 0; win < 12; win++) {
+      expect(pdShotsByWindow[win]!, `Point-Defense window ${win} shots`).toBeGreaterThan(0);
+    }
+  });
+
+  it('P0-1c: Quickdraw Shockwave + Swarm does NOT trigger phantom Quickdraw damage surges', () => {
+    const runScenario = (withQuickdraw: boolean): { dmg: number; quickdrawSentinel: number } => {
+      const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread', 'wpn_beam'), level: 4 });
+      const p = w.players[0];
+      addBoon(p, 'boon_swarm_flank_turrets', 5, 'heroic');
+      addBoon(p, 'boon_swarm_micro_missile', 5, 'heroic');
+      if (withQuickdraw) addBoon(p, 'boon_ballistics_quickdraw_shockwave', 5, 'heroic');
+      const boss = spawnDummyEnemy(w, p.x, p.y - fxFromInt(56), 50_000_000, {
+        bossPartId: 'boss_s1_colossus_core',
+        layer: 'ground',
+      });
+      const hp0 = boss.hpSub;
+      // Never press SWAP: Quickdraw surge must never trigger!
+      for (let t = 0; t < 240; t++) stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      const qEntry = p.beamGrazeCooldowns.find((c) => c.beamId === PILOT_SENTINEL_ID.QUICKDRAW_SURGE);
+      return { dmg: hp0 - boss.hpSub, quickdrawSentinel: qEntry?.expiresTick ?? 0 };
+    };
+
+    const base = runScenario(false);
+    const withQd = runScenario(true);
+    expect(withQd.quickdrawSentinel).toBe(0);
+    expect(withQd.dmg).toBe(base.dmg);
+  });
+
+  it('P0-1d & P1-1: Static Arc + Swarm produces the EXACT same arc count as Static Arc alone, Swarm boss damage stays <= 950 bps, and Static Arc gates by volley bit', () => {
+    const runArcTest = (withSwarm: boolean): { arcCount: number; bossDmg: number; taggedShots: number } => {
+      const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread'), level: 6 });
+      const p = w.players[0];
+      addBoon(p, 'boon_volt_static_arc', 5, 'common');
+      if (withSwarm) {
+        addBoon(p, 'boon_swarm_flank_turrets', 5, 'heroic');
+        addBoon(p, 'boon_swarm_micro_missile', 5, 'heroic');
+      }
+      // Primary boss target at point-blank (radius 24 px so all 13 chevrons land cleanly) + adjacent non-boss target within Static Arc range.
+      const boss = spawnDummyEnemy(w, p.x, p.y - fxFromInt(36), 50_000_000, {
+        bossPartId: 'boss_s1_colossus_core',
+        layer: 'ground',
+        radiusFx: fxFromInt(24),
+      });
+      spawnDummyEnemy(w, p.x + fxFromInt(36), p.y - fxFromInt(36), 50_000_000);
+
+      // Warm up 60t, then measure 600t (10 seconds).
+      for (let t = 0; t < 60; t++) stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      const hpStart = boss.hpSub;
+      let arcCount = 0;
+      let taggedShots = 0;
+      for (let t = 0; t < 600; t++) {
+        stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+        for (const ev of getEvents(w.events)) {
+          if (ev.type === 'evolution_proc' && ev.kind === 'arc_chain') arcCount += 1;
+        }
+        for (const s of w.pools.playerShots) {
+          if (s.active && s.ageTicks === 1 && (s.hammerFlags & HAMMER_FLAG.STATIC_ARC_VOLLEY) !== 0) {
+            taggedShots += 1;
+          }
+        }
+      }
+      return { arcCount, bossDmg: hpStart - boss.hpSub, taggedShots };
+    };
+
+    const alone = runArcTest(false);
+    const withSwarm = runArcTest(true);
+    expect(alone.arcCount).toBeGreaterThan(10);
+    expect(alone.taggedShots).toBeGreaterThan(0);
+    expect(withSwarm.arcCount).toBe(alone.arcCount);
+    // Swarm delta over 10s must stay strictly > 0 and <= 950 bps (9.5%) of base weapon boss damage!
+    const swarmDeltaBps = divTrunc((withSwarm.bossDmg - alone.bossDmg) * 10_000, alone.bossDmg);
+    expect(swarmDeltaBps).toBeGreaterThan(0);
+    expect(swarmDeltaBps).toBeLessThanOrEqual(950);
+  });
+
+  it('P1-2: Blazing Overdrive requires active medal/graze chain or rolling kill window (not lifetime p.stats.kills >= 3)', () => {
+    const countVolleys = (setup: (w: WorldState, p: PlayerState) => void): number => {
+      const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread'), level: 4 });
+      const p = w.players[0];
+      addBoon(p, 'boon_inferno_blazing_overdrive', 5, 'common');
+      setup(w, p);
+      let shots = 0;
+      for (let t = 0; t < 120; t++) {
+        stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+        if (getEvents(w.events).some((ev) => ev.type === 'player_shot_fired')) shots += 1;
+      }
+      return shots;
+    };
+
+    // High lifetime kills alone with 0 chain & no recent kill -> NO cadence boost (baseline 20 volleys in 120t @ 6t cd).
+    const lifetimeOnly = countVolleys((_w, p) => {
+      p.stats.kills = 50;
+    });
+    expect(lifetimeOnly).toBe(20);
+
+    // Active medal chain >= 2_500 -> cadence boost active (> 20 volleys in 120t)!
+    const withMedalChain = countVolleys((w) => {
+      w.economy.medalChainBps = 2_500;
+    });
+    expect(withMedalChain).toBeGreaterThan(lifetimeOnly);
+
+    // Active graze momentum >= 2_500 -> cadence boost active!
+    const withGraze = countVolleys((w) => {
+      w.economy.grazeMomentumBps = 2_500;
+    });
+    expect(withGraze).toBeGreaterThan(lifetimeOnly);
+
+    // Rolling kill window: scoring a real kill grants boost during BLAZING_OVERDRIVE_KILL_WINDOW_TICKS, then expires cleanly!
+    const wKill = makeHadesWorld({ p1: makeV3Loadout('wpn_spread'), level: 4 });
+    const pKill = wKill.players[0];
+    addBoon(pKill, 'boon_inferno_blazing_overdrive', 5, 'common');
+    spawnDummyEnemy(wKill, pKill.x, pKill.y - fxFromInt(40), 100);
+    // Kill the enemy in first ~10 ticks.
+    for (let t = 0; t < 15; t++) stepWorld(wKill, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    expect(pKill.stats.kills).toBeGreaterThanOrEqual(1);
+    let activeWindowShots = 0;
+    for (let t = 0; t < 120; t++) {
+      stepWorld(wKill, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      if (getEvents(wKill.events).some((ev) => ev.type === 'player_shot_fired')) activeWindowShots += 1;
+    }
+    expect(activeWindowShots).toBeGreaterThan(20);
+
+    // Advance past rolling kill window with no further kills -> returns strictly to baseline cadence!
+    for (let t = 0; t < BLAZING_OVERDRIVE_KILL_WINDOW_TICKS; t++) {
+      stepWorld(wKill, 0, 0, QUIET_REGISTRY);
+    }
+    let expiredWindowShots = 0;
+    for (let t = 0; t < 120; t++) {
+      stepWorld(wKill, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      if (getEvents(wKill.events).some((ev) => ev.type === 'player_shot_fired')) expiredWindowShots += 1;
+    }
+    expect(expiredWindowShots).toBe(20);
+  });
+
+  it('P1-3 & P1-4: Boon rank-up upgrades rarity to max(existing, offered) and RetrofitOfferState.isBossDraft persists across rerolls', () => {
+    const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread') });
+    const p = w.players[0];
+    addBoon(p, 'boon_volt_supercharge', 1, 'common');
+    addBoon(p, 'boon_inferno_cinder_shots', 1, 'heroic');
+
+    // Open a boss draft and verify `isBossDraft === true` is stored and retained across reroll!
+    w.retrofitOffer.sharedRerollsRemaining = 2;
+    expect(openDraftOffer(w, 'boon', true)).toBe(true);
+    expect(w.retrofitOffer.isBossDraft).toBe(true);
+    expect(applyRetrofitCommand(w, { atTick: w.tick, pilot: 0, action: 'reroll' }, CONTENT_REGISTRY)).toBe(true);
+    expect(w.retrofitOffer.isBossDraft).toBe(true);
+
+    // Inject offered Heroic upgrade for Common boon and Rare upgrade for Heroic boon.
+    w.retrofitOffer.draftOptions[0] = [
+      { kind: 'boon', id: 'boon_volt_supercharge', rarity: 'heroic', sponsorId: 'volt', weaponId: null, nextRank: 2 },
+      { kind: 'boon', id: 'boon_inferno_cinder_shots', rarity: 'rare', sponsorId: 'inferno', weaponId: null, nextRank: 2 },
+    ];
+    expect(applyRetrofitCommand(w, { atTick: w.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
+    const supercharge = p.boons.find((b) => b.boonId === 'boon_volt_supercharge')!;
+    expect(supercharge.rank).toBe(2);
+    expect(supercharge.rarity).toBe('heroic'); // Common -> Heroic upgraded!
+
+    // Now test never downgrading Heroic -> Rare on rank-up.
+    expect(openDraftOffer(w, 'boon', false)).toBe(true);
+    expect(w.retrofitOffer.isBossDraft).toBe(false);
+    w.retrofitOffer.draftOptions[0] = [
+      { kind: 'boon', id: 'boon_inferno_cinder_shots', rarity: 'rare', sponsorId: 'inferno', weaponId: null, nextRank: 2 },
+    ];
+    expect(applyRetrofitCommand(w, { atTick: w.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
+    const cinder = p.boons.find((b) => b.boonId === 'boon_inferno_cinder_shots')!;
+    expect(cinder.rank).toBe(2);
+    expect(cinder.rarity).toBe('heroic'); // Heroic never downgraded to Rare!
+  });
+
+  it('P1-6: secondaryDamage on boss parts routes through the Hades per-second boss cap bucket', () => {
+    const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread', 'wpn_beam'), level: 1 });
+    const p = w.players[0];
+    addBoon(p, 'boon_ballistics_quickdraw_shockwave', 5, 'heroic');
+    const boss = spawnDummyEnemy(w, p.x, p.y - fxFromInt(24), 50_000_000, {
+      bossPartId: 'boss_s1_colossus_core',
+      layer: 'ground',
+    });
+    // Pre-exhaust the Hades per-second boss bucket for the current tick window.
+    p.beamGrazeCooldowns.push({ beamId: PILOT_SENTINEL_ID.HADES_BOSS_WINDOW_START, expiresTick: w.tick + 1 });
+    p.beamGrazeCooldowns.push({ beamId: PILOT_SENTINEL_ID.HADES_BOSS_WINDOW_DMG, expiresTick: 999_999_999 });
+
+    const hpBefore = boss.hpSub;
+    // Trigger Quickdraw swap shockwave right on top of the boss part!
+    stepWorld(w, INPUT_BIT.SWAP, 0, QUIET_REGISTRY);
+    // Bucket is exhausted -> secondaryDamage (swap_shockwave) deals 0 damage to boss part!
+    expect(boss.hpSub).toBe(hpBefore);
+  });
+
+  it('P1-7: Tempest Capacitor refill is NEVER lost during long i-frames (credits 0 during i-frames, exact +25% once i-frames end)', () => {
+    const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread') });
+    const p = w.players[0];
+    addBoon(p, 'duo_tempest_capacitor', 1, 'duo');
+    p.shieldCharges = 0;
+    p.capacitorGauge = 0;
+    p.pendingTempestRefill = true;
+    p.capacitorLockoutTicks = 10;
+    // Long i-frames (30t) outlasting lockout (10t) — e.g. Smart Bomb fired right before lockout ends!
+    p.iFrames = 30;
+    w.timeline.isBossSegment = true; // disable trickle so exact credit is isolated
+
+    // Step 25 ticks: lockout reached 0 at tick 10, but iFrames still > 0 -> 0 Capacitor & refill MUST remain pending!
+    for (let t = 0; t < 25; t++) stepWorld(w, 0, 0, QUIET_REGISTRY);
+    expect(p.capacitorLockoutTicks).toBe(0);
+    expect(p.iFrames).toBe(5);
+    expect(p.capacitorGauge).toBe(0);
+    expect(p.pendingTempestRefill).toBe(true);
+
+    // Step remaining 5 ticks until iFrames hits 0 -> exact +25% (150_000) credited and pendingTempestRefill cleared!
+    for (let t = 0; t < 5; t++) stepWorld(w, 0, 0, QUIET_REGISTRY);
+    expect(p.iFrames).toBe(0);
+    expect(p.pendingTempestRefill).toBe(false);
+    expect(p.capacitorGauge).toBe(150_000);
+  });
+
+  it('P1-8: non-boss-damaging Swarm Echo rebound seekers NEVER lock onto boss parts', () => {
+    const w = makeHadesWorld({ p1: makeV3Loadout('wpn_seeker'), level: 4 });
+    const p = w.players[0];
+    p.hammers.push({ weaponId: 'wpn_seeker', hammerId: 'ham2_seeker_swarm_echo' });
+    // Spawn a boss part AND a frail non-boss foe right in front of the pilot.
+    const bossPart = spawnDummyEnemy(w, p.x, p.y - fxFromInt(120), 50_000_000, {
+      bossPartId: 'boss_s1_colossus_turret_fl',
+      layer: 'ground',
+    });
+    spawnDummyEnemy(w, p.x, p.y - fxFromInt(40), 100);
+
+    // Fire until the non-boss foe dies and spawns a Swarm Echo rebound seeker (`isShrapnel === true`).
+    let sawRebound = false;
+    for (let t = 0; t < 30; t++) {
+      stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      for (const s of w.pools.playerShots) {
+        if (s.active && s.isShrapnel && s.turnRateAng > 0) {
+          sawRebound = true;
+          expect(s.homingTargetUid).not.toBe(bossPart.uid);
+          expect(s.homingTargetUid).toBe(-1);
+        }
+      }
+    }
+    expect(sawRebound).toBe(true);
+  });
+
+  it('P1-9: Swarm Flank Turrets uses dedicated sentinel cooldown independent of legacy p.droneCooldownTicks', () => {
+    const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread') });
+    const p = w.players[0];
+    addBoon(p, 'boon_swarm_flank_turrets', 1, 'common');
+    p.droneCooldownTicks = 50; // Simulate legacy wingman on long cooldown
+    spawnDummyEnemy(w, p.x, p.y - fxFromInt(80), 100_000);
+
+    stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    // Swarm Flank Turrets fired despite p.droneCooldownTicks > 0, and did NOT overwrite p.droneCooldownTicks!
+    expect(getEvents(w.events).some((ev) => ev.type === 'wingman_fired' && ev.kind === 'flank_turrets')).toBe(true);
+    expect(p.droneCooldownTicks).toBe(49); // Only decremented by 1 in stepInputAndTimers
+    const flankSentinel = p.beamGrazeCooldowns.find((c) => c.beamId === PILOT_SENTINEL_ID.SWARM_FLANK_CD);
+    expect(flankSentinel?.expiresTick ?? 0).toBeGreaterThan(w.tick);
+  });
+
+  it('P1-10: Heroic scaling clamps in getBoonEffectiveValue (Medal Tractor <= 76 px, Graze Radar <= 12 px, Focus Overclock <= 1.75x)', () => {
+    expect(getBoonEffectiveValue('boon_aegis_medal_tractor', 5, 'heroic')).toBeLessThanOrEqual(76 * 256);
+    expect(getBoonEffectiveValue('boon_aegis_medal_tractor', 5, 'heroic')).toBe(76 * 256);
+    expect(getBoonEffectiveValue('boon_volt_graze_radar', 5, 'heroic')).toBeLessThanOrEqual(12 * 256);
+    expect(getBoonEffectiveValue('boon_volt_graze_radar', 5, 'heroic')).toBe(12 * 256);
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'heroic')).toBeLessThanOrEqual(17_500);
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'heroic')).toBe(17_500);
+  });
+
+  it('P1-11: Boss timeout in Hades mode advances cleanly to S2 without awarding the defeated-boss Hammer #1', () => {
+    const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread') });
+    w.boss.active = false;
+    w.boss.defeated = false;
+    w.boss.timedOut = true;
+    w.timeline.sectorClearInvuln = true;
+    w.timeline.sectorClearGraceTicks = 1;
+
+    stepWorld(w, 0, 0, QUIET_REGISTRY, { maxSectorIndex: 5 });
+    expect(w.timeline.sectorIndex).toBe(1);
+    expect(w.phase).toBe('Playing');
+    expect(w.retrofitOffer.active).toBe(false);
+    expect(w.retrofitOffer.pendingQueue).toEqual([]);
+  });
+
+  it('P1-12: Legacy V2 worlds NEVER switch draft modes mid-run when a retrofit_crate falls off-screen or queueDraft is called', () => {
+    const legacyLoadout = resolvePlayerLoadout(
+      {
+        airframeId: 'chassis_balanced',
+        primaryWeaponId: 'wpn_spread',
+        primaryEvolutionId: null,
+        secondaryWeaponId: null,
+        secondaryEvolutionId: null,
+        modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
+      },
+      CONTENT_REGISTRY,
+    );
+    const wLegacy = createWorldState({
+      contentHash: CONTENT_HASH,
+      runSeed: 777,
+      mode: 'solo',
+      sectorId: 'sec_1_emerald_foothills',
+      sectorIndex: 0,
+      loadouts: [legacyLoadout, null],
+      startWeaponLevel: 1,
+      initialAutofire: [false, false],
+      initialRerolls: 0,
+      rules: { ...DEFAULT_RUN_RULES, maxWeaponLevel: 4 },
+    });
+    expect(isHadesBuildcraftWorld(wLegacy)).toBe(false);
+    queueDraft(wLegacy, 'boon');
+    expect(wLegacy.retrofitOffer.pendingQueue).toEqual([]);
+
+    // Drop a retrofit_crate below the bottom edge so it misses off-screen.
+    spawnPickup(wLegacy, 'retrofit_crate', fxFromInt(135), fxFromInt(400), 0);
+    stepWorld(wLegacy, 0, 0, QUIET_REGISTRY);
+    expect(wLegacy.retrofitOffer.pendingQueue).toEqual([]);
+    expect(isHadesBuildcraftWorld(wLegacy)).toBe(false);
+  });
+
+  it('P1-13: Picking up a retrofit_crate while pendingQueue is non-empty pushes boon into queue instead of eating a queued draft', () => {
+    const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread') });
+    const p = w.players[0];
+    w.retrofitOffer.pendingQueue = ['hammer_1'];
+    spawnPickup(w, 'retrofit_crate', p.x, p.y, 0);
+    stepWorld(w, 0, 0, QUIET_REGISTRY);
+
+    // Opens queued hammer_1 first, and preserves the crate's 'boon' in pendingQueue (draftTotal === 2)!
+    expect(w.phase).toBe('RetrofitOffer');
+    expect(w.retrofitOffer.draftKind).toBe('hammer_1');
+    expect(w.retrofitOffer.draftTotal).toBe(2);
+    expect(w.retrofitOffer.pendingQueue).toEqual(['boon']);
+
+    // Pick hammer_1 -> automatically opens the crate's 'boon' next!
+    expect(applyRetrofitCommand(w, { atTick: w.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
+    expect(w.phase).toBe('RetrofitOffer');
+    expect(w.retrofitOffer.draftKind).toBe('boon');
+    expect(applyRetrofitCommand(w, { atTick: w.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
+    expect(w.phase).toBe('Playing');
+    expect(p.hammers).toHaveLength(1);
+    expect(p.boons).toHaveLength(1);
+  });
+
+  it('P1-14: Collecting a retrofit_crate during victory grace does NOT open a draft mid-victory-dance and opens cleanly after flyoff', () => {
+    const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread') });
+    const p = w.players[0];
+    w.boss.active = true;
+    w.boss.defeated = true;
+    w.boss.timedOut = false;
+    w.timeline.sectorClearInvuln = true;
+    w.timeline.sectorClearGraceTicks = 10;
+    spawnPickup(w, 'retrofit_crate', p.x, p.y, 0);
+
+    // Step 1 tick during victory grace: crate is collected, NO modal opens mid-victory-dance, 'boon' queued!
+    stepWorld(w, 0, 0, QUIET_REGISTRY, { maxSectorIndex: 5 });
+    expect(w.phase).toBe('Playing');
+    expect(w.retrofitOffer.active).toBe(false);
+    expect(w.retrofitOffer.pendingQueue).toEqual(['boon']);
+
+    // Finish remaining 9 grace ticks -> advances to S2 and opens Hammer #1 first, with crate 'boon' still queued right behind it!
+    for (let t = 0; t < 9; t++) stepWorld(w, 0, 0, QUIET_REGISTRY, { maxSectorIndex: 5 });
+    expect(w.timeline.sectorIndex).toBe(1);
+    expect(w.phase).toBe('RetrofitOffer');
+    expect(w.retrofitOffer.draftKind).toBe('hammer_1');
+    expect(w.retrofitOffer.isBossDraft).toBe(true);
+    expect(w.retrofitOffer.pendingQueue).toEqual(['boon']);
+  });
+
+  it('P1-15: DownedBeacon co-op pilot still participates in Hades Boon drafts (while Eliminated/SittingOut stay auto-confirmed)', () => {
+    const w = makeHadesWorld({ mode: 'coop' });
+    w.players[1].status = 'DownedBeacon';
+    expect(openRetrofitOffer(w, CONTENT_REGISTRY)).toBe(true);
+    expect(w.retrofitOffer.confirmed[0]).toBe(false);
+    expect(w.retrofitOffer.confirmed[1]).toBe(false);
+    expect(w.retrofitOffer.draftOptions[1]).toHaveLength(3);
+    expect(applyRetrofitCommand(w, { atTick: w.tick, pilot: 1, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
+    expect(w.players[1].boons).toHaveLength(1);
+    expect(applyRetrofitCommand(w, { atTick: w.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
+    expect(w.phase).toBe('Playing');
+
+    // Eliminated pilot IS auto-confirmed.
+    w.players[1].status = 'Eliminated';
+    expect(openRetrofitOffer(w, CONTENT_REGISTRY)).toBe(true);
+    expect(w.retrofitOffer.confirmed[1]).toBe(true);
+    expect(w.retrofitOffer.draftOptions[1]).toEqual([]);
+  });
+
+  it('P1-17: Pom Overcharge pays exact +25 Salvage on 3rd surplus P at Lv 6 MAX with zero double-pay against +12 POWER_SURPLUS_SALVAGE', () => {
+    const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread'), level: 6 });
+    const p = w.players[0];
+    addBoon(p, 'boon_volt_supercharge', 1, 'common');
+    w.economy.currentSectorSalvage = 0;
+
+    // 1st surplus P -> +12 Salvage
+    spawnPickup(w, 'power', p.x, p.y, 0);
+    stepWorld(w, 0, 0, QUIET_REGISTRY);
+    expect(w.economy.currentSectorSalvage).toBe(12);
+    expect(p.boons[0]!.rank).toBe(1);
+
+    // 2nd surplus P -> +12 Salvage (24 total)
+    spawnPickup(w, 'power', p.x, p.y, 0);
+    stepWorld(w, 0, 0, QUIET_REGISTRY);
+    expect(w.economy.currentSectorSalvage).toBe(24);
+    expect(p.boons[0]!.rank).toBe(1);
+
+    // 3rd surplus P -> Pom Overcharge: exact +25 Salvage (49 total, NOT 61!) + Rank 1->2!
+    spawnPickup(w, 'power', p.x, p.y, 0);
+    stepWorld(w, 0, 0, QUIET_REGISTRY);
+    expect(w.economy.currentSectorSalvage).toBe(24 + POM_OVERCHARGE_SALVAGE);
+    expect(w.economy.currentSectorSalvage).toBe(49);
+    expect(p.boons[0]!.rank).toBe(2);
+    expect(getEvents(w.events).some((ev) => ev.type === 'pom_overcharge')).toBe(true);
+  });
+
+  it('P1-20: ReplayRecorder clamps mirrorRanks to [0, MIRROR_NODES[id].maxRank]', () => {
+    const lo = resolvePilotLoadoutV3(makeV3Loadout('wpn_spread'), createDefaultMirrorRanks(), CONTENT_REGISTRY);
+    const oversized = {
+      ...createDefaultMirrorRanks(),
+      mirror_dual_hardpoint: 99,
+      mirror_rerolls: 42,
+      mirror_reserve_hull: -5,
+      mirror_shield_cap: 3.7,
+    } as Record<MirrorNodeId, number>;
+    const rec = new ReplayRecorder({
+      simSchemaVersion: 4,
+      contentHash: CONTENT_HASH,
+      runSeed: 1,
+      mode: 'solo',
+      sectorStart: 'sec_1_emerald_foothills',
+      finalSectorIndex: 0,
+      startSegmentIndex: 0,
+      practicePhase: 1,
+      startWeaponLevel: 1,
+      initialAutofire: [false, false],
+      initialRerolls: 0,
+      rules: DEFAULT_RUN_RULES,
+      mirrorRanks: oversized,
+      loadouts: [lo, null],
+    });
+    const replay = rec.finalize(0);
+    expect(replay.mirrorRanks.mirror_dual_hardpoint).toBe(MIRROR_NODES.mirror_dual_hardpoint.maxRank);
+    expect(replay.mirrorRanks.mirror_rerolls).toBe(MIRROR_NODES.mirror_rerolls.maxRank);
+    expect(replay.mirrorRanks.mirror_reserve_hull).toBe(0);
+    expect(replay.mirrorRanks.mirror_shield_cap).toBe(MIRROR_NODES.mirror_shield_cap.maxRank);
+  });
+
+  it('Audio P1: stepTimeline emits sector_start strictly once per eligible sector start (campaign & drop-in seg 0 tick 1, never boss practice)', () => {
+    // 1. Campaign seg 0 tick 1 emits sector_start once, never on tick 2+.
+    const wCamp = makeHadesWorld({ p1: makeV3Loadout('wpn_spread') });
+    stepWorld(wCamp, 0, 0, QUIET_REGISTRY);
+    expect(getEvents(wCamp.events).filter((e) => e.type === 'sector_start')).toHaveLength(1);
+    stepWorld(wCamp, 0, 0, QUIET_REGISTRY);
+    expect(getEvents(wCamp.events).filter((e) => e.type === 'sector_start')).toHaveLength(0);
+
+    // 2. Drop-In seg 0 tick 1 (after tick-0 draft closes) emits sector_start once.
+    const wDrop = makeHadesWorld({
+      p1: makeV3Loadout('wpn_spread'),
+      rules: { kind: 'drop_in', initialDraftQueue: ['boon'] },
+    });
+    expect(wDrop.phase).toBe('RetrofitOffer');
+    expect(applyRetrofitCommand(wDrop, { atTick: wDrop.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
+    expect(wDrop.phase).toBe('Playing');
+    stepWorld(wDrop, 0, 0, QUIET_REGISTRY);
+    expect(getEvents(wDrop.events).filter((e) => e.type === 'sector_start')).toHaveLength(1);
+    stepWorld(wDrop, 0, 0, QUIET_REGISTRY);
+    expect(getEvents(wDrop.events).filter((e) => e.type === 'sector_start')).toHaveLength(0);
+
+    // 3. Boss Practice NEVER emits sector_start!
+    const wPrac = makeHadesWorld({
+      p1: makeV3Loadout('wpn_spread'),
+      rules: { kind: 'boss_practice', rewardsEnabled: false },
+    });
+    for (let t = 0; t < 10; t++) {
+      stepWorld(wPrac, 0, 0, QUIET_REGISTRY);
+      expect(getEvents(wPrac.events).some((e) => e.type === 'sector_start')).toBe(false);
+    }
   });
 });

@@ -18,6 +18,7 @@ import { stepInputAndTimers } from './systems/input';
 import { stepPlayerMovement, tickDashCounters } from './systems/movement';
 import {
   isHadesBuildcraftWorld,
+  openQueuedDrafts,
   openRetrofitOffer,
   postBossDraftKindForSector,
   queueDraft,
@@ -197,7 +198,7 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
       world.retrofitOffer.pendingQueue.unshift(postBossDraftKindForSector(prevSectorIndex));
     }
     if (world.retrofitOffer.pendingQueue.length > 0) {
-      openRetrofitOffer(world, registry, undefined, true);
+      openQueuedDrafts(world, registry, bossDefeated);
     }
   } else {
     openRetrofitOffer(world, registry);
@@ -247,7 +248,9 @@ export function stepWorld(
       if (e.active && e.bossPartId === null && e.guaranteedDrop === 'retrofit_crate') crateCarriersAfter += 1;
     }
     const escaped = crateCarriersBefore - crateCarriersAfter;
-    for (let k = 0; k < escaped; k++) queueDraft(world, 'boon');
+    if (escaped > 0 && isHadesBuildcraftWorld(world)) {
+      for (let k = 0; k < escaped; k++) queueDraft(world, 'boon');
+    }
   }
   stepBossAI(world, registry);
   // 6. Boss armor snapshot, then bombs & deathbombs.
@@ -264,7 +267,16 @@ export function stepWorld(
   settleBossOutcome(world, registry, opts?.alreadyUnlockedBlueprints ?? [], opts?.alreadyClearedBossIds ?? []);
   // 10. Pickups & economy.
   const econRes = stepPickupsAndEconomy(world, registry);
-  if (econRes.openRetrofit) openRetrofitOffer(world, registry);
+  if (isHadesBuildcraftWorld(world)) {
+    for (let k = 0; k < econRes.missedCrates; k++) queueDraft(world, 'boon');
+    for (let k = 0; k < econRes.queuedVictoryCrates; k++) queueDraft(world, 'boon');
+    if (econRes.openRetrofit) {
+      for (let k = 1; k < econRes.cratePickups; k++) queueDraft(world, 'boon');
+      openRetrofitOffer(world, registry);
+    }
+  } else if (econRes.openRetrofit) {
+    openRetrofitOffer(world, registry);
+  }
 
   // 11. Transitions & state advancement.
   // A boss kill on this tick outranks any simultaneous pilot death.

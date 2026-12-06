@@ -310,6 +310,7 @@ function populate(world: WorldState): void {
       ],
       [],
     ],
+    isBossDraft: true,
   };
   world.boss.bossId = 'boss_s1_colossus';
   world.boss.attackTimers.push(5);

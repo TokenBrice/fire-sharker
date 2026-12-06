@@ -1360,6 +1360,8 @@ function measureV04Dps(opts: {
   readonly boons?: readonly { readonly id: keyof typeof BOONS; readonly rarity: 'common' | 'rare' | 'heroic'; readonly rank: number }[];
   readonly isBossPart?: boolean;
   readonly focus?: boolean;
+  readonly medalChainBps?: number;
+  readonly steadyState?: boolean;
 }): number {
   const resolved = resolvePlayerLoadout(makeLoadout(opts.weaponId, null), CONTENT_REGISTRY, { masteryBps: 0 });
   const world = createWorldState({
@@ -1376,6 +1378,9 @@ function measureV04Dps(opts: {
   });
   const p = world.players[0];
   p.pProgress = opts.pProgress ?? 0;
+  if (opts.medalChainBps !== undefined) {
+    world.economy.medalChainBps = opts.medalChainBps;
+  }
   for (const hId of opts.hammers ?? []) {
     p.hammers.push({ weaponId: opts.weaponId, hammerId: hId });
   }
@@ -1387,8 +1392,21 @@ function measureV04Dps(opts: {
     target.bossPartId = 'boss_s1_colossus_core';
     target.layer = 'ground';
   }
-  const hp0 = target.hpSub;
   const inputMask = INPUT_BIT.FIRE | (opts.focus ? INPUT_BIT.FOCUS : 0);
+  if (opts.steadyState) {
+    // Warm up 120t so in-flight missiles/seekers & per-second buckets reach steady state,
+    // then measure an exact 600-tick (10.0 s) window without autonomous Swarm pods firing during idle drain.
+    for (let t = 0; t < 120; t++) {
+      stepWorld(world, inputMask, 0, QUIET_REGISTRY);
+    }
+    const hp0 = target.hpSub;
+    for (let t = 0; t < WINDOW_TICKS; t++) {
+      stepWorld(world, inputMask, 0, QUIET_REGISTRY);
+    }
+    expect(target.hpSub).toBeGreaterThan(0);
+    return hp0 - target.hpSub;
+  }
+  const hp0 = target.hpSub;
   for (let t = 0; t < WINDOW_TICKS; t++) {
     stepWorld(world, inputMask, 0, QUIET_REGISTRY);
   }
@@ -1463,20 +1481,28 @@ describe('v0.4 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps, Par TTK & Hades C
     }
   });
 
-  it('every Weapon Hammer #1 stays <= 1.35x single-target base DPS across all 5 weapons', () => {
+  it('every Weapon Hammer #1 stays <= 1.35x single-target base DPS across ALL Lv 1-6 and all 5 weapons', () => {
     const hammer1List = Object.values(HAMMERS).filter((h) => h.tier === 1);
     expect(hammer1List).toHaveLength(15);
     for (const h of hammer1List) {
       const distPx = h.weaponId === 'wpn_seeker' ? 110 : PB_PX;
-      const baseSub = measureV04Dps({ weaponId: h.weaponId, level: 4, distancePx: distPx });
-      const hamSub = measureV04Dps({ weaponId: h.weaponId, level: 4, distancePx: distPx, hammers: [h.id] });
-      const ratio = hamSub / baseSub;
-      expect(ratio, `${h.id} single-target ratio=${ratio.toFixed(4)}`).toBeLessThanOrEqual(1.35);
-      expect(ratio, `${h.id} non-degenerate`).toBeGreaterThanOrEqual(0.8);
+      for (const level of ALL_6_LEVELS) {
+        const baseSub = measureV04Dps({ weaponId: h.weaponId, level, distancePx: distPx });
+        const hamSub = measureV04Dps({ weaponId: h.weaponId, level, distancePx: distPx, hammers: [h.id] });
+        const ratio = hamSub / baseSub;
+        expect(ratio, `${h.id} Lv${level} single-target ratio=${ratio.toFixed(4)}`).toBeLessThanOrEqual(1.35);
+        expect(ratio, `${h.id} Lv${level} non-degenerate`).toBeGreaterThanOrEqual(0.8);
+        if (h.id === 'ham1_beam_refraction') {
+          const focusSub = measureV04Dps({ weaponId: h.weaponId, level, distancePx: distPx, hammers: [h.id], focus: true });
+          const focusRatio = focusSub / baseSub;
+          expect(focusRatio, `${h.id} Lv${level} FOCUS ratio=${focusRatio.toFixed(4)}`).toBeLessThanOrEqual(1.35);
+          expect(focusRatio, `${h.id} Lv${level} FOCUS non-degenerate`).toBeGreaterThanOrEqual(0.8);
+        }
+      }
     }
   });
 
-  it('full Hades build (Hammer #1 + Hammer #2 + max-rank Heroic Boons + Duos) stays <= 2.0x base on boss target', () => {
+  it('full Hades build (Hammer #1 + Hammer #2 + max-rank Heroic Boons + Duos) stays in [1.0x, 2.0x] base on boss target', () => {
     const FULL_BUILD_BOONS = [
       { id: 'boon_volt_supercharge', rarity: 'heroic', rank: 5 },
       { id: 'boon_inferno_cinder_shots', rarity: 'heroic', rank: 5 },
@@ -1500,7 +1526,7 @@ describe('v0.4 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps, Par TTK & Hades C
     };
     for (const weaponId of ALL_5_WEAPON_IDS) {
       const distPx = weaponId === 'wpn_seeker' ? 110 : PB_PX;
-      const baseSub = measureV04Dps({ weaponId, level: 6, distancePx: distPx, isBossPart: true });
+      const baseSub = measureV04Dps({ weaponId, level: 6, distancePx: distPx, isBossPart: true, steadyState: true });
       const builtSub = measureV04Dps({
         weaponId,
         level: 6,
@@ -1509,13 +1535,16 @@ describe('v0.4 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps, Par TTK & Hades C
         hammers: REPRESENTATIVE_HAMMERS[weaponId],
         boons: FULL_BUILD_BOONS,
         focus: true,
+        medalChainBps: 5_000,
+        steadyState: true,
       });
       const ratio = builtSub / baseSub;
-      expect(ratio, `${weaponId} full Hades build boss ratio=${ratio.toFixed(4)}`).toBeLessThanOrEqual(2.0);
+      expect(ratio, `${weaponId} full Hades build boss ratio=${ratio.toFixed(4)} >= 1.0x`).toBeGreaterThanOrEqual(1.0);
+      expect(ratio, `${weaponId} full Hades build boss ratio=${ratio.toFixed(4)} <= 2.0x`).toBeLessThanOrEqual(2.0);
     }
   });
 
-  it('all 5 Swarm Boons combined stay <= 10% of base weapon boss-part damage', () => {
+  it('all 5 Swarm Boons combined contribute strictly > 0% and <= 10% of base weapon boss-part damage', () => {
     const ALL_SWARM_BOONS = [
       { id: 'boon_swarm_flank_turrets', rarity: 'heroic', rank: 5 },
       { id: 'boon_swarm_micro_missile', rarity: 'heroic', rank: 5 },
@@ -1525,7 +1554,7 @@ describe('v0.4 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps, Par TTK & Hades C
     ] as const;
     for (const weaponId of ALL_5_WEAPON_IDS) {
       const distPx = weaponId === 'wpn_seeker' ? 110 : PB_PX;
-      const baseSub = measureV04Dps({ weaponId, level: 6, distancePx: distPx, isBossPart: true });
+      const baseSub = measureV04Dps({ weaponId, level: 6, distancePx: distPx, isBossPart: true, steadyState: true });
       const withSwarmSub = measureV04Dps({
         weaponId,
         level: 6,
@@ -1533,9 +1562,11 @@ describe('v0.4 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps, Par TTK & Hades C
         isBossPart: true,
         boons: ALL_SWARM_BOONS,
         focus: true,
+        steadyState: true,
       });
       const addedRatio = (withSwarmSub - baseSub) / baseSub;
-      expect(addedRatio, `${weaponId} all Swarm boons boss delta=${(addedRatio * 100).toFixed(2)}%`).toBeLessThanOrEqual(0.10);
+      expect(addedRatio, `${weaponId} all Swarm boons boss delta=${(addedRatio * 100).toFixed(2)}% > 0`).toBeGreaterThan(0);
+      expect(addedRatio, `${weaponId} all Swarm boons boss delta=${(addedRatio * 100).toFixed(2)}% <= 10%`).toBeLessThanOrEqual(0.10);
     }
   });
 });

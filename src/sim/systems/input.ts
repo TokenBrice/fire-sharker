@@ -7,7 +7,7 @@
 import { getActiveBoonValue, hasActiveBoon, hasActiveHammer } from '@content/boons';
 import type { ContentRegistry, WeaponId } from '@content/types';
 import { LOADOUT_FLAG, MASTERY_FLAG } from '@content/types';
-import { BPS_ONE, GAUGE_FULL, SWAP_RETROFIT_ICD_TICKS } from '@sim/constants';
+import { BPS_ONE, GAUGE_FULL, PILOT_SENTINEL_ID, SWAP_RETROFIT_ICD_TICKS } from '@sim/constants';
 import { DIR8_X, DIR8_Y, DIR_UP, fxMul, fxWithinRadius, maxInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { allocHazard } from '@sim/state/pools';
@@ -31,7 +31,7 @@ const SWAP_SHOCKWAVE_TICKS = 8;
 const QUICKDRAW_SHOCKWAVE_RADIUS_FX = 14_336; // 56 px
 const QUICKDRAW_SURGE_TICKS = 120;
 /** Negative sentinel in `beamGrazeCooldowns` tracking Quickdraw Shockwave's brief damage surge. */
-export const QUICKDRAW_SURGE_SENTINEL_ID = -204;
+export const QUICKDRAW_SURGE_SENTINEL_ID = PILOT_SENTINEL_ID.QUICKDRAW_SURGE;
 /** Volt x Aegis Tempest Capacitor post-lockout credit (+25% of GAUGE_FULL = 150,000). */
 const TEMPEST_REFILL_UNITS = 150_000;
 const DASH_TICKS = 10;
@@ -79,7 +79,6 @@ export function stepInputAndTimers(
 
     if ((rising & INPUT_BIT.AUTOFIRE_TOGGLE) !== 0) p.autofireEnabled = !p.autofireEnabled;
 
-    const prevLockout = p.capacitorLockoutTicks;
     p.iFrames = maxInt(0, p.iFrames - 1);
     p.capacitorLockoutTicks = maxInt(0, p.capacitorLockoutTicks - 1);
     p.swapRetrofitCooldownTicks = maxInt(0, p.swapRetrofitCooldownTicks - 1);
@@ -92,10 +91,12 @@ export function stepInputAndTimers(
       if (p.chillTicks === 0) p.chillCdAccumBps = 0;
     }
 
-    // Volt x Aegis Tempest Capacitor Duo: credit +25% Capacitor the exact tick lockout reaches 0 (never during lockout!).
-    if (p.pendingTempestRefill && prevLockout > 0 && p.capacitorLockoutTicks === 0) {
-      p.pendingTempestRefill = false;
-      creditCapacitor(world, p, TEMPEST_REFILL_UNITS, 'tempest', 0);
+    // Volt x Aegis Tempest Capacitor Duo: credit +25% Capacitor once lockout reaches 0
+    // (never during lockout or i-frames; retries cleanly until `creditCapacitor` succeeds).
+    if (p.pendingTempestRefill && p.capacitorLockoutTicks === 0 && p.status === 'Alive') {
+      if (creditCapacitor(world, p, TEMPEST_REFILL_UNITS, 'tempest', 0) > 0) {
+        p.pendingTempestRefill = false;
+      }
     }
 
     const minRechargeTicks = mirrorMinChargeRechargeTicks(p.loadout, world.rules.mirrorDisabled === true);
