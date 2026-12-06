@@ -32,12 +32,29 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: true,
-    rollupOptions: {
+    // Only the whole-`pixi` vendor (~540 kB raw, ~155 kB gzip) sits above the 500 kB
+    // default; splitting inside pixi would cut across class-heritage cycles (TDZ at
+    // runtime), so the limit is tuned to that one vendor while every app chunk stays
+    // well below it.
+    chunkSizeWarningLimit: 600,
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/pixi.js')) return 'pixi';
-          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) return 'react';
-          return undefined;
+        // Static (non-dynamic) chunks, evaluated before the entry chunk, so each
+        // group must only read other groups' bindings lazily. Groups are processed in
+        // order and pull in their dependencies, which keeps the deterministic
+        // `sim`/`content` layer closed (sector packs read `@sim/constants` at module
+        // scope) and the bakery closed with `palette.ts` (its tables are built at
+        // module scope). Declare vendor groups first so app groups never swallow them.
+        codeSplitting: {
+          groups: [
+            { name: 'pixi', test: /node_modules[\\/]pixi\.js[\\/]/ },
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: 'content-sectors', test: /[\\/]src[\\/]content[\\/]sectors[\\/]/ },
+            { name: 'sim-content', test: /[\\/]src[\\/](sim|content)[\\/]/ },
+            { name: 'audio-tracks', test: /[\\/]src[\\/]audio[\\/]tracks[\\/]/ },
+            { name: 'render-bakery', test: /[\\/]src[\\/]render[\\/]sprites[\\/]/ },
+            { name: 'ui', test: /[\\/]src[\\/]ui[\\/]/ },
+          ],
         },
       },
     },

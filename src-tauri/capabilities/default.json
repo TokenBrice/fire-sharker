@@ -1,10 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main game window: fullscreen toggle, close flush and store/export commands",
+  "description": "Main game window: exactly what src/platform/{hostWindow,tauriBridge}.ts call — fullscreen/close/destroy plus tauri://close-requested listen/unlisten. The app-local fs_* commands need no capability entry (Tauri only gates plugin commands).",
   "windows": ["main"],
   "permissions": [
-    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
     "core:window:allow-set-fullscreen",
     "core:window:allow-is-fullscreen",
     "core:window:allow-destroy",

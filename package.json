@@ -21,11 +21,15 @@
     "test:survival": "vitest run tests/sim/survivalInvariants.test.ts",
     "test:boss": "vitest run tests/sim/bossDismantle.test.ts",
     "test:coop": "vitest run tests/sim/coopContract.test.ts",
+    "test:campaign": "vitest run tests/sim/campaignClear.test.ts",
     "test:budgets": "vitest run tests/content/budgets.test.ts",
     "test:readability": "vitest run tests/render/readability.test.ts",
     "test:e2e": "playwright test",
     "verify:v01a": "pnpm check:boundaries && pnpm typecheck && pnpm test:unit && pnpm test:determinism && pnpm test:survival && pnpm test:boss && pnpm test:readability -- -t \"v01a\" && pnpm build",
-    "verify:v01b": "pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build"
+    "verify:v01b": "pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build",
+    "verify:v1": "pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
   },
   "dependencies": {
     "@fontsource/chakra-petch": "^5.3.0",

@@ -1,4 +1,8 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import viteConfig from '../../vite.config.ts';
 import {
   getTauriBridge,
   isTauriRuntime,
@@ -9,6 +13,47 @@ import {
   type TauriWindowBridge,
 } from '../../src/platform/tauriBridge';
 import { CLOSE_FLUSH_TIMEOUT_MS, createHostWindowAdapter } from '../../src/platform/hostWindow';
+
+// Desktop packaging contract fixtures: the web build must stay SDK-free and the
+// Tauri shell must grant hostWindow.ts/tauriBridge.ts exactly what they call.
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+const readText = (rel: string): string => readFileSync(path.join(repoRoot, rel), 'utf8');
+const readJson = <T>(rel: string): T => JSON.parse(readText(rel)) as T;
+
+interface PackageJsonContract {
+  readonly scripts: Record<string, string>;
+  readonly dependencies?: Record<string, string>;
+  readonly devDependencies?: Record<string, string>;
+}
+
+interface TauriConf {
+  readonly app: {
+    readonly withGlobalTauri: boolean;
+    readonly windows: readonly { readonly label?: string }[];
+    readonly security: { readonly csp: string };
+  };
+}
+
+interface CapabilityFile {
+  readonly identifier: string;
+  readonly windows: readonly string[];
+  readonly permissions: readonly string[];
+}
+
+/** `default-src 'self'; script-src 'self' blob:; ...` -> name -> ordered sources. */
+function parseCsp(csp: string): Map<string, string[]> {
+  const directives = new Map<string, string[]>();
+  for (const part of csp.split(';')) {
+    const [name, ...sources] = part.trim().split(/\s+/);
+    if (name !== undefined && name.length > 0) directives.set(name, sources);
+  }
+  return directives;
+}
+
+/** Every `#[tauri::command]` function name declared in `src-tauri/src/lib.rs`. */
+function rustCommandNames(libSource: string): string[] {
+  return [...libSource.matchAll(/#\[tauri::command\]\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)/g)].map((m) => m[1] ?? '');
+}
 
 type CloseHandler = (event: TauriCloseRequestedEvent) => Promise<void>;
 /** Non-generic view of `invoke` (vitest `Mock` cannot model generic call signatures). */
@@ -78,10 +123,19 @@ function createMockDoc() {
   const element = {} as Element;
   const requestFullscreen = vi.fn<() => Promise<void>>(async () => undefined);
   const exitFullscreen = vi.fn<() => Promise<void>>(async () => undefined);
+  const addEventListener = vi.fn<(type: string) => void>();
+  const removeEventListener = vi.fn<(type: string) => void>();
   const anchor = { href: '', download: '', click: vi.fn<() => void>() };
   const createElement = vi.fn<() => typeof anchor>(() => anchor);
-  const raw = { fullscreenElement: null as Element | null, documentElement: { requestFullscreen }, exitFullscreen, createElement };
-  return { raw, doc: raw as unknown as Document, element, requestFullscreen, exitFullscreen, anchor, createElement };
+  const raw = {
+    fullscreenElement: null as Element | null,
+    documentElement: { requestFullscreen },
+    exitFullscreen,
+    createElement,
+    addEventListener,
+    removeEventListener,
+  };
+  return { raw, doc: raw as unknown as Document, element, requestFullscreen, exitFullscreen, addEventListener, removeEventListener, anchor, createElement };
 }
 
 afterEach(() => {
@@ -285,5 +339,164 @@ describe('createHostWindowAdapter — bindCloseFlush', () => {
     resolveListen(unlisten);
     await Promise.resolve();
     expect(unlisten).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes close handling exclusively through tauri://close-requested (no DOM beforeunload/visibility hook)', async () => {
+    const { bridge, mocks } = createMockBridge();
+    const { doc, addEventListener } = createMockDoc();
+    const adapter = createHostWindowAdapter({ bridge, doc });
+    adapter.bindCloseFlush(async () => undefined);
+    await Promise.resolve();
+    expect(mocks.onCloseRequested).toHaveBeenCalledTimes(1);
+    expect(addEventListener).not.toHaveBeenCalled();
+  });
+});
+
+describe('createHostWindowAdapter — pure Web fallback (no window.__TAURI__)', () => {
+  it('auto-detects Web when the global has no __TAURI__ and uses the DOM Fullscreen API', async () => {
+    const { doc, requestFullscreen } = createMockDoc();
+    const adapter = createHostWindowAdapter({ win: { __TAURI__: undefined }, doc });
+    expect(await adapter.toggleFullscreen()).toBe(true);
+    expect(requestFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('downloads with the text/plain default MIME when none is given', async () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-2');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const { doc, anchor } = createMockDoc();
+    const adapter = createHostWindowAdapter({ bridge: null, doc });
+    await adapter.saveTextFile('notes.txt', 'pilot log');
+    const blob = createObjectURL.mock.calls[0]?.[0] as Blob | undefined;
+    expect(blob?.type).toBe('text/plain');
+    expect(await blob?.text()).toBe('pilot log');
+    expect(anchor.download).toBe('notes.txt');
+    expect(anchor.click).toHaveBeenCalledTimes(1);
+  });
+
+  it('bindCloseFlush stays a no-op: no beforeunload/visibilitychange/pagehide listener, flush untouched (storage owns pagehide)', () => {
+    const { doc, addEventListener, removeEventListener } = createMockDoc();
+    const flush = vi.fn<() => Promise<void>>(async () => undefined);
+    const adapter = createHostWindowAdapter({ bridge: null, doc });
+    const unbind = adapter.bindCloseFlush(flush);
+    expect(typeof unbind).toBe('function');
+    expect(() => unbind()).not.toThrow();
+    expect(addEventListener).not.toHaveBeenCalled();
+    expect(removeEventListener).not.toHaveBeenCalled();
+    expect(flush).not.toHaveBeenCalled();
+  });
+});
+
+describe('desktop packaging contract — package.json', () => {
+  it('ships the v1.0 verification, campaign test and optional Tauri CLI scripts', () => {
+    const pkg = readJson<PackageJsonContract>('package.json');
+    expect(pkg.scripts['test:campaign']).toBe('vitest run tests/sim/campaignClear.test.ts');
+    expect(pkg.scripts['verify:v1']).toBe('pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build');
+    expect(pkg.scripts['tauri:dev']).toBe('tauri dev');
+    expect(pkg.scripts['tauri:build']).toBe('tauri build');
+  });
+
+  it('keeps the web bundle SDK-free: zero @tauri-apps/* dependencies and zero SDK imports anywhere under src/', () => {
+    const pkg = readJson<PackageJsonContract>('package.json');
+    const deps = [...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})];
+    expect(deps.filter((dep) => dep === '@tauri-apps' || dep.startsWith('@tauri-apps/'))).toEqual([]);
+    const offenders: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.(ts|tsx)$/.test(name) && /@tauri-apps|__TAURI_INTERNALS__/.test(readFileSync(full, 'utf8'))) {
+          offenders.push(path.relative(repoRoot, full));
+        }
+      }
+    };
+    walk(path.join(repoRoot, 'src'));
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('desktop packaging contract — src-tauri/tauri.conf.json', () => {
+  it('injects the global bridge and ships the strict CSP3 header the Blob-URL worklet fallback needs', () => {
+    const conf = readJson<TauriConf>('src-tauri/tauri.conf.json');
+    expect(conf.app.withGlobalTauri).toBe(true);
+    const csp = parseCsp(conf.app.security.csp);
+    expect(csp.get('script-src')).toEqual(["'self'", 'blob:']);
+    expect(csp.get('script-src-elem')).toEqual(["'self'", 'blob:']);
+    expect(csp.get('worker-src')).toEqual(["'self'", 'blob:']);
+    expect(conf.app.security.csp).not.toContain('unsafe-eval');
+  });
+});
+
+describe('desktop packaging contract — src-tauri/capabilities/default.json', () => {
+  const WINDOW_PERMISSIONS = [
+    'core:window:allow-set-fullscreen',
+    'core:window:allow-is-fullscreen',
+    'core:window:allow-destroy',
+    'core:window:allow-close',
+  ];
+  const EVENT_PERMISSIONS = ['core:event:allow-listen', 'core:event:allow-unlisten'];
+
+  it('grants exactly the window + event permissions hostWindow.ts needs, scoped to the main window', () => {
+    const cap = readJson<CapabilityFile>('src-tauri/capabilities/default.json');
+    const conf = readJson<TauriConf>('src-tauri/tauri.conf.json');
+    expect(cap.identifier).toBe('default');
+    expect(cap.windows).toEqual([conf.app.windows[0]?.label ?? 'main']);
+    expect([...cap.permissions].sort()).toEqual([...WINDOW_PERMISSIONS, ...EVENT_PERMISSIONS].sort());
+  });
+
+  it('is least-privilege: no wildcards, no blanket default sets, no drag/fs/dialog grants', () => {
+    const cap = readJson<CapabilityFile>('src-tauri/capabilities/default.json');
+    for (const permission of cap.permissions) {
+      expect(permission).not.toContain('*');
+      expect(permission).toMatch(/^core:(event|window):allow-[a-z-]+$/);
+    }
+    for (const broad of ['core:default', 'core:event:default', 'core:window:default', 'core:window:allow-start-dragging']) {
+      expect(cap.permissions).not.toContain(broad);
+    }
+    expect(cap.permissions.filter((p) => /^(fs|dialog|opener|shell|store|core:path):/.test(p))).toEqual([]);
+  });
+
+  it('maps 1:1 onto the JS API tauriBridge.ts resolves: window.* -> core:window:allow-*, onCloseRequested -> event listen/unlisten', () => {
+    const cap = readJson<CapabilityFile>('src-tauri/capabilities/default.json');
+    for (const method of ['setFullscreen', 'isFullscreen', 'destroy', 'close']) {
+      const permission = `core:window:allow-${method.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+      expect(cap.permissions).toContain(permission);
+    }
+    expect(cap.permissions).toContain('core:event:allow-listen');
+    expect(cap.permissions).toContain('core:event:allow-unlisten');
+  });
+
+  it('serves every TauriStoreCommands name as a #[tauri::command] in src-tauri/src/lib.rs (app commands need no capability entry)', () => {
+    const lib = readText('src-tauri/src/lib.rs');
+    const registered = rustCommandNames(lib);
+    for (const command of Object.values(TauriStoreCommands)) {
+      expect(registered).toContain(command);
+      expect(lib).toMatch(new RegExp(`generate_handler!\\[[^\\]]*\\b${command}\\b`));
+    }
+    const cap = readJson<CapabilityFile>('src-tauri/capabilities/default.json');
+    expect(cap.permissions.filter((p) => Object.values(TauriStoreCommands).some((c) => p.includes(c)))).toEqual([]);
+  });
+});
+
+describe('desktop packaging contract — .gitignore + vite.config.ts', () => {
+  it('ignores the Rust target dir and the generated capability schemas', () => {
+    const lines = readText('.gitignore')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && !l.startsWith('#'));
+    expect(lines).toContain('src-tauri/target/');
+    expect(lines).toContain('src-tauri/gen/schemas/');
+  });
+
+  it('splits the production bundle with Rolldown codeSplitting groups (vendors first), not the deprecated rollupOptions alias', () => {
+    const build = viteConfig.build;
+    expect(build?.rollupOptions).toBeUndefined();
+    const output = build?.rolldownOptions?.output;
+    const codeSplitting = Array.isArray(output) ? output[0]?.codeSplitting : output?.codeSplitting;
+    expect(typeof codeSplitting).toBe('object');
+    const groups = (codeSplitting as { groups?: { name: string }[] }).groups ?? [];
+    const names = groups.map((g) => g.name);
+    for (const expected of ['pixi', 'react', 'audio-tracks', 'render-bakery', 'content-sectors']) expect(names).toContain(expected);
+    // Vendor groups must be declared before app groups so the latter never swallow shared vendor deps.
+    expect(names.slice(0, 2)).toEqual(['pixi', 'react']);
   });
 });
