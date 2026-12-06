@@ -310,22 +310,529 @@ export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Registry API (extensible by Wave 3B/4B S2–S6 bosses & unit tests)
+// Sector 2 — Azure Armada Dreadnought Battleship (`boss_s2_dreadnought`, 260×160 2×)
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BOSS_VISUAL_REGISTRY = new Map<string, BossVisualSpec>([
+const BOSS_S2_WAKE_FRAMES: readonly SpriteId[] = [
+  'boss_s2_wake_0',
+  'boss_s2_wake_1',
+  'boss_s2_wake_2',
+  'boss_s2_wake_3',
+];
+
+const BOSS_S2_SCAR_TIERS: readonly [SpriteId, SpriteId, SpriteId] = [
+  'boss_s2_hull_scar_1',
+  'boss_s2_hull_scar_2',
+  'boss_s2_hull_scar_3',
+];
+
+export const BOSS_S2_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = [
+  [-48, -10],
+  [-42, 16],
+  [-36, -18],
+  [-28, 20],
+  [-20, -22],
+  [-12, 12],
+  [-4, -14],
+  [4, 14],
+  [12, -16],
+  [20, -22],
+  [28, 18],
+  [36, -16],
+  [42, 16],
+  [48, -8],
+];
+
+export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = {
+  bossId: 'boss_s2_dreadnought',
+  sectorId: 'sec_2_azure_armada',
+  layer: 'ground',
+  hullSpriteId: 'boss_s2_hull',
+  hullOffsetX: 0,
+  hullOffsetY: 0,
+  splitHulkSpriteId: 'boss_s2_hulk_split',
+  animatedLayers: [
+    {
+      frames: BOSS_S2_WAKE_FRAMES,
+      offsetX: -54,
+      offsetY: 4,
+      mirrorX: false,
+      tickShift: 2,
+      placement: 'under_hull',
+    },
+    {
+      frames: BOSS_S2_WAKE_FRAMES,
+      offsetX: 54,
+      offsetY: 4,
+      mirrorX: true,
+      tickShift: 2,
+      placement: 'under_hull',
+    },
+  ],
+  scarLayers: [
+    {
+      tierSprites: BOSS_S2_SCAR_TIERS,
+      offsetX: -22,
+      offsetY: 0,
+      mirrorX: false,
+    },
+    {
+      tierSprites: BOSS_S2_SCAR_TIERS,
+      offsetX: 22,
+      offsetY: 0,
+      mirrorX: true,
+    },
+  ],
+  cores: [
+    {
+      corePartId: 'boss_s2_dreadnought_core',
+      armorGroup: 0,
+      offsetX: 0,
+      offsetY: 0,
+      lockedSpriteId: 'boss_s2_core_locked',
+      baySpriteId: 'boss_s2_core_bay',
+      exposedSpriteId: 'boss_s2_core_exposed',
+      shutter: {
+        leftSpriteId: 'boss_s2_shutter_left',
+        rightSpriteId: 'boss_s2_shutter_right',
+        pocketHalfWPx: 14,
+        maxVisibleH2x: 48,
+        retractFactor: 0.78,
+      },
+      coreLightRgb: [0.35, 0.88, 1.0],
+      coreLightRadius2x: 116,
+      coreLightIntensity: 0.42,
+      emitsTelegraph: true,
+    },
+  ],
+  parts: [
+    {
+      partId: 'boss_s2_dreadnought_turret_fl',
+      armorGroup: 0,
+      offsetX: -36,
+      offsetY: 18,
+      liveSpriteId: 'boss_s2_turret_fl',
+      wreckedSpriteId: 'boss_s2_turret_wreck',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s2_dreadnought_turret_fr',
+      armorGroup: 0,
+      offsetX: 36,
+      offsetY: 18,
+      liveSpriteId: 'boss_s2_turret_fr',
+      wreckedSpriteId: 'boss_s2_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s2_dreadnought_turret_rl',
+      armorGroup: 0,
+      offsetX: -38,
+      offsetY: -16,
+      liveSpriteId: 'boss_s2_turret_rl',
+      wreckedSpriteId: 'boss_s2_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s2_dreadnought_turret_rr',
+      armorGroup: 0,
+      offsetX: 38,
+      offsetY: -16,
+      liveSpriteId: 'boss_s2_turret_rr',
+      wreckedSpriteId: 'boss_s2_turret_wreck',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s2_dreadnought_aa_l',
+      armorGroup: 0,
+      offsetX: -18,
+      offsetY: -22,
+      liveSpriteId: 'boss_s2_aa_l',
+      wreckedSpriteId: 'boss_s2_turret_wreck',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s2_dreadnought_aa_r',
+      armorGroup: 0,
+      offsetX: 18,
+      offsetY: -22,
+      liveSpriteId: 'boss_s2_aa_r',
+      wreckedSpriteId: 'boss_s2_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+  ],
+  shadowParts: [
+    {
+      spriteId: 'boss_s2_hull',
+      offsetX: 0,
+      offsetY: 0,
+      alphaScale: 0.85,
+    },
+  ],
+  trackRuts: [],
+  arcSocketOffsets: [
+    [-36, 18],
+    [36, 18],
+    [-38, -16],
+    [38, -16],
+    [-18, -22],
+    [18, -22],
+  ],
+  chainBlastPoints: BOSS_S2_CHAIN_BLAST_POINTS,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sector 3 — Armored Rail-Fortress (`boss_s3_rail_fortress`, 240×170 2×)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const BOSS_S3_BOGIE_FRAMES: readonly SpriteId[] = [
+  'boss_s3_bogie_0',
+  'boss_s3_bogie_1',
+  'boss_s3_bogie_2',
+  'boss_s3_bogie_3',
+];
+
+const BOSS_S3_SCAR_TIERS: readonly [SpriteId, SpriteId, SpriteId] = [
+  'boss_s3_hull_scar_1',
+  'boss_s3_hull_scar_2',
+  'boss_s3_hull_scar_3',
+];
+
+export const BOSS_S3_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = [
+  [-40, -18],
+  [-34, 18],
+  [-28, -22],
+  [-22, 22],
+  [-16, -6],
+  [-10, 18],
+  [-4, -18],
+  [4, 12],
+  [10, -16],
+  [16, 20],
+  [22, -6],
+  [28, 20],
+  [34, -20],
+  [40, 14],
+];
+
+export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
+  bossId: 'boss_s3_rail_fortress',
+  sectorId: 'sec_3_foundry_rail',
+  layer: 'ground',
+  hullSpriteId: 'boss_s3_hull',
+  hullOffsetX: 0,
+  hullOffsetY: 0,
+  splitHulkSpriteId: 'boss_s3_hulk_split',
+  animatedLayers: [
+    {
+      frames: BOSS_S3_BOGIE_FRAMES,
+      offsetX: -52,
+      offsetY: 0,
+      mirrorX: false,
+      tickShift: 2,
+      placement: 'under_hull',
+    },
+    {
+      frames: BOSS_S3_BOGIE_FRAMES,
+      offsetX: 52,
+      offsetY: 0,
+      mirrorX: true,
+      tickShift: 2,
+      placement: 'under_hull',
+    },
+  ],
+  scarLayers: [
+    {
+      tierSprites: BOSS_S3_SCAR_TIERS,
+      offsetX: -21,
+      offsetY: 0,
+      mirrorX: false,
+    },
+    {
+      tierSprites: BOSS_S3_SCAR_TIERS,
+      offsetX: 21,
+      offsetY: 0,
+      mirrorX: true,
+    },
+  ],
+  cores: [
+    {
+      corePartId: 'boss_s3_rail_fortress_core',
+      armorGroup: 0,
+      offsetX: 0,
+      offsetY: 0,
+      lockedSpriteId: 'boss_s3_core_locked',
+      baySpriteId: 'boss_s3_core_bay',
+      exposedSpriteId: 'boss_s3_core_exposed',
+      shutter: {
+        leftSpriteId: 'boss_s3_shutter_left',
+        rightSpriteId: 'boss_s3_shutter_right',
+        pocketHalfWPx: 14,
+        maxVisibleH2x: 48,
+        retractFactor: 0.78,
+      },
+      coreLightRgb: [1.0, 0.56, 0.14],
+      coreLightRadius2x: 118,
+      coreLightIntensity: 0.44,
+      emitsTelegraph: true,
+    },
+  ],
+  parts: [
+    {
+      partId: 'boss_s3_rail_fortress_turret_fl',
+      armorGroup: 0,
+      offsetX: -28,
+      offsetY: 20,
+      liveSpriteId: 'boss_s3_turret_fl',
+      wreckedSpriteId: 'boss_s3_turret_wreck',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s3_rail_fortress_turret_fr',
+      armorGroup: 0,
+      offsetX: 28,
+      offsetY: 20,
+      liveSpriteId: 'boss_s3_turret_fr',
+      wreckedSpriteId: 'boss_s3_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s3_rail_fortress_turret_rl',
+      armorGroup: 0,
+      offsetX: -28,
+      offsetY: -20,
+      liveSpriteId: 'boss_s3_turret_rl',
+      wreckedSpriteId: 'boss_s3_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s3_rail_fortress_turret_rr',
+      armorGroup: 0,
+      offsetX: 28,
+      offsetY: -20,
+      liveSpriteId: 'boss_s3_turret_rr',
+      wreckedSpriteId: 'boss_s3_turret_wreck',
+      aimsAtPlayer: true,
+    },
+  ],
+  shadowParts: [
+    {
+      spriteId: 'boss_s3_hull',
+      offsetX: 0,
+      offsetY: 0,
+      alphaScale: 0.9,
+    },
+  ],
+  trackRuts: [],
+  arcSocketOffsets: [
+    [-28, 20],
+    [28, 20],
+    [-28, -20],
+    [28, -20],
+  ],
+  chainBlastPoints: BOSS_S3_CHAIN_BLAST_POINTS,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sector 4 — Twin-Hull Desert Leviathan (`boss_s4_twin_leviathan`, 260×150 2×)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const BOSS_S4_TREAD_FRAMES: readonly SpriteId[] = [
+  'boss_s4_treads_0',
+  'boss_s4_treads_1',
+  'boss_s4_treads_2',
+  'boss_s4_treads_3',
+];
+
+const BOSS_S4_SCAR_TIERS: readonly [SpriteId, SpriteId, SpriteId] = [
+  'boss_s4_hull_scar_1',
+  'boss_s4_hull_scar_2',
+  'boss_s4_hull_scar_3',
+];
+
+export const BOSS_S4_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = [
+  [-50, -16],
+  [-46, 18],
+  [-38, -20],
+  [-34, 4],
+  [-26, 18],
+  [-14, -8],
+  [-4, 10],
+  [4, -10],
+  [14, 8],
+  [26, -18],
+  [34, 4],
+  [38, 20],
+  [46, -18],
+  [50, 14],
+];
+
+export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = {
+  bossId: 'boss_s4_twin_leviathan',
+  sectorId: 'sec_4_scorched_dune',
+  layer: 'ground',
+  hullSpriteId: 'boss_s4_hull',
+  hullOffsetX: 0,
+  hullOffsetY: 0,
+  splitHulkSpriteId: 'boss_s4_hulk_split',
+  animatedLayers: [
+    {
+      frames: BOSS_S4_TREAD_FRAMES,
+      offsetX: -55,
+      offsetY: 0,
+      mirrorX: false,
+      tickShift: 2,
+      placement: 'under_hull',
+    },
+    {
+      frames: BOSS_S4_TREAD_FRAMES,
+      offsetX: 55,
+      offsetY: 0,
+      mirrorX: true,
+      tickShift: 2,
+      placement: 'under_hull',
+    },
+  ],
+  scarLayers: [
+    {
+      tierSprites: BOSS_S4_SCAR_TIERS,
+      offsetX: -22,
+      offsetY: 0,
+      mirrorX: false,
+    },
+    {
+      tierSprites: BOSS_S4_SCAR_TIERS,
+      offsetX: 22,
+      offsetY: 0,
+      mirrorX: true,
+    },
+  ],
+  cores: [
+    {
+      corePartId: 'boss_s4_twin_leviathan_core_l',
+      armorGroup: 0,
+      offsetX: -34,
+      offsetY: 0,
+      lockedSpriteId: 'boss_s4_core_locked',
+      baySpriteId: 'boss_s4_core_bay',
+      exposedSpriteId: 'boss_s4_core_exposed',
+      shutter: {
+        leftSpriteId: 'boss_s4_shutter_left',
+        rightSpriteId: 'boss_s4_shutter_right',
+        pocketHalfWPx: 11,
+        maxVisibleH2x: 40,
+        retractFactor: 0.78,
+      },
+      coreLightRgb: [1.0, 0.72, 0.22],
+      coreLightRadius2x: 96,
+      coreLightIntensity: 0.4,
+      emitsTelegraph: true,
+    },
+    {
+      corePartId: 'boss_s4_twin_leviathan_core_r',
+      armorGroup: 1,
+      offsetX: 34,
+      offsetY: 0,
+      lockedSpriteId: 'boss_s4_core_locked',
+      baySpriteId: 'boss_s4_core_bay',
+      exposedSpriteId: 'boss_s4_core_exposed',
+      shutter: {
+        leftSpriteId: 'boss_s4_shutter_left',
+        rightSpriteId: 'boss_s4_shutter_right',
+        pocketHalfWPx: 11,
+        maxVisibleH2x: 40,
+        retractFactor: 0.78,
+      },
+      coreLightRgb: [1.0, 0.72, 0.22],
+      coreLightRadius2x: 96,
+      coreLightIntensity: 0.4,
+      emitsTelegraph: true,
+    },
+  ],
+  parts: [
+    {
+      partId: 'boss_s4_twin_leviathan_turret_fl',
+      armorGroup: 0,
+      offsetX: -46,
+      offsetY: 18,
+      liveSpriteId: 'boss_s4_turret_fl',
+      wreckedSpriteId: 'boss_s4_turret_wreck',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s4_twin_leviathan_turret_rl',
+      armorGroup: 0,
+      offsetX: -46,
+      offsetY: -18,
+      liveSpriteId: 'boss_s4_turret_rl',
+      wreckedSpriteId: 'boss_s4_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s4_twin_leviathan_turret_fr',
+      armorGroup: 1,
+      offsetX: 46,
+      offsetY: 18,
+      liveSpriteId: 'boss_s4_turret_fr',
+      wreckedSpriteId: 'boss_s4_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s4_twin_leviathan_turret_rr',
+      armorGroup: 1,
+      offsetX: 46,
+      offsetY: -18,
+      liveSpriteId: 'boss_s4_turret_rr',
+      wreckedSpriteId: 'boss_s4_turret_wreck',
+      aimsAtPlayer: true,
+    },
+  ],
+  shadowParts: [
+    {
+      spriteId: 'boss_s4_hull',
+      offsetX: 0,
+      offsetY: 0,
+      alphaScale: 0.88,
+    },
+  ],
+  trackRuts: [
+    { offsetX: -54, startOffsetY: 22, widthPx: 20, maxLengthPx: 160 },
+    { offsetX: 54, startOffsetY: 22, widthPx: 20, maxLengthPx: 160 },
+  ],
+  arcSocketOffsets: [
+    [-46, 18],
+    [-46, -18],
+    [46, 18],
+    [46, -18],
+    [-34, 0],
+    [34, 0],
+  ],
+  chainBlastPoints: BOSS_S4_CHAIN_BLAST_POINTS,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Registry API (extensible by Wave 4B S5–S6 bosses & unit tests)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const BUILTIN_BOSS_VISUAL_SPECS: ReadonlyMap<string, BossVisualSpec> = new Map<string, BossVisualSpec>([
   [BOSS_S1_VISUAL_SPEC.bossId, BOSS_S1_VISUAL_SPEC],
+  [BOSS_S2_VISUAL_SPEC.bossId, BOSS_S2_VISUAL_SPEC],
+  [BOSS_S3_VISUAL_SPEC.bossId, BOSS_S3_VISUAL_SPEC],
+  [BOSS_S4_VISUAL_SPEC.bossId, BOSS_S4_VISUAL_SPEC],
 ]);
+
+const BOSS_VISUAL_REGISTRY = new Map<string, BossVisualSpec>(BUILTIN_BOSS_VISUAL_SPECS);
 
 /** Register (or replace) a data-driven `BossVisualSpec`. */
 export function registerBossVisualSpec(spec: BossVisualSpec): void {
   BOSS_VISUAL_REGISTRY.set(spec.bossId, spec);
 }
 
-/** Unregister a custom `BossVisualSpec` (primarily for test cleanup; restores S1 if removed). */
+/** Unregister a custom `BossVisualSpec` (restoring built-in S1–S4 specs if registered). */
 export function unregisterBossVisualSpec(bossId: string): void {
-  if (bossId === BOSS_S1_VISUAL_SPEC.bossId) {
-    BOSS_VISUAL_REGISTRY.set(BOSS_S1_VISUAL_SPEC.bossId, BOSS_S1_VISUAL_SPEC);
+  const builtin = BUILTIN_BOSS_VISUAL_SPECS.get(bossId);
+  if (builtin) {
+    BOSS_VISUAL_REGISTRY.set(bossId, builtin);
     return;
   }
   BOSS_VISUAL_REGISTRY.delete(bossId);

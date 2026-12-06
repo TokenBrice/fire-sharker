@@ -34,7 +34,32 @@ import {
   BOSS_S1_TURRET_SOCKETS_2X,
   bakeBossS1Sprites2x,
 } from './bakery/bossS1';
+import {
+  BOSS_S2_CORE_CENTER_2X,
+  BOSS_S2_HARDPOINT_SOCKETS_2X,
+  BOSS_S2_HULL_SIZE_2X,
+  BOSS_S2_SCAR_SIZE_2X,
+  BOSS_S2_WAKE_SIZE_2X,
+  bakeBossS2Sprites2x,
+} from './bakery/bossS2';
+import {
+  BOSS_S3_BOGIE_SIZE_2X,
+  BOSS_S3_CORE_CENTER_2X,
+  BOSS_S3_HULL_SIZE_2X,
+  BOSS_S3_SCAR_SIZE_2X,
+  BOSS_S3_TURRET_SOCKETS_2X,
+  bakeBossS3Sprites2x,
+} from './bakery/bossS3';
+import {
+  BOSS_S4_CORE_CENTERS_2X,
+  BOSS_S4_HULL_SIZE_2X,
+  BOSS_S4_SCAR_SIZE_2X,
+  BOSS_S4_TREAD_SIZE_2X,
+  BOSS_S4_TURRET_SOCKETS_2X,
+  bakeBossS4Sprites2x,
+} from './bakery/bossS4';
 import { bakeEnemySprites2x } from './bakery/enemies';
+import { bakeSector2Enemies2x, bakeSector3Enemies2x, bakeSector4Enemies2x } from './bakery/enemiesS2S4';
 import type { BakeOptions, BakedSprite2x } from './bakery/px2x';
 import { bakeTerrainAndFxSprites2x } from './bakery/terrainAndFx';
 import { bakeWeaponSprites2x } from './bakery/weapons';
@@ -47,6 +72,21 @@ export {
   BOSS_S1_SCAR_SIZE_2X,
   BOSS_S1_TREAD_SIZE_2X,
   BOSS_S1_TURRET_SOCKETS_2X,
+  BOSS_S2_CORE_CENTER_2X,
+  BOSS_S2_HARDPOINT_SOCKETS_2X,
+  BOSS_S2_HULL_SIZE_2X,
+  BOSS_S2_SCAR_SIZE_2X,
+  BOSS_S2_WAKE_SIZE_2X,
+  BOSS_S3_BOGIE_SIZE_2X,
+  BOSS_S3_CORE_CENTER_2X,
+  BOSS_S3_HULL_SIZE_2X,
+  BOSS_S3_SCAR_SIZE_2X,
+  BOSS_S3_TURRET_SOCKETS_2X,
+  BOSS_S4_CORE_CENTERS_2X,
+  BOSS_S4_HULL_SIZE_2X,
+  BOSS_S4_SCAR_SIZE_2X,
+  BOSS_S4_TREAD_SIZE_2X,
+  BOSS_S4_TURRET_SOCKETS_2X,
   airframeSpriteId,
   bakeAirframeLivery2x,
   bankSideScale,
@@ -128,6 +168,118 @@ export const SECTOR_1_SPRITE_IDS = [
   'train_loco',
   'train_flatcar_0',
   'train_flatcar_1',
+] as const;
+
+/** Sector 2 Pack sprites (baked lazily by `bakeSectorPack('sec_2_azure_armada')`, packs into 1024×512). */
+export const SECTOR_2_SPRITE_IDS = [
+  // L2 — Boss S2 Dreadnought Battleship (22)
+  'boss_s2_hull',
+  'boss_s2_wake_0',
+  'boss_s2_wake_1',
+  'boss_s2_wake_2',
+  'boss_s2_wake_3',
+  'boss_s2_hull_scar_1',
+  'boss_s2_hull_scar_2',
+  'boss_s2_hull_scar_3',
+  'boss_s2_hulk_split',
+  'boss_s2_turret_fl',
+  'boss_s2_turret_fr',
+  'boss_s2_turret_rl',
+  'boss_s2_turret_rr',
+  'boss_s2_aa_l',
+  'boss_s2_aa_r',
+  'boss_s2_turret_wreck',
+  'boss_s2_turret_wreck_1',
+  'boss_s2_core_bay',
+  'boss_s2_shutter_left',
+  'boss_s2_shutter_right',
+  'boss_s2_core_locked',
+  'boss_s2_core_exposed',
+  // L1/L2/L3 — Sector 2 Naval & Air Enemies, Sea Wakes & Coastal Husk (11)
+  'enemy_gunboat',
+  'enemy_destroyer',
+  'enemy_destroyer_turret',
+  'enemy_sea_convoy',
+  'enemy_torpedo_bomber',
+  'enemy_coastal_battery',
+  'enemy_coastal_battery_gun',
+  'enemy_carrier_ace',
+  'fx_sea_wake_0',
+  'fx_sea_wake_1',
+  'husk_coastal_battery',
+] as const;
+
+/** Sector 3 Pack sprites (baked lazily by `bakeSectorPack('sec_3_foundry_rail')`, packs into 1024×512). */
+export const SECTOR_3_SPRITE_IDS = [
+  // L2 — Boss S3 Armored Rail-Fortress (20)
+  'boss_s3_hull',
+  'boss_s3_bogie_0',
+  'boss_s3_bogie_1',
+  'boss_s3_bogie_2',
+  'boss_s3_bogie_3',
+  'boss_s3_hull_scar_1',
+  'boss_s3_hull_scar_2',
+  'boss_s3_hull_scar_3',
+  'boss_s3_hulk_split',
+  'boss_s3_turret_fl',
+  'boss_s3_turret_fr',
+  'boss_s3_turret_rl',
+  'boss_s3_turret_rr',
+  'boss_s3_turret_wreck',
+  'boss_s3_turret_wreck_1',
+  'boss_s3_core_bay',
+  'boss_s3_shutter_left',
+  'boss_s3_shutter_right',
+  'boss_s3_core_locked',
+  'boss_s3_core_exposed',
+  // L1/L2/L3 — Sector 3 Rail & Foundry Enemies + Husks (11)
+  'enemy_rail_locomotive',
+  'enemy_rail_flak_car',
+  'enemy_rail_flak_turret',
+  'enemy_rail_cannon_car',
+  'enemy_rail_cannon_turret',
+  'enemy_heavy_crawler',
+  'enemy_heavy_crawler_turret',
+  'enemy_slag_minelayer',
+  'enemy_foundry_interceptor',
+  'husk_rail_car',
+  'husk_heavy_crawler',
+] as const;
+
+/** Sector 4 Pack sprites (baked lazily by `bakeSectorPack('sec_4_scorched_dune')`, packs into 1024×512). */
+export const SECTOR_4_SPRITE_IDS = [
+  // L2 — Boss S4 Twin-Hull Desert Leviathan (20)
+  'boss_s4_hull',
+  'boss_s4_treads_0',
+  'boss_s4_treads_1',
+  'boss_s4_treads_2',
+  'boss_s4_treads_3',
+  'boss_s4_hull_scar_1',
+  'boss_s4_hull_scar_2',
+  'boss_s4_hull_scar_3',
+  'boss_s4_hulk_split',
+  'boss_s4_turret_fl',
+  'boss_s4_turret_fr',
+  'boss_s4_turret_rl',
+  'boss_s4_turret_rr',
+  'boss_s4_turret_wreck',
+  'boss_s4_turret_wreck_1',
+  'boss_s4_core_bay',
+  'boss_s4_shutter_left',
+  'boss_s4_shutter_right',
+  'boss_s4_core_locked',
+  'boss_s4_core_exposed',
+  // L1/L2/L3 — Sector 4 Desert Enemies, Shutter Poses & Husks (10)
+  'enemy_desert_bunker_closed',
+  'enemy_desert_bunker_half',
+  'enemy_desert_bunker_open',
+  'enemy_desert_convoy',
+  'enemy_dune_skimmer',
+  'enemy_mirage_ace',
+  'enemy_rocket_battery',
+  'enemy_rocket_battery_pod',
+  'husk_desert_bunker',
+  'husk_desert_convoy',
 ] as const;
 
 /** Universal Core Atlas sprites (baked once at startup, packs into 1024×1024). */
@@ -290,20 +442,29 @@ export const CORE_SPRITE_IDS = [
   'boss_pip_dead',
 ] as const;
 
-/** Canonical full sprite manifest (Core + Sector 1 + Fallback Tiles = 199 entries). */
+/** Canonical full sprite manifest (Core + Sectors 1–4 + Fallback Tiles). */
 export const SPRITE_IDS = [
   ...CORE_SPRITE_IDS,
   ...SECTOR_1_SPRITE_IDS,
+  ...SECTOR_2_SPRITE_IDS,
+  ...SECTOR_3_SPRITE_IDS,
+  ...SECTOR_4_SPRITE_IDS,
   ...FALLBACK_TILE_SPRITE_IDS,
 ] as const;
 
 export type CoreSpriteId = (typeof CORE_SPRITE_IDS)[number];
 export type Sector1SpriteId = (typeof SECTOR_1_SPRITE_IDS)[number];
+export type Sector2SpriteId = (typeof SECTOR_2_SPRITE_IDS)[number];
+export type Sector3SpriteId = (typeof SECTOR_3_SPRITE_IDS)[number];
+export type Sector4SpriteId = (typeof SECTOR_4_SPRITE_IDS)[number];
 export type FallbackTileSpriteId = (typeof FALLBACK_TILE_SPRITE_IDS)[number];
 export type SpriteId = (typeof SPRITE_IDS)[number];
 
 export const CORE_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(CORE_SPRITE_IDS);
 export const SECTOR_1_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SECTOR_1_SPRITE_IDS);
+export const SECTOR_2_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SECTOR_2_SPRITE_IDS);
+export const SECTOR_3_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SECTOR_3_SPRITE_IDS);
+export const SECTOR_4_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SECTOR_4_SPRITE_IDS);
 export const FALLBACK_TILE_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(FALLBACK_TILE_SPRITE_IDS);
 
 const CORE_ENEMY_IDS: ReadonlySet<string> = new Set<string>([
@@ -441,9 +602,59 @@ function bakeSector1Pack(opts: { readonly includeNormals: boolean }): Map<Sprite
   return out;
 }
 
-const SECTOR_PACK_BAKERS = new Map<string, SectorPackBaker>([
+function bakeSector2Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  const merged = new Map<string, BakedSprite2x>();
+  for (const map of [bakeBossS2Sprites2x({ includeNormals }), bakeSector2Enemies2x({ includeNormals })]) {
+    for (const [k, v] of map) merged.set(k, v);
+  }
+  const out = new Map<SpriteId, RawBakedSprite>();
+  for (const id of SECTOR_2_SPRITE_IDS) {
+    const raw = merged.get(id);
+    if (!raw) throw new Error(`proceduralBakery: missing Sector 2 sprite '${id}'`);
+    out.set(id, { ...raw, id });
+  }
+  return out;
+}
+
+function bakeSector3Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  const merged = new Map<string, BakedSprite2x>();
+  for (const map of [bakeBossS3Sprites2x({ includeNormals }), bakeSector3Enemies2x({ includeNormals })]) {
+    for (const [k, v] of map) merged.set(k, v);
+  }
+  const out = new Map<SpriteId, RawBakedSprite>();
+  for (const id of SECTOR_3_SPRITE_IDS) {
+    const raw = merged.get(id);
+    if (!raw) throw new Error(`proceduralBakery: missing Sector 3 sprite '${id}'`);
+    out.set(id, { ...raw, id });
+  }
+  return out;
+}
+
+function bakeSector4Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  const merged = new Map<string, BakedSprite2x>();
+  for (const map of [bakeBossS4Sprites2x({ includeNormals }), bakeSector4Enemies2x({ includeNormals })]) {
+    for (const [k, v] of map) merged.set(k, v);
+  }
+  const out = new Map<SpriteId, RawBakedSprite>();
+  for (const id of SECTOR_4_SPRITE_IDS) {
+    const raw = merged.get(id);
+    if (!raw) throw new Error(`proceduralBakery: missing Sector 4 sprite '${id}'`);
+    out.set(id, { ...raw, id });
+  }
+  return out;
+}
+
+const BUILTIN_SECTOR_PACK_BAKERS: ReadonlyMap<string, SectorPackBaker> = new Map<string, SectorPackBaker>([
   ['sec_1_emerald_foothills', bakeSector1Pack],
+  ['sec_2_azure_armada', bakeSector2Pack],
+  ['sec_3_foundry_rail', bakeSector3Pack],
+  ['sec_4_scorched_dune', bakeSector4Pack],
 ]);
+
+const SECTOR_PACK_BAKERS = new Map<string, SectorPackBaker>(BUILTIN_SECTOR_PACK_BAKERS);
 
 /** Register a per-sector sprite pack baker (used by Wave 3B/4B S2–S6 packs & unit tests). */
 export function registerSectorPackBaker(
@@ -453,10 +664,11 @@ export function registerSectorPackBaker(
   SECTOR_PACK_BAKERS.set(sectorId, baker);
 }
 
-/** Unregister a custom sector pack baker (primarily for test cleanup). */
+/** Unregister a custom sector pack baker (restoring built-in S1–S4 bakers if registered). */
 export function unregisterSectorPackBaker(sectorId: BiomeSectorId | (string & {})): void {
-  if (sectorId === 'sec_1_emerald_foothills') {
-    SECTOR_PACK_BAKERS.set('sec_1_emerald_foothills', bakeSector1Pack);
+  const builtin = BUILTIN_SECTOR_PACK_BAKERS.get(sectorId);
+  if (builtin) {
+    SECTOR_PACK_BAKERS.set(sectorId, builtin);
     return;
   }
   SECTOR_PACK_BAKERS.delete(sectorId);
@@ -489,6 +701,12 @@ function buildAllSprites(includeNormals: boolean): Map<SpriteId, RawBakedSprite>
     bakeAirframeSprites2x({ includeNormals }),
     bakeEnemySprites2x({ includeNormals }),
     bakeBossS1Sprites2x({ includeNormals }),
+    bakeBossS2Sprites2x({ includeNormals }),
+    bakeSector2Enemies2x({ includeNormals }),
+    bakeBossS3Sprites2x({ includeNormals }),
+    bakeSector3Enemies2x({ includeNormals }),
+    bakeBossS4Sprites2x({ includeNormals }),
+    bakeSector4Enemies2x({ includeNormals }),
     bakeWeaponSprites2x(),
     bakeTerrainAndFxSprites2x({ includeNormals, includeFallbackTiles: true }),
   ];

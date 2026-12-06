@@ -10,6 +10,9 @@ import { LIVERY_ORDER } from '@content/liveries';
 import { FX_SCALE } from '@sim/constants';
 import {
   BOSS_S1_VISUAL_SPEC,
+  BOSS_S2_VISUAL_SPEC,
+  BOSS_S3_VISUAL_SPEC,
+  BOSS_S4_VISUAL_SPEC,
   getBossVisualSpec,
   getBossVisualSpecForSector,
   getRegisteredBossVisualIds,
@@ -18,6 +21,7 @@ import {
   type BossVisualSpec,
 } from '@render/bossVisuals';
 import { DEFAULT_RENDER_ACCESSIBILITY } from '@render/filters';
+import { huskKindForEnemyId, shutterBunkerPose } from '@render/livingWorld';
 import { RENDER_LAYERS } from '@render/palette';
 import { PixiRenderer, computeCapsuleBeamEndpoints } from '@render/renderer';
 import { needsSilhouetteSprite } from '@render/sprites/atlas';
@@ -427,6 +431,77 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       // Pilot 0's already-drawn sprite MUST remain visible and bound to `p0Tex`!
       expect(p0Sprite.visible).toBe(true);
       expect(p0Sprite.texture).toBe(p0Tex);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
+  });
+
+  it('WT3B swaps S1 -> S2 -> S3 -> S4 -> S1 via prepareSector() within <= 10 MB Atlas / <= 22 MB Total VRAM and resolves all S2–S4 boss specs & enemy husks', () => {
+    // 1. Verify all 4 built-in BossVisualSpecs are registered & indexed by bossId + sectorId
+    expect(getBossVisualSpec('boss_s2_dreadnought')).toBe(BOSS_S2_VISUAL_SPEC);
+    expect(getBossVisualSpec('boss_s3_rail_fortress')).toBe(BOSS_S3_VISUAL_SPEC);
+    expect(getBossVisualSpec('boss_s4_twin_leviathan')).toBe(BOSS_S4_VISUAL_SPEC);
+    expect(getBossVisualSpecForSector('sec_2_azure_armada')).toBe(BOSS_S2_VISUAL_SPEC);
+    expect(getBossVisualSpecForSector('sec_3_foundry_rail')).toBe(BOSS_S3_VISUAL_SPEC);
+    expect(getBossVisualSpecForSector('sec_4_scorched_dune')).toBe(BOSS_S4_VISUAL_SPEC);
+    expect(BOSS_S4_VISUAL_SPEC.cores).toHaveLength(2);
+    expect(BOSS_S4_VISUAL_SPEC.cores[0]).toMatchObject({ corePartId: 'boss_s4_twin_leviathan_core_l', offsetX: -34, offsetY: 0, armorGroup: 0 });
+    expect(BOSS_S4_VISUAL_SPEC.cores[1]).toMatchObject({ corePartId: 'boss_s4_twin_leviathan_core_r', offsetX: 34, offsetY: 0, armorGroup: 1 });
+
+    // 2. Verify S2–S4 husk mapping & desert shutter bunker pose wiring
+    expect(huskKindForEnemyId('enemy_gunboat')).toBe('none');
+    expect(huskKindForEnemyId('enemy_destroyer')).toBe('none');
+    expect(huskKindForEnemyId('enemy_sea_convoy')).toBe('none');
+    expect(huskKindForEnemyId('enemy_coastal_battery')).toBe('husk_coastal_battery');
+    expect(huskKindForEnemyId('enemy_rail_locomotive')).toBe('husk_rail_car');
+    expect(huskKindForEnemyId('enemy_rail_flak_car')).toBe('husk_rail_car');
+    expect(huskKindForEnemyId('enemy_rail_cannon_car')).toBe('husk_rail_car');
+    expect(huskKindForEnemyId('enemy_heavy_crawler')).toBe('husk_heavy_crawler');
+    expect(huskKindForEnemyId('enemy_desert_shutter_bunker')).toBe('husk_desert_bunker');
+    expect(huskKindForEnemyId('enemy_rocket_battery')).toBe('husk_desert_bunker');
+    expect(huskKindForEnemyId('enemy_desert_convoy')).toBe('husk_desert_convoy');
+    expect(shutterBunkerPose(90, false, true)).toBe('closed');
+    expect(shutterBunkerPose(90, true, true)).toBe('open');
+
+    // 3. Full live prepareSector() swap chain S1 -> S2 -> S3 -> S4 -> S1
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.initLightingFilters();
+      renderer.mountRuntimeResources();
+      const hybrid = renderer.getHybridAtlas()!;
+      const twoRtBytes = 2 * RENDER_W * RENDER_H * 4;
+      const coreSources = hybrid.getCoreGpuSources();
+
+      const chain = [
+        'sec_2_azure_armada',
+        'sec_3_foundry_rail',
+        'sec_4_scorched_dune',
+        'sec_1_emerald_foothills',
+      ] as const;
+
+      let prevSectorSources = hybrid.getSectorGpuSources();
+      for (const nextSector of chain) {
+        renderer.prepareSector(nextSector, 120);
+        // Previous sector sources cleanly destroyed; Core sources stay live
+        for (const src of prevSectorSources) {
+          expect(src.destroyed, `old source ${src.label} must be destroyed after swap to ${nextSector}`).toBe(true);
+        }
+        for (const src of coreSources) {
+          expect(src.destroyed, `core source ${src.label} must stay live`).toBe(false);
+        }
+        expect(renderer.currentSectorId).toBe(nextSector);
+        expect(hybrid.activeSectorId).toBe(nextSector);
+
+        const vram = renderer.getVramMetrics();
+        expect(vram.atlasVramBytes, `${nextSector} atlas VRAM <= 10 MB`).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
+        expect(vram.totalVramBytes + twoRtBytes, `${nextSector} total VRAM <= 22 MB`).toBeLessThanOrEqual(
+          TOTAL_RENDERER_VRAM_BUDGET_BYTES,
+        );
+        prevSectorSources = hybrid.getSectorGpuSources();
+        expect(prevSectorSources).toHaveLength(3); // 1 Albedo + 1 Silhouette + 1 Emissive
+      }
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();

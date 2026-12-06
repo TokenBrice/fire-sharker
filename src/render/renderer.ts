@@ -25,7 +25,7 @@ import {
 } from '@content/display';
 import { ENEMIES } from '@content/enemies';
 import { isLiveryId, needsCoopLiveryContrastTrim } from '@content/liveries';
-import type { AirframeId, EnemyId, LiveryId, SectorId, WingmanKind } from '@content/types';
+import type { AirframeId, LiveryId, SectorId, WingmanKind } from '@content/types';
 import { FX_SCALE } from '@sim/constants';
 import type { EnemyBulletSlot, EnemySlot, PickupKind } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
@@ -149,6 +149,7 @@ export function terrainTileAt(col: number, worldRow: number, animTick = 0): Spri
 }
 
 const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
+  // Sector 1 + Universal
   enemy_infantry_squad: 'enemy_infantry',
   enemy_light_tank: 'enemy_tank_light',
   enemy_heavy_tank: 'enemy_tank_heavy',
@@ -164,15 +165,51 @@ const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
   enemy_red_blimp: 'blimp_red_carrier',
   enemy_retrofit_zeppelin: 'zeppelin_retrofit',
   enemy_boss_drone: 'enemy_boss_drone',
+  // Sector 2 — Azure Armada
+  enemy_gunboat: 'enemy_gunboat',
+  enemy_destroyer: 'enemy_destroyer',
+  enemy_sea_convoy: 'enemy_sea_convoy',
+  enemy_torpedo_bomber: 'enemy_torpedo_bomber',
+  enemy_coastal_battery: 'enemy_coastal_battery',
+  enemy_carrier_ace: 'enemy_carrier_ace',
+  // Sector 3 — Foundry Rail Corridor
+  enemy_rail_locomotive: 'enemy_rail_locomotive',
+  enemy_rail_flak_car: 'enemy_rail_flak_car',
+  enemy_rail_cannon_car: 'enemy_rail_cannon_car',
+  enemy_heavy_crawler: 'enemy_heavy_crawler',
+  enemy_slag_minelayer: 'enemy_slag_minelayer',
+  enemy_foundry_interceptor: 'enemy_foundry_interceptor',
+  // Sector 4 — Scorched Dune Bastion
+  enemy_desert_shutter_bunker: 'enemy_desert_bunker_closed',
+  enemy_desert_convoy: 'enemy_desert_convoy',
+  enemy_dune_skimmer: 'enemy_dune_skimmer',
+  enemy_mirage_ace: 'enemy_mirage_ace',
+  enemy_rocket_battery: 'enemy_rocket_battery',
 };
 
 /** Enemies whose sprite turns to face its velocity (quantized to 16 directions). */
-const ROTATING_ENEMIES: ReadonlySet<EnemyId> = new Set<EnemyId>([
+const ROTATING_ENEMIES: ReadonlySet<string> = new Set<string>([
   'enemy_light_tank',
   'enemy_heavy_tank',
   'enemy_supply_convoy_truck',
   'enemy_scout_fighter',
   'enemy_flank_interceptor',
+  // Sector 2–4 mobile & air craft
+  'enemy_gunboat',
+  'enemy_torpedo_bomber',
+  'enemy_carrier_ace',
+  'enemy_heavy_crawler',
+  'enemy_foundry_interceptor',
+  'enemy_desert_convoy',
+  'enemy_dune_skimmer',
+  'enemy_mirage_ace',
+]);
+
+/** Sea surface vessels that emit animated V-shaped bow/stern wake ripples. */
+const SEA_WAKE_ENEMIES: ReadonlySet<string> = new Set<string>([
+  'enemy_gunboat',
+  'enemy_destroyer',
+  'enemy_sea_convoy',
 ]);
 
 const PICKUP_SPRITES: Readonly<Record<PickupKind, SpriteId>> = {
@@ -213,10 +250,16 @@ interface SplitTurretSpec {
   readonly offsetY: number;
 }
 
-const ENEMY_SPLIT_TURRETS: Readonly<Partial<Record<EnemyId, SplitTurretSpec>>> = {
+const ENEMY_SPLIT_TURRETS: Readonly<Partial<Record<string, SplitTurretSpec>>> = {
   enemy_light_tank: { id: 'enemy_tank_light_turret', offsetY: 0.5 },
   enemy_heavy_tank: { id: 'enemy_tank_heavy_turret', offsetY: 0.5 },
   enemy_aa_turret: { id: 'enemy_aa_turret_gun', offsetY: 0 },
+  enemy_destroyer: { id: 'enemy_destroyer_turret', offsetY: 7.5 },
+  enemy_coastal_battery: { id: 'enemy_coastal_battery_gun', offsetY: 0 },
+  enemy_rail_flak_car: { id: 'enemy_rail_flak_turret', offsetY: 0 },
+  enemy_rail_cannon_car: { id: 'enemy_rail_cannon_turret', offsetY: 0.5 },
+  enemy_heavy_crawler: { id: 'enemy_heavy_crawler_turret', offsetY: 0.5 },
+  enemy_rocket_battery: { id: 'enemy_rocket_battery_pod', offsetY: 0 },
 };
 
 function bankSideScale(side: -1 | 1, bank: BankIdx): number {
@@ -2610,17 +2653,28 @@ export class PixiRenderer {
   ): void {
     const enemyId = en.enemyId;
     if (enemyId === null) return;
-    let id: SpriteId = ENEMY_SPRITES[enemyId] ?? 'enemy_tank_light';
-    if (enemyId === 'enemy_shutter_bunker') {
-      const enemyDef = ENEMIES[enemyId] as (typeof ENEMIES)[typeof enemyId] & { readonly shutter?: unknown };
-      const pose = shutterBunkerPose(en.attackTimers[0], en.shutterOpen, enemyDef.shutter !== undefined);
-      id = pose === 'closed' ? 'enemy_bunker_closed' : pose === 'half' ? 'enemy_bunker_half' : 'enemy_bunker_open';
+    const enemyIdStr: string = enemyId;
+    let id: SpriteId = ENEMY_SPRITES[enemyIdStr] ?? 'enemy_tank_light';
+    if (enemyIdStr === 'enemy_shutter_bunker' || enemyIdStr === 'enemy_desert_shutter_bunker') {
+      const enemyDef = (ENEMIES as Readonly<Record<string, { readonly shutter?: unknown } | undefined>>)[enemyIdStr];
+      const hasShutter = enemyDef?.shutter !== undefined || enemyIdStr === 'enemy_desert_shutter_bunker';
+      const pose = shutterBunkerPose(en.attackTimers[0], en.shutterOpen, hasShutter);
+      if (enemyIdStr === 'enemy_desert_shutter_bunker') {
+        id =
+          pose === 'closed'
+            ? 'enemy_desert_bunker_closed'
+            : pose === 'half'
+              ? 'enemy_desert_bunker_half'
+              : 'enemy_desert_bunker_open';
+      } else {
+        id = pose === 'closed' ? 'enemy_bunker_closed' : pose === 'half' ? 'enemy_bunker_half' : 'enemy_bunker_open';
+      }
     }
     const recoil = this.vfx.living.getRecoilOffset(en.uid);
-    const splitTurret = ENEMY_SPLIT_TURRETS[enemyId];
+    const splitTurret = ENEMY_SPLIT_TURRETS[enemyIdStr];
     const baseX = interpEnemyX(en, alpha) + (ground && !splitTurret ? recoil.x : 0);
     const baseY = interpEnemyY(en, scrollSpeedFx, alpha) + (ground && !splitTurret ? recoil.y : 0);
-    const rotation = ROTATING_ENEMIES.has(enemyId) && (en.vx !== 0 || en.vy !== 0) ? quantize16(faceVelocity(en.vx, en.vy)) : 0;
+    const rotation = ROTATING_ENEMIES.has(enemyIdStr) && (en.vx !== 0 || en.vy !== 0) ? quantize16(faceVelocity(en.vx, en.vy)) : 0;
     if (enemyId === 'enemy_infantry_squad') {
       for (let idx = 0; idx < INFANTRY_OFFSETS.length; idx++) {
         const [ox, oy] = INFANTRY_OFFSETS[idx]!;
@@ -2630,6 +2684,15 @@ export class PixiRenderer {
         this.overlayFlash(flashPool, frameId, s, en.uid);
       }
       return;
+    }
+    if (ground && SEA_WAKE_ENEMIES.has(enemyIdStr)) {
+      const wakeId: SpriteId = ((world.tick >> 3) & 1) === 0 ? 'fx_sea_wake_0' : 'fx_sea_wake_1';
+      if (atlas.has(wakeId)) {
+        const wakeOffsetY = enemyIdStr === 'enemy_destroyer' ? -22 : enemyIdStr === 'enemy_sea_convoy' ? -19 : -13;
+        const wake = this.place(pool, atlas, wakeId, baseX, baseY + wakeOffsetY);
+        wake.rotation = rotation;
+        wake.alpha = 0.85;
+      }
     }
     const s = this.place(pool, atlas, id, baseX, baseY);
     s.rotation = rotation;
@@ -3092,6 +3155,7 @@ export class PixiRenderer {
       if (!h.active) continue;
       const sy = VfxSystem.groundAnchoredY(h.y, h.scrollAtSpawnPx, scrollPx);
       if (sy < -40 || sy > PLAYFIELD_H + 40) continue;
+      if (!atlas.has(h.kind)) continue;
       const s = this.place(hp, atlas, h.kind, h.x, sy);
       s.alpha = 0.96;
     }
