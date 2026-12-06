@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
 import { ENEMIES } from '@content/enemies';
+import { BLUEPRINTS } from '@content/modules';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { SECTOR_1 } from '@content/sectors/sector1';
 import { SECTOR_2 } from '@content/sectors/sector2';
@@ -50,6 +51,7 @@ import {
   verifyReplay,
 } from '@sim/replay';
 import { allocEnemy, allocEnemyBullet, type EnemySlot } from '@sim/state/pools';
+import { getEvents } from '@sim/state/events';
 import { INPUT_BIT, computeStateHash, createWorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { isBossCoreUid, settleBossOutcome, spawnBoss } from '@sim/systems/boss';
@@ -405,11 +407,22 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S6)', () 
     };
 
     const pool = BOSSES.boss_s5_cryo_carrier.firstClearBlueprintPool!;
-    expect(pool.length).toBeGreaterThanOrEqual(7);
+    expect(pool.length).toBeGreaterThanOrEqual(12);
+    // WT4-Rem P1-1: Every entry in S5's pool must be a genuine Tech Tier 3 Prototype module blueprint.
+    for (const bpId of pool) {
+      const bp = BLUEPRINTS[bpId];
+      expect(bp, `${bpId} exists in BLUEPRINTS`).toBeDefined();
+      expect(bp.techTier, `${bpId} techTier`).toBe(3);
+      expect(bp.target.kind, `${bpId} target kind`).toBe('module');
+      if (bp.target.kind === 'module') {
+        expect(bp.target.tier, `${bpId} target tier`).toBe('prototype');
+      }
+    }
 
-    // 1st clear owning none -> pool[0]
+    // 1st clear owning none -> pool[0] (Tech Tier 3 Prototype blueprint)
     const w0 = killS5([], []);
     expect(w0.economy.bankedRewards.newBlueprints).toEqual([pool[0]]);
+    expect(BLUEPRINTS[w0.economy.bankedRewards.newBlueprints[0]!]!.techTier).toBe(3);
 
     // 1st clear owning pool[0] -> pool[1]
     const w1 = killS5([pool[0]!], []);
@@ -424,6 +437,133 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S6)', () 
         BOSSES.boss_s5_cryo_carrier.duplicateBlueprintSalvage,
     );
   });
+
+  it('WT4-Rem P0-2: simultaneous enemy bullet + Otakebi hull/pod overlap shatters shield once and still ejects pilot outside hullContactBox', () => {
+    const resolved = resolvePlayerLoadout(createStarterPilotLoadout('wpn_spread'), CONTENT_REGISTRY);
+    const world = createWorldState({
+      contentHash: CONTENT_HASH,
+      runSeed: 602,
+      mode: 'solo',
+      sectorId: 'sec_6_sky_citadel',
+      sectorIndex: 5,
+      loadouts: [resolved, null],
+      startWeaponLevel: 3,
+      initialAutofire: [false, false],
+      initialRerolls: 0,
+    });
+    initSectorTimeline(world, 'sec_6_sky_citadel', 5, CONTENT_REGISTRY, 7);
+    spawnBoss(world, 'boss_s6_otakebi', CONTENT_REGISTRY);
+    world.boss.entryRemainingTicks = 0;
+    const bossX = fxFromInt(135);
+    const bossY = fxFromInt(90);
+    world.boss.x = bossX;
+    world.boss.y = bossY;
+
+    const p1 = world.players[0];
+    p1.x = bossX;
+    p1.y = bossY;
+    p1.prevX = bossX;
+    p1.prevY = bossY;
+    p1.shieldCharges = 1;
+    p1.iFrames = 0;
+    const livesBefore = p1.lives;
+
+    // Place a live enemy orb directly on top of the pilot & Otakebi hull center (135, 90).
+    const bIdx = allocEnemyBullet(world);
+    expect(bIdx).toBeGreaterThanOrEqual(0);
+    const bullet = world.pools.enemyBullets[bIdx]!;
+    bullet.x = bossX;
+    bullet.y = bossY;
+    bullet.vx = 0;
+    bullet.vy = 0;
+    bullet.radiusFx = fxFromInt(4);
+    bullet.telegraphTicks = 0;
+    bullet.maxAgeTicks = 120;
+
+    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
+
+    // (a) Pilot takes ONLY 1 shield shatter (stays Alive with full lives, 0 shields, iFrames > 0).
+    expect(p1.status).toBe('Alive');
+    expect(p1.lives).toBe(livesBefore);
+    expect(p1.shieldCharges).toBe(0);
+    expect(p1.iFrames).toBeGreaterThan(0);
+
+    // (b) Pilot is ejected completely outside Otakebi's hullContactBox (NOT stranded at (135, 90)!).
+    const hull = BOSSES.boss_s6_otakebi.hullContactBox!;
+    const insideHull =
+      Math.abs(p1.x - world.boss.x) <= hull.halfW && Math.abs(p1.y - world.boss.y) <= hull.halfH;
+    expect(insideHull).toBe(false);
+    expect(p1.x === bossX && p1.y === bossY).toBe(false);
+
+    // (c) Also verify simultaneous bullet + alive airborne wing pod overlap ejects pilot cleanly.
+    const wing = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s6_otakebi_wing_fl')!;
+    expect(wing).toBeDefined();
+    p1.x = wing.x;
+    p1.y = wing.y;
+    p1.prevX = wing.x;
+    p1.prevY = wing.y;
+    p1.shieldCharges = 1;
+    p1.iFrames = 0;
+    const bIdx2 = allocEnemyBullet(world);
+    const bullet2 = world.pools.enemyBullets[bIdx2]!;
+    bullet2.x = wing.x;
+    bullet2.y = wing.y;
+    bullet2.vx = 0;
+    bullet2.vy = 0;
+    bullet2.radiusFx = fxFromInt(4);
+    bullet2.telegraphTicks = 0;
+    bullet2.maxAgeTicks = 120;
+
+    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
+    expect(p1.status).toBe('Alive');
+    expect(p1.lives).toBe(livesBefore);
+    expect(p1.shieldCharges).toBe(0);
+    const distSqToWing = (p1.x - wing.x) ** 2 + (p1.y - wing.y) ** 2;
+    expect(distSqToWing).toBeGreaterThan(wing.radiusFx ** 2);
+  });
+
+  it('WT4-Rem P1-4: destroying S6 Otakebi 4th Phase 1 wing does NOT emit boss_armor_broken while Phase 2 pylons remain dormant', () => {
+    const resolved = resolvePlayerLoadout(createStarterPilotLoadout('wpn_spread'), CONTENT_REGISTRY);
+    const world = createWorldState({
+      contentHash: CONTENT_HASH,
+      runSeed: 614,
+      mode: 'solo',
+      sectorId: 'sec_6_sky_citadel',
+      sectorIndex: 5,
+      loadouts: [resolved, null],
+      startWeaponLevel: 3,
+      initialAutofire: [false, false],
+      initialRerolls: 0,
+    });
+    initSectorTimeline(world, 'sec_6_sky_citadel', 5, CONTENT_REGISTRY, 7);
+    spawnBoss(world, 'boss_s6_otakebi', CONTENT_REGISTRY);
+    world.boss.entryRemainingTicks = 0;
+    world.players[0].iFrames = 600;
+
+    // Kill all 4 Phase 1 wings via Step 9 settlement.
+    for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+      const slot = world.pools.enemies[i]!;
+      if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
+    }
+    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
+    const ph1Events = getEvents(world.events);
+    expect(ph1Events.some((ev) => ev.type === 'boss_armor_broken')).toBe(false);
+
+    // Next tick transitions to Phase 2 and spawns the 2 inner plasma pylons.
+    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
+    expect(world.boss.phaseIndex).toBe(1);
+    const ph2Pylons = world.pools.enemies.filter((e) => e.active && e.bossPartId !== null);
+    expect(ph2Pylons.map((e) => e.bossPartId).sort()).toEqual([
+      'boss_s6_otakebi_pylon_l',
+      'boss_s6_otakebi_pylon_r',
+    ]);
+
+    // Killing both Phase 2 pylons DOES emit boss_armor_broken (no dormant hardpoints remain).
+    for (const p of ph2Pylons) p.hpSub = 0;
+    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
+    const ph2Events = getEvents(world.events);
+    expect(ph2Events.some((ev) => ev.type === 'boss_armor_broken')).toBe(true);
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -432,26 +572,29 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S6)', () 
 
 describe('WT4A Isolated S5 & S6 Timing Gates (Baseline 9,900–11,400 / Mastered <= 8,100)', () => {
   for (const sectorId of S5_AND_S6) {
-    it(`starter MK-I baseline bot clears ${sectorId} in ${BASELINE_MIN_TICKS}..${BASELINE_MAX_TICKS} ticks across all 3 weapons with ZERO timeouts`, () => {
-      for (const weaponId of WEAPON_TRINITY) {
-        const res = runCampaignBot({
-          style: 'baseline',
-          seed: SEED,
-          startSectorId: sectorId,
-          p1WeaponId: weaponId,
-        });
-        const label = `${sectorId} baseline ${weaponId}`;
-        expect(res.world.phase, label).toBe('Victory');
-        expect(res.sectors[0]!.bossDefeated, `${label} boss defeated`).toBe(true);
-        expect(res.sectors[0]!.bossTimedOut, `${label} zero timeout`).toBe(false);
-        expect(
-          res.clearTicks,
-          `${label} ticks=${res.clearTicks} (stage=${res.stageTicks}, boss=${res.bossTicks})`,
-        ).toBeGreaterThanOrEqual(BASELINE_MIN_TICKS);
-        expect(
-          res.clearTicks,
-          `${label} ticks=${res.clearTicks} (stage=${res.stageTicks}, boss=${res.bossTicks})`,
-        ).toBeLessThanOrEqual(BASELINE_MAX_TICKS);
+    const baselineSeeds = sectorId === 'sec_6_sky_citadel' ? [SEED, 1] : [SEED];
+    it(`starter MK-I baseline bot clears ${sectorId} in ${BASELINE_MIN_TICKS}..${BASELINE_MAX_TICKS} ticks across all 3 weapons (seeds ${baselineSeeds.join(', ')}) with ZERO timeouts`, () => {
+      for (const seed of baselineSeeds) {
+        for (const weaponId of WEAPON_TRINITY) {
+          const res = runCampaignBot({
+            style: 'baseline',
+            seed,
+            startSectorId: sectorId,
+            p1WeaponId: weaponId,
+          });
+          const label = `${sectorId} baseline ${weaponId} seed=${seed}`;
+          expect(res.world.phase, label).toBe('Victory');
+          expect(res.sectors[0]!.bossDefeated, `${label} boss defeated`).toBe(true);
+          expect(res.sectors[0]!.bossTimedOut, `${label} zero timeout`).toBe(false);
+          expect(
+            res.clearTicks,
+            `${label} ticks=${res.clearTicks} (stage=${res.stageTicks}, boss=${res.bossTicks})`,
+          ).toBeGreaterThanOrEqual(BASELINE_MIN_TICKS);
+          expect(
+            res.clearTicks,
+            `${label} ticks=${res.clearTicks} (stage=${res.stageTicks}, boss=${res.bossTicks})`,
+          ).toBeLessThanOrEqual(BASELINE_MAX_TICKS);
+        }
       }
     });
 
@@ -694,18 +837,16 @@ describe('WT4A Drop-In Sim-Side DRAFT n/k Chain & verifyReplay Determinism', () 
         initialRerolls: 1,
       };
 
+      // WT4-Rem P0-4: Mirror GameController strictly — create ReplayRecorder immediately after
+      // buildWorldFromLaunchSpec; Draft 1 is ALREADY open at tick 0 with zero dead frames!
       const world = buildWorldFromLaunchSpec(spec, CONTENT_REGISTRY, CONTENT_HASH);
-      expect(world.retrofitOffer.draftTotal).toBe(cfg.expectedDrafts);
-      expect(world.retrofitOffer.pendingDrafts).toBe(cfg.expectedDrafts);
-
-      // First stepWorld at tick 0 opens Draft 1 without advancing tick!
-      stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
+      const recorder = new ReplayRecorder(replayHeaderFromLaunchSpec(spec, CONTENT_HASH));
       expect(world.tick).toBe(0);
       expect(world.phase).toBe('RetrofitOffer');
       expect(world.retrofitOffer.active).toBe(true);
+      expect(world.retrofitOffer.draftTotal).toBe(cfg.expectedDrafts);
       expect(world.retrofitOffer.pendingDrafts).toBe(cfg.expectedDrafts);
 
-      const recorder = new ReplayRecorder(replayHeaderFromLaunchSpec(spec, CONTENT_HASH));
       let draftsCompleted = 0;
       while (world.phase === 'RetrofitOffer' && world.retrofitOffer.active) {
         expect(world.tick).toBe(0);
@@ -723,6 +864,7 @@ describe('WT4A Drop-In Sim-Side DRAFT n/k Chain & verifyReplay Determinism', () 
 
       expect(draftsCompleted).toBe(cfg.expectedDrafts);
       expect(world.phase).toBe('Playing');
+      expect(world.tick).toBe(0);
       expect(world.retrofitOffer.active).toBe(false);
       expect(world.retrofitOffer.pendingDrafts).toBe(0);
       expect(world.retrofitOffer.draftTotal).toBe(0);
@@ -731,12 +873,16 @@ describe('WT4A Drop-In Sim-Side DRAFT n/k Chain & verifyReplay Determinism', () 
         expect(world.players[1].retrofits).toHaveLength(cfg.expectedDrafts);
       }
 
-      // Run 20 real ticks and verify replay through BOTH JSON & FSHK binary codecs.
+      // Run 20 real ticks (recording input BEFORE every Playing stepWorld, exactly like GameController)
+      // and verify exact frame/tick alignment through BOTH JSON & FSHK binary codecs.
       for (let t = 0; t < 20; t++) {
+        expect(world.phase).toBe('Playing');
         recorder.recordTick(INPUT_BIT.FIRE, cfg.mode === 'coop' ? INPUT_BIT.FIRE : 0);
         stepWorld(world, INPUT_BIT.FIRE, cfg.mode === 'coop' ? INPUT_BIT.FIRE : 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
       }
+      expect(world.tick).toBe(20);
       const replay = recorder.finalize(computeStateHash(world));
+      expect(replay.inputs.length).toBe(40); // exactly 20 ticks x 2 pilots, ZERO off-by-one dead frame!
 
       for (const decoded of [
         decodeReplayJson(encodeReplayJson(replay)),
@@ -781,10 +927,13 @@ describe('WT4A Drop-In Sim-Side DRAFT n/k Chain & verifyReplay Determinism', () 
         fullClearEligible: false,
       },
     });
-    initSectorTimeline(world, 'sec_5_frostbound_perimeter', 4, CONTENT_REGISTRY, 0);
-    // Pre-fill 4 of 5 max retrofits so Draft 1 succeeds and Drafts 2..4 (3 drafts) must burn to Salvage!
+    // Pre-fill 4 of 5 max retrofits before initSectorTimeline so Draft 1 rolls from remaining
+    // eligible cards and Drafts 2..4 (3 drafts) must burn cleanly to Salvage!
     world.players[0].retrofits = ['rf_armor_breaker', 'rf_medal_magnet', 'rf_graze_overcharge', 'rf_graze_radar'];
+    initSectorTimeline(world, 'sec_5_frostbound_perimeter', 4, CONTENT_REGISTRY, 0);
 
+    expect(world.phase).toBe('RetrofitOffer');
+    expect(world.retrofitOffer.active).toBe(true);
     expect(ensureDropInDraftsStarted(world, CONTENT_REGISTRY)).toBe(true);
     expect(world.retrofitOffer.pendingDrafts).toBe(4);
 

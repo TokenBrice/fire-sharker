@@ -4022,10 +4022,11 @@ export class PixiRenderer {
         }
         if (soonestCore <= TELEGRAPH_WINDOW_TICKS) {
           if (bossSpec && bossSpec.cores.length > 0) {
+            const dormantSingleCore = bossSpec.cores.length === 1 && boss.coreUid === -1 && boss.coreHpSub > 0;
             for (let c = 0; c < bossSpec.cores.length; c++) {
               const coreSpec = bossSpec.cores[c]!;
               const liveCore = this.vfx.living.boss.cores[c];
-              if (!coreSpec.emitsTelegraph || (liveCore && !liveCore.alive)) continue;
+              if (!coreSpec.emitsTelegraph || (liveCore && !liveCore.alive && !dormantSingleCore)) continue;
               this.drawTelegraphRing(g, bx + coreSpec.offsetX, by + coreSpec.offsetY, soonestCore, true);
             }
           } else {

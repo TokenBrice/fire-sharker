@@ -1592,29 +1592,45 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     vfx6Deck.ingestEvents(w6Deck.events, w6Deck);
     expect(vfx6Deck.decals.filter((d) => d.active)).toHaveLength(1);
 
-    // 3. S6 Otakebi staged parts_destroyed shutter guard:
+    // 3. S6 Otakebi staged parts_destroyed shutter guard & dormant-core telegraph readiness:
     //    When all 4 Ph1 wings die while Ph2 pylons (`activeFromPhase: 1`) are still dormant (phaseIndex === 0),
-    //    core armor MUST stay locked until Ph2 pylons are also cleared!
+    //    core armor MUST stay locked (both core[0].armorBroken AND top-level living.boss.armorBroken === false),
+    //    while core[0].alive === true so active Ph1/Ph2 `coreAttacks` emit pre-shot telegraph warning rings!
     const wOtakebi = makeWorld(602, 'sec_6_sky_citadel');
     wOtakebi.tick = 1;
     wOtakebi.boss.active = true;
     wOtakebi.boss.bossId = 'boss_s6_otakebi' as unknown as WorldState['boss']['bossId'];
     wOtakebi.boss.phaseIndex = 0;
+    wOtakebi.boss.coreUid = -1; // Dormant core in Ph1 & Ph2 (`activeFromPhase: 2`)
     wOtakebi.boss.totalHardpoints = 4;
     wOtakebi.boss.destroyedHardpoints = 4; // Exact Ph1->Ph2 transition tick before Ph2 pylons spawn!
     wOtakebi.boss.coreHpSub = 840_000;
     wOtakebi.boss.coreMaxHpSub = 840_000;
     const vfxOtakebi = new VfxSystem(wOtakebi.runSeed, {}, s6Field);
     vfxOtakebi.observeWorld(wOtakebi);
+    expect(vfxOtakebi.living.boss.cores[0]!.alive).toBe(true);
     expect(vfxOtakebi.living.boss.cores[0]!.armorBroken).toBe(false);
+    expect(vfxOtakebi.living.boss.armorBroken).toBe(false);
     expect(vfxOtakebi.living.boss.shutterOpenT).toBe(0);
 
-    // Once in Phase 2 (phaseIndex = 1) with all 6 hardpoints destroyed, core opens cleanly!
+    // Phase 2 (dormant core still alive & ready for coreAttacks telegraphs, shutter still locked):
+    wOtakebi.boss.phaseIndex = 1;
+    wOtakebi.boss.totalHardpoints = 6;
+    wOtakebi.boss.destroyedHardpoints = 4;
+    wOtakebi.tick = 2;
+    vfxOtakebi.observeWorld(wOtakebi);
+    expect(vfxOtakebi.living.boss.cores[0]!.alive).toBe(true);
+    expect(vfxOtakebi.living.boss.cores[0]!.armorBroken).toBe(false);
+    expect(vfxOtakebi.living.boss.armorBroken).toBe(false);
+
+    // Once in Phase 3 (phaseIndex = 2) with all 6 hardpoints destroyed, core opens cleanly!
     wOtakebi.boss.phaseIndex = 2;
     wOtakebi.boss.totalHardpoints = 6;
     wOtakebi.boss.destroyedHardpoints = 6;
-    wOtakebi.tick = 2;
+    wOtakebi.tick = 3;
     vfxOtakebi.observeWorld(wOtakebi);
+    expect(vfxOtakebi.living.boss.cores[0]!.alive).toBe(true);
     expect(vfxOtakebi.living.boss.cores[0]!.armorBroken).toBe(true);
+    expect(vfxOtakebi.living.boss.armorBroken).toBe(true);
   });
 });

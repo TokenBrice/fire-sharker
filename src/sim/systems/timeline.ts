@@ -24,6 +24,7 @@ import { hash32 } from '@sim/math/rng';
 import { pushEvent } from '../state/events';
 import { allocEnemy, type EnemySlot } from '../state/pools';
 import type { WorldState } from '../state/world';
+import { ensureDropInDraftsStarted } from './progression';
 
 /** Filler sub-waves give up waiting for stragglers this long after their last spawn. */
 const ELASTIC_FILLER_TIMEOUT_TICKS = 240;
@@ -108,17 +109,17 @@ export function initSectorTimeline(
   t.sectorNoHitValid = true;
   enterSegment(world, registry, clampedStart);
 
-  // Initialize tick-0 Forward Airbase Drop-In draft counts (2 for Act II, 4 for Act III) on normal starts;
-  // clear them if a caller jumps directly to a boss segment at tick 0.
-  if (world.tick === 0 && world.rules.kind === 'drop_in' && !world.retrofitOffer.active && world.retrofitOffer.pickIndex === 0) {
+  // Open tick-0 Forward Airbase Drop-In Draft 1 directly on normal starts (2 for Act II, 4 for Act III)
+  // via the canonical `ensureDropInDraftsStarted` / `dropInDraftCount` helper; clear draft state if a
+  // caller jumps directly to a boss/later segment at tick 0.
+  if (world.tick === 0 && world.rules.kind === 'drop_in') {
     if (clampedStart === 0 && !t.isBossSegment) {
-      const actIndex = registry.sectors[sectorId]?.actIndex ?? (sectorIndex >= 4 ? 3 : sectorIndex >= 2 ? 2 : 1);
-      const drafts = actIndex >= 3 ? 4 : actIndex >= 2 ? 2 : 0;
-      world.retrofitOffer.draftTotal = drafts;
-      world.retrofitOffer.pendingDrafts = drafts;
+      ensureDropInDraftsStarted(world, registry);
     } else {
+      world.retrofitOffer.active = false;
       world.retrofitOffer.draftTotal = 0;
       world.retrofitOffer.pendingDrafts = 0;
+      if (world.phase === 'RetrofitOffer') world.phase = 'Playing';
     }
   }
 }

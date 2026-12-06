@@ -1,4 +1,4 @@
-// Fire Sharker v1.0 — full 12-module & 18-blueprint content tables.
+// Fire Sharker v1.0 — full 12-module & 30-blueprint content tables (12 Standard + 12 T3 Prototype + 3 Evolution + 3 Airframe).
 // Units: *Fx = Q24.8 (256 = 1 px) · *Sub = SubHp ×100 · *Bps = 10_000 = 1.00× · ticks @ 60 Hz.
 // Tiers are behavioral (Standard / Military / Prototype), never pure stat ladders.
 // `drawbacks` are module-level in the schema but apply ONLY while the Prototype tier is equipped.
@@ -43,7 +43,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 420,
-        blueprintId: null,
+        blueprintId: 'bp_proto_shield_graze_siphon',
         behavior: {
           kind: 'graze_siphon',
           grazeBonusBps: 5_000,
@@ -79,7 +79,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 440,
-        blueprintId: null,
+        blueprintId: 'bp_proto_shield_reinforced_cell',
         behavior: { kind: 'reinforced_cell', extraCharges: 1, shatterLockoutTicks: 180, clearsOrdnance: true, ramBoost: true },
       },
     ],
@@ -120,7 +120,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 420,
-        blueprintId: null,
+        blueprintId: 'bp_proto_shield_kill_surge',
         behavior: {
           kind: 'kill_surge',
           killBonusBps: 5_000,
@@ -160,7 +160,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 420,
-        blueprintId: null,
+        blueprintId: 'bp_proto_wing_point_defense',
         behavior: { kind: 'point_defense', cooldownTicks: 20, rangeFx: 25_600 },
       },
     ],
@@ -203,7 +203,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 440,
-        blueprintId: null,
+        blueprintId: 'bp_proto_wing_flank_turrets',
         behavior: {
           kind: 'flank_turrets',
           damageSub: 120,
@@ -254,7 +254,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 460,
-        blueprintId: null,
+        blueprintId: 'bp_proto_wing_micro_missile',
         behavior: {
           kind: 'micro_missile',
           missileCount: 4,
@@ -297,7 +297,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 460,
-        blueprintId: null,
+        blueprintId: 'bp_proto_ord_salvage_emp',
         behavior: {
           kind: 'salvage_emp',
           bulletCap: 50,
@@ -346,7 +346,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 460,
-        blueprintId: null,
+        blueprintId: 'bp_proto_ord_napalm_barrage',
         behavior: {
           kind: 'napalm_barrage',
           zoneCount: 6,
@@ -387,7 +387,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 420,
-        blueprintId: null,
+        blueprintId: 'bp_proto_avio_afterburner',
         behavior: { kind: 'afterburner', dashTicks: 14, speedFx: 2304, cooldownTicks: 300 },
       },
     ],
@@ -418,7 +418,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 460,
-        blueprintId: null,
+        blueprintId: 'bp_proto_avio_power_retention',
         behavior: { kind: 'power_retention', subProgressRetentionBps: 10_000, dropsRecoveryShard: true },
       },
     ],
@@ -457,7 +457,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 420,
-        blueprintId: null,
+        blueprintId: 'bp_proto_avio_medal_tractor',
         behavior: {
           kind: 'medal_tractor',
           radiusFx: 16_384, // 64 px
@@ -504,7 +504,7 @@ export const MODULES: Readonly<Record<ModuleId, ModuleDef>> = {
         tier: 'prototype',
         techTier: 3,
         salvageCost: 440,
-        blueprintId: null,
+        blueprintId: 'bp_proto_avio_drone_focus',
         behavior: {
           kind: 'drone_focus',
           durationTicks: 300,
@@ -590,6 +590,79 @@ export const BLUEPRINTS: Readonly<Record<BlueprintId, BlueprintDef>> = {
     id: 'bp_mod_avio_drone_focus',
     target: { kind: 'module', moduleId: 'mod_avio_drone_focus', tier: 'standard' },
     techTier: 2,
+    fragmentsRequired: 3,
+  },
+  // Tech Tier 3 Prototype Module Blueprints (dropped by S5 Cryo-Carrier first clear / synthesized at T3)
+  bp_proto_shield_graze_siphon: {
+    id: 'bp_proto_shield_graze_siphon',
+    target: { kind: 'module', moduleId: 'mod_shield_graze_siphon', tier: 'prototype' },
+    techTier: 3,
+    fragmentsRequired: 3,
+  },
+  bp_proto_shield_reinforced_cell: {
+    id: 'bp_proto_shield_reinforced_cell',
+    target: { kind: 'module', moduleId: 'mod_shield_reinforced_cell', tier: 'prototype' },
+    techTier: 3,
+    fragmentsRequired: 3,
+  },
+  bp_proto_shield_kill_surge: {
+    id: 'bp_proto_shield_kill_surge',
+    target: { kind: 'module', moduleId: 'mod_shield_kill_surge', tier: 'prototype' },
+    techTier: 3,
+    fragmentsRequired: 3,
+  },
+  bp_proto_wing_point_defense: {
+    id: 'bp_proto_wing_point_defense',
+    target: { kind: 'module', moduleId: 'mod_wing_point_defense', tier: 'prototype' },
+    techTier: 3,
+    fragmentsRequired: 3,
+  },
+  bp_proto_wing_flank_turrets: {
+    id: 'bp_proto_wing_flank_turrets',
+    target: { kind: 'module', moduleId: 'mod_wing_flank_turrets', tier: 'prototype' },
+    techTier: 3,
+    fragmentsRequired: 3,
+  },
+  bp_proto_wing_micro_missile: {
+    id: 'bp_proto_wing_micro_missile',
+    target: { kind: 'module', moduleId: 'mod_wing_micro_missile', tier: 'prototype' },
+    techTier: 3,
+    fragmentsRequired: 3,
+  },
+  bp_proto_ord_salvage_emp: {
+    id: 'bp_proto_ord_salvage_emp',
+    target: { kind: 'module', moduleId: 'mod_ord_salvage_emp', tier: 'prototype' },
+    techTier: 3,
+    fragmentsRequired: 3,
+  },
+  bp_proto_ord_napalm_barrage: {
+    id: 'bp_proto_ord_napalm_barrage',
+    target: { kind: 'module', moduleId: 'mod_ord_napalm_barrage', tier: 'prototype' },
+    techTier: 3,
+    fragmentsRequired: 3,
+  },
+  bp_proto_avio_afterburner: {
+    id: 'bp_proto_avio_afterburner',
+    target: { kind: 'module', moduleId: 'mod_avio_afterburner', tier: 'prototype' },
+    techTier: 3,
+    fragmentsRequired: 3,
+  },
+  bp_proto_avio_power_retention: {
+    id: 'bp_proto_avio_power_retention',
+    target: { kind: 'module', moduleId: 'mod_avio_power_retention', tier: 'prototype' },
+    techTier: 3,
+    fragmentsRequired: 3,
+  },
+  bp_proto_avio_medal_tractor: {
+    id: 'bp_proto_avio_medal_tractor',
+    target: { kind: 'module', moduleId: 'mod_avio_medal_tractor', tier: 'prototype' },
+    techTier: 3,
+    fragmentsRequired: 3,
+  },
+  bp_proto_avio_drone_focus: {
+    id: 'bp_proto_avio_drone_focus',
+    target: { kind: 'module', moduleId: 'mod_avio_drone_focus', tier: 'prototype' },
+    techTier: 3,
     fragmentsRequired: 3,
   },
   bp_evol_flame_napalm: {

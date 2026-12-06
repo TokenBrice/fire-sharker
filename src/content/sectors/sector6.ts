@@ -27,7 +27,7 @@ export const SECTOR_6: SectorDef = {
     {
       kind: 'fixed_set_piece',
       index: 0,
-      durationTicks: 1_050,
+      durationTicks: 980,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         { atTick: 45, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 30,
@@ -137,7 +137,7 @@ export const SECTOR_6: SectorDef = {
     {
       kind: 'fixed_set_piece',
       index: 2,
-      durationTicks: 1_050,
+      durationTicks: 980,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         // All deck turrets & depots strictly atTick >= 60 and xFracBps in [1_800..8_200].
@@ -261,7 +261,7 @@ export const SECTOR_6: SectorDef = {
     {
       kind: 'fixed_set_piece',
       index: 4,
-      durationTicks: 1_050,
+      durationTicks: 980,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         { atTick: 40, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
@@ -379,7 +379,7 @@ export const SECTOR_6: SectorDef = {
     {
       kind: 'fixed_set_piece',
       index: 6,
-      durationTicks: 990,
+      durationTicks: 920,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         { atTick: 45, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,

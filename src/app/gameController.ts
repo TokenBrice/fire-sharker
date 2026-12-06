@@ -977,6 +977,8 @@ export class GameController implements GameActions {
     }
 
     const { world, header, launchSpec } = this.buildWorld(launch);
+    this.lastPhase = world.phase;
+    this.lastRetrofitActive = world.retrofitOffer.active;
     this.lastSectorIndex = launchSpec.rules.startSectorIndex;
     this.currentMaxSectorIndex = launchSpec.rules.maxSectorIndex;
     this.peakWeaponLevel = launchSpec.startWeaponLevel;

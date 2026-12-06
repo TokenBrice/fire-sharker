@@ -11,6 +11,7 @@ import {
   type ModuleBehaviorDef,
   type ModuleDef,
   type RetrofitEffectDef,
+  type WeaponDef,
 } from '@content/types';
 import {
   BEAM_GRAZE_COOLDOWN_TICKS,
@@ -126,6 +127,7 @@ const BUCKSHOT_CLOSE_KILL_CAP_UNITS = 3_000; // +0.5% of GAUGE_FULL (600_000)
 const ARC_BOSS_PART_MAX_BPS = 1_200;
 const ARC_SHOT_MAX_TOTAL_BPS = 1_200;
 const ARC_BOSS_HOP_SENTINEL = -2;
+const ARC_HIT_UID_OFFSET = -1_000_000;
 /** `mod_ord_napalm_barrage`: spaced ground-only zone layout offsets (Q24.8 Fx). */
 const NAPALM_BARRAGE_OFFSETS_4: readonly (readonly [number, number])[] = [
   [-9_216, -6_144],
@@ -1097,6 +1099,14 @@ function detonateOrdnanceBlast(world: WorldState, b: EnemyBulletSlot, blastRadiu
 function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry): void {
   if (world.timeline.sectorClearInvuln) return;
 
+  // Snapshot pre-collision i-frame eligibility so a living pilot who shatters on this tick
+  // (from a bullet, beam, ordnance blast, hull, pod, or hazard) is always ejected out of
+  // any overlapping airborne boss hull/pod without ever taking a second hit on the same tick.
+  const hadZeroIFrames: readonly [boolean, boolean] = [
+    world.players[0].iFrames === 0,
+    world.players[1].iFrames === 0,
+  ];
+
   // Fuse-expired ordnance with blastRadiusFx > 0 detonates before per-pilot checks.
   const bullets = world.pools.enemyBullets;
   for (let i = 0; i < bullets.length; i++) {
@@ -1114,70 +1124,109 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
   const airBossHullBox = bossDef !== undefined && bossDef.layer === 'air' ? bossDef.hullContactBox : undefined;
 
   for (const p of world.players) {
-    if (!p.active || p.status !== 'Alive' || p.iFrames !== 0) continue;
+    if (!p.active || p.status !== 'Alive') continue;
     const swept = p.dashTicksRemaining > 0;
+    let hitResolved = false;
 
-    let hitBullet: EnemyBulletSlot | null = null;
-    let hitBulletIndex = -1;
-    for (let i = 0; i < bullets.length; i++) {
-      const b = at(bullets, i);
-      if (!b.active || b.telegraphTicks !== 0) continue;
-      if (!bulletTouchesPilot(p, b, PLAYER_HITBOX_R_FX + b.radiusFx, swept)) continue;
-      hitBullet = b;
-      hitBulletIndex = i;
-      break;
-    }
-    if (hitBullet !== null) {
-      const ord = hitBullet.ordnanceKind === 'none' ? undefined : registry.ordnance[hitBullet.ordnanceKind];
-      if (!hitBullet.isBeam) {
-        if (ord !== undefined && ord.blastRadiusFx > 0) {
-          detonateOrdnanceBlast(world, hitBullet, ord.blastRadiusFx, registry);
-          continue;
-        }
-        freeSlot(bullets, hitBulletIndex);
-      }
-      resolveCoreHit(world, p, registry);
-      continue;
-    }
-
-    // Airborne boss hull contact box (independent of destructible wing/pylon pods).
-    if (airBossHullBox !== undefined && pilotTouchesBox(p, boss.x, boss.y, airBossHullBox.halfW, airBossHullBox.halfH, PLAYER_HITBOX_R_FX)) {
-      const outcome = resolveCoreHit(world, p, registry);
-      if (outcome === 'shatter') pushPilotOutOfAirBoss(world, p, boss.x, boss.y, airBossHullBox);
-      continue;
-    }
-
-    // Only air-layer bodies collide with the ship; ground units never do.
-    // Preserve struck body identity for deterministic post-shatter push-out and shielded ramming.
-    const enemies = world.pools.enemies;
-    let struckEnemy: EnemySlot | null = null;
-    for (let i = 0; i < enemies.length; i++) {
-      const e = at(enemies, i);
-      if (!e.active || e.hpSub <= 0 || e.layer !== 'air') continue;
-      if (!touchesPilot(p, e.x, e.y, PLAYER_HITBOX_R_FX + e.radiusFx)) continue;
-      struckEnemy = e;
-      break;
-    }
-    if (struckEnemy !== null) {
-      const outcome = resolveCoreHit(world, p, registry);
-      if (outcome === 'shatter') {
-        if (struckEnemy.bossPartId !== null) {
-          pushPilotOutOfAirBoss(world, p, boss.x, boss.y, airBossHullBox, struckEnemy);
-        } else {
-          applyShieldedAirborneRam(p, struckEnemy);
-        }
-      }
-      continue;
-    }
-
-    let hitHazard = false;
-    for (const h of world.pools.hazards) {
-      if (h.active && h.kind === 'thermal_aura' && touchesPilot(p, h.x, h.y, PLAYER_HITBOX_R_FX + h.radiusFx)) {
-        hitHazard = true;
+    if (p.iFrames === 0) {
+      let hitBullet: EnemyBulletSlot | null = null;
+      let hitBulletIndex = -1;
+      for (let i = 0; i < bullets.length; i++) {
+        const b = at(bullets, i);
+        if (!b.active || b.telegraphTicks !== 0) continue;
+        if (!bulletTouchesPilot(p, b, PLAYER_HITBOX_R_FX + b.radiusFx, swept)) continue;
+        hitBullet = b;
+        hitBulletIndex = i;
         break;
       }
+      if (hitBullet !== null) {
+        const ord = hitBullet.ordnanceKind === 'none' ? undefined : registry.ordnance[hitBullet.ordnanceKind];
+        if (!hitBullet.isBeam) {
+          if (ord !== undefined && ord.blastRadiusFx > 0) {
+            detonateOrdnanceBlast(world, hitBullet, ord.blastRadiusFx, registry);
+            hitResolved = true;
+          } else {
+            freeSlot(bullets, hitBulletIndex);
+          }
+        }
+        if (!hitResolved) {
+          resolveCoreHit(world, p, registry);
+          hitResolved = true;
+        }
+      }
+
+      // Airborne boss hull contact box (independent of destructible wing/pylon pods).
+      if (
+        !hitResolved &&
+        airBossHullBox !== undefined &&
+        pilotTouchesBox(p, boss.x, boss.y, airBossHullBox.halfW, airBossHullBox.halfH, PLAYER_HITBOX_R_FX)
+      ) {
+        resolveCoreHit(world, p, registry);
+        hitResolved = true;
+      }
+
+      // Only air-layer bodies collide with the ship; ground units never do.
+      // Preserve struck body identity for deterministic post-shatter push-out and shielded ramming.
+      if (!hitResolved) {
+        const enemies = world.pools.enemies;
+        let struckEnemy: EnemySlot | null = null;
+        for (let i = 0; i < enemies.length; i++) {
+          const e = at(enemies, i);
+          if (!e.active || e.hpSub <= 0 || e.layer !== 'air') continue;
+          if (!touchesPilot(p, e.x, e.y, PLAYER_HITBOX_R_FX + e.radiusFx)) continue;
+          struckEnemy = e;
+          break;
+        }
+        if (struckEnemy !== null) {
+          const outcome = resolveCoreHit(world, p, registry);
+          if (outcome === 'shatter' && struckEnemy.bossPartId === null) {
+            applyShieldedAirborneRam(p, struckEnemy);
+          }
+          hitResolved = true;
+        }
+      }
+
+      if (!hitResolved) {
+        let hitHazard = false;
+        for (const h of world.pools.hazards) {
+          if (h.active && h.kind === 'thermal_aura' && touchesPilot(p, h.x, h.y, PLAYER_HITBOX_R_FX + h.radiusFx)) {
+            hitHazard = true;
+            break;
+          }
+        }
+        if (hitHazard) {
+          resolveCoreHit(world, p, registry);
+          hitResolved = true;
+        }
+      }
     }
-    if (hitHazard) resolveCoreHit(world, p, registry);
+
+    // Eject any living pilot who shattered a shield on this tick (including via a simultaneous
+    // bullet, beam, or ordnance blast) outside any overlapping airborne boss hull or live pod.
+    if (
+      bossDef !== undefined &&
+      bossDef.layer === 'air' &&
+      p.status === 'Alive' &&
+      hadZeroIFrames[p.pilot] &&
+      p.iFrames > 0
+    ) {
+      const enemies = world.pools.enemies;
+      let overlapPart: EnemySlot | undefined;
+      for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+        const e = at(enemies, i);
+        if (!e.active || e.hpSub <= 0 || e.layer !== 'air' || e.bossPartId === null) continue;
+        if (touchesPilot(p, e.x, e.y, PLAYER_HITBOX_R_FX + e.radiusFx)) {
+          overlapPart = e;
+          break;
+        }
+      }
+      const overlapsHull =
+        airBossHullBox !== undefined &&
+        pilotTouchesBox(p, boss.x, boss.y, airBossHullBox.halfW, airBossHullBox.halfH, PLAYER_HITBOX_R_FX);
+      if (overlapPart !== undefined || overlapsHull) {
+        pushPilotOutOfAirBoss(world, p, boss.x, boss.y, airBossHullBox, overlapPart);
+      }
+    }
   }
 }
 
@@ -1439,6 +1488,20 @@ function spawnOrRefreshNapalmZone(
   return true;
 }
 
+/** Scales glancing side-plume napalm burn proportionally to the plume's emitter share of the core plume. */
+function plumeBurnScaleBps(weaponDef: WeaponDef, weaponLevel: 1 | 2 | 3 | 4, radiusFx: number): number {
+  const tier = weaponDef.tiers[weaponLevel - 1];
+  if (tier === undefined || tier.emitters.length === 0) return BPS_ONE;
+  const coreDmg = tier.emitters[0]!.damageSub;
+  if (coreDmg <= 0) return BPS_ONE;
+  for (const emitter of tier.emitters) {
+    if (emitter.hitboxRadiusFx === radiusFx) {
+      return minInt(BPS_ONE, divTrunc(emitter.damageSub * BPS_ONE, coreDmg));
+    }
+  }
+  return BPS_ONE;
+}
+
 function applyBurn(
   world: WorldState,
   e: EnemySlot,
@@ -1451,7 +1514,8 @@ function applyBurn(
   if (e.layer !== 'ground' || e.bossPartId !== null || !e.shutterOpen) return;
   const wasBurning = e.burnTicks > 0;
   const durationTicks = behavior.durationTicks + napalmLingerExtraTicks(shooter, registry);
-  const rawDpsSub = behavior.dpsSubByLevel !== undefined ? at(behavior.dpsSubByLevel, s.weaponLevel - 1) : behavior.dpsSub;
+  const tierDpsSub = behavior.dpsSubByLevel !== undefined ? at(behavior.dpsSubByLevel, s.weaponLevel - 1) : behavior.dpsSub;
+  const rawDpsSub = scaleBps(tierDpsSub, plumeBurnScaleBps(registry.weapons[s.weaponId], s.weaponLevel, s.radiusFx));
   // Burn DPS honors Shark Fire's close-sear range falloff (100% <= 128 px -> 75% at 250 px edge).
   const dpsSub = applyFalloff(rawDpsSub, s, shooter, registry);
   // Non-stacking rule: overlapping active napalm refreshes duration and keeps the highest DPS;
@@ -1625,7 +1689,16 @@ function applyArc(
     let best: EnemySlot | null = null;
     let bestDistSq = 0;
     for (const e of world.pools.enemies) {
-      if (!e.active || e.hpSub <= 0 || e.uid === primary.uid || hit.includes(e) || s.hitUids.includes(e.uid)) continue;
+      if (
+        !e.active ||
+        e.hpSub <= 0 ||
+        e.uid === primary.uid ||
+        hit.includes(e) ||
+        s.hitUids.includes(e.uid) ||
+        s.hitUids.includes(ARC_HIT_UID_OFFSET - e.uid)
+      ) {
+        continue;
+      }
       if (e.bossPartId !== null && !allowBoss) continue;
       if (e.bossPartId === null && !e.shutterOpen) continue;
       if (!fxWithinRadius(fromX, fromY, e.x, e.y, behavior.chainRangeFx)) continue;
@@ -1659,8 +1732,9 @@ function applyArc(
       bossHopUsed = true;
       s.hitUids.push(ARC_BOSS_HOP_SENTINEL);
     } else {
-      // Prevent a piercing beam from arcing onto the same non-boss target twice on one bolt.
-      s.hitUids.push(best.uid);
+      // Prevent a piercing beam from arcing onto the same non-boss target twice on one bolt
+      // WITHOUT marking it as pierced (otherwise the bolt would ghost through it for free pierce!).
+      s.hitUids.push(ARC_HIT_UID_OFFSET - best.uid);
     }
     if (best.hpSub <= 0) shooter.stats.kills += 1;
 
@@ -1688,6 +1762,16 @@ function applyArc(
   }
 }
 
+/** Innate pierce count of the base weapon emitter matching this shot's level & hitbox radius. */
+function baseEmitterPierce(weaponDef: WeaponDef, weaponLevel: 1 | 2 | 3 | 4, radiusFx: number): number {
+  const tier = weaponDef.tiers[weaponLevel - 1];
+  if (tier === undefined) return 0;
+  for (const emitter of tier.emitters) {
+    if (emitter.hitboxRadiusFx === radiusFx) return emitter.pierce;
+  }
+  return tier.emitters[0]?.pierce ?? 0;
+}
+
 function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   for (const s of world.pools.playerShots) {
@@ -1696,6 +1780,16 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
     const shooter = at(world.players, s.pilot);
     const weaponDef = registry.weapons[s.weaponId];
     const evolution = s.evolutionId === null ? undefined : registry.evolutions[s.evolutionId];
+    let extraPierceDamageBps: number | null = null;
+    if (evolution !== undefined && !s.isWingman) {
+      for (const behavior of evolution.behaviors) {
+        if (behavior.kind === 'pierce' && behavior.extraPierceDamageBps !== undefined) {
+          extraPierceDamageBps = behavior.extraPierceDamageBps;
+          break;
+        }
+      }
+    }
+    const basePierce = extraPierceDamageBps !== null ? baseEmitterPierce(weaponDef, s.weaponLevel, s.radiusFx) : 0;
     for (let i = 0; i < enemies.length; i++) {
       const e = at(enemies, i);
       if (!e.active || e.hpSub <= 0 || s.hitUids.includes(e.uid)) continue;
@@ -1727,6 +1821,11 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
       }
 
       let dmg = s.isWingman ? s.damageSub : applyFalloff(s.damageSub, s, shooter, registry);
+      // Progressive pierce attenuation on hits beyond base weapon's innate pierce count
+      // keeps Piercing Railbeam <= 1.25x base Beam across aligned escort+boss columns.
+      if (extraPierceDamageBps !== null && s.hitUids.length > basePierce) {
+        dmg = scaleBps(dmg, extraPierceDamageBps);
+      }
       let armored = false;
       const coreDmg = armoredCoreDamage(world, e, dmg, registry);
       if (coreDmg !== null) {
@@ -2075,6 +2174,18 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
           part2.stateParam === destroyedGroup
         ) {
           remainingInGroup += 1;
+        }
+      }
+      // Do not emit `boss_armor_broken` while dormant staged hardpoints remain in the same armorGroup.
+      if (bossDef !== undefined) {
+        for (const candidate of bossDef.parts) {
+          if (
+            candidate.role !== 'core' &&
+            candidate.armorGroup === destroyedGroup &&
+            (candidate.activeFromPhase ?? 0) > boss.phaseIndex
+          ) {
+            remainingInGroup += 1;
+          }
         }
       }
       if (remainingInGroup === 0) {

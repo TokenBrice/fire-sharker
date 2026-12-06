@@ -48,6 +48,8 @@ export const S6_DECK_END_SEG = 6;
 export const S6_DECK_MIN_X = 28;
 export const S6_DECK_MAX_X = 242;
 export const S6_DECK_START_OFFSET_Y = 40;
+/** Deck extends `12 px` north of seg 6 transitionWorldY to absorb max camera-shake vertical margin without a top-edge seam. */
+export const S6_DECK_END_OFFSET_Y = 12;
 /** Visual tapered prow (south of deckStartWorldY) & stern (north of deckEndWorldY) silhouette cap lengths (logical px). */
 const S6_PROW_TAPER_PX = 14;
 const S6_STERN_TAPER_PX = 20;
@@ -454,7 +456,7 @@ export class Sector6SkyField implements BiomeTerrainField {
       this.deckStartWorldY = transitionWorldY + S6_DECK_START_OFFSET_Y;
     }
     if (segmentIndex === S6_DECK_END_SEG && this.deckEndWorldY === null) {
-      this.deckEndWorldY = transitionWorldY;
+      this.deckEndWorldY = transitionWorldY + S6_DECK_END_OFFSET_Y;
     }
     this.lastTransitionWasJump = isJump;
     this.ledgerRevision += 1;

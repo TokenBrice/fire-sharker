@@ -16,7 +16,7 @@ import { bankCurrentSectorRewards, stepPickupsAndEconomy, threatSalvageBpsForRan
 import { stepMotionAndEnemyAI } from './systems/enemies';
 import { stepInputAndTimers } from './systems/input';
 import { stepPlayerMovement, tickDashCounters } from './systems/movement';
-import { ensureDropInDraftsStarted, openRetrofitOffer } from './systems/progression';
+import { openRetrofitOffer } from './systems/progression';
 import { initSectorTimeline, stepTimeline, type TimelineStepResult } from './systems/timeline';
 import { stepWeaponsAndWingmen } from './systems/weapons';
 
@@ -166,14 +166,6 @@ export function stepWorld(
 ): void {
   clearEvents(world.events);
   if (world.phase !== 'Playing') return;
-  if (
-    world.tick === 0 &&
-    world.rules.kind === 'drop_in' &&
-    !world.retrofitOffer.active &&
-    ensureDropInDraftsStarted(world, registry)
-  ) {
-    return;
-  }
   if (world.hitStopTicks > 0) {
     world.hitStopTicks -= 1;
     for (const p of world.players) {

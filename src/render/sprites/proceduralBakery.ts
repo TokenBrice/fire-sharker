@@ -129,7 +129,7 @@ export {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Partitioned v1.0 Sprite Manifests (Core 152 + S1 39 + S2 33 + S3 31 + S4 30 + Fallback Tiles 8 = 293)
+// Partitioned v1.0 Sprite Manifests (Core + Sector 1–6 Packs + Fallback Tiles)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Legacy S1 fallback terrain tiles (excluded from runtime Core bake; kept for legacy/readability audits). */
@@ -800,7 +800,7 @@ export function registerSectorPackBaker(
   SECTOR_PACK_BAKERS.set(sectorId, baker);
 }
 
-/** Unregister a custom sector pack baker (restoring built-in S1–S4 bakers if registered). */
+/** Unregister a custom sector pack baker (restoring built-in S1–S6 bakers if registered). */
 export function unregisterSectorPackBaker(sectorId: BiomeSectorId | (string & {})): void {
   const builtin = BUILTIN_SECTOR_PACK_BAKERS.get(sectorId);
   if (builtin) {

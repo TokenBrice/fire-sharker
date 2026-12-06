@@ -4,8 +4,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GameController } from '@app/gameController';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
-import type { WorldState } from '@sim/state/world';
+import {
+  buildWorldFromLaunchSpec,
+  decodeReplayJson,
+  launchSpecFromReplayHeader,
+  verifyReplay,
+} from '@sim/replay';
+import { INPUT_BIT, type WorldState } from '@sim/state/world';
+import { stepWorld } from '@sim/step';
 import { addFragmentProgress, addSalvage, bankCurrentSectorRewards, spawnPickup } from '@sim/systems/economy';
+import { applyRetrofitCommand } from '@sim/systems/progression';
 import { initSectorTimeline } from '@sim/systems/timeline';
 import type { GamepadLike } from '@platform/inputPoller';
 import type { AtomicCheckpointCommit, LaunchRunSpec, RunCheckpointV2, SquadronSaveV2 } from '@content/saveTypes';
@@ -26,6 +34,7 @@ interface ControllerInternals {
   readonly inputPoller: { update(): void };
   commitSectorCheckpoint(world: WorldState): void;
   stepWorldOnce(world: WorldState, p1Mask: number, p2Mask: number): void;
+  handleSortieEnd(outcome: 'victory' | 'game_over' | 'abort'): Promise<void>;
 }
 
 function makePad(index: number): GamepadLike {
@@ -811,5 +820,65 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(failSpy).toHaveBeenCalledTimes(1);
     expect(dbg.getSnapshot().storageWarning).toContain('IDB quota exceeded');
     expect(playUi).toHaveBeenCalledWith('ui_error');
+  });
+
+  it('WT4-Rem P0-4: live Forward Airbase Drop-In (Act II & Act III) opens Draft 1 at init with zero dead frame and passes verifyReplay', async () => {
+    const c = await bootFresh();
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+    await internal.storage!.commitHangarMutation((s) => ({
+      ...s,
+      unlockedActCiphers: 2,
+      techTier: 3,
+    }));
+    c.updatePilotLoadout(0, {});
+    await internal.storageQueue;
+
+    for (const act of [2, 3] as const) {
+      const expectedDrafts = act === 2 ? 2 : 4;
+      c.startSortie({ mode: 'solo', sortie: { kind: 'drop_in', act } });
+      const world = dbg.getWorldState()!;
+      // Draft 1 is immediately active at tick 0 before any stepWorldOnce call!
+      expect(world.tick).toBe(0);
+      expect(world.phase).toBe('RetrofitOffer');
+      expect(world.retrofitOffer.active).toBe(true);
+      expect(world.retrofitOffer.draftTotal).toBe(expectedDrafts);
+      expect(world.retrofitOffer.pendingDrafts).toBe(expectedDrafts);
+
+      for (let d = 0; d < expectedDrafts; d++) {
+        expect(world.phase).toBe('RetrofitOffer');
+        c.submitRetrofitAction(0, 'pick_0');
+      }
+      expect(world.phase).toBe('Playing');
+      expect(world.tick).toBe(0);
+
+      for (let t = 0; t < 15; t++) {
+        internal.stepWorldOnce(world, INPUT_BIT.FIRE, 0);
+      }
+      expect(world.tick).toBe(15);
+
+      await internal.handleSortieEnd('game_over');
+      await internal.storageQueue;
+
+      const rawJson = c.exportReplayJson();
+      expect(rawJson).not.toBeNull();
+      const replay = decodeReplayJson(rawJson!);
+      expect(replay.inputs.length).toBe(30); // 15 ticks x 2 pilots, zero off-by-one dead frame!
+      const verdict = verifyReplay(
+        replay,
+        (w, p1, p2) => stepWorld(w, p1, p2, CONTENT_REGISTRY, { maxSectorIndex: 5 }),
+        (f) => buildWorldFromLaunchSpec(launchSpecFromReplayHeader(f), CONTENT_REGISTRY, f.contentHash),
+        (w, cmd) => applyRetrofitCommand(w, cmd, CONTENT_REGISTRY),
+      );
+      expect(verdict).toEqual({
+        ok: true,
+        mismatchTick: -1,
+        expectedHash: replay.finalStateHash,
+        actualHash: replay.finalStateHash,
+      });
+
+      c.abortToHangar();
+      await internal.storageQueue;
+    }
   });
 });

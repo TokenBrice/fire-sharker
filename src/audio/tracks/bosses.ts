@@ -1,5 +1,5 @@
 /**
- * Act boss themes — Act I & Act II multi-part climax fights.
+ * Act & Finale boss themes — Act I/II climax (`bgm_boss_act`) and Act III finale (`bgm_boss_otakebi`).
  *
  * `bgm_boss_act` — "Leviathan Climax": 160 BPM in 4/4, C Phrygian (b2 Db menace, B natural leading
  *   tone). Shared by the S2 Dreadnought and the S4 Twin-Hull Leviathan. 4-bar urgent tension intro

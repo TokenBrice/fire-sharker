@@ -173,6 +173,18 @@ export type BlueprintId =
   | 'bp_mod_avio_power_retention'
   | 'bp_mod_avio_medal_tractor'
   | 'bp_mod_avio_drone_focus'
+  | 'bp_proto_shield_graze_siphon'
+  | 'bp_proto_shield_reinforced_cell'
+  | 'bp_proto_shield_kill_surge'
+  | 'bp_proto_wing_point_defense'
+  | 'bp_proto_wing_flank_turrets'
+  | 'bp_proto_wing_micro_missile'
+  | 'bp_proto_ord_salvage_emp'
+  | 'bp_proto_ord_napalm_barrage'
+  | 'bp_proto_avio_afterburner'
+  | 'bp_proto_avio_power_retention'
+  | 'bp_proto_avio_medal_tractor'
+  | 'bp_proto_avio_drone_focus'
   | 'bp_evol_flame_napalm'
   | 'bp_evol_spread_buckshot'
   | 'bp_evol_beam_arc'
@@ -441,7 +453,7 @@ export type EvolutionBehaviorDef =
   | { readonly kind: 'ordnance_breaker' }
   | { readonly kind: 'splash'; readonly radiusFx: number; readonly splashBps: number }
   | { readonly kind: 'shrapnel'; readonly count: number; readonly spreadAng: number; readonly damageBps: number }
-  | { readonly kind: 'pierce'; readonly extraTargets: number }
+  | { readonly kind: 'pierce'; readonly extraTargets: number; readonly extraPierceDamageBps?: number }
   | { readonly kind: 'arc'; readonly chainTargets: number; readonly chainRangeFx: number; readonly chainBps: number };
 
 export interface EvolutionDef {

@@ -239,7 +239,7 @@ const B_SECTION: TrackSection = {
 
 export const BGM_SECTOR6: TrackData = {
   id: 'bgm_sector6',
-  title: 'Otakebi',
+  title: 'Sky Citadel',
   bpm: 152,
   stepsPerBar: 16,
   key: 'E minor',

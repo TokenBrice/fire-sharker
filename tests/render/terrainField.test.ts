@@ -80,6 +80,7 @@ import {
   crevasseCenterX,
 } from '@render/terrain/sector5Arctic';
 import {
+  S6_DECK_END_OFFSET_Y,
   S6_DECK_END_SEG,
   S6_DECK_MAX_X,
   S6_DECK_MIN_X,
@@ -1167,12 +1168,17 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
     expect(s4.sampleSurfaceAtWorld(oasisCenterX(1650), 1638)).toBe('bridge');
   });
 
-  it('P0-5 Real-Sim S2–S4 Zero-Spawn-Surface-Mismatch Gate: 0 ground/sea/rail/slag/oasis mismatches across live stepped runs with varied seeds & elastic transits', () => {
+  it('P0-5 / WT4-Rem P0-3 & P1-3 Real-Sim S2–S6 Zero-Spawn-Surface-Mismatch & S5 Cryo-Carrier Tread Gate: 0 ground/sea/rail/slag/oasis/crevasse/deck mismatches across live stepped runs', () => {
     const S2_SEA_VESSELS = new Set(['enemy_gunboat', 'enemy_destroyer', 'enemy_sea_convoy']);
     const S3_RAIL_UNITS = new Set(['enemy_rail_locomotive', 'enemy_rail_flak_car', 'enemy_rail_cannon_car']);
 
     const runs: readonly {
-      readonly sectorId: 'sec_2_azure_armada' | 'sec_3_foundry_rail' | 'sec_4_scorched_dune';
+      readonly sectorId:
+        | 'sec_2_azure_armada'
+        | 'sec_3_foundry_rail'
+        | 'sec_4_scorched_dune'
+        | 'sec_5_frostbound_perimeter'
+        | 'sec_6_sky_citadel';
       readonly seed: number;
       readonly style: 'baseline' | 'mastered';
     }[] = [
@@ -1182,6 +1188,10 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
       { sectorId: 'sec_3_foundry_rail', seed: 4242, style: 'mastered' },
       { sectorId: 'sec_4_scorched_dune', seed: 20260301, style: 'baseline' },
       { sectorId: 'sec_4_scorched_dune', seed: 7777, style: 'mastered' },
+      { sectorId: 'sec_5_frostbound_perimeter', seed: 20260301, style: 'baseline' },
+      { sectorId: 'sec_5_frostbound_perimeter', seed: 5050, style: 'mastered' },
+      { sectorId: 'sec_6_sky_citadel', seed: 20260301, style: 'baseline' },
+      { sectorId: 'sec_6_sky_citadel', seed: 6060, style: 'mastered' },
     ];
 
     for (const run of runs) {
@@ -1195,7 +1205,9 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
       });
       const field = getTerrainFieldForSector(run.sectorId);
       const mismatches: string[] = [];
+      const treadWaterSamples: string[] = [];
       let checkedEnemyTicks = 0;
+      let checkedTreadSamples = 0;
       let bossTicks = 0;
 
       while ((world.phase === 'Playing' || world.phase === 'RetrofitOffer') && world.tick < 12_500) {
@@ -1234,8 +1246,10 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
             } else {
               bad = isNonSolidSurface(surf);
             }
-          } else if (run.sectorId === 'sec_4_scorched_dune') {
+          } else if (run.sectorId === 'sec_4_scorched_dune' || run.sectorId === 'sec_5_frostbound_perimeter') {
             bad = isNonSolidSurface(surf);
+          } else if (run.sectorId === 'sec_6_sky_citadel') {
+            bad = surf !== 'deck';
           }
 
           if (bad && mismatches.length < 10) {
@@ -1246,14 +1260,44 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
           }
         }
 
+        // WT4-Rem P0-3: Verify S5 Cryo-Carrier twin treads (offset ±48 px, half-width 9 px, height ±36 px)
+        // NEVER sample 'water' across the entire entry and boss patrol fight!
+        if (run.sectorId === 'sec_5_frostbound_perimeter' && world.boss.active && world.boss.bossId === 'boss_s5_cryo_carrier') {
+          const bx = world.boss.x / FX_SCALE;
+          const by = world.boss.y / FX_SCALE;
+          for (const treadCenterOff of [-48, 48] as const) {
+            for (const dx of [-9, 0, 9] as const) {
+              for (const dy of [-36, 0, 36] as const) {
+                const tx = bx + treadCenterOff + dx;
+                const ty = by + dy;
+                if (ty < 0 || ty > PLAYFIELD_H) continue;
+                checkedTreadSamples += 1;
+                const surf = field.sampleSurface(tx, ty, scrollPx);
+                if (surf === 'water' && treadWaterSamples.length < 10) {
+                  treadWaterSamples.push(
+                    `seed=${run.seed} style=${run.style} tick=${world.tick} boss=(${bx.toFixed(1)},${by.toFixed(1)}) tread=(${tx.toFixed(1)},${ty.toFixed(1)}) surf=${surf}`,
+                  );
+                }
+              }
+            }
+          }
+        }
+
         if (world.timeline.segmentIndex >= 7) {
           bossTicks += 1;
-          if (bossTicks >= 120) break;
+          // On S5 run through the full boss fight (or >= 1,500 boss ticks) to cover full waypoint cycle;
+          // on S2–S4 & S6 verify >= 120 boss ticks.
+          const targetBossTicks = run.sectorId === 'sec_5_frostbound_perimeter' ? 1_500 : 120;
+          if (bossTicks >= targetBossTicks) break;
         }
       }
 
       expect(mismatches, `${run.sectorId} (${run.style}) surface mismatches`).toEqual([]);
       expect(checkedEnemyTicks, `${run.sectorId} (${run.style}) checked ground/sea enemy ticks`).toBeGreaterThan(200);
+      if (run.sectorId === 'sec_5_frostbound_perimeter') {
+        expect(checkedTreadSamples, `S5 (${run.style}) Cryo-Carrier tread samples`).toBeGreaterThan(5_000);
+        expect(treadWaterSamples, `S5 (${run.style}) Cryo-Carrier tread water samples`).toEqual([]);
+      }
     }
   });
 });
@@ -1443,7 +1487,7 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
       }
 
       expect(field.getDeckStartWorldY()).toBe(seg2TransY + S6_DECK_START_OFFSET_Y);
-      expect(field.getDeckEndWorldY()).toBe(seg6TransY);
+      expect(field.getDeckEndWorldY()).toBe(seg6TransY + S6_DECK_END_OFFSET_Y);
 
       // Seg 0..1 (below seg2TransY + 40): pure 'cloud_abyss' everywhere
       for (let wy = 0; wy < seg2TransY + S6_DECK_START_OFFSET_Y; wy += 47) {
@@ -1452,8 +1496,8 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
         }
       }
 
-      // Seg 2..5 (from seg2TransY + 40 through seg6TransY): 'deck' strictly inside [28..242], 'cloud_abyss' outside!
-      for (let wy = seg2TransY + S6_DECK_START_OFFSET_Y; wy <= seg6TransY; wy += 53) {
+      // Seg 2..5 (from seg2TransY + 40 through seg6TransY + S6_DECK_END_OFFSET_Y): 'deck' strictly inside [28..242], 'cloud_abyss' outside!
+      for (let wy = seg2TransY + S6_DECK_START_OFFSET_Y; wy <= seg6TransY + S6_DECK_END_OFFSET_Y; wy += 53) {
         for (const sx of [S6_DECK_MIN_X, 48, 90, 135, 180, 222, S6_DECK_MAX_X]) {
           expect(field.sampleSurfaceAtWorld(sx, wy), `S6 deck inside x=${sx} wy=${wy}`).toBe('deck');
         }
@@ -1462,8 +1506,8 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
         }
       }
 
-      // Seg 6..7 (strictly above seg6TransY): stern tapers off cleanly back to pure 'cloud_abyss' everywhere!
-      for (let wy = seg6TransY + 1; wy <= seg6TransY + 900; wy += 43) {
+      // Seg 6..7 (strictly above seg6TransY + S6_DECK_END_OFFSET_Y): stern tapers off cleanly back to pure 'cloud_abyss' everywhere!
+      for (let wy = seg6TransY + S6_DECK_END_OFFSET_Y + 1; wy <= seg6TransY + 900; wy += 43) {
         for (const sx of [10, 48, 135, 222, 260]) {
           expect(field.sampleSurfaceAtWorld(sx, wy), `S6 seg6..7 x=${sx} wy=${wy}`).toBe('cloud_abyss');
         }

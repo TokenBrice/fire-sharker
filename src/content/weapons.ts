@@ -206,15 +206,15 @@ export const EVOLUTIONS: Readonly<Record<EvolutionId, EvolutionDef>> = {
     tags: ['evol_spread_buckshot'],
   },
 
-  /** Tech tier 1 — bolts pierce 2 extra targets. */
+  /** Tech tier 1 — bolts pierce 2 extra targets at 12% post-pierce damage (<= 24% cumulative); −5% direct. */
   evol_beam_pierce: {
     id: 'evol_beam_pierce',
     baseWeaponId: 'wpn_beam',
     techTier: 1,
     salvageCost: 140,
     blueprintId: null,
-    singleTargetBps: 10_000,
-    behaviors: [{ kind: 'pierce', extraTargets: 2 }],
+    singleTargetBps: 9_500,
+    behaviors: [{ kind: 'pierce', extraTargets: 2, extraPierceDamageBps: 1_200 }],
     tags: ['evol_beam_pierce'],
   },
 

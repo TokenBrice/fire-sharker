@@ -66,7 +66,11 @@ const PHANTOM_AIRFRAME = 'chassis_phantom';
 const MAX_SHIELD_CHARGES_V1 = 2;
 const RETROFIT_OFFER_SIZE = 3;
 const MAX_PRESET_NAME_LEN = 24;
-/** Fallback Salvage credited per burned Drop-In Retrofit draft when no eligible cards remain. */
+/**
+ * Fallback Salvage credited per burned Drop-In Retrofit draft when a pilot has already
+ * reached `MAX_RETROFITS_PER_SORTIE` or no eligible cards remain, keeping tick-0 draft
+ * chains lossless and deterministic without leaking stale `pendingDrafts`.
+ */
 export const BURNED_DRAFT_FALLBACK_SALVAGE = 50;
 
 /* ------------------------------------------------------------------ */

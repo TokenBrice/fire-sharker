@@ -36,9 +36,6 @@ import { INPUT_BIT, type PlayerState, type WorldState } from '../state/world';
 
 /** `rf_spread_choke`: Cyan Chevron fans tighten to 75% of their base spread. */
 const SPREAD_CHOKE_ANG_BPS = 7_500;
-/** `evol_spread_buckshot`: concentrates inner Spread lanes (spreadAng <= 24) to 80% for close-range burst. */
-const BUCKSHOT_INNER_MAX_SPREAD_ANG = 24;
-const BUCKSHOT_INNER_SPREAD_ANG_BPS = 8_000;
 
 /** Wingman Point Defense defaults (80 px range, 12 px/tick intercept dart). */
 const DRONE_RANGE_FX = 20_480;
@@ -155,9 +152,6 @@ function spawnEmitterShots(
   choke: boolean,
 ): void {
   let spreadAng = emitter.spreadAng;
-  if (evolutionId === 'evol_spread_buckshot' && spreadAng > 0 && spreadAng <= BUCKSHOT_INNER_MAX_SPREAD_ANG) {
-    spreadAng = scaleBps(spreadAng, BUCKSHOT_INNER_SPREAD_ANG_BPS);
-  }
   if (choke) spreadAng = scaleBps(spreadAng, SPREAD_CHOKE_ANG_BPS);
 
   const speedFx = emitter.speedFx;

@@ -1686,7 +1686,7 @@ export class LivingWorldSystem {
 
       // Update per-core armor/shutter/alive states cleanly for single-core and multi-core bosses.
       const globalArmorBroken = b.totalHardpoints > 0 && b.destroyedHardpoints >= b.totalHardpoints;
-      let anyCoreBroken = globalArmorBroken;
+      let anyCoreBroken = spec && this.boss.cores.length > 0 ? false : globalArmorBroken;
       if (spec && this.boss.cores.length > 0) {
         for (let c = 0; c < this.boss.cores.length; c++) {
           const coreState = this.boss.cores[c]!;
@@ -1695,8 +1695,10 @@ export class LivingWorldSystem {
           if (liveUid !== undefined) {
             coreState.alive = true;
             coreState.uid = liveUid;
-          } else if (spec.cores.length === 1 && b.coreUid > 0) {
-            coreState.alive = b.coreHpSub > 0;
+          } else if (spec.cores.length === 1 && b.coreHpSub > 0) {
+            // Single-core bosses with a dormant core (e.g., S6 Otakebi Ph1–2) still have an
+            // intact locked core that fires phase `coreAttacks` and emits pre-shot telegraphs.
+            coreState.alive = true;
             coreState.uid = b.coreUid;
           } else {
             coreState.alive = false;

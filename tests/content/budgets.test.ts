@@ -401,8 +401,7 @@ describe('v0.1b-G1 Budget Gate — permanent single-target DPS budget (max maste
   }
 
   it('the wingman drone adds exactly 0 single-target DPS (ordnance-only intercepts)', () => {
-    const expected = analyticDirectSub('wpn_beam', 4, BPS_ONE + MASTERY_MAX_BPS);
-    expect(expected).toBe(632_000);
+    const expected = analyticDirectSub('wpn_beam', 4, maxedDmgBps('evol_beam_pierce'));
     for (const wingman of [false, true]) {
       const sample = measureDps({ weaponId: 'wpn_beam', evolutionId: 'evol_beam_pierce', level: 4, masteryBps: MASTERY_MAX_BPS, wingman, distancePx: PB_PX });
       expect(sample.removedSub).toBe(expected);
@@ -1097,10 +1096,20 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
     expect(craftModuleTier(withStandard, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY)).toBeNull(); // military still locked
     const withMilitary = craftModuleTier(withStandard, 'mod_wing_point_defense', 'military', CONTENT_REGISTRY) as SquadronSaveV2;
     expect(withMilitary.unlockedModules.mod_wing_point_defense).toEqual(['standard', 'military']);
-    // Prototype is locked at Tech Tier 1 and Tech Tier 2; unlocked at Tech Tier 3.
+    // Prototype is locked at Tech Tier 1/2, AND requires its Tech Tier 3 Prototype blueprint at Tech Tier 3.
     expect(craftModuleTier(withMilitary, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY)).toBeNull();
     expect(craftModuleTier({ ...withMilitary, techTier: 2 }, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY)).toBeNull();
-    const withPrototype = craftModuleTier({ ...withMilitary, techTier: 3 }, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY) as SquadronSaveV2;
+    expect(craftModuleTier({ ...withMilitary, techTier: 3 }, 'mod_wing_point_defense', 'prototype', CONTENT_REGISTRY)).toBeNull();
+    const withPrototype = craftModuleTier(
+      {
+        ...withMilitary,
+        techTier: 3,
+        unlockedBlueprints: [...withMilitary.unlockedBlueprints, 'bp_proto_wing_point_defense'],
+      },
+      'mod_wing_point_defense',
+      'prototype',
+      CONTENT_REGISTRY,
+    ) as SquadronSaveV2;
     expect(withPrototype.unlockedModules.mod_wing_point_defense).toEqual(['standard', 'military', 'prototype']);
     expect(withPrototype.salvage).toBe(10_000 - 100 - 240 - 420);
   });
@@ -1316,7 +1325,9 @@ interface BossClusterSample {
 }
 
 interface BossClusterConfig {
+  readonly label: string;
   readonly bossId: BossId;
+  readonly phaseIndex?: 0 | 1 | 2;
   readonly aimOffsetsPx: readonly number[];
   readonly escortAimOffsetsPx: readonly number[];
   readonly escortOffsets: readonly (readonly [number, number, 'air' | 'ground'])[];
@@ -1324,8 +1335,9 @@ interface BossClusterConfig {
 
 const BOSS_CLUSTER_CONFIGS: readonly BossClusterConfig[] = [
   {
+    label: 'boss_s1_colossus',
     bossId: 'boss_s1_colossus',
-    aimOffsetsPx: [-56, -24, 0, 23, 55],
+    aimOffsetsPx: [-56, -24, -10, 0, 10, 23, 55],
     escortAimOffsetsPx: [-56, 55],
     escortOffsets: [
       [-56, 14, 'air'],
@@ -1334,8 +1346,9 @@ const BOSS_CLUSTER_CONFIGS: readonly BossClusterConfig[] = [
     ],
   },
   {
+    label: 'boss_s2_dreadnought',
     bossId: 'boss_s2_dreadnought',
-    aimOffsetsPx: [-66, -36, 0, 36, 66],
+    aimOffsetsPx: [-66, -36, -20, -10, 0, 10, 20, 36, 66],
     escortAimOffsetsPx: [-66, 66],
     escortOffsets: [
       [-66, 18, 'air'],
@@ -1344,8 +1357,9 @@ const BOSS_CLUSTER_CONFIGS: readonly BossClusterConfig[] = [
     ],
   },
   {
+    label: 'boss_s3_rail_fortress',
     bossId: 'boss_s3_rail_fortress',
-    aimOffsetsPx: [-58, -28, 0, 28, 58],
+    aimOffsetsPx: [-58, -28, -20, -10, 0, 10, 20, 28, 58],
     escortAimOffsetsPx: [-58, 58],
     escortOffsets: [
       [-58, 20, 'air'],
@@ -1354,8 +1368,9 @@ const BOSS_CLUSTER_CONFIGS: readonly BossClusterConfig[] = [
     ],
   },
   {
+    label: 'boss_s4_twin_leviathan',
     bossId: 'boss_s4_twin_leviathan',
-    aimOffsetsPx: [-72, -46, -34, 0, 34, 46, 72],
+    aimOffsetsPx: [-72, -46, -34, -20, -10, 0, 10, 20, 34, 46, 72],
     escortAimOffsetsPx: [-72, -34, 72],
     escortOffsets: [
       [-72, 18, 'air'],
@@ -1365,32 +1380,68 @@ const BOSS_CLUSTER_CONFIGS: readonly BossClusterConfig[] = [
     ],
   },
   {
+    label: 'boss_s5_cryo_carrier',
     bossId: 'boss_s5_cryo_carrier',
-    aimOffsetsPx: [-64, -34, -18, 0, 18, 34, 64],
-    escortAimOffsetsPx: [-64, 64],
+    aimOffsetsPx: [-64, -34, -20, -18, -10, 0, 10, 18, 20, 34, 64],
+    escortAimOffsetsPx: [-64, 34, 64],
     escortOffsets: [
       [-64, 18, 'air'],
       [64, 18, 'air'],
       [0, 42, 'ground'],
+      // WT4-Rem P0-1: 2-escort column aligned with front-right turret (+34, +18) within 56 px.
+      [34, 44, 'air'],
+      [34, 70, 'air'],
     ],
   },
+  // WT4-Rem P0-1: Exercise S6 Airborne Otakebi strictly one phase at a time (Ph1 wings, Ph2 pylons, Ph3 core).
   {
+    label: 'boss_s6_otakebi (Phase 1 wings)',
     bossId: 'boss_s6_otakebi',
-    aimOffsetsPx: [-76, -52, -26, 0, 26, 52, 76],
-    escortAimOffsetsPx: [-76, 76],
+    phaseIndex: 0,
+    aimOffsetsPx: [-76, -52, -26, -20, -10, 0, 10, 20, 26, 52, 76],
+    escortAimOffsetsPx: [-76, 52, 76],
     escortOffsets: [
       [-76, 16, 'air'],
       [76, 16, 'air'],
-      [0, 42, 'air'],
+      // WT4-Rem P0-1: 2-escort column aligned with front-right wing battery (+52, +16) within 56 px.
+      [52, 44, 'air'],
+      [52, 70, 'air'],
+    ],
+  },
+  {
+    label: 'boss_s6_otakebi (Phase 2 pylons)',
+    bossId: 'boss_s6_otakebi',
+    phaseIndex: 1,
+    aimOffsetsPx: [-52, -26, -20, -10, 0, 10, 20, 26, 52],
+    escortAimOffsetsPx: [-52, 26, 52],
+    escortOffsets: [
+      [-52, 16, 'air'],
+      [52, 16, 'air'],
+      [26, 34, 'air'],
+      [26, 58, 'air'],
+    ],
+  },
+  {
+    label: 'boss_s6_otakebi (Phase 3 core)',
+    bossId: 'boss_s6_otakebi',
+    phaseIndex: 2,
+    aimOffsetsPx: [-30, -20, -10, 0, 10, 14, 20, 30],
+    escortAimOffsetsPx: [-30, 14, 30],
+    escortOffsets: [
+      [-30, 12, 'air'],
+      [30, 12, 'air'],
+      // Offset column at x=+14 px (within 56 px of core) so aim=0 hits core directly while aim=+14 stresses 2-escort pierce into core.
+      [14, 28, 'air'],
+      [14, 52, 'air'],
     ],
   },
 ];
 
 /**
  * Spawns any real boss's part layout (exact offsets & radii) at its runtime hover position
- * `(PLAYFIELD_W_FX / 2, bossDef.hoverYFx)` with P1 anchored `120 px` below PLUS 3 nearby
+ * `(PLAYFIELD_W_FX / 2, bossDef.hoverYFx)` with P1 anchored `120 px` below PLUS nearby
  * high-HP escorts within 56 px of boss parts during Step 9 collision so Arc-Chain, Buckshot
- * Splash, Flak Shrapnel, Napalm zones, and Wingmen are all stressed simultaneously.
+ * Splash, Flak Shrapnel, Piercing Railbeam, Napalm zones, and Wingmen are all stressed simultaneously.
  */
 function measureBossClusterSub(
   weaponId: WeaponId,
@@ -1427,10 +1478,14 @@ function measureBossClusterSub(
   p1.prevX = p1.x;
   p1.prevY = p1.y;
 
-  // Mount real boss part layout in boss-reserved slots (high HP so parts survive the full window).
+  // Mount real boss part layout in boss-reserved slots (filtered by phaseIndex when staged).
+  const activeParts =
+    clusterCfg.phaseIndex === undefined
+      ? bossDef.parts
+      : bossDef.parts.filter((part) => (part.activeFromPhase ?? 0) === clusterCfg.phaseIndex);
   const partSlots: EnemySlot[] = [];
   let hardpointCount = 0;
-  for (const part of bossDef.parts) {
+  for (const part of activeParts) {
     const idx = allocBossEnemy(world);
     const slot = world.pools.enemies[idx] as EnemySlot;
     slot.bossPartId = part.id;
@@ -1457,6 +1512,7 @@ function measureBossClusterSub(
   }
   world.boss.active = true;
   world.boss.bossId = bossDef.id;
+  world.boss.phaseIndex = clusterCfg.phaseIndex ?? 0;
   world.boss.x = bossX;
   world.boss.y = bossY;
   world.boss.entryRemainingTicks = 0;
@@ -1496,10 +1552,10 @@ function measureBossClusterSub(
       expect(p1.y - world.boss.y).toBe(fxFromInt(120));
       for (const escort of escortSlots) {
         const within56 = partSlots.some((part) => fxWithinRadius(escort.x, escort.y, part.x, part.y, arcRangeFx));
-        expect(within56, `${bossDef.id} escort anchored within 56 px of boss part during runtime collision`).toBe(true);
+        expect(within56, `${clusterCfg.label} escort anchored within 56 px of boss part during runtime collision`).toBe(true);
       }
     }
-    for (let k = 0; k < bossDef.parts.length; k++) {
+    for (let k = 0; k < partSlots.length; k++) {
       const slot = partSlots[k]!;
       slot.attackTimers.length = 0;
     }
@@ -1552,7 +1608,7 @@ describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1�
   });
 
   for (const clusterCfg of BOSS_CLUSTER_CONFIGS) {
-    it(`every weapon × evolution × Lv (1..4) × max Mastery stays <= 1.25x base against ${clusterCfg.bossId} runtime layout + <=56px escorts`, () => {
+    it(`every weapon × evolution × Lv (1..4) × max Mastery stays <= 1.25x base against ${clusterCfg.label} runtime layout + <=56px escorts`, () => {
       const violations: string[] = [];
       for (const weaponId of WEAPON_IDS) {
         const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
@@ -1564,7 +1620,7 @@ describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1�
             baseSamples.set(aimOffsetPx, base);
             if (base.bossSub > peakBaseBoss) peakBaseBoss = base.bossSub;
           }
-          expect(peakBaseBoss, `${clusterCfg.bossId} base ${weaponId} Lv${level} peak boss hit`).toBeGreaterThan(0);
+          expect(peakBaseBoss, `${clusterCfg.label} base ${weaponId} Lv${level} peak boss hit`).toBeGreaterThan(0);
 
           for (const evoId of evos) {
             let peakEvoBoss = 0;
@@ -1603,13 +1659,48 @@ describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1�
           }
         }
       }
-      expect(violations, `${clusterCfg.bossId} cluster DPS violations`).toEqual([]);
-    });
+      expect(violations, `${clusterCfg.label} cluster DPS violations`).toEqual([]);
+    }, 60_000);
   }
+
+  it('WT4-Rem P0-1: evol_beam_pierce stays strictly inside [0.80x, 1.25x] single-target and 2-escort column multi-target (unmastered & maxed)', () => {
+    const s5Cfg = BOSS_CLUSTER_CONFIGS.find((c) => c.bossId === 'boss_s5_cryo_carrier')!;
+    const s6Ph1Cfg = BOSS_CLUSTER_CONFIGS.find((c) => c.bossId === 'boss_s6_otakebi' && c.phaseIndex === 0)!;
+    for (const level of LEVELS) {
+      const baseSingle = measureDistanceSweepSub('wpn_beam', null, level, 144, false);
+      const railSingleBase = measureDistanceSweepSub('wpn_beam', 'evol_beam_pierce', level, 144, false);
+      const railSingleMax = measureDistanceSweepSub('wpn_beam', 'evol_beam_pierce', level, 144, true);
+      expect(railSingleBase / baseSingle).toBeGreaterThanOrEqual(0.8);
+      expect(railSingleBase / baseSingle).toBeLessThanOrEqual(1.25);
+      expect(railSingleMax / baseSingle).toBeGreaterThanOrEqual(0.8);
+      expect(railSingleMax / baseSingle).toBeLessThanOrEqual(1.25);
+
+      for (const [cfg, aimPx] of [
+        [s5Cfg, 34],
+        [s6Ph1Cfg, 52],
+      ] as const) {
+        const baseCol = measureBossClusterSub('wpn_beam', null, level, false, aimPx, undefined, cfg);
+        const railColBase = measureBossClusterSub('wpn_beam', 'evol_beam_pierce', level, false, aimPx, undefined, cfg);
+        const railColMax = measureBossClusterSub('wpn_beam', 'evol_beam_pierce', level, true, aimPx, undefined, cfg);
+        expect(railColBase.bossSub, `${cfg.label} Lv${level} pierces through escorts to hit boss`).toBeGreaterThan(0);
+        expect(railColBase.totalSub / baseCol.totalSub).toBeGreaterThanOrEqual(0.8);
+        expect(railColBase.totalSub / baseCol.totalSub).toBeLessThanOrEqual(1.25);
+        expect(railColMax.totalSub / baseCol.totalSub).toBeGreaterThanOrEqual(0.8);
+        expect(railColMax.totalSub / baseCol.totalSub).toBeLessThanOrEqual(1.25);
+      }
+    }
+  });
 
   it('Prototype Flank Turrets and Prototype Micro-Missiles add strictly 0 boss-part DPS across S1–S6 boss clusters', () => {
     for (const clusterCfg of BOSS_CLUSTER_CONFIGS) {
-      const aimX = clusterCfg.bossId === 'boss_s4_twin_leviathan' ? -34 : 0;
+      const aimX =
+        clusterCfg.bossId === 'boss_s4_twin_leviathan'
+          ? -34
+          : clusterCfg.bossId === 'boss_s6_otakebi' && clusterCfg.phaseIndex === 0
+            ? 52
+            : clusterCfg.bossId === 'boss_s6_otakebi' && clusterCfg.phaseIndex === 1
+              ? 26
+              : 0;
       const baseSub = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, aimX, undefined, clusterCfg).bossSub;
       const withFlank = measureBossClusterSub(
         'wpn_beam',
@@ -1629,8 +1720,8 @@ describe('v1.0 Mandatory Delivered-DPS Sweep — 7 distances {36..300} px + S1�
         { moduleId: 'mod_wing_micro_missile', tier: 'prototype' },
         clusterCfg,
       ).bossSub;
-      expect(withFlank, `${clusterCfg.bossId} flank turrets`).toBe(baseSub);
-      expect(withMissiles, `${clusterCfg.bossId} micro-missiles`).toBe(baseSub);
+      expect(withFlank, `${clusterCfg.label} flank turrets`).toBe(baseSub);
+      expect(withMissiles, `${clusterCfg.label} micro-missiles`).toBe(baseSub);
     }
   });
 });

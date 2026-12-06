@@ -394,9 +394,9 @@ describe('WT2A — All 6 Evolutions', () => {
 /* ------------------------------------------------------------------ */
 
 describe('WT2A — All 12 Modules × 3 Behavioral Tiers', () => {
-  it('registers all 12 modules (3 Shield, 3 Wingman, 2 Ordnance, 4 Avionics) & 18 blueprints', () => {
+  it('registers all 12 modules (3 Shield, 3 Wingman, 2 Ordnance, 4 Avionics) & 30 blueprints (12 Std + 12 T3 Proto + 3 Evo + 3 Airframe)', () => {
     expect(Object.keys(MODULES)).toHaveLength(12);
-    expect(Object.keys(BLUEPRINTS)).toHaveLength(18);
+    expect(Object.keys(BLUEPRINTS)).toHaveLength(30);
     const bySlot = { shield_core: 0, wingman: 0, ordnance: 0, avionics: 0 };
     for (const def of Object.values(MODULES)) bySlot[def.slot] += 1;
     expect(bySlot).toEqual({ shield_core: 3, wingman: 3, ordnance: 2, avionics: 4 });

@@ -33,6 +33,7 @@ import {
   BOSS_S4_VISUAL_SPEC,
   BOSS_S5_VISUAL_SPEC,
   BOSS_S6_VISUAL_SPEC,
+  getBossVisualSpec,
 } from '@render/bossVisuals';
 import {
   ATLAS_GUTTER_PX,
@@ -1073,7 +1074,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     }
   });
 
-  it('P0-1 Exhaustive Cross-Sector Sprite Invariant: EVERY enemy spawned in S1–S4 sectors + boss add-waves resolves all sprites, split turrets, wakes & ground husks inside Core ∪ SectorPack', () => {
+  it('P0-1 Exhaustive Cross-Sector Sprite Invariant: EVERY enemy & BossVisualSpec sprite in S1–S6 sectors + boss add-waves resolves inside Core ∪ SectorPack', () => {
     const coreBaked = bakeCoreSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
     try {
@@ -1163,13 +1164,37 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
             }
           }
         }
+
+        // Assert every BossVisualSpec sprite ID resolves inside Core ∪ SectorPack for S1–S6!
+        if (sectorDef.bossId !== null) {
+          const bossSpec = getBossVisualSpec(sectorDef.bossId);
+          expect(bossSpec, `${sectorId}: BossVisualSpec defined`).toBeDefined();
+          const bossSpriteIds: SpriteId[] = [
+            bossSpec!.hullSpriteId,
+            bossSpec!.splitHulkSpriteId,
+            ...bossSpec!.animatedLayers.flatMap((l) => [...l.frames]),
+            ...bossSpec!.scarLayers.flatMap((s) => [...s.tierSprites]),
+            ...bossSpec!.cores.flatMap((c) => [
+              c.lockedSpriteId,
+              c.baySpriteId,
+              c.exposedSpriteId,
+              ...(c.shutter ? [c.shutter.leftSpriteId, c.shutter.rightSpriteId] : []),
+            ]),
+            ...bossSpec!.parts.flatMap((p) => [p.liveSpriteId, p.wreckedSpriteId]),
+            ...bossSpec!.shadowParts.map((s) => s.spriteId),
+          ];
+          for (const spId of bossSpriteIds) {
+            expect(available.has(spId), `${sectorId}: boss sprite ${spId} in Core ∪ Pack`).toBe(true);
+            expect(hybrid.has(spId), `${sectorId}: hybrid.has(${spId})`).toBe(true);
+          }
+        }
       }
     } finally {
       hybrid.destroy();
     }
   });
 
-  it('P0-2 vfx.ts Core metadata queries (isFlameTipFrame / appendArcBoltSamples) stay strictly O(1) Core-only without baking S1–S4 sector packs', () => {
+  it('P0-2 vfx.ts Core metadata queries (isFlameTipFrame / appendArcBoltSamples) stay strictly O(1) Core-only without baking S1–S6 sector packs', () => {
     // Ensure Core metadata is warm (as at renderer boot), then verify zero-spike calls
     bakeCoreSprites({ includeNormals: false });
     const sample = {
