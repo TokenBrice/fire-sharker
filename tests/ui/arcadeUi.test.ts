@@ -8,6 +8,7 @@ import {
   bossOutcomeLabel,
   describeDrawback,
   describeModuleEffect,
+  describeRetrofitEffect,
   fitPlayfieldDisplay,
   fitPlayfieldScale,
   formatBpsPercent,
@@ -917,5 +918,27 @@ describe('viz + settings helpers', () => {
       createElement(CombatFrame, { snapshot: midSectorCampaign, actions, canvasMountRef: { current: null } }),
     );
     expect(midSectorHtml).toContain('SITTING OUT · REJOINS NEXT SECTOR');
+  });
+
+  it('v1.0 visual audit: every one of all 21 retrofits formats a non-zero numeric headline (no +0% fallback)', () => {
+    const entries = Object.values(RETROFITS);
+    expect(entries).toHaveLength(21);
+    for (const def of entries) {
+      const headline = describeRetrofitEffect(def.effect, def.behavior);
+      expect(headline.length, `${def.id} non-empty headline`).toBeGreaterThan(0);
+      expect(headline, `${def.id} must not render +0% fallback`).not.toContain('+0%');
+    }
+    expect(describeRetrofitEffect(RETROFITS.rf_dismantle_specialist.effect, RETROFITS.rf_dismantle_specialist.behavior)).toBe(
+      '+25% HARDPOINT SALVAGE',
+    );
+    expect(describeRetrofitEffect(RETROFITS.rf_napalm_linger.effect, RETROFITS.rf_napalm_linger.behavior)).toBe(
+      '+1.0s NAPALM DURATION',
+    );
+    expect(describeRetrofitEffect(RETROFITS.rf_emp_overclock.effect, RETROFITS.rf_emp_overclock.behavior)).toBe(
+      '+1 SALVAGE / BULLET (CAP 50)',
+    );
+    expect(describeRetrofitEffect(RETROFITS.rf_coop_tether.effect, RETROFITS.rf_coop_tether.behavior)).toBe(
+      '5.0s RESCUE BEACON',
+    );
   });
 });

@@ -112,7 +112,7 @@ function RetrofitCard(p: {
         <Icon name={EFFECT_ICON[def.effect.kind] ?? 'star'} size={26} />
       </span>
       <span className="fs-rf-name">{str.name.toUpperCase()}</span>
-      <span className="fs-rf-effect">{describeRetrofitEffect(def.effect)}</span>
+      <span className="fs-rf-effect">{describeRetrofitEffect(def.effect, def.behavior)}</span>
       <span className="fs-rf-desc">{str.desc}</span>
       {def.requires.length > 0 && (
         <span className="fs-rf-synergy" data-testid={`synergy-${p.id}`}>

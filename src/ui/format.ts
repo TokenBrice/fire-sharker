@@ -10,6 +10,7 @@ import {
   type ModuleDrawbackDef,
   type ModuleSlot,
   type ModuleTier,
+  type RetrofitBehaviorDef,
   type RetrofitEffectDef,
   type WeaponId,
 } from '@content/types';
@@ -535,8 +536,32 @@ export function retrofitCategory(effect: RetrofitEffectDef): RetrofitCategory {
   }
 }
 
-/** Clear numeric one-liner for a retrofit card. */
-export function describeRetrofitEffect(effect: RetrofitEffectDef): string {
+/** Clear numeric one-liner for a retrofit card (prefers v1.0 `behavior` over zeroed fallback `effect`). */
+export function describeRetrofitEffect(effect: RetrofitEffectDef, behavior?: RetrofitBehaviorDef): string {
+  if (behavior !== undefined) {
+    switch (behavior.kind) {
+      case 'napalm_linger':
+        return `+${(behavior.extraDurationTicks / TICK_HZ).toFixed(1)}s NAPALM DURATION`;
+      case 'backdraft_shrapnel':
+        return `${behavior.count} BURST SHRAPNEL · ${Math.round(behavior.damageSub / 100)} DMG`;
+      case 'flak_fuse':
+        return `+${behavior.extraShards} FLAK SHARDS · ${formatBpsPercent(behavior.bonusDamageBps)} DMG`;
+      case 'buckshot_point':
+        return `${formatBpsPercent(behavior.closeDamageBps)} POINT-BLANK (≤${px(behavior.closeRangeFx)}px)`;
+      case 'rail_overpierce':
+        return `+${behavior.extraPierce} PIERCE TARGETS`;
+      case 'arc_extra_hop':
+        return `+${behavior.extraTargets} ARC HOP (NON-BOSS)`;
+      case 'emp_overclock':
+        return `+${behavior.extraSalvagePerBullet} SALVAGE / BULLET (CAP 50)`;
+      case 'afterburner_wake':
+        return `${px(behavior.radiusFx)}px FLAME WAKE · ${Math.round(behavior.dpsSub / 100)} DPS`;
+      case 'dismantle_specialist':
+        return `${formatBpsPercent(behavior.hardpointSalvageBps)} HARDPOINT SALVAGE`;
+      case 'coop_tether':
+        return `${(behavior.beaconTicks / TICK_HZ).toFixed(1)}s RESCUE BEACON`;
+    }
+  }
   switch (effect.kind) {
     case 'armor_break':
       return `${formatBpsPercent(effect.bps)} DMG VS ARMOR`;

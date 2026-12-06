@@ -699,7 +699,15 @@ export class GameController implements GameActions {
       this.loop.setPaused(false);
       return;
     }
-    this.loop.setPaused(!this.canRunSimulation());
+    const shouldPause = !this.canRunSimulation();
+    const wasPaused = this.loop.isPaused();
+    this.loop.setPaused(shouldPause);
+    if (wasPaused && !shouldPause) {
+      // Discard input timestamps captured while paused or awaiting sector pre-warm so
+      // startup/pause waits never pollute live combat input-to-step latency samples.
+      this.lastSeenInputMs = Math.max(this.lastSeenInputMs, this.inputPoller.getLastInputEventMs());
+      this.pendingInputEventMs = -1;
+    }
   }
 
   private syncRendererLiveries(save: SquadronSaveV2 = this.save): void {

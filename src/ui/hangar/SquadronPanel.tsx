@@ -356,7 +356,7 @@ export function SquadronPanel({ save, coop, pilot, actions, nav }: HangarPanelPr
                   <h4 className="fs-hangar-card-title">{def.name.toUpperCase()}</h4>
                   <p className="fs-hangar-card-desc">{def.description}</p>
                   {def.rewardLiveryId !== null && (
-                    <Badge tone="violet">REWARD LIVERY · {LIVERIES[def.rewardLiveryId].name}</Badge>
+                    <Badge tone="violet">LIVERY · {LIVERIES[def.rewardLiveryId].name}</Badge>
                   )}
                   <footer className="fs-hangar-card-foot">
                     {!completed && !armed && (

@@ -742,6 +742,7 @@
 .fs-hangar-inspector-alt kbd { margin: 0 2px; }
 
 /* Footer */
+.fs-contract-card .fs-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .fs-hangar-foot2 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-height: 28px; min-width: 0; }
 .fs-hangar-foot2 .fs-prompt-bar { margin-left: auto; }
 
