@@ -1,0 +1,659 @@
+/**
+ * Fire Sharker v0.3 — Native 2× Hi-Bit Sector 1 Boss: Siege-Tank Colossus (`232×152`).
+ *
+ * ZERO PixiJS / DOM imports — pure deterministic `Px2x` pixel-art bakery safe for headless Vitest.
+ *
+ * ALL Boss sprites belong to `'L2_GroundUnits'` at `pixelScale: 2` so player/enemy air shadows
+ * on `L2b_AirShadows` visibly glide across the Colossus armor deck and weapon flashes.
+ */
+import { BOSS_S1, ENEMY, FX, GROUND_FX } from '../../palette';
+import { Px2x, hash2d, pickRampHex, type BakedSprite2x, type MaterialRamp } from './px2x';
+
+const B = BOSS_S1;
+const E = ENEMY;
+
+/** Core bay center in `boss_s1_hull` (`232×152`) local 2× pixel space. */
+export const BOSS_S1_CORE_CENTER_2X = [116, 76] as const;
+
+/** 4 independent turret socket centers in `boss_s1_hull` (`232×152`) local 2× pixel space. */
+export const BOSS_S1_TURRET_SOCKETS_2X = {
+  fl: [68, 104],
+  fr: [162, 104],
+  rl: [68, 44],
+  rr: [162, 44],
+} as const;
+
+const ARMOR_RAMP: MaterialRamp = [B.armorDeep, B.armorDark, B.armor, B.armorLight, B.armorHi];
+const STEEL_RAMP: MaterialRamp = [E.steelDeep, E.steelDark, E.steel, E.steelLight, E.steelHi];
+const SHUTTER_RAMP: MaterialRamp = [E.steelDeep, B.coreFrame, B.shutter, B.shutterLight, B.shutterHi];
+const REACTOR_RAMP: MaterialRamp = [B.coreDeep, B.coreDark, B.core, B.coreLight, B.coreHot, B.coreWhite];
+const CHAR_RAMP: MaterialRamp = [B.charDeep, B.char, B.charLight, E.steelDark, E.steel];
+
+function mod(a: number, n: number): number {
+  return ((a % n) + n) % n;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Main Colossus Hull (`232×152`)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function bakeBossHull(): BakedSprite2x {
+  const px = new Px2x(232, 152);
+
+  // Recessed outer tread wells (x = 0..39 and x = 192..231; 40px tracks animate over these)
+  px.rect(0, 4, 40, 144, E.tread, 255, 0.25);
+  px.rect(192, 4, 40, 144, E.tread, 255, 0.25);
+  for (const wx of [6, 198]) {
+    for (let y = 14; y < 142; y += 22) {
+      px.dome(wx + 14, y + 6, 9, 8, [E.tread, E.treadLight, E.steelDark], 0.4, 8);
+    }
+  }
+
+  // Heavy beveled armored side sponsons (x = 32..48, x = 184..200)
+  px.bevelPlate(32, 8, 16, 136, ARMOR_RAMP, 3, 0.72, 14);
+  px.bevelPlate(184, 8, 16, 136, ARMOR_RAMP, 3, 0.72, 14);
+  for (let y = 14; y <= 136; y += 10) {
+    px.rivet(36, y, E.rivet, B.armorDeep);
+    px.rivet(43, y + 4, E.rivet, B.armorDeep);
+    px.rivet(188, y, E.rivet, B.armorDeep);
+    px.rivet(195, y + 4, E.rivet, B.armorDeep);
+  }
+
+  // Main dreadnought armored hull body (x = 48..184, y = 12..140)
+  px.bevelPlate(48, 12, 136, 128, ARMOR_RAMP, 4, 0.7, 14);
+
+  // Multi-tier modular beveled armor deck plates with recessed panel seams & corner rivets
+  const deckPlates: readonly (readonly [number, number, number, number])[] = [
+    [50, 14, 65, 28],
+    [117, 14, 65, 28],
+    [50, 44, 34, 88],
+    [148, 44, 34, 88],
+    [86, 108, 60, 24],
+  ];
+  for (const [x, y, w, h] of deckPlates) {
+    px.bevelPlate(x, y, w, h, ARMOR_RAMP, 3, 0.76, 16);
+    px.panelSeam(x, y + h - 1, x + w - 1, y + h - 1, B.plateSeam, B.armorHi);
+    px.panelSeam(x + w - 1, y, x + w - 1, y + h - 1, B.plateSeam, B.armorHi);
+    px.rivet(x + 4, y + 4, E.rivet, B.armorDeep);
+    px.rivet(x + w - 7, y + 4, E.rivet, B.armorDeep);
+    px.rivet(x + 4, y + h - 7, E.rivet, B.armorDeep);
+    px.rivet(x + w - 7, y + h - 7, E.rivet, B.armorDeep);
+  }
+
+  // Subtle battle-weathered armor micro-grain across deck plates
+  for (let y = 16; y < 134; y += 2) {
+    for (let x = 52; x < 180; x += 2) {
+      const n = hash2d(x, y, 404);
+      if (n > 0.94) px.set(x, y, B.armorDark, 255, 0.7);
+      else if (n < 0.04) px.set(x, y, B.armorLight, 255, 0.78);
+    }
+  }
+
+  // Rear engine deck: recessed radiator exhaust louvers + twin heavy circular exhaust stacks
+  for (let x = 58; x < 174; x += 6) {
+    if (x >= 100 && x <= 130) continue;
+    px.rect(x, 19, 2, 16, B.plateSeam, 255, 0.3);
+    px.rect(x + 2, 19, 2, 16, B.armorLight, 255, 0.72);
+  }
+  for (const ex of [109, 123]) {
+    px.dome(ex, 27, 6.8, 6.8, STEEL_RAMP, 0.85, 22);
+    px.dome(ex, 27, 4.2, 4.2, [B.charDeep, B.char, B.charLight], 0.4, 8);
+  }
+
+  // Sloped front glacis (y = 132..142) + massive riveted gunmetal dozer blade (y = 141..150)
+  px.bevelPlate(44, 132, 144, 10, [B.armorDeep, B.armorDark, B.armor, B.armorLight], 2, 0.65, 16);
+  px.bevelPlate(36, 141, 160, 10, STEEL_RAMP, 2, 0.76, 20);
+  for (let x = 42; x < 192; x += 12) {
+    px.panelSeam(x, 142, x, 149, E.steelDeep, E.steelHi);
+    px.rivet(x + 4, 144, E.rivet, E.steelDeep);
+  }
+
+  // Hazard corner warning chevrons on front glacis flanks
+  for (let i = 0; i < 12; i++) {
+    const col = ((i >> 1) & 1) === 0 ? E.hazard : E.outline;
+    px.rect(48 + i, 132 - Math.floor(i * 0.5), 2, 4, col, 255, 0.78);
+    px.rect(182 - i, 132 - Math.floor(i * 0.5), 2, 4, col, 255, 0.78);
+  }
+
+  // Twin armored floodlights on front glacis (with emissive lens glow)
+  for (const hx of [60, 166]) {
+    px.bevelPlate(hx, 135, 8, 5, STEEL_RAMP, 1, 0.82, 18);
+    px.rect(hx + 2, 136, 4, 3, FX.flashCream, 255, 0.92);
+    px.setEmissive(hx + 3, 137, FX.flashCream, 230);
+    px.setEmissive(hx + 4, 137, FX.flashWhite, 240);
+  }
+
+  // 4 dark recessed armored turret socket bays at BOSS_S1_TURRET_SOCKETS_2X
+  for (const [sx, sy] of Object.values(BOSS_S1_TURRET_SOCKETS_2X)) {
+    px.dome(sx, sy, 22, 22, [B.plateSeam, E.steelDeep, E.steelDark, E.steel], 0.74, 16);
+    for (let y = sy - 18; y <= sy + 18; y++) {
+      for (let x = sx - 18; x <= sx + 18; x++) {
+        const d = Math.hypot(x - sx, y - sy);
+        if (d <= 17.5) {
+          px.set(x, y, d > 15 ? B.armorDeep : E.muzzle, 255, 0.22);
+        }
+      }
+    }
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      px.rivet(sx + Math.cos(a) * 19.5, sy + Math.sin(a) * 19.5, E.rivet, E.steelDeep);
+    }
+  }
+
+  // Central recessed core bay frame centered at BOSS_S1_CORE_CENTER_2X = [116, 76]
+  // Bay interior: 64×56 -> x = 84..148, y = 48..104
+  px.bevelPlate(80, 44, 72, 64, STEEL_RAMP, 3, 0.84, 18);
+  px.rect(84, 48, 64, 56, B.coreFrame, 255, 0.35);
+  px.rect(86, 50, 60, 52, B.charDeep, 255, 0.18);
+  for (const [rx, ry] of [
+    [82, 46],
+    [148, 46],
+    [82, 104],
+    [148, 104],
+  ] as const) {
+    px.rivet(rx, ry, E.rivet, E.steelDeep);
+  }
+
+  px.outline(E.outline, 1, false);
+  return px.finalize('boss_s1_hull', 'L2_GroundUnits', 0.5, 0.5, 2);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 4-Phase Articulated Outer Treads (`232×152`, 40px wide at x=0..39 & 192..231)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function bakeBossTreads(frame: 0 | 1 | 2 | 3): BakedSprite2x {
+  const px = new Px2x(232, 152);
+  const phase = frame * 2; // 4 phases over 8px cleat pitch
+
+  for (const tx of [0, 192]) {
+    for (let y = 4; y < 148; y++) {
+      const link = mod(y + phase, 8);
+      for (let x = tx; x < tx + 40; x++) {
+        const lx = x - tx;
+        const isRail = lx <= 2 || lx >= 37;
+        const isGuide = (lx >= 11 && lx <= 14) || (lx >= 25 && lx <= 28);
+        let hex: number;
+        let hVal = 0.45;
+        let ny = 0;
+
+        if (isRail) {
+          hex = lx === 0 || lx === 39 ? E.outline : lx === 1 || lx === 37 ? E.steelDark : E.steelDeep;
+          hVal = 0.55;
+        } else if (link === 0) {
+          // Sunlit top bevel of raised track cleat
+          hex = isGuide ? E.steelHi : E.steelLight;
+          hVal = 0.8;
+          ny = -0.7;
+        } else if (link === 1) {
+          // Flat crown of cleat
+          hex = isGuide ? E.steelLight : E.steel;
+          hVal = 0.78;
+          ny = -0.15;
+        } else if (link === 2) {
+          // Shaded underside of cleat
+          hex = E.steelDark;
+          hVal = 0.62;
+          ny = 0.65;
+        } else if (link === 3 || link === 4) {
+          // Mid-plate steel pad with recessed bolt groove
+          hex = lx > 5 && lx < 34 && lx % 6 === 0 ? E.steelDeep : E.treadLight;
+          hVal = 0.5;
+        } else if (link === 5) {
+          hex = E.tread;
+          hVal = 0.35;
+        } else {
+          // Deep link hinge trough
+          hex = link === 6 ? E.outline : E.tread;
+          hVal = 0.2;
+          ny = 0.4;
+        }
+
+        // Subtle cylindrical wrap shading near front/rear track rollers
+        if (y < 14 || y > 137) {
+          if (hex === E.steelLight) hex = E.steel;
+          else if (hex === E.steel) hex = E.steelDark;
+          else if (hex === E.treadLight) hex = E.tread;
+        }
+
+        px.set(x, y, hex, 255, hVal, 0, ny, Math.sqrt(Math.max(0.2, 1 - ny * ny)));
+      }
+    }
+  }
+  px.outline(E.outline, 1, false);
+  return px.finalize(`boss_s1_treads_${frame}`, 'L2_GroundUnits', 0.5, 0.5, 2);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Progressive Hull Damage Scar Overlays (`232×152`)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function paintScorchBlast(px: Px2x, cx: number, cy: number, r: number, seed: number, withEmber: boolean): void {
+  for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) {
+    for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
+      if (!px.inBounds(x, y)) continue;
+      const dx = x - cx;
+      const dy = y - cy;
+      const d = Math.hypot(dx, dy) / Math.max(1, r);
+      const jitter = (hash2d(x >> 1, y >> 1, seed) - 0.5) * 0.28;
+      const u = d + jitter;
+      if (u > 1) continue;
+      if (u < 0.25 && withEmber) {
+        px.set(x, y, B.emberDim, 255, 0.35);
+        if (u < 0.14) {
+          px.set(x, y, B.coreDark, 255, 0.4);
+          px.setEmissive(x, y, B.core, 210);
+        }
+      } else if (u < 0.5) {
+        px.set(x, y, B.charDeep, 235, 0.28);
+      } else if (u < 0.75) {
+        px.set(x, y, B.char, 195, 0.36);
+      } else {
+        px.set(x, y, GROUND_FX.scorchAsh, 130, 0.44);
+      }
+    }
+  }
+}
+
+function paintArmorCrack(
+  px: Px2x,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  seed: number,
+  ember = false,
+): void {
+  const steps = 6;
+  let px0 = x0;
+  let py0 = y0;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const jx = i === steps ? 0 : (hash2d(i, seed, 91) - 0.5) * 8;
+    const jy = i === steps ? 0 : (hash2d(seed, i, 92) - 0.5) * 8;
+    const px1 = x0 + (x1 - x0) * t + jx;
+    const py1 = y0 + (y1 - y0) * t + jy;
+    px.line(px0 + 1, py0 + 1, px1 + 1, py1 + 1, B.armorHi, 220, 1);
+    px.line(px0, py0, px1, py1, B.charDeep, 255, 2);
+    if (ember && i >= 2 && i <= 4) {
+      px.line(px0, py0, px1, py1, B.emberDim, 255, 1);
+      px.setEmissive(Math.round(px0), Math.round(py0), B.coreDark, 180);
+    }
+    px0 = px1;
+    py0 = py1;
+  }
+}
+
+function bakeBossHullScar(level: 1 | 2 | 3): BakedSprite2x {
+  const px = new Px2x(232, 152);
+  // Stage 1: initial scorch blasts & cracked glacis/sponson seams
+  paintScorchBlast(px, 66, 72, 13, 101, false);
+  paintScorchBlast(px, 166, 78, 12, 102, false);
+  paintArmorCrack(px, 52, 62, 82, 74, 11, false);
+  paintArmorCrack(px, 150, 118, 178, 134, 12, false);
+
+  if (level >= 2) {
+    // Stage 2: deeper hull breaches across rear radiator & front glacis + dim embers
+    paintScorchBlast(px, 98, 30, 15, 201, true);
+    paintScorchBlast(px, 146, 126, 16, 202, true);
+    paintArmorCrack(px, 42, 40, 74, 58, 21, true);
+    paintArmorCrack(px, 148, 54, 190, 72, 22, true);
+    paintArmorCrack(px, 84, 116, 128, 142, 23, true);
+  }
+
+  if (level >= 3) {
+    // Stage 3: catastrophic structural fractures & hot ember fissures radiating from core bay
+    paintScorchBlast(px, 116, 118, 18, 301, true);
+    paintScorchBlast(px, 76, 122, 15, 302, true);
+    paintScorchBlast(px, 164, 48, 16, 303, true);
+    paintArmorCrack(px, 84, 48, 50, 20, 31, true);
+    paintArmorCrack(px, 148, 48, 184, 22, 32, true);
+    paintArmorCrack(px, 84, 104, 48, 138, 33, true);
+    paintArmorCrack(px, 148, 104, 186, 140, 34, true);
+  }
+
+  return px.finalize(`boss_s1_hull_scar_${level}`, 'L2_GroundUnits', 0.5, 0.5, 2);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Split Blackened Smoldering Aftermath Wreck (`232×152`)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function bakeBossHulkSplit(): BakedSprite2x {
+  const px = new Px2x(232, 152);
+
+  // Buckled charred left & right outer treads
+  for (const tx of [2, 192]) {
+    for (let y = 8; y < 144; y++) {
+      const buckle = Math.round(Math.sin(y * 0.08 + tx) * 2);
+      for (let x = tx; x < tx + 38; x++) {
+        const xx = x + buckle;
+        if (!px.inBounds(xx, y)) continue;
+        const link = y % 8;
+        const hex = link < 2 ? B.charLight : link < 5 ? B.char : B.charDeep;
+        px.set(xx, y, hex, 255, 0.35 + (link < 2 ? 0.2 : 0));
+      }
+    }
+  }
+
+  // Split port & starboard blackened hull halves (torn apart down x = 104..128)
+  px.bevelPlate(36, 12, 68, 128, CHAR_RAMP, 3, 0.65, 10);
+  px.bevelPlate(128, 12, 68, 128, CHAR_RAMP, 3, 0.65, 10);
+
+  // Scorched olive remnants clinging to outer sponsons
+  px.bevelPlate(38, 20, 24, 108, [B.charDeep, B.armorDeep, B.armorDark, B.armor], 2, 0.7, 10);
+  px.bevelPlate(170, 20, 24, 108, [B.charDeep, B.armorDeep, B.armorDark, B.armor], 2, 0.7, 10);
+
+  // Broken split dozer blade halves
+  px.bevelPlate(38, 138, 62, 10, CHAR_RAMP, 2, 0.68, 14);
+  px.bevelPlate(132, 138, 62, 10, CHAR_RAMP, 2, 0.68, 14);
+
+  // Jagged central blast chasm with twisted girders & glowing smoldering reactor slag
+  for (let y = 14; y < 140; y++) {
+    const jL = Math.round((hash2d(y >> 2, 1, 505) - 0.5) * 14);
+    const jR = Math.round((hash2d(y >> 2, 2, 505) - 0.5) * 14);
+    const xL = 102 + jL;
+    const xR = 130 + jR;
+    for (let x = xL; x <= xR; x++) {
+      if (x === xL || x === xR) {
+        px.set(x, y, E.steel, 255, 0.75);
+      } else if (x === xL + 1 || x === xR - 1) {
+        px.set(x, y, B.charLight, 255, 0.5);
+      } else {
+        px.clear(x, y);
+      }
+    }
+  }
+
+  // Twisted broken steel ribs bridging across the blown-out reactor cavity
+  for (const [x0, y0, x1, y1] of [
+    [94, 46, 136, 56],
+    [98, 72, 134, 68],
+    [96, 98, 138, 88],
+    [100, 118, 130, 124],
+  ] as const) {
+    px.line(x0, y0, x1, y1, E.steelDark, 255, 3);
+    px.line(x0, y0, x1, y1, E.steelLight, 255, 1);
+  }
+
+  // Smoldering ember pools inside the destroyed core & turret rings
+  paintScorchBlast(px, 102, 76, 16, 601, true);
+  paintScorchBlast(px, 130, 76, 16, 602, true);
+  for (const [sx, sy] of Object.values(BOSS_S1_TURRET_SOCKETS_2X)) {
+    paintScorchBlast(px, sx, sy, 15, sx + sy, true);
+  }
+
+  px.outline(E.outline, 1, false);
+  return px.finalize('boss_s1_hulk_split', 'L2_GroundUnits', 0.5, 0.5, 2);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 4 Independent Articulated Boss Turrets + 2 Wrecked Sockets
+// ─────────────────────────────────────────────────────────────────────────────
+
+function bakeBossTurretTwin(mirror: boolean): BakedSprite2x {
+  const px = new Px2x(36, 36);
+  const c = 17.5;
+  // Twin heavy autocannon barrels pointing down (+Y) with cooling collars & muzzle brakes
+  for (const bx of [11, 20]) {
+    px.cylinder(bx, 18, 4.5, 15, 'vertical', STEEL_RAMP, 0.76, 20);
+    px.bevelPlate(bx - 0.5, 29, 5.5, 4, STEEL_RAMP, 1, 0.84, 22);
+    px.rect(bx + 1, 33, 2, 2, E.muzzle, 255, 0.2);
+  }
+  // Armored gun mantlet bar
+  px.bevelPlate(9, 19, 18, 5, ARMOR_RAMP, 1, 0.82, 16);
+  // Heavy domed cast-armor turret cupola
+  px.dome(c, c - 2, 13.5, 13.0, ARMOR_RAMP, 0.86, 20);
+  // Commander cupola hatch (mirrored left vs right)
+  const hx = mirror ? 22.5 : 12.5;
+  px.dome(hx, 11.5, 3.6, 3.6, [B.armorDeep, B.armorDark, B.armorLight, B.armorHi], 0.94, 18);
+  // Radial bolt flange ring
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + 0.35;
+    px.rivet(c + Math.cos(a) * 10.5, c - 2 + Math.sin(a) * 10.5, E.rivet, B.armorDeep);
+  }
+  px.outline(E.outline, 1, false);
+  return px.finalize(mirror ? 'boss_s1_turret_fr' : 'boss_s1_turret_fl', 'L2_GroundUnits', 0.5, 0.5, 2);
+}
+
+function bakeBossTurretRocket(): BakedSprite2x {
+  const px = new Px2x(40, 40);
+  // Heavy beveled square armored 9-tube rocket pod housing
+  px.bevelPlate(4, 4, 32, 30, ARMOR_RAMP, 3, 0.82, 16);
+  // Recessed dark launcher bay
+  px.rect(7, 7, 26, 24, E.steelDeep, 255, 0.4);
+  // 3×3 array of 9 armored rocket launch tubes with warhead tips
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const tx = 11.5 + col * 8;
+      const ty = 11.5 + row * 7.5;
+      px.dome(tx, ty, 3.4, 3.2, STEEL_RAMP, 0.84, 18);
+      px.dome(tx, ty, 1.8, 1.8, [E.muzzle, E.steelDeep, E.steelLight], 0.35, 10);
+      px.set(tx - 0.5, ty - 0.5, E.warnRed, 255, 0.72);
+    }
+  }
+  // Forward armored blast deflector lip
+  px.bevelPlate(7, 33, 26, 4, STEEL_RAMP, 1, 0.86, 18);
+  for (const [rx, ry] of [
+    [6, 6],
+    [32, 6],
+    [6, 31],
+    [32, 31],
+  ] as const) {
+    px.rivet(rx, ry, E.rivet, B.armorDeep);
+  }
+  px.outline(E.outline, 1, false);
+  return px.finalize('boss_s1_turret_rl', 'L2_GroundUnits', 0.5, 0.5, 2);
+}
+
+function bakeBossTurretGatling(): BakedSprite2x {
+  const px = new Px2x(40, 40);
+  const cx = 19.5;
+  // 5-barrel rotary gatling cluster pointing down (+Y)
+  for (const bx of [13, 15.5, 18, 20.5, 23]) {
+    px.cylinder(bx, 18, 2.6, 19, 'vertical', STEEL_RAMP, 0.76, 22);
+  }
+  // Twin rotary barrel clamping rings
+  px.bevelPlate(12, 23, 15, 3, STEEL_RAMP, 1, 0.86, 22);
+  px.bevelPlate(12, 32, 15, 3, STEEL_RAMP, 1, 0.86, 22);
+  // Side armored ammo feed drum
+  px.cylinder(27, 9, 8, 14, 'vertical', ARMOR_RAMP, 0.8, 16);
+  px.panelSeam(28, 15, 34, 15, B.armorDeep, B.armorHi);
+  // Heavy cylindrical gun housing & rotating cupola dome
+  px.bevelPlate(8, 6, 21, 15, ARMOR_RAMP, 3, 0.84, 18);
+  px.dome(cx - 1, 13, 8.2, 7.6, STEEL_RAMP, 0.9, 22);
+  px.rivet(10, 8, E.rivet, B.armorDeep);
+  px.rivet(26, 8, E.rivet, B.armorDeep);
+  px.rivet(10, 18, E.rivet, B.armorDeep);
+  px.outline(E.outline, 1, false);
+  return px.finalize('boss_s1_turret_rr', 'L2_GroundUnits', 0.5, 0.5, 2);
+}
+
+function bakeBossTurretWreck(variant: 0 | 1): BakedSprite2x {
+  const px = new Px2x(36, 36);
+  const c = 17.5;
+  // Shattered charred steel turret ring
+  px.dome(c, c, 14.5, 14.5, CHAR_RAMP, 0.7, 12);
+  // Blown-out blackened interior socket pit
+  for (let y = 5; y < 31; y++) {
+    for (let x = 5; x < 31; x++) {
+      const d = Math.hypot(x - c, y - c);
+      if (d < 10.5) {
+        const n = hash2d(x, y, variant === 0 ? 701 : 702);
+        px.set(x, y, n < 0.14 ? B.emberDim : n < 0.55 ? B.charDeep : B.char, 255, 0.25);
+        if (n < 0.05 && d < 6) {
+          px.set(x, y, B.coreDark, 255, 0.35);
+          px.setEmissive(x, y, B.core, 210);
+        }
+      }
+    }
+  }
+  // Jagged bent steel rebar & broken armor shards
+  if (variant === 0) {
+    px.line(8, 12, 16, 17, E.steelLight, 255, 2);
+    px.line(27, 10, 20, 18, E.steel, 255, 2);
+    px.line(12, 26, 19, 20, E.steelLight, 255, 2);
+    px.bevelPlate(6, 20, 7, 6, CHAR_RAMP, 1, 0.75, 10);
+  } else {
+    px.line(9, 24, 17, 15, E.steelLight, 255, 2);
+    px.line(25, 25, 19, 17, E.steel, 255, 2);
+    px.line(16, 8, 22, 14, E.steelLight, 255, 2);
+    px.bevelPlate(21, 7, 8, 6, CHAR_RAMP, 1, 0.75, 10);
+  }
+  px.outline(E.outline, 1, false);
+  return px.finalize(variant === 0 ? 'boss_s1_turret_wreck' : 'boss_s1_turret_wreck_1', 'L2_GroundUnits', 0.5, 0.5, 2);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Recessed Glowing Reactor Core & Independent Sliding Blast Shutters
+// ─────────────────────────────────────────────────────────────────────────────
+
+function paintCoreFrame(px: Px2x): void {
+  px.bevelPlate(0, 0, 64, 56, STEEL_RAMP, 3, 0.8, 16);
+  px.rect(4, 4, 56, 48, B.charDeep, 255, 0.2);
+  for (const [rx, ry] of [
+    [2, 2],
+    [59, 2],
+    [2, 51],
+    [59, 51],
+  ] as const) {
+    px.rivet(rx, ry, E.rivet, E.steelDeep);
+  }
+}
+
+function paintGlowingReactor(px: Px2x): void {
+  const cx = 31.5;
+  const cy = 27.5;
+  // 4 heavy diagonal containment power conduits
+  for (const [x0, y0, x1, y1] of [
+    [6, 6, 20, 18],
+    [57, 6, 43, 18],
+    [6, 49, 20, 37],
+    [57, 49, 43, 37],
+  ] as const) {
+    px.line(x0, y0, x1, y1, E.steelDark, 255, 4);
+    px.line(x0, y0, x1, y1, E.steelHi, 255, 1);
+  }
+  // Armored circular turbine containment ring
+  px.dome(cx, cy, 20.5, 19.5, STEEL_RAMP, 0.84, 22);
+  px.dome(cx, cy, 17.5, 16.5, [B.charDeep, B.coreDeep, B.coreDark], 0.5, 12);
+
+  // Glowing radial molten amber-gold reactor turbine with rotating vane shading + emissive mask!
+  for (let y = Math.floor(cy - 16); y <= Math.ceil(cy + 16); y++) {
+    for (let x = Math.floor(cx - 17); x <= Math.ceil(cx + 17); x++) {
+      const dx = (x - cx) / 16.5;
+      const dy = (y - cy) / 15.5;
+      const r = Math.hypot(dx, dy);
+      if (r > 1) continue;
+      const ang = Math.atan2(dy, dx);
+      const vane = Math.cos(ang * 6) * 0.12 * r;
+      const flick = (hash2d(x, y, 606) - 0.5) * 0.08;
+      const heat = Math.max(0, Math.min(1, 1.05 - r * 0.92 + vane + flick));
+      const hex = pickRampHex(REACTOR_RAMP, heat, x, y, 0.2);
+      const nz = Math.sqrt(Math.max(0.1, 1 - r * r));
+      px.set(x, y, hex, 255, 0.65 + nz * 0.35, dx * 0.6, dy * 0.6, nz);
+      px.setEmissive(x, y, hex, Math.min(255, Math.round((1 - r * 0.55) * 255)));
+    }
+  }
+  // White-hot inner specular core jewel
+  px.dome(cx - 1.5, cy - 1.5, 4.5, 4.0, [B.coreLight, B.coreHot, B.coreWhite], 0.98, 28, B.coreWhite);
+}
+
+function paintShutterLeaf(px: Px2x, ox: number, side: 'left' | 'right', width: number, height: number): void {
+  px.bevelPlate(ox, 0, width, height, SHUTTER_RAMP, 3, 0.86, 18);
+  // Diagonal structural armor reinforcement ribs
+  for (let y = 8; y < height - 8; y += 12) {
+    if (side === 'left') {
+      px.panelSeam(ox + 3, y, ox + width - 7, y + 6, E.steelDeep, B.shutterHi);
+    } else {
+      px.panelSeam(ox + width - 4, y, ox + 6, y + 6, E.steelDeep, B.shutterHi);
+    }
+  }
+  // Yellow-black hazard warning chevron strip along the meeting edge
+  const edgeX = side === 'left' ? ox + width - 5 : ox + 1;
+  for (let y = 4; y < height - 4; y++) {
+    for (let dx = 0; dx < 4; dx++) {
+      const band = (((y + (side === 'left' ? dx : -dx)) >> 2) & 1) === 0;
+      px.set(edgeX + dx, y, band ? E.hazard : E.outline, 255, 0.88);
+    }
+  }
+  // Heavy locking clamp latch on meeting seam
+  const clampX = side === 'left' ? ox + width - 8 : ox;
+  px.bevelPlate(clampX, Math.floor(height / 2) - 5, 8, 10, STEEL_RAMP, 1, 0.92, 20);
+  // Corner rivets
+  px.rivet(ox + 3, 4, E.rivet, E.steelDeep);
+  px.rivet(ox + width - 6, 4, E.rivet, E.steelDeep);
+  px.rivet(ox + 3, height - 7, E.rivet, E.steelDeep);
+  px.rivet(ox + width - 6, height - 7, E.rivet, E.steelDeep);
+}
+
+function bakeBossCoreBay(): BakedSprite2x {
+  const px = new Px2x(64, 56);
+  paintCoreFrame(px);
+  paintGlowingReactor(px);
+  return px.finalize('boss_s1_core_bay', 'L2_GroundUnits', 0.5, 0.5, 2);
+}
+
+function bakeBossShutter(side: 'left' | 'right'): BakedSprite2x {
+  const px = new Px2x(32, 56);
+  paintShutterLeaf(px, 0, side, 32, 56);
+  return px.finalize(`boss_s1_shutter_${side}`, 'L2_GroundUnits', 0.5, 0.5, 2);
+}
+
+function bakeBossCoreLocked(): BakedSprite2x {
+  const px = new Px2x(64, 56);
+  paintCoreFrame(px);
+  // Closed left & right shutter doors inside the frame
+  paintShutterLeaf(px, 4, 'left', 28, 56);
+  paintShutterLeaf(px, 32, 'right', 28, 56);
+  // Re-stamp top & bottom frame borders cleanly over shutter ends
+  px.bevelPlate(0, 0, 64, 4, STEEL_RAMP, 1, 0.92, 18);
+  px.bevelPlate(0, 52, 64, 4, STEEL_RAMP, 1, 0.92, 18);
+  // Central dark locking seam
+  px.line(31, 4, 31, 51, E.outline, 255, 2);
+  return px.finalize('boss_s1_core_locked', 'L2_GroundUnits', 0.5, 0.5, 2);
+}
+
+function bakeBossCoreExposed(): BakedSprite2x {
+  const px = new Px2x(64, 56);
+  paintCoreFrame(px);
+  // Retracted shutter edges tucked into left/right bay pockets
+  px.bevelPlate(4, 4, 6, 48, SHUTTER_RAMP, 1, 0.88, 16);
+  px.bevelPlate(54, 4, 6, 48, SHUTTER_RAMP, 1, 0.88, 16);
+  paintGlowingReactor(px);
+  return px.finalize('boss_s1_core_exposed', 'L2_GroundUnits', 0.5, 0.5, 2);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Public entry point
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Bake all 20 native 2× Sector 1 Boss Siege-Tank Colossus sprites (`L2_GroundUnits`). */
+export function bakeBossS1Sprites2x(): Map<string, BakedSprite2x> {
+  const sprites: BakedSprite2x[] = [
+    bakeBossHull(),
+    bakeBossTreads(0),
+    bakeBossTreads(1),
+    bakeBossTreads(2),
+    bakeBossTreads(3),
+    bakeBossHullScar(1),
+    bakeBossHullScar(2),
+    bakeBossHullScar(3),
+    bakeBossHulkSplit(),
+    bakeBossTurretTwin(false),
+    bakeBossTurretTwin(true),
+    bakeBossTurretRocket(),
+    bakeBossTurretGatling(),
+    bakeBossTurretWreck(0),
+    bakeBossTurretWreck(1),
+    bakeBossCoreBay(),
+    bakeBossShutter('left'),
+    bakeBossShutter('right'),
+    bakeBossCoreLocked(),
+    bakeBossCoreExposed(),
+  ];
+
+  const out = new Map<string, BakedSprite2x>();
+  for (const s of sprites) out.set(s.id, s);
+  return out;
+}
