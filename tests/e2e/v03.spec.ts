@@ -7,7 +7,13 @@ const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 const LOGICAL_PLAYFIELD_W = 270;
 const LOGICAL_PLAYFIELD_H = 360;
 const FX_SCALE = 256;
-const AIRFRAME_PATCH_SIZE = 120;
+const AIRFRAME_PATCH_SIZE = 56;
+const AIRFRAME_PIN_X_PX = 135;
+const AIRFRAME_PIN_Y_PX = 270;
+const AIRFRAME_PIXEL_L1_THRESHOLD = 30;
+const AIRFRAME_MIN_DIFF_PIXELS = 120;
+const AIR_SHADOW_OFFSET_X = 22;
+const AIR_SHADOW_OFFSET_Y = 26;
 
 interface ErrorCollector {
   readonly pageErrors: string[];
@@ -177,13 +183,23 @@ async function captureCanvasPatch(
   );
 }
 
-function countByteDiffs(a: readonly number[], b: readonly number[]): number {
-  const len = Math.min(a.length, b.length);
-  let diffs = Math.abs(a.length - b.length);
-  for (let i = 0; i < len; i++) {
-    if (a[i] !== b[i]) diffs += 1;
+function countDistinctPixels(
+  a: readonly number[],
+  b: readonly number[],
+  l1Threshold = AIRFRAME_PIXEL_L1_THRESHOLD,
+): number {
+  const pixelCount = Math.floor(Math.min(a.length, b.length) / 4);
+  let distinct = 0;
+  for (let p = 0; p < pixelCount; p++) {
+    const i = p * 4;
+    const dr = Math.abs((a[i] ?? 0) - (b[i] ?? 0));
+    const dg = Math.abs((a[i + 1] ?? 0) - (b[i + 1] ?? 0));
+    const db = Math.abs((a[i + 2] ?? 0) - (b[i + 2] ?? 0));
+    if (dr + dg + db >= l1Threshold) {
+      distinct += 1;
+    }
   }
-  return diffs;
+  return distinct;
 }
 
 async function getDiagnostics(page: Page): Promise<RenderDiagnostics> {
@@ -297,6 +313,17 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     await assertNoDocumentOverflow(page);
     await auditWebglCanvas(page, 'v03-G1 @ 1920x1080');
 
+    // Clear iFrames right before capture so P1 renders at crisp 1.0 opacity (no blink frame)
+    // while keeping 2 shield charges active for the upcoming KeyC swap check.
+    await page.evaluate(() => {
+      const p1 = window.__fireSharkerDebug?.getWorldState()?.players[0];
+      if (p1) {
+        p1.iFrames = 0;
+        p1.shieldCharges = 2;
+      }
+    });
+    await waitForLayoutFrames(page, 1);
+
     await page.screenshot({ path: 'test-results/v03-gorge-flame-1920x1080.png' });
 
     // Dispatch weapon swap (KeyC) and verify the HUD SWAP cue pulse dismisses cleanly.
@@ -360,28 +387,30 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
       { timeout: 15_000 },
     );
 
-    // Position P1 upper-left of Boss so P1's (+22, +26) L2b_AirShadows silhouette glides visibly
-    // over the Colossus deck while firing Lv 4 Emerald Beam.
-    const positionPlayerForDeckShadow = async (): Promise<void> => {
-      await page.evaluate(() => {
-        const dbg = window.__fireSharkerDebug!;
-        const w = dbg.getWorldState()!;
-        const p1 = w.players[0];
-        p1.x = w.boss.x - 24 * 256;
-        p1.y = w.boss.y - 18 * 256;
-        p1.prevX = p1.x;
-        p1.prevY = p1.y;
-        p1.iFrames = 120;
-        dbg.dispatchTestKey('KeyZ', true);
-      });
+    // Position P1 upper-left of Boss so P1's (+22, +26) L2b_AirShadows silhouette glides squarely
+    // onto the central Colossus armor deck at (boss.x, boss.y - 10) while clearing turret_rl's
+    // (-24, -16, r=12) hitbox so all 5 Lv 4 Emerald Beam lanes stream cleanly from P1's nose.
+    const prepareBossBeamAndLights = async (): Promise<void> => {
+      await page.evaluate(
+        ({ fxScale }) => {
+          const dbg = window.__fireSharkerDebug!;
+          const w = dbg.getWorldState()!;
+          const p1 = w.players[0];
+          p1.x = p1.prevX = w.boss.x - 22 * fxScale;
+          p1.y = p1.prevY = w.boss.y - 36 * fxScale;
+          p1.iFrames = 180;
+          p1.shieldCharges = 2;
+          dbg.dispatchTestKey('KeyZ', true);
+        },
+        { fxScale: FX_SCALE },
+      );
       await page.waitForFunction(
         () => {
           const dbg = window.__fireSharkerDebug;
           const w = dbg?.getWorldState();
           if (!dbg || !w) return false;
           const hasBeam = w.pools.playerShots.some((s) => s.active && s.weaponId === 'wpn_beam');
-          const notBlinking = ((w.tick >> 2) & 1) === 0;
-          return hasBeam && notBlinking && dbg.getRenderDiagnostics().activeLights > 0;
+          return hasBeam && dbg.getRenderDiagnostics().activeLights > 0;
         },
         undefined,
         { timeout: 10_000 },
@@ -389,25 +418,79 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
       await waitForLayoutFrames(page, 2);
     };
 
-    await positionPlayerForDeckShadow();
+    // Re-pin P1 cleanly right before capture, clear iFrames (with 2 shield charges) so P1 is full 1.0
+    // opacity on the captured frame, wait 1 rAF, and programmatically verify air-shadow deck overlap + beam fire.
+    const pinAndAssertBossDeckShadow = async (label: string): Promise<void> => {
+      await page.evaluate(
+        ({ fxScale }) => {
+          const dbg = window.__fireSharkerDebug!;
+          const w = dbg.getWorldState()!;
+          const p1 = w.players[0];
+          const boss = w.boss;
+          p1.x = p1.prevX = boss.x - 22 * fxScale;
+          p1.y = p1.prevY = boss.y - 36 * fxScale;
+          p1.iFrames = 0;
+          p1.shieldCharges = 2;
+          dbg.dispatchTestKey('KeyZ', true);
+        },
+        { fxScale: FX_SCALE },
+      );
+      await waitForLayoutFrames(page, 1);
+
+      const shadowState = await page.evaluate(
+        ({ fxScale, offX, offY }) => {
+          const w = window.__fireSharkerDebug!.getWorldState()!;
+          const p1 = w.players[0];
+          const boss = w.boss;
+          const p1X = p1.x / fxScale;
+          const p1Y = p1.y / fxScale;
+          const bossX = boss.x / fxScale;
+          const bossY = boss.y / fxScale;
+          const shadowX = p1X + offX;
+          const shadowY = p1Y + offY;
+          const beamShotCount = w.pools.playerShots.filter((s) => s.active && s.weaponId === 'wpn_beam').length;
+          return {
+            p1X,
+            p1Y,
+            bossX,
+            bossY,
+            shadowX,
+            shadowY,
+            beamShotCount,
+          };
+        },
+        { fxScale: FX_SCALE, offX: AIR_SHADOW_OFFSET_X, offY: AIR_SHADOW_OFFSET_Y },
+      );
+
+      expect(
+        Math.abs(shadowState.shadowX - shadowState.bossX) <= 58 &&
+          Math.abs(shadowState.shadowY - shadowState.bossY) <= 38,
+        `${label} air shadow (${shadowState.shadowX.toFixed(1)}, ${shadowState.shadowY.toFixed(1)}) must overlap Boss deck (${shadowState.bossX.toFixed(1)}, ${shadowState.bossY.toFixed(1)})`,
+      ).toBe(true);
+      expect(shadowState.beamShotCount, `${label} active Emerald Beam shots`).toBeGreaterThan(0);
+    };
+
+    await prepareBossBeamAndLights();
     const diag720 = await getDiagnostics(page);
     expect(diag720.effectiveQuality).toBe('high');
     expect(diag720.activeLights).toBeGreaterThan(0);
     expect(diag720.shaderFallback).toBe(false);
     await assertNoDocumentOverflow(page);
     await auditWebglCanvas(page, 'v03-G2 Boss beam shadow @ 1280x720');
+    await pinAndAssertBossDeckShadow('v03-G2 @ 1280x720');
     await page.screenshot({ path: 'test-results/v03-boss-beam-shadow-1280x720.png' });
 
     // Capture the same Boss shadow + Emerald Beam showcase at 1920x1080.
     await page.setViewportSize({ width: 1920, height: 1080 });
     await waitForLayoutFrames(page, 3);
-    await positionPlayerForDeckShadow();
+    await prepareBossBeamAndLights();
     const diag1080 = await getDiagnostics(page);
     expect(diag1080.effectiveQuality).toBe('high');
     expect(diag1080.activeLights).toBeGreaterThan(0);
     expect(diag1080.shaderFallback).toBe(false);
     await assertNoDocumentOverflow(page);
     await auditWebglCanvas(page, 'v03-G2 Boss beam shadow @ 1920x1080');
+    await pinAndAssertBossDeckShadow('v03-G2 @ 1920x1080');
     await page.screenshot({ path: 'test-results/v03-boss-beam-shadow-1920x1080.png' });
 
     // Return to 1280x720, dismantle all 4 Boss turrets + damage core to 35% HP -> ARMOR BROKEN!
@@ -524,7 +607,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
       }, af.id);
       await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
 
-      // Let 20 sim ticks settle so the ship sits at its clean fixed spawn pose (bank 0, no i-frames).
+      // Wait for combat to be active (tick >= 16) before pinning P1 to identical screen coordinates.
       await page.waitForFunction(
         (expectedAirframe) => {
           const snap = window.__fireSharkerDebug?.getSnapshot();
@@ -535,15 +618,14 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
             w !== undefined &&
             snap.screen === 'combat' &&
             snap.pilots[0].airframeId === expectedAirframe &&
-            w.tick >= 20
+            w.tick >= 16
           );
         },
         af.id,
         { timeout: 10_000 },
       );
-      await waitForLayoutFrames(page, 2);
 
-      // Assert HUD pilot panel renders the exact active airframe display name.
+      // Assert HUD pilot panel renders the exact active airframe callsign.
       const hudAirframe = page.getByTestId('hud-airframe-p1');
       await expect(hudAirframe).toBeVisible();
       await expect(hudAirframe).toHaveText(af.displayName);
@@ -553,51 +635,69 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
       expect(diag.shaderFallback).toBe(false);
       await assertNoDocumentOverflow(page);
 
-      await page.screenshot({ path: `test-results/v03-airframe-${af.shortName}-1280x720.png` });
-
-      const playerNorm = await page.evaluate(
-        ({ playW, playH, fxScale }) => {
-          const p1 = window.__fireSharkerDebug!.getWorldState()!.players[0];
-          return {
-            nx: p1.x / fxScale / playW,
-            ny: p1.y / fxScale / playH,
-          };
+      // Pin P1 to the exact same logical coordinates (135, 270) with iFrames = 0 and normalize
+      // background scroll + active entities/shots so neither scrolling terrain nor autofire phase
+      // can create false pixel diffs inside the tight 56x56 ship-centered crop.
+      await page.evaluate(
+        ({ pinX, pinY, fxScale }) => {
+          const w = window.__fireSharkerDebug!.getWorldState()!;
+          const p1 = w.players[0];
+          p1.x = p1.prevX = pinX * fxScale;
+          p1.y = p1.prevY = pinY * fxScale;
+          p1.iFrames = 0;
+          p1.autofireEnabled = false;
+          w.timeline.totalScrollPxFx = 0;
+          for (const s of w.pools.playerShots) s.active = false;
+          for (const e of w.pools.enemies) e.active = false;
+          for (const b of w.pools.enemyBullets) b.active = false;
         },
-        { playW: LOGICAL_PLAYFIELD_W, playH: LOGICAL_PLAYFIELD_H, fxScale: FX_SCALE },
+        { pinX: AIRFRAME_PIN_X_PX, pinY: AIRFRAME_PIN_Y_PX, fxScale: FX_SCALE },
       );
+      await waitForLayoutFrames(page, 1);
 
-      const patch = await captureCanvasPatch(page, playerNorm.nx, playerNorm.ny, AIRFRAME_PATCH_SIZE);
+      const patch = await captureCanvasPatch(
+        page,
+        AIRFRAME_PIN_X_PX / LOGICAL_PLAYFIELD_W,
+        AIRFRAME_PIN_Y_PX / LOGICAL_PLAYFIELD_H,
+        AIRFRAME_PATCH_SIZE,
+      );
       expect(patch.width, `${af.shortName} patch width`).toBe(AIRFRAME_PATCH_SIZE);
       expect(patch.height, `${af.shortName} patch height`).toBe(AIRFRAME_PATCH_SIZE);
       expect(patch.distinctColors, `${af.shortName} patch colors`).toBeGreaterThanOrEqual(6);
       expect(patch.brightPixels, `${af.shortName} patch bright pixels`).toBeGreaterThan(20);
       patches.set(af.shortName, patch);
+
+      await page.screenshot({ path: `test-results/v03-airframe-${af.shortName}-1280x720.png` });
     }
 
-    // Confirm ALL 4 airframes produce distinct rendered 120x120 player patches (pairwise byte diff > 0).
+    // Confirm ALL 4 airframes produce substantially distinct tight 56x56 ship-centered crops
+    // (>= 120 distinct pixels with |ΔR|+|ΔG|+|ΔB| >= 30 for every pair).
     for (let i = 0; i < airframes.length; i++) {
       for (let j = i + 1; j < airframes.length; j++) {
         const a = airframes[i]!;
         const b = airframes[j]!;
         const patchA = patches.get(a.shortName)!;
         const patchB = patches.get(b.shortName)!;
-        const diffBytes = countByteDiffs(patchA.bytes, patchB.bytes);
-        expect(diffBytes, `pairwise pixel diff (${a.shortName} vs ${b.shortName})`).toBeGreaterThan(0);
+        const diffPixels = countDistinctPixels(patchA.bytes, patchB.bytes, AIRFRAME_PIXEL_L1_THRESHOLD);
+        expect(
+          diffPixels,
+          `pairwise distinct pixels (|ΔR|+|ΔG|+|ΔB| >= ${AIRFRAME_PIXEL_L1_THRESHOLD}) in ${AIRFRAME_PATCH_SIZE}x${AIRFRAME_PATCH_SIZE} crop (${a.shortName} vs ${b.shortName})`,
+        ).toBeGreaterThanOrEqual(AIRFRAME_MIN_DIFF_PIXELS);
       }
     }
 
     errors.assertClean();
   });
 
-  test('v03-G4: Default Auto->Balanced SwiftShader Cap, Graphics/Scaling Persistence Across Reload & All 4 CVD/HC Modes Over Live Boss (1280x720)', async ({
+  test('v03-G4: Default Auto->Balanced SwiftShader Cap, Graphics/Scaling Persistence & URL Precedence, and All 4 CVD/HC Modes Over Live Boss (1280x720)', async ({
     page,
     browserName,
   }) => {
     test.skip(browserName !== 'chromium', 'v0.3 visual & shader gates run in Chromium WebGL2');
-    test.setTimeout(90_000);
+    test.setTimeout(120_000);
     const errors = attachErrorCollector(page);
 
-    // 1. Default 'auto' without ?graphics= override: confirm SwiftShader caps cleanly to 'balanced'.
+    // 1. Default 'auto' without ?graphics= override: confirm SwiftShader unconditionally caps to 'balanced' (<= 8 lights).
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
@@ -625,10 +725,10 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
     const defaultDiag = await getDiagnostics(page);
     expect(defaultDiag.requestedQuality).toBe('auto');
+    expect(defaultDiag.isSoftwareWebGL).toBe(true);
+    expect(defaultDiag.effectiveQuality).toBe('balanced');
+    expect(defaultDiag.activeLights).toBeLessThanOrEqual(8);
     expect(defaultDiag.shaderFallback).toBe(false);
-    if (defaultDiag.isSoftwareWebGL) {
-      expect(defaultDiag.effectiveQuality).toBe('balanced');
-    }
     await assertNoDocumentOverflow(page);
     await auditWebglCanvas(page, 'v03-G4 default auto/balanced Boss');
     await page.screenshot({ path: 'test-results/v03-default-balanced-1280x720.png' });
@@ -676,6 +776,49 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     expect(retroDiag.displayScaleMode).toBe('integer');
     expect(retroDiag.presentPassActive).toBe(false);
     expect(retroDiag.shaderFallback).toBe(false);
+
+    // 2b. Verify conflicting URL override (?graphics=high) takes precedence over persisted 'retro',
+    // and that changing GRAPHICS via Pause Settings clears the URL override.
+    await page.goto('/?debug=1&graphics=high');
+    await page.waitForFunction(() => {
+      const dbg = window.__fireSharkerDebug;
+      return Boolean(dbg && dbg.getSnapshot().save.settings.graphicsQuality === 'retro');
+    });
+
+    await page.evaluate(() => {
+      window.__fireSharkerDebug!.startDirectCombat({
+        mode: 'solo',
+        airframeId: 'chassis_balanced',
+        weapon: 'wpn_spread',
+        startWeaponLevel: 4,
+        seed: 0x304,
+      });
+    });
+    await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
+    await waitForLayoutFrames(page, 3);
+
+    const urlOverrideDiag = await getDiagnostics(page);
+    expect(urlOverrideDiag.requestedQuality).toBe('high');
+    expect(urlOverrideDiag.effectiveQuality).toBe('high');
+    expect(urlOverrideDiag.shaderFallback).toBe(false);
+    const savedDuringUrlOverride = await page.evaluate(
+      () => window.__fireSharkerDebug!.getSnapshot().save.settings.graphicsQuality,
+    );
+    expect(savedDuringUrlOverride).toBe('retro');
+
+    // Explicitly switch GRAPHICS -> BALANCED in Pause Settings; verify URL override is cleared.
+    await page.getByTestId('btn-pause').click();
+    await expect(page.getByTestId('pause-overlay')).toBeVisible({ timeout: 5_000 });
+    await cycleSettingRowTo(page, 'pause-graphics', 'BALANCED');
+    await page.getByTestId('pause-resume').click();
+    await expect(page.getByTestId('pause-overlay')).toBeHidden({ timeout: 5_000 });
+    await waitForLayoutFrames(page, 3);
+
+    const clearedOverrideDiag = await getDiagnostics(page);
+    expect(clearedOverrideDiag.requestedQuality).toBe('balanced');
+    expect(clearedOverrideDiag.effectiveQuality).toBe('balanced');
+    expect(clearedOverrideDiag.activeLights).toBeLessThanOrEqual(8);
+    expect(clearedOverrideDiag.shaderFallback).toBe(false);
 
     // Restore GRAPHICS -> HIGH and SCALING -> SHARP FIT via Pause settings.
     await page.getByTestId('btn-pause').click();
