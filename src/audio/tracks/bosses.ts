@@ -1,0 +1,239 @@
+/**
+ * Act boss themes — Act I & Act II multi-part climax fights.
+ *
+ * `bgm_boss_act` — "Leviathan Climax": 160 BPM in 4/4, C Phrygian (b2 Db menace, B natural leading
+ *   tone). Shared by the S2 Dreadnought and the S4 Twin-Hull Leviathan. 4-bar urgent tension intro
+ *   (chromatic bass pulses, semitone brass stabs, timpani → snare roll build) → 8-bar relentless
+ *   verse (syncopated overdrive chug, shred riff, double-kick, brass stabs) → 8-bar blazing
+ *   double-time chorus where `channelPatches` hand the harmony to fanfare brass and the pad to
+ *   crystalline bell 16ths over continuous 16th-note bass. Designed for `setTempoScale` phase
+ *   escalation (step and note-off times both scale).
+ *
+ * Pattern grammar: see `TrackSection` (one token per 16th, 16 per bar).
+ */
+import { midiToName, pitchIn } from '../sequencer';
+import type { TrackChannel, TrackData, TrackSection } from '../types';
+
+const n = midiToName;
+const join = (...bars: string[]): string => bars.join(' | ');
+/** Bass register: A1..G#2. */
+const bassLo = (root: string): number => pitchIn(root, 33);
+/** Mid register for chord stabs and pads: C3..B3. */
+const midLo = (root: string): number => pitchIn(root, 48);
+
+/** Relentless verse chug: 16ths with a staccato octave and a fifth kick. */
+function bossChug(root: string): string {
+  const b = bassLo(root);
+  const [lo, hi, fifth] = [n(b), n(b + 12), n(b + 7)];
+  return `${lo}! ${lo} ${lo} . ${lo} ${lo} . ${lo} ${hi} . ${lo} . ${lo} ${fifth} ${lo} .`;
+}
+
+/** Brake bar: pump, octave, fifth, b7, root held. */
+function bossBrake(root: string): string {
+  const b = bassLo(root);
+  const [lo, hi, fifth, b7] = [n(b), n(b + 12), n(b + 7), n(b - 2)];
+  return `${lo}! ${lo} . ${lo} ${lo} . ${lo} ${hi} . ${lo} . ${fifth} ${b7} ${lo} - -`;
+}
+
+/** Double-time chorus: continuous 16ths, octave + fifth lifts. */
+function doubleTime(root: string): string {
+  const b = bassLo(root);
+  const [lo, hi, fifth] = [n(b), n(b + 12), n(b + 7)];
+  return `${lo} ${lo} ${lo} ${lo} ${lo} ${lo} ${lo} ${lo} ${hi} ${hi} ${lo} ${lo} ${fifth} ${fifth} ${lo} ${lo}`;
+}
+
+/** Syncopated power-chord stab: 1, the "and of 3", and a 4-and pickup. */
+const stab = (root: string): string => {
+  const r = n(midLo(root));
+  return `${r}! - - - . . . . . ${r} - - . ${r} - -`;
+};
+
+/** Double-time brass stabs. */
+const stabDouble = (root: string): string => {
+  const r = n(midLo(root));
+  return `${r}! . ${r} ${r} . ${r} ${r} . ${r}! . ${r} ${r} . ${r} ${r} .`;
+};
+
+/** Whole-bar pad. */
+const padHold = (root: string): string => `${n(midLo(root))} - - - - - - - - - - - - - - -`;
+
+/** Crystalline 16th bell arpeggio (×5 cells + octave crown). */
+function bellRun(a: string, b: string, c: string, d: string): string {
+  return `${a} ${b} ${c} ${a} ${b} ${c} ${a} ${b} ${c} ${a} ${b} ${c} ${a} ${b} ${c} ${d}`;
+}
+
+// ---------------------------------------------------------------------------
+// Kit
+// ---------------------------------------------------------------------------
+
+const DRUM_KICK = { k: { patch: 'kick_fm', note: 30, vel: 1 } };
+const DRUM_SNARE = {
+  s: { patch: 'snare_fm', note: 55, vel: 0.95 },
+  g: { patch: 'snare_fm', note: 55, vel: 0.4 },
+  T: { patch: 'timpani_sub', note: 36, vel: 1 },
+  t: { patch: 'timpani_sub', note: 48, vel: 0.7 },
+};
+const DRUM_PSG = {
+  H: { patch: 'psg_hat_closed', note: 60, vel: 0.9 },
+  h: { patch: 'psg_hat_closed', note: 60, vel: 0.5 },
+  o: { patch: 'psg_hat_open', note: 60, vel: 0.75 },
+  S: { patch: 'psg_snare_snap', note: 60, vel: 0.85 },
+  C: { patch: 'psg_crash', note: 60, vel: 1 },
+};
+
+const CHANNELS: TrackChannel[] = [
+  { channel: 0, patch: 'bass_overdrive', volume: 0.9, pan: 0 },
+  { channel: 1, patch: 'lead_shred', volume: 0.9, pan: 0.05 },
+  { channel: 2, patch: 'chord_crunch', volume: 0.6, pan: 0.3 },
+  { channel: 3, patch: 'pad_shimmer', volume: 0.85, pan: -0.3 },
+  { channel: 4, patch: 'kick_fm', volume: 1, pan: 0, drums: DRUM_KICK },
+  { channel: 5, patch: 'snare_fm', volume: 0.9, pan: 0.05, drums: DRUM_SNARE },
+  { channel: 6, patch: 'psg_hat_closed', volume: 0.8, pan: 0.25, drums: DRUM_PSG },
+];
+
+// ---------------------------------------------------------------------------
+// Intro — urgent tension build
+// ---------------------------------------------------------------------------
+
+const INTRO: TrackSection = {
+  name: 'intro_tension',
+  bars: 4,
+  channelPatches: { 1: 'brass_fanfare' },
+  patterns: {
+    0: join(
+      'C2 - C2 - C2 - C2 - C2 - C2 - C2 - C2 -',
+      'Db2 - Db2 - Db2 - Db2 - Db2 - Db2 - Db2 - Db2 -',
+      'C2 - C2 - C2 - C2 - C2 - C2 - C2 - C2 -',
+      'G1 - G1 - G1 - G1 - G1 - G1 - B1 - B1 -',
+    ),
+    1: join(
+      'C5 - - - - - - - Db5 - - - - - - -',
+      'Eb5 - - - - - - - Db5 - - - - - - -',
+      'C5 - - - - - - - B4 - - - - - - -',
+      'G4 - - - - - - - B4 - D5 - F5 - G5 -',
+    ),
+    2: join(
+      'C2! - - - . . . . C2 - - - . . . .',
+      'Db2! - - - . . . . Db2 - - - . . . .',
+      'C2! - - - . . . . C2 - - - . . . .',
+      'G2! - - - . . . . G2 - - - G2 - G2 -',
+    ),
+    3: join(
+      'C4 - - - - - - - - - - - - - - -',
+      'Db4 - - - - - - - - - - - - - - -',
+      'C4 - - - - - - - - - - - - - - -',
+      'G3 - - - - - - - - - - - - - - -',
+    ),
+    4: join(
+      'k! . . . . . k . k! . . . k . k .',
+      'k! . . . . . k . k! . . . k . k .',
+      'k! . . . . . k . k! . . . k . k .',
+      'k . k . k . k . k k k k k k k k',
+    ),
+    5: join(
+      'T! . . . . . . . s . . . . . . .',
+      'T! . . . . . t . s . . s . . . .',
+      'T! . . t . . t . s . s . s . s .',
+      's . s . s s . s s s s s s! s! s! s!',
+    ),
+    6: join(
+      'H . . . h . . . H . . . h . h .',
+      'H . h . h . h . H . h . h h h h',
+      'H h h h H h h h H h h h H h h h',
+      'H h h h H h h h H h h h H h h h',
+    ),
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Loop A — relentless verse
+// ---------------------------------------------------------------------------
+
+const A_ROOTS = ['C', 'C', 'Ab', 'G', 'C', 'F', 'Ab', 'G'] as const;
+
+const A_RIFF = [
+  'C5 - C5 - . Eb5 - - C5 - . G4 - Ab4 B4 -',
+  'C5 C5 C5 C5 . C5 . Eb5 . C5 . G5 . F5 Eb5 -',
+  'Ab4 - - - Ab4 - C5 - Eb5 - - - Db5 - C5 -',
+  'B4 - - - B4 - D5 - G5 - F5 - D5 - B4 -',
+  'G4 G4 . G4 G4 . G4 G4 Ab4 . G4 . F4 . Eb4 .',
+  'F4 - - Ab4 - - C5 - - Eb5 - - Db5 - C5 -',
+  'Ab5 - - - G5 - - - Eb5 - - - C5 - Db5 -',
+  'B4 B4 B4 B4 B4 B4 B4 B4 D5 D5 D5 D5 F5 F5 F5 F5',
+];
+
+const A_SNARE = '. . . . s . . g T . . . s . g .';
+const A_SNARE_FILL = '. . . . s . s . s s s s s! s! s! s!';
+const HATS = 'H h h h S h h h H h h h S h h h';
+const HATS_CRASH = 'C h h h S h h h H h h h S h h h';
+
+const A_SECTION: TrackSection = {
+  name: 'loop_A_relentless',
+  bars: 8,
+  patterns: {
+    0: join(...A_ROOTS.map((r, i) => (i === 7 ? bossBrake(r) : bossChug(r)))),
+    1: join(...A_RIFF),
+    2: join(...A_ROOTS.map(stab)),
+    3: join(...A_ROOTS.map(padHold)),
+    4: join(...A_ROOTS.map(() => 'k! . k . k . k . k! . k . k . k k')),
+    5: join(...A_ROOTS.map((_, i) => (i === 7 ? A_SNARE_FILL : A_SNARE))),
+    6: join(...A_ROOTS.map((_, i) => (i === 0 ? HATS_CRASH : HATS))),
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Loop B — blazing double-time chorus
+// ---------------------------------------------------------------------------
+
+const B_ROOTS = ['Eb', 'F', 'G', 'C', 'Ab', 'Eb', 'F', 'G'] as const;
+
+const B_LEAD = [
+  'Eb5 F5 G5 Ab5 G5 F5 Eb5 D5 Eb5 F5 G5 Ab5 Bb5 Ab5 G5 F5',
+  'F5 G5 Ab5 Bb5 Ab5 G5 F5 Eb5 F5 G5 Ab5 C6 Bb5 Ab5 G5 F5',
+  'G5 B5 D6 B5 G5 F5 D5 B4 G4 B4 D5 G5 B5 D6 F6 G6',
+  'C6 B5 C6 G5 Eb5 C5 G4 C5 Eb5 G5 C6 Eb6 D6 C6 B5 G5',
+  'Ab4 C5 Eb5 Ab5 C6 Eb6 C6 Ab5 G5 Ab5 Bb5 B5 C6 Db6 C6 B5',
+  'Eb5 G5 Bb5 Eb6 D6 C6 Bb5 Ab5 G5 F5 Eb5 D5 C5 Bb4 Ab4 G4',
+  'F5 Ab5 C6 Eb6 C6 Ab5 F5 Eb5 D5 Eb5 F5 Ab5 C6 Ab5 F5 Eb5',
+  'G5 B5 D6 F6 D6 B5 G5 F5 D5 B4 G4 F4 D4 B4 D5 F5',
+];
+
+const B_BELLS: Readonly<Record<string, string>> = {
+  Eb: bellRun('Eb5', 'G5', 'Bb5', 'Eb6'),
+  F: bellRun('F5', 'Ab5', 'C6', 'F6'),
+  G: bellRun('G5', 'B5', 'D6', 'G6'),
+  C: bellRun('C5', 'Eb5', 'G5', 'C6'),
+  Ab: bellRun('Ab4', 'C5', 'Eb5', 'Ab5'),
+};
+
+const B_SNARE = 'T . . . s . . . T . s . s . . .';
+const B_SNARE_FILL = 's s s s s s s s s s s s s! s! s! s!';
+const B_HATS_FILL = 'H h h h S h h h C . . . . . . .';
+
+const B_SECTION: TrackSection = {
+  name: 'loop_B_double_time',
+  bars: 8,
+  channelPatches: { 2: 'brass_fanfare', 3: 'bell_arctic' },
+  patterns: {
+    0: join(...B_ROOTS.map(doubleTime)),
+    1: join(...B_LEAD),
+    2: join(...B_ROOTS.map(stabDouble)),
+    3: join(...B_ROOTS.map((r) => B_BELLS[r] as string)),
+    4: join(
+      ...B_ROOTS.map((_, i) => (i === 7 ? 'k k k k k k k k k k k k k k k k' : 'k! k . k k . k . k! k . k k . k k')),
+    ),
+    5: join(...B_ROOTS.map((_, i) => (i === 7 ? B_SNARE_FILL : B_SNARE))),
+    6: join(...B_ROOTS.map((_, i) => (i === 7 ? B_HATS_FILL : i === 0 ? HATS_CRASH : HATS))),
+  },
+};
+
+export const BGM_BOSS_ACT: TrackData = {
+  id: 'bgm_boss_act',
+  title: 'Leviathan Climax',
+  bpm: 160,
+  stepsPerBar: 16,
+  key: 'C Phrygian',
+  channels: CHANNELS,
+  intro: [INTRO],
+  loop: [A_SECTION, B_SECTION],
+};

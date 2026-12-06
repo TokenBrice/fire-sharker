@@ -202,6 +202,155 @@ export const PSG_CRASH: PsgPatch = {
 };
 
 // ---------------------------------------------------------------------------
+// v1.0 multi-biome OST — Act I / Act II melodic & percussive FM patches
+// ---------------------------------------------------------------------------
+
+/** Naval French horn: two parallel stacks (alg 4) with a soft 40 ms bloom, dark ×2 colour and a late, narrow vibrato. */
+export const HORN_NAVAL: FmPatch = {
+  kind: 'fm',
+  name: 'horn_naval',
+  alg: 4,
+  fb: 3,
+  ops: [
+    op(1, 26, 0.04, 0.6, 4, 0, 0.18),
+    op(1, 4, 0.035, 1.4, 3, 0, 0.2),
+    op(2, 34, 0.05, 0.5, 6, 0, 0.15),
+    op(1, 14, 0.04, 1.2, 4, 0, 0.2, 2),
+  ],
+  gain: 0.8,
+  vibrato: { rate: 5.2, cents: 10, delay: 0.3 },
+};
+
+/**
+ * Foundry anvil strike: alg 7 additive inharmonic ring (×1 body, ×7 / ×11 / ×13 partials)
+ * over a FB-7 noise "clank" that dies in 60 ms; a 4-semitone knock gives the hammer blow weight.
+ */
+export const ANVIL_CLANG: FmPatch = {
+  kind: 'fm',
+  name: 'anvil_clang',
+  alg: 7,
+  fb: 7,
+  ops: [
+    op(15, 6, 0, 0.06, 15, 0, 0.03),
+    op(7, 14, 0, 0.25, 15, 0, 0.12),
+    op(11, 22, 0, 0.35, 15, 0, 0.14, 3),
+    op(13, 28, 0, 0.45, 15, 0, 0.16, -3),
+  ],
+  gain: 1.25,
+  pitchSweep: { semitones: 4, time: 0.012 },
+};
+
+/** Desert reed / oud: FB-2 nasal buzz (alg 5) driving ×1 / ×2 / ×3 carriers with a quick ornamental vibrato. */
+export const REED_PHRYGIAN: FmPatch = {
+  kind: 'fm',
+  name: 'reed_phrygian',
+  alg: 5,
+  fb: 5,
+  ops: [
+    op(1, 17, 0.03, 0.7, 4, 0, 0.14),
+    op(1, 8, 0.028, 1.0, 3, 0, 0.14),
+    op(2, 16, 0.03, 0.8, 4, 0, 0.14, 2),
+    op(3, 36, 0.03, 0.5, 6, 0, 0.12),
+  ],
+  gain: 0.7,
+  vibrato: { rate: 6.5, cents: 18, delay: 0.15 },
+};
+
+/** Overdrive slap bass: FB-7 saw edge cascaded through a ×1.5 growl stage into a hard ×1 body with a ×7 pick click. */
+export const BASS_OVERDRIVE: FmPatch = {
+  kind: 'fm',
+  name: 'bass_overdrive',
+  alg: 1,
+  fb: 7,
+  ops: [
+    op(1, 26, 0, 0.5, 3, 1.5, 0.06),
+    op(1, 18, 0, 0.4, 4, 1.2, 0.06, -1),
+    op(7, 36, 0, 0.08, 15, 0, 0.03),
+    op(1, 0, 0, 1.2, 4, 2.5, 0.05),
+  ],
+  gain: 0.9,
+};
+
+/** Arctic bell: long-ring inharmonic ×1 / ×3 / ×7 / ×11 partials (alg 7) with a soft 2 ms bloom on the top voice. */
+export const BELL_ARCTIC: FmPatch = {
+  kind: 'fm',
+  name: 'bell_arctic',
+  alg: 7,
+  fb: 0,
+  ops: [
+    op(1, 6, 0, 2.5, 15, 0, 0.8),
+    op(3, 20, 0, 1.8, 15, 0, 0.6, 2),
+    op(7, 28, 0, 1.2, 15, 0, 0.5, -3),
+    op(11, 34, 0.002, 0.9, 15, 0, 0.4, 1),
+  ],
+  gain: 0.7,
+};
+
+/** Orchestral fanfare brass: full 4-op cascade (alg 1) — the bloom of two stacked modulators swelling into a ×1 carrier. */
+export const BRASS_FANFARE: FmPatch = {
+  kind: 'fm',
+  name: 'brass_fanfare',
+  alg: 1,
+  fb: 4,
+  ops: [
+    op(1, 28, 0.05, 0.8, 3, 0, 0.2),
+    op(1, 22, 0.05, 0.7, 3, 0, 0.2),
+    op(1, 16, 0.04, 0.6, 3, 0, 0.2),
+    op(1, 0, 0.04, 1.4, 2, 4, 0.25),
+  ],
+  gain: 0.6,
+  vibrato: { rate: 5, cents: 10, delay: 0.25 },
+};
+
+/** Sub-orchestral timpani: FB-5 skin thump stack over a deep sine drum falling a 12-semitone bloom. */
+export const TIMPANI_SUB: FmPatch = {
+  kind: 'fm',
+  name: 'timpani_sub',
+  alg: 4,
+  fb: 5,
+  ops: [
+    op(1, 40, 0, 0.05, 15, 0, 0.08),
+    op(2, 10, 0, 0.12, 15, 0, 0.2),
+    op(1, 36, 0, 0.3, 15, 0, 0.4),
+    op(1, 0, 0, 1.2, 15, 0, 0.6),
+  ],
+  gain: 1.05,
+  pitchSweep: { semitones: 12, time: 0.09 },
+};
+
+/** High-gain shred lead: FB-7 saw with +3 / −3 detuned carriers and a late 30-cent vibrato. */
+export const LEAD_SHRED: FmPatch = {
+  kind: 'fm',
+  name: 'lead_shred',
+  alg: 4,
+  fb: 7,
+  ops: [
+    op(1, 20, 0.002, 0.7, 3, 1, 0.1, 1),
+    op(1, 0, 0.002, 1.0, 2, 3, 0.12),
+    op(2, 30, 0.002, 0.5, 5, 0, 0.1, -3),
+    op(1, 8, 0.002, 1.0, 2, 3, 0.12, 3),
+  ],
+  gain: 0.7,
+  vibrato: { rate: 6.5, cents: 30, delay: 0.12 },
+};
+
+/** Shimmering synth pad: slow 350 ms attack, −3 / +3 / +2 detuned carriers with a ×7 glass top and a 4 Hz drift. */
+export const PAD_SHIMMER: FmPatch = {
+  kind: 'fm',
+  name: 'pad_shimmer',
+  alg: 4,
+  fb: 0,
+  ops: [
+    op(1, 36, 0.35, 1.5, 5, 0, 0.8),
+    op(1, 14, 0.35, 1.2, 5, 0, 0.8, -3),
+    op(7, 44, 0.5, 1.0, 6, 0, 0.9, 2),
+    op(1, 20, 0.35, 1.2, 5, 0, 0.8, 3),
+  ],
+  gain: 0.5,
+  vibrato: { rate: 4, cents: 8, delay: 0.4 },
+};
+
+// ---------------------------------------------------------------------------
 // SFX patches
 // ---------------------------------------------------------------------------
 
@@ -914,6 +1063,15 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   PSG_HAT_OPEN,
   PSG_SNARE_SNAP,
   PSG_CRASH,
+  HORN_NAVAL,
+  ANVIL_CLANG,
+  REED_PHRYGIAN,
+  BASS_OVERDRIVE,
+  BELL_ARCTIC,
+  BRASS_FANFARE,
+  TIMPANI_SUB,
+  LEAD_SHRED,
+  PAD_SHIMMER,
   SFX_ZAP,
   SFX_SPREAD,
   PSG_FLAME,

@@ -2,16 +2,21 @@
  * Fire Sharker v1.0 — 13-Track OST Catalog Registry.
  *
  * Maps all 6 sectors, all 6 bosses, and all 13 canonical `TrackId`s cleanly.
- * Tracks whose dedicated YM2612 compositions land in W3C/W4C fall back gracefully
- * to existing Sector 1 / Boss 1 / Hangar tracks with distinct `id`s (and one-shot
- * `loopMode: 'once'` + `thenTrack: 'bgm_hangar'` for stingers), guaranteeing zero
- * missing-track crashes.
+ * Act I / Act II sector themes (`bgm_sector1..4`) and the shared Act climax boss theme
+ * (`bgm_boss_act`) are dedicated YM2612 compositions. Tracks whose compositions land in W4C
+ * (S5 / S6 / Otakebi / Title / Victory / GameOver stingers) fall back gracefully to existing
+ * tracks with distinct `id`s (one-shot `loopMode: 'once'` + `thenTrack: 'bgm_hangar'` for the
+ * stingers), guaranteeing zero missing-track crashes.
  *
  * Pure data module (`AUDIO_WORKLET_PURE` compliant: zero DOM globals).
  */
 import { BGM_BOSS_SECTOR, type FmTrackDef, type TrackId } from '../types';
+import { BGM_BOSS_ACT } from './bosses';
 import { BGM_HANGAR } from './hangar';
 import { BGM_BOSS1, BGM_SECTOR1 } from './sector1';
+import { BGM_SECTOR2 } from './sector2';
+import { BGM_SECTOR3 } from './sector3';
+import { BGM_SECTOR4 } from './sector4';
 
 export const ALL_TRACK_IDS: readonly TrackId[] = [
   'bgm_title',
@@ -59,13 +64,13 @@ export const TRACK_REGISTRY: Readonly<Record<TrackId, FmTrackDef>> = Object.free
   bgm_title: aliasTrack(BGM_HANGAR, 'bgm_title'),
   bgm_hangar: BGM_HANGAR,
   bgm_sector1: BGM_SECTOR1,
-  bgm_sector2: aliasTrack(BGM_SECTOR1, 'bgm_sector2'),
-  bgm_sector3: aliasTrack(BGM_SECTOR1, 'bgm_sector3'),
-  bgm_sector4: aliasTrack(BGM_SECTOR1, 'bgm_sector4'),
+  bgm_sector2: BGM_SECTOR2,
+  bgm_sector3: BGM_SECTOR3,
+  bgm_sector4: BGM_SECTOR4,
   bgm_sector5: aliasTrack(BGM_SECTOR1, 'bgm_sector5'),
   bgm_sector6: aliasTrack(BGM_SECTOR1, 'bgm_sector6'),
   bgm_boss1: BGM_BOSS1,
-  bgm_boss_act: aliasTrack(BGM_BOSS1, 'bgm_boss_act'),
+  bgm_boss_act: BGM_BOSS_ACT,
   bgm_boss_otakebi: aliasTrack(BGM_BOSS1, 'bgm_boss_otakebi'),
   bgm_victory: aliasTrack(BGM_HANGAR, 'bgm_victory', { loopMode: 'once', thenTrack: 'bgm_hangar' }),
   bgm_gameover: aliasTrack(BGM_HANGAR, 'bgm_gameover', { loopMode: 'once', thenTrack: 'bgm_hangar' }),
