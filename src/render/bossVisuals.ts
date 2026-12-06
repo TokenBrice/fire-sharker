@@ -811,7 +811,362 @@ export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Registry API (extensible by Wave 4B S5–S6 bosses & unit tests)
+// Sector 5 — Cryo-Carrier Vanguard (`boss_s5_cryo_carrier`, 240×160 2×, ground)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const BOSS_S5_TREAD_FRAMES: readonly SpriteId[] = [
+  'boss_s5_treads_0',
+  'boss_s5_treads_1',
+  'boss_s5_treads_2',
+  'boss_s5_treads_3',
+];
+
+const BOSS_S5_SCAR_TIERS: readonly [SpriteId, SpriteId, SpriteId] = [
+  'boss_s5_hull_scar_1',
+  'boss_s5_hull_scar_2',
+  'boss_s5_hull_scar_3',
+];
+
+export const BOSS_S5_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = [
+  [-44, -14],
+  [-36, 18],
+  [-32, -20],
+  [-24, 16],
+  [-18, -22],
+  [-10, 12],
+  [-4, -14],
+  [4, 14],
+  [10, -16],
+  [18, -22],
+  [24, 16],
+  [32, -18],
+  [36, 18],
+  [44, -10],
+];
+
+export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = {
+  bossId: 'boss_s5_cryo_carrier',
+  sectorId: 'sec_5_frostbound_perimeter',
+  layer: 'ground',
+  hullSpriteId: 'boss_s5_hull',
+  hullOffsetX: 0,
+  hullOffsetY: 0,
+  splitHulkSpriteId: 'boss_s5_hulk_split',
+  animatedLayers: [
+    {
+      frames: BOSS_S5_TREAD_FRAMES,
+      offsetX: -48,
+      offsetY: 0,
+      mirrorX: false,
+      tickShift: 2,
+      placement: 'under_hull',
+    },
+    {
+      frames: BOSS_S5_TREAD_FRAMES,
+      offsetX: 48,
+      offsetY: 0,
+      mirrorX: true,
+      tickShift: 2,
+      placement: 'under_hull',
+    },
+  ],
+  scarLayers: [
+    {
+      tierSprites: BOSS_S5_SCAR_TIERS,
+      offsetX: -21,
+      offsetY: 0,
+      mirrorX: false,
+    },
+    {
+      tierSprites: BOSS_S5_SCAR_TIERS,
+      offsetX: 21,
+      offsetY: 0,
+      mirrorX: true,
+    },
+  ],
+  cores: [
+    {
+      corePartId: 'boss_s5_cryo_carrier_core',
+      armorGroup: 0,
+      offsetX: 0,
+      offsetY: 0,
+      lockedSpriteId: 'boss_s5_core_locked',
+      baySpriteId: 'boss_s5_core_bay',
+      exposedSpriteId: 'boss_s5_core_exposed',
+      shutter: {
+        leftSpriteId: 'boss_s5_shutter_left',
+        rightSpriteId: 'boss_s5_shutter_right',
+        pocketHalfWPx: 13,
+        maxVisibleH2x: 44,
+        retractFactor: 0.78,
+      },
+      coreLightRgb: [0.28, 0.88, 1.0],
+      coreLightRadius2x: 118,
+      coreLightIntensity: 0.44,
+      emitsTelegraph: true,
+    },
+  ],
+  parts: [
+    {
+      partId: 'boss_s5_cryo_carrier_turret_fl',
+      armorGroup: 0,
+      offsetX: -34,
+      offsetY: 18,
+      liveSpriteId: 'boss_s5_turret_fl',
+      wreckedSpriteId: 'boss_s5_turret_wreck',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s5_cryo_carrier_turret_fr',
+      armorGroup: 0,
+      offsetX: 34,
+      offsetY: 18,
+      liveSpriteId: 'boss_s5_turret_fr',
+      wreckedSpriteId: 'boss_s5_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s5_cryo_carrier_turret_rl',
+      armorGroup: 0,
+      offsetX: -34,
+      offsetY: -18,
+      liveSpriteId: 'boss_s5_turret_rl',
+      wreckedSpriteId: 'boss_s5_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s5_cryo_carrier_turret_rr',
+      armorGroup: 0,
+      offsetX: 34,
+      offsetY: -18,
+      liveSpriteId: 'boss_s5_turret_rr',
+      wreckedSpriteId: 'boss_s5_turret_wreck',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s5_cryo_carrier_pylon_l',
+      armorGroup: 0,
+      offsetX: -18,
+      offsetY: -22,
+      liveSpriteId: 'boss_s5_pylon_l',
+      wreckedSpriteId: 'boss_s5_turret_wreck',
+      aimsAtPlayer: false,
+    },
+    {
+      partId: 'boss_s5_cryo_carrier_pylon_r',
+      armorGroup: 0,
+      offsetX: 18,
+      offsetY: -22,
+      liveSpriteId: 'boss_s5_pylon_r',
+      wreckedSpriteId: 'boss_s5_turret_wreck_1',
+      aimsAtPlayer: false,
+    },
+  ],
+  shadowParts: [
+    {
+      spriteId: 'boss_s5_hull',
+      offsetX: 0,
+      offsetY: 0,
+      alphaScale: 0.88,
+    },
+  ],
+  trackRuts: [
+    { offsetX: -48, startOffsetY: 24, widthPx: 18, maxLengthPx: 168 },
+    { offsetX: 48, startOffsetY: 24, widthPx: 18, maxLengthPx: 168 },
+  ],
+  arcSocketOffsets: [
+    [-34, 18],
+    [34, 18],
+    [-34, -18],
+    [34, -18],
+    [-18, -22],
+    [18, -22],
+  ],
+  chainBlastPoints: BOSS_S5_CHAIN_BLAST_POINTS,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sector 6 — Otakebi Aerial Command Core (`boss_s6_otakebi`, 280×180 2×, AIRBORNE on L3_AirBoss!)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const BOSS_S6_THRUSTER_FRAMES: readonly SpriteId[] = [
+  'boss_s6_thruster_0',
+  'boss_s6_thruster_1',
+  'boss_s6_thruster_2',
+  'boss_s6_thruster_3',
+];
+
+const BOSS_S6_SCAR_TIERS: readonly [SpriteId, SpriteId, SpriteId] = [
+  'boss_s6_hull_scar_1',
+  'boss_s6_hull_scar_2',
+  'boss_s6_hull_scar_3',
+];
+
+export const BOSS_S6_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = [
+  [-56, -14],
+  [-52, 16],
+  [-44, -20],
+  [-34, 14],
+  [-26, 6],
+  [-16, -18],
+  [-6, 12],
+  [6, -12],
+  [16, 18],
+  [26, 6],
+  [34, -16],
+  [44, 18],
+  [52, -18],
+  [56, 14],
+];
+
+export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
+  bossId: 'boss_s6_otakebi',
+  sectorId: 'sec_6_sky_citadel',
+  layer: 'air',
+  hullSpriteId: 'boss_s6_hull',
+  hullOffsetX: 0,
+  hullOffsetY: 0,
+  splitHulkSpriteId: 'boss_s6_hulk_split',
+  animatedLayers: [
+    {
+      frames: BOSS_S6_THRUSTER_FRAMES,
+      offsetX: -24,
+      offsetY: -54,
+      mirrorX: false,
+      tickShift: 1,
+      placement: 'under_hull',
+    },
+    {
+      frames: BOSS_S6_THRUSTER_FRAMES,
+      offsetX: 24,
+      offsetY: -54,
+      mirrorX: true,
+      tickShift: 1,
+      placement: 'under_hull',
+    },
+  ],
+  scarLayers: [
+    {
+      tierSprites: BOSS_S6_SCAR_TIERS,
+      offsetX: -24,
+      offsetY: 0,
+      mirrorX: false,
+    },
+    {
+      tierSprites: BOSS_S6_SCAR_TIERS,
+      offsetX: 24,
+      offsetY: 0,
+      mirrorX: true,
+    },
+  ],
+  cores: [
+    {
+      corePartId: 'boss_s6_otakebi_core',
+      armorGroup: 0,
+      offsetX: 0,
+      offsetY: 0,
+      lockedSpriteId: 'boss_s6_core_locked',
+      baySpriteId: 'boss_s6_core_bay',
+      exposedSpriteId: 'boss_s6_core_exposed',
+      shutter: {
+        leftSpriteId: 'boss_s6_shutter_left',
+        rightSpriteId: 'boss_s6_shutter_right',
+        pocketHalfWPx: 13,
+        maxVisibleH2x: 44,
+        retractFactor: 0.78,
+      },
+      coreLightRgb: [0.68, 0.96, 1.0],
+      coreLightRadius2x: 132,
+      coreLightIntensity: 0.48,
+      emitsTelegraph: true,
+    },
+  ],
+  parts: [
+    // Phase 1 (`activeFromPhase: 0`): 4 outer wing batteries
+    {
+      partId: 'boss_s6_otakebi_wing_fl',
+      armorGroup: 0,
+      activeFromPhase: 0,
+      offsetX: -52,
+      offsetY: 16,
+      liveSpriteId: 'boss_s6_wing_fl',
+      wreckedSpriteId: 'boss_s6_turret_wreck',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s6_otakebi_wing_fr',
+      armorGroup: 0,
+      activeFromPhase: 0,
+      offsetX: 52,
+      offsetY: 16,
+      liveSpriteId: 'boss_s6_wing_fr',
+      wreckedSpriteId: 'boss_s6_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s6_otakebi_wing_rl',
+      armorGroup: 0,
+      activeFromPhase: 0,
+      offsetX: -50,
+      offsetY: -18,
+      liveSpriteId: 'boss_s6_wing_rl',
+      wreckedSpriteId: 'boss_s6_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_s6_otakebi_wing_rr',
+      armorGroup: 0,
+      activeFromPhase: 0,
+      offsetX: 50,
+      offsetY: -18,
+      liveSpriteId: 'boss_s6_wing_rr',
+      wreckedSpriteId: 'boss_s6_turret_wreck',
+      aimsAtPlayer: true,
+    },
+    // Phase 2 (`activeFromPhase: 1`): 2 inner unfolding plasma pylons
+    {
+      partId: 'boss_s6_otakebi_pylon_l',
+      armorGroup: 0,
+      activeFromPhase: 1,
+      offsetX: -26,
+      offsetY: 6,
+      liveSpriteId: 'boss_s6_pylon_l',
+      wreckedSpriteId: 'boss_s6_turret_wreck',
+      aimsAtPlayer: false,
+    },
+    {
+      partId: 'boss_s6_otakebi_pylon_r',
+      armorGroup: 0,
+      activeFromPhase: 1,
+      offsetX: 26,
+      offsetY: 6,
+      liveSpriteId: 'boss_s6_pylon_r',
+      wreckedSpriteId: 'boss_s6_turret_wreck_1',
+      aimsAtPlayer: false,
+    },
+  ],
+  shadowParts: [
+    {
+      spriteId: 'boss_s6_hull',
+      offsetX: 0,
+      offsetY: 0,
+      alphaScale: 0.85,
+    },
+  ],
+  trackRuts: [],
+  arcSocketOffsets: [
+    [-52, 16],
+    [52, 16],
+    [-50, -18],
+    [50, -18],
+    [-26, 6],
+    [26, 6],
+  ],
+  chainBlastPoints: BOSS_S6_CHAIN_BLAST_POINTS,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Registry API (all 6 campaign bosses S1–S6 built-in + extensible for unit tests)
 // ─────────────────────────────────────────────────────────────────────────────
 
 const BUILTIN_BOSS_VISUAL_SPECS: ReadonlyMap<string, BossVisualSpec> = new Map<string, BossVisualSpec>([
@@ -819,6 +1174,8 @@ const BUILTIN_BOSS_VISUAL_SPECS: ReadonlyMap<string, BossVisualSpec> = new Map<s
   [BOSS_S2_VISUAL_SPEC.bossId, BOSS_S2_VISUAL_SPEC],
   [BOSS_S3_VISUAL_SPEC.bossId, BOSS_S3_VISUAL_SPEC],
   [BOSS_S4_VISUAL_SPEC.bossId, BOSS_S4_VISUAL_SPEC],
+  [BOSS_S5_VISUAL_SPEC.bossId, BOSS_S5_VISUAL_SPEC],
+  [BOSS_S6_VISUAL_SPEC.bossId, BOSS_S6_VISUAL_SPEC],
 ]);
 
 const BOSS_VISUAL_REGISTRY = new Map<string, BossVisualSpec>(BUILTIN_BOSS_VISUAL_SPECS);
@@ -828,7 +1185,7 @@ export function registerBossVisualSpec(spec: BossVisualSpec): void {
   BOSS_VISUAL_REGISTRY.set(spec.bossId, spec);
 }
 
-/** Unregister a custom `BossVisualSpec` (restoring built-in S1–S4 specs if registered). */
+/** Unregister a custom `BossVisualSpec` (restoring built-in S1–S6 specs if registered). */
 export function unregisterBossVisualSpec(bossId: string): void {
   const builtin = BUILTIN_BOSS_VISUAL_SPECS.get(bossId);
   if (builtin) {
@@ -844,12 +1201,16 @@ export function getBossVisualSpec(bossId: string | null | undefined): BossVisual
   return BOSS_VISUAL_REGISTRY.get(bossId) ?? null;
 }
 
-/** Look up the `BossVisualSpec` associated with a campaign sector ID (used during `prepareSector`). */
+/** Look up the `BossVisualSpec` associated with a campaign sector ID (prefers latest registered override). */
 export function getBossVisualSpecForSector(sectorId: BiomeSectorId | (string & {})): BossVisualSpec | null {
+  const normalized = sectorId === 'sec_5_frostbound' ? 'sec_5_frostbound_perimeter' : sectorId;
+  let match: BossVisualSpec | null = null;
   for (const spec of BOSS_VISUAL_REGISTRY.values()) {
-    if (spec.sectorId === sectorId) return spec;
+    if (spec.sectorId === normalized || spec.sectorId === sectorId) {
+      match = spec;
+    }
   }
-  return null;
+  return match;
 }
 
 /** List all registered boss visual IDs. */

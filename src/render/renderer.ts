@@ -186,6 +186,17 @@ export const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
   enemy_dune_skimmer: 'enemy_dune_skimmer',
   enemy_mirage_ace: 'enemy_mirage_ace',
   enemy_rocket_battery: 'enemy_rocket_battery',
+  // Sector 5 — Frostbound Perimeter
+  enemy_radar_spire: 'enemy_radar_spire',
+  enemy_turret_grid_node: 'enemy_turret_grid_node',
+  enemy_cryo_interceptor: 'enemy_cryo_interceptor',
+  enemy_glacier_gunship: 'enemy_glacier_gunship',
+  enemy_cryo_mine_drone: 'enemy_cryo_mine_drone',
+  // Sector 6 — Sky Citadel "Otakebi"
+  enemy_sky_frigate: 'enemy_sky_frigate',
+  enemy_citadel_flak_turret: 'enemy_citadel_flak_turret',
+  enemy_aegis_ace: 'enemy_aegis_ace',
+  enemy_citadel_rail_drone: 'enemy_citadel_rail_drone',
 };
 
 /** Enemies whose sprite turns to face its velocity (quantized to 16 directions). */
@@ -195,7 +206,7 @@ const ROTATING_ENEMIES: ReadonlySet<string> = new Set<string>([
   'enemy_supply_convoy_truck',
   'enemy_scout_fighter',
   'enemy_flank_interceptor',
-  // Sector 2–4 mobile & air craft
+  // Sector 2–6 mobile & air craft
   'enemy_gunboat',
   'enemy_torpedo_bomber',
   'enemy_carrier_ace',
@@ -204,6 +215,8 @@ const ROTATING_ENEMIES: ReadonlySet<string> = new Set<string>([
   'enemy_desert_convoy',
   'enemy_dune_skimmer',
   'enemy_mirage_ace',
+  'enemy_cryo_interceptor',
+  'enemy_aegis_ace',
 ]);
 
 /** Sea surface vessels that emit animated V-shaped bow/stern wake ripples. */
@@ -261,6 +274,8 @@ export const ENEMY_SPLIT_TURRETS: Readonly<Partial<Record<string, SplitTurretSpe
   enemy_rail_cannon_car: { id: 'enemy_rail_cannon_turret', offsetY: 0.5 },
   enemy_heavy_crawler: { id: 'enemy_heavy_crawler_turret', offsetY: 0.5 },
   enemy_rocket_battery: { id: 'enemy_rocket_battery_pod', offsetY: 0 },
+  enemy_turret_grid_node: { id: 'enemy_turret_grid_node_gun', offsetY: 0 },
+  enemy_citadel_flak_turret: { id: 'enemy_citadel_flak_turret_gun', offsetY: 0 },
 };
 
 function bankSideScale(side: -1 | 1, bank: BankIdx): number {

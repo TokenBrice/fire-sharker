@@ -31,6 +31,8 @@ import {
   BOSS_S2_VISUAL_SPEC,
   BOSS_S3_VISUAL_SPEC,
   BOSS_S4_VISUAL_SPEC,
+  BOSS_S5_VISUAL_SPEC,
+  BOSS_S6_VISUAL_SPEC,
 } from '@render/bossVisuals';
 import {
   ATLAS_GUTTER_PX,
@@ -1206,5 +1208,153 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     expect(out).toHaveLength(1);
     expect(out[0]!.spriteId).toBe('fx_arc_bolt');
     expect(elapsedMs).toBeLessThan(5);
+  });
+
+  it('WT4B S5–S6 Sector Packs each fit inside 1024×512 Albedo, 512×512 Silhouette, 256×256 Emissive (<= 10 MB Atlas VRAM), pass 5-path Palette Law & match locked boss/enemy contracts', () => {
+    const coreBaked = bakeCoreSprites({ includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+    try {
+      const sectors = [
+        {
+          sectorId: 'sec_5_frostbound_perimeter' as const,
+          spec: BOSS_S5_VISUAL_SPEC,
+          expectedLayer: 'ground' as const,
+          expectedBossDims: [240, 160] as const,
+          expectedCoreIds: ['boss_s5_cryo_carrier_core'],
+          expectedParts: [
+            ['boss_s5_cryo_carrier_turret_fl', -34, 18, 0, undefined],
+            ['boss_s5_cryo_carrier_turret_fr', 34, 18, 0, undefined],
+            ['boss_s5_cryo_carrier_turret_rl', -34, -18, 0, undefined],
+            ['boss_s5_cryo_carrier_turret_rr', 34, -18, 0, undefined],
+            ['boss_s5_cryo_carrier_pylon_l', -18, -22, 0, undefined],
+            ['boss_s5_cryo_carrier_pylon_r', 18, -22, 0, undefined],
+          ] as const,
+          enemies: [
+            'enemy_radar_spire',
+            'enemy_turret_grid_node',
+            'enemy_cryo_interceptor',
+            'enemy_glacier_gunship',
+            'enemy_cryo_mine_drone',
+          ] as const,
+          splitTurrets: ['enemy_turret_grid_node'] as const,
+          husks: [
+            ['enemy_radar_spire', 'husk_radar_spire'],
+            ['enemy_turret_grid_node', 'husk_turret_grid'],
+          ] as const,
+        },
+        {
+          sectorId: 'sec_6_sky_citadel' as const,
+          spec: BOSS_S6_VISUAL_SPEC,
+          expectedLayer: 'air' as const,
+          expectedBossDims: [280, 180] as const,
+          expectedCoreIds: ['boss_s6_otakebi_core'],
+          expectedParts: [
+            ['boss_s6_otakebi_wing_fl', -52, 16, 0, 0],
+            ['boss_s6_otakebi_wing_fr', 52, 16, 0, 0],
+            ['boss_s6_otakebi_wing_rl', -50, -18, 0, 0],
+            ['boss_s6_otakebi_wing_rr', 50, -18, 0, 0],
+            ['boss_s6_otakebi_pylon_l', -26, 6, 0, 1],
+            ['boss_s6_otakebi_pylon_r', 26, 6, 0, 1],
+          ] as const,
+          enemies: [
+            'enemy_sky_frigate',
+            'enemy_citadel_flak_turret',
+            'enemy_aegis_ace',
+            'enemy_citadel_rail_drone',
+          ] as const,
+          splitTurrets: ['enemy_citadel_flak_turret'] as const,
+          husks: [['enemy_citadel_flak_turret', 'husk_citadel_flak']] as const,
+        },
+      ];
+
+      for (const {
+        sectorId,
+        spec,
+        expectedLayer,
+        expectedBossDims,
+        expectedCoreIds,
+        expectedParts,
+        enemies,
+        splitTurrets,
+        husks,
+      } of sectors) {
+        const pack = bakeSectorPack(sectorId, { includeNormals: false });
+
+        // 1. Audit every sprite in S5 & S6 pack for 0 forbidden-band hits raw + all 4 CVD/HC matrices
+        for (const sprite of pack.values()) {
+          expect(sprite.pixelScale, sprite.id).toBe(2);
+          for (const [label, mat] of AUDIT_MATRICES) {
+            for (const [r0, g0, b0, a0] of opaquePixels(sprite)) {
+              const [r, g, b] = mat ? applyColorMatrix(mat, r0, g0, b0, a0) : [r0, g0, b0];
+              expect(isInForbiddenBulletBand(r, g, b), `${sprite.id} (${label})`).toBe(false);
+            }
+          }
+        }
+
+        // 2. Mount pack into HybridSpriteAtlas & assert exact page sizes + <= 10 MB Atlas VRAM
+        hybrid.mountSectorPack(sectorId, pack);
+        const sources = hybrid.getSectorGpuSources();
+        const albedoPages = sources.filter((s) => s.label.includes('albedo'));
+        const silPages = sources.filter((s) => s.label.includes('silhouette'));
+        const emPages = sources.filter((s) => s.label.includes('emissive'));
+
+        expect(albedoPages, `${sectorId} albedo pages`).toHaveLength(1);
+        expect([albedoPages[0]!.width, albedoPages[0]!.height], `${sectorId} albedo dims`).toEqual([
+          SECTOR_ATLAS_PAGE_W,
+          SECTOR_ATLAS_PAGE_H,
+        ]);
+        expect(silPages, `${sectorId} silhouette pages`).toHaveLength(1);
+        expect([silPages[0]!.width, silPages[0]!.height], `${sectorId} silhouette dims`).toEqual([
+          SILHOUETTE_PAGE_W,
+          SILHOUETTE_PAGE_H,
+        ]);
+        expect(emPages, `${sectorId} emissive pages`).toHaveLength(1);
+        expect([emPages[0]!.width, emPages[0]!.height], `${sectorId} emissive dims`).toEqual([
+          EMISSIVE_PAGE_W,
+          EMISSIVE_PAGE_H,
+        ]);
+
+        expect(hybrid.sectorVramBytes, `${sectorId} sector VRAM`).toBe(3_407_872); // 2.0 + 1.0 + 0.25 MB
+        expect(hybrid.atlasVramBytes, `${sectorId} active atlas VRAM`).toBeLessThanOrEqual(10 * 1024 * 1024);
+
+        // 3. Verify locked boss layer, dimensions, runtime emissives & exact BossPartId offsets
+        expect(spec.layer).toBe(expectedLayer);
+        const hull = hybrid.entry(spec.hullSpriteId);
+        expect([hull.width, hull.height], spec.bossId).toEqual(expectedBossDims);
+        const splitHulk = hybrid.entry(spec.splitHulkSpriteId);
+        expect([splitHulk.width, splitHulk.height], `${spec.bossId} split hulk`).toEqual(expectedBossDims);
+        expect(spec.cores.map((c) => c.corePartId)).toEqual(expectedCoreIds);
+        for (const core of spec.cores) {
+          expect(hybrid.entry(core.baySpriteId).emissiveTexture, `${spec.bossId} bay emissive`).not.toBeNull();
+          expect(hybrid.entry(core.exposedSpriteId).emissiveTexture, `${spec.bossId} exposed emissive`).not.toBeNull();
+        }
+        expect(spec.parts.map((p) => [p.partId, p.offsetX, p.offsetY, p.armorGroup, p.activeFromPhase])).toEqual(
+          expectedParts,
+        );
+        // Boss shadow silhouette must exist in SilhouetteAtlas for every shadowPart
+        expect(spec.shadowParts.length).toBeGreaterThanOrEqual(1);
+        for (const sp of spec.shadowParts) {
+          expect(hybrid.silhouette(sp.spriteId), `${spec.bossId} shadow silhouette ${sp.spriteId}`).not.toBeNull();
+        }
+
+        // 4. Verify all S5/S6 enemies, split turrets & ground/deck husks resolve cleanly
+        for (const enemyId of enemies) {
+          const spriteId = ENEMY_SPRITES[enemyId];
+          expect(spriteId, `ENEMY_SPRITES[${enemyId}]`).toBeDefined();
+          expect(hybrid.has(spriteId!), `${sectorId}: hybrid.has(${spriteId})`).toBe(true);
+        }
+        for (const enemyId of splitTurrets) {
+          const turret = ENEMY_SPLIT_TURRETS[enemyId];
+          expect(turret, `ENEMY_SPLIT_TURRETS[${enemyId}]`).toBeDefined();
+          expect(hybrid.has(turret!.id), `${sectorId}: hybrid.has(${turret!.id})`).toBe(true);
+        }
+        for (const [enemyId, expectedHusk] of husks) {
+          expect(huskKindForEnemyId(enemyId)).toBe(expectedHusk);
+          expect(hybrid.has(expectedHusk), `${sectorId}: hybrid.has(${expectedHusk})`).toBe(true);
+        }
+      }
+    } finally {
+      hybrid.destroy();
+    }
   });
 });

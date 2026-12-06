@@ -208,6 +208,7 @@ export function needsSilhouetteSprite(raw: AtlasBakedInput): boolean {
     id.includes('_treads_') ||
     id.includes('_wake_') ||
     id.includes('_bogie_') ||
+    id.includes('_thruster_') ||
     id.includes('_turret_wreck')
   ) {
     return false;

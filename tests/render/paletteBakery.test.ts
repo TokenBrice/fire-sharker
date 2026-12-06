@@ -38,6 +38,8 @@ import {
   SECTOR_2_SPRITE_IDS,
   SECTOR_3_SPRITE_IDS,
   SECTOR_4_SPRITE_IDS,
+  SECTOR_5_SPRITE_IDS,
+  SECTOR_6_SPRITE_IDS,
   SPRITE_IDS,
   airframeSpriteId,
   bakeAirframeLivery2x,
@@ -88,7 +90,7 @@ const isMagenta = (r: number, g: number, b: number): boolean => {
 const isDark = (r: number, g: number, b: number): boolean => rgbToHsv(r, g, b).v <= 0.2;
 
 describe('procedural bakery', () => {
-  it('partitions Core, Sectors 1–4, and Fallback Tile manifests cleanly and bakes every 2× sprite with visible pixels', () => {
+  it('partitions Core, Sectors 1–6, and Fallback Tile manifests cleanly and bakes every 2× sprite with visible pixels', () => {
     expect(baked.size).toBe(SPRITE_IDS.length);
     expect(SPRITE_IDS.length).toBe(
       CORE_SPRITE_IDS.length +
@@ -96,6 +98,8 @@ describe('procedural bakery', () => {
         SECTOR_2_SPRITE_IDS.length +
         SECTOR_3_SPRITE_IDS.length +
         SECTOR_4_SPRITE_IDS.length +
+        SECTOR_5_SPRITE_IDS.length +
+        SECTOR_6_SPRITE_IDS.length +
         FALLBACK_TILE_SPRITE_IDS.length,
     );
 
@@ -105,6 +109,8 @@ describe('procedural bakery', () => {
       ['sec2', SECTOR_2_SPRITE_IDS],
       ['sec3', SECTOR_3_SPRITE_IDS],
       ['sec4', SECTOR_4_SPRITE_IDS],
+      ['sec5', SECTOR_5_SPRITE_IDS],
+      ['sec6', SECTOR_6_SPRITE_IDS],
       ['fallback', FALLBACK_TILE_SPRITE_IDS],
     ];
     const seen = new Map<string, string>();
@@ -123,11 +129,17 @@ describe('procedural bakery', () => {
     const s2Baked = bakeSectorPack('sec_2_azure_armada', { includeNormals: false });
     const s3Baked = bakeSectorPack('sec_3_foundry_rail', { includeNormals: false });
     const s4Baked = bakeSectorPack('sec_4_scorched_dune', { includeNormals: false });
+    const s5Baked = bakeSectorPack('sec_5_frostbound_perimeter', { includeNormals: false });
+    const s5AliasBaked = bakeSectorPack('sec_5_frostbound', { includeNormals: false });
+    const s6Baked = bakeSectorPack('sec_6_sky_citadel', { includeNormals: false });
     expect([...coreBaked.keys()].sort()).toEqual([...CORE_SPRITE_IDS].sort());
     expect([...s1Baked.keys()].sort()).toEqual([...SECTOR_1_SPRITE_IDS].sort());
     expect([...s2Baked.keys()].sort()).toEqual([...SECTOR_2_SPRITE_IDS].sort());
     expect([...s3Baked.keys()].sort()).toEqual([...SECTOR_3_SPRITE_IDS].sort());
     expect([...s4Baked.keys()].sort()).toEqual([...SECTOR_4_SPRITE_IDS].sort());
+    expect([...s5Baked.keys()].sort()).toEqual([...SECTOR_5_SPRITE_IDS].sort());
+    expect([...s5AliasBaked.keys()].sort()).toEqual([...SECTOR_5_SPRITE_IDS].sort());
+    expect([...s6Baked.keys()].sort()).toEqual([...SECTOR_6_SPRITE_IDS].sort());
 
     for (const s of all) {
       expect(s.pixelScale, s.id).toBe(2);
@@ -230,6 +242,29 @@ describe('procedural bakery', () => {
       enemy_desert_bunker_open: [44, 44],
       enemy_desert_convoy: [42, 68],
       enemy_rocket_battery: [42, 42],
+      // Sector 5–6 locked boss & enemy dimensions
+      boss_s5_hull: [240, 160],
+      boss_s5_hulk_split: [240, 160],
+      boss_s5_treads_0: [34, 148],
+      boss_s5_core_exposed: [60, 52],
+      enemy_radar_spire: [36, 44],
+      enemy_turret_grid_node: [42, 42],
+      enemy_turret_grid_node_gun: [26, 30],
+      enemy_cryo_interceptor: [38, 38],
+      enemy_glacier_gunship: [56, 48],
+      enemy_cryo_mine_drone: [32, 32],
+      husk_radar_spire: [36, 44],
+      husk_turret_grid: [42, 42],
+      boss_s6_hull: [280, 180],
+      boss_s6_hulk_split: [280, 180],
+      boss_s6_thruster_0: [36, 84],
+      boss_s6_core_exposed: [60, 52],
+      enemy_sky_frigate: [60, 68],
+      enemy_citadel_flak_turret: [40, 40],
+      enemy_citadel_flak_turret_gun: [26, 32],
+      enemy_aegis_ace: [40, 38],
+      enemy_citadel_rail_drone: [34, 38],
+      husk_citadel_flak: [40, 40],
       fx_explosion_sm_4: [32, 32],
       fx_explosion_lg_5: [64, 64],
       fx_bomb_ring: [128, 128],
