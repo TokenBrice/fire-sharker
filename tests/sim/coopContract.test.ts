@@ -495,7 +495,10 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     expect(world.boss.defeated).toBe(true);
     expect(world.boss.fullDismantled).toBe(true);
     expect(world.phase).toBe('Playing'); // still not a loss while P2 sits out
-    const turretSalvage = p1.retrofits.includes('rf_dismantle_specialist') ? scaleBps(35, 12_500) : 35;
+    const baseTurretSalvage = bossDef.parts.find((part) => part.role === 'turret')!.salvageReward;
+    const turretSalvage = p1.retrofits.includes('rf_dismantle_specialist')
+      ? scaleBps(baseTurretSalvage, 12_500)
+      : baseTurretSalvage;
     const expectedSalvage = bossDef.salvageReward + bossDef.fullDismantleBonusSalvage + bossDef.parts.filter((part) => part.role === 'turret').length * turretSalvage;
     expect(world.economy.currentSectorSalvage).toBe(expectedSalvage);
     expect(world.economy.bankedRewards.newBlueprints).toEqual([bossDef.firstClearBlueprintId]);
@@ -1061,7 +1064,7 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     return world;
   }
 
-  it('HP is exactly 1.8× (1_944_000 vs 1_080_000 SubHp) and boss bullet counts over 600 attack ticks are identical', () => {
+  it('HP is exactly 1.8× (1_008_000 vs 560_000 SubHp) and boss bullet counts over 600 attack ticks are identical', () => {
     expect(COOP_BOSS_HP_SCALE_BPS).toBe(18_000);
     expect(BOSSES.boss_s1_colossus.coopHpScaleBps).toBe(18_000);
     const solo = spawnBossWorld('solo');
@@ -1073,11 +1076,11 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
 
     const soloHp = bossPartMaxHpSum(solo);
     const coopHp = bossPartMaxHpSum(coop);
-    expect(soloHp).toBe(1_080_000);
-    expect(coopHp).toBe(1_944_000);
+    expect(soloHp).toBe(560_000);
+    expect(coopHp).toBe(1_008_000);
     expect(coopHp).toBe(scaleBps(soloHp, COOP_BOSS_HP_SCALE_BPS));
-    expect(solo.boss.coreMaxHpSub).toBe(560_000);
-    expect(coop.boss.coreMaxHpSub).toBe(1_008_000);
+    expect(solo.boss.coreMaxHpSub).toBe(340_000);
+    expect(coop.boss.coreMaxHpSub).toBe(612_000);
 
     // 120 entry ticks + 600+ attack ticks (long enough for the phase-0 co-op escort wave at 600t).
     const ATTACK_TICKS = 600;
@@ -1265,7 +1268,10 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     expect(solo.boss.fullDismantled).toBe(true);
     expect(coop.boss.fullDismantled).toBe(true);
     const bossDef = BOSSES.boss_s1_colossus;
-    const expected = bossDef.salvageReward + bossDef.fullDismantleBonusSalvage + 4 * 35;
+    const turretSum = bossDef.parts
+      .filter((p) => p.role !== 'core')
+      .reduce((sum, p) => sum + p.salvageReward, 0);
+    const expected = bossDef.salvageReward + bossDef.fullDismantleBonusSalvage + turretSum;
     expect(solo.economy.currentSectorSalvage).toBe(expected);
     expect(coop.economy.currentSectorSalvage).toBe(solo.economy.currentSectorSalvage);
     expect(coop.economy.bankedRewards.newBlueprints).toEqual(solo.economy.bankedRewards.newBlueprints);

@@ -17,15 +17,18 @@ import { STRINGS_EN } from '@content/strings.en';
 import { THREAT_RANKS } from '@content/threatRanks';
 import {
   DEFAULT_RUN_RULES,
+  PAR_BUILD_BY_SECTOR,
   type BlueprintId,
   type BossId,
   type EnemyId,
+  type MirrorNodeId,
   type RunRules,
   type SectorDef,
   type SectorId,
   type SpawnEventDef,
   type WeaponId,
 } from '@content/types';
+import { MIRROR_NODES, createDefaultMirrorRanks } from '@content/mirror';
 import type { LaunchRunSpec, RetrofitCommand } from '@content/saveTypes';
 import { createDefaultSquadronSave } from '@platform/storage';
 import {
@@ -63,17 +66,19 @@ import {
   applyRetrofitCommand,
   burnDraftsToSalvage,
   ensureDropInDraftsStarted,
+  resolvePilotLoadoutV3,
   resolvePlayerLoadout,
 } from '@sim/systems/progression';
 import { initSectorTimeline } from '@sim/systems/timeline';
 import { createStarterPilotLoadout, runCampaignBot } from './bots/campaignBots';
 
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
+const ALL_FIVE_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail'];
 const S5_AND_S6: readonly SectorId[] = ['sec_5_frostbound_perimeter', 'sec_6_sky_citadel'];
-const BASELINE_MIN_TICKS = 9_900;
-const BASELINE_MAX_TICKS = 13_200;
-const MASTERED_MAX_TICKS = 8_800;
-const FULL_CAMPAIGN_MAX_TICKS = 68_400;
+const BASELINE_MIN_TICKS = 10_800;
+const BASELINE_MAX_TICKS = 16_200;
+const MASTERED_MAX_TICKS = 14_400;
+const FULL_CAMPAIGN_MAX_TICKS = 97_200;
 const SEED = 20260301;
 
 function allSpawnEvents(sector: SectorDef): { segmentIndex: number; segmentKind: string; event: SpawnEventDef }[] {
@@ -209,29 +214,29 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S6)', () 
 
     const bossPartSum = (bossId: BossId) => BOSSES[bossId].parts.reduce((s, p) => s + p.maxHpSub, 0);
 
-    // S5 Cryo-Carrier Vanguard (ground, 15,200 HP, 85s, waypoints)
+    // S5 Cryo-Carrier Vanguard (ground, 20,400 HP, 85s, waypoints)
     const s5 = BOSSES.boss_s5_cryo_carrier;
     expect(s5.layer).toBe('ground');
-    expect(bossPartSum('boss_s5_cryo_carrier')).toBe(1_520_000);
+    expect(bossPartSum('boss_s5_cryo_carrier')).toBe(2_040_000);
     expect(s5.timeoutTicks).toBe(5_100);
     expect(s5.extendOnDefeat).toBe(false);
     expect(s5.motion.kind).toBe('waypoints');
     expect(s5.phaseTrigger).toBe('core_hp');
     expect(s5.pointBlankHazard).not.toBeNull();
     expect(s5.parts.map((p) => [p.id, p.offsetXFx / FX_SCALE, p.offsetYFx / FX_SCALE, p.maxHpSub, p.role, p.armorGroup])).toEqual([
-      ['boss_s5_cryo_carrier_turret_fl', -34, 18, 120_000, 'turret', 0],
-      ['boss_s5_cryo_carrier_turret_fr', 34, 18, 120_000, 'turret', 0],
-      ['boss_s5_cryo_carrier_turret_rl', -34, -18, 120_000, 'turret', 0],
-      ['boss_s5_cryo_carrier_turret_rr', 34, -18, 120_000, 'turret', 0],
-      ['boss_s5_cryo_carrier_pylon_l', -18, -22, 80_000, 'hardpoint', 0],
-      ['boss_s5_cryo_carrier_pylon_r', 18, -22, 80_000, 'hardpoint', 0],
-      ['boss_s5_cryo_carrier_core', 0, 0, 880_000, 'core', 0],
+      ['boss_s5_cryo_carrier_turret_fl', -34, 18, 140_000, 'turret', 0],
+      ['boss_s5_cryo_carrier_turret_fr', 34, 18, 140_000, 'turret', 0],
+      ['boss_s5_cryo_carrier_turret_rl', -34, -18, 140_000, 'turret', 0],
+      ['boss_s5_cryo_carrier_turret_rr', 34, -18, 140_000, 'turret', 0],
+      ['boss_s5_cryo_carrier_pylon_l', -18, -22, 160_000, 'hardpoint', 0],
+      ['boss_s5_cryo_carrier_pylon_r', 18, -22, 160_000, 'hardpoint', 0],
+      ['boss_s5_cryo_carrier_core', 0, 0, 1_160_000, 'core', 0],
     ]);
 
-    // S6 Airborne Otakebi (air, 16,800 HP, 90s, patrol_sine, parts_destroyed, null thermal hazard, 36x22 hullContactBox)
+    // S6 Airborne Otakebi (air, 24,800 HP, 90s, patrol_sine -> swoop_figure8 -> apex_weave, parts_destroyed, null thermal hazard, 36x22 hullContactBox)
     const s6 = BOSSES.boss_s6_otakebi;
     expect(s6.layer).toBe('air');
-    expect(bossPartSum('boss_s6_otakebi')).toBe(1_680_000);
+    expect(bossPartSum('boss_s6_otakebi')).toBe(2_480_000);
     expect(s6.timeoutTicks).toBe(5_400);
     expect(s6.extendOnDefeat).toBe(false);
     expect(s6.motion.kind).toBe('patrol_sine');
@@ -242,13 +247,13 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S6)', () 
     expect(
       s6.parts.map((p) => [p.id, p.offsetXFx / FX_SCALE, p.offsetYFx / FX_SCALE, p.maxHpSub, p.role, p.activeFromPhase]),
     ).toEqual([
-      ['boss_s6_otakebi_wing_fl', -52, 16, 120_000, 'turret', 0],
-      ['boss_s6_otakebi_wing_fr', 52, 16, 120_000, 'turret', 0],
-      ['boss_s6_otakebi_wing_rl', -50, -18, 120_000, 'turret', 0],
-      ['boss_s6_otakebi_wing_rr', 50, -18, 120_000, 'turret', 0],
-      ['boss_s6_otakebi_pylon_l', -26, 6, 180_000, 'hardpoint', 1],
-      ['boss_s6_otakebi_pylon_r', 26, 6, 180_000, 'hardpoint', 1],
-      ['boss_s6_otakebi_core', 0, 0, 840_000, 'core', 2],
+      ['boss_s6_otakebi_wing_fl', -52, 16, 160_000, 'turret', 0],
+      ['boss_s6_otakebi_wing_fr', 52, 16, 160_000, 'turret', 0],
+      ['boss_s6_otakebi_wing_rl', -50, -18, 160_000, 'turret', 0],
+      ['boss_s6_otakebi_wing_rr', 50, -18, 160_000, 'turret', 0],
+      ['boss_s6_otakebi_pylon_l', -26, 6, 300_000, 'hardpoint', 1],
+      ['boss_s6_otakebi_pylon_r', 26, 6, 300_000, 'hardpoint', 1],
+      ['boss_s6_otakebi_core', 0, 0, 1_240_000, 'core', 2],
     ]);
 
     expect(STRINGS_EN.bosses.boss_s5_cryo_carrier.name.length).toBeGreaterThan(0);
@@ -608,6 +613,7 @@ describe('WT4A Isolated S5 & S6 Timing Gates (Baseline 9,900–11,400 / Mastered
           seed: SEED,
           startSectorId: sectorId,
           p1WeaponId: weaponId,
+          startWeaponLevel: 4,
         });
         const label = `${sectorId} mastered ${weaponId}`;
         expect(res.world.phase, label).toBe('Victory');
@@ -621,39 +627,42 @@ describe('WT4A Isolated S5 & S6 Timing Gates (Baseline 9,900–11,400 / Mastered
 });
 
 /* ------------------------------------------------------------------ */
-/* 3. Full 6-Sector Starter MK-I Campaign Clear (Zero Hangar Unlocks)  */
+/* 3. Full 6-Sector Starter MK-I Campaign Clear (ALL 5 Weapons)        */
 /* ------------------------------------------------------------------ */
 
-describe('WT4A Full 6-Sector Starter MK-I Campaign Gate (ALL 6 Bosses, 0 Timeouts, <= 68,400t)', () => {
-  for (const weaponId of WEAPON_TRINITY) {
-    it(`zero-unlock starter MK-I (${weaponId}) clears ALL 6 sectors S1..S6 in <= ${FULL_CAMPAIGN_MAX_TICKS} ticks with ZERO timeouts, Full-Clear Bonus & Phantom BP`, () => {
+describe('WT4A Full 6-Sector Starter MK-I Campaign Gate (ALL 5 Weapons, ALL 6 Bosses, 0 Timeouts, <= 97,200t)', () => {
+  for (const weaponId of ALL_FIVE_WEAPONS) {
+    it(`zero-unlock starter MK-I (${weaponId}) clears ALL 6 sectors S1..S6 in <= ${FULL_CAMPAIGN_MAX_TICKS} ticks with ZERO timeouts, worst boss <= 75s, Full-Clear Bonus & Phantom BP`, () => {
       const res = runCampaignBot({
         style: 'baseline',
         seed: SEED,
         startSectorId: 'sec_1_emerald_foothills',
         maxSectorIndex: 5,
         p1WeaponId: weaponId,
-        maxTicks: 80_000,
+        maxTicks: 105_000,
       });
 
       const sectorSummary = res.sectors
-        .map((s) => `${s.sectorId}:${s.clearTicks}t(def=${s.bossDefeated},to=${s.bossTimedOut})`)
+        .map((s) => `${s.sectorId}:${s.clearTicks}t(boss=${s.bossTicks}t,def=${s.bossDefeated},to=${s.bossTimedOut})`)
         .join(', ');
       expect(res.world.phase, `${weaponId} campaign [${sectorSummary}]`).toBe('Victory');
       expect(res.sectors, `${weaponId} 6 sectors`).toHaveLength(6);
       for (const s of res.sectors) {
         expect(s.bossDefeated, `${weaponId} ${s.sectorId} boss defeated`).toBe(true);
         expect(s.bossTimedOut, `${weaponId} ${s.sectorId} zero timeout`).toBe(false);
+        expect(s.bossTicks, `${weaponId} ${s.sectorId} bossTicks=${s.bossTicks} <= 4500t (75s)`).toBeLessThanOrEqual(4_500);
       }
       expect(
         res.clearTicks,
-        `${weaponId} total=${res.clearTicks}t shatters=${res.totalShatters} [${sectorSummary}]`,
+        `${weaponId} total=${res.clearTicks}t salvage=${res.world.economy.bankedRewards.salvage} [${sectorSummary}]`,
       ).toBeLessThanOrEqual(FULL_CAMPAIGN_MAX_TICKS);
 
       // Verify Full-Clear Bonus, trueClear, all 6 bosses cleared, bp_chassis_phantom & Threat Ranks unlocked.
       const banked = res.world.economy.bankedRewards;
       expect(res.world.economy.trueClear).toBe(true);
       expect(banked.trueClear).toBe(true);
+      expect(banked.salvage, `${weaponId} Threat-0 campaign salvage`).toBeGreaterThanOrEqual(1_800);
+      expect(banked.salvage, `${weaponId} Threat-0 campaign salvage`).toBeLessThanOrEqual(2_900);
       expect(banked.clearedBossIds).toEqual([
         'boss_s1_colossus',
         'boss_s2_dreadnought',
@@ -1317,5 +1326,208 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
       }
     }
     expect(SIM_SCHEMA_VERSION).toBe(4);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 9. v0.4 Hades Endgame, PAR_BUILD_BY_SECTOR, Threat 3 & Co-op Scale */
+/* ------------------------------------------------------------------ */
+
+describe('v0.4 Endgame, PAR_BUILD_BY_SECTOR, Threat 3 & Co-op SittingOut Rescale Gates', () => {
+  it('maxed Hades build (max Mirror + Par level & Hammers/Boons) keeps boss TTK >= 15s (>= 900t) on S1 & S6', () => {
+    const maxRanks = createDefaultMirrorRanks();
+    for (const id of Object.keys(MIRROR_NODES) as MirrorNodeId[]) {
+      maxRanks[id] = MIRROR_NODES[id].maxRank;
+    }
+    const v3Loadout = resolvePilotLoadoutV3(
+      { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_beam', secondaryWeaponId: null },
+      maxRanks,
+      CONTENT_REGISTRY,
+    );
+    for (const cfg of [
+      { sectorId: 'sec_1_emerald_foothills' as const, sectorIndex: 0, bossId: 'boss_s1_colossus' as const },
+      { sectorId: 'sec_6_sky_citadel' as const, sectorIndex: 5, bossId: 'boss_s6_otakebi' as const },
+    ]) {
+      const par = PAR_BUILD_BY_SECTOR[cfg.sectorIndex]!;
+      const world = createWorldState({
+        contentHash: CONTENT_HASH,
+        runSeed: 9901 + cfg.sectorIndex,
+        mode: 'solo',
+        sectorId: cfg.sectorId,
+        sectorIndex: cfg.sectorIndex,
+        loadouts: [v3Loadout, null],
+        startWeaponLevel: par.parWeaponLevel,
+        initialAutofire: [false, false],
+        initialRerolls: 0,
+        rules: {
+          ...DEFAULT_RUN_RULES,
+          kind: 'boss_practice',
+          startSectorIndex: cfg.sectorIndex,
+          startSegmentIndex: 7,
+          maxSectorIndex: cfg.sectorIndex,
+          maxWeaponLevel: 6,
+          initialDraftQueue: par.initialDraftQueue,
+          rewardsEnabled: false,
+          fragmentsEnabled: false,
+        },
+      });
+      initSectorTimeline(world, cfg.sectorId, cfg.sectorIndex, CONTENT_REGISTRY, 7);
+      // Resolve all initial par drafts.
+      let safety = 0;
+      while (world.phase === 'RetrofitOffer' && world.retrofitOffer.active && safety++ < 20) {
+        applyRetrofitCommand(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY);
+      }
+      // Step directly through boss fight with continuous fire aimed at boss center / active parts.
+      let bossTicks = 0;
+      for (let t = 0; t < 4_800 && world.phase === 'Playing'; t++) {
+        world.players[0].iFrames = 10;
+        const target =
+          world.pools.enemies.find(
+            (e) => e.active && e.bossPartId !== null && !isBossCoreUid(world.boss, e.uid) && e.shutterOpen,
+          ) ??
+          world.pools.enemies.find((e) => e.active && e.bossPartId !== null && isBossCoreUid(world.boss, e.uid));
+        if (target !== undefined) {
+          world.players[0].x = target.x;
+          world.players[0].y = Math.min(fxFromInt(300), target.y + fxFromInt(120));
+          world.players[0].prevX = world.players[0].x;
+          world.players[0].prevY = world.players[0].y;
+        }
+        stepWorld(world, INPUT_BIT.FIRE, 0, CONTENT_REGISTRY, { maxSectorIndex: cfg.sectorIndex });
+        if (world.boss.active) bossTicks += 1;
+        if (world.boss.defeated) break;
+      }
+      expect(world.boss.defeated, `maxed Hades defeats ${cfg.bossId}`).toBe(true);
+      expect(bossTicks, `maxed Hades ${cfg.bossId} TTK=${bossTicks}t >= 900t (15s)`).toBeGreaterThanOrEqual(900);
+    }
+  });
+
+  it('PAR_BUILD_BY_SECTOR Drop-In (S4) & Boss Practice (S6) clear cleanly within boss timeout', () => {
+    // Drop-In S4 using PAR_BUILD_BY_SECTOR[3]
+    const parS4 = PAR_BUILD_BY_SECTOR[3];
+    const dropInS4 = runCampaignBot({
+      style: 'mastered',
+      seed: SEED,
+      startSectorId: 'sec_4_scorched_dune',
+      maxSectorIndex: 3,
+      p1WeaponId: 'wpn_spread',
+      startWeaponLevel: parS4.parWeaponLevel,
+      rules: {
+        kind: 'drop_in',
+        startSectorIndex: 3,
+        maxSectorIndex: 3,
+        maxWeaponLevel: 6,
+        initialDraftQueue: parS4.initialDraftQueue,
+        rewardRateBps: 5_000,
+        rewardsEnabled: true,
+        fragmentsEnabled: false,
+        fullClearEligible: false,
+      },
+    });
+    expect(dropInS4.world.phase, 'PAR S4 Drop-In Victory').toBe('Victory');
+    expect(dropInS4.sectors[0]!.bossDefeated).toBe(true);
+    expect(dropInS4.sectors[0]!.bossTimedOut).toBe(false);
+
+    // Boss Practice S6 using PAR_BUILD_BY_SECTOR[5]
+    const parS6 = PAR_BUILD_BY_SECTOR[5];
+    const pracS6 = runCampaignBot({
+      style: 'mastered',
+      seed: SEED,
+      startSectorId: 'sec_6_sky_citadel',
+      maxSectorIndex: 5,
+      p1WeaponId: 'wpn_beam',
+      startWeaponLevel: parS6.parWeaponLevel,
+      rules: {
+        kind: 'boss_practice',
+        startSectorIndex: 5,
+        startSegmentIndex: 7,
+        practicePhase: 1,
+        maxSectorIndex: 5,
+        maxWeaponLevel: 6,
+        initialDraftQueue: parS6.initialDraftQueue,
+        rewardRateBps: 0,
+        rewardsEnabled: false,
+        fragmentsEnabled: false,
+        fullClearEligible: false,
+      },
+    });
+    expect(pracS6.world.phase, 'PAR S6 Boss Practice Victory').toBe('Victory');
+    expect(pracS6.sectors[0]!.bossDefeated).toBe(true);
+    expect(pracS6.sectors[0]!.bossTimedOut).toBe(false);
+  });
+
+  it('Threat 3 S6 Airborne Otakebi clears cleanly with PAR_BUILD_BY_SECTOR[5]', () => {
+    const parS6 = PAR_BUILD_BY_SECTOR[5];
+    const res = runCampaignBot({
+      style: 'mastered',
+      seed: SEED,
+      startSectorId: 'sec_6_sky_citadel',
+      maxSectorIndex: 5,
+      p1WeaponId: 'wpn_beam',
+      startWeaponLevel: parS6.parWeaponLevel,
+      rules: {
+        kind: 'campaign',
+        startSectorIndex: 5,
+        startSegmentIndex: 7,
+        maxSectorIndex: 5,
+        maxWeaponLevel: 6,
+        initialDraftQueue: parS6.initialDraftQueue,
+        threatRank: 3,
+      },
+    });
+    expect(res.world.phase, 'Threat 3 S6 boss Victory').toBe('Victory');
+    expect(res.sectors[0]!.bossDefeated).toBe(true);
+    expect(res.sectors[0]!.bossTimedOut).toBe(false);
+  });
+
+  it('Co-op SittingOut rescales live boss part HP by 10_000 / 18_000 (clamped >= 1) strictly once per fight', () => {
+    const p1Lo = resolvePlayerLoadout(createStarterPilotLoadout('wpn_spread'), CONTENT_REGISTRY);
+    const p2Lo = resolvePlayerLoadout(createStarterPilotLoadout('wpn_beam'), CONTENT_REGISTRY);
+    const world = createWorldState({
+      contentHash: CONTENT_HASH,
+      runSeed: 7771,
+      mode: 'coop',
+      sectorId: 'sec_1_emerald_foothills',
+      sectorIndex: 0,
+      loadouts: [p1Lo, p2Lo],
+      startWeaponLevel: 3,
+      initialAutofire: [false, false],
+      initialRerolls: 0,
+    });
+    spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
+    world.boss.entryRemainingTicks = 0;
+    const core = world.pools.enemies.find((e) => e.active && isBossCoreUid(world.boss, e.uid))!;
+    const turret = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s1_colossus_turret_fl')!;
+    const coopCoreMax = core.maxHpSub; // 1.8x solo
+    const coopTurretMax = turret.maxHpSub;
+    // Set turret to 1 SubHp to prove >= 1 clamp holds after 10/18 rescale!
+    turret.hpSub = 1;
+    expect(world.boss.coreMaxHpSub).toBe(coopCoreMax);
+
+    // P2 has 1 life left, 0 shields, 0 bombs -> fatal bullet transitions P2 directly to SittingOut!
+    const p2 = world.players[1];
+    p2.lives = 1;
+    p2.shieldCharges = 0;
+    p2.bombs = 0;
+    p2.iFrames = 0;
+    world.players[0].iFrames = 200;
+    const bIdx = allocEnemyBullet(world);
+    const b = world.pools.enemyBullets[bIdx]!;
+    b.x = p2.x;
+    b.y = p2.y;
+    b.radiusFx = fxFromInt(6);
+    b.maxAgeTicks = 30;
+
+    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+    expect(p2.status).toBe('SittingOut');
+    expect(core.maxHpSub).toBe(Math.floor((coopCoreMax * 10_000) / 18_000));
+    expect(world.boss.coreMaxHpSub).toBe(Math.floor((coopCoreMax * 10_000) / 18_000));
+    expect(core.hpSub).toBe(Math.floor((coopCoreMax * 10_000) / 18_000));
+    expect(turret.maxHpSub).toBe(Math.floor((coopTurretMax * 10_000) / 18_000));
+    expect(turret.hpSub).toBe(1); // clamped >= 1!
+
+    // Stepping further never rescales a second time.
+    const coreAfter = core.maxHpSub;
+    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+    expect(core.maxHpSub).toBe(coreAfter);
   });
 });

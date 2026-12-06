@@ -47,8 +47,29 @@ const QUIET_SECTOR_1: SectorDef = {
   segments: [{ kind: 'fixed_set_piece', index: 0, durationTicks: 1_000_000, scrollSpeedFx: 0, events: [] }],
 };
 
+const STATIONARY_BOSSES: ContentRegistry['bosses'] = Object.fromEntries(
+  Object.entries(CONTENT_REGISTRY.bosses).map(([id, def]) => [
+    id,
+    {
+      ...def,
+      motion: { kind: 'patrol_sine' as const, amplitudeFx: 0, periodTicks: 512 },
+      phases: def.phases.map((p) => ({
+        ...p,
+        motion: undefined,
+        coreAttacks: [],
+        spawnEvents: [],
+        summons: undefined,
+        tetherAttack: undefined,
+        partShutterCycle: undefined,
+        windEvent: undefined,
+      })),
+    },
+  ]),
+) as unknown as ContentRegistry['bosses'];
+
 const QUIET_REGISTRY: ContentRegistry = {
   ...CONTENT_REGISTRY,
+  bosses: STATIONARY_BOSSES,
   sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: QUIET_SECTOR_1 },
 };
 

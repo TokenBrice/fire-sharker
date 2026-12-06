@@ -220,14 +220,14 @@ export function spawnEnemyFromEvent(
   e.hpSub = hpSub;
   e.maxHpSub = hpSub;
   e.armorBps = def.armorBps;
-  e.radiusFx = def.hitboxRadiusFx;
+  e.radiusFx = ev.isMiniBoss === true ? scaleBps(def.hitboxRadiusFx, 12_500) : def.hitboxRadiusFx;
   e.contactDamageSub = def.contactDamageSub;
   // Co-op-only escorts are pressure, never payout: 0 Salvage and 0 Capacitor.
   e.coopOnly = ev.coopOnly === true;
   e.salvageValue = e.coopOnly ? 0 : def.salvageValue;
   e.capacitorValue = e.coopOnly ? 0 : def.capacitorValue;
   e.score = def.score;
-  e.explosionSize = def.explosionSize;
+  e.explosionSize = ev.isMiniBoss === true ? 'large' : def.explosionSize;
   e.path = ev.path;
   e.guaranteedDrop = ev.guaranteedDrop ?? def.guaranteedDrop ?? null;
   e.medalCount = def.medalCount ?? 0;
@@ -235,6 +235,14 @@ export function spawnEnemyFromEvent(
   for (const attack of def.attacks) e.attackTimers.push(attack.firstShotDelayTicks);
   initEnemyShutter(e, def);
   initPathVelocity(e, def, ev.path);
+  if (ev.isMiniBoss === true) {
+    const warn = pushEvent(world.events, 'miniboss_warning', world.tick);
+    if (warn !== null) {
+      warn.xFx = x;
+      warn.yFx = y;
+      warn.kind = ev.enemyId;
+    }
+  }
 }
 
 function eventActiveInWorld(ev: SpawnEventDef, coop: boolean, threatRank: number): boolean {

@@ -5,7 +5,15 @@
  */
 import { getThreatRankDef } from '@content/threatRanks';
 import type { ContentRegistry, EnemyAttackDef, EnemyAttackPattern, EnemyDef, EnemyPathKind } from '@content/types';
-import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
+import {
+  BOSS_HULL_SOURCE_UID,
+  BPS_ONE,
+  ENEMY_BULLET_SLOW_FX,
+  FX_SCALE,
+  PLAYFIELD_H_FX,
+  PLAYFIELD_H_PX,
+  PLAYFIELD_W_FX,
+} from '@sim/constants';
 import {
   ANGLE_DOWN,
   absInt,
@@ -89,6 +97,11 @@ export const DEFAULT_BEAM_TELEGRAPH_TICKS = 30;
 export const DEFAULT_RAIL_TELEGRAPH_TICKS = 45;
 export const DEFAULT_STATIC_BEAM_DURATION_TICKS = 45;
 const MIN_RAIL_BEAM_LENGTH_FX = 16_384; // 64 px
+/** v0.4 Origin-Readability Law: non-boss beam emitters must lie inside [8 px, PLAYFIELD_H_PX - 16 px]. */
+const BEAM_MIN_Y_FX = 8 * FX_SCALE;
+const BEAM_MAX_Y_FX = (PLAYFIELD_H_PX - 16) * FX_SCALE;
+const MORTAR_BURST_ORB_RADIUS_FX = 512;
+const MORTAR_BURST_ORB_DAMAGE_SUB = 100;
 
 const ENEMY_BULLET_MAX_AGE_TICKS = 600;
 /** `spiral`: the ring rotates by this many Angle1024 units per tick. */
@@ -97,6 +110,76 @@ const ANGLE_MASK = 1023;
 /** While any active on-screen `enemy_radar_spire` stands, escort cooldowns shrink to 83.33% (~+20% fire cadence). */
 const RADAR_SPIRE_COOLDOWN_BPS = 8_333;
 const RADAR_SPIRE_ONSCREEN_TOP_FX = -4_096;
+
+function isBeamAttackDef(attack: EnemyAttackDef): boolean {
+  const pattern = attack.pattern as ExtendedEnemyAttackPattern;
+  return pattern === 'beam' || pattern === 'rail_line' || attack.isBeam === true;
+}
+
+/**
+ * Cancels every active or telegraphing beam bound to `uid` (as primary or secondary source),
+ * emitting `'beam_cancelled'` on the exact same tick so zero orphaned beams ever survive.
+ */
+export function cancelBeamsForSource(world: WorldState, uid: number): number {
+  const bullets = world.pools.enemyBullets;
+  let cancelled = 0;
+  for (let i = 0; i < bullets.length; i++) {
+    const b = bullets[i] as EnemyBulletSlot;
+    if (!b.active || !b.isBeam) continue;
+    if (b.sourceEnemyUid === uid || (b.secondarySourceEnemyUid >= 0 && b.secondarySourceEnemyUid === uid)) {
+      const ev = pushEvent(world.events, 'beam_cancelled', world.tick);
+      if (ev !== null) {
+        ev.xFx = b.x;
+        ev.yFx = b.y;
+        ev.value = b.uid;
+      }
+      freeSlot(bullets, i);
+      cancelled += 1;
+    }
+  }
+  return cancelled;
+}
+
+/** True iff enemy `uid` currently owns at least one active or telegraphing beam. */
+export function enemyOwnsLiveBeam(world: WorldState, uid: number): boolean {
+  const bullets = world.pools.enemyBullets;
+  for (let i = 0; i < bullets.length; i++) {
+    const b = bullets[i] as EnemyBulletSlot;
+    if (b.active && b.isBeam && (b.sourceEnemyUid === uid || b.secondarySourceEnemyUid === uid)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Estimates the enemy's `ageTicks` at which it begins exiting or crosses the bottom beam gate. */
+function estimateEnemyExitTick(world: WorldState, e: EnemySlot): number {
+  const path = e.path as ExtendedEnemyPathKind;
+  switch (path) {
+    case 'hover_then_leave':
+      return HOVER_TICKS;
+    case 'strafe_h':
+      return STRAFE_DURATION_TICKS;
+    case 'ace_loop':
+      return ACE_LOOP_ENTRY_TICKS + ACE_LOOP_DURATION_TICKS;
+    case 'ace_ambush':
+      return ACE_AMBUSH_HOLD_END_TICKS;
+    case 'scroll_ground': {
+      const spd = world.timeline.scrollSpeedFx;
+      return spd > 0 ? e.ageTicks + divTrunc(maxInt(0, BEAM_MAX_Y_FX - e.y), spd) : e.ageTicks + 1_000;
+    }
+    case 'rail': {
+      const spd = world.timeline.scrollSpeedFx + e.vy;
+      return spd > 0 ? e.ageTicks + divTrunc(maxInt(0, BEAM_MAX_Y_FX - e.y), spd) : e.ageTicks + 1_000;
+    }
+    case 'sea_drift': {
+      const spd = world.timeline.scrollSpeedFx + divTrunc(e.vy, 2);
+      return spd > 0 ? e.ageTicks + divTrunc(maxInt(0, BEAM_MAX_Y_FX - e.y), spd) : e.ageTicks + 1_000;
+    }
+    default:
+      return e.vy > 0 ? e.ageTicks + divTrunc(maxInt(0, BEAM_MAX_Y_FX - e.y), e.vy) : e.ageTicks + 1_000;
+  }
+}
 
 /** Populates `isBeam`, `lengthFx`, `telegraphTicks` and `logicalBeamId` for beam / rail_line attacks. */
 export function populateBeamFields(b: EnemyBulletSlot, attack: EnemyAttackDef): boolean {
@@ -183,6 +266,7 @@ function stepPlayerShots(world: WorldState): void {
 
 function stepEnemyPath(world: WorldState, e: EnemySlot): void {
   const path = e.path as ExtendedEnemyPathKind;
+  const holdingBeam = enemyOwnsLiveBeam(world, e.uid);
   switch (path) {
     case 'scroll_ground':
       e.y += world.timeline.scrollSpeedFx;
@@ -214,7 +298,12 @@ function stepEnemyPath(world: WorldState, e: EnemySlot): void {
       break;
     }
     case 'hover_then_leave': {
-      if (e.ageTicks >= HOVER_TICKS) {
+      if (holdingBeam) {
+        // Origin-Readability Law: defer exit climb and brake gently while owning a live/telegraphing beam.
+        e.vx = divTrunc(e.vx, 2);
+        e.vy = 0;
+        e.y = clampInt(e.y, BEAM_MIN_Y_FX, BEAM_MAX_Y_FX);
+      } else if (e.ageTicks >= HOVER_TICKS) {
         e.vy = maxInt(e.vy - HOVER_LEAVE_ACCEL_FX, -HOVER_LEAVE_MAX_SPEED_FX);
         e.y += e.vy;
       } else if (e.y < HOVER_Y_FX) {
@@ -230,6 +319,14 @@ function stepEnemyPath(world: WorldState, e: EnemySlot): void {
       e.y += world.timeline.scrollSpeedFx + e.vy;
       break;
     case 'strafe_h': {
+      if (holdingBeam) {
+        // Origin-Readability Law: defer exit climb and gently brake/hover while firing a beam.
+        e.vx = divTrunc(e.vx, 2);
+        if (absInt(e.vx) < 16) e.vx = 0;
+        e.x = clampInt(e.x + e.vx, STRAFE_MARGIN_FX, PLAYFIELD_W_FX - STRAFE_MARGIN_FX);
+        e.y = clampInt(e.y, BEAM_MIN_Y_FX, BEAM_MAX_Y_FX);
+        break;
+      }
       if (e.ageTicks >= STRAFE_DURATION_TICKS) {
         e.y -= STRAFE_EXIT_SPEED_FX;
         break;
@@ -237,7 +334,10 @@ function stepEnemyPath(world: WorldState, e: EnemySlot): void {
       if (e.y < STRAFE_Y_FX) {
         e.y = minInt(e.y + maxInt(1, absInt(e.vy)), STRAFE_Y_FX);
       } else {
-        const stepX = e.vx !== 0 ? e.vx : maxInt(256, absInt(e.vy));
+        const cruiseSpeed = maxInt(256, absInt(e.vy));
+        const stepX =
+          absInt(e.vx) >= 64 ? e.vx : e.x < divTrunc(PLAYFIELD_W_FX, 2) ? cruiseSpeed : -cruiseSpeed;
+        e.vx = stepX;
         e.x += stepX;
         if (e.x <= STRAFE_MARGIN_FX) {
           e.x = STRAFE_MARGIN_FX;
@@ -260,6 +360,10 @@ function stepEnemyPath(world: WorldState, e: EnemySlot): void {
         e.vx = dir * fxMul(fxSin(ang), baseSpeed);
         e.x = clampInt(e.x + e.vx, SINE_MARGIN_FX, PLAYFIELD_W_FX - SINE_MARGIN_FX);
         e.y += fxMul(fxCos(ang), baseSpeed);
+      } else if (holdingBeam) {
+        e.vx = divTrunc(e.vx, 2);
+        e.x = clampInt(e.x + e.vx, SINE_MARGIN_FX, PLAYFIELD_W_FX - SINE_MARGIN_FX);
+        e.y = clampInt(e.y, BEAM_MIN_Y_FX, BEAM_MAX_Y_FX);
       } else {
         e.vx = dir * divTrunc(baseSpeed, 2);
         e.x += e.vx;
@@ -272,12 +376,13 @@ function stepEnemyPath(world: WorldState, e: EnemySlot): void {
       if (e.ageTicks <= ACE_AMBUSH_DASH_TICKS) {
         e.x = clampInt(e.x + e.vx, SINE_MARGIN_FX, PLAYFIELD_W_FX - SINE_MARGIN_FX);
         e.y += fxMul(baseSpeed, ACE_AMBUSH_DASH_MULT_FX);
-      } else if (e.ageTicks <= ACE_AMBUSH_HOLD_END_TICKS) {
+      } else if (e.ageTicks <= ACE_AMBUSH_HOLD_END_TICKS || holdingBeam) {
         e.x = clampInt(
           e.x + fxMul(fxSin((e.ageTicks * 16) & ANGLE_MASK), ACE_AMBUSH_WEAVE_SPEED_FX),
           SINE_MARGIN_FX,
           PLAYFIELD_W_FX - SINE_MARGIN_FX,
         );
+        if (holdingBeam) e.y = clampInt(e.y, BEAM_MIN_Y_FX, BEAM_MAX_Y_FX);
       } else {
         const outDir = e.x < divTrunc(PLAYFIELD_W_FX, 2) ? -1 : 1;
         e.vx = outDir * baseSpeed;
@@ -297,18 +402,22 @@ function stepEnemyPath(world: WorldState, e: EnemySlot): void {
   }
 }
 
-function stepEnemyShutter(e: EnemySlot, def: EnemyDef): void {
+function stepEnemyShutter(world: WorldState, e: EnemySlot, def: EnemyDef): void {
   const shutter = (def as ExtendedEnemyDef).shutter;
   if (shutter === undefined) return;
+  const wasOpen = e.shutterOpen;
   if (e.stateParam <= 0) {
     e.shutterOpen = shutter.closedTicks <= 0;
     e.stateParam = e.shutterOpen ? maxInt(1, shutter.openTicks) : maxInt(1, shutter.closedTicks);
-    return;
+  } else {
+    e.stateParam -= 1;
+    if (e.stateParam <= 0) {
+      e.shutterOpen = !e.shutterOpen;
+      e.stateParam = e.shutterOpen ? maxInt(1, shutter.openTicks) : maxInt(1, shutter.closedTicks);
+    }
   }
-  e.stateParam -= 1;
-  if (e.stateParam <= 0) {
-    e.shutterOpen = !e.shutterOpen;
-    e.stateParam = e.shutterOpen ? maxInt(1, shutter.openTicks) : maxInt(1, shutter.closedTicks);
+  if (wasOpen && !e.shutterOpen) {
+    cancelBeamsForSource(world, e.uid);
   }
 }
 
@@ -360,6 +469,7 @@ function stepEnemyAttacks(
   registry: ContentRegistry,
   radarBoostActive: boolean,
 ): void {
+  const onScreen = e.x >= 0 && e.x <= PLAYFIELD_W_FX && e.y >= 0 && e.y <= PLAYFIELD_H_FX;
   for (let i = 0; i < attacks.length; i++) {
     const timer = e.attackTimers[i];
     if (timer === undefined) continue;
@@ -369,6 +479,44 @@ function stepEnemyAttacks(
       continue;
     }
     const attack = attacks[i]!;
+    // Origin-Readability Law: block ALL non-boss attacks outside [0, PLAYFIELD_W_FX] x [0, PLAYFIELD_H_FX].
+    if (!onScreen) {
+      e.attackTimers[i] = 1;
+      continue;
+    }
+    if (isBeamAttackDef(attack)) {
+      // Beams additionally require y in [8 px, PLAYFIELD_H_PX - 16 px] and sufficient lifetime before exit.
+      if (e.y < BEAM_MIN_Y_FX) {
+        e.attackTimers[i] = 1;
+        continue;
+      }
+      if (e.y > BEAM_MAX_Y_FX) {
+        e.attackTimers[i] = enemyAttackCooldownTicks(world, e, attack.cooldownTicks, radarBoostActive);
+        continue;
+      }
+      const ext = attack as ExtendedEnemyAttackDef;
+      const isRail = ext.pattern === 'rail_line';
+      const telegraph =
+        ext.telegraphTicks !== undefined && ext.telegraphTicks >= 0
+          ? ext.telegraphTicks
+          : isRail
+            ? DEFAULT_RAIL_TELEGRAPH_TICKS
+            : DEFAULT_BEAM_TELEGRAPH_TICKS;
+      const lengthFx =
+        ext.beamLengthFx !== undefined && ext.beamLengthFx > 0
+          ? ext.beamLengthFx
+          : isRail
+            ? minInt(PLAYFIELD_H_FX, maxInt(MIN_RAIL_BEAM_LENGTH_FX, attack.rangeFx))
+            : attack.rangeFx > 0
+              ? minInt(attack.rangeFx, DEFAULT_BEAM_LENGTH_FX)
+              : DEFAULT_BEAM_LENGTH_FX;
+      const duration = computeBeamMaxAgeTicks(attack, attack.bulletSpeedFx, lengthFx);
+      const exitTick = estimateEnemyExitTick(world, e);
+      if (e.ageTicks + telegraph + duration >= exitTick) {
+        e.attackTimers[i] = enemyAttackCooldownTicks(world, e, attack.cooldownTicks, radarBoostActive);
+        continue;
+      }
+    }
     e.attackTimers[i] = enemyAttackCooldownTicks(world, e, attack.cooldownTicks, radarBoostActive);
     spawnEnemyAttack(world, e.uid, e.x, e.y, attack, false, registry, e.isBossAdd);
   }
@@ -384,11 +532,12 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
     e.ageTicks += 1;
     stepEnemyPath(world, e);
     if (isEnemyOffscreen(e)) {
+      cancelBeamsForSource(world, e.uid);
       freeSlot(enemies, i);
       continue;
     }
     if (def !== undefined) {
-      stepEnemyShutter(e, def);
+      stepEnemyShutter(world, e, def);
       if (e.shutterOpen) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
     }
   }
@@ -425,6 +574,10 @@ export function spawnEnemyAttack(
   registry: ContentRegistry,
   isBossAdd = false,
 ): void {
+  // Defense-in-depth Origin-Readability Law gate: zero off-screen bullet/ordnance/beam spawns.
+  if (originX < 0 || originX > PLAYFIELD_W_FX || originY < 0 || originY > PLAYFIELD_H_FX) return;
+  if (!isBoss && isBeamAttackDef(attack) && (originY < BEAM_MIN_Y_FX || originY > BEAM_MAX_Y_FX)) return;
+
   const target = nearestAlivePilot(world, originX, originY);
   if (target === null || !fxWithinRadius(originX, originY, target.x, target.y, attack.rangeFx)) return;
   const pattern = attack.pattern as ExtendedEnemyAttackPattern;
@@ -432,11 +585,14 @@ export function spawnEnemyAttack(
   if (pattern === 'curtain' || pattern === 'rail_line') baseAng = ANGLE_DOWN;
   else if (pattern === 'spiral') {
     const spiralTick = isBoss || isBossAdd ? world.boss.elapsedTicks : world.tick;
-    baseAng = (spiralTick * SPIRAL_ANG_PER_TICK) & ANGLE_MASK;
+    const angPerTick = attack.spiralAngPerTick ?? SPIRAL_ANG_PER_TICK;
+    const dir = attack.spiralDir ?? 1;
+    baseAng = (spiralTick * angPerTick * dir) & ANGLE_MASK;
   }
   const ordnance = attack.ordnanceKind === undefined ? undefined : registry.ordnance[attack.ordnanceKind];
+  const hasBrake = attack.brakeAfterTicks !== undefined && attack.brakeAfterTicks > 0;
   const speedFx =
-    ordnance !== undefined && attack.bulletSpeedFx > 0 && ordnance.speedFx > 0
+    ordnance !== undefined && !hasBrake && attack.bulletSpeedFx > 0 && ordnance.speedFx > 0
       ? ordnance.speedFx
       : attack.bulletSpeedFx;
   // A single aimed shot uses the exact normalized velocity instead of the 10-bit angle table.
@@ -461,9 +617,15 @@ export function spawnEnemyAttack(
     b.shape = attack.bulletShape;
     b.grazeEligible = attack.grazeEligible;
     b.sourceEnemyUid = sourceUid;
+    b.secondarySourceEnemyUid = -1;
     b.isBoss = isBoss;
     const isBeam = populateBeamFields(b, attack);
+    b.bindToSource = isBeam ? attack.bindToSource !== false : false;
+    b.beamAngVelAng = attack.beamAngVelAng ?? 0;
+    b.brakeAfterTicks = attack.brakeAfterTicks ?? 0;
     if (isBeam) {
+      b.vx = 0;
+      b.vy = 0;
       spawnedBeam = true;
       if (b.telegraphTicks > 0) spawnedTelegraphBeam = true;
     }
@@ -537,6 +699,21 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number): voi
       }
       continue;
     }
+    if (b.bindToSource) {
+      // Bound beams store per-tick source displacement in (vx, vy) for 120/144 Hz interpolation
+      // and NEVER integrate b.x += b.vx; `syncBoundBossBeams` snaps origin & advances sweep angle.
+      b.ageTicks += 1;
+      if (b.ageTicks > b.maxAgeTicks) {
+        freeSlot(bullets, i);
+      }
+      continue;
+    }
+    if (b.brakeAfterTicks > 0 && b.ageTicks >= b.brakeAfterTicks) {
+      b.vx = divTrunc(b.vx, 2);
+      b.vy = divTrunc(b.vy, 2);
+      if (absInt(b.vx) <= 4) b.vx = 0;
+      if (absInt(b.vy) <= 4) b.vy = 0;
+    }
     b.x += b.vx;
     b.y += b.vy;
     b.ageTicks += 1;
@@ -546,11 +723,51 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number): voi
   }
 }
 
+function spawnMortarImpactOrbs(world: WorldState, x: number, y: number, count: number): void {
+  if (count <= 0) return;
+  if (x < 0 || x > PLAYFIELD_W_FX || y < 0 || y > PLAYFIELD_H_FX) return;
+  const step = divTrunc(1024, count);
+  for (let i = 0; i < count; i++) {
+    const idx = allocEnemyBullet(world);
+    if (idx === -1) return;
+    const b = world.pools.enemyBullets[idx] as EnemyBulletSlot;
+    const ang = (step * i) & ANGLE_MASK;
+    b.x = x;
+    b.y = y;
+    b.vx = fxMul(fxCos(ang), ENEMY_BULLET_SLOW_FX);
+    b.vy = fxMul(fxSin(ang), ENEMY_BULLET_SLOW_FX);
+    b.angleAng = ang;
+    b.radiusFx = MORTAR_BURST_ORB_RADIUS_FX;
+    b.damageSub = MORTAR_BURST_ORB_DAMAGE_SUB;
+    b.shape = 'orb';
+    b.grazeEligible = true;
+    b.isBoss = true;
+    b.sourceEnemyUid = BOSS_HULL_SOURCE_UID;
+    b.maxAgeTicks = ENEMY_BULLET_MAX_AGE_TICKS;
+  }
+}
+
 function stepHazards(world: WorldState): void {
   const hazards = world.pools.hazards;
   for (let i = 0; i < hazards.length; i++) {
     const h = hazards[i] as HazardSlot;
     if (!h.active) continue;
+    if (h.telegraphTicks > 0) {
+      h.telegraphTicks -= 1;
+      if (h.telegraphTicks === 0 && h.kind === 'mortar_zone') {
+        const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
+        if (cue !== null) {
+          cue.kind = 'mortar_impact';
+          cue.xFx = h.x;
+          cue.yFx = h.y;
+        }
+        if (h.budgetRemainingSub > 0) {
+          spawnMortarImpactOrbs(world, h.x, h.y, h.budgetRemainingSub);
+          h.budgetRemainingSub = 0;
+        }
+      }
+      continue;
+    }
     h.remainingTicks -= 1;
     if (h.remainingTicks <= 0) freeSlot(hazards, i);
   }

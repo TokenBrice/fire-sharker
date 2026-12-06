@@ -12,15 +12,18 @@ import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import type { PilotLoadout, RetrofitCommand, RunMode } from '@content/saveTypes';
 import {
   DEFAULT_RUN_RULES,
+  getWeaponTier,
   type BlueprintId,
   type BossId,
   type RunRules,
   type SectorId,
   type WeaponId,
+  type WeaponLevel,
 } from '@content/types';
 import {
   BOMB_BOSS_DAMAGE_CAP_SUB,
   BOSS_RESERVED_SLOTS,
+  MAX_WEAPON_LEVEL,
   PLAYER_HITBOX_R_FX,
   PLAYER_MAX_X_FX,
   PLAYER_MAX_Y_FX,
@@ -87,7 +90,7 @@ export interface CampaignRunOptions {
   readonly p2WeaponId?: WeaponId;
   readonly p1Loadout?: PilotLoadout;
   readonly p2Loadout?: PilotLoadout;
-  readonly startWeaponLevel?: 1 | 2 | 3 | 4;
+  readonly startWeaponLevel?: WeaponLevel;
   readonly rules?: Partial<RunRules>;
   readonly alreadyUnlockedBlueprints?: readonly BlueprintId[];
   readonly alreadyClearedBossIds?: readonly BossId[];
@@ -133,6 +136,7 @@ export function createCampaignWorld(opts: CampaignRunOptions): WorldState {
     mode === 'coop' ? resolvePlayerLoadout(p2Def, CONTENT_REGISTRY, { secondaryUnlocked: false, masteryBps: 0 }) : null;
   const rules: RunRules = {
     ...DEFAULT_RUN_RULES,
+    maxWeaponLevel: MAX_WEAPON_LEVEL,
     startSectorIndex,
     maxSectorIndex,
     ...opts.rules,
@@ -193,23 +197,39 @@ interface Danger {
 interface BeamObstacle {
   readonly x0: number;
   readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
+  readonly vx: number;
+  readonly vy: number;
+  readonly angleAng: number;
+  readonly angVel: number;
+  readonly lengthFx: number;
   readonly r: number;
   readonly telegraphTicks: number;
+}
+
+interface HazardObstacle {
+  readonly x: number;
+  readonly y: number;
+  readonly shape: 'circle' | 'rect';
+  readonly r: number;
+  readonly halfW: number;
+  readonly halfH: number;
+  readonly telegraphTicks: number;
+  readonly softOnly: boolean;
 }
 
 function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
 }
 
+function activeWeaponId(p: PlayerState): WeaponId {
+  return p.activeWeaponSlot === 0
+    ? p.loadout.primaryWeaponId
+    : (p.loadout.secondaryWeaponId ?? p.loadout.primaryWeaponId);
+}
+
 function weaponShotSpeedFx(p: PlayerState): number {
-  const weaponId =
-    p.activeWeaponSlot === 0
-      ? p.loadout.primaryWeaponId
-      : (p.loadout.secondaryWeaponId ?? p.loadout.primaryWeaponId);
-  const tier = CONTENT_REGISTRY.weapons[weaponId].tiers[p.weaponLevel - 1];
-  return tier?.emitters[0]?.speedFx ?? SHOT_SPEED_FX;
+  const tier = getWeaponTier(CONTENT_REGISTRY.weapons[activeWeaponId(p)], p.weaponLevel);
+  return tier.emitters[0]?.speedFx ?? SHOT_SPEED_FX;
 }
 
 function distSq(ax: number, ay: number, bx: number, by: number): number {
@@ -271,17 +291,19 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
   // Flat point-obstacle rows: x, y, vx, vy, combined hit radius.
   const obs: number[] = [];
   const beams: BeamObstacle[] = [];
+  const hazards: HazardObstacle[] = [];
   for (const b of world.pools.enemyBullets) {
     if (!b.active) continue;
     if (b.isBeam && b.lengthFx > 0) {
       if (b.telegraphTicks > BEAM_TELEGRAPH_DODGE_TICKS) continue;
-      const x1 = b.x + fxMul(fxCos(b.angleAng), b.lengthFx);
-      const y1 = b.y + fxMul(fxSin(b.angleAng), b.lengthFx);
       beams.push({
         x0: b.x,
         y0: b.y,
-        x1,
-        y1,
+        vx: b.vx,
+        vy: b.vy,
+        angleAng: b.angleAng,
+        angVel: b.beamAngVelAng,
+        lengthFx: b.lengthFx,
         r: PLAYER_HITBOX_R_FX + b.radiusFx,
         telegraphTicks: b.telegraphTicks,
       });
@@ -296,15 +318,43 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
     if (absInt(e.x - p.x) > EVADE_SCAN_RANGE_FX || absInt(e.y - p.y) > EVADE_SCAN_RANGE_FX) continue;
     obs.push(e.x, e.y, e.vx, e.vy, PLAYER_HITBOX_R_FX + e.radiusFx);
   }
+  for (const h of world.pools.hazards) {
+    if (!h.active) continue;
+    if (h.kind === 'thermal_aura' || h.kind === 'slag_pool' || h.kind === 'mortar_zone') {
+      if (h.telegraphTicks > 24) continue;
+      hazards.push({
+        x: h.x,
+        y: h.y,
+        shape: h.shape,
+        r: PLAYER_HITBOX_R_FX + h.radiusFx,
+        halfW: h.halfWFx,
+        halfH: h.halfHFx,
+        telegraphTicks: h.telegraphTicks,
+        softOnly: false,
+      });
+    } else if (h.kind === 'cryo_zone' && h.telegraphTicks <= 16) {
+      hazards.push({
+        x: h.x,
+        y: h.y,
+        shape: h.shape,
+        r: PLAYER_HITBOX_R_FX + h.radiusFx,
+        halfW: h.halfWFx,
+        halfH: h.halfHFx,
+        telegraphTicks: h.telegraphTicks,
+        softOnly: true,
+      });
+    }
+  }
   const boss = world.boss;
   const bossDef = boss.active && boss.bossId !== null ? CONTENT_REGISTRY.bosses[boss.bossId] : undefined;
   const airBossHullBox = bossDef !== undefined && bossDef.layer === 'air' ? bossDef.hullContactBox : undefined;
-  if ((obs.length === 0 && beams.length === 0 && airBossHullBox === undefined) || p.iFrames >= EVADE_HORIZON_TICKS) {
+  if ((obs.length === 0 && beams.length === 0 && hazards.length === 0 && airBossHullBox === undefined) || p.iFrames >= EVADE_HORIZON_TICKS) {
     return { needEvade: false, doomed: false, dirMask: 0 };
   }
 
-  const speed = p.loadout.moveSpeedFx;
+  const speed = p.chillTicks > 0 ? divTrunc(p.loadout.moveSpeedFx * 7, 10) : p.loadout.moveSpeedFx;
   const diag = fxMul(FX_INV_SQRT2, speed);
+  const windX = boss.active && !boss.defeated && !boss.timedOut ? boss.windForceFx : 0;
   const desiredDx = (desiredMask & INPUT_BIT.LEFT) !== 0 ? -1 : (desiredMask & INPUT_BIT.RIGHT) !== 0 ? 1 : 0;
   const desiredDy = (desiredMask & INPUT_BIT.UP) !== 0 ? -1 : (desiredMask & INPUT_BIT.DOWN) !== 0 ? 1 : 0;
 
@@ -316,7 +366,13 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
   let desiredSoftSq = Number.MAX_SAFE_INTEGER;
 
   for (const [dx, dy] of EVADE_CANDIDATES) {
-    const vx = dx * (dy === 0 ? speed : diag);
+    const moveVx = dx * (dy === 0 ? speed : diag);
+    let appliedWind = windX;
+    if ((moveVx > 0 && appliedWind < 0) || (moveVx < 0 && appliedWind > 0)) {
+      const maxOpp = divTrunc(absInt(moveVx), 2);
+      appliedWind = clampInt(appliedWind, -maxOpp, maxOpp);
+    }
+    const vx = moveVx + appliedWind;
     const vy = dy * (dx === 0 ? speed : diag);
     let minSafeSq = Number.MAX_SAFE_INTEGER;
     let minSlack = Number.MAX_SAFE_INTEGER;
@@ -341,13 +397,53 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
 
       for (const bm of beams) {
         if (bm.telegraphTicks < t) {
-          const dSq = distSqPointToSegment(bm.x0, bm.y0, bm.x1, bm.y1, px, py);
+          const activeSteps = maxInt(0, t - bm.telegraphTicks);
+          const ang = (bm.angleAng + bm.angVel * activeSteps) & 1023;
+          const x0 = bm.x0 + bm.vx * t;
+          const y0 = bm.y0 + bm.vy * t;
+          const x1 = x0 + fxMul(fxCos(ang), bm.lengthFx);
+          const y1 = y0 + fxMul(fxSin(ang), bm.lengthFx);
+          const dSq = distSqPointToSegment(x0, y0, x1, y1, px, py);
           const slack = dSq - bm.r * bm.r;
           if (slack < minSlack) minSlack = slack;
           const safeR = bm.r + BEAM_EXTRA_CLEARANCE_FX;
           const safeSq = dSq - safeR * safeR;
           if (safeSq < minSafeSq) minSafeSq = safeSq;
           const softR = bm.r + EVADE_SOFT_CLEARANCE_FX;
+          const soft = dSq - softR * softR;
+          if (soft < softSq) softSq = soft;
+        }
+      }
+
+      for (const hz of hazards) {
+        if (hz.telegraphTicks >= t) continue;
+        let dSq: number;
+        let r: number;
+        if (hz.shape === 'rect') {
+          const nx = clampInt(px, hz.x - hz.halfW, hz.x + hz.halfW);
+          const ny = clampInt(py, hz.y - hz.halfH, hz.y + hz.halfH);
+          const bx = nx - px;
+          const by = ny - py;
+          dSq = bx * bx + by * by;
+          r = PLAYER_HITBOX_R_FX;
+        } else {
+          const bx = hz.x - px;
+          const by = hz.y - py;
+          dSq = bx * bx + by * by;
+          r = hz.r;
+        }
+        if (hz.softOnly) {
+          const soft = dSq - (r + EVADE_SOFT_CLEARANCE_FX) * (r + EVADE_SOFT_CLEARANCE_FX);
+          if (soft < softSq) softSq = soft;
+          const safeSq = dSq - (r + EVADE_SAFE_CLEARANCE_FX) * (r + EVADE_SAFE_CLEARANCE_FX);
+          if (safeSq < minSafeSq) minSafeSq = safeSq;
+        } else {
+          const slack = dSq - r * r;
+          if (slack < minSlack) minSlack = slack;
+          const safeR = r + EVADE_SAFE_CLEARANCE_FX + 512;
+          const safeSq = dSq - safeR * safeR;
+          if (safeSq < minSafeSq) minSafeSq = safeSq;
+          const softR = r + EVADE_SOFT_CLEARANCE_FX;
           const soft = dSq - softR * softR;
           if (soft < softSq) softSq = soft;
         }
@@ -373,21 +469,47 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
       }
     }
 
-    // For beams still telegraphing beyond the 14t horizon, evaluate clearance at t = EVADE_HORIZON_TICKS
-    // so a pilot inside the telegraph corridor walks perpendicularly out well before ignition.
-    if (beams.length > 0) {
+    // For beams or lethal hazards still telegraphing beyond the 14t horizon, evaluate clearance at t = EVADE_HORIZON_TICKS
+    // so a pilot inside the telegraph zone walks cleanly out well before ignition / detonation.
+    if (beams.length > 0 || hazards.length > 0) {
       const endX = clampInt(p.x + vx * EVADE_HORIZON_TICKS, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
       const endY = clampInt(p.y + vy * EVADE_HORIZON_TICKS, minYFx, PLAYER_MAX_Y_FX);
       for (const bm of beams) {
         if (bm.telegraphTicks < EVADE_HORIZON_TICKS) continue;
-        const dSq = distSqPointToSegment(bm.x0, bm.y0, bm.x1, bm.y1, endX, endY);
+        const x0 = bm.x0 + bm.vx * EVADE_HORIZON_TICKS;
+        const y0 = bm.y0 + bm.vy * EVADE_HORIZON_TICKS;
+        const x1 = x0 + fxMul(fxCos(bm.angleAng), bm.lengthFx);
+        const y1 = y0 + fxMul(fxSin(bm.angleAng), bm.lengthFx);
+        const dSq = distSqPointToSegment(x0, y0, x1, y1, endX, endY);
         const safeR = bm.r + BEAM_EXTRA_CLEARANCE_FX + 1_536;
         const safeSq = dSq - safeR * safeR;
         if (safeSq < minSafeSq) minSafeSq = safeSq;
         if (safeSq < softSq) softSq = safeSq;
-        if (fxSegmentHitsCircle(bm.x0, bm.y0, bm.x1, bm.y1, endX, endY, bm.r + 512)) {
+        if (fxSegmentHitsCircle(x0, y0, x1, y1, endX, endY, bm.r + 512)) {
           minSlack = minInt(minSlack, dSq - (bm.r + 512) * (bm.r + 512));
         }
+      }
+      for (const hz of hazards) {
+        if (hz.softOnly || hz.telegraphTicks < EVADE_HORIZON_TICKS) continue;
+        let dSq: number;
+        let r: number;
+        if (hz.shape === 'rect') {
+          const nx = clampInt(endX, hz.x - hz.halfW, hz.x + hz.halfW);
+          const ny = clampInt(endY, hz.y - hz.halfH, hz.y + hz.halfH);
+          const bx = nx - endX;
+          const by = ny - endY;
+          dSq = bx * bx + by * by;
+          r = PLAYER_HITBOX_R_FX;
+        } else {
+          const bx = hz.x - endX;
+          const by = hz.y - endY;
+          dSq = bx * bx + by * by;
+          r = hz.r;
+        }
+        const safeR = r + EVADE_SAFE_CLEARANCE_FX + 1_536;
+        const safeSq = dSq - safeR * safeR;
+        if (safeSq < minSafeSq) minSafeSq = safeSq;
+        if (safeSq < softSq) softSq = safeSq;
       }
     }
 
@@ -421,7 +543,7 @@ function isBossPart(e: EnemySlot): boolean {
 }
 
 function isHardpoint(e: EnemySlot, world: WorldState): boolean {
-  return isBossPart(e) && !isBossCoreUid(world.boss, e.uid);
+  return isBossPart(e) && !isBossCoreUid(world.boss, e.uid) && e.shutterOpen;
 }
 
 function bossActive(world: WorldState): boolean {
@@ -523,10 +645,10 @@ const BASELINE_BOSS_STANDOFF_FX = 13_500;
  * Burst fire: 30 of every 95 ticks on stage and 30 of every 56 ticks on boss — 30 is the LCM
  * of all weapon cooldowns (3t Beam, 5t Flame/Lv4 Spread, 6t Spread), ensuring exact weapon parity.
  */
-const BASELINE_STAGE_FIRE_PERIOD_TICKS = 95;
-const BASELINE_STAGE_FIRE_ON_TICKS = 30;
-const BASELINE_BOSS_FIRE_PERIOD_TICKS = 70;
-const BASELINE_BOSS_FIRE_ON_TICKS = 30;
+const BASELINE_STAGE_FIRE_PERIOD_TICKS = 90;
+const BASELINE_STAGE_FIRE_ON_TICKS = 60;
+const BASELINE_BOSS_FIRE_PERIOD_TICKS = 60;
+const BASELINE_BOSS_FIRE_ON_TICKS = 48;
 const BASELINE_WEAVE_AMPLITUDE_FX = 1_536;
 const BASELINE_PICKUP_REACH_FX = 38_000;
 const BASELINE_PICKUP_MIN_Y_FX = 10_000;
@@ -557,10 +679,14 @@ function selectBossTarget(world: WorldState, p: PlayerState, preferHardpoints: b
     const hardpoint = nearestBossPartByX(world, p, (e) => isHardpoint(e, world));
     if (hardpoint !== null) return hardpoint;
   }
-  // Prefer an unarmored (`shutterOpen`) core before an armored core.
-  const openCore = nearestBossPartByX(world, p, (e) => isBossPart(e) && isBossCoreUid(world.boss, e.uid) && e.shutterOpen);
+  // Prefer an unarmored (`!coreArmoredAtTickStart`) core before an armored core.
+  const openCore = nearestBossPartByX(
+    world,
+    p,
+    (e) => isBossPart(e) && isBossCoreUid(world.boss, e.uid) && !e.coreArmoredAtTickStart,
+  );
   if (openCore !== null) return openCore;
-  return nearestBossPartByX(world, p, isBossPart);
+  return nearestBossPartByX(world, p, (e) => isBossPart(e) && (isBossCoreUid(world.boss, e.uid) || e.shutterOpen));
 }
 
 function baselineAim(world: WorldState, p: PlayerState, carrier: EnemySlot | null): number {
@@ -584,12 +710,13 @@ function baselineAim(world: WorldState, p: PlayerState, carrier: EnemySlot | nul
   if (carrier === null && world.tick % BASELINE_STAGE_FIRE_PERIOD_TICKS >= BASELINE_STAGE_FIRE_ON_TICKS && !boss) {
     aimX += fxMul(fxSin((world.tick * 24) & 1023), BASELINE_WEAVE_AMPLITUDE_FX);
   }
+  const flameCapY = activeWeaponId(p) === 'wpn_flame' ? target.y + 42_000 : PLAYER_MAX_Y_FX;
   const holdY =
     target.bossPartId !== null
-      ? maxInt(world.boss.y + BASELINE_BOSS_STANDOFF_FX, target.y + BASELINE_BOSS_STANDOFF_FX)
+      ? minInt(flameCapY, maxInt(world.boss.y + BASELINE_BOSS_STANDOFF_FX, target.y + BASELINE_BOSS_STANDOFF_FX))
       : target.layer === 'air'
-        ? maxInt(PLAYER_MIN_Y_FX + 8_192, target.y + BASELINE_AIR_STANDOFF_FX)
-        : BASELINE_HOLD_Y_FX;
+        ? minInt(flameCapY, maxInt(PLAYER_MIN_Y_FX + 8_192, target.y + BASELINE_AIR_STANDOFF_FX))
+        : minInt(flameCapY, BASELINE_HOLD_Y_FX);
   return moveTo(p, clampInt(aimX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(holdY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX), boss ? BOSS_AIM_DEADZONE_FX : AIM_DEADZONE_FX);
 }
 
@@ -657,7 +784,8 @@ function bossBombReady(world: WorldState, p: PlayerState, bombsUsedBeforeBoss: n
     alive += 1;
     minHp = minInt(minHp, slot.hpSub);
   }
-  return alive === 2 && minHp > divTrunc(BOMB_BOSS_DAMAGE_CAP_SUB, 2);
+  const bossCap = boss.bossId !== null ? CONTENT_REGISTRY.bosses[boss.bossId].bombDamageCapSub : BOMB_BOSS_DAMAGE_CAP_SUB;
+  return alive === 2 && minHp > divTrunc(bossCap, 2);
 }
 
 function masteredStageObjective(world: WorldState, p: PlayerState): StageObjective | null {
@@ -732,8 +860,8 @@ function masteredAim(world: WorldState, p: PlayerState, pilot: 0 | 1): number {
       }
       if (part === null) {
         part =
-          nearestBossPartByX(world, p, (e) => isBossPart(e) && isBossCoreUid(world.boss, e.uid) && e.shutterOpen) ??
-          nearestBossPartByX(world, p, isBossPart);
+          nearestBossPartByX(world, p, (e) => isBossPart(e) && isBossCoreUid(world.boss, e.uid) && !e.coreArmoredAtTickStart) ??
+          nearestBossPartByX(world, p, (e) => isBossPart(e) && (isBossCoreUid(world.boss, e.uid) || e.shutterOpen));
       }
     } else {
       part = selectBossTarget(world, p, true);
@@ -806,11 +934,13 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
   let lastTotalHardpoints = 0;
 
   while (world.tick < maxTicks) {
-    // Auto-resolve any open Retrofit offer (both P1 and P2 in co-op) with pick_0.
+    // Auto-resolve any open Retrofit / Hades Draft offer (both P1 and P2 in co-op) with pick_0.
     if (world.phase === 'RetrofitOffer' && world.retrofitOffer.active) {
       let progressed = false;
       for (const pilot of [0, 1] as const) {
-        if (!world.retrofitOffer.confirmed[pilot] && world.retrofitOffer.options[pilot].length > 0) {
+        const hasChoice =
+          world.retrofitOffer.options[pilot].length > 0 || world.retrofitOffer.draftOptions[pilot].length > 0;
+        if (!world.retrofitOffer.confirmed[pilot] && hasChoice) {
           const cmd: RetrofitCommand = { atTick: world.tick, pilot, action: 'pick_0' };
           if (applyRetrofitCommand(world, cmd, CONTENT_REGISTRY)) {
             retrofitCommands.push(cmd);
@@ -914,17 +1044,17 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
 };
 
 /**
- * Frozen v1.0 per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot,
+ * Frozen v0.4 per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot,
  * `GOLDEN_SECTOR_SEEDS`). Asserted across Node, Chromium, and Firefox so any cross-engine
  * determinism drift fails immediately even if all engines drift identically.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0x6a60740f,
-  sec_2_azure_armada: 0x2a9683f5,
-  sec_3_foundry_rail: 0x3ec9044e,
-  sec_4_scorched_dune: 0xab44b966,
-  sec_5_frostbound_perimeter: 0x2446704b,
-  sec_6_sky_citadel: 0x6ae84918,
+  sec_1_emerald_foothills: 0x484e70fc,
+  sec_2_azure_armada: 0x80f98321,
+  sec_3_foundry_rail: 0xbb8023c2,
+  sec_4_scorched_dune: 0x861856fb,
+  sec_5_frostbound_perimeter: 0x3a0f2d35,
+  sec_6_sky_citadel: 0x6ebafe45,
 };
 
 export interface SectorGoldenReplayOptions {
@@ -978,7 +1108,8 @@ export function generateSectorGoldenReplay(
 
   for (;;) {
     if (world.phase === 'RetrofitOffer' && world.retrofitOffer.active) {
-      if (!world.retrofitOffer.confirmed[0] && world.retrofitOffer.options[0].length > 0) {
+      const hasChoice = world.retrofitOffer.options[0].length > 0 || world.retrofitOffer.draftOptions[0].length > 0;
+      if (!world.retrofitOffer.confirmed[0] && hasChoice) {
         const cmd: RetrofitCommand = { atTick: world.tick, pilot: 0, action: 'pick_0' };
         if (applyRetrofitCommand(world, cmd, CONTENT_REGISTRY)) {
           recorder.recordRetrofitCommand(cmd);

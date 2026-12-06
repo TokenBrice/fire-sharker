@@ -297,9 +297,9 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker & wpn_rail Live Sim Mechanics',
     snapshotBossArmorAtTickStart(w1);
     const core1 = w1.pools.enemies.find((e) => e.active && e.uid === w1.boss.coreUid)!;
     const hardpoints = w1.pools.enemies.filter((e) => e.active && e.bossPartId !== null && e.uid !== w1.boss.coreUid);
-    // Core is armored while hardpoints in its armorGroup live (`!shutterOpen` pre-W2; also test explicit `coreArmoredAtTickStart = true`).
-    expect(core1.shutterOpen).toBe(false);
-    core1.coreArmoredAtTickStart = true;
+    // Core is armored via `coreArmoredAtTickStart` while `shutterOpen` stays strictly `true` (v0.4 Origin-Readability Law).
+    expect(core1.coreArmoredAtTickStart).toBe(true);
+    expect(core1.shutterOpen).toBe(true);
     expect(hardpoints.length).toBeGreaterThan(0);
 
     // Position P1 far to the side so straight needles miss the center core, isolating seeker target selection.

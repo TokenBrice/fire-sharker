@@ -807,7 +807,7 @@ describe('EMP and prototype bomb caps', () => {
     expect(p.bombs).toBe(0);
   });
 
-  it('the prototype Salvage EMP cuts the boss bomb budget to 36_000 SubHp', () => {
+  it('the prototype Salvage EMP cuts the boss bomb budget proportionally (60% of 25_200 = 15_120 SubHp on Colossus)', () => {
     const world = makeWorld({ bombBossDamageCapSub: 36_000 });
     spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
     const p = p1(world);
@@ -823,8 +823,8 @@ describe('EMP and prototype bomb caps', () => {
       damage += e.maxHpSub - e.hpSub;
       if (e.uid === world.boss.coreUid) coreHp = e.hpSub;
     }
-    expect(damage).toBe(36_000);
-    expect(coreHp).toBe(560_000);
+    expect(damage).toBe(15_120);
+    expect(coreHp).toBe(340_000);
   });
 
   it('resolving a prototype Salvage EMP loadout yields the 36_000 cap and the 50-bullet EMP cap', () => {

@@ -1,0 +1,341 @@
+/**
+ * Fire Sharker v0.4 — Pacing, Density, HP Scaling & Elite Mini-Boss Invariants (S1–S6).
+ *
+ * Verifies:
+ *  1. Fixed segment durations: S1 = 4,200t (70s), S2–S4 = 5,040t (84s), S5 = 5,280t (88s), S6 = 5,400t (90s).
+ *  2. Elastic transits upgraded to 3 fillerSubWaves + 1 finalSubWave (all air-only).
+ *  3. Zero empty tails: Solo T0 inter-spawn gap <= 120t, tail <= 120t (<= 135t if isBreatherTail),
+ *     and first fixed spawn after every elastic transit <= 45t.
+ *  4. Monotonic stage enemy density S1 < S2 < S3 < S4 < S5 < S6 (~185 -> ~225).
+ *  5. Combat HP scaling 1.0 / 1.5 / 2.2 / 2.9 / 3.5 / 4.0x with strict 10_000 exemption on
+ *     enemy_retrofit_zeppelin, P-carriers, and supply caches.
+ *  6. 4–5 P drops per sector (stage + boss Ph2 recovery).
+ *  7. 6 Elite Mini-Bosses (1/sector, isMiniBoss: true, emits miniboss_warning, 1.25x radius,
+ *     'large' explosion, par TTK <= 12s).
+ *  8. Live mastered Lv 6 Beam & Spread replay check: 0 stretches >= 180t with 0 visible enemies
+ *     and < 10% pre-boss dead air across all 6 sectors.
+ */
+import { describe, expect, it } from 'vitest';
+import { BOSSES } from '@content/bosses';
+import { ENEMIES } from '@content/enemies';
+import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
+import {
+  getWeaponTier,
+  type SectorDef,
+  type SectorId,
+  type SpawnEventDef,
+  type WeaponLevel,
+} from '@content/types';
+import { PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants';
+import { divTrunc, scaleBps } from '@sim/math/fixed';
+import { getEvents } from '@sim/state/events';
+import { createWorldState } from '@sim/state/world';
+import { stepWorld } from '@sim/step';
+import { applyRetrofitCommand, resolvePlayerLoadout } from '@sim/systems/progression';
+import { spawnEnemyFromEvent } from '@sim/systems/timeline';
+import { campaignBotInput, createCampaignWorld, createStarterPilotLoadout } from './bots/campaignBots';
+
+const SECTORS: readonly SectorDef[] = CONTENT_REGISTRY.sectorOrder.map((id) => CONTENT_REGISTRY.sectors[id]);
+
+const EXPECTED_FIXED_TICKS: Readonly<Record<SectorId, number>> = {
+  sec_1_emerald_foothills: 4_200,
+  sec_2_azure_armada: 5_040,
+  sec_3_foundry_rail: 5_040,
+  sec_4_scorched_dune: 5_040,
+  sec_5_frostbound_perimeter: 5_280,
+  sec_6_sky_citadel: 5_400,
+};
+
+const EXPECTED_COMBAT_HP_SCALE: Readonly<Record<SectorId, number>> = {
+  sec_1_emerald_foothills: 10_000,
+  sec_2_azure_armada: 15_000,
+  sec_3_foundry_rail: 22_000,
+  sec_4_scorched_dune: 29_000,
+  sec_5_frostbound_perimeter: 35_000,
+  sec_6_sky_citadel: 40_000,
+};
+
+const PAR_LEVEL_BY_SECTOR: Readonly<Record<SectorId, WeaponLevel>> = {
+  sec_1_emerald_foothills: 2,
+  sec_2_azure_armada: 3,
+  sec_3_foundry_rail: 4,
+  sec_4_scorched_dune: 5,
+  sec_5_frostbound_perimeter: 6,
+  sec_6_sky_citadel: 6,
+};
+
+function isSoloT0(ev: SpawnEventDef): boolean {
+  return ev.coopOnly !== true && (ev.minThreatRank ?? 0) === 0;
+}
+
+function isExemptFromHpScale(ev: SpawnEventDef): boolean {
+  const def = ENEMIES[ev.enemyId];
+  const drop = ev.guaranteedDrop ?? def.guaranteedDrop;
+  if (ev.enemyId === 'enemy_retrofit_zeppelin') return true;
+  if (drop === 'power' || drop === 'retrofit_crate' || drop === 'blueprint_fragment') return true;
+  if (def.tags.includes('supply')) return true;
+  return false;
+}
+
+function expectedSoloT0StageEnemies(sector: SectorDef): number {
+  let total = 0;
+  for (const seg of sector.segments) {
+    if (seg.kind === 'fixed_set_piece') {
+      for (const ev of seg.events) {
+        if (isSoloT0(ev)) total += ev.count;
+      }
+    } else if (seg.kind === 'elastic_transit') {
+      for (const sw of [...seg.fillerSubWaves, seg.finalSubWave]) {
+        let weighted = 0;
+        let wSum = 0;
+        for (const v of sw.variants) {
+          let vCount = 0;
+          for (const ev of v.events) {
+            if (isSoloT0(ev)) vCount += ev.count;
+          }
+          weighted += vCount * v.weight;
+          wSum += v.weight;
+        }
+        if (wSum > 0) total += Math.round(weighted / wSum);
+      }
+    }
+  }
+  return total;
+}
+
+function countStageAndBossPowerDrops(sector: SectorDef): { stage: number; total: number } {
+  let stage = 0;
+  for (const seg of sector.segments) {
+    if (seg.kind === 'fixed_set_piece') {
+      for (const ev of seg.events) {
+        if (!isSoloT0(ev)) continue;
+        const drop = ev.guaranteedDrop ?? ENEMIES[ev.enemyId].guaranteedDrop;
+        if (drop === 'power') stage += ev.count;
+      }
+    } else if (seg.kind === 'elastic_transit') {
+      for (const sw of [...seg.fillerSubWaves, seg.finalSubWave]) {
+        const v0 = sw.variants[0];
+        if (v0 === undefined) continue;
+        let c0 = 0;
+        for (const ev of v0.events) {
+          if (!isSoloT0(ev)) continue;
+          const drop = ev.guaranteedDrop ?? ENEMIES[ev.enemyId].guaranteedDrop;
+          if (drop === 'power') c0 += ev.count;
+        }
+        stage += c0;
+      }
+    }
+  }
+  let bossP = 0;
+  if (sector.bossId !== null) {
+    for (const ph of BOSSES[sector.bossId].phases) {
+      for (const ev of ph.spawnEvents) {
+        if (!isSoloT0(ev)) continue;
+        const drop = ev.guaranteedDrop ?? ENEMIES[ev.enemyId].guaranteedDrop;
+        if (drop === 'power') bossP += ev.count;
+      }
+    }
+  }
+  return { stage, total: stage + bossP };
+}
+
+describe('v0.4 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S6)', () => {
+  it('enforces +40% fixed durations, 3 elastic filler waves, zero empty tails (<= 120t / <= 135t breather) and post-elastic start <= 45t', () => {
+    for (const sector of SECTORS) {
+      let fixedSum = 0;
+      for (let sIdx = 0; sIdx < sector.segments.length; sIdx++) {
+        const seg = sector.segments[sIdx]!;
+        if (seg.kind === 'elastic_transit') {
+          expect(seg.fillerSubWaves, `${sector.id} seg ${seg.index} fillerSubWaves`).toHaveLength(3);
+          for (const sw of [...seg.fillerSubWaves, seg.finalSubWave]) {
+            for (const v of sw.variants) {
+              for (const ev of v.events) {
+                expect(ENEMIES[ev.enemyId].layer, `${sector.id} elastic seg ${seg.index} air-only`).toBe('air');
+              }
+            }
+          }
+          continue;
+        }
+        if (seg.kind !== 'fixed_set_piece') continue;
+
+        fixedSum += seg.durationTicks;
+        const soloTicks: number[] = [];
+        for (const ev of seg.events) {
+          if (!isSoloT0(ev)) continue;
+          for (let i = 0; i < ev.count; i++) soloTicks.push(ev.atTick + i * ev.spacingTicks);
+        }
+        soloTicks.sort((a, b) => a - b);
+        expect(soloTicks.length, `${sector.id} seg ${seg.index} non-empty`).toBeGreaterThan(0);
+
+        const prevSeg = sIdx > 0 ? sector.segments[sIdx - 1] : undefined;
+        if (prevSeg?.kind === 'elastic_transit') {
+          expect(soloTicks[0]!, `${sector.id} seg ${seg.index} first spawn after elastic <= 45t`).toBeLessThanOrEqual(45);
+        } else {
+          expect(soloTicks[0]!, `${sector.id} seg ${seg.index} first spawn <= 60t`).toBeLessThanOrEqual(60);
+        }
+
+        for (let i = 1; i < soloTicks.length; i++) {
+          const gap = soloTicks[i]! - soloTicks[i - 1]!;
+          expect(gap, `${sector.id} seg ${seg.index} gap at t=${soloTicks[i - 1]}..${soloTicks[i]}`).toBeLessThanOrEqual(120);
+        }
+
+        const tailGap = seg.durationTicks - soloTicks[soloTicks.length - 1]!;
+        const tailLimit = seg.isBreatherTail === true ? 135 : 120;
+        expect(tailGap, `${sector.id} seg ${seg.index} tailGap=${tailGap} <= ${tailLimit}`).toBeLessThanOrEqual(tailLimit);
+      }
+
+      expect(fixedSum, `${sector.id} fixed total ticks`).toBe(EXPECTED_FIXED_TICKS[sector.id]);
+    }
+  });
+
+  it('enforces monotonic stage enemy density S1 < S2 < S3 < S4 < S5 < S6 (~185 -> ~225) and 4–5 P drops per sector', () => {
+    const counts = SECTORS.map((s) => expectedSoloT0StageEnemies(s));
+    expect(counts[0]!, `S1 count=${counts[0]}`).toBeGreaterThanOrEqual(170);
+    expect(counts[0]!, `S1 count=${counts[0]}`).toBeLessThanOrEqual(200);
+    expect(counts[5]!, `S6 count=${counts[5]}`).toBeGreaterThanOrEqual(210);
+    for (let i = 1; i < counts.length; i++) {
+      expect(counts[i]!, `monotonic density ${SECTORS[i]!.id} (${counts[i]}) > ${SECTORS[i - 1]!.id} (${counts[i - 1]})`).toBeGreaterThan(
+        counts[i - 1]!,
+      );
+    }
+
+    for (const sector of SECTORS) {
+      const pDrops = countStageAndBossPowerDrops(sector);
+      expect(pDrops.stage, `${sector.id} stage P drops`).toBeGreaterThanOrEqual(4);
+      expect(pDrops.stage, `${sector.id} stage P drops`).toBeLessThanOrEqual(5);
+      expect(pDrops.total, `${sector.id} total P drops`).toBeGreaterThanOrEqual(4);
+      expect(pDrops.total, `${sector.id} total P drops`).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it('applies exact S1–S6 combat HP scaling (1.0..4.0x) while strictly exempting Zeppelins, P-carriers & supply caches', () => {
+    for (const sector of SECTORS) {
+      const expectedScale = EXPECTED_COMBAT_HP_SCALE[sector.id];
+      for (const seg of sector.segments) {
+        const eventLists: (readonly SpawnEventDef[])[] =
+          seg.kind === 'fixed_set_piece'
+            ? [seg.events]
+            : seg.kind === 'elastic_transit'
+              ? [...seg.fillerSubWaves, seg.finalSubWave].flatMap((sw) => sw.variants.map((v) => v.events))
+              : [];
+        for (const events of eventLists) {
+          for (const ev of events) {
+            if (ev.isMiniBoss === true) continue;
+            if (isExemptFromHpScale(ev)) {
+              expect(ev.hpScaleBps, `${sector.id} ${ev.enemyId} exempt hpScaleBps`).toBe(10_000);
+            } else {
+              expect(ev.hpScaleBps, `${sector.id} ${ev.enemyId} combat hpScaleBps`).toBe(expectedScale);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('defines 1 elite mini-boss per sector emitting miniboss_warning, 1.25x radius, large explosion & <= 12s par TTK', () => {
+    const baseSpread = CONTENT_REGISTRY.weapons.wpn_spread;
+    for (const sector of SECTORS) {
+      const miniBosses: SpawnEventDef[] = [];
+      for (const seg of sector.segments) {
+        if (seg.kind !== 'fixed_set_piece') continue;
+        for (const ev of seg.events) {
+          if (ev.isMiniBoss === true) miniBosses.push(ev);
+        }
+      }
+      expect(miniBosses, `${sector.id} has exactly 1 mini-boss`).toHaveLength(1);
+      const mb = miniBosses[0]!;
+      const def = ENEMIES[mb.enemyId];
+      const hpSub = scaleBps(def.maxHpSub, mb.hpScaleBps);
+
+      // Compute par single-target DPS for Spread at sector par level (including armor reduction).
+      const tier = getWeaponTier(baseSpread, PAR_LEVEL_BY_SECTOR[sector.id]);
+      let perVolley = 0;
+      for (const em of tier.emitters) perVolley += em.damageSub * em.count;
+      const rawDpsSub = divTrunc(perVolley * TICK_HZ, tier.cooldownTicks);
+      const effDpsSub = scaleBps(rawDpsSub, 10_000 - def.armorBps);
+      const parTtkSec = hpSub / Math.max(1, effDpsSub);
+      expect(parTtkSec, `${sector.id} mini-boss ${mb.enemyId} par TTK=${parTtkSec.toFixed(1)}s <= 12s`).toBeLessThanOrEqual(12);
+
+      // Verify timeline spawn sets 1.25x radius, 'large' explosion, and emits 'miniboss_warning'.
+      const p1Lo = resolvePlayerLoadout(createStarterPilotLoadout('wpn_spread'), CONTENT_REGISTRY);
+      const world = createWorldState({
+        contentHash: CONTENT_HASH,
+        runSeed: 123,
+        mode: 'solo',
+        sectorId: sector.id,
+        sectorIndex: sector.index,
+        loadouts: [p1Lo, null],
+        startWeaponLevel: PAR_LEVEL_BY_SECTOR[sector.id],
+        initialAutofire: [false, false],
+        initialRerolls: 0,
+      });
+      spawnEnemyFromEvent(world, mb, 0, CONTENT_REGISTRY);
+      const spawned = world.pools.enemies.find((e) => e.active && e.enemyId === mb.enemyId);
+      expect(spawned).toBeDefined();
+      expect(spawned!.radiusFx).toBe(scaleBps(def.hitboxRadiusFx, 12_500));
+      expect(spawned!.explosionSize).toBe('large');
+      expect(getEvents(world.events).some((ev) => ev.type === 'miniboss_warning' && ev.kind === mb.enemyId)).toBe(true);
+    }
+  });
+});
+
+describe('v0.4 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches (S1–S6)', () => {
+  it('mastered Lv 6 Beam & Spread suffer 0 stretches >= 180t with 0 visible enemies and < 10% pre-boss dead air across S1–S6', () => {
+    for (const weaponId of ['wpn_beam', 'wpn_spread'] as const) {
+      for (const sector of SECTORS) {
+        const world = createCampaignWorld({
+          style: 'mastered',
+          seed: 20260410 + sector.index,
+          startSectorId: sector.id,
+          maxSectorIndex: sector.index,
+          p1WeaponId: weaponId,
+          startWeaponLevel: 6,
+        });
+
+        let preBossTicks = 0;
+        let emptyTicks = 0;
+        let currentEmptyStreak = 0;
+        let maxEmptyStreak = 0;
+
+        for (let t = 0; t < 12_000; t++) {
+          if (world.phase === 'RetrofitOffer' && world.retrofitOffer.active) {
+            applyRetrofitCommand(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY);
+            continue;
+          }
+          if (world.phase !== 'Playing' || world.timeline.isBossSegment || world.boss.active) break;
+
+          const mask = campaignBotInput('mastered', world, 0, 0);
+          stepWorld(world, mask, 0, CONTENT_REGISTRY, { maxSectorIndex: sector.index });
+
+          if (world.timeline.isBossSegment || world.boss.active) break;
+          preBossTicks += 1;
+
+          let anyVisible = false;
+          for (const e of world.pools.enemies) {
+            if (e.active && e.hpSub > 0 && e.x >= -2_048 && e.x <= PLAYFIELD_W_FX + 2_048 && e.y >= -4_096 && e.y <= PLAYFIELD_H_FX) {
+              anyVisible = true;
+              break;
+            }
+          }
+          if (anyVisible) {
+            currentEmptyStreak = 0;
+          } else {
+            emptyTicks += 1;
+            currentEmptyStreak += 1;
+            if (currentEmptyStreak > maxEmptyStreak) maxEmptyStreak = currentEmptyStreak;
+          }
+        }
+
+        const deadAirRatio = emptyTicks / Math.max(1, preBossTicks);
+        expect(
+          maxEmptyStreak,
+          `${weaponId} ${sector.id} maxEmptyStreak=${maxEmptyStreak}t (deadAir=${(deadAirRatio * 100).toFixed(1)}%)`,
+        ).toBeLessThan(180);
+        expect(
+          deadAirRatio,
+          `${weaponId} ${sector.id} pre-boss dead air=${(deadAirRatio * 100).toFixed(1)}% < 10%`,
+        ).toBeLessThan(0.1);
+      }
+    }
+  });
+});

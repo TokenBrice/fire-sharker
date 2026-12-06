@@ -38,9 +38,15 @@ import { bankCurrentSectorRewards } from '@sim/systems/economy';
 /* ------------------------------------------------------------------ */
 
 const BOSS_ID = 'boss_s1_colossus' as const;
-const CORE_HP_SUB = 560_000;
-const TURRET_HP_SUB = 130_000;
+const CORE_HP_SUB = 340_000;
+const TURRET_HP_SUB = 55_000;
 const SOLO_TOTAL_HP_SUB = CORE_HP_SUB + 4 * TURRET_HP_SUB;
+const COLOSSUS_BOMB_CAP_SUB = 25_200;
+const COLOSSUS_TURRET_SALVAGE = 10;
+const COLOSSUS_CORE_SALVAGE = 84;
+const COLOSSUS_TIMEOUT_SALVAGE = 42;
+const COLOSSUS_DUP_BP_SALVAGE = 40;
+const COLOSSUS_DISMANTLE_BONUS = 36;
 const FIRST_CLEAR_BP = 'bp_mod_shield_graze_siphon' as const;
 
 const BASE_LOADOUT: ResolvedPilotLoadout = {
@@ -177,26 +183,26 @@ function detonateBomb(world: WorldState): void {
 /* ------------------------------------------------------------------ */
 
 describe('boss HP reconciliation', () => {
-  it('solo Colossus is 560_000 core + 4 x 130_000 turrets = 1_080_000 SubHp (10,800 HP)', () => {
+  it('solo Colossus is 340_000 core + 4 x 55_000 turrets = 560_000 SubHp (5,600 HP)', () => {
     const world = spawnBossWorld('solo');
     expect(coreSlot(world).maxHpSub).toBe(CORE_HP_SUB);
     expect(world.boss.coreMaxHpSub).toBe(CORE_HP_SUB);
     expect(turretSlots(world).map((t) => t.maxHpSub)).toEqual([TURRET_HP_SUB, TURRET_HP_SUB, TURRET_HP_SUB, TURRET_HP_SUB]);
     expect(world.boss.totalHardpoints).toBe(4);
     expect(totalBossHpSub(world)).toBe(SOLO_TOTAL_HP_SUB);
-    expect(divTrunc(totalBossHpSub(world), 100)).toBe(10_800);
+    expect(divTrunc(totalBossHpSub(world), 100)).toBe(5_600);
   });
 
-  it('co-op scales every part by 1.8x to 1_944_000 SubHp (19,440 HP) with identical bullet counts', () => {
+  it('co-op scales every part by 1.8x to 1_008_000 SubHp (10,080 HP) with identical bullet counts', () => {
     const bossDef = CONTENT_REGISTRY.bosses[BOSS_ID];
     expect(bossDef.coopHpScaleBps).toBe(COOP_BOSS_HP_SCALE_BPS);
 
     const coop = spawnBossWorld('coop');
-    expect(coreSlot(coop).maxHpSub).toBe(1_008_000);
-    expect(coop.boss.coreMaxHpSub).toBe(1_008_000);
-    expect(turretSlots(coop).map((t) => t.maxHpSub)).toEqual([234_000, 234_000, 234_000, 234_000]);
-    expect(totalBossHpSub(coop)).toBe(1_944_000);
-    expect(divTrunc(totalBossHpSub(coop), 100)).toBe(19_440);
+    expect(coreSlot(coop).maxHpSub).toBe(612_000);
+    expect(coop.boss.coreMaxHpSub).toBe(612_000);
+    expect(turretSlots(coop).map((t) => t.maxHpSub)).toEqual([99_000, 99_000, 99_000, 99_000]);
+    expect(totalBossHpSub(coop)).toBe(1_008_000);
+    expect(divTrunc(totalBossHpSub(coop), 100)).toBe(10_080);
 
     const profile = (world: WorldState): number[] => {
       const out: number[] = [];
@@ -319,18 +325,18 @@ describe('tick-start core armor', () => {
 /* ------------------------------------------------------------------ */
 
 describe('hardpoints-first bomb budget', () => {
-  it('spends the budget on turrets in declaration order before the core and never exceeds 60_000', () => {
+  it('spends the budget on turrets in declaration order before the core and never exceeds 25_200 (4.5% cap)', () => {
     const world = spawnBossWorld('solo');
     snapshotBossArmorAtTickStart(world);
     detonateBomb(world);
 
     const turrets = turretSlots(world);
-    expect(turrets[0]?.hpSub).toBe(TURRET_HP_SUB - 60_000);
+    expect(turrets[0]?.hpSub).toBe(TURRET_HP_SUB - COLOSSUS_BOMB_CAP_SUB);
     expect(turrets[1]?.hpSub).toBe(TURRET_HP_SUB);
     expect(turrets[2]?.hpSub).toBe(TURRET_HP_SUB);
     expect(turrets[3]?.hpSub).toBe(TURRET_HP_SUB);
     expect(coreSlot(world).hpSub).toBe(CORE_HP_SUB);
-    expect(totalBossDamageSub(world)).toBe(60_000);
+    expect(totalBossDamageSub(world)).toBe(COLOSSUS_BOMB_CAP_SUB);
   });
 
   it('routes the remainder to the core obeying the tick-start armor', () => {
@@ -343,10 +349,10 @@ describe('hardpoints-first bomb budget', () => {
     let dealt = 0;
     for (let i = 0; i < before.length; i++) dealt += at(before, i) - at(after, i);
 
-    // 4 x 5_000 to the turrets, then 25% of the 40_000 remainder into the armored core.
-    expect(dealt).toBe(30_000);
-    expect(dealt).toBeLessThanOrEqual(60_000);
-    expect(coreSlot(world).hpSub).toBe(CORE_HP_SUB - 10_000);
+    // 4 x 5_000 to the turrets, then 25% of the 5_200 remainder (1_300) into the armored core.
+    expect(dealt).toBe(21_300);
+    expect(dealt).toBeLessThanOrEqual(COLOSSUS_BOMB_CAP_SUB);
+    expect(coreSlot(world).hpSub).toBe(CORE_HP_SUB - 1_300);
   });
 });
 
@@ -377,7 +383,7 @@ describe('boss kill precedence', () => {
     expect(p.status).toBe('Alive');
     expect(p.deathbombWindowTicks).toBe(0);
     expect(p.iFrames).toBeGreaterThanOrEqual(RESPAWN_IFRAMES_TICKS);
-    expect(world.economy.currentSectorSalvage).toBe(180);
+    expect(world.economy.currentSectorSalvage).toBe(COLOSSUS_CORE_SALVAGE);
     expect(world.economy.bankedRewards.newBlueprints).toContain(FIRST_CLEAR_BP);
     expect(world.timeline.sectorClearGraceTicks).toBe(SECTOR_CLEAR_GRACE_TICKS);
     expect(world.timeline.sectorClearInvuln).toBe(true);
@@ -385,12 +391,12 @@ describe('boss kill precedence', () => {
     expect(p.capacitorGauge).toBe(10_000);
   });
 
-  it('a duplicate clear pays +150 Salvage instead of the first-clear blueprint', () => {
+  it('a duplicate clear pays +40 Salvage instead of the first-clear blueprint', () => {
     const unlocked = spawnBossWorld('solo');
     unlocked.boss.entryRemainingTicks = 0;
     coreSlot(unlocked).hpSub = 0;
     settleBossOutcome(unlocked, CONTENT_REGISTRY, [FIRST_CLEAR_BP]);
-    expect(unlocked.economy.currentSectorSalvage).toBe(180 + 150);
+    expect(unlocked.economy.currentSectorSalvage).toBe(COLOSSUS_CORE_SALVAGE + COLOSSUS_DUP_BP_SALVAGE);
     expect(unlocked.economy.bankedRewards.newBlueprints).not.toContain(FIRST_CLEAR_BP);
 
     const banked = spawnBossWorld('solo');
@@ -398,7 +404,7 @@ describe('boss kill precedence', () => {
     coreSlot(banked).hpSub = 0;
     banked.economy.bankedRewards.newBlueprints.push(FIRST_CLEAR_BP);
     settleBossOutcome(banked, CONTENT_REGISTRY, []);
-    expect(banked.economy.currentSectorSalvage).toBe(180 + 150);
+    expect(banked.economy.currentSectorSalvage).toBe(COLOSSUS_CORE_SALVAGE + COLOSSUS_DUP_BP_SALVAGE);
     expect(banked.economy.bankedRewards.newBlueprints.filter((id) => id === FIRST_CLEAR_BP)).toHaveLength(1);
   });
 });
@@ -408,7 +414,7 @@ describe('boss kill precedence', () => {
 /* ------------------------------------------------------------------ */
 
 describe('full dismantle', () => {
-  it('awards +140 Salvage and +100 fragment progress on top of the core kill', () => {
+  it('awards +30 Salvage and +100 fragment progress on top of the core kill', () => {
     const world = spawnBossWorld('solo');
     const boss = world.boss;
     boss.entryRemainingTicks = 0;
@@ -417,7 +423,7 @@ describe('full dismantle', () => {
 
     stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
     expect(world.boss.destroyedHardpoints).toBe(4);
-    expect(world.economy.currentSectorSalvage).toBe(140);
+    expect(world.economy.currentSectorSalvage).toBe(4 * COLOSSUS_TURRET_SALVAGE);
     // Fragment progress stays isolated mid-sector: 4 x 25 = 100 progress, nothing banked yet.
     expect(world.economy.bankedRewards.blueprintFragments).toBe(0);
     expect(world.economy.currentSectorFragmentProgress).toBe(100);
@@ -426,7 +432,9 @@ describe('full dismantle', () => {
 
     expect(boss.fullDismantled).toBe(true);
     expect(boss.defeated).toBe(true);
-    expect(world.economy.currentSectorSalvage).toBe(140 + 180 + 140);
+    expect(world.economy.currentSectorSalvage).toBe(
+      4 * COLOSSUS_TURRET_SALVAGE + COLOSSUS_CORE_SALVAGE + COLOSSUS_DISMANTLE_BONUS,
+    );
     expect(world.economy.bankedRewards.blueprintFragments).toBe(0);
     expect(world.economy.currentSectorFragmentProgress).toBe(200);
 
@@ -434,7 +442,9 @@ describe('full dismantle', () => {
     bankCurrentSectorRewards(world, 0, CONTENT_REGISTRY);
     expect(world.economy.bankedRewards.blueprintFragments).toBe(2);
     expect(world.economy.currentSectorFragmentProgress).toBe(0);
-    expect(world.economy.bankedRewards.salvage).toBe(460);
+    expect(world.economy.bankedRewards.salvage).toBe(
+      4 * COLOSSUS_TURRET_SALVAGE + COLOSSUS_CORE_SALVAGE + COLOSSUS_DISMANTLE_BONUS,
+    );
     expect(world.economy.currentSectorSalvage).toBe(0);
 
     const defeated = world.events.events
@@ -466,7 +476,7 @@ describe('boss timeout', () => {
     expect(boss.defeated).toBe(false);
     expect(boss.active).toBe(false);
     expect(boss.fullDismantled).toBe(false);
-    expect(world.economy.currentSectorSalvage).toBe(90);
+    expect(world.economy.currentSectorSalvage).toBe(COLOSSUS_TIMEOUT_SALVAGE);
     expect(world.economy.bankedRewards.newBlueprints).not.toContain(FIRST_CLEAR_BP);
     expect(activeBullets(world)).toBe(0);
     expect(p.capacitorGauge).toBe(10_000);

@@ -43,9 +43,9 @@ const SEED = 7;
 const CHECKPOINT_INTERVAL = 300;
 const CLONE_SNAPSHOT_TICK = 600;
 const CLONE_RESUME_TICK = 1_200;
-const BASELINE_CLEAR_MIN_TICKS = 8_500;
-const BASELINE_CLEAR_MAX_TICKS = 11_700;
-const MASTERED_CLEAR_MAX_TICKS = 6_800;
+const BASELINE_CLEAR_MIN_TICKS = 9_600;
+const BASELINE_CLEAR_MAX_TICKS = 14_400;
+const MASTERED_CLEAR_MAX_TICKS = 9_600;
 const BASELINE_MIN_SALVAGE = 260;
 const TIMING_GATE_SEEDS = [GOLDEN_REPLAY_SEED, 1, 777] as const;
 
@@ -241,10 +241,7 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
     for (const seed of TIMING_GATE_SEEDS) {
       const clearTimes: number[] = [];
       for (const weaponId of WEAPON_TRINITY) {
-        // Pre-W2 S1 Colossus still carries v1.0 10,800 HP (vs v0.4 derived 5,600 HP); seed Lv 2 par until WT2A updates boss HP.
-        const driver = new Sector1BotDriver('baseline', seed, weaponId);
-        driver.world.players[0].weaponLevel = 2;
-        const result = driver.run();
+        const result = runBaselineBot(seed, weaponId);
         const { world } = result;
         clearTimes.push(result.clearTicks);
         expect(
@@ -261,7 +258,7 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
         expect(world.economy.bankedRewards.newBlueprints, `${weaponId} seed ${seed}`).toContain('bp_mod_shield_graze_siphon');
         expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']);
         expect(world.players[0].stats.deaths, `${weaponId} seed ${seed}`).toBe(0);
-        expect(world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBeGreaterThanOrEqual(3);
+        expect(world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBeGreaterThanOrEqual(2);
         expect(result.replay.retrofitCommands, `${weaponId} seed ${seed}`).toHaveLength(1);
         expect(result.replay.retrofitCommands[0]).toMatchObject({ pilot: 0, action: 'pick_0' });
         expect(world.players[0].retrofits, `${weaponId} seed ${seed}`).toEqual([world.retrofitOffer.options[0][0]]);
@@ -299,17 +296,17 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
         expect(world.players[0].loadout.weaponMasteryBps, `${weaponId} seed ${seed}`).toBe(0);
         expectRegularCheckpoints(result);
 
-        // Guaranteed stage Red Blimps (6 P icons) -> Lv 3+1 before Boss Colossus on v0.4 [2,3,4,5,6] curve.
+        // Guaranteed 4 stage Red Blimps (4 P icons) -> Lv 2+2 before Boss Colossus on v0.4 [2,3,4,5,6] curve (+1 Boss Ph2 Blimp = Lv 3).
         const driver = new Sector1BotDriver('mastered', seed, weaponId);
         while (!driver.world.boss.active && (driver.world.phase === 'Playing' || driver.world.phase === 'RetrofitOffer')) {
           if (!driver.resolveOffer()) driver.step();
         }
         expect(driver.world.boss.active, `${weaponId} seed ${seed}`).toBe(true);
-        expect(driver.world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBe(3);
-        expect(driver.world.players[0].pProgress, `${weaponId} seed ${seed}`).toBe(1);
+        expect(driver.world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBe(2);
+        expect(driver.world.players[0].pProgress, `${weaponId} seed ${seed}`).toBe(2);
       }
     }
-  });
+  }, 60_000);
 
   it('low-hold human parity bot (y >= 280 px) survives and stays within +-25% stage kill-rate & boss-fight parity across all 3 weapons', () => {
     for (const seed of TIMING_GATE_SEEDS) {

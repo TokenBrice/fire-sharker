@@ -1,14 +1,17 @@
-// Fire Sharker v1.0 — Sector 5 "Frostbound Perimeter" stage script (Act III, 1.6x Salvage).
+// Fire Sharker v0.4 — Sector 5 "Frostbound Perimeter" stage script (Act III, 1.6x Salvage, 3.5x HP).
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - Central dark-cobalt glacial crevasse corridor ('water') strictly in x in [112, 158] px.
-//   - Twilight snow/ice shelves ('ice'/'concrete') on west [20, 102] and east [168, 250] px.
-//   - ALL S5 ground enemies (`enemy_radar_spire`, `enemy_turret_grid_node`, `enemy_fuel_depot`,
-//     `enemy_bomb_depot`) spawn strictly in x in [32, 96] px (xFracBps 1_200..3_500) OR
-//     x in [174, 238] px (xFracBps 6_500..8_800) with moveSpeedFx: 0.
+//   - ALL S5 ground enemies spawn strictly in west x in [32, 96] px (xFracBps 1_200..3_500)
+//     OR east x in [174, 238] px (xFracBps 6_500..8_800) with moveSpeedFx: 0.
 //   - Elastic transit segments (1, 3, 5) are strictly air-only (ZERO ground spawns).
+//   - Fixed total: 1_320 + 1_320 + 1_380 + 1_260 = 5_280t (88.0s).
+//   - 1 Elite Mini-Boss on seg 4 (Glacier Command Gunship, isMiniBoss: true, <= 12s par TTK).
+//   - 4 stage P drops (+ 1 Boss Ph2 Recovery Blimp = 5 P total).
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import { BGM_BOSS_SECTOR, type SectorDef } from '../types';
+
+const S5_HP = 35_000; // 3.5x combat HP (exempt: supply caches, P-carriers, Retrofit Zeppelin)
 
 export const SECTOR_5: SectorDef = {
   id: 'sec_5_frostbound_perimeter',
@@ -19,41 +22,60 @@ export const SECTOR_5: SectorDef = {
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 3,
   bossId: 'boss_s5_cryo_carrier',
-  clearNoHitBonusSalvage: 120,
+  clearNoHitBonusSalvage: 20,
   clearXpReward: 240,
   segments: [
-    /* ---- seg0: Frostbound Perimeter Outpost ---- */
+    /* ---- seg0: Frostbound Perimeter Outpost (1_320t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 0,
-      durationTicks: 1_020,
+      durationTicks: 1_320,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        // Radar Spire on west ice shelf [1_200..3_500]; destroys escort fire-rate boost when knocked out.
-        { atTick: 40, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
-          xFracBps: 2_300, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
+        { atTick: 35, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
+          xFracBps: 2_300, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
         { atTick: 80, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
-          xFracBps: 7_700, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 120, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 22,
-          xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
-        { atTick: 160, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 35,
-          xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+          xFracBps: 7_700, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 130, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 20,
+          xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 170, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 35,
+          xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP,
           path: 'ace_loop', coopOnly: true },
-        { atTick: 210, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+        { atTick: 230, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 260, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
-          xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: 10_000, path: 'strafe_h' },
+        { atTick: 290, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 45,
+          xFracBps: 2_800, xStepBps: 4_400, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+        { atTick: 325, enemyId: 'enemy_cryo_interceptor', count: 7, spacingTicks: 10,
+          xFracBps: 1_400, xStepBps: 1_200, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
         // Red Blimp #1 -> guaranteed Power pickup.
-        { atTick: 320, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+        { atTick: 360, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-        { atTick: 380, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
-          xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 440, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
-          xFracBps: 2_500, xStepBps: 2_500, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+        { atTick: 430, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
+          xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 500, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+          xFracBps: 2_000, xStepBps: 2_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 600, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S5_HP, path: 'hover_then_leave' },
+        { atTick: 690, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
+          xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 770, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 45,
+          xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+        { atTick: 820, enemyId: 'enemy_cryo_interceptor', count: 7, spacingTicks: 10,
+          xFracBps: 1_400, xStepBps: 1_200, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 870, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
+          xFracBps: 2_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 950, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+          xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 1_060, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
+          xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 1_140, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+          xFracBps: 2_000, xStepBps: 2_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 1_230, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
       ],
     },
 
-    /* ---- seg1: elastic transit I — Glacial Ridge (air only, ZERO ground) ---- */
+    /* ---- seg1: elastic transit I — Glacial Ridge (3 filler + 1 final, air only) ---- */
     {
       kind: 'elastic_transit',
       index: 1,
@@ -68,17 +90,17 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 18,
-                  xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                  xFracBps: 1_600, xStepBps: 1_700, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
-                  xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: 10_000, path: 'strafe_h' },
-                { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 25,
-                  xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                { atTick: 0, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
+                  xFracBps: 2_800, xStepBps: 4_400, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+                { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
+                  xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               ],
             },
           ],
@@ -90,16 +112,39 @@ export const SECTOR_5: SectorDef = {
               weight: 1,
               events: [
                 { atTick: 0, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
-                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 25,
-                  xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S5_HP, path: 'hover_then_leave' },
+                { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
+                  xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 16,
-                  xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                  xFracBps: 1_600, xStepBps: 1_700, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+              ],
+            },
+          ],
+        },
+        {
+          required: false,
+          variants: [
+            {
+              weight: 1,
+              events: [
+                { atTick: 0, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
+                  xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+                { atTick: 35, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 18,
+                  xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+              ],
+            },
+            {
+              weight: 1,
+              events: [
+                { atTick: 0, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S5_HP, path: 'hover_then_leave' },
+                { atTick: 30, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
+                  xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
               ],
             },
           ],
@@ -114,10 +159,10 @@ export const SECTOR_5: SectorDef = {
               // Red Blimp #2 -> guaranteed Power pickup.
               { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 20, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
-                xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+              { atTick: 20, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+                xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               { atTick: 50, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 35,
-                xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+                xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP,
                 path: 'ace_loop', coopOnly: true },
             ],
           },
@@ -127,11 +172,11 @@ export const SECTOR_5: SectorDef = {
               { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 20, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
-                xFracBps: 3_200, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: 10_000, path: 'strafe_h' },
-              { atTick: 40, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 25,
-                xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                xFracBps: 3_200, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+              { atTick: 35, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
+                xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               { atTick: 65, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 35,
-                xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+                xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP,
                 path: 'ace_loop', coopOnly: true },
             ],
           },
@@ -139,44 +184,60 @@ export const SECTOR_5: SectorDef = {
       },
     },
 
-    /* ---- seg2: Radar Spire Crevasse Bridge ---- */
+    /* ---- seg2: Radar Spire Crevasse Bridge (1_320t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 2,
-      durationTicks: 1_020,
+      durationTicks: 1_320,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        // All ground spawns strictly in west [1_200..3_500] or east [6_500..8_800].
-        { atTick: 40, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
-          xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
+        { atTick: 35, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
+          xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
         { atTick: 80, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
-          xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        // Glacier Heavy Gunship carrying Blueprint Fragment.
-        { atTick: 140, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+          xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        // Glacier Heavy Gunship carrying Blueprint Fragment (supply-drop exempt).
+        { atTick: 145, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000,
           path: 'hover_then_leave', guaranteedDrop: 'blueprint_fragment' },
-        { atTick: 200, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+        { atTick: 220, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 7_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        // Red Blimp #3 -> guaranteed Power pickup.
-        { atTick: 270, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-        { atTick: 320, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
-          xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: 10_000,
+        { atTick: 280, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+          xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 370, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
+          xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: S5_HP,
           path: 'strafe_h', guaranteedDrop: 'medal_cache' },
-        { atTick: 370, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
-          xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        // Bomb Depot on west ice shelf -> guaranteed Bomb pickup.
-        { atTick: 420, enemyId: 'enemy_bomb_depot', count: 1, spacingTicks: 0,
+        { atTick: 405, enemyId: 'enemy_cryo_interceptor', count: 7, spacingTicks: 10,
+          xFracBps: 1_400, xStepBps: 1_200, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 440, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
+          xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        // Bomb Depot on west ice shelf (supply exempt).
+        { atTick: 500, enemyId: 'enemy_bomb_depot', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 470, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+        { atTick: 560, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 500, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 25,
-          xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+        { atTick: 630, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 25,
+          xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP,
           path: 'ace_loop', minThreatRank: 1 },
+        { atTick: 650, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+          xFracBps: 2_000, xStepBps: 2_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 760, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
+          xFracBps: 2_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 840, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 45,
+          xFracBps: 2_800, xStepBps: 4_400, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+        { atTick: 890, enemyId: 'enemy_cryo_interceptor', count: 7, spacingTicks: 10,
+          xFracBps: 1_400, xStepBps: 1_200, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 940, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
+          xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 1_020, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S5_HP, path: 'hover_then_leave' },
+        { atTick: 1_120, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+          xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 1_230, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
+          xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
       ],
     },
 
-    /* ---- seg3: elastic transit II — Crevasse Gauntlet (air only, ZERO ground) ---- */
+    /* ---- seg3: elastic transit II — Crevasse Gauntlet (3 filler + 1 final) ---- */
     {
       kind: 'elastic_transit',
       index: 3,
@@ -191,15 +252,17 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 16,
-                  xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                  xFracBps: 1_600, xStepBps: 1_700, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               ],
             },
             {
               weight: 1,
               events: [
                 { atTick: 0, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
-                  xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 3_072, hpScaleBps: 10_000, path: 'strafe_h' },
+                  xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+                { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 18,
+                  xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               ],
             },
           ],
@@ -211,16 +274,39 @@ export const SECTOR_5: SectorDef = {
               weight: 1,
               events: [
                 { atTick: 0, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
-                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 25,
-                  xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S5_HP, path: 'hover_then_leave' },
+                { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
+                  xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 18,
-                  xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                  xFracBps: 1_600, xStepBps: 1_700, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+              ],
+            },
+          ],
+        },
+        {
+          required: false,
+          variants: [
+            {
+              weight: 1,
+              events: [
+                { atTick: 0, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
+                  xFracBps: 2_800, xStepBps: 4_400, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+                { atTick: 35, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 18,
+                  xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+              ],
+            },
+            {
+              weight: 1,
+              events: [
+                { atTick: 0, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S5_HP, path: 'hover_then_leave' },
+                { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 16,
+                  xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               ],
             },
           ],
@@ -232,18 +318,18 @@ export const SECTOR_5: SectorDef = {
           {
             weight: 1,
             events: [
-              // Red Blimp #4 -> guaranteed Power pickup.
+              // Red Blimp #3 -> guaranteed Power pickup.
               { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 20, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
-                xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: 10_000, path: 'strafe_h' },
-              { atTick: 35, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 25,
-                xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+              { atTick: 35, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
+                xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               { atTick: 50, enemyId: 'enemy_cryo_interceptor', count: 1, spacingTicks: 0,
-                xFracBps: 2_500, xStepBps: 0, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+                xFracBps: 2_500, xStepBps: 0, entryOffsetFx: 2_560, hpScaleBps: S5_HP,
                 path: 'ace_loop', minThreatRank: 2 },
               { atTick: 65, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 35,
-                xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+                xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP,
                 path: 'ace_loop', coopOnly: true },
             ],
           },
@@ -252,13 +338,13 @@ export const SECTOR_5: SectorDef = {
             events: [
               { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 20, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
-                xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+              { atTick: 20, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+                xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               { atTick: 45, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
-                xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: 10_000,
+                xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: S5_HP,
                 path: 'strafe_h', minThreatRank: 2 },
               { atTick: 70, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 35,
-                xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+                xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP,
                 path: 'ace_loop', coopOnly: true },
             ],
           },
@@ -266,36 +352,55 @@ export const SECTOR_5: SectorDef = {
       },
     },
 
-    /* ---- seg4: Arctic Citadel Grid ---- */
+    /* ---- seg4: Arctic Citadel Grid & Glacier Command Mini-Boss (1_380t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 4,
-      durationTicks: 1_020,
+      durationTicks: 1_380,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 40, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
-          xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
+        { atTick: 35, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
+          xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
         { atTick: 80, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
-          xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
+          xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
         { atTick: 150, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000,
           path: 'scroll_ground', guaranteedDrop: 'medal_cache' },
-        // Armored Retrofit Zeppelin -> guaranteed Retrofit Crate.
-        { atTick: 230, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
+        // Armored Retrofit Zeppelin -> guaranteed Retrofit Crate (exempt).
+        { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
+        { atTick: 290, enemyId: 'enemy_cryo_interceptor', count: 7, spacingTicks: 10,
+          xFracBps: 1_400, xStepBps: 1_200, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
         { atTick: 340, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 2_300, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 380, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
-          xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        // Red Blimp #5 -> guaranteed Power pickup.
-        { atTick: 430, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-        { atTick: 480, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
-          xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+        { atTick: 400, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
+          xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 480, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+          xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 590, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
+          xFracBps: 2_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        // S5 Elite Mini-Boss: Glacier Command Gunship (2,080 HP, <= 12s par TTK).
+        { atTick: 690, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 65_000,
+          path: 'hover_then_leave', isMiniBoss: true, guaranteedDrop: 'medal_cache' },
+        { atTick: 760, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 45,
+          xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+        { atTick: 860, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+          xFracBps: 2_000, xStepBps: 2_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 915, enemyId: 'enemy_cryo_interceptor', count: 7, spacingTicks: 10,
+          xFracBps: 1_400, xStepBps: 1_200, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 970, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
+          xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 1_050, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
+          xFracBps: 2_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 1_140, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 45,
+          xFracBps: 2_800, xStepBps: 4_400, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+        { atTick: 1_240, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 16,
+          xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
       ],
     },
 
-    /* ---- seg5: elastic transit III — Frozen Approach (air only, ZERO ground) ---- */
+    /* ---- seg5: elastic transit III — Frozen Approach (3 filler + 1 final) ---- */
     {
       kind: 'elastic_transit',
       index: 5,
@@ -310,17 +415,17 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 18,
-                  xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                  xFracBps: 1_600, xStepBps: 1_700, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
-                  xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: 10_000, path: 'strafe_h' },
-                { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 25,
-                  xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                { atTick: 0, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
+                  xFracBps: 2_800, xStepBps: 4_400, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+                { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
+                  xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               ],
             },
           ],
@@ -331,17 +436,38 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 15,
-                  xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                  xFracBps: 1_600, xStepBps: 1_700, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               ],
             },
             {
               weight: 1,
               events: [
                 { atTick: 0, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
-                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 25,
-                  xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S5_HP, path: 'hover_then_leave' },
+                { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
+                  xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+              ],
+            },
+          ],
+        },
+        {
+          required: false,
+          variants: [
+            {
+              weight: 1,
+              events: [
+                { atTick: 0, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S5_HP, path: 'hover_then_leave' },
+                { atTick: 30, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
+                  xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+              ],
+            },
+            {
+              weight: 1,
+              events: [
+                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                  xFracBps: 1_600, xStepBps: 1_700, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               ],
             },
           ],
@@ -353,16 +479,16 @@ export const SECTOR_5: SectorDef = {
           {
             weight: 1,
             events: [
-              // Red Blimp #6 -> guaranteed Power pickup (Lv 4 MAX POWER on clean run).
+              // Red Blimp #4 -> guaranteed Power pickup before S-5 Cryo-Carrier.
               { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 20, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
-                xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+              { atTick: 20, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+                xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               { atTick: 45, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
-                xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: 10_000,
+                xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: S5_HP,
                 path: 'strafe_h', minThreatRank: 1 },
               { atTick: 65, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 35,
-                xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+                xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP,
                 path: 'ace_loop', coopOnly: true },
             ],
           },
@@ -372,11 +498,11 @@ export const SECTOR_5: SectorDef = {
               { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 20, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
-                xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: 10_000, path: 'strafe_h' },
-              { atTick: 35, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 25,
-                xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+                xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+              { atTick: 35, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
+                xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
               { atTick: 70, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 35,
-                xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+                xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP,
                 path: 'ace_loop', coopOnly: true },
             ],
           },
@@ -384,34 +510,50 @@ export const SECTOR_5: SectorDef = {
       },
     },
 
-    /* ---- seg6: Cryo-Carrier Staging Shelf ---- */
+    /* ---- seg6: Cryo-Carrier Staging Shelf (1_260t, breather tail) ---- */
     {
       kind: 'fixed_set_piece',
       index: 6,
-      durationTicks: 960,
+      durationTicks: 1_260,
       scrollSpeedFx: SCROLL_BASE_FX,
+      isBreatherTail: true,
       events: [
         { atTick: 35, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
-          xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 65, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
-          xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 140, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
-          xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 180, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+          xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 75, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
+          xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 150, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
+          xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 210, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 7_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        // Red Blimp #7 -> safety net / MAX Overcharge before S-5 Cryo-Carrier.
-        { atTick: 240, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-        { atTick: 300, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
-          xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
-        { atTick: 360, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
-          xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 420, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
-          xFracBps: 2_000, xStepBps: 3_000, entryOffsetFx: 2_560, hpScaleBps: 10_000, path: 'ace_loop' },
+        { atTick: 280, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+          xFracBps: 6_800, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S5_HP, path: 'hover_then_leave' },
+        { atTick: 325, enemyId: 'enemy_cryo_interceptor', count: 7, spacingTicks: 10,
+          xFracBps: 1_400, xStepBps: 1_200, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 370, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
+          xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 450, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+          xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 560, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 45,
+          xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+        { atTick: 660, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
+          xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 740, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
+          xFracBps: 2_000, xStepBps: 2_000, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 850, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+          xFracBps: 3_200, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S5_HP, path: 'hover_then_leave' },
+        { atTick: 900, enemyId: 'enemy_cryo_interceptor', count: 7, spacingTicks: 10,
+          xFracBps: 1_400, xStepBps: 1_200, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
+        { atTick: 950, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
+          xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
+        { atTick: 1_040, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 45,
+          xFracBps: 2_800, xStepBps: 4_400, entryOffsetFx: 3_072, hpScaleBps: S5_HP, path: 'strafe_h' },
+        { atTick: 1_140, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 16,
+          xFracBps: 1_800, xStepBps: 2_100, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
       ],
     },
 
-    /* ---- seg7: Boss Warning -> S-5 Cryo-Carrier Vanguard ---- */
+    /* ---- seg7: Boss Warning -> Cryo-Carrier Vanguard ---- */
     {
       kind: 'boss',
       index: 7,

@@ -44,9 +44,9 @@ import { createStarterPilotLoadout, runCampaignBot } from './bots/campaignBots';
 
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 const S2_TO_S4: readonly SectorId[] = ['sec_2_azure_armada', 'sec_3_foundry_rail', 'sec_4_scorched_dune'];
-const BASELINE_MIN_TICKS = 9_900;
-const BASELINE_MAX_TICKS = 12_600;
-const MASTERED_MAX_TICKS = 8_600;
+const BASELINE_MIN_TICKS = 10_800;
+const BASELINE_MAX_TICKS = 16_200;
+const MASTERED_MAX_TICKS = 13_400;
 const SEED = 20260301;
 
 function allSpawnEvents(sector: SectorDef): { segmentIndex: number; segmentKind: string; event: SpawnEventDef }[] {
@@ -122,15 +122,15 @@ describe('WT3A Content & Locked Cross-Worktree Geometry Contract (S2–S4)', () 
       expect(ENEMIES[eid], eid).toBeDefined();
     }
 
-    // Verify exact HP envelopes, timeoutTicks, extendOnDefeat, and part offsets for S2, S3, S4 bosses.
+    // Verify exact v0.4 derived HP envelopes, timeoutTicks, extendOnDefeat, and part offsets for S2, S3, S4 bosses.
     const bossPartSum = (bossId: BossId) => BOSSES[bossId].parts.reduce((s, p) => s + p.maxHpSub, 0);
-    expect(bossPartSum('boss_s2_dreadnought')).toBe(1_280_000);
+    expect(bossPartSum('boss_s2_dreadnought')).toBe(860_000);
     expect(BOSSES.boss_s2_dreadnought.timeoutTicks).toBe(5_400);
     expect(BOSSES.boss_s2_dreadnought.extendOnDefeat).toBe(true);
     expect(BOSSES.boss_s2_dreadnought.firstClearBlueprintId).toBe('bp_chassis_interceptor');
     expect(BOSSES.boss_s2_dreadnought.parts).toHaveLength(7);
 
-    expect(bossPartSum('boss_s3_rail_fortress')).toBe(1_360_000);
+    expect(bossPartSum('boss_s3_rail_fortress')).toBe(1_220_000);
     expect(BOSSES.boss_s3_rail_fortress.timeoutTicks).toBe(5_100);
     expect(BOSSES.boss_s3_rail_fortress.extendOnDefeat).toBe(false);
     expect(BOSSES.boss_s3_rail_fortress.motion.kind).toBe('rail_traverse');
@@ -141,15 +141,15 @@ describe('WT3A Content & Locked Cross-Worktree Geometry Contract (S2–S4)', () 
     }
     expect(BOSSES.boss_s3_rail_fortress.parts).toHaveLength(5);
 
-    expect(bossPartSum('boss_s4_twin_leviathan')).toBe(1_440_000);
+    expect(bossPartSum('boss_s4_twin_leviathan')).toBe(1_620_000);
     expect(BOSSES.boss_s4_twin_leviathan.timeoutTicks).toBe(5_400);
     expect(BOSSES.boss_s4_twin_leviathan.extendOnDefeat).toBe(true);
     expect(BOSSES.boss_s4_twin_leviathan.firstClearBlueprintId).toBe('bp_chassis_gunship');
     expect(BOSSES.boss_s4_twin_leviathan.motion.kind).toBe('twin_orbit');
     const s4Cores = BOSSES.boss_s4_twin_leviathan.parts.filter((p) => p.role === 'core');
     expect(s4Cores.map((c) => [c.id, c.armorGroup, c.offsetXFx / FX_SCALE, c.maxHpSub])).toEqual([
-      ['boss_s4_twin_leviathan_core_l', 0, -34, 440_000],
-      ['boss_s4_twin_leviathan_core_r', 1, 34, 440_000],
+      ['boss_s4_twin_leviathan_core_l', 0, -34, 510_000],
+      ['boss_s4_twin_leviathan_core_r', 1, 34, 510_000],
     ]);
 
     for (const bid of ['boss_s2_dreadnought', 'boss_s3_rail_fortress', 'boss_s4_twin_leviathan'] as const) {
@@ -558,28 +558,30 @@ describe('WT3A Campaign Milestones, S3 Dynamic T2 Drop & S4 Dual-Core Armor', ()
 
     expect(isBossCoreUid(world.boss, coreL.uid)).toBe(true);
     expect(isBossCoreUid(world.boss, coreR.uid)).toBe(true);
-    expect(coreL.shutterOpen).toBe(false); // guarded by group 0
-    expect(coreR.shutterOpen).toBe(false); // guarded by group 1
+    expect(coreL.coreArmoredAtTickStart).toBe(true); // guarded by group 0
+    expect(coreR.coreArmoredAtTickStart).toBe(true); // guarded by group 1
+    expect(coreL.shutterOpen).toBe(true);
+    expect(coreR.shutterOpen).toBe(true);
 
     // Destroy ONLY left hull turrets (armorGroup 0): core_l opens while core_r remains armored!
     turretFL.hpSub = 0;
     turretRL.hpSub = 0;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
-    expect(coreL.shutterOpen).toBe(true);
-    expect(coreR.shutterOpen).toBe(false);
+    expect(coreL.coreArmoredAtTickStart).toBe(false);
+    expect(coreR.coreArmoredAtTickStart).toBe(true);
 
     // Destroy core_l while core_r still lives: boss MUST NOT be defeated yet!
     coreL.hpSub = 0;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
     expect(world.boss.defeated).toBe(false);
     expect(world.boss.active).toBe(true);
-    expect(coreR.shutterOpen).toBe(false);
+    expect(coreR.coreArmoredAtTickStart).toBe(true);
 
     // Destroy right hull turrets (armorGroup 1) -> core_r opens!
     turretFR.hpSub = 0;
     turretRR.hpSub = 0;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
-    expect(coreR.shutterOpen).toBe(true);
+    expect(coreR.coreArmoredAtTickStart).toBe(false);
 
     // Destroy core_r -> boss defeated with Full Dismantle!
     coreR.hpSub = 0;
@@ -607,10 +609,11 @@ describe('WT3A Campaign Milestones, S3 Dynamic T2 Drop & S4 Dual-Core Armor', ()
     world.timeline.sectorClearGraceTicks = 1;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
 
-    // S2 (Act I, 1.0x) banked 100 + 75 no-hit = 175 Salvage, advanced to S3 (Act II), reset powerRetention!
+    // S2 (Act I, 1.0x) banked 100 + SECTOR_2.clearNoHitBonusSalvage (35) = 135 Salvage, advanced to S3 (Act II), reset powerRetention!
+    const expectedS2Bank = 100 + SECTOR_2.clearNoHitBonusSalvage;
     expect(world.timeline.sectorId).toBe('sec_3_foundry_rail');
     expect(world.players[0].powerRetentionUsedThisAct).toBe(false);
-    expect(world.economy.bankedRewards.salvage).toBe(175);
+    expect(world.economy.bankedRewards.salvage).toBe(expectedS2Bank);
 
     // Dismiss inter-sector retrofit offer and bank S3 Salvage -> scaled by 1.3x (13_000 bps)!
     world.retrofitOffer.active = false;
@@ -620,7 +623,7 @@ describe('WT3A Campaign Milestones, S3 Dynamic T2 Drop & S4 Dual-Core Armor', ()
     world.timeline.sectorClearGraceTicks = 1;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
     expect(world.timeline.sectorId).toBe('sec_4_scorched_dune');
-    expect(world.economy.bankedRewards.salvage).toBe(175 + 1_300);
+    expect(world.economy.bankedRewards.salvage).toBe(expectedS2Bank + 1_300);
   });
 
   it('PLAYFIELD_W_PX constant matches locked corridor geometry (270 px)', () => {

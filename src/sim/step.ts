@@ -9,7 +9,13 @@ import { divTrunc, scaleBps } from '@sim/math/fixed';
 import { clearEvents } from '@sim/state/events';
 import { freeSlot } from '@sim/state/pools';
 import type { PlayerState, WorldState } from '@sim/state/world';
-import { snapshotBossArmorAtTickStart, settleBossOutcome, spawnBoss, stepBossAI } from './systems/boss';
+import {
+  settleBossOutcome,
+  snapshotBossArmorAtTickStart,
+  spawnBoss,
+  stepBossAI,
+  syncBoundBossBeams,
+} from './systems/boss';
 import { creditCapacitor } from './systems/capacitor';
 import { stepBombsAndDeathbombs, stepCollisionsShatterAndBeacons, stepGrazeRing, stepPlayerDamageAndKills } from './systems/combat';
 import { bankCurrentSectorRewards, stepPickupsAndEconomy, threatSalvageBpsForRank } from './systems/economy';
@@ -253,6 +259,7 @@ export function stepWorld(
     }
   }
   stepBossAI(world, registry);
+  syncBoundBossBeams(world);
   // 6. Boss armor snapshot, then bombs & deathbombs.
   snapshotBossArmorAtTickStart(world);
   stepBombsAndDeathbombs(world, pressed, held, registry);

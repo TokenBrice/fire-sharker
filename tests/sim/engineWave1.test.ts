@@ -348,8 +348,10 @@ describe('WT1A multi-core & staged boss engine', () => {
 
     snapshotBossArmorAtTickStart(world);
     expect(world.boss.aliveHardpointsAtTickStart).toBe(2);
+    expect(coreL.coreArmoredAtTickStart).toBe(false);
+    expect(coreR.coreArmoredAtTickStart).toBe(true);
     expect(coreL.shutterOpen).toBe(true);
-    expect(coreR.shutterOpen).toBe(false);
+    expect(coreR.shutterOpen).toBe(true);
 
     makeShotAt(world, coreL.x, coreL.y, 1_000);
     makeShotAt(world, coreR.x, coreR.y, 1_000);
@@ -463,9 +465,10 @@ describe('WT1A multi-core & staged boss engine', () => {
     const ph1Turret = activeBossSlots(skipped).find((s) => s.bossPartId === base.parts[1]!.id);
     expect(ph1Turret).toBeDefined();
 
-    // Snapshot armor counts newly spawned active Ph1 part -> core is re-armored!
+    // Snapshot armor counts newly spawned active Ph1 part -> core is re-armored (shutterOpen stays true)!
     snapshotBossArmorAtTickStart(skipped);
-    expect(core.shutterOpen).toBe(false);
+    expect(core.coreArmoredAtTickStart).toBe(true);
+    expect(core.shutterOpen).toBe(true);
 
     // Destroy Ph1 turret; subsequent AI ticks must NEVER re-spawn it.
     ph1Turret!.hpSub = 0;
@@ -597,7 +600,7 @@ describe('WT1A multi-core & staged boss engine', () => {
   it('supports all BossMotionDef variants (patrol_sine, rail_traverse, twin_orbit, waypoints)', () => {
     const base = CONTENT_REGISTRY.bosses.boss_s1_colossus;
 
-    // patrol_sine with verticalAmpFx
+    // patrol_sine with verticalAmpFx (velocity-bounded slew <= 384 fx/t reaches hoverYFx + 2_048 cleanly)
     const sineBoss: BossDef = {
       ...base,
       motion: { kind: 'patrol_sine', amplitudeFx: 10_240, periodTicks: 256, verticalAmpFx: 2_048 },
@@ -606,37 +609,40 @@ describe('WT1A multi-core & staged boss engine', () => {
     const wSine = makeWorld();
     spawnBoss(wSine, sineBoss.id, sineReg);
     wSine.boss.entryRemainingTicks = 0;
+    wSine.boss.y = sineBoss.hoverYFx;
     wSine.boss.elapsedTicks = 32; // angle=128 (45 deg), 2*angle=256 (90 deg -> vertical sin = 1)
-    stepBossAI(wSine, sineReg);
+    for (let t = 0; t < 32; t++) {
+      stepBossAI(wSine, sineReg);
+    }
     expect(wSine.boss.x).toBeGreaterThan(divTrunc(PLAYFIELD_W_FX, 2));
     expect(wSine.boss.y).toBe(sineBoss.hoverYFx + 2_048);
 
-    // rail_traverse: center 34_560 -> track 0 (15_360) in 19t, dwell 5t, then advance toward track 1 (53_760).
+    // rail_traverse: center 34_560 -> track 0 (15_360) in 50t at velocity-bounded 384 fx/t, dwell 5t, then advance toward track 1 (53_760).
     const railBoss: BossDef = {
       ...base,
-      motion: { kind: 'rail_traverse', trackXsFx: [15_360, 53_760], speedFx: 1_024, dwellTicks: 5 },
+      motion: { kind: 'rail_traverse', trackXsFx: [15_360, 53_760], speedFx: 384, dwellTicks: 5 },
     };
     const railReg = registryWithBoss(railBoss);
     const wRail = makeWorld();
     spawnBoss(wRail, railBoss.id, railReg);
     wRail.boss.entryRemainingTicks = 0;
-    for (let t = 0; t < 19; t++) stepBossAI(wRail, railReg);
+    for (let t = 0; t < 50; t++) stepBossAI(wRail, railReg);
     expect(wRail.boss.x).toBe(15_360);
     expect(wRail.boss.motionState.dwellTicks).toBe(5);
     for (let t = 0; t < 5; t++) stepBossAI(wRail, railReg);
     expect(wRail.boss.x).toBe(15_360);
     expect(wRail.boss.motionState.waypointIndex).toBe(1);
     for (let t = 0; t < 16; t++) stepBossAI(wRail, railReg);
-    expect(wRail.boss.x).toBe(15_360 + 16 * 1_024);
+    expect(wRail.boss.x).toBe(15_360 + 16 * 384);
 
-    // waypoints: arrives at wp0, dwells 10t, then advances toward wp1.
+    // waypoints: arrives at wp0, dwells 10t, then advances toward wp1 (velocity-bounded <= 384 fx/t).
     const wpBoss = makeAirborneStagedBoss();
     const wpReg = registryWithBoss(wpBoss);
     const wWp = makeWorld();
     spawnBoss(wWp, wpBoss.id, wpReg);
     wWp.boss.entryRemainingTicks = 0;
     wWp.boss.y = wpBoss.hoverYFx;
-    for (let t = 0; t < 30; t++) stepBossAI(wWp, wpReg);
+    for (let t = 0; t < 45; t++) stepBossAI(wWp, wpReg);
     expect(wWp.boss.x).toBe(20_480);
     expect(wWp.boss.y).toBe(23_040);
     for (let t = 0; t < 15; t++) stepBossAI(wWp, wpReg);
@@ -649,8 +655,8 @@ describe('WT1A multi-core & staged boss engine', () => {
     const wTwin = makeWorld();
     spawnBoss(wTwin, twinBoss.id, twinReg);
     wTwin.boss.entryRemainingTicks = 0;
-    wTwin.boss.elapsedTicks = 64; // quarter period => sin = 1
-    stepBossAI(wTwin, twinReg);
+    wTwin.boss.y = twinBoss.hoverYFx;
+    for (let t = 0; t < 64; t++) stepBossAI(wTwin, twinReg); // quarter period => sin = 1
     const cores = activeBossSlots(wTwin).filter((s) => isBossCoreUid(wTwin.boss, s.uid));
     const coreL = cores.find((c) => c.stateParam === 0)!;
     const coreR = cores.find((c) => c.stateParam === 1)!;
@@ -1208,7 +1214,10 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(wBoss.economy.bankedRewards.newBlueprints).toEqual([]);
     expect(wBoss.economy.currentSectorFragmentProgress).toBe(0);
     const bossDef = CONTENT_REGISTRY.bosses.boss_s1_colossus;
-    const rawExpected = 4 * 35 + bossDef.salvageReward + bossDef.fullDismantleBonusSalvage + bossDef.duplicateBlueprintSalvage;
+    const turretSum = bossDef.parts
+      .filter((p) => p.role !== 'core')
+      .reduce((sum, p) => sum + p.salvageReward, 0);
+    const rawExpected = turretSum + bossDef.salvageReward + bossDef.fullDismantleBonusSalvage + bossDef.duplicateBlueprintSalvage;
     expect(wBoss.economy.currentSectorSalvage).toBe(rawExpected);
     bankCurrentSectorRewards(wBoss, 120, CONTENT_REGISTRY);
     expect(wBoss.economy.bankedRewards.salvage).toBe(scaleBps(rawExpected, 5_000));

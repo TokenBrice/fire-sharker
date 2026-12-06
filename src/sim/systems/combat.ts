@@ -24,6 +24,7 @@ import {
 import {
   BEAM_GRAZE_COOLDOWN_TICKS,
   BLAZING_OVERDRIVE_KILL_WINDOW_TICKS,
+  BOMB_BOSS_DAMAGE_CAP_SUB,
   BOMB_EMP_MAX_BULLETS,
   BOMB_FRAG_GRAZE_DIRECT,
   BOMB_MAX_HOLD_TICKS,
@@ -87,8 +88,9 @@ import {
   type PlayerShotSlot,
 } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
-import { isBossCoreUid } from './boss';
+import { isBossCoreUid, rescaleCoopBossForSoloSurvivor } from './boss';
 import { addBombFragments, creditCapacitor } from './capacitor';
+import { cancelBeamsForSource } from './enemies';
 import {
   KILL_SURGE_CHAIN_GRACE_ID,
   KILL_SURGE_CHAIN_GRACE_TICKS,
@@ -244,8 +246,7 @@ function bossCoreArmorMultBps(world: WorldState, registry: ContentRegistry): num
 /** True when core slot `e` was guarded by at least one spawned hardpoint in its `armorGroup` at tick start. */
 function isCoreArmoredAtTickStart(world: WorldState, e: EnemySlot): boolean {
   if (!isBossCoreUid(world.boss, e.uid)) return false;
-  if (e.coreArmoredAtTickStart) return true;
-  return world.boss.aliveHardpointsAtTickStart > 0 && !e.shutterOpen;
+  return e.coreArmoredAtTickStart;
 }
 
 /** Computes effective armor after `rf_armor_breaker`, `boon_ballistics_armor_breaker`, `duo_vanguard_breaker` & shot `armorPenBps`. Never bypasses `coreArmorMultBps`! */
@@ -389,7 +390,14 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
   let empConverted = 0;
   for (const b of world.pools.enemyBullets) {
     if (!b.active) continue;
-    if (salvageEmp && empConverted < empCap && !b.isBeam) {
+    if (b.isBeam) {
+      const cancelEv = pushEvent(world.events, 'beam_cancelled', world.tick, p.pilot);
+      if (cancelEv !== null) {
+        cancelEv.xFx = b.x;
+        cancelEv.yFx = b.y;
+        cancelEv.value = b.uid;
+      }
+    } else if (salvageEmp && empConverted < empCap) {
       if (b.ordnanceKind === 'none') {
         addSalvage(world, empPerBullet);
         empConverted += 1;
@@ -426,11 +434,12 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     shrapnel !== null && shrapnel.kind === 'bomb_shrapnel'
       ? shrapnel.count * scaleBps(BOMB_ENEMY_DAMAGE_SUB, shrapnel.damageBps)
       : 0;
+  const loadoutCapBps = divTrunc(p.loadout.bombBossDamageCapSub * BPS_ONE, BOMB_BOSS_DAMAGE_CAP_SUB);
   const bossCapSub =
     bossDef !== undefined
-      ? minInt(p.loadout.bombBossDamageCapSub, bossDef.bombDamageCapSub)
+      ? scaleBps(bossDef.bombDamageCapSub, loadoutCapBps)
       : p.loadout.bombBossDamageCapSub;
-  let bossBudget = minInt(bossCapSub, BOMB_ENEMY_DAMAGE_SUB + shrapnelBonusSub);
+  let bossBudget = minInt(bossCapSub, maxInt(bossCapSub, BOMB_ENEMY_DAMAGE_SUB) + shrapnelBonusSub);
   const coreArmorMult = bossCoreArmorMultBps(world, registry);
   const enemies = world.pools.enemies;
   const isCore = (e: EnemySlot): boolean => e.bossPartId !== null && isBossCoreUid(boss, e.uid);
@@ -438,9 +447,10 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
 
   // Pass 1 — hardpoints. Reserved slots are allocated in `bossDef.parts` declaration
   // order, so this spends the shared budget in canonical deterministic turret order.
+  // Closed non-core blast shutters (e.g. S3 Rail-Fortress) are invulnerable to bombs too.
   for (let i = 0; i < BOSS_RESERVED_SLOTS && bossBudget > 0; i++) {
     const e = at(enemies, i);
-    if (!e.active || e.hpSub <= 0 || !isHardpoint(e)) continue;
+    if (!e.active || e.hpSub <= 0 || !isHardpoint(e) || !e.shutterOpen) continue;
     const spent = minInt(bossBudget, e.hpSub);
     e.hpSub -= spent;
     e.lastHitSource = 'bomb';
@@ -688,6 +698,9 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState, registry: Co
 
   if (p.lives <= 0) {
     p.status = world.mode === 'coop' ? 'SittingOut' : 'Eliminated';
+    if (world.mode === 'coop') {
+      rescaleCoopBossForSoloSurvivor(world, registry);
+    }
     return;
   }
 
@@ -1415,7 +1428,11 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
               break;
             }
           }
-          if (h.kind === 'mortar_zone' && h.remainingTicks <= 1 && touchesPilot(p, h.x, h.y, PLAYER_HITBOX_R_FX + h.radiusFx)) {
+          if (
+            h.kind === 'mortar_zone' &&
+            (h.remainingTicks <= 1 || (h.tickInterval > 0 && h.remainingTicks === h.tickInterval)) &&
+            touchesPilot(p, h.x, h.y, PLAYER_HITBOX_R_FX + h.radiusFx)
+          ) {
             hitHazard = true;
             break;
           }
@@ -1443,7 +1460,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
       }
       if (inCryoZone) {
         const wasChilled = p.chillTicks > 0;
-        p.chillTicks = CHILL_MAX_TICKS;
+        p.chillTicks = minInt(CHILL_MAX_TICKS, p.chillTicks + 3);
         if (!wasChilled) {
           const chillEv = pushEvent(world.events, 'player_chilled', world.tick, p.pilot);
           if (chillEv !== null) {
@@ -1921,7 +1938,7 @@ function secondaryDamage(
   registry: ContentRegistry,
   shooter?: PlayerState,
 ): { readonly applied: boolean; readonly armored: boolean } {
-  if (e.bossPartId === null && !e.shutterOpen) return { applied: false, armored: false };
+  if (!isBossCoreUid(world.boss, e.uid) && !e.shutterOpen) return { applied: false, armored: false };
   const coreArmored = armoredCoreDamage(world, e, damageSub, registry);
   let dmg = coreArmored ?? damageSub;
   let armored = coreArmored !== null;
@@ -2038,7 +2055,7 @@ function applyArc(
         continue;
       }
       if (e.bossPartId !== null && !allowBoss) continue;
-      if (e.bossPartId === null && !e.shutterOpen) continue;
+      if (!isBossCoreUid(world.boss, e.uid) && !e.shutterOpen) continue;
       if (!fxWithinRadius(fromX, fromY, e.x, e.y, behavior.chainRangeFx)) continue;
       const distSq = (e.x - fromX) * (e.x - fromX) + (e.y - fromY) * (e.y - fromY);
       if (best === null || distSq < bestDistSq) {
@@ -2171,7 +2188,7 @@ function tryRailPinballRicochet(world: WorldState, s: PlayerShotSlot, struck: En
   for (const e of world.pools.enemies) {
     if (!e.active || e.hpSub <= 0 || e.uid === struck.uid || s.hitUids.includes(e.uid)) continue;
     if (e.bossPartId !== null && bossBounceUsed) continue;
-    if (e.bossPartId === null && !e.shutterOpen) continue;
+    if (!isBossCoreUid(world.boss, e.uid) && !e.shutterOpen) continue;
     if (!fxWithinRadius(struck.x, struck.y, e.x, e.y, RAIL_RICOCHET_RANGE_FX)) continue;
     const dSq = (e.x - struck.x) * (e.x - struck.x) + (e.y - struck.y) * (e.y - struck.y);
     if (best === null || dSq < bestDistSq) {
@@ -2792,6 +2809,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
       // Leave the final core to `settleBossOutcome`; retire non-final cores in multi-core bosses
       // without ever counting a core as a dismantled hardpoint.
       if (!hasOtherLivingOrDormantCore(world, e.uid, registry)) continue;
+      cancelBeamsForSource(world, e.uid);
       if (e.lastHitSource !== 'ram') {
         creditKillCapacitorAndGrace(world, e.capacitorValue, registry);
       }
@@ -2817,6 +2835,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
     }
 
     if (e.bossPartId !== null) {
+      cancelBeamsForSource(world, e.uid);
       const destroyedGroup = e.stateParam;
       boss.destroyedHardpoints += 1;
       addSalvage(world, hardpointSalvagePayout(world, e.salvageValue, registry));
@@ -2887,6 +2906,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
       continue;
     }
 
+    cancelBeamsForSource(world, e.uid);
     if (!e.coopOnly) addScaledSalvage(world, e.salvageValue);
     addScore(world, e.score);
     // Ram kills (`lastHitSource === 'ram'`) credit 0 Capacitor to ANY pilot (1P or 2P).
