@@ -341,10 +341,14 @@ export const BOSS_SHUTTER_ANIM_TICKS = 24;
 export const BOSS_IMPLOSION_FLASH_CAP = 0.45;
 export const BOSS_IMPLOSION_RING_INNER_R = 72;
 export const BOSS_IMPLOSION_RING_OUTER_R = 110;
-export const TRAIN_TRACK_X = 222;
+export const TRAIN_TRACK_X = 220;
 export const TRAIN_CARS = 4;
 const TRAIN_CAR_SPACING_PX = 28;
 const TRAIN_WORLD_DRIFT_PER_TICK = 0.25;
+/** World-Y offset past `railStartWorldY` where `railBlend >= 0.8` (`smoothstep(0, 48, 36) = 0.844`). */
+const TRAIN_RAIL_ESTABLISHED_OFFSET_PX = 36;
+/** Spawn lead past `railStartWorldY` so the locomotive stays on `railBlend >= 0.8` all the way off-screen. */
+const TRAIN_RAIL_SPAWN_LEAD_PX = 144;
 
 /** Canonical Sector 1 Colossus turret socket offsets (logical px from boss center). */
 const BOSS_SOCKET_PART_IDS: readonly [BossPartId, BossPartId, BossPartId, BossPartId] = [
@@ -532,6 +536,14 @@ export function wingtipContrails(
 // Internal Zero-GC Scratch & Cache Structures
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Optional `Sector1TerrainField` extensions consumed without mutating frozen `types.ts`. */
+interface TerrainFieldExt extends TerrainSurfaceSampler {
+  setDestroyedBridges?(ids: ReadonlySet<number> | null): void;
+  getRailStartWorldY?(): number | null;
+  getApronStartWorldY?(): number | null;
+  railBlendAt?(worldY: number): number;
+}
+
 interface CachedGroundSlot {
   active: boolean;
   consumed: boolean;
@@ -685,6 +697,9 @@ export class LivingWorldSystem {
 
   // Preallocated slot caches (zero per-tick allocations)
   private readonly groundCache: CachedGroundSlot[];
+  private readonly seenInactiveSlotUid = new Int32Array(MAX_ENEMIES);
+  private consumedDeadSlotTick = -1;
+  private readonly consumedDeadSlotUids = new Set<number>();
   private readonly lastSeenBulletUid = new Int32Array(MAX_ENEMY_BULLETS);
   private readonly bulletGroupPool: BulletGroupScratch[];
   private readonly bulletGroupByUid = new Map<number, BulletGroupScratch>();
@@ -745,11 +760,18 @@ export class LivingWorldSystem {
       [makeContrailRibbon(), makeContrailRibbon()],
       [makeContrailRibbon(), makeContrailRibbon()],
     ];
+
+    this.syncDestroyedBridges();
   }
 
   /** Replace or restore the terrain surface sampler without dropping state. */
   setTerrainSampler(sampler: TerrainSurfaceSampler | null): void {
     this.sampler = sampler ?? DEFAULT_TERRAIN_SAMPLER;
+    this.syncDestroyedBridges();
+  }
+
+  private syncDestroyedBridges(): void {
+    (this.sampler as TerrainFieldExt).setDestroyedBridges?.(this.destroyedBridgeIds);
   }
 
   get terrainSampler(): TerrainSurfaceSampler {
@@ -777,11 +799,15 @@ export class LivingWorldSystem {
       c.uid = 0;
       c.enemyId = null;
     }
+    this.seenInactiveSlotUid.fill(0);
+    this.consumedDeadSlotTick = -1;
+    this.consumedDeadSlotUids.clear();
     this.lastSeenBulletUid.fill(0);
     this.recoil.clear();
     this.bulletGroupByUid.clear();
     this.destroyedBridgeIds.clear();
     this.destroyedBridgeWorldY.clear();
+    this.syncDestroyedBridges();
     this.charredCanopyIds.clear();
     this.charredCanopyWorldY.clear();
 
@@ -1013,6 +1039,11 @@ export class LivingWorldSystem {
   // ── Exact Settled-Slot Ground Husk Matching ────────────────────────────────
 
   private resolveGroundHuskKind(e: Readonly<SimEvent>, world?: Readonly<WorldState>): HuskKind {
+    if (e.tick !== this.consumedDeadSlotTick) {
+      this.consumedDeadSlotTick = e.tick;
+      this.consumedDeadSlotUids.clear();
+    }
+
     if (world) {
       const scrollSpeedFx = world.timeline.scrollSpeedFx;
       const enemies = world.pools.enemies;
@@ -1028,6 +1059,7 @@ export class LivingWorldSystem {
         const moveY = cached.path === 'scroll_ground' ? cached.vy + scrollSpeedFx : cached.vy;
         if (cached.x + cached.vx === e.xFx && cached.y + moveY === e.yFx) {
           cached.consumed = true;
+          this.consumedDeadSlotUids.add(cached.uid);
           return huskKindForEnemyId(cached.enemyId);
         }
       }
@@ -1040,12 +1072,35 @@ export class LivingWorldSystem {
         if (slot.active && slot.uid === cached.uid) continue;
         if (cached.x === e.xFx && cached.y === e.yFx) {
           cached.consumed = true;
+          this.consumedDeadSlotUids.add(cached.uid);
           return huskKindForEnemyId(cached.enemyId);
+        }
+      }
+
+      // Pass 3: exact spawn-tick kills — `freeSlot()` retains `enemyId`, `uid`, `x`, `y`, `layer`
+      // on newly inactive slots; match exact `(xFx, yFx)` once per slot UID per tick before size fallback.
+      for (let i = 0; i < limit; i++) {
+        const slot = enemies[i]!;
+        if (
+          slot.active ||
+          slot.bossPartId !== null ||
+          slot.layer !== 'ground' ||
+          slot.uid <= 0 ||
+          slot.enemyId === null
+        ) {
+          continue;
+        }
+        if (slot.uid === this.seenInactiveSlotUid[i] || this.consumedDeadSlotUids.has(slot.uid)) {
+          continue;
+        }
+        if (slot.x === e.xFx && slot.y === e.yFx) {
+          this.consumedDeadSlotUids.add(slot.uid);
+          return huskKindForEnemyId(slot.enemyId);
         }
       }
     }
 
-    // Fallback for same-tick spawn+kill (never observed in prior tick's cache).
+    // Fallback when no live or newly inactive slot matches (e.g. recycled slot or synthetic event).
     return huskKindForFallbackSize(e.size);
   }
 
@@ -1070,6 +1125,7 @@ export class LivingWorldSystem {
 
     this.destroyedBridgeIds.add(bridge.id);
     this.destroyedBridgeWorldY.set(bridge.id, bridge.worldY);
+    this.syncDestroyedBridges();
 
     const screenY = scrollPx + PLAYFIELD_H - bridge.worldY;
     const bx = bridge.centerX;
@@ -1108,25 +1164,38 @@ export class LivingWorldSystem {
 
   observeWorld(world: Readonly<WorldState>): void {
     this.checkTickReset(world);
+    const isFirstAttach = this.lastObservedTick === -1 && world.tick > 0;
     const scrollPx = world.timeline.totalScrollPxFx / FX_SCALE;
     const tickAdvanced = world.tick > this.lastObservedTick;
     this.lastObservedTick = world.tick;
     this.lastScrollPx = scrollPx;
 
     this.sampler.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, scrollPx);
+    this.syncDestroyedBridges();
 
-    this.observeBulletSpawns(world);
+    this.observeBulletSpawns(world, isFirstAttach);
     this.refreshGroundCache(world);
     this.observePilots(world, tickAdvanced);
     this.observeFreightTrain(world, scrollPx, tickAdvanced);
-    this.observeBoss(world);
+    this.observeBoss(world, isFirstAttach);
     this.pruneOffscreenDestroyed(scrollPx);
   }
 
-  private observeBulletSpawns(world: Readonly<WorldState>): void {
+  private observeBulletSpawns(world: Readonly<WorldState>, isFirstAttach: boolean): void {
     const bullets = world.pools.enemyBullets;
     const limit = Math.min(bullets.length, this.lastSeenBulletUid.length);
     const bossCoreUid = world.boss.coreUid;
+
+    // On mid-battle first attach, seed already-in-flight bullets (`ageTicks > 1`) so we do NOT
+    // emit fake muzzle flashes/recoil/casings for old bullets (while preserving fresh shots `<= 1`).
+    if (isFirstAttach) {
+      for (let i = 0; i < limit; i++) {
+        const b = bullets[i]!;
+        if (b.active && b.ageTicks > 1) {
+          this.lastSeenBulletUid[i] = b.uid;
+        }
+      }
+    }
 
     this.bulletGroupByUid.clear();
     let groupCount = 0;
@@ -1244,6 +1313,7 @@ export class LivingWorldSystem {
         cached.uid = 0;
         cached.enemyId = null;
       }
+      this.seenInactiveSlotUid[i] = !en.active ? en.uid : 0;
     }
   }
 
@@ -1282,11 +1352,20 @@ export class LivingWorldSystem {
   private observeFreightTrain(world: Readonly<WorldState>, scrollPx: number, tickAdvanced: boolean): void {
     const biome = biomeForSector(world.timeline.sectorId);
     const seg = world.timeline.segmentIndex;
-    // Sector 1 Seg 5–6 (`segmentIndex` 4 & 5, or wherever the terrain sampler reports `'rail'`).
+    const ext = this.sampler as TerrainFieldExt;
+    const railStartWorldY = ext.getRailStartWorldY ? ext.getRailStartWorldY() : null;
+    const apronStartWorldY = ext.getApronStartWorldY ? ext.getApronStartWorldY() : null;
+    const minEstablishedRailY =
+      railStartWorldY !== null ? railStartWorldY + TRAIN_RAIL_ESTABLISHED_OFFSET_PX : -Infinity;
+    const minSpawnWorldY =
+      railStartWorldY !== null ? railStartWorldY + TRAIN_RAIL_SPAWN_LEAD_PX : -Infinity;
+
+    // Sector 1 Seg 5–6 (`segmentIndex` 4 & 5) strictly before Seg 7 Fortress Apron enters.
     const inCorridor =
       biome.hasRailCorridor &&
       !world.timeline.isBossSegment &&
-      (seg === 4 || seg === 5 || this.sampler.sampleSurface(TRAIN_TRACK_X, PLAYFIELD_H * 0.5, scrollPx) === 'rail');
+      apronStartWorldY === null &&
+      (seg === 4 || seg === 5 || (seg < 6 && this.sampler.sampleSurface(TRAIN_TRACK_X, PLAYFIELD_H * 0.5, scrollPx) === 'rail'));
 
     if (inCorridor) {
       if (!this.train.active) {
@@ -1294,15 +1373,15 @@ export class LivingWorldSystem {
         this.train.x = TRAIN_TRACK_X;
         this.train.cars = TRAIN_CARS;
         this.train.steamPhase = 0;
-        this.train.worldY = scrollPx + PLAYFIELD_H + 24;
+        this.train.worldY = Math.max(scrollPx + PLAYFIELD_H + 24, minSpawnWorldY);
       }
       if (tickAdvanced && world.hitStopTicks === 0) {
-        this.train.worldY -= TRAIN_WORLD_DRIFT_PER_TICK;
+        this.train.worldY = Math.max(minEstablishedRailY, this.train.worldY - TRAIN_WORLD_DRIFT_PER_TICK);
         this.train.steamPhase = (this.train.steamPhase + 1) % 360;
         const screenY = scrollPx + PLAYFIELD_H - this.train.worldY;
         const tailMargin = TRAIN_CARS * TRAIN_CAR_SPACING_PX + 36;
         if (screenY > PLAYFIELD_H + tailMargin) {
-          this.train.worldY = scrollPx + PLAYFIELD_H + 24;
+          this.train.worldY = Math.max(scrollPx + PLAYFIELD_H + 24, minSpawnWorldY);
         } else if (screenY >= -16 && screenY <= PLAYFIELD_H + 16 && this.train.steamPhase % 10 === 0) {
           this.sink.spawnSmokePuff(
             this.train.x + this.srand() * 2,
@@ -1318,10 +1397,14 @@ export class LivingWorldSystem {
         }
       }
     } else if (this.train.active) {
-      if (world.timeline.isBossSegment || seg < 4) {
+      if (
+        world.timeline.isBossSegment ||
+        seg < 4 ||
+        (apronStartWorldY !== null && this.train.worldY > apronStartWorldY)
+      ) {
         this.train.active = false;
       } else if (tickAdvanced && world.hitStopTicks === 0) {
-        this.train.worldY -= TRAIN_WORLD_DRIFT_PER_TICK;
+        this.train.worldY = Math.max(minEstablishedRailY, this.train.worldY - TRAIN_WORLD_DRIFT_PER_TICK);
         const screenY = scrollPx + PLAYFIELD_H - this.train.worldY;
         if (screenY > PLAYFIELD_H + TRAIN_CARS * TRAIN_CAR_SPACING_PX + 36 || screenY < -140) {
           this.train.active = false;
@@ -1330,7 +1413,7 @@ export class LivingWorldSystem {
     }
   }
 
-  private observeBoss(world: Readonly<WorldState>): void {
+  private observeBoss(world: Readonly<WorldState>, isFirstAttach: boolean): void {
     const b = world.boss;
 
     if (b.active && !b.defeated && !b.timedOut) {
@@ -1387,6 +1470,10 @@ export class LivingWorldSystem {
 
     // Defeated boss → clock the 0–119 tick Boss Wreck Actor strictly from `sectorClearGraceTicks`.
     if (b.defeated && !b.timedOut && world.timeline.sectorClearGraceTicks > 0) {
+      const age = Math.max(
+        0,
+        Math.min(SECTOR_CLEAR_GRACE_TICKS - 1, SECTOR_CLEAR_GRACE_TICKS - world.timeline.sectorClearGraceTicks),
+      );
       if (!this.bossWreck.active) {
         const baseX = this.lastLiveBoss.valid ? this.lastLiveBoss.xPx : b.x / FX_SCALE;
         const baseY = this.lastLiveBoss.valid ? this.lastLiveBoss.yPx : b.y / FX_SCALE;
@@ -1400,18 +1487,24 @@ export class LivingWorldSystem {
         for (let k = 0; k < 4; k++) {
           this.bossWreck.wreckedSockets[k] = fullDismantled ? true : this.lastLiveBoss.wreckedSockets[k]!;
         }
-        this.lastWreckAge = -1;
-        // Fallback banner emission if `boss_defeated` event was dropped from a full event ring.
-        if (fullDismantled && !this.fullDismantleBannerEmitted) {
-          this.fullDismantleBannerEmitted = true;
-          this.sink.spawnCallout('FULL DISMANTLE!', FX.fireYellow, PLAYFIELD_W / 2, PLAYFIELD_H / 2 - 40, true);
+        if (isFirstAttach && age > 0) {
+          // Mid-wreck attach (e.g. tick 110): initialize pose & counters directly without
+          // replaying past chain detonations, arcs, or implosion explosions.
+          this.bossWreck.detonationsFired =
+            age < 12 ? 0 : Math.min(BOSS_CHAIN_BLAST_POINTS.length, Math.floor((age - 12) / 4) + 1);
+          this.bossWreck.implosionFired = age >= 68;
+          this.lastWreckAge = age;
+          this.fullDismantleBannerEmitted = fullDismantled;
+        } else {
+          this.lastWreckAge = -1;
+          // Fallback banner emission if `boss_defeated` event was dropped from a full event ring.
+          if (fullDismantled && !this.fullDismantleBannerEmitted) {
+            this.fullDismantleBannerEmitted = true;
+            this.sink.spawnCallout('FULL DISMANTLE!', FX.fireYellow, PLAYFIELD_W / 2, PLAYFIELD_H / 2 - 40, true);
+          }
         }
       }
 
-      const age = Math.max(
-        0,
-        Math.min(SECTOR_CLEAR_GRACE_TICKS - 1, SECTOR_CLEAR_GRACE_TICKS - world.timeline.sectorClearGraceTicks),
-      );
       this.advanceBossWreckToAge(age);
       return;
     }
@@ -1628,11 +1721,16 @@ export class LivingWorldSystem {
 
   private pruneOffscreenDestroyed(scrollPx: number): void {
     const cutoff = scrollPx - OFFSCREEN_PRUNE_MARGIN_PX;
+    let bridgeChanged = false;
     for (const [id, wy] of this.destroyedBridgeWorldY) {
       if (wy < cutoff) {
         this.destroyedBridgeWorldY.delete(id);
         this.destroyedBridgeIds.delete(id);
+        bridgeChanged = true;
       }
+    }
+    if (bridgeChanged) {
+      this.syncDestroyedBridges();
     }
     for (const [id, wy] of this.charredCanopyWorldY) {
       if (wy < cutoff) {

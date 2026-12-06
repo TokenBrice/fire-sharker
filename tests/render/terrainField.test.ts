@@ -321,7 +321,11 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
     const seg7Start = 3800 + PLAYFIELD_H;
     for (const b of bridgesA) {
       expect(b.spanW).toBe(BRIDGE_SPAN_W);
+      expect(b.spanW).toBe(38);
       expect(b.spanH).toBe(BRIDGE_SPAN_H);
+      // Both west & east bridge abutments stay strictly inside x ∈ [0..PLAYFIELD_W]
+      expect(b.centerX - b.spanW * 0.5).toBeGreaterThanOrEqual(0);
+      expect(b.centerX + b.spanW * 0.5).toBeLessThanOrEqual(PLAYFIELD_W);
       expect(b.worldY).toBeLessThanOrEqual(seg7Start + BRIDGE_SPAN_H * 0.5);
       // Confirm findBridgeNear locates the bridge cleanly
       const scroll = b.worldY - 180;
@@ -329,6 +333,25 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
       expect(found?.id).toBe(b.id);
       expect(fieldA.sampleSurface(b.centerX, worldYToScreenY(b.worldY, scroll), scroll)).toBe('bridge');
     }
+
+    // Collapsed bridge surface sampling: open central channel -> 'water', surviving abutments -> 'bridge'
+    const testBridge = bridgesA[0]!;
+    const testScroll = testBridge.worldY - 180;
+    const testScreenY = worldYToScreenY(testBridge.worldY, testScroll);
+    const destroyedSet = new Set<number>([testBridge.id]);
+    fieldA.setDestroyedBridges(destroyedSet);
+    expect(fieldA.sampleSurface(testBridge.centerX, testScreenY, testScroll)).toBe('water');
+    expect(
+      fieldA.sampleSurface(testBridge.centerX - testBridge.spanW * 0.5 + 2, testScreenY, testScroll),
+    ).toBe('bridge');
+    expect(
+      fieldA.sampleSurface(testBridge.centerX + testBridge.spanW * 0.5 - 2, testScreenY, testScroll),
+    ).toBe('bridge');
+    expect(
+      fieldA.sampleSurface(testBridge.centerX + testBridge.spanW * 0.5 + 4, testScreenY, testScroll),
+    ).toBe('turf');
+    fieldA.setDestroyedBridges(null);
+    expect(fieldA.sampleSurface(testBridge.centerX, testScreenY, testScroll)).toBe('bridge');
 
     // Canopies: deterministic, strictly on turf away from river/road/rail/apron
     const canopiesA: TerrainCanopyStamp[] = [];
@@ -473,6 +496,81 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
     ribbon.setTheme(BIOME_THEMES.emerald_foothills);
     field.observeTimeline('sec_1_emerald_foothills', 6, 400);
     ribbon.update({ scrollPx: 400, charredCanopyIds: charred, destroyedBridgeIds: destroyed });
+
+    ribbon.destroy();
+  });
+
+  it('P0 regression: production loop with interpolated ribbon updates (alpha 0.25/0.5/0.75) across Seg 1->Seg 7 never spuriously resets or flips visible river to concrete', () => {
+    const parentL0 = new Container({ label: 'L0_Terrain' });
+    const field = new Sector1TerrainField('sec_1_emerald_foothills');
+    const ribbon = new TerrainRibbon(parentL0, field, BIOME_THEMES.emerald_foothills);
+
+    const sectorId = 'sec_1_emerald_foothills' as const;
+    const alphas = [0.25, 0.5, 0.75] as const;
+
+    // Segment start scroll milestones (chosen so Seg 7 starts cleanly with river at screenY=200 clear of bridges:
+    // bridges sit at 390 + k*420 -> 3750 & 4170; at scroll=3920, screenY=200 is worldY=4080, pure water!)
+    const segBoundaries = [0, 720, 1_300, 1_900, 2_500, 3_200, 3_920];
+    let prevScrollPx = 0;
+    let settledScrollPx = 0;
+    let segIdx = 0;
+    let seg7Ticks = 0;
+
+    field.observeTimeline(sectorId, 0, 0);
+    expect(field.getLedgerRevision()).toBe(1);
+    expect(field.wasLastTransitionJump()).toBe(false);
+
+    // Step tick-by-tick through Seg 1 -> Seg 7 (plus 30 ticks into Seg 7)
+    for (let tick = 1; tick <= 4_200; tick++) {
+      prevScrollPx = settledScrollPx;
+      // Vary scroll speed like fixed (1.0 px/t) vs elastic ramp (1.5 px/t)
+      const stepPx = segIdx % 2 === 1 ? 1.5 : 1.0;
+      settledScrollPx += stepPx;
+
+      while (segIdx + 1 < segBoundaries.length && settledScrollPx >= segBoundaries[segIdx + 1]!) {
+        segIdx += 1;
+      }
+      if (segIdx === 6) seg7Ticks += 1;
+
+      // Per-tick settled timeline observation (as in PixiRenderer.onSimTick)
+      field.observeTimeline(sectorId, segIdx, settledScrollPx);
+
+      const expectedRevision = segIdx + 1;
+      expect(field.getLedgerRevision()).toBe(expectedRevision);
+      expect(field.wasLastTransitionJump()).toBe(false);
+
+      // Interleaved sub-frame renders at alpha = 0.25, 0.5, 0.75
+      for (const alpha of alphas) {
+        const interpolatedScrollPx = prevScrollPx + (settledScrollPx - prevScrollPx) * alpha;
+
+        // Defense-in-depth: even if observeTimeline is called with interpolated scrollPx,
+        // jitter tolerance prevents spurious rewind/reset!
+        field.observeTimeline(sectorId, segIdx, interpolatedScrollPx);
+        ribbon.update({ scrollPx: interpolatedScrollPx });
+
+        expect(field.getLedgerRevision()).toBe(expectedRevision);
+        expect(field.wasLastTransitionJump()).toBe(false);
+
+        // On Seg 7 transition tick and immediately after, a visible river point at screenY = 200
+        // MUST stay 'water' (NEVER flip to 'concrete'!)
+        if (segIdx === 6 && seg7Ticks <= 20) {
+          const wy = screenYToWorldY(200, interpolatedScrollPx);
+          const env = riverEnvelope(wy, 0);
+          const surf = field.sampleSurface(env.centerX, 200, interpolatedScrollPx);
+          expect(surf).not.toBe('concrete');
+          expect(surf).toBe('water');
+        }
+      }
+
+      if (seg7Ticks >= 30) break;
+    }
+    expect(segIdx).toBe(6);
+    expect(seg7Ticks).toBe(30);
+
+    // Genuine large rewind (e.g. sortie restart without explicit reset) still resets cleanly
+    field.observeTimeline(sectorId, 0, 0);
+    expect(field.getLedgerRevision()).toBeGreaterThan(segBoundaries.length);
+    expect(field.getTransitions()).toHaveLength(1);
 
     ribbon.destroy();
   });
