@@ -175,6 +175,10 @@ export type SfxId =
   | 'shot_spread'
   | 'shot_flame'
   | 'shot_beam'
+  | 'shot_spread_hi'
+  | 'shot_flame_hi'
+  | 'shot_beam_hi'
+  | 'wingman_shot'
   | 'weapon_swap'
   | 'avionics'
   | 'bomb_launch'
@@ -189,15 +193,25 @@ export type SfxId =
   | 'graze'
   | 'hit_armored'
   | 'hit_core'
+  | 'kill_crunch'
   | 'explode_small'
   | 'explode_medium'
   | 'explode_large'
+  | 'proc_arc_chain'
+  | 'proc_napalm_ignite'
+  | 'proc_flak_burst'
   | 'boss_warning'
   | 'boss_spawn'
   | 'boss_hardpoint'
   | 'boss_armor_break'
+  | 'boss_phase_shift'
+  | 'boss_attack_cue'
   | 'boss_defeat_chain'
   | 'pickup_power'
+  | 'pickup_power_surplus'
+  | 'weapon_level_up'
+  | 'weapon_level_max'
+  | 'weapon_level_down'
   | 'pickup_bomb'
   | 'pickup_shield'
   | 'pickup_generic'
@@ -210,9 +224,23 @@ export type SfxId =
   | 'ui_nav'
   | 'ui_confirm'
   | 'ui_cancel'
-  | 'ui_error';
+  | 'ui_error'
+  | 'ui_craft'
+  | 'ui_blueprint_unlock'
+  | 'ui_rank_up'
+  | 'ui_threat_select'
+  | 'ui_contract_complete';
 
-export type SfxCategory = 'shot' | 'graze' | 'hit' | 'explosion' | 'alert' | 'pickup' | 'system' | 'ui';
+export type SfxCategory =
+  | 'shot'
+  | 'graze'
+  | 'hit'
+  | 'explosion'
+  | 'proc'
+  | 'alert'
+  | 'pickup'
+  | 'system'
+  | 'ui';
 
 export interface SfxStep {
   readonly patch: string;
@@ -268,7 +296,7 @@ export interface TrackChannel {
 
 /**
  * A section of `bars` bars. Each pattern is a whitespace-separated token list with
- * exactly `bars × 16` sixteenth-note steps (`|` separators are ignored):
+ * exactly `bars × stepsPerBar` steps (`|` separators are ignored; default 16 sixteenths):
  * `D4` / `F#4` / `Bb3` note-on (suffix `!` = accent), `-` hold, `.` rest/release,
  * or a drum token from the channel's `drums` map.
  */
@@ -276,18 +304,42 @@ export interface TrackSection {
   readonly name: string;
   readonly bars: number;
   readonly patterns: Readonly<Partial<Record<number, string>>>;
+  /** Optional per-channel patch overrides for this section. */
+  readonly channelPatches?: Readonly<Partial<Record<number, string>>>;
 }
+
+export type TrackLoopMode = 'loop' | 'once';
+export type TrackStepsPerBar = 12 | 16;
 
 export interface TrackData {
   readonly id: TrackId;
   readonly title: string;
   readonly bpm: number;
   readonly key: string;
+  /** Steps per bar: 16 (4/4 sixteenths, default) or 12 (12/8 triplet feel). */
+  readonly stepsPerBar?: TrackStepsPerBar;
+  /** `'loop'` (default) repeats `loop` sections forever; `'once'` plays through and stops. */
+  readonly loopMode?: TrackLoopMode;
+  /** Optional track to start automatically after a `'once'` track finishes. */
+  readonly thenTrack?: TrackId;
   readonly channels: readonly TrackChannel[];
   /** Played once. */
   readonly intro: readonly TrackSection[];
-  /** Looped forever after the intro. */
+  /** Looped forever after the intro (or played once if `loopMode === 'once'`). */
   readonly loop: readonly TrackSection[];
+}
+
+/** Canonical alias for FM track definitions used by `tracks/registry.ts`. */
+export type FmTrackDef = TrackData;
+
+/** Explicit streaming override for a `TrackId` (`.ogg` with optional `.m4a` fallback URLs). */
+export interface OggTrackOverride {
+  readonly url: string;
+  readonly fallbackUrls?: readonly string[];
+  readonly loop?: boolean;
+  readonly loopStartSec?: number;
+  readonly loopEndSec?: number;
+  readonly onended?: () => void;
 }
 
 // ---------------------------------------------------------------------------

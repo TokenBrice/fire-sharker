@@ -10,11 +10,20 @@
  *
  * Pure TypeScript with injectable clock/timers so it runs headless in Vitest.
  */
-import type { TrackChannel, TrackData, TrackId } from './types';
+import type {
+  OggTrackOverride,
+  TrackChannel,
+  TrackData,
+  TrackId,
+  TrackLoopMode,
+  TrackStepsPerBar,
+} from './types';
 
 export const SCHEDULER_INTERVAL_MS = 25;
 export const SCHEDULER_LOOKAHEAD_S = 0.1;
 export const STEPS_PER_BAR = 16;
+export const MIN_TEMPO_SCALE = 0.75;
+export const MAX_TEMPO_SCALE = 1.25;
 /** Small gap before the next note so retriggers articulate. */
 const NOTE_GATE_S = 0.012;
 const START_DELAY_S = 0.05;
@@ -66,10 +75,13 @@ export interface CompiledNote {
 export interface CompiledTrack {
   readonly id: TrackId;
   readonly bpm: number;
-  /** Seconds per 16th-note step. */
+  readonly stepsPerBar: TrackStepsPerBar;
+  /** Seconds per step at tempoScale = 1 (`60 / bpm / (stepsPerBar / 4)`). */
   readonly stepDur: number;
   readonly totalSteps: number;
   readonly loopStart: number;
+  readonly loopMode: TrackLoopMode;
+  readonly thenTrack?: TrackId;
   /** Notes starting at each step. */
   readonly byStep: readonly (readonly CompiledNote[])[];
 }
@@ -82,16 +94,18 @@ function tokenize(pattern: string): string[] {
 
 /** Compile a `TrackData` into a step-indexed note table. Throws on malformed patterns. */
 export function compileTrack(track: TrackData): CompiledTrack {
+  const stepsPerBar: TrackStepsPerBar = track.stepsPerBar ?? STEPS_PER_BAR;
+  const loopMode: TrackLoopMode = track.loopMode ?? 'loop';
   const sections = [...track.intro, ...track.loop];
-  const introSteps = track.intro.reduce((a, s) => a + s.bars * STEPS_PER_BAR, 0);
-  const totalSteps = sections.reduce((a, s) => a + s.bars * STEPS_PER_BAR, 0);
+  const introSteps = track.intro.reduce((a, s) => a + s.bars * stepsPerBar, 0);
+  const totalSteps = sections.reduce((a, s) => a + s.bars * stepsPerBar, 0);
   const byStep: CompiledNote[][] = Array.from({ length: totalSteps }, () => []);
   const channels = new Map<number, TrackChannel>();
   for (const ch of track.channels) channels.set(ch.channel, ch);
 
   let offset = 0;
   for (const section of sections) {
-    const len = section.bars * STEPS_PER_BAR;
+    const len = section.bars * stepsPerBar;
     for (const [key, pattern] of Object.entries(section.patterns)) {
       if (pattern === undefined) continue;
       const chNum = Number(key);
@@ -101,6 +115,7 @@ export function compileTrack(track: TrackData): CompiledTrack {
       if (tokens.length !== len) {
         throw new Error(`${track.id}/${section.name} ch${key}: expected ${len} steps, got ${tokens.length}`);
       }
+      const sectionPatch = section.channelPatches?.[chNum] ?? ch.patch;
       let open: { at: number; patch: string; note: number; vel: number } | null = null;
       const close = (end: number): void => {
         if (!open) return;
@@ -129,20 +144,23 @@ export function compileTrack(track: TrackData): CompiledTrack {
         }
         const midi = parseNoteName(tok);
         if (midi === null) throw new Error(`${track.id}/${section.name} ch${key}: bad token '${raw}'`);
-        open = { at, patch: ch.patch, note: midi, vel: ch.volume * (accent ? 1 : 0.86) };
+        open = { at, patch: sectionPatch, note: midi, vel: ch.volume * (accent ? 1 : 0.86) };
       });
       close(offset + len);
     }
     offset += len;
   }
-  return {
+  const base: CompiledTrack = {
     id: track.id,
     bpm: track.bpm,
-    stepDur: 60 / track.bpm / 4,
+    stepsPerBar,
+    stepDur: 60 / track.bpm / (stepsPerBar / 4),
     totalSteps,
     loopStart: introSteps,
+    loopMode,
     byStep,
   };
+  return track.thenTrack !== undefined ? { ...base, thenTrack: track.thenTrack } : base;
 }
 
 // ---------------------------------------------------------------------------
@@ -156,7 +174,7 @@ export interface SequencerSink {
   cancelAll(): void;
   /** Called once at the end of each scheduling pass (batch flush). */
   flush?(): void;
-  playStream?(trackId: TrackId, url: string, when: number): void;
+  playStream?(trackId: TrackId, url: string, when: number, override?: OggTrackOverride): void;
   stopStream?(): void;
 }
 
@@ -170,6 +188,8 @@ export interface SequencerOptions {
   readonly timers?: SequencerTimers | null;
   readonly lookahead?: number;
   readonly intervalMs?: number;
+  /** Fired once when a `loopMode: 'once'` track finishes after its last scheduled `noteOff` passes. */
+  readonly onTrackEnd?: (trackId: TrackId) => void;
 }
 
 export type SequencerState = 'stopped' | 'playing' | 'paused';
@@ -182,17 +202,22 @@ const defaultTimers: SequencerTimers = {
 export class Sequencer {
   readonly lookahead: number;
   readonly intervalMs: number;
+  onTrackEnd: ((trackId: TrackId) => void) | undefined;
+
   private readonly sink: SequencerSink;
   private readonly clock: () => number;
   private readonly timers: SequencerTimers | null;
   private readonly tracks = new Map<TrackId, CompiledTrack>();
-  private readonly oggOverrides = new Map<TrackId, string>();
+  private readonly oggOverrides = new Map<TrackId, OggTrackOverride>();
   private timer: unknown = null;
   private track: CompiledTrack | null = null;
   private trackId: TrackId | null = null;
   private streaming = false;
   private step = 0;
   private nextTime = 0;
+  private lastNoteOffTime = -1;
+  private finishedScheduling = false;
+  private _tempoScale = 1;
   private _state: SequencerState = 'stopped';
 
   constructor(sink: SequencerSink, clock: () => number, options: SequencerOptions = {}) {
@@ -201,6 +226,7 @@ export class Sequencer {
     this.timers = options.timers === undefined ? defaultTimers : options.timers;
     this.lookahead = options.lookahead ?? SCHEDULER_LOOKAHEAD_S;
     this.intervalMs = options.intervalMs ?? SCHEDULER_INTERVAL_MS;
+    this.onTrackEnd = options.onTrackEnd;
   }
 
   get state(): SequencerState {
@@ -216,6 +242,18 @@ export class Sequencer {
   get isStreaming(): boolean {
     return this.streaming;
   }
+  get tempoScale(): number {
+    return this._tempoScale;
+  }
+
+  /** Set playback tempo multiplier (clamped to `[0.75, 1.25]`), scaling both step `dur` and `off` times. */
+  setTempoScale(scale: number): number {
+    const clamped = Number.isFinite(scale)
+      ? Math.max(MIN_TEMPO_SCALE, Math.min(MAX_TEMPO_SCALE, scale))
+      : 1;
+    this._tempoScale = clamped;
+    return clamped;
+  }
 
   register(track: TrackData): CompiledTrack {
     const compiled = compileTrack(track);
@@ -223,24 +261,34 @@ export class Sequencer {
     return compiled;
   }
 
-  setOggOverride(id: TrackId, url: string | null): void {
-    if (url) this.oggOverrides.set(id, url);
-    else this.oggOverrides.delete(id);
+  getTrack(id: TrackId): CompiledTrack | undefined {
+    return this.tracks.get(id);
   }
 
-  getOggOverride(id: TrackId): string | null {
+  setOggOverride(id: TrackId, override: string | OggTrackOverride | null): void {
+    if (typeof override === 'string') {
+      if (override.length > 0) this.oggOverrides.set(id, { url: override });
+      else this.oggOverrides.delete(id);
+    } else if (override) {
+      this.oggOverrides.set(id, override);
+    } else {
+      this.oggOverrides.delete(id);
+    }
+  }
+
+  getOggOverride(id: TrackId): OggTrackOverride | null {
     return this.oggOverrides.get(id) ?? null;
   }
 
   play(id: TrackId): void {
     if (this.trackId === id && this._state === 'playing') return;
     this.stop();
-    const url = this.oggOverrides.get(id);
+    const override = this.oggOverrides.get(id);
     this.trackId = id;
-    if (url && this.sink.playStream) {
+    if (override && this.sink.playStream) {
       this.streaming = true;
       this._state = 'playing';
-      this.sink.playStream(id, url, this.clock());
+      this.sink.playStream(id, override.url, this.clock(), override);
       return;
     }
     const track = this.tracks.get(id);
@@ -251,6 +299,8 @@ export class Sequencer {
     this.track = track;
     this.step = 0;
     this.nextTime = this.clock() + START_DELAY_S;
+    this.lastNoteOffTime = -1;
+    this.finishedScheduling = track.loopMode === 'once' && track.totalSteps === 0;
     this._state = 'playing';
     this.startTimer();
     this.tick();
@@ -267,6 +317,8 @@ export class Sequencer {
     this.track = null;
     this.trackId = null;
     this.step = 0;
+    this.lastNoteOffTime = -1;
+    this.finishedScheduling = false;
     this._state = 'stopped';
   }
 
@@ -286,7 +338,14 @@ export class Sequencer {
     if (this._state !== 'paused') return;
     this._state = 'playing';
     if (this.streaming) return;
-    this.nextTime = this.clock() + START_DELAY_S;
+    const now = this.clock();
+    if (this.finishedScheduling) {
+      // Queued tail notes were cancelled during pause; complete immediately on next tick.
+      this.lastNoteOffTime = now;
+      this.nextTime = now;
+    } else {
+      this.nextTime = now + START_DELAY_S;
+    }
     this.startTimer();
     this.tick();
   }
@@ -296,16 +355,19 @@ export class Sequencer {
     const track = this.track;
     if (this._state !== 'playing' || !track || this.streaming) return;
     const now = this.clock();
-    const dur = track.stepDur;
+    const dur = track.stepDur / this._tempoScale;
     // Timer starvation (throttled background tab, debugger…): skip missed steps silently.
-    if (this.nextTime < now - dur) {
+    if (!this.finishedScheduling && this.nextTime < now - dur) {
       const missed = Math.ceil((now - this.nextTime) / dur);
-      for (let k = 0; k < missed; k++) this.advance(track);
-      this.nextTime += missed * dur;
+      for (let k = 0; k < missed; k++) {
+        this.advance(track);
+        if (this.finishedScheduling) break;
+      }
+      this.nextTime = this.finishedScheduling ? Math.min(this.nextTime + missed * dur, now) : this.nextTime + missed * dur;
     }
     const horizon = now + this.lookahead;
     let any = false;
-    while (this.nextTime < horizon) {
+    while (!this.finishedScheduling && this.nextTime < horizon) {
       const notes = track.byStep[this.step];
       if (notes) {
         for (const n of notes) {
@@ -313,6 +375,7 @@ export class Sequencer {
           this.sink.noteOn(n.channel, n.patch, n.note, n.vel, n.pan, t);
           const off = t + Math.max(0.02, n.steps * dur - NOTE_GATE_S);
           this.sink.noteOff(n.channel, off);
+          if (off > this.lastNoteOffTime) this.lastNoteOffTime = off;
           any = true;
         }
       }
@@ -320,11 +383,44 @@ export class Sequencer {
       this.nextTime += dur;
     }
     if (any) this.sink.flush?.();
+    if (track.loopMode === 'once' && this.finishedScheduling) {
+      const endTime = this.lastNoteOffTime >= 0 ? this.lastNoteOffTime : this.nextTime;
+      if (now >= endTime) {
+        this.completeOnceTrack(track);
+      }
+    }
   }
 
   private advance(track: CompiledTrack): void {
     this.step++;
-    if (this.step >= track.totalSteps) this.step = track.loopStart;
+    if (this.step >= track.totalSteps) {
+      if (track.loopMode === 'once') {
+        this.step = track.totalSteps;
+        this.finishedScheduling = true;
+      } else {
+        this.step = track.loopStart;
+      }
+    }
+  }
+
+  private completeOnceTrack(track: CompiledTrack): void {
+    const endedId = track.id;
+    const nextTrack = track.thenTrack;
+    this.stopTimer();
+    this.track = null;
+    this.trackId = null;
+    this.step = 0;
+    this.lastNoteOffTime = -1;
+    this.finishedScheduling = false;
+    this._state = 'stopped';
+    this.onTrackEnd?.(endedId);
+    if (
+      nextTrack &&
+      this._state === 'stopped' &&
+      (this.tracks.has(nextTrack) || this.oggOverrides.has(nextTrack))
+    ) {
+      this.play(nextTrack);
+    }
   }
 
   private startTimer(): void {

@@ -15,17 +15,18 @@
  */
 import { Sequencer, type SequencerOptions, type SequencerSink, type SequencerTimers } from './sequencer';
 import { SfxRouter } from './sfx';
-import { BGM_HANGAR } from './tracks/hangar';
-import { BGM_BOSS1, BGM_SECTOR1 } from './tracks/sector1';
+import { ALL_TRACK_IDS, getTrackDef } from './tracks/registry';
 import {
   FM_PROCESSOR_NAME,
   type AudioSimEvent,
   type DuckSpec,
-  type SfxId,
+  type OggTrackOverride,
   type TrackId,
   type UiCueType,
   type WorkletInMessage,
 } from './types';
+
+export type { OggTrackOverride } from './types';
 
 export interface AudioVolumes {
   readonly master: number;
@@ -39,12 +40,18 @@ export interface AudioEngineOptions {
   readonly createContext?: () => AudioContext;
   /** Override the worklet module URL. Defaults to the Vite-bundled `fmWorklet.ts`. */
   readonly workletUrl?: string | URL;
+  /** Optional JS source (or async loader) for Blob-URL `addModule()` fallback when primary URL fails. */
+  readonly workletFallbackSource?: string | (() => Promise<string>);
   /** Sequencer timers (`null` = manual ticks). */
   readonly sequencerTimers?: SequencerTimers | null;
   readonly volumes?: Partial<AudioVolumes>;
 }
 
 export const DEFAULT_VOLUMES: AudioVolumes = { master: 0.8, music: 0.7, sfx: 0.9, muted: false };
+/** Maximum decoded streaming AudioBuffers retained in RAM (LRU-2 eviction). */
+export const MAX_DECODED_STREAM_CACHE = 2;
+/** Click-free fade-out duration when stopping an active streaming track (20 ms). */
+export const STREAM_FADE_S = 0.02;
 
 const UNLOCK_EVENTS = ['pointerdown', 'mousedown', 'keydown', 'touchend'] as const;
 
@@ -76,6 +83,7 @@ export class AudioEngine {
   private duckDepthDb = 0;
   private duckUntil = 0;
   private stream: AudioBufferSourceNode | null = null;
+  private streamGain: GainNode | null = null;
   private streamToken = 0;
   private readonly decoded = new Map<string, AudioBuffer>();
 
@@ -93,17 +101,19 @@ export class AudioEngine {
         this.outbox.push({ type: 'allNotesOff', scope: 'music', clearQueue: true });
       },
       flush: () => this.flush(),
-      playStream: (id, url) => {
-        void this.startStream(id, url);
+      playStream: (id, url, _when, override) => {
+        void this.startStream(id, override ?? { url });
       },
       stopStream: () => this.stopStream(),
     };
-    const seqOptions: SequencerOptions =
-      options.sequencerTimers === undefined ? {} : { timers: options.sequencerTimers };
+    const seqOptions: SequencerOptions = {
+      ...(options.sequencerTimers === undefined ? {} : { timers: options.sequencerTimers }),
+      onTrackEnd: (endedId) => this.handleTrackEnded(endedId),
+    };
     this.sequencer = new Sequencer(sink, () => this.ctx?.currentTime ?? 0, seqOptions);
-    this.sequencer.register(BGM_SECTOR1);
-    this.sequencer.register(BGM_BOSS1);
-    this.sequencer.register(BGM_HANGAR);
+    for (const id of ALL_TRACK_IDS) {
+      this.sequencer.register(getTrackDef(id));
+    }
   }
 
   // ----- Lifecycle ----------------------------------------------------------
@@ -117,6 +127,14 @@ export class AudioEngine {
     return this.ctx;
   }
 
+  get decodedCacheSize(): number {
+    return this.decoded.size;
+  }
+
+  get decodedCacheKeys(): readonly string[] {
+    return Array.from(this.decoded.keys());
+  }
+
   /** Subscribe to unlock-state changes; called immediately with the current value. */
   onUnlockChange(listener: (unlocked: boolean) => void): () => void {
     this.unlockListeners.add(listener);
@@ -124,58 +142,114 @@ export class AudioEngine {
     return () => this.unlockListeners.delete(listener);
   }
 
-  /** Create the context + graph and load the worklet. Idempotent. */
+  /** Create the context + graph and load the worklet. Idempotent; retries cleanly if a prior init failed. */
   init(): Promise<void> {
     if (this.initPromise) return this.initPromise;
     if (!this.options.createContext && typeof AudioContext === 'undefined') {
       return Promise.resolve();
     }
-    // Create the context synchronously so a gesture handler can `resume()` it immediately.
-    const ctx = this.options.createContext
-      ? this.options.createContext()
-      : new AudioContext({ latencyHint: 'interactive' });
-    this.ctx = ctx;
-    ctx.addEventListener('statechange', () => this.refreshUnlocked());
+    let ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed') {
+      // Create the context synchronously so a gesture handler can `resume()` it immediately.
+      ctx = this.options.createContext
+        ? this.options.createContext()
+        : new AudioContext({ latencyHint: 'interactive' });
+      this.ctx = ctx;
+      ctx.addEventListener('statechange', () => this.refreshUnlocked());
 
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -10;
-    compressor.knee.value = 12;
-    compressor.ratio.value = 6;
-    compressor.attack.value = 0.003;
-    compressor.release.value = 0.15;
-    compressor.connect(ctx.destination);
-    const master = ctx.createGain();
-    master.connect(compressor);
-    const duck = ctx.createGain();
-    duck.connect(master);
-    const musicBus = ctx.createGain();
-    musicBus.connect(duck);
-    const sfxBus = ctx.createGain();
-    sfxBus.connect(master);
-    this.master = master;
-    this.duckGain = duck;
-    this.musicBus = musicBus;
-    this.sfxBus = sfxBus;
-    this.applyVolumes(true);
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -10;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 6;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.15;
+      compressor.connect(ctx.destination);
+      const master = ctx.createGain();
+      master.connect(compressor);
+      const duck = ctx.createGain();
+      duck.connect(master);
+      const musicBus = ctx.createGain();
+      musicBus.connect(duck);
+      const sfxBus = ctx.createGain();
+      sfxBus.connect(master);
+      this.master = master;
+      this.duckGain = duck;
+      this.musicBus = musicBus;
+      this.sfxBus = sfxBus;
+      this.applyVolumes(true);
+    }
 
-    this.initPromise = (async () => {
-      const url = this.options.workletUrl ?? (await import('./fmWorklet?worker&url')).default;
-      if (this.ctx !== ctx) return;
-      await ctx.audioWorklet.addModule(url);
-      if (this.ctx !== ctx) return;
-      const node = new AudioWorkletNode(ctx, FM_PROCESSOR_NAME, {
-        numberOfInputs: 0,
-        numberOfOutputs: 2,
-        outputChannelCount: [2, 2],
-      });
-      node.connect(musicBus, 0);
-      node.connect(sfxBus, 1);
-      this.node = node;
-      node.port.postMessage({ type: 'setMix', music: 1, sfx: 1 } satisfies WorkletInMessage);
-      this.refreshUnlocked();
-      this.startDesiredMusic();
+    const activeCtx = ctx;
+    const musicBus = this.musicBus as GainNode;
+    const sfxBus = this.sfxBus as GainNode;
+    let run: Promise<void> | null = null;
+    run = (async () => {
+      try {
+        const url = this.options.workletUrl ?? (await import('./fmWorklet?worker&url')).default;
+        if (this.ctx !== activeCtx) return;
+        await this.loadWorkletModule(activeCtx, url);
+        if (this.ctx !== activeCtx) return;
+        const node = new AudioWorkletNode(activeCtx, FM_PROCESSOR_NAME, {
+          numberOfInputs: 0,
+          numberOfOutputs: 2,
+          outputChannelCount: [2, 2],
+        });
+        node.connect(musicBus, 0);
+        node.connect(sfxBus, 1);
+        this.node = node;
+        node.port.postMessage({ type: 'setMix', music: 1, sfx: 1 } satisfies WorkletInMessage);
+        this.refreshUnlocked();
+        this.startDesiredMusic();
+      } catch (err) {
+        // Clear cached rejected initPromise so a subsequent init()/unlock() can retry cleanly.
+        if (this.initPromise === run) this.initPromise = null;
+        throw err;
+      }
     })();
-    return this.initPromise;
+    this.initPromise = run;
+    return run;
+  }
+
+  private async loadWorkletModule(ctx: AudioContext, url: string | URL): Promise<void> {
+    try {
+      await ctx.audioWorklet.addModule(url);
+      return;
+    } catch (primaryErr) {
+      const source = await this.resolveWorkletFallbackSource(url).catch(() => null);
+      if (
+        source === null ||
+        typeof Blob === 'undefined' ||
+        typeof URL === 'undefined' ||
+        typeof URL.createObjectURL !== 'function' ||
+        typeof URL.revokeObjectURL !== 'function'
+      ) {
+        throw primaryErr;
+      }
+      const blobUrl = URL.createObjectURL(new Blob([source], { type: 'application/javascript' }));
+      try {
+        await ctx.audioWorklet.addModule(blobUrl);
+      } finally {
+        URL.revokeObjectURL(blobUrl);
+      }
+    }
+  }
+
+  private async resolveWorkletFallbackSource(url: string | URL): Promise<string | null> {
+    const fallback = this.options.workletFallbackSource;
+    if (typeof fallback === 'function') return fallback();
+    if (typeof fallback === 'string') return fallback;
+    const urlStr = String(url);
+    if (urlStr.startsWith('data:')) {
+      const comma = urlStr.indexOf(',');
+      if (comma < 0) return null;
+      const meta = urlStr.slice(5, comma);
+      const body = urlStr.slice(comma + 1);
+      return meta.includes(';base64') && typeof atob === 'function' ? atob(body) : decodeURIComponent(body);
+    }
+    if (typeof fetch !== 'function') return null;
+    const res = await fetch(urlStr);
+    if (!res.ok) return null;
+    return res.text();
   }
 
   /** Resume the context from a user gesture. Resolves with the unlock state. */
@@ -253,9 +327,14 @@ export class AudioEngine {
   async dispose(): Promise<void> {
     this.detachGestures?.();
     this.sequencer.stop();
-    this.stopStream();
+    this.stopStream(true, true);
+    this.decoded.clear();
     this.node?.disconnect();
     this.node = null;
+    this.master = null;
+    this.duckGain = null;
+    this.musicBus = null;
+    this.sfxBus = null;
     this.initPromise = null;
     this.unlocked = false;
     this.blurred = false;
@@ -276,8 +355,7 @@ export class AudioEngine {
     if (events.length === 0) return;
     const res = this.router.route(events, ctx.currentTime);
     for (const t of res.triggers) {
-      // v0.2 ids (`SfxIdV2`) are plain SFX_BANK keys in the worklet; the message type predates them.
-      this.outbox.push({ type: 'sfxTrigger', time: 0, sfx: t.sfx as SfxId, gain: t.gain, pitch: t.pitch, pan: t.pan });
+      this.outbox.push({ type: 'sfxTrigger', time: 0, sfx: t.sfx, gain: t.gain, pitch: t.pitch, pan: t.pan });
     }
     for (const d of res.ducks) this.duck(d);
     this.flush();
@@ -299,12 +377,39 @@ export class AudioEngine {
     this.sequencer.stop();
   }
 
-  /** Use a composed `.ogg` loop for `id` instead of the FM sequence (`null` restores FM). */
-  setTrackOverride(id: TrackId, url: string | null): void {
-    this.sequencer.setOggOverride(id, url);
+  /** Scale music playback tempo (clamped to `[0.75, 1.25]`) for boss phase escalation. */
+  setTempoScale(scale: number): number {
+    const clamped = this.sequencer.setTempoScale(scale);
+    if (this.stream && this.stream.playbackRate) {
+      this.stream.playbackRate.value = clamped;
+    }
+    return clamped;
+  }
+
+  get tempoScale(): number {
+    return this.sequencer.tempoScale;
+  }
+
+  /** Use a composed `.ogg`/`.m4a` override for `id` instead of the FM sequence (`null` restores FM). */
+  setTrackOverride(id: TrackId, override: string | OggTrackOverride | null): void {
+    this.sequencer.setOggOverride(id, override);
     if (this.sequencer.currentTrack === id) {
       this.sequencer.stop();
       this.startDesiredMusic();
+    }
+  }
+
+  private handleTrackEnded(endedId: TrackId): void {
+    const registered = this.sequencer.getTrack(endedId);
+    const nextTrack = registered ? (registered.thenTrack ?? null) : (getTrackDef(endedId).thenTrack ?? null);
+    if (this.desiredTrack === endedId) {
+      this.desiredTrack = nextTrack;
+    }
+    if (this.sequencer.isStreaming) {
+      this.sequencer.stop();
+      if (this.desiredTrack) {
+        this.startDesiredMusic();
+      }
     }
   }
 
@@ -316,27 +421,89 @@ export class AudioEngine {
     this.sequencer.play(id);
   }
 
-  private async startStream(id: TrackId, url: string): Promise<void> {
+  private getCachedBuffer(url: string): AudioBuffer | undefined {
+    const existing = this.decoded.get(url);
+    if (existing !== undefined) {
+      // Refresh recency for LRU-2 eviction.
+      this.decoded.delete(url);
+      this.decoded.set(url, existing);
+    }
+    return existing;
+  }
+
+  private putCachedBuffer(url: string, buffer: AudioBuffer): void {
+    if (this.decoded.has(url)) this.decoded.delete(url);
+    this.decoded.set(url, buffer);
+    while (this.decoded.size > MAX_DECODED_STREAM_CACHE) {
+      const oldest = this.decoded.keys().next().value;
+      if (oldest === undefined) break;
+      this.decoded.delete(oldest);
+    }
+  }
+
+  private async decodeWithFallbacks(ctx: AudioContext, override: OggTrackOverride): Promise<AudioBuffer> {
+    const candidates = [override.url, ...(override.fallbackUrls ?? [])];
+    let lastErr: unknown = new Error('No stream URL candidates');
+    for (const candidateUrl of candidates) {
+      const cached = this.getCachedBuffer(candidateUrl);
+      if (cached) return cached;
+      try {
+        const res = await fetch(candidateUrl);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+        if (this.ctx === ctx) this.putCachedBuffer(candidateUrl, buffer);
+        return buffer;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr;
+  }
+
+  private async startStream(id: TrackId, override: OggTrackOverride): Promise<void> {
     const ctx = this.ctx;
     const bus = this.musicBus;
     if (!ctx || !bus) return;
     const token = ++this.streamToken;
     try {
-      let buffer = this.decoded.get(url);
-      if (!buffer) {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        buffer = await ctx.decodeAudioData(await res.arrayBuffer());
-        this.decoded.set(url, buffer);
-      }
+      const buffer = await this.decodeWithFallbacks(ctx, override);
       if (token !== this.streamToken || this.ctx !== ctx) return;
       this.stopStream(false);
+      const trackDef = this.sequencer.getTrack(id);
+      const loop = override.loop ?? (trackDef ? trackDef.loopMode !== 'once' : true);
+      const streamGain = ctx.createGain();
+      streamGain.gain.value = 1;
+      streamGain.connect(bus);
       const src = ctx.createBufferSource();
       src.buffer = buffer;
-      src.loop = true;
-      src.connect(bus);
+      src.loop = loop;
+      if (override.loopStartSec !== undefined) src.loopStart = override.loopStartSec;
+      if (override.loopEndSec !== undefined) src.loopEnd = override.loopEndSec;
+      if (src.playbackRate) src.playbackRate.value = this.sequencer.tempoScale;
+      src.connect(streamGain);
+      src.onended = (): void => {
+        try {
+          src.disconnect();
+        } catch {
+          // already disconnected
+        }
+        try {
+          streamGain.disconnect();
+        } catch {
+          // already disconnected
+        }
+        if (this.stream !== src) return;
+        this.stream = null;
+        this.streamGain = null;
+        if (token !== this.streamToken) return;
+        override.onended?.();
+        if (!loop) {
+          this.handleTrackEnded(id);
+        }
+      };
       src.start();
       this.stream = src;
+      this.streamGain = streamGain;
     } catch (err) {
       if (token !== this.streamToken) return;
       console.warn(`[audio] .ogg override for ${id} failed, falling back to FM:`, err);
@@ -348,17 +515,68 @@ export class AudioEngine {
     }
   }
 
-  private stopStream(invalidate = true): void {
+  private stopStream(invalidate = true, immediate = false): void {
     if (invalidate) this.streamToken++;
     const src = this.stream;
+    const gainNode = this.streamGain;
     this.stream = null;
-    if (!src) return;
+    this.streamGain = null;
+    if (!src) {
+      try {
+        gainNode?.disconnect();
+      } catch {
+        // already disconnected
+      }
+      return;
+    }
+    const ctx = this.ctx;
+    if (!immediate && ctx && gainNode) {
+      const now = ctx.currentTime;
+      const g = gainNode.gain;
+      if (typeof g.cancelScheduledValues === 'function') g.cancelScheduledValues(now);
+      if (typeof g.setValueAtTime === 'function') g.setValueAtTime(g.value, now);
+      if (typeof g.linearRampToValueAtTime === 'function') {
+        g.linearRampToValueAtTime(0, now + STREAM_FADE_S);
+      } else if (typeof g.setTargetAtTime === 'function') {
+        g.setTargetAtTime(0, now, STREAM_FADE_S / 3);
+      } else {
+        g.value = 0;
+      }
+      src.onended = (): void => {
+        try {
+          src.disconnect();
+        } catch {
+          // already disconnected
+        }
+        try {
+          gainNode.disconnect();
+        } catch {
+          // already disconnected
+        }
+      };
+      try {
+        src.stop(now + STREAM_FADE_S);
+      } catch {
+        // already stopped
+      }
+      return;
+    }
+    src.onended = null;
     try {
       src.stop();
     } catch {
       // already stopped
     }
-    src.disconnect();
+    try {
+      src.disconnect();
+    } catch {
+      // already disconnected
+    }
+    try {
+      gainNode?.disconnect();
+    } catch {
+      // already disconnected
+    }
   }
 
   // ----- Mix ------------------------------------------------------------------

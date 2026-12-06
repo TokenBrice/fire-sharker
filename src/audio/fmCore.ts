@@ -10,7 +10,7 @@
  *   envelopes directly drive the modulation index.
  * - SN76489 PSG: 16-bit Sega LFSR (white: taps bits 0 & 3; periodic: bit 0) with a
  *   clocked divider, square tone, and the 16-level 2 dB volume ladder.
- * - 24 voices: 0..5 FM music, 6 PSG music, 7..23 SFX with priority-based stealing
+ * - 32 voices: 0..5 FM music, 6 PSG music, 7..31 SFX with priority-based stealing
  *   (priority 10 voices are never stolen).
  * - Per-bus `tanh` soft clip with NaN/Infinity guard → output always in [-1, 1].
  */
@@ -29,12 +29,12 @@ import type {
 // Constants
 // ---------------------------------------------------------------------------
 
-export const VOICE_COUNT = 24;
+export const VOICE_COUNT = 32;
 export const FM_MUSIC_CHANNELS = 6;
 export const PSG_MUSIC_CHANNEL = 6;
 export const MUSIC_VOICE_COUNT = 7;
 export const SFX_VOICE_FIRST = 7;
-export const SFX_VOICE_COUNT = VOICE_COUNT - SFX_VOICE_FIRST; // 17
+export const SFX_VOICE_COUNT = VOICE_COUNT - SFX_VOICE_FIRST; // 25
 export const PRIORITY_PROTECTED = 10;
 
 /** NTSC Mega Drive PSG master clock. */
@@ -431,14 +431,15 @@ export class FmSynthCore {
     const idx = this.allocateSfxVoice(def.priority);
     if (idx < 0) return -1;
     const v = this.voices[idx] as Voice;
-    const p = Math.max(-1, Math.min(1, step.pan + pan));
+    // Preserve authored stereo spreads (step.pan !== 0); apply positional event pan only when step.pan === 0.
+    const p = Math.max(-1, Math.min(1, step.pan === 0 ? pan : step.pan));
     this.startVoice(v, patch, step.note + pitch, step.vel * gain, p, def.priority, def.id);
     v.offFrame = now + Math.max(1, Math.round(step.dur * this.sampleRate));
     return idx;
   }
 
   /**
-   * Pick an SFX voice (7..23): a free voice if any, otherwise steal the lowest-priority,
+   * Pick an SFX voice (7..31): a free voice if any, otherwise steal the lowest-priority,
    * preferably released, oldest voice whose priority ≤ `priority`. Priority-10 voices are
    * never stolen. Returns -1 when nothing may be stolen (the new SFX is dropped).
    */
