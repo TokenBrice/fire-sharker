@@ -40,11 +40,16 @@ import {
   PROC_WINDOW_S,
   SFX_BANK,
   SfxRouter,
+  avionicsSfxForKind,
+  bombSfxForKind,
+  bossCueSfxForKind,
   hitTierGain,
   medalChainPitch,
   panFromXFx,
+  procSfxForKind,
   sfxForEvent,
   shotTierGain,
+  wingmanSfxForKind,
   type SfxIdV2,
 } from '@audio/sfx';
 import { BGM_HANGAR } from '@audio/tracks/hangar';
@@ -438,7 +443,16 @@ describe('SfxRouter', () => {
       .filter((d) => d.priority === 10)
       .map((d) => d.id)
       .sort();
-    expect(p10).toEqual(['bomb_detonate', 'bomb_launch', 'boss_defeat_chain', 'deathbomb_save', 'shield_shatter']);
+    expect(p10).toEqual([
+      'bomb_detonate',
+      'bomb_launch',
+      'bomb_napalm_barrage',
+      'bomb_salvage_emp',
+      'boss_defeat_chain',
+      'boss_phase_shift',
+      'deathbomb_save',
+      'shield_shatter',
+    ]);
     // Boss chain detonation has 5 escalating stages.
     const booms = SFX_BANK.boss_defeat_chain.steps.filter((s) => s.patch === 'sfx_boom' && s.at < 1);
     expect(booms).toHaveLength(5);
@@ -1710,5 +1724,355 @@ describe('SfxRouter v1.0 — Canonical SfxId, Safe Pan Law, Proc Cap & New Event
       expect(st.finite, id).toBe(true);
       expect(st.peak, id).toBeGreaterThan(0.005);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v1.0 full SFX bank — 22 rich cues, proc cap, wingman cooldown, pan law
+// ---------------------------------------------------------------------------
+
+/** Render both SFX channels of `frames` frames into fresh buffers. */
+function renderStereo(core: FmSynthCore, frames: number): { L: Float32Array; R: Float32Array } {
+  const L = new Float32Array(frames);
+  const R = new Float32Array(frames);
+  let pos = 0;
+  while (pos < frames) {
+    const n = Math.min(128, frames - pos);
+    core.render(n);
+    L.set(core.sfxL.subarray(0, n), pos);
+    R.set(core.sfxR.subarray(0, n), pos);
+    pos += n;
+  }
+  return { L, R };
+}
+
+const PROC_KINDS: ReadonlyArray<readonly [string, SfxId]> = [
+  ['arc_chain', 'proc_arc_chain'],
+  ['napalm_ignite', 'proc_napalm_ignite'],
+  ['flak_burst', 'proc_flak_burst'],
+  ['backdraft', 'evol_backdraft_burst'],
+  ['buckshot', 'evol_buckshot_blast'],
+  ['rail_pierce', 'evol_rail_pierce'],
+];
+const WINGMAN_KINDS: ReadonlyArray<readonly [string, SfxId]> = [
+  ['flank_turrets', 'wingman_flank_dart'],
+  ['micro_missile', 'wingman_missile_launch'],
+  ['point_defense', 'wingman_pd_zap'],
+];
+const BOSS_CUE_KINDS: ReadonlyArray<readonly [string, SfxId]> = [
+  ['beam_charge', 'boss_beam_charge'],
+  ['beam_fire', 'boss_beam_fire'],
+  ['shutter_clang', 'boss_shutter_clang'],
+  ['mine_deploy', 'boss_mine_deploy'],
+];
+const AVIONICS_KINDS: ReadonlyArray<readonly [string, SfxId]> = [
+  ['afterburner', 'avio_afterburner_dash'],
+  ['drone_focus', 'avio_drone_focus'],
+];
+const BOMB_KINDS: ReadonlyArray<readonly [string, SfxId]> = [
+  ['salvage_emp', 'bomb_salvage_emp'],
+  ['napalm_barrage', 'bomb_napalm_barrage'],
+];
+const V10_CUES: readonly SfxId[] = [
+  ...PROC_KINDS.map(([, id]) => id),
+  ...WINGMAN_KINDS.map(([, id]) => id),
+  ...AVIONICS_KINDS.map(([, id]) => id),
+  ...BOMB_KINDS.map(([, id]) => id),
+  'boss_phase_shift',
+  ...BOSS_CUE_KINDS.map(([, id]) => id),
+  'weapon_level_max',
+  'ui_craft',
+  'ui_blueprint_unlock',
+  'ui_rank_up',
+  'ui_threat_select',
+  'ui_contract_complete',
+];
+
+describe('SfxRouter v1.0 — Full 22-Cue SFX Bank, Proc Cap & Cooldown Routing', () => {
+  it('renders EVERY canonical SfxId through FmSynth: finite, |sample| <= 1, non-silent on both channels', () => {
+    const ids = Object.keys(SFX_BANK) as SfxId[];
+    for (const id of V10_CUES) expect(ids, id).toContain(id);
+    expect(ids.length).toBeGreaterThanOrEqual(60);
+    for (const id of ids) {
+      const core = makeCore();
+      core.triggerSfx(id);
+      const { L, R } = renderStereo(core, SR);
+      for (const [name, buf] of [['L', L], ['R', R]] as const) {
+        const st = stats(buf);
+        expect(st.finite, `${id}.${name} finite`).toBe(true);
+        expect(st.peak, `${id}.${name} bounded`).toBeLessThanOrEqual(1);
+        expect(st.rms, `${id}.${name} non-silent`).toBeGreaterThan(0);
+      }
+    }
+    // No NaN leaks even when several rich cues stack on the bus.
+    const stacked = makeCore();
+    for (const id of ['bomb_napalm_barrage', 'boss_phase_shift', 'evol_backdraft_burst', 'ui_rank_up'] as const) {
+      stacked.triggerSfx(id, 1.5);
+    }
+    const both = renderStereo(stacked, SR);
+    expect(stats(both.L).finite && stats(both.R).finite).toBe(true);
+    expect(Math.max(stats(both.L).peak, stats(both.R).peak)).toBeLessThanOrEqual(1);
+  });
+
+  it('routes evolution_proc / wingman_fired / boss_attack_cue / avionics / bomb cues by kind (with legacy fallbacks)', () => {
+    for (const [kind, id] of PROC_KINDS) expect(sfxForEvent(ev('evolution_proc', { kind }))?.id, kind).toBe(id);
+    expect(procSfxForKind('')).toBe('proc_flak_burst');
+    expect(procSfxForKind(undefined)).toBe('proc_flak_burst');
+    for (const [kind, id] of WINGMAN_KINDS) expect(sfxForEvent(ev('wingman_fired', { kind }))?.id, kind).toBe(id);
+    expect(wingmanSfxForKind('')).toBe('wingman_shot');
+    for (const [kind, id] of BOSS_CUE_KINDS) expect(sfxForEvent(ev('boss_attack_cue', { kind }))?.id, kind).toBe(id);
+    // Legacy sim kinds: the fan-beam attack still gets the heavy beam discharge; rail lines keep the generic cue.
+    expect(bossCueSfxForKind('beam')).toBe('boss_beam_fire');
+    expect(bossCueSfxForKind('rail_line')).toBe('boss_attack_cue');
+    for (const [kind, id] of AVIONICS_KINDS) expect(sfxForEvent(ev('avionics_activated', { kind }))?.id, kind).toBe(id);
+    expect(avionicsSfxForKind('')).toBe('avionics');
+    for (const [kind, id] of BOMB_KINDS) expect(sfxForEvent(ev('bomb_detonated', { kind }))?.id, kind).toBe(id);
+    expect(bombSfxForKind('')).toBe('bomb_detonate');
+    // P2 wingmen keep the +2 semitone detune of the legacy wingman shot.
+    expect(sfxForEvent(ev('wingman_fired', { kind: 'flank_turrets', pilot: 1 }))).toMatchObject({ id: 'wingman_flank_dart', pitch: 2 });
+
+    const r = new SfxRouter();
+    const res = r.route(
+      [
+        ev('evolution_proc', { kind: 'arc_chain' }),
+        ev('evolution_proc', { kind: 'rail_pierce' }),
+        ev('wingman_fired', { kind: 'micro_missile', pilot: 0 }),
+        ev('wingman_fired', { kind: 'point_defense', pilot: 1 }),
+        ev('boss_phase_shift'),
+        ev('boss_attack_cue', { kind: 'shutter_clang' }),
+        ev('avionics_activated', { kind: 'afterburner' }),
+        ev('bomb_detonated', { kind: 'salvage_emp', pilot: 0 }),
+      ],
+      0,
+    );
+    expect(res.triggers.map((t) => t.sfx)).toEqual([
+      'proc_arc_chain',
+      'evol_rail_pierce',
+      'wingman_missile_launch',
+      'wingman_pd_zap',
+      'boss_phase_shift',
+      'boss_shutter_clang',
+      'avio_afterburner_dash',
+      'bomb_salvage_emp',
+    ]);
+  });
+
+  it('enforces MAX_PROCS_PER_WINDOW = 2 per 100 ms sliding window across mixed bursts of ALL six proc kinds', () => {
+    expect(MAX_PROCS_PER_WINDOW).toBe(2);
+    expect(PROC_WINDOW_S).toBe(0.1);
+    for (const [, id] of PROC_KINDS) {
+      expect(SFX_BANK[id].category, id).toBe('proc');
+      expect(SFX_BANK[id].cooldown, id).toBe(0);
+    }
+    const r = new SfxRouter();
+    // Mixed burst every 20 ms for 2 s, cycling all six kinds.
+    const admitted: number[] = [];
+    const kinds = PROC_KINDS.map(([k]) => k);
+    for (let k = 0; k < 100; k++) {
+      const t = k * 0.02;
+      const res = r.route([ev('evolution_proc', { kind: kinds[k % kinds.length]!, pilot: (k % 2) as 0 | 1 })], t);
+      expect(res.triggers.length, `t=${t}`).toBeLessThanOrEqual(1);
+      if (res.triggers.length === 1) admitted.push(t);
+      expect(r.activeProcs(t)).toBeLessThanOrEqual(MAX_PROCS_PER_WINDOW);
+    }
+    // Sliding-window law: never more than 2 admissions inside ANY 100 ms window.
+    for (const end of admitted) {
+      const inWindow = admitted.filter((t) => t <= end && end - t < PROC_WINDOW_S - 1e-9);
+      expect(inWindow.length, `window ending at ${end}`).toBeLessThanOrEqual(MAX_PROCS_PER_WINDOW);
+    }
+    // ...and the cap never starves the channel: at least one proc per window is always admitted.
+    expect(admitted.length).toBeGreaterThanOrEqual(15);
+    // Same-tick burst of six different kinds -> exactly two survive (arc + napalm).
+    const burst = new SfxRouter().route(
+      PROC_KINDS.map(([kind], i) => ev('evolution_proc', { kind, pilot: i as 0 | 1 })),
+      5,
+    );
+    expect(burst.triggers.map((t) => t.sfx)).toEqual(['proc_arc_chain', 'proc_napalm_ignite']);
+  });
+
+  it('per-pilot wingman cooldown: twin pods in one tick sound once, P2 is independent, window reopens', () => {
+    for (const [, id] of WINGMAN_KINDS) {
+      const def = SFX_BANK[id];
+      expect(def.priority, id).toBeGreaterThanOrEqual(1);
+      expect(def.priority, id).toBeLessThanOrEqual(2);
+      expect(def.category, id).toBe('shot');
+      expect(def.cooldown, id).toBeGreaterThan(0);
+    }
+    const r = new SfxRouter();
+    const cd = SFX_BANK.wingman_flank_dart.cooldown;
+    // Twin pods (same pilot, same tick) + P2's pods -> ONE dart per pilot, never a flood.
+    const twin = r.route(
+      [
+        ev('wingman_fired', { kind: 'flank_turrets', pilot: 0 }),
+        ev('wingman_fired', { kind: 'flank_turrets', pilot: 0 }),
+        ev('wingman_fired', { kind: 'flank_turrets', pilot: 1 }),
+        ev('wingman_fired', { kind: 'flank_turrets', pilot: 1 }),
+      ],
+      0,
+    );
+    expect(twin.triggers.map((t) => t.sfx)).toEqual(['wingman_flank_dart', 'wingman_flank_dart']);
+    expect(twin.triggers[0]?.pitch).toBe(0);
+    expect(twin.triggers[1]?.pitch).toBe(2);
+    // Drone Focus doubles the cadence (every 4 ticks = 66 ms): still one dart per cooldown window.
+    expect(r.route([ev('wingman_fired', { kind: 'flank_turrets', pilot: 0 })], cd / 2).triggers).toHaveLength(0);
+    expect(r.route([ev('wingman_fired', { kind: 'flank_turrets', pilot: 0 })], cd + 1e-3).triggers).toHaveLength(1);
+    // Cooldowns are per sound AND per pilot: P2 is unaffected by P1's dart, missiles by darts.
+    const r2 = new SfxRouter();
+    expect(r2.route([ev('wingman_fired', { kind: 'flank_turrets', pilot: 0 })], 0).triggers).toHaveLength(1);
+    expect(r2.route([ev('wingman_fired', { kind: 'flank_turrets', pilot: 1 })], 0.001).triggers).toHaveLength(1);
+    expect(r2.route([ev('wingman_fired', { kind: 'micro_missile', pilot: 0 })], 0.001).triggers.map((t) => t.sfx)).toEqual([
+      'wingman_missile_launch',
+    ]);
+    expect(SFX_BANK.wingman_missile_launch.cooldown).toBeGreaterThan(SFX_BANK.wingman_pd_zap.cooldown);
+    // Burst of 12 P1 missiles at 30 ms spacing -> one per 0.2 s window.
+    const r3 = new SfxRouter();
+    let fired = 0;
+    for (let k = 0; k < 12; k++) fired += r3.route([ev('wingman_fired', { kind: 'micro_missile', pilot: 0 })], k * 0.03).triggers.length;
+    expect(fired).toBe(2);
+  });
+
+  it('wingman priority 1-2 voices yield cleanly to protected cues (shield_shatter, boss_phase_shift, boss_warning, player_death, extend)', () => {
+    const wingIds = [...WINGMAN_KINDS.map(([, id]) => id), 'wingman_shot'] as const;
+    for (const cue of ['shield_shatter', 'boss_phase_shift', 'boss_warning', 'player_death', 'extend'] as const) {
+      const core = makeCore();
+      // Flood all 25 SFX voices with wingman shots (cycling the 4 wingman voices).
+      let k = 0;
+      while (core.voices.slice(SFX_VOICE_FIRST).some((v) => !v.active)) {
+        core.triggerSfx(wingIds[k % wingIds.length] as SfxId);
+        k++;
+      }
+      expect(core.voices.slice(SFX_VOICE_FIRST).every((v) => v.active && wingIds.includes(v.sfxId as (typeof wingIds)[number]))).toBe(true);
+      core.triggerSfx(cue);
+      const cueVoices = core.voices.filter((v) => v.sfxId === cue);
+      const immediate = SFX_BANK[cue].steps.filter((st) => st.at === 0).length;
+      expect(cueVoices.length, cue).toBe(immediate);
+      expect(cueVoices.every((v) => v.priority === SFX_BANK[cue].priority && v.active)).toBe(true);
+      // Every stolen voice was a wingman; no music channel was touched.
+      expect(core.voices.slice(0, MUSIC_VOICE_COUNT).every((v) => !v.active)).toBe(true);
+    }
+    // The reverse never happens: protected voices survive a 300-shot wingman flood.
+    const core = makeCore();
+    core.triggerSfx('boss_phase_shift');
+    core.triggerSfx('shield_shatter');
+    const protectedVoices = core.voices.filter((v) => v.sfxId === 'boss_phase_shift' || v.sfxId === 'shield_shatter');
+    expect(protectedVoices.length).toBeGreaterThan(0);
+    expect(protectedVoices.every((v) => v.priority === PRIORITY_PROTECTED)).toBe(true);
+    const orders = protectedVoices.map((v) => v.startOrder);
+    for (let i = 0; i < 300; i++) core.triggerSfx(wingIds[i % wingIds.length] as SfxId);
+    expect(protectedVoices.map((v) => v.sfxId)).toEqual(protectedVoices.map((v) => v.sfxId));
+    expect(protectedVoices.map((v) => v.startOrder)).toEqual(orders);
+    // Router side: wingmen never block a protected cue in the same tick (one per pilot per kind, then the cues).
+    const r = new SfxRouter();
+    const flood = Array.from({ length: 6 }, (_, i) => ev('wingman_fired', { kind: WINGMAN_KINDS[i % 3]![0], pilot: (i % 2) as 0 | 1 }));
+    const res = r.route([...flood, ev('shield_shatter'), ev('boss_phase_shift'), ev('extend_awarded')], 0);
+    expect(res.triggers.map((t) => t.sfx)).toEqual([
+      'wingman_flank_dart',
+      'wingman_missile_launch',
+      'wingman_pd_zap',
+      'wingman_flank_dart',
+      'wingman_missile_launch',
+      'wingman_pd_zap',
+      'shield_shatter',
+      'boss_phase_shift',
+      'extend',
+    ]);
+    for (const t of res.triggers.slice(0, 6)) {
+      expect(t.priority).toBeGreaterThanOrEqual(1);
+      expect(t.priority).toBeLessThanOrEqual(2);
+    }
+    for (const t of res.triggers.slice(-3)) expect(t.priority).toBeGreaterThanOrEqual(8);
+  });
+
+  it('xFx > 0 && step.pan === 0 pan law holds for every v1.0 cue: xFx = 0 centered, authored stereo spreads preserved', () => {
+    const cues: ReadonlyArray<readonly [AudioSimEvent['type'], string, SfxId]> = [
+      ...PROC_KINDS.map(([k, id]) => ['evolution_proc', k, id] as const),
+      ...WINGMAN_KINDS.map(([k, id]) => ['wingman_fired', k, id] as const),
+      ...AVIONICS_KINDS.map(([k, id]) => ['avionics_activated', k, id] as const),
+      ...BOMB_KINDS.map(([k, id]) => ['bomb_detonated', k, id] as const),
+      ['boss_phase_shift', '', 'boss_phase_shift'] as const,
+      ...BOSS_CUE_KINDS.map(([k, id]) => ['boss_attack_cue', k, id] as const),
+    ];
+    for (const [type, kind, id] of cues) {
+      expect(SFX_BANK[id].steps.some((st) => st.pan === 0), `${id} has a positional step`).toBe(true);
+      const r = new SfxRouter();
+      const centered = r.route([ev(type, { kind, xFx: 0 })], 0).triggers;
+      expect(centered.map((t) => t.sfx), id).toEqual([id]);
+      expect(centered[0]?.pan, `${id} xFx=0`).toBe(0);
+      const right = new SfxRouter().route([ev(type, { kind, xFx: AUDIO_PLAYFIELD_W_FX })], 0).triggers[0];
+      expect(right?.pan, `${id} xFx=W`).toBeCloseTo(MAX_EVENT_PAN, 6);
+      const left = new SfxRouter().route([ev(type, { kind, xFx: 1 })], 0).triggers[0];
+      expect(left?.pan, `${id} xFx=1`).toBeCloseTo(-MAX_EVENT_PAN, 3);
+      // Explicit `pan` hints still win over xFx.
+      const hinted = new SfxRouter().route([ev(type, { kind, xFx: AUDIO_PLAYFIELD_W_FX, pan: 0.2 })], 0).triggers[0];
+      expect(hinted?.pan, `${id} pan hint`).toBe(0.2);
+      // Synth side: positional steps follow the event pan; authored step.pan is preserved verbatim.
+      const coreC = makeCore();
+      coreC.triggerSfx(id, 1, 0, 0);
+      const coreP = makeCore();
+      coreP.triggerSfx(id, 1, 0, MAX_EVENT_PAN);
+      const immediate = SFX_BANK[id].steps.filter((st) => st.at === 0);
+      immediate.forEach((st, i) => {
+        const c = coreC.voices[SFX_VOICE_FIRST + i]!;
+        const p = coreP.voices[SFX_VOICE_FIRST + i]!;
+        expect(c.patchName, `${id}[${i}]`).toBe(PATCH_BANK[st.patch]!.name);
+        if (st.pan === 0) {
+          expect(c.gainL, `${id}[${i}] centered L=R`).toBeCloseTo(c.gainR, 6);
+          expect(p.gainR, `${id}[${i}] panned R>L`).toBeGreaterThan(p.gainL);
+        } else {
+          expect(p.gainL, `${id}[${i}] authored L`).toBeCloseTo(c.gainL, 9);
+          expect(p.gainR, `${id}[${i}] authored R`).toBeCloseTo(c.gainR, 9);
+        }
+      });
+    }
+    // UI cues carry no position: always centered.
+    for (const id of ['ui_craft', 'ui_blueprint_unlock', 'ui_rank_up', 'ui_threat_select', 'ui_contract_complete'] as const) {
+      expect(SFX_BANK[id].steps.every((st) => st.pan >= -0.3 && st.pan <= 0.3), id).toBe(true);
+      expect(new SfxRouter().route([ev(id)], 0).triggers[0]?.pan, id).toBe(0);
+    }
+  });
+
+  it('boss cues & layered bombs carry the documented priorities, and every v1.0 cue is layered (>= 3 steps)', () => {
+    for (const [, id] of BOSS_CUE_KINDS) {
+      expect(SFX_BANK[id].category, id).toBe('alert');
+      expect(SFX_BANK[id].priority, id).toBeGreaterThanOrEqual(7);
+      expect(SFX_BANK[id].priority, id).toBeLessThanOrEqual(10);
+      expect(SFX_BANK[id].cooldown, id).toBeGreaterThan(0);
+    }
+    expect(SFX_BANK.boss_phase_shift.priority).toBe(PRIORITY_PROTECTED);
+    for (const [, id] of BOMB_KINDS) {
+      expect(SFX_BANK[id].category, id).toBe('explosion');
+      expect(SFX_BANK[id].priority, id).toBe(PRIORITY_PROTECTED);
+      expect(SFX_BANK[id].duck, id).toBeUndefined(); // the launch cue owns the −5 dB duck
+    }
+    for (const [, id] of AVIONICS_KINDS) expect(SFX_BANK[id].category, id).toBe('system');
+    for (const id of V10_CUES) {
+      const isWingman = id.startsWith('wingman_');
+      expect(SFX_BANK[id].steps.length, `${id} layered`).toBeGreaterThanOrEqual(isWingman ? 2 : 3);
+      const patches = new Set(SFX_BANK[id].steps.map((st) => st.patch));
+      expect(patches.size, `${id} uses >= 2 distinct voices`).toBeGreaterThanOrEqual(2);
+      for (const st of SFX_BANK[id].steps) {
+        expect(st.vel, `${id} vel`).toBeGreaterThan(0);
+        expect(st.vel, `${id} vel`).toBeLessThanOrEqual(1);
+        expect(st.dur, `${id} dur`).toBeGreaterThan(0);
+        expect(Math.abs(st.pan), `${id} pan`).toBeLessThanOrEqual(0.45);
+      }
+      // FM + PSG layering: at least one FM and one PSG voice per combat cue (UI cues may be FM-only).
+      if (!id.startsWith('ui_')) {
+        const kinds = SFX_BANK[id].steps.map((st) => PATCH_BANK[st.patch]!.kind);
+        expect(kinds, `${id} FM`).toContain('fm');
+        expect(kinds, `${id} PSG`).toContain('psg');
+      }
+    }
+    // Signature layers: rail pierce shrieks highest, buckshot fires twice, rank-up climbs D4→D6.
+    const top = (id: SfxId): number => Math.max(...SFX_BANK[id].steps.map((st) => st.note));
+    expect(top('evol_rail_pierce')).toBeGreaterThan(top('evol_buckshot_blast'));
+    expect(top('evol_rail_pierce')).toBeGreaterThan(top('proc_arc_chain'));
+    expect(SFX_BANK.evol_buckshot_blast.steps.filter((st) => st.patch === 'sfx_scatter_thump').map((st) => st.at)).toEqual([0, 0.075]);
+    const rankUp = SFX_BANK.ui_rank_up.steps.filter((st) => st.at < 0.5).map((st) => st.note);
+    expect(rankUp).toEqual([62, 69, 74, 78, 81]);
+    expect(SFX_BANK.ui_rank_up.steps.some((st) => st.patch === 'psg_crash')).toBe(true);
+    expect(SFX_BANK.weapon_level_max.steps.filter((st) => st.patch === 'sfx_brass_stab').map((st) => st.note).slice(0, 4)).toEqual([86, 90, 93, 98]);
+    expect(SFX_BANK.bomb_salvage_emp.steps.some((st) => st.patch === 'sfx_chime')).toBe(true);
+    expect(SFX_BANK.bomb_napalm_barrage.steps.some((st) => st.patch === 'psg_roar')).toBe(true);
   });
 });

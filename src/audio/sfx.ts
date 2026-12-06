@@ -8,6 +8,11 @@
  * higher for Lv 3, +1 octave + crash for MAX POWER), subtle `weapon_level_down` tick and
  * a Lv 4 kill crunch accent.
  *
+ * v1.0 full bank: 22 rich layered YM2612/PSG cues — six evolution procs (all `category: 'proc'`,
+ * globally capped at 2 / 100 ms), per-pilot-cooldown wingmen at priority 1–2, Afterburner /
+ * Drone Focus avionics, layered Salvage EMP / Napalm Barrage smart bombs, boss combat cues and
+ * UI fanfares — routed by `SimEvent.kind`.
+ *
  * Pure TypeScript (no DOM) so it is shared with the worklet and headless tests.
  */
 import type { AudioSimEvent, DuckSpec, SfxCategory, SfxDef, SfxId, SfxStep } from './types';
@@ -110,11 +115,57 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     cooldown: 0.09,
     steps: [s('sfx_zap', 91, 0, 0.04, 0.65)],
   },
+  // v1.0 wingmen: per-pilot cooldowns so twin pods (and Drone Focus's 2× cadence) never flood voices.
+  /** Flank Turret darts: bright rising pew + pod metal click. */
+  wingman_flank_dart: {
+    priority: 2,
+    category: 'shot',
+    cooldown: 0.1,
+    steps: [s('sfx_dart', 86, 0, 0.05, 0.7), s('psg_metal', 93, 0, 0.025, 0.35, 0.3), s('sfx_zap', 74, 0, 0.03, 0.3, -0.2)],
+  },
+  /** Micro-Missile launch: rising noise whoosh + ignition sweep. */
+  wingman_missile_launch: {
+    priority: 1,
+    category: 'shot',
+    cooldown: 0.2,
+    steps: [s('psg_missile', 55, 0, 0.2, 0.7), s('sfx_sweep_up', 62, 0, 0.12, 0.35, -0.25)],
+  },
+  /** Point-Defense intercept: inharmonic shriek + static tick. */
+  wingman_pd_zap: {
+    priority: 1,
+    category: 'shot',
+    cooldown: 0.06,
+    steps: [s('sfx_pd_zap', 93, 0, 0.03, 0.8), s('psg_static', 100, 0, 0.02, 0.45)],
+  },
   weapon_swap: { priority: 5, category: 'system', steps: [s('sfx_blip', 79, 0, 0.04), s('sfx_blip', 86, 0.05, 0.06)] },
   avionics: {
     priority: 6,
     category: 'system',
     steps: [s('sfx_sweep_up', 72, 0, 0.25), s('sfx_bell', 91, 0.12, 0.2, 0.6)],
+  },
+  // v1.0 active avionics cues
+  /** Afterburner Dash: jet roar swell + rising thrust sweep + sub thump. */
+  avio_afterburner_dash: {
+    priority: 6,
+    category: 'system',
+    steps: [
+      s('psg_afterburner', 60, 0, 0.4, 0.8),
+      s('sfx_roar', 48, 0, 0.35, 0.6),
+      s('sfx_sweep_up', 48, 0, 0.25, 0.45),
+      s('sfx_boom', 36, 0, 0.2, 0.35),
+    ],
+  },
+  /** Drone Focus: three climbing lock-on chirps resolving into a bell + PSG tick. */
+  avio_drone_focus: {
+    priority: 6,
+    category: 'system',
+    steps: [
+      s('sfx_chirp', 80, 0, 0.05, 0.7, -0.3),
+      s('sfx_chirp', 84, 0.07, 0.05, 0.75, 0.3),
+      s('sfx_chirp', 88, 0.14, 0.05, 0.8),
+      s('sfx_bell', 96, 0.2, 0.3, 0.6),
+      s('psg_square', 76, 0.2, 0.04, 0.5),
+    ],
   },
 
   // --- Bombs & survival (priority 10 = never stolen) ---
@@ -128,6 +179,32 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     priority: 10,
     category: 'explosion',
     steps: [s('sfx_boom', 33, 0, 0.5), s('psg_explode_big', 60, 0, 0.6), s('sfx_boom', 40, 0.12, 0.3, 0.7)],
+  },
+  // v1.0 layered smart bombs (routed from `bomb_detonated` by `kind`)
+  /** Salvage EMP: long FM sweep + static crackle over the bomb body, crowned by a metallic chime. */
+  bomb_salvage_emp: {
+    priority: 10,
+    category: 'explosion',
+    steps: [
+      s('sfx_emp', 72, 0, 0.6, 0.9),
+      s('sfx_boom', 33, 0, 0.4, 0.8),
+      s('psg_static', 60, 0, 0.25, 0.5, -0.3),
+      s('psg_static', 66, 0.12, 0.2, 0.4, 0.3),
+      s('sfx_chime', 79, 0.3, 0.35, 0.7, 0.2),
+      s('sfx_chime', 86, 0.36, 0.4, 0.6, -0.2),
+    ],
+  },
+  /** Napalm Barrage: sub drop + boom into a long incendiary carpet roar with sizzle. */
+  bomb_napalm_barrage: {
+    priority: 10,
+    category: 'explosion',
+    steps: [
+      s('sfx_sub_drop', 40, 0, 0.4, 0.9),
+      s('sfx_boom', 31, 0, 0.45, 0.9),
+      s('psg_roar', 50, 0.05, 0.8, 0.7),
+      s('psg_sizzle', 64, 0.12, 0.6, 0.5, -0.25),
+      s('psg_sizzle', 70, 0.2, 0.5, 0.45, 0.25),
+    ],
   },
   deathbomb_save: {
     priority: 10,
@@ -221,21 +298,72 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     steps: [s('psg_explode_big', 60, 0, 0.5), s('sfx_boom', 33, 0, 0.35), s('sfx_boom', 38, 0.15, 0.25, 0.6)],
   },
 
-  // --- Evolution procs (globally capped at 2 / 100 ms sliding window) ---
+  // --- Evolution procs (ALL category 'proc': globally capped at 2 / 100 ms sliding window) ---
+  /** Arc-Chain Laser: crisp high-voltage FM zap-crack with static + glass sparkle. */
   proc_arc_chain: {
     priority: 3,
     category: 'proc',
-    steps: [s('sfx_glass', 91, 0, 0.035, 0.75), s('sfx_zap', 86, 0.015, 0.04, 0.6)],
+    steps: [
+      s('sfx_arc_crack', 88, 0, 0.045, 0.9),
+      s('psg_static', 72, 0, 0.04, 0.5, -0.25),
+      s('sfx_glass', 91, 0.012, 0.03, 0.5, 0.25),
+    ],
   },
+  /** Napalm Ignite: resonant low-mid whoosh + ignition crunch + sizzle. */
   proc_napalm_ignite: {
     priority: 3,
     category: 'proc',
-    steps: [s('psg_flame_low', 48, 0, 0.09, 0.85), s('sfx_crunch', 45, 0, 0.05, 0.5)],
+    steps: [
+      s('psg_whoosh', 45, 0, 0.22, 0.7),
+      s('sfx_reso_thump', 43, 0, 0.12, 0.75),
+      s('sfx_crunch', 45, 0, 0.05, 0.4, -0.2),
+      s('psg_sizzle', 60, 0.05, 0.3, 0.55, 0.2),
+    ],
   },
+  /** Flak Burst: punchy metallic airburst pop. */
   proc_flak_burst: {
     priority: 3,
     category: 'proc',
-    steps: [s('psg_explode_small', 60, 0, 0.08, 0.7), s('sfx_crunch', 55, 0, 0.04, 0.6)],
+    steps: [
+      s('sfx_flak_pop', 76, 0, 0.07, 0.85),
+      s('psg_explode_small', 60, 0, 0.1, 0.6),
+      s('sfx_crunch', 50, 0, 0.04, 0.45, -0.3),
+      s('psg_metal', 79, 0.005, 0.06, 0.5, 0.3),
+    ],
+  },
+  /** Point-Blank Buckshot: heavy double-barrel scatter thump (second barrel 75 ms later). */
+  evol_buckshot_blast: {
+    priority: 3,
+    category: 'proc',
+    steps: [
+      s('sfx_scatter_thump', 36, 0, 0.16, 1),
+      s('psg_explode', 60, 0, 0.14, 0.6, -0.2),
+      s('sfx_crunch', 40, 0, 0.06, 0.6, 0.2),
+      s('sfx_scatter_thump', 33, 0.075, 0.18, 0.9),
+      s('psg_explode', 55, 0.075, 0.16, 0.55, 0.25),
+    ],
+  },
+  /** Rail Pierce: piercing high-velocity railgun crack with a falling tail. */
+  evol_rail_pierce: {
+    priority: 3,
+    category: 'proc',
+    steps: [
+      s('sfx_rail_crack', 96, 0, 0.04, 0.9),
+      s('sfx_zap', 91, 0.005, 0.03, 0.4),
+      s('sfx_sweep_down', 88, 0.01, 0.16, 0.5, 0.2),
+      s('psg_static', 84, 0, 0.05, 0.45, -0.2),
+    ],
+  },
+  /** Backdraft: explosive ignition boom — whoomp + long cascade + big debris + sizzle. */
+  evol_backdraft_burst: {
+    priority: 3,
+    category: 'proc',
+    steps: [
+      s('psg_whoomp', 48, 0, 0.3, 0.8),
+      s('sfx_backdraft', 31, 0, 0.4, 0.9),
+      s('psg_explode_big', 60, 0.02, 0.45, 0.6, -0.25),
+      s('psg_sizzle', 62, 0.08, 0.35, 0.5, 0.25),
+    ],
   },
 
   // --- Boss ---
@@ -274,13 +402,19 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_ping', 77, 0.08, 0.25),
     ],
   },
+  /** Dramatic FM alarm swell: rising sweep into two A4/Eb5 tritone klaxon pairs, then a tritone stab + crash. */
   boss_phase_shift: {
-    priority: 8,
+    priority: 10,
     category: 'alert',
     steps: [
-      s('sfx_sweep_up', 55, 0, 0.25, 0.85),
-      s('sfx_brass_stab', 67, 0.12, 0.22, 0.9),
-      s('sfx_brass_stab', 74, 0.16, 0.28, 0.95),
+      s('sfx_sweep_up', 48, 0, 0.45, 0.8),
+      s('sfx_alarm', 69, 0.3, 0.28, 0.9, -0.3),
+      s('sfx_alarm', 75, 0.3, 0.28, 0.9, 0.3),
+      s('sfx_alarm', 69, 0.62, 0.28, 0.95, -0.3),
+      s('sfx_alarm', 75, 0.62, 0.28, 0.95, 0.3),
+      s('sfx_alarm', 68, 0.94, 0.5, 1),
+      s('sfx_alarm', 74, 0.94, 0.5, 0.9),
+      s('psg_crash', 60, 0.94, 0.6, 0.5),
     ],
   },
   boss_attack_cue: {
@@ -288,6 +422,59 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     category: 'alert',
     cooldown: 0.15,
     steps: [s('sfx_ping', 84, 0, 0.07, 0.8), s('sfx_alarm', 79, 0.06, 0.1, 0.75)],
+  },
+  // v1.0 boss combat cues (routed from `boss_attack_cue` by `kind`)
+  /** Beam charge: slow capacitor whine swelling up 19 semitones over an accelerating PSG tick ramp. */
+  boss_beam_charge: {
+    priority: 7,
+    category: 'alert',
+    cooldown: 0.2,
+    steps: [
+      s('sfx_whine', 62, 0, 0.8, 0.85),
+      s('psg_square', 55, 0, 0.08, 0.4, -0.25),
+      s('psg_square', 58, 0.16, 0.08, 0.45, 0.25),
+      s('psg_square', 62, 0.32, 0.08, 0.5, -0.25),
+      s('psg_square', 65, 0.48, 0.08, 0.55, 0.25),
+      s('psg_square', 69, 0.64, 0.08, 0.6),
+    ],
+  },
+  /** Beam fire: heavy sustained additive discharge over a big debris wash + falling tail. */
+  boss_beam_fire: {
+    priority: 8,
+    category: 'alert',
+    cooldown: 0.1,
+    steps: [
+      s('sfx_discharge', 50, 0, 0.55, 1),
+      s('psg_explode_big', 60, 0, 0.5, 0.5),
+      s('sfx_boom', 36, 0, 0.3, 0.7, -0.2),
+      s('sfx_sweep_down', 80, 0.02, 0.3, 0.4, 0.25),
+    ],
+  },
+  /** Armored shutter: metallic clang + ricochet ping. */
+  boss_shutter_clang: {
+    priority: 7,
+    category: 'alert',
+    cooldown: 0.12,
+    steps: [
+      s('sfx_clang', 67, 0, 0.3, 0.9),
+      s('psg_metal', 72, 0, 0.08, 0.6),
+      s('sfx_ping', 79, 0.02, 0.15, 0.6, -0.3),
+      s('sfx_clang', 55, 0.04, 0.25, 0.5),
+      s('sfx_sweep_up', 86, 0.06, 0.14, 0.45, 0.35),
+    ],
+  },
+  /** Mine deploy: mechanical lock / deploy clunk with a servo whoosh. */
+  boss_mine_deploy: {
+    priority: 7,
+    category: 'alert',
+    cooldown: 0.1,
+    steps: [
+      s('sfx_clunk', 45, 0, 0.09, 0.9),
+      s('psg_metal', 64, 0, 0.05, 0.6, -0.2),
+      s('sfx_clunk', 52, 0.09, 0.07, 0.7, 0.2),
+      s('psg_metal', 76, 0.09, 0.04, 0.5, 0.2),
+      s('psg_whoosh', 50, 0.12, 0.15, 0.35),
+    ],
   },
   boss_defeat_chain: { priority: 10, category: 'explosion', duck: { db: -6, hold: 2.6 }, steps: bossChain() },
 
@@ -405,42 +592,74 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
   ui_confirm: { priority: 5, category: 'ui', steps: [s('psg_square', 81, 0, 0.04), s('psg_square', 88, 0.05, 0.08)] },
   ui_cancel: { priority: 5, category: 'ui', steps: [s('psg_square', 81, 0, 0.04), s('psg_square', 74, 0.05, 0.08)] },
   ui_error: { priority: 5, category: 'ui', steps: [s('sfx_alarm', 46, 0, 0.14, 0.7), s('sfx_alarm', 52, 0, 0.14, 0.6)] },
+  /** Forge / anvil confirmation: metallic strike into a D5 + A5 power chord resolving on a D6 bell. */
   ui_craft: {
     priority: 5,
     category: 'ui',
-    steps: [s('psg_metal', 76, 0, 0.06, 0.8), s('sfx_bell', 88, 0.05, 0.18, 0.75)],
+    steps: [
+      s('sfx_clang', 72, 0, 0.2, 0.9),
+      s('psg_metal', 79, 0, 0.06, 0.6),
+      s('sfx_brass_stab', 74, 0.08, 0.08, 0.8, -0.15),
+      s('sfx_brass_stab', 81, 0.08, 0.08, 0.85, 0.15),
+      s('sfx_bell', 86, 0.14, 0.3, 0.8),
+    ],
   },
+  /** Bright harmonic unlock arpeggio: A5 → D6 → F#6 → A6 → C#7 → E7 (major 7th) with a sweep shimmer. */
   ui_blueprint_unlock: {
     priority: 6,
     category: 'ui',
     steps: [
-      s('sfx_bell', 81, 0, 0.08, 0.75),
-      s('sfx_bell', 85, 0.06, 0.08, 0.8),
-      s('sfx_bell', 93, 0.12, 0.26, 0.9),
+      s('sfx_sweep_up', 74, 0, 0.18, 0.5),
+      s('sfx_bell', 81, 0, 0.08, 0.7),
+      s('sfx_bell', 86, 0.06, 0.08, 0.75, 0.2),
+      s('sfx_bell', 90, 0.12, 0.08, 0.8, -0.2),
+      s('sfx_bell', 93, 0.18, 0.08, 0.85, 0.2),
+      s('sfx_bell', 97, 0.24, 0.08, 0.9, -0.2),
+      s('sfx_bell', 101, 0.3, 0.4, 1),
     ],
   },
+  /** Heroic squadron rank-up fanfare: D4 → A4 → D5 → F#5 → A5 → D6 over a D-major chord + crash. */
   ui_rank_up: {
     priority: 6,
     category: 'ui',
     steps: [
-      s('sfx_brass_stab', 74, 0, 0.08, 0.8),
-      s('sfx_brass_stab', 78, 0.07, 0.08, 0.85),
-      s('sfx_brass_stab', 86, 0.14, 0.28, 0.95),
-      s('sfx_bell', 98, 0.14, 0.3, 0.7),
+      s('sfx_brass_stab', 62, 0, 0.1, 0.8),
+      s('sfx_brass_stab', 69, 0.1, 0.1, 0.85),
+      s('sfx_brass_stab', 74, 0.2, 0.1, 0.9),
+      s('sfx_brass_stab', 78, 0.3, 0.1, 0.9, -0.15),
+      s('sfx_brass_stab', 81, 0.4, 0.1, 0.95, 0.15),
+      s('sfx_brass_stab', 86, 0.5, 0.5, 1),
+      s('sfx_brass_stab', 74, 0.5, 0.5, 0.8, -0.2),
+      s('sfx_brass_stab', 78, 0.5, 0.5, 0.8),
+      s('psg_crash', 60, 0.5, 0.7, 0.5),
     ],
   },
+  /** Menacing low FM brass stab: D2 + Ab2 + D3 tritone cluster dropping a semitone, over a sub boom. */
   ui_threat_select: {
     priority: 5,
     category: 'ui',
-    steps: [s('sfx_brass_stab', 52, 0, 0.1, 0.8), s('sfx_brass_stab', 58, 0.07, 0.14, 0.85)],
+    steps: [
+      s('sfx_brass_stab', 38, 0, 0.22, 1),
+      s('sfx_brass_stab', 44, 0, 0.22, 0.9),
+      s('sfx_brass_stab', 50, 0, 0.22, 0.8),
+      s('sfx_boom', 31, 0, 0.3, 0.45),
+      s('sfx_brass_stab', 37, 0.16, 0.3, 0.85, -0.15),
+      s('sfx_brass_stab', 43, 0.16, 0.3, 0.75, 0.15),
+    ],
   },
+  /** Triumphant metallic medal sting: D6/A6 chimes into a D-major brass hit + crash. */
   ui_contract_complete: {
     priority: 6,
     category: 'ui',
     steps: [
-      s('sfx_blip', 81, 0, 0.06, 0.8),
-      s('sfx_blip', 88, 0.06, 0.06, 0.85),
-      s('sfx_bell', 93, 0.12, 0.28, 0.9),
+      s('sfx_chime', 86, 0, 0.3, 0.8, 0.2),
+      s('sfx_chime', 93, 0.06, 0.35, 0.85, -0.2),
+      s('sfx_brass_stab', 74, 0.1, 0.1, 0.85),
+      s('sfx_brass_stab', 78, 0.1, 0.1, 0.85, -0.15),
+      s('sfx_brass_stab', 81, 0.1, 0.1, 0.9, 0.15),
+      s('sfx_brass_stab', 86, 0.2, 0.5, 1),
+      s('sfx_bell', 98, 0.2, 0.5, 0.7),
+      s('psg_crash', 60, 0.2, 0.7, 0.5),
     ],
   },
 };
@@ -499,6 +718,55 @@ export function hitTierGain(chain: number | undefined): number {
   return 1 + 0.06 * (tier - 1);
 }
 
+/**
+ * `evolution_proc.kind` → proc SFX. All six share `category: 'proc'`, so the router's
+ * global 2 / 100 ms sliding window caps them together. Unknown kinds fall back to flak.
+ */
+export function procSfxForKind(kind: string | undefined): SfxId {
+  const k = kind ?? '';
+  if (k.includes('arc')) return 'proc_arc_chain';
+  if (k.includes('napalm')) return 'proc_napalm_ignite';
+  if (k.includes('backdraft')) return 'evol_backdraft_burst';
+  if (k.includes('buckshot')) return 'evol_buckshot_blast';
+  if (k.includes('rail')) return 'evol_rail_pierce';
+  return 'proc_flak_burst';
+}
+
+/** `wingman_fired.kind` → wingman SFX (per-pilot cooldown lives on the bank entry). */
+export function wingmanSfxForKind(kind: string | undefined): SfxId {
+  const k = kind ?? '';
+  if (k.includes('missile')) return 'wingman_missile_launch';
+  if (k.includes('defense')) return 'wingman_pd_zap';
+  if (k.includes('flank') || k.includes('turret') || k.includes('dart')) return 'wingman_flank_dart';
+  return 'wingman_shot';
+}
+
+/** `boss_attack_cue.kind` → boss combat cue (unknown / legacy kinds keep the generic cue). */
+export function bossCueSfxForKind(kind: string | undefined): SfxId {
+  const k = kind ?? '';
+  if (k.includes('charge')) return 'boss_beam_charge';
+  if (k.includes('beam')) return 'boss_beam_fire';
+  if (k.includes('shutter')) return 'boss_shutter_clang';
+  if (k.includes('mine')) return 'boss_mine_deploy';
+  return 'boss_attack_cue';
+}
+
+/** `avionics_activated.kind` (`loadout.activeKind`) → avionics cue. */
+export function avionicsSfxForKind(kind: string | undefined): SfxId {
+  const k = kind ?? '';
+  if (k.includes('afterburner')) return 'avio_afterburner_dash';
+  if (k.includes('drone') || k.includes('focus')) return 'avio_drone_focus';
+  return 'avionics';
+}
+
+/** `bomb_detonated.kind` (`loadout.ordnanceKind`) → layered smart-bomb SFX. */
+export function bombSfxForKind(kind: string | undefined): SfxId {
+  const k = kind ?? '';
+  if (k.includes('emp') || k.includes('salvage')) return 'bomb_salvage_emp';
+  if (k.includes('napalm')) return 'bomb_napalm_barrage';
+  return 'bomb_detonate';
+}
+
 /** Map one audio event to an SFX (or null when the event is silent). */
 export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
   switch (e.type) {
@@ -524,11 +792,11 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'weapon_swapped':
       return { id: 'weapon_swap', pitch: 0, gain: 1 };
     case 'avionics_activated':
-      return { id: 'avionics', pitch: 0, gain: 1 };
+      return { id: avionicsSfxForKind(e.kind), pitch: 0, gain: 1 };
     case 'bomb_launched':
       return { id: 'bomb_launch', pitch: 0, gain: 1 };
     case 'bomb_detonated':
-      return { id: 'bomb_detonate', pitch: 0, gain: 1 };
+      return { id: bombSfxForKind(e.kind), pitch: 0, gain: 1 };
     case 'deathbomb_save':
       return { id: 'deathbomb_save', pitch: 0, gain: 1 };
     case 'shield_shatter':
@@ -600,18 +868,14 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
       return { id: 'retrofit_select', pitch: 0, gain: 1 };
     case 'sector_cleared':
       return { id: 'sector_clear', pitch: 0, gain: 1 };
-    case 'evolution_proc': {
-      const k = e.kind ?? '';
-      if (k.includes('arc')) return { id: 'proc_arc_chain', pitch: 0, gain: 1 };
-      if (k.includes('napalm')) return { id: 'proc_napalm_ignite', pitch: 0, gain: 1 };
-      return { id: 'proc_flak_burst', pitch: 0, gain: 1 };
-    }
+    case 'evolution_proc':
+      return { id: procSfxForKind(e.kind), pitch: 0, gain: 1 };
     case 'wingman_fired':
-      return { id: 'wingman_shot', pitch: e.pilot === 1 ? 2 : 0, gain: 0.8 };
+      return { id: wingmanSfxForKind(e.kind), pitch: e.pilot === 1 ? 2 : 0, gain: 0.8 };
     case 'boss_phase_shift':
       return { id: 'boss_phase_shift', pitch: 0, gain: 1 };
     case 'boss_attack_cue':
-      return { id: 'boss_attack_cue', pitch: 0, gain: 1 };
+      return { id: bossCueSfxForKind(e.kind), pitch: 0, gain: 1 };
     case 'ui_nav':
     case 'ui_confirm':
     case 'ui_cancel':
@@ -633,7 +897,7 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
 
 export const GRAZE_COOLDOWN_S = 0.05;
 export const MAX_OVERLAPPING_EXPLOSIONS = 3;
-/** Global sliding window cap across all `'proc'` category SFX (`proc_arc_chain`, `proc_napalm_ignite`, `proc_flak_burst`). */
+/** Global sliding window cap across ALL `'proc'` category SFX (the six `proc_*` / `evol_*` evolution cues). */
 export const MAX_PROCS_PER_WINDOW = 2;
 export const PROC_WINDOW_S = 0.1;
 /** Explosions at or above this priority (bombs, boss) bypass the overlap cap. */
