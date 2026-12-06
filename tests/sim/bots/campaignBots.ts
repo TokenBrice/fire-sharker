@@ -42,6 +42,11 @@ import {
   maxInt,
   minInt,
 } from '@sim/math/fixed';
+import {
+  ReplayRecorder,
+  encodeReplayJson,
+  type ReplayFileV2,
+} from '@sim/replay';
 import type { EnemySlot, PickupSlot } from '@sim/state/pools';
 import { computeStateHash, createWorldState, INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
@@ -897,4 +902,97 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
     sectors,
     retrofitCommands,
   };
+}
+
+export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
+  sec_1_emerald_foothills: 20261001,
+  sec_2_azure_armada: 20261002,
+  sec_3_foundry_rail: 20261003,
+  sec_4_scorched_dune: 20261004,
+  sec_5_frostbound_perimeter: 20261005,
+  sec_6_sky_citadel: 20261006,
+};
+
+export interface SectorGoldenReplayOptions {
+  readonly seed?: number;
+  readonly ticks?: number;
+  readonly weaponId?: WeaponId;
+  readonly style?: CampaignBotStyle;
+}
+
+const GOLDEN_CHECKPOINT_INTERVAL_TICKS = 300;
+
+/**
+ * Generates a deterministic single-sector `ReplayFileV2` (default 1,000 ticks exercising stage
+ * waves & combat) for cross-engine Node vs. Chromium/Firefox bit-identical verification.
+ */
+export function generateSectorGoldenReplay(
+  sectorId: SectorId,
+  opts: SectorGoldenReplayOptions = {},
+): ReplayFileV2 {
+  const seed = (opts.seed ?? GOLDEN_SECTOR_SEEDS[sectorId]) >>> 0;
+  const ticks = opts.ticks ?? 1_000;
+  const style: CampaignBotStyle = opts.style ?? 'mastered';
+  const weaponId: WeaponId = opts.weaponId ?? 'wpn_spread';
+  const startSectorIndex = maxInt(0, CONTENT_REGISTRY.sectorOrder.indexOf(sectorId));
+  const world = createCampaignWorld({
+    style,
+    seed,
+    startSectorId: sectorId,
+    maxSectorIndex: startSectorIndex,
+    p1WeaponId: weaponId,
+  });
+  const recorder = new ReplayRecorder({
+    simSchemaVersion: world.schemaVersion,
+    contentHash: CONTENT_HASH,
+    runSeed: seed,
+    mode: 'solo',
+    sectorStart: sectorId,
+    finalSectorIndex: startSectorIndex,
+    startSegmentIndex: world.rules.startSegmentIndex,
+    practicePhase: world.rules.practicePhase,
+    rules: world.rules,
+    startWeaponLevel: world.players[0].weaponLevel,
+    initialAutofire: [false, false],
+    initialRerolls: 0,
+    loadouts: [world.players[0].loadout, null],
+  });
+  const stepOpts = { maxSectorIndex: startSectorIndex };
+  let lastCheckpointTick = -1;
+  let bombsUsedBeforeBoss = 0;
+  let sawBoss = false;
+
+  for (;;) {
+    if (world.phase === 'RetrofitOffer' && world.retrofitOffer.active) {
+      if (!world.retrofitOffer.confirmed[0] && world.retrofitOffer.options[0].length > 0) {
+        const cmd: RetrofitCommand = { atTick: world.tick, pilot: 0, action: 'pick_0' };
+        if (applyRetrofitCommand(world, cmd, CONTENT_REGISTRY)) {
+          recorder.recordRetrofitCommand(cmd);
+          continue;
+        }
+      }
+      break;
+    }
+    if (world.tick % GOLDEN_CHECKPOINT_INTERVAL_TICKS === 0 && world.tick !== lastCheckpointTick) {
+      lastCheckpointTick = world.tick;
+      recorder.recordCheckpoint(world.tick, computeStateHash(world));
+    }
+    if (world.phase !== 'Playing' || world.tick >= ticks) break;
+    const mask = campaignBotInput(style, world, 0, bombsUsedBeforeBoss);
+    recorder.recordTick(mask, 0);
+    stepWorld(world, mask, 0, CONTENT_REGISTRY, stepOpts);
+    if (!sawBoss && world.boss.active) {
+      sawBoss = true;
+      bombsUsedBeforeBoss = world.players[0].stats.bombsUsed;
+    }
+  }
+
+  return recorder.finalize(computeStateHash(world));
+}
+
+export function generateSectorGoldenReplayJson(
+  sectorId: SectorId,
+  opts: SectorGoldenReplayOptions = {},
+): string {
+  return encodeReplayJson(generateSectorGoldenReplay(sectorId, opts));
 }

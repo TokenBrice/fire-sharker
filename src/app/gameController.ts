@@ -127,9 +127,18 @@ export interface DirectCombatOptions {
   readonly evolution?: EvolutionId | null;
   readonly startWeaponLevel?: 1 | 2 | 3 | 4;
   readonly seed?: number;
+  readonly sectorId?: SectorId;
+  readonly liveryIds?: readonly [LiveryId, LiveryId];
   readonly maxSectorIndex?: number;
   readonly graphicsQuality?: GraphicsQuality;
   readonly segmentIndex?: number;
+}
+
+export interface DebugRenderDiagnostics extends RenderDiagnostics {
+  readonly atlasVramBytes: number;
+  readonly totalVramBytes: number;
+  readonly activeSectorId: SectorId | string;
+  readonly airBossVisibleSprites: number;
 }
 
 export interface ReplayVerifyReport {
@@ -148,9 +157,14 @@ export interface FireSharkerDebugApi {
   getWorldState(): WorldState | null;
   getLatencyStats(): LatencyProbeSnapshot;
   getCoverageStats(): CoverageReadout;
-  getRenderDiagnostics(): RenderDiagnostics;
+  getRenderDiagnostics(): DebugRenderDiagnostics;
   startDirectCombat(opts?: DirectCombatOptions): void;
   forceSettleSector1ForTest(opts?: { readonly fullDismantle?: boolean }): Promise<void>;
+  seedSaveForTest(
+    patch: Partial<SquadronSaveV2>,
+    opts?: { readonly seedCheckpointSectorId?: SectorId },
+  ): Promise<void>;
+  getPersistedSaveForTest(): Promise<SquadronSaveV2 | null>;
   dispatchTestKey(code: string, down: boolean): void;
 }
 
@@ -393,6 +407,7 @@ interface SortieLaunch {
   readonly p2: PilotLoadout;
   readonly startWeaponLevel?: 1 | 2 | 3 | 4;
   readonly seed: number;
+  readonly sectorId?: SectorId;
   readonly maxSectorIndex: number;
   readonly evolution: EvolutionId | null;
   readonly sortie?: SortieSelection;
@@ -1218,9 +1233,14 @@ export class GameController implements GameActions {
       };
     }
     const threatDef = getThreatRankDef(selection.threatRank);
+    const directSectorIndex =
+      launch.sectorId !== undefined ? CONTENT_REGISTRY.sectorOrder.indexOf(launch.sectorId) : -1;
+    const startSectorIndex = directSectorIndex >= 0 ? directSectorIndex : 0;
     return {
       ...base,
       kind: 'campaign',
+      startSectorIndex,
+      maxSectorIndex: Math.max(startSectorIndex, launch.maxSectorIndex),
       threatRank: threatDef.rank,
       sortieMultCapBps: threatDef.sortieMultCapBps,
       grazeMomentumMaxBps: threatDef.grazeMomentumMaxBps,
@@ -2324,8 +2344,24 @@ export class GameController implements GameActions {
       getWorldState: () => this.world,
       getLatencyStats: () => this.hudStore.getSnapshot().latency,
       getCoverageStats: () => this.renderer?.getLastCoverageStats() ?? EMPTY_COVERAGE,
-      getRenderDiagnostics: () =>
-        this.renderer?.getRenderDiagnostics(this.fps) ?? {
+      getRenderDiagnostics: (): DebugRenderDiagnostics => {
+        const activeSectorId =
+          this.renderer?.currentSectorId ?? this.world?.timeline.sectorId ?? 'sec_1_emerald_foothills';
+        let airBossVisibleSprites = 0;
+        if (this.renderer !== null) {
+          const l3 = this.renderer.getLayer('L3_AirUnits');
+          const l3AirBoss = l3.children.find((c) => c.label === 'L3_AirBoss');
+          const airBossSprites = l3AirBoss?.children.find((c) => c.label === 'airBoss');
+          if (airBossSprites !== undefined && 'children' in airBossSprites) {
+            airBossVisibleSprites = airBossSprites.children.filter((s) => s.visible).length;
+          }
+          return {
+            ...this.renderer.getRenderDiagnostics(this.fps),
+            activeSectorId,
+            airBossVisibleSprites,
+          };
+        }
+        return {
           canvasW: 0,
           canvasH: 0,
           requestedQuality: this.save.settings.graphicsQuality,
@@ -2336,7 +2372,12 @@ export class GameController implements GameActions {
           activeLights: 0,
           presentPassActive: false,
           fps: this.fps,
-        },
+          atlasVramBytes: 0,
+          totalVramBytes: 0,
+          activeSectorId,
+          airBossVisibleSprites: 0,
+        };
+      },
       startDirectCombat: (opts) => {
         const seed = opts?.seed ?? freshSeed();
         if (opts?.graphicsQuality !== undefined) {
@@ -2355,16 +2396,22 @@ export class GameController implements GameActions {
         };
         const p1 = patchLoadout(this.save.p1Loadout);
         const p2 = patchLoadout(this.save.p2Loadout);
+        const directSectorIdx =
+          opts?.sectorId !== undefined ? CONTENT_REGISTRY.sectorOrder.indexOf(opts.sectorId) : -1;
         this.launchSortie({
           mode: opts?.mode ?? 'solo',
           p1,
           p2,
           startWeaponLevel: opts?.startWeaponLevel ?? 1,
           seed,
-          maxSectorIndex: opts?.maxSectorIndex ?? 0,
+          ...(opts?.sectorId !== undefined ? { sectorId: opts.sectorId } : {}),
+          maxSectorIndex: opts?.maxSectorIndex ?? (directSectorIdx >= 0 ? directSectorIdx : 0),
           evolution: opts?.evolution ?? null,
           forceSecondaryUnlocked: opts?.secondaryWeaponId !== undefined && opts.secondaryWeaponId !== null,
         });
+        if (opts?.liveryIds !== undefined) {
+          this.renderer?.setLiveries(opts.liveryIds[0], opts.liveryIds[1]);
+        }
         if (opts?.segmentIndex !== undefined && this.world !== null) {
           const sector = CONTENT_REGISTRY.sectors[this.world.timeline.sectorId];
           const seg = sector?.segments[opts.segmentIndex];
@@ -2421,6 +2468,90 @@ export class GameController implements GameActions {
         if (world.phase === 'Victory' || world.phase === 'GameOver') {
           await this.handleSortieEnd(world.phase === 'Victory' ? 'victory' : 'game_over');
         }
+      },
+      seedSaveForTest: async (patch, opts) => {
+        await this.flushPendingStorage().catch(() => undefined);
+        const nextSave: SquadronSaveV2 = {
+          ...this.save,
+          ...patch,
+          updatedAtIso: patch.updatedAtIso ?? new Date().toISOString(),
+        };
+        const storage = this.storage;
+        if (storage === null) {
+          this.save = nextSave;
+          this.syncRendererLiveries(this.save);
+          this.pushSnapshot();
+          return;
+        }
+        await this.enqueueStorage('hangar', async () => {
+          await storage.saveSquadron(nextSave);
+          this.save = nextSave;
+          if (opts?.seedCheckpointSectorId !== undefined) {
+            const cpSectorId = opts.seedCheckpointSectorId;
+            const cpSectorIndex = Math.max(0, CONTENT_REGISTRY.sectorOrder.indexOf(cpSectorId));
+            const cpRunId = `test_cp_${cpSectorId}`;
+            const p1Resolved = resolvePlayerLoadout(nextSave.p1Loadout, CONTENT_REGISTRY, {
+              secondaryUnlocked: nextSave.secondaryHardpointUnlocked,
+              weaponMastery: nextSave.weaponMastery,
+            });
+            const cpRules: RunRules = {
+              ...DEFAULT_RUN_RULES,
+              kind: 'campaign',
+              startSectorIndex: cpSectorIndex,
+              maxSectorIndex: Math.max(cpSectorIndex, CONTENT_REGISTRY.sectorOrder.length - 1),
+            };
+            const cpSpec: LaunchRunSpec = {
+              rules: cpRules,
+              seed: 0x1055,
+              mode: 'solo',
+              sectorStart: cpSectorId,
+              startWeaponLevel: 2,
+              initialAutofire: [false, false],
+              p1Loadout: p1Resolved,
+              p2Loadout: null,
+              ownedBlueprints: [...nextSave.unlockedBlueprints],
+              alreadyClearedBossIds: [...nextSave.clearedBossIds],
+              initialRerolls: rerollsForRank(nextSave.squadronRank),
+            };
+            const cpWorld = buildWorldFromLaunchSpec(cpSpec, CONTENT_REGISTRY, CONTENT_HASH);
+            const checkpoint: RunCheckpointV2 = {
+              schemaVersion: 2,
+              ownerRunId: cpRunId,
+              runId: cpRunId,
+              savedAtIso: nextSave.updatedAtIso,
+              simSchemaVersion: SIM_SCHEMA_VERSION,
+              contentHash: CONTENT_HASH,
+              paidThroughSector: cpSectorIndex,
+              mode: 'solo',
+              nextSectorId: cpSectorId,
+              seed: cpSpec.seed,
+              launchSpec: cpSpec,
+              p1LoadoutSnapshot: p1Resolved,
+              p2LoadoutSnapshot: null,
+              worldSnapshot: serializeWorldState(cpWorld),
+              inputLog: [],
+              retrofitCommands: [],
+              bankedRewards: EMPTY_REWARDS,
+              maxSectorIndex: cpRules.maxSectorIndex,
+            };
+            const res = await storage.commitSectorCheckpoint({
+              kind: 'checkpoint',
+              checkpoint,
+              squadron: nextSave,
+            });
+            this.save = res.squadron;
+            if (res.ok) {
+              this.checkpoint = checkpoint;
+            }
+          }
+        });
+        this.applySettingsToServices(this.save.settings);
+        this.syncRendererLiveries(this.save);
+        this.pushSnapshot();
+      },
+      getPersistedSaveForTest: async () => {
+        await this.flushPendingStorage().catch(() => undefined);
+        return this.storage !== null ? this.storage.loadSquadron() : this.save;
       },
       dispatchTestKey: (code, down) => {
         if (down) this.inputPoller.onKeyDown(code);
