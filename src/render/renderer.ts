@@ -13,7 +13,7 @@
  *   `L7_PlayerHitboxes`, and `L8_InWorldHUD` are never filtered or dimmed.
  * - All cosmetic randomness lives in `VfxSystem` (isolated `vfxRng`).
  */
-import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture } from 'pixi.js';
+import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture, type Filter } from 'pixi.js';
 import { BOSSES } from '@content/bosses';
 import {
   RENDER_H,
@@ -31,6 +31,7 @@ import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { biomeForSector } from './biomes';
 import {
   DEFAULT_RENDER_ACCESSIBILITY,
+  FILTERED_LAYERS,
   createAccessibilityFilterController,
   type AccessibilityFilterController,
   type RenderAccessibilitySettings,
@@ -48,6 +49,19 @@ import {
   V03_LIVING,
   type RenderLayerId,
 } from './palette';
+import {
+  ATMOSPHERE_LIGHT_FRAG,
+  AtmosphereLightFilter,
+  BALANCED_MAX_LIGHTS,
+  MAX_DYNAMIC_LIGHTS,
+  SharedLightBuffer,
+  packDynamicLights,
+  type AtmosphereLightUpdate,
+  type PackDynamicLightsInput,
+} from './shaders/atmosphereLightFilter';
+import { isWebGL2Context, probeGlProgram } from './shaders/glProbe';
+import { SHARP_BILINEAR_FRAG, SHARP_BILINEAR_VERT, SharpBilinearFilter } from './shaders/sharpBilinearFilter';
+import { DEFAULT_FILTER_VERT, WATER_FILTER_FRAG, WaterFilter, type WaterFilterUpdate } from './shaders/waterFilter';
 import { Sector1TerrainField, worldYToScreenY } from './terrain/sectorTerrainField';
 import { TerrainRibbon } from './terrain/terrainRibbon';
 import { createPixiAtlas, type SpriteAtlas } from './sprites/atlas';
@@ -472,6 +486,7 @@ const INFANTRY_OFFSETS: readonly (readonly [number, number])[] = [
   [0, -4],
 ];
 const TRANSPARENT_CLEAR: [number, number, number, number] = [0, 0, 0, 0];
+const OPAQUE_BLACK_CLEAR: [number, number, number, number] = [0, 0, 0, 1];
 
 function premultiplied(src: Uint8ClampedArray): Uint8ClampedArray {
   const out = new Uint8ClampedArray(src.length);
@@ -649,6 +664,17 @@ function readLatencyMarkerFlag(): boolean {
   }
 }
 
+function readGraphicsQualityOverride(): EffectiveGraphicsQuality | null {
+  try {
+    if (typeof location === 'undefined') return null;
+    const raw = new URLSearchParams(location.search).get('graphics');
+    if (raw === 'high' || raw === 'balanced' || raw === 'retro') return raw;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export class PixiRenderer {
   readonly vfx: VfxSystem;
 
@@ -662,10 +688,78 @@ export class PixiRenderer {
   private settings: RenderAccessibilitySettings;
   private readonly a11y: AccessibilityFilterController;
   private readonly latencyMarkerEnabled: boolean;
+  private urlGraphicsOverride: EffectiveGraphicsQuality | null;
   private isSoftwareWebGL = false;
+  private shaderFallback = false;
   private lastHostDevW = 0;
   private lastHostDevH = 0;
   private lastHostDpr = 1;
+
+  // WebGL2 custom shaders & 2-stage sharp-bilinear present pass
+  private readonly sharedLights = new SharedLightBuffer();
+  private waterFilter: WaterFilter | null = null;
+  private l0LightFilter: AtmosphereLightFilter | null = null;
+  private l2aLightFilter: AtmosphereLightFilter | null = null;
+  private l3LightFilter: AtmosphereLightFilter | null = null;
+  private sharpBilinearFilter: SharpBilinearFilter | null = null;
+  private sceneRT: RenderTexture | null = null;
+  private readonly presentStage = new Container({ label: 'presentStage' });
+  private readonly presentSprite = new Sprite(Texture.EMPTY);
+  private readonly presentFilterArea = new Rectangle(0, 0, 4, 4);
+  private presentPassActive = false;
+  private presentOutW: number = RENDER_W;
+  private presentOutH: number = RENDER_H;
+  private rendererBackW: number = RENDER_W;
+  private rendererBackH: number = RENDER_H;
+  private activeLightsCount = 0;
+  private l0ShaderActive = false;
+
+  // Preallocated shake-compensated filter areas (zero per-frame GC)
+  private readonly l0FilterArea = new Rectangle(0, 0, RENDER_W, RENDER_H);
+  private readonly l0WaterFilterArea = new Rectangle(0, 0, RENDER_W, RENDER_H);
+  private readonly l2aFilterArea = new Rectangle(0, 0, RENDER_W, RENDER_H);
+  private readonly l3FilterArea = new Rectangle(0, 0, RENDER_W, RENDER_H);
+
+  // Preallocated uniform update scratch objects (zero per-frame GC)
+  private readonly waterUpdateScratch: { -readonly [K in keyof WaterFilterUpdate]: WaterFilterUpdate[K] } = {
+    time: 0,
+    scrollPx: 0,
+    shakeXPx: 0,
+    shakeYPx: 0,
+    causticStrength: 0.055,
+    currentSpeed: 1.4,
+    waterMode: 'river',
+    maxValue: 0.46,
+  };
+  private readonly lightUpdateScratch: { -readonly [K in keyof AtmosphereLightUpdate]: AtmosphereLightUpdate[K] } = {
+    lightCount: 0,
+    sunDirX: -0.64,
+    sunDirY: -0.77,
+    sunTintHex: 0x786e56,
+    sunStrength: 0.12,
+    hazeTintHex: 0x24343b,
+    hazeAlpha: 0.09,
+    scrollPx: 0,
+    time: 0,
+    cloudShadowAlpha: 0.15,
+    rimStrength: 0,
+    maxTerrainV: 0.52,
+    lightGain: 1.0,
+    shakeXPx: 0,
+    shakeYPx: 0,
+  };
+  private readonly packLightsScratch: {
+    world: Readonly<WorldState> | null;
+    explosions: PackDynamicLightsInput['explosions'];
+    scrollPx: number;
+    vfxTick: number;
+    bossShutterOpenT: number;
+    alpha: number;
+    shakeXPx: number;
+    shakeYPx: number;
+    maxLights: number;
+    reducedFlash: boolean;
+  };
 
   /** Shaken playfield (L0..L7) + steady HUD layer (L8), in strict order. */
   private readonly root = new Container({ label: 'playfield' });
@@ -691,6 +785,7 @@ export class PixiRenderer {
   private readonly huskPool: SpritePool;
   private readonly smokeGraphics = new Graphics({ label: 'L1c_Smoke' });
   // L2 — Ground Units, Boss Colossus, Air Shadows (over Boss!), Mid-Air Clouds
+  private readonly l2GroundAndBoss: Container;
   private readonly trainGraphics = new Graphics({ label: 'L2a_TrainCouplers' });
   private readonly trainPool: SpritePool;
   private readonly groundUnitPool: SpritePool;
@@ -767,6 +862,7 @@ export class PixiRenderer {
     this.baked = options.baked ?? bakeProceduralSprites();
     this.settings = { ...(options.accessibility ?? DEFAULT_RENDER_ACCESSIBILITY) };
     this.latencyMarkerEnabled = options.latencyMarker ?? readLatencyMarkerFlag();
+    this.urlGraphicsOverride = readGraphicsQualityOverride();
     this.terrainField = new Sector1TerrainField('sec_1_emerald_foothills');
     this.vfx = new VfxSystem(
       options.runSeed ?? 0,
@@ -776,6 +872,18 @@ export class PixiRenderer {
       },
       this.terrainField,
     );
+    this.packLightsScratch = {
+      world: null,
+      explosions: this.vfx.explosions,
+      scrollPx: 0,
+      vfxTick: 0,
+      bossShutterOpenT: 0,
+      alpha: 0,
+      shakeXPx: 0,
+      shakeYPx: 0,
+      maxLights: MAX_DYNAMIC_LIGHTS,
+      reducedFlash: this.settings.reducedFlash,
+    };
     this.ribbonUpdateScratch = {
       scrollPx: 0,
       charredCanopyIds: this.vfx.living.charredCanopyIds,
@@ -822,6 +930,7 @@ export class PixiRenderer {
 
     // L2_GroundUnits: L2a_GroundAndBoss (ground + Boss Colossus), L2a_GroundFlash, L2b_AirShadows, L2c_MidAirClouds
     const l2GroundAndBoss = addSub(layers.L2_GroundUnits, 'L2a_GroundAndBoss');
+    this.l2GroundAndBoss = l2GroundAndBoss;
     const l2Train = new Container({ label: 'train' });
     const l2Ground = new Container({ label: 'ground' });
     const l2Boss = new Container({ label: 'boss' });
@@ -970,6 +1079,40 @@ export class PixiRenderer {
     }
     this.app = app;
     this.isSoftwareWebGL = detectSoftwareWebGL(app);
+    this.rendererBackW = RENDER_W;
+    this.rendererBackH = RENDER_H;
+
+    // Silent pre-attach WebGL2 capability & GLSL ES 3.00 compile/link probe (zero console.error)
+    const gl = (app.renderer as unknown as { gl?: WebGLRenderingContext | WebGL2RenderingContext }).gl;
+    const shadersOk =
+      isWebGL2Context(gl) &&
+      probeGlProgram(gl, DEFAULT_FILTER_VERT, WATER_FILTER_FRAG) &&
+      probeGlProgram(gl, DEFAULT_FILTER_VERT, ATMOSPHERE_LIGHT_FRAG) &&
+      probeGlProgram(gl, SHARP_BILINEAR_VERT, SHARP_BILINEAR_FRAG);
+    this.shaderFallback = !shadersOk;
+    if (shadersOk) {
+      this.waterFilter = new WaterFilter();
+      this.l0LightFilter = new AtmosphereLightFilter(0, this.sharedLights);
+      this.l2aLightFilter = new AtmosphereLightFilter(1, this.sharedLights);
+      this.l3LightFilter = new AtmosphereLightFilter(2, this.sharedLights);
+      this.sharpBilinearFilter = new SharpBilinearFilter();
+      this.sceneRT = RenderTexture.create({
+        width: RENDER_W,
+        height: RENDER_H,
+        resolution: 1,
+        scaleMode: 'linear',
+        antialias: false,
+        label: 'sceneRT',
+      });
+      this.sharpBilinearFilter.setSourceTexture(this.sceneRT);
+      this.presentSprite.label = 'presentSprite';
+      this.presentSprite.texture = this.sceneRT;
+      this.presentSprite.roundPixels = false;
+      this.presentSprite.filterArea = this.presentFilterArea;
+      this.presentSprite.filters = [this.sharpBilinearFilter];
+      this.presentStage.addChild(this.presentSprite);
+    }
+
     this.atlas = createPixiAtlas(this.baked);
     this.prebakeUnitSilhouettes();
     this.initBossDynamicTextures(this.atlas);
@@ -1011,7 +1154,6 @@ export class PixiRenderer {
     this.playerFireSprite.texture = this.playerFireRT;
 
     app.stage.addChild(this.root);
-    this.a11y.attach(this.layers);
     this.applyAccessibility();
     this.mountCanvas(app.canvas);
     return true;
@@ -1131,14 +1273,82 @@ export class PixiRenderer {
     this.applyCanvasPresentation(canvas, this.lastHostDevW, this.lastHostDevH, this.lastHostDpr);
   }
 
+  private effectiveGraphicsQuality(): EffectiveGraphicsQuality {
+    if (this.shaderFallback) return 'retro';
+    const req = this.urlGraphicsOverride ?? (this.settings.graphicsQuality ?? 'auto');
+    return req === 'auto' ? (this.isSoftwareWebGL ? 'balanced' : 'high') : req;
+  }
+
   /**
-   * Unified canvas presentation:
-   * - `'sharp_fit'`: fills host (0,0 100%×100%, `auto`) for fractional fits; when the host
-   *   is an exact integer multiple of 540×720 device pixels (`isExactInteger`), applies
-   *   device-pixel origin snapping (`fracX`/`fracY`) and `image-rendering: pixelated`.
-   * - `'integer'`: gated on device pixels (`devW >= RENDER_W && devH >= RENDER_H`), snaps to
-   *   the largest integer `k >= 1` of 540×720 with device-pixel origin snapping (`pixelated`),
-   *   or falls back cleanly to 100% 3:4 fit (`auto`) when the physical surface is < 540×720.
+   * Unified filter orchestration across L0..L5 (never touches L2b_AirShadows or L6..L8).
+   * Guarantees strict `[lighting, colorMatrix]` order on L0_Terrain and L3_AirUnits.
+   */
+  private syncLayerFilters(): void {
+    const eff = this.effectiveGraphicsQuality();
+    const shadersAllowed = !this.shaderFallback && eff !== 'retro';
+    const highTier = shadersAllowed && eff === 'high';
+
+    const a11yFilter: Filter | null =
+      this.settings.colorBlindMode === 'off' ? null : this.a11y.filter;
+    if (a11yFilter) {
+      a11yFilter.clipToViewport = false;
+    }
+
+    const useWater = shadersAllowed && this.waterFilter !== null;
+    const useL0Light = shadersAllowed && this.l0LightFilter !== null;
+    const useL2aLight = highTier && this.l2aLightFilter !== null;
+    const useL3Light = highTier && this.l3LightFilter !== null;
+
+    this.l0ShaderActive = useL0Light;
+
+    // L0b_Water: WaterFilter only (parent L0_Terrain handles a11y ColorMatrixFilter)
+    this.l0Water.filters = useWater && this.waterFilter ? [this.waterFilter] : null;
+    setFilterArea(this.l0Water, useWater ? this.l0WaterFilterArea : null);
+
+    // L0_Terrain: strict [lighting, colorMatrix] order
+    if (useL0Light && this.l0LightFilter) {
+      this.layers.L0_Terrain.filters = a11yFilter ? [this.l0LightFilter, a11yFilter] : [this.l0LightFilter];
+      setFilterArea(this.layers.L0_Terrain, this.l0FilterArea);
+    } else {
+      this.layers.L0_Terrain.filters = a11yFilter ? [a11yFilter] : null;
+      setFilterArea(this.layers.L0_Terrain, null);
+    }
+
+    // L1_GroundFX, L4_PlayerFire, L5_ExplosionsPickups: a11y ColorMatrixFilter only
+    this.layers.L1_GroundFX.filters = a11yFilter ? [a11yFilter] : null;
+    this.layers.L4_PlayerFire.filters = a11yFilter ? [a11yFilter] : null;
+    this.layers.L5_ExplosionsPickups.filters = a11yFilter ? [a11yFilter] : null;
+
+    // L2_GroundUnits: a11y on parent; l2aLightFilter ONLY on L2a_GroundAndBoss (NEVER L2b_AirShadows!)
+    this.layers.L2_GroundUnits.filters = a11yFilter ? [a11yFilter] : null;
+    this.l2GroundAndBoss.filters = useL2aLight && this.l2aLightFilter ? [this.l2aLightFilter] : null;
+    setFilterArea(this.l2GroundAndBoss, useL2aLight ? this.l2aFilterArea : null);
+
+    // L3_AirUnits: strict [lighting, colorMatrix] order
+    if (useL3Light && this.l3LightFilter) {
+      this.layers.L3_AirUnits.filters = a11yFilter ? [this.l3LightFilter, a11yFilter] : [this.l3LightFilter];
+      setFilterArea(this.layers.L3_AirUnits, this.l3FilterArea);
+    } else {
+      this.layers.L3_AirUnits.filters = a11yFilter ? [a11yFilter] : null;
+      setFilterArea(this.layers.L3_AirUnits, null);
+    }
+  }
+
+  private resizeBackbufferIfNeeded(w: number, h: number): void {
+    const app = this.app;
+    if (!app) return;
+    if (this.rendererBackW === w && this.rendererBackH === h) return;
+    app.renderer.resize(w, h);
+    this.rendererBackW = w;
+    this.rendererBackH = h;
+  }
+
+  /**
+   * Unified canvas presentation + 2-stage sharp-bilinear present pass activation:
+   * - `'sharp_fit'` (non-integer, `effectiveQuality !== 'retro'`): resizes renderer to exact
+   *   physical `(outDevW, outDevH)` and activates `sceneRT (540×720) -> SharpBilinearFilter` pass.
+   * - Exact integer multiple (`540×720`, `1080×1440`), `'integer'` mode, or `'retro'`: bypasses
+   *   `sceneRT` completely, keeping native `540×720` backbuffer with device-pixel origin snapping.
    */
   private applyCanvasPresentation(canvas: HTMLCanvasElement, devW: number, devH: number, dpr: number): void {
     const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
@@ -1159,6 +1369,11 @@ export class PixiRenderer {
           : 0;
 
     if (snapK >= 1) {
+      this.presentPassActive = false;
+      this.presentOutW = RENDER_W;
+      this.presentOutH = RENDER_H;
+      this.resizeBackbufferIfNeeded(RENDER_W, RENDER_H);
+
       const outW = RENDER_W * snapK;
       const outH = RENDER_H * snapK;
       const host = this.host;
@@ -1181,6 +1396,32 @@ export class PixiRenderer {
       return;
     }
 
+    const outDevW = Math.max(1, Math.round(devW));
+    const outDevH = Math.max(1, Math.round(devH));
+    const eff = this.effectiveGraphicsQuality();
+    const wantPresentPass =
+      eff !== 'retro' &&
+      !this.shaderFallback &&
+      mode === 'sharp_fit' &&
+      !isExactInteger &&
+      outDevW > 0 &&
+      outDevH > 0 &&
+      this.sceneRT !== null &&
+      this.sharpBilinearFilter !== null;
+
+    if (wantPresentPass) {
+      this.presentPassActive = true;
+      this.presentOutW = outDevW;
+      this.presentOutH = outDevH;
+      this.resizeBackbufferIfNeeded(outDevW, outDevH);
+      this.sharpBilinearFilter?.setSizes(RENDER_W, RENDER_H, outDevW, outDevH);
+    } else {
+      this.presentPassActive = false;
+      this.presentOutW = RENDER_W;
+      this.presentOutH = RENDER_H;
+      this.resizeBackbufferIfNeeded(RENDER_W, RENDER_H);
+    }
+
     canvas.style.left = '0px';
     canvas.style.top = '0px';
     canvas.style.width = '100%';
@@ -1191,6 +1432,9 @@ export class PixiRenderer {
   // ───────────────────────────── settings ─────────────────────────────
 
   setAccessibility(next: Readonly<RenderAccessibilitySettings>): void {
+    if (next.graphicsQuality !== undefined && next.graphicsQuality !== this.settings.graphicsQuality) {
+      this.urlGraphicsOverride = null;
+    }
     this.settings = { ...next };
     this.vfx.setSettings({ screenShake: next.screenShake, reducedFlash: next.reducedFlash });
     this.applyAccessibility();
@@ -1200,6 +1444,7 @@ export class PixiRenderer {
     if (!this.app) return;
     this.a11y.apply(this.settings);
     this.layers.L0_Terrain.tint = this.a11y.getTerrainDimTint();
+    this.syncLayerFilters();
     this.refreshCanvasPresentation();
   }
 
@@ -1219,11 +1464,10 @@ export class PixiRenderer {
     return this.lastCoverage;
   }
 
-  /** Runtime render & shader diagnostics (extended with shader telemetry in Wave 3). */
+  /** Runtime render & shader diagnostics. */
   getRenderDiagnostics(fps = 0): RenderDiagnostics {
-    const req = this.settings.graphicsQuality ?? 'auto';
-    const eff: EffectiveGraphicsQuality =
-      req === 'auto' ? (this.isSoftwareWebGL ? 'balanced' : 'high') : req;
+    const req = this.urlGraphicsOverride ?? (this.settings.graphicsQuality ?? 'auto');
+    const eff = this.effectiveGraphicsQuality();
     return {
       canvasW: this.app?.canvas.width ?? RENDER_W,
       canvasH: this.app?.canvas.height ?? RENDER_H,
@@ -1231,9 +1475,9 @@ export class PixiRenderer {
       effectiveQuality: eff,
       displayScaleMode: this.settings.displayScaleMode ?? 'sharp_fit',
       isSoftwareWebGL: this.isSoftwareWebGL,
-      shaderFallback: false,
-      activeLights: 0,
-      presentPassActive: false,
+      shaderFallback: this.shaderFallback,
+      activeLights: this.activeLightsCount,
+      presentPassActive: this.presentPassActive,
       fps,
     };
   }
@@ -1337,7 +1581,112 @@ export class PixiRenderer {
     this.drawHitboxes(world, alpha, atlas);
     this.drawHud(frame);
 
-    app.render();
+    this.updateShaders(world, alpha, shakeXPx, shakeYPx);
+
+    if (this.presentPassActive && this.sceneRT && this.sharpBilinearFilter) {
+      app.renderer.render({
+        container: this.root,
+        target: this.sceneRT,
+        clear: true,
+        clearColor: OPAQUE_BLACK_CLEAR,
+      });
+      this.sharpBilinearFilter.setSizes(RENDER_W, RENDER_H, this.presentOutW, this.presentOutH);
+      app.renderer.render({
+        container: this.presentStage,
+        clear: true,
+        clearColor: OPAQUE_BLACK_CLEAR,
+      });
+    } else {
+      app.render();
+    }
+  }
+
+  /** Zero-GC per-frame shader uniform & shake-compensated filterArea update. */
+  private updateShaders(world: Readonly<WorldState>, alpha: number, shakeXPx: number, shakeYPx: number): void {
+    const eff = this.effectiveGraphicsQuality();
+    if (this.shaderFallback || eff === 'retro') {
+      this.activeLightsCount = 0;
+      return;
+    }
+
+    // Shake-compensated filterArea maps every filtered container to exact screen [0..540, 0..720]
+    this.l0FilterArea.x = -shakeXPx;
+    this.l0FilterArea.y = -shakeYPx;
+    this.l0FilterArea.width = RENDER_W;
+    this.l0FilterArea.height = RENDER_H;
+
+    this.l0WaterFilterArea.x = -shakeXPx;
+    this.l0WaterFilterArea.y = -shakeYPx;
+    this.l0WaterFilterArea.width = RENDER_W;
+    this.l0WaterFilterArea.height = RENDER_H;
+
+    this.l2aFilterArea.x = -shakeXPx;
+    this.l2aFilterArea.y = -shakeYPx;
+    this.l2aFilterArea.width = RENDER_W;
+    this.l2aFilterArea.height = RENDER_H;
+
+    this.l3FilterArea.x = -shakeXPx;
+    this.l3FilterArea.y = -shakeYPx;
+    this.l3FilterArea.width = RENDER_W;
+    this.l3FilterArea.height = RENDER_H;
+
+    // Deterministic interpolated sim time wrapped modulo 3600s (never performance.now())
+    const simTime = (((world.tick + alpha) / 60) % 3600 + 3600) % 3600;
+    const biome = biomeForSector(this.activeSectorId);
+    const highContrast = this.settings.colorBlindMode === 'high_contrast';
+    const reducedFlash = this.settings.reducedFlash;
+
+    if (this.waterFilter) {
+      const ws = this.waterUpdateScratch;
+      ws.time = simTime;
+      ws.scrollPx = (((this.scrollPxScratch * biome.deepParallaxRatio * RENDER_SCALE) % 2048) + 2048) % 2048;
+      ws.shakeXPx = shakeXPx;
+      ws.shakeYPx = shakeYPx;
+      ws.causticStrength = Math.min(0.06, biome.causticStrength) * (reducedFlash ? 0.5 : 1.0);
+      ws.currentSpeed = biome.waterCurrentSpeed;
+      ws.waterMode = biome.waterMode;
+      ws.maxValue = highContrast ? 0.40 : 0.46;
+      this.waterFilter.update(ws);
+    }
+
+    const livingBoss = this.vfx.living.boss;
+    const ps = this.packLightsScratch;
+    ps.world = world;
+    ps.scrollPx = this.scrollPxScratch;
+    ps.vfxTick = this.vfx.vfxTick;
+    ps.bossShutterOpenT = livingBoss.shutterAnimRemainingTicks > 0 ? livingBoss.shutterOpenT : 0;
+    ps.alpha = alpha;
+    ps.shakeXPx = shakeXPx;
+    ps.shakeYPx = shakeYPx;
+    ps.maxLights = eff === 'high' ? MAX_DYNAMIC_LIGHTS : BALANCED_MAX_LIGHTS;
+    ps.reducedFlash = reducedFlash;
+    this.activeLightsCount = packDynamicLights(this.sharedLights, ps as PackDynamicLightsInput);
+
+    const ls = this.lightUpdateScratch;
+    ls.lightCount = this.activeLightsCount;
+    ls.sunDirX = biome.sunDir[0];
+    ls.sunDirY = biome.sunDir[1];
+    ls.sunTintHex = biome.palette.sunTint;
+    ls.sunStrength = biome.sunStrength;
+    ls.hazeTintHex = biome.palette.hazeTint;
+    ls.hazeAlpha = biome.hazeAlpha;
+    ls.scrollPx = (((this.scrollPxScratch * RENDER_SCALE) % 2048) + 2048) % 2048;
+    ls.time = simTime;
+    ls.cloudShadowAlpha = biome.cloudShadowAlpha;
+    ls.maxTerrainV = highContrast ? 0.44 : 0.52;
+    ls.lightGain = 1.0;
+    ls.shakeXPx = shakeXPx;
+    ls.shakeYPx = shakeYPx;
+
+    if (this.l0LightFilter) {
+      ls.rimStrength = 0;
+      this.l0LightFilter.update(ls);
+    }
+    if (eff === 'high') {
+      ls.rimStrength = 1.0;
+      this.l2aLightFilter?.update(ls);
+      this.l3LightFilter?.update(ls);
+    }
   }
 
   private spritePixelScale(id: SpriteId): 1 | 2 {
@@ -1437,13 +1786,17 @@ export class PixiRenderer {
     }
 
     // Mid-air parallax cloud shadows on L2c_MidAirClouds (clamped <= 0.18 alpha).
+    // When L0 AtmosphereLightFilter is active ('balanced' or 'high'), shader cloud shadows
+    // replace sprite cloud_shadow_0 so shadows never double up; subtle wisps remain.
     const clouds = this.cloudPool;
     clouds.begin();
     const span = PLAYFIELD_H + 96;
-    for (let i = 0; i < 2; i++) {
-      const cy = ((scrollPx * 1.5 + i * 230) % span) - 48;
-      const s = this.place(clouds, atlas, 'cloud_shadow_0', 50 + i * 150, cy);
-      s.alpha = Math.min(CLOUD_SHADOW_MAX_ALPHA, 0.18);
+    if (!this.l0ShaderActive) {
+      for (let i = 0; i < 2; i++) {
+        const cy = ((scrollPx * 1.5 + i * 230) % span) - 48;
+        const s = this.place(clouds, atlas, 'cloud_shadow_0', 50 + i * 150, cy);
+        s.alpha = Math.min(CLOUD_SHADOW_MAX_ALPHA, 0.18);
+      }
     }
     const wy = ((scrollPx * 2.2 + 120) % span) - 48;
     const wisp = this.place(clouds, atlas, 'cloud_wisp_0', 200, wy);
@@ -2577,6 +2930,30 @@ export class PixiRenderer {
     this.terrainHook = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    for (const id of FILTERED_LAYERS) {
+      this.layers[id].filters = null;
+      setFilterArea(this.layers[id], null);
+    }
+    this.l0Water.filters = null;
+    setFilterArea(this.l0Water, null);
+    this.l2GroundAndBoss.filters = null;
+    setFilterArea(this.l2GroundAndBoss, null);
+    this.presentSprite.filters = null;
+    this.presentSprite.texture = Texture.EMPTY;
+    this.sharpBilinearFilter?.setSourceTexture(null);
+    this.waterFilter?.destroy();
+    this.waterFilter = null;
+    this.l0LightFilter?.destroy();
+    this.l0LightFilter = null;
+    this.l2aLightFilter?.destroy();
+    this.l2aLightFilter = null;
+    this.l3LightFilter?.destroy();
+    this.l3LightFilter = null;
+    this.sharpBilinearFilter?.destroy();
+    this.sharpBilinearFilter = null;
+    this.sceneRT?.destroy(true);
+    this.sceneRT = null;
+    this.presentStage.destroy({ children: true });
     this.a11y.destroy();
     const app = this.app;
     this.app = null;
@@ -2611,6 +2988,11 @@ export class PixiRenderer {
     this.atlas = null;
     app?.destroy({ removeView: true }, { children: true });
   }
+}
+
+function setFilterArea(c: Container, area: Rectangle | null): void {
+  // PixiJS v8 Container.filterArea runtime accepts null to clear custom filter bounds
+  c.filterArea = area as unknown as Rectangle;
 }
 
 function isDrawnPilot(p: Readonly<PlayerState>): boolean {
