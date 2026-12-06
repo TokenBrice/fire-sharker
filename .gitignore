@@ -4,3 +4,7 @@ playwright-report/
 test-results/
 .DS_Store
 *.log
+
+# Tauri desktop shell build output (Rust target dir + CLI-generated capability schemas)
+src-tauri/target/
+src-tauri/gen/schemas/

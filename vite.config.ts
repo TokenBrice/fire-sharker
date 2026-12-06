@@ -17,10 +17,17 @@ export const pathAliases = {
 
 export default defineConfig({
   base: './',
+  // Tauri-safe: keep the CLI output readable and expose the CLI's TAURI_ENV_* hints.
+  clearScreen: false,
+  envPrefix: ['VITE_', 'TAURI_ENV_*'],
   plugins: [react()],
   resolve: { alias: pathAliases },
   css: {
     modules: { localsConvention: 'camelCaseOnly' },
+  },
+  // Rust build artifacts churn on every cargo build; never trigger HMR for them.
+  server: {
+    watch: { ignored: ['**/src-tauri/**'] },
   },
   build: {
     target: 'es2022',
