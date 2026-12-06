@@ -234,10 +234,10 @@ export interface GameActions {
   swapCoopInputSources(): void;
   updatePilotLoadout(pilot: 0 | 1, patch: Partial<PilotLoadout>): void;
   equipModule(pilot: 0 | 1, slot: ModuleSlot, moduleId: ModuleId | null, tier?: ModuleTier): void;
-  craftEvolution(evolutionId: EvolutionId): boolean;
-  craftModuleTier(moduleId: ModuleId, tier: ModuleTier): boolean;
+  craftEvolution(evolutionId: EvolutionId, equipForPilot?: 0 | 1): boolean;
+  craftModuleTier(moduleId: ModuleId, tier: ModuleTier, equipForPilot?: 0 | 1): boolean;
   unlockBlueprintWithFragments(blueprintId: BlueprintId): boolean;
-  unlockAirframe(airframeId: AirframeId): boolean;
+  unlockAirframe(airframeId: AirframeId, equipForPilot?: 0 | 1): boolean;
   selectAirframe(pilot: 0 | 1, airframeId: AirframeId): void;
   updateSettings(patch: Partial<UserSettingsSave>): void;
   playUiCue(cue: UiCueType): void;

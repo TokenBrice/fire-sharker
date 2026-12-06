@@ -135,7 +135,8 @@ export const SQUADRON_RANK_STEP_AFTER_6 = 1_500;
 
 /** Deterministic Squadron Rank (1-based) from cumulative XP. */
 export function rankFromXp(xp: number): number {
-  const safeXp = xp > 0 ? xp - (xp % 1) : 0;
+  if (!Number.isFinite(xp) || xp <= 0) return 1;
+  const safeXp = xp - (xp % 1);
   if (safeXp < SQUADRON_RANK_THRESHOLDS[1]) return 1;
   if (safeXp < SQUADRON_RANK_THRESHOLDS[2]) return 2;
   if (safeXp < SQUADRON_RANK_THRESHOLDS[3]) return 3;
@@ -148,7 +149,8 @@ export function rankFromXp(xp: number): number {
 
 /** Cumulative XP threshold required to attain `rank` (1-based). */
 export function xpThresholdForRank(rank: number): number {
-  const r = rank < 1 ? 1 : rank - (rank % 1);
+  if (!Number.isFinite(rank) || rank <= 1) return 0;
+  const r = rank - (rank % 1);
   if (r <= 6) return SQUADRON_RANK_THRESHOLDS[r - 1] ?? 0;
   return SQUADRON_RANK_THRESHOLDS[5] + (r - 6) * SQUADRON_RANK_STEP_AFTER_6;
 }

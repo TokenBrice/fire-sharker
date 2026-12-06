@@ -656,8 +656,11 @@ describe('progression funnel', () => {
   });
 
   it('XP milestones, cost shortfall', () => {
-    expect(xpMilestone(0)).toMatchObject({ milestone: 1_000, into: 0, percent: 0 });
-    expect(xpMilestone(1_250)).toMatchObject({ milestone: 2_000, into: 250, span: 1_000, percent: 25 });
+    // Matches canonical SQUADRON_RANK_THRESHOLDS: [0, 150, 450, 1_000, 1_800, 3_000] + 1_500/rank.
+    expect(xpMilestone(0)).toMatchObject({ milestone: 150, into: 0, span: 150, percent: 0 });
+    expect(xpMilestone(75)).toMatchObject({ milestone: 150, into: 75, span: 150, percent: 50 });
+    expect(xpMilestone(1_250)).toMatchObject({ milestone: 1_800, into: 250, span: 800, percent: 31 });
+    expect(xpMilestone(3_750)).toMatchObject({ milestone: 4_500, into: 750, span: 1_500, percent: 50 });
     expect(costShortfall(120, 50)).toBe(70);
     expect(costShortfall(120, 500)).toBe(0);
     expect(costShortfall(120, undefined)).toBe(0);

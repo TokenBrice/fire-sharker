@@ -16,6 +16,7 @@ import {
   STORAGE_DB_VERSION,
   STORE_NAME,
   SQUADRON_SAVE_KEY,
+  UPGRADE_FALLBACK_WARNING,
   createDefaultSquadronSave,
   createStorageAdapter,
   migrateCheckpoint,
@@ -441,10 +442,10 @@ describe.each(backends)('$name', ({ open }) => {
     expect(before?.salvage).toBe(100);
 
     expect(await storage.loadCheckpoint(sim, hash)).toBeNull();
-    expect(await storage.loadSquadron()).toEqual(before);
-    // The stale checkpoint was discarded; even matching expectations find nothing now.
+    expect(await storage.loadSquadron()).toEqual({ ...before!, settledRunIds: ['r1'] });
+    // The stale checkpoint was discarded and tombstoned; even matching expectations find nothing now.
     expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
-    expect(await storage.loadSquadron()).toEqual(before);
+    expect(await storage.loadSquadron()).toEqual({ ...before!, settledRunIds: ['r1'] });
 
     expect(migrateCheckpoint(checkpoint('r1', 1, rewards(1)), SIM_SCHEMA, CONTENT_HASH)).not.toBeNull();
     expect(migrateCheckpoint(checkpoint('r1', 1, rewards(1)), sim, hash)).toBeNull();
@@ -531,12 +532,12 @@ describe.each(backends)('$name', ({ open }) => {
 
     await storage.deleteCheckpoint('r1');
     expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toBeNull();
-    expect(await storage.loadSquadron()).toEqual(before);
+    expect(await storage.loadSquadron()).toEqual({ ...before!, settledRunIds: ['r1'] });
     expect(await storage.consumeCheckpointForResume('r1')).toBeNull();
     expect(storage.lastResumeRejection).toBe('missing');
     // Idempotent: nothing left to delete, no throw.
     await storage.deleteCheckpoint('r1');
-    expect(await storage.loadSquadron()).toEqual(before);
+    expect(await storage.loadSquadron()).toEqual({ ...before!, settledRunIds: ['r1'] });
   });
 
   it('caps settledRunIds to the most recent 64 entries on load and on settlement', async () => {
@@ -682,6 +683,155 @@ describe.each(backends)('$name', ({ open }) => {
     expect(accepted.squadron.salvage).toBe(130);
     expect(accepted.squadron.unlockedEvolutions).toContain('evol_flame_backdraft');
     expect((await storage.loadSquadron())?.salvage).toBe(130);
+  });
+
+  it('P0-3: deleteCheckpoint tombstones ownerRunId so deleted live runs can never double-pay via later checkpoint or victory settlement', async () => {
+    // Sequence 1: A checkpoint (100) -> delete A -> A checkpoint (220) => Salvage stays 100 (already_settled, NOT 320!).
+    const s1 = track(await open());
+    const cpA1 = await s1.commitSectorCheckpoint({
+      kind: 'checkpoint',
+      checkpoint: checkpoint('runA', 1, rewards(100)),
+      squadron: createDefaultSquadronSave(),
+    });
+    expect(cpA1.ok).toBe(true);
+    expect(cpA1.squadron.salvage).toBe(100);
+
+    await s1.deleteCheckpoint('runA');
+    expect((await s1.loadSquadron())?.settledRunIds).toContain('runA');
+
+    const cpA2 = await s1.commitSectorCheckpoint({
+      kind: 'checkpoint',
+      checkpoint: checkpoint('runA', 2, rewards(220)),
+      squadron: cpA1.squadron,
+    });
+    expect(cpA2).toMatchObject({ ok: false, conflict: 'already_settled' });
+    expect(cpA2.squadron.salvage).toBe(100);
+    expect((await s1.loadSquadron())?.salvage).toBe(100);
+
+    // Sequence 2: A checkpoint (100) -> delete A -> B checkpoint (10) -> A victory settlement (300) => total 110 (NOT 410!).
+    const cpB1 = await s1.commitSectorCheckpoint({
+      kind: 'checkpoint',
+      checkpoint: checkpoint('runB', 1, rewards(10)),
+      squadron: cpA2.squadron,
+    });
+    expect(cpB1.ok).toBe(true);
+    expect(cpB1.squadron.salvage).toBe(110);
+
+    const lateA = await s1.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'runA',
+      rewards: rewards(300),
+      squadron: cpB1.squadron,
+      deleteCheckpointRunId: 'runA',
+      outcome: 'victory',
+    });
+    expect(lateA.salvage).toBe(110);
+    expect((await s1.loadSquadron())?.salvage).toBe(110);
+    expect((await s1.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH))?.ownerRunId).toBe('runB');
+  });
+
+  it('P0-3: stale checkpoint discard and save-import retirement both tombstone ownerRunId atomically', async () => {
+    const storage = track(await open());
+    await commitCheckpoint(storage, 'run-stale', 1, rewards(100));
+
+    // Stale discard on schema mismatch tombstones 'run-stale'.
+    expect(await storage.loadCheckpoint(SIM_SCHEMA + 1, CONTENT_HASH)).toBeNull();
+    expect((await storage.loadSquadron())?.settledRunIds).toContain('run-stale');
+    const retryStaleCp = await storage.commitSectorCheckpoint({
+      kind: 'checkpoint',
+      checkpoint: checkpoint('run-stale', 2, rewards(250)),
+      squadron: (await storage.loadSquadron())!,
+    });
+    expect(retryStaleCp).toMatchObject({ ok: false, conflict: 'already_settled' });
+    expect(retryStaleCp.squadron.salvage).toBe(100);
+
+    // Save-import retirement tombstones active checkpoint's ownerRunId into the imported save.
+    await commitCheckpoint(storage, 'run-retired-by-import', 1, rewards(80));
+    const importPayload = storage.exportSaveJson({ ...createDefaultSquadronSave(), salvage: 25 });
+    const imported = await storage.importAndPersistSave(importPayload);
+    expect(imported?.salvage).toBe(25);
+    expect(imported?.settledRunIds).toContain('run-retired-by-import');
+
+    const lateRetired = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'run-retired-by-import',
+      rewards: rewards(400),
+      squadron: imported!,
+      deleteCheckpointRunId: 'run-retired-by-import',
+      outcome: 'victory',
+    });
+    expect(lateRetired.salvage).toBe(25);
+  });
+
+  it('P0-3 P1s: rewardsEnabled=false defense-in-depth, trueClear -> threatRankUnlocked, missing reachXpPaidBossIds default', async () => {
+    const storage = track(await open());
+    await storage.saveSquadron({ ...createDefaultSquadronSave(), salvage: 50 });
+
+    // 1. Defense-in-depth: checkpoint with launchSpec.rules.rewardsEnabled=false pays 0 on checkpoint AND settlement even if req.rewardsEnabled omitted.
+    const practiceCpBase = checkpoint('run-practice-def', 1, rewards(500, 300, { trueClear: true }));
+    const practiceCp: RunCheckpointV2 = {
+      ...practiceCpBase,
+      launchSpec: {
+        ...practiceCpBase.launchSpec,
+        rules: { ...DEFAULT_RUN_RULES, kind: 'boss_practice', rewardsEnabled: false },
+      },
+    };
+    const cpRes = await storage.commitSectorCheckpoint({
+      kind: 'checkpoint',
+      checkpoint: practiceCp,
+      squadron: (await storage.loadSquadron())!,
+    });
+    expect(cpRes.ok).toBe(true);
+    expect(cpRes.squadron.salvage).toBe(50);
+    expect(cpRes.squadron.threatRankUnlocked).toBe(false);
+
+    const settledPractice = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'run-practice-def',
+      rewards: rewards(900, 500, { trueClear: true }),
+      squadron: cpRes.squadron,
+      deleteCheckpointRunId: 'run-practice-def',
+      outcome: 'victory',
+      // Intentionally omitted req.rewardsEnabled to verify checkpoint rules defense-in-depth!
+    });
+    expect(settledPractice.salvage).toBe(50);
+    expect(settledPractice.squadronXp).toBe(0);
+    expect(settledPractice.threatRankUnlocked).toBe(false);
+
+    // 2. Campaign trueClear === true unlocks Threat Ranks durably and monotonically.
+    const cleared = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'run-true-clear',
+      rewards: rewards(120, 200, { trueClear: true }),
+      squadron: settledPractice,
+      deleteCheckpointRunId: 'run-true-clear',
+      outcome: 'victory',
+    });
+    expect(cleared.salvage).toBe(170);
+    expect(cleared.threatRankUnlocked).toBe(true);
+    expect((await storage.loadSquadron())?.threatRankUnlocked).toBe(true);
+
+    // 3. Importing a V2 save missing reachXpPaidBossIds defaults it to [...reachedBossIds] so bosses don't re-pay +40 XP.
+    const importedMissingPaid = storage.importSaveJson(
+      JSON.stringify({
+        schemaVersion: 2,
+        salvage: 75,
+        squadronXp: 100,
+        reachedBossIds: ['boss_s1_colossus'],
+      }),
+    );
+    expect(importedMissingPaid?.reachedBossIds).toEqual(['boss_s1_colossus']);
+    expect(importedMissingPaid?.reachXpPaidBossIds).toEqual(['boss_s1_colossus']);
+    await storage.saveSquadron(importedMissingPaid!);
+    const afterReReach = await storage.commitSortieSettlement({
+      kind: 'settlement',
+      runId: 'run-no-repay-reach',
+      rewards: rewards(0, 50, { reachedBossIds: ['boss_s1_colossus'] }),
+      squadron: importedMissingPaid!,
+      deleteCheckpointRunId: 'run-no-repay-reach',
+      outcome: 'victory',
+    });
+    expect(afterReReach.squadronXp).toBe(150); // +50 only, NOT +50 +40!
   });
 });
 
@@ -960,6 +1110,25 @@ describe('createStorageAdapter', () => {
     expect(memory.isDurable).toBe(false);
     expect(memory.durabilityWarning).not.toBeNull();
     expect(memory.durabilityWarning).toContain('private browsing');
+  });
+
+  it('distinguishes a failed DB v1->v2 upgrade fallback warning from the private browsing warning', async () => {
+    await seedV1Database({
+      [SQUADRON_SAVE_KEY]: { schemaVersion: 1, salvage: 88, secondaryHardpointUnlocked: false },
+    });
+    const fallback = track(
+      await createStorageAdapter({
+        arbitrationMs: 5,
+        onUpgradeHook: () => {
+          throw new Error('simulated upgrade failure');
+        },
+      }),
+    );
+    expect(fallback).toBeInstanceOf(MemoryStorageAdapter);
+    expect(fallback.isDurable).toBe(false);
+    expect(fallback.durabilityWarning).toBe(UPGRADE_FALLBACK_WARNING);
+    expect(fallback.durabilityWarning).not.toBe(MEMORY_DURABILITY_WARNING);
+    expect(fallback.durabilityWarning).not.toContain('private browsing');
   });
 });
 

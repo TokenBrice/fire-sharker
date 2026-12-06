@@ -92,6 +92,14 @@ const AUDIO_WORKLET_PURE_FILES = new Set([
   'src/audio/fmWorklet.ts',
   'src/audio/patches.ts',
   'src/audio/sfx.ts',
+  'src/audio/types.ts',
+]);
+
+const AUDIO_WORKLET_DSP_FILES = new Set([
+  'src/audio/fmWorklet.ts',
+  'src/audio/fmCore.ts',
+  'src/audio/patches.ts',
+  'src/audio/sfx.ts',
 ]);
 
 const AUDIO_WORKLET_IMPORT_ALLOWLIST = new Set([
@@ -99,6 +107,11 @@ const AUDIO_WORKLET_IMPORT_ALLOWLIST = new Set([
   'src/audio/patches.ts',
   'src/audio/sfx.ts',
   'src/audio/types.ts',
+]);
+
+const AUDIO_TRACK_IMPORT_ALLOWLIST = new Set([
+  ...AUDIO_WORKLET_IMPORT_ALLOWLIST,
+  'src/audio/sequencer.ts',
 ]);
 
 const BANNED_WORKLET_GLOBALS = new Set([
@@ -198,6 +211,9 @@ for (const filePath of collectFiles(srcDir)) {
   const isSimOrContent = layer === 'sim' || layer === 'content';
   const isSimMath = rel.startsWith('src/sim/math/');
   const isAudioWorkletPure = AUDIO_WORKLET_PURE_FILES.has(rel) || rel.startsWith('src/audio/tracks/');
+  const isAudioWorkletDsp = AUDIO_WORKLET_DSP_FILES.has(rel);
+  const isAudioTypes = rel === 'src/audio/types.ts';
+  const isAudioTrack = rel.startsWith('src/audio/tracks/');
   const isFmWorklet = rel === 'src/audio/fmWorklet.ts';
   const isPlatform = layer === 'platform';
 
@@ -215,14 +231,41 @@ for (const filePath of collectFiles(srcDir)) {
       return;
     }
 
-    // AUDIO_WORKLET_IMPORT: fmWorklet.ts may only import from its strict DSP allowlist
-    if (isFmWorklet) {
+    // AUDIO_WORKLET_IMPORT: enforce the strict DSP/track import allowlist transitively across
+    // fmWorklet.ts, fmCore.ts, patches.ts, sfx.ts, types.ts, and tracks/** so no DOM module can ride in.
+    if (isAudioWorkletDsp) {
       if (targetRel === null || !AUDIO_WORKLET_IMPORT_ALLOWLIST.has(targetRel)) {
         report(
           sf,
           node,
           'AUDIO_WORKLET_IMPORT',
-          `fmWorklet.ts may only import from src/audio/{fmCore,patches,sfx,types}.ts (got '${spec}')`,
+          `${rel} may only import from src/audio/{fmCore,patches,sfx,types}.ts (got '${spec}')`,
+        );
+      }
+      return;
+    }
+
+    if (isAudioTypes) {
+      if (targetRel !== 'src/content/types.ts') {
+        report(
+          sf,
+          node,
+          'AUDIO_WORKLET_IMPORT',
+          `${rel} may only import from src/content/types.ts so worklet DSP stays pure (got '${spec}')`,
+        );
+      }
+      return;
+    }
+
+    if (isAudioTrack) {
+      const allowedTrackTarget =
+        targetRel !== null && (AUDIO_TRACK_IMPORT_ALLOWLIST.has(targetRel) || targetRel.startsWith('src/audio/tracks/'));
+      if (!allowedTrackTarget) {
+        report(
+          sf,
+          node,
+          'AUDIO_WORKLET_IMPORT',
+          `${rel} may only import from audio tracks, sequencer.ts, or worklet-pure DSP modules (got '${spec}')`,
         );
       }
       return;
@@ -340,16 +383,38 @@ for (const filePath of collectFiles(srcDir)) {
       }
     }
 
-    // 1c. AUDIO_WORKLET_PURE: ban DOM & WebAudio-host globals in worklet DSP and track data modules
-    if (isAudioWorkletPure && ts.isIdentifier(node) && BANNED_WORKLET_GLOBALS.has(node.text)) {
-      const parent = node.parent;
-      const isPropName =
-        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
-        (ts.isPropertyAssignment(parent) && parent.name === node) ||
-        (ts.isPropertySignature(parent) && parent.name === node) ||
-        (ts.isMethodDeclaration(parent) && parent.name === node);
-      if (!isPropName) {
-        report(sf, node, 'AUDIO_WORKLET_PURE', `Host/DOM global '${node.text}' forbidden in worklet-pure audio module '${rel}'`);
+    // 1c. AUDIO_WORKLET_PURE: ban DOM & WebAudio-host globals (including globalThis.<banned> and
+    // globalThis['<banned>']) in worklet DSP and track data modules; only exempt object/type keys.
+    if (isAudioWorkletPure) {
+      if (ts.isIdentifier(node) && BANNED_WORKLET_GLOBALS.has(node.text)) {
+        const parent = node.parent;
+        const isObjectOrTypeKey =
+          (ts.isPropertyAssignment(parent) && parent.name === node) ||
+          (ts.isPropertySignature(parent) && parent.name === node) ||
+          (ts.isMethodDeclaration(parent) && parent.name === node);
+        if (!isObjectOrTypeKey) {
+          report(sf, node, 'AUDIO_WORKLET_PURE', `Host/DOM global '${node.text}' forbidden in worklet-pure audio module '${rel}'`);
+        }
+      } else if (
+        ts.isElementAccessExpression(node) &&
+        ts.isStringLiteral(node.argumentExpression) &&
+        BANNED_WORKLET_GLOBALS.has(node.argumentExpression.text)
+      ) {
+        report(
+          sf,
+          node,
+          'AUDIO_WORKLET_PURE',
+          `Host/DOM global subscript '${node.argumentExpression.text}' forbidden in worklet-pure audio module '${rel}'`,
+        );
+      } else if (!isFmWorklet && ts.isIdentifier(node) && node.text === 'globalThis') {
+        const parent = node.parent;
+        const isObjectOrTypeKey =
+          (ts.isPropertyAssignment(parent) && parent.name === node) ||
+          (ts.isPropertySignature(parent) && parent.name === node) ||
+          (ts.isMethodDeclaration(parent) && parent.name === node);
+        if (!isObjectOrTypeKey) {
+          report(sf, node, 'AUDIO_WORKLET_PURE', `'globalThis' forbidden in worklet-pure audio module '${rel}'`);
+        }
       }
     }
 

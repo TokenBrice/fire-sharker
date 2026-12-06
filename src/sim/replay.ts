@@ -4,11 +4,12 @@
  * little-endian header fields, length-prefixed UTF-8 strings, uint16 input pairs.
  * Format v1 (`ReplayFileV1`) is explicitly rejected by both JSON and binary decoders.
  */
-import type { RetrofitCommand, RetrofitCommandAction, RunMode } from '@content/saveTypes';
-import type { BlueprintId, ContractId, ResolvedPilotLoadout, RunRules, SectorId, SortieKind } from '@content/types';
+import type { LaunchRunSpec, RetrofitCommand, RetrofitCommandAction, RunMode } from '@content/saveTypes';
+import type { BlueprintId, ContentRegistry, ContractId, ResolvedPilotLoadout, RunRules, SectorId, SortieKind } from '@content/types';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
-import { divTrunc, maxInt } from '@sim/math/fixed';
-import { computeStateHash, type WorldState } from './state/world';
+import { clampInt, divTrunc, maxInt } from '@sim/math/fixed';
+import { computeStateHash, createWorldState, type WorldState } from './state/world';
+import { initSectorTimeline } from './systems/timeline';
 
 export interface ReplayCheckpoint {
   readonly tick: number;
@@ -521,6 +522,81 @@ export function decodeReplayBinary(bytes: Uint8Array): ReplayFileV2 {
 }
 
 /* ------------------------------------------------------------------ */
+/* Shared launch-spec -> WorldState / ReplayHeader helpers             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Single shared world-construction path for live `launchSortie`, `resumeCheckpoint`,
+ * and `buildWorldFromHeader` (replay reconstruction).
+ */
+export function buildWorldFromLaunchSpec(
+  spec: LaunchRunSpec,
+  registry: ContentRegistry,
+  contentHash: number = registry.contentHash,
+): WorldState {
+  const startWeaponLevel = clampInt(spec.startWeaponLevel, 1, spec.rules.maxWeaponLevel) as 1 | 2 | 3 | 4;
+  const loadouts: readonly [ResolvedPilotLoadout, ResolvedPilotLoadout | null] =
+    spec.mode === 'coop' ? [spec.p1Loadout, spec.p2Loadout] : [spec.p1Loadout, null];
+  const world = createWorldState({
+    contentHash,
+    runSeed: spec.seed,
+    mode: spec.mode,
+    sectorId: spec.sectorStart,
+    sectorIndex: spec.rules.startSectorIndex,
+    loadouts,
+    startWeaponLevel,
+    initialAutofire: spec.initialAutofire,
+    initialRerolls: spec.initialRerolls,
+    rules: spec.rules,
+  });
+  initSectorTimeline(world, spec.sectorStart, spec.rules.startSectorIndex, registry, spec.rules.startSegmentIndex);
+  return world;
+}
+
+/** Converts a `ReplayHeader` / `ReplayFileV2` into the canonical `LaunchRunSpec`. */
+export function launchSpecFromReplayHeader(header: ReplayHeader): LaunchRunSpec {
+  const rules: RunRules = {
+    ...header.rules,
+    startSegmentIndex: header.rules.startSegmentIndex !== 0 ? header.rules.startSegmentIndex : header.startSegmentIndex,
+    practicePhase: header.rules.practicePhase !== 1 ? header.rules.practicePhase : header.practicePhase,
+  };
+  const startWeaponLevel = clampInt(header.startWeaponLevel, 1, rules.maxWeaponLevel) as 1 | 2 | 3 | 4;
+  return {
+    rules,
+    seed: header.runSeed,
+    mode: header.mode,
+    sectorStart: header.sectorStart,
+    startWeaponLevel,
+    initialAutofire: header.initialAutofire,
+    p1Loadout: header.loadouts[0],
+    p2Loadout: header.mode === 'coop' ? header.loadouts[1] : null,
+    ownedBlueprints: [...(header.alreadyUnlockedBlueprints ?? [])],
+    initialRerolls: header.initialRerolls,
+  };
+}
+
+/** Builds a `ReplayHeader` directly from a frozen `LaunchRunSpec`. */
+export function replayHeaderFromLaunchSpec(spec: LaunchRunSpec, contentHash: number): ReplayHeader {
+  const startWeaponLevel = clampInt(spec.startWeaponLevel, 1, spec.rules.maxWeaponLevel) as 1 | 2 | 3 | 4;
+  return {
+    simSchemaVersion: SIM_SCHEMA_VERSION,
+    contentHash,
+    runSeed: spec.seed,
+    mode: spec.mode,
+    sectorStart: spec.sectorStart,
+    finalSectorIndex: spec.rules.maxSectorIndex,
+    startSegmentIndex: spec.rules.startSegmentIndex,
+    practicePhase: spec.rules.practicePhase,
+    rules: spec.rules,
+    startWeaponLevel,
+    initialAutofire: spec.initialAutofire,
+    initialRerolls: spec.initialRerolls,
+    alreadyUnlockedBlueprints: [...spec.ownedBlueprints],
+    loadouts: [spec.p1Loadout, spec.mode === 'coop' ? spec.p2Loadout : null],
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* Verification                                                        */
 /* ------------------------------------------------------------------ */
 
@@ -530,6 +606,8 @@ export interface ReplayVerifyResult {
   readonly mismatchTick: number;
   readonly expectedHash: number;
   readonly actualHash: number;
+  /** Descriptive failure reason (e.g. rejected retrofit command). */
+  readonly reason?: string;
 }
 
 export interface ReplayStepFn {
@@ -541,13 +619,14 @@ export interface ReplayWorldFn {
 }
 
 export interface ReplayRetrofitFn {
-  (world: WorldState, cmd: RetrofitCommand): void;
+  (world: WorldState, cmd: RetrofitCommand): boolean | void;
 }
 
 /**
  * Re-simulates from tick 0. Retrofit commands are applied before the tick they are
  * stamped with; checkpoint hashes are compared before stepping that tick; the final
- * hash is compared after the last tick.
+ * hash is compared after the last tick. If `applyRetrofitFn` returns `false`, verification
+ * fails immediately at that recorded tick.
  */
 export function verifyReplay(
   replay: ReplayFileV2,
@@ -555,8 +634,10 @@ export function verifyReplay(
   createWorldFn: ReplayWorldFn,
   applyRetrofitFn?: ReplayRetrofitFn,
 ): ReplayVerifyResult {
-  const fail = (tick: number, expectedHash: number, actualHash: number): ReplayVerifyResult =>
-    ({ ok: false, mismatchTick: tick, expectedHash, actualHash });
+  const fail = (tick: number, expectedHash: number, actualHash: number, reason?: string): ReplayVerifyResult =>
+    reason !== undefined
+      ? { ok: false, mismatchTick: tick, expectedHash, actualHash, reason }
+      : { ok: false, mismatchTick: tick, expectedHash, actualHash };
   if (replay.simSchemaVersion !== SIM_SCHEMA_VERSION) {
     return fail(0, replay.finalStateHash, 0);
   }
@@ -569,8 +650,18 @@ export function verifyReplay(
   for (let tick = 0; ; tick++) {
     while (nextCommand < commands.length && (commands[nextCommand] as RetrofitCommand).atTick <= tick) {
       const cmd = commands[nextCommand++] as RetrofitCommand;
-      if (applyRetrofitFn === undefined) return fail(cmd.atTick, 0, 0);
-      applyRetrofitFn(world, cmd);
+      if (applyRetrofitFn === undefined) {
+        return fail(cmd.atTick, 0, 0, `retrofit command '${cmd.action}' (pilot ${cmd.pilot}) at tick ${cmd.atTick} rejected: no handler`);
+      }
+      const applied = applyRetrofitFn(world, cmd);
+      if (applied === false) {
+        return fail(
+          cmd.atTick,
+          0,
+          computeStateHash(world),
+          `rejected retrofit command '${cmd.action}' (pilot ${cmd.pilot}) at tick ${cmd.atTick}`,
+        );
+      }
     }
     while (nextCheckpoint < checkpoints.length && (checkpoints[nextCheckpoint] as ReplayCheckpoint).tick <= tick) {
       const cp = checkpoints[nextCheckpoint++] as ReplayCheckpoint;

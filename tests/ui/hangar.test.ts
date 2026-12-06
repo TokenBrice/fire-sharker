@@ -17,7 +17,6 @@ import {
   airframeUnlockInfo,
   blueprintState,
   craftRibbon,
-  equipEvolutionPatch,
   readyCountByTab,
   shipStatRows,
   shipStats,
@@ -128,6 +127,11 @@ describe('blueprint tech-tier gate', () => {
     expect(blueprintState({ ...richT1, techTier: 2 }, TIER_LOCKED_BP)).toBe('exchangeable');
     // An already-unlocked blueprint stays unlocked even if above current tech tier.
     expect(blueprintState({ ...richT1, unlockedBlueprints: [TIER_LOCKED_BP] }, TIER_LOCKED_BP)).toBe('unlocked');
+    // Airframe blueprints are strictly Campaign boss drops: never exchangeable with Fragments even at Tech Tier 3.
+    const richT3 = hangarSnapshot({ blueprintFragments: 9, techTier: 3 }).save;
+    for (const id of ['bp_chassis_interceptor', 'bp_chassis_gunship', 'bp_chassis_phantom'] as const) {
+      expect(blueprintState(richT3, id), id).toBe('collecting');
+    }
   });
 
   it('shows Tech-Tier-locked blueprints directly with TECH LOCKED badge and refuses to spend Fragments on them', () => {
@@ -256,8 +260,7 @@ describe('loadout: full starter-weapon trinity', () => {
 });
 
 describe('CRAFT & EQUIP (Inspector) vs inline craft-only / equip buttons', () => {
-  it('inline craft-* only crafts; the Inspector CRAFT & EQUIP crafts and equips in one click', () => {
-    const save = hangarSnapshot({ salvage: 500 }).save;
+  it('inline craft-* only crafts; the Inspector CRAFT & EQUIP crafts and equips atomically in one call', () => {
     const actions = mockActions({ craftEvolution: vi.fn(() => true) });
     const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ salvage: 500 }), actions }));
     click(c, 'hangar-tab-evolutions');
@@ -267,7 +270,7 @@ describe('CRAFT & EQUIP (Inspector) vs inline craft-only / equip buttons', () =>
     expect(actions.craftEvolution).toHaveBeenCalledWith('evol_flame_backdraft');
     expect(actions.updatePilotLoadout).not.toHaveBeenCalled();
 
-    // Focus moves the live Inspector; its amber CTA crafts + equips.
+    // Focus moves the live Inspector; its amber CTA calls a SINGLE atomic craft+equip action.
     focusEl(c, 'craft-evol_flame_backdraft');
     expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe('evol_flame_backdraft');
     const cta = byId(c, 'craft-equip-evol_flame_backdraft');
@@ -276,16 +279,17 @@ describe('CRAFT & EQUIP (Inspector) vs inline craft-only / equip buttons', () =>
     vi.mocked(actions.craftEvolution).mockClear();
     click(c, 'craft-equip-evol_flame_backdraft');
     expect(actions.craftEvolution).toHaveBeenCalledTimes(1);
-    expect(actions.updatePilotLoadout).toHaveBeenCalledWith(0, equipEvolutionPatch(save.p1Loadout, 'evol_flame_backdraft'));
+    expect(actions.craftEvolution).toHaveBeenCalledWith('evol_flame_backdraft', 0);
+    expect(actions.updatePilotLoadout).not.toHaveBeenCalled();
   });
 
-  it('a refused craft never equips; an unaffordable one shows the shortfall disabled', () => {
+  it('a refused craft never triggers a separate equip; an unaffordable one shows the shortfall disabled', () => {
     const actions = mockActions({ craftEvolution: vi.fn(() => false) });
     const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ salvage: 500 }), actions }));
     click(c, 'hangar-tab-evolutions');
     focusEl(c, 'craft-evol_spread_flak');
     click(c, 'craft-equip-evol_spread_flak');
-    expect(actions.craftEvolution).toHaveBeenCalledWith('evol_spread_flak');
+    expect(actions.craftEvolution).toHaveBeenCalledWith('evol_spread_flak', 0);
     expect(actions.updatePilotLoadout).not.toHaveBeenCalled();
     unmount();
 
@@ -301,7 +305,7 @@ describe('CRAFT & EQUIP (Inspector) vs inline craft-only / equip buttons', () =>
     expect(poor.craftEvolution).not.toHaveBeenCalled();
   });
 
-  it('module tiers: inline craft/equip hooks stay, CRAFT & EQUIP equips the crafted tier', () => {
+  it('module tiers: inline craft/equip hooks stay, CRAFT & EQUIP crafts+equips atomically', () => {
     const snap = { salvage: 500, unlockedBlueprints: ['bp_mod_shield_graze_siphon' as BlueprintId] };
     const actions = mockActions({ craftModuleTier: vi.fn(() => true) });
     const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(snap), actions }));
@@ -309,9 +313,11 @@ describe('CRAFT & EQUIP (Inspector) vs inline craft-only / equip buttons', () =>
     click(c, 'craft-mod_shield_graze_siphon-standard');
     expect(actions.craftModuleTier).toHaveBeenCalledWith('mod_shield_graze_siphon', 'standard');
     expect(actions.equipModule).not.toHaveBeenCalled();
+    vi.mocked(actions.craftModuleTier).mockClear();
     focusEl(c, 'craft-mod_shield_graze_siphon-standard');
     click(c, 'craft-equip-mod_shield_graze_siphon-standard');
-    expect(actions.equipModule).toHaveBeenCalledWith(0, 'shield_core', 'mod_shield_graze_siphon', 'standard');
+    expect(actions.craftModuleTier).toHaveBeenCalledWith('mod_shield_graze_siphon', 'standard', 0);
+    expect(actions.equipModule).not.toHaveBeenCalled();
     unmount();
 
     // Owned tier: inline equip button is directly clickable.
@@ -337,11 +343,11 @@ describe('CRAFT & EQUIP (Inspector) vs inline craft-only / equip buttons', () =>
 });
 
 describe('real airframe unlocks', () => {
-  it('exposes the exact AIRFRAME_UNLOCK_RULES and unlocks + equips via actions.unlockAirframe once blueprint is owned', () => {
+  it('exposes the exact AIRFRAME_UNLOCK_RULES and unlocks + equips atomically via actions.unlockAirframe once blueprint & techTier are met', () => {
     const actions = mockActions({ unlockAirframe: vi.fn(() => true) });
     const c = mount(
       createElement(HangarScreen, {
-        snapshot: hangarSnapshot({ salvage: 320, unlockedBlueprints: ['bp_chassis_interceptor'] }),
+        snapshot: hangarSnapshot({ salvage: 320, techTier: 2, unlockedBlueprints: ['bp_chassis_interceptor'] }),
         actions,
       }),
     );
@@ -353,8 +359,8 @@ describe('real airframe unlocks', () => {
     const cta = byId(c, 'unlock-airframe-chassis_interceptor');
     expect(cta.getAttribute('aria-disabled')).toBeNull();
     click(c, 'unlock-airframe-chassis_interceptor');
-    expect(actions.unlockAirframe).toHaveBeenCalledWith('chassis_interceptor');
-    expect(actions.selectAirframe).toHaveBeenCalledWith(0, 'chassis_interceptor');
+    expect(actions.unlockAirframe).toHaveBeenCalledWith('chassis_interceptor', 0);
+    expect(actions.selectAirframe).not.toHaveBeenCalled();
 
     // Ironclad (Act II boss blueprint + 350 Salvage) & Phantom (Act III boss blueprint + 400 Salvage) stay locked.
     click(c, 'airframe-next');
@@ -379,12 +385,13 @@ describe('real airframe unlocks', () => {
     expect(has(c, 'phantom-tradeoff')).toBe(true);
   });
 
-  it('M2: an affordable Loadout airframe card (blueprint + salvage) is clickable and unlocks + equips; genuinely locked cards stay aria-disabled', () => {
+  it('M2: an affordable Loadout airframe card (blueprint + salvage + techTier) is clickable and unlocks + equips atomically; genuinely locked cards stay aria-disabled', () => {
     const actions = mockActions({ unlockAirframe: vi.fn(() => true) });
     const c = mount(
       createElement(HangarScreen, {
         snapshot: hangarSnapshot({
           salvage: 360,
+          techTier: 3,
           unlockedAirframes: ['chassis_balanced', 'chassis_interceptor'],
           unlockedBlueprints: ['bp_chassis_gunship'],
         }),
@@ -395,13 +402,13 @@ describe('real airframe unlocks', () => {
     // Owned-but-unequipped is OWNED (READY is reserved for "craftable now" on the tabs).
     expect(byId(c, 'airframe-chassis_interceptor').textContent).toContain('OWNED');
     expect(byId(c, 'airframe-chassis_interceptor').textContent).not.toContain('READY');
-    // Ironclad (blueprint + 350 salvage) is affordable with 360: enabled, and a click unlocks + equips it.
+    // Ironclad (blueprint + 350 salvage + T3) is affordable with 360: enabled, and a click unlocks + equips atomically.
     const gunship = byId(c, 'airframe-chassis_gunship');
     expect(gunship.getAttribute('aria-disabled')).toBeNull();
     expect(gunship.textContent).toContain('UNLOCK');
     click(c, 'airframe-chassis_gunship');
-    expect(actions.unlockAirframe).toHaveBeenCalledWith('chassis_gunship');
-    expect(actions.selectAirframe).toHaveBeenCalledWith(0, 'chassis_gunship');
+    expect(actions.unlockAirframe).toHaveBeenCalledWith('chassis_gunship', 0);
+    expect(actions.selectAirframe).not.toHaveBeenCalled();
     // Phantom (missing blueprint + 400 salvage) is locked: aria-disabled and inert.
     expect(byId(c, 'airframe-chassis_phantom').getAttribute('aria-disabled')).toBe('true');
     click(c, 'airframe-chassis_phantom');
@@ -432,18 +439,28 @@ describe('real airframe unlocks', () => {
     expect(byId(c, 'hangar-inspector').getAttribute('data-subject')).toBe(activeTestId());
   });
 
-  it('airframeUnlockInfo mirrors the v1.0 blueprint + salvage rule table', () => {
-    const noBp = { salvage: 500, blueprintFragments: 3, unlockedAirframes: ['chassis_balanced' as const], unlockedBlueprints: [] as BlueprintId[] };
+  it('airframeUnlockInfo mirrors the v1.0 blueprint + salvage + techTier rule table', () => {
+    const noBp = {
+      salvage: 500,
+      techTier: 3 as const,
+      blueprintFragments: 3,
+      unlockedAirframes: ['chassis_balanced' as const],
+      unlockedBlueprints: [] as BlueprintId[],
+    };
     expect(airframeUnlockInfo(noBp, 'chassis_balanced').state).toBe('unlocked');
     expect(airframeUnlockInfo(noBp, 'chassis_interceptor')).toMatchObject({ state: 'locked', needsBlueprint: true, cost: 300, currency: 'salvage' });
 
     const withBps = {
       salvage: 340,
+      techTier: 3 as const,
       blueprintFragments: 3,
       unlockedAirframes: ['chassis_balanced' as const],
       unlockedBlueprints: ['bp_chassis_interceptor', 'bp_chassis_gunship', 'bp_chassis_phantom'] as BlueprintId[],
     };
     expect(airframeUnlockInfo(withBps, 'chassis_interceptor')).toMatchObject({ state: 'affordable', needsBlueprint: false, cost: 300, currency: 'salvage' });
+    // Tech Tier gate enforced even when blueprint + salvage are owned.
+    expect(airframeUnlockInfo({ ...withBps, techTier: 1 as const }, 'chassis_interceptor').state).toBe('locked');
+    expect(airframeUnlockInfo({ ...withBps, salvage: 500, techTier: 2 as const }, 'chassis_gunship').state).toBe('locked');
     expect(airframeUnlockInfo(withBps, 'chassis_gunship')).toMatchObject({ state: 'locked', needsBlueprint: false, cost: 350, currency: 'salvage' });
     expect(airframeUnlockInfo({ ...withBps, salvage: 400 }, 'chassis_phantom')).toMatchObject({ state: 'affordable', needsBlueprint: false, cost: 400, currency: 'salvage' });
   });
@@ -464,6 +481,7 @@ describe('hangarFocusTarget deep link (Debrief → CRAFT {NAME} IN HANGAR)', () 
   it('honours module-tier, blueprint and airframe focus ids from craftableNow', () => {
     const save = hangarSnapshot({
       salvage: 500,
+      techTier: 2,
       blueprintFragments: 3,
       unlockedBlueprints: ['bp_mod_shield_graze_siphon', 'bp_chassis_interceptor'],
     }).save;
@@ -582,6 +600,7 @@ describe('Command Deck view-model', () => {
     const base = shipStatRows(shipStats('chassis_balanced', empty));
     expect(base.map((r) => r.label)).toEqual(['SPEED', 'FOCUS SPEED', 'SHIELDS', 'BOMBS', 'SWAP TIME', 'GAUGE CHARGE']);
     expect(base[0]!.text).toBe('150 PX/S');
+    expect(base[2]!.segments).toBe(2); // MAX_SHIELD_CHARGES_CAP = 2
     const valk = shipStatRows(shipStats('chassis_interceptor', empty));
     expect(statDelta(base[0]!, valk[0])).toBe(1);
     expect(statDelta(base[5]!, valk[5])).toBe(1);

@@ -19,7 +19,7 @@ import {
   type WeaponId,
 } from '@content/types';
 import { BASE_STARTING_LIVES, PLAYFIELD_W_FX, PLAYER_MAX_Y_FX, SCROLL_BASE_FX, SIM_SCHEMA_VERSION, TICK_NEVER } from '@sim/constants';
-import { divFloor, divTrunc, fxFromInt, maxInt } from '@sim/math/fixed';
+import { clampInt, divFloor, divTrunc, fxFromInt, maxInt } from '@sim/math/fixed';
 import { LOOT_RNG_SALT, SIM_RNG_SALT, createRng, type RngState } from '@sim/math/rng';
 import { createEventRing, type SimEventRing } from './events';
 import {
@@ -933,6 +933,7 @@ export function createWorldState(config: WorldConfig): WorldState {
     startSectorIndex: config.sectorIndex,
     ...config.rules,
   };
+  const startWeaponLevel = clampInt(config.startWeaponLevel, 1, rules.maxWeaponLevel) as 1 | 2 | 3 | 4;
   const p1Rerolls = typeof config.initialRerolls === 'number' ? config.initialRerolls : config.initialRerolls[0];
   const p2Rerolls = typeof config.initialRerolls === 'number' ? config.initialRerolls : config.initialRerolls[1];
   const sharedRerolls = typeof config.initialRerolls === 'number' ? config.initialRerolls : maxInt(p1Rerolls, p2Rerolls);
@@ -951,8 +952,8 @@ export function createWorldState(config: WorldConfig): WorldState {
     simRng: createRng(config.runSeed, SIM_RNG_SALT),
     lootRng: createRng(config.runSeed, LOOT_RNG_SALT),
     players: [
-      createPlayer(0, true, config.loadouts[0], centerX - spread, spawnY, config.startWeaponLevel, config.initialAutofire[0], p1Rerolls),
-      createPlayer(1, coop, p2Loadout ?? config.loadouts[0], centerX + spread, spawnY, config.startWeaponLevel, config.initialAutofire[1], p2Rerolls),
+      createPlayer(0, true, config.loadouts[0], centerX - spread, spawnY, startWeaponLevel, config.initialAutofire[0], p1Rerolls),
+      createPlayer(1, coop, p2Loadout ?? config.loadouts[0], centerX + spread, spawnY, startWeaponLevel, config.initialAutofire[1], p2Rerolls),
     ],
     boss: {
       active: false,

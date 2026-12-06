@@ -4,16 +4,21 @@ import { DEFAULT_RUN_RULES } from '@content/types';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
 import {
   ReplayRecorder,
+  buildWorldFromLaunchSpec,
   decodeReplayBinary,
   decodeReplayJson,
   encodeReplayBinary,
   encodeReplayJson,
+  launchSpecFromReplayHeader,
+  replayHeaderFromLaunchSpec,
   verifyReplay,
   type ReplayFileV2,
 } from '@sim/replay';
+import { scaleBps } from '@sim/math/fixed';
 import { computeStateHash, createWorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
-import { resolvePlayerLoadout } from '@sim/systems/progression';
+import { applyRetrofitCommand, resolvePlayerLoadout } from '@sim/systems/progression';
+import type { LaunchRunSpec } from '@content/saveTypes';
 
 function recordShortReplay(ticks = 10): ReplayFileV2 {
   const loadout = resolvePlayerLoadout(
@@ -123,5 +128,97 @@ describe('sim/replay schema verification & codecs', () => {
     v1Bin[4] = 1;
     v1Bin[5] = 0;
     expect(() => decodeReplayBinary(v1Bin)).toThrow(/ReplayFileV1/);
+  });
+
+  it('P0-1: Phase-3 Boss Practice replay preserves startSegmentIndex=7 and practicePhase=3 across JSON + FSHK', () => {
+    const loadout = resolvePlayerLoadout(
+      {
+        airframeId: 'chassis_balanced',
+        primaryWeaponId: 'wpn_spread',
+        primaryEvolutionId: null,
+        secondaryWeaponId: null,
+        secondaryEvolutionId: null,
+        modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
+      },
+      CONTENT_REGISTRY,
+    );
+    const spec: LaunchRunSpec = {
+      rules: {
+        ...DEFAULT_RUN_RULES,
+        kind: 'boss_practice',
+        startSectorIndex: 0,
+        startSegmentIndex: 7,
+        practicePhase: 3,
+        maxSectorIndex: 0,
+        maxWeaponLevel: 4,
+        rewardRateBps: 0,
+        rewardsEnabled: false,
+        fragmentsEnabled: false,
+        fullClearEligible: false,
+        armedContractId: null,
+      },
+      seed: 4242,
+      mode: 'solo',
+      sectorStart: 'sec_1_emerald_foothills',
+      startWeaponLevel: 4,
+      initialAutofire: [false, false],
+      p1Loadout: loadout,
+      p2Loadout: null,
+      ownedBlueprints: [],
+      initialRerolls: 0,
+    };
+
+    const liveWorld = buildWorldFromLaunchSpec(spec, CONTENT_REGISTRY);
+    expect(liveWorld.timeline.segmentIndex).toBe(7);
+    expect(liveWorld.timeline.isBossSegment).toBe(true);
+    expect(liveWorld.players[0].weaponLevel).toBe(4);
+
+    const recorder = new ReplayRecorder(replayHeaderFromLaunchSpec(spec, CONTENT_HASH));
+    // Step past boss spawn (tick 1) AND past the 120-tick boss entry so updatePhase runs post-entry.
+    for (let t = 0; t < 135; t++) {
+      recorder.recordTick(0, 0);
+      stepWorld(liveWorld, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+    }
+    expect(liveWorld.boss.active).toBe(true);
+    expect(liveWorld.boss.bossId).toBe('boss_s1_colossus');
+    expect(liveWorld.boss.phaseIndex).toBe(2);
+    expect(liveWorld.boss.coreHpSub).toBe(
+      scaleBps(CONTENT_REGISTRY.bosses.boss_s1_colossus.maxHpSub, CONTENT_REGISTRY.bosses.boss_s1_colossus.phases[2]!.hpThresholdBps),
+    );
+    // Must not spawn skipped Phase-2 recovery Red Blimp when starting directly in Phase 3.
+    expect(liveWorld.pools.enemies.some((e) => e.active && e.enemyId === 'enemy_red_blimp')).toBe(false);
+
+    const replay = recorder.finalize(computeStateHash(liveWorld));
+    const decodedVariants = [
+      { label: 'JSON', file: decodeReplayJson(encodeReplayJson(replay)) },
+      { label: 'FSHK', file: decodeReplayBinary(encodeReplayBinary(replay)) },
+    ] as const;
+
+    for (const { label, file } of decodedVariants) {
+      expect(file, label).toEqual(replay);
+      const rebuilt = buildWorldFromLaunchSpec(launchSpecFromReplayHeader(file), CONTENT_REGISTRY, file.contentHash);
+      expect(rebuilt.timeline.segmentIndex, `${label} startSegmentIndex`).toBe(7);
+      expect(rebuilt.timeline.isBossSegment, `${label} isBossSegment`).toBe(true);
+
+      // Step rebuilt world to boss spawn & past entry to confirm phaseIndex === 2 directly.
+      for (let t = 0; t < 135; t++) {
+        stepWorld(rebuilt, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: file.finalSectorIndex });
+      }
+      expect(rebuilt.boss.active, `${label} boss active`).toBe(true);
+      expect(rebuilt.boss.phaseIndex, `${label} boss phaseIndex`).toBe(2);
+
+      const verdict = verifyReplay(
+        file,
+        (w, p1, p2) => stepWorld(w, p1, p2, CONTENT_REGISTRY, { maxSectorIndex: file.finalSectorIndex }),
+        (f) => buildWorldFromLaunchSpec(launchSpecFromReplayHeader(f), CONTENT_REGISTRY, f.contentHash),
+        (w, cmd) => applyRetrofitCommand(w, cmd, CONTENT_REGISTRY),
+      );
+      expect(verdict, `${label} verifyReplay`).toEqual({
+        ok: true,
+        mismatchTick: -1,
+        expectedHash: replay.finalStateHash,
+        actualHash: replay.finalStateHash,
+      });
+    }
   });
 });

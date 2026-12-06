@@ -89,21 +89,24 @@ function enterSegment(world: WorldState, registry: ContentRegistry, index: numbe
   }
 }
 
-/** Initializes the timeline at segment 0 of `sectorId` (fresh run or sector hand-off). */
+/** Initializes the timeline at `startSegmentIndex` (default 0) of `sectorId`. */
 export function initSectorTimeline(
   world: WorldState,
   sectorId: SectorId,
   sectorIndex: number,
   registry: ContentRegistry,
+  startSegmentIndex = 0,
 ): void {
   const t = world.timeline;
+  const segments = registry.sectors[sectorId].segments;
+  const clampedStart = segments.length > 0 ? clampInt(startSegmentIndex, 0, segments.length - 1) : 0;
   t.sectorId = sectorId;
   t.sectorIndex = sectorIndex;
   t.spawnCursor = 0;
   t.sectorClearGraceTicks = 0;
   t.sectorClearInvuln = false;
   t.sectorNoHitValid = true;
-  enterSegment(world, registry, 0);
+  enterSegment(world, registry, clampedStart);
 }
 
 /** Initial velocity for `path` so freshly spawned enemies actually move onto the playfield. */

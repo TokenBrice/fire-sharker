@@ -80,6 +80,13 @@ function at<T>(arr: readonly T[], index: number): T {
 export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRegistry): void {
   const bossDef = registry.bosses[bossId];
   const hpScaleBps = world.mode === 'coop' ? bossDef.coopHpScaleBps : BPS_ONE;
+  const isPractice = world.rules.kind === 'boss_practice';
+  const initialPhaseIndex =
+    isPractice && world.rules.practicePhase > 1 && bossDef.phases.length > 0
+      ? clampInt(world.rules.practicePhase - 1, 0, bossDef.phases.length - 1)
+      : 0;
+  const initialCoreHpBps =
+    initialPhaseIndex > 0 ? at(bossDef.phases, initialPhaseIndex).hpThresholdBps : BPS_ONE;
   const boss = world.boss;
   boss.active = true;
   boss.bossId = bossId;
@@ -89,7 +96,7 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
   boss.vy = bossDef.entrySpeedFx;
   boss.entryRemainingTicks = BOSS_ENTRY_TICKS;
   boss.elapsedTicks = 0;
-  boss.phaseIndex = 0;
+  boss.phaseIndex = initialPhaseIndex;
   boss.defeated = false;
   boss.timedOut = false;
   boss.fullDismantled = false;
@@ -115,6 +122,10 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
     if (index === -1) continue;
     const slot = at(world.pools.enemies, index);
     const scaledHp = scaleBps(part.maxHpSub, hpScaleBps);
+    const initialHp =
+      part.role === 'core' && initialPhaseIndex > 0
+        ? maxInt(1, scaleBps(scaledHp, initialCoreHpBps))
+        : scaledHp;
     slot.bossPartId = part.id;
     // The Colossus is a ground siege tank: pilots fly over it without contact death (the
     // thermal flak aura punishes camping) while every player shot still connects.
@@ -123,7 +134,7 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
     slot.y = boss.y + part.offsetYFx;
     slot.spawnX = slot.x;
     slot.spawnY = slot.y;
-    slot.hpSub = scaledHp;
+    slot.hpSub = initialHp;
     slot.maxHpSub = scaledHp;
     slot.armorBps = part.armorBps;
     slot.radiusFx = part.hitboxRadiusFx;
@@ -136,7 +147,7 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
     if (part.role === 'core') {
       boss.coreUid = slot.uid;
       boss.coreUids.push(slot.uid);
-      boss.coreHpSub = scaledHp;
+      boss.coreHpSub = initialHp;
       boss.coreMaxHpSub = scaledHp;
     } else {
       boss.totalHardpoints += 1;
@@ -145,7 +156,7 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
   boss.aliveHardpointsAtTickStart = boss.totalHardpoints;
   boss.destroyedHardpoints = 0;
 
-  if (!world.economy.bankedRewards.reachedBossIds.includes(bossId)) {
+  if (!isPractice && !world.economy.bankedRewards.reachedBossIds.includes(bossId)) {
     world.economy.bankedRewards.reachedBossIds.push(bossId);
   }
   pushEvent(world.events, 'boss_spawned', world.tick);

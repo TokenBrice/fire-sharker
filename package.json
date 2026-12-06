@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "pnpm check:boundaries && pnpm typecheck && vite build",
+    "build": "pnpm check:boundaries && pnpm typecheck && vite build && node scripts/check-web-bundle.mjs",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc --noEmit",
     "check:boundaries": "tsc -p tsconfig.sim.json --noEmit && node scripts/check-boundaries.mjs",

@@ -120,9 +120,8 @@ export const sector1ReplayStepFn: ReplayStepFn = (world, p1Mask, p2Mask) => {
 
 export const sector1ReplayWorldFn: ReplayWorldFn = (replay) => createWorldFromReplayHeader(replay);
 
-export const sector1ReplayRetrofitFn: ReplayRetrofitFn = (world, cmd) => {
+export const sector1ReplayRetrofitFn: ReplayRetrofitFn = (world, cmd) =>
   applyRetrofitCommand(world, cmd, CONTENT_REGISTRY);
-};
 
 /** Resolves a pending Retrofit offer with pick 0; returns the command so callers can record it. */
 export function resolveRetrofitOfferPickZero(world: WorldState): RetrofitCommand | null {

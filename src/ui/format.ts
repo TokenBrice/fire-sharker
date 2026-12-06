@@ -13,6 +13,7 @@ import type {
   WeaponId,
 } from '@content/types';
 import { STRINGS_EN } from '@content/strings.en';
+import { SQUADRON_RANK_STEP_AFTER_6, rankFromXp, xpThresholdForRank } from '@content/unlockRules';
 import { WEAPONS } from '@content/weapons';
 import type { PilotStatus } from '@sim/state/world';
 import { BPS_ONE, MAX_WEAPON_LEVEL, P_SUBSTEP_DMG_BONUS_BPS, TICK_HZ, pIconsRequiredForNextTier } from '@sim/constants';
@@ -522,10 +523,10 @@ export function synergyLabel(tag: LoadoutTag): string {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Squadron XP milestone bar (display-only; the save carries cumulative XP)
+// Squadron XP milestone bar (aligned with unlockRules.ts SQUADRON_RANK_THRESHOLDS)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const XP_MILESTONE_STEP = 1_000;
+export const XP_MILESTONE_STEP = SQUADRON_RANK_STEP_AFTER_6;
 
 export interface XpMilestone {
   readonly milestone: number;
@@ -534,10 +535,13 @@ export interface XpMilestone {
   readonly percent: number;
 }
 
-/** Progress of cumulative `xp` toward the next 1,000-XP squadron milestone. */
-export function xpMilestone(xp: number, step = XP_MILESTONE_STEP): XpMilestone {
-  const v = Math.max(0, Math.floor(xp));
-  const milestone = (Math.floor(v / step) + 1) * step;
-  const into = v - (milestone - step);
-  return { milestone, into, span: step, percent: ratioPercent(into, step) };
+/** Progress of cumulative `xp` toward the next canonical Squadron Rank threshold. */
+export function xpMilestone(xp: number): XpMilestone {
+  const v = Number.isFinite(xp) && xp > 0 ? Math.floor(xp) : 0;
+  const rank = rankFromXp(v);
+  const floor = xpThresholdForRank(rank);
+  const milestone = xpThresholdForRank(rank + 1);
+  const span = Math.max(1, milestone - floor);
+  const into = v - floor;
+  return { milestone, into, span, percent: ratioPercent(into, span) };
 }

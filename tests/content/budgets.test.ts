@@ -1086,7 +1086,16 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
     expect(withPrototype.salvage).toBe(10_000 - 100 - 240 - 420);
   });
 
-  it('Blueprint Fragment exchange enforces Tech Tier (blocks T2/T3 prints at T1, unlocks them at matching tier)', () => {
+  it('every boss in CONTENT_REGISTRY.bosses has timeoutTicks in 4_500..5_400 (75..90s)', () => {
+    const bosses = Object.values(CONTENT_REGISTRY.bosses);
+    expect(bosses.length).toBeGreaterThan(0);
+    for (const boss of bosses) {
+      expect(boss.timeoutTicks, boss.id).toBeGreaterThanOrEqual(4_500);
+      expect(boss.timeoutTicks, boss.id).toBeLessThanOrEqual(5_400);
+    }
+  });
+
+  it('Blueprint Fragment exchange enforces Tech Tier and excludes airframe blueprints even at Tech Tier 3', () => {
     const t2Blueprints: readonly BlueprintId[] = [
       'bp_evol_flame_napalm',
       'bp_evol_spread_buckshot',
@@ -1102,6 +1111,11 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
       expect(unlockBlueprintWithFragments(saveT1, id, CONTENT_REGISTRY), `${id} blocked @ T1`).toBeNull();
       expect(unlockBlueprintWithFragments({ ...saveT1, techTier: 2 }, id, CONTENT_REGISTRY), `${id} unlocked @ T2`).not.toBeNull();
     }
+    // Airframe blueprints are strictly Campaign boss drops — never buyable with Fragments even at T3!
+    const saveT3: SquadronSaveV2 = { ...saveT1, techTier: 3 };
+    for (const id of ['bp_chassis_interceptor', 'bp_chassis_gunship', 'bp_chassis_phantom'] as const) {
+      expect(unlockBlueprintWithFragments(saveT3, id, CONTENT_REGISTRY), `${id} blocked from Fragment Exchange`).toBeNull();
+    }
     expect(saveT1.blueprintFragments).toBe(9);
     const wing = unlockBlueprintWithFragments(saveT1, 'bp_mod_wing_point_defense', CONTENT_REGISTRY) as SquadronSaveV2;
     expect(wing.blueprintFragments).toBe(6);
@@ -1111,7 +1125,7 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
     expect(unlockBlueprintWithFragments(saveT1, 'bp_mod_shield_graze_siphon', CONTENT_REGISTRY)).not.toBeNull();
   });
 
-  it('v1.0 airframe unlocks require Act I/II/III boss blueprints + Salvage (zero S1 auto-unlocks)', () => {
+  it('v1.0 airframe unlocks require Act I/II/III boss blueprints + Tech Tier + Salvage (zero S1 auto-unlocks)', () => {
     const fresh = createDefaultSquadronSave();
     expect(fresh.unlockedAirframes).toEqual(['chassis_balanced']);
     // Starter cannot be unlocked again; missing blueprints reject even with huge Salvage.
@@ -1129,13 +1143,18 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
     );
     expect(clearedS1.unlockedAirframes).toEqual(['chassis_balanced']);
 
-    // With boss blueprints owned, each chassis crafts for its exact Salvage cost (300 / 350 / 400).
+    // Tech Tier gate enforced even when boss blueprints + salvage are present.
     const withBlueprints: SquadronSaveV2 = {
       ...fresh,
       salvage: 1_100,
       techTier: 3,
       unlockedBlueprints: ['bp_chassis_interceptor', 'bp_chassis_gunship', 'bp_chassis_phantom'],
     };
+    expect(unlockAirframe({ ...withBlueprints, techTier: 1 }, 'chassis_interceptor')).toBeNull();
+    expect(unlockAirframe({ ...withBlueprints, techTier: 2 }, 'chassis_gunship')).toBeNull();
+    expect(unlockAirframe({ ...withBlueprints, techTier: 2 }, 'chassis_phantom')).toBeNull();
+
+    // With boss blueprints + matching Tech Tier owned, each chassis crafts for its exact Salvage cost (300 / 350 / 400).
     const withValk = unlockAirframe(withBlueprints, 'chassis_interceptor') as SquadronSaveV2;
     expect(withValk.salvage).toBe(800);
     expect(withValk.unlockedAirframes).toContain('chassis_interceptor');
@@ -1150,7 +1169,10 @@ describe('v1.0 Budget Gate — fresh-save Run-1 craftability, Tech Tiers & unloc
     expect(withPhantom.unlockedAirframes).toContain('chassis_phantom');
   });
 
-  it('unlockRules.ts: utility-only Squadron Rank tables, reach-only milestones & loadout sanitization', () => {
+  it('unlockRules.ts: utility-only Squadron Rank tables, non-finite guards, reach-only milestones & loadout sanitization', () => {
+    expect(rankFromXp(Number.POSITIVE_INFINITY)).toBe(1);
+    expect(rankFromXp(Number.NEGATIVE_INFINITY)).toBe(1);
+    expect(rankFromXp(Number.NaN)).toBe(1);
     expect(rankFromXp(0)).toBe(1);
     expect(rankFromXp(149)).toBe(1);
     expect(rankFromXp(150)).toBe(2);

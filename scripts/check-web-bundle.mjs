@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(rootDir, 'dist');
+const packageJsonPath = path.join(rootDir, 'package.json');
 
 const BANNED_PATTERNS = [/@tauri-apps/, /__TAURI_INTERNALS__/];
 const TEXT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.html', '.css', '.json', '.map', '.txt']);
@@ -25,6 +26,20 @@ function collectFiles(dir) {
   return results;
 }
 
+const violations = [];
+
+if (!fs.existsSync(packageJsonPath)) {
+  violations.push('package.json not found at repository root');
+} else {
+  const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
+  const runtimeDeps = pkg.dependencies && typeof pkg.dependencies === 'object' ? Object.keys(pkg.dependencies) : [];
+  for (const dep of runtimeDeps) {
+    if (dep === '@tauri-apps' || dep.startsWith('@tauri-apps/')) {
+      violations.push(`package.json dependencies must not include Tauri SDK package '${dep}'`);
+    }
+  }
+}
+
 if (!fs.existsSync(distDir)) {
   console.error('Web bundle check failed: dist/ not found. Run `pnpm build` first.');
   process.exit(1);
@@ -32,7 +47,6 @@ if (!fs.existsSync(distDir)) {
 
 const files = collectFiles(distDir);
 const textFiles = files.filter((f) => TEXT_EXTENSIONS.has(path.extname(f)));
-const violations = [];
 let bytesScanned = 0;
 
 for (const file of textFiles) {

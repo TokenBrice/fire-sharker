@@ -456,7 +456,9 @@ export function unlockBlueprintWithFragments(
   registry: ContentRegistry,
 ): SquadronSaveV2 | null {
   const def = registry.blueprints[blueprintId];
+  // Airframe blueprints are strictly Campaign Act-boss drops — never purchasable via Fragment Exchange.
   if (
+    def.target.kind === 'airframe' ||
     def.techTier > save.techTier ||
     save.unlockedBlueprints.includes(blueprintId) ||
     save.blueprintFragments < def.fragmentsRequired
@@ -471,13 +473,14 @@ export function unlockBlueprintWithFragments(
 }
 
 /**
- * Pure Hangar airframe unlock using `AIRFRAME_UNLOCK_RULES` (requiring the boss blueprint
+ * Pure Hangar airframe unlock using `AIRFRAME_UNLOCK_RULES` (requiring Tech Tier + boss blueprint
  * when specified and deducting `salvageCost` / `fragmentCost`).
  */
 export function unlockAirframe(save: SquadronSaveV2, airframeId: AirframeId): SquadronSaveV2 | null {
   if (save.unlockedAirframes.includes(airframeId)) return null;
   const rule = AIRFRAME_UNLOCK_RULES[airframeId];
   if (rule.kind === 'starter') return null;
+  if (rule.techTier > save.techTier) return null;
   if (rule.blueprintId !== null && !save.unlockedBlueprints.includes(rule.blueprintId)) return null;
   if (save.salvage < rule.salvageCost || save.blueprintFragments < rule.fragmentCost) return null;
   return {
@@ -542,6 +545,7 @@ export function applyDebriefPayout(
     weaponMastery: mastery,
     contracts: { armedId, completedIds: completedContracts },
     bestSectorTicks,
+    threatRankUnlocked: save.threatRankUnlocked || rewards.trueClear === true,
     stats: {
       totalSorties: save.stats.totalSorties + 1,
       bestScoreSolo: solo ? maxInt(save.stats.bestScoreSolo, statsUpdate.score) : save.stats.bestScoreSolo,

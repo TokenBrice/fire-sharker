@@ -2,8 +2,10 @@
  * Step A2c: sim state pools, zero-alloc event ring, schema-driven WorldState and replay codec.
  */
 import { describe, expect, it } from 'vitest';
+import { CONTENT_REGISTRY } from '@content/registry';
 import type { RetrofitCommand } from '@content/saveTypes';
 import { DEFAULT_RUN_RULES, type AirframeId, type BlueprintId, type ResolvedPilotLoadout, type RunRules } from '@content/types';
+import { applyRetrofitCommand, openRetrofitOffer } from '@sim/systems/progression';
 import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from './helpers/testRegistry';
 import {
   BOSS_RESERVED_SLOTS,
@@ -497,7 +499,7 @@ describe('replay codec', () => {
     expect(() => decodeReplayBinary(new Uint8Array([...bytes, 0]))).toThrow(/trailing/);
   });
 
-  it('round-trips Phase-3 Boss Practice and 4 ordered tick-0 co-op Drop-In drafts through JSON + FSHK', () => {
+  it('round-trips Phase-3 Boss Practice and 4 ordered tick-0 co-op Drop-In drafts through JSON + FSHK and rejects invalid commands', () => {
     const practiceRules: RunRules = {
       ...DEFAULT_RUN_RULES,
       kind: 'boss_practice',
@@ -525,6 +527,7 @@ describe('replay codec', () => {
     expect(decodeReplayBinary(encodeReplayBinary(practiceReplay)).practicePhase).toBe(3);
     expect(decodeReplayBinary(encodeReplayBinary(practiceReplay)).startSegmentIndex).toBe(7);
 
+    // Real 4-draft tick-0 co-op Drop-In offer verification + rejected-command failure check.
     const dropInRules: RunRules = {
       ...DEFAULT_RUN_RULES,
       kind: 'drop_in',
@@ -535,13 +538,52 @@ describe('replay codec', () => {
       fullClearEligible: false,
       armedContractId: 'contract_ghost_flight',
     };
-    const dropInRec = new ReplayRecorder({
+    const createDropInWorld = (file: ReplayFileV2): WorldState => {
+      const w = createWorldFromReplay(file);
+      w.retrofitOffer.pendingDrafts = 3;
+      w.retrofitOffer.draftTotal = 4;
+      openRetrofitOffer(w, CONTENT_REGISTRY);
+      return w;
+    };
+    const applyDropInCmd = (w: WorldState, cmd: RetrofitCommand): boolean => {
+      const ok = applyRetrofitCommand(w, cmd, CONTENT_REGISTRY);
+      if (!ok) return false;
+      if (!w.retrofitOffer.active && w.retrofitOffer.pendingDrafts > 0) {
+        w.retrofitOffer.pendingDrafts -= 1;
+        openRetrofitOffer(w, CONTENT_REGISTRY);
+      }
+      return true;
+    };
+
+    const dropInHeader = {
       ...HEADER,
-      mode: 'coop',
+      mode: 'coop' as const,
       rules: dropInRules,
-      startWeaponLevel: 3,
+      startWeaponLevel: 3 as const,
       initialRerolls: 1,
+    };
+    const untouchedWorld = createDropInWorld({
+      ...dropInHeader,
+      formatVersion: 2,
+      alreadyUnlockedBlueprints: [],
+      inputs: [],
+      retrofitCommands: [],
+      checkpointHashes: [],
+      finalStateHash: 0,
     });
+    step(untouchedWorld, 0, 0);
+    const untouchedHash = computeStateHash(untouchedWorld);
+
+    const liveWorld = createDropInWorld({
+      ...dropInHeader,
+      formatVersion: 2,
+      alreadyUnlockedBlueprints: [],
+      inputs: [],
+      retrofitCommands: [],
+      checkpointHashes: [],
+      finalStateHash: 0,
+    });
+    const dropInRec = new ReplayRecorder(dropInHeader);
     const tickZeroDrafts: readonly RetrofitCommand[] = [
       { atTick: 0, pilot: 0, action: 'pick_0' },
       { atTick: 0, pilot: 1, action: 'pick_1' },
@@ -553,12 +595,62 @@ describe('replay codec', () => {
       { atTick: 0, pilot: 0, action: 'pick_0' },
       { atTick: 0, pilot: 1, action: 'pick_1' },
     ];
-    for (const cmd of tickZeroDrafts) dropInRec.recordRetrofitCommand(cmd);
+    for (const cmd of tickZeroDrafts) {
+      expect(applyDropInCmd(liveWorld, cmd), `cmd ${cmd.pilot}:${cmd.action}`).toBe(true);
+      dropInRec.recordRetrofitCommand(cmd);
+    }
+    expect(liveWorld.retrofitOffer.active).toBe(false);
+    expect(liveWorld.retrofitOffer.pendingDrafts).toBe(0);
+    expect(liveWorld.retrofitOffer.sharedRerollsRemaining).toBe(0);
+    expect(liveWorld.players[0].retrofits).toHaveLength(4);
+    expect(liveWorld.players[1].retrofits).toHaveLength(4);
+
     dropInRec.recordTick(0, 0);
-    const dropInReplay = dropInRec.finalize(0x5566_7788);
-    expect(decodeReplayJson(encodeReplayJson(dropInReplay)).retrofitCommands).toEqual(tickZeroDrafts);
-    expect(decodeReplayBinary(encodeReplayBinary(dropInReplay)).retrofitCommands).toEqual(tickZeroDrafts);
-    expect(decodeReplayBinary(encodeReplayBinary(dropInReplay)).rules).toEqual(dropInRules);
+    step(liveWorld, 0, 0);
+    const postPickHash = computeStateHash(liveWorld);
+    expect(postPickHash).not.toBe(untouchedHash);
+
+    const dropInReplay = dropInRec.finalize(postPickHash);
+    for (const decoded of [
+      decodeReplayJson(encodeReplayJson(dropInReplay)),
+      decodeReplayBinary(encodeReplayBinary(dropInReplay)),
+    ]) {
+      expect(decoded.retrofitCommands).toEqual(tickZeroDrafts);
+      expect(decoded.rules).toEqual(dropInRules);
+      const okVerdict = verifyReplay(decoded, step, createDropInWorld, applyDropInCmd);
+      expect(okVerdict).toEqual({
+        ok: true,
+        mismatchTick: -1,
+        expectedHash: postPickHash,
+        actualHash: postPickHash,
+      });
+
+      // Rejected command (extra reroll after shared reroll token is spent) MUST fail immediately!
+      const badReroll: ReplayFileV2 = {
+        ...decoded,
+        retrofitCommands: [
+          ...tickZeroDrafts.slice(0, 5),
+          { atTick: 0, pilot: 1, action: 'reroll' },
+          ...tickZeroDrafts.slice(5),
+        ],
+      };
+      const rejectedReroll = verifyReplay(badReroll, step, createDropInWorld, applyDropInCmd);
+      expect(rejectedReroll.ok).toBe(false);
+      expect(rejectedReroll.mismatchTick).toBe(0);
+      expect(rejectedReroll.reason).toContain('reroll');
+      expect(rejectedReroll.reason).toContain('0');
+
+      // Rejected command when no offer is active (tick 1) MUST also fail immediately!
+      const badTick1: ReplayFileV2 = {
+        ...decoded,
+        retrofitCommands: [...tickZeroDrafts, { atTick: 1, pilot: 0, action: 'pick_0' }],
+      };
+      const rejectedLate = verifyReplay(badTick1, step, createDropInWorld, applyDropInCmd);
+      expect(rejectedLate.ok).toBe(false);
+      expect(rejectedLate.mismatchTick).toBe(1);
+      expect(rejectedLate.reason).toContain('pick_0');
+      expect(rejectedLate.reason).toContain('1');
+    }
   });
 
   it('round-trips alreadyUnlockedBlueprints through JSON + FSHK and verification honours it', () => {

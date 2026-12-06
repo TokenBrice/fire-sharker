@@ -65,6 +65,9 @@ export const WRITER_BUILD = '1.0.0';
 export const MEMORY_DURABILITY_WARNING =
   'Storage unavailable (private browsing) — progress will not persist after closing this tab.';
 
+export const UPGRADE_FALLBACK_WARNING =
+  'Save database upgrade failed — running in temporary memory mode so your existing v0.3 save remains intact. Free disk space or close other tabs and reload to retry.';
+
 export const RETIRED_V1_CHECKPOINT_NOTICE =
   'Previous v0.3 run checkpoint was retired on upgrade — all banked Squadron progress and Salvage were preserved.';
 
@@ -143,8 +146,13 @@ export interface StorageAdapter {
   commitSortieSettlement(req: SettlementCommitRequest): Promise<SquadronSaveV2>;
   /** Acquires the multi-tab lease for `runId` and returns its checkpoint, or `null`. */
   consumeCheckpointForResume(runId: string): Promise<RunCheckpointV2 | null>;
-  /** Durably deletes `run_checkpoint` when it belongs to `runId`, then releases the tab lease. */
+  /** Durably deletes `run_checkpoint` when it belongs to `runId`, tombstones its ownerRunId, then releases the tab lease. */
   deleteCheckpoint(runId: string): Promise<void>;
+  /**
+   * Discards and tombstones the durable checkpoint for `runId` ONLY when no other active tab
+   * holds its lease. Returns `true` if discarded (or already absent), `false` if locked by a peer tab.
+   */
+  discardUnlockedCheckpoint(runId: string): Promise<boolean>;
   /** Releases this tab's lease on `runId` (e.g. when a checkpoint fails to deserialize). */
   releaseRunLock(runId: string): void;
   exportSaveJson(save: SquadronSaveV2): string;
@@ -354,6 +362,21 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+function extractCheckpointOwnerRunId(raw: unknown): string | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.ownerRunId === 'string' && raw.ownerRunId.length > 0) return raw.ownerRunId;
+  if (typeof raw.runId === 'string' && raw.runId.length > 0) return raw.runId;
+  return null;
+}
+
+function appendSettledRunId(save: SquadronSaveV2, runId: string | null): SquadronSaveV2 {
+  if (runId === null || save.settledRunIds.includes(runId)) return save;
+  return {
+    ...save,
+    settledRunIds: unionAll(save.settledRunIds, [runId]).slice(-MAX_SETTLED_RUN_IDS),
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Rewards                                                             */
 /* ------------------------------------------------------------------ */
@@ -435,6 +458,7 @@ function creditRewards(
     reachXpPaidBossIds,
     weaponMastery: mastery,
     contracts: { armedId, completedIds: completedContracts },
+    threatRankUnlocked: base.threatRankUnlocked || total.trueClear === true,
   });
 }
 
@@ -793,7 +817,7 @@ export function migrateSquadronSave(raw: unknown): SquadronSaveV2 | null {
   const reachedBossIds = strArray(raw.reachedBossIds) as BossId[];
   const reachXpPaidBossIds = Array.isArray(raw.reachXpPaidBossIds)
     ? (strArray(raw.reachXpPaidBossIds) as BossId[])
-    : [];
+    : [...reachedBossIds];
 
   return applyMilestoneUnlocks({
     schemaVersion: 2,
@@ -1115,11 +1139,17 @@ abstract class BaseStorageAdapter implements StorageAdapter {
       const raw = await tx.get(RUN_CHECKPOINT_KEY);
       if (raw === undefined) return null;
       const cp = migrateCheckpoint(raw, expectedSimSchema, expectedContentHash);
+      const save = migrateSquadronSave(await tx.get(SQUADRON_SAVE_KEY));
       if (cp !== null) {
-        const save = migrateSquadronSave(await tx.get(SQUADRON_SAVE_KEY));
-        if (save === null || !save.settledRunIds.includes(cp.runId)) return cp;
+        if (save === null || (!save.settledRunIds.includes(cp.ownerRunId) && !save.settledRunIds.includes(cp.runId))) {
+          return cp;
+        }
       }
-      // Stale, incompatible, corrupt, or already settled: discard, leaving squadron_save untouched.
+      // Stale, incompatible, corrupt, or already settled: discard and tombstone ownerRunId atomically.
+      const ownerId = extractCheckpointOwnerRunId(raw);
+      if (save !== null && ownerId !== null && !save.settledRunIds.includes(ownerId)) {
+        await tx.put(SQUADRON_SAVE_KEY, appendSettledRunId(save, ownerId));
+      }
       await tx.delete(RUN_CHECKPOINT_KEY);
       return null;
     });
@@ -1165,16 +1195,20 @@ abstract class BaseStorageAdapter implements StorageAdapter {
       }
 
       const credited = storedCp !== null && storedCp.ownerRunId === next.runId ? storedCp.bankedRewards : EMPTY_REWARDS;
-      const rewardsEnabled = next.launchSpec.rules.rewardsEnabled;
+      const rewardsEnabled =
+        next.launchSpec?.rules?.rewardsEnabled !== false &&
+        storedCp?.launchSpec?.rules?.rewardsEnabled !== false;
       const paid = rewardsEnabled
         ? creditRewards(base, next.bankedRewards, credited, {
             updatedAtIso: req.squadron.updatedAtIso,
             payReachXp: true,
           })
         : base;
-      await tx.put(SQUADRON_SAVE_KEY, paid);
+      if (rewardsEnabled) {
+        await tx.put(SQUADRON_SAVE_KEY, paid);
+      }
       await tx.put(RUN_CHECKPOINT_KEY, next);
-      return { ok: true, paid: true, squadron: paid };
+      return { ok: true, paid: rewardsEnabled, squadron: paid };
     });
   }
 
@@ -1186,7 +1220,7 @@ abstract class BaseStorageAdapter implements StorageAdapter {
       const own = storedCp !== null && storedCp.ownerRunId === req.runId ? storedCp : null;
       const credited = own !== null ? own.bankedRewards : EMPTY_REWARDS;
       const isFinal = req.outcome === 'victory' || req.outcome === 'game_over';
-      const rewardsEnabled = req.rewardsEnabled !== false;
+      const rewardsEnabled = req.rewardsEnabled !== false && own?.launchSpec?.rules?.rewardsEnabled !== false;
       if (!rewardsEnabled) {
         // Boss Practice zero-leak contract: never mutate squadron_save!
         if (storedCp !== null && req.deleteCheckpointRunId !== null && storedCp.ownerRunId === req.deleteCheckpointRunId) {
@@ -1214,9 +1248,22 @@ abstract class BaseStorageAdapter implements StorageAdapter {
   async deleteCheckpoint(runId: string): Promise<void> {
     await this.store.transaction('readwrite', async (tx) => {
       const raw: unknown = await tx.get(RUN_CHECKPOINT_KEY);
-      if (isRecord(raw) && (raw.ownerRunId === runId || raw.runId === runId)) await tx.delete(RUN_CHECKPOINT_KEY);
+      if (!isRecord(raw) || (raw.ownerRunId !== runId && raw.runId !== runId)) return;
+      const ownerId = extractCheckpointOwnerRunId(raw) ?? runId;
+      const storedSave = migrateSquadronSave(await tx.get(SQUADRON_SAVE_KEY));
+      if (storedSave !== null && !storedSave.settledRunIds.includes(ownerId)) {
+        await tx.put(SQUADRON_SAVE_KEY, appendSettledRunId(storedSave, ownerId));
+      }
+      await tx.delete(RUN_CHECKPOINT_KEY);
     });
     this.releaseTabLock(runId);
+  }
+
+  async discardUnlockedCheckpoint(runId: string): Promise<boolean> {
+    const acquired = await this.acquireTabLock(runId);
+    if (!acquired) return false;
+    await this.deleteCheckpoint(runId);
+    return true;
   }
 
   releaseRunLock(runId: string): void {
@@ -1248,13 +1295,18 @@ abstract class BaseStorageAdapter implements StorageAdapter {
   async importAndPersistSave(raw: string): Promise<SquadronSaveV2 | null> {
     const imported = importSaveJson(raw);
     if (imported === null) return null;
-    const stamped: SquadronSaveV2 = { ...imported, updatedAtIso: nowIso() };
-    await this.store.transaction('readwrite', async (tx) => {
-      // Retire any active checkpoint inside the SAME transaction as the imported squadron replacement.
+    return this.store.transaction('readwrite', async (tx) => {
+      const existingCp: unknown = await tx.get(RUN_CHECKPOINT_KEY);
+      const retiredOwnerId = extractCheckpointOwnerRunId(existingCp);
+      const stamped: SquadronSaveV2 = appendSettledRunId(
+        { ...imported, updatedAtIso: nowIso() },
+        retiredOwnerId,
+      );
+      // Retire any active checkpoint and tombstone its ownerRunId inside the SAME transaction.
       await tx.put(SQUADRON_SAVE_KEY, stamped);
       await tx.delete(RUN_CHECKPOINT_KEY);
+      return stamped;
     });
-    return stamped;
   }
 
   close(): void {
@@ -1296,6 +1348,13 @@ function newTabId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
+class DatabaseUpgradeError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : 'IndexedDB v1->v2 upgrade failed');
+    this.name = 'DatabaseUpgradeError';
+  }
+}
+
 interface OpenDatabaseResult {
   readonly db: IDBDatabase;
   readonly retiredV1Checkpoint: boolean;
@@ -1304,6 +1363,7 @@ interface OpenDatabaseResult {
 function openDatabase(options?: StorageAdapterOptions): Promise<OpenDatabaseResult> {
   return new Promise<OpenDatabaseResult>((resolve, reject) => {
     let retiredV1Checkpoint = false;
+    let upgradeStarted = false;
     let upgradeError: unknown = null;
     const req = indexedDB.open(STORAGE_DB_NAME, STORAGE_DB_VERSION);
 
@@ -1318,6 +1378,7 @@ function openDatabase(options?: StorageAdapterOptions): Promise<OpenDatabaseResu
         db.createObjectStore(STORE_NAME);
       }
       if (ev.oldVersion > 0 && ev.oldVersion < 2 && tx !== null) {
+        upgradeStarted = true;
         const store = tx.objectStore(STORE_NAME);
         let rawSave: unknown = undefined;
         let rawCp: unknown = undefined;
@@ -1327,19 +1388,21 @@ function openDatabase(options?: StorageAdapterOptions): Promise<OpenDatabaseResu
           doneCount += 1;
           if (doneCount < 2) return;
           try {
+            let retiredOwnerId: string | null = null;
+            // 3. Retire any non-V2 run_checkpoint without double-paying.
+            if (rawCp !== undefined && (!isRecord(rawCp) || rawCp.schemaVersion !== 2)) {
+              retiredOwnerId = extractCheckpointOwnerRunId(rawCp);
+              store.delete(RUN_CHECKPOINT_KEY);
+              retiredV1Checkpoint = true;
+            }
             if (rawSave !== undefined) {
               // 1. Copy raw V1 squadron record to backup in the SAME transaction.
               store.put(rawSave, SQUADRON_BACKUP_V1_KEY);
-              // 2. Run one-shot monotonic V1 -> V2 migration.
+              // 2. Run one-shot monotonic V1 -> V2 migration (tombstoning retired V1 checkpoint owner).
               const migrated = migrateV1toV2(rawSave);
               if (migrated !== null) {
-                store.put(migrated, SQUADRON_SAVE_KEY);
+                store.put(appendSettledRunId(migrated, retiredOwnerId), SQUADRON_SAVE_KEY);
               }
-            }
-            // 3. Retire any non-V2 run_checkpoint without double-paying.
-            if (rawCp !== undefined && (!isRecord(rawCp) || rawCp.schemaVersion !== 2)) {
-              store.delete(RUN_CHECKPOINT_KEY);
-              retiredV1Checkpoint = true;
             }
             options?.onUpgradeHook?.();
           } catch (err) {
@@ -1382,7 +1445,13 @@ function openDatabase(options?: StorageAdapterOptions): Promise<OpenDatabaseResu
     };
 
     req.onsuccess = () => resolve({ db: req.result, retiredV1Checkpoint });
-    req.onerror = () => reject(upgradeError ?? req.error ?? new Error('IndexedDB open failed'));
+    req.onerror = () => {
+      if (upgradeStarted || upgradeError !== null) {
+        reject(new DatabaseUpgradeError(upgradeError ?? req.error));
+      } else {
+        reject(req.error ?? new Error('IndexedDB open failed'));
+      }
+    };
   });
 }
 
@@ -1528,12 +1597,13 @@ export class IndexedDBStorage extends BaseStorageAdapter {
 /* ------------------------------------------------------------------ */
 
 export class MemoryStorageAdapter extends BaseStorageAdapter {
-  constructor() {
-    super(new MemoryTxStore());
-  }
-
   override readonly isDurable = false;
-  override readonly durabilityWarning: string | null = MEMORY_DURABILITY_WARNING;
+  override readonly durabilityWarning: string | null;
+
+  constructor(durabilityWarning: string = MEMORY_DURABILITY_WARNING) {
+    super(new MemoryTxStore());
+    this.durabilityWarning = durabilityWarning;
+  }
 
   protected override async acquireTabLock(): Promise<boolean> {
     return true;
@@ -1552,11 +1622,13 @@ export class MemoryStorageAdapter extends BaseStorageAdapter {
 /* Factory                                                             */
 /* ------------------------------------------------------------------ */
 
-/** Opens IndexedDB; falls back transparently to memory when storage is unavailable. */
+/** Opens IndexedDB; falls back transparently to memory when storage is unavailable or upgrade fails. */
 export async function createStorageAdapter(options?: StorageAdapterOptions): Promise<StorageAdapter> {
   try {
     return await IndexedDBStorage.open(options);
-  } catch {
-    return new MemoryStorageAdapter();
+  } catch (err) {
+    return new MemoryStorageAdapter(
+      err instanceof DatabaseUpgradeError ? UPGRADE_FALLBACK_WARNING : MEMORY_DURABILITY_WARNING,
+    );
   }
 }

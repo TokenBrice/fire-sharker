@@ -313,7 +313,7 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
           enabled: state === 'craftable',
           amber: state === 'craftable',
           run: () => {
-            if (actions.craftEvolution(id)) equip();
+            actions.craftEvolution(id, pilot);
           },
         };
         if (state === 'craftable') alt = { label: 'CRAFT ONLY', run: () => craftWithCue(actions, () => actions.craftEvolution(id)) };
@@ -373,7 +373,7 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
           enabled: state === 'craftable',
           amber: state === 'craftable',
           run: () => {
-            if (actions.craftModuleTier(id, tier)) equip();
+            actions.craftModuleTier(id, tier, pilot);
           },
         };
         if (state === 'craftable') alt = { label: 'CRAFT ONLY', run: () => craftWithCue(actions, () => actions.craftModuleTier(id, tier)) };
@@ -466,7 +466,13 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
                         : s.kind === 'evolution' && s.id === target.evolutionId,
                   ),
               }
-            : NO_ACTION(state === 'tier_locked' ? `TECH LEVEL ${def.techTier}` : `NEED ${Math.max(0, def.fragmentsRequired - save.blueprintFragments)} MORE`);
+            : NO_ACTION(
+                state === 'tier_locked'
+                  ? `TECH LEVEL ${def.techTier}`
+                  : target.kind === 'airframe'
+                    ? 'CAMPAIGN BOSS DROP'
+                    : `NEED ${Math.max(0, def.fragmentsRequired - save.blueprintFragments)} MORE`,
+              );
       return {
         kicker: `BLUEPRINT · TECH LEVEL ${def.techTier}`,
         title: STRINGS_EN.blueprints[id].name.toUpperCase(),
@@ -478,12 +484,21 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
               ? { label: 'EXCHANGEABLE', tone: 'violet' }
               : state === 'tier_locked'
                 ? { label: 'TECH LOCKED', tone: 'off' }
-                : { label: 'COLLECTING', tone: 'off' },
-        chips: [
-          { text: `UNLOCKS ${targetName.toUpperCase()}`, tone: 'cyan' },
-          { text: `DROPS ${prog.have}/${prog.need}`, tone: 'violet' },
-        ],
-        cost: state === 'unlocked' || state === 'tier_locked' ? null : { cost: def.fragmentsRequired, currency: 'fragments', have: save.blueprintFragments },
+                : { label: target.kind === 'airframe' ? 'BOSS DROP' : 'COLLECTING', tone: 'off' },
+        chips:
+          target.kind === 'airframe'
+            ? [
+                { text: `UNLOCKS ${targetName.toUpperCase()}`, tone: 'cyan' },
+                { text: 'CAMPAIGN ACT BOSS DROP', tone: 'violet' },
+              ]
+            : [
+                { text: `UNLOCKS ${targetName.toUpperCase()}`, tone: 'cyan' },
+                { text: `DROPS ${prog.have}/${prog.need}`, tone: 'violet' },
+              ],
+        cost:
+          state === 'unlocked' || state === 'tier_locked' || target.kind === 'airframe'
+            ? null
+            : { cost: def.fragmentsRequired, currency: 'fragments', have: save.blueprintFragments },
         cta,
         alt: null,
       };
@@ -583,11 +598,9 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
   };
 
   const unlockAirframe = (id: typeof bayAirframe, refocusBay = true): void => {
-    if (actions.unlockAirframe(id)) {
-      actions.selectAirframe(pilot, id);
-      setInspect({ kind: 'airframe', id });
-      if (refocusBay) navRef.current?.setFocusedIndex(IDX.afNext);
-    }
+    actions.unlockAirframe(id, pilot);
+    setInspect({ kind: 'airframe', id });
+    if (refocusBay) navRef.current?.setFocusedIndex(IDX.afNext);
   };
   // Loadout airframe cards unlock in place: the cursor stays on the card that was activated.
   const unlockAirframeFromCard = (id: typeof bayAirframe): void => unlockAirframe(id, false);

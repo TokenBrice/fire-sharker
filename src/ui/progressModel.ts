@@ -118,13 +118,11 @@ export function craftableNow(save: ProgressSave): CraftableEntry[] {
   for (const id of Object.keys(BLUEPRINTS) as BlueprintId[]) {
     if (save.unlockedBlueprints.includes(id)) continue;
     const bp = BLUEPRINTS[id];
-    if (bp.techTier > save.techTier || save.blueprintFragments < bp.fragmentsRequired) continue;
+    if (bp.target.kind === 'airframe' || bp.techTier > save.techTier || save.blueprintFragments < bp.fragmentsRequired) continue;
     const targetName =
       bp.target.kind === 'module'
         ? STRINGS_EN.modules[bp.target.moduleId].name
-        : bp.target.kind === 'airframe'
-          ? STRINGS_EN.airframes[bp.target.airframeId].name
-          : STRINGS_EN.evolutions[bp.target.evolutionId].name;
+        : STRINGS_EN.evolutions[bp.target.evolutionId].name;
     ready.push({
       kind: 'blueprint',
       id,
@@ -139,7 +137,7 @@ export function craftableNow(save: ProgressSave): CraftableEntry[] {
   for (const id of Object.keys(AIRFRAME_UNLOCK_RULES) as AirframeId[]) {
     if (save.unlockedAirframes.includes(id)) continue;
     const rule = AIRFRAME_UNLOCK_RULES[id];
-    if (!hasBp(save, rule.blueprintId)) continue;
+    if (rule.techTier > save.techTier || !hasBp(save, rule.blueprintId)) continue;
     if (rule.salvageCost > 0 && save.salvage >= rule.salvageCost) {
       ready.push({
         kind: 'airframe',

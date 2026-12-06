@@ -8,7 +8,7 @@ import type { EquippedModuleSlot, PilotLoadout, SquadronSaveV2 } from '@content/
 import { AIRFRAMES, AIRFRAME_UNLOCK_RULES } from '@content/airframes';
 import { EVOLUTIONS } from '@content/weapons';
 import { BLUEPRINTS, MODULES } from '@content/modules';
-import { MODULE_TIER_ORDER, formatCount } from '../format';
+import { MAX_SHIELD_CHARGES_CAP, MODULE_TIER_ORDER, formatCount } from '../format';
 import { craftableNow } from '../progressModel';
 
 export type CraftState =
@@ -71,12 +71,14 @@ export type BlueprintState = 'unlocked' | 'exchangeable' | 'collecting' | 'tier_
 
 /**
  * Unlocked blueprints stay `unlocked`; otherwise a blueprint above the squadron's
- * current `techTier` is `tier_locked` (never `exchangeable`), so Fragments can't be spent early.
+ * current `techTier` is `tier_locked` (never `exchangeable`), and airframe blueprints
+ * are strictly Campaign boss drops (never exchangeable for Fragments).
  */
 export function blueprintState(save: SaveLike, id: BlueprintId): BlueprintState {
   if (save.unlockedBlueprints.includes(id)) return 'unlocked';
   const bp = BLUEPRINTS[id];
   if (bp.techTier > save.techTier) return 'tier_locked';
+  if (bp.target.kind === 'airframe') return 'collecting';
   return save.blueprintFragments >= bp.fragmentsRequired ? 'exchangeable' : 'collecting';
 }
 
@@ -221,6 +223,8 @@ export function shipStats(airframeId: AirframeId, modules: Readonly<Record<Modul
   if (airframeId === 'chassis_phantom') {
     maxShieldCharges = 1;
     capacitorRateBonusBps = 0;
+  } else {
+    maxShieldCharges = Math.max(1, Math.min(MAX_SHIELD_CHARGES_CAP, maxShieldCharges));
   }
   return { moveSpeedFx, focusSpeedFx, maxShieldCharges, startingBombs: af.startingBombs, maxBombs, swapRampTicks: af.swapRampTicks, capacitorRateBonusBps };
 }
@@ -244,7 +248,7 @@ export function shipStatRows(s: ShipStats): StatRow[] {
   return [
     { key: 'speed', label: 'SPEED', value: (s.moveSpeedFx / 768) * 12, segments: 12, text: `${pxPerSecond(s.moveSpeedFx)} PX/S` },
     { key: 'focus', label: 'FOCUS SPEED', value: (s.focusSpeedFx / 384) * 12, segments: 12, text: `${pxPerSecond(s.focusSpeedFx)} PX/S` },
-    { key: 'shields', label: 'SHIELDS', value: s.maxShieldCharges, segments: 3, text: `${s.maxShieldCharges} MAX` },
+    { key: 'shields', label: 'SHIELDS', value: s.maxShieldCharges, segments: MAX_SHIELD_CHARGES_CAP, text: `${s.maxShieldCharges} MAX` },
     { key: 'bombs', label: 'BOMBS', value: s.maxBombs, segments: 6, text: `${s.startingBombs}/${s.maxBombs}` },
     { key: 'swap', label: 'SWAP TIME', value: 120 / Math.max(1, s.swapRampTicks), segments: 12, text: `${(s.swapRampTicks / 60).toFixed(2)}s` },
     { key: 'gauge', label: 'GAUGE CHARGE', value: gaugePct / 12.5, segments: 12, text: `${Math.round(gaugePct)}%` },
@@ -295,7 +299,7 @@ export interface AirframeUnlockInfo {
   readonly needsBlueprint: boolean;
 }
 
-type UnlockSave = Pick<SquadronSaveV2, 'salvage' | 'blueprintFragments' | 'unlockedAirframes' | 'unlockedBlueprints'>;
+type UnlockSave = Pick<SquadronSaveV2, 'salvage' | 'techTier' | 'blueprintFragments' | 'unlockedAirframes' | 'unlockedBlueprints'>;
 
 export function airframeUnlockInfo(save: UnlockSave, id: AirframeId): AirframeUnlockInfo {
   const rule = AIRFRAME_UNLOCK_RULES[id];
@@ -303,9 +307,10 @@ export function airframeUnlockInfo(save: UnlockSave, id: AirframeId): AirframeUn
   const cost = currency === 'salvage' ? rule.salvageCost : currency === 'fragments' ? rule.fragmentCost : 0;
   const have = currency === 'fragments' ? save.blueprintFragments : save.salvage;
   const needsBlueprint = rule.blueprintId !== null && !save.unlockedBlueprints.includes(rule.blueprintId);
+  const needsTechTier = rule.techTier > save.techTier;
   const state: AirframeUnlockState = save.unlockedAirframes.includes(id)
     ? 'unlocked'
-    : !needsBlueprint && currency !== null && have >= cost
+    : !needsTechTier && !needsBlueprint && currency !== null && have >= cost
       ? 'affordable'
       : 'locked';
   return { state, summary: rule.summary, cost, currency, have, needsBlueprint };

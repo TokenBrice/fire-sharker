@@ -114,6 +114,22 @@ export function BlueprintPanel({ save, actions, nav, goToTab }: HangarPanelProps
                 <Icon name="lock" size={11} /> TECH LV {def.techTier}
               </NavButton>
             </>
+          ) : target.kind === 'airframe' ? (
+            <>
+              <Badge tone="violet">
+                <Icon name="lock" size={10} /> CAMPAIGN BOSS DROP
+              </Badge>
+              <NavButton
+                nav={alloc.next(subject)}
+                disabled
+                className="fs-hangar-btn"
+                testId={`unlock-${id}`}
+                ariaLabel={`${STRINGS_EN.blueprints[id].name}: Campaign Act boss drop only`}
+                onActivate={() => undefined}
+              >
+                BOSS DROP
+              </NavButton>
+            </>
           ) : (
             <>
               <span className="fs-hangar-bpprog" title="Collected fragment progress">
