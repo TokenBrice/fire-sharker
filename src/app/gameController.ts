@@ -112,6 +112,13 @@ export interface FireSharkerDebugApi {
   dispatchTestKey(code: string, down: boolean): void;
 }
 
+declare module '@app/hudStore' {
+  interface PilotHudSnapshot {
+    /** Active sortie airframe for this pilot (never stale Hangar save). */
+    readonly airframeId?: AirframeId;
+  }
+}
+
 declare global {
   interface Window {
     __fireSharkerDebug?: FireSharkerDebugApi;
@@ -1359,6 +1366,7 @@ export class GameController implements GameActions {
       pilot: p.pilot,
       active: p.active,
       status: p.status,
+      airframeId: loadout.airframeId,
       lives: p.lives,
       bombs: p.bombs,
       maxBombs: loadout.maxBombs,
@@ -1456,7 +1464,10 @@ export class GameController implements GameActions {
       currentSectorSalvage: world?.economy.currentSectorSalvage ?? 0,
       pilots:
         world === null
-          ? [createEmptyPilotHud(0), createEmptyPilotHud(1)]
+          ? [
+              { ...createEmptyPilotHud(0), airframeId: 'chassis_balanced' },
+              { ...createEmptyPilotHud(1), airframeId: 'chassis_balanced' },
+            ]
           : [this.pilotHud(at(world.players, 0)), this.pilotHud(at(world.players, 1))],
       boss: this.bossHud(world),
       retrofitOffer: {

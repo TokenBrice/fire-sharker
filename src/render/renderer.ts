@@ -13,7 +13,7 @@
  *   `L7_PlayerHitboxes`, and `L8_InWorldHUD` are never filtered or dimmed.
  * - All cosmetic randomness lives in `VfxSystem` (isolated `vfxRng`).
  */
-import { Application, BufferImageSource, Container, Graphics, RenderTexture, Sprite, Texture } from 'pixi.js';
+import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture } from 'pixi.js';
 import { BOSSES } from '@content/bosses';
 import {
   RENDER_H,
@@ -68,7 +68,6 @@ import {
   appendMuzzleSamples,
   measurePlayerVfxCoverage,
   samplePlayerShots,
-  shotScreenRect,
   type PlayerShotRenderSample,
   type RingFx,
 } from './vfx';
@@ -242,19 +241,110 @@ export interface WingtipPip {
   readonly gold: boolean;
 }
 
-interface AirframeWingPipSpec {
-  readonly tipDx: number;
-  readonly innerDx: number;
-  readonly dy: number;
+interface BankWingPipRow {
+  /** Left tip pip `dx` (logical px); right tip rightmost logical px (`tipR` shifts left by `w - 1` for Lv 4). */
+  readonly tipL: number;
+  readonly tipR: number;
+  readonly innerL: number;
+  readonly innerR: number;
 }
 
-/** Per-airframe wing rows aligned directly onto the opaque wings of the 40×44 (2×) hulls. */
+interface AirframeWingPipSpec {
+  readonly dy: number;
+  readonly banks: Readonly<Record<BankIdx, BankWingPipRow>>;
+}
+
+/**
+ * Exact per-airframe, per-bank wing pip positions audited against all 40×44 (2×) baked airframes:
+ * - Every native 2×2 pixel of every Lv 2–4 pip lands on `alpha === 255` wing art across all 5 banks.
+ * - Inner & tip pips sit visually clear of `AIRFRAME_WING_POD_SOCKETS` and symmetric around `x = -0.5` at bank 0.
+ */
 const AIRFRAME_WING_PIPS: Readonly<Record<AirframeId, AirframeWingPipSpec>> = {
-  chassis_balanced: { tipDx: 8, innerDx: 5, dy: 2 },
-  chassis_interceptor: { tipDx: 6, innerDx: 4, dy: 4 },
-  chassis_gunship: { tipDx: 9, innerDx: 6, dy: 1 },
-  chassis_phantom: { tipDx: 9, innerDx: 6, dy: 4 },
+  chassis_balanced: {
+    dy: 2,
+    banks: {
+      [-2]: { tipL: -6, tipR: 6, innerL: -3, innerR: 3 },
+      [-1]: { tipL: -7, tipR: 6, innerL: -4, innerR: 3 },
+      [0]: { tipL: -8, tipR: 7, innerL: -4, innerR: 3 },
+      [1]: { tipL: -8, tipR: 6, innerL: -4, innerR: 3 },
+      [2]: { tipL: -8, tipR: 5, innerL: -4, innerR: 2 },
+    },
+  },
+  chassis_interceptor: {
+    dy: 4,
+    banks: {
+      [-2]: { tipL: -4, tipR: 4, innerL: -2, innerR: 2 },
+      [-1]: { tipL: -5, tipR: 4, innerL: -2, innerR: 2 },
+      [0]: { tipL: -5, tipR: 4, innerL: -3, innerR: 2 },
+      [1]: { tipL: -5, tipR: 3, innerL: -3, innerR: 1 },
+      [2]: { tipL: -5, tipR: 3, innerL: -3, innerR: 1 },
+    },
+  },
+  chassis_gunship: {
+    dy: 2,
+    banks: {
+      [-2]: { tipL: -7, tipR: 8, innerL: -3, innerR: 4 },
+      [-1]: { tipL: -8, tipR: 8, innerL: -4, innerR: 4 },
+      [0]: { tipL: -9, tipR: 8, innerL: -5, innerR: 4 },
+      [1]: { tipL: -9, tipR: 7, innerL: -5, innerR: 3 },
+      [2]: { tipL: -9, tipR: 5, innerL: -5, innerR: 2 },
+    },
+  },
+  chassis_phantom: {
+    dy: 5,
+    banks: {
+      [-2]: { tipL: -7, tipR: 8, innerL: -3, innerR: 3 },
+      [-1]: { tipL: -8, tipR: 8, innerL: -4, innerR: 4 },
+      [0]: { tipL: -9, tipR: 8, innerL: -5, innerR: 4 },
+      [1]: { tipL: -9, tipR: 7, innerL: -5, innerR: 3 },
+      [2]: { tipL: -9, tipR: 6, innerL: -4, innerR: 2 },
+    },
+  },
 };
+
+const EMPTY_WINGTIP_PIPS: readonly WingtipPip[] = Object.freeze([]);
+const BANK_INDICES: readonly BankIdx[] = [-2, -1, 0, 1, 2];
+const AIRFRAME_IDS: readonly AirframeId[] = [
+  'chassis_balanced',
+  'chassis_interceptor',
+  'chassis_gunship',
+  'chassis_phantom',
+];
+
+type WingtipPipBankTable = Readonly<Record<BankIdx, Readonly<Record<2 | 3 | 4, readonly WingtipPip[]>>>>;
+
+function buildWingtipPipTable(): Readonly<Record<AirframeId, WingtipPipBankTable>> {
+  const table = {} as Record<AirframeId, WingtipPipBankTable>;
+  for (const af of AIRFRAME_IDS) {
+    const spec = AIRFRAME_WING_PIPS[af];
+    const perBank = {} as Record<BankIdx, Readonly<Record<2 | 3 | 4, readonly WingtipPip[]>>>;
+    for (const bank of BANK_INDICES) {
+      const row = spec.banks[bank];
+      const lv2: readonly WingtipPip[] = Object.freeze([
+        Object.freeze({ dx: row.tipL, dy: spec.dy, w: 1 as const, gold: false }),
+        Object.freeze({ dx: row.tipR, dy: spec.dy, w: 1 as const, gold: false }),
+      ]);
+      const lv3: readonly WingtipPip[] = Object.freeze([
+        Object.freeze({ dx: row.tipL, dy: spec.dy, w: 1 as const, gold: false }),
+        Object.freeze({ dx: row.tipR, dy: spec.dy, w: 1 as const, gold: false }),
+        Object.freeze({ dx: row.innerL, dy: spec.dy, w: 1 as const, gold: false }),
+        Object.freeze({ dx: row.innerR, dy: spec.dy, w: 1 as const, gold: false }),
+      ]);
+      const lv4: readonly WingtipPip[] = Object.freeze([
+        Object.freeze({ dx: row.tipL, dy: spec.dy, w: 2 as const, gold: true }),
+        Object.freeze({ dx: row.tipR - 1, dy: spec.dy, w: 2 as const, gold: true }),
+        Object.freeze({ dx: row.innerL, dy: spec.dy, w: 2 as const, gold: true }),
+        Object.freeze({ dx: row.innerR - 1, dy: spec.dy, w: 2 as const, gold: true }),
+      ]);
+      perBank[bank] = Object.freeze({ 2: lv2, 3: lv3, 4: lv4 });
+    }
+    table[af] = Object.freeze(perBank);
+  }
+  return Object.freeze(table);
+}
+
+/** Module-load precomputed wingtip pip lookup table (zero per-frame allocation). */
+const WINGTIP_PIP_TABLE: Readonly<Record<AirframeId, WingtipPipBankTable>> = buildWingtipPipTable();
 
 /**
  * Wingtip energy pips for a weapon level: Lv 1 none, Lv 2 two tip lights, Lv 3 four lights
@@ -266,24 +356,9 @@ export function wingtipPips(
   bank: BankIdx = 0,
   airframeId: AirframeId = 'chassis_balanced',
 ): readonly WingtipPip[] {
-  if (weaponLevel <= 1) return [];
-  const spec = AIRFRAME_WING_PIPS[airframeId];
-  const gold = weaponLevel >= 4;
-  const w: 1 | 2 = gold ? 2 : 1;
-  const span = (dx: number, side: -1 | 1): number => {
-    const k = bankSideScale(side, bank);
-    // left side spans [-dx, ...], right side mirrors around −0.5
-    return side < 0 ? -Math.round(dx * k) : Math.round((dx - 1) * k) - (w - 1);
-  };
-  const out: WingtipPip[] = [
-    { dx: span(spec.tipDx, -1), dy: spec.dy, w, gold },
-    { dx: span(spec.tipDx, 1), dy: spec.dy, w, gold },
-  ];
-  if (weaponLevel >= 3) {
-    out.push({ dx: span(spec.innerDx, -1), dy: spec.dy, w, gold });
-    out.push({ dx: span(spec.innerDx, 1), dy: spec.dy, w, gold });
-  }
-  return out;
+  if (weaponLevel <= 1) return EMPTY_WINGTIP_PIPS;
+  const tier: 2 | 3 | 4 = weaponLevel >= 4 ? 4 : weaponLevel === 3 ? 3 : 2;
+  return WINGTIP_PIP_TABLE[airframeId][bank][tier];
 }
 
 /** Thermal flak ring radii (logical px). */
@@ -377,6 +452,19 @@ export function interpBossCoord(pos: number, vel: number, alpha: number): number
   return Math.round(fx(pos - vel * (1 - alpha)));
 }
 
+/**
+ * Logical X centers of the port and starboard halves of the split blackened Colossus hulk
+ * (`boss_s1_hulk_split` is 116 logical px wide → `halfLogicalW = 58`). Separation between
+ * halves widens strictly by `2 * splitGapPx`.
+ */
+export function bossSplitHalfPositions(
+  wx: number,
+  splitGapPx: number,
+  halfLogicalW = 58,
+): readonly [number, number] {
+  return [wx - halfLogicalW / 2 - splitGapPx, wx + halfLogicalW / 2 + splitGapPx];
+}
+
 /** Infantry squad trooper offsets (px) around the squad anchor. */
 const INFANTRY_OFFSETS: readonly (readonly [number, number])[] = [
   [-5, 2],
@@ -389,9 +477,9 @@ function premultiplied(src: Uint8ClampedArray): Uint8ClampedArray {
   const out = new Uint8ClampedArray(src.length);
   for (let i = 0; i < src.length; i += 4) {
     const a = src[i + 3] ?? 0;
-    out[i] = ((src[i] ?? 0) * a + 127) / 255;
-    out[i + 1] = ((src[i + 1] ?? 0) * a + 127) / 255;
-    out[i + 2] = ((src[i + 2] ?? 0) * a + 127) / 255;
+    out[i] = (((src[i] ?? 0) * a + 127) / 255) | 0;
+    out[i + 1] = (((src[i + 1] ?? 0) * a + 127) / 255) | 0;
+    out[i + 2] = (((src[i + 2] ?? 0) * a + 127) / 255) | 0;
     out[i + 3] = a;
   }
   return out;
@@ -644,6 +732,13 @@ export class PixiRenderer {
   private readonly flashTextures = new Map<SpriteId, Texture>();
   private readonly shadowTextures = new Map<SpriteId, Texture>();
   private readonly textTextures = new Map<string, Texture>();
+  private bossHulkLeftTex: Texture | null = null;
+  private bossHulkRightTex: Texture | null = null;
+  private bossHulkLeftShadowTex: Texture | null = null;
+  private bossHulkRightShadowTex: Texture | null = null;
+  private shutterLeftSubTex: Texture | null = null;
+  private shutterRightSubTex: Texture | null = null;
+  private readonly shotRectScratch = { left: 0, top: 0, width: 0, height: 0 };
   private readonly shotSamples: PlayerShotRenderSample[] = [];
   private coverageOverlay = false;
   private lastCoverage: CoverageReadout = { coveredPx: 0, coverageRatio: 0 };
@@ -877,6 +972,7 @@ export class PixiRenderer {
     this.isSoftwareWebGL = detectSoftwareWebGL(app);
     this.atlas = createPixiAtlas(this.baked);
     this.prebakeUnitSilhouettes();
+    this.initBossDynamicTextures(this.atlas);
 
     // Wire continuous organic 540×720 Sector 1 TerrainRibbon into L0a..L0d unless caller installed a custom hook.
     if (!this.terrainHook) {
@@ -921,6 +1017,56 @@ export class PixiRenderer {
     return true;
   }
 
+  /** Pre-create atlas-local split-hulk half textures & reusable 1:1 sliding shutter sub-textures. */
+  private initBossDynamicTextures(atlas: SpriteAtlas): void {
+    const hulkEntry = atlas.entry('boss_s1_hulk_split');
+    const hf = hulkEntry.texture.frame;
+    const halfW = hf.width >> 1;
+    this.bossHulkLeftTex = new Texture({
+      source: hulkEntry.texture.source,
+      frame: new Rectangle(hf.x, hf.y, halfW, hf.height),
+      label: 'boss_s1_hulk_split:left',
+    });
+    this.bossHulkRightTex = new Texture({
+      source: hulkEntry.texture.source,
+      frame: new Rectangle(hf.x + halfW, hf.y, hf.width - halfW, hf.height),
+      label: 'boss_s1_hulk_split:right',
+    });
+
+    const hulkShadow = this.shadowTextures.get('boss_s1_hulk_split');
+    if (hulkShadow) {
+      const sf = hulkShadow.frame;
+      const sHalfW = sf.width >> 1;
+      this.bossHulkLeftShadowTex = new Texture({
+        source: hulkShadow.source,
+        frame: new Rectangle(sf.x, sf.y, sHalfW, sf.height),
+        label: 'shadow:boss_s1_hulk_split:left',
+      });
+      this.bossHulkRightShadowTex = new Texture({
+        source: hulkShadow.source,
+        frame: new Rectangle(sf.x + sHalfW, sf.y, sf.width - sHalfW, sf.height),
+        label: 'shadow:boss_s1_hulk_split:right',
+      });
+    }
+
+    const leftShutter = atlas.entry('boss_s1_shutter_left');
+    const lsf = leftShutter.texture.frame;
+    this.shutterLeftSubTex = new Texture({
+      source: leftShutter.texture.source,
+      frame: new Rectangle(lsf.x, lsf.y, lsf.width, lsf.height),
+      dynamic: true,
+      label: 'boss_s1_shutter_left:crop',
+    });
+    const rightShutter = atlas.entry('boss_s1_shutter_right');
+    const rsf = rightShutter.texture.frame;
+    this.shutterRightSubTex = new Texture({
+      source: rightShutter.texture.source,
+      frame: new Rectangle(rsf.x, rsf.y, rsf.width, rsf.height),
+      dynamic: true,
+      label: 'boss_s1_shutter_right:crop',
+    });
+  }
+
   /** Pre-bake white hit-flash & crisp black 0.42α shadow silhouettes at init (zero mid-combat allocation). */
   private prebakeUnitSilhouettes(): void {
     for (const [id, raw] of this.baked) {
@@ -928,6 +1074,7 @@ export class PixiRenderer {
       if (
         id.startsWith('fx_prop_blur_') ||
         id.startsWith('fx_afterburner_') ||
+        id.startsWith('wing_pod_lv') ||
         id.startsWith('boss_s1_hull_scar_') ||
         id.startsWith('boss_s1_treads_') ||
         id.startsWith('boss_s1_turret_wreck')
@@ -1424,10 +1571,11 @@ export class PixiRenderer {
       const [cx, cy] = BOSS_S1_CORE_CENTER;
       const left = bx - cx;
       const top = by - cy;
-      const hull = this.place(pool, atlas, 'boss_s1_hull', bx, by);
-      this.placeShadow(this.contactShadowPool, 'boss_s1_hull', hull, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.9);
+      // Draw animated outer treads UNDER boss_s1_hull so beveled armor sponsons & front dozer blade naturally overhang them
       const treadFrame = BOSS_TREAD_FRAMES[(world.tick >> 2) & 3]!;
       this.place(pool, atlas, treadFrame, bx, by);
+      const hull = this.place(pool, atlas, 'boss_s1_hull', bx, by);
+      this.placeShadow(this.contactShadowPool, 'boss_s1_hull', hull, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.9);
 
       // Progressive baked 2× battle scars (tier 1..3) layered cleanly over hull plates & treads
       if (livingBoss.scarTier >= 1) {
@@ -1479,21 +1627,58 @@ export class PixiRenderer {
       } else if (openT < 0.99) {
         coreFlashId = 'boss_s1_core_bay';
         coreSprite = this.place(pool, atlas, coreFlashId, coreX, coreY);
-        const glow = this.place(pool, atlas, 'boss_s1_core_bay', coreX, coreY);
+        const coreEntry = atlas.entry(coreFlashId);
+        const glow = pool.next(coreEntry.emissiveTexture ?? coreEntry.texture);
+        const coreSc = RENDER_SCALE / this.spritePixelScale(coreFlashId);
+        glow.anchor.set(coreEntry.anchorX, coreEntry.anchorY);
+        glow.scale.set(coreSc, coreSc);
+        glow.position.copyFrom(coreSprite.position);
         glow.blendMode = 'add';
         glow.alpha = (0.22 + 0.34 * pulse) * Math.min(1, openT * 1.4);
-        // Retract left & right blast shutters cleanly inside the ±14 logical-px recessed bay rails
-        const leafLogicalW = 14 - openT * 11; // 14 → 3 logical px
-        const leafScaleX = leafLogicalW / 16; // sprite is 32px = 16 logical px wide
-        const leafScaleY = 48 / 56;
-        const leftDoor = this.place(pool, atlas, 'boss_s1_shutter_left', coreX - 14 + leafLogicalW * 0.5, coreY);
-        leftDoor.scale.set(leftDoor.scale.x * leafScaleX, leftDoor.scale.y * leafScaleY);
-        const rightDoor = this.place(pool, atlas, 'boss_s1_shutter_right', coreX + 14 - leafLogicalW * 0.5, coreY);
-        rightDoor.scale.set(rightDoor.scale.x * leafScaleX, rightDoor.scale.y * leafScaleY);
+
+        // Retract left & right blast shutters at 1:1 native pixels into the ±14 logical-px (±28 render-px) bay pockets
+        const leftEntry = atlas.entry('boss_s1_shutter_left');
+        const rightEntry = atlas.entry('boss_s1_shutter_right');
+        const leftSub = this.shutterLeftSubTex;
+        const rightSub = this.shutterRightSubTex;
+        if (leftSub && rightSub) {
+          const leftFrame = leftEntry.texture.frame;
+          const leftVisibleW = Math.max(2, Math.round(leftEntry.width * (1 - openT * 0.78)));
+          const leftVisibleH = Math.min(leftEntry.height, 48);
+          leftSub.frame.x = leftFrame.x + leftEntry.width - leftVisibleW;
+          leftSub.frame.y = leftFrame.y + ((leftEntry.height - leftVisibleH) >> 1);
+          leftSub.frame.width = leftVisibleW;
+          leftSub.frame.height = leftVisibleH;
+          leftSub.updateUvs();
+          leftSub.emit('update', leftSub);
+          const leftDoor = pool.next(leftSub);
+          leftDoor.anchor.set(0.5, 0.5);
+          leftDoor.scale.set(1, 1);
+          leftDoor.position.set(Math.round((coreX - 14 + leftVisibleW / 4) * RENDER_SCALE), Math.round(coreY * RENDER_SCALE));
+
+          const rightFrame = rightEntry.texture.frame;
+          const rightVisibleW = Math.max(2, Math.round(rightEntry.width * (1 - openT * 0.78)));
+          const rightVisibleH = Math.min(rightEntry.height, 48);
+          rightSub.frame.x = rightFrame.x;
+          rightSub.frame.y = rightFrame.y + ((rightEntry.height - rightVisibleH) >> 1);
+          rightSub.frame.width = rightVisibleW;
+          rightSub.frame.height = rightVisibleH;
+          rightSub.updateUvs();
+          rightSub.emit('update', rightSub);
+          const rightDoor = pool.next(rightSub);
+          rightDoor.anchor.set(0.5, 0.5);
+          rightDoor.scale.set(1, 1);
+          rightDoor.position.set(Math.round((coreX + 14 - rightVisibleW / 4) * RENDER_SCALE), Math.round(coreY * RENDER_SCALE));
+        }
       } else {
         coreFlashId = 'boss_s1_core_exposed';
         coreSprite = this.place(pool, atlas, coreFlashId, coreX, coreY);
-        const glow = this.place(pool, atlas, 'boss_s1_core_exposed', coreX, coreY);
+        const coreEntry = atlas.entry(coreFlashId);
+        const glow = pool.next(coreEntry.emissiveTexture ?? coreEntry.texture);
+        const coreSc = RENDER_SCALE / this.spritePixelScale(coreFlashId);
+        glow.anchor.set(coreEntry.anchorX, coreEntry.anchorY);
+        glow.scale.set(coreSc, coreSc);
+        glow.position.copyFrom(coreSprite.position);
         glow.blendMode = 'add';
         glow.alpha = 0.25 + 0.35 * pulse;
       }
@@ -1505,25 +1690,69 @@ export class PixiRenderer {
       const wx = wreck.x;
       const wy = wreck.y;
       if (!wreck.showSplitHulk) {
+        const wreckTint = wreck.phase === 'implosion' ? 0xfff0cc : 0xb8b2a8;
+        const treads = this.place(pool, atlas, 'boss_s1_treads_0', wx, wy);
+        treads.tint = wreckTint;
         const hull = this.place(pool, atlas, 'boss_s1_hull', wx, wy);
-        hull.tint = wreck.phase === 'implosion' ? 0xfff0cc : 0xb8b2a8;
+        hull.tint = wreckTint;
         this.placeShadow(this.contactShadowPool, 'boss_s1_hull', hull, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.8);
-        this.place(pool, atlas, 'boss_s1_hull_scar_3', wx, wy);
+        const scar = this.place(pool, atlas, 'boss_s1_hull_scar_3', wx, wy);
+        scar.tint = wreckTint;
         const [cx, cy] = BOSS_S1_CORE_CENTER;
-        for (const key of TURRET_KEYS) {
+        for (let idx = 0; idx < TURRET_KEYS.length; idx++) {
+          const key = TURRET_KEYS[idx]!;
           const [sx, sy] = BOSS_S1_TURRET_SOCKETS[key];
-          const wreckId: SpriteId = key === 'fr' || key === 'rl' ? 'boss_s1_turret_wreck_1' : 'boss_s1_turret_wreck';
-          this.place(pool, atlas, wreckId, wx - cx + sx, wy - cy + sy);
+          const isWrecked = wreck.ageTicks >= 18 || wreck.wreckedSockets[idx] === true;
+          const partId: SpriteId = isWrecked
+            ? key === 'fr' || key === 'rl'
+              ? 'boss_s1_turret_wreck_1'
+              : 'boss_s1_turret_wreck'
+            : TURRET_SPRITES[key];
+          const partSprite = this.place(pool, atlas, partId, wx - cx + sx, wy - cy + sy);
+          partSprite.tint = wreckTint;
         }
         const core = this.place(pool, atlas, 'boss_s1_core_exposed', wx, wy);
+        core.tint = wreckTint;
         core.alpha = 0.9;
       } else {
-        // Baked 2× split blackened iron hulk drifting downward across ticks 82..119
-        const hulk = this.place(pool, atlas, 'boss_s1_hulk_split', wx, wy);
-        this.placeShadow(this.contactShadowPool, 'boss_s1_hulk_split', hulk, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.78);
+        // Baked 2× split blackened iron hulk drifting downward & splitting apart across ticks 82..119
+        const hulkEntry = atlas.entry('boss_s1_hulk_split');
+        const hulkScale = RENDER_SCALE / this.spritePixelScale('boss_s1_hulk_split');
+        const halfLogicalW = (hulkEntry.width / this.spritePixelScale('boss_s1_hulk_split')) / 2;
+        const [leftX, rightX] = bossSplitHalfPositions(wx, wreck.splitGapPx, halfLogicalW);
+        const ry = Math.round(wy * RENDER_SCALE);
+        const shadowOffX = Math.round(CONTACT_SHADOW_OFFSET_X * RENDER_SCALE);
+        const shadowOffY = Math.round(CONTACT_SHADOW_OFFSET_Y * RENDER_SCALE);
+        if (this.bossHulkLeftTex && this.bossHulkRightTex) {
+          const leftHalf = pool.next(this.bossHulkLeftTex);
+          leftHalf.anchor.set(0.5, 0.5);
+          leftHalf.scale.set(hulkScale, hulkScale);
+          leftHalf.position.set(Math.round(leftX * RENDER_SCALE), ry);
+          if (this.bossHulkLeftShadowTex) {
+            const leftSh = this.contactShadowPool.next(this.bossHulkLeftShadowTex);
+            leftSh.anchor.set(0.5, 0.5);
+            leftSh.scale.set(hulkScale, hulkScale);
+            leftSh.position.set(leftHalf.position.x + shadowOffX, leftHalf.position.y + shadowOffY);
+            leftSh.alpha = 0.78;
+          }
+
+          const rightHalf = pool.next(this.bossHulkRightTex);
+          rightHalf.anchor.set(0.5, 0.5);
+          rightHalf.scale.set(hulkScale, hulkScale);
+          rightHalf.position.set(Math.round(rightX * RENDER_SCALE), ry);
+          if (this.bossHulkRightShadowTex) {
+            const rightSh = this.contactShadowPool.next(this.bossHulkRightShadowTex);
+            rightSh.anchor.set(0.5, 0.5);
+            rightSh.scale.set(hulkScale, hulkScale);
+            rightSh.position.set(rightHalf.position.x + shadowOffX, rightHalf.position.y + shadowOffY);
+            rightSh.alpha = 0.78;
+          }
+        } else {
+          const hulk = this.place(pool, atlas, 'boss_s1_hulk_split', wx, wy);
+          this.placeShadow(this.contactShadowPool, 'boss_s1_hulk_split', hulk, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.78);
+        }
         // Subtle cooling molten slag embers pulsing down the torn central chasm
         const rx = Math.round(wx * RENDER_SCALE);
-        const ry = Math.round(wy * RENDER_SCALE);
         const cool = Math.max(0.15, 1 - (wreck.ageTicks - 82) / 45);
         const pulse = 0.65 + 0.35 * Math.sin((this.vfx.vfxTick * Math.PI) / 6);
         dmg.circle(rx, ry - 4, 8).fill({ color: V03_LIVING.huskEmber, alpha: 0.48 * cool * pulse });
@@ -1541,9 +1770,12 @@ export class PixiRenderer {
     const ruts = this.treadRutGraphics;
     ruts.clear();
     const boss = world.boss;
-    if (boss.active && boss.bossId === 'boss_s1_colossus') {
-      const bx = interpBossCoord(boss.x, boss.vx, alpha);
-      const by = interpBossCoord(boss.y, boss.vy, alpha);
+    const wreck = this.vfx.living.bossWreck;
+    const showLiveBossRuts = boss.active && boss.bossId === 'boss_s1_colossus';
+    const showWreckRuts = !showLiveBossRuts && wreck.active && !wreck.showSplitHulk;
+    if (showLiveBossRuts || showWreckRuts) {
+      const bx = showLiveBossRuts ? interpBossCoord(boss.x, boss.vx, alpha) : Math.round(wreck.x);
+      const by = showLiveBossRuts ? interpBossCoord(boss.y, boss.vy, alpha) : Math.round(wreck.y);
       const treadW = 20 * RENDER_SCALE; // 40 render px matching boss_s1_treads width
       const treadHalfW = treadW / 2;
       const leftX = Math.round((bx - 48) * RENDER_SCALE) - treadHalfW;
@@ -1877,12 +2109,17 @@ export class PixiRenderer {
         }
       }
 
-      // Propeller blur discs render over the nose / nacelle spinners
+      // Propeller blur discs render over the nose / nacelle spinners (foreshortened horizontally on banks)
       if (prop.kind === 'prop') {
         const propId = PROP_BLUR_FRAMES[propFrame]!;
         for (const [ox, oy] of prop.offsets) {
-          const sx = ox === 0 ? 0 : ox * bankSideScale(ox < 0 ? -1 : 1, bank5);
+          const propScaleX =
+            ox === 0
+              ? (bankSideScale(-1, bank5) + bankSideScale(1, bank5)) * 0.5
+              : bankSideScale(ox < 0 ? -1 : 1, bank5);
+          const sx = ox === 0 ? 0 : ox * propScaleX;
           const disc = this.place(pool, atlas, propId, x + sx, y + oy);
+          disc.scale.x *= propScaleX;
           disc.alpha = blink ? 0.3 : 0.88;
         }
       }
@@ -1946,13 +2183,27 @@ export class PixiRenderer {
     this.coverageDirty = true;
     const pool = this.playerShotPool;
     pool.begin();
+    const r = this.shotRectScratch;
     for (const sample of samples) {
       const e = atlas.entry(sample.spriteId);
       const ps = this.spritePixelScale(sample.spriteId);
       const logicalW = e.width / ps;
       const logicalH = e.height / ps;
-      const r = shotScreenRect(sample, logicalW, logicalH, e.anchorX, e.anchorY);
-      if (r.width <= 0 || r.height <= 0) continue; // fully clipped behind the nose
+      const width = Math.max(1, Math.round(logicalW * sample.scaleX));
+      let height = Math.max(1, Math.round(logicalH * sample.scaleY));
+      let top = Math.round(sample.y - e.anchorY * height);
+      if (top < sample.minTop) {
+        height = Math.max(1, top + height - sample.minTop);
+        top = sample.minTop;
+      }
+      if (sample.maxBottom !== null && top + height > sample.maxBottom) {
+        height = sample.maxBottom - top;
+      }
+      if (width <= 0 || height <= 0) continue; // fully clipped behind the nose
+      r.left = Math.round(sample.x - e.anchorX * width);
+      r.top = top;
+      r.width = width;
+      r.height = height;
       const s = pool.next(e.texture);
       s.anchor.set(0, 0);
       s.position.set(Math.round(r.left * RENDER_SCALE), Math.round(r.top * RENDER_SCALE));
@@ -2337,6 +2588,18 @@ export class PixiRenderer {
     this.playerFireRT = null;
     this.root.destroy({ children: true });
     this.playerFireContainer.destroy({ children: true });
+    this.bossHulkLeftTex?.destroy(false);
+    this.bossHulkLeftTex = null;
+    this.bossHulkRightTex?.destroy(false);
+    this.bossHulkRightTex = null;
+    this.bossHulkLeftShadowTex?.destroy(false);
+    this.bossHulkLeftShadowTex = null;
+    this.bossHulkRightShadowTex?.destroy(false);
+    this.bossHulkRightShadowTex = null;
+    this.shutterLeftSubTex?.destroy(false);
+    this.shutterLeftSubTex = null;
+    this.shutterRightSubTex?.destroy(false);
+    this.shutterRightSubTex = null;
     for (const t of this.flashTextures.values()) t.destroy(true);
     this.flashTextures.clear();
     for (const t of this.shadowTextures.values()) t.destroy(true);
