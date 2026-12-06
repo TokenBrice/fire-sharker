@@ -237,3 +237,219 @@ export const BGM_BOSS_ACT: TrackData = {
   intro: [INTRO],
   loop: [A_SECTION, B_SECTION],
 };
+
+// ===========================================================================
+// bgm_boss_otakebi — "Otakebi" (Final Boss concerto)
+// ===========================================================================
+
+/** E minor pitch classes with the harmonic-minor leading tone (E F# G A B C D D#). */
+const OTAKEBI_PC: ReadonlySet<number> = new Set([4, 6, 7, 9, 11, 0, 2, 3]);
+
+/** Snap a MIDI number to the nearest Otakebi scale tone (prefers upward on ties). */
+function otakebiNote(midi: number): string {
+  for (let d = 0; d < 6; d++) {
+    if (OTAKEBI_PC.has(((midi + d) % 12 + 12) % 12)) return n(midi + d);
+    if (OTAKEBI_PC.has(((midi - d) % 12 + 12) % 12)) return n(midi - d);
+  }
+  return n(midi);
+}
+
+/** Relentless Otakebi chug: 16ths with an octave and a low neighbour pickup. */
+function otakebiChug(root: string): string {
+  const b = bassLo(root);
+  const [lo, hi, fifth, low] = [n(b), n(b + 12), otakebiNote(b + 7), otakebiNote(b - 2)];
+  return `${lo}! ${lo} ${lo} . ${lo} ${low} . ${lo} ${hi} . ${lo} . ${lo} ${fifth} ${lo} .`;
+}
+
+/** Otakebi brake bar: pump, octave, fifth, low, root held. */
+function otakebiBrake(root: string): string {
+  const b = bassLo(root);
+  const [lo, hi, fifth, low] = [n(b), n(b + 12), otakebiNote(b + 7), otakebiNote(b - 2)];
+  return `${lo}! . ${hi} . ${fifth} . ${low} . ${lo} . ${hi} . ${lo} - ${lo} -`;
+}
+
+const OTAKEBI_SNARE = {
+  s: { patch: 'snare_fm', note: 55, vel: 0.95 },
+  g: { patch: 'snare_fm', note: 55, vel: 0.4 },
+  T: { patch: 'timpani_sub', note: 36, vel: 1 },
+  t: { patch: 'timpani_sub', note: 48, vel: 0.7 },
+  a: { patch: 'anvil_clang', note: 67, vel: 0.7 },
+  A: { patch: 'anvil_clang', note: 74, vel: 0.9 },
+};
+
+/** Twin-lead FM shred concerto kit: channels 1 & 2 both shred, brass stabs underneath. */
+const OTAKEBI_CHANNELS: TrackChannel[] = [
+  { channel: 0, patch: 'bass_overdrive', volume: 0.9, pan: 0 },
+  { channel: 1, patch: 'lead_shred', volume: 0.85, pan: -0.1 },
+  { channel: 2, patch: 'lead_shred', volume: 0.85, pan: 0.1 },
+  { channel: 3, patch: 'brass_fanfare', volume: 0.6, pan: -0.3 },
+  { channel: 4, patch: 'kick_fm', volume: 1, pan: 0, drums: DRUM_KICK },
+  { channel: 5, patch: 'snare_fm', volume: 0.9, pan: 0.05, drums: OTAKEBI_SNARE },
+  { channel: 6, patch: 'psg_hat_closed', volume: 0.8, pan: 0.25, drums: DRUM_PSG },
+];
+
+const OTK_KICK_A = 'k! . k . k . k . k! . k . k . k k';
+const OTK_KICK_B = 'k! k . k . k . k . k! k . k . k k';
+const OTK_KICK_FILL = 'k k k k k k k k k k k k k k k k';
+const OTK_SNARE_A = '. . . . s . . . . . . . s . g .';
+const OTK_SNARE_B = '. . . . s . . g . . s . s . g .';
+const OTK_SNARE_ANVIL = '. . . . s . . a . . a . s . a A';
+const OTK_SNARE_FILL = '. . . . s . s . s s s s s! s! s! s!';
+const OTK_HATS_A = 'H . h . S . h . H . h . S . h h';
+const OTK_HATS_B = 'H . h . S . h . H . h . S h o h';
+const OTK_HATS_CRASH = 'C . h . S . h . H . h . S . h h';
+const OTK_HATS_FILL = 'H . h . S h h h C . . . . . . .';
+
+/** Eight bars of Otakebi drums: double-kick drive, anvil accents on bar 4, fill on bar 8. */
+function otakebiKit(variant: 'A' | 'B'): Pick<Record<number, string>, 4 | 5 | 6> {
+  const k: string[] = [];
+  const s: string[] = [];
+  const h: string[] = [];
+  for (let b = 0; b < 8; b++) {
+    const fill = b === 7;
+    k.push(fill ? OTK_KICK_FILL : variant === 'A' ? OTK_KICK_A : OTK_KICK_B);
+    s.push(fill ? OTK_SNARE_FILL : b === 3 ? OTK_SNARE_ANVIL : variant === 'A' ? OTK_SNARE_A : OTK_SNARE_B);
+    h.push(fill ? OTK_HATS_FILL : b === 0 ? OTK_HATS_CRASH : variant === 'A' ? OTK_HATS_A : OTK_HATS_B);
+  }
+  return { 4: join(...k), 5: join(...s), 6: join(...h) };
+}
+
+// --- Intro — orchestral timpani / brass proclamation -----------------------
+
+const OTAKEBI_INTRO: TrackSection = {
+  name: 'intro_otakebi',
+  bars: 4,
+  channelPatches: { 1: 'brass_fanfare' },
+  patterns: {
+    0: join(
+      'E2! - - - - - - - E2 - - - - - - -',
+      'E2 - - - E2 - - - C2 - - - D#2 - - -',
+      'E2! - - - - - - - B2 - - - - - - -',
+      'C2 - - - B1 - - - E2 - E2 - E2 - E2 -',
+    ),
+    1: join(
+      'E4 - - - - - - - B4 - - - - - - -',
+      'C5 - - - - - - - B4 - - - D#5 - - -',
+      'E5 - - - - - - - G5 - - - F#5 - - -',
+      'E5 - - - D#5 - - - E5 - - - - - - -',
+    ),
+    2: join(
+      'B4 - - - - - - - E5 - - - - - - -',
+      'G4 - - - - - - - F#4 - - - B4 - - -',
+      'E5 - - - - - - - B5 - - - - - - -',
+      'G5 - - - F#5 - - - E5 - - - B4 - - -',
+    ),
+    3: join(
+      'E3 - - - - - - - - - - - - - - -',
+      'C3 - - - - - - - - - - - - - - -',
+      'B2 - - - - - - - - - - - - - - -',
+      'E3 - - - - - - - - - - - - - - -',
+    ),
+    4: join(
+      'k! . . . . . k . k! . . . k . . .',
+      'k! . . . . . k . k! . . . k . . .',
+      'k! . k . k! . k . k! . k . k . k .',
+      'k k k k k k k k k k k k k k k k',
+    ),
+    5: join(
+      'T! . . . . . . . T . . . . . . .',
+      'T! . . . . . t . T . . . . . t .',
+      'T! . . t . . t . T . . t . . t .',
+      's s s s s s s s s! s! s! s! A! A! A! A!',
+    ),
+    6: join(
+      'H . . . h . . . H . . . h . h .',
+      'H . h . h . h . H . h . h h h h',
+      'H h h h H h h h H h h h H h h h',
+      'H h h h H h h h C . . . . . . .',
+    ),
+  },
+};
+
+// --- A section — high-speed twin-lead shred chorus -------------------------
+
+const OTAKEBI_A_ROOTS = ['E', 'E', 'G', 'A', 'E', 'C', 'B', 'E'] as const;
+
+const OTAKEBI_LEAD_1 = [
+  'E5! - G5 - E5 - B4 - E5 - G5 - B5 - G5 -',
+  'E5 - E5 - E5 - G5 - F#5 - E5 - D#5 - B4 -',
+  'G5! - B5 - G5 - D5 - B4 - G4 - B4 - D5 -',
+  'A4 - C5 - A4 - E5 - C5 - A4 - E5 - G5 -',
+  'E5 - E5 - E5 - B5 - A5 - G5 - F#5 - E5 -',
+  'C5 - E5 - C5 - G5 - E5 - C5 - G5 - B5 -',
+  'B4 - D#5 - B4 - F#5 - D#5 - B4 - D#5 - F#5 -',
+  'E5 E5 E5 E5 E5 E5 E5 E5 E5 E5 E5 E5 E5 E5 E5 E5',
+];
+
+const OTAKEBI_LEAD_2 = [
+  'B4 - E5 - B4 - G4 - B4 - E5 - G5 - E5 -',
+  'B4 - B4 - B4 - E5 - D#5 - B4 - A4 - G4 -',
+  'D5 - G5 - D5 - B4 - G4 - D4 - G4 - B4 -',
+  'E4 - A4 - E4 - C5 - A4 - E4 - C5 - E5 -',
+  'B4 - B4 - B4 - G5 - F#5 - E5 - D#5 - B4 -',
+  'G4 - C5 - G4 - E5 - C5 - G4 - E5 - G5 -',
+  'F#4 - B4 - F#4 - D#5 - B4 - F#4 - B4 - D#5 -',
+  'B4 B4 B4 B4 B4 B4 B4 B4 B4 B4 B4 B4 B4 B4 B4 B4',
+];
+
+const OTAKEBI_A: TrackSection = {
+  name: 'loop_A_shred',
+  bars: 8,
+  patterns: {
+    0: join(...OTAKEBI_A_ROOTS.map((r, i) => (i === 7 ? otakebiBrake(r) : otakebiChug(r)))),
+    1: join(...OTAKEBI_LEAD_1),
+    2: join(...OTAKEBI_LEAD_2),
+    3: join(...OTAKEBI_A_ROOTS.map(stab)),
+    ...otakebiKit('A'),
+  },
+};
+
+// --- B section — soaring heroic bridge -------------------------------------
+
+const OTAKEBI_B_ROOTS = ['A', 'C', 'G', 'D', 'E', 'C', 'A', 'B'] as const;
+
+const OTAKEBI_B_LEAD = [
+  'A4 - - - E5 - - - A5 - - - G5 - E5 -',
+  'C5 - - - G5 - - - E5 - - - C5 - - -',
+  'G4 - - - D5 - - - G5 - - - B5 - - -',
+  'D5 - - - A4 - - - F#4 - - - A4 - - -',
+  'E5 - - - B4 - - - G4 - - - E4 - - -',
+  'C5 - - - E5 - - - G5 - - - C6 - - -',
+  'A4 - C5 - E5 - A5 - G5 - E5 - C5 - A4 -',
+  'B4 - - - D#5 - - - F#5 - - - B5 - - -',
+];
+
+const OTAKEBI_B_BRASS = [
+  'E4 - - - - - - - C5 - - - - - - -',
+  'G4 - - - - - - - E4 - - - - - - -',
+  'B4 - - - - - - - D5 - - - - - - -',
+  'A4 - - - - - - - F#4 - - - - - - -',
+  'G4 - - - - - - - E4 - - - - - - -',
+  'E4 - - - - - - - G4 - - - - - - -',
+  'A4 - - - C5 - - - E5 - - - A5 - - -',
+  'F#4 - - - - - - - B4 - - - D#5 - - -',
+];
+
+const OTAKEBI_B: TrackSection = {
+  name: 'loop_B_heroic',
+  bars: 8,
+  channelPatches: { 0: 'bass_slap', 2: 'brass_fanfare', 3: 'pad_shimmer' },
+  patterns: {
+    0: join(...OTAKEBI_B_ROOTS.map((r, i) => (i === 7 ? otakebiBrake(r) : otakebiChug(r)))),
+    1: join(...OTAKEBI_B_LEAD),
+    2: join(...OTAKEBI_B_BRASS),
+    3: join(...OTAKEBI_B_ROOTS.map(padHold)),
+    ...otakebiKit('B'),
+  },
+};
+
+export const BGM_BOSS_OTAKEBI: TrackData = {
+  id: 'bgm_boss_otakebi',
+  title: 'Otakebi',
+  bpm: 168,
+  stepsPerBar: 16,
+  key: 'E harmonic minor',
+  channels: OTAKEBI_CHANNELS,
+  intro: [OTAKEBI_INTRO],
+  loop: [OTAKEBI_A, OTAKEBI_B],
+};
