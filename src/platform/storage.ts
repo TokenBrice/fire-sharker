@@ -1,10 +1,12 @@
-// Fire Sharker v1.0 — Transactional IndexedDB persistence (DB v2) with single-transaction
-// atomic commits, durable `ownerRunId` checkpoint locking, one-shot V1->V2 migration + backup,
-// and read-modify-write Hangar mutations.
+// Fire Sharker v1.0 — Transactional persistence with single-transaction atomic commits,
+// durable `ownerRunId` checkpoint locking, one-shot V1->V2 migration + backup, and
+// read-modify-write Hangar mutations.
 //
-// One object store holds `squadron_save`, `run_checkpoint`, and (on upgrade from v1)
-// `squadron_save_backup_v1`. Every reward credit, checkpoint advance, checkpoint retirement,
-// or Hangar mutation executes atomically inside a single transaction.
+// IndexedDB (DB v2) keeps `squadron_save`, `run_checkpoint`, and (on upgrade from v1)
+// `squadron_save_backup_v1` in one object store; the desktop `FileTxStore` keeps the same
+// three records in one atomically replaced JSON envelope. Every reward credit, checkpoint
+// advance, checkpoint retirement, or Hangar mutation executes atomically in a single
+// transaction.
 import { AIRFRAMES, applyAirframeAutoUnlocks } from '../content/airframes';
 import { MODULES } from '../content/modules';
 import { CONTENT_REGISTRY } from '../content/registry';
@@ -48,6 +50,7 @@ import {
 } from '../content/types';
 import { BOSS_REACH_XP_BONUS, STARTER_WEAPON_IDS, applyMilestoneUnlocks } from '../content/unlockRules';
 import { EVOLUTIONS, WEAPONS } from '../content/weapons';
+import { TauriStoreCommands, getTauriBridge, type TauriCoreBridge } from './tauriBridge';
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -70,6 +73,12 @@ export const UPGRADE_FALLBACK_WARNING =
 
 export const RETIRED_V1_CHECKPOINT_NOTICE =
   'Previous v0.3 run checkpoint was retired on upgrade — all banked Squadron progress and Salvage were preserved.';
+
+export const FILE_STORE_CORRUPT_WARNING =
+  'Save file could not be read — running in temporary memory mode so the damaged file remains untouched. Restore fire_sharker_store.json from a backup and restart to recover.';
+
+export const FILE_STORE_UPGRADE_FALLBACK_WARNING =
+  'Save file upgrade failed — running in temporary memory mode so your existing save file remains intact. Free disk space and restart to retry.';
 
 const SAVE_EXPORT_FORMAT = 'fire_sharker_save';
 const DEFAULT_ARBITRATION_MS = 40;
@@ -116,7 +125,7 @@ export interface HangarMutationResult {
 }
 
 export interface StorageAdapter {
-  /** `true` for IndexedDB, `false` for the in-memory fallback. */
+  /** `true` for IndexedDB and the desktop file store, `false` for the in-memory fallback. */
   readonly isDurable: boolean;
   readonly durabilityWarning: string | null;
   readonly retiredCheckpointNotice: string | null;
@@ -169,8 +178,10 @@ export interface StorageAdapterOptions {
   readonly onBlocked?: () => void;
   /** Invoked if another tab triggers a version change and this connection closes. */
   readonly onVersionChange?: () => void;
-  /** Optional test hook executed inside the DB v1->v2 `onupgradeneeded` transaction before commit. */
+  /** Optional test hook executed inside the DB v1->v2 `onupgradeneeded` transaction (or before the file store's upgrade write) before commit. */
   readonly onUpgradeHook?: () => void;
+  /** Desktop runtime core bridge; when omitted `globalThis.__TAURI__` is probed. `null` forces the Web path. */
+  readonly tauriBridge?: TauriCoreBridge | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -311,6 +322,240 @@ class MemoryTxStore implements TxStore {
 
   close(): void {
     this.closed = true;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Transactional file store (desktop: one atomically replaced JSON)    */
+/* ------------------------------------------------------------------ */
+
+/** On-disk envelope version written by this build (`{ formatVersion, squadron, checkpoint, backupV1 }`). */
+export const FILE_STORE_FORMAT_VERSION = 2;
+
+/**
+ * Persistence port behind `FileTxStore`: the native store commands
+ * (`fs_store_read` / `fs_store_write_atomic`) as plain async methods, so the transactional
+ * core runs in Node tests without a Tauri runtime.
+ */
+export interface FileStoreBridge {
+  /** Raw store document, or `null` when no store exists yet. Rejects when the store is unreadable. */
+  readStore(): Promise<string | null>;
+  /** Atomically replaces the store document; rejects without touching the primary on I/O failure. */
+  writeStoreAtomic(payload: string): Promise<void>;
+}
+
+export type FileStoreErrorReason = 'load' | 'upgrade' | 'write';
+
+/** Raised for an unreadable or corrupt store, a failed one-shot upgrade, or a rejected commit write. */
+export class FileStoreError extends Error {
+  constructor(
+    message: string,
+    readonly reason: FileStoreErrorReason,
+  ) {
+    super(message);
+    this.name = 'FileStoreError';
+  }
+}
+
+function errorDetail(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function tauriFileStoreBridge(core: TauriCoreBridge): FileStoreBridge {
+  return {
+    readStore: () => core.invoke<string | null>(TauriStoreCommands.read),
+    writeStoreAtomic: (payload) => core.invoke<void>(TauriStoreCommands.writeAtomic, { payload }),
+  };
+}
+
+type FileRecords = Map<string, unknown>;
+
+function serializeFileStore(records: FileRecords): string {
+  return JSON.stringify({
+    formatVersion: FILE_STORE_FORMAT_VERSION,
+    squadron: records.get(SQUADRON_SAVE_KEY) ?? null,
+    checkpoint: records.get(RUN_CHECKPOINT_KEY) ?? null,
+    backupV1: records.get(SQUADRON_BACKUP_V1_KEY) ?? null,
+  });
+}
+
+function present(v: unknown): unknown {
+  return v === null ? undefined : v;
+}
+
+interface DecodedFileStore {
+  readonly records: FileRecords;
+  /** A non-V2 checkpoint was retired while loading (mirrors the IndexedDB v1->v2 upgrade). */
+  readonly retiredV1Checkpoint: boolean;
+  /** The document is not a canonical envelope (legacy form or migrated records) and is rewritten on load. */
+  readonly needsRewrite: boolean;
+}
+
+/**
+ * Decodes the on-disk document. `null` is a fresh store and a canonical envelope is taken
+ * as-is. Legacy payloads — a raw or export-enveloped V1/V2 save, or an envelope holding V1
+ * records — are upgraded with the IndexedDB DB v1->v2 semantics: the raw V1 record is kept
+ * as `backupV1`, `migrateV1toV2` runs once, and any non-V2 checkpoint is retired with its
+ * ownerRunId tombstoned. Unparseable or unrecognized documents raise `FileStoreError`
+ * instead of being mistaken for an empty store.
+ */
+function decodeFileStore(raw: string | null): DecodedFileStore {
+  const records: FileRecords = new Map();
+  if (raw === null) return { records, retiredV1Checkpoint: false, needsRewrite: false };
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new FileStoreError(`Save store is corrupt (unparseable JSON): ${errorDetail(err)}`, 'load');
+  }
+  if (!isRecord(parsed)) throw new FileStoreError('Save store is corrupt: not a JSON object', 'load');
+
+  let squadron: unknown;
+  let checkpoint: unknown = undefined;
+  let needsRewrite = true;
+  if (parsed.formatVersion !== undefined) {
+    if (parsed.formatVersion !== FILE_STORE_FORMAT_VERSION) {
+      throw new FileStoreError(`Save store format version ${String(parsed.formatVersion)} is not supported`, 'load');
+    }
+    if (!('squadron' in parsed) && !('checkpoint' in parsed)) {
+      throw new FileStoreError('Save store is corrupt: envelope without records', 'load');
+    }
+    squadron = present(parsed.squadron);
+    checkpoint = present(parsed.checkpoint);
+    const backupV1 = present(parsed.backupV1);
+    if (backupV1 !== undefined) records.set(SQUADRON_BACKUP_V1_KEY, backupV1);
+    needsRewrite = false;
+  } else if (parsed.format === SAVE_EXPORT_FORMAT) {
+    if (!isRecord(parsed.save)) throw new FileStoreError('Save store is corrupt: export envelope without a save', 'load');
+    squadron = parsed.save;
+  } else if (parsed.schemaVersion === 1 || parsed.schemaVersion === 2) {
+    squadron = parsed;
+  } else {
+    throw new FileStoreError('Save store is corrupt: unrecognized save document', 'load');
+  }
+
+  let retiredOwnerId: string | null = null;
+  let retiredV1Checkpoint = false;
+  if (checkpoint !== undefined && (!isRecord(checkpoint) || checkpoint.schemaVersion !== 2)) {
+    // Retire any non-V2 checkpoint without double-paying; its owner is tombstoned below.
+    retiredOwnerId = extractCheckpointOwnerRunId(checkpoint);
+    checkpoint = undefined;
+    retiredV1Checkpoint = true;
+    needsRewrite = true;
+  }
+  if (isRecord(squadron) && squadron.schemaVersion === 1) {
+    // Copy the raw V1 record to the backup and run the one-shot monotonic V1 -> V2 migration.
+    records.set(SQUADRON_BACKUP_V1_KEY, squadron);
+    const migrated = migrateV1toV2(squadron);
+    squadron = migrated === null ? undefined : appendSettledRunId(migrated, retiredOwnerId);
+    needsRewrite = true;
+  } else if (retiredOwnerId !== null) {
+    const save = migrateSquadronSave(squadron);
+    if (save !== null) {
+      squadron = appendSettledRunId(save, retiredOwnerId);
+      needsRewrite = true;
+    }
+  }
+  if (squadron !== undefined) records.set(SQUADRON_SAVE_KEY, squadron);
+  if (checkpoint !== undefined) records.set(RUN_CHECKPOINT_KEY, checkpoint);
+  return { records, retiredV1Checkpoint, needsRewrite };
+}
+
+/**
+ * `TxStore` over one JSON document. Transactions are serialized through a promise queue
+ * and run against a cloned candidate; the candidate is published only after
+ * `writeStoreAtomic` acknowledges, so a rejected write (or a throwing callback) leaves both
+ * the in-memory state and the stored document at the last commit.
+ */
+class FileTxStore implements TxStore {
+  private tail: Promise<unknown> = Promise.resolve();
+  private records: FileRecords | null = null;
+  private committedJson: string | null = null;
+  private retiredV1Checkpoint = false;
+  private closed = false;
+
+  constructor(
+    private readonly bridge: FileStoreBridge,
+    private readonly onUpgradeHook?: () => void,
+  ) {}
+
+  /** Loads (and upgrades) the document before any transaction; rejects without publishing on failure. */
+  open(): Promise<boolean> {
+    const run = this.tail.then(async () => {
+      if (this.closed) throw new Error('Storage adapter is closed');
+      await this.ensureLoaded();
+      return this.retiredV1Checkpoint;
+    });
+    this.tail = run.catch(() => undefined);
+    return run;
+  }
+
+  transaction<T>(mode: TxMode, body: (tx: TxHandle) => Promise<T>): Promise<T> {
+    const run = this.tail.then(async () => {
+      if (this.closed) throw new Error('Storage adapter is closed');
+      const committed = await this.ensureLoaded();
+      const candidate: FileRecords = structuredClone(committed);
+      const handle: TxHandle = {
+        get: async (key) => {
+          const v = candidate.get(key);
+          return v === undefined ? undefined : structuredClone(v);
+        },
+        put: async (key, val) => {
+          candidate.set(key, structuredClone(val));
+        },
+        delete: async (key) => {
+          candidate.delete(key);
+        },
+      };
+      const value = await body(handle);
+      if (mode === 'readwrite') {
+        const json = serializeFileStore(candidate);
+        // An unchanged candidate (e.g. a refused mutation) needs no disk round-trip.
+        if (json !== this.committedJson) {
+          try {
+            await this.bridge.writeStoreAtomic(json);
+          } catch (err) {
+            throw new FileStoreError(`Save store write failed: ${errorDetail(err)}`, 'write');
+          }
+          this.committedJson = json;
+        }
+        this.records = candidate;
+      }
+      return value;
+    });
+    this.tail = run.catch(() => undefined);
+    return run;
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  /** Must run inside the queue: nothing is published until the native side acknowledged. */
+  private async ensureLoaded(): Promise<FileRecords> {
+    if (this.records !== null) return this.records;
+    let raw: string | null;
+    try {
+      raw = await this.bridge.readStore();
+    } catch (err) {
+      throw new FileStoreError(`Save store could not be read: ${errorDetail(err)}`, 'load');
+    }
+    const decoded = decodeFileStore(raw);
+    const records = decoded.records;
+    const json = serializeFileStore(records);
+    if (decoded.needsRewrite) {
+      this.onUpgradeHook?.();
+      try {
+        await this.bridge.writeStoreAtomic(json);
+      } catch (err) {
+        throw new FileStoreError(`Save store upgrade failed: ${errorDetail(err)}`, 'upgrade');
+      }
+    }
+    this.records = records;
+    this.committedJson = json;
+    this.retiredV1Checkpoint = decoded.retiredV1Checkpoint;
+    return records;
   }
 }
 
@@ -1619,11 +1864,64 @@ export class MemoryStorageAdapter extends BaseStorageAdapter {
 }
 
 /* ------------------------------------------------------------------ */
+/* Desktop file storage                                                */
+/* ------------------------------------------------------------------ */
+
+export class TauriFileStorage extends BaseStorageAdapter {
+  /** Loads (and if needed upgrades) the store document; rejects with `FileStoreError` on a corrupt store. */
+  static async open(bridge: TauriCoreBridge, options?: StorageAdapterOptions): Promise<TauriFileStorage> {
+    const store = new FileTxStore(tauriFileStoreBridge(bridge), options?.onUpgradeHook);
+    const retiredV1Checkpoint = await store.open();
+    return new TauriFileStorage(store, retiredV1Checkpoint ? RETIRED_V1_CHECKPOINT_NOTICE : null);
+  }
+
+  override readonly isDurable = true;
+  override readonly durabilityWarning: string | null = null;
+
+  private constructor(store: FileTxStore, retiredCheckpointNotice: string | null) {
+    super(store, retiredCheckpointNotice);
+  }
+
+  /** The desktop app is single-window; the native store lock serializes disk writes. */
+  protected override async acquireTabLock(): Promise<boolean> {
+    return true;
+  }
+
+  protected override releaseTabLock(): void {
+    // single-tab by nature
+  }
+
+  protected override dispose(): void {
+    this.store.close();
+  }
+}
+
+/** Opens the desktop file store over `bridge` (IndexedDB-only `opts` fields are ignored). */
+export function createTauriFileStorageAdapter(bridge: TauriCoreBridge, opts?: StorageAdapterOptions): Promise<TauriFileStorage> {
+  return TauriFileStorage.open(bridge, opts);
+}
+
+/* ------------------------------------------------------------------ */
 /* Factory                                                             */
 /* ------------------------------------------------------------------ */
 
-/** Opens IndexedDB; falls back transparently to memory when storage is unavailable or upgrade fails. */
+/**
+ * Desktop (`opts.tauriBridge` or a detected `__TAURI__` runtime) opens the transactional
+ * file store; the Web opens IndexedDB. Both fall back transparently to memory when the
+ * store is unavailable, leaving an unreadable or failed-to-upgrade store untouched.
+ */
 export async function createStorageAdapter(options?: StorageAdapterOptions): Promise<StorageAdapter> {
+  const bridge: TauriCoreBridge | null =
+    options?.tauriBridge === undefined ? (getTauriBridge()?.core ?? null) : options.tauriBridge;
+  if (bridge !== null) {
+    try {
+      return await TauriFileStorage.open(bridge, options);
+    } catch (err) {
+      return new MemoryStorageAdapter(
+        err instanceof FileStoreError && err.reason === 'upgrade' ? FILE_STORE_UPGRADE_FALLBACK_WARNING : FILE_STORE_CORRUPT_WARNING,
+      );
+    }
+  }
   try {
     return await IndexedDBStorage.open(options);
   } catch (err) {

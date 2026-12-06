@@ -1,8 +1,8 @@
 // Fire Sharker v1.0 — Zero-dependency Tauri v2 runtime bridge.
 //
 // Desktop integration reads the `__TAURI__` global that Tauri injects when
-// `app.withGlobalTauri: true`, so the web bundle never links `@tauri-apps/*`
-// (`scripts/check-web-bundle.mjs` enforces this on `dist/`). Every accessor is
+// `app.withGlobalTauri: true`, so the web bundle never links the Tauri SDK npm
+// packages (`scripts/check-web-bundle.mjs` enforces this on `dist/`). Every accessor is
 // defensive: a missing or malformed global yields `null` and the host adapter
 // falls back to Web APIs.
 
