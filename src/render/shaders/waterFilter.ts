@@ -64,6 +64,12 @@ uniform float uCurrentSpeed;
 uniform float uWaterMode;
 uniform float uMaxValue;
 ${CHROMA_GATE_GLSL}
+// Fast periodic C1 cosine approximation (avoids expensive transcendental sin/cos in software WebGL).
+float fastCos(float x) {
+    float t = abs(fract(x * 0.15915494) * 2.0 - 1.0);
+    return 1.0 - 2.0 * t * t * (3.0 - 2.0 * t);
+}
+
 void main(void) {
     vec2 uv = clamp(vTextureCoord, uInputClamp.xy, uInputClamp.zw);
     vec4 c = texture(uTexture, uv);
@@ -81,16 +87,16 @@ void main(void) {
     float flow = uTime * max(0.25, uCurrentSpeed);
 
     // Dual-octave non-axis-aligned wave interference for organic specular caustics.
-    float w1 = sin(wp.x * 0.085 + wp.y * 0.032 - flow * 1.65)
-             * cos(wp.x * 0.048 - wp.y * 0.068 - flow * 1.15);
-    float w2 = sin(wp.x * 0.145 - wp.y * 0.095 + flow * 2.10)
-             * sin(wp.x * 0.072 + wp.y * 0.115 - flow * 1.40);
+    float w1 = fastCos(wp.x * 0.085 + wp.y * 0.032 - flow * 1.65 - 1.5708)
+             * fastCos(wp.x * 0.048 - wp.y * 0.068 - flow * 1.15);
+    float w2 = fastCos(wp.x * 0.145 - wp.y * 0.095 + flow * 2.10 - 1.5708)
+             * fastCos(wp.x * 0.072 + wp.y * 0.115 - flow * 1.40 - 1.5708);
     float caustic = smoothstep(0.18, 0.85, 0.5 + 0.34 * w1 + 0.24 * w2);
 
     // Current-aligned foam/shallow shimmer concentrated on brighter water pixels.
     float lum = max(rgb.r, max(rgb.g, rgb.b));
     float shallowMask = smoothstep(0.18, 0.42, lum);
-    float ripple = smoothstep(0.55, 0.96, sin(wp.y * 0.22 - flow * 2.6 + sin(wp.x * 0.11) * 1.8));
+    float ripple = smoothstep(0.55, 0.96, fastCos(wp.y * 0.22 - flow * 2.6 + fastCos(wp.x * 0.11) * 1.8 - 1.5708));
 
     // Mode-specific caustic highlight tint (strictly outside reserved magenta band).
     vec3 tint = vec3(0.72, 0.96, 1.0); // river / ocean / oasis cool aquamarine

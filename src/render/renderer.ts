@@ -1155,6 +1155,19 @@ export class PixiRenderer {
 
     app.stage.addChild(this.root);
     this.applyAccessibility();
+    // Pre-paint initial terrain rows & warm active WebGL2 filters BEFORE mounting canvas
+    // so frame 1 of combat has zero terrain-fill or shader-compile hitch.
+    if (this.terrainRibbon) {
+      this.ribbonUpdateScratch.scrollPx = 0;
+      this.terrainRibbon.update(this.ribbonUpdateScratch);
+    }
+    if (!this.shaderFallback && this.effectiveGraphicsQuality() !== 'retro') {
+      this.l0FilterArea.set(0, 0, RENDER_W, RENDER_H);
+      this.l0WaterFilterArea.set(0, 0, 144, RENDER_H);
+      this.l2aFilterArea.set(0, 0, RENDER_W, RENDER_H);
+      this.l3FilterArea.set(0, 0, RENDER_W, RENDER_H);
+      app.render();
+    }
     this.mountCanvas(app.canvas);
     return true;
   }
@@ -1294,12 +1307,13 @@ export class PixiRenderer {
       a11yFilter.clipToViewport = false;
     }
 
-    const useWater = shadersAllowed && this.waterFilter !== null;
+    const useWater = shadersAllowed && this.waterFilter !== null && (highTier || !this.isSoftwareWebGL);
     const useL0Light = shadersAllowed && this.l0LightFilter !== null;
     const useL2aLight = highTier && this.l2aLightFilter !== null;
     const useL3Light = highTier && this.l3LightFilter !== null;
 
-    this.l0ShaderActive = useL0Light;
+    const useShaderClouds = useL0Light && (highTier || !this.isSoftwareWebGL);
+    this.l0ShaderActive = useShaderClouds;
 
     // L0b_Water: WaterFilter only (parent L0_Terrain handles a11y ColorMatrixFilter)
     this.l0Water.filters = useWater && this.waterFilter ? [this.waterFilter] : null;
@@ -1399,8 +1413,12 @@ export class PixiRenderer {
     const outDevW = Math.max(1, Math.round(devW));
     const outDevH = Math.max(1, Math.round(devH));
     const eff = this.effectiveGraphicsQuality();
+    // On software WebGL in 'balanced' auto-tier, bypass the extra sceneRT + SharpBilinear blit
+    // so software rasterizers keep <= 2-frame latency headroom (full present pass runs on 'high'
+    // and on hardware WebGL in both 'high' & 'balanced').
+    const allowPresentForTier = eff === 'high' || (eff === 'balanced' && !this.isSoftwareWebGL);
     const wantPresentPass =
-      eff !== 'retro' &&
+      allowPresentForTier &&
       !this.shaderFallback &&
       mode === 'sharp_fit' &&
       !isExactInteger &&
@@ -1609,15 +1627,20 @@ export class PixiRenderer {
       return;
     }
 
+    const biome = biomeForSector(this.activeSectorId);
+    const highContrast = this.settings.colorBlindMode === 'high_contrast';
+    const reducedFlash = this.settings.reducedFlash;
+
     // Shake-compensated filterArea maps every filtered container to exact screen [0..540, 0..720]
     this.l0FilterArea.x = -shakeXPx;
     this.l0FilterArea.y = -shakeYPx;
     this.l0FilterArea.width = RENDER_W;
     this.l0FilterArea.height = RENDER_H;
 
+    // On sunken-gorge sectors, restrict WaterFilter strictly to the west river corridor (~73% less fill!)
     this.l0WaterFilterArea.x = -shakeXPx;
     this.l0WaterFilterArea.y = -shakeYPx;
-    this.l0WaterFilterArea.width = RENDER_W;
+    this.l0WaterFilterArea.width = biome.waterPlane === 'sunken_gorge' ? 144 : RENDER_W;
     this.l0WaterFilterArea.height = RENDER_H;
 
     this.l2aFilterArea.x = -shakeXPx;
@@ -1632,21 +1655,23 @@ export class PixiRenderer {
 
     // Deterministic interpolated sim time wrapped modulo 3600s (never performance.now())
     const simTime = (((world.tick + alpha) / 60) % 3600 + 3600) % 3600;
-    const biome = biomeForSector(this.activeSectorId);
-    const highContrast = this.settings.colorBlindMode === 'high_contrast';
-    const reducedFlash = this.settings.reducedFlash;
 
     if (this.waterFilter) {
-      const ws = this.waterUpdateScratch;
-      ws.time = simTime;
-      ws.scrollPx = (((this.scrollPxScratch * biome.deepParallaxRatio * RENDER_SCALE) % 2048) + 2048) % 2048;
-      ws.shakeXPx = shakeXPx;
-      ws.shakeYPx = shakeYPx;
-      ws.causticStrength = Math.min(0.06, biome.causticStrength) * (reducedFlash ? 0.5 : 1.0);
-      ws.currentSpeed = biome.waterCurrentSpeed;
-      ws.waterMode = biome.waterMode;
-      ws.maxValue = highContrast ? 0.40 : 0.46;
-      this.waterFilter.update(ws);
+      // Skip WaterFilter when the opaque Sector 1 Boss concrete apron completely occludes L0b_Water
+      const riverOccluded = biome.waterPlane === 'sunken_gorge' && world.timeline.segmentIndex >= 7;
+      this.waterFilter.enabled = !riverOccluded;
+      if (!riverOccluded) {
+        const ws = this.waterUpdateScratch;
+        ws.time = simTime;
+        ws.scrollPx = (((this.scrollPxScratch * biome.deepParallaxRatio * RENDER_SCALE) % 2048) + 2048) % 2048;
+        ws.shakeXPx = shakeXPx;
+        ws.shakeYPx = shakeYPx;
+        ws.causticStrength = Math.min(0.06, biome.causticStrength) * (reducedFlash ? 0.5 : 1.0);
+        ws.currentSpeed = biome.waterCurrentSpeed;
+        ws.waterMode = biome.waterMode;
+        ws.maxValue = highContrast ? 0.40 : 0.46;
+        this.waterFilter.update(ws);
+      }
     }
 
     const livingBoss = this.vfx.living.boss;
@@ -1672,7 +1697,7 @@ export class PixiRenderer {
     ls.hazeAlpha = biome.hazeAlpha;
     ls.scrollPx = (((this.scrollPxScratch * RENDER_SCALE) % 2048) + 2048) % 2048;
     ls.time = simTime;
-    ls.cloudShadowAlpha = biome.cloudShadowAlpha;
+    ls.cloudShadowAlpha = this.l0ShaderActive ? biome.cloudShadowAlpha : 0;
     ls.maxTerrainV = highContrast ? 0.44 : 0.52;
     ls.lightGain = 1.0;
     ls.shakeXPx = shakeXPx;
@@ -2565,10 +2590,16 @@ export class PixiRenderer {
     pool.end();
 
     // P1 + P2 shots live in the same 1.0-alpha 540×720 RT; one composite at the group alpha.
-    if (this.playerFireRT) {
-      app.renderer.render({ container: this.playerFireContainer, target: this.playerFireRT, clear: true, clearColor: TRANSPARENT_CLEAR });
+    // Skip clearing/blitting the full 540×720 RT when zero shots or muzzle flares are active.
+    if (samples.length === 0) {
+      this.playerFireSprite.visible = false;
+    } else {
+      this.playerFireSprite.visible = true;
+      if (this.playerFireRT) {
+        app.renderer.render({ container: this.playerFireContainer, target: this.playerFireRT, clear: true, clearColor: TRANSPARENT_CLEAR });
+      }
+      this.playerFireSprite.alpha = playerFireGroupAlpha(world.mode);
     }
-    this.playerFireSprite.alpha = playerFireGroupAlpha(world.mode);
 
     if (this.coverageOverlay) this.getLastCoverageStats();
   }

@@ -306,6 +306,11 @@ uniform vec4 uHazeTint;
 uniform vec4 uCloudParams;
 uniform vec4 uCaps;
 ${CHROMA_GATE_GLSL}
+float fastCos(float x) {
+    float t = abs(fract(x * 0.15915494) * 2.0 - 1.0);
+    return 1.0 - 2.0 * t * t * (3.0 - 2.0 * t);
+}
+
 void main(void) {
     vec2 uv = clamp(vTextureCoord, uInputClamp.xy, uInputClamp.zw);
     vec4 c = texture(uTexture, uv);
@@ -314,24 +319,28 @@ void main(void) {
         return;
     }
 
-    vec3 rgb = c.rgb / c.a;
+    vec3 rgb = (uLayerMode == 0 || c.a >= 0.999) ? c.rgb : (c.rgb / c.a);
     vec2 sp = vTextureCoord * uInputSize.xy + uOutputFrame.xy;
 
-    // Accumulate dynamic point/reactor/weapon lights (fixed bound 16 for driver compatibility).
+    // Accumulate dynamic point/reactor/weapon lights (zero-sqrt smooth cubic squared-distance falloff).
     vec3 dynLight = vec3(0.0);
-    for (int i = 0; i < 16; i++) {
-        if (i >= uLightCount) break;
-        vec4 pr = uLightsPosRad[i];
-        vec4 ci = uLightsColorInt[i];
-        float rad = max(1.0, pr.z);
-        float dist = length(sp - pr.xy);
-        if (dist < rad) {
-            float att = smoothstep(rad, 0.0, dist);
-            att *= att;
-            dynLight += ci.rgb * (ci.a * att);
+    if (uLightCount > 0) {
+        for (int i = 0; i < 16; i++) {
+            if (i >= uLightCount) break;
+            vec4 pr = uLightsPosRad[i];
+            vec2 dv = sp - pr.xy;
+            float rad = max(1.0, pr.z);
+            float r2 = rad * rad;
+            float d2 = dot(dv, dv);
+            if (d2 < r2) {
+                vec4 ci = uLightsColorInt[i];
+                float t = 1.0 - d2 / r2;
+                float att = t * t * t;
+                dynLight += ci.rgb * (ci.a * att);
+            }
         }
+        dynLight *= uCaps.y;
     }
-    dynLight *= uCaps.y;
 
     if (uLayerMode == 0) {
         // L0_Terrain: top-left golden sunlight warmth + diagonal scrolling cloud shadows + cool top haze.
@@ -343,8 +352,8 @@ void main(void) {
             vec2 cp = sp - uCaps.zw;
             cp.y -= uCloudParams.x * 1.35;
             cp.x += uCloudParams.y * 14.0;
-            float band1 = sin(cp.x * 0.0085 + cp.y * 0.0062);
-            float band2 = sin(cp.x * 0.0052 - cp.y * 0.0091 + 1.7);
+            float band1 = fastCos(cp.x * 0.0085 + cp.y * 0.0062 - 1.5708);
+            float band2 = fastCos(cp.x * 0.0052 - cp.y * 0.0091 + 0.1292);
             float cloudMask = smoothstep(0.18, 0.78, 0.5 * band1 + 0.5 * band2);
             rgb *= (1.0 - cloudMask * shadowAlpha);
         }

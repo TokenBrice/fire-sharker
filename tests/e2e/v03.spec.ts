@@ -269,6 +269,12 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
     await page.screenshot({ path: 'test-results/v03-gorge-flame-1280x720.png' });
 
+    // Keep P1 invulnerable during the deterministic capture + KeyC swap sequence so stray enemy shots cannot interrupt swap.
+    await page.evaluate(() => {
+      const p1 = window.__fireSharkerDebug?.getWorldState()?.players[0];
+      if (p1) p1.iFrames = 600;
+    });
+
     // Resize to 1920x1080 and confirm non-integer sharp_fit present pass + lighting + zero overflow.
     await page.setViewportSize({ width: 1920, height: 1080 });
     await waitForLayoutFrames(page, 4);

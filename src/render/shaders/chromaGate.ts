@@ -35,20 +35,18 @@ vec3 clampMaxValue(vec3 rgb, float maxV) {
 
 vec3 chromaGate(vec3 rgb) {
     vec3 c = clamp(rgb, 0.0, 1.0);
-    float cmax = max(c.r, max(c.g, c.b));
-    float cmin = min(c.r, min(c.g, c.b));
-    float d = cmax - cmin;
+    // H in [258, 352] strictly requires green to be the unique minimum channel.
+    if (c.g >= c.r || c.g >= c.b) {
+        return c;
+    }
+    float cmax = max(c.r, c.b);
+    float d = cmax - c.g;
     if (cmax <= 0.22 || d <= 1e-6) {
         return c;
     }
-    float h;
-    if (cmax == c.r) {
-        h = 60.0 * mod((c.g - c.b) / d, 6.0);
-    } else if (cmax == c.g) {
-        h = 60.0 * ((c.b - c.r) / d + 2.0);
-    } else {
-        h = 60.0 * ((c.r - c.g) / d + 4.0);
-    }
+    float h = (cmax == c.r)
+        ? 60.0 * mod((c.g - c.b) / d, 6.0)
+        : 60.0 * ((c.r - c.g) / d + 4.0);
     if (h < 0.0) {
         h += 360.0;
     }
@@ -78,20 +76,15 @@ export function applyChromaGateRgb(r: number, g: number, b: number): [number, nu
   const cr = clamp01(r);
   const cg = clamp01(g);
   const cb = clamp01(b);
-  const cmax = Math.max(cr, cg, cb);
-  const cmin = Math.min(cr, cg, cb);
-  const d = cmax - cmin;
+  if (cg >= cr || cg >= cb) {
+    return [cr, cg, cb];
+  }
+  const cmax = Math.max(cr, cb);
+  const d = cmax - cg;
   if (cmax <= CHROMA_GATE_MIN_V || d <= 1e-6) {
     return [cr, cg, cb];
   }
-  let h: number;
-  if (cmax === cr) {
-    h = 60.0 * glslMod((cg - cb) / d, 6.0);
-  } else if (cmax === cg) {
-    h = 60.0 * ((cb - cr) / d + 2.0);
-  } else {
-    h = 60.0 * ((cr - cg) / d + 4.0);
-  }
+  let h = cmax === cr ? 60.0 * glslMod((cg - cb) / d, 6.0) : 60.0 * ((cr - cg) / d + 4.0);
   if (h < 0.0) {
     h += 360.0;
   }
