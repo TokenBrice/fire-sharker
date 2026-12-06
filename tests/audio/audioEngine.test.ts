@@ -28,6 +28,7 @@ import {
 import {
   AUDIO_PLAYFIELD_W_FX,
   BEAM_SHOT_COOLDOWN_S,
+  BOSS_WARNING_DUCK,
   FLAME_SHOT_COOLDOWN_S,
   GRAZE_COOLDOWN_S,
   LEVEL_UP_COOLDOWN_S,
@@ -38,6 +39,9 @@ import {
   MAX_SHOT_BOOST_DB,
   POWER_STEP_PITCH,
   PROC_WINDOW_S,
+  RAIL_SHOT_COOLDOWN_S,
+  SECTOR_CLEAR_BOSS_DELAY_S,
+  SEEKER_SHOT_COOLDOWN_S,
   SFX_BANK,
   SfxRouter,
   avionicsSfxForKind,
@@ -2698,5 +2702,300 @@ describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Sting
     }
     expect(MIN_TEMPO_SCALE).toBe(0.75);
     expect(MAX_TEMPO_SCALE).toBe(1.25);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v0.4 WT1C — Seeker/Rail, Hades Progression, Klaxon Ducking & Arcade Cues
+// ---------------------------------------------------------------------------
+
+const V04_NEW_SFX_IDS: readonly SfxId[] = [
+  'shot_seeker',
+  'shot_seeker_hi',
+  'shot_rail',
+  'shot_rail_hi',
+  'shot_rail_hyper',
+  'boon_picked',
+  'hammer_picked',
+  'pom_overcharge',
+  'mirror_upgrade',
+  'sector_start',
+  'miniboss_caution',
+  'victory_flyoff',
+  'boss_enrage',
+  'boss_wind_cue',
+  'player_chilled',
+];
+
+const V04_NEW_PATCHES: readonly string[] = [
+  'sfx_seeker',
+  'psg_seeker_whoosh',
+  'sfx_rail_shot',
+  'sfx_rail_thump',
+  'sfx_pom_sparkle',
+  'sfx_radar_ping',
+  'sfx_mach_climb',
+  'sfx_wind_whistle',
+  'sfx_frost_chime',
+];
+
+describe('v0.4 WT1C — Seeker/Rail Weapons, Hades Progression, Klaxon Ducking & Victory Flyoff SFX', () => {
+  const sdb = (gain: number): number => 20 * Math.log10(gain);
+
+  it('registers all 15 new v0.4 SfxIds in SFX_BANK with valid patches, bounds, timings & finite audible stereo PCM', () => {
+    const bankKeys = Object.keys(SFX_BANK) as SfxId[];
+    for (const id of V04_NEW_SFX_IDS) {
+      expect(bankKeys, id).toContain(id);
+      const def = SFX_BANK[id];
+      expect(def.id).toBe(id);
+      expect(def.steps.length, `${id} non-empty`).toBeGreaterThanOrEqual(2);
+      expect(def.priority, `${id} does not encroach on PRIORITY_PROTECTED`).toBeLessThan(PRIORITY_PROTECTED);
+      expect(def.steps.some((st) => st.pan === 0), `${id} has centered step for pan law`).toBe(true);
+      for (const st of def.steps) {
+        expect(PATCH_BANK[st.patch], `${id} → ${st.patch}`).toBeDefined();
+        expect(st.vel, `${id} vel`).toBeGreaterThan(0);
+        expect(st.vel, `${id} vel <= 1`).toBeLessThanOrEqual(1);
+        expect(st.dur, `${id} dur > 0`).toBeGreaterThan(0);
+        expect(Math.abs(st.pan), `${id} pan <= 0.45`).toBeLessThanOrEqual(MAX_EVENT_PAN);
+      }
+
+      const core = makeCore();
+      core.triggerSfx(id);
+      const { L, R } = renderStereo(core, SR);
+      for (const [ch, buf] of [['L', L], ['R', R]] as const) {
+        const s = stats(buf);
+        expect(s.finite, `${id}.${ch} finite`).toBe(true);
+        expect(s.peak, `${id}.${ch} bounded`).toBeLessThanOrEqual(1);
+        expect(s.rms, `${id}.${ch} audible`).toBeGreaterThan(0.001);
+      }
+    }
+
+    // All 9 new v0.4 patches exist in PATCH_BANK and render finite, bounded, audible waveforms.
+    for (const name of V04_NEW_PATCHES) {
+      const patch = PATCH_BANK[name];
+      expect(patch, name).toBeDefined();
+      const core = makeCore();
+      core.noteOn(patch!.kind === 'psg' ? 6 : 0, name, 69, 1);
+      const s = stats(renderFrames(core, SR / 2, 'music'));
+      expect(s.finite, name).toBe(true);
+      expect(s.peak, `${name} bounded`).toBeLessThanOrEqual(1);
+      expect(s.rms, `${name} audible`).toBeGreaterThan(0.001);
+    }
+
+    // Signature v0.4 timings and musical profiles.
+    const span = (id: SfxId): number => Math.max(...SFX_BANK[id].steps.map((st) => st.at + st.dur));
+    expect(span('sector_start')).toBeCloseTo(0.18, 6);
+    expect(span('miniboss_caution')).toBeCloseTo(0.45, 6);
+    expect(SFX_BANK.miniboss_caution.steps.filter((st) => st.patch === 'sfx_radar_ping')).toHaveLength(2);
+    expect(SFX_BANK.hammer_picked.steps.some((st) => st.patch === 'anvil_clang')).toBe(true);
+    expect(SFX_BANK.hammer_picked.steps.filter((st) => st.patch === 'sfx_brass_stab').length).toBeGreaterThanOrEqual(3);
+    const pomArp = SFX_BANK.pom_overcharge.steps.filter((st) => st.patch === 'sfx_pom_sparkle').map((st) => st.note);
+    expect(pomArp.length).toBeGreaterThanOrEqual(5);
+    for (let i = 1; i < pomArp.length; i++) expect(pomArp[i]).toBeGreaterThan(pomArp[i - 1]!);
+  });
+
+  it('routes wpn_seeker and wpn_rail shots across Lv 1–6 including 4th-shot isHyperSabot Mach snap', () => {
+    expect(SEEKER_SHOT_COOLDOWN_S).toBe(0.09);
+    expect(RAIL_SHOT_COOLDOWN_S).toBe(0.09);
+
+    for (const [weapon, base, hi] of [
+      ['wpn_seeker', 'shot_seeker', 'shot_seeker_hi'],
+      ['wpn_rail', 'shot_rail', 'shot_rail_hi'],
+    ] as const) {
+      for (const value of [1, 2]) {
+        expect(sfxForEvent(ev('player_shot_fired', { weapon, value }))).toMatchObject({ id: base, gain: 1, pitch: 0 });
+      }
+      for (const value of [3, 4, 5, 6]) {
+        const res = sfxForEvent(ev('player_shot_fired', { weapon, value }));
+        expect(res?.id, `${weapon} Lv${value}`).toBe(hi);
+        expect(res!.gain, `${weapon} Lv${value} boost`).toBeGreaterThan(1);
+        expect(sdb(res!.gain), `${weapon} Lv${value} <= +2 dB`).toBeLessThanOrEqual(MAX_SHOT_BOOST_DB + 1e-9);
+      }
+      // Hi layer adds harmonic depth (more steps + lower note) while keeping the same cooldown.
+      const lowest = (id: SfxId): number => Math.min(...SFX_BANK[id].steps.map((st) => st.note));
+      expect(SFX_BANK[hi].steps.length).toBeGreaterThan(SFX_BANK[base].steps.length);
+      expect(lowest(hi)).toBeLessThan(lowest(base));
+      expect(SFX_BANK[hi].cooldown).toBe(SFX_BANK[base].cooldown);
+      // P2 keeps the +2 semitone detune.
+      expect(sfxForEvent(ev('player_shot_fired', { weapon, value: 2, pilot: 1 }))?.pitch).toBe(2);
+    }
+
+    // Seeker layers crisp FM chirp + subtle PSG thruster whoosh; Rail layers metallic crack + sub-thump.
+    expect(SFX_BANK.shot_seeker.steps.map((st) => PATCH_BANK[st.patch]!.kind)).toEqual(['fm', 'psg']);
+    expect(SFX_BANK.shot_rail.steps.map((st) => st.patch)).toEqual(['sfx_rail_shot', 'sfx_rail_thump']);
+
+    // 4th-shot Rail Hyper-Sabot routes cleanly at every weapon level and is never blocked by normal shot cooldown.
+    for (const kind of ['hyper', 'hyper_sabot', 'rail_hyper'] as const) {
+      for (const value of [1, 3, 6]) {
+        expect(sfxForEvent(ev('player_shot_fired', { weapon: 'wpn_rail', value, kind }))?.id).toBe('shot_rail_hyper');
+      }
+    }
+    expect(SFX_BANK.shot_rail_hyper.priority).toBeGreaterThan(SFX_BANK.shot_rail.priority);
+    expect(SFX_BANK.shot_rail_hyper.steps.some((st) => st.patch === 'sfx_rail_crack')).toBe(true);
+
+    const r = new SfxRouter();
+    expect(r.route([ev('player_shot_fired', { weapon: 'wpn_rail', value: 4, pilot: 0 })], 0).triggers.map((t) => t.sfx)).toEqual([
+      'shot_rail_hi',
+    ]);
+    // Immediately following Hyper-Sabot (inside normal rail cooldown) still triggers because it has its own key.
+    expect(
+      r.route([ev('player_shot_fired', { weapon: 'wpn_rail', value: 4, pilot: 0, kind: 'hyper_sabot' })], 0.05).triggers.map((t) => t.sfx),
+    ).toEqual(['shot_rail_hyper']);
+
+    // Lv 1→6 weapon_level_up compatibility: kind:'level' Lv 4–5 plays weapon_level_up, Lv 6 or kind:'max' plays weapon_level_max.
+    expect(sfxForEvent(ev('weapon_level_up', { kind: 'level', value: 4 }))?.id).toBe('weapon_level_up');
+    expect(sfxForEvent(ev('weapon_level_up', { kind: 'level', value: 5 }))?.id).toBe('weapon_level_up');
+    expect(sfxForEvent(ev('weapon_level_up', { kind: 'level', value: 6 }))?.id).toBe('weapon_level_max');
+    expect(sfxForEvent(ev('weapon_level_up', { kind: 'max', value: 6 }))?.id).toBe('weapon_level_max');
+  });
+
+  it('routes all new Hades progression, boss mechanics & arcade presentation AudioSimEvents cleanly and obeys stereo pan law', () => {
+    const cases: ReadonlyArray<readonly [AudioSimEvent, SfxId]> = [
+      [ev('boon_picked'), 'boon_picked'],
+      [ev('hammer_picked'), 'hammer_picked'],
+      [ev('pom_overcharge'), 'pom_overcharge'],
+      [ev('ui_craft', { kind: 'mirror' }), 'mirror_upgrade'],
+      [ev('ui_craft'), 'ui_craft'],
+      [ev('miniboss_warning'), 'miniboss_caution'],
+      [ev('victory_flyoff'), 'victory_flyoff'],
+      [ev('boss_enrage'), 'boss_enrage'],
+      [ev('boss_wind_cue'), 'boss_wind_cue'],
+      [ev('player_chilled'), 'player_chilled'],
+    ];
+    for (const [event, expectedId] of cases) {
+      expect(sfxForEvent(event)?.id, `${event.type}:${event.kind ?? ''}`).toBe(expectedId);
+    }
+    // beam_cancelled is an intentional silent VFX/sim event.
+    expect(sfxForEvent(ev('beam_cancelled'))).toBeNull();
+
+    // Pan law: xFx = 0 stays centered, xFx = W pans to +0.45, xFx = 1 pans to ~ -0.45.
+    const panCases: readonly AudioSimEvent['type'][] = [
+      'boon_picked',
+      'hammer_picked',
+      'pom_overcharge',
+      'miniboss_warning',
+      'victory_flyoff',
+      'boss_enrage',
+      'boss_wind_cue',
+      'player_chilled',
+    ];
+    for (const type of panCases) {
+      expect(new SfxRouter().route([ev(type, { xFx: 0 })], 0).triggers[0]?.pan, `${type} xFx=0`).toBe(0);
+      expect(new SfxRouter().route([ev(type, { xFx: AUDIO_PLAYFIELD_W_FX })], 0).triggers[0]?.pan, `${type} xFx=W`).toBeCloseTo(
+        MAX_EVENT_PAN,
+        6,
+      );
+      expect(new SfxRouter().route([ev(type, { xFx: 1 })], 0).triggers[0]?.pan, `${type} xFx=1`).toBeCloseTo(-MAX_EVENT_PAN, 3);
+    }
+
+    // player_chilled respects per-pilot cooldown so cryo zone edges never spam.
+    const r = new SfxRouter();
+    expect(r.route([ev('player_chilled', { pilot: 0 }), ev('player_chilled', { pilot: 0 })], 1).triggers).toHaveLength(1);
+    expect(r.route([ev('player_chilled', { pilot: 1 })], 1.05).triggers).toHaveLength(1);
+    expect(r.route([ev('player_chilled', { pilot: 0 })], 1.1).triggers).toHaveLength(0);
+    expect(r.route([ev('player_chilled', { pilot: 0 })], 1.3).triggers).toHaveLength(1);
+  });
+
+  it('applies −6 dB / 1.5 s music ducking to SFX_BANK.boss_warning klaxon', () => {
+    expect(BOSS_WARNING_DUCK).toEqual({ db: -6, hold: 1.5 });
+    expect(SFX_BANK.boss_warning.duck).toEqual({ db: -6, hold: 1.5 });
+    const r = new SfxRouter();
+    const res = r.route([ev('boss_warning')], 2.5);
+    expect(res.triggers.map((t) => t.sfx)).toEqual(['boss_warning']);
+    expect(res.ducks).toEqual([{ db: -6, hold: 1.5 }]);
+  });
+
+  it('delays sector_clear fanfare by +1.25 s when co-emitted with boss_defeated (order-independent, immediate when solo, cleared on reset)', () => {
+    expect(SECTOR_CLEAR_BOSS_DELAY_S).toBe(1.25);
+
+    // Case 1: boss_defeated + sector_cleared on same tick -> boss_defeat_chain immediate, sector_clear delayed +1.25 s.
+    const r = new SfxRouter();
+    const mutableClear: { type: 'sector_cleared'; xFx: number; pilot: number } = {
+      type: 'sector_cleared',
+      xFx: AUDIO_PLAYFIELD_W_FX,
+      pilot: 0,
+    };
+    const t0 = r.route([ev('boss_defeated'), mutableClear], 10);
+    expect(t0.triggers.map((t) => t.sfx)).toEqual(['boss_defeat_chain']);
+    expect(t0.ducks).toEqual([{ db: -6, hold: 2.6 }]);
+    expect(r.pendingDelayedCount).toBe(1);
+    expect(r.nextDelayedAt()).toBeCloseTo(11.25, 9);
+
+    // Mutating the reused SimEvent ring slot after routing must not corrupt the queued snapshot.
+    mutableClear.xFx = 0;
+
+    // Before +1.25 s: sector_clear has not fired yet.
+    expect(r.route([], 10.5).triggers).toEqual([]);
+    expect(r.route([], 11.24).triggers).toEqual([]);
+    expect(r.pendingDelayedCount).toBe(1);
+
+    // At exactly +1.25 s (age ~75, post-implosion): sector_clear fires cleanly with its snapshotted pan!
+    const tDue = r.route([], 11.25);
+    expect(tDue.triggers.map((t) => t.sfx)).toEqual(['sector_clear']);
+    expect(tDue.triggers[0]?.pan).toBeCloseTo(MAX_EVENT_PAN, 6);
+    expect(r.pendingDelayedCount).toBe(0);
+    expect(r.nextDelayedAt()).toBeNull();
+
+    // Subsequent ticks do not re-emit.
+    expect(r.route([], 11.5).triggers).toEqual([]);
+
+    // Case 2: reverse event order [sector_cleared, boss_defeated] still delays sector_clear by +1.25 s.
+    const rRev = new SfxRouter();
+    const rev0 = rRev.route([ev('sector_cleared'), ev('boss_defeated')], 20);
+    expect(rev0.triggers.map((t) => t.sfx)).toEqual(['boss_defeat_chain']);
+    expect(rRev.nextDelayedAt()).toBeCloseTo(21.25, 9);
+    expect(rRev.route([], 21.24).triggers).toEqual([]);
+    expect(rRev.route([], 21.25).triggers.map((t) => t.sfx)).toEqual(['sector_clear']);
+
+    // Case 3: standalone sector_cleared (no boss_defeated, e.g. boss timeout) plays immediately with 0 delay.
+    const rSolo = new SfxRouter();
+    const solo = rSolo.route([ev('sector_cleared')], 30);
+    expect(solo.triggers.map((t) => t.sfx)).toEqual(['sector_clear']);
+    expect(rSolo.pendingDelayedCount).toBe(0);
+
+    // Case 4: reset() drops any pending delayed fanfare cleanly.
+    const rReset = new SfxRouter();
+    rReset.route([ev('boss_defeated'), ev('sector_cleared')], 40);
+    expect(rReset.pendingDelayedCount).toBe(1);
+    rReset.reset();
+    expect(rReset.pendingDelayedCount).toBe(0);
+    expect(rReset.route([], 45).triggers).toEqual([]);
+  });
+
+  it('preserves 32-voice pool, priority-10 protection, 2/100ms proc cap, and leaves all 13 OST tracks passing DSP bounds untouched', () => {
+    expect(VOICE_COUNT).toBe(32);
+    expect(SFX_VOICE_COUNT).toBe(25);
+    expect(PRIORITY_PROTECTED).toBe(10);
+    expect(MAX_PROCS_PER_WINDOW).toBe(2);
+    expect(PROC_WINDOW_S).toBe(0.1);
+
+    // New weapon shots never steal music channels (0..6) or priority-10 protected voices.
+    const core = makeCore();
+    for (let ch = 0; ch < MUSIC_VOICE_COUNT; ch++) core.noteOn(ch, ch === 6 ? 'psg_hat_open' : 'brass_harmony', 60);
+    core.triggerSfx('shield_shatter');
+    const protectedOrders = core.voices.filter((v) => v.sfxId === 'shield_shatter').map((v) => v.startOrder);
+    for (let i = 0; i < 120; i++) {
+      core.triggerSfx(i % 3 === 0 ? 'shot_seeker_hi' : i % 3 === 1 ? 'shot_rail_hi' : 'shot_rail_hyper');
+    }
+    for (let ch = 0; ch < MUSIC_VOICE_COUNT; ch++) {
+      expect(core.voices[ch]?.active).toBe(true);
+      expect(core.voices[ch]?.sfxId).toBe('');
+    }
+    expect(core.voices.filter((v) => v.sfxId === 'shield_shatter').map((v) => v.startOrder)).toEqual(protectedOrders);
+
+    // All 13 YM2612 OST tracks still compile and render within strict DSP bounds untouched.
+    expect(ALL_TRACK_IDS).toHaveLength(13);
+    for (const id of ALL_TRACK_IDS) {
+      const track = getTrackDef(id);
+      const r = renderThroughSequencer(track, 3);
+      expect(r.ons, id).toBeGreaterThan(10);
+      for (const [ch, buf] of [['L', r.L], ['R', r.R]] as const) {
+        const s = stats(buf);
+        expect(s.finite, `${id}.${ch} finite`).toBe(true);
+        expect(s.peak, `${id}.${ch} <= 1`).toBeLessThanOrEqual(1);
+        expect(s.peak, `${id}.${ch} headroom <= 0.95`).toBeLessThanOrEqual(0.95);
+        expect(s.rms, `${id}.${ch} audible`).toBeGreaterThan(0.02);
+      }
+    }
   });
 });

@@ -1050,6 +1050,150 @@ export const SFX_CLUNK: FmPatch = {
   pitchSweep: { semitones: 10, time: 0.025 },
 };
 
+// ---------------------------------------------------------------------------
+// v0.4 SFX patches — Seeker / Rail weapons, Pom sparkle, radar, Mach & cryo
+// ---------------------------------------------------------------------------
+
+/** Volt-Seeker chirp: crisp rising 9-semitone FM micro-chirp, gentle level for low fatigue. */
+export const SFX_SEEKER: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_seeker',
+  alg: 4,
+  fb: 3,
+  ops: [
+    op(2, 30, 0, 0.045, 15, 0, 0.018),
+    op(1, 6, 0, 0.055, 15, 0, 0.02),
+    op(5, 38, 0, 0.035, 15, 0, 0.015, 2),
+    op(3, 14, 0, 0.045, 15, 0, 0.018, -1),
+  ],
+  gain: 0.28,
+  pitchSweep: { semitones: -9, time: 0.018 },
+};
+
+/** Subtle homing-thruster air whisper layered quietly under `sfx_seeker`. */
+export const PSG_SEEKER_WHOOSH: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_seeker_whoosh',
+  mode: 'white',
+  divider: 6,
+  attack: 0.004,
+  decay: 0.09,
+  sustain: 15,
+  release: 0.02,
+  gain: 0.11,
+};
+
+/** Cobalt Railgun shot: tight metallic tungsten crack with an 18-semitone snap. */
+export const SFX_RAIL_SHOT: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_rail_shot',
+  alg: 4,
+  fb: 6,
+  ops: [
+    op(11, 18, 0, 0.04, 15, 0, 0.018),
+    op(1, 8, 0, 0.05, 15, 0, 0.02),
+    op(7, 28, 0, 0.035, 15, 0, 0.015, 2),
+    op(3, 14, 0, 0.045, 15, 0, 0.018, -2),
+  ],
+  gain: 0.32,
+  pitchSweep: { semitones: 18, time: 0.012 },
+};
+
+/** Railgun magnetic breech sub-thump: punchy 14-semitone low drop. */
+export const SFX_RAIL_THUMP: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_rail_thump',
+  alg: 0,
+  fb: 1,
+  ops: [
+    op(1, 44, 0, 0.05, 15, 0, 0.02),
+    op(2, 42, 0, 0.04, 15, 0, 0.02),
+    op(1, 32, 0, 0.055, 15, 0, 0.02),
+    op(1, 0, 0, 0.075, 15, 0, 0.025),
+  ],
+  gain: 0.38,
+  pitchSweep: { semitones: 14, time: 0.018 },
+};
+
+/** Pom Overcharge sparkle: bright crystalline FM chime for rapid upward arpeggios. */
+export const SFX_POM_SPARKLE: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_pom_sparkle',
+  alg: 4,
+  fb: 0,
+  ops: [
+    op(11, 36, 0, 0.12, 15, 0, 0.08),
+    op(1, 4, 0, 0.16, 15, 0, 0.12),
+    op(3, 40, 0, 0.1, 15, 0, 0.08, 2),
+    op(2, 14, 0, 0.14, 15, 0, 0.1, -2),
+  ],
+  gain: 0.34,
+};
+
+/** Clean arcade radar ping for sector start & mini-boss caution alerts. */
+export const SFX_RADAR_PING: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_radar_ping',
+  alg: 4,
+  fb: 1,
+  ops: [
+    op(2, 38, 0, 0.1, 15, 0, 0.03),
+    op(1, 4, 0, 0.14, 15, 0, 0.04),
+    op(3, 46, 0, 0.08, 15, 0, 0.03, 1),
+    op(2, 18, 0, 0.1, 15, 0, 0.03),
+  ],
+  gain: 0.3,
+};
+
+/** Supersonic afterburner climb sweep: soaring 30-semitone upward jet scream. */
+export const SFX_MACH_CLIMB: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_mach_climb',
+  alg: 4,
+  fb: 5,
+  ops: [
+    op(1, 22, 0.02, 0.7, 15, 0, 0.12),
+    op(1, 4, 0.015, 0.75, 15, 0, 0.14, -2),
+    op(2, 30, 0.02, 0.6, 15, 0, 0.12),
+    op(2, 10, 0.015, 0.65, 15, 0, 0.14, 2),
+  ],
+  gain: 0.38,
+  pitchSweep: { semitones: -30, time: 0.32 },
+  vibrato: { rate: 12, cents: 24, delay: 0.1 },
+};
+
+/** Arctic crosswind gust whistle: eerie soft-attack howl with gentle drift. */
+export const SFX_WIND_WHISTLE: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_wind_whistle',
+  alg: 4,
+  fb: 1,
+  ops: [
+    op(1, 36, 0.06, 0.45, 15, 0, 0.1),
+    op(1, 8, 0.07, 0.45, 15, 0, 0.12, -1),
+    op(3, 44, 0.08, 0.35, 15, 0, 0.1),
+    op(2, 20, 0.07, 0.4, 15, 0, 0.12, 2),
+  ],
+  gain: 0.32,
+  pitchSweep: { semitones: -8, time: 0.18 },
+  vibrato: { rate: 7.5, cents: 32, delay: 0.04 },
+};
+
+/** Crystalline frost chime: shimmering high icy additive partials (×1 / ×5 / ×9 / ×13). */
+export const SFX_FROST_CHIME: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_frost_chime',
+  alg: 7,
+  fb: 0,
+  ops: [
+    op(1, 14, 0, 0.32, 15, 0, 0.14),
+    op(5, 22, 0, 0.24, 15, 0, 0.12, 2),
+    op(9, 26, 0, 0.18, 15, 0, 0.1, -3),
+    op(13, 30, 0, 0.14, 15, 0, 0.08, 1),
+  ],
+  gain: 0.36,
+};
+
 const ALL_PATCHES: readonly SynthPatch[] = [
   BASS_SLAP,
   LEAD_HEROIC,
@@ -1118,6 +1262,15 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   SFX_DISCHARGE,
   SFX_CLANG,
   SFX_CLUNK,
+  SFX_SEEKER,
+  PSG_SEEKER_WHOOSH,
+  SFX_RAIL_SHOT,
+  SFX_RAIL_THUMP,
+  SFX_POM_SPARKLE,
+  SFX_RADAR_PING,
+  SFX_MACH_CLIMB,
+  SFX_WIND_WHISTLE,
+  SFX_FROST_CHIME,
 ];
 
 /** Patch bank keyed by patch name (shared by the worklet and tests). */

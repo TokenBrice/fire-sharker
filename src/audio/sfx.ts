@@ -65,9 +65,11 @@ function bossChain(): SfxStep[] {
   return out;
 }
 
-/** Shot SFX retrigger windows matched to the v0.2 cadences (Beam 20/s, Shark Fire 12/s). */
+/** Shot SFX retrigger windows matched to the v0.2/v0.4 cadences (Beam 20/s, Shark Fire 12/s, Seeker/Rail 10/s). */
 export const BEAM_SHOT_COOLDOWN_S = 0.08;
 export const FLAME_SHOT_COOLDOWN_S = 0.065;
+export const SEEKER_SHOT_COOLDOWN_S = 0.09;
+export const RAIL_SHOT_COOLDOWN_S = 0.09;
 /**
  * Level-up fanfare dedupe window (seconds). Unlike the per-pilot shot cooldowns this one is
  * GLOBAL (per sound): when both Local 2P pilots level up on the same `P` icon, ONE clean
@@ -78,6 +80,10 @@ export const LEVEL_UP_COOLDOWN_S = 0.15;
 export const GLOBAL_COOLDOWN_SFX: ReadonlySet<SfxId> = new Set<SfxId>(['weapon_level_up', 'weapon_level_max']);
 /** Level-up fanfare: brief −3 dB music duck for 0.45 s. */
 export const LEVEL_UP_DUCK: DuckSpec = { db: -3, hold: 0.45 };
+/** Boss WARNING! klaxon duck: −6 dB for 1.5 s so the klaxon commands the mix during the 120t approach. */
+export const BOSS_WARNING_DUCK: DuckSpec = { db: -6, hold: 1.5 };
+/** Delay (seconds) applied to `sector_clear` when co-emitted with `boss_defeated` (~age 75, post-implosion). */
+export const SECTOR_CLEAR_BOSS_DELAY_S = 1.25;
 
 const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
   // --- Player weapons (low priority, rate-limited for low fatigue) ---
@@ -90,7 +96,21 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
   },
   shot_flame: { priority: 1, category: 'shot', cooldown: FLAME_SHOT_COOLDOWN_S, steps: [s('psg_flame', 60, 0, 0.06, 0.8)] },
   shot_beam: { priority: 1, category: 'shot', cooldown: BEAM_SHOT_COOLDOWN_S, steps: [s('sfx_beam', 81, 0, 0.07, 0.9)] },
-  // Lv 3–4: same voice + a sub-octave / low layer for harmonic weight (gain capped by the router).
+  /** Volt-Seeker Swarm: crisp FM chirp + subtle homing thruster whoosh (low fatigue). */
+  shot_seeker: {
+    priority: 1,
+    category: 'shot',
+    cooldown: SEEKER_SHOT_COOLDOWN_S,
+    steps: [s('sfx_seeker', 84, 0, 0.045, 0.85), s('psg_seeker_whoosh', 84, 0.008, 0.055, 0.55)],
+  },
+  /** Cobalt Hyper-Rail: tight metallic tungsten crack + punchy breech sub-thump. */
+  shot_rail: {
+    priority: 1,
+    category: 'shot',
+    cooldown: RAIL_SHOT_COOLDOWN_S,
+    steps: [s('sfx_rail_shot', 86, 0, 0.04, 0.85), s('sfx_rail_thump', 50, 0, 0.05, 0.7)],
+  },
+  // Lv 3–6: same voice + a sub-octave / low layer for harmonic weight (gain capped by the router).
   shot_spread_hi: {
     priority: 1,
     category: 'shot',
@@ -108,6 +128,38 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     category: 'shot',
     cooldown: BEAM_SHOT_COOLDOWN_S,
     steps: [s('sfx_beam', 81, 0, 0.07, 0.9), s('sfx_beam', 69, 0, 0.07, 0.45)],
+  },
+  shot_seeker_hi: {
+    priority: 1,
+    category: 'shot',
+    cooldown: SEEKER_SHOT_COOLDOWN_S,
+    steps: [
+      s('sfx_seeker', 84, 0, 0.045, 0.85),
+      s('psg_seeker_whoosh', 84, 0.008, 0.055, 0.55),
+      s('sfx_seeker', 72, 0, 0.055, 0.45),
+    ],
+  },
+  shot_rail_hi: {
+    priority: 1,
+    category: 'shot',
+    cooldown: RAIL_SHOT_COOLDOWN_S,
+    steps: [
+      s('sfx_rail_shot', 86, 0, 0.04, 0.85),
+      s('sfx_rail_thump', 50, 0, 0.05, 0.7),
+      s('sfx_rail_thump', 38, 0, 0.06, 0.5),
+    ],
+  },
+  /** 4th-shot Cobalt Hyper-Sabot: dramatic Mach crack + heavy breech thump + supersonic whip tail. */
+  shot_rail_hyper: {
+    priority: 2,
+    category: 'shot',
+    cooldown: RAIL_SHOT_COOLDOWN_S,
+    steps: [
+      s('sfx_rail_crack', 94, 0, 0.055, 0.95),
+      s('sfx_rail_thump', 36, 0, 0.09, 0.9),
+      s('psg_static', 88, 0, 0.05, 0.55, -0.2),
+      s('sfx_sweep_down', 86, 0.012, 0.12, 0.45, 0.2),
+    ],
   },
   wingman_shot: {
     priority: 2,
@@ -367,10 +419,11 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
   },
 
   // --- Boss ---
-  /** Two-tone industrial klaxon (E5 ↔ Bb4 tritone), three cycles. */
+  /** Two-tone industrial klaxon (E5 ↔ Bb4 tritone), three cycles, with −6 dB / 1.5 s music duck. */
   boss_warning: {
     priority: 9,
     category: 'alert',
+    duck: BOSS_WARNING_DUCK,
     steps: [
       s('sfx_alarm', 76, 0, 0.22, 0.85),
       s('sfx_alarm', 70, 0.25, 0.22, 0.85),
@@ -415,6 +468,33 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_alarm', 68, 0.94, 0.5, 1),
       s('sfx_alarm', 74, 0.94, 0.5, 0.9),
       s('psg_crash', 60, 0.94, 0.6, 0.5),
+    ],
+  },
+  /** Boss enrage overclock power-up surge: rising whine + sweep + roar into arc snap & overload stab. */
+  boss_enrage: {
+    priority: 9,
+    category: 'alert',
+    cooldown: 0.25,
+    steps: [
+      s('sfx_whine', 55, 0, 0.45, 0.85),
+      s('sfx_sweep_up', 52, 0.05, 0.4, 0.8, -0.25),
+      s('sfx_roar', 45, 0.12, 0.45, 0.75, 0.25),
+      s('sfx_arc_crack', 86, 0.32, 0.12, 0.85, -0.2),
+      s('sfx_alarm', 74, 0.38, 0.32, 0.9, -0.25),
+      s('sfx_alarm', 80, 0.38, 0.32, 0.85, 0.25),
+      s('sfx_boom', 33, 0.38, 0.38, 0.85),
+      s('psg_crash', 60, 0.38, 0.45, 0.55),
+    ],
+  },
+  /** Arctic crosswind gust whistle (S5 boss wind telegraph). */
+  boss_wind_cue: {
+    priority: 7,
+    category: 'alert',
+    cooldown: 0.3,
+    steps: [
+      s('sfx_wind_whistle', 82, 0, 0.32, 0.75),
+      s('psg_whoosh', 66, 0, 0.36, 0.55, -0.25),
+      s('sfx_wind_whistle', 87, 0.06, 0.26, 0.5, 0.25),
     ],
   },
   boss_attack_cue: {
@@ -477,6 +557,50 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     ],
   },
   boss_defeat_chain: { priority: 10, category: 'explosion', duck: { db: -6, hold: 2.6 }, steps: bossChain() },
+  /** Crystalline frost chime when pilot enters an S5 cryo zone. */
+  player_chilled: {
+    priority: 6,
+    category: 'alert',
+    cooldown: 0.25,
+    steps: [
+      s('sfx_frost_chime', 93, 0, 0.2, 0.8),
+      s('sfx_glass', 100, 0, 0.04, 0.65, -0.2),
+      s('sfx_frost_chime', 98, 0.045, 0.22, 0.75, 0.2),
+      s('psg_static', 96, 0.01, 0.06, 0.28),
+    ],
+  },
+  /** Subtle 0.18 s arcade radar chirp on Sector Start title card. */
+  sector_start: {
+    priority: 6,
+    category: 'system',
+    steps: [s('sfx_radar_ping', 86, 0, 0.06, 0.55), s('sfx_radar_ping', 93, 0.09, 0.09, 0.65)],
+  },
+  /** 0.45 s 2-ping caution radar alert for mid-sector Elite Mini-Bosses. */
+  miniboss_caution: {
+    priority: 8,
+    category: 'alert',
+    cooldown: 0.2,
+    steps: [
+      s('sfx_radar_ping', 84, 0, 0.14, 0.85),
+      s('sfx_alarm', 78, 0, 0.12, 0.45, -0.25),
+      s('psg_square', 96, 0.02, 0.04, 0.4, 0.25),
+      s('sfx_radar_ping', 91, 0.24, 0.21, 0.95),
+      s('sfx_alarm', 84, 0.24, 0.18, 0.5, 0.25),
+      s('psg_square', 96, 0.26, 0.05, 0.45, -0.25),
+    ],
+  },
+  /** Supersonic afterburner climb sweep for the 180-tick Plane Victory Dance fly-off. */
+  victory_flyoff: {
+    priority: 9,
+    category: 'alert',
+    steps: [
+      s('sfx_boom', 36, 0, 0.16, 0.7),
+      s('sfx_mach_climb', 76, 0, 0.55, 0.9),
+      s('psg_afterburner', 64, 0, 0.55, 0.75, -0.25),
+      s('psg_whoosh', 68, 0.04, 0.55, 0.65, 0.25),
+      s('sfx_bell', 98, 0.22, 0.35, 0.5),
+    ],
+  },
 
   // --- Pickups & rewards ---
   /** Ascending `P` triad: D6 F#6 A6 → D7. */
@@ -573,6 +697,60 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     ],
   },
   retrofit_select: { priority: 6, category: 'system', steps: [s('sfx_blip', 86, 0, 0.06), s('sfx_bell', 93, 0.06, 0.25)] },
+  /** Hades Sponsor Boon picked: radiant harmonic swell resolving into a bright chime triad. */
+  boon_picked: {
+    priority: 7,
+    category: 'system',
+    steps: [
+      s('sfx_sweep_up', 62, 0, 0.16, 0.55),
+      s('sfx_bell', 74, 0, 0.14, 0.75, -0.2),
+      s('sfx_bell', 78, 0.045, 0.14, 0.8, 0.2),
+      s('sfx_bell', 81, 0.09, 0.18, 0.85, -0.15),
+      s('sfx_chime', 86, 0.135, 0.32, 0.9),
+      s('sfx_bell', 98, 0.16, 0.35, 0.65, 0.2),
+    ],
+  },
+  /** Weapon Hammer picked: heavy anvil strike blooming into a rich D-major forge brass chord. */
+  hammer_picked: {
+    priority: 8,
+    category: 'system',
+    steps: [
+      s('anvil_clang', 69, 0, 0.24, 0.95),
+      s('sfx_boom', 38, 0, 0.28, 0.65),
+      s('psg_metal', 81, 0, 0.08, 0.55, -0.2),
+      s('sfx_clang', 62, 0.03, 0.32, 0.75, 0.2),
+      s('sfx_brass_stab', 62, 0.09, 0.42, 0.85, -0.2),
+      s('sfx_brass_stab', 69, 0.09, 0.42, 0.85, 0.2),
+      s('sfx_brass_stab', 74, 0.11, 0.44, 0.9),
+      s('sfx_brass_stab', 78, 0.11, 0.44, 0.85, -0.15),
+      s('sfx_bell', 86, 0.14, 0.5, 0.8, 0.15),
+    ],
+  },
+  /** Lv-6 surplus P Pom Overcharge: sparkling upward FM arpeggio (D6 → F#6 → A6 → C#7 → E7 → D7). */
+  pom_overcharge: {
+    priority: 7,
+    category: 'pickup',
+    steps: [
+      s('sfx_pom_sparkle', 86, 0, 0.08, 0.75),
+      s('sfx_pom_sparkle', 90, 0.045, 0.08, 0.8, -0.2),
+      s('sfx_pom_sparkle', 93, 0.09, 0.08, 0.85, 0.2),
+      s('sfx_pom_sparkle', 97, 0.135, 0.09, 0.9, -0.2),
+      s('sfx_pom_sparkle', 100, 0.18, 0.11, 0.95, 0.2),
+      s('sfx_bell', 98, 0.225, 0.34, 0.9),
+      s('sfx_chime', 102, 0.24, 0.32, 0.65, -0.15),
+    ],
+  },
+  /** Mirror of Night upgrade: crisp UI tactile click + luminous harmonic chime. */
+  mirror_upgrade: {
+    priority: 5,
+    category: 'ui',
+    steps: [
+      s('psg_square', 86, 0, 0.03, 0.55),
+      s('sfx_chime', 81, 0.01, 0.14, 0.75, -0.15),
+      s('sfx_chime', 88, 0.065, 0.18, 0.85, 0.15),
+      s('sfx_bell', 93, 0.12, 0.28, 0.9),
+    ],
+  },
   /** D minor → D major victory resolution. */
   sector_clear: {
     priority: 8,
@@ -774,6 +952,7 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
       const w = e.weapon ?? '';
       const level = e.value ?? 0;
       const hi = level >= 3;
+      const isHyper = (e.kind ?? '').toLowerCase().includes('hyper');
       const id: SfxId = w.includes('spread')
         ? hi
           ? 'shot_spread_hi'
@@ -786,7 +965,17 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
             ? hi
               ? 'shot_beam_hi'
               : 'shot_beam'
-            : 'shot_shark';
+            : w.includes('seeker')
+              ? hi
+                ? 'shot_seeker_hi'
+                : 'shot_seeker'
+              : w.includes('rail')
+                ? isHyper
+                  ? 'shot_rail_hyper'
+                  : hi
+                    ? 'shot_rail_hi'
+                    : 'shot_rail'
+                : 'shot_shark';
       return { id, pitch: e.pilot === 1 ? 2 : 0, gain: shotTierGain(level) };
     }
     case 'weapon_swapped':
@@ -853,7 +1042,9 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     }
     case 'weapon_level_up': {
       const level = e.value ?? 0;
-      if (e.kind === 'max' || level >= 4) return { id: 'weapon_level_max', pitch: 0, gain: 1 };
+      if (e.kind === 'max' || (e.kind !== 'level' && level >= 4) || level >= 6) {
+        return { id: 'weapon_level_max', pitch: 0, gain: 1 };
+      }
       return { id: 'weapon_level_up', pitch: level >= 3 ? LEVEL_UP_LV3_PITCH : 0, gain: 1 };
     }
     case 'weapon_level_down':
@@ -876,11 +1067,30 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
       return { id: 'boss_phase_shift', pitch: 0, gain: 1 };
     case 'boss_attack_cue':
       return { id: bossCueSfxForKind(e.kind), pitch: 0, gain: 1 };
+    case 'boon_picked':
+      return { id: 'boon_picked', pitch: 0, gain: 1 };
+    case 'hammer_picked':
+      return { id: 'hammer_picked', pitch: 0, gain: 1 };
+    case 'pom_overcharge':
+      return { id: 'pom_overcharge', pitch: 0, gain: 1 };
+    case 'boss_enrage':
+      return { id: 'boss_enrage', pitch: 0, gain: 1 };
+    case 'boss_wind_cue':
+      return { id: 'boss_wind_cue', pitch: 0, gain: 1 };
+    case 'player_chilled':
+      return { id: 'player_chilled', pitch: 0, gain: 1 };
+    case 'miniboss_warning':
+      return { id: 'miniboss_caution', pitch: 0, gain: 1 };
+    case 'victory_flyoff':
+      return { id: 'victory_flyoff', pitch: 0, gain: 1 };
+    case 'beam_cancelled':
+      return null;
+    case 'ui_craft':
+      return { id: (e.kind ?? '').includes('mirror') ? 'mirror_upgrade' : 'ui_craft', pitch: 0, gain: 1 };
     case 'ui_nav':
     case 'ui_confirm':
     case 'ui_cancel':
     case 'ui_error':
-    case 'ui_craft':
     case 'ui_blueprint_unlock':
     case 'ui_rank_up':
     case 'ui_threat_select':
@@ -919,12 +1129,22 @@ export interface SfxRouteResult {
 /** Lv 4 kills add the `kill_crunch` accent (tier from `enemy_destroyed.chain` or this tick's hits). */
 export const KILL_CRUNCH_MIN_TIER = 4;
 
+interface DelayedSfx {
+  readonly id: SfxId;
+  readonly gain: number;
+  readonly pitch: number;
+  readonly pan: number;
+  readonly pilot: number;
+  readonly dueAt: number;
+}
+
 export class SfxRouter {
   private readonly bank: Readonly<Record<SfxId, SfxDef>>;
   private readonly lastFired = new Map<string, number>();
   private lastGraze = -Infinity;
   private readonly explosionEnds: number[] = [];
   private readonly procTimes: number[] = [];
+  private readonly delayed: DelayedSfx[] = [];
   private readonly result: SfxRouteResult = { triggers: [], ducks: [] };
 
   constructor(bank: Readonly<Record<SfxId, SfxDef>> = SFX_BANK) {
@@ -943,11 +1163,27 @@ export class SfxRouter {
     return this.procTimes.length;
   }
 
+  /** Number of deferred triggers (e.g. post-boss-implosion `sector_clear` fanfare) waiting to fire. */
+  get pendingDelayedCount(): number {
+    return this.delayed.length;
+  }
+
+  /** AudioContext timestamp (seconds) of the next deferred trigger, or `null` when none are queued. */
+  nextDelayedAt(): number | null {
+    if (this.delayed.length === 0) return null;
+    let earliest = Infinity;
+    for (const item of this.delayed) {
+      if (item.dueAt < earliest) earliest = item.dueAt;
+    }
+    return earliest;
+  }
+
   reset(): void {
     this.lastFired.clear();
     this.lastGraze = -Infinity;
     this.explosionEnds.length = 0;
     this.procTimes.length = 0;
+    this.delayed.length = 0;
   }
 
   /**
@@ -960,11 +1196,34 @@ export class SfxRouter {
     res.ducks.length = 0;
     this.pruneExplosions(now);
     this.pruneProcs(now);
+    this.flushDelayed(now);
+    let hasBossDefeated = false;
+    for (const e of events) {
+      if (e.type === 'boss_defeated') {
+        hasBossDefeated = true;
+        break;
+      }
+    }
     let hitTier = 0;
     for (const e of events) {
       if (e.type === 'enemy_hit') hitTier = Math.max(hitTier, e.chain ?? 0);
       const r = sfxForEvent(e);
       if (!r) continue;
+      if (e.type === 'sector_cleared' && hasBossDefeated) {
+        const def = this.bank[r.id];
+        if (def) {
+          // Snapshot primitives now so reused zero-alloc SimEvent ring slots cannot mutate it.
+          this.delayed.push({
+            id: r.id,
+            gain: r.gain,
+            pitch: r.pitch,
+            pan: this.resolvePan(def, e),
+            pilot: e.pilot ?? 0,
+            dueAt: now + SECTOR_CLEAR_BOSS_DELAY_S,
+          });
+        }
+        continue;
+      }
       const admitted = this.push(r.id, r.gain, r.pitch, e, now);
       if (admitted && e.type === 'enemy_destroyed' && Math.max(e.chain ?? 0, hitTier) >= KILL_CRUNCH_MIN_TIER) {
         this.push('kill_crunch', 1, 0, e, now);
@@ -973,17 +1232,40 @@ export class SfxRouter {
     return res;
   }
 
+  private resolvePan(def: SfxDef, e: AudioSimEvent): number {
+    const hasCenteredStep = def.steps.some((st) => st.pan === 0);
+    return e.pan !== undefined
+      ? Math.max(-1, Math.min(1, e.pan))
+      : hasCenteredStep
+        ? panFromXFx(e.xFx)
+        : 0;
+  }
+
+  private flushDelayed(now: number): void {
+    const q = this.delayed;
+    if (q.length === 0) return;
+    let w = 0;
+    for (let r = 0; r < q.length; r++) {
+      const item = q[r] as DelayedSfx;
+      if (item.dueAt <= now + 1e-9) {
+        this.pushResolved(item.id, item.gain, item.pitch, item.pan, item.pilot, now);
+      } else {
+        q[w++] = item;
+      }
+    }
+    q.length = w;
+  }
+
   private push(id: SfxId, gain: number, pitch: number, e: AudioSimEvent, now: number): boolean {
     const def = this.bank[id];
-    if (!def || !this.admit(id, def, e, now)) return false;
+    if (!def) return false;
+    return this.pushResolved(id, gain, pitch, this.resolvePan(def, e), e.pilot ?? 0, now);
+  }
+
+  private pushResolved(id: SfxId, gain: number, pitch: number, pan: number, pilot: number, now: number): boolean {
+    const def = this.bank[id];
+    if (!def || !this.admit(id, def, pilot, now)) return false;
     const res = this.result;
-    const hasCenteredStep = def.steps.some((st) => st.pan === 0);
-    const pan =
-      e.pan !== undefined
-        ? Math.max(-1, Math.min(1, e.pan))
-        : hasCenteredStep
-          ? panFromXFx(e.xFx)
-          : 0;
     res.triggers.push({
       sfx: id,
       gain,
@@ -995,7 +1277,7 @@ export class SfxRouter {
     return true;
   }
 
-  private admit(id: SfxId, def: SfxDef, e: AudioSimEvent, now: number): boolean {
+  private admit(id: SfxId, def: SfxDef, pilot: number, now: number): boolean {
     if (def.category === 'graze') {
       // Global (not per-pilot) cap: max one graze tick per 50 ms.
       if (now - this.lastGraze < GRAZE_COOLDOWN_S - 1e-9) return false;
@@ -1015,7 +1297,7 @@ export class SfxRouter {
       return true;
     }
     if (def.cooldown > 0) {
-      const key = GLOBAL_COOLDOWN_SFX.has(id) ? id : `${id}:${e.pilot ?? 0}`;
+      const key = GLOBAL_COOLDOWN_SFX.has(id) ? id : `${id}:${pilot}`;
       const last = this.lastFired.get(key);
       if (last !== undefined && now - last < def.cooldown - 1e-9) return false;
       this.lastFired.set(key, now);
