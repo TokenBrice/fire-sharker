@@ -4,7 +4,7 @@ import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { FX_SCALE } from '@sim/constants';
 import { stepWorld } from '@sim/step';
-import { BIOME_THEMES, biomeForSector } from '@render/biomes';
+import { BIOME_IDS, BIOME_THEMES, biomeForSector } from '@render/biomes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
@@ -25,9 +25,12 @@ import {
   ROAD_HALF_WIDTH,
   Sector1TerrainField,
   apronBlend,
+  getTerrainFieldForSector,
+  registerTerrainFieldFactory,
   riverEnvelope,
   roadCenterX,
   screenYToWorldY,
+  unregisterTerrainFieldFactory,
   worldYToScreenY,
 } from '@render/terrain/sectorTerrainField';
 import {
@@ -42,7 +45,7 @@ import {
   paintTerraceStripRgba,
   paintWaterRibbonRgba,
 } from '@render/terrain/terrainRibbon';
-import type { SurfaceKind, TerrainBridgeAnchor, TerrainCanopyStamp } from '@render/terrain/types';
+import type { BridgeKind, SurfaceKind, TerrainBridgeAnchor, TerrainCanopyStamp } from '@render/terrain/types';
 import {
   GOLDEN_REPLAY_SEED,
   SECTOR1_ONLY_STEP_OPTS,
@@ -633,5 +636,103 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
 
     refRibbon.destroy();
     ribbon.destroy();
+  });
+
+  it('WT1B generalized 6-biome backdrops, 5 BridgeKinds, BiomeTerrainField registry & TerrainRibbon.setFieldAndTheme()', () => {
+    // 1. Audit all 6 BiomeThemeDef deep & water backdrops (Palette Law, iron_rail S<=0.44, distinct visual modes)
+    const waterSnapshots: Uint8ClampedArray[] = [];
+    for (const biomeId of BIOME_IDS) {
+      const theme = BIOME_THEMES[biomeId];
+      const deepBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+      paintDeepGorgeRgba(deepBuf, theme, false);
+      const deepAudit = auditTerrainRgbaBuffer(deepBuf, `L0a_${biomeId}`);
+      expect(deepAudit.checkedPixels, `L0a_${biomeId}`).toBeGreaterThan(50_000);
+      expect(deepAudit.violations, `L0a_${biomeId}`).toEqual([]);
+
+      const waterBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
+      paintWaterRibbonRgba(waterBuf, theme, false);
+      const waterAudit = auditTerrainRgbaBuffer(waterBuf, `L0b_${biomeId}`);
+      expect(waterAudit.checkedPixels, `L0b_${biomeId}`).toBeGreaterThan(50_000);
+      expect(waterAudit.violations, `L0b_${biomeId}`).toEqual([]);
+
+      if (biomeId === 'iron_rail') {
+        for (let i = 0; i < waterBuf.length; i += 4) {
+          if (waterBuf[i + 3]! === 0) continue;
+          const hsv = rgbToHsv(waterBuf[i]!, waterBuf[i + 1]!, waterBuf[i + 2]!);
+          expect(hsv.s, 'iron_rail slag S <= 0.44').toBeLessThanOrEqual(0.44 + 1e-6);
+        }
+      }
+      waterSnapshots.push(waterBuf);
+    }
+    // Every pair of biomes produces genuinely distinct water backdrop pixels
+    for (let i = 0; i < waterSnapshots.length; i++) {
+      for (let j = i + 1; j < waterSnapshots.length; j++) {
+        let diff = 0;
+        const a = waterSnapshots[i]!;
+        const b = waterSnapshots[j]!;
+        for (let k = 0; k < a.length; k += 16) {
+          if (a[k] !== b[k] || a[k + 1] !== b[k + 1] || a[k + 2] !== b[k + 2]) diff++;
+        }
+        expect(diff, `${BIOME_IDS[i]} vs ${BIOME_IDS[j]} water backdrop`).toBeGreaterThan(500);
+      }
+    }
+
+    // 2. Audit all 5 BridgeKinds (intact + destroyed) against 5-path Palette Law
+    const allBridgeKinds: readonly BridgeKind[] = ['road', 'rail', 'sea_causeway', 'slag_gantry', 'ice_truss'];
+    const s1Theme = BIOME_THEMES.emerald_foothills;
+    for (const kind of allBridgeKinds) {
+      for (const destroyed of [false, true]) {
+        const rgba = bakeBridgeStampRgba(s1Theme, kind, destroyed, false);
+        expect(rgba.length).toBe(BRIDGE_TEX_W * BRIDGE_TEX_H * 4);
+        const res = auditTerrainRgbaBuffer(rgba, `Bridge_${kind}_${destroyed ? 'ruin' : 'intact'}`);
+        expect(res.checkedPixels).toBeGreaterThan(500);
+        expect(res.violations).toEqual([]);
+      }
+    }
+
+    // 3. Field factory registry & TerrainRibbon.setFieldAndTheme() with synchronous initialScrollPx repaint
+    const customSector = 'sec_2_azure_armada' as const;
+    registerTerrainFieldFactory(customSector, (secId) => {
+      const f = new Sector1TerrainField(secId);
+      return f;
+    });
+    try {
+      const fieldS1 = getTerrainFieldForSector('sec_1_emerald_foothills');
+      const fieldS2 = getTerrainFieldForSector(customSector);
+      expect(fieldS1.hasDecorativeTrain).toBe(true);
+      expect(fieldS2.hasDecorativeTrain).toBe(false);
+      expect(fieldS1.waterCorridorBounds2x()).not.toBeNull();
+      expect(fieldS2.waterCorridorBounds2x()).toBeNull();
+
+      const parentL0 = new Container({ label: 'L0_Terrain_swap' });
+      const ribbon = new TerrainRibbon(parentL0, fieldS1, BIOME_THEMES.emerald_foothills);
+      const s1Vram = ribbon.getVramBytes();
+      expect(s1Vram).toBeGreaterThan(4 * 1024 * 1024);
+      expect(s1Vram).toBeLessThan(6 * 1024 * 1024);
+
+      const s1Sources = ribbon.getGpuSources();
+      expect(s1Sources.length).toBeGreaterThanOrEqual(5);
+
+      // Swap field + biome synchronously at initialScrollPx = 180
+      ribbon.setFieldAndTheme(fieldS2, BIOME_THEMES.ocean_fleet, 180);
+      const visibleAfterSwap = ribbon.readVisibleTerraceRgba(180);
+      expect(visibleAfterSwap.length).toBe(RENDER_W * RENDER_H * 4);
+      // Terrace pixels were painted cleanly (non-empty) and sources remain live
+      let opaqueCount = 0;
+      for (let i = 3; i < visibleAfterSwap.length; i += 4) {
+        if (visibleAfterSwap[i]! > 0) opaqueCount++;
+      }
+      expect(opaqueCount).toBeGreaterThan(100_000);
+      for (const src of ribbon.getGpuSources()) {
+        expect(src.destroyed).toBe(false);
+      }
+
+      ribbon.destroy();
+      for (const src of ribbon.getGpuSources()) {
+        expect(src.destroyed).toBe(true);
+      }
+    } finally {
+      unregisterTerrainFieldFactory(customSector);
+    }
   });
 });

@@ -8,7 +8,7 @@
  * Uses clean semantic effect kinds (`HuskKind`, `DebrisKind`, `WaterFxKind`, `SteamArcKind`)
  * so Wave 1 compiles and runs standalone without referencing Wave 2 `SpriteId`s.
  */
-import type { BossId, BossPartId, EnemyId, EnemyPathKind } from '@content/types';
+import type { AltitudeLayer, BossId, EnemyId, EnemyPathKind } from '@content/types';
 import {
   BOSS_RESERVED_SLOTS,
   FX_SCALE,
@@ -19,6 +19,7 @@ import {
 import type { SimEvent, SimEventSize } from '@sim/state/events';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { BIOME_THEMES, biomeForSector } from './biomes';
+import { BOSS_S1_CHAIN_BLAST_POINTS, getBossVisualSpec, type BossVisualSpec } from './bossVisuals';
 import { FX, PLAYFIELD_H, PLAYFIELD_W, V03_LIVING } from './palette';
 import type {
   SurfaceKind,
@@ -43,7 +44,7 @@ export type ActiveHuskKind = Exclude<HuskKind, 'none'>;
 
 export type DebrisKind = 'girder' | 'armor_plate' | 'hull_shard' | 'turret_cap';
 
-export type WaterFxKind = 'geyser' | 'ripple';
+export type WaterFxKind = 'geyser' | 'ripple' | 'slag_splash';
 
 export type SteamArcKind = 'steam_jet' | 'electric_arc';
 
@@ -196,19 +197,38 @@ export interface FreightTrainState {
   steamPhase: number;
 }
 
-export interface BossLivingState {
+export interface BossCoreLivingState {
+  readonly corePartId: string;
+  readonly armorGroup: number;
   armorBroken: boolean;
-  /** Retraction progress `[0..1]`; animated over 24 ticks by `boss_armor_broken`, steady-state derived from `world.boss`. */
+  /** Retraction progress `[0..1]` for this core's blast shutter. */
+  shutterOpenT: number;
+  shutterAnimRemainingTicks: number;
+  alive: boolean;
+  uid: number;
+}
+
+export interface BossLivingState {
+  bossId: string | null;
+  layer: AltitudeLayer;
+  armorBroken: boolean;
+  /** Primary core retraction progress `[0..1]`; animated over 24 ticks by `boss_armor_broken`, steady-state derived from `world.boss`. */
   shutterOpenT: number;
   shutterAnimRemainingTicks: number;
   scarTier: BossScarTier;
-  /** Wrecked socket flags in canonical `[fl, fr, rl, rr]` order. */
+  /** Per-core live state supporting both single-core (S1–S3/S5–S6) and dual-core (S4) bosses. */
+  readonly cores: BossCoreLivingState[];
+  /** Variable-length set of destroyed non-core hardpoint part IDs. */
+  readonly wreckedPartIds: Set<string>;
+  /** Backwards-compatible 4-slot view synced to the first 4 parts in `spec.parts`. */
   readonly wreckedSockets: [boolean, boolean, boolean, boolean];
   aliveHardpoints: number;
 }
 
 export interface BossWreckState {
   active: boolean;
+  bossId: string | null;
+  layer: AltitudeLayer;
   phase: BossWreckPhase;
   /** Sequencer age `0..119`, clocked strictly from `120 - world.timeline.sectorClearGraceTicks`. */
   ageTicks: number;
@@ -226,6 +246,7 @@ export interface BossWreckState {
   /** Separation gap (px) between port and starboard split hulk halves during `82..119`. */
   splitGapPx: number;
   fullDismantled: boolean;
+  readonly wreckedPartIds: Set<string>;
   readonly wreckedSockets: [boolean, boolean, boolean, boolean];
   detonationsFired: number;
   implosionFired: boolean;
@@ -234,6 +255,7 @@ export interface BossWreckState {
 export interface GroundDestroyedResult {
   readonly surface: SurfaceKind;
   readonly waterKill: boolean;
+  readonly slagSplash: boolean;
   readonly spawnCrater: boolean;
   readonly huskKind: HuskKind;
   readonly collapsedBridgeId: number | null;
@@ -350,41 +372,19 @@ const TRAIN_RAIL_ESTABLISHED_OFFSET_PX = 36;
 /** Spawn lead past `railStartWorldY` so the locomotive stays on `railBlend >= 0.8` all the way off-screen. */
 const TRAIN_RAIL_SPAWN_LEAD_PX = 144;
 
-/** Canonical Sector 1 Colossus turret socket offsets (logical px from boss center). */
-const BOSS_SOCKET_PART_IDS: readonly [BossPartId, BossPartId, BossPartId, BossPartId] = [
-  'boss_s1_colossus_turret_fl',
-  'boss_s1_colossus_turret_fr',
-  'boss_s1_colossus_turret_rl',
-  'boss_s1_colossus_turret_rr',
-];
-
-const BOSS_SOCKET_OFFSETS: readonly (readonly [number, number])[] = [
-  [-24, 14], // fl
-  [23, 14],  // fr
-  [-24, -16], // rl
-  [23, -16], // rr
+/** Fallback socket offsets used only when a defeated boss has no registered `BossVisualSpec`. */
+const FALLBACK_ARC_OFFSETS: readonly (readonly [number, number])[] = [
+  [-24, 14],
+  [23, 14],
+  [-24, -16],
+  [23, -16],
 ];
 
 /**
- * 14 port→starboard sweeping multi-stage chain-detonation points across the Colossus hull.
- * Fired every 4 ticks across ticks `12..64` (strictly inside the `12–68` detonation window).
+ * Default 14-point port→starboard sweeping multi-stage chain-detonation coordinates
+ * (re-exported from `BOSS_S1_CHAIN_BLAST_POINTS` for backwards-compatible unit tests).
  */
-export const BOSS_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = [
-  [-34, -8],
-  [-30, 12],
-  [-24, -16],
-  [-20, 14],
-  [-14, -4],
-  [-10, 16],
-  [-4, -14],
-  [2, 8],
-  [8, -12],
-  [14, 14],
-  [19, -4],
-  [24, 15],
-  [29, -15],
-  [34, 6],
-];
+export const BOSS_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = BOSS_S1_CHAIN_BLAST_POINTS;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pure Helpers (Zero State, Exported for Renderer & Tests)
@@ -536,8 +536,9 @@ export function wingtipContrails(
 // Internal Zero-GC Scratch & Cache Structures
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Optional `Sector1TerrainField` extensions consumed without mutating frozen `types.ts`. */
+/** Optional `BiomeTerrainField` / `Sector1TerrainField` extensions consumed cleanly. */
 interface TerrainFieldExt extends TerrainSurfaceSampler {
+  readonly hasDecorativeTrain?: boolean;
   setDestroyedBridges?(ids: ReadonlySet<number> | null): void;
   getRailStartWorldY?(): number | null;
   getApronStartWorldY?(): number | null;
@@ -567,9 +568,11 @@ interface BulletGroupScratch {
 
 interface BossLiveSnapshot {
   valid: boolean;
-  bossId: BossId | null;
+  bossId: BossId | string | null;
+  layer: AltitudeLayer;
   xPx: number;
   yPx: number;
+  wreckedPartIds: Set<string>;
   wreckedSockets: [boolean, boolean, boolean, boolean];
   fullDismantled: boolean;
 }
@@ -665,12 +668,16 @@ export class LivingWorldSystem {
     readonly [ContrailRibbon, ContrailRibbon],
   ];
 
-  /** Live Boss Colossus progression state (derived from `world.boss`). */
+  /** Live boss visual progression state (data-driven via `BossVisualSpec`). */
   readonly boss: BossLivingState = {
+    bossId: null,
+    layer: 'ground',
     armorBroken: false,
     shutterOpenT: 0,
     shutterAnimRemainingTicks: 0,
     scarTier: 0,
+    cores: [],
+    wreckedPartIds: new Set<string>(),
     wreckedSockets: [false, false, false, false],
     aliveHardpoints: 0,
   };
@@ -678,6 +685,8 @@ export class LivingWorldSystem {
   /** 0–119 tick Boss Wreck Actor & chain-detonation sequencer. */
   readonly bossWreck: BossWreckState = {
     active: false,
+    bossId: null,
+    layer: 'ground',
     phase: 'inactive',
     ageTicks: 0,
     baseX: 0,
@@ -690,6 +699,7 @@ export class LivingWorldSystem {
     showSplitHulk: false,
     splitGapPx: 0,
     fullDismantled: false,
+    wreckedPartIds: new Set<string>(),
     wreckedSockets: [false, false, false, false],
     detonationsFired: 0,
     implosionFired: false,
@@ -704,6 +714,7 @@ export class LivingWorldSystem {
   private readonly bulletGroupPool: BulletGroupScratch[];
   private readonly bulletGroupByUid = new Map<number, BulletGroupScratch>();
   private readonly canopyScratch: TerrainCanopyStamp[] = [];
+  private readonly aliveBossPartUidScratch = new Map<string, number>();
 
   private lastObservedTick = -1;
   private lastScrollPx = 0;
@@ -712,8 +723,10 @@ export class LivingWorldSystem {
   private readonly lastLiveBoss: BossLiveSnapshot = {
     valid: false,
     bossId: null,
+    layer: 'ground',
     xPx: PLAYFIELD_W * 0.5,
     yPx: 90,
+    wreckedPartIds: new Set<string>(),
     wreckedSockets: [false, false, false, false],
     fullDismantled: false,
   };
@@ -826,10 +839,14 @@ export class LivingWorldSystem {
     clearContrailRibbon(this.contrails[1][0]);
     clearContrailRibbon(this.contrails[1][1]);
 
+    this.boss.bossId = null;
+    this.boss.layer = 'ground';
     this.boss.armorBroken = false;
     this.boss.shutterOpenT = 0;
     this.boss.shutterAnimRemainingTicks = 0;
     this.boss.scarTier = 0;
+    this.boss.cores.length = 0;
+    this.boss.wreckedPartIds.clear();
     this.boss.wreckedSockets[0] = false;
     this.boss.wreckedSockets[1] = false;
     this.boss.wreckedSockets[2] = false;
@@ -839,6 +856,63 @@ export class LivingWorldSystem {
     this.resetBossWreck();
     this.lastLiveBoss.valid = false;
     this.lastLiveBoss.bossId = null;
+    this.lastLiveBoss.layer = 'ground';
+    this.lastLiveBoss.wreckedPartIds.clear();
+    this.lastLiveBoss.wreckedSockets[0] = false;
+    this.lastLiveBoss.wreckedSockets[1] = false;
+    this.lastLiveBoss.wreckedSockets[2] = false;
+    this.lastLiveBoss.wreckedSockets[3] = false;
+    this.lastLiveBoss.fullDismantled = false;
+  }
+
+  /**
+   * Purge all sector-scoped visual aftermath before swapping Sector Packs (PixiJS v8 teardown step c):
+   * husks, bossWreck, freight train, destroyed bridges, charred canopies, enemy recoils & ground cache.
+   */
+  clearSectorAftermath(): void {
+    this.huskCursor = 0;
+    for (const h of this.husks) {
+      h.active = false;
+      h.ageTicks = 0;
+      h.smokePhase = 0;
+    }
+    for (const c of this.groundCache) {
+      c.active = false;
+      c.consumed = false;
+      c.uid = 0;
+      c.enemyId = null;
+    }
+    this.seenInactiveSlotUid.fill(0);
+    this.consumedDeadSlotUids.clear();
+    this.recoil.clear();
+    this.destroyedBridgeIds.clear();
+    this.destroyedBridgeWorldY.clear();
+    this.syncDestroyedBridges();
+    this.charredCanopyIds.clear();
+    this.charredCanopyWorldY.clear();
+
+    this.train.active = false;
+    this.train.steamPhase = 0;
+
+    this.boss.bossId = null;
+    this.boss.layer = 'ground';
+    this.boss.armorBroken = false;
+    this.boss.shutterOpenT = 0;
+    this.boss.shutterAnimRemainingTicks = 0;
+    this.boss.scarTier = 0;
+    this.boss.cores.length = 0;
+    this.boss.wreckedPartIds.clear();
+    this.boss.wreckedSockets[0] = false;
+    this.boss.wreckedSockets[1] = false;
+    this.boss.wreckedSockets[2] = false;
+    this.boss.wreckedSockets[3] = false;
+    this.boss.aliveHardpoints = 0;
+
+    this.resetBossWreck();
+    this.lastLiveBoss.valid = false;
+    this.lastLiveBoss.bossId = null;
+    this.lastLiveBoss.layer = 'ground';
+    this.lastLiveBoss.wreckedPartIds.clear();
     this.lastLiveBoss.wreckedSockets[0] = false;
     this.lastLiveBoss.wreckedSockets[1] = false;
     this.lastLiveBoss.wreckedSockets[2] = false;
@@ -848,6 +922,8 @@ export class LivingWorldSystem {
 
   private resetBossWreck(): void {
     this.bossWreck.active = false;
+    this.bossWreck.bossId = null;
+    this.bossWreck.layer = 'ground';
     this.bossWreck.phase = 'inactive';
     this.bossWreck.ageTicks = 0;
     this.bossWreck.baseX = 0;
@@ -860,6 +936,7 @@ export class LivingWorldSystem {
     this.bossWreck.showSplitHulk = false;
     this.bossWreck.splitGapPx = 0;
     this.bossWreck.fullDismantled = false;
+    this.bossWreck.wreckedPartIds.clear();
     this.bossWreck.wreckedSockets[0] = false;
     this.bossWreck.wreckedSockets[1] = false;
     this.bossWreck.wreckedSockets[2] = false;
@@ -924,7 +1001,7 @@ export class LivingWorldSystem {
   ): GroundDestroyedResult {
     const biome = world ? biomeForSector(world.timeline.sectorId) : BIOME_THEMES.emerald_foothills;
     const collapsedBridgeId = biome.hasDestructibleBridges
-      ? this.tryCollapseBridgeNear(x, y, scrollPx)
+      ? this.tryCollapseBridgeNear(x, y, scrollPx, biome.waterMode)
       : null;
     this.charCanopiesNear(x, y, scrollPx);
 
@@ -936,6 +1013,30 @@ export class LivingWorldSystem {
       return {
         surface,
         waterKill: biome.waterKillGeysers,
+        slagSplash: false,
+        spawnCrater: false,
+        huskKind: 'none',
+        collapsedBridgeId,
+      };
+    }
+
+    if (surface === 'slag') {
+      this.emitSlagSplash(x, y, scrollPx);
+      return {
+        surface,
+        waterKill: false,
+        slagSplash: true,
+        spawnCrater: false,
+        huskKind: 'none',
+        collapsedBridgeId,
+      };
+    }
+
+    if (surface === 'cloud_abyss') {
+      return {
+        surface,
+        waterKill: false,
+        slagSplash: false,
         spawnCrater: false,
         huskKind: 'none',
         collapsedBridgeId,
@@ -949,6 +1050,7 @@ export class LivingWorldSystem {
     return {
       surface,
       waterKill: false,
+      slagSplash: false,
       spawnCrater: true,
       huskKind,
       collapsedBridgeId,
@@ -959,7 +1061,7 @@ export class LivingWorldSystem {
   handleBombBlast(x: number, y: number, scrollPx: number, world?: Readonly<WorldState>): void {
     const biome = world ? biomeForSector(world.timeline.sectorId) : BIOME_THEMES.emerald_foothills;
     if (biome.hasDestructibleBridges) {
-      this.tryCollapseBridgeNear(x, y, scrollPx);
+      this.tryCollapseBridgeNear(x, y, scrollPx, biome.waterMode);
     }
     this.charCanopiesNear(x, y, scrollPx);
   }
@@ -982,10 +1084,19 @@ export class LivingWorldSystem {
   }
 
   /** Kick off the 24-tick sliding blast-shutter animation + twin horizontal pressurized steam jets. */
-  handleBossArmorBroken(x: number, y: number): void {
+  handleBossArmorBroken(x: number, y: number, armorGroup?: number): void {
     this.boss.armorBroken = true;
     this.boss.shutterAnimRemainingTicks = BOSS_SHUTTER_ANIM_TICKS;
     this.boss.shutterOpenT = 0;
+    for (let i = 0; i < this.boss.cores.length; i++) {
+      const c = this.boss.cores[i]!;
+      if (armorGroup !== undefined && c.armorGroup !== armorGroup) continue;
+      if (!c.armorBroken || c.shutterOpenT < 0.05) {
+        c.armorBroken = true;
+        c.shutterAnimRemainingTicks = BOSS_SHUTTER_ANIM_TICKS;
+        c.shutterOpenT = 0;
+      }
+    }
     // Twin horizontal pressurized steam jets venting from left & right shutter seams.
     this.sink.spawnSteamArc(
       'steam_jet',
@@ -1119,7 +1230,12 @@ export class LivingWorldSystem {
 
   // ── Bridges & Water Geysers ────────────────────────────────────────────────
 
-  private tryCollapseBridgeNear(x: number, y: number, scrollPx: number): number | null {
+  private tryCollapseBridgeNear(
+    x: number,
+    y: number,
+    scrollPx: number,
+    waterMode: 'river' | 'ocean' | 'slag' | 'oasis' | 'ice' | 'cloud_sea' = 'river',
+  ): number | null {
     const bridge = this.sampler.findBridgeNear(x, y, scrollPx, BRIDGE_COLLAPSE_PAD_PX);
     if (!bridge || this.destroyedBridgeIds.has(bridge.id)) return null;
 
@@ -1148,16 +1264,25 @@ export class LivingWorldSystem {
       );
     }
 
-    // Twin muted cyan-grey water geysers & concentric ripples flanking the collapsed span.
+    // Twin biome-matched liquid splashes flanking the collapsed span (water geysers or molten slag splashes).
     const halfSpan = Math.max(8, Math.min(18, Math.round(bridge.spanW * 0.25)));
-    this.emitWaterGeyserAndRipple(bx - halfSpan, screenY, scrollPx);
-    this.emitWaterGeyserAndRipple(bx + halfSpan, screenY, scrollPx);
+    if (waterMode === 'slag' || bridge.kind === 'slag_gantry') {
+      this.emitSlagSplash(bx - halfSpan, screenY, scrollPx);
+      this.emitSlagSplash(bx + halfSpan, screenY, scrollPx);
+    } else {
+      this.emitWaterGeyserAndRipple(bx - halfSpan, screenY, scrollPx);
+      this.emitWaterGeyserAndRipple(bx + halfSpan, screenY, scrollPx);
+    }
     return bridge.id;
   }
 
   private emitWaterGeyserAndRipple(x: number, y: number, scrollPx: number): void {
     this.sink.spawnWaterFx('geyser', x, y, 7, 20 + Math.round(this.sink.rand() * 8), 22, scrollPx);
     this.sink.spawnWaterFx('ripple', x, y, 18 + Math.round(this.sink.rand() * 6), 0, 26, scrollPx);
+  }
+
+  private emitSlagSplash(x: number, y: number, scrollPx: number): void {
+    this.sink.spawnWaterFx('slag_splash', x, y, 9, 16 + Math.round(this.sink.rand() * 6), 24, scrollPx);
   }
 
   // ── Per-Tick World Observation (strictly read-only) ────────────────────────
@@ -1185,6 +1310,7 @@ export class LivingWorldSystem {
     const bullets = world.pools.enemyBullets;
     const limit = Math.min(bullets.length, this.lastSeenBulletUid.length);
     const bossCoreUid = world.boss.coreUid;
+    const bossCoreUids = world.boss.coreUids;
 
     // On mid-battle first attach, seed already-in-flight bullets (`ageTicks > 1`) so we do NOT
     // emit fake muzzle flashes/recoil/casings for old bullets (while preserving fresh shots `<= 1`).
@@ -1211,6 +1337,7 @@ export class LivingWorldSystem {
 
       if (b.sourceEnemyUid <= 0) continue;
       if (bossCoreUid > 0 && b.sourceEnemyUid === bossCoreUid) continue;
+      if (bossCoreUids.length > 0 && bossCoreUids.includes(b.sourceEnemyUid)) continue;
       if (b.ordnanceKind !== 'none') continue;
 
       let grp = this.bulletGroupByUid.get(b.sourceEnemyUid);
@@ -1351,8 +1478,16 @@ export class LivingWorldSystem {
 
   private observeFreightTrain(world: Readonly<WorldState>, scrollPx: number, tickAdvanced: boolean): void {
     const biome = biomeForSector(world.timeline.sectorId);
-    const seg = world.timeline.segmentIndex;
     const ext = this.sampler as TerrainFieldExt;
+    // Gate Sector 1's decorative freight train strictly on `field.hasDecorativeTrain` (or emerald_foothills default).
+    const hasDecorativeTrain =
+      ext.hasDecorativeTrain !== undefined ? ext.hasDecorativeTrain : biome.id === 'emerald_foothills';
+    if (!hasDecorativeTrain) {
+      this.train.active = false;
+      return;
+    }
+
+    const seg = world.timeline.segmentIndex;
     const railStartWorldY = ext.getRailStartWorldY ? ext.getRailStartWorldY() : null;
     const apronStartWorldY = ext.getApronStartWorldY ? ext.getApronStartWorldY() : null;
     const minEstablishedRailY =
@@ -1413,17 +1548,142 @@ export class LivingWorldSystem {
     }
   }
 
+  private syncBossCoresFromSpec(spec: BossVisualSpec | null): void {
+    const desiredCount = spec ? spec.cores.length : 0;
+    const needsRebuild =
+      this.boss.cores.length !== desiredCount ||
+      (spec !== null &&
+        spec.cores.some((c, idx) => this.boss.cores[idx]?.corePartId !== c.corePartId));
+    if (!needsRebuild) return;
+
+    this.boss.cores.length = 0;
+    if (spec) {
+      for (let i = 0; i < spec.cores.length; i++) {
+        const c = spec.cores[i]!;
+        this.boss.cores.push({
+          corePartId: c.corePartId,
+          armorGroup: c.armorGroup,
+          armorBroken: false,
+          shutterOpenT: 0,
+          shutterAnimRemainingTicks: 0,
+          alive: true,
+          uid: -1,
+        });
+      }
+    }
+  }
+
   private observeBoss(world: Readonly<WorldState>, isFirstAttach: boolean): void {
     const b = world.boss;
+    const spec = getBossVisualSpec(b.bossId);
 
     if (b.active && !b.defeated && !b.timedOut) {
       if (this.bossWreck.active) this.resetBossWreck();
       this.fullDismantleBannerEmitted = false;
 
-      // Steady armor-broken state derived directly from live `world.boss`.
-      const armorBroken = b.totalHardpoints > 0 && b.destroyedHardpoints >= b.totalHardpoints;
-      this.boss.armorBroken = armorBroken;
-      if (armorBroken) {
+      this.boss.bossId = b.bossId;
+      this.boss.layer = spec?.layer ?? 'ground';
+      this.syncBossCoresFromSpec(spec);
+
+      // Scan live boss part slots `0..BOSS_RESERVED_SLOTS-1` once (zero heap allocations).
+      this.aliveBossPartUidScratch.clear();
+      const limit = Math.min(BOSS_RESERVED_SLOTS, world.pools.enemies.length);
+      for (let i = 0; i < limit; i++) {
+        const slot = world.pools.enemies[i]!;
+        if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0) continue;
+        this.aliveBossPartUidScratch.set(slot.bossPartId, slot.uid);
+      }
+
+      // Derive variable-length wreckedPartIds & backwards-compatible 4-slot wreckedSockets from `spec.parts`.
+      this.boss.wreckedPartIds.clear();
+      let aliveCount = 0;
+      if (spec) {
+        for (let k = 0; k < spec.parts.length; k++) {
+          const partSpec = spec.parts[k]!;
+          const isAlive = this.aliveBossPartUidScratch.has(partSpec.partId);
+          if (isAlive) {
+            aliveCount++;
+          } else {
+            this.boss.wreckedPartIds.add(partSpec.partId);
+          }
+          if (k < 4) {
+            this.boss.wreckedSockets[k] = !isAlive;
+          }
+        }
+        for (let k = spec.parts.length; k < 4; k++) {
+          this.boss.wreckedSockets[k] = false;
+        }
+      } else {
+        for (let k = 0; k < 4; k++) this.boss.wreckedSockets[k] = false;
+      }
+      this.boss.aliveHardpoints = aliveCount;
+
+      // Update per-core armor/shutter/alive states cleanly for single-core and multi-core bosses.
+      const globalArmorBroken = b.totalHardpoints > 0 && b.destroyedHardpoints >= b.totalHardpoints;
+      let anyCoreBroken = globalArmorBroken;
+      if (spec && this.boss.cores.length > 0) {
+        for (let c = 0; c < this.boss.cores.length; c++) {
+          const coreState = this.boss.cores[c]!;
+          const coreSpec = spec.cores[c]!;
+          const liveUid = this.aliveBossPartUidScratch.get(coreSpec.corePartId);
+          if (liveUid !== undefined) {
+            coreState.alive = true;
+            coreState.uid = liveUid;
+          } else if (spec.cores.length === 1 && b.coreUid > 0) {
+            coreState.alive = b.coreHpSub > 0;
+            coreState.uid = b.coreUid;
+          } else {
+            coreState.alive = false;
+            coreState.uid = -1;
+          }
+
+          let groupParts = 0;
+          let aliveGroupParts = 0;
+          for (let p = 0; p < spec.parts.length; p++) {
+            const partSpec = spec.parts[p]!;
+            if (partSpec.armorGroup === coreSpec.armorGroup) {
+              groupParts++;
+              if (this.aliveBossPartUidScratch.has(partSpec.partId)) aliveGroupParts++;
+            }
+          }
+          const coreBroken =
+            spec.cores.length === 1
+              ? globalArmorBroken || (b.totalHardpoints === 0 && groupParts > 0 && aliveGroupParts === 0)
+              : globalArmorBroken || (groupParts > 0 && aliveGroupParts === 0);
+
+          const wasBroken = coreState.armorBroken;
+          coreState.armorBroken = coreBroken;
+          if (coreBroken) {
+            anyCoreBroken = true;
+            if (!wasBroken && !isFirstAttach && coreState.shutterAnimRemainingTicks === 0 && coreState.shutterOpenT < 0.01) {
+              // Start shutter slide automatically on multi-core group break if event did not target this group
+              coreState.shutterAnimRemainingTicks = BOSS_SHUTTER_ANIM_TICKS;
+              coreState.shutterOpenT = 0;
+            }
+            if (coreState.shutterAnimRemainingTicks > 0) {
+              coreState.shutterOpenT = Math.min(1, 1 - coreState.shutterAnimRemainingTicks / BOSS_SHUTTER_ANIM_TICKS);
+            } else {
+              coreState.shutterOpenT = 1;
+            }
+          } else {
+            coreState.shutterAnimRemainingTicks = 0;
+            coreState.shutterOpenT = 0;
+          }
+        }
+      }
+
+      // Keep top-level `boss.armorBroken` & `boss.shutterOpenT` synced cleanly with primary core.
+      this.boss.armorBroken = anyCoreBroken;
+      if (this.boss.cores.length > 0) {
+        const primary = this.boss.cores[0]!;
+        if (this.boss.shutterAnimRemainingTicks > 0) {
+          this.boss.shutterOpenT = Math.min(1, 1 - this.boss.shutterAnimRemainingTicks / BOSS_SHUTTER_ANIM_TICKS);
+          primary.shutterAnimRemainingTicks = this.boss.shutterAnimRemainingTicks;
+          primary.shutterOpenT = this.boss.shutterOpenT;
+        } else {
+          this.boss.shutterOpenT = primary.shutterOpenT;
+        }
+      } else if (anyCoreBroken) {
         if (this.boss.shutterAnimRemainingTicks > 0) {
           this.boss.shutterOpenT = Math.min(1, 1 - this.boss.shutterAnimRemainingTicks / BOSS_SHUTTER_ANIM_TICKS);
         } else {
@@ -1436,30 +1696,14 @@ export class LivingWorldSystem {
 
       this.boss.scarTier = computeBossScarTier(b.coreHpSub, b.coreMaxHpSub);
 
-      // Derive wrecked sockets from live `world.pools.enemies` slots 0..BOSS_RESERVED_SLOTS-1.
-      let aliveMask = 0;
-      let aliveCount = 0;
-      const limit = Math.min(BOSS_RESERVED_SLOTS, world.pools.enemies.length);
-      for (let i = 0; i < limit; i++) {
-        const slot = world.pools.enemies[i]!;
-        if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0) continue;
-        for (let k = 0; k < 4; k++) {
-          if (slot.bossPartId === BOSS_SOCKET_PART_IDS[k]) {
-            aliveMask |= 1 << k;
-            aliveCount++;
-          }
-        }
-      }
-      this.boss.aliveHardpoints = aliveCount;
-      for (let k = 0; k < 4; k++) {
-        this.boss.wreckedSockets[k] = (aliveMask & (1 << k)) === 0;
-      }
-
       // Capture last live articulation snapshot for seamless defeat transition even if event dropped.
       this.lastLiveBoss.valid = true;
       this.lastLiveBoss.bossId = b.bossId;
+      this.lastLiveBoss.layer = this.boss.layer;
       this.lastLiveBoss.xPx = b.x / FX_SCALE;
       this.lastLiveBoss.yPx = b.y / FX_SCALE;
+      this.lastLiveBoss.wreckedPartIds.clear();
+      for (const pid of this.boss.wreckedPartIds) this.lastLiveBoss.wreckedPartIds.add(pid);
       this.lastLiveBoss.wreckedSockets[0] = this.boss.wreckedSockets[0];
       this.lastLiveBoss.wreckedSockets[1] = this.boss.wreckedSockets[1];
       this.lastLiveBoss.wreckedSockets[2] = this.boss.wreckedSockets[2];
@@ -1475,29 +1719,39 @@ export class LivingWorldSystem {
         Math.min(SECTOR_CLEAR_GRACE_TICKS - 1, SECTOR_CLEAR_GRACE_TICKS - world.timeline.sectorClearGraceTicks),
       );
       if (!this.bossWreck.active) {
+        const wreckBossId = this.lastLiveBoss.valid && this.lastLiveBoss.bossId ? this.lastLiveBoss.bossId : b.bossId;
+        const wreckSpec = getBossVisualSpec(wreckBossId);
         const baseX = this.lastLiveBoss.valid ? this.lastLiveBoss.xPx : b.x / FX_SCALE;
         const baseY = this.lastLiveBoss.valid ? this.lastLiveBoss.yPx : b.y / FX_SCALE;
         const fullDismantled = b.fullDismantled || this.lastLiveBoss.fullDismantled;
         this.bossWreck.active = true;
+        this.bossWreck.bossId = wreckBossId;
+        this.bossWreck.layer = wreckSpec?.layer ?? this.lastLiveBoss.layer;
         this.bossWreck.baseX = baseX;
         this.bossWreck.baseY = baseY;
         this.bossWreck.x = baseX;
         this.bossWreck.y = baseY;
         this.bossWreck.fullDismantled = fullDismantled;
+        this.bossWreck.wreckedPartIds.clear();
+        if (fullDismantled && wreckSpec) {
+          for (const p of wreckSpec.parts) this.bossWreck.wreckedPartIds.add(p.partId);
+        } else {
+          for (const pid of this.lastLiveBoss.wreckedPartIds) this.bossWreck.wreckedPartIds.add(pid);
+        }
         for (let k = 0; k < 4; k++) {
           this.bossWreck.wreckedSockets[k] = fullDismantled ? true : this.lastLiveBoss.wreckedSockets[k]!;
         }
+        const blastLen = wreckSpec && wreckSpec.chainBlastPoints.length > 0
+          ? wreckSpec.chainBlastPoints.length
+          : BOSS_CHAIN_BLAST_POINTS.length;
         if (isFirstAttach && age > 0) {
-          // Mid-wreck attach (e.g. tick 110): initialize pose & counters directly without
-          // replaying past chain detonations, arcs, or implosion explosions.
           this.bossWreck.detonationsFired =
-            age < 12 ? 0 : Math.min(BOSS_CHAIN_BLAST_POINTS.length, Math.floor((age - 12) / 4) + 1);
+            age < 12 ? 0 : Math.min(blastLen, Math.floor((age - 12) / 4) + 1);
           this.bossWreck.implosionFired = age >= 68;
           this.lastWreckAge = age;
           this.fullDismantleBannerEmitted = fullDismantled;
         } else {
           this.lastWreckAge = -1;
-          // Fallback banner emission if `boss_defeated` event was dropped from a full event ring.
           if (fullDismantled && !this.fullDismantleBannerEmitted) {
             this.fullDismantleBannerEmitted = true;
             this.sink.spawnCallout('FULL DISMANTLE!', FX.fireYellow, PLAYFIELD_W / 2, PLAYFIELD_H / 2 - 40, true);
@@ -1571,12 +1825,18 @@ export class LivingWorldSystem {
     const w = this.bossWreck;
     const bx = w.baseX;
     const by = w.baseY;
+    const spec = getBossVisualSpec(w.bossId);
+    const arcOffsets =
+      spec && spec.arcSocketOffsets.length > 0 ? spec.arcSocketOffsets : FALLBACK_ARC_OFFSETS;
+    const blastPoints =
+      spec && spec.chainBlastPoints.length > 0 ? spec.chainBlastPoints : BOSS_CHAIN_BLAST_POINTS;
 
     // Ticks 0–12: seizure tremble + blue electrical arcs across sockets.
     if (age < 12) {
       if (age % 2 === 0) {
-        const sA = BOSS_SOCKET_OFFSETS[(age >> 1) % 4]!;
-        const sB = BOSS_SOCKET_OFFSETS[((age >> 1) + 1) % 4]!;
+        const len = arcOffsets.length;
+        const sA = arcOffsets[(age >> 1) % len]!;
+        const sB = arcOffsets[((age >> 1) + 1) % len]!;
         this.sink.spawnSteamArc(
           'electric_arc',
           bx + sA[0],
@@ -1613,7 +1873,7 @@ export class LivingWorldSystem {
       const offset = age - 12;
       if (offset % 4 === 0) {
         const blastIdx = offset / 4;
-        const pt = BOSS_CHAIN_BLAST_POINTS[blastIdx];
+        const pt = blastPoints[blastIdx];
         if (pt) {
           const ex = bx + pt[0];
           const ey = by + pt[1];
@@ -1682,7 +1942,7 @@ export class LivingWorldSystem {
 
     if (age > 68 && age < 82) {
       if (age % 3 === 0) {
-        const s = BOSS_SOCKET_OFFSETS[age % 4]!;
+        const s = arcOffsets[age % arcOffsets.length]!;
         this.sink.spawnSteamArc(
           'electric_arc',
           bx,
@@ -1755,12 +2015,21 @@ export class LivingWorldSystem {
       }
     }
 
-    // 2. Advance 24-tick boss blast-shutter slide animation.
+    // 2. Advance 24-tick boss blast-shutter slide animation (top-level + per-core).
     if (this.boss.shutterAnimRemainingTicks > 0) {
       this.boss.shutterAnimRemainingTicks--;
       this.boss.shutterOpenT = Math.min(1, 1 - this.boss.shutterAnimRemainingTicks / BOSS_SHUTTER_ANIM_TICKS);
     } else if (this.boss.armorBroken) {
       this.boss.shutterOpenT = 1;
+    }
+    for (let i = 0; i < this.boss.cores.length; i++) {
+      const c = this.boss.cores[i]!;
+      if (c.shutterAnimRemainingTicks > 0) {
+        c.shutterAnimRemainingTicks--;
+        c.shutterOpenT = Math.min(1, 1 - c.shutterAnimRemainingTicks / BOSS_SHUTTER_ANIM_TICKS);
+      } else if (c.armorBroken) {
+        c.shutterOpenT = 1;
+      }
     }
 
     // 3. Age charred ground husks & emit lazy dark smoke (alpha <= 0.40).

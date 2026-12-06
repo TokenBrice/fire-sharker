@@ -221,8 +221,8 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       roadMark: 0x766c55,
       deepWater: 0x28201b,
       midWater: 0x3b2c23,
-      shallowWater: 0x4f392c,
-      waterLight: 0x644838,
+      shallowWater: 0x4f3a2d,
+      waterLight: 0x644939,
       waterFoam: 0x785a47,
       structDark: 0x25272a,
       structMid: 0x383c40,
@@ -414,16 +414,29 @@ export const BIOME_IDS: readonly BiomeId[] = [
   'sky_armada',
 ];
 
-const SECTOR_BIOME_MAP: Readonly<Record<string, BiomeId>> = {
+export type BiomeSectorId =
+  | SectorId
+  | 'sec_2_azure_armada'
+  | 'sec_3_foundry_rail'
+  | 'sec_4_scorched_dune'
+  | 'sec_5_frostbound'
+  | 'sec_5_frostbound_perimeter'
+  | 'sec_6_sky_citadel';
+
+export const SECTOR_BIOME_MAP: Readonly<Record<BiomeSectorId, BiomeId>> = {
   sec_1_emerald_foothills: 'emerald_foothills',
   sec_2_azure_armada: 'ocean_fleet',
   sec_3_foundry_rail: 'iron_rail',
   sec_4_scorched_dune: 'sun_canyon',
+  sec_5_frostbound: 'arctic_citadel',
   sec_5_frostbound_perimeter: 'arctic_citadel',
   sec_6_sky_citadel: 'sky_armada',
 };
 
-/** Resolve active `BiomeThemeDef` for any campaign `SectorId` (falls back to Sector 1). */
-export function biomeForSector(sectorId: SectorId | string): BiomeThemeDef {
-  return BIOME_THEMES[SECTOR_BIOME_MAP[sectorId] ?? 'emerald_foothills'];
+/** Resolve active `BiomeThemeDef` for any campaign `BiomeSectorId` (falls back to Sector 1). */
+export function biomeForSector(sectorId: BiomeSectorId | (string & {})): BiomeThemeDef {
+  const biomeId =
+    (SECTOR_BIOME_MAP as Readonly<Record<string, BiomeId | undefined>>)[sectorId] ??
+    'emerald_foothills';
+  return BIOME_THEMES[biomeId];
 }

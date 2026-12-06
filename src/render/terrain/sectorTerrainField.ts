@@ -14,15 +14,30 @@
  *  - Deterministic steel river bridges (`road` in Seg 1–3, `rail` in Seg 4–6) and
  *    organic circular pine canopy clusters placed strictly on `'turf'`.
  */
-import type { SectorId } from '@content/types';
-import { biomeForSector } from '../biomes';
-import { PLAYFIELD_H, PLAYFIELD_W } from '../palette';
+import { RENDER_SCALE, RENDER_W } from '@content/display';
+import { biomeForSector, type BiomePalette, type BiomeSectorId, type BiomeThemeDef, type WaterShaderMode } from '../biomes';
+import { PLAYFIELD_H, PLAYFIELD_W, V03_LIVING } from '../palette';
+import {
+  GORGE_SHADOW_HEX,
+  RIVER_ENVELOPE_MAX_X_2X,
+  bayerAt,
+  ihash,
+  paintDeepGorgeRgba,
+  paintWaterRibbonRgba,
+  pickRamp4,
+  pickRamp5,
+  vnoise,
+  writePx,
+} from './backdropRaster';
 import type {
+  BiomeTerrainField,
+  BridgeKind,
+  PaintTerraceRowsParams,
   SurfaceKind,
   TerrainBridgeAnchor,
   TerrainCanopyStamp,
-  TerrainSurfaceSampler,
   TerrainTransitionRecord,
+  WaterCorridorBounds2x,
 } from './types';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -191,6 +206,119 @@ export function railBlend(
   return enter * exit;
 }
 
+/**
+ * Darker weathered ferro-concrete slab ramp for Seg 7–8 Fortress Staging Apron
+ * (target V ≈ 0.24–0.30, S <= 0.16, strictly palette-law & 4-CVD safe so 2P 0.40α Shark Fire pops).
+ */
+const CONCRETE_SEAM_DARK = 0x1b1e20;
+const CONCRETE_SLAB_DARK = 0x282c2e;
+const CONCRETE_SLAB_MID = 0x323739;
+const CONCRETE_SLAB_LIGHT = 0x3c4143;
+const CONCRETE_SLAB_BEVEL = 0x484e50;
+
+/** Smooth continuous meadow elevation field (logical coords). */
+function hillField(lx: number, wy: number): number {
+  const h1 =
+    0.5 +
+    0.26 * Math.sin(lx * 0.028 + wy * 0.0085) +
+    0.24 * Math.cos(lx * 0.019 - wy * 0.0115);
+  const h2 = vnoise(lx * 0.045, wy * 0.045);
+  return h1 * 0.62 + h2 * 0.38;
+}
+
+/** Evaluate high-craft variegated meadow turf color strictly from `theme.palette`. */
+function sampleMeadowHex(
+  px: number,
+  worldRow2x: number,
+  lx: number,
+  wy: number,
+  pal: BiomePalette,
+  sunDir: readonly [number, number],
+): number {
+  const h = hillField(lx, wy);
+  const hx = hillField(lx + 2.0, wy) - hillField(lx - 2.0, wy);
+  const hy = hillField(lx, wy + 2.0) - hillField(lx, wy - 2.0);
+  const slopeLight = -(hx * sunDir[0] - hy * sunDir[1]) * 1.45;
+  const cellX = px >> 1;
+  const cellY = worldRow2x >> 1;
+  const tuftHash = ihash(cellX, cellY);
+  const micro = (tuftHash - 0.5) * 0.1;
+
+  const mossNoise = vnoise(lx * 0.085 + 17, wy * 0.085 - 11);
+  const mossDip = mossNoise > 0.68 ? -((mossNoise - 0.68) / 0.32) * 0.24 : 0;
+  const tuftNoise = vnoise(lx * 0.13 - 9, wy * 0.13 + 23);
+  const tuftLift =
+    tuftNoise > 0.64 && tuftHash > 0.58 && ((px & 1) === 0 || (worldRow2x & 1) === 1)
+      ? 0.11
+      : 0;
+
+  const shade = h * 0.7 + 0.16 + slopeLight + micro + mossDip + tuftLift;
+
+  return pickRamp5(
+    shade,
+    px,
+    worldRow2x,
+    pal.baseDeep,
+    pal.baseDark,
+    pal.baseMid,
+    pal.baseLight,
+    pal.baseHi,
+  );
+}
+
+/** Evaluate darkened weathered ferro-concrete Fortress Staging Apron pixel (`Seg 7–8`). */
+function sampleConcreteHex(px: number, worldRow2x: number, lx: number, wy: number): number {
+  const slabSize2x = 90;
+  const cellX = Math.floor(px / slabSize2x);
+  const cellY = Math.floor(worldRow2x / slabSize2x);
+  const localX = ((px % slabSize2x) + slabSize2x) % slabSize2x;
+  const localY = ((worldRow2x % slabSize2x) + slabSize2x) % slabSize2x;
+
+  if (localX <= 1 || localY <= 1) return CONCRETE_SEAM_DARK;
+  if (localX === 2 || localY === slabSize2x - 1) return CONCRETE_SLAB_BEVEL;
+  if (localX === slabSize2x - 1 || localY === 2) return V03_LIVING.concreteSeam;
+
+  const inChevronBand = (lx >= 74 && lx <= 82) || (lx >= 188 && lx <= 196);
+  if (inChevronBand) {
+    const diag = ((px + worldRow2x) & 15);
+    return diag < 8 ? V03_LIVING.hazardYellow : CONCRETE_SEAM_DARK;
+  }
+
+  const nearCornerX = (localX >= 6 && localX <= 9) || (localX >= slabSize2x - 10 && localX <= slabSize2x - 7);
+  const nearCornerY = (localY >= 6 && localY <= 9) || (localY >= slabSize2x - 10 && localY <= slabSize2x - 7);
+  if (nearCornerX && nearCornerY) {
+    const isHi = localX === 6 || localX === slabSize2x - 10 || localY === 9 || localY === slabSize2x - 7;
+    return isHi ? CONCRETE_SLAB_BEVEL : CONCRETE_SEAM_DARK;
+  }
+
+  const slabRoll = ihash(cellX * 7 + 3, cellY * 11 + 5);
+  if (slabRoll > 0.68 && localX >= 28 && localX <= 62 && localY >= 32 && localY <= 58) {
+    if (localX === 28 || localX === 62 || localY === 32 || localY === 58) {
+      return CONCRETE_SEAM_DARK;
+    }
+    return (localY % 6) < 2 ? CONCRETE_SLAB_LIGHT : CONCRETE_SEAM_DARK;
+  }
+
+  const crackField = Math.abs(vnoise(lx * 0.09 + 13.7, wy * 0.09 - 4.3) - 0.5);
+  if (crackField < 0.011 && vnoise(lx * 0.045 - 5.1, wy * 0.045 + 8.9) > 0.54) {
+    return crackField < 0.005 ? CONCRETE_SEAM_DARK : V03_LIVING.concreteSeam;
+  }
+
+  const slabTint = (ihash(cellX * 19 + 1, cellY * 23 + 7) - 0.5) * 0.22;
+  const wear = lx >= 96 && lx <= 174 ? -0.14 : 0;
+  const grain = (vnoise(lx * 0.14, wy * 0.14) - 0.5) * 0.28 + (ihash(px >> 1, worldRow2x >> 1) - 0.5) * 0.12;
+  const shade = 0.48 + slabTint + wear + grain;
+  return pickRamp4(
+    shade,
+    px,
+    worldRow2x,
+    CONCRETE_SLAB_DARK,
+    CONCRETE_SLAB_MID,
+    CONCRETE_SLAB_LIGHT,
+    CONCRETE_SLAB_BEVEL,
+  );
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Sector1TerrainField
 // ─────────────────────────────────────────────────────────────────────────────
@@ -209,11 +337,19 @@ interface BridgeSlotCache {
 const CANOPY_CACHE_SIZE = 64;
 const BRIDGE_CACHE_SIZE = 8;
 
-export class Sector1TerrainField implements TerrainSurfaceSampler {
-  private sectorId: SectorId;
+const S1_BRIDGE_KINDS: readonly BridgeKind[] = ['road', 'rail'];
+const OCEAN_BRIDGE_KINDS: readonly BridgeKind[] = ['sea_causeway'];
+const SLAG_BRIDGE_KINDS: readonly BridgeKind[] = ['slag_gantry'];
+const ICE_BRIDGE_KINDS: readonly BridgeKind[] = ['ice_truss'];
+const EMPTY_BRIDGE_KINDS: readonly BridgeKind[] = [];
+
+export class Sector1TerrainField implements BiomeTerrainField {
+  private sectorId: BiomeSectorId | (string & {});
   private hasRiverGorge: boolean;
   private hasRailCorridor: boolean;
   private hasDestructibleBridges: boolean;
+  private biomeWaterMode: WaterShaderMode;
+  private _hasDecorativeTrain: boolean;
 
   private readonly transitions: TerrainTransitionRecord[] = [];
   private railStartWorldY: number | null = null;
@@ -231,12 +367,14 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
   /** Bounded ring cache of deterministic bridge anchors for zero-GC scrolling. */
   private readonly bridgeCache: BridgeSlotCache[];
 
-  constructor(sectorId: SectorId = 'sec_1_emerald_foothills') {
+  constructor(sectorId: BiomeSectorId | (string & {}) = 'sec_1_emerald_foothills') {
     this.sectorId = sectorId;
     const biome = biomeForSector(sectorId);
     this.hasRiverGorge = biome.hasRiverGorge;
     this.hasRailCorridor = biome.hasRailCorridor;
     this.hasDestructibleBridges = biome.hasDestructibleBridges;
+    this.biomeWaterMode = biome.waterMode;
+    this._hasDecorativeTrain = biome.id === 'emerald_foothills';
 
     this.canopyCache = new Array<CanopyCellRowCache>(CANOPY_CACHE_SIZE);
     for (let i = 0; i < CANOPY_CACHE_SIZE; i++) {
@@ -248,8 +386,293 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
     }
   }
 
-  get currentSectorId(): SectorId {
+  get currentSectorId(): BiomeSectorId | (string & {}) {
     return this.sectorId;
+  }
+
+  get hasDecorativeTrain(): boolean {
+    return this._hasDecorativeTrain;
+  }
+
+  get supportedBridgeKinds(): readonly BridgeKind[] {
+    if (!this.hasDestructibleBridges) return EMPTY_BRIDGE_KINDS;
+    if (this.hasRiverGorge) {
+      if (this.biomeWaterMode === 'ice') return ICE_BRIDGE_KINDS;
+      return S1_BRIDGE_KINDS;
+    }
+    if (this.biomeWaterMode === 'ocean') return OCEAN_BRIDGE_KINDS;
+    if (this.biomeWaterMode === 'slag') return SLAG_BRIDGE_KINDS;
+    return S1_BRIDGE_KINDS;
+  }
+
+  waterCorridorBounds2x(): WaterCorridorBounds2x {
+    if (!this.hasRiverGorge) return null;
+    return {
+      minX2x: 0,
+      maxX2x: Math.min(RENDER_W, RIVER_ENVELOPE_MAX_X_2X + 12),
+    };
+  }
+
+  paintDeepBackdrop(out: Uint8ClampedArray, theme: BiomeThemeDef, premultiply = false): void {
+    paintDeepGorgeRgba(out, theme, premultiply);
+  }
+
+  paintWaterBackdrop(out: Uint8ClampedArray, theme: BiomeThemeDef, premultiply = false): void {
+    paintWaterRibbonRgba(out, theme, premultiply);
+  }
+
+  paintTerraceRows(params: PaintTerraceRowsParams): void {
+    const {
+      out,
+      width,
+      bufferHeight,
+      minWorldRow2x,
+      maxWorldRow2x,
+      theme,
+      toroidal = false,
+      premultiply = false,
+    } = params;
+
+    const pal = theme.palette;
+    const sunDir = theme.sunDir;
+    const hasGorge = theme.hasRiverGorge;
+    const hasRail = theme.hasRailCorridor;
+
+    for (let worldRow2x = minWorldRow2x; worldRow2x <= maxWorldRow2x; worldRow2x++) {
+      const bufRow = toroidal
+        ? (((-worldRow2x) % bufferHeight) + bufferHeight) % bufferHeight
+        : maxWorldRow2x - worldRow2x;
+      if (bufRow < 0 || bufRow >= bufferHeight) continue;
+
+      const wy = (worldRow2x + 0.5) / RENDER_SCALE;
+      const apron = this.apronBlendAt(wy);
+      const rail = hasRail ? this.railBlendAt(wy) : 0;
+      const roadCx = roadCenterX(wy);
+
+      // Inline scalar river envelope math (zero per-row heap allocation!)
+      let riverActive = false;
+      let wLeft = -100;
+      let wRight = -100;
+      let cLeft = -100;
+      let cRight = -100;
+      if (hasGorge) {
+        const shift = apron > 0 ? smoothstep(0, 0.82, apron) * 60 : 0;
+        const widthScale = apron > 0 ? 1 - smoothstep(0.25, 0.9, apron) * 0.45 : 1;
+        const rCx = riverCenterX(wy) - shift;
+        const rHw = riverHalfWidth(wy) * widthScale;
+        const rLeft = rCx - rHw;
+        const rRight = rCx + rHw;
+        const rCliffRight = rRight + RIVER_CLIFF_PAD;
+        if (rCliffRight > 0) {
+          riverActive = true;
+          const cragL = (vnoise(wy * 0.085, 3.1) - 0.5) * 2.2;
+          const cragR = (vnoise(wy * 0.085, 19.7) - 0.5) * 2.2;
+          wLeft = rLeft + cragL * 0.35;
+          wRight = rRight + cragR * 0.35;
+          cLeft = rLeft - RIVER_CLIFF_PAD + cragL;
+          cRight = rCliffRight + cragR;
+        }
+      }
+
+      const roadDashPhase = (((Math.floor(wy) % 22) + 22) % 22);
+      const isRoadDash = roadDashPhase < 10;
+      const isRoadCrack = (((Math.floor(wy) % 64) + 64) % 64) === 0;
+
+      const sleeperPhase = (((worldRow2x % 12) + 12) % 12);
+      const isSleeper = sleeperPhase < 4;
+      const isRailGlint = (((worldRow2x % 24) + 24) % 24) < 3;
+
+      const rowOffset = bufRow * width * 4;
+
+      for (let px = 0; px < width; px++) {
+        const idx = rowOffset + px * 4;
+        const lx = (px + 0.5) / RENDER_SCALE;
+
+        // ── 1. Seg 7–8 Riveted Concrete Fortress Staging Apron ─────────────────
+        if (apron >= 0.56) {
+          const hex = sampleConcreteHex(px, worldRow2x, lx, wy);
+          writePx(out, idx, hex, 255, premultiply);
+          continue;
+        }
+
+        // Transition hazard chevron threshold band (`apron ∈ [0.36, 0.56)`)
+        if (apron >= 0.36) {
+          if (apron >= 0.42 && apron <= 0.51) {
+            if (apron < 0.435 || apron > 0.495) {
+              writePx(out, idx, V03_LIVING.concreteSeam, 255, premultiply);
+            } else {
+              const diag = ((px + worldRow2x) & 15);
+              const hex = diag < 8 ? V03_LIVING.hazardYellow : V03_LIVING.concreteSeam;
+              writePx(out, idx, hex, 255, premultiply);
+            }
+            continue;
+          }
+          const vergeNoise = vnoise(lx * 0.16, wy * 0.16);
+          const hex =
+            apron > 0.51
+              ? sampleConcreteHex(px, worldRow2x, lx, wy)
+              : pickRamp4(
+                  0.35 + vergeNoise * 0.45,
+                  px,
+                  worldRow2x,
+                  CONCRETE_SEAM_DARK,
+                  CONCRETE_SLAB_DARK,
+                  CONCRETE_SLAB_MID,
+                  CONCRETE_SLAB_LIGHT,
+                );
+          writePx(out, idx, hex, 255, premultiply);
+          continue;
+        }
+
+        // ── 2. Sunken West River Gorge Cutout & Beveled Rocky Cliffs ───────────
+        if (riverActive) {
+          if (lx > wLeft && lx < wRight) {
+            const distFromWestBank = lx - wLeft;
+            if (distFromWestBank < 3.6) {
+              const shadowAlpha = Math.round((1 - distFromWestBank / 3.6) * 165);
+              writePx(out, idx, GORGE_SHADOW_HEX, shadowAlpha, premultiply);
+            } else {
+              out[idx] = 0;
+              out[idx + 1] = 0;
+              out[idx + 2] = 0;
+              out[idx + 3] = 0;
+            }
+            continue;
+          }
+
+          if (lx >= cLeft && lx <= wLeft) {
+            const t = (lx - cLeft) / Math.max(0.5, wLeft - cLeft);
+            const strata = (vnoise(lx * 0.35, wy * 0.18) - 0.5) * 0.28;
+            const hex =
+              t < 0.22
+                ? pal.cliffLight
+                : pickRamp4(
+                    0.62 - t * 0.58 + strata,
+                    px,
+                    worldRow2x,
+                    pal.cliffDark,
+                    pal.cliffMid,
+                    pal.cliffLight,
+                    pal.cliffHi,
+                  );
+            writePx(out, idx, hex, 255, premultiply);
+            continue;
+          }
+
+          if (lx >= wRight && lx <= cRight) {
+            const t = (lx - wRight) / Math.max(0.5, cRight - wRight);
+            const strata = (vnoise(lx * 0.35, wy * 0.18) - 0.5) * 0.28;
+            const crack = ihash(Math.floor(lx * 1.5), Math.floor(wy * 0.25));
+            let hex: number;
+            if (t > 0.84) {
+              hex = pal.baseDeep;
+            } else if (crack > 0.92 && t > 0.2 && t < 0.8) {
+              hex = pal.cliffDark;
+            } else {
+              hex = pickRamp4(
+                0.22 + t * 0.72 + strata,
+                px,
+                worldRow2x,
+                pal.cliffDark,
+                pal.cliffMid,
+                pal.cliffLight,
+                pal.cliffHi,
+              );
+            }
+            writePx(out, idx, hex, 255, premultiply);
+            continue;
+          }
+        }
+
+        // ── 3. Seg 5–6 Dual-Track Railway Corridor (`x ∈ [214, 236]`) ─────────
+        if (rail > 0.15 && lx >= RAIL_LEFT_X - 2 && lx <= RAIL_RIGHT_X + 2) {
+          const railFadeOk = rail >= 0.85 || bayerAt(px, worldRow2x) < rail;
+          if (railFadeOk) {
+            const dTrack1 = Math.abs(lx - RAIL_TRACK_1_X);
+            const dTrack2 = Math.abs(lx - RAIL_TRACK_2_X);
+            const onRail1 = Math.abs(dTrack1 - 2.0) <= 0.6;
+            const onRail2 = Math.abs(dTrack2 - 2.0) <= 0.6;
+
+            if (onRail1 || onRail2) {
+              const isLeftHalf = (px & 1) === 0;
+              const hex =
+                isLeftHalf && isRailGlint
+                  ? V03_LIVING.railHi
+                  : isLeftHalf
+                    ? V03_LIVING.railSteel
+                    : V03_LIVING.bridgeDark;
+              writePx(out, idx, hex, 255, premultiply);
+              continue;
+            }
+
+            if (isSleeper && (dTrack1 <= 3.6 || dTrack2 <= 3.6)) {
+              const hex = sleeperPhase === 0 ? pal.accentRust : V03_LIVING.sleeperDark;
+              writePx(out, idx, hex, 255, premultiply);
+              continue;
+            }
+
+            const distEdge = Math.min(lx - (RAIL_LEFT_X - 2), RAIL_RIGHT_X + 2 - lx);
+            const gravel = ihash(px, worldRow2x);
+            let hex: number;
+            if (distEdge < 1.5) {
+              hex = gravel > 0.5 ? V03_LIVING.ballastDark : pal.baseDark;
+            } else {
+              hex =
+                gravel > 0.72
+                  ? pal.cliffLight
+                  : gravel > 0.35
+                    ? V03_LIVING.ballastMid
+                    : V03_LIVING.ballastDark;
+            }
+            writePx(out, idx, hex, 255, premultiply);
+            continue;
+          }
+        }
+
+        // ── 4. Winding Eastern Tarmac Supply Road ──────────────────────────────
+        const dxRoad = lx - roadCx;
+        const absDxRoad = Math.abs(dxRoad);
+        if (absDxRoad <= ROAD_SHOULDER_HALF_WIDTH) {
+          let hex: number;
+          if (absDxRoad <= ROAD_HALF_WIDTH) {
+            if (absDxRoad <= 0.65 && isRoadDash) {
+              hex = pal.roadMark;
+            } else if (isRoadCrack && ihash(px >> 1, worldRow2x) > 0.35) {
+              hex = pal.roadDark;
+            } else {
+              const tireDist = Math.abs(absDxRoad - 4.5);
+              const tireWear = tireDist < 1.8 ? -0.22 : 0;
+              const grit = (ihash(px, worldRow2x) - 0.5) * 0.25;
+              const t = 0.52 + tireWear + grit;
+              hex = t < 0.36 ? pal.roadDark : t < 0.68 ? pal.roadMid : pal.roadLight;
+            }
+          } else if (absDxRoad <= ROAD_HALF_WIDTH + 1.5) {
+            const curbJoint = (((worldRow2x % 16) + 16) % 16) === 0;
+            if (curbJoint) {
+              hex = pal.cliffDark;
+            } else {
+              hex = dxRoad < 0 ? pal.cliffMid : pal.cliffHi;
+            }
+          } else {
+            const g = ihash(px, worldRow2x);
+            hex = g > 0.62 ? pal.cliffMid : g > 0.28 ? pal.accentRust : pal.baseDark;
+          }
+          writePx(out, idx, hex, 255, premultiply);
+          continue;
+        }
+
+        // ── 5. Variegated Meadow Turf + Soft Apron Gravel Approach ─────────────
+        let hex = sampleMeadowHex(px, worldRow2x, lx, wy, pal, sunDir);
+        if (apron > 0.05) {
+          const blendT = apron / 0.36;
+          if (bayerAt(px, worldRow2x) < blendT * 0.72) {
+            const g = ihash(px, worldRow2x);
+            hex = g > 0.6 ? pal.cliffMid : g > 0.25 ? V03_LIVING.ballastMid : V03_LIVING.ballastDark;
+          }
+        }
+        writePx(out, idx, hex, 255, premultiply);
+      }
+    }
   }
 
   /** Monotonically incremented whenever the transition ledger changes or resets. */
@@ -289,13 +712,15 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
     this.destroyedBridgeIds = ids;
   }
 
-  reset(sectorId?: SectorId): void {
+  reset(sectorId?: BiomeSectorId | (string & {})): void {
     if (sectorId !== undefined) {
       this.sectorId = sectorId;
       const biome = biomeForSector(sectorId);
       this.hasRiverGorge = biome.hasRiverGorge;
       this.hasRailCorridor = biome.hasRailCorridor;
       this.hasDestructibleBridges = biome.hasDestructibleBridges;
+      this.biomeWaterMode = biome.waterMode;
+      this._hasDecorativeTrain = biome.id === 'emerald_foothills';
     }
     this.transitions.length = 0;
     this.railStartWorldY = null;
@@ -311,7 +736,7 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
     this.clearBridgeCache();
   }
 
-  observeTimeline(sectorId: SectorId, segmentIndex: number, scrollPx: number): void {
+  observeTimeline(sectorId: BiomeSectorId | (string & {}), segmentIndex: number, scrollPx: number): void {
     // Sector switch or genuine rewind (> jitter tolerance) / sortie restart without explicit reset()
     if (
       sectorId !== this.sectorId ||
@@ -435,7 +860,7 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
         if (this.destroyedBridgeIds !== null && this.destroyedBridgeIds.has(bridge.id)) {
           const relX = (x - (bridge.centerX - bridge.spanW * 0.5)) / bridge.spanW;
           if (relX > 0.27 && relX < 0.73) {
-            return 'water';
+            return this.biomeWaterMode === 'slag' ? 'slag' : 'water';
           }
         }
         return 'bridge';
@@ -603,7 +1028,7 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
   }
 
   private buildBridgeSlot(slot: number): TerrainBridgeAnchor | null {
-    if (slot < 0 || !this.hasDestructibleBridges || !this.hasRiverGorge) return null;
+    if (slot < 0 || !this.hasDestructibleBridges) return null;
     const worldY = BRIDGE_OFFSET_Y + slot * BRIDGE_SPACING_Y;
     const halfH = BRIDGE_SPAN_H * 0.5;
     // Exclude bridges strictly above `apronStartWorldY + halfH` so no bridge whose span is
@@ -613,26 +1038,48 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
     }
     const apron = this.apronBlendAt(worldY);
     if (apron >= 0.45) return null;
-    const env = riverEnvelope(worldY, apron);
-    if (!env.active) return null;
+
+    let rawCenterX: number;
+    let defaultKind: BridgeKind;
     // Sample segment at the bridge's leading (south) edge so `kind` never flips once visible.
     const segIdx = this.segmentAtWorldY(worldY - halfH);
+
+    if (this.hasRiverGorge) {
+      const env = riverEnvelope(worldY, apron);
+      if (!env.active) return null;
+      rawCenterX = env.centerX;
+      defaultKind =
+        this.biomeWaterMode === 'ice'
+          ? 'ice_truss'
+          : segIdx >= SEG_INDEX_RAIL_BRIDGE_START
+            ? 'rail'
+            : 'road';
+    } else {
+      // Decoupled from `hasRiverGorge`: supports `ocean_fleet` sea causeways and `iron_rail` slag gantries.
+      rawCenterX = PLAYFIELD_W * 0.5 + Math.sin(slot * 1.7) * 44;
+      defaultKind =
+        this.biomeWaterMode === 'ocean'
+          ? 'sea_causeway'
+          : this.biomeWaterMode === 'slag'
+            ? 'slag_gantry'
+            : 'road';
+    }
+
     const cacheIdx = slot & (BRIDGE_CACHE_SIZE - 1);
     const cached = this.bridgeCache[cacheIdx]!;
     if (cached.slot === slot && cached.segIdx === segIdx && cached.anchor !== null) {
       return cached.anchor;
     }
-    const kind: 'road' | 'rail' = segIdx >= SEG_INDEX_RAIL_BRIDGE_START ? 'rail' : 'road';
     const halfW = BRIDGE_SPAN_W * 0.5;
     // Clamp bridge center so both west & east abutments stay strictly inside x ∈ [0..PLAYFIELD_W].
-    const centerX = Math.max(halfW, Math.min(PLAYFIELD_W - halfW, Math.round(env.centerX)));
+    const centerX = Math.max(halfW, Math.min(PLAYFIELD_W - halfW, Math.round(rawCenterX)));
     const anchor: TerrainBridgeAnchor = {
       id: slot + 1,
       worldY,
       centerX,
       spanW: BRIDGE_SPAN_W,
       spanH: BRIDGE_SPAN_H,
-      kind,
+      kind: defaultKind,
     };
     cached.slot = slot;
     cached.segIdx = segIdx;
@@ -758,4 +1205,34 @@ export class Sector1TerrainField implements TerrainSurfaceSampler {
 
     return true;
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sector Terrain Field Registry / Factory (WT1B)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type TerrainFieldFactory = (sectorId: BiomeSectorId | (string & {})) => BiomeTerrainField;
+
+const TERRAIN_FIELD_FACTORIES = new Map<string, TerrainFieldFactory>();
+
+/** Register a dedicated `BiomeTerrainField` implementation for a campaign sector (S2–S6 in W3B/W4B). */
+export function registerTerrainFieldFactory(
+  sectorId: BiomeSectorId | (string & {}),
+  factory: TerrainFieldFactory,
+): void {
+  TERRAIN_FIELD_FACTORIES.set(sectorId, factory);
+}
+
+/** Remove a registered terrain field factory (primarily for unit-test cleanup). */
+export function unregisterTerrainFieldFactory(sectorId: BiomeSectorId | (string & {})): void {
+  TERRAIN_FIELD_FACTORIES.delete(sectorId);
+}
+
+/** Instantiate the active `BiomeTerrainField` for any campaign sector (defaults to `Sector1TerrainField`). */
+export function getTerrainFieldForSector(
+  sectorId: BiomeSectorId | (string & {}),
+): BiomeTerrainField {
+  const factory = TERRAIN_FIELD_FACTORIES.get(sectorId);
+  if (factory) return factory(sectorId);
+  return new Sector1TerrainField(sectorId);
 }

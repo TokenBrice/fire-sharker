@@ -12,7 +12,7 @@
  *    ice-white warheads (`ORDNANCE.*`): 0 forbidden-band pixels, 0 amber pixels, >= 8 ice-white warhead px.
  */
 import { AIRFRAME, BOSS_S1, ENEMY, FX, ORDNANCE, V03_LIVING } from '../../palette';
-import { Px2x, hash2d, pickRampHex, shadeNormal, type BakedSprite2x, type MaterialRamp, type Pt2 } from './px2x';
+import { Px2x, hash2d, pickRampHex, shadeNormal, type BakeOptions, type BakedSprite2x, type MaterialRamp, type Pt2 } from './px2x';
 
 const E = ENEMY;
 const O = ORDNANCE;
@@ -91,7 +91,7 @@ function paintPropDisc(px: Px2x, cx: number, cy: number, halfW: number): void {
 // L2 — Ground Enemies (14 sprites)
 // ─────────────────────────────────────────────────────────────────────────────
 
-function bakeInfantry(stride: 0 | 1): BakedSprite2x {
+function bakeInfantry(stride: 0 | 1, includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(16, 16);
   const footShift = stride === 0 ? 0 : 1;
   // Boots / legs (stride offsets left vs right boot)
@@ -110,10 +110,10 @@ function bakeInfantry(stride: 0 | 1): BakedSprite2x {
   px.line(11, 6 - footShift, 13, 13 - footShift, E.barrel, 255, 2);
   px.line(11, 6 - footShift, 12, 10 - footShift, E.steelLight, 255, 1);
   px.outline(E.outline, 1, false);
-  return px.finalize(stride === 0 ? 'enemy_infantry' : 'enemy_infantry_1', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize(stride === 0 ? 'enemy_infantry' : 'enemy_infantry_1', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeTankLightHull(): BakedSprite2x {
+function bakeTankLightHull(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(36, 40);
   // Heavy outer treads
   paintTracks(px, 2, 3, 7, 34, 4);
@@ -145,10 +145,10 @@ function bakeTankLightHull(): BakedSprite2x {
   // Recessed turret mounting ring (turret rotates independently on top)
   paintTurretSocket(px, 18, 21, 6.2);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_tank_light', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('enemy_tank_light', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeTankLightTurret(): BakedSprite2x {
+function bakeTankLightTurret(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(24, 30);
   const cx = 11.5;
   const cy = 11.5;
@@ -166,10 +166,10 @@ function bakeTankLightTurret(): BakedSprite2x {
   px.rivet(cx - 5, cy + 2, E.rivet, E.oliveDeep);
   px.rivet(cx + 4, cy + 2, E.rivet, E.oliveDeep);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_tank_light_turret', 'L2_GroundUnits', 0.5, 0.38, 2);
+  return px.finalize('enemy_tank_light_turret', 'L2_GroundUnits', 0.5, 0.38, 2, includeNormals);
 }
 
-function bakeTankHeavyHull(): BakedSprite2x {
+function bakeTankHeavyHull(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(48, 56);
   // Heavy wide outer tracks
   paintTracks(px, 2, 3, 9, 50, 4);
@@ -200,10 +200,10 @@ function bakeTankHeavyHull(): BakedSprite2x {
   // Recessed central heavy turret socket ring
   paintTurretSocket(px, 24, 29, 8.8);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_tank_heavy', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('enemy_tank_heavy', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeTankHeavyTurret(): BakedSprite2x {
+function bakeTankHeavyTurret(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(32, 40);
   // Twin heavy cannon barrels pointing down
   for (const bx of [11.5, 16.5]) {
@@ -241,10 +241,10 @@ function bakeTankHeavyTurret(): BakedSprite2x {
   // Radio antenna whip
   px.line(23, 8, 28, 2, E.steelHi, 255, 1);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_tank_heavy_turret', 'L2_GroundUnits', 0.5, 0.38, 2);
+  return px.finalize('enemy_tank_heavy_turret', 'L2_GroundUnits', 0.5, 0.38, 2, includeNormals);
 }
 
-function bakeBunker(state: 'closed' | 'half' | 'open'): BakedSprite2x {
+function bakeBunker(state: 'closed' | 'half' | 'open', includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(44, 44);
   const c = 21.5;
   // Circular stacked tan sandbag perimeter ring
@@ -321,10 +321,10 @@ function bakeBunker(state: 'closed' | 'half' | 'open'): BakedSprite2x {
   }
 
   px.outline(E.outline, 1, false);
-  return px.finalize(`enemy_bunker_${state}`, 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize(`enemy_bunker_${state}`, 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeAaTurretBase(): BakedSprite2x {
+function bakeAaTurretBase(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(32, 32);
   const c = 15.5;
   // Octagonal concrete gun emplacement wall
@@ -352,10 +352,10 @@ function bakeAaTurretBase(): BakedSprite2x {
   }
   px.bevelPlate(3, 13, 4, 6, OLIVE_RAMP, 1, 0.78, 10);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_aa_turret', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('enemy_aa_turret', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeAaTurretGun(): BakedSprite2x {
+function bakeAaTurretGun(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(24, 28);
   const cx = 11.5;
   const cy = 11.5;
@@ -377,10 +377,10 @@ function bakeAaTurretGun(): BakedSprite2x {
   px.rivet(7, 10, E.rivet, E.oliveDeep);
   px.rivet(15, 10, E.rivet, E.oliveDeep);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_aa_turret_gun', 'L2_GroundUnits', 0.5, 0.42, 2);
+  return px.finalize('enemy_aa_turret_gun', 'L2_GroundUnits', 0.5, 0.42, 2, includeNormals);
 }
 
-function bakeFuelDepot(): BakedSprite2x {
+function bakeFuelDepot(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(36, 36);
   // Concrete industrial pad
   px.bevelPlate(2, 2, 32, 32, CONCRETE_RAMP, 2, 0.45, 8);
@@ -408,10 +408,10 @@ function bakeFuelDepot(): BakedSprite2x {
   px.rivet(4, 30, E.rivet, E.concreteDark);
   px.rivet(30, 30, E.rivet, E.concreteDark);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_fuel_depot', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('enemy_fuel_depot', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeBombDepot(): BakedSprite2x {
+function bakeBombDepot(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(40, 40);
   // Heavy concrete munitions bunker walls
   px.bevelPlate(2, 2, 36, 36, CONCRETE_RAMP, 3, 0.74, 10);
@@ -438,10 +438,10 @@ function bakeBombDepot(): BakedSprite2x {
     px.rect(x, 34, 1, 3, ((x >> 1) & 1) === 0 ? E.hazard : E.outline, 255, 0.82);
   }
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_bomb_depot', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('enemy_bomb_depot', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeSupplyConvoy(): BakedSprite2x {
+function bakeSupplyConvoy(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(40, 68);
   // 6 heavy treaded armored wheels (3 axles: rear tandem + front steering)
   for (const wy of [9, 25, 52]) {
@@ -473,14 +473,14 @@ function bakeSupplyConvoy(): BakedSprite2x {
   px.rivet(9, 48, E.rivet, E.oliveDeep);
   px.rivet(29, 48, E.rivet, E.oliveDeep);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_supply_convoy', 'L2_GroundUnits', 0.5, 0.5, 2);
+  return px.finalize('enemy_supply_convoy', 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // L3 — Airborne Enemies (7 sprites, facing DOWN)
 // ─────────────────────────────────────────────────────────────────────────────
 
-function bakeFighterScout(): BakedSprite2x {
+function bakeFighterScout(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(32, 32);
   // Swept steel wings + tail stabilizer
   const wings: Pt2[] = [
@@ -515,10 +515,10 @@ function bakeFighterScout(): BakedSprite2x {
   px.rect(13, 1, 5, 2, E.steelDeep, 255, 0.5);
   px.panelSeam(6, 13, 25, 13, E.steelDeep, E.steelHi);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_fighter_scout', 'L3_AirUnits', 0.5, 0.5, 2);
+  return px.finalize('enemy_fighter_scout', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeFlankInterceptor(): BakedSprite2x {
+function bakeFlankInterceptor(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(36, 36);
   // Aggressive sharp delta wings sweeping forward toward nose
   const wings: Pt2[] = [
@@ -549,10 +549,10 @@ function bakeFlankInterceptor(): BakedSprite2x {
   px.rect(12, 2, 3, 2, E.muzzle, 255, 0.3);
   px.rect(21, 2, 3, 2, E.muzzle, 255, 0.3);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_flank_interceptor', 'L3_AirUnits', 0.5, 0.5, 2);
+  return px.finalize('enemy_flank_interceptor', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeMissileCorvette(): BakedSprite2x {
+function bakeMissileCorvette(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(48, 44);
   // Heavy armored gunboat wedge hull
   const hull: Pt2[] = [
@@ -591,10 +591,10 @@ function bakeMissileCorvette(): BakedSprite2x {
   px.cylinder(13, 1, 6, 5, 'vertical', SLATE_RAMP, 0.74, 16);
   px.cylinder(29, 1, 6, 5, 'vertical', SLATE_RAMP, 0.74, 16);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_missile_corvette', 'L3_AirUnits', 0.5, 0.5, 2);
+  return px.finalize('enemy_missile_corvette', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeHeavyGunship(): BakedSprite2x {
+function bakeHeavyGunship(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(60, 52);
   // Wide heavy straight-chord armored bomber wings
   const wing: Pt2[] = [
@@ -630,10 +630,10 @@ function bakeHeavyGunship(): BakedSprite2x {
   px.set(28, 41, AIRFRAME.glint, 255, 0.98);
   px.setEmissive(28, 41, AIRFRAME.glint, 200);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_heavy_gunship', 'L3_AirUnits', 0.5, 0.5, 2);
+  return px.finalize('enemy_heavy_gunship', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeBossDrone(): BakedSprite2x {
+function bakeBossDrone(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(24, 24);
   // Flanking thruster pods + top stabilizer
   px.bevelPlate(1, 9, 4, 6, STEEL_RAMP, 1, 0.65, 14);
@@ -650,10 +650,10 @@ function bakeBossDrone(): BakedSprite2x {
   px.setEmissive(10, 12, BOSS_S1.coreWhite, 255);
   px.setEmissive(11, 13, BOSS_S1.core, 240);
   px.outline(E.outline, 1, false);
-  return px.finalize('enemy_boss_drone', 'L3_AirUnits', 0.5, 0.5, 2);
+  return px.finalize('enemy_boss_drone', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeBlimpRedCarrier(): BakedSprite2x {
+function bakeBlimpRedCarrier(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(52, 88);
   const cx = 25.5;
   const cy = 46;
@@ -723,10 +723,10 @@ function bakeBlimpRedCarrier(): BakedSprite2x {
   px.setEmissive(cx - 1, 82, AIRFRAME.canopyHi, 180);
 
   px.outline(E.outline, 1, false);
-  return px.finalize('blimp_red_carrier', 'L3_AirUnits', 0.5, 0.5, 2);
+  return px.finalize('blimp_red_carrier', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeZeppelinRetrofit(): BakedSprite2x {
+function bakeZeppelinRetrofit(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(72, 108);
   const cx = 35.5;
   const cy = 56;
@@ -805,7 +805,7 @@ function bakeZeppelinRetrofit(): BakedSprite2x {
   px.setEmissive(38, 60, BOSS_S1.coreLight, 200);
 
   px.outline(E.outline, 1, false);
-  return px.finalize('zeppelin_retrofit', 'L3_AirUnits', 0.5, 0.5, 2);
+  return px.finalize('zeppelin_retrofit', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -930,39 +930,48 @@ function bakeOrdnanceHeavyRocket(): BakedSprite2x {
 // Public entry point
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Bake all 24 native 2× Sector 1 ground enemies, airborne enemies & destructible ordnance sprites. */
-export function bakeEnemySprites2x(): Map<string, BakedSprite2x> {
-  const sprites: BakedSprite2x[] = [
+/** Bake all (or filtered subset of) native 2× ground/air enemies & destructible ordnance sprites. */
+export function bakeEnemySprites2x(opts?: BakeOptions): Map<string, BakedSprite2x> {
+  const includeNormals = opts?.includeNormals !== false;
+  const onlyIds = opts?.onlyIds;
+  const excludeIds = opts?.excludeIds;
+
+  const catalog: readonly (readonly [string, () => BakedSprite2x])[] = [
     // L2 ground enemies (14)
-    bakeInfantry(0),
-    bakeInfantry(1),
-    bakeTankLightHull(),
-    bakeTankLightTurret(),
-    bakeTankHeavyHull(),
-    bakeTankHeavyTurret(),
-    bakeBunker('closed'),
-    bakeBunker('half'),
-    bakeBunker('open'),
-    bakeAaTurretBase(),
-    bakeAaTurretGun(),
-    bakeFuelDepot(),
-    bakeBombDepot(),
-    bakeSupplyConvoy(),
+    ['enemy_infantry', () => bakeInfantry(0, includeNormals)],
+    ['enemy_infantry_1', () => bakeInfantry(1, includeNormals)],
+    ['enemy_tank_light', () => bakeTankLightHull(includeNormals)],
+    ['enemy_tank_light_turret', () => bakeTankLightTurret(includeNormals)],
+    ['enemy_tank_heavy', () => bakeTankHeavyHull(includeNormals)],
+    ['enemy_tank_heavy_turret', () => bakeTankHeavyTurret(includeNormals)],
+    ['enemy_bunker_closed', () => bakeBunker('closed', includeNormals)],
+    ['enemy_bunker_half', () => bakeBunker('half', includeNormals)],
+    ['enemy_bunker_open', () => bakeBunker('open', includeNormals)],
+    ['enemy_aa_turret', () => bakeAaTurretBase(includeNormals)],
+    ['enemy_aa_turret_gun', () => bakeAaTurretGun(includeNormals)],
+    ['enemy_fuel_depot', () => bakeFuelDepot(includeNormals)],
+    ['enemy_bomb_depot', () => bakeBombDepot(includeNormals)],
+    ['enemy_supply_convoy', () => bakeSupplyConvoy(includeNormals)],
     // L3 airborne enemies (7)
-    bakeFighterScout(),
-    bakeFlankInterceptor(),
-    bakeMissileCorvette(),
-    bakeHeavyGunship(),
-    bakeBossDrone(),
-    bakeBlimpRedCarrier(),
-    bakeZeppelinRetrofit(),
-    // L5 destructible ordnance (3)
-    bakeOrdnanceMissile(),
-    bakeOrdnanceMine(),
-    bakeOrdnanceHeavyRocket(),
+    ['enemy_fighter_scout', () => bakeFighterScout(includeNormals)],
+    ['enemy_flank_interceptor', () => bakeFlankInterceptor(includeNormals)],
+    ['enemy_missile_corvette', () => bakeMissileCorvette(includeNormals)],
+    ['enemy_heavy_gunship', () => bakeHeavyGunship(includeNormals)],
+    ['enemy_boss_drone', () => bakeBossDrone(includeNormals)],
+    ['blimp_red_carrier', () => bakeBlimpRedCarrier(includeNormals)],
+    ['zeppelin_retrofit', () => bakeZeppelinRetrofit(includeNormals)],
+    // L5 destructible ordnance (3 — always unlit)
+    ['ordnance_missile', () => bakeOrdnanceMissile()],
+    ['ordnance_mine', () => bakeOrdnanceMine()],
+    ['ordnance_heavy_rocket', () => bakeOrdnanceHeavyRocket()],
   ];
 
   const out = new Map<string, BakedSprite2x>();
-  for (const s of sprites) out.set(s.id, s);
+  for (const [id, fn] of catalog) {
+    if (onlyIds && !onlyIds.has(id)) continue;
+    if (excludeIds && excludeIds.has(id)) continue;
+    const s = fn();
+    out.set(s.id, s);
+  }
   return out;
 }

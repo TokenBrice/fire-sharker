@@ -21,14 +21,29 @@ import {
   rgbToHsv,
   type ColorMatrix,
 } from '@render/palette';
+import { BOSS_S1_VISUAL_SPEC } from '@render/bossVisuals';
 import {
   ATLAS_GUTTER_PX,
   ATLAS_PAGE_H,
   ATLAS_PAGE_W,
+  EMISSIVE_PAGE_H,
+  EMISSIVE_PAGE_W,
+  SECTOR_ATLAS_PAGE_H,
+  SECTOR_ATLAS_PAGE_W,
+  SILHOUETTE_PAGE_H,
+  SILHOUETTE_PAGE_W,
+  createHybridSpriteAtlas,
   createPixiAtlas,
   loadAsepriteSheet,
   type SpriteId,
 } from '@render/sprites/atlas';
+import {
+  CORE_SPRITE_IDS,
+  FALLBACK_TILE_SPRITE_IDS,
+  SECTOR_1_SPRITE_IDS,
+  bakeCoreSprites,
+  bakeSectorPack,
+} from '@render/sprites/proceduralBakery';
 import {
   AIRFRAME_PROPULSION,
   AIRFRAME_WING_POD_SOCKETS,
@@ -40,6 +55,8 @@ import {
 } from '@render/sprites/bakery/airframes';
 import {
   BOSS_S1_CORE_CENTER_2X,
+  BOSS_S1_SCAR_SIZE_2X,
+  BOSS_S1_TREAD_SIZE_2X,
   BOSS_S1_TURRET_SOCKETS_2X,
   bakeBossS1Sprites2x,
 } from '@render/sprites/bakery/bossS1';
@@ -208,13 +225,13 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     });
     const expectedBoss: Readonly<Record<string, readonly [number, number]>> = {
       boss_s1_hull: [232, 152],
-      boss_s1_treads_0: [232, 152],
-      boss_s1_treads_1: [232, 152],
-      boss_s1_treads_2: [232, 152],
-      boss_s1_treads_3: [232, 152],
-      boss_s1_hull_scar_1: [232, 152],
-      boss_s1_hull_scar_2: [232, 152],
-      boss_s1_hull_scar_3: [232, 152],
+      boss_s1_treads_0: BOSS_S1_TREAD_SIZE_2X,
+      boss_s1_treads_1: BOSS_S1_TREAD_SIZE_2X,
+      boss_s1_treads_2: BOSS_S1_TREAD_SIZE_2X,
+      boss_s1_treads_3: BOSS_S1_TREAD_SIZE_2X,
+      boss_s1_hull_scar_1: BOSS_S1_SCAR_SIZE_2X,
+      boss_s1_hull_scar_2: BOSS_S1_SCAR_SIZE_2X,
+      boss_s1_hull_scar_3: BOSS_S1_SCAR_SIZE_2X,
       boss_s1_hulk_split: [232, 152],
       boss_s1_turret_fl: [36, 36],
       boss_s1_turret_fr: [36, 36],
@@ -228,6 +245,8 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
       boss_s1_core_locked: [64, 56],
       boss_s1_core_exposed: [64, 56],
     };
+    expect(BOSS_S1_TREAD_SIZE_2X).toEqual([34, 144]);
+    expect(BOSS_S1_SCAR_SIZE_2X).toEqual([82, 136]);
     for (const [id, [w, h]] of Object.entries(expectedBoss)) {
       const sp = bossMap.get(id);
       expect(sp, id).toBeDefined();
@@ -381,15 +400,18 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     }
   });
 
-  it('shelf-packs into shared 2048×1024 pages with >= 1px extruded gutters and keeps sibling frames intact on single-frame override()', () => {
+  it('shelf-packs into right-sized pages with decoupled emissive sheet, >= 1px extruded gutters, and keeps sibling frames intact on single-frame override()', () => {
     const atlas = createPixiAtlas(allUnitsMap);
     expect(atlas.ids.length).toBe(allUnitsMap.size);
-    // Should pack all 101 sprites into 1 albedo + 1 normal + 1 emissive page (3 shared sources total!)
+    // Should pack all 101 sprites into 1 albedo (1024×1024) + 1 normal (1024×1024) + 1 decoupled emissive (512×512) page!
     expect(atlas.pageSources.length).toBeGreaterThanOrEqual(3);
     for (const src of atlas.pageSources) {
-      expect(src.width).toBe(ATLAS_PAGE_W);
-      expect(src.height).toBe(ATLAS_PAGE_H);
       expect(src.destroyed).toBe(false);
+      if (src.label.includes('emissive')) {
+        expect([src.width, src.height]).toEqual([512, 512]);
+      } else {
+        expect([src.width, src.height]).toEqual([ATLAS_PAGE_W, ATLAS_PAGE_H]);
+      }
     }
 
     // Verify paired textures, pixelScale, and >= 1px non-overlapping gutters on shared page
@@ -713,7 +735,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     expect(rightCenter2x + halfPropW - (leftCenter2x - halfPropW)).toBeLessThanOrEqual(39);
 
     // 5. Boss Colossus hull leaves outer track cutouts (x = 0..31 and x = 200..231) 100% transparent,
-    //    while 34px treads (x = 0..33 and x = 198..231) sit cleanly underneath.
+    //    while tight-cropped 34×144 treads sit cleanly underneath at BOSS_S1_VISUAL_SPEC offsets (±49.5, 0) mirrored.
     const bossHull = bossMap.get('boss_s1_hull')!;
     let cutoutOpaque = 0;
     for (let y = 0; y < bossHull.height; y++) {
@@ -726,16 +748,129 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     expect(cutoutOpaque).toBe(0);
 
     const treads0 = bossMap.get('boss_s1_treads_0')!;
-    let leftMaxX = -1;
-    let rightMinX = treads0.width;
+    expect([treads0.width, treads0.height]).toEqual([34, 144]);
+    let treadMinX = treads0.width;
+    let treadMaxX = -1;
     for (let y = 0; y < treads0.height; y++) {
       for (let x = 0; x < treads0.width; x++) {
         if (treads0.rgba[(y * treads0.width + x) * 4 + 3]! === 0) continue;
-        if (x < 116 && x > leftMaxX) leftMaxX = x;
-        if (x >= 116 && x < rightMinX) rightMinX = x;
+        if (x < treadMinX) treadMinX = x;
+        if (x > treadMaxX) treadMaxX = x;
       }
     }
-    expect(leftMaxX).toBe(33); // x = 0..33 (34px wide)
-    expect(rightMinX).toBe(198); // x = 198..231 (34px wide)
+    expect(treadMinX).toBe(0);
+    expect(treadMaxX).toBe(33); // full 34px tight strip
+
+    // Verify BOSS_S1_VISUAL_SPEC animatedLayers map the left & mirrored right strips to exact x = 0..33 & 198..231
+    expect(BOSS_S1_VISUAL_SPEC.animatedLayers).toHaveLength(2);
+    const [leftTreadSpec, rightTreadSpec] = BOSS_S1_VISUAL_SPEC.animatedLayers;
+    const hullCenterX2x = bossHull.width * bossHull.anchorX; // 116
+    const leftTreadCenter2x = hullCenterX2x + leftTreadSpec!.offsetX * 2; // 17
+    const rightTreadCenter2x = hullCenterX2x + rightTreadSpec!.offsetX * 2; // 215
+    expect(leftTreadCenter2x - treads0.width / 2).toBe(0);
+    expect(leftTreadCenter2x + treads0.width / 2 - 1).toBe(33);
+    expect(rightTreadCenter2x - treads0.width / 2).toBe(198);
+    expect(rightTreadCenter2x + treads0.width / 2 - 1).toBe(231);
+    expect(leftTreadSpec!.mirrorX).toBeFalsy();
+    expect(rightTreadSpec!.mirrorX).toBe(true);
+  });
+
+  it('WT1B Hybrid Core + Sector Atlas: omits normals/fallback tiles at runtime, dedupes P1/P2 silhouettes, fits <= 10 MB VRAM & bakes Core in <= 100 ms', () => {
+    // Warm V8 TurboFan JIT once so process.cpuUsage() measures pure bake CPU work rather than background JIT threads
+    bakeCoreSprites({ includeNormals: false });
+    const cpu0 = process.cpuUsage();
+    const coreBaked = bakeCoreSprites({ includeNormals: false });
+    const cpuDelta = process.cpuUsage(cpu0);
+    const bakeCpuMs = (cpuDelta.user + cpuDelta.system) / 1000;
+
+    // CPU-time budget (immune to OS scheduler preemption across 29 concurrent forked Vitest workers)
+    expect(bakeCpuMs).toBeLessThan(100);
+    expect(coreBaked.size).toBe(CORE_SPRITE_IDS.length);
+    for (const tileId of FALLBACK_TILE_SPRITE_IDS) {
+      expect(coreBaked.has(tileId), `${tileId} excluded from Core`).toBe(false);
+    }
+    for (const sp of coreBaked.values()) {
+      expect(sp.normalRgba, `${sp.id} runtime normal omitted`).toBeUndefined();
+    }
+
+    // Opt-in includeNormals: true still produces varied normal maps for unit audits
+    const coreWithNormals = bakeCoreSprites({ includeNormals: true });
+    expect(coreWithNormals.get('airframe_balanced_p1_b0')?.normalRgba).toBeDefined();
+    const s1WithNormals = bakeSectorPack('sec_1_emerald_foothills', { includeNormals: true });
+    expect(s1WithNormals.get('boss_s1_hull')?.normalRgba).toBeDefined();
+
+    // Runtime Hybrid Atlas + Sector 1 Pack
+    const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+    const s1Baked = bakeSectorPack('sec_1_emerald_foothills', { includeNormals: false });
+    expect(s1Baked.size).toBe(SECTOR_1_SPRITE_IDS.length);
+    for (const sp of s1Baked.values()) {
+      expect(sp.normalRgba, `${sp.id} runtime normal omitted`).toBeUndefined();
+    }
+
+    hybrid.mountSectorPack('sec_1_emerald_foothills', s1Baked);
+
+    // Verify exact page counts & right-sized dimensions:
+    // Core Albedo 1024×1024 (4 MB) + Core Silhouette 512×512 (1 MB)
+    // S1 Albedo 1024×512 (2 MB) + S1 Silhouette 512×512 (1 MB) + S1 Runtime Emissive 256×256 (0.25 MB)
+    const coreSources = hybrid.getCoreGpuSources();
+    const sectorSources = hybrid.getSectorGpuSources();
+    expect(coreSources.filter((s) => s.label.includes('albedo')).map((s) => [s.width, s.height])).toEqual([
+      [ATLAS_PAGE_W, ATLAS_PAGE_H],
+    ]);
+    expect(coreSources.filter((s) => s.label.includes('silhouette')).map((s) => [s.width, s.height])).toEqual([
+      [SILHOUETTE_PAGE_W, SILHOUETTE_PAGE_H],
+    ]);
+    expect(coreSources.filter((s) => s.label.includes('normal'))).toHaveLength(0);
+    expect(coreSources.filter((s) => s.label.includes('emissive'))).toHaveLength(0);
+
+    expect(sectorSources.filter((s) => s.label.includes('albedo')).map((s) => [s.width, s.height])).toEqual([
+      [SECTOR_ATLAS_PAGE_W, SECTOR_ATLAS_PAGE_H],
+    ]);
+    expect(sectorSources.filter((s) => s.label.includes('silhouette')).map((s) => [s.width, s.height])).toEqual([
+      [SILHOUETTE_PAGE_W, SILHOUETTE_PAGE_H],
+    ]);
+    expect(sectorSources.filter((s) => s.label.includes('emissive')).map((s) => [s.width, s.height])).toEqual([
+      [EMISSIVE_PAGE_W, EMISSIVE_PAGE_H],
+    ]);
+    expect(sectorSources.filter((s) => s.label.includes('normal'))).toHaveLength(0);
+
+    // P1/P2 airframe silhouette deduplication shares exact silhouette frame rects
+    const p1Sil = hybrid.silhouette('airframe_balanced_p1_b0');
+    const p2Sil = hybrid.silhouette('airframe_balanced_p2_b0');
+    const compatP1Sil = hybrid.silhouette('plane_p1_center');
+    expect(p1Sil).not.toBeNull();
+    expect(p2Sil).not.toBeNull();
+    expect(compatP1Sil).not.toBeNull();
+    expect(p1Sil!.source).toBe(p2Sil!.source);
+    expect([p1Sil!.frame.x, p1Sil!.frame.y, p1Sil!.frame.width, p1Sil!.frame.height]).toEqual([
+      p2Sil!.frame.x,
+      p2Sil!.frame.y,
+      p2Sil!.frame.width,
+      p2Sil!.frame.height,
+    ]);
+    expect([p1Sil!.frame.x, p1Sil!.frame.y]).toEqual([compatP1Sil!.frame.x, compatP1Sil!.frame.y]);
+    expect(hybrid.coreSilhouetteUniqueCount).toBeLessThan(hybrid.coreSilhouetteSpriteCount);
+
+    // Runtime emissive sheet only packs active runtime emissive entries (boss_s1_core_bay / boss_s1_core_exposed)
+    expect(hybrid.entry('boss_s1_core_bay').emissiveTexture).not.toBeNull();
+    expect(hybrid.entry('boss_s1_core_exposed').emissiveTexture).not.toBeNull();
+    expect(hybrid.entry('airframe_balanced_p1_b0').emissiveTexture).toBeNull();
+
+    // Sprite/Atlas VRAM <= 10 MB (exact 8.25 MB = 8,650,752 bytes)
+    expect(hybrid.coreVramBytes).toBe(5 * 1024 * 1024);
+    expect(hybrid.sectorVramBytes).toBe(3_407_872); // 2.0 + 1.0 + 0.25 MB
+    expect(hybrid.atlasVramBytes).toBe(8_650_752);
+    expect(hybrid.atlasVramBytes).toBeLessThanOrEqual(10 * 1024 * 1024);
+
+    // Unmounting Sector Pack destroys ONLY Sector BufferImageSources, leaving Core 100% live
+    hybrid.unmountSectorPack();
+    for (const src of sectorSources) expect(src.destroyed, src.label).toBe(true);
+    for (const src of coreSources) expect(src.destroyed, src.label).toBe(false);
+    expect(hybrid.has('boss_s1_hull')).toBe(false);
+    expect(hybrid.has('airframe_balanced_p1_b0')).toBe(true);
+    expect(hybrid.sectorVramBytes).toBe(0);
+
+    hybrid.destroy();
+    for (const src of coreSources) expect(src.destroyed, src.label).toBe(true);
   });
 });

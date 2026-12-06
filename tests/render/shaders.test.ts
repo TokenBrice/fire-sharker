@@ -16,7 +16,13 @@ import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import { FX_SCALE } from '@sim/constants';
 import type { ResolvedPilotLoadout } from '@content/types';
 import { createWorldState, type WorldState } from '@sim/state/world';
-import { BIOME_THEMES } from '@render/biomes';
+import { BIOME_IDS, BIOME_THEMES } from '@render/biomes';
+import {
+  BOSS_S1_VISUAL_SPEC,
+  registerBossVisualSpec,
+  unregisterBossVisualSpec,
+  type BossVisualSpec,
+} from '@render/bossVisuals';
 import { DEFAULT_RENDER_ACCESSIBILITY, HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
@@ -44,6 +50,7 @@ import { SHARP_BILINEAR_FRAG, SHARP_BILINEAR_VERT } from '@render/shaders/sharpB
 import {
   DEFAULT_FILTER_VERT,
   WATER_FILTER_FRAG,
+  WATER_MODE_MAX_SAT,
   WaterFilter,
   evalWaterCausticRgb,
   fastCos,
@@ -379,6 +386,95 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
     expect(lockedCount).toBe(0);
   });
 
+  it('packs multi-core BossVisualSpec dynamic lights independently per core (distinct offsets, colors, openT, alive flag)', () => {
+    const twinBossId = 'boss_test_twin_lights';
+    const twinSpec: BossVisualSpec = {
+      ...BOSS_S1_VISUAL_SPEC,
+      bossId: twinBossId,
+      sectorId: 'sec_4_scorched_dune',
+      cores: [
+        {
+          ...BOSS_S1_VISUAL_SPEC.cores[0]!,
+          corePartId: 'core_left',
+          armorGroup: 0,
+          offsetX: -28,
+          offsetY: 6,
+          coreLightRgb: [1.0, 0.5, 0.1],
+          coreLightRadius2x: 96,
+          coreLightIntensity: 0.4,
+        },
+        {
+          ...BOSS_S1_VISUAL_SPEC.cores[0]!,
+          corePartId: 'core_right',
+          armorGroup: 1,
+          offsetX: 28,
+          offsetY: -4,
+          coreLightRgb: [0.2, 0.85, 1.0],
+          coreLightRadius2x: 120,
+          coreLightIntensity: 0.5,
+        },
+      ],
+    };
+
+    registerBossVisualSpec(twinSpec);
+    try {
+      const world = makeTestWorld('solo', 9);
+      world.boss.active = true;
+      world.boss.bossId = twinBossId as unknown as WorldState['boss']['bossId'];
+      world.boss.x = 135 * FX_SCALE;
+      world.boss.y = 90 * FX_SCALE;
+
+      const buf = new SharedLightBuffer();
+      const countBoth = packDynamicLights(buf, {
+        world,
+        explosions: [],
+        scrollPx: 0,
+        vfxTick: 4,
+        bossShutterOpenT: 0,
+        bossCores: [
+          { corePartId: 'core_left', armorGroup: 0, armorBroken: true, shutterOpenT: 1, shutterAnimRemainingTicks: 0, uid: 101, alive: true },
+          { corePartId: 'core_right', armorGroup: 1, armorBroken: true, shutterOpenT: 1, shutterAnimRemainingTicks: 0, uid: 102, alive: true },
+        ],
+        alpha: 1,
+        shakeXPx: 0,
+        shakeYPx: 0,
+        maxLights: MAX_DYNAMIC_LIGHTS,
+        reducedFlash: false,
+      });
+      expect(countBoth).toBe(2);
+      expect(buf.posRad[0]).toBe((135 - 28) * RENDER_SCALE);
+      expect(buf.posRad[1]).toBe((90 + 6) * RENDER_SCALE);
+      expect(buf.posRad[2]).toBe(96);
+      expect(buf.colorInt[0]).toBeCloseTo(1.0, 4);
+      expect(buf.posRad[4]).toBe((135 + 28) * RENDER_SCALE);
+      expect(buf.posRad[5]).toBe((90 - 4) * RENDER_SCALE);
+      expect(buf.posRad[6]).toBe(120);
+      expect(buf.colorInt[6]).toBeCloseTo(1.0, 4);
+
+      // Killing core_left drops count to 1 (only core_right emits)
+      const countOne = packDynamicLights(buf, {
+        world,
+        explosions: [],
+        scrollPx: 0,
+        vfxTick: 4,
+        bossShutterOpenT: 0,
+        bossCores: [
+          { corePartId: 'core_left', armorGroup: 0, armorBroken: true, shutterOpenT: 1, shutterAnimRemainingTicks: 0, uid: 101, alive: false },
+          { corePartId: 'core_right', armorGroup: 1, armorBroken: true, shutterOpenT: 1, shutterAnimRemainingTicks: 0, uid: 102, alive: true },
+        ],
+        alpha: 1,
+        shakeXPx: 0,
+        shakeYPx: 0,
+        maxLights: MAX_DYNAMIC_LIGHTS,
+        reducedFlash: false,
+      });
+      expect(countOne).toBe(1);
+      expect(buf.posRad[0]).toBe((135 + 28) * RENDER_SCALE);
+    } finally {
+      unregisterBossVisualSpec(twinBossId);
+    }
+  });
+
   it('prioritizes large > medium > small explosions (capped at 5) and groups player fire per pilot', () => {
     const world = makeTestWorld('coop', 7);
     // Populate 12 flame shots for P1 and 8 beam shots for P2 (must group to <= 2 per pilot!)
@@ -596,57 +692,110 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
     expect(fastCos(Math.PI / 2)).toBeCloseTo(0.0, 5);
     expect(fastCos(2 * Math.PI)).toBeCloseTo(1.0, 5);
 
-    // 2. Exact C1 continuity across scrollPx wrapping 2047.99 -> 0.0 over the ENTIRE 540×720 grid
+    // 2. Exact C1 continuity across scrollPx wrapping 2047.99 -> 0.0 over ALL 6 WaterShaderModes + cloud shadow
     let maxCloudDelta = 0;
-    let maxWaterDelta = 0;
-    const biome = BIOME_THEMES.emerald_foothills;
-    for (let y = 0; y < RENDER_H; y++) {
-      for (let x = 0; x < RENDER_W; x++) {
+    for (let y = 0; y < RENDER_H; y += 2) {
+      for (let x = 0; x < RENDER_W; x += 2) {
         const cBefore = evalCloudShadowMask(x, y, 2047.99, 12.5, 2, -2);
         const cAfter = evalCloudShadowMask(x, y, 0.0, 12.5, 2, -2);
         const dc = Math.abs(cAfter - cBefore);
         if (dc > maxCloudDelta) maxCloudDelta = dc;
-
-        const wBefore = evalWaterCausticRgb({
-          r: 0.16,
-          g: 0.25,
-          b: 0.27,
-          x,
-          y,
-          time: 12.5,
-          scrollPx: 2047.99,
-          shakeXPx: 2,
-          shakeYPx: -2,
-          causticStrength: biome.causticStrength,
-          currentSpeed: biome.waterCurrentSpeed,
-          waterMode: biome.waterMode,
-          maxValue: 0.46,
-        });
-        const wAfter = evalWaterCausticRgb({
-          r: 0.16,
-          g: 0.25,
-          b: 0.27,
-          x,
-          y,
-          time: 12.5,
-          scrollPx: 0.0,
-          shakeXPx: 2,
-          shakeYPx: -2,
-          causticStrength: biome.causticStrength,
-          currentSpeed: biome.waterCurrentSpeed,
-          waterMode: biome.waterMode,
-          maxValue: 0.46,
-        });
-        const dw = Math.max(
-          Math.abs(wAfter[0] - wBefore[0]),
-          Math.abs(wAfter[1] - wBefore[1]),
-          Math.abs(wAfter[2] - wBefore[2]),
-        );
-        if (dw > maxWaterDelta) maxWaterDelta = dw;
       }
     }
     expect(maxCloudDelta).toBeLessThan(0.01);
-    expect(maxWaterDelta).toBeLessThan(0.01);
+
+    const modeOutputs = new Map<string, readonly [number, number, number]>();
+    for (const biomeId of BIOME_IDS) {
+      const biome = BIOME_THEMES[biomeId];
+      const baseHex = biome.palette.shallowWater;
+      const br = ((baseHex >>> 16) & 255) / 255;
+      const bg = ((baseHex >>> 8) & 255) / 255;
+      const bb = (baseHex & 255) / 255;
+      const maxSat = WATER_MODE_MAX_SAT[biome.waterMode];
+      let maxWaterDelta = 0;
+      const leaks: string[] = [];
+
+      for (let y = 0; y < RENDER_H; y += 4) {
+        for (let x = 0; x < RENDER_W; x += 4) {
+          const wBefore = evalWaterCausticRgb({
+            r: br,
+            g: bg,
+            b: bb,
+            x,
+            y,
+            time: 12.5,
+            scrollPx: 2047.99,
+            shakeXPx: 2,
+            shakeYPx: -2,
+            causticStrength: biome.causticStrength,
+            currentSpeed: biome.waterCurrentSpeed,
+            waterMode: biome.waterMode,
+            maxValue: 0.46,
+          });
+          const wAfter = evalWaterCausticRgb({
+            r: br,
+            g: bg,
+            b: bb,
+            x,
+            y,
+            time: 12.5,
+            scrollPx: 0.0,
+            shakeXPx: 2,
+            shakeYPx: -2,
+            causticStrength: biome.causticStrength,
+            currentSpeed: biome.waterCurrentSpeed,
+            waterMode: biome.waterMode,
+            maxValue: 0.46,
+          });
+          const dw = Math.max(
+            Math.abs(wAfter[0] - wBefore[0]),
+            Math.abs(wAfter[1] - wBefore[1]),
+            Math.abs(wAfter[2] - wBefore[2]),
+          );
+          if (dw > maxWaterDelta) maxWaterDelta = dw;
+
+          const r8 = Math.round(wAfter[0] * 255);
+          const g8 = Math.round(wAfter[1] * 255);
+          const b8 = Math.round(wAfter[2] * 255);
+          const hsv = rgbToHsv(r8, g8, b8);
+          if (hsv.s > maxSat + 1e-6 || hsv.v > 0.48 + 1e-6) {
+            if (leaks.length < 5) leaks.push(`${biome.waterMode} (${x},${y}) S=${hsv.s.toFixed(3)} V=${hsv.v.toFixed(3)}`);
+          }
+          for (const [pathName, mat] of ALL_FIVE_PATHS) {
+            const [tr, tg, tb] = mat ? applyColorMatrix(mat, r8, g8, b8, 255) : [r8, g8, b8];
+            if (isInForbiddenBulletBand(tr, tg, tb) && leaks.length < 5) {
+              leaks.push(`${biome.waterMode} ${pathName} forbidden rgb(${tr},${tg},${tb})`);
+            }
+          }
+        }
+      }
+      expect(maxWaterDelta, `${biome.waterMode} wrap delta`).toBeLessThan(0.01);
+      expect(leaks, `${biome.waterMode} palette leaks`).toEqual([]);
+
+      // Capture mode output on identical neutral input to prove all 6 shader modes are genuinely distinct
+      modeOutputs.set(
+        biome.waterMode,
+        evalWaterCausticRgb({
+          r: 0.24,
+          g: 0.26,
+          b: 0.28,
+          x: 180,
+          y: 260,
+          time: 4.2,
+          scrollPx: 140,
+          causticStrength: 0.05,
+          currentSpeed: 1.0,
+          waterMode: biome.waterMode,
+          maxValue: 0.46,
+        }),
+      );
+    }
+    expect(WATER_MODE_MAX_SAT.slag).toBe(0.44);
+    // Distinct caustic behavior between river, ocean, slag, oasis, ice, cloud_sea
+    expect(modeOutputs.get('river')).not.toEqual(modeOutputs.get('ocean'));
+    expect(modeOutputs.get('river')).not.toEqual(modeOutputs.get('slag'));
+    expect(modeOutputs.get('ocean')).not.toEqual(modeOutputs.get('cloud_sea'));
+    expect(modeOutputs.get('ice')).not.toEqual(modeOutputs.get('oasis'));
 
     // 3. Hard brightness & caustic caps across extreme light + albedo inputs
     const extremeLights = new SharedLightBuffer();

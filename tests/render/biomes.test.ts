@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIRFRAME_HULLS } from '@content/airframeHulls';
 import { RENDER_H, RENDER_SCALE, RENDER_TILE_SIZE, RENDER_W } from '@content/display';
-import { BIOME_IDS, BIOME_THEMES, biomeForSector } from '@render/biomes';
+import { BIOME_IDS, BIOME_THEMES, SECTOR_BIOME_MAP, biomeForSector, type BiomeSectorId } from '@render/biomes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
@@ -43,14 +43,36 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
     }
   });
 
-  it('resolves biome themes for all 6 campaign sectors, split L0a/L0b parallax ratios, and ocean_fleet flags', () => {
+  it('resolves biome themes for all 6 campaign sectors, exhaustive SECTOR_BIOME_MAP (including sec_5 alias), split L0a/L0b parallax ratios, and ocean_fleet flags', () => {
     expect(biomeForSector('sec_1_emerald_foothills').id).toBe('emerald_foothills');
     expect(biomeForSector('sec_2_azure_armada').id).toBe('ocean_fleet');
     expect(biomeForSector('sec_3_foundry_rail').id).toBe('iron_rail');
     expect(biomeForSector('sec_4_scorched_dune').id).toBe('sun_canyon');
+    expect(biomeForSector('sec_5_frostbound').id).toBe('arctic_citadel');
     expect(biomeForSector('sec_5_frostbound_perimeter').id).toBe('arctic_citadel');
     expect(biomeForSector('sec_6_sky_citadel').id).toBe('sky_armada');
     expect(BIOME_IDS).toHaveLength(6);
+
+    const expectedSectorKeys: readonly BiomeSectorId[] = [
+      'sec_1_emerald_foothills',
+      'sec_2_azure_armada',
+      'sec_3_foundry_rail',
+      'sec_4_scorched_dune',
+      'sec_5_frostbound',
+      'sec_5_frostbound_perimeter',
+      'sec_6_sky_citadel',
+    ];
+    expect(Object.keys(SECTOR_BIOME_MAP).sort()).toEqual([...expectedSectorKeys].sort());
+    for (const secId of expectedSectorKeys) {
+      expect(BIOME_IDS).toContain(SECTOR_BIOME_MAP[secId]);
+      expect(biomeForSector(secId).id).toBe(SECTOR_BIOME_MAP[secId]);
+    }
+
+    // Iron Rail slag water swatches stay strictly S <= 0.44 for post-shader headroom
+    for (const swatch of ['deepWater', 'shallowWater', 'waterLight'] as const) {
+      const [r, g, b] = unpackRgb(BIOME_THEMES.iron_rail.palette[swatch]);
+      expect(rgbToHsv(r, g, b).s, `iron_rail.${swatch}`).toBeLessThanOrEqual(0.44 + 1e-6);
+    }
 
     expect(BIOME_THEMES.ocean_fleet.deepBackdropParallaxRatio).toBe(0.85);
     expect(BIOME_THEMES.ocean_fleet.waterParallaxRatio).toBe(1.0);
@@ -93,6 +115,9 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
         }
       }
     }
+    expect(V03_LIVING.slagBase).toBeTypeOf('number');
+    expect(V03_LIVING.slagMid).toBeTypeOf('number');
+    expect(V03_LIVING.slagFoam).toBeTypeOf('number');
     expect(violations).toEqual([]);
   });
 
@@ -121,6 +146,9 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
         if (isInForbiddenBulletBand(mr, mg, mb)) violations.push(`V03_LIVING.${name} post-${mode} forbidden`);
       }
     }
+    expect(V03_LIVING.slagBase).toBeTypeOf('number');
+    expect(V03_LIVING.slagMid).toBeTypeOf('number');
+    expect(V03_LIVING.slagFoam).toBeTypeOf('number');
     expect(violations).toEqual([]);
   });
 });

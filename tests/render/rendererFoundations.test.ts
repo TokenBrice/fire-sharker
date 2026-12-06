@@ -1,0 +1,291 @@
+// @vitest-environment jsdom
+/**
+ * Fire Sharker v1.0 — Wave 1 WT1B Render Generalization, Hybrid Core+Sector Atlas,
+ * PixiJS v8 5-Step Teardown, `prepareSector`, `L3_AirBoss` Ordering & VRAM Budget Tests.
+ */
+import type { BufferImageSource } from 'pixi.js';
+import { describe, expect, it, vi } from 'vitest';
+import { RENDER_H, RENDER_W } from '@content/display';
+import { FX_SCALE } from '@sim/constants';
+import {
+  BOSS_S1_VISUAL_SPEC,
+  getBossVisualSpec,
+  getBossVisualSpecForSector,
+  getRegisteredBossVisualIds,
+  registerBossVisualSpec,
+  unregisterBossVisualSpec,
+  type BossVisualSpec,
+} from '@render/bossVisuals';
+import { DEFAULT_RENDER_ACCESSIBILITY } from '@render/filters';
+import { RENDER_LAYERS } from '@render/palette';
+import { PixiRenderer, computeCapsuleBeamEndpoints } from '@render/renderer';
+import { bakeSectorPack, registerSectorPackBaker, unregisterSectorPackBaker } from '@render/sprites/proceduralBakery';
+import { isNonSolidSurface, type SurfaceKind } from '@render/terrain/types';
+
+const MB = 1024 * 1024;
+const SPRITE_ATLAS_VRAM_BUDGET_BYTES = 10 * MB;
+const TOTAL_RENDERER_VRAM_BUDGET_BYTES = 22 * MB;
+
+describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardown & VRAM Budgets', () => {
+  it('preserves exact 9 root RENDER_LAYERS and prepends L3_AirBoss & L3_AirBossFlash as first children of L3_AirUnits', () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      // Exact 9 canonical root layers
+      const stageRoot = renderer.getLayer('L0_Terrain').parent!;
+      expect(stageRoot.children.map((c) => c.label)).toEqual([...RENDER_LAYERS]);
+
+      // L3_AirBoss & L3_AirBossFlash sit strictly BEFORE L3a_Contrails, L3b_AirUnits, L3c_AirFlash, L3d_Players
+      const l3 = renderer.getLayer('L3_AirUnits');
+      expect(l3.children.map((c) => c.label)).toEqual([
+        'L3_AirBoss',
+        'L3_AirBossFlash',
+        'L3a_Contrails',
+        'L3b_AirUnits',
+        'L3c_AirFlash',
+        'L3d_Players',
+      ]);
+      expect(renderer.getSubContainer('L3_AirBoss')).toBe(l3.children[0]);
+      expect(renderer.getSubContainer('L3_AirBossFlash')).toBe(l3.children[1]);
+
+      // L6 contains L6a_Telegraphs & L6b_EnemyBeams under unfiltered L6_EnemyBullets
+      const l6 = renderer.getLayer('L6_EnemyBullets');
+      expect(l6.children.map((c) => c.label)).toContain('L6a_Telegraphs');
+      expect(l6.children.map((c) => c.label)).toContain('L6b_EnemyBeams');
+
+      // Enabling lighting + deuteranopia keeps L2b_AirShadows & L6..L8 100% unfiltered & unlit
+      renderer.initLightingFilters();
+      renderer.setAccessibility({
+        ...DEFAULT_RENDER_ACCESSIBILITY,
+        colorBlindMode: 'deuteranopia',
+        graphicsQuality: 'high',
+      });
+      const wire = renderer.inspectFilterWiring();
+      expect(wire.L2b_AirShadows.count).toBe(0);
+      expect(wire.L2b_AirShadows.hasFilteredAncestor).toBe(false);
+      expect(wire.L6_EnemyBullets.count).toBe(0);
+      expect(wire.L6_EnemyBullets.hasFilteredAncestor).toBe(false);
+      expect(wire.L7_PlayerHitboxes.count).toBe(0);
+      expect(wire.L8_InWorldHUD.count).toBe(0);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
+  });
+
+  it('queues prepareSector() before init/mount and applies pendingSectorId + initialScrollPx when mounting', () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      expect(renderer.getPendingSectorPreparation()).toBeNull();
+
+      // Call prepareSector BEFORE init()/mountRuntimeResources()
+      renderer.prepareSector('sec_2_azure_armada', 144);
+      expect(renderer.getPendingSectorPreparation()).toEqual({
+        sectorId: 'sec_2_azure_armada',
+        initialScrollPx: 144,
+      });
+      expect(renderer.currentSectorId).toBe('sec_2_azure_armada');
+
+      // Mounting runtime resources consumes the pending sector & scroll cleanly
+      renderer.mountRuntimeResources();
+      expect(renderer.getPendingSectorPreparation()).toBeNull();
+      expect(renderer.currentSectorId).toBe('sec_2_azure_armada');
+
+      const hybrid = renderer.getHybridAtlas();
+      expect(hybrid).not.toBeNull();
+      expect(hybrid!.activeSectorId).toBe('sec_2_azure_armada');
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
+  });
+
+  it('executes strict 5-step PixiJS v8 teardown on prepareSector(), clears aftermath, pre-uploads new GPU sources, runs warmup draw, and honors VRAM budgets', () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const initSourceCalls: BufferImageSource[] = [];
+    const onWarmupDraw = vi.fn();
+
+    const customS2BossId = 'boss_test_s2_air';
+    const customS2Spec: BossVisualSpec = {
+      ...BOSS_S1_VISUAL_SPEC,
+      bossId: customS2BossId,
+      sectorId: 'sec_2_azure_armada',
+      layer: 'air',
+    };
+    registerBossVisualSpec(customS2Spec);
+    registerSectorPackBaker('sec_2_azure_armada', (opts) => bakeSectorPack('sec_1_emerald_foothills', opts));
+
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.initLightingFilters();
+      renderer.mountRuntimeResources({
+        initSource: (src) => {
+          expect(src.destroyed, `initSource received destroyed source ${src.label}`).toBe(false);
+          initSourceCalls.push(src);
+        },
+        onWarmupDraw,
+      });
+
+      const hybrid = renderer.getHybridAtlas()!;
+      expect(hybrid).not.toBeNull();
+      expect(renderer.currentSectorId).toBe('sec_1_emerald_foothills');
+
+      // Capture S1 Core & Sector GPU sources BEFORE swap
+      const coreSourcesBefore = hybrid.getCoreGpuSources();
+      const s1SectorSources = hybrid.getSectorGpuSources();
+      expect(coreSourcesBefore.length).toBeGreaterThanOrEqual(2);
+      expect(s1SectorSources.length).toBeGreaterThanOrEqual(3);
+
+      // Verify S1 VRAM metrics (add 2 RTs of 540×720×4 = 3,110,400 bytes to account for WebGL playerFireRT + sceneRT)
+      const twoRtBytes = 2 * RENDER_W * RENDER_H * 4;
+      const s1Vram = renderer.getVramMetrics();
+      const s1Diag = renderer.getRenderDiagnostics(60);
+      expect(s1Diag.atlasVramBytes).toBe(s1Vram.atlasVramBytes);
+      expect(s1Diag.totalVramBytes).toBe(s1Vram.totalVramBytes);
+      expect(s1Vram.atlasVramBytes).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
+      expect(s1Vram.totalVramBytes + twoRtBytes).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
+
+      // Populate sector-scoped aftermath before swapping to Sector 2
+      renderer.vfx.spawnDecal('crater_lg', 120, 140, 0);
+      renderer.vfx.living.husks[0]!.active = true;
+      renderer.vfx.living.husks[0]!.kind = 'husk_tank_heavy';
+      renderer.vfx.living.destroyedBridgeIds.add(42);
+      renderer.vfx.living.charredCanopyIds.add(99);
+      renderer.vfx.living.train.active = true;
+      expect(renderer.vfx.decals.some((d) => d.active)).toBe(true);
+      expect(renderer.vfx.living.activeHuskCount()).toBe(1);
+
+      initSourceCalls.length = 0;
+      onWarmupDraw.mockClear();
+
+      // Step 5-stage swap to Sector 2 (full-width ocean_fleet water corridor + airborne boss)
+      renderer.prepareSector('sec_2_azure_armada', 120);
+
+      // (c) All sector aftermath was purged
+      expect(renderer.vfx.decals.some((d) => d.active)).toBe(false);
+      expect(renderer.vfx.living.activeHuskCount()).toBe(0);
+      expect(renderer.vfx.living.destroyedBridgeIds.size).toBe(0);
+      expect(renderer.vfx.living.charredCanopyIds.size).toBe(0);
+      expect(renderer.vfx.living.train.active).toBe(false);
+
+      // (d) All old S1 Sector Pack BufferImageSources were destroyed(true), while Core remained 100% live!
+      for (const src of s1SectorSources) {
+        expect(src.destroyed, `old sector source ${src.label} must be destroyed`).toBe(true);
+      }
+      for (const src of coreSourcesBefore) {
+        expect(src.destroyed, `core source ${src.label} must stay live`).toBe(false);
+      }
+
+      // (e) New Sector Pack + TerrainRibbon GPU sources were mounted & passed to initSource + 1 warmup draw
+      expect(renderer.currentSectorId).toBe('sec_2_azure_armada');
+      expect(hybrid.activeSectorId).toBe('sec_2_azure_armada');
+      const s2SectorSources = hybrid.getSectorGpuSources();
+      expect(s2SectorSources.length).toBeGreaterThanOrEqual(3);
+      for (const src of s2SectorSources) {
+        expect(src.destroyed).toBe(false);
+        expect(initSourceCalls).toContain(src);
+      }
+      expect(onWarmupDraw).toHaveBeenCalledTimes(1);
+
+      // Even worst-case full-width S2 WaterFilter FBO + 2 RTs stays strictly <= 22 MB Total Renderer VRAM!
+      const s2Vram = renderer.getVramMetrics();
+      expect(s2Vram.atlasVramBytes).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
+      expect(s2Vram.totalVramBytes + twoRtBytes).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
+
+      // Clean dispose destroys every remaining Core & Sector BufferImageSource
+      renderer.dispose();
+      for (const src of coreSourcesBefore) expect(src.destroyed).toBe(true);
+      for (const src of s2SectorSources) expect(src.destroyed).toBe(true);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+      unregisterBossVisualSpec(customS2BossId);
+      unregisterSectorPackBaker('sec_2_azure_armada');
+    }
+  });
+
+  it('supports BossVisualSpec registry round-trip and preserves S1 default spec', () => {
+    expect(getBossVisualSpec('boss_s1_colossus')).toBe(BOSS_S1_VISUAL_SPEC);
+    expect(getBossVisualSpecForSector('sec_1_emerald_foothills')).toBe(BOSS_S1_VISUAL_SPEC);
+    expect(getRegisteredBossVisualIds()).toContain('boss_s1_colossus');
+
+    const testAirBoss: BossVisualSpec = {
+      ...BOSS_S1_VISUAL_SPEC,
+      bossId: 'boss_s6_test_otakebi',
+      sectorId: 'sec_6_sky_citadel',
+      layer: 'air',
+    };
+    registerBossVisualSpec(testAirBoss);
+    try {
+      expect(getBossVisualSpec('boss_s6_test_otakebi')?.layer).toBe('air');
+      expect(getBossVisualSpecForSector('sec_6_sky_citadel')?.bossId).toBe('boss_s6_test_otakebi');
+    } finally {
+      unregisterBossVisualSpec('boss_s6_test_otakebi');
+    }
+    expect(getBossVisualSpec('boss_s6_test_otakebi')).toBeNull();
+  });
+
+  it('computes oriented capsule-beam endpoints for velocity-aligned and angleAng-aligned enemy beams', () => {
+    // 1. Velocity-aligned beam moving straight down (+Y) with alpha interpolation
+    const downward = computeCapsuleBeamEndpoints(
+      {
+        x: 135 * FX_SCALE,
+        y: 120 * FX_SCALE,
+        vx: 0,
+        vy: 10 * FX_SCALE,
+        angleAng: 0,
+        lengthFx: 80 * FX_SCALE,
+        radiusFx: 6 * FX_SCALE,
+      },
+      0.5,
+    );
+    expect(downward.x0).toBeCloseTo(135, 5);
+    expect(downward.y0).toBeCloseTo(115, 5); // 120 - 10 * 0.5
+    expect(downward.x1).toBeCloseTo(135, 5);
+    expect(downward.y1).toBeCloseTo(195, 5); // 115 + 80
+    expect(downward.radiusPx).toBeCloseTo(6, 5);
+
+    // 2. Stationary beam aligned via 1024-step angleAng (256 = +90 deg = +Y, 512 = 180 deg = -X)
+    const stationaryLeft = computeCapsuleBeamEndpoints(
+      {
+        x: 200 * FX_SCALE,
+        y: 90 * FX_SCALE,
+        vx: 0,
+        vy: 0,
+        angleAng: 512,
+        lengthFx: 60 * FX_SCALE,
+        radiusFx: 4 * FX_SCALE,
+      },
+      1,
+    );
+    expect(stationaryLeft.x0).toBeCloseTo(200, 5);
+    expect(stationaryLeft.y0).toBeCloseTo(90, 5);
+    expect(stationaryLeft.x1).toBeCloseTo(140, 5);
+    expect(stationaryLeft.y1).toBeCloseTo(90, 5);
+    expect(stationaryLeft.radiusPx).toBeCloseTo(4, 5);
+
+    // 3. Minimum length (8 px) & radius (2 px) clamps
+    const clamped = computeCapsuleBeamEndpoints(
+      {
+        x: 50 * FX_SCALE,
+        y: 50 * FX_SCALE,
+        vx: 1 * FX_SCALE,
+        vy: 0,
+        angleAng: 0,
+        lengthFx: 0,
+        radiusFx: 0,
+      },
+      1,
+    );
+    expect(clamped.x1 - clamped.x0).toBeCloseTo(8, 5);
+    expect(clamped.radiusPx).toBe(2);
+  });
+
+  it('classifies liquid/abyss surfaces strictly via isNonSolidSurface() for crater/husk/napalm gating', () => {
+    const nonSolid: readonly SurfaceKind[] = ['water', 'slag', 'cloud_abyss'];
+    const solid: readonly SurfaceKind[] = ['sand', 'ice', 'deck', 'bridge', 'forest', 'rail', 'road', 'concrete', 'turf'];
+    for (const s of nonSolid) expect(isNonSolidSurface(s), s).toBe(true);
+    for (const s of solid) expect(isNonSolidSurface(s), s).toBe(false);
+  });
+});

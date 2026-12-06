@@ -24,7 +24,7 @@ import {
   WEAPON,
   type PilotRamp,
 } from '../../palette';
-import { Px2x, type BakedSprite2x, type MaterialRamp, type Pt2 } from './px2x';
+import { Px2x, type BakeOptions, type BakedSprite2x, type MaterialRamp, type Pt2 } from './px2x';
 
 export type PilotIndex = 0 | 1;
 export type BankIdx = -2 | -1 | 0 | 1 | 2;
@@ -564,7 +564,7 @@ function bakeAfterburner(frame: 0 | 1 | 2): BakedSprite2x {
   return px.finalize(`fx_afterburner_${frame}`, 'L3_AirUnits', 0.5, 0.0, 2, false);
 }
 
-function bakeWingPod(level: 2 | 3 | 4): BakedSprite2x {
+function bakeWingPod(level: 2 | 3 | 4, includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(6, 10);
   const bodyRamp = level === 4 ? GOLD_RAMP : STEEL_RAMP;
   // Tapered armored weapon pod body
@@ -584,10 +584,10 @@ function bakeWingPod(level: 2 | 3 | 4): BakedSprite2x {
     px.setEmissive(2, 6, glowMid, 180);
   }
   px.outline(ENEMY.outline, 1, false);
-  return px.finalize(`wing_pod_lv${level}`, 'L3_AirUnits', 0.5, 0.5, 2);
+  return px.finalize(`wing_pod_lv${level}`, 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeDroneFlank(): BakedSprite2x {
+function bakeDroneFlank(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(20, 20);
   // Twin stub stabilizer winglets
   px.bevelPlate(1, 7, 5, 6, STEEL_RAMP, 1, 0.55, 14);
@@ -608,10 +608,10 @@ function bakeDroneFlank(): BakedSprite2x {
   px.rect(8, 17, 4, 2, V03_LIVING.arcOuter, 255, 0.5);
   px.setEmissive(9, 18, V03_LIVING.arcCore, 200);
   px.outline(ENEMY.outline, 1, false);
-  return px.finalize('drone_flank', 'L3_AirUnits', 0.5, 0.5, 2);
+  return px.finalize('drone_flank', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-function bakeDronePointDefense(): BakedSprite2x {
+function bakeDronePointDefense(includeNormals: boolean): BakedSprite2x {
   const px = new Px2x(20, 20);
   // Hexagonal armored intercept chassis
   const hexPts: Pt2[] = [
@@ -635,7 +635,7 @@ function bakeDronePointDefense(): BakedSprite2x {
   px.setEmissive(8, 8, AIRFRAME.glint, 250);
   px.setEmissive(9, 9, POWER.pip, 220);
   px.outline(ENEMY.outline, 1, false);
-  return px.finalize('drone_point_defense', 'L3_AirUnits', 0.5, 0.5, 2);
+  return px.finalize('drone_point_defense', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -654,7 +654,8 @@ const ALL_AIRFRAME_IDS: readonly AirframeId[] = [
  * 6 backward-compatible `plane_p{1,2}_{center,left,right}` aliases, 3 prop-blur frames,
  * 3 jet-afterburner frames, 3 wing pods (`lv2..4`), and 2 wingman drones (`57` sprites total).
  */
-export function bakeAirframeSprites2x(): Map<string, BakedSprite2x> {
+export function bakeAirframeSprites2x(opts?: BakeOptions): Map<string, BakedSprite2x> {
+  const includeNormals = opts?.includeNormals !== false;
   const out = new Map<string, BakedSprite2x>();
 
   for (const airframeId of ALL_AIRFRAME_IDS) {
@@ -663,7 +664,7 @@ export function bakeAirframeSprites2x(): Map<string, BakedSprite2x> {
         const id = airframeSpriteId(airframeId, pilot, bankIdx);
         const px = new Px2x(SHIP_W, SHIP_H);
         paintAirframe(px, airframeId, pilot, bankIdx);
-        out.set(id, px.finalize(id, 'L3_AirUnits', 0.5, 0.5, 2));
+        out.set(id, px.finalize(id, 'L3_AirUnits', 0.5, 0.5, 2, includeNormals));
       }
     }
   }
@@ -698,14 +699,14 @@ export function bakeAirframeSprites2x(): Map<string, BakedSprite2x> {
 
   // Wing pods Lv 2–4
   for (const lv of [2, 3, 4] as const) {
-    const pod = bakeWingPod(lv);
+    const pod = bakeWingPod(lv, includeNormals);
     out.set(pod.id, pod);
   }
 
   // Wingman drones
-  const flank = bakeDroneFlank();
+  const flank = bakeDroneFlank(includeNormals);
   out.set(flank.id, flank);
-  const pd = bakeDronePointDefense();
+  const pd = bakeDronePointDefense(includeNormals);
   out.set(pd.id, pd);
 
   return out;

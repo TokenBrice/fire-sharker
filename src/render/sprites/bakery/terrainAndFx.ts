@@ -28,7 +28,7 @@ import {
   TERRAIN_S1,
   V03_LIVING,
 } from '../../palette';
-import { Px2x, bayer4, clamp, hash2d, type BakedSprite2x, type MaterialRamp, type Pt2 } from './px2x';
+import { Px2x, bayer4, clamp, hash2d, type BakeOptions, type BakedSprite2x, type MaterialRamp, type Pt2 } from './px2x';
 
 const T = TERRAIN_S1;
 const G = GROUND_FX;
@@ -409,17 +409,18 @@ function paintCrater2x(px: Px2x, seed: number): void {
   const cx = px.w * 0.5;
   const cy = px.h * 0.5;
   const R = px.w * 0.5 - 3.2;
+  const invLightXY = 1 / Math.sqrt(LX * LX + LY * LY);
 
   for (let y = 0; y < px.h; y++) {
     for (let x = 0; x < px.w; x++) {
       const dx = x + 0.5 - cx;
       const dy = y + 0.5 - cy;
-      const d = Math.hypot(dx, dy) || 0.001;
+      const d = Math.sqrt(dx * dx + dy * dy) || 0.001;
       const ang = Math.atan2(dy, dx);
       const radialRay = Math.sin(ang * 7 + seed) * 0.06;
       const n = vnoise(x, y, 6, 0, seed);
       const rr = d / (R * (0.86 + 0.24 * n + radialRay));
-      const toLight = (dx * LX + dy * LY) / d / Math.hypot(LX, LY);
+      const toLight = ((dx * LX + dy * LY) / d) * invLightXY;
 
       if (rr <= 0.38) {
         const col = pickDither([G.craterPit, G.craterDeep], rr / 0.38 + (hash2d(x, y, seed) - 0.5) * 0.3, x, y);
@@ -450,7 +451,7 @@ function paintNapalmScorch2x(px: Px2x, seed: number): void {
   const c = px.w * 0.5;
   for (let y = 0; y < px.h; y++) {
     for (let x = 0; x < px.w; x++) {
-      const d = Math.hypot(x + 0.5 - c, y + 0.5 - c) / (c - 1.0);
+      const d = Math.sqrt((x + 0.5 - c) * (x + 0.5 - c) + (y + 0.5 - c) * (y + 0.5 - c)) / (c - 1.0);
       const field = 1 - d + (fbm60(x, y, 0, seed) - 0.5) * 0.78;
       if (field > 0.44 && hash2d(x >> 1, y >> 1, seed + 9) < 0.045) {
         px.set(x, y, G.scorchEmber, maxA);
@@ -821,7 +822,7 @@ function paintExplosion2x(px: Px2x, frame: number, frames: number, seed: number)
     for (let x = 0; x < size; x++) {
       const dxC = x + 0.5 - cx;
       const dyC = y + 0.5 - cy;
-      const dCenter = Math.hypot(dxC, dyC);
+      const dCenter = Math.sqrt(dxC * dxC + dyC * dyC);
       const turb = (vnoise(x, y, size >= 48 ? 7 : 5, 0, seed + frame * 19) - 0.5) * 0.28;
 
       if (voidR > 0 && dCenter < voidR * (1 + turb * 1.4)) continue;
@@ -832,13 +833,16 @@ function paintExplosion2x(px: Px2x, frame: number, frames: number, seed: number)
       for (const lb of lobes) {
         const ldx = x + 0.5 - lb.lx;
         const ldy = y + 0.5 - lb.ly;
-        const d = Math.hypot(ldx, ldy) / Math.max(1, lb.r * (1 + turb));
-        if (d > 1) continue;
-        const cover = 1 - d;
+        const effR = lb.r * (1 + turb);
+        const rad = effR > 1 ? effR : 1;
+        const lDist2 = ldx * ldx + ldy * ldy;
+        if (lDist2 > rad * rad) continue;
+        const lDist = Math.sqrt(lDist2);
+        const cover = 1 - lDist / rad;
         // Directional shading inside each puff: side facing explosion core burns hot,
         // outer billowing cheek rolls into deep red & dark charcoal smoke!
         const towardCenter =
-          dCenter > 0.5 ? -(ldx * dxC + ldy * dyC) / (Math.max(1, Math.hypot(ldx, ldy)) * dCenter) : 1;
+          dCenter > 0.5 ? -(ldx * dxC + ldy * dyC) / ((lDist > 1 ? lDist : 1) * dCenter) : 1;
         const distNorm = dCenter / Math.max(1, maxR);
         const lobeHeat =
           cover * 0.65 +
@@ -903,11 +907,13 @@ function paintExplosion2x(px: Px2x, frame: number, frames: number, seed: number)
 function paintBombRing2x(px: Px2x): void {
   const c = px.w * 0.5;
   for (let y = 0; y < px.h; y++) {
+    const dy = y + 0.5 - c;
+    const dy2 = dy * dy;
     for (let x = 0; x < px.w; x++) {
       const dx = x + 0.5 - c;
-      const dy = y + 0.5 - c;
-      const d = Math.hypot(dx, dy);
+      const d = Math.sqrt(dx * dx + dy2);
       const u = d - 57.0;
+      if (u >= 4.6 || u <= -18) continue;
       if (Math.abs(u) < 1.8) {
         px.set(x, y, FX.ring, 255);
         px.setEmissive(x, y, FX.ring, 255);
@@ -915,7 +921,7 @@ function paintBombRing2x(px: Px2x): void {
         const col = u > 0 ? FX.ringWarm : FX.flashCream;
         px.set(x, y, col, 232);
         px.setEmissive(x, y, col, 180);
-      } else if (u < 0 && u > -18 && bayer4(x, y) < (1 + u / 18) * 0.44) {
+      } else if (u < 0 && bayer4(x, y) < (1 + u / 18) * 0.44) {
         px.set(x, y, FX.flashCream, 115);
       }
     }
@@ -1389,10 +1395,11 @@ function paintHitbox2x(px: Px2x, innerRim: number, outerRim: number): void {
 function paintGrazeRing2x(px: Px2x): void {
   const c = px.w * 0.5;
   for (let y = 0; y < px.h; y++) {
+    const dy = y + 0.5 - c;
+    const dy2 = dy * dy;
     for (let x = 0; x < px.w; x++) {
       const dx = x + 0.5 - c;
-      const dy = y + 0.5 - c;
-      const d = Math.hypot(dx, dy);
+      const d = Math.sqrt(dx * dx + dy2);
       if (Math.abs(d - 31.2) > 1.15) continue;
       px.set(x, y, HUD.graze, bayer4(x, y) < 0.5 ? 215 : 140);
     }
@@ -1402,20 +1409,22 @@ function paintGrazeRing2x(px: Px2x): void {
 function paintShatterRing2x(px: Px2x): void {
   const c = px.w * 0.5;
   for (let y = 0; y < px.h; y++) {
+    const dy = y + 0.5 - c;
+    const dy2 = dy * dy;
     for (let x = 0; x < px.w; x++) {
       const dx = x + 0.5 - c;
-      const dy = y + 0.5 - c;
-      const d = Math.hypot(dx, dy);
+      const d = Math.sqrt(dx * dx + dy2);
+      const u = d - 69.0;
+      if (u >= 4.0 || u <= -12) continue;
       const ang = Math.atan2(dy, dx);
       const crack = Math.floor(((ang + Math.PI) / (Math.PI * 2)) * 14);
       const gap = hash2d(crack, 0, 808) < 0.35 && Math.abs(Math.sin(ang * 7)) < 0.18;
       if (gap) continue;
-      const u = d - 69.0;
       if (Math.abs(u) < 1.6) {
         px.set(x, y, HUD.shatterCore, 255);
       } else if (Math.abs(u) < 4.0) {
         px.set(x, y, HUD.shatter, 225);
-      } else if (u < 0 && u > -12 && bayer4(x, y) < (1 + u / 12) * 0.36) {
+      } else if (u < 0 && bayer4(x, y) < (1 + u / 12) * 0.36) {
         px.set(x, y, HUD.shatter, 125);
       }
     }
@@ -1452,90 +1461,97 @@ function bake(
   layer: BakedSprite2x['layer'],
   paint: (px: Px2x) => void,
   opts?: { readonly anchorX?: number; readonly anchorY?: number; readonly includeNormals?: boolean },
+  globalOpts?: BakeOptions,
 ): void {
+  if (globalOpts?.onlyIds && !globalOpts.onlyIds.has(id)) return;
+  if (globalOpts?.excludeIds && globalOpts.excludeIds.has(id)) return;
   const px = new Px2x(w, h);
   paint(px);
   const ax = opts?.anchorX ?? 0.5;
   const ay = opts?.anchorY ?? 0.5;
-  const normals =
+  const defaultNormals =
     opts?.includeNormals ??
     (layer === 'L0_Terrain' || layer === 'L1_GroundFX' || layer === 'L2_GroundUnits' || layer === 'L3_AirUnits');
+  const normals = globalOpts?.includeNormals === false ? false : defaultNormals;
   out.set(id, px.finalize(id, layer, ax, ay, 2, normals));
 }
 
-export function bakeTerrainAndFxSprites2x(): Map<string, BakedSprite2x> {
+export function bakeTerrainAndFxSprites2x(globalOpts?: BakeOptions): Map<string, BakedSprite2x> {
   const out = new Map<string, BakedSprite2x>();
+  const includeFallbackTiles = globalOpts?.includeFallbackTiles !== false;
 
-  // L0 — 2× Sector 1 terrain tiles (60×60, anchor [0, 0]) & clouds (128×96)
-  const tileOpts = { anchorX: 0, anchorY: 0, includeNormals: true } as const;
-  bake(out, 'tile_s1_grass_0', TS, TS, 'L0_Terrain', (px) => paintTurf2x(px, 101), tileOpts);
-  bake(out, 'tile_s1_grass_1', TS, TS, 'L0_Terrain', (px) => paintForest2x(px, 202), tileOpts);
-  bake(out, 'tile_s1_grass_2', TS, TS, 'L0_Terrain', (px) => paintRidge2x(px, 303), tileOpts);
-  bake(out, 'tile_s1_road_v', TS, TS, 'L0_Terrain', (px) => paintRoadV2x(px, 404), tileOpts);
-  bake(out, 'tile_s1_road_bend', TS, TS, 'L0_Terrain', (px) => paintRoadBend2x(px, 404), tileOpts);
-  bake(out, 'tile_s1_river_0', TS, TS, 'L0_Terrain', (px) => paintRiver2x(px, 505, 0), tileOpts);
-  bake(out, 'tile_s1_river_1', TS, TS, 'L0_Terrain', (px) => paintRiver2x(px, 505, 5), tileOpts);
-  bake(out, 'tile_s1_bridge', TS, TS, 'L0_Terrain', (px) => paintBridge2x(px, 505), tileOpts);
-  bake(out, 'cloud_shadow_0', 128, 96, 'L0_Terrain', paintCloudShadow2x, { includeNormals: false });
-  bake(out, 'cloud_wisp_0', 128, 96, 'L0_Terrain', paintCloudWisp2x, { includeNormals: false });
+  // L0 — 2× Sector 1 legacy fallback terrain tiles (60×60, anchor [0, 0]) & clouds (128×96)
+  if (includeFallbackTiles) {
+    const tileOpts = { anchorX: 0, anchorY: 0, includeNormals: true } as const;
+    bake(out, 'tile_s1_grass_0', TS, TS, 'L0_Terrain', (px) => paintTurf2x(px, 101), tileOpts, globalOpts);
+    bake(out, 'tile_s1_grass_1', TS, TS, 'L0_Terrain', (px) => paintForest2x(px, 202), tileOpts, globalOpts);
+    bake(out, 'tile_s1_grass_2', TS, TS, 'L0_Terrain', (px) => paintRidge2x(px, 303), tileOpts, globalOpts);
+    bake(out, 'tile_s1_road_v', TS, TS, 'L0_Terrain', (px) => paintRoadV2x(px, 404), tileOpts, globalOpts);
+    bake(out, 'tile_s1_road_bend', TS, TS, 'L0_Terrain', (px) => paintRoadBend2x(px, 404), tileOpts, globalOpts);
+    bake(out, 'tile_s1_river_0', TS, TS, 'L0_Terrain', (px) => paintRiver2x(px, 505, 0), tileOpts, globalOpts);
+    bake(out, 'tile_s1_river_1', TS, TS, 'L0_Terrain', (px) => paintRiver2x(px, 505, 5), tileOpts, globalOpts);
+    bake(out, 'tile_s1_bridge', TS, TS, 'L0_Terrain', (px) => paintBridge2x(px, 505), tileOpts, globalOpts);
+  }
+  bake(out, 'cloud_shadow_0', 128, 96, 'L0_Terrain', paintCloudShadow2x, { includeNormals: false }, globalOpts);
+  bake(out, 'cloud_wisp_0', 128, 96, 'L0_Terrain', paintCloudWisp2x, { includeNormals: false }, globalOpts);
 
   // L1 — 2× craters, napalm scorch & 5 charred ground husks
-  bake(out, 'crater_sm', 32, 32, 'L1_GroundFX', (px) => paintCrater2x(px, 11));
-  bake(out, 'crater_lg', 56, 56, 'L1_GroundFX', (px) => paintCrater2x(px, 12));
-  bake(out, 'napalm_scorch_0', 48, 48, 'L1_GroundFX', (px) => paintNapalmScorch2x(px, 21), { includeNormals: false });
-  bake(out, 'napalm_scorch_1', 48, 48, 'L1_GroundFX', (px) => paintNapalmScorch2x(px, 22), { includeNormals: false });
-  bake(out, 'husk_tank_light', 36, 40, 'L1_GroundFX', paintHuskTankLight2x);
-  bake(out, 'husk_tank_heavy', 48, 56, 'L1_GroundFX', paintHuskTankHeavy2x);
-  bake(out, 'husk_bunker', 44, 44, 'L1_GroundFX', paintHuskBunker2x);
-  bake(out, 'husk_depot', 36, 36, 'L1_GroundFX', paintHuskDepot2x);
-  bake(out, 'husk_convoy', 40, 68, 'L1_GroundFX', paintHuskConvoy2x);
+  bake(out, 'crater_sm', 32, 32, 'L1_GroundFX', (px) => paintCrater2x(px, 11), undefined, globalOpts);
+  bake(out, 'crater_lg', 56, 56, 'L1_GroundFX', (px) => paintCrater2x(px, 12), undefined, globalOpts);
+  bake(out, 'napalm_scorch_0', 48, 48, 'L1_GroundFX', (px) => paintNapalmScorch2x(px, 21), { includeNormals: false }, globalOpts);
+  bake(out, 'napalm_scorch_1', 48, 48, 'L1_GroundFX', (px) => paintNapalmScorch2x(px, 22), { includeNormals: false }, globalOpts);
+  bake(out, 'husk_tank_light', 36, 40, 'L1_GroundFX', paintHuskTankLight2x, undefined, globalOpts);
+  bake(out, 'husk_tank_heavy', 48, 56, 'L1_GroundFX', paintHuskTankHeavy2x, undefined, globalOpts);
+  bake(out, 'husk_bunker', 44, 44, 'L1_GroundFX', paintHuskBunker2x, undefined, globalOpts);
+  bake(out, 'husk_depot', 36, 36, 'L1_GroundFX', paintHuskDepot2x, undefined, globalOpts);
+  bake(out, 'husk_convoy', 40, 68, 'L1_GroundFX', paintHuskConvoy2x, undefined, globalOpts);
 
   // L2 — 2× Armored Freight Train
-  bake(out, 'train_loco', 32, 64, 'L2_GroundUnits', paintTrainLoco2x);
-  bake(out, 'train_flatcar_0', 30, 56, 'L2_GroundUnits', paintTrainFlatcar0);
-  bake(out, 'train_flatcar_1', 30, 56, 'L2_GroundUnits', paintTrainFlatcar1);
+  bake(out, 'train_loco', 32, 64, 'L2_GroundUnits', paintTrainLoco2x, undefined, globalOpts);
+  bake(out, 'train_flatcar_0', 30, 56, 'L2_GroundUnits', paintTrainFlatcar0, undefined, globalOpts);
+  bake(out, 'train_flatcar_1', 30, 56, 'L2_GroundUnits', paintTrainFlatcar1, undefined, globalOpts);
 
   // L5 — Multi-stage pyro fireballs, bomb ring, water geysers, debris plates, steam jets, pickups & beacons
   for (let f = 0; f < 5; f++) {
-    bake(out, `fx_explosion_sm_${f}`, 32, 32, 'L5_ExplosionsPickups', (px) => paintExplosion2x(px, f, 5, 31));
+    bake(out, `fx_explosion_sm_${f}`, 32, 32, 'L5_ExplosionsPickups', (px) => paintExplosion2x(px, f, 5, 31), undefined, globalOpts);
   }
   for (let f = 0; f < 6; f++) {
-    bake(out, `fx_explosion_lg_${f}`, 64, 64, 'L5_ExplosionsPickups', (px) => paintExplosion2x(px, f, 6, 47));
+    bake(out, `fx_explosion_lg_${f}`, 64, 64, 'L5_ExplosionsPickups', (px) => paintExplosion2x(px, f, 6, 47), undefined, globalOpts);
   }
-  bake(out, 'fx_bomb_ring', 128, 128, 'L5_ExplosionsPickups', paintBombRing2x);
+  bake(out, 'fx_bomb_ring', 128, 128, 'L5_ExplosionsPickups', paintBombRing2x, undefined, globalOpts);
   for (const f of [0, 1, 2, 3] as const) {
-    bake(out, `fx_water_geyser_${f}`, 36, 56, 'L5_ExplosionsPickups', (px) => paintWaterGeyser2x(px, f));
+    bake(out, `fx_water_geyser_${f}`, 36, 56, 'L5_ExplosionsPickups', (px) => paintWaterGeyser2x(px, f), undefined, globalOpts);
   }
   for (const v of [0, 1, 2] as const) {
-    bake(out, `fx_debris_plate_${v}`, 16, 12, 'L5_ExplosionsPickups', (px) => paintDebrisPlate2x(px, v));
-    bake(out, `fx_steam_jet_${v}`, 20, 16, 'L5_ExplosionsPickups', (px) => paintSteamJet2x(px, v));
+    bake(out, `fx_debris_plate_${v}`, 16, 12, 'L5_ExplosionsPickups', (px) => paintDebrisPlate2x(px, v), undefined, globalOpts);
+    bake(out, `fx_steam_jet_${v}`, 20, 16, 'L5_ExplosionsPickups', (px) => paintSteamJet2x(px, v), undefined, globalOpts);
   }
-  bake(out, 'pickup_p', 24, 24, 'L5_ExplosionsPickups', paintPickupP2x);
-  bake(out, 'pickup_p_glint', 24, 24, 'L5_ExplosionsPickups', paintPickupPGlint2x);
-  bake(out, 'pickup_medal', 24, 24, 'L5_ExplosionsPickups', paintPickupMedal2x);
-  bake(out, 'pickup_bomb', 24, 24, 'L5_ExplosionsPickups', paintPickupBomb2x);
-  bake(out, 'pickup_salvage', 20, 20, 'L5_ExplosionsPickups', paintPickupSalvage2x);
-  bake(out, 'pickup_fragment', 24, 24, 'L5_ExplosionsPickups', paintPickupFragment2x);
-  bake(out, 'pickup_blueprint', 24, 24, 'L5_ExplosionsPickups', paintPickupBlueprint2x);
-  bake(out, 'rescue_beacon_0', 32, 32, 'L5_ExplosionsPickups', (px) => paintRescueBeacon2x(px, 0));
-  bake(out, 'rescue_beacon_1', 32, 32, 'L5_ExplosionsPickups', (px) => paintRescueBeacon2x(px, 1));
+  bake(out, 'pickup_p', 24, 24, 'L5_ExplosionsPickups', paintPickupP2x, undefined, globalOpts);
+  bake(out, 'pickup_p_glint', 24, 24, 'L5_ExplosionsPickups', paintPickupPGlint2x, undefined, globalOpts);
+  bake(out, 'pickup_medal', 24, 24, 'L5_ExplosionsPickups', paintPickupMedal2x, undefined, globalOpts);
+  bake(out, 'pickup_bomb', 24, 24, 'L5_ExplosionsPickups', paintPickupBomb2x, undefined, globalOpts);
+  bake(out, 'pickup_salvage', 20, 20, 'L5_ExplosionsPickups', paintPickupSalvage2x, undefined, globalOpts);
+  bake(out, 'pickup_fragment', 24, 24, 'L5_ExplosionsPickups', paintPickupFragment2x, undefined, globalOpts);
+  bake(out, 'pickup_blueprint', 24, 24, 'L5_ExplosionsPickups', paintPickupBlueprint2x, undefined, globalOpts);
+  bake(out, 'rescue_beacon_0', 32, 32, 'L5_ExplosionsPickups', (px) => paintRescueBeacon2x(px, 0), undefined, globalOpts);
+  bake(out, 'rescue_beacon_1', 32, 32, 'L5_ExplosionsPickups', (px) => paintRescueBeacon2x(px, 1), undefined, globalOpts);
 
   // L6 — Sovereign UNLIT 2× Enemy Bullets (exact 6 canonical IDs, NO normalRgba / emissiveRgba)
   const unlit = { includeNormals: false } as const;
-  bake(out, 'bullet_enemy_orb', 16, 16, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'orb', 2), unlit);
-  bake(out, 'bullet_enemy_orb_hc', 20, 20, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'orb', 4), unlit);
-  bake(out, 'bullet_enemy_diamond', 20, 20, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'diamond', 2), unlit);
-  bake(out, 'bullet_enemy_diamond_hc', 24, 24, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'diamond', 4), unlit);
-  bake(out, 'bullet_enemy_needle', 12, 24, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'needle', 2), unlit);
-  bake(out, 'bullet_enemy_needle_hc', 16, 28, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'needle', 4), unlit);
+  bake(out, 'bullet_enemy_orb', 16, 16, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'orb', 2), unlit, globalOpts);
+  bake(out, 'bullet_enemy_orb_hc', 20, 20, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'orb', 4), unlit, globalOpts);
+  bake(out, 'bullet_enemy_diamond', 20, 20, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'diamond', 2), unlit, globalOpts);
+  bake(out, 'bullet_enemy_diamond_hc', 24, 24, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'diamond', 4), unlit, globalOpts);
+  bake(out, 'bullet_enemy_needle', 12, 24, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'needle', 2), unlit, globalOpts);
+  bake(out, 'bullet_enemy_needle_hc', 16, 28, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'needle', 4), unlit, globalOpts);
 
   // L7 / L8 — 2× Hitboxes & In-World HUD
-  bake(out, 'hitbox_p1', 12, 12, 'L7_PlayerHitboxes', (px) => paintHitbox2x(px, PLAYER.p1.main, HUD.hitboxP1Rim), unlit);
-  bake(out, 'hitbox_p2', 12, 12, 'L7_PlayerHitboxes', (px) => paintHitbox2x(px, PLAYER.p2.main, HUD.hitboxP2Rim), unlit);
-  bake(out, 'graze_ring', 68, 68, 'L7_PlayerHitboxes', paintGrazeRing2x, unlit);
-  bake(out, 'shatter_ring', 148, 148, 'L8_InWorldHUD', paintShatterRing2x, unlit);
-  bake(out, 'boss_pip_alive', 12, 12, 'L8_InWorldHUD', (px) => paintBossPip2x(px, true), unlit);
-  bake(out, 'boss_pip_dead', 12, 12, 'L8_InWorldHUD', (px) => paintBossPip2x(px, false), unlit);
+  bake(out, 'hitbox_p1', 12, 12, 'L7_PlayerHitboxes', (px) => paintHitbox2x(px, PLAYER.p1.main, HUD.hitboxP1Rim), unlit, globalOpts);
+  bake(out, 'hitbox_p2', 12, 12, 'L7_PlayerHitboxes', (px) => paintHitbox2x(px, PLAYER.p2.main, HUD.hitboxP2Rim), unlit, globalOpts);
+  bake(out, 'graze_ring', 68, 68, 'L7_PlayerHitboxes', paintGrazeRing2x, unlit, globalOpts);
+  bake(out, 'shatter_ring', 148, 148, 'L8_InWorldHUD', paintShatterRing2x, unlit, globalOpts);
+  bake(out, 'boss_pip_alive', 12, 12, 'L8_InWorldHUD', (px) => paintBossPip2x(px, true), unlit, globalOpts);
+  bake(out, 'boss_pip_dead', 12, 12, 'L8_InWorldHUD', (px) => paintBossPip2x(px, false), unlit, globalOpts);
 
   return out;
 }
