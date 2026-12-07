@@ -38,7 +38,7 @@ import type {
   UserSettingsSave,
 } from '@content/saveTypes';
 import type { PilotStatus, RunPhase } from '@sim/state/world';
-import { BPS_ONE, GAUGE_FULL, OVERCHARGE_SURPLUS_P_INTERVAL } from '@sim/constants';
+import { BASE_MAX_BOMBS, BASE_STARTING_BOMBS, BPS_ONE, GAUGE_FULL, OVERCHARGE_SURPLUS_P_INTERVAL } from '@sim/constants';
 
 export type { UiCueType } from '@content/types';
 
@@ -83,7 +83,7 @@ export interface PilotHudSnapshot {
   readonly swapRampTicksRemaining: number;
   readonly avionicsCooldownRemaining: number;
   readonly autofireEnabled: boolean;
-  /** Live v0.5 Focus stance flag (`(p.prevInputMask & INPUT_BIT.FOCUS) !== 0`). */
+  /** Live v0.6 Precision Dodge flag (`(p.prevInputMask & INPUT_BIT.FOCUS) !== 0`). */
   readonly focusHeld?: boolean;
   readonly retrofits: readonly RetrofitId[];
   /** Active v0.4 Sponsor Boons & Duos owned by this pilot. */
@@ -464,8 +464,8 @@ export function createEmptyPilotHud(pilot: 0 | 1): PilotHudSnapshot {
     active: pilot === 0,
     status: pilot === 0 ? 'Alive' : 'SittingOut',
     lives: 3,
-    bombs: 2,
-    maxBombs: 5,
+    bombs: BASE_STARTING_BOMBS,
+    maxBombs: BASE_MAX_BOMBS,
     shieldCharges: 1,
     maxShieldCharges: 1,
     capacitorPercent: 0,
@@ -494,6 +494,12 @@ export function computeGaugePercent(gauge: number): number {
   if (gauge <= 0) return 0;
   if (gauge >= GAUGE_FULL) return 100;
   return Math.floor((gauge * 100) / GAUGE_FULL);
+}
+
+/** Integer bomb-fragment percent 0..100 (strictly 0 when `maxBombs <= 0`, e.g. Volt-Seeker NO BOMB BAY). */
+export function computeBombFragmentPercent(gauge: number, maxBombs: number): number {
+  if (maxBombs <= 0) return 0;
+  return computeGaugePercent(gauge);
 }
 
 export function computeSortieMultiplierBps(
