@@ -407,6 +407,7 @@ export function playerShotSpriteId(
   const tier = tierOf(shot.weaponLevel);
   switch (shot.weaponId) {
     case 'wpn_flame': {
+      if (shot.isShrapnel) return 'shot_flamer_spark';
       const hasJetLance =
         (shot.hammerFlags & HAMMER_FLAG.FLAME_JET_LANCE) !== 0 ||
         pilotHasHammer(pilots, shot.pilot, 'wpn_flame', 'ham1_flame_jet_lance');
@@ -423,7 +424,7 @@ export function playerShotSpriteId(
       return FLAME_IDS[tier];
     }
     case 'wpn_beam': {
-      if (shot.isArc) return 'shot_beam_arc';
+      if (shot.isArc || shot.isShrapnel) return 'shot_beam_arc';
       if (shot.shotClass === 3) return 'shot_beam_wing';
       if (shot.shotClass === 2) return 'shot_beam_wing_hi';
       if (shot.shotClass !== 1) {
@@ -457,10 +458,7 @@ export function playerShotSpriteId(
     }
     case 'wpn_seeker': {
       if (shot.shotClass === 3) return tier >= 5 ? 'shot_seeker_cruise_hi' : 'shot_seeker_cruise_lo';
-      if (
-        (shot.hammerFlags & HAMMER_FLAG.SEEKER_BREACH) !== 0 &&
-        (shot.armorPenBps > 0 || pilotFocusHeld(pilots, shot.pilot))
-      ) {
+      if ((shot.hammerFlags & HAMMER_FLAG.SEEKER_BREACH) !== 0 && shot.armorPenBps > 0) {
         return 'shot_seeker_breach';
       }
       return SEEKER_IDS[tier];
@@ -546,18 +544,19 @@ export function samplePlayerShots(
     const yFx = s.y - s.vy * (1 - a);
     let scaleX = 1;
     let scaleY = 1;
-    // Wingman shots are strictly exempt from FLAME_PLUME_GROWTH, flame tip-swap, range-cap clamp, and beam nose-clip.
+    // Wingman & shrapnel shots are strictly exempt from FLAME_PLUME_GROWTH, flame tip-swap, range-cap clamp, and beam nose-clip.
     const isWingman = s.isWingman;
+    const isShrapnel = s.isShrapnel;
     const spriteId = playerShotSpriteId(s, pilots);
     // Leading-edge wall: the sim pins `y - radius` at `originY - hardRangeCapFx`, so the
     // drawn plume may never reach above that row either (ceil = stay on the muzzle side).
-    const minTop = !isWingman && s.hardRangeCapFx > 0 ? Math.ceil((s.originY - s.hardRangeCapFx) / FX_SCALE) : -Infinity;
-    if (!isWingman && s.weaponId === 'wpn_flame' && spriteId !== 'shot_flame_lance') {
+    const minTop = !isWingman && !isShrapnel && s.hardRangeCapFx > 0 ? Math.ceil((s.originY - s.hardRangeCapFx) / FX_SCALE) : -Infinity;
+    if (!isWingman && !isShrapnel && s.weaponId === 'wpn_flame' && spriteId !== 'shot_flame_lance') {
       const range = s.hardRangeCapFx > 0 ? s.hardRangeCapFx : s.rangeFx;
       const t = range > 0 ? Math.min(1, Math.hypot(xFx - s.originX, yFx - s.originY) / range) : 0;
       scaleX = 1 + FLAME_PLUME_GROWTH_X * t;
       scaleY = 1 + FLAME_PLUME_GROWTH_Y * t;
-    } else if (!isWingman && s.weaponId === 'wpn_flamer' && !s.isShrapnel && !s.isSuperCrown) {
+    } else if (!isWingman && s.weaponId === 'wpn_flamer' && !isShrapnel && !s.isSuperCrown) {
       const ageFrac = s.maxAgeTicks > 0 ? Math.min(1, s.ageTicks / s.maxAgeTicks) : 0;
       const taper = 0.86 + 0.18 * ageFrac;
       scaleX = taper;
@@ -565,22 +564,31 @@ export function samplePlayerShots(
     }
     // Nose anchor: vertical Emerald Beam segments never draw below the muzzle nose they were fired
     // from (symmetric to the Shark Fire `minTop` wall), so no beam pixel crosses the fuselage.
+    // Radial `isShrapnel` shards (`ham2_beam_prism_nova`) are exempt from nose-clip.
     const maxBottom =
-      !isWingman && s.weaponId === 'wpn_beam' && !s.isArc && s.vx === 0
+      !isWingman && !isShrapnel && s.weaponId === 'wpn_beam' && !s.isArc && s.vx === 0
         ? Math.floor(s.originY / FX_SCALE) - MUZZLE_NOSE_DY
         : null;
     // Rotate angled Spread chevrons/crescents, Jet Lance, angled Beam refraction, Volt-Seekers,
-    // Fire Shark Flamer ribbons/sparks, homing wingman missiles, and ricochet rounds along velocity.
+    // Fire Shark Flamer ribbons/sparks, Flame/Beam radial shrapnel, homing wingman missiles, and ricochet rounds along velocity.
     let rotation = 0;
     const isHomingMissile = isWingman && (s.homingTargetUid >= 0 || s.retargetTimerTicks > 0);
     const isSeeker = !isWingman && s.weaponId === 'wpn_seeker';
-    const isAngledSpread = !isWingman && s.weaponId === 'wpn_spread' && s.vx !== 0;
-    const isAngledFlamer = !isWingman && s.weaponId === 'wpn_flamer' && (s.vx !== 0 || s.isShrapnel);
+    const isAngledSpread = !isWingman && s.weaponId === 'wpn_spread' && (s.vx !== 0 || isShrapnel);
+    const isAngledFlamer = !isWingman && s.weaponId === 'wpn_flamer' && (s.vx !== 0 || isShrapnel);
+    const isFlameShrapnel = !isWingman && s.weaponId === 'wpn_flame' && isShrapnel;
     const isAngledJetLance = !isWingman && spriteId === 'shot_flame_lance' && s.vx !== 0;
-    const isAngledBeam = !isWingman && s.weaponId === 'wpn_beam' && !s.isArc && s.vx !== 0;
+    const isAngledBeam = !isWingman && s.weaponId === 'wpn_beam' && ((!s.isArc && s.vx !== 0) || isShrapnel);
     const isRicochet = !isWingman && s.ricochetRemaining > 0 && s.vx !== 0;
     if (
-      (isSeeker || isAngledSpread || isAngledFlamer || isAngledJetLance || isAngledBeam || isHomingMissile || isRicochet) &&
+      (isSeeker ||
+        isAngledSpread ||
+        isAngledFlamer ||
+        isFlameShrapnel ||
+        isAngledJetLance ||
+        isAngledBeam ||
+        isHomingMissile ||
+        isRicochet) &&
       (s.vx !== 0 || s.vy !== 0)
     ) {
       const r = Math.atan2(s.vy, s.vx) + Math.PI / 2;
@@ -601,7 +609,7 @@ export function samplePlayerShots(
     );
     // Range-cap burst-out: a Shark Torch plume whose leading edge reaches the cap swaps to the
     // 2-frame apex crown (`shot_flame_tip_0..1` Lv 1–4, `shot_flame_tip_hi_0..1` Lv 5–6).
-    if (!isWingman && s.weaponId === 'wpn_flame' && spriteId !== 'shot_flame_lance' && isFlameTipFrame(sample)) {
+    if (!isWingman && !isShrapnel && s.weaponId === 'wpn_flame' && spriteId !== 'shot_flame_lance' && isFlameTipFrame(sample)) {
       const tipFrame = (s.uid + s.ageTicks) & 1;
       sample.spriteId =
         s.weaponLevel >= 5
@@ -637,7 +645,7 @@ export function samplePlayerShots(
     const tipX = tipSample.x + dirX * 10;
     const tipY = tipSample.y + dirY * 10;
     const cFrame = (tipSlot.uid + (tipSlot.ageTicks >> 1)) & 1;
-    const isHi = tipSlot.weaponLevel >= 4 || tipSlot.shotClass === 1;
+    const isHi = tipSlot.weaponLevel >= 4 || (tipSlot.weaponLevel === 3 && tipSlot.shotClass === 1);
     const crownId: SpriteId = isHi
       ? cFrame === 0
         ? 'shot_flamer_crown_hi_0'
@@ -882,18 +890,36 @@ export function rasterizePlayerVfxMask(
     if (rot !== 0) {
       const logicalW = sprite.width / ps;
       const logicalH = sprite.height / ps;
-      const width = Math.max(1, Math.round(logicalW * shot.scaleX)) * scaleMul;
-      const height = Math.max(1, Math.round(logicalH * shot.scaleY)) * scaleMul;
+      let width = Math.max(1, Math.round(logicalW * shot.scaleX)) * scaleMul;
+      let height = Math.max(1, Math.round(logicalH * shot.scaleY)) * scaleMul;
       const cx = shot.x * scaleMul;
-      const cy = shot.y * scaleMul;
+      let cy = shot.y * scaleMul;
       const cos = Math.cos(rot);
       const sin = Math.sin(rot);
-      const hw = width * 0.5;
-      const hh = height * 0.5;
-      const boundX = Math.abs(cos) * hw + Math.abs(sin) * hh;
-      const boundY = Math.abs(sin) * hw + Math.abs(cos) * hh;
+      const absCos = Math.abs(cos);
+      const absSin = Math.abs(sin);
+      let hw = width * 0.5;
+      let hh = height * 0.5;
+      let boundY = absSin * hw + absCos * hh;
+      let minTopPx = -Infinity;
+      if (Number.isFinite(shot.minTop)) {
+        minTopPx = shot.minTop * scaleMul;
+        if (cy - boundY < minTopPx) {
+          const bottom = cy + boundY;
+          const availH = bottom - minTopPx;
+          if (availH <= 0) continue;
+          const k = Math.min(1, availH / Math.max(1e-6, boundY * 2));
+          width = Math.max(1, width * k);
+          height = Math.max(1, height * k);
+          hw = width * 0.5;
+          hh = height * 0.5;
+          boundY = absSin * hw + absCos * hh;
+          cy = Math.ceil(minTopPx + boundY);
+        }
+      }
+      const boundX = absCos * hw + absSin * hh;
       const x0 = Math.max(0, Math.floor(cx - boundX));
-      const y0 = Math.max(0, Math.floor(cy - boundY));
+      const y0 = Math.max(0, Number.isFinite(minTopPx) ? Math.ceil(minTopPx) : 0, Math.floor(cy - boundY));
       const x1 = Math.min(maskW, Math.ceil(cx + boundX));
       const y1 = Math.min(maskH, Math.ceil(cy + boundY));
       for (let y = y0; y < y1; y++) {
@@ -1198,6 +1224,7 @@ const SPREAD_HIT_FRAMES: readonly SpriteId[] = ['fx_spread_hit_0', 'fx_spread_hi
 const SEEKER_POP_FRAMES: readonly SpriteId[] = ['fx_seeker_pop_0', 'fx_seeker_pop_1'];
 
 const MAX_EXPLOSIONS = 96;
+const MAX_CORONAS = 64;
 const MAX_SPARKS = 384;
 const MAX_RINGS = 24;
 const MAX_CALLOUTS = 16;
@@ -1246,6 +1273,8 @@ export class VfxSystem implements LivingWorldVfxSink {
   /** Entity uid → remaining white-flash ticks (cosmetic only). */
   readonly hitFlashMap = new Map<number, number>();
   readonly explosions: ExplosionFx[];
+  /** Dedicated zero-GC pool for L5 weapon impact/burn coronas (isolated from `explosions` & dynamic explosion lights). */
+  readonly coronas: ExplosionFx[];
   readonly sparks: SparkFx[];
   readonly rings: RingFx[];
   readonly callouts: CalloutFx[];
@@ -1307,6 +1336,19 @@ export class VfxSystem implements LivingWorldVfxSink {
       ageTicks: 0,
       ticksPerFrame: 3,
       frames: SM_FRAMES,
+      groundAnchored: false,
+      scrollAtSpawnPx: 0,
+    }));
+    this.coronas = makePool(MAX_CORONAS, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      stage: 'small' as ExplosionStage,
+      scale: 1,
+      delayTicks: 0,
+      ageTicks: 0,
+      ticksPerFrame: 2,
+      frames: BEAM_CORONA_FRAMES,
       groundAnchored: false,
       scrollAtSpawnPx: 0,
     }));
@@ -1482,6 +1524,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.hitFlashMap.clear();
     for (const p of [
       this.explosions,
+      this.coronas,
       this.sparks,
       this.rings,
       this.callouts,
@@ -1523,6 +1566,7 @@ export class VfxSystem implements LivingWorldVfxSink {
    */
   clearSectorAftermath(): void {
     for (const p of [
+      this.coronas,
       this.decals,
       this.debris,
       this.smokePuffs,
@@ -1714,9 +1758,9 @@ export class VfxSystem implements LivingWorldVfxSink {
     s.size = 1;
   }
 
-  /** Short sprite-frame effect (weapon impact/burn coronas) on L5, no sparks / shake. */
+  /** Short sprite-frame effect (weapon impact/burn coronas) on L5, isolated in `this.coronas` (no explosion lights / sparks / shake). */
   spawnFrames(frames: readonly SpriteId[], x: number, y: number, ticksPerFrame: number, scale = 1): void {
-    const e = claimSlot(this.explosions);
+    const e = claimSlot(this.coronas);
     e.active = true;
     e.x = Math.round(x);
     e.y = Math.round(y);
@@ -2059,7 +2103,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     }
     for (const s of world.pools.playerShots) {
       if (!s.active || s.isWingman) continue;
-      if (s.weaponId === 'wpn_flame' && s.hardRangeCapFx > 0) {
+      if (s.weaponId === 'wpn_flame' && !s.isShrapnel && s.hardRangeCapFx > 0) {
         const reachFx = s.originY - s.y + s.radiusFx;
         const speedFx = Math.abs(s.vy) + Math.abs(s.vx);
         if (reachFx >= s.hardRangeCapFx - speedFx * 2 && (this.vfxTick + s.uid) % FLAME_EMBER_PERIOD === 0) {
@@ -2561,6 +2605,15 @@ export class VfxSystem implements LivingWorldVfxSink {
       e.ageTicks++;
       if (e.ageTicks >= e.frames.length * e.ticksPerFrame) e.active = false;
     }
+    for (const c of this.coronas) {
+      if (!c.active) continue;
+      if (c.delayTicks > 0) {
+        c.delayTicks--;
+        continue;
+      }
+      c.ageTicks++;
+      if (c.ageTicks >= c.frames.length * c.ticksPerFrame) c.active = false;
+    }
     for (const s of this.sparks) {
       if (!s.active) continue;
       s.x += s.vx;
@@ -2716,6 +2769,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     let n = this.hitFlashMap.size + this.living.activeHuskCount();
     for (const p of [
       this.explosions,
+      this.coronas,
       this.sparks,
       this.rings,
       this.callouts,

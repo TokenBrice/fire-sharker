@@ -749,6 +749,77 @@ function detectSoftwareWebGL(app: Application): boolean {
 // Sprite pooling
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** True when `uid` matches one of the active boss's `role: 'core'` parts (read-only render mirror of `isBossCoreUid`). */
+function isBossCoreUidRender(boss: Readonly<WorldState['boss']>, uid: number): boolean {
+  if (uid < 0) return false;
+  if (boss.coreUids.length > 0) return boss.coreUids.includes(uid);
+  return uid === boss.coreUid;
+}
+
+/** Active weapon id currently selected by a pilot (handles primary/secondary slot parity with sim `activeWeapon`). */
+export function resolvePilotActiveWeaponId(
+  pilot: Readonly<Pick<PlayerState, 'activeWeaponSlot' | 'loadout'>>,
+): PlayerState['loadout']['primaryWeaponId'] {
+  return pilot.activeWeaponSlot === 0
+    ? pilot.loadout.primaryWeaponId
+    : (pilot.loadout.secondaryWeaponId ?? pilot.loadout.primaryWeaponId);
+}
+
+/**
+ * Pure, zero-GC mirror of sim `findSeekerTarget(..., focusHeld = true, allowBoss = true)`:
+ * - Excludes inactive/dead/offscreen foes, closed non-boss shutters, armored boss cores,
+ *   AND shuttered non-core boss turrets (`bossPartId !== null && !isBossCore && !shutterOpen`).
+ * - When `>= 2` unarmored boss cores are live (S4 Twin-Hull), prefers the lowest-HP unarmored core
+ *   (tie-broken by lowest `uid`), matching sim smart targeting.
+ * - Otherwise selects the eligible target closest to the pilot's nose axis (`|en.x - p.x|`),
+ *   tie-broken by squared distance.
+ */
+export function resolveSeekerFocusLockTarget(
+  world: Readonly<WorldState>,
+  pilot: Readonly<Pick<PlayerState, 'x' | 'y'>>,
+): Readonly<EnemySlot> | null {
+  let unarmoredCoreCount = 0;
+  let lowestCore: Readonly<EnemySlot> | null = null;
+  let best: Readonly<EnemySlot> | null = null;
+  let bestAxis = Infinity;
+  let bestDistSq = Infinity;
+  for (const en of world.pools.enemies) {
+    if (!en.active || en.hpSub <= 0) continue;
+    if (en.x < 0 || en.x > PLAYFIELD_W * FX_SCALE || en.y < 0 || en.y > PLAYFIELD_H * FX_SCALE) continue;
+    let isBossCore = false;
+    if (en.bossPartId === null) {
+      if (!en.shutterOpen) continue;
+    } else {
+      isBossCore = isBossCoreUidRender(world.boss, en.uid);
+      if (isBossCore) {
+        if (en.coreArmoredAtTickStart) continue;
+      } else if (!en.shutterOpen) {
+        continue;
+      }
+    }
+    if (isBossCore) {
+      unarmoredCoreCount++;
+      if (
+        lowestCore === null ||
+        en.hpSub < lowestCore.hpSub ||
+        (en.hpSub === lowestCore.hpSub && en.uid < lowestCore.uid)
+      ) {
+        lowestCore = en;
+      }
+    }
+    const axis = Math.abs(en.x - pilot.x);
+    const dx = en.x - pilot.x;
+    const dy = en.y - pilot.y;
+    const distSq = dx * dx + dy * dy;
+    if (axis < bestAxis || (axis === bestAxis && distSq < bestDistSq)) {
+      best = en;
+      bestAxis = axis;
+      bestDistSq = distSq;
+    }
+  }
+  return unarmoredCoreCount >= 2 && lowestCore !== null ? lowestCore : best;
+}
+
 /** Resolve signed S5 Frost Crosswind direction (`-1` left, `+1` right) during telegraph & active gusts. */
 export function resolveBossWindDirection(
   boss: Readonly<Pick<WorldState['boss'], 'windForceFx'>>,
@@ -2414,6 +2485,8 @@ export class PixiRenderer {
   resetVfx(runSeed: number, sectorId?: BiomeSectorId | (string & {})): void {
     this.vfx.reset(runSeed);
     this.napalmHazardScroll.clear();
+    this.shotSamples.length = 0;
+    this.coverageDirty = true;
     if (sectorId !== undefined && sectorId !== this.activeSectorId) {
       this.prepareSector(sectorId, 0);
     } else {
@@ -3999,7 +4072,7 @@ export class PixiRenderer {
         }
       }
 
-      this.drawWingtipPips(pool, p.weaponLevel, bank5, airframeId, s.position.x, s.position.y, unitAlpha);
+      this.drawWingtipPips(pool, p.weaponLevel, bank5, airframeId, s.position.x, s.position.y, unitAlpha, pose.scaleX);
 
       // S5 Cryo-zone pale frost rim on chilled pilots (`p.chillTicks > 0`)
       if (p.chillTicks > 0) {
@@ -4031,7 +4104,7 @@ export class PixiRenderer {
     pool.end();
   }
 
-  /** Crisp glowing wingtip power lights on L3 (Lv 2: 2, Lv 3: 4, Lv 4: gold wings), scaled 2×. */
+  /** Crisp glowing wingtip power lights on L3 (Lv 2: 2, Lv 3: 4, Lv 4: gold wings), scaled 2× and foreshortened with roll `scaleX`. */
   private drawWingtipPips(
     pool: SpritePool,
     weaponLevel: number,
@@ -4040,16 +4113,19 @@ export class PixiRenderer {
     xRenderPx: number,
     yRenderPx: number,
     unitAlpha: number,
+    scaleX = 1,
   ): void {
     const pips = wingtipPips(weaponLevel, bank, airframeId);
     if (pips.length === 0) return;
     const pulse = this.settings.reducedFlash ? 0.5 : 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
     const hot = pulse > 0.7;
+    const absScaleX = Math.abs(scaleX);
     for (const pip of pips) {
       const s = pool.next(Texture.WHITE);
       s.anchor.set(0, 0);
-      s.position.set(xRenderPx + pip.dx * RENDER_SCALE, yRenderPx + pip.dy * RENDER_SCALE);
-      s.width = pip.w * RENDER_SCALE;
+      const dxScaled = (scaleX < 0 ? pip.dx + pip.w : pip.dx) * scaleX;
+      s.position.set(xRenderPx + Math.round(dxScaled * RENDER_SCALE), yRenderPx + pip.dy * RENDER_SCALE);
+      s.width = Math.max(1, Math.round(pip.w * absScaleX * RENDER_SCALE));
       s.height = RENDER_SCALE;
       s.tint = pip.gold
         ? hot
@@ -4088,13 +4164,27 @@ export class PixiRenderer {
       const rot = sample.rotation ?? 0;
       if (rot !== 0) {
         const cx = Math.round(sample.x * RENDER_SCALE);
-        const cy = Math.round(sample.y * RENDER_SCALE);
-        const rw = width * RENDER_SCALE;
-        const rh = height * RENDER_SCALE;
+        let cy = Math.round(sample.y * RENDER_SCALE);
+        let rw = width * RENDER_SCALE;
+        let rh = height * RENDER_SCALE;
         const cos = Math.abs(Math.cos(rot));
         const sin = Math.abs(Math.sin(rot));
+        let boundY = (sin * rw + cos * rh) * 0.5;
+        if (Number.isFinite(sample.minTop)) {
+          const minTopPx = sample.minTop * RENDER_SCALE;
+          if (cy - boundY < minTopPx) {
+            const bottom = cy + boundY;
+            const availH = bottom - minTopPx;
+            if (availH <= 0) continue;
+            const k = Math.min(1, availH / Math.max(1e-6, boundY * 2));
+            rw = Math.max(1, rw * k);
+            rh = Math.max(1, rh * k);
+            boundY = (sin * rw + cos * rh) * 0.5;
+            cy = Math.ceil(minTopPx + boundY);
+          }
+        }
         const halfW = Math.ceil((cos * rw + sin * rh) * 0.5);
-        const halfH = Math.ceil((sin * rw + cos * rh) * 0.5);
+        const halfH = Math.ceil(boundY);
         if (cx - halfW < minX) minX = cx - halfW;
         if (cy - halfH < minY) minY = cy - halfH;
         if (cx + halfW > maxX) maxX = cx + halfW;
@@ -4175,6 +4265,13 @@ export class PixiRenderer {
       const s = this.place(pool, atlas, frame, e.x, VfxSystem.explosionScreenY(e, scrollPx));
       s.scale.set(s.scale.x * e.scale, s.scale.y * e.scale);
     }
+    // Isolated L5 weapon impact/burn coronas (never in `vfx.explosions`, never emit explosion lights).
+    for (const c of this.vfx.coronas) {
+      const frame = VfxSystem.explosionFrame(c);
+      if (!frame) continue;
+      const s = this.place(pool, atlas, frame, c.x, VfxSystem.explosionScreenY(c, scrollPx));
+      s.scale.set(s.scale.x * c.scale, s.scale.y * c.scale);
+    }
     // Brief `<= 18t` Napalm Barrage / Napalm Carpet ignition flashes on L5
     for (const np of this.vfx.napalmPlumes) {
       if (!np.active) continue;
@@ -4187,16 +4284,20 @@ export class PixiRenderer {
       s.scale.set(s.scale.x * np.scale * grow, s.scale.y * np.scale * grow);
       s.alpha = fade * 0.92;
     }
-    // Curved Macross vapor contrail pips for Volt-Seeker missiles on L5 (`0` L4 coverage cost, strictly under L6 bullets).
+    // Curved Macross vapor contrail pips for Volt-Seeker missiles on L5
+    // (zero-GC batched SpritePool BEFORE pickups/callouts so contrails draw cleanly underneath pickups).
     for (const st of this.vfx.seekerTrails) {
       if (!st.active) continue;
       const t = st.ageTicks / Math.max(1, st.maxTicks);
       const fade = 1 - t;
-      const rad = Math.max(1.2, st.radius * (0.75 + 0.55 * t) * RENDER_SCALE);
-      g.circle(Math.round(st.x * RENDER_SCALE), Math.round(st.y * RENDER_SCALE), rad).fill({
-        color: st.color,
-        alpha: 0.42 * fade * fade,
-      });
+      const sz = Math.max(2, Math.round(st.radius * 2 * (0.75 + 0.55 * t) * RENDER_SCALE));
+      const sp = pool.next(Texture.WHITE);
+      sp.anchor.set(0.5, 0.5);
+      sp.position.set(Math.round(st.x * RENDER_SCALE), Math.round(st.y * RENDER_SCALE));
+      sp.width = sz;
+      sp.height = sz;
+      sp.tint = st.color;
+      sp.alpha = 0.42 * fade * fade;
     }
     // Enemy Inferno burn embers (`e.burnTicks > 0`), Beam Resonance halos, and Seeker Focus lock-reticle brackets on L5.
     this.drawEnemyStatusAndLockFx(world, alpha);
@@ -4341,48 +4442,44 @@ export class PixiRenderer {
    * target halo rings, and `ham2_seeker_focus_overclock` lime-gold lock-reticle brackets.
    */
   private drawEnemyStatusAndLockFx(world: Readonly<WorldState>, alpha: number): void {
+    const pool = this.fxPool;
     const g = this.fxGraphics;
     const scrollSpeedFx = world.timeline.scrollSpeedFx;
     const reduced = this.settings.reducedFlash;
     const tick = this.vfx.vfxTick;
 
-    // 1. Flickering amber-orange burn embers over any active burning enemy (`e.burnTicks > 0`)
+    // 1. Flickering amber-orange burn embers over any active burning enemy (`e.burnTicks > 0`),
+    //    batched via `fxPool.next(Texture.WHITE)` BEFORE pickups/callouts (zero style objects, zero circle tessellation).
     for (const en of world.pools.enemies) {
       if (!en.active || en.hpSub <= 0 || en.burnTicks <= 0) continue;
       const ex = interpEnemyX(en, alpha);
       const ey = interpEnemyY(en, scrollSpeedFx, alpha);
       if (ex < -24 || ex > PLAYFIELD_W + 24 || ey < -24 || ey > PLAYFIELD_H + 24) continue;
       const r = Math.max(6, Math.min(20, fx(en.radiusFx)));
-      const rx = Math.round(ex * RENDER_SCALE);
-      const ry = Math.round(ey * RENDER_SCALE);
-      const glowAlpha = reduced ? 0.22 : 0.24 + 0.1 * Math.sin(((tick + en.uid * 5) * 2 * Math.PI) / 10);
-      g.circle(rx, ry, (r + 1.5) * RENDER_SCALE).stroke({
-        width: RENDER_SCALE,
-        color: RUNTIME_COLORS.burnEmber.color,
-        alpha: glowAlpha,
-      });
-      for (let k = 0; k < 3; k++) {
-        const phase = (tick + en.uid * 7 + k * 5) % 14;
+      for (let k = 0; k < 4; k++) {
+        const phase = (tick + en.uid * 7 + k * 4) % 14;
         const t = phase / 14;
-        const ox = Math.sin(en.uid * 1.7 + k * 2.1 + t * 4) * (r * 0.65);
+        const ox = Math.sin(en.uid * 1.7 + k * 2.1 + t * 4) * (r * 0.68);
         const oy = r * 0.35 - t * (r * 1.15 + 4);
-        const emX = Math.round((ex + ox) * RENDER_SCALE);
-        const emY = Math.round((ey + oy) * RENDER_SCALE);
         const hot = !reduced && ((k + (tick >> 1)) & 1) === 0;
         const emSize = hot ? 4 : 3;
-        g.rect(emX - (emSize >> 1), emY - (emSize >> 1), emSize, emSize).fill({
-          color: hot ? RUNTIME_COLORS.burnEmberHot.color : RUNTIME_COLORS.burnEmber.color,
-          alpha: (1 - t) * (reduced ? 0.55 : 0.88),
-        });
+        const em = pool.next(Texture.WHITE);
+        em.anchor.set(0.5, 0.5);
+        em.position.set(Math.round((ex + ox) * RENDER_SCALE), Math.round((ey + oy) * RENDER_SCALE));
+        em.width = emSize;
+        em.height = emSize;
+        em.tint = hot ? RUNTIME_COLORS.burnEmberHot.color : RUNTIME_COLORS.burnEmber.color;
+        em.alpha = (1 - t) * (reduced ? 0.55 : 0.88);
       }
     }
 
     // 2. Pilot-driven Hammer target telemetry (`ham2_beam_resonance` & `ham2_seeker_focus_overclock`)
     for (const p of world.players) {
       if (!isDrawnPilot(p)) continue;
+      const activeWeaponId = resolvePilotActiveWeaponId(p);
 
-      // 2a. `ham2_beam_resonance`: tightening emerald-gold halo rings around locked target
-      if (hasActiveHammer(p.hammers, 'wpn_beam', 'ham2_beam_resonance')) {
+      // 2a. `ham2_beam_resonance`: tightening emerald-gold halo rings around locked target (gated on active `wpn_beam`)
+      if (activeWeaponId === 'wpn_beam' && hasActiveHammer(p.hammers, 'wpn_beam', 'ham2_beam_resonance')) {
         let targetUid = -1;
         let hits = 0;
         for (let i = 0; i < p.beamGrazeCooldowns.length; i++) {
@@ -4433,27 +4530,14 @@ export class PixiRenderer {
         }
       }
 
-      // 2b. `ham2_seeker_focus_overclock` + FOCUS held: pulsing lime-gold lock-reticle brackets on nearest targeted foe
+      // 2b. `ham2_seeker_focus_overclock` + FOCUS held (gated on active `wpn_seeker`): pulsing lime-gold lock-reticle brackets
       const focusHeld = (p.prevInputMask & INPUT_BIT.FOCUS) !== 0;
-      if (focusHeld && hasActiveHammer(p.hammers, 'wpn_seeker', 'ham2_seeker_focus_overclock')) {
-        let best: Readonly<EnemySlot> | null = null;
-        let bestAxis = Infinity;
-        let bestDistSq = Infinity;
-        for (const en of world.pools.enemies) {
-          if (!en.active || en.hpSub <= 0) continue;
-          if (en.x < 0 || en.x > PLAYFIELD_W * FX_SCALE || en.y < 0 || en.y > PLAYFIELD_H * FX_SCALE) continue;
-          if (en.bossPartId === null && !en.shutterOpen) continue;
-          if (en.bossPartId !== null && en.coreArmoredAtTickStart) continue;
-          const axis = Math.abs(en.x - p.x);
-          const dx = en.x - p.x;
-          const dy = en.y - p.y;
-          const distSq = dx * dx + dy * dy;
-          if (axis < bestAxis || (axis === bestAxis && distSq < bestDistSq)) {
-            best = en;
-            bestAxis = axis;
-            bestDistSq = distSq;
-          }
-        }
+      if (
+        focusHeld &&
+        activeWeaponId === 'wpn_seeker' &&
+        hasActiveHammer(p.hammers, 'wpn_seeker', 'ham2_seeker_focus_overclock')
+      ) {
+        const best = resolveSeekerFocusLockTarget(world, p);
         if (best !== null) {
           const ex = interpEnemyX(best, alpha);
           const ey = interpEnemyY(best, scrollSpeedFx, alpha);
