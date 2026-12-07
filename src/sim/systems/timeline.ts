@@ -86,6 +86,16 @@ function pickVariantIndex(world: WorldState, subWave: ElasticSubWaveDef, subWave
 
 function enterSegment(world: WorldState, registry: ContentRegistry, index: number): void {
   const t = world.timeline;
+  // A wave still mid-spawn when its segment ends can never complete: clamp it to what actually spawned (never
+  // paying a wipe for the unspawned tail) and release any slot whose members have all left the field.
+  for (const slot of t.formations) {
+    if (slot.id === 0) continue;
+    if (slot.totalExpected > slot.spawned) {
+      slot.totalExpected = slot.spawned;
+      slot.killedByPlayer = -1;
+    }
+    if (slot.remaining === 0) releaseFormation(slot);
+  }
   t.segmentIndex = index;
   t.segmentTick = 0;
   t.elasticSubWaveIndex = 0;
@@ -131,6 +141,8 @@ export function initSectorTimeline(
   // Classic ids ride the core-typed `TimelineState.sectorId` (see its doc comment).
   t.sectorId = sectorId as SectorId;
   t.sectorIndex = sectorIndex;
+  // Stage-local terrain origin: every stage (and every checkpoint inside it) measures scroll from this offset.
+  t.sectorStartScrollPxFx = t.totalScrollPxFx;
   t.spawnCursor = 0;
   t.sectorClearGraceTicks = 0;
   t.sectorClearInvuln = false;
@@ -188,13 +200,15 @@ function formationResolved(slot: FormationSlot): boolean {
 }
 
 /**
- * Registers the `spawnIndex`-th member of a `count`-strong wave in formation `id`. The whole wave is announced at
- * the first spawn so the wipe can never trigger before its last member has registered. Returns false when the
- * fixed-capacity tracker is full (the member still flies, just without a squadron bonus).
+ * Registers the `spawnIndex`-th member of a wave announcing `count` members in formation `id`. The whole wave is
+ * announced at the first spawn so the wipe can never trigger before its last member has registered. Returns false
+ * when the fixed-capacity tracker is full (the member still flies, just without a squadron bonus), and also for a
+ * tail member whose wave never opened a slot: opening one now would announce a partial squadron.
  */
 export function registerFormationMember(t: TimelineState, id: number, count: number, spawnIndex: number): boolean {
   let slot = findFormation(t, id);
   if (slot === null) {
+    if (spawnIndex > 0) return false;
     for (const candidate of t.formations) {
       if (candidate.id === 0) {
         slot = candidate;
@@ -206,7 +220,7 @@ export function registerFormationMember(t: TimelineState, id: number, count: num
   }
   slot.spawned += 1;
   slot.remaining += 1;
-  slot.totalExpected = maxInt(slot.totalExpected, slot.spawned + (count - 1 - spawnIndex));
+  slot.totalExpected = maxInt(slot.totalExpected, count);
   return true;
 }
 
@@ -218,11 +232,28 @@ export function recordFormationEscape(t: TimelineState, id: number): void {
   if (formationResolved(slot)) releaseFormation(slot);
 }
 
+/**
+ * A wave member the enemy pool could not spawn. The squadron shrinks so it can still resolve, but a wave that
+ * lost a member can never be a full wipe (`killedByPlayer` is pinned below zero, out of reach of `spawned`).
+ */
+export function recordFormationSpawnDropped(t: TimelineState, id: number): void {
+  const slot = findFormation(t, id);
+  if (slot === null) return;
+  slot.totalExpected = maxInt(slot.spawned, slot.totalExpected - 1);
+  slot.killedByPlayer = -1;
+  if (formationResolved(slot)) releaseFormation(slot);
+}
+
 /** A member was destroyed by the player; returns true when that completes a full squadron wipe (zero escapes). */
 export function recordFormationKill(t: TimelineState, id: number): boolean {
   const slot = findFormation(t, id);
   if (slot === null) return false;
   slot.remaining = maxInt(0, slot.remaining - 1);
+  if (slot.killedByPlayer < 0) {
+    // Truncated wave (pool exhaustion or segment cutoff): resolves, but never pays.
+    if (formationResolved(slot)) releaseFormation(slot);
+    return false;
+  }
   slot.killedByPlayer += 1;
   const wiped = slot.killedByPlayer === slot.spawned && slot.spawned >= slot.totalExpected;
   if (wiped || formationResolved(slot)) releaseFormation(slot);
@@ -318,7 +349,8 @@ export function applySplineStep(e: EnemySlot, baseSpeedFx: number, step: SplineS
     e.vx = fxMul(fxCos(step.angle1024 & ANGLE_MASK), spd);
     e.vy = fxMul(fxSin(step.angle1024 & ANGLE_MASK), spd);
   }
-  e.splineFireActive = step.fireActive !== false;
+  // Omitted `fireActive` is a cold leg: only an explicit `fireActive: true` opens the weapon gate.
+  e.splineFireActive = step.fireActive === true;
 }
 
 /** Def-derived stats shared by wave spawns and linked-turret mounts; id, position, velocity and path are the caller's. */
@@ -346,19 +378,49 @@ export function sectorCustomFlightPaths(registry: ContentRegistry, sectorId: Cam
   return resolveSectorDef(registry, sectorId).customFlightPaths;
 }
 
-/** Tick-anchored (`fixed_set_piece` / `elastic_transit`) or scroll-anchored (`scroll_map`) wave; both spawn identically. */
+/**
+ * Tick-anchored (`fixed_set_piece` / `elastic_transit`) or scroll-anchored (`scroll_map`) wave; both spawn identically.
+ */
 export type AnySpawnEventDef = SpawnEventDef | ScrollSpawnEventDef;
 
-/** Spawns the `spawnIndex`-th enemy of a wave event into a normal (non-boss) slot. */
+/**
+ * Members a squadron announces across its whole segment (or elastic variant): every active event sharing
+ * `ev.formationId` contributes its full `count`, so a multi-event squadron stays open until the last member of
+ * its last event has spawned.
+ */
+function formationSegmentTotal(
+  events: readonly AnySpawnEventDef[],
+  ev: AnySpawnEventDef,
+  coop: boolean,
+  threatRank: number,
+): number {
+  const formationId = ev.formationId;
+  if (formationId === undefined || formationId <= 0) return ev.count;
+  let segmentTotal = 0;
+  for (const candidate of events) {
+    if (candidate.formationId === formationId && eventActiveInWorld(candidate, coop, threatRank)) segmentTotal += candidate.count;
+  }
+  return maxInt(segmentTotal, ev.count);
+}
+
+/**
+ * Spawns the `spawnIndex`-th enemy of a wave event into a normal (non-boss) slot. `totalExpected` is the number
+ * of members the wave's squadron will have registered once fully spawned (defaults to this event's `count`).
+ */
 export function spawnEnemyFromEvent(
   world: WorldState,
   ev: AnySpawnEventDef,
   spawnIndex: number,
   registry: ContentRegistry,
+  totalExpected = ev.count,
 ): void {
   const def = registry.enemies[ev.enemyId];
   const index = allocEnemy(world);
-  if (index === -1) return;
+  if (index === -1) {
+    // Pool exhausted: the squadron loses this member so its tracker can still resolve (never as a full wipe).
+    if (ev.formationId !== undefined && ev.formationId > 0) recordFormationSpawnDropped(world.timeline, ev.formationId);
+    return;
+  }
   const e = world.pools.enemies[index] as EnemySlot;
   const spline = ev.path === 'spline' ? resolveFlightPath(ev.splineId ?? '', sectorCustomFlightPaths(registry, world.timeline.sectorId)) : undefined;
   let x = scaleBps(
@@ -368,10 +430,10 @@ export function spawnEnemyFromEvent(
   // `0 - x` keeps +0 for ground spawns (unary minus on 0 yields -0).
   let y = 0 - ev.entryOffsetFx;
   // `xFracBps < 0` hands the spawn point to the path's authored start (e.g. ROM splines); `xStepBps` then staggers
-  // the flock in Fx around it.
-  if (spline !== undefined && ev.xFracBps < 0 && spline.startXFx !== undefined && spline.startYFx !== undefined) {
-    x = spline.startXFx + spawnIndex * ev.xStepBps;
-    y = spline.startYFx;
+  // the flock in Fx around it. Either axis may be authored alone.
+  if (spline !== undefined && ev.xFracBps < 0) {
+    if (spline.startXFx !== undefined) x = spline.startXFx + spawnIndex * ev.xStepBps;
+    if (spline.startYFx !== undefined) y = spline.startYFx;
   }
   e.x = x;
   e.y = y;
@@ -399,7 +461,7 @@ export function spawnEnemyFromEvent(
     initPathVelocity(e, def, ev.path);
   }
   if (ev.formationId !== undefined && ev.formationId > 0) {
-    e.formationId = registerFormationMember(world.timeline, ev.formationId, ev.count, spawnIndex) ? ev.formationId : 0;
+    e.formationId = registerFormationMember(world.timeline, ev.formationId, totalExpected, spawnIndex) ? ev.formationId : 0;
     e.formationDrop = ev.formationBonusDrop ?? null;
   }
   if (ev.linkedTurrets !== undefined && ev.linkedTurrets.length > 0) {
@@ -431,7 +493,13 @@ function spawnLinkedTurrets(
     turret.enemyId = LINKED_TURRET_ENEMY_ID;
     initEnemyStats(turret, def, mount.hpScaleBps ?? hpScaleBps);
     turret.layer = parent.layer;
-    turret.path = 'scroll_ground';
+    turret.path = parent.path;
+    // A co-op-only hull's pods are pressure too: zero Salvage / Capacitor, never a payout.
+    turret.coopOnly = parent.coopOnly;
+    if (turret.coopOnly) {
+      turret.salvageValue = 0;
+      turret.capacitorValue = 0;
+    }
     turret.parentEnemyUid = parent.uid;
     turret.mountOffsetXFx = mount.offsetXFx;
     turret.mountOffsetYFx = mount.offsetYFx;
@@ -457,8 +525,9 @@ function dispatchSpawnEvents(world: WorldState, events: readonly SpawnEventDef[]
   const threatRank = world.rules.threatRank;
   for (const ev of events) {
     if (!eventActiveInWorld(ev, coop, threatRank)) continue;
+    const totalExpected = formationSegmentTotal(events, ev, coop, threatRank);
     for (let i = 0; i < ev.count; i++) {
-      if (tick === ev.atTick + i * ev.spacingTicks) spawnEnemyFromEvent(world, ev, i, registry);
+      if (tick === ev.atTick + i * ev.spacingTicks) spawnEnemyFromEvent(world, ev, i, registry, totalExpected);
     }
   }
 }
@@ -496,9 +565,10 @@ function stepFixedSetPiece(
 }
 
 /**
- * Scroll-Y-anchored map segment: every wave fires on the exact tick its authored scroll distance is crossed
- * (stateless half-open window `prev < at <= cur`, so restores and replays can never re-fire or skip a wave),
- * and the segment hands over to the next one once the map has fully scrolled through.
+ * Scroll-Y-anchored map segment: every wave fires on the exact tick its authored scroll distance is reached
+ * (stateless uniform half-open window `prev <= at < next`, so restores and replays can never re-fire or skip a
+ * wave, and an `atScrollPx: 0` anchor trails its spaced members by exactly `spacingTicks` ticks), and the
+ * segment hands over to the next one once the map has fully scrolled through.
  */
 function stepScrollMap(
   world: WorldState,
@@ -506,25 +576,31 @@ function stepScrollMap(
   registry: ContentRegistry,
 ): void {
   const t = world.timeline;
+  // A map with nothing to scroll (or no scroll speed) hands over at once, before any wave can spawn into it.
+  if (seg.totalScrollPx <= 0 || seg.scrollSpeedFx <= 0) {
+    enterSegment(world, registry, t.segmentIndex + 1);
+    return;
+  }
   const prevScrollFx = t.segmentScrollPxFx;
   t.scrollSpeedFx = seg.scrollSpeedFx;
-  t.segmentScrollPxFx += seg.scrollSpeedFx;
+  const nextScrollFx = prevScrollFx + seg.scrollSpeedFx;
+  t.segmentScrollPxFx = nextScrollFx;
   t.totalScrollPxFx += seg.scrollSpeedFx;
   const coop = world.mode === 'coop';
   const threatRank = world.rules.threatRank;
   for (const ev of seg.events) {
     if (!eventActiveInWorld(ev, coop, threatRank)) continue;
+    const totalExpected = formationSegmentTotal(seg.events, ev, coop, threatRank);
     for (let i = 0; i < ev.count; i++) {
       // Members of one wave trail each other by `spacingTicks` worth of scroll behind the anchor.
       const atScrollFx = ev.atScrollPx * FX_SCALE + i * ev.spacingTicks * seg.scrollSpeedFx;
-      const crossed = atScrollFx === 0 ? t.segmentTick === 0 : prevScrollFx < atScrollFx && atScrollFx <= t.segmentScrollPxFx;
-      if (!crossed) continue;
-      spawnEnemyFromEvent(world, ev, i, registry);
+      if (!(prevScrollFx <= atScrollFx && atScrollFx < nextScrollFx)) continue;
+      spawnEnemyFromEvent(world, ev, i, registry, totalExpected);
       t.scrollSpawnCursor += 1;
     }
   }
   t.segmentTick += 1;
-  if (seg.totalScrollPx <= 0 || seg.scrollSpeedFx <= 0 || t.segmentScrollPxFx >= seg.totalScrollPx * FX_SCALE) {
+  if (t.segmentScrollPxFx >= seg.totalScrollPx * FX_SCALE) {
     enterSegment(world, registry, t.segmentIndex + 1);
   }
 }

@@ -62,6 +62,8 @@ const ENEMY_SIDE_MARGIN_FX = 10_240;
 const ENEMY_TOP_MARGIN_FX = 10_240;
 /** Enemies spawning just above the top edge must not be culled before entering. */
 const ENEMY_OFFSCREEN_MIN_AGE_TICKS = 60;
+/** Rear-ambush splines climb in from below the bottom edge; a climber is never culled there inside this window. */
+const SPLINE_BOTTOM_CLIMB_GRACE_TICKS = 180;
 
 /** `sine`: +-30 px around the spawn column, 128-tick period. */
 const SINE_AMPLITUDE_FX = 7_680;
@@ -289,6 +291,7 @@ function stepPlayerShots(world: WorldState): void {
  */
 function stepSplinePath(e: EnemySlot, def: EnemyDef | undefined, customPaths: readonly SplinePathDef[] | undefined): void {
   const steps = resolveFlightPath(e.splinePathKey, customPaths)?.steps;
+  const baseSpeedFx = splineBaseSpeedFx(def);
   let step: SplineStepDef | undefined;
   if (steps !== undefined && steps.length > 0) {
     const lastIdx = steps.length - 1;
@@ -296,9 +299,22 @@ function stepSplinePath(e: EnemySlot, def: EnemyDef | undefined, customPaths: re
       e.splineStepIdx += 1;
       e.splineStepTicks = 0;
     }
-    step = steps[e.splineStepIdx];
+    const current = steps[e.splineStepIdx]!;
+    step = current;
+    // A final leg that parks (`pause`, or a zero/negative `speedBps`) would hover forever once its authored
+    // duration is spent: resume along its heading at the host's cruise speed so the unit always leaves the field.
+    if (
+      e.splineStepIdx === lastIdx &&
+      e.splineStepTicks >= maxInt(1, current.durationTicks) &&
+      (current.pause === true || (current.speedBps !== undefined && current.speedBps <= 0))
+    ) {
+      step =
+        current.fireActive === undefined
+          ? { angle1024: current.angle1024, durationTicks: current.durationTicks }
+          : { angle1024: current.angle1024, durationTicks: current.durationTicks, fireActive: current.fireActive };
+    }
   }
-  applySplineStep(e, splineBaseSpeedFx(def), step);
+  applySplineStep(e, baseSpeedFx, step);
   e.splineStepTicks += 1;
   e.x += e.vx;
   e.y += e.vy;
@@ -482,7 +498,12 @@ function stepEnemyShutter(world: WorldState, e: EnemySlot, def: EnemyDef): void 
 }
 
 function isEnemyOffscreen(e: EnemySlot): boolean {
-  if (e.y > PLAYFIELD_H_FX + ENEMY_BOTTOM_MARGIN_FX) return true;
+  if (e.y > PLAYFIELD_H_FX + ENEMY_BOTTOM_MARGIN_FX) {
+    if (e.path !== 'spline') return true;
+    // A spline spawning below the bottom edge (rear ambush) gets the same entry grace as a top spawn, and keeps
+    // it while it is still climbing inward; the bounded window guarantees an eventual cull.
+    return e.ageTicks > ENEMY_OFFSCREEN_MIN_AGE_TICKS && !(e.vy < 0 && e.ageTicks <= SPLINE_BOTTOM_CLIMB_GRACE_TICKS);
+  }
   return (
     e.ageTicks > ENEMY_OFFSCREEN_MIN_AGE_TICKS &&
     (e.x < -ENEMY_SIDE_MARGIN_FX || e.x > PLAYFIELD_W_FX + ENEMY_SIDE_MARGIN_FX || e.y < -ENEMY_TOP_MARGIN_FX)
@@ -599,46 +620,47 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   const radarBoostActive = hasActiveRadarSpire(world);
   const customPaths = sectorCustomFlightPaths(registry, world.timeline.sectorId);
+  // Pass 1 — free flyers: motion, off-screen culling (with formation-escape accounting) and attacks. Every hull
+  // has moved (or left the field) before any of its mounts looks at it.
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i] as EnemySlot;
-    if (!e.active || e.bossPartId !== null) continue;
+    if (!e.active || e.bossPartId !== null || e.parentEnemyUid >= 0) continue;
     const def = e.enemyId === null ? undefined : registry.enemies[e.enemyId];
     e.ageTicks += 1;
-    if (e.parentEnemyUid >= 0) {
-      // Linked mount: welded to a living parent hull at its fixed offset, never culled while the hull is on the field.
-      const parent = findLivingParent(world, e.parentEnemyUid);
-      if (parent === null) {
-        // Orphaned mount: it leaves the field with its hull, without payout (the kill cascade paid any destroy).
-        cancelBeamsForSource(world, e.uid);
-        freeSlot(enemies, i);
-        continue;
-      }
-      e.x = parent.x + e.mountOffsetXFx;
-      e.y = parent.y + e.mountOffsetYFx;
-      e.vx = parent.vx;
-      e.vy = parent.vy;
-    } else {
-      stepEnemyPath(world, e, def, customPaths);
-      if (isEnemyOffscreen(e)) {
-        cancelBeamsForSource(world, e.uid);
-        // A formation member that escapes alive resolves without a kill, disqualifying its Squadron-Wipe Bonus.
-        if (e.formationId > 0) recordFormationEscape(world.timeline, e.formationId);
-        freeSlot(enemies, i);
-        continue;
-      }
+    stepEnemyPath(world, e, def, customPaths);
+    if (isEnemyOffscreen(e)) {
+      cancelBeamsForSource(world, e.uid);
+      // A formation member that escapes alive resolves without a kill, disqualifying its Squadron-Wipe Bonus.
+      if (e.formationId > 0) recordFormationEscape(world.timeline, e.formationId);
+      freeSlot(enemies, i);
+      continue;
     }
     if (def !== undefined) {
       stepEnemyShutter(world, e, def);
       if (e.shutterOpen) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
     }
   }
-  // A hull culled later in the pass above takes its mounts with it on the very same tick, whatever the slot order.
+  // Pass 2 — linked mounts: welded to the hull's post-motion position with zero lag (whatever the pool slot order),
+  // and retired on the very tick their hull leaves the field without firing past it.
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i] as EnemySlot;
     if (!e.active || e.bossPartId !== null || e.parentEnemyUid < 0) continue;
-    if (findLivingParent(world, e.parentEnemyUid) === null) {
+    // Orphaned mount: it leaves the field with its hull, without payout (the kill cascade paid any destroy).
+    const parent = findLivingParent(world, e.parentEnemyUid);
+    if (parent === null) {
       cancelBeamsForSource(world, e.uid);
       freeSlot(enemies, i);
+      continue;
+    }
+    e.ageTicks += 1;
+    e.x = parent.x + e.mountOffsetXFx;
+    e.y = parent.y + e.mountOffsetYFx;
+    e.vx = parent.vx;
+    e.vy = parent.vy;
+    const def = e.enemyId === null ? undefined : registry.enemies[e.enemyId];
+    if (def !== undefined) {
+      stepEnemyShutter(world, e, def);
+      if (e.shutterOpen) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
     }
   }
 }

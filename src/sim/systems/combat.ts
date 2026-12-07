@@ -1441,6 +1441,8 @@ function applyShieldedAirborneRam(world: WorldState, p: PlayerState, e: EnemySlo
     setPendingKillWeaponLevel(world, e.uid, 0);
   }
   const pushFx = p.loadout.shatterRamBoost || boonRamDmg > 0 ? SHIELD_RAM_BOOST_PUSH_FX : SHIELD_RAM_PUSH_FX;
+  // A linked mount is welded to its hull: the ram damages it but never displaces it off its mount offset.
+  if (e.parentEnemyUid >= 0) return;
   const dx = e.x - p.x;
   const dy = e.y - p.y;
   const push = dx === 0 && dy === 0 ? { vx: 0, vy: -pushFx } : fxAimVelocity(dx, dy, pushFx);
@@ -1793,7 +1795,7 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
       }
     }
     if (world.rules.armedContractId === 'contract_graze_master' && p.stats.grazes >= 250) {
-      evaluateArmedContract(world, 'graze');
+      evaluateArmedContract(world, 'graze', registry);
     }
   }
 }
@@ -3113,170 +3115,180 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
     world.timeline.sectorClearGraceTicks === 0 &&
     !isBossDyingThisTick(world, registry);
   let revengeSpawnedThisTick = 0;
-  for (let i = 0; i < enemies.length; i++) {
-    const e = at(enemies, i);
-    if (!e.active || e.hpSub > 0) continue;
+  // Fixpoint sweep: a death-AoE (Scorched Detonation / Thermal Purge) can drop a lower-index enemy to 0 HP after
+  // this pass has already gone past it. Re-sweep while any slot was freed so every kill settles on this very tick
+  // (bounded by the pool size: every further pass frees at least one slot, or is the last one).
+  let settledAny = true;
+  for (let pass = 0; settledAny && pass < enemies.length; pass++) {
+    settledAny = false;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = at(enemies, i);
+      if (!e.active || e.hpSub > 0) continue;
 
-    if (e.bossPartId !== null && isBossCoreUid(boss, e.uid)) {
-      // Leave the final core to `settleBossOutcome`; retire non-final cores in multi-core bosses
-      // without ever counting a core as a dismantled hardpoint.
-      if (!hasOtherLivingOrDormantCore(world, e.uid, registry)) {
-        takePendingKillWeaponLevel(world, e.uid);
+      if (e.bossPartId !== null && isBossCoreUid(boss, e.uid)) {
+        // Leave the final core to `settleBossOutcome`; retire non-final cores in multi-core bosses
+        // without ever counting a core as a dismantled hardpoint.
+        if (!hasOtherLivingOrDormantCore(world, e.uid, registry)) {
+          takePendingKillWeaponLevel(world, e.uid);
+          continue;
+        }
+        const killWeaponLevel = takePendingKillWeaponLevel(world, e.uid);
+        cancelBeamsForSource(world, e.uid);
+        if (e.lastHitSource !== 'ram') {
+          creditKillCapacitorAndGrace(world, e.capacitorValue, registry);
+        }
+        const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
+        if (ev !== null) {
+          ev.size = 'large';
+          ev.kind = e.layer;
+          ev.xFx = e.x;
+          ev.yFx = e.y;
+          ev.chain = killWeaponLevel;
+        }
+        freeSlot(enemies, i);
+        settledAny = true;
+        if (boss.coreUid === e.uid) {
+          boss.coreUid = -1;
+          for (let j = 0; j < BOSS_RESERVED_SLOTS; j++) {
+            const other = at(enemies, j);
+            if (other.active && other.bossPartId !== null && isBossCoreUid(boss, other.uid) && other.hpSub > 0) {
+              boss.coreUid = other.uid;
+              break;
+            }
+          }
+        }
         continue;
       }
-      const killWeaponLevel = takePendingKillWeaponLevel(world, e.uid);
+
+      if (e.bossPartId !== null) {
+        takePendingKillWeaponLevel(world, e.uid);
+        cancelBeamsForSource(world, e.uid);
+        const destroyedGroup = e.stateParam;
+        boss.destroyedHardpoints += 1;
+        addSalvage(world, hardpointSalvagePayout(world, e.salvageValue, registry));
+        const bossDef = boss.bossId === null ? undefined : registry.bosses[boss.bossId];
+        const part = bossDef === undefined ? undefined : bossDef.parts.find((candidate) => candidate.id === e.bossPartId);
+        addFragmentProgress(world, part === undefined ? 0 : part.fragmentProgress);
+        addScore(world, BOSS_HARDPOINT_SCORE);
+        if (e.lastHitSource !== 'ram') {
+          creditKillCapacitorAndGrace(world, e.capacitorValue, registry);
+        }
+        const ev = pushEvent(world.events, 'boss_hardpoint_destroyed', world.tick);
+        if (ev !== null) {
+          ev.xFx = e.x;
+          ev.yFx = e.y;
+        }
+        freeSlot(enemies, i);
+        settledAny = true;
+        let remainingInGroup = 0;
+        for (let j = 0; j < BOSS_RESERVED_SLOTS; j++) {
+          const part2 = at(enemies, j);
+          if (
+            part2.active &&
+            part2.bossPartId !== null &&
+            !isBossCoreUid(boss, part2.uid) &&
+            part2.hpSub > 0 &&
+            part2.stateParam === destroyedGroup
+          ) {
+            remainingInGroup += 1;
+          }
+        }
+        // Do not emit `boss_armor_broken` while dormant staged hardpoints remain in the same armorGroup.
+        if (bossDef !== undefined) {
+          for (const candidate of bossDef.parts) {
+            if (
+              candidate.role !== 'core' &&
+              candidate.armorGroup === destroyedGroup &&
+              (candidate.activeFromPhase ?? 0) > boss.phaseIndex
+            ) {
+              remainingInGroup += 1;
+            }
+          }
+        }
+        if (remainingInGroup === 0) {
+          let alreadyEmitted = false;
+          if (destroyedGroup >= 0 && destroyedGroup < 31) {
+            const bit = 1 << destroyedGroup;
+            if ((brokenGroupsMask & bit) !== 0) {
+              alreadyEmitted = true;
+            } else {
+              brokenGroupsMask |= bit;
+            }
+          } else {
+            if (brokenGroupsOverflow === null) brokenGroupsOverflow = [];
+            if (brokenGroupsOverflow.includes(destroyedGroup)) {
+              alreadyEmitted = true;
+            } else {
+              brokenGroupsOverflow.push(destroyedGroup);
+            }
+          }
+          if (!alreadyEmitted) {
+            const broken = pushEvent(world.events, 'boss_armor_broken', world.tick);
+            if (broken !== null) {
+              broken.xFx = boss.x;
+              broken.yFx = boss.y;
+              broken.value = destroyedGroup;
+            }
+          }
+        }
+        continue;
+      }
+
       cancelBeamsForSource(world, e.uid);
+      if (!e.coopOnly) addScaledSalvage(world, e.salvageValue);
+      addScore(world, e.score);
+      // Ram kills (`lastHitSource === 'ram'`) credit 0 Capacitor to ANY pilot (1P or 2P).
       if (e.lastHitSource !== 'ram') {
         creditKillCapacitorAndGrace(world, e.capacitorValue, registry);
       }
+      // Inferno Boons on regular enemy death: Scorched Detonation (burning kill AoE) & Thermal Purge (melts Cryo chill + flare).
+      const wasBurningAtDeath = e.burnTicks > 0 || e.lastHitSource === 'burn';
+      for (const pl of world.players) {
+        if (!pl.active || pl.status !== 'Alive') continue;
+        if (wasBurningAtDeath) {
+          const scorchDmg = getActiveBoonValue(pl.boons, 'boon_inferno_scorched_detonation');
+          if (scorchDmg > 0) {
+            applyNonBossAoePulse(world, pl, e.x, e.y, SCORCHED_DETONATION_RADIUS_FX, scorchDmg, 'splash', registry, e.uid, 'inferno_blast');
+          }
+        }
+        const purgeDmg = getActiveBoonValue(pl.boons, 'boon_inferno_thermal_purge');
+        if (purgeDmg > 0 && (wasBurningAtDeath || pl.chillTicks > 0)) {
+          pl.chillTicks = 0;
+          pl.chillCdAccumBps = 0;
+          applyNonBossAoePulse(world, pl, pl.x, pl.y, THERMAL_PURGE_RADIUS_FX, purgeDmg, 'splash', registry, e.uid, 'inferno_blast');
+        }
+      }
+      if (e.guaranteedDrop !== null) spawnGuaranteedDrop(world, e.guaranteedDrop, e.x, e.y);
+      for (let m = 0; m < e.medalCount; m++) spawnPickup(world, 'medal', e.x, e.y, 0);
+      if (revengeEnabled && revengeSpawnedThisTick < REVENGE_MAX_PER_TICK) {
+        if (trySpawnRevengeBullet(world, e)) revengeSpawnedThisTick += 1;
+      }
+      const killWeaponLevel = takePendingKillWeaponLevel(world, e.uid);
       const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
       if (ev !== null) {
-        ev.size = 'large';
+        ev.size = e.explosionSize;
         ev.kind = e.layer;
         ev.xFx = e.x;
         ev.yFx = e.y;
         ev.chain = killWeaponLevel;
       }
-      freeSlot(enemies, i);
-      if (boss.coreUid === e.uid) {
-        boss.coreUid = -1;
-        for (let j = 0; j < BOSS_RESERVED_SLOTS; j++) {
-          const other = at(enemies, j);
-          if (other.active && other.bossPartId !== null && isBossCoreUid(boss, other.uid) && other.hpSub > 0) {
-            boss.coreUid = other.uid;
-            break;
-          }
+      // v0.6 Squadron-Wipe Bonus: the last member of a fully spawned formation to fall with zero escapes banks
+      // the bonus and drops the wave's `formationBonusDrop` right here.
+      if (e.formationId > 0 && recordFormationKill(world.timeline, e.formationId)) {
+        addScore(world, SQUADRON_WIPE_BONUS_SCORE);
+        spawnGuaranteedDrop(world, e.formationDrop ?? 'medal_cache', e.x, e.y);
+        const wiped = pushEvent(world.events, 'squadron_wiped', world.tick);
+        if (wiped !== null) {
+          wiped.xFx = e.x;
+          wiped.yFx = e.y;
+          wiped.value = SQUADRON_WIPE_BONUS_SCORE;
         }
-      }
-      continue;
-    }
-
-    if (e.bossPartId !== null) {
-      takePendingKillWeaponLevel(world, e.uid);
-      cancelBeamsForSource(world, e.uid);
-      const destroyedGroup = e.stateParam;
-      boss.destroyedHardpoints += 1;
-      addSalvage(world, hardpointSalvagePayout(world, e.salvageValue, registry));
-      const bossDef = boss.bossId === null ? undefined : registry.bosses[boss.bossId];
-      const part = bossDef === undefined ? undefined : bossDef.parts.find((candidate) => candidate.id === e.bossPartId);
-      addFragmentProgress(world, part === undefined ? 0 : part.fragmentProgress);
-      addScore(world, BOSS_HARDPOINT_SCORE);
-      if (e.lastHitSource !== 'ram') {
-        creditKillCapacitorAndGrace(world, e.capacitorValue, registry);
-      }
-      const ev = pushEvent(world.events, 'boss_hardpoint_destroyed', world.tick);
-      if (ev !== null) {
-        ev.xFx = e.x;
-        ev.yFx = e.y;
       }
       freeSlot(enemies, i);
-      let remainingInGroup = 0;
-      for (let j = 0; j < BOSS_RESERVED_SLOTS; j++) {
-        const part2 = at(enemies, j);
-        if (
-          part2.active &&
-          part2.bossPartId !== null &&
-          !isBossCoreUid(boss, part2.uid) &&
-          part2.hpSub > 0 &&
-          part2.stateParam === destroyedGroup
-        ) {
-          remainingInGroup += 1;
-        }
-      }
-      // Do not emit `boss_armor_broken` while dormant staged hardpoints remain in the same armorGroup.
-      if (bossDef !== undefined) {
-        for (const candidate of bossDef.parts) {
-          if (
-            candidate.role !== 'core' &&
-            candidate.armorGroup === destroyedGroup &&
-            (candidate.activeFromPhase ?? 0) > boss.phaseIndex
-          ) {
-            remainingInGroup += 1;
-          }
-        }
-      }
-      if (remainingInGroup === 0) {
-        let alreadyEmitted = false;
-        if (destroyedGroup >= 0 && destroyedGroup < 31) {
-          const bit = 1 << destroyedGroup;
-          if ((brokenGroupsMask & bit) !== 0) {
-            alreadyEmitted = true;
-          } else {
-            brokenGroupsMask |= bit;
-          }
-        } else {
-          if (brokenGroupsOverflow === null) brokenGroupsOverflow = [];
-          if (brokenGroupsOverflow.includes(destroyedGroup)) {
-            alreadyEmitted = true;
-          } else {
-            brokenGroupsOverflow.push(destroyedGroup);
-          }
-        }
-        if (!alreadyEmitted) {
-          const broken = pushEvent(world.events, 'boss_armor_broken', world.tick);
-          if (broken !== null) {
-            broken.xFx = boss.x;
-            broken.yFx = boss.y;
-            broken.value = destroyedGroup;
-          }
-        }
-      }
-      continue;
+      settledAny = true;
+      // Linked turret mounts detonate with their hull.
+      cascadeDestroyLinkedTurrets(world, e, registry);
     }
-
-    cancelBeamsForSource(world, e.uid);
-    if (!e.coopOnly) addScaledSalvage(world, e.salvageValue);
-    addScore(world, e.score);
-    // Ram kills (`lastHitSource === 'ram'`) credit 0 Capacitor to ANY pilot (1P or 2P).
-    if (e.lastHitSource !== 'ram') {
-      creditKillCapacitorAndGrace(world, e.capacitorValue, registry);
-    }
-    // Inferno Boons on regular enemy death: Scorched Detonation (burning kill AoE) & Thermal Purge (melts Cryo chill + flare).
-    const wasBurningAtDeath = e.burnTicks > 0 || e.lastHitSource === 'burn';
-    for (const pl of world.players) {
-      if (!pl.active || pl.status !== 'Alive') continue;
-      if (wasBurningAtDeath) {
-        const scorchDmg = getActiveBoonValue(pl.boons, 'boon_inferno_scorched_detonation');
-        if (scorchDmg > 0) {
-          applyNonBossAoePulse(world, pl, e.x, e.y, SCORCHED_DETONATION_RADIUS_FX, scorchDmg, 'splash', registry, e.uid, 'inferno_blast');
-        }
-      }
-      const purgeDmg = getActiveBoonValue(pl.boons, 'boon_inferno_thermal_purge');
-      if (purgeDmg > 0 && (wasBurningAtDeath || pl.chillTicks > 0)) {
-        pl.chillTicks = 0;
-        pl.chillCdAccumBps = 0;
-        applyNonBossAoePulse(world, pl, pl.x, pl.y, THERMAL_PURGE_RADIUS_FX, purgeDmg, 'splash', registry, e.uid, 'inferno_blast');
-      }
-    }
-    if (e.guaranteedDrop !== null) spawnGuaranteedDrop(world, e.guaranteedDrop, e.x, e.y);
-    for (let m = 0; m < e.medalCount; m++) spawnPickup(world, 'medal', e.x, e.y, 0);
-    if (revengeEnabled && revengeSpawnedThisTick < REVENGE_MAX_PER_TICK) {
-      if (trySpawnRevengeBullet(world, e)) revengeSpawnedThisTick += 1;
-    }
-    const killWeaponLevel = takePendingKillWeaponLevel(world, e.uid);
-    const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
-    if (ev !== null) {
-      ev.size = e.explosionSize;
-      ev.kind = e.layer;
-      ev.xFx = e.x;
-      ev.yFx = e.y;
-      ev.chain = killWeaponLevel;
-    }
-    // v0.6 Squadron-Wipe Bonus: the last member of a fully spawned formation to fall with zero escapes banks
-    // the bonus and drops the wave's `formationBonusDrop` right here.
-    if (e.formationId > 0 && recordFormationKill(world.timeline, e.formationId)) {
-      addScore(world, SQUADRON_WIPE_BONUS_SCORE);
-      spawnGuaranteedDrop(world, e.formationDrop ?? 'medal_cache', e.x, e.y);
-      const wiped = pushEvent(world.events, 'squadron_wiped', world.tick);
-      if (wiped !== null) {
-        wiped.xFx = e.x;
-        wiped.yFx = e.y;
-        wiped.value = SQUADRON_WIPE_BONUS_SCORE;
-      }
-    }
-    freeSlot(enemies, i);
-    // Linked turret mounts detonate with their hull.
-    cascadeDestroyLinkedTurrets(world, e, registry);
   }
 }
 

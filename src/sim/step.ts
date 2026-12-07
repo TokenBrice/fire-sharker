@@ -42,8 +42,6 @@ export interface StepOptions {
 const SECTOR_REDEPLOY_Y_FX = 76_800;
 /** Canonical 2P sector launch offsets (±24 px from center -> 111 px / 159 px). */
 const COOP_REDEPLOY_SPREAD_FX = 6_144;
-/** Final core campaign sector index (0-based Sector 6: Sky Citadel "Otakebi"); gates the Full-Clear Bonus. */
-const FINAL_CAMPAIGN_SECTOR_INDEX = 5;
 /** Full-Clear Campaign Bonus (post-rate Salvage, scaled by Threat Rank multiplier only). */
 const FULL_CLEAR_BONUS_SALVAGE = 500;
 
@@ -140,7 +138,7 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
       world.rules.fullClearEligible &&
       world.rules.kind === 'campaign' &&
       bossDefeated &&
-      world.timeline.sectorIndex >= FINAL_CAMPAIGN_SECTOR_INDEX
+      world.timeline.sectorIndex >= campaignOrder.length - 1
     ) {
       const threatBps = threatSalvageBpsForRank(world.rules.threatRank);
       economy.bankedRewards.salvage += scaleBps(FULL_CLEAR_BONUS_SALVAGE, threatBps);

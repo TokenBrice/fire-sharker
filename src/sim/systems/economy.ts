@@ -10,6 +10,9 @@ import {
   LOADOUT_FLAG,
   MASTERY_FLAG,
   PICKUP_PULL_MASK,
+  isClassicSectorId,
+  resolveCampaignOrder,
+  resolveSectorDef,
   type ContentRegistry,
   type ContractId,
   type ModuleDef,
@@ -80,7 +83,11 @@ export const KILL_SURGE_CHAIN_GRACE_TICKS = 180;
 /** Challenge Contract thresholds. */
 export const CONTRACT_SPEED_BLITZ_MAX_TICKS = 27_000;
 const CONTRACT_GRAZE_MASTER_TARGET = 250;
-const FINAL_CAMPAIGN_SECTOR_INDEX = 5;
+/** Final sector index of the core 6-sector campaign (S6) and the Classic 10-stage ROM campaign (S10). */
+const CORE_FINAL_SECTOR_INDEX = 5;
+const CLASSIC_FINAL_SECTOR_INDEX = 9;
+/** The Sector 6 boss whose defeat the Otakebi Slayer contract is named after. */
+const OTAKEBI_BOSS_ID = 'boss_s6_otakebi';
 
 export function threatSalvageBpsForRank(threatRank: number): number {
   return getThreatRankDef(threatRank).salvageBps;
@@ -202,11 +209,14 @@ function totalBombsUsed(world: WorldState): number {
 
 /**
  * Deterministic sim-side Challenge Contract evaluator.
- * Strictly gated on `world.rules.rewardsEnabled === true`.
+ * Strictly gated on `world.rules.rewardsEnabled === true`. `registry` resolves the active campaign order so the
+ * "final sector" contracts (Purist Run, Threat III Conqueror) land on Classic Stage 10 as well as core Sector 6;
+ * without one, the order is read from the sector id's campaign (core 6 / Classic 10).
  */
 export function evaluateArmedContract(
   world: WorldState,
   trigger: 'boss_defeat' | 'graze',
+  registry?: ContentRegistry,
 ): ContractId | null {
   if (!world.rules.rewardsEnabled) return null;
   const contractId = world.rules.armedContractId;
@@ -215,6 +225,14 @@ export function evaluateArmedContract(
 
   const bossDefeated = trigger === 'boss_defeat' && world.boss.defeated && !world.boss.timedOut;
   const sectorIdx = world.timeline.sectorIndex;
+  const sectorId = world.timeline.sectorId;
+  // Last stage of the active campaign order (core S6 at index 5, Classic S10 at index 9).
+  const finalSectorIndex =
+    registry !== undefined
+      ? resolveCampaignOrder(registry, sectorId).length - 1
+      : isClassicSectorId(sectorId)
+        ? CLASSIC_FINAL_SECTOR_INDEX
+        : CORE_FINAL_SECTOR_INDEX;
   let satisfied = false;
 
   switch (contractId) {
@@ -239,15 +257,17 @@ export function evaluateArmedContract(
         bossDefeated &&
         world.rules.kind === 'campaign' &&
         world.rules.fullClearEligible &&
-        sectorIdx >= FINAL_CAMPAIGN_SECTOR_INDEX &&
+        sectorIdx >= finalSectorIndex &&
         isPuristSquadron(world);
       break;
     case 'contract_threat3_conqueror':
+      // "Defeat the Sector 6 Boss": on Classic only the Stage 10 Otakebi counts, never the Stage 6 Rail Fortress.
       satisfied =
         bossDefeated &&
         world.rules.kind === 'campaign' &&
-        sectorIdx >= FINAL_CAMPAIGN_SECTOR_INDEX &&
-        world.rules.threatRank >= 3;
+        sectorIdx >= finalSectorIndex &&
+        world.rules.threatRank >= 3 &&
+        world.economy.bossesCleared.includes(OTAKEBI_BOSS_ID);
       break;
     case 'contract_iron_armada':
       satisfied =
@@ -298,7 +318,8 @@ export function bankCurrentSectorRewards(world: WorldState, extraXp: number, reg
     return;
   }
 
-  const actSalvageBps = registry.sectors[world.timeline.sectorId]?.actSalvageBps ?? BPS_ONE;
+  // Resolves through the active campaign overlay so Classic Act II (13_000) / Act III (16_000) bank correctly.
+  const actSalvageBps = resolveSectorDef(registry, world.timeline.sectorId).actSalvageBps;
   const rewardRateBps = world.rules.rewardRateBps;
   const threatSalvageBps = threatSalvageBpsForRank(world.rules.threatRank);
   const mirrorTractorBps = mirrorTractorSalvageBonusBps(world);

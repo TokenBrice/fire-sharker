@@ -2,21 +2,29 @@
  * Wave 2A — Toaplan Level Engine gates:
  *  - Deterministic integer piecewise-spline flight (exact `Angle1024` legs, `pause`, `fireActive` weapon gate,
  *    `speedBps`, authored ROM start coordinates, sector `'custom:N'` paths, clean off-screen exit)
+ *  - Rear-ambush splines entering from below the bottom edge (417 px) instead of being culled on tick 1
  *  - Squadron-Wipe Bonus (+`SQUADRON_WIPE_BONUS_SCORE`, `formationBonusDrop`, `'squadron_wiped'`), no false trigger
- *    before the last member of a wave spawns, and zero bonus once a single member escapes alive
- *  - Scroll-Y-anchored `scroll_map` segments (exact `atScrollPx` triggers, `spacingTicks` trails, hand-over to boss)
- *  - Linked multi-turret heavy vehicles (parent tracking, individual destroyability, cascade on hull death)
+ *    before the last member of a wave (or of a multi-event squadron) spawns, zero bonus once a single member escapes
+ *    alive, and clean tracker release on pool exhaustion / segment cutoff
+ *  - Scroll-Y-anchored `scroll_map` segments (exact `atScrollPx` triggers incl. `0`, `spacingTicks` trails, hand-over to boss)
+ *  - Linked multi-turret heavy vehicles (zero-lag parent tracking in any slot order, individual destroyability,
+ *    cascade on hull death, same-tick Inferno death-AoE settlement)
  *  - Schema round-trip (clone / serialize / deserialize / hash) plus pre-field v0.5 snapshot compatibility
- *  - Classic 10-stage campaign advancement through `resolveCampaignOrder` with Hammer #1 / #2 pacing
+ *  - Classic 10-stage campaign advancement through `resolveCampaignOrder` with Hammer #1 / #2 pacing, Act salvage
+ *    scaling and campaign-aware finality / contracts
  */
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_FLIGHT_PATHS, resolveFlightPath, type SplinePathDef } from '@content/flightPaths';
+import { CLASSIC_STAGE_META } from '@content/romImport/classicCampaignBuilder';
 import { CONTENT_REGISTRY, computeContentHash } from '@content/registry';
 import type { RetrofitCommand } from '@content/saveTypes';
 import {
   resolveCampaignOrder,
   resolveSectorDef,
+  type BossId,
+  type CampaignSectorId,
   type ClassicSectorId,
+  type ContractId,
   type ContentRegistry,
   type ResolvedPilotLoadout,
   type RunRules,
@@ -39,7 +47,7 @@ import {
 import { fxCos, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { clearEvents, getEvents, type SimEvent } from '@sim/state/events';
-import { ENEMY_DEFAULTS, type EnemySlot } from '@sim/state/pools';
+import { ENEMY_DEFAULTS, freeSlot, type EnemySlot } from '@sim/state/pools';
 import {
   cloneWorldState,
   computeStateHash,
@@ -49,8 +57,8 @@ import {
   serializeWorldState,
   type WorldState,
 } from '@sim/state/world';
-import { stepPlayerDamageAndKills } from '@sim/systems/combat';
-import { computeSortieMultiplierBps } from '@sim/systems/economy';
+import { stepCollisionsShatterAndBeacons, stepPlayerDamageAndKills } from '@sim/systems/combat';
+import { bankCurrentSectorRewards, computeSortieMultiplierBps, evaluateArmedContract } from '@sim/systems/economy';
 import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
 import { applyRetrofitCommand, postBossDraftKindForSector } from '@sim/systems/progression';
 import { initSectorTimeline, registerFormationMember, recordFormationKill, spawnEnemyFromEvent, stepTimeline } from '@sim/systems/timeline';
@@ -76,7 +84,7 @@ const ROM_PATH: SplinePathDef = {
   startXFx: 135 * FX_SCALE,
   startYFx: 80 * FX_SCALE,
   steps: [
-    { angle1024: 0, durationTicks: 10 },
+    { angle1024: 0, durationTicks: 10, fireActive: true },
     { angle1024: 256, durationTicks: 8, fireActive: false },
     { angle1024: 960, durationTicks: 6, pause: true, fireActive: true },
     { angle1024: 768, durationTicks: 5, speedBps: 5_000 },
@@ -93,6 +101,56 @@ const GATE_PATH: SplinePathDef = {
     { angle1024: 256, durationTicks: 100, fireActive: false, pause: true },
     { angle1024: 256, durationTicks: 100, fireActive: true, pause: true },
   ],
+};
+
+/** Rear ambush: spawns 57 px below the playfield (ROM authored entries reach y = 417 px), climbs in, then leaves. */
+const REAR_AMBUSH_PATH: SplinePathDef = {
+  id: 'rom_rear_ambush',
+  startXFx: 135 * FX_SCALE,
+  startYFx: 417 * FX_SCALE,
+  steps: [
+    { angle1024: 768, durationTicks: 120, fireActive: true },
+    { angle1024: 256, durationTicks: 120, fireActive: true },
+  ],
+};
+/** Parks below the bottom edge for its whole (single) leg: nothing keeps it alive past the entry grace. */
+const PARKED_BELOW_PATH: SplinePathDef = {
+  id: 'rom_parked_below',
+  startXFx: 200 * FX_SCALE,
+  startYFx: 417 * FX_SCALE,
+  steps: [{ angle1024: 768, durationTicks: 360, pause: true, fireActive: true }],
+};
+/** Long climb from below the bottom edge: exercises the bounded climbing grace. */
+const LONG_CLIMB_PATH: SplinePathDef = {
+  id: 'rom_long_climb',
+  startXFx: 200 * FX_SCALE,
+  startYFx: 417 * FX_SCALE,
+  steps: [{ angle1024: 768, durationTicks: 360, fireActive: true }],
+};
+/** Final leg parks forever unless the engine resumes it after `durationTicks`. */
+const HOLD_EXIT_PATH: SplinePathDef = {
+  id: 'rom_hold_exit',
+  startXFx: 135 * FX_SCALE,
+  startYFx: 200 * FX_SCALE,
+  steps: [{ angle1024: 256, durationTicks: 30, pause: true, fireActive: true }],
+};
+/** Final leg at zero speed: holds still for its duration, then must exit along its heading. */
+const ZERO_SPEED_EXIT_PATH: SplinePathDef = {
+  id: 'rom_zero_speed_exit',
+  startXFx: 135 * FX_SCALE,
+  startYFx: 200 * FX_SCALE,
+  steps: [{ angle1024: 768, durationTicks: 20, speedBps: 0, fireActive: true }],
+};
+/** Authored start with one axis only. */
+const X_ONLY_PATH: SplinePathDef = {
+  id: 'rom_x_only',
+  startXFx: 40 * FX_SCALE,
+  steps: [{ angle1024: 256, durationTicks: 60 }],
+};
+const Y_ONLY_PATH: SplinePathDef = {
+  id: 'rom_y_only',
+  startYFx: 96 * FX_SCALE,
+  steps: [{ angle1024: 256, durationTicks: 60 }],
 };
 
 const SCOUT_SPEED_FX = CONTENT_REGISTRY.enemies.enemy_scout_fighter.moveSpeedFx;
@@ -151,7 +209,7 @@ function buildRegistry(spec: RegistrySpec): ContentRegistry {
 }
 
 const SPLINE_SECTOR = sector(T_SPLINE, [{ kind: 'fixed_set_piece', index: 0, durationTicks: 600, scrollSpeedFx: 256, events: [] }], {
-  customFlightPaths: [ROM_PATH, GATE_PATH],
+  customFlightPaths: [ROM_PATH, GATE_PATH, REAR_AMBUSH_PATH, PARKED_BELOW_PATH, LONG_CLIMB_PATH, HOLD_EXIT_PATH, ZERO_SPEED_EXIT_PATH, X_ONLY_PATH, Y_ONLY_PATH],
 });
 const SPLINE_REGISTRY = buildRegistry({ sectors: [SPLINE_SECTOR], sectorOrder: [T_SPLINE] });
 
@@ -181,7 +239,7 @@ const LOADOUT: ResolvedPilotLoadout = {
   flags: 0,
 };
 
-function makeWorld(registry: ContentRegistry, sectorId: SectorId, rules: Partial<RunRules> = {}): WorldState {
+function makeWorld(registry: ContentRegistry, sectorId: CampaignSectorId, rules: Partial<RunRules> = {}): WorldState {
   const world = createWorldState({
     contentHash: registry.contentHash,
     runSeed: 7,
@@ -229,6 +287,21 @@ function formationOf(world: WorldState, id: number) {
 /** Settles every enemy whose hull is already at 0 HP as a player kill (no player shots in flight). */
 function settleDeaths(world: WorldState, registry: ContentRegistry): void {
   stepPlayerDamageAndKills(world, registry);
+}
+
+/** Advances pure motion / enemy AI by `ticks` steps (no timeline, no collisions). */
+function stepMotion(world: WorldState, registry: ContentRegistry, ticks: number): void {
+  for (let i = 0; i < ticks; i++) stepMotionAndEnemyAI(world, registry);
+}
+
+/** Advances the timeline by `ticks` steps (no motion, no collisions). */
+function stepTimelineTicks(world: WorldState, registry: ContentRegistry, ticks: number): void {
+  for (let i = 0; i < ticks; i++) stepTimeline(world, registry);
+}
+
+/** Drives every active enemy bullet slot to inactive so a single tick's volley can be counted in isolation. */
+function clearEnemyBullets(world: WorldState): void {
+  for (let i = 0; i < world.pools.enemyBullets.length; i++) freeSlot(world.pools.enemyBullets, i);
 }
 
 /* ------------------------------------------------------------------ */
@@ -563,6 +636,175 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     settleDeaths(world, FORMATION_REGISTRY);
     expect(eventsOf(world, 'squadron_wiped')).toHaveLength(0);
   });
+
+  it('keeps a multi-event squadron (count: 1 events sharing a formationId) open until every event has spawned', () => {
+    const registry = buildRegistry({
+      sectors: [
+        sector(T_FORMATION, [
+          {
+            kind: 'fixed_set_piece',
+            index: 0,
+            durationTicks: 400,
+            scrollSpeedFx: 256,
+            events: [
+              wave({ enemyId: 'enemy_scout_fighter', count: 1, atTick: 0, formationId: 11, formationBonusDrop: 'power', path: 'hover_then_leave' }),
+              wave({ enemyId: 'enemy_scout_fighter', count: 1, atTick: 100, formationId: 11, formationBonusDrop: 'power', path: 'hover_then_leave' }),
+            ],
+          },
+        ]),
+      ],
+      sectorOrder: [T_FORMATION],
+    });
+    const scout = CONTENT_REGISTRY.enemies.enemy_scout_fighter;
+
+    // Killing #1 before #2 spawns pays NO premature bonus; wiping both pays exactly ONCE.
+    const world = makeWorld(registry, T_FORMATION);
+    stepTimelineTicks(world, registry, 1);
+    expect(formationOf(world, 11)).toEqual({ id: 11, spawned: 1, remaining: 1, killedByPlayer: 0, totalExpected: 2 });
+    const first = enemiesOf(world, 'enemy_scout_fighter')[0]!;
+    first.hpSub = 0;
+    clearEvents(world.events);
+    const mult = computeSortieMultiplierBps(world);
+    let before = world.economy.score;
+    settleDeaths(world, registry);
+    expect(eventsOf(world, 'squadron_wiped')).toHaveLength(0);
+    expect(activePickups(world)).toHaveLength(0);
+    expect(world.economy.score).toBe(before + scaleBps(scout.score, mult));
+    expect(formationOf(world, 11)).toEqual({ id: 11, spawned: 1, remaining: 0, killedByPlayer: 1, totalExpected: 2 });
+    stepTimelineTicks(world, registry, 100);
+    expect(formationOf(world, 11)).toEqual({ id: 11, spawned: 2, remaining: 1, killedByPlayer: 1, totalExpected: 2 });
+    const second = enemiesOf(world, 'enemy_scout_fighter')[0]!;
+    second.hpSub = 0;
+    clearEvents(world.events);
+    before = world.economy.score;
+    settleDeaths(world, registry);
+    expect(eventsOf(world, 'squadron_wiped')).toHaveLength(1);
+    expect(world.economy.score).toBe(before + scaleBps(scout.score + SQUADRON_WIPE_BONUS_SCORE, mult));
+    expect(activePickups(world)).toEqual([{ kind: 'power', x: second.x, y: second.y }]);
+    expect(formationOf(world, 11)).toBeNull();
+
+    // Member #1 escaping alive disqualifies the squadron even before #2 has spawned.
+    const escaped = makeWorld(registry, T_FORMATION);
+    stepTimelineTicks(escaped, registry, 1);
+    const escapee = enemiesOf(escaped, 'enemy_scout_fighter')[0]!;
+    escapee.y = PLAYFIELD_H_FX + 30_000;
+    escapee.ageTicks = 300;
+    stepMotionAndEnemyAI(escaped, registry);
+    expect(escapee.active).toBe(false);
+    expect(formationOf(escaped, 11)).toEqual({ id: 11, spawned: 1, remaining: 0, killedByPlayer: 0, totalExpected: 2 });
+    stepTimelineTicks(escaped, registry, 100);
+    expect(formationOf(escaped, 11)).toEqual({ id: 11, spawned: 2, remaining: 1, killedByPlayer: 0, totalExpected: 2 });
+    enemiesOf(escaped, 'enemy_scout_fighter')[0]!.hpSub = 0;
+    clearEvents(escaped.events);
+    before = escaped.economy.score;
+    settleDeaths(escaped, registry);
+    expect(eventsOf(escaped, 'squadron_wiped')).toHaveLength(0);
+    expect(escaped.economy.score).toBe(before + scaleBps(scout.score, computeSortieMultiplierBps(escaped)));
+    expect(activePickups(escaped)).toHaveLength(0);
+    expect(formationOf(escaped, 11)).toBeNull();
+  });
+
+  it('shrinks a squadron by the members the enemy pool could not spawn and never pays a wipe for it', () => {
+    const registry = buildRegistry({
+      sectors: [
+        sector(T_FORMATION, [
+          {
+            kind: 'fixed_set_piece',
+            index: 0,
+            durationTicks: 300,
+            scrollSpeedFx: 256,
+            events: [wave({ enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 10, formationId: 21, formationBonusDrop: 'power', path: 'hover_then_leave' })],
+          },
+        ]),
+      ],
+      sectorOrder: [T_FORMATION],
+    });
+    const fillPoolExcept = (w: WorldState, keepFree: number): void => {
+      const pool = w.pools.enemies;
+      for (let i = BOSS_RESERVED_SLOTS; i < pool.length - keepFree; i++) pool[i]!.active = true;
+    };
+    const releaseDummies = (w: WorldState): void => {
+      for (const slot of w.pools.enemies) {
+        if (slot.active && slot.enemyId === null) slot.active = false;
+      }
+    };
+
+    // Exactly one free slot: member 0 (tick 0) spawns, members 1 (tick 10) and 2 (tick 20) are dropped by the pool.
+    const world = makeWorld(registry, T_FORMATION);
+    fillPoolExcept(world, 1);
+    stepTimelineTicks(world, registry, 21);
+    expect(enemiesOf(world, 'enemy_scout_fighter')).toHaveLength(1);
+    const member = enemiesOf(world, 'enemy_scout_fighter')[0]!;
+    expect(member.formationId).toBe(21);
+    expect(formationOf(world, 21)).toEqual({ id: 21, spawned: 1, remaining: 1, killedByPlayer: -1, totalExpected: 1 });
+    releaseDummies(world);
+    expect(activeEnemies(world)).toHaveLength(1);
+    member.hpSub = 0;
+    clearEvents(world.events);
+    const before = world.economy.score;
+    settleDeaths(world, registry);
+    // The surviving member pays its own score only: no wipe bonus, no drop, slot released.
+    expect(eventsOf(world, 'squadron_wiped')).toHaveLength(0);
+    expect(activePickups(world)).toHaveLength(0);
+    expect(world.economy.score).toBe(before + scaleBps(CONTENT_REGISTRY.enemies.enemy_scout_fighter.score, computeSortieMultiplierBps(world)));
+    expect(formationOf(world, 21)).toBeNull();
+
+    // Member 0 itself dropped (pool full on tick 0): the later members never open a partial tail slot.
+    const tail = makeWorld(registry, T_FORMATION);
+    fillPoolExcept(tail, 0);
+    stepTimeline(tail, registry);
+    expect(enemiesOf(tail, 'enemy_scout_fighter')).toHaveLength(0);
+    expect(formationOf(tail, 21)).toBeNull();
+    releaseDummies(tail);
+    stepTimelineTicks(tail, registry, 20);
+    const late = enemiesOf(tail, 'enemy_scout_fighter');
+    expect(late).toHaveLength(2);
+    expect(late.every((e) => e.formationId === 0)).toBe(true);
+    expect(formationOf(tail, 21)).toBeNull();
+  });
+
+  it('truncates a wave still mid-spawn at its segment boundary and releases the slot without a partial wipe', () => {
+    const registry = buildRegistry({
+      sectors: [
+        sector(T_FORMATION, [
+          {
+            kind: 'fixed_set_piece',
+            index: 0,
+            durationTicks: 10,
+            scrollSpeedFx: 256,
+            events: [wave({ enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 30, formationId: 22, formationBonusDrop: 'power', path: 'hover_then_leave' })],
+          },
+          { kind: 'fixed_set_piece', index: 1, durationTicks: 100, scrollSpeedFx: 256, events: [] },
+        ]),
+      ],
+      sectorOrder: [T_FORMATION],
+    });
+    // Only member 1 of 4 spawned before the hand-over: the wave is clamped to what spawned and can never wipe.
+    const world = makeWorld(registry, T_FORMATION);
+    stepTimelineTicks(world, registry, 10);
+    expect(world.timeline.segmentIndex).toBe(1);
+    expect(formationOf(world, 22)).toEqual({ id: 22, spawned: 1, remaining: 1, killedByPlayer: -1, totalExpected: 1 });
+    const member = enemiesOf(world, 'enemy_scout_fighter')[0]!;
+    member.hpSub = 0;
+    clearEvents(world.events);
+    const before = world.economy.score;
+    settleDeaths(world, registry);
+    expect(eventsOf(world, 'squadron_wiped')).toHaveLength(0);
+    expect(activePickups(world)).toHaveLength(0);
+    expect(world.economy.score).toBe(before + scaleBps(CONTENT_REGISTRY.enemies.enemy_scout_fighter.score, computeSortieMultiplierBps(world)));
+    expect(formationOf(world, 22)).toBeNull();
+
+    // A member already down when the boundary hits releases the slot on the spot.
+    const early = makeWorld(registry, T_FORMATION);
+    stepTimelineTicks(early, registry, 5);
+    enemiesOf(early, 'enemy_scout_fighter')[0]!.hpSub = 0;
+    settleDeaths(early, registry);
+    expect(formationOf(early, 22)).toEqual({ id: 22, spawned: 1, remaining: 0, killedByPlayer: 1, totalExpected: 4 });
+    stepTimelineTicks(early, registry, 5);
+    expect(early.timeline.segmentIndex).toBe(1);
+    expect(formationOf(early, 22)).toBeNull();
+    expect(eventsOf(early, 'squadron_wiped')).toHaveLength(0);
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -602,12 +844,13 @@ describe('Toaplan Level Engine — scroll_map segments', () => {
     ];
 
     step(1);
-    // `atScrollPx: 0` spawns cleanly on entry.
+    // `atScrollPx: 0` spawns cleanly on entry (uniform window [0 px, 1 px)).
     expect(counts()).toEqual([1, 0, 0]);
     expect([t.segmentScrollPxFx, t.scrollSpawnCursor, t.totalScrollPxFx]).toEqual([SCROLL_SPEED_FX, 1, SCROLL_SPEED_FX]);
-    step(98);
+    step(99);
+    // Scroll has reached 100 px, but the 100 px anchor only lies inside the NEXT window [100 px, 101 px).
     expect(counts()).toEqual([1, 0, 0]);
-    expect(t.segmentScrollPxFx).toBe(99 * SCROLL_SPEED_FX);
+    expect(t.segmentScrollPxFx).toBe(100 * SCROLL_SPEED_FX);
     step(1);
     expect(counts()).toEqual([1, 1, 0]);
     const scouts = enemiesOf(world, 'enemy_scout_fighter');
@@ -622,15 +865,13 @@ describe('Toaplan Level Engine — scroll_map segments', () => {
     // coopOnly waves never spawn in solo.
     step(278);
     expect(counts()).toEqual([1, 3, 0]);
-    expect([t.segmentIndex, t.segmentScrollPxFx]).toEqual([0, 398 * SCROLL_SPEED_FX]);
+    expect([t.segmentIndex, t.segmentScrollPxFx, t.scrollSpawnCursor]).toEqual([0, 399 * SCROLL_SPEED_FX, 4]);
     step(1);
+    // The 399 px anchor fires inside [399 px, 400 px): the wave spawns and totalScrollPx hands over on this very
+    // tick, resetting the segment's scroll cursors.
     expect(counts()).toEqual([1, 4, 0]);
-    expect(t.scrollSpawnCursor).toBe(5);
-    step(1);
-    // totalScrollPx reached: the segment hands over on this very tick and resets its scroll cursors.
     expect([t.segmentIndex, t.segmentKind, t.isBossSegment, t.segmentScrollPxFx, t.scrollSpawnCursor]).toEqual([1, 'boss', true, 0, 0]);
     expect(t.totalScrollPxFx).toBe(400 * SCROLL_SPEED_FX);
-    expect(counts()).toEqual([1, 4, 0]);
 
     // First boss tick: warning cue + boss spawn request.
     clearEvents(world.events);
@@ -653,6 +894,65 @@ describe('Toaplan Level Engine — scroll_map segments', () => {
     expect([world.timeline.segmentIndex, activeEnemies(world).length]).toEqual([1, 0]);
   });
 
+  it('hands over at once on totalScrollPx === 0 or scrollSpeedFx === 0 without spawning even an atScrollPx: 0 wave', () => {
+    for (const dead of [{ totalScrollPx: 0, scrollSpeedFx: SCROLL_SPEED_FX }, { totalScrollPx: 400, scrollSpeedFx: 0 }]) {
+      const registry = buildRegistry({
+        sectors: [
+          sector(T_SCROLL_MAP, [
+            {
+              kind: 'scroll_map',
+              index: 0,
+              ...dead,
+              events: [scrollWave({ enemyId: 'enemy_light_tank', atScrollPx: 0 }), scrollWave({ enemyId: 'enemy_light_tank', atScrollPx: 50 })],
+            },
+            { kind: 'boss', index: 1, bossId: 'boss_s1_colossus', entryTicks: 120 },
+          ]),
+        ],
+        sectorOrder: [T_SCROLL_MAP],
+      });
+      const world = makeWorld(registry, T_SCROLL_MAP);
+      stepTimeline(world, registry);
+      // No scroll is banked and no wave spawns: the segment hands over before its spawn loop runs.
+      expect([world.timeline.segmentIndex, world.timeline.segmentKind, activeEnemies(world).length, world.timeline.totalScrollPxFx]).toEqual([
+        1, 'boss', 0, 0,
+      ]);
+    }
+  });
+
+  it('fires an atScrollPx: 0 wave on the exact ticks 0, spacingTicks, 2*spacingTicks (uniform [prev, next) window)', () => {
+    const spacedRegistry = (spacingTicks: number): ContentRegistry =>
+      buildRegistry({
+        sectors: [
+          sector(T_SCROLL_MAP, [
+            {
+              kind: 'scroll_map',
+              index: 0,
+              totalScrollPx: 400,
+              scrollSpeedFx: SCROLL_SPEED_FX,
+              events: [scrollWave({ enemyId: 'enemy_scout_fighter', count: 3, spacingTicks, entryOffsetFx: 2_560 })],
+            },
+            { kind: 'boss', index: 1, bossId: 'boss_s1_colossus', entryTicks: 120 },
+          ]),
+        ],
+        sectorOrder: [T_SCROLL_MAP],
+      });
+    /** Segment ticks (at step entry) on which a wave member actually spawned. */
+    const spawnTicks = (registry: ContentRegistry): number[] => {
+      const world = makeWorld(registry, T_SCROLL_MAP);
+      const ticks: number[] = [];
+      for (let call = 0; call < 30; call++) {
+        const entryTick = world.timeline.segmentTick;
+        const before = world.timeline.scrollSpawnCursor;
+        stepTimeline(world, registry);
+        for (let k = world.timeline.scrollSpawnCursor; k > before; k--) ticks.push(entryTick);
+      }
+      return ticks;
+    };
+    expect(spawnTicks(spacedRegistry(10))).toEqual([0, 10, 20]);
+    expect(spawnTicks(spacedRegistry(1))).toEqual([0, 1, 2]);
+    expect(spawnTicks(spacedRegistry(0))).toEqual([0, 0, 0]);
+  });
+
   it('is bit-identical across two independent full-simulation runs through the boss hand-over', () => {
     const run = (): WorldState => makeWorld(SCROLL_MAP_REGISTRY, T_SCROLL_MAP);
     const a = run();
@@ -667,6 +967,140 @@ describe('Toaplan Level Engine — scroll_map segments', () => {
     expect(a.boss.bossId).toBe('boss_s1_colossus');
     expect(computeStateHash(a)).toBe(computeStateHash(b));
     expect(serializeWorldState(a)).toEqual(serializeWorldState(b));
+  });
+
+  it('treats an omitted fireActive as a COLD leg for every built-in path (rear_climb_left: leg 0 cold, leg 1 live)', () => {
+    const rear = BUILTIN_FLIGHT_PATHS.rear_climb_left;
+    expect(rear.steps[0]!.fireActive).toBeUndefined();
+    expect(rear.steps[1]!.fireActive).toBe(true);
+    const world = makeWorld(SPLINE_REGISTRY, T_SPLINE);
+    spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'rear_climb_left', xFracBps: -1 }), 0, SPLINE_REGISTRY);
+    const enemy = enemiesOf(world, 'enemy_scout_fighter')[0]!;
+    expect([enemy.x, enemy.y, enemy.splineFireActive]).toEqual([rear.startXFx, rear.startYFx, false]);
+    stepMotion(world, SPLINE_REGISTRY, 80);
+    // Leg 0 runs for exactly its 80 authored ticks with the guns cold.
+    expect([enemy.splineStepIdx, enemy.splineStepTicks, enemy.splineFireActive]).toEqual([0, 80, false]);
+    stepMotion(world, SPLINE_REGISTRY, 1);
+    expect([enemy.splineStepIdx, enemy.splineStepTicks, enemy.splineFireActive]).toEqual([1, 1, true]);
+
+    // The whole 28-path library gates exactly as authored: only an explicit `fireActive: true` opens the guns.
+    const ids = Object.keys(BUILTIN_FLIGHT_PATHS) as (keyof typeof BUILTIN_FLIGHT_PATHS)[];
+    expect(ids).toHaveLength(28);
+    for (const id of ids) {
+      const gate = makeWorld(SPLINE_REGISTRY, T_SPLINE);
+      spawnEnemyFromEvent(gate, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: id, xFracBps: -1 }), 0, SPLINE_REGISTRY);
+      expect(enemiesOf(gate, 'enemy_scout_fighter')[0]!.splineFireActive, id).toBe(BUILTIN_FLIGHT_PATHS[id].steps[0]!.fireActive === true);
+    }
+  });
+
+  it('lets a rear-ambush spline spawn below the bottom edge (417 px) and climb into the playfield instead of being culled on tick 1', () => {
+    const world = makeWorld(SPLINE_REGISTRY, T_SPLINE);
+    spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'custom:2', xFracBps: -1 }), 0, SPLINE_REGISTRY);
+    const enemy = enemiesOf(world, 'enemy_scout_fighter')[0]!;
+    const bottomCullY = PLAYFIELD_H_FX + 10_240;
+    expect(enemy.y).toBe(417 * FX_SCALE);
+    expect(enemy.y).toBeGreaterThan(bottomCullY);
+    expect(enemy.vy).toBe(-SCOUT_SPEED_FX);
+
+    stepMotion(world, SPLINE_REGISTRY, 1);
+    // Entry grace: a climber aged 1t survives below the edge (previously culled on this very tick).
+    expect([enemy.active, enemy.ageTicks, enemy.y]).toEqual([true, 1, 417 * FX_SCALE - SCOUT_SPEED_FX]);
+    stepMotion(world, SPLINE_REGISTRY, 38);
+    expect([enemy.active, enemy.ageTicks]).toEqual([true, 39]);
+    expect(enemy.y).toBeGreaterThan(0);
+    expect(enemy.y).toBeLessThan(PLAYFIELD_H_FX);
+
+    // Leg 1 (straight down) carries it back out: culled past the bottom margin on tick 229 (age > 60, no longer climbing).
+    let ticks = 39;
+    while (enemy.active && ticks < 600) {
+      stepMotionAndEnemyAI(world, SPLINE_REGISTRY);
+      ticks += 1;
+    }
+    expect(ticks).toBe(229);
+    expect(activeEnemies(world)).toHaveLength(0);
+  });
+
+  it('still culls a spline parked below the bottom edge after the entry grace, and bounds the climbing grace at 180t', () => {
+    const parked = makeWorld(SPLINE_REGISTRY, T_SPLINE);
+    spawnEnemyFromEvent(parked, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'custom:3', xFracBps: -1 }), 0, SPLINE_REGISTRY);
+    const still = enemiesOf(parked, 'enemy_scout_fighter')[0]!;
+    expect([still.y, still.vy]).toEqual([417 * FX_SCALE, 0]);
+    stepMotion(parked, SPLINE_REGISTRY, 60);
+    expect([still.active, still.ageTicks]).toEqual([true, 60]);
+    stepMotion(parked, SPLINE_REGISTRY, 1);
+    expect(still.active).toBe(false);
+
+    // A climber pinned below the edge outlives the 60t grace but is culled the moment age 180 passes.
+    const pinned = makeWorld(SPLINE_REGISTRY, T_SPLINE);
+    spawnEnemyFromEvent(pinned, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'custom:4', xFracBps: -1 }), 0, SPLINE_REGISTRY);
+    const climber = enemiesOf(pinned, 'enemy_scout_fighter')[0]!;
+    for (let tick = 0; tick < 180; tick++) {
+      climber.y = 417 * FX_SCALE;
+      stepMotionAndEnemyAI(pinned, SPLINE_REGISTRY);
+    }
+    expect([climber.active, climber.ageTicks, climber.vy < 0]).toEqual([true, 180, true]);
+    climber.y = 417 * FX_SCALE;
+    stepMotionAndEnemyAI(pinned, SPLINE_REGISTRY);
+    expect(climber.active).toBe(false);
+
+    // Non-spline enemies keep the unconditional bottom-edge cull.
+    const plain = makeWorld(SPLINE_REGISTRY, T_SPLINE);
+    spawnEnemyFromEvent(plain, wave({ enemyId: 'enemy_scout_fighter', path: 'straight', entryOffsetFx: -417 * FX_SCALE }), 0, SPLINE_REGISTRY);
+    const diver = enemiesOf(plain, 'enemy_scout_fighter')[0]!;
+    expect(diver.y).toBe(417 * FX_SCALE);
+    stepMotionAndEnemyAI(plain, SPLINE_REGISTRY);
+    expect(diver.active).toBe(false);
+  });
+
+  it('resumes a final leg that parks (pause / speedBps <= 0) once its duration is spent, so every spline exits the field', () => {
+    const held = makeWorld(SPLINE_REGISTRY, T_SPLINE);
+    spawnEnemyFromEvent(held, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'custom:5', xFracBps: -1 }), 0, SPLINE_REGISTRY);
+    const enemy = enemiesOf(held, 'enemy_scout_fighter')[0]!;
+    stepMotion(held, SPLINE_REGISTRY, 30);
+    // Exactly `durationTicks` parked on the authored start, weapons live.
+    expect([enemy.splineStepIdx, enemy.splineStepTicks, enemy.x, enemy.y, enemy.vx, enemy.vy, enemy.splineFireActive]).toEqual([
+      0, 30, 135 * FX_SCALE, 200 * FX_SCALE, 0, 0, true,
+    ]);
+    stepMotion(held, SPLINE_REGISTRY, 1);
+    // Tick 31: resumes along the final heading (straight down) at the host cruise speed, gate unchanged.
+    expect([enemy.splineStepIdx, enemy.splineStepTicks, enemy.vx, enemy.vy, enemy.y, enemy.splineFireActive]).toEqual([
+      0, 31, 0, SCOUT_SPEED_FX, 200 * FX_SCALE + SCOUT_SPEED_FX, true,
+    ]);
+    let ticks = 31;
+    while (enemy.active && ticks < 600) {
+      stepMotionAndEnemyAI(held, SPLINE_REGISTRY);
+      ticks += 1;
+    }
+    expect(ticks).toBe(164);
+    expect(activeEnemies(held)).toHaveLength(0);
+
+    // `speedBps: 0` on the final leg: 20t frozen, then a clean exit upward along angle 768.
+    const frozen = makeWorld(SPLINE_REGISTRY, T_SPLINE);
+    spawnEnemyFromEvent(frozen, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'custom:6', xFracBps: -1 }), 0, SPLINE_REGISTRY);
+    const ice = enemiesOf(frozen, 'enemy_scout_fighter')[0]!;
+    stepMotion(frozen, SPLINE_REGISTRY, 20);
+    expect([ice.active, ice.splineStepTicks, ice.x, ice.y, ice.vx, ice.vy]).toEqual([true, 20, 135 * FX_SCALE, 200 * FX_SCALE, 0, 0]);
+    stepMotion(frozen, SPLINE_REGISTRY, 1);
+    expect([ice.splineStepTicks, ice.vx, ice.vy]).toEqual([21, 0, -SCOUT_SPEED_FX]);
+    ticks = 21;
+    while (ice.active && ticks < 600) {
+      stepMotionAndEnemyAI(frozen, SPLINE_REGISTRY);
+      ticks += 1;
+    }
+    expect(ticks).toBe(181);
+    expect(activeEnemies(frozen)).toHaveLength(0);
+  });
+
+  it('applies spline.startXFx and spline.startYFx independently when xFracBps < 0', () => {
+    const world = makeWorld(SPLINE_REGISTRY, T_SPLINE);
+    // X only: the column comes from the path (staggered by xStepBps), the row from the spawner's entry offset.
+    spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'custom:7', xFracBps: -1, xStepBps: 512, entryOffsetFx: 1_024 }), 2, SPLINE_REGISTRY);
+    const xOnly = enemiesOf(world, 'enemy_scout_fighter')[0]!;
+    expect([xOnly.x, xOnly.y]).toEqual([40 * FX_SCALE + 2 * 512, -1_024]);
+    // Y only: the row comes from the path, the column from the (clamped) spawner fraction.
+    spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'custom:8', xFracBps: -1, entryOffsetFx: 1_024 }), 0, SPLINE_REGISTRY);
+    const yOnly = enemiesOf(world, 'enemy_scout_fighter')[1]!;
+    expect([yOnly.x, yOnly.y]).toEqual([scaleBps(PLAYFIELD_W_FX, 500), 96 * FX_SCALE]);
   });
 });
 
@@ -830,6 +1264,125 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     expect(world.economy.score).toBe(scoreBefore + scaleBps(LANDSHIP.score + 2 * TURRET.score, mult));
     expect(eventsOf(world, 'enemy_destroyed')).toHaveLength(3);
   });
+
+  it('tracks a lower-index mount with zero lag and never lets it fire on the tick its hull is culled', () => {
+    // A high mount (80 px above the hull) is still on-screen when the hull crosses the bottom cull margin.
+    const HIGH_MOUNT_EVENT = wave({
+      enemyId: 'enemy_heavy_landship',
+      path: 'scroll_ground',
+      linkedTurrets: [{ offsetXFx: 0, offsetYFx: -80 * FX_SCALE }],
+    });
+    const world = makeWorld(TURRET_REGISTRY, T_TURRETS);
+    spawnEnemyFromEvent(world, HIGH_MOUNT_EVENT, 0, TURRET_REGISTRY);
+    const parent = enemiesOf(world, 'enemy_heavy_landship')[0]!;
+    const turret = enemiesOf(world, 'enemy_heavy_turret')[0]!;
+    expect(TURRET.attacks[0]!.rangeFx).toBeGreaterThan(0);
+    // Put the mount at a LOWER pool index than its hull: a single ordered pass would lag it by one tick.
+    const pool = world.pools.enemies;
+    const parentIdx = pool.indexOf(parent);
+    const turretIdx = pool.indexOf(turret);
+    expect(turretIdx).toBeGreaterThan(parentIdx);
+    const high = pool[turretIdx]!;
+    pool[turretIdx] = pool[parentIdx]!;
+    pool[parentIdx] = high;
+    expect(pool.indexOf(turret)).toBeLessThan(pool.indexOf(parent));
+
+    for (let tick = 0; tick < 400; tick++) {
+      stepMotionAndEnemyAI(world, TURRET_REGISTRY);
+      expect([turret.active, parent.active]).toEqual([true, true]);
+      // Zero lag: the mount sits on the hull's post-motion position on the very same tick.
+      expect([turret.x, turret.y, turret.vx, turret.vy]).toEqual([parent.x, parent.y - 80 * FX_SCALE, parent.vx, parent.vy]);
+    }
+    expect([parent.y, turret.y]).toEqual([400 * FX_SCALE, 320 * FX_SCALE]);
+
+    // Tick 401: the hull crosses the cull margin. The mount (321 px, on-screen, volley due) must retire with it
+    // WITHOUT firing: all free flyers (and their culls) resolve before any mount is visited.
+    clearEnemyBullets(world);
+    turret.attackTimers[0] = 1;
+    parent.attackTimers[0] = 99_999;
+    stepMotionAndEnemyAI(world, TURRET_REGISTRY);
+    expect([parent.active, turret.active]).toEqual([false, false]);
+    expect(countActiveBullets(world)).toBe(0);
+    expect(enemiesOf(world, 'enemy_heavy_turret')).toHaveLength(0);
+  });
+
+  it("propagates the hull's coopOnly pressure flag (zero Salvage / Capacitor) and its flight path onto every mount", () => {
+    const world = makeWorld(TURRET_REGISTRY, T_TURRETS);
+    spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_heavy_landship', path: 'scroll_ground', coopOnly: true, linkedTurrets: [{ offsetXFx: 6_144, offsetYFx: 1_024 }] }), 0, TURRET_REGISTRY);
+    const parent = enemiesOf(world, 'enemy_heavy_landship')[0]!;
+    const turret = enemiesOf(world, 'enemy_heavy_turret')[0]!;
+    expect(parent.coopOnly).toBe(true);
+    expect([turret.coopOnly, turret.salvageValue, turret.capacitorValue, turret.path]).toEqual([true, 0, 0, 'scroll_ground']);
+    // A spline hull's mount inherits the spline path (its motion stays welded, never re-stepped).
+    spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'sweep_right_wave', xFracBps: -1, linkedTurrets: [{ offsetXFx: 0, offsetYFx: 0 }] }), 0, TURRET_REGISTRY);
+    const splineMount = enemiesOf(world, 'enemy_heavy_turret')[1]!;
+    expect([splineMount.path, splineMount.layer]).toEqual(['spline', 'air']);
+
+    // The pressure hull's cascade pays score but zero Salvage for hull and mounts alike.
+    const salvageBefore = world.economy.currentSectorSalvage;
+    const scoreBefore = world.economy.score;
+    parent.hpSub = 0;
+    settleDeaths(world, TURRET_REGISTRY);
+    expect([parent.active, turret.active]).toEqual([false, false]);
+    expect(world.economy.currentSectorSalvage).toBe(salvageBefore);
+    expect(world.economy.score).toBe(scoreBefore + scaleBps(LANDSHIP.score + TURRET.score, computeSortieMultiplierBps(world)));
+  });
+
+  it('never displaces a linked mount off its hull with a shielded ram', () => {
+    const world = makeWorld(TURRET_REGISTRY, T_TURRETS);
+    // An airborne hull flying a spline, with a light air mount 160 px below it.
+    spawnEnemyFromEvent(
+      world,
+      wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'sweep_right_wave', xFracBps: -1, linkedTurrets: [{ offsetXFx: 0, offsetYFx: 160 * FX_SCALE, hpScaleBps: 5_000 }] }),
+      0,
+      TURRET_REGISTRY,
+    );
+    const parent = enemiesOf(world, 'enemy_scout_fighter')[0]!;
+    const turret = enemiesOf(world, 'enemy_heavy_turret')[0]!;
+    expect([turret.layer, turret.maxHpSub, turret.parentEnemyUid]).toEqual(['air', scaleBps(TURRET.maxHpSub, 5_000), parent.uid]);
+    const p = world.players[0]!;
+    p.x = turret.x;
+    p.y = turret.y;
+    p.shieldCharges = 1;
+    p.iFrames = 0;
+    const before: [number, number, number] = [turret.x, turret.y, turret.hpSub];
+    stepCollisionsShatterAndBeacons(world, TURRET_REGISTRY);
+    // The shatter ram lands (2,500 SubHp, mount 7,000 -> 4,500) but the mount stays welded.
+    expect(p.shieldCharges).toBe(0);
+    expect([turret.x, turret.y]).toEqual([before[0], before[1]]);
+    expect(turret.hpSub).toBe(before[2] - 2_500);
+  });
+
+  it('settles a lower-index hull killed by an Inferno death-AoE on the same tick, cascading its mounts (never a zombie)', () => {
+    const world = makeWorld(TURRET_REGISTRY, T_TURRETS);
+    const { parent, turrets } = spawnLandship(world);
+    // The dying burner spawns AFTER the hull, so a single ordered pass has already gone past the hull's index.
+    spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_scout_fighter', path: 'straight' }), 0, TURRET_REGISTRY);
+    const burner = enemiesOf(world, 'enemy_scout_fighter')[0]!;
+    expect(world.pools.enemies.indexOf(burner)).toBeGreaterThan(world.pools.enemies.indexOf(parent));
+    world.players[0]!.boons.push({ boonId: 'boon_inferno_scorched_detonation', rank: 1, rarity: 'common' });
+    burner.x = parent.x;
+    burner.y = parent.y;
+    burner.burnTicks = 10;
+    burner.hpSub = 0;
+    // The hull survives the burner's own death but not the 1,800 SubHp blast (2,000 armor bps -> 1,440).
+    parent.hpSub = 1_000;
+    clearEvents(world.events);
+    const scoreBefore = world.economy.score;
+    const salvageBefore = world.economy.currentSectorSalvage;
+    settleDeaths(world, TURRET_REGISTRY);
+    expect(activeEnemies(world)).toHaveLength(0);
+    expect([parent.active, burner.active, ...turrets.map((t) => t.active)]).toEqual([false, false, false, false]);
+    const mult = computeSortieMultiplierBps(world);
+    expect(world.economy.score).toBe(scoreBefore + scaleBps(LANDSHIP.score + 2 * TURRET.score + CONTENT_REGISTRY.enemies.enemy_scout_fighter.score, mult));
+    expect(world.economy.currentSectorSalvage).toBe(salvageBefore + LANDSHIP.salvageValue + 2 * TURRET.salvageValue + CONTENT_REGISTRY.enemies.enemy_scout_fighter.salvageValue);
+    expect(eventsOf(world, 'enemy_destroyed').map((e) => e.size).sort()).toEqual(['large', 'medium', 'medium', 'small']);
+    expect(eventsOf(world, 'aoe_pulse')).toHaveLength(1);
+    // Already-settled: a second pass pays nothing more.
+    const scoreAfter = world.economy.score;
+    settleDeaths(world, TURRET_REGISTRY);
+    expect(world.economy.score).toBe(scoreAfter);
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -930,6 +1483,7 @@ describe('Toaplan Level Engine — schema round-trip', () => {
     // Every new field is authoritative: each mutation must move the hash, and restoring the snapshot heals it.
     const mutations: ((w: WorldState) => void)[] = [
       (w) => void (w.timeline.segmentScrollPxFx += 1),
+      (w) => void (w.timeline.sectorStartScrollPxFx += 1),
       (w) => void (w.timeline.scrollSpawnCursor += 1),
       (w) => void (w.timeline.formations[0]!.spawned += 1),
       (w) => void (w.timeline.formations[0]!.remaining += 1),
@@ -997,6 +1551,48 @@ describe('Toaplan Level Engine — schema round-trip', () => {
     }
     expect(restored.pools.enemies.find((e) => e.active && e.path === 'spline' && e.enemyId === 'enemy_scout_fighter')).toBeDefined();
   });
+
+  it('records the stage-local terrain scroll origin on every sector start and keeps it across serialize / deserialize', () => {
+    const world = makeWorld(SPLINE_REGISTRY, T_SPLINE);
+    expect(world.timeline.sectorStartScrollPxFx).toBe(0);
+    // A later sector (or checkpoint) starts wherever the previous one stopped scrolling.
+    world.timeline.totalScrollPxFx = 123_456;
+    initSectorTimeline(world, T_SCROLL_MAP, 3, SCROLL_MAP_REGISTRY, 1);
+    expect([world.timeline.sectorId, world.timeline.sectorIndex, world.timeline.segmentIndex, world.timeline.sectorStartScrollPxFx]).toEqual([
+      T_SCROLL_MAP, 3, 1, 123_456,
+    ]);
+    const hash = computeStateHash(world);
+    const restored = deserializeWorldState(JSON.parse(JSON.stringify(serializeWorldState(world))) as unknown);
+    expect(restored.timeline.sectorStartScrollPxFx).toBe(123_456);
+    expect(computeStateHash(restored)).toBe(hash);
+
+    // Live sector hand-off: the Classic run's Stage 2 opens at exactly the scroll Stage 1 ended on.
+    const run = createWorldState({
+      contentHash: CLASSIC_REGISTRY.contentHash,
+      runSeed: 11,
+      mode: 'solo',
+      sectorId: 'classic_s1',
+      sectorIndex: 0,
+      loadouts: [LOADOUT, null],
+      startWeaponLevel: 1,
+      initialAutofire: [false, false],
+      initialRerolls: 0,
+      rules: { maxWeaponLevel: 6 },
+    });
+    initSectorTimeline(run, 'classic_s1', 0, CLASSIC_REGISTRY);
+    expect(run.timeline.sectorStartScrollPxFx).toBe(0);
+    for (let guard = 0; guard < 5_000 && run.timeline.sectorIndex === 0; guard++) {
+      if (run.boss.active) defeatActiveBoss(run, CLASSIC_REGISTRY);
+      else stepWorld(run, 0, 0, CLASSIC_REGISTRY);
+    }
+    expect([run.timeline.sectorId, run.timeline.sectorIndex]).toEqual(['classic_s2', 1]);
+    const stage2Start = run.timeline.sectorStartScrollPxFx;
+    expect(stage2Start).toBeGreaterThan(0);
+    expect(run.timeline.sectorStartScrollPxFx).toBe(run.timeline.totalScrollPxFx);
+    const runHash = computeStateHash(run);
+    const runRestored = deserializeWorldState(JSON.parse(JSON.stringify(serializeWorldState(run))) as unknown);
+    expect([runRestored.timeline.sectorStartScrollPxFx, computeStateHash(runRestored)]).toEqual([stage2Start, runHash]);
+  });
 });
 
 function splinerOf(world: WorldState): EnemySlot {
@@ -1016,14 +1612,23 @@ const CLASSIC_ORDER: readonly ClassicSectorId[] = [
   'classic_s6', 'classic_s7', 'classic_s8', 'classic_s9', 'classic_s10',
 ];
 
+/** Classic Act I / II / III Salvage multipliers, mirroring `ACT_SALVAGE_BPS` in the Classic campaign builder. */
+const CLASSIC_ACT_SALVAGE_BPS = [10_000, 13_000, 16_000] as const;
+
+function classicActIndex(stage: number): 1 | 2 | 3 {
+  return stage <= 4 ? 1 : stage <= 7 ? 2 : 3;
+}
+
 function classicSector(index: number): SectorDef<ClassicSectorId> {
   const id = CLASSIC_ORDER[index]!;
   const stage = index + 1;
+  const actIndex = classicActIndex(stage);
   return {
     ...TEMPLATE,
     id,
     index,
-    actIndex: stage <= 4 ? 1 : stage <= 7 ? 2 : 3,
+    actIndex,
+    actSalvageBps: CLASSIC_ACT_SALVAGE_BPS[actIndex - 1]!,
     displayName: `STAGE ${stage}`,
     actLabel: `CLASSIC // STAGE ${String(stage).padStart(2, '0')}`,
     segments: [{ kind: 'boss', index: 0, bossId: 'boss_s1_colossus', entryTicks: 60 }],
@@ -1038,6 +1643,19 @@ const CLASSIC_REGISTRY = buildRegistry({
   sectors: [],
   sectorOrder: PROD_BASE.sectorOrder,
   classic: { sectors: CLASSIC_SECTORS, order: CLASSIC_ORDER },
+});
+
+/** Same overlay, but every stage fields its authentic boss (Stage 6 = Rail Fortress, Stage 10 = Otakebi). */
+const CLASSIC_AUTHENTIC_SECTORS = Object.fromEntries(
+  CLASSIC_ORDER.map((id, index) => {
+    const bossId = CLASSIC_STAGE_META[index]!.bossId;
+    return [id, { ...classicSector(index), bossId, segments: [{ kind: 'boss' as const, index: 0, bossId, entryTicks: 60 }] }];
+  }),
+) as unknown as Record<ClassicSectorId, SectorDef<ClassicSectorId>>;
+const CLASSIC_AUTHENTIC_REGISTRY = buildRegistry({
+  sectors: [],
+  sectorOrder: PROD_BASE.sectorOrder,
+  classic: { sectors: CLASSIC_AUTHENTIC_SECTORS, order: CLASSIC_ORDER },
 });
 
 function defeatActiveBoss(world: WorldState, registry: ContentRegistry): void {
@@ -1135,6 +1753,110 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect(CONTENT_REGISTRY.sectorOrder).toHaveLength(6);
     expect(resolveCampaignOrder(CONTENT_REGISTRY, 'sec_6_sky_citadel')).toHaveLength(6);
     expect(resolveCampaignOrder(CLASSIC_REGISTRY, 'classic_s6')).toHaveLength(10);
+  });
+
+  it('banks Classic Act II (13_000) and Act III (16_000) actSalvageBps through resolveSectorDef (never the 1.0x fallback)', () => {
+    expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'classic_s5').actSalvageBps).toBe(13_000);
+    expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'classic_s8').actSalvageBps).toBe(16_000);
+    expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'sec_6_sky_citadel').actSalvageBps).toBe(16_000);
+    const cases: readonly [CampaignSectorId, ContentRegistry, number][] = [
+      ['classic_s1', CLASSIC_AUTHENTIC_REGISTRY, 10_000],
+      ['classic_s5', CLASSIC_AUTHENTIC_REGISTRY, 13_000],
+      ['classic_s8', CLASSIC_AUTHENTIC_REGISTRY, 16_000],
+      ['sec_4_scorched_dune', CLASSIC_AUTHENTIC_REGISTRY, 13_000],
+      ['sec_6_sky_citadel', CLASSIC_AUTHENTIC_REGISTRY, 16_000],
+    ];
+    for (const [sectorId, registry, bps] of cases) {
+      const world = makeWorld(registry, sectorId);
+      expect(resolveSectorDef(registry, sectorId).actSalvageBps).toBe(bps);
+      world.economy.currentSectorSalvage = 2_000;
+      world.economy.currentSectorXp = 500;
+      bankCurrentSectorRewards(world, 0, registry);
+      expect(world.economy.bankedRewards.salvage, sectorId).toBe(scaleBps(2_000, bps));
+      expect(world.economy.bankedRewards.squadronXp).toBe(500);
+      expect([world.economy.currentSectorSalvage, world.economy.currentSectorXp]).toEqual([0, 0]);
+    }
+  });
+
+  it('Classic Stage 6 (Rail Fortress) neither ends the run nor unlocks Otakebi Slayer; Stage 10 (Otakebi) does both', () => {
+    expect(CLASSIC_STAGE_META[5]!.bossId).toBe('boss_s3_rail_fortress');
+    expect(CLASSIC_STAGE_META[9]!.bossId).toBe('boss_s6_otakebi');
+    const registry = CLASSIC_AUTHENTIC_REGISTRY;
+
+    // Contract evaluator: finality follows the active campaign order and Threat III Conqueror demands the
+    // Otakebi kill itself; without a registry the order is read from the sector id's campaign.
+    const armed = (sectorId: CampaignSectorId, sectorIndex: number, cleared: readonly BossId[], contractId: ContractId): WorldState => {
+      const w = makeWorld(registry, sectorId, { kind: 'campaign', armedContractId: contractId, threatRank: 3, mirrorDisabled: true });
+      w.timeline.sectorIndex = sectorIndex;
+      w.boss.defeated = true;
+      w.boss.timedOut = false;
+      w.economy.bossesCleared.push(...cleared);
+      return w;
+    };
+    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_s3_rail_fortress'], 'contract_threat3_conqueror'), 'boss_defeat', registry)).toBeNull();
+    expect(evaluateArmedContract(armed('classic_s9', 8, ['boss_s6_otakebi'], 'contract_threat3_conqueror'), 'boss_defeat', registry)).toBeNull();
+    expect(evaluateArmedContract(armed('classic_s10', 9, ['boss_s5_cryo_carrier'], 'contract_threat3_conqueror'), 'boss_defeat', registry)).toBeNull();
+    const slayer = armed('classic_s10', 9, ['boss_s6_otakebi'], 'contract_threat3_conqueror');
+    expect(evaluateArmedContract(slayer, 'boss_defeat', registry)).toBe('contract_threat3_conqueror');
+    expect(slayer.economy.completedContractIds).toEqual(['contract_threat3_conqueror']);
+    const coreSlayer = armed('sec_6_sky_citadel', 5, ['boss_s6_otakebi'], 'contract_threat3_conqueror');
+    expect(evaluateArmedContract(coreSlayer, 'boss_defeat', registry)).toBe('contract_threat3_conqueror');
+    // Registry-less fallback (production `boss_defeat` call sites): Classic 10 / core 6 orders by sector id.
+    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_s3_rail_fortress'], 'contract_threat3_conqueror'), 'boss_defeat')).toBeNull();
+    expect(evaluateArmedContract(armed('classic_s10', 9, ['boss_s6_otakebi'], 'contract_threat3_conqueror'), 'boss_defeat')).toBe('contract_threat3_conqueror');
+    // Purist Run rides the same finality: Stage 6 is not the end of the Classic arc.
+    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_s3_rail_fortress'], 'contract_purist_run'), 'boss_defeat', registry)).toBeNull();
+    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_s3_rail_fortress'], 'contract_purist_run'), 'boss_defeat')).toBeNull();
+    expect(evaluateArmedContract(armed('classic_s10', 9, ['boss_s6_otakebi'], 'contract_purist_run'), 'boss_defeat', registry)).toBe('contract_purist_run');
+
+    // Live run: clearing Stage 6 redeploys into Stage 7 as an ordinary sector (no trueClear, no contract).
+    const stage6 = createWorldState({
+      contentHash: registry.contentHash,
+      runSeed: 11,
+      mode: 'solo',
+      sectorId: 'classic_s6',
+      sectorIndex: 5,
+      loadouts: [LOADOUT, null],
+      startWeaponLevel: 1,
+      initialAutofire: [false, false],
+      initialRerolls: 0,
+      rules: { kind: 'campaign', armedContractId: 'contract_threat3_conqueror', threatRank: 3, maxWeaponLevel: 6 },
+    });
+    initSectorTimeline(stage6, 'classic_s6', 5, registry);
+    let guard = 0;
+    while (stage6.timeline.sectorId === ('classic_s6' as SectorId) && guard++ < 2_000) {
+      if (stage6.boss.active) defeatActiveBoss(stage6, registry);
+      else stepWorld(stage6, 0, 0, registry);
+    }
+    expect(stage6.economy.bossesCleared).toEqual(['boss_s3_rail_fortress']);
+    expect([stage6.timeline.sectorId, stage6.timeline.sectorIndex, stage6.phase]).toEqual(['classic_s7', 6, 'RetrofitOffer']);
+    expect([stage6.economy.trueClear, stage6.economy.bankedRewards.trueClear]).toEqual([false, false]);
+    expect(stage6.economy.completedContractIds).not.toContain('contract_threat3_conqueror');
+
+    // Stage 10: the Otakebi clear closes the arc with the Full-Clear Bonus and the contract.
+    const stage10 = createWorldState({
+      contentHash: registry.contentHash,
+      runSeed: 11,
+      mode: 'solo',
+      sectorId: 'classic_s10',
+      sectorIndex: 9,
+      loadouts: [LOADOUT, null],
+      startWeaponLevel: 1,
+      initialAutofire: [false, false],
+      initialRerolls: 0,
+      rules: { kind: 'campaign', armedContractId: 'contract_threat3_conqueror', threatRank: 3, maxWeaponLevel: 6 },
+    });
+    initSectorTimeline(stage10, 'classic_s10', 9, registry);
+    guard = 0;
+    while (stage10.phase === 'Playing' && guard++ < 2_000) {
+      if (stage10.boss.active) defeatActiveBoss(stage10, registry);
+      else stepWorld(stage10, 0, 0, registry);
+    }
+    expect(stage10.phase).toBe('Victory');
+    expect(stage10.timeline.sectorId).toBe('classic_s10');
+    expect(stage10.economy.bossesCleared).toEqual(['boss_s6_otakebi']);
+    expect([stage10.economy.trueClear, stage10.economy.bankedRewards.trueClear]).toEqual([true, true]);
+    expect(stage10.economy.completedContractIds).toEqual(['contract_threat3_conqueror']);
   });
 });
 
