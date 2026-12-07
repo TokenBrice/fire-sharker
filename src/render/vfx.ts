@@ -11,11 +11,12 @@
  *
  * Zero PixiJS objects are constructed here: safe for headless Vitest.
  */
+import { HAMMER_FLAG } from '@content/boons';
 import { FX_SCALE, RESCUE_BEACON_FULL_TICKS, SHATTER_PULSE_R_FX } from '@sim/constants';
 import { VFX_RNG_SALT, createRng, nextU32, type RngState } from '@sim/math/rng';
 import type { SimEvent, SimEventRing, SimEventSize } from '@sim/state/events';
 import type { PlayerShotSlot } from '@sim/state/pools';
-import type { PlayerState, WorldState } from '@sim/state/world';
+import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { ArcadeBannerSystem } from './arcadeBanners';
 import { getBombFlashMaxAlpha, getShakeMultiplier, type ScreenShakeMode } from './filters';
 import { VictoryDanceController } from './victoryDance';
@@ -109,13 +110,18 @@ export const RUNTIME_COLORS = {
   calloutOutline: { color: HUD.pipOutline, layer: 'L8_InWorldHUD' },
   latencyMarker: { color: 0xffffff, layer: 'L8_InWorldHUD' },
   debugReadout: { color: HUD.graze, layer: 'L8_InWorldHUD' },
-  // v0.2 weapon-tinted hit sparks, Shark Fire cap embers & power escalation payoff
+  // v0.2/v0.5 weapon-tinted hit sparks, warm fire/napalm embers, Cobalt Shark Torch & power escalation payoff
   sparkSpread: { color: WEAPON.spread.bright, layer: 'L5_ExplosionsPickups' },
-  sparkFlame: { color: WEAPON.flame.core, layer: 'L5_ExplosionsPickups' },
+  sparkFlame: { color: WEAPON.flamer.core, layer: 'L5_ExplosionsPickups' },
+  sparkTorch: { color: WEAPON.flame.mid, layer: 'L5_ExplosionsPickups' },
+  sparkTorchCrest: { color: WEAPON.flame.crest, layer: 'L5_ExplosionsPickups' },
+  torchRing: { color: WEAPON.flame.ring, layer: 'L5_ExplosionsPickups' },
   sparkBeam: { color: WEAPON.beam.core, layer: 'L5_ExplosionsPickups' },
   sparkBeamHot: { color: WEAPON.beam.hot, layer: 'L5_ExplosionsPickups' },
-  flameEmber: { color: WEAPON.flame.mid, layer: 'L5_ExplosionsPickups' },
-  flameEmberHot: { color: WEAPON.flame.core, layer: 'L5_ExplosionsPickups' },
+  flameEmber: { color: WEAPON.flamer.mid, layer: 'L5_ExplosionsPickups' },
+  flameEmberHot: { color: WEAPON.flamer.hot, layer: 'L5_ExplosionsPickups' },
+  torchEmber: { color: WEAPON.flame.ring, layer: 'L5_ExplosionsPickups' },
+  torchEmberHot: { color: WEAPON.flame.crest, layer: 'L5_ExplosionsPickups' },
   powerRing: { color: POWER.gold, layer: 'L5_ExplosionsPickups' },
   powerRingHi: { color: POWER.goldHi, layer: 'L5_ExplosionsPickups' },
   levelRingEmerald: { color: POWER.emerald, layer: 'L5_ExplosionsPickups' },
@@ -163,11 +169,23 @@ export const RUNTIME_COLORS = {
   debrisSteel: { color: V03_LIVING.bridgeLight, layer: 'L5_ExplosionsPickups' },
   debrisArmor: { color: V03_LIVING.huskRim, layer: 'L5_ExplosionsPickups' },
   bossImplosionRing: { color: FX.flashCream, layer: 'L5_ExplosionsPickups' },
-  // v0.4 5-weapon hit sparks, arcade banners, boss hazards, Aegis Electric Cobalt & victory choreography
+  // v0.4/v0.5 5-weapon hit sparks, Flamer & Seeker trails, Wildfire/Burn/Resonance/Lock FX, arcade banners & victory choreography
   sparkSeeker: { color: WEAPON.seeker.bright, layer: 'L5_ExplosionsPickups' },
   sparkSeekerHot: { color: WEAPON.seeker.hot, layer: 'L5_ExplosionsPickups' },
-  sparkRail: { color: WEAPON.rail.bright, layer: 'L5_ExplosionsPickups' },
-  sparkRailHot: { color: WEAPON.rail.hot, layer: 'L5_ExplosionsPickups' },
+  sparkFlamer: { color: WEAPON.flamer.mid, layer: 'L5_ExplosionsPickups' },
+  sparkFlamerHot: { color: WEAPON.flamer.hot, layer: 'L5_ExplosionsPickups' },
+  flamerRing: { color: WEAPON.flamer.ring, layer: 'L5_ExplosionsPickups' },
+  seekerVapor: { color: V03_LIVING.contrail, layer: 'L5_ExplosionsPickups' },
+  seekerVaporLime: { color: WEAPON.seeker.core, layer: 'L5_ExplosionsPickups' },
+  wildfireOuter: { color: WEAPON.flamer.mid, layer: 'L5_ExplosionsPickups' },
+  wildfireCore: { color: WEAPON.flamer.hot, layer: 'L5_ExplosionsPickups' },
+  burnEmber: { color: WEAPON.flamer.core, layer: 'L5_ExplosionsPickups' },
+  burnEmberHot: { color: WEAPON.flamer.hot, layer: 'L5_ExplosionsPickups' },
+  resonanceEmerald: { color: WEAPON.beam.mid, layer: 'L5_ExplosionsPickups' },
+  resonanceGold: { color: POWER.gold, layer: 'L5_ExplosionsPickups' },
+  lockBracket: { color: WEAPON.seeker.bright, layer: 'L5_ExplosionsPickups' },
+  lockBracketGold: { color: POWER.gold, layer: 'L5_ExplosionsPickups' },
+  focusBracket: { color: HUD.graze, layer: 'L7_PlayerHitboxes' },
   bannerBg: { color: V04_PRESENTATION.bannerBg, layer: 'L8_InWorldHUD' },
   bannerBorder: { color: V04_PRESENTATION.bannerBorder, layer: 'L8_InWorldHUD' },
   warningVermilion: { color: V04_PRESENTATION.warningVermilion, layer: 'L8_InWorldHUD' },
@@ -290,6 +308,12 @@ const FLAME_IDS: Readonly<Record<Tier, SpriteId>> = {
   5: 'shot_flame_lv5',
   6: 'shot_flame_lv6',
 };
+const FLAME_ALT_IDS: Readonly<Record<3 | 4 | 5 | 6, SpriteId>> = {
+  3: 'shot_flame_lv3_alt',
+  4: 'shot_flame_lv4_alt',
+  5: 'shot_flame_lv5_alt',
+  6: 'shot_flame_lv6_alt',
+};
 const BACKDRAFT_IDS: Readonly<Record<Tier, SpriteId>> = {
   1: 'shot_flame_backdraft_lv1',
   2: 'shot_flame_backdraft_lv2',
@@ -314,41 +338,43 @@ const SEEKER_IDS: Readonly<Record<Tier, SpriteId>> = {
   5: 'shot_seeker_lv5',
   6: 'shot_seeker_lv6',
 };
-const SEEKER_NEEDLE_IDS: Readonly<Record<Tier, SpriteId>> = {
-  1: 'shot_seeker_needle_lv1',
-  2: 'shot_seeker_needle_lv2',
-  3: 'shot_seeker_needle_lv3',
-  4: 'shot_seeker_needle_lv4',
-  5: 'shot_seeker_needle_lv5',
-  6: 'shot_seeker_needle_lv6',
-};
-const RAIL_IDS: Readonly<Record<Tier, SpriteId>> = {
-  1: 'shot_rail_lv1',
-  2: 'shot_rail_lv2',
-  3: 'shot_rail_lv3',
-  4: 'shot_rail_lv4',
-  5: 'shot_rail_lv5',
-  6: 'shot_rail_lv6',
-};
-const RAIL_DART_IDS: Readonly<Record<Tier, SpriteId>> = {
-  1: 'shot_rail_dart_lv1',
-  2: 'shot_rail_dart_lv2',
-  3: 'shot_rail_dart_lv3',
-  4: 'shot_rail_dart_lv4',
-  5: 'shot_rail_dart_lv5',
-  6: 'shot_rail_dart_lv6',
-};
+const FLAMER_THIN_IDS: readonly [SpriteId, SpriteId, SpriteId, SpriteId] = [
+  'shot_flamer_thin_0',
+  'shot_flamer_thin_1',
+  'shot_flamer_thin_2',
+  'shot_flamer_thin_3',
+];
+const FLAMER_MED_IDS: readonly [SpriteId, SpriteId, SpriteId, SpriteId] = [
+  'shot_flamer_med_0',
+  'shot_flamer_med_1',
+  'shot_flamer_med_2',
+  'shot_flamer_med_3',
+];
+const FLAMER_WIDE_IDS: readonly [SpriteId, SpriteId, SpriteId, SpriteId] = [
+  'shot_flamer_wide_0',
+  'shot_flamer_wide_1',
+  'shot_flamer_wide_2',
+  'shot_flamer_wide_3',
+];
+const FLAMER_MAX_IDS: readonly [SpriteId, SpriteId, SpriteId, SpriteId] = [
+  'shot_flamer_max_0',
+  'shot_flamer_max_1',
+  'shot_flamer_max_2',
+  'shot_flamer_max_3',
+];
 
-/** Emerald Beam outer wing emitter threshold (`radiusFx <= 768` at Lv 1–3, `<= 512` at Lv 4–6). */
+/** Emerald Beam outer wing emitter threshold (`radiusFx <= 768` at Lv 1–3, `<= 512` at Lv 4–6; legacy fallback when `shotClass === 0`). */
 export const BEAM_WING_MAX_RADIUS_FX = 768;
 export const BEAM_WING_MAX_RADIUS_FX_LV4 = 512;
-/** Lv 4–6 core lane threshold (`radiusFx >= 1024`; inner `768` lanes stay slim `shot_beam_lv1` = 5 px so 7-lane Lv 6 stays `<= 38 px`/pilot). */
+/** Lv 4–6 core lane threshold (`radiusFx >= 1024`; legacy fallback when `shotClass === 0`). */
 export const BEAM_LV4_CORE_MIN_RADIUS_FX = 1024;
-/** Escort Cobalt Rail dart threshold (`hitboxRadiusFx <= 640`). */
-export const RAIL_DART_MAX_RADIUS_FX = 640;
+
+type PilotRenderHint = Readonly<Pick<PlayerState, 'hammers'>> & {
+  readonly prevInputMask?: number;
+};
 
 function pilotHasHammer(
-  pilots: readonly Readonly<Pick<PlayerState, 'hammers'>>[] | undefined,
+  pilots: readonly PilotRenderHint[] | undefined,
   pilot: 0 | 1,
   weaponId: PlayerShotSlot['weaponId'],
   hammerId: string,
@@ -362,13 +388,17 @@ function pilotHasHammer(
   return false;
 }
 
-/** Sprite drawn for a player shot (wingman compact routing FIRST, then Hammer/legacy variant & Lv 1–6 tier). */
+function pilotFocusHeld(pilots: readonly PilotRenderHint[] | undefined, pilot: 0 | 1): boolean {
+  return ((pilots?.[pilot]?.prevInputMask ?? 0) & INPUT_BIT.FOCUS) !== 0;
+}
+
+/** Sprite drawn for a player shot (wingman compact routing FIRST, then v0.5 class/Hammer variant & Lv 1–6 tier). */
 export function playerShotSpriteId(
   shot: Readonly<PlayerShotSlot>,
-  pilots?: readonly Readonly<Pick<PlayerState, 'hammers'>>[],
+  pilots?: readonly PilotRenderHint[],
 ): SpriteId {
   // Check `shot.isWingman` FIRST so wingman shots always use compact `<= 10×12` sprites
-  // regardless of the pilot's active primary weapon (`wpn_flame` / `wpn_beam` / `wpn_spread` / `wpn_seeker` / `wpn_rail`).
+  // regardless of the pilot's active primary weapon (`wpn_flame` / `wpn_beam` / `wpn_spread` / `wpn_seeker` / `wpn_flamer`).
   if (shot.isWingman) {
     return shot.homingTargetUid >= 0 || shot.retargetTimerTicks > 0
       ? 'shot_wingman_missile'
@@ -377,45 +407,83 @@ export function playerShotSpriteId(
   const tier = tierOf(shot.weaponLevel);
   switch (shot.weaponId) {
     case 'wpn_flame': {
+      const hasJetLance =
+        (shot.hammerFlags & HAMMER_FLAG.FLAME_JET_LANCE) !== 0 ||
+        pilotHasHammer(pilots, shot.pilot, 'wpn_flame', 'ham1_flame_jet_lance');
+      if (hasJetLance) return 'shot_flame_lance';
       const hasBackdraft =
+        (shot.hammerFlags & HAMMER_FLAG.FLAME_BACKDRAFT) !== 0 ||
         pilotHasHammer(pilots, shot.pilot, 'wpn_flame', 'ham1_flame_backdraft') ||
         shot.evolutionId === 'evol_flame_backdraft';
       if (hasBackdraft) return BACKDRAFT_IDS[tier];
-      // Lv 3: 2-frame flickering wide ribbon.
-      if (tier === 3) return ((shot.ageTicks >> 1) & 1) === 0 ? 'shot_flame_lv3' : 'shot_flame_lv3_alt';
+      // All high tiers Lv 3..6 animate 2-frame lacy cobalt plasma flicker.
+      if (tier >= 3) {
+        return ((shot.ageTicks >> 1) & 1) === 0 ? FLAME_IDS[tier] : FLAME_ALT_IDS[tier as 3 | 4 | 5 | 6];
+      }
       return FLAME_IDS[tier];
     }
     case 'wpn_beam': {
       if (shot.isArc) return 'shot_beam_arc';
-      const wingMaxRadius = tier >= 4 ? BEAM_WING_MAX_RADIUS_FX_LV4 : BEAM_WING_MAX_RADIUS_FX;
-      if (shot.radiusFx <= wingMaxRadius) {
-        return 'shot_beam_wing';
+      if (shot.shotClass === 3) return 'shot_beam_wing';
+      if (shot.shotClass === 2) return 'shot_beam_wing_hi';
+      if (shot.shotClass !== 1) {
+        // Legacy fallback when synthetic shots omit `shotClass`: infer wing vs core from radiusFx.
+        const wingMaxRadius = tier >= 4 ? BEAM_WING_MAX_RADIUS_FX_LV4 : BEAM_WING_MAX_RADIUS_FX;
+        if (shot.radiusFx > 0 && shot.radiusFx <= wingMaxRadius) return 'shot_beam_wing';
+        if (tier >= 3 && shot.radiusFx > 0 && shot.radiusFx < BEAM_LV4_CORE_MIN_RADIUS_FX) return 'shot_beam_wing_hi';
       }
-      // Lv 4–6 inner flanking lanes (`radiusFx = 768`) stay slim (`shot_beam_lv1` = 5 px logical) so 7-lane Lv 6 stays <= 38 px/pilot!
-      if (tier >= 4 && shot.radiusFx < BEAM_LV4_CORE_MIN_RADIUS_FX) {
-        return 'shot_beam_lv1';
-      }
+      const hasOverpierce =
+        (shot.hammerFlags & HAMMER_FLAG.BEAM_OVERPIERCE) !== 0 ||
+        pilotHasHammer(pilots, shot.pilot, 'wpn_beam', 'ham2_beam_overpierce');
+      if (hasOverpierce) return 'shot_beam_overpierce';
       const hasRailbeam =
+        (shot.hammerFlags & HAMMER_FLAG.BEAM_RAILBEAM) !== 0 ||
         pilotHasHammer(pilots, shot.pilot, 'wpn_beam', 'ham1_beam_railbeam') ||
         shot.evolutionId === 'evol_beam_pierce';
       if (hasRailbeam) return 'shot_beam_rail';
+      if (tier === 6) return ((shot.ageTicks >> 1) & 1) === 0 ? 'shot_beam_lv6' : 'shot_beam_lv6_alt';
       return BEAM_IDS[tier];
     }
-    case 'wpn_spread':
+    case 'wpn_spread': {
       if (shot.isShrapnel) return 'shot_spread_flak';
-      return shot.vx === 0 ? SPREAD_CENTER_IDS[tier] : SPREAD_SIDE_IDS[tier];
-    case 'wpn_seeker': {
-      const isHoming = shot.turnRateAng > 0 || shot.homingTargetUid >= 0 || shot.vx !== 0;
-      return isHoming ? SEEKER_IDS[tier] : SEEKER_NEEDLE_IDS[tier];
+      if (shot.shotClass === 3) return tier >= 5 ? 'shot_spread_crescent_hi' : 'shot_spread_crescent_lo';
+      if (shot.shotClass === 2) return SPREAD_SIDE_IDS[tier];
+      const isOverpressure =
+        (shot.hammerFlags & HAMMER_FLAG.SPREAD_OVERPRESSURE) !== 0 ||
+        pilotHasHammer(pilots, shot.pilot, 'wpn_spread', 'ham2_spread_overpressure');
+      if (shot.shotClass === 1) return isOverpressure ? 'shot_spread_hot' : SPREAD_CENTER_IDS[tier];
+      // Fallback when `shotClass === 0`: route center vs angled by `vx`.
+      return shot.vx === 0 ? (isOverpressure ? 'shot_spread_hot' : SPREAD_CENTER_IDS[tier]) : SPREAD_SIDE_IDS[tier];
     }
-    case 'wpn_rail':
-      if (shot.isHyperSabot) return 'shot_rail_hyper';
-      if (shot.radiusFx > 0 && shot.radiusFx <= RAIL_DART_MAX_RADIUS_FX) return RAIL_DART_IDS[tier];
-      return RAIL_IDS[tier];
+    case 'wpn_seeker': {
+      if (shot.shotClass === 3) return tier >= 5 ? 'shot_seeker_cruise_hi' : 'shot_seeker_cruise_lo';
+      if (
+        (shot.hammerFlags & HAMMER_FLAG.SEEKER_BREACH) !== 0 &&
+        (shot.armorPenBps > 0 || pilotFocusHeld(pilots, shot.pilot))
+      ) {
+        return 'shot_seeker_breach';
+      }
+      return SEEKER_IDS[tier];
+    }
+    case 'wpn_flamer': {
+      if (shot.isShrapnel) return 'shot_flamer_spark';
+      if (shot.isSuperCrown) return 'shot_flamer_crown_super';
+      const boil = (shot.uid + (shot.ageTicks >> 2)) & 3;
+      const isCore = shot.shotClass === 1;
+      const dragonFocus =
+        isCore &&
+        ((shot.hammerFlags & HAMMER_FLAG.FLAMER_DRAGON_FOCUS) !== 0 ||
+          pilotHasHammer(pilots, shot.pilot, 'wpn_flamer', 'ham2_flamer_dragon_focus')) &&
+        pilotFocusHeld(pilots, shot.pilot);
+      if (dragonFocus || (isCore && tier >= 6)) return FLAMER_MAX_IDS[boil]!;
+      if ((isCore && tier === 5) || (!isCore && tier >= 6)) return FLAMER_WIDE_IDS[boil]!;
+      if ((isCore && tier >= 3) || (!isCore && tier === 5)) return FLAMER_MED_IDS[boil]!;
+      return FLAMER_THIN_IDS[boil]!;
+    }
   }
 }
 
-/** True when a Shark Fire plume's drawn leading edge is pinned at the 250 px range cap. */
+/** True when a Shark Plasma Torch plume's drawn leading edge is pinned at its hard range cap. */
 export function isFlameTipFrame(sample: Readonly<PlayerShotRenderSample>): boolean {
   if (!Number.isFinite(sample.minTop)) return false;
   // Normalize sprite height by its pixelScale (Core-only cached metadata; never triggers buildAllSprites).
@@ -423,6 +491,11 @@ export function isFlameTipFrame(sample: Readonly<PlayerShotRenderSample>): boole
   const h = Math.max(1, Math.round(logicalH * sample.scaleY));
   return Math.round(sample.y - 0.5 * h) < sample.minTop;
 }
+
+/** Zero-GC fixed 12-entry typed scratch arrays for tracking the oldest active Flamer tip per `(pilot * 6 + tendrilIdx)`. */
+const flamerTipAge = new Int32Array(12);
+const flamerTipSlotIdx = new Int32Array(12);
+const flamerTipSampleIdx = new Int32Array(12);
 
 function writeSample(
   out: PlayerShotRenderSample[],
@@ -454,16 +527,20 @@ function writeSample(
   return sample;
 }
 
-/** Fill `out` with one render sample per active player shot (reuses `out`'s objects). */
+/** Fill `out` with render samples for all active player shots + Flamer 3-orb boiling tip crowns (reuses `out`'s objects). */
 export function samplePlayerShots(
   slots: readonly Readonly<PlayerShotSlot>[],
   alpha: number,
   out: PlayerShotRenderSample[] = [],
-  pilots?: readonly Readonly<Pick<PlayerState, 'hammers'>>[],
+  pilots?: readonly PilotRenderHint[],
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
+  flamerTipAge.fill(-1);
+  flamerTipSlotIdx.fill(-1);
+  flamerTipSampleIdx.fill(-1);
   let n = 0;
-  for (const s of slots) {
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i]!;
     if (!s.active) continue;
     const xFx = s.x - s.vx * (1 - a);
     const yFx = s.y - s.vy * (1 - a);
@@ -471,31 +548,48 @@ export function samplePlayerShots(
     let scaleY = 1;
     // Wingman shots are strictly exempt from FLAME_PLUME_GROWTH, flame tip-swap, range-cap clamp, and beam nose-clip.
     const isWingman = s.isWingman;
+    const spriteId = playerShotSpriteId(s, pilots);
     // Leading-edge wall: the sim pins `y - radius` at `originY - hardRangeCapFx`, so the
     // drawn plume may never reach above that row either (ceil = stay on the muzzle side).
     const minTop = !isWingman && s.hardRangeCapFx > 0 ? Math.ceil((s.originY - s.hardRangeCapFx) / FX_SCALE) : -Infinity;
-    if (!isWingman && s.weaponId === 'wpn_flame') {
+    if (!isWingman && s.weaponId === 'wpn_flame' && spriteId !== 'shot_flame_lance') {
       const range = s.hardRangeCapFx > 0 ? s.hardRangeCapFx : s.rangeFx;
       const t = range > 0 ? Math.min(1, Math.hypot(xFx - s.originX, yFx - s.originY) / range) : 0;
       scaleX = 1 + FLAME_PLUME_GROWTH_X * t;
       scaleY = 1 + FLAME_PLUME_GROWTH_Y * t;
+    } else if (!isWingman && s.weaponId === 'wpn_flamer' && !s.isShrapnel && !s.isSuperCrown) {
+      const ageFrac = s.maxAgeTicks > 0 ? Math.min(1, s.ageTicks / s.maxAgeTicks) : 0;
+      const taper = 0.86 + 0.18 * ageFrac;
+      scaleX = taper;
+      scaleY = taper;
     }
-    // Nose anchor: Emerald Beam segments never draw below the muzzle nose they were fired
+    // Nose anchor: vertical Emerald Beam segments never draw below the muzzle nose they were fired
     // from (symmetric to the Shark Fire `minTop` wall), so no beam pixel crosses the fuselage.
-    const maxBottom = !isWingman && s.weaponId === 'wpn_beam' && !s.isArc ? Math.floor(s.originY / FX_SCALE) - MUZZLE_NOSE_DY : null;
-    // Nose-rotate Volt-Seeker projectiles, homing wingman missiles, and angled ricochet rounds along velocity vector.
+    const maxBottom =
+      !isWingman && s.weaponId === 'wpn_beam' && !s.isArc && s.vx === 0
+        ? Math.floor(s.originY / FX_SCALE) - MUZZLE_NOSE_DY
+        : null;
+    // Rotate angled Spread chevrons/crescents, Jet Lance, angled Beam refraction, Volt-Seekers,
+    // Fire Shark Flamer ribbons/sparks, homing wingman missiles, and ricochet rounds along velocity.
     let rotation = 0;
     const isHomingMissile = isWingman && (s.homingTargetUid >= 0 || s.retargetTimerTicks > 0);
     const isSeeker = !isWingman && s.weaponId === 'wpn_seeker';
+    const isAngledSpread = !isWingman && s.weaponId === 'wpn_spread' && s.vx !== 0;
+    const isAngledFlamer = !isWingman && s.weaponId === 'wpn_flamer' && (s.vx !== 0 || s.isShrapnel);
+    const isAngledJetLance = !isWingman && spriteId === 'shot_flame_lance' && s.vx !== 0;
+    const isAngledBeam = !isWingman && s.weaponId === 'wpn_beam' && !s.isArc && s.vx !== 0;
     const isRicochet = !isWingman && s.ricochetRemaining > 0 && s.vx !== 0;
-    if ((isSeeker || isHomingMissile || isRicochet) && (s.vx !== 0 || s.vy !== 0)) {
+    if (
+      (isSeeker || isAngledSpread || isAngledFlamer || isAngledJetLance || isAngledBeam || isHomingMissile || isRicochet) &&
+      (s.vx !== 0 || s.vy !== 0)
+    ) {
       const r = Math.atan2(s.vy, s.vx) + Math.PI / 2;
       rotation = Math.abs(r) < 1e-4 ? 0 : r;
     }
     const sample = writeSample(
       out,
       n,
-      playerShotSpriteId(s, pilots),
+      spriteId,
       s.pilot,
       xFx / FX_SCALE,
       yFx / FX_SCALE,
@@ -505,38 +599,97 @@ export function samplePlayerShots(
       maxBottom,
       rotation,
     );
-    // Range-cap burst-out: a plume whose leading edge reaches the cap swaps to the fiery
-    // 2-frame crown instead of being squashed against the wall.
-    if (!isWingman && s.weaponId === 'wpn_flame' && isFlameTipFrame(sample)) {
-      sample.spriteId = ((s.uid + s.ageTicks) & 1) === 0 ? 'shot_flame_tip_0' : 'shot_flame_tip_1';
+    // Range-cap burst-out: a Shark Torch plume whose leading edge reaches the cap swaps to the
+    // 2-frame apex crown (`shot_flame_tip_0..1` Lv 1–4, `shot_flame_tip_hi_0..1` Lv 5–6).
+    if (!isWingman && s.weaponId === 'wpn_flame' && spriteId !== 'shot_flame_lance' && isFlameTipFrame(sample)) {
+      const tipFrame = (s.uid + s.ageTicks) & 1;
+      sample.spriteId =
+        s.weaponLevel >= 5
+          ? tipFrame === 0
+            ? 'shot_flame_tip_hi_0'
+            : 'shot_flame_tip_hi_1'
+          : tipFrame === 0
+            ? 'shot_flame_tip_0'
+            : 'shot_flame_tip_1';
     }
+    // Track oldest active Flamer ribbon segment (`ageTicks >= 4`) per `(pilot * 6 + tendrilIdx)` for 3-orb boiling crowns.
+    if (!isWingman && s.weaponId === 'wpn_flamer' && !s.isShrapnel && s.tendrilIdx >= 0 && s.tendrilIdx < 6 && s.ageTicks >= 4) {
+      const k = s.pilot * 6 + s.tendrilIdx;
+      if (s.ageTicks > flamerTipAge[k]!) {
+        flamerTipAge[k] = s.ageTicks;
+        flamerTipSlotIdx[k] = i;
+        flamerTipSampleIdx[k] = n;
+      }
+    }
+    n++;
+  }
+  // Emit 3-sphere boiling fireball tip crowns on each active Fire Shark Flamer tendril.
+  for (let k = 0; k < 12; k++) {
+    const slotIdx = flamerTipSlotIdx[k]!;
+    if (slotIdx < 0) continue;
+    const tipSlot = slots[slotIdx]!;
+    // Supernova Crown already renders `shot_flamer_crown_super` directly as its shot sprite.
+    if (tipSlot.isSuperCrown) continue;
+    const tipSample = out[flamerTipSampleIdx[k]!]!;
+    const speed = Math.hypot(tipSlot.vx, tipSlot.vy);
+    const dirX = speed > 1 ? tipSlot.vx / speed : 0;
+    const dirY = speed > 1 ? tipSlot.vy / speed : -1;
+    const tipX = tipSample.x + dirX * 10;
+    const tipY = tipSample.y + dirY * 10;
+    const cFrame = (tipSlot.uid + (tipSlot.ageTicks >> 1)) & 1;
+    const isHi = tipSlot.weaponLevel >= 4 || tipSlot.shotClass === 1;
+    const crownId: SpriteId = isHi
+      ? cFrame === 0
+        ? 'shot_flamer_crown_hi_0'
+        : 'shot_flamer_crown_hi_1'
+      : cFrame === 0
+        ? 'shot_flamer_crown_lo_0'
+        : 'shot_flamer_crown_lo_1';
+    writeSample(out, n, crownId, tipSlot.pilot, tipX, tipY, 1, 1, -Infinity, null, tipSample.rotation ?? 0);
     n++;
   }
   out.length = n;
   return out;
 }
 
-/** Muzzle flare sprite per weapon family (all 5 weapons). */
+/** 15 tiered muzzle flare sprites across all 5 weapons (`_t1` Lv 1–2, `_t2` Lv 3–4, `_t3` Lv 5–6). */
+export const MUZZLE_TIER_SPRITES = {
+  spread: ['fx_muzzle_spread_t1', 'fx_muzzle_spread_t2', 'fx_muzzle_spread_t3'],
+  flame: ['fx_muzzle_flame_t1', 'fx_muzzle_flame_t2', 'fx_muzzle_flame_t3'],
+  beam: ['fx_muzzle_beam_t1', 'fx_muzzle_beam_t2', 'fx_muzzle_beam_t3'],
+  seeker: ['fx_muzzle_seeker_t1', 'fx_muzzle_seeker_t2', 'fx_muzzle_seeker_t3'],
+  flamer: ['fx_muzzle_flamer_t1', 'fx_muzzle_flamer_t2', 'fx_muzzle_flamer_t3'],
+} as const satisfies Record<string, readonly [SpriteId, SpriteId, SpriteId]>;
+export type MuzzleKind = keyof typeof MUZZLE_TIER_SPRITES;
+
+/** Default tier-1 muzzle sprite per weapon family (all 5 weapons). */
 export const MUZZLE_SPRITES = {
-  spread: 'fx_muzzle_spread',
-  flame: 'fx_muzzle_flame',
-  beam: 'fx_muzzle_beam',
-  seeker: 'fx_muzzle_seeker',
-  rail: 'fx_muzzle_rail',
-} as const satisfies Record<string, SpriteId>;
-export type MuzzleKind = keyof typeof MUZZLE_SPRITES;
-/** Flare lifetime (ticks): Spread/Seeker 2, Shark Fire / Beam / Rail 3. */
-export const MUZZLE_TICKS: Readonly<Record<MuzzleKind, number>> = { spread: 2, flame: 3, beam: 3, seeker: 2, rail: 3 };
+  spread: 'fx_muzzle_spread_t1',
+  flame: 'fx_muzzle_flame_t1',
+  beam: 'fx_muzzle_beam_t1',
+  seeker: 'fx_muzzle_seeker_t1',
+  flamer: 'fx_muzzle_flamer_t1',
+} as const satisfies Record<MuzzleKind, SpriteId>;
+
+/** Resolve tiered muzzle sprite (`t1` Lv 1–2, `t2` Lv 3–4, `t3` Lv 5–6). */
+export function muzzleSpriteFor(kind: MuzzleKind, weaponLevel: number): SpriteId {
+  const idx = weaponLevel >= 5 ? 2 : weaponLevel >= 3 ? 1 : 0;
+  return MUZZLE_TIER_SPRITES[kind][idx];
+}
+
+/** Flare lifetime (ticks): Spread/Seeker 2, Shark Torch / Beam / Fire Shark Flamer 3. */
+export const MUZZLE_TICKS: Readonly<Record<MuzzleKind, number>> = { spread: 2, flame: 3, beam: 3, seeker: 2, flamer: 3 };
 /** Flares sit bottom-anchored just above the ship centre, over the nose. */
 export const MUZZLE_NOSE_DY = 8;
 
 /**
- * Append one muzzle-flare sample per pilot with a live flare, anchored to the pilot's
- * interpolated position, after the `count` shot samples already in `out`. Flares live in
- * the SAME `L4_PlayerFire` RenderTexture as the shots, so they count toward coverage.
+ * Append one tiered muzzle-flare sample per pilot with a live flare (plus Lv 4–6 `wpn_flamer`
+ * twin wingtip ignition bulbs `fx_flamer_bulb_0..1` at `p.x ± 9, p.y - 4`), anchored to the pilot's
+ * interpolated position, after the shot samples already in `out`. Flares & bulbs live in the SAME
+ * `L4_PlayerFire` RenderTexture as the shots, so they count toward coverage.
  */
 export function appendMuzzleSamples(
-  vfx: Readonly<Pick<VfxSystem, 'muzzles'>>,
+  vfx: Readonly<Pick<VfxSystem, 'muzzles'>> & { readonly vfxTick?: number },
   world: Readonly<Pick<WorldState, 'players'>>,
   alpha: number,
   out: PlayerShotRenderSample[],
@@ -547,10 +700,28 @@ export function appendMuzzleSamples(
     if (!m.active) continue;
     const p = world.players[m.pilot];
     if (!p || !p.active || (p.status !== 'Alive' && p.status !== 'PendingDeathbomb')) continue;
-    const x = Math.round((p.prevX + (p.x - p.prevX) * a) / FX_SCALE);
-    const y = Math.round((p.prevY + (p.y - p.prevY) * a) / FX_SCALE) - MUZZLE_NOSE_DY;
-    writeSample(out, n, MUZZLE_SPRITES[m.kind], m.pilot, x, y, 1, 1, -Infinity);
+    const shipX = Math.round((p.prevX + (p.x - p.prevX) * a) / FX_SCALE);
+    const shipY = Math.round((p.prevY + (p.y - p.prevY) * a) / FX_SCALE);
+    const pipSwell = 1 + 0.06 * Math.max(0, Math.min(4, m.pProgress));
+    writeSample(
+      out,
+      n,
+      muzzleSpriteFor(m.kind, m.weaponLevel),
+      m.pilot,
+      shipX,
+      shipY - MUZZLE_NOSE_DY,
+      pipSwell,
+      pipSwell,
+      -Infinity,
+    );
     n++;
+    if (m.kind === 'flamer' && m.weaponLevel >= 4) {
+      const bulbId: SpriteId = (((vfx.vfxTick ?? m.ticks) >> 1) & 1) === 0 ? 'fx_flamer_bulb_0' : 'fx_flamer_bulb_1';
+      writeSample(out, n, bulbId, m.pilot, shipX - 9, shipY - 4, 1, 1, -Infinity);
+      n++;
+      writeSample(out, n, bulbId, m.pilot, shipX + 9, shipY - 4, 1, 1, -Infinity);
+      n++;
+    }
   }
   out.length = n;
   return out;
@@ -827,8 +998,8 @@ export interface ExplosionFx {
   x: number;
   y: number;
   stage: ExplosionStage;
-  /** Integer pixel scale (crisp). */
-  scale: 1 | 2;
+  /** Render scale (1 or 2 for explosions; tier-scaled `0.68 + 0.08 * tier` for L5 impact coronas). */
+  scale: number;
   delayTicks: number;
   ageTicks: number;
   ticksPerFrame: number;
@@ -853,9 +1024,10 @@ export interface SparkFx {
 }
 
 /**
- * `power_step` (gold, P sub-step / surplus), `power_level` (emerald + gold double shockwave),
- * `power_max` (staggered MAX POWER rings) and `power_aura` (90-tick pulsing gold ring that
- * follows its pilot) are all drawn on shaken `L5`, strictly under `L6` enemy bullets.
+ * `power_step` (gold, P sub-step / surplus), `power_level` (weapon-tinted shockwave),
+ * `power_max` (staggered MAX POWER rings), `power_aura` (90-tick pulsing gold ring that
+ * follows its pilot), and `aoe_pulse` (crisp 8-tick non-boss blast ring) are all drawn on
+ * shaken `L5`, strictly under `L6` enemy bullets.
  */
 export type RingKind =
   | 'shatter'
@@ -865,7 +1037,8 @@ export type RingKind =
   | 'power_level'
   | 'power_max'
   | 'power_aura'
-  | 'boss_shockwave';
+  | 'boss_shockwave'
+  | 'aoe_pulse';
 
 export interface RingFx {
   active: boolean;
@@ -874,11 +1047,13 @@ export interface RingFx {
   y: number;
   ageTicks: number;
   maxTicks: number;
+  /** Optional starting radius (px) for expanding shockwaves (`0` = expand from 0). */
+  startRadius: number;
   maxRadius: number;
   /** Stagger before the ring starts expanding (not drawn while > 0). */
   delayTicks: number;
   color: number;
-  /** Pilot the ring follows (`power_aura`), `-1` = world-fixed. */
+  /** Pilot the ring follows (`power_aura` / `power_step`), `-1` = world-fixed. */
   pilot: -1 | 0 | 1;
 }
 
@@ -896,6 +1071,8 @@ export interface CalloutFx {
   banner: boolean;
   /** Power callouts live on L5 (under enemy bullets); score / system callouts on the L8 HUD. */
   layer: CalloutLayer;
+  /** Visual scale (`1` normal, `1.25` OVERCHARGE, `1.5` LV n!, `2` MAX POWER!). */
+  scale: number;
 }
 
 export interface MuzzleFx {
@@ -903,6 +1080,21 @@ export interface MuzzleFx {
   pilot: 0 | 1;
   kind: MuzzleKind;
   ticks: number;
+  weaponLevel: number;
+  pProgress: number;
+}
+
+/** Pooled L5 Macross vapor contrail pip for Volt-Seeker missiles (zero L4 coverage cost, zero GC). */
+export interface SeekerTrailFx {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  ageTicks: number;
+  maxTicks: number;
+  color: number;
 }
 
 export interface DecalFx {
@@ -958,23 +1150,25 @@ export const SHAKE_DECAY_PER_TICK = 0.045;
 export const CALLOUT_TICKS = 48;
 export const BANNER_TICKS = 150;
 
-// v0.2 power escalation payoff (all cosmetic, all `vfxRng`).
+// v0.2/v0.5 power escalation payoff (all cosmetic, all `vfxRng`).
 /** Callouts rise from 28 px above the pilot. */
 export const POWER_CALLOUT_DY = 28;
-export const POWER_STEP_RING_R = 22;
-export const POWER_STEP_RING_TICKS = 14;
+export const POWER_STEP_RING_R = 14;
+export const POWER_STEP_RING_TICKS = 10;
 export const POWER_STEP_CALLOUT_TICKS = 36;
 export const POWER_STEP_SPARKS = 8;
 export const POWER_SURPLUS_SPARKS = 10;
-export const LEVEL_UP_RING_R = 34;
-export const LEVEL_UP_RING_TICKS = 20;
-export const LEVEL_UP_SPARKS = 16;
-export const LEVEL_UP_CALLOUT_TICKS = 44;
+export const LEVEL_UP_RING_START_R = 10;
+export const LEVEL_UP_RING_R = 44;
+export const LEVEL_UP_RING_STEP_R = 6;
+export const LEVEL_UP_RING_TICKS = 24;
+export const LEVEL_UP_SPARKS = 14;
+export const LEVEL_UP_CALLOUT_TICKS = 48;
 export const LEVEL_UP_TRAUMA = 0.12;
-export const MAX_POWER_RING_R = 42;
-export const MAX_POWER_RING_TICKS = 24;
-export const MAX_POWER_SPARKS = 24;
-export const MAX_POWER_CALLOUT_TICKS = 45;
+export const MAX_POWER_RING_R = 64;
+export const MAX_POWER_RING_TICKS = 26;
+export const MAX_POWER_SPARKS = 28;
+export const MAX_POWER_CALLOUT_TICKS = 54;
 export const MAX_POWER_TRAUMA = 0.2;
 /** Pulsing MAX aura: r = 18 px, clear of the r = 13/15 shield halo. */
 export const MAX_AURA_RING_R = 18;
@@ -983,17 +1177,29 @@ export const LEVEL_DOWN_CALLOUT_TICKS = 36;
 export const LEVEL_DOWN_SPARKS = 3;
 /** Ship white-silhouette flash on level up (peak 0.9, 0.4 under reduced flash). */
 export const LEVEL_FLASH_TICKS = 6;
+/** Crisp L5 shock-ring duration for non-boss `aoe_pulse` detonations. */
+export const AOE_PULSE_RING_TICKS = 8;
 /** Hit sparks per weapon tier (Lv 1..6), capped at one burst per enemy per tick. */
-export const HIT_SPARKS_BY_TIER: readonly [number, number, number, number, number, number] = [1, 1, 2, 2, 3, 3];
-/** Kill bursts at Lv 4 carry +50% sparks. */
-export const LV4_KILL_SPARK_SCALE = 1.5;
-/** Shark Fire plumes at the 250 px cap shed an ember roughly every 4 ticks. */
+export const HIT_SPARKS_BY_TIER: readonly [number, number, number, number, number, number] = [1, 2, 2, 3, 4, 5];
+/** Kill burst spark multiplier per weapon tier (Lv 1..6); `reducedFlash` clamps `<= 1.15`. */
+export const KILL_SPARK_SCALE_BY_TIER: readonly [number, number, number, number, number, number] = [
+  1.0, 1.1, 1.25, 1.45, 1.65, 1.85,
+];
+/** Legacy alias for Lv 4 kill spark scale. */
+export const LV4_KILL_SPARK_SCALE = KILL_SPARK_SCALE_BY_TIER[3];
+/** Shark Plasma Torch plumes at the range wall shed a spark roughly every 4 ticks. */
 export const FLAME_EMBER_PERIOD = 4;
-const BEAM_SPLASH_FRAMES: readonly SpriteId[] = ['fx_beam_splash_0', 'fx_beam_splash_1', 'fx_beam_splash_2'];
+/** Throttle interval (ticks) per enemy uid for boiling Fire Shark Flamer boss-hull burn caps. */
+export const FLAMER_BURN_CORONA_THROTTLE_TICKS = 4;
+const FLAMER_BURN_FRAMES: readonly SpriteId[] = ['fx_flamer_burn_0', 'fx_flamer_burn_1', 'fx_flamer_burn_2'];
+const BEAM_CORONA_FRAMES: readonly SpriteId[] = ['fx_beam_corona_0', 'fx_beam_corona_1'];
+const FLAME_SEAR_FRAMES: readonly SpriteId[] = ['fx_flame_sear_0', 'fx_flame_sear_1'];
+const SPREAD_HIT_FRAMES: readonly SpriteId[] = ['fx_spread_hit_0', 'fx_spread_hit_1'];
+const SEEKER_POP_FRAMES: readonly SpriteId[] = ['fx_seeker_pop_0', 'fx_seeker_pop_1'];
 
 const MAX_EXPLOSIONS = 96;
 const MAX_SPARKS = 384;
-const MAX_RINGS = 16;
+const MAX_RINGS = 24;
 const MAX_CALLOUTS = 16;
 const MAX_DECALS = 48;
 const MAX_DEBRIS = 64;
@@ -1003,6 +1209,7 @@ const MAX_CASINGS = 96;
 const MAX_STEAM_ARCS = 32;
 const MAX_ENEMY_MUZZLES = 32;
 const MAX_NAPALM_PLUMES = 24;
+const MAX_SEEKER_TRAILS = 256;
 
 const SM_FRAMES: readonly SpriteId[] = ['fx_explosion_sm_0', 'fx_explosion_sm_1', 'fx_explosion_sm_2', 'fx_explosion_sm_3', 'fx_explosion_sm_4'];
 const LG_FRAMES: readonly SpriteId[] = [
@@ -1054,6 +1261,8 @@ export class VfxSystem implements LivingWorldVfxSink {
   readonly arcBolts: ArcBoltFx[];
   /** L5 `fx_napalm_barrage_plume` ignition flashes (strictly `<= 18t` TTL). */
   readonly napalmPlumes: NapalmPlumeFx[];
+  /** L5 curved Macross vapor contrail pips for Volt-Seeker missiles (zero L4 coverage cost, zero GC). */
+  readonly seekerTrails: SeekerTrailFx[];
   /** Headless living-world & boss chain-detonation observer (seeded strictly by `this.rng`). */
   readonly living: LivingWorldSystem;
   /** v0.4 Headless Arcade Banners state machine (L5 combat alerts + L8 WARNING!/SECTOR CLEAR). */
@@ -1072,6 +1281,8 @@ export class VfxSystem implements LivingWorldVfxSink {
   private runSeed: number;
   /** Enemy uids that already produced a hit burst this tick. */
   private readonly hitBurstUids = new Set<number>();
+  /** Per-enemy-uid throttle map (`uid -> last sim tick`) for boiling `fx_flamer_burn_0..2` caps (~4t). */
+  private readonly flamerBurnLastTick = new Map<number, number>();
   /** Highest weapon tier that landed a hit this tick (kill bursts inherit it). */
   private tickHitTier = 0;
   /** Cosmetic tick counter (advances once per `step()`). */
@@ -1091,7 +1302,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       x: 0,
       y: 0,
       stage: 'small' as ExplosionStage,
-      scale: 1 as 1 | 2,
+      scale: 1,
       delayTicks: 0,
       ageTicks: 0,
       ticksPerFrame: 3,
@@ -1107,6 +1318,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       y: 0,
       ageTicks: 0,
       maxTicks: 1,
+      startRadius: 0,
       maxRadius: 0,
       delayTicks: 0,
       color: FX.ring,
@@ -1122,10 +1334,11 @@ export class VfxSystem implements LivingWorldVfxSink {
       maxTicks: 1,
       banner: false,
       layer: 'L8_InWorldHUD' as CalloutLayer,
+      scale: 1,
     }));
     this.muzzles = [
-      { active: false, pilot: 0, kind: 'spread', ticks: 0 },
-      { active: false, pilot: 1, kind: 'spread', ticks: 0 },
+      { active: false, pilot: 0, kind: 'spread', ticks: 0, weaponLevel: 1, pProgress: 0 },
+      { active: false, pilot: 1, kind: 'spread', ticks: 0, weaponLevel: 1, pProgress: 0 },
     ];
     this.decals = makePool(MAX_DECALS, () => ({
       active: false,
@@ -1240,6 +1453,17 @@ export class VfxSystem implements LivingWorldVfxSink {
       groundAnchored: false,
       scrollAtSpawnPx: 0,
     }));
+    this.seekerTrails = makePool(MAX_SEEKER_TRAILS, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 1.5,
+      ageTicks: 0,
+      maxTicks: 9,
+      color: RUNTIME_COLORS.seekerVapor.color,
+    }));
     this.living = new LivingWorldSystem(this, terrainSampler);
     this.banners = new ArcadeBannerSystem();
     this.victoryDance = new VictoryDanceController();
@@ -1271,6 +1495,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       this.enemyMuzzles,
       this.arcBolts,
       this.napalmPlumes,
+      this.seekerTrails,
     ] as { active: boolean }[][]) {
       for (const s of p) s.active = false;
     }
@@ -1279,6 +1504,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.eventTick = -1;
     this.lastObservedTick = -1;
     this.hitBurstUids.clear();
+    this.flamerBurnLastTick.clear();
     this.tickHitTier = 0;
     this.vfxTick = 0;
     this.bombFlashAlpha = 0;
@@ -1306,9 +1532,11 @@ export class VfxSystem implements LivingWorldVfxSink {
       this.enemyMuzzles,
       this.arcBolts,
       this.napalmPlumes,
+      this.seekerTrails,
     ] as { active: boolean }[][]) {
       for (const s of p) s.active = false;
     }
+    this.flamerBurnLastTick.clear();
     this.living.clearSectorAftermath();
     this.banners.clearSector();
     this.victoryDance.reset();
@@ -1464,8 +1692,8 @@ export class VfxSystem implements LivingWorldVfxSink {
     }
   }
 
-  /** One rising Shark Fire ember at the 250 px range wall. */
-  spawnEmber(x: number, y: number): void {
+  /** One rising ember at the range wall (`cobalt = true` for Shark Plasma Torch cobalt+gold crest sparks; default warm fire). */
+  spawnEmber(x: number, y: number, cobalt = false): void {
     const s = claimSlot(this.sparks);
     const roll = this.rand();
     s.active = true;
@@ -1476,12 +1704,18 @@ export class VfxSystem implements LivingWorldVfxSink {
     s.vy = -0.6 - this.rand() * 0.8;
     s.maxLife = 10 + Math.round(this.rand() * 6);
     s.life = s.maxLife;
-    s.color = roll < 0.4 ? RUNTIME_COLORS.flameEmberHot.color : RUNTIME_COLORS.flameEmber.color;
+    s.color = cobalt
+      ? roll < 0.4
+        ? RUNTIME_COLORS.torchEmberHot.color
+        : RUNTIME_COLORS.torchEmber.color
+      : roll < 0.4
+        ? RUNTIME_COLORS.flameEmberHot.color
+        : RUNTIME_COLORS.flameEmber.color;
     s.size = 1;
   }
 
-  /** Short sprite-frame effect (e.g. the 2-frame beam burn point) on L5, no sparks / shake. */
-  spawnFrames(frames: readonly SpriteId[], x: number, y: number, ticksPerFrame: number): void {
+  /** Short sprite-frame effect (weapon impact/burn coronas) on L5, no sparks / shake. */
+  spawnFrames(frames: readonly SpriteId[], x: number, y: number, ticksPerFrame: number, scale = 1): void {
     const e = claimSlot(this.explosions);
     e.active = true;
     e.x = Math.round(x);
@@ -1490,14 +1724,24 @@ export class VfxSystem implements LivingWorldVfxSink {
     e.delayTicks = 0;
     e.ageTicks = 0;
     e.frames = frames;
-    e.scale = 1;
+    e.scale = scale;
     e.ticksPerFrame = ticksPerFrame;
     e.groundAnchored = false;
     e.scrollAtSpawnPx = 0;
   }
 
   /** Power escalation ring (`power_*` kinds); `pilot` makes it follow that ship. */
-  spawnPowerRing(kind: Exclude<RingKind, 'shatter' | 'bomb' | 'emp' | 'boss_shockwave'>, x: number, y: number, radius: number, ticks: number, color: number, delayTicks = 0, pilot: -1 | 0 | 1 = -1): void {
+  spawnPowerRing(
+    kind: Exclude<RingKind, 'shatter' | 'bomb' | 'emp' | 'boss_shockwave' | 'aoe_pulse'>,
+    x: number,
+    y: number,
+    radius: number,
+    ticks: number,
+    color: number,
+    delayTicks = 0,
+    pilot: -1 | 0 | 1 = -1,
+    startRadius = 0,
+  ): void {
     const r = claimSlot(this.rings);
     r.active = true;
     r.kind = kind;
@@ -1505,10 +1749,41 @@ export class VfxSystem implements LivingWorldVfxSink {
     r.y = y;
     r.ageTicks = 0;
     r.maxTicks = ticks;
+    r.startRadius = startRadius;
     r.maxRadius = radius;
     r.delayTicks = delayTicks;
     r.color = color;
     r.pilot = pilot;
+  }
+
+  /** Crisp 8-tick L5 shock-ring for non-boss `aoe_pulse` detonations. */
+  spawnAoePulseRing(x: number, y: number, radiusPx: number, color: number): void {
+    const r = claimSlot(this.rings);
+    r.active = true;
+    r.kind = 'aoe_pulse';
+    r.x = x;
+    r.y = y;
+    r.ageTicks = 0;
+    r.maxTicks = AOE_PULSE_RING_TICKS;
+    r.startRadius = 4;
+    r.maxRadius = Math.max(10, radiusPx);
+    r.delayTicks = 0;
+    r.color = color;
+    r.pilot = -1;
+  }
+
+  /** Pooled L5 vapor contrail pip for Volt-Seeker missiles (zero L4 coverage cost, zero GC). */
+  spawnSeekerTrail(x: number, y: number, vx: number, vy: number, radius: number, color: number, maxTicks = 9): void {
+    const p = claimSlot(this.seekerTrails);
+    p.active = true;
+    p.x = x;
+    p.y = y;
+    p.vx = vx;
+    p.vy = vy;
+    p.radius = radius;
+    p.ageTicks = 0;
+    p.maxTicks = maxTicks;
+    p.color = color;
   }
 
   /** Expanding shockwave ring emitted by the Boss Colossus reactor implosion. */
@@ -1520,6 +1795,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     r.y = y;
     r.ageTicks = 0;
     r.maxTicks = maxTicks;
+    r.startRadius = 0;
     r.maxRadius = maxRadius;
     r.delayTicks = delayTicks;
     r.color = color;
@@ -1695,6 +1971,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     r.y = y;
     r.ageTicks = 0;
     r.maxTicks = EMP_RING_TICKS;
+    r.startRadius = 0;
     r.maxRadius = EMP_RING_RADIUS_PX;
     r.delayTicks = 0;
     r.color = RUNTIME_COLORS.empRing.color;
@@ -1726,28 +2003,23 @@ export class VfxSystem implements LivingWorldVfxSink {
     if (cap > this.bombFlashAlpha) this.bombFlashAlpha = cap;
   }
 
-  /** Refresh a pilot's muzzle flare (L4, all 5 weapons). */
-  triggerMuzzle(pilot: 0 | 1, weapon: string): void {
-    const kind: MuzzleKind = weapon.includes('beam')
-      ? 'beam'
-      : weapon.includes('flame')
-        ? 'flame'
-        : weapon.includes('seeker')
-          ? 'seeker'
-          : weapon.includes('rail')
-            ? 'rail'
-            : 'spread';
+  /** Refresh a pilot's tiered muzzle flare (L4, all 5 weapons; persists `weaponLevel` & `pProgress`). */
+  triggerMuzzle(pilot: 0 | 1, weapon: string, weaponLevel = 1, pProgress = 0): void {
+    const kind = weaponToMuzzleKind(weapon);
     const m = this.muzzles[pilot];
     m.active = true;
     m.kind = kind;
     m.ticks = MUZZLE_TICKS[kind];
+    m.weaponLevel = weaponLevel >= 1 ? weaponLevel : 1;
+    m.pProgress = pProgress >= 0 ? pProgress : 0;
   }
 
   private lastVictoryContrailAge = -1;
 
   /**
-   * Per-tick read-only world observation (after `ingestEvents`): Shark Fire plumes at the
-   * 250 px range wall shed a tiny L5 ember every ~4 ticks so the limit reads as fiery.
+   * Per-tick read-only world observation (after `ingestEvents`):
+   *  - Shark Plasma Torch plumes at their hard range wall shed cobalt+gold sparks every ~4 ticks.
+   *  - Volt-Seeker missiles leave curved Macross vapor contrail pips on L5 (`0` L4 coverage cost).
    */
   observeWorld(world: Readonly<WorldState>): void {
     this.checkTickRewind(world);
@@ -1786,12 +2058,35 @@ export class VfxSystem implements LivingWorldVfxSink {
       }
     }
     for (const s of world.pools.playerShots) {
-      if (!s.active || s.isWingman || s.weaponId !== 'wpn_flame' || s.hardRangeCapFx <= 0) continue;
-      const reachFx = s.originY - s.y + s.radiusFx;
-      const speedFx = Math.abs(s.vy) + Math.abs(s.vx);
-      if (reachFx < s.hardRangeCapFx - speedFx * 2) continue;
-      if ((this.vfxTick + s.uid) % FLAME_EMBER_PERIOD !== 0) continue;
-      this.spawnEmber(s.x / FX_SCALE, (s.originY - s.hardRangeCapFx) / FX_SCALE);
+      if (!s.active || s.isWingman) continue;
+      if (s.weaponId === 'wpn_flame' && s.hardRangeCapFx > 0) {
+        const reachFx = s.originY - s.y + s.radiusFx;
+        const speedFx = Math.abs(s.vy) + Math.abs(s.vx);
+        if (reachFx >= s.hardRangeCapFx - speedFx * 2 && (this.vfxTick + s.uid) % FLAME_EMBER_PERIOD === 0) {
+          this.spawnEmber(s.x / FX_SCALE, (s.originY - s.hardRangeCapFx) / FX_SCALE, true);
+        }
+      } else if (s.weaponId === 'wpn_seeker') {
+        // Curved Macross vapor contrail pips on L5 (~3–4 compact puffs per missile, strictly pooled / zero GC).
+        const isCruise = s.shotClass === 3;
+        const period = isCruise ? 2 : 3;
+        if ((this.vfxTick + s.uid) % period !== 0) continue;
+        const speed = Math.hypot(s.vx, s.vy);
+        const dirX = speed > 1 ? s.vx / speed : 0;
+        const dirY = speed > 1 ? s.vy / speed : -1;
+        const tailOffset = isCruise ? 5 : 3.5;
+        const sx = s.x / FX_SCALE - dirX * tailOffset;
+        const sy = s.y / FX_SCALE - dirY * tailOffset;
+        const lime = isCruise || ((this.vfxTick + s.uid) & 3) === 0;
+        this.spawnSeekerTrail(
+          sx,
+          sy,
+          -dirX * 0.18,
+          -dirY * 0.18 + 0.12,
+          isCruise ? 2.2 : 1.5,
+          lime ? RUNTIME_COLORS.seekerVaporLime.color : RUNTIME_COLORS.seekerVapor.color,
+          isCruise ? 10 : 9,
+        );
+      }
     }
   }
 
@@ -1803,13 +2098,23 @@ export class VfxSystem implements LivingWorldVfxSink {
     r.y = y;
     r.ageTicks = 0;
     r.maxTicks = kind === 'shatter' ? SHATTER_RING_TICKS : BOMB_RING_TICKS;
+    r.startRadius = 0;
     r.maxRadius = kind === 'shatter' ? SHATTER_RING_RADIUS_PX : BOMB_RING_RADIUS_PX;
     r.delayTicks = 0;
     r.color = kind === 'shatter' ? RUNTIME_COLORS.shatterRing.color : RUNTIME_COLORS.bombRing.color;
     r.pilot = -1;
   }
 
-  spawnCallout(text: string, color: number, x: number, y: number, banner = false, ticks = 0, layer: CalloutLayer = 'L8_InWorldHUD'): void {
+  spawnCallout(
+    text: string,
+    color: number,
+    x: number,
+    y: number,
+    banner = false,
+    ticks = 0,
+    layer: CalloutLayer = 'L8_InWorldHUD',
+    scale = 1,
+  ): void {
     const c = claimSlot(this.callouts);
     c.active = true;
     c.text = text;
@@ -1820,14 +2125,15 @@ export class VfxSystem implements LivingWorldVfxSink {
     c.maxTicks = ticks > 0 ? ticks : banner ? BANNER_TICKS : CALLOUT_TICKS;
     c.banner = banner;
     c.layer = layer;
+    c.scale = scale;
   }
 
-  /** Crisp outlined L5 power callout, clamped so the whole word stays on the playfield. */
-  private spawnPowerCallout(text: string, color: number, x: number, y: number, ticks: number): void {
-    const halfW = Math.ceil((text.length * 6 + 1) / 2) + 1;
+  /** Crisp outlined L5 power callout, clamped so the whole scaled word stays on the playfield. */
+  private spawnPowerCallout(text: string, color: number, x: number, y: number, ticks: number, scale = 1): void {
+    const halfW = Math.ceil(((text.length * 6 + 1) * scale) / 2) + 1;
     const cx = Math.min(PLAYFIELD_W - halfW, Math.max(halfW, x));
-    const cy = Math.max(8, y - POWER_CALLOUT_DY);
-    this.spawnCallout(text, color, cx, cy, false, ticks, 'L5_ExplosionsPickups');
+    const cy = Math.max(Math.ceil(8 * scale), y - POWER_CALLOUT_DY);
+    this.spawnCallout(text, color, cx, cy, false, ticks, 'L5_ExplosionsPickups', scale);
   }
 
   /** Weapon tier of an event: `chain` (sim v0.2 payload) or the pilot's live level. */
@@ -1880,9 +2186,12 @@ export class VfxSystem implements LivingWorldVfxSink {
     }
     this.banners.ingestEvent(e, world);
     switch (e.type) {
-      case 'player_shot_fired':
-        this.triggerMuzzle(e.pilot, e.weapon);
+      case 'player_shot_fired': {
+        const level = e.value > 0 ? e.value : (world?.players[e.pilot]?.weaponLevel ?? 1);
+        const pProgress = world?.players[e.pilot]?.pProgress ?? 0;
+        this.triggerMuzzle(e.pilot, e.weapon, level, pProgress);
         break;
+      }
       case 'enemy_hit': {
         const uid = e.value > 0 ? e.value : world ? nearestEnemyUid(world, e.xFx, e.yFx) : -1;
         if (uid > 0) this.hitFlashMap.set(uid, HIT_FLASH_TICKS);
@@ -1906,28 +2215,52 @@ export class VfxSystem implements LivingWorldVfxSink {
           );
           break;
         }
-        const beam = e.weapon.includes('beam');
-        const [color, hot] = beam
-          ? [RUNTIME_COLORS.sparkBeam.color, RUNTIME_COLORS.sparkBeamHot.color]
-          : e.weapon.includes('flame')
-            ? [RUNTIME_COLORS.sparkFlame.color, RUNTIME_COLORS.sparkHot.color]
-            : e.weapon.includes('seeker')
-              ? [RUNTIME_COLORS.sparkSeeker.color, RUNTIME_COLORS.sparkSeekerHot.color]
-              : e.weapon.includes('rail')
-                ? [RUNTIME_COLORS.sparkRail.color, RUNTIME_COLORS.sparkRailHot.color]
-                : e.weapon.includes('spread')
+        const isFlamer = e.weapon.includes('flamer');
+        const isBeam = !isFlamer && e.weapon.includes('beam');
+        const isFlame = !isFlamer && e.weapon.includes('flame');
+        const isSeeker = e.weapon.includes('seeker');
+        const isSpread = e.weapon.includes('spread');
+        const [color, hot] = isFlamer
+          ? [RUNTIME_COLORS.sparkFlamer.color, RUNTIME_COLORS.sparkFlamerHot.color]
+          : isBeam
+            ? [RUNTIME_COLORS.sparkBeam.color, RUNTIME_COLORS.sparkBeamHot.color]
+            : isFlame
+              ? [RUNTIME_COLORS.sparkTorch.color, RUNTIME_COLORS.sparkTorchCrest.color]
+              : isSeeker
+                ? [RUNTIME_COLORS.sparkSeeker.color, RUNTIME_COLORS.sparkSeekerHot.color]
+                : isSpread
                   ? [RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.spark.color]
                   : [-1, -1];
         this.spawnSparks(x, y, HIT_SPARKS_BY_TIER[tier - 1] ?? 1, 1.2 + 0.2 * tier, 8, false, color, hot);
-        // The continuous beam visibly terminates with a crisp emerald-white burn point.
-        if (beam) this.spawnFrames(BEAM_SPLASH_FRAMES, x, y, 2);
+        // Weapon-specific L5 impact/burn corona scaled by tier (`0.68 + 0.08 * tier`, zero L4 cost).
+        const tierScale = 0.68 + 0.08 * tier;
+        if (isFlamer) {
+          const lastTick = uid > 0 ? this.flamerBurnLastTick.get(uid) : undefined;
+          if (lastTick === undefined || e.tick - lastTick >= FLAMER_BURN_CORONA_THROTTLE_TICKS) {
+            if (uid > 0) {
+              if (this.flamerBurnLastTick.size >= 64) this.flamerBurnLastTick.clear();
+              this.flamerBurnLastTick.set(uid, e.tick);
+            }
+            this.spawnFrames(FLAMER_BURN_FRAMES, x, y, 2, tierScale);
+          }
+        } else if (isBeam) {
+          this.spawnFrames(BEAM_CORONA_FRAMES, x, y, 2, tierScale);
+        } else if (isFlame) {
+          this.spawnFrames(FLAME_SEAR_FRAMES, x, y, 2, tierScale);
+        } else if (isSpread) {
+          this.spawnFrames(SPREAD_HIT_FRAMES, x, y, 2, tierScale);
+        } else if (isSeeker) {
+          this.spawnFrames(SEEKER_POP_FRAMES, x, y, 2, tierScale);
+        }
         break;
       }
       case 'enemy_destroyed': {
         const stage = sizeToStage(e.size);
         const ground = e.kind === 'ground';
         const killTier = Math.max(e.chain, this.tickHitTier);
-        this.spawnExplosion(stage, x, y, 0, ground ? scrollPx : null, killTier >= 4 ? LV4_KILL_SPARK_SCALE : 1);
+        const rawScale = killTier >= 1 ? (KILL_SPARK_SCALE_BY_TIER[tierOf(killTier) - 1] ?? 1) : 1;
+        const sparkScale = this.settings.reducedFlash ? Math.min(1.15, rawScale) : rawScale;
+        this.spawnExplosion(stage, x, y, 0, ground ? scrollPx : null, sparkScale);
         if (ground) {
           const res = this.living.handleGroundDestroyed(e, world, x, y, scrollPx);
           if (res.spawnCrater) this.spawnDecal(stage === 'small' ? 'crater_sm' : 'crater_lg', x, y, scrollPx);
@@ -2006,15 +2339,59 @@ export class VfxSystem implements LivingWorldVfxSink {
           const fromY = hasFrom ? e.fromYFx / FX_SCALE : Math.max(0, y - 18);
           this.spawnArcBolt(e.pilot, fromX, fromY, x, y);
           this.spawnSparks(x, y, 2, 1.5, 8, false, RUNTIME_COLORS.sparkBeam.color, RUNTIME_COLORS.sparkBeamHot.color);
+        } else if (e.kind === 'wildfire_arc') {
+          const hasFrom = e.fromXFx !== 0 || e.fromYFx !== 0;
+          const fromX = hasFrom ? e.fromXFx / FX_SCALE : x;
+          const fromY = hasFrom ? e.fromYFx / FX_SCALE : Math.max(0, y - 16);
+          this.spawnSteamArc(
+            'electric_arc',
+            fromX,
+            fromY,
+            x,
+            y,
+            0,
+            0,
+            2.2,
+            RUNTIME_COLORS.wildfireOuter.color,
+            RUNTIME_COLORS.wildfireCore.color,
+            10,
+          );
+          this.spawnSparks(x, y, 4, 1.6, 10, false, RUNTIME_COLORS.sparkFlame.color, RUNTIME_COLORS.flameEmberHot.color);
         } else if (e.kind === 'napalm_ignite') {
           this.spawnNapalmPlume(x, y, scrollPx, 0.9, NAPALM_PLUME_TTL_TICKS);
           this.spawnSparks(x, y, 4, 1.5, 12, false, RUNTIME_COLORS.sparkFlame.color, RUNTIME_COLORS.flameEmberHot.color);
         } else if (e.kind === 'flak_burst') {
           this.spawnSparks(x, y, 6, 2.0, 10, false, RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.sparkHot.color);
         } else if (e.kind === 'backdraft') {
-          this.spawnSparks(x, y, 8, 2.2, 12, false, RUNTIME_COLORS.sparkFlame.color, RUNTIME_COLORS.flameEmberHot.color);
-          this.spawnPowerRing('power_step', x, y, 16, 10, RUNTIME_COLORS.flameEmberHot.color);
+          this.spawnSparks(x, y, 8, 2.2, 12, false, RUNTIME_COLORS.sparkTorch.color, RUNTIME_COLORS.sparkTorchCrest.color);
+          this.spawnPowerRing('power_step', x, y, 16, 10, RUNTIME_COLORS.torchRing.color);
         }
+        break;
+      }
+      case 'aoe_pulse': {
+        const radiusPx = e.value > 0 ? e.value : 24;
+        let ringColor: number = RUNTIME_COLORS.flamerRing.color;
+        let sparkColor: number = RUNTIME_COLORS.sparkFlamer.color;
+        let sparkHot: number = RUNTIME_COLORS.sparkFlamerHot.color;
+        let sparkCount = 5;
+        if (e.kind === 'volt_blast') {
+          ringColor = RUNTIME_COLORS.sparkSpread.color;
+          sparkColor = RUNTIME_COLORS.sparkSpread.color;
+          sparkHot = RUNTIME_COLORS.sparkHot.color;
+          sparkCount = 5;
+        } else if (e.kind === 'breach_blast') {
+          ringColor = RUNTIME_COLORS.sparkSeeker.color;
+          sparkColor = RUNTIME_COLORS.sparkSeeker.color;
+          sparkHot = RUNTIME_COLORS.powerRing.color;
+          sparkCount = 6;
+        } else if (e.kind === 'buckshot_blast') {
+          ringColor = RUNTIME_COLORS.sparkSpread.color;
+          sparkColor = RUNTIME_COLORS.sparkSpread.color;
+          sparkHot = RUNTIME_COLORS.spark.color;
+          sparkCount = 4;
+        }
+        this.spawnAoePulseRing(x, y, radiusPx, ringColor);
+        this.spawnSparks(x, y, sparkCount, 2.0, 10, false, sparkColor, sparkHot);
         break;
       }
       case 'graze':
@@ -2029,28 +2406,71 @@ export class VfxSystem implements LivingWorldVfxSink {
         break;
       case 'power_pickup': {
         const surplus = e.kind === 'surplus';
-        this.spawnPowerRing('power_step', x, y, POWER_STEP_RING_R, POWER_STEP_RING_TICKS, RUNTIME_COLORS.powerRing.color);
-        this.spawnSparks(x, y, surplus ? POWER_SURPLUS_SPARKS : POWER_STEP_SPARKS, 1.9, 14, false, RUNTIME_COLORS.powerRing.color, RUNTIME_COLORS.powerSpark.color);
-        const text = surplus ? `MAX +${e.value > 0 ? e.value : 1000}` : 'POWER +1!';
-        this.spawnPowerCallout(text, RUNTIME_COLORS.calloutPower.color, x, y, POWER_STEP_CALLOUT_TICKS);
+        if (surplus) {
+          this.spawnPowerRing('power_step', x, y, 18, 12, RUNTIME_COLORS.powerRing.color, 0, e.pilot);
+          this.spawnSparks(x, y, POWER_SURPLUS_SPARKS, 2.0, 14, false, RUNTIME_COLORS.powerRing.color, RUNTIME_COLORS.powerSpark.color);
+          const pts = e.value > 0 ? e.value : 1000;
+          this.spawnPowerCallout(`OVERCHARGE +${pts}!`, RUNTIME_COLORS.calloutPower.color, x, y, POWER_STEP_CALLOUT_TICKS, 1.25);
+        } else {
+          const ringColor = e.kind === 'substep_near' ? RUNTIME_COLORS.powerRingHi.color : RUNTIME_COLORS.powerRing.color;
+          this.spawnPowerRing('power_step', x, y, POWER_STEP_RING_R, POWER_STEP_RING_TICKS, ringColor, 0, e.pilot);
+          this.spawnSparks(x, y, POWER_STEP_SPARKS, 1.8, 12, false, RUNTIME_COLORS.powerRing.color, RUNTIME_COLORS.powerSpark.color);
+          this.spawnPowerCallout('POWER +1!', RUNTIME_COLORS.calloutPower.color, x, y, POWER_STEP_CALLOUT_TICKS, 1);
+        }
         break;
       }
       case 'weapon_level_up': {
         const level = tierOf(e.value > 0 ? e.value : (world?.players[e.pilot]?.weaponLevel ?? 2));
         const maxLvl = world?.rules.maxWeaponLevel ?? 6;
         const max = e.kind === 'max' || level >= maxLvl;
+        const weaponStr = e.weapon || world?.players[e.pilot]?.loadout.primaryWeaponId || '';
+        const [weaponHue, weaponHot] = weaponAccentColors(weaponStr);
         if (max) {
-          this.spawnPowerRing('power_max', x, y, MAX_POWER_RING_R, MAX_POWER_RING_TICKS, RUNTIME_COLORS.powerRing.color);
-          this.spawnPowerRing('power_max', x, y, MAX_POWER_RING_R, MAX_POWER_RING_TICKS, RUNTIME_COLORS.levelRingEmerald.color, 6);
+          this.spawnPowerRing('power_max', x, y, MAX_POWER_RING_R, MAX_POWER_RING_TICKS, weaponHue, 0, -1, LEVEL_UP_RING_START_R);
+          this.spawnPowerRing(
+            'power_max',
+            x,
+            y,
+            MAX_POWER_RING_R + 6,
+            MAX_POWER_RING_TICKS,
+            RUNTIME_COLORS.powerRing.color,
+            6,
+            -1,
+            LEVEL_UP_RING_START_R,
+          );
           this.spawnPowerRing('power_aura', x, y, MAX_AURA_RING_R, MAX_AURA_TICKS, RUNTIME_COLORS.maxAura.color, 0, e.pilot);
-          this.spawnSparks(x, y, MAX_POWER_SPARKS, 2.6, 20, false, RUNTIME_COLORS.powerRing.color, RUNTIME_COLORS.powerSpark.color);
-          this.spawnPowerCallout('MAX POWER!', RUNTIME_COLORS.calloutMax.color, x, y, MAX_POWER_CALLOUT_TICKS);
+          const halfSparks = MAX_POWER_SPARKS >> 1;
+          this.spawnSparks(x, y, halfSparks, 2.7, 22, false, weaponHue, weaponHot);
+          this.spawnSparks(
+            x,
+            y,
+            MAX_POWER_SPARKS - halfSparks,
+            2.4,
+            20,
+            false,
+            RUNTIME_COLORS.powerRing.color,
+            RUNTIME_COLORS.powerSpark.color,
+          );
+          this.spawnPowerCallout('MAX POWER!', RUNTIME_COLORS.calloutMax.color, x, y, MAX_POWER_CALLOUT_TICKS, 2);
           this.addShake(MAX_POWER_TRAUMA);
         } else {
-          this.spawnPowerRing('power_level', x, y, LEVEL_UP_RING_R, LEVEL_UP_RING_TICKS, RUNTIME_COLORS.levelRingEmerald.color);
-          this.spawnPowerRing('power_level', x, y, LEVEL_UP_RING_R - 4, LEVEL_UP_RING_TICKS, RUNTIME_COLORS.powerRing.color, 3);
-          this.spawnSparks(x, y, LEVEL_UP_SPARKS, 2.2, 18, false, RUNTIME_COLORS.levelRingEmeraldHi.color, RUNTIME_COLORS.powerSpark.color);
-          this.spawnPowerCallout(`LEVEL UP! LV ${level}`, RUNTIME_COLORS.calloutLevel.color, x, y, LEVEL_UP_CALLOUT_TICKS);
+          const lvIdx = Math.max(0, level - 2);
+          const ringR = LEVEL_UP_RING_R + LEVEL_UP_RING_STEP_R * lvIdx;
+          const sparkCount = LEVEL_UP_SPARKS + 4 * lvIdx;
+          this.spawnPowerRing('power_level', x, y, ringR, LEVEL_UP_RING_TICKS, weaponHue, 0, -1, LEVEL_UP_RING_START_R);
+          this.spawnPowerRing(
+            'power_level',
+            x,
+            y,
+            ringR - 6,
+            LEVEL_UP_RING_TICKS,
+            RUNTIME_COLORS.powerRing.color,
+            3,
+            -1,
+            LEVEL_UP_RING_START_R,
+          );
+          this.spawnSparks(x, y, sparkCount, 2.2 + 0.12 * lvIdx, 18, false, weaponHue, weaponHot);
+          this.spawnPowerCallout(`LV ${level}!`, RUNTIME_COLORS.calloutLevel.color, x, y, LEVEL_UP_CALLOUT_TICKS, 1.5);
           this.addShake(LEVEL_UP_TRAUMA);
         }
         this.pilotFlash[e.pilot] = LEVEL_FLASH_TICKS;
@@ -2241,6 +2661,13 @@ export class VfxSystem implements LivingWorldVfxSink {
       np.ageTicks++;
       if (np.ageTicks >= np.maxTicks) np.active = false;
     }
+    for (const st of this.seekerTrails) {
+      if (!st.active) continue;
+      st.x += st.vx;
+      st.y += st.vy;
+      st.ageTicks++;
+      if (st.ageTicks >= st.maxTicks) st.active = false;
+    }
     this.living.step();
     this.banners.step();
     if (this.bombFlashAlpha > 0) {
@@ -2281,7 +2708,8 @@ export class VfxSystem implements LivingWorldVfxSink {
   static ringState(r: Readonly<RingFx>): { radius: number; alpha: number } {
     const t = Math.min(1, r.ageTicks / r.maxTicks);
     const eased = 1 - (1 - t) * (1 - t);
-    return { radius: Math.max(2, Math.round(r.maxRadius * eased)), alpha: 1 - t * t };
+    const startR = r.startRadius > 0 ? r.startRadius : 0;
+    return { radius: Math.max(2, Math.round(startR + (r.maxRadius - startR) * eased)), alpha: 1 - t * t };
   }
 
   activeCount(): number {
@@ -2301,11 +2729,29 @@ export class VfxSystem implements LivingWorldVfxSink {
       this.enemyMuzzles,
       this.arcBolts,
       this.napalmPlumes,
+      this.seekerTrails,
     ] as { active: boolean }[][]) {
       for (const s of p) if (s.active) n++;
     }
     return n;
   }
+}
+
+function weaponToMuzzleKind(weapon: string): MuzzleKind {
+  if (weapon.includes('flamer')) return 'flamer';
+  if (weapon.includes('beam')) return 'beam';
+  if (weapon.includes('flame')) return 'flame';
+  if (weapon.includes('seeker')) return 'seeker';
+  return 'spread';
+}
+
+function weaponAccentColors(weapon: string): readonly [number, number] {
+  if (weapon.includes('flamer')) return [RUNTIME_COLORS.flamerRing.color, RUNTIME_COLORS.sparkFlamerHot.color];
+  if (weapon.includes('beam')) return [RUNTIME_COLORS.sparkBeam.color, RUNTIME_COLORS.sparkBeamHot.color];
+  if (weapon.includes('flame')) return [RUNTIME_COLORS.torchRing.color, RUNTIME_COLORS.sparkTorchCrest.color];
+  if (weapon.includes('seeker')) return [RUNTIME_COLORS.sparkSeeker.color, RUNTIME_COLORS.sparkSeekerHot.color];
+  if (weapon.includes('spread')) return [RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.sparkHot.color];
+  return [RUNTIME_COLORS.levelRingEmerald.color, RUNTIME_COLORS.powerSpark.color];
 }
 
 function sizeToStage(size: SimEventSize): ExplosionStage {

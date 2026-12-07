@@ -14,6 +14,7 @@
  * - All cosmetic randomness lives in `VfxSystem` (isolated `vfxRng`).
  */
 import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture, TexturePool, type Filter } from 'pixi.js';
+import { hasActiveHammer } from '@content/boons';
 import { BOSSES } from '@content/bosses';
 import {
   RENDER_H,
@@ -26,7 +27,7 @@ import {
 import { ENEMIES } from '@content/enemies';
 import { isLiveryId, needsCoopLiveryContrastTrim } from '@content/liveries';
 import type { ActiveBoonEntry, AirframeId, LiveryId, SectorId, WingmanKind } from '@content/types';
-import { FX_SCALE } from '@sim/constants';
+import { FX_SCALE, PILOT_SENTINEL_ID } from '@sim/constants';
 import type { EnemyBulletSlot, EnemySlot, PickupKind } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { hasActiveEnemyBullets, type ActiveBannerView } from './arcadeBanners';
@@ -380,13 +381,13 @@ const AIRFRAME_IDS: readonly AirframeId[] = [
   'chassis_phantom',
 ];
 
-type WingtipPipBankTable = Readonly<Record<BankIdx, Readonly<Record<2 | 3 | 4, readonly WingtipPip[]>>>>;
+type WingtipPipBankTable = Readonly<Record<BankIdx, Readonly<Record<2 | 3 | 4 | 5 | 6, readonly WingtipPip[]>>>>;
 
 function buildWingtipPipTable(): Readonly<Record<AirframeId, WingtipPipBankTable>> {
   const table = {} as Record<AirframeId, WingtipPipBankTable>;
   for (const af of AIRFRAME_IDS) {
     const spec = AIRFRAME_WING_PIPS[af];
-    const perBank = {} as Record<BankIdx, Readonly<Record<2 | 3 | 4, readonly WingtipPip[]>>>;
+    const perBank = {} as Record<BankIdx, Readonly<Record<2 | 3 | 4 | 5 | 6, readonly WingtipPip[]>>>;
     for (const bank of BANK_INDICES) {
       const row = spec.banks[bank];
       const lv2: readonly WingtipPip[] = Object.freeze([
@@ -405,7 +406,22 @@ function buildWingtipPipTable(): Readonly<Record<AirframeId, WingtipPipBankTable
         Object.freeze({ dx: row.innerL, dy: spec.dy, w: 2 as const, gold: true }),
         Object.freeze({ dx: row.innerR - 1, dy: spec.dy, w: 2 as const, gold: true }),
       ]);
-      perBank[bank] = Object.freeze({ 2: lv2, 3: lv3, 4: lv4 });
+      const lv5: readonly WingtipPip[] = Object.freeze([
+        Object.freeze({ dx: row.tipL, dy: spec.dy, w: 2 as const, gold: true }),
+        Object.freeze({ dx: row.tipR - 1, dy: spec.dy, w: 2 as const, gold: true }),
+        Object.freeze({ dx: row.innerL, dy: spec.dy, w: 2 as const, gold: true }),
+        Object.freeze({ dx: row.innerR - 1, dy: spec.dy, w: 2 as const, gold: true }),
+        Object.freeze({ dx: -1, dy: spec.dy - 2, w: 2 as const, gold: false }),
+      ]);
+      const lv6: readonly WingtipPip[] = Object.freeze([
+        Object.freeze({ dx: row.tipL, dy: spec.dy, w: 2 as const, gold: true }),
+        Object.freeze({ dx: row.tipR - 1, dy: spec.dy, w: 2 as const, gold: true }),
+        Object.freeze({ dx: row.innerL, dy: spec.dy, w: 2 as const, gold: true }),
+        Object.freeze({ dx: row.innerR - 1, dy: spec.dy, w: 2 as const, gold: true }),
+        Object.freeze({ dx: -2, dy: spec.dy - 2, w: 1 as const, gold: true }),
+        Object.freeze({ dx: 1, dy: spec.dy - 2, w: 1 as const, gold: true }),
+      ]);
+      perBank[bank] = Object.freeze({ 2: lv2, 3: lv3, 4: lv4, 5: lv5, 6: lv6 });
     }
     table[af] = Object.freeze(perBank);
   }
@@ -417,8 +433,8 @@ const WINGTIP_PIP_TABLE: Readonly<Record<AirframeId, WingtipPipBankTable>> = bui
 
 /**
  * Wingtip energy pips for a weapon level: Lv 1 none, Lv 2 two tip lights, Lv 3 four lights
- * (tips + inner), Lv 4 bright gold wings (four 2 px gold bars). `bank`: negative = left wing
- * low, positive = right wing low (`-2..+2` matching the 5-angle banked airframe art).
+ * (tips + inner), Lv 4 four 2 px gold wings, Lv 5 five luminous pips (4 gold + central overdrive),
+ * Lv 6 six gold-tipped luminous pips. `bank`: negative = left wing low, positive = right wing low.
  */
 export function wingtipPips(
   weaponLevel: number,
@@ -426,8 +442,19 @@ export function wingtipPips(
   airframeId: AirframeId = 'chassis_balanced',
 ): readonly WingtipPip[] {
   if (weaponLevel <= 1) return EMPTY_WINGTIP_PIPS;
-  const tier: 2 | 3 | 4 = weaponLevel >= 4 ? 4 : weaponLevel === 3 ? 3 : 2;
+  const tier: 2 | 3 | 4 | 5 | 6 =
+    weaponLevel >= 6 ? 6 : weaponLevel === 5 ? 5 : weaponLevel === 4 ? 4 : weaponLevel === 3 ? 3 : 2;
   return WINGTIP_PIP_TABLE[airframeId][bank][tier];
+}
+
+/** Socketed wing weapon pod sprite for weapon levels Lv 2..6 (`null` at Lv 1). */
+export function wingPodSpriteId(weaponLevel: number): SpriteId | null {
+  if (weaponLevel < 2) return null;
+  if (weaponLevel >= 6) return 'wing_pod_lv6';
+  if (weaponLevel === 5) return 'wing_pod_lv5';
+  if (weaponLevel === 4) return 'wing_pod_lv4';
+  if (weaponLevel === 3) return 'wing_pod_lv3';
+  return 'wing_pod_lv2';
 }
 
 /** Thermal flak ring radii (logical px). */
@@ -3595,12 +3622,15 @@ export class PixiRenderer {
         const ry = Math.round(sa.y * RENDER_SCALE);
         const ex = Math.round(sa.endX * RENDER_SCALE);
         const ey = Math.round(sa.endY * RENDER_SCALE);
-        const mx = Math.round((rx + ex) * 0.5 + (((sa.ageTicks & 1) === 0 ? 1 : -1) * 4));
-        const my = Math.round((ry + ey) * 0.5 + (((sa.ageTicks & 2) === 0 ? 1 : -1) * 4));
+        const isWildfire = sa.color === RUNTIME_COLORS.wildfireOuter.color;
+        const mx = Math.round((rx + ex) * 0.5 + (((sa.ageTicks & 1) === 0 ? 1 : -1) * (isWildfire ? 5 : 4)));
+        const my = Math.round(
+          (ry + ey) * 0.5 - (isWildfire ? 6 * RENDER_SCALE : 0) + (((sa.ageTicks & 2) === 0 ? 1 : -1) * 4),
+        );
         g.moveTo(rx, ry).lineTo(mx, my).lineTo(ex, ey)
           .stroke({ width: Math.max(2, sa.width * RENDER_SCALE), color: sa.color, alpha: 0.85 * fade });
         g.moveTo(rx, ry).lineTo(mx, my).lineTo(ex, ey)
-          .stroke({ width: 1.5, color: sa.coreColor, alpha: 0.95 * fade });
+          .stroke({ width: isWildfire ? 2 : 1.5, color: sa.coreColor, alpha: 0.95 * fade });
       } else {
         const steamId = STEAM_JET_SPRITES[Math.min(2, Math.floor(t * 3))]!;
         const s = this.place(pool, atlas, steamId, sa.x, sa.y);
@@ -3942,9 +3972,9 @@ export class PixiRenderer {
         sh.alpha = AIR_SHADOW_ALPHA * unitAlpha * pose.shadowAlpha;
       }
 
-      // Socketed wing weapon pods at Lv 2+ (foreshortened cleanly with roll angle)
-      if (p.weaponLevel >= 2) {
-        const podId: SpriteId = p.weaponLevel >= 4 ? 'wing_pod_lv4' : p.weaponLevel === 3 ? 'wing_pod_lv3' : 'wing_pod_lv2';
+      // Socketed wing weapon pods at Lv 2..6 (foreshortened cleanly with roll angle)
+      const podId = wingPodSpriteId(p.weaponLevel);
+      if (podId !== null) {
         const sockets = AIRFRAME_WING_POD_SOCKETS[airframeId];
         for (const [ox, oy] of sockets) {
           const sx = ox * bankSideScale(ox < 0 ? -1 : 1, bank5) * pose.scaleX;
@@ -4157,6 +4187,19 @@ export class PixiRenderer {
       s.scale.set(s.scale.x * np.scale * grow, s.scale.y * np.scale * grow);
       s.alpha = fade * 0.92;
     }
+    // Curved Macross vapor contrail pips for Volt-Seeker missiles on L5 (`0` L4 coverage cost, strictly under L6 bullets).
+    for (const st of this.vfx.seekerTrails) {
+      if (!st.active) continue;
+      const t = st.ageTicks / Math.max(1, st.maxTicks);
+      const fade = 1 - t;
+      const rad = Math.max(1.2, st.radius * (0.75 + 0.55 * t) * RENDER_SCALE);
+      g.circle(Math.round(st.x * RENDER_SCALE), Math.round(st.y * RENDER_SCALE), rad).fill({
+        color: st.color,
+        alpha: 0.42 * fade * fade,
+      });
+    }
+    // Enemy Inferno burn embers (`e.burnTicks > 0`), Beam Resonance halos, and Seeker Focus lock-reticle brackets on L5.
+    this.drawEnemyStatusAndLockFx(world, alpha);
     for (const sp of this.vfx.sparks) {
       if (!sp.active) continue;
       const s = pool.next(Texture.WHITE);
@@ -4265,11 +4308,15 @@ export class PixiRenderer {
       }
     }
 
-    // Power callouts (POWER +1!, LEVEL UP!, MAX POWER!, POM OVERCHARGE!) live on L5: crisp 2× outline, never above L6 bullets.
+    // Power callouts (POWER +1!, LV n!, MAX POWER!, OVERCHARGE +1000!, POM OVERCHARGE!) live on L5: crisp 2× outline, never above L6 bullets.
     for (const c of this.vfx.callouts) {
       if (!c.active || c.layer !== 'L5_ExplosionsPickups') continue;
-      const s = pool.next(this.textTexture(c.text, c.color));
+      const texScale: 1 | 2 = c.scale >= 2 ? 2 : 1;
+      const s = pool.next(this.textTexture(c.text, c.color, texScale));
       s.position.set(Math.round(c.x * RENDER_SCALE), Math.round(c.y * RENDER_SCALE));
+      if (texScale === 1 && c.scale !== 1) {
+        s.scale.set(c.scale, c.scale);
+      }
       s.alpha = Math.min(1, ((c.maxTicks - c.ageTicks) / c.maxTicks) * 3);
     }
 
@@ -4289,35 +4336,198 @@ export class PixiRenderer {
     this.bombFlash.alpha = this.vfx.bombFlashAlpha;
   }
 
-  /** Gold `power_step`, emerald+gold `power_level`, staggered `power_max` and the pilot-following MAX aura. */
+  /**
+   * L5 per-enemy burn embers (`e.burnTicks > 0`), `ham2_beam_resonance` tightening emerald-gold
+   * target halo rings, and `ham2_seeker_focus_overclock` lime-gold lock-reticle brackets.
+   */
+  private drawEnemyStatusAndLockFx(world: Readonly<WorldState>, alpha: number): void {
+    const g = this.fxGraphics;
+    const scrollSpeedFx = world.timeline.scrollSpeedFx;
+    const reduced = this.settings.reducedFlash;
+    const tick = this.vfx.vfxTick;
+
+    // 1. Flickering amber-orange burn embers over any active burning enemy (`e.burnTicks > 0`)
+    for (const en of world.pools.enemies) {
+      if (!en.active || en.hpSub <= 0 || en.burnTicks <= 0) continue;
+      const ex = interpEnemyX(en, alpha);
+      const ey = interpEnemyY(en, scrollSpeedFx, alpha);
+      if (ex < -24 || ex > PLAYFIELD_W + 24 || ey < -24 || ey > PLAYFIELD_H + 24) continue;
+      const r = Math.max(6, Math.min(20, fx(en.radiusFx)));
+      const rx = Math.round(ex * RENDER_SCALE);
+      const ry = Math.round(ey * RENDER_SCALE);
+      const glowAlpha = reduced ? 0.22 : 0.24 + 0.1 * Math.sin(((tick + en.uid * 5) * 2 * Math.PI) / 10);
+      g.circle(rx, ry, (r + 1.5) * RENDER_SCALE).stroke({
+        width: RENDER_SCALE,
+        color: RUNTIME_COLORS.burnEmber.color,
+        alpha: glowAlpha,
+      });
+      for (let k = 0; k < 3; k++) {
+        const phase = (tick + en.uid * 7 + k * 5) % 14;
+        const t = phase / 14;
+        const ox = Math.sin(en.uid * 1.7 + k * 2.1 + t * 4) * (r * 0.65);
+        const oy = r * 0.35 - t * (r * 1.15 + 4);
+        const emX = Math.round((ex + ox) * RENDER_SCALE);
+        const emY = Math.round((ey + oy) * RENDER_SCALE);
+        const hot = !reduced && ((k + (tick >> 1)) & 1) === 0;
+        const emSize = hot ? 4 : 3;
+        g.rect(emX - (emSize >> 1), emY - (emSize >> 1), emSize, emSize).fill({
+          color: hot ? RUNTIME_COLORS.burnEmberHot.color : RUNTIME_COLORS.burnEmber.color,
+          alpha: (1 - t) * (reduced ? 0.55 : 0.88),
+        });
+      }
+    }
+
+    // 2. Pilot-driven Hammer target telemetry (`ham2_beam_resonance` & `ham2_seeker_focus_overclock`)
+    for (const p of world.players) {
+      if (!isDrawnPilot(p)) continue;
+
+      // 2a. `ham2_beam_resonance`: tightening emerald-gold halo rings around locked target
+      if (hasActiveHammer(p.hammers, 'wpn_beam', 'ham2_beam_resonance')) {
+        let targetUid = -1;
+        let hits = 0;
+        for (let i = 0; i < p.beamGrazeCooldowns.length; i++) {
+          const entry = p.beamGrazeCooldowns[i]!;
+          if (entry.beamId === PILOT_SENTINEL_ID.BEAM_RESONANCE_TARGET) targetUid = entry.expiresTick;
+          else if (entry.beamId === PILOT_SENTINEL_ID.BEAM_RESONANCE_HITS) hits = entry.expiresTick;
+        }
+        if (targetUid > 0 && hits > 0) {
+          let target: Readonly<EnemySlot> | null = null;
+          for (const en of world.pools.enemies) {
+            if (en.active && en.hpSub > 0 && en.uid === targetUid) {
+              target = en;
+              break;
+            }
+          }
+          if (target !== null) {
+            const ex = interpEnemyX(target, alpha);
+            const ey = interpEnemyY(target, scrollSpeedFx, alpha);
+            const rx = Math.round(ex * RENDER_SCALE);
+            const ry = Math.round(ey * RENDER_SCALE);
+            const stacks = Math.min(6, Math.floor(hits / 20));
+            const rampT = Math.min(1, hits / 120);
+            const baseR = Math.max(8, Math.min(28, fx(target.radiusFx)));
+            const outerR = Math.round((baseR + 10 - 6 * rampT) * RENDER_SCALE);
+            const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin((tick * 2 * Math.PI) / 14);
+            const ringCol = stacks >= 3 ? RUNTIME_COLORS.resonanceGold.color : RUNTIME_COLORS.resonanceEmerald.color;
+            const ringAlpha = reduced ? 0.42 : 0.45 + 0.35 * pulse;
+            g.circle(rx, ry, outerR).stroke({ width: RENDER_SCALE, color: ringCol, alpha: ringAlpha });
+            if (stacks >= 2) {
+              const innerR = Math.max(4 * RENDER_SCALE, outerR - 4 * RENDER_SCALE);
+              g.circle(rx, ry, innerR).stroke({
+                width: RENDER_SCALE,
+                color: stacks >= 5 ? RUNTIME_COLORS.resonanceGold.color : RUNTIME_COLORS.resonanceEmerald.color,
+                alpha: ringAlpha * 0.72,
+              });
+            }
+            const rot = (tick * 0.06) % TWO_PI;
+            const tickLen = 3 * RENDER_SCALE;
+            for (let k = 0; k < 4; k++) {
+              const ang = rot + k * QUARTER_TURN;
+              const ca = Math.cos(ang);
+              const sa = Math.sin(ang);
+              g.moveTo(rx + ca * (outerR - 2), ry + sa * (outerR - 2))
+                .lineTo(rx + ca * (outerR + tickLen), ry + sa * (outerR + tickLen))
+                .stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.resonanceGold.color, alpha: ringAlpha });
+            }
+          }
+        }
+      }
+
+      // 2b. `ham2_seeker_focus_overclock` + FOCUS held: pulsing lime-gold lock-reticle brackets on nearest targeted foe
+      const focusHeld = (p.prevInputMask & INPUT_BIT.FOCUS) !== 0;
+      if (focusHeld && hasActiveHammer(p.hammers, 'wpn_seeker', 'ham2_seeker_focus_overclock')) {
+        let best: Readonly<EnemySlot> | null = null;
+        let bestAxis = Infinity;
+        let bestDistSq = Infinity;
+        for (const en of world.pools.enemies) {
+          if (!en.active || en.hpSub <= 0) continue;
+          if (en.x < 0 || en.x > PLAYFIELD_W * FX_SCALE || en.y < 0 || en.y > PLAYFIELD_H * FX_SCALE) continue;
+          if (en.bossPartId === null && !en.shutterOpen) continue;
+          if (en.bossPartId !== null && en.coreArmoredAtTickStart) continue;
+          const axis = Math.abs(en.x - p.x);
+          const dx = en.x - p.x;
+          const dy = en.y - p.y;
+          const distSq = dx * dx + dy * dy;
+          if (axis < bestAxis || (axis === bestAxis && distSq < bestDistSq)) {
+            best = en;
+            bestAxis = axis;
+            bestDistSq = distSq;
+          }
+        }
+        if (best !== null) {
+          const ex = interpEnemyX(best, alpha);
+          const ey = interpEnemyY(best, scrollSpeedFx, alpha);
+          const rx = Math.round(ex * RENDER_SCALE);
+          const ry = Math.round(ey * RENDER_SCALE);
+          const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin((tick * 2 * Math.PI) / 14);
+          const rad = Math.round((Math.max(8, Math.min(26, fx(best.radiusFx))) + 3 + (reduced ? 0 : 1.5 * pulse)) * RENDER_SCALE);
+          const arm = 5 * RENDER_SCALE;
+          const lAlpha = reduced ? 0.6 : 0.6 + 0.35 * pulse;
+          g.moveTo(rx - rad, ry - rad + arm).lineTo(rx - rad, ry - rad).lineTo(rx - rad + arm, ry - rad)
+            .moveTo(rx + rad - arm, ry - rad).lineTo(rx + rad, ry - rad).lineTo(rx + rad, ry - rad + arm)
+            .moveTo(rx - rad, ry + rad - arm).lineTo(rx - rad, ry + rad).lineTo(rx - rad + arm, ry + rad)
+            .moveTo(rx + rad - arm, ry + rad).lineTo(rx + rad, ry + rad).lineTo(rx + rad, ry + rad - arm)
+            .stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.lockBracket.color, alpha: lAlpha });
+          const pip = RENDER_SCALE;
+          g.rect(rx - rad - 1, ry - rad - 1, pip, pip)
+            .rect(rx + rad - 1, ry - rad - 1, pip, pip)
+            .rect(rx - rad - 1, ry + rad - 1, pip, pip)
+            .rect(rx + rad - 1, ry + rad - 1, pip, pip)
+            .fill({ color: RUNTIME_COLORS.lockBracketGold.color, alpha: lAlpha });
+        }
+      }
+    }
+  }
+
+  /** Gold `power_step`, weapon-tinted `power_level`, staggered `power_max`, `aoe_pulse`, and pilot-following MAX aura. */
   private drawPowerRing(r: Readonly<RingFx>): void {
     if (r.delayTicks > 0) return;
     const g = this.fxGraphics;
+    const reduced = this.settings.reducedFlash;
     if (r.kind === 'power_aura') {
       if (r.pilot === -1) return;
       const p: 0 | 1 = r.pilot;
       if (!this.shipDrawn[p]) return;
       const x = Math.round(this.shipX[p] * RENDER_SCALE);
       const y = Math.round(this.shipY[p] * RENDER_SCALE);
-      const pulse = this.vfx.auraPulse();
+      const pulse = reduced ? 0.5 : this.vfx.auraPulse();
       const fade = Math.min(1, (r.maxTicks - r.ageTicks) / 15);
-      g.circle(x, y, (r.maxRadius + (pulse > 0.75 ? 1 : 0)) * RENDER_SCALE).stroke({
+      const auraAlpha = reduced ? Math.min(0.42, (0.3 + 0.4 * pulse) * fade) : (0.3 + 0.4 * pulse) * fade;
+      g.circle(x, y, (r.maxRadius + (!reduced && pulse > 0.75 ? 1 : 0)) * RENDER_SCALE).stroke({
         width: RENDER_SCALE,
         color: r.color,
-        alpha: (0.3 + 0.4 * pulse) * fade,
+        alpha: auraAlpha,
       });
       return;
     }
     const { radius, alpha: ra } = VfxSystem.ringState(r);
-    const x = Math.round(r.x * RENDER_SCALE);
-    const y = Math.round(r.y * RENDER_SCALE);
+    const followPilot = r.kind === 'power_step' && r.pilot !== -1 && this.shipDrawn[r.pilot];
+    const x = Math.round((followPilot ? this.shipX[r.pilot as 0 | 1] : r.x) * RENDER_SCALE);
+    const y = Math.round((followPilot ? this.shipY[r.pilot as 0 | 1] : r.y) * RENDER_SCALE);
+    const maxAlpha = reduced ? 0.45 : 0.85;
+    if (r.kind === 'aoe_pulse') {
+      g.circle(x, y, radius * RENDER_SCALE).stroke({
+        width: 2 * RENDER_SCALE,
+        color: r.color,
+        alpha: Math.min(maxAlpha, ra * 0.8),
+      });
+      if (radius > 4) {
+        g.circle(x, y, Math.max(2, radius - 2) * RENDER_SCALE).stroke({
+          width: RENDER_SCALE,
+          color: RUNTIME_COLORS.sparkHot.color,
+          alpha: Math.min(maxAlpha * 0.7, ra * 0.45),
+        });
+      }
+      return;
+    }
     const width = (r.kind === 'power_step' ? 1 : 2) * RENDER_SCALE;
-    g.circle(x, y, radius * RENDER_SCALE).stroke({ width, color: r.color, alpha: ra * 0.85 });
+    g.circle(x, y, radius * RENDER_SCALE).stroke({ width, color: r.color, alpha: Math.min(maxAlpha, ra * maxAlpha) });
     if (r.kind !== 'power_step') {
+      const innerMax = reduced ? 0.3 : 0.5;
       g.circle(x, y, Math.max(1, radius - 3) * RENDER_SCALE).stroke({
         width: RENDER_SCALE,
         color: RUNTIME_COLORS.powerRingHi.color,
-        alpha: ra * 0.5,
+        alpha: Math.min(innerMax, ra * innerMax),
       });
     }
   }
@@ -4638,7 +4848,18 @@ export class PixiRenderer {
       }
       if (focus) {
         const ring = this.place(pool, atlas, 'graze_ring', lx, ly);
-        ring.alpha = 0.35;
+        ring.alpha = 0.58;
+        // Crisp 4-corner focusing chevron brackets on L7_PlayerHitboxes (unmistakable controller/keyboard FOCUS cue)
+        const pulse = this.settings.reducedFlash ? 0 : Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
+        const br = Math.round((15 + pulse * 1.2) * RENDER_SCALE);
+        const arm = 4 * RENDER_SCALE;
+        const bAlpha = this.settings.reducedFlash ? 0.72 : 0.86;
+        const bCol = RUNTIME_COLORS.focusBracket.color;
+        g.moveTo(rx - br, ry - br + arm).lineTo(rx - br, ry - br).lineTo(rx - br + arm, ry - br)
+          .moveTo(rx + br - arm, ry - br).lineTo(rx + br, ry - br).lineTo(rx + br, ry - br + arm)
+          .moveTo(rx - br, ry + br - arm).lineTo(rx - br, ry + br).lineTo(rx - br + arm, ry + br)
+          .moveTo(rx + br - arm, ry + br).lineTo(rx + br, ry + br).lineTo(rx + br, ry + br - arm)
+          .stroke({ width: RENDER_SCALE, color: bCol, alpha: bAlpha });
       }
       if (focus || this.settings.alwaysShowHitbox) {
         this.place(pool, atlas, p.pilot === 0 ? 'hitbox_p1' : 'hitbox_p2', lx, ly);
@@ -4743,8 +4964,12 @@ export class PixiRenderer {
       if (c.banner && suppressLegacyBanner) continue;
       // Strictly respect `settings.reducedFlash` (zero unconditional blink!).
       if (c.banner && !this.settings.reducedFlash && ((c.ageTicks >> 3) & 1) === 1) continue;
-      const s = pool.next(this.textTexture(c.text, c.color));
+      const texScale: 1 | 2 = c.scale >= 2 ? 2 : 1;
+      const s = pool.next(this.textTexture(c.text, c.color, texScale));
       s.position.set(Math.round(c.x * RENDER_SCALE), Math.round(c.y * RENDER_SCALE));
+      if (texScale === 1 && c.scale !== 1) {
+        s.scale.set(c.scale, c.scale);
+      }
       const fade = c.banner ? 1 : Math.min(1, ((c.maxTicks - c.ageTicks) / c.maxTicks) * 3);
       s.alpha = fade;
     }

@@ -755,9 +755,9 @@ function bakeDroneMicroMissile(includeNormals: boolean): BakedSprite2x {
   // Panel rivets & rear thruster glow
   px.rivet(5, 8, ENEMY.rivet, ENEMY.steelDeep);
   px.rivet(13, 8, ENEMY.rivet, ENEMY.steelDeep);
-  px.rect(8, 16, 4, 2, WEAPON.flame.mid, 255, 0.5);
-  px.setEmissive(9, 17, WEAPON.flame.core, 210);
-  px.setEmissive(10, 17, WEAPON.flame.core, 210);
+  px.rect(8, 16, 4, 2, WEAPON.flamer.mid, 255, 0.5);
+  px.setEmissive(9, 17, WEAPON.flamer.hot, 210);
+  px.setEmissive(10, 17, WEAPON.flamer.hot, 210);
   px.outline(ENEMY.outline, 1, false);
   return px.finalize('drone_micro_missile', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
