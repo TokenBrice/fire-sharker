@@ -229,7 +229,7 @@ describe('HUD weapon tier telemetry (v0.4)', () => {
     expect(q(c, 'hud-levelup-p1')).toBeNull();
   });
 
-  it('MAX tier (Lv 6) hides the next-tier pips/hint and shows MAX · OC x/3 counter + live FOCUS pill when focused', () => {
+  it('MAX tier (Lv 6) hides the next-tier pips/hint and shows MAX · OC x/3 counter + live DODGE pill when focused', () => {
     const base = makeHudSnapshot();
     const p1: PilotHudSnapshot = {
       ...base.pilots[0],
@@ -252,7 +252,9 @@ describe('HUD weapon tier telemetry (v0.4)', () => {
     expect(q(c, 'hud-pom-p1')?.textContent).toContain('MAX · OC 2/3');
     expect(q(c, 'hud-power-tag-p1')?.textContent).toBe('MAX · OC 2/3');
     expect(q(c, 'hud-pilot-p1')?.dataset['focus']).toBe('on');
-    expect(q(c, 'hud-focus-p1')?.textContent).toContain('FOCUS');
+    // v0.6 Precision Dodge: the pill keeps its `hud-focus-p1` testId + `data-focus` but reads DODGE (zero weapon FOCUS copy).
+    expect(q(c, 'hud-focus-p1')?.textContent).toContain('DODGE');
+    expect(q(c, 'hud-focus-p1')?.textContent).not.toContain('FOCUS');
   });
 
   it('v0.5 HUD: renders Flamer Hammers, Sponsor counts, S5 Chilled/Crosswind debuffs, reduced-flash/CVD attributes, and audioAlertBanners captions', () => {
