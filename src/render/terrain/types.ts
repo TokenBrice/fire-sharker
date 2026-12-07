@@ -6,8 +6,11 @@
  *  - `src/render/terrain/terrainRibbon.ts`
  *  - `src/render/livingWorld.ts`, `src/render/vfx.ts`, `src/render/renderer.ts`
  */
+import type { SectorTilemapDef, SemanticTileKind } from '@content/types';
 import type { BiomeSectorId, BiomeThemeDef } from '../biomes';
 import { PLAYFIELD_H } from '../palette';
+
+export type { SectorTilemapDef, SemanticTileKind };
 
 /** Deterministic bridge placement cadence along world-Y (logical px). */
 export const BRIDGE_OFFSET_Y = 390;
