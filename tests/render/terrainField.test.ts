@@ -1193,7 +1193,12 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
   });
 
   it('P0-5 / WT4-Rem P0-3 & P1-3 Real-Sim S2–S6 Zero-Spawn-Surface-Mismatch & S5 Cryo-Carrier Tread Gate: 0 ground/sea/rail/slag/oasis/crevasse/deck mismatches across live stepped runs', () => {
-    const S2_SEA_VESSELS = new Set(['enemy_gunboat', 'enemy_destroyer', 'enemy_sea_convoy']);
+    const S2_SEA_VESSELS = new Set([
+      'enemy_gunboat',
+      'enemy_destroyer',
+      'enemy_sea_convoy',
+      'enemy_heavy_cruiser',
+    ]);
     const S3_RAIL_UNITS = new Set(['enemy_rail_locomotive', 'enemy_rail_flak_car', 'enemy_rail_cannon_car']);
 
     const runs: readonly {
@@ -1259,7 +1264,12 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
           let bad = false;
 
           if (run.sectorId === 'sec_2_azure_armada') {
-            if (S2_SEA_VESSELS.has(e.enemyId)) {
+            const parent =
+              e.parentEnemyUid >= 0
+                ? world.pools.enemies.find((p) => p.active && p.uid === e.parentEnemyUid)
+                : undefined;
+            const effectiveId = parent?.enemyId ?? e.enemyId;
+            if (S2_SEA_VESSELS.has(effectiveId)) {
               bad = surf !== 'water';
             } else {
               bad = isNonSolidSurface(surf);

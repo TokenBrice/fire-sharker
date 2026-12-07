@@ -1047,17 +1047,15 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
  * Frozen v0.6 per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot,
  * `GOLDEN_SECTOR_SEEDS`). Asserted across Node, Chromium, and Firefox so any cross-engine
  * determinism drift fails immediately even if all engines drift identically.
- * Re-frozen for Wave 2A (`STATE_SCHEMA` v5: splines, formations, scroll_map, linked turrets) and again for
- * Wave 2 remediation (`STATE_SCHEMA` v5 + `timeline.sectorStartScrollPxFx`; the Rem-2A sim fixes themselves
- * leave every core-sector trajectory bit-identical).
+ * Re-frozen for Wave 3 final Core Sectors 1–6 Toaplan spline/formation/heavy-vehicle overhaul.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0xd327f149,
-  sec_2_azure_armada: 0x0b4a0e86,
-  sec_3_foundry_rail: 0x0ab331b5,
-  sec_4_scorched_dune: 0x592e767d,
-  sec_5_frostbound_perimeter: 0xafd4cb57,
-  sec_6_sky_citadel: 0x1bb3467b,
+  sec_1_emerald_foothills: 0xbdf226af,
+  sec_2_azure_armada: 0xf083c77f,
+  sec_3_foundry_rail: 0xc11a44f5,
+  sec_4_scorched_dune: 0x0c5fd469,
+  sec_5_frostbound_perimeter: 0x36c0e99b,
+  sec_6_sky_citadel: 0x6dc17797,
 };
 
 export interface SectorGoldenReplayOptions {
