@@ -404,17 +404,17 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
           audioAlertBanners: true,
           colorBlindMode: 'deuteranopia',
           stickDeadzone: 0.25,
-          p1Keys: {
-            up: 'KeyW',
-            down: 'KeyS',
-            left: 'KeyA',
-            right: 'KeyD',
-            fire: 'KeyZ',
-            focus: 'ShiftLeft',
-            bomb: 'KeyX',
-            swap: 'KeyC',
-            active: 'KeyV',
-            autofireToggle: 'KeyF',
+          keyBindings: {
+            moveUp: ['KeyI'],
+            moveDown: ['KeyK'],
+            moveLeft: ['KeyJ'],
+            moveRight: ['KeyL'],
+            fire: ['KeyZ'],
+            focus: ['ShiftLeft'],
+            bomb: ['KeyX'],
+            swap: ['KeyC'],
+            active: ['KeyV'],
+            autofireToggle: ['KeyF'],
           },
         },
       };
@@ -512,6 +512,8 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     expect(upgraded.saveV3.settings.displayScaleMode).toBe('integer');
     expect(upgraded.saveV3.settings.alwaysShowHitbox).toBe(true);
     expect(upgraded.saveV3.settings.defaultAutofire).toBe(true);
+    expect(upgraded.saveV3.settings.keyBindings.moveUp).toEqual(['KeyI']);
+    expect(upgraded.saveV3.settings.keyBindings.autofireToggle).toEqual(['KeyF']);
 
     // Preserved settings reflected immediately on Title DOM!
     await expect(page.getByTestId('title-screen')).toHaveAttribute('data-reduced-flash', 'on');
@@ -1033,6 +1035,7 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     await expect(page.getByTestId('hud-audio-caption')).toContainText(/KLAXON/i);
 
     // Enable reducedFlash -> verify data-reduced-flash="on" & CSS strobe animation suppressed!
+    // Re-trigger reducedFlash immediately while WARNING! banner is visible so assertion never skips!
     await page.evaluate(async () => {
       const dbg = window.__fireSharkerDebug!;
       await dbg.seedSaveForTest({
@@ -1047,15 +1050,16 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     const flashCheck = await page.evaluate(() => {
       const root = document.querySelector<HTMLElement>('[data-reduced-flash]');
       const warn = document.querySelector<HTMLElement>('.fs-boss-warning');
+      const warnText = document.querySelector<HTMLElement>('.fs-boss-warning-text');
       return {
         attr: root?.getAttribute('data-reduced-flash') ?? null,
         animName: warn ? window.getComputedStyle(warn).animationName : null,
+        textAnimName: warnText ? window.getComputedStyle(warnText).animationName : null,
       };
     });
     expect(flashCheck.attr).toBe('on');
-    if (flashCheck.animName !== null) {
-      expect(flashCheck.animName).toBe('none');
-    }
+    expect(flashCheck.animName, 'boss warning banner must be mounted when checking reducedFlash').toBe('none');
+    expect(flashCheck.textAnimName, 'boss warning text pulse must be suppressed under reducedFlash').toBe('none');
 
     // Wait for Otakebi entry to finish -> verify airBossVisibleSprites > 0 and VRAM within budget!
     await page.waitForFunction(

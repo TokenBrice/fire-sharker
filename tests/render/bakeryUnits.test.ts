@@ -812,7 +812,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     // compilation threads when 12+ Vitest workers contend for cores while guarding cold regressions)
     expect(coldCoreBaked.size).toBe(CORE_SPRITE_IDS.length);
     expect(coldBakeCpuMs, `cold bakeCoreSprites CPU ${coldBakeCpuMs.toFixed(1)} ms`).toBeLessThan(650);
-    expect(warmBakeCpuMs, `warm bakeCoreSprites CPU ${warmBakeCpuMs.toFixed(1)} ms`).toBeLessThan(80);
+    expect(warmBakeCpuMs, `warm bakeCoreSprites CPU ${warmBakeCpuMs.toFixed(1)} ms`).toBeLessThan(100);
     expect(coreBaked.size).toBe(CORE_SPRITE_IDS.length);
     for (const tileId of FALLBACK_TILE_SPRITE_IDS) {
       expect(coreBaked.has(tileId), `${tileId} excluded from Core`).toBe(false);

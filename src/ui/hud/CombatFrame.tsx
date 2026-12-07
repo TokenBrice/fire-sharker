@@ -460,7 +460,12 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
   const activeSponsors = SPONSOR_ORDER.filter((sp) => (p.build.sponsorCounts[sp] ?? 0) > 0);
   const hasDebuff = p.build.chilled || p.build.windDir !== 0;
   const puristArmed = s.saveV3.contracts.armedId === 'contract_purist_run';
-  const shieldCooldownSec = (s.saveV3.mirrorRanks.mirror_shield_cap ?? 0) >= 1 && !puristArmed ? 32 : 40;
+  const shieldCooldownSec =
+    p.minChargeRechargeTicks !== undefined
+      ? Math.round(p.minChargeRechargeTicks / 60)
+      : (s.saveV3.mirrorRanks.mirror_shield_cap ?? 0) >= 1 && !puristArmed
+        ? 32
+        : 40;
 
   return (
     <section

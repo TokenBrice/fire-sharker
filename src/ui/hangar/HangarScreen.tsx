@@ -102,12 +102,12 @@ export function MirrorPerksSummary({
   mirrorRanks,
   airframeId,
   armedContractId,
-  showTechTreeHint = false,
+  techTreeHint = null,
 }: {
   readonly mirrorRanks: SquadronSaveV3['mirrorRanks'];
   readonly airframeId?: AirframeId;
   readonly armedContractId?: string | null;
-  readonly showTechTreeHint?: boolean;
+  readonly techTreeHint?: string | null;
 }) {
   const perks = mirrorActivePerks(mirrorRanks, {
     ...(airframeId !== undefined ? { airframeId } : {}),
@@ -134,9 +134,9 @@ export function MirrorPerksSummary({
       ) : (
         <div className="fs-mirror-perks-empty">
           <span>NO MIRROR NODES UNLOCKED YET</span>
-          {showTechTreeHint && (
+          {techTreeHint !== null && (
             <span className="fs-mirror-perks-hint" data-testid="mirror-perks-hint">
-              TECH TREE [E / RB]
+              {techTreeHint}
             </span>
           )}
         </div>
@@ -950,7 +950,13 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
               mirrorRanks={save.mirrorRanks}
               airframeId={bayAirframe}
               armedContractId={save.contracts.armedId}
-              showTechTreeHint={activeTab.id !== 'tech_tree'}
+              techTreeHint={
+                activeTab.id === 'loadout'
+                  ? 'TECH TREE [E / RB]'
+                  : activeTab.id === 'squadron'
+                    ? 'TECH TREE [Q / LB]'
+                    : null
+              }
             />
           </section>
 

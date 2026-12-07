@@ -1632,7 +1632,9 @@
    ========================================================================== */
 
 .fs-pause { width: min(980px, 94vw); max-width: min(980px, 94vw); max-height: 100%; }
+.fs-pause.is-coop { width: min(1224px, 96vw); max-width: min(1224px, 96vw); padding: 14px 16px 14px; gap: 8px; }
 .fs-pause-cols { display: grid; grid-template-columns: minmax(310px, 0.72fr) minmax(0, 1.28fr); gap: 14px; min-height: 0; }
+.fs-pause.is-coop .fs-pause-cols { grid-template-columns: 336px minmax(0, 1fr); gap: 12px; }
 .fs-pause-left,
 .fs-pause-right { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .fs-pause .fs-menu .fs-btn { min-height: 32px; font-size: var(--t-label); }
@@ -1654,22 +1656,30 @@
 .fs-run-pilot.is-p2 { border-left-color: var(--p2); }
 .fs-run-pilot-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
 .fs-run-pilot .fs-build-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.fs-run-pilot.is-coop .fs-build-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; align-items: stretch; }
 .fs-run-pilot .fs-build-chips li {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
   padding: 2px 6px;
   font-size: 11px;
   line-height: 1.2;
   max-width: 100%;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
 }
-.fs-run-pilot.is-coop .fs-build-chips li {
-  flex: 1 1 calc(50% - 4px);
-  max-width: calc(50% - 2px);
+.fs-run-pilot .fs-build-chips .fs-chip-sp,
+.fs-run-pilot .fs-build-chips .fs-chip-rk {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.fs-run-pilot .fs-build-chips .fs-chip-rk { margin-left: auto; }
+.fs-run-pilot .fs-build-chips .fs-chip-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 .fs-run-weapon { font: 700 var(--t-h3)/1 var(--font-display); letter-spacing: 0.04em; color: var(--hue, var(--ink)); }
 .fs-run-salvage { display: flex; justify-content: space-between; align-items: baseline; }

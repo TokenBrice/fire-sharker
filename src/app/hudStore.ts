@@ -68,7 +68,13 @@ export interface PilotHudSnapshot {
   readonly bombFragmentPercent: number;
   readonly capacitorLockoutTicks: number;
   readonly chargeMintCooldownTicks: number;
+  /** Active sortie's effective min shield-mint cooldown ticks (honors Boss Practice / Purist rules). */
+  readonly minChargeRechargeTicks?: number;
   readonly activeWeaponId: WeaponId;
+  /** Active sortie's primary weapon ID (reflects Flight Deck launch override, never stale Hangar save). */
+  readonly primaryWeaponId?: WeaponId;
+  /** Active weapon slot (0 = primary, 1 = secondary). */
+  readonly activeWeaponSlot?: 0 | 1;
   readonly activeEvolutionId: EvolutionId | null;
   readonly secondaryWeaponId: WeaponId | null;
   readonly weaponLevel: WeaponLevel;

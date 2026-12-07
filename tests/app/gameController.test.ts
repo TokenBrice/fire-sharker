@@ -2544,6 +2544,7 @@ describe('GameController Phase 1 committee regression suite', () => {
       ['sec_1_emerald_foothills', 4, 590, 'IRON VANGUARD GUNSHIP'],
       ['sec_2_azure_armada', 3, 650, 'ARMADA COMMAND DESTROYER'],
       ['sec_3_foundry_rail', 4, 640, 'ARMORED SIEGE LOCOMOTIVE'],
+      ['sec_4_scorched_dune', 4, 650, 'DUNE FORTRESS GUNSHIP'],
       ['sec_5_frostbound_perimeter', 4, 690, 'PERMAFROST INTERCEPTOR'],
       ['sec_6_sky_citadel', 4, 700, 'CITADEL ESCORT FRIGATE'],
     ];
@@ -2821,5 +2822,97 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(snap3.mirrorNodes).not.toBe(snap2.mirrorNodes);
     expect(snap3.p1Budget).not.toBe(snap2.p1Budget);
     expect(snap3.p2Budget).not.toBe(snap2.p2Budget);
+  });
+
+  it('Final Council P0-1: co-op draft completion auto-pauses before advancing combat if P1 pad disconnected during draft', async () => {
+    const pad0 = {
+      index: 0,
+      id: 'Xbox Pad 0',
+      connected: true,
+      mapping: 'standard',
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 16 }, () => ({ pressed: false, touched: false, value: 0 })),
+      timestamp: 0,
+    } as unknown as Gamepad;
+    let pads: (Gamepad | null)[] = [pad0];
+    Object.defineProperty(navigator, 'getGamepads', {
+      configurable: true,
+      value: () => pads,
+    });
+    try {
+      const c = await bootFresh({ disableRenderer: true });
+      const dbg = window.__fireSharkerDebug!;
+      const internal = c as unknown as ControllerInternals;
+      internal.inputPoller.update();
+      await dbg.seedSaveForTest({
+        coopModeEnabled: true,
+        mirrorRanks: { ...dbg.getSnapshot().saveV3.mirrorRanks, mirror_vanguard_drop: 1 },
+      });
+      c.swapCoopInputSources(); // P1 = pad0, P2 = keyboard
+      internal.inputPoller.update();
+      c.startSortie({ mode: 'coop', p1PrimaryWeapon: 'wpn_spread', startWeaponLevel: 1 });
+      const world = dbg.getWorldState()!;
+      expect(world.phase).toBe('RetrofitOffer');
+      const tickAtDraft = world.tick;
+
+      // P1 confirms on pad, then disconnects pad while P2 is still choosing on keyboard.
+      c.submitDraftPick(0, 'pick_0');
+      expect(world.phase).toBe('RetrofitOffer');
+      pads = [null];
+      internal.inputPoller.update();
+      expect(dbg.getSnapshot().coopInputStatus.valid).toBe(false);
+      expect(dbg.getSnapshot().coopInputStatus.p1Source).toBe('none');
+      expect(dbg.getSnapshot().coopInputStatus.p2Source).toBe('keyboard');
+
+      // P2 finishes draft on keyboard -> combat MUST enter paused state immediately (zero combat ticks advance).
+      c.submitDraftPick(1, 'pick_0');
+      const snap = dbg.getSnapshot();
+      expect(snap.phase).toBe('Playing');
+      expect(snap.paused).toBe(true);
+      expect(snap.coopInputStatus.valid).toBe(false);
+      expect(world.tick).toBe(tickAtDraft);
+    } finally {
+      delete (navigator as unknown as Record<string, unknown>).getGamepads;
+    }
+  });
+
+  it('Final Council P1-1 & P1-2: PilotHudSnapshot publishes active primary/slot & Boss Practice 32s cooldown', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    await dbg.seedSaveForTest({
+      mirrorRanks: {
+        ...dbg.getSnapshot().saveV3.mirrorRanks,
+        mirror_dual_hardpoint: 1,
+        mirror_shield_cap: 1,
+      },
+      p1Loadout: {
+        airframeId: 'chassis_balanced',
+        primaryWeaponId: 'wpn_spread',
+        secondaryWeaponId: 'wpn_beam',
+      },
+      contracts: { armedId: 'contract_purist_run', completedIds: [] },
+      unlockedBossPractice: ['boss_s1_colossus'],
+    });
+
+    // Launch Boss Practice overriding primary to wpn_rail (over saved wpn_spread/wpn_beam) while Purist is armed in Hangar.
+    c.startSortie({
+      mode: 'solo',
+      p1PrimaryWeapon: 'wpn_rail',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 2 },
+    });
+    const w = dbg.getWorldState()!;
+    // Swap to secondary (wpn_beam) -> primaryWeaponId MUST remain wpn_rail (not stale saved wpn_spread!).
+    w.players[0].activeWeaponSlot = 1;
+    internal.stepWorldOnce(w, 0, 0);
+    internal.stepWorldOnce(w, 0, 0);
+    const snap = dbg.getSnapshot();
+    expect(snap.pilots[0].activeWeaponId).toBe('wpn_beam');
+    expect(snap.pilots[0].primaryWeaponId).toBe('wpn_rail');
+    expect(snap.pilots[0].activeWeaponSlot).toBe(1);
+    expect(snap.pilots[0].secondaryWeaponId).toBe('wpn_beam');
+    // Boss Practice keeps Mirror enabled -> minChargeRechargeTicks MUST be 1,920 (32s), not 2,400 (40s)!
+    expect(snap.pilots[0].minChargeRechargeTicks).toBe(1_920);
   });
 });

@@ -677,3 +677,62 @@ describe('P1-7 + P1-8: Seeker/Rail preview parity & retired schematic sockets re
     expect(Object.keys(SOCKET_LABEL)).toEqual(['primary', 'secondary']);
   });
 });
+
+describe('Final Release Council fixes: Pause chips, active-run weapon/cooldown, Squadron hint', () => {
+  it('Pause & Draft show active-run Flight Deck primary override as 2ND after swap (never stale saved Hangar weapon)', () => {
+    const base = makeHudSnapshot({ screen: 'combat', paused: true });
+    const snap = makeHudSnapshot({
+      screen: 'combat',
+      paused: true,
+      saveV3: {
+        ...base.saveV3,
+        p1Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_spread', secondaryWeaponId: 'wpn_beam' },
+      },
+      pilots: [
+        {
+          ...base.pilots[0],
+          activeWeaponId: 'wpn_beam',
+          primaryWeaponId: 'wpn_rail',
+          activeWeaponSlot: 1,
+          secondaryWeaponId: 'wpn_beam',
+        },
+        base.pilots[1],
+      ],
+    });
+    const c = mount(createElement(PauseOverlay, { snapshot: snap, actions: mockActions() }));
+    expect(byId(c, 'pause-weapons-p1').textContent).toContain('2ND RAIL');
+    expect(byId(c, 'pause-weapons-p1').textContent).not.toContain('2ND SPREAD');
+  });
+
+  it('CombatFrame reads active-run minChargeRechargeTicks (32s in Boss Practice even when Purist is armed in Hangar)', () => {
+    const base = makeHudSnapshot({ screen: 'combat' });
+    const snap = makeHudSnapshot({
+      screen: 'combat',
+      saveV3: {
+        ...base.saveV3,
+        mirrorRanks: { ...base.saveV3.mirrorRanks, mirror_shield_cap: 1 },
+        contracts: { armedId: 'contract_purist_run', completedIds: [] },
+      },
+      pilots: [
+        {
+          ...base.pilots[0],
+          shieldCharges: 0,
+          chargeMintCooldownTicks: 1_920,
+          minChargeRechargeTicks: 1_920,
+        },
+        base.pilots[1],
+      ],
+    });
+    const c = mount(createElement(CombatFrame, { snapshot: snap, actions: mockActions(), canvasMountRef: { current: null } }));
+    expect(byId(c, 'hud-pilot-p1').textContent).toContain('32s COOLDOWN');
+    expect(byId(c, 'hud-pilot-p1').textContent).not.toContain('40s COOLDOWN');
+  });
+
+  it('Hangar empty Mirror hint switches to TECH TREE [Q / LB] when viewing Squadron tab', () => {
+    const snap = makeHudSnapshot({ screen: 'hangar' });
+    const c = mount(createElement(HangarScreen, { snapshot: snap, actions: mockActions() }));
+    expect(byId(c, 'mirror-perks-hint').textContent).toBe('TECH TREE [E / RB]');
+    act(() => byId(c, 'hangar-tab-squadron').click());
+    expect(byId(c, 'mirror-perks-hint').textContent).toBe('TECH TREE [Q / LB]');
+  });
+});

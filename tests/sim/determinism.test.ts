@@ -19,6 +19,7 @@ import { stepWorld } from '@sim/step';
 import { cloneWorldState, computeStateHash, restoreWorldState, type WorldState } from '@sim/state/world';
 import { openRetrofitOffer } from '@sim/systems/progression';
 import { describe, expect, it } from 'vitest';
+import { GOLDEN_SECTOR_HASHES, generateSectorGoldenReplayJson } from './bots/campaignBots';
 import {
   GOLDEN_REPLAY_SEED,
   LOW_HOLD_MIN_Y_FX,
@@ -359,6 +360,13 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
           `lowHold boss-fight parity ${WEAPON_TRINITY[i]} seed ${seed} (${bossFightTicks[i]} vs median ${medianBoss})`,
         ).toBeLessThanOrEqual(0.30);
       }
+    }
+  });
+
+  it('v0.4 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES across all 6 sectors', () => {
+    for (const sectorId of CONTENT_REGISTRY.sectorOrder) {
+      const replay = decodeReplayJson(generateSectorGoldenReplayJson(sectorId));
+      expect(replay.finalStateHash, `${sectorId} frozen Node golden hash`).toBe(GOLDEN_SECTOR_HASHES[sectorId]);
     }
   });
 });

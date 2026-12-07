@@ -200,7 +200,8 @@ function PilotLine({
             const def = HAMMERS[h.hammerId];
             return (
               <li key={`${h.weaponId}-${h.hammerId}`} className="is-hammer">
-                <Icon name="hammer" size={10} /> {(def?.name ?? h.hammerId).toUpperCase()}
+                <Icon name="hammer" size={10} />
+                <span className="fs-chip-name">{(def?.name ?? h.hammerId).toUpperCase()}</span>
               </li>
             );
           })}
@@ -210,9 +211,9 @@ function PilotLine({
             const tone = def ? SPONSOR_TONE[def.sponsorId] : 'cyan';
             return (
               <li key={entry.boonId} className={cx('is-boon', `tone-${tone}`, def?.isDuo && 'is-duo')}>
-                {sp !== null && <em>{sp.shortName}</em>}{' '}
-                {(def?.name ?? entry.boonId).toUpperCase()}{' '}
-                <span>{def?.isDuo ? 'DUO' : `RK ${entry.rank}`}</span>
+                {sp !== null && <em className="fs-chip-sp">{sp.shortName}</em>}
+                <span className="fs-chip-name">{(def?.name ?? entry.boonId).toUpperCase()}</span>
+                <span className="fs-chip-rk">{def?.isDuo ? 'DUO' : `RK ${entry.rank}`}</span>
               </li>
             );
           })}

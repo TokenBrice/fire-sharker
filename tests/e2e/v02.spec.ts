@@ -183,6 +183,9 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
     const errors: string[] = [];
     const blockedExternal: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+    });
 
     // Block every external HTTP(S) request to prove Fontsource Chakra Petch + JetBrains Mono load 100% offline.
     await page.route('**/*', (route) => {

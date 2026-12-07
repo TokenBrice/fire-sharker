@@ -98,6 +98,7 @@ import {
   armContractV3,
   computeLoadoutPowerBudget,
   equipLiveryV3,
+  mirrorMinChargeRechargeTicks,
   purchaseLiveryV3,
   resolvePilotLoadoutV3,
   unlockAirframeV3,
@@ -282,6 +283,15 @@ const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
   boss_s6_otakebi: 'OTAKEBI // AERIAL CITADEL',
 };
 
+const SECTOR_MINI_BOSS_BANNER_SUBTITLE: Readonly<Partial<Record<SectorId, string>>> = {
+  sec_1_emerald_foothills: 'IRON VANGUARD GUNSHIP',
+  sec_2_azure_armada: 'ARMADA COMMAND DESTROYER',
+  sec_3_foundry_rail: 'ARMORED SIEGE LOCOMOTIVE',
+  sec_4_scorched_dune: 'DUNE FORTRESS GUNSHIP',
+  sec_5_frostbound_perimeter: 'PERMAFROST INTERCEPTOR',
+  sec_6_sky_citadel: 'CITADEL ESCORT FRIGATE',
+};
+
 const MINI_BOSS_BANNER_SUBTITLE: Readonly<Record<string, string>> = {
   enemy_heavy_gunship: 'IRON VANGUARD GUNSHIP',
   enemy_destroyer: 'ARMADA COMMAND DESTROYER',
@@ -291,9 +301,18 @@ const MINI_BOSS_BANNER_SUBTITLE: Readonly<Record<string, string>> = {
   enemy_sky_frigate: 'CITADEL ESCORT FRIGATE',
 };
 
-function miniBossBannerSubtitle(kind: string): string {
+function miniBossBannerSubtitle(kind: string, sectorId?: SectorId): string {
   const trimmed = kind.trim();
-  if (trimmed.length === 0) return 'ARMORED COMMANDER';
+  if (sectorId !== undefined && trimmed === 'enemy_heavy_gunship') {
+    const bySector = SECTOR_MINI_BOSS_BANNER_SUBTITLE[sectorId];
+    if (bySector !== undefined) return bySector;
+  }
+  if (trimmed.length === 0) {
+    if (sectorId !== undefined && SECTOR_MINI_BOSS_BANNER_SUBTITLE[sectorId] !== undefined) {
+      return SECTOR_MINI_BOSS_BANNER_SUBTITLE[sectorId]!;
+    }
+    return 'ARMORED COMMANDER';
+  }
   const mapped = MINI_BOSS_BANNER_SUBTITLE[trimmed];
   if (mapped !== undefined) return mapped;
   const humanized = trimmed.replace(/^enemy_/, '').replace(/_/g, ' ').toUpperCase();
@@ -1404,7 +1423,7 @@ export class GameController implements GameActions {
           break;
         }
         case 'miniboss_warning': {
-          const subtitle = miniBossBannerSubtitle(ev.kind);
+          const subtitle = miniBossBannerSubtitle(ev.kind, world.timeline.sectorId);
           this.setActiveBanner('miniboss_caution', 'CAUTION // ELITE UNIT', MINIBOSS_CAUTION_BANNER_TICKS, '[CHIME]', subtitle);
           bannerChanged = true;
           break;
@@ -2523,6 +2542,18 @@ export class GameController implements GameActions {
     const nextPhase = (world as WorldState).phase;
     this.lastPhase = nextPhase;
     if (nextPhase === 'Playing') {
+      if (world.mode === 'coop') {
+        const validation = this.inputPoller.validateCoopInputs();
+        this.coopInputStatus = {
+          valid: validation.valid,
+          reason: validation.reason,
+          p1Source: validation.p1Source,
+          p2Source: validation.p2Source,
+        };
+        if (!validation.valid) {
+          this.paused = true;
+        }
+      }
       if (world.tick > 0 && world.tick % CHECKPOINT_TICK_INTERVAL === 0) {
         this.recorder?.recordCheckpoint(world.tick, computeStateHash(world));
       }
@@ -3199,7 +3230,10 @@ export class GameController implements GameActions {
       bombFragmentPercent: computeGaugePercent(p.bombFragmentGauge),
       capacitorLockoutTicks: p.capacitorLockoutTicks,
       chargeMintCooldownTicks: p.chargeMintCooldownTicks,
+      minChargeRechargeTicks: mirrorMinChargeRechargeTicks(loadout, world.rules.mirrorDisabled),
       activeWeaponId,
+      primaryWeaponId: loadout.primaryWeaponId,
+      activeWeaponSlot: p.activeWeaponSlot,
       activeEvolutionId,
       secondaryWeaponId: loadout.secondaryWeaponId,
       weaponLevel: p.weaponLevel,
