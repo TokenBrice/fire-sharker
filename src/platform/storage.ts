@@ -652,18 +652,17 @@ const LEGACY_HAMMER_ID_MAP: Readonly<Record<string, string>> = {
 export function migrateLegacyWeaponId(raw: unknown): WeaponId | null {
   if (typeof raw !== 'string') return null;
   if (raw === 'wpn_rail') return 'wpn_flamer';
-  return WEAPONS[raw as WeaponId] !== undefined ? (raw as WeaponId) : null;
+  return Object.hasOwn(WEAPONS, raw) ? (raw as WeaponId) : null;
 }
 
 /** Maps legacy `'mastery_rail_n1'..'mastery_rail_n5'` → `'mastery_flamer_n1'..'mastery_flamer_n5'`. */
 export function migrateLegacyMasteryNodeId(id: string): string {
-  return LEGACY_MASTERY_NODE_MAP[id] ?? id;
+  return Object.hasOwn(LEGACY_MASTERY_NODE_MAP, id) ? LEGACY_MASTERY_NODE_MAP[id]! : id;
 }
 
 /** Maps legacy `'ham1_rail_*'` / `'ham2_rail_*'` hammer IDs onto their v0.5 `'wpn_flamer'` equivalents. */
 export function migrateLegacyHammerId(id: string): string {
-  const mapped = LEGACY_HAMMER_ID_MAP[id];
-  if (mapped !== undefined) return mapped;
+  if (Object.hasOwn(LEGACY_HAMMER_ID_MAP, id)) return LEGACY_HAMMER_ID_MAP[id]!;
   if (id.startsWith('ham1_rail_')) return 'ham1_flamer_hydra_sweep';
   if (id.startsWith('ham2_rail_')) return 'ham2_flamer_scorch_trail';
   return id;
@@ -681,7 +680,7 @@ function migrateWeaponMasteryXp(raw: unknown): Partial<Record<WeaponId, number>>
     if (typeof v !== 'number' || !Number.isFinite(v)) continue;
     const id = migrateLegacyWeaponId(k);
     if (id === null) continue;
-    out[id] = (out[id] ?? 0) + v;
+    out[id] = out[id] === undefined ? v : Math.max(out[id], v);
   }
   return out;
 }
@@ -1047,11 +1046,11 @@ function migrateMastery(raw: unknown): Record<WeaponId, WeaponMasteryEntry> {
   for (const [rawKey, entry] of Object.entries(raw)) {
     const wpn = migrateLegacyWeaponId(rawKey);
     if (wpn === null || !isRecord(entry)) continue;
-    const addXp = Math.max(0, num(entry.xp, 0));
+    const xp = Math.max(0, num(entry.xp, 0));
     const remappedNodes = strArray(entry.unlockedNodeIds).map(migrateLegacyMasteryNodeId);
     const prev = out[wpn];
     out[wpn] = {
-      xp: prev.xp + addXp,
+      xp: Math.max(prev.xp, xp),
       unlockedNodeIds: unionAll(prev.unlockedNodeIds, remappedNodes),
     };
   }
@@ -2203,7 +2202,6 @@ export function normalizeSquadronSaveV3(raw: unknown): SquadronSaveV3 | null {
     mirrorRanks: migrateMirrorRanks(raw.mirrorRanks),
     unlockedAirframes: unionAll(strArray(raw.unlockedAirframes) as AirframeId[], ['chassis_balanced']),
     unlockedWeapons: migrateUnlockedWeaponList(raw.unlockedWeapons, V04_STARTER_WEAPON_IDS),
-    ...(isRecord(raw.weaponMastery) ? { weaponMastery: migrateMastery(raw.weaponMastery) } : {}),
     unlockedLiveries,
     equippedLiveries,
     contracts: {

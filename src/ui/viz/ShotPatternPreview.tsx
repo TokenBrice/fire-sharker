@@ -25,6 +25,7 @@ import {
   PREVIEW_W,
   PatternSim,
   SPARK_LIFE,
+  flamerInitialTickForPrewarm,
   weaponReach,
   type PreviewLevel,
   type PreviewShot,
@@ -93,8 +94,17 @@ export function shouldRenderStaticPreview(reducedFlash?: boolean, osReducedMotio
 
 const L = (v: number): number => Math.round(v / PREVIEW_DIV);
 
-function makeSim(ref: PatternRef): PatternSim {
-  return new PatternSim({ weaponId: ref.weaponId, level: ref.level, evolutionId: ref.evolutionId ?? null }).advance(PREWARM_TICKS);
+function makeSim(ref: PatternRef, preservedFlamerTick?: number): PatternSim {
+  const initialFlamerTick =
+    ref.weaponId === 'wpn_flamer' && preservedFlamerTick !== undefined
+      ? flamerInitialTickForPrewarm(ref.level, preservedFlamerTick, PREWARM_TICKS)
+      : undefined;
+  return new PatternSim({
+    weaponId: ref.weaponId,
+    level: ref.level,
+    evolutionId: ref.evolutionId ?? null,
+    ...(initialFlamerTick !== undefined ? { initialFlamerTick } : {}),
+  }).advance(PREWARM_TICKS);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -611,6 +621,8 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
   const [tierUpPulse, setTierUpPulse] = useState(false);
   const prevLevelRef = useRef<PreviewLevel>(1);
   const tierFlashRef = useRef(0);
+  const flamerPhaseRef = useRef<{ weaponId: WeaponId; flamerTick: number } | null>(null);
+  const cycleStateRef = useRef<{ weaponId: WeaponId; baseLevel: PreviewLevel; lv: PreviewLevel; maxHold: number } | null>(null);
 
   const baseLevel = Math.max(1, Math.min(MAX_WEAPON_LEVEL, Math.floor(p.level))) as PreviewLevel;
   const level: PreviewLevel = pinned ?? morph ?? baseLevel;
@@ -624,11 +636,16 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
   const cycling = pinned === null && !staticMode && (activeMorph || p.ambientCycle === true);
   useEffect(() => {
     if (!cycling) {
+      cycleStateRef.current = null;
       setMorph(null);
       return;
     }
-    let lv = baseLevel;
-    let maxHold = 0;
+    const prev = cycleStateRef.current;
+    const sameCycle = prev !== null && prev.weaponId === p.weaponId && prev.baseLevel === baseLevel;
+    let lv: PreviewLevel = sameCycle ? prev.lv : baseLevel;
+    let maxHold = sameCycle ? prev.maxHold : 0;
+    cycleStateRef.current = { weaponId: p.weaponId, baseLevel, lv, maxHold };
+    if (!sameCycle) setMorph(null);
     let interval: ReturnType<typeof setInterval> | undefined;
     const stepMs = activeMorph ? MORPH_STEP_MS : AMBIENT_STEP_MS;
     const delayMs = activeMorph ? MORPH_DELAY_MS : AMBIENT_STEP_MS;
@@ -637,14 +654,17 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
       if (lv >= MAX_WEAPON_LEVEL) {
         if (maxHold < MAX_HOLD_STEPS) {
           maxHold++;
+          cycleStateRef.current = { weaponId: p.weaponId, baseLevel, lv, maxHold };
           return;
         }
         maxHold = 0;
         lv = 1;
+        cycleStateRef.current = { weaponId: p.weaponId, baseLevel, lv, maxHold };
         setMorph(lv);
         return;
       }
       lv = (lv + 1) as PreviewLevel;
+      cycleStateRef.current = { weaponId: p.weaponId, baseLevel, lv, maxHold };
       setMorph(lv);
     };
 
@@ -657,7 +677,7 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
       clearTimeout(delay);
       if (interval !== undefined) clearInterval(interval);
     };
-  }, [cycling, activeMorph, baseLevel]);
+  }, [cycling, activeMorph, baseLevel, p.weaponId]);
 
   // Subtle tier-up ring flash when morphing Lv N -> Lv N+1 (suppressed under reducedFlash/reducedMotion).
   useEffect(() => {
@@ -684,15 +704,26 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
     if (!canvas || !canAnimateCanvas()) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.setTransform?.(scale, 0, 0, scale, 0, 0);
     ctx.imageSmoothingEnabled = false;
+
+    if (ref.weaponId !== 'wpn_flamer') {
+      flamerPhaseRef.current = null;
+    }
 
     if (staticMode) {
       drawLongExposure(ctx, ref, ghostRef, Boolean(p.reducedFlash));
       return;
     }
 
-    const sim = makeSim(ref);
+    const preservedFlamerTick =
+      ref.weaponId === 'wpn_flamer' && flamerPhaseRef.current?.weaponId === 'wpn_flamer'
+        ? flamerPhaseRef.current.flamerTick
+        : undefined;
+    const sim = makeSim(ref, preservedFlamerTick);
+    if (ref.weaponId === 'wpn_flamer') {
+      flamerPhaseRef.current = { weaponId: ref.weaponId, flamerTick: sim.flamerTick };
+    }
     const ghost = ghostRef ? makeSim(ghostRef) : null;
     drawFrame(ctx, sim, ghost, tierFlashRef.current);
     let raf = 0;
@@ -715,10 +746,20 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
         acc -= tickMs;
         steps++;
       }
-      if (steps > 0) drawFrame(ctx, sim, ghost, tierFlashRef.current);
+      if (steps > 0) {
+        if (sim.weaponId === 'wpn_flamer') {
+          flamerPhaseRef.current = { weaponId: sim.weaponId, flamerTick: sim.flamerTick };
+        }
+        drawFrame(ctx, sim, ghost, tierFlashRef.current);
+      }
     };
     raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (sim.weaponId === 'wpn_flamer') {
+        flamerPhaseRef.current = { weaponId: sim.weaponId, flamerTick: sim.flamerTick };
+      }
+    };
   }, [ref, ghostRef, scale, staticMode, p.reducedFlash]);
 
   const reach = useMemo(() => weaponReach(p.weaponId, level), [p.weaponId, level]);

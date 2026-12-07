@@ -560,19 +560,50 @@ function isEditableTarget(t: EventTarget | null): boolean {
   return t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT';
 }
 
+/**
+ * Conservative Linux Xbox raw-evdev (`xpad` / `xinput`) gamepad detector, matching `inputPoller.ts`.
+ * Standard-mapping pads (`mapping === 'standard'`) and generic non-Xbox controllers return `false`.
+ */
+export function isXboxRawPad(
+  pad: Pick<Gamepad, 'axes' | 'buttons'> & { readonly mapping?: string | undefined; readonly id?: string | undefined },
+): boolean {
+  return (
+    pad.mapping !== 'standard' &&
+    pad.mapping !== undefined &&
+    ((pad.axes.length === 8 && (pad.buttons.length === 11 || pad.buttons.length === 15)) ||
+      (/x-?box|microsoft|xpad|xinput|360|one|series/i.test(pad.id ?? '') && pad.axes.length >= 6))
+  );
+}
+
 function readGamepad(index: number): { id: string; dir: NavDir | null; pressed: (b: number) => boolean } | null {
   if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
   const pad = navigator.getGamepads()[index];
   if (!pad || !pad.connected) return null;
-  const pressed = (b: number): boolean => pad.buttons[b]?.pressed === true;
+  const rawPressed = (b: number): boolean => pad.buttons[b]?.pressed === true;
+  const xboxRaw = isXboxRawPad(pad);
+  const pressed = xboxRaw
+    ? (b: number): boolean => {
+        if (b === 9) return rawPressed(7); // Linux raw-evdev Start (7) -> logical 'start' (9); L3 (9) ignored
+        if (b === 6 || b === 7) return false; // Back/Select (6) & Start (7) never trigger pagePrev/pageNext
+        return rawPressed(b);
+      }
+    : rawPressed;
   const ax = pad.axes[0] ?? 0;
   const ay = pad.axes[1] ?? 0;
   let dir: NavDir | null = null;
-  if (pressed(12)) dir = 'up';
-  else if (pressed(13)) dir = 'down';
-  else if (pressed(14)) dir = 'left';
-  else if (pressed(15)) dir = 'right';
-  else if (Math.abs(ax) >= STICK_DEADZONE || Math.abs(ay) >= STICK_DEADZONE) {
+  if (rawPressed(12)) dir = 'up';
+  else if (rawPressed(13)) dir = 'down';
+  else if (rawPressed(14)) dir = 'left';
+  else if (rawPressed(15)) dir = 'right';
+  else if (xboxRaw) {
+    const hatX = pad.axes[6];
+    const hatY = pad.axes[7];
+    if (hatY !== undefined && Number.isFinite(hatY) && hatY < -0.5) dir = 'up';
+    else if (hatY !== undefined && Number.isFinite(hatY) && hatY > 0.5) dir = 'down';
+    else if (hatX !== undefined && Number.isFinite(hatX) && hatX < -0.5) dir = 'left';
+    else if (hatX !== undefined && Number.isFinite(hatX) && hatX > 0.5) dir = 'right';
+  }
+  if (dir === null && (Math.abs(ax) >= STICK_DEADZONE || Math.abs(ay) >= STICK_DEADZONE)) {
     dir = Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 'right' : 'left') : ay > 0 ? 'down' : 'up';
   }
   return { id: pad.id, dir, pressed };
