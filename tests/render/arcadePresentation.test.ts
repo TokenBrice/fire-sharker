@@ -49,7 +49,7 @@ const TEST_LOADOUT: ResolvedPilotLoadout = {
   airframeId: 'chassis_balanced',
   primaryWeaponId: 'wpn_seeker',
   primaryEvolutionId: null,
-  secondaryWeaponId: 'wpn_rail',
+  secondaryWeaponId: 'wpn_flamer',
   secondaryEvolutionId: null,
   shieldCore: null,
   wingman: null,

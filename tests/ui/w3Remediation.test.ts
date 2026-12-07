@@ -336,15 +336,15 @@ describe('P0-3 + P1-6: Late-run Co-op Pause layout, distinct BOONS/HAMMERS, and 
       ...base.pilots[1],
       active: true,
       status: 'Alive',
-      activeWeaponId: 'wpn_rail',
+      activeWeaponId: 'wpn_flamer',
       secondaryWeaponId: 'wpn_seeker',
       weaponLevel: 5,
       boons: nineBoons,
       build: {
         ...base.pilots[1].build,
         hammers: [
-          { weaponId: 'wpn_rail', hammerId: 'ham1_rail_twin_bore' },
-          { weaponId: 'wpn_rail', hammerId: 'ham2_rail_executioner' },
+          { weaponId: 'wpn_flamer', hammerId: 'ham1_flamer_hydra_sweep' },
+          { weaponId: 'wpn_flamer', hammerId: 'ham2_flamer_dragon_focus' },
         ],
         totalBoons: nineBoons.length,
       },
@@ -366,7 +366,7 @@ describe('P0-3 + P1-6: Late-run Co-op Pause layout, distinct BOONS/HAMMERS, and 
     expect(byId(c, 'pause-hammers-count').textContent).toBe('4');
     // Single-weapon Pause header shows only active focused weapon (no 2ND badge).
     const p1Head = byId(c, 'pause-weapons-p1').querySelector('.fs-run-pilot-head')?.textContent ?? '';
-    expect(p1Head).toContain('SHARK FIRE');
+    expect(p1Head).toContain('SHARK TORCH');
     expect(p1Head).not.toContain('2ND');
     expect(byId(c, 'pause-build-p1').querySelectorAll('li')).toHaveLength(11);
     expect(byId(c, 'pause-build-p2').querySelectorAll('li')).toHaveLength(11);
@@ -466,6 +466,21 @@ describe('P0-4 + P0-5 + P1-2: Weapon preview keyboard/gamepad levels, reducedFla
         ),
       );
       expect(rafSpy).toHaveBeenCalled();
+
+      // v0.5 fillRect-only mount safety across ALL 5 weapons (zero arc/stroke/beginPath calls on minimal Canvas2D stub!)
+      for (const weaponId of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'] as const) {
+        for (const lv of [1, 6] as const) {
+          (fakeCtx.fillRect as ReturnType<typeof vi.fn>).mockClear();
+          expect(() => {
+            act(() =>
+              root?.render(
+                createElement(ShotPatternPreview, { weaponId, level: lv, reducedFlash: true, testId: `fillrect-${weaponId}-${lv}` }),
+              ),
+            );
+          }, `fillRect-only mount ${weaponId} Lv${lv}`).not.toThrow();
+          expect(fakeCtx.fillRect, `fillRect called for ${weaponId} Lv${lv}`).toHaveBeenCalled();
+        }
+      }
     } finally {
       Object.defineProperty(navigator, 'userAgent', { configurable: true, value: origUa });
     }
@@ -641,9 +656,9 @@ describe('P1-4 + P2-10 + P1-6: CombatFrame single captions, active weapon Hammer
   });
 });
 
-describe('P1-7 + P1-8: Seeker/Rail preview parity & retired schematic sockets removed', () => {
-  it('wpn_seeker preview matches sim turn rate (~0.086 rad/step) and steers immediately on step 1', () => {
-    expect(SEEKER_MAX_TURN_RAD).toBeCloseTo((14 / 1024) * Math.PI * 2, 6);
+describe('P1-7 + P1-8: Seeker/Flamer preview parity & retired schematic sockets removed', () => {
+  it('wpn_seeker preview matches v0.5 sim turn rate (22 Ang/t ~ 0.135 rad/step) and steers immediately on step 1', () => {
+    expect(SEEKER_MAX_TURN_RAD).toBeCloseTo((22 / 1024) * Math.PI * 2, 6);
     const sim = new PatternSim({ weaponId: 'wpn_seeker', level: 2 });
     sim.step(); // fires on tick 0 and immediately applies steering on step 0!
     const homing = sim.shots.find((s) => s.kind === 'seeker_homing');
@@ -658,18 +673,19 @@ describe('P1-7 + P1-8: Seeker/Rail preview parity & retired schematic sockets re
     }
   });
 
-  it('wpn_rail powerScore applies 1.10x Hyper-Sabot bonus strictly to center sabot emitter, not escort darts', () => {
-    const tier = getWeaponTier(WEAPONS.wpn_rail, 6);
-    expect(tier.emitters.length).toBeGreaterThan(1);
-    const center = tier.emitters[0]!;
-    const escorts = tier.emitters.slice(1);
-    // All rays hit the 14px half-width probe at 96px for wpn_rail Lv 6.
-    const escortSum = escorts.reduce((acc, e) => acc + e.damageSub * e.count, 0);
-    const expectedSub = center.damageSub * 1.1 + escortSum;
-    const expected = (expectedSub * falloffAt('wpn_rail', 96) * 60) / tier.cooldownTicks / 100;
-    const inflatedAll = ((center.damageSub + escortSum) * 1.1 * falloffAt('wpn_rail', 96) * 60) / tier.cooldownTicks / 100;
-    expect(powerScore('wpn_rail', 6)).toBeCloseTo(expected, 4);
-    expect(powerScore('wpn_rail', 6)).toBeLessThan(inflatedAll);
+  it('wpn_flamer powerScore accounts for full static center core + 0.28× duty cycle on sweeping flank emitters', () => {
+    const tier = getWeaponTier(WEAPONS.wpn_flamer, 6);
+    expect(tier.emitters.length).toBeGreaterThan(2);
+    const coreSum = tier.emitters
+      .filter((e) => (e.sweepSide ?? 0) === 0)
+      .reduce((acc, e) => acc + e.damageSub * e.count, 0);
+    const sweepSum = tier.emitters
+      .filter((e) => (e.sweepSide ?? 0) !== 0)
+      .reduce((acc, e) => acc + e.damageSub * e.count, 0);
+    const expected = ((coreSum + sweepSum * 0.28) * falloffAt('wpn_flamer', 96) * 60) / tier.cooldownTicks / 100;
+    const inflatedAll = ((coreSum + sweepSum) * falloffAt('wpn_flamer', 96) * 60) / tier.cooldownTicks / 100;
+    expect(powerScore('wpn_flamer', 6)).toBeCloseTo(expected, 4);
+    expect(powerScore('wpn_flamer', 6)).toBeLessThan(inflatedAll);
   });
 
   it('ShipSchematic exposes only the single active primary hardpoint socket', () => {
@@ -690,8 +706,8 @@ describe('Final Release Council fixes: Pause chips, active-run weapon/cooldown, 
       pilots: [
         {
           ...base.pilots[0],
-          activeWeaponId: 'wpn_rail',
-          primaryWeaponId: 'wpn_rail',
+          activeWeaponId: 'wpn_flamer',
+          primaryWeaponId: 'wpn_flamer',
           activeWeaponSlot: 0,
           secondaryWeaponId: null,
         },
@@ -699,7 +715,7 @@ describe('Final Release Council fixes: Pause chips, active-run weapon/cooldown, 
       ],
     });
     const c = mount(createElement(PauseOverlay, { snapshot: snap, actions: mockActions() }));
-    expect(byId(c, 'pause-weapons-p1').textContent).toContain('RAIL');
+    expect(byId(c, 'pause-weapons-p1').textContent).toContain('FLAMER');
     expect(byId(c, 'pause-weapons-p1').textContent).not.toContain('SPREAD');
     expect(byId(c, 'pause-weapons-p1').textContent).not.toContain('2ND');
   });

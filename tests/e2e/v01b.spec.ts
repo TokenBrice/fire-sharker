@@ -71,7 +71,7 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readab
       'wpn_flame',
       'wpn_beam',
       'wpn_seeker',
-      'wpn_rail',
+      'wpn_flamer',
     ]);
 
     // Unlock mirror_graze_collector (150 Salvage) in TECH TREE tab!
@@ -82,7 +82,7 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readab
 
     // Return to LOADOUT tab: verify all 5 starter weapons are enabled, mount wpn_flame as Primary (single focused weapon)!
     await page.getByTestId('hangar-tab-loadout').click();
-    for (const wpn of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']) {
+    for (const wpn of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']) {
       await expect(page.getByTestId(`primary-${wpn}`)).toBeEnabled();
     }
     await page.getByTestId('primary-wpn_flame').click();

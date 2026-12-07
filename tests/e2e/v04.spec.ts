@@ -129,7 +129,7 @@ async function assertMinVisibleFontSize(page: Page, minPx: number): Promise<void
 }
 
 test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)', () => {
-  test('v04-P1: 5-Weapon Flight Deck (1280x720 zero-scroll, Seeker/Rail hues, bottom Hangar bar, Lv 1..6 preview & reducedFlash)', async ({
+  test('v04-P1: 5-Weapon Flight Deck (1280x720 zero-scroll, Cobalt Torch/Flamer hues, AUTO|LV1|LV6 compare, unmasked .fs-spp-lv & reducedFlash)', async ({
     page,
   }) => {
     const collectors = attachStrictCollectors(page);
@@ -144,12 +144,23 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     await assertMinVisibleFontSize(page, 11);
 
     // All 5 starter weapons unlocked from Sortie 1 in a single 5-column horizontal deck.
-    const weapons = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail'] as const;
+    const weapons = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'] as const;
     const cardBoxes = await page.evaluate((ids) => {
       return ids.map((id) => {
         const card = document.querySelector<HTMLElement>(`article.fs-wcard[data-weapon="${id}"]`);
         const r = card?.getBoundingClientRect();
-        return r ? { id, top: r.top, left: r.left, width: r.width, height: r.height, cls: card!.className } : null;
+        return r
+          ? {
+              id,
+              top: r.top,
+              left: r.left,
+              width: r.width,
+              height: r.height,
+              cls: card!.className,
+              name: card!.querySelector('.fs-wcard-name')?.textContent?.trim() ?? '',
+              full: card!.querySelector('.fs-wcard-full')?.textContent?.trim() ?? '',
+            }
+          : null;
       });
     }, weapons);
 
@@ -165,9 +176,58 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
       await assertInViewport(page, `[data-testid="weapon-${weapons[i]}"]`, `weapon-${weapons[i]}`);
     }
 
-    // Verify new v0.4 weapon accent hues: wpn_seeker (lime), wpn_rail (cobalt).
+    // Verify v0.5 weapon identity names, subtitles & CVD-safe hues: Shark Torch (cobalt), Seeker (lime), Flamer (crimson).
+    expect(cardBoxes[1]!.name).toBe('SHARK TORCH');
+    expect(cardBoxes[1]!.full).toBe('COBALT PLASMA TORCH');
+    expect(cardBoxes[1]!.cls).toContain('hue-cobalt');
     expect(cardBoxes[3]!.cls).toContain('hue-lime');
-    expect(cardBoxes[4]!.cls).toContain('hue-cobalt');
+    expect(cardBoxes[4]!.name).toBe('FLAMER');
+    expect(cardBoxes[4]!.full).toBe('1989 ROTATING INFERNO');
+    expect(cardBoxes[4]!.cls).toContain('hue-crimson');
+
+    // Verify AUTO | LV 1 | LV 6 MAX quick-compare pills switch all 5 previews cleanly & unmasked .fs-spp-lv badges have zero overlap!
+    await expect(page.getByTestId('preview-mode-auto')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('preview-mode-1').click();
+    await expect(page.getByTestId('preview-mode-1')).toHaveAttribute('aria-pressed', 'true');
+    for (const id of weapons) {
+      await expect(page.getByTestId(`preview-${id}`)).toHaveAttribute('data-pinned', '1');
+    }
+    await page.getByTestId('preview-mode-6').click();
+    await expect(page.getByTestId('preview-mode-6')).toHaveAttribute('aria-pressed', 'true');
+    for (const id of weapons) {
+      await expect(page.getByTestId(`preview-${id}`)).toHaveAttribute('data-pinned', '6');
+    }
+    // Check all 5 unmasked .fs-spp-lv badges are visible with non-zero boxes and zero overlap with card headers or cue pills
+    const lvBadgeChecks = await page.evaluate((ids) => {
+      const overlaps = (a: DOMRect, b: DOMRect): boolean =>
+        a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+      return ids.map((id) => {
+        const card = document.querySelector<HTMLElement>(`article.fs-wcard[data-weapon="${id}"]`);
+        const lvBadge = card?.querySelector<HTMLElement>('.fs-spp-lv');
+        const head = card?.querySelector<HTMLElement>('.fs-wcard-head');
+        const cue = card?.querySelector<HTMLElement>('.fs-spp-cue');
+        if (!lvBadge) return { id, present: false, visible: false, overlapHead: true, overlapCue: true, text: '' };
+        const style = window.getComputedStyle(lvBadge);
+        const r = lvBadge.getBoundingClientRect();
+        return {
+          id,
+          present: true,
+          visible: style.display !== 'none' && style.visibility !== 'hidden' && r.width > 8 && r.height > 8,
+          overlapHead: head ? overlaps(r, head.getBoundingClientRect()) : false,
+          overlapCue: cue ? overlaps(r, cue.getBoundingClientRect()) : false,
+          text: lvBadge.textContent?.trim() ?? '',
+        };
+      });
+    }, weapons);
+    for (const chk of lvBadgeChecks) {
+      expect(chk.present, `${chk.id} .fs-spp-lv present`).toBe(true);
+      expect(chk.visible, `${chk.id} .fs-spp-lv visible`).toBe(true);
+      expect(chk.overlapHead, `${chk.id} .fs-spp-lv no overlap with card head`).toBe(false);
+      expect(chk.overlapCue, `${chk.id} .fs-spp-lv no overlap with preview cue`).toBe(false);
+      expect(chk.text, `${chk.id} .fs-spp-lv MAX label`).toContain('MAX');
+    }
+    await page.getByTestId('preview-mode-auto').click();
+    await expect(page.getByTestId('preview-mode-auto')).toHaveAttribute('aria-pressed', 'true');
 
     // Bottom Hangar bar visible in viewport with Salvage, Loadout summary, upgrades-ready pill, and Open Hangar CTA.
     await expect(page.getByTestId('hangar-bar')).toBeVisible();
@@ -177,19 +237,20 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     await expect(page.getByTestId('open-hangar')).toBeVisible();
 
     // Keyboard navigation across all 5 weapon cards + Q/E Lv 1..6 preview pinning.
+    await page.getByTestId('weapon-wpn_spread').focus();
     await expect(page.getByTestId('weapon-wpn_spread')).toHaveAttribute('data-focused', 'true');
     for (let step = 0; step < 3; step++) {
       await page.keyboard.press('ArrowRight');
     }
     await expect(page.getByTestId('weapon-wpn_seeker')).toHaveAttribute('data-focused', 'true');
     await page.keyboard.press('ArrowRight');
-    await expect(page.getByTestId('weapon-wpn_rail')).toHaveAttribute('data-focused', 'true');
+    await expect(page.getByTestId('weapon-wpn_flamer')).toHaveAttribute('data-focused', 'true');
 
-    // Press E repeatedly on wpn_rail to cycle pinned preview up to Lv 6!
+    // Press E repeatedly on wpn_flamer to cycle pinned preview up to Lv 6!
     for (let lv = 1; lv <= 6; lv++) {
       await page.keyboard.press('KeyE');
     }
-    await expect(page.getByTestId('preview-wpn_rail')).toContainText(/LV\s*6/i);
+    await expect(page.getByTestId('preview-wpn_flamer')).toContainText(/LV\s*6/i);
 
     // Toggle REDUCED FLASH in Options overlay and verify data-reduced-flash="on" propagates to Title DOM!
     await page.getByTestId('open-options').click();
@@ -200,6 +261,40 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     await expect(page.getByTestId('title-screen')).toHaveAttribute('data-reduced-flash', 'on');
     await page.getByTestId('options-close').click();
     await expect(page.getByTestId('options-overlay')).toBeHidden();
+
+    collectors.assertClean();
+  });
+
+  test('v05-Flamer-Focus: Launching sortie with wpn_flamer renders live combat (0 errors) & holding Shift activates HUD FOCUS pill', async ({
+    page,
+  }) => {
+    const collectors = attachStrictCollectors(page);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/');
+    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+
+    // Launch directly from Flight Deck via FLAMER card!
+    await page.getByTestId('weapon-wpn_flamer').click();
+    await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
+    await page.waitForFunction(() => (window.__fireSharkerDebug?.getSnapshot().tick ?? 0) >= 8, undefined, {
+      timeout: 10_000,
+    });
+    await expect(page.getByTestId('hud-weapon-p1')).toHaveText('FLAMER');
+    await expect(page.getByTestId('hud-focus-p1')).toHaveCount(0);
+
+    // Fire + hold Shift (FOCUS) -> live combat fires Flamer & activates HUD FOCUS pill cleanly!
+    await page.keyboard.down('KeyZ');
+    await page.keyboard.down('ShiftLeft');
+    await expect(page.getByTestId('hud-focus-p1')).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByTestId('hud-focus-p1')).toContainText('FOCUS');
+    await expect(page.getByTestId('hud-pilot-p1')).toHaveAttribute('data-focus', 'on');
+    await page.waitForTimeout(220);
+
+    // Release Shift -> FOCUS pill clears cleanly!
+    await page.keyboard.up('ShiftLeft');
+    await page.keyboard.up('KeyZ');
+    await expect(page.getByTestId('hud-focus-p1')).toHaveCount(0, { timeout: 5_000 });
+    await expect(page.getByTestId('hud-pilot-p1')).toHaveAttribute('data-focus', 'off');
 
     collectors.assertClean();
   });
@@ -491,7 +586,7 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
       'wpn_flame',
       'wpn_beam',
       'wpn_seeker',
-      'wpn_rail',
+      'wpn_flamer',
     ]);
     expect(upgraded.saveV3.settledRunIds).toEqual([]);
 
@@ -569,20 +664,27 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
       });
     };
 
-    // 1st P -> stays Lv 1, pProgress === 1
+    // 1st P -> Lv 1 -> Lv 2! (v0.5 P_ICONS_FOR_NEXT_TIER = [1, 2, 3, 4, 5])
+    await injectPowerAtP1();
+    await page.waitForFunction(
+      () => window.__fireSharkerDebug?.getSnapshot().pilots[0].weaponLevel === 2,
+      undefined,
+      { timeout: 5_000 },
+    );
+    // 2nd P -> stays Lv 2, pProgress === 1/2
     await injectPowerAtP1();
     await page.waitForFunction(
       () => {
         const p = window.__fireSharkerDebug?.getSnapshot().pilots[0];
-        return p !== undefined && p.weaponLevel === 1 && p.pProgress === 1;
+        return p !== undefined && p.weaponLevel === 2 && p.pProgress === 1;
       },
       undefined,
       { timeout: 5_000 },
     );
-    // 2nd P -> Lv 1 -> Lv 2!
+    // 3rd P -> Lv 2 -> Lv 3!
     await injectPowerAtP1();
     await page.waitForFunction(
-      () => window.__fireSharkerDebug?.getSnapshot().pilots[0].weaponLevel === 2,
+      () => window.__fireSharkerDebug?.getSnapshot().pilots[0].weaponLevel === 3,
       undefined,
       { timeout: 5_000 },
     );
@@ -724,7 +826,7 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     await page.evaluate(() => {
       window.__fireSharkerDebug!.startDirectCombat({
         mode: 'coop',
-        weapon: 'wpn_rail',
+        weapon: 'wpn_flamer',
         startWeaponLevel: 3,
         mirrorRanks: { mirror_rerolls: 2 },
         seed: 0x4042,
@@ -841,22 +943,21 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
       JSON.stringify(await window.__fireSharkerDebug!.getPersistedSaveForTest()),
     );
 
-    // 1. Boss Practice: S3 Rail-Fortress unlocked on reach -> Phases 1, 2, 3 ALL enabled; weapon levels par-floored at Lv 4..6!
+    // 1. Boss Practice: S3 Rail-Fortress unlocked on reach -> Phases 1, 2, 3 ALL enabled; weapon levels par-floored at Lv 5..6!
     await page.getByTestId('sortie-type-boss_practice').click();
     await expect(page.getByTestId('practice-boss-boss_s3_rail_fortress')).toBeVisible();
     await expect(page.getByTestId('practice-phase-1')).toBeEnabled();
     await expect(page.getByTestId('practice-phase-2')).toBeEnabled();
     await expect(page.getByTestId('practice-phase-3')).toBeEnabled();
-    await expect(page.getByTestId('practice-lv-3')).toHaveCount(0);
-    await expect(page.getByTestId('practice-lv-4')).toBeEnabled();
+    await expect(page.getByTestId('practice-lv-4')).toHaveCount(0);
     await expect(page.getByTestId('practice-lv-5')).toBeEnabled();
     await expect(page.getByTestId('practice-lv-6')).toBeEnabled();
-    await expect(page.getByTestId('practice-par-badge')).toHaveText('PAR LV 4');
+    await expect(page.getByTestId('practice-par-badge')).toHaveText('PAR LV 5');
 
     // Launch Boss Practice Phase 3 at Lv 5 -> complete 5-draft S3 par queue -> ABORT to Hangar -> verify save & checkpoint untouched!
     await page.getByTestId('practice-phase-3').click();
     await page.getByTestId('practice-lv-5').click();
-    await page.getByTestId('weapon-wpn_rail').click();
+    await page.getByTestId('weapon-wpn_flamer').click();
 
     await expect(page.getByTestId('retrofit-picker')).toBeVisible({ timeout: 10_000 });
     for (let step = 1; step <= 5; step++) {
@@ -918,8 +1019,8 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     });
     expect(dropInState).toEqual({
       sectorId: 'sec_5_frostbound_perimeter',
-      weaponLevel: 5,
-      pProgress: 4,
+      weaponLevel: 6,
+      pProgress: 0,
       maxWeaponLevel: 6,
       hammers: 2,
     });
@@ -951,7 +1052,7 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
       });
     });
 
-    const checkVramAndBoot = async (sectorId: SectorId, segmentIndex: number, weapon: 'wpn_seeker' | 'wpn_rail', seed: number) => {
+    const checkVramAndBoot = async (sectorId: SectorId, segmentIndex: number, weapon: 'wpn_seeker' | 'wpn_flamer', seed: number) => {
       await page.evaluate(
         ({ sectorId: sId, segmentIndex: seg, weapon: wpn, seed: s }) => {
           window.__fireSharkerDebug!.startDirectCombat({
@@ -985,11 +1086,11 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
 
     // 1. Live browser boot of S2 Ocean (with shimmer), S3 Foundry, S4 Dune
     await checkVramAndBoot('sec_2_azure_armada', 0, 'wpn_seeker', 0x4602);
-    await checkVramAndBoot('sec_3_foundry_rail', 0, 'wpn_rail', 0x4603);
+    await checkVramAndBoot('sec_3_foundry_rail', 0, 'wpn_flamer', 0x4603);
     await checkVramAndBoot('sec_4_scorched_dune', 0, 'wpn_seeker', 0x4604);
 
     // 2. S5 Arctic + live cryo_zone chill debuff (CHILLED HUD badge)
-    await checkVramAndBoot('sec_5_frostbound_perimeter', 0, 'wpn_rail', 0x4605);
+    await checkVramAndBoot('sec_5_frostbound_perimeter', 0, 'wpn_flamer', 0x4605);
     await page.evaluate(() => {
       const w = window.__fireSharkerDebug!.getWorldState()!;
       const p1 = w.players[0];
@@ -1014,7 +1115,7 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     await page.evaluate(() => {
       window.__fireSharkerDebug!.startDirectCombat({
         mode: 'solo',
-        weapon: 'wpn_rail',
+        weapon: 'wpn_flamer',
         startWeaponLevel: 6,
         sectorId: 'sec_6_sky_citadel',
         segmentIndex: 7,

@@ -209,12 +209,13 @@ describe('HUD weapon tier telemetry (v0.4)', () => {
   };
   const q = (c: HTMLElement, id: string) => c.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
-  it('P pips match the icons needed for the next tier, with overdrive and next-level hint', () => {
+  it('P pips match the icons needed for the next tier, with proportional overdrive, LV N · x/y tag, and next-level hint', () => {
     const c = mount(frame(2, 1, 100));
     const pips = q(c, 'hud-p-progress-p1');
     expect(pips?.dataset['need']).toBe(String(pIconsRequiredForNextTier(2)));
     expect(pips?.querySelectorAll('.fs-pips i')).toHaveLength(pIconsRequiredForNextTier(2));
-    expect(q(c, 'hud-overdrive-p1')?.textContent).toBe('+4%');
+    expect(q(c, 'hud-power-tag-p1')?.textContent).toBe('LV 2 · 1/2');
+    expect(q(c, 'hud-overdrive-p1')?.textContent).toBe('+5%');
     expect(q(c, 'hud-next-p1')?.textContent).toMatch(/^NEXT: \d+-WAY · \d+ P$/);
     expect(q(c, 'hud-weapon-p1')?.textContent).toBe(WEAPON_SHORT.wpn_spread);
   });
@@ -223,12 +224,12 @@ describe('HUD weapon tier telemetry (v0.4)', () => {
     const c = mount(frame(1, 0, 100));
     expect(q(c, 'hud-levelup-p1')).toBeNull();
     act(() => root?.render(frame(2, 0, 101)));
-    expect(q(c, 'hud-levelup-p1')?.textContent).toContain('LV1→2 · 5-WAY · +55%');
+    expect(q(c, 'hud-levelup-p1')?.textContent).toContain('LV1→2 · 5-WAY · +61%');
     act(() => root?.render(frame(2, 0, 0)));
     expect(q(c, 'hud-levelup-p1')).toBeNull();
   });
 
-  it('MAX tier (Lv 6) hides the next-tier pips/hint and shows Lv 6 Pom Overcharge 0/3 counter', () => {
+  it('MAX tier (Lv 6) hides the next-tier pips/hint and shows MAX · OC x/3 counter + live FOCUS pill when focused', () => {
     const base = makeHudSnapshot();
     const p1: PilotHudSnapshot = {
       ...base.pilots[0],
@@ -236,6 +237,7 @@ describe('HUD weapon tier telemetry (v0.4)', () => {
       weaponLevel: 6,
       maxWeaponLevel: 6,
       pProgress: 2,
+      focusHeld: true,
       build: { ...base.pilots[0].build, surplusPCount: 2, surplusPTarget: 3 },
     };
     const c = mount(
@@ -247,14 +249,17 @@ describe('HUD weapon tier telemetry (v0.4)', () => {
     );
     expect(q(c, 'hud-p-progress-p1')).toBeNull();
     expect(q(c, 'hud-next-p1')).toBeNull();
-    expect(q(c, 'hud-pom-p1')?.textContent).toContain('POM 2/3');
+    expect(q(c, 'hud-pom-p1')?.textContent).toContain('MAX · OC 2/3');
+    expect(q(c, 'hud-power-tag-p1')?.textContent).toBe('MAX · OC 2/3');
+    expect(q(c, 'hud-pilot-p1')?.dataset['focus']).toBe('on');
+    expect(q(c, 'hud-focus-p1')?.textContent).toContain('FOCUS');
   });
 
-  it('v0.4 HUD: renders Hammers, Sponsor counts, S5 Chilled/Crosswind debuffs, reduced-flash/CVD attributes, and audioAlertBanners captions', () => {
+  it('v0.5 HUD: renders Flamer Hammers, Sponsor counts, S5 Chilled/Crosswind debuffs, reduced-flash/CVD attributes, and audioAlertBanners captions', () => {
     const base = makeHudSnapshot({ screen: 'combat' });
     const p1: PilotHudSnapshot = {
       ...base.pilots[0],
-      activeWeaponId: 'wpn_rail',
+      activeWeaponId: 'wpn_flamer',
       weaponLevel: 6,
       maxWeaponLevel: 6,
       pProgress: 1,
@@ -265,8 +270,8 @@ describe('HUD weapon tier telemetry (v0.4)', () => {
       build: {
         ...base.pilots[0].build,
         hammers: [
-          { weaponId: 'wpn_rail', hammerId: 'ham1_rail_twin_bore' },
-          { weaponId: 'wpn_rail', hammerId: 'ham2_rail_executioner' },
+          { weaponId: 'wpn_flamer', hammerId: 'ham1_flamer_hydra_sweep' },
+          { weaponId: 'wpn_flamer', hammerId: 'ham2_flamer_dragon_focus' },
         ],
         sponsorCounts: { inferno: 1, volt: 1 },
         totalBoons: 2,
@@ -295,7 +300,8 @@ describe('HUD weapon tier telemetry (v0.4)', () => {
     const rootEl = q(c, 'combat-frame');
     expect(rootEl?.dataset['reducedFlash']).toBe('on');
     expect(rootEl?.dataset['cvd']).toBe('deuteranopia');
-    expect(q(c, 'hud-hammers-p1')?.textContent).toContain('TWIN');
+    expect(q(c, 'hud-weapon-p1')?.textContent).toBe('FLAMER');
+    expect(q(c, 'hud-hammers-p1')?.textContent).toContain('HYDRA');
     expect(q(c, 'hud-sponsors-p1')?.textContent).toContain('INF 1');
     expect(q(c, 'hud-sponsors-p1')?.textContent).toContain('VLT 1');
     expect(q(c, 'hud-chilled-p1')?.textContent).toContain('CHILLED');
