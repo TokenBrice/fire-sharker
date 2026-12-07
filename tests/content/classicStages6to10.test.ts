@@ -30,8 +30,8 @@ import {
 } from '@content/classic/classicTilemaps';
 import { ENEMIES } from '@content/enemies';
 import { BUILTIN_FLIGHT_PATHS, FLIGHT_PATH_IDS } from '@content/flightPaths';
-import { CLASSIC_SECTOR_ORDER } from '@content/romImport/classicCampaignBuilder';
-import { computeContentHash, CONTENT_REGISTRY } from '@content/registry';
+import { CLASSIC_SECTOR_ORDER } from '@content/classic';
+import { CONTENT_REGISTRY } from '@content/registry';
 import type { RetrofitCommand } from '@content/saveTypes';
 import {
   BGM_BOSS_SECTOR,
@@ -532,20 +532,6 @@ const EXPECTED_BOSSES: readonly BossId[] = EXPECTED.map((e) => e.bossId);
 /** Act II hands over 2 of the 5 pips needed for Lv 5 -> 6: the three Stage 6 Red Blimps finish the climb. */
 const ARRIVAL_P_PROGRESS = 2;
 
-/**
- * Temporary registry overlay carrying Stages 6–10 (the base registry is never touched). The registry type
- * declares a full 10-stage `classicSectors` record; this seat only owns 6–10, so the partial map is widened
- * here — the run launches at `classic_s6` (campaign index 5) and only ever resolves the five authored stages.
- */
-function buildOverlayRegistry(): ContentRegistry {
-  const overlay = {
-    ...CONTENT_REGISTRY,
-    classicSectors: CLASSIC_STAGES_6_TO_10 as unknown as Record<ClassicSectorId, SectorDef<ClassicSectorId>>,
-    classicSectorOrder: overlayOrder,
-  };
-  return { ...overlay, contentHash: computeContentHash(overlay) };
-}
-
 function launchWorld(registry: ContentRegistry, weaponId: WeaponId): WorldState {
   const loadout = resolvePlayerLoadout(createStarterPilotLoadout(weaponId), registry);
   const world = createWorldState({
@@ -752,16 +738,16 @@ function runCampaign(registry: ContentRegistry, weaponId: WeaponId): CampaignRes
 }
 
 describe('C2-Stages6to10 — live baseline bot: Stages 6 -> 10 -> Otakebi Victory', () => {
-  const registry = buildOverlayRegistry();
+  const registry = CONTENT_REGISTRY;
 
-  it('never touches the base registry: the overlay hash differs and the core sectors stay intact', () => {
-    expect(registry.contentHash).not.toBe(CONTENT_REGISTRY.contentHash);
-    expect(CONTENT_REGISTRY.classicSectors).toBeUndefined();
+  it('wires built-in Classic 10-Stage Campaign directly into CONTENT_REGISTRY while keeping core sectors intact', () => {
+    expect(registry.classicSectors).toBeDefined();
     expect(registry.classicSectorOrder).toEqual([...CLASSIC_SECTOR_ORDER]);
-    expect(overlayOrder.slice(5)).toEqual([...STAGE_IDS]);
-    expect(registry.sectors).toBe(CONTENT_REGISTRY.sectors);
-    expect(registry.sectorOrder).toBe(CONTENT_REGISTRY.sectorOrder);
-    expect(buildOverlayRegistry().contentHash).toBe(registry.contentHash);
+    for (const id of STAGE_IDS) {
+      expect(registry.classicSectors![id]).toBe(CLASSIC_STAGES_6_TO_10[id]);
+    }
+    expect(registry.sectorOrder).toHaveLength(6);
+    expect(registry.contentHash).toBeGreaterThan(0);
   });
 
   for (const weaponId of ['wpn_spread', 'wpn_beam'] as const) {

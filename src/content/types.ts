@@ -1275,7 +1275,7 @@ export interface ContentRegistry {
   readonly bosses: Readonly<Record<BossId, BossDef>>;
   readonly sectors: Readonly<Record<SectorId, SectorDef>>;
   readonly sectorOrder: readonly SectorId[];
-  /** Optional runtime overlay for Classic 10-Stage ROM campaigns (zero effect on core CONTENT_HASH). */
+  /** Built-in Classic 10-Stage Arcade Campaign sectors & stage progression order. */
   readonly classicSectors?: Readonly<Record<ClassicSectorId, SectorDef<ClassicSectorId>>>;
   readonly classicSectorOrder?: readonly ClassicSectorId[];
 }

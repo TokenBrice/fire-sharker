@@ -4,6 +4,7 @@
 import { AIRFRAMES } from './airframes';
 import { BOONS, HAMMERS, SPONSORS } from './boons';
 import { BOSSES } from './bosses';
+import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from './classic';
 import { ENEMIES, ORDNANCE } from './enemies';
 import { BLUEPRINTS, MODULES } from './modules';
 import { RETROFITS } from './retrofits';
@@ -108,6 +109,8 @@ const BASE_CONTENT: Omit<ContentRegistry, 'contentHash'> = {
   bosses: BOSSES,
   sectors: SECTORS,
   sectorOrder: SECTOR_ORDER,
+  classicSectors: CLASSIC_SECTORS,
+  classicSectorOrder: CLASSIC_SECTOR_ORDER,
 };
 
 export const CONTENT_HASH: number = computeContentHash(BASE_CONTENT);
