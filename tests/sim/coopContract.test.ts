@@ -10,6 +10,7 @@ import { SEC_2_TEST_FIXTURE_ID, TEST_CONTENT_HASH as CONTENT_HASH, TEST_CONTENT_
 import type { PilotLoadout, RunMode } from '@content/saveTypes';
 import { BGM_BOSS_SECTOR, LOADOUT_FLAG, type ContentRegistry, type SectorDef, type SectorId } from '@content/types';
 import {
+  BOMB_OVERFLOW_RATE_BPS,
   BPS_ONE,
   BOSS_RESERVED_SLOTS,
   CAPACITOR_GRAZE_BASE,
@@ -753,8 +754,11 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     expect(p1.stats.grazes).toBe(1);
     expect(p2.stats.grazes).toBe(0);
     expect(bullet.grazedMask).toBe(1);
-    expect(credit(p1) - before[0]).toBe(3_000 + 1_500 + 20); // graze + direct bomb fragment + trickle
-    expect(credit(p2) - before[1]).toBe(20); // trickle only
+    // v0.6 tight bomb economy: with a full shield only 25% of the graze units overflow into bomb fragments
+    // (750) on top of the direct graze fragment (1_500); passive trickle never credits a full shield.
+    expect(credit(p1) - before[0]).toBe(scaleBps(3_000, BOMB_OVERFLOW_RATE_BPS) + 1_500);
+    expect(credit(p1) - before[0]).toBe(2_250);
+    expect(credit(p2) - before[1]).toBe(0); // full-shield trickle never feeds the gauge or bomb fragments
 
     // The same bullet inside P2's ring: P2 is credited once, P1 never twice.
     bullet.x = p2.x;
@@ -764,8 +768,8 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     expect(p2.stats.grazes).toBe(1);
     expect(p1.stats.grazes).toBe(1);
     expect(bullet.grazedMask).toBe(3);
-    expect(credit(p2) - before[1]).toBe(3_000 + 1_500 + 20);
-    expect(credit(p1) - before[0]).toBe(20);
+    expect(credit(p2) - before[1]).toBe(2_250);
+    expect(credit(p1) - before[0]).toBe(0);
   });
 
   it('Graze Siphon rides the capacitor rate bonus: +50% ceiling with Overcharge, 0-upgrade lock on the Phantom, tier-specific units', () => {
@@ -780,7 +784,11 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     const TRICKLE = 20;
     const BOMB_FRAGS = 1_500;
 
-    /** One graze on a fresh co-op world: [P1 graze capacitor units (trickle/bomb frags excluded), P2 credit]. */
+    /**
+     * One graze on a fresh co-op world: [P1 graze capacitor units (trickle/direct bomb frags excluded), P2 credit].
+     * With a full shield only BOMB_OVERFLOW_RATE_BPS (25%) of the scaled units overflow into bomb fragments, so
+     * full-shield cases measure 25% of the pure capacitor credit; `shieldsEmpty` routes the credit 1:1 into the gauge.
+     */
     const grazeCredit = (loadout: PilotLoadout, retrofit: boolean, shieldsEmpty = false): [number, number] => {
       const world = makeWorld('coop', 'sec_1_emerald_foothills', SEED, loadout);
       const p1 = world.players[0];
@@ -803,32 +811,38 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
       return [credit(p1) - before[0] - trickle - BOMB_FRAGS, trickle];
     };
 
-    // MK-I (0 bps) + Standard siphon (+2_500 bps): 3_000 x 1.25 = 3_750.
+    expect(BOMB_OVERFLOW_RATE_BPS).toBe(2_500);
+    // MK-I (0 bps) + Standard siphon (+2_500 bps): 3_000 x 1.25 = 3_750, of which 25% (937) overflows a full shield.
     let [units, other] = grazeCredit(siphon('chassis_balanced', 'standard'), false);
-    expect(units).toBe(3_750);
+    expect(units).toBe(scaleBps(3_750, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(937);
     expect(scaleBps(CAPACITOR_GRAZE_BASE, BPS_ONE + 2_500)).toBe(3_750);
-    expect(other).toBe(TRICKLE); // P2 never grazed: trickle only (MK-I has no capacitor bonus)
-    // Out of shields the graze itself doubles (6_000) and Standard siphon (+25%) applies once: 7_500.
-    [units] = grazeCredit(siphon('chassis_balanced', 'standard'), false, true);
+    expect(other).toBe(0); // P2 never grazed and holds a full shield: v0.6 trickle never credits
+    // Out of shields the graze itself doubles (6_000) and Standard siphon (+25%) applies once: 7_500 (1:1 into the gauge).
+    [units, other] = grazeCredit(siphon('chassis_balanced', 'standard'), false, true);
     expect(units).toBe(7_500);
-    // Overcharge (+2_500 bps) sums with Standard (+2_500 bps) right onto the +50% ceiling: 4_500.
+    expect(other).toBe(TRICKLE); // empty shields: P2 trickle credits the gauge normally
+    // Overcharge (+2_500 bps) sums with Standard (+2_500 bps) right onto the +50% ceiling: 4_500 -> 25% = 1_125.
     [units] = grazeCredit(siphon('chassis_balanced', 'standard'), true);
-    expect(units).toBe(4_500);
+    expect(units).toBe(scaleBps(4_500, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(1_125);
     // Military (+3_500 bps, shieldsEmpty isolates pure capacitor without full-shield +25% bomb-frag overflow): 6_000 x 1.35 = 8_100.
     [units] = grazeCredit(siphon('chassis_balanced', 'military'), false, true);
     expect(units).toBe(8_100);
     // Prototype (+5_000 bps) + Overcharge (+2_500 bps) still clamps strictly at +50% (shieldsEmpty: 6_000 x 1.50 = 9_000).
     [units] = grazeCredit(siphon('chassis_balanced', 'prototype'), true, true);
     expect(units).toBe(9_000);
-    // Interceptor (+1_500 bps airframe bonus) + Standard siphon (+2_500 bps): 3_000 x 1.40 = 4_200.
+    // Interceptor (+1_500 bps airframe bonus) + Standard siphon (+2_500 bps): 3_000 x 1.40 = 4_200 -> 25% = 1_050.
     [units] = grazeCredit(siphon('chassis_interceptor', 'standard'), false);
-    expect(units).toBe(4_200);
+    expect(units).toBe(scaleBps(4_200, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(1_050);
     // Interceptor (+1_500 bps) + Military (+3_500 bps) + Overcharge (+2_500 bps) clamps at +50% (shieldsEmpty: 9_000).
     [units] = grazeCredit(siphon('chassis_interceptor', 'military'), true, true);
     expect(units).toBe(9_000);
-    // Phantom 0-upgrade lock: no airframe bonus, no siphon, no Overcharge, no overflow -> the bare 3_000.
+    // Phantom 0-upgrade lock: no airframe bonus, no siphon, no Overcharge -> the bare 3_000, of which 25% (750) overflows.
     [units] = grazeCredit(siphon('chassis_phantom', 'prototype'), true);
-    expect(units).toBe(3_000);
+    expect(units).toBe(scaleBps(3_000, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(750);
   });
 
   it('a rescued Lv 4 pilot banks P icons on the beacon and pays the Squadron surplus exactly once on redeploy', () => {

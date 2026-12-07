@@ -41,7 +41,7 @@ const BOSS_ID = 'boss_s1_colossus' as const;
 const CORE_HP_SUB = 420_000;
 const TURRET_HP_SUB = 65_000;
 const SOLO_TOTAL_HP_SUB = CORE_HP_SUB + 4 * TURRET_HP_SUB;
-const COLOSSUS_BOMB_CAP_SUB = 30_600;
+const COLOSSUS_BOMB_CAP_SUB = 23_800;
 const COLOSSUS_TURRET_SALVAGE = 4;
 const COLOSSUS_CORE_SALVAGE = 185;
 const COLOSSUS_TIMEOUT_SALVAGE = 92;
@@ -325,7 +325,7 @@ describe('tick-start core armor', () => {
 /* ------------------------------------------------------------------ */
 
 describe('hardpoints-first bomb budget', () => {
-  it('spends the budget on turrets in declaration order before the core and never exceeds 30_600 (4.5% cap)', () => {
+  it('spends the budget on turrets in declaration order before the core and never exceeds 23_800 (3.5% cap)', () => {
     const world = spawnBossWorld('solo');
     snapshotBossArmorAtTickStart(world);
     detonateBomb(world);
@@ -349,10 +349,10 @@ describe('hardpoints-first bomb budget', () => {
     let dealt = 0;
     for (let i = 0; i < before.length; i++) dealt += at(before, i) - at(after, i);
 
-    // 4 x 5_000 to the turrets, then 25% of the 10_600 remainder (2_650) into the armored core.
-    expect(dealt).toBe(22_650);
+    // 4 x 5_000 to the turrets, then 25% of the 3_800 remainder (950) into the armored core.
+    expect(dealt).toBe(20_950);
     expect(dealt).toBeLessThanOrEqual(COLOSSUS_BOMB_CAP_SUB);
-    expect(coreSlot(world).hpSub).toBe(CORE_HP_SUB - 2_650);
+    expect(coreSlot(world).hpSub).toBe(CORE_HP_SUB - 950);
   });
 });
 

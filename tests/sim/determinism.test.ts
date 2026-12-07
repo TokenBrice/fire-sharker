@@ -368,7 +368,7 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
     expect(flameLow.world.boss.timedOut, 'wpn_flame Lv 1 bottom-camping cannot cheese Colossus past 170 px cap').toBe(true);
   });
 
-  it('v0.5 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES across all 6 sectors (verified twice for byte-exact repeatability)', () => {
+  it('v0.6 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES across all 6 sectors (verified twice for byte-exact repeatability)', () => {
     for (const sectorId of CONTENT_REGISTRY.sectorOrder) {
       const replayA = decodeReplayJson(generateSectorGoldenReplayJson(sectorId));
       const replayB = decodeReplayJson(generateSectorGoldenReplayJson(sectorId));

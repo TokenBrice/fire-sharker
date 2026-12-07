@@ -57,6 +57,8 @@ import {
   CAPACITOR_LOCKOUT_TICKS,
   CHILL_SPEED_BPS,
   DEATH_CLEAR_RADIUS_FX,
+  FLAMER_POINT_BLANK_BONUS_BPS,
+  FLAMER_POINT_BLANK_RADIUS_FX,
   GAUGE_FULL,
   MAX_ARC_BOLTS_PER_PILOT,
   MAX_BOONS_PER_PILOT,
@@ -266,7 +268,7 @@ function addHammer(p: PlayerState, weaponId: WeaponId, hammerId: HammerId): void
 /* 1. New Weapons: wpn_seeker & wpn_flamer                             */
 /* ------------------------------------------------------------------ */
 
-describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS Stances', () => {
+describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & v0.6 Precision Dodge (zero weapon FOCUS)', () => {
   it('unlocks all 5 weapons in STARTER_WEAPON_IDS and activates MAX_WEAPON_LEVEL = 6 & v0.5 P_ICONS_FOR_NEXT_TIER [1,2,3,4,5]', () => {
     expect(STARTER_WEAPON_IDS).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']);
     expect(MAX_WEAPON_LEVEL).toBe(6);
@@ -275,22 +277,31 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
     expect(P_SUBSTEP_CAP_BPS).toBe(1_000);
   });
 
-  it('wpn_seeker: curved Angle1024 homing hits off-axis targets; unfocused round-robins while FOCUS hard-locks nose-axis target', () => {
-    // Unfocused: two symmetric off-axis targets at x=75 and x=195 both receive homing hits.
-    const unfoc = makeHadesWorld({ p1: makeV3Loadout('wpn_seeker'), level: 4 });
-    const leftU = spawnTarget(unfoc, 75, 130, { hpSub: 500_000, maxHpSub: 500_000 });
-    const rightU = spawnTarget(unfoc, 195, 130, { hpSub: 500_000, maxHpSub: 500_000 });
-    for (let t = 0; t < 90; t++) stepWorld(unfoc, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    expect(leftU.hpSub, 'unfocused round-robin hits left target').toBeLessThan(500_000);
-    expect(rightU.hpSub, 'unfocused round-robin hits right target').toBeLessThan(500_000);
-
-    // FOCUS: hard-locks onto the target nearest nose axis (center x=135), leaving far off-axis target untouched.
-    const foc = makeHadesWorld({ p1: makeV3Loadout('wpn_seeker'), level: 4 });
-    const noseTarget = spawnTarget(foc, 135, 130, { hpSub: 500_000, maxHpSub: 500_000 });
-    const farTarget = spawnTarget(foc, 225, 130, { hpSub: 500_000, maxHpSub: 500_000 });
-    for (let t = 0; t < 90; t++) stepWorld(foc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
-    expect(noseTarget.hpSub, 'FOCUS locks onto nose-axis target').toBeLessThan(500_000);
-    expect(farTarget.hpSub, 'FOCUS ignores far off-axis target').toBe(500_000);
+  it('wpn_seeker: curved Angle1024 homing hits off-axis targets; Precision Dodge (INPUT_BIT.FOCUS) is a pure movement hold and round-robins bit-identically', () => {
+    // Two symmetric off-axis targets at x=75 and x=195 both receive homing hits, FOCUS or not.
+    const runBoth = (focus: boolean): [number, number, number[]] => {
+      const w = makeHadesWorld({ p1: makeV3Loadout('wpn_seeker'), level: 4 });
+      const left = spawnTarget(w, 75, 130, { hpSub: 500_000, maxHpSub: 500_000 });
+      const right = spawnTarget(w, 195, 130, { hpSub: 500_000, maxHpSub: 500_000 });
+      const trace: number[] = [];
+      for (let t = 0; t < 90; t++) {
+        stepWorld(w, INPUT_BIT.FIRE | (focus ? INPUT_BIT.FOCUS : 0), 0, QUIET_REGISTRY);
+        for (const sk of w.pools.playerShots) {
+          if (sk.active) trace.push(sk.x, sk.y, sk.vx, sk.vy, sk.angleAng, sk.homingTargetUid);
+        }
+      }
+      return [left.hpSub, right.hpSub, trace];
+    };
+    const unfoc = runBoth(false);
+    const dodge = runBoth(true);
+    for (const [label, hp] of [['unfocused', unfoc], ['dodge', dodge]] as const) {
+      expect(hp[0], `${label} round-robin hits left target`).toBeLessThan(500_000);
+      expect(hp[1], `${label} round-robin hits right target`).toBeLessThan(500_000);
+    }
+    // Precision Dodge never narrows, nose-locks or re-times the seeker stream.
+    expect(dodge[2]).toEqual(unfoc[2]);
+    expect(dodge[0]).toBe(unfoc[0]);
+    expect(dodge[1]).toBe(unfoc[1]);
   });
 
   it('wpn_seeker Smart Boss Targeting: skips armored cores while group hardpoints live, and prefers lowest-HP unarmored core on S4', () => {
@@ -315,9 +326,15 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
     w1.players[0].y = fxFromInt(280);
     w1.players[0].iFrames = 600;
     stepWorld(w1, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    // v0.6 launch coast: fresh missiles fly straight with no target for SEEKER_LAUNCH_COAST_TICKS (8t).
+    const fresh = w1.pools.playerShots.filter((s) => s.active && s.turnRateAng > 0);
+    expect(fresh.length).toBeGreaterThan(0);
+    for (const sk of fresh) expect(sk.homingTargetUid).toBe(-1);
+    for (let t = 0; t < 8; t++) stepWorld(w1, 0, 0, QUIET_REGISTRY);
     const seekers = w1.pools.playerShots.filter((s) => s.active && s.turnRateAng > 0);
     expect(seekers.length).toBeGreaterThan(0);
     for (const sk of seekers) {
+      expect(sk.homingTargetUid).not.toBe(-1);
       expect(sk.homingTargetUid).not.toBe(core1.uid);
     }
 
@@ -348,6 +365,7 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
     expect(coreB.coreArmoredAtTickStart).toBe(false);
     w4.players[0].iFrames = 600;
     stepWorld(w4, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    for (let t = 0; t < 8; t++) stepWorld(w4, 0, 0, QUIET_REGISTRY);
     const s4Seekers = w4.pools.playerShots.filter((s) => s.active && s.turnRateAng > 0);
     expect(s4Seekers.length).toBeGreaterThan(0);
     for (const sk of s4Seekers) {
@@ -355,7 +373,7 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
     }
   });
 
-  it('wpn_flamer kinematics: Lv1 1 static ANGLE_UP, Lv2-6 2 strictly static ANGLE_UP cores (0 deg wobble), continuous triangle sweeps (120t Lv3 / 150t Lv4-6, opposite-phase Pair A/B), and Focus Dragon Lance compression', () => {
+  it('wpn_flamer kinematics: Lv1 1 static ANGLE_UP, Lv2-6 2 strictly static ANGLE_UP cores (0 deg wobble), continuous triangle sweeps (120t Lv3 / 150t Lv4-6, opposite-phase Pair A/B), and bit-identical sweeps under Precision Dodge', () => {
     // 1. Lv 1: 1 static core strictly at ANGLE_UP (768), zero wobble across 60 volleys.
     const w1 = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 1 });
     for (let v = 0; v < 60; v++) {
@@ -433,26 +451,28 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
     expect(pairA[50]).toBe(28);
     expect(pairB[50]).toBe(176);
 
-    // 5. Focus Dragon Lance compression: compresses side sweeps cleanly into [focusStartAng=8 .. focusEndAng=32] while cores stay ANGLE_UP!
-    const wFoc = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 6 });
-    let maxFocusOff = 0;
-    for (let v = 0; v <= 50; v++) {
-      wFoc.players[0].fireCooldownTicks = 0;
-      for (const s of wFoc.pools.playerShots) s.active = false;
-      stepWorld(wFoc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
-      for (const s of wFoc.pools.playerShots) {
-        if (!s.active) continue;
-        if (s.shotClass === 1) {
-          expect(s.angleAng).toBe(ANGLE_UP);
-        } else {
-          const off = Math.min((s.angleAng - ANGLE_UP + 1024) & 1023, (ANGLE_UP - s.angleAng + 1024) & 1023);
-          expect(off).toBeGreaterThanOrEqual(8);
-          expect(off).toBeLessThanOrEqual(32);
-          if (off > maxFocusOff) maxFocusOff = off;
+    // 5. Precision Dodge (INPUT_BIT.FOCUS) is a pure movement hold: the Lv 6 sweep triangle is bit-identical while dodging (no compression).
+    const sweepTrace = (focus: boolean): number[] => {
+      const w = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 6 });
+      const trace: number[] = [];
+      for (let v = 0; v <= 50; v++) {
+        w.players[0].fireCooldownTicks = 0;
+        for (const s of w.pools.playerShots) s.active = false;
+        stepWorld(w, INPUT_BIT.FIRE | (focus ? INPUT_BIT.FOCUS : 0), 0, QUIET_REGISTRY);
+        for (const s of w.pools.playerShots) {
+          if (s.active) trace.push(s.tendrilIdx, s.angleAng, s.vx, s.vy, s.x, s.y, s.damageSub, s.radiusFx);
         }
       }
-    }
-    expect(maxFocusOff).toBe(32);
+      return trace;
+    };
+    const unfocusedSweep = sweepTrace(false);
+    expect(sweepTrace(true)).toEqual(unfocusedSweep);
+    const maxOff = Math.max(
+      ...unfocusedSweep
+        .filter((_, i) => i % 8 === 1)
+        .map((a) => Math.min((a - ANGLE_UP + 1024) & 1023, (ANGLE_UP - a + 1024) & 1023)),
+    );
+    expect(maxOff, 'uncompressed Lv 6 sweep still reaches 176 Ang').toBe(176);
   });
 
   it('wpn_flamer period-change continuity: Lv 3 (period=120) → Lv 4 (period=150) at tick 300 & Hydra Hammer (150 → 100) preserve phase & sweep direction with zero jump', () => {
@@ -522,8 +542,34 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
     }
   });
 
-  it('all 5 base FOCUS stances & mechanics: Spread 35% choke, Flame growing cap 170->260 + 45% Focus + 25% close armor-melt (never coreArmorMultBps), Beam 35% convergence + Lv2 Overpierce 1.15x, Seeker 100% homing + +-12px wing pods + terminal snap + 64px cull margin', () => {
-    // 1. Spread: base FOCUS chokes spread angle to 35% (SPREAD_FOCUS_CHOKE_BPS = 3_500).
+  it('v0.6 Precision Dodge: INPUT_BIT.FOCUS is a pure movement hold (bit-identical volleys across all 5 weapons), with Flame growing caps 170->260 + 25% close armor-melt (never coreArmorMultBps), Beam Lv2 Overpierce 1.15x, Seeker 100% homing + +-12px wing pods + terminal snap + 64px cull margin', () => {
+    /** Every spawned projectile of `volleys` one-volley bursts: position, velocity, angle, radius, damage, pierce, class, homing state. */
+    const volleyTrace = (weaponId: WeaponId, level: WeaponLevel, volleys: number, focus: boolean): number[] => {
+      const w = makeHadesWorld({ p1: makeV3Loadout(weaponId), level });
+      const trace: number[] = [];
+      for (let v = 0; v < volleys; v++) {
+        w.players[0].fireCooldownTicks = 0;
+        for (const s of w.pools.playerShots) s.active = false;
+        stepWorld(w, INPUT_BIT.FIRE | (focus ? INPUT_BIT.FOCUS : 0), 0, QUIET_REGISTRY);
+        for (const s of w.pools.playerShots) {
+          if (!s.active) continue;
+          trace.push(
+            s.x, s.y, s.vx, s.vy, s.angleAng, s.radiusFx, s.damageSub, s.pierceRemaining, s.originX, s.originY,
+            s.shotClass, s.tendrilIdx, s.homingTargetUid, s.retargetTimerTicks, s.turnRateAng, s.armorPenBps,
+          );
+        }
+      }
+      return trace;
+    };
+    // 1. Zero weapon effect: holding INPUT_BIT.FOCUS (Precision Dodge) leaves every volley bit-identical.
+    for (const weaponId of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'] as const) {
+      for (const level of [1, 3, 6] as const) {
+        const unfoc = volleyTrace(weaponId, level, 40, false);
+        expect(unfoc.length, `${weaponId} Lv${level} fires`).toBeGreaterThan(0);
+        expect(volleyTrace(weaponId, level, 40, true), `${weaponId} Lv${level} Precision Dodge parity`).toEqual(unfoc);
+      }
+    }
+    // 2. Spread: no choke. The Lv 6 fan still opens to its full +/-81 Ang (162 Ang spreadAng) outer crescents.
     const spUnf = makeHadesWorld({ p1: makeV3Loadout('wpn_spread'), level: 6 });
     stepWorld(spUnf, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
     const spUnfMaxOff = Math.max(
@@ -531,17 +577,10 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
         .filter((s) => s.active)
         .map((s) => Math.min((s.angleAng - ANGLE_UP + 1024) & 1023, (ANGLE_UP - s.angleAng + 1024) & 1023)),
     );
-    const spFoc = makeHadesWorld({ p1: makeV3Loadout('wpn_spread'), level: 6 });
-    stepWorld(spFoc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
-    const spFocMaxOff = Math.max(
-      ...spFoc.pools.playerShots
-        .filter((s) => s.active)
-        .map((s) => Math.min((s.angleAng - ANGLE_UP + 1024) & 1023, (ANGLE_UP - s.angleAng + 1024) & 1023)),
-    );
-    expect(spFocMaxOff).toBeLessThanOrEqual(scaleBps(spUnfMaxOff, 3_600));
-    expect(spFocMaxOff).toBeGreaterThanOrEqual(scaleBps(spUnfMaxOff, 3_400));
+    expect(spUnfMaxOff).toBe(81);
+    expect(spUnf.pools.playerShots.filter((s) => s.active)).toHaveLength(17);
 
-    // 2. Flame: tier-growing hard cap 170 -> 190 -> 210 -> 228 -> 244 -> 260 px + 45% Focus cone + 50% offsetX!
+    // 3. Flame: tier-growing hard cap 170 -> 190 -> 210 -> 228 -> 244 -> 260 px (0 DPS past cap) with full cone + offsets under Precision Dodge.
     const expectedFlameCaps = [170, 190, 210, 228, 244, 260] as const;
     for (let lv = 1 as WeaponLevel; lv <= 6; lv = (lv + 1) as WeaponLevel) {
       const wf = makeHadesWorld({ p1: makeV3Loadout('wpn_flame'), level: lv });
@@ -549,16 +588,6 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
       const shot = wf.pools.playerShots.find((s) => s.active)!;
       expect(shot.hardRangeCapFx, `wpn_flame Lv${lv} hardRangeCapFx`).toBe(expectedFlameCaps[lv - 1]! * 256);
     }
-    const flUnf = makeHadesWorld({ p1: makeV3Loadout('wpn_flame'), level: 5 });
-    stepWorld(flUnf, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    const flUnfMaxOff = Math.max(
-      ...flUnf.pools.playerShots
-        .filter((s) => s.active)
-        .map((s) => Math.min((s.angleAng - ANGLE_UP + 1024) & 1023, (ANGLE_UP - s.angleAng + 1024) & 1023)),
-    );
-    const flUnfCoreDx = Math.max(
-      ...flUnf.pools.playerShots.filter((s) => s.active && s.angleAng === ANGLE_UP).map((s) => absInt(s.originX - flUnf.players[0].x)),
-    );
     const flFoc = makeHadesWorld({ p1: makeV3Loadout('wpn_flame'), level: 5 });
     stepWorld(flFoc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
     const flFocMaxOff = Math.max(
@@ -566,11 +595,13 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
         .filter((s) => s.active)
         .map((s) => Math.min((s.angleAng - ANGLE_UP + 1024) & 1023, (ANGLE_UP - s.angleAng + 1024) & 1023)),
     );
-    const flFocCoreDx = Math.max(
-      ...flFoc.pools.playerShots.filter((s) => s.active && s.angleAng === ANGLE_UP).map((s) => absInt(s.originX - flFoc.players[0].x)),
-    );
-    expect(flFocMaxOff).toBeLessThanOrEqual(scaleBps(flUnfMaxOff, 4_600));
-    expect(flFocCoreDx).toBe(divTrunc(flUnfCoreDx, 2)); // 50% offsetX compression on Focus!
+    expect(flFocMaxOff, 'Precision Dodge keeps the Lv 5 full +/-47 Ang cone (94 Ang spreadAng)').toBe(47);
+    expect(
+      Math.max(
+        ...flFoc.pools.playerShots.filter((s) => s.active && s.angleAng === ANGLE_UP).map((s) => absInt(s.originX - flFoc.players[0].x)),
+      ),
+      'Precision Dodge keeps the Lv 5 twin-core offsets',
+    ).toBe(1_536);
 
     // Flame 25% Close Armor-Melt (<= 96 px): melts e.armorBps ONLY, NEVER bypasses boss coreArmorMultBps!
     const wMeltClose = makeHadesWorld({ p1: makeV3Loadout('wpn_flame'), level: 1 });
@@ -602,14 +633,15 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
     // Strictly 25% of 2000 = 500 SubHp (zero bypass of coreArmorMultBps!).
     expect(coreHp0 - core.hpSub).toBe(scaleBps(2_000, BOSS_CORE_ARMOR_MULT_BPS));
 
-    // 3. Beam: 35% Focus lateral convergence + ham2_beam_overpierce applies +15% to BOTH Lv 2 twin cores!
+    // 4. Beam: no lateral convergence under Precision Dodge; ham2_beam_overpierce applies +15% to BOTH Lv 2 twin cores!
     const bmUnf = makeHadesWorld({ p1: makeV3Loadout('wpn_beam'), level: 6 });
     stepWorld(bmUnf, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
     const bmUnfMaxDx = Math.max(...bmUnf.pools.playerShots.filter((s) => s.active).map((s) => absInt(s.originX - bmUnf.players[0].x)));
     const bmFoc = makeHadesWorld({ p1: makeV3Loadout('wpn_beam'), level: 6 });
     stepWorld(bmFoc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
     const bmFocMaxDx = Math.max(...bmFoc.pools.playerShots.filter((s) => s.active).map((s) => absInt(s.originX - bmFoc.players[0].x)));
-    expect(bmFocMaxDx).toBe(scaleBps(bmUnfMaxDx, 3_500));
+    expect(bmUnfMaxDx).toBe(6_400);
+    expect(bmFocMaxDx).toBe(bmUnfMaxDx);
 
     const bmLv2Base = makeHadesWorld({ p1: makeV3Loadout('wpn_beam'), level: 2 });
     stepWorld(bmLv2Base, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
@@ -621,7 +653,7 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
     const lv2OverDmgs = bmLv2Over.pools.playerShots.filter((s) => s.active).map((s) => s.damageSub);
     expect(lv2OverDmgs).toEqual([scaleBps(700, 11_500), scaleBps(700, 11_500)]); // 1.15x on BOTH Lv 2 twin cores!
 
-    // 4. Seeker: 100% homing (zero filler needles Lv 1-6), +-12 px wing-pod launch, terminal snap (+12 Ang/t @ age >= 16), 64 px homing cull margin!
+    // 5. Seeker: 100% homing (zero filler needles Lv 1-6), +-12 px wing-pod launch, terminal snap (+12 Ang/t @ age >= 16), 64 px homing cull margin!
     for (let lv = 1 as WeaponLevel; lv <= 6; lv = (lv + 1) as WeaponLevel) {
       const ws = makeHadesWorld({ p1: makeV3Loadout('wpn_seeker'), level: lv });
       stepWorld(ws, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
@@ -630,6 +662,8 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
       for (const sk of shots) {
         expect(sk.turnRateAng, `wpn_seeker Lv${lv} 100% homing`).toBeGreaterThan(0);
         expect(absInt(sk.originX - ws.players[0].x), `wpn_seeker Lv${lv} +-12px wing-pod launch`).toBe(3_072);
+        expect(sk.homingTargetUid, `wpn_seeker Lv${lv} launches with no target (8t coast)`).toBe(-1);
+        expect(sk.retargetTimerTicks, `wpn_seeker Lv${lv} coast timer`).toBe(8);
       }
     }
     // Terminal snap: at ageTicks >= 16, steering turn step exceeds base 22 Ang/t (up to 22 + 12 = 34 Ang/t)!
@@ -760,17 +794,36 @@ describe('WT1A — All 30 Weapon Hammers (15 #1 + 15 #2) & Slot Isolation', () =
     for (let t = 0; t < 20 && burnTarget.burnTicks === 0; t++) stepWorld(wFire, 0, 0, QUIET_REGISTRY);
     expect(burnTarget.burnTicks).toBeGreaterThan(180); // +50% linger duration > 180t
 
-    // Beam ham1_beam_refraction: emits flanking beams (±12 deg) collapsing sharply inward on FOCUS.
-    const wRefUnf = makeHadesWorld({ p1: makeV3Loadout('wpn_beam'), level: 2 });
-    addHammer(wRefUnf.players[0], 'wpn_beam', 'ham1_beam_refraction');
-    stepWorld(wRefUnf, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    const unfMaxVx = Math.max(...wRefUnf.pools.playerShots.filter((s) => s.active).map((s) => absInt(s.vx)));
-    expect(unfMaxVx).toBeGreaterThan(0);
-    const wRefFoc = makeHadesWorld({ p1: makeV3Loadout('wpn_beam'), level: 2 });
-    addHammer(wRefFoc.players[0], 'wpn_beam', 'ham1_beam_refraction');
-    stepWorld(wRefFoc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
-    const focMaxVx = Math.max(...wRefFoc.pools.playerShots.filter((s) => s.active).map((s) => absInt(s.vx)));
-    expect(focMaxVx).toBeLessThan(divTrunc(unfMaxVx, 2)); // collapsed inward on FOCUS!
+    // ham1_beam_refraction: two slim fixed +/-7 deg (40 Ang total) flanking prism beams, always active and untouched by Precision Dodge.
+    interface RefTrace {
+      readonly x: number;
+      readonly y: number;
+      readonly vx: number;
+      readonly vy: number;
+      readonly angleAng: number;
+      readonly damageSub: number;
+      readonly radiusFx: number;
+      readonly shotClass: number;
+    }
+    const refractionTrace = (focus: boolean): RefTrace[] => {
+      const w = makeHadesWorld({ p1: makeV3Loadout('wpn_beam'), level: 2 });
+      addHammer(w.players[0], 'wpn_beam', 'ham1_beam_refraction');
+      stepWorld(w, INPUT_BIT.FIRE | (focus ? INPUT_BIT.FOCUS : 0), 0, QUIET_REGISTRY);
+      return w.pools.playerShots
+        .filter((s) => s.active)
+        .map((s) => ({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, angleAng: s.angleAng, damageSub: s.damageSub, radiusFx: s.radiusFx, shotClass: s.shotClass }));
+    };
+    const refUnf = refractionTrace(false);
+    expect(refUnf).toHaveLength(4); // 2 twin cores + 2 prism beams
+    const prisms = refUnf.filter((t) => t.shotClass === 3);
+    expect(prisms).toHaveLength(2);
+    expect(prisms.map((t) => (t.angleAng - ANGLE_UP + 1024) & 1023).sort((a, b) => a - b)).toEqual([20, 1004]); // +/-20 Ang = +/-7 deg
+    // Each prism dart carries 10% of the raw Lv 2 volley (140) under the Hammer's declared +5% single-target multiplier.
+    const refrBps = HAMMERS.ham1_beam_refraction.singleTargetBps;
+    expect(refrBps).toBe(10_500);
+    expect(prisms.every((t) => t.damageSub === scaleBps(scaleBps(1_400, 1_000), refrBps))).toBe(true);
+    expect(refUnf.filter((t) => t.shotClass === 1).map((t) => t.damageSub)).toEqual([scaleBps(700, refrBps), scaleBps(700, refrBps)]);
+    expect(refractionTrace(true)).toEqual(refUnf); // zero FOCUS collapse
 
     // Seeker ham2_seeker_swarm_echo: killing a target spawns a free rebound seeker toward another target.
     const wEcho = makeHadesWorld({ p1: makeV3Loadout('wpn_seeker'), level: 3 });
@@ -850,17 +903,36 @@ describe('WT1A — All 30 Weapon Hammers (15 #1 + 15 #2) & Slot Isolation', () =
     expect(flankPrey.burnTicks, 'ham2_flamer_scorch_trail ignites 180t burn').toBeGreaterThan(150);
     expect(flankPrey.burnDpsSub).toBe(2_400);
 
-    // (e) ham2_flamer_dragon_focus: while holding FOCUS, static core streams gain +22% damage!
-    const wDfUnf = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 4 });
-    addHammer(wDfUnf.players[0], 'wpn_flamer', 'ham2_flamer_dragon_focus');
-    stepWorld(wDfUnf, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    const dfUnfDmg = wDfUnf.pools.playerShots.find((s) => s.active && s.shotClass === 1)!.damageSub;
-    const wDfFoc = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 4 });
-    addHammer(wDfFoc.players[0], 'wpn_flamer', 'ham2_flamer_dragon_focus');
-    stepWorld(wDfFoc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
-    const dfFocDmg = wDfFoc.pools.playerShots.find((s) => s.active && s.shotClass === 1)!.damageSub;
-    expect(dfUnfDmg).toBe(1_120);
-    expect(dfFocDmg).toBe(scaleBps(1_120, 12_200));
+    // (e) ham2_flamer_dragon_focus (Point-Blank Dragon Core): static core streams deal +22% within 120 px of the muzzle, +0% beyond (no FOCUS).
+    expect(FLAMER_POINT_BLANK_RADIUS_FX).toBe(120 * 256);
+    expect(FLAMER_POINT_BLANK_BONUS_BPS).toBe(2_200);
+    const dragonCoreHit = (distancePx: number): number => {
+      const w = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 4 });
+      addHammer(w.players[0], 'wpn_flamer', 'ham2_flamer_dragon_focus');
+      const p = w.players[0];
+      // The left static core launches from x - 5 px: park the prey squarely on that stream.
+      const prey = spawnTarget(w, divTrunc(p.x, 256) - 5, divTrunc(p.y, 256) - distancePx, {
+        hpSub: 500_000,
+        maxHpSub: 500_000,
+        radiusFx: fxFromInt(6),
+      });
+      stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      // Keep only the left core stream (tendrilIdx 0) to isolate the single-contact bonus cleanly.
+      for (const s of w.pools.playerShots) {
+        if (s.active && s.tendrilIdx !== 0) s.active = false;
+      }
+      expect(w.pools.playerShots.find((s) => s.active)!.damageSub, 'muzzle damage stays 1_120').toBe(1_120);
+      for (let t = 0; t < 90 && w.pools.playerShots.some((s) => s.active); t++) stepWorld(w, 0, 0, QUIET_REGISTRY);
+      return 500_000 - prey.hpSub;
+    };
+    expect(dragonCoreHit(60)).toBe(scaleBps(1_120, 12_200)); // close range <= 120 px: +22%
+    expect(dragonCoreHit(119)).toBe(scaleBps(1_120, 12_200));
+    expect(dragonCoreHit(160)).toBe(1_120); // far range > 120 px: +0%
+    // Precision Dodge never toggles the Dragon Core on or off.
+    const wDfDod = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 4 });
+    addHammer(wDfDod.players[0], 'wpn_flamer', 'ham2_flamer_dragon_focus');
+    stepWorld(wDfDod, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
+    expect(wDfDod.pools.playerShots.find((s) => s.active && s.shotClass === 1)!.damageSub).toBe(1_120);
 
     // (f) ham2_flamer_solar_crown: every 8th volley launches oversized piercing isSuperCrown (+1 pierce, +512 radiusFx, 30% single-contact splash)!
     const wSolar = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 2 });
@@ -954,7 +1026,7 @@ describe('WT1A — All 25 Core Sponsor Boons & 6 Cross-Sponsor Duos', () => {
     expect(wPurge.players[0].chillTicks).toBe(0); // purged on burning kill!
   });
 
-  it('Swarm Boons: Flank Turrets, Micro-Missile Pod & Point-Defense Drone all co-exist simultaneously and respond to Focus Overclock', () => {
+  it('Swarm Boons: Flank Turrets, Micro-Missile Pod & Point-Defense Drone all co-exist simultaneously under the passive Swarm Overclock (no FOCUS hold)', () => {
     const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread'), level: 3 });
     const p = w.players[0];
     addBoon(p, 'boon_swarm_flank_turrets', 2, 'common');
@@ -1485,8 +1557,8 @@ describe('WT1A — Mirror V3 (10 Nodes + mirrorDisabled), Salvage Rebalance & Fr
     const pMax = wMax.players[0];
     expect(pMax.lives).toBe(5); // 3 + 2
     expect(pMax.loadout.maxShieldCharges).toBe(2); // 1 + 1
-    expect(pMax.loadout.maxBombs).toBe(7); // MK-I base maxBombs (5) + 2
-    expect(pMax.bombs).toBe(4); // MK-I startingBombs (2) + 2
+    expect(pMax.loadout.maxBombs).toBe(3); // v0.6 tight cap: MK-I maxBombs (2) + Mirror Ordnance Bay R1 (+1 max)
+    expect(pMax.bombs).toBe(2); // MK-I startingBombs (1) + Mirror Ordnance Bay R2 (+1 start)
     expect(pMax.loadout.secondaryWeaponId).toBeNull(); // single focused weapon per sortie!
     expect(pMax.loadout.capacitorRateBonusBps).toBe(1_500); // mirror_graze_collector +15%
     expect(pMax.loadout.weaponMasteryBps).toBe(0);
@@ -1520,8 +1592,8 @@ describe('WT1A — Mirror V3 (10 Nodes + mirrorDisabled), Salvage Rebalance & Fr
     const pPurist = wPurist.players[0];
     expect(pPurist.lives).toBe(3);
     expect(pPurist.loadout.maxShieldCharges).toBe(1);
-    expect(pPurist.loadout.maxBombs).toBe(5); // MK-I base maxBombs (5)
-    expect(pPurist.bombs).toBe(2); // MK-I base startingBombs (2)
+    expect(pPurist.loadout.maxBombs).toBe(2); // MK-I base maxBombs (2)
+    expect(pPurist.bombs).toBe(1); // MK-I base startingBombs (1)
     expect(pPurist.loadout.secondaryWeaponId).toBeNull();
     expect(pPurist.loadout.capacitorRateBonusBps).toBe(0);
     expect(wPurist.retrofitOffer.sharedRerollsRemaining).toBe(0);
@@ -1912,18 +1984,22 @@ describe('WT1-Rem-Sim — Sentinel Collision P0-1 & Opus P1 Buildcraft Integrity
     spawnDummyEnemy(w, p.x, p.y - fxFromInt(40), 100);
 
     // Fire until the non-boss foe dies and spawns a Swarm Echo rebound seeker (`isShrapnel === true`).
+    // With the 8t launch coast the bloomed wing-pod missiles pass the 40 px prey, orbit back and kill it at ~t33.
     let sawRebound = false;
-    for (let t = 0; t < 30; t++) {
+    let reboundTick = -1;
+    for (let t = 0; t < 60; t++) {
       stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
       for (const s of w.pools.playerShots) {
         if (s.active && s.isShrapnel && s.turnRateAng > 0) {
           sawRebound = true;
+          if (reboundTick < 0) reboundTick = t;
           expect(s.homingTargetUid).not.toBe(bossPart.uid);
           expect(s.homingTargetUid).toBe(-1);
         }
       }
     }
     expect(sawRebound).toBe(true);
+    expect(reboundTick, 'rebound spawns well inside the 60t window').toBeLessThan(45);
   });
 
   it('P1-9: Swarm Flank Turrets uses dedicated sentinel cooldown independent of legacy p.droneCooldownTicks', () => {
@@ -1941,13 +2017,15 @@ describe('WT1-Rem-Sim — Sentinel Collision P0-1 & Opus P1 Buildcraft Integrity
     expect(flankSentinel?.expiresTick ?? 0).toBeGreaterThan(w.tick);
   });
 
-  it('P1-10: Heroic scaling clamps in getBoonEffectiveValue (Medal Tractor <= 76 px, Graze Radar <= 12 px, Focus Overclock <= 1.75x)', () => {
+  it('P1-10: Heroic scaling clamps in getBoonEffectiveValue (Medal Tractor <= 76 px, Graze Radar <= 12 px, Swarm Overclock <= 1.50x at 1.40x Heroic)', () => {
     expect(getBoonEffectiveValue('boon_aegis_medal_tractor', 5, 'heroic')).toBeLessThanOrEqual(76 * 256);
     expect(getBoonEffectiveValue('boon_aegis_medal_tractor', 5, 'heroic')).toBe(76 * 256);
     expect(getBoonEffectiveValue('boon_volt_graze_radar', 5, 'heroic')).toBeLessThanOrEqual(12 * 256);
     expect(getBoonEffectiveValue('boon_volt_graze_radar', 5, 'heroic')).toBe(12 * 256);
-    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'heroic')).toBeLessThanOrEqual(17_500);
-    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'heroic')).toBe(17_500);
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'heroic')).toBeLessThanOrEqual(15_000);
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'heroic')).toBe(14_000); // 1.40x, rank-independent
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 1, 'common')).toBe(12_000);
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 3, 'rare')).toBe(13_000);
   });
 
   it('P1-11: Boss timeout in Hades mode advances cleanly to S2 without awarding the defeated-boss Hammer #1', () => {
