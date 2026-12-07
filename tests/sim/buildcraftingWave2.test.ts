@@ -223,10 +223,10 @@ describe('WT2A — All 6 Evolutions', () => {
     while (world.pools.playerShots.some((s) => s.active)) stepWorld(world, 0, 0, QUIET_REGISTRY);
     expect(zone.y).toBeGreaterThan(yBefore);
 
-    // Burn obeys 50% armorBps: v0.4 Lv 2 = 2_700/60 = 45 SubHp/t -> 22 SubHp/t (divFloor) with 50% armor!
+    // Burn obeys 50% armorBps: v0.5 Lv 2 = 2_400/60 = 40 SubHp/t -> 20 SubHp/t with 50% armor!
     const hpBefore = armoredGround.hpSub;
     stepWorld(world, 0, 0, QUIET_REGISTRY);
-    expect(hpBefore - armoredGround.hpSub).toBe(22);
+    expect(hpBefore - armoredGround.hpSub).toBe(20);
 
     // Non-stacking rule: spawn a second stronger overlapping napalm zone (6_000 SubHp/s) right on a fresh ground enemy,
     // plus a weaker zone (2_400 SubHp/s) -> max DPS (6_000 = 100 SubHp/t) wins, NEVER stacked (140)!

@@ -1049,12 +1049,12 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
  * determinism drift fails immediately even if all engines drift identically.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0x5130be4c,
-  sec_2_azure_armada: 0x287fe7d7,
-  sec_3_foundry_rail: 0x14f7ad17,
-  sec_4_scorched_dune: 0xade8132e,
-  sec_5_frostbound_perimeter: 0x93b9ec4c,
-  sec_6_sky_citadel: 0xa2aca965,
+  sec_1_emerald_foothills: 0xf1c35b7b,
+  sec_2_azure_armada: 0x1508ea0e,
+  sec_3_foundry_rail: 0x1f1e9038,
+  sec_4_scorched_dune: 0xbd411cda,
+  sec_5_frostbound_perimeter: 0x45e1623a,
+  sec_6_sky_citadel: 0xe1ce83d4,
 };
 
 export interface SectorGoldenReplayOptions {

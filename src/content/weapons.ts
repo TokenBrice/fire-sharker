@@ -181,10 +181,10 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
         level: 3,
         cooldownTicks: 5,
         emitters: [
-          { damageSub: 750, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1280, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 750, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1280, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 900, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1280, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 900, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1280, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
           { damageSub: 450, speedFx: 2048, count: 2, spreadAng: 40, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
-          { damageSub: 350, speedFx: 2048, count: 2, spreadAng: 84, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 200, speedFx: 2048, count: 2, spreadAng: 84, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
           { damageSub: 300, speedFx: 1792, count: 2, spreadAng: 128, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 832, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
         ],
       },
@@ -231,7 +231,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
         ],
       },
     ],
-    falloff: { nearFx: 28_160, farFx: 56_320, farBps: 8_000 },
+    falloff: { nearFx: 28_160, farFx: 56_320, farBps: 9_000 },
     hitCapacitorGauge: 0,
     tags: ['wpn_spread'],
   },
@@ -387,7 +387,7 @@ export const EVOLUTIONS: Readonly<Record<EvolutionId, EvolutionDef>> = {
     tags: ['evol_flame_backdraft'],
   },
 
-  /** Plumes ignite: 18/27/36/48/60/72 HP/s for 3 s; −10% direct damage. */
+  /** Plumes ignite: 18/24/36/48/60/72 HP/s for 3 s; −10% direct damage. */
   evol_flame_napalm: {
     id: 'evol_flame_napalm',
     baseWeaponId: 'wpn_flame',
@@ -395,7 +395,7 @@ export const EVOLUTIONS: Readonly<Record<EvolutionId, EvolutionDef>> = {
     salvageCost: 180,
     blueprintId: 'bp_evol_flame_napalm',
     singleTargetBps: 9_000,
-    behaviors: [{ kind: 'burn', dpsSub: 1_800, dpsSubByLevel: [1_800, 2_700, 3_600, 4_800, 6_000, 7_200], durationTicks: 180 }],
+    behaviors: [{ kind: 'burn', dpsSub: 1_800, dpsSubByLevel: [1_800, 2_400, 3_600, 4_800, 6_000, 7_200], durationTicks: 180 }],
     tags: ['evol_flame_napalm'],
   },
 

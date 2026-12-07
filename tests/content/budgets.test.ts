@@ -541,13 +541,13 @@ describe('v0.1b-G1 Budget Gate — permanent single-target DPS budget (max maste
 /* ------------------------------------------------------------------ */
 
 describe('v0.1b-G1 Budget Gate — evol_flame_napalm ground DoT', () => {
-  it('declares 1_800 / 2_700 / 3_600 / 4_800 / 6_000 / 7_200 SubHp/s for 3 s and the live sim delivers exactly that per tick', () => {
+  it('declares 1_800 / 2_400 / 3_600 / 4_800 / 6_000 / 7_200 SubHp/s for 3 s and the live sim delivers exactly that per tick', () => {
     const evo = CONTENT_REGISTRY.evolutions.evol_flame_napalm;
     expect(evo.singleTargetBps).toBe(9_000);
     const behavior = evo.behaviors[0];
     if (behavior === undefined || behavior.kind !== 'burn' || behavior.dpsSubByLevel === undefined) throw new Error('napalm must burn');
     const byLevel = behavior.dpsSubByLevel;
-    expect(byLevel).toEqual([1_800, 2_700, 3_600, 4_800, 6_000, 7_200]);
+    expect(byLevel).toEqual([1_800, 2_400, 3_600, 4_800, 6_000, 7_200]);
     expect(behavior.durationTicks).toBe(180);
     for (const level of LEVELS) {
       const world = makeSoloWorld(makeLoadout('wpn_flame', 'evol_flame_napalm'), level, 0, false);

@@ -14,7 +14,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
 
   enemy_infantry_squad: {
     id: 'enemy_infantry_squad', layer: 'ground', maxHpSub: 3_500, armorBps: 0,
-    hitboxRadiusFx: 2_560, moveSpeedFx: 32, contactDamageSub: 100, salvageValue: 1,
+    hitboxRadiusFx: 2_560, moveSpeedFx: 32, contactDamageSub: 100, salvageValue: 0,
     capacitorValue: 3_000, score: 100, explosionSize: 'small', tags: ['infantry'],
     attacks: [
       { pattern: 'aimed', cooldownTicks: 150, firstShotDelayTicks: 90, rangeFx: 65_536,
@@ -106,7 +106,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
 
   enemy_flank_interceptor: {
     id: 'enemy_flank_interceptor', layer: 'air', maxHpSub: 6_500, armorBps: 0,
-    hitboxRadiusFx: 2_304, moveSpeedFx: 512, contactDamageSub: 100, salvageValue: 1,
+    hitboxRadiusFx: 2_304, moveSpeedFx: 512, contactDamageSub: 100, salvageValue: 0,
     capacitorValue: 5_000, score: 200, explosionSize: 'small', tags: ['aerial'],
     attacks: [
       { pattern: 'aimed', cooldownTicks: 100, firstShotDelayTicks: 45, rangeFx: 65_536,
@@ -341,7 +341,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
 
   enemy_dune_skimmer: {
     id: 'enemy_dune_skimmer', layer: 'air', maxHpSub: 9_000, armorBps: 0,
-    hitboxRadiusFx: 2_560, moveSpeedFx: 480, contactDamageSub: 100, salvageValue: 1,
+    hitboxRadiusFx: 2_560, moveSpeedFx: 480, contactDamageSub: 100, salvageValue: 0,
     capacitorValue: 7_500, score: 320, explosionSize: 'small', tags: ['aerial'],
     attacks: [
       { pattern: 'aimed', cooldownTicks: 105, firstShotDelayTicks: 40, rangeFx: 74_240,
@@ -400,7 +400,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
 
   enemy_cryo_interceptor: {
     id: 'enemy_cryo_interceptor', layer: 'air', maxHpSub: 10_000, armorBps: 0,
-    hitboxRadiusFx: 2_560, moveSpeedFx: 480, contactDamageSub: 100, salvageValue: 1,
+    hitboxRadiusFx: 2_560, moveSpeedFx: 480, contactDamageSub: 100, salvageValue: 0,
     capacitorValue: 9_000, score: 400, explosionSize: 'small', tags: ['aerial'],
     attacks: [
       { pattern: 'aimed', cooldownTicks: 105, firstShotDelayTicks: 40, rangeFx: 76_800,
