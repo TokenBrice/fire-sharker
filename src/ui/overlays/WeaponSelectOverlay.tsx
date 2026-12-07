@@ -106,6 +106,28 @@ export function cyclePreviewLevel(current: PreviewLevel | null, step: -1 | 1): P
   return PREVIEW_CYCLE[(cur + step + PREVIEW_CYCLE.length) % PREVIEW_CYCLE.length] ?? null;
 }
 
+const deckModePinnedLevel = (mode: DeckPreviewMode): PreviewLevel | null => (mode === 'auto' ? null : mode);
+
+/**
+ * Update per-card preview overrides, deleting redundant entries equal to the deck's active mode
+ * so the `AUTO` / `LV 1` / `LV 6 MAX` pill stays highlighted whenever all 5 cards match it.
+ */
+export function applyCardPreviewOverride(
+  prev: Partial<Record<WeaponId, PreviewLevel | null>>,
+  id: WeaponId,
+  next: PreviewLevel | null,
+  mode: DeckPreviewMode,
+): Partial<Record<WeaponId, PreviewLevel | null>> {
+  if (next === deckModePinnedLevel(mode)) {
+    if (!(id in prev)) return prev;
+    const copy = { ...prev };
+    delete copy[id];
+    return copy;
+  }
+  if (prev[id] === next) return prev;
+  return { ...prev, [id]: next };
+}
+
 type Sheet = 'options' | 'controls' | null;
 
 export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverlayProps) {
@@ -186,23 +208,24 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
     setPinnedLevels({});
   };
   const setWeaponPinned = (id: WeaponId, next: PreviewLevel | null): void => {
-    setPinnedLevels((prev) => ({ ...prev, [id]: next }));
+    setPinnedLevels((prev) => applyCardPreviewOverride(prev, id, next, deckPreviewModeRef.current));
   };
   const effectivePinnedFor = (
     prev: Partial<Record<WeaponId, PreviewLevel | null>>,
     id: WeaponId,
     mode: DeckPreviewMode,
-  ): PreviewLevel | null => (prev[id] !== undefined ? prev[id]! : mode === 'auto' ? null : mode);
+  ): PreviewLevel | null => (prev[id] !== undefined ? prev[id]! : deckModePinnedLevel(mode));
 
   const stepFocusedPreview = (step: -1 | 1): void => {
     const idx = focusedIndexRef.current;
     if (idx >= 0 && idx < WEAPON_ORDER.length) {
       const id = WEAPON_ORDER[idx]!;
       actions.playUiCue('ui_nav');
-      setPinnedLevels((prev) => ({
-        ...prev,
-        [id]: cyclePreviewLevel(effectivePinnedFor(prev, id, deckPreviewModeRef.current), step),
-      }));
+      setPinnedLevels((prev) => {
+        const mode = deckPreviewModeRef.current;
+        const next = cyclePreviewLevel(effectivePinnedFor(prev, id, mode), step);
+        return applyCardPreviewOverride(prev, id, next, mode);
+      });
       return;
     }
     applyDeckPreviewMode(cycleDeckPreviewMode(deckPreviewModeRef.current, step));
@@ -225,29 +248,32 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
       if (e.key === '[') {
         e.preventDefault();
         actions.playUiCue('ui_nav');
-        setPinnedLevels((prev) => ({
-          ...prev,
-          [id]: cyclePreviewLevel(effectivePinnedFor(prev, id, deckPreviewModeRef.current), -1),
-        }));
+        setPinnedLevels((prev) => {
+          const mode = deckPreviewModeRef.current;
+          const next = cyclePreviewLevel(effectivePinnedFor(prev, id, mode), -1);
+          return applyCardPreviewOverride(prev, id, next, mode);
+        });
       } else if (e.key === ']') {
         e.preventDefault();
         actions.playUiCue('ui_nav');
-        setPinnedLevels((prev) => ({
-          ...prev,
-          [id]: cyclePreviewLevel(effectivePinnedFor(prev, id, deckPreviewModeRef.current), 1),
-        }));
+        setPinnedLevels((prev) => {
+          const mode = deckPreviewModeRef.current;
+          const next = cyclePreviewLevel(effectivePinnedFor(prev, id, mode), 1);
+          return applyCardPreviewOverride(prev, id, next, mode);
+        });
       } else if (e.key >= '1' && e.key <= '6') {
         e.preventDefault();
         const lv = Number(e.key) as PreviewLevel;
         actions.playUiCue('ui_nav');
-        setPinnedLevels((prev) => ({
-          ...prev,
-          [id]: effectivePinnedFor(prev, id, deckPreviewModeRef.current) === lv ? null : lv,
-        }));
+        setPinnedLevels((prev) => {
+          const mode = deckPreviewModeRef.current;
+          const next = effectivePinnedFor(prev, id, mode) === lv ? null : lv;
+          return applyCardPreviewOverride(prev, id, next, mode);
+        });
       } else if (e.key === '0') {
         e.preventDefault();
         actions.playUiCue('ui_nav');
-        setPinnedLevels((prev) => ({ ...prev, [id]: null }));
+        setPinnedLevels((prev) => applyCardPreviewOverride(prev, id, null, deckPreviewModeRef.current));
       }
     };
     window.addEventListener('keydown', onKeyDown);

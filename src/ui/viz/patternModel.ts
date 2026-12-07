@@ -322,6 +322,18 @@ export interface PatternSimConfig {
   readonly weaponId: WeaponId;
   readonly level: number;
   readonly evolutionId?: EvolutionId | null;
+  /** Optional starting sweep tick for `wpn_flamer` so tier rebuilds preserve continuous triangle-wave phase. */
+  readonly initialFlamerTick?: number;
+}
+
+/**
+ * Compute the `initialFlamerTick` needed so advancing a fresh `wpn_flamer` `PatternSim` by
+ * `prewarmTicks` lands on `targetFlamerTick` with zero phase discontinuity across tier changes.
+ */
+export function flamerInitialTickForPrewarm(level: number, targetFlamerTick: number, prewarmTicks: number): number {
+  const cooldown = Math.max(1, getWeaponTier(WEAPONS.wpn_flamer, clampLevel(level)).cooldownTicks);
+  const volleys = Math.ceil(Math.max(0, prewarmTicks) / cooldown);
+  return targetFlamerTick - volleys * cooldown;
 }
 
 export const SPARK_LIFE = 10;
@@ -344,13 +356,18 @@ export class PatternSim {
   readonly sparks: PreviewSpark[] = [];
   readonly targets: PreviewTarget[];
   tick = 0;
-  private flamerTick = 0;
+  private _flamerTick = 0;
   private seekerTargetCursor = 0;
   private readonly tier: WeaponTierDef;
   private readonly emitters: readonly ProjectileEmitterDef[];
   private readonly cooldown: number;
   private readonly behaviors: readonly EvolutionBehaviorDef[];
   private readonly extraPierce: number;
+
+  /** Current monotonic Fire Shark Flamer sweep tick (advances by `cooldown` per volley). */
+  get flamerTick(): number {
+    return this._flamerTick;
+  }
 
   constructor(cfg: PatternSimConfig) {
     this.weaponId = cfg.weaponId;
@@ -359,6 +376,7 @@ export class PatternSim {
     this.tier = getWeaponTier(def, this.level);
     this.emitters = this.tier.emitters;
     this.cooldown = Math.max(1, this.tier.cooldownTicks);
+    this._flamerTick = cfg.weaponId === 'wpn_flamer' && cfg.initialFlamerTick !== undefined ? cfg.initialFlamerTick : 0;
     const evo = cfg.evolutionId ? EVOLUTIONS[cfg.evolutionId] : null;
     this.behaviors = evo && evo.baseWeaponId === cfg.weaponId ? evo.behaviors : [];
     let extra = 0;
@@ -427,7 +445,7 @@ export class PatternSim {
   }
 
   private fire(): void {
-    const flamerTickForVolley = this.flamerTick;
+    const flamerTickForVolley = this._flamerTick;
     const capFx = this.hardRangeCapPx > 0 ? this.hardRangeCapPx * FX_SCALE : 0;
 
     this.emitters.forEach((e, lane) => {
@@ -504,7 +522,7 @@ export class PatternSim {
     });
 
     if (this.weaponId === 'wpn_flamer') {
-      this.flamerTick += this.cooldown;
+      this._flamerTick += this.cooldown;
     }
   }
 

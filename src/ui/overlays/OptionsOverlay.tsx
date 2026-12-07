@@ -77,8 +77,8 @@ interface ControlRow {
 
 export const COMBAT_CONTROLS: readonly ControlRow[] = [
   { action: 'MOVE', keys: ['ARROWS', 'WASD'], pad: ['D-PAD', 'L-STICK'] },
-  { action: 'SHOT', keys: ['Z', 'SPACE'], pad: ['A', 'RT'] },
-  { action: 'BOMB', keys: ['X'], pad: ['B', 'X'] },
+  { action: 'SHOT', keys: ['Z', 'J', 'SPACE'], pad: ['A', 'RT'] },
+  { action: 'BOMB', keys: ['X', 'K'], pad: ['B', 'X'] },
   { action: 'FOCUS', keys: ['SHIFT'], pad: ['LB', 'LT', 'RB'] },
   { action: 'AVIONICS', keys: ['V', 'E'], pad: ['Y', 'VIEW', 'L3'] },
   { action: 'AUTOFIRE', keys: ['T', 'TAB'], pad: [] },
@@ -86,8 +86,8 @@ export const COMBAT_CONTROLS: readonly ControlRow[] = [
 ];
 
 export const MENU_CONTROLS: readonly ControlRow[] = [
-  { action: 'NAVIGATE', keys: ['ARROWS', 'WASD'], pad: ['D-PAD'] },
-  { action: 'CONFIRM', keys: ['ENTER', 'Z'], pad: ['A'] },
+  { action: 'NAVIGATE', keys: ['ARROWS', 'WASD'], pad: ['D-PAD', 'L-STICK'] },
+  { action: 'CONFIRM', keys: ['ENTER', 'Z', 'SPACE'], pad: ['A'] },
   { action: 'BACK', keys: ['ESC', 'X'], pad: ['B'] },
   { action: 'TABS', keys: ['Q', 'E'], pad: ['LB', 'RB'] },
 ];
