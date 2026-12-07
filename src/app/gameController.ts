@@ -6,6 +6,8 @@ import type {
   BossCoreHudEntry,
   BossHudSnapshot,
   BossPartHudEntry,
+  CampaignMode,
+  ControllerGameActions,
   CoopInputBannerState,
   DebriefSummarySnapshot,
   DraftOfferHudSnapshot,
@@ -37,14 +39,26 @@ import { createDefaultMirrorRanks } from '@content/mirror';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { getThreatRankDef } from '@content/threatRanks';
 import {
+  CLASSIC_SECTOR_ORDER,
+  CLASSIC_STAGE_META,
+  buildClassicCampaignRegistry,
+} from '@content/romImport/classicCampaignBuilder';
+import { parseFireSharkRom, type ParsedFireSharkRom } from '@content/romImport/fireSharkRomParser';
+import { extractRomFromBytes } from '@content/romImport/zipReader';
+import {
   DEFAULT_RUN_RULES,
   PAR_BUILD_BY_SECTOR,
+  isClassicSectorId,
+  resolveCampaignOrder,
+  resolveSectorDef,
   type ActiveBoonEntry,
   type ActiveHammerEntry,
   type AirframeId,
   type BlueprintId,
   type BossId,
   type BossPartId,
+  type CampaignSectorId,
+  type ContentRegistry,
   type ContractId,
   type DraftKind,
   type DraftOption,
@@ -139,6 +153,7 @@ import type { RenderAccessibilitySettings } from '@render/filters';
 import { PixiRenderer, type CoverageReadout } from '@render/renderer';
 import { AudioEngine } from '@audio/engine';
 import { trackForBoss, trackForSector } from '@audio/tracks/registry';
+import { clearClassicRomData, loadClassicRomData, saveClassicRomData } from '../storage/romCampaignStore';
 
 export interface DirectCombatOptions {
   readonly mode?: RunMode;
@@ -148,7 +163,7 @@ export interface DirectCombatOptions {
   readonly evolution?: EvolutionId | null;
   readonly startWeaponLevel?: WeaponLevel;
   readonly seed?: number;
-  readonly sectorId?: SectorId;
+  readonly sectorId?: CampaignSectorId;
   readonly liveryIds?: readonly [LiveryId, LiveryId];
   readonly maxSectorIndex?: number;
   readonly graphicsQuality?: GraphicsQuality;
@@ -321,14 +336,42 @@ function miniBossBannerSubtitle(kind: string, sectorId?: SectorId): string {
   return humanized.length > 0 ? humanized : 'ARMORED COMMANDER';
 }
 
-function sectorBannerMeta(sectorId: SectorId | string): SectorBannerMeta {
-  return (
-    SECTOR_BANNER_META[sectorId] ?? {
-      kicker: 'SORTIE // SECTOR 01',
-      title: 'EMERALD FOOTHILLS',
-      clearTitle: 'SECTOR 01 CLEAR',
-    }
-  );
+function sectorBannerMeta(sectorId: SectorId | string, registry: ContentRegistry = CONTENT_REGISTRY): SectorBannerMeta {
+  const known = SECTOR_BANNER_META[sectorId];
+  if (known !== undefined) return known;
+  if (isClassicSectorId(sectorId)) {
+    const classicDef = registry.classicSectors?.[sectorId];
+    const meta = CLASSIC_STAGE_META.find((m) => m.sectorId === sectorId);
+    const idx = classicDef?.index ?? CLASSIC_SECTOR_ORDER.indexOf(sectorId);
+    const stageNumber = (idx >= 0 ? idx : 0) + 1;
+    const padded = stageNumber < 10 ? `0${stageNumber}` : String(stageNumber);
+    return {
+      kicker: classicDef?.actLabel ?? `CLASSIC // STAGE ${padded}`,
+      title: classicDef?.displayName ?? meta?.displayName ?? `STAGE ${padded}`,
+      clearTitle: `STAGE ${padded} CLEAR`,
+    };
+  }
+  return {
+    kicker: 'SORTIE // SECTOR 01',
+    title: 'EMERALD FOOTHILLS',
+    clearTitle: 'SECTOR 01 CLEAR',
+  };
+}
+
+function formatClassicRomError(rawMessage: string): string {
+  const msg = rawMessage.trim();
+  if (/expected at least|truncated/i.test(msg)) {
+    return 'Invalid ROM file: expected a 512 KiB Fire Shark / Same! Same! Same! Mega Drive ROM (.md, .bin, .smd, or .zip).';
+  }
+  if (/FIRE SHARK|SAME SAME SAME/i.test(msg)) {
+    return 'Unsupported ROM: header does not match Fire Shark / Same! Same! Same! (Mega Drive).';
+  }
+  if (/zip|DEFLATE|central directory/i.test(msg)) {
+    return `Unable to read ROM archive (${msg}). Provide a valid Fire Shark .zip, .md, .bin, or .smd image.`;
+  }
+  return msg.length > 0
+    ? msg
+    : 'Invalid Fire Shark ROM file. Provide a valid .md, .bin, .smd, or .zip image.';
 }
 
 function bossBannerSubtitle(bossId: BossId | null): string {
@@ -582,7 +625,7 @@ interface SortieLaunch {
   readonly p2: PilotLoadoutV3;
   readonly startWeaponLevel?: WeaponLevel;
   readonly seed: number;
-  readonly sectorId?: SectorId;
+  readonly sectorId?: CampaignSectorId;
   readonly maxSectorIndex: number;
   readonly evolution: EvolutionId | null;
   readonly sortie?: SortieSelection;
@@ -637,7 +680,17 @@ export interface GameControllerOptions {
 
 export class GameController implements GameActions {
   readonly hudStore: HudStore;
-  readonly actions: GameActions;
+  readonly actions: ControllerGameActions;
+
+  private campaignMode: CampaignMode = 'core';
+  private classicRegistry: ContentRegistry | null = null;
+  private classicRomReady = false;
+  private classicRomTitle: string | null = null;
+  private classicRomStageCount = 0;
+  private classicRomSpawnCount = 0;
+  private classicRomError: string | null = null;
+  /** Monotonic guard so a slow startup ROM restore never clobbers a newer import or removal. */
+  private classicRomMutationSeq = 0;
 
   private save: SquadronSaveV3 = createDefaultSquadronSaveV3();
   private storage: StorageAdapterV3 | null = null;
@@ -780,6 +833,9 @@ export class GameController implements GameActions {
       armContract: (contractId) => this.armContract(contractId),
       updateSettings: (patch) => this.updateSettings(patch),
       playUiCue: (cue) => this.playUiCue(cue),
+      setCampaignMode: (mode) => this.setCampaignMode(mode),
+      importClassicRom: (bytes) => this.importClassicRom(bytes),
+      removeClassicRom: () => this.removeClassicRom(),
     };
     this.inputPoller = new InputPoller({
       onPauseToggle: () => this.onPauseToggle(),
@@ -950,6 +1006,46 @@ export class GameController implements GameActions {
     this.renderer?.setLiveries(save.equippedLiveries[0], save.equippedLiveries[1]);
   }
 
+  private activeRegistry(): ContentRegistry {
+    return this.campaignMode === 'classic' && this.classicRegistry !== null
+      ? this.classicRegistry
+      : CONTENT_REGISTRY;
+  }
+
+  private registryForWorld(world: WorldState | null): ContentRegistry {
+    if (world !== null && isClassicSectorId(world.timeline.sectorId) && this.classicRegistry !== null) {
+      return this.classicRegistry;
+    }
+    return this.activeRegistry();
+  }
+
+  private syncClassicTilemapsToRenderer(renderer: PixiRenderer | null = this.renderer): void {
+    if (renderer === null || typeof renderer.setActiveSectorTilemap !== 'function') return;
+    const classicSectors = this.classicRegistry?.classicSectors;
+    if (classicSectors === undefined) {
+      for (const sid of CLASSIC_SECTOR_ORDER) {
+        renderer.setActiveSectorTilemap(sid, undefined);
+      }
+      return;
+    }
+    for (const sid of CLASSIC_SECTOR_ORDER) {
+      const def = classicSectors[sid];
+      if (def?.tilemap !== undefined) {
+        renderer.setActiveSectorTilemap(sid, def.tilemap);
+      }
+    }
+  }
+
+  private applyParsedClassicRom(parsed: ParsedFireSharkRom): void {
+    this.classicRegistry = buildClassicCampaignRegistry(parsed, CONTENT_REGISTRY);
+    this.classicRomReady = true;
+    this.classicRomTitle = parsed.romTitle.trim() || parsed.romDomesticTitle.trim() || 'FIRE SHARK';
+    this.classicRomStageCount = parsed.stages.length;
+    this.classicRomSpawnCount = parsed.spawns.length;
+    this.classicRomError = null;
+    this.syncClassicTilemapsToRenderer();
+  }
+
   private syncBossTempoScale(world: WorldState): void {
     const scale = world.boss.active ? bossTempoScaleForPhase(world.boss.phaseIndex) : 1.0;
     this.audio.setTempoScale(scale);
@@ -1102,6 +1198,16 @@ export class GameController implements GameActions {
     this.applySettingsToServices(this.save.settings);
     this.syncRendererLiveries(this.save);
 
+    // Non-blocking startup check for a previously imported local Classic 10-Stage ROM campaign.
+    const romSeq = this.classicRomMutationSeq;
+    void loadClassicRomData()
+      .then((parsed) => {
+        if (!alive() || romSeq !== this.classicRomMutationSeq || parsed === null) return;
+        this.applyParsedClassicRom(parsed);
+        this.pushSnapshot();
+      })
+      .catch(() => undefined);
+
     this.audio.init().catch(() => undefined);
     this.disposers.push(
       this.audio.onUnlockChange((unlocked) => {
@@ -1201,6 +1307,7 @@ export class GameController implements GameActions {
       this.createRenderer !== undefined ? this.createRenderer(rendererOpts) : new PixiRenderer(rendererOpts);
     renderer.setCoverageOverlay(this.showF3Overlay);
     renderer.setLiveries(this.save.equippedLiveries[0], this.save.equippedLiveries[1]);
+    this.syncClassicTilemapsToRenderer(renderer);
     this.renderer = renderer;
     this.rendererInitPending = true;
 
@@ -1333,9 +1440,10 @@ export class GameController implements GameActions {
       }
     }
 
+    const registry = this.registryForWorld(world);
     this.recorder?.recordTick(p1Mask, p2Mask);
     this.inputLog.push(p1Mask, p2Mask);
-    stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, {
+    stepWorld(world, p1Mask, p2Mask, registry, {
       alreadyUnlockedBlueprints: [],
       alreadyClearedBossIds: this.runStartClearedBossIds,
       maxSectorIndex: this.currentMaxSectorIndex,
@@ -1376,7 +1484,7 @@ export class GameController implements GameActions {
       switch (ev.type) {
         case 'sector_start': {
           if (world.rules.kind !== 'boss_practice') {
-            const meta = sectorBannerMeta(ev.kind || world.timeline.sectorId);
+            const meta = sectorBannerMeta(ev.kind || world.timeline.sectorId, registry);
             this.setActiveBanner('sector_start', meta.title, SECTOR_START_BANNER_TICKS, '[CHIME]', meta.kicker);
             bannerChanged = true;
           }
@@ -1451,7 +1559,7 @@ export class GameController implements GameActions {
         case 'boss_defeated': {
           const timedOut = ev.kind === 'timeout' || world.boss.timedOut;
           if (!timedOut) {
-            const meta = sectorBannerMeta(world.timeline.sectorId);
+            const meta = sectorBannerMeta(world.timeline.sectorId, registry);
             const fullDismantled = ev.kind === 'full_dismantle' || world.boss.fullDismantled;
             const noHit = world.timeline.sectorNoHitValid;
             const subtitle =
@@ -1469,7 +1577,7 @@ export class GameController implements GameActions {
         }
         case 'sector_cleared': {
           if (this.activeBanner === null || this.activeBanner.kind !== 'sector_clear') {
-            const meta = sectorBannerMeta(world.timeline.sectorId);
+            const meta = sectorBannerMeta(world.timeline.sectorId, registry);
             const timedOut = world.boss.timedOut;
             const fullDismantled = !timedOut && world.boss.fullDismantled;
             const noHit = !timedOut && world.timeline.sectorNoHitValid;
@@ -1669,7 +1777,11 @@ export class GameController implements GameActions {
     }
     const threatDef = getThreatRankDef(selection.threatRank);
     const directSectorIndex =
-      launch.sectorId !== undefined ? CONTENT_REGISTRY.sectorOrder.indexOf(launch.sectorId) : -1;
+      launch.sectorId !== undefined
+        ? isClassicSectorId(launch.sectorId)
+          ? (this.classicRegistry?.classicSectorOrder ?? CLASSIC_SECTOR_ORDER).indexOf(launch.sectorId)
+          : CONTENT_REGISTRY.sectorOrder.indexOf(launch.sectorId)
+        : -1;
     const startSectorIndex = directSectorIndex >= 0 ? directSectorIndex : 0;
     const mirrorDisabled = this.save.contracts.armedId === 'contract_purist_run';
     const initialDraftQueue: readonly DraftKind[] =
@@ -1700,10 +1812,18 @@ export class GameController implements GameActions {
     const selection = launch.sortie ?? DEFAULT_SORTIE_SELECTION;
     const mirrorRanks = this.effectiveMirrorRanks(launch);
     const rules = this.buildRulesForLaunch(launch, mirrorRanks);
-    const sectorStart =
-      CONTENT_REGISTRY.sectorOrder[rules.startSectorIndex] ??
-      CONTENT_REGISTRY.sectorOrder[0] ??
-      'sec_1_emerald_foothills';
+    const useClassicCampaign =
+      selection.kind === 'campaign' &&
+      this.classicRegistry !== null &&
+      ((launch.sectorId !== undefined && isClassicSectorId(launch.sectorId)) ||
+        (launch.sectorId === undefined && this.campaignMode === 'classic'));
+    const registry = useClassicCampaign ? this.classicRegistry! : CONTENT_REGISTRY;
+    const campaignOrder: readonly CampaignSectorId[] = useClassicCampaign
+      ? (registry.classicSectorOrder ?? CLASSIC_SECTOR_ORDER)
+      : registry.sectorOrder;
+    const sectorStart = (campaignOrder[rules.startSectorIndex] ??
+      campaignOrder[0] ??
+      'sec_1_emerald_foothills') as SectorId;
 
     let rawWeaponLevel: WeaponLevel;
     if (selection.kind === 'boss_practice') {
@@ -1739,8 +1859,8 @@ export class GameController implements GameActions {
       initialRerolls,
       mirrorRanks,
     };
-    const world = buildWorldFromLaunchSpec(launchSpec, CONTENT_REGISTRY, CONTENT_HASH);
-    const header = replayHeaderFromLaunchSpec(launchSpec, CONTENT_HASH);
+    const world = buildWorldFromLaunchSpec(launchSpec, registry, registry.contentHash);
+    const header = replayHeaderFromLaunchSpec(launchSpec, registry.contentHash);
     return { world, launchSpec, header };
   }
 
@@ -1840,6 +1960,7 @@ export class GameController implements GameActions {
     this.activeLaunchSpec = launchSpec;
     this.recorder = new ReplayRecorder(header);
     this.syncRendererLiveries(this.save);
+    this.syncClassicTilemapsToRenderer();
     this.renderer?.resetVfx(launch.seed);
     this.audio.clearPendingDelayed();
     this.screen = 'combat';
@@ -2069,13 +2190,15 @@ export class GameController implements GameActions {
   private commitSectorCheckpoint(world: WorldState): void {
     const storage = this.storage;
     if (storage === null || world.rules.kind === 'boss_practice' || !world.rules.rewardsEnabled) return;
+    const registry = this.registryForWorld(world);
+    const campaignOrder = resolveCampaignOrder(registry, world.timeline.sectorId);
     const p1Loadout = at(world.players, 0).loadout;
     const p2Loadout = world.mode === 'coop' ? at(world.players, 1).loadout : null;
     const launchSpec: LaunchRunSpec = this.activeLaunchSpec ?? {
       rules: world.rules,
       seed: this.currentSeed,
       mode: world.mode,
-      sectorStart: CONTENT_REGISTRY.sectorOrder[world.rules.startSectorIndex] ?? world.timeline.sectorId,
+      sectorStart: (campaignOrder[world.rules.startSectorIndex] ?? world.timeline.sectorId) as SectorId,
       p1Loadout,
       p2Loadout,
       startWeaponLevel: at(world.players, 0).weaponLevel,
@@ -2091,7 +2214,7 @@ export class GameController implements GameActions {
       runId: this.runId,
       savedAtIso: new Date().toISOString(),
       simSchemaVersion: SIM_SCHEMA_VERSION,
-      contentHash: CONTENT_HASH,
+      contentHash: registry.contentHash,
       paidThroughSector: world.timeline.sectorIndex,
       mode: world.mode,
       nextSectorId: world.timeline.sectorId,
@@ -2166,7 +2289,10 @@ export class GameController implements GameActions {
           this.syncBossTempoScale(world);
         } else {
           this.audio.setTempoScale(1.0);
-          this.audio.playMusic(trackForSector(world.timeline.sectorId));
+          const trackId = isClassicSectorId(world.timeline.sectorId)
+            ? resolveSectorDef(this.registryForWorld(world), world.timeline.sectorId).trackId
+            : trackForSector(world.timeline.sectorId);
+          this.audio.playMusic(trackId);
         }
         return;
       }
@@ -2262,14 +2388,20 @@ export class GameController implements GameActions {
       secondaryWeaponId: null,
     };
     const campaignWeaponLevel = sortie.kind === 'campaign' ? opts?.startWeaponLevel : undefined;
+    const useClassicCampaign =
+      sortie.kind === 'campaign' && this.campaignMode === 'classic' && this.classicRegistry !== null;
+    const activeOrder: readonly CampaignSectorId[] = useClassicCampaign
+      ? (this.classicRegistry!.classicSectorOrder ?? CLASSIC_SECTOR_ORDER)
+      : CONTENT_REGISTRY.sectorOrder;
     this.hangarFocusTarget = null;
     this.launchSortie({
       mode,
       p1,
       p2,
       ...(campaignWeaponLevel !== undefined ? { startWeaponLevel: campaignWeaponLevel } : {}),
+      ...(useClassicCampaign ? { sectorId: 'classic_s1' as CampaignSectorId } : {}),
       seed: freshSeed(),
-      maxSectorIndex: Math.max(0, CONTENT_REGISTRY.sectorOrder.length - 1),
+      maxSectorIndex: Math.max(0, activeOrder.length - 1),
       evolution: null,
       sortie,
     });
@@ -2468,7 +2600,7 @@ export class GameController implements GameActions {
         ? null
         : (world.retrofitOffer.draftOptions[pilot][action === 'pick_0' ? 0 : action === 'pick_1' ? 1 : 2] ?? null);
     const cmd: RetrofitCommand = { atTick: world.tick, pilot, action };
-    const ok = applyRetrofitCommand(world, cmd, CONTENT_REGISTRY);
+    const ok = applyRetrofitCommand(world, cmd, this.registryForWorld(world));
     if (!ok) {
       this.audio.playUi('ui_error');
       return;
@@ -2581,6 +2713,66 @@ export class GameController implements GameActions {
 
   playUiCue(cue: UiCueType): void {
     this.audio.playUi(cue);
+  }
+
+  setCampaignMode(mode: CampaignMode): void {
+    if (mode === 'classic' && (!this.classicRomReady || this.classicRegistry === null)) {
+      this.audio.playUi('ui_error');
+      return;
+    }
+    if (this.campaignMode === mode) return;
+    this.campaignMode = mode;
+    this.classicRomError = null;
+    this.pushSnapshot();
+  }
+
+  async importClassicRom(bytes: Uint8Array): Promise<boolean> {
+    const seq = ++this.classicRomMutationSeq;
+    try {
+      const extracted = extractRomFromBytes(bytes);
+      const parsed = parseFireSharkRom(extracted.bytes);
+      const registry = buildClassicCampaignRegistry(parsed, CONTENT_REGISTRY);
+      await saveClassicRomData(parsed).catch(() => undefined);
+      if (seq !== this.classicRomMutationSeq) return false;
+      this.classicRegistry = registry;
+      this.classicRomReady = true;
+      this.classicRomTitle = parsed.romTitle.trim() || parsed.romDomesticTitle.trim() || 'FIRE SHARK';
+      this.classicRomStageCount = parsed.stages.length;
+      this.classicRomSpawnCount = parsed.spawns.length;
+      this.classicRomError = null;
+      this.campaignMode = 'classic';
+      this.syncClassicTilemapsToRenderer();
+      this.audio.playUi('ui_confirm');
+      this.pushSnapshot();
+      return true;
+    } catch (err: unknown) {
+      if (seq !== this.classicRomMutationSeq) return false;
+      const rawMessage = err instanceof Error ? err.message : '';
+      this.classicRomError = formatClassicRomError(rawMessage);
+      this.audio.playUi('ui_error');
+      this.pushSnapshot();
+      return false;
+    }
+  }
+
+  async removeClassicRom(): Promise<void> {
+    const seq = ++this.classicRomMutationSeq;
+    try {
+      await clearClassicRomData();
+    } catch {
+      // Session memory tombstone in romCampaignStore stays authoritative; never crash removal.
+    }
+    if (seq !== this.classicRomMutationSeq) return;
+    this.classicRegistry = null;
+    this.classicRomReady = false;
+    this.classicRomTitle = null;
+    this.classicRomStageCount = 0;
+    this.classicRomSpawnCount = 0;
+    this.classicRomError = null;
+    this.campaignMode = 'core';
+    this.syncClassicTilemapsToRenderer();
+    this.audio.playUi('ui_cancel');
+    this.pushSnapshot();
   }
 
   /* ------------------------------------------------------------------ */
@@ -2834,7 +3026,11 @@ export class GameController implements GameActions {
     return {
       runReplayJson: (json) => {
         const replay = decodeReplayJson(json);
-        if (replay.simSchemaVersion !== SIM_SCHEMA_VERSION || replay.contentHash !== CONTENT_HASH) {
+        const replayRegistry =
+          this.classicRegistry !== null && replay.contentHash === this.classicRegistry.contentHash
+            ? this.classicRegistry
+            : CONTENT_REGISTRY;
+        if (replay.simSchemaVersion !== SIM_SCHEMA_VERSION || replay.contentHash !== replayRegistry.contentHash) {
           return {
             ok: false,
             mismatchTick: 0,
@@ -2847,13 +3043,13 @@ export class GameController implements GameActions {
         const result = verifyReplay(
           replay,
           (world, p1Mask, p2Mask) =>
-            stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, {
+            stepWorld(world, p1Mask, p2Mask, replayRegistry, {
               alreadyUnlockedBlueprints: replay.alreadyUnlockedBlueprints ?? [],
               alreadyClearedBossIds: replay.alreadyClearedBossIds ?? [],
               maxSectorIndex: replay.finalSectorIndex,
             }),
           (file) => this.buildWorldFromHeader(file),
-          (world, cmd) => applyRetrofitCommand(world, cmd, CONTENT_REGISTRY),
+          (world, cmd) => applyRetrofitCommand(world, cmd, replayRegistry),
         );
         return {
           ok: result.ok,
@@ -2916,7 +3112,11 @@ export class GameController implements GameActions {
         const p1 = patchLoadout(this.save.p1Loadout);
         const p2 = patchLoadout(this.save.p2Loadout);
         const directSectorIdx =
-          opts?.sectorId !== undefined ? CONTENT_REGISTRY.sectorOrder.indexOf(opts.sectorId) : -1;
+          opts?.sectorId !== undefined
+            ? isClassicSectorId(opts.sectorId)
+              ? (this.classicRegistry?.classicSectorOrder ?? CLASSIC_SECTOR_ORDER).indexOf(opts.sectorId)
+              : CONTENT_REGISTRY.sectorOrder.indexOf(opts.sectorId)
+            : -1;
         this.launchSortie({
           mode: opts?.mode ?? 'solo',
           p1,
@@ -2933,7 +3133,8 @@ export class GameController implements GameActions {
           this.renderer?.setLiveries(opts.liveryIds[0], opts.liveryIds[1]);
         }
         if (opts?.segmentIndex !== undefined && this.world !== null) {
-          const sector = CONTENT_REGISTRY.sectors[this.world.timeline.sectorId];
+          const directRegistry = this.registryForWorld(this.world);
+          const sector = resolveSectorDef(directRegistry, this.world.timeline.sectorId);
           const seg = sector?.segments[opts.segmentIndex];
           if (sector && seg) {
             if (opts.segmentIndex !== 0) {
@@ -2944,14 +3145,14 @@ export class GameController implements GameActions {
             this.world.timeline.segmentTick = 0;
             this.world.timeline.isBossSegment = seg.kind === 'boss';
             this.world.timeline.scrollSpeedFx =
-              seg.kind === 'fixed_set_piece'
+              seg.kind === 'fixed_set_piece' || seg.kind === 'scroll_map'
                 ? seg.scrollSpeedFx
                 : seg.kind === 'elastic_transit'
                   ? seg.baseScrollSpeedFx
                   : 256;
             if (seg.kind === 'boss') {
               if (sector.bossId !== null && !this.world.boss.active) {
-                spawnBoss(this.world, sector.bossId, CONTENT_REGISTRY);
+                spawnBoss(this.world, sector.bossId, directRegistry);
               }
               this.lastBossActive = this.world.boss.active;
               this.playScreenMusic();
@@ -3132,7 +3333,11 @@ export class GameController implements GameActions {
   }
 
   private buildWorldFromHeader(header: ReplayHeader): WorldState {
-    return buildWorldFromLaunchSpec(launchSpecFromReplayHeader(header), CONTENT_REGISTRY, header.contentHash);
+    const registry =
+      this.classicRegistry !== null && header.contentHash === this.classicRegistry.contentHash
+        ? this.classicRegistry
+        : CONTENT_REGISTRY;
+    return buildWorldFromLaunchSpec(launchSpecFromReplayHeader(header), registry, header.contentHash);
   }
 
   /* ------------------------------------------------------------------ */
@@ -3434,6 +3639,12 @@ export class GameController implements GameActions {
       p1Budget,
       p2Budget,
       hangarFocusTarget: this.hangarFocusTarget,
+      campaignMode: this.campaignMode,
+      classicRomReady: this.classicRomReady,
+      classicRomTitle: this.classicRomTitle,
+      classicRomStageCount: this.classicRomStageCount,
+      classicRomSpawnCount: this.classicRomSpawnCount,
+      classicRomError: this.classicRomError,
     };
   }
 

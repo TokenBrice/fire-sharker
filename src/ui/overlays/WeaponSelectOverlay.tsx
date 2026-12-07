@@ -144,8 +144,19 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
   const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
   const hasCheckpoint = s.hasResumableCheckpoint;
   const puristArmed = save.contracts.armedId === 'contract_purist_run';
+  const campaignMode = s.campaignMode ?? 'core';
+  const classicRomReady = s.classicRomReady ?? false;
+  const classicRomTitle = s.classicRomTitle ?? null;
+  const classicRomStageCount = s.classicRomStageCount ?? 0;
+  const classicRomSpawnCount = s.classicRomSpawnCount ?? 0;
+  const classicRomError = s.classicRomError ?? null;
   const [sheet, setSheet] = useState<Sheet>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const [dismissedRomError, setDismissedRomError] = useState<string | null>(null);
+  const [romImporting, setRomImporting] = useState(false);
+  const romInputRef = useRef<HTMLInputElement | null>(null);
+  const visibleRomError =
+    classicRomError !== null && dismissedRomError !== classicRomError ? classicRomError : null;
   const [deckPreviewMode, setDeckPreviewMode] = useState<DeckPreviewMode>('auto');
   const [pinnedLevels, setPinnedLevels] = useState<Partial<Record<WeaponId, PreviewLevel | null>>>({});
   const [sortieKind, setSortieKind] = useState<SortieKind>('campaign');
@@ -463,7 +474,11 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
             {coop ? (
               <CoopInputWarning status={s.coopInputStatus} />
             ) : sortieKind === 'campaign' && !save.threatRankUnlocked ? (
-              <span className="fs-dim fs-title-mode-hint">ALL 5 WEAPONS UNLOCKED · SECTORS 1–6 · LV 1–6</span>
+              <span className="fs-dim fs-title-mode-hint">
+                {campaignMode === 'classic'
+                  ? 'ALL 5 WEAPONS UNLOCKED · CLASSIC 10 STAGES · LV 1–6'
+                  : 'ALL 5 WEAPONS UNLOCKED · SECTORS 1–6 · LV 1–6'}
+              </span>
             ) : null}
             {coop && !coopBlocked && (
               <Badge tone="emerald" className="fs-title-mode-ok">
@@ -476,6 +491,138 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
               </Badge>
             )}
           </div>
+
+          <div className="fs-campaign-strip" data-testid="campaign-strip" role="group" aria-label="Campaign mode">
+            <span className="fs-kicker">CAMPAIGN</span>
+            <div className="fs-sortie-seg">
+              <button
+                type="button"
+                className={cx('fs-btn fs-sortie-pill fs-campaign-pill', campaignMode === 'core' && 'is-active')}
+                data-testid="campaign-mode-core"
+                aria-pressed={campaignMode === 'core'}
+                onClick={() => {
+                  actions.playUiCue('ui_confirm');
+                  actions.setCampaignMode?.('core');
+                }}
+              >
+                FIRE SHARKER (6 SECTORS)
+              </button>
+              <button
+                type="button"
+                className={cx(
+                  'fs-btn fs-sortie-pill fs-campaign-pill is-classic',
+                  campaignMode === 'classic' && 'is-active',
+                  !classicRomReady && 'is-locked',
+                )}
+                data-testid="campaign-mode-classic"
+                aria-pressed={campaignMode === 'classic'}
+                aria-label={
+                  classicRomReady
+                    ? 'Classic 10-Stage Campaign'
+                    : 'Classic 10-Stage Campaign (import local Fire Shark ROM to enable)'
+                }
+                onClick={() => {
+                  if (classicRomReady) {
+                    actions.playUiCue('ui_confirm');
+                    actions.setCampaignMode?.('classic');
+                    if (sortieKind !== 'campaign') setSortieKind('campaign');
+                  } else {
+                    actions.playUiCue('ui_nav');
+                    romInputRef.current?.click();
+                  }
+                }}
+              >
+                {!classicRomReady && <Icon name="lock" size={11} />}
+                CLASSIC 10-STAGE
+              </button>
+            </div>
+
+            <input
+              ref={romInputRef}
+              type="file"
+              accept=".md,.bin,.gen,.smd,.zip"
+              className="fs-sr-file-input"
+              data-testid="classic-rom-file-input"
+              aria-label="Import Fire Shark ROM (.md, .bin, .gen, .smd, or .zip)"
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
+                if (!file) return;
+                setDismissedRomError(null);
+                setRomImporting(true);
+                void (async () => {
+                  try {
+                    const buf = await file.arrayBuffer();
+                    const ok = await actions.importClassicRom?.(new Uint8Array(buf));
+                    if (ok && sortieKind !== 'campaign') setSortieKind('campaign');
+                  } catch {
+                    actions.playUiCue('ui_error');
+                  } finally {
+                    setRomImporting(false);
+                  }
+                })();
+              }}
+            />
+
+            {!classicRomReady ? (
+              <button
+                type="button"
+                className="fs-btn fs-campaign-import"
+                data-testid="classic-rom-import-btn"
+                disabled={romImporting}
+                onClick={() => {
+                  actions.playUiCue('ui_nav');
+                  romInputRef.current?.click();
+                }}
+              >
+                <Icon name="download" size={12} /> {romImporting ? 'IMPORTING…' : 'IMPORT ROM (.MD / .ZIP)'}
+              </button>
+            ) : (
+              <div className="fs-campaign-rom-meta">
+                <span
+                  className="fs-campaign-ready"
+                  data-testid="classic-rom-status"
+                  title={
+                    classicRomTitle !== null
+                      ? `${classicRomTitle} · ${classicRomStageCount > 0 ? classicRomStageCount : 10} stages · ${formatCount(classicRomSpawnCount)} spawns`
+                      : `Classic ROM ready · ${classicRomStageCount > 0 ? classicRomStageCount : 10} stages`
+                  }
+                >
+                  <Icon name="star" size={11} /> READY · {classicRomStageCount > 0 ? classicRomStageCount : 10} STAGES
+                </span>
+                <button
+                  type="button"
+                  className="fs-btn fs-campaign-remove"
+                  data-testid="classic-rom-remove-btn"
+                  onClick={() => {
+                    setDismissedRomError(null);
+                    void actions.removeClassicRom?.();
+                  }}
+                >
+                  <Icon name="close" size={11} /> REMOVE
+                </button>
+              </div>
+            )}
+          </div>
+
+          {visibleRomError !== null && (
+            <div className="fs-campaign-error" role="alert" data-testid="classic-rom-error">
+              <Icon name="warning" size={12} />
+              <span className="fs-campaign-error-text">{visibleRomError}</span>
+              <button
+                type="button"
+                className="fs-btn fs-campaign-error-dismiss"
+                data-testid="classic-rom-error-dismiss"
+                aria-label="Dismiss ROM import error"
+                onClick={() => {
+                  actions.playUiCue('ui_cancel');
+                  setDismissedRomError(classicRomError);
+                }}
+              >
+                <Icon name="close" size={11} />
+              </button>
+            </div>
+          )}
 
           {showCampaignSub && (
             <div className="fs-sortie-sub" data-testid="sortie-sub-campaign" role="group" aria-label="Threat rank">
@@ -664,7 +811,12 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
             </span>
             <NavButton nav={nav.getItemProps(idxResume, { zone: 'checkpoint' })} onActivate={() => actions.resumeCheckpoint()} className="fs-btn-cta" testId="resume-checkpoint">
               <Icon name="play" size={12} /> RESUME CHECKPOINT
-              {s.checkpointSectorId !== null && <small> · {STRINGS_EN.sectors[s.checkpointSectorId].name.toUpperCase()}</small>}
+              {s.checkpointSectorId !== null && (
+                <small>
+                  {' '}
+                  · {(STRINGS_EN.sectors[s.checkpointSectorId]?.name ?? s.checkpointSectorId).toUpperCase()}
+                </small>
+              )}
             </NavButton>
             <NavButton nav={nav.getItemProps(idxDiscard, { zone: 'checkpoint' })} onActivate={() => actions.discardCheckpoint()} className="fs-btn-danger" testId="discard-checkpoint">
               <Icon name="close" size={12} /> DISCARD CHECKPOINT

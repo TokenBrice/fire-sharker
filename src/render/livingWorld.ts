@@ -47,7 +47,10 @@ export type HuskKind =
   | 'husk_desert_convoy'
   | 'husk_radar_spire'
   | 'husk_turret_grid'
-  | 'husk_citadel_flak';
+  | 'husk_citadel_flak'
+  | 'husk_heavy_landship'
+  | 'husk_destructible_hangar'
+  | 'husk_destructible_bridge';
 
 export type ActiveHuskKind = Exclude<HuskKind, 'none'>;
 
@@ -481,6 +484,16 @@ export function huskKindForEnemyId(enemyId: EnemyId | (string & {}) | null): Hus
     // Sector 6 sky citadel deck emplacements
     case 'enemy_citadel_flak_turret':
       return 'husk_citadel_flak';
+    // v0.6 Toaplan Heavy Set-Piece Vehicles & Destructible Landmarks
+    case 'enemy_heavy_cruiser':
+    case 'enemy_heavy_turret':
+      return 'none';
+    case 'enemy_heavy_landship':
+      return 'husk_heavy_landship';
+    case 'enemy_destructible_hangar':
+      return 'husk_destructible_hangar';
+    case 'enemy_destructible_bridge':
+      return 'husk_destructible_bridge';
     default:
       return 'none';
   }

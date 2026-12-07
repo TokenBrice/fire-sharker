@@ -1583,6 +1583,124 @@
 .fs-title-mode .fs-coop-warning { flex: 1 1 360px; }
 .fs-title.is-coop .fs-title-mode { box-shadow: inset 0 0 0 1px var(--p2); }
 
+/* Flight Deck Classic 10-Stage Campaign Switcher & Local ROM Importer */
+.fs-sr-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.fs-campaign-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.fs-root .fs-campaign-pill {
+  min-height: 24px;
+  padding: 2px 9px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+.fs-root .fs-campaign-pill.is-classic.is-active {
+  color: var(--cta-ink, #1a1000);
+  background: var(--amber);
+  box-shadow: inset 0 0 0 1px #000, var(--hard);
+}
+.fs-root .fs-campaign-import {
+  min-height: 24px;
+  padding: 2px 10px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--cyan);
+  background: rgb(63 214 240 / 0.1);
+  box-shadow: inset 0 0 0 1px var(--cyan), var(--hard);
+}
+.fs-root .fs-campaign-import:hover {
+  color: #031217;
+  background: var(--cyan);
+  box-shadow: inset 0 0 0 1px #000, var(--hard);
+}
+.fs-root .fs-campaign-import:focus-visible,
+.fs-root .fs-campaign-pill:focus-visible,
+.fs-root .fs-campaign-remove:focus-visible,
+.fs-root .fs-campaign-error-dismiss:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.fs-campaign-rom-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.fs-campaign-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 2px 9px;
+  font: 700 11px/1.2 var(--font-mono);
+  letter-spacing: 0.08em;
+  color: var(--emerald);
+  background: rgb(46 229 141 / 0.12);
+  border: 1px solid var(--emerald);
+  white-space: nowrap;
+}
+.fs-root .fs-campaign-remove {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ink-dim);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.fs-root .fs-campaign-remove:hover {
+  color: #fff;
+  background: var(--crimson);
+  box-shadow: inset 0 0 0 1px #000;
+}
+.fs-campaign-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  font: 600 11px/1.3 var(--font-mono);
+  letter-spacing: 0.04em;
+  color: #ffd6d6;
+  background: rgb(224 60 60 / 0.14);
+  border: 1px solid var(--crimson);
+  min-width: 0;
+}
+.fs-campaign-error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.fs-root .fs-campaign-error-dismiss {
+  flex: none;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 2px;
+  color: #ffd6d6;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgb(224 60 60 / 0.55);
+}
+.fs-root .fs-campaign-error-dismiss:hover {
+  color: #fff;
+  background: var(--crimson);
+  box-shadow: inset 0 0 0 1px #000;
+}
+
 .fs-frame.fs-title-frame {
   grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
 }
@@ -2146,9 +2264,10 @@
   .fs-frame { gap: 8px; padding: 10px 16px 8px; }
   .fs-marquee-title { font-size: clamp(36px, 7svh, 64px); }
   .fs-title-mode { padding: 5px 8px; gap: 4px; }
+  .fs-campaign-strip { padding-top: 4px; gap: 4px 8px; }
   .fs-sortie-sub { padding-top: 4px; gap: 4px 8px; }
   .fs-wcard-tagline { min-height: 0; }
-  .fs-wcard-preview { min-height: 92px; }
+  .fs-wcard-preview { min-height: 84px; }
   .fs-rf-slot { min-height: 200px; }
   .fs-debrief { gap: 8px; }
   .fs-debrief-head { padding: 7px 12px 7px 20px; }

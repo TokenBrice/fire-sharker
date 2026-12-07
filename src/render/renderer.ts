@@ -73,9 +73,9 @@ import { isWebGL2Context, probeGlProgram } from './shaders/glProbe';
 import { SHARP_BILINEAR_FRAG, SHARP_BILINEAR_VERT, SharpBilinearFilter } from './shaders/sharpBilinearFilter';
 import { DEFAULT_FILTER_VERT, WATER_FILTER_FRAG, WaterFilter, type WaterFilterUpdate } from './shaders/waterFilter';
 import { S4_OASIS_TRANSITION_PX, Sector4DuneField } from './terrain/sector4Dune';
-import { getTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
+import { createTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
 import { RIVER_ENVELOPE_MAX_X_2X, TerrainRibbon } from './terrain/terrainRibbon';
-import { isNonSolidSurface, type BiomeTerrainField } from './terrain/types';
+import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
 import {
   computeSourcesVramBytes,
   createHybridSpriteAtlas,
@@ -206,14 +206,64 @@ export const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
   enemy_citadel_flak_turret: 'enemy_citadel_flak_turret',
   enemy_aegis_ace: 'enemy_aegis_ace',
   enemy_citadel_rail_drone: 'enemy_citadel_rail_drone',
-  // v0.6 Toaplan Heavy Set-Piece Vehicles & Destructible Landmarks (fallback until Wave 2B-Sprites registers dedicated 2x sprites)
-  enemy_heavy_landship: 'enemy_heavy_crawler',
-  enemy_heavy_cruiser: 'enemy_destroyer',
-  enemy_super_bomber: 'enemy_heavy_gunship',
-  enemy_heavy_turret: 'enemy_aa_turret',
-  enemy_destructible_hangar: 'enemy_fuel_depot',
-  enemy_destructible_bridge: 'enemy_fuel_depot',
+  // v0.6 Toaplan Heavy Set-Piece Vehicles & Destructible Landmarks (baked 2× Core sprites)
+  enemy_heavy_landship: 'enemy_heavy_landship',
+  enemy_heavy_cruiser: 'enemy_heavy_cruiser',
+  enemy_super_bomber: 'enemy_super_bomber',
+  enemy_heavy_turret: 'enemy_heavy_turret',
+  enemy_destructible_hangar: 'enemy_destructible_hangar',
+  enemy_destructible_bridge: 'enemy_destructible_bridge',
 };
+
+/**
+ * Maps Classic 10-Stage IDs to the Core Sector Pack holding that stage's boss sprites so
+ * Classic rematches always mount the matching 1024×512 Sector Pack with zero extra VRAM.
+ */
+const CLASSIC_SECTOR_PACK_MAP: Readonly<Record<string, BiomeSectorId>> = {
+  classic_s1: 'sec_1_emerald_foothills',
+  classic_s2: 'sec_2_azure_armada',
+  classic_s3: 'sec_3_foundry_rail',
+  classic_s4: 'sec_4_scorched_dune',
+  classic_s5: 'sec_2_azure_armada',
+  classic_s6: 'sec_3_foundry_rail',
+  classic_s7: 'sec_5_frostbound_perimeter',
+  classic_s8: 'sec_4_scorched_dune',
+  classic_s9: 'sec_5_frostbound_perimeter',
+  classic_s10: 'sec_6_sky_citadel',
+};
+
+function resolveSectorPackId(sectorId: BiomeSectorId | (string & {})): BiomeSectorId | (string & {}) {
+  return CLASSIC_SECTOR_PACK_MAP[sectorId] ?? sectorId;
+}
+
+/**
+ * Fallback to a guaranteed-present Core sprite when a cross-sector Classic stage spawns an
+ * enemy whose dedicated sprite lives in another Sector Pack.
+ */
+function resolveAvailableEnemySprite(
+  atlas: SpriteAtlas,
+  primary: SpriteId,
+  enemyId: string,
+  ground: boolean,
+): SpriteId {
+  if (atlas.has(primary)) return primary;
+  if (ground) {
+    if (enemyId === 'enemy_destroyer' || enemyId === 'enemy_gunboat' || enemyId === 'enemy_sea_convoy') {
+      return 'enemy_heavy_cruiser';
+    }
+    if (enemyId === 'enemy_aa_turret' || enemyId === 'enemy_turret_grid_node' || enemyId === 'enemy_citadel_flak_turret') {
+      return 'enemy_heavy_turret';
+    }
+    if (enemyId.includes('bunker') || enemyId.includes('battery') || enemyId.includes('spire')) {
+      return 'enemy_destructible_hangar';
+    }
+    return 'enemy_heavy_landship';
+  }
+  if (enemyId.includes('ace') || enemyId.includes('interceptor')) return 'enemy_flank_interceptor';
+  if (enemyId.includes('bomber') || enemyId.includes('gunship') || enemyId.includes('frigate')) return 'enemy_heavy_gunship';
+  if (enemyId.includes('minelayer') || enemyId.includes('corvette')) return 'enemy_missile_corvette';
+  return 'enemy_fighter_scout';
+}
 
 /** Enemies whose sprite turns to face its velocity (quantized to 16 directions). */
 const ROTATING_ENEMIES: ReadonlySet<string> = new Set<string>([
@@ -1175,6 +1225,8 @@ export class PixiRenderer {
   private terrainField: BiomeTerrainField;
   private terrainRibbon: TerrainRibbon | null = null;
   private activeSectorId: BiomeSectorId | (string & {}) = 'sec_1_emerald_foothills';
+  /** Per-sector authored/imported 20-column tilemaps (`classic_s1..classic_s10` & Wave 3 core maps). */
+  private readonly sectorTilemaps = new Map<string, SectorTilemapDef>();
   private terrainHook: TerrainRenderHook | null = null;
   private usesDefaultTerrainHook = false;
 
@@ -1284,7 +1336,7 @@ export class PixiRenderer {
     this.settings = { ...(options.accessibility ?? DEFAULT_RENDER_ACCESSIBILITY) };
     this.latencyMarkerEnabled = options.latencyMarker ?? readLatencyMarkerFlag();
     this.urlGraphicsOverride = readGraphicsQualityOverride();
-    this.terrainField = getTerrainFieldForSector('sec_1_emerald_foothills');
+    this.terrainField = createTerrainFieldForSector('sec_1_emerald_foothills');
     this.vfx = new VfxSystem(
       options.runSeed ?? 0,
       {
@@ -1720,17 +1772,18 @@ export class PixiRenderer {
         // (without resetting `used` mid-frame so an already-drawn co-op pilot never vanishes for 1 frame).
         this.playerPool.detachTextureSource(evicted.source);
       });
-      const sectorBaked = bakeSectorPack(sectorId, { includeNormals: false });
+      const packSectorId = resolveSectorPackId(sectorId);
+      const sectorBaked = bakeSectorPack(packSectorId, { includeNormals: false });
       hybrid.mountSectorPack(sectorId, sectorBaked);
       this.syncMergedBakedView(sectorBaked);
       this.hybridAtlas = hybrid;
       this.atlas = hybrid;
     }
 
-    this.initBossDynamicTextures(this.atlas, getBossVisualSpecForSector(sectorId));
+    this.initBossDynamicTextures(this.atlas, getBossVisualSpecForSector(resolveSectorPackId(sectorId)));
 
     if (!this.terrainHook) {
-      this.terrainField = getTerrainFieldForSector(sectorId);
+      this.terrainField = this.buildTerrainField(sectorId);
       this.vfx.setTerrainSampler(this.terrainField);
       const ribbon = new TerrainRibbon(
         this.layers.L0_Terrain,
@@ -1787,6 +1840,37 @@ export class PixiRenderer {
   /** Currently mounted sector ID. */
   get currentSectorId(): BiomeSectorId | (string & {}) {
     return this.activeSectorId;
+  }
+
+  /** Currently bound `BiomeTerrainField` (procedural S1–S6 or `AuthoredTileTerrainField`). */
+  getTerrainField(): BiomeTerrainField {
+    return this.terrainField;
+  }
+
+  /**
+   * Register or clear a 20-column authored/imported tilemap for `sectorId` (`classic_s1..classic_s10`
+   * or Wave 3 authored core sectors). When `sectorId` is currently active, immediately binds the
+   * resulting `AuthoredTileTerrainField` (or restores the procedural field when `tilemap` is omitted)
+   * into `TerrainRibbon` & `LivingWorld` with ZERO extra VRAM.
+   */
+  setActiveSectorTilemap(sectorId: BiomeSectorId | (string & {}), tilemap?: SectorTilemapDef): void {
+    if (tilemap !== undefined) {
+      this.sectorTilemaps.set(sectorId, tilemap);
+    } else {
+      this.sectorTilemaps.delete(sectorId);
+    }
+    if (this.disposed || sectorId !== this.activeSectorId) return;
+    this.terrainField = createTerrainFieldForSector(sectorId, tilemap);
+    this.vfx.setTerrainSampler(this.terrainField);
+    if (this.terrainRibbon) {
+      const scrollPx = this.hasScrollSample ? this.currActualScrollPx : this.pendingInitialScrollPx;
+      this.terrainRibbon.setFieldAndTheme(this.terrainField, biomeForSector(sectorId), scrollPx);
+    }
+    this.syncWaterFilterArea(0, 0);
+  }
+
+  private buildTerrainField(sectorId: BiomeSectorId | (string & {})): BiomeTerrainField {
+    return createTerrainFieldForSector(sectorId, this.sectorTilemaps.get(sectorId));
   }
 
   /** Active `HybridSpriteAtlas` (if initialized without custom baked map), for diagnostics & tests. */
@@ -1869,7 +1953,7 @@ export class PixiRenderer {
       this.pendingSectorId = sectorId;
       this.pendingInitialScrollPx = initialScrollPx;
       this.activeSectorId = sectorId;
-      this.terrainField = getTerrainFieldForSector(sectorId);
+      this.terrainField = this.buildTerrainField(sectorId);
       this.vfx.setTerrainSampler(this.terrainField);
       return;
     }
@@ -1902,17 +1986,18 @@ export class PixiRenderer {
     // Step (e): Mount new Sector Pack, rebuild boss dynamic sub-textures, swap terrain field & ribbon, pre-upload & warm
     this.activeSectorId = sectorId;
     const biome = biomeForSector(sectorId);
-    const bossSpec = getBossVisualSpecForSector(sectorId);
+    const packSectorId = resolveSectorPackId(sectorId);
+    const bossSpec = getBossVisualSpecForSector(packSectorId);
 
     if (this.hybridAtlas) {
-      const sectorBaked = bakeSectorPack(sectorId, { includeNormals: false });
+      const sectorBaked = bakeSectorPack(packSectorId, { includeNormals: false });
       this.hybridAtlas.mountSectorPack(sectorId, sectorBaked);
       this.syncMergedBakedView(sectorBaked);
     }
 
     this.initBossDynamicTextures(atlas, bossSpec);
 
-    this.terrainField = getTerrainFieldForSector(sectorId);
+    this.terrainField = this.buildTerrainField(sectorId);
     this.vfx.setTerrainSampler(this.terrainField);
     if (this.terrainRibbon) {
       this.terrainRibbon.setFieldAndTheme(this.terrainField, biome, initialScrollPx);
@@ -2528,8 +2613,38 @@ export class PixiRenderer {
     }
     this.terrainField.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, actualScrollPx);
     this.vfx.ingestEvents(world.events, world);
+    this.handleSquadronWipedEvents(world);
     this.vfx.observeWorld(world);
     this.vfx.step();
+  }
+
+  /** Emit crisp gold L5 shock ring, burst sparks & floating callout on `'squadron_wiped'` sim events (zero L4 cost). */
+  private handleSquadronWipedEvents(world: Readonly<WorldState>): void {
+    const ring = world.events;
+    const n = Math.min(ring.count, ring.events.length);
+    for (let i = 0; i < n; i++) {
+      const ev = ring.events[i];
+      if (!ev || ev.type !== 'squadron_wiped') continue;
+      const x = fx(ev.xFx);
+      const y = fx(ev.yFx);
+      const bonus = ev.value > 0 ? ev.value : 1500;
+      const label = `SQUADRON CLEAR +${bonus}`;
+      const halfW = Math.ceil((label.length * 6 + 1) / 2) + 2;
+      const cx = Math.min(PLAYFIELD_W - halfW, Math.max(halfW, x));
+      const cy = Math.min(PLAYFIELD_H - 18, Math.max(16, y - 14));
+      this.vfx.spawnPowerRing('power_level', x, y, 28, 16, RUNTIME_COLORS.powerRing.color, 0, -1, 4);
+      this.vfx.spawnSparks(
+        x,
+        y,
+        this.settings.reducedFlash ? 5 : 8,
+        2.1,
+        14,
+        false,
+        RUNTIME_COLORS.powerRing.color,
+        RUNTIME_COLORS.powerSpark.color,
+      );
+      this.vfx.spawnCallout(label, RUNTIME_COLORS.calloutPower.color, cx, cy, false, 44, 'L5_ExplosionsPickups', 1);
+    }
   }
 
   resetVfx(runSeed: number, sectorId?: BiomeSectorId | (string & {})): void {
@@ -2663,7 +2778,9 @@ export class PixiRenderer {
       // Skip WaterFilter when water is completely occluded / dry:
       //  - S1 Boss concrete apron (`segmentIndex >= 7`)
       //  - S4 dry desert / bastion segments (`0`, `6`, `7`, and `5` once `scrollPx >= bastionStartWorldY + S4_OASIS_TRANSITION_PX`)
+      const isAuthoredTilemap = this.sectorTilemaps.has(this.activeSectorId);
       const s4DryDesert =
+        !isAuthoredTilemap &&
         biome.id === 'sun_canyon' &&
         (world.timeline.segmentIndex === 0 ||
           world.timeline.segmentIndex >= 6 ||
@@ -2672,7 +2789,8 @@ export class PixiRenderer {
             this.terrainField.getBastionStartWorldY() !== null &&
             this.scrollPxScratch >= this.terrainField.getBastionStartWorldY()! + S4_OASIS_TRANSITION_PX));
       const riverOccluded =
-        (biome.waterPlane === 'sunken_gorge' &&
+        (!isAuthoredTilemap &&
+          biome.waterPlane === 'sunken_gorge' &&
           biome.id === 'emerald_foothills' &&
           world.timeline.segmentIndex >= 7) ||
         s4DryDesert;
@@ -3055,10 +3173,18 @@ export class PixiRenderer {
     }
     const recoil = this.vfx.living.getRecoilOffset(en.uid);
     const splitTurret = ENEMY_SPLIT_TURRETS[enemyIdStr];
-    const baseX = interpEnemyX(en, alpha) + (ground && !splitTurret ? recoil.x : 0);
-    const baseY = interpEnemyY(en, scrollSpeedFx, alpha) + (ground && !splitTurret ? recoil.y : 0);
-    const rotation = ROTATING_ENEMIES.has(enemyIdStr) && (en.vx !== 0 || en.vy !== 0) ? quantize16(faceVelocity(en.vx, en.vy)) : 0;
-    if (enemyId === 'enemy_infantry_squad') {
+    const hasSplitTurret = splitTurret !== undefined && atlas.has(splitTurret.id);
+    const baseX = interpEnemyX(en, alpha) + (ground && !hasSplitTurret ? recoil.x : 0);
+    const baseY = interpEnemyY(en, scrollSpeedFx, alpha) + (ground && !hasSplitTurret ? recoil.y : 0);
+    const rotation =
+      enemyIdStr === 'enemy_heavy_turret'
+        ? this.nearestPlayer(world, baseX, baseY)
+          ? quantize16(faceVelocity(this.aimX - baseX, this.aimY - baseY))
+          : 0
+        : ROTATING_ENEMIES.has(enemyIdStr) && (en.vx !== 0 || en.vy !== 0)
+          ? quantize16(faceVelocity(en.vx, en.vy))
+          : 0;
+    if (enemyId === 'enemy_infantry_squad' && atlas.has('enemy_infantry')) {
       for (let idx = 0; idx < INFANTRY_OFFSETS.length; idx++) {
         const [ox, oy] = INFANTRY_OFFSETS[idx]!;
         const frameId: SpriteId = (((world.tick >> 3) + idx) & 1) === 0 ? 'enemy_infantry' : 'enemy_infantry_1';
@@ -3068,6 +3194,7 @@ export class PixiRenderer {
       }
       return;
     }
+    id = resolveAvailableEnemySprite(atlas, id, enemyIdStr, ground);
     if (ground && SEA_WAKE_ENEMIES.has(enemyIdStr)) {
       const wakeId: SpriteId = ((world.tick >> 3) & 1) === 0 ? 'fx_sea_wake_0' : 'fx_sea_wake_1';
       if (atlas.has(wakeId)) {
@@ -3088,7 +3215,7 @@ export class PixiRenderer {
     this.overlayFlash(flashPool, id, s, en.uid);
 
     // Split rotating gun turret (tanks & AA emplacement): tracks nearest player & takes barrel recoil independently!
-    if (splitTurret) {
+    if (hasSplitTurret && splitTurret) {
       const cosR = Math.cos(rotation);
       const sinR = Math.sin(rotation);
       const tx = baseX - sinR * splitTurret.offsetY + recoil.x;

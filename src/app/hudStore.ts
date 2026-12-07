@@ -44,6 +44,8 @@ export type { UiCueType } from '@content/types';
 
 export type AppScreen = 'title' | 'hangar' | 'combat';
 
+export type CampaignMode = 'core' | 'classic';
+
 export type SortieSelection =
   | { readonly kind: 'campaign'; readonly threatRank: 0 | 1 | 2 | 3 | 4 | 5 }
   | { readonly kind: 'drop_in'; readonly act: 2 | 3 }
@@ -291,6 +293,9 @@ export interface V04GameActions {
   swapCoopInputSources(): void;
   updateSettings(patch: Partial<UserSettingsSave>): void;
   playUiCue(cue: UiCueType): void;
+  setCampaignMode?(mode: CampaignMode): void;
+  importClassicRom?(bytes: Uint8Array): Promise<boolean>;
+  removeClassicRom?(): Promise<void>;
 }
 
 export interface CoopInputBannerState {
@@ -362,6 +367,12 @@ export interface HudSnapshot {
   readonly p1Budget: PowerBudgetReadout;
   readonly p2Budget: PowerBudgetReadout;
   readonly hangarFocusTarget?: HangarDeepLink | null;
+  readonly campaignMode?: CampaignMode;
+  readonly classicRomReady?: boolean;
+  readonly classicRomTitle?: string | null;
+  readonly classicRomStageCount?: number;
+  readonly classicRomSpawnCount?: number;
+  readonly classicRomError?: string | null;
 }
 
 export interface GameActions {
@@ -408,7 +419,17 @@ export interface GameActions {
   armContract(contractId: ContractId | null): boolean;
   updateSettings(patch: Partial<UserSettingsSave>): void;
   playUiCue(cue: UiCueType): void;
+  setCampaignMode?(mode: CampaignMode): void;
+  importClassicRom?(bytes: Uint8Array): Promise<boolean>;
+  removeClassicRom?(): Promise<void>;
 }
+
+/** Concrete `GameController.actions` contract where Classic ROM actions are always bound. */
+export type ControllerGameActions = GameActions & {
+  setCampaignMode(mode: CampaignMode): void;
+  importClassicRom(bytes: Uint8Array): Promise<boolean>;
+  removeClassicRom(): Promise<void>;
+};
 
 export function createEmptyPilotBuildHud(): PilotBuildHudSummary {
   return {
