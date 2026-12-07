@@ -1,16 +1,21 @@
-// Fire Sharker v0.1 — integration root: owns the platform services (loop, input,
-// storage, audio, renderer), drives the deterministic sim once per fixed step and
-// pushes immutable HUD snapshots into `HudStore` for React.
+// Fire Sharker v0.4 — integration root: owns the platform services (loop, input,
+// V3 storage, audio, renderer), drives the deterministic sim once per fixed step,
+// executes Hades buildcraft drafts & 3-tab Mirror Hangar mutations, and pushes
+// immutable HUD snapshots into `HudStore` for React.
 import type {
   BossCoreHudEntry,
   BossHudSnapshot,
   BossPartHudEntry,
   CoopInputBannerState,
   DebriefSummarySnapshot,
+  DraftOfferHudSnapshot,
   GameActions,
   HangarDeepLink,
+  HudBannerKind,
+  HudBannerSnapshot,
   HudSnapshot,
   LatencyProbeSnapshot,
+  PilotBuildHudSummary,
   PilotHudSnapshot,
   PowerBudgetReadout,
   SortieSelection,
@@ -22,19 +27,25 @@ import {
   computeGaugePercent,
   computeSortieMultiplierBps,
   createEmptyDraftOfferHud,
-  createEmptyPilotBuildHud,
   createEmptyPilotHud,
 } from '@app/hudStore';
+import { BOONS } from '@content/boons';
+import { getContractDef } from '@content/contracts';
+import { createDefaultMirrorRanks } from '@content/mirror';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
-import { MASTERY_TREES } from '@content/mastery';
 import { getThreatRankDef } from '@content/threatRanks';
 import {
   DEFAULT_RUN_RULES,
+  PAR_BUILD_BY_SECTOR,
+  type ActiveBoonEntry,
+  type ActiveHammerEntry,
   type AirframeId,
   type BlueprintId,
   type BossId,
   type BossPartId,
   type ContractId,
+  type DraftKind,
+  type DraftOption,
   type EvolutionId,
   type LiveryId,
   type MirrorNodeId,
@@ -45,18 +56,13 @@ import {
   type RetrofitId,
   type RunRules,
   type SectorId,
+  type SponsorId,
+  type TechTier,
   type UiCueType,
   type WeaponId,
   type WeaponLevel,
 } from '@content/types';
-import {
-  applyMilestoneUnlocks,
-  moduleSlotCapacityForRank,
-  practicePerksForRank,
-  rankFromXp,
-  rerollsForRank,
-  sanitizeLoadout,
-} from '@content/unlockRules';
+import { applyMilestoneUnlocksV3, sanitizeLoadoutV3 } from '@content/unlockRules';
 import type { GraphicsQuality, RenderDiagnostics } from '@content/display';
 import type {
   BankedRunRewards,
@@ -65,12 +71,18 @@ import type {
   PilotLoadoutV3,
   RetrofitCommand,
   RetrofitCommandAction,
-  RunCheckpointV2,
+  RunCheckpointV3,
   RunMode,
   SquadronSaveV2,
+  SquadronSaveV3,
   UserSettingsSave,
+  WeaponMasteryEntry,
 } from '@content/saveTypes';
-import { SECTOR1_BOSS_TIMEOUT_TICKS, SIM_SCHEMA_VERSION } from '@sim/constants';
+import {
+  OVERCHARGE_SURPLUS_P_INTERVAL,
+  SECTOR1_BOSS_TIMEOUT_TICKS,
+  SIM_SCHEMA_VERSION,
+} from '@sim/constants';
 import type { WorldState } from '@sim/state/world';
 import {
   computeStateHash,
@@ -80,20 +92,15 @@ import {
 import { getEvents } from '@sim/state/events';
 import { stepWorld } from '@sim/step';
 import {
-  applyDebriefPayout,
-  applyLoadoutPreset,
+  applyDebriefPayoutV3,
   applyRetrofitCommand,
-  armContract as applyArmContract,
+  armContractV3,
   computeLoadoutPowerBudget,
-  craftEvolution,
-  craftModuleTier,
-  equipLivery as applyEquipLivery,
-  purchaseLivery as applyPurchaseLivery,
-  resolvePlayerLoadout,
-  saveLoadoutPreset,
-  unlockAirframe,
-  unlockBlueprintWithFragments,
-  unlockMasteryNode as applyUnlockMasteryNode,
+  equipLiveryV3,
+  purchaseLiveryV3,
+  resolvePilotLoadoutV3,
+  unlockAirframeV3,
+  upgradeMirrorNodeV3,
 } from '@sim/systems/progression';
 import { settleBossOutcome, spawnBoss } from '@sim/systems/boss';
 import type { ReplayFileV3, ReplayHeader } from '@sim/replay';
@@ -115,12 +122,13 @@ import {
 } from '@platform/hostWindow';
 import {
   EMPTY_REWARDS,
-  createDefaultSquadronSave,
   createDefaultSquadronSaveV3,
-  createStorageAdapter,
-  type HangarMutationResult,
-  type SettlementCommitRequest,
-  type StorageAdapter,
+  createStorageAdapterV3,
+  exportSaveJsonV3,
+  importSaveJsonV3,
+  type HangarMutationResultV3,
+  type SettlementCommitRequestV3,
+  type StorageAdapterV3,
 } from '@platform/storage';
 import type { RenderAccessibilitySettings } from '@render/filters';
 import { PixiRenderer, type CoverageReadout } from '@render/renderer';
@@ -140,7 +148,28 @@ export interface DirectCombatOptions {
   readonly maxSectorIndex?: number;
   readonly graphicsQuality?: GraphicsQuality;
   readonly segmentIndex?: number;
+  readonly mirrorRanks?: Readonly<Partial<Record<MirrorNodeId, number>>>;
 }
+
+/**
+ * Accepts V3 save patches natively while gracefully mapping legacy V2 patch keys
+ * (e.g. `secondaryHardpointUnlocked: true` -> `mirrorRanks.mirror_dual_hardpoint = 1`)
+ * for smooth Wave 4 E2E migration.
+ */
+export type SeedSavePatch = Partial<Omit<SquadronSaveV3, 'p1Loadout' | 'p2Loadout' | 'mirrorRanks'>> & {
+  readonly p1Loadout?: Partial<PilotLoadoutV3> & Partial<PilotLoadout>;
+  readonly p2Loadout?: Partial<PilotLoadoutV3> & Partial<PilotLoadout>;
+  readonly mirrorRanks?: Readonly<Partial<Record<MirrorNodeId, number>>>;
+  readonly secondaryHardpointUnlocked?: boolean;
+  readonly squadronXp?: number;
+  readonly squadronRank?: number;
+  readonly techTier?: TechTier;
+  readonly blueprintFragments?: number;
+  readonly unlockedBlueprints?: readonly BlueprintId[];
+  readonly unlockedEvolutions?: readonly EvolutionId[];
+  readonly unlockedModules?: Readonly<Partial<Record<ModuleId, readonly ModuleTier[]>>>;
+  readonly weaponMastery?: Readonly<Partial<Record<WeaponId, WeaponMasteryEntry>>>;
+};
 
 export interface DebugRenderDiagnostics extends RenderDiagnostics {
   readonly atlasVramBytes: number;
@@ -169,10 +198,12 @@ export interface FireSharkerDebugApi {
   startDirectCombat(opts?: DirectCombatOptions): void;
   forceSettleSector1ForTest(opts?: { readonly fullDismantle?: boolean }): Promise<void>;
   seedSaveForTest(
-    patch: Partial<SquadronSaveV2>,
+    patch: SeedSavePatch,
     opts?: { readonly seedCheckpointSectorId?: SectorId },
   ): Promise<void>;
-  getPersistedSaveForTest(): Promise<SquadronSaveV2 | null>;
+  getPersistedSaveForTest(): Promise<SquadronSaveV3 | null>;
+  exportSaveJsonForTest(): string;
+  importSaveJsonForTest(raw: string): SquadronSaveV3 | null;
   dispatchTestKey(code: string, down: boolean): void;
 }
 
@@ -192,19 +223,117 @@ declare global {
 const LATENCY_SAMPLE_MAX = 240;
 const HUD_PUSH_TICK_INTERVAL = 2;
 const CHECKPOINT_TICK_INTERVAL = 300;
+const SECTOR_START_BANNER_TICKS = 135;
+const MINIBOSS_CAUTION_BANNER_TICKS = 90;
 const BOSS_WARNING_BANNER_TICKS = 120;
+const BOSS_PHASE_BANNER_TICKS = 48;
+const SECTOR_CLEAR_BANNER_TICKS = 164;
 const FPS_WINDOW_MS = 500;
-/** Upper bound on manual steps when fast-forwarding the 120t sector-clear grace in tests. */
+/** Upper bound on manual steps when fast-forwarding the 180t sector-clear grace in tests. */
 const SECTOR_CLEAR_GRACE_SAFE_STEPS = 600;
 const EMPTY_COVERAGE: CoverageReadout = { coveredPx: 0, coverageRatio: 0 };
-const MODULE_SLOT_ORDER: readonly ModuleSlot[] = ['shield_core', 'wingman', 'ordnance', 'avionics'];
+
+interface SectorBannerMeta {
+  readonly kicker: string;
+  readonly title: string;
+  readonly clearTitle: string;
+}
+
+const SECTOR_BANNER_META: Readonly<Record<string, SectorBannerMeta>> = {
+  sec_1_emerald_foothills: {
+    kicker: 'ACT I // SECTOR 01',
+    title: 'EMERALD FOOTHILLS',
+    clearTitle: 'SECTOR 01 CLEAR',
+  },
+  sec_2_azure_armada: {
+    kicker: 'ACT I // SECTOR 02',
+    title: 'AZURE ARMADA',
+    clearTitle: 'SECTOR 02 CLEAR',
+  },
+  sec_3_foundry_rail: {
+    kicker: 'ACT II // SECTOR 03',
+    title: 'FOUNDRY RAIL',
+    clearTitle: 'SECTOR 03 CLEAR',
+  },
+  sec_4_scorched_dune: {
+    kicker: 'ACT II // SECTOR 04',
+    title: 'SCORCHED DUNE',
+    clearTitle: 'SECTOR 04 CLEAR',
+  },
+  sec_5_frostbound_perimeter: {
+    kicker: 'ACT III // SECTOR 05',
+    title: 'FROSTBOUND PERIMETER',
+    clearTitle: 'SECTOR 05 CLEAR',
+  },
+  sec_6_sky_citadel: {
+    kicker: 'ACT III // SECTOR 06',
+    title: 'SKY CITADEL "OTAKEBI"',
+    clearTitle: 'SECTOR 06 CLEAR',
+  },
+};
+
+const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
+  boss_s1_colossus: 'COLOSSUS // SIEGE CHARGER',
+  boss_s2_dreadnought: 'AZURE DREADNOUGHT // CARRIER',
+  boss_s3_rail_fortress: 'RAIL-FORTRESS // SIEGE TRAIN',
+  boss_s4_twin_leviathan: 'TWIN-HULL LEVIATHAN',
+  boss_s5_cryo_carrier: 'CRYO-CARRIER VANGUARD',
+  boss_s6_otakebi: 'OTAKEBI // AERIAL CITADEL',
+};
+
+function sectorBannerMeta(sectorId: SectorId | string): SectorBannerMeta {
+  return (
+    SECTOR_BANNER_META[sectorId] ?? {
+      kicker: 'SORTIE // SECTOR 01',
+      title: 'EMERALD FOOTHILLS',
+      clearTitle: 'SECTOR 01 CLEAR',
+    }
+  );
+}
+
+function bossBannerSubtitle(bossId: BossId | null): string {
+  if (bossId !== null && bossId in BOSS_BANNER_SUBTITLES) {
+    return BOSS_BANNER_SUBTITLES[bossId];
+  }
+  return 'HOSTILE COMMAND UNIT';
+}
+
+function bossPhaseBannerHeadline(
+  bossId: BossId | null,
+  phaseIndex: number,
+  enrageVariant: number,
+  kind: string,
+): string {
+  if (kind === 'solar_lance' || (bossId === 'boss_s4_twin_leviathan' && enrageVariant === 1)) {
+    return 'SOLAR LANCE OVERCLOCK';
+  }
+  if (kind === 'sandstorm' || (bossId === 'boss_s4_twin_leviathan' && enrageVariant === 2)) {
+    return 'SANDSTORM BARRAGE';
+  }
+  if (bossId === 'boss_s6_otakebi') {
+    if (phaseIndex === 1) return 'PHASE 2 // JET-MODE ENGAGED';
+    if (phaseIndex >= 2) return 'PHASE 3 // CORE OVERDRIVE';
+  }
+  if (bossId === 'boss_s1_colossus' && phaseIndex >= 2) return 'PHASE 3 // SIEGE CHARGE';
+  if (bossId === 'boss_s3_rail_fortress' && phaseIndex >= 1) return `PHASE ${phaseIndex + 1} // BLAST SHUTTERS`;
+  if (bossId === 'boss_s5_cryo_carrier' && phaseIndex >= 1) return `PHASE ${phaseIndex + 1} // CRYO GALE`;
+  return `PHASE ${Math.max(2, phaseIndex + 1)} ENGAGED`;
+}
+
+function sectorIndexForBoss(bossId: BossId): number {
+  for (let i = 0; i < CONTENT_REGISTRY.sectorOrder.length; i++) {
+    const sid = CONTENT_REGISTRY.sectorOrder[i]!;
+    if (CONTENT_REGISTRY.sectors[sid]?.bossId === bossId) return i;
+  }
+  return 0;
+}
 
 function sortieSelectionFromSpec(spec: LaunchRunSpec): SortieSelection {
   const { rules } = spec;
   if (rules.kind === 'boss_practice') {
     const sectorDef = CONTENT_REGISTRY.sectors[spec.sectorStart];
     const bossId = sectorDef?.bossId ?? 'boss_s1_colossus';
-    const weaponLevel: 3 | 4 = spec.startWeaponLevel >= 4 ? 4 : 3;
+    const weaponLevel = Math.max(1, Math.min(6, spec.startWeaponLevel)) as WeaponLevel;
     return { kind: 'boss_practice', bossId, phase: rules.practicePhase, weaponLevel };
   }
   if (rules.kind === 'drop_in') {
@@ -214,39 +343,83 @@ function sortieSelectionFromSpec(spec: LaunchRunSpec): SortieSelection {
   return { kind: 'campaign', threatRank };
 }
 
-function applyEvolutionToLoadout(
-  loadout: PilotLoadout,
-  evolutionId: EvolutionId,
-  secondaryUnlocked: boolean,
-): PilotLoadout {
-  const base = CONTENT_REGISTRY.evolutions[evolutionId].baseWeaponId;
-  if (loadout.primaryWeaponId === base) {
-    return { ...loadout, primaryEvolutionId: evolutionId };
-  }
-  if (secondaryUnlocked && loadout.secondaryWeaponId === base) {
-    return { ...loadout, secondaryEvolutionId: evolutionId };
-  }
-  if (loadout.secondaryWeaponId === base) {
-    return {
-      ...loadout,
-      primaryWeaponId: base,
-      primaryEvolutionId: evolutionId,
-      secondaryWeaponId: secondaryUnlocked ? loadout.primaryWeaponId : null,
-      secondaryEvolutionId: secondaryUnlocked ? loadout.primaryEvolutionId : null,
-    };
-  }
+function projectLoadoutV3ToLegacy(loadout: PilotLoadoutV3): PilotLoadout {
   return {
-    ...loadout,
-    primaryWeaponId: base,
-    primaryEvolutionId: evolutionId,
+    airframeId: loadout.airframeId,
+    primaryWeaponId: loadout.primaryWeaponId,
+    primaryEvolutionId: null,
+    secondaryWeaponId: loadout.secondaryWeaponId,
+    secondaryEvolutionId: null,
+    modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
   };
 }
 
-function validateAndPatchLoadout(
-  save: SquadronSaveV2,
-  current: PilotLoadout,
-  patch: Partial<PilotLoadout>,
-): PilotLoadout | null {
+/**
+ * Clean read-only projection from canonical `SquadronSaveV3` to `SquadronSaveV2` ONLY
+ * to populate `HudSnapshot.save` temporarily until post-W3 cleanup removes `HudSnapshot.save`.
+ */
+function projectV3ToLegacySaveV2(saveV3: SquadronSaveV3): SquadronSaveV2 {
+  const emptyMastery: WeaponMasteryEntry = { xp: 0, unlockedNodeIds: [] };
+  return {
+    schemaVersion: 2,
+    updatedAtIso: saveV3.updatedAtIso,
+    writerBuild: saveV3.writerBuild,
+    salvage: saveV3.salvage,
+    squadronXp: 0,
+    squadronRank: 1,
+    techTier: 1,
+    blueprintFragments: 0,
+    blueprintFragmentProgress: {},
+    unlockedBlueprints: [],
+    unlockedAirframes: [...saveV3.unlockedAirframes],
+    secondaryHardpointUnlocked: (saveV3.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1,
+    unlockedWeapons: [...saveV3.unlockedWeapons],
+    unlockedEvolutions: [],
+    unlockedModules: {},
+    unlockedActCiphers: saveV3.unlockedActCiphers,
+    unlockedBossPractice: [...saveV3.unlockedBossPractice],
+    clearedBossIds: [...saveV3.clearedBossIds],
+    reachedBossIds: [...saveV3.reachedBossIds],
+    reachXpPaidBossIds: [],
+    settledRunIds: [...saveV3.settledRunIds],
+    p1Loadout: projectLoadoutV3ToLegacy(saveV3.p1Loadout),
+    p2Loadout: projectLoadoutV3ToLegacy(saveV3.p2Loadout),
+    coopModeEnabled: saveV3.coopModeEnabled,
+    loadoutPresets: [],
+    weaponMastery: {
+      wpn_spread: emptyMastery,
+      wpn_flame: emptyMastery,
+      wpn_beam: emptyMastery,
+      wpn_seeker: emptyMastery,
+      wpn_rail: emptyMastery,
+    },
+    unlockedLiveries: [...saveV3.unlockedLiveries],
+    equippedLiveries: [saveV3.equippedLiveries[0], saveV3.equippedLiveries[1]],
+    contracts: {
+      armedId: saveV3.contracts.armedId,
+      completedIds: [...saveV3.contracts.completedIds],
+    },
+    bestSectorTicks: { ...saveV3.bestSectorTicks },
+    bestCampaignTicks: saveV3.bestCampaignTicks,
+    threatRankUnlocked: saveV3.threatRankUnlocked,
+    maxThreatCleared: saveV3.maxThreatCleared,
+    settings: saveV3.settings,
+    stats: { ...saveV3.stats },
+  };
+}
+
+/**
+ * Validates and applies a `PilotLoadoutV3` patch against `SquadronSaveV3`:
+ *  - `airframeId` must be in `save.unlockedAirframes`
+ *  - `primaryWeaponId` must be in `save.unlockedWeapons`
+ *  - `secondaryWeaponId` requires `mirrorRanks.mirror_dual_hardpoint >= 1` and `!== primaryWeaponId`
+ *  - Auto-swaps primary & secondary when setting `primaryWeaponId` equal to current `secondaryWeaponId`!
+ */
+function validateAndPatchLoadoutV3(
+  save: SquadronSaveV3,
+  current: PilotLoadoutV3,
+  patch: Partial<PilotLoadoutV3>,
+): PilotLoadoutV3 | null {
   if (patch.airframeId !== undefined) {
     if (CONTENT_REGISTRY.airframes[patch.airframeId] === undefined || !save.unlockedAirframes.includes(patch.airframeId)) {
       return null;
@@ -257,64 +430,42 @@ function validateAndPatchLoadout(
       return null;
     }
   }
+  const dualUnlocked = (save.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1;
   const nextPrimary = patch.primaryWeaponId ?? current.primaryWeaponId;
-  if (patch.secondaryWeaponId !== undefined && patch.secondaryWeaponId !== null) {
-    if (
-      !save.secondaryHardpointUnlocked ||
-      patch.secondaryWeaponId === nextPrimary ||
-      CONTENT_REGISTRY.weapons[patch.secondaryWeaponId] === undefined ||
-      !save.unlockedWeapons.includes(patch.secondaryWeaponId)
-    ) {
-      return null;
-    }
-  }
-  const nextSecondary =
-    patch.secondaryWeaponId !== undefined
-      ? patch.secondaryWeaponId
-      : save.secondaryHardpointUnlocked && current.secondaryWeaponId !== nextPrimary
-        ? current.secondaryWeaponId
-        : null;
+  let nextSecondary: WeaponId | null;
 
-  if (patch.primaryEvolutionId !== undefined && patch.primaryEvolutionId !== null) {
-    const def = CONTENT_REGISTRY.evolutions[patch.primaryEvolutionId];
-    if (def === undefined || def.baseWeaponId !== nextPrimary || !save.unlockedEvolutions.includes(patch.primaryEvolutionId)) {
-      return null;
-    }
-  }
-  if (patch.secondaryEvolutionId !== undefined && patch.secondaryEvolutionId !== null) {
-    const def = CONTENT_REGISTRY.evolutions[patch.secondaryEvolutionId];
-    if (
-      !save.secondaryHardpointUnlocked ||
-      nextSecondary === null ||
-      def === undefined ||
-      def.baseWeaponId !== nextSecondary ||
-      !save.unlockedEvolutions.includes(patch.secondaryEvolutionId)
-    ) {
-      return null;
-    }
-  }
-  if (patch.modules !== undefined) {
-    let occupied = 0;
-    const slotCap = moduleSlotCapacityForRank(rankFromXp(save.squadronXp));
-    for (const slot of MODULE_SLOT_ORDER) {
-      const eq = patch.modules[slot];
-      if (eq === null) continue;
-      const def = CONTENT_REGISTRY.modules[eq.moduleId];
-      const ownedTiers = save.unlockedModules[eq.moduleId];
-      if (def === undefined || def.slot !== slot || ownedTiers === undefined || !ownedTiers.includes(eq.tier)) {
+  if (patch.secondaryWeaponId !== undefined) {
+    if (patch.secondaryWeaponId !== null) {
+      if (
+        !dualUnlocked ||
+        patch.secondaryWeaponId === nextPrimary ||
+        CONTENT_REGISTRY.weapons[patch.secondaryWeaponId] === undefined ||
+        !save.unlockedWeapons.includes(patch.secondaryWeaponId)
+      ) {
         return null;
       }
-      occupied += 1;
     }
-    if (occupied > slotCap) return null;
+    nextSecondary = patch.secondaryWeaponId;
+  } else if (dualUnlocked && current.secondaryWeaponId !== null) {
+    // Auto-swap primary & secondary if setting primary equal to current secondary.
+    if (patch.primaryWeaponId !== undefined && patch.primaryWeaponId === current.secondaryWeaponId) {
+      nextSecondary = current.primaryWeaponId;
+    } else {
+      nextSecondary = current.secondaryWeaponId;
+    }
+  } else {
+    nextSecondary = null;
   }
 
-  const candidate: PilotLoadout = {
-    ...current,
-    ...patch,
-    ...(patch.modules !== undefined ? { modules: { ...patch.modules } } : {}),
-  };
-  return sanitizeLoadout(save, candidate, CONTENT_REGISTRY);
+  return sanitizeLoadoutV3(
+    save,
+    {
+      airframeId: patch.airframeId ?? current.airframeId,
+      primaryWeaponId: nextPrimary,
+      secondaryWeaponId: nextSecondary,
+    },
+    CONTENT_REGISTRY,
+  );
 }
 
 function at<T>(arr: readonly T[], index: number): T {
@@ -411,8 +562,8 @@ function uncreditedRewards(total: BankedRunRewards, credited: BankedRunRewards):
 
 interface SortieLaunch {
   readonly mode: RunMode;
-  readonly p1: PilotLoadout;
-  readonly p2: PilotLoadout;
+  readonly p1: PilotLoadoutV3;
+  readonly p2: PilotLoadoutV3;
   readonly startWeaponLevel?: WeaponLevel;
   readonly seed: number;
   readonly sectorId?: SectorId;
@@ -420,6 +571,8 @@ interface SortieLaunch {
   readonly evolution: EvolutionId | null;
   readonly sortie?: SortieSelection;
   readonly forceSecondaryUnlocked?: boolean;
+  readonly mirrorRanksOverride?: Readonly<Partial<Record<MirrorNodeId, number>>>;
+  readonly skipVanguardDrop?: boolean;
 }
 
 function bossTempoScaleForPhase(phaseIndex: number): number {
@@ -455,6 +608,8 @@ export interface RendererFactoryOptions {
 
 export interface GameControllerOptions {
   readonly hostWindow?: HostWindowAdapter;
+  /** Optional injected V3 storage adapter (e.g. `MemoryStorageAdapterV3` for tests). */
+  readonly storage?: StorageAdapterV3;
   /**
    * Headless / no-canvas mode for unit tests that run without mounting a canvas.
    * Defaults to `false` so browser/desktop launches keep `FixedLoop` paused until
@@ -469,9 +624,11 @@ export class GameController implements GameActions {
   readonly hudStore: HudStore;
   readonly actions: GameActions;
 
-  private save: SquadronSaveV2 = createDefaultSquadronSave();
-  private storage: StorageAdapter | null = null;
-  private checkpoint: RunCheckpointV2 | null = null;
+  private save: SquadronSaveV3 = createDefaultSquadronSaveV3();
+  private storage: StorageAdapterV3 | null = null;
+  private readonly injectedStorage: StorageAdapterV3 | undefined;
+  private checkpoint: RunCheckpointV3 | null = null;
+  private hasRetiredLegacyCheckpoint = false;
   private readonly hostWindow: HostWindowAdapter;
   private readonly disableRenderer: boolean;
   private readonly createRenderer: ((opts: RendererFactoryOptions) => PixiRenderer) | undefined;
@@ -489,7 +646,7 @@ export class GameController implements GameActions {
   private lastBossPhaseIndex = -1;
   private readonly unresolvedStorageErrors = new Map<StorageErrorScope, Error>();
   /** Retains failed reward-bearing settlements keyed by `runId` until that exact run commits. */
-  private readonly pendingFailedSettlements = new Map<string, SettlementCommitRequest>();
+  private readonly pendingFailedSettlements = new Map<string, SettlementCommitRequestV3>();
 
   private world: WorldState | null = null;
   private recorder: ReplayRecorder | null = null;
@@ -509,7 +666,7 @@ export class GameController implements GameActions {
   private settlePromise: Promise<void> | null = null;
   /** Serializes every durable write so Hangar edits never interleave with run commits. */
   private storageQueue: Promise<void> = Promise.resolve();
-  /** Tracks pending Hangar writes so `startSortie` never freezes stale loadout/contract/mastery state. */
+  /** Tracks pending Hangar writes so `startSortie` never freezes stale loadout/contract/Mirror state. */
   private pendingHangarWrites = 0;
   private hangarWriteQueue: Promise<void> = Promise.resolve();
   /** Tracks latest in-flight settings mutation so rapid toggles never flicker back to stale values. */
@@ -528,10 +685,13 @@ export class GameController implements GameActions {
   private markerFlashTicks = 0;
   private readonly latencySamples: number[] = [];
   private pendingInputFrame = false;
-  private runStartUnlockedBlueprints: readonly BlueprintId[] = [];
   private runStartClearedBossIds: readonly BossId[] = [];
+  private runStartCompletedContractIds: readonly ContractId[] = [];
   private bossWarningTicks = 0;
-  private alertBanner: string | null = null;
+  private activeBanner: HudBannerSnapshot | null = null;
+  private sectorLoadErrorBanner: string | null = null;
+  private draftChosen: [DraftOption | null, DraftOption | null] = [null, null];
+  private lastDraftPickIndex = 0;
   private fpsFrames = 0;
   private fpsWindowStartMs = 0;
   private fps = 0;
@@ -558,6 +718,7 @@ export class GameController implements GameActions {
 
   constructor(options: GameControllerOptions = {}) {
     this.hostWindow = options.hostWindow ?? createHostWindowAdapter();
+    this.injectedStorage = options.storage;
     this.disableRenderer = options.disableRenderer ?? false;
     this.createRenderer = options.createRenderer;
     this.hudStore = new HudStore(this.buildSnapshot());
@@ -755,13 +916,46 @@ export class GameController implements GameActions {
     }
   }
 
-  private syncRendererLiveries(save: SquadronSaveV2 = this.save): void {
+  private syncRendererLiveries(save: SquadronSaveV3 = this.save): void {
     this.renderer?.setLiveries(save.equippedLiveries[0], save.equippedLiveries[1]);
   }
 
   private syncBossTempoScale(world: WorldState): void {
     const scale = world.boss.active ? bossTempoScaleForPhase(world.boss.phaseIndex) : 1.0;
     this.audio.setTempoScale(scale);
+  }
+
+  private setActiveBanner(
+    kind: HudBannerKind,
+    headline: string,
+    totalTicks: number,
+    audioCaption: string,
+    subtitle?: string,
+  ): void {
+    const safeTicks = Math.max(1, Math.trunc(totalTicks));
+    this.activeBanner = {
+      kind,
+      headline,
+      ...(subtitle !== undefined && subtitle.length > 0 ? { subtitle } : {}),
+      ticksRemaining: safeTicks,
+      totalTicks: safeTicks,
+      audioCaption,
+    };
+  }
+
+  private clearActiveBanner(): void {
+    this.activeBanner = null;
+    this.bossWarningTicks = 0;
+  }
+
+  private computeAlertBanner(): string | null {
+    if (this.sectorLoadErrorBanner !== null) return this.sectorLoadErrorBanner;
+    if (this.save.settings.audioAlertBanners && this.activeBanner !== null) {
+      return this.activeBanner.audioCaption !== undefined
+        ? `${this.activeBanner.audioCaption} ${this.activeBanner.headline}`
+        : this.activeBanner.headline;
+    }
+    return null;
   }
 
   /**
@@ -777,6 +971,7 @@ export class GameController implements GameActions {
   ): void {
     this.preparingSector = true;
     this.preparedSectorId = null;
+    this.sectorLoadErrorBanner = null;
     this.syncLoopRunState();
 
     if (this.disableRenderer) {
@@ -804,6 +999,7 @@ export class GameController implements GameActions {
       if (seq !== this.transitionSeq) return;
       this.preparedSectorId = sectorId;
       this.preparingSector = false;
+      this.sectorLoadErrorBanner = null;
       onPrepared?.();
       this.syncLoopRunState();
     };
@@ -812,7 +1008,7 @@ export class GameController implements GameActions {
       // Keep simulation paused & sector unprepared so `onSimTick` never runs against an unready pack.
       this.preparedSectorId = null;
       this.preparingSector = true;
-      this.alertBanner = 'SECTOR LOAD FAILED';
+      this.sectorLoadErrorBanner = 'SECTOR LOAD FAILED';
       this.syncLoopRunState();
       this.pushSnapshot();
     };
@@ -842,35 +1038,44 @@ export class GameController implements GameActions {
     const weaponLevel = Number(params.get('weaponLevel'));
     this.urlStartWeaponLevel = weaponLevel >= 1 && weaponLevel <= 6 ? (weaponLevel as WeaponLevel) : 1;
 
-    const storage = await createStorageAdapter({
-      onBlocked: () => {
-        if (!alive()) return;
-        this.storageWarning = 'Database upgrade waiting on another open tab. Close other tabs to continue.';
-        this.pushSnapshot();
-      },
-      onVersionChange: () => {
-        if (!alive()) return;
-        this.storageWarning = 'Another tab upgraded Fire Sharker save data. Reload this tab to stay in sync.';
-        this.pushSnapshot();
-      },
-    });
+    const storage: StorageAdapterV3 =
+      this.injectedStorage !== undefined
+        ? this.injectedStorage
+        : await createStorageAdapterV3({
+            onBlocked: () => {
+              if (!alive()) return;
+              this.storageWarning = 'Database upgrade waiting on another open tab. Close other tabs to continue.';
+              this.pushSnapshot();
+            },
+            onVersionChange: () => {
+              if (!alive()) return;
+              this.storageWarning = 'Another tab upgraded Fire Sharker save data. Reload this tab to stay in sync.';
+              this.pushSnapshot();
+            },
+          });
     if (!alive()) {
-      storage.close();
+      if (this.injectedStorage === undefined) storage.close();
       return;
     }
     this.storage = storage;
+    this.hasRetiredLegacyCheckpoint = storage.retiredCheckpointNotice !== null;
     storage.onTabLockConflict = () => {
       this.tabLockConflict = true;
       this.pushSnapshot();
     };
-    const loadedSave = (await storage.loadSquadron()) ?? createDefaultSquadronSave();
-    if (unlockSecondaryParam && !loadedSave.secondaryHardpointUnlocked) {
+    const loadedSave = (await storage.loadSquadron()) ?? createDefaultSquadronSaveV3();
+    if (unlockSecondaryParam && (loadedSave.mirrorRanks.mirror_dual_hardpoint ?? 0) < 1) {
       const res = await storage
         .commitHangarMutation((s) =>
-          s.secondaryHardpointUnlocked ? s : { ...s, secondaryHardpointUnlocked: true },
+          (s.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1
+            ? s
+            : { ...s, mirrorRanks: { ...s.mirrorRanks, mirror_dual_hardpoint: 1 } },
         )
         .catch(() => null);
-      this.save = res?.squadron ?? { ...loadedSave, secondaryHardpointUnlocked: true };
+      this.save = res?.squadron ?? {
+        ...loadedSave,
+        mirrorRanks: { ...loadedSave.mirrorRanks, mirror_dual_hardpoint: 1 },
+      };
     } else {
       this.save = loadedSave;
     }
@@ -950,8 +1155,13 @@ export class GameController implements GameActions {
     this.inputPoller.detach();
     this.mountCanvas(null);
     this.audio.dispose();
-    this.storage?.close();
-    this.storage = null;
+    if (this.storage !== null) {
+      this.storage.onTabLockConflict = null;
+      if (this.injectedStorage === undefined) {
+        this.storage.close();
+      }
+      this.storage = null;
+    }
   }
 
   mountCanvas(host: HTMLElement | null): void {
@@ -987,6 +1197,7 @@ export class GameController implements GameActions {
     let prewarmSyncFailed = false;
     if (initialSectorId !== null) {
       this.preparingSector = true;
+      this.sectorLoadErrorBanner = null;
       this.syncLoopRunState();
       // Queue target sector BEFORE init() so PixiRenderer.mountRuntimeResources() bakes the
       // right sector once on boot instead of baking S1 and immediately tearing it down.
@@ -1035,13 +1246,14 @@ export class GameController implements GameActions {
           if (!prewarmOk) {
             this.preparedSectorId = null;
             this.preparingSector = true;
-            this.alertBanner = 'SECTOR LOAD FAILED';
+            this.sectorLoadErrorBanner = 'SECTOR LOAD FAILED';
             this.syncLoopRunState();
             this.pushSnapshot();
             return;
           }
           this.preparedSectorId = neededSectorId;
           this.preparingSector = false;
+          this.sectorLoadErrorBanner = null;
           this.syncLoopRunState();
         } else {
           renderer.resetVfx(this.currentSeed);
@@ -1073,9 +1285,7 @@ export class GameController implements GameActions {
 
   private onStep(): void {
     const world = this.world;
-    if (this.bossWarningTicks > 0) this.bossWarningTicks -= 1;
     if (this.markerFlashTicks > 0) this.markerFlashTicks -= 1;
-    if (this.bossWarningTicks === 0) this.alertBanner = null;
 
     if (world === null || world.phase !== 'Playing' || this.paused || this.preparingSector) return;
 
@@ -1094,10 +1304,24 @@ export class GameController implements GameActions {
 
   private stepWorldOnce(world: WorldState, p1Mask: number, p2Mask: number): void {
     const prevSectorId = world.timeline.sectorId;
+    let bannerChanged = false;
+
+    // Decrement active HUD banner strictly on active sim ticks.
+    if (this.bossWarningTicks > 0) this.bossWarningTicks -= 1;
+    if (this.activeBanner !== null) {
+      const nextRemaining = this.activeBanner.ticksRemaining - 1;
+      if (nextRemaining <= 0) {
+        this.activeBanner = null;
+        bannerChanged = true;
+      } else {
+        this.activeBanner = { ...this.activeBanner, ticksRemaining: nextRemaining };
+      }
+    }
+
     this.recorder?.recordTick(p1Mask, p2Mask);
     this.inputLog.push(p1Mask, p2Mask);
     stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, {
-      alreadyUnlockedBlueprints: this.runStartUnlockedBlueprints,
+      alreadyUnlockedBlueprints: [],
       alreadyClearedBossIds: this.runStartClearedBossIds,
       maxSectorIndex: this.currentMaxSectorIndex,
     });
@@ -1126,31 +1350,131 @@ export class GameController implements GameActions {
       }
     }
 
+    if (sectorChanged) {
+      if (this.activeBanner !== null || this.bossWarningTicks > 0) {
+        this.clearActiveBanner();
+        bannerChanged = true;
+      }
+    }
+
     for (const ev of evs) {
-      if (ev.type === 'boss_spawned') {
-        if (world.boss.bossId !== null) {
-          this.audio.playMusic(trackForBoss(world.boss.bossId));
-        }
-        this.syncBossTempoScale(world);
-        if (world.rules.kind !== 'boss_practice' && world.boss.bossId !== null) {
-          const reachedBossId = world.boss.bossId;
-          const storage = this.storage;
-          if (storage !== null) {
-            void this.enqueueStorage('boss_reach', async () => {
-              const updated = await storage.recordBossReached(reachedBossId);
-              this.save = updated;
-              this.pushSnapshot();
-            }).catch(() => undefined);
-          } else if (!this.save.reachedBossIds.includes(reachedBossId)) {
-            this.save = applyMilestoneUnlocks({
-              ...this.save,
-              reachedBossIds: [...this.save.reachedBossIds, reachedBossId],
-            });
+      switch (ev.type) {
+        case 'sector_start': {
+          if (world.rules.kind !== 'boss_practice') {
+            const meta = sectorBannerMeta(ev.kind || world.timeline.sectorId);
+            this.setActiveBanner('sector_start', meta.title, SECTOR_START_BANNER_TICKS, '[CHIME]', meta.kicker);
+            bannerChanged = true;
           }
+          break;
         }
-      } else if (ev.type === 'boss_warning') {
-        this.bossWarningTicks = BOSS_WARNING_BANNER_TICKS;
-        this.alertBanner = 'WARNING — CAPITAL SIGNATURE';
+        case 'miniboss_warning': {
+          const subtitle = ev.kind ? ev.kind.toUpperCase() : 'ARMORED COMMANDER';
+          this.setActiveBanner('miniboss_caution', 'CAUTION // ELITE UNIT', MINIBOSS_CAUTION_BANNER_TICKS, '[CHIME]', subtitle);
+          bannerChanged = true;
+          break;
+        }
+        case 'boss_warning': {
+          this.bossWarningTicks = BOSS_WARNING_BANNER_TICKS;
+          this.setActiveBanner(
+            'boss_warning',
+            'WARNING!',
+            BOSS_WARNING_BANNER_TICKS,
+            '[KLAXON]',
+            bossBannerSubtitle(world.boss.bossId),
+          );
+          bannerChanged = true;
+          break;
+        }
+        case 'boss_spawned': {
+          if (world.boss.bossId !== null) {
+            this.audio.playMusic(trackForBoss(world.boss.bossId));
+          }
+          this.syncBossTempoScale(world);
+          if (world.boss.entryRemainingTicks > 0) {
+            const subtitle = bossBannerSubtitle(world.boss.bossId);
+            if (this.activeBanner !== null && this.activeBanner.kind === 'boss_warning') {
+              this.activeBanner = { ...this.activeBanner, subtitle };
+              bannerChanged = true;
+            } else {
+              this.bossWarningTicks = world.boss.entryRemainingTicks;
+              this.setActiveBanner('boss_warning', 'WARNING!', world.boss.entryRemainingTicks, '[KLAXON]', subtitle);
+              bannerChanged = true;
+            }
+          }
+          if (world.rules.kind !== 'boss_practice' && world.boss.bossId !== null) {
+            const reachedBossId = world.boss.bossId;
+            const storage = this.storage;
+            if (storage !== null) {
+              void this.enqueueStorage('boss_reach', async () => {
+                const updated = await storage.recordBossReached(reachedBossId);
+                this.save = updated;
+                this.pushSnapshot();
+              }).catch(() => undefined);
+            } else if (!this.save.reachedBossIds.includes(reachedBossId)) {
+              this.save = applyMilestoneUnlocksV3({
+                ...this.save,
+                reachedBossIds: [...this.save.reachedBossIds, reachedBossId],
+              });
+            }
+          }
+          break;
+        }
+        case 'boss_phase_shift': {
+          const phaseIdx = ev.value > 0 ? ev.value : world.boss.phaseIndex;
+          const headline = bossPhaseBannerHeadline(world.boss.bossId, phaseIdx, world.boss.enrageVariant, ev.kind);
+          this.setActiveBanner('boss_phase', headline, BOSS_PHASE_BANNER_TICKS, '[KLAXON]', 'PHASE SHIFT');
+          bannerChanged = true;
+          break;
+        }
+        case 'boss_enrage': {
+          const variant = ev.value > 0 ? ev.value : Math.max(1, world.boss.enrageVariant);
+          const headline = bossPhaseBannerHeadline(world.boss.bossId, world.boss.phaseIndex, variant, ev.kind);
+          this.setActiveBanner('boss_phase', headline, BOSS_PHASE_BANNER_TICKS, '[KLAXON]', 'BOSS ENRAGE');
+          bannerChanged = true;
+          break;
+        }
+        case 'boss_defeated': {
+          const timedOut = ev.kind === 'timeout' || world.boss.timedOut;
+          if (!timedOut) {
+            const meta = sectorBannerMeta(world.timeline.sectorId);
+            const fullDismantled = ev.kind === 'full_dismantle' || world.boss.fullDismantled;
+            const noHit = world.timeline.sectorNoHitValid;
+            const subtitle =
+              fullDismantled && noHit
+                ? 'FULL DISMANTLE! + NO-HIT BONUS'
+                : fullDismantled
+                  ? 'FULL DISMANTLE!'
+                  : noHit
+                    ? 'NO-HIT BONUS'
+                    : 'TARGET DESTROYED';
+            this.setActiveBanner('sector_clear', meta.clearTitle, SECTOR_CLEAR_BANNER_TICKS, '[FANFARE]', subtitle);
+            bannerChanged = true;
+          }
+          break;
+        }
+        case 'sector_cleared': {
+          if (this.activeBanner === null || this.activeBanner.kind !== 'sector_clear') {
+            const meta = sectorBannerMeta(world.timeline.sectorId);
+            const timedOut = world.boss.timedOut;
+            const fullDismantled = !timedOut && world.boss.fullDismantled;
+            const noHit = !timedOut && world.timeline.sectorNoHitValid;
+            const headline = timedOut ? 'TIME UP // TARGET ESCAPED' : meta.clearTitle;
+            const subtitle = timedOut
+              ? 'TARGET ESCAPED'
+              : fullDismantled && noHit
+                ? 'FULL DISMANTLE! + NO-HIT BONUS'
+                : fullDismantled
+                  ? 'FULL DISMANTLE!'
+                  : noHit
+                    ? 'NO-HIT BONUS'
+                    : 'TARGET DESTROYED';
+            this.setActiveBanner('sector_clear', headline, SECTOR_CLEAR_BANNER_TICKS, '[FANFARE]', subtitle);
+            bannerChanged = true;
+          }
+          break;
+        }
+        default:
+          break;
       }
     }
 
@@ -1173,7 +1497,7 @@ export class GameController implements GameActions {
 
     if (needsSectorPrepare) {
       // Pause immediately and run ONE `prepareSector` BEFORE forwarding `onSimTick` for the new sector
-      // (covers both Path 5 inter-sector RetrofitOffer and Path 6 skipped-Retrofit at MAX_RETROFITS_PER_SORTIE).
+      // (covers both inter-sector DraftOffer and skipped-Draft paths).
       const seq = ++this.transitionSeq;
       this.runSectorPrewarm(
         world.timeline.sectorId,
@@ -1185,6 +1509,11 @@ export class GameController implements GameActions {
           }
         },
       );
+    }
+
+    if (!world.retrofitOffer.active || world.retrofitOffer.pickIndex !== this.lastDraftPickIndex) {
+      this.draftChosen = [null, null];
+      this.lastDraftPickIndex = world.retrofitOffer.pickIndex;
     }
 
     const phaseChanged = world.phase !== this.lastPhase;
@@ -1200,7 +1529,7 @@ export class GameController implements GameActions {
       this.syncInputCapture();
     }
 
-    if (phaseChanged || bossChanged || retrofitChanged || world.tick % HUD_PUSH_TICK_INTERVAL === 0) {
+    if (phaseChanged || bossChanged || retrofitChanged || bannerChanged || world.tick % HUD_PUSH_TICK_INTERVAL === 0) {
       this.pushSnapshot();
     }
 
@@ -1247,38 +1576,47 @@ export class GameController implements GameActions {
   /* Sortie lifecycle                                                    */
   /* ------------------------------------------------------------------ */
 
+  private effectiveMirrorRanks(launch: SortieLaunch): Record<MirrorNodeId, number> {
+    const base: Record<MirrorNodeId, number> = {
+      ...createDefaultMirrorRanks(),
+      ...this.save.mirrorRanks,
+      ...(launch.mirrorRanksOverride ?? {}),
+    };
+    if (launch.forceSecondaryUnlocked === true && (base.mirror_dual_hardpoint ?? 0) < 1) {
+      base.mirror_dual_hardpoint = 1;
+    }
+    return base;
+  }
+
   private resolveLaunchLoadout(
-    loadout: PilotLoadout,
+    loadout: PilotLoadoutV3,
+    mirrorRanks: Readonly<Record<MirrorNodeId, number>>,
+    mirrorDisabled: boolean,
     evolution: EvolutionId | null,
-    forceSecondaryUnlocked = false,
   ): ResolvedPilotLoadout {
-    const resolved = resolvePlayerLoadout(loadout, CONTENT_REGISTRY, {
-      secondaryUnlocked: forceSecondaryUnlocked || this.save.secondaryHardpointUnlocked,
-      weaponMastery: this.save.weaponMastery,
-    });
+    const resolved = resolvePilotLoadoutV3(loadout, mirrorRanks, CONTENT_REGISTRY, { mirrorDisabled });
     return evolution === null ? resolved : { ...resolved, primaryEvolutionId: evolution };
   }
 
-  private buildRulesForLaunch(launch: SortieLaunch): RunRules {
+  private buildRulesForLaunch(
+    launch: SortieLaunch,
+    mirrorRanks: Readonly<Record<MirrorNodeId, number>>,
+  ): RunRules {
     const selection = launch.sortie ?? DEFAULT_SORTIE_SELECTION;
     const base: RunRules = {
       ...DEFAULT_RUN_RULES,
       maxSectorIndex: launch.maxSectorIndex,
+      maxWeaponLevel: 6,
       armedContractId: this.save.contracts.armedId,
+      mirrorDisabled: false,
+      initialDraftQueue: [],
     };
     if (selection.kind === 'boss_practice') {
-      let startSectorIndex = 0;
-      let startSegmentIndex = 0;
-      for (let i = 0; i < CONTENT_REGISTRY.sectorOrder.length; i++) {
-        const sid = CONTENT_REGISTRY.sectorOrder[i]!;
-        const sec = CONTENT_REGISTRY.sectors[sid];
-        if (sec?.bossId === selection.bossId) {
-          startSectorIndex = i;
-          const bossSegIdx = sec.segments.findIndex((seg) => seg.kind === 'boss');
-          startSegmentIndex = bossSegIdx >= 0 ? bossSegIdx : 0;
-          break;
-        }
-      }
+      const startSectorIndex = sectorIndexForBoss(selection.bossId);
+      const sec = CONTENT_REGISTRY.sectors[CONTENT_REGISTRY.sectorOrder[startSectorIndex] ?? 'sec_1_emerald_foothills'];
+      const bossSegIdx = sec?.segments.findIndex((seg) => seg.kind === 'boss') ?? -1;
+      const startSegmentIndex = bossSegIdx >= 0 ? bossSegIdx : 0;
+      const par = PAR_BUILD_BY_SECTOR[startSectorIndex] ?? PAR_BUILD_BY_SECTOR[0];
       return {
         ...base,
         kind: 'boss_practice',
@@ -1286,39 +1624,56 @@ export class GameController implements GameActions {
         startSegmentIndex,
         maxSectorIndex: startSectorIndex,
         practicePhase: selection.phase,
+        maxWeaponLevel: 6,
         rewardRateBps: 0,
         rewardsEnabled: false,
         fragmentsEnabled: false,
         fullClearEligible: false,
         armedContractId: null,
+        mirrorDisabled: false,
+        initialDraftQueue: [...par.initialDraftQueue],
       };
     }
     if (selection.kind === 'drop_in') {
-      const targetSectorIndex = selection.act === 2 ? 2 : 4;
+      const targetSectorIndex = selection.act === 3 ? 4 : 2;
       const startSectorIndex = Math.min(targetSectorIndex, Math.max(0, CONTENT_REGISTRY.sectorOrder.length - 1));
+      const par = PAR_BUILD_BY_SECTOR[startSectorIndex] ?? PAR_BUILD_BY_SECTOR[2];
       return {
         ...base,
         kind: 'drop_in',
         startSectorIndex,
         maxSectorIndex: Math.max(startSectorIndex, launch.maxSectorIndex),
-        maxWeaponLevel: 3,
+        maxWeaponLevel: 6,
         rewardRateBps: 5_000,
+        rewardsEnabled: true,
         fragmentsEnabled: false,
         fullClearEligible: false,
+        mirrorDisabled: false,
+        initialDraftQueue: [...par.initialDraftQueue],
       };
     }
     const threatDef = getThreatRankDef(selection.threatRank);
     const directSectorIndex =
       launch.sectorId !== undefined ? CONTENT_REGISTRY.sectorOrder.indexOf(launch.sectorId) : -1;
     const startSectorIndex = directSectorIndex >= 0 ? directSectorIndex : 0;
+    const mirrorDisabled = this.save.contracts.armedId === 'contract_purist_run';
+    const initialDraftQueue: readonly DraftKind[] =
+      !mirrorDisabled &&
+      launch.skipVanguardDrop !== true &&
+      (mirrorRanks.mirror_vanguard_drop ?? 0) >= 1
+        ? ['boon']
+        : [];
     return {
       ...base,
       kind: 'campaign',
       startSectorIndex,
       maxSectorIndex: Math.max(startSectorIndex, launch.maxSectorIndex),
+      maxWeaponLevel: 6,
       threatRank: threatDef.rank,
       sortieMultCapBps: threatDef.sortieMultCapBps,
       grazeMomentumMaxBps: threatDef.grazeMomentumMaxBps,
+      mirrorDisabled,
+      initialDraftQueue,
     };
   }
 
@@ -1328,26 +1683,33 @@ export class GameController implements GameActions {
     readonly launchSpec: LaunchRunSpec;
   } {
     const selection = launch.sortie ?? DEFAULT_SORTIE_SELECTION;
-    const rules = this.buildRulesForLaunch(launch);
+    const mirrorRanks = this.effectiveMirrorRanks(launch);
+    const rules = this.buildRulesForLaunch(launch, mirrorRanks);
     const sectorStart =
       CONTENT_REGISTRY.sectorOrder[rules.startSectorIndex] ??
       CONTENT_REGISTRY.sectorOrder[0] ??
       'sec_1_emerald_foothills';
-    const rawWeaponLevel: WeaponLevel =
-      selection.kind === 'boss_practice'
-        ? (selection.weaponLevel >= 4 ? 4 : 3)
-        : selection.kind === 'drop_in'
-          ? 3
-          : (launch.startWeaponLevel ?? this.urlStartWeaponLevel);
+
+    let rawWeaponLevel: WeaponLevel;
+    if (selection.kind === 'boss_practice') {
+      const par = PAR_BUILD_BY_SECTOR[rules.startSectorIndex] ?? PAR_BUILD_BY_SECTOR[0];
+      rawWeaponLevel = Math.max(par.parWeaponLevel, Math.min(6, selection.weaponLevel)) as WeaponLevel;
+    } else if (selection.kind === 'drop_in') {
+      const par = PAR_BUILD_BY_SECTOR[rules.startSectorIndex] ?? PAR_BUILD_BY_SECTOR[2];
+      rawWeaponLevel = par.parWeaponLevel;
+    } else {
+      rawWeaponLevel = launch.startWeaponLevel ?? this.urlStartWeaponLevel;
+    }
+
     const startWeaponLevel = Math.max(1, Math.min(rawWeaponLevel, rules.maxWeaponLevel)) as WeaponLevel;
-    const forceSec = launch.forceSecondaryUnlocked === true;
-    const p1 = this.resolveLaunchLoadout(launch.p1, launch.evolution, forceSec);
-    const p2 = this.resolveLaunchLoadout(launch.p2, launch.evolution, forceSec);
+    const mirrorDisabled = rules.mirrorDisabled === true;
+    const p1 = this.resolveLaunchLoadout(launch.p1, mirrorRanks, mirrorDisabled, launch.evolution);
+    const p2 = this.resolveLaunchLoadout(launch.p2, mirrorRanks, mirrorDisabled, launch.evolution);
     const initialAutofire: readonly [boolean, boolean] = [
       this.save.settings.defaultAutofire,
       this.save.settings.defaultAutofire,
     ];
-    const initialRerolls = rerollsForRank(this.save.squadronRank);
+    const initialRerolls = mirrorDisabled ? 0 : (mirrorRanks.mirror_rerolls ?? 0);
     const launchSpec: LaunchRunSpec = {
       rules,
       seed: launch.seed,
@@ -1357,9 +1719,10 @@ export class GameController implements GameActions {
       p2Loadout: launch.mode === 'coop' ? p2 : null,
       startWeaponLevel,
       initialAutofire,
-      ownedBlueprints: [...this.runStartUnlockedBlueprints],
+      ownedBlueprints: [],
       alreadyClearedBossIds: [...this.runStartClearedBossIds],
       initialRerolls,
+      mirrorRanks,
     };
     const world = buildWorldFromLaunchSpec(launchSpec, CONTENT_REGISTRY, CONTENT_HASH);
     const header = replayHeaderFromLaunchSpec(launchSpec, CONTENT_HASH);
@@ -1372,6 +1735,7 @@ export class GameController implements GameActions {
     const seq = ++this.transitionSeq;
     this.preparingSector = true;
     this.preparedSectorId = null;
+    this.sectorLoadErrorBanner = null;
     this.activeStingerTrack = null;
     this.lastBossPhaseIndex = -1;
     this.audio.setTempoScale(1.0);
@@ -1384,16 +1748,17 @@ export class GameController implements GameActions {
     this.replayTruncated = false;
     this.inputLog = [];
     this.retrofitCommands = [];
-    this.bossWarningTicks = 0;
-    this.alertBanner = null;
+    this.clearActiveBanner();
+    this.draftChosen = [null, null];
+    this.lastDraftPickIndex = 0;
     this.pendingInputFrame = false;
     this.lastPhase = 'Playing';
     this.lastBossActive = false;
     this.lastRetrofitActive = false;
     this.maxMedalChainBps = 0;
     this.currentSeed = launch.seed;
-    this.runStartUnlockedBlueprints = [...this.save.unlockedBlueprints];
     this.runStartClearedBossIds = [...this.save.clearedBossIds];
+    this.runStartCompletedContractIds = [...this.save.contracts.completedIds];
     this.runId = freshRunId(launch.seed);
     this.lastLaunch = launch;
     this.activeSortieSelection = launch.sortie ?? DEFAULT_SORTIE_SELECTION;
@@ -1439,6 +1804,7 @@ export class GameController implements GameActions {
     const { world, header, launchSpec } = this.buildWorld(launch);
     this.lastPhase = world.phase;
     this.lastRetrofitActive = world.retrofitOffer.active;
+    this.lastDraftPickIndex = world.retrofitOffer.pickIndex;
     this.lastSectorIndex = launchSpec.rules.startSectorIndex;
     this.currentMaxSectorIndex = launchSpec.rules.maxSectorIndex;
     this.peakWeaponLevel = launchSpec.startWeaponLevel;
@@ -1468,6 +1834,7 @@ export class GameController implements GameActions {
     this.transitionSeq++;
     this.preparingSector = false;
     this.lastBossPhaseIndex = -1;
+    this.clearActiveBanner();
     this.audio.setTempoScale(1.0);
     if (outcome === 'abort') {
       this.audio.clearPendingDelayed();
@@ -1491,15 +1858,45 @@ export class GameController implements GameActions {
     };
     const runId = this.runId;
     const nowIso = new Date().toISOString();
+
+    // First-completion Contract Salvage bounty earned during this sortie (for Debrief display).
+    // Durable payment diffs strictly against stored `completedIds` inside `StorageAdapterV3`.
+    let contractSalvageBonus = 0;
+    if (rewardsEnabled && outcome !== 'abort') {
+      for (const cid of new Set(world.economy.completedContractIds)) {
+        if (!this.runStartCompletedContractIds.includes(cid)) {
+          contractSalvageBonus += getContractDef(cid)?.rewardSalvage ?? 0;
+        }
+      }
+    }
+
     // Apply only run statistics onto the pre-settlement save; `commitSortieSettlement`
     // performs the single atomic reward credit so rewards are never double-counted.
     // Boss Practice (`rewardsEnabled === false`) makes zero save mutations.
-    const statsOnlyBase: SquadronSaveV2 = rewardsEnabled
-      ? {
-          ...applyDebriefPayout(this.save, EMPTY_REWARDS, statsUpdate),
-          updatedAtIso: nowIso,
-        }
-      : this.save;
+    let statsOnlyBase: SquadronSaveV3 = this.save;
+    if (rewardsEnabled) {
+      const withStats = applyDebriefPayoutV3(this.save, EMPTY_REWARDS, statsUpdate);
+      const isTrueCampaignClear =
+        outcome === 'victory' &&
+        world.rules.kind === 'campaign' &&
+        world.rules.fullClearEligible &&
+        world.economy.trueClear;
+      const bestCampaignTicks = isTrueCampaignClear
+        ? withStats.bestCampaignTicks === null
+          ? world.tick
+          : Math.min(withStats.bestCampaignTicks, world.tick)
+        : withStats.bestCampaignTicks;
+      const maxThreatCleared = isTrueCampaignClear
+        ? Math.max(withStats.maxThreatCleared, world.rules.threatRank)
+        : withStats.maxThreatCleared;
+      statsOnlyBase = {
+        ...withStats,
+        bestCampaignTicks,
+        maxThreatCleared,
+        updatedAtIso: nowIso,
+      };
+    }
+
     // Storage-less fallback: banked checkpoint rewards were already applied to `this.save`
     // by `commitSectorCheckpoint`, so only the uncredited remainder may be paid here.
     const alreadyBanked =
@@ -1507,24 +1904,44 @@ export class GameController implements GameActions {
         ? this.checkpoint.bankedRewards
         : EMPTY_REWARDS;
     const fallbackRewards = uncreditedRewards(rewards, alreadyBanked);
-    const buildFallbackSave = (base: SquadronSaveV2): SquadronSaveV2 =>
+    const buildFallbackSave = (base: SquadronSaveV3): SquadronSaveV3 =>
       rewardsEnabled
         ? {
-            ...applyDebriefPayout(base, fallbackRewards, statsUpdate),
+            ...applyDebriefPayoutV3(base, fallbackRewards, statsUpdate),
+            bestCampaignTicks: statsOnlyBase.bestCampaignTicks,
+            maxThreatCleared: statsOnlyBase.maxThreatCleared,
             updatedAtIso: nowIso,
             settledRunIds: base.settledRunIds.includes(runId) ? base.settledRunIds : [...base.settledRunIds, runId],
           }
         : base;
     const memoryFallbackSave = buildFallbackSave(this.save);
+
     const activePilots = world.players.filter((p) => p.active);
     const totalKills = activePilots.reduce((sum, p) => sum + p.stats.kills, 0);
     const totalGrazes = activePilots.reduce((sum, p) => sum + p.stats.grazes, 0);
     const retrofitsTaken: RetrofitId[] = [];
+    const boonsById = new Map<string, ActiveBoonEntry>();
+    const hammersSeen = new Set<string>();
+    const hammersTaken: ActiveHammerEntry[] = [];
     for (const p of activePilots) {
       for (const rf of p.retrofits) {
         if (!retrofitsTaken.includes(rf)) retrofitsTaken.push(rf);
       }
+      for (const b of p.boons) {
+        const existing = boonsById.get(b.boonId);
+        if (existing === undefined || b.rank > existing.rank) {
+          boonsById.set(b.boonId, { ...b });
+        }
+      }
+      for (const h of p.hammers) {
+        const key = `${h.weaponId}:${h.hammerId}`;
+        if (!hammersSeen.has(key)) {
+          hammersSeen.add(key);
+          hammersTaken.push({ ...h });
+        }
+      }
     }
+    const boonsTaken = Array.from(boonsById.values());
     const peakWeaponLevel = Math.max(this.peakWeaponLevel, this.computePeakWeaponLevel(world)) as WeaponLevel;
     const maxMedalChainBps = Math.max(this.maxMedalChainBps, world.economy.medalChainBps);
     const debrief: DebriefSummarySnapshot = {
@@ -1549,6 +1966,9 @@ export class GameController implements GameActions {
       maxMedalChainBps,
       peakWeaponLevel,
       retrofitsTaken,
+      boonsTaken,
+      hammersTaken,
+      contractSalvageBonus,
     };
     if (outcome === 'victory') {
       this.activeStingerTrack = 'bgm_victory';
@@ -1562,7 +1982,7 @@ export class GameController implements GameActions {
     }
 
     const storage = this.storage;
-    const settlementReq: SettlementCommitRequest = {
+    const settlementReq: SettlementCommitRequestV3 = {
       kind: 'settlement',
       runId,
       rewards,
@@ -1576,7 +1996,7 @@ export class GameController implements GameActions {
       : 'practice_settlement';
     // The save is assigned inside the queued op so the next queued write never persists a
     // pre-settlement snapshot over the payout that just landed.
-    const commit: Promise<SquadronSaveV2> =
+    const commit: Promise<SquadronSaveV3> =
       storage === null
         ? Promise.resolve().then(() => {
             this.save = memoryFallbackSave;
@@ -1596,6 +2016,7 @@ export class GameController implements GameActions {
     const promise = commit.then(
       () => {
         if (
+          rewardsEnabled &&
           this.runId === runId &&
           this.checkpoint !== null &&
           (this.checkpoint.ownerRunId === runId || this.checkpoint.runId === runId)
@@ -1619,7 +2040,7 @@ export class GameController implements GameActions {
 
   private commitSectorCheckpoint(world: WorldState): void {
     const storage = this.storage;
-    if (storage === null || world.rules.kind === 'boss_practice') return;
+    if (storage === null || world.rules.kind === 'boss_practice' || !world.rules.rewardsEnabled) return;
     const p1Loadout = at(world.players, 0).loadout;
     const p2Loadout = world.mode === 'coop' ? at(world.players, 1).loadout : null;
     const launchSpec: LaunchRunSpec = this.activeLaunchSpec ?? {
@@ -1631,12 +2052,13 @@ export class GameController implements GameActions {
       p2Loadout,
       startWeaponLevel: at(world.players, 0).weaponLevel,
       initialAutofire: [at(world.players, 0).autofireEnabled, at(world.players, 1).autofireEnabled],
-      ownedBlueprints: [...this.runStartUnlockedBlueprints],
+      ownedBlueprints: [],
       alreadyClearedBossIds: [...this.runStartClearedBossIds],
       initialRerolls: world.retrofitOffer.sharedRerollsRemaining,
+      mirrorRanks: { ...this.save.mirrorRanks },
     };
-    const checkpoint: RunCheckpointV2 = {
-      schemaVersion: 2,
+    const checkpoint: RunCheckpointV3 = {
+      schemaVersion: 3,
       ownerRunId: this.runId,
       runId: this.runId,
       savedAtIso: new Date().toISOString(),
@@ -1683,8 +2105,12 @@ export class GameController implements GameActions {
     this.transitionSeq++;
     this.preparingSector = false;
     this.preparedSectorId = null;
+    this.sectorLoadErrorBanner = null;
     this.activeStingerTrack = null;
     this.lastBossPhaseIndex = -1;
+    this.clearActiveBanner();
+    this.draftChosen = [null, null];
+    this.lastDraftPickIndex = 0;
     this.audio.setTempoScale(1.0);
     this.audio.clearPendingDelayed();
     this.world = null;
@@ -1742,10 +2168,13 @@ export class GameController implements GameActions {
       const needCiphers = selection.act === 3 ? 2 : 1;
       return this.save.unlockedActCiphers >= needCiphers;
     }
+    // v0.4 Boss Practice: ZERO Squadron Rank gate!
+    // Phases 1..3 unlocked immediately on first boss reach; weaponLevel floored at sector par up to 6.
     if (!this.save.unlockedBossPractice.includes(selection.bossId)) return false;
-    const perks = practicePerksForRank(rankFromXp(this.save.squadronXp));
-    if (selection.phase > 1 && !perks.phaseSelect) return false;
-    if (selection.weaponLevel >= 4 && !perks.level4Toggle) return false;
+    if (selection.phase < 1 || selection.phase > 3) return false;
+    const sectorIdx = sectorIndexForBoss(selection.bossId);
+    const par = PAR_BUILD_BY_SECTOR[sectorIdx] ?? PAR_BUILD_BY_SECTOR[0];
+    if (selection.weaponLevel < par.parWeaponLevel || selection.weaponLevel > 6) return false;
     return true;
   }
 
@@ -1793,20 +2222,18 @@ export class GameController implements GameActions {
       return;
     }
     const p1Base = this.save.p1Loadout;
-    let p1: PilotLoadout = p1Base;
+    let p1: PilotLoadoutV3 = p1Base;
     const override = opts?.p1PrimaryWeapon;
     if (override !== undefined && override !== p1Base.primaryWeaponId) {
-      // Primary and Secondary must never be the same weapon: swap, or replace and drop the evolution.
+      // Primary and Secondary must never be the same weapon: auto-swap if matching secondary.
       p1 =
         override === p1Base.secondaryWeaponId
           ? {
               ...p1Base,
               primaryWeaponId: override,
-              primaryEvolutionId: p1Base.secondaryEvolutionId,
               secondaryWeaponId: p1Base.primaryWeaponId,
-              secondaryEvolutionId: p1Base.primaryEvolutionId,
             }
-          : { ...p1Base, primaryWeaponId: override, primaryEvolutionId: null };
+          : { ...p1Base, primaryWeaponId: override };
     }
     const campaignWeaponLevel = sortie.kind === 'campaign' ? opts?.startWeaponLevel : undefined;
     this.hangarFocusTarget = null;
@@ -1850,6 +2277,7 @@ export class GameController implements GameActions {
         const spec = cp.launchSpec;
         this.preparingSector = true;
         this.preparedSectorId = null;
+        this.sectorLoadErrorBanner = null;
         this.activeStingerTrack = null;
         this.lastBossPhaseIndex = world.boss.active ? world.boss.phaseIndex : -1;
         this.loop.setPaused(true);
@@ -1862,8 +2290,9 @@ export class GameController implements GameActions {
         this.replayTruncated = true;
         this.inputLog = [...cp.inputLog];
         this.retrofitCommands = [...cp.retrofitCommands];
-        this.bossWarningTicks = 0;
-        this.alertBanner = null;
+        this.clearActiveBanner();
+        this.draftChosen = [null, null];
+        this.lastDraftPickIndex = world.retrofitOffer.pickIndex;
         this.lastPhase = world.phase;
         this.lastBossActive = world.boss.active;
         this.lastRetrofitActive = world.retrofitOffer.active;
@@ -1872,9 +2301,9 @@ export class GameController implements GameActions {
         this.lastSectorIndex = world.timeline.sectorIndex;
         this.currentSeed = spec.seed;
         this.currentMaxSectorIndex = cp.maxSectorIndex ?? spec.rules.maxSectorIndex;
-        // Restore frozen launch inputs from RunCheckpointV2 — never reload live Hangar state.
-        this.runStartUnlockedBlueprints = [...spec.ownedBlueprints];
+        // Restore frozen launch inputs from RunCheckpointV3 — never reload live Hangar state.
         this.runStartClearedBossIds = [...(spec.alreadyClearedBossIds ?? [])];
+        this.runStartCompletedContractIds = [...this.save.contracts.completedIds];
         this.activeLaunchSpec = spec;
         this.activeSortieSelection = sortieSelectionFromSpec(spec);
         this.runId = cp.ownerRunId || cp.runId;
@@ -1991,15 +2420,32 @@ export class GameController implements GameActions {
     this.leaveCombat('hangar');
   }
 
+  submitDraftPick(pilot: 0 | 1, action: RetrofitCommandAction): void {
+    this.submitRetrofitAction(pilot, action);
+  }
+
   submitRetrofitAction(pilot: 0 | 1, action: RetrofitCommandAction): void {
     const world = this.world;
     if (world === null || world.phase !== 'RetrofitOffer') return;
     const beforeCount = world.events.count;
+    const prevPickIndex = world.retrofitOffer.pickIndex;
+    const pickedOption: DraftOption | null =
+      action === 'reroll'
+        ? null
+        : (world.retrofitOffer.draftOptions[pilot][action === 'pick_0' ? 0 : action === 'pick_1' ? 1 : 2] ?? null);
     const cmd: RetrofitCommand = { atTick: world.tick, pilot, action };
     const ok = applyRetrofitCommand(world, cmd, CONTENT_REGISTRY);
     if (!ok) {
       this.audio.playUi('ui_error');
       return;
+    }
+    if (world.retrofitOffer.active && world.retrofitOffer.pickIndex === prevPickIndex) {
+      if (action !== 'reroll' && pickedOption !== null) {
+        this.draftChosen[pilot] = { ...pickedOption };
+      }
+    } else {
+      this.draftChosen = [null, null];
+      this.lastDraftPickIndex = world.retrofitOffer.pickIndex;
     }
     const appended = world.events.events.slice(beforeCount, world.events.count);
     if (appended.length > 0) {
@@ -2091,11 +2537,19 @@ export class GameController implements GameActions {
     this.audio.playUi(cue);
   }
 
-  updatePilotLoadout(pilot: 0 | 1, patch: Partial<PilotLoadout>): void {
+  /* ------------------------------------------------------------------ */
+  /* 3-Tab Mirror Hangar Actions (Transactional V3)                      */
+  /* ------------------------------------------------------------------ */
+
+  upgradeMirrorNode(nodeId: MirrorNodeId): boolean {
+    return this.commitHangar((save) => upgradeMirrorNodeV3(save, nodeId), { playCraftCues: true });
+  }
+
+  setLoadout(pilot: 0 | 1, patch: Partial<PilotLoadoutV3>): void {
     const key = pilot === 0 ? 'p1Loadout' : 'p2Loadout';
     this.commitHangar(
       (s) => {
-        const nextLoadout = validateAndPatchLoadout(s, s[key], patch);
+        const nextLoadout = validateAndPatchLoadoutV3(s, s[key], patch);
         if (nextLoadout === null) return null;
         return { ...s, [key]: nextLoadout };
       },
@@ -2107,170 +2561,43 @@ export class GameController implements GameActions {
     );
   }
 
-  equipModule(pilot: 0 | 1, slot: ModuleSlot, moduleId: ModuleId | null, tier?: ModuleTier): void {
-    const key = pilot === 0 ? 'p1Loadout' : 'p2Loadout';
-    this.commitHangar(
-      (s) => {
-        const current = s[key];
-        if (moduleId === null) {
-          const nextLoadout = sanitizeLoadout(
-            s,
-            { ...current, modules: { ...current.modules, [slot]: null } },
-            CONTENT_REGISTRY,
-          );
-          return { ...s, [key]: nextLoadout };
-        }
-        const def = CONTENT_REGISTRY.modules[moduleId];
-        if (def === undefined || def.slot !== slot) return null;
-        const ownedTiers = s.unlockedModules[moduleId];
-        const resolvedTier = tier ?? ownedTiers?.[0];
-        if (resolvedTier === undefined || ownedTiers === undefined || !ownedTiers.includes(resolvedTier)) {
-          return null;
-        }
-        const slotCap = moduleSlotCapacityForRank(rankFromXp(s.squadronXp));
-        const occupiedCount = MODULE_SLOT_ORDER.filter((sl) => current.modules[sl] !== null).length;
-        if (current.modules[slot] === null && occupiedCount >= slotCap) {
-          return null;
-        }
-        const nextLoadout = sanitizeLoadout(
-          s,
-          {
-            ...current,
-            modules: { ...current.modules, [slot]: { moduleId, tier: resolvedTier } },
-          },
-          CONTENT_REGISTRY,
-        );
-        return { ...s, [key]: nextLoadout };
-      },
-      {
-        afterCommit: (res) => {
-          if (!res.ok) this.audio.playUi('ui_error');
-        },
-      },
-    );
-  }
-
-  craftEvolution(evolutionId: EvolutionId, equipForPilot?: 0 | 1): boolean {
-    return this.commitHangar(
-      (save) => {
-        const crafted = craftEvolution(save, evolutionId, CONTENT_REGISTRY);
-        if (crafted === null) return null;
-        if (equipForPilot === undefined) return crafted;
-        const key = equipForPilot === 0 ? 'p1Loadout' : 'p2Loadout';
-        const nextLoadout = sanitizeLoadout(
-          crafted,
-          applyEvolutionToLoadout(crafted[key], evolutionId, crafted.secondaryHardpointUnlocked),
-          CONTENT_REGISTRY,
-        );
-        return { ...crafted, [key]: nextLoadout };
-      },
-      { playCraftCues: true },
-    );
-  }
-
-  craftModuleTier(moduleId: ModuleId, tier: ModuleTier, equipForPilot?: 0 | 1): boolean {
-    return this.commitHangar(
-      (save) => {
-        const crafted = craftModuleTier(save, moduleId, tier, CONTENT_REGISTRY);
-        if (crafted === null) return null;
-        if (equipForPilot === undefined) return crafted;
-        const key = equipForPilot === 0 ? 'p1Loadout' : 'p2Loadout';
-        const slot = CONTENT_REGISTRY.modules[moduleId].slot;
-        const current = crafted[key];
-        const slotCap = moduleSlotCapacityForRank(rankFromXp(crafted.squadronXp));
-        const occupiedCount = MODULE_SLOT_ORDER.filter((sl) => current.modules[sl] !== null).length;
-        if (current.modules[slot] === null && occupiedCount >= slotCap) {
-          return crafted;
-        }
-        const nextLoadout = sanitizeLoadout(
-          crafted,
-          { ...current, modules: { ...current.modules, [slot]: { moduleId, tier } } },
-          CONTENT_REGISTRY,
-        );
-        return { ...crafted, [key]: nextLoadout };
-      },
-      { playCraftCues: true },
-    );
-  }
-
-  unlockBlueprintWithFragments(blueprintId: BlueprintId): boolean {
-    return this.commitHangar((save) => unlockBlueprintWithFragments(save, blueprintId, CONTENT_REGISTRY), { playCraftCues: true });
+  updatePilotLoadout(pilot: 0 | 1, patch: Partial<PilotLoadout>): void {
+    const v3Patch: {
+      airframeId?: AirframeId;
+      primaryWeaponId?: WeaponId;
+      secondaryWeaponId?: WeaponId | null;
+    } = {};
+    if (patch.airframeId !== undefined) v3Patch.airframeId = patch.airframeId;
+    if (patch.primaryWeaponId !== undefined) v3Patch.primaryWeaponId = patch.primaryWeaponId;
+    if (patch.secondaryWeaponId !== undefined) v3Patch.secondaryWeaponId = patch.secondaryWeaponId;
+    this.setLoadout(pilot, v3Patch);
   }
 
   unlockAirframe(airframeId: AirframeId, equipForPilot?: 0 | 1): boolean {
     return this.commitHangar(
       (save) => {
-        const unlocked = unlockAirframe(save, airframeId);
+        const unlocked = unlockAirframeV3(save, airframeId);
         if (unlocked === null) return null;
         if (equipForPilot === undefined) return unlocked;
         const key = equipForPilot === 0 ? 'p1Loadout' : 'p2Loadout';
-        const nextLoadout = sanitizeLoadout(unlocked, { ...unlocked[key], airframeId }, CONTENT_REGISTRY);
+        const nextLoadout = sanitizeLoadoutV3(unlocked, { ...unlocked[key], airframeId }, CONTENT_REGISTRY);
         return { ...unlocked, [key]: nextLoadout };
       },
       { playCraftCues: true },
     );
   }
 
-  private computePeakWeaponLevel(world: WorldState): WeaponLevel {
-    let peak: WeaponLevel = 1;
-    for (const p of world.players) {
-      if (p.active && p.weaponLevel > peak) peak = p.weaponLevel;
-    }
-    return peak;
-  }
-
   selectAirframe(pilot: 0 | 1, airframeId: AirframeId): void {
-    const key = pilot === 0 ? 'p1Loadout' : 'p2Loadout';
-    this.commitHangar(
-      (s) => {
-        if (CONTENT_REGISTRY.airframes[airframeId] === undefined || !s.unlockedAirframes.includes(airframeId)) return null;
-        const nextLoadout = sanitizeLoadout(s, { ...s[key], airframeId }, CONTENT_REGISTRY);
-        return { ...s, [key]: nextLoadout };
-      },
-      {
-        afterCommit: (res) => {
-          if (!res.ok) this.audio.playUi('ui_error');
-        },
-      },
-    );
-  }
-
-  unlockMasteryNode(weaponId: WeaponId, nodeIndex: number): boolean {
-    const node = MASTERY_TREES[weaponId]?.nodes[nodeIndex];
-    if (node === undefined) {
-      this.audio.playUi('ui_error');
-      return false;
-    }
-    return this.commitHangar((save) => applyUnlockMasteryNode(save, weaponId, node.id), { playCraftCues: true });
-  }
-
-  savePreset(slotIndex: number, name?: string, pilot: 0 | 1 = 0): boolean {
-    return this.commitHangar(
-      (save) =>
-        saveLoadoutPreset(
-          save,
-          slotIndex,
-          name ?? `PRESET ${slotIndex + 1}`,
-          pilot === 0 ? save.p1Loadout : save.p2Loadout,
-          CONTENT_REGISTRY,
-        ),
-      { playCraftCues: true },
-    );
-  }
-
-  applyPreset(slotIndex: number, pilot: 0 | 1): boolean {
-    return this.commitHangar((save) => applyLoadoutPreset(save, pilot, slotIndex, CONTENT_REGISTRY), {
-      playCraftCues: true,
-    });
+    this.setLoadout(pilot, { airframeId });
   }
 
   purchaseLivery(liveryId: LiveryId, equipForPilot?: 0 | 1): boolean {
     return this.commitHangar(
       (save) => {
-        const purchased = applyPurchaseLivery(save, liveryId);
+        const purchased = purchaseLiveryV3(save, liveryId);
         if (purchased === null) return null;
         if (equipForPilot === undefined) return purchased;
-        return applyEquipLivery(purchased, equipForPilot, liveryId) ?? purchased;
+        return equipLiveryV3(purchased, equipForPilot, liveryId) ?? purchased;
       },
       {
         playCraftCues: true,
@@ -2282,7 +2609,7 @@ export class GameController implements GameActions {
   }
 
   equipLivery(pilot: 0 | 1, liveryId: LiveryId): void {
-    this.commitHangar((save) => applyEquipLivery(save, pilot, liveryId), {
+    this.commitHangar((save) => equipLiveryV3(save, pilot, liveryId), {
       afterCommit: (res) => {
         if (res.ok) {
           this.syncRendererLiveries(res.squadron);
@@ -2295,16 +2622,54 @@ export class GameController implements GameActions {
   }
 
   armContract(contractId: ContractId | null): boolean {
-    return this.commitHangar(
-      (save) => {
-        if (contractId === null) {
-          if (save.contracts.armedId === null) return null;
-          return { ...save, contracts: { ...save.contracts, armedId: null } };
-        }
-        return applyArmContract(save, contractId);
-      },
-      { playCraftCues: true },
-    );
+    return this.commitHangar((save) => armContractV3(save, contractId), { playCraftCues: true });
+  }
+
+  clearContract(): void {
+    this.armContract(null);
+  }
+
+  // Retired V2 Hangar actions (kept as no-ops until post-W3 GameActions cleanup).
+  equipModule(_pilot: 0 | 1, _slot: ModuleSlot, _moduleId: ModuleId | null, _tier?: ModuleTier): void {
+    this.audio.playUi('ui_error');
+  }
+
+  craftEvolution(_evolutionId: EvolutionId, _equipForPilot?: 0 | 1): boolean {
+    this.audio.playUi('ui_error');
+    return false;
+  }
+
+  craftModuleTier(_moduleId: ModuleId, _tier: ModuleTier, _equipForPilot?: 0 | 1): boolean {
+    this.audio.playUi('ui_error');
+    return false;
+  }
+
+  unlockBlueprintWithFragments(_blueprintId: BlueprintId): boolean {
+    this.audio.playUi('ui_error');
+    return false;
+  }
+
+  unlockMasteryNode(_weaponId: WeaponId, _nodeIndex: number): boolean {
+    this.audio.playUi('ui_error');
+    return false;
+  }
+
+  savePreset(_slotIndex: number, _name?: string, _pilot: 0 | 1 = 0): boolean {
+    this.audio.playUi('ui_error');
+    return false;
+  }
+
+  applyPreset(_slotIndex: number, _pilot: 0 | 1): boolean {
+    this.audio.playUi('ui_error');
+    return false;
+  }
+
+  private computePeakWeaponLevel(world: WorldState): WeaponLevel {
+    let peak: WeaponLevel = 1;
+    for (const p of world.players) {
+      if (p.active && p.weaponLevel > peak) peak = p.weaponLevel;
+    }
+    return peak;
   }
 
   updateSettings(patch: Partial<UserSettingsSave>): void {
@@ -2338,13 +2703,13 @@ export class GameController implements GameActions {
 
   /**
    * Executes a Hangar mutation via transactional `commitHangarMutation(fn)` against durable
-   * storage, publishing UI snapshot & confirmation cues only after the commit resolves.
+   * V3 storage, publishing UI snapshot & confirmation cues only after the commit resolves.
    */
   private commitHangar(
-    mutate: (save: SquadronSaveV2) => SquadronSaveV2 | null,
+    mutate: (save: SquadronSaveV3) => SquadronSaveV3 | null,
     opts?: {
       readonly playCraftCues?: boolean;
-      readonly afterCommit?: (res: HangarMutationResult) => void;
+      readonly afterCommit?: (res: HangarMutationResultV3) => void;
     },
   ): boolean {
     const optimisticNext = mutate(this.save);
@@ -2483,12 +2848,11 @@ export class GameController implements GameActions {
         if (opts?.graphicsQuality !== undefined) {
           this.updateSettings({ graphicsQuality: opts.graphicsQuality });
         }
-        const patchLoadout = (base: PilotLoadout): PilotLoadout => {
+        const patchLoadout = (base: PilotLoadoutV3): PilotLoadoutV3 => {
           const primaryWeaponId = opts?.weapon ?? base.primaryWeaponId;
           const rawSecondary = opts?.secondaryWeaponId !== undefined ? opts.secondaryWeaponId : base.secondaryWeaponId;
           const secondaryWeaponId = rawSecondary === primaryWeaponId ? null : rawSecondary;
           return {
-            ...base,
             airframeId: opts?.airframeId ?? base.airframeId,
             primaryWeaponId,
             secondaryWeaponId,
@@ -2508,6 +2872,8 @@ export class GameController implements GameActions {
           maxSectorIndex: opts?.maxSectorIndex ?? (directSectorIdx >= 0 ? directSectorIdx : 0),
           evolution: opts?.evolution ?? null,
           forceSecondaryUnlocked: opts?.secondaryWeaponId !== undefined && opts.secondaryWeaponId !== null,
+          ...(opts?.mirrorRanks !== undefined ? { mirrorRanksOverride: opts.mirrorRanks } : {}),
+          ...(opts?.segmentIndex !== undefined && opts.segmentIndex !== 0 ? { skipVanguardDrop: true } : {}),
         });
         if (opts?.liveryIds !== undefined) {
           this.renderer?.setLiveries(opts.liveryIds[0], opts.liveryIds[1]);
@@ -2547,7 +2913,7 @@ export class GameController implements GameActions {
         // The forced kill is not in the input log, so the recording can no longer verify.
         this.replayTruncated = true;
         // Cap this Sector-1-only test settle helper at Sector 1 so clearing Colossus settles
-        // cleanly to Victory Debrief instead of advancing into Sector 2's RetrofitOffer.
+        // cleanly to Victory Debrief instead of advancing into Sector 2's DraftOffer.
         this.currentMaxSectorIndex = 0;
         world.rules = { ...world.rules, maxSectorIndex: 0 };
         if (!world.boss.active && !world.boss.defeated && world.phase === 'Playing') {
@@ -2559,7 +2925,7 @@ export class GameController implements GameActions {
           const isCore = slot.uid === world.boss.coreUid;
           if (isCore || fullDismantle) slot.hpSub = 0;
         }
-        settleBossOutcome(world, CONTENT_REGISTRY, this.runStartUnlockedBlueprints, this.runStartClearedBossIds);
+        settleBossOutcome(world, CONTENT_REGISTRY, [], this.runStartClearedBossIds);
         this.lastPhase = world.phase;
         this.pushSnapshot();
         for (let i = 0; i < 2 * SECTOR_CLEAR_GRACE_SAFE_STEPS && world.phase !== 'Victory' && world.phase !== 'GameOver'; i++) {
@@ -2571,34 +2937,74 @@ export class GameController implements GameActions {
       },
       seedSaveForTest: async (patch, opts) => {
         await this.flushPendingStorage().catch(() => undefined);
-        const nextSave: SquadronSaveV2 = {
-          ...this.save,
-          ...patch,
-          updatedAtIso: patch.updatedAtIso ?? new Date().toISOString(),
+        const nextMirrorRanks: Record<MirrorNodeId, number> = {
+          ...createDefaultMirrorRanks(),
+          ...this.save.mirrorRanks,
+          ...(patch.mirrorRanks ?? {}),
         };
+        if (patch.secondaryHardpointUnlocked === true && (nextMirrorRanks.mirror_dual_hardpoint ?? 0) < 1) {
+          nextMirrorRanks.mirror_dual_hardpoint = 1;
+        }
+        const mergeLoadoutV3 = (
+          base: PilotLoadoutV3,
+          override?: Partial<PilotLoadoutV3> & Partial<PilotLoadout>,
+        ): PilotLoadoutV3 => {
+          if (override === undefined) return base;
+          return {
+            airframeId: override.airframeId ?? base.airframeId,
+            primaryWeaponId: override.primaryWeaponId ?? base.primaryWeaponId,
+            secondaryWeaponId: override.secondaryWeaponId !== undefined ? override.secondaryWeaponId : base.secondaryWeaponId,
+          };
+        };
+        const candidate: SquadronSaveV3 = applyMilestoneUnlocksV3({
+          ...this.save,
+          ...(patch.salvage !== undefined ? { salvage: patch.salvage } : {}),
+          ...(patch.unlockedAirframes !== undefined ? { unlockedAirframes: [...patch.unlockedAirframes] } : {}),
+          ...(patch.unlockedWeapons !== undefined ? { unlockedWeapons: [...patch.unlockedWeapons] } : {}),
+          ...(patch.unlockedLiveries !== undefined ? { unlockedLiveries: [...patch.unlockedLiveries] } : {}),
+          ...(patch.equippedLiveries !== undefined ? { equippedLiveries: [patch.equippedLiveries[0], patch.equippedLiveries[1]] } : {}),
+          ...(patch.contracts !== undefined ? { contracts: { armedId: patch.contracts.armedId, completedIds: [...patch.contracts.completedIds] } } : {}),
+          ...(patch.clearedBossIds !== undefined ? { clearedBossIds: [...patch.clearedBossIds] } : {}),
+          ...(patch.reachedBossIds !== undefined ? { reachedBossIds: [...patch.reachedBossIds] } : {}),
+          ...(patch.unlockedBossPractice !== undefined ? { unlockedBossPractice: [...patch.unlockedBossPractice] } : {}),
+          ...(patch.unlockedActCiphers !== undefined ? { unlockedActCiphers: patch.unlockedActCiphers } : {}),
+          ...(patch.threatRankUnlocked !== undefined ? { threatRankUnlocked: patch.threatRankUnlocked } : {}),
+          ...(patch.maxThreatCleared !== undefined ? { maxThreatCleared: patch.maxThreatCleared } : {}),
+          ...(patch.bestSectorTicks !== undefined ? { bestSectorTicks: { ...patch.bestSectorTicks } } : {}),
+          ...(patch.bestCampaignTicks !== undefined ? { bestCampaignTicks: patch.bestCampaignTicks } : {}),
+          ...(patch.settledRunIds !== undefined ? { settledRunIds: [...patch.settledRunIds] } : {}),
+          ...(patch.coopModeEnabled !== undefined ? { coopModeEnabled: patch.coopModeEnabled } : {}),
+          ...(patch.settings !== undefined ? { settings: { ...this.save.settings, ...patch.settings } } : {}),
+          ...(patch.stats !== undefined ? { stats: { ...this.save.stats, ...patch.stats } } : {}),
+          mirrorRanks: nextMirrorRanks,
+          p1Loadout: mergeLoadoutV3(this.save.p1Loadout, patch.p1Loadout),
+          p2Loadout: mergeLoadoutV3(this.save.p2Loadout, patch.p2Loadout),
+          updatedAtIso: patch.updatedAtIso ?? new Date().toISOString(),
+        });
         const storage = this.storage;
         if (storage === null) {
-          this.save = nextSave;
+          this.save = candidate;
+          this.applySettingsToServices(this.save.settings);
           this.syncRendererLiveries(this.save);
           this.pushSnapshot();
           return;
         }
         await this.enqueueStorage('hangar', async () => {
-          await storage.saveSquadron(nextSave);
-          this.save = nextSave;
+          await storage.saveSquadron(candidate);
+          this.save = candidate;
           if (opts?.seedCheckpointSectorId !== undefined) {
             const cpSectorId = opts.seedCheckpointSectorId;
             const cpSectorIndex = Math.max(0, CONTENT_REGISTRY.sectorOrder.indexOf(cpSectorId));
             const cpRunId = `test_cp_${cpSectorId}`;
-            const p1Resolved = resolvePlayerLoadout(nextSave.p1Loadout, CONTENT_REGISTRY, {
-              secondaryUnlocked: nextSave.secondaryHardpointUnlocked,
-              weaponMastery: nextSave.weaponMastery,
-            });
+            const p1Resolved = resolvePilotLoadoutV3(candidate.p1Loadout, candidate.mirrorRanks, CONTENT_REGISTRY);
             const cpRules: RunRules = {
               ...DEFAULT_RUN_RULES,
               kind: 'campaign',
               startSectorIndex: cpSectorIndex,
               maxSectorIndex: Math.max(cpSectorIndex, CONTENT_REGISTRY.sectorOrder.length - 1),
+              maxWeaponLevel: 6,
+              mirrorDisabled: false,
+              initialDraftQueue: [],
             };
             const cpSpec: LaunchRunSpec = {
               rules: cpRules,
@@ -2609,16 +3015,17 @@ export class GameController implements GameActions {
               initialAutofire: [false, false],
               p1Loadout: p1Resolved,
               p2Loadout: null,
-              ownedBlueprints: [...nextSave.unlockedBlueprints],
-              alreadyClearedBossIds: [...nextSave.clearedBossIds],
-              initialRerolls: rerollsForRank(nextSave.squadronRank),
+              ownedBlueprints: [],
+              alreadyClearedBossIds: [...candidate.clearedBossIds],
+              initialRerolls: candidate.mirrorRanks.mirror_rerolls ?? 0,
+              mirrorRanks: { ...candidate.mirrorRanks },
             };
             const cpWorld = buildWorldFromLaunchSpec(cpSpec, CONTENT_REGISTRY, CONTENT_HASH);
-            const checkpoint: RunCheckpointV2 = {
-              schemaVersion: 2,
+            const checkpoint: RunCheckpointV3 = {
+              schemaVersion: 3,
               ownerRunId: cpRunId,
               runId: cpRunId,
-              savedAtIso: nextSave.updatedAtIso,
+              savedAtIso: candidate.updatedAtIso,
               simSchemaVersion: SIM_SCHEMA_VERSION,
               contentHash: CONTENT_HASH,
               paidThroughSector: cpSectorIndex,
@@ -2637,7 +3044,7 @@ export class GameController implements GameActions {
             const res = await storage.commitSectorCheckpoint({
               kind: 'checkpoint',
               checkpoint,
-              squadron: nextSave,
+              squadron: candidate,
             });
             this.save = res.squadron;
             if (res.ok) {
@@ -2653,6 +3060,8 @@ export class GameController implements GameActions {
         await this.flushPendingStorage().catch(() => undefined);
         return this.storage !== null ? this.storage.loadSquadron() : this.save;
       },
+      exportSaveJsonForTest: () => exportSaveJsonV3(this.save),
+      importSaveJsonForTest: (raw) => importSaveJsonV3(raw),
       dispatchTestKey: (code, down) => {
         if (down) this.inputPoller.onKeyDown(code);
         else this.inputPoller.onKeyUp(code);
@@ -2668,7 +3077,28 @@ export class GameController implements GameActions {
   /* HUD snapshot                                                        */
   /* ------------------------------------------------------------------ */
 
-  private pilotHud(p: WorldState['players'][number], maxWeaponLevel: WeaponLevel): PilotHudSnapshot {
+  private pilotBuildHud(p: WorldState['players'][number], world: WorldState): PilotBuildHudSummary {
+    const sponsorCounts: Partial<Record<SponsorId, number>> = {};
+    for (const entry of p.boons) {
+      const def = BOONS[entry.boonId];
+      if (def === undefined) continue;
+      sponsorCounts[def.sponsorId] = (sponsorCounts[def.sponsorId] ?? 0) + 1;
+    }
+    const windDir: -1 | 0 | 1 =
+      world.boss.windForceFx < 0 ? -1 : world.boss.windForceFx > 0 ? 1 : 0;
+    return {
+      hammers: p.hammers.map((h) => ({ ...h })),
+      sponsorCounts,
+      totalBoons: p.boons.length,
+      surplusPCount: p.surplusPCount,
+      surplusPTarget: OVERCHARGE_SURPLUS_P_INTERVAL,
+      chilled: p.chillTicks > 0,
+      chillTicks: p.chillTicks,
+      windDir,
+    };
+  }
+
+  private pilotHud(p: WorldState['players'][number], world: WorldState, maxWeaponLevel: WeaponLevel): PilotHudSnapshot {
     const loadout = p.loadout;
     const activePrimary = p.activeWeaponSlot === 0;
     const activeWeaponId = activePrimary ? loadout.primaryWeaponId : (loadout.secondaryWeaponId ?? loadout.primaryWeaponId);
@@ -2698,7 +3128,7 @@ export class GameController implements GameActions {
       autofireEnabled: p.autofireEnabled,
       retrofits: [...p.retrofits],
       boons: p.boons.map((b) => ({ ...b })),
-      build: createEmptyPilotBuildHud(),
+      build: this.pilotBuildHud(p, world),
       beaconRemainingTicks: p.beacon.remainingTicks,
       beaconTouched: p.beacon.touchedByPartner,
       stats: { ...p.stats },
@@ -2777,12 +3207,34 @@ export class GameController implements GameActions {
     };
   }
 
-  private budgetHud(loadout: PilotLoadout): PowerBudgetReadout {
+  private draftOfferHud(world: WorldState | null): DraftOfferHudSnapshot {
+    const offer = world?.retrofitOffer ?? null;
+    if (offer === null) return createEmptyDraftOfferHud();
+    return {
+      active: offer.active,
+      draftKind: offer.draftKind,
+      isBossDraft: offer.isBossDraft,
+      pickIndex: offer.pickIndex,
+      pendingQueue: [...offer.pendingQueue],
+      draftTotal: offer.draftTotal,
+      sharedRerollsRemaining: offer.sharedRerollsRemaining,
+      options: [
+        offer.draftOptions[0].map((opt) => ({ ...opt })),
+        offer.draftOptions[1].map((opt) => ({ ...opt })),
+      ],
+      confirmed: [offer.confirmed[0], offer.confirmed[1]],
+      rerollCounts: [offer.rerollCounts[0], offer.rerollCounts[1]],
+      chosen: [
+        this.draftChosen[0] !== null ? { ...this.draftChosen[0] } : null,
+        this.draftChosen[1] !== null ? { ...this.draftChosen[1] } : null,
+      ],
+    };
+  }
+
+  private budgetHud(loadout: PilotLoadoutV3): PowerBudgetReadout {
+    const mirrorDisabled = this.save.contracts.armedId === 'contract_purist_run';
     return computeLoadoutPowerBudget(
-      resolvePlayerLoadout(loadout, CONTENT_REGISTRY, {
-        secondaryUnlocked: this.save.secondaryHardpointUnlocked,
-        weaponMastery: this.save.weaponMastery,
-      }),
+      resolvePilotLoadoutV3(loadout, this.save.mirrorRanks, CONTENT_REGISTRY, { mirrorDisabled }),
     );
   }
 
@@ -2800,7 +3252,8 @@ export class GameController implements GameActions {
     };
     const retrofit = world?.retrofitOffer ?? null;
     const sharedRerolls = retrofit?.sharedRerollsRemaining ?? 0;
-    const maxWeaponLevel = world?.rules.maxWeaponLevel ?? 4;
+    const maxWeaponLevel: WeaponLevel = world?.rules.maxWeaponLevel ?? 6;
+    const legacySave = projectV3ToLegacySaveV2(this.save);
     return {
       screen: this.screen,
       phase: world?.phase ?? 'Playing',
@@ -2829,10 +3282,13 @@ export class GameController implements GameActions {
       pilots:
         world === null
           ? [
-              { ...createEmptyPilotHud(0), airframeId: 'chassis_balanced' },
-              { ...createEmptyPilotHud(1), airframeId: 'chassis_balanced' },
+              { ...createEmptyPilotHud(0), airframeId: this.save.p1Loadout.airframeId },
+              { ...createEmptyPilotHud(1), airframeId: this.save.p2Loadout.airframeId },
             ]
-          : [this.pilotHud(at(world.players, 0), maxWeaponLevel), this.pilotHud(at(world.players, 1), maxWeaponLevel)],
+          : [
+              this.pilotHud(at(world.players, 0), world, maxWeaponLevel),
+              this.pilotHud(at(world.players, 1), world, maxWeaponLevel),
+            ],
       boss: this.bossHud(world),
       retrofitOffer: {
         active: retrofit?.active ?? false,
@@ -2844,15 +3300,16 @@ export class GameController implements GameActions {
         rerollsRemaining: [sharedRerolls, sharedRerolls],
         chosen: [retrofit?.chosen[0] ?? null, retrofit?.chosen[1] ?? null],
       },
-      draftOffer: createEmptyDraftOfferHud(),
-      banner: null,
+      draftOffer: this.draftOfferHud(world),
+      banner: this.activeBanner !== null ? { ...this.activeBanner } : null,
       debrief: this.debrief,
-      save: this.save,
-      saveV3: createDefaultSquadronSaveV3(this.save.settings),
-      mirrorNodes: buildMirrorHudNodes(createDefaultSquadronSaveV3(this.save.settings)),
+      save: legacySave,
+      saveV3: this.save,
+      mirrorNodes: buildMirrorHudNodes(this.save),
       sortieSelection: this.activeSortieSelection,
       hasResumableCheckpoint: this.checkpoint !== null,
       checkpointSectorId: this.checkpoint?.nextSectorId ?? null,
+      hasRetiredLegacyCheckpoint: this.hasRetiredLegacyCheckpoint,
       tabLockConflict: this.tabLockConflict,
       storageWarning: this.storageWarning,
       audioUnlocked: this.audioUnlocked,
@@ -2862,7 +3319,7 @@ export class GameController implements GameActions {
       vfxCoveragePct: this.vfxCoveragePct,
       fps: this.fps,
       latency: latencyProbe,
-      alertBanner: this.alertBanner,
+      alertBanner: this.computeAlertBanner(),
       p1Budget: this.budgetHud(this.save.p1Loadout),
       p2Budget: this.budgetHud(this.save.p2Loadout),
       hangarFocusTarget: this.hangarFocusTarget,
@@ -2871,21 +3328,5 @@ export class GameController implements GameActions {
 
   private pushSnapshot(): void {
     this.hudStore.setSnapshot(this.buildSnapshot());
-  }
-
-  submitDraftPick(pilot: 0 | 1, action: RetrofitCommandAction): void {
-    this.submitRetrofitAction(pilot, action);
-  }
-
-  upgradeMirrorNode(_nodeId: MirrorNodeId): boolean {
-    return false;
-  }
-
-  setLoadout(pilot: 0 | 1, patch: Partial<PilotLoadoutV3>): void {
-    this.updatePilotLoadout(pilot, patch);
-  }
-
-  clearContract(): void {
-    this.armContract(null);
   }
 }

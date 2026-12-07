@@ -23,8 +23,12 @@ import {
   TauriFileStorage,
   UPGRADE_FALLBACK_WARNING,
   createDefaultSquadronSave,
+  createDefaultSquadronSaveV3,
   createStorageAdapter,
+  createStorageAdapterV3,
   createTauriFileStorageAdapter,
+  exportSaveJsonV3,
+  importSaveJsonV3,
   migrateCheckpoint,
   migrateSquadronSave,
   type StorageAdapter,
@@ -1743,5 +1747,46 @@ describe('v1.0 atomic DB v1 -> v2 upgrade, backup, rollback, blocked opener & mi
     });
     expect(normalized).not.toBeNull();
     expect(normalized!.equippedLiveries).toEqual(['livery_crimson', 'livery_amber']);
+  });
+});
+
+describe('v0.4 V3 production storage defaults, round-trip & export/import', () => {
+  it('createDefaultSquadronSaveV3 initializes all 5 starter weapons, 0 Salvage, and clean Mirror ranks', () => {
+    const fresh = createDefaultSquadronSaveV3();
+    expect(fresh.schemaVersion).toBe(3);
+    expect(fresh.salvage).toBe(0);
+    expect(fresh.unlockedAirframes).toEqual(['chassis_balanced']);
+    expect(fresh.unlockedWeapons).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']);
+    expect(Object.values(fresh.mirrorRanks).every((r) => r === 0)).toBe(true);
+    expect(fresh.p1Loadout).toEqual({
+      airframeId: 'chassis_balanced',
+      primaryWeaponId: 'wpn_spread',
+      secondaryWeaponId: null,
+    });
+  });
+
+  it('createStorageAdapterV3 round-trips V3 save & exportSaveJsonV3 / importSaveJsonV3 preserve V3 Mirror state', async () => {
+    const storage = await createStorageAdapterV3({ arbitrationMs: 5, tauriBridge: null });
+    try {
+      const mut = await storage.commitHangarMutation((s) => ({
+        ...s,
+        salvage: 420,
+        mirrorRanks: { ...s.mirrorRanks, mirror_dual_hardpoint: 1, mirror_rerolls: 2 },
+        p1Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_seeker', secondaryWeaponId: 'wpn_rail' },
+      }));
+      expect(mut.ok).toBe(true);
+      const loaded = await storage.loadSquadron();
+      expect(loaded?.schemaVersion).toBe(3);
+      expect(loaded?.salvage).toBe(420);
+      expect(loaded?.mirrorRanks.mirror_dual_hardpoint).toBe(1);
+      expect(loaded?.mirrorRanks.mirror_rerolls).toBe(2);
+      expect(loaded?.p1Loadout.secondaryWeaponId).toBe('wpn_rail');
+
+      const exported = exportSaveJsonV3(loaded!);
+      const imported = importSaveJsonV3(exported);
+      expect(imported).toEqual(loaded);
+    } finally {
+      storage.close();
+    }
   });
 });

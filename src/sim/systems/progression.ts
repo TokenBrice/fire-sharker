@@ -37,6 +37,7 @@ import type {
 } from '@content/saveTypes';
 import {
   LOADOUT_FLAG,
+  PAR_BUILD_BY_SECTOR,
   PICKUP_PULL_MASK,
   type ActiveAvionicsKind,
   type AirframeId,
@@ -610,15 +611,22 @@ export function resolvePilotLoadoutV3(
   };
 }
 
-/** Applies start-of-sortie Mirror bonuses (reserve hull lives & shared rerolls) once at tick 0. */
+/** Applies start-of-sortie Mirror bonuses (reserve hull lives, shared rerolls, and PAR parPips) once at tick 0. */
 export function applyMirrorStartBonuses(world: WorldState): void {
   if (world.tick !== 0) return;
   const disabled = world.rules.mirrorDisabled === true;
+  const par =
+    world.rules.kind === 'drop_in' || world.rules.kind === 'boss_practice'
+      ? PAR_BUILD_BY_SECTOR[clampInt(world.timeline.sectorIndex, 0, PAR_BUILD_BY_SECTOR.length - 1)]
+      : undefined;
   for (const p of world.players) {
     if (!p.active || !isMirrorV3Loadout(p.loadout)) continue;
     const extraLives = mirrorReserveHullBonus(p.loadout, disabled);
     if (extraLives > 0 && p.lives === BASE_STARTING_LIVES) {
       p.lives = BASE_STARTING_LIVES + extraLives;
+    }
+    if (par !== undefined && par.parPips > 0 && p.weaponLevel === par.parWeaponLevel && p.pProgress === 0) {
+      p.pProgress = par.parPips;
     }
   }
   const rerolls = mirrorSharedRerollsFromWorld(world);
@@ -1626,6 +1634,31 @@ export function armContractV3(save: SquadronSaveV3, contractId: ContractId | nul
   return {
     ...save,
     contracts: { ...save.contracts, armedId: def.id },
+  };
+}
+
+/** Purchases a cosmetic Squadron Livery for Salvage on a v0.4 V3 save (0 combat impact). */
+export function purchaseLiveryV3(save: SquadronSaveV3, liveryId: LiveryId): SquadronSaveV3 | null {
+  if (!isLiveryId(liveryId)) return null;
+  const def = LIVERIES[liveryId];
+  if (save.unlockedLiveries.includes(liveryId)) return null;
+  if (def.salvageCost <= 0 || save.salvage < def.salvageCost) return null;
+  return {
+    ...save,
+    salvage: save.salvage - def.salvageCost,
+    unlockedLiveries: [...save.unlockedLiveries, liveryId],
+  };
+}
+
+/** Equips an unlocked cosmetic Squadron Livery for pilot 0 (1P) or 1 (2P) on a v0.4 V3 save. */
+export function equipLiveryV3(save: SquadronSaveV3, pilot: 0 | 1, liveryId: LiveryId): SquadronSaveV3 | null {
+  if (!isLiveryId(liveryId)) return null;
+  if (!save.unlockedLiveries.includes(liveryId)) return null;
+  const next: readonly [LiveryId, LiveryId] =
+    pilot === 0 ? [liveryId, save.equippedLiveries[1]] : [save.equippedLiveries[0], liveryId];
+  return {
+    ...save,
+    equippedLiveries: next,
   };
 }
 

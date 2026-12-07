@@ -17,8 +17,23 @@ import { addFragmentProgress, addSalvage, bankCurrentSectorRewards, spawnPickup 
 import { applyRetrofitCommand } from '@sim/systems/progression';
 import { initSectorTimeline } from '@sim/systems/timeline';
 import type { GamepadLike } from '@platform/inputPoller';
-import type { AtomicCheckpointCommit, LaunchRunSpec, RunCheckpointV2, SquadronSaveV2 } from '@content/saveTypes';
-import type { CheckpointCommitResult } from '@platform/storage';
+import type {
+  AtomicCheckpointCommitV3,
+  LaunchRunSpec,
+  RunCheckpointV3,
+  SquadronSaveV3,
+} from '@content/saveTypes';
+import {
+  MemoryStorageAdapterV3,
+  RUN_CHECKPOINT_KEY,
+  SQUADRON_SAVE_KEY,
+  STORAGE_DB_NAME,
+  STORE_NAME,
+  createDefaultSquadronSave,
+  type CheckpointCommitResultV3,
+} from '@platform/storage';
+import { PAR_BUILD_BY_SECTOR } from '@content/types';
+import { OVERCHARGE_SURPLUS_P_INTERVAL } from '@sim/constants';
 import type { AudioEngine } from '@audio/engine';
 import type { PixiRenderer } from '@render/renderer';
 
@@ -28,11 +43,11 @@ interface ControllerInternals {
   readonly activeLaunchSpec: LaunchRunSpec | null;
   readonly runId: string;
   readonly storage: {
-    loadSquadron(): Promise<SquadronSaveV2 | null>;
-    loadCheckpoint(sim: number, hash: number): Promise<RunCheckpointV2 | null>;
-    commitSectorCheckpoint(req: AtomicCheckpointCommit): Promise<CheckpointCommitResult>;
-    commitSortieSettlement(req: unknown): Promise<SquadronSaveV2>;
-    commitHangarMutation(fn: (s: SquadronSaveV2) => SquadronSaveV2 | null): Promise<{ ok: boolean; squadron: SquadronSaveV2 }>;
+    loadSquadron(): Promise<SquadronSaveV3 | null>;
+    loadCheckpoint(sim: number, hash: number): Promise<RunCheckpointV3 | null>;
+    commitSectorCheckpoint(req: AtomicCheckpointCommitV3): Promise<CheckpointCommitResultV3>;
+    commitSortieSettlement(req: unknown): Promise<SquadronSaveV3>;
+    commitHangarMutation(fn: (s: SquadronSaveV3) => SquadronSaveV3 | null): Promise<{ ok: boolean; squadron: SquadronSaveV3 }>;
   } | null;
   readonly audio: AudioEngine;
   readonly loop: { isPaused(): boolean };
@@ -80,12 +95,13 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(snap.debrief?.outcome).toBe('victory');
     // Core (185) + Full Dismantle (15) + Sector No-Hit (10) = exact 210 (NOT 420!)
     expect(snap.debrief?.rewards.salvage).toBe(210);
+    expect(snap.saveV3.salvage).toBe(210);
     expect(snap.save.salvage).toBe(210);
-    expect(snap.save.stats.bestSector1Ticks).toBe(snap.debrief?.tick);
-    expect(snap.save.unlockedBlueprints).toContain('bp_mod_shield_graze_siphon');
+    expect(snap.saveV3.stats.bestSector1Ticks).toBe(snap.debrief?.tick);
+    expect(snap.saveV3.clearedBossIds).toContain('boss_s1_colossus');
   });
 
-  it('C2: Final Death (GameOver) banks 100% current-sector Salvage & Fragments without setting bestSector1Ticks', async () => {
+  it('C2: Final Death (GameOver) banks 100% current-sector Salvage without setting bestSector1Ticks', async () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
     dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 43 });
@@ -103,9 +119,9 @@ describe('GameController Phase 1 committee regression suite', () => {
 
     const snap = dbg.getSnapshot();
     expect(snap.debrief?.outcome).toBe('game_over');
+    expect(snap.saveV3.salvage).toBe(75);
     expect(snap.save.salvage).toBe(75);
-    expect(snap.save.blueprintFragments).toBe(1);
-    expect(snap.save.stats.bestSector1Ticks).toBeNull();
+    expect(snap.saveV3.stats.bestSector1Ticks).toBeNull();
   });
 
   it('C2: Manual Abort forfeits mid-sector Salvage & Fragments and leaves bestSector1Ticks untouched', async () => {
@@ -269,36 +285,35 @@ describe('GameController Phase 1 committee regression suite', () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
     const internal = c as unknown as ControllerInternals;
-    // Unlock the secondary hardpoint and the evolution in durable storage (P0-4 enforces ownership).
+    // Unlock Mirror Dual Hardpoint durably and equip Secondary weapon.
     await internal.storage!.commitHangarMutation((s) => ({
       ...s,
-      secondaryHardpointUnlocked: true,
-      unlockedEvolutions: [...s.unlockedEvolutions, 'evol_beam_pierce'],
+      salvage: 200,
     }));
-    c.updatePilotLoadout(0, { secondaryWeaponId: 'wpn_beam', secondaryEvolutionId: 'evol_beam_pierce' });
+    c.setLoadout(0, {});
+    await internal.storageQueue;
+    expect(c.upgradeMirrorNode('mirror_dual_hardpoint')).toBe(true);
+    await internal.storageQueue;
+    c.setLoadout(0, { secondaryWeaponId: 'wpn_beam' });
     await internal.storageQueue;
 
-    // Overriding Primary with the Secondary weapon swaps the pair (evolutions follow).
+    // Overriding Primary with the Secondary weapon swaps the pair.
     c.startSortie({ p1PrimaryWeapon: 'wpn_beam' });
     let loadout = dbg.getWorldState()!.players[0].loadout;
     expect(loadout.primaryWeaponId).toBe('wpn_beam');
-    expect(loadout.primaryEvolutionId).toBe('evol_beam_pierce');
     expect(loadout.secondaryWeaponId).toBe('wpn_spread');
-    expect(loadout.secondaryEvolutionId).toBeNull();
 
-    // A different weapon replaces Primary (dropping its evolution) and leaves Secondary alone.
+    // A different weapon replaces Primary and leaves Secondary alone.
     c.openTitle();
-    c.startSortie({ p1PrimaryWeapon: 'wpn_flame' });
+    c.startSortie({ p1PrimaryWeapon: 'wpn_rail' });
     loadout = dbg.getWorldState()!.players[0].loadout;
-    expect(loadout.primaryWeaponId).toBe('wpn_flame');
-    expect(loadout.primaryEvolutionId).toBeNull();
+    expect(loadout.primaryWeaponId).toBe('wpn_rail');
     expect(loadout.secondaryWeaponId).toBe('wpn_beam');
-    expect(loadout.secondaryEvolutionId).toBe('evol_beam_pierce');
 
     // Same weapon as Primary: no change at all.
     c.openTitle();
-    c.startSortie({ p1PrimaryWeapon: 'wpn_flame' });
-    expect(dbg.getWorldState()!.players[0].loadout).toMatchObject({ primaryWeaponId: 'wpn_flame', secondaryWeaponId: 'wpn_beam' });
+    c.startSortie({ p1PrimaryWeapon: 'wpn_spread' });
+    expect(dbg.getWorldState()!.players[0].loadout).toMatchObject({ primaryWeaponId: 'wpn_spread', secondaryWeaponId: 'wpn_beam' });
   });
 
   it('Phase 2: restarting mid-run settles the abandoned run before launching the new one', async () => {
@@ -350,45 +365,35 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(snap.save.unlockedAirframes).toEqual(['chassis_balanced']);
   });
 
-  it('v1.0: unlockAirframe crafts locked chassis via blueprint + Salvage through commitHangarMutation and openHangar propagates hangarFocusTarget', async () => {
+  it('v0.4: unlockAirframe crafts locked chassis via pure Salvage (0/300/500/800, zero blueprint/tech gate) and openHangar propagates hangarFocusTarget', async () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
     const internal = c as unknown as ControllerInternals;
 
-    // Fresh save cannot unlock Ironclad (requires Act II boss blueprint + 350 Salvage).
+    // Fresh save (0 Salvage) cannot unlock Ironclad (500 Salvage).
     expect(c.unlockAirframe('chassis_gunship')).toBe(false);
     await internal.storageQueue;
-    expect(dbg.getSnapshot().save.unlockedAirframes).toEqual(['chassis_balanced']);
+    expect(dbg.getSnapshot().saveV3.unlockedAirframes).toEqual(['chassis_balanced']);
 
-    // Victory with full dismantle pays 210 Salvage (no S1 airframe auto-unlock).
+    // Victory with full dismantle pays 210 Salvage (still < 500).
     dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 78 });
     await dbg.forceSettleSector1ForTest({ fullDismantle: true });
-    expect(dbg.getSnapshot().save.salvage).toBe(210);
+    expect(dbg.getSnapshot().saveV3.salvage).toBe(210);
 
-    // Grant Ironclad's Act II boss blueprint durably, first verifying Tech Tier 1 still blocks it.
-    await internal.storage!.commitHangarMutation((s) => ({
-      ...s,
-      unlockedBlueprints: [...s.unlockedBlueprints, 'bp_chassis_gunship'],
-    }));
-    c.updatePilotLoadout(0, {});
-    await internal.storageQueue;
-    expect(c.unlockAirframe('chassis_gunship')).toBe(false);
-    await internal.storageQueue;
-    expect(dbg.getSnapshot().save.unlockedAirframes).toEqual(['chassis_balanced']);
-
-    // Raise Tech Tier to 3 and top up Salvage to 530 (Ironclad costs 500 Salvage in v0.4), then craft via Hangar.
-    await internal.storage!.commitHangarMutation((s) => ({ ...s, techTier: 3, salvage: 530 }));
-    c.updatePilotLoadout(0, {});
+    // Top up Salvage to 530 (Ironclad costs 500 Salvage in v0.4 — ZERO blueprint or tech-tier gate!).
+    await internal.storage!.commitHangarMutation((s) => ({ ...s, salvage: 530 }));
+    c.setLoadout(0, {});
     await internal.storageQueue;
 
     c.openHangar({ tab: 'loadout', focusId: 'chassis_gunship' });
     expect(dbg.getSnapshot().screen).toBe('hangar');
     expect(dbg.getSnapshot().hangarFocusTarget).toEqual({ tab: 'loadout', focusId: 'chassis_gunship' });
 
-    expect(c.unlockAirframe('chassis_gunship')).toBe(true);
+    expect(c.unlockAirframe('chassis_gunship', 0)).toBe(true);
     await internal.storageQueue;
-    expect(dbg.getSnapshot().save.salvage).toBe(30);
-    expect(dbg.getSnapshot().save.unlockedAirframes).toContain('chassis_gunship');
+    expect(dbg.getSnapshot().saveV3.salvage).toBe(30);
+    expect(dbg.getSnapshot().saveV3.unlockedAirframes).toContain('chassis_gunship');
+    expect(dbg.getSnapshot().saveV3.p1Loadout.airframeId).toBe('chassis_gunship');
     expect(c.unlockAirframe('chassis_gunship')).toBe(false); // idempotent
     await internal.storageQueue;
 
@@ -535,53 +540,60 @@ describe('GameController Phase 1 committee regression suite', () => {
 
   /* --- Wave 0 Remediation (WT0-Rem) regression suite ---------------------- */
 
-  it('WT0-Rem (a): boss_spawned calls recordBossReached on Campaign & Drop-In, skips on boss_practice', async () => {
+  it('WT0-Rem (a): boss_spawned calls recordBossReached on Campaign & Drop-In, skips on boss_practice (ZERO rank gate, PAR drafts)', async () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
     const internal = c as unknown as ControllerInternals;
 
-    // Seed Boss Practice unlock (S1 boss unlocked, R4 for Phase 3 + Lv 4) and Act II Cipher for Drop-In.
+    // Seed Boss Practice unlock (S1 boss unlocked, ZERO rank gate for Phase 3 + Lv 6!) and Act II Cipher for Drop-In.
     await internal.storage!.commitHangarMutation((s) => ({
       ...s,
       unlockedBossPractice: ['boss_s1_colossus'],
       unlockedActCiphers: 1,
-      squadronRank: 4,
-      squadronXp: 1_000,
     }));
-    c.updatePilotLoadout(0, {});
+    c.setLoadout(0, {});
     await internal.storageQueue;
 
-    // 1. Boss Practice (Phase 3, Lv 4): starts at boss segment (7), spawns Phase 3 (index 2), does NOT record reach.
+    // 1. Boss Practice (Phase 3, Lv 5): starts at boss segment (7), opens PAR S1 Boon draft at tick 0,
+    //    spawns Phase 3 (index 2) once drafted, and does NOT record reach.
     c.startSortie({
       mode: 'solo',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 3, weaponLevel: 4 },
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 3, weaponLevel: 5 },
     });
     const practiceWorld = dbg.getWorldState()!;
     expect(practiceWorld.timeline.segmentIndex).toBe(7);
-    expect(practiceWorld.players[0].weaponLevel).toBe(4);
+    expect(practiceWorld.players[0].weaponLevel).toBe(5);
+    expect(practiceWorld.rules.maxWeaponLevel).toBe(6);
     expect(practiceWorld.rules.rewardsEnabled).toBe(false);
+    expect(practiceWorld.phase).toBe('RetrofitOffer');
+    c.submitDraftPick(0, 'pick_0');
+    expect(practiceWorld.phase).toBe('Playing');
     internal.stepWorldOnce(practiceWorld, 0, 0);
     await internal.storageQueue;
     expect(practiceWorld.boss.active).toBe(true);
     expect(practiceWorld.boss.phaseIndex).toBe(2);
-    expect(dbg.getSnapshot().save.reachedBossIds).toEqual([]);
-    expect(dbg.getSnapshot().save.unlockedBossPractice).toEqual(['boss_s1_colossus']);
-    expect(dbg.getSnapshot().save.squadronXp).toBe(1_000);
+    expect(dbg.getSnapshot().saveV3.reachedBossIds).toEqual([]);
+    expect(dbg.getSnapshot().saveV3.unlockedBossPractice).toEqual(['boss_s1_colossus']);
 
-    // 2. Drop-In defaults to weaponLevel 3 (clamped <= maxWeaponLevel 3) and records boss reach on boss_spawned.
+    // 2. Act II Drop-In deploys at PAR_BUILD_BY_SECTOR[2] (Lv 4 + 1 pip, 5 drafts) and records boss reach on boss_spawned.
     c.abortToHangar();
     await internal.settlePromise;
     await internal.storageQueue;
-    c.startSortie({ mode: 'solo', sortie: { kind: 'drop_in', act: 2 }, startWeaponLevel: 4 });
+    c.startSortie({ mode: 'solo', sortie: { kind: 'drop_in', act: 2 }, startWeaponLevel: 1 });
     const dropInWorld = dbg.getWorldState()!;
     expect(dropInWorld.rules.kind).toBe('drop_in');
-    expect(dropInWorld.players[0].weaponLevel).toBe(3); // clamped to drop_in maxWeaponLevel = 3
+    expect(dropInWorld.players[0].weaponLevel).toBe(PAR_BUILD_BY_SECTOR[2].parWeaponLevel);
+    expect(dropInWorld.players[0].pProgress).toBe(PAR_BUILD_BY_SECTOR[2].parPips);
+    expect(dropInWorld.rules.maxWeaponLevel).toBe(6);
+    for (let i = 0; i < PAR_BUILD_BY_SECTOR[2].initialDraftQueue.length; i++) {
+      c.submitDraftPick(0, 'pick_0');
+    }
+    expect(dropInWorld.phase).toBe('Playing');
     initSectorTimeline(dropInWorld, dropInWorld.timeline.sectorId, dropInWorld.timeline.sectorIndex, CONTENT_REGISTRY, 7);
     internal.stepWorldOnce(dropInWorld, 0, 0);
     await internal.storageQueue;
-    expect(dbg.getSnapshot().save.reachedBossIds).toContain('boss_s3_rail_fortress');
-    expect(dbg.getSnapshot().save.unlockedBossPractice).toContain('boss_s3_rail_fortress');
-    expect(dbg.getSnapshot().save.squadronXp).toBe(1_000); // Reach-on-Abort safety net pays 0 XP
+    expect(dbg.getSnapshot().saveV3.reachedBossIds).toContain('boss_s3_rail_fortress');
+    expect(dbg.getSnapshot().saveV3.unlockedBossPractice).toContain('boss_s3_rail_fortress');
 
     // 3. Campaign on a fresh save also calls recordBossReached on boss_spawned.
     const c2 = await bootFresh();
@@ -592,8 +604,8 @@ describe('GameController Phase 1 committee regression suite', () => {
     initSectorTimeline(campWorld, 'sec_1_emerald_foothills', 0, CONTENT_REGISTRY, 7);
     internal2.stepWorldOnce(campWorld, 0, 0);
     await internal2.storageQueue;
-    expect(dbg2.getSnapshot().save.reachedBossIds).toContain('boss_s1_colossus');
-    expect(dbg2.getSnapshot().save.unlockedBossPractice).toContain('boss_s1_colossus');
+    expect(dbg2.getSnapshot().saveV3.reachedBossIds).toContain('boss_s1_colossus');
+    expect(dbg2.getSnapshot().saveV3.unlockedBossPractice).toContain('boss_s1_colossus');
   });
 
   it('WT0-Rem (b): foreign_checkpoint_owner keeps foreign checkpoint resumable/discardable across abort, and single-tab new run tombstones old checkpoint', async () => {
@@ -605,7 +617,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     const foreignRunId = foreignCp.ownerRunId;
 
     // Simulate another tab writing foreignCp while this controller has no local checkpoint reference.
-    (c as unknown as { checkpoint: RunCheckpointV2 | null }).checkpoint = null;
+    (c as unknown as { checkpoint: RunCheckpointV3 | null }).checkpoint = null;
     dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 92 });
     const worldB = dbg.getWorldState()!;
     addSalvage(worldB, 75);
@@ -658,17 +670,17 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(snap2.save.salvage).toBe(180);
   });
 
-  it('WT0-Rem (c): resumeCheckpoint preserves frozen LaunchRunSpec (initialRerolls, ownedBlueprints, rules, activeSortieSelection) across Hangar rank-ups', async () => {
+  it('WT0-Rem (c): resumeCheckpoint preserves frozen LaunchRunSpec (initialRerolls, mirrorRanks, rules, activeSortieSelection) across Hangar Mirror upgrades', async () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
     const internal = c as unknown as ControllerInternals;
 
-    // Unlock Act II Cipher while staying at Rank 1 (0 rerolls, 0 blueprints).
+    // Unlock Act II Cipher while staying at 0 Mirror rerolls.
     await internal.storage!.commitHangarMutation((s) => ({ ...s, unlockedActCiphers: 1 }));
-    c.updatePilotLoadout(0, {});
+    c.setLoadout(0, {});
     await internal.storageQueue;
 
-    // Launch a Drop-In sortie at Rank 1 (0 rerolls, 0 blueprints), checkpoint, return to Title.
+    // Launch a Drop-In sortie with 0 rerolls, checkpoint, return to Title.
     c.startSortie({ mode: 'solo', sortie: { kind: 'drop_in', act: 2 } });
     const world1 = dbg.getWorldState()!;
     expect(world1.retrofitOffer.sharedRerollsRemaining).toBe(0);
@@ -680,19 +692,17 @@ describe('GameController Phase 1 committee regression suite', () => {
     c.openTitle();
     expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
 
-    // Upgrade Hangar save durably to Rank 5 (would grant 1 reroll), unlock a blueprint, and mark S3 cleared.
+    // Upgrade Hangar Mirror Rerolls durably to Rank 2 and mark S3 cleared.
     await internal.storage!.commitHangarMutation((s) => ({
       ...s,
-      squadronXp: 2_000,
-      squadronRank: 5,
-      unlockedBlueprints: [...s.unlockedBlueprints, 'bp_mod_shield_graze_siphon'],
+      mirrorRanks: { ...s.mirrorRanks, mirror_rerolls: 2 },
       clearedBossIds: [...s.clearedBossIds, 'boss_s3_rail_fortress'],
     }));
-    c.updatePilotLoadout(0, {});
+    c.setLoadout(0, {});
     await internal.storageQueue;
-    expect(dbg.getSnapshot().save.squadronRank).toBe(5);
+    expect(dbg.getSnapshot().saveV3.mirrorRanks.mirror_rerolls).toBe(2);
 
-    // Resume checkpoint: frozen LaunchRunSpec must win over newer Hangar rank/blueprints.
+    // Resume checkpoint: frozen LaunchRunSpec must win over newer Hangar Mirror ranks.
     c.resumeCheckpoint();
     await internal.storageQueue;
 
@@ -701,87 +711,82 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(snap.screen).toBe('combat');
     expect(snap.sortieSelection).toEqual({ kind: 'drop_in', act: 2 });
     expect(resumed.rules.kind).toBe('drop_in');
-    expect(resumed.rules.maxWeaponLevel).toBe(3);
+    expect(resumed.rules.maxWeaponLevel).toBe(6);
     expect(resumed.retrofitOffer.sharedRerollsRemaining).toBe(0);
     expect(internal.activeLaunchSpec?.initialRerolls).toBe(0);
-    expect(internal.activeLaunchSpec?.ownedBlueprints).toEqual([]);
+    expect(internal.activeLaunchSpec?.mirrorRanks?.mirror_rerolls).toBe(0);
     expect(internal.activeLaunchSpec?.alreadyClearedBossIds).toEqual([]);
     expect(internal.activeLaunchSpec?.sectorStart).toBe('sec_3_foundry_rail');
   });
 
-  it('WT0-Rem (d): D6 rerollsForRank gives 0 shared rerolls at R1-3 and 1 shared token at R4+', async () => {
+  it('WT0-Rem (d): Mirror Tactical Reroll Relay grants 0..3 shared rerolls and Purist contract suppresses them to 0', async () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
     const internal = c as unknown as ControllerInternals;
 
-    // Rank 1 (0 XP) -> 0 rerolls
+    // Rank 0 -> 0 rerolls
     c.startSortie({ mode: 'solo' });
     expect(dbg.getWorldState()!.retrofitOffer.sharedRerollsRemaining).toBe(0);
     c.abortToHangar();
     await internal.settlePromise;
     await internal.storageQueue;
 
-    // Rank 3 (450 XP) -> still 0 rerolls
-    await internal.storage!.commitHangarMutation((s) => ({ ...s, squadronXp: 450, squadronRank: 3 }));
-    c.updatePilotLoadout(0, {});
+    // Upgrade mirror_rerolls to Rank 2 (150 + 250 = 400 Salvage) -> 2 shared reroll tokens
+    await internal.storage!.commitHangarMutation((s) => ({ ...s, salvage: 1_000 }));
+    c.setLoadout(0, {});
+    await internal.storageQueue;
+    expect(c.upgradeMirrorNode('mirror_rerolls')).toBe(true);
+    expect(c.upgradeMirrorNode('mirror_rerolls')).toBe(true);
     await internal.storageQueue;
     c.startSortie({ mode: 'solo' });
-    expect(dbg.getWorldState()!.retrofitOffer.sharedRerollsRemaining).toBe(0);
+    expect(dbg.getWorldState()!.retrofitOffer.sharedRerollsRemaining).toBe(2);
     c.abortToHangar();
     await internal.settlePromise;
     await internal.storageQueue;
 
-    // Rank 4 (1_000 XP) -> 1 shared reroll token
-    await internal.storage!.commitHangarMutation((s) => ({ ...s, squadronXp: 1_000, squadronRank: 4 }));
-    c.updatePilotLoadout(0, {});
+    // Upgrade to Rank 3 (+400 Salvage) -> 3 shared reroll tokens
+    expect(c.upgradeMirrorNode('mirror_rerolls')).toBe(true);
     await internal.storageQueue;
     c.startSortie({ mode: 'solo' });
-    expect(dbg.getWorldState()!.retrofitOffer.sharedRerollsRemaining).toBe(1);
+    expect(dbg.getWorldState()!.retrofitOffer.sharedRerollsRemaining).toBe(3);
+    c.abortToHangar();
+    await internal.settlePromise;
+    await internal.storageQueue;
+
+    // Arm contract_purist_run -> rules.mirrorDisabled === true -> 0 rerolls!
+    expect(c.armContract('contract_purist_run')).toBe(true);
+    await internal.storageQueue;
+    c.startSortie({ mode: 'solo' });
+    const puristWorld = dbg.getWorldState()!;
+    expect(puristWorld.rules.mirrorDisabled).toBe(true);
+    expect(puristWorld.retrofitOffer.sharedRerollsRemaining).toBe(0);
   });
 
-  it('WT0-Rem (e): atomic craft-and-equip rejects cleanly on concurrent salvage spend, enforces loadout validation, and surfaces storage errors', async () => {
+  it('WT0-Rem (e): atomic V3 Hangar mutations reject cleanly on concurrent salvage spend, enforce loadout validation & auto-swap, and surface storage errors', async () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
     const internal = c as unknown as ControllerInternals;
     const playUi = vi.spyOn(internal.audio, 'playUi');
 
-    // Seed generous salvage + blueprints + T2 in controller & durable storage.
-    await internal.storage!.commitHangarMutation((s) => ({
-      ...s,
-      salvage: 500,
-      techTier: 2,
-      unlockedBlueprints: ['bp_mod_shield_graze_siphon', 'bp_chassis_interceptor'],
-    }));
-    c.updatePilotLoadout(0, {});
+    // Seed generous salvage in controller & durable storage.
+    await internal.storage!.commitHangarMutation((s) => ({ ...s, salvage: 500 }));
+    c.setLoadout(0, {});
     await internal.storageQueue;
-    expect(dbg.getSnapshot().save.salvage).toBe(500);
+    expect(dbg.getSnapshot().saveV3.salvage).toBe(500);
 
     // Simulate a concurrent tab spending durable salvage down to 0 while controller's cached save is stale (500)!
     await internal.storage!.commitHangarMutation((s) => ({ ...s, salvage: 0 }));
 
-    // 1. Atomic craftEvolution(id, 0): must NOT equip unowned evolution when durable craft fails!
+    // 1. Atomic upgradeMirrorNode: must NOT upgrade when durable salvage is 0!
     playUi.mockClear();
-    c.craftEvolution('evol_flame_backdraft', 0);
+    c.upgradeMirrorNode('mirror_dual_hardpoint');
     await internal.storageQueue;
     let durable = (await internal.storage!.loadSquadron())!;
-    expect(durable.unlockedEvolutions).toEqual([]);
-    expect(durable.p1Loadout.primaryEvolutionId).toBeNull();
-    expect(durable.p1Loadout.primaryWeaponId).toBe('wpn_spread');
+    expect(durable.mirrorRanks.mirror_dual_hardpoint).toBe(0);
     expect(playUi).toHaveBeenCalledWith('ui_error');
 
-    // 2. Atomic craftModuleTier(id, tier, 0): must NOT equip unowned module on stale-salvage failure!
-    // Re-seed stale cache while durable stays 0.
-    (c as unknown as { save: SquadronSaveV2 }).save = { ...dbg.getSnapshot().save, salvage: 500 };
-    playUi.mockClear();
-    c.craftModuleTier('mod_shield_graze_siphon', 'standard', 0);
-    await internal.storageQueue;
-    durable = (await internal.storage!.loadSquadron())!;
-    expect(durable.unlockedModules.mod_shield_graze_siphon).toBeUndefined();
-    expect(durable.p1Loadout.modules.shield_core).toBeNull();
-    expect(playUi).toHaveBeenCalledWith('ui_error');
-
-    // 3. Atomic unlockAirframe(id, 0): must NOT equip unowned airframe on stale-salvage failure!
-    (c as unknown as { save: SquadronSaveV2 }).save = { ...dbg.getSnapshot().save, salvage: 500 };
+    // 2. Atomic unlockAirframe(id, 0): must NOT equip unowned airframe on stale-salvage failure!
+    (c as unknown as { save: SquadronSaveV3 }).save = { ...dbg.getSnapshot().saveV3, salvage: 500 };
     playUi.mockClear();
     c.unlockAirframe('chassis_interceptor', 0);
     await internal.storageQueue;
@@ -790,52 +795,40 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(durable.p1Loadout.airframeId).toBe('chassis_balanced');
     expect(playUi).toHaveBeenCalledWith('ui_error');
 
-    // 4. Positive atomic craft-and-equip succeeds in one commit when durable salvage is present.
+    // 3. Positive atomic upgradeMirrorNode + unlockAirframe(id, 0) succeed in one commit when durable salvage is present.
     await internal.storage!.commitHangarMutation((s) => ({ ...s, salvage: 600 }));
-    c.updatePilotLoadout(0, {});
+    c.setLoadout(0, {});
     await internal.storageQueue;
-    c.craftEvolution('evol_flame_backdraft', 0);
-    c.craftModuleTier('mod_shield_graze_siphon', 'standard', 0);
-    c.unlockAirframe('chassis_interceptor', 0);
+    c.upgradeMirrorNode('mirror_dual_hardpoint'); // 150
+    c.unlockAirframe('chassis_interceptor', 0); // 300
     await internal.storageQueue;
     durable = (await internal.storage!.loadSquadron())!;
-    expect(durable.salvage).toBe(600 - 120 - 100 - 300);
-    expect(durable.unlockedEvolutions).toContain('evol_flame_backdraft');
-    expect(durable.p1Loadout.primaryWeaponId).toBe('wpn_flame');
-    expect(durable.p1Loadout.primaryEvolutionId).toBe('evol_flame_backdraft');
-    expect(durable.p1Loadout.modules.shield_core).toEqual({ moduleId: 'mod_shield_graze_siphon', tier: 'standard' });
+    expect(durable.salvage).toBe(600 - 150 - 300);
+    expect(durable.mirrorRanks.mirror_dual_hardpoint).toBe(1);
+    expect(durable.unlockedAirframes).toContain('chassis_interceptor');
     expect(durable.p1Loadout.airframeId).toBe('chassis_interceptor');
 
-    // 5. Direct updatePilotLoadout / equipModule enforce ownership, secondary lock, and rank slot capacity.
+    // 4. Direct setLoadout enforces airframe ownership, secondary !== primary, and auto-swaps primary/secondary!
     playUi.mockClear();
-    c.updatePilotLoadout(0, { primaryEvolutionId: 'evol_spread_flak' }); // unowned + wrong base weapon
-    c.updatePilotLoadout(0, { secondaryWeaponId: 'wpn_beam' }); // secondaryHardpointUnlocked === false
-    c.equipModule(0, 'wingman', 'mod_wing_point_defense', 'standard'); // unowned module
+    c.setLoadout(0, { airframeId: 'chassis_phantom' }); // locked -> rejected
+    c.setLoadout(0, { secondaryWeaponId: 'wpn_spread' }); // same as primary -> rejected
     await internal.storageQueue;
     durable = (await internal.storage!.loadSquadron())!;
-    expect(durable.p1Loadout.primaryEvolutionId).toBe('evol_flame_backdraft');
+    expect(durable.p1Loadout.airframeId).toBe('chassis_interceptor');
     expect(durable.p1Loadout.secondaryWeaponId).toBeNull();
-    expect(durable.p1Loadout.modules.wingman).toBeNull();
     expect(playUi).toHaveBeenCalledWith('ui_error');
 
-    // Rank 1 has 2 module slots: equipping 2nd slot succeeds, 3rd slot is rejected!
-    await internal.storage!.commitHangarMutation((s) => ({
-      ...s,
-      unlockedModules: {
-        ...s.unlockedModules,
-        mod_wing_point_defense: ['standard'],
-        mod_ord_salvage_emp: ['standard'],
-      },
-    }));
-    c.equipModule(0, 'wingman', 'mod_wing_point_defense', 'standard');
-    c.equipModule(0, 'ordnance', 'mod_ord_salvage_emp', 'standard'); // 3rd slot blocked at Rank 1 (cap = 2)
+    // Equip valid secondary wpn_rail, then set primary to wpn_rail -> auto-swaps primary/secondary!
+    playUi.mockClear();
+    c.setLoadout(0, { secondaryWeaponId: 'wpn_rail' });
+    c.setLoadout(0, { primaryWeaponId: 'wpn_rail' });
     await internal.storageQueue;
     durable = (await internal.storage!.loadSquadron())!;
-    expect(durable.p1Loadout.modules.shield_core).not.toBeNull();
-    expect(durable.p1Loadout.modules.wingman).toEqual({ moduleId: 'mod_wing_point_defense', tier: 'standard' });
-    expect(durable.p1Loadout.modules.ordnance).toBeNull();
+    expect(durable.p1Loadout.primaryWeaponId).toBe('wpn_rail');
+    expect(durable.p1Loadout.secondaryWeaponId).toBe('wpn_spread');
+    expect(playUi).not.toHaveBeenCalledWith('ui_error');
 
-    // 6. commitHangar surfaces storageWarning + ui_error when storage write rejects (no silent swallow).
+    // 5. commitHangar surfaces storageWarning + ui_error when storage write rejects (no silent swallow).
     playUi.mockClear();
     const failSpy = vi.spyOn(internal.storage!, 'commitHangarMutation').mockRejectedValueOnce(new Error('IDB quota exceeded'));
     c.updateSettings({ muted: true });
@@ -845,32 +838,36 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(playUi).toHaveBeenCalledWith('ui_error');
   });
 
-  it('WT4-Rem P0-4: live Forward Airbase Drop-In (Act II & Act III) opens Draft 1 at init with zero dead frame and passes verifyReplay', async () => {
+  it('WT4-Rem P0-4: live Forward Airbase Drop-In (Act II & Act III) opens PAR_BUILD_BY_SECTOR Draft 1 at init with parPips and passes verifyReplay', async () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
     const internal = c as unknown as ControllerInternals;
     await internal.storage!.commitHangarMutation((s) => ({
       ...s,
       unlockedActCiphers: 2,
-      techTier: 3,
     }));
-    c.updatePilotLoadout(0, {});
+    c.setLoadout(0, {});
     await internal.storageQueue;
 
     for (const act of [2, 3] as const) {
-      const expectedDrafts = act === 2 ? 2 : 4;
+      const par = PAR_BUILD_BY_SECTOR[act === 3 ? 4 : 2];
+      const expectedDrafts = par.initialDraftQueue.length;
       c.startSortie({ mode: 'solo', sortie: { kind: 'drop_in', act } });
       const world = dbg.getWorldState()!;
-      // Draft 1 is immediately active at tick 0 before any stepWorldOnce call!
+      // Draft 1 is immediately active at tick 0 with PAR weapon level & parPips!
       expect(world.tick).toBe(0);
       expect(world.phase).toBe('RetrofitOffer');
+      expect(world.players[0].weaponLevel).toBe(par.parWeaponLevel);
+      expect(world.players[0].pProgress).toBe(par.parPips);
+      expect(world.rules.maxWeaponLevel).toBe(6);
       expect(world.retrofitOffer.active).toBe(true);
       expect(world.retrofitOffer.draftTotal).toBe(expectedDrafts);
       expect(world.retrofitOffer.pendingDrafts).toBe(expectedDrafts);
 
       for (let d = 0; d < expectedDrafts; d++) {
         expect(world.phase).toBe('RetrofitOffer');
-        c.submitRetrofitAction(0, 'pick_0');
+        expect(dbg.getSnapshot().draftOffer.draftKind).toBe(par.initialDraftQueue[d]);
+        c.submitDraftPick(0, 'pick_0');
       }
       expect(world.phase).toBe('Playing');
       expect(world.tick).toBe(0);
@@ -1149,14 +1146,8 @@ describe('GameController Phase 1 committee regression suite', () => {
       ...s,
       threatRankUnlocked: true,
       salvage: 2_000,
-      squadronRank: 2,
-      squadronXp: 200,
-      weaponMastery: {
-        ...s.weaponMastery,
-        wpn_spread: { xp: 200, unlockedNodeIds: [] },
-      },
     }));
-    c.updatePilotLoadout(0, {});
+    c.setLoadout(0, {});
     await internal.storageQueue;
 
     c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 3 } });
@@ -1181,32 +1172,37 @@ describe('GameController Phase 1 committee regression suite', () => {
     await internal.settlePromise;
     await internal.storageQueue;
 
-    // 3. Transactional Hangar mutations: unlockMasteryNode, savePreset, applyPreset, purchaseLivery, equipLivery, armContract.
-    expect(c.unlockMasteryNode('wpn_spread', 0)).toBe(true);
+    // 3. Transactional V3 Hangar mutations: upgradeMirrorNode, setLoadout, purchaseLivery, equipLivery, free armContract + clearContract.
+    expect(c.upgradeMirrorNode('mirror_dual_hardpoint')).toBe(true);
     await internal.storageQueue;
-    expect(dbg.getSnapshot().save.weaponMastery.wpn_spread.unlockedNodeIds).toContain('mastery_spread_n1');
+    expect(dbg.getSnapshot().saveV3.mirrorRanks.mirror_dual_hardpoint).toBe(1);
+    expect(dbg.getSnapshot().saveV3.salvage).toBe(2_000 - 150);
 
-    c.updatePilotLoadout(0, { primaryWeaponId: 'wpn_beam' });
+    c.setLoadout(0, { primaryWeaponId: 'wpn_beam', secondaryWeaponId: 'wpn_seeker' });
     await internal.storageQueue;
-    expect(c.savePreset(0, 'Beam Rig', 0)).toBe(true);
-    await internal.storageQueue;
-    c.updatePilotLoadout(0, { primaryWeaponId: 'wpn_spread' });
-    await internal.storageQueue;
-    expect(c.applyPreset(0, 0)).toBe(true);
-    await internal.storageQueue;
-    expect(dbg.getSnapshot().save.p1Loadout.primaryWeaponId).toBe('wpn_beam');
+    expect(dbg.getSnapshot().saveV3.p1Loadout).toEqual({
+      airframeId: 'chassis_balanced',
+      primaryWeaponId: 'wpn_beam',
+      secondaryWeaponId: 'wpn_seeker',
+    });
 
     expect(c.purchaseLivery('livery_cobalt', 0)).toBe(true);
     await internal.storageQueue;
-    expect(dbg.getSnapshot().save.unlockedLiveries).toContain('livery_cobalt');
-    expect(dbg.getSnapshot().save.equippedLiveries[0]).toBe('livery_cobalt');
+    expect(dbg.getSnapshot().saveV3.unlockedLiveries).toContain('livery_cobalt');
+    expect(dbg.getSnapshot().saveV3.equippedLiveries[0]).toBe('livery_cobalt');
 
+    const salvageBeforeContract = dbg.getSnapshot().saveV3.salvage;
     expect(c.armContract('contract_ghost_flight')).toBe(true);
     await internal.storageQueue;
-    expect(dbg.getSnapshot().save.contracts.armedId).toBe('contract_ghost_flight');
-    expect(c.armContract(null)).toBe(true);
+    expect(dbg.getSnapshot().saveV3.contracts.armedId).toBe('contract_ghost_flight');
+    expect(dbg.getSnapshot().saveV3.salvage).toBe(salvageBeforeContract); // 0 Salvage fee!
+    expect(c.armContract('contract_iron_armada')).toBe(true); // free switch!
     await internal.storageQueue;
-    expect(dbg.getSnapshot().save.contracts.armedId).toBeNull();
+    expect(dbg.getSnapshot().saveV3.contracts.armedId).toBe('contract_iron_armada');
+    expect(dbg.getSnapshot().saveV3.salvage).toBe(salvageBeforeContract);
+    c.clearContract();
+    await internal.storageQueue;
+    expect(dbg.getSnapshot().saveV3.contracts.armedId).toBeNull();
   });
 
   /* --- WT5-Rem-App Remediation Suite (6 P0s, 2 P1s, 1 Nit) ----------------- */
@@ -1467,9 +1463,10 @@ describe('GameController Phase 1 committee regression suite', () => {
     c.mountCanvas(host);
     expect(prepareSectorSpy).toHaveBeenCalledWith('sec_3_foundry_rail', 0);
 
-    // Finish both Act II drafts while prepareSector is still pending!
-    c.submitRetrofitAction(0, 'pick_0');
-    c.submitRetrofitAction(0, 'pick_0');
+    // Finish all 5 Act II PAR drafts while prepareSector is still pending!
+    for (let i = 0; i < PAR_BUILD_BY_SECTOR[2].initialDraftQueue.length; i++) {
+      c.submitDraftPick(0, 'pick_0');
+    }
     expect(dropWorld.phase).toBe('Playing');
     expect(internal.loop.isPaused()).toBe(true); // MUST NOT unpause early!
 
@@ -1521,7 +1518,7 @@ describe('GameController Phase 1 committee regression suite', () => {
       dispose: vi.fn(),
     } as unknown as PixiRenderer;
 
-    // Path 5: Inter-sector RetrofitOffer (S1 -> S2 with < 5 retrofits).
+    // Path 5: Inter-sector post-boss Hammer #1 DraftOffer (S1 boss defeated -> S2).
     c.startSortie({ mode: 'solo' });
     const worldA = dbg.getWorldState()!;
     callLog.length = 0;
@@ -1531,11 +1528,14 @@ describe('GameController Phase 1 committee regression suite', () => {
     asyncMode = true;
     worldA.timeline.sectorIndex = 0;
     worldA.timeline.sectorId = 'sec_1_emerald_foothills';
+    worldA.boss.defeated = true;
+    worldA.boss.timedOut = false;
     worldA.timeline.sectorClearGraceTicks = 1;
     internal.stepWorldOnce(worldA, 0, 0);
 
     expect(worldA.timeline.sectorId).toBe('sec_2_azure_armada');
     expect(worldA.phase).toBe('RetrofitOffer');
+    expect(dbg.getSnapshot().draftOffer.draftKind).toBe('hammer_1');
     expect(internal.loop.isPaused()).toBe(true);
     // onSimTick MUST NOT have seen sec_2_azure_armada prior to prepareSector completing!
     expect(onSimTick).not.toHaveBeenCalled();
@@ -1655,59 +1655,64 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(internal.runId).toBe(campaignRunId);
   });
 
-  it('WT5-Rem P0-6: public startSortie enforces Boss Practice R4 weapon gate & Drop-In locked Lv 3 against opts.startWeaponLevel', async () => {
+  it('WT5-Rem P0-6: public startSortie enforces Boss Practice sector-par weapon floor & Drop-In PAR weapon level against opts.startWeaponLevel', async () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
     const internal = c as unknown as ControllerInternals;
+    const playUi = vi.spyOn(internal.audio, 'playUi');
 
-    // Seed Rank 1 with Boss Practice + Act II Cipher unlocked (R4 Lv 4 perk NOT unlocked).
+    // Seed Boss Practice (S1 & S5) + Act II Cipher (ZERO Squadron Rank gate in v0.4!).
     await internal.storage!.commitHangarMutation((s) => ({
       ...s,
-      squadronRank: 1,
-      squadronXp: 0,
-      unlockedBossPractice: ['boss_s1_colossus'],
+      unlockedBossPractice: ['boss_s1_colossus', 'boss_s5_cryo_carrier'],
       unlockedActCiphers: 1,
     }));
-    c.updatePilotLoadout(0, {});
+    c.setLoadout(0, {});
     await internal.storageQueue;
 
-    // 1. Boss Practice at R1 with opts.startWeaponLevel = 4 MUST stay Lv 3 (cannot bypass R4 gate!).
+    // 1. Boss Practice S5 par is Lv 5: weaponLevel < 5 is rejected, while Phases 1..3 & Lv 5..6 are immediately allowed!
+    playUi.mockClear();
     c.startSortie({
       mode: 'solo',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 3 },
-      startWeaponLevel: 4,
+      sortie: { kind: 'boss_practice', bossId: 'boss_s5_cryo_carrier', phase: 3, weaponLevel: 4 },
     });
-    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(3);
+    expect(dbg.getWorldState()).toBeNull();
+    expect(playUi).toHaveBeenCalledWith('ui_error');
+
+    // Boss Practice S5 Phase 3 at Lv 5 initializes PAR pips (4) and ignores opts.startWeaponLevel = 6!
+    c.startSortie({
+      mode: 'solo',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s5_cryo_carrier', phase: 3, weaponLevel: 5 },
+      startWeaponLevel: 6,
+    });
+    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(5);
+    expect(dbg.getWorldState()!.players[0].pProgress).toBe(PAR_BUILD_BY_SECTOR[4].parPips);
+    expect(dbg.getWorldState()!.rules.practicePhase).toBe(3);
     c.openTitle();
 
-    // 2. Drop-In with opts.startWeaponLevel = 1 MUST stay strictly Lv 3!
+    // Boss Practice S5 Phase 2 at Lv 6 is allowed immediately (pProgress = 0 at MAX).
+    c.startSortie({
+      mode: 'solo',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s5_cryo_carrier', phase: 2, weaponLevel: 6 },
+      startWeaponLevel: 1,
+    });
+    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(6);
+    expect(dbg.getWorldState()!.players[0].pProgress).toBe(0);
+    c.openTitle();
+
+    // 2. Act II Drop-In ignores opts.startWeaponLevel = 1 and launches strictly at PAR S3 Lv 4 (+1 pip)!
     c.startSortie({
       mode: 'solo',
       sortie: { kind: 'drop_in', act: 2 },
       startWeaponLevel: 1,
     });
-    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(3);
+    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(PAR_BUILD_BY_SECTOR[2].parWeaponLevel);
+    expect(dbg.getWorldState()!.players[0].pProgress).toBe(PAR_BUILD_BY_SECTOR[2].parPips);
     c.openTitle();
 
-    // 3. Boss Practice at R4 with weaponLevel = 4 ignores opts.startWeaponLevel = 1 (stays Lv 4).
-    await internal.storage!.commitHangarMutation((s) => ({
-      ...s,
-      squadronRank: 4,
-      squadronXp: 1_000,
-    }));
-    c.updatePilotLoadout(0, {});
-    await internal.storageQueue;
-    c.startSortie({
-      mode: 'solo',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 4 },
-      startWeaponLevel: 1,
-    });
-    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(4);
-    c.openTitle();
-
-    // 4. Campaign still honors explicit opts.startWeaponLevel (and defaults to 1).
-    c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 }, startWeaponLevel: 2 });
-    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(2);
+    // 3. Campaign still honors explicit opts.startWeaponLevel (up to Lv 6) and defaults to 1.
+    c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 }, startWeaponLevel: 5 });
+    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(5);
     c.openTitle();
     c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 } });
     expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(1);
@@ -1761,15 +1766,13 @@ describe('GameController Phase 1 committee regression suite', () => {
       dispose: vi.fn(),
     } as unknown as PixiRenderer;
 
-    // Seed Salvage (for contract entry fee), an owned module, mastery XP, and an unlocked livery.
+    // Seed Salvage (for Mirror upgrades) and an unlocked livery.
     await internal.storage!.commitHangarMutation((s) => ({
       ...s,
       salvage: 2_000,
-      unlockedModules: { ...s.unlockedModules, mod_wing_point_defense: ['standard'] },
-      weaponMastery: { ...s.weaponMastery, wpn_spread: { xp: 200, unlockedNodeIds: [] } },
       unlockedLiveries: [...s.unlockedLiveries, 'livery_amber'],
     }));
-    c.updatePilotLoadout(0, {});
+    c.setLoadout(0, {});
     await internal.storageQueue;
 
     const realCommit = internal.storage!.commitHangarMutation.bind(internal.storage!);
@@ -1784,9 +1787,10 @@ describe('GameController Phase 1 committee regression suite', () => {
 
     // Trigger Hangar edits and IMMEDIATELY start sortie before IndexedDB commits settle!
     c.armContract('contract_ghost_flight');
-    c.equipModule(0, 'wingman', 'mod_wing_point_defense', 'standard');
+    c.upgradeMirrorNode('mirror_dual_hardpoint');
+    c.upgradeMirrorNode('mirror_rerolls');
+    c.setLoadout(0, { secondaryWeaponId: 'wpn_rail' });
     c.equipLivery(0, 'livery_amber');
-    c.unlockMasteryNode('wpn_spread', 0);
     c.startSortie({ mode: 'solo' });
 
     // Launch must wait for pending Hangar commits instead of freezing stale state.
@@ -1800,15 +1804,9 @@ describe('GameController Phase 1 committee regression suite', () => {
     const world = dbg.getWorldState()!;
     expect(world).not.toBeNull();
     expect(world.rules.armedContractId).toBe('contract_ghost_flight');
-    expect(world.players[0].loadout.wingman).toEqual({
-      moduleId: 'mod_wing_point_defense',
-      tier: 'standard',
-    });
-    expect(
-      (internal.activeLaunchSpec?.p1Loadout.primaryMasteryBps ?? 0) > 0 ||
-        (internal.activeLaunchSpec?.p1Loadout.primaryMasteryFlags ?? 0) !== 0,
-    ).toBe(true);
-    expect(dbg.getSnapshot().save.weaponMastery.wpn_spread.unlockedNodeIds).toContain('mastery_spread_n1');
+    expect(world.players[0].loadout.secondaryWeaponId).toBe('wpn_rail');
+    expect(world.retrofitOffer.sharedRerollsRemaining).toBe(1);
+    expect(internal.activeLaunchSpec?.mirrorRanks?.mirror_dual_hardpoint).toBe(1);
     expect(setLiveries).toHaveBeenLastCalledWith('livery_amber', 'livery_amber');
 
     // Cancellation: if user navigates away (openTitle) while startSortie awaits a Hangar commit, launch is cancelled.
@@ -2032,5 +2030,377 @@ describe('GameController Phase 1 committee regression suite', () => {
     c.abortToHangar();
     await internal.settlePromise;
     expect(clearSpy).toHaveBeenCalled();
+  });
+
+  /* --- WT3A v0.4 Production V3 Cutover, Hades Draft, Banners & Mirror Suite --- */
+
+  it('WT3A (1): boots from DB-v2 with legacy checkpoint -> clean V3 reset, preserves settings, exposes hasRetiredLegacyCheckpoint & mirrorNodes', async () => {
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase(STORAGE_DB_NAME);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    });
+
+    // Seed genuine DB-v2 with custom settings, legacy salvage, and legacy V2 checkpoint.
+    await new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open(STORAGE_DB_NAME, 2);
+      open.onupgradeneeded = () => {
+        if (!open.result.objectStoreNames.contains(STORE_NAME)) open.result.createObjectStore(STORE_NAME);
+      };
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        store.put(
+          {
+            ...createDefaultSquadronSave(),
+            salvage: 9_999,
+            settings: {
+              ...createDefaultSquadronSave().settings,
+              reducedFlash: true,
+              colorBlindMode: 'protanopia',
+              masterVolume: 0.35,
+            },
+          },
+          SQUADRON_SAVE_KEY,
+        );
+        store.put(
+          { schemaVersion: 2, ownerRunId: 'legacy_v2_run', runId: 'legacy_v2_run' },
+          RUN_CHECKPOINT_KEY,
+        );
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+    });
+
+    const c = new GameController({ disableRenderer: true });
+    controllers.push(c);
+    await c.init();
+    const snap = c.hudStore.getSnapshot();
+    expect(snap.hasRetiredLegacyCheckpoint).toBe(true);
+    expect(snap.hasResumableCheckpoint).toBe(false);
+    expect(snap.saveV3.schemaVersion).toBe(3);
+    expect(snap.saveV3.salvage).toBe(0);
+    expect(snap.saveV3.unlockedWeapons).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']);
+    expect(snap.saveV3.settings.reducedFlash).toBe(true);
+    expect(snap.saveV3.settings.colorBlindMode).toBe('protanopia');
+    expect(snap.saveV3.settings.masterVolume).toBe(0.35);
+    expect(snap.mirrorNodes).toHaveLength(10);
+    expect(snap.mirrorNodes.every((n) => n.rank === 0 && !n.canAfford)).toBe(true);
+    // Projected legacy HudSnapshot.save stays coherent with V3 truth.
+    expect(snap.save.salvage).toBe(0);
+    expect(snap.save.secondaryHardpointUnlocked).toBe(false);
+  });
+
+  it('WT3A (2): accepts injected StorageAdapterV3 via GameControllerOptions.storage and leaves caller-owned storage open on dispose', async () => {
+    const mem = new MemoryStorageAdapterV3();
+    await mem.commitHangarMutation((s) => ({ ...s, salvage: 500 }));
+    const c = new GameController({ storage: mem, disableRenderer: true });
+    controllers.push(c);
+    await c.init();
+    expect(c.hudStore.getSnapshot().saveV3.salvage).toBe(500);
+    expect(c.upgradeMirrorNode('mirror_vanguard_drop')).toBe(true);
+    await (c as unknown as ControllerInternals).storageQueue;
+    expect(c.hudStore.getSnapshot().saveV3.salvage).toBe(150);
+    expect(c.hudStore.getSnapshot().saveV3.mirrorRanks.mirror_vanguard_drop).toBe(1);
+    c.dispose();
+    // Caller-owned storage stays readable after controller dispose.
+    const persisted = await mem.loadSquadron();
+    expect(persisted?.mirrorRanks.mirror_vanguard_drop).toBe(1);
+    mem.close();
+  });
+
+  it('WT3A (3): Mirror Vanguard Drop launches Campaign tick-0 Starter Boon draft & Purist contract disables all Mirror nodes cleanly', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    await dbg.seedSaveForTest({
+      salvage: 1_500,
+      mirrorRanks: {
+        mirror_vanguard_drop: 1,
+        mirror_rerolls: 2,
+        mirror_reserve_hull: 2,
+        mirror_dual_hardpoint: 1,
+      },
+      p1Loadout: { primaryWeaponId: 'wpn_seeker', secondaryWeaponId: 'wpn_rail' },
+    });
+
+    // 1. Normal Campaign with Vanguard Drop + Rerolls + Reserve Hull + Dual Hardpoint.
+    c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 } });
+    const wNorm = dbg.getWorldState()!;
+    let snap = dbg.getSnapshot();
+    expect(wNorm.phase).toBe('RetrofitOffer');
+    expect(wNorm.rules.maxWeaponLevel).toBe(6);
+    expect(wNorm.rules.mirrorDisabled).toBe(false);
+    expect(wNorm.rules.initialDraftQueue).toEqual(['boon']);
+    expect(wNorm.players[0].lives).toBe(5);
+    expect(wNorm.players[0].loadout.secondaryWeaponId).toBe('wpn_rail');
+    expect(snap.draftOffer.active).toBe(true);
+    expect(snap.draftOffer.draftKind).toBe('boon');
+    expect(snap.draftOffer.sharedRerollsRemaining).toBe(2);
+    expect(snap.draftOffer.options[0]).toHaveLength(3);
+
+    // Reroll once, then pick card 0 -> transitions cleanly to Playing.
+    c.submitDraftPick(0, 'reroll');
+    expect(dbg.getSnapshot().draftOffer.sharedRerollsRemaining).toBe(1);
+    c.submitDraftPick(0, 'pick_0');
+    expect(wNorm.phase).toBe('Playing');
+    expect(dbg.getSnapshot().pilots[0].boons).toHaveLength(1);
+    expect(dbg.getSnapshot().pilots[0].build.totalBoons).toBe(1);
+
+    c.abortToHangar();
+    await internal.settlePromise;
+    await internal.storageQueue;
+
+    // 2. Arm contract_purist_run (free 0-Salvage fee): suppresses ALL Mirror nodes cleanly!
+    expect(c.armContract('contract_purist_run')).toBe(true);
+    await internal.storageQueue;
+    expect(dbg.getSnapshot().saveV3.salvage).toBe(1_500);
+    c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 } });
+    const wPurist = dbg.getWorldState()!;
+    expect(wPurist.rules.mirrorDisabled).toBe(true);
+    expect(wPurist.rules.initialDraftQueue).toEqual([]);
+    expect(wPurist.phase).toBe('Playing');
+    expect(wPurist.players[0].lives).toBe(3);
+    expect(wPurist.players[0].loadout.secondaryWeaponId).toBeNull();
+    expect(wPurist.retrofitOffer.sharedRerollsRemaining).toBe(0);
+  });
+
+  it('WT3A (4): Rich Pilot Build HUD, 2P DraftOffer chosen state, and Debrief boonsTaken / hammersTaken / contractSalvageBonus', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    // Arm a free contract and verify first-completion Contract Salvage bounty (+350 for contract_iron_armada / +250 for contract_graze_master).
+    expect(c.armContract('contract_graze_master')).toBe(true);
+    await internal.storageQueue;
+
+    dbg.startDirectCombat({ mode: 'coop', weapon: 'wpn_spread', startWeaponLevel: 6, seed: 303 });
+    const world = dbg.getWorldState()!;
+
+    // Open a Hades draft in 2P co-op and verify `draftOffer.chosen[0]` updates while P2 is choosing.
+    world.phase = 'RetrofitOffer';
+    world.retrofitOffer.active = true;
+    world.retrofitOffer.draftKind = 'hammer_1';
+    world.retrofitOffer.isBossDraft = true;
+    world.retrofitOffer.pickIndex = 1;
+    world.retrofitOffer.confirmed = [false, false];
+    world.retrofitOffer.draftOptions = [
+      [{ kind: 'hammer_1', id: 'ham1_spread_flak', rarity: 'heroic', sponsorId: null, weaponId: 'wpn_spread', nextRank: 1 }],
+      [{ kind: 'boon', id: 'boon_volt_supercharge', rarity: 'rare', sponsorId: 'volt', weaponId: null, nextRank: 1 }],
+    ];
+    c.submitDraftPick(0, 'pick_0');
+    let snap = dbg.getSnapshot();
+    expect(snap.draftOffer.active).toBe(true);
+    expect(snap.draftOffer.confirmed).toEqual([true, false]);
+    expect(snap.draftOffer.chosen[0]?.id).toBe('ham1_spread_flak');
+    expect(snap.draftOffer.chosen[1]).toBeNull();
+
+    c.submitDraftPick(1, 'pick_0');
+    expect(world.phase).toBe('Playing');
+
+    // Add boons, chillTicks, surplusPCount, and S5 windForceFx -> verify rich `pilots[0].build` HUD!
+    world.players[0].boons.push(
+      { boonId: 'boon_inferno_cinder_shots', rarity: 'rare', rank: 2 },
+      { boonId: 'boon_inferno_thermal_purge', rarity: 'common', rank: 1 },
+      { boonId: 'boon_volt_graze_siphon', rarity: 'heroic', rank: 1 },
+    );
+    world.players[0].surplusPCount = 2;
+    world.players[0].chillTicks = 45;
+    world.boss.windForceFx = -90;
+    world.economy.completedContractIds.push('contract_graze_master');
+    world.economy.bankedRewards.completedContractIds.push('contract_graze_master');
+    internal.stepWorldOnce(world, 0, 0);
+    internal.stepWorldOnce(world, 0, 0);
+
+    snap = dbg.getSnapshot();
+    const p1Build = snap.pilots[0].build;
+    expect(p1Build.hammers).toEqual([{ weaponId: 'wpn_spread', hammerId: 'ham1_spread_flak' }]);
+    expect(p1Build.sponsorCounts).toEqual({ inferno: 2, volt: 1 });
+    expect(p1Build.totalBoons).toBe(3);
+    expect(p1Build.surplusPCount).toBe(2);
+    expect(p1Build.surplusPTarget).toBe(OVERCHARGE_SURPLUS_P_INTERVAL);
+    expect(p1Build.chilled).toBe(true);
+    expect(p1Build.chillTicks).toBeGreaterThan(0);
+    expect(p1Build.windDir).toBe(-1);
+
+    // Positive wind direction maps to +1.
+    world.boss.windForceFx = 90;
+    internal.stepWorldOnce(world, 0, 0);
+    internal.stepWorldOnce(world, 0, 0);
+    expect(dbg.getSnapshot().pilots[0].build.windDir).toBe(1);
+
+    // Settle victory -> Debrief exposes boonsTaken, hammersTaken, contractSalvageBonus (+250), and durable save pays bounty once!
+    await internal.handleSortieEnd('victory');
+    await internal.storageQueue;
+    snap = dbg.getSnapshot();
+    expect(snap.debrief?.hammersTaken).toEqual([{ weaponId: 'wpn_spread', hammerId: 'ham1_spread_flak' }]);
+    expect(snap.debrief?.boonsTaken?.map((b) => b.boonId)).toContain('boon_inferno_cinder_shots');
+    expect(snap.debrief?.boonsTaken?.map((b) => b.boonId)).toContain('boon_volt_supercharge');
+    expect(snap.debrief?.contractSalvageBonus).toBe(250);
+    expect(snap.saveV3.salvage).toBe(250);
+    expect(snap.saveV3.contracts.completedIds).toContain('contract_graze_master');
+    expect(snap.saveV3.contracts.armedId).toBeNull();
+  });
+
+  it('WT3A (5): Arcade Banner HUD lifecycle (sector_start, miniboss_caution, boss_warning, boss_phase, sector_clear) + audioAlertBanners toggle + Boss Practice skip', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    // 1. Campaign tick 1 emits `sector_start` -> 135t banner with `[CHIME]` caption & synced alertBanner!
+    c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 } });
+    const world = dbg.getWorldState()!;
+    internal.stepWorldOnce(world, 0, 0);
+    let snap = dbg.getSnapshot();
+    expect(snap.banner).toMatchObject({
+      kind: 'sector_start',
+      headline: 'EMERALD FOOTHILLS',
+      subtitle: 'ACT I // SECTOR 01',
+      ticksRemaining: 135,
+      totalTicks: 135,
+      audioCaption: '[CHIME]',
+    });
+    expect(snap.alertBanner).toBe('[CHIME] EMERALD FOOTHILLS');
+
+    // Disabling `audioAlertBanners` hides `alertBanner` while keeping visual `banner` active.
+    c.updateSettings({ audioAlertBanners: false });
+    expect(dbg.getSnapshot().banner?.kind).toBe('sector_start');
+    expect(dbg.getSnapshot().alertBanner).toBeNull();
+    c.updateSettings({ audioAlertBanners: true });
+    expect(dbg.getSnapshot().alertBanner).toBe('[CHIME] EMERALD FOOTHILLS');
+
+    // Stepping 135 active sim ticks expires `sector_start` cleanly and clears `alertBanner`.
+    for (let t = 0; t < 135; t++) internal.stepWorldOnce(world, 0, 0);
+    expect(dbg.getSnapshot().banner).toBeNull();
+    expect(dbg.getSnapshot().alertBanner).toBeNull();
+
+    // 1b. Mini-boss segment triggers `miniboss_caution` (90t, `[CHIME]`).
+    initSectorTimeline(world, 'sec_1_emerald_foothills', 0, CONTENT_REGISTRY, 4);
+    world.timeline.segmentTick = 590;
+    internal.stepWorldOnce(world, 0, 0);
+    expect(dbg.getSnapshot().banner).toMatchObject({
+      kind: 'miniboss_caution',
+      headline: 'CAUTION // ELITE UNIT',
+      ticksRemaining: 90,
+      totalTicks: 90,
+      audioCaption: '[CHIME]',
+    });
+    expect(dbg.getSnapshot().alertBanner).toBe('[CHIME] CAUTION // ELITE UNIT');
+
+    // 2. Boss segment triggers `boss_warning` (120t, `[KLAXON]`) and boss_spawned fills codename subtitle.
+    initSectorTimeline(world, 'sec_1_emerald_foothills', 0, CONTENT_REGISTRY, 7);
+    internal.stepWorldOnce(world, 0, 0);
+    snap = dbg.getSnapshot();
+    expect(snap.banner).toMatchObject({
+      kind: 'boss_warning',
+      headline: 'WARNING!',
+      subtitle: 'COLOSSUS // SIEGE CHARGER',
+      ticksRemaining: 120,
+      totalTicks: 120,
+      audioCaption: '[KLAXON]',
+    });
+    expect(snap.alertBanner).toBe('[KLAXON] WARNING!');
+
+    // 3. Boss phase shift (core HP drop across phase threshold) triggers `boss_phase` (48t, `[KLAXON]`).
+    for (let t = 0; t < 125; t++) internal.stepWorldOnce(world, 0, 0);
+    const core = world.pools.enemies.find((e) => e.active && e.uid === world.boss.coreUid)!;
+    core.hpSub = Math.floor(core.maxHpSub * 0.6);
+    internal.stepWorldOnce(world, 0, 0);
+    snap = dbg.getSnapshot();
+    expect(snap.banner).toMatchObject({
+      kind: 'boss_phase',
+      ticksRemaining: 48,
+      totalTicks: 48,
+      audioCaption: '[KLAXON]',
+    });
+
+    // 4. Boss defeat triggers `sector_clear` (164t, `[FANFARE]`).
+    core.hpSub = 0;
+    internal.stepWorldOnce(world, 0, 0);
+    snap = dbg.getSnapshot();
+    expect(snap.banner).toMatchObject({
+      kind: 'sector_clear',
+      headline: 'SECTOR 01 CLEAR',
+      ticksRemaining: 164,
+      totalTicks: 164,
+      audioCaption: '[FANFARE]',
+    });
+    expect(snap.alertBanner).toBe('[FANFARE] SECTOR 01 CLEAR');
+
+    // 5. Boss Practice skips `sector_start` banner!
+    c.abortToHangar();
+    await internal.settlePromise;
+    await internal.storageQueue;
+    await dbg.seedSaveForTest({ unlockedBossPractice: ['boss_s1_colossus'] });
+    c.startSortie({
+      mode: 'solo',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 2 },
+    });
+    const pw = dbg.getWorldState()!;
+    c.submitDraftPick(0, 'pick_0');
+    internal.stepWorldOnce(pw, 0, 0);
+    expect(dbg.getSnapshot().banner?.kind).toBe('boss_warning');
+    expect(dbg.getSnapshot().banner?.kind).not.toBe('sector_start');
+  });
+
+  it('WT3A (6): Boss Practice guarantees 100% zero save diff & untouched campaign checkpoint across launch, draft, abort, and victory', async () => {
+    const { c, internal } = await bootWithBankedCheckpoint(606);
+    const dbg = window.__fireSharkerDebug!;
+    const campaignRunId = internal.runId;
+
+    await dbg.seedSaveForTest({ unlockedBossPractice: ['boss_s1_colossus'] });
+    c.openTitle();
+
+    const saveBefore = JSON.stringify(await dbg.getPersistedSaveForTest());
+    const cpBefore = await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH);
+    expect(cpBefore?.ownerRunId).toBe(campaignRunId);
+
+    // Launch Boss Practice S1 (Phase 1, Lv 2), complete PAR draft, then force victory.
+    c.startSortie({
+      mode: 'solo',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 2 },
+    });
+    c.submitDraftPick(0, 'pick_0');
+    await dbg.forceSettleSector1ForTest({ fullDismantle: true });
+    await internal.storageQueue;
+
+    const saveAfter = JSON.stringify(await dbg.getPersistedSaveForTest());
+    const cpAfter = await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH);
+    expect(saveAfter).toBe(saveBefore);
+    expect(cpAfter?.ownerRunId).toBe(campaignRunId);
+    expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
+  });
+
+  it('WT3A (7): seedSaveForTest maps legacy V2 secondaryHardpointUnlocked -> mirror_dual_hardpoint & startDirectCombat supports Lv 6', async () => {
+    await bootFresh({ disableRenderer: true });
+    const dbg = window.__fireSharkerDebug!;
+
+    await dbg.seedSaveForTest({
+      salvage: 777,
+      secondaryHardpointUnlocked: true,
+    });
+    const persisted = await dbg.getPersistedSaveForTest();
+    expect(persisted?.schemaVersion).toBe(3);
+    expect(persisted?.salvage).toBe(777);
+    expect(persisted?.mirrorRanks.mirror_dual_hardpoint).toBe(1);
+
+    dbg.startDirectCombat({
+      mode: 'solo',
+      weapon: 'wpn_rail',
+      secondaryWeaponId: 'wpn_seeker',
+      startWeaponLevel: 6,
+      seed: 909,
+    });
+    const w = dbg.getWorldState()!;
+    expect(w.players[0].weaponLevel).toBe(6);
+    expect(w.players[0].loadout.primaryWeaponId).toBe('wpn_rail');
+    expect(w.players[0].loadout.secondaryWeaponId).toBe('wpn_seeker');
   });
 });
