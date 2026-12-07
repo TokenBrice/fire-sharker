@@ -83,7 +83,7 @@ export const SQUADRON_BACKUP_V2_KEY = 'squadron_save_backup_v2';
 export const RUN_CHECKPOINT_KEY = 'run_checkpoint';
 export const TAB_LOCK_CHANNEL = 'fire_sharker_tab_lock';
 export const WRITER_BUILD = '1.0.0';
-export const WRITER_BUILD_V3 = '0.4.0';
+export const WRITER_BUILD_V3 = '0.5.0';
 
 export const MEMORY_DURABILITY_WARNING =
   'Storage unavailable (private browsing) — progress will not persist after closing this tab.';
@@ -631,6 +631,105 @@ function unionAll<T>(a: readonly T[], b: readonly T[]): T[] {
   return Array.from(new Set<T>([...a, ...b]));
 }
 
+const LEGACY_MASTERY_NODE_MAP: Readonly<Record<string, string>> = {
+  mastery_rail_n1: 'mastery_flamer_n1',
+  mastery_rail_n2: 'mastery_flamer_n2',
+  mastery_rail_n3: 'mastery_flamer_n3',
+  mastery_rail_n4: 'mastery_flamer_n4',
+  mastery_rail_n5: 'mastery_flamer_n5',
+};
+
+const LEGACY_HAMMER_ID_MAP: Readonly<Record<string, string>> = {
+  ham1_rail_ricochet: 'ham1_flamer_hydra_sweep',
+  ham1_rail_rupture: 'ham1_flamer_crown_nova',
+  ham1_rail_twin_bore: 'ham1_flamer_twin_core',
+  ham2_rail_executioner: 'ham2_flamer_scorch_trail',
+  ham2_rail_hyper_resonance: 'ham2_flamer_dragon_focus',
+  ham2_rail_tungsten_core: 'ham2_flamer_solar_crown',
+};
+
+/** Maps legacy v0.4 `'wpn_rail'` → `'wpn_flamer'` and validates known `WeaponId`s. */
+export function migrateLegacyWeaponId(raw: unknown): WeaponId | null {
+  if (typeof raw !== 'string') return null;
+  if (raw === 'wpn_rail') return 'wpn_flamer';
+  return WEAPONS[raw as WeaponId] !== undefined ? (raw as WeaponId) : null;
+}
+
+/** Maps legacy `'mastery_rail_n1'..'mastery_rail_n5'` → `'mastery_flamer_n1'..'mastery_flamer_n5'`. */
+export function migrateLegacyMasteryNodeId(id: string): string {
+  return LEGACY_MASTERY_NODE_MAP[id] ?? id;
+}
+
+/** Maps legacy `'ham1_rail_*'` / `'ham2_rail_*'` hammer IDs onto their v0.5 `'wpn_flamer'` equivalents. */
+export function migrateLegacyHammerId(id: string): string {
+  const mapped = LEGACY_HAMMER_ID_MAP[id];
+  if (mapped !== undefined) return mapped;
+  if (id.startsWith('ham1_rail_')) return 'ham1_flamer_hydra_sweep';
+  if (id.startsWith('ham2_rail_')) return 'ham2_flamer_scorch_trail';
+  return id;
+}
+
+function migrateUnlockedWeaponList(raw: unknown, required: readonly WeaponId[]): WeaponId[] {
+  const mapped = strArray(raw).map((entry) => (entry === 'wpn_rail' ? 'wpn_flamer' : entry)) as WeaponId[];
+  return unionAll(mapped, required);
+}
+
+function migrateWeaponMasteryXp(raw: unknown): Partial<Record<WeaponId, number>> {
+  const out: Partial<Record<WeaponId, number>> = {};
+  if (!isRecord(raw)) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+    const id = migrateLegacyWeaponId(k);
+    if (id === null) continue;
+    out[id] = (out[id] ?? 0) + v;
+  }
+  return out;
+}
+
+function migrateResolvedLoadoutWeapons(raw: unknown): unknown {
+  if (!isRecord(raw)) return raw;
+  const primaryLegacy = raw.primaryWeaponId === 'wpn_rail';
+  const secondaryLegacy = raw.secondaryWeaponId === 'wpn_rail';
+  if (!primaryLegacy && !secondaryLegacy) return raw;
+  return {
+    ...raw,
+    ...(primaryLegacy ? { primaryWeaponId: 'wpn_flamer' } : {}),
+    ...(secondaryLegacy ? { secondaryWeaponId: 'wpn_flamer' } : {}),
+  };
+}
+
+function migrateCheckpointWorldSnapshot(raw: unknown): unknown {
+  if (!isRecord(raw) || !Array.isArray(raw.players)) return raw;
+  let changed = false;
+  const players = raw.players.map((p: unknown) => {
+    if (!isRecord(p)) return p;
+    let pChanged = false;
+    const nextLoadout = migrateResolvedLoadoutWeapons(p.loadout);
+    if (nextLoadout !== p.loadout) pChanged = true;
+
+    let nextHammers = p.hammers;
+    if (Array.isArray(p.hammers)) {
+      let hammersChanged = false;
+      const mappedHammers = p.hammers.map((h: unknown) => {
+        if (!isRecord(h)) return h;
+        const nextWeaponId = h.weaponId === 'wpn_rail' ? 'wpn_flamer' : h.weaponId;
+        const nextHammerId = typeof h.hammerId === 'string' ? migrateLegacyHammerId(h.hammerId) : h.hammerId;
+        if (nextWeaponId === h.weaponId && nextHammerId === h.hammerId) return h;
+        hammersChanged = true;
+        return { ...h, weaponId: nextWeaponId, hammerId: nextHammerId };
+      });
+      if (hammersChanged) {
+        nextHammers = mappedHammers;
+        pChanged = true;
+      }
+    }
+    if (!pChanged) return p;
+    changed = true;
+    return { ...p, loadout: nextLoadout, hammers: nextHammers };
+  });
+  return changed ? { ...raw, players } : raw;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -701,7 +800,7 @@ function creditRewards(
     wpn_flame: { ...base.weaponMastery.wpn_flame },
     wpn_beam: { ...base.weaponMastery.wpn_beam },
     wpn_seeker: { ...(base.weaponMastery.wpn_seeker ?? emptyMastery) },
-    wpn_rail: { ...(base.weaponMastery.wpn_rail ?? emptyMastery) },
+    wpn_flamer: { ...(base.weaponMastery.wpn_flamer ?? emptyMastery) },
   };
   for (const id of Object.keys(totalMastery) as WeaponId[]) {
     if (mastery[id] === undefined) continue;
@@ -761,7 +860,7 @@ function migrateRewards(raw: unknown): BankedRunRewards {
     newBlueprints: strArray(raw.newBlueprints) as BlueprintId[],
     clearedBossIds: strArray(raw.clearedBossIds) as BossId[],
     reachedBossIds: strArray(raw.reachedBossIds) as BossId[],
-    weaponMasteryXp: numRecord(raw.weaponMasteryXp) as Partial<Record<WeaponId, number>>,
+    weaponMasteryXp: migrateWeaponMasteryXp(raw.weaponMasteryXp),
     completedContractIds: strArray(raw.completedContractIds) as ContractId[],
     trueClear: bool(raw.trueClear, false),
   };
@@ -801,7 +900,7 @@ function createDefaultMastery(): Record<WeaponId, WeaponMasteryEntry> {
     wpn_flame: { xp: 0, unlockedNodeIds: [] },
     wpn_beam: { xp: 0, unlockedNodeIds: [] },
     wpn_seeker: { xp: 0, unlockedNodeIds: [] },
-    wpn_rail: { xp: 0, unlockedNodeIds: [] },
+    wpn_flamer: { xp: 0, unlockedNodeIds: [] },
   };
 }
 
@@ -870,18 +969,12 @@ function migrateLoadout(raw: unknown, fallback: PilotLoadout): PilotLoadout {
     typeof raw.airframeId === 'string' && AIRFRAMES[raw.airframeId as AirframeId] !== undefined
       ? (raw.airframeId as AirframeId)
       : fallback.airframeId;
-  const primaryWeaponId: WeaponId =
-    typeof raw.primaryWeaponId === 'string' && WEAPONS[raw.primaryWeaponId as WeaponId] !== undefined
-      ? (raw.primaryWeaponId as WeaponId)
-      : fallback.primaryWeaponId;
+  const primaryWeaponId: WeaponId = migrateLegacyWeaponId(raw.primaryWeaponId) ?? fallback.primaryWeaponId;
   let primaryEvolutionId: EvolutionId | null =
     typeof raw.primaryEvolutionId === 'string' && EVOLUTIONS[raw.primaryEvolutionId as EvolutionId]?.baseWeaponId === primaryWeaponId
       ? (raw.primaryEvolutionId as EvolutionId)
       : null;
-  let secondaryWeaponId: WeaponId | null =
-    typeof raw.secondaryWeaponId === 'string' && WEAPONS[raw.secondaryWeaponId as WeaponId] !== undefined
-      ? (raw.secondaryWeaponId as WeaponId)
-      : null;
+  let secondaryWeaponId: WeaponId | null = migrateLegacyWeaponId(raw.secondaryWeaponId);
   let secondaryEvolutionId: EvolutionId | null =
     typeof raw.secondaryEvolutionId === 'string' &&
     secondaryWeaponId !== null &&
@@ -951,12 +1044,15 @@ function migrateUnlockedModules(raw: unknown): Partial<Record<ModuleId, readonly
 function migrateMastery(raw: unknown): Record<WeaponId, WeaponMasteryEntry> {
   const out = createDefaultMastery();
   if (!isRecord(raw)) return out;
-  for (const wpn of STARTER_WEAPONS) {
-    const entry = raw[wpn];
-    if (!isRecord(entry)) continue;
+  for (const [rawKey, entry] of Object.entries(raw)) {
+    const wpn = migrateLegacyWeaponId(rawKey);
+    if (wpn === null || !isRecord(entry)) continue;
+    const addXp = Math.max(0, num(entry.xp, 0));
+    const remappedNodes = strArray(entry.unlockedNodeIds).map(migrateLegacyMasteryNodeId);
+    const prev = out[wpn];
     out[wpn] = {
-      xp: Math.max(0, num(entry.xp, 0)),
-      unlockedNodeIds: Array.from(new Set(strArray(entry.unlockedNodeIds))),
+      xp: prev.xp + addXp,
+      unlockedNodeIds: unionAll(prev.unlockedNodeIds, remappedNodes),
     };
   }
   return out;
@@ -1011,7 +1107,7 @@ export function migrateV1toV2(raw: unknown): SquadronSaveV2 | null {
     unlockedBlueprints: strArray(raw.unlockedBlueprints) as BlueprintId[],
     unlockedAirframes: strArray(raw.unlockedAirframes) as AirframeId[],
     secondaryHardpointUnlocked: true,
-    unlockedWeapons: unionAll(strArray(raw.unlockedWeapons) as WeaponId[], STARTER_WEAPONS),
+    unlockedWeapons: migrateUnlockedWeaponList(raw.unlockedWeapons, STARTER_WEAPONS),
     unlockedEvolutions: strArray(raw.unlockedEvolutions) as EvolutionId[],
     unlockedModules: migrateUnlockedModules(raw.unlockedModules),
     unlockedActCiphers: num(raw.unlockedActCiphers, 0),
@@ -1123,7 +1219,7 @@ export function migrateSquadronSave(raw: unknown): SquadronSaveV2 | null {
     unlockedBlueprints: strArray(raw.unlockedBlueprints) as BlueprintId[],
     unlockedAirframes: strArray(raw.unlockedAirframes) as AirframeId[],
     secondaryHardpointUnlocked: bool(raw.secondaryHardpointUnlocked, false),
-    unlockedWeapons: unionAll(strArray(raw.unlockedWeapons) as WeaponId[], STARTER_WEAPONS),
+    unlockedWeapons: migrateUnlockedWeaponList(raw.unlockedWeapons, STARTER_WEAPONS),
     unlockedEvolutions: strArray(raw.unlockedEvolutions) as EvolutionId[],
     unlockedModules: migrateUnlockedModules(raw.unlockedModules),
     unlockedActCiphers: num(raw.unlockedActCiphers, 0),
@@ -1235,8 +1331,12 @@ function decodeLaunchSpec(
     sectorStart: (typeof raw.sectorStart === 'string' ? raw.sectorStart : fallback.sectorStart) as SectorId,
     startWeaponLevel,
     initialAutofire: [Boolean(af[0]), Boolean(af[1])],
-    p1Loadout: (isRecord(raw.p1Loadout) ? raw.p1Loadout : fallback.p1Loadout) as unknown as ResolvedPilotLoadout,
-    p2Loadout: (isRecord(raw.p2Loadout) ? raw.p2Loadout : fallback.p2Loadout) as unknown as ResolvedPilotLoadout | null,
+    p1Loadout: (isRecord(raw.p1Loadout)
+      ? migrateResolvedLoadoutWeapons(raw.p1Loadout)
+      : fallback.p1Loadout) as unknown as ResolvedPilotLoadout,
+    p2Loadout: (isRecord(raw.p2Loadout)
+      ? migrateResolvedLoadoutWeapons(raw.p2Loadout)
+      : fallback.p2Loadout) as unknown as ResolvedPilotLoadout | null,
     ownedBlueprints: strArray(raw.ownedBlueprints) as BlueprintId[],
     ...(raw.alreadyClearedBossIds !== undefined
       ? { alreadyClearedBossIds: strArray(raw.alreadyClearedBossIds) as BossId[] }
@@ -1260,8 +1360,10 @@ function decodeCheckpoint(raw: unknown): RunCheckpointV2 | null {
     : [];
   const nextSectorId = (typeof raw.nextSectorId === 'string' ? raw.nextSectorId : 'sec_1_emerald_foothills') as SectorId;
   const seed = num(raw.seed, 0);
-  const p1LoadoutSnapshot = raw.p1LoadoutSnapshot as unknown as ResolvedPilotLoadout;
-  const p2LoadoutSnapshot = (raw.p2LoadoutSnapshot ?? null) as unknown as ResolvedPilotLoadout | null;
+  const p1LoadoutSnapshot = migrateResolvedLoadoutWeapons(raw.p1LoadoutSnapshot) as unknown as ResolvedPilotLoadout;
+  const p2LoadoutSnapshot = (raw.p2LoadoutSnapshot !== null && raw.p2LoadoutSnapshot !== undefined
+    ? migrateResolvedLoadoutWeapons(raw.p2LoadoutSnapshot)
+    : null) as unknown as ResolvedPilotLoadout | null;
   const validMaxSector =
     typeof raw.maxSectorIndex === 'number' && Number.isFinite(raw.maxSectorIndex) && raw.maxSectorIndex >= 0
       ? raw.maxSectorIndex
@@ -1288,7 +1390,7 @@ function decodeCheckpoint(raw: unknown): RunCheckpointV2 | null {
     launchSpec,
     p1LoadoutSnapshot,
     p2LoadoutSnapshot,
-    worldSnapshot: raw.worldSnapshot,
+    worldSnapshot: migrateCheckpointWorldSnapshot(raw.worldSnapshot),
     inputLog: Array.isArray(raw.inputLog) ? raw.inputLog.filter((x): x is number => typeof x === 'number') : [],
     retrofitCommands,
     bankedRewards: migrateRewards(raw.bankedRewards),
@@ -2037,10 +2139,7 @@ function migrateLoadoutV3(raw: unknown, fallback: PilotLoadoutV3): PilotLoadoutV
     typeof raw.airframeId === 'string' && AIRFRAMES[raw.airframeId as AirframeId] !== undefined
       ? (raw.airframeId as AirframeId)
       : fallback.airframeId;
-  const primaryWeaponId: WeaponId =
-    typeof raw.primaryWeaponId === 'string' && WEAPONS[raw.primaryWeaponId as WeaponId] !== undefined
-      ? (raw.primaryWeaponId as WeaponId)
-      : fallback.primaryWeaponId;
+  const primaryWeaponId: WeaponId = migrateLegacyWeaponId(raw.primaryWeaponId) ?? fallback.primaryWeaponId;
   return { airframeId, primaryWeaponId, secondaryWeaponId: null };
 }
 
@@ -2103,7 +2202,8 @@ export function normalizeSquadronSaveV3(raw: unknown): SquadronSaveV3 | null {
     salvage: Math.max(0, num(raw.salvage, 0)),
     mirrorRanks: migrateMirrorRanks(raw.mirrorRanks),
     unlockedAirframes: unionAll(strArray(raw.unlockedAirframes) as AirframeId[], ['chassis_balanced']),
-    unlockedWeapons: unionAll(strArray(raw.unlockedWeapons) as WeaponId[], V04_STARTER_WEAPON_IDS),
+    unlockedWeapons: migrateUnlockedWeaponList(raw.unlockedWeapons, V04_STARTER_WEAPON_IDS),
+    ...(isRecord(raw.weaponMastery) ? { weaponMastery: migrateMastery(raw.weaponMastery) } : {}),
     unlockedLiveries,
     equippedLiveries,
     contracts: {
@@ -2233,8 +2333,10 @@ function decodeCheckpointV3(raw: unknown): RunCheckpointV3 | null {
     : [];
   const nextSectorId = (typeof raw.nextSectorId === 'string' ? raw.nextSectorId : 'sec_1_emerald_foothills') as SectorId;
   const seed = num(raw.seed, 0);
-  const p1LoadoutSnapshot = raw.p1LoadoutSnapshot as unknown as ResolvedPilotLoadout;
-  const p2LoadoutSnapshot = (raw.p2LoadoutSnapshot ?? null) as unknown as ResolvedPilotLoadout | null;
+  const p1LoadoutSnapshot = migrateResolvedLoadoutWeapons(raw.p1LoadoutSnapshot) as unknown as ResolvedPilotLoadout;
+  const p2LoadoutSnapshot = (raw.p2LoadoutSnapshot !== null && raw.p2LoadoutSnapshot !== undefined
+    ? migrateResolvedLoadoutWeapons(raw.p2LoadoutSnapshot)
+    : null) as unknown as ResolvedPilotLoadout | null;
   const validMaxSector =
     typeof raw.maxSectorIndex === 'number' && Number.isFinite(raw.maxSectorIndex) && raw.maxSectorIndex >= 0
       ? raw.maxSectorIndex
@@ -2261,7 +2363,7 @@ function decodeCheckpointV3(raw: unknown): RunCheckpointV3 | null {
     launchSpec,
     p1LoadoutSnapshot,
     p2LoadoutSnapshot,
-    worldSnapshot: raw.worldSnapshot,
+    worldSnapshot: migrateCheckpointWorldSnapshot(raw.worldSnapshot),
     inputLog: Array.isArray(raw.inputLog) ? raw.inputLog.filter((x): x is number => typeof x === 'number') : [],
     retrofitCommands,
     bankedRewards: migrateRewards(raw.bankedRewards),

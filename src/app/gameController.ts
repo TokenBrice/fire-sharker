@@ -86,6 +86,7 @@ import {
 } from '@sim/constants';
 import type { WorldState } from '@sim/state/world';
 import {
+  INPUT_BIT,
   computeStateHash,
   deserializeWorldState,
   serializeWorldState,
@@ -128,6 +129,7 @@ import {
   createStorageAdapterV3,
   exportSaveJsonV3,
   importSaveJsonV3,
+  migrateLegacyWeaponId,
   type HangarMutationResultV3,
   type SettlementCommitRequestV3,
   type StorageAdapterV3,
@@ -428,7 +430,7 @@ function projectV3ToLegacySaveV2(saveV3: SquadronSaveV3): SquadronSaveV2 {
       wpn_flame: emptyMastery,
       wpn_beam: emptyMastery,
       wpn_seeker: emptyMastery,
-      wpn_rail: emptyMastery,
+      wpn_flamer: emptyMastery,
     },
     unlockedLiveries: [...saveV3.unlockedLiveries],
     equippedLiveries: [saveV3.equippedLiveries[0], saveV3.equippedLiveries[1]],
@@ -3008,7 +3010,10 @@ export class GameController implements GameActions {
           if (override === undefined) return { ...base, secondaryWeaponId: null };
           return {
             airframeId: override.airframeId ?? base.airframeId,
-            primaryWeaponId: override.primaryWeaponId ?? base.primaryWeaponId,
+            primaryWeaponId:
+              override.primaryWeaponId !== undefined
+                ? (migrateLegacyWeaponId(override.primaryWeaponId) ?? base.primaryWeaponId)
+                : base.primaryWeaponId,
             secondaryWeaponId: null,
           };
         };
@@ -3193,6 +3198,7 @@ export class GameController implements GameActions {
       swapRampTicksRemaining: p.swapRampTicksRemaining,
       avionicsCooldownRemaining: p.avionicsCooldownRemaining,
       autofireEnabled: p.autofireEnabled,
+      focusHeld: (p.prevInputMask & INPUT_BIT.FOCUS) !== 0,
       retrofits: [...p.retrofits],
       boons: p.boons.map((b) => ({ ...b })),
       build: this.pilotBuildHud(p, world),
@@ -3382,8 +3388,8 @@ export class GameController implements GameActions {
       pilots:
         world === null
           ? [
-              { ...createEmptyPilotHud(0), airframeId: this.save.p1Loadout.airframeId },
-              { ...createEmptyPilotHud(1), airframeId: this.save.p2Loadout.airframeId },
+              { ...createEmptyPilotHud(0), airframeId: this.save.p1Loadout.airframeId, focusHeld: false },
+              { ...createEmptyPilotHud(1), airframeId: this.save.p2Loadout.airframeId, focusHeld: false },
             ]
           : [
               this.pilotHud(at(world.players, 0), world, maxWeaponLevel),

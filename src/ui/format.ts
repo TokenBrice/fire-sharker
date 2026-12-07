@@ -26,29 +26,28 @@ import {
   BPS_ONE,
   MAX_WEAPON_LEVEL,
   OVERCHARGE_SURPLUS_P_INTERVAL,
-  P_SUBSTEP_CAP_BPS,
-  P_SUBSTEP_DMG_BONUS_BPS,
   TICK_HZ,
   pIconsRequiredForNextTier,
+  substepBonusBps,
 } from '@sim/constants';
-export { pIconsRequiredForNextTier };
+export { pIconsRequiredForNextTier, substepBonusBps };
 
 /** Short cabinet labels (the string table carries the long marketing names). */
 export const WEAPON_SHORT: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'SPREAD',
-  wpn_flame: 'SHARK FIRE',
+  wpn_flame: 'SHARK TORCH',
   wpn_beam: 'BEAM',
   wpn_seeker: 'SEEKER',
-  wpn_rail: 'RAIL',
+  wpn_flamer: 'FLAMER',
 };
 
 /** Weapon identity colour token (matches the 5-path CVD-verified in-playfield shot hue families). */
-export const WEAPON_HUE: Readonly<Record<WeaponId, 'cyan' | 'amber' | 'emerald' | 'lime' | 'cobalt'>> = {
+export const WEAPON_HUE: Readonly<Record<WeaponId, 'cyan' | 'cobalt' | 'emerald' | 'lime' | 'crimson'>> = {
   wpn_spread: 'cyan',
-  wpn_flame: 'amber',
+  wpn_flame: 'cobalt',
   wpn_beam: 'emerald',
   wpn_seeker: 'lime',
-  wpn_rail: 'cobalt',
+  wpn_flamer: 'crimson',
 };
 
 export const WEAPON_ORDER: readonly WeaponId[] = [
@@ -56,7 +55,7 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
   'wpn_flame',
   'wpn_beam',
   'wpn_seeker',
-  'wpn_rail',
+  'wpn_flamer',
 ];
 
 export const SPONSOR_TONE: Readonly<Record<SponsorId, 'amber' | 'cyan' | 'emerald' | 'cobalt' | 'violet'>> = {
@@ -450,19 +449,19 @@ export function fitPlayfieldDisplay(
 
 /** Plain-English archetype tagline per weapon (title cards). */
 export const WEAPON_TAGLINE: Readonly<Record<WeaponId, string>> = {
-  wpn_spread: 'FULL-SCREEN FAN · CROWD CONTROL',
-  wpn_flame: 'CLOSE-TO-MID TORRENT · PIERCING BURN',
-  wpn_beam: 'FULL-SCREEN LASER · PIERCING FOCUS',
-  wpn_seeker: 'HOMING SWARM · OFF-AXIS LOCK',
-  wpn_rail: 'SUPERSONIC SABOT · ARMOR PENETRATION',
+  wpn_spread: '3-CLASS BALLISTIC FAN · CROWD CONTROL',
+  wpn_flame: 'COBALT PLASMA WALL · ARMOR-MELT BRAWLER',
+  wpn_beam: 'HOLLOW-RAIL LASER · INFINITE CORE PIERCE',
+  wpn_seeker: '100% HOMING SWARM · CRUISE LOCK-ON',
+  wpn_flamer: 'STATIC CORE · 120° SWEEPING INFERNO',
 };
 
 const PATTERN_UNIT: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'WAY',
-  wpn_flame: 'PLUME',
+  wpn_flame: 'NOZZLE',
   wpn_beam: 'LANE',
   wpn_seeker: 'POD',
-  wpn_rail: 'RAIL',
+  wpn_flamer: 'STREAM',
 };
 
 const clampLevel = (level: number): WeaponLevel =>
@@ -539,10 +538,20 @@ export function nextLevelHint(
   return `NEXT: ${weaponPatternLabel(id, lv + 1)} · ${pIconsRemaining(lv, pProgress, maxLevel)} P`;
 }
 
-/** Active sub-step overdrive bonus in bps (+4% per intermediate P pip, capped at +10% = 1_000 bps). */
+/** Active sub-step overdrive bonus in bps using the canonical proportional zero-dead-pip sim formula. */
 export function overdriveBps(level: number, pProgress: number, maxLevel: WeaponLevel = MAX_WEAPON_LEVEL): number {
-  if (clampLevel(level) >= maxLevel) return 0;
-  return Math.min(P_SUBSTEP_CAP_BPS, Math.max(0, Math.floor(pProgress)) * P_SUBSTEP_DMG_BONUS_BPS);
+  const lv = clampLevel(level);
+  if (lv >= maxLevel) return 0;
+  return substepBonusBps(Math.max(0, Math.floor(pProgress)), lv, maxLevel);
+}
+
+/** Compact overdrive percentage readout (e.g. `500` → `"+5%"`, `333` → `"+3.3%"`, `250` → `"+2.5%"`). */
+export function formatOverdrivePercent(bps: number): string {
+  const safe = Math.max(0, Math.floor(bps));
+  if (safe % 100 === 0) return `+${safe / 100}%`;
+  const tenths = Math.round(safe / 10);
+  if (tenths % 10 === 0) return `+${tenths / 10}%`;
+  return `+${(tenths / 10).toFixed(1)}%`;
 }
 
 /** Compact Lv 6 Pom Overcharge label (`"POM 2/3"`). */

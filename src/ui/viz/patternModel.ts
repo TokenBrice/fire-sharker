@@ -1,9 +1,14 @@
-// Fire Sharker v0.4 — pure, deterministic 5-weapon 6-level pattern mini-emitter for `ShotPatternPreview`.
+// Fire Sharker v0.5 — pure, deterministic 5-weapon 6-level pattern mini-emitter for `ShotPatternPreview`.
 //
 // Reads the REAL `WEAPONS` / `EVOLUTIONS` tables and reuses the sim's integer angle LUTs + `fanOffset`,
-// so the preview geometry matches the shipped emitters (fan angles, lane offsets, cadence, range caps,
-// homing seeker curves, and 4th-shot Cobalt Hyper-Sabot Mach rings).
-// Zero DOM, zero React — unit-tested for reach parity across all 5 weapons & 6 levels.
+// so the preview geometry matches the shipped emitters:
+//   - wpn_spread : 3-class ballistic storm (Heavy Spears, rotated Razor Chevrons, Horizon Crescents)
+//   - wpn_flame  : Cobalt Shark Plasma Torch with per-tier growing hard range wall (170 -> 260 px)
+//   - wpn_beam   : Monumental hollow-rail Emerald Prism Laser (6 -> 20 px core + flanking rails)
+//   - wpn_seeker : 100% homing Volt-Seeker Swarm (lateral wing-pod launches + Cruise Seekers + curved contrails)
+//   - wpn_flamer : 1989 Fire Shark Flamer (static 0° center core + continuous back-and-forth triangle-wave flanks)
+//
+// Zero DOM, zero React — unit-tested for reach & kinematic parity across all 5 weapons & 6 levels.
 import {
   getWeaponTier,
   type EvolutionBehaviorDef,
@@ -11,6 +16,7 @@ import {
   type ProjectileEmitterDef,
   type WeaponId,
   type WeaponLevel,
+  type WeaponTierDef,
 } from '@content/types';
 import { EVOLUTIONS, WEAPONS } from '@content/weapons';
 import {
@@ -21,7 +27,7 @@ import {
   PLAYFIELD_W_PX,
   SHARK_FIRE_MAX_EDGE_FX,
 } from '@sim/constants';
-import { ANGLE_UP, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
+import { ANGLE_UP, divTrunc, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
 
 export type PreviewLevel = WeaponLevel;
 export const PREVIEW_LEVELS: readonly PreviewLevel[] = [1, 2, 3, 4, 5, 6];
@@ -34,13 +40,47 @@ export const PREVIEW_H = PLAYFIELD_H_PX / PREVIEW_DIV;
 /** Player muzzle position in playfield px (bottom-centre, typical low hold). */
 export const PREVIEW_PLAYER_X = PLAYFIELD_W_PX / 2;
 export const PREVIEW_PLAYER_Y = 330;
-/** Dummy target row (playfield px) — inside Shark Fire's 250 px reach so every weapon lands hits. */
+/** Dummy target row (playfield px) — inside Lv 4–6 Shark Torch's 228–260 px reach. */
 export const PREVIEW_TARGET_Y = 108;
 export const PREVIEW_TARGET_XS: readonly number[] = [51, 93, 135, 177, 219];
 export const PREVIEW_TARGET_R = 9;
 
+/** Matches sim `SEEKER_WING_POD_OFFSET_X_FX = 3_072` (±12 px lateral wing-pod launch). */
+const SEEKER_WING_POD_OFFSET_PX = 12;
+/** Matches sim `SEEKER_BASE_TURN_ANG = 22` (Angle1024/tick). */
+export const SEEKER_MAX_TURN_RAD = (22 / 1024) * Math.PI * 2;
+/** Matches sim terminal snap `+12 Ang/t` at `age >= 16`. */
+const SEEKER_TERMINAL_SNAP_AGE = 16;
+const SEEKER_TERMINAL_SNAP_RAD = (12 / 1024) * Math.PI * 2;
+const SEEKER_TRAIL_MAX = 6;
+const ANGLE_MASK = 1023;
+
 const clampLevel = (level: number): PreviewLevel =>
   level <= 1 ? 1 : level >= MAX_WEAPON_LEVEL ? MAX_WEAPON_LEVEL : (Math.floor(level) as PreviewLevel);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Exact deterministic 1989 Fire Shark Flamer triangle-wave sweep kinematics
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Pure integer constant-speed triangle-wave sweep offset from `ANGLE_UP` (zero resets).
+ * Matches `computeFlamerSweepOffsetAng` in `src/sim/systems/weapons.ts` 1:1.
+ */
+export function computeFlamerSweepOffsetAng(
+  tier: WeaponTierDef,
+  emitter: ProjectileEmitterDef,
+  flamerTick: number,
+): number {
+  const period = tier.sweepPeriodTicks ?? 0;
+  if (period <= 0) return emitter.sweepStartAng ?? 0;
+  const half = period >> 1;
+  const phase = emitter.sweepPhaseTicks ?? 0;
+  const p = (((flamerTick + phase) % period) + period) % period;
+  const tri = p < half ? p : period - p; // continuous 0 -> half -> 0
+  const a0 = emitter.sweepStartAng ?? 0;
+  const a1 = emitter.sweepEndAng ?? a0;
+  return a0 + divTrunc(tri * (a1 - a0), Math.max(1, half));
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Static profile (reach / power / control)
@@ -53,12 +93,24 @@ export interface WeaponReach {
   readonly pct: number;
 }
 
-/** Effective reach: the longest emitter range, clipped by the hard range cap (Shark Fire: 250 px). */
-export function weaponReach(id: WeaponId): WeaponReach {
+/**
+ * Effective reach: the longest emitter range, clipped by per-tier `hardRangeCapFx`
+ * (or weapon-level max reach when `level` is omitted).
+ * For `wpn_flame`, stepping Lv 1..6 extends the hard wall from `170 px → 260 px`.
+ */
+export function weaponReach(id: WeaponId, level?: number): WeaponReach {
   const def = WEAPONS[id];
   let rangeFx = 0;
-  for (const tier of def.tiers) for (const e of tier.emitters) rangeFx = Math.max(rangeFx, e.rangeFx);
-  const cap = def.hardRangeCapFx ?? 0;
+  let cap = def.hardRangeCapFx ?? 0;
+  if (level !== undefined) {
+    const tier = getWeaponTier(def, clampLevel(level));
+    for (const e of tier.emitters) rangeFx = Math.max(rangeFx, e.rangeFx);
+    cap = tier.hardRangeCapFx ?? def.hardRangeCapFx ?? 0;
+  } else {
+    for (const tier of def.tiers) {
+      for (const e of tier.emitters) rangeFx = Math.max(rangeFx, e.rangeFx);
+    }
+  }
   if (cap > 0) rangeFx = Math.min(rangeFx, cap);
   if (id === 'wpn_flame') rangeFx = Math.min(rangeFx, SHARK_FIRE_MAX_EDGE_FX);
   rangeFx = Math.min(rangeFx, PLAYFIELD_H_FX);
@@ -77,23 +129,26 @@ export function falloffAt(id: WeaponId, distPx: number): number {
 
 interface ShotRay {
   readonly offsetPx: number;
-  /** Lateral px gained per forward px. */
+  /** Lateral px gained per forward px (for sweeping Flamer sides, uses outer sweep ceiling). */
   readonly slope: number;
   readonly radiusPx: number;
   readonly damageSub: number;
   readonly pierce: number;
   readonly homing: boolean;
-  readonly isRailCenterSabot: boolean;
+  readonly isFlamerSweep: boolean;
 }
 
 function raysOf(id: WeaponId, level: number): readonly ShotRay[] {
   const tier = getWeaponTier(WEAPONS[id], clampLevel(level));
   const out: ShotRay[] = [];
-  tier.emitters.forEach((e, emitterIndex) => {
-    const homing = id === 'wpn_seeker' && e.spreadAng > 0;
-    const isRailCenterSabot = id === 'wpn_rail' && emitterIndex === 0 && (e.offsetXFx ?? 0) === 0;
+  tier.emitters.forEach((e) => {
+    const homing = id === 'wpn_seeker';
+    const sweepSide = e.sweepSide ?? 0;
+    const isFlamerSweep = id === 'wpn_flamer' && sweepSide !== 0;
     for (let i = 0; i < e.count; i++) {
-      const ang = ANGLE_UP + fanOffset(e.spreadAng, e.count, i);
+      const ang = isFlamerSweep
+        ? (ANGLE_UP + sweepSide * (e.sweepEndAng ?? e.sweepStartAng ?? 0)) & ANGLE_MASK
+        : (ANGLE_UP + fanOffset(e.spreadAng, e.count, i)) & ANGLE_MASK;
       const vx = fxMul(fxCos(ang), e.speedFx);
       const vy = fxMul(fxSin(ang), e.speedFx);
       out.push({
@@ -103,7 +158,7 @@ function raysOf(id: WeaponId, level: number): readonly ShotRay[] {
         damageSub: e.damageSub,
         pierce: e.pierce,
         homing,
-        isRailCenterSabot,
+        isFlamerSweep,
       });
     }
   });
@@ -116,15 +171,20 @@ const CONTROL_PROBE_PX = 168;
 
 /** Focused DPS into one mid-close heavy target (HP/s, falloff applied). */
 export function powerScore(id: WeaponId, level: number): number {
-  const tier = getWeaponTier(WEAPONS[id], clampLevel(level));
-  const reach = weaponReach(id).px;
+  const lv = clampLevel(level);
+  const tier = getWeaponTier(WEAPONS[id], lv);
+  const reach = weaponReach(id, lv).px;
   if (POWER_PROBE_PX > reach) return 0;
   let sub = 0;
-  for (const r of raysOf(id, level)) {
+  for (const r of raysOf(id, lv)) {
+    if (r.isFlamerSweep) {
+      // Sweeping flank tendrils periodically cross the central boss corridor (~28% duty cycle).
+      sub += r.damageSub * 0.28;
+      continue;
+    }
     const lateral = r.offsetPx + r.slope * POWER_PROBE_PX;
     if (r.homing || Math.abs(lateral) <= POWER_TARGET_HALF_W + r.radiusPx) {
-      // Cobalt Hyper-Rail's 4th-shot +40% Hyper-Sabot bonus applies strictly to the center sabot (1.10x avg).
-      sub += r.isRailCenterSabot ? r.damageSub * 1.1 : r.damageSub;
+      sub += r.damageSub;
     }
   }
   return (sub * falloffAt(id, POWER_PROBE_PX) * 60) / Math.max(1, tier.cooldownTicks) / 100;
@@ -132,9 +192,10 @@ export function powerScore(id: WeaponId, level: number): number {
 
 /** Crowd control: swath width at mid-screen × reach share × pierce/homing bonus (dimensionless). */
 export function controlScore(id: WeaponId, level: number): number {
-  const rays = raysOf(id, level);
+  const lv = clampLevel(level);
+  const rays = raysOf(id, lv);
   if (rays.length === 0) return 0;
-  const reach = weaponReach(id);
+  const reach = weaponReach(id, lv);
   const d = Math.min(CONTROL_PROBE_PX, reach.px);
   let lo = Infinity;
   let hi = -Infinity;
@@ -152,7 +213,7 @@ export function controlScore(id: WeaponId, level: number): number {
   return width * (reach.pct / 100) * (1 + (0.6 * pierce) / rays.length) * homingBoost;
 }
 
-const ALL_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail'];
+const ALL_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
 
 function maxOver(fn: (id: WeaponId, level: number) => number): number {
   let m = 0;
@@ -181,7 +242,7 @@ export function weaponProfile(id: WeaponId, level: number): WeaponProfile {
   maxPower ??= maxOver(powerScore);
   maxControl ??= maxOver(controlScore);
   const lv = clampLevel(level);
-  const reach = weaponReach(id);
+  const reach = weaponReach(id, lv);
   return {
     weaponId: id,
     level: lv,
@@ -198,14 +259,21 @@ export function weaponProfile(id: WeaponId, level: number): WeaponProfile {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type PreviewShotKind =
-  | 'spread'
+  | 'spread_spear'
+  | 'spread_chevron'
+  | 'spread_crescent'
   | 'flame'
   | 'beam'
-  | 'seeker_needle'
   | 'seeker_homing'
-  | 'rail'
-  | 'rail_hyper'
+  | 'seeker_cruise'
+  | 'flamer_core'
+  | 'flamer_sweep'
   | 'shrapnel';
+
+export interface TrailPoint {
+  readonly x: number;
+  readonly y: number;
+}
 
 export interface PreviewShot {
   x: number;
@@ -219,13 +287,20 @@ export interface PreviewShot {
   readonly kind: PreviewShotKind;
   /** Emitter index (0 = centre / heaviest lane). */
   readonly lane: number;
+  /** Emitter shotClass (spread 1=spear/2=chevron/3=crescent, beam 1=core/2=rail/3=wing, seeker 3=cruise). */
+  readonly shotClass: number;
+  /** Fire Shark Flamer tendril index (0..5), or -1 for other weapons. */
+  readonly tendrilIdx: number;
+  /** Fire Shark Flamer sweep side (-1 = port, 0 = static 0° center, +1 = starboard). */
+  readonly sweepSide: -1 | 0 | 1;
   pierce: number;
   readonly homingTargetIdx: number;
-  readonly isHyperSabot: boolean;
+  /** Recent positions for seeker curved vapor contrails. */
+  readonly trail: TrailPoint[];
   readonly hit: Set<number>;
 }
 
-export type PreviewSparkKind = 'hit' | 'splash' | 'arc' | 'burn' | 'mach_ring';
+export type PreviewSparkKind = 'hit' | 'splash' | 'arc' | 'burn' | 'flamer_boil';
 
 export interface PreviewSpark {
   readonly x: number;
@@ -251,8 +326,6 @@ export interface PatternSimConfig {
 
 export const SPARK_LIFE = 10;
 const OFFSCREEN_PAD = 12;
-/** Matches sim `SEEKER_BASE_TURN_ANG = 14` (Angle1024/tick → 14 / 1024 * 2π ≈ 0.086 rad/step). */
-export const SEEKER_MAX_TURN_RAD = (14 / 1024) * Math.PI * 2;
 
 function normalizeAngleDiff(diff: number): number {
   let d = diff;
@@ -265,12 +338,15 @@ export class PatternSim {
   readonly weaponId: WeaponId;
   readonly level: PreviewLevel;
   readonly reach: WeaponReach;
+  /** Per-tier hard range wall in px (`0` = no hard wall; `wpn_flame` grows 170 -> 260 px). */
+  readonly hardRangeCapPx: number;
   readonly shots: PreviewShot[] = [];
   readonly sparks: PreviewSpark[] = [];
   readonly targets: PreviewTarget[];
   tick = 0;
-  private railVolleyCount = 0;
+  private flamerTick = 0;
   private seekerTargetCursor = 0;
+  private readonly tier: WeaponTierDef;
   private readonly emitters: readonly ProjectileEmitterDef[];
   private readonly cooldown: number;
   private readonly behaviors: readonly EvolutionBehaviorDef[];
@@ -279,15 +355,18 @@ export class PatternSim {
   constructor(cfg: PatternSimConfig) {
     this.weaponId = cfg.weaponId;
     this.level = clampLevel(cfg.level);
-    const tier = getWeaponTier(WEAPONS[cfg.weaponId], this.level);
-    this.emitters = tier.emitters;
-    this.cooldown = Math.max(1, tier.cooldownTicks);
+    const def = WEAPONS[cfg.weaponId];
+    this.tier = getWeaponTier(def, this.level);
+    this.emitters = this.tier.emitters;
+    this.cooldown = Math.max(1, this.tier.cooldownTicks);
     const evo = cfg.evolutionId ? EVOLUTIONS[cfg.evolutionId] : null;
     this.behaviors = evo && evo.baseWeaponId === cfg.weaponId ? evo.behaviors : [];
     let extra = 0;
     for (const b of this.behaviors) if (b.kind === 'pierce') extra += b.extraTargets;
     this.extraPierce = extra;
-    this.reach = weaponReach(cfg.weaponId);
+    const tierCapFx = this.tier.hardRangeCapFx ?? def.hardRangeCapFx ?? 0;
+    this.hardRangeCapPx = tierCapFx > 0 ? Math.round(tierCapFx / FX_SCALE) : 0;
+    this.reach = weaponReach(cfg.weaponId, this.level);
     this.targets = PREVIEW_TARGET_XS.map((x) => ({ x, y: PREVIEW_TARGET_Y, flash: 0, burn: 0 }));
   }
 
@@ -308,22 +387,34 @@ export class PatternSim {
 
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i]!;
-      if (s.kind === 'seeker_homing' && s.homingTargetIdx >= 0) {
-        const target = this.targets[s.homingTargetIdx];
-        if (target !== undefined && !s.hit.has(s.homingTargetIdx)) {
-          const curAng = Math.atan2(s.vy, s.vx);
-          const wantAng = Math.atan2(target.y - s.y, target.x - s.x);
-          const delta = normalizeAngleDiff(wantAng - curAng);
-          const stepAng = Math.max(-SEEKER_MAX_TURN_RAD, Math.min(SEEKER_MAX_TURN_RAD, delta));
-          const nextAng = curAng + stepAng;
-          s.vx = Math.cos(nextAng) * s.speed;
-          s.vy = Math.sin(nextAng) * s.speed;
+      const isSeeker = s.kind === 'seeker_homing' || s.kind === 'seeker_cruise';
+      if (isSeeker) {
+        s.trail.push({ x: s.x, y: s.y });
+        if (s.trail.length > SEEKER_TRAIL_MAX) s.trail.shift();
+        if (s.homingTargetIdx >= 0) {
+          const target = this.targets[s.homingTargetIdx];
+          if (target !== undefined && !s.hit.has(s.homingTargetIdx)) {
+            const curAng = Math.atan2(s.vy, s.vx);
+            const wantAng = Math.atan2(target.y - s.y, target.x - s.x);
+            const delta = normalizeAngleDiff(wantAng - curAng);
+            const turnLimit =
+              SEEKER_MAX_TURN_RAD + (s.age >= SEEKER_TERMINAL_SNAP_AGE ? SEEKER_TERMINAL_SNAP_RAD : 0);
+            const stepAng = Math.max(-turnLimit, Math.min(turnLimit, delta));
+            const nextAng = curAng + stepAng;
+            s.vx = Math.cos(nextAng) * s.speed;
+            s.vy = Math.sin(nextAng) * s.speed;
+          }
         }
       }
       s.x += s.vx;
       s.y += s.vy;
       s.age++;
-      let dead = s.age > s.maxAge || s.y < -OFFSCREEN_PAD || s.x < -OFFSCREEN_PAD || s.x > PLAYFIELD_W_PX + OFFSCREEN_PAD;
+      let dead =
+        s.age > s.maxAge ||
+        (this.hardRangeCapPx > 0 && PREVIEW_PLAYER_Y - s.y > this.hardRangeCapPx) ||
+        s.y < -OFFSCREEN_PAD ||
+        s.x < -OFFSCREEN_PAD ||
+        s.x > PLAYFIELD_W_PX + OFFSCREEN_PAD;
       if (!dead) dead = this.collide(s);
       if (dead) this.shots.splice(i, 1);
     }
@@ -336,53 +427,59 @@ export class PatternSim {
   }
 
   private fire(): void {
-    const isRail = this.weaponId === 'wpn_rail';
-    let isHyperVolley = false;
-    if (isRail) {
-      this.railVolleyCount++;
-      isHyperVolley = this.railVolleyCount % 4 === 0;
-    }
+    const flamerTickForVolley = this.flamerTick;
+    const capFx = this.hardRangeCapPx > 0 ? this.hardRangeCapPx * FX_SCALE : 0;
 
     this.emitters.forEach((e, lane) => {
-      const maxAge = Math.max(1, Math.trunc(e.rangeFx / Math.max(1, e.speedFx)));
+      const effectiveRangeFx = capFx > 0 ? Math.min(e.rangeFx, capFx) : e.rangeFx;
+      const maxAge = Math.max(1, Math.trunc(effectiveRangeFx / Math.max(1, e.speedFx)));
       const speedPx = e.speedFx / FX_SCALE;
+      const halfCount = e.count >> 1;
+      const sweepSide: -1 | 0 | 1 = e.sweepSide ?? 0;
+
       for (let i = 0; i < e.count; i++) {
-        const ang = ANGLE_UP + fanOffset(e.spreadAng, e.count, i);
+        let ang: number;
         let kind: PreviewShotKind;
         let homingTargetIdx = -1;
-        let isHyperSabot = false;
-        let extraHyperPierce = 0;
+        let tendrilIdx = -1;
+        const shotClass = e.shotClass ?? 0;
 
         if (this.weaponId === 'wpn_spread') {
-          kind = 'spread';
+          ang = (ANGLE_UP + fanOffset(e.spreadAng, e.count, i)) & ANGLE_MASK;
+          kind = shotClass === 1 ? 'spread_spear' : shotClass === 3 ? 'spread_crescent' : 'spread_chevron';
         } else if (this.weaponId === 'wpn_flame') {
+          ang = (ANGLE_UP + fanOffset(e.spreadAng, e.count, i)) & ANGLE_MASK;
           kind = 'flame';
         } else if (this.weaponId === 'wpn_beam') {
+          ang = (ANGLE_UP + fanOffset(e.spreadAng, e.count, i)) & ANGLE_MASK;
           kind = 'beam';
         } else if (this.weaponId === 'wpn_seeker') {
-          if (e.spreadAng > 0) {
-            kind = 'seeker_homing';
-            homingTargetIdx = this.seekerTargetCursor % this.targets.length;
-            this.seekerTargetCursor++;
-          } else {
-            kind = 'seeker_needle';
-          }
+          ang = (ANGLE_UP + fanOffset(e.spreadAng, e.count, i)) & ANGLE_MASK;
+          kind = shotClass === 3 ? 'seeker_cruise' : 'seeker_homing';
+          homingTargetIdx = this.seekerTargetCursor % this.targets.length;
+          this.seekerTargetCursor++;
         } else {
-          if (isHyperVolley && lane === 0 && (e.offsetXFx ?? 0) === 0) {
-            kind = 'rail_hyper';
-            isHyperSabot = true;
-            extraHyperPierce = 1;
+          // 1989 Fire Shark Flamer: static 0° center core + continuous back-and-forth side sweeps (zero resets!)
+          tendrilIdx = e.tendrilIdx ?? lane;
+          if (sweepSide === 0) {
+            ang = ANGLE_UP;
+            kind = 'flamer_core';
           } else {
-            kind = 'rail';
+            const offAng = computeFlamerSweepOffsetAng(this.tier, e, flamerTickForVolley);
+            ang = (ANGLE_UP + sweepSide * offAng) & ANGLE_MASK;
+            kind = 'flamer_sweep';
           }
         }
 
-        const x = PREVIEW_PLAYER_X + (e.offsetXFx ?? 0) / FX_SCALE;
-        const y = PREVIEW_PLAYER_Y - e.muzzleOffsetFx / FX_SCALE;
+        const launchOffsetPx =
+          this.weaponId === 'wpn_seeker' && e.count >= 2
+            ? i < halfCount
+              ? -SEEKER_WING_POD_OFFSET_PX
+              : SEEKER_WING_POD_OFFSET_PX
+            : (e.offsetXFx ?? 0) / FX_SCALE;
 
-        if (isHyperSabot) {
-          this.sparks.push({ x, y: y - 10, x2: x, y2: y - 10, age: 0, kind: 'mach_ring' });
-        }
+        const x = PREVIEW_PLAYER_X + launchOffsetPx;
+        const y = PREVIEW_PLAYER_Y - e.muzzleOffsetFx / FX_SCALE;
 
         this.shots.push({
           x,
@@ -395,13 +492,20 @@ export class PatternSim {
           radius: e.hitboxRadiusFx / FX_SCALE,
           kind,
           lane,
-          pierce: e.pierce + this.extraPierce + extraHyperPierce,
+          shotClass,
+          tendrilIdx,
+          sweepSide,
+          pierce: e.pierce + this.extraPierce,
           homingTargetIdx,
-          isHyperSabot,
+          trail: [],
           hit: new Set<number>(),
         });
       }
     });
+
+    if (this.weaponId === 'wpn_flamer') {
+      this.flamerTick += this.cooldown;
+    }
   }
 
   /** Returns true when the shot is consumed. */
@@ -415,9 +519,11 @@ export class PatternSim {
       if (dx * dx + dy * dy > rr * rr) continue;
       s.hit.add(ti);
       t.flash = 4;
-      this.sparks.push({ x: s.x, y: t.y + PREVIEW_TARGET_R, x2: s.x, y2: t.y, age: 0, kind: 'hit' });
-      if (s.isHyperSabot) {
-        this.sparks.push({ x: t.x, y: t.y, x2: t.x, y2: t.y, age: 0, kind: 'mach_ring' });
+      if (s.kind === 'flamer_core' || s.kind === 'flamer_sweep') {
+        t.burn = 14;
+        this.sparks.push({ x: s.x, y: t.y + PREVIEW_TARGET_R, x2: t.x, y2: t.y, age: 0, kind: 'flamer_boil' });
+      } else {
+        this.sparks.push({ x: s.x, y: t.y + PREVIEW_TARGET_R, x2: s.x, y2: t.y, age: 0, kind: 'hit' });
       }
       if (s.kind !== 'shrapnel') this.applyBehaviors(s, ti);
       if (s.pierce > 0) {
@@ -446,7 +552,7 @@ export class PatternSim {
         }
         case 'shrapnel':
           for (let i = 0; i < b.count; i++) {
-            const ang = ANGLE_UP + fanOffset(b.spreadAng, b.count, i);
+            const ang = (ANGLE_UP + fanOffset(b.spreadAng, b.count, i)) & ANGLE_MASK;
             const speed = Math.hypot(s.vx, s.vy);
             this.shots.push({
               x: s.x,
@@ -459,9 +565,12 @@ export class PatternSim {
               radius: 1,
               kind: 'shrapnel',
               lane: 99,
+              shotClass: 0,
+              tendrilIdx: -1,
+              sweepSide: 0,
               pierce: 0,
               homingTargetIdx: -1,
-              isHyperSabot: false,
+              trail: [],
               hit: new Set<number>([ti]),
             });
           }
@@ -478,9 +587,21 @@ export class PatternSim {
 export function patternFrameAt(
   cfg: PatternSimConfig,
   ticks: number,
-): readonly { readonly x: number; readonly y: number; readonly kind: PreviewShotKind; readonly isHyperSabot: boolean }[] {
+): readonly {
+  readonly x: number;
+  readonly y: number;
+  readonly kind: PreviewShotKind;
+  readonly tendrilIdx: number;
+  readonly sweepSide: -1 | 0 | 1;
+}[] {
   const sim = new PatternSim(cfg).advance(ticks);
-  return sim.shots.map((s) => ({ x: s.x, y: s.y, kind: s.kind, isHyperSabot: s.isHyperSabot }));
+  return sim.shots.map((s) => ({
+    x: s.x,
+    y: s.y,
+    kind: s.kind,
+    tendrilIdx: s.tendrilIdx,
+    sweepSide: s.sweepSide,
+  }));
 }
 
 /** Furthest travel (px above the muzzle) any shot reaches in `ticks` — reach parity check. */
