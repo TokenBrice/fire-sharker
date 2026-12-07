@@ -107,20 +107,26 @@ export const ANALOG_TRIGGER_RELEASE_THRESHOLD = 0.10;
 export const GAMEPAD_PAUSE_BUTTON = 9;
 export const RAW_GAMEPAD_PAUSE_BUTTON = 7;
 
-const XBOX_RAW_ID_RE = /x-?box|microsoft|xpad|xinput|360|one|series/i;
+const XBOX_RAW_VENDOR_RE = /(?:^|[^0-9a-f])045e(?:[^0-9a-f]|$)/i;
+const XBOX_RAW_TOKEN_RE = /\bx-?box\b|\bxpad\b|\bxinput\b/i;
 
 /**
  * Strictly identifies Linux raw-evdev Xbox pads (`xpad`/`xone`, `mapping !== 'standard'`).
- * Generic 6-axis DirectInput and DualShock/DualSense raw pads return `false` so they
- * safely use the standard button table and never calibrate right-stick axes as triggers.
+ * Requires BOTH the Linux xpad axis/button geometry (`axes.length >= 8` and 11 or 15 buttons)
+ * AND a strict Microsoft vendor ID (`045e`) or whole-word Xbox/xpad/xinput token in `pad.id`.
+ * Generic 8-axis/15-button Android/8BitDo/SteelSeries HID pads, 6-axis DirectInput pads,
+ * and DualShock/DualSense raw pads return `false` so they safely use the standard button
+ * table and never calibrate right-stick axes as triggers or map button 7 to Pause.
  */
-export function isLinuxXboxRawPad(pad: GamepadLike): boolean {
+export function isLinuxXboxRawPad(
+  pad: Pick<GamepadLike, 'axes' | 'buttons'> & { readonly mapping?: string | undefined; readonly id?: string | undefined },
+): boolean {
   if (pad.mapping === undefined || pad.mapping === 'standard') return false;
   const btnLen = pad.buttons.length;
-  const axisLen = pad.axes.length;
-  if (axisLen === 8 && (btnLen === 11 || btnLen === 15)) return true;
-  if (pad.id !== undefined && XBOX_RAW_ID_RE.test(pad.id) && axisLen >= 6) return true;
-  return false;
+  if (pad.axes.length < 8 || (btnLen !== 11 && btnLen !== 15)) return false;
+  const id = pad.id;
+  if (!id) return false;
+  return XBOX_RAW_VENDOR_RE.test(id) || XBOX_RAW_TOKEN_RE.test(id);
 }
 
 const STANDARD_GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
@@ -140,11 +146,14 @@ const STANDARD_GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
   10: PLATFORM_INPUT_BIT.ACTIVE,
 };
 
+/**
+ * Linux raw-evdev Xbox (`xpad`/`xone`) button map (11- and 15-button layouts).
+ * D-pad directions come strictly from hat `axes[6..7]` — standard `buttons[12..15]` are
+ * omitted because 15-button Xbox 360 Wireless Receivers also report D-pad on `buttons[11..14]`
+ * (L/R/U/D), which would cause opposing `UP|DOWN` cancellation and scrambled directions.
+ * Raw L3 (`buttons[9]`) maps to `ACTIVE` to match `OptionsOverlay.tsx` (`Y / VIEW / L3`).
+ */
 const RAW_GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
-  12: PLATFORM_INPUT_BIT.UP,
-  13: PLATFORM_INPUT_BIT.DOWN,
-  14: PLATFORM_INPUT_BIT.LEFT,
-  15: PLATFORM_INPUT_BIT.RIGHT,
   0: PLATFORM_INPUT_BIT.FIRE,
   1: PLATFORM_INPUT_BIT.BOMB,
   2: PLATFORM_INPUT_BIT.BOMB,
@@ -152,6 +161,7 @@ const RAW_GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
   4: PLATFORM_INPUT_BIT.FOCUS,
   5: PLATFORM_INPUT_BIT.FOCUS,
   6: PLATFORM_INPUT_BIT.ACTIVE,
+  9: PLATFORM_INPUT_BIT.ACTIVE,
 };
 
 const TRIGGER_CAL_LT = 1 << 0;

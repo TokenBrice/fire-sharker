@@ -19,6 +19,7 @@ import {
   resolveLinearNext,
   resolveSpatialNext,
   focusNavAccepts,
+  isLinuxXboxRawPad,
   isXboxRawPad,
   resolveZonedNext,
   type NavRect,
@@ -26,6 +27,7 @@ import {
   type ZoneLinks,
   type ZonedCandidate,
 } from '@ui/nav/useFocusNav';
+import { isLinuxXboxRawPad as platformIsLinuxXboxRawPad } from '@platform/inputPoller';
 import { INITIAL_MODALITY, POINTER_TRAVEL_PX, detectPadFamily, modalityReducer } from '@ui/nav/inputModality';
 
 /** 3×3 grid of 100×60 cells with 20px gaps; key = row*3+col. */
@@ -601,6 +603,289 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
     } finally {
       act(() => root.unmount());
       host.remove();
+    }
+  });
+
+  it('strictly locks UI isLinuxXboxRawPad parity with platform inputPoller and rejects 8BitDo/SteelSeries/non-Xbox raw pads', () => {
+    const mk = (mapping: string | undefined, buttonCount: number, axisCount: number, id?: string) => ({
+      ...(mapping !== undefined ? { mapping } : {}),
+      ...(id !== undefined ? { id } : {}),
+      buttons: Array.from({ length: buttonCount }, () => ({ pressed: false, touched: false, value: 0 })),
+      axes: Array.from({ length: axisCount }, () => 0),
+    });
+
+    const cases: readonly (readonly [string, ReturnType<typeof mk>, boolean])[] = [
+      ['11-btn Xbox One (xpad)', mk('', 11, 8, 'Microsoft X-Box One pad (xpad)'), true],
+      ['15-btn Xbox 360 Wireless Receiver', mk('', 15, 8, '045e-0719-Xbox 360 Wireless Receiver'), true],
+      ['Vendor 045e only', mk('', 11, 8, '045e-028e'), true],
+      ['XInput token', mk('', 11, 8, 'Generic XInput Pad'), true],
+      ['8BitDo SN30 Pro+ (8 axes, 15 btns)', mk('', 15, 8, '2dc8-6101-8BitDo SN30 Pro+'), false],
+      ['SteelSeries Stratus Duo (8 axes, 15 btns)', mk('', 15, 8, 'SteelSeries Stratus Duo'), false],
+      ['Honeycomb false-positive (bare one)', mk('', 15, 8, 'Honeycomb Alpha Controller'), false],
+      ['Generic 360 false-positive (bare 360)', mk('', 15, 8, 'Generic 360 Flight Stick'), false],
+      ['Anonymous 8-axis 15-button pad', mk('', 15, 8, ''), false],
+      ['DualSense raw', mk('', 14, 6, 'Sony Interactive Entertainment DualSense Wireless Controller'), false],
+      ['Generic 6-axis DirectInput', mk('', 12, 6, 'Generic USB Joystick (Vendor: 0079 Product: 0006)'), false],
+      ['Standard mapping Xbox', mk('standard', 11, 8, '045e-0719-Xbox 360 Wireless Receiver'), false],
+      ['Undefined mapping Xbox', mk(undefined, 11, 8, '045e-0719-Xbox 360 Wireless Receiver'), false],
+    ];
+
+    for (const [label, descriptor, expected] of cases) {
+      expect(isLinuxXboxRawPad(descriptor as unknown as Gamepad), `${label} UI`).toBe(expected);
+      expect(isXboxRawPad(descriptor as unknown as Gamepad), `${label} alias`).toBe(expected);
+      expect(platformIsLinuxXboxRawPad(descriptor), `${label} platform parity`).toBe(expected);
+    }
+  });
+
+  it('15-button Xbox 360 Wireless Receiver uses hat axes[6..7] cleanly in menus and ignores raw D-pad buttons[11..14]', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    let rafQueue: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    const pads: (Gamepad | null)[] = [null, null, null, null];
+    const makeWireless360 = (pressed: readonly number[], hatX = 0, hatY = 0): Gamepad =>
+      ({
+        index: 0,
+        id: '045e-0719-Xbox 360 Wireless Receiver',
+        connected: true,
+        mapping: '',
+        buttons: Array.from({ length: 15 }, (_, b) => ({ pressed: pressed.includes(b), touched: false, value: pressed.includes(b) ? 1 : 0 })),
+        axes: [0, 0, -1, 0, 0, -1, hatX, hatY],
+        timestamp: 0,
+      }) as unknown as Gamepad;
+
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+    const frames = async (n = 1): Promise<void> => {
+      for (let i = 0; i < n; i++) {
+        await act(async () => {
+          const q = rafQueue;
+          rafQueue = [];
+          for (const cb of q) cb(performance.now());
+          await Promise.resolve();
+        });
+      }
+    };
+
+    function GridMenu() {
+      const nav = useFocusNav({ itemCount: 4 });
+      return createElement(
+        'div',
+        null,
+        [0, 1, 2, 3].map((i) => createElement('button', { key: i, type: 'button', 'data-testid': `w-${i}`, ...nav.getItemProps(i) }, `w ${i}`)),
+      );
+    }
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(GridMenu)));
+    const focused = (): string | null => host.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? null;
+    const coords = [
+      [0, 0],
+      [120, 0],
+      [0, 60],
+      [120, 60],
+    ] as const;
+    host.querySelectorAll('button').forEach((el, i) => {
+      const [x, y] = coords[i]!;
+      el.getBoundingClientRect = () => ({ x, y, left: x, top: y, width: 100, height: 40, right: x + 100, bottom: y + 40, toJSON: () => ({}) }) as DOMRect;
+    });
+    try {
+      expect(focused()).toBe('w-0');
+      pads[0] = makeWireless360([], 0, 0);
+      await frames(2);
+
+      // Raw D-pad Right reports buttons[12] + hatX=+1 -> MUST move right (w-0 -> w-1), NEVER up!
+      pads[0] = makeWireless360([12], 1, 0);
+      await frames(1);
+      expect(focused()).toBe('w-1');
+
+      // Raw D-pad Down reports buttons[14] + hatY=+1 -> MUST move down (w-1 -> w-3), NEVER left!
+      pads[0] = makeWireless360([14], 0, 1);
+      await frames(1);
+      expect(focused()).toBe('w-3');
+
+      // Raw D-pad Left reports buttons[11] + hatX=-1 -> MUST move left (w-3 -> w-2)!
+      pads[0] = makeWireless360([11], -1, 0);
+      await frames(1);
+      expect(focused()).toBe('w-2');
+
+      // Raw D-pad Up reports buttons[13] + hatY=-1 -> MUST move up (w-2 -> w-0), NEVER down!
+      pads[0] = makeWireless360([13], 0, -1);
+      await frames(1);
+      expect(focused()).toBe('w-0');
+
+      // Neutral hat + raw buttons[11..14] pressed alone MUST NOT move focus!
+      pads[0] = makeWireless360([11, 12, 13, 14], 0, 0);
+      await frames(1);
+      expect(focused()).toBe('w-0');
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('supports raw Xbox calibrated LT/RT axes[2]/[5] for menu pagePrev/pageNext while ignoring Back(6)/Start(7) and untouched 0.0 rest', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    let rafQueue: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    const pads: (Gamepad | null)[] = [null, null, null, null];
+    const makeRawPad = (lt: number, rt: number, pressed: readonly number[] = []): Gamepad =>
+      ({
+        index: 0,
+        id: '045e-0719-Xbox 360 Wireless Receiver',
+        connected: true,
+        mapping: '',
+        buttons: Array.from({ length: 15 }, (_, b) => ({ pressed: pressed.includes(b), touched: false, value: pressed.includes(b) ? 1 : 0 })),
+        axes: [0, 0, lt, 0, 0, rt, 0, 0],
+        timestamp: 0,
+      }) as unknown as Gamepad;
+
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+    const frames = async (n = 1): Promise<void> => {
+      for (let i = 0; i < n; i++) {
+        await act(async () => {
+          const q = rafQueue;
+          rafQueue = [];
+          for (const cb of q) cb(performance.now());
+          await Promise.resolve();
+        });
+      }
+    };
+
+    const onPage = vi.fn();
+    const onStart = vi.fn();
+    function PagedMenu() {
+      const nav = useFocusNav({ itemCount: 2, onPage, onStart });
+      return createElement(
+        'div',
+        null,
+        [0, 1].map((i) => createElement('button', { key: i, type: 'button', ...nav.getItemProps(i) }, `p ${i}`)),
+      );
+    }
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(PagedMenu)));
+    try {
+      // 1. Untouched Linux evdev default (axes[2]=0, axes[5]=0) MUST NOT fire onPage.
+      pads[0] = makeRawPad(0, 0);
+      await frames(2);
+      expect(onPage).not.toHaveBeenCalled();
+
+      // 2. Uncalibrated pull > 0.25 fires pagePrev cleanly.
+      pads[0] = makeRawPad(0.35, 0);
+      await frames(1);
+      expect(onPage).toHaveBeenCalledTimes(1);
+      expect(onPage).toHaveBeenLastCalledWith(-1);
+
+      // 3. Resting -1.0 calibrates LT/RT without misfiring.
+      pads[0] = makeRawPad(-1, -1);
+      await frames(1);
+      expect(onPage).toHaveBeenCalledTimes(1);
+
+      // 4. Calibrated threshold is > -0.65: -0.66 stays off, -0.64 fires pagePrev / pageNext!
+      pads[0] = makeRawPad(-0.66, -0.66);
+      await frames(1);
+      expect(onPage).toHaveBeenCalledTimes(1);
+
+      pads[0] = makeRawPad(-0.64, -1);
+      await frames(1);
+      expect(onPage).toHaveBeenCalledTimes(2);
+      expect(onPage).toHaveBeenLastCalledWith(-1);
+
+      // Held LT does not re-fire; releasing and pulling RT fires pageNext (+1).
+      await frames(1);
+      expect(onPage).toHaveBeenCalledTimes(2);
+
+      pads[0] = makeRawPad(-1, -0.64);
+      await frames(1);
+      expect(onPage).toHaveBeenCalledTimes(3);
+      expect(onPage).toHaveBeenLastCalledWith(1);
+
+      // Back(6) and Start(7) buttons still never fire onPage (Start fires onStart).
+      pads[0] = makeRawPad(-1, -1, [6, 7]);
+      await frames(1);
+      expect(onPage).toHaveBeenCalledTimes(3);
+      expect(onStart).toHaveBeenCalledTimes(1);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('non-Xbox 8-axis/15-button pads (8BitDo SN30 Pro+, SteelSeries Stratus Duo) never trigger raw axis paging or button-7 Start in menus', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    for (const id of ['2dc8-6101-8BitDo SN30 Pro+', 'SteelSeries Stratus Duo']) {
+      let rafQueue: FrameRequestCallback[] = [];
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+        rafQueue.push(cb);
+        return rafQueue.length;
+      });
+      vi.stubGlobal('cancelAnimationFrame', () => undefined);
+      const pads: (Gamepad | null)[] = [null, null, null, null];
+      const makePad = (axes: readonly number[], pressed: readonly number[] = []): Gamepad =>
+        ({
+          index: 0,
+          id,
+          connected: true,
+          mapping: '',
+          buttons: Array.from({ length: 15 }, (_, b) => ({ pressed: pressed.includes(b), touched: false, value: pressed.includes(b) ? 1 : 0 })),
+          axes,
+          timestamp: 0,
+        }) as unknown as Gamepad;
+
+      Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+      const frames = async (n = 1): Promise<void> => {
+        for (let i = 0; i < n; i++) {
+          await act(async () => {
+            const q = rafQueue;
+            rafQueue = [];
+            for (const cb of q) cb(performance.now());
+            await Promise.resolve();
+          });
+        }
+      };
+
+      const onPage = vi.fn();
+      const onStart = vi.fn();
+      function NonXboxMenu() {
+        const nav = useFocusNav({ itemCount: 2, onPage, onStart });
+        return createElement(
+          'div',
+          null,
+          [0, 1].map((i) => createElement('button', { key: i, type: 'button', ...nav.getItemProps(i) }, `n ${i}`)),
+        );
+      }
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      act(() => root.render(createElement(NonXboxMenu)));
+      try {
+        // Right-stick flick (-1 -> 0 -> +0.9) on axes[2]/[5] MUST NOT trigger onPage!
+        pads[0] = makePad([0, 0, -1, 0, 0, -1, 0, 0]);
+        await frames(2);
+        pads[0] = makePad([0, 0, 0, 0, 0, 0, 0, 0]);
+        await frames(1);
+        pads[0] = makePad([0, 0, 0.9, 0, 0, 0.9, 0, 0]);
+        await frames(1);
+        expect(onPage, `${id} right-stick flick`).not.toHaveBeenCalled();
+
+        // buttons[7] MUST NOT trigger onStart (standard mapping routes btn 9 to start, btn 7 to pageNext).
+        pads[0] = makePad([0, 0, 0, 0, 0, 0, 0, 0], [7]);
+        await frames(1);
+        expect(onStart, `${id} btn 7 must not start`).not.toHaveBeenCalled();
+        expect(onPage, `${id} btn 7 standard pageNext`).toHaveBeenCalledWith(1);
+      } finally {
+        act(() => root.unmount());
+        host.remove();
+      }
     }
   });
 });
