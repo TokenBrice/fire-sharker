@@ -673,6 +673,9 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     test.skip(browserName !== 'chromium', 'v0.3 visual & shader gates run in Chromium WebGL2');
     test.setTimeout(120_000);
     const errors = attachErrorCollector(page);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
+    });
 
     // 1. Default 'auto' without ?graphics= override: confirm SwiftShader unconditionally caps to 'balanced' (<= 8 lights).
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -720,8 +723,8 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     expect(preReloadSettings.graphicsQuality).toBe('retro');
     expect(preReloadSettings.displayScaleMode).toBe('integer');
 
-    // Allow queued IndexedDB squadron persistence to settle before reloading.
-    await page.waitForTimeout(250);
+    // Flush queued IndexedDB squadron persistence cleanly before reloading.
+    await page.evaluate(() => window.__fireSharkerDebug!.getPersistedSaveForTest());
     await page.reload();
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
     await expect(page.getByTestId('title-screen')).toBeVisible();

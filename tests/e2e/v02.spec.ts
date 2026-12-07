@@ -289,6 +289,9 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
 
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
+    });
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
@@ -389,6 +392,9 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
 
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
+    });
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');

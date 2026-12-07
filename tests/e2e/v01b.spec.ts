@@ -30,6 +30,9 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readab
     page,
   }) => {
     const collectors = attachStrictCollectors(page);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
+    });
 
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
@@ -174,6 +177,9 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readab
     page,
   }) => {
     const collectors = attachStrictCollectors(page);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
+    });
 
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
