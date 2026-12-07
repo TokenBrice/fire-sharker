@@ -560,48 +560,93 @@ function isEditableTarget(t: EventTarget | null): boolean {
   return t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT';
 }
 
+const XBOX_RAW_VENDOR_RE = /(?:^|[^0-9a-f])045e(?:[^0-9a-f]|$)/i;
+const XBOX_RAW_TOKEN_RE = /\bx-?box\b|\bxpad\b|\bxinput\b/i;
+
 /**
- * Conservative Linux Xbox raw-evdev (`xpad` / `xinput`) gamepad detector, matching `inputPoller.ts`.
- * Standard-mapping pads (`mapping === 'standard'`) and generic non-Xbox controllers return `false`.
+ * Strictly identifies Linux raw-evdev Xbox pads (`xpad` / `xone`, `mapping !== 'standard'`).
+ * Matches the canonical `isLinuxXboxRawPad` predicate in `src/platform/inputPoller.ts`
+ * (kept local to respect `UI_LAYER_LEAK`, which forbids `ui/` from importing `platform/`,
+ * and locked against drift by cross-layer parity tests in `tests/ui/focusNav.test.ts`).
  */
-export function isXboxRawPad(
+export function isLinuxXboxRawPad(
   pad: Pick<Gamepad, 'axes' | 'buttons'> & { readonly mapping?: string | undefined; readonly id?: string | undefined },
 ): boolean {
-  return (
-    pad.mapping !== 'standard' &&
-    pad.mapping !== undefined &&
-    ((pad.axes.length === 8 && (pad.buttons.length === 11 || pad.buttons.length === 15)) ||
-      (/x-?box|microsoft|xpad|xinput|360|one|series/i.test(pad.id ?? '') && pad.axes.length >= 6))
-  );
+  if (pad.mapping === undefined || pad.mapping === 'standard') return false;
+  const btnLen = pad.buttons.length;
+  if (pad.axes.length < 8 || (btnLen !== 11 && btnLen !== 15)) return false;
+  const id = pad.id;
+  if (!id) return false;
+  return XBOX_RAW_VENDOR_RE.test(id) || XBOX_RAW_TOKEN_RE.test(id);
 }
 
-function readGamepad(index: number): { id: string; dir: NavDir | null; pressed: (b: number) => boolean } | null {
+/** Alias for `isLinuxXboxRawPad`. */
+export const isXboxRawPad = isLinuxXboxRawPad;
+
+const RAW_TRIGGER_CAL_LT = 1 << 0;
+const RAW_TRIGGER_CAL_RT = 1 << 1;
+
+function readRawAxisTrigger(
+  pad: Pick<Gamepad, 'axes'>,
+  axisIndex: 2 | 5,
+  calBit: number,
+  cal: number,
+): { readonly cal: number; readonly pressed: boolean } {
+  const val = pad.axes[axisIndex];
+  if (val === undefined || !Number.isFinite(val)) return { cal, pressed: false };
+  const nextCal = val < -0.5 ? cal | calBit : cal;
+  const pressed = (nextCal & calBit) !== 0 ? val > -0.65 : val > 0.25;
+  return { cal: nextCal, pressed };
+}
+
+function readGamepad(
+  index: number,
+  triggerCal?: Map<number, number>,
+): { id: string; dir: NavDir | null; pressed: (b: number) => boolean } | null {
   if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
   const pad = navigator.getGamepads()[index];
   if (!pad || !pad.connected) return null;
   const rawPressed = (b: number): boolean => pad.buttons[b]?.pressed === true;
-  const xboxRaw = isXboxRawPad(pad);
+  const xboxRaw = isLinuxXboxRawPad(pad);
+  let ltPressed = false;
+  let rtPressed = false;
+  if (xboxRaw) {
+    let cal = triggerCal?.get(index) ?? 0;
+    const lt = readRawAxisTrigger(pad, 2, RAW_TRIGGER_CAL_LT, cal);
+    cal = lt.cal;
+    ltPressed = lt.pressed;
+    const rt = readRawAxisTrigger(pad, 5, RAW_TRIGGER_CAL_RT, cal);
+    cal = rt.cal;
+    rtPressed = rt.pressed;
+    if (triggerCal && cal !== 0) triggerCal.set(index, cal);
+  } else {
+    triggerCal?.delete(index);
+  }
   const pressed = xboxRaw
     ? (b: number): boolean => {
         if (b === 9) return rawPressed(7); // Linux raw-evdev Start (7) -> logical 'start' (9); L3 (9) ignored
-        if (b === 6 || b === 7) return false; // Back/Select (6) & Start (7) never trigger pagePrev/pageNext
+        if (b === 6) return ltPressed; // Calibrated raw LT (axes[2]) -> logical pagePrev (6); Back (btn 6) ignored
+        if (b === 7) return rtPressed; // Calibrated raw RT (axes[5]) -> logical pageNext (7); Start (btn 7) ignored
         return rawPressed(b);
       }
     : rawPressed;
   const ax = pad.axes[0] ?? 0;
   const ay = pad.axes[1] ?? 0;
   let dir: NavDir | null = null;
-  if (rawPressed(12)) dir = 'up';
-  else if (rawPressed(13)) dir = 'down';
-  else if (rawPressed(14)) dir = 'left';
-  else if (rawPressed(15)) dir = 'right';
-  else if (xboxRaw) {
+  if (xboxRaw) {
+    // Raw Linux Xbox pads rely strictly on hat axes[6..7]; drop buttons[12..15] so 15-button
+    // Xbox 360 Wireless Receivers (11:L, 12:R, 13:U, 14:D) never scramble menu directions.
     const hatX = pad.axes[6];
     const hatY = pad.axes[7];
     if (hatY !== undefined && Number.isFinite(hatY) && hatY < -0.5) dir = 'up';
     else if (hatY !== undefined && Number.isFinite(hatY) && hatY > 0.5) dir = 'down';
     else if (hatX !== undefined && Number.isFinite(hatX) && hatX < -0.5) dir = 'left';
     else if (hatX !== undefined && Number.isFinite(hatX) && hatX > 0.5) dir = 'right';
+  } else {
+    if (rawPressed(12)) dir = 'up';
+    else if (rawPressed(13)) dir = 'down';
+    else if (rawPressed(14)) dir = 'left';
+    else if (rawPressed(15)) dir = 'right';
   }
   if (dir === null && (Math.abs(ax) >= STICK_DEADZONE || Math.abs(ay) >= STICK_DEADZONE)) {
     dir = Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 'right' : 'left') : ay > 0 ? 'down' : 'up';
@@ -673,9 +718,17 @@ function useNavInput<O extends string>(
     // Seed from the buttons held right now (mount / enabled false→true): only a release
     // followed by a new press counts as an edge. A pad first seen later (connect or
     // reconnect) is seeded the same way in `frame` before any edge is evaluated.
+    const padTriggerCal = new Map<number, number>();
     const padPrev = new Map<string, Set<number>>();
     for (const key of owners.keys()) {
-      if (key.startsWith('gp:') && readGamepad(Number(key.slice(3)))) padPrev.set(key, heldGamepadNavButtons(Number(key.slice(3)), ALL_GAMEPAD_INTENTS));
+      if (!key.startsWith('gp:')) continue;
+      const idx = Number(key.slice(3));
+      const pad = readGamepad(idx, padTriggerCal);
+      if (pad) {
+        const held = new Set<number>();
+        for (const [btn] of ALL_GAMEPAD_INTENTS) if (pad.pressed(btn)) held.add(btn);
+        padPrev.set(key, held);
+      }
     }
     const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -741,11 +794,13 @@ function useNavInput<O extends string>(
       for (const [key, stack] of heldKeys) if (stack.length > 0) pumpDir(key, stack[stack.length - 1] ?? null, t);
       for (const [key, owner] of owners) {
         if (!key.startsWith('gp:')) continue;
-        const pad = readGamepad(Number(key.slice(3)));
+        const idx = Number(key.slice(3));
+        const pad = readGamepad(idx, padTriggerCal);
         if (!pad) {
           repeat.set(key, REPEAT_IDLE);
           padPrev.delete(key);
           armedPad.delete(key);
+          padTriggerCal.delete(idx);
           continue;
         }
         pumpDir(key, pad.dir, t, pad.id);

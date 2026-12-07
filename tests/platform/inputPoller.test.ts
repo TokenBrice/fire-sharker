@@ -852,10 +852,92 @@ describe('InputPoller — v0.5 Controller FOCUS & Linux Evdev Hardening', () => 
     expect(h.poller.consumeTickInput(0)).toBe(FIRE);
   });
 
-  it('strictly detects Linux Xbox raw evdev pads via isLinuxXboxRawPad and excludes standard/generic/DualSense pads', () => {
-    // True positives: Linux raw Xbox evdev layouts (8 axes + 11/15 buttons, or Xbox/xpad id + >=6 axes).
-    expect(isLinuxXboxRawPad(makeCustomPad({ mapping: '', buttonCount: 11, axes: [0, 0, 0, 0, 0, 0, 0, 0] }))).toBe(true);
-    expect(isLinuxXboxRawPad(makeCustomPad({ mapping: '', buttonCount: 15, axes: [0, 0, -1, 0, 0, -1, 0, 0] }))).toBe(true);
+  it('strictly detects Linux Xbox raw evdev pads via isLinuxXboxRawPad and excludes standard/generic/8BitDo/SteelSeries/DualSense pads', () => {
+    // True positives: BOTH raw Xbox geometry (axes >= 8, buttons 11 or 15) AND strict Xbox ID (045e or whole-word xbox/xpad/xinput).
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 11,
+          axes: [0, 0, 0, 0, 0, 0, 0, 0],
+          id: 'Microsoft X-Box One pad (Vendor: 045e Product: 02ea)',
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 15,
+          axes: [0, 0, -1, 0, 0, -1, 0, 0],
+          id: '045e-0719-Xbox 360 Wireless Receiver',
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 11,
+          axes: [0, 0, -1, 0, 0, -1, 0, 0],
+          id: '045e-028e',
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 11,
+          axes: [0, 0, 0, 0, 0, 0, 0, 0],
+          id: 'xpadneo Xbox Wireless Controller',
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 11,
+          axes: [0, 0, 0, 0, 0, 0, 0, 0],
+          id: 'Generic XInput Controller',
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 15,
+          axes: [0, 0, 0, 0, 0, 0, 0, 0],
+          id: 'Linux xpad Gamepad',
+        }),
+      ),
+    ).toBe(true);
+
+    // True negatives: standard mapping, missing mapping, anonymous 8-axis/11|15-btn pads, non-raw geometry,
+    // 8BitDo/SteelSeries/Honey/360 false-positives, generic 6-axis DirectInput, DualSense raw.
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: 'standard',
+          buttonCount: 11,
+          axes: [0, 0, 0, 0, 0, 0, 0, 0],
+          id: 'Microsoft X-Box One pad (Vendor: 045e Product: 02ea)',
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          buttonCount: 11,
+          axes: [0, 0, 0, 0, 0, 0, 0, 0],
+          id: 'Microsoft X-Box One pad (Vendor: 045e Product: 02ea)',
+        }),
+      ),
+    ).toBe(false);
+    expect(isLinuxXboxRawPad(makeCustomPad({ mapping: '', buttonCount: 11, axes: [0, 0, 0, 0, 0, 0, 0, 0] }))).toBe(false);
+    expect(isLinuxXboxRawPad(makeCustomPad({ mapping: '', buttonCount: 15, axes: [0, 0, -1, 0, 0, -1, 0, 0] }))).toBe(false);
     expect(
       isLinuxXboxRawPad(
         makeCustomPad({
@@ -865,21 +947,57 @@ describe('InputPoller — v0.5 Controller FOCUS & Linux Evdev Hardening', () => 
           id: 'Microsoft X-Box One pad (Vendor: 045e Product: 02ea)',
         }),
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       isLinuxXboxRawPad(
         makeCustomPad({
           mapping: '',
-          buttonCount: 12,
-          axes: [0, 0, 0, 0, 0, 0],
-          id: 'xpadneo Xbox Wireless Controller',
+          buttonCount: 15,
+          axes: [0, 0, -1, 0, 0, -1, 0, 0],
+          id: '2dc8-6101-8BitDo SN30 Pro+',
         }),
       ),
-    ).toBe(true);
-
-    // True negatives: standard mapping, missing mapping, generic 6-axis DirectInput, DualSense/DualShock raw.
-    expect(isLinuxXboxRawPad(makeCustomPad({ mapping: 'standard', buttonCount: 11, axes: [0, 0, 0, 0, 0, 0, 0, 0] }))).toBe(false);
-    expect(isLinuxXboxRawPad(makeCustomPad({ buttonCount: 11, axes: [0, 0, 0, 0, 0, 0, 0, 0] }))).toBe(false);
+    ).toBe(false);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 15,
+          axes: [0, 0, -1, 0, 0, -1, 0, 0],
+          id: 'SteelSeries Stratus Duo',
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 15,
+          axes: [0, 0, 0, 0, 0, 0, 0, 0],
+          id: 'Honeycomb Alpha Controller',
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 15,
+          axes: [0, 0, 0, 0, 0, 0, 0, 0],
+          id: 'Generic 360 Flight Stick',
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 11,
+          axes: [0, 0, 0, 0, 0, 0, 0, 0],
+          id: 'Vendor: 1045e Product: 0001',
+        }),
+      ),
+    ).toBe(false);
     expect(
       isLinuxXboxRawPad(
         makeCustomPad({
@@ -902,7 +1020,7 @@ describe('InputPoller — v0.5 Controller FOCUS & Linux Evdev Hardening', () => 
     ).toBe(false);
   });
 
-  it('calibrates Linux Xbox raw LT/RT axes[2]/[5], reads axes[6..7] hat, maps Pause to buttons[7] (not L3 buttons[9]), and suppresses raw axes on clearHeldUntilRelease()', () => {
+  it('calibrates Linux Xbox raw LT/RT axes[2]/[5], reads axes[6..7] hat, maps L3 (buttons[9]) -> ACTIVE and Start (buttons[7]) -> Pause, and suppresses raw axes on clearHeldUntilRelease()', () => {
     const h = makeHarness();
     h.poller.setMode('solo');
 
@@ -941,10 +1059,21 @@ describe('InputPoller — v0.5 Controller FOCUS & Linux Evdev Hardening', () => 
     h.setPads([rawPad([0, 0, -1, 0, 0, -1, 1, 1])]);
     expect(h.poller.consumeTickInput(0)).toBe(RIGHT | DOWN);
 
-    // 4. Pause is buttons[7] (Start); buttons[9] (L3 on Xbox raw) MUST NOT pause!
+    // 4. Raw L3 (buttons[9]) maps to ACTIVE (matching OptionsOverlay Y/VIEW/L3) and MUST NOT pause; Start (buttons[7]) pauses.
     h.setPads([rawPad([0, 0, -1, 0, 0, -1, 0, 0], [9])]);
     h.poller.update();
     expect(h.pause).toHaveBeenCalledTimes(0);
+    expect(h.poller.consumeTickInput(0)).toBe(ACTIVE);
+    // Release L3, then press between ticks -> still edge-latches ACTIVE cleanly.
+    h.setPads([rawPad([0, 0, -1, 0, 0, -1, 0, 0], [])]);
+    h.poller.update();
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+    h.setPads([rawPad([0, 0, -1, 0, 0, -1, 0, 0], [9])]);
+    h.poller.update();
+    h.setPads([rawPad([0, 0, -1, 0, 0, -1, 0, 0], [])]);
+    h.poller.update();
+    expect(h.poller.consumeTickInput(0)).toBe(ACTIVE);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
 
     h.setPads([rawPad([0, 0, -1, 0, 0, -1, 0, 0], [7])]);
     h.poller.update();
@@ -969,6 +1098,89 @@ describe('InputPoller — v0.5 Controller FOCUS & Linux Evdev Hardening', () => 
     expect(h.poller.consumeTickInput(0)).toBe(0);
     h.setPads([rawPad([0, 0, -1, 0, 0, 0.5, 0, 0])]);
     expect(h.poller.consumeTickInput(0)).toBe(FIRE);
+  });
+
+  it('15-button Xbox 360 Wireless Receiver uses hat axes[6..7] cleanly and ignores raw D-pad buttons[11..14] (no UP|DOWN cancellation)', () => {
+    const h = makeHarness();
+    h.poller.setMode('solo');
+
+    const wireless360 = (axes: readonly number[], pressed: readonly number[] = []): GamepadLike =>
+      makeCustomPad({
+        index: 0,
+        mapping: '',
+        buttonCount: 15,
+        axes,
+        pressed,
+        id: '045e-0719-Xbox 360 Wireless Receiver',
+      });
+
+    expect(isLinuxXboxRawPad(wireless360([0, 0, -1, 0, 0, -1, 0, 0]))).toBe(true);
+
+    // Calibrate resting triggers.
+    h.setPads([wireless360([0, 0, -1, 0, 0, -1, 0, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    // Simultaneous hardware reporting on 15-button xpad: buttons[11:L, 12:R, 13:U, 14:D] + hat axes[6..7].
+    // Hat Left + raw btn 11 -> strictly LEFT.
+    h.setPads([wireless360([0, 0, -1, 0, 0, -1, -1, 0], [11])]);
+    expect(h.poller.consumeTickInput(0)).toBe(LEFT);
+
+    // Hat Right + raw btn 12 -> strictly RIGHT (never RIGHT | UP!).
+    h.setPads([wireless360([0, 0, -1, 0, 0, -1, 1, 0], [12])]);
+    expect(h.poller.consumeTickInput(0)).toBe(RIGHT);
+
+    // Hat Up + raw btn 13 -> strictly UP (never UP | DOWN cancellation!).
+    h.setPads([wireless360([0, 0, -1, 0, 0, -1, 0, -1], [13])]);
+    expect(h.poller.consumeTickInput(0)).toBe(UP);
+
+    // Hat Down + raw btn 14 -> strictly DOWN (never DOWN | LEFT!).
+    h.setPads([wireless360([0, 0, -1, 0, 0, -1, 0, 1], [14])]);
+    expect(h.poller.consumeTickInput(0)).toBe(DOWN);
+
+    // Pressing raw buttons[11..14] alone with neutral hat produces zero directional bits.
+    h.setPads([wireless360([0, 0, -1, 0, 0, -1, 0, 0], [11, 12, 13, 14])]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    // Raw L3 (buttons[9]) still triggers ACTIVE without pausing.
+    h.setPads([wireless360([0, 0, -1, 0, 0, -1, 0, 0], [9])]);
+    expect(h.poller.consumeTickInput(0)).toBe(ACTIVE);
+    expect(h.pause).toHaveBeenCalledTimes(0);
+  });
+
+  it('never misclassifies 8-axis/15-button 8BitDo or SteelSeries pads as Xbox raw (right-stick flick never latches FOCUS, buttons[7] never pauses)', () => {
+    for (const id of ['2dc8-6101-8BitDo SN30 Pro+', 'SteelSeries Stratus Duo']) {
+      const h = makeHarness();
+      h.poller.setMode('solo');
+
+      const pad = (axes: readonly number[], pressed: readonly number[] = []): GamepadLike =>
+        makeCustomPad({
+          index: 0,
+          mapping: '',
+          buttonCount: 15,
+          axes,
+          pressed,
+          id,
+        });
+
+      expect(isLinuxXboxRawPad(pad([0, 0, 0, 0, 0, 0, 0, 0])), id).toBe(false);
+
+      // Right-stick flick on axes[2] (-1 -> 0) and axes[5] (-1 -> 0) MUST NOT calibrate or latch FOCUS/FIRE!
+      h.setPads([pad([0, 0, -1, 0, 0, -1, 0, 0])]);
+      expect(h.poller.consumeTickInput(0), `${id} stick -1`).toBe(0);
+      h.setPads([pad([0, 0, 0, 0, 0, 0, 0, 0])]);
+      expect(h.poller.consumeTickInput(0), `${id} stick return to 0`).toBe(0);
+      h.setPads([pad([0, 0, 0.9, 0, 0, 0.9, 0, 0])]);
+      expect(h.poller.consumeTickInput(0), `${id} stick +0.9`).toBe(0);
+
+      // buttons[7] MUST NOT trigger Pause (falls through to standard FIRE); buttons[9] pauses.
+      h.setPads([pad([0, 0, 0, 0, 0, 0, 0, 0], [7])]);
+      expect(h.poller.consumeTickInput(0), `${id} btn 7`).toBe(FIRE);
+      expect(h.pause, `${id} btn 7 no pause`).toHaveBeenCalledTimes(0);
+
+      h.setPads([pad([0, 0, 0, 0, 0, 0, 0, 0], [9])]);
+      h.poller.update();
+      expect(h.pause, `${id} btn 9 pauses`).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('keeps generic 6-axis & DualSense raw pads out of Xbox axis calibration and never pauses on R2 (buttons[7])', () => {

@@ -87,7 +87,7 @@ const WINDOW_TICKS = 600; // 10 s @ 60 Hz
 const PB_PX = 36;
 /** Long-range distance (260 px): catches all Beam lanes and Spread center + inner pair. */
 const LONG_PX = 260;
-/** Shark Fire Lv 6 near-edge (250 px): inside the 260 px Lv 6 hard cap (65% close-sear falloff). */
+/** Shark Fire Lv 6 near-edge (216 px): inside the 260 px Lv 6 hard cap (65% close-sear falloff). */
 const FLAME_NEAR_EDGE_PX = 216;
 /** Strictly beyond Shark Fire's 260 px Lv 6 hard cap + 16 px target radius (292 - 16 = 276 > 260 px). */
 const FLAME_BEYOND_CAP_PX = 292;

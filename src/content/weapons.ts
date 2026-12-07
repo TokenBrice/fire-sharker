@@ -155,7 +155,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
   // Cyan Storm Fan — 3-class ballistic storm (cd 6->6->5->5->4->4, 10->15 Hz).
   // shotClass: 1 = Heavy Spear (9 px/t = 2304), 2 = Mid Razor Chevron (8 px/t = 2048), 3 = Horizon Crescent (7 px/t = 1792).
   // Counts: 3 -> 5 -> 8 -> 10 -> 13 -> 17 across 18.3 deg -> 81.6 deg.
-  // Falloff: 100% <= 110 px -> 80% >= 220 px.
+  // Falloff: 100% <= 110 px -> 90% >= 220 px.
   // Emitted DPS: 190 / 305 / 444 / 612 / 840 / 1,140.
   wpn_spread: {
     id: 'wpn_spread',

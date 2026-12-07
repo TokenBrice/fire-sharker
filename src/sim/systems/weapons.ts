@@ -57,7 +57,8 @@ import {
 } from '@sim/math/fixed';
 import { pushEvent } from '../state/events';
 import { allocPlayerShot, type EnemyBulletSlot, type EnemySlot, type PlayerShotSlot } from '../state/pools';
-import { INPUT_BIT, type PlayerState, type WorldState } from '../state/world';
+import { INPUT_BIT, remapFlamerSweepTick, type PlayerState, type WorldState } from '../state/world';
+export { remapFlamerSweepTick };
 import { isBossCoreUid } from './boss';
 
 /** `rf_spread_choke`: legacy Cyan Chevron choke (75% spread). */
@@ -579,7 +580,18 @@ function fireWeapon(
     extraPierce += 2;
   }
 
-  // 1989 Fire Shark Flamer: monotonic volley tick & 8th-volley Supernova Crown counter.
+  // 1989 Fire Shark Flamer: phase-continuous sweep remap across period changes (Lv 3 120 -> Lv 4 150, Hammer 150 <-> 100)
+  // & 8th-volley Supernova Crown counter.
+  if (weaponId === 'wpn_flamer' && tierDef.sweepPeriodTicks !== undefined) {
+    const nextPeriod =
+      (hammerFlags & HAMMER_FLAG.FLAMER_HYDRA_SWEEP) !== 0
+        ? FLAMER_HYDRA_PERIOD_TICKS
+        : tierDef.sweepPeriodTicks;
+    if (p.flamerSweepPeriod > 0 && p.flamerSweepPeriod !== nextPeriod) {
+      p.flamerTick = remapFlamerSweepTick(p.flamerTick, p.flamerSweepPeriod, nextPeriod);
+    }
+    p.flamerSweepPeriod = nextPeriod;
+  }
   const flamerTickForVolley = p.flamerTick;
   let isSuperCrownVolley = false;
   if (weaponId === 'wpn_flamer') {
