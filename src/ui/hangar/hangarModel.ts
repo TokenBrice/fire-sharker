@@ -373,6 +373,7 @@ export function readyCountByTab(
 ): Readonly<Record<HangarTabId, number>> {
   const out: Record<HangarTabId, number> = {
     loadout: 0,
+    tech_tree: 0,
     evolutions: 0,
     modules: 0,
     blueprints: 0,

@@ -18,8 +18,11 @@ import type {
 import {
   DEFAULT_SORTIE_SELECTION,
   HudStore,
+  buildMirrorHudNodes,
   computeGaugePercent,
   computeSortieMultiplierBps,
+  createEmptyDraftOfferHud,
+  createEmptyPilotBuildHud,
   createEmptyPilotHud,
 } from '@app/hudStore';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
@@ -34,6 +37,7 @@ import {
   type ContractId,
   type EvolutionId,
   type LiveryId,
+  type MirrorNodeId,
   type ModuleId,
   type ModuleSlot,
   type ModuleTier,
@@ -58,6 +62,7 @@ import type {
   BankedRunRewards,
   LaunchRunSpec,
   PilotLoadout,
+  PilotLoadoutV3,
   RetrofitCommand,
   RetrofitCommandAction,
   RunCheckpointV2,
@@ -111,6 +116,7 @@ import {
 import {
   EMPTY_REWARDS,
   createDefaultSquadronSave,
+  createDefaultSquadronSaveV3,
   createStorageAdapter,
   type HangarMutationResult,
   type SettlementCommitRequest,
@@ -565,6 +571,10 @@ export class GameController implements GameActions {
       restartSortie: () => this.restartSortie(),
       abortToHangar: () => this.abortToHangar(),
       submitRetrofitAction: (pilot, action) => this.submitRetrofitAction(pilot, action),
+      submitDraftPick: (pilot, action) => this.submitDraftPick(pilot, action),
+      upgradeMirrorNode: (nodeId) => this.upgradeMirrorNode(nodeId),
+      setLoadout: (pilot, patch) => this.setLoadout(pilot, patch),
+      clearContract: () => this.clearContract(),
       exportReplayJson: () => this.exportReplayJson(),
       downloadReplay: () => this.downloadReplay(),
       toggleFullscreen: () => this.toggleFullscreen(),
@@ -2687,6 +2697,8 @@ export class GameController implements GameActions {
       avionicsCooldownRemaining: p.avionicsCooldownRemaining,
       autofireEnabled: p.autofireEnabled,
       retrofits: [...p.retrofits],
+      boons: p.boons.map((b) => ({ ...b })),
+      build: createEmptyPilotBuildHud(),
       beaconRemainingTicks: p.beacon.remainingTicks,
       beaconTouched: p.beacon.touchedByPartner,
       stats: { ...p.stats },
@@ -2832,8 +2844,12 @@ export class GameController implements GameActions {
         rerollsRemaining: [sharedRerolls, sharedRerolls],
         chosen: [retrofit?.chosen[0] ?? null, retrofit?.chosen[1] ?? null],
       },
+      draftOffer: createEmptyDraftOfferHud(),
+      banner: null,
       debrief: this.debrief,
       save: this.save,
+      saveV3: createDefaultSquadronSaveV3(this.save.settings),
+      mirrorNodes: buildMirrorHudNodes(createDefaultSquadronSaveV3(this.save.settings)),
       sortieSelection: this.activeSortieSelection,
       hasResumableCheckpoint: this.checkpoint !== null,
       checkpointSectorId: this.checkpoint?.nextSectorId ?? null,
@@ -2855,5 +2871,21 @@ export class GameController implements GameActions {
 
   private pushSnapshot(): void {
     this.hudStore.setSnapshot(this.buildSnapshot());
+  }
+
+  submitDraftPick(pilot: 0 | 1, action: RetrofitCommandAction): void {
+    this.submitRetrofitAction(pilot, action);
+  }
+
+  upgradeMirrorNode(_nodeId: MirrorNodeId): boolean {
+    return false;
+  }
+
+  setLoadout(pilot: 0 | 1, patch: Partial<PilotLoadoutV3>): void {
+    this.updatePilotLoadout(pilot, patch);
+  }
+
+  clearContract(): void {
+    this.armContract(null);
   }
 }

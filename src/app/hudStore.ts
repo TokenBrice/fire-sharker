@@ -4,6 +4,7 @@
 // state transitions / throttled HUD intervals (20–30 Hz), and React views subscribe
 // cleanly without touching PixiJS, AudioWorklet, or mutable WorldState.
 import type {
+  ActiveBoonEntry,
   ActiveHammerEntry,
   AirframeId,
   BlueprintId,
@@ -25,6 +26,7 @@ import type {
   WeaponId,
   WeaponLevel,
 } from '@content/types';
+import { MIRROR_NODES, MIRROR_NODE_ORDER, getMirrorNodeCost } from '@content/mirror';
 import type {
   BankedRunRewards,
   PilotLoadout,
@@ -36,7 +38,7 @@ import type {
   UserSettingsSave,
 } from '@content/saveTypes';
 import type { PilotStatus, RunPhase } from '@sim/state/world';
-import { BPS_ONE, GAUGE_FULL } from '@sim/constants';
+import { BPS_ONE, GAUGE_FULL, OVERCHARGE_SURPLUS_P_INTERVAL } from '@sim/constants';
 
 export type { UiCueType } from '@content/types';
 
@@ -45,7 +47,7 @@ export type AppScreen = 'title' | 'hangar' | 'combat';
 export type SortieSelection =
   | { readonly kind: 'campaign'; readonly threatRank: 0 | 1 | 2 | 3 | 4 | 5 }
   | { readonly kind: 'drop_in'; readonly act: 2 | 3 }
-  | { readonly kind: 'boss_practice'; readonly bossId: BossId; readonly phase: 1 | 2 | 3; readonly weaponLevel: 3 | 4 };
+  | { readonly kind: 'boss_practice'; readonly bossId: BossId; readonly phase: 1 | 2 | 3; readonly weaponLevel: WeaponLevel };
 
 export const DEFAULT_SORTIE_SELECTION: SortieSelection = { kind: 'campaign', threatRank: 0 };
 
@@ -53,6 +55,8 @@ export interface PilotHudSnapshot {
   readonly pilot: 0 | 1;
   readonly active: boolean;
   readonly status: PilotStatus;
+  /** Active sortie airframe for this pilot (never stale Hangar save). */
+  readonly airframeId?: AirframeId;
   readonly lives: number;
   readonly bombs: number;
   readonly maxBombs: number;
@@ -74,6 +78,10 @@ export interface PilotHudSnapshot {
   readonly avionicsCooldownRemaining: number;
   readonly autofireEnabled: boolean;
   readonly retrofits: readonly RetrofitId[];
+  /** Active v0.4 Sponsor Boons & Duos owned by this pilot. */
+  readonly boons: readonly ActiveBoonEntry[];
+  /** Compact v0.4 HUD build summary (Hammers, Sponsor counts, Lv 6 Pom bar, S5 chill/wind). */
+  readonly build: PilotBuildHudSummary;
   readonly beaconRemainingTicks: number;
   readonly beaconTouched: boolean;
   readonly stats: {
@@ -135,7 +143,7 @@ export interface RetrofitOfferHudSnapshot {
   readonly chosen: readonly [RetrofitId | null, RetrofitId | null];
 }
 
-export type HangarTabId = 'loadout' | 'evolutions' | 'modules' | 'blueprints' | 'mastery' | 'squadron';
+export type HangarTabId = 'loadout' | 'tech_tree' | 'squadron' | 'evolutions' | 'modules' | 'blueprints' | 'mastery';
 
 export interface HangarDeepLink {
   readonly tab?: HangarTabId;
@@ -164,6 +172,9 @@ export interface DebriefSummarySnapshot {
   readonly maxMedalChainBps?: number;
   readonly peakWeaponLevel?: WeaponLevel;
   readonly retrofitsTaken?: readonly RetrofitId[];
+  readonly boonsTaken?: readonly ActiveBoonEntry[];
+  readonly hammersTaken?: readonly ActiveHammerEntry[];
+  readonly contractSalvageBonus?: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -185,6 +196,7 @@ export interface HudBannerSnapshot {
 export interface DraftOfferHudSnapshot {
   readonly active: boolean;
   readonly draftKind: DraftKind;
+  readonly isBossDraft?: boolean;
   readonly pickIndex: number;
   readonly pendingQueue: readonly DraftKind[];
   readonly draftTotal: number;
@@ -315,11 +327,20 @@ export interface HudSnapshot {
   readonly pilots: readonly [PilotHudSnapshot, PilotHudSnapshot];
   readonly boss: BossHudSnapshot;
   readonly retrofitOffer: RetrofitOfferHudSnapshot;
+  /** Canonical v0.4 Hades Draft offer (Hammers, Sponsor Boons & Duos). */
+  readonly draftOffer: DraftOfferHudSnapshot;
+  /** Canonical v0.4 non-blocking arcade presentation banner snapshot. */
+  readonly banner: HudBannerSnapshot | null;
   readonly debrief: DebriefSummarySnapshot | null;
   readonly save: SquadronSaveV2;
+  /** Canonical v0.4 single-currency Mirror of Night save snapshot. */
+  readonly saveV3: SquadronSaveV3;
+  /** Pre-computed Mirror of Night Tech Tree nodes for the 3-Tab Hangar. */
+  readonly mirrorNodes: readonly MirrorHudNode[];
   readonly sortieSelection: SortieSelection;
   readonly hasResumableCheckpoint: boolean;
   readonly checkpointSectorId: SectorId | null;
+  readonly hasRetiredLegacyCheckpoint?: boolean;
   readonly tabLockConflict: boolean;
   readonly storageWarning: string | null;
   readonly audioUnlocked: boolean;
@@ -350,6 +371,14 @@ export interface GameActions {
   restartSortie(): void;
   abortToHangar(): void;
   submitRetrofitAction(pilot: 0 | 1, action: RetrofitCommandAction): void;
+  /** Canonical v0.4 Hades Draft command action. */
+  submitDraftPick(pilot: 0 | 1, action: RetrofitCommandAction): void;
+  /** Canonical v0.4 Mirror of Night node upgrade. */
+  upgradeMirrorNode(nodeId: MirrorNodeId): boolean;
+  /** Canonical v0.4 lean pilot loadout patch (airframe, primary, secondary). */
+  setLoadout(pilot: 0 | 1, patch: Partial<PilotLoadoutV3>): void;
+  /** Canonical v0.4 free contract unarm action. */
+  clearContract(): void;
   exportReplayJson(): string | null;
   downloadReplay(): void;
   toggleFullscreen(): void;
@@ -373,6 +402,54 @@ export interface GameActions {
   playUiCue(cue: UiCueType): void;
 }
 
+export function createEmptyPilotBuildHud(): PilotBuildHudSummary {
+  return {
+    hammers: [],
+    sponsorCounts: {},
+    totalBoons: 0,
+    surplusPCount: 0,
+    surplusPTarget: OVERCHARGE_SURPLUS_P_INTERVAL,
+    chilled: false,
+    chillTicks: 0,
+    windDir: 0,
+  };
+}
+
+export function createEmptyDraftOfferHud(): DraftOfferHudSnapshot {
+  return {
+    active: false,
+    draftKind: 'boon',
+    isBossDraft: false,
+    pickIndex: 0,
+    pendingQueue: [],
+    draftTotal: 0,
+    sharedRerollsRemaining: 0,
+    options: [[], []],
+    confirmed: [false, false],
+    rerollCounts: [0, 0],
+    chosen: [null, null],
+  };
+}
+
+export function buildMirrorHudNodes(save: SquadronSaveV3): readonly MirrorHudNode[] {
+  return MIRROR_NODE_ORDER.map((id) => {
+    const def = MIRROR_NODES[id];
+    const rank = Math.max(0, Math.min(def.maxRank, save.mirrorRanks[id] ?? 0));
+    const nextCost = getMirrorNodeCost(id, rank);
+    return {
+      id,
+      name: def.name,
+      shortName: def.shortName,
+      description: def.description,
+      rank,
+      maxRank: def.maxRank,
+      nextCost,
+      canAfford: nextCost !== null && save.salvage >= nextCost,
+      rankSummaries: def.rankSummaries,
+    };
+  });
+}
+
 export function createEmptyPilotHud(pilot: 0 | 1): PilotHudSnapshot {
   return {
     pilot,
@@ -391,12 +468,14 @@ export function createEmptyPilotHud(pilot: 0 | 1): PilotHudSnapshot {
     activeEvolutionId: null,
     secondaryWeaponId: 'wpn_flame',
     weaponLevel: 1,
-    maxWeaponLevel: 4,
+    maxWeaponLevel: 6,
     pProgress: 0,
     swapRampTicksRemaining: 0,
     avionicsCooldownRemaining: 0,
     autofireEnabled: false,
     retrofits: [],
+    boons: [],
+    build: createEmptyPilotBuildHud(),
     beaconRemainingTicks: 0,
     beaconTouched: false,
     stats: { grazes: 0, kills: 0, shatters: 0, deaths: 0, bombsUsed: 0, deathbombs: 0 },

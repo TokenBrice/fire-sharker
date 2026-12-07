@@ -1,9 +1,16 @@
 // Shared HudSnapshot fixture for UI unit tests (and local visual harnesses).
-import { DEFAULT_SORTIE_SELECTION, createEmptyPilotHud, type HudSnapshot } from '@app/hudStore';
-import { createDefaultSquadronSave } from '@platform/storage';
+import {
+  DEFAULT_SORTIE_SELECTION,
+  buildMirrorHudNodes,
+  createEmptyDraftOfferHud,
+  createEmptyPilotHud,
+  type HudSnapshot,
+} from '@app/hudStore';
+import { createDefaultSquadronSave, createDefaultSquadronSaveV3 } from '@platform/storage';
 
 export function makeHudSnapshot(patch: Partial<HudSnapshot> = {}): HudSnapshot {
   const save = createDefaultSquadronSave();
+  const saveV3 = patch.saveV3 ?? createDefaultSquadronSaveV3(patch.save?.settings ?? save.settings);
   const budget = {
     dpsBonusBps: 0,
     maxDpsBonusBps: 2_500,
@@ -52,8 +59,12 @@ export function makeHudSnapshot(patch: Partial<HudSnapshot> = {}): HudSnapshot {
       rerollsRemaining: [0, 0],
       chosen: [null, null],
     },
+    draftOffer: createEmptyDraftOfferHud(),
+    banner: null,
     debrief: null,
     save,
+    saveV3,
+    mirrorNodes: buildMirrorHudNodes(saveV3),
     sortieSelection: DEFAULT_SORTIE_SELECTION,
     hasResumableCheckpoint: false,
     checkpointSectorId: null,
