@@ -3807,6 +3807,7 @@ export class GameController implements GameActions {
       mirrorNodes,
       sortieSelection: this.activeSortieSelection,
       hasResumableCheckpoint: this.checkpoint !== null,
+      hasDiscardableCheckpoint: this.checkpoint !== null || this.storedCheckpoint !== null,
       checkpointSectorId: this.checkpoint?.nextSectorId ?? null,
       checkpointSectorName,
       hasRetiredLegacyCheckpoint: this.hasRetiredLegacyCheckpoint,

@@ -2958,7 +2958,13 @@ abstract class BaseStorageAdapterV3 implements StorageAdapterV3 {
     }
     // The lease arbitration takes time: the run may have settled, been replaced, or failed the
     // caller's registry check meanwhile, so both records are re-read before the lease is honoured.
-    const fresh = await readLive();
+    let fresh: { cp: RunCheckpointV3 | null; save: SquadronSaveV3 | null };
+    try {
+      fresh = await readLive();
+    } catch (err: unknown) {
+      this.releaseTabLock(runId);
+      throw err;
+    }
     const freshCp = fresh.cp;
     const save = fresh.save;
     if (

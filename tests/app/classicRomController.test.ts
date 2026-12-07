@@ -717,11 +717,13 @@ describe('Wave 2C-App-UI — GameController Classic 10-Stage ROM Integration', (
     await c.actions.removeClassicRom();
     c.actions.openTitle();
     expect(c.hudStore.getSnapshot().hasResumableCheckpoint).toBe(false);
+    expect(c.hudStore.getSnapshot().hasDiscardableCheckpoint).toBe(true);
     expect(await storage.peekCheckpoint(SIM_SCHEMA_VERSION)).toMatchObject({ ownerRunId: classicRunId });
 
     c.discardCheckpoint();
     await internal.storageQueue;
     expect(c.hudStore.getSnapshot().hasResumableCheckpoint).toBe(false);
+    expect(c.hudStore.getSnapshot().hasDiscardableCheckpoint).toBe(false);
     expect(internal.storedCheckpoint).toBeNull();
     expect(await storage.peekCheckpoint(SIM_SCHEMA_VERSION)).toBeNull();
     expect(c.hudStore.getSnapshot().saveV3.settledRunIds).toContain(classicRunId);

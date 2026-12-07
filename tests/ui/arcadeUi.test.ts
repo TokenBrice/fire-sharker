@@ -1266,4 +1266,29 @@ describe('Wave 2 Rem-2B — Classic HUD/Pause safety (P0-3) & Flight Deck campai
     expect(actions.startSortie).not.toHaveBeenCalled();
     inputClickSpy.mockRestore();
   });
+
+  it('exposes the Discard Checkpoint button on the Flight Deck when an unavailable Classic checkpoint exists in storage', () => {
+    const actions = makeSpiedActions();
+    const snap = makeHudSnapshot({
+      campaignMode: 'core',
+      classicRomReady: false,
+      hasResumableCheckpoint: false,
+      hasDiscardableCheckpoint: true,
+      checkpointSectorId: null,
+    });
+    const el = mountUi(createElement(WeaponSelectOverlay, { snapshot: snap, actions }));
+    expect(el.querySelector('[data-testid="resume-checkpoint"]')).toBeNull();
+    const discardBtn = el.querySelector<HTMLButtonElement>('[data-testid="discard-checkpoint"]');
+    expect(discardBtn).not.toBeNull();
+    expect(el.querySelector('.fs-checkpoint-tag')?.textContent).toContain('ROM REQUIRED');
+
+    // Nav indices remain strictly contiguous with zero holes or duplicates.
+    const navIndices = [...el.querySelectorAll<HTMLElement>('[data-nav-index]')]
+      .map((node) => Number(node.getAttribute('data-nav-index')))
+      .sort((a, b) => a - b);
+    expect(navIndices).toEqual(Array.from({ length: navIndices.length }, (_, i) => i));
+
+    act(() => discardBtn!.click());
+    expect(actions.discardCheckpoint).toHaveBeenCalledTimes(1);
+  });
 });

@@ -206,10 +206,11 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
         ? unlockedBosses.length + 3 + practiceLevels.length
         : 0;
 
+  const hasUnavailableCheckpoint = !hasCheckpoint && s.hasDiscardableCheckpoint === true;
   const idxCheckpoint = IDX_SUB_PICKER + subItemCount;
   const idxResume = idxCheckpoint;
-  const idxDiscard = idxCheckpoint + 1;
-  const checkpointItemCount = hasCheckpoint ? 2 : 0;
+  const idxDiscard = hasCheckpoint ? idxCheckpoint + 1 : idxCheckpoint;
+  const checkpointItemCount = hasCheckpoint ? 2 : hasUnavailableCheckpoint ? 1 : 0;
   const idxCampaign = idxCheckpoint + checkpointItemCount;
   const idxCampaignCore = idxCampaign;
   const idxCampaignClassic = idxCampaign + 1;
@@ -868,20 +869,22 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
 
         <HangarBar snapshot={s} nav={nav.getItemProps(IDX_HANGAR, { zone: 'hangar' })} onOpen={openHangar} />
 
-        {hasCheckpoint && (
+        {(hasCheckpoint || hasUnavailableCheckpoint) && (
           <section className="fs-checkpoint" aria-label="Checkpoint">
             <span className="fs-checkpoint-tag">
-              <Icon name="star" size={12} /> CHECKPOINT BANKED
+              <Icon name="star" size={12} /> {hasCheckpoint ? 'CHECKPOINT BANKED' : 'CLASSIC CHECKPOINT (ROM REQUIRED)'}
             </span>
-            <NavButton nav={nav.getItemProps(idxResume, { zone: 'checkpoint' })} onActivate={() => actions.resumeCheckpoint()} className="fs-btn-cta" testId="resume-checkpoint">
-              <Icon name="play" size={12} /> RESUME CHECKPOINT
-              {s.checkpointSectorId !== null && (
-                <small>
-                  {' '}
-                  · {(s.checkpointSectorName ?? STRINGS_EN.sectors[s.checkpointSectorId]?.name ?? s.checkpointSectorId).toUpperCase()}
-                </small>
-              )}
-            </NavButton>
+            {hasCheckpoint && (
+              <NavButton nav={nav.getItemProps(idxResume, { zone: 'checkpoint' })} onActivate={() => actions.resumeCheckpoint()} className="fs-btn-cta" testId="resume-checkpoint">
+                <Icon name="play" size={12} /> RESUME CHECKPOINT
+                {s.checkpointSectorId !== null && (
+                  <small>
+                    {' '}
+                    · {(s.checkpointSectorName ?? STRINGS_EN.sectors[s.checkpointSectorId]?.name ?? s.checkpointSectorId).toUpperCase()}
+                  </small>
+                )}
+              </NavButton>
+            )}
             <NavButton nav={nav.getItemProps(idxDiscard, { zone: 'checkpoint' })} onActivate={() => actions.discardCheckpoint()} className="fs-btn-danger" testId="discard-checkpoint">
               <Icon name="close" size={12} /> DISCARD CHECKPOINT
             </NavButton>

@@ -360,6 +360,8 @@ export interface HudSnapshot {
   readonly mirrorNodes: readonly MirrorHudNode[];
   readonly sortieSelection: SortieSelection;
   readonly hasResumableCheckpoint: boolean;
+  /** True when any non-settled checkpoint exists in storage (even if its Classic ROM is not loaded). */
+  readonly hasDiscardableCheckpoint?: boolean;
   readonly checkpointSectorId: SectorId | null;
   readonly hasRetiredLegacyCheckpoint?: boolean;
   readonly tabLockConflict: boolean;

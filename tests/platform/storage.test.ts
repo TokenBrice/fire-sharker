@@ -1990,4 +1990,33 @@ describe('V3 consumeCheckpointForResume — post-lease re-validation (Final-Rem-
       storage.close();
     }
   });
+
+  it('releases the tab lock when the post-acquisition re-read throws', async () => {
+    const storage = new LeasedMemoryStorageV3();
+    try {
+      await commitV3(storage, 'r1');
+      const rawStore = (storage as unknown as { store: { transaction: (...args: unknown[]) => Promise<unknown> } }).store;
+      const origTx = rawStore.transaction.bind(rawStore);
+      let readCount = 0;
+      rawStore.transaction = (mode: unknown, fn: unknown) => {
+        if (mode === 'readonly') {
+          readCount += 1;
+          if (readCount === 2) {
+            return Promise.reject(new Error('transient post-lease IDB read error'));
+          }
+        }
+        return origTx(mode, fn);
+      };
+      await expect(
+        storage.consumeCheckpointForResume('r1', {
+          simSchemaVersion: SIM_SCHEMA,
+          contentHash: CONTENT_HASH,
+        }),
+      ).rejects.toThrow('transient post-lease IDB read error');
+      expect(LeasedMemoryStorageV3.leases.has('r1')).toBe(false);
+      expect(LeasedMemoryStorageV3.released).toContain('r1');
+    } finally {
+      storage.close();
+    }
+  });
 });
