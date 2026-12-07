@@ -59,7 +59,8 @@ export type AudioSimEventType =
   | 'beam_cancelled'
   | 'miniboss_warning'
   | 'victory_flyoff'
-  | 'sector_start';
+  | 'sector_start'
+  | 'aoe_pulse';
 
 export type AudioEventType = AudioSimEventType | UiCueType;
 
@@ -82,10 +83,12 @@ export interface AudioSimEvent {
   /**
    * Sub-kind payload. `pickup_collected`: pickup kind (`power`, `medal`, `bomb`, `shield`, ...).
    * Known values: `evolution_proc` → `'arc_chain' | 'napalm_ignite' | 'flak_burst' |
-   * 'backdraft' | 'buckshot' | 'rail_pierce'`; `wingman_fired` → `'flank_turrets' | 'micro_missile' |
-   * 'point_defense'`; `boss_attack_cue` → `'beam_charge' | 'beam_fire' | 'shutter_clang' | 'mine_deploy'`;
-   * `avionics_activated` → `'afterburner' | 'drone_focus'`; `bomb_detonated` → `'salvage_emp' |
-   * 'napalm_barrage'`; `weapon_level_up` → `'max'`; `power_pickup` → `'surplus'`.
+   * 'backdraft' | 'buckshot' | 'rail_pierce' | 'wildfire_arc'`; `wingman_fired` → `'flank_turrets' |
+   * 'micro_missile' | 'point_defense'`; `boss_attack_cue` → `'beam_charge' | 'beam_fire' |
+   * 'shutter_clang' | 'mine_deploy'`; `avionics_activated` → `'afterburner' | 'drone_focus'`;
+   * `bomb_detonated` → `'salvage_emp' | 'napalm_barrage'`; `weapon_level_up` → `'level' | 'max'`;
+   * `power_pickup` → `'substep' | 'substep_near' | 'surplus'`; `aoe_pulse` → `'inferno_blast' |
+   * 'volt_blast' | 'breach_blast' | 'buckshot_blast'`.
    */
   readonly kind?: string;
   /** `pickup_collected` (medal): current medal-chain index → climbing bell pitch; `enemy_hit`: weaponLevel. */
@@ -193,13 +196,17 @@ export type SfxId =
   | 'shot_flame'
   | 'shot_beam'
   | 'shot_seeker'
-  | 'shot_rail'
+  | 'shot_flamer'
   | 'shot_spread_hi'
   | 'shot_flame_hi'
   | 'shot_beam_hi'
   | 'shot_seeker_hi'
-  | 'shot_rail_hi'
-  | 'shot_rail_hyper'
+  | 'shot_flamer_hi'
+  | 'shot_spread_max'
+  | 'shot_flame_max'
+  | 'shot_beam_max'
+  | 'shot_seeker_max'
+  | 'shot_flamer_max'
   | 'wingman_shot'
   | 'wingman_flank_dart'
   | 'wingman_missile_launch'
@@ -223,12 +230,18 @@ export type SfxId =
   | 'hit_armored'
   | 'hit_core'
   | 'kill_crunch'
+  | 'kill_crunch_max'
+  | 'aoe_inferno_blast'
+  | 'aoe_volt_blast'
+  | 'aoe_breach_blast'
+  | 'aoe_buckshot_blast'
   | 'explode_small'
   | 'explode_medium'
   | 'explode_large'
   | 'proc_arc_chain'
   | 'proc_napalm_ignite'
   | 'proc_flak_burst'
+  | 'proc_wildfire_arc'
   | 'evol_buckshot_blast'
   | 'evol_rail_pierce'
   | 'evol_backdraft_burst'
@@ -250,8 +263,10 @@ export type SfxId =
   | 'miniboss_caution'
   | 'victory_flyoff'
   | 'pickup_power'
+  | 'pickup_power_near'
   | 'pickup_power_surplus'
   | 'weapon_level_up'
+  | 'weapon_level_up_hi'
   | 'weapon_level_max'
   | 'weapon_level_down'
   | 'pickup_bomb'

@@ -31,6 +31,7 @@ export type LightLayerMode = 0 | 1 | 2;
 
 const MAX_EXPLOSION_LIGHTS = 5;
 const REDUCED_FLASH_LIGHT_SCALE = 0.35;
+const REDUCED_FLASH_WEAPON_MAX_SCALE = 0.55;
 
 const FLAME_R = ((WEAPON.flame.mid >>> 16) & 255) / 255;
 const FLAME_G = ((WEAPON.flame.mid >>> 8) & 255) / 255;
@@ -48,9 +49,9 @@ const SEEKER_R = ((WEAPON.seeker.bright >>> 16) & 255) / 255;
 const SEEKER_G = ((WEAPON.seeker.bright >>> 8) & 255) / 255;
 const SEEKER_B = (WEAPON.seeker.bright & 255) / 255;
 
-const RAIL_R = ((WEAPON.rail.bright >>> 16) & 255) / 255;
-const RAIL_G = ((WEAPON.rail.bright >>> 8) & 255) / 255;
-const RAIL_B = (WEAPON.rail.bright & 255) / 255;
+const FLAMER_R = ((WEAPON.flamer.mid >>> 16) & 255) / 255;
+const FLAMER_G = ((WEAPON.flamer.mid >>> 8) & 255) / 255;
+const FLAMER_B = (WEAPON.flamer.mid & 255) / 255;
 
 /** Zero-GC shared dynamic light buffer referenced by all 3 `AtmosphereLightFilter` instances. */
 export class SharedLightBuffer {
@@ -214,6 +215,7 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
     let muzzleX = 0;
     let muzzleY = 0;
     let weaponId: WeaponId | null = null;
+    let maxWeaponLevel = world.players[pilot]?.weaponLevel ?? 1;
 
     for (let i = 0; i < shots.length; i++) {
       const shot = shots[i]!;
@@ -225,6 +227,7 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
         muzzleX = shot.originX / FX_SCALE;
         muzzleY = shot.originY / FX_SCALE;
       }
+      if (shot.weaponLevel > maxWeaponLevel) maxWeaponLevel = shot.weaponLevel;
       sumX += sx;
       sumY += sy;
       if (sy < minY) minY = sy;
@@ -236,30 +239,36 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
     const avgX = sumX / count;
     const avgY = sumY / count;
     const spanY = maxY - minY;
+    const weaponLevel = maxWeaponLevel < 1 ? 1 : maxWeaponLevel > 6 ? 6 : maxWeaponLevel;
+    const radScale = 0.8 + 0.08 * weaponLevel;
+    const rawIntScale = 0.78 + 0.06 * weaponLevel;
+    const intScale = reducedFlash
+      ? Math.min(REDUCED_FLASH_WEAPON_MAX_SCALE, rawIntScale * REDUCED_FLASH_LIGHT_SCALE)
+      : rawIntScale;
 
     if (weaponId === 'wpn_flame') {
       const frontY = minY + spanY * 0.25;
       buffer.push(
         avgX * RENDER_SCALE + shakeXPx,
         frontY * RENDER_SCALE + shakeYPx,
-        88,
+        88 * radScale,
         0.0,
         FLAME_R,
         FLAME_G,
         FLAME_B,
-        0.34 * flashScale,
+        0.34 * intScale,
         cap,
       );
       if (spanY > 28 && buffer.count < cap) {
         buffer.push(
           muzzleX * RENDER_SCALE + shakeXPx,
           (muzzleY - 12) * RENDER_SCALE + shakeYPx,
-          68,
+          68 * radScale,
           0.0,
           FLAME_R,
           FLAME_G,
           FLAME_B,
-          0.28 * flashScale,
+          0.28 * intScale,
           cap,
         );
       }
@@ -268,24 +277,24 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
       buffer.push(
         avgX * RENDER_SCALE + shakeXPx,
         midY * RENDER_SCALE + shakeYPx,
-        92,
+        92 * radScale,
         0.0,
         BEAM_R,
         BEAM_G,
         BEAM_B,
-        0.32 * flashScale,
+        0.32 * intScale,
         cap,
       );
       if (spanY > 40 && buffer.count < cap) {
         buffer.push(
           muzzleX * RENDER_SCALE + shakeXPx,
           (muzzleY - 16) * RENDER_SCALE + shakeYPx,
-          70,
+          70 * radScale,
           0.0,
           BEAM_R,
           BEAM_G,
           BEAM_B,
-          0.26 * flashScale,
+          0.26 * intScale,
           cap,
         );
       }
@@ -293,37 +302,37 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
       buffer.push(
         muzzleX * RENDER_SCALE + shakeXPx,
         (muzzleY - 12) * RENDER_SCALE + shakeYPx,
-        66,
+        66 * radScale,
         0.0,
         SEEKER_R,
         SEEKER_G,
         SEEKER_B,
-        0.26 * flashScale,
+        0.26 * intScale,
         cap,
       );
       if (count >= 2 && buffer.count < cap) {
         buffer.push(
           avgX * RENDER_SCALE + shakeXPx,
           avgY * RENDER_SCALE + shakeYPx,
-          76,
+          76 * radScale,
           0.0,
           SEEKER_R,
           SEEKER_G,
           SEEKER_B,
-          0.24 * flashScale,
+          0.24 * intScale,
           cap,
         );
       }
-    } else if (weaponId === 'wpn_rail') {
+    } else if (weaponId === 'wpn_flamer') {
       buffer.push(
         muzzleX * RENDER_SCALE + shakeXPx,
-        (muzzleY - 16) * RENDER_SCALE + shakeYPx,
-        74,
+        (muzzleY - 14) * RENDER_SCALE + shakeYPx,
+        76 * radScale,
         0.0,
-        RAIL_R,
-        RAIL_G,
-        RAIL_B,
-        0.3 * flashScale,
+        FLAMER_R,
+        FLAMER_G,
+        FLAMER_B,
+        0.32 * intScale,
         cap,
       );
       if (spanY > 24 && buffer.count < cap) {
@@ -331,12 +340,12 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
         buffer.push(
           avgX * RENDER_SCALE + shakeXPx,
           frontY * RENDER_SCALE + shakeYPx,
-          82,
+          92 * radScale,
           0.0,
-          RAIL_R,
-          RAIL_G,
-          RAIL_B,
-          0.26 * flashScale,
+          FLAMER_R,
+          FLAMER_G,
+          FLAMER_B,
+          0.3 * intScale,
           cap,
         );
       }
@@ -344,24 +353,24 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
       buffer.push(
         muzzleX * RENDER_SCALE + shakeXPx,
         (muzzleY - 14) * RENDER_SCALE + shakeYPx,
-        68,
+        68 * radScale,
         0.0,
         SPREAD_R,
         SPREAD_G,
         SPREAD_B,
-        0.26 * flashScale,
+        0.26 * intScale,
         cap,
       );
       if (count >= 3 && buffer.count < cap) {
         buffer.push(
           avgX * RENDER_SCALE + shakeXPx,
           avgY * RENDER_SCALE + shakeYPx,
-          74,
+          74 * radScale,
           0.0,
           SPREAD_R,
           SPREAD_G,
           SPREAD_B,
-          0.22 * flashScale,
+          0.22 * intScale,
           cap,
         );
       }

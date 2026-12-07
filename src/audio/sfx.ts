@@ -3,10 +3,11 @@
  * rate limits (graze ≤ 1 / 50 ms, ≤ 3 overlapping explosions), per-SFX cooldowns and
  * music-duck requests (−3 dB Level Up, −4 dB Shatter, −5 dB Bomb, −6 dB Boss Defeat).
  *
- * v0.2 escalation: tier-scaled shots (`shot_*_hi` at Lv 3–4, ≤ +2 dB), power sub-step
- * pickups climbing `+0 / +4 / +7` semitones, `weapon_level_up` FM fanfare (D5→F#5→A5→D6,
- * higher for Lv 3, +1 octave + crash for MAX POWER), subtle `weapon_level_down` tick and
- * a Lv 4 kill crunch accent.
+ * v0.5 escalation: smooth 6-tier shot/hit gain curves (≤ +2 dB), 3-band weapon shot timbres
+ * (`_lo` Lv 1–2 / `_hi` Lv 3–4 / `_max` Lv 5–6; ≤ 3 active voices/shot), 1989 Fire Shark Flamer
+ * (`shot_flamer*` replacing `shot_rail*`), 5-step pentatonic `P` pip ladder (`+0/+2/+4/+7/+9 st`)
+ * with pre-level-up `sfx_bell` glint, 5-step ascending level-up fanfare ladder (`+0/+2/+5/+7/+12 st`),
+ * Lv 6 sub-harmonic `kill_crunch_max`, `wildfire_arc` ember crackle, and 75 ms-throttled `aoe_pulse`.
  *
  * v1.0 full bank: 22 rich layered YM2612/PSG cues — six evolution procs (all `category: 'proc'`,
  * globally capped at 2 / 100 ms), per-pilot-cooldown wingmen at priority 1–2, Afterburner /
@@ -65,11 +66,13 @@ function bossChain(): SfxStep[] {
   return out;
 }
 
-/** Shot SFX retrigger windows matched to the v0.2/v0.4 cadences (Beam 20/s, Shark Fire 12/s, Seeker/Rail 10/s). */
+/** Shot SFX retrigger windows matched to v0.5 cadences (Beam/Flamer 20/s, Shark Torch 10–15/s, Seeker 7.5/s). */
 export const BEAM_SHOT_COOLDOWN_S = 0.08;
 export const FLAME_SHOT_COOLDOWN_S = 0.065;
 export const SEEKER_SHOT_COOLDOWN_S = 0.09;
-export const RAIL_SHOT_COOLDOWN_S = 0.09;
+export const FLAMER_SHOT_COOLDOWN_S = 0.08;
+/** Low-priority AoE Hammer/Boon blast pop throttle window (75 ms). */
+export const AOE_PULSE_COOLDOWN_S = 0.075;
 /**
  * Level-up fanfare dedupe window (seconds). Unlike the per-pilot shot cooldowns this one is
  * GLOBAL (per sound): when both Local 2P pilots level up on the same `P` icon, ONE clean
@@ -77,7 +80,11 @@ export const RAIL_SHOT_COOLDOWN_S = 0.09;
  */
 export const LEVEL_UP_COOLDOWN_S = 0.15;
 /** SFX whose cooldown is shared by both pilots (keyed per sound, not per pilot). */
-export const GLOBAL_COOLDOWN_SFX: ReadonlySet<SfxId> = new Set<SfxId>(['weapon_level_up', 'weapon_level_max']);
+export const GLOBAL_COOLDOWN_SFX: ReadonlySet<SfxId> = new Set<SfxId>([
+  'weapon_level_up',
+  'weapon_level_up_hi',
+  'weapon_level_max',
+]);
 /** Level-up fanfare: brief −3 dB music duck for 0.45 s. */
 export const LEVEL_UP_DUCK: DuckSpec = { db: -3, hold: 0.45 };
 /** Boss WARNING! klaxon duck: −6 dB for 1.5 s so the klaxon commands the mix during the 120t approach. */
@@ -86,49 +93,63 @@ export const BOSS_WARNING_DUCK: DuckSpec = { db: -6, hold: 1.5 };
 export const SECTOR_CLEAR_BOSS_DELAY_S = 1.25;
 
 const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
-  // --- Player weapons (low priority, rate-limited for low fatigue) ---
+  // --- Player weapons (low priority, rate-limited for low fatigue; <= 3 active voices/shot) ---
   shot_shark: { priority: 1, category: 'shot', cooldown: 0.07, steps: [s('sfx_zap', 84, 0, 0.05, 0.8)] },
+  // Band 1 (_lo, Lv 1–2)
   shot_spread: {
     priority: 1,
     category: 'shot',
     cooldown: 0.09,
     steps: [s('sfx_spread', 88, 0, 0.05, 0.9), s('sfx_spread', 95, 0.012, 0.04, 0.45)],
   },
-  shot_flame: { priority: 1, category: 'shot', cooldown: FLAME_SHOT_COOLDOWN_S, steps: [s('psg_flame', 60, 0, 0.06, 0.8)] },
+  /** Cobalt Shark Plasma Torch (Lv 1–2): PSG roar bed + tight Alg 2 pressurized blowtorch core. */
+  shot_flame: {
+    priority: 1,
+    category: 'shot',
+    cooldown: FLAME_SHOT_COOLDOWN_S,
+    steps: [s('psg_flame', 60, 0, 0.06, 0.72), s('sfx_blowtorch_core', 62, 0, 0.055, 0.65)],
+  },
   shot_beam: { priority: 1, category: 'shot', cooldown: BEAM_SHOT_COOLDOWN_S, steps: [s('sfx_beam', 81, 0, 0.07, 0.9)] },
-  /** Volt-Seeker Swarm: crisp FM chirp + subtle homing thruster whoosh (low fatigue). */
+  /** Volt-Seeker Swarm (Lv 1–2): crisp FM chirp + subtle homing thruster whoosh (low fatigue). */
   shot_seeker: {
     priority: 1,
     category: 'shot',
     cooldown: SEEKER_SHOT_COOLDOWN_S,
     steps: [s('sfx_seeker', 84, 0, 0.045, 0.85), s('psg_seeker_whoosh', 84, 0.008, 0.055, 0.55)],
   },
-  /** Cobalt Hyper-Rail: tight metallic tungsten crack + punchy breech sub-thump. */
-  shot_rail: {
+  /** 1989 Fire Shark Flamer (Lv 1–2): Alg 1 FB-7 furnace growl (F2) + 16-bit LFSR ember crackle. */
+  shot_flamer: {
     priority: 1,
     category: 'shot',
-    cooldown: RAIL_SHOT_COOLDOWN_S,
-    steps: [s('sfx_rail_shot', 86, 0, 0.04, 0.85), s('sfx_rail_thump', 50, 0, 0.05, 0.7)],
+    cooldown: FLAMER_SHOT_COOLDOWN_S,
+    steps: [s('sfx_flamer_roar', 41, 0, 0.055, 0.85), s('psg_flamer_crackle', 60, 0.004, 0.045, 0.55)],
   },
-  // Lv 3–6: same voice + a sub-octave / low layer for harmonic weight (gain capped by the router).
+  // Band 2 (_mid / _hi, Lv 3–4): harmonic weight & staggered secondary layers (<= 3 voices/shot)
   shot_spread_hi: {
     priority: 1,
     category: 'shot',
     cooldown: 0.09,
     steps: [s('sfx_spread', 88, 0, 0.05, 0.9), s('sfx_spread', 95, 0.012, 0.04, 0.45), s('sfx_spread', 76, 0, 0.06, 0.45)],
   },
+  /** Cobalt Blowtorch (Lv 3–4): furnace bed + pressurized sub-jet (G3) + faster div-3 LFSR hiss. */
   shot_flame_hi: {
     priority: 1,
     category: 'shot',
     cooldown: FLAME_SHOT_COOLDOWN_S,
-    steps: [s('psg_flame', 60, 0, 0.06, 0.8), s('psg_flame_low', 48, 0, 0.07, 0.6)],
+    steps: [
+      s('psg_flame', 60, 0, 0.06, 0.7),
+      s('sfx_blowtorch_core', 55, 0, 0.062, 0.78),
+      s('psg_flamer_boil', 67, 0, 0.045, 0.35),
+    ],
   },
+  /** Prism Beam (Lv 3–4): fundamental + sub-octave + subtle detuned chorus thickness. */
   shot_beam_hi: {
     priority: 1,
     category: 'shot',
     cooldown: BEAM_SHOT_COOLDOWN_S,
-    steps: [s('sfx_beam', 81, 0, 0.07, 0.9), s('sfx_beam', 69, 0, 0.07, 0.45)],
+    steps: [s('sfx_beam', 81, 0, 0.07, 0.85), s('sfx_beam', 69, 0, 0.07, 0.45), s('sfx_beam', 81.14, 0, 0.068, 0.4)],
   },
+  /** Volt-Seeker (Lv 3–4): chirp + thruster whoosh + twin launch stagger (Cruise sub-octave). */
   shot_seeker_hi: {
     priority: 1,
     category: 'shot',
@@ -136,29 +157,78 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     steps: [
       s('sfx_seeker', 84, 0, 0.045, 0.85),
       s('psg_seeker_whoosh', 84, 0.008, 0.055, 0.55),
-      s('sfx_seeker', 72, 0, 0.055, 0.45),
+      s('sfx_seeker', 72, 0.018, 0.05, 0.5),
     ],
   },
-  shot_rail_hi: {
+  /** 1989 Fire Shark Flamer (Lv 3–4): F2 furnace body + C3 (+10 ms) fifth body + richer crackle. */
+  shot_flamer_hi: {
     priority: 1,
     category: 'shot',
-    cooldown: RAIL_SHOT_COOLDOWN_S,
+    cooldown: FLAMER_SHOT_COOLDOWN_S,
     steps: [
-      s('sfx_rail_shot', 86, 0, 0.04, 0.85),
-      s('sfx_rail_thump', 50, 0, 0.05, 0.7),
-      s('sfx_rail_thump', 38, 0, 0.06, 0.5),
+      s('sfx_flamer_roar', 41, 0, 0.058, 0.88),
+      s('sfx_flamer_roar', 48, 0.01, 0.052, 0.65),
+      s('psg_flamer_crackle', 65, 0.004, 0.055, 0.72),
     ],
   },
-  /** 4th-shot Cobalt Hyper-Sabot: dramatic Mach crack + heavy breech thump + supersonic whip tail. */
-  shot_rail_hyper: {
-    priority: 2,
+  // Band 3 (_max, Lv 5–6): signature apex overtones (strictly <= 3 simultaneous active voices/shot)
+  /** Cyan Storm Fan (Lv 5–6): Alg 5 bright fifth overtone + sub-octave slap + crisp 28 ms snare scatter. */
+  shot_spread_max: {
+    priority: 1,
     category: 'shot',
-    cooldown: RAIL_SHOT_COOLDOWN_S,
+    cooldown: 0.09,
     steps: [
-      s('sfx_rail_crack', 94, 0, 0.055, 0.95),
-      s('sfx_rail_thump', 36, 0, 0.09, 0.9),
-      s('psg_static', 88, 0, 0.05, 0.55, -0.2),
-      s('sfx_sweep_down', 86, 0.012, 0.12, 0.45, 0.2),
+      s('sfx_shot_spread_max', 88, 0, 0.055, 0.9),
+      s('sfx_spread', 76, 0, 0.06, 0.48),
+      s('psg_snare_snap', 60, 0.004, 0.028, 0.38),
+    ],
+  },
+  /** Cobalt Plasma Wall (Lv 5–6): pressurized G3 jet core + fast LFSR boil + turbine harmonic whine (3 voices). */
+  shot_flame_max: {
+    priority: 1,
+    category: 'shot',
+    cooldown: FLAME_SHOT_COOLDOWN_S,
+    steps: [
+      s('sfx_blowtorch_core', 55, 0, 0.064, 0.85),
+      s('psg_flamer_boil', 67, 0, 0.05, 0.45),
+      s('sfx_beam', 79, 0.004, 0.052, 0.4),
+    ],
+  },
+  /** Emerald Hyper-Prism (Lv 5–6): core + sub-octave + Alg 6 crystal fifth+octave chorus shimmer. */
+  shot_beam_max: {
+    priority: 1,
+    category: 'shot',
+    cooldown: BEAM_SHOT_COOLDOWN_S,
+    steps: [
+      s('sfx_beam', 81, 0, 0.07, 0.85),
+      s('sfx_beam', 69, 0, 0.07, 0.48),
+      s('sfx_beam_prism_hi', 81.12, 0.004, 0.072, 0.5),
+    ],
+  },
+  /**
+   * Volt-Seeker Macross Swarm (Lv 5–6): 35 ms filtered LFSR ignition whoosh (frees by ~36 ms)
+   * + crisp 3-note Macross burst at low velocity 0.45 staggered so peak active voices stay <= 3.
+   */
+  shot_seeker_max: {
+    priority: 1,
+    category: 'shot',
+    cooldown: SEEKER_SHOT_COOLDOWN_S,
+    steps: [
+      s('psg_missile_whoosh', 84, 0, 0.035, 0.65),
+      s('sfx_seeker', 72, 0, 0.026, 0.45),
+      s('sfx_seeker', 84, 0.02, 0.026, 0.45, -0.18),
+      s('sfx_seeker', 91, 0.042, 0.026, 0.45, 0.18),
+    ],
+  },
+  /** 1989 Fire Shark Inferno (Lv 5–6): F2 + C3 twin furnace growl + div-3 LFSR boiling fireball crowns. */
+  shot_flamer_max: {
+    priority: 1,
+    category: 'shot',
+    cooldown: FLAMER_SHOT_COOLDOWN_S,
+    steps: [
+      s('sfx_flamer_roar', 41, 0, 0.06, 0.92),
+      s('sfx_flamer_roar', 48, 0.01, 0.055, 0.72),
+      s('psg_flamer_boil', 72, 0.006, 0.052, 0.75),
     ],
   },
   wingman_shot: {
@@ -327,12 +397,60 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
   graze: { priority: 1, category: 'graze', cooldown: 0.05, steps: [s('sfx_glass', 96, 0, 0.018, 0.9)] },
   hit_armored: { priority: 2, category: 'hit', cooldown: 0.045, steps: [s('sfx_ping', 79, 0, 0.05)] },
   hit_core: { priority: 2, category: 'hit', cooldown: 0.04, steps: [s('sfx_crunch', 52, 0, 0.05)] },
-  /** Lv 4 kill accent: meaty low crunch layered under the explosion. */
+  /** Lv 4–5 kill accent: meaty low crunch layered under the explosion. */
   kill_crunch: {
     priority: 3,
     category: 'hit',
     cooldown: 0.06,
     steps: [s('sfx_crunch', 43, 0, 0.06, 0.9), s('sfx_brass_stab', 38, 0, 0.05, 0.35)],
+  },
+  /** Lv 6 MAX kill accent: punchier sub-harmonic crunch + low brass thump layered under the explosion. */
+  kill_crunch_max: {
+    priority: 3,
+    category: 'hit',
+    cooldown: 0.06,
+    steps: [
+      s('sfx_crunch', 43, 0, 0.07, 0.95),
+      s('sfx_crunch', 31, 0, 0.08, 0.72),
+      s('sfx_brass_stab', 38, 0, 0.065, 0.45),
+    ],
+  },
+  // --- Low-priority AoE Hammer/Boon blast pops (priority 2, 75 ms throttled; never steal explosions/alerts) ---
+  /** Inferno AoE blast (`aoe_pulse` `inferno_blast`): crisp fiery pop + ember crackle. */
+  aoe_inferno_blast: {
+    priority: 2,
+    category: 'hit',
+    cooldown: AOE_PULSE_COOLDOWN_S,
+    steps: [
+      s('sfx_flamer_roar', 45, 0, 0.075, 0.75),
+      s('psg_flamer_crackle', 66, 0, 0.065, 0.65, -0.15),
+      s('psg_flamer_boil', 74, 0.012, 0.05, 0.5, 0.15),
+    ],
+  },
+  /** Volt AoE blast (`aoe_pulse` `volt_blast`): crisp electric discharge snap + static crackle. */
+  aoe_volt_blast: {
+    priority: 2,
+    category: 'hit',
+    cooldown: AOE_PULSE_COOLDOWN_S,
+    steps: [s('sfx_arc_crack', 84, 0, 0.055, 0.72), s('psg_static', 76, 0.004, 0.045, 0.5, 0.15)],
+  },
+  /** Breach AoE blast (`aoe_pulse` `breach_blast`): tight concussive flak pop + core punch. */
+  aoe_breach_blast: {
+    priority: 2,
+    category: 'hit',
+    cooldown: AOE_PULSE_COOLDOWN_S,
+    steps: [
+      s('sfx_flak_pop', 72, 0, 0.065, 0.72),
+      s('sfx_crunch', 46, 0, 0.055, 0.62, -0.15),
+      s('psg_explode_small', 60, 0.006, 0.07, 0.48, 0.15),
+    ],
+  },
+  /** Buckshot AoE blast (`aoe_pulse` `buckshot_blast`): punchy scatter thump + crisp snare burst. */
+  aoe_buckshot_blast: {
+    priority: 2,
+    category: 'hit',
+    cooldown: AOE_PULSE_COOLDOWN_S,
+    steps: [s('sfx_scatter_thump', 40, 0, 0.08, 0.72), s('psg_snare_snap', 62, 0.004, 0.05, 0.55, 0.15)],
   },
   explode_small: {
     priority: 3,
@@ -381,6 +499,16 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('psg_explode_small', 60, 0, 0.1, 0.6),
       s('sfx_crunch', 50, 0, 0.04, 0.45, -0.3),
       s('psg_metal', 79, 0.005, 0.06, 0.5, 0.3),
+    ],
+  },
+  /** Wildfire Arc (`ham2_flame_wildfire`): crisp leaping ember crackle. */
+  proc_wildfire_arc: {
+    priority: 3,
+    category: 'proc',
+    steps: [
+      s('psg_flamer_crackle', 72, 0, 0.055, 0.85),
+      s('sfx_flamer_roar', 53, 0, 0.065, 0.65, -0.2),
+      s('psg_flamer_boil', 84, 0.016, 0.048, 0.62, 0.2),
     ],
   },
   /** Point-Blank Buckshot: heavy double-barrel scatter thump (second barrel 75 ms later). */
@@ -615,6 +743,18 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_blip', 98, 0.15, 0.12),
     ],
   },
+  /** Pre-level-up `P` pip (`substep_near`): the power triad layered with a crisp 80 ms bell glint. */
+  pickup_power_near: {
+    priority: 5,
+    category: 'pickup',
+    steps: [
+      s('sfx_blip', 86, 0, 0.05),
+      s('sfx_blip', 90, 0.05, 0.05),
+      s('sfx_blip', 93, 0.1, 0.05),
+      s('sfx_blip', 98, 0.15, 0.12),
+      s('sfx_bell', 98, 0.15, 0.08, 0.65),
+    ],
+  },
   /** MAX surplus `P`: the power triad crowned with a bell shimmer. */
   pickup_power_surplus: {
     priority: 5,
@@ -643,7 +783,23 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_bell', 98, 0.26, 0.3, 0.65),
     ],
   },
-  /** MAX POWER!: the same fanfare +1 octave, with a PSG crash shimmer. */
+  /** Lv 4→5 fanfare (+7 st at route time): D-major brass arpeggio crowned with an apex bell glint. */
+  weapon_level_up_hi: {
+    priority: 9,
+    category: 'alert',
+    cooldown: LEVEL_UP_COOLDOWN_S,
+    duck: LEVEL_UP_DUCK,
+    steps: [
+      s('sfx_sweep_up', 62, 0, 0.2, 0.72),
+      s('sfx_brass_stab', 74, 0.08, 0.07, 0.85, -0.15),
+      s('sfx_brass_stab', 78, 0.14, 0.07, 0.88, 0.15),
+      s('sfx_brass_stab', 81, 0.2, 0.07, 0.92, -0.1),
+      s('sfx_brass_stab', 86, 0.26, 0.3, 1),
+      s('sfx_bell', 98, 0.26, 0.32, 0.7),
+      s('sfx_bell', 105, 0.3, 0.22, 0.55, 0.15),
+    ],
+  },
+  /** MAX POWER! (Lv 5→6 / `kind: 'max'`): full +12 st octave brass arpeggio + fifth chord dyad + PSG crash + bell tail. */
   weapon_level_max: {
     priority: 9,
     category: 'alert',
@@ -655,8 +811,10 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_brass_stab', 90, 0.14, 0.07, 0.88, 0.15),
       s('sfx_brass_stab', 93, 0.2, 0.07, 0.92, -0.1),
       s('sfx_brass_stab', 98, 0.26, 0.34, 1),
-      s('sfx_brass_stab', 74, 0.26, 0.34, 0.7),
+      s('sfx_brass_stab', 93, 0.26, 0.34, 0.75, 0.18),
+      s('sfx_brass_stab', 74, 0.26, 0.34, 0.7, -0.18),
       s('sfx_bell', 110, 0.26, 0.4, 0.6),
+      s('sfx_bell', 105, 0.33, 0.42, 0.5, 0.15),
       s('psg_crash', 60, 0.26, 0.6, 0.55),
     ],
   },
@@ -880,35 +1038,65 @@ export interface SfxResolve {
   readonly gain: number;
 }
 
-/** `power_pickup` sub-step pitch ladder by `chain` (pProgress): +0 / +4 / +7 semitones. */
-export const POWER_STEP_PITCH: readonly [number, number, number] = [0, 4, 7];
-/** Lv 3 fanfare is transposed up a 4th. */
+/** 5-step pentatonic `power_pickup` sub-step pitch ladder by `chain` (pProgress): +0/+2/+4/+7/+9 st. */
+export const POWER_STEP_PITCH: readonly [number, number, number, number, number] = [0, 2, 4, 7, 9];
+/** Lv 2→3 level-up fanfare pitch offset (+2 st). */
+export const LEVEL_UP_LV2_PITCH = 2;
+/** Lv 3→4 fanfare pitch offset (+5 st, preserved constant name). */
 export const LEVEL_UP_LV3_PITCH = 5;
+/** Lv 4→5 (`weapon_level_up_hi`) fanfare pitch offset (+7 st). */
+export const LEVEL_UP_LV5_PITCH = 7;
+/** Effective sounding semitone progression across all 5 level-ups (Lv 1→2 … Lv 5→6 MAX). */
+export const LEVEL_UP_PITCH_LADDER: readonly [number, number, number, number, number] = [0, 2, 5, 7, 12];
 /** Maximum tier boost on shot SFX (ear-fatigue guard). */
 export const MAX_SHOT_BOOST_DB = 2;
-/** Shot gain by weapon level (Lv 1–2 unity, Lv 3 +1 dB, Lv 4 +2 dB). */
+/** Smooth 6-tier shot dB table across weapon levels 1..6 (strictly <= MAX_SHOT_BOOST_DB). */
+export const SHOT_TIER_DB: readonly [number, number, number, number, number, number] = [
+  0,
+  0.35,
+  0.8,
+  1.25,
+  1.65,
+  MAX_SHOT_BOOST_DB,
+];
+/** Smooth 6-tier shot gain (Lv 1: 0.0 dB → Lv 6: +2.00 dB; legacy/unleveled stays unity). */
 export function shotTierGain(level: number): number {
-  const db = level >= 4 ? MAX_SHOT_BOOST_DB : level === 3 ? 1 : 0;
-  return Math.pow(10, db / 20);
+  if (!Number.isFinite(level) || level <= 1) return 1;
+  const idx = Math.max(0, Math.min(SHOT_TIER_DB.length - 1, Math.floor(level) - 1));
+  return Math.pow(10, (SHOT_TIER_DB[idx] ?? 0) / 20);
 }
-/** Subtle hit gain by weapon tier (`enemy_hit.chain`): +6% per tier above Lv 1 (≤ +1.4 dB). */
+/** Maximum linear dB boost on hit SFX across Lv 1..6. */
+export const MAX_HIT_BOOST_DB = 2;
+/** Linear 6-tier hit gain by weapon level (`enemy_hit.chain`): 0.0 dB at Lv 1 → +2.0 dB at Lv 6. */
 export function hitTierGain(chain: number | undefined): number {
-  const tier = Math.max(1, Math.min(4, Math.floor(chain ?? 1) || 1));
-  return 1 + 0.06 * (tier - 1);
+  const raw = chain ?? 1;
+  const tier = Number.isFinite(raw) ? Math.max(1, Math.min(6, Math.floor(raw) || 1)) : 1;
+  const db = ((tier - 1) / 5) * MAX_HIT_BOOST_DB;
+  return Math.pow(10, db / 20);
 }
 
 /**
- * `evolution_proc.kind` → proc SFX. All six share `category: 'proc'`, so the router's
+ * `evolution_proc.kind` → proc SFX. All share `category: 'proc'`, so the router's
  * global 2 / 100 ms sliding window caps them together. Unknown kinds fall back to flak.
  */
 export function procSfxForKind(kind: string | undefined): SfxId {
   const k = kind ?? '';
+  if (k.includes('wildfire')) return 'proc_wildfire_arc';
   if (k.includes('arc')) return 'proc_arc_chain';
   if (k.includes('napalm')) return 'proc_napalm_ignite';
   if (k.includes('backdraft')) return 'evol_backdraft_burst';
   if (k.includes('buckshot')) return 'evol_buckshot_blast';
   if (k.includes('rail')) return 'evol_rail_pierce';
   return 'proc_flak_burst';
+}
+
+/** `aoe_pulse.kind` → low-priority 75 ms-throttled AoE blast pop/crackle. */
+export function aoePulseSfxForKind(kind: string | undefined): SfxId {
+  const k = kind ?? '';
+  if (k.includes('volt')) return 'aoe_volt_blast';
+  if (k.includes('breach')) return 'aoe_breach_blast';
+  if (k.includes('buckshot')) return 'aoe_buckshot_blast';
+  return 'aoe_inferno_blast';
 }
 
 /** `wingman_fired.kind` → wingman SFX (per-pilot cooldown lives on the bank entry). */
@@ -952,30 +1140,37 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'player_shot_fired': {
       const w = e.weapon ?? '';
       const level = e.value ?? 0;
-      const hi = level >= 3;
-      const isHyper = (e.kind ?? '').toLowerCase().includes('hyper');
+      const band = level >= 5 ? 2 : level >= 3 ? 1 : 0;
       const id: SfxId = w.includes('spread')
-        ? hi
-          ? 'shot_spread_hi'
-          : 'shot_spread'
-        : w.includes('flame')
-          ? hi
-            ? 'shot_flame_hi'
-            : 'shot_flame'
-          : w.includes('beam')
-            ? hi
-              ? 'shot_beam_hi'
-              : 'shot_beam'
-            : w.includes('seeker')
-              ? hi
-                ? 'shot_seeker_hi'
-                : 'shot_seeker'
-              : w.includes('rail')
-                ? isHyper
-                  ? 'shot_rail_hyper'
-                  : hi
-                    ? 'shot_rail_hi'
-                    : 'shot_rail'
+        ? band === 2
+          ? 'shot_spread_max'
+          : band === 1
+            ? 'shot_spread_hi'
+            : 'shot_spread'
+        : w.includes('flamer')
+          ? band === 2
+            ? 'shot_flamer_max'
+            : band === 1
+              ? 'shot_flamer_hi'
+              : 'shot_flamer'
+          : w.includes('flame')
+            ? band === 2
+              ? 'shot_flame_max'
+              : band === 1
+                ? 'shot_flame_hi'
+                : 'shot_flame'
+            : w.includes('beam')
+              ? band === 2
+                ? 'shot_beam_max'
+                : band === 1
+                  ? 'shot_beam_hi'
+                  : 'shot_beam'
+              : w.includes('seeker')
+                ? band === 2
+                  ? 'shot_seeker_max'
+                  : band === 1
+                    ? 'shot_seeker_hi'
+                    : 'shot_seeker'
                 : 'shot_shark';
       return { id, pitch: e.pilot === 1 ? 2 : 0, gain: shotTierGain(level) };
     }
@@ -1039,14 +1234,24 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'power_pickup': {
       if (e.kind === 'surplus') return { id: 'pickup_power_surplus', pitch: 0, gain: 1 };
       const step = Math.max(0, Math.min(POWER_STEP_PITCH.length - 1, Math.floor(e.chain ?? 0)));
-      return { id: 'pickup_power', pitch: POWER_STEP_PITCH[step] ?? 0, gain: 1 };
+      const id: SfxId = e.kind === 'substep_near' ? 'pickup_power_near' : 'pickup_power';
+      return { id, pitch: POWER_STEP_PITCH[step] ?? 0, gain: 1 };
     }
     case 'weapon_level_up': {
       const level = e.value ?? 0;
-      if (e.kind === 'max' || (e.kind !== 'level' && level >= 4) || level >= 6) {
+      if (e.kind === 'max' || level >= 6) {
         return { id: 'weapon_level_max', pitch: 0, gain: 1 };
       }
-      return { id: 'weapon_level_up', pitch: level >= 3 ? LEVEL_UP_LV3_PITCH : 0, gain: 1 };
+      if (level === 5) {
+        return { id: 'weapon_level_up_hi', pitch: LEVEL_UP_LV5_PITCH, gain: 1 };
+      }
+      if (level === 4) {
+        return { id: 'weapon_level_up', pitch: LEVEL_UP_LV3_PITCH, gain: 1 };
+      }
+      if (level === 3) {
+        return { id: 'weapon_level_up', pitch: LEVEL_UP_LV2_PITCH, gain: 1 };
+      }
+      return { id: 'weapon_level_up', pitch: 0, gain: 1 };
     }
     case 'weapon_level_down':
       return { id: 'weapon_level_down', pitch: 0, gain: 1 };
@@ -1086,6 +1291,8 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
       return { id: 'victory_flyoff', pitch: 0, gain: 1 };
     case 'sector_start':
       return { id: 'sector_start', pitch: 0, gain: 1 };
+    case 'aoe_pulse':
+      return { id: aoePulseSfxForKind(e.kind), pitch: 0, gain: 1 };
     case 'beam_cancelled':
       return null;
     case 'ui_craft':
@@ -1129,8 +1336,9 @@ export interface SfxRouteResult {
   readonly ducks: DuckSpec[];
 }
 
-/** Lv 4 kills add the `kill_crunch` accent (tier from `enemy_destroyed.chain` or this tick's hits). */
+/** Lv 4–5 kills add `kill_crunch`; Lv 6 kills add sub-harmonic `kill_crunch_max`. */
 export const KILL_CRUNCH_MIN_TIER = 4;
+export const KILL_CRUNCH_MAX_TIER = 6;
 
 interface DelayedSfx {
   readonly id: SfxId;
@@ -1233,8 +1441,13 @@ export class SfxRouter {
         continue;
       }
       const admitted = this.push(r.id, r.gain, r.pitch, e, now);
-      if (admitted && e.type === 'enemy_destroyed' && Math.max(e.chain ?? 0, hitTier) >= KILL_CRUNCH_MIN_TIER) {
-        this.push('kill_crunch', 1, 0, e, now);
+      if (admitted && e.type === 'enemy_destroyed') {
+        const killTier = Math.max(e.chain ?? 0, hitTier);
+        if (killTier >= KILL_CRUNCH_MAX_TIER) {
+          this.push('kill_crunch_max', 1, 0, e, now);
+        } else if (killTier >= KILL_CRUNCH_MIN_TIER) {
+          this.push('kill_crunch', 1, 0, e, now);
+        }
       }
     }
     return res;

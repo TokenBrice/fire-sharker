@@ -1194,6 +1194,115 @@ export const SFX_FROST_CHIME: FmPatch = {
   gain: 0.36,
 };
 
+// ---------------------------------------------------------------------------
+// v0.5 SFX patches — 1989 Fire Shark Flamer, Cobalt Blowtorch & Lv 5–6 timbres
+// ---------------------------------------------------------------------------
+
+/** 1989 Fire Shark Flamer roar: Alg 1 FB-7 self-feedback low-mid furnace growl (ratios [1, 2, 1.5, 1]). */
+export const SFX_FLAMER_ROAR: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_flamer_roar',
+  alg: 1,
+  fb: 7,
+  ops: [
+    op(1, 16, 0.002, 0.11, 12, 0.1, 0.025),
+    op(2, 24, 0.004, 0.1, 14, 0.09, 0.025, 2),
+    op(1.5, 22, 0.003, 0.12, 12, 0.1, 0.028, -2),
+    op(1, 2, 0.004, 0.13, 15, 0, 0.025),
+  ],
+  gain: 0.28,
+  pitchSweep: { semitones: 5, time: 0.032 },
+};
+
+/** 1989 Fire Shark Flamer ember crackle: 16-bit Sega LFSR white noise (div 12, snappy decay). */
+export const PSG_FLAMER_CRACKLE: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_flamer_crackle',
+  mode: 'white',
+  divider: 12,
+  attack: 0,
+  decay: 0.085,
+  sustain: 15,
+  release: 0.02,
+  gain: 0.22,
+};
+
+/** Fire Shark Flamer crown-boil crackle-pop: bright fast 16-bit Sega LFSR white noise (div 3). */
+export const PSG_FLAMER_BOIL: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_flamer_boil',
+  mode: 'white',
+  divider: 3,
+  attack: 0,
+  decay: 0.065,
+  sustain: 15,
+  release: 0.018,
+  gain: 0.2,
+  pitchSweep: { semitones: -5, time: 0.024 },
+};
+
+/** Cobalt Shark Plasma Torch core: Alg 2 pressurized jet hiss/roar. */
+export const SFX_BLOWTORCH_CORE: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_blowtorch_core',
+  alg: 2,
+  fb: 7,
+  ops: [
+    op(7, 16, 0.002, 0.1, 12, 0.09, 0.025),
+    op(3, 26, 0.003, 0.09, 15, 0, 0.022, 2),
+    op(1, 20, 0.003, 0.11, 12, 0.09, 0.025, -1),
+    op(1, 4, 0.004, 0.12, 15, 0, 0.025),
+  ],
+  gain: 0.26,
+  pitchSweep: { semitones: -4, time: 0.028 },
+};
+
+/** Prism Beam Lv 5–6 shimmer: Alg 6 crystal fifth+octave harmonic shimmer. */
+export const SFX_BEAM_PRISM_HI: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_beam_prism_hi',
+  alg: 6,
+  fb: 1,
+  ops: [
+    op(3, 28, 0.002, 0.12, 15, 0, 0.03),
+    op(2, 8, 0.004, 0.14, 15, 0, 0.032, 2),
+    op(3, 12, 0.005, 0.13, 15, 0, 0.032, -2),
+    op(4, 18, 0.006, 0.11, 15, 0, 0.028, 3),
+  ],
+  gain: 0.24,
+  vibrato: { rate: 18, cents: 26, delay: 0 },
+};
+
+/** Spread Lv 5–6 overtone: Alg 5 bright fifth harmonic overtone with crisp snap. */
+export const SFX_SHOT_SPREAD_MAX: FmPatch = {
+  kind: 'fm',
+  name: 'sfx_shot_spread_max',
+  alg: 5,
+  fb: 4,
+  ops: [
+    op(2, 24, 0, 0.055, 15, 0, 0.02),
+    op(1, 6, 0, 0.075, 15, 0, 0.02),
+    op(3, 10, 0, 0.065, 15, 0, 0.02, 2),
+    op(1.5, 12, 0, 0.06, 15, 0, 0.02, -2),
+  ],
+  gain: 0.28,
+  pitchSweep: { semitones: 16, time: 0.018 },
+};
+
+/** Seeker Lv 5–6 ignition whoosh: short 35 ms filtered LFSR missile launch burst. */
+export const PSG_MISSILE_WHOOSH: PsgPatch = {
+  kind: 'psg',
+  name: 'psg_missile_whoosh',
+  mode: 'white',
+  divider: 5,
+  attack: 0.002,
+  decay: 0.068,
+  sustain: 15,
+  release: 0.008,
+  gain: 0.24,
+  pitchSweep: { semitones: -7, time: 0.024 },
+};
+
 const ALL_PATCHES: readonly SynthPatch[] = [
   BASS_SLAP,
   LEAD_HEROIC,
@@ -1271,6 +1380,13 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   SFX_MACH_CLIMB,
   SFX_WIND_WHISTLE,
   SFX_FROST_CHIME,
+  SFX_FLAMER_ROAR,
+  PSG_FLAMER_CRACKLE,
+  PSG_FLAMER_BOIL,
+  SFX_BLOWTORCH_CORE,
+  SFX_BEAM_PRISM_HI,
+  SFX_SHOT_SPREAD_MAX,
+  PSG_MISSILE_WHOOSH,
 ];
 
 /** Patch bank keyed by patch name (shared by the worklet and tests). */
