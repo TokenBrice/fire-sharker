@@ -928,7 +928,7 @@ describe('WT5A + v0.4 5-Weapon Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-a
       // Initial focus starts on resume-checkpoint when a checkpoint is banked.
       expect(activeId()).toBe('resume-checkpoint');
 
-      // Directional traversal: checkpoint -> hangar -> deck -> submode -> mode -> top -> back down to checkpoint.
+      // Directional traversal: checkpoint -> hangar -> deck -> submode -> campaign -> mode -> top -> back down to checkpoint.
       tap('ArrowUp');
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('hangar');
       tap('ArrowUp');
@@ -936,11 +936,15 @@ describe('WT5A + v0.4 5-Weapon Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-a
       tap('ArrowUp');
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('submode');
       tap('ArrowUp');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('campaign');
+      tap('ArrowUp');
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('mode');
       tap('ArrowUp');
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('top');
       tap('ArrowDown');
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('mode');
+      tap('ArrowDown');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('campaign');
       tap('ArrowDown');
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('submode');
       tap('ArrowDown');
