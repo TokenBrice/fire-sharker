@@ -31,6 +31,7 @@ import {
   mirrorRankTotals,
   primaryWeaponPatch,
   readyCountByTab,
+  shipStatRows,
   shipStats,
 } from '@ui/hangar/hangarModel';
 import { coopWarningText } from '@ui/overlays/CoopInputWarning';
@@ -354,16 +355,27 @@ describe('hangar model (v0.4 Mirror & Salvage)', () => {
         ...base.mirrorRanks,
         mirror_thrusters: 2,
         mirror_shield_cap: 2,
-        mirror_ordnance_bay: 1,
+        mirror_ordnance_bay: 2,
       },
     });
     const st = shipStats('chassis_balanced', maxed.mirrorRanks);
     expect(st.moveSpeedFx).toBeGreaterThan(640);
     expect(st.maxShieldCharges).toBe(2);
-    expect(st.startingBombs).toBe(3);
+    // v0.6 tight bomb caps: standard airframe is 1/2; Ordnance Bay R1 adds +1 max (1/3) and R2 adds +1 start (2/3).
+    expect(st.startingBombs).toBe(2);
+    expect(st.maxBombs).toBe(3);
+    expect(shipStats('chassis_balanced', { ...maxed.mirrorRanks, mirror_ordnance_bay: 1 })).toMatchObject({
+      startingBombs: 1,
+      maxBombs: 3,
+    });
+    // Volt-Seeker hard-locks the bomb bay to 0/0 even with a maxed Ordnance Bay.
+    const seekerStats = shipStats('chassis_balanced', maxed.mirrorRanks, 'wpn_seeker');
+    expect(seekerStats.startingBombs).toBe(0);
+    expect(seekerStats.maxBombs).toBe(0);
+    expect(shipStatRows(seekerStats).find((r) => r.key === 'bombs')?.text).toContain('0 / 0');
     // Phantom remains locked to 1 shield charge even with Mirror Shield Cap R2.
     expect(shipStats('chassis_phantom', maxed.mirrorRanks).maxShieldCharges).toBe(1);
-    expect(mirrorRankTotals(maxed.mirrorRanks).invested).toBe(5);
+    expect(mirrorRankTotals(maxed.mirrorRanks).invested).toBe(6);
     expect(mirrorActivePerks(maxed.mirrorRanks).length).toBe(3);
 
     const counts = readyCountByTab(maxed);

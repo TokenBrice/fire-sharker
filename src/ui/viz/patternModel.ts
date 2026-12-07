@@ -5,7 +5,7 @@
 //   - wpn_spread : Flattened full-fan ballistic storm (equal visual weight across every lane; point-blank bosses for full-fan burst)
 //   - wpn_flame  : Cobalt Shark Plasma Torch with per-tier growing hard range wall (170 -> 260 px)
 //   - wpn_beam   : Monumental hollow-rail Emerald Prism Laser (6 -> 20 px core + flanking rails)
-//   - wpn_seeker : Auto-swarm Volt-Seeker barrage (12-tick outward Macross wing-pod launch bloom + Cruise Seekers + curved contrails)
+//   - wpn_seeker : Auto-swarm Volt-Seeker barrage (8-tick outward Macross wing-pod launch bloom + Cruise Seekers + curved contrails)
 //   - wpn_flamer : 1989 Fire Shark Flamer (static 0° center core + continuous back-and-forth triangle-wave flanks)
 //
 // Zero DOM, zero React — unit-tested for reach & kinematic parity across all 5 weapons & 6 levels.
@@ -49,8 +49,8 @@ export const PREVIEW_TARGET_R = 9;
 
 /** Matches sim `SEEKER_WING_POD_OFFSET_X_FX = 3_072` (±12 px lateral wing-pod launch). */
 const SEEKER_WING_POD_OFFSET_PX = 12;
-/** Matches sim `SEEKER_LAUNCH_COAST_TICKS = 12` (0.20 s free outward Macross bloom arc before homing engages). */
-export const SEEKER_LAUNCH_COAST_TICKS = 12;
+/** Matches sim `SEEKER_LAUNCH_COAST_TICKS = 8` (0.13 s free outward Macross bloom arc before homing engages). */
+export const SEEKER_LAUNCH_COAST_TICKS = 8;
 /** Matches sim `SEEKER_BASE_TURN_ANG = 22` (Angle1024/tick). */
 export const SEEKER_MAX_TURN_RAD = (22 / 1024) * Math.PI * 2;
 /** Matches sim terminal snap `+12 Ang/t` at `age >= 16`. */
@@ -433,7 +433,7 @@ export class PatternSim {
       if (isSeeker) {
         s.trail.push({ x: s.x, y: s.y });
         if (s.trail.length > SEEKER_TRAIL_MAX) s.trail.shift();
-        // v0.6 Macross launch bloom: coast freely along wing-pod launch angle for 12t before homing engages.
+        // v0.6 Macross launch bloom: coast freely along wing-pod launch angle for 8t before homing engages.
         if (s.age >= SEEKER_LAUNCH_COAST_TICKS && s.homingTargetIdx >= 0) {
           const target = this.targets[s.homingTargetIdx];
           if (target !== undefined && !s.hit.has(s.homingTargetIdx)) {

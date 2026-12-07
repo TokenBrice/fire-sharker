@@ -462,15 +462,18 @@ describe('Command Deck view-model (v0.4)', () => {
   it('ship stats reflect airframe traits + Mirror ranks (with Phantom shield lock) and signed deltas', () => {
     const empty = {};
     const base = shipStatRows(shipStats('chassis_balanced', empty));
-    expect(base.map((r) => r.label)).toEqual(['SPEED', 'FOCUS SPEED', 'SHIELDS', 'BOMBS', 'GAUGE CHARGE']);
+    expect(base.map((r) => r.label)).toEqual(['SPEED', 'DODGE SPEED', 'SHIELDS', 'BOMBS', 'GAUGE CHARGE']);
     expect(base[0]!.text).toBe('150 PX/S');
     expect(base[2]!.segments).toBe(2);
+    // v0.6 tight bomb caps: standard airframes 1/2, Ironclad 2/3.
+    expect(base[3]!.text).toBe('1/2');
     const valk = shipStatRows(shipStats('chassis_interceptor', empty));
     expect(statDelta(base[0]!, valk[0])).toBe(1);
     expect(statDelta(base[4]!, valk[4])).toBe(1);
     const iron = shipStatRows(shipStats('chassis_gunship', empty));
     expect(statDelta(base[0]!, iron[0])).toBe(-1);
     expect(statDelta(base[3]!, iron[3])).toBe(1);
+    expect(iron[3]!.text).toBe('2/3');
     const upgraded = shipStats('chassis_balanced', {
       mirror_graze_collector: 1,
       mirror_thrusters: 2,
@@ -479,7 +482,11 @@ describe('Command Deck view-model (v0.4)', () => {
     });
     expect(upgraded.moveSpeedFx).toBeGreaterThan(640);
     expect(upgraded.maxShieldCharges).toBe(2);
-    expect(upgraded.startingBombs).toBe(3);
+    // Mirror Ordnance Bay: R1 adds +1 max (1/3), R2 adds +1 start (2/3 standard, 3/4 Ironclad).
+    expect(upgraded.startingBombs).toBe(1);
+    expect(upgraded.maxBombs).toBe(3);
+    expect(shipStats('chassis_balanced', { mirror_ordnance_bay: 2 })).toMatchObject({ startingBombs: 2, maxBombs: 3 });
+    expect(shipStats('chassis_gunship', { mirror_ordnance_bay: 2 })).toMatchObject({ startingBombs: 3, maxBombs: 4 });
     expect(upgraded.capacitorRateBonusBps).toBe(1_500);
     const phantom = shipStats('chassis_phantom', { mirror_shield_cap: 2, mirror_graze_collector: 1 });
     expect(phantom.maxShieldCharges).toBe(1);

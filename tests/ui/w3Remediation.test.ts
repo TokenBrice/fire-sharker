@@ -15,7 +15,7 @@ import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { PauseOverlay } from '@ui/overlays/PauseOverlay';
 import { RetrofitPickerOverlay, coopNavBindings } from '@ui/overlays/RetrofitPickerOverlay';
 import { WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
-import { PatternSim, SEEKER_MAX_TURN_RAD, falloffAt, powerScore } from '@ui/viz/patternModel';
+import { PREVIEW_PLAYER_X, PatternSim, SEEKER_LAUNCH_COAST_TICKS, SEEKER_MAX_TURN_RAD, falloffAt, powerScore } from '@ui/viz/patternModel';
 import { SOCKET_LABEL } from '@ui/viz/ShipSchematic';
 import { ShotPatternPreview, shouldRenderStaticPreview } from '@ui/viz/ShotPatternPreview';
 import { makeHudSnapshot } from './hudFixture';
@@ -657,19 +657,40 @@ describe('P1-4 + P2-10 + P1-6: CombatFrame single captions, active weapon Hammer
 });
 
 describe('P1-7 + P1-8: Seeker/Flamer preview parity & retired schematic sockets removed', () => {
-  it('wpn_seeker preview matches v0.5 sim turn rate (22 Ang/t ~ 0.135 rad/step) and steers immediately on step 1', () => {
+  it('wpn_seeker preview matches v0.6 sim turn rate (22 Ang/t) with an 8-tick straight wing-pod launch coast before homing engages', () => {
     expect(SEEKER_MAX_TURN_RAD).toBeCloseTo((22 / 1024) * Math.PI * 2, 6);
+    expect(SEEKER_LAUNCH_COAST_TICKS).toBe(8);
     const sim = new PatternSim({ weaponId: 'wpn_seeker', level: 2 });
-    sim.step(); // fires on tick 0 and immediately applies steering on step 0!
+    sim.step(); // fires on tick 0: wing-pod fan launch at age 0, zero steering on the launch step
     const homing = sim.shots.find((s) => s.kind === 'seeker_homing');
     expect(homing).toBeDefined();
     if (homing) {
-      const ang1 = Math.atan2(homing.vy, homing.vx);
+      // Macross bloom: launched outward along the wing-pod fan angle (never straight up the centre lane).
+      const launchVx = homing.vx;
+      const launchVy = homing.vy;
+      expect(launchVx).not.toBe(0);
+      expect(Math.sign(launchVx)).toBe(Math.sign(homing.x - PREVIEW_PLAYER_X));
+      let prevAng = Math.atan2(launchVy, launchVx);
+
+      // Launch coast (age 0..7): velocity untouched, so every step flies dead straight along the fan angle (diff === 0).
+      for (let step = 2; step <= SEEKER_LAUNCH_COAST_TICKS; step++) {
+        sim.step();
+        const ang = Math.atan2(homing.vy, homing.vx);
+        expect(Math.abs(ang - prevAng)).toBe(0);
+        expect(homing.vx).toBe(launchVx);
+        expect(homing.vy).toBe(launchVy);
+        prevAng = ang;
+      }
+      expect(homing.age).toBe(SEEKER_LAUNCH_COAST_TICKS);
+      expect(homing.hit.size).toBe(0);
+
+      // Coast complete (age >= 8): homing engages on this very step, clamped to the sim's 22 Ang/t turn rate.
       sim.step();
       const ang2 = Math.atan2(homing.vy, homing.vx);
-      const diff = Math.abs(ang2 - ang1);
+      const diff = Math.abs(ang2 - prevAng);
       expect(diff).toBeGreaterThan(0);
       expect(diff).toBeLessThanOrEqual(SEEKER_MAX_TURN_RAD + 1e-6);
+      expect(Math.hypot(homing.vx, homing.vy)).toBeCloseTo(homing.speed, 9);
     }
   });
 
