@@ -1,10 +1,10 @@
-// Fire Sharker v0.4 — Hangar LOADOUT tab:
+// Fire Sharker v0.6 — Hangar LOADOUT tab:
 //   - 4 Airframes (MK-I free; Valkyrie 300, Ironclad 500, Phantom 800 Salvage — zero Blueprint/Tech gates!)
-//   - 5 Primary Weapons (all unlocked from Sortie 1; single focused weapon per sortie)
+//   - 5 Primary Weapons (all unlocked from Sortie 1; single primary weapon per sortie)
 import type { AirframeId } from '@content/types';
 import { STRINGS_EN } from '@content/strings.en';
-import { Badge, NavButton, cx } from '../kit';
-import { WEAPON_HUE, WEAPON_ORDER, WEAPON_SHORT, formatCount } from '../format';
+import { Badge, Icon, NavButton, cx } from '../kit';
+import { WEAPON_HUE, WEAPON_ORDER, WEAPON_SHORT, WEAPON_TRADEOFF_BADGE, formatCount } from '../format';
 import { ShipSchematic } from '../viz/ShipSchematic';
 import {
   AIRFRAME_ORDER,
@@ -96,6 +96,7 @@ export function LoadoutPanel({ save, pilot, loadout, actions, nav, onUnlockAirfr
         <div className="fs-hangar-weaponrow" role="group" aria-label="Primary weapon">
           {WEAPON_ORDER.map((id) => {
             const selected = loadout.primaryWeaponId === id;
+            const tradeoff = WEAPON_TRADEOFF_BADGE[id];
             return (
               <NavButton
                 key={id}
@@ -107,6 +108,22 @@ export function LoadoutPanel({ save, pilot, loadout, actions, nav, onUnlockAirfr
               >
                 {WEAPON_SHORT[id]}
                 <small>{selected ? 'MOUNTED' : 'MOUNT'}</small>
+                {tradeoff !== undefined && (
+                  <span
+                    className="fs-badge tone-crimson fs-hangar-tradeoff"
+                    data-testid="seeker-tradeoff"
+                    style={{
+                      whiteSpace: 'normal',
+                      textAlign: 'left',
+                      lineHeight: 1.15,
+                      marginTop: '3px',
+                      padding: '1px 4px',
+                      maxWidth: '100%',
+                    }}
+                  >
+                    <Icon name="warning" size={10} /> {tradeoff}
+                  </span>
+                )}
               </NavButton>
             );
           })}

@@ -67,6 +67,7 @@ const MAX_CAPACITOR_BONUS_BPS = 5_000;
 export function shipStats(
   airframeId: AirframeId,
   mirrorRanks: Readonly<Partial<Record<MirrorNodeId, number>>> = {},
+  primaryWeaponId?: WeaponId,
 ): ShipStats {
   const af = AIRFRAMES[airframeId];
   const thrusterRank = Math.max(0, Math.min(2, mirrorRanks.mirror_thrusters ?? 0));
@@ -82,8 +83,11 @@ export function shipStats(
       : Math.max(1, Math.min(MAX_SHIELD_CHARGES_CAP, af.maxShieldCharges + extraShield));
 
   const ordnanceRank = Math.max(0, Math.min(2, mirrorRanks.mirror_ordnance_bay ?? 0));
-  const startingBombs = af.startingBombs + ordnanceRank;
-  const maxBombs = af.maxBombs + ordnanceRank;
+  const noBombBay = primaryWeaponId === 'wpn_seeker';
+  const extraMaxBombs = ordnanceRank >= 1 ? 1 : 0;
+  const extraStartBombs = ordnanceRank >= 2 ? 1 : 0;
+  const maxBombs = noBombBay ? 0 : af.maxBombs + extraMaxBombs;
+  const startingBombs = noBombBay ? 0 : Math.min(maxBombs, af.startingBombs + extraStartBombs);
 
   const grazeCollectorRank = Math.max(0, Math.min(1, mirrorRanks.mirror_graze_collector ?? 0));
   const grazeCapBps = grazeCollectorRank >= 1 ? GRAZE_COLLECTOR_CAP_BPS : 0;
@@ -113,14 +117,25 @@ export interface StatRow {
 
 const pxPerSecond = (fx: number): number => Math.round((fx * 60) / 256);
 
-/** Human-readable stat rows (SPEED · FOCUS SPEED · SHIELDS · BOMBS · GAUGE CHARGE). */
+/** Human-readable stat rows (SPEED · DODGE SPEED · SHIELDS · BOMBS · GAUGE CHARGE). */
 export function shipStatRows(s: ShipStats): StatRow[] {
   const gaugePct = 100 + s.capacitorRateBonusBps / 100;
+  const bombSegments = Math.max(4, AIRFRAMES.chassis_gunship.maxBombs + 1);
+  const bombsRow: StatRow =
+    s.maxBombs <= 0
+      ? { key: 'bombs', label: 'BOMBS', value: 0, segments: bombSegments, text: '0 / 0 · NO BOMB BAY' }
+      : {
+          key: 'bombs',
+          label: 'BOMBS',
+          value: Math.min(bombSegments, s.maxBombs) + s.startingBombs * 0.01,
+          segments: bombSegments,
+          text: `${s.startingBombs}/${s.maxBombs}`,
+        };
   return [
     { key: 'speed', label: 'SPEED', value: (s.moveSpeedFx / 860) * 12, segments: 12, text: `${pxPerSecond(s.moveSpeedFx)} PX/S` },
-    { key: 'focus', label: 'FOCUS SPEED', value: (s.focusSpeedFx / 430) * 12, segments: 12, text: `${pxPerSecond(s.focusSpeedFx)} PX/S` },
+    { key: 'focus', label: 'DODGE SPEED', value: (s.focusSpeedFx / 430) * 12, segments: 12, text: `${pxPerSecond(s.focusSpeedFx)} PX/S` },
     { key: 'shields', label: 'SHIELDS', value: s.maxShieldCharges, segments: MAX_SHIELD_CHARGES_CAP, text: `${s.maxShieldCharges} MAX` },
-    { key: 'bombs', label: 'BOMBS', value: Math.min(8, s.maxBombs), segments: 8, text: `${s.startingBombs}/${s.maxBombs}` },
+    bombsRow,
     { key: 'gauge', label: 'GAUGE CHARGE', value: gaugePct / 12.5, segments: 12, text: `${Math.round(gaugePct)}%` },
   ];
 }
@@ -175,6 +190,7 @@ export interface MirrorActivePerk {
 export interface MirrorPerksContext {
   readonly airframeId?: AirframeId;
   readonly armedContractId?: string | null;
+  readonly primaryWeaponId?: WeaponId;
 }
 
 /** Compact active Mirror perks for the Hangar left-bay summary strip. */
@@ -214,7 +230,16 @@ export function mirrorActivePerks(
     const rad = r('mirror_tractor_array') >= 2 ? 44 : 28;
     out.push({ id: 'mirror_tractor_array', label: `MAG ${rad}px +${r('mirror_tractor_array') * 10}%`, tone: 'emerald' });
   }
-  if (r('mirror_ordnance_bay') > 0) out.push({ id: 'mirror_ordnance_bay', label: `+${r('mirror_ordnance_bay')} BOMBS`, tone: 'amber' });
+  const ordnanceRank = r('mirror_ordnance_bay');
+  if (ordnanceRank > 0) {
+    if (ctx?.primaryWeaponId === 'wpn_seeker') {
+      out.push({ id: 'mirror_ordnance_bay', label: 'NO BOMB BAY (SEEKER)', tone: 'crimson' });
+    } else if (ordnanceRank === 1) {
+      out.push({ id: 'mirror_ordnance_bay', label: '+1 MAX BOMB', tone: 'amber' });
+    } else {
+      out.push({ id: 'mirror_ordnance_bay', label: '+1 START / +1 MAX', tone: 'amber' });
+    }
+  }
 
   return out;
 }

@@ -9,7 +9,7 @@
 //   └ footer ─ modality-aware PromptBar ──────────────────────────────────────────────────────────────────┘
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { GameActions, HangarDeepLink, HangarTabId, HudSnapshot, MirrorHudNode } from '@app/hudStore';
-import type { AirframeId, MirrorNodeId } from '@content/types';
+import type { AirframeId, MirrorNodeId, WeaponId } from '@content/types';
 import type { PilotLoadoutV3, SquadronSaveV3 } from '@content/saveTypes';
 import { AIRFRAMES } from '@content/airframes';
 import { CONTRACTS } from '@content/contracts';
@@ -19,7 +19,14 @@ import { STRINGS_EN } from '@content/strings.en';
 import { useFocusNav, type FocusNavItemProps, type ZoneLinks } from '../nav/useFocusNav';
 import { getModality } from '../nav/inputModality';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type PromptAction, type Tone } from '../kit';
-import { WEAPON_HUE, WEAPON_SHORT, WEAPON_TAGLINE, formatCount } from '../format';
+import {
+  AIRFRAME_BLURB,
+  WEAPON_BLURB,
+  WEAPON_HUE,
+  WEAPON_SHORT,
+  WEAPON_TRADEOFF_BADGE,
+  formatCount,
+} from '../format';
 import { BezelBadges } from '../hud/BezelBadges';
 import { CoopInputWarning, isCoopInputBlocked } from '../overlays/CoopInputWarning';
 import {
@@ -101,16 +108,19 @@ export function MirrorPerksSummary({
   mirrorRanks,
   airframeId,
   armedContractId,
+  primaryWeaponId,
   techTreeHint = null,
 }: {
   readonly mirrorRanks: SquadronSaveV3['mirrorRanks'];
   readonly airframeId?: AirframeId;
   readonly armedContractId?: string | null;
+  readonly primaryWeaponId?: WeaponId;
   readonly techTreeHint?: string | null;
 }) {
   const perks = mirrorActivePerks(mirrorRanks, {
     ...(airframeId !== undefined ? { airframeId } : {}),
     ...(armedContractId !== undefined ? { armedContractId } : {}),
+    ...(primaryWeaponId !== undefined ? { primaryWeaponId } : {}),
   });
   const totals = mirrorRankTotals(mirrorRanks);
   const puristArmed = armedContractId === 'contract_purist_run';
@@ -203,6 +213,9 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const chips: InspectorChip[] = [
         { text: `BOMBS ${def.startingBombs}/${def.maxBombs}`, tone: 'neutral' },
       ];
+      if (loadout.primaryWeaponId === 'wpn_seeker') {
+        chips.push({ text: 'NO BOMB BAY · VOLT-SEEKER', tone: 'crimson' });
+      }
       if (def.capacitorRateBonusBps > 0) chips.push({ text: `GAUGE +${def.capacitorRateBonusBps / 100}%`, tone: 'emerald' });
       if (id === 'chassis_phantom') chips.push({ text: '1 MAX SHIELD · +6PX GRAZE', tone: 'crimson' });
       const cta: InspectorCta =
@@ -225,7 +238,7 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       return {
         kicker: 'AIRFRAME',
         title: STRINGS_EN.airframes[id].name.toUpperCase(),
-        desc: STRINGS_EN.airframes[id].desc,
+        desc: AIRFRAME_BLURB[id],
         ribbon: selected
           ? { label: 'EQUIPPED', tone: 'emerald' }
           : info.state === 'unlocked'
@@ -243,12 +256,18 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const id = subject.id;
       const mounted = loadout.primaryWeaponId === id;
       const patch = primaryWeaponPatch(loadout, id);
+      const tradeoff = WEAPON_TRADEOFF_BADGE[id];
+      const chips: InspectorChip[] = [];
+      if (tradeoff !== undefined) {
+        chips.push({ text: tradeoff, tone: 'crimson' });
+      }
+      chips.push({ text: 'ALL 5 STARTER WEAPONS UNLOCKED', tone: WEAPON_HUE[id] });
       return {
         kicker: 'PRIMARY WEAPON · POWER LV 1–6',
         title: STRINGS_EN.weapons[id].name.toUpperCase(),
-        desc: `${STRINGS_EN.weapons[id].desc} ${WEAPON_TAGLINE[id]}`,
+        desc: WEAPON_BLURB[id],
         ribbon: mounted ? { label: 'MOUNTED', tone: 'emerald' } : { label: 'UNLOCKED', tone: 'cyan' },
-        chips: [{ text: 'ALL 5 STARTER WEAPONS UNLOCKED', tone: WEAPON_HUE[id] }],
+        chips,
         cost: null,
         cta:
           mounted || Object.keys(patch).length === 0
@@ -275,12 +294,22 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const maxed = nextCost === null || rank >= maxRank;
       const canAfford = !maxed && nextCost !== null && save.salvage >= nextCost;
       const short = nextCost !== null ? salvageShort(save, nextCost) : 0;
+      const isOrdnanceBay = subject.id === 'mirror_ordnance_bay';
+      const rankSummaries = isOrdnanceBay
+        ? (['+1 Max Smart Bomb', '+1 Starting Smart Bomb (+1 Start / +1 Max)'] as const)
+        : def.rankSummaries;
+      const mirrorDesc = isOrdnanceBay
+        ? 'R1 grants +1 Max Smart Bomb. R2 grants +1 Starting Smart Bomb (hard cap 3 std / 4 Ironclad; 0/0 with Volt-Seeker).'
+        : def.description;
       const chips: InspectorChip[] = [
         { text: `RANK ${rank}/${maxRank}`, tone: maxed ? 'emerald' : 'cyan' },
         { text: 'ZERO DPS · UTILITY / BUILDCRAFT', tone: 'neutral' },
       ];
-      if (!maxed && def.rankSummaries[rank] !== undefined) {
-        chips.push({ text: `NEXT: ${def.rankSummaries[rank]!.toUpperCase()}`, tone: 'amber' });
+      if (isOrdnanceBay && loadout.primaryWeaponId === 'wpn_seeker') {
+        chips.push({ text: 'INACTIVE · VOLT-SEEKER NO BOMB BAY', tone: 'crimson' });
+      }
+      if (!maxed && rankSummaries[rank] !== undefined) {
+        chips.push({ text: `NEXT: ${rankSummaries[rank]!.toUpperCase()}`, tone: 'amber' });
       }
       const cta: InspectorCta = maxed
         ? NO_ACTION('MAXED')
@@ -296,7 +325,7 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       return {
         kicker: `MIRROR OF NIGHT · ${def.shortName}`,
         title: def.name.toUpperCase(),
-        desc: def.description,
+        desc: mirrorDesc,
         ribbon: maxed
           ? { label: 'MAXED', tone: 'emerald' }
           : canAfford
@@ -645,7 +674,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
       : equippedPattern;
   const comparing = pattern.weaponId !== equippedPattern.weaponId;
 
-  const curStats = shipStatRows(shipStats(loadout.airframeId, save.mirrorRanks));
+  const curStats = shipStatRows(shipStats(loadout.airframeId, save.mirrorRanks, loadout.primaryWeaponId));
   const previewMirrorRanks = (nodeId: MirrorNodeId): Readonly<Record<MirrorNodeId, number>> => {
     const curRank = save.mirrorRanks[nodeId] ?? 0;
     const maxRank = MIRROR_NODES[nodeId].maxRank;
@@ -653,10 +682,12 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
   };
   const previewStats =
     subject.kind === 'airframe' && subject.id !== loadout.airframeId
-      ? shipStatRows(shipStats(subject.id, save.mirrorRanks))
-      : subject.kind === 'mirror' && (save.mirrorRanks[subject.id] ?? 0) < MIRROR_NODES[subject.id].maxRank
-        ? shipStatRows(shipStats(loadout.airframeId, previewMirrorRanks(subject.id)))
-        : null;
+      ? shipStatRows(shipStats(subject.id, save.mirrorRanks, loadout.primaryWeaponId))
+      : subject.kind === 'weapon' && subject.id !== loadout.primaryWeaponId
+        ? shipStatRows(shipStats(loadout.airframeId, save.mirrorRanks, subject.id))
+        : subject.kind === 'mirror' && (save.mirrorRanks[subject.id] ?? 0) < MIRROR_NODES[subject.id].maxRank
+          ? shipStatRows(shipStats(loadout.airframeId, previewMirrorRanks(subject.id), loadout.primaryWeaponId))
+          : null;
 
   const bayInfo = airframeUnlockInfo(save, bayAirframe);
 
@@ -893,6 +924,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
               mirrorRanks={save.mirrorRanks}
               airframeId={bayAirframe}
               armedContractId={save.contracts.armedId}
+              primaryWeaponId={loadout.primaryWeaponId}
               techTreeHint={
                 activeTab.id === 'loadout'
                   ? 'TECH TREE [E / RB]'

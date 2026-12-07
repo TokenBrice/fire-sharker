@@ -6,6 +6,7 @@ import { RENDER_H, RENDER_SCALE, RENDER_W, type DisplayScaleMode } from '@conten
 import {
   PICKUP_PULL_MASK,
   getWeaponTier,
+  type AirframeId,
   type LoadoutTag,
   type ModuleBehaviorDef,
   type ModuleDrawbackDef,
@@ -447,13 +448,64 @@ export function fitPlayfieldDisplay(
 // v0.2 weapon level escalation (HUD delta badge, title cards, next-level hint)
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Plain-English archetype tagline per weapon (title cards). */
+// ─────────────────────────────────────────────────────────────────────────────
+// v0.6 Precision Dodge controls & 5-weapon / airframe tactical copy
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Canonical v0.6 Precision Dodge control label & descriptor (50% dodge speed + hitbox overlay, zero weapon narrowing). */
+export const PRECISION_DODGE_LABEL = 'PRECISION DODGE';
+export const PRECISION_DODGE_KEYS = 'SHIFT · LB / LT / RB';
+export const PRECISION_DODGE_DESC = '50% dodge speed + hitbox overlay (zero weapon narrowing).';
+
+/** Canonical v0.6 combat control labels (replaces legacy weapon-narrowing FOCUS label). */
+export const COMBAT_CONTROL_LABELS = {
+  move: 'MOVE',
+  shot: 'SHOT',
+  bomb: 'BOMB',
+  dodge: PRECISION_DODGE_LABEL,
+  avionics: 'AVIONICS',
+  autofire: 'AUTOFIRE',
+  pause: 'PAUSE',
+} as const;
+
+/** Plain-English archetype tagline per weapon (Flight Deck launch cards). */
 export const WEAPON_TAGLINE: Readonly<Record<WeaponId, string>> = {
-  wpn_spread: '3-CLASS BALLISTIC FAN · CROWD CONTROL',
-  wpn_flame: 'COBALT PLASMA WALL · ARMOR-MELT BRAWLER',
-  wpn_beam: 'HOLLOW-RAIL LASER · INFINITE CORE PIERCE',
-  wpn_seeker: '100% HOMING SWARM · CRUISE LOCK-ON',
-  wpn_flamer: 'STATIC CORE · 120° SWEEPING INFERNO',
+  wpn_spread: 'EQUAL-POWER FULL-FAN STORM · POINT-BLANK BURST',
+  wpn_flame: 'SHORT-RANGE COBALT TORCH · CLOSE ARMOR MELT',
+  wpn_beam: 'LONG-RANGE PIERCING RAIL-CANNON · ZERO FALLOFF',
+  wpn_seeker: 'AUTO-SWARM HOMING BARRAGE · NO BOMB BAY',
+  wpn_flamer: '1989 SWEEPING FLAME TENDRILS · TWIN STATIC CORES',
+};
+
+/** Detailed v0.6 tactical weapon blurbs (Hangar Inspector — zero FOCUS weapon-narrowing copy). */
+export const WEAPON_BLURB: Readonly<Record<WeaponId, string>> = {
+  wpn_spread:
+    'Flattened full-fan ballistic storm (3–17 shots, Lv 1–6) with equal power across every lane. Point-blank bosses to land the full fan for devastating burst.',
+  wpn_flame:
+    'Short-range cobalt plasma torch growing 170–260 px (1–9 nozzles, innate pierce) with 25% close-range armor melt inside 96 px.',
+  wpn_beam:
+    'Long-range piercing emerald rail-cannon (1–5 lanes, infinite non-boss core pierce, 0% falloff) for unmatched single-target precision at any distance.',
+  wpn_seeker:
+    'Auto-swarm homing barrage (2–16 missiles/salvo with Twin Heavy Cruise Seekers and 12-tick outward launch arc). Hard tradeoff: NO BOMB BAY (0/0 bombs; bomb pickups convert to Score, Salvage & Shield charge).',
+  wpn_flamer:
+    'Authentic 1989 sweeping flame tendrils with twin static cores (1–6 streams across a continuous 120° counter-sweep) and boiling fireball crowns.',
+};
+
+/** Hard-tradeoff weapon badge surfaced on Flight Deck & Hangar weapon cards. */
+export const WEAPON_TRADEOFF_BADGE: Partial<Readonly<Record<WeaponId, string>>> = {
+  wpn_seeker: 'NO BOMBS · AUTO-SWARM',
+};
+
+/** Detailed v0.6 airframe blurbs (aligned with Precision Dodge & tight v0.6 bomb caps). */
+export const AIRFRAME_BLURB: Readonly<Record<AirframeId, string>> = {
+  chassis_balanced:
+    'Starter chassis. Balanced flight and precision dodge speed, 1 starting / 2 max bombs, 1 shield charge.',
+  chassis_interceptor:
+    'Fastest chassis. +15% gauge charge rate, nimble dodge speed, 1 starting / 2 max bombs.',
+  chassis_gunship:
+    'Heavy gunship. 2 starting / 3 max bombs (up to 3/4 with Expanded Ordnance Bay). Built for bomb-centric sorties.',
+  chassis_phantom:
+    'Agile prototype with an expanded +6 px graze sensor and 1 starting / 2 max bombs. Hard 1-shield / gauge cap applies.',
 };
 
 const PATTERN_UNIT: Readonly<Record<WeaponId, string>> = {

@@ -14,7 +14,7 @@
  * - All cosmetic randomness lives in `VfxSystem` (isolated `vfxRng`).
  */
 import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture, TexturePool, type Filter } from 'pixi.js';
-import { hasActiveHammer } from '@content/boons';
+import { HAMMER_FLAG, hasActiveHammer } from '@content/boons';
 import { BOSSES } from '@content/bosses';
 import {
   RENDER_H,
@@ -28,7 +28,7 @@ import { ENEMIES } from '@content/enemies';
 import { isLiveryId, needsCoopLiveryContrastTrim } from '@content/liveries';
 import type { ActiveBoonEntry, AirframeId, LiveryId, SectorId, WingmanKind } from '@content/types';
 import { FX_SCALE, PILOT_SENTINEL_ID } from '@sim/constants';
-import type { EnemyBulletSlot, EnemySlot, PickupKind } from '@sim/state/pools';
+import type { EnemyBulletSlot, EnemySlot, PickupKind, PlayerShotSlot } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { hasActiveEnemyBullets, type ActiveBannerView } from './arcadeBanners';
 import { biomeForSector, type BiomeSectorId } from './biomes';
@@ -56,6 +56,7 @@ import {
   RENDER_LAYERS,
   TILE_SIZE,
   V03_LIVING,
+  WEAPON,
   type RenderLayerId,
 } from './palette';
 import {
@@ -765,14 +766,48 @@ export function resolvePilotActiveWeaponId(
     : (pilot.loadout.secondaryWeaponId ?? pilot.loadout.primaryWeaponId);
 }
 
+/** On-screen Seeker target acquisition bounds matching sim `isEligibleSeekerTarget` (v0.6 §1.4). */
+export const SEEKER_MIN_ACQUIRE_Y_FX = 36 * FX_SCALE; // 9_216 Fx (36 px)
+const SEEKER_MIN_ACQUIRE_X_FX = 8 * FX_SCALE; // 2_048 Fx (8 px)
+const SEEKER_MAX_ACQUIRE_X_FX = 262 * FX_SCALE; // 67_072 Fx (262 px)
+const SEEKER_MAX_ACQUIRE_Y_FX = 352 * FX_SCALE; // 90_112 Fx (352 px)
+
+/** Point-Blank Dragon Core (`ham2_flamer_dragon_focus`) white-hot inner spine cutoff: 120 px (`30_720 Fx`). */
+export const FLAMER_DRAGON_CORE_RANGE_FX = 30_720;
+const FLAMER_DRAGON_CORE_RANGE_PX = FLAMER_DRAGON_CORE_RANGE_FX / FX_SCALE;
+const FLAMER_DRAGON_CORE_RANGE_SQ_FX = FLAMER_DRAGON_CORE_RANGE_FX * FLAMER_DRAGON_CORE_RANGE_FX;
+
 /**
- * Pure, zero-GC mirror of sim `findSeekerTarget(..., focusHeld = true, allowBoss = true)`:
- * - Excludes inactive/dead/offscreen foes, closed non-boss shutters, armored boss cores,
+ * Pure v0.6 predicate for `ham2_flamer_dragon_focus` (Point-Blank Dragon Core):
+ * static center Flamer shots (`shotClass === 1`, non-wingman, non-shrapnel) carrying
+ * `HAMMER_FLAG.FLAMER_DRAGON_FOCUS` within `120 px` (`30_720 Fx`) of `(originX, originY)`
+ * — strictly distance-gated (zero `focusHeld` requirement).
+ */
+export function isFlamerDragonCoreShot(shot: Readonly<PlayerShotSlot>): boolean {
+  if (
+    !shot.active ||
+    shot.isWingman ||
+    shot.isShrapnel ||
+    shot.isSuperCrown ||
+    shot.weaponId !== 'wpn_flamer' ||
+    shot.shotClass !== 1 ||
+    (shot.hammerFlags & HAMMER_FLAG.FLAMER_DRAGON_FOCUS) === 0
+  ) {
+    return false;
+  }
+  const dx = shot.x - shot.originX;
+  const dy = shot.y - shot.originY;
+  return dx * dx + dy * dy <= FLAMER_DRAGON_CORE_RANGE_SQ_FX;
+}
+
+/**
+ * Pure, zero-GC mirror of v0.6 sim `findSeekerTarget(..., allowBoss = true)`:
+ * - Enforces on-screen acquisition bounds (`y >= 36 px`, `x in [8 px, 262 px]`, `y <= 352 px`).
+ * - Excludes inactive/dead foes, closed non-boss shutters, armored boss cores,
  *   AND shuttered non-core boss turrets (`bossPartId !== null && !isBossCore && !shutterOpen`).
  * - When `>= 2` unarmored boss cores are live (S4 Twin-Hull), prefers the lowest-HP unarmored core
  *   (tie-broken by lowest `uid`), matching sim smart targeting.
- * - Otherwise selects the eligible target closest to the pilot's nose axis (`|en.x - p.x|`),
- *   tie-broken by squared distance.
+ * - Otherwise selects the nearest eligible target by squared distance (tie-broken by `uid`).
  */
 export function resolveSeekerFocusLockTarget(
   world: Readonly<WorldState>,
@@ -781,11 +816,18 @@ export function resolveSeekerFocusLockTarget(
   let unarmoredCoreCount = 0;
   let lowestCore: Readonly<EnemySlot> | null = null;
   let best: Readonly<EnemySlot> | null = null;
-  let bestAxis = Infinity;
   let bestDistSq = Infinity;
+  let bestUid = Infinity;
   for (const en of world.pools.enemies) {
     if (!en.active || en.hpSub <= 0) continue;
-    if (en.x < 0 || en.x > PLAYFIELD_W * FX_SCALE || en.y < 0 || en.y > PLAYFIELD_H * FX_SCALE) continue;
+    if (
+      en.x < SEEKER_MIN_ACQUIRE_X_FX ||
+      en.x > SEEKER_MAX_ACQUIRE_X_FX ||
+      en.y < SEEKER_MIN_ACQUIRE_Y_FX ||
+      en.y > SEEKER_MAX_ACQUIRE_Y_FX
+    ) {
+      continue;
+    }
     let isBossCore = false;
     if (en.bossPartId === null) {
       if (!en.shutterOpen) continue;
@@ -807,14 +849,13 @@ export function resolveSeekerFocusLockTarget(
         lowestCore = en;
       }
     }
-    const axis = Math.abs(en.x - pilot.x);
     const dx = en.x - pilot.x;
     const dy = en.y - pilot.y;
     const distSq = dx * dx + dy * dy;
-    if (axis < bestAxis || (axis === bestAxis && distSq < bestDistSq)) {
+    if (distSq < bestDistSq || (distSq === bestDistSq && en.uid < bestUid)) {
       best = en;
-      bestAxis = axis;
       bestDistSq = distSq;
+      bestUid = en.uid;
     }
   }
   return unarmoredCoreCount >= 2 && lowestCore !== null ? lowestCore : best;
@@ -4222,6 +4263,55 @@ export class PixiRenderer {
       s.position.set(rx, ry);
       s.scale.set((r.width * RENDER_SCALE) / e.width, (r.height * RENDER_SCALE) / e.height);
     }
+
+    // v0.6 Point-Blank Dragon Core (`ham2_flamer_dragon_focus`): crisp white-hot inner spine on
+    // static center Flamer shots within 120 px (`30_720 Fx`) of `(originX, originY)` (zero FOCUS gate,
+    // stays strictly inside the Flamer ribbon silhouette so L4 coverage budget is untouched).
+    let hasDragonCoreSpine = false;
+    for (const shot of world.pools.playerShots) {
+      if (!isFlamerDragonCoreShot(shot)) continue;
+      const xFx = shot.x - shot.vx * (1 - shotAlpha);
+      const yFx = shot.y - shot.vy * (1 - shotAlpha);
+      const dxFx = xFx - shot.originX;
+      const dyFx = yFx - shot.originY;
+      const distSqFx = dxFx * dxFx + dyFx * dyFx;
+      if (distSqFx > FLAMER_DRAGON_CORE_RANGE_SQ_FX) continue;
+      const lx = xFx / FX_SCALE;
+      const ly = yFx / FX_SCALE;
+      const originYPx = shot.originY / FX_SCALE;
+      const halfH = 12;
+      const topPx = Math.max(originYPx - FLAMER_DRAGON_CORE_RANGE_PX, ly - halfH);
+      const bottomPx = Math.min(originYPx, ly + halfH);
+      const spineH = bottomPx - topPx;
+      if (spineH <= 1) continue;
+      const distFrac = Math.sqrt(distSqFx) / FLAMER_DRAGON_CORE_RANGE_FX;
+      const intensity = 1 - 0.3 * distFrac * distFrac;
+      const cx = Math.round(lx * RENDER_SCALE);
+      const ty = Math.round(topPx * RENDER_SCALE);
+      const rh = Math.max(RENDER_SCALE, Math.round(spineH * RENDER_SCALE));
+      const haloW = 3 * RENDER_SCALE;
+      const coreW = RENDER_SCALE;
+      const halo = pool.next(Texture.WHITE);
+      halo.anchor.set(0.5, 0);
+      halo.position.set(cx, ty);
+      halo.width = haloW;
+      halo.height = rh;
+      halo.tint = WEAPON.flamer.hot;
+      halo.alpha = 0.72 * intensity;
+      const spine = pool.next(Texture.WHITE);
+      spine.anchor.set(0.5, 0);
+      spine.position.set(cx, ty);
+      spine.width = coreW;
+      spine.height = rh;
+      spine.tint = WEAPON.flamer.white;
+      spine.alpha = 0.96 * intensity;
+      const halfHalo = Math.ceil(haloW * 0.5);
+      if (cx - halfHalo < minX) minX = cx - halfHalo;
+      if (ty < minY) minY = ty;
+      if (cx + halfHalo > maxX) maxX = cx + halfHalo;
+      if (ty + rh > maxY) maxY = ty + rh;
+      hasDragonCoreSpine = true;
+    }
     pool.end();
 
     // P1 + P2 shots live in the same 1.0-alpha 540×720 RT; one composite at the group alpha.
@@ -4231,7 +4321,7 @@ export class PixiRenderer {
     const by0 = Math.max(0, minY - 2);
     const bx1 = Math.min(RENDER_W, maxX + 2);
     const by1 = Math.min(RENDER_H, maxY + 2);
-    if (samples.length === 0 || bx1 <= bx0 || by1 <= by0) {
+    if ((samples.length === 0 && !hasDragonCoreSpine) || bx1 <= bx0 || by1 <= by0) {
       this.playerFireSprite.visible = false;
     } else {
       this.playerFireSprite.visible = true;
@@ -4299,7 +4389,7 @@ export class PixiRenderer {
       sp.tint = st.color;
       sp.alpha = 0.42 * fade * fade;
     }
-    // Enemy Inferno burn embers (`e.burnTicks > 0`), Beam Resonance halos, and Seeker Focus lock-reticle brackets on L5.
+    // Enemy Inferno burn embers (`e.burnTicks > 0`), Beam Resonance halos, and Seeker Volley Overclock lock-reticle brackets on L5.
     this.drawEnemyStatusAndLockFx(world, alpha);
     for (const sp of this.vfx.sparks) {
       if (!sp.active) continue;
@@ -4530,10 +4620,10 @@ export class PixiRenderer {
         }
       }
 
-      // 2b. `ham2_seeker_focus_overclock` + FOCUS held (gated on active `wpn_seeker`): pulsing lime-gold lock-reticle brackets
-      const focusHeld = (p.prevInputMask & INPUT_BIT.FOCUS) !== 0;
+      // 2b. `ham2_seeker_focus_overclock` (Volley Overclock — passive, zero FOCUS gate):
+      //     pulsing lime-gold lock-reticle brackets on the nearest eligible target (`y >= 36 px`)
+      //     whenever `wpn_seeker` is active and Volley Overclock is owned.
       if (
-        focusHeld &&
         activeWeaponId === 'wpn_seeker' &&
         hasActiveHammer(p.hammers, 'wpn_seeker', 'ham2_seeker_focus_overclock')
       ) {
@@ -4933,7 +5023,7 @@ export class PixiRenderer {
       if (focus) {
         const ring = this.place(pool, atlas, 'graze_ring', lx, ly);
         ring.alpha = 0.58;
-        // Crisp 4-corner focusing chevron brackets on L7_PlayerHitboxes (unmistakable controller/keyboard FOCUS cue)
+        // Crisp 4-corner Precision Dodge chevron brackets on L7_PlayerHitboxes (unmistakable controller/keyboard dodge cue)
         const pulse = this.settings.reducedFlash ? 0 : Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
         const br = Math.round((15 + pulse * 1.2) * RENDER_SCALE);
         const arm = 4 * RENDER_SCALE;

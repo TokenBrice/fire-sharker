@@ -399,10 +399,26 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
 
         <span className="fs-readout-label">{STRINGS_EN.hud.bombs}</span>
         <span className="fs-pilot-val">
-          <Pips states={pipStates(p.bombs, p.maxBombs)} tone="amber" label="Bombs" testId={`hud-bombs-${slot}`} />
-          <span className="fs-frag" title="Bomb fragment">
-            +<Gauge percent={p.bombFragmentPercent} tone="amber" segments={5} label="Bomb fragment" className="is-mini" />
-          </span>
+          {p.maxBombs <= 0 ? (
+            <span
+              className="fs-badge tone-off fs-no-bomb-bay"
+              role="img"
+              aria-label="No bomb bay (0 of 0 bombs)"
+              data-testid={`hud-bombs-${slot}`}
+              data-value={0}
+              data-max={0}
+              data-no-bomb-bay="true"
+            >
+              0/0 · NO BOMB BAY
+            </span>
+          ) : (
+            <>
+              <Pips states={pipStates(p.bombs, p.maxBombs)} tone="amber" label="Bombs" testId={`hud-bombs-${slot}`} />
+              <span className="fs-frag" title="Bomb fragment">
+                +<Gauge percent={p.bombFragmentPercent} tone="amber" segments={5} label="Bomb fragment" className="is-mini" />
+              </span>
+            </>
+          )}
         </span>
 
         <span className="fs-readout-label">{STRINGS_EN.hud.shield}</span>
@@ -567,7 +583,7 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
           <div className="fs-weapon-sub fs-stance-row">
             {focusHeld && (
               <Badge tone="cyan" className="fs-focus-pill" testId={`hud-focus-${slot}`}>
-                <Icon name="target" size={10} /> FOCUS
+                <Icon name="target" size={10} /> DODGE
               </Badge>
             )}
             {p.autofireEnabled && (

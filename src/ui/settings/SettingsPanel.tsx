@@ -6,6 +6,7 @@
 import type { GameActions } from '@app/hudStore';
 import type { ColorBlindMode, DisplayScaleMode, GraphicsQuality, ScreenShakeMode, UserSettingsSave } from '@content/saveTypes';
 import type { FocusNavItemProps } from '../nav/useFocusNav';
+import { PRECISION_DODGE_DESC, PRECISION_DODGE_KEYS, PRECISION_DODGE_LABEL } from '../format';
 import { Icon, cx } from '../kit';
 
 export type SettingKey =
@@ -69,6 +70,10 @@ const ROW_LABEL: Readonly<Record<SettingKey, string>> = {
   flash: 'REDUCED FLASH',
   audioAlerts: 'AUDIO ALERT BANNERS',
   colorblind: 'COLOR-BLIND',
+};
+
+const ROW_TITLE: Partial<Readonly<Record<SettingKey, string>>> = {
+  hitbox: `Always show ship hitbox (also visible while holding ${PRECISION_DODGE_LABEL}: ${PRECISION_DODGE_DESC})`,
 };
 
 const VOLUME_KEY: Partial<Record<SettingKey, 'masterVolume' | 'musicVolume' | 'sfxVolume'>> = {
@@ -195,6 +200,7 @@ export function SettingsPanel(p: SettingsPanelProps) {
               className={cx('fs-setting-row', isVolume && 'is-volume', v.on && 'is-on', isVolume && s.muted && 'is-muted')}
               role={isVolume ? 'slider' : isToggle ? 'switch' : 'button'}
               aria-label={ROW_LABEL[key]}
+              title={ROW_TITLE[key]}
               aria-checked={isToggle ? v.on : undefined}
               aria-valuemin={isVolume ? 0 : undefined}
               aria-valuemax={isVolume ? 100 : undefined}
@@ -246,6 +252,9 @@ export function SettingsPanel(p: SettingsPanelProps) {
           </div>
         );
       })}
+      <div className="fs-controls-note" data-testid={`${p.idPrefix}-precision-dodge-note`}>
+        <strong>{PRECISION_DODGE_LABEL}</strong> ({PRECISION_DODGE_KEYS}): {PRECISION_DODGE_DESC}
+      </div>
     </div>
   );
 }

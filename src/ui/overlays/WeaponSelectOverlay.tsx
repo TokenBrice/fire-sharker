@@ -16,7 +16,15 @@ import { THREAT_RANKS, type ThreatRank } from '@content/threatRanks';
 import { nextUpgradeGoal } from '../progressModel';
 import { useFocusNav, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
-import { WEAPON_HUE, WEAPON_ORDER, WEAPON_SHORT, WEAPON_TAGLINE, formatCount, formatMultiplier } from '../format';
+import {
+  WEAPON_HUE,
+  WEAPON_ORDER,
+  WEAPON_SHORT,
+  WEAPON_TAGLINE,
+  WEAPON_TRADEOFF_BADGE,
+  formatCount,
+  formatMultiplier,
+} from '../format';
 import { BezelBadges } from '../hud/BezelBadges';
 import { ShotPatternPreview } from '../viz/ShotPatternPreview';
 import { StatBar } from '../viz/StatBar';
@@ -710,6 +718,7 @@ function WeaponCard(p: {
   const ghost = (v: number, m: number): number | null => (lv < 6 && m > v ? m : null);
   const name = STRINGS_EN.weapons[id].name;
   const subtitle = WEAPON_SUBTITLE[id] ?? name.toUpperCase();
+  const tradeoff = WEAPON_TRADEOFF_BADGE[id];
   const levelCue = p.focused
     ? p.pinnedLevel === null
       ? 'Q/E · LB/RB: AUTO'
@@ -745,6 +754,22 @@ function WeaponCard(p: {
         className="fs-wcard-preview"
         testId={`preview-${id}`}
       />
+      {tradeoff !== undefined && (
+        <span
+          className="fs-badge tone-crimson fs-hangar-tradeoff"
+          data-testid={`weapon-tradeoff-${id}`}
+          style={{
+            alignSelf: 'stretch',
+            justifyContent: 'center',
+            whiteSpace: 'normal',
+            textAlign: 'center',
+            lineHeight: 1.2,
+            padding: '2px 5px',
+          }}
+        >
+          <Icon name="warning" size={10} /> {tradeoff}
+        </span>
+      )}
       <p className="fs-wcard-tagline">{WEAPON_TAGLINE[id]}</p>
       <div className="fs-wcard-bars">
         <StatBar label="REACH" value={cur.reachBars} preview={ghost(cur.reachBars, max.reachBars)} tone={WEAPON_HUE[id]} valueText={`${cur.reach.pct}%`} compact />

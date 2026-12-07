@@ -1,11 +1,11 @@
-// Fire Sharker v0.5 — pure, deterministic 5-weapon 6-level pattern mini-emitter for `ShotPatternPreview`.
+// Fire Sharker v0.6 — pure, deterministic 5-weapon 6-level pattern mini-emitter for `ShotPatternPreview`.
 //
 // Reads the REAL `WEAPONS` / `EVOLUTIONS` tables and reuses the sim's integer angle LUTs + `fanOffset`,
-// so the preview geometry matches the shipped emitters:
-//   - wpn_spread : 3-class ballistic storm (Heavy Spears, rotated Razor Chevrons, Horizon Crescents)
+// so the preview geometry matches the shipped v0.6 emitters (authentic full-fan patterns, zero FOCUS narrowing):
+//   - wpn_spread : Flattened full-fan ballistic storm (equal visual weight across every lane; point-blank bosses for full-fan burst)
 //   - wpn_flame  : Cobalt Shark Plasma Torch with per-tier growing hard range wall (170 -> 260 px)
 //   - wpn_beam   : Monumental hollow-rail Emerald Prism Laser (6 -> 20 px core + flanking rails)
-//   - wpn_seeker : 100% homing Volt-Seeker Swarm (lateral wing-pod launches + Cruise Seekers + curved contrails)
+//   - wpn_seeker : Auto-swarm Volt-Seeker barrage (12-tick outward Macross wing-pod launch bloom + Cruise Seekers + curved contrails)
 //   - wpn_flamer : 1989 Fire Shark Flamer (static 0° center core + continuous back-and-forth triangle-wave flanks)
 //
 // Zero DOM, zero React — unit-tested for reach & kinematic parity across all 5 weapons & 6 levels.
@@ -49,12 +49,14 @@ export const PREVIEW_TARGET_R = 9;
 
 /** Matches sim `SEEKER_WING_POD_OFFSET_X_FX = 3_072` (±12 px lateral wing-pod launch). */
 const SEEKER_WING_POD_OFFSET_PX = 12;
+/** Matches sim `SEEKER_LAUNCH_COAST_TICKS = 12` (0.20 s free outward Macross bloom arc before homing engages). */
+export const SEEKER_LAUNCH_COAST_TICKS = 12;
 /** Matches sim `SEEKER_BASE_TURN_ANG = 22` (Angle1024/tick). */
 export const SEEKER_MAX_TURN_RAD = (22 / 1024) * Math.PI * 2;
 /** Matches sim terminal snap `+12 Ang/t` at `age >= 16`. */
 const SEEKER_TERMINAL_SNAP_AGE = 16;
 const SEEKER_TERMINAL_SNAP_RAD = (12 / 1024) * Math.PI * 2;
-const SEEKER_TRAIL_MAX = 6;
+const SEEKER_TRAIL_MAX = 8;
 const ANGLE_MASK = 1023;
 
 const clampLevel = (level: number): PreviewLevel =>
@@ -168,15 +170,18 @@ function raysOf(id: WeaponId, level: number): readonly ShotRay[] {
 }
 
 const POWER_PROBE_PX = 96;
+/** Classic Toaplan point-blank probe for flattened `wpn_spread` (full-fan burst up close). */
+const SPREAD_POINT_BLANK_PROBE_PX = 48;
 const POWER_TARGET_HALF_W = 14;
 const CONTROL_PROBE_PX = 168;
 
-/** Focused DPS into one mid-close heavy target (HP/s, falloff applied). */
+/** Single-target DPS into one mid-close heavy target (HP/s, falloff applied; point-blank for Spread). */
 export function powerScore(id: WeaponId, level: number): number {
   const lv = clampLevel(level);
   const tier = getWeaponTier(WEAPONS[id], lv);
   const reach = weaponReach(id, lv).px;
-  if (POWER_PROBE_PX > reach) return 0;
+  const probePx = id === 'wpn_spread' ? SPREAD_POINT_BLANK_PROBE_PX : POWER_PROBE_PX;
+  if (probePx > reach) return 0;
   let sub = 0;
   for (const r of raysOf(id, lv)) {
     if (r.isFlamerSweep) {
@@ -184,12 +189,12 @@ export function powerScore(id: WeaponId, level: number): number {
       sub += r.damageSub * 0.28;
       continue;
     }
-    const lateral = r.offsetPx + r.slope * POWER_PROBE_PX;
+    const lateral = r.offsetPx + r.slope * probePx;
     if (r.homing || Math.abs(lateral) <= POWER_TARGET_HALF_W + r.radiusPx) {
       sub += r.damageSub;
     }
   }
-  return (sub * falloffAt(id, POWER_PROBE_PX) * 60) / Math.max(1, tier.cooldownTicks) / 100;
+  return (sub * falloffAt(id, probePx) * 60) / Math.max(1, tier.cooldownTicks) / 100;
 }
 
 /** Crowd control: swath width at mid-screen × reach share × pierce/homing bonus (dimensionless). */
@@ -286,6 +291,8 @@ export interface PreviewShot {
   age: number;
   readonly maxAge: number;
   readonly radius: number;
+  /** Relative lane visual weight (0..1; flattened Spread keeps >= 0.90 across the entire fan). */
+  readonly visualWeight: number;
   readonly kind: PreviewShotKind;
   /** Emitter index (0 = centre / heaviest lane). */
   readonly lane: number;
@@ -426,7 +433,8 @@ export class PatternSim {
       if (isSeeker) {
         s.trail.push({ x: s.x, y: s.y });
         if (s.trail.length > SEEKER_TRAIL_MAX) s.trail.shift();
-        if (s.homingTargetIdx >= 0) {
+        // v0.6 Macross launch bloom: coast freely along wing-pod launch angle for 12t before homing engages.
+        if (s.age >= SEEKER_LAUNCH_COAST_TICKS && s.homingTargetIdx >= 0) {
           const target = this.targets[s.homingTargetIdx];
           if (target !== undefined && !s.hit.has(s.homingTargetIdx)) {
             const curAng = Math.atan2(s.vy, s.vx);
@@ -464,6 +472,15 @@ export class PatternSim {
   private fire(): void {
     const flamerTickForVolley = this._flamerTick;
     const capFx = this.hardRangeCapPx > 0 ? this.hardRangeCapPx * FX_SCALE : 0;
+    let maxTierDmg = 1;
+    let spreadCoreRadiusPx = 0;
+    for (const em of this.emitters) {
+      if (em.damageSub > maxTierDmg) maxTierDmg = em.damageSub;
+      if (this.weaponId === 'wpn_spread') {
+        spreadCoreRadiusPx = Math.max(spreadCoreRadiusPx, em.hitboxRadiusFx / FX_SCALE);
+      }
+    }
+    const lastLane = this.emitters.length - 1;
 
     this.emitters.forEach((e, lane) => {
       const effectiveRangeFx = capFx > 0 ? Math.min(e.rangeFx, capFx) : e.rangeFx;
@@ -471,6 +488,12 @@ export class PatternSim {
       const speedPx = e.speedFx / FX_SCALE;
       const halfCount = e.count >> 1;
       const sweepSide: -1 | 0 | 1 = e.sweepSide ?? 0;
+      const rawWeight = e.damageSub / maxTierDmg;
+      const visualWeight = this.weaponId === 'wpn_spread' ? Math.max(0.9, rawWeight) : rawWeight;
+      const radiusPx =
+        this.weaponId === 'wpn_spread'
+          ? Math.max(e.hitboxRadiusFx / FX_SCALE, spreadCoreRadiusPx * 0.9)
+          : e.hitboxRadiusFx / FX_SCALE;
 
       for (let i = 0; i < e.count; i++) {
         let ang: number;
@@ -481,7 +504,13 @@ export class PatternSim {
 
         if (this.weaponId === 'wpn_spread') {
           ang = (ANGLE_UP + fanOffset(e.spreadAng, e.count, i)) & ANGLE_MASK;
-          kind = shotClass === 1 ? 'spread_spear' : shotClass === 3 ? 'spread_crescent' : 'spread_chevron';
+          // Flattened full-fan visual weight: outermost flank lanes render bold Horizon Crescents across Lv 1–6.
+          kind =
+            shotClass === 1
+              ? 'spread_spear'
+              : shotClass === 3 || (lane === lastLane && shotClass === 2)
+                ? 'spread_crescent'
+                : 'spread_chevron';
         } else if (this.weaponId === 'wpn_flame') {
           ang = (ANGLE_UP + fanOffset(e.spreadAng, e.count, i)) & ANGLE_MASK;
           kind = 'flame';
@@ -524,7 +553,8 @@ export class PatternSim {
           speed: speedPx,
           age: 0,
           maxAge,
-          radius: e.hitboxRadiusFx / FX_SCALE,
+          radius: radiusPx,
+          visualWeight,
           kind,
           lane,
           shotClass,
@@ -598,6 +628,7 @@ export class PatternSim {
               age: 0,
               maxAge: 12,
               radius: 1,
+              visualWeight: 0.5,
               kind: 'shrapnel',
               lane: 99,
               shotClass: 0,
