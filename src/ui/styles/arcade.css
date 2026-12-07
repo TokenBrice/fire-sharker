@@ -1633,7 +1633,7 @@
   outline-offset: 1px;
 }
 .fs-campaign-hint {
-  font: 500 10px/1.2 var(--font-mono);
+  font: 500 11px/1.2 var(--font-mono);
   letter-spacing: 0.06em;
   color: var(--ink-faint);
   white-space: nowrap;
@@ -2288,9 +2288,9 @@
   .fs-marquee-title { font-size: clamp(36px, 7svh, 64px); }
   .fs-title-mode { padding: 5px 8px; gap: 4px; }
   .fs-campaign-strip { padding-top: 4px; gap: 4px 8px; }
-  .fs-root .fs-campaign-pill { padding: 2px 7px; font-size: 10px; }
-  .fs-root .fs-campaign-import { padding: 2px 8px; font-size: 10px; }
-  .fs-campaign-hint { font-size: 9px; }
+  .fs-root .fs-campaign-pill { padding: 2px 7px; font-size: 11px; }
+  .fs-root .fs-campaign-import { padding: 2px 8px; font-size: 11px; }
+  .fs-campaign-hint { font-size: 11px; }
   .fs-sortie-sub { padding-top: 4px; gap: 4px 8px; }
   .fs-wcard-tagline { min-height: 0; }
   .fs-wcard-preview { min-height: 84px; }
