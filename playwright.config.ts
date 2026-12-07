@@ -23,14 +23,14 @@ export default defineConfig({
     },
     {
       name: 'firefox',
-      testMatch: /(?:v01a|v10)\.spec\.ts/,
+      testMatch: /(?:v01a|v10|v04)\.spec\.ts/,
       use: { ...devices['Desktop Firefox'] },
     },
     ...(process.env.PLAYWRIGHT_INCLUDE_WEBKIT === '1'
       ? [
           {
             name: 'webkit',
-            testMatch: /(?:v01a|v10)\.spec\.ts/,
+            testMatch: /(?:v01a|v10|v04)\.spec\.ts/,
             use: { ...devices['Desktop Safari'] },
           },
         ]

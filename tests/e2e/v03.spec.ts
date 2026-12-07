@@ -739,7 +739,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     await cycleSettingRowTo(page, 'pause-graphics', 'RETRO');
     await cycleSettingRowTo(page, 'pause-scaling', 'INTEGER');
 
-    const preReloadSettings = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().save.settings);
+    const preReloadSettings = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.settings);
     expect(preReloadSettings.graphicsQuality).toBe('retro');
     expect(preReloadSettings.displayScaleMode).toBe('integer');
 
@@ -782,7 +782,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     await page.goto('/?debug=1&graphics=high');
     await page.waitForFunction(() => {
       const dbg = window.__fireSharkerDebug;
-      return Boolean(dbg && dbg.getSnapshot().save.settings.graphicsQuality === 'retro');
+      return Boolean(dbg && dbg.getSnapshot().saveV3.settings.graphicsQuality === 'retro');
     });
 
     await page.evaluate(() => {
@@ -802,7 +802,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     expect(urlOverrideDiag.effectiveQuality).toBe('high');
     expect(urlOverrideDiag.shaderFallback).toBe(false);
     const savedDuringUrlOverride = await page.evaluate(
-      () => window.__fireSharkerDebug!.getSnapshot().save.settings.graphicsQuality,
+      () => window.__fireSharkerDebug!.getSnapshot().saveV3.settings.graphicsQuality,
     );
     expect(savedDuringUrlOverride).toBe('retro');
 
@@ -825,7 +825,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     await expect(page.getByTestId('pause-overlay')).toBeVisible({ timeout: 5_000 });
     await cycleSettingRowTo(page, 'pause-graphics', 'HIGH');
     await cycleSettingRowTo(page, 'pause-scaling', 'SHARP FIT');
-    const restoredSettings = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().save.settings);
+    const restoredSettings = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.settings);
     expect(restoredSettings.graphicsQuality).toBe('high');
     expect(restoredSettings.displayScaleMode).toBe('sharp_fit');
     await page.waitForTimeout(250);
@@ -877,7 +877,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
       await cycleSettingRowTo(page, 'pause-colorblind', entry.label);
 
       const appliedMode = await page.evaluate(
-        () => window.__fireSharkerDebug!.getSnapshot().save.settings.colorBlindMode,
+        () => window.__fireSharkerDebug!.getSnapshot().saveV3.settings.colorBlindMode,
       );
       expect(appliedMode).toBe(entry.mode);
 

@@ -1,14 +1,38 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { decodeReplayJson } from '../../src/sim/replay';
 import { generateGoldenReplayJson, GOLDEN_REPLAY_SEED } from '../sim/bots/sector1Bots';
 
 const GOLDEN_JSON = generateGoldenReplayJson(GOLDEN_REPLAY_SEED);
 const GOLDEN_REPLAY = decodeReplayJson(GOLDEN_JSON);
 
+function attachStrictCollectors(page: Page) {
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  const failedRequests: string[] = [];
+  const httpErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('requestfailed', (req) => {
+    failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`);
+  });
+  page.on('response', (res) => {
+    if (res.status() >= 400) httpErrors.push(`${res.status()} ${res.url()}`);
+  });
+  return {
+    assertClean(): void {
+      expect(pageErrors, 'zero uncaught pageerror exceptions').toEqual([]);
+      expect(consoleErrors, 'zero console.error logs').toEqual([]);
+      expect(failedRequests, 'zero requestfailed network errors').toEqual([]);
+      expect(httpErrors, 'zero HTTP >= 400 responses').toEqual([]);
+    },
+  };
+}
+
 test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
   test('v0.1a-G1: browser replay matches Node golden finalStateHash bit-identically', async ({ page }) => {
-    const errors: string[] = [];
-    page.on('pageerror', (err) => errors.push(err.message));
+    const collectors = attachStrictCollectors(page);
 
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
@@ -17,7 +41,8 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
       return window.__fireSharkerDebug!.runReplayJson(json);
     }, GOLDEN_JSON);
 
-    expect(errors).toEqual([]);
+    collectors.assertClean();
+    expect(GOLDEN_REPLAY.formatVersion).toBe(3);
     expect(report.ok).toBe(true);
     expect(report.mismatchTick).toBe(-1);
     expect(report.finalStateHash).toBe(GOLDEN_REPLAY.finalStateHash);
@@ -32,8 +57,7 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     // Full WebGL canvas + latency probe verified on Chromium (Firefox/WebKit run G1 determinism above).
     test.skip(browserName !== 'chromium', 'WebGL canvas & software latency probe verified on Chromium');
 
-    const errors: string[] = [];
-    page.on('pageerror', (err) => errors.push(err.message));
+    const collectors = attachStrictCollectors(page);
 
     await page.goto('/?latencyProbe=1&latencyMarker=1');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
@@ -41,16 +65,16 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     // Launch Solo combat from Title screen using Spread.
     await page.getByTestId('weapon-wpn_spread').click();
     await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
-    // Wait until async prepareSector() + FixedLoop priming frame have finished and combat is actively stepping.
+    // Wait until async prepareSector() + initial SwiftShader WebGL pipeline warm-up frames settle.
     await page.waitForFunction(
-      () => (window.__fireSharkerDebug?.getSnapshot().tick ?? 0) >= 2,
+      () => (window.__fireSharkerDebug?.getSnapshot().tick ?? 0) >= 30,
       undefined,
       { timeout: 10_000 },
     );
 
-    // Drive 40 real keyboard inputs across ~2.2s of live combat so p95 is a true 95th percentile
-    // (12 samples makes Math.ceil(12 * 0.95) - 1 === max/p100, which fails on any 1 OS preemption).
-    for (let i = 0; i < 40; i++) {
+    // Drive 60 real keyboard inputs across ~3.3s of live combat so p95 is a true 95th percentile
+    // (avoiding single-OS-preemption p95 aliasing under 5 parallel SwiftShader workers).
+    for (let i = 0; i < 60; i++) {
       const key = i % 2 === 0 ? 'ArrowLeft' : 'ArrowRight';
       await page.keyboard.down(key);
       await page.keyboard.down('KeyZ');
@@ -73,7 +97,7 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
       };
     });
 
-    expect(errors).toEqual([]);
+    collectors.assertClean();
     expect(stats.screen).toBe('combat');
     expect(stats.tick).toBeGreaterThan(20);
     expect(stats.canvasW).toBeGreaterThanOrEqual(270);
@@ -127,5 +151,6 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     expect(bossSnapshot.aliveHardpoints).toBe(4);
     expect(bossSnapshot.liveBullets).toBeGreaterThanOrEqual(5);
     await page.screenshot({ path: 'test-results/v01a-peak-boss.png' });
+    collectors.assertClean();
   });
 });

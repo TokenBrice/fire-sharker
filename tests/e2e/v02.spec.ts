@@ -77,6 +77,7 @@ const SETTING_ROW_SUFFIXES = [
   'hitbox',
   'shake',
   'flash',
+  'audio-alerts',
   'colorblind',
 ] as const;
 
@@ -172,7 +173,7 @@ async function assertCanvasNonBlank(page: Page, selector: string): Promise<void>
   expect(info.brightPixels, `${selector} bright foreground pixels`).toBeGreaterThan(20);
 }
 
-test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Combat Gates', () => {
+test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat Gates', () => {
   test('v0.2-UI1: FLIGHT DECK Title & Options at 1920x1080 and 1280x720 (100% offline bundled fonts)', async ({
     page,
     browserName,
@@ -228,7 +229,10 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
         'weapon-wpn_spread',
         'weapon-wpn_flame',
         'weapon-wpn_beam',
+        'weapon-wpn_seeker',
+        'weapon-wpn_rail',
         'mode-toggle',
+        'hangar-bar',
         'open-hangar',
       ]) {
         await expect(page.getByTestId(testId)).toBeVisible();
@@ -237,7 +241,13 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
 
       await assertMinVisibleFontSize(page, 11);
 
-      for (const previewId of ['preview-wpn_spread', 'preview-wpn_flame', 'preview-wpn_beam']) {
+      for (const previewId of [
+        'preview-wpn_spread',
+        'preview-wpn_flame',
+        'preview-wpn_beam',
+        'preview-wpn_seeker',
+        'preview-wpn_rail',
+      ]) {
         await assertCanvasNonBlank(page, `[data-testid="${previewId}"] canvas`);
       }
 
@@ -281,7 +291,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
 
-    // Clear Sector 1 with Full Boss Dismantle so Salvage >= 380 & S1 Blueprint populate (v1.0: airframes need Act boss blueprints).
+    // Clear Sector 1 with Full Boss Dismantle so Salvage >= 200 populates V3 save.
     await page.getByTestId('weapon-wpn_spread').click();
     await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
     await page.evaluate(async () => {
@@ -289,32 +299,31 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     });
     await expect(page.getByTestId('debrief-outcome')).toHaveAttribute('data-outcome', 'victory', { timeout: 10_000 });
 
-    // Reload from IndexedDB and verify populated rewards persist cleanly.
+    // Reload from IndexedDB and verify populated V3 rewards persist cleanly.
     await page.reload();
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
     const restored = await page.evaluate(() => {
-      const save = window.__fireSharkerDebug!.getSnapshot().save;
+      const saveV3 = window.__fireSharkerDebug!.getSnapshot().saveV3;
       return {
-        salvage: save.salvage,
-        blueprints: save.unlockedBlueprints,
-        airframes: save.unlockedAirframes,
+        schemaVersion: saveV3.schemaVersion,
+        salvage: saveV3.salvage,
+        airframes: saveV3.unlockedAirframes,
+        weapons: saveV3.unlockedWeapons,
       };
     });
-    expect(restored.salvage).toBeGreaterThanOrEqual(380);
-    expect(restored.blueprints).toContain('bp_mod_shield_graze_siphon');
+    expect(restored.schemaVersion).toBe(3);
+    expect(restored.salvage).toBeGreaterThanOrEqual(200);
     expect(restored.airframes).toEqual(['chassis_balanced']);
+    expect(restored.weapons).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']);
 
-    // Enter Squadron Hangar.
+    // Enter 3-Tab Mirror Hangar.
     await page.getByTestId('open-hangar').click();
     await expect(page.getByTestId('hangar-screen')).toBeVisible();
 
-    // Assert NO internal dev strings ("v0.1b" / "POST-v0.1") appear across any Hangar tab.
+    // Assert NO internal dev strings ("v0.1b" / "POST-v0.1") appear across any Mirror Hangar tab.
     for (const tabId of [
       'hangar-tab-loadout',
-      'hangar-tab-evolutions',
-      'hangar-tab-modules',
-      'hangar-tab-blueprints',
-      'hangar-tab-mastery',
+      'hangar-tab-tech_tree',
       'hangar-tab-squadron',
     ]) {
       await page.getByTestId(tabId).click();
@@ -336,10 +345,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
         'hangar-screen',
         'launch-sortie',
         'hangar-tab-loadout',
-        'hangar-tab-evolutions',
-        'hangar-tab-modules',
-        'hangar-tab-blueprints',
-        'hangar-tab-mastery',
+        'hangar-tab-tech_tree',
         'hangar-tab-squadron',
       ]) {
         await expect(page.getByTestId(testId)).toBeVisible();
@@ -418,8 +424,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     const afterResume = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().paused);
     expect(afterResume).toBe(false);
 
-    // Trigger a live Retrofit offer by injecting a retrofit_crate pickup directly on P1.
-    // Pin runSeed = 20260404 so Spread's synergy retrofit (`rf_spread_choke`, requires: ['wpn_spread']) is drawn.
+    // Trigger a live Hades Sponsor Boon offer by injecting a retrofit_crate pickup directly on P1.
     await page.evaluate(() => {
       const world = window.__fireSharkerDebug!.getWorldState()!;
       world.runSeed = 20260404;
@@ -438,40 +443,36 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     });
 
     await expect(page.getByTestId('retrofit-picker')).toBeVisible({ timeout: 5_000 });
-    // Let the 3-card staggered deal-in CSS animation (2 * 90ms + 360ms = 540ms) settle before capture.
+    await expect(page.getByTestId('retrofit-picker')).toHaveAttribute('data-draft-kind', 'boon');
+    // Let the 3-card staggered deal-in CSS animation settle before capture.
     await page.waitForTimeout(600);
     await waitForLayoutFrames(page);
     await assertInViewport(page, '[data-testid="retrofit-picker"] .fs-modal-card', 'retrofit-picker card @ 1280x720');
     await assertNoDocumentOverflow(page);
 
-    // Verify human-readable Synergy tags render (and NEVER raw wpn_/evol_/rf_ content IDs).
-    const retrofitAudit = await page.evaluate(() => {
+    // Verify human-readable Sponsor Boon copy renders (and NEVER raw content IDs).
+    const draftAudit = await page.evaluate(() => {
       const picker = document.querySelector<HTMLElement>('[data-testid="retrofit-picker"]');
-      const fullText = picker?.innerText ?? '';
-      const synergyEls = [...document.querySelectorAll<HTMLElement>('[data-testid^="synergy-"]')];
       return {
-        fullText,
-        synergyTexts: synergyEls.map((el) => el.innerText.trim()),
+        fullText: picker?.innerText ?? '',
+        optionCount: document.querySelectorAll('[data-testid^="retrofit-option-"]').length,
       };
     });
-    expect(retrofitAudit.fullText).not.toMatch(/\b(?:wpn_|evol_|rf_|mod_|bp_)/i);
-    expect(retrofitAudit.synergyTexts.length).toBeGreaterThanOrEqual(1);
-    for (const txt of retrofitAudit.synergyTexts) {
-      expect(txt).toMatch(/Cyan Chevron Fan|Shark Fire|Emerald|Spread|Beam|Secondary|Wingman/i);
-      expect(txt).not.toMatch(/wpn_|evol_|rf_/i);
-    }
+    expect(draftAudit.optionCount).toBe(3);
+    expect(draftAudit.fullText).not.toMatch(/\b(?:wpn_|evol_|rf_|mod_|bp_|boon_|ham1_|ham2_|duo_)/i);
+    expect(draftAudit.fullText).toMatch(/INFERNO|VOLT|BALLISTICS|SWARM|AEGIS/i);
 
     await page.screenshot({ path: 'test-results/v02-retrofit-1280x720.png' });
 
-    // Pick option 0 and verify combat resumes cleanly with the drafted retrofit applied.
+    // Pick option 0 and verify combat resumes cleanly with the drafted Sponsor Boon applied.
     await page.getByTestId('retrofit-option-0').click();
     await expect(page.getByTestId('retrofit-picker')).toBeHidden({ timeout: 5_000 });
     const postDraft = await page.evaluate(() => {
       const snap = window.__fireSharkerDebug!.getSnapshot();
-      return { phase: snap.phase, retrofits: snap.pilots[0].retrofits };
+      return { phase: snap.phase, boons: snap.pilots[0].boons };
     });
     expect(postDraft.phase).toBe('Playing');
-    expect(postDraft.retrofits.length).toBeGreaterThanOrEqual(1);
+    expect(postDraft.boons.length).toBeGreaterThanOrEqual(1);
 
     // Settle Sector 1 with Full Dismantle -> verify Debrief Sortie Report fits 1280x720 + shows craft funnel CTA.
     await page.evaluate(async () => {
@@ -530,7 +531,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     expect(errors).toEqual([]);
   });
 
-  test('v0.2-COMBAT: All-3-Weapons live feel — instant Lv 1->2 P pickup + 2P Lv 4 Shark Fire & Emerald Beam peak-boss', async ({
+  test('v0.2-COMBAT: v0.4 live feel — 2 P icons Lv 1->2 + 2P Lv 6 Shark Fire & Emerald Beam peak-boss coverage <= 35%', async ({
     page,
     browserName,
   }) => {
@@ -543,7 +544,8 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
 
-    // 1. Solo Lv 1 Spread -> inject a single 'power' pickup at P1 -> instant Lv 1 -> Lv 2 level-up + HUD delta!
+    // 1. Solo Lv 1 Spread -> inject 1st 'power' pickup (pProgress = 1, Lv still 1, +4% substep overdrive),
+    // then inject 2nd 'power' pickup -> Lv 1 -> Lv 2 level-up + HUD delta! (P_ICONS_FOR_NEXT_TIER[0] === 2)
     await page.evaluate(() => {
       window.__fireSharkerDebug!.startDirectCombat({
         mode: 'solo',
@@ -562,24 +564,39 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
       { timeout: 5_000 },
     );
 
-    // Hold fire and inject a single 'power' pickup right at P1 so P1 collects it on the next tick.
-    await page.keyboard.down('KeyZ');
-    await page.evaluate(() => {
-      const world = window.__fireSharkerDebug!.getWorldState()!;
-      const p1 = world.players[0];
-      const slot = world.pools.pickups.find((pk) => !pk.active)!;
-      slot.active = true;
-      slot.uid = world.nextUid++;
-      slot.kind = 'power';
-      slot.x = p1.x;
-      slot.y = p1.y;
-      slot.vx = 0;
-      slot.vy = 0;
-      slot.value = 1;
-      slot.ageTicks = 0;
-      slot.magnetizedBy = -1;
-    });
+    const injectPowerPickup = async (): Promise<void> => {
+      await page.evaluate(() => {
+        const world = window.__fireSharkerDebug!.getWorldState()!;
+        const p1 = world.players[0];
+        const slot = world.pools.pickups.find((pk) => !pk.active)!;
+        slot.active = true;
+        slot.uid = world.nextUid++;
+        slot.kind = 'power';
+        slot.x = p1.x;
+        slot.y = p1.y;
+        slot.vx = 0;
+        slot.vy = 0;
+        slot.value = 1;
+        slot.ageTicks = 0;
+        slot.magnetizedBy = -1;
+      });
+    };
 
+    // Hold fire and inject 1st 'power' pickup: stays Lv 1 with 1/2 P progress.
+    await page.keyboard.down('KeyZ');
+    await injectPowerPickup();
+    await page.waitForFunction(
+      () => {
+        const p1 = window.__fireSharkerDebug?.getSnapshot().pilots[0];
+        return p1 !== undefined && p1.weaponLevel === 1 && p1.pProgress === 1;
+      },
+      undefined,
+      { timeout: 5_000 },
+    );
+    await expect(page.getByTestId('hud-p-progress-p1')).toHaveAttribute('data-need', '2');
+
+    // Inject 2nd 'power' pickup: transitions Lv 1 -> Lv 2!
+    await injectPowerPickup();
     await page.waitForFunction(
       () => window.__fireSharkerDebug?.getSnapshot().pilots[0].weaponLevel === 2,
       undefined,
@@ -595,21 +612,19 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
     await page.screenshot({ path: 'test-results/v02-combat-levelup.png' });
     await page.keyboard.up('KeyZ');
 
-    // Helper for 2P Lv 4 peak-boss verification with F3 coverage meter active.
+    // Helper for 2P Lv 6 peak-boss verification with F3 coverage meter active.
     const verify2pPeakBossWeapon = async (opts: {
       readonly weapon: 'wpn_flame' | 'wpn_beam';
-      readonly evolution?: 'evol_flame_backdraft';
       readonly seed: number;
       readonly screenshotPath: string;
     }): Promise<void> => {
       await page.evaluate(
-        ({ weapon, evolution, seed }) => {
+        ({ weapon, seed }) => {
           const dbg = window.__fireSharkerDebug!;
           dbg.startDirectCombat({
             mode: 'coop',
             weapon,
-            ...(evolution !== undefined ? { evolution } : {}),
-            startWeaponLevel: 4,
+            startWeaponLevel: 6,
             seed,
           });
           const world = dbg.getWorldState()!;
@@ -665,8 +680,8 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
       expect(metrics.bossActive).toBe(true);
       expect(metrics.p1Weapon).toBe(opts.weapon);
       expect(metrics.p2Weapon).toBe(opts.weapon);
-      expect(metrics.p1Lv).toBe(4);
-      expect(metrics.p2Lv).toBe(4);
+      expect(metrics.p1Lv).toBe(6);
+      expect(metrics.p2Lv).toBe(6);
       expect(metrics.liveBullets).toBeGreaterThanOrEqual(5);
       expect(metrics.coveredPx).toBeGreaterThan(0);
       expect(metrics.coveredPx).toBeLessThanOrEqual(MAX_VFX_COVERAGE_PX);
@@ -675,19 +690,18 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & All-3-Weapons Comb
       await page.screenshot({ path: opts.screenshotPath });
     };
 
-    // 2. 2P Lv 4 Shark Fire (250 px roaring multi-plume + Backdraft) peak-boss verification.
+    // 2. 2P Lv 6 Shark Fire (250 px roaring multi-plume) peak-boss verification.
     await verify2pPeakBossWeapon({
       weapon: 'wpn_flame',
-      evolution: 'evol_flame_backdraft',
       seed: 20260411,
-      screenshotPath: 'test-results/v02-combat-flame-lv4.png',
+      screenshotPath: 'test-results/v02-combat-flame-lv6.png',
     });
 
-    // 3. 2P Lv 4 Emerald Prism Beam (continuous full-screen 5-lane laser columns) peak-boss verification.
+    // 3. 2P Lv 6 Emerald Prism Beam (continuous full-screen 7-lane laser columns <= 38 px/pilot) peak-boss verification.
     await verify2pPeakBossWeapon({
       weapon: 'wpn_beam',
       seed: 20260412,
-      screenshotPath: 'test-results/v02-combat-beam-lv4.png',
+      screenshotPath: 'test-results/v02-combat-beam-lv6.png',
     });
 
     expect(errors).toEqual([]);

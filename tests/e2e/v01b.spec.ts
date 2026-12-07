@@ -1,20 +1,44 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
-test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readability Gates', () => {
-  test('v0.1b-G1: fresh Sector 1 clear -> reload -> IndexedDB restore -> craft Backdraft & Graze Siphon -> shred ordnance', async ({
+function attachStrictCollectors(page: Page) {
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  const failedRequests: string[] = [];
+  const httpErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('requestfailed', (req) => {
+    failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`);
+  });
+  page.on('response', (res) => {
+    if (res.status() >= 400) httpErrors.push(`${res.status()} ${res.url()}`);
+  });
+  return {
+    assertClean(): void {
+      expect(pageErrors, 'zero uncaught pageerror exceptions').toEqual([]);
+      expect(consoleErrors, 'zero console.error logs').toEqual([]);
+      expect(failedRequests, 'zero requestfailed network errors').toEqual([]);
+      expect(httpErrors, 'zero HTTP >= 400 responses').toEqual([]);
+    },
+  };
+}
+
+test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readability Gates', () => {
+  test('v0.1b-G1: fresh Sector 1 clear -> reload -> IndexedDB V3 restore -> Mirror Dual Hardpoint -> Backdraft Hammer shreds ordnance', async ({
     page,
   }) => {
-    const errors: string[] = [];
-    page.on('pageerror', (err) => errors.push(err.message));
+    const collectors = attachStrictCollectors(page);
 
-    await page.goto('/?unlockSecondary=1');
+    await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
 
-    // Launch Solo Sector 1 from a fresh save.
+    // Launch Solo Sector 1 from a fresh V3 save with Shark Fire.
     await page.getByTestId('weapon-wpn_flame').click();
     await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
 
-    // Settle Sector 1 through real Boss Full Dismantle + atomic IndexedDB commit.
+    // Settle Sector 1 through real Boss Full Dismantle + atomic IndexedDB V3 commit.
     await page.evaluate(async () => {
       await window.__fireSharkerDebug!.forceSettleSector1ForTest({ fullDismantle: true });
     });
@@ -24,64 +48,71 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
     await expect(debriefOutcome).toBeVisible({ timeout: 10_000 });
     await expect(debriefOutcome).toHaveAttribute('data-outcome', 'victory');
 
-    // Hard browser reload to prove IndexedDB persistence survived.
+    // Hard browser reload to prove IndexedDB V3 persistence survived.
     await page.reload();
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
 
-    // Open Squadron Hangar from Title screen.
+    // Open 3-Tab Mirror Hangar from Title screen.
     await page.getByTestId('open-hangar').click();
 
-    // Verify Salvage restored >= 260 (180 core + 140 dismantle + 140 turrets = >= 460).
-    const salvageAfterReload = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().save.salvage);
-    expect(salvageAfterReload).toBeGreaterThanOrEqual(260);
-    const unlockedBps = await page.evaluate(
-      () => window.__fireSharkerDebug!.getSnapshot().save.unlockedBlueprints,
-    );
-    expect(unlockedBps).toContain('bp_mod_shield_graze_siphon');
+    // Verify V3 save restored >= 200 Salvage (S1 Boss + Full Dismantle = 210) and all 5 starter weapons unlocked.
+    const restoredV3 = await page.evaluate(() => {
+      const saveV3 = window.__fireSharkerDebug!.getSnapshot().saveV3;
+      return {
+        schemaVersion: saveV3.schemaVersion,
+        salvage: saveV3.salvage,
+        unlockedWeapons: saveV3.unlockedWeapons,
+      };
+    });
+    expect(restoredV3.schemaVersion).toBe(3);
+    expect(restoredV3.salvage).toBeGreaterThanOrEqual(200);
+    expect(restoredV3.unlockedWeapons).toEqual([
+      'wpn_spread',
+      'wpn_flame',
+      'wpn_beam',
+      'wpn_seeker',
+      'wpn_rail',
+    ]);
 
-    // Craft evol_flame_backdraft (120 Salvage) in Evolutions tab.
-    await page.getByTestId('hangar-tab-evolutions').click();
-    await page.getByTestId('craft-evol_flame_backdraft').click();
-    await page.getByTestId('equip-evol_flame_backdraft').click();
+    // Unlock mirror_dual_hardpoint (150 Salvage) in TECH TREE tab to unlock Secondary Weapon hot-swap!
+    await page.getByTestId('hangar-tab-tech_tree').click();
+    await expect(page.getByTestId('panel-tech_tree')).toBeVisible();
+    await page.getByTestId('upgrade-mirror_dual_hardpoint').click();
+    await expect(page.getByTestId('mirror-node-mirror_dual_hardpoint')).toHaveAttribute('data-rank', '1');
 
-    // Craft mod_shield_graze_siphon Standard (100 Salvage + guaranteed blueprint) in Modules tab.
-    await page.getByTestId('hangar-tab-modules').click();
-    await page.getByTestId('craft-mod_shield_graze_siphon-standard').click();
-    await page.getByTestId('equip-mod_shield_graze_siphon-standard').click();
-
-    // Return to Loadout tab: verify full starter weapon trinity is unlocked and mount wpn_beam as Secondary!
+    // Return to LOADOUT tab: verify all 5 starter weapons are enabled, mount wpn_flame as Primary & wpn_beam as Secondary!
     await page.getByTestId('hangar-tab-loadout').click();
-    await expect(page.getByTestId('primary-wpn_spread')).toBeEnabled();
-    await expect(page.getByTestId('primary-wpn_flame')).toBeEnabled();
-    await expect(page.getByTestId('primary-wpn_beam')).toBeEnabled();
+    for (const wpn of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']) {
+      await expect(page.getByTestId(`primary-${wpn}`)).toBeEnabled();
+    }
+    await page.getByTestId('primary-wpn_flame').click();
+    await expect(page.getByTestId('primary-wpn_flame')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('secondary-wpn_beam')).toBeEnabled();
     await page.getByTestId('secondary-wpn_beam').click();
     await expect(page.getByTestId('secondary-wpn_beam')).toHaveAttribute('aria-pressed', 'true');
-    // Allow the serialized IndexedDB saveSquadron transaction to commit before simulating F5.
+    // Allow serialized IndexedDB saveSquadron transaction to commit before simulating F5.
     await page.waitForTimeout(150);
 
-    // Second hard browser reload AFTER Hangar crafting & equipping to prove Hangar writes persist!
+    // Second hard browser reload AFTER Mirror upgrade & equipping to prove Hangar writes persist!
     await page.reload();
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
     await page.getByTestId('open-hangar').click();
 
     const postCraftReload = await page.evaluate(() => {
-      const save = window.__fireSharkerDebug!.getSnapshot().save;
+      const saveV3 = window.__fireSharkerDebug!.getSnapshot().saveV3;
       return {
-        salvage: save.salvage,
-        primaryWeaponId: save.p1Loadout.primaryWeaponId,
-        primaryEvolutionId: save.p1Loadout.primaryEvolutionId,
-        secondaryWeaponId: save.p1Loadout.secondaryWeaponId,
-        shieldCore: save.p1Loadout.modules.shield_core?.moduleId ?? null,
+        salvage: saveV3.salvage,
+        dualHardpointRank: saveV3.mirrorRanks.mirror_dual_hardpoint,
+        primaryWeaponId: saveV3.p1Loadout.primaryWeaponId,
+        secondaryWeaponId: saveV3.p1Loadout.secondaryWeaponId,
       };
     });
-    expect(postCraftReload.salvage).toBe(salvageAfterReload - 220);
+    expect(postCraftReload.salvage).toBe(restoredV3.salvage - 150);
+    expect(postCraftReload.dualHardpointRank).toBe(1);
     expect(postCraftReload.primaryWeaponId).toBe('wpn_flame');
-    expect(postCraftReload.primaryEvolutionId).toBe('evol_flame_backdraft');
     expect(postCraftReload.secondaryWeaponId).toBe('wpn_beam');
-    expect(postCraftReload.shieldCore).toBe('mod_shield_graze_siphon');
 
-    // Relaunch with Backdraft (Primary) + Beam (Secondary) + Graze Siphon equipped.
+    // Relaunch with Shark Fire (Primary) + Emerald Beam (Secondary).
     await page.getByTestId('launch-sortie').click();
     await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
 
@@ -105,15 +136,17 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
       { timeout: 5_000 },
     );
 
-    // Inject a live Destructible Ordnance missile directly ahead of P1 and fire Backdraft to shred it!
+    // Grant v0.4 Backdraft Ordnance-Cutter Weapon Hammer (ham1_flame_backdraft) & inject a live
+    // Destructible Ordnance missile directly ahead of P1, then fire Shark Fire to shred it!
     await page.evaluate(() => {
       const world = window.__fireSharkerDebug!.getWorldState()!;
       const p1 = world.players[0];
+      p1.hammers.push({ weaponId: 'wpn_flame', hammerId: 'ham1_flame_backdraft' });
       const slot = world.pools.enemyBullets.find((b) => !b.active)!;
       slot.active = true;
       slot.uid = world.nextUid++;
       slot.x = p1.x;
-      slot.y = p1.y - 12_288; // 48 px straight ahead (well inside 151 px Shark Fire range)
+      slot.y = p1.y - 12_288; // 48 px straight ahead (well inside 250 px Shark Fire range)
       slot.vx = 0;
       slot.vy = 0;
       slot.radiusFx = 2_048;
@@ -137,29 +170,26 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
       return {
         screen: snap.screen,
         p1Weapon: snap.pilots[0].activeWeaponId,
-        p1Evolution: snap.pilots[0].activeEvolutionId,
-        hasGrazeSiphon: world?.players[0].loadout.shieldCore?.moduleId === 'mod_shield_graze_siphon',
-        remainingSalvage: snap.save.salvage,
+        hasBackdraftHammer: snap.pilots[0].build.hammers.some((h) => h.hammerId === 'ham1_flame_backdraft'),
+        remainingSalvage: snap.saveV3.salvage,
         remainingOrdnance,
       };
     });
 
-    expect(errors).toEqual([]);
+    collectors.assertClean();
     expect(ordnanceCheck.screen).toBe('combat');
     expect(ordnanceCheck.p1Weapon).toBe('wpn_flame');
-    expect(ordnanceCheck.p1Evolution).toBe('evol_flame_backdraft');
-    expect(ordnanceCheck.hasGrazeSiphon).toBe(true);
-    expect(ordnanceCheck.remainingSalvage).toBe(salvageAfterReload - 220);
+    expect(ordnanceCheck.hasBackdraftHammer).toBe(true);
+    expect(ordnanceCheck.remainingSalvage).toBe(restoredV3.salvage - 150);
     expect(ordnanceCheck.remainingOrdnance).toBe(0);
   });
 
-  test('v0.1b-G2: 2P input guard blocks launch + 2P peak-boss Lv 4 Shark Fire coverage > 0 and <= 35% in live Chromium', async ({
+  test('v0.1b-G2: 2P input guard blocks launch + 2P peak-boss Lv 6 Shark Fire coverage > 0 and <= 35% in live Chromium', async ({
     page,
   }) => {
-    const errors: string[] = [];
-    page.on('pageerror', (err) => errors.push(err.message));
+    const collectors = attachStrictCollectors(page);
 
-    await page.goto('/?unlockSecondary=1');
+    await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
 
     // Toggle 2P Co-op with no gamepad connected -> amber warning visible AND launch blocked on Title + Hangar!
@@ -170,14 +200,13 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
     await expect(page.getByTestId('coop-warning')).toBeVisible();
     await expect(page.getByTestId('launch-sortie')).toBeDisabled();
 
-    // Spin up deterministic 2P Lv 4 Shark Fire + Backdraft direct combat and jump straight into Boss Colossus Phase 1.
+    // Spin up deterministic 2P Lv 6 Shark Fire direct combat and jump straight into Boss Colossus Phase 1.
     await page.evaluate(() => {
       const dbg = window.__fireSharkerDebug!;
       dbg.startDirectCombat({
         mode: 'coop',
         weapon: 'wpn_flame',
-        evolution: 'evol_flame_backdraft',
-        startWeaponLevel: 4,
+        startWeaponLevel: 6,
         seed: 20260202,
       });
       const world = dbg.getWorldState()!;
@@ -189,7 +218,7 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
     await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
     await page.keyboard.press('F3');
 
-    // Wait for Boss Colossus entry to finish + live magenta curtains while both 2P ships autofire Lv 4 Shark Fire!
+    // Wait for Boss Colossus entry to finish + live magenta curtains while both 2P ships autofire Lv 6 Shark Fire!
     await page.waitForFunction(
       () => {
         const dbg = window.__fireSharkerDebug;
@@ -212,6 +241,7 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
         mode: snap.mode,
         showF3: snap.showF3Overlay,
         bossActive: snap.boss.active,
+        totalHardpoints: snap.boss.totalHardpoints,
         aliveHardpoints: snap.boss.aliveHardpoints,
         liveBullets: w.pools.enemyBullets.filter((b) => b.active).length,
         p1Lv: snap.pilots[0].weaponLevel,
@@ -221,14 +251,15 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Horizontal Evolution & 2P Readabi
       };
     });
 
-    expect(errors).toEqual([]);
+    collectors.assertClean();
     expect(result.mode).toBe('coop');
     expect(result.showF3).toBe(true);
     expect(result.bossActive).toBe(true);
-    expect(result.aliveHardpoints).toBe(4);
+    expect(result.totalHardpoints).toBe(4);
+    expect(result.aliveHardpoints).toBeGreaterThanOrEqual(1);
     expect(result.liveBullets).toBeGreaterThanOrEqual(5);
-    expect(result.p1Lv).toBe(4);
-    expect(result.p2Lv).toBe(4);
+    expect(result.p1Lv).toBe(6);
+    expect(result.p2Lv).toBe(6);
     expect(result.coveredPx).toBeGreaterThan(0);
     expect(result.coveredPx).toBeLessThanOrEqual(34_020);
     expect(result.coverageRatio).toBeLessThanOrEqual(0.35);

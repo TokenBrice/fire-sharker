@@ -566,6 +566,10 @@
   from { background-position: 0 0; }
   to { background-position: 28px 0; }
 }
+@keyframes fs-warning-pulse {
+  0%, 49% { border-color: var(--amber); color: #fff; }
+  50%, 100% { border-color: var(--crimson); color: var(--amber); }
+}
 .fs-boss-warning {
   position: absolute;
   inset: 0;
@@ -581,15 +585,16 @@
   background: repeating-linear-gradient(-45deg, #c92a2a 0 10px, #f5b324 10px 14px, #120606 14px 28px);
   background-size: 40px 40px;
   text-shadow: 2px 2px 0 #000;
-  animation: fs-chevron-scroll 0.6s linear infinite, fs-blink 0.6s steps(1, end) infinite;
+  animation: fs-chevron-scroll 0.6s linear infinite;
 }
 .fs-boss-warning-text {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 3px 10px;
-  background: rgb(12 4 4 / 0.88);
+  background: #0c0404;
   border: 1px solid var(--amber);
+  animation: fs-warning-pulse 0.6s steps(1, end) infinite;
 }
 .fs-boss-warning-sub {
   font: 700 11px/1 var(--font-mono);
@@ -2123,6 +2128,7 @@
 
 /* Suppress all flash/strobe/chevron animations when reducedFlash is enabled */
 [data-reduced-flash='on'] .fs-boss-warning,
+[data-reduced-flash='on'] .fs-boss-warning-text,
 [data-reduced-flash='on'] .fs-boss-warning::before,
 [data-reduced-flash='on'] .fs-boss-warning::after,
 [data-reduced-flash='on'] .fs-boss-timer.is-urgent,
