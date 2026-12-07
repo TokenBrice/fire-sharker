@@ -66,11 +66,11 @@ function bossChain(): SfxStep[] {
   return out;
 }
 
-/** Shot SFX retrigger windows matched to v0.5 cadences (Beam/Flamer 20/s, Shark Torch 10–15/s, Seeker 7.5/s). */
-export const BEAM_SHOT_COOLDOWN_S = 0.08;
-export const FLAME_SHOT_COOLDOWN_S = 0.065;
+/** Shot SFX retrigger windows matched to v0.5 cadences so sustained 2P release tails stay <= 6/25 voices. */
+export const BEAM_SHOT_COOLDOWN_S = 0.095;
+export const FLAME_SHOT_COOLDOWN_S = 0.095;
 export const SEEKER_SHOT_COOLDOWN_S = 0.09;
-export const FLAMER_SHOT_COOLDOWN_S = 0.08;
+export const FLAMER_SHOT_COOLDOWN_S = 0.09;
 /** Low-priority AoE Hammer/Boon blast pop throttle window (75 ms). */
 export const AOE_PULSE_COOLDOWN_S = 0.075;
 /**
@@ -107,9 +107,9 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     priority: 1,
     category: 'shot',
     cooldown: FLAME_SHOT_COOLDOWN_S,
-    steps: [s('psg_flame', 60, 0, 0.06, 0.72), s('sfx_blowtorch_core', 62, 0, 0.055, 0.65)],
+    steps: [s('psg_flame', 60, 0, 0.048, 0.72), s('sfx_blowtorch_core', 62, 0, 0.048, 0.65)],
   },
-  shot_beam: { priority: 1, category: 'shot', cooldown: BEAM_SHOT_COOLDOWN_S, steps: [s('sfx_beam', 81, 0, 0.07, 0.9)] },
+  shot_beam: { priority: 1, category: 'shot', cooldown: BEAM_SHOT_COOLDOWN_S, steps: [s('sfx_beam', 81, 0, 0.036, 0.9)] },
   /** Volt-Seeker Swarm (Lv 1–2): crisp FM chirp + subtle homing thruster whoosh (low fatigue). */
   shot_seeker: {
     priority: 1,
@@ -137,9 +137,9 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     category: 'shot',
     cooldown: FLAME_SHOT_COOLDOWN_S,
     steps: [
-      s('psg_flame', 60, 0, 0.06, 0.7),
-      s('sfx_blowtorch_core', 55, 0, 0.062, 0.78),
-      s('psg_flamer_boil', 67, 0, 0.045, 0.35),
+      s('psg_flame', 60, 0, 0.048, 0.7),
+      s('sfx_blowtorch_core', 55, 0, 0.05, 0.78),
+      s('psg_flamer_boil', 67, 0, 0.042, 0.35),
     ],
   },
   /** Prism Beam (Lv 3–4): fundamental + sub-octave + subtle detuned chorus thickness. */
@@ -147,7 +147,7 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     priority: 1,
     category: 'shot',
     cooldown: BEAM_SHOT_COOLDOWN_S,
-    steps: [s('sfx_beam', 81, 0, 0.07, 0.85), s('sfx_beam', 69, 0, 0.07, 0.45), s('sfx_beam', 81.14, 0, 0.068, 0.4)],
+    steps: [s('sfx_beam', 81, 0, 0.036, 0.85), s('sfx_beam', 69, 0, 0.036, 0.45), s('sfx_beam', 81.14, 0, 0.035, 0.4)],
   },
   /** Volt-Seeker (Lv 3–4): chirp + thruster whoosh + twin launch stagger (Cruise sub-octave). */
   shot_seeker_hi: {
@@ -189,9 +189,9 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     category: 'shot',
     cooldown: FLAME_SHOT_COOLDOWN_S,
     steps: [
-      s('sfx_blowtorch_core', 55, 0, 0.064, 0.85),
-      s('psg_flamer_boil', 67, 0, 0.05, 0.45),
-      s('sfx_beam', 79, 0.004, 0.052, 0.4),
+      s('sfx_blowtorch_core', 55, 0, 0.05, 0.85),
+      s('psg_flamer_boil', 67, 0, 0.045, 0.45),
+      s('sfx_beam', 79, 0.004, 0.032, 0.4),
     ],
   },
   /** Emerald Hyper-Prism (Lv 5–6): core + sub-octave + Alg 6 crystal fifth+octave chorus shimmer. */
@@ -200,9 +200,9 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     category: 'shot',
     cooldown: BEAM_SHOT_COOLDOWN_S,
     steps: [
-      s('sfx_beam', 81, 0, 0.07, 0.85),
-      s('sfx_beam', 69, 0, 0.07, 0.48),
-      s('sfx_beam_prism_hi', 81.12, 0.004, 0.072, 0.5),
+      s('sfx_beam', 81, 0, 0.036, 0.85),
+      s('sfx_beam', 69, 0, 0.036, 0.48),
+      s('sfx_beam_prism_hi', 81.12, 0.004, 0.042, 0.5),
     ],
   },
   /**
@@ -1233,7 +1233,7 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     }
     case 'power_pickup': {
       if (e.kind === 'surplus') return { id: 'pickup_power_surplus', pitch: 0, gain: 1 };
-      const step = Math.max(0, Math.min(POWER_STEP_PITCH.length - 1, Math.floor(e.chain ?? 0)));
+      const step = Math.max(0, Math.min(POWER_STEP_PITCH.length - 1, Math.floor((e.chain ?? 1) - 1)));
       const id: SfxId = e.kind === 'substep_near' ? 'pickup_power_near' : 'pickup_power';
       return { id, pitch: POWER_STEP_PITCH[step] ?? 0, gain: 1 };
     }
@@ -1420,9 +1420,7 @@ export class SfxRouter {
         break;
       }
     }
-    let hitTier = 0;
     for (const e of events) {
-      if (e.type === 'enemy_hit') hitTier = Math.max(hitTier, e.chain ?? 0);
       const r = sfxForEvent(e);
       if (!r) continue;
       if (e.type === 'sector_cleared' && hasBossDefeated) {
@@ -1442,7 +1440,7 @@ export class SfxRouter {
       }
       const admitted = this.push(r.id, r.gain, r.pitch, e, now);
       if (admitted && e.type === 'enemy_destroyed') {
-        const killTier = Math.max(e.chain ?? 0, hitTier);
+        const killTier = e.chain ?? 0;
         if (killTier >= KILL_CRUNCH_MAX_TIER) {
           this.push('kill_crunch_max', 1, 0, e, now);
         } else if (killTier >= KILL_CRUNCH_MIN_TIER) {
