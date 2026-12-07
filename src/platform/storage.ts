@@ -40,6 +40,7 @@ import type {
 } from '../content/saveTypes';
 import {
   DEFAULT_RUN_RULES,
+  isClassicSectorId,
   type AirframeId,
   type BlueprintId,
   type BossId,
@@ -2503,7 +2504,21 @@ export interface StorageAdapterV3 {
   saveSquadron(save: SquadronSaveV3): Promise<void>;
   commitHangarMutation(fn: (current: SquadronSaveV3) => SquadronSaveV3 | null): Promise<HangarMutationResultV3>;
   recordBossReached(bossId: BossId): Promise<SquadronSaveV3>;
-  loadCheckpoint(expectedSimSchema: number, expectedContentHash: number): Promise<RunCheckpointV3 | null>;
+  /**
+   * Read-only inspection of the stored checkpoint (schema 3, matching `simSchemaVersion`, live owner).
+   * Never tombstones a run and never deletes the checkpoint, whatever `contentHash` it carries.
+   */
+  peekCheckpoint(expectedSimSchema: number): Promise<RunCheckpointV3 | null>;
+  /**
+   * Loads a live checkpoint or retires a stale one (tombstoning its owner). A stale checkpoint whose
+   * only defect is a `contentHash` mismatch is preserved untouched (`null`) when it is a Classic
+   * sector checkpoint or `preserveOnHashMismatch` is set; everything else is retired as before.
+   */
+  loadCheckpoint(
+    expectedSimSchema: number,
+    expectedContentHash: number,
+    opts?: { readonly preserveOnHashMismatch?: boolean },
+  ): Promise<RunCheckpointV3 | null>;
   commitSectorCheckpoint(req: AtomicCheckpointCommitV3): Promise<CheckpointCommitResultV3>;
   commitSortieSettlement(req: SettlementCommitRequestV3): Promise<SquadronSaveV3>;
   consumeCheckpointForResume(runId: string): Promise<RunCheckpointV3 | null>;
@@ -2765,7 +2780,23 @@ abstract class BaseStorageAdapterV3 implements StorageAdapterV3 {
     });
   }
 
-  async loadCheckpoint(expectedSimSchema: number, expectedContentHash: number): Promise<RunCheckpointV3 | null> {
+  async peekCheckpoint(expectedSimSchema: number): Promise<RunCheckpointV3 | null> {
+    return this.store.transaction('readonly', async (tx) => {
+      const cp = decodeCheckpointV3(await tx.get(RUN_CHECKPOINT_KEY));
+      if (cp === null || cp.simSchemaVersion !== expectedSimSchema) return null;
+      const save = normalizeSquadronSaveV3(await tx.get(SQUADRON_SAVE_KEY));
+      if (save !== null && (save.settledRunIds.includes(cp.ownerRunId) || save.settledRunIds.includes(cp.runId))) {
+        return null;
+      }
+      return cp;
+    });
+  }
+
+  async loadCheckpoint(
+    expectedSimSchema: number,
+    expectedContentHash: number,
+    opts?: { readonly preserveOnHashMismatch?: boolean },
+  ): Promise<RunCheckpointV3 | null> {
     return this.store.transaction('readwrite', async (tx) => {
       const raw = await tx.get(RUN_CHECKPOINT_KEY);
       if (raw === undefined) return null;
@@ -2774,6 +2805,20 @@ abstract class BaseStorageAdapterV3 implements StorageAdapterV3 {
       if (cp !== null) {
         if (save === null || (!save.settledRunIds.includes(cp.ownerRunId) && !save.settledRunIds.includes(cp.runId))) {
           return cp;
+        }
+      } else {
+        // A live Classic checkpoint (or any checkpoint when the caller opts in) whose only defect is a
+        // stale `contentHash` is left untouched: the Classic overlay hash depends on a ROM that may not
+        // be hydrated yet, and a read must never tombstone a run that can still settle.
+        const stored = decodeCheckpointV3(raw);
+        if (
+          stored !== null &&
+          stored.simSchemaVersion === expectedSimSchema &&
+          stored.contentHash !== expectedContentHash &&
+          (save === null || (!save.settledRunIds.includes(stored.ownerRunId) && !save.settledRunIds.includes(stored.runId))) &&
+          (opts?.preserveOnHashMismatch === true || isClassicSectorId(stored.nextSectorId))
+        ) {
+          return null;
         }
       }
       const ownerId = extractCheckpointOwnerRunId(raw);

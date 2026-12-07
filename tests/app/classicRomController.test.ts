@@ -21,10 +21,12 @@ import {
   buildClassicCampaignRegistry,
   CLASSIC_SECTOR_ORDER,
 } from '@content/romImport/classicCampaignBuilder';
-import { parseFireSharkRom } from '@content/romImport/fireSharkRomParser';
+import { parseFireSharkRom, type ParsedFireSharkRom } from '@content/romImport/fireSharkRomParser';
 import { createDefaultMirrorRanks } from '@content/mirror';
 import { CONTENT_REGISTRY } from '@content/registry';
-import { FX_SCALE } from '@sim/constants';
+import type { ClassicSectorId, ContentRegistry } from '@content/types';
+import { FX_SCALE, SIM_SCHEMA_VERSION } from '@sim/constants';
+import { addSalvage, bankCurrentSectorRewards } from '@sim/systems/economy';
 import { pushEvent } from '@sim/state/events';
 import { createWorldState, type WorldState } from '@sim/state/world';
 import { resolvePilotLoadoutV3 } from '@sim/systems/progression';
@@ -35,6 +37,20 @@ import { RUNTIME_COLORS } from '@render/vfx';
 import { WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
 import { clearClassicRomData, hasClassicRomData } from '../../src/storage/romCampaignStore';
 import { makeHudSnapshot } from '../ui/hudFixture';
+
+/**
+ * Startup ROM hydration gate: when `pending` is set, `loadClassicRomData()` resolves only once the test
+ * releases it, so a boot can be observed while the Classic registry is still hydrating (the P0-4 race).
+ * Every other export (and the un-gated read) delegates to the real store.
+ */
+const romHydrationGate = vi.hoisted(() => ({ pending: null as Promise<ParsedFireSharkRom | null> | null }));
+vi.mock('../../src/storage/romCampaignStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/storage/romCampaignStore')>();
+  return {
+    ...actual,
+    loadClassicRomData: () => romHydrationGate.pending ?? actual.loadClassicRomData(),
+  };
+});
 
 // ── Clean-room synthetic Fire Shark ROM builder (zero copyrighted bytes) ─────
 
@@ -158,6 +174,7 @@ describe('Wave 2C-App-UI — GameController Classic 10-Stage ROM Integration', (
 
   afterEach(async () => {
     for (const c of controllers.splice(0)) c.dispose();
+    romHydrationGate.pending = null;
     await clearClassicRomData().catch(() => undefined);
   });
 
@@ -328,6 +345,253 @@ describe('Wave 2C-App-UI — GameController Classic 10-Stage ROM Integration', (
     expect(removed.classicRomSpawnCount).toBe(0);
     expect(removed.classicRomError).toBeNull();
     expect(await hasClassicRomData()).toBe(false);
+  });
+
+  /* --- Wave 2 Council remediation (P0-3 / P0-4 / P1) ---------------------- */
+
+  interface ControllerInternals {
+    readonly storageQueue: Promise<void>;
+    readonly settlePromise: Promise<void> | null;
+    readonly activeRunRegistry: ContentRegistry | null;
+    readonly classicRegistry: ContentRegistry | null;
+    registryForWorld(world: WorldState): ContentRegistry;
+    commitSectorCheckpoint(world: WorldState): void;
+    stepWorldOnce(world: WorldState, p1Mask: number, p2Mask: number): void;
+  }
+
+  function internalsOf(c: GameController): ControllerInternals {
+    return c as unknown as ControllerInternals;
+  }
+
+  /** Banks a durable Classic checkpoint for `sectorId` on `c` through a real direct-combat launch. */
+  async function seedClassicStageCheckpoint(c: GameController, sectorId: ClassicSectorId, salvage: number): Promise<void> {
+    const internal = internalsOf(c);
+    window.__fireSharkerDebug!.startDirectCombat({
+      mode: 'solo',
+      weapon: 'wpn_spread',
+      startWeaponLevel: 1,
+      seed: 30,
+      sectorId,
+      maxSectorIndex: 9,
+    });
+    const world = window.__fireSharkerDebug!.getWorldState()!;
+    expect(world.timeline.sectorId).toBe(sectorId);
+    addSalvage(world, salvage);
+    bankCurrentSectorRewards(world, 0, internal.registryForWorld(world));
+    internal.commitSectorCheckpoint(world);
+    await internal.storageQueue;
+    expect(c.hudStore.getSnapshot().hasResumableCheckpoint).toBe(true);
+    expect(c.hudStore.getSnapshot().checkpointSectorId).toBe(sectorId);
+    expect(c.hudStore.getSnapshot().checkpointSectorName).toBe('AZURE ARMADA');
+    expect(c.hudStore.getSnapshot().saveV3.salvage).toBe(salvage);
+  }
+
+  it('P0-4: a page reload BEFORE the ROM hydrates never deletes a Classic checkpoint or tombstones its run; Continue appears after hydration and resumes classic_s3 in Classic mode', async () => {
+    const storage = new MemoryStorageAdapterV3();
+    const rom = buildSyntheticRom();
+    const c1 = await bootFresh({ storage });
+    expect(await c1.actions.importClassicRom(rom)).toBe(true);
+    await seedClassicStageCheckpoint(c1, 'classic_s3', 120);
+    const stored = await storage.peekCheckpoint(SIM_SCHEMA_VERSION);
+    expect(stored?.nextSectorId).toBe('classic_s3');
+    const ownerRunId = stored!.ownerRunId;
+
+    // Fresh boot on the same save while the ROM is still hydrating: Continue is disabled...
+    let releaseRom!: (parsed: ParsedFireSharkRom) => void;
+    romHydrationGate.pending = new Promise<ParsedFireSharkRom | null>((resolve) => {
+      releaseRom = resolve;
+    });
+    const c2 = await bootFresh({ storage });
+    expect(c2.hudStore.getSnapshot().classicRomReady).toBe(false);
+    expect(c2.hudStore.getSnapshot().hasResumableCheckpoint).toBe(false);
+    // ... and that boot must not have destroyed anything on disk.
+    expect(await storage.peekCheckpoint(SIM_SCHEMA_VERSION)).toMatchObject({ ownerRunId, nextSectorId: 'classic_s3' });
+    expect((await storage.loadSquadron())!.settledRunIds).not.toContain(ownerRunId);
+    expect((await storage.loadSquadron())!.salvage).toBe(120);
+    expect(c2.hudStore.getSnapshot().hasResumableCheckpoint).toBe(false);
+
+    // Hydration lands: Continue becomes available with the real Classic stage name.
+    releaseRom(parseFireSharkRom(rom));
+    romHydrationGate.pending = null;
+    await vi.waitFor(() => expect(c2.hudStore.getSnapshot().hasResumableCheckpoint).toBe(true));
+    const hydrated = c2.hudStore.getSnapshot();
+    expect(hydrated.classicRomReady).toBe(true);
+    expect(hydrated.classicRomStageCount).toBe(10);
+    expect(hydrated.checkpointSectorId).toBe('classic_s3');
+    expect(hydrated.checkpointSectorName).toBe('AZURE ARMADA');
+    expect(await storage.peekCheckpoint(SIM_SCHEMA_VERSION)).toMatchObject({ ownerRunId });
+
+    c2.actions.resumeCheckpoint();
+    await vi.waitFor(() => expect(c2.hudStore.getSnapshot().screen).toBe('combat'));
+    const resumed = c2.hudStore.getSnapshot();
+    const world = window.__fireSharkerDebug!.getWorldState()!;
+    expect(world.timeline.sectorId).toBe('classic_s3');
+    expect(world.timeline.sectorIndex).toBe(2);
+    expect(world.rules.maxSectorIndex).toBe(9);
+    expect(resumed.campaignMode).toBe('classic');
+    expect(resumed.sectorId).toBe('classic_s3');
+    expect(resumed.sectorName).toBe('AZURE ARMADA');
+    expect(resumed.sectorActIndex).toBe(1);
+    expect(resumed.sectorActSalvageBps).toBe(10_000);
+    // The resumed world is pinned on the Classic overlay it was checkpointed with.
+    const internal = internalsOf(c2);
+    expect(internal.activeRunRegistry).toBe(internal.classicRegistry);
+    expect(internal.registryForWorld(world)).toBe(internal.classicRegistry);
+    expect(internal.classicRegistry!.classicSectors).toBeDefined();
+
+    // A later Sortie Again / retry relaunches inside the Classic campaign, not the core sectors.
+    c2.actions.abortToHangar();
+    await internal.settlePromise;
+    await internal.storageQueue;
+    expect(c2.hudStore.getSnapshot().hasResumableCheckpoint).toBe(false);
+    expect(await storage.peekCheckpoint(SIM_SCHEMA_VERSION)).toBeNull();
+    expect(c2.hudStore.getSnapshot().saveV3.salvage).toBe(120);
+    expect(c2.hudStore.getSnapshot().saveV3.settledRunIds).toContain(ownerRunId);
+    c2.actions.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread' });
+    expect(window.__fireSharkerDebug!.getWorldState()!.timeline.sectorId).toBe('classic_s1');
+  });
+
+  it('P0-4: a Classic checkpoint survives boots with the ROM absent (no tombstone) and becomes resumable once the matching ROM is imported', async () => {
+    const storage = new MemoryStorageAdapterV3();
+    const c1 = await bootFresh({ storage });
+    expect(await c1.actions.importClassicRom(buildSyntheticRom())).toBe(true);
+    await seedClassicStageCheckpoint(c1, 'classic_s3', 80);
+    const ownerRunId = (await storage.peekCheckpoint(SIM_SCHEMA_VERSION))!.ownerRunId;
+
+    // ROM absent on reload: Continue stays disabled while the checkpoint waits untouched in storage.
+    await clearClassicRomData();
+    const c2 = await bootFresh({ storage });
+    await vi.waitFor(() => expect(c2.hudStore.getSnapshot().classicRomReady).toBe(false));
+    expect(c2.hudStore.getSnapshot().hasResumableCheckpoint).toBe(false);
+    expect(c2.hudStore.getSnapshot().checkpointSectorName).toBeNull();
+    expect(await storage.peekCheckpoint(SIM_SCHEMA_VERSION)).toMatchObject({ ownerRunId, nextSectorId: 'classic_s3' });
+    expect((await storage.loadSquadron())!.settledRunIds).not.toContain(ownerRunId);
+
+    // Importing the matching ROM makes Continue available under the real Classic stage name.
+    expect(await c2.actions.importClassicRom(buildSyntheticRom())).toBe(true);
+    const imported = c2.hudStore.getSnapshot();
+    expect(imported.hasResumableCheckpoint).toBe(true);
+    expect(imported.checkpointSectorId).toBe('classic_s3');
+    expect(imported.checkpointSectorName).toBe('AZURE ARMADA');
+
+    // A different ROM (other overlay hash) disables Continue but keeps the checkpoint for its own ROM.
+    const otherRom = buildSyntheticRom();
+    writeU16(otherRom, 0x18e, 0x4321);
+    expect(await c2.actions.importClassicRom(otherRom)).toBe(true);
+    expect(c2.hudStore.getSnapshot().hasResumableCheckpoint).toBe(false);
+    expect(await storage.peekCheckpoint(SIM_SCHEMA_VERSION)).toMatchObject({ ownerRunId });
+
+    // Removing the ROM preserves it too; nothing is ever tombstoned by a read.
+    await c2.actions.removeClassicRom();
+    expect(c2.hudStore.getSnapshot().hasResumableCheckpoint).toBe(false);
+    expect(await storage.peekCheckpoint(SIM_SCHEMA_VERSION)).toMatchObject({ ownerRunId, nextSectorId: 'classic_s3' });
+    expect((await storage.loadSquadron())!.settledRunIds).not.toContain(ownerRunId);
+    expect((await storage.loadSquadron())!.salvage).toBe(80);
+  });
+
+  it('P1: a running Classic sortie stays pinned on its Classic registry (and keeps its live tilemap) when the ROM is removed mid-sortie', async () => {
+    const c = await bootFresh();
+    const tilemapCalls: Array<{ sectorId: string; hasTilemap: boolean }> = [];
+    const internal = internalsOf(c);
+    const noop = (): void => undefined;
+    (c as unknown as { renderer: unknown }).renderer = {
+      setActiveSectorTilemap: (sectorId: string, tilemap?: unknown) => {
+        tilemapCalls.push({ sectorId, hasTilemap: tilemap !== undefined });
+      },
+      setLiveries: noop,
+      resetVfx: noop,
+      prepareSector: noop,
+      onSimTick: noop,
+      render: noop,
+      dispose: noop,
+    };
+    expect(await c.actions.importClassicRom(buildSyntheticRom())).toBe(true);
+
+    c.actions.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread' });
+    const world = window.__fireSharkerDebug!.getWorldState()!;
+    expect(world.timeline.sectorId).toBe('classic_s1');
+    const pinned = internal.registryForWorld(world);
+    expect(pinned).toBe(internal.classicRegistry);
+    expect(pinned.classicSectors).toBeDefined();
+    expect(internal.activeRunRegistry).toBe(pinned);
+
+    // Remove the ROM mid-sortie: the library is gone, the live run keeps its pinned overlay.
+    await c.actions.removeClassicRom();
+    expect(c.hudStore.getSnapshot().campaignMode).toBe('core');
+    expect(c.hudStore.getSnapshot().classicRomReady).toBe(false);
+    expect(internal.classicRegistry).toBeNull();
+    expect(internal.activeRunRegistry).toBe(pinned);
+    expect(internal.registryForWorld(world)).toBe(pinned);
+    // Only classic_s2..classic_s10 are cleared from the renderer; the running sector's tilemap is never wiped.
+    const lastCall = (sectorId: string) => tilemapCalls.filter((call) => call.sectorId === sectorId).at(-1)!;
+    expect(lastCall('classic_s1').hasTilemap).toBe(true);
+    for (const sid of CLASSIC_SECTOR_ORDER.slice(1)) expect(lastCall(sid).hasTilemap).toBe(false);
+    const s1CallsBefore = tilemapCalls.filter((call) => call.sectorId === 'classic_s1').length;
+
+    const tickBefore = world.tick;
+    for (let t = 0; t < 100; t++) internal.stepWorldOnce(world, 0, 0);
+    expect(world.tick).toBeGreaterThanOrEqual(tickBefore + 100);
+    expect(world.timeline.sectorId).toBe('classic_s1');
+    expect(world.timeline.totalScrollPxFx).toBeGreaterThan(0);
+    expect(c.hudStore.getSnapshot().sectorId).toBe('classic_s1');
+    expect(c.hudStore.getSnapshot().sectorName).toBe('COASTAL AIRFIELD');
+    expect(c.hudStore.getSnapshot().campaignMode).toBe('core');
+
+    // Re-importing the library mid-sortie neither swaps the pinned registry nor repaints the live sector.
+    expect(await c.actions.importClassicRom(buildSyntheticRom())).toBe(true);
+    expect(internal.classicRegistry).not.toBe(pinned);
+    expect(internal.registryForWorld(world)).toBe(pinned);
+    expect(internal.activeRunRegistry).toBe(pinned);
+    expect(tilemapCalls.filter((call) => call.sectorId === 'classic_s1')).toHaveLength(s1CallsBefore);
+    for (const sid of CLASSIC_SECTOR_ORDER.slice(1)) expect(lastCall(sid).hasTilemap).toBe(true);
+
+    // Leaving combat releases the pin; the next launch uses the library again.
+    c.actions.openTitle();
+    expect(internal.activeRunRegistry).toBeNull();
+    c.actions.setCampaignMode('classic');
+    c.actions.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread' });
+    const nextWorld = window.__fireSharkerDebug!.getWorldState()!;
+    expect(nextWorld.timeline.sectorId).toBe('classic_s1');
+    expect(internal.activeRunRegistry).toBe(internal.classicRegistry);
+    expect(internal.registryForWorld(nextWorld)).toBe(internal.classicRegistry);
+  });
+
+  it('P0-3: HudSnapshot carries sectorName / sectorActIndex / sectorActSalvageBps for Classic stages 1, 5 and 8 (and core sectors)', async () => {
+    const c = await bootFresh();
+    expect(await c.actions.importClassicRom(buildSyntheticRom())).toBe(true);
+    const expected: ReadonlyArray<readonly [ClassicSectorId, string, 1 | 2 | 3, number]> = [
+      ['classic_s1', 'COASTAL AIRFIELD', 1, 10_000],
+      ['classic_s5', 'JUNGLE RIVERFRONT', 2, 13_000],
+      ['classic_s8', 'FOUNDRY CITADEL', 3, 16_000],
+    ];
+    for (const [sectorId, name, actIndex, salvageBps] of expected) {
+      window.__fireSharkerDebug!.startDirectCombat({
+        mode: 'solo',
+        weapon: 'wpn_spread',
+        startWeaponLevel: 1,
+        seed: 5,
+        sectorId,
+        maxSectorIndex: 9,
+      });
+      const snap = c.hudStore.getSnapshot();
+      expect(snap.sectorId).toBe(sectorId);
+      expect(snap.sectorName).toBe(name);
+      expect(snap.sectorActIndex).toBe(actIndex);
+      expect(snap.sectorActSalvageBps).toBe(salvageBps);
+    }
+    // Core sectors resolve through the shared strings table and the core Act salvage multipliers.
+    window.__fireSharkerDebug!.startDirectCombat({
+      mode: 'solo',
+      weapon: 'wpn_spread',
+      startWeaponLevel: 1,
+      seed: 5,
+      sectorId: 'sec_3_foundry_rail',
+    });
+    const core = c.hudStore.getSnapshot();
+    expect(core.sectorName).toBe('Foundry Rail Corridor');
+    expect(core.sectorActIndex).toBe(2);
+    expect(core.sectorActSalvageBps).toBe(13_000);
+    expect(core.sectorId).toBe('sec_3_foundry_rail');
   });
 });
 

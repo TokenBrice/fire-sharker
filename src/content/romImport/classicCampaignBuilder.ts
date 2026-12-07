@@ -87,9 +87,18 @@ export const CLASSIC_TOTAL_SCROLL_PX: number = STAGE_SCROLL_ROWS * CLASSIC_SCROL
 export const CLASSIC_SCROLL_SPEED_FX = SCROLL_BASE_FX;
 /** Boss approach time after the scroll map completes. */
 export const CLASSIC_BOSS_ENTRY_TICKS = 120;
-/** Metatile row height consumed by the 2D landmark terrain renderer. */
-const TILEMAP_ROW_HEIGHT_PX = 16;
+/**
+ * Metatile row height consumed by the 2D landmark terrain renderer: one metatile row spans exactly
+ * two ROM scroll rows, so 384 rows x 12 px = 4_608 px and landmarks scroll 1:1 with their spawns.
+ */
+export const TILEMAP_ROW_HEIGHT_PX = 2 * CLASSIC_SCROLL_ROW_PX;
 const TILEMAP_COLS = 20;
+
+/**
+ * Classic builder revision, mixed into the overlay hash. Bump it whenever builder output changes in a
+ * way old replays / checkpoints cannot resume against, so incompatible saves are retired cleanly.
+ */
+export const CLASSIC_BUILDER_VERSION = 2;
 
 /** Monotonic HP scale: 9_500 (Stage 1) -> 16_000 (Stage 10). */
 export const CLASSIC_HP_SCALE_BPS: readonly number[] = [
@@ -132,10 +141,11 @@ const FORMATION_MIN_MEMBERS = 2;
 const FAST_SPEED_WORD_MIN = 16_384;
 /** Sub-types >= 0xC0 mark destructible landmark records (hangars, bridge decks). */
 const STRUCTURE_SUB_TYPE_MIN = 0xc0;
-/** Raw ground x runs 0..320 metatile units -> 800..9_200 bps of the playfield width. */
+/** Raw ground x runs 0..320 metatile units (20 columns x 16 tiles) across the full playfield width,
+ *  gently clamped to 250..9_750 bps so tanks, turrets and hangars sit over their tilemap columns. */
 const GROUND_X_RAW_MAX = 320;
-const GROUND_X_FRAC_MIN_BPS = 800;
-const GROUND_X_FRAC_MAX_BPS = 9_200;
+const GROUND_X_FRAC_MIN_BPS = 250;
+const GROUND_X_FRAC_MAX_BPS = 9_750;
 const SPAWN_X_FRAC_MIN_BPS = 500;
 const SPAWN_X_FRAC_MAX_BPS = 9_500;
 /** `xFracBps: -1` tells the spline runner to use the path's own hardware-decoded start position. */
@@ -143,11 +153,23 @@ const SPLINE_X_FRAC_BPS = -1;
 const FX_PER_PX = 256;
 const BPS_ONE = 10_000;
 
-/** Bow/stern turret pods mounted on every heavy set piece (16 px out, 10 px fore/aft). */
-const HEAVY_TURRET_MOUNTS: readonly LinkedTurretMountDef[] = [
-  { offsetXFx: 4_096, offsetYFx: 2_560 },
-  { offsetXFx: -4_096, offsetYFx: -2_560 },
-];
+type HeavyVehicleEnemyId = 'enemy_heavy_landship' | 'enemy_heavy_cruiser';
+
+/**
+ * Socket-exact turret pods (logical px x 256, hull-centre origin) matching the painted barbette centres
+ * of `render/sprites/bakery/enemiesHeavy.ts`. `enemy_super_bomber` paints no ground turret sockets, so
+ * flying fortresses carry none.
+ */
+const HEAVY_VEHICLE_TURRET_MOUNTS: Readonly<Record<HeavyVehicleEnemyId, readonly LinkedTurretMountDef[]>> = {
+  enemy_heavy_landship: [
+    { offsetXFx: 0, offsetYFx: -1_536 }, // (0, -6) rear barbette
+    { offsetXFx: 0, offsetYFx: 1_280 }, // (0, +5) front barbette
+  ],
+  enemy_heavy_cruiser: [
+    { offsetXFx: 0, offsetYFx: -3_712 }, // (0, -14.5) stern barbette ring
+    { offsetXFx: 0, offsetYFx: 2_816 }, // (0, +11) bow barbette ring
+  ],
+};
 
 /* ------------------------------------------------------------------ */
 /* Flight splines                                                      */
@@ -236,11 +258,11 @@ function groundEnemyIdFor(isWater: boolean, spawn: ParsedRomSpawn, enemyClass: P
 }
 
 /** Peak mid-stage heavies roll in as armored ground vehicles; naval biomes field cruisers. */
-function heavyVehicleEnemyIdFor(biomeId: SectorId): EnemyId {
+function heavyVehicleEnemyIdFor(biomeId: SectorId): HeavyVehicleEnemyId {
   return biomeId === WATER_BIOME_ID ? 'enemy_heavy_cruiser' : 'enemy_heavy_landship';
 }
 
-/** `groundXRaw` 0..320 -> 800..9_200 bps (clamped, integer-exact). */
+/** `groundXRaw` 0..320 -> 250..9_750 bps (clamped, integer-exact). */
 function groundXFractBps(groundXRaw: number): number {
   const clamped = clampInt(groundXRaw, 0, GROUND_X_RAW_MAX);
   return clampInt(
@@ -322,14 +344,13 @@ function planHeavySpawn(ctx: StagePlanContext, spawn: ParsedRomSpawn, atScrollPx
   // Air records fly: sky-citadel fortresses always, and any spline record outside the peak band.
   const flies = !spawn.isGround && (ctx.biomeId === SKY_BIOME_ID || (spawn.pathIndex >= 0 && !isPeak));
   if (flies) {
-    // Flying fortress on its authentic ROM path (straight entry when the path is empty).
+    // Flying fortress on its authentic ROM path (straight entry when the path is empty); no ground turrets.
     return {
       event: makeScrollEvent({
         atScrollPx,
         enemyId: 'enemy_super_bomber',
         hpScaleBps,
         ...splineFlight(spline),
-        linkedTurrets: HEAVY_TURRET_MOUNTS,
         ...peakMarks,
       }),
       scrollRow: spawn.scrollRow,
@@ -340,15 +361,16 @@ function planHeavySpawn(ctx: StagePlanContext, spawn: ParsedRomSpawn, atScrollPx
   const xFracBps = spawn.isGround
     ? groundXFractBps(spawn.groundXRaw)
     : clampInt(divTrunc((spline?.startXFx ?? 0) * BPS_ONE, PLAYFIELD_W_FX), GROUND_X_FRAC_MIN_BPS, GROUND_X_FRAC_MAX_BPS);
+  const vehicleId = heavyVehicleEnemyIdFor(ctx.biomeId);
   return {
     event: makeScrollEvent({
       atScrollPx,
-      enemyId: heavyVehicleEnemyIdFor(ctx.biomeId),
+      enemyId: vehicleId,
       xFracBps,
       entryOffsetFx: 0,
       hpScaleBps,
       path: 'scroll_ground',
-      linkedTurrets: HEAVY_TURRET_MOUNTS,
+      linkedTurrets: HEAVY_VEHICLE_TURRET_MOUNTS[vehicleId],
       ...peakMarks,
     }),
     scrollRow: spawn.scrollRow,
@@ -592,10 +614,29 @@ function fnvMixByte(h: number, byte: number): number {
   return (x + ((x << 1) >>> 0) + ((x << 4) >>> 0) + ((x << 7) >>> 0) + ((x << 8) >>> 0) + ((x << 24) >>> 0)) >>> 0;
 }
 
-/** Deterministic overlay hash: FNV-1a over the ROM fingerprint seeded by the core `contentHash`. */
-export function computeClassicContentHash(baseContentHash: number, romHash: string): number {
+function fnvMixUint32(h: number, value: number): number {
+  let next = fnvMixByte(h, value >>> 24);
+  next = fnvMixByte(next, value >>> 16);
+  next = fnvMixByte(next, value >>> 8);
+  return fnvMixByte(next, value);
+}
+
+/**
+ * Deterministic overlay hash: FNV-1a over the ROM fingerprint seeded by the core `contentHash`, then
+ * the builder revision, the scroll/tilemap pacing and the HP ladder so any Classic builder balance or
+ * layout change retires incompatible old replays and checkpoints.
+ */
+export function computeClassicContentHash(
+  baseContentHash: number,
+  romHash: string,
+  builderVersion: number = CLASSIC_BUILDER_VERSION,
+): number {
   let h = fnvMixByte(baseContentHash >>> 0, 0x43); // 'C' tag
   for (let i = 0; i < romHash.length; i++) h = fnvMixByte(h, romHash.charCodeAt(i));
+  h = fnvMixUint32(h, builderVersion);
+  h = fnvMixUint32(h, CLASSIC_SCROLL_ROW_PX);
+  h = fnvMixUint32(h, TILEMAP_ROW_HEIGHT_PX);
+  for (const scale of CLASSIC_HP_SCALE_BPS) h = fnvMixUint32(h, scale);
   return h >>> 0;
 }
 
