@@ -60,7 +60,8 @@ export type AudioSimEventType =
   | 'miniboss_warning'
   | 'victory_flyoff'
   | 'sector_start'
-  | 'aoe_pulse';
+  | 'aoe_pulse'
+  | 'squadron_wiped';
 
 export type AudioEventType = AudioSimEventType | UiCueType;
 

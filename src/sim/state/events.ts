@@ -50,7 +50,8 @@ export type SimEventType =
   | 'miniboss_warning'
   | 'victory_flyoff'
   | 'sector_start'
-  | 'aoe_pulse';
+  | 'aoe_pulse'
+  | 'squadron_wiped';
 
 export type SimEventSize = 'small' | 'medium' | 'large';
 

@@ -267,7 +267,14 @@ export type EnemyId =
   | 'enemy_sky_frigate'
   | 'enemy_citadel_flak_turret'
   | 'enemy_aegis_ace'
-  | 'enemy_citadel_rail_drone';
+  | 'enemy_citadel_rail_drone'
+  // v0.6 Toaplan Heavy Set-Piece Vehicles & Destructible Landmarks
+  | 'enemy_heavy_landship'
+  | 'enemy_heavy_cruiser'
+  | 'enemy_super_bomber'
+  | 'enemy_heavy_turret'
+  | 'enemy_destructible_hangar'
+  | 'enemy_destructible_bridge';
 
 export type BossId =
   | 'boss_s1_colossus'
@@ -355,6 +362,54 @@ export type SectorId =
   | 'sec_4_scorched_dune'
   | 'sec_5_frostbound_perimeter'
   | 'sec_6_sky_citadel';
+
+export type ClassicSectorId =
+  | 'classic_s1'
+  | 'classic_s2'
+  | 'classic_s3'
+  | 'classic_s4'
+  | 'classic_s5'
+  | 'classic_s6'
+  | 'classic_s7'
+  | 'classic_s8'
+  | 'classic_s9'
+  | 'classic_s10';
+
+export type CampaignSectorId = SectorId | ClassicSectorId;
+
+export type SemanticTileKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
+
+export interface SectorTilemapDef {
+  readonly cols: 20;
+  readonly rows: number;
+  /** Row-major `(SemanticTileKind | (flipH ? 0x80 : 0))` (row 0 = start of sector, scrolling upward). */
+  readonly tiles: Uint8Array | readonly number[];
+  /** Logical height of each metatile row in px (default 16). */
+  readonly rowHeightPx: number;
+  /** Core biome palette used to paint this tilemap. */
+  readonly biomeId: SectorId;
+}
+
+export interface SplineStepDef {
+  readonly angle1024: number;
+  readonly durationTicks: number;
+  readonly fireActive?: boolean;
+  readonly pause?: boolean;
+  readonly speedBps?: number;
+}
+
+export interface SplinePathDef {
+  readonly id: string;
+  readonly startXFx?: number;
+  readonly startYFx?: number;
+  readonly steps: readonly SplineStepDef[];
+}
+
+export interface LinkedTurretMountDef {
+  readonly offsetXFx: number;
+  readonly offsetYFx: number;
+  readonly hpScaleBps?: number;
+}
 
 /** Canonical 13-track OST catalog (re-exported by `src/audio/types.ts`). */
 export type TrackId =
@@ -912,7 +967,8 @@ export type EnemyPathKind =
   | 'strafe_h'
   | 'ace_loop'
   | 'ace_ambush'
-  | 'sea_drift';
+  | 'sea_drift'
+  | 'spline';
 
 export interface SpawnEventDef {
   readonly atTick: number;
@@ -924,10 +980,43 @@ export interface SpawnEventDef {
   readonly entryOffsetFx: number;
   readonly hpScaleBps: number;
   readonly path: EnemyPathKind;
+  readonly splineId?: string;
+  readonly formationId?: number;
+  readonly formationBonusDrop?: GuaranteedDropKind;
+  readonly linkedTurrets?: readonly LinkedTurretMountDef[];
   readonly coopOnly?: boolean;
   readonly minThreatRank?: number;
   readonly guaranteedDrop?: GuaranteedDropKind;
   readonly isMiniBoss?: boolean;
+}
+
+export interface ScrollSpawnEventDef {
+  /** Scroll distance in logical px into this segment when the wave triggers. */
+  readonly atScrollPx: number;
+  readonly enemyId: EnemyId;
+  readonly count: number;
+  readonly spacingTicks: number;
+  readonly xFracBps: number;
+  readonly xStepBps: number;
+  readonly entryOffsetFx: number;
+  readonly hpScaleBps: number;
+  readonly path: EnemyPathKind;
+  readonly splineId?: string;
+  readonly formationId?: number;
+  readonly formationBonusDrop?: GuaranteedDropKind;
+  readonly linkedTurrets?: readonly LinkedTurretMountDef[];
+  readonly coopOnly?: boolean;
+  readonly minThreatRank?: number;
+  readonly guaranteedDrop?: GuaranteedDropKind;
+  readonly isMiniBoss?: boolean;
+}
+
+export interface ScrollMapSegmentDef {
+  readonly kind: 'scroll_map';
+  readonly index: number;
+  readonly totalScrollPx: number;
+  readonly scrollSpeedFx: number;
+  readonly events: readonly ScrollSpawnEventDef[];
 }
 
 export interface ElasticVariantDef {
@@ -967,10 +1056,10 @@ export interface BossSegmentDef {
   readonly entryTicks: number;
 }
 
-export type SegmentDef = FixedSetPieceSegmentDef | ElasticTransitSegmentDef | BossSegmentDef;
+export type SegmentDef = FixedSetPieceSegmentDef | ElasticTransitSegmentDef | ScrollMapSegmentDef | BossSegmentDef;
 
-export interface SectorDef {
-  readonly id: SectorId;
+export interface SectorDef<Id extends CampaignSectorId = SectorId> {
+  readonly id: Id;
   readonly index: number;
   readonly actIndex: 1 | 2 | 3;
   readonly actSalvageBps: number;
@@ -981,6 +1070,14 @@ export interface SectorDef {
   readonly clearNoHitBonusSalvage: number;
   readonly clearXpReward: number;
   readonly segments: readonly SegmentDef[];
+  /** Optional 20-column authored/imported 2D landmark tilemap (rendered via AuthoredTileTerrainField). */
+  readonly tilemap?: SectorTilemapDef;
+  /** Optional per-sector custom integer spline paths (indexed via `'custom:N'`, e.g., 768 ROM paths). */
+  readonly customFlightPaths?: readonly SplinePathDef[];
+  /** Optional HUD/banner display name override (used by Classic 10-Stage Campaign). */
+  readonly displayName?: string;
+  /** Optional HUD/banner subtitle override (e.g., `'CLASSIC // STAGE 01'`). */
+  readonly actLabel?: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1178,4 +1275,26 @@ export interface ContentRegistry {
   readonly bosses: Readonly<Record<BossId, BossDef>>;
   readonly sectors: Readonly<Record<SectorId, SectorDef>>;
   readonly sectorOrder: readonly SectorId[];
+  /** Optional runtime overlay for Classic 10-Stage ROM campaigns (zero effect on core CONTENT_HASH). */
+  readonly classicSectors?: Readonly<Record<ClassicSectorId, SectorDef<ClassicSectorId>>>;
+  readonly classicSectorOrder?: readonly ClassicSectorId[];
+}
+
+export function isClassicSectorId(id: string): id is ClassicSectorId {
+  return id.startsWith('classic_s');
+}
+
+export function resolveSectorDef(registry: ContentRegistry, id: CampaignSectorId): SectorDef<CampaignSectorId> {
+  if (isClassicSectorId(id) && registry.classicSectors !== undefined) {
+    const classic = registry.classicSectors[id];
+    if (classic !== undefined) return classic;
+  }
+  return registry.sectors[id as SectorId] ?? registry.sectors.sec_1_emerald_foothills;
+}
+
+export function resolveCampaignOrder(registry: ContentRegistry, sectorId: CampaignSectorId): readonly CampaignSectorId[] {
+  if (isClassicSectorId(sectorId) && registry.classicSectorOrder !== undefined && registry.classicSectorOrder.length > 0) {
+    return registry.classicSectorOrder;
+  }
+  return registry.sectorOrder;
 }

@@ -9,7 +9,7 @@
  *    4 accessibility ColorMatrix transforms (`deuteranopia`, `protanopia`,
  *    `tritanopia`, `high_contrast`).
  */
-import type { SectorId } from '@content/types';
+import type { ClassicSectorId, SectorId } from '@content/types';
 
 export type BiomeId =
   | 'emerald_foothills' // Sector 1: Emerald Foothills
@@ -421,6 +421,7 @@ export const BIOME_IDS: readonly BiomeId[] = [
 
 export type BiomeSectorId =
   | SectorId
+  | ClassicSectorId
   | 'sec_2_azure_armada'
   | 'sec_3_foundry_rail'
   | 'sec_4_scorched_dune'
@@ -436,6 +437,16 @@ export const SECTOR_BIOME_MAP: Readonly<Record<BiomeSectorId, BiomeId>> = {
   sec_5_frostbound: 'arctic_citadel',
   sec_5_frostbound_perimeter: 'arctic_citadel',
   sec_6_sky_citadel: 'sky_armada',
+  classic_s1: 'emerald_foothills',
+  classic_s2: 'sun_canyon',
+  classic_s3: 'ocean_fleet',
+  classic_s4: 'iron_rail',
+  classic_s5: 'emerald_foothills',
+  classic_s6: 'ocean_fleet',
+  classic_s7: 'arctic_citadel',
+  classic_s8: 'iron_rail',
+  classic_s9: 'ocean_fleet',
+  classic_s10: 'sky_armada',
 };
 
 /** Resolve active `BiomeThemeDef` for any campaign `BiomeSectorId` (falls back to Sector 1). */

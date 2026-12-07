@@ -206,6 +206,13 @@ export const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
   enemy_citadel_flak_turret: 'enemy_citadel_flak_turret',
   enemy_aegis_ace: 'enemy_aegis_ace',
   enemy_citadel_rail_drone: 'enemy_citadel_rail_drone',
+  // v0.6 Toaplan Heavy Set-Piece Vehicles & Destructible Landmarks (fallback until Wave 2B-Sprites registers dedicated 2x sprites)
+  enemy_heavy_landship: 'enemy_heavy_crawler',
+  enemy_heavy_cruiser: 'enemy_destroyer',
+  enemy_super_bomber: 'enemy_heavy_gunship',
+  enemy_heavy_turret: 'enemy_aa_turret',
+  enemy_destructible_hangar: 'enemy_fuel_depot',
+  enemy_destructible_bridge: 'enemy_fuel_depot',
 };
 
 /** Enemies whose sprite turns to face its velocity (quantized to 16 directions). */

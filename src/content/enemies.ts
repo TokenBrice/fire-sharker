@@ -484,6 +484,79 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
         isBeam: true, bindToSource: true, beamLengthFx: 61_440, telegraphTicks: 46, durationTicks: 32 },
     ],
   },
+
+  /* --------- v0.6 Toaplan Heavy Set-Piece Vehicles & Landmarks --------- */
+
+  enemy_heavy_landship: {
+    id: 'enemy_heavy_landship', layer: 'ground', surface: 'land', maxHpSub: 48_000, armorBps: 2_000,
+    hitboxRadiusFx: 5_632, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 3,
+    capacitorValue: 36_000, score: 1_800, explosionSize: 'large', medalCount: 3,
+    tags: ['armor'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 115, firstShotDelayTicks: 50, rangeFx: 81_920,
+        bulletShape: 'diamond', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+        bulletCount: 3, spreadAng: 56, bulletRadiusFx: 448, grazeEligible: true },
+    ],
+  },
+
+  enemy_heavy_cruiser: {
+    id: 'enemy_heavy_cruiser', layer: 'ground', surface: 'sea', maxHpSub: 54_000, armorBps: 2_000,
+    hitboxRadiusFx: 5_632, moveSpeedFx: 32, contactDamageSub: 200, salvageValue: 3,
+    capacitorValue: 40_000, score: 2_000, explosionSize: 'large', medalCount: 3,
+    tags: ['armor'],
+    attacks: [
+      { pattern: 'curtain', cooldownTicks: 145, firstShotDelayTicks: 55, rangeFx: 81_920,
+        bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+        bulletCount: 5, spreadAng: 160, bulletRadiusFx: 512, grazeEligible: true },
+    ],
+  },
+
+  enemy_super_bomber: {
+    id: 'enemy_super_bomber', layer: 'air', maxHpSub: 60_000, armorBps: 1_500,
+    hitboxRadiusFx: 6_144, moveSpeedFx: 144, contactDamageSub: 200, salvageValue: 4,
+    capacitorValue: 48_000, score: 2_400, explosionSize: 'large', medalCount: 4,
+    tags: ['aerial'],
+    attacks: [
+      { pattern: 'curtain', cooldownTicks: 120, firstShotDelayTicks: 48, rangeFx: 81_920,
+        bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+        bulletCount: 5, spreadAng: 170, bulletRadiusFx: 512, grazeEligible: true },
+      { pattern: 'aimed', cooldownTicks: 95, firstShotDelayTicks: 32, rangeFx: 81_920,
+        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+        bulletCount: 2, spreadAng: 28, bulletRadiusFx: 384, grazeEligible: true },
+    ],
+  },
+
+  enemy_heavy_turret: {
+    id: 'enemy_heavy_turret', layer: 'ground', surface: 'land', maxHpSub: 14_000, armorBps: 1_000,
+    hitboxRadiusFx: 2_560, moveSpeedFx: 0, contactDamageSub: 150, salvageValue: 1,
+    capacitorValue: 12_000, score: 650, explosionSize: 'medium', medalCount: 1,
+    tags: ['armor'],
+    attacks: [
+      { pattern: 'aimed', cooldownTicks: 85, firstShotDelayTicks: 38, rangeFx: 81_920,
+        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+        bulletCount: 1, spreadAng: 0, bulletRadiusFx: 448, grazeEligible: true },
+    ],
+  },
+
+  enemy_destructible_hangar: {
+    id: 'enemy_destructible_hangar', layer: 'ground', surface: 'land', maxHpSub: 24_000, armorBps: 1_000,
+    hitboxRadiusFx: 4_608, moveSpeedFx: 0, contactDamageSub: 150, salvageValue: 2,
+    capacitorValue: 20_000, score: 1_100, explosionSize: 'large', medalCount: 3,
+    tags: ['structure'],
+    attacks: [
+      { pattern: 'radial', cooldownTicks: 170, firstShotDelayTicks: 75, rangeFx: 76_800,
+        bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+        bulletCount: 6, spreadAng: 0, bulletRadiusFx: 448, grazeEligible: true },
+    ],
+  },
+
+  enemy_destructible_bridge: {
+    id: 'enemy_destructible_bridge', layer: 'ground', surface: 'land', maxHpSub: 22_000, armorBps: 1_500,
+    hitboxRadiusFx: 4_608, moveSpeedFx: 0, contactDamageSub: 150, salvageValue: 2,
+    capacitorValue: 18_000, score: 1_000, explosionSize: 'large', medalCount: 2,
+    tags: ['structure'],
+    attacks: [],
+  },
 };
 
 /* ------------------------------------------------------------------ */
