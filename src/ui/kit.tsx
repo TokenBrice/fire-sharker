@@ -9,7 +9,7 @@ import './styles/fonts.css';
 import './styles/tokens.css';
 import './styles/arcade.css';
 
-export type Tone = 'neutral' | 'amber' | 'crimson' | 'emerald' | 'cyan' | 'violet' | 'p1' | 'p2' | 'off';
+export type Tone = 'neutral' | 'amber' | 'crimson' | 'emerald' | 'cyan' | 'lime' | 'cobalt' | 'violet' | 'p1' | 'p2' | 'off';
 
 const cx = (...parts: (string | false | null | undefined)[]): string => parts.filter(Boolean).join(' ');
 export { cx };
@@ -227,6 +227,31 @@ const ICONS = {
   ),
   airframe: (
     <path d="M8 0.8L9.4 5.6L15 9.4V11L9.4 9.6L9 12.6L11 14.2V15.2L8 14.4L5 15.2V14.2L7 12.6L6.6 9.6L1 11V9.4L6.6 5.6Z" fill="currentColor" />
+  ),
+  hammer: (
+    <>
+      <path d="M2 3.5H11.5L14 6L11.5 8.5H9.2V14.5H6.2V8.5H2V3.5Z" fill="currentColor" />
+    </>
+  ),
+  frost: (
+    <>
+      <path d="M8 1.5V14.5M2.3 4.8L13.7 11.2M13.7 4.8L2.3 11.2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" />
+      <circle cx="8" cy="8" r="2" fill="currentColor" />
+    </>
+  ),
+  wind: (
+    <>
+      <path d="M1.5 5H11.5a2 2 0 1 0-1.6-3.2M1.5 8.5H13.5a2 2 0 1 1-1.6 3.2M1.5 12H8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" />
+    </>
+  ),
+  flame: (
+    <path d="M8.5 1.2C11.5 4.2 13.5 6.8 13.5 10a5.5 5.5 0 0 1-11 0c0-2.2 1.2-4.2 2.8-5.6 0 1.4.8 2.2 1.8 2.2-.3-2 .4-3.8 1.4-5.4Z" fill="currentColor" />
+  ),
+  duo: (
+    <>
+      <polygon points="5.5,2 10,8 5.5,14 1,8" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <polygon points="10.5,2 15,8 10.5,14 6,8" fill="none" stroke="currentColor" strokeWidth="1.6" />
+    </>
   ),
 } as const;
 

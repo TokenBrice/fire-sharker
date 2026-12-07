@@ -1,18 +1,30 @@
-// Fire Sharker v0.2 — pure, deterministic weapon pattern mini-emitter for `ShotPatternPreview`.
+// Fire Sharker v0.4 — pure, deterministic 5-weapon 6-level pattern mini-emitter for `ShotPatternPreview`.
 //
 // Reads the REAL `WEAPONS` / `EVOLUTIONS` tables and reuses the sim's integer angle LUTs + `fanOffset`,
-// so the preview geometry matches the shipped emitters exactly (fan angles, lane offsets, cadence,
-// range caps, innate pierce). It never touches the live sim: the state here is a tiny UI-only
-// simulation in playfield pixel space (270 × 360), drawn by the preview at 1/3 scale.
-//
-// Zero DOM, zero React — unit-tested for reach parity (Spread 100% · Beam 100% · Shark Fire 69%).
-import type { EvolutionBehaviorDef, EvolutionId, ProjectileEmitterDef, WeaponId } from '@content/types';
+// so the preview geometry matches the shipped emitters (fan angles, lane offsets, cadence, range caps,
+// homing seeker curves, and 4th-shot Cobalt Hyper-Sabot Mach rings).
+// Zero DOM, zero React — unit-tested for reach parity across all 5 weapons & 6 levels.
+import {
+  getWeaponTier,
+  type EvolutionBehaviorDef,
+  type EvolutionId,
+  type ProjectileEmitterDef,
+  type WeaponId,
+  type WeaponLevel,
+} from '@content/types';
 import { EVOLUTIONS, WEAPONS } from '@content/weapons';
-import { FX_SCALE, PLAYFIELD_H_FX, PLAYFIELD_H_PX, PLAYFIELD_W_PX, SHARK_FIRE_MAX_EDGE_FX } from '@sim/constants';
+import {
+  FX_SCALE,
+  MAX_WEAPON_LEVEL,
+  PLAYFIELD_H_FX,
+  PLAYFIELD_H_PX,
+  PLAYFIELD_W_PX,
+  SHARK_FIRE_MAX_EDGE_FX,
+} from '@sim/constants';
 import { ANGLE_UP, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
 
-export type PreviewLevel = 1 | 2 | 3 | 4;
-export const PREVIEW_LEVELS: readonly PreviewLevel[] = [1, 2, 3, 4];
+export type PreviewLevel = WeaponLevel;
+export const PREVIEW_LEVELS: readonly PreviewLevel[] = [1, 2, 3, 4, 5, 6];
 
 /** Preview viewport: 1/3 of the 270×360 playfield → 90×120 logical px (drawn at integer 2×). */
 export const PREVIEW_DIV = 3;
@@ -27,7 +39,8 @@ export const PREVIEW_TARGET_Y = 108;
 export const PREVIEW_TARGET_XS: readonly number[] = [51, 93, 135, 177, 219];
 export const PREVIEW_TARGET_R = 9;
 
-const clampLevel = (level: number): PreviewLevel => (level <= 1 ? 1 : level >= 4 ? 4 : (Math.floor(level) as PreviewLevel));
+const clampLevel = (level: number): PreviewLevel =>
+  level <= 1 ? 1 : level >= MAX_WEAPON_LEVEL ? MAX_WEAPON_LEVEL : (Math.floor(level) as PreviewLevel);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Static profile (reach / power / control)
@@ -69,13 +82,14 @@ interface ShotRay {
   readonly radiusPx: number;
   readonly damageSub: number;
   readonly pierce: number;
+  readonly homing: boolean;
 }
 
 function raysOf(id: WeaponId, level: number): readonly ShotRay[] {
-  const tier = WEAPONS[id].tiers[clampLevel(level) - 1];
-  if (!tier) return [];
+  const tier = getWeaponTier(WEAPONS[id], clampLevel(level));
   const out: ShotRay[] = [];
   for (const e of tier.emitters) {
+    const homing = id === 'wpn_seeker' && e.spreadAng > 0;
     for (let i = 0; i < e.count; i++) {
       const ang = ANGLE_UP + fanOffset(e.spreadAng, e.count, i);
       const vx = fxMul(fxCos(ang), e.speedFx);
@@ -86,6 +100,7 @@ function raysOf(id: WeaponId, level: number): readonly ShotRay[] {
         radiusPx: e.hitboxRadiusFx / FX_SCALE,
         damageSub: e.damageSub,
         pierce: e.pierce,
+        homing,
       });
     }
   }
@@ -98,19 +113,20 @@ const CONTROL_PROBE_PX = 168;
 
 /** Focused DPS into one mid-close heavy target (HP/s, falloff applied). */
 export function powerScore(id: WeaponId, level: number): number {
-  const tier = WEAPONS[id].tiers[clampLevel(level) - 1];
-  if (!tier) return 0;
+  const tier = getWeaponTier(WEAPONS[id], clampLevel(level));
   const reach = weaponReach(id).px;
   if (POWER_PROBE_PX > reach) return 0;
   let sub = 0;
   for (const r of raysOf(id, level)) {
     const lateral = r.offsetPx + r.slope * POWER_PROBE_PX;
-    if (Math.abs(lateral) <= POWER_TARGET_HALF_W + r.radiusPx) sub += r.damageSub;
+    if (r.homing || Math.abs(lateral) <= POWER_TARGET_HALF_W + r.radiusPx) sub += r.damageSub;
   }
-  return (sub * falloffAt(id, POWER_PROBE_PX) * 60) / Math.max(1, tier.cooldownTicks) / 100;
+  // Account for Cobalt Hyper-Rail's 4th-shot +40% Hyper-Sabot cadence (~1.10x average).
+  const hyperFactor = id === 'wpn_rail' ? 1.1 : 1;
+  return (sub * hyperFactor * falloffAt(id, POWER_PROBE_PX) * 60) / Math.max(1, tier.cooldownTicks) / 100;
 }
 
-/** Crowd control: swath width at mid-screen × reach share × pierce bonus (dimensionless). */
+/** Crowd control: swath width at mid-screen × reach share × pierce/homing bonus (dimensionless). */
 export function controlScore(id: WeaponId, level: number): number {
   const rays = raysOf(id, level);
   if (rays.length === 0) return 0;
@@ -119,17 +135,20 @@ export function controlScore(id: WeaponId, level: number): number {
   let lo = Infinity;
   let hi = -Infinity;
   let pierce = 0;
+  let homingCount = 0;
   for (const r of rays) {
     const x = r.offsetPx + r.slope * d;
     lo = Math.min(lo, x - r.radiusPx);
     hi = Math.max(hi, x + r.radiusPx);
     pierce += r.pierce;
+    if (r.homing) homingCount += 1;
   }
   const width = Math.min(PLAYFIELD_W_PX, hi - lo);
-  return width * (reach.pct / 100) * (1 + (0.6 * pierce) / rays.length);
+  const homingBoost = homingCount > 0 ? 1.15 : 1;
+  return width * (reach.pct / 100) * (1 + (0.6 * pierce) / rays.length) * homingBoost;
 }
 
-const ALL_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
+const ALL_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail'];
 
 function maxOver(fn: (id: WeaponId, level: number) => number): number {
   let m = 0;
@@ -153,7 +172,7 @@ export interface WeaponProfile {
   readonly streams: number;
 }
 
-/** Normalized 1..5 REACH / POWER / CONTROL bars (relative to the strongest Lv 4 weapon). */
+/** Normalized 1..5 REACH / POWER / CONTROL bars (relative to the strongest Lv 6 weapon). */
 export function weaponProfile(id: WeaponId, level: number): WeaponProfile {
   maxPower ??= maxOver(powerScore);
   maxControl ??= maxOver(controlScore);
@@ -174,13 +193,22 @@ export function weaponProfile(id: WeaponId, level: number): WeaponProfile {
 // Looping mini-emitter
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type PreviewShotKind = 'spread' | 'flame' | 'beam' | 'shrapnel';
+export type PreviewShotKind =
+  | 'spread'
+  | 'flame'
+  | 'beam'
+  | 'seeker_needle'
+  | 'seeker_homing'
+  | 'rail'
+  | 'rail_hyper'
+  | 'shrapnel';
 
 export interface PreviewShot {
   x: number;
   y: number;
-  readonly vx: number;
-  readonly vy: number;
+  vx: number;
+  vy: number;
+  readonly speed: number;
   age: number;
   readonly maxAge: number;
   readonly radius: number;
@@ -188,10 +216,12 @@ export interface PreviewShot {
   /** Emitter index (0 = centre / heaviest lane). */
   readonly lane: number;
   pierce: number;
+  readonly homingTargetIdx: number;
+  readonly isHyperSabot: boolean;
   readonly hit: Set<number>;
 }
 
-export type PreviewSparkKind = 'hit' | 'splash' | 'arc' | 'burn';
+export type PreviewSparkKind = 'hit' | 'splash' | 'arc' | 'burn' | 'mach_ring';
 
 export interface PreviewSpark {
   readonly x: number;
@@ -217,14 +247,14 @@ export interface PatternSimConfig {
 
 export const SPARK_LIFE = 10;
 const OFFSCREEN_PAD = 12;
+const SEEKER_MAX_TURN_RAD = 0.16;
 
-const KIND_OF: Readonly<Record<WeaponId, PreviewShotKind>> = {
-  wpn_spread: 'spread',
-  wpn_flame: 'flame',
-  wpn_beam: 'beam',
-  wpn_seeker: 'spread',
-  wpn_rail: 'beam',
-};
+function normalizeAngleDiff(diff: number): number {
+  let d = diff;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
 
 export class PatternSim {
   readonly weaponId: WeaponId;
@@ -234,6 +264,8 @@ export class PatternSim {
   readonly sparks: PreviewSpark[] = [];
   readonly targets: PreviewTarget[];
   tick = 0;
+  private railVolleyCount = 0;
+  private seekerTargetCursor = 0;
   private readonly emitters: readonly ProjectileEmitterDef[];
   private readonly cooldown: number;
   private readonly behaviors: readonly EvolutionBehaviorDef[];
@@ -242,9 +274,9 @@ export class PatternSim {
   constructor(cfg: PatternSimConfig) {
     this.weaponId = cfg.weaponId;
     this.level = clampLevel(cfg.level);
-    const tier = WEAPONS[cfg.weaponId].tiers[this.level - 1];
-    this.emitters = tier?.emitters ?? [];
-    this.cooldown = Math.max(1, tier?.cooldownTicks ?? 6);
+    const tier = getWeaponTier(WEAPONS[cfg.weaponId], this.level);
+    this.emitters = tier.emitters;
+    this.cooldown = Math.max(1, tier.cooldownTicks);
     const evo = cfg.evolutionId ? EVOLUTIONS[cfg.evolutionId] : null;
     this.behaviors = evo && evo.baseWeaponId === cfg.weaponId ? evo.behaviors : [];
     let extra = 0;
@@ -271,6 +303,18 @@ export class PatternSim {
 
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i]!;
+      if (s.kind === 'seeker_homing' && s.age >= 2 && s.homingTargetIdx >= 0) {
+        const target = this.targets[s.homingTargetIdx];
+        if (target !== undefined && !s.hit.has(s.homingTargetIdx)) {
+          const curAng = Math.atan2(s.vy, s.vx);
+          const wantAng = Math.atan2(target.y - s.y, target.x - s.x);
+          const delta = normalizeAngleDiff(wantAng - curAng);
+          const stepAng = Math.max(-SEEKER_MAX_TURN_RAD, Math.min(SEEKER_MAX_TURN_RAD, delta));
+          const nextAng = curAng + stepAng;
+          s.vx = Math.cos(nextAng) * s.speed;
+          s.vy = Math.sin(nextAng) * s.speed;
+        }
+      }
       s.x += s.vx;
       s.y += s.vy;
       s.age++;
@@ -287,22 +331,68 @@ export class PatternSim {
   }
 
   private fire(): void {
-    const kind = KIND_OF[this.weaponId];
+    const isRail = this.weaponId === 'wpn_rail';
+    let isHyperVolley = false;
+    if (isRail) {
+      this.railVolleyCount++;
+      isHyperVolley = this.railVolleyCount % 4 === 0;
+    }
+
     this.emitters.forEach((e, lane) => {
       const maxAge = Math.max(1, Math.trunc(e.rangeFx / Math.max(1, e.speedFx)));
+      const speedPx = e.speedFx / FX_SCALE;
       for (let i = 0; i < e.count; i++) {
         const ang = ANGLE_UP + fanOffset(e.spreadAng, e.count, i);
+        let kind: PreviewShotKind;
+        let homingTargetIdx = -1;
+        let isHyperSabot = false;
+        let extraHyperPierce = 0;
+
+        if (this.weaponId === 'wpn_spread') {
+          kind = 'spread';
+        } else if (this.weaponId === 'wpn_flame') {
+          kind = 'flame';
+        } else if (this.weaponId === 'wpn_beam') {
+          kind = 'beam';
+        } else if (this.weaponId === 'wpn_seeker') {
+          if (e.spreadAng > 0) {
+            kind = 'seeker_homing';
+            homingTargetIdx = this.seekerTargetCursor % this.targets.length;
+            this.seekerTargetCursor++;
+          } else {
+            kind = 'seeker_needle';
+          }
+        } else {
+          if (isHyperVolley && lane === 0) {
+            kind = 'rail_hyper';
+            isHyperSabot = true;
+            extraHyperPierce = 1;
+          } else {
+            kind = 'rail';
+          }
+        }
+
+        const x = PREVIEW_PLAYER_X + (e.offsetXFx ?? 0) / FX_SCALE;
+        const y = PREVIEW_PLAYER_Y - e.muzzleOffsetFx / FX_SCALE;
+
+        if (isHyperSabot) {
+          this.sparks.push({ x, y: y - 10, x2: x, y2: y - 10, age: 0, kind: 'mach_ring' });
+        }
+
         this.shots.push({
-          x: PREVIEW_PLAYER_X + (e.offsetXFx ?? 0) / FX_SCALE,
-          y: PREVIEW_PLAYER_Y - e.muzzleOffsetFx / FX_SCALE,
+          x,
+          y,
           vx: fxMul(fxCos(ang), e.speedFx) / FX_SCALE,
           vy: fxMul(fxSin(ang), e.speedFx) / FX_SCALE,
+          speed: speedPx,
           age: 0,
           maxAge,
           radius: e.hitboxRadiusFx / FX_SCALE,
           kind,
           lane,
-          pierce: e.pierce + this.extraPierce,
+          pierce: e.pierce + this.extraPierce + extraHyperPierce,
+          homingTargetIdx,
+          isHyperSabot,
           hit: new Set<number>(),
         });
       }
@@ -321,6 +411,9 @@ export class PatternSim {
       s.hit.add(ti);
       t.flash = 4;
       this.sparks.push({ x: s.x, y: t.y + PREVIEW_TARGET_R, x2: s.x, y2: t.y, age: 0, kind: 'hit' });
+      if (s.isHyperSabot) {
+        this.sparks.push({ x: t.x, y: t.y, x2: t.x, y2: t.y, age: 0, kind: 'mach_ring' });
+      }
       if (s.kind !== 'shrapnel') this.applyBehaviors(s, ti);
       if (s.pierce > 0) {
         s.pierce--;
@@ -355,12 +448,15 @@ export class PatternSim {
               y: t.y - PREVIEW_TARGET_R,
               vx: (fxCos(ang) / FX_SCALE) * speed,
               vy: (fxSin(ang) / FX_SCALE) * speed,
+              speed,
               age: 0,
               maxAge: 12,
               radius: 1,
               kind: 'shrapnel',
               lane: 99,
               pierce: 0,
+              homingTargetIdx: -1,
+              isHyperSabot: false,
               hit: new Set<number>([ti]),
             });
           }
@@ -374,9 +470,12 @@ export class PatternSim {
 }
 
 /** Shot positions (playfield px) of a fresh sim after `ticks` ticks — deterministic snapshot for tests / stills. */
-export function patternFrameAt(cfg: PatternSimConfig, ticks: number): readonly { readonly x: number; readonly y: number; readonly kind: PreviewShotKind }[] {
+export function patternFrameAt(
+  cfg: PatternSimConfig,
+  ticks: number,
+): readonly { readonly x: number; readonly y: number; readonly kind: PreviewShotKind; readonly isHyperSabot: boolean }[] {
   const sim = new PatternSim(cfg).advance(ticks);
-  return sim.shots.map((s) => ({ x: s.x, y: s.y, kind: s.kind }));
+  return sim.shots.map((s) => ({ x: s.x, y: s.y, kind: s.kind, isHyperSabot: s.isHyperSabot }));
 }
 
 /** Furthest travel (px above the muzzle) any shot reaches in `ticks` — reach parity check. */

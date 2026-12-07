@@ -171,9 +171,9 @@ describe('combat pilot panel shows the ACTIVE run loadout', () => {
     const snapshot = makeHudSnapshot({
       screen: 'combat',
       pilots: [live, base.pilots[1]],
-      save: {
-        ...base.save,
-        p1Loadout: { ...base.save.p1Loadout, primaryWeaponId: 'wpn_beam', primaryEvolutionId: null, secondaryWeaponId: 'wpn_spread', secondaryEvolutionId: null },
+      saveV3: {
+        ...base.saveV3,
+        p1Loadout: { ...base.saveV3.p1Loadout, primaryWeaponId: 'wpn_beam', secondaryWeaponId: 'wpn_spread' },
       },
     });
     const c = mount(createElement(CombatFrame, { snapshot, actions: mockActions(), canvasMountRef: { current: null } }));
@@ -197,10 +197,10 @@ describe('combat pilot panel shows the ACTIVE run loadout', () => {
   });
 });
 
-describe('HUD weapon tier telemetry (v0.2)', () => {
-  const frame = (level: 1 | 2 | 3 | 4, pProgress: number, tick: number) => {
+describe('HUD weapon tier telemetry (v0.4)', () => {
+  const frame = (level: 1 | 2 | 3 | 4 | 5 | 6, pProgress: number, tick: number) => {
     const base = makeHudSnapshot();
-    const p1: PilotHudSnapshot = { ...base.pilots[0], activeWeaponId: 'wpn_spread', weaponLevel: level, pProgress };
+    const p1: PilotHudSnapshot = { ...base.pilots[0], activeWeaponId: 'wpn_spread', weaponLevel: level, maxWeaponLevel: 6, pProgress };
     return createElement(CombatFrame, {
       snapshot: makeHudSnapshot({ screen: 'combat', tick, pilots: [p1, base.pilots[1]] }),
       actions: mockActions(),
@@ -228,10 +228,88 @@ describe('HUD weapon tier telemetry (v0.2)', () => {
     expect(q(c, 'hud-levelup-p1')).toBeNull();
   });
 
-  it('MAX tier hides the pips and the hint', () => {
-    const c = mount(frame(4, 0, 50));
+  it('MAX tier (Lv 6) hides the next-tier pips/hint and shows Lv 6 Pom Overcharge 0/3 counter', () => {
+    const base = makeHudSnapshot();
+    const p1: PilotHudSnapshot = {
+      ...base.pilots[0],
+      activeWeaponId: 'wpn_spread',
+      weaponLevel: 6,
+      maxWeaponLevel: 6,
+      pProgress: 2,
+      build: { ...base.pilots[0].build, surplusPCount: 2, surplusPTarget: 3 },
+    };
+    const c = mount(
+      createElement(CombatFrame, {
+        snapshot: makeHudSnapshot({ screen: 'combat', tick: 50, pilots: [p1, base.pilots[1]] }),
+        actions: mockActions(),
+        canvasMountRef: { current: null },
+      }),
+    );
     expect(q(c, 'hud-p-progress-p1')).toBeNull();
     expect(q(c, 'hud-next-p1')).toBeNull();
+    expect(q(c, 'hud-pom-p1')?.textContent).toContain('POM 2/3');
+  });
+
+  it('v0.4 HUD: renders Hammers, Sponsor counts, S5 Chilled/Crosswind debuffs, reduced-flash/CVD attributes, and audioAlertBanners captions', () => {
+    const base = makeHudSnapshot({ screen: 'combat' });
+    const p1: PilotHudSnapshot = {
+      ...base.pilots[0],
+      activeWeaponId: 'wpn_rail',
+      weaponLevel: 6,
+      maxWeaponLevel: 6,
+      pProgress: 1,
+      boons: [
+        { boonId: 'boon_inferno_cinder_shots', rarity: 'rare', rank: 2 },
+        { boonId: 'boon_volt_static_arc', rarity: 'common', rank: 1 },
+      ],
+      build: {
+        ...base.pilots[0].build,
+        hammers: [
+          { weaponId: 'wpn_rail', hammerId: 'ham1_rail_twin_bore' },
+          { weaponId: 'wpn_rail', hammerId: 'ham2_rail_executioner' },
+        ],
+        sponsorCounts: { inferno: 1, volt: 1 },
+        totalBoons: 2,
+        surplusPCount: 1,
+        surplusPTarget: 3,
+        chilled: true,
+        chillTicks: 90,
+        windDir: 1,
+      },
+    };
+    const snap = makeHudSnapshot({
+      screen: 'combat',
+      pilots: [p1, base.pilots[1]],
+      banner: { kind: 'boss_warning', headline: 'WARNING!', subtitle: 'BOSS APPROACHING', ticksRemaining: 120, totalTicks: 150 },
+      saveV3: {
+        ...base.saveV3,
+        settings: {
+          ...base.saveV3.settings,
+          reducedFlash: true,
+          colorBlindMode: 'deuteranopia',
+          audioAlertBanners: true,
+        },
+      },
+    });
+    const c = mount(createElement(CombatFrame, { snapshot: snap, actions: mockActions(), canvasMountRef: { current: null } }));
+    const rootEl = q(c, 'combat-frame');
+    expect(rootEl?.dataset['reducedFlash']).toBe('on');
+    expect(rootEl?.dataset['cvd']).toBe('deuteranopia');
+    expect(q(c, 'hud-hammers-p1')?.textContent).toContain('TWIN');
+    expect(q(c, 'hud-sponsors-p1')?.textContent).toContain('INF 1');
+    expect(q(c, 'hud-sponsors-p1')?.textContent).toContain('VLT 1');
+    expect(q(c, 'hud-chilled-p1')?.textContent).toContain('CHILLED');
+    expect(q(c, 'hud-wind-p1')?.textContent).toContain('CROSSWIND');
+    expect(q(c, 'hud-banner')?.textContent).toContain('WARNING!');
+    expect(q(c, 'hud-audio-caption')?.textContent).toContain('[KLAXON]');
+
+    // Turning audioAlertBanners off suppresses the caption pill cleanly.
+    const quietSnap = {
+      ...snap,
+      saveV3: { ...snap.saveV3, settings: { ...snap.saveV3.settings, audioAlertBanners: false } },
+    };
+    act(() => root?.render(createElement(CombatFrame, { snapshot: quietSnap, actions: mockActions(), canvasMountRef: { current: null } })));
+    expect(q(c, 'hud-audio-caption')).toBeNull();
   });
 
   it('WT5A: CombatFrame renders dual-core BossStrip, dormant PH2 pills, Act mult/mode badges, Drop-In Lv 3 MAX, and Sector 6 sit-out banner', () => {

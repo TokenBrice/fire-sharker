@@ -11,7 +11,7 @@ import { cx } from '../kit';
 
 export type SocketId = HullSocketId;
 
-export const SCHEMATIC_SOCKET_ORDER: readonly SocketId[] = ['primary', 'secondary', 'shield_core', 'wingman', 'ordnance', 'avionics'];
+export const SCHEMATIC_SOCKET_ORDER: readonly SocketId[] = ['primary', 'secondary'];
 
 export const SOCKET_LABEL: Readonly<Record<SocketId, string>> = {
   primary: 'PRIMARY',
@@ -22,7 +22,7 @@ export const SOCKET_LABEL: Readonly<Record<SocketId, string>> = {
   avionics: 'AVIONICS',
 };
 
-export type SocketTone = 'cyan' | 'amber' | 'emerald' | 'crimson' | 'violet';
+export type SocketTone = 'cyan' | 'amber' | 'emerald' | 'lime' | 'cobalt' | 'crimson' | 'violet';
 
 export interface SocketState {
   readonly filled: boolean;
@@ -56,11 +56,11 @@ const VIEW_W = VB_W - 2 * VIEW_X;
 export const SCHEMATIC_VIEWBOX = `${VIEW_X} 0 ${VIEW_W} ${VB_H}`;
 
 const LABEL_SLOTS: Readonly<Record<SocketId, { readonly side: 'l' | 'r'; readonly y: number }>> = {
-  primary: { side: 'l', y: 20 },
-  shield_core: { side: 'l', y: 70 },
-  wingman: { side: 'l', y: 120 },
-  secondary: { side: 'r', y: 20 },
-  ordnance: { side: 'r', y: 70 },
+  primary: { side: 'l', y: 42 },
+  shield_core: { side: 'l', y: 76 },
+  wingman: { side: 'l', y: 118 },
+  secondary: { side: 'r', y: 68 },
+  ordnance: { side: 'r', y: 94 },
   avionics: { side: 'r', y: 120 },
 };
 
@@ -82,6 +82,8 @@ const TONE_HEX: Readonly<Record<SocketTone, string>> = {
   cyan: '#3fd6f0',
   amber: '#f5b324',
   emerald: '#2ee58d',
+  lime: '#b8ef3a',
+  cobalt: '#4294ff',
   crimson: '#e03c3c',
   violet: '#b98cff',
 };

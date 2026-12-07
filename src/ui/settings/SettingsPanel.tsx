@@ -1,8 +1,8 @@
-// Fire Sharker v0.2 — shared Settings panel (Pause + Title Options overlay).
+// Fire Sharker v0.4 — shared Settings panel (Pause + Title Options overlay).
 //
 // Every setting is ONE spatial-nav row adjusted with ←/→ (gamepad D-pad / keyboard arrows) and toggled /
-// cycled with confirm. The mouse `−` / `+` steppers are `tabIndex={-1}` and live outside spatial nav,
-// cutting the old 14 nav stops down to 8 rows.
+// cycled with confirm. Includes `AUDIO ALERT BANNERS` (`audioAlertBanners`) alongside `REDUCED FLASH` and
+// `COLOR-BLIND`.
 import type { GameActions } from '@app/hudStore';
 import type { ColorBlindMode, DisplayScaleMode, GraphicsQuality, ScreenShakeMode, UserSettingsSave } from '@content/saveTypes';
 import type { FocusNavItemProps } from '../nav/useFocusNav';
@@ -18,6 +18,7 @@ export type SettingKey =
   | 'hitbox'
   | 'shake'
   | 'flash'
+  | 'audioAlerts'
   | 'colorblind';
 
 export const SETTING_ROWS: readonly SettingKey[] = [
@@ -30,6 +31,7 @@ export const SETTING_ROWS: readonly SettingKey[] = [
   'hitbox',
   'shake',
   'flash',
+  'audioAlerts',
   'colorblind',
 ];
 export const SETTINGS_ROW_COUNT = SETTING_ROWS.length;
@@ -40,7 +42,7 @@ const SHAKE_CYCLE: readonly ScreenShakeMode[] = ['full', 'reduced', 'off'];
 const COLOR_CYCLE: readonly ColorBlindMode[] = ['off', 'deuteranopia', 'protanopia', 'tritanopia', 'high_contrast'];
 export const VOLUME_STEP = 0.1;
 
-/** Legacy Pause test ids per row (preserved verbatim); `options-*` on the Title overlay. */
+/** Test ids per row (`pause-*` on Pause, `options-*` on Title). */
 const ROW_TESTID: Readonly<Record<SettingKey, string>> = {
   sound: 'mute',
   master: 'master',
@@ -51,6 +53,7 @@ const ROW_TESTID: Readonly<Record<SettingKey, string>> = {
   hitbox: 'hitbox',
   shake: 'shake',
   flash: 'flash',
+  audioAlerts: 'audio-alerts',
   colorblind: 'colorblind',
 };
 
@@ -64,6 +67,7 @@ const ROW_LABEL: Readonly<Record<SettingKey, string>> = {
   hitbox: 'ALWAYS SHOW HITBOX',
   shake: 'SCREEN SHAKE',
   flash: 'REDUCED FLASH',
+  audioAlerts: 'AUDIO ALERT BANNERS',
   colorblind: 'COLOR-BLIND',
 };
 
@@ -98,6 +102,8 @@ export function adjustSetting(s: UserSettingsSave, key: SettingKey, dir: -1 | 1)
       return { alwaysShowHitbox: !s.alwaysShowHitbox };
     case 'flash':
       return { reducedFlash: !s.reducedFlash };
+    case 'audioAlerts':
+      return { audioAlertBanners: !s.audioAlertBanners };
     case 'shake':
       return { screenShake: stepList(SHAKE_CYCLE, s.screenShake, dir) };
     case 'colorblind':
@@ -131,6 +137,8 @@ function rowValue(s: UserSettingsSave, key: SettingKey): { readonly text: string
       return { text: s.alwaysShowHitbox ? 'ON' : 'OFF', on: s.alwaysShowHitbox };
     case 'flash':
       return { text: s.reducedFlash ? 'ON' : 'OFF', on: s.reducedFlash };
+    case 'audioAlerts':
+      return { text: s.audioAlertBanners ? 'ON' : 'OFF', on: s.audioAlertBanners };
     case 'shake':
       return { text: s.screenShake.toUpperCase(), on: s.screenShake !== 'off' };
     case 'colorblind':
@@ -145,7 +153,7 @@ export interface SettingsPanelProps {
   readonly actions: Pick<GameActions, 'updateSettings' | 'playUiCue'>;
   /** Nav props for row `i` (0..SETTINGS_ROW_COUNT-1). */
   readonly nav: (row: number) => FocusNavItemProps;
-  /** Test-id prefix: `pause` keeps the legacy `pause-mute` / `pause-hitbox` / … hooks. */
+  /** Test-id prefix: `pause` keeps `pause-mute` / `pause-hitbox` / … hooks. */
   readonly idPrefix: 'pause' | 'options';
   readonly className?: string;
 }
@@ -169,7 +177,7 @@ export function SettingsPanel(p: SettingsPanelProps) {
         const nav = p.nav(row);
         const v = rowValue(s, key);
         const isVolume = VOLUME_KEY[key] !== undefined;
-        const isToggle = key === 'sound' || key === 'hitbox' || key === 'flash';
+        const isToggle = key === 'sound' || key === 'hitbox' || key === 'flash' || key === 'audioAlerts';
         const head = row === 0 ? 'AUDIO' : row === 4 ? 'DISPLAY & ACCESSIBILITY' : null;
         return (
           <div key={key} className="fs-settings-group" data-group-head={head ?? undefined}>

@@ -3,8 +3,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { GameActions, PilotHudSnapshot } from '@app/hudStore';
 import type { AirframeId } from '@content/types';
-import type { PilotLoadout, SquadronSaveV2 } from '@content/saveTypes';
+import type { PilotLoadoutV3, SquadronSaveV3 } from '@content/saveTypes';
 import {
+  WEAPON_HUE,
+  WEAPON_ORDER,
   bossOutcomeLabel,
   describeDrawback,
   describeModuleEffect,
@@ -19,18 +21,18 @@ import {
   formatScore,
   formatSeconds,
   pipStates,
+  pomOverchargeLabel,
   ratioPercent,
 } from '@ui/format';
 import { activeOverlay, showPause, showRetrofitPicker } from '@ui/overlays/visibility';
 import {
-  blueprintState,
-  equipEvolutionPatch,
-  evolutionCraftState,
-  moduleTierCraftState,
-  nextModuleOption,
-  ownedModuleOptions,
+  airframeUnlockInfo,
+  mirrorActivePerks,
+  mirrorRankTotals,
   primaryWeaponPatch,
+  readyCountByTab,
   secondaryWeaponPatch,
+  shipStats,
 } from '@ui/hangar/hangarModel';
 import { coopWarningText } from '@ui/overlays/CoopInputWarning';
 import {
@@ -46,7 +48,7 @@ import {
 } from '@ui/format';
 import { RETROFITS } from '@content/retrofits';
 import { craftableNow, nextUpgradeGoal } from '@ui/progressModel';
-import { PREVIEW_LEVELS, patternFrameAt, simulatedReachPx, weaponProfile, weaponReach } from '@ui/viz/patternModel';
+import { PREVIEW_LEVELS, PatternSim, patternFrameAt, simulatedReachPx, weaponProfile, weaponReach } from '@ui/viz/patternModel';
 import { statSegments } from '@ui/viz/StatBar';
 import { costShortfall } from '@ui/viz/CostTag';
 import { SETTING_ROWS, activateSetting, adjustSetting, stepVolume } from '@ui/settings/SettingsPanel';
@@ -65,7 +67,7 @@ import {
 } from '@ui/hud/CombatFrame';
 import { makeHudSnapshot } from './hudFixture';
 
-const withSave = (patch: Partial<SquadronSaveV2>): SquadronSaveV2 => ({ ...makeHudSnapshot().save, ...patch });
+const withSaveV3 = (patch: Partial<SquadronSaveV3>): SquadronSaveV3 => ({ ...makeHudSnapshot().saveV3, ...patch });
 
 describe('format', () => {
   it('formats arcade readouts', () => {
@@ -273,6 +275,25 @@ describe('overlay routing', () => {
     expect(showRetrofitPicker(retro)).toBe(true);
     expect(activeOverlay(retro)).toBe('retrofit');
 
+    // v0.4 Hades Draft Offer also routes to 'retrofit' and suppresses pause.
+    const draft = {
+      ...combat,
+      phase: 'RetrofitOffer' as const,
+      paused: true,
+      draftOffer: {
+        ...combat.draftOffer,
+        active: true,
+        draftKind: 'boon' as const,
+        options: [
+          [{ kind: 'boon' as const, id: 'boon_inferno_cinder_shots' as const, sponsorId: 'inferno' as const, weaponId: null, rarity: 'common' as const, nextRank: 1 }],
+          [],
+        ] as const,
+      },
+    };
+    expect(showPause(draft)).toBe(false);
+    expect(showRetrofitPicker(draft)).toBe(true);
+    expect(activeOverlay(draft)).toBe('retrofit');
+
     const debrief = makeHudSnapshot().debrief;
     expect(debrief).toBeNull();
     const withDebrief = {
@@ -303,67 +324,54 @@ describe('overlay routing', () => {
   });
 });
 
-describe('hangar model', () => {
-  const base = makeHudSnapshot().save;
-  const loadout: PilotLoadout = { ...base.p1Loadout, primaryWeaponId: 'wpn_flame', secondaryWeaponId: 'wpn_spread', secondaryEvolutionId: 'evol_spread_flak' };
+describe('hangar model (v0.4 Mirror & Salvage)', () => {
+  const base = makeHudSnapshot().saveV3;
+  const loadout: PilotLoadoutV3 = { ...base.p1Loadout, primaryWeaponId: 'wpn_flame', secondaryWeaponId: 'wpn_spread' };
 
-  it('gates evolution crafting by tech tier, blueprint and salvage', () => {
-    expect(evolutionCraftState(base, 'evol_flame_backdraft')).toBe('insufficient_salvage');
-    expect(evolutionCraftState(withSave({ salvage: 500 }), 'evol_flame_backdraft')).toBe('craftable');
-    expect(evolutionCraftState(withSave({ salvage: 500, unlockedEvolutions: ['evol_flame_backdraft'] }), 'evol_flame_backdraft')).toBe('owned');
-    expect(evolutionCraftState(withSave({ salvage: 500, techTier: 1 }), 'evol_flame_napalm')).toBe('tier_locked');
-    expect(evolutionCraftState(withSave({ salvage: 500, techTier: 2, unlockedBlueprints: ['bp_evol_flame_napalm'] }), 'evol_flame_napalm')).toBe('craftable');
+  it('unlocks airframes directly with Salvage (zero blueprint or tech-tier gates)', () => {
+    expect(airframeUnlockInfo(base, 'chassis_balanced')).toMatchObject({ state: 'unlocked', cost: 0 });
+    expect(airframeUnlockInfo(base, 'chassis_interceptor')).toMatchObject({ state: 'locked', cost: 300 });
+    expect(airframeUnlockInfo(withSaveV3({ salvage: 300 }), 'chassis_interceptor')).toMatchObject({ state: 'affordable', cost: 300 });
+    expect(airframeUnlockInfo(withSaveV3({ salvage: 500 }), 'chassis_gunship')).toMatchObject({ state: 'affordable', cost: 500 });
+    expect(airframeUnlockInfo(withSaveV3({ salvage: 800 }), 'chassis_phantom')).toMatchObject({ state: 'affordable', cost: 800 });
   });
 
-  it('gates module tiers by tech tier, blueprint and previous tier', () => {
-    const rich = withSave({ salvage: 1_000 });
-    expect(moduleTierCraftState(rich, 'mod_shield_graze_siphon', 'standard')).toBe('needs_blueprint');
-    const bp = withSave({ salvage: 1_000, unlockedBlueprints: ['bp_mod_shield_graze_siphon'] });
-    expect(moduleTierCraftState(bp, 'mod_shield_graze_siphon', 'standard')).toBe('craftable');
-    expect(moduleTierCraftState(bp, 'mod_shield_graze_siphon', 'military')).toBe('needs_previous_tier');
-    const owned = withSave({ ...bp, unlockedModules: { mod_shield_graze_siphon: ['standard'] } });
-    expect(moduleTierCraftState(owned, 'mod_shield_graze_siphon', 'standard')).toBe('owned');
-    expect(moduleTierCraftState(owned, 'mod_shield_graze_siphon', 'military')).toBe('craftable');
-    expect(moduleTierCraftState(owned, 'mod_shield_graze_siphon', 'prototype')).toBe('tier_locked');
-    expect(moduleTierCraftState(owned, 'mod_ord_salvage_emp', 'standard')).toBe('tier_locked');
-    expect(moduleTierCraftState({ ...owned, techTier: 2, unlockedBlueprints: ['bp_mod_ord_salvage_emp'] }, 'mod_ord_salvage_emp', 'standard')).toBe('craftable');
-  });
-
-  it('exposes the 3-fragment exchange', () => {
-    expect(blueprintState(base, 'bp_mod_wing_point_defense')).toBe('collecting');
-    expect(blueprintState(withSave({ blueprintFragments: 3 }), 'bp_mod_wing_point_defense')).toBe('exchangeable');
-    expect(blueprintState(withSave({ unlockedBlueprints: ['bp_mod_wing_point_defense'] }), 'bp_mod_wing_point_defense')).toBe('unlocked');
-  });
-
-  it('never mounts the same weapon on both hardpoints', () => {
+  it('never mounts the same weapon on both hardpoints across all 5 weapons', () => {
     expect(primaryWeaponPatch(loadout, 'wpn_spread')).toEqual({
       primaryWeaponId: 'wpn_spread',
-      primaryEvolutionId: 'evol_spread_flak',
       secondaryWeaponId: 'wpn_flame',
-      secondaryEvolutionId: null,
     });
-    expect(primaryWeaponPatch(loadout, 'wpn_beam')).toEqual({ primaryWeaponId: 'wpn_beam', primaryEvolutionId: null });
+    expect(primaryWeaponPatch(loadout, 'wpn_seeker')).toEqual({ primaryWeaponId: 'wpn_seeker' });
+    expect(primaryWeaponPatch(loadout, 'wpn_rail')).toEqual({ primaryWeaponId: 'wpn_rail' });
     expect(secondaryWeaponPatch(loadout, 'wpn_flame')).toEqual({});
-    expect(secondaryWeaponPatch(loadout, 'wpn_beam')).toEqual({ secondaryWeaponId: 'wpn_beam', secondaryEvolutionId: null });
+    expect(secondaryWeaponPatch(loadout, 'wpn_rail')).toEqual({ secondaryWeaponId: 'wpn_rail' });
   });
 
-  it('equips an evolution on the hardpoint carrying its base weapon', () => {
-    expect(equipEvolutionPatch(loadout, 'evol_flame_backdraft')).toEqual({ primaryEvolutionId: 'evol_flame_backdraft' });
-    expect(equipEvolutionPatch(loadout, 'evol_spread_flak')).toEqual({ secondaryEvolutionId: 'evol_spread_flak' });
-    expect(equipEvolutionPatch(loadout, 'evol_beam_pierce')).toEqual({ primaryWeaponId: 'wpn_beam', primaryEvolutionId: 'evol_beam_pierce' });
-  });
+  it('projects Mirror ranks onto ship stats & active perks while keeping legacy tab counts at 0', () => {
+    const maxed = withSaveV3({
+      salvage: 200,
+      mirrorRanks: {
+        ...base.mirrorRanks,
+        mirror_thrusters: 2,
+        mirror_shield_cap: 2,
+        mirror_ordnance_bay: 1,
+      },
+    });
+    const st = shipStats('chassis_balanced', maxed.mirrorRanks);
+    expect(st.moveSpeedFx).toBeGreaterThan(640);
+    expect(st.maxShieldCharges).toBe(2);
+    expect(st.startingBombs).toBe(3);
+    // Phantom remains locked to 1 shield charge even with Mirror Shield Cap R2.
+    expect(shipStats('chassis_phantom', maxed.mirrorRanks).maxShieldCharges).toBe(1);
+    expect(mirrorRankTotals(maxed.mirrorRanks).invested).toBe(5);
+    expect(mirrorActivePerks(maxed.mirrorRanks).length).toBe(3);
 
-  it('cycles owned module options through NONE', () => {
-    const save = withSave({ unlockedModules: { mod_shield_graze_siphon: ['standard', 'military'] } });
-    const opts = ownedModuleOptions(save, 'shield_core');
-    expect(opts).toEqual([
-      { moduleId: 'mod_shield_graze_siphon', tier: 'standard' },
-      { moduleId: 'mod_shield_graze_siphon', tier: 'military' },
-    ]);
-    expect(nextModuleOption(null, opts)).toEqual(opts[0]);
-    expect(nextModuleOption(opts[0] ?? null, opts)).toEqual(opts[1]);
-    expect(nextModuleOption(opts[1] ?? null, opts)).toBeNull();
-    expect(nextModuleOption(null, [])).toBeNull();
+    const counts = readyCountByTab(maxed);
+    expect(counts.tech_tree).toBeGreaterThan(0);
+    expect(counts.evolutions).toBe(0);
+    expect(counts.modules).toBe(0);
+    expect(counts.blueprints).toBe(0);
+    expect(counts.mastery).toBe(0);
   });
 });
 
@@ -409,19 +417,29 @@ describe('reinforced cell & salvage emp summaries', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// v0.2 FLIGHT DECK view-models
+// v0.4 5-WEAPON FLIGHT DECK view-models
 // ─────────────────────────────────────────────────────────────────────────────
 
-const WEAPON_IDS = ['wpn_spread', 'wpn_flame', 'wpn_beam'] as const;
+const WEAPON_IDS = WEAPON_ORDER;
 
-describe('patternModel (shot pattern preview)', () => {
-  it('reach parity with the sim tables: Spread 100% · Beam 100% · Shark Fire 69%', () => {
+describe('patternModel (5-weapon, 6-level shot pattern preview)', () => {
+  it('5-weapon CVD-safe hues: zero forbidden magenta/purple on weapons', () => {
+    expect(WEAPON_IDS).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']);
+    expect(WEAPON_HUE.wpn_seeker).toBe('lime');
+    expect(WEAPON_HUE.wpn_rail).toBe('cobalt');
+    expect(Object.values(WEAPON_HUE)).not.toContain('violet');
+    expect(PREVIEW_LEVELS).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it('reach parity with the sim tables across all 5 weapons', () => {
     expect(weaponReach('wpn_spread').pct).toBe(100);
     expect(weaponReach('wpn_beam').pct).toBe(100);
     expect(weaponReach('wpn_flame').pct).toBe(69);
+    expect(weaponReach('wpn_seeker').pct).toBe(100);
+    expect(weaponReach('wpn_rail').pct).toBe(100);
   });
 
-  it('weapon profiles are 1..5 bars, monotone in level, and differentiate the trinity', () => {
+  it('weapon profiles are 1..5 bars, monotone in level 1..6, and differentiate the 5 weapons', () => {
     for (const id of WEAPON_IDS) {
       let prev = 0;
       for (const lv of PREVIEW_LEVELS) {
@@ -434,19 +452,38 @@ describe('patternModel (shot pattern preview)', () => {
         prev = p.powerBars;
       }
     }
-    // Shark Fire trades reach for power; Spread has the widest control.
-    expect(weaponProfile('wpn_flame', 4).reachBars).toBeLessThan(weaponProfile('wpn_spread', 4).reachBars);
-    expect(weaponProfile('wpn_spread', 4).controlBars).toBeGreaterThan(weaponProfile('wpn_beam', 4).controlBars);
+    expect(weaponProfile('wpn_flame', 6).reachBars).toBeLessThan(weaponProfile('wpn_spread', 6).reachBars);
+    expect(weaponProfile('wpn_spread', 6).controlBars).toBeGreaterThan(weaponProfile('wpn_rail', 6).controlBars);
   });
 
-  it('the deterministic mini-sim emits shots and never overshoots the table reach', () => {
+  it('the deterministic mini-sim emits shots for all 5 weapons, including curving seekers and 4th-shot rail Mach rings', () => {
     for (const id of WEAPON_IDS) {
-      expect(patternFrameAt({ weaponId: id, level: 4 }, 30).length).toBeGreaterThan(0);
-      expect(simulatedReachPx({ weaponId: id, level: 4 })).toBeLessThanOrEqual(weaponReach(id).px + 1);
+      expect(patternFrameAt({ weaponId: id, level: 6 }, 40).length).toBeGreaterThan(0);
+      expect(simulatedReachPx({ weaponId: id, level: 6 })).toBeLessThanOrEqual(weaponReach(id).px + 2);
     }
     expect(simulatedReachPx({ weaponId: 'wpn_flame', level: 4 })).toBeLessThan(simulatedReachPx({ weaponId: 'wpn_beam', level: 4 }));
     // Pure: same config + tick → identical frame.
     expect(patternFrameAt({ weaponId: 'wpn_spread', level: 2 }, 40)).toEqual(patternFrameAt({ weaponId: 'wpn_spread', level: 2 }, 40));
+
+    // Seeker emits both straight needles and curving homing darts.
+    const seekerShots = Array.from({ length: 60 }, (_, t) => patternFrameAt({ weaponId: 'wpn_seeker', level: 4 }, t)).flat();
+    expect(seekerShots.some((s) => s.kind === 'seeker_needle')).toBe(true);
+    expect(seekerShots.some((s) => s.kind === 'seeker_homing')).toBe(true);
+
+    // Rail emits sabots plus periodic 4th-shot Hyper-Sabot + glowing Mach ring sparks.
+    const railSim = new PatternSim({ weaponId: 'wpn_rail', level: 4 });
+    let sawRail = false;
+    let sawHyper = false;
+    let sawMachRing = false;
+    for (let t = 0; t < 120; t++) {
+      railSim.step();
+      if (railSim.shots.some((s) => s.kind === 'rail')) sawRail = true;
+      if (railSim.shots.some((s) => s.kind === 'rail_hyper')) sawHyper = true;
+      if (railSim.sparks.some((sp) => sp.kind === 'mach_ring')) sawMachRing = true;
+    }
+    expect(sawRail).toBe(true);
+    expect(sawHyper).toBe(true);
+    expect(sawMachRing).toBe(true);
   });
 });
 
@@ -458,13 +495,17 @@ describe('weapon level copy', () => {
     expect(weaponPatternLabel('wpn_flame', 1)).toBe('3-PLUME');
   });
 
-  it('next-level hint, P icons remaining and overdrive sub-steps', () => {
+  it('next-level hint, P icons remaining, capped +10% overdrive sub-steps, and Lv 6 Pom overcharge', () => {
     expect(nextLevelHint('wpn_spread', 1, 0)).toBe('NEXT: 5-WAY · 2 P');
     expect(nextLevelHint('wpn_beam', 6, 0)).toBeNull();
     expect(pIconsRemaining(6, 0)).toBe(0);
     expect(overdriveBps(2, 1)).toBe(400);
     expect(overdriveBps(2, 2)).toBe(800);
+    expect(overdriveBps(5, 4)).toBe(1_000); // capped at +10%
     expect(overdriveBps(6, 3)).toBe(0);
+    expect(pomOverchargeLabel(0)).toBe('POM 0/3');
+    expect(pomOverchargeLabel(2)).toBe('POM 2/3');
+    expect(pomOverchargeLabel(3)).toBe('POM 3/3');
     for (const id of WEAPON_IDS) expect(WEAPON_TAGLINE[id].length).toBeGreaterThan(0);
   });
 
@@ -679,19 +720,20 @@ describe('weapon level copy', () => {
   });
 });
 
-describe('progression funnel', () => {
-  it('craftableNow is empty on a fresh save and lists deep-linkable gear once affordable', () => {
-    const fresh = makeHudSnapshot().save;
+describe('progression funnel (v0.4 Mirror + Airframes + Liveries)', () => {
+  it('craftableNow is empty on a fresh saveV3 and lists deep-linkable Mirror/Airframe/Livery upgrades once affordable', () => {
+    const fresh = makeHudSnapshot().saveV3;
     expect(craftableNow(fresh)).toEqual([]);
-    expect(nextUpgradeGoal(fresh)).toMatchObject({ tab: 'evolutions', missing: 120, currency: 'salvage' });
-    const rich = craftableNow({ ...fresh, salvage: 1_000_000, blueprintFragments: 1_000 });
+    expect(nextUpgradeGoal(fresh)).toMatchObject({ tab: 'tech_tree', missing: 150, currency: 'salvage' });
+    const rich = craftableNow({ ...fresh, salvage: 1_000_000 });
     expect(rich.length).toBeGreaterThan(0);
     for (const e of rich) {
-      expect(e.tab.length).toBeGreaterThan(0);
+      expect(['loadout', 'tech_tree', 'squadron']).toContain(e.tab);
       expect(e.focusId.length).toBeGreaterThan(0);
-      expect(['salvage', 'fragments']).toContain(e.currency);
+      expect(e.currency).toBe('salvage');
     }
-    expect(rich.some((e) => e.kind === 'evolution' && e.focusId === 'evol_flame_backdraft')).toBe(true);
+    expect(rich.some((e) => e.kind === 'mirror' && e.focusId === 'mirror_dual_hardpoint')).toBe(true);
+    expect(rich.some((e) => e.kind === 'airframe' && e.focusId === 'chassis_interceptor')).toBe(true);
   });
 
   it('XP milestones, cost shortfall', () => {
@@ -728,10 +770,12 @@ describe('viz + settings helpers', () => {
     expect(statSegments(9, null, 5)).toEqual(['on', 'on', 'on', 'on', 'on']);
   });
 
-  it('settings: 10 rows with graphics/scaling cycles, bounded volume adjust, and confirm wrap', () => {
-    const s = makeHudSnapshot().save.settings;
-    expect(SETTING_ROWS).toHaveLength(10);
-    expect(SETTING_ROWS).toEqual(['sound', 'master', 'music', 'sfx', 'graphics', 'scaling', 'hitbox', 'shake', 'flash', 'colorblind']);
+  it('settings: 11 rows with audioAlerts, graphics/scaling cycles, bounded volume adjust, and confirm wrap', () => {
+    const s = makeHudSnapshot().saveV3.settings;
+    expect(SETTING_ROWS).toHaveLength(11);
+    expect(SETTING_ROWS).toEqual(['sound', 'master', 'music', 'sfx', 'graphics', 'scaling', 'hitbox', 'shake', 'flash', 'audioAlerts', 'colorblind']);
+    expect(adjustSetting({ ...s, audioAlertBanners: false }, 'audioAlerts', 1)).toEqual({ audioAlertBanners: true });
+    expect(activateSetting({ ...s, audioAlertBanners: true }, 'audioAlerts')).toEqual({ audioAlertBanners: false });
     expect(adjustSetting({ ...s, masterVolume: 1 }, 'master', 1)).toBeNull();
     expect(adjustSetting({ ...s, masterVolume: 0.5 }, 'master', -1)).toEqual({ masterVolume: 0.4 });
     expect(activateSetting({ ...s, masterVolume: 1 }, 'master')).toEqual({ masterVolume: 0 });

@@ -1,162 +1,115 @@
-// Fire Sharker v0.2 — pure progression affordability & next-upgrade selector.
-// Shared cleanly by Title, Debrief, and Squadron Hangar without importing @sim/systems or @platform.
-import type { HangarTabId } from '@app/hudStore';
-import { AIRFRAME_UNLOCK_RULES } from '@content/airframes';
-import { BLUEPRINTS, MODULES } from '@content/modules';
-import type { SquadronSaveV2 } from '@content/saveTypes';
+// Fire Sharker v0.4 — pure progression affordability & next-upgrade selector.
+// Computes readiness strictly from `SquadronSaveV3` and `MirrorHudNode[]` across the
+// 3 active Hangar tabs (`loadout`, `tech_tree`, `squadron`). Zero V2 XP/Rank/Fragment clutter.
+import { buildMirrorHudNodes, type HangarTabIdV3, type MirrorHudNode } from '@app/hudStore';
+import { AIRFRAME_SALVAGE_COSTS } from '@content/airframes';
+import { LIVERIES, LIVERY_ORDER } from '@content/liveries';
+import type { SquadronSaveV3 } from '@content/saveTypes';
 import { STRINGS_EN } from '@content/strings.en';
-import type { AirframeId, BlueprintId, EvolutionId, ModuleId, ModuleTier } from '@content/types';
-import { EVOLUTIONS } from '@content/weapons';
-
-const TIER_ORDER: readonly ModuleTier[] = ['standard', 'military', 'prototype'];
+import type { AirframeId, LiveryId, MirrorNodeId } from '@content/types';
 
 export type CraftableEntry =
   | {
-      readonly kind: 'evolution';
-      readonly id: EvolutionId;
+      readonly kind: 'mirror';
+      readonly id: MirrorNodeId;
       readonly name: string;
-      readonly tab: HangarTabId;
+      readonly tab: HangarTabIdV3;
       readonly focusId: string;
       readonly cost: number;
       readonly currency: 'salvage';
-    }
-  | {
-      readonly kind: 'module';
-      readonly id: ModuleId;
-      readonly tier: ModuleTier;
-      readonly name: string;
-      readonly tab: HangarTabId;
-      readonly focusId: string;
-      readonly cost: number;
-      readonly currency: 'salvage';
-    }
-  | {
-      readonly kind: 'blueprint';
-      readonly id: BlueprintId;
-      readonly name: string;
-      readonly tab: HangarTabId;
-      readonly focusId: string;
-      readonly cost: number;
-      readonly currency: 'fragments';
     }
   | {
       readonly kind: 'airframe';
       readonly id: AirframeId;
       readonly name: string;
-      readonly tab: HangarTabId;
+      readonly tab: HangarTabIdV3;
       readonly focusId: string;
       readonly cost: number;
-      readonly currency: 'salvage' | 'fragments';
+      readonly currency: 'salvage';
+    }
+  | {
+      readonly kind: 'livery';
+      readonly id: LiveryId;
+      readonly name: string;
+      readonly tab: HangarTabIdV3;
+      readonly focusId: string;
+      readonly cost: number;
+      readonly currency: 'salvage';
     };
 
 export interface NextUpgradeGoal {
   readonly name: string;
-  readonly tab: HangarTabId;
+  readonly tab: HangarTabIdV3;
   readonly focusId: string;
   readonly cost: number;
   readonly have: number;
   readonly missing: number;
-  readonly currency: 'salvage' | 'fragments';
+  readonly currency: 'salvage';
 }
 
-type ProgressSave = Pick<
-  SquadronSaveV2,
-  | 'salvage'
-  | 'techTier'
-  | 'blueprintFragments'
-  | 'unlockedBlueprints'
-  | 'unlockedEvolutions'
-  | 'unlockedModules'
-  | 'unlockedAirframes'
->;
+export type ProgressSaveV3 = Pick<SquadronSaveV3, 'salvage' | 'mirrorRanks' | 'unlockedAirframes' | 'unlockedLiveries'>;
 
-function hasBp(save: ProgressSave, bp: BlueprintId | null): boolean {
-  return bp === null || save.unlockedBlueprints.includes(bp);
+const AIRFRAME_IDS: readonly AirframeId[] = [
+  'chassis_balanced',
+  'chassis_interceptor',
+  'chassis_gunship',
+  'chassis_phantom',
+];
+
+function resolveNodes(save: ProgressSaveV3, mirrorNodes?: readonly MirrorHudNode[]): readonly MirrorHudNode[] {
+  if (mirrorNodes !== undefined) return mirrorNodes;
+  return buildMirrorHudNodes(save as SquadronSaveV3);
 }
 
-/** Lists every unlocked-tier Evolution, Module tier, Blueprint exchange, and Airframe unlock affordable right now. */
-export function craftableNow(save: ProgressSave): CraftableEntry[] {
+/** Lists every Mirror node, Airframe, and Livery affordable right now using single-currency Salvage. */
+export function craftableNow(
+  save: ProgressSaveV3,
+  mirrorNodes?: readonly MirrorHudNode[],
+): CraftableEntry[] {
   const ready: CraftableEntry[] = [];
+  const nodes = resolveNodes(save, mirrorNodes);
 
-  for (const id of Object.keys(EVOLUTIONS) as EvolutionId[]) {
-    if (save.unlockedEvolutions.includes(id)) continue;
-    const def = EVOLUTIONS[id];
-    if (def.techTier > save.techTier || !hasBp(save, def.blueprintId) || save.salvage < def.salvageCost) continue;
+  for (const node of nodes) {
+    if (node.nextCost === null || !node.canAfford) continue;
     ready.push({
-      kind: 'evolution',
-      id,
-      name: STRINGS_EN.evolutions[id].name,
-      tab: 'evolutions',
-      focusId: id,
-      cost: def.salvageCost,
+      kind: 'mirror',
+      id: node.id,
+      name: node.name,
+      tab: 'tech_tree',
+      focusId: node.id,
+      cost: node.nextCost,
       currency: 'salvage',
     });
   }
 
-  for (const id of Object.keys(MODULES) as ModuleId[]) {
-    const def = MODULES[id];
-    const owned = save.unlockedModules[id] ?? [];
-    for (let i = 0; i < TIER_ORDER.length; i++) {
-      const tier = TIER_ORDER[i]!;
-      if (owned.includes(tier)) continue;
-      if (i > 0 && !owned.includes(TIER_ORDER[i - 1]!)) continue;
-      const tierDef = def.tiers.find((t) => t.tier === tier);
-      if (!tierDef || tierDef.techTier > save.techTier || !hasBp(save, tierDef.blueprintId) || save.salvage < tierDef.salvageCost) continue;
+  for (const id of AIRFRAME_IDS) {
+    if (save.unlockedAirframes.includes(id)) continue;
+    const cost = AIRFRAME_SALVAGE_COSTS[id];
+    if (cost > 0 && save.salvage >= cost) {
       ready.push({
-        kind: 'module',
+        kind: 'airframe',
         id,
-        tier,
-        name: `${STRINGS_EN.modules[id].name} (${tier.toUpperCase()})`,
-        tab: 'modules',
-        focusId: `${id}-${tier}`,
-        cost: tierDef.salvageCost,
+        name: STRINGS_EN.airframes[id].name,
+        tab: 'loadout',
+        focusId: id,
+        cost,
         currency: 'salvage',
       });
     }
   }
 
-  for (const id of Object.keys(BLUEPRINTS) as BlueprintId[]) {
-    if (save.unlockedBlueprints.includes(id)) continue;
-    const bp = BLUEPRINTS[id];
-    if (bp.target.kind === 'airframe' || bp.techTier > save.techTier || save.blueprintFragments < bp.fragmentsRequired) continue;
-    const targetName =
-      bp.target.kind === 'module'
-        ? STRINGS_EN.modules[bp.target.moduleId].name
-        : STRINGS_EN.evolutions[bp.target.evolutionId].name;
-    ready.push({
-      kind: 'blueprint',
-      id,
-      name: `${targetName} Blueprint`,
-      tab: 'blueprints',
-      focusId: id,
-      cost: bp.fragmentsRequired,
-      currency: 'fragments',
-    });
-  }
-
-  for (const id of Object.keys(AIRFRAME_UNLOCK_RULES) as AirframeId[]) {
-    if (save.unlockedAirframes.includes(id)) continue;
-    const rule = AIRFRAME_UNLOCK_RULES[id];
-    if (rule.techTier > save.techTier || !hasBp(save, rule.blueprintId)) continue;
-    if (rule.salvageCost > 0 && save.salvage >= rule.salvageCost) {
+  for (const id of LIVERY_ORDER) {
+    if (save.unlockedLiveries.includes(id)) continue;
+    const def = LIVERIES[id];
+    if (def.salvageCost > 0 && save.salvage >= def.salvageCost) {
       ready.push({
-        kind: 'airframe',
+        kind: 'livery',
         id,
-        name: STRINGS_EN.airframes[id].name,
-        tab: 'loadout',
-        focusId: id,
-        cost: rule.salvageCost,
+        name: def.name,
+        tab: 'squadron',
+        focusId: `livery-${id}`,
+        cost: def.salvageCost,
         currency: 'salvage',
-      });
-    } else if (rule.fragmentCost > 0 && save.blueprintFragments >= rule.fragmentCost) {
-      ready.push({
-        kind: 'airframe',
-        id,
-        name: STRINGS_EN.airframes[id].name,
-        tab: 'loadout',
-        focusId: id,
-        cost: rule.fragmentCost,
-        currency: 'fragments',
       });
     }
   }
@@ -164,22 +117,62 @@ export function craftableNow(save: ProgressSave): CraftableEntry[] {
   return ready;
 }
 
-/** Closest currently-unaffordable Salvage upgrade (for Debrief progress bar when `craftableNow` is empty). */
-export function nextUpgradeGoal(save: ProgressSave): NextUpgradeGoal | null {
-  let best: NextUpgradeGoal | null = null;
-  const consider = (goal: NextUpgradeGoal): void => {
+/** Closest currently-unaffordable Mirror node or Airframe (falls back to Livery once combat meta is complete). */
+export function nextUpgradeGoal(
+  save: ProgressSaveV3,
+  mirrorNodes?: readonly MirrorHudNode[],
+): NextUpgradeGoal | null {
+  const nodes = resolveNodes(save, mirrorNodes);
+  let bestCore: NextUpgradeGoal | null = null;
+  let bestCosmetic: NextUpgradeGoal | null = null;
+
+  const considerCore = (goal: NextUpgradeGoal): void => {
     if (goal.missing <= 0) return;
-    if (best === null || goal.missing < best.missing) best = goal;
+    if (bestCore === null || goal.missing < bestCore.missing) bestCore = goal;
+  };
+  const considerCosmetic = (goal: NextUpgradeGoal): void => {
+    if (goal.missing <= 0) return;
+    if (bestCosmetic === null || goal.missing < bestCosmetic.missing) bestCosmetic = goal;
   };
 
-  for (const id of Object.keys(EVOLUTIONS) as EvolutionId[]) {
-    if (save.unlockedEvolutions.includes(id)) continue;
-    const def = EVOLUTIONS[id];
-    if (def.techTier > save.techTier || !hasBp(save, def.blueprintId)) continue;
-    consider({
-      name: STRINGS_EN.evolutions[id].name,
-      tab: 'evolutions',
+  for (const node of nodes) {
+    if (node.nextCost === null) continue;
+    considerCore({
+      name: node.name,
+      tab: 'tech_tree',
+      focusId: node.id,
+      cost: node.nextCost,
+      have: save.salvage,
+      missing: node.nextCost - save.salvage,
+      currency: 'salvage',
+    });
+  }
+
+  for (const id of AIRFRAME_IDS) {
+    if (save.unlockedAirframes.includes(id)) continue;
+    const cost = AIRFRAME_SALVAGE_COSTS[id];
+    if (cost <= 0) continue;
+    considerCore({
+      name: STRINGS_EN.airframes[id].name,
+      tab: 'loadout',
       focusId: id,
+      cost,
+      have: save.salvage,
+      missing: cost - save.salvage,
+      currency: 'salvage',
+    });
+  }
+
+  if (bestCore !== null) return bestCore;
+
+  for (const id of LIVERY_ORDER) {
+    if (save.unlockedLiveries.includes(id)) continue;
+    const def = LIVERIES[id];
+    if (def.salvageCost <= 0) continue;
+    considerCosmetic({
+      name: def.name,
+      tab: 'squadron',
+      focusId: `livery-${id}`,
       cost: def.salvageCost,
       have: save.salvage,
       missing: def.salvageCost - save.salvage,
@@ -187,26 +180,5 @@ export function nextUpgradeGoal(save: ProgressSave): NextUpgradeGoal | null {
     });
   }
 
-  for (const id of Object.keys(MODULES) as ModuleId[]) {
-    const def = MODULES[id];
-    const owned = save.unlockedModules[id] ?? [];
-    for (let i = 0; i < TIER_ORDER.length; i++) {
-      const tier = TIER_ORDER[i]!;
-      if (owned.includes(tier)) continue;
-      if (i > 0 && !owned.includes(TIER_ORDER[i - 1]!)) continue;
-      const tierDef = def.tiers.find((t) => t.tier === tier);
-      if (!tierDef || tierDef.techTier > save.techTier || !hasBp(save, tierDef.blueprintId)) continue;
-      consider({
-        name: STRINGS_EN.modules[id].name,
-        tab: 'modules',
-        focusId: `${id}-${tier}`,
-        cost: tierDef.salvageCost,
-        have: save.salvage,
-        missing: tierDef.salvageCost - save.salvage,
-        currency: 'salvage',
-      });
-    }
-  }
-
-  return best;
+  return bestCosmetic;
 }

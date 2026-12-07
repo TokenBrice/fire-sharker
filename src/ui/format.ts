@@ -13,6 +13,7 @@ import {
   type ModuleTier,
   type RetrofitBehaviorDef,
   type RetrofitEffectDef,
+  type SponsorId,
   type WeaponId,
   type WeaponLevel,
 } from '@content/types';
@@ -21,7 +22,16 @@ import { STRINGS_EN } from '@content/strings.en';
 import { SQUADRON_RANK_STEP_AFTER_6, rankFromXp, xpThresholdForRank } from '@content/unlockRules';
 import { WEAPONS } from '@content/weapons';
 import type { PilotStatus } from '@sim/state/world';
-import { BPS_ONE, MAX_WEAPON_LEVEL, P_SUBSTEP_DMG_BONUS_BPS, TICK_HZ, pIconsRequiredForNextTier } from '@sim/constants';
+import {
+  BPS_ONE,
+  MAX_WEAPON_LEVEL,
+  OVERCHARGE_SURPLUS_P_INTERVAL,
+  P_SUBSTEP_CAP_BPS,
+  P_SUBSTEP_DMG_BONUS_BPS,
+  TICK_HZ,
+  pIconsRequiredForNextTier,
+} from '@sim/constants';
+export { pIconsRequiredForNextTier };
 
 /** Short cabinet labels (the string table carries the long marketing names). */
 export const WEAPON_SHORT: Readonly<Record<WeaponId, string>> = {
@@ -32,16 +42,30 @@ export const WEAPON_SHORT: Readonly<Record<WeaponId, string>> = {
   wpn_rail: 'RAIL',
 };
 
-/** Weapon identity colour token (matches the in-playfield shot hue families; WT3B adds lime/cobalt UI tones). */
-export const WEAPON_HUE: Readonly<Record<WeaponId, 'cyan' | 'amber' | 'emerald'>> = {
+/** Weapon identity colour token (matches the 5-path CVD-verified in-playfield shot hue families). */
+export const WEAPON_HUE: Readonly<Record<WeaponId, 'cyan' | 'amber' | 'emerald' | 'lime' | 'cobalt'>> = {
   wpn_spread: 'cyan',
   wpn_flame: 'amber',
   wpn_beam: 'emerald',
-  wpn_seeker: 'emerald',
-  wpn_rail: 'cyan',
+  wpn_seeker: 'lime',
+  wpn_rail: 'cobalt',
 };
 
-export const WEAPON_ORDER: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
+export const WEAPON_ORDER: readonly WeaponId[] = [
+  'wpn_spread',
+  'wpn_flame',
+  'wpn_beam',
+  'wpn_seeker',
+  'wpn_rail',
+];
+
+export const SPONSOR_TONE: Readonly<Record<SponsorId, 'amber' | 'cyan' | 'emerald' | 'cobalt' | 'violet'>> = {
+  inferno: 'amber',
+  volt: 'cyan',
+  ballistics: 'amber',
+  swarm: 'emerald',
+  aegis: 'violet',
+};
 
 export const MODULE_SLOT_ORDER: readonly ModuleSlot[] = ['shield_core', 'wingman', 'ordnance', 'avionics'];
 
@@ -515,10 +539,17 @@ export function nextLevelHint(
   return `NEXT: ${weaponPatternLabel(id, lv + 1)} · ${pIconsRemaining(lv, pProgress, maxLevel)} P`;
 }
 
-/** Active sub-step overdrive bonus in bps (+5% per intermediate P pip). */
+/** Active sub-step overdrive bonus in bps (+4% per intermediate P pip, capped at +10% = 1_000 bps). */
 export function overdriveBps(level: number, pProgress: number, maxLevel: WeaponLevel = MAX_WEAPON_LEVEL): number {
   if (clampLevel(level) >= maxLevel) return 0;
-  return Math.max(0, Math.floor(pProgress)) * P_SUBSTEP_DMG_BONUS_BPS;
+  return Math.min(P_SUBSTEP_CAP_BPS, Math.max(0, Math.floor(pProgress)) * P_SUBSTEP_DMG_BONUS_BPS);
+}
+
+/** Compact Lv 6 Pom Overcharge label (`"POM 2/3"`). */
+export function pomOverchargeLabel(surplusPCount: number, target = OVERCHARGE_SURPLUS_P_INTERVAL): string {
+  const safeTarget = Math.max(1, Math.floor(target));
+  const clamped = Math.max(0, Math.min(safeTarget, Math.floor(surplusPCount)));
+  return `POM ${clamped}/${safeTarget}`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

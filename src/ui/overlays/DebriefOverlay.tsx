@@ -1,17 +1,19 @@
-// Fire Sharker v0.2 — Debrief "Sortie Report" (debrief !== null).
+// Fire Sharker v0.4 — Debrief "Sortie Report" (debrief !== null).
 //
-// Outcome banner · telemetry tiles (SCORE · TIME · BOSS · NO-HIT + KILLS · GRAZES · MAX CHAIN · PEAK LV when
-// provided, with a skippable count-up) · Squadron XP milestone bar · payout ledger · Next-Upgrade Funnel card
-// (`craftableNow` → "CRAFT {NAME} IN HANGAR" deep link, else progress toward `nextUpgradeGoal`) · exit actions.
-// Replay download + deterministic state hash live in a collapsible "Replay & Verification" disclosure.
+// Displays Salvage earned, Contract Bounty bonus (`debrief.contractSalvageBonus`), Hammers & Sponsor
+// Boons taken (`debrief.hammersTaken` / `debrief.boonsTaken`), and Mirror Upgrades Ready count
+// (`snapshot.mirrorNodes.filter(n => n.canAfford).length`). Zero retired XP / Rank / Fragments /
+// Blueprints clutter!
 import { useEffect, useState, type ReactNode } from 'react';
 import type { DebriefSummarySnapshot, GameActions, HudSnapshot } from '@app/hudStore';
+import { BOONS, HAMMERS, SPONSORS } from '@content/boons';
 import { CONTRACTS } from '@content/contracts';
 import { STRINGS_EN } from '@content/strings.en';
+import { MAX_WEAPON_LEVEL } from '@sim/constants';
 import { craftableNow, nextUpgradeGoal, type CraftableEntry } from '../progressModel';
 import { useFocusNav, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Gauge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type IconName, type Tone } from '../kit';
-import { bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore, xpMilestone } from '../format';
+import { SPONSOR_TONE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore } from '../format';
 import { CostTag } from '../viz/CostTag';
 
 export interface DebriefOverlayProps {
@@ -37,7 +39,7 @@ function outcomeBanner(d: DebriefSummarySnapshot): { readonly text: string; read
         return { text: 'CAMPAIGN CLEARED!', sub: 'ALL 6 SECTORS CONQUERED · FULL-CLEAR BONUS CREDITED · THREAT RANKS UNLOCKED', tone: 'emerald' };
       }
       if (sel?.kind === 'drop_in') {
-        return { text: 'DROP-IN CLEARED!', sub: 'FORWARD AIRBASE SORTIE COMPLETE · 50% SALVAGE & XP AWARDED', tone: 'emerald' };
+        return { text: 'DROP-IN CLEARED!', sub: 'FORWARD AIRBASE SORTIE COMPLETE · 50% SALVAGE AWARDED', tone: 'emerald' };
       }
       return { text: 'SECTOR CLEARED!', sub: 'MISSION ACCOMPLISHED · ALL PILOTS RETURN TO BASE', tone: 'emerald' };
     case 'game_over':
@@ -70,7 +72,6 @@ function canAnimate(): boolean {
   return !(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
-/** 0 → 1 progress of the stat count-up (instant when skipped / reduced motion). */
 function useCountUp(skip: boolean): number {
   const [t, setT] = useState(() => (canAnimate() ? 0 : 1));
   useEffect(() => {
@@ -105,10 +106,14 @@ function Tile(p: { readonly icon: IconName; readonly label: string; readonly ton
 }
 
 function pickFunnel(entries: readonly CraftableEntry[]): CraftableEntry | null {
-  // Prefer gear the pilot can feel immediately: evolutions → modules → airframes → blueprints.
-  const rank: Readonly<Record<CraftableEntry['kind'], number>> = { evolution: 0, module: 1, airframe: 2, blueprint: 3 };
+  // Prioritize permanent Mirror Tech Tree upgrades -> Airframes -> Cosmetic Liveries.
+  const rank: Readonly<Record<CraftableEntry['kind'], number>> = { mirror: 0, airframe: 1, livery: 2 };
   let best: CraftableEntry | null = null;
-  for (const e of entries) if (best === null || rank[e.kind] < rank[best.kind] || (rank[e.kind] === rank[best.kind] && e.cost < best.cost)) best = e;
+  for (const e of entries) {
+    if (best === null || rank[e.kind] < rank[best.kind] || (rank[e.kind] === rank[best.kind] && e.cost < best.cost)) {
+      best = e;
+    }
+  }
   return best;
 }
 
@@ -117,11 +122,12 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
   const d = s.debrief;
   const [skip, setSkip] = useState(false);
   const [openMeta, setOpenMeta] = useState(false);
-  const ready = craftableNow(s.save);
+  const save = s.saveV3;
+  const mirrorReadyCount = s.mirrorNodes.filter((n) => n.canAfford).length;
+  const ready = craftableNow(save, s.mirrorNodes);
   const funnel = pickFunnel(ready);
-  const goal = funnel === null ? nextUpgradeGoal(s.save) : null;
+  const goal = funnel === null ? nextUpgradeGoal(save, s.mirrorNodes) : null;
 
-  // Index map: [0 craft] · hangar · again · disclosure · [replay when open]
   const base = funnel !== null ? 1 : 0;
   const IDX_HANGAR = base;
   const IDX_AGAIN = base + 1;
@@ -145,10 +151,11 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
   const banner = outcomeBanner(d);
   const modeTag = sortieModeTag(d);
   const isPractice = d.sortieSelection?.kind === 'boss_practice';
-  const peakMaxLv = d.sortieSelection?.kind === 'drop_in' ? 3 : 4;
   const boss = bossOutcomeLabel(d);
   const r = d.rewards;
-  const xp = xpMilestone(s.save.squadronXp);
+  const contractBonus = d.contractSalvageBonus ?? 0;
+  const hammersTaken = d.hammersTaken ?? [];
+  const boonsTaken = d.boonsTaken ?? [];
 
   return (
     <div
@@ -221,21 +228,43 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
                 </Tile>
               )}
               {d.peakWeaponLevel !== undefined && (
-                <Tile icon="powerUp" label="PEAK LV" tone={d.peakWeaponLevel >= peakMaxLv ? 'amber' : 'cyan'} testId="debrief-peak-lv">
-                  {d.peakWeaponLevel >= peakMaxLv ? 'MAX' : `LV ${d.peakWeaponLevel}`}
+                <Tile icon="powerUp" label="PEAK LV" tone={d.peakWeaponLevel >= MAX_WEAPON_LEVEL ? 'amber' : 'cyan'} testId="debrief-peak-lv">
+                  {d.peakWeaponLevel >= MAX_WEAPON_LEVEL ? 'MAX' : `LV ${d.peakWeaponLevel}`}
                 </Tile>
               )}
             </div>
 
-            <div className="fs-xp" aria-label="Squadron XP">
-              <div className="fs-xp-head">
-                <span className="fs-readout-label">SQUADRON RANK {String(s.save.squadronRank).padStart(2, '0')}</span>
+            {/* Hammers & Boons Run Build Recap */}
+            <section className="fs-debrief-build" aria-label="Sortie build" data-testid="debrief-build">
+              <div className="fs-debrief-build-head">
+                <span className="fs-readout-label">RUN BUILD · HAMMERS &amp; SPONSOR BOONS</span>
                 <span className="fs-dim">
-                  {formatCount(xp.into)} / {formatCount(xp.span)} XP TO NEXT MILESTONE
+                  {hammersTaken.length} HAMMER{hammersTaken.length === 1 ? '' : 'S'} · {boonsTaken.length} BOON{boonsTaken.length === 1 ? '' : 'S'}
                 </span>
               </div>
-              <Gauge percent={xp.percent} tone="cyan" segments={20} label="Squadron XP" testId="debrief-xp-bar" />
-            </div>
+              {hammersTaken.length > 0 || boonsTaken.length > 0 ? (
+                <ul className="fs-build-chips">
+                  {hammersTaken.map((h) => (
+                    <li key={`${h.weaponId}-${h.hammerId}`} className="is-hammer">
+                      <Icon name="hammer" size={10} /> {(HAMMERS[h.hammerId]?.name ?? h.hammerId).toUpperCase()}
+                    </li>
+                  ))}
+                  {boonsTaken.map((entry) => {
+                    const def = BOONS[entry.boonId];
+                    const sp = def ? SPONSORS[def.sponsorId] : null;
+                    const tone = def ? SPONSOR_TONE[def.sponsorId] : 'cyan';
+                    return (
+                      <li key={entry.boonId} className={cx('is-boon', `tone-${tone}`, def?.isDuo && 'is-duo')}>
+                        {sp !== null && <em>{sp.shortName}</em>} {(def?.name ?? entry.boonId).toUpperCase()}{' '}
+                        <span>{def?.isDuo ? 'DUO' : `RK ${entry.rank}`}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <span className="fs-dim fs-mini">NO HAMMERS OR BOONS DRAFTED THIS SORTIE</span>
+              )}
+            </section>
           </section>
 
           <aside className="fs-debrief-side">
@@ -250,34 +279,24 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
               </h3>
               <div className="fs-ledger-row is-salvage">
                 <span>
-                  <Icon name="salvage" size={14} /> {STRINGS_EN.hangar.salvage}
+                  <Icon name="salvage" size={14} /> {STRINGS_EN.hangar.salvage} EARNED
                 </span>
                 <b data-testid="debrief-salvage">+{formatCount(counted(r.salvage, t))}</b>
               </div>
-              <div className="fs-ledger-row is-xp">
-                <span>
-                  <Icon name="star" size={14} /> SQUADRON {STRINGS_EN.debrief.xp}
-                </span>
-                <b data-testid="debrief-xp">+{formatCount(counted(r.squadronXp, t))}</b>
-              </div>
-              <div className="fs-ledger-row is-frag">
-                <span>
-                  <Icon name="fragment" size={14} /> {STRINGS_EN.hud.fragments}
-                </span>
-                <b data-testid="debrief-fragments">+{r.blueprintFragments}</b>
-              </div>
-              {r.newBlueprints.length > 0 && (
-                <div className="fs-new-bps" data-testid="debrief-new-blueprints">
-                  <span className="fs-readout-label">NEW BLUEPRINTS</span>
-                  <ul>
-                    {r.newBlueprints.map((id) => (
-                      <li key={id}>
-                        <Badge tone="violet">UNLOCKED</Badge> {STRINGS_EN.blueprints[id].name.toUpperCase()}
-                      </li>
-                    ))}
-                  </ul>
+              {contractBonus > 0 && (
+                <div className="fs-ledger-row is-bounty" data-testid="debrief-contract-bonus">
+                  <span>
+                    <Icon name="target" size={14} /> CONTRACT BOUNTY
+                  </span>
+                  <b>+{formatCount(counted(contractBonus, t))}</b>
                 </div>
               )}
+              <div className="fs-ledger-row is-mirror" data-testid="debrief-mirror-ready" data-count={mirrorReadyCount}>
+                <span>
+                  <Icon name="craft" size={14} /> MIRROR UPGRADES READY
+                </span>
+                <b className={mirrorReadyCount > 0 ? 'tone-amber' : 'fs-dim'}>{mirrorReadyCount}</b>
+              </div>
               {d.completedContracts !== undefined && d.completedContracts.length > 0 && (
                 <div className="fs-new-bps" data-testid="debrief-completed-contracts">
                   <span className="fs-readout-label">CONTRACTS CLEARED</span>
@@ -300,7 +319,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
                     <Icon name="craft" size={12} /> UPGRADE READY{ready.length > 1 ? ` · ${ready.length} AVAILABLE` : ''}
                   </span>
                   <span className="fs-funnel-name">{funnel.name.toUpperCase()}</span>
-                  <CostTag cost={funnel.cost} currency={funnel.currency} have={funnel.currency === 'salvage' ? s.save.salvage : s.save.blueprintFragments} />
+                  <CostTag cost={funnel.cost} currency="salvage" have={save.salvage} />
                   <NavButton
                     nav={nav.getItemProps(0, { zone: 'funnel' })}
                     className="fs-btn-cta fs-btn-wide"
@@ -310,7 +329,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
                       actions.openHangar({ tab: funnel.tab, focusId: funnel.focusId });
                     }}
                   >
-                    <Icon name="craft" size={14} /> CRAFT {funnel.name.toUpperCase()} IN HANGAR
+                    <Icon name="craft" size={14} /> UNLOCK {funnel.name.toUpperCase()} IN HANGAR
                   </NavButton>
                 </>
               ) : goal !== null ? (
@@ -318,12 +337,12 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
                   <span className="fs-kicker">NEXT UPGRADE</span>
                   <span className="fs-funnel-name">{goal.name.toUpperCase()}</span>
                   <Gauge percent={(goal.have * 100) / Math.max(1, goal.cost)} tone="amber" segments={12} label="Progress to next upgrade" testId="debrief-goal-bar" />
-                  <CostTag cost={goal.cost} currency={goal.currency} have={goal.have} />
+                  <CostTag cost={goal.cost} currency="salvage" have={goal.have} />
                 </>
               ) : (
                 <>
-                  <span className="fs-kicker">ARSENAL COMPLETE</span>
-                  <span className="fs-funnel-name">EVERY FIELD-READY UPGRADE CRAFTED</span>
+                  <span className="fs-kicker">HANGAR COMPLETE</span>
+                  <span className="fs-funnel-name">ALL MIRROR NODES &amp; AIRFRAMES UNLOCKED</span>
                 </>
               )}
             </section>
@@ -391,7 +410,6 @@ function navAttrs(n: NavProps) {
   };
 }
 
-/** Replay download: a nav item only while the disclosure is open; always present in the DOM for test hooks. */
 function ReplayButton(p: { readonly nav: NavProps | null; readonly hasReplay: boolean; readonly onDownload: () => void }) {
   const label = (
     <>

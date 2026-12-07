@@ -282,10 +282,10 @@ describe('blocked 2P launches + Pause disconnect warning', () => {
     expect(isCoopInputBlocked('coop', VALID_KB_PAD)).toBe(false);
   });
 
-  it('title: invalid 2P disables all 3 starter-weapon LAUNCH buttons', () => {
+  it('title: invalid 2P disables all 5 weapon LAUNCH buttons', () => {
     const actions = mockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ mode: 'coop', coopInputStatus: MISSING_P2 }), actions }));
-    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam']) {
+    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']) {
       const btn = byId(c, `weapon-${id}`);
       expect(btn.getAttribute('aria-disabled')).toBe('true');
       expect(btn.textContent).toContain('NEED 2P INPUT');
@@ -348,10 +348,12 @@ const tap = (k: string): void => {
 
 function pausedSnapshot(patch: Partial<HudSnapshot> = {}): HudSnapshot {
   const base = makeHudSnapshot();
+  const settings = { ...base.saveV3.settings, masterVolume: 0.5, muted: false };
   return makeHudSnapshot({
     screen: 'combat',
     paused: true,
-    save: { ...base.save, settings: { ...base.save.settings, masterVolume: 0.5, muted: false } },
+    save: { ...base.save, settings },
+    saveV3: { ...base.saveV3, settings },
     ...patch,
   });
 }
@@ -396,11 +398,168 @@ describe('Pause (2-column command modal)', () => {
     expect(actions.playUiCue).toHaveBeenCalledWith('ui_error');
   });
 
-  it('shows the live run summary next to the menu', () => {
-    const c = mount(createElement(PauseOverlay, { snapshot: pausedSnapshot({ score: 12_345 }), actions: mockActions() }));
+  it('shows the live run summary, Hammers & Sponsor Boons list, and audioAlerts toggle next to the menu', () => {
+    const actions = mockActions();
+    const base = pausedSnapshot({ score: 12_345 });
+    const snap: HudSnapshot = {
+      ...base,
+      pilots: [
+        {
+          ...base.pilots[0],
+          boons: [{ boonId: 'boon_inferno_cinder_shots', rarity: 'rare', rank: 2 }],
+          build: {
+            ...base.pilots[0].build,
+            hammers: [{ weaponId: 'wpn_spread', hammerId: 'ham1_spread_flak' }],
+            sponsorCounts: { inferno: 1 },
+            totalBoons: 1,
+          },
+        },
+        base.pilots[1],
+      ],
+    };
+    const c = mount(createElement(PauseOverlay, { snapshot: snap, actions }));
     expect(byId(c, 'pause-summary')).toBeTruthy();
     expect(byId(c, 'pause-weapons-p1').textContent).toContain('LV 1');
+    expect(byId(c, 'pause-build-p1').textContent).toContain('FLAK');
+    expect(byId(c, 'pause-build-p1').textContent).toContain('CINDER');
     expect(byId(c, 'abort-note')).toBeTruthy();
+    // Audio Alert Banners toggle works in place (defaults true -> flips false).
+    act(() => byId(c, 'pause-audio-alerts').focus());
+    tap('ArrowRight');
+    expect(actions.updateSettings).toHaveBeenLastCalledWith({ audioAlertBanners: false });
+  });
+});
+
+describe('v0.4 Sponsor-Crested Boon / Hammer / Duo Draft Picker', () => {
+  it('solo Boon & Duo draft reads snapshot.draftOffer, renders Sponsor crests + ranks, and dispatches submitDraftPick', () => {
+    const actions = mockActions();
+    const base = makeHudSnapshot({ screen: 'combat', phase: 'RetrofitOffer' });
+    const snap = makeHudSnapshot({
+      screen: 'combat',
+      phase: 'RetrofitOffer',
+      pilots: [
+        {
+          ...base.pilots[0],
+          boons: [{ boonId: 'boon_inferno_cinder_shots', rarity: 'common', rank: 1 }],
+        },
+        base.pilots[1],
+      ],
+      draftOffer: {
+        ...base.draftOffer,
+        active: true,
+        draftKind: 'boon',
+        isBossDraft: true,
+        pickIndex: 1,
+        draftTotal: 2,
+        pendingQueue: ['boon'],
+        sharedRerollsRemaining: 2,
+        options: [
+          [
+            { kind: 'boon', id: 'boon_inferno_cinder_shots', sponsorId: 'inferno', weaponId: null, rarity: 'rare', nextRank: 2 },
+            { kind: 'boon', id: 'boon_volt_static_arc', sponsorId: 'volt', weaponId: null, rarity: 'heroic', nextRank: 1 },
+            { kind: 'boon', id: 'duo_plasma_storm', sponsorId: 'inferno', weaponId: null, rarity: 'duo', nextRank: 1 },
+          ],
+          [],
+        ],
+        confirmed: [false, false],
+        chosen: [null, null],
+      },
+    });
+    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions }));
+    expect(byId(c, 'retrofit-crate').textContent).toContain('SPONSOR BOON DRAFT');
+    expect(byId(c, 'boss-draft-badge').textContent).toContain('BOSS REWARD');
+    expect(byId(c, 'retrofit-draft-progress').textContent).toBe('DRAFT 1/2');
+    expect(byId(c, 'retrofit-option-0').textContent).toContain('INFERNO');
+    expect(byId(c, 'retrofit-option-0').textContent).toContain('RANK 1 → 2');
+    expect(byId(c, 'retrofit-option-1').textContent).toContain('HEROIC');
+    expect(byId(c, 'retrofit-option-2').textContent).toContain('DUO SYNERGY');
+    expect(byId(c, 'retrofit-option-0').querySelector('.is-boss-draft')).not.toBeNull();
+
+    click(c, 'retrofit-option-1');
+    expect(actions.submitDraftPick).toHaveBeenNthCalledWith(1, 0, 'pick_1');
+    click(c, 'retrofit-reroll');
+    expect(actions.submitDraftPick).toHaveBeenNthCalledWith(2, 0, 'reroll');
+    expect(actions.submitRetrofitAction).not.toHaveBeenCalled();
+  });
+
+  it('solo Weapon Hammer draft renders Hammer anvil cards and dispatches submitDraftPick', () => {
+    const actions = mockActions();
+    const base = makeHudSnapshot();
+    const snap = makeHudSnapshot({
+      screen: 'combat',
+      phase: 'RetrofitOffer',
+      draftOffer: {
+        ...base.draftOffer,
+        active: true,
+        draftKind: 'hammer_1',
+        isBossDraft: false,
+        pickIndex: 1,
+        draftTotal: 1,
+        pendingQueue: [],
+        sharedRerollsRemaining: 1,
+        options: [
+          [
+            { kind: 'hammer_1', id: 'ham1_spread_flak', sponsorId: null, weaponId: 'wpn_spread', rarity: 'common', nextRank: 1 },
+            { kind: 'hammer_1', id: 'ham1_spread_buckshot', sponsorId: null, weaponId: 'wpn_spread', rarity: 'common', nextRank: 1 },
+            { kind: 'hammer_1', id: 'ham1_spread_ricochet', sponsorId: null, weaponId: 'wpn_spread', rarity: 'common', nextRank: 1 },
+          ],
+          [],
+        ],
+        confirmed: [false, false],
+        chosen: [null, null],
+      },
+    });
+    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions }));
+    expect(byId(c, 'retrofit-crate').textContent).toContain('WEAPON HAMMER #1');
+    expect(byId(c, 'retrofit-option-0').querySelector('[data-draft-kind="hammer_1"]')).not.toBeNull();
+    click(c, 'retrofit-option-2');
+    expect(actions.submitDraftPick).toHaveBeenCalledWith(0, 'pick_2');
+  });
+
+  it('2P dual-pane Boon draft renders a single Shared Reroll in the footer and compact 1-line BuildStrips', () => {
+    const actions = mockActions();
+    const base = makeHudSnapshot();
+    const snap = makeHudSnapshot({
+      screen: 'combat',
+      mode: 'coop',
+      phase: 'RetrofitOffer',
+      coopInputStatus: VALID_KB_PAD,
+      pilots: [{ ...base.pilots[0], status: 'Alive' }, { ...base.pilots[1], status: 'Alive' }],
+      draftOffer: {
+        ...base.draftOffer,
+        active: true,
+        draftKind: 'boon',
+        isBossDraft: false,
+        pickIndex: 1,
+        draftTotal: 1,
+        pendingQueue: [],
+        sharedRerollsRemaining: 2,
+        options: [
+          [
+            { kind: 'boon', id: 'boon_inferno_cinder_shots', sponsorId: 'inferno', weaponId: null, rarity: 'common', nextRank: 1 },
+            { kind: 'boon', id: 'boon_volt_static_arc', sponsorId: 'volt', weaponId: null, rarity: 'rare', nextRank: 1 },
+            { kind: 'boon', id: 'boon_aegis_reinforced_cell', sponsorId: 'aegis', weaponId: null, rarity: 'common', nextRank: 1 },
+          ],
+          [
+            { kind: 'boon', id: 'boon_swarm_flank_turrets', sponsorId: 'swarm', weaponId: null, rarity: 'common', nextRank: 1 },
+            { kind: 'boon', id: 'boon_ballistics_armor_breaker', sponsorId: 'ballistics', weaponId: null, rarity: 'rare', nextRank: 1 },
+            { kind: 'boon', id: 'boon_inferno_napalm_barrage', sponsorId: 'inferno', weaponId: null, rarity: 'common', nextRank: 1 },
+          ],
+        ],
+        confirmed: [false, false],
+        chosen: [null, null],
+      },
+    });
+    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions }));
+    expect(byId(c, 'shared-rerolls').textContent).toContain('SHARED REROLLS: 2');
+    expect(byId(c, 'retrofit-build-p1').classList.contains('is-compact')).toBe(true);
+    expect(byId(c, 'retrofit-build-p2').classList.contains('is-compact')).toBe(true);
+    // Single shared footer reroll bar — zero duplicated reroll rows inside the 2P columns.
+    expect(c.querySelectorAll('.fs-rf-col .fs-rf-reroll')).toHaveLength(0);
+    click(c, 'retrofit-reroll-p1');
+    expect(actions.submitDraftPick).toHaveBeenNthCalledWith(1, 0, 'reroll');
+    click(c, 'retrofit-reroll-p2');
+    expect(actions.submitDraftPick).toHaveBeenNthCalledWith(2, 1, 'reroll');
   });
 });
 
@@ -446,44 +605,70 @@ function debriefSnapshot(salvage: number): HudSnapshot {
       clearedBossIds: [],
       reachedBossIds: [],
     },
+    contractSalvageBonus: 150,
+    boonsTaken: [{ boonId: 'boon_inferno_cinder_shots', rarity: 'rare', rank: 2 }],
+    hammersTaken: [{ weaponId: 'wpn_spread', hammerId: 'ham1_spread_flak' }],
     hasReplay: true,
     kills: 87,
     grazes: 140,
-    peakWeaponLevel: 4,
+    peakWeaponLevel: 6,
   };
-  return makeHudSnapshot({ screen: 'combat', debrief, save: { ...base.save, salvage } });
+  return makeHudSnapshot({
+    screen: 'combat',
+    debrief,
+    pilots: [
+      {
+        ...base.pilots[0],
+        boons: [{ boonId: 'boon_inferno_cinder_shots', rarity: 'rare', rank: 2 }],
+        build: {
+          ...base.pilots[0].build,
+          hammers: [{ weaponId: 'wpn_spread', hammerId: 'ham1_spread_flak' }],
+          sponsorCounts: { inferno: 1 },
+          totalBoons: 1,
+        },
+      },
+      base.pilots[1],
+    ],
+    save: { ...base.save, salvage },
+    saveV3: { ...base.saveV3, salvage },
+  });
 }
 
-describe('Debrief Sortie Report', () => {
-  it('funnels an affordable upgrade straight into the Hangar deep link', () => {
+describe('Debrief Sortie Report (v0.4 Salvage & Mirror)', () => {
+  it('funnels an affordable Mirror upgrade straight into the Tech Tree Hangar deep link', () => {
     const actions = mockActions();
     const c = mount(createElement(DebriefOverlay, { snapshot: debriefSnapshot(1_000_000), actions }));
     const craft = byId(c, 'debrief-craft');
-    expect(craft.textContent).toContain('CRAFT BACKDRAFT IN HANGAR');
+    expect(craft.textContent).toContain('UNLOCK DUAL HARDPOINT MOUNT IN HANGAR');
     click(c, 'debrief-craft');
-    expect(actions.openHangar).toHaveBeenCalledWith({ tab: 'evolutions', focusId: 'evol_flame_backdraft' });
+    expect(actions.openHangar).toHaveBeenCalledWith({ tab: 'tech_tree', focusId: 'mirror_dual_hardpoint' });
     // The plain hangar exit keeps its legacy hook.
     click(c, 'debrief-hangar');
     expect(actions.openHangar).toHaveBeenLastCalledWith();
   });
 
-  it('without an affordable upgrade it shows progress toward the next goal', () => {
+  it('without an affordable upgrade it shows progress toward the next Mirror node', () => {
     const c = mount(createElement(DebriefOverlay, { snapshot: debriefSnapshot(30), actions: mockActions() }));
     expect(c.querySelector('[data-testid="debrief-craft"]')).toBeNull();
-    expect(byId(c, 'debrief-funnel').textContent).toContain('BACKDRAFT');
-    expect(byId(c, 'debrief-funnel').textContent).toContain('NEED 90 MORE');
+    expect(byId(c, 'debrief-funnel').textContent).toContain('DUAL HARDPOINT MOUNT');
+    expect(byId(c, 'debrief-funnel').textContent).toContain('NEED 120 MORE');
   });
 
-  it('keeps every legacy hook, rich telemetry, and tucks replay + hash in a disclosure', () => {
+  it('displays Salvage, Contract Bounty, Hammers & Boons, Mirror Ready count, zero XP/Fragments clutter, and tucks replay + hash in a disclosure', () => {
     const actions = mockActions();
-    const c = mount(createElement(DebriefOverlay, { snapshot: debriefSnapshot(0), actions }));
+    const c = mount(createElement(DebriefOverlay, { snapshot: debriefSnapshot(500), actions }));
     expect(byId(c, 'debrief-outcome').getAttribute('data-outcome')).toBe('victory');
-    for (const id of ['debrief-score', 'debrief-time', 'debrief-boss', 'debrief-nohit', 'debrief-payout', 'debrief-salvage', 'debrief-xp', 'debrief-fragments']) {
+    for (const id of ['debrief-score', 'debrief-time', 'debrief-boss', 'debrief-nohit', 'debrief-payout', 'debrief-salvage', 'debrief-contract-bonus', 'debrief-mirror-ready', 'debrief-build']) {
       expect(byId(c, id)).toBeTruthy();
     }
+    expect(c.querySelector('[data-testid="debrief-xp"]')).toBeNull();
+    expect(c.querySelector('[data-testid="debrief-fragments"]')).toBeNull();
     expect(byId(c, 'debrief-kills').textContent).toBe('87');
     expect(byId(c, 'debrief-peak-lv').textContent).toBe('MAX');
     expect(byId(c, 'debrief-salvage').textContent).toBe('+180');
+    expect(byId(c, 'debrief-contract-bonus').textContent).toContain('+150');
+    expect(byId(c, 'debrief-build').textContent).toContain('FLAK');
+    expect(byId(c, 'debrief-build').textContent).toContain('CINDER');
     const details = byId(c, 'debrief-hash').closest('details');
     expect(details).not.toBeNull();
     expect(details?.contains(byId(c, 'debrief-replay'))).toBe(true);
@@ -510,19 +695,30 @@ describe('Title / Pause micro-polish', () => {
   });
 });
 
-describe('WT5A Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', () => {
-  it('Title mounts 3-way SORTIE TYPE inside fs-title-mode and shows conditional Threat / Drop-In / Boss Practice sub-pickers', () => {
+describe('WT5A + v0.4 5-Weapon Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', () => {
+  it('Title mounts 5 weapons, compact bottom Hangar bar with [H] shortcut, 3-way SORTIE TYPE, and v0.4 Drop-In/Boss Practice sub-pickers', () => {
     const actions = mockActions();
     const base = makeHudSnapshot();
-    const unlockedSave = {
-      ...base.save,
+    const unlockedSaveV3 = {
+      ...base.saveV3,
+      salvage: 260,
       threatRankUnlocked: true,
       unlockedActCiphers: 2,
       unlockedBossPractice: ['boss_s1_colossus', 'boss_s4_twin_leviathan'] as const,
-      squadronRank: 4,
-      squadronXp: 1_000,
     };
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ save: unlockedSave }), actions }));
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ saveV3: unlockedSaveV3 }), actions }));
+
+    // All 5 weapons unlocked on Flight Deck + compact bottom Hangar bar with Mirror ready count.
+    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']) {
+      expect(byId(c, `weapon-${id}`)).toBeTruthy();
+    }
+    expect(byId(c, 'hangar-bar')).toBeTruthy();
+    expect(byId(c, 'title-salvage').textContent).toBe('260');
+    expect(Number(byId(c, 'upgrades-ready').getAttribute('data-count'))).toBeGreaterThan(0);
+
+    // [H] shortcut opens Hangar.
+    tap('h');
+    expect(actions.openHangar).toHaveBeenCalledTimes(1);
 
     // 3-way segmented control lives inside fs-title-mode.
     const modeBox = c.querySelector('.fs-title-mode')!;
@@ -534,35 +730,38 @@ describe('WT5A Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', (
     expect(c.querySelector('[data-testid="sortie-sub-campaign"]')).not.toBeNull();
     click(c, 'threat-rank-3');
     expect(byId(c, 'threat-rank-info').textContent).toContain('3.90×');
-    click(c, 'weapon-wpn_flame');
+    click(c, 'weapon-wpn_seeker');
     expect(actions.startSortie).toHaveBeenCalledWith({
       mode: 'solo',
-      p1PrimaryWeapon: 'wpn_flame',
+      p1PrimaryWeapon: 'wpn_seeker',
       sortie: { kind: 'campaign', threatRank: 3 },
     });
 
-    // Switch to Drop-In -> select Act III -> launch.
+    // Switch to Drop-In -> displays PAR LV 4 / PAR LV 5 -> select Act III -> launch with Rail.
     click(c, 'sortie-type-drop_in');
     expect(c.querySelector('[data-testid="sortie-sub-drop_in"]')).not.toBeNull();
+    expect(byId(c, 'dropin-act-2').textContent).toContain('PAR LV 4');
+    expect(byId(c, 'dropin-act-3').textContent).toContain('PAR LV 5');
     click(c, 'dropin-act-3');
-    click(c, 'weapon-wpn_beam');
+    click(c, 'weapon-wpn_rail');
     expect(actions.startSortie).toHaveBeenLastCalledWith({
       mode: 'solo',
-      p1PrimaryWeapon: 'wpn_beam',
+      p1PrimaryWeapon: 'wpn_rail',
       sortie: { kind: 'drop_in', act: 3 },
     });
 
-    // Switch to Boss Practice -> select boss, Phase 2, Weapon Lv 4 -> launch.
+    // Switch to Boss Practice -> select S4 Twin Leviathan (PAR LV 5), Phase 3, Weapon Lv 6 -> launch.
     click(c, 'sortie-type-boss_practice');
     expect(c.querySelector('[data-testid="sortie-sub-boss_practice"]')).not.toBeNull();
     click(c, 'practice-boss-boss_s4_twin_leviathan');
-    click(c, 'practice-phase-2');
-    click(c, 'practice-lv-4');
+    expect(byId(c, 'practice-par-badge').textContent).toContain('PAR LV 5');
+    click(c, 'practice-phase-3');
+    click(c, 'practice-lv-6');
     click(c, 'weapon-wpn_spread');
     expect(actions.startSortie).toHaveBeenLastCalledWith({
       mode: 'solo',
       p1PrimaryWeapon: 'wpn_spread',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s4_twin_leviathan', phase: 2, weaponLevel: 4 },
+      sortie: { kind: 'boss_practice', bossId: 'boss_s4_twin_leviathan', phase: 3, weaponLevel: 6 },
     });
   });
 
@@ -639,7 +838,7 @@ describe('WT5A Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', (
     expect(byId(c1, 'debrief-completed-contracts').textContent).toContain('GHOST FLIGHT');
   });
 
-  it('WT5-Rem-UI P0-1: Title TITLE_ZONES traversal (top <-> mode <-> submode <-> deck <-> checkpoint) & discarding checkpoint via Enter never leaves BODY focus or unmounted index holes', () => {
+  it('WT5-Rem-UI P0-1: Title TITLE_ZONES traversal (top <-> mode <-> submode <-> deck <-> hangar <-> checkpoint) & discarding checkpoint via Enter never leaves BODY focus or duplicate/hole indices', () => {
     const rect = (x: number, y: number, w = 100, h = 32) => ({ x, y, w, h });
     const RECTS: Record<string, ReturnType<typeof rect>> = {
       'open-options': rect(900, 20),
@@ -654,12 +853,14 @@ describe('WT5A Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', (
       'threat-rank-3': rect(580, 150),
       'threat-rank-4': rect(640, 150),
       'threat-rank-5': rect(700, 150),
-      'weapon-wpn_spread': rect(200, 320),
-      'weapon-wpn_flame': rect(400, 320),
-      'weapon-wpn_beam': rect(600, 320),
-      'open-hangar': rect(800, 320),
-      'resume-checkpoint': rect(400, 500),
-      'discard-checkpoint': rect(560, 500),
+      'weapon-wpn_spread': rect(120, 320),
+      'weapon-wpn_flame': rect(340, 320),
+      'weapon-wpn_beam': rect(560, 320),
+      'weapon-wpn_seeker': rect(780, 320),
+      'weapon-wpn_rail': rect(1000, 320),
+      'open-hangar': rect(1000, 440),
+      'resume-checkpoint': rect(400, 520),
+      'discard-checkpoint': rect(560, 520),
     };
     const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const r = RECTS[this.getAttribute('data-testid') ?? ''] ?? rect(-4000, -4000, 1, 1);
@@ -669,10 +870,10 @@ describe('WT5A Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', (
     try {
       const base = makeHudSnapshot();
       let hasCheckpoint = true;
-      const unlockedSave = {
-        ...base.save,
+      const unlockedSaveV3 = {
+        ...base.saveV3,
         threatRankUnlocked: true,
-        p1Loadout: { ...base.save.p1Loadout, primaryWeaponId: 'wpn_flame' as const },
+        p1Loadout: { ...base.saveV3.p1Loadout, primaryWeaponId: 'wpn_flame' as const },
       };
       const actions = mockActions();
       vi.mocked(actions.discardCheckpoint).mockImplementation(() => {
@@ -680,7 +881,7 @@ describe('WT5A Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', (
       });
       const makeSnap = () =>
         makeHudSnapshot({
-          save: unlockedSave,
+          saveV3: unlockedSaveV3,
           hasResumableCheckpoint: hasCheckpoint,
           checkpointSectorId: hasCheckpoint ? 'sec_2_azure_armada' : null,
         });
@@ -688,17 +889,21 @@ describe('WT5A Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', (
       const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeSnap(), actions }));
       const activeId = (): string | null => (document.activeElement as HTMLElement | null)?.getAttribute('data-testid') ?? null;
 
-      // Verify contiguous indices with zero holes (0..N-1).
+      // Verify contiguous indices with zero duplicates and zero holes (0..N-1).
       const navIndices = () =>
         [...c.querySelectorAll<HTMLElement>('[data-nav-index]')]
           .map((el) => Number(el.getAttribute('data-nav-index')))
           .sort((a, b) => a - b);
       expect(navIndices()).toEqual(Array.from({ length: navIndices().length }, (_, i) => i));
+      // Hangar bar index follows the 5 weapon cards cleanly (index 5).
+      expect(Number(byId(c, 'open-hangar').getAttribute('data-nav-index'))).toBe(5);
 
       // Initial focus starts on resume-checkpoint when a checkpoint is banked.
       expect(activeId()).toBe('resume-checkpoint');
 
-      // Directional traversal: checkpoint -> deck -> submode -> mode -> top -> back down to checkpoint.
+      // Directional traversal: checkpoint -> hangar -> deck -> submode -> mode -> top -> back down to checkpoint.
+      tap('ArrowUp');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('hangar');
       tap('ArrowUp');
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('deck');
       tap('ArrowUp');
@@ -713,6 +918,8 @@ describe('WT5A Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', (
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('submode');
       tap('ArrowDown');
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('deck');
+      tap('ArrowDown');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('hangar');
       tap('ArrowDown');
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('checkpoint');
 
@@ -763,38 +970,35 @@ describe('WT5A Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', (
     }
   });
 
-  it('WT5-Rem-UI polish: locked Boss Practice Phase & Level pills emit ui_error when activated', () => {
+  it('v0.4 Boss Practice: zero Squadron Rank gate — ALL Phases 1/2/3 immediately available and Weapon Level floored at PAR_BUILD_BY_SECTOR..6', () => {
     const actions = mockActions();
     const base = makeHudSnapshot();
-    const rank1Save = {
-      ...base.save,
-      squadronRank: 1,
-      unlockedBossPractice: ['boss_s1_colossus'] as const,
+    const practiceSaveV3 = {
+      ...base.saveV3,
+      unlockedBossPractice: ['boss_s4_twin_leviathan'] as const,
     };
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ save: rank1Save }), actions }));
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ saveV3: practiceSaveV3 }), actions }));
     click(c, 'sortie-type-boss_practice');
-    vi.mocked(actions.playUiCue).mockClear();
 
-    // Phase 2 (requires Rank 2) & Lv 4 (requires Rank 4) are locked and emit ui_error on click & keyboard Enter.
-    const ph2 = byId(c, 'practice-phase-2');
-    const lv4 = byId(c, 'practice-lv-4');
-    expect(ph2.getAttribute('aria-disabled')).toBe('true');
-    expect(lv4.getAttribute('aria-disabled')).toBe('true');
+    // All Phases 1, 2, 3 are immediately enabled (zero Squadron Rank gate).
+    for (const ph of [1, 2, 3]) {
+      expect(byId(c, `practice-phase-${ph}`).getAttribute('aria-disabled')).toBeNull();
+    }
+    // S4 Twin Leviathan par level is 5 -> levels 5..6 are offered and enabled, levels 1..4 are omitted.
+    expect(byId(c, 'practice-par-badge').textContent).toContain('PAR LV 5');
+    expect(c.querySelector('[data-testid="practice-lv-1"]')).toBeNull();
+    expect(c.querySelector('[data-testid="practice-lv-4"]')).toBeNull();
+    for (const lv of [5, 6]) {
+      expect(byId(c, `practice-lv-${lv}`).getAttribute('aria-disabled')).toBeNull();
+    }
 
-    click(c, 'practice-phase-2');
-    expect(actions.playUiCue).toHaveBeenLastCalledWith('ui_error');
-    vi.mocked(actions.playUiCue).mockClear();
-
-    act(() => lv4.focus());
-    tap('Enter');
-    expect(actions.playUiCue).toHaveBeenLastCalledWith('ui_error');
-
-    // Launch still uses Phase 1 / Lv 3 (locked selections did not mutate state).
-    click(c, 'weapon-wpn_spread');
+    click(c, 'practice-phase-3');
+    click(c, 'practice-lv-5');
+    click(c, 'weapon-wpn_seeker');
     expect(actions.startSortie).toHaveBeenLastCalledWith({
       mode: 'solo',
-      p1PrimaryWeapon: 'wpn_spread',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 3 },
+      p1PrimaryWeapon: 'wpn_seeker',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s4_twin_leviathan', phase: 3, weaponLevel: 5 },
     });
   });
 });

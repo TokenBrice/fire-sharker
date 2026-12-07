@@ -15,6 +15,7 @@ export function App() {
   );
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const inCombat = snapshot.screen === 'combat';
+  const settings = snapshot.saveV3.settings;
 
   useEffect(() => {
     void controller.init();
@@ -39,5 +40,14 @@ export function App() {
   } else {
     body = <WeaponSelectOverlay snapshot={snapshot} actions={controller.actions} />;
   }
-  return body;
+
+  return (
+    <div
+      className="fs-root fs-app-shell"
+      data-reduced-flash={settings.reducedFlash ? 'on' : 'off'}
+      data-cvd={settings.colorBlindMode}
+    >
+      {body}
+    </div>
+  );
 }
