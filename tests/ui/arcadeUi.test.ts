@@ -47,7 +47,18 @@ import {
 } from '@ui/format';
 import { RETROFITS } from '@content/retrofits';
 import { craftableNow, nextUpgradeGoal } from '@ui/progressModel';
-import { PREVIEW_LEVELS, PatternSim, patternFrameAt, simulatedReachPx, weaponProfile, weaponReach } from '@ui/viz/patternModel';
+import {
+  PREVIEW_LEVELS,
+  PatternSim,
+  computeFlamerSweepOffsetAng,
+  flamerInitialTickForPrewarm,
+  patternFrameAt,
+  simulatedReachPx,
+  weaponProfile,
+  weaponReach,
+} from '@ui/viz/patternModel';
+import { COMBAT_CONTROLS } from '@ui/overlays/OptionsOverlay';
+import { WEAPONS } from '@content/weapons';
 import { statSegments } from '@ui/viz/StatBar';
 import { costShortfall } from '@ui/viz/CostTag';
 import { SETTING_ROWS, activateSetting, adjustSetting, stepVolume } from '@ui/settings/SettingsPanel';
@@ -332,7 +343,7 @@ describe('hangar model (v0.4 Mirror & Salvage)', () => {
     expect(primaryWeaponPatch(loadout, 'wpn_flame')).toEqual({});
     expect(primaryWeaponPatch(loadout, 'wpn_spread')).toEqual({ primaryWeaponId: 'wpn_spread' });
     expect(primaryWeaponPatch(loadout, 'wpn_seeker')).toEqual({ primaryWeaponId: 'wpn_seeker' });
-    expect(primaryWeaponPatch(loadout, 'wpn_rail')).toEqual({ primaryWeaponId: 'wpn_rail' });
+    expect(primaryWeaponPatch(loadout, 'wpn_flamer')).toEqual({ primaryWeaponId: 'wpn_flamer' });
   });
 
   it('projects Mirror ranks onto ship stats & active perks while keeping legacy tab counts at 0', () => {
@@ -408,20 +419,32 @@ describe('reinforced cell & salvage emp summaries', () => {
 const WEAPON_IDS = WEAPON_ORDER;
 
 describe('patternModel (5-weapon, 6-level shot pattern preview)', () => {
-  it('5-weapon CVD-safe hues: zero forbidden magenta/purple on weapons', () => {
-    expect(WEAPON_IDS).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']);
+  it('5-weapon CVD-safe hues: zero forbidden magenta/purple on weapons (v0.5 Cobalt Torch + Scarlet Flamer)', () => {
+    expect(WEAPON_IDS).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']);
+    expect(WEAPON_HUE.wpn_spread).toBe('cyan');
+    expect(WEAPON_HUE.wpn_flame).toBe('cobalt');
+    expect(WEAPON_HUE.wpn_beam).toBe('emerald');
     expect(WEAPON_HUE.wpn_seeker).toBe('lime');
-    expect(WEAPON_HUE.wpn_rail).toBe('cobalt');
+    expect(WEAPON_HUE.wpn_flamer).toBe('crimson');
     expect(Object.values(WEAPON_HUE)).not.toContain('violet');
     expect(PREVIEW_LEVELS).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
-  it('reach parity with the sim tables across all 5 weapons', () => {
+  it('reach parity with the sim tables across all 5 weapons, including wpn_flame per-tier 170→260 px reach', () => {
     expect(weaponReach('wpn_spread').pct).toBe(100);
     expect(weaponReach('wpn_beam').pct).toBe(100);
-    expect(weaponReach('wpn_flame').pct).toBe(69);
+    expect(weaponReach('wpn_flame').pct).toBe(72); // 260 / 360
     expect(weaponReach('wpn_seeker').pct).toBe(100);
-    expect(weaponReach('wpn_rail').pct).toBe(100);
+    expect(weaponReach('wpn_flamer').pct).toBe(100);
+    // Shark Plasma Torch grows 170 -> 190 -> 210 -> 228 -> 244 -> 260 px across Lv 1..6!
+    expect(PREVIEW_LEVELS.map((lv) => weaponReach('wpn_flame', lv).px)).toEqual([170, 190, 210, 228, 244, 260]);
+    let prevSimReach = 0;
+    for (const lv of PREVIEW_LEVELS) {
+      const r = simulatedReachPx({ weaponId: 'wpn_flame', level: lv });
+      expect(r, `wpn_flame Lv${lv} sim reach <= cap`).toBeLessThanOrEqual(weaponReach('wpn_flame', lv).px + 2);
+      expect(r, `wpn_flame Lv${lv} sim reach monotone`).toBeGreaterThan(prevSimReach);
+      prevSimReach = r;
+    }
   });
 
   it('weapon profiles are 1..5 bars, monotone in level 1..6, and differentiate the 5 weapons', () => {
@@ -438,67 +461,101 @@ describe('patternModel (5-weapon, 6-level shot pattern preview)', () => {
       }
     }
     expect(weaponProfile('wpn_flame', 6).reachBars).toBeLessThan(weaponProfile('wpn_spread', 6).reachBars);
-    expect(weaponProfile('wpn_spread', 6).controlBars).toBeGreaterThan(weaponProfile('wpn_rail', 6).controlBars);
+    expect(weaponProfile('wpn_flamer', 6).streams).toBe(6);
   });
 
-  it('the deterministic mini-sim emits shots for all 5 weapons, including curving seekers and 4th-shot rail Mach rings', () => {
+  it('the deterministic mini-sim emits shots for all 5 weapons, including 100% homing seekers + cruise seekers and static-core + sweeping Flamer', () => {
     for (const id of WEAPON_IDS) {
       expect(patternFrameAt({ weaponId: id, level: 6 }, 40).length).toBeGreaterThan(0);
-      expect(simulatedReachPx({ weaponId: id, level: 6 })).toBeLessThanOrEqual(weaponReach(id).px + 2);
+      expect(simulatedReachPx({ weaponId: id, level: 6 })).toBeLessThanOrEqual(weaponReach(id, 6).px + 2);
     }
     expect(simulatedReachPx({ weaponId: 'wpn_flame', level: 4 })).toBeLessThan(simulatedReachPx({ weaponId: 'wpn_beam', level: 4 }));
     // Pure: same config + tick → identical frame.
     expect(patternFrameAt({ weaponId: 'wpn_spread', level: 2 }, 40)).toEqual(patternFrameAt({ weaponId: 'wpn_spread', level: 2 }, 40));
 
-    // Seeker emits both straight needles and curving homing darts.
+    // Seeker is 100% homing (Micro-Seekers + Heavy Cruise Seekers, zero filler needles).
     const seekerShots = Array.from({ length: 60 }, (_, t) => patternFrameAt({ weaponId: 'wpn_seeker', level: 4 }, t)).flat();
-    expect(seekerShots.some((s) => s.kind === 'seeker_needle')).toBe(true);
     expect(seekerShots.some((s) => s.kind === 'seeker_homing')).toBe(true);
+    expect(seekerShots.some((s) => s.kind === 'seeker_cruise')).toBe(true);
 
-    // Rail emits sabots plus periodic 4th-shot Hyper-Sabot + glowing Mach ring sparks.
-    const railSim = new PatternSim({ weaponId: 'wpn_rail', level: 4 });
-    let sawRail = false;
-    let sawHyper = false;
-    let sawMachRing = false;
+    // Flamer emits static 0° center cores + continuous back-and-forth sweeping flanks + boiling sparks.
+    const flamerSim = new PatternSim({ weaponId: 'wpn_flamer', level: 6 });
+    let sawCore = false;
+    let sawSweep = false;
+    let sawBoil = false;
     for (let t = 0; t < 120; t++) {
-      railSim.step();
-      if (railSim.shots.some((s) => s.kind === 'rail')) sawRail = true;
-      if (railSim.shots.some((s) => s.kind === 'rail_hyper')) sawHyper = true;
-      if (railSim.sparks.some((sp) => sp.kind === 'mach_ring')) sawMachRing = true;
+      flamerSim.step();
+      for (const s of flamerSim.shots) {
+        if (s.kind === 'flamer_core') {
+          sawCore = true;
+          expect(s.vx).toBe(0); // static 0° center core never wobbles off-target
+        }
+        if (s.kind === 'flamer_sweep') sawSweep = true;
+      }
+      if (flamerSim.sparks.some((sp) => sp.kind === 'flamer_boil')) sawBoil = true;
     }
-    expect(sawRail).toBe(true);
-    expect(sawHyper).toBe(true);
-    expect(sawMachRing).toBe(true);
+    expect(sawCore).toBe(true);
+    expect(sawSweep).toBe(true);
+    expect(sawBoil).toBe(true);
+  });
+
+  it('Flamer continuous sweep phase is preserved seamlessly across Lv 5 → 6 transitions (zero phase discontinuity)', () => {
+    const prewarm = 72;
+    const sim5 = new PatternSim({ weaponId: 'wpn_flamer', level: 5 }).advance(prewarm + 39);
+    const targetTick = sim5.flamerTick;
+    const initTick = flamerInitialTickForPrewarm(6, targetTick, prewarm);
+    const sim6 = new PatternSim({ weaponId: 'wpn_flamer', level: 6, initialFlamerTick: initTick }).advance(prewarm);
+    expect(sim6.flamerTick).toBe(targetTick);
+
+    // Both Lv 5 and Lv 6 share period 150 -> exact same triangle-wave sweep progress at targetTick!
+    const tier5 = WEAPONS.wpn_flamer.tiers[4]!;
+    const tier6 = WEAPONS.wpn_flamer.tiers[5]!;
+    const sideA5 = tier5.emitters.find((e) => e.sweepSide === 1 && (e.sweepPhaseTicks ?? 0) === 0)!;
+    const sideA6 = tier6.emitters.find((e) => e.sweepSide === 1 && (e.sweepPhaseTicks ?? 0) === 0)!;
+    const off5 = computeFlamerSweepOffsetAng(tier5, sideA5, sim5.flamerTick);
+    const off6 = computeFlamerSweepOffsetAng(tier6, sideA6, sim6.flamerTick);
+    // Same phase fraction (difference is only the +2° Lv 6 ceiling stretch: ±60° -> ±62°, <= 6 angle1024 units)
+    expect(Math.abs(off6 - off5)).toBeLessThanOrEqual(6);
   });
 });
 
-describe('weapon level copy', () => {
+describe('weapon level copy & v0.5 COMBAT_CONTROLS', () => {
   it('weaponLevelDelta reads like an arcade power-up callout', () => {
-    expect(weaponLevelDelta('wpn_spread', 1, 2).text).toBe('LV1→2 · 5-WAY · +55%');
-    expect(weaponLevelDelta('wpn_beam', 3, 4)).toMatchObject({ to: 4, isMax: false, pattern: '5-LANE' });
-    expect(weaponLevelDelta('wpn_beam', 5, 6)).toMatchObject({ to: 6, isMax: true });
-    expect(weaponPatternLabel('wpn_flame', 1)).toBe('3-PLUME');
+    expect(weaponLevelDelta('wpn_spread', 1, 2).text).toBe('LV1→2 · 5-WAY · +61%');
+    expect(weaponLevelDelta('wpn_beam', 3, 4)).toMatchObject({ to: 4, isMax: false, pattern: '3-LANE' });
+    expect(weaponLevelDelta('wpn_beam', 5, 6)).toMatchObject({ to: 6, isMax: true, pattern: '5-LANE' });
+    expect(weaponPatternLabel('wpn_flame', 1)).toBe('1-NOZZLE');
+    expect(weaponPatternLabel('wpn_flamer', 6)).toBe('6-STREAM');
   });
 
-  it('next-level hint, P icons remaining, capped +10% overdrive sub-steps, and Lv 6 Pom overcharge', () => {
-    expect(nextLevelHint('wpn_spread', 1, 0)).toBe('NEXT: 5-WAY · 2 P');
+  it('next-level hint, P icons remaining, proportional zero-dead-pip substepBonusBps, and Lv 6 Pom overcharge', () => {
+    expect(nextLevelHint('wpn_spread', 1, 0)).toBe('NEXT: 5-WAY · 1 P');
     expect(nextLevelHint('wpn_beam', 6, 0)).toBeNull();
     expect(pIconsRemaining(6, 0)).toBe(0);
-    expect(overdriveBps(2, 1)).toBe(400);
-    expect(overdriveBps(2, 2)).toBe(800);
-    expect(overdriveBps(5, 4)).toBe(1_000); // capped at +10%
+    // Proportional zero-dead-pip formula: divTrunc(pProgress * 1000, req) for [1, 2, 3, 4, 5]
+    expect(overdriveBps(2, 1)).toBe(500); // 1/2 -> +5%
+    expect(overdriveBps(3, 1)).toBe(333); // 1/3 -> +3.3%
+    expect(overdriveBps(3, 2)).toBe(666); // 2/3 -> +6.7%
+    expect(overdriveBps(4, 3)).toBe(750); // 3/4 -> +7.5%
+    expect(overdriveBps(5, 4)).toBe(800); // 4/5 -> +8%
     expect(overdriveBps(6, 3)).toBe(0);
     expect(pomOverchargeLabel(0)).toBe('POM 0/3');
     expect(pomOverchargeLabel(2)).toBe('POM 2/3');
     expect(pomOverchargeLabel(3)).toBe('POM 3/3');
     for (const id of WEAPON_IDS) expect(WEAPON_TAGLINE[id].length).toBeGreaterThan(0);
+
+    // v0.5 COMBAT_CONTROLS bindings: FOCUS (LB / LT / RB) and AVIONICS (Y / VIEW / L3)
+    const focusRow = COMBAT_CONTROLS.find((r) => r.action === 'FOCUS');
+    const avionicsRow = COMBAT_CONTROLS.find((r) => r.action === 'AVIONICS');
+    expect(focusRow).toEqual({ action: 'FOCUS', keys: ['SHIFT'], pad: ['LB', 'LT', 'RB'] });
+    expect(avionicsRow).toEqual({ action: 'AVIONICS', keys: ['V', 'E'], pad: ['Y', 'VIEW', 'L3'] });
   });
 
   it('HUD level-up reducer flashes on a tier rise and clears on expiry / restart / swap', () => {
     let t = levelUpReducer(null, { weaponId: 'wpn_spread', level: 1, tick: 10, inCombat: true });
     expect(t.flash).toBeNull();
     t = levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20, inCombat: true });
-    expect(t.flash?.delta.text).toBe('LV1→2 · 5-WAY · +55%');
+    expect(t.flash?.delta.text).toBe('LV1→2 · 5-WAY · +61%');
     // Idempotent for the same snapshot (StrictMode double render).
     expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20, inCombat: true })).toBe(t);
     expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 20 + LEVEL_UP_FLASH_TICKS - 1, inCombat: true }).flash).not.toBeNull();
@@ -539,7 +596,8 @@ describe('progression funnel (v0.4 Mirror + Airframes + Liveries)', () => {
 
 describe('retrofit draft copy', () => {
   it('synergy tags render as human-readable labels (never raw ids)', () => {
-    expect(synergyLabel('wpn_flame')).toBe('Shark Fire');
+    expect(synergyLabel('wpn_flame')).toBe('Shark Plasma Torch');
+    expect(synergyLabel('wpn_flamer')).toBe('Fire Shark Flamer');
     expect(synergyLabel('has_secondary' as never)).toBe('Secondary Weapon');
     for (const def of Object.values(RETROFITS)) {
       for (const tag of def.requires) expect(synergyLabel(tag)).not.toMatch(/^(wpn|evol|chassis|has)_/);

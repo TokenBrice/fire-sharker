@@ -285,7 +285,7 @@ describe('blocked 2P launches + Pause disconnect warning', () => {
   it('title: invalid 2P disables all 5 weapon LAUNCH buttons', () => {
     const actions = mockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ mode: 'coop', coopInputStatus: MISSING_P2 }), actions }));
-    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']) {
+    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']) {
       const btn = byId(c, `weapon-${id}`);
       expect(btn.getAttribute('aria-disabled')).toBe('true');
       expect(btn.textContent).toContain('NEED 2P INPUT');
@@ -678,13 +678,37 @@ describe('Debrief Sortie Report (v0.4 Salvage & Mirror)', () => {
 });
 
 describe('Title / Pause micro-polish', () => {
-  it('title: the Shark Fire card gets a distinct subtitle instead of repeating SHARK FIRE', () => {
+  it('title: Shark Torch & Flamer cards carry distinctive v0.5 subtitles and unmasked .fs-spp-lv badges', () => {
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot(), actions: mockActions() }));
-    const card = c.querySelector('[data-weapon="wpn_flame"]');
-    expect(card?.querySelector('.fs-wcard-name')?.textContent).toBe('SHARK FIRE');
-    expect(card?.querySelector('.fs-wcard-full')?.textContent).toBe('MULTI-PLUME TORRENT');
-    // Other cards keep their full names.
-    expect(c.querySelector('[data-weapon="wpn_beam"] .fs-wcard-full')?.textContent).toBe('EMERALD PRISM BEAM');
+    const flameCard = c.querySelector('[data-weapon="wpn_flame"]');
+    expect(flameCard?.querySelector('.fs-wcard-name')?.textContent).toBe('SHARK TORCH');
+    expect(flameCard?.querySelector('.fs-wcard-full')?.textContent).toBe('COBALT PLASMA TORCH');
+    const flamerCard = c.querySelector('[data-weapon="wpn_flamer"]');
+    expect(flamerCard?.querySelector('.fs-wcard-name')?.textContent).toBe('FLAMER');
+    expect(flamerCard?.querySelector('.fs-wcard-full')?.textContent).toBe('1989 ROTATING INFERNO');
+    expect(c.querySelector('[data-weapon="wpn_beam"] .fs-wcard-full')?.textContent).toBe('EMERALD PRISM LASER');
+    // Unmasked .fs-spp-lv badges exist on all 5 Flight Deck weapon cards
+    expect(c.querySelectorAll('.fs-wcard .fs-spp-lv')).toHaveLength(5);
+
+    // Quick-compare AUTO | LV 1 | LV 6 MAX toggles switch all 5 previews and pressing `0` preserves AUTO pill!
+    expect(byId(c, 'preview-mode-auto').getAttribute('aria-pressed')).toBe('true');
+    click(c, 'preview-mode-6');
+    expect(byId(c, 'preview-mode-6').getAttribute('aria-pressed')).toBe('true');
+    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']) {
+      expect(byId(c, `preview-${id}`).getAttribute('data-pinned')).toBe('6');
+    }
+    click(c, 'preview-mode-1');
+    expect(byId(c, 'preview-mode-1').getAttribute('aria-pressed')).toBe('true');
+    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']) {
+      expect(byId(c, `preview-${id}`).getAttribute('data-pinned')).toBe('1');
+    }
+    click(c, 'preview-mode-auto');
+    expect(byId(c, 'preview-mode-auto').getAttribute('aria-pressed')).toBe('true');
+    // Pin focused card via '6', then press '0' -> card returns to AUTO and AUTO pill stays highlighted!
+    tap('6');
+    expect(byId(c, 'preview-mode-auto').getAttribute('aria-pressed')).toBe('false');
+    tap('0');
+    expect(byId(c, 'preview-mode-auto').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('pause: the multiplier tile is labelled MULT (fits its tile at 1280×720)', () => {
@@ -709,7 +733,7 @@ describe('WT5A + v0.4 5-Weapon Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-a
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ saveV3: unlockedSaveV3 }), actions }));
 
     // All 5 weapons unlocked on Flight Deck + compact bottom Hangar bar with Mirror ready count.
-    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']) {
+    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']) {
       expect(byId(c, `weapon-${id}`)).toBeTruthy();
     }
     expect(byId(c, 'hangar-bar')).toBeTruthy();
@@ -737,16 +761,16 @@ describe('WT5A + v0.4 5-Weapon Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-a
       sortie: { kind: 'campaign', threatRank: 3 },
     });
 
-    // Switch to Drop-In -> displays PAR LV 4 / PAR LV 5 -> select Act III -> launch with Rail.
+    // Switch to Drop-In -> displays PAR LV 5 / PAR LV 6 -> select Act III -> launch with Flamer.
     click(c, 'sortie-type-drop_in');
     expect(c.querySelector('[data-testid="sortie-sub-drop_in"]')).not.toBeNull();
-    expect(byId(c, 'dropin-act-2').textContent).toContain('PAR LV 4');
-    expect(byId(c, 'dropin-act-3').textContent).toContain('PAR LV 5');
+    expect(byId(c, 'dropin-act-2').textContent).toContain('PAR LV 5');
+    expect(byId(c, 'dropin-act-3').textContent).toContain('PAR LV 6');
     click(c, 'dropin-act-3');
-    click(c, 'weapon-wpn_rail');
+    click(c, 'weapon-wpn_flamer');
     expect(actions.startSortie).toHaveBeenLastCalledWith({
       mode: 'solo',
-      p1PrimaryWeapon: 'wpn_rail',
+      p1PrimaryWeapon: 'wpn_flamer',
       sortie: { kind: 'drop_in', act: 3 },
     });
 
@@ -847,6 +871,9 @@ describe('WT5A + v0.4 5-Weapon Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-a
       'sortie-type-campaign': rect(400, 100),
       'sortie-type-drop_in': rect(520, 100),
       'sortie-type-boss_practice': rect(640, 100),
+      'preview-mode-auto': rect(780, 100),
+      'preview-mode-1': rect(860, 100),
+      'preview-mode-6': rect(940, 100),
       'threat-rank-0': rect(400, 150),
       'threat-rank-1': rect(460, 150),
       'threat-rank-2': rect(520, 150),
@@ -857,7 +884,7 @@ describe('WT5A + v0.4 5-Weapon Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-a
       'weapon-wpn_flame': rect(340, 320),
       'weapon-wpn_beam': rect(560, 320),
       'weapon-wpn_seeker': rect(780, 320),
-      'weapon-wpn_rail': rect(1000, 320),
+      'weapon-wpn_flamer': rect(1000, 320),
       'open-hangar': rect(1000, 440),
       'resume-checkpoint': rect(400, 520),
       'discard-checkpoint': rect(560, 520),

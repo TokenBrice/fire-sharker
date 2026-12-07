@@ -233,7 +233,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
         'weapon-wpn_flame',
         'weapon-wpn_beam',
         'weapon-wpn_seeker',
-        'weapon-wpn_rail',
+        'weapon-wpn_flamer',
         'mode-toggle',
         'hangar-bar',
         'open-hangar',
@@ -249,7 +249,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
         'preview-wpn_flame',
         'preview-wpn_beam',
         'preview-wpn_seeker',
-        'preview-wpn_rail',
+        'preview-wpn_flamer',
       ]) {
         await assertCanvasNonBlank(page, `[data-testid="${previewId}"] canvas`);
       }
@@ -317,7 +317,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
     expect(restored.schemaVersion).toBe(3);
     expect(restored.salvage).toBeGreaterThanOrEqual(200);
     expect(restored.airframes).toEqual(['chassis_balanced']);
-    expect(restored.weapons).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']);
+    expect(restored.weapons).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']);
 
     // Enter 3-Tab Mirror Hangar.
     await page.getByTestId('open-hangar').click();
@@ -547,8 +547,8 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
     await page.goto('/');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
 
-    // 1. Solo Lv 1 Spread -> inject 1st 'power' pickup (pProgress = 1, Lv still 1, +4% substep overdrive),
-    // then inject 2nd 'power' pickup -> Lv 1 -> Lv 2 level-up + HUD delta! (P_ICONS_FOR_NEXT_TIER[0] === 2)
+    // 1. Solo Lv 1 Spread -> inject 1st 'power' pickup -> Lv 1 -> Lv 2 level-up + HUD delta!
+    // (v0.5 P_ICONS_FOR_NEXT_TIER = [1, 2, 3, 4, 5]), then next P gives Lv 2 pProgress=1 (+5% proportional overdrive)!
     await page.evaluate(() => {
       window.__fireSharkerDebug!.startDirectCombat({
         mode: 'solo',
@@ -585,20 +585,9 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
       });
     };
 
-    // Hold fire and inject 1st 'power' pickup: stays Lv 1 with 1/2 P progress.
+    // Hold fire and verify Lv 1 requires 1 P; inject 1st 'power' pickup -> Lv 1 -> Lv 2!
     await page.keyboard.down('KeyZ');
-    await injectPowerPickup();
-    await page.waitForFunction(
-      () => {
-        const p1 = window.__fireSharkerDebug?.getSnapshot().pilots[0];
-        return p1 !== undefined && p1.weaponLevel === 1 && p1.pProgress === 1;
-      },
-      undefined,
-      { timeout: 5_000 },
-    );
-    await expect(page.getByTestId('hud-p-progress-p1')).toHaveAttribute('data-need', '2');
-
-    // Inject 2nd 'power' pickup: transitions Lv 1 -> Lv 2!
+    await expect(page.getByTestId('hud-p-progress-p1')).toHaveAttribute('data-need', '1');
     await injectPowerPickup();
     await page.waitForFunction(
       () => window.__fireSharkerDebug?.getSnapshot().pilots[0].weaponLevel === 2,
@@ -608,6 +597,18 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
     await expect(page.getByTestId('hud-levelup-p1')).toBeVisible({ timeout: 5_000 });
     const levelUpDelta = await page.getByTestId('hud-levelup-p1').innerText();
     expect(levelUpDelta).toMatch(/LV\s*1\s*[→>-]+\s*(?:LV\s*)?2/i);
+
+    // Inject 2nd 'power' pickup at Lv 2 -> stays Lv 2 with pProgress === 1/2 (+5% overdrive)
+    await injectPowerPickup();
+    await page.waitForFunction(
+      () => {
+        const p1 = window.__fireSharkerDebug?.getSnapshot().pilots[0];
+        return p1 !== undefined && p1.weaponLevel === 2 && p1.pProgress === 1;
+      },
+      undefined,
+      { timeout: 5_000 },
+    );
+    await expect(page.getByTestId('hud-p-progress-p1')).toHaveAttribute('data-need', '2');
 
     // Wait ~240ms so the HUD level-up badge reaches full opacity while the L5 callout & 5-way Lv 2 chevrons are live.
     await page.waitForTimeout(240);

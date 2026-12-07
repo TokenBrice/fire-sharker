@@ -230,11 +230,11 @@ describe('LOADOUT: 5 weapons, Secondary Mirror gate, 4 direct-Salvage airframes,
   it('all 5 weapons are selectable on Primary with single-weapon focus (no Secondary section)', () => {
     const actions = mockActions();
     const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ salvage: 200 }), actions }));
-    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']) {
+    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']) {
       expect(byId(c, `primary-${id}`).getAttribute('aria-disabled')).toBeNull();
     }
-    click(c, 'primary-wpn_rail');
-    expect(actions.setLoadout).toHaveBeenLastCalledWith(0, { primaryWeaponId: 'wpn_rail' });
+    click(c, 'primary-wpn_flamer');
+    expect(actions.setLoadout).toHaveBeenLastCalledWith(0, { primaryWeaponId: 'wpn_flamer' });
 
     // Single focused weapon per sortie: no secondary hardpoint section or unlock banner.
     expect(has(c, 'secondary-unlock-cta')).toBe(false);

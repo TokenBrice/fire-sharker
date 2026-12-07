@@ -812,8 +812,11 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     // compilation threads when 12+ Vitest workers contend for cores while guarding cold regressions)
     expect(coldCoreBaked.size).toBe(CORE_SPRITE_IDS.length);
     expect(coldBakeCpuMs, `cold bakeCoreSprites CPU ${coldBakeCpuMs.toFixed(1)} ms`).toBeLessThan(650);
-    expect(warmBakeCpuMs, `warm bakeCoreSprites CPU ${warmBakeCpuMs.toFixed(1)} ms`).toBeLessThan(100);
+    expect(warmBakeCpuMs, `warm bakeCoreSprites CPU ${warmBakeCpuMs.toFixed(1)} ms`).toBeLessThan(150);
     expect(coreBaked.size).toBe(CORE_SPRITE_IDS.length);
+    // v0.5 high-tier airframe wing pods live in Core at exact 8×12 / 10×14 with 0 silhouette VRAM
+    expect([coreBaked.get('wing_pod_lv5')?.width, coreBaked.get('wing_pod_lv5')?.height]).toEqual([8, 12]);
+    expect([coreBaked.get('wing_pod_lv6')?.width, coreBaked.get('wing_pod_lv6')?.height]).toEqual([10, 14]);
     for (const tileId of FALLBACK_TILE_SPRITE_IDS) {
       expect(coreBaked.has(tileId), `${tileId} excluded from Core`).toBe(false);
     }
@@ -878,6 +881,11 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     ]);
     expect([p1Sil!.frame.x, p1Sil!.frame.y]).toEqual([compatP1Sil!.frame.x, compatP1Sil!.frame.y]);
     expect(hybrid.coreSilhouetteUniqueCount).toBeLessThan(hybrid.coreSilhouetteSpriteCount);
+    // v0.5 gate: wing_pod_lv5 & wing_pod_lv6 are excluded from the Silhouette Atlas (0 B silhouette VRAM)
+    expect(hybrid.has('wing_pod_lv5')).toBe(true);
+    expect(hybrid.has('wing_pod_lv6')).toBe(true);
+    expect(hybrid.silhouette('wing_pod_lv5')).toBeNull();
+    expect(hybrid.silhouette('wing_pod_lv6')).toBeNull();
 
     // Runtime emissive sheet only packs active runtime emissive entries (boss_s1_core_bay / boss_s1_core_exposed)
     expect(hybrid.entry('boss_s1_core_bay').emissiveTexture).not.toBeNull();

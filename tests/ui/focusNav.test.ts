@@ -19,6 +19,7 @@ import {
   resolveLinearNext,
   resolveSpatialNext,
   focusNavAccepts,
+  isXboxRawPad,
   resolveZonedNext,
   type NavRect,
   type SpatialCandidate,
@@ -489,6 +490,114 @@ describe('single-focus menus accept ANY connected gamepad slot (0..3)', () => {
       pads[1] = pad(1, [0]); // A
       await frames(1);
       expect(onConfirm).toHaveBeenCalledWith(1);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('v0.5 Linux Xbox raw-evdev pad navigates via axes[6..7] D-pad hat, maps button 7 -> start, and ignores Back/Start for paging', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    let rafQueue: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    const pads: (Gamepad | null)[] = [null, null, null, null];
+    const makeRawXboxPad = (pressed: readonly number[], hatX = 0, hatY = 0): Gamepad =>
+      ({
+        index: 0,
+        id: 'Microsoft X-Box One pad (xpad)',
+        connected: true,
+        mapping: '',
+        buttons: Array.from({ length: 11 }, (_, b) => ({ pressed: pressed.includes(b), touched: false, value: pressed.includes(b) ? 1 : 0 })),
+        axes: [0, 0, -1, 0, 0, -1, hatX, hatY],
+        timestamp: 0,
+      }) as unknown as Gamepad;
+    const stdPad = {
+      mapping: 'standard',
+      id: 'Microsoft X-Box One pad',
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 16 }, () => ({ pressed: false, touched: false, value: 0 })),
+    } as unknown as Gamepad;
+    expect(isXboxRawPad(makeRawXboxPad([]))).toBe(true);
+    expect(isXboxRawPad(stdPad)).toBe(false);
+
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+    const frames = async (n = 1): Promise<void> => {
+      for (let i = 0; i < n; i++) {
+        await act(async () => {
+          const q = rafQueue;
+          rafQueue = [];
+          for (const cb of q) cb(performance.now());
+          await Promise.resolve();
+        });
+      }
+    };
+
+    const onConfirm = vi.fn();
+    const onStart = vi.fn();
+    const onPage = vi.fn();
+    function GridMenu() {
+      const nav = useFocusNav({ itemCount: 4, onConfirm, onStart, onPage });
+      return createElement(
+        'div',
+        null,
+        [0, 1, 2, 3].map((i) => createElement('button', { key: i, type: 'button', 'data-testid': `g-${i}`, ...nav.getItemProps(i) }, `g ${i}`)),
+      );
+    }
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(GridMenu)));
+    const focused = (): string | null => host.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? null;
+    // 2×2 grid layout for all 4 directions via hat axes[6..7]
+    const coords = [
+      [0, 0],
+      [120, 0],
+      [0, 60],
+      [120, 60],
+    ] as const;
+    host.querySelectorAll('button').forEach((el, i) => {
+      const [x, y] = coords[i]!;
+      el.getBoundingClientRect = () => ({ x, y, left: x, top: y, width: 100, height: 40, right: x + 100, bottom: y + 40, toJSON: () => ({}) }) as DOMRect;
+    });
+    try {
+      expect(focused()).toBe('g-0');
+      pads[0] = makeRawXboxPad([], 0, 0);
+      await frames(2);
+
+      // Hat right (axes[6] = +1) -> g-1
+      pads[0] = makeRawXboxPad([], 1, 0);
+      await frames(1);
+      expect(focused()).toBe('g-1');
+
+      // Hat down (axes[7] = +1) -> g-3
+      pads[0] = makeRawXboxPad([], 0, 1);
+      await frames(1);
+      expect(focused()).toBe('g-3');
+
+      // Hat left (axes[6] = -1) -> g-2
+      pads[0] = makeRawXboxPad([], -1, 0);
+      await frames(1);
+      expect(focused()).toBe('g-2');
+
+      // Hat up (axes[7] = -1) -> g-0
+      pads[0] = makeRawXboxPad([], 0, -1);
+      await frames(1);
+      expect(focused()).toBe('g-0');
+
+      // Release hat, press Back (btn 6) -> MUST NOT trigger pagePrev!
+      pads[0] = makeRawXboxPad([6], 0, 0);
+      await frames(1);
+      expect(onPage).not.toHaveBeenCalled();
+
+      // Press raw Start (btn 7) -> triggers onStart (mapped to logical 9) and NOT pageNext!
+      pads[0] = makeRawXboxPad([7], 0, 0);
+      await frames(1);
+      expect(onStart).toHaveBeenCalledTimes(1);
+      expect(onPage).not.toHaveBeenCalled();
     } finally {
       act(() => root.unmount());
       host.remove();

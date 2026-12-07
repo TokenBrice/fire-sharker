@@ -621,13 +621,14 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
     expect(buf.colorInt[0]).toBeCloseTo(((WEAPON.seeker.bright >>> 16) & 255) / 255, 3);
     expect(buf.colorInt[1]).toBeCloseTo(((WEAPON.seeker.bright >>> 8) & 255) / 255, 3);
 
-    // v0.4 Cobalt Hyper-Rail emits WEAPON.rail.bright electric-cobalt light
+    // v0.5 1989 Fire Shark Flamer emits WEAPON.flamer.mid scarlet-orange light
     for (const s of world.pools.playerShots) s.active = false;
     for (let i = 0; i < 2; i++) {
       const s = world.pools.playerShots[i]!;
       s.active = true;
       s.pilot = 0;
-      s.weaponId = 'wpn_rail';
+      s.weaponId = 'wpn_flamer';
+      s.weaponLevel = 4;
       s.x = 135 * FX_SCALE;
       s.prevX = s.x;
       s.y = (200 - i * 60) * FX_SCALE;
@@ -635,7 +636,7 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
       s.originX = 135 * FX_SCALE;
       s.originY = 240 * FX_SCALE;
     }
-    const railCount = packDynamicLights(buf, {
+    const flamerCount = packDynamicLights(buf, {
       world,
       explosions: [],
       scrollPx: 0,
@@ -647,12 +648,91 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
       maxLights: MAX_DYNAMIC_LIGHTS,
       reducedFlash: false,
     });
-    expect(railCount).toBe(2);
-    expect(buf.colorInt[2]).toBeCloseTo((WEAPON.rail.bright & 255) / 255, 3);
+    expect(flamerCount).toBe(2);
+    expect(buf.colorInt[0]).toBeCloseTo(((WEAPON.flamer.mid >>> 16) & 255) / 255, 3);
+    expect(buf.colorInt[1]).toBeCloseTo(((WEAPON.flamer.mid >>> 8) & 255) / 255, 3);
+    expect(buf.colorInt[2]).toBeCloseTo((WEAPON.flamer.mid & 255) / 255, 3);
 
     // Zero buffer reallocation across repeated calls
     expect(buf.posRad).toBe(posRef);
     expect(buf.colorInt).toBe(colRef);
+  });
+
+  it('v0.5 tier-scales weapon dynamic light radius & intensity Lv 1 -> 6 and clamps radius <= 1.0× under reducedFlash', () => {
+    const weapons = [
+      ['wpn_spread', WEAPON.spread.bright],
+      ['wpn_flame', WEAPON.flame.mid],
+      ['wpn_beam', WEAPON.beam.mid],
+      ['wpn_seeker', WEAPON.seeker.bright],
+      ['wpn_flamer', WEAPON.flamer.mid],
+    ] as const;
+
+    for (const [weaponId, expectedHex] of weapons) {
+      let prevRad = 0;
+      let prevInt = 0;
+      let lv1RadFull = 0;
+      for (const lv of [1, 2, 3, 4, 5, 6] as const) {
+        const world = makeTestWorld('solo', lv);
+        world.players[0]!.weaponLevel = lv;
+        for (let i = 0; i < 3; i++) {
+          const s = world.pools.playerShots[i]!;
+          s.active = true;
+          s.pilot = 0;
+          s.weaponId = weaponId;
+          s.weaponLevel = lv;
+          s.x = (125 + i * 10) * FX_SCALE;
+          s.prevX = s.x;
+          s.y = (210 - i * 40) * FX_SCALE;
+          s.prevY = s.y;
+          s.originX = 135 * FX_SCALE;
+          s.originY = 250 * FX_SCALE;
+        }
+        const fullBuf = new SharedLightBuffer();
+        const redBuf = new SharedLightBuffer();
+        const baseInput = {
+          world,
+          explosions: [],
+          scrollPx: 0,
+          vfxTick: 2,
+          bossShutterOpenT: 0,
+          alpha: 1,
+          shakeXPx: 0,
+          shakeYPx: 0,
+          maxLights: MAX_DYNAMIC_LIGHTS,
+        };
+        const nFull = packDynamicLights(fullBuf, { ...baseInput, reducedFlash: false });
+        const nRed = packDynamicLights(redBuf, { ...baseInput, reducedFlash: true });
+        expect(nFull, `${weaponId} Lv${lv}`).toBe(2);
+        expect(nRed, `${weaponId} Lv${lv}`).toBe(2);
+
+        // Colour channel matches v0.5 palette token (including Cobalt wpn_flame & Scarlet wpn_flamer)
+        expect(fullBuf.colorInt[0], `${weaponId} R`).toBeCloseTo(((expectedHex >>> 16) & 255) / 255, 3);
+        expect(fullBuf.colorInt[1], `${weaponId} G`).toBeCloseTo(((expectedHex >>> 8) & 255) / 255, 3);
+        expect(fullBuf.colorInt[2], `${weaponId} B`).toBeCloseTo((expectedHex & 255) / 255, 3);
+
+        const radFull = fullBuf.posRad[2]!;
+        const intFull = fullBuf.colorInt[3]!;
+        const radRed = redBuf.posRad[2]!;
+        const intRed = redBuf.colorInt[3]!;
+        if (lv === 1) lv1RadFull = radFull;
+
+        // Strictly monotonic radius & intensity growth Lv 1 -> 6 when reducedFlash is off
+        expect(radFull, `${weaponId} Lv${lv} radius > prev`).toBeGreaterThan(prevRad);
+        expect(intFull, `${weaponId} Lv${lv} intensity > prev`).toBeGreaterThan(prevInt);
+        prevRad = radFull;
+        prevInt = intFull;
+
+        // reducedFlash scales intensity by exact 0.35× and caps radius scale at <= 1.0× (so Lv 3..6 never grow past 1.0×)
+        expect(intRed, `${weaponId} Lv${lv} reduced intensity`).toBeCloseTo(intFull * 0.35, 5);
+        const expectedRadScaleRatio = Math.min(1.0, 0.8 + 0.08 * lv) / (0.8 + 0.08 * lv);
+        expect(radRed, `${weaponId} Lv${lv} reduced radius clamp`).toBeCloseTo(radFull * expectedRadScaleRatio, 4);
+        if (lv >= 3) {
+          expect(radRed, `${weaponId} Lv${lv} reduced radius strictly < full`).toBeLessThan(radFull);
+        }
+      }
+      // Lv 6 full radius is 1.28 / 0.88× Lv 1 radius
+      expect(prevRad / lv1RadFull, `${weaponId} Lv6/Lv1 radius ratio`).toBeCloseTo(1.28 / 0.88, 4);
+    }
   });
 
   it('scales all dynamic light intensities by exact 0.35× when reducedFlash is enabled', () => {

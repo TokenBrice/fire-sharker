@@ -226,7 +226,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
       expectedHashes[sectorId] = `0x${(GOLDEN_SECTOR_HASHES[sectorId] >>> 0).toString(16).padStart(8, '0')}`;
     }
 
-    expect(verifiedHashes, 'All 6 sectors match frozen v0.4 golden hashes across Node/Chromium/Firefox').toEqual(
+    expect(verifiedHashes, 'All 6 sectors match frozen v0.5 golden hashes across Node/Chromium/Firefox').toEqual(
       expectedHashes,
     );
 
@@ -554,16 +554,16 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
 
     expect(liveState.phase).toBe('Playing');
     expect(liveState.sectorId).toBe('sec_5_frostbound_perimeter');
-    expect(liveState.weaponLevel).toBe(5);
-    expect(liveState.pProgress).toBe(4);
+    expect(liveState.weaponLevel).toBe(6);
+    expect(liveState.pProgress).toBe(0);
     expect(liveState.maxWeaponLevel).toBe(6);
     expect(liveState.hammersCount).toBe(2);
     expect(liveState.totalBoons).toBeGreaterThanOrEqual(1);
 
-    // Verify HUD shows Lv 5 (able to reach Lv 6!), shows P-pips (4/6), and shows DROP-IN mode badge!
-    await expect(page.locator('[data-testid="hud-loadout-p1"] .fs-weapon-lv')).toHaveText('Lv 5');
-    await expect(page.getByTestId('hud-p-progress-p1')).toBeVisible();
-    await expect(page.getByTestId('hud-p-progress-p1')).toHaveAttribute('data-need', '6');
+    // Verify HUD shows MAX (Lv 6 Par for S5 Drop-In), Pom Overcharge 0/3 counter, and DROP-IN mode badge!
+    await expect(page.locator('[data-testid="hud-loadout-p1"] .fs-weapon-lv')).toHaveText('MAX');
+    await expect(page.getByTestId('hud-pom-p1')).toBeVisible();
+    await expect(page.getByTestId('hud-pom-p1')).toContainText('MAX · OC 0/3');
     await expect(page.getByTestId('hud-mode-badge')).toBeVisible();
     await expect(page.getByTestId('hud-mode-badge')).toContainText(/DROP-IN/i);
 
