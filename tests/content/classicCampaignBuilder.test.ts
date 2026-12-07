@@ -11,12 +11,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   CLASSIC_BOSS_ENTRY_TICKS,
+  CLASSIC_BUILDER_VERSION,
   CLASSIC_HP_SCALE_BPS,
   CLASSIC_SCROLL_ROW_PX,
   CLASSIC_SCROLL_SPEED_FX,
   CLASSIC_SECTOR_ORDER,
   CLASSIC_STAGE_META,
   CLASSIC_TOTAL_SCROLL_PX,
+  TILEMAP_ROW_HEIGHT_PX,
   buildClassicCampaignRegistry,
   computeClassicContentHash,
 } from '../../src/content/romImport/classicCampaignBuilder';
@@ -68,6 +70,16 @@ const SPAWNS_PER_STAGE = 39;
 const FLYING_HEAVY_ROWS: readonly number[] = [200, 700];
 const CUSTOM_ID = /^custom:(\d+)$/;
 const ECONOMY_IDS: ReadonlySet<EnemyId> = new Set<EnemyId>(['enemy_red_blimp', 'enemy_retrofit_zeppelin', 'enemy_bomb_depot']);
+const HEAVY_HULL_IDS: ReadonlySet<EnemyId> = new Set<EnemyId>(['enemy_heavy_landship', 'enemy_heavy_cruiser', 'enemy_super_bomber']);
+/** Socket-exact bow/stern barbette mounts (logical px x 256) matching the baked heavy hull sockets. */
+const LANDSHIP_MOUNTS = [
+  { offsetXFx: 0, offsetYFx: -1_536 },
+  { offsetXFx: 0, offsetYFx: 1_280 },
+] as const;
+const CRUISER_MOUNTS = [
+  { offsetXFx: 0, offsetYFx: -3_712 },
+  { offsetXFx: 0, offsetYFx: 2_816 },
+] as const;
 
 function syntheticEnemyClasses(): ParsedRomEnemyClass[] {
   const classes: ParsedRomEnemyClass[] = [];
@@ -192,7 +204,8 @@ function syntheticSpawns(): ParsedRomSpawn[] {
 function syntheticStages(): ParsedFireSharkRom['stages'] {
   return Array.from({ length: STAGE_COUNT }, (_, stageIndex) => {
     const startRow = stageIndex * STAGE_METATILE_ROWS;
-    const rowCount = stageIndex === STAGE_COUNT - 1 ? STAGE_METATILE_ROWS - 1 : STAGE_METATILE_ROWS;
+    // A full 384-row (20 x 16-tile column) metatile map per stage: 384 x 12 px = the 4_608 px scroll span.
+    const rowCount = STAGE_METATILE_ROWS;
     const tiles = new Uint8Array(rowCount * 20);
     for (let i = 0; i < tiles.length; i++) tiles[i] = (stageIndex + (i % 7)) | (i % 2 ? 0x80 : 0);
     return { stageIndex, biomeName: `Synthetic ${stageIndex}`, startRow, rowCount, scrollRowStart: stageIndex * STAGE_SCROLL_ROWS, tiles };
@@ -274,6 +287,10 @@ describe('classic campaign builder — stage identity', () => {
   it('paces each stage at ~76 s: 768 rows x 6 px = 4_608 px at SCROLL_BASE_FX', () => {
     expect(CLASSIC_SCROLL_ROW_PX).toBe(6);
     expect(CLASSIC_TOTAL_SCROLL_PX).toBe(4_608);
+    // One metatile row spans exactly two ROM scroll rows: spawns and landmarks scroll at 1:1 speed.
+    expect(TILEMAP_ROW_HEIGHT_PX).toBe(2 * CLASSIC_SCROLL_ROW_PX);
+    expect(STAGE_METATILE_ROWS * TILEMAP_ROW_HEIGHT_PX).toBe(CLASSIC_TOTAL_SCROLL_PX);
+    expect(CLASSIC_BUILDER_VERSION).toBe(2);
     expect(CLASSIC_SCROLL_SPEED_FX).toBe(256);
     expect(CLASSIC_BOSS_ENTRY_TICKS).toBe(120);
     expect(CLASSIC_HP_SCALE_BPS).toHaveLength(10);
@@ -325,7 +342,7 @@ describe('classic campaign builder — derived overlay', () => {
     ]);
   });
 
-  it('carries a valid 20 x N landmark tilemap per stage painted with the stage biome', () => {
+  it('carries a valid 20 x N landmark tilemap per stage painted with the stage biome, spanning the full scroll map 1:1', () => {
     CLASSIC_SECTOR_ORDER.forEach((sectorId, stageIndex) => {
       const sector = registry.classicSectors![sectorId];
       const stage = parsed.stages[stageIndex]!;
@@ -333,13 +350,28 @@ describe('classic campaign builder — derived overlay', () => {
         cols: 20,
         rows: stage.rowCount,
         tiles: stage.tiles,
-        rowHeightPx: 16,
+        rowHeightPx: TILEMAP_ROW_HEIGHT_PX,
         biomeId: CLASSIC_STAGE_META[stageIndex]!.biomeId,
       });
       expect(sector.tilemap!.tiles).toHaveLength(stage.rowCount * 20);
       expect(sector.tilemap!.tiles.every((t) => (t & 0x7f) <= 16)).toBe(true);
+      // Landmark rows and ROM scroll rows advance together across the whole stage.
+      expect(sector.tilemap!.rowHeightPx).toBe(12);
+      expect(sector.tilemap!.rows * sector.tilemap!.rowHeightPx).toBe(scrollMapOf(sector).totalScrollPx);
     });
-    expect(registry.classicSectors!.classic_s10.tilemap!.rows).toBe(383);
+    expect(registry.classicSectors!.classic_s10.tilemap!.rows).toBe(384);
+    // The real ROM's tilemap ends one row short (3_839 rows over 10 x 384): the truncated final
+    // stage keeps its parsed row count and misses the span by exactly one 12 px row.
+    const truncated = syntheticParsedRom();
+    const tail = truncated.stages[9]!;
+    const truncatedRegistry = buildClassicCampaignRegistry(
+      deepFreeze({ ...truncated, stages: truncated.stages.map((s, i) => (i === 9 ? { ...s, rowCount: 383, tiles: tail.tiles.slice(0, 383 * 20) } : s)) }),
+      CONTENT_REGISTRY,
+    );
+    const tailTilemap = truncatedRegistry.classicSectors!.classic_s10.tilemap!;
+    expect(tailTilemap.rows).toBe(383);
+    expect(tailTilemap.tiles).toHaveLength(383 * 20);
+    expect(CLASSIC_TOTAL_SCROLL_PX - tailTilemap.rows * tailTilemap.rowHeightPx).toBe(TILEMAP_ROW_HEIGHT_PX);
   });
 
   it('converts all 768 splines into custom:N flight paths shared by every sector', () => {
@@ -391,7 +423,7 @@ describe('classic campaign builder — derived overlay', () => {
     });
   });
 
-  it('maps ground units onto the roster by biome and scales groundXRaw 0..320 -> 800..9_200 bps', () => {
+  it('maps ground units onto the roster by biome and scales groundXRaw 0..320 -> 250..9_750 bps (true tilemap span)', () => {
     CLASSIC_SECTOR_ORDER.forEach((sectorId, stageIndex) => {
       const isWater = CLASSIC_STAGE_META[stageIndex]!.biomeId === WATER_BIOME;
       const ground = eventsOf(registry, sectorId).filter(
@@ -401,12 +433,14 @@ describe('classic campaign builder — derived overlay', () => {
       expect(ground.map((e) => e.enemyId)).toEqual(isWater ? GROUND_EXPECTED_WATER : GROUND_EXPECTED_LAND);
       ground.forEach((event, i) => {
         expect(event.entryOffsetFx).toBe(0);
-        expect(event.xFracBps).toBe(800 + Math.trunc((Math.min(i * 40, 320) * 8_400) / 320));
+        expect(event.xFracBps).toBe(250 + Math.trunc((Math.min(i * 40, 320) * 9_500) / 320));
       });
-      expect(ground[0]!.xFracBps).toBe(800);
+      // Raw x 0 / 160 / 320 land on the left edge, the exact centre column and the right edge, so
+      // tanks, turrets and hangars sit directly over their tilemap columns.
+      expect(ground[0]!.xFracBps).toBe(250);
       expect(ground[4]!.xFracBps).toBe(5_000);
-      expect(ground[9]!.xFracBps).toBe(9_200);
-      expect(ground.every((e) => e.xFracBps >= 800 && e.xFracBps <= 9_200 && Number.isInteger(e.xFracBps))).toBe(true);
+      expect(ground[9]!.xFracBps).toBe(9_750);
+      expect(ground.every((e) => e.xFracBps >= 250 && e.xFracBps <= 9_750 && Number.isInteger(e.xFracBps))).toBe(true);
     });
   });
 
@@ -446,41 +480,38 @@ describe('classic campaign builder — derived overlay', () => {
     });
   });
 
-  it('spawns peak heavies as linked twin-turret vehicles with one Mini-Boss per stage', () => {
+  it('spawns peak heavies as socket-exact twin-turret vehicles (flying fortresses carry none) with one Mini-Boss per stage', () => {
     const paths = registry.classicSectors!.classic_s1.customFlightPaths!;
     CLASSIC_SECTOR_ORDER.forEach((sectorId, stageIndex) => {
       const meta = CLASSIC_STAGE_META[stageIndex]!;
       const events = eventsOf(registry, sectorId);
-      const heavies = events.filter((e) => e.linkedTurrets !== undefined);
+      const heavies = events.filter((e) => HEAVY_HULL_IDS.has(e.enemyId));
       // Flying fortresses (200, 700), a ground class (480) and the in-band air records (500, 520, 540);
       // the same-row duplicate hull collapses.
       expect(heavies.map(rowOf)).toEqual([200, 480, 500, 520, 540, 700]);
-      for (const heavy of heavies) {
-        expect(heavy.linkedTurrets).toEqual([
-          { offsetXFx: 4_096, offsetYFx: 2_560 },
-          { offsetXFx: -4_096, offsetYFx: -2_560 },
-        ]);
-      }
       const expectedVehicle: EnemyId = meta.biomeId === WATER_BIOME ? 'enemy_heavy_cruiser' : 'enemy_heavy_landship';
+      const expectedMounts = meta.biomeId === WATER_BIOME ? CRUISER_MOUNTS : LANDSHIP_MOUNTS;
       // In the sky citadel every air record flies; elsewhere only the records outside the peak band do.
       const flyingRows = meta.biomeId === SKY_BIOME ? [200, 500, 520, 540, 700] : FLYING_HEAVY_ROWS;
-      const bombers = heavies.filter((e) => flyingRows.indexOf(rowOf(e)) >= 0);
+      const bombers = heavies.filter((e) => e.enemyId === 'enemy_super_bomber');
       expect(bombers.map(rowOf)).toEqual(flyingRows);
       for (const bomber of bombers) {
-        expect(bomber.enemyId).toBe('enemy_super_bomber');
+        // The flying fortress hull paints no ground turret sockets.
+        expect(bomber.linkedTurrets).toBeUndefined();
         expect(bomber.path).toBe('spline');
         expect(bomber.xFracBps).toBe(-1);
         expect(paths[Number(CUSTOM_ID.exec(bomber.splineId!)![1])]!.steps.length).toBeGreaterThan(0);
       }
-      const vehicles = heavies.filter((e) => bombers.indexOf(e) < 0);
+      const vehicles = heavies.filter((e) => e.linkedTurrets !== undefined);
       expect(vehicles.map(rowOf)).toEqual(meta.biomeId === SKY_BIOME ? [480] : [480, 500, 520, 540]);
       for (const vehicle of vehicles) {
         expect(vehicle.enemyId).toBe(expectedVehicle);
+        expect(vehicle.linkedTurrets).toEqual(expectedMounts);
         expect(vehicle.path).toBe('scroll_ground');
         expect(vehicle.entryOffsetFx).toBe(0);
         expect(vehicle.splineId).toBeUndefined();
-        expect(vehicle.xFracBps).toBeGreaterThanOrEqual(800);
-        expect(vehicle.xFracBps).toBeLessThanOrEqual(9_200);
+        expect(vehicle.xFracBps).toBeGreaterThanOrEqual(250);
+        expect(vehicle.xFracBps).toBeLessThanOrEqual(9_750);
       }
       // The ground-layer class lands at its metatile x (160 -> 5_000 bps); air records use the path's hardware x.
       expect(vehicles[0]!.xFracBps).toBe(5_000);
@@ -521,7 +552,7 @@ describe('classic campaign builder — derived overlay', () => {
       expect(events.find((e) => rowOf(e) === 300)!.formationId).toBeUndefined();
       expect(events.find((e) => rowOf(e) === 600)!.formationId).toBeUndefined();
       for (const event of events) {
-        if (event.path === 'scroll_ground' || event.linkedTurrets !== undefined || ECONOMY_IDS.has(event.enemyId)) {
+        if (event.path === 'scroll_ground' || HEAVY_HULL_IDS.has(event.enemyId) || ECONOMY_IDS.has(event.enemyId)) {
           expect(event.formationId).toBeUndefined();
           expect(event.formationBonusDrop).toBeUndefined();
         }
@@ -570,7 +601,7 @@ describe('classic campaign builder — derived overlay', () => {
     expect(depotStages).toEqual([3, 6, 9]);
   });
 
-  it('derives a deterministic overlay hash from the core contentHash and the ROM fingerprint', () => {
+  it('derives a deterministic overlay hash from the core contentHash, the ROM fingerprint and the builder revision', () => {
     expect(registry.contentHash).toBe(computeClassicContentHash(CONTENT_HASH, 'deadbeef'));
     expect(registry.contentHash).toBe(buildClassicCampaignRegistry(parsed, CONTENT_REGISTRY).contentHash);
     expect(registry.contentHash).toBe(buildClassicCampaignRegistry(syntheticParsedRom(), CONTENT_REGISTRY).contentHash);
@@ -579,6 +610,17 @@ describe('classic campaign builder — derived overlay', () => {
     expect(buildClassicCampaignRegistry(parsed, { ...CONTENT_REGISTRY, contentHash: CONTENT_HASH + 1 }).contentHash).not.toBe(registry.contentHash);
     // FNV-1a is byte-sensitive: a one-bit ROM fingerprint change reshuffles the whole hash.
     expect(computeClassicContentHash(CONTENT_HASH, 'deadbeef')).not.toBe(computeClassicContentHash(CONTENT_HASH, 'deadbeee'));
+    // The Classic builder revision is mixed in deterministically: the overlay hash always tracks
+    // `CLASSIC_BUILDER_VERSION`, so a balance/layout bump retires replays and checkpoints of older builds.
+    expect(computeClassicContentHash(CONTENT_HASH, 'deadbeef')).toBe(
+      computeClassicContentHash(CONTENT_HASH, 'deadbeef', CLASSIC_BUILDER_VERSION),
+    );
+    expect(computeClassicContentHash(CONTENT_HASH, 'deadbeef', CLASSIC_BUILDER_VERSION)).not.toBe(
+      computeClassicContentHash(CONTENT_HASH, 'deadbeef', CLASSIC_BUILDER_VERSION + 1),
+    );
+    expect(computeClassicContentHash(CONTENT_HASH, 'deadbeef', CLASSIC_BUILDER_VERSION + 1)).toBe(
+      computeClassicContentHash(CONTENT_HASH, 'deadbeef', CLASSIC_BUILDER_VERSION + 1),
+    );
     expect(computeClassicContentHash(CONTENT_HASH, 'deadbeef')).toBeGreaterThanOrEqual(0);
     expect(computeClassicContentHash(CONTENT_HASH, 'deadbeef')).toBeLessThanOrEqual(0xffff_ffff);
     expect(Number.isInteger(registry.contentHash)).toBe(true);
@@ -626,15 +668,25 @@ describe('classic campaign builder — live local Fire Shark (Europe) ROM', () =
       expect(sector.tilemap!.cols).toBe(20);
       expect(sector.tilemap!.rows).toBe(parsed.stages[stageIndex]!.rowCount);
       expect(sector.tilemap!.tiles).toHaveLength(sector.tilemap!.rows * 20);
+      // One metatile row = two ROM scroll rows; the parser's truncated final stage tail is at most one row short.
+      expect(CLASSIC_TOTAL_SCROLL_PX - sector.tilemap!.rows * sector.tilemap!.rowHeightPx, sectorId).toBeLessThanOrEqual(TILEMAP_ROW_HEIGHT_PX);
       expect(sector.customFlightPaths).toHaveLength(768);
-      // Linked multi-turret heavy vehicles in every stage, each with exactly two mounted pods.
-      const heavies = events.filter((e) => e.linkedTurrets !== undefined);
+      // Linked twin-turret heavy vehicles in every stage but the all-flying sky citadel: each ground
+      // vehicle mounts exactly its hull's socket pods, and every flying fortress mounts none.
+      const heavies = events.filter((e) => HEAVY_HULL_IDS.has(e.enemyId));
       expect(heavies.length, sectorId).toBeGreaterThan(0);
       expect(events.filter((e) => e.isMiniBoss === true), sectorId).toHaveLength(1);
       for (const heavy of heavies) {
-        expect(heavy.linkedTurrets).toHaveLength(2);
-        expect(heavy.linkedTurrets!.map((m) => [Math.abs(m.offsetXFx), Math.abs(m.offsetYFx)])).toEqual([[4_096, 2_560], [4_096, 2_560]]);
-        expect(['enemy_heavy_landship', 'enemy_heavy_cruiser', 'enemy_super_bomber']).toContain(heavy.enemyId);
+        if (heavy.enemyId === 'enemy_super_bomber') {
+          expect(heavy.linkedTurrets, sectorId).toBeUndefined();
+          continue;
+        }
+        expect(heavy.linkedTurrets, sectorId).toEqual(
+          heavy.enemyId === 'enemy_heavy_cruiser' ? CRUISER_MOUNTS : LANDSHIP_MOUNTS,
+        );
+      }
+      if (sectorId !== 'classic_s10') {
+        expect(heavies.some((e) => e.linkedTurrets !== undefined), sectorId).toBe(true);
       }
       totalHeavies += heavies.length;
       // Grouped biplane squadrons share a formation id and award the Squadron Clear bonus.

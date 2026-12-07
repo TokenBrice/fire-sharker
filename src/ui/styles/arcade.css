@@ -1610,10 +1610,33 @@
   font-size: 11px;
   letter-spacing: 0.08em;
 }
+.fs-root .fs-campaign-pill.is-locked {
+  color: var(--ink-faint);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line), var(--hard);
+  opacity: 0.85;
+}
+.fs-root .fs-campaign-pill.is-locked:hover,
+.fs-root .fs-campaign-pill.is-locked[data-focused='true'] {
+  color: var(--ink-dim);
+  background: var(--panel-lo);
+  opacity: 1;
+}
 .fs-root .fs-campaign-pill.is-classic.is-active {
   color: var(--cta-ink, #1a1000);
   background: var(--amber);
   box-shadow: inset 0 0 0 1px #000, var(--hard);
+}
+.fs-root .fs-campaign-pill[data-focused='true'],
+.fs-root .fs-campaign-remove[data-focused='true'] {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.fs-campaign-hint {
+  font: 500 10px/1.2 var(--font-mono);
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+  white-space: nowrap;
 }
 .fs-root .fs-campaign-import {
   min-height: 24px;
@@ -2265,6 +2288,9 @@
   .fs-marquee-title { font-size: clamp(36px, 7svh, 64px); }
   .fs-title-mode { padding: 5px 8px; gap: 4px; }
   .fs-campaign-strip { padding-top: 4px; gap: 4px 8px; }
+  .fs-root .fs-campaign-pill { padding: 2px 7px; font-size: 10px; }
+  .fs-root .fs-campaign-import { padding: 2px 8px; font-size: 10px; }
+  .fs-campaign-hint { font-size: 9px; }
   .fs-sortie-sub { padding-top: 4px; gap: 4px 8px; }
   .fs-wcard-tagline { min-height: 0; }
   .fs-wcard-preview { min-height: 84px; }

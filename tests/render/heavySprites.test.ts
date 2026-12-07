@@ -7,6 +7,8 @@
  * exact page layout and the <= 10 MB Sprite Atlas / <= 22 MB Total VRAM budgets.
  */
 import { describe, expect, it } from 'vitest';
+import type { ClassicSectorId, ResolvedPilotLoadout } from '@content/types';
+import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
@@ -17,6 +19,16 @@ import {
   rgbToHsv,
   type ColorMatrix,
 } from '@render/palette';
+import {
+  ENEMY_SPLIT_TURRETS,
+  ENEMY_SPRITES,
+  PixiRenderer,
+  resolveAvailableEnemySprite,
+  resolveSectorPackId,
+} from '@render/renderer';
+import { FX_SCALE } from '@sim/constants';
+import { createWorldState } from '@sim/state/world';
+import type { Sprite } from 'pixi.js';
 import {
   ATLAS_PAGE_H,
   ATLAS_PAGE_W,
@@ -225,6 +237,227 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
       }
     } finally {
       hybrid.destroy();
+    }
+  });
+
+  it('Wave 2 Rem-2B P1-1: every Classic 10-Stage enemy & turret/husk sprite resolves directly in Core + stage pack across classic_s1..classic_s10 without giant heavy fallbacks', () => {
+    const CLASSIC_STAGE_IDS: readonly ClassicSectorId[] = [
+      'classic_s1',
+      'classic_s2',
+      'classic_s3',
+      'classic_s4',
+      'classic_s5',
+      'classic_s6',
+      'classic_s7',
+      'classic_s8',
+      'classic_s9',
+      'classic_s10',
+    ];
+    // Canonical enemy roster emitted by classicCampaignBuilder (both EnemyIds and their direct SpriteIds)
+    const CLASSIC_ENEMY_IDS = [
+      'enemy_scout_fighter',
+      'enemy_flank_interceptor',
+      'enemy_missile_corvette',
+      'enemy_heavy_gunship',
+      'enemy_light_tank',
+      'enemy_heavy_tank',
+      'enemy_shutter_bunker',
+      'enemy_aa_turret',
+      'enemy_gunboat',
+      'enemy_destroyer',
+      'enemy_heavy_landship',
+      'enemy_heavy_cruiser',
+      'enemy_super_bomber',
+      'enemy_heavy_turret',
+      'enemy_destructible_hangar',
+      'enemy_destructible_bridge',
+      'enemy_bomb_depot',
+      'enemy_red_blimp',
+      'enemy_retrofit_zeppelin',
+    ] as const;
+    const CLASSIC_DIRECT_SPRITE_IDS: readonly SpriteId[] = [
+      'enemy_fighter_scout',
+      'enemy_flank_interceptor',
+      'enemy_missile_corvette',
+      'enemy_heavy_gunship',
+      'enemy_tank_light',
+      'enemy_tank_light_turret',
+      'enemy_tank_heavy',
+      'enemy_tank_heavy_turret',
+      'enemy_bunker_closed',
+      'enemy_bunker_half',
+      'enemy_bunker_open',
+      'enemy_aa_turret',
+      'enemy_aa_turret_gun',
+      'enemy_gunboat',
+      'enemy_destroyer',
+      'enemy_destroyer_turret',
+      'fx_sea_wake_0',
+      'fx_sea_wake_1',
+      'husk_tank_light',
+      'husk_tank_heavy',
+      'husk_bunker',
+      'husk_depot',
+      'enemy_heavy_landship',
+      'enemy_heavy_cruiser',
+      'enemy_super_bomber',
+      'enemy_heavy_turret',
+      'enemy_destructible_hangar',
+      'enemy_destructible_bridge',
+      'enemy_bomb_depot',
+      'blimp_red_carrier',
+      'zeppelin_retrofit',
+    ];
+    const GIANT_HEAVY_SET_PIECES: ReadonlySet<SpriteId> = new Set([
+      'enemy_heavy_landship',
+      'enemy_heavy_cruiser',
+      'enemy_destructible_hangar',
+    ]);
+
+    const core = bakeCoreSprites({ includeNormals: false });
+    const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
+    const twoRtBytes = 2 * RENDER_W * RENDER_H * 4;
+    try {
+      expect(hybrid.coreVramBytes).toBe(5 * MB);
+      for (const stageId of CLASSIC_STAGE_IDS) {
+        const packId = resolveSectorPackId(stageId);
+        hybrid.mountSectorPack(stageId, bakeSectorPack(packId, { includeNormals: false }));
+        expect(hybrid.sectorVramBytes, `${stageId} sector VRAM`).toBe(3_407_872);
+        expect(hybrid.atlasVramBytes, `${stageId} atlas VRAM <= 10 MB`).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
+        expect(hybrid.vramBytes + twoRtBytes, `${stageId} total VRAM <= 22 MB`).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
+
+        for (const spriteId of CLASSIC_DIRECT_SPRITE_IDS) {
+          expect(hybrid.has(spriteId), `${stageId} (${packId}): ${spriteId} directly in Core + pack`).toBe(true);
+        }
+        for (const enemyId of CLASSIC_ENEMY_IDS) {
+          const primary = ENEMY_SPRITES[enemyId]!;
+          expect(primary, `ENEMY_SPRITES[${enemyId}]`).toBeDefined();
+          expect(hybrid.has(primary), `${stageId}: ${enemyId} -> ${primary}`).toBe(true);
+          const turret = ENEMY_SPLIT_TURRETS[enemyId];
+          if (turret) {
+            expect(hybrid.has(turret.id), `${stageId}: ${enemyId} split turret ${turret.id}`).toBe(true);
+          }
+        }
+        hybrid.unmountSectorPack();
+      }
+
+      // Cross-sector fallback guard: regular/small enemies NEVER fall back to giant heavy set-pieces!
+      const coreOnlyAtlas = { has: (id: string): id is SpriteId => CORE_SPRITE_ID_SET.has(id) };
+      const regularFallbacks: readonly (readonly [SpriteId, string, boolean, SpriteId])[] = [
+        ['enemy_sea_convoy', 'enemy_sea_convoy', true, 'enemy_gunboat'],
+        ['enemy_turret_grid_node', 'enemy_turret_grid_node', true, 'enemy_aa_turret'],
+        ['enemy_citadel_flak_turret', 'enemy_citadel_flak_turret', true, 'enemy_aa_turret'],
+        ['enemy_desert_bunker_closed', 'enemy_desert_shutter_bunker', true, 'enemy_bunker_closed'],
+        ['enemy_desert_bunker_open', 'enemy_desert_shutter_bunker', true, 'enemy_bunker_open'],
+        ['enemy_coastal_battery', 'enemy_coastal_battery', true, 'enemy_bunker_closed'],
+        ['enemy_rail_locomotive', 'enemy_rail_locomotive', true, 'enemy_tank_light'],
+        ['enemy_carrier_ace', 'enemy_carrier_ace', false, 'enemy_flank_interceptor'],
+        ['enemy_torpedo_bomber', 'enemy_torpedo_bomber', false, 'enemy_heavy_gunship'],
+        ['enemy_slag_minelayer', 'enemy_slag_minelayer', false, 'enemy_missile_corvette'],
+        ['enemy_dune_skimmer', 'enemy_dune_skimmer', false, 'enemy_fighter_scout'],
+      ];
+      for (const [primary, enemyId, ground, expectedFallback] of regularFallbacks) {
+        const resolved = resolveAvailableEnemySprite(coreOnlyAtlas, primary, enemyId, ground);
+        expect(resolved, `${enemyId} fallback`).toBe(expectedFallback);
+        expect(GIANT_HEAVY_SET_PIECES.has(resolved), `${enemyId} must not map to giant heavy`).toBe(false);
+        expect(CORE_SPRITE_ID_SET.has(resolved), `${enemyId} fallback in Core`).toBe(true);
+      }
+    } finally {
+      hybrid.destroy();
+    }
+  });
+
+  it('Wave 2 Rem-2B P1-2: drawEnemies renders linked mounted turrets (parentEnemyUid >= 0) AFTER parent hulls even when turret occupies a lower pool index', () => {
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+      const loadout: ResolvedPilotLoadout = {
+        ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
+        airframeId: 'chassis_balanced',
+        primaryWeaponId: 'wpn_spread',
+        primaryEvolutionId: null,
+        secondaryWeaponId: 'wpn_beam',
+        secondaryEvolutionId: null,
+        shieldCore: null,
+        wingman: null,
+        ordnance: null,
+        avionics: null,
+        weaponMasteryBps: 0,
+        verticalDpsBonusBps: 0,
+        capacitorRateBonusBps: 0,
+        maxShieldCharges: 2,
+        startingBombs: 1,
+        maxBombs: 2,
+        moveSpeedFx: 560,
+        focusSpeedFx: 280,
+        swapRampTicks: 24,
+        avionicsCooldownTicks: 600,
+        bombBossDamageCapSub: 60_000,
+        empBulletCap: 50,
+        shatterLockoutTicks: 180,
+        flags: 0,
+      };
+      const world = createWorldState({
+        contentHash: 1,
+        runSeed: 1,
+        mode: 'solo',
+        sectorId: 'sec_1_emerald_foothills',
+        sectorIndex: 0,
+        loadouts: [loadout, null],
+        startWeaponLevel: 1,
+        initialAutofire: [true, true],
+        initialRerolls: 1,
+      });
+
+      // Put linked turret in slot 0 (lower pool index) and its parent landship hull in slot 1 (higher pool index)!
+      const turretSlot = world.pools.enemies[0]!;
+      const parentSlot = world.pools.enemies[1]!;
+
+      parentSlot.active = true;
+      parentSlot.uid = 42;
+      parentSlot.enemyId = 'enemy_heavy_landship';
+      parentSlot.layer = 'ground';
+      parentSlot.bossPartId = null;
+      parentSlot.parentEnemyUid = -1;
+      parentSlot.x = 135 * FX_SCALE;
+      parentSlot.y = 140 * FX_SCALE;
+      parentSlot.hpSub = 5000;
+      parentSlot.maxHpSub = 5000;
+
+      turretSlot.active = true;
+      turretSlot.uid = 43;
+      turretSlot.enemyId = 'enemy_heavy_turret';
+      turretSlot.layer = 'ground';
+      turretSlot.bossPartId = null;
+      turretSlot.parentEnemyUid = 42;
+      turretSlot.x = 135 * FX_SCALE;
+      turretSlot.y = 130 * FX_SCALE;
+      turretSlot.hpSub = 1200;
+      turretSlot.maxHpSub = 1200;
+
+      const priv = renderer as unknown as {
+        atlas: ReturnType<PixiRenderer['getHybridAtlas']>;
+        contactShadowPool: { begin(): void; end(): void };
+        groundFlashPool: { begin(): void; end(): void };
+        airShadowPool: { begin(): void; end(): void };
+        groundUnitPool: { used: number; sprites: Sprite[] };
+        drawEnemies(w: typeof world, alpha: number, atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>): void;
+      };
+      const atlas = priv.atlas!;
+      priv.contactShadowPool.begin();
+      priv.groundFlashPool.begin();
+      priv.airShadowPool.begin();
+      priv.drawEnemies(world, 1, atlas);
+      priv.contactShadowPool.end();
+      priv.groundFlashPool.end();
+      priv.airShadowPool.end();
+
+      expect(priv.groundUnitPool.used).toBe(2);
+      // Pass 1 drew parent landship hull first (index 0); Pass 2 drew linked turret ON TOP (index 1)!
+      expect(priv.groundUnitPool.sprites[0]!.texture).toBe(atlas.get('enemy_heavy_landship'));
+      expect(priv.groundUnitPool.sprites[1]!.texture).toBe(atlas.get('enemy_heavy_turret'));
+    } finally {
+      renderer.dispose();
     }
   });
 });

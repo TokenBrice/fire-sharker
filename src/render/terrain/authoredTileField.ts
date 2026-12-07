@@ -143,11 +143,14 @@ export function decodeTileKind(raw: number): SemanticTileKind {
 }
 
 /** Map each of the 17 `SemanticTileKind` values onto its canonical `SurfaceKind`. */
-export function semanticTileToSurface(kind: SemanticTileKind): SurfaceKind {
+export function semanticTileToSurface(
+  kind: SemanticTileKind,
+  waterSurface: SurfaceKind = 'water',
+): SurfaceKind {
   switch (kind) {
     case 0:
     case 1:
-      return 'water';
+      return waterSurface;
     case 2:
     case 12:
       return 'sand';
@@ -172,6 +175,15 @@ export function semanticTileToSurface(kind: SemanticTileKind): SurfaceKind {
     case 15:
       return 'deck';
   }
+}
+
+function resolveWaterSurface(biomeOrWaterSurface?: BiomeThemeDef | SurfaceKind): SurfaceKind {
+  if (biomeOrWaterSurface === undefined) return 'water';
+  if (typeof biomeOrWaterSurface === 'string') return biomeOrWaterSurface;
+  const mode: string = biomeOrWaterSurface.waterMode;
+  if (mode === 'slag') return 'slag';
+  if (mode === 'cloud_sea' || mode === 'cloud_abyss') return 'cloud_abyss';
+  return 'water';
 }
 
 function isWaterTile(kind: SemanticTileKind): boolean {
@@ -1335,6 +1347,7 @@ function paintShoreBevelPixel(
 
 interface ForestCanopyRowCache {
   tileRow: number;
+  scrollOriginPx: number;
   stamps: TerrainStamp[];
 }
 
@@ -1345,8 +1358,10 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
   readonly rowHeightPx: number;
   readonly tileH2x: number;
   readonly hasWaterTiles: boolean;
+  readonly waterSurface: SurfaceKind;
 
   private readonly tiles: Uint8Array | readonly number[];
+  private scrollOriginPx = 0;
   private lastSegmentIndex = -1;
   private lastScrollPx = -1;
   private ledgerRevision = 0;
@@ -1358,9 +1373,14 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
   /** Bounded zero-GC ring cache of deterministic circular canopies emitted on `4 = forest` tiles. */
   private readonly canopyCache: ForestCanopyRowCache[];
 
-  constructor(sectorId: BiomeSectorId | (string & {}), tilemap: SectorTilemapDef) {
+  constructor(
+    sectorId: BiomeSectorId | (string & {}),
+    tilemap: SectorTilemapDef,
+    biomeOrWaterSurface?: BiomeThemeDef | SurfaceKind,
+  ) {
     this.sectorId = sectorId;
     this.tilemap = tilemap;
+    this.waterSurface = resolveWaterSurface(biomeOrWaterSurface);
     this.rows = Math.max(0, Math.floor(tilemap.rows));
     this.rowHeightPx =
       Number.isFinite(tilemap.rowHeightPx) && tilemap.rowHeightPx > 0
@@ -1383,7 +1403,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
 
     this.canopyCache = new Array<ForestCanopyRowCache>(FOREST_CANOPY_CACHE_SIZE);
     for (let i = 0; i < FOREST_CANOPY_CACHE_SIZE; i++) {
-      this.canopyCache[i] = { tileRow: -1, stamps: [] };
+      this.canopyCache[i] = { tileRow: -1, scrollOriginPx: Number.NaN, stamps: [] };
     }
   }
 
@@ -1448,10 +1468,25 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
     return this.destroyedBridgeIds;
   }
 
+  /** Set the cumulative scroll offset (`world.timeline.sectorStartScrollPxFx`) where tilemap row 0 begins. */
+  setScrollOriginPx(originPx: number): void {
+    const normalized = Number.isFinite(originPx) ? originPx : 0;
+    if (this.scrollOriginPx === normalized) return;
+    this.scrollOriginPx = normalized;
+    this.lastTransitionWasJump = true;
+    this.ledgerRevision += 1;
+  }
+
+  /** Active stage-local scroll origin (logical px) subtracted before indexing tilemap rows. */
+  getScrollOriginPx(): number {
+    return this.scrollOriginPx;
+  }
+
   reset(sectorId?: BiomeSectorId | (string & {})): void {
     if (sectorId !== undefined) {
       this.sectorId = sectorId;
     }
+    this.scrollOriginPx = 0;
     this.lastSegmentIndex = -1;
     this.lastScrollPx = -1;
     this.resetGeneration += 1;
@@ -1514,14 +1549,15 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
     return this.sampleSurfaceAtWorld(screenX, worldY);
   }
 
-  /** Direct world-coordinate surface sampler (`x` logical `0..270`, `worldY` climbs upward from `0`). */
+  /** Direct world-coordinate surface sampler (`x` logical `0..270`, `worldY` climbs upward from `scrollOriginPx`). */
   sampleSurfaceAtWorld(x: number, worldY: number): SurfaceKind {
-    if (this.rows <= 0) return 'water';
-    const rawRow = Math.floor(worldY / this.rowHeightPx);
+    if (this.rows <= 0) return this.waterSurface;
+    const localWorldY = worldY - this.scrollOriginPx;
+    const rawRow = Math.floor(localWorldY / this.rowHeightPx);
     const tileRow = !(rawRow >= 0) ? 0 : rawRow >= this.rows ? this.rows - 1 : rawRow;
     const rawCol = Math.floor((x * TILEMAP_COLS) / PLAYFIELD_W);
     const col = !(rawCol >= 0) ? 0 : rawCol >= TILEMAP_COLS ? TILEMAP_COLS - 1 : rawCol;
-    return semanticTileToSurface(decodeTileKind(this.rawTileAt(tileRow, col)));
+    return semanticTileToSurface(decodeTileKind(this.rawTileAt(tileRow, col)), this.waterSurface);
   }
 
   findBridgeNear(): TerrainBridgeAnchor | null {
@@ -1547,9 +1583,10 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
     out.length = 0;
     if (this.rows <= 0) return 0;
     const worldY = screenYToWorldY(screenY, scrollPx);
+    const localWorldY = worldY - this.scrollOriginPx;
     const searchPad = Math.max(0, radiusPx) + MAX_FOREST_CANOPY_RADIUS;
-    const minRow = Math.max(0, Math.floor((worldY - searchPad) / this.rowHeightPx));
-    const maxRow = Math.min(this.rows - 1, Math.floor((worldY + searchPad) / this.rowHeightPx));
+    const minRow = Math.max(0, Math.floor((localWorldY - searchPad) / this.rowHeightPx));
+    const maxRow = Math.min(this.rows - 1, Math.floor((localWorldY + searchPad) / this.rowHeightPx));
     if (minRow > maxRow) return 0;
 
     for (let row = minRow; row <= maxRow; row++) {
@@ -1570,8 +1607,10 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
   queryCanopiesInWorldYRange(minWorldY: number, maxWorldY: number, out: TerrainStamp[]): number {
     out.length = 0;
     if (this.rows <= 0) return 0;
-    const minRow = Math.max(0, Math.floor((minWorldY - MAX_FOREST_CANOPY_RADIUS) / this.rowHeightPx));
-    const maxRow = Math.min(this.rows - 1, Math.floor((maxWorldY + MAX_FOREST_CANOPY_RADIUS) / this.rowHeightPx));
+    const localMinY = minWorldY - this.scrollOriginPx;
+    const localMaxY = maxWorldY - this.scrollOriginPx;
+    const minRow = Math.max(0, Math.floor((localMinY - MAX_FOREST_CANOPY_RADIUS) / this.rowHeightPx));
+    const maxRow = Math.min(this.rows - 1, Math.floor((localMaxY + MAX_FOREST_CANOPY_RADIUS) / this.rowHeightPx));
     if (minRow > maxRow) return 0;
 
     for (let row = minRow; row <= maxRow; row++) {
@@ -1606,6 +1645,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
     const rows = this.rows;
     const tileH2x = this.tileH2x;
     const exact540 = width === RENDER_W;
+    const originRow2x = Math.round(this.scrollOriginPx * RENDER_SCALE);
 
     for (let worldRow2x = minWorldRow2x; worldRow2x <= maxWorldRow2x; worldRow2x++) {
       const bufRow = toroidal
@@ -1620,12 +1660,13 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
         continue;
       }
 
-      const rawTileRow = Math.floor(worldRow2x / tileH2x);
+      const localWorldRow2x = worldRow2x - originRow2x;
+      const rawTileRow = Math.floor(localWorldRow2x / tileH2x);
       const tileRow = rawTileRow < 0 ? 0 : rawTileRow >= rows ? rows - 1 : rawTileRow;
       // Local Y measured from top (north = 0) down to bottom (south = tileH2x - 1) of the tile on screen
-      const modY = ((worldRow2x % tileH2x) + tileH2x) % tileH2x;
+      const modY = ((localWorldRow2x % tileH2x) + tileH2x) % tileH2x;
       const localYTop = tileH2x - 1 - modY;
-      const wy = (worldRow2x + 0.5) / RENDER_SCALE;
+      const wy = (localWorldRow2x + 0.5) / RENDER_SCALE;
 
       const nRawRow = rawTileRow + 1;
       const sRawRow = rawTileRow - 1;
@@ -1744,7 +1785,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
               continue;
             }
             const rippleBand = minSolidD === 2 || (minSolidD === 4 && wave > 0.15);
-            if (rippleBand && ((spx + worldRow2x) & 3) !== 0) {
+            if (rippleBand && ((spx + localWorldRow2x) & 3) !== 0) {
               const hex = minSolidD === 2 ? pal.waterFoam : pal.waterLight;
               writePx(out, idx, hex, minSolidD === 2 ? 190 : 150, premultiply);
               continue;
@@ -1766,7 +1807,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
             idx,
             premultiply,
             spx,
-            worldRow2x,
+            localWorldRow2x,
             localX,
             colLocalX,
             localYTop,
@@ -1790,7 +1831,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
             premultiply,
             kind,
             px,
-            worldRow2x,
+            localWorldRow2x,
             lx,
             wy,
             localX,
@@ -1814,18 +1855,18 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
         let hex: number;
         switch (kind) {
           case 2:
-            hex = sampleCoastSandHex(spx, worldRow2x, slx, wy, colLocalX, localYTop, pal);
+            hex = sampleCoastSandHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop, pal);
             break;
           case 3:
-            hex = sampleGrassHex(spx, worldRow2x, slx, wy, colLocalX, localYTop, pal, sunDir);
+            hex = sampleGrassHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop, pal, sunDir);
             break;
           case 4:
-            hex = sampleForestFloorHex(spx, worldRow2x, slx, wy, colLocalX, localYTop, tileH2x, pal);
+            hex = sampleForestFloorHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop, tileH2x, pal);
             break;
           case 5:
             hex = sampleRoadVHex(
               spx,
-              worldRow2x,
+              localWorldRow2x,
               colLocalX,
               localYTop,
               tileH2x,
@@ -1837,7 +1878,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
           case 6:
             hex = sampleRoadHHex(
               spx,
-              worldRow2x,
+              localWorldRow2x,
               colLocalX,
               localYTop,
               tileH2x,
@@ -1847,15 +1888,15 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
             );
             break;
           case 8:
-            hex = sampleCliffHex(spx, worldRow2x, slx, wy, colLocalX, localYTop, tileH2x, pal);
+            hex = sampleCliffHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop, tileH2x, pal);
             break;
           case 9:
-            hex = sampleTarmacHex(spx, worldRow2x, slx, wy, tileRow, col, colLocalX, localYTop, tileH2x);
+            hex = sampleTarmacHex(spx, localWorldRow2x, slx, wy, tileRow, col, colLocalX, localYTop, tileH2x);
             break;
           case 10:
             hex = sampleRunwayHex(
               spx,
-              worldRow2x,
+              localWorldRow2x,
               slx,
               wy,
               tileRow,
@@ -1870,23 +1911,23 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
             );
             break;
           case 11:
-            hex = sampleCityBlockHex(spx, worldRow2x, tileRow, col, colLocalX, localYTop, tileH2x);
+            hex = sampleCityBlockHex(spx, localWorldRow2x, tileRow, col, colLocalX, localYTop, tileH2x);
             break;
           case 12:
-            hex = sampleDesertSandHex(spx, worldRow2x, slx, wy, colLocalX, localYTop);
+            hex = sampleDesertSandHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop);
             break;
           case 13:
-            hex = sampleIceSheetHex(spx, worldRow2x, slx, wy, colLocalX, localYTop);
+            hex = sampleIceSheetHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop);
             break;
           case 14:
-            hex = sampleSteelDeckHex(spx, worldRow2x, tileRow, col, colLocalX, localYTop, tileH2x, pal);
+            hex = sampleSteelDeckHex(spx, localWorldRow2x, tileRow, col, colLocalX, localYTop, tileH2x, pal);
             break;
           case 15:
-            hex = sampleFoundryFloorHex(spx, worldRow2x, slx, wy, colLocalX, localYTop, tileH2x, pal);
+            hex = sampleFoundryFloorHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop, tileH2x, pal);
             break;
           case 16:
           default:
-            hex = sampleFortressWallHex(spx, worldRow2x, slx, wy, colLocalX, localYTop, tileH2x);
+            hex = sampleFortressWallHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop, tileH2x);
             break;
         }
 
@@ -1902,9 +1943,10 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
   private getForestCanopyRow(tileRow: number): readonly TerrainStamp[] {
     const slotIdx = ((tileRow % FOREST_CANOPY_CACHE_SIZE) + FOREST_CANOPY_CACHE_SIZE) % FOREST_CANOPY_CACHE_SIZE;
     const entry = this.canopyCache[slotIdx]!;
-    if (entry.tileRow === tileRow) return entry.stamps;
+    if (entry.tileRow === tileRow && entry.scrollOriginPx === this.scrollOriginPx) return entry.stamps;
 
     entry.tileRow = tileRow;
+    entry.scrollOriginPx = this.scrollOriginPx;
     entry.stamps.length = 0;
 
     if (tileRow < 0 || tileRow >= this.rows) return entry.stamps;
@@ -1922,7 +1964,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
       const radius = Math.round(7 + jr * (MAX_FOREST_CANOPY_RADIUS - 7)); // 7..11 logical px
       const centerX = (col + 0.5) * TILE_W_LOGICAL;
       const x = Math.max(4, Math.min(PLAYFIELD_W - 4, Math.round(centerX + jx)));
-      const worldY = Math.round(baseWorldY + jy);
+      const worldY = Math.round(baseWorldY + jy) + this.scrollOriginPx;
       const id = tileRow * TILEMAP_COLS + col + 1;
       const variant: 0 | 1 = ihash(col * 19 + 41, tileRow * 37 + 9) > 0.5 ? 1 : 0;
 

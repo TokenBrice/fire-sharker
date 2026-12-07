@@ -18,6 +18,7 @@ import {
   CLASSIC_SECTOR_ORDER,
   CLASSIC_STAGE_META,
   CLASSIC_TOTAL_SCROLL_PX,
+  TILEMAP_ROW_HEIGHT_PX,
   buildClassicCampaignRegistry,
 } from '@content/romImport/classicCampaignBuilder';
 import {
@@ -65,6 +66,8 @@ const STEP_OPTS = { maxSectorIndex: LAST_SECTOR_INDEX } as const;
 const COORD_LIMIT_X_FX = PLAYFIELD_W_FX + 256 * FX_SCALE;
 const COORD_LIMIT_Y_FX = PLAYFIELD_H_FX + 256 * FX_SCALE;
 const HEAVY_HULL_IDS: ReadonlySet<string> = new Set(['enemy_heavy_landship', 'enemy_heavy_cruiser', 'enemy_super_bomber']);
+/** Turret-linked heavy vehicles (flying fortresses carry no ground turret sockets). */
+const LINKED_VEHICLE_IDS: ReadonlySet<string> = new Set(['enemy_heavy_landship', 'enemy_heavy_cruiser']);
 const CUSTOM_SPLINE_ID = /^custom:\d+$/;
 
 /* --- Synthetic 512 KiB Fire Shark ROM (clean-room byte layout) --- */
@@ -295,6 +298,8 @@ interface StageStats {
   splineSpawned: number;
   formationSpawned: number;
   heavyHulls: number;
+  /** Subset of `heavyHulls` that rolls twin `enemy_heavy_turret` pods. */
+  linkedHulls: number;
   linkedMounts: number;
   onScreen: number;
   maxActive: number;
@@ -306,7 +311,7 @@ interface StageStats {
  * turret pod welded to a living hull at its authored offset.
  */
 class EnemyObserver {
-  readonly stats: StageStats = { spawned: 0, splineSpawned: 0, formationSpawned: 0, heavyHulls: 0, linkedMounts: 0, onScreen: 0, maxActive: 0 };
+  readonly stats: StageStats = { spawned: 0, splineSpawned: 0, formationSpawned: 0, heavyHulls: 0, linkedHulls: 0, linkedMounts: 0, onScreen: 0, maxActive: 0 };
   private readonly seen = new Set<number>();
   private readonly onScreenSeen = new Set<number>();
   private readonly byUid = new Map<number, EnemySlot>();
@@ -346,6 +351,7 @@ class EnemyObserver {
         }
         if (e.formationId > 0) this.stats.formationSpawned += 1;
         if (e.enemyId !== null && HEAVY_HULL_IDS.has(e.enemyId)) this.stats.heavyHulls += 1;
+        if (e.enemyId !== null && LINKED_VEHICLE_IDS.has(e.enemyId)) this.stats.linkedHulls += 1;
       }
       if (e.x >= 0 && e.x <= PLAYFIELD_W_FX && e.y >= 0 && e.y <= PLAYFIELD_H_FX && !this.onScreenSeen.has(e.uid)) {
         this.onScreenSeen.add(e.uid);
@@ -461,13 +467,38 @@ describe('Classic 10-stage campaign — synthetic Fire Shark ROM (CI)', () => {
       expect(scrollMap.totalScrollPx, sectorId).toBe(CLASSIC_TOTAL_SCROLL_PX);
       expect(scrollMap.events.length, sectorId).toBeGreaterThanOrEqual(40);
       expect(scrollMap.events.filter((e) => e.path === 'spline').length, sectorId).toBeGreaterThanOrEqual(10);
-      expect(scrollMap.events.filter((e) => e.linkedTurrets !== undefined && e.linkedTurrets.length === 2).length, sectorId).toBeGreaterThanOrEqual(2);
+      // Turret-linked ground vehicles: the row-480 set piece everywhere, plus the in-band Mini-Boss
+      // record (which flies as a turret-less fortress in the sky citadel, so Stage 10 fields only one).
+      const linkedVehicles = scrollMap.events.filter((e) => e.linkedTurrets !== undefined);
+      expect(linkedVehicles.length, sectorId).toBe(sectorId === 'classic_s10' ? 1 : 2);
+      const isWater = CLASSIC_STAGE_META[stageIndex]!.biomeId === 'sec_2_azure_armada';
+      for (const vehicle of linkedVehicles) {
+        expect(vehicle.enemyId, sectorId).toBe(isWater ? 'enemy_heavy_cruiser' : 'enemy_heavy_landship');
+        expect(vehicle.linkedTurrets, sectorId).toEqual(
+          isWater
+            ? [
+                { offsetXFx: 0, offsetYFx: -3_712 },
+                { offsetXFx: 0, offsetYFx: 2_816 },
+              ]
+            : [
+                { offsetXFx: 0, offsetYFx: -1_536 },
+                { offsetXFx: 0, offsetYFx: 1_280 },
+              ],
+        );
+      }
+      for (const bomber of scrollMap.events.filter((e) => e.enemyId === 'enemy_super_bomber')) {
+        expect(bomber.linkedTurrets, sectorId).toBeUndefined();
+      }
       expect(scrollMap.events.filter((e) => e.isMiniBoss === true), sectorId).toHaveLength(1);
       expect(scrollMap.events.filter((e) => e.formationId !== undefined).length, sectorId).toBeGreaterThanOrEqual(4);
       expect(sector.tilemap?.cols, sectorId).toBe(20);
       expect(sector.tilemap?.rows, sectorId).toBe(parsed.stages[stageIndex]!.rowCount);
       expect(sector.tilemap?.tiles, sectorId).toHaveLength(sector.tilemap!.rows * 20);
       expect(sector.tilemap?.tiles.every((t) => (t & 0x7f) <= SEMANTIC_TILE_KIND.FORTRESS_WALL), sectorId).toBe(true);
+      // One metatile row spans exactly two ROM scroll rows; only the parser's truncated final stage
+      // tail (3839 rows over 10 x 384) falls up to one row short of the full scroll span.
+      expect(sector.tilemap?.rowHeightPx, sectorId).toBe(TILEMAP_ROW_HEIGHT_PX);
+      expect(CLASSIC_TOTAL_SCROLL_PX - sector.tilemap!.rows * sector.tilemap!.rowHeightPx, sectorId).toBeLessThanOrEqual(TILEMAP_ROW_HEIGHT_PX);
     }
   });
 
@@ -528,14 +559,15 @@ describe('Classic 10-stage campaign — synthetic Fire Shark ROM (CI)', () => {
     const { registry } = synthetic;
     const sectorId = CLASSIC_SECTOR_ORDER[0]!;
     const world = launchClassicWorld(registry, 0);
-    // Advance until a spline flock, an open formation and a linked heavy hull share the field.
+    // Advance until a spline flyer and a linked heavy hull with welded turret pods share the field
+    // (the row-540 Mini-Boss vehicle rolls in on the same scroll row as its flock).
     let snapshotTick = -1;
-    for (let tick = 0; tick < 2_400 && snapshotTick < 0; tick++) {
+    for (let tick = 0; tick < 4_600 && snapshotTick < 0; tick++) {
       stepWorld(world, pilotInput(world), 0, registry, STEP_OPTS);
       const live = world.pools.enemies.filter((e) => e.active && e.bossPartId === null);
-      const spliners = live.filter((e) => e.path === 'spline' && e.splineStepIdx > 0);
+      const spliners = live.filter((e) => e.path === 'spline');
       const mounts = live.filter((e) => e.parentEnemyUid >= 0);
-      if (spliners.length >= 2 && mounts.length >= 2 && world.timeline.formations.some((f) => f.id > 0 && f.remaining > 0)) {
+      if (spliners.length >= 1 && mounts.length >= 2) {
         snapshotTick = world.tick;
       }
     }
@@ -591,7 +623,9 @@ describe('Classic 10-stage campaign — synthetic Fire Shark ROM (CI)', () => {
     expect(result.stats.spawned).toBeGreaterThanOrEqual(300);
     expect(result.stats.splineSpawned).toBeGreaterThanOrEqual(100);
     expect(result.stats.heavyHulls).toBeGreaterThanOrEqual(20);
-    expect(result.stats.linkedMounts).toBe(result.stats.heavyHulls * 2);
+    expect(result.stats.linkedHulls).toBeGreaterThanOrEqual(10);
+    // Every turret-linked vehicle welds exactly two pods; flying fortresses carry none.
+    expect(result.stats.linkedMounts).toBe(result.stats.linkedHulls * 2);
     expect(result.stats.formationSpawned).toBeGreaterThanOrEqual(40);
     expect(result.stats.onScreen).toBeGreaterThan(0);
 
@@ -645,7 +679,8 @@ describe('Classic 10-stage campaign — live local Fire Shark (Europe) ROM', () 
     expectFiniteWorld(world, `${sectorId} heavies`);
     expect(world.phase).toBe('Playing');
     expect(observer.stats.heavyHulls).toBeGreaterThanOrEqual(heaviesAfterStage + 2);
-    expect(observer.stats.linkedMounts).toBe(observer.stats.heavyHulls * 2);
+    expect(observer.stats.linkedHulls).toBeGreaterThanOrEqual(2);
+    expect(observer.stats.linkedMounts).toBe(observer.stats.linkedHulls * 2);
     expect(observer.stats.maxActive).toBeGreaterThan(0);
   });
 
@@ -680,6 +715,7 @@ describe('Classic 10-stage campaign — live local Fire Shark (Europe) ROM', () 
   it.skipIf(!hasLocalRom)('initializes and flies 180 ticks of all 10 real stages with valid enemies and 20 x N tilemaps', { timeout: 120_000 }, () => {
     const { parsed, registry } = live!;
     let linkedMountsAcrossStages = 0;
+    let bomberHullsAcrossStages = 0;
     let splineSpawnedAcrossStages = 0;
     for (const [stageIndex, sectorId] of CLASSIC_SECTOR_ORDER.entries()) {
       const world = launchClassicWorld(registry, stageIndex);
@@ -699,6 +735,7 @@ describe('Classic 10-stage campaign — live local Fire Shark (Europe) ROM', () 
       expect(observer.stats.splineSpawned, sectorId).toBeGreaterThan(0);
       expect(observer.stats.onScreen, sectorId).toBeGreaterThan(0);
       linkedMountsAcrossStages += observer.stats.linkedMounts;
+      bomberHullsAcrossStages += observer.stats.heavyHulls - observer.stats.linkedHulls;
       splineSpawnedAcrossStages += observer.stats.splineSpawned;
       const sector = registry.classicSectors![sectorId];
       expect(sector.tilemap?.cols, sectorId).toBe(20);
@@ -706,8 +743,10 @@ describe('Classic 10-stage campaign — live local Fire Shark (Europe) ROM', () 
       expect(sector.tilemap?.tiles, sectorId).toHaveLength(sector.tilemap!.rows * 20);
       expect(sector.tilemap?.tiles.every((t) => (t & 0x7f) <= SEMANTIC_TILE_KIND.FORTRESS_WALL), sectorId).toBe(true);
     }
-    // Stages 3 and 8 open on a linked heavy set piece inside the first 30 scroll rows (twin pods each).
-    expect(linkedMountsAcrossStages).toBeGreaterThanOrEqual(4);
+    // Stages 3 and 8 open on a flying fortress inside the first 30 scroll rows: a heavy hull with no
+    // ground turret sockets, so no linked pod reaches the field during the opening 180 ticks.
+    expect(bomberHullsAcrossStages).toBeGreaterThanOrEqual(2);
+    expect(linkedMountsAcrossStages).toBe(0);
     expect(splineSpawnedAcrossStages).toBeGreaterThanOrEqual(50);
   });
 });

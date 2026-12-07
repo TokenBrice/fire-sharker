@@ -1251,7 +1251,7 @@ export function getTerrainFieldForSector(
   tilemap?: SectorTilemapDef,
 ): BiomeTerrainField {
   if (tilemap !== undefined) {
-    return new AuthoredTileTerrainField(sectorId, tilemap);
+    return new AuthoredTileTerrainField(sectorId, tilemap, biomeForSector(sectorId));
   }
   const factory = TERRAIN_FIELD_FACTORIES.get(sectorId);
   if (factory) return factory(sectorId);
@@ -1267,8 +1267,5 @@ export function createTerrainFieldForSector(
   sectorId: BiomeSectorId | (string & {}),
   tilemap?: SectorTilemapDef,
 ): BiomeTerrainField {
-  if (tilemap !== undefined) {
-    return new AuthoredTileTerrainField(sectorId, tilemap);
-  }
-  return getTerrainFieldForSector(sectorId);
+  return getTerrainFieldForSector(sectorId, tilemap);
 }

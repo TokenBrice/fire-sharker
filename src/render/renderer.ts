@@ -73,7 +73,7 @@ import { isWebGL2Context, probeGlProgram } from './shaders/glProbe';
 import { SHARP_BILINEAR_FRAG, SHARP_BILINEAR_VERT, SharpBilinearFilter } from './shaders/sharpBilinearFilter';
 import { DEFAULT_FILTER_VERT, WATER_FILTER_FRAG, WaterFilter, type WaterFilterUpdate } from './shaders/waterFilter';
 import { S4_OASIS_TRANSITION_PX, Sector4DuneField } from './terrain/sector4Dune';
-import { createTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
+import { AuthoredTileTerrainField, createTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
 import { RIVER_ENVELOPE_MAX_X_2X, TerrainRibbon } from './terrain/terrainRibbon';
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
 import {
@@ -232,32 +232,36 @@ const CLASSIC_SECTOR_PACK_MAP: Readonly<Record<string, BiomeSectorId>> = {
   classic_s10: 'sec_6_sky_citadel',
 };
 
-function resolveSectorPackId(sectorId: BiomeSectorId | (string & {})): BiomeSectorId | (string & {}) {
+export function resolveSectorPackId(sectorId: BiomeSectorId | (string & {})): BiomeSectorId | (string & {}) {
   return CLASSIC_SECTOR_PACK_MAP[sectorId] ?? sectorId;
 }
 
 /**
- * Fallback to a guaranteed-present Core sprite when a cross-sector Classic stage spawns an
- * enemy whose dedicated sprite lives in another Sector Pack.
+ * Fallback to a guaranteed-present, same-size-class Core sprite when a cross-sector stage spawns
+ * an enemy whose dedicated sprite lives in another Sector Pack. NEVER falls back a regular unit
+ * to a giant heavy set-piece (`enemy_heavy_landship`, `enemy_heavy_cruiser`, `enemy_destructible_hangar`).
  */
-function resolveAvailableEnemySprite(
-  atlas: SpriteAtlas,
+export function resolveAvailableEnemySprite(
+  atlas: Pick<SpriteAtlas, 'has'>,
   primary: SpriteId,
   enemyId: string,
   ground: boolean,
 ): SpriteId {
+  const primaryId: string = primary;
   if (atlas.has(primary)) return primary;
   if (ground) {
     if (enemyId === 'enemy_destroyer' || enemyId === 'enemy_gunboat' || enemyId === 'enemy_sea_convoy') {
-      return 'enemy_heavy_cruiser';
+      return 'enemy_gunboat';
     }
     if (enemyId === 'enemy_aa_turret' || enemyId === 'enemy_turret_grid_node' || enemyId === 'enemy_citadel_flak_turret') {
-      return 'enemy_heavy_turret';
+      return 'enemy_aa_turret';
     }
     if (enemyId.includes('bunker') || enemyId.includes('battery') || enemyId.includes('spire')) {
-      return 'enemy_destructible_hangar';
+      if (primaryId.endsWith('_open')) return 'enemy_bunker_open';
+      if (primaryId.endsWith('_half')) return 'enemy_bunker_half';
+      return 'enemy_bunker_closed';
     }
-    return 'enemy_heavy_landship';
+    return 'enemy_tank_light';
   }
   if (enemyId.includes('ace') || enemyId.includes('interceptor')) return 'enemy_flank_interceptor';
   if (enemyId.includes('bomber') || enemyId.includes('gunship') || enemyId.includes('frigate')) return 'enemy_heavy_gunship';
@@ -1126,6 +1130,7 @@ export class PixiRenderer {
   private lastHostDpr = 1;
   private pendingSectorId: BiomeSectorId | (string & {}) | null = null;
   private pendingInitialScrollPx = 0;
+  private pendingSectorOriginScrollPx = 0;
   private runtimeInitSourceHook: ((src: BufferImageSource) => void) | null = null;
   private runtimeWarmupDrawHook: (() => void) | null = null;
   private runtimeMounted = false;
@@ -1753,8 +1758,10 @@ export class PixiRenderer {
 
     const sectorId = hooks?.initialSectorId ?? this.pendingSectorId ?? this.activeSectorId;
     const initialScroll = this.pendingSectorId !== null ? this.pendingInitialScrollPx : 0;
+    const initialOriginScroll = this.pendingSectorId !== null ? this.pendingSectorOriginScrollPx : 0;
     this.pendingSectorId = null;
     this.pendingInitialScrollPx = 0;
+    this.pendingSectorOriginScrollPx = 0;
     this.activeSectorId = sectorId;
 
     if (this.customBaked) {
@@ -1784,6 +1791,9 @@ export class PixiRenderer {
 
     if (!this.terrainHook) {
       this.terrainField = this.buildTerrainField(sectorId);
+      if (this.terrainField instanceof AuthoredTileTerrainField) {
+        this.terrainField.setScrollOriginPx(initialOriginScroll);
+      }
       this.vfx.setTerrainSampler(this.terrainField);
       const ribbon = new TerrainRibbon(
         this.layers.L0_Terrain,
@@ -1796,8 +1806,9 @@ export class PixiRenderer {
       this.setTerrainHook({
         update: (world, scrollPx) => {
           if (world.timeline.sectorId !== this.activeSectorId) {
-            this.prepareSector(world.timeline.sectorId, scrollPx);
+            this.prepareSector(world.timeline.sectorId, scrollPx, fx(world.timeline.sectorStartScrollPxFx));
           }
+          this.syncAuthoredTerrainScrollOrigin(world);
           const scratch = this.ribbonUpdateScratch;
           scratch.scrollPx = scrollPx;
           scratch.charredCanopyIds = this.vfx.living.charredCanopyIds;
@@ -1854,13 +1865,22 @@ export class PixiRenderer {
    * into `TerrainRibbon` & `LivingWorld` with ZERO extra VRAM.
    */
   setActiveSectorTilemap(sectorId: BiomeSectorId | (string & {}), tilemap?: SectorTilemapDef): void {
+    const prev = this.sectorTilemaps.get(sectorId);
+    if (prev === tilemap) return;
     if (tilemap !== undefined) {
       this.sectorTilemaps.set(sectorId, tilemap);
     } else {
       this.sectorTilemaps.delete(sectorId);
     }
     if (this.disposed || sectorId !== this.activeSectorId) return;
+    const prevOriginPx =
+      this.terrainField instanceof AuthoredTileTerrainField
+        ? this.terrainField.getScrollOriginPx()
+        : this.pendingSectorOriginScrollPx;
     this.terrainField = createTerrainFieldForSector(sectorId, tilemap);
+    if (this.terrainField instanceof AuthoredTileTerrainField) {
+      this.terrainField.setScrollOriginPx(prevOriginPx);
+    }
     this.vfx.setTerrainSampler(this.terrainField);
     if (this.terrainRibbon) {
       const scrollPx = this.hasScrollSample ? this.currActualScrollPx : this.pendingInitialScrollPx;
@@ -1947,23 +1967,41 @@ export class PixiRenderer {
    *  (e) mount & GPU-upload new Sector Pack + rebuild dynamic boss sub-textures + `terrainRibbon.setFieldAndTheme`
    *      (with synchronous `update(initialScrollPx)`) + `texSys.initSource(...)` + 1 warmup draw.
    */
-  prepareSector(sectorId: BiomeSectorId | (string & {}), initialScrollPx = 0): void {
+  prepareSector(
+    sectorId: BiomeSectorId | (string & {}),
+    initialScrollPx = 0,
+    sectorOriginScrollPx = initialScrollPx,
+  ): void {
     if (this.disposed) return;
     if (!this.runtimeMounted || !this.atlas) {
       this.pendingSectorId = sectorId;
       this.pendingInitialScrollPx = initialScrollPx;
+      this.pendingSectorOriginScrollPx = sectorOriginScrollPx;
       this.activeSectorId = sectorId;
       this.terrainField = this.buildTerrainField(sectorId);
+      if (this.terrainField instanceof AuthoredTileTerrainField) {
+        this.terrainField.setScrollOriginPx(sectorOriginScrollPx);
+      }
       this.vfx.setTerrainSampler(this.terrainField);
       return;
     }
-    this.executeSectorSwap(sectorId, initialScrollPx, true);
+    this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx);
+  }
+
+  private syncAuthoredTerrainScrollOrigin(world: Readonly<WorldState>): void {
+    if (!(this.terrainField instanceof AuthoredTileTerrainField)) return;
+    const originPx = fx(world.timeline.sectorStartScrollPxFx);
+    if (this.terrainField.getScrollOriginPx() !== originPx) {
+      this.terrainField.setScrollOriginPx(originPx);
+      this.terrainRibbon?.invalidate();
+    }
   }
 
   private executeSectorSwap(
     sectorId: BiomeSectorId | (string & {}),
     initialScrollPx: number,
     doWarmupDraw: boolean,
+    sectorOriginScrollPx = initialScrollPx,
   ): void {
     const atlas = this.atlas;
     if (!atlas) return;
@@ -1998,6 +2036,9 @@ export class PixiRenderer {
     this.initBossDynamicTextures(atlas, bossSpec);
 
     this.terrainField = this.buildTerrainField(sectorId);
+    if (this.terrainField instanceof AuthoredTileTerrainField) {
+      this.terrainField.setScrollOriginPx(sectorOriginScrollPx);
+    }
     this.vfx.setTerrainSampler(this.terrainField);
     if (this.terrainRibbon) {
       this.terrainRibbon.setFieldAndTheme(this.terrainField, biome, initialScrollPx);
@@ -2609,9 +2650,10 @@ export class PixiRenderer {
     }
     this.lastScrollTick = world.tick;
     if (world.timeline.sectorId !== this.activeSectorId) {
-      this.prepareSector(world.timeline.sectorId, actualScrollPx);
+      this.prepareSector(world.timeline.sectorId, actualScrollPx, fx(world.timeline.sectorStartScrollPxFx));
     }
     this.terrainField.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, actualScrollPx);
+    this.syncAuthoredTerrainScrollOrigin(world);
     this.vfx.ingestEvents(world.events, world);
     this.handleSquadronWipedEvents(world);
     this.vfx.observeWorld(world);
@@ -2688,7 +2730,11 @@ export class PixiRenderer {
     }
 
     if (world.timeline.sectorId !== this.activeSectorId) {
-      this.prepareSector(world.timeline.sectorId, fx(world.timeline.totalScrollPxFx));
+      this.prepareSector(
+        world.timeline.sectorId,
+        fx(world.timeline.totalScrollPxFx),
+        fx(world.timeline.sectorStartScrollPxFx),
+      );
     }
     if (world.tick !== this.lastScrollTick) {
       // Un-ticked first frame or debug jump: always pass exact settled scrollPx, never interpolated!
@@ -2698,6 +2744,7 @@ export class PixiRenderer {
         fx(world.timeline.totalScrollPxFx),
       );
     }
+    this.syncAuthoredTerrainScrollOrigin(world);
 
     if (this.hasScrollSample && world.tick === this.lastScrollTick) {
       this.scrollPxScratch = this.prevActualScrollPx + (this.currActualScrollPx - this.prevActualScrollPx) * alpha;
@@ -3129,13 +3176,25 @@ export class PixiRenderer {
     const gf = this.groundFlashPool;
     const ap = this.airUnitPool;
     const af = this.airFlashPool;
+    const enemies = world.pools.enemies;
+    const scrollSpeedFx = world.timeline.scrollSpeedFx;
     gp.begin();
     ap.begin();
     af.begin();
-    for (const en of world.pools.enemies) {
-      if (!en.active || en.bossPartId !== null || en.enemyId === null) continue;
+    // Pass 1: free enemies & parent carrier hulls (`parentEnemyUid < 0`)
+    for (let i = 0; i < enemies.length; i++) {
+      const en = enemies[i]!;
+      if (!en.active || en.bossPartId !== null || en.enemyId === null || en.parentEnemyUid >= 0) continue;
       const ground = en.layer === 'ground';
-      this.drawEnemy(world, en, alpha, world.timeline.scrollSpeedFx, atlas, ground, ground ? gp : ap, ground ? gf : af);
+      this.drawEnemy(world, en, alpha, scrollSpeedFx, atlas, ground, ground ? gp : ap, ground ? gf : af);
+    }
+    // Pass 2: linked mounted turrets (`parentEnemyUid >= 0`) strictly AFTER parent hulls so a turret
+    // occupying a lower pool index never renders hidden underneath its carrier hull.
+    for (let i = 0; i < enemies.length; i++) {
+      const en = enemies[i]!;
+      if (!en.active || en.bossPartId !== null || en.enemyId === null || en.parentEnemyUid < 0) continue;
+      const ground = en.layer === 'ground';
+      this.drawEnemy(world, en, alpha, scrollSpeedFx, atlas, ground, ground ? gp : ap, ground ? gf : af);
     }
     gp.end();
     ap.end();
