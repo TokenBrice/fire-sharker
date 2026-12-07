@@ -87,10 +87,17 @@ export const MIN_CHARGE_RECHARGE_TICKS_V4 = 2_400;
 export const BASE_STARTING_LIVES = 3;
 export const EXTEND_RAW_MEDAL_MILESTONES = [30, 75] as const;
 export const MAX_EXTENDS_PER_SORTIE = 2;
-export const BASE_STARTING_BOMBS = 2;
-export const BASE_MAX_BOMBS = 5;
+export const BASE_STARTING_BOMBS = 1;
+export const BASE_MAX_BOMBS = 2;
 export const BOMB_EMP_MAX_BULLETS = 50;
 export const BOMB_BOSS_DAMAGE_CAP_SUB = 60_000;
+/** Full-shield Capacitor overflow conversion rate into bomb fragments (25%). */
+export const BOMB_OVERFLOW_RATE_BPS = 2_500;
+/** Boss bomb anti-cheese: bombs inside this window after a boss-part bomb hit deal 0 boss damage (4.0 s). */
+export const BOSS_BOMB_DAMAGE_COOLDOWN_TICKS = 240;
+/** `ham2_flamer_dragon_focus` point-blank bonus radius (120 px from shot origin). */
+export const FLAMER_POINT_BLANK_RADIUS_FX = 30_720;
+export const FLAMER_POINT_BLANK_BONUS_BPS = 2_200;
 export const MAX_RETROFITS_PER_SORTIE = 5;
 export const MAX_BOONS_PER_PILOT = 24;
 /** P icons needed to advance FROM weaponLevel (index = level - 1: Lv1→2 = 1, Lv2→3 = 2, Lv3→4 = 3, Lv4→5 = 4, Lv5→6 = 5; 15 total to MAX). */

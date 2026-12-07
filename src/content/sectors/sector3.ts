@@ -215,8 +215,8 @@ export const SECTOR_3: SectorDef = {
           xFracBps: 1_500, xStepBps: 1_400, entryOffsetFx: 2_560, hpScaleBps: S3_HP, path: 'strafe_h' },
         { atTick: 390, enemyId: 'enemy_heavy_crawler', count: 1, spacingTicks: 0,
           xFracBps: 6_300, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'scroll_ground' },
-        // Bomb Depot (supply exempt).
-        { atTick: 450, enemyId: 'enemy_bomb_depot', count: 1, spacingTicks: 0,
+        // Fuel Depot (supply exempt; v0.6: Bomb Depots only in Sectors 2, 4, 6).
+        { atTick: 450, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 3_700, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 500, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
           xFracBps: RAIL_LEFT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },

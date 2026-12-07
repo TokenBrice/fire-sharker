@@ -210,8 +210,8 @@ export const SECTOR_5: SectorDef = {
           xFracBps: 1_400, xStepBps: 1_200, entryOffsetFx: 2_560, hpScaleBps: S5_HP, path: 'ace_loop' },
         { atTick: 440, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
           xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
-        // Bomb Depot on west ice shelf (supply exempt).
-        { atTick: 500, enemyId: 'enemy_bomb_depot', count: 1, spacingTicks: 0,
+        // Fuel Depot on west ice shelf (supply exempt; v0.6: Bomb Depots only in Sectors 2, 4, 6).
+        { atTick: 500, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 560, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },

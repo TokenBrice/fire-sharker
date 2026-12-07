@@ -205,6 +205,8 @@ export interface BossRuntimeState {
   summonSalvagePaid: number;
   /** v0.4 S3 Rail-Fortress alternating turret blast-shutter cycle tick counter. */
   shutterCycleTick: number;
+  /** v0.6 Tick of the last Smart Bomb damage on a boss part (`TICK_NEVER` when none); bombs inside `BOSS_BOMB_DAMAGE_COOLDOWN_TICKS` deal 0 boss damage. */
+  lastBombDamageTick: number;
 }
 
 export interface TimelineState {
@@ -567,6 +569,7 @@ const BOSS: SchemaNode = schemaObj<BossRuntimeState>({
   summonTimers: arr(NUM),
   summonSalvagePaid: NUM,
   shutterCycleTick: NUM,
+  lastBombDamageTick: NUM,
 });
 const TIMELINE: SchemaNode = schemaObj<TimelineState>({
   sectorId: STR,
@@ -1091,6 +1094,7 @@ export function createWorldState(config: WorldConfig): WorldState {
       summonTimers: [],
       summonSalvagePaid: 0,
       shutterCycleTick: 0,
+      lastBombDamageTick: TICK_NEVER,
     },
     timeline: {
       sectorId: config.sectorId,

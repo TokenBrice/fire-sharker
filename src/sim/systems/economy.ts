@@ -56,6 +56,10 @@ const POWER_SURPLUS_CAPACITOR = 30_000;
 export const POM_OVERCHARGE_SALVAGE = 25;
 /** +8% of GAUGE_FULL (600_000) = 48_000 Capacitor units on Pom Overcharge. */
 export const POM_OVERCHARGE_CAPACITOR = divTrunc(GAUGE_FULL * 8, 100);
+/** v0.6 Volt-Seeker (no bomb bay) bomb pickup conversion: score, Salvage and Capacitor (+20% shield charge). */
+export const NO_BAY_BOMB_SCORE = 1_500;
+export const NO_BAY_BOMB_SALVAGE = 25;
+export const NO_BAY_BOMB_CAPACITOR = 120_000;
 /** Mirror V3 tractor salvage bonus bits (matching progression.ts). */
 const MIRROR_FLAG_V3 = 1 << 16;
 const MIRROR_TRACTOR_SHIFT = 24;
@@ -571,7 +575,12 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number,
       break;
     }
     case 'bomb': {
-      if (collector.bombs >= collector.loadout.maxBombs) addScore(world, 1000);
+      if (collector.loadout.maxBombs <= 0) {
+        // No bomb bay (Volt-Seeker): never wasted - converts into score, Salvage and Capacitor.
+        addScore(world, NO_BAY_BOMB_SCORE);
+        addScaledSalvage(world, NO_BAY_BOMB_SALVAGE);
+        creditCapacitor(world, collector, NO_BAY_BOMB_CAPACITOR, 'medal');
+      } else if (collector.bombs >= collector.loadout.maxBombs) addScore(world, 1000);
       else collector.bombs = minInt(collector.loadout.maxBombs, collector.bombs + 1);
       break;
     }

@@ -272,6 +272,8 @@ export function resolvePlayerLoadout(
 
   avionicsCooldownTicks += avionicsCooldownDrawbackTicks;
   maxBombs = maxInt(1, maxBombs);
+  // Volt-Seeker hard tradeoff: NO BOMBS - the bay is locked to 0/0 regardless of chassis or modules.
+  if (loadout.primaryWeaponId === 'wpn_seeker') maxBombs = 0;
 
   if (loadout.airframeId === PHANTOM_AIRFRAME) {
     maxShieldCharges = 1;
@@ -399,7 +401,8 @@ export interface MirrorRunBonuses {
   readonly moveSpeedBonusBps: number;
   readonly tractorRadiusFx: number;
   readonly salvageBonusBps: number;
-  readonly extraBombs: number;
+  readonly extraMaxBombs: number;
+  readonly extraStartingBombs: number;
 }
 
 function mirrorRank(
@@ -441,7 +444,8 @@ export function computeMirrorRunBonuses(
     moveSpeedBonusBps: thrusters * MIRROR_THRUSTERS_STEP_BPS,
     tractorRadiusFx: tractor >= 2 ? MIRROR_TRACTOR_R2_FX : tractor === 1 ? MIRROR_TRACTOR_R1_FX : 0,
     salvageBonusBps: tractor * MIRROR_TRACTOR_SALVAGE_STEP_BPS,
-    extraBombs: ordnance,
+    extraMaxBombs: ordnance >= 1 ? 1 : 0,
+    extraStartingBombs: ordnance >= 2 ? 1 : 0,
   };
 }
 
@@ -566,8 +570,10 @@ export function resolvePilotLoadoutV3(
   // Single focused weapon per sortie (v0.4+): V3 sorties never mount a secondary weapon.
   const secondaryWeaponId: WeaponId | null = null;
 
-  const maxBombs = maxInt(1, airframe.maxBombs + bonuses.extraBombs);
-  const startingBombs = minInt(maxBombs, airframe.startingBombs + bonuses.extraBombs);
+  // Volt-Seeker hard tradeoff: NO BOMBS - the bay is locked to 0/0 even on Ironclad or with Ordnance Bay ranks.
+  const noBombBay = loadout.primaryWeaponId === 'wpn_seeker';
+  const maxBombs = noBombBay ? 0 : maxInt(1, airframe.maxBombs + bonuses.extraMaxBombs);
+  const startingBombs = noBombBay ? 0 : minInt(maxBombs, airframe.startingBombs + bonuses.extraStartingBombs);
 
   return {
     airframeId: loadout.airframeId,
