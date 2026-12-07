@@ -36,8 +36,7 @@ import {
   PILOT_SENTINEL_ID,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
-  P_SUBSTEP_CAP_BPS,
-  pIconsRequiredForNextTier,
+  substepBonusBps,
 } from '@sim/constants';
 import {
   ANGLE_UP,
@@ -502,9 +501,7 @@ function fireWeapon(
   if (evolution !== undefined) dmgBps = scaleBps(dmgBps, evolution.singleTargetBps);
   // Permanent (Hangar) bonuses cap at +25%; proportional zero-dead-pip substep (capped +10%), Retrofits & Boons stack afterwards.
   dmgBps = minInt(dmgBps, BPS_ONE + MAX_PERM_DPS_BONUS_BPS);
-  const req = pIconsRequiredForNextTier(p.weaponLevel, world.rules.maxWeaponLevel);
-  const substepBps = req > 1 ? divTrunc(p.pProgress * P_SUBSTEP_CAP_BPS, req) : 0;
-  dmgBps += substepBps;
+  dmgBps += substepBonusBps(p.pProgress, p.weaponLevel, world.rules.maxWeaponLevel);
 
   let choke = false;
   let extraPierce = 0;
@@ -681,6 +678,7 @@ function fireWeapon(
         rangeFx: coreEmitter.rangeFx,
         pierce: 1,
         lingerTicks: 0,
+        shotClass: 3,
       },
       dmgBps,
       extraPierce,
@@ -872,8 +870,8 @@ function spawnEmitterShots(
     effectiveDmgBps = minInt(effectiveDmgBps + 2_000, MAX_HADES_WEAPON_DMG_BPS);
     laneExtraPierce += 1;
   }
-  // `ham2_beam_overpierce`: +15% core beam damage.
-  if (weaponId === 'wpn_beam' && (hammerFlags & HAMMER_FLAG.BEAM_OVERPIERCE) !== 0 && (emitter.offsetXFx ?? 0) === 0) {
+  // `ham2_beam_overpierce`: +15% core beam damage (`shotClass === 1`, including Lv 2 twin cores).
+  if (weaponId === 'wpn_beam' && (hammerFlags & HAMMER_FLAG.BEAM_OVERPIERCE) !== 0 && emitter.shotClass === 1) {
     effectiveDmgBps = minInt(effectiveDmgBps + 1_500, MAX_HADES_WEAPON_DMG_BPS);
   }
   // 1989 Fire Shark Flamer core Hammers (Crown Nova +10%, Twin Core +18% & +1 pierce, Dragon Focus +22% on FOCUS).

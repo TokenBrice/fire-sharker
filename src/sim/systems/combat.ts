@@ -303,7 +303,31 @@ function effectiveEnemyArmorBps(e: EnemySlot, shooter: PlayerState | undefined, 
   return armor;
 }
 
-/** Emits a non-boss AoE pulse + crisp `aoe_pulse` VFX event (Thermal Purge, Scorched Detonation, Plasma Storm, Buckshot, Breach, Proximity Fuse, Crown Nova, Solar Crown). */
+/** Per-world transient map of dead enemy uid -> killing weapon tier (consumed & cleared in `settleKills`). */
+const pendingKillWeaponLevels = new WeakMap<WorldState, Map<number, number>>();
+
+function setPendingKillWeaponLevel(world: WorldState, uid: number, weaponLevel: number): void {
+  let map = pendingKillWeaponLevels.get(world);
+  if (weaponLevel <= 0) {
+    map?.delete(uid);
+    return;
+  }
+  if (map === undefined) {
+    map = new Map<number, number>();
+    pendingKillWeaponLevels.set(world, map);
+  }
+  map.set(uid, weaponLevel);
+}
+
+function takePendingKillWeaponLevel(world: WorldState, uid: number): number {
+  const map = pendingKillWeaponLevels.get(world);
+  if (map === undefined) return 0;
+  const level = map.get(uid) ?? 0;
+  if (level !== 0) map.delete(uid);
+  return level;
+}
+
+/** Emits a non-boss AoE pulse + crisp `aoe_pulse` VFX event ONLY when >= 1 non-boss target is hit. */
 function applyNonBossAoePulse(
   world: WorldState,
   shooter: PlayerState,
@@ -315,31 +339,45 @@ function applyNonBossAoePulse(
   registry: ContentRegistry,
   excludeUid = -1,
   pulseKind: AoePulseKind = 'inferno_blast',
+  weaponLevel = 0,
+  excludeUids?: readonly number[],
 ): boolean {
-  const pulseEv = pushEvent(world.events, 'aoe_pulse', world.tick, shooter.pilot);
-  if (pulseEv !== null) {
-    pulseEv.xFx = cx;
-    pulseEv.yFx = cy;
-    pulseEv.value = divTrunc(radiusFx, FX_SCALE);
-    pulseEv.kind = pulseKind;
-  }
-  let hitAny = false;
+  let hitCount = 0;
   for (const e of world.pools.enemies) {
-    if (!e.active || e.hpSub <= 0 || e.uid === excludeUid || e.bossPartId !== null || !e.shutterOpen) continue;
+    if (
+      !e.active ||
+      e.hpSub <= 0 ||
+      e.uid === excludeUid ||
+      (excludeUids !== undefined && excludeUids.includes(e.uid)) ||
+      e.bossPartId !== null ||
+      !e.shutterOpen
+    ) {
+      continue;
+    }
     if (!fxWithinRadius(cx, cy, e.x, e.y, radiusFx + e.radiusFx)) continue;
-    const res = secondaryDamage(world, e, damageSub, source, registry, shooter);
+    const res = secondaryDamage(world, e, damageSub, source, registry, shooter, weaponLevel);
     if (!res.applied) continue;
-    hitAny = true;
+    hitCount += 1;
     if (e.hpSub <= 0) recordPilotKill(world, shooter);
     const hit = pushEvent(world.events, 'enemy_hit', world.tick, shooter.pilot);
     if (hit !== null) {
       hit.armored = res.armored;
       hit.xFx = e.x;
       hit.yFx = e.y;
+      hit.chain = weaponLevel;
       hit.value = e.uid;
     }
   }
-  return hitAny;
+  if (hitCount > 0) {
+    const pulseEv = pushEvent(world.events, 'aoe_pulse', world.tick, shooter.pilot);
+    if (pulseEv !== null) {
+      pulseEv.xFx = cx;
+      pulseEv.yFx = cy;
+      pulseEv.value = divTrunc(radiusFx, FX_SCALE);
+      pulseEv.kind = pulseKind;
+    }
+  }
+  return hitCount > 0;
 }
 
 /** Base weapon emitted SubHp/s at `weaponLevel`, used to hard-cap v0.4 Swarm Boon (<= 10%) & full Hades build (<= 2.0x) boss-part damage. */
@@ -500,7 +538,10 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     e.hpSub -= spent;
     e.lastHitSource = 'bomb';
     bossBudget -= spent;
-    if (e.hpSub <= 0) recordPilotKill(world, p);
+    if (e.hpSub <= 0) {
+      recordPilotKill(world, p);
+      setPendingKillWeaponLevel(world, e.uid, 0);
+    }
   }
   // Pass 2 — remaining shared budget hits surviving cores, each obeying its own `armorGroup`
   // tick-start snapshot (`coreArmorMultBps` while any hardpoint in its group stood at tick start).
@@ -512,6 +553,7 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     const dealt = minInt(maxDealt, e.hpSub);
     e.hpSub -= dealt;
     e.lastHitSource = 'bomb';
+    if (e.hpSub <= 0) setPendingKillWeaponLevel(world, e.uid, 0);
     if (e.hpSub > 0) {
       bossBudget = 0;
     } else if (!armored) {
@@ -529,7 +571,10 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     if (!e.active || e.hpSub <= 0 || !e.shutterOpen) continue;
     e.hpSub -= BOMB_ENEMY_DAMAGE_SUB;
     e.lastHitSource = 'bomb';
-    if (e.hpSub <= 0) recordPilotKill(world, p);
+    if (e.hpSub <= 0) {
+      recordPilotKill(world, p);
+      setPendingKillWeaponLevel(world, e.uid, 0);
+    }
   }
 
   // `rf_bomb_shrapnel` or `boon_ballistics_bomb_shrapnel`: radial shards that only damage non-boss enemies.
@@ -1337,7 +1382,10 @@ function applyShieldedAirborneRam(world: WorldState, p: PlayerState, e: EnemySlo
   const boonRamDmg = getActiveBoonValue(p.boons, 'boon_aegis_shielded_ram');
   e.hpSub -= maxInt(SHIELD_RAM_DAMAGE_SUB, boonRamDmg);
   e.lastHitSource = 'ram';
-  if (e.hpSub <= 0) recordPilotKill(world, p);
+  if (e.hpSub <= 0) {
+    recordPilotKill(world, p);
+    setPendingKillWeaponLevel(world, e.uid, 0);
+  }
   const pushFx = p.loadout.shatterRamBoost || boonRamDmg > 0 ? SHIELD_RAM_BOOST_PUSH_FX : SHIELD_RAM_PUSH_FX;
   const dx = e.x - p.x;
   const dy = e.y - p.y;
@@ -1780,6 +1828,7 @@ function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): v
         if (e !== null) {
           e.xFx = bx;
           e.yFx = by;
+          e.chain = s.isWingman || s.isBombShrapnel ? 0 : s.weaponLevel;
         }
         freeSlot(bullets, i);
         if (s.evolutionId === 'evol_flame_backdraft') {
@@ -1900,7 +1949,7 @@ function applyBurn(
       ? behavior.dpsSubByLevel[minInt(s.weaponLevel - 1, behavior.dpsSubByLevel.length - 1)]!
       : behavior.dpsSub;
   const rawDpsSub = scaleBps(tierDpsSub, plumeBurnScaleBps(registry.weapons[s.weaponId], s.weaponLevel, s.radiusFx));
-  // Burn DPS honors Shark Fire's close-sear range falloff (100% <= 128 px -> 75% at 250 px edge).
+  // Burn DPS honors Shark Fire's close-sear range falloff (100% <= 96 px -> 65% at 260 px edge).
   const dpsSub = applyFalloff(rawDpsSub, s, shooter, registry);
   // Non-stacking rule: overlapping active napalm refreshes duration and keeps the highest DPS;
   // when a previous burn has already expired (`!wasBurning`), overwrite with the new DPS.
@@ -1990,6 +2039,7 @@ function secondaryDamage(
   source: HitSource,
   registry: ContentRegistry,
   shooter?: PlayerState,
+  weaponLevel = 0,
 ): { readonly applied: boolean; readonly armored: boolean } {
   if (!isBossCoreUid(world.boss, e.uid) && !e.shutterOpen) return { applied: false, armored: false };
   const coreArmored = armoredCoreDamage(world, e, damageSub, registry);
@@ -2024,6 +2074,7 @@ function secondaryDamage(
   }
   e.hpSub -= dmg;
   e.lastHitSource = source;
+  if (e.hpSub <= 0) setPendingKillWeaponLevel(world, e.uid, weaponLevel);
   return { applied: true, armored };
 }
 
@@ -2048,7 +2099,7 @@ function applySplash(
     // Boss parts never take secondary Buckshot splash (protects the 1.25x boss-cluster DPS budget).
     if (!e.active || e.hpSub <= 0 || e.uid === primary.uid || e.bossPartId !== null) continue;
     if (!fxWithinRadius(primary.x, primary.y, e.x, e.y, behavior.radiusFx)) continue;
-    const res = secondaryDamage(world, e, damageSub, 'splash', registry, shooter);
+    const res = secondaryDamage(world, e, damageSub, 'splash', registry, shooter, s.weaponLevel);
     if (!res.applied) continue;
     triggered = true;
     if (e.hpSub <= 0) {
@@ -2129,7 +2180,7 @@ function applyArc(
       if (hopBps <= 0) return;
     }
     const hopDmg = scaleBps(hopBase, hopBps);
-    const res = secondaryDamage(world, best, hopDmg, 'arc', registry, shooter);
+    const res = secondaryDamage(world, best, hopDmg, 'arc', registry, shooter, s.weaponLevel);
     if (!res.applied) return;
     arcBoltsThisTick[s.pilot] += 1;
     if (!isExtraRetrofitHop) {
@@ -2145,7 +2196,19 @@ function applyArc(
 
     // Inferno x Volt Duo (`duo_plasma_storm`): Volt arcs detonate burning enemies.
     if (hasPlasmaStorm && best.burnTicks > 0 && best.bossPartId === null) {
-      applyNonBossAoePulse(world, shooter, best.x, best.y, SCORCHED_DETONATION_RADIUS_FX, 2_500, 'splash', registry, best.uid, 'volt_blast');
+      applyNonBossAoePulse(
+        world,
+        shooter,
+        best.x,
+        best.y,
+        SCORCHED_DETONATION_RADIUS_FX,
+        2_500,
+        'splash',
+        registry,
+        best.uid,
+        'volt_blast',
+        s.weaponLevel,
+      );
     }
 
     const proc = pushEvent(world.events, 'evolution_proc', world.tick, s.pilot);
@@ -2248,6 +2311,7 @@ function spreadWildfireBurn(
   let bestAnyDistSq = 0;
   for (const e of world.pools.enemies) {
     if (!e.active || e.hpSub <= 0 || e.uid === primary.uid || e.bossPartId !== null || !e.shutterOpen) continue;
+    if (e.x < 0 || e.x > PLAYFIELD_W_FX || e.y < 0 || e.y > PLAYFIELD_H_FX) continue;
     if (!fxWithinRadius(primary.x, primary.y, e.x, e.y, WILDFIRE_SPREAD_RADIUS_FX)) continue;
     const dSq = (e.x - primary.x) * (e.x - primary.x) + (e.y - primary.y) * (e.y - primary.y);
     if (e.burnTicks <= 0) {
@@ -2348,6 +2412,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
       }
 
       let dmg = s.isWingman ? s.damageSub : applyFalloff(s.damageSub, s, shooter, registry);
+      const wasBurning = e.burnTicks > 0;
 
       // Hard-cap v0.4 Swarm Boon boss-part damage strictly <= 10% of base weapon DPS (per-60t bucket).
       if (isSwarmBoonShot && e.bossPartId !== null) {
@@ -2442,6 +2507,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
       const killed = e.hpSub <= 0;
       if (killed) {
         recordPilotKill(world, shooter);
+        setPendingKillWeaponLevel(world, e.uid, s.isBombShrapnel ? 0 : s.weaponLevel);
         if (s.evolutionId === 'evol_spread_buckshot') {
           buckshotCloseKill = creditBuckshotCloseKill(world, shooter, e);
         }
@@ -2525,8 +2591,8 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
           spawnOrRefreshNapalmZone(world, s.pilot, e.x, e.y, 80, slagDps, 3_072);
         }
 
-        // `ham2_flame_wildfire`: hitting a burning non-boss leaps 180t burn to nearest non-boss within 44 px.
-        if ((s.hammerFlags & HAMMER_FLAG.FLAME_WILDFIRE) !== 0 && e.bossPartId === null && e.burnTicks > 0) {
+        // `ham2_flame_wildfire`: hitting an already-burning non-boss leaps 180t burn to nearest on-screen non-boss within 44 px.
+        if ((s.hammerFlags & HAMMER_FLAG.FLAME_WILDFIRE) !== 0 && e.bossPartId === null && wasBurning) {
           spreadWildfireBurn(world, s, shooter, e, registry, wildfireArcsThisTick);
         }
 
@@ -2548,9 +2614,22 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
           spawnRadialMicroShards(world, s, e.x, e.y, 2, scaleBps(dmg, 1_500), 1_536, e.uid);
         }
 
-        // `ham1_spread_buckshot`: 16 px non-boss splash.
-        if ((s.hammerFlags & HAMMER_FLAG.SPREAD_BUCKSHOT) !== 0) {
-          applyNonBossAoePulse(world, shooter, e.x, e.y, 4_096, scaleBps(dmg, 2_000), 'splash', registry, e.uid, 'buckshot_blast');
+        // `ham1_spread_buckshot`: 16 px non-boss splash on first contact only (zero piercing double-dip).
+        if ((s.hammerFlags & HAMMER_FLAG.SPREAD_BUCKSHOT) !== 0 && s.hitUids.length === 1) {
+          applyNonBossAoePulse(
+            world,
+            shooter,
+            e.x,
+            e.y,
+            4_096,
+            scaleBps(dmg, 2_000),
+            'splash',
+            registry,
+            e.uid,
+            'buckshot_blast',
+            s.weaponLevel,
+            s.hitUids,
+          );
         }
 
         // `ham1_beam_arc`: Arc-Chain Laser (<= 1 boss-part hop @ 12%, shared MAX_ARC_BOLTS_PER_PILOT = 6).
@@ -2569,7 +2648,20 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
 
         // `ham1_seeker_breach`: Focus-locked seeker splash (16 px non-boss).
         if ((s.hammerFlags & HAMMER_FLAG.SEEKER_BREACH) !== 0 && s.armorPenBps > 0 && s.turnRateAng > 0) {
-          applyNonBossAoePulse(world, shooter, e.x, e.y, 4_096, scaleBps(dmg, 2_500), 'splash', registry, e.uid, 'breach_blast');
+          applyNonBossAoePulse(
+            world,
+            shooter,
+            e.x,
+            e.y,
+            4_096,
+            scaleBps(dmg, 2_500),
+            'splash',
+            registry,
+            e.uid,
+            'breach_blast',
+            s.weaponLevel,
+            s.hitUids,
+          );
         }
 
         // `ham2_seeker_proximity_fuse`: 18 px non-boss AoE blast on seeker hit.
@@ -2585,28 +2677,35 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
             registry,
             e.uid,
             'breach_blast',
+            s.weaponLevel,
+            s.hitUids,
           );
         }
 
-        // `ham1_flamer_crown_nova`: 26 px non-boss thermal splash on hit (throttled per shot & pilot tick).
+        // `ham1_flamer_crown_nova`: 26 px non-boss thermal splash on first contact (throttled per shot & pilot tick).
         if (
           (s.hammerFlags & HAMMER_FLAG.FLAMER_CROWN_NOVA) !== 0 &&
           s.hitUids.length === 1 &&
           !crownNovaUsedThisTick[s.pilot]
         ) {
-          crownNovaUsedThisTick[s.pilot] = true;
-          applyNonBossAoePulse(
-            world,
-            shooter,
-            s.x,
-            s.y,
-            FLAMER_CROWN_NOVA_RADIUS_FX,
-            scaleBps(dmg, 2_000),
-            'splash',
-            registry,
-            e.uid,
-            'inferno_blast',
-          );
+          if (
+            applyNonBossAoePulse(
+              world,
+              shooter,
+              s.x,
+              s.y,
+              FLAMER_CROWN_NOVA_RADIUS_FX,
+              scaleBps(dmg, 2_000),
+              'splash',
+              registry,
+              e.uid,
+              'inferno_blast',
+              s.weaponLevel,
+              s.hitUids,
+            )
+          ) {
+            crownNovaUsedThisTick[s.pilot] = true;
+          }
         }
 
         // `ham2_flamer_scorch_trail`: sweeping flank hits (`shotClass === 2`) apply 24 HP/s burn for 180t to non-boss foes.
@@ -2614,8 +2713,8 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
           applySimpleBurn(world, e, s.pilot, 2_400, 180 + napalmLingerExtraTicks(shooter, registry, 180), false);
         }
 
-        // `ham2_flamer_solar_crown`: every 8th volley Supernova Crown detonates 30% non-boss splash on hit.
-        if ((s.hammerFlags & HAMMER_FLAG.FLAMER_SOLAR_CROWN) !== 0 && s.isSuperCrown) {
+        // `ham2_flamer_solar_crown`: every 8th volley Supernova Crown detonates 30% non-boss splash on first contact only.
+        if ((s.hammerFlags & HAMMER_FLAG.FLAMER_SOLAR_CROWN) !== 0 && s.isSuperCrown && s.hitUids.length === 1) {
           applyNonBossAoePulse(
             world,
             shooter,
@@ -2627,6 +2726,8 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
             registry,
             e.uid,
             'inferno_blast',
+            s.weaponLevel,
+            s.hitUids,
           );
         }
 
@@ -2738,7 +2839,10 @@ function stepHazardsAndBurn(world: WorldState, registry: ContentRegistry): void 
     e.lastHitSource = 'burn';
     e.burnTicks -= 1;
     if (e.burnTicks <= 0) e.burnDpsSub = 0;
-    if (e.hpSub <= 0) recordPilotKill(world, burner);
+    if (e.hpSub <= 0) {
+      recordPilotKill(world, burner);
+      setPendingKillWeaponLevel(world, e.uid, 0);
+    }
   }
 }
 
@@ -2903,7 +3007,11 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
     if (e.bossPartId !== null && isBossCoreUid(boss, e.uid)) {
       // Leave the final core to `settleBossOutcome`; retire non-final cores in multi-core bosses
       // without ever counting a core as a dismantled hardpoint.
-      if (!hasOtherLivingOrDormantCore(world, e.uid, registry)) continue;
+      if (!hasOtherLivingOrDormantCore(world, e.uid, registry)) {
+        takePendingKillWeaponLevel(world, e.uid);
+        continue;
+      }
+      const killWeaponLevel = takePendingKillWeaponLevel(world, e.uid);
       cancelBeamsForSource(world, e.uid);
       if (e.lastHitSource !== 'ram') {
         creditKillCapacitorAndGrace(world, e.capacitorValue, registry);
@@ -2914,6 +3022,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         ev.kind = e.layer;
         ev.xFx = e.x;
         ev.yFx = e.y;
+        ev.chain = killWeaponLevel;
       }
       freeSlot(enemies, i);
       if (boss.coreUid === e.uid) {
@@ -2930,6 +3039,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
     }
 
     if (e.bossPartId !== null) {
+      takePendingKillWeaponLevel(world, e.uid);
       cancelBeamsForSource(world, e.uid);
       const destroyedGroup = e.stateParam;
       boss.destroyedHardpoints += 1;
@@ -3043,12 +3153,14 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
     if (revengeEnabled && revengeSpawnedThisTick < REVENGE_MAX_PER_TICK) {
       if (trySpawnRevengeBullet(world, e)) revengeSpawnedThisTick += 1;
     }
+    const killWeaponLevel = takePendingKillWeaponLevel(world, e.uid);
     const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
     if (ev !== null) {
       ev.size = e.explosionSize;
       ev.kind = e.layer;
       ev.xFx = e.x;
       ev.yFx = e.y;
+      ev.chain = killWeaponLevel;
     }
     freeSlot(enemies, i);
   }

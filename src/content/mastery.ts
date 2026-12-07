@@ -6,7 +6,7 @@
  *  - 3 Calibration nodes (+500 bps each = max +1_500 bps / +15% = MAX_MASTERY_BONUS_BPS).
  *  - 2 strictly DPS-neutral Horizontal nodes per weapon:
  *      • Swap-ramp trim (-3t) clamped to hard floor >= 6t (max weapon cooldown).
- *      • Shark Fire plume speed strictly respects hardRangeCapFx = 64_000 (250 px).
+ *      • Shark Fire plume speed strictly respects per-tier hardRangeCapFx (170–260 px; Lv 6 cap 66_560).
  *      • Pickup comfort (+4 px while firing) and focus steer (+8% focus speed) add 0 DPS.
  *  - Unlocking Node 2 (300 XP) is the mastery prerequisite for each weapon's 2nd Evolution branch.
  */
@@ -148,7 +148,7 @@ export const MASTERY_TREES: Readonly<Record<WeaponId, WeaponMasteryTreeDef>> = {
         weaponId: 'wpn_flame',
         kind: 'horizontal',
         name: 'Thermal Stabilizer',
-        description: '+8% focus-mode steering speed while Shark Fire is active; strict 250 px cap preserved (0 DPS). Unlocks Napalm evolution branch.',
+        description: '+8% focus-mode steering speed while Shark Fire is active; strict tier range cap (170–260 px) preserved (0 DPS). Unlocks Napalm evolution branch.',
         xpRequired: MASTERY_XP_THRESHOLDS[1],
         salvageCost: 80,
         damageBonusBps: 0,

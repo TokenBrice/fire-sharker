@@ -160,6 +160,30 @@ export function pIconsRequiredForNextTier(
   if (level >= maxLevel) return 0;
   return P_ICONS_FOR_NEXT_TIER[level - 1] ?? V04_P_ICONS_FOR_NEXT_TIER[level - 1] ?? 0;
 }
+
+/**
+ * Proportional substep damage bonus in bps (`min(P_SUBSTEP_CAP_BPS, trunc((pProgress * P_SUBSTEP_CAP_BPS) / req))`).
+ * Pure integer binary division — zero floats, zero `Math.*`, zero raw `/`, and zero circular import on `@sim/math/fixed`.
+ */
+export function substepBonusBps(
+  pProgress: number,
+  level: WeaponLevel,
+  maxLevel: WeaponLevel = MAX_WEAPON_LEVEL,
+): number {
+  const req = pIconsRequiredForNextTier(level, maxLevel);
+  if (req <= 1 || pProgress <= 0) return 0;
+  if (pProgress >= req) return P_SUBSTEP_CAP_BPS;
+  let rem = pProgress * P_SUBSTEP_CAP_BPS;
+  let quot = 0;
+  for (let bit = 10; bit >= 0; bit--) {
+    const shifted = req << bit;
+    if (rem >= shifted) {
+      rem -= shifted;
+      quot |= 1 << bit;
+    }
+  }
+  return quot > P_SUBSTEP_CAP_BPS ? P_SUBSTEP_CAP_BPS : quot;
+}
 export const MAX_ENEMY_BULLETS = 2048;
 export const MAX_PLAYER_SHOTS = 1024;
 export const MAX_ENEMIES = 256;
