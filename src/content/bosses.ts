@@ -1,11 +1,11 @@
-// Fire Sharker v0.4 — declarative boss content tables (6 unique boss archetypes).
+// Fire Sharker v0.5 — declarative boss content tables (6 unique boss archetypes).
 //
 // Mathematically derived solo HP curve (4.5% bombDamageCapSub per boss):
-//   S1 Colossus:           5,600 HP (3,400 core + 4 x 550)              -> bomb cap  25,200 SubHp
-//   S2 Azure Dreadnought:  8,600 HP (4,800 core + 4 x 650 + 2 x 600)    -> bomb cap  38,700 SubHp
-//   S3 Rail-Fortress:     12,200 HP (7,000 core + 4 x 1,300)            -> bomb cap  54,900 SubHp
-//   S4 Twin Leviathan:    16,200 HP (2 x 5,100 cores + 4 x 1,500)       -> bomb cap  72,900 SubHp
-//   S5 Cryo-Carrier:      20,400 HP (11,600 core + 4 x 1,400 + 2 x 1,600) -> bomb cap 91,800 SubHp
+//   S1 Colossus:           6,800 HP (4,200 core + 4 x 650)                -> bomb cap  30,600 SubHp
+//   S2 Azure Dreadnought: 10,400 HP (5,800 core + 4 x 800 + 2 x 700)      -> bomb cap  46,800 SubHp
+//   S3 Rail-Fortress:     14,400 HP (8,400 core + 4 x 1,500)              -> bomb cap  64,800 SubHp
+//   S4 Twin Leviathan:    16,200 HP (2 x 5,100 cores + 4 x 1,500)         -> bomb cap  72,900 SubHp
+//   S5 Cryo-Carrier:      20,400 HP (11,600 core + 4 x 1,400 + 2 x 1,600) -> bomb cap  91,800 SubHp
 //   S6 Airborne Otakebi:  24,800 HP (12,400 core + 4 x 1,600 + 2 x 3,000) -> bomb cap 111,600 SubHp
 import {
   BOSS_CORE_ARMOR_MULT_BPS,
@@ -19,16 +19,16 @@ import type { BossDef, BossId } from './types';
 
 export const BOSSES: Readonly<Record<BossId, BossDef>> = {
   /* ------------------------------------------------------------------ */
-  /* Sector 1 Boss: Iron Colossus (5,600 HP, Siege Mortars & Charge)    */
+  /* Sector 1 Boss: Iron Colossus (6,800 HP, Siege Mortars & Charge)    */
   /* ------------------------------------------------------------------ */
   boss_s1_colossus: {
     id: 'boss_s1_colossus',
     layer: 'ground',
-    maxHpSub: 340_000,
+    maxHpSub: 420_000,
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: SECTOR1_BOSS_TIMEOUT_TICKS,
-    bombDamageCapSub: 25_200,
+    bombDamageCapSub: 30_600,
     extendOnDefeat: false,
     motion: { kind: 'patrol_sine', amplitudeFx: 14_336, periodTicks: 512 },
     phaseTrigger: 'core_hp',
@@ -37,7 +37,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     contactDamageSub: 300,
     parts: [
       {
-        id: 'boss_s1_colossus_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 55_000, armorBps: 0,
+        id: 'boss_s1_colossus_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 65_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: -6_144, offsetYFx: 3_584, contactDamageSub: 200,
         salvageReward: 4, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
@@ -51,7 +51,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s1_colossus_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 55_000, armorBps: 0,
+        id: 'boss_s1_colossus_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 65_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: 5_888, offsetYFx: 3_584, contactDamageSub: 200,
         salvageReward: 4, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
@@ -65,7 +65,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s1_colossus_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 55_000, armorBps: 0,
+        id: 'boss_s1_colossus_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 65_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: -6_144, offsetYFx: -4_096, contactDamageSub: 200,
         salvageReward: 4, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
@@ -77,7 +77,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s1_colossus_turret_rr', role: 'turret', armorGroup: 0, maxHpSub: 55_000, armorBps: 0,
+        id: 'boss_s1_colossus_turret_rr', role: 'turret', armorGroup: 0, maxHpSub: 65_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: 5_888, offsetYFx: -4_096, contactDamageSub: 200,
         salvageReward: 4, fragmentProgress: 25, capacitorValue: 30_000,
         attacks: [
@@ -89,7 +89,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s1_colossus_core', role: 'core', armorGroup: 0, maxHpSub: 340_000, armorBps: 0,
+        id: 'boss_s1_colossus_core', role: 'core', armorGroup: 0, maxHpSub: 420_000, armorBps: 0,
         hitboxRadiusFx: 5_120, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
         salvageReward: 185, fragmentProgress: 0, capacitorValue: 60_000,
         attacks: [],
@@ -214,16 +214,16 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
   },
 
   /* ------------------------------------------------------------------ */
-  /* Sector 2 Boss: Azure Dreadnought (8,600 HP, Catapults & Sea-Mines) */
+  /* Sector 2 Boss: Azure Dreadnought (10,400 HP, Catapults & Mines)    */
   /* ------------------------------------------------------------------ */
   boss_s2_dreadnought: {
     id: 'boss_s2_dreadnought',
     layer: 'ground',
-    maxHpSub: 480_000,
+    maxHpSub: 580_000,
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: 5_400,
-    bombDamageCapSub: 38_700,
+    bombDamageCapSub: 46_800,
     extendOnDefeat: true,
     motion: { kind: 'patrol_sine', amplitudeFx: 12_288, periodTicks: 512 },
     phaseTrigger: 'core_hp',
@@ -232,7 +232,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     contactDamageSub: 300,
     parts: [
       {
-        id: 'boss_s2_dreadnought_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 65_000, armorBps: 0,
+        id: 'boss_s2_dreadnought_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 80_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: -9_216, offsetYFx: 4_608, contactDamageSub: 200,
         salvageReward: 2, fragmentProgress: 20, capacitorValue: 26_000,
         attacks: [
@@ -242,7 +242,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s2_dreadnought_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 65_000, armorBps: 0,
+        id: 'boss_s2_dreadnought_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 80_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: 9_216, offsetYFx: 4_608, contactDamageSub: 200,
         salvageReward: 2, fragmentProgress: 20, capacitorValue: 26_000,
         attacks: [
@@ -252,7 +252,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s2_dreadnought_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 65_000, armorBps: 0,
+        id: 'boss_s2_dreadnought_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 80_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: -9_728, offsetYFx: -4_096, contactDamageSub: 200,
         salvageReward: 2, fragmentProgress: 20, capacitorValue: 26_000,
         attacks: [
@@ -262,7 +262,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s2_dreadnought_turret_rr', role: 'turret', armorGroup: 0, maxHpSub: 65_000, armorBps: 0,
+        id: 'boss_s2_dreadnought_turret_rr', role: 'turret', armorGroup: 0, maxHpSub: 80_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: 9_728, offsetYFx: -4_096, contactDamageSub: 200,
         salvageReward: 2, fragmentProgress: 20, capacitorValue: 26_000,
         attacks: [
@@ -273,7 +273,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       },
       // Aft Flight-Deck Catapults (`requiresPartId` summons launch torpedo bombers & escort corvettes while intact).
       {
-        id: 'boss_s2_dreadnought_aa_l', role: 'hardpoint', armorGroup: 0, maxHpSub: 60_000, armorBps: 0,
+        id: 'boss_s2_dreadnought_aa_l', role: 'hardpoint', armorGroup: 0, maxHpSub: 70_000, armorBps: 0,
         hitboxRadiusFx: 2_304, offsetXFx: -4_608, offsetYFx: -5_632, contactDamageSub: 150,
         salvageReward: 2, fragmentProgress: 15, capacitorValue: 20_000,
         attacks: [
@@ -283,7 +283,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s2_dreadnought_aa_r', role: 'hardpoint', armorGroup: 0, maxHpSub: 60_000, armorBps: 0,
+        id: 'boss_s2_dreadnought_aa_r', role: 'hardpoint', armorGroup: 0, maxHpSub: 70_000, armorBps: 0,
         hitboxRadiusFx: 2_304, offsetXFx: 4_608, offsetYFx: -5_632, contactDamageSub: 150,
         salvageReward: 2, fragmentProgress: 15, capacitorValue: 20_000,
         attacks: [
@@ -293,7 +293,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s2_dreadnought_core', role: 'core', armorGroup: 0, maxHpSub: 480_000, armorBps: 0,
+        id: 'boss_s2_dreadnought_core', role: 'core', armorGroup: 0, maxHpSub: 580_000, armorBps: 0,
         hitboxRadiusFx: 3_584, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
         salvageReward: 18, fragmentProgress: 0, capacitorValue: 70_000,
         attacks: [],
@@ -438,16 +438,16 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
   },
 
   /* ------------------------------------------------------------------ */
-  /* Sector 3 Boss: Rail-Fortress (12,200 HP, Shutters & Slag Troughs)  */
+  /* Sector 3 Boss: Rail-Fortress (14,400 HP, Shutters & Slag Troughs)  */
   /* ------------------------------------------------------------------ */
   boss_s3_rail_fortress: {
     id: 'boss_s3_rail_fortress',
     layer: 'ground',
-    maxHpSub: 700_000,
+    maxHpSub: 840_000,
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: 5_100,
-    bombDamageCapSub: 54_900,
+    bombDamageCapSub: 64_800,
     extendOnDefeat: false,
     // Locked to the 3 steel tracks: X = {68, 135, 202} px -> {17_408, 34_560, 51_712} Fx.
     motion: {
@@ -462,7 +462,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     contactDamageSub: 300,
     parts: [
       {
-        id: 'boss_s3_rail_fortress_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 130_000, armorBps: 0,
+        id: 'boss_s3_rail_fortress_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 150_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: -7_168, offsetYFx: 5_120, contactDamageSub: 200,
         salvageReward: 2, fragmentProgress: 25, capacitorValue: 32_000,
         attacks: [
@@ -472,7 +472,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s3_rail_fortress_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 130_000, armorBps: 0,
+        id: 'boss_s3_rail_fortress_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 150_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: 7_168, offsetYFx: 5_120, contactDamageSub: 200,
         salvageReward: 2, fragmentProgress: 25, capacitorValue: 32_000,
         attacks: [
@@ -482,7 +482,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s3_rail_fortress_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 130_000, armorBps: 0,
+        id: 'boss_s3_rail_fortress_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 150_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: -7_168, offsetYFx: -5_120, contactDamageSub: 200,
         salvageReward: 2, fragmentProgress: 25, capacitorValue: 32_000,
         attacks: [
@@ -493,7 +493,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s3_rail_fortress_turret_rr', role: 'turret', armorGroup: 0, maxHpSub: 130_000, armorBps: 0,
+        id: 'boss_s3_rail_fortress_turret_rr', role: 'turret', armorGroup: 0, maxHpSub: 150_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: 7_168, offsetYFx: -5_120, contactDamageSub: 200,
         salvageReward: 2, fragmentProgress: 25, capacitorValue: 32_000,
         attacks: [
@@ -504,7 +504,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         ],
       },
       {
-        id: 'boss_s3_rail_fortress_core', role: 'core', armorGroup: 0, maxHpSub: 700_000, armorBps: 0,
+        id: 'boss_s3_rail_fortress_core', role: 'core', armorGroup: 0, maxHpSub: 840_000, armorBps: 0,
         hitboxRadiusFx: 5_120, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
         salvageReward: 18, fragmentProgress: 0, capacitorValue: 75_000,
         attacks: [],

@@ -1536,7 +1536,7 @@ export function applyDebriefPayout(
     wpn_flame: { ...save.weaponMastery.wpn_flame },
     wpn_beam: { ...save.weaponMastery.wpn_beam },
     wpn_seeker: { ...(save.weaponMastery.wpn_seeker ?? emptyMastery) },
-    wpn_rail: { ...(save.weaponMastery.wpn_rail ?? emptyMastery) },
+    wpn_flamer: { ...(save.weaponMastery.wpn_flamer ?? emptyMastery) },
   };
   if (rewards.weaponMasteryXp !== undefined) {
     for (const id of Object.keys(rewards.weaponMasteryXp) as WeaponId[]) {

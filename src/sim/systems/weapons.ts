@@ -1,9 +1,11 @@
 /**
- * Step weapons: 5-weapon Lv 1-6 firing (Spread, Flame, Beam, Volt-Seeker Swarm,
- * Cobalt Hyper-Rail), 30 Weapon Hammers, Sponsor Boon cadence/damage hooks, exact
- * fractional Cryo chill cooldown, victory ceasefire, Seeker Angle1024 homing & smart
- * boss targeting, Spread wall-bank ricochet, legacy V2 Wingman modules, and all 3
- * simultaneous v0.4 Swarm Boons (Flank Turrets, Micro-Missile Pod, Point-Defense Drone).
+ * Step weapons: 5-weapon Lv 1-6 firing (Cyan Storm Fan, Shark Plasma Torch,
+ * Emerald Prism Laser, Volt-Seeker Swarm, 1989 Fire Shark Flamer), 30 Weapon Hammers,
+ * base FOCUS stances across all 5 weapons, proportional zero-dead-pip substep scaling,
+ * Sponsor Boon cadence/damage hooks, exact fractional Cryo chill cooldown, victory
+ * ceasefire, Seeker Angle1024 homing with terminal snap & smart boss targeting,
+ * Spread wall-bank ricochet, legacy V2 Wingman modules, and all 3 simultaneous v0.4
+ * Swarm Boons (Flank Turrets, Micro-Missile Pod, Point-Defense Drone).
  */
 import {
   HAMMER_FLAG,
@@ -23,6 +25,7 @@ import {
   type ModuleDef,
   type ProjectileEmitterDef,
   type WeaponId,
+  type WeaponTierDef,
   type WingmanKind,
 } from '@content/types';
 import {
@@ -34,7 +37,7 @@ import {
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
   P_SUBSTEP_CAP_BPS,
-  P_SUBSTEP_DMG_BONUS_BPS,
+  pIconsRequiredForNextTier,
 } from '@sim/constants';
 import {
   ANGLE_UP,
@@ -58,21 +61,35 @@ import { allocPlayerShot, type EnemyBulletSlot, type EnemySlot, type PlayerShotS
 import { INPUT_BIT, type PlayerState, type WorldState } from '../state/world';
 import { isBossCoreUid } from './boss';
 
-/** `rf_spread_choke`: Cyan Chevron fans tighten to 75% of their base spread. */
+/** `rf_spread_choke`: legacy Cyan Chevron choke (75% spread). */
 const SPREAD_CHOKE_ANG_BPS = 7_500;
+/** Base `wpn_spread` FOCUS stance: 35% Ballistic Choke. */
+const SPREAD_FOCUS_CHOKE_BPS = 3_500;
 /** `ham1_flame_jet_lance`: narrows Flame plumes to 50% spread. */
 const FLAME_JET_LANCE_SPREAD_BPS = 5_000;
+/** Base `wpn_flame` FOCUS stance: 45% Afterburner Lance cone (floor >= 25% with Jet Lance). */
+const FLAME_FOCUS_SPREAD_BPS = 4_500;
+const FLAME_MIN_SPREAD_BPS = 2_500;
+/** Base `wpn_beam` FOCUS stance: 35% Prism Fusion lateral offset collapse. */
+const BEAM_FOCUS_OFFSET_BPS = 3_500;
 
-/** Cobalt Hyper-Rail: 50% armor pen strictly on e.armorBps (never coreArmorMultBps). */
-const RAIL_ARMOR_PEN_BPS = 5_000;
-/** Cobalt Hyper-Rail: 4th-shot Hyper-Sabot center multiplier (+40%, balanced inside emitter table). */
-const RAIL_HYPER_SABOT_DMG_BPS = 14_000;
-/** `ham2_rail_tungsten_core`: +20% extra Hyper-Sabot center damage. */
-const RAIL_TUNGSTEN_CORE_BONUS_BPS = 2_000;
+/** 1989 Fire Shark Flamer Hammer constants. */
+const FLAMER_HYDRA_PERIOD_TICKS = 100;
+const FLAMER_HYDRA_EXTRA_ANG = 28; // +10 deg wider sweep ceiling
+const FLAMER_HYDRA_SPARK_SPEED_FX = 1_792;
+const FLAMER_TWIN_CORE_ARMOR_PEN_BPS = 2_000; // 20% armorPenBps on e.armorBps
+const FLAMER_SOLAR_CROWN_INTERVAL = 8; // Every 8th volley launches Supernova Crown
 
-/** Volt-Seeker Swarm steering rates (Angle1024/tick) and retarget cadence. */
-const SEEKER_BASE_TURN_ANG = 14;
-const SEEKER_SALVO_TURN_ANG = 22;
+/** Volt-Seeker Swarm speeds, pod offset, FOCUS arc, steering rates & terminal snap. */
+const SEEKER_MICRO_SPEED_FX = 1_920; // 7.5 px/t
+const SEEKER_CRUISE_SPEED_FX = 1_664; // 6.5 px/t
+const SEEKER_WING_POD_OFFSET_X_FX = 3_072; // +/-12 px lateral wing-pod launch
+const SEEKER_FOCUS_SPREAD_BPS = 7_000; // 70% launch arc on Focus
+const SEEKER_BASE_TURN_ANG = 22;
+const SEEKER_FOCUS_TURN_ANG = 32;
+const SEEKER_SALVO_BONUS_TURN_ANG = 8;
+const SEEKER_TERMINAL_SNAP_AGE = 16;
+const SEEKER_TERMINAL_SNAP_TURN_ANG = 12;
 const SEEKER_RETARGET_TICKS = 4;
 const SEEKER_BREACH_ARMOR_PEN_BPS = 2_500;
 const SEEKER_PROXIMITY_SPEED_BPS = 12_500;
@@ -307,9 +324,13 @@ function stepSeekerAndRicochetShots(world: WorldState, held: readonly [number, n
       const desiredAng = fxAtan2(target.y - shot.y, target.x - shot.x) & ANGLE_MASK;
       let diff = (desiredAng - shot.angleAng) & ANGLE_MASK;
       if (diff >= 512) diff -= 1024;
-      const step = clampInt(diff, -shot.turnRateAng, shot.turnRateAng);
+      const salvoBonus = (shot.hammerFlags & HAMMER_FLAG.SEEKER_SALVO) !== 0 ? SEEKER_SALVO_BONUS_TURN_ANG : 0;
+      const liveBaseTurn = (focusHeld ? SEEKER_FOCUS_TURN_ANG : SEEKER_BASE_TURN_ANG) + salvoBonus;
+      const terminalSnap = shot.ageTicks >= SEEKER_TERMINAL_SNAP_AGE ? SEEKER_TERMINAL_SNAP_TURN_ANG : 0;
+      const effectiveTurnRate = liveBaseTurn + terminalSnap;
+      const step = clampInt(diff, -effectiveTurnRate, effectiveTurnRate);
       shot.angleAng = (shot.angleAng + step) & ANGLE_MASK;
-      const baseSpeed = 1792;
+      const baseSpeed = shot.shotClass === 3 ? SEEKER_CRUISE_SPEED_FX : SEEKER_MICRO_SPEED_FX;
       const speedFx =
         (shot.hammerFlags & HAMMER_FLAG.SEEKER_PROXIMITY_FUSE) !== 0
           ? scaleBps(baseSpeed, SEEKER_PROXIMITY_SPEED_BPS)
@@ -336,8 +357,8 @@ export function spawnReboundSeeker(
   const target = findSeekerTarget(world, fromX, fromY, p.x, false, 0, killedUid, false);
   const ang = target !== null ? (fxAtan2(target.y - fromY, target.x - fromX) & ANGLE_MASK) : ANGLE_UP;
   const speedFx = hasActiveHammer(p.hammers, 'wpn_seeker', 'ham2_seeker_proximity_fuse')
-    ? scaleBps(1792, SEEKER_PROXIMITY_SPEED_BPS)
-    : 1792;
+    ? scaleBps(SEEKER_MICRO_SPEED_FX, SEEKER_PROXIMITY_SPEED_BPS)
+    : SEEKER_MICRO_SPEED_FX;
   shot.pilot = p.pilot;
   shot.weaponId = 'wpn_seeker';
   shot.evolutionId = null;
@@ -359,10 +380,12 @@ export function spawnReboundSeeker(
   shot.isShrapnel = true;
   shot.homingTargetUid = target !== null ? target.uid : -1;
   shot.retargetTimerTicks = SEEKER_RETARGET_TICKS;
-  shot.turnRateAng = hasActiveHammer(p.hammers, 'wpn_seeker', 'ham1_seeker_salvo')
-    ? SEEKER_SALVO_TURN_ANG
-    : SEEKER_BASE_TURN_ANG;
+  shot.turnRateAng =
+    SEEKER_BASE_TURN_ANG +
+    (hasActiveHammer(p.hammers, 'wpn_seeker', 'ham1_seeker_salvo') ? SEEKER_SALVO_BONUS_TURN_ANG : 0);
   shot.angleAng = ang;
+  shot.shotClass = 0;
+  shot.tendrilIdx = -1;
   shot.hammerFlags = computeWeaponHammerFlags(p.hammers, 'wpn_seeker');
   shot.hitUids.push(killedUid);
 }
@@ -477,9 +500,11 @@ function fireWeapon(
 
   let dmgBps = BPS_ONE + masteryBps + p.loadout.verticalDpsBonusBps;
   if (evolution !== undefined) dmgBps = scaleBps(dmgBps, evolution.singleTargetBps);
-  // Permanent (Hangar) bonuses cap at +25%; in-run substep overdrive (capped +10%), Retrofits & Boons stack afterwards.
+  // Permanent (Hangar) bonuses cap at +25%; proportional zero-dead-pip substep (capped +10%), Retrofits & Boons stack afterwards.
   dmgBps = minInt(dmgBps, BPS_ONE + MAX_PERM_DPS_BONUS_BPS);
-  dmgBps += minInt(p.pProgress * P_SUBSTEP_DMG_BONUS_BPS, P_SUBSTEP_CAP_BPS);
+  const req = pIconsRequiredForNextTier(p.weaponLevel, world.rules.maxWeaponLevel);
+  const substepBps = req > 1 ? divTrunc(p.pProgress * P_SUBSTEP_CAP_BPS, req) : 0;
+  dmgBps += substepBps;
 
   let choke = false;
   let extraPierce = 0;
@@ -505,22 +530,23 @@ function fireWeapon(
     }
   }
 
-  // v0.4 Weapon Hammers (per active weapon slot) & Sponsor Boon direct multipliers.
+  // v0.4/v0.5 Weapon Hammers (per active weapon slot) & Sponsor Boon direct multipliers.
   const hammerFlags = computeWeaponHammerFlags(p.hammers, weaponId);
   let hadesBonusBps = 0;
 
   for (const owned of p.hammers) {
     if (owned.weaponId !== weaponId) continue;
     const hdef = HAMMERS[owned.hammerId];
-    // Hammers with dedicated conditional/lane bonuses apply those directly instead of flat double-dipping.
+    // Hammers with dedicated conditional/lane/core bonuses apply those directly instead of flat double-dipping.
     if (
       owned.hammerId === 'ham2_spread_overpressure' ||
       owned.hammerId === 'ham2_flame_wildfire' ||
       owned.hammerId === 'ham2_beam_overpierce' ||
       owned.hammerId === 'ham2_beam_resonance' ||
       owned.hammerId === 'ham2_seeker_focus_overclock' ||
-      owned.hammerId === 'ham2_rail_executioner' ||
-      owned.hammerId === 'ham2_rail_tungsten_core'
+      owned.hammerId === 'ham1_flamer_crown_nova' ||
+      owned.hammerId === 'ham1_flamer_twin_core' ||
+      owned.hammerId === 'ham2_flamer_dragon_focus'
     ) {
       continue;
     }
@@ -543,7 +569,7 @@ function fireWeapon(
     dmgBps = minInt(dmgBps + hadesBonusBps, MAX_HADES_WEAPON_DMG_BPS);
   }
 
-  if ((hammerFlags & HAMMER_FLAG.FLAME_BACKDRAFT) !== 0 || (hammerFlags & HAMMER_FLAG.RAIL_RUPTURE) !== 0) {
+  if ((hammerFlags & HAMMER_FLAG.FLAME_BACKDRAFT) !== 0) {
     ordnanceBreaker = true;
   }
   if ((hammerFlags & HAMMER_FLAG.FLAME_JET_LANCE) !== 0) {
@@ -556,12 +582,14 @@ function fireWeapon(
     extraPierce += 2;
   }
 
-  // Cobalt Hyper-Rail: 4th-shot auto Hyper-Sabot (3rd shot with `ham1_rail_twin_bore`).
-  let isHyperVolley = false;
-  if (weaponId === 'wpn_rail') {
-    const period = (hammerFlags & HAMMER_FLAG.RAIL_TWIN_BORE) !== 0 ? 3 : 4;
-    isHyperVolley = p.railShotCounter >= period - 1;
-    p.railShotCounter = isHyperVolley ? 0 : p.railShotCounter + 1;
+  // 1989 Fire Shark Flamer: monotonic volley tick & 8th-volley Supernova Crown counter.
+  const flamerTickForVolley = p.flamerTick;
+  let isSuperCrownVolley = false;
+  if (weaponId === 'wpn_flamer') {
+    p.flamerVolleyCounter += 1;
+    isSuperCrownVolley =
+      (hammerFlags & HAMMER_FLAG.FLAMER_SOLAR_CROWN) !== 0 &&
+      p.flamerVolleyCounter % FLAMER_SOLAR_CROWN_INTERVAL === 0;
   }
 
   // Static Arc volley counter: tag every 6th volley with `HAMMER_FLAG.STATIC_ARC_VOLLEY` (gated by volley, not wall clock).
@@ -576,6 +604,8 @@ function fireWeapon(
     }
   }
 
+  const tierHardRangeCapFx = tierDef.hardRangeCapFx ?? weaponDef.hardRangeCapFx ?? 0;
+
   for (let emIdx = 0; emIdx < tierDef.emitters.length; emIdx++) {
     const emitter = tierDef.emitters[emIdx]!;
     spawnEmitterShots(
@@ -583,17 +613,26 @@ function fireWeapon(
       p,
       weaponId,
       evolutionId,
-      weaponDef.hardRangeCapFx ?? 0,
+      tierDef,
+      tierHardRangeCapFx,
       emitter,
-      emIdx,
       dmgBps,
       extraPierce,
       ordnanceBreaker,
       choke,
       focusHeld,
       volleyHammerFlags,
-      isHyperVolley,
+      flamerTickForVolley,
+      isSuperCrownVolley,
     );
+  }
+
+  if (weaponId === 'wpn_flamer') {
+    // `ham1_flamer_hydra_sweep`: shed periodic non-boss flanking ember micro-darts (0 boss dmg).
+    if ((hammerFlags & HAMMER_FLAG.FLAMER_HYDRA_SWEEP) !== 0 && p.flamerVolleyCounter % 3 === 0) {
+      spawnFlamerHydraSparks(world, p, tierDef, flamerTickForVolley, dmgBps, focusHeld, volleyHammerFlags);
+    }
+    p.flamerTick += tierDef.cooldownTicks;
   }
 
   // `ham2_spread_wide_sweep`: +2 flanking darts at outer fan angle.
@@ -604,28 +643,32 @@ function fireWeapon(
       p,
       weaponId,
       evolutionId,
-      weaponDef.hardRangeCapFx ?? 0,
-      { ...outer, count: 2, spreadAng: minInt(160, outer.spreadAng + 24) },
-      tierDef.emitters.length,
+      tierDef,
+      tierHardRangeCapFx,
+      { ...outer, count: 2, spreadAng: minInt(280, outer.spreadAng + 24) },
       dmgBps,
       extraPierce,
       ordnanceBreaker,
       choke,
       focusHeld,
       volleyHammerFlags,
+      flamerTickForVolley,
       false,
     );
   }
 
-  // `ham1_beam_refraction`: +/-12 deg (+/-34 Ang) slim flanking beams (<= 4 px) collapsing to +/-8 Ang on FOCUS.
+  // `ham1_beam_refraction`: +/-12 deg (+/-34 Ang) slim flanking beams collapsing inward on FOCUS (<= 1.35x across Lv 1-6).
   if (weaponId === 'wpn_beam' && (hammerFlags & HAMMER_FLAG.BEAM_REFRACTION) !== 0) {
     const coreEmitter = tierDef.emitters[0]!;
-    const refrDmg = scaleBps(coreEmitter.damageSub, 2_000);
+    let tierTotalDmgSub = 0;
+    for (const em of tierDef.emitters) tierTotalDmgSub += em.damageSub * em.count;
+    const refrDmg = scaleBps(tierTotalDmgSub, 1_000);
     spawnEmitterShots(
       world,
       p,
       weaponId,
       evolutionId,
+      tierDef,
       0,
       {
         damageSub: refrDmg,
@@ -639,18 +682,18 @@ function fireWeapon(
         pierce: 1,
         lingerTicks: 0,
       },
-      tierDef.emitters.length,
       dmgBps,
       extraPierce,
       ordnanceBreaker,
       false,
       focusHeld,
       volleyHammerFlags,
+      flamerTickForVolley,
       false,
     );
   }
 
-  // `ham1_seeker_macross`: +2 micro-seekers per volley (damage tuned cleanly inside <= 1.35x Hammer #1 cap across Lv 1-6).
+  // `ham1_seeker_macross`: +2 micro-seekers per volley (tuned cleanly inside <= 1.35x Hammer #1 cap across Lv 1-6).
   if (weaponId === 'wpn_seeker' && (hammerFlags & HAMMER_FLAG.SEEKER_MACROSS) !== 0) {
     const seekerEm = tierDef.emitters[tierDef.emitters.length - 1]!;
     spawnEmitterShots(
@@ -658,20 +701,23 @@ function fireWeapon(
       p,
       weaponId,
       evolutionId,
+      tierDef,
       0,
       {
         ...seekerEm,
-        damageSub: scaleBps(seekerEm.damageSub, 2_500),
+        damageSub: scaleBps(seekerEm.damageSub, 2_000),
+        speedFx: SEEKER_MICRO_SPEED_FX,
         count: 2,
-        spreadAng: minInt(160, seekerEm.spreadAng + 24),
+        spreadAng: minInt(456, seekerEm.spreadAng + 24),
+        shotClass: 0,
       },
-      tierDef.emitters.length,
       dmgBps,
       extraPierce,
       ordnanceBreaker,
       false,
       focusHeld,
       volleyHammerFlags,
+      flamerTickForVolley,
       false,
     );
   }
@@ -682,7 +728,80 @@ function fireWeapon(
   ev.xFx = p.x;
   ev.yFx = p.y;
   ev.value = p.weaponLevel;
-  if (isHyperVolley) ev.kind = 'hyper_sabot';
+  if (isSuperCrownVolley) ev.kind = 'super_crown';
+}
+
+function computeFlamerSweepOffsetAng(
+  tierDef: WeaponTierDef,
+  emitter: ProjectileEmitterDef,
+  flamerTick: number,
+  focusHeld: boolean,
+  hammerFlags: number,
+): number {
+  const basePeriod = tierDef.sweepPeriodTicks ?? 150;
+  const period = (hammerFlags & HAMMER_FLAG.FLAMER_HYDRA_SWEEP) !== 0 ? FLAMER_HYDRA_PERIOD_TICKS : basePeriod;
+  const half = period >> 1;
+  const phaseOffset = (emitter.sweepPhaseTicks ?? 0) > 0 ? half : 0;
+  const cyc = (flamerTick + phaseOffset) % period;
+  const tri = cyc < half ? cyc : period - cyc;
+  const a0 = focusHeld ? (emitter.focusStartAng ?? 8) : (emitter.sweepStartAng ?? 22);
+  let a1 = focusHeld ? (emitter.focusEndAng ?? 30) : (emitter.sweepEndAng ?? 171);
+  if (!focusHeld && (hammerFlags & HAMMER_FLAG.FLAMER_HYDRA_SWEEP) !== 0) {
+    a1 += FLAMER_HYDRA_EXTRA_ANG;
+  }
+  return a0 + divTrunc(tri * (a1 - a0), maxInt(1, half));
+}
+
+/** Spawns 2 trailing non-boss ember micro-darts along flanking angles for `ham1_flamer_hydra_sweep`. */
+function spawnFlamerHydraSparks(
+  world: WorldState,
+  p: PlayerState,
+  tierDef: WeaponTierDef,
+  flamerTick: number,
+  dmgBps: number,
+  focusHeld: boolean,
+  hammerFlags: number,
+): void {
+  const coreEm = tierDef.emitters[0]!;
+  const sideEm = tierDef.emitters.find((em) => (em.sweepSide ?? 0) !== 0);
+  const offAng =
+    sideEm !== undefined
+      ? computeFlamerSweepOffsetAng(tierDef, sideEm, flamerTick, focusHeld, hammerFlags)
+      : focusHeld
+        ? 24
+        : 120;
+  const sparkDmg = scaleBps(scaleBps(coreEm.damageSub, 3_500), dmgBps);
+  for (const side of [-1, 1] as const) {
+    const idx = allocPlayerShot(world);
+    if (idx === -1) break;
+    const shot = world.pools.playerShots[idx] as PlayerShotSlot;
+    const ang = (ANGLE_UP + side * offAng) & ANGLE_MASK;
+    const ox = p.x + side * 2_048;
+    const oy = p.y;
+    shot.pilot = p.pilot;
+    shot.weaponId = 'wpn_flamer';
+    shot.evolutionId = null;
+    shot.weaponLevel = p.weaponLevel;
+    shot.x = ox;
+    shot.y = oy;
+    shot.prevX = ox;
+    shot.prevY = oy;
+    shot.originX = ox;
+    shot.originY = oy;
+    shot.vx = fxMul(fxCos(ang), FLAMER_HYDRA_SPARK_SPEED_FX);
+    shot.vy = fxMul(fxSin(ang), FLAMER_HYDRA_SPARK_SPEED_FX);
+    shot.radiusFx = 512;
+    shot.damageSub = sparkDmg;
+    shot.pierceRemaining = 0;
+    shot.maxAgeTicks = 24;
+    shot.rangeFx = FLAMER_HYDRA_SPARK_SPEED_FX * 24;
+    shot.hardRangeCapFx = 0;
+    shot.isShrapnel = true;
+    shot.angleAng = ang;
+    shot.shotClass = 2;
+    shot.tendrilIdx = -1;
+    shot.hammerFlags = hammerFlags;
+  }
 }
 
 function spawnEmitterShots(
@@ -690,26 +809,51 @@ function spawnEmitterShots(
   p: PlayerState,
   weaponId: WeaponId,
   evolutionId: EvolutionId | null,
+  tierDef: WeaponTierDef,
   hardRangeCapFx: number,
   emitter: ProjectileEmitterDef,
-  emitterIndex: number,
   dmgBps: number,
   extraPierce: number,
   ordnanceBreaker: boolean,
   choke: boolean,
   focusHeld: boolean,
   hammerFlags: number,
-  isHyperVolley: boolean,
+  flamerTick: number,
+  isSuperCrownVolley: boolean,
 ): void {
   let spreadAng = emitter.spreadAng;
-  if (choke) spreadAng = scaleBps(spreadAng, SPREAD_CHOKE_ANG_BPS);
-  if (weaponId === 'wpn_flame' && (hammerFlags & HAMMER_FLAG.FLAME_JET_LANCE) !== 0) {
-    spreadAng = scaleBps(spreadAng, FLAME_JET_LANCE_SPREAD_BPS);
+  let offsetXFx = emitter.offsetXFx ?? 0;
+
+  if (weaponId === 'wpn_spread') {
+    if (choke) spreadAng = scaleBps(spreadAng, SPREAD_CHOKE_ANG_BPS);
+    if (focusHeld) spreadAng = scaleBps(spreadAng, SPREAD_FOCUS_CHOKE_BPS);
+  } else if (weaponId === 'wpn_flame') {
+    let flameSpreadBps = BPS_ONE;
+    if ((hammerFlags & HAMMER_FLAG.FLAME_JET_LANCE) !== 0) {
+      flameSpreadBps = scaleBps(flameSpreadBps, FLAME_JET_LANCE_SPREAD_BPS);
+    }
+    if (focusHeld) {
+      flameSpreadBps = scaleBps(flameSpreadBps, FLAME_FOCUS_SPREAD_BPS);
+      if (offsetXFx !== 0) offsetXFx = divTrunc(offsetXFx, 2);
+    }
+    if (flameSpreadBps < BPS_ONE) {
+      spreadAng = scaleBps(spreadAng, maxInt(FLAME_MIN_SPREAD_BPS, flameSpreadBps));
+    }
+  } else if (weaponId === 'wpn_beam') {
+    if (focusHeld && offsetXFx !== 0) {
+      offsetXFx = scaleBps(offsetXFx, BEAM_FOCUS_OFFSET_BPS);
+    }
+  } else if (weaponId === 'wpn_seeker') {
+    if (focusHeld) {
+      spreadAng = scaleBps(spreadAng, SEEKER_FOCUS_SPREAD_BPS);
+    }
   }
 
-  const isSeekerMissile = weaponId === 'wpn_seeker' && emitter.spreadAng > 0;
-  const isRailCenterSabot = weaponId === 'wpn_rail' && emitterIndex === 0 && (emitter.offsetXFx ?? 0) === 0;
-  const isHyperSabot = isRailCenterSabot && isHyperVolley;
+  const isSeekerMissile = weaponId === 'wpn_seeker';
+  const isFlamer = weaponId === 'wpn_flamer';
+  const flamerSide = emitter.sweepSide ?? 0;
+  const isFlamerCore = isFlamer && (emitter.shotClass === 1 || flamerSide === 0);
+  const isSuperCrown = isFlamerCore && isSuperCrownVolley;
 
   let speedFx = emitter.speedFx;
   if (isSeekerMissile && (hammerFlags & HAMMER_FLAG.SEEKER_PROXIMITY_FUSE) !== 0) {
@@ -717,37 +861,46 @@ function spawnEmitterShots(
   }
 
   let effectiveDmgBps = dmgBps;
-  // `ham2_spread_overpressure`: +20% inner-cone chevron lanes.
-  if (weaponId === 'wpn_spread' && (hammerFlags & HAMMER_FLAG.SPREAD_OVERPRESSURE) !== 0 && emitter.spreadAng <= 24) {
+  let laneExtraPierce = 0;
+
+  // `ham2_spread_overpressure`: +20% damage & +1 non-boss pierce on inner-cone lanes.
+  if (
+    weaponId === 'wpn_spread' &&
+    (hammerFlags & HAMMER_FLAG.SPREAD_OVERPRESSURE) !== 0 &&
+    (emitter.shotClass === 1 || emitter.spreadAng <= 40)
+  ) {
     effectiveDmgBps = minInt(effectiveDmgBps + 2_000, MAX_HADES_WEAPON_DMG_BPS);
+    laneExtraPierce += 1;
   }
   // `ham2_beam_overpierce`: +15% core beam damage.
   if (weaponId === 'wpn_beam' && (hammerFlags & HAMMER_FLAG.BEAM_OVERPIERCE) !== 0 && (emitter.offsetXFx ?? 0) === 0) {
     effectiveDmgBps = minInt(effectiveDmgBps + 1_500, MAX_HADES_WEAPON_DMG_BPS);
   }
-
-  let baseDamageSub = emitter.damageSub;
-  if (isHyperSabot) {
-    const hyperMult =
-      RAIL_HYPER_SABOT_DMG_BPS +
-      ((hammerFlags & HAMMER_FLAG.RAIL_TUNGSTEN_CORE) !== 0 ? RAIL_TUNGSTEN_CORE_BONUS_BPS : 0);
-    baseDamageSub = scaleBps(baseDamageSub, hyperMult);
+  // 1989 Fire Shark Flamer core Hammers (Crown Nova +10%, Twin Core +18% & +1 pierce, Dragon Focus +22% on FOCUS).
+  if (isFlamerCore) {
+    let flamerCoreBonusBps = 0;
+    if ((hammerFlags & HAMMER_FLAG.FLAMER_CROWN_NOVA) !== 0) flamerCoreBonusBps += 1_000;
+    if ((hammerFlags & HAMMER_FLAG.FLAMER_TWIN_CORE) !== 0) {
+      flamerCoreBonusBps += 1_800;
+      laneExtraPierce += 1;
+    }
+    if (focusHeld && (hammerFlags & HAMMER_FLAG.FLAMER_DRAGON_FOCUS) !== 0) {
+      flamerCoreBonusBps += 2_200;
+    }
+    if (flamerCoreBonusBps > 0) {
+      effectiveDmgBps = minInt(effectiveDmgBps + flamerCoreBonusBps, MAX_HADES_WEAPON_DMG_BPS);
+    }
   }
 
-  const damageSub = scaleBps(baseDamageSub, effectiveDmgBps);
+  const damageSub = scaleBps(emitter.damageSub, effectiveDmgBps);
   const maxAgeTicks = maxInt(1, divTrunc(emitter.rangeFx, maxInt(1, speedFx)));
 
-  let offsetXFx = emitter.offsetXFx ?? 0;
-  // Cobalt Hyper-Rail: holding FOCUS tightens escort rail darts onto center axis.
-  if (weaponId === 'wpn_rail' && focusHeld && offsetXFx !== 0) {
-    offsetXFx = divTrunc(offsetXFx, 2);
-  }
-  const originX = p.x + offsetXFx;
+  const defaultOriginX = p.x + offsetXFx;
   const originY = p.y - emitter.muzzleOffsetFx;
 
   let armorPenBps = 0;
-  if (weaponId === 'wpn_rail') {
-    armorPenBps = RAIL_ARMOR_PEN_BPS;
+  if (isFlamerCore && (hammerFlags & HAMMER_FLAG.FLAMER_TWIN_CORE) !== 0) {
+    armorPenBps = FLAMER_TWIN_CORE_ARMOR_PEN_BPS;
   } else if (isSeekerMissile && focusHeld && (hammerFlags & HAMMER_FLAG.SEEKER_BREACH) !== 0) {
     armorPenBps = SEEKER_BREACH_ARMOR_PEN_BPS;
   }
@@ -755,38 +908,54 @@ function spawnEmitterShots(
   let ricochetRemaining = 0;
   if (weaponId === 'wpn_spread' && (hammerFlags & HAMMER_FLAG.SPREAD_RICOCHET) !== 0 && emitter.spreadAng >= 44) {
     ricochetRemaining = 1;
-  } else if (isRailCenterSabot && (hammerFlags & HAMMER_FLAG.RAIL_RICOCHET) !== 0) {
-    ricochetRemaining = 2;
   }
 
   const turnRateAng = isSeekerMissile
-    ? (hammerFlags & HAMMER_FLAG.SEEKER_SALVO) !== 0
-      ? SEEKER_SALVO_TURN_ANG
-      : SEEKER_BASE_TURN_ANG
+    ? (focusHeld ? SEEKER_FOCUS_TURN_ANG : SEEKER_BASE_TURN_ANG) +
+      ((hammerFlags & HAMMER_FLAG.SEEKER_SALVO) !== 0 ? SEEKER_SALVO_BONUS_TURN_ANG : 0)
     : 0;
+
+  const halfCount = emitter.count >> 1;
+  const radiusFx = isSuperCrown ? emitter.hitboxRadiusFx + 512 : emitter.hitboxRadiusFx;
 
   for (let i = 0; i < emitter.count; i++) {
     const index = allocPlayerShot(world);
     if (index === -1) continue;
     const shot = world.pools.playerShots[index] as PlayerShotSlot;
-    const ang = (ANGLE_UP + fanOffset(spreadAng, emitter.count, i)) & ANGLE_MASK;
+    let ang: number;
+    if (isFlamer) {
+      if (flamerSide === 0) {
+        ang = ANGLE_UP;
+      } else {
+        const offAng = computeFlamerSweepOffsetAng(tierDef, emitter, flamerTick, focusHeld, hammerFlags);
+        ang = (ANGLE_UP + flamerSide * offAng) & ANGLE_MASK;
+      }
+    } else {
+      ang = (ANGLE_UP + fanOffset(spreadAng, emitter.count, i)) & ANGLE_MASK;
+    }
+
+    const launchX =
+      isSeekerMissile && emitter.count >= 2
+        ? p.x + (i < halfCount ? -SEEKER_WING_POD_OFFSET_X_FX : SEEKER_WING_POD_OFFSET_X_FX)
+        : defaultOriginX;
     const salvoStaggerY =
       isSeekerMissile && (hammerFlags & HAMMER_FLAG.SEEKER_SALVO) !== 0 && (i & 1) === 1 ? -1_024 : 0;
+
     shot.pilot = p.pilot;
     shot.weaponId = weaponId;
     shot.evolutionId = evolutionId;
     shot.weaponLevel = p.weaponLevel;
-    shot.x = originX;
+    shot.x = launchX;
     shot.y = originY + salvoStaggerY;
     shot.prevX = shot.x;
     shot.prevY = shot.y;
-    shot.originX = originX;
+    shot.originX = launchX;
     shot.originY = originY;
     shot.vx = fxMul(fxCos(ang), speedFx);
     shot.vy = fxMul(fxSin(ang), speedFx);
-    shot.radiusFx = emitter.hitboxRadiusFx;
+    shot.radiusFx = radiusFx;
     shot.damageSub = damageSub;
-    shot.pierceRemaining = emitter.pierce + extraPierce + (isHyperSabot ? 1 : 0);
+    shot.pierceRemaining = emitter.pierce + extraPierce + laneExtraPierce + (isSuperCrown ? 1 : 0);
     shot.maxAgeTicks = maxAgeTicks;
     shot.rangeFx = emitter.rangeFx;
     shot.hardRangeCapFx = hardRangeCapFx;
@@ -796,7 +965,9 @@ function spawnEmitterShots(
     shot.angleAng = ang;
     shot.armorPenBps = armorPenBps;
     shot.ricochetRemaining = ricochetRemaining;
-    shot.isHyperSabot = isHyperSabot;
+    shot.isSuperCrown = isSuperCrown;
+    shot.shotClass = emitter.shotClass ?? 0;
+    shot.tendrilIdx = emitter.tendrilIdx ?? -1;
     shot.hammerFlags = hammerFlags;
     if (isSeekerMissile) {
       const rr = getSentinel(p, SEEKER_RR_SENTINEL_ID);

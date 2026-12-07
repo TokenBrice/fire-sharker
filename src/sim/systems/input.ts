@@ -1,10 +1,10 @@
 /**
  * Edge-latched input + per-tick pilot timers: autofire toggle, shield-charge mint,
  * Tempest Capacitor post-lockout refill, chill decay, weapon swap ramp (sharing
- * SWAP_RETROFIT_ICD_TICKS across Quickdraw Shockwave, Hyper-Resonance & Barrage Protocol),
+ * SWAP_RETROFIT_ICD_TICKS across Quickdraw Shockwave & Barrage Protocol),
  * and active Avionics / opt-in Aegis Afterburner Thrusters dispatch.
  */
-import { getActiveBoonValue, hasActiveBoon, hasActiveHammer } from '@content/boons';
+import { getActiveBoonValue, hasActiveBoon } from '@content/boons';
 import type { ContentRegistry, WeaponId } from '@content/types';
 import { LOADOUT_FLAG, MASTERY_FLAG } from '@content/types';
 import { BPS_ONE, GAUGE_FULL, PILOT_SENTINEL_ID, SWAP_RETROFIT_ICD_TICKS } from '@sim/constants';
@@ -151,12 +151,9 @@ export function stepInputAndTimers(
       ) {
         const hasLegacySwap = p.retrofits.includes('rf_swap_shockwave');
         const quickdrawDmg = getActiveBoonValue(p.boons, 'boon_ballistics_quickdraw_shockwave');
-        const hasHyperRes =
-          activeWeaponId(p) === 'wpn_rail' &&
-          hasActiveHammer(p.hammers, 'wpn_rail', 'ham2_rail_hyper_resonance');
         const hasBarrage = hasActiveBoon(p.boons, 'duo_barrage_protocol');
 
-        if (hasLegacySwap || quickdrawDmg > 0 || hasHyperRes || hasBarrage) {
+        if (hasLegacySwap || quickdrawDmg > 0 || hasBarrage) {
           p.swapRetrofitCooldownTicks = SWAP_RETROFIT_ICD_TICKS;
 
           if (hasLegacySwap || quickdrawDmg > 0) {
@@ -195,11 +192,6 @@ export function stepInputAndTimers(
               }
               setTimerSentinel(p, QUICKDRAW_SURGE_SENTINEL_ID, world.tick + QUICKDRAW_SURGE_TICKS);
             }
-          }
-
-          if (hasHyperRes) {
-            const period = hasActiveHammer(p.hammers, 'wpn_rail', 'ham1_rail_twin_bore') ? 3 : 4;
-            p.railShotCounter = period - 1;
           }
 
           if (hasBarrage) {

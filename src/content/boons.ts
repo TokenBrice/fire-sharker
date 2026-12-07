@@ -581,9 +581,9 @@ export const HAMMER1_ORDER: readonly Hammer1Id[] = [
   'ham1_seeker_macross',
   'ham1_seeker_breach',
   'ham1_seeker_salvo',
-  'ham1_rail_ricochet',
-  'ham1_rail_rupture',
-  'ham1_rail_twin_bore',
+  'ham1_flamer_hydra_sweep',
+  'ham1_flamer_crown_nova',
+  'ham1_flamer_twin_core',
 ] as const;
 
 export const HAMMER2_ORDER: readonly Hammer2Id[] = [
@@ -599,9 +599,9 @@ export const HAMMER2_ORDER: readonly Hammer2Id[] = [
   'ham2_seeker_swarm_echo',
   'ham2_seeker_proximity_fuse',
   'ham2_seeker_focus_overclock',
-  'ham2_rail_executioner',
-  'ham2_rail_hyper_resonance',
-  'ham2_rail_tungsten_core',
+  'ham2_flamer_scorch_trail',
+  'ham2_flamer_dragon_focus',
+  'ham2_flamer_solar_crown',
 ] as const;
 
 export const HAMMER_ORDER: readonly HammerId[] = [...HAMMER1_ORDER, ...HAMMER2_ORDER] as const;
@@ -652,7 +652,7 @@ export const HAMMERS_TIER1: Readonly<Record<Hammer1Id, HammerDef>> = {
     weaponId: 'wpn_flame',
     tier: 1,
     name: 'Concentrated Jet Lance',
-    description: 'Narrows plumes into a high-pressure lance (<= 250 px, +1 pierce).',
+    description: 'Narrows plumes into a high-pressure supersonic lance (+1 pierce, respects tier cap).',
     singleTargetBps: 11_500,
   },
   ham1_beam_railbeam: {
@@ -685,7 +685,7 @@ export const HAMMERS_TIER1: Readonly<Record<Hammer1Id, HammerDef>> = {
     tier: 1,
     name: 'Overlock Swarm',
     description: '+2 micro-seekers per volley with instant relock chain on target kill.',
-    singleTargetBps: 11_000,
+    singleTargetBps: 10_500,
   },
   ham1_seeker_breach: {
     id: 'ham1_seeker_breach',
@@ -700,32 +700,32 @@ export const HAMMERS_TIER1: Readonly<Record<Hammer1Id, HammerDef>> = {
     weaponId: 'wpn_seeker',
     tier: 1,
     name: 'High-Agility Salvo',
-    description: 'Double-burst seeker launch with sharp 22 Ang/t turn authority.',
+    description: 'Staggered double-burst launch with +8 Ang/t extra turn authority.',
     singleTargetBps: 11_000,
   },
-  ham1_rail_ricochet: {
-    id: 'ham1_rail_ricochet',
-    weaponId: 'wpn_rail',
+  ham1_flamer_hydra_sweep: {
+    id: 'ham1_flamer_hydra_sweep',
+    weaponId: 'wpn_flamer',
     tier: 1,
-    name: 'Pinball Sabot',
-    description: 'Tungsten sabots bounce twice off non-bosses (1 capped 12% boss bounce).',
-    singleTargetBps: 10_500,
+    name: 'Hydra Sweep',
+    description: 'Accelerates side sweeps (+50% faster, +10 deg wider to 144 deg) and sheds trailing ember sparks.',
+    singleTargetBps: 10_000,
   },
-  ham1_rail_rupture: {
-    id: 'ham1_rail_rupture',
-    weaponId: 'wpn_rail',
+  ham1_flamer_crown_nova: {
+    id: 'ham1_flamer_crown_nova',
+    weaponId: 'wpn_flamer',
     tier: 1,
-    name: 'Mach Rupture',
-    description: 'Sabots break destructible ordnance and project a 28 px forward shock-cone.',
+    name: 'Crown Nova',
+    description: '+10% core flame damage and 26 px non-boss thermal splash blast on impact.',
     singleTargetBps: 11_000,
   },
-  ham1_rail_twin_bore: {
-    id: 'ham1_rail_twin_bore',
-    weaponId: 'wpn_rail',
+  ham1_flamer_twin_core: {
+    id: 'ham1_flamer_twin_core',
+    weaponId: 'wpn_flamer',
     tier: 1,
-    name: 'Twin-Bore Accelerator',
-    description: 'Fires an automatic Hyper-Sabot every 3rd shot instead of every 4th.',
-    singleTargetBps: 11_500,
+    name: 'Dragon Core',
+    description: 'Superheats static center flames (+18% core damage, +1 non-boss pierce, 20% armor pen).',
+    singleTargetBps: 11_800,
   },
 } as const;
 
@@ -735,7 +735,7 @@ export const HAMMERS_TIER2: Readonly<Record<Hammer2Id, HammerDef>> = {
     weaponId: 'wpn_spread',
     tier: 2,
     name: 'Overpressure Core',
-    description: '+20% impact damage on inner-cone chevron lanes.',
+    description: '+20% impact damage and +1 non-boss pierce on inner-cone lanes.',
     singleTargetBps: 12_000,
   },
   ham2_spread_shrapnel_fuse: {
@@ -759,7 +759,7 @@ export const HAMMERS_TIER2: Readonly<Record<Hammer2Id, HammerDef>> = {
     weaponId: 'wpn_flame',
     tier: 2,
     name: 'Lingering Napalm',
-    description: '+50% burn and napalm zone duration and blast radius.',
+    description: '+50% burn/napalm duration & radius; impacts drop compact molten slag patches.',
     singleTargetBps: 11_000,
   },
   ham2_flame_cinder_burst: {
@@ -775,7 +775,7 @@ export const HAMMERS_TIER2: Readonly<Record<Hammer2Id, HammerDef>> = {
     weaponId: 'wpn_flame',
     tier: 2,
     name: 'Wildfire',
-    description: '+18% Shark Fire damage against burning enemies.',
+    description: '+18% Shark Fire damage vs burning foes; hits arc burn to nearest foe within 44 px.',
     singleTargetBps: 11_800,
   },
   ham2_beam_overpierce: {
@@ -826,29 +826,29 @@ export const HAMMERS_TIER2: Readonly<Record<Hammer2Id, HammerDef>> = {
     description: '+20% fire cadence while holding FOCUS lock.',
     singleTargetBps: 12_000,
   },
-  ham2_rail_executioner: {
-    id: 'ham2_rail_executioner',
-    weaponId: 'wpn_rail',
+  ham2_flamer_scorch_trail: {
+    id: 'ham2_flamer_scorch_trail',
+    weaponId: 'wpn_flamer',
     tier: 2,
-    name: 'Executioner Bore',
-    description: '+25% rail damage against targets above 75% HP.',
-    singleTargetBps: 11_500,
+    name: 'Scorch Trail',
+    description: 'Sweeping flank streams ignite non-boss foes with 24 HP/s Inferno burn (3 s).',
+    singleTargetBps: 10_500,
   },
-  ham2_rail_hyper_resonance: {
-    id: 'ham2_rail_hyper_resonance',
-    weaponId: 'wpn_rail',
+  ham2_flamer_dragon_focus: {
+    id: 'ham2_flamer_dragon_focus',
+    weaponId: 'wpn_flamer',
     tier: 2,
-    name: 'Hyper-Resonance',
-    description: 'Every 5th graze primes an immediate Hyper-Sabot (6 s shared ICD).',
+    name: 'Dragon Lance',
+    description: 'While holding FOCUS, static center flames gain +22% damage and a white-hot spine.',
+    singleTargetBps: 12_200,
+  },
+  ham2_flamer_solar_crown: {
+    id: 'ham2_flamer_solar_crown',
+    weaponId: 'wpn_flamer',
+    tier: 2,
+    name: 'Supernova Crown',
+    description: 'Every 8th volley launches oversized piercing 3-orb solar fireballs with 30% non-boss splash.',
     singleTargetBps: 11_000,
-  },
-  ham2_rail_tungsten_core: {
-    id: 'ham2_rail_tungsten_core',
-    weaponId: 'wpn_rail',
-    tier: 2,
-    name: 'Tungsten Core',
-    description: '+20% Hyper-Sabot damage and +50% non-boss shock splash.',
-    singleTargetBps: 12_000,
   },
 } as const;
 
@@ -979,12 +979,12 @@ export const HAMMER_FLAG = {
   SEEKER_SWARM_ECHO: 1 << 21,
   SEEKER_PROXIMITY_FUSE: 1 << 22,
   SEEKER_FOCUS_OVERCLOCK: 1 << 23,
-  RAIL_RICOCHET: 1 << 24,
-  RAIL_RUPTURE: 1 << 25,
-  RAIL_TWIN_BORE: 1 << 26,
-  RAIL_EXECUTIONER: 1 << 27,
-  RAIL_HYPER_RESONANCE: 1 << 28,
-  RAIL_TUNGSTEN_CORE: 1 << 29,
+  FLAMER_HYDRA_SWEEP: 1 << 24,
+  FLAMER_CROWN_NOVA: 1 << 25,
+  FLAMER_TWIN_CORE: 1 << 26,
+  FLAMER_SCORCH_TRAIL: 1 << 27,
+  FLAMER_DRAGON_FOCUS: 1 << 28,
+  FLAMER_SOLAR_CROWN: 1 << 29,
   SWARM_BOON_SHOT: 1 << 30,
   /** Tagged on every 6th weapon volley when Volt `boon_volt_static_arc` is active. */
   STATIC_ARC_VOLLEY: 1 << 31,
@@ -1015,12 +1015,12 @@ export const HAMMER_ID_TO_FLAG: Readonly<Record<HammerId, number>> = {
   ham2_seeker_swarm_echo: HAMMER_FLAG.SEEKER_SWARM_ECHO,
   ham2_seeker_proximity_fuse: HAMMER_FLAG.SEEKER_PROXIMITY_FUSE,
   ham2_seeker_focus_overclock: HAMMER_FLAG.SEEKER_FOCUS_OVERCLOCK,
-  ham1_rail_ricochet: HAMMER_FLAG.RAIL_RICOCHET,
-  ham1_rail_rupture: HAMMER_FLAG.RAIL_RUPTURE,
-  ham1_rail_twin_bore: HAMMER_FLAG.RAIL_TWIN_BORE,
-  ham2_rail_executioner: HAMMER_FLAG.RAIL_EXECUTIONER,
-  ham2_rail_hyper_resonance: HAMMER_FLAG.RAIL_HYPER_RESONANCE,
-  ham2_rail_tungsten_core: HAMMER_FLAG.RAIL_TUNGSTEN_CORE,
+  ham1_flamer_hydra_sweep: HAMMER_FLAG.FLAMER_HYDRA_SWEEP,
+  ham1_flamer_crown_nova: HAMMER_FLAG.FLAMER_CROWN_NOVA,
+  ham1_flamer_twin_core: HAMMER_FLAG.FLAMER_TWIN_CORE,
+  ham2_flamer_scorch_trail: HAMMER_FLAG.FLAMER_SCORCH_TRAIL,
+  ham2_flamer_dragon_focus: HAMMER_FLAG.FLAMER_DRAGON_FOCUS,
+  ham2_flamer_solar_crown: HAMMER_FLAG.FLAMER_SOLAR_CROWN,
 };
 
 export function findActiveBoon(boons: readonly ActiveBoonEntry[], boonId: BoonId): ActiveBoonEntry | undefined {

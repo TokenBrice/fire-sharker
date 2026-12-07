@@ -2,6 +2,7 @@
 //
 // Zero external imports, zero Math.* calls, zero DOM globals.
 import { AIRFRAMES } from './airframes';
+import { BOONS, HAMMERS, SPONSORS } from './boons';
 import { BOSSES } from './bosses';
 import { ENEMIES, ORDNANCE } from './enemies';
 import { BLUEPRINTS, MODULES } from './modules';
@@ -90,7 +91,9 @@ const SECTOR_ORDER: readonly SectorId[] = [
 ] as const;
 
 export function computeContentHash(registry: Omit<ContentRegistry, 'contentHash'>): number {
-  return hashValue(FNV_OFFSET_BASIS, registry) >>> 0;
+  let h = hashValue(FNV_OFFSET_BASIS, registry);
+  h = hashValue(h, HAMMERS);
+  return h >>> 0;
 }
 
 const BASE_CONTENT: Omit<ContentRegistry, 'contentHash'> = {
@@ -114,5 +117,5 @@ export const CONTENT_REGISTRY: ContentRegistry = {
   contentHash: CONTENT_HASH,
 };
 
-export { BOONS, HAMMERS, SPONSORS } from './boons';
+export { BOONS, HAMMERS, SPONSORS };
 export { MIRROR_NODES } from './mirror';

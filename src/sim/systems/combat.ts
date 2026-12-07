@@ -37,6 +37,7 @@ import {
   CHILL_MAX_TICKS,
   DEATHBOMB_WINDOW_TICKS,
   DEATH_CLEAR_RADIUS_FX,
+  FX_SCALE,
   MAX_ARC_BOLTS_PER_PILOT,
   PILOT_SENTINEL_ID,
   PLAYFIELD_H_FX,
@@ -59,6 +60,7 @@ import {
   SHATTER_PULSE_R_FX,
   SWAP_RETROFIT_ICD_TICKS,
   TICK_HZ,
+  pIconsRequiredForNextTier,
 } from '@sim/constants';
 import {
   ANGLE_UP,
@@ -210,12 +212,15 @@ const TEMPEST_CHAIN_RADIUS_FX = 14_336; // 56 px
 const GRAZE_SPARK_RADIUS_FX = 12_288; // 48 px
 const GRAZE_SPARK_DAMAGE_SUB = 1_200;
 const SEEKER_PROXIMITY_RADIUS_FX = 4_608; // 18 px
-const RAIL_RUPTURE_RADIUS_FX = 7_168; // 28 px
-const RAIL_TUNGSTEN_RADIUS_FX = 6_144; // 24 px
-const RAIL_RICOCHET_RANGE_FX = 24_576; // 96 px
-const RAIL_SABOT_SPEED_FX = 4_096; // 16 px/t
+const FLAME_ARMOR_MELT_RADIUS_FX = 24_576; // 96 px (25% Close Armor-Melt on e.armorBps)
+const FLAME_ARMOR_MELT_PEN_BPS = 2_500;
+const WILDFIRE_SPREAD_RADIUS_FX = 11_264; // 44 px
+const FLAMER_CROWN_NOVA_RADIUS_FX = 6_656; // 26 px
+const FLAMER_SOLAR_CROWN_RADIUS_FX = 7_168; // 28 px
 const DISMANTLE_PAYDAY_SALVAGE_BPS = 3_000; // +30% hardpoint Salvage
 const SHATTER_BONUS_KEEP_BPS = 7_500; // -25% sortie bonus trim on Shield Shatter
+
+type AoePulseKind = 'inferno_blast' | 'volt_blast' | 'breach_blast' | 'buckshot_blast';
 
 function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
@@ -298,7 +303,7 @@ function effectiveEnemyArmorBps(e: EnemySlot, shooter: PlayerState | undefined, 
   return armor;
 }
 
-/** Emits a non-boss AoE pulse (used by Thermal Purge, Scorched Detonation, Plasma Storm, Rupture, Proximity Fuse). */
+/** Emits a non-boss AoE pulse + crisp `aoe_pulse` VFX event (Thermal Purge, Scorched Detonation, Plasma Storm, Buckshot, Breach, Proximity Fuse, Crown Nova, Solar Crown). */
 function applyNonBossAoePulse(
   world: WorldState,
   shooter: PlayerState,
@@ -309,7 +314,15 @@ function applyNonBossAoePulse(
   source: HitSource,
   registry: ContentRegistry,
   excludeUid = -1,
+  pulseKind: AoePulseKind = 'inferno_blast',
 ): boolean {
+  const pulseEv = pushEvent(world.events, 'aoe_pulse', world.tick, shooter.pilot);
+  if (pulseEv !== null) {
+    pulseEv.xFx = cx;
+    pulseEv.yFx = cy;
+    pulseEv.value = divTrunc(radiusFx, FX_SCALE);
+    pulseEv.kind = pulseKind;
+  }
   let hitAny = false;
   for (const e of world.pools.enemies) {
     if (!e.active || e.hpSub <= 0 || e.uid === excludeUid || e.bossPartId !== null || !e.shutterOpen) continue;
@@ -446,7 +459,7 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
   // `boon_inferno_thermal_purge`: Smart Bomb emits a 36 px flare pulse against non-boss foes.
   const purgeFlareDmg = getActiveBoonValue(p.boons, 'boon_inferno_thermal_purge');
   if (purgeFlareDmg > 0) {
-    applyNonBossAoePulse(world, p, p.x, p.y, THERMAL_PURGE_RADIUS_FX, purgeFlareDmg, 'splash', registry);
+    applyNonBossAoePulse(world, p, p.x, p.y, THERMAL_PURGE_RADIUS_FX, purgeFlareDmg, 'splash', registry, -1, 'inferno_blast');
   }
 
   // `duo_barrage_protocol`: Smart Bomb fires a triple Swarm homing salvo.
@@ -808,7 +821,7 @@ function absorbShatter(world: WorldState, p: PlayerState, registry: ContentRegis
   // Volt x Aegis Tempest Capacitor Duo: unleash ordnance-clearing Volt chain & queue +25% Capacitor post-lockout.
   if (hasTempest) {
     p.pendingTempestRefill = true;
-    applyNonBossAoePulse(world, p, p.x, p.y, TEMPEST_CHAIN_RADIUS_FX, 2_500, 'arc', registry);
+    applyNonBossAoePulse(world, p, p.x, p.y, TEMPEST_CHAIN_RADIUS_FX, 2_500, 'arc', registry, -1, 'volt_blast');
   }
 
   const pulseIndex = allocHazard(world);
@@ -975,7 +988,8 @@ function stepRescueBeacons(world: WorldState): void {
         pk.weapon = activeWeapon;
         pk.chain = p.pProgress;
         pk.value = p.weaponLevel;
-        pk.kind = 'substep';
+        const req = pIconsRequiredForNextTier(p.weaponLevel, maxLevel);
+        pk.kind = req > 1 && p.pProgress === req - 1 ? 'substep_near' : 'substep';
       }
     }
     emitAt(world, 'player_respawn', p);
@@ -1654,27 +1668,14 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
         }
       }
       // Graze-burst triggers sharing `SWAP_RETROFIT_ICD_TICKS` (360t = 6 s):
-      // - `ham2_rail_hyper_resonance`: every 5th graze primes immediate Hyper-Sabot.
       // - `boon_ballistics_quickdraw_shockwave` (Concussion Shockwave): every 6th graze emits clearing shockwave.
       // - `duo_barrage_protocol`: every 6th graze fires a triple Swarm homing salvo.
       if (p.swapRetrofitCooldownTicks === 0) {
-        const activeWpn =
-          p.activeWeaponSlot === 0
-            ? p.loadout.primaryWeaponId
-            : (p.loadout.secondaryWeaponId ?? p.loadout.primaryWeaponId);
-        const triggerHyperRes =
-          activeWpn === 'wpn_rail' &&
-          p.stats.grazes % 5 === 0 &&
-          hasActiveHammer(p.hammers, 'wpn_rail', 'ham2_rail_hyper_resonance');
         const isSixthGraze = p.stats.grazes % 6 === 0;
         const quickdrawDmg = isSixthGraze ? getActiveBoonValue(p.boons, 'boon_ballistics_quickdraw_shockwave') : 0;
         const triggerBarrage = isSixthGraze && hasActiveBoon(p.boons, 'duo_barrage_protocol');
-        if (triggerHyperRes || quickdrawDmg > 0 || triggerBarrage) {
+        if (quickdrawDmg > 0 || triggerBarrage) {
           p.swapRetrofitCooldownTicks = SWAP_RETROFIT_ICD_TICKS;
-          if (triggerHyperRes) {
-            const period = hasActiveHammer(p.hammers, 'wpn_rail', 'ham1_rail_twin_bore') ? 3 : 4;
-            p.railShotCounter = period - 1;
-          }
           if (quickdrawDmg > 0) {
             emitConcussionShockwave(world, p, quickdrawDmg);
           }
@@ -2144,7 +2145,7 @@ function applyArc(
 
     // Inferno x Volt Duo (`duo_plasma_storm`): Volt arcs detonate burning enemies.
     if (hasPlasmaStorm && best.burnTicks > 0 && best.bossPartId === null) {
-      applyNonBossAoePulse(world, shooter, best.x, best.y, SCORCHED_DETONATION_RADIUS_FX, 2_500, 'splash', registry, best.uid);
+      applyNonBossAoePulse(world, shooter, best.x, best.y, SCORCHED_DETONATION_RADIUS_FX, 2_500, 'splash', registry, best.uid, 'volt_blast');
     }
 
     const proc = pushEvent(world.events, 'evolution_proc', world.tick, s.pilot);
@@ -2231,36 +2232,50 @@ function applySimpleBurn(
   }
 }
 
-/** Attempts a Pinball Sabot ricochet (`ham1_rail_ricochet`) toward the nearest other vulnerable enemy within 96 px. */
-function tryRailPinballRicochet(world: WorldState, s: PlayerShotSlot, struck: EnemySlot): boolean {
-  if (s.ricochetRemaining <= 0 || (s.hammerFlags & HAMMER_FLAG.RAIL_RICOCHET) === 0) return false;
-  const bossBounceUsed = s.hitUids.includes(ARC_BOSS_HOP_SENTINEL);
-  let best: EnemySlot | null = null;
-  let bestDistSq = 0;
+/** `ham2_flame_wildfire`: hitting a burning non-boss splashes 180t burn to nearest non-boss within 44 px + emits `wildfire_arc`. */
+function spreadWildfireBurn(
+  world: WorldState,
+  s: PlayerShotSlot,
+  shooter: PlayerState,
+  primary: EnemySlot,
+  registry: ContentRegistry,
+  wildfireArcsThisTick: [number, number],
+): void {
+  if (wildfireArcsThisTick[s.pilot] >= MAX_ARC_BOLTS_PER_PILOT) return;
+  let bestUnburned: EnemySlot | null = null;
+  let bestUnburnedDistSq = 0;
+  let bestAny: EnemySlot | null = null;
+  let bestAnyDistSq = 0;
   for (const e of world.pools.enemies) {
-    if (!e.active || e.hpSub <= 0 || e.uid === struck.uid || s.hitUids.includes(e.uid)) continue;
-    if (e.bossPartId !== null && bossBounceUsed) continue;
-    if (!isBossCoreUid(world.boss, e.uid) && !e.shutterOpen) continue;
-    if (!fxWithinRadius(struck.x, struck.y, e.x, e.y, RAIL_RICOCHET_RANGE_FX)) continue;
-    const dSq = (e.x - struck.x) * (e.x - struck.x) + (e.y - struck.y) * (e.y - struck.y);
-    if (best === null || dSq < bestDistSq) {
-      best = e;
-      bestDistSq = dSq;
+    if (!e.active || e.hpSub <= 0 || e.uid === primary.uid || e.bossPartId !== null || !e.shutterOpen) continue;
+    if (!fxWithinRadius(primary.x, primary.y, e.x, e.y, WILDFIRE_SPREAD_RADIUS_FX)) continue;
+    const dSq = (e.x - primary.x) * (e.x - primary.x) + (e.y - primary.y) * (e.y - primary.y);
+    if (e.burnTicks <= 0) {
+      if (bestUnburned === null || dSq < bestUnburnedDistSq) {
+        bestUnburned = e;
+        bestUnburnedDistSq = dSq;
+      }
+    }
+    if (bestAny === null || dSq < bestAnyDistSq) {
+      bestAny = e;
+      bestAnyDistSq = dSq;
     }
   }
-  if (best === null) return false;
-  const vel = fxAimVelocity(best.x - s.x, best.y - s.y, RAIL_SABOT_SPEED_FX);
-  s.vx = vel.vx;
-  s.vy = vel.vy;
-  s.angleAng = fxAtan2(best.y - s.y, best.x - s.x) & (FULL_TURN_ANG - 1);
-  s.ricochetRemaining -= 1;
-  if (best.bossPartId !== null) {
-    // Cap boss ricochet damage strictly <= 12% and allow at most 1 boss bounce per sabot.
-    s.damageSub = scaleBps(s.damageSub, ARC_BOSS_PART_MAX_BPS);
-    s.hitUids.push(ARC_BOSS_HOP_SENTINEL);
+  const target = bestUnburned ?? bestAny;
+  if (target === null) return;
+  const dur = 180 + napalmLingerExtraTicks(shooter, registry, 180);
+  const dpsSub = maxInt(1_800, primary.burnDpsSub);
+  applySimpleBurn(world, target, s.pilot, dpsSub, dur, false);
+  wildfireArcsThisTick[s.pilot] += 1;
+  const ev = pushEvent(world.events, 'evolution_proc', world.tick, s.pilot);
+  if (ev !== null) {
+    ev.kind = 'wildfire_arc';
+    ev.weapon = s.weaponId;
+    ev.fromXFx = primary.x;
+    ev.fromYFx = primary.y;
+    ev.xFx = target.x;
+    ev.yFx = target.y;
   }
-  s.pierceRemaining = maxInt(s.pierceRemaining, 1);
-  return true;
 }
 
 /** Innate pierce count of the base weapon emitter matching this shot's level & hitbox radius. */
@@ -2275,7 +2290,9 @@ function baseEmitterPierce(weaponDef: WeaponDef, weaponLevel: WeaponLevel, radiu
 function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   const arcBoltsThisTick: [number, number] = [0, 0];
+  const wildfireArcsThisTick: [number, number] = [0, 0];
   const staticArcUsedThisTick: [boolean, boolean] = [false, false];
+  const crownNovaUsedThisTick: [boolean, boolean] = [false, false];
 
   for (const s of world.pools.playerShots) {
     // Point-defense wingman darts are ordnance-only: never damage or get consumed by regular hulls.
@@ -2355,9 +2372,6 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
         if ((s.hammerFlags & HAMMER_FLAG.FLAME_WILDFIRE) !== 0 && e.burnTicks > 0) {
           impactBonusBps += 1_800;
         }
-        if ((s.hammerFlags & HAMMER_FLAG.RAIL_EXECUTIONER) !== 0 && e.hpSub * 4 > e.maxHpSub * 3) {
-          impactBonusBps += 2_500;
-        }
         if ((s.hammerFlags & HAMMER_FLAG.BEAM_RESONANCE) !== 0) {
           const prevTarget = getCombatSentinel(shooter, BEAM_RESONANCE_TARGET_ID);
           const hits = prevTarget === e.uid ? getCombatSentinel(shooter, BEAM_RESONANCE_HITS_ID) + 1 : 1;
@@ -2393,7 +2407,17 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
         armored = true;
         s.pierceRemaining = 0;
       } else if (e.armorBps > 0) {
-        const effectiveArmor = effectiveEnemyArmorBps(e, shooter, s.armorPenBps);
+        let shotPenBps = s.armorPenBps;
+        // `wpn_flame` Close Armor-Melt: hits within <= 96 px from shot origin gain 25% armorPenBps strictly on e.armorBps.
+        if (
+          s.weaponId === 'wpn_flame' &&
+          !s.isWingman &&
+          !s.isShrapnel &&
+          fxWithinRadius(s.originX, s.originY, s.x, s.y, FLAME_ARMOR_MELT_RADIUS_FX)
+        ) {
+          shotPenBps = maxInt(shotPenBps, FLAME_ARMOR_MELT_PEN_BPS);
+        }
+        const effectiveArmor = effectiveEnemyArmorBps(e, shooter, shotPenBps);
         dmg = scaleBps(dmg, BPS_ONE - effectiveArmor);
       }
       // Stop pierce on any boss part so innate pierce shreds waves without double-hitting stacked turrets.
@@ -2495,6 +2519,15 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
               ? scaleBps(NAPALM_RADIUS_FX, 15_000)
               : NAPALM_RADIUS_FX;
           applySimpleBurn(world, e, s.pilot, napalmDps, dur, true, rad);
+        } else if ((s.hammerFlags & HAMMER_FLAG.FLAME_NAPALM_LINGER) !== 0 && e.bossPartId === null) {
+          // `ham2_flame_napalm_linger`: spawn compact 80t molten slag patch even without Napalm #1.
+          const slagDps = 1_600 + (s.weaponLevel - 1) * 400;
+          spawnOrRefreshNapalmZone(world, s.pilot, e.x, e.y, 80, slagDps, 3_072);
+        }
+
+        // `ham2_flame_wildfire`: hitting a burning non-boss leaps 180t burn to nearest non-boss within 44 px.
+        if ((s.hammerFlags & HAMMER_FLAG.FLAME_WILDFIRE) !== 0 && e.bossPartId === null && e.burnTicks > 0) {
+          spreadWildfireBurn(world, s, shooter, e, registry, wildfireArcsThisTick);
         }
 
         // `ham1_spread_flak`: 3-shard forward flak burst (non-boss).
@@ -2517,7 +2550,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
 
         // `ham1_spread_buckshot`: 16 px non-boss splash.
         if ((s.hammerFlags & HAMMER_FLAG.SPREAD_BUCKSHOT) !== 0) {
-          applyNonBossAoePulse(world, shooter, e.x, e.y, 4_096, scaleBps(dmg, 2_000), 'splash', registry, e.uid);
+          applyNonBossAoePulse(world, shooter, e.x, e.y, 4_096, scaleBps(dmg, 2_000), 'splash', registry, e.uid, 'buckshot_blast');
         }
 
         // `ham1_beam_arc`: Arc-Chain Laser (<= 1 boss-part hop @ 12%, shared MAX_ARC_BOLTS_PER_PILOT = 6).
@@ -2536,7 +2569,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
 
         // `ham1_seeker_breach`: Focus-locked seeker splash (16 px non-boss).
         if ((s.hammerFlags & HAMMER_FLAG.SEEKER_BREACH) !== 0 && s.armorPenBps > 0 && s.turnRateAng > 0) {
-          applyNonBossAoePulse(world, shooter, e.x, e.y, 4_096, scaleBps(dmg, 2_500), 'splash', registry, e.uid);
+          applyNonBossAoePulse(world, shooter, e.x, e.y, 4_096, scaleBps(dmg, 2_500), 'splash', registry, e.uid, 'breach_blast');
         }
 
         // `ham2_seeker_proximity_fuse`: 18 px non-boss AoE blast on seeker hit.
@@ -2551,36 +2584,49 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
             'splash',
             registry,
             e.uid,
+            'breach_blast',
           );
         }
 
-        // `ham1_rail_rupture`: 28 px forward shock-cone (non-boss).
-        if ((s.hammerFlags & HAMMER_FLAG.RAIL_RUPTURE) !== 0) {
+        // `ham1_flamer_crown_nova`: 26 px non-boss thermal splash on hit (throttled per shot & pilot tick).
+        if (
+          (s.hammerFlags & HAMMER_FLAG.FLAMER_CROWN_NOVA) !== 0 &&
+          s.hitUids.length === 1 &&
+          !crownNovaUsedThisTick[s.pilot]
+        ) {
+          crownNovaUsedThisTick[s.pilot] = true;
           applyNonBossAoePulse(
             world,
             shooter,
-            e.x,
-            e.y - 3_584,
-            RAIL_RUPTURE_RADIUS_FX,
-            scaleBps(dmg, 1_800),
+            s.x,
+            s.y,
+            FLAMER_CROWN_NOVA_RADIUS_FX,
+            scaleBps(dmg, 2_000),
             'splash',
             registry,
             e.uid,
+            'inferno_blast',
           );
         }
 
-        // `ham2_rail_tungsten_core`: Hyper-Sabot +50% non-boss shock splash (24 px).
-        if ((s.hammerFlags & HAMMER_FLAG.RAIL_TUNGSTEN_CORE) !== 0 && s.isHyperSabot) {
+        // `ham2_flamer_scorch_trail`: sweeping flank hits (`shotClass === 2`) apply 24 HP/s burn for 180t to non-boss foes.
+        if ((s.hammerFlags & HAMMER_FLAG.FLAMER_SCORCH_TRAIL) !== 0 && s.shotClass === 2 && e.bossPartId === null) {
+          applySimpleBurn(world, e, s.pilot, 2_400, 180 + napalmLingerExtraTicks(shooter, registry, 180), false);
+        }
+
+        // `ham2_flamer_solar_crown`: every 8th volley Supernova Crown detonates 30% non-boss splash on hit.
+        if ((s.hammerFlags & HAMMER_FLAG.FLAMER_SOLAR_CROWN) !== 0 && s.isSuperCrown) {
           applyNonBossAoePulse(
             world,
             shooter,
             e.x,
             e.y,
-            RAIL_TUNGSTEN_RADIUS_FX,
+            FLAMER_SOLAR_CROWN_RADIUS_FX,
             scaleBps(dmg, 3_000),
             'splash',
             registry,
             e.uid,
+            'inferno_blast',
           );
         }
 
@@ -2617,17 +2663,14 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
             spawnReboundSeeker(world, shooter, e.x, e.y, e.uid, scaleBps(dmg, 5_000));
           }
         }
-
-        // `ham1_rail_ricochet`: Pinball Sabot redirects to next target before spending pierce.
-        if (s.ricochetRemaining > 0 && (s.hammerFlags & HAMMER_FLAG.RAIL_RICOCHET) !== 0) {
-          if (tryRailPinballRicochet(world, s, e)) {
-            break;
-          }
-        }
       }
 
       const shotSpent = spendPierce(s);
-      if (!shotSpent && (s.evolutionId === 'evol_beam_pierce' || (s.hammerFlags & HAMMER_FLAG.BEAM_RAILBEAM) !== 0)) {
+      if (
+        !shotSpent &&
+        (s.evolutionId === 'evol_beam_pierce' ||
+          (s.hammerFlags & (HAMMER_FLAG.BEAM_RAILBEAM | HAMMER_FLAG.BEAM_OVERPIERCE)) !== 0)
+      ) {
         const proc = pushEvent(world.events, 'evolution_proc', world.tick, s.pilot);
         if (proc !== null) {
           proc.kind = 'rail_pierce';
@@ -2972,14 +3015,14 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
       if (wasBurningAtDeath) {
         const scorchDmg = getActiveBoonValue(pl.boons, 'boon_inferno_scorched_detonation');
         if (scorchDmg > 0) {
-          applyNonBossAoePulse(world, pl, e.x, e.y, SCORCHED_DETONATION_RADIUS_FX, scorchDmg, 'splash', registry, e.uid);
+          applyNonBossAoePulse(world, pl, e.x, e.y, SCORCHED_DETONATION_RADIUS_FX, scorchDmg, 'splash', registry, e.uid, 'inferno_blast');
         }
       }
       const purgeDmg = getActiveBoonValue(pl.boons, 'boon_inferno_thermal_purge');
       if (purgeDmg > 0 && (wasBurningAtDeath || pl.chillTicks > 0)) {
         pl.chillTicks = 0;
         pl.chillCdAccumBps = 0;
-        applyNonBossAoePulse(world, pl, pl.x, pl.y, THERMAL_PURGE_RADIUS_FX, purgeDmg, 'splash', registry, e.uid);
+        applyNonBossAoePulse(world, pl, pl.x, pl.y, THERMAL_PURGE_RADIUS_FX, purgeDmg, 'splash', registry, e.uid, 'inferno_blast');
       }
     }
     if (e.guaranteedDrop === 'medal_cache') {

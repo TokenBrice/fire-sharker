@@ -45,24 +45,24 @@ export const STRINGS_EN = {
 
   weapons: {
     wpn_beam: {
-      name: 'Emerald Prism Beam',
-      desc: 'Continuous 360 px prism laser (2–7 lanes, Lv 1–6) with innate pierce and zero range falloff. 196–920 DPS.',
+      name: 'Emerald Prism Laser',
+      desc: 'Supersonic 14 px/t hollow-rail laser (1–5 lanes, infinite non-boss core pierce, 0% falloff, 176–980 DPS). Hold FOCUS for Prism Fusion.',
     },
     wpn_flame: {
-      name: 'Shark Fire',
-      desc: '250 px multi-plume torrent (3–8 plumes, Lv 1–6) with close sear and innate pierce (1–3). 215–1,050 close DPS.',
+      name: 'Shark Plasma Torch',
+      desc: 'Cobalt plasma wall growing 170–260 px (1–9 nozzles, 1–5 pierce, 25% close armor-melt, 200–1,200 close DPS). Hold FOCUS for Afterburner Lance.',
     },
     wpn_spread: {
-      name: 'Cyan Chevron Fan',
-      desc: 'Full-screen 3-to-13-way chevron fan (Lv 1–6). 200–1,040 point-blank DPS, 90% outer retention.',
+      name: 'Cyan Storm Fan',
+      desc: '3-class ballistic fan (3–17 shots across 18°–82°, Lv 1–6, 190–1,140 DPS). Hold FOCUS for 35% Ballistic Choke.',
     },
     wpn_seeker: {
       name: 'Volt-Seeker Swarm',
-      desc: 'Forward pulse needles paired with curving homing seeker missiles (Lv 1–6, 190–880 DPS). Hold FOCUS for single-target lock.',
+      desc: '100% homing wing-pod swarm (2–16 missiles/salvo with Twin Heavy Cruise Seekers, 168–930 DPS). Hold FOCUS for Macross Boss Lock.',
     },
-    wpn_rail: {
-      name: 'Cobalt Hyper-Rail',
-      desc: 'Supersonic 16 px/t tungsten sabots (50% armor pen, Lv 1–6, 205–1,000 DPS) with an automatic Hyper-Sabot every 4th shot.',
+    wpn_flamer: {
+      name: 'Fire Shark Flamer',
+      desc: '1989 scarlet inferno: static center flames + 120° continuous counter-sweeping flanks (1–6 streams, 190–1,080 DPS). Hold FOCUS for Dragon Lance.',
     },
   } satisfies Record<WeaponId, Entry>,
 

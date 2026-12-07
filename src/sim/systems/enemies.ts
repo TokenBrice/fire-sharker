@@ -53,6 +53,7 @@ interface ExtendedEnemyAttackDef extends Omit<EnemyAttackDef, 'pattern'> {
 }
 
 const SHOT_OFFSCREEN_MARGIN_FX = 8_192;
+const HOMING_SHOT_OFFSCREEN_MARGIN_FX = 16_384; // 64 px for wide Macross homing loops
 const BULLET_OFFSCREEN_MARGIN_FX = 4_096;
 const ENEMY_BOTTOM_MARGIN_FX = 10_240;
 const ENEMY_SIDE_MARGIN_FX = 10_240;
@@ -266,12 +267,13 @@ function stepPlayerShots(world: WorldState): void {
         shot.ageTicks = maxInt(shot.ageTicks, shot.maxAgeTicks);
       }
     }
+    const cullMargin = shot.turnRateAng > 0 ? HOMING_SHOT_OFFSCREEN_MARGIN_FX : SHOT_OFFSCREEN_MARGIN_FX;
     if (
       shot.ageTicks > shot.maxAgeTicks ||
-      shot.x < -SHOT_OFFSCREEN_MARGIN_FX ||
-      shot.x > PLAYFIELD_W_FX + SHOT_OFFSCREEN_MARGIN_FX ||
-      shot.y < -SHOT_OFFSCREEN_MARGIN_FX ||
-      shot.y > PLAYFIELD_H_FX + SHOT_OFFSCREEN_MARGIN_FX
+      shot.x < -cullMargin ||
+      shot.x > PLAYFIELD_W_FX + cullMargin ||
+      shot.y < -cullMargin ||
+      shot.y > PLAYFIELD_H_FX + cullMargin
     ) {
       freeSlot(shots, i);
     }

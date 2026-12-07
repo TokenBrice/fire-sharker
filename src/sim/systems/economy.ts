@@ -398,9 +398,8 @@ function triggerPomOvercharge(world: WorldState, collector: PlayerState, registr
 }
 
 /**
- * Advances the pilot's own power tier using the ramping [1, 2, 3] curve up to `maxWeaponLevel`
- * (3 in Forward Airbase Drop-In, 4 in Campaign / Boss Practice). Icons caught while downed bank
- * on the beacon instead.
+ * Advances the pilot's own power tier using the ramping [1, 2, 3, 4, 5] curve up to `maxWeaponLevel`
+ * (up to Lv 6 MAX in v0.5). Icons caught while downed bank on the beacon instead.
  */
 export function applyPowerIconToPilot(
   p: PlayerState,
@@ -523,7 +522,12 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number,
             ev.weapon = activeWeapon;
             ev.chain = pl.pProgress;
             ev.value = outcome === 'surplus' ? POWER_SURPLUS_SCORE : pl.weaponLevel;
-            ev.kind = outcome;
+            if (outcome === 'substep') {
+              const req = pIconsRequiredForNextTier(pl.weaponLevel, maxLevel);
+              ev.kind = req > 1 && pl.pProgress === req - 1 ? 'substep_near' : 'substep';
+            } else {
+              ev.kind = 'surplus';
+            }
           }
         }
       }
