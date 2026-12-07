@@ -154,11 +154,11 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
 
   // Cyan Storm Fan — 3-class ballistic storm (cd 6->6->5->5->4->4, 10->15 Hz).
   // shotClass: 1 = Heavy Spear (9 px/t = 2304), 2 = Mid Razor Chevron (8 px/t = 2048), 3 = Horizon Crescent (7 px/t = 1792).
-  // Counts: 3 -> 5 -> 8 -> 10 -> 13 -> 17 across 18.3 deg -> 81.6 deg.
+  // Counts: 3 -> 5 -> 8 -> 10 -> 13 -> 17 across 15.5 deg -> 57 deg.
   // Falloff: 100% <= 110 px -> 90% >= 220 px.
   // Flattened fan: min/max emitter damage >= 0.90 at every tier so outer lanes clear flanks
-  // while Toaplan point-blanking still converges the whole fan on bosses.
-  // Emitted DPS: 196 / 312 / 456 / 633.6 / 866.25 / 1,164.75.
+  // while every pellet still lands on a 16 px target at 36 px (Toaplan point-blanking).
+  // Emitted DPS: 200 / 322 / 492 / 670.8 / 942.75 / 1,236.75.
   wpn_spread: {
     id: 'wpn_spread',
     tiers: [
@@ -166,70 +166,70 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
         level: 1,
         cooldownTicks: 6,
         emitters: [
-          { damageSub: 680, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 896, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 640, speedFx: 2048, count: 2, spreadAng: 52, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 700, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 896, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 650, speedFx: 2048, count: 2, spreadAng: 44, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
         ],
       },
       {
         level: 2,
         cooldownTicks: 6,
         emitters: [
-          { damageSub: 660, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 630, speedFx: 2048, count: 2, spreadAng: 36, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
-          { damageSub: 600, speedFx: 2048, count: 2, spreadAng: 88, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 680, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 650, speedFx: 2048, count: 2, spreadAng: 30, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 620, speedFx: 2048, count: 2, spreadAng: 72, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
         ],
       },
       {
         level: 3,
         cooldownTicks: 5,
         emitters: [
-          { damageSub: 500, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1280, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 500, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1280, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 480, speedFx: 2048, count: 2, spreadAng: 40, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
-          { damageSub: 460, speedFx: 2048, count: 2, spreadAng: 84, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
-          { damageSub: 460, speedFx: 1792, count: 2, spreadAng: 128, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 832, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 540, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1280, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 540, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1280, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 520, speedFx: 2048, count: 2, spreadAng: 30, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 500, speedFx: 2048, count: 2, spreadAng: 68, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 490, speedFx: 1792, count: 2, spreadAng: 110, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 832, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
         ],
       },
       {
         level: 4,
         cooldownTicks: 5,
         emitters: [
-          { damageSub: 560, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1280, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 560, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1280, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 535, speedFx: 2048, count: 2, spreadAng: 38, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
-          { damageSub: 525, speedFx: 2048, count: 2, spreadAng: 80, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
-          { damageSub: 510, speedFx: 1792, count: 2, spreadAng: 124, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 896, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
-          { damageSub: 510, speedFx: 1792, count: 2, spreadAng: 164, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 896, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 590, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1280, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 590, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1280, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 570, speedFx: 2048, count: 2, spreadAng: 28, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 555, speedFx: 2048, count: 2, spreadAng: 62, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 545, speedFx: 1792, count: 2, spreadAng: 98, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 896, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 535, speedFx: 1792, count: 2, spreadAng: 136, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 896, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
         ],
       },
       {
         level: 5,
         cooldownTicks: 4,
         emitters: [
-          { damageSub: 475, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 460, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1536, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 460, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1536, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 450, speedFx: 2048, count: 2, spreadAng: 36, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
-          { damageSub: 440, speedFx: 2048, count: 2, spreadAng: 76, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
-          { damageSub: 435, speedFx: 1792, count: 2, spreadAng: 118, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
-          { damageSub: 435, speedFx: 1792, count: 2, spreadAng: 158, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
-          { damageSub: 430, speedFx: 1792, count: 2, spreadAng: 198, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 515, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 500, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1536, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 500, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1536, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 490, speedFx: 2048, count: 2, spreadAng: 26, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 485, speedFx: 2048, count: 2, spreadAng: 54, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 475, speedFx: 1792, count: 2, spreadAng: 84, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 470, speedFx: 1792, count: 2, spreadAng: 114, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 465, speedFx: 1792, count: 2, spreadAng: 144, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
         ],
       },
       {
         level: 6,
         cooldownTicks: 4,
         emitters: [
-          { damageSub: 485, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1280, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 475, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1536, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 475, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1536, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 465, speedFx: 2048, count: 2, spreadAng: 30, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
-          { damageSub: 460, speedFx: 2048, count: 2, spreadAng: 62, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
-          { damageSub: 455, speedFx: 2048, count: 2, spreadAng: 94, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
-          { damageSub: 450, speedFx: 1792, count: 2, spreadAng: 128, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
-          { damageSub: 450, speedFx: 1792, count: 2, spreadAng: 162, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
-          { damageSub: 445, speedFx: 1792, count: 2, spreadAng: 196, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
-          { damageSub: 440, speedFx: 1792, count: 2, spreadAng: 232, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 515, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1280, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 505, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: -1536, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 505, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 1536, hitboxRadiusFx: 1152, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 495, speedFx: 2048, count: 2, spreadAng: 24, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 490, speedFx: 2048, count: 2, spreadAng: 46, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 485, speedFx: 2048, count: 2, spreadAng: 68, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 768, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 480, speedFx: 1792, count: 2, spreadAng: 92, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 475, speedFx: 1792, count: 2, spreadAng: 116, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 470, speedFx: 1792, count: 2, spreadAng: 140, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 465, speedFx: 1792, count: 2, spreadAng: 162, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 3 },
         ],
       },
     ],
@@ -251,47 +251,47 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
         level: 1,
         cooldownTicks: 8,
         emitters: [
-          { damageSub: 840, speedFx: 1920, count: 2, spreadAng: 204, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
+          { damageSub: 840, speedFx: 1920, count: 2, spreadAng: 180, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
         ],
       },
       {
         level: 2,
         cooldownTicks: 8,
         emitters: [
-          { damageSub: 690, speedFx: 1920, count: 2, spreadAng: 182, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
-          { damageSub: 650, speedFx: 1920, count: 2, spreadAng: 302, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
+          { damageSub: 690, speedFx: 1920, count: 2, spreadAng: 160, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
+          { damageSub: 650, speedFx: 1920, count: 2, spreadAng: 230, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
         ],
       },
       {
         level: 3,
         cooldownTicks: 8,
         emitters: [
-          { damageSub: 780, speedFx: 1664, count: 2, spreadAng: 96, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 133_120, pierce: 0, lingerTicks: 0, shotClass: 3 },
-          { damageSub: 380, speedFx: 1920, count: 6, spreadAng: 342, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
+          { damageSub: 780, speedFx: 1664, count: 2, spreadAng: 90, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 960, rangeFx: 133_120, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 380, speedFx: 1920, count: 6, spreadAng: 240, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
         ],
       },
       {
         level: 4,
         cooldownTicks: 8,
         emitters: [
-          { damageSub: 1020, speedFx: 1664, count: 2, spreadAng: 102, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1024, rangeFx: 133_120, pierce: 0, lingerTicks: 0, shotClass: 3 },
-          { damageSub: 390, speedFx: 1920, count: 8, spreadAng: 370, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
+          { damageSub: 1020, speedFx: 1664, count: 2, spreadAng: 96, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1024, rangeFx: 133_120, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 390, speedFx: 1920, count: 8, spreadAng: 260, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
         ],
       },
       {
         level: 5,
         cooldownTicks: 8,
         emitters: [
-          { damageSub: 1320, speedFx: 1664, count: 2, spreadAng: 114, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1088, rangeFx: 133_120, pierce: 0, lingerTicks: 0, shotClass: 3 },
-          { damageSub: 430, speedFx: 1920, count: 10, spreadAng: 398, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
+          { damageSub: 1320, speedFx: 1664, count: 2, spreadAng: 104, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1088, rangeFx: 133_120, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 430, speedFx: 1920, count: 10, spreadAng: 280, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
         ],
       },
       {
         level: 6,
         cooldownTicks: 8,
         emitters: [
-          { damageSub: 1500, speedFx: 1664, count: 2, spreadAng: 114, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1152, rangeFx: 133_120, pierce: 0, lingerTicks: 0, shotClass: 3 },
-          { damageSub: 440, speedFx: 1920, count: 14, spreadAng: 426, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
+          { damageSub: 1500, speedFx: 1664, count: 2, spreadAng: 108, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1152, rangeFx: 133_120, pierce: 0, lingerTicks: 0, shotClass: 3 },
+          { damageSub: 440, speedFx: 1920, count: 14, spreadAng: 300, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 640, rangeFx: 153_600, pierce: 0, lingerTicks: 0, shotClass: 0 },
         ],
       },
     ],

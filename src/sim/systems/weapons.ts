@@ -4,7 +4,7 @@
  * ZERO weapon-narrowing FOCUS (INPUT_BIT.FOCUS is purely the Precision Dodge movement
  * hold handled in movement.ts), proportional zero-dead-pip substep scaling,
  * Sponsor Boon cadence/damage hooks, exact fractional Cryo chill cooldown, victory
- * ceasefire, Seeker on-screen acquisition + Angle1024 homing with 12t launch coast,
+ * ceasefire, Seeker on-screen acquisition + Angle1024 homing with 8t launch coast,
  * terminal snap & smart boss targeting, Spread wall-bank ricochet, legacy V2 Wingman
  * modules, and all 3 simultaneous v0.4 Swarm Boons (Flank Turrets, Micro-Missile Pod,
  * Point-Defense Drone).
@@ -95,8 +95,8 @@ const SPREAD_WIDE_SWEEP_DART_BPS = 1_000;
 /** Homing only acquires foes that are already on screen (36 px below the top edge, 8 px side/bottom margins). */
 const SEEKER_MIN_ACQUIRE_Y_FX = 9_216; // 36 px
 const SEEKER_ACQUIRE_MARGIN_FX = 2_048; // 8 px
-/** Freshly launched primary missiles coast straight along their wing-pod fan angle before homing engages. */
-const SEEKER_LAUNCH_COAST_TICKS = 12;
+/** Freshly launched primary missiles coast straight along their wing-pod fan angle before homing engages (8t / ~60 px Macross arc). */
+const SEEKER_LAUNCH_COAST_TICKS = 8;
 
 /** Wall-bank margin for `ham1_spread_ricochet` (4 px). */
 const WALL_BANK_MARGIN_FX = 1_024;
@@ -293,7 +293,7 @@ function stepSeekerAndRicochetShots(world: WorldState): void {
 
     if (shot.isWingman || shot.turnRateAng <= 0) continue;
     if (shot.retargetTimerTicks > 0) shot.retargetTimerTicks -= 1;
-    // Launch coast: arc outward along the wing-pod fan angle for 12t before homing may retarget or steer
+    // Launch coast: arc outward along the wing-pod fan angle for 8t before homing may retarget or steer
     // (the spawn-time retarget timer counts the coast down so acquisition engages right as it ends).
     if (!shot.isShrapnel && shot.ageTicks < SEEKER_LAUNCH_COAST_TICKS) continue;
 

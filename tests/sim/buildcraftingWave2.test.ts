@@ -37,6 +37,7 @@ import { createDefaultSquadronSave, EMPTY_REWARDS } from '@platform/storage';
 import {
   BOMB_BOSS_DAMAGE_CAP_SUB,
   BOMB_EMP_MAX_BULLETS,
+  BOMB_OVERFLOW_RATE_BPS,
   BPS_ONE,
   CAPACITOR_GRAZE_BASE,
   CAPACITOR_LOCKOUT_TICKS,
@@ -402,7 +403,7 @@ describe('WT2A — All 12 Modules × 3 Behavioral Tiers', () => {
     expect(bySlot).toEqual({ shield_core: 3, wingman: 3, ordnance: 2, avionics: 4 });
   });
 
-  it('mod_shield_graze_siphon: Std +25%, Mil +35% + 25% full-shield bomb-frag overflow, Proto +50% + 15% graze momentum (-5% speed)', () => {
+  it('mod_shield_graze_siphon: Std +25%, Mil +35% + 25% module bonus on the 25% full-shield bomb-frag overflow, Proto +50% + 15% graze momentum (-5% speed)', () => {
     const std = makeWorld({ p1: makeLoadout('wpn_spread', null, { shield_core: { moduleId: 'mod_shield_graze_siphon', tier: 'standard' } }) });
     const mil = makeWorld({ p1: makeLoadout('wpn_spread', null, { shield_core: { moduleId: 'mod_shield_graze_siphon', tier: 'military' } }) });
     const pro = makeWorld({ p1: makeLoadout('wpn_spread', null, { shield_core: { moduleId: 'mod_shield_graze_siphon', tier: 'prototype' } }) });
@@ -414,14 +415,24 @@ describe('WT2A — All 12 Modules × 3 Behavioral Tiers', () => {
       spawnBullet(w, p.x + fxFromInt(8), p.y);
       stepGrazeRing(w, QUIET_REGISTRY);
     }
-    // Std: 3_750 + 1_500 = 5_250 bomb frags, +100 momentum
-    expect(std.players[0].bombFragmentGauge).toBe(3_750 + 1_500);
+    // v0.6 tight bomb economy: a full shield overflows only BOMB_OVERFLOW_RATE_BPS (25%) of the scaled graze
+    // units on top of the direct graze fragments (BOMB_FRAG_GRAZE_DIRECT = 1_500).
+    expect(BOMB_OVERFLOW_RATE_BPS).toBe(2_500);
+    // Std: 3_750 x 25% = 937 overflow + 1_500 direct = 2_437 bomb frags, +100 momentum
+    expect(std.players[0].bombFragmentGauge).toBe(scaleBps(3_750, BOMB_OVERFLOW_RATE_BPS) + 1_500);
+    expect(std.players[0].bombFragmentGauge).toBe(2_437);
     expect(std.economy.grazeMomentumBps).toBe(100);
-    // Mil: (4_050 + 1_500) × 1.25 = 5_550 + 1_387 = 6_937 bomb frags!
-    expect(mil.players[0].bombFragmentGauge).toBe(4_050 + 1_500 + scaleBps(4_050 + 1_500, 2_500));
+    // Mil: 4_050 x 25% = 1_012 overflow + 1_500 direct + 25% module bonus on (1_012 + 1_500) = 628 -> 3_140!
+    expect(mil.players[0].bombFragmentGauge).toBe(
+      scaleBps(4_050, BOMB_OVERFLOW_RATE_BPS) + 1_500 + scaleBps(scaleBps(4_050, BOMB_OVERFLOW_RATE_BPS) + 1_500, 2_500),
+    );
+    expect(mil.players[0].bombFragmentGauge).toBe(3_140);
     expect(mil.economy.grazeMomentumBps).toBe(100);
-    // Proto: +50% Cap (4_500) + 25% overflow + 15% faster momentum (115 vs 100), -5% speed!
-    expect(pro.players[0].bombFragmentGauge).toBe(4_500 + 1_500 + scaleBps(4_500 + 1_500, 2_500));
+    // Proto: +50% Cap (4_500) -> 1_125 overflow + 1_500 direct + 656 module bonus = 3_281, momentum 115 vs 100, -5% speed!
+    expect(pro.players[0].bombFragmentGauge).toBe(
+      scaleBps(4_500, BOMB_OVERFLOW_RATE_BPS) + 1_500 + scaleBps(scaleBps(4_500, BOMB_OVERFLOW_RATE_BPS) + 1_500, 2_500),
+    );
+    expect(pro.players[0].bombFragmentGauge).toBe(3_281);
     expect(pro.economy.grazeMomentumBps).toBe(115);
     expect(pro.players[0].loadout.moveSpeedFx).toBe(scaleBps(640, 9_500));
   });
@@ -567,9 +578,9 @@ describe('WT2A — All 12 Modules × 3 Behavioral Tiers', () => {
     expect(milMissiles).toHaveLength(2);
     expect(milMissiles[0]!.homingTargetUid).toBe(ground.uid);
 
-    // Prototype launches 4 missiles and applies -1 max bomb drawback.
+    // Prototype launches 4 missiles and applies the -1 max bomb drawback (v0.6 tight cap: 2 - 1 = 1).
     const pro = makeWorld({ p1: makeLoadout('wpn_spread', null, { wingman: { moduleId: 'mod_wing_micro_missile', tier: 'prototype' } }) });
-    expect(pro.players[0].loadout.maxBombs).toBe(4);
+    expect(pro.players[0].loadout.maxBombs).toBe(1);
     spawnEnemy(pro, 0, 60, { layer: 'ground', hpSub: 10_000, maxHpSub: 10_000 });
     stepWeaponsAndWingmen(pro, [0, 0], QUIET_REGISTRY);
     expect(pro.pools.playerShots.filter((s) => s.active && s.isWingman)).toHaveLength(4);
@@ -624,7 +635,7 @@ describe('WT2A — All 12 Modules × 3 Behavioral Tiers', () => {
     expect(mil.players[0].iFrames).toBe(0);
 
     const pro = makeWorld({ p1: makeLoadout('wpn_spread', null, { avionics: { moduleId: 'mod_avio_afterburner', tier: 'prototype' } }) });
-    expect(pro.players[0].loadout.maxBombs).toBe(4);
+    expect(pro.players[0].loadout.maxBombs).toBe(1); // v0.6 tight cap: MK-I 2 - 1 = 1
     stepInputAndTimers(pro, INPUT_BIT.ACTIVE | INPUT_BIT.UP, 0, QUIET_REGISTRY);
     expect(pro.players[0].dashTicksRemaining).toBe(14);
     expect(pro.players[0].dashVy).toBe(-2_304);
