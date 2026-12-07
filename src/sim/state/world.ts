@@ -245,6 +245,8 @@ export interface TimelineState {
   isBossSegment: boolean;
   scrollSpeedFx: number;
   totalScrollPxFx: number;
+  /** v0.6 Cumulative `totalScrollPxFx` recorded when the current sector began (stage-local terrain origin). */
+  sectorStartScrollPxFx: number;
   /** v0.6 Scroll distance travelled inside the current `scroll_map` segment (reset on every segment entry). */
   segmentScrollPxFx: number;
   /** v0.6 Scroll-anchored spawns dispatched so far in the current `scroll_map` segment (reset on every segment entry). */
@@ -640,6 +642,7 @@ const TIMELINE: SchemaNode = schemaObj<TimelineState>({
   isBossSegment: BOOL,
   scrollSpeedFx: NUM,
   totalScrollPxFx: NUM,
+  sectorStartScrollPxFx: { k: 'num', d: 0 },
   segmentScrollPxFx: { k: 'num', d: 0 },
   scrollSpawnCursor: { k: 'num', d: 0 },
   formations: arr(FORMATION_SLOT),
@@ -1184,6 +1187,7 @@ export function createWorldState(config: WorldConfig): WorldState {
       isBossSegment: false,
       scrollSpeedFx: SCROLL_BASE_FX,
       totalScrollPxFx: 0,
+      sectorStartScrollPxFx: 0,
       segmentScrollPxFx: 0,
       scrollSpawnCursor: 0,
       formations: createFormationSlots(),

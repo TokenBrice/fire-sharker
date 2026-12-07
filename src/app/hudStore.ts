@@ -330,6 +330,14 @@ export interface HudSnapshot {
   readonly mode: RunMode;
   readonly sectorId: SectorId;
   readonly sectorIndex: number;
+  /** Resolved display name for the active sector (supports both Core 6-sector and Classic 10-stage). */
+  readonly sectorName?: string;
+  /** Resolved Act index (1..3) for the active sector from the active run registry. */
+  readonly sectorActIndex?: 1 | 2 | 3;
+  /** Resolved Act Salvage multiplier in bps (e.g. 10_000 / 13_000 / 16_000) from the active run registry. */
+  readonly sectorActSalvageBps?: number;
+  /** Resolved display name for the resumable checkpoint sector (when available). */
+  readonly checkpointSectorName?: string | null;
   readonly tick: number;
   readonly score: number;
   readonly medalChainBps: number;
