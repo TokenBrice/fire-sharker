@@ -11,6 +11,7 @@ import {
   type ActiveHammerEntry,
   type BlueprintId,
   type BossId,
+  type CampaignSectorId,
   type ContractId,
   type DraftKind,
   type DraftOption,
@@ -23,7 +24,15 @@ import {
   type WeaponId,
   type WeaponLevel,
 } from '@content/types';
-import { BASE_STARTING_LIVES, PLAYFIELD_W_FX, PLAYER_MAX_Y_FX, SCROLL_BASE_FX, SIM_SCHEMA_VERSION, TICK_NEVER } from '@sim/constants';
+import {
+  BASE_STARTING_LIVES,
+  MAX_ACTIVE_FORMATIONS,
+  PLAYFIELD_W_FX,
+  PLAYER_MAX_Y_FX,
+  SCROLL_BASE_FX,
+  SIM_SCHEMA_VERSION,
+  TICK_NEVER,
+} from '@sim/constants';
 import { clampInt, divFloor, divTrunc, fxFromInt, maxInt } from '@sim/math/fixed';
 import { LOOT_RNG_SALT, SIM_RNG_SALT, createRng, type RngState } from '@sim/math/rng';
 import { createEventRing, type SimEventRing } from './events';
@@ -209,7 +218,25 @@ export interface BossRuntimeState {
   lastBombDamageTick: number;
 }
 
+/** One fixed-capacity squadron tracker slot; `id === 0` marks it idle. */
+export interface FormationSlot {
+  id: number;
+  /** Members registered so far, whatever their fate. */
+  spawned: number;
+  /** Members still alive on the field. */
+  remaining: number;
+  /** Members destroyed by player damage. */
+  killedByPlayer: number;
+  /** Members the wave will have registered once it has fully spawned. */
+  totalExpected: number;
+}
+
 export interface TimelineState {
+  /**
+   * Active sector. Classic 10-stage ids (`classic_s1..classic_s10`) are carried at runtime through this core-typed
+   * field because `src/app` consumers still read it as `SectorId`; every lookup must go through `resolveSectorDef` /
+   * `resolveCampaignOrder`, never a direct `registry.sectors[...]` index.
+   */
   sectorId: SectorId;
   sectorIndex: number;
   segmentIndex: number;
@@ -218,6 +245,12 @@ export interface TimelineState {
   isBossSegment: boolean;
   scrollSpeedFx: number;
   totalScrollPxFx: number;
+  /** v0.6 Scroll distance travelled inside the current `scroll_map` segment (reset on every segment entry). */
+  segmentScrollPxFx: number;
+  /** v0.6 Scroll-anchored spawns dispatched so far in the current `scroll_map` segment (reset on every segment entry). */
+  scrollSpawnCursor: number;
+  /** v0.6 Fixed-capacity squadron formation tracker (cleared by `initSectorTimeline`). */
+  formations: FormationSlot[];
   elasticVariantIndex: number;
   elasticSubWaveIndex: number;
   elasticSubWaveCleared: boolean;
@@ -323,7 +356,8 @@ export interface WorldConfig {
   readonly contentHash: number;
   readonly runSeed: number;
   readonly mode: RunMode;
-  readonly sectorId: SectorId;
+  /** Launch sector: a core `SectorId` or a Classic 10-stage `ClassicSectorId` resolved through `resolveSectorDef`. */
+  readonly sectorId: CampaignSectorId;
   readonly sectorIndex: number;
   readonly loadouts: readonly [ResolvedPilotLoadout, ResolvedPilotLoadout | null];
   readonly startWeaponLevel: WeaponLevel;
@@ -342,8 +376,16 @@ export type SchemaNode =
       /** Default for snapshots written before this field joined the schema (e.g. v0.5 `boss.lastBombDamageTick`). */
       readonly d?: number;
     }
-  | { readonly k: 'bool' }
-  | { readonly k: 'str' }
+  | {
+      readonly k: 'bool';
+      /** Default for snapshots written before this field joined the schema. */
+      readonly d?: boolean;
+    }
+  | {
+      readonly k: 'str';
+      /** Default (`null` for nullable strings) for snapshots written before this field joined the schema. */
+      readonly d?: string | null;
+    }
   | {
       readonly k: 'obj';
       readonly f: Readonly<Record<string, SchemaNode>>;
@@ -374,11 +416,18 @@ function arr(e: SchemaNode): SchemaNode {
   return { k: 'arr', e };
 }
 
+/** Pool rows carry their defaults table as restore defaults so pre-field snapshots never restore `undefined`. */
 function rowFields(defaults: Readonly<Record<string, unknown>>): Readonly<Record<string, SchemaNode>> {
   const f: Record<string, SchemaNode> = {};
   for (const key of Object.keys(defaults)) {
     const d = defaults[key];
-    f[key] = Array.isArray(d) ? arr(NUM) : typeof d === 'number' ? NUM : typeof d === 'boolean' ? BOOL : STR;
+    f[key] = Array.isArray(d)
+      ? arr(NUM)
+      : typeof d === 'number'
+        ? { k: 'num', d }
+        : typeof d === 'boolean'
+          ? { k: 'bool', d }
+          : { k: 'str', d: d === null ? null : (d as string) };
   }
   return f;
 }
@@ -575,6 +624,13 @@ const BOSS: SchemaNode = schemaObj<BossRuntimeState>({
   shutterCycleTick: NUM,
   lastBombDamageTick: { k: 'num', d: TICK_NEVER },
 });
+const FORMATION_SLOT: SchemaNode = schemaObj<FormationSlot>({
+  id: NUM,
+  spawned: NUM,
+  remaining: NUM,
+  killedByPlayer: NUM,
+  totalExpected: NUM,
+});
 const TIMELINE: SchemaNode = schemaObj<TimelineState>({
   sectorId: STR,
   sectorIndex: NUM,
@@ -584,6 +640,9 @@ const TIMELINE: SchemaNode = schemaObj<TimelineState>({
   isBossSegment: BOOL,
   scrollSpeedFx: NUM,
   totalScrollPxFx: NUM,
+  segmentScrollPxFx: { k: 'num', d: 0 },
+  scrollSpawnCursor: { k: 'num', d: 0 },
+  formations: arr(FORMATION_SLOT),
   elasticVariantIndex: NUM,
   elasticSubWaveIndex: NUM,
   elasticSubWaveCleared: BOOL,
@@ -776,8 +835,9 @@ function restoreValue(node: SchemaNode, current: unknown, src: unknown): unknown
       // A snapshot written before this field joined the schema carries no value: keep the declared default, never `undefined`.
       return typeof src === 'number' ? src : (node.d ?? src);
     case 'bool':
+      return typeof src === 'boolean' ? src : (node.d ?? src);
     case 'str':
-      return src;
+      return src === undefined ? ('d' in node ? node.d : src) : src;
     case 'obj': {
       if (src === null || src === undefined) {
         if (!node.n) throw new Error('WorldState restore: unexpected null for non-nullable object');
@@ -790,6 +850,8 @@ function restoreValue(node: SchemaNode, current: unknown, src: unknown): unknown
     case 'arr': {
       const s = src as readonly unknown[];
       const out: unknown[] = Array.isArray(current) ? (current as unknown[]) : [];
+      // A snapshot written before this field joined the schema carries nothing: keep the constructed default.
+      if (!Array.isArray(s)) return out;
       out.length = s.length;
       for (let i = 0; i < s.length; i++) out[i] = restoreValue(node.k === 'tuple' ? at(node.e, i) : node.e, out[i], s[i]);
       return out;
@@ -1027,6 +1089,16 @@ function createPlayer(
   };
 }
 
+function idleFormationSlot(): FormationSlot {
+  return { id: 0, spawned: 0, remaining: 0, killedByPlayer: 0, totalExpected: 0 };
+}
+
+function createFormationSlots(): FormationSlot[] {
+  const slots: FormationSlot[] = [];
+  for (let i = 0; i < MAX_ACTIVE_FORMATIONS; i++) slots.push(idleFormationSlot());
+  return slots;
+}
+
 export function createWorldState(config: WorldConfig): WorldState {
   const p2Loadout = config.loadouts[1];
   const coop = config.mode === 'coop' && p2Loadout !== null;
@@ -1103,7 +1175,8 @@ export function createWorldState(config: WorldConfig): WorldState {
       lastBombDamageTick: TICK_NEVER,
     },
     timeline: {
-      sectorId: config.sectorId,
+      // Classic ids ride the core-typed `TimelineState.sectorId` (see its doc comment).
+      sectorId: config.sectorId as SectorId,
       sectorIndex: config.sectorIndex,
       segmentIndex: rules.startSegmentIndex,
       segmentTick: 0,
@@ -1111,6 +1184,9 @@ export function createWorldState(config: WorldConfig): WorldState {
       isBossSegment: false,
       scrollSpeedFx: SCROLL_BASE_FX,
       totalScrollPxFx: 0,
+      segmentScrollPxFx: 0,
+      scrollSpawnCursor: 0,
+      formations: createFormationSlots(),
       elasticVariantIndex: 0,
       elasticSubWaveIndex: 0,
       elasticSubWaveCleared: false,

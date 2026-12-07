@@ -4,6 +4,7 @@
  * destructible-ordnance flight and hazard countdowns.
  */
 import { getThreatRankDef } from '@content/threatRanks';
+import { resolveFlightPath, type SplinePathDef, type SplineStepDef } from '@content/flightPaths';
 import type { ContentRegistry, EnemyAttackDef, EnemyAttackPattern, EnemyDef, EnemyPathKind } from '@content/types';
 import {
   BOSS_HULL_SOURCE_UID,
@@ -32,6 +33,7 @@ import {
 import { pushEvent } from '../state/events';
 import { allocEnemyBullet, freeSlot, type EnemyBulletSlot, type EnemySlot, type HazardSlot, type PlayerShotSlot } from '../state/pools';
 import type { PlayerState, WorldState } from '../state/world';
+import { applySplineStep, recordFormationEscape, sectorCustomFlightPaths, splineBaseSpeedFx } from './timeline';
 
 type ExtendedEnemyPathKind = EnemyPathKind | 'rail' | 'strafe_h' | 'ace_loop' | 'ace_ambush' | 'sea_drift';
 type ExtendedEnemyAttackPattern = EnemyAttackPattern | 'beam' | 'rail_line';
@@ -280,10 +282,40 @@ function stepPlayerShots(world: WorldState): void {
   }
 }
 
-function stepEnemyPath(world: WorldState, e: EnemySlot): void {
+/**
+ * Integer piecewise spline: each leg flies an exact `Angle1024` heading for `durationTicks`, holds still on
+ * `pause` and gates weapons through `splineFireActive`. Past the last leg the unit keeps flying along it so
+ * it exits the field cleanly.
+ */
+function stepSplinePath(e: EnemySlot, def: EnemyDef | undefined, customPaths: readonly SplinePathDef[] | undefined): void {
+  const steps = resolveFlightPath(e.splinePathKey, customPaths)?.steps;
+  let step: SplineStepDef | undefined;
+  if (steps !== undefined && steps.length > 0) {
+    const lastIdx = steps.length - 1;
+    if (e.splineStepIdx < lastIdx && e.splineStepTicks >= maxInt(1, steps[e.splineStepIdx]!.durationTicks)) {
+      e.splineStepIdx += 1;
+      e.splineStepTicks = 0;
+    }
+    step = steps[e.splineStepIdx];
+  }
+  applySplineStep(e, splineBaseSpeedFx(def), step);
+  e.splineStepTicks += 1;
+  e.x += e.vx;
+  e.y += e.vy;
+}
+
+function stepEnemyPath(
+  world: WorldState,
+  e: EnemySlot,
+  def: EnemyDef | undefined,
+  customPaths: readonly SplinePathDef[] | undefined,
+): void {
   const path = e.path as ExtendedEnemyPathKind;
   const holdingBeam = enemyOwnsLiveBeam(world, e.uid);
   switch (path) {
+    case 'spline':
+      stepSplinePath(e, def, customPaths);
+      break;
     case 'scroll_ground':
       e.y += world.timeline.scrollSpeedFx;
       e.x += e.vx;
@@ -498,6 +530,8 @@ function stepEnemyAttacks(
   radarBoostActive: boolean,
 ): void {
   const onScreen = e.x >= 0 && e.x <= PLAYFIELD_W_FX && e.y >= 0 && e.y <= PLAYFIELD_H_FX;
+  // Spline legs authored `fireActive: false` park every timer at 1 so the volley fires on the first live-leg tick.
+  const fireGated = e.path === 'spline' && !e.splineFireActive;
   for (let i = 0; i < attacks.length; i++) {
     const timer = e.attackTimers[i];
     if (timer === undefined) continue;
@@ -508,7 +542,7 @@ function stepEnemyAttacks(
     }
     const attack = attacks[i]!;
     // Origin-Readability Law: block ALL non-boss attacks outside [0, PLAYFIELD_W_FX] x [0, PLAYFIELD_H_FX].
-    if (!onScreen) {
+    if (!onScreen || fireGated) {
       e.attackTimers[i] = 1;
       continue;
     }
@@ -550,23 +584,61 @@ function stepEnemyAttacks(
   }
 }
 
+/** Living parent hull of a linked-turret mount, or null once the hull is destroyed or gone. */
+function findLivingParent(world: WorldState, parentEnemyUid: number): EnemySlot | null {
+  if (parentEnemyUid < 0) return null;
+  const enemies = world.pools.enemies;
+  for (let i = 0; i < enemies.length; i++) {
+    const slot = enemies[i] as EnemySlot;
+    if (slot.active && slot.uid === parentEnemyUid && slot.hpSub > 0) return slot;
+  }
+  return null;
+}
+
 function stepEnemies(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   const radarBoostActive = hasActiveRadarSpire(world);
+  const customPaths = sectorCustomFlightPaths(registry, world.timeline.sectorId);
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i] as EnemySlot;
     if (!e.active || e.bossPartId !== null) continue;
     const def = e.enemyId === null ? undefined : registry.enemies[e.enemyId];
     e.ageTicks += 1;
-    stepEnemyPath(world, e);
-    if (isEnemyOffscreen(e)) {
-      cancelBeamsForSource(world, e.uid);
-      freeSlot(enemies, i);
-      continue;
+    if (e.parentEnemyUid >= 0) {
+      // Linked mount: welded to a living parent hull at its fixed offset, never culled while the hull is on the field.
+      const parent = findLivingParent(world, e.parentEnemyUid);
+      if (parent === null) {
+        // Orphaned mount: it leaves the field with its hull, without payout (the kill cascade paid any destroy).
+        cancelBeamsForSource(world, e.uid);
+        freeSlot(enemies, i);
+        continue;
+      }
+      e.x = parent.x + e.mountOffsetXFx;
+      e.y = parent.y + e.mountOffsetYFx;
+      e.vx = parent.vx;
+      e.vy = parent.vy;
+    } else {
+      stepEnemyPath(world, e, def, customPaths);
+      if (isEnemyOffscreen(e)) {
+        cancelBeamsForSource(world, e.uid);
+        // A formation member that escapes alive resolves without a kill, disqualifying its Squadron-Wipe Bonus.
+        if (e.formationId > 0) recordFormationEscape(world.timeline, e.formationId);
+        freeSlot(enemies, i);
+        continue;
+      }
     }
     if (def !== undefined) {
       stepEnemyShutter(world, e, def);
       if (e.shutterOpen) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
+    }
+  }
+  // A hull culled later in the pass above takes its mounts with it on the very same tick, whatever the slot order.
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i] as EnemySlot;
+    if (!e.active || e.bossPartId !== null || e.parentEnemyUid < 0) continue;
+    if (findLivingParent(world, e.parentEnemyUid) === null) {
+      cancelBeamsForSource(world, e.uid);
+      freeSlot(enemies, i);
     }
   }
 }

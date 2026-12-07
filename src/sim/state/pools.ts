@@ -173,6 +173,23 @@ export interface EnemySlot {
   shutterOpen: boolean;
   /** v0.4 Snapshot of boss-core armor lock at tick start (kept separate from turret `shutterOpen`). */
   coreArmoredAtTickStart: boolean;
+  /** v0.6 Spline flight path key (built-in `FlightPathId` or sector `'custom:N'`); `''` when not on a spline. */
+  splinePathKey: string;
+  /** v0.6 Current spline leg index (clamped to the last leg once the path completes). */
+  splineStepIdx: number;
+  /** v0.6 Ticks spent on the current spline leg. */
+  splineStepTicks: number;
+  /** v0.6 Weapon gate for `path: 'spline'`: false while the active leg is authored `fireActive: false`. */
+  splineFireActive: boolean;
+  /** v0.6 Squadron formation id (`0` = untracked). */
+  formationId: number;
+  /** v0.6 Bonus drop paid by the Squadron-Wipe when every formation member is destroyed by the player. */
+  formationDrop: GuaranteedDropKind | null;
+  /** v0.6 Linked-turret mount: `uid` of the parent hull this slot is welded to (`-1` = free-flying). */
+  parentEnemyUid: number;
+  /** v0.6 Linked-turret mount: fixed offset from the parent hull position (Q24.8). */
+  mountOffsetXFx: number;
+  mountOffsetYFx: number;
 }
 
 export interface PickupSlot {
@@ -315,6 +332,15 @@ export const ENEMY_DEFAULTS = {
   lastHitSource: 'none',
   shutterOpen: true,
   coreArmoredAtTickStart: false,
+  splinePathKey: '',
+  splineStepIdx: 0,
+  splineStepTicks: 0,
+  splineFireActive: true,
+  formationId: 0,
+  formationDrop: null,
+  parentEnemyUid: -1,
+  mountOffsetXFx: 0,
+  mountOffsetYFx: 0,
 } as const satisfies Record<keyof EnemySlot, unknown>;
 
 export const PICKUP_DEFAULTS = {

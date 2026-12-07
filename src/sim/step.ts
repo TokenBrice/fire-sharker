@@ -3,7 +3,7 @@
  * simulation by exactly one tick while `phase === 'Playing'`; offer / victory /
  * game-over phases freeze the world (no tick advancement) until resolved.
  */
-import type { BlueprintId, BossId, ContentRegistry } from '@content/types';
+import { isClassicSectorId, resolveCampaignOrder, resolveSectorDef, type BlueprintId, type BossId, type ContentRegistry } from '@content/types';
 import { CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS, TICK_NEVER } from '@sim/constants';
 import { divTrunc, scaleBps } from '@sim/math/fixed';
 import { clearEvents } from '@sim/state/events';
@@ -42,7 +42,7 @@ export interface StepOptions {
 const SECTOR_REDEPLOY_Y_FX = 76_800;
 /** Canonical 2P sector launch offsets (±24 px from center -> 111 px / 159 px). */
 const COOP_REDEPLOY_SPREAD_FX = 6_144;
-/** Final campaign sector index (0-based Sector 6: Sky Citadel "Otakebi"). */
+/** Final core campaign sector index (0-based Sector 6: Sky Citadel "Otakebi"); gates the Full-Clear Bonus. */
 const FINAL_CAMPAIGN_SECTOR_INDEX = 5;
 /** Full-Clear Campaign Bonus (post-rate Salvage, scaled by Threat Rank multiplier only). */
 const FULL_CLEAR_BONUS_SALVAGE = 500;
@@ -110,14 +110,15 @@ function purgeSectorEntities(world: WorldState): void {
 /** Banks the sector's earnings; shield, capacitor, power tier and bombs carry over. */
 function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIndex: number): void {
   const economy = world.economy;
-  const prevSectorDef = registry.sectors[world.timeline.sectorId];
+  // Both lookups resolve through the active campaign (core 6-sector order or Classic 10-stage overlay).
+  const campaignOrder = resolveCampaignOrder(registry, world.timeline.sectorId);
+  const prevSectorDef = resolveSectorDef(registry, world.timeline.sectorId);
+  const classicCampaign = isClassicSectorId(world.timeline.sectorId);
   // Captured before `resetBossState` clears them: a boss clear outranks a same-tick death.
   const bossDefeated = world.boss.defeated && !world.boss.timedOut;
   const bossTimedOut = world.boss.timedOut && !world.boss.defeated;
-  const isFinalSector =
-    world.timeline.sectorIndex >= maxSectorIndex ||
-    world.timeline.sectorIndex >= FINAL_CAMPAIGN_SECTOR_INDEX ||
-    world.timeline.sectorIndex + 1 >= registry.sectorOrder.length;
+  // The last stage of the active campaign order is final (core S6 at index 5, Classic S10 at index 9).
+  const isFinalSector = world.timeline.sectorIndex >= maxSectorIndex || world.timeline.sectorIndex + 1 >= campaignOrder.length;
 
   if (world.timeline.sectorNoHitValid && world.rules.rewardsEnabled) {
     economy.currentSectorSalvage += prevSectorDef.clearNoHitBonusSalvage;
@@ -164,8 +165,8 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   purgeSectorEntities(world);
 
   const nextIdx = prevSectorIndex + 1;
-  const nextSectorId = at(registry.sectorOrder, nextIdx);
-  const nextSectorDef = registry.sectors[nextSectorId];
+  const nextSectorId = at(campaignOrder, nextIdx);
+  const nextSectorDef = resolveSectorDef(registry, nextSectorId);
   if (nextSectorDef.actIndex > prevSectorDef.actIndex) {
     for (const p of world.players) p.powerRetentionUsedThisAct = false;
   }
@@ -203,8 +204,9 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
 
   if (isHadesBuildcraftWorld(world)) {
     if (bossDefeated) {
-      // Queue post-boss Hammer #1 (S1), Hammer #2 (S4), or Sponsor Boon (S2/S3/S5) ahead of any missed mid-sector crates.
-      world.retrofitOffer.pendingQueue.unshift(postBossDraftKindForSector(prevSectorIndex));
+      // Queue post-boss Hammer #1 / Hammer #2 / Sponsor Boon for the cleared stage (core or Classic pacing) ahead
+      // of any missed mid-sector crates.
+      world.retrofitOffer.pendingQueue.unshift(postBossDraftKindForSector(prevSectorIndex, classicCampaign));
     }
     if (world.retrofitOffer.pendingQueue.length > 0) {
       openQueuedDrafts(world, registry, bossDefeated);
@@ -303,9 +305,12 @@ export function stepWorld(
   }
 
   if (world.phase === 'Playing' && timelineRes.sectorFinished) {
+    // The active campaign order bounds the run (core 6 sectors, Classic 10 stages); Boss Practice uses its own cap.
     const effectiveMaxSectorIndex =
       opts?.maxSectorIndex ??
-      (world.rules.kind === 'boss_practice' ? world.rules.maxSectorIndex : registry.sectorOrder.length - 1);
+      (world.rules.kind === 'boss_practice'
+        ? world.rules.maxSectorIndex
+        : resolveCampaignOrder(registry, world.timeline.sectorId).length - 1);
     advanceSector(world, registry, effectiveMaxSectorIndex);
   }
 

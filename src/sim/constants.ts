@@ -131,6 +131,10 @@ export const MAX_HADES_WEAPON_DMG_BPS = 17_500;
 export const SWARM_BOSS_DAMAGE_CAP_BPS = 1_000;
 /** Safety bullet-clear shockwave radius on hull death (48 px). */
 export const DEATH_CLEAR_RADIUS_FX = 12_288;
+/** v0.6 Squadron-Wipe Bonus: paid when every member of a formation is destroyed by the player (zero escapes). */
+export const SQUADRON_WIPE_BONUS_SCORE = 1_500;
+/** v0.6 Fixed-capacity formation tracker size on `TimelineState` (one slot per tracked squadron). */
+export const MAX_ACTIVE_FORMATIONS = 16;
 
 /**
  * Centralized sentinel IDs stored in `PlayerState.beamGrazeCooldowns`.

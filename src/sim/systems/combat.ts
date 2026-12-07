@@ -15,6 +15,7 @@ import {
   getWeaponTier,
   type ContentRegistry,
   type EvolutionBehaviorDef,
+  type GuaranteedDropKind,
   type ModuleBehaviorDef,
   type ModuleDef,
   type RetrofitEffectDef,
@@ -61,6 +62,7 @@ import {
   SHATTER_IFRAMES_BASE_TICKS,
   SHATTER_IFRAMES_CHAIN_TICKS,
   SHATTER_PULSE_R_FX,
+  SQUADRON_WIPE_BONUS_SCORE,
   SWAP_RETROFIT_ICD_TICKS,
   TICK_HZ,
   pIconsRequiredForNextTier,
@@ -113,6 +115,7 @@ import {
   spawnPickup,
 } from './economy';
 import { mirrorGrazeRadiusBonusFx, mirrorMinChargeRechargeTicks } from './progression';
+import { recordFormationKill } from './timeline';
 import { spawnBarrageProtocolSalvo, spawnReboundSeeker } from './weapons';
 
 /* ------------------------------------------------------------------ */
@@ -3057,6 +3060,48 @@ function trySpawnRevengeBullet(world: WorldState, e: EnemySlot): boolean {
   return true;
 }
 
+/** Drops a `GuaranteedDropKind`: `medal_cache` fans out as a 5-medal arc, everything else as one pickup. */
+function spawnGuaranteedDrop(world: WorldState, drop: GuaranteedDropKind, x: number, y: number): void {
+  if (drop === 'medal_cache') {
+    for (const [dx, dy] of MEDAL_CACHE_ARC_OFFSETS) {
+      const mx = clampInt(x + dx, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
+      const my = clampInt(y + dy, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
+      spawnPickup(world, 'medal', mx, my, 0);
+    }
+    return;
+  }
+  spawnPickup(world, drop, x, y, 0);
+}
+
+/**
+ * Sympathetic detonation of every mount still welded to hull `parent`: the pod pays its own score, Salvage,
+ * Capacitor, drops and explosion, but is never a pilot kill and never touches boss hardpoint accounting.
+ */
+function cascadeDestroyLinkedTurrets(world: WorldState, parent: EnemySlot, registry: ContentRegistry): void {
+  const enemies = world.pools.enemies;
+  for (let j = 0; j < enemies.length; j++) {
+    const turret = at(enemies, j);
+    if (!turret.active || turret.bossPartId !== null || turret.parentEnemyUid !== parent.uid) continue;
+    cancelBeamsForSource(world, turret.uid);
+    takePendingKillWeaponLevel(world, turret.uid);
+    if (!turret.coopOnly) addScaledSalvage(world, turret.salvageValue);
+    addScore(world, turret.score);
+    if (turret.lastHitSource !== 'ram') {
+      creditKillCapacitorAndGrace(world, turret.capacitorValue, registry);
+    }
+    if (turret.guaranteedDrop !== null) spawnGuaranteedDrop(world, turret.guaranteedDrop, turret.x, turret.y);
+    for (let m = 0; m < turret.medalCount; m++) spawnPickup(world, 'medal', turret.x, turret.y, 0);
+    const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
+    if (ev !== null) {
+      ev.size = turret.explosionSize;
+      ev.kind = turret.layer;
+      ev.xFx = turret.x;
+      ev.yFx = turret.y;
+    }
+    freeSlot(enemies, j);
+  }
+}
+
 function settleKills(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   const boss = world.boss;
@@ -3203,20 +3248,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         applyNonBossAoePulse(world, pl, pl.x, pl.y, THERMAL_PURGE_RADIUS_FX, purgeDmg, 'splash', registry, e.uid, 'inferno_blast');
       }
     }
-    if (e.guaranteedDrop === 'medal_cache') {
-      for (const [dx, dy] of MEDAL_CACHE_ARC_OFFSETS) {
-        const mx = clampInt(e.x + dx, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
-        const my = clampInt(e.y + dy, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
-        spawnPickup(world, 'medal', mx, my, 0);
-      }
-    } else if (
-      e.guaranteedDrop === 'power' ||
-      e.guaranteedDrop === 'bomb' ||
-      e.guaranteedDrop === 'retrofit_crate' ||
-      e.guaranteedDrop === 'blueprint_fragment'
-    ) {
-      spawnPickup(world, e.guaranteedDrop, e.x, e.y, 0);
-    }
+    if (e.guaranteedDrop !== null) spawnGuaranteedDrop(world, e.guaranteedDrop, e.x, e.y);
     for (let m = 0; m < e.medalCount; m++) spawnPickup(world, 'medal', e.x, e.y, 0);
     if (revengeEnabled && revengeSpawnedThisTick < REVENGE_MAX_PER_TICK) {
       if (trySpawnRevengeBullet(world, e)) revengeSpawnedThisTick += 1;
@@ -3230,7 +3262,21 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
       ev.yFx = e.y;
       ev.chain = killWeaponLevel;
     }
+    // v0.6 Squadron-Wipe Bonus: the last member of a fully spawned formation to fall with zero escapes banks
+    // the bonus and drops the wave's `formationBonusDrop` right here.
+    if (e.formationId > 0 && recordFormationKill(world.timeline, e.formationId)) {
+      addScore(world, SQUADRON_WIPE_BONUS_SCORE);
+      spawnGuaranteedDrop(world, e.formationDrop ?? 'medal_cache', e.x, e.y);
+      const wiped = pushEvent(world.events, 'squadron_wiped', world.tick);
+      if (wiped !== null) {
+        wiped.xFx = e.x;
+        wiped.yFx = e.y;
+        wiped.value = SQUADRON_WIPE_BONUS_SCORE;
+      }
+    }
     freeSlot(enemies, i);
+    // Linked turret mounts detonate with their hull.
+    cascadeDestroyLinkedTurrets(world, e, registry);
   }
 }
 

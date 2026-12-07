@@ -8,22 +8,39 @@
  */
 import type {
   BossId,
+  CampaignSectorId,
   ContentRegistry,
   ElasticSubWaveDef,
   ElasticTransitSegmentDef,
   ElasticVariantDef,
   EnemyDef,
+  EnemyId,
   EnemyPathKind,
+  LinkedTurretMountDef,
+  ScrollSpawnEventDef,
   SectorId,
   SegmentDef,
   SpawnEventDef,
 } from '@content/types';
-import { PLAYFIELD_W_FX, SCROLL_BASE_FX, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
-import { FX_INV_SQRT2, clampInt, divFloor, divTrunc, fxMul, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { resolveSectorDef } from '@content/types';
+import { resolveFlightPath, type SplinePathDef, type SplineStepDef } from '@content/flightPaths';
+import { FX_SCALE, PLAYFIELD_W_FX, SCROLL_BASE_FX, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
+import {
+  FX_INV_SQRT2,
+  clampInt,
+  divFloor,
+  divTrunc,
+  fxCos,
+  fxMul,
+  fxSin,
+  maxInt,
+  minInt,
+  scaleBps,
+} from '@sim/math/fixed';
 import { hash32 } from '@sim/math/rng';
 import { pushEvent } from '../state/events';
 import { allocEnemy, type EnemySlot } from '../state/pools';
-import type { WorldState } from '../state/world';
+import type { FormationSlot, TimelineState, WorldState } from '../state/world';
 import { applyMirrorStartBonuses, ensureDropInDraftsStarted, mirrorHasVanguardDrop } from './progression';
 
 /** Filler sub-waves give up waiting for stragglers this long after their last spawn. */
@@ -32,6 +49,11 @@ const ELASTIC_FILLER_TIMEOUT_TICKS = 240;
 const ELASTIC_FINAL_TIMEOUT_TICKS = 360;
 const SPAWN_X_FRAC_MIN_BPS = 500;
 const SPAWN_X_FRAC_MAX_BPS = 9_500;
+const ANGLE_MASK = 1023;
+/** Spline cruise speed for hosts without a base flight speed (static structures placed on a path). */
+const SPLINE_FALLBACK_SPEED_FX = 384;
+/** Linked-turret mounts are always `enemy_heavy_turret` pods welded to their parent hull. */
+const LINKED_TURRET_ENEMY_ID: EnemyId = 'enemy_heavy_turret';
 
 export interface TimelineStepResult {
   shouldSpawnBoss: BossId | null;
@@ -72,7 +94,9 @@ function enterSegment(world: WorldState, registry: ContentRegistry, index: numbe
   t.elasticSeamTargetFx = 0;
   t.elasticVariantIndex = 0;
   t.isBossSegment = false;
-  const seg: SegmentDef | undefined = registry.sectors[t.sectorId].segments[index];
+  t.segmentScrollPxFx = 0;
+  t.scrollSpawnCursor = 0;
+  const seg: SegmentDef | undefined = resolveSectorDef(registry, t.sectorId).segments[index];
   if (seg === undefined) return;
   t.segmentKind = seg.kind;
   switch (seg.kind) {
@@ -82,6 +106,9 @@ function enterSegment(world: WorldState, registry: ContentRegistry, index: numbe
     case 'elastic_transit':
       t.scrollSpeedFx = seg.baseScrollSpeedFx;
       t.elasticVariantIndex = pickVariantIndex(world, subWaveAt(seg, 0), 0);
+      break;
+    case 'scroll_map':
+      t.scrollSpeedFx = seg.scrollSpeedFx;
       break;
     case 'boss':
       t.scrollSpeedFx = SCROLL_BASE_FX;
@@ -93,20 +120,22 @@ function enterSegment(world: WorldState, registry: ContentRegistry, index: numbe
 /** Initializes the timeline at `startSegmentIndex` (default 0) of `sectorId`. */
 export function initSectorTimeline(
   world: WorldState,
-  sectorId: SectorId,
+  sectorId: CampaignSectorId,
   sectorIndex: number,
   registry: ContentRegistry,
   startSegmentIndex = 0,
 ): void {
   const t = world.timeline;
-  const segments = registry.sectors[sectorId].segments;
+  const segments = resolveSectorDef(registry, sectorId).segments;
   const clampedStart = segments.length > 0 ? clampInt(startSegmentIndex, 0, segments.length - 1) : 0;
-  t.sectorId = sectorId;
+  // Classic ids ride the core-typed `TimelineState.sectorId` (see its doc comment).
+  t.sectorId = sectorId as SectorId;
   t.sectorIndex = sectorIndex;
   t.spawnCursor = 0;
   t.sectorClearGraceTicks = 0;
   t.sectorClearInvuln = false;
   t.sectorNoHitValid = true;
+  clearFormations(t);
   enterSegment(world, registry, clampedStart);
 
   // Apply Mirror start-of-sortie bonuses (reserve lives, shared rerolls) once at tick 0.
@@ -127,6 +156,77 @@ export function initSectorTimeline(
       }
     }
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Squadron formation tracker (Squadron-Wipe Bonus)                    */
+/* ------------------------------------------------------------------ */
+
+function findFormation(t: TimelineState, id: number): FormationSlot | null {
+  for (const slot of t.formations) {
+    if (slot.id === id) return slot;
+  }
+  return null;
+}
+
+function releaseFormation(slot: FormationSlot): void {
+  slot.id = 0;
+  slot.spawned = 0;
+  slot.remaining = 0;
+  slot.killedByPlayer = 0;
+  slot.totalExpected = 0;
+}
+
+/** Resets every formation tracker slot for a fresh sector. */
+export function clearFormations(t: TimelineState): void {
+  for (const slot of t.formations) releaseFormation(slot);
+}
+
+/** True once every member the wave announced has registered and none is left alive on the field. */
+function formationResolved(slot: FormationSlot): boolean {
+  return slot.remaining === 0 && slot.spawned >= slot.totalExpected;
+}
+
+/**
+ * Registers the `spawnIndex`-th member of a `count`-strong wave in formation `id`. The whole wave is announced at
+ * the first spawn so the wipe can never trigger before its last member has registered. Returns false when the
+ * fixed-capacity tracker is full (the member still flies, just without a squadron bonus).
+ */
+export function registerFormationMember(t: TimelineState, id: number, count: number, spawnIndex: number): boolean {
+  let slot = findFormation(t, id);
+  if (slot === null) {
+    for (const candidate of t.formations) {
+      if (candidate.id === 0) {
+        slot = candidate;
+        break;
+      }
+    }
+    if (slot === null) return false;
+    slot.id = id;
+  }
+  slot.spawned += 1;
+  slot.remaining += 1;
+  slot.totalExpected = maxInt(slot.totalExpected, slot.spawned + (count - 1 - spawnIndex));
+  return true;
+}
+
+/** An alive member left the field: resolved without a kill, which permanently disqualifies this wave's wipe bonus. */
+export function recordFormationEscape(t: TimelineState, id: number): void {
+  const slot = findFormation(t, id);
+  if (slot === null) return;
+  slot.remaining = maxInt(0, slot.remaining - 1);
+  if (formationResolved(slot)) releaseFormation(slot);
+}
+
+/** A member was destroyed by the player; returns true when that completes a full squadron wipe (zero escapes). */
+export function recordFormationKill(t: TimelineState, id: number): boolean {
+  const slot = findFormation(t, id);
+  if (slot === null) return false;
+  slot.remaining = maxInt(0, slot.remaining - 1);
+  slot.killedByPlayer += 1;
+  const wiped = slot.killedByPlayer === slot.spawned && slot.spawned >= slot.totalExpected;
+  if (wiped || formationResolved(slot)) releaseFormation(slot);
+  return wiped;
 }
 
 /** Forward-compatible movement path union until W3A widens `EnemyPathKind` in content/types.ts. */
@@ -193,10 +293,66 @@ export function initPathVelocity(e: EnemySlot, def: EnemyDef, path: EnemyPathKin
   }
 }
 
+/** Cruise speed a spline host flies at before per-leg `speedBps` scaling. */
+export function splineBaseSpeedFx(def: EnemyDef | undefined): number {
+  return def !== undefined && def.moveSpeedFx > 0 ? def.moveSpeedFx : SPLINE_FALLBACK_SPEED_FX;
+}
+
+/**
+ * Applies one spline leg: exact `Angle1024` heading at `speedBps` of the host's cruise speed (held still on
+ * `pause`) and the leg's weapon gate. An undefined step (unresolvable path) descends straight down so the
+ * unit still leaves the field.
+ */
+export function applySplineStep(e: EnemySlot, baseSpeedFx: number, step: SplineStepDef | undefined): void {
+  if (step === undefined) {
+    e.vx = 0;
+    e.vy = baseSpeedFx;
+    e.splineFireActive = true;
+    return;
+  }
+  if (step.pause === true) {
+    e.vx = 0;
+    e.vy = 0;
+  } else {
+    const spd = step.speedBps !== undefined ? scaleBps(baseSpeedFx, step.speedBps) : baseSpeedFx;
+    e.vx = fxMul(fxCos(step.angle1024 & ANGLE_MASK), spd);
+    e.vy = fxMul(fxSin(step.angle1024 & ANGLE_MASK), spd);
+  }
+  e.splineFireActive = step.fireActive !== false;
+}
+
+/** Def-derived stats shared by wave spawns and linked-turret mounts; id, position, velocity and path are the caller's. */
+function initEnemyStats(e: EnemySlot, def: EnemyDef, hpScaleBps: number): void {
+  const hpSub = scaleBps(def.maxHpSub, hpScaleBps);
+  e.layer = def.layer;
+  e.hpSub = hpSub;
+  e.maxHpSub = hpSub;
+  e.armorBps = def.armorBps;
+  e.radiusFx = def.hitboxRadiusFx;
+  e.contactDamageSub = def.contactDamageSub;
+  e.salvageValue = def.salvageValue;
+  e.capacitorValue = def.capacitorValue;
+  e.score = def.score;
+  e.explosionSize = def.explosionSize;
+  e.guaranteedDrop = def.guaranteedDrop ?? null;
+  e.medalCount = def.medalCount ?? 0;
+  e.attackTimers.length = 0;
+  for (const attack of def.attacks) e.attackTimers.push(attack.firstShotDelayTicks);
+  initEnemyShutter(e, def);
+}
+
+/** Resolves a sector's spline library (built-ins plus the sector's own `'custom:N'` paths). */
+export function sectorCustomFlightPaths(registry: ContentRegistry, sectorId: CampaignSectorId): readonly SplinePathDef[] | undefined {
+  return resolveSectorDef(registry, sectorId).customFlightPaths;
+}
+
+/** Tick-anchored (`fixed_set_piece` / `elastic_transit`) or scroll-anchored (`scroll_map`) wave; both spawn identically. */
+export type AnySpawnEventDef = SpawnEventDef | ScrollSpawnEventDef;
+
 /** Spawns the `spawnIndex`-th enemy of a wave event into a normal (non-boss) slot. */
 export function spawnEnemyFromEvent(
   world: WorldState,
-  ev: SpawnEventDef,
+  ev: AnySpawnEventDef,
   spawnIndex: number,
   registry: ContentRegistry,
 ): void {
@@ -204,38 +360,51 @@ export function spawnEnemyFromEvent(
   const index = allocEnemy(world);
   if (index === -1) return;
   const e = world.pools.enemies[index] as EnemySlot;
-  const x = scaleBps(
+  const spline = ev.path === 'spline' ? resolveFlightPath(ev.splineId ?? '', sectorCustomFlightPaths(registry, world.timeline.sectorId)) : undefined;
+  let x = scaleBps(
     PLAYFIELD_W_FX,
     clampInt(ev.xFracBps + spawnIndex * ev.xStepBps, SPAWN_X_FRAC_MIN_BPS, SPAWN_X_FRAC_MAX_BPS),
   );
   // `0 - x` keeps +0 for ground spawns (unary minus on 0 yields -0).
-  const y = 0 - ev.entryOffsetFx;
-  const hpSub = scaleBps(def.maxHpSub, ev.hpScaleBps);
-  e.enemyId = ev.enemyId;
-  e.layer = def.layer;
+  let y = 0 - ev.entryOffsetFx;
+  // `xFracBps < 0` hands the spawn point to the path's authored start (e.g. ROM splines); `xStepBps` then staggers
+  // the flock in Fx around it.
+  if (spline !== undefined && ev.xFracBps < 0 && spline.startXFx !== undefined && spline.startYFx !== undefined) {
+    x = spline.startXFx + spawnIndex * ev.xStepBps;
+    y = spline.startYFx;
+  }
   e.x = x;
   e.y = y;
   e.spawnX = x;
   e.spawnY = y;
-  e.hpSub = hpSub;
-  e.maxHpSub = hpSub;
-  e.armorBps = def.armorBps;
-  e.radiusFx = ev.isMiniBoss === true ? scaleBps(def.hitboxRadiusFx, 12_500) : def.hitboxRadiusFx;
-  e.contactDamageSub = def.contactDamageSub;
+  e.enemyId = ev.enemyId;
+  initEnemyStats(e, def, ev.hpScaleBps);
+  if (ev.isMiniBoss === true) {
+    e.radiusFx = scaleBps(def.hitboxRadiusFx, 12_500);
+    e.explosionSize = 'large';
+  }
   // Co-op-only escorts are pressure, never payout: 0 Salvage and 0 Capacitor.
   e.coopOnly = ev.coopOnly === true;
   e.isMiniBoss = ev.isMiniBoss === true;
-  e.salvageValue = e.coopOnly ? 0 : def.salvageValue;
-  e.capacitorValue = e.coopOnly ? 0 : def.capacitorValue;
-  e.score = def.score;
-  e.explosionSize = ev.isMiniBoss === true ? 'large' : def.explosionSize;
+  if (e.coopOnly) {
+    e.salvageValue = 0;
+    e.capacitorValue = 0;
+  }
+  if (ev.guaranteedDrop !== undefined) e.guaranteedDrop = ev.guaranteedDrop;
   e.path = ev.path;
-  e.guaranteedDrop = ev.guaranteedDrop ?? def.guaranteedDrop ?? null;
-  e.medalCount = def.medalCount ?? 0;
-  e.attackTimers.length = 0;
-  for (const attack of def.attacks) e.attackTimers.push(attack.firstShotDelayTicks);
-  initEnemyShutter(e, def);
-  initPathVelocity(e, def, ev.path);
+  if (ev.path === 'spline') {
+    e.splinePathKey = ev.splineId ?? '';
+    applySplineStep(e, splineBaseSpeedFx(def), spline?.steps[0]);
+  } else {
+    initPathVelocity(e, def, ev.path);
+  }
+  if (ev.formationId !== undefined && ev.formationId > 0) {
+    e.formationId = registerFormationMember(world.timeline, ev.formationId, ev.count, spawnIndex) ? ev.formationId : 0;
+    e.formationDrop = ev.formationBonusDrop ?? null;
+  }
+  if (ev.linkedTurrets !== undefined && ev.linkedTurrets.length > 0) {
+    spawnLinkedTurrets(world, registry, e, ev.hpScaleBps, ev.linkedTurrets);
+  }
   if (ev.isMiniBoss === true) {
     const warn = pushEvent(world.events, 'miniboss_warning', world.tick);
     if (warn !== null) {
@@ -246,7 +415,36 @@ export function spawnEnemyFromEvent(
   }
 }
 
-function eventActiveInWorld(ev: SpawnEventDef, coop: boolean, threatRank: number): boolean {
+/** Welds one destructible `enemy_heavy_turret` pod per mount onto `parent`; each tracks the hull until it dies. */
+function spawnLinkedTurrets(
+  world: WorldState,
+  registry: ContentRegistry,
+  parent: EnemySlot,
+  hpScaleBps: number,
+  mounts: readonly LinkedTurretMountDef[],
+): void {
+  const def = registry.enemies[LINKED_TURRET_ENEMY_ID];
+  for (const mount of mounts) {
+    const index = allocEnemy(world);
+    if (index === -1) return;
+    const turret = world.pools.enemies[index] as EnemySlot;
+    turret.enemyId = LINKED_TURRET_ENEMY_ID;
+    initEnemyStats(turret, def, mount.hpScaleBps ?? hpScaleBps);
+    turret.layer = parent.layer;
+    turret.path = 'scroll_ground';
+    turret.parentEnemyUid = parent.uid;
+    turret.mountOffsetXFx = mount.offsetXFx;
+    turret.mountOffsetYFx = mount.offsetYFx;
+    turret.x = parent.x + mount.offsetXFx;
+    turret.y = parent.y + mount.offsetYFx;
+    turret.spawnX = turret.x;
+    turret.spawnY = turret.y;
+    turret.vx = parent.vx;
+    turret.vy = parent.vy;
+  }
+}
+
+function eventActiveInWorld(ev: { readonly coopOnly?: boolean; readonly minThreatRank?: number }, coop: boolean, threatRank: number): boolean {
   if (!coop && ev.coopOnly === true) return false;
   if (ev.minThreatRank !== undefined && threatRank < ev.minThreatRank) return false;
   return true;
@@ -295,6 +493,40 @@ function stepFixedSetPiece(
   dispatchSpawnEvents(world, seg.events, registry);
   t.segmentTick += 1;
   if (t.segmentTick >= seg.durationTicks) enterSegment(world, registry, t.segmentIndex + 1);
+}
+
+/**
+ * Scroll-Y-anchored map segment: every wave fires on the exact tick its authored scroll distance is crossed
+ * (stateless half-open window `prev < at <= cur`, so restores and replays can never re-fire or skip a wave),
+ * and the segment hands over to the next one once the map has fully scrolled through.
+ */
+function stepScrollMap(
+  world: WorldState,
+  seg: Extract<SegmentDef, { kind: 'scroll_map' }>,
+  registry: ContentRegistry,
+): void {
+  const t = world.timeline;
+  const prevScrollFx = t.segmentScrollPxFx;
+  t.scrollSpeedFx = seg.scrollSpeedFx;
+  t.segmentScrollPxFx += seg.scrollSpeedFx;
+  t.totalScrollPxFx += seg.scrollSpeedFx;
+  const coop = world.mode === 'coop';
+  const threatRank = world.rules.threatRank;
+  for (const ev of seg.events) {
+    if (!eventActiveInWorld(ev, coop, threatRank)) continue;
+    for (let i = 0; i < ev.count; i++) {
+      // Members of one wave trail each other by `spacingTicks` worth of scroll behind the anchor.
+      const atScrollFx = ev.atScrollPx * FX_SCALE + i * ev.spacingTicks * seg.scrollSpeedFx;
+      const crossed = atScrollFx === 0 ? t.segmentTick === 0 : prevScrollFx < atScrollFx && atScrollFx <= t.segmentScrollPxFx;
+      if (!crossed) continue;
+      spawnEnemyFromEvent(world, ev, i, registry);
+      t.scrollSpawnCursor += 1;
+    }
+  }
+  t.segmentTick += 1;
+  if (seg.totalScrollPx <= 0 || seg.scrollSpeedFx <= 0 || t.segmentScrollPxFx >= seg.totalScrollPx * FX_SCALE) {
+    enterSegment(world, registry, t.segmentIndex + 1);
+  }
 }
 
 function stepElasticTransit(
@@ -364,7 +596,7 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
     t.sectorClearGraceTicks -= 1;
     return { shouldSpawnBoss: null, sectorFinished: t.sectorClearGraceTicks === 0 };
   }
-  const seg: SegmentDef | undefined = registry.sectors[t.sectorId].segments[t.segmentIndex];
+  const seg: SegmentDef | undefined = resolveSectorDef(registry, t.sectorId).segments[t.segmentIndex];
   if (seg === undefined) {
     t.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
     t.sectorClearInvuln = true;
@@ -392,6 +624,9 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
       break;
     case 'elastic_transit':
       stepElasticTransit(world, seg, registry);
+      break;
+    case 'scroll_map':
+      stepScrollMap(world, seg, registry);
       break;
     case 'boss':
       return { shouldSpawnBoss: stepBoss(world, seg, registry), sectorFinished: false };

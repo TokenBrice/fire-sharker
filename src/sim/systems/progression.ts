@@ -65,6 +65,7 @@ import {
   type WeaponId,
   type WingmanKind,
 } from '@content/types';
+import { resolveSectorDef } from '@content/types';
 import {
   applyMilestoneUnlocks,
   applyMilestoneUnlocksV3,
@@ -759,8 +760,16 @@ const RARITY_ORDER: Readonly<Record<BoonRarity, number>> = {
 const BASE_DUO_OFFER_BPS = 2_000;
 const BOSS_DUO_OFFER_BPS = 3_500;
 
-/** Canonical post-boss draft kind per cleared sector (0-based S1..S5). */
-export function postBossDraftKindForSector(sectorIndex: number): DraftKind {
+/**
+ * Canonical post-boss draft kind per cleared stage (0-based). Core S1..S6: Hammer #1 after S1 and Hammer #2 after
+ * S4; Classic 10-stage: Hammer #1 after Stage 2 and Hammer #2 after Stage 6. Every other clear drafts a Boon.
+ */
+export function postBossDraftKindForSector(sectorIndex: number, classicCampaign = false): DraftKind {
+  if (classicCampaign) {
+    if (sectorIndex === 1) return 'hammer_1';
+    if (sectorIndex === 5) return 'hammer_2';
+    return 'boon';
+  }
   if (sectorIndex === 0) return 'hammer_1';
   if (sectorIndex === 3) return 'hammer_2';
   return 'boon';
@@ -1073,15 +1082,8 @@ export function openRetrofitOffer(
 /** Returns the canonical tick-0 Retrofit draft count for a Drop-In run (2 for Act II, 4 for Act III). */
 export function dropInDraftCount(world: WorldState, registry: ContentRegistry): number {
   if (world.rules.kind !== 'drop_in') return 0;
-  const sectorDef = registry.sectors[world.timeline.sectorId];
-  const actIndex =
-    sectorDef !== undefined
-      ? sectorDef.actIndex
-      : world.rules.startSectorIndex >= 4
-        ? 3
-        : world.rules.startSectorIndex >= 2
-          ? 2
-          : 1;
+  const sectorDef = resolveSectorDef(registry, world.timeline.sectorId);
+  const actIndex = sectorDef.actIndex;
   if (actIndex >= 3) return 4;
   if (actIndex >= 2) return 2;
   return 0;
