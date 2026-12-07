@@ -5,6 +5,7 @@
 import type { GameActions, HudSnapshot } from '@app/hudStore';
 import { useFocusNav, useModalFocusTrap } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, useClickOnConfirm } from '../kit';
+import { COMBAT_CONTROL_LABELS } from '../format';
 import { SETTINGS_ROW_COUNT, SETTING_ROWS, SettingsPanel, adjustSetting, applySetting } from '../settings/SettingsPanel';
 
 export interface OptionsOverlayProps {
@@ -76,13 +77,13 @@ interface ControlRow {
 }
 
 export const COMBAT_CONTROLS: readonly ControlRow[] = [
-  { action: 'MOVE', keys: ['ARROWS', 'WASD'], pad: ['D-PAD', 'L-STICK'] },
-  { action: 'SHOT', keys: ['Z', 'J', 'SPACE'], pad: ['A', 'RT'] },
-  { action: 'BOMB', keys: ['X', 'K'], pad: ['B', 'X'] },
-  { action: 'FOCUS', keys: ['SHIFT'], pad: ['LB', 'LT', 'RB'] },
-  { action: 'AVIONICS', keys: ['V', 'E'], pad: ['Y', 'VIEW', 'L3'] },
-  { action: 'AUTOFIRE', keys: ['T', 'TAB'], pad: [] },
-  { action: 'PAUSE', keys: ['ESC', 'P'], pad: ['MENU'] },
+  { action: COMBAT_CONTROL_LABELS.move, keys: ['ARROWS', 'WASD'], pad: ['D-PAD', 'L-STICK'] },
+  { action: COMBAT_CONTROL_LABELS.shot, keys: ['Z', 'J', 'SPACE'], pad: ['A', 'RT'] },
+  { action: COMBAT_CONTROL_LABELS.bomb, keys: ['X', 'K'], pad: ['B', 'X'] },
+  { action: COMBAT_CONTROL_LABELS.dodge, keys: ['SHIFT'], pad: ['LB', 'LT', 'RB'] },
+  { action: COMBAT_CONTROL_LABELS.avionics, keys: ['V', 'E'], pad: ['Y', 'VIEW', 'L3'] },
+  { action: COMBAT_CONTROL_LABELS.autofire, keys: ['T', 'TAB'], pad: [] },
+  { action: COMBAT_CONTROL_LABELS.pause, keys: ['ESC', 'P'], pad: ['MENU'] },
 ];
 
 export const MENU_CONTROLS: readonly ControlRow[] = [
