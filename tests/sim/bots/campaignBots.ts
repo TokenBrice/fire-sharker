@@ -1047,14 +1047,15 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
  * Frozen v0.6 per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot,
  * `GOLDEN_SECTOR_SEEDS`). Asserted across Node, Chromium, and Firefox so any cross-engine
  * determinism drift fails immediately even if all engines drift identically.
+ * Re-frozen for Wave 2A (`STATE_SCHEMA` v5: splines, formations, scroll_map, linked turrets).
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0xe7ca62f7,
-  sec_2_azure_armada: 0x3583927c,
-  sec_3_foundry_rail: 0x47ad7d5f,
-  sec_4_scorched_dune: 0xdc45d4d3,
-  sec_5_frostbound_perimeter: 0xa37c17b9,
-  sec_6_sky_citadel: 0x8bf5db35,
+  sec_1_emerald_foothills: 0x8fe7e13c,
+  sec_2_azure_armada: 0xaa6e24a5,
+  sec_3_foundry_rail: 0x4dcf4386,
+  sec_4_scorched_dune: 0xf1ae4000,
+  sec_5_frostbound_perimeter: 0xf816b08c,
+  sec_6_sky_citadel: 0xd657fa40,
 };
 
 export interface SectorGoldenReplayOptions {
