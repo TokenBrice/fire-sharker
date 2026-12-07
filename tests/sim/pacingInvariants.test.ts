@@ -56,9 +56,9 @@ const EXPECTED_COMBAT_HP_SCALE: Readonly<Record<SectorId, number>> = {
 };
 
 const PAR_LEVEL_BY_SECTOR: Readonly<Record<SectorId, WeaponLevel>> = {
-  sec_1_emerald_foothills: 2,
-  sec_2_azure_armada: 3,
-  sec_3_foundry_rail: 4,
+  sec_1_emerald_foothills: 3,
+  sec_2_azure_armada: 4,
+  sec_3_foundry_rail: 5,
   sec_4_scorched_dune: 5,
   sec_5_frostbound_perimeter: 6,
   sec_6_sky_citadel: 6,

@@ -22,6 +22,7 @@ import {
   SQUADRON_SAVE_KEY,
   TauriFileStorage,
   UPGRADE_FALLBACK_WARNING,
+  WRITER_BUILD_V3,
   createDefaultSquadronSave,
   createDefaultSquadronSaveV3,
   createStorageAdapter,
@@ -30,6 +31,7 @@ import {
   exportSaveJsonV3,
   importSaveJsonV3,
   migrateCheckpoint,
+  migrateLegacyWeaponId,
   migrateSquadronSave,
   type StorageAdapter,
 } from '../../src/platform/storage';
@@ -935,8 +937,8 @@ describe.each(backends)('$name', ({ open }) => {
 /* ------------------------------------------------------------------ */
 
 describe('migrateSquadronSave / migrateCheckpoint — Phase 2 fixes', () => {
-  it('unlocks all 5 v0.4 starter weapons by default and unions them into old saves', () => {
-    const allStarter = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail'];
+  it('unlocks all 5 v0.5 starter weapons by default and unions them into old saves', () => {
+    const allStarter = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
     expect(createDefaultSquadronSave().unlockedWeapons).toEqual(allStarter);
     expect(migrateSquadronSave({ schemaVersion: 1 })?.unlockedWeapons).toEqual(allStarter);
     expect(migrateSquadronSave({ schemaVersion: 1, unlockedWeapons: ['wpn_spread'] })?.unlockedWeapons).toEqual(
@@ -1754,9 +1756,11 @@ describe('v0.4 V3 production storage defaults, round-trip & export/import', () =
   it('createDefaultSquadronSaveV3 initializes all 5 starter weapons, 0 Salvage, and clean Mirror ranks', () => {
     const fresh = createDefaultSquadronSaveV3();
     expect(fresh.schemaVersion).toBe(3);
+    expect(fresh.writerBuild).toBe(WRITER_BUILD_V3);
+    expect(WRITER_BUILD_V3).toBe('0.5.0');
     expect(fresh.salvage).toBe(0);
     expect(fresh.unlockedAirframes).toEqual(['chassis_balanced']);
-    expect(fresh.unlockedWeapons).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']);
+    expect(fresh.unlockedWeapons).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']);
     expect(Object.values(fresh.mirrorRanks).every((r) => r === 0)).toBe(true);
     expect(fresh.p1Loadout).toEqual({
       airframeId: 'chassis_balanced',
@@ -1788,5 +1792,66 @@ describe('v0.4 V3 production storage defaults, round-trip & export/import', () =
     } finally {
       storage.close();
     }
+  });
+
+  it('losslessly migrates real serialized v0.4 V2 JSON (wpn_rail -> wpn_flamer, mastery_rail_n1..5, dual-key Math.max merge, prototype-key rejection)', () => {
+    expect(migrateLegacyWeaponId('wpn_rail')).toBe('wpn_flamer');
+    expect(migrateLegacyWeaponId('toString')).toBeNull();
+    expect(migrateLegacyWeaponId('constructor')).toBeNull();
+    expect(migrateLegacyWeaponId('__proto__')).toBeNull();
+
+    const rawV04Json = JSON.stringify({
+      schemaVersion: 2,
+      writerBuild: '0.4.0',
+      salvage: 650,
+      unlockedWeapons: ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail'],
+      p1Loadout: {
+        airframeId: 'chassis_balanced',
+        primaryWeaponId: 'wpn_rail',
+        primaryEvolutionId: null,
+        secondaryWeaponId: 'wpn_beam',
+        secondaryEvolutionId: null,
+        modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
+      },
+      p2Loadout: {
+        airframeId: 'chassis_balanced',
+        primaryWeaponId: 'toString',
+        primaryEvolutionId: null,
+        secondaryWeaponId: 'constructor',
+        secondaryEvolutionId: null,
+        modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
+      },
+      weaponMastery: {
+        wpn_rail: {
+          xp: 1200,
+          unlockedNodeIds: ['mastery_rail_n1', 'mastery_rail_n2', 'mastery_rail_n3', 'mastery_rail_n4', 'mastery_rail_n5'],
+        },
+        wpn_flamer: {
+          xp: 450,
+          unlockedNodeIds: ['mastery_flamer_n1'],
+        },
+        toString: { xp: 9999, unlockedNodeIds: ['mastery_spread_n1'] },
+        constructor: { xp: 8888, unlockedNodeIds: ['mastery_beam_n1'] },
+      },
+    });
+
+    const migrated = migrateSquadronSave(JSON.parse(rawV04Json))!;
+    expect(migrated).not.toBeNull();
+    expect(migrated.p1Loadout.primaryWeaponId).toBe('wpn_flamer');
+    expect(migrated.p2Loadout.primaryWeaponId).toBe('wpn_spread'); // fallback after rejecting prototype key 'toString'
+    expect(migrated.p2Loadout.secondaryWeaponId).toBeNull(); // rejected 'constructor'
+    expect(migrated.unlockedWeapons).toContain('wpn_flamer');
+    expect(migrated.unlockedWeapons).not.toContain('wpn_rail' as never);
+    // Dual-key Math.max merge: max(1200, 450) = 1200, all 5 mastery_rail_n1..5 remapped to mastery_flamer_n1..5.
+    expect(migrated.weaponMastery.wpn_flamer.xp).toBe(1200);
+    expect(migrated.weaponMastery.wpn_flamer.unlockedNodeIds).toEqual([
+      'mastery_flamer_n1',
+      'mastery_flamer_n2',
+      'mastery_flamer_n3',
+      'mastery_flamer_n4',
+      'mastery_flamer_n5',
+    ]);
+    expect(Object.hasOwn(migrated.weaponMastery, 'toString')).toBe(false);
+    expect(Object.hasOwn(migrated.weaponMastery, 'constructor')).toBe(false);
   });
 });

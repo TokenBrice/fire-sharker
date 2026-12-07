@@ -73,7 +73,7 @@ import { initSectorTimeline, spawnEnemyFromEvent } from '@sim/systems/timeline';
 import { createStarterPilotLoadout, runCampaignBot } from './bots/campaignBots';
 
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
-const ALL_FIVE_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail'];
+const ALL_FIVE_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
 const S5_AND_S6: readonly SectorId[] = ['sec_5_frostbound_perimeter', 'sec_6_sky_citadel'];
 const BASELINE_MIN_TICKS = 10_800;
 const BASELINE_MAX_TICKS = 16_200;
@@ -587,8 +587,8 @@ describe('WT4A Isolated S5 & S6 Timing Gates (Baseline 9,900–11,400 / Mastered
             seed,
             startSectorId: sectorId,
             p1WeaponId: weaponId,
-            // v0.4 Lv 1->6 P-curve ([2,3,4,5,6]) reaches S5/S6 at Lv 4-5 in Campaign; pre-W2 isolated S5/S6 starts at Lv 3 until WT2A updates boss HP.
-            startWeaponLevel: 3,
+            // v0.5 Lv 1->6 P-curve ([1,2,3,4,5]) reaches S5/S6 at Lv 6 Par in Campaign; isolated S5/S6 baseline starts at Lv 4 (2 tiers below Par).
+            startWeaponLevel: 4,
           });
           const label = `${sectorId} baseline ${weaponId} seed=${seed}`;
           expect(res.world.phase, label).toBe('Victory');
@@ -1326,7 +1326,7 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
         expect(bIdx).toBeGreaterThanOrEqual(0);
       }
     }
-    expect(SIM_SCHEMA_VERSION).toBe(4);
+    expect(SIM_SCHEMA_VERSION).toBe(5);
   });
 });
 

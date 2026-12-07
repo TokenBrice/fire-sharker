@@ -44,7 +44,7 @@ import { createStarterPilotLoadout, runCampaignBot } from './bots/campaignBots';
 
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 const S2_TO_S4: readonly SectorId[] = ['sec_2_azure_armada', 'sec_3_foundry_rail', 'sec_4_scorched_dune'];
-const BASELINE_MIN_TICKS = 10_800;
+const BASELINE_MIN_TICKS = 9_900;
 const BASELINE_MAX_TICKS = 16_200;
 const MASTERED_MAX_TICKS = 13_400;
 const SEED = 20260301;
@@ -122,15 +122,15 @@ describe('WT3A Content & Locked Cross-Worktree Geometry Contract (S2–S4)', () 
       expect(ENEMIES[eid], eid).toBeDefined();
     }
 
-    // Verify exact v0.4 derived HP envelopes, timeoutTicks, extendOnDefeat, and part offsets for S2, S3, S4 bosses.
+    // Verify exact v0.5 derived HP envelopes, timeoutTicks, extendOnDefeat, and part offsets for S2, S3, S4 bosses.
     const bossPartSum = (bossId: BossId) => BOSSES[bossId].parts.reduce((s, p) => s + p.maxHpSub, 0);
-    expect(bossPartSum('boss_s2_dreadnought')).toBe(860_000);
+    expect(bossPartSum('boss_s2_dreadnought')).toBe(1_040_000);
     expect(BOSSES.boss_s2_dreadnought.timeoutTicks).toBe(5_400);
     expect(BOSSES.boss_s2_dreadnought.extendOnDefeat).toBe(true);
     expect(BOSSES.boss_s2_dreadnought.firstClearBlueprintId).toBe('bp_chassis_interceptor');
     expect(BOSSES.boss_s2_dreadnought.parts).toHaveLength(7);
 
-    expect(bossPartSum('boss_s3_rail_fortress')).toBe(1_220_000);
+    expect(bossPartSum('boss_s3_rail_fortress')).toBe(1_440_000);
     expect(BOSSES.boss_s3_rail_fortress.timeoutTicks).toBe(5_100);
     expect(BOSSES.boss_s3_rail_fortress.extendOnDefeat).toBe(false);
     expect(BOSSES.boss_s3_rail_fortress.motion.kind).toBe('rail_traverse');

@@ -38,10 +38,10 @@ import { bankCurrentSectorRewards } from '@sim/systems/economy';
 /* ------------------------------------------------------------------ */
 
 const BOSS_ID = 'boss_s1_colossus' as const;
-const CORE_HP_SUB = 340_000;
-const TURRET_HP_SUB = 55_000;
+const CORE_HP_SUB = 420_000;
+const TURRET_HP_SUB = 65_000;
 const SOLO_TOTAL_HP_SUB = CORE_HP_SUB + 4 * TURRET_HP_SUB;
-const COLOSSUS_BOMB_CAP_SUB = 25_200;
+const COLOSSUS_BOMB_CAP_SUB = 30_600;
 const COLOSSUS_TURRET_SALVAGE = 4;
 const COLOSSUS_CORE_SALVAGE = 185;
 const COLOSSUS_TIMEOUT_SALVAGE = 92;
@@ -183,26 +183,26 @@ function detonateBomb(world: WorldState): void {
 /* ------------------------------------------------------------------ */
 
 describe('boss HP reconciliation', () => {
-  it('solo Colossus is 340_000 core + 4 x 55_000 turrets = 560_000 SubHp (5,600 HP)', () => {
+  it('solo Colossus is 420_000 core + 4 x 65_000 turrets = 680_000 SubHp (6,800 HP)', () => {
     const world = spawnBossWorld('solo');
     expect(coreSlot(world).maxHpSub).toBe(CORE_HP_SUB);
     expect(world.boss.coreMaxHpSub).toBe(CORE_HP_SUB);
     expect(turretSlots(world).map((t) => t.maxHpSub)).toEqual([TURRET_HP_SUB, TURRET_HP_SUB, TURRET_HP_SUB, TURRET_HP_SUB]);
     expect(world.boss.totalHardpoints).toBe(4);
     expect(totalBossHpSub(world)).toBe(SOLO_TOTAL_HP_SUB);
-    expect(divTrunc(totalBossHpSub(world), 100)).toBe(5_600);
+    expect(divTrunc(totalBossHpSub(world), 100)).toBe(6_800);
   });
 
-  it('co-op scales every part by 1.8x to 1_008_000 SubHp (10,080 HP) with identical bullet counts', () => {
+  it('co-op scales every part by 1.8x to 1_224_000 SubHp (12,240 HP) with identical bullet counts', () => {
     const bossDef = CONTENT_REGISTRY.bosses[BOSS_ID];
     expect(bossDef.coopHpScaleBps).toBe(COOP_BOSS_HP_SCALE_BPS);
 
     const coop = spawnBossWorld('coop');
-    expect(coreSlot(coop).maxHpSub).toBe(612_000);
-    expect(coop.boss.coreMaxHpSub).toBe(612_000);
-    expect(turretSlots(coop).map((t) => t.maxHpSub)).toEqual([99_000, 99_000, 99_000, 99_000]);
-    expect(totalBossHpSub(coop)).toBe(1_008_000);
-    expect(divTrunc(totalBossHpSub(coop), 100)).toBe(10_080);
+    expect(coreSlot(coop).maxHpSub).toBe(756_000);
+    expect(coop.boss.coreMaxHpSub).toBe(756_000);
+    expect(turretSlots(coop).map((t) => t.maxHpSub)).toEqual([117_000, 117_000, 117_000, 117_000]);
+    expect(totalBossHpSub(coop)).toBe(1_224_000);
+    expect(divTrunc(totalBossHpSub(coop), 100)).toBe(12_240);
 
     const profile = (world: WorldState): number[] => {
       const out: number[] = [];
@@ -325,7 +325,7 @@ describe('tick-start core armor', () => {
 /* ------------------------------------------------------------------ */
 
 describe('hardpoints-first bomb budget', () => {
-  it('spends the budget on turrets in declaration order before the core and never exceeds 25_200 (4.5% cap)', () => {
+  it('spends the budget on turrets in declaration order before the core and never exceeds 30_600 (4.5% cap)', () => {
     const world = spawnBossWorld('solo');
     snapshotBossArmorAtTickStart(world);
     detonateBomb(world);
@@ -349,10 +349,10 @@ describe('hardpoints-first bomb budget', () => {
     let dealt = 0;
     for (let i = 0; i < before.length; i++) dealt += at(before, i) - at(after, i);
 
-    // 4 x 5_000 to the turrets, then 25% of the 5_200 remainder (1_300) into the armored core.
-    expect(dealt).toBe(21_300);
+    // 4 x 5_000 to the turrets, then 25% of the 10_600 remainder (2_650) into the armored core.
+    expect(dealt).toBe(22_650);
     expect(dealt).toBeLessThanOrEqual(COLOSSUS_BOMB_CAP_SUB);
-    expect(coreSlot(world).hpSub).toBe(CORE_HP_SUB - 1_300);
+    expect(coreSlot(world).hpSub).toBe(CORE_HP_SUB - 2_650);
   });
 });
 

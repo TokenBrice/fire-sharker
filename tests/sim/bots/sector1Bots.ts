@@ -740,7 +740,7 @@ function masteredInput(world: WorldState): number {
   const danger = evaluateDanger(world, p, desired);
   if (canBomb(p) && (danger.doomed || bossBombReady(world, p))) return INPUT_BIT.BOMB;
   if (danger.needEvade) return mask | danger.dirMask;
-  return mask | desired;
+  return mask | desired | (bossActive(world) ? INPUT_BIT.FOCUS : 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -776,8 +776,9 @@ function lowHoldInput(world: WorldState): number {
   const desired = lowHoldAim(world, p);
   const danger = evaluateDanger(world, p, desired, LOW_HOLD_MIN_Y_FX);
   if (danger.doomed && canBomb(p)) return INPUT_BIT.BOMB;
+  const focusing = bossActive(world) && !danger.needEvade;
   let dir = danger.needEvade ? danger.dirMask : desired;
   // Never push upward across the 280 px floor.
   if (p.y <= LOW_HOLD_MIN_Y_FX + p.loadout.moveSpeedFx) dir &= ~INPUT_BIT.UP;
-  return INPUT_BIT.FIRE | dir;
+  return INPUT_BIT.FIRE | (focusing ? INPUT_BIT.FOCUS : 0) | dir;
 }

@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   ALL_SIM_INPUT_BITS,
+  ANALOG_TRIGGER_RELEASE_THRESHOLD,
+  ANALOG_TRIGGER_THRESHOLD,
   DEFAULT_STICK_DEADZONE,
   EDGE_LATCH_MASK,
   InputPoller,
   PLATFORM_INPUT_BIT,
+  isLinuxXboxRawPad,
   type GamepadLike,
   type InputPollerOptions,
   type KeyBindings,
@@ -410,11 +413,11 @@ describe('InputPoller — gamepad', () => {
       [[0], FIRE],
       [[7], FIRE],
       [[4], FOCUS],
+      [[5], FOCUS],
       [[6], FOCUS],
       [[1], BOMB],
       [[2], BOMB],
-      [[5], SWAP],
-      [[3], SWAP],
+      [[3], ACTIVE],
       [[10], ACTIVE],
       [[8], ACTIVE],
       [[0, 4, 12], FIRE | FOCUS | UP],
@@ -521,11 +524,11 @@ describe('InputPoller — gamepad', () => {
       p2Source: null,
     });
 
-    // Re-plug a single pad: it becomes P2 again.
+    // Re-plug a single pad: it becomes P2 again (RB/5 -> FOCUS in v0.5).
     h.setPads([makePad(0, [5])]);
     h.poller.update();
     expect(h.poller.getInputSources()).toEqual({ p1: 'keyboard', p2: 'gamepad:0' });
-    expect(h.poller.consumeTickInput(1)).toBe(SWAP);
+    expect(h.poller.consumeTickInput(1)).toBe(FOCUS);
   });
 });
 
@@ -776,5 +779,256 @@ describe('InputPoller — combat source lock (hot-plug during live 2P combat)', 
     locked.poller.setCombatSourceLock(false);
     expect(locked.poller.getInputSources()).toEqual({ p1: 'keyboard', p2: 'gamepad:0' });
     expect(locked.poller.validateCoopInputs().valid).toBe(true);
+  });
+});
+
+function makeCustomPad(opts: {
+  index?: number;
+  buttonCount?: number;
+  pressed?: readonly number[];
+  buttonValues?: Readonly<Record<number, { pressed?: boolean; value: number }>>;
+  axes?: readonly number[];
+  mapping?: string;
+  id?: string;
+}): GamepadLike {
+  const count = opts.buttonCount ?? PAD_BUTTON_COUNT;
+  const pressed = opts.pressed ?? [];
+  const overrides = opts.buttonValues ?? {};
+  const buttons = Array.from({ length: count }, (_, i) => {
+    const ov = overrides[i];
+    if (ov !== undefined) return { pressed: ov.pressed ?? false, value: ov.value };
+    const isPressed = pressed.includes(i);
+    return { pressed: isPressed, value: isPressed ? 1 : 0 };
+  });
+  return {
+    index: opts.index ?? 0,
+    connected: true,
+    buttons,
+    axes: opts.axes ?? [0, 0],
+    ...(opts.mapping !== undefined ? { mapping: opts.mapping } : {}),
+    ...(opts.id !== undefined ? { id: opts.id } : {}),
+  };
+}
+
+describe('InputPoller — v0.5 Controller FOCUS & Linux Evdev Hardening', () => {
+  it('enforces standard analog trigger hysteresis (0.14 off, 0.15 on, 0.10 held, 0.09 off) on LT(6) & RT(7)', () => {
+    expect(ANALOG_TRIGGER_THRESHOLD).toBe(0.15);
+    expect(ANALOG_TRIGGER_RELEASE_THRESHOLD).toBe(0.10);
+
+    const h = makeHarness();
+    h.poller.setMode('solo');
+
+    // LT (button 6 -> FOCUS): 0.14 stays off, 0.15 engages, 0.10 stays held, 0.09 releases.
+    h.setPads([makeCustomPad({ mapping: 'standard', buttonValues: { 6: { pressed: false, value: 0.14 } } })]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    h.setPads([makeCustomPad({ mapping: 'standard', buttonValues: { 6: { pressed: false, value: 0.15 } } })]);
+    expect(h.poller.consumeTickInput(0)).toBe(FOCUS);
+
+    h.setPads([makeCustomPad({ mapping: 'standard', buttonValues: { 6: { pressed: false, value: 0.10 } } })]);
+    expect(h.poller.consumeTickInput(0)).toBe(FOCUS);
+
+    h.setPads([makeCustomPad({ mapping: 'standard', buttonValues: { 6: { pressed: false, value: 0.09 } } })]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    // Must reach >= 0.15 again to re-engage (0.12 does not re-engage).
+    h.setPads([makeCustomPad({ mapping: 'standard', buttonValues: { 6: { pressed: false, value: 0.12 } } })]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    // RT (button 7 -> FIRE): same hysteresis + digital fallback (pressed=true, value=0).
+    h.setPads([makeCustomPad({ mapping: 'standard', buttonValues: { 7: { pressed: false, value: 0.14 } } })]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    h.setPads([makeCustomPad({ mapping: 'standard', buttonValues: { 7: { pressed: false, value: 0.15 } } })]);
+    expect(h.poller.consumeTickInput(0)).toBe(FIRE);
+
+    h.setPads([makeCustomPad({ mapping: 'standard', buttonValues: { 7: { pressed: false, value: 0.10 } } })]);
+    expect(h.poller.consumeTickInput(0)).toBe(FIRE);
+
+    h.setPads([makeCustomPad({ mapping: 'standard', buttonValues: { 7: { pressed: false, value: 0.09 } } })]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    h.setPads([makeCustomPad({ mapping: 'standard', buttonValues: { 7: { pressed: true, value: 0 } } })]);
+    expect(h.poller.consumeTickInput(0)).toBe(FIRE);
+  });
+
+  it('strictly detects Linux Xbox raw evdev pads via isLinuxXboxRawPad and excludes standard/generic/DualSense pads', () => {
+    // True positives: Linux raw Xbox evdev layouts (8 axes + 11/15 buttons, or Xbox/xpad id + >=6 axes).
+    expect(isLinuxXboxRawPad(makeCustomPad({ mapping: '', buttonCount: 11, axes: [0, 0, 0, 0, 0, 0, 0, 0] }))).toBe(true);
+    expect(isLinuxXboxRawPad(makeCustomPad({ mapping: '', buttonCount: 15, axes: [0, 0, -1, 0, 0, -1, 0, 0] }))).toBe(true);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 14,
+          axes: [0, 0, 0, 0, 0, 0],
+          id: 'Microsoft X-Box One pad (Vendor: 045e Product: 02ea)',
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 12,
+          axes: [0, 0, 0, 0, 0, 0],
+          id: 'xpadneo Xbox Wireless Controller',
+        }),
+      ),
+    ).toBe(true);
+
+    // True negatives: standard mapping, missing mapping, generic 6-axis DirectInput, DualSense/DualShock raw.
+    expect(isLinuxXboxRawPad(makeCustomPad({ mapping: 'standard', buttonCount: 11, axes: [0, 0, 0, 0, 0, 0, 0, 0] }))).toBe(false);
+    expect(isLinuxXboxRawPad(makeCustomPad({ buttonCount: 11, axes: [0, 0, 0, 0, 0, 0, 0, 0] }))).toBe(false);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 12,
+          axes: [0, 0, 0, 0, 0, 0],
+          id: 'Generic USB Joystick (Vendor: 0079 Product: 0006)',
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isLinuxXboxRawPad(
+        makeCustomPad({
+          mapping: '',
+          buttonCount: 14,
+          axes: [0, 0, 0, 0, 0, 0],
+          id: 'Sony Interactive Entertainment DualSense Wireless Controller',
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('calibrates Linux Xbox raw LT/RT axes[2]/[5], reads axes[6..7] hat, maps Pause to buttons[7] (not L3 buttons[9]), and suppresses raw axes on clearHeldUntilRelease()', () => {
+    const h = makeHarness();
+    h.poller.setMode('solo');
+
+    const rawPad = (axes: readonly number[], pressed: readonly number[] = []): GamepadLike =>
+      makeCustomPad({
+        index: 0,
+        mapping: '',
+        buttonCount: 11,
+        axes,
+        pressed,
+        id: 'Microsoft X-Box 360 pad',
+      });
+
+    // 1. Untouched Linux evdev kernel default (axes[2]=0.0, axes[5]=0.0): MUST NOT misfire!
+    h.setPads([rawPad([0, 0, 0, 0, 0, 0, 0, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    // Uncalibrated pull > 0.25 engages FOCUS / FIRE cleanly.
+    h.setPads([rawPad([0, 0, 0.3, 0, 0, 0.3, 0, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(FOCUS | FIRE);
+
+    // 2. Resting -1.0 calibrates LT/RT (< -0.5) and reads 0 (no misfire).
+    h.setPads([rawPad([0, 0, -1, 0, 0, -1, 0, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    // Calibrated threshold is > -0.65: -0.66 stays off, -0.64 engages!
+    h.setPads([rawPad([0, 0, -0.66, 0, 0, -0.66, 0, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    h.setPads([rawPad([0, 0, -0.64, 0, 0, -0.64, 0, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(FOCUS | FIRE);
+
+    // 3. D-pad hat on axes[6..7] maps to LEFT / RIGHT / UP / DOWN.
+    h.setPads([rawPad([0, 0, -1, 0, 0, -1, -1, -1])]);
+    expect(h.poller.consumeTickInput(0)).toBe(LEFT | UP);
+    h.setPads([rawPad([0, 0, -1, 0, 0, -1, 1, 1])]);
+    expect(h.poller.consumeTickInput(0)).toBe(RIGHT | DOWN);
+
+    // 4. Pause is buttons[7] (Start); buttons[9] (L3 on Xbox raw) MUST NOT pause!
+    h.setPads([rawPad([0, 0, -1, 0, 0, -1, 0, 0], [9])]);
+    h.poller.update();
+    expect(h.pause).toHaveBeenCalledTimes(0);
+
+    h.setPads([rawPad([0, 0, -1, 0, 0, -1, 0, 0], [7])]);
+    h.poller.update();
+    expect(h.pause).toHaveBeenCalledTimes(1);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    // 5. clearHeldUntilRelease() suppresses held raw trigger & hat axis bits until released!
+    h.setPads([rawPad([0, 0, 0.5, 0, 0, 0.5, -1, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(FOCUS | FIRE | LEFT);
+
+    h.poller.clearHeldUntilRelease();
+    // Still physically held -> suppressed!
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+    // Releasing LT & hat lifts suppression for them while RT remains suppressed.
+    h.setPads([rawPad([0, 0, -1, 0, 0, 0.5, 0, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+    // Re-pulling LT works while RT is still suppressed until released.
+    h.setPads([rawPad([0, 0, 0.5, 0, 0, 0.5, 0, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(FOCUS);
+    // Releasing RT then re-pulling restores FIRE.
+    h.setPads([rawPad([0, 0, -1, 0, 0, -1, 0, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+    h.setPads([rawPad([0, 0, -1, 0, 0, 0.5, 0, 0])]);
+    expect(h.poller.consumeTickInput(0)).toBe(FIRE);
+  });
+
+  it('keeps generic 6-axis & DualSense raw pads out of Xbox axis calibration and never pauses on R2 (buttons[7])', () => {
+    const h = makeHarness();
+    h.poller.setMode('solo');
+
+    const dualSenseRaw = (axes: readonly number[], pressed: readonly number[] = []): GamepadLike =>
+      makeCustomPad({
+        index: 0,
+        mapping: '',
+        buttonCount: 14,
+        axes,
+        pressed,
+        id: 'Sony Interactive Entertainment DualSense Wireless Controller',
+      });
+
+    // Right-stick deflection on axes[2]/[5] MUST NOT trigger FOCUS/FIRE.
+    h.setPads([dualSenseRaw([0, 0, -1, 0, 0, -1])]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+    h.setPads([dualSenseRaw([0, 0, 0.9, 0, 0, 0.9])]);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+
+    // R2 (buttons[7]) fires weapon and MUST NOT trigger Pause; buttons[9] triggers Pause.
+    h.setPads([dualSenseRaw([0, 0, 0, 0, 0, 0], [7])]);
+    expect(h.poller.consumeTickInput(0)).toBe(FIRE);
+    expect(h.pause).toHaveBeenCalledTimes(0);
+
+    h.setPads([dualSenseRaw([0, 0, 0, 0, 0, 0], [9])]);
+    h.poller.update();
+    expect(h.pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes pads at OS index 2+ to P1 in solo mode (both held state and edge-latched actions)', () => {
+    const h = makeHarness();
+    h.poller.setMode('solo');
+
+    // Virtual HID devices occupy slots 0 & 1 (null/disconnected); real controller is at index 2 and 3.
+    h.setPads([null, null, makeCustomPad({ index: 2, mapping: 'standard', pressed: [5, 0] })]);
+    expect(h.poller.consumeTickInput(0)).toBe(FOCUS | FIRE);
+
+    // Edge-latched BOMB and ACTIVE (Y = 3) pressed + released between ticks from slot 3.
+    h.setPads([null, null, null, makeCustomPad({ index: 3, mapping: 'standard', pressed: [1, 3] })]);
+    h.poller.update();
+    h.setPads([null, null, null, makeCustomPad({ index: 3, mapping: 'standard', pressed: [] })]);
+    h.poller.update();
+    expect(h.poller.consumeTickInput(0)).toBe(BOMB | ACTIVE);
+    expect(h.poller.consumeTickInput(0)).toBe(0);
+  });
+
+  it('deduplicates simultaneous Pause presses across two pads within the same poll frame', () => {
+    const h = makeHarness();
+    h.setPads([makePad(0, [9]), makePad(1, [9])]);
+    h.poller.update();
+    expect(h.pause).toHaveBeenCalledTimes(1);
+
+    // Releasing both and pressing again fires once more.
+    h.setPads([makePad(0), makePad(1)]);
+    h.poller.update();
+    h.setPads([makePad(0, [9]), makePad(1, [9])]);
+    h.poller.update();
+    expect(h.pause).toHaveBeenCalledTimes(2);
   });
 });

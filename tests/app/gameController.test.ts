@@ -303,9 +303,9 @@ describe('GameController Phase 1 committee regression suite', () => {
 
     // A different weapon replaces Primary and keeps single focused weapon.
     c.openTitle();
-    c.startSortie({ p1PrimaryWeapon: 'wpn_rail' });
+    c.startSortie({ p1PrimaryWeapon: 'wpn_flamer' });
     loadout = dbg.getWorldState()!.players[0].loadout;
-    expect(loadout.primaryWeaponId).toBe('wpn_rail');
+    expect(loadout.primaryWeaponId).toBe('wpn_flamer');
     expect(loadout.secondaryWeaponId).toBeNull();
 
     // Same weapon as Primary: deploys cleanly with null secondary.
@@ -809,7 +809,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     // 4. Direct setLoadout enforces airframe ownership & single-weapon invariant (secondaryWeaponId always null)!
     playUi.mockClear();
     c.setLoadout(0, { airframeId: 'chassis_phantom' }); // locked -> rejected
-    c.setLoadout(0, { secondaryWeaponId: 'wpn_rail' }); // non-null secondary -> rejected
+    c.setLoadout(0, { secondaryWeaponId: 'wpn_flamer' }); // non-null secondary -> rejected
     await internal.storageQueue;
     durable = (await internal.storage!.loadSquadron())!;
     expect(durable.p1Loadout.airframeId).toBe('chassis_interceptor');
@@ -818,10 +818,10 @@ describe('GameController Phase 1 committee regression suite', () => {
 
     // Setting primary weapon succeeds and keeps secondaryWeaponId === null.
     playUi.mockClear();
-    c.setLoadout(0, { primaryWeaponId: 'wpn_rail' });
+    c.setLoadout(0, { primaryWeaponId: 'wpn_flamer' });
     await internal.storageQueue;
     durable = (await internal.storage!.loadSquadron())!;
-    expect(durable.p1Loadout.primaryWeaponId).toBe('wpn_rail');
+    expect(durable.p1Loadout.primaryWeaponId).toBe('wpn_flamer');
     expect(durable.p1Loadout.secondaryWeaponId).toBeNull();
     expect(playUi).not.toHaveBeenCalledWith('ui_error');
 
@@ -1658,43 +1658,44 @@ describe('GameController Phase 1 committee regression suite', () => {
     const internal = c as unknown as ControllerInternals;
     const playUi = vi.spyOn(internal.audio, 'playUi');
 
-    // Seed Boss Practice (S1 & S5) + Act II Cipher (ZERO Squadron Rank gate in v0.4!).
+    // Seed Boss Practice (S1, S4 & S5) + Act II Cipher (ZERO Squadron Rank gate!).
     await internal.storage!.commitHangarMutation((s) => ({
       ...s,
-      unlockedBossPractice: ['boss_s1_colossus', 'boss_s5_cryo_carrier'],
+      unlockedBossPractice: ['boss_s1_colossus', 'boss_s4_twin_leviathan', 'boss_s5_cryo_carrier'],
       unlockedActCiphers: 1,
     }));
     c.setLoadout(0, {});
     await internal.storageQueue;
 
-    // 1. Boss Practice S5 par is Lv 5: weaponLevel < 5 is rejected, while Phases 1..3 & Lv 5..6 are immediately allowed!
+    // 1. Boss Practice S5 par is Lv 6 in v0.5: weaponLevel < 6 is rejected, while Lv 6 is allowed!
     playUi.mockClear();
     c.startSortie({
       mode: 'solo',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s5_cryo_carrier', phase: 3, weaponLevel: 4 },
+      sortie: { kind: 'boss_practice', bossId: 'boss_s5_cryo_carrier', phase: 3, weaponLevel: 5 },
     });
     expect(dbg.getWorldState()).toBeNull();
     expect(playUi).toHaveBeenCalledWith('ui_error');
 
-    // Boss Practice S5 Phase 3 at Lv 5 initializes PAR pips (4) and ignores opts.startWeaponLevel = 6!
+    // Boss Practice S4 Phase 2 at par Lv 5 initializes PAR pips (3) and ignores opts.startWeaponLevel = 6!
     c.startSortie({
       mode: 'solo',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s5_cryo_carrier', phase: 3, weaponLevel: 5 },
+      sortie: { kind: 'boss_practice', bossId: 'boss_s4_twin_leviathan', phase: 2, weaponLevel: 5 },
       startWeaponLevel: 6,
     });
-    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(5);
-    expect(dbg.getWorldState()!.players[0].pProgress).toBe(PAR_BUILD_BY_SECTOR[4].parPips);
-    expect(dbg.getWorldState()!.rules.practicePhase).toBe(3);
+    expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(PAR_BUILD_BY_SECTOR[3].parWeaponLevel);
+    expect(dbg.getWorldState()!.players[0].pProgress).toBe(PAR_BUILD_BY_SECTOR[3].parPips);
+    expect(dbg.getWorldState()!.rules.practicePhase).toBe(2);
     c.openTitle();
 
-    // Boss Practice S5 Phase 2 at Lv 6 is allowed immediately (pProgress = 0 at MAX).
+    // Boss Practice S5 Phase 3 at Lv 6 is allowed immediately (pProgress = 0 at MAX).
     c.startSortie({
       mode: 'solo',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s5_cryo_carrier', phase: 2, weaponLevel: 6 },
+      sortie: { kind: 'boss_practice', bossId: 'boss_s5_cryo_carrier', phase: 3, weaponLevel: 6 },
       startWeaponLevel: 1,
     });
     expect(dbg.getWorldState()!.players[0].weaponLevel).toBe(6);
     expect(dbg.getWorldState()!.players[0].pProgress).toBe(0);
+    expect(dbg.getWorldState()!.rules.practicePhase).toBe(3);
     c.openTitle();
 
     // 2. Act II Drop-In ignores opts.startWeaponLevel = 1 and launches strictly at PAR S3 Lv 4 (+1 pip)!
@@ -1786,7 +1787,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     c.armContract('contract_ghost_flight');
     c.upgradeMirrorNode('mirror_graze_collector');
     c.upgradeMirrorNode('mirror_rerolls');
-    c.setLoadout(0, { primaryWeaponId: 'wpn_rail' });
+    c.setLoadout(0, { primaryWeaponId: 'wpn_flamer' });
     c.equipLivery(0, 'livery_amber');
     c.startSortie({ mode: 'solo' });
 
@@ -1801,7 +1802,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     const world = dbg.getWorldState()!;
     expect(world).not.toBeNull();
     expect(world.rules.armedContractId).toBe('contract_ghost_flight');
-    expect(world.players[0].loadout.primaryWeaponId).toBe('wpn_rail');
+    expect(world.players[0].loadout.primaryWeaponId).toBe('wpn_flamer');
     expect(world.players[0].loadout.secondaryWeaponId).toBeNull();
     expect(world.retrofitOffer.sharedRerollsRemaining).toBe(1);
     expect(internal.activeLaunchSpec?.mirrorRanks?.mirror_graze_collector).toBe(1);
@@ -2084,7 +2085,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(snap.hasResumableCheckpoint).toBe(false);
     expect(snap.saveV3.schemaVersion).toBe(3);
     expect(snap.saveV3.salvage).toBe(0);
-    expect(snap.saveV3.unlockedWeapons).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']);
+    expect(snap.saveV3.unlockedWeapons).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']);
     expect(snap.saveV3.settings.reducedFlash).toBe(true);
     expect(snap.saveV3.settings.colorBlindMode).toBe('protanopia');
     expect(snap.saveV3.settings.masterVolume).toBe(0.35);
@@ -2343,7 +2344,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     await dbg.seedSaveForTest({ unlockedBossPractice: ['boss_s1_colossus'] });
     c.startSortie({
       mode: 'solo',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 2 },
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: PAR_BUILD_BY_SECTOR[0].parWeaponLevel },
     });
     const pw = dbg.getWorldState()!;
     c.submitDraftPick(0, 'pick_0');
@@ -2372,10 +2373,10 @@ describe('GameController Phase 1 committee regression suite', () => {
       expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
     };
 
-    // 1. Launch Boss Practice S1 (Phase 1, Lv 2), complete PAR draft, then RESTART mid-fight.
+    // 1. Launch Boss Practice S1 (Phase 1, par Lv 3), complete PAR draft, then RESTART mid-fight.
     c.startSortie({
       mode: 'solo',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 2 },
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: PAR_BUILD_BY_SECTOR[0].parWeaponLevel },
     });
     c.submitDraftPick(0, 'pick_0');
     c.restartSortie();
@@ -2394,7 +2395,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     // 3. Relaunch Boss Practice, complete PAR draft, then force VICTORY with Full Dismantle.
     c.startSortie({
       mode: 'solo',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 2 },
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: PAR_BUILD_BY_SECTOR[0].parWeaponLevel },
     });
     c.submitDraftPick(0, 'pick_0');
     await dbg.forceSettleSector1ForTest({ fullDismantle: true });
@@ -2417,14 +2418,14 @@ describe('GameController Phase 1 committee regression suite', () => {
 
     dbg.startDirectCombat({
       mode: 'solo',
-      weapon: 'wpn_rail',
+      weapon: 'wpn_flamer',
       secondaryWeaponId: 'wpn_seeker',
       startWeaponLevel: 6,
       seed: 909,
     });
     const w = dbg.getWorldState()!;
     expect(w.players[0].weaponLevel).toBe(6);
-    expect(w.players[0].loadout.primaryWeaponId).toBe('wpn_rail');
+    expect(w.players[0].loadout.primaryWeaponId).toBe('wpn_flamer');
     expect(w.players[0].loadout.secondaryWeaponId).toBeNull();
   });
 
@@ -2895,21 +2896,51 @@ describe('GameController Phase 1 committee regression suite', () => {
       unlockedBossPractice: ['boss_s1_colossus'],
     });
 
-    // Launch Boss Practice overriding primary to wpn_rail (over saved wpn_spread) while Purist is armed in Hangar.
+    // Launch Boss Practice overriding primary to wpn_flamer (over saved wpn_spread) while Purist is armed in Hangar.
     c.startSortie({
       mode: 'solo',
-      p1PrimaryWeapon: 'wpn_rail',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 2 },
+      p1PrimaryWeapon: 'wpn_flamer',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: PAR_BUILD_BY_SECTOR[0].parWeaponLevel },
     });
     const w = dbg.getWorldState()!;
     internal.stepWorldOnce(w, 0, 0);
     internal.stepWorldOnce(w, 0, 0);
     const snap = dbg.getSnapshot();
-    expect(snap.pilots[0].activeWeaponId).toBe('wpn_rail');
-    expect(snap.pilots[0].primaryWeaponId).toBe('wpn_rail');
+    expect(snap.pilots[0].activeWeaponId).toBe('wpn_flamer');
+    expect(snap.pilots[0].primaryWeaponId).toBe('wpn_flamer');
     expect(snap.pilots[0].activeWeaponSlot).toBe(0);
     expect(snap.pilots[0].secondaryWeaponId).toBeNull();
     // Boss Practice keeps Mirror enabled -> minChargeRechargeTicks MUST be 1,920 (32s), not 2,400 (40s)!
     expect(snap.pilots[0].minChargeRechargeTicks).toBe(1_920);
+  });
+
+  it('v0.5: PilotHudSnapshot.focusHeld tracks live FOCUS input and immediately clears to false when paused', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_flamer', startWeaponLevel: 4, seed: 505 });
+    const w = dbg.getWorldState()!;
+
+    // Rest state: focusHeld is false.
+    internal.stepWorldOnce(w, 0, 0);
+    internal.stepWorldOnce(w, 0, 0);
+    expect(dbg.getSnapshot().pilots[0].focusHeld).toBe(false);
+
+    // Holding FOCUS during Playing phase publishes focusHeld = true on HUD push.
+    internal.stepWorldOnce(w, INPUT_BIT.FOCUS | INPUT_BIT.FIRE, 0);
+    internal.stepWorldOnce(w, INPUT_BIT.FOCUS | INPUT_BIT.FIRE, 0);
+    expect((w.players[0].prevInputMask & INPUT_BIT.FOCUS) !== 0).toBe(true);
+    expect(dbg.getSnapshot().pilots[0].focusHeld).toBe(true);
+
+    // Pausing immediately clears HUD focusHeld to false even though prevInputMask still has FOCUS set.
+    c.setPaused(true);
+    expect(dbg.getSnapshot().pilots[0].focusHeld).toBe(false);
+
+    // Unpausing and stepping without FOCUS keeps focusHeld = false.
+    c.setPaused(false);
+    internal.stepWorldOnce(w, INPUT_BIT.FIRE, 0);
+    internal.stepWorldOnce(w, INPUT_BIT.FIRE, 0);
+    expect(dbg.getSnapshot().pilots[0].focusHeld).toBe(false);
   });
 });

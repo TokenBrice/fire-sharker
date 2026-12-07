@@ -102,7 +102,7 @@ function fullMasteryFor(weaponId: WeaponId): SquadronSaveV2['weaponMastery'] {
     wpn_flame: empty,
     wpn_beam: empty,
     wpn_seeker: empty,
-    wpn_rail: empty,
+    wpn_flamer: empty,
     [weaponId]: { xp: 1_500, unlockedNodeIds: tree.nodes.map((n) => n.id) },
   };
 }

@@ -317,10 +317,10 @@ describe('WT2A — All 6 Evolutions', () => {
   it('evol_beam_arc: primary isArc=false, emits arc_chain with (fromXFx, fromYFx, xFx, yFx, pilot), never re-hits pierced UIDs, boss-part hop <= 12% & <= 1 per shot, rf_arc_extra_hop is non-boss only', () => {
     const world = makeWorld({ p1: makeLoadout('wpn_beam', 'evol_beam_arc'), level: 1, retrofits: ['rf_arc_extra_hop'] });
     const p1 = world.players[0];
-    // Fire one beam volley; assert primary shots keep isArc === false.
+    // Fire one beam volley; Lv 1 fires 1 single core razor with isArc === false.
     stepWeaponsAndWingmen(world, [INPUT_BIT.FIRE, 0], QUIET_REGISTRY);
     const activeShots = world.pools.playerShots.filter((s) => s.active);
-    expect(activeShots.length).toBe(2);
+    expect(activeShots.length).toBe(1);
     for (const s of activeShots) expect(s.isArc).toBe(false);
 
     // Place a single primary shot directly onto an escort near TWO boss turrets and TWO non-boss escorts.
@@ -750,7 +750,7 @@ describe('WT2A — Weapon Mastery Trees & Fixed 1P/2P XP Pool', () => {
         wpn_flame: { xp: 1_500, unlockedNodeIds: [] },
         wpn_beam: { xp: 1_500, unlockedNodeIds: [] },
         wpn_seeker: { xp: 0, unlockedNodeIds: [] },
-        wpn_rail: { xp: 0, unlockedNodeIds: [] },
+        wpn_flamer: { xp: 0, unlockedNodeIds: [] },
       },
     };
     const flameNodes = MASTERY_TREES.wpn_flame.nodes;
@@ -902,11 +902,11 @@ describe('WT2A — 21 Field Retrofits (gating + live sim behaviors)', () => {
     }
     expect(100_000 - ePoint.hpSub).toBeGreaterThan(100_000 - eBase.hpSub);
 
-    // rf_rail_overpierce: +2 extra pierce (base 1 + evol_beam_pierce 2 + overpierce 2 = 5).
+    // rf_rail_overpierce: +2 extra pierce (v0.5 base core 99 + evol_beam_pierce 2 + overpierce 2 = 103).
     const rail = makeWorld({ p1: makeLoadout('wpn_beam', 'evol_beam_pierce'), retrofits: ['rf_rail_overpierce'] });
     stepWeaponsAndWingmen(rail, [INPUT_BIT.FIRE, 0], QUIET_REGISTRY);
     const railShot = rail.pools.playerShots.find((s) => s.active)!;
-    expect(railShot.pierceRemaining).toBe(5);
+    expect(railShot.pierceRemaining).toBe(103);
   });
 
   it('live sim: rf_emp_overclock (+1/bullet within 50 cap), rf_afterburner_wake, rf_dismantle_specialist (+25% hardpoint Salvage, 0 DPS), rf_coop_tether (4s -> 5s beacon)', () => {

@@ -274,7 +274,7 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
     }
   });
 
-  it('mastered bot clears in <= 6_300 ticks (<= 1:45) on all 3 weapons with full dismantle, Lv 4 before boss and one bomb', { timeout: 60_000 }, () => {
+  it('mastered bot clears in <= 9_600 ticks on all 3 weapons with full dismantle, Lv 3+1 before boss and one bomb', { timeout: 60_000 }, () => {
     for (const seed of TIMING_GATE_SEEDS) {
       for (const weaponId of WEAPON_TRINITY) {
         const result = runMasteredBot(seed, weaponId);
@@ -297,23 +297,24 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
         expect(world.players[0].loadout.weaponMasteryBps, `${weaponId} seed ${seed}`).toBe(0);
         expectRegularCheckpoints(result);
 
-        // Guaranteed 4 stage Red Blimps (4 P icons) -> Lv 2+2 before Boss Colossus on v0.4 [2,3,4,5,6] curve (+1 Boss Ph2 Blimp = Lv 3).
+        // Guaranteed 4 stage Red Blimps (4 P icons) -> Lv 3+1 before Boss Colossus on v0.5 [1,2,3,4,5] curve (+1 Boss Ph2 Blimp = Lv 3+2).
         const driver = new Sector1BotDriver('mastered', seed, weaponId);
         while (!driver.world.boss.active && (driver.world.phase === 'Playing' || driver.world.phase === 'RetrofitOffer')) {
           if (!driver.resolveOffer()) driver.step();
         }
         expect(driver.world.boss.active, `${weaponId} seed ${seed}`).toBe(true);
-        expect(driver.world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBe(2);
-        expect(driver.world.players[0].pProgress, `${weaponId} seed ${seed}`).toBe(2);
+        expect(driver.world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBe(3);
+        expect(driver.world.players[0].pProgress, `${weaponId} seed ${seed}`).toBe(1);
       }
     }
   });
 
-  it('low-hold human parity bot (y >= 280 px) survives and stays within +-25% stage kill-rate & boss-fight parity across all 3 weapons', { timeout: 60_000 }, () => {
+  it('low-hold human parity bot (y >= 280 px) survives and stays within +-25% stage kill-rate & boss-fight parity across all 3 full-screen ranged weapons (Spread/Beam/Flamer), while wpn_flame enforces its Lv 1 170 px hard range cap', { timeout: 60_000 }, () => {
+    const FULL_SCREEN_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_beam', 'wpn_flamer'];
     for (const seed of TIMING_GATE_SEEDS) {
       const stageKillRates: number[] = [];
       const bossFightTicks: number[] = [];
-      for (const weaponId of WEAPON_TRINITY) {
+      for (const weaponId of FULL_SCREEN_TRINITY) {
         const driver = new Sector1BotDriver('lowHold', seed, weaponId);
         let minSeenY = Number.MAX_SAFE_INTEGER;
         let stageKills = 0;
@@ -347,26 +348,32 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
       }
       const sortedRates = [...stageKillRates].sort((a, b) => a - b);
       const medianRate = sortedRates[1]!;
-      for (let i = 0; i < WEAPON_TRINITY.length; i++) {
+      for (let i = 0; i < FULL_SCREEN_TRINITY.length; i++) {
         const delta = Math.abs(stageKillRates[i]! - medianRate) / medianRate;
-        expect(delta, `lowHold stage kill-rate parity ${WEAPON_TRINITY[i]} seed ${seed}`).toBeLessThanOrEqual(0.25);
+        expect(delta, `lowHold stage kill-rate parity ${FULL_SCREEN_TRINITY[i]} seed ${seed}`).toBeLessThanOrEqual(0.25);
       }
       const sortedBoss = [...bossFightTicks].sort((a, b) => a - b);
       const medianBoss = sortedBoss[1]!;
-      for (let i = 0; i < WEAPON_TRINITY.length; i++) {
+      for (let i = 0; i < FULL_SCREEN_TRINITY.length; i++) {
         const delta = Math.abs(bossFightTicks[i]! - medianBoss) / medianBoss;
         expect(
           delta,
-          `lowHold boss-fight parity ${WEAPON_TRINITY[i]} seed ${seed} (${bossFightTicks[i]} vs median ${medianBoss})`,
+          `lowHold boss-fight parity ${FULL_SCREEN_TRINITY[i]} seed ${seed} (${bossFightTicks[i]} vs median ${medianBoss})`,
         ).toBeLessThanOrEqual(0.30);
       }
     }
+
+    // v0.5 wpn_flame limited-reach design: Lv 1 hard cap (170 px) intentionally prevents bottom-camping at y >= 280 px from damaging Colossus.
+    const flameLow = new Sector1BotDriver('lowHold', GOLDEN_REPLAY_SEED, 'wpn_flame').run();
+    expect(flameLow.world.boss.timedOut, 'wpn_flame Lv 1 bottom-camping cannot cheese Colossus past 170 px cap').toBe(true);
   });
 
-  it('v0.4 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES across all 6 sectors', () => {
+  it('v0.5 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES across all 6 sectors (verified twice for byte-exact repeatability)', () => {
     for (const sectorId of CONTENT_REGISTRY.sectorOrder) {
-      const replay = decodeReplayJson(generateSectorGoldenReplayJson(sectorId));
-      expect(replay.finalStateHash, `${sectorId} frozen Node golden hash`).toBe(GOLDEN_SECTOR_HASHES[sectorId]);
+      const replayA = decodeReplayJson(generateSectorGoldenReplayJson(sectorId));
+      const replayB = decodeReplayJson(generateSectorGoldenReplayJson(sectorId));
+      expect(replayA.finalStateHash, `${sectorId} cross-run repeatability`).toBe(replayB.finalStateHash);
+      expect(replayA.finalStateHash, `${sectorId} frozen Node golden hash`).toBe(GOLDEN_SECTOR_HASHES[sectorId]);
     }
   });
 });

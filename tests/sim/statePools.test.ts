@@ -276,7 +276,8 @@ function populate(world: WorldState): void {
   world.players[0].retrofits.push('rf_armor_breaker');
   world.players[0].chillTicks = 30;
   world.players[0].chillCdAccumBps = 2_000;
-  world.players[0].railShotCounter = 3;
+  world.players[0].flamerTick = 9;
+  world.players[0].flamerVolleyCounter = 3;
   world.players[0].surplusPCount = 2;
   world.players[0].boons.push({ boonId: 'boon_inferno_cinder_shots', rarity: 'rare', rank: 2 });
   world.players[0].hammers.push({ weaponId: 'wpn_spread', hammerId: 'ham1_spread_flak' });

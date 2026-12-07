@@ -1135,7 +1135,7 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
 
   it('enforces D3 Drop-In maxWeaponLevel = 3 (applyPowerIconToPilot, pIconsRequiredForNextTier, kind: max, beacon recovery) & D4 Drop-In reward rules', () => {
     expect(pIconsRequiredForNextTier(3, 3)).toBe(0);
-    expect(pIconsRequiredForNextTier(2, 3)).toBe(3);
+    expect(pIconsRequiredForNextTier(2, 3)).toBe(2);
 
     const dropInRules: Partial<RunRules> = {
       kind: 'drop_in',
@@ -1152,7 +1152,7 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(p1.weaponLevel).toBe(3);
     expect(applyPowerIconToPilot(p1, 3)).toBe('surplus');
 
-    // Drop P1 to Lv 2, collect 3 P icons (v0.4 [2,3,4,5,6] curve) -> levels to Lv 3 emitting weapon_level_up kind:'max'!
+    // Drop P1 to Lv 2, collect 2 P icons (v0.5 [1,2,3,4,5] curve) -> levels to Lv 3 emitting weapon_level_up kind:'max'!
     p1.weaponLevel = 2;
     p1.pProgress = 0;
     p2.weaponLevel = 2;
@@ -1161,11 +1161,6 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
     expect(p1.weaponLevel).toBe(2);
     expect(p1.pProgress).toBe(1);
-
-    spawnPickup(world, 'power', p1.x, p1.y, 0);
-    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
-    expect(p1.weaponLevel).toBe(2);
-    expect(p1.pProgress).toBe(2);
 
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });

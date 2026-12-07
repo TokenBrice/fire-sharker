@@ -142,7 +142,7 @@ describe('sim/replay schema verification & codecs', () => {
         airframeId: 'chassis_balanced',
         primaryWeaponId: 'wpn_seeker',
         primaryEvolutionId: null,
-        secondaryWeaponId: 'wpn_rail',
+        secondaryWeaponId: 'wpn_flamer',
         secondaryEvolutionId: null,
         modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
       },

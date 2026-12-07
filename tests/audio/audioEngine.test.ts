@@ -26,24 +26,31 @@ import {
   type SequencerTimers,
 } from '@audio/sequencer';
 import {
+  AOE_PULSE_COOLDOWN_S,
   AUDIO_PLAYFIELD_W_FX,
   BEAM_SHOT_COOLDOWN_S,
   BOSS_WARNING_DUCK,
+  FLAMER_SHOT_COOLDOWN_S,
   FLAME_SHOT_COOLDOWN_S,
   GRAZE_COOLDOWN_S,
   LEVEL_UP_COOLDOWN_S,
+  LEVEL_UP_LV2_PITCH,
   LEVEL_UP_LV3_PITCH,
+  LEVEL_UP_LV5_PITCH,
+  LEVEL_UP_PITCH_LADDER,
   MAX_EVENT_PAN,
+  MAX_HIT_BOOST_DB,
   MAX_OVERLAPPING_EXPLOSIONS,
   MAX_PROCS_PER_WINDOW,
   MAX_SHOT_BOOST_DB,
   POWER_STEP_PITCH,
   PROC_WINDOW_S,
-  RAIL_SHOT_COOLDOWN_S,
   SECTOR_CLEAR_BOSS_DELAY_S,
   SEEKER_SHOT_COOLDOWN_S,
+  SHOT_TIER_DB,
   SFX_BANK,
   SfxRouter,
+  aoePulseSfxForKind,
   avionicsSfxForKind,
   bombSfxForKind,
   bossCueSfxForKind,
@@ -491,15 +498,20 @@ describe('SfxRouter v0.2 power escalation', () => {
     expect(res2.triggers.map((t) => t.sfx)).toEqual(['weapon_level_up']);
   });
 
-  it('power_pickup climbs +0 / +4 / +7 semitones by sub-step; surplus adds the bell shimmer', () => {
-    expect([...POWER_STEP_PITCH]).toEqual([0, 4, 7]);
-    expect([0, 1, 2, 5].map((chain) => sfxForEvent(ev('power_pickup', { kind: 'substep', chain }))?.pitch)).toEqual([0, 4, 7, 7]);
+  it('power_pickup climbs 5-step pentatonic +0/+2/+4/+7/+9 st by chain=1..5; substep_near & surplus add bell glints', () => {
+    expect([...POWER_STEP_PITCH]).toEqual([0, 2, 4, 7, 9]);
+    expect([1, 2, 3, 4, 5, 9].map((chain) => sfxForEvent(ev('power_pickup', { kind: 'substep', chain }))?.pitch)).toEqual([
+      0, 2, 4, 7, 9, 9,
+    ]);
+    const near = sfxForEvent(ev('power_pickup', { kind: 'substep_near', chain: 4 }));
+    expect(near).toMatchObject({ id: 'pickup_power_near', pitch: 7 });
+    expect(SFX_BANK.pickup_power_near.steps.some((st) => st.patch === 'sfx_bell')).toBe(true);
     const surplus = sfxForEvent(ev('power_pickup', { kind: 'surplus', value: 1000 }));
     expect(surplus?.id).toBe('pickup_power_surplus');
     expect(SFX_BANK.pickup_power_surplus.steps.some((st) => st.patch === 'sfx_bell')).toBe(true);
   });
 
-  it('weapon_level_up: priority 9 alert, −3 dB / 0.45 s duck, rising sweep + D5→F#5→A5→D6 brass arpeggio', () => {
+  it('weapon_level_up: priority 9 alert, −3 dB / 0.45 s duck, rising sweep + 5-step ascending arpeggio (+0/+2/+5/+7/+12)', () => {
     const def = SFX_BANK.weapon_level_up;
     expect(def.priority).toBe(9);
     expect(def.category).toBe('alert');
@@ -512,8 +524,14 @@ describe('SfxRouter v0.2 power escalation', () => {
     expect(lv2.triggers[0]).toMatchObject({ sfx: 'weapon_level_up', pitch: 0, priority: 9 });
     expect(lv2.ducks).toEqual([{ db: -3, hold: 0.45 }]);
     const lv3 = r.route([ev('weapon_level_up', { kind: 'level', chain: 2, value: 3 })], 1);
-    expect(lv3.triggers[0]?.pitch).toBe(LEVEL_UP_LV3_PITCH);
-    expect(LEVEL_UP_LV3_PITCH).toBeGreaterThan(0);
+    expect(lv3.triggers[0]).toMatchObject({ sfx: 'weapon_level_up', pitch: LEVEL_UP_LV2_PITCH });
+    const lv4 = r.route([ev('weapon_level_up', { kind: 'level', chain: 3, value: 4 })], 2);
+    expect(lv4.triggers[0]).toMatchObject({ sfx: 'weapon_level_up', pitch: LEVEL_UP_LV3_PITCH });
+    const lv5 = r.route([ev('weapon_level_up', { kind: 'level', chain: 4, value: 5 })], 3);
+    expect(lv5.triggers[0]).toMatchObject({ sfx: 'weapon_level_up_hi', pitch: LEVEL_UP_LV5_PITCH });
+    const lv6 = r.route([ev('weapon_level_up', { kind: 'max', chain: 5, value: 6 })], 4);
+    expect(lv6.triggers[0]).toMatchObject({ sfx: 'weapon_level_max', pitch: 0 });
+    expect([...LEVEL_UP_PITCH_LADDER]).toEqual([0, 2, 5, 7, 12]);
   });
 
   it('co-op simultaneous level-up: ONE fanfare when both pilots level up on the same P (global 0.15 s cooldown)', () => {
@@ -559,55 +577,81 @@ describe('SfxRouter v0.2 power escalation', () => {
     expect(Math.max(...def.steps.map((st) => st.at + st.dur))).toBeLessThanOrEqual(0.15);
   });
 
-  it('shot SFX escalate at Lv 3–4: richer shot_*_hi layers, gain capped at +2 dB', () => {
-    for (const [weapon, base, hi] of [
-      ['wpn_spread', 'shot_spread', 'shot_spread_hi'],
-      ['wpn_flame', 'shot_flame', 'shot_flame_hi'],
-      ['wpn_beam', 'shot_beam', 'shot_beam_hi'],
+  it('shot SFX escalate across 3 bands (_lo Lv1–2, _hi Lv3–4, _max Lv5–6) with smooth 6-tier gain capped at +2 dB', () => {
+    for (const [weapon, base, hi, max] of [
+      ['wpn_spread', 'shot_spread', 'shot_spread_hi', 'shot_spread_max'],
+      ['wpn_flame', 'shot_flame', 'shot_flame_hi', 'shot_flame_max'],
+      ['wpn_beam', 'shot_beam', 'shot_beam_hi', 'shot_beam_max'],
     ] as const) {
-      for (const value of [1, 2]) expect(sfxForEvent(ev('player_shot_fired', { weapon, value }))).toMatchObject({ id: base, gain: 1 });
-      const l3 = sfxForEvent(ev('player_shot_fired', { weapon, value: 3 }));
-      const l4 = sfxForEvent(ev('player_shot_fired', { weapon, value: 4 }));
-      expect(l3?.id).toBe(hi);
-      expect(l4?.id).toBe(hi);
-      expect(l3!.gain).toBeGreaterThan(1);
-      expect(l4!.gain).toBeGreaterThan(l3!.gain);
-      expect(sdb(l4!.gain)).toBeLessThanOrEqual(MAX_SHOT_BOOST_DB + 1e-9);
+      const gains: number[] = [];
+      for (const value of [1, 2, 3, 4, 5, 6]) {
+        const res = sfxForEvent(ev('player_shot_fired', { weapon, value }))!;
+        const expectedId = value >= 5 ? max : value >= 3 ? hi : base;
+        expect(res.id, `${weapon} Lv${value}`).toBe(expectedId);
+        expect(res.gain, `${weapon} Lv${value} gain`).toBeCloseTo(shotTierGain(value), 9);
+        expect(sdb(res.gain), `${weapon} Lv${value} <= +2 dB`).toBeLessThanOrEqual(MAX_SHOT_BOOST_DB + 1e-9);
+        gains.push(res.gain);
+      }
+      for (let i = 1; i < gains.length; i++) {
+        expect(gains[i]!, `${weapon} monotonic gain Lv${i} -> Lv${i + 1}`).toBeGreaterThan(gains[i - 1]!);
+      }
       // The hi variant adds a lower (sub-octave / low-layer) voice on top of the base voice.
       const lowest = (id: typeof base | typeof hi): number => Math.min(...SFX_BANK[id].steps.map((st) => st.note));
       expect(SFX_BANK[hi].steps.length).toBeGreaterThan(SFX_BANK[base].steps.length);
       expect(lowest(hi)).toBeLessThan(lowest(base));
       expect(SFX_BANK[hi].cooldown).toBe(SFX_BANK[base].cooldown);
+      expect(SFX_BANK[max].cooldown).toBe(SFX_BANK[base].cooldown);
     }
     expect(MAX_SHOT_BOOST_DB).toBe(2);
-    expect(shotTierGain(9)).toBe(shotTierGain(4));
+    expect([...SHOT_TIER_DB]).toEqual([0, 0.35, 0.8, 1.25, 1.65, 2]);
+    expect(shotTierGain(9)).toBe(shotTierGain(6));
     // Legacy events without a level stay at unity gain.
     expect(sfxForEvent(ev('player_shot_fired', { weapon: 'wpn_beam' }))).toMatchObject({ id: 'shot_beam', gain: 1 });
   });
 
-  it('beam / flame shot cooldowns are tightened to the v0.2 cadence', () => {
-    expect(BEAM_SHOT_COOLDOWN_S).toBe(0.08);
-    expect(FLAME_SHOT_COOLDOWN_S).toBe(0.065);
-    expect(SFX_BANK.shot_beam.cooldown).toBe(0.08);
-    expect(SFX_BANK.shot_flame.cooldown).toBe(0.065);
-    // Shark Fire fires every 5 ticks (83 ms): every volley is audible.
+  it('beam / flame / seeker / flamer shot cooldowns match v0.5 cadence voice-budget windows', () => {
+    expect(BEAM_SHOT_COOLDOWN_S).toBe(0.095);
+    expect(FLAME_SHOT_COOLDOWN_S).toBe(0.095);
+    expect(SEEKER_SHOT_COOLDOWN_S).toBe(0.09);
+    expect(FLAMER_SHOT_COOLDOWN_S).toBe(0.09);
+    expect(SFX_BANK.shot_beam.cooldown).toBe(0.095);
+    expect(SFX_BANK.shot_flame.cooldown).toBe(0.095);
+    // Shark Fire Lv 1-2 fires every 6 ticks (100 ms > 95 ms): every volley is audible.
     const r = new SfxRouter();
     const flame = (t: number): number => r.route([ev('player_shot_fired', { weapon: 'wpn_flame', value: 1 })], t).triggers.length;
-    expect([0, 5, 10, 15].map((k) => flame(k / 60))).toEqual([1, 1, 1, 1]);
+    expect([0, 6, 12, 18].map((k) => flame(k / 60))).toEqual([1, 1, 1, 1]);
   });
 
-  it('hits scale subtly with weapon tier (enemy_hit.chain) and Lv 4 kills add a crunch accent', () => {
+  it('hits scale smoothly across Lv 1..6 (enemy_hit.chain) and enemy_destroyed.chain isolates Lv 4–5 kill_crunch vs Lv 6 kill_crunch_max', () => {
+    expect(MAX_HIT_BOOST_DB).toBe(2);
     expect(hitTierGain(undefined)).toBe(1);
     expect(hitTierGain(1)).toBe(1);
-    expect(hitTierGain(4)).toBeGreaterThan(hitTierGain(2));
-    expect(sdb(hitTierGain(4))).toBeLessThanOrEqual(2);
+    for (let lv = 2; lv <= 6; lv++) {
+      expect(hitTierGain(lv)).toBeGreaterThan(hitTierGain(lv - 1));
+    }
+    expect(sdb(hitTierGain(6))).toBeCloseTo(2, 6);
+    expect(hitTierGain(9)).toBe(hitTierGain(6));
+
     const r = new SfxRouter();
-    const lv4 = r.route([ev('enemy_hit', { chain: 4 }), ev('enemy_destroyed', { size: 'small' })], 0);
+    const lv4 = r.route([ev('enemy_hit', { chain: 4 }), ev('enemy_destroyed', { size: 'small', chain: 4 })], 0);
     expect(lv4.triggers.map((t) => t.sfx)).toEqual(['hit_core', 'explode_small', 'kill_crunch']);
     expect(lv4.triggers[0]!.gain).toBeCloseTo(hitTierGain(4), 9);
-    const r2 = new SfxRouter();
-    const lv3 = r2.route([ev('enemy_hit', { chain: 3 }), ev('enemy_destroyed', { size: 'small' })], 0);
-    expect(lv3.triggers.map((t) => t.sfx)).toEqual(['hit_core', 'explode_small']);
+
+    const rMax = new SfxRouter();
+    const lv6 = rMax.route([ev('enemy_hit', { chain: 6 }), ev('enemy_destroyed', { size: 'small', chain: 6 })], 0);
+    expect(lv6.triggers.map((t) => t.sfx)).toEqual(['hit_core', 'explode_small', 'kill_crunch_max']);
+    expect(lv6.triggers[0]!.gain).toBeCloseTo(hitTierGain(6), 9);
+
+    // Cross-pilot isolation: P1 Lv 6 enemy_hit MUST NOT cause P2 Lv 2 enemy_destroyed (chain: 2) to emit kill_crunch!
+    const rIso = new SfxRouter();
+    const crossPilot = rIso.route(
+      [
+        ev('enemy_hit', { pilot: 0, chain: 6 }),
+        ev('enemy_destroyed', { pilot: 1, size: 'small', chain: 2 }),
+      ],
+      0,
+    );
+    expect(crossPilot.triggers.map((t) => t.sfx)).toEqual(['hit_core', 'explode_small']);
   });
 
   it('the new SFX render finite, audible audio through the synth core', () => {
@@ -2709,12 +2753,24 @@ describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Sting
 // v0.4 WT1C — Seeker/Rail, Hades Progression, Klaxon Ducking & Arcade Cues
 // ---------------------------------------------------------------------------
 
-const V04_NEW_SFX_IDS: readonly SfxId[] = [
+const V05_NEW_SFX_IDS: readonly SfxId[] = [
   'shot_seeker',
   'shot_seeker_hi',
-  'shot_rail',
-  'shot_rail_hi',
-  'shot_rail_hyper',
+  'shot_seeker_max',
+  'shot_flamer',
+  'shot_flamer_hi',
+  'shot_flamer_max',
+  'shot_spread_max',
+  'shot_flame_max',
+  'shot_beam_max',
+  'pickup_power_near',
+  'weapon_level_up_hi',
+  'kill_crunch_max',
+  'proc_wildfire_arc',
+  'aoe_inferno_blast',
+  'aoe_volt_blast',
+  'aoe_breach_blast',
+  'aoe_buckshot_blast',
   'boon_picked',
   'hammer_picked',
   'pom_overcharge',
@@ -2727,11 +2783,15 @@ const V04_NEW_SFX_IDS: readonly SfxId[] = [
   'player_chilled',
 ];
 
-const V04_NEW_PATCHES: readonly string[] = [
+const V05_NEW_PATCHES: readonly string[] = [
   'sfx_seeker',
   'psg_seeker_whoosh',
-  'sfx_rail_shot',
-  'sfx_rail_thump',
+  'sfx_flamer_roar',
+  'psg_flamer_crackle',
+  'psg_flamer_boil',
+  'sfx_blowtorch_core',
+  'sfx_beam_prism_hi',
+  'sfx_shot_spread_max',
   'sfx_pom_sparkle',
   'sfx_radar_ping',
   'sfx_mach_climb',
@@ -2739,12 +2799,12 @@ const V04_NEW_PATCHES: readonly string[] = [
   'sfx_frost_chime',
 ];
 
-describe('v0.4 WT1C — Seeker/Rail Weapons, Hades Progression, Klaxon Ducking & Victory Flyoff SFX', () => {
+describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Progression, Klaxon Ducking & AoE SFX', () => {
   const sdb = (gain: number): number => 20 * Math.log10(gain);
 
-  it('registers all 15 new v0.4 SfxIds in SFX_BANK with valid patches, bounds, timings & finite audible stereo PCM', () => {
+  it('registers all v0.4/v0.5 SfxIds in SFX_BANK with valid patches, bounds, timings & finite audible stereo PCM', () => {
     const bankKeys = Object.keys(SFX_BANK) as SfxId[];
-    for (const id of V04_NEW_SFX_IDS) {
+    for (const id of V05_NEW_SFX_IDS) {
       expect(bankKeys, id).toContain(id);
       const def = SFX_BANK[id];
       expect(def.id).toBe(id);
@@ -2770,8 +2830,8 @@ describe('v0.4 WT1C — Seeker/Rail Weapons, Hades Progression, Klaxon Ducking &
       }
     }
 
-    // All 9 new v0.4 patches exist in PATCH_BANK and render finite, bounded, audible waveforms.
-    for (const name of V04_NEW_PATCHES) {
+    // All new v0.4/v0.5 patches exist in PATCH_BANK and render finite, bounded, audible waveforms.
+    for (const name of V05_NEW_PATCHES) {
       const patch = PATCH_BANK[name];
       expect(patch, name).toBeDefined();
       const core = makeCore();
@@ -2782,7 +2842,7 @@ describe('v0.4 WT1C — Seeker/Rail Weapons, Hades Progression, Klaxon Ducking &
       expect(s.rms, `${name} audible`).toBeGreaterThan(0.001);
     }
 
-    // Signature v0.4 timings and musical profiles.
+    // Signature timings and musical profiles.
     const span = (id: SfxId): number => Math.max(...SFX_BANK[id].steps.map((st) => st.at + st.dur));
     expect(span('sector_start')).toBeCloseTo(0.18, 6);
     expect(span('miniboss_caution')).toBeCloseTo(0.45, 6);
@@ -2794,59 +2854,118 @@ describe('v0.4 WT1C — Seeker/Rail Weapons, Hades Progression, Klaxon Ducking &
     for (let i = 1; i < pomArp.length; i++) expect(pomArp[i]).toBeGreaterThan(pomArp[i - 1]!);
   });
 
-  it('routes wpn_seeker and wpn_rail shots across Lv 1–6 including 4th-shot isHyperSabot Mach snap', () => {
+  it('routes wpn_seeker and wpn_flamer shots across 3 bands (Lv 1–2 / Lv 3–4 / Lv 5–6) & 5-step weapon_level_up ladder', () => {
     expect(SEEKER_SHOT_COOLDOWN_S).toBe(0.09);
-    expect(RAIL_SHOT_COOLDOWN_S).toBe(0.09);
+    expect(FLAMER_SHOT_COOLDOWN_S).toBe(0.09);
 
-    for (const [weapon, base, hi] of [
-      ['wpn_seeker', 'shot_seeker', 'shot_seeker_hi'],
-      ['wpn_rail', 'shot_rail', 'shot_rail_hi'],
+    for (const [weapon, base, hi, max] of [
+      ['wpn_seeker', 'shot_seeker', 'shot_seeker_hi', 'shot_seeker_max'],
+      ['wpn_flamer', 'shot_flamer', 'shot_flamer_hi', 'shot_flamer_max'],
     ] as const) {
-      for (const value of [1, 2]) {
-        expect(sfxForEvent(ev('player_shot_fired', { weapon, value }))).toMatchObject({ id: base, gain: 1, pitch: 0 });
+      let prevGain = 0;
+      for (const value of [1, 2, 3, 4, 5, 6]) {
+        const res = sfxForEvent(ev('player_shot_fired', { weapon, value }))!;
+        const expectedId = value >= 5 ? max : value >= 3 ? hi : base;
+        expect(res.id, `${weapon} Lv${value}`).toBe(expectedId);
+        expect(res.pitch, `${weapon} Lv${value} P1 pitch`).toBe(0);
+        expect(res.gain, `${weapon} Lv${value} gain`).toBeCloseTo(shotTierGain(value), 9);
+        expect(res.gain, `${weapon} Lv${value} strictly rising`).toBeGreaterThan(prevGain);
+        expect(sdb(res.gain), `${weapon} Lv${value} <= +2 dB`).toBeLessThanOrEqual(MAX_SHOT_BOOST_DB + 1e-9);
+        prevGain = res.gain;
       }
-      for (const value of [3, 4, 5, 6]) {
-        const res = sfxForEvent(ev('player_shot_fired', { weapon, value }));
-        expect(res?.id, `${weapon} Lv${value}`).toBe(hi);
-        expect(res!.gain, `${weapon} Lv${value} boost`).toBeGreaterThan(1);
-        expect(sdb(res!.gain), `${weapon} Lv${value} <= +2 dB`).toBeLessThanOrEqual(MAX_SHOT_BOOST_DB + 1e-9);
-      }
-      // Hi layer adds harmonic depth (more steps + lower note) while keeping the same cooldown.
-      const lowest = (id: SfxId): number => Math.min(...SFX_BANK[id].steps.map((st) => st.note));
+      // Hi/Max layers enrich the base cue while keeping the same cooldown.
       expect(SFX_BANK[hi].steps.length).toBeGreaterThan(SFX_BANK[base].steps.length);
-      expect(lowest(hi)).toBeLessThan(lowest(base));
       expect(SFX_BANK[hi].cooldown).toBe(SFX_BANK[base].cooldown);
+      expect(SFX_BANK[max].cooldown).toBe(SFX_BANK[base].cooldown);
       // P2 keeps the +2 semitone detune.
       expect(sfxForEvent(ev('player_shot_fired', { weapon, value: 2, pilot: 1 }))?.pitch).toBe(2);
     }
 
-    // Seeker layers crisp FM chirp + subtle PSG thruster whoosh; Rail layers metallic crack + sub-thump.
+    // Seeker layers FM chirp + PSG thruster whoosh; Flamer layers Alg 1 furnace roar + 16-bit LFSR crackle/boil.
     expect(SFX_BANK.shot_seeker.steps.map((st) => PATCH_BANK[st.patch]!.kind)).toEqual(['fm', 'psg']);
-    expect(SFX_BANK.shot_rail.steps.map((st) => st.patch)).toEqual(['sfx_rail_shot', 'sfx_rail_thump']);
+    expect(SFX_BANK.shot_flamer.steps.map((st) => st.patch)).toEqual(['sfx_flamer_roar', 'psg_flamer_crackle']);
+    expect(SFX_BANK.shot_flamer_max.steps.map((st) => st.patch)).toEqual([
+      'sfx_flamer_roar',
+      'sfx_flamer_roar',
+      'psg_flamer_boil',
+    ]);
 
-    // 4th-shot Rail Hyper-Sabot routes cleanly at every weapon level and is never blocked by normal shot cooldown.
-    for (const kind of ['hyper', 'hyper_sabot', 'rail_hyper'] as const) {
-      for (const value of [1, 3, 6]) {
-        expect(sfxForEvent(ev('player_shot_fired', { weapon: 'wpn_rail', value, kind }))?.id).toBe('shot_rail_hyper');
+    // 5-step ascending weapon_level_up ladder: Lv2 (+0), Lv3 (+2), Lv4 (+5), Lv5 (weapon_level_up_hi +7), Lv6 (weapon_level_max +12).
+    expect(sfxForEvent(ev('weapon_level_up', { kind: 'level', value: 2 }))).toMatchObject({ id: 'weapon_level_up', pitch: 0 });
+    expect(sfxForEvent(ev('weapon_level_up', { kind: 'level', value: 3 }))).toMatchObject({ id: 'weapon_level_up', pitch: 2 });
+    expect(sfxForEvent(ev('weapon_level_up', { kind: 'level', value: 4 }))).toMatchObject({ id: 'weapon_level_up', pitch: 5 });
+    expect(sfxForEvent(ev('weapon_level_up', { kind: 'level', value: 5 }))).toMatchObject({ id: 'weapon_level_up_hi', pitch: 7 });
+    expect(sfxForEvent(ev('weapon_level_up', { kind: 'level', value: 6 }))).toMatchObject({ id: 'weapon_level_max', pitch: 0 });
+    expect(sfxForEvent(ev('weapon_level_up', { kind: 'max', value: 6 }))).toMatchObject({ id: 'weapon_level_max', pitch: 0 });
+  });
+
+  it('sustained 2-second 2P Lv 6 firing stays strictly <= 6 / 25 active SFX voices across ALL 5 weapons', () => {
+    const weapons = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'] as const;
+    const ticks = 120; // 2.0 seconds @ 60 Hz
+    const framesPerTick = Math.round(SR / 60);
+
+    for (const weapon of weapons) {
+      const router = new SfxRouter();
+      const core = makeCore();
+      let peakVoices = 0;
+
+      for (let t = 0; t < ticks; t++) {
+        const now = t / 60;
+        const routed = router.route(
+          [
+            ev('player_shot_fired', { weapon, value: 6, pilot: 0, xFx: 20_000 }),
+            ev('player_shot_fired', { weapon, value: 6, pilot: 1, xFx: 50_000 }),
+          ],
+          now,
+        );
+        for (const tr of routed.triggers) {
+          core.triggerSfx(tr.sfx, tr.gain, tr.pitch, tr.pan);
+        }
+        // Step 1 tick in 128-frame quanta so mid-tick staggered steps are measured at true peak!
+        let remaining = framesPerTick;
+        while (remaining > 0) {
+          const n = Math.min(128, remaining);
+          core.render(n);
+          let activeSfx = 0;
+          for (let v = SFX_VOICE_FIRST; v < VOICE_COUNT; v++) {
+            if (core.voices[v]?.active) activeSfx++;
+          }
+          if (activeSfx > peakVoices) peakVoices = activeSfx;
+          remaining -= n;
+        }
       }
+
+      expect(peakVoices, `${weapon} 2P Lv 6 2s sustained peak voices <= 6 / 25`).toBeLessThanOrEqual(6);
+      expect(peakVoices, `${weapon} 2P Lv 6 audible (> 0 voices)`).toBeGreaterThan(0);
     }
-    expect(SFX_BANK.shot_rail_hyper.priority).toBeGreaterThan(SFX_BANK.shot_rail.priority);
-    expect(SFX_BANK.shot_rail_hyper.steps.some((st) => st.patch === 'sfx_rail_crack')).toBe(true);
+  });
+
+  it('throttles aoe_pulse cues at 75 ms (priority 2) and routes proc_wildfire_arc under global 2/100ms proc cap', () => {
+    expect(AOE_PULSE_COOLDOWN_S).toBe(0.075);
+    expect(aoePulseSfxForKind('inferno_blast')).toBe('aoe_inferno_blast');
+    expect(aoePulseSfxForKind('volt_blast')).toBe('aoe_volt_blast');
+    expect(aoePulseSfxForKind('breach_blast')).toBe('aoe_breach_blast');
+    expect(aoePulseSfxForKind('buckshot_blast')).toBe('aoe_buckshot_blast');
+    expect(procSfxForKind('wildfire_arc')).toBe('proc_wildfire_arc');
 
     const r = new SfxRouter();
-    expect(r.route([ev('player_shot_fired', { weapon: 'wpn_rail', value: 4, pilot: 0 })], 0).triggers.map((t) => t.sfx)).toEqual([
-      'shot_rail_hi',
-    ]);
-    // Immediately following Hyper-Sabot (inside normal rail cooldown) still triggers because it has its own key.
-    expect(
-      r.route([ev('player_shot_fired', { weapon: 'wpn_rail', value: 4, pilot: 0, kind: 'hyper_sabot' })], 0.05).triggers.map((t) => t.sfx),
-    ).toEqual(['shot_rail_hyper']);
+    const first = r.route([ev('aoe_pulse', { kind: 'inferno_blast', pilot: 0 })], 1.0);
+    expect(first.triggers).toHaveLength(1);
+    expect(first.triggers[0]).toMatchObject({ sfx: 'aoe_inferno_blast', priority: 2 });
+    // Throttled within 75 ms for same pilot
+    expect(r.route([ev('aoe_pulse', { kind: 'inferno_blast', pilot: 0 })], 1.04).triggers).toHaveLength(0);
+    // Allowed again at >= 75 ms
+    expect(r.route([ev('aoe_pulse', { kind: 'inferno_blast', pilot: 0 })], 1.08).triggers).toHaveLength(1);
 
-    // Lv 1→6 weapon_level_up compatibility: kind:'level' Lv 4–5 plays weapon_level_up, Lv 6 or kind:'max' plays weapon_level_max.
-    expect(sfxForEvent(ev('weapon_level_up', { kind: 'level', value: 4 }))?.id).toBe('weapon_level_up');
-    expect(sfxForEvent(ev('weapon_level_up', { kind: 'level', value: 5 }))?.id).toBe('weapon_level_up');
-    expect(sfxForEvent(ev('weapon_level_up', { kind: 'level', value: 6 }))?.id).toBe('weapon_level_max');
-    expect(sfxForEvent(ev('weapon_level_up', { kind: 'max', value: 6 }))?.id).toBe('weapon_level_max');
+    // Wildfire arc shares the global 2 / 100 ms proc window cap.
+    const rp = new SfxRouter();
+    expect(rp.route([ev('evolution_proc', { kind: 'wildfire_arc' })], 2.0).triggers.map((t) => t.sfx)).toEqual([
+      'proc_wildfire_arc',
+    ]);
+    expect(rp.route([ev('evolution_proc', { kind: 'wildfire_arc' })], 2.02).triggers.map((t) => t.sfx)).toEqual([
+      'proc_wildfire_arc',
+    ]);
+    expect(rp.route([ev('evolution_proc', { kind: 'wildfire_arc' })], 2.04).triggers).toEqual([]);
   });
 
   it('routes all new Hades progression, boss mechanics & arcade presentation AudioSimEvents cleanly and obeys stereo pan law', () => {
@@ -3064,7 +3183,7 @@ describe('v0.4 WT1C — Seeker/Rail Weapons, Hades Progression, Klaxon Ducking &
     core.triggerSfx('shield_shatter');
     const protectedOrders = core.voices.filter((v) => v.sfxId === 'shield_shatter').map((v) => v.startOrder);
     for (let i = 0; i < 120; i++) {
-      core.triggerSfx(i % 3 === 0 ? 'shot_seeker_hi' : i % 3 === 1 ? 'shot_rail_hi' : 'shot_rail_hyper');
+      core.triggerSfx(i % 3 === 0 ? 'shot_seeker_max' : i % 3 === 1 ? 'shot_flamer_hi' : 'shot_flamer_max');
     }
     for (let ch = 0; ch < MUSIC_VOICE_COUNT; ch++) {
       expect(core.voices[ch]?.active).toBe(true);

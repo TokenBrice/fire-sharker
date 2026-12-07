@@ -69,7 +69,7 @@ function makeQuietRegistry(sectorId: SectorId) {
   };
 }
 
-function makeBossTestWorld(sectorId: SectorId, weaponId: 'wpn_spread' | 'wpn_beam' | 'wpn_rail' = 'wpn_beam') {
+function makeBossTestWorld(sectorId: SectorId, weaponId: 'wpn_spread' | 'wpn_beam' | 'wpn_flamer' = 'wpn_beam') {
   const sectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(sectorId);
   const p1Lo = resolvePlayerLoadout(createStarterPilotLoadout(weaponId), CONTENT_REGISTRY);
   const world = createWorldState({

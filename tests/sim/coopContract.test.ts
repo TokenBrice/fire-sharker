@@ -326,28 +326,28 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
     expect(p2.status).toBe('DownedBeacon');
 
     // Two shared P icons collected by P1 while P2 is down:
-    // v0.4 [2, 3, 4, 5, 6] curve: Icon #1 advances P1 to Lv1+ (pProgress 1); Icon #2 levels P1 Lv1->Lv2 (with 2t hit-stop).
+    // v0.5 [1, 2, 3, 4, 5] curve: Icon #1 levels P1 Lv1->Lv2 (with 2t hit-stop); Icon #2 advances P1 to Lv2+ (pProgress 1).
     // P2 banks both icons on the beacon while downed.
-    spawnPickup(world, 'power', p1.x, p1.y, 0);
-    step(world, QUIET_REGISTRY);
-    expect(p1.weaponLevel).toBe(1);
-    expect(p1.pProgress).toBe(1);
-    expect(world.hitStopTicks).toBe(0);
-    expect(p2.beacon.interveningPIcons).toBe(1);
-    expect(p2.weaponLevel).toBe(3);
-    expect(p2.status).toBe('DownedBeacon');
-
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
     expect(p1.weaponLevel).toBe(2);
     expect(p1.pProgress).toBe(0);
     expect(world.hitStopTicks).toBe(2);
+    expect(p2.beacon.interveningPIcons).toBe(1);
+    expect(p2.weaponLevel).toBe(3);
+    expect(p2.status).toBe('DownedBeacon');
+    // Drain the 2-tick level-up hit-stop before catching the 2nd icon.
+    stepN(world, QUIET_REGISTRY, 2);
+    expect(world.hitStopTicks).toBe(0);
+
+    spawnPickup(world, 'power', p1.x, p1.y, 0);
+    step(world, QUIET_REGISTRY);
+    expect(p1.weaponLevel).toBe(2);
+    expect(p1.pProgress).toBe(1);
+    expect(world.hitStopTicks).toBe(0);
     expect(p2.beacon.interveningPIcons).toBe(2);
     expect(p2.weaponLevel).toBe(3);
     expect(p2.status).toBe('DownedBeacon');
-    // Drain the 2-tick level-up hit-stop before flying to the beacon.
-    stepN(world, QUIET_REGISTRY, 2);
-    expect(world.hitStopTicks).toBe(0);
 
     // P1 flies within the 20 px touch radius.
     p1.x = p2.beacon.x;
@@ -422,11 +422,11 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
     // A downed pilot can never pick or reroll.
     expect(applyRetrofitCommand(world, { atTick: world.tick, pilot: 1, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(false);
 
-    // P icons caught by P1 while P2 is downed keep banking on the beacon (P1 Lv 1 -> Lv 1+, not surplus).
+    // P icons caught by P1 while P2 is downed keep banking on the beacon (v0.5: 1 P levels P1 Lv 1 -> Lv 2, not surplus).
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
-    expect(p1.weaponLevel).toBe(1);
-    expect(p1.pProgress).toBe(1);
+    expect(p1.weaponLevel).toBe(2);
+    expect(p1.pProgress).toBe(0);
     expect(p2.beacon.interveningPIcons).toBe(1);
     expect(p2.status).toBe('DownedBeacon');
   });
@@ -617,22 +617,19 @@ describe('v0.1b-G3 Co-op Gate — simultaneous double-down', () => {
 /* ------------------------------------------------------------------ */
 
 describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze', () => {
-  it('one P icon advances BOTH pilots along the v0.4 ramping [2, 3, 4, 5, 6] curve (9 total to Lv 4 cap) with deterministic hit-stop and events', () => {
-    expect(P_ICONS_FOR_NEXT_TIER).toEqual([2, 3, 4, 5, 6]);
+  it('one P icon advances BOTH pilots along the v0.5 ramping [1, 2, 3, 4, 5] curve (6 total to Lv 4 cap) with deterministic hit-stop and events', () => {
+    expect(P_ICONS_FOR_NEXT_TIER).toEqual([1, 2, 3, 4, 5]);
     const world = makeWorld('coop');
     const p1 = world.players[0];
     const p2 = world.players[1];
-    // Expected [level, pProgress, hitStopTicks, eventType] after each of 9 icons from Lv 1 -> Lv 4 (rules.maxWeaponLevel = 4).
+    // Expected [level, pProgress, hitStopTicks, eventType] after each of 6 icons from Lv 1 -> Lv 4 (rules.maxWeaponLevel = 4).
     const steps: readonly (readonly [number, number, number, 'weapon_level_up' | 'power_pickup'])[] = [
-      [1, 1, 0, 'power_pickup'],    // #1: Lv 1+
-      [2, 0, 2, 'weapon_level_up'], // #2: Lv 1 -> Lv 2 (2 icons)
-      [2, 1, 0, 'power_pickup'],    // #3: Lv 2+
-      [2, 2, 0, 'power_pickup'],    // #4: Lv 2++
-      [3, 0, 2, 'weapon_level_up'], // #5: Lv 2 -> Lv 3 (3 icons)
-      [3, 1, 0, 'power_pickup'],    // #6: Lv 3+
-      [3, 2, 0, 'power_pickup'],    // #7: Lv 3++
-      [3, 3, 0, 'power_pickup'],    // #8: Lv 3+++
-      [4, 0, 4, 'weapon_level_up'], // #9: Lv 3 -> Lv 4 MAX (4 icons, 4t hit-stop)
+      [2, 0, 2, 'weapon_level_up'], // #1: Lv 1 -> Lv 2 (1 icon)
+      [2, 1, 0, 'power_pickup'],    // #2: Lv 2+
+      [3, 0, 2, 'weapon_level_up'], // #3: Lv 2 -> Lv 3 (2 icons)
+      [3, 1, 0, 'power_pickup'],    // #4: Lv 3+
+      [3, 2, 0, 'power_pickup'],    // #5: Lv 3++
+      [4, 0, 4, 'weapon_level_up'], // #6: Lv 3 -> Lv 4 MAX (3 icons, 4t hit-stop)
     ];
     for (const [expLv, expProg, expHitStop, expEv] of steps) {
       while (world.hitStopTicks > 0) step(world, QUIET_REGISTRY);
@@ -847,12 +844,13 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     p1.y = p2.beacon.y;
     step(world, QUIET_REGISTRY);
     expect(p2.beacon.touchedByPartner).toBe(true);
-    // P1 (Lv 1) catches a power icon while P2 is down: P1 advances to Lv 1+ (0 hit-stop), P2 banks it (no surplus yet).
+    // P1 (Lv 1) catches a power icon while P2 is down: v0.5 1 P levels P1 to Lv 2 (2t hit-stop), P2 banks it (no surplus yet).
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
-    expect(p1.weaponLevel).toBe(1);
-    expect(p1.pProgress).toBe(1);
+    expect(p1.weaponLevel).toBe(2);
+    expect(p1.pProgress).toBe(0);
     expect(p2.beacon.interveningPIcons).toBe(1);
+    while (world.hitStopTicks > 0) step(world, QUIET_REGISTRY);
     let salvageBefore = world.economy.currentSectorSalvage;
     let scoreBefore = world.economy.score;
     let ticks = 0;
@@ -1076,11 +1074,11 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
 
     const soloHp = bossPartMaxHpSum(solo);
     const coopHp = bossPartMaxHpSum(coop);
-    expect(soloHp).toBe(560_000);
-    expect(coopHp).toBe(1_008_000);
+    expect(soloHp).toBe(680_000);
+    expect(coopHp).toBe(1_224_000);
     expect(coopHp).toBe(scaleBps(soloHp, COOP_BOSS_HP_SCALE_BPS));
-    expect(solo.boss.coreMaxHpSub).toBe(340_000);
-    expect(coop.boss.coreMaxHpSub).toBe(612_000);
+    expect(solo.boss.coreMaxHpSub).toBe(420_000);
+    expect(coop.boss.coreMaxHpSub).toBe(756_000);
 
     // 120 entry ticks + 600+ attack ticks (long enough for the phase-0 co-op escort wave at 600t).
     const ATTACK_TICKS = 600;

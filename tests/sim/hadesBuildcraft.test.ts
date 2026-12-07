@@ -1,6 +1,6 @@
 /**
  * Fire Sharker v0.4 — WT1A Comprehensive Sim & Content Core Verification Suite:
- *   1. `wpn_seeker` (Volt-Seeker Swarm) & `wpn_rail` (Cobalt Hyper-Rail) mechanics
+ *   1. `wpn_seeker` (Volt-Seeker Swarm) & `wpn_flamer` (Blaze-Crown Flamer) mechanics
  *   2. All 30 Weapon Hammers (15 Hammer #1 + 15 Hammer #2) + per-weapon slot isolation
  *   3. All 25 Core Sponsor Boons (5 Sponsors × 5) + 6 Cross-Sponsor Duos
  *   4. Guaranteed Draft Queue, Missed Zeppelin/Crate Recovery, 2P Shared Reroll & Pom Overcharge
@@ -73,12 +73,12 @@ import {
   RESPAWN_IFRAMES_TICKS,
   SALVAGE_MULT_BONUS_DIVISOR,
   SECTOR_CLEAR_GRACE_TICKS,
-  SHARK_FIRE_MAX_EDGE_FX,
+  SIM_SCHEMA_VERSION,
   SWAP_RETROFIT_ICD_TICKS,
   TICK_HZ,
   VICTORY_AUTOPILOT_LOCK_TICKS,
 } from '@sim/constants';
-import { absInt, divTrunc, fxFromInt, scaleBps } from '@sim/math/fixed';
+import { ANGLE_UP, absInt, divTrunc, fxFromInt, scaleBps } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
 import {
   allocEnemy,
@@ -255,14 +255,14 @@ function addHammer(p: PlayerState, weaponId: WeaponId, hammerId: HammerId): void
 }
 
 /* ------------------------------------------------------------------ */
-/* 1. New Weapons: wpn_seeker & wpn_rail                               */
+/* 1. New Weapons: wpn_seeker & wpn_flamer                             */
 /* ------------------------------------------------------------------ */
 
-describe('WT1A — 5 Starter Weapons, wpn_seeker & wpn_rail Live Sim Mechanics', () => {
-  it('unlocks all 5 weapons in STARTER_WEAPON_IDS and activates MAX_WEAPON_LEVEL = 6 & P_ICONS_FOR_NEXT_TIER', () => {
-    expect(STARTER_WEAPON_IDS).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']);
+describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS Stances', () => {
+  it('unlocks all 5 weapons in STARTER_WEAPON_IDS and activates MAX_WEAPON_LEVEL = 6 & v0.5 P_ICONS_FOR_NEXT_TIER [1,2,3,4,5]', () => {
+    expect(STARTER_WEAPON_IDS).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']);
     expect(MAX_WEAPON_LEVEL).toBe(6);
-    expect(P_ICONS_FOR_NEXT_TIER).toEqual([2, 3, 4, 5, 6]);
+    expect(P_ICONS_FOR_NEXT_TIER).toEqual([1, 2, 3, 4, 5]);
     expect(P_SUBSTEP_DMG_BONUS_BPS).toBe(400);
     expect(P_SUBSTEP_CAP_BPS).toBe(1_000);
   });
@@ -347,65 +347,245 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker & wpn_rail Live Sim Mechanics',
     }
   });
 
-  it('wpn_rail: 16 px/t sabots, 50% armorPenBps on e.armorBps ONLY (never coreArmorMultBps), FOCUS tighten, 4th-shot auto Hyper-Sabot', () => {
-    const w = makeHadesWorld({ p1: makeV3Loadout('wpn_rail'), level: 4 });
-    const p = w.players[0];
-
-    // Verify 4th-shot auto Hyper-Sabot cycle (counter 0->1->2->3->0) & 16 px/t speed.
-    const hyperFlags: boolean[] = [];
-    for (let v = 0; v < 8; v++) {
-      p.fireCooldownTicks = 0;
-      for (const s of w.pools.playerShots) s.active = false;
-      stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-      const active = w.pools.playerShots.filter((s) => s.active);
-      expect(active[0]!.vy).toBe(-4_096); // 16 px/t supersonic
-      expect(active[0]!.armorPenBps).toBe(5_000);
-      hyperFlags.push(active.some((s) => s.isHyperSabot));
+  it('wpn_flamer kinematics: Lv1 1 static ANGLE_UP, Lv2-6 2 strictly static ANGLE_UP cores (0 deg wobble), continuous triangle sweeps (120t Lv3 / 150t Lv4-6, opposite-phase Pair A/B), and Focus Dragon Lance compression', () => {
+    // 1. Lv 1: 1 static core strictly at ANGLE_UP (768), zero wobble across 60 volleys.
+    const w1 = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 1 });
+    for (let v = 0; v < 60; v++) {
+      w1.players[0].fireCooldownTicks = 0;
+      for (const s of w1.pools.playerShots) s.active = false;
+      stepWorld(w1, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      const shots = w1.pools.playerShots.filter((s) => s.active);
+      expect(shots).toHaveLength(1);
+      expect(shots[0]!.angleAng).toBe(ANGLE_UP);
+      expect(shots[0]!.vx).toBe(0);
+      expect(shots[0]!.shotClass).toBe(1);
     }
-    expect(hyperFlags).toEqual([false, false, false, true, false, false, false, true]);
 
-    // Verify FOCUS tightens escort rail darts onto center axis.
-    const wUnf = makeHadesWorld({ p1: makeV3Loadout('wpn_rail'), level: 4 });
-    stepWorld(wUnf, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    const unfMaxDx = Math.max(...wUnf.pools.playerShots.filter((s) => s.active).map((s) => absInt(s.x - wUnf.players[0].x)));
-    const wFoc = makeHadesWorld({ p1: makeV3Loadout('wpn_rail'), level: 4 });
-    stepWorld(wFoc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
-    const focMaxDx = Math.max(...wFoc.pools.playerShots.filter((s) => s.active).map((s) => absInt(s.x - wFoc.players[0].x)));
-    expect(focMaxDx).toBeLessThan(unfMaxDx);
+    // 2. Lv 2..6: strictly 2 static core streams (tendrilIdx 0 & 1) ALWAYS at ANGLE_UP (0 deg wobble, vx === 0) across full sweep periods!
+    for (const lv of [2, 3, 4, 5, 6] as const) {
+      const wLv = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: lv });
+      for (let v = 0; v < 55; v++) {
+        wLv.players[0].fireCooldownTicks = 0;
+        for (const s of wLv.pools.playerShots) s.active = false;
+        stepWorld(wLv, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+        const cores = wLv.pools.playerShots.filter((s) => s.active && s.shotClass === 1);
+        expect(cores, `Lv${lv} volley ${v} static core count`).toHaveLength(2);
+        for (const c of cores) {
+          expect(c.angleAng, `Lv${lv} volley ${v} core angle === ANGLE_UP`).toBe(ANGLE_UP);
+          expect(c.vx, `Lv${lv} volley ${v} core vx === 0`).toBe(0);
+        }
+      }
+    }
 
-    // Armor penetration: regular enemy with 60% armorBps -> effective 30% armor (70% dmg taken, NOT 40%).
-    const wArm = makeHadesWorld({ p1: makeV3Loadout('wpn_rail'), level: 1 });
-    const armoredEnemy = spawnTarget(wArm, 135, 250, { armorBps: 6_000, hpSub: 100_000, maxHpSub: 100_000 });
-    stepWorld(wArm, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    for (let t = 0; t < 10 && wArm.pools.playerShots.some((s) => s.active); t++) stepWorld(wArm, 0, 0, QUIET_REGISTRY);
-    const takenEnemy = 100_000 - armoredEnemy.hpSub;
-    // Lv 1 Rail non-Hyper volley = 1900 raw -> 70% after 50% pen on 60% armor = 1330 SubHp.
-    expect(takenEnemy).toBe(1_330);
+    // 3. Lv 3 continuous back-and-forth triangle sweep (period = 120t: 60t out + 60t back, zero resets/jumps!).
+    const w3 = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 3 });
+    const lv3Offsets: number[] = [];
+    for (let v = 0; v <= 40; v++) {
+      // Each volley advances flamerTick by cooldownTicks = 3 -> 40 volleys = 120t = 1 full cycle!
+      w3.players[0].fireCooldownTicks = 0;
+      for (const s of w3.pools.playerShots) s.active = false;
+      stepWorld(w3, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      const rightSide = w3.pools.playerShots.find((s) => s.active && s.tendrilIdx === 3)!;
+      const leftSide = w3.pools.playerShots.find((s) => s.active && s.tendrilIdx === 2)!;
+      const offR = (rightSide.angleAng - ANGLE_UP + 1024) & 1023;
+      const offL = (ANGLE_UP - leftSide.angleAng + 1024) & 1023;
+      expect(offL, `Lv3 symmetry volley ${v}`).toBe(offR);
+      lv3Offsets.push(offR);
+    }
+    // Starts at sweepStartAng=22, climbs monotonically to peak=137 at half-cycle (v=20, t=60), returns monotonically to 22 at v=40 (t=120) with ZERO jump!
+    expect(lv3Offsets[0]).toBe(22);
+    expect(lv3Offsets[20]).toBe(137);
+    expect(lv3Offsets[40]).toBe(22);
+    for (let i = 1; i <= 20; i++) {
+      expect(lv3Offsets[i]!).toBeGreaterThanOrEqual(lv3Offsets[i - 1]!);
+      expect(lv3Offsets[i]! - lv3Offsets[i - 1]!).toBeLessThanOrEqual(8); // smooth continuous step, zero reset
+    }
+    for (let i = 21; i <= 40; i++) {
+      expect(lv3Offsets[i]!).toBeLessThanOrEqual(lv3Offsets[i - 1]!);
+      expect(lv3Offsets[i - 1]! - lv3Offsets[i]!).toBeLessThanOrEqual(8);
+    }
 
-    // Armored Boss Core: coreArmorMultBps (25%) is NEVER bypassed by armorPenBps!
-    const wBoss = makeHadesWorld({ p1: makeV3Loadout('wpn_rail'), level: 1 });
-    spawnBoss(wBoss, 'boss_s1_colossus', QUIET_REGISTRY);
-    wBoss.boss.entryRemainingTicks = 0;
-    wBoss.boss.y = fxFromInt(90);
-    const core = wBoss.pools.enemies.find((e) => e.active && e.uid === wBoss.boss.coreUid)!;
+    // 4. Lv 5-6: period = 150t, Pair A (tendrilIdx 2,3 phase 0) and Pair B (tendrilIdx 4,5 phase 75) sweep in exact opposite phase!
+    const w6 = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 6 });
+    const pairA: number[] = [];
+    const pairB: number[] = [];
+    for (let v = 0; v <= 50; v++) {
+      w6.players[0].fireCooldownTicks = 0;
+      for (const s of w6.pools.playerShots) s.active = false;
+      stepWorld(w6, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      const aR = w6.pools.playerShots.find((s) => s.active && s.tendrilIdx === 3)!;
+      const bR = w6.pools.playerShots.find((s) => s.active && s.tendrilIdx === 5)!;
+      pairA.push((aR.angleAng - ANGLE_UP + 1024) & 1023);
+      pairB.push((bR.angleAng - ANGLE_UP + 1024) & 1023);
+    }
+    expect(pairA[0]).toBe(28);
+    expect(pairB[0]).toBe(176); // 50% opposite phase!
+    expect(pairA[25]).toBe(176);
+    expect(pairB[25]).toBe(28);
+    expect(pairA[50]).toBe(28);
+    expect(pairB[50]).toBe(176);
+
+    // 5. Focus Dragon Lance compression: compresses side sweeps cleanly into [focusStartAng=8 .. focusEndAng=32] while cores stay ANGLE_UP!
+    const wFoc = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 6 });
+    let maxFocusOff = 0;
+    for (let v = 0; v <= 50; v++) {
+      wFoc.players[0].fireCooldownTicks = 0;
+      for (const s of wFoc.pools.playerShots) s.active = false;
+      stepWorld(wFoc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
+      for (const s of wFoc.pools.playerShots) {
+        if (!s.active) continue;
+        if (s.shotClass === 1) {
+          expect(s.angleAng).toBe(ANGLE_UP);
+        } else {
+          const off = Math.min((s.angleAng - ANGLE_UP + 1024) & 1023, (ANGLE_UP - s.angleAng + 1024) & 1023);
+          expect(off).toBeGreaterThanOrEqual(8);
+          expect(off).toBeLessThanOrEqual(32);
+          if (off > maxFocusOff) maxFocusOff = off;
+        }
+      }
+    }
+    expect(maxFocusOff).toBe(32);
+  });
+
+  it('all 5 base FOCUS stances & mechanics: Spread 35% choke, Flame growing cap 170->260 + 45% Focus + 25% close armor-melt (never coreArmorMultBps), Beam 35% convergence + Lv2 Overpierce 1.15x, Seeker 100% homing + +-12px wing pods + terminal snap + 64px cull margin', () => {
+    // 1. Spread: base FOCUS chokes spread angle to 35% (SPREAD_FOCUS_CHOKE_BPS = 3_500).
+    const spUnf = makeHadesWorld({ p1: makeV3Loadout('wpn_spread'), level: 6 });
+    stepWorld(spUnf, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    const spUnfMaxOff = Math.max(
+      ...spUnf.pools.playerShots
+        .filter((s) => s.active)
+        .map((s) => Math.min((s.angleAng - ANGLE_UP + 1024) & 1023, (ANGLE_UP - s.angleAng + 1024) & 1023)),
+    );
+    const spFoc = makeHadesWorld({ p1: makeV3Loadout('wpn_spread'), level: 6 });
+    stepWorld(spFoc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
+    const spFocMaxOff = Math.max(
+      ...spFoc.pools.playerShots
+        .filter((s) => s.active)
+        .map((s) => Math.min((s.angleAng - ANGLE_UP + 1024) & 1023, (ANGLE_UP - s.angleAng + 1024) & 1023)),
+    );
+    expect(spFocMaxOff).toBeLessThanOrEqual(scaleBps(spUnfMaxOff, 3_600));
+    expect(spFocMaxOff).toBeGreaterThanOrEqual(scaleBps(spUnfMaxOff, 3_400));
+
+    // 2. Flame: tier-growing hard cap 170 -> 190 -> 210 -> 228 -> 244 -> 260 px + 45% Focus cone + 50% offsetX!
+    const expectedFlameCaps = [170, 190, 210, 228, 244, 260] as const;
+    for (let lv = 1 as WeaponLevel; lv <= 6; lv = (lv + 1) as WeaponLevel) {
+      const wf = makeHadesWorld({ p1: makeV3Loadout('wpn_flame'), level: lv });
+      stepWorld(wf, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      const shot = wf.pools.playerShots.find((s) => s.active)!;
+      expect(shot.hardRangeCapFx, `wpn_flame Lv${lv} hardRangeCapFx`).toBe(expectedFlameCaps[lv - 1]! * 256);
+    }
+    const flUnf = makeHadesWorld({ p1: makeV3Loadout('wpn_flame'), level: 5 });
+    stepWorld(flUnf, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    const flUnfMaxOff = Math.max(
+      ...flUnf.pools.playerShots
+        .filter((s) => s.active)
+        .map((s) => Math.min((s.angleAng - ANGLE_UP + 1024) & 1023, (ANGLE_UP - s.angleAng + 1024) & 1023)),
+    );
+    const flUnfCoreDx = Math.max(
+      ...flUnf.pools.playerShots.filter((s) => s.active && s.angleAng === ANGLE_UP).map((s) => absInt(s.originX - flUnf.players[0].x)),
+    );
+    const flFoc = makeHadesWorld({ p1: makeV3Loadout('wpn_flame'), level: 5 });
+    stepWorld(flFoc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
+    const flFocMaxOff = Math.max(
+      ...flFoc.pools.playerShots
+        .filter((s) => s.active)
+        .map((s) => Math.min((s.angleAng - ANGLE_UP + 1024) & 1023, (ANGLE_UP - s.angleAng + 1024) & 1023)),
+    );
+    const flFocCoreDx = Math.max(
+      ...flFoc.pools.playerShots.filter((s) => s.active && s.angleAng === ANGLE_UP).map((s) => absInt(s.originX - flFoc.players[0].x)),
+    );
+    expect(flFocMaxOff).toBeLessThanOrEqual(scaleBps(flUnfMaxOff, 4_600));
+    expect(flFocCoreDx).toBe(divTrunc(flUnfCoreDx, 2)); // 50% offsetX compression on Focus!
+
+    // Flame 25% Close Armor-Melt (<= 96 px): melts e.armorBps ONLY, NEVER bypasses boss coreArmorMultBps!
+    const wMeltClose = makeHadesWorld({ p1: makeV3Loadout('wpn_flame'), level: 1 });
+    const closeArmor = spawnTarget(wMeltClose, 135, 240, { armorBps: 4_000, hpSub: 100_000, maxHpSub: 100_000 }); // 56 px <= 96 px
+    stepWorld(wMeltClose, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    for (let t = 0; t < 15 && wMeltClose.pools.playerShots.some((s) => s.active); t++) stepWorld(wMeltClose, 0, 0, QUIET_REGISTRY);
+    // 40% armor with 25% melt -> 30% effective armor -> 70% of 2000 = 1400 SubHp!
+    expect(100_000 - closeArmor.hpSub).toBe(1_400);
+
+    const wMeltBoss = makeHadesWorld({ p1: makeV3Loadout('wpn_flame'), level: 1 });
+    spawnBoss(wMeltBoss, 'boss_s1_colossus', QUIET_REGISTRY);
+    wMeltBoss.boss.entryRemainingTicks = 0;
+    wMeltBoss.boss.y = fxFromInt(90);
+    const core = wMeltBoss.pools.enemies.find((e) => e.active && e.uid === wMeltBoss.boss.coreUid)!;
     core.x = fxFromInt(135);
     core.y = fxFromInt(90);
-    // Move turrets aside so shots hit only the still-armored core.
-    for (const e of wBoss.pools.enemies) {
+    for (const e of wMeltBoss.pools.enemies) {
       if (e.active && e.bossPartId !== null && e.uid !== core.uid) {
         e.x = fxFromInt(20);
         e.y = fxFromInt(90);
       }
     }
-    wBoss.players[0].x = core.x;
-    wBoss.players[0].y = core.y + fxFromInt(40);
-    wBoss.players[0].iFrames = 600;
+    wMeltBoss.players[0].x = core.x;
+    wMeltBoss.players[0].y = core.y + fxFromInt(40); // 40 px <= 96 px close range
+    wMeltBoss.players[0].iFrames = 600;
     const coreHp0 = core.hpSub;
-    stepWorld(wBoss, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    for (let t = 0; t < 10 && wBoss.pools.playerShots.some((s) => s.active); t++) stepWorld(wBoss, 0, 0, QUIET_REGISTRY);
-    const coreTaken = coreHp0 - core.hpSub;
-    // Strictly 25% of 1900 = 475 SubHp (zero bypass of coreArmorMultBps!).
-    expect(coreTaken).toBe(scaleBps(1_900, BOSS_CORE_ARMOR_MULT_BPS));
+    stepWorld(wMeltBoss, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    for (let t = 0; t < 15 && wMeltBoss.pools.playerShots.some((s) => s.active); t++) stepWorld(wMeltBoss, 0, 0, QUIET_REGISTRY);
+    // Strictly 25% of 2000 = 500 SubHp (zero bypass of coreArmorMultBps!).
+    expect(coreHp0 - core.hpSub).toBe(scaleBps(2_000, BOSS_CORE_ARMOR_MULT_BPS));
+
+    // 3. Beam: 35% Focus lateral convergence + ham2_beam_overpierce applies +15% to BOTH Lv 2 twin cores!
+    const bmUnf = makeHadesWorld({ p1: makeV3Loadout('wpn_beam'), level: 6 });
+    stepWorld(bmUnf, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    const bmUnfMaxDx = Math.max(...bmUnf.pools.playerShots.filter((s) => s.active).map((s) => absInt(s.originX - bmUnf.players[0].x)));
+    const bmFoc = makeHadesWorld({ p1: makeV3Loadout('wpn_beam'), level: 6 });
+    stepWorld(bmFoc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
+    const bmFocMaxDx = Math.max(...bmFoc.pools.playerShots.filter((s) => s.active).map((s) => absInt(s.originX - bmFoc.players[0].x)));
+    expect(bmFocMaxDx).toBe(scaleBps(bmUnfMaxDx, 3_500));
+
+    const bmLv2Base = makeHadesWorld({ p1: makeV3Loadout('wpn_beam'), level: 2 });
+    stepWorld(bmLv2Base, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    const lv2BaseDmgs = bmLv2Base.pools.playerShots.filter((s) => s.active).map((s) => s.damageSub);
+    expect(lv2BaseDmgs).toEqual([700, 700]);
+    const bmLv2Over = makeHadesWorld({ p1: makeV3Loadout('wpn_beam'), level: 2 });
+    addHammer(bmLv2Over.players[0], 'wpn_beam', 'ham2_beam_overpierce');
+    stepWorld(bmLv2Over, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    const lv2OverDmgs = bmLv2Over.pools.playerShots.filter((s) => s.active).map((s) => s.damageSub);
+    expect(lv2OverDmgs).toEqual([scaleBps(700, 11_500), scaleBps(700, 11_500)]); // 1.15x on BOTH Lv 2 twin cores!
+
+    // 4. Seeker: 100% homing (zero filler needles Lv 1-6), +-12 px wing-pod launch, terminal snap (+12 Ang/t @ age >= 16), 64 px homing cull margin!
+    for (let lv = 1 as WeaponLevel; lv <= 6; lv = (lv + 1) as WeaponLevel) {
+      const ws = makeHadesWorld({ p1: makeV3Loadout('wpn_seeker'), level: lv });
+      stepWorld(ws, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      const shots = ws.pools.playerShots.filter((s) => s.active);
+      expect(shots.length, `wpn_seeker Lv${lv} missile count`).toBeGreaterThanOrEqual(2);
+      for (const sk of shots) {
+        expect(sk.turnRateAng, `wpn_seeker Lv${lv} 100% homing`).toBeGreaterThan(0);
+        expect(absInt(sk.originX - ws.players[0].x), `wpn_seeker Lv${lv} +-12px wing-pod launch`).toBe(3_072);
+      }
+    }
+    // Terminal snap: at ageTicks >= 16, steering turn step exceeds base 22 Ang/t (up to 22 + 12 = 34 Ang/t)!
+    const wSnap = makeHadesWorld({ p1: makeV3Loadout('wpn_seeker'), level: 1 });
+    const sideTarget = spawnTarget(wSnap, 240, 260, { hpSub: 500_000, maxHpSub: 500_000 });
+    stepWorld(wSnap, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    const skSnap = wSnap.pools.playerShots.find((s) => s.active && s.turnRateAng > 0)!;
+    skSnap.homingTargetUid = sideTarget.uid;
+    skSnap.retargetTimerTicks = 10;
+    skSnap.x = fxFromInt(135);
+    skSnap.y = fxFromInt(260);
+    skSnap.angleAng = ANGLE_UP; // 256 Ang away from right target (angle 0)
+    skSnap.ageTicks = 16; // triggers terminal snap (+12 Ang/t -> 34 Ang/t)!
+    stepWorld(wSnap, 0, 0, QUIET_REGISTRY);
+    const turnedAng = (skSnap.angleAng - ANGLE_UP + 1024) & 1023;
+    expect(turnedAng).toBe(34); // 22 base + 12 terminal snap!
+
+    // 64 px (16_384 Fx) homing cull margin: seeker survives at x = -48 px (inside 64 px margin), culled past -64 px!
+    const wCull = makeHadesWorld({ p1: makeV3Loadout('wpn_seeker'), level: 1 });
+    stepWorld(wCull, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    const skCull = wCull.pools.playerShots.find((s) => s.active && s.turnRateAng > 0)!;
+    skCull.x = -fxFromInt(48);
+    skCull.y = fxFromInt(180);
+    skCull.vx = 0;
+    skCull.vy = 0;
+    skCull.ageTicks = 1;
+    stepWorld(wCull, 0, 0, QUIET_REGISTRY);
+    expect(skCull.active, 'seeker survives at -48 px (inside 64 px homing cull margin)').toBe(true);
+    skCull.x = -fxFromInt(66);
+    stepWorld(wCull, 0, 0, QUIET_REGISTRY);
+    expect(skCull.active, 'seeker culled past -64 px homing cull margin').toBe(false);
   });
 });
 
@@ -428,30 +608,28 @@ describe('WT1A — All 30 Weapon Hammers (15 #1 + 15 #2) & Slot Isolation', () =
   });
 
   it('stores Hammers per weaponId cleanly and enforces single focused weapon per V3 sortie', () => {
-    const wRail = makeHadesWorld({
-      p1: makeV3Loadout('wpn_rail', 'wpn_seeker'),
+    const wFlamer = makeHadesWorld({
+      p1: makeV3Loadout('wpn_flamer', 'wpn_seeker'),
       mirrorRanks: { mirror_graze_collector: 1 },
       level: 4,
     });
-    const pRail = wRail.players[0];
-    expect(pRail.loadout.secondaryWeaponId).toBeNull();
-    addHammer(pRail, 'wpn_rail', 'ham1_rail_twin_bore');
-    addHammer(pRail, 'wpn_seeker', 'ham1_seeker_macross');
+    const pFlamer = wFlamer.players[0];
+    expect(pFlamer.loadout.secondaryWeaponId).toBeNull();
+    addHammer(pFlamer, 'wpn_flamer', 'ham1_flamer_twin_core');
+    addHammer(pFlamer, 'wpn_seeker', 'ham1_seeker_macross');
 
-    // On wpn_rail: Twin-Bore triggers Hyper-Sabot on 3rd shot (counter 0->1->2).
-    let hyperOnShot3 = false;
-    for (let v = 0; v < 3; v++) {
-      pRail.fireCooldownTicks = 0;
-      for (const s of wRail.pools.playerShots) s.active = false;
-      stepWorld(wRail, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-      if (v === 2) hyperOnShot3 = wRail.pools.playerShots.some((s) => s.active && s.isHyperSabot);
-    }
-    expect(hyperOnShot3).toBe(true);
+    // On wpn_flamer: Twin Core grants +18% core dmg, +1 core pierce, and 20% armorPenBps on static core streams!
+    stepWorld(wFlamer, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    const coreShots = wFlamer.pools.playerShots.filter((s) => s.active && s.shotClass === 1);
+    expect(coreShots).toHaveLength(2);
+    expect(coreShots[0]!.armorPenBps).toBe(2_000);
+    expect(coreShots[0]!.pierceRemaining).toBe(3); // Lv4 base 2 + 1
+    expect(coreShots[0]!.damageSub).toBe(scaleBps(1_120, 11_800));
 
     // BTN_SWAP is a strict no-op on single-weapon V3 sorties.
-    stepWorld(wRail, INPUT_BIT.SWAP, 0, QUIET_REGISTRY);
-    expect(pRail.activeWeaponSlot).toBe(0);
-    expect(pRail.swapRampTicksRemaining).toBe(0);
+    stepWorld(wFlamer, INPUT_BIT.SWAP, 0, QUIET_REGISTRY);
+    expect(pFlamer.activeWeaponSlot).toBe(0);
+    expect(pFlamer.swapRampTicksRemaining).toBe(0);
 
     // On wpn_seeker: Macross adds +2 micro-seekers (more shots than base Lv4 Seeker).
     const wSeeker = makeHadesWorld({ p1: makeV3Loadout('wpn_seeker'), level: 4 });
@@ -489,13 +667,13 @@ describe('WT1A — All 30 Weapon Hammers (15 #1 + 15 #2) & Slot Isolation', () =
     stepWorld(wSweep, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
     expect(wSweep.pools.playerShots.filter((s) => s.active).length).toBe(7); // Lv2 5 + 2 wide darts
 
-    // Flame ham1_flame_jet_lance: +1 pierce and stays strictly within 250 px hardRangeCapFx.
+    // Flame ham1_flame_jet_lance: +1 pierce and stays strictly within Lv 2's 190 px hardRangeCapFx (Lv 6 = 260 px).
     const wJet = makeHadesWorld({ p1: makeV3Loadout('wpn_flame'), level: 2 });
     addHammer(wJet.players[0], 'wpn_flame', 'ham1_flame_jet_lance');
     stepWorld(wJet, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
     const jetShot = wJet.pools.playerShots.find((s) => s.active)!;
-    expect(jetShot.hardRangeCapFx).toBe(SHARK_FIRE_MAX_EDGE_FX);
-    expect(jetShot.pierceRemaining).toBe(2); // Lv2 base 1 + 1
+    expect(jetShot.hardRangeCapFx).toBe(190 * 256);
+    expect(jetShot.pierceRemaining).toBe(3); // Lv2 base 2 + 1
 
     // Flame ham1_flame_napalm + ham2_flame_napalm_linger + ham2_flame_wildfire: extended burn & +18% vs burning.
     const wFire = makeHadesWorld({ p1: makeV3Loadout('wpn_flame'), level: 2 });
@@ -529,34 +707,105 @@ describe('WT1A — All 30 Weapon Hammers (15 #1 + 15 #2) & Slot Isolation', () =
     expect(prey.active).toBe(false);
     expect(nextPrey.hpSub).toBeLessThan(500_000);
 
-    // Rail ham1_rail_rupture: destroys ordnance + emits 28 px shock-cone hitting nearby non-boss target.
-    const wRup = makeHadesWorld({ p1: makeV3Loadout('wpn_rail'), level: 3 });
-    addHammer(wRup.players[0], 'wpn_rail', 'ham1_rail_rupture');
-    const ord = spawnBulletAt(wRup, wRup.players[0].x, wRup.players[0].y - fxFromInt(40), {
-      ordnanceKind: 'missile',
-      hpSub: 1_000,
-      maxHpSub: 1_000,
-    });
-    const splashVictim = spawnTarget(wRup, 135, 220, { hpSub: 500_000, maxHpSub: 500_000 });
-    const nearbyVictim = spawnTarget(wRup, 155, 220, { hpSub: 500_000, maxHpSub: 500_000 });
-    stepWorld(wRup, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    for (let t = 0; t < 20; t++) stepWorld(wRup, 0, 0, QUIET_REGISTRY);
-    expect(ord.active, 'ham1_rail_rupture destroys ordnance').toBe(false);
-    expect(splashVictim.hpSub).toBeLessThan(500_000);
-    expect(nearbyVictim.hpSub, 'ham1_rail_rupture shock-cone splashes nearby enemy').toBeLessThan(500_000);
+    // All 6 Flamer Hammers (hydra_sweep, crown_nova, twin_core, scorch_trail, dragon_focus, solar_crown) + piercing splash single-contact guard!
+    // (a) ham1_flamer_hydra_sweep: faster 100t sweep period, +28 Ang (+10 deg) wider ceiling, and non-boss flanking ember sparks every 3rd volley.
+    const wHydra = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 6 });
+    addHammer(wHydra.players[0], 'wpn_flamer', 'ham1_flamer_hydra_sweep');
+    let hydraMaxOff = 0;
+    let sawHydraSparks = false;
+    for (let v = 0; v <= 34; v++) {
+      wHydra.players[0].fireCooldownTicks = 0;
+      for (const s of wHydra.pools.playerShots) s.active = false;
+      stepWorld(wHydra, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      for (const s of wHydra.pools.playerShots) {
+        if (!s.active) continue;
+        if (s.isShrapnel) sawHydraSparks = true;
+        else if (s.shotClass === 2) {
+          const off = Math.min((s.angleAng - ANGLE_UP + 1024) & 1023, (ANGLE_UP - s.angleAng + 1024) & 1023);
+          if (off > hydraMaxOff) hydraMaxOff = off;
+        }
+      }
+    }
+    expect(hydraMaxOff, 'ham1_flamer_hydra_sweep widens sweep past base 176 Ang to ~204 Ang').toBeGreaterThanOrEqual(200);
+    expect(sawHydraSparks, 'ham1_flamer_hydra_sweep spawns non-boss ember sparks').toBe(true);
 
-    // Rail ham2_rail_hyper_resonance: 5th graze primes immediate Hyper-Sabot & respects SWAP_RETROFIT_ICD_TICKS = 360.
-    const wGraze = makeHadesWorld({
-      p1: makeV3Loadout('wpn_rail'),
-      level: 3,
-    });
-    addHammer(wGraze.players[0], 'wpn_rail', 'ham2_rail_hyper_resonance');
-    wGraze.players[0].stats.grazes = 4;
-    spawnBulletAt(wGraze, wGraze.players[0].x + fxFromInt(10), wGraze.players[0].y);
-    stepWorld(wGraze, 0, 0, QUIET_REGISTRY);
-    expect(wGraze.players[0].stats.grazes).toBe(5);
-    expect(wGraze.players[0].railShotCounter).toBe(3); // immediately primed on 5th graze!
-    expect(wGraze.players[0].swapRetrofitCooldownTicks).toBe(SWAP_RETROFIT_ICD_TICKS);
+    // (b) ham1_flamer_crown_nova: +10% core dmg + 26 px non-boss thermal splash (aoe_pulse 'inferno_blast') + piercing single-contact guard!
+    const wNova = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 3 });
+    addHammer(wNova.players[0], 'wpn_flamer', 'ham1_flamer_crown_nova');
+    const novaFirst = spawnTarget(wNova, 130, 240, { hpSub: 500_000, maxHpSub: 500_000, radiusFx: fxFromInt(6) });
+    const novaNear1 = spawnTarget(wNova, 148, 240, { hpSub: 500_000, maxHpSub: 500_000, radiusFx: fxFromInt(4) });
+    // Second victim further up along the core path (45 px above novaFirst) with a bystander beside it:
+    // Because the piercing shot ALREADY hit novaFirst (hitUids.length === 2 on 2nd contact), Crown Nova MUST NOT splash a 2nd time!
+    const novaSecond = spawnTarget(wNova, 130, 195, { hpSub: 500_000, maxHpSub: 500_000, radiusFx: fxFromInt(6) });
+    const novaNear2 = spawnTarget(wNova, 148, 195, { hpSub: 500_000, maxHpSub: 500_000, radiusFx: fxFromInt(4) });
+    stepWorld(wNova, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    // Keep only the single left core beam (x = 130 px) to isolate single-shot piercing splash guard cleanly!
+    for (const s of wNova.pools.playerShots) {
+      if (s.active && s.tendrilIdx !== 0) s.active = false;
+    }
+    let novaAoePulses = 0;
+    for (let t = 0; t < 20; t++) {
+      stepWorld(wNova, 0, 0, QUIET_REGISTRY);
+      novaAoePulses += getEvents(wNova.events).filter((e) => e.type === 'aoe_pulse' && e.kind === 'inferno_blast').length;
+    }
+    expect(novaFirst.hpSub).toBeLessThan(500_000);
+    expect(novaNear1.hpSub, 'ham1_flamer_crown_nova splashes neighbor on 1st contact').toBeLessThan(500_000);
+    expect(novaSecond.hpSub, 'core beam pierces through to 2nd target').toBeLessThan(500_000);
+    expect(novaNear2.hpSub, 'piercing splash single-contact guard blocks 2nd splash on pierced target').toBe(500_000);
+    expect(novaAoePulses).toBe(1);
+
+    // (c) ham1_flamer_twin_core: +18% core dmg, +1 pierce, 20% armorPenBps on e.armorBps (never coreArmorMultBps!).
+    const wTwin = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 1 });
+    addHammer(wTwin.players[0], 'wpn_flamer', 'ham1_flamer_twin_core');
+    const twinArmored = spawnTarget(wTwin, 135, 240, { armorBps: 5_000, hpSub: 100_000, maxHpSub: 100_000 });
+    stepWorld(wTwin, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    for (let t = 0; t < 15 && wTwin.pools.playerShots.some((s) => s.active); t++) stepWorld(wTwin, 0, 0, QUIET_REGISTRY);
+    // Lv1 950 * 1.18 = 1121; 50% armor * (1 - 20% pen) = 40% armor -> 60% of 1121 = 672 SubHp!
+    expect(100_000 - twinArmored.hpSub).toBe(scaleBps(scaleBps(950, 11_800), 6_000));
+
+    // (d) ham2_flamer_scorch_trail: sweeping flank hits (shotClass === 2) ignite non-boss foes with 24 HP/s burn for 180t!
+    const wScorch = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 3 });
+    addHammer(wScorch.players[0], 'wpn_flamer', 'ham2_flamer_scorch_trail');
+    const flankPrey = spawnTarget(wScorch, 152, 240, { hpSub: 500_000, maxHpSub: 500_000, radiusFx: fxFromInt(12) });
+    stepWorld(wScorch, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    for (const s of wScorch.pools.playerShots) {
+      if (s.active && s.shotClass !== 2) s.active = false;
+    }
+    for (let t = 0; t < 20 && flankPrey.burnTicks === 0; t++) stepWorld(wScorch, 0, 0, QUIET_REGISTRY);
+    expect(flankPrey.burnTicks, 'ham2_flamer_scorch_trail ignites 180t burn').toBeGreaterThan(150);
+    expect(flankPrey.burnDpsSub).toBe(2_400);
+
+    // (e) ham2_flamer_dragon_focus: while holding FOCUS, static core streams gain +22% damage!
+    const wDfUnf = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 4 });
+    addHammer(wDfUnf.players[0], 'wpn_flamer', 'ham2_flamer_dragon_focus');
+    stepWorld(wDfUnf, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    const dfUnfDmg = wDfUnf.pools.playerShots.find((s) => s.active && s.shotClass === 1)!.damageSub;
+    const wDfFoc = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 4 });
+    addHammer(wDfFoc.players[0], 'wpn_flamer', 'ham2_flamer_dragon_focus');
+    stepWorld(wDfFoc, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
+    const dfFocDmg = wDfFoc.pools.playerShots.find((s) => s.active && s.shotClass === 1)!.damageSub;
+    expect(dfUnfDmg).toBe(1_120);
+    expect(dfFocDmg).toBe(scaleBps(1_120, 12_200));
+
+    // (f) ham2_flamer_solar_crown: every 8th volley launches oversized piercing isSuperCrown (+1 pierce, +512 radiusFx, 30% single-contact splash)!
+    const wSolar = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 2 });
+    addHammer(wSolar.players[0], 'wpn_flamer', 'ham2_flamer_solar_crown');
+    const crownFlags: boolean[] = [];
+    let sawSuperCrownEvent = false;
+    for (let v = 1; v <= 8; v++) {
+      wSolar.players[0].fireCooldownTicks = 0;
+      for (const s of wSolar.pools.playerShots) s.active = false;
+      stepWorld(wSolar, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      const cores = wSolar.pools.playerShots.filter((s) => s.active && s.shotClass === 1);
+      crownFlags.push(cores.every((s) => s.isSuperCrown));
+      if (v === 8) {
+        expect(cores[0]!.radiusFx).toBe(1_280 + 512);
+        expect(cores[0]!.pierceRemaining).toBe(2); // Lv2 base 1 + 1 super crown pierce
+        sawSuperCrownEvent = getEvents(wSolar.events).some((e) => e.type === 'player_shot_fired' && e.kind === 'super_crown');
+      }
+    }
+    expect(crownFlags).toEqual([false, false, false, false, false, false, false, true]);
+    expect(sawSuperCrownEvent).toBe(true);
   });
 });
 
@@ -1155,7 +1404,7 @@ describe('WT1A — Mirror V3 (10 Nodes + mirrorDisabled), Salvage Rebalance & Fr
 
     // Normal maxed Mirror on MK-I.
     const wMax = makeHadesWorld({
-      p1: makeV3Loadout('wpn_spread', 'wpn_rail', 'chassis_balanced'),
+      p1: makeV3Loadout('wpn_spread', 'wpn_flamer', 'chassis_balanced'),
       mirrorRanks: maxedRanks,
     });
     const pMax = wMax.players[0];
@@ -1189,7 +1438,7 @@ describe('WT1A — Mirror V3 (10 Nodes + mirrorDisabled), Salvage Rebalance & Fr
 
     // Purist Run: rules.mirrorDisabled === true suppresses ALL 10 Mirror nodes!
     const wPurist = makeHadesWorld({
-      p1: makeV3Loadout('wpn_spread', 'wpn_rail', 'chassis_balanced'),
+      p1: makeV3Loadout('wpn_spread', 'wpn_flamer', 'chassis_balanced'),
       mirrorRanks: maxedRanks,
       rules: { mirrorDisabled: true, armedContractId: 'contract_purist_run' },
     });
@@ -1448,13 +1697,13 @@ describe('WT1-Rem-Sim — Sentinel Collision P0-1 & Opus P1 Buildcraft Integrity
       return shots;
     };
 
-    // High lifetime kills alone with 0 chain & no recent kill -> NO cadence boost (baseline 20 volleys in 120t @ 6t cd).
+    // High lifetime kills alone with 0 chain & no recent kill -> NO cadence boost (v0.5 Lv 4 Spread cd=5t -> 24 volleys in 120t).
     const lifetimeOnly = countVolleys((_w, p) => {
       p.stats.kills = 50;
     });
-    expect(lifetimeOnly).toBe(20);
+    expect(lifetimeOnly).toBe(24);
 
-    // Active medal chain >= 2_500 -> cadence boost active (> 20 volleys in 120t)!
+    // Active medal chain >= 2_500 -> cadence boost active (> 24 volleys in 120t)!
     const withMedalChain = countVolleys((w) => {
       w.economy.medalChainBps = 2_500;
     });
@@ -1479,7 +1728,7 @@ describe('WT1-Rem-Sim — Sentinel Collision P0-1 & Opus P1 Buildcraft Integrity
       stepWorld(wKill, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
       if (getEvents(wKill.events).some((ev) => ev.type === 'player_shot_fired')) activeWindowShots += 1;
     }
-    expect(activeWindowShots).toBeGreaterThan(20);
+    expect(activeWindowShots).toBeGreaterThan(24);
 
     // Advance past rolling kill window with no further kills -> returns strictly to baseline cadence!
     for (let t = 0; t < BLAZING_OVERDRIVE_KILL_WINDOW_TICKS; t++) {
@@ -1490,7 +1739,7 @@ describe('WT1-Rem-Sim — Sentinel Collision P0-1 & Opus P1 Buildcraft Integrity
       stepWorld(wKill, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
       if (getEvents(wKill.events).some((ev) => ev.type === 'player_shot_fired')) expiredWindowShots += 1;
     }
-    expect(expiredWindowShots).toBe(20);
+    expect(expiredWindowShots).toBe(24);
   });
 
   it('P1-3 & P1-4: Boon rank-up upgrades rarity to max(existing, offered) and RetrofitOfferState.isBossDraft persists across rerolls', () => {
@@ -1780,7 +2029,7 @@ describe('WT1-Rem-Sim — Sentinel Collision P0-1 & Opus P1 Buildcraft Integrity
       mirror_shield_cap: 3.7,
     } as Record<MirrorNodeId, number>;
     const rec = new ReplayRecorder({
-      simSchemaVersion: 4,
+      simSchemaVersion: SIM_SCHEMA_VERSION,
       contentHash: CONTENT_HASH,
       runSeed: 1,
       mode: 'solo',

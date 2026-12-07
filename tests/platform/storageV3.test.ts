@@ -28,10 +28,13 @@ import {
   STORE_NAME,
   TauriFileStorageV3,
   UPGRADE_FALLBACK_WARNING,
+  WRITER_BUILD_V3,
   createDefaultSquadronSave,
   createDefaultSquadronSaveV3,
   createStorageAdapterV3,
   exportSaveJsonV3,
+  importSaveJsonV3,
+  migrateLegacyWeaponId,
   normalizeSquadronSaveV3,
   upgradeRecordToV3,
   type StorageAdapterV3,
@@ -759,6 +762,63 @@ describe.each(['indexeddb', 'tauri'] as const)(
         },
       };
       expect(normalizeSquadronSaveV3(explicitV3)!.mirrorRanks.mirror_graze_collector).toBe(0);
+    });
+
+    it('v0.5 lossless V3 JSON migration: wpn_rail -> wpn_flamer, prototype-key rejection, WRITER_BUILD_V3 = 0.5.0, and simSchemaVersion 4 -> 5 checkpoint retirement', async () => {
+      expect(WRITER_BUILD_V3).toBe('0.5.0');
+      expect(migrateLegacyWeaponId('wpn_rail')).toBe('wpn_flamer');
+      expect(migrateLegacyWeaponId('toString')).toBeNull();
+      expect(migrateLegacyWeaponId('constructor')).toBeNull();
+
+      // Real serialized v0.4 V3 save JSON containing wpn_rail in loadouts & unlockedWeapons.
+      const serializedV04V3 = JSON.stringify({
+        format: 'fire_sharker_save',
+        schemaVersion: 3,
+        exportedAtIso: '2026-04-01T00:00:00.000Z',
+        save: {
+          ...createDefaultSquadronSaveV3(),
+          writerBuild: '0.4.0',
+          salvage: 880,
+          unlockedWeapons: ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail'],
+          p1Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_rail', secondaryWeaponId: null },
+          p2Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'toString', secondaryWeaponId: 'constructor' },
+        },
+      });
+
+      const imported = importSaveJsonV3(serializedV04V3)!;
+      expect(imported).not.toBeNull();
+      expect(imported.schemaVersion).toBe(3);
+      expect(imported.salvage).toBe(880);
+      expect(imported.p1Loadout.primaryWeaponId).toBe('wpn_flamer');
+      expect(imported.p1Loadout.secondaryWeaponId).toBeNull();
+      expect(imported.p2Loadout.primaryWeaponId).toBe('wpn_spread');
+      expect(imported.p2Loadout.secondaryWeaponId).toBeNull();
+      expect(imported.unlockedWeapons).toContain('wpn_flamer');
+      expect(imported.unlockedWeapons).not.toContain('wpn_rail' as never);
+
+      // Persist V3 save + a v0.4 (simSchemaVersion: 4) checkpoint, then load expecting v0.5 (simSchemaVersion: 5).
+      await storage.saveSquadron(imported);
+      const mutated = await storage.commitHangarMutation((cur) => ({ ...cur, salvage: cur.salvage + 20 }));
+      expect(mutated.ok).toBe(true);
+      const saved = (await storage.loadSquadron())!;
+      expect(saved.writerBuild).toBe('0.5.0');
+      expect(saved.salvage).toBe(900);
+
+      const cpV4 = makeCheckpointV3('v04_run_retire', 1, EMPTY_REWARDS);
+      expect(cpV4.simSchemaVersion).toBe(4);
+      const commitRes = await storage.commitSectorCheckpoint({
+        kind: 'checkpoint',
+        checkpoint: cpV4,
+        squadron: saved,
+      });
+      expect(commitRes.ok).toBe(true);
+
+      // Expecting simSchemaVersion = 5 retires the stale simSchemaVersion = 4 checkpoint while preserving squadron save.
+      const loadedCp = await storage.loadCheckpoint(5, CONTENT_HASH);
+      expect(loadedCp).toBeNull();
+      const afterRetire = (await storage.loadSquadron())!;
+      expect(afterRetire.salvage).toBe(900);
+      expect(afterRetire.p1Loadout.primaryWeaponId).toBe('wpn_flamer');
     });
   },
 );
