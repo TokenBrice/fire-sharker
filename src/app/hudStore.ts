@@ -143,7 +143,7 @@ export interface RetrofitOfferHudSnapshot {
   readonly chosen: readonly [RetrofitId | null, RetrofitId | null];
 }
 
-export type HangarTabId = 'loadout' | 'tech_tree' | 'squadron' | 'evolutions' | 'modules' | 'blueprints' | 'mastery';
+export type HangarTabId = 'loadout' | 'tech_tree' | 'squadron';
 
 export interface HangarDeepLink {
   readonly tab?: HangarTabId;

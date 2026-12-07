@@ -447,8 +447,8 @@ describe('GameController Phase 1 committee regression suite', () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
 
-    c.openHangar({ tab: 'evolutions', focusId: 'evol_flame_backdraft' });
-    expect(dbg.getSnapshot().hangarFocusTarget).toEqual({ tab: 'evolutions', focusId: 'evol_flame_backdraft' });
+    c.openHangar({ tab: 'tech_tree', focusId: 'mirror_dual_hardpoint' });
+    expect(dbg.getSnapshot().hangarFocusTarget).toEqual({ tab: 'tech_tree', focusId: 'mirror_dual_hardpoint' });
 
     // Starting a sortie from Hangar clears hangarFocusTarget.
     c.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread', startWeaponLevel: 1 });
@@ -456,9 +456,9 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(dbg.getSnapshot().hangarFocusTarget).toBeNull();
 
     // Even if a deep link was set before aborting, abortToHangar clears it.
-    (c as unknown as { hangarFocusTarget: { tab: 'modules'; focusId: string } | null }).hangarFocusTarget = {
-      tab: 'modules',
-      focusId: 'mod_wing_point_defense',
+    (c as unknown as { hangarFocusTarget: { tab: 'squadron'; focusId: string } | null }).hangarFocusTarget = {
+      tab: 'squadron',
+      focusId: 'contract_no_bomb',
     };
     c.abortToHangar();
     await (c as unknown as ControllerInternals).settlePromise;

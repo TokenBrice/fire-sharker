@@ -418,14 +418,11 @@ describe('hangarFocusTarget deep link & READY badges', () => {
     }
   });
 
-  it('tab READY badges match readyCountByTab(saveV3) and keep legacy keys at 0', () => {
+  it('tab READY badges match readyCountByTab(saveV3) across the 3 Mirror Hangar tabs', () => {
     const save = hangarSnapshot({ salvage: 500 }).saveV3;
     const counts = readyCountByTab(save);
+    expect(Object.keys(counts).sort()).toEqual(['loadout', 'squadron', 'tech_tree']);
     expect(counts.tech_tree + counts.loadout + counts.squadron).toBe(craftableNow(save).length);
-    expect(counts.evolutions).toBe(0);
-    expect(counts.modules).toBe(0);
-    expect(counts.blueprints).toBe(0);
-    expect(counts.mastery).toBe(0);
 
     const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot(save), actions: mockActions() }));
     for (const tab of ['loadout', 'tech_tree', 'squadron'] as const) {

@@ -227,7 +227,6 @@ export function mirrorRankTotals(mirrorRanks: Readonly<Partial<Record<MirrorNode
 
 /**
  * Live "READY" badge counts per Hangar tab computed strictly from `saveV3` & `mirrorNodes`.
- * Legacy V2 tab keys (`evolutions`, `modules`, `blueprints`, `mastery`) always return `0`.
  */
 export function readyCountByTab(
   saveV3: ProgressSaveV3,
@@ -237,10 +236,6 @@ export function readyCountByTab(
     loadout: 0,
     tech_tree: 0,
     squadron: 0,
-    evolutions: 0,
-    modules: 0,
-    blueprints: 0,
-    mastery: 0,
   };
   for (const e of craftableNow(saveV3, mirrorNodes)) {
     out[e.tab] += 1;

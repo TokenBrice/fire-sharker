@@ -367,11 +367,8 @@ describe('hangar model (v0.4 Mirror & Salvage)', () => {
     expect(mirrorActivePerks(maxed.mirrorRanks).length).toBe(3);
 
     const counts = readyCountByTab(maxed);
+    expect(Object.keys(counts).sort()).toEqual(['loadout', 'squadron', 'tech_tree']);
     expect(counts.tech_tree).toBeGreaterThan(0);
-    expect(counts.evolutions).toBe(0);
-    expect(counts.modules).toBe(0);
-    expect(counts.blueprints).toBe(0);
-    expect(counts.mastery).toBe(0);
   });
 });
 
