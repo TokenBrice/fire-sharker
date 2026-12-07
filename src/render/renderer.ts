@@ -801,13 +801,15 @@ export function isFlamerDragonCoreShot(shot: Readonly<PlayerShotSlot>): boolean 
 }
 
 /**
- * Pure, zero-GC mirror of v0.6 sim `findSeekerTarget(..., allowBoss = true)`:
- * - Enforces on-screen acquisition bounds (`y >= 36 px`, `x in [8 px, 262 px]`, `y <= 352 px`).
+ * Pure, zero-GC HUD telemetry reticle selector for `wpn_seeker` + `ham2_seeker_focus_overclock`.
+ * While primary sim missiles round-robin across all eligible targets in `findSeekerTarget(..., allowBoss = true)`,
+ * this HUD telemetry reticle highlights the nearest visible eligible foe (or lowest-HP unarmored boss core):
+ * - Enforces on-screen acquisition bounds (`y >= 36 px`, 8 px side/bottom margins: `x in [8 px, 262 px]`, `y <= 352 px`).
  * - Excludes inactive/dead foes, closed non-boss shutters, armored boss cores,
  *   AND shuttered non-core boss turrets (`bossPartId !== null && !isBossCore && !shutterOpen`).
  * - When `>= 2` unarmored boss cores are live (S4 Twin-Hull), prefers the lowest-HP unarmored core
  *   (tie-broken by lowest `uid`), matching sim smart targeting.
- * - Otherwise selects the nearest eligible target by squared distance (tie-broken by `uid`).
+ * - Otherwise highlights the nearest visible eligible foe by squared distance (tie-broken by `uid`).
  */
 export function resolveSeekerFocusLockTarget(
   world: Readonly<WorldState>,

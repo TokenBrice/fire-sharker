@@ -2,7 +2,7 @@
 //
 // Reads the REAL `WEAPONS` / `EVOLUTIONS` tables and reuses the sim's integer angle LUTs + `fanOffset`,
 // so the preview geometry matches the shipped v0.6 emitters (authentic full-fan patterns, zero FOCUS narrowing):
-//   - wpn_spread : Flattened full-fan ballistic storm (equal visual weight across every lane; point-blank bosses for full-fan burst)
+//   - wpn_spread : Flattened full-fan ballistic storm (equal power across every lane; point-blank bosses for full-fan burst)
 //   - wpn_flame  : Cobalt Shark Plasma Torch with per-tier growing hard range wall (170 -> 260 px)
 //   - wpn_beam   : Monumental hollow-rail Emerald Prism Laser (6 -> 20 px core + flanking rails)
 //   - wpn_seeker : Auto-swarm Volt-Seeker barrage (8-tick outward Macross wing-pod launch bloom + Cruise Seekers + curved contrails)
@@ -291,8 +291,6 @@ export interface PreviewShot {
   age: number;
   readonly maxAge: number;
   readonly radius: number;
-  /** Relative lane visual weight (0..1; flattened Spread keeps >= 0.90 across the entire fan). */
-  readonly visualWeight: number;
   readonly kind: PreviewShotKind;
   /** Emitter index (0 = centre / heaviest lane). */
   readonly lane: number;
@@ -472,15 +470,6 @@ export class PatternSim {
   private fire(): void {
     const flamerTickForVolley = this._flamerTick;
     const capFx = this.hardRangeCapPx > 0 ? this.hardRangeCapPx * FX_SCALE : 0;
-    let maxTierDmg = 1;
-    let spreadCoreRadiusPx = 0;
-    for (const em of this.emitters) {
-      if (em.damageSub > maxTierDmg) maxTierDmg = em.damageSub;
-      if (this.weaponId === 'wpn_spread') {
-        spreadCoreRadiusPx = Math.max(spreadCoreRadiusPx, em.hitboxRadiusFx / FX_SCALE);
-      }
-    }
-    const lastLane = this.emitters.length - 1;
 
     this.emitters.forEach((e, lane) => {
       const effectiveRangeFx = capFx > 0 ? Math.min(e.rangeFx, capFx) : e.rangeFx;
@@ -488,12 +477,7 @@ export class PatternSim {
       const speedPx = e.speedFx / FX_SCALE;
       const halfCount = e.count >> 1;
       const sweepSide: -1 | 0 | 1 = e.sweepSide ?? 0;
-      const rawWeight = e.damageSub / maxTierDmg;
-      const visualWeight = this.weaponId === 'wpn_spread' ? Math.max(0.9, rawWeight) : rawWeight;
-      const radiusPx =
-        this.weaponId === 'wpn_spread'
-          ? Math.max(e.hitboxRadiusFx / FX_SCALE, spreadCoreRadiusPx * 0.9)
-          : e.hitboxRadiusFx / FX_SCALE;
+      const radiusPx = e.hitboxRadiusFx / FX_SCALE;
 
       for (let i = 0; i < e.count; i++) {
         let ang: number;
@@ -504,11 +488,11 @@ export class PatternSim {
 
         if (this.weaponId === 'wpn_spread') {
           ang = (ANGLE_UP + fanOffset(e.spreadAng, e.count, i)) & ANGLE_MASK;
-          // Flattened full-fan visual weight: outermost flank lanes render bold Horizon Crescents across Lv 1–6.
+          // Match sim & renderer shotClass mapping: 1 = Heavy Spear, 2 = Razor Chevron, 3 = Horizon Crescent.
           kind =
             shotClass === 1
               ? 'spread_spear'
-              : shotClass === 3 || (lane === lastLane && shotClass === 2)
+              : shotClass === 3
                 ? 'spread_crescent'
                 : 'spread_chevron';
         } else if (this.weaponId === 'wpn_flame') {
@@ -554,7 +538,6 @@ export class PatternSim {
           age: 0,
           maxAge,
           radius: radiusPx,
-          visualWeight,
           kind,
           lane,
           shotClass,
@@ -628,7 +611,6 @@ export class PatternSim {
               age: 0,
               maxAge: 12,
               radius: 1,
-              visualWeight: 0.5,
               kind: 'shrapnel',
               lane: 99,
               shotClass: 0,

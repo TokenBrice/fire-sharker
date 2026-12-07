@@ -265,7 +265,7 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     collectors.assertClean();
   });
 
-  test('v05-Flamer-Focus: Launching sortie with wpn_flamer renders live combat (0 errors) & holding Shift activates HUD FOCUS pill', async ({
+  test('v06-Flamer-Dodge: Launching sortie with wpn_flamer renders live combat (0 errors) & holding Shift activates HUD DODGE pill', async ({
     page,
   }) => {
     const collectors = attachStrictCollectors(page);
@@ -282,15 +282,15 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     await expect(page.getByTestId('hud-weapon-p1')).toHaveText('FLAMER');
     await expect(page.getByTestId('hud-focus-p1')).toHaveCount(0);
 
-    // Fire + hold Shift (FOCUS) -> live combat fires Flamer & activates HUD FOCUS pill cleanly!
+    // Fire + hold Shift (Precision Dodge) -> live combat fires Flamer & activates HUD DODGE pill cleanly!
     await page.keyboard.down('KeyZ');
     await page.keyboard.down('ShiftLeft');
     await expect(page.getByTestId('hud-focus-p1')).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByTestId('hud-focus-p1')).toContainText('FOCUS');
+    await expect(page.getByTestId('hud-focus-p1')).toContainText('DODGE');
     await expect(page.getByTestId('hud-pilot-p1')).toHaveAttribute('data-focus', 'on');
     await page.waitForTimeout(220);
 
-    // Release Shift -> FOCUS pill clears cleanly!
+    // Release Shift -> DODGE pill clears cleanly!
     await page.keyboard.up('ShiftLeft');
     await page.keyboard.up('KeyZ');
     await expect(page.getByTestId('hud-focus-p1')).toHaveCount(0, { timeout: 5_000 });

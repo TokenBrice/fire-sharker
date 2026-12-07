@@ -486,7 +486,7 @@ export const WEAPON_BLURB: Readonly<Record<WeaponId, string>> = {
   wpn_beam:
     'Long-range piercing emerald rail-cannon (1–5 lanes, infinite non-boss core pierce, 0% falloff) for unmatched single-target precision at any distance.',
   wpn_seeker:
-    'Auto-swarm homing barrage (2–16 missiles/salvo with Twin Heavy Cruise Seekers and 12-tick outward launch arc). Hard tradeoff: NO BOMB BAY (0/0 bombs; bomb pickups convert to Score, Salvage & Shield charge).',
+    'Auto-swarm homing barrage (2–16 missiles/salvo with Twin Heavy Cruise Seekers and 8-tick outward launch arc). Hard tradeoff: NO BOMB BAY (0/0 bombs; bomb pickups convert to Score, Salvage & Shield charge).',
   wpn_flamer:
     'Authentic 1989 sweeping flame tendrils with twin static cores (1–6 streams across a continuous 120° counter-sweep) and boiling fireball crowns.',
 };

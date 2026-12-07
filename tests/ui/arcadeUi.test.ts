@@ -5,6 +5,8 @@ import type { GameActions, PilotHudSnapshot } from '@app/hudStore';
 import type { AirframeId } from '@content/types';
 import type { PilotLoadoutV3, SquadronSaveV3 } from '@content/saveTypes';
 import {
+  COMBAT_CONTROL_LABELS,
+  WEAPON_BLURB,
   WEAPON_HUE,
   WEAPON_ORDER,
   bossOutcomeLabel,
@@ -60,7 +62,10 @@ import {
   weaponReach,
 } from '@ui/viz/patternModel';
 import { COMBAT_CONTROLS } from '@ui/overlays/OptionsOverlay';
+import { FX_SCALE } from '@sim/constants';
+import { getWeaponTier } from '@content/types';
 import { WEAPONS } from '@content/weapons';
+import { HangarScreen } from '@ui/hangar/HangarScreen';
 import { statSegments } from '@ui/viz/StatBar';
 import { costShortfall } from '@ui/viz/CostTag';
 import { SETTING_ROWS, activateSetting, adjustSetting, stepVolume } from '@ui/settings/SettingsPanel';
@@ -562,7 +567,7 @@ describe('patternModel (5-weapon, 6-level shot pattern preview)', () => {
   });
 });
 
-describe('weapon level copy & v0.5 COMBAT_CONTROLS', () => {
+describe('weapon level copy & v0.6 COMBAT_CONTROLS', () => {
   it('weaponLevelDelta reads like an arcade power-up callout', () => {
     expect(weaponLevelDelta('wpn_spread', 1, 2).text).toBe('LV1→2 · 5-WAY · +61%');
     expect(weaponLevelDelta('wpn_beam', 3, 4)).toMatchObject({ to: 4, isMax: false, pattern: '3-LANE' });
@@ -587,11 +592,105 @@ describe('weapon level copy & v0.5 COMBAT_CONTROLS', () => {
     expect(pomOverchargeLabel(3)).toBe('POM 3/3');
     for (const id of WEAPON_IDS) expect(WEAPON_TAGLINE[id].length).toBeGreaterThan(0);
 
-    // v0.5 COMBAT_CONTROLS bindings: FOCUS (LB / LT / RB) and AVIONICS (Y / VIEW / L3)
-    const focusRow = COMBAT_CONTROLS.find((r) => r.action === 'FOCUS');
+    // v0.6 COMBAT_CONTROLS bindings: PRECISION DODGE (LB / LT / RB) and AVIONICS (Y / VIEW / L3)
+    const dodgeRow = COMBAT_CONTROLS.find((r) => r.action === COMBAT_CONTROL_LABELS.dodge);
     const avionicsRow = COMBAT_CONTROLS.find((r) => r.action === 'AVIONICS');
-    expect(focusRow).toEqual({ action: 'FOCUS', keys: ['SHIFT'], pad: ['LB', 'LT', 'RB'] });
+    expect(dodgeRow).toEqual({ action: 'PRECISION DODGE', keys: ['SHIFT'], pad: ['LB', 'LT', 'RB'] });
+    expect(COMBAT_CONTROLS.find((r) => r.action === 'FOCUS')).toBeUndefined();
     expect(avionicsRow).toEqual({ action: 'AVIONICS', keys: ['V', 'E'], pad: ['Y', 'VIEW', 'L3'] });
+    expect(WEAPON_BLURB.wpn_seeker).toContain('8-tick outward launch arc');
+    expect(WEAPON_BLURB.wpn_seeker).not.toContain('12-tick');
+  });
+
+  it('Wave 1 Rem-1B: Spread patternModel matches sim shotClass & hitboxRadiusFx (no visualWeight) and Volt-Seeker HUD/Hangar copy stays consistent', () => {
+    // 1. Spread patternModel: shotClass 1 = spear, 2 = chevron (never crescent), 3 = crescent; radius = exact hitboxRadiusFx / FX_SCALE.
+    for (const lv of PREVIEW_LEVELS) {
+      const sim = new PatternSim({ weaponId: 'wpn_spread', level: lv });
+      sim.step();
+      const tier = getWeaponTier(WEAPONS.wpn_spread, lv);
+      let idx = 0;
+      for (const em of tier.emitters) {
+        const expectedRadius = em.hitboxRadiusFx / FX_SCALE;
+        const expectedKind =
+          em.shotClass === 1 ? 'spread_spear' : em.shotClass === 3 ? 'spread_crescent' : 'spread_chevron';
+        for (let i = 0; i < em.count; i++) {
+          const shot = sim.shots[idx++]!;
+          expect(shot.kind, `wpn_spread Lv${lv} class ${em.shotClass}`).toBe(expectedKind);
+          expect(shot.radius, `wpn_spread Lv${lv} radius`).toBeCloseTo(expectedRadius, 6);
+          expect('visualWeight' in shot).toBe(false);
+        }
+      }
+      if (lv <= 2) {
+        expect(sim.shots.some((s) => s.kind === 'spread_crescent')).toBe(false);
+      } else {
+        expect(sim.shots.some((s) => s.kind === 'spread_crescent')).toBe(true);
+      }
+    }
+
+    // 2. CombatFrame narrow HUD bomb cell renders compact '0/0 · NO BAY' (never 'NO BOMB BAY') when maxBombs === 0.
+    const noop = (): void => undefined;
+    const actions: GameActions = {
+      startSortie: noop,
+      resumeCheckpoint: noop,
+      discardCheckpoint: noop,
+      openHangar: noop,
+      openTitle: noop,
+      setPaused: noop,
+      restartSortie: noop,
+      abortToHangar: noop,
+      submitRetrofitAction: noop,
+      submitDraftPick: noop,
+      upgradeMirrorNode: () => false,
+      setLoadout: noop,
+      clearContract: noop,
+      exportReplayJson: () => null,
+      downloadReplay: noop,
+      toggleFullscreen: noop,
+      unlockAudio: noop,
+      setCoopMode: noop,
+      swapCoopInputSources: noop,
+      updatePilotLoadout: noop,
+      equipModule: noop,
+      craftEvolution: () => false,
+      craftModuleTier: () => false,
+      unlockBlueprintWithFragments: () => false,
+      unlockAirframe: () => false,
+      selectAirframe: noop,
+      unlockMasteryNode: () => false,
+      savePreset: () => false,
+      applyPreset: () => false,
+      purchaseLivery: () => false,
+      equipLivery: noop,
+      armContract: () => false,
+      updateSettings: noop,
+      playUiCue: noop,
+    };
+    const base = makeHudSnapshot({ screen: 'combat' });
+    const seekerCombat = makeHudSnapshot({
+      screen: 'combat',
+      pilots: [
+        { ...base.pilots[0], activeWeaponId: 'wpn_seeker', primaryWeaponId: 'wpn_seeker', bombs: 0, maxBombs: 0, bombFragmentPercent: 0 },
+        base.pilots[1],
+      ],
+    });
+    const combatHtml = renderToStaticMarkup(
+      createElement(CombatFrame, { snapshot: seekerCombat, actions, canvasMountRef: { current: null } }),
+    );
+    expect(combatHtml).toContain('0/0 · NO BAY');
+    expect(combatHtml).not.toContain('0/0 · NO BOMB BAY');
+
+    // 3. Hangar airframe inspector renders 'BOMBS 0/0' beside 'NO BOMB BAY · VOLT-SEEKER' when wpn_seeker is mounted.
+    const seekerHangar = makeHudSnapshot({
+      screen: 'hangar',
+      saveV3: {
+        ...base.saveV3,
+        p1Loadout: { ...base.saveV3.p1Loadout, airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_seeker' },
+      },
+    });
+    const hangarHtml = renderToStaticMarkup(createElement(HangarScreen, { snapshot: seekerHangar, actions }));
+    expect(hangarHtml).toContain('BOMBS 0/0');
+    expect(hangarHtml).toContain('NO BOMB BAY · VOLT-SEEKER');
+    expect(hangarHtml).not.toContain('BOMBS 1/2');
   });
 
   it('HUD level-up reducer flashes on a tier rise and clears on expiry / restart / swap', () => {

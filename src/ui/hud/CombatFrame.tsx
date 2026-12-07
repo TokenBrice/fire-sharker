@@ -409,7 +409,7 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
               data-max={0}
               data-no-bomb-bay="true"
             >
-              0/0 · NO BOMB BAY
+              0/0 · NO BAY
             </span>
           ) : (
             <>

@@ -210,10 +210,14 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const def = AIRFRAMES[id];
       const info = airframeUnlockInfo(save, id);
       const selected = loadout.airframeId === id;
+      const seekerMounted = loadout.primaryWeaponId === 'wpn_seeker';
       const chips: InspectorChip[] = [
-        { text: `BOMBS ${def.startingBombs}/${def.maxBombs}`, tone: 'neutral' },
+        {
+          text: seekerMounted ? 'BOMBS 0/0' : `BOMBS ${def.startingBombs}/${def.maxBombs}`,
+          tone: 'neutral',
+        },
       ];
-      if (loadout.primaryWeaponId === 'wpn_seeker') {
+      if (seekerMounted) {
         chips.push({ text: 'NO BOMB BAY · VOLT-SEEKER', tone: 'crimson' });
       }
       if (def.capacitorRateBonusBps > 0) chips.push({ text: `GAUGE +${def.capacitorRateBonusBps / 100}%`, tone: 'emerald' });
