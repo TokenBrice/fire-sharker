@@ -103,8 +103,25 @@ export interface GamepadLike {
 
 export const DEFAULT_STICK_DEADZONE = 0.25;
 export const ANALOG_TRIGGER_THRESHOLD = 0.15;
+export const ANALOG_TRIGGER_RELEASE_THRESHOLD = 0.10;
 export const GAMEPAD_PAUSE_BUTTON = 9;
 export const RAW_GAMEPAD_PAUSE_BUTTON = 7;
+
+const XBOX_RAW_ID_RE = /x-?box|microsoft|xpad|xinput|360|one|series/i;
+
+/**
+ * Strictly identifies Linux raw-evdev Xbox pads (`xpad`/`xone`, `mapping !== 'standard'`).
+ * Generic 6-axis DirectInput and DualShock/DualSense raw pads return `false` so they
+ * safely use the standard button table and never calibrate right-stick axes as triggers.
+ */
+export function isLinuxXboxRawPad(pad: GamepadLike): boolean {
+  if (pad.mapping === undefined || pad.mapping === 'standard') return false;
+  const btnLen = pad.buttons.length;
+  const axisLen = pad.axes.length;
+  if (axisLen === 8 && (btnLen === 11 || btnLen === 15)) return true;
+  if (pad.id !== undefined && XBOX_RAW_ID_RE.test(pad.id) && axisLen >= 6) return true;
+  return false;
+}
 
 const STANDARD_GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
   12: PLATFORM_INPUT_BIT.UP,
@@ -181,17 +198,23 @@ const defaultGetGamepads = (): readonly (GamepadLike | null)[] =>
     ? navigator.getGamepads()
     : [];
 
-function isStandardMapping(pad: GamepadLike): boolean {
-  return pad.mapping === undefined || pad.mapping === 'standard';
-}
-
-function readPadButtons(pad: GamepadLike, isStandard: boolean): number {
+function readPadButtons(pad: GamepadLike, useStandardTriggerHysteresis: boolean, prevRaw: number): number {
   let mask = 0;
   for (let i = 0; i < pad.buttons.length && i < 32; i++) {
     const button = pad.buttons[i];
     if (!button) continue;
-    const threshold = isStandard && (i === 6 || i === 7) ? ANALOG_TRIGGER_THRESHOLD : 0.5;
-    if (button.pressed || button.value > threshold) mask |= 1 << i;
+    if (useStandardTriggerHysteresis && (i === 6 || i === 7)) {
+      const val = Number.isFinite(button.value) ? button.value : 0;
+      if (val === 0) {
+        if (button.pressed) mask |= 1 << i;
+      } else {
+        const wasHeld = (prevRaw & (1 << i)) !== 0;
+        const threshold = wasHeld ? ANALOG_TRIGGER_RELEASE_THRESHOLD : ANALOG_TRIGGER_THRESHOLD;
+        if (val >= threshold) mask |= 1 << i;
+      }
+    } else if (button.pressed || button.value > 0.5) {
+      mask |= 1 << i;
+    }
   }
   return mask;
 }
@@ -227,14 +250,20 @@ export class InputPoller {
   private readonly heldCodes = new Set<string>();
   private readonly suppressedCodes = new Set<string>();
   private readonly knownPads = new Set<number>();
-  /** Previous sampled button-index bitmask per pad (for rising edges). */
+  /** Previous sampled unsuppressed button-index bitmask per pad (for rising edges). */
   private readonly padPrevButtons = new Map<number, number>();
+  /** Previous sampled raw physical button-index bitmask per pad (for trigger hysteresis & suppression). */
+  private readonly padPrevRawButtons = new Map<number, number>();
   /** Button-index bitmask suppressed until released, per pad. */
   private readonly padSuppressedButtons = new Map<number, number>();
-  /** Latest held sim-bitmask per pad (buttons + stick). */
+  /** Latest held sim-bitmask per pad (buttons + stick + raw axes). */
   private readonly padHeld = new Map<number, number>();
   /** Per-pad raw-evdev trigger calibration bitmask (bit 0 = LT axes[2], bit 1 = RT axes[5] seen < -0.5). */
   private readonly padTriggerCalibrated = new Map<number, number>();
+  /** Previous sampled Xbox raw axis-derived sim bits per pad (FOCUS | FIRE | UP | DOWN | LEFT | RIGHT). */
+  private readonly padPrevRawAxisBits = new Map<number, number>();
+  /** Suppressed Xbox raw axis-derived sim bits until released, per pad. */
+  private readonly padSuppressedAxisBits = new Map<number, number>();
   private readonly latchedEdges: [number, number] = [0, 0];
   private lastInputEventMs = -1;
   private target: Window | null = null;
@@ -407,9 +436,11 @@ export class InputPoller {
     this.latchedEdges[0] = 0;
     this.latchedEdges[1] = 0;
     for (const index of this.knownPads) {
-      const pressed = this.padPrevButtons.get(index) ?? 0;
+      const pressed = (this.padPrevButtons.get(index) ?? 0) | (this.padPrevRawButtons.get(index) ?? 0);
       this.padSuppressedButtons.set(index, (this.padSuppressedButtons.get(index) ?? 0) | pressed);
       this.padPrevButtons.set(index, 0);
+      const heldRawAxes = this.padPrevRawAxisBits.get(index) ?? 0;
+      this.padSuppressedAxisBits.set(index, (this.padSuppressedAxisBits.get(index) ?? 0) | heldRawAxes);
       this.padHeld.set(index, 0);
     }
   }
@@ -433,31 +464,41 @@ export class InputPoller {
       if (seen.has(index)) continue;
       this.knownPads.delete(index);
       this.padPrevButtons.delete(index);
+      this.padPrevRawButtons.delete(index);
       this.padSuppressedButtons.delete(index);
       this.padHeld.delete(index);
       this.padTriggerCalibrated.delete(index);
+      this.padPrevRawAxisBits.delete(index);
+      this.padSuppressedAxisBits.delete(index);
       this.onPadDisconnected(index);
       hotPlugged = true;
     }
+    let pauseRequested = false;
     for (const pad of pads) {
       if (!pad || !pad.connected) continue;
       if (!this.knownPads.has(pad.index)) {
         this.knownPads.add(pad.index);
         this.padPrevButtons.set(pad.index, 0);
+        this.padPrevRawButtons.set(pad.index, 0);
         this.padSuppressedButtons.set(pad.index, 0);
         this.padHeld.set(pad.index, 0);
+        this.padPrevRawAxisBits.set(pad.index, 0);
+        this.padSuppressedAxisBits.set(pad.index, 0);
         this.onPadConnected(pad.index);
         hotPlugged = true;
       }
-      this.samplePad(pad);
+      if (this.samplePad(pad)) pauseRequested = true;
     }
     if (hotPlugged) this.emitValidation();
+    if (pauseRequested) this.onPauseToggle?.();
   }
 
-  private samplePad(pad: GamepadLike): void {
-    const isStandard = isStandardMapping(pad);
-    const buttonBits = isStandard ? STANDARD_GAMEPAD_BUTTON_BITS : RAW_GAMEPAD_BUTTON_BITS;
-    const raw = readPadButtons(pad, isStandard);
+  private samplePad(pad: GamepadLike): boolean {
+    const isXboxRaw = isLinuxXboxRawPad(pad);
+    const buttonBits = isXboxRaw ? RAW_GAMEPAD_BUTTON_BITS : STANDARD_GAMEPAD_BUTTON_BITS;
+    const prevRaw = this.padPrevRawButtons.get(pad.index) ?? 0;
+    const raw = readPadButtons(pad, !isXboxRaw, prevRaw);
+    this.padPrevRawButtons.set(pad.index, raw);
     const suppressed = this.padSuppressedButtons.get(pad.index) ?? 0;
     const pressed = raw & ~suppressed;
     // Releasing a suppressed button lifts its suppression.
@@ -468,24 +509,34 @@ export class InputPoller {
 
     let held = 0;
     let edgeBits = 0;
+    let pauseRequested = false;
+    const pauseButton = isXboxRaw ? RAW_GAMEPAD_PAUSE_BUTTON : GAMEPAD_PAUSE_BUTTON;
     for (let button = 0; button < 32; button++) {
       if ((pressed & (1 << button)) === 0) continue;
       held |= buttonBits[button] ?? 0;
       if ((rising & (1 << button)) !== 0) {
-        const isPause = button === GAMEPAD_PAUSE_BUTTON || (!isStandard && button === RAW_GAMEPAD_PAUSE_BUTTON);
-        if (isPause) {
-          if (this.onPauseToggle) this.onPauseToggle();
+        if (button === pauseButton) {
+          pauseRequested = true;
         } else {
           edgeBits |= buttonBits[button] ?? 0;
         }
       }
     }
-    if (!this.combatCaptureEnabled) {
-      if (!isStandard) this.readRawAxesAndCalibrate(pad, false);
-      this.padHeld.set(pad.index, 0);
-      return;
+
+    let activeRawAxisBits = 0;
+    if (isXboxRaw) {
+      const rawAxisBits = this.readRawTriggerAndHatBits(pad);
+      const suppressedAxes = this.padSuppressedAxisBits.get(pad.index) ?? 0;
+      activeRawAxisBits = rawAxisBits & ~suppressedAxes;
+      this.padSuppressedAxisBits.set(pad.index, suppressedAxes & rawAxisBits);
+      this.padPrevRawAxisBits.set(pad.index, rawAxisBits);
     }
-    held |= isStandard ? this.readAxes(pad.axes) : this.readRawAxesAndCalibrate(pad, true);
+
+    if (!this.combatCaptureEnabled) {
+      this.padHeld.set(pad.index, 0);
+      return pauseRequested;
+    }
+    held |= this.readAxes(pad.axes) | activeRawAxisBits;
     this.padHeld.set(pad.index, held);
 
     if (rising !== 0) this.lastInputEventMs = this.now();
@@ -494,6 +545,7 @@ export class InputPoller {
       const pilot = this.pilotForSource(`gamepad:${pad.index}`);
       if (pilot !== null) this.latchedEdges[pilot] |= edgeBits;
     }
+    return pauseRequested;
   }
 
   private readAxes(axes: readonly number[]): number {
@@ -507,7 +559,7 @@ export class InputPoller {
     return bits;
   }
 
-  private readRawAxesAndCalibrate(pad: GamepadLike, includeHeld: boolean): number {
+  private readRawTriggerAndHatBits(pad: GamepadLike): number {
     const axes = pad.axes;
     let cal = this.padTriggerCalibrated.get(pad.index) ?? 0;
     const ltVal = axes.length > 2 ? axes[2] : undefined;
@@ -515,9 +567,8 @@ export class InputPoller {
     if (ltVal !== undefined && Number.isFinite(ltVal) && ltVal < -0.5) cal |= TRIGGER_CAL_LT;
     if (rtVal !== undefined && Number.isFinite(rtVal) && rtVal < -0.5) cal |= TRIGGER_CAL_RT;
     if (cal !== 0) this.padTriggerCalibrated.set(pad.index, cal);
-    if (!includeHeld) return 0;
 
-    let bits = this.readAxes(axes);
+    let bits = 0;
     if (ltVal !== undefined && Number.isFinite(ltVal)) {
       const ltPressed = (cal & TRIGGER_CAL_LT) !== 0 ? ltVal > -0.65 : ltVal > 0.25;
       if (ltPressed) bits |= PLATFORM_INPUT_BIT.FOCUS;

@@ -3198,7 +3198,11 @@ export class GameController implements GameActions {
       swapRampTicksRemaining: p.swapRampTicksRemaining,
       avionicsCooldownRemaining: p.avionicsCooldownRemaining,
       autofireEnabled: p.autofireEnabled,
-      focusHeld: (p.prevInputMask & INPUT_BIT.FOCUS) !== 0,
+      focusHeld:
+        !this.paused &&
+        !this.preparingSector &&
+        world.phase === 'Playing' &&
+        (p.prevInputMask & INPUT_BIT.FOCUS) !== 0,
       retrofits: [...p.retrofits],
       boons: p.boons.map((b) => ({ ...b })),
       build: this.pilotBuildHud(p, world),
