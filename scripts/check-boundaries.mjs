@@ -195,6 +195,8 @@ function getLayer(rel) {
 }
 
 const violations = [];
+/** @type {Map<string, Set<string>>} */
+const valueImportGraph = new Map();
 
 /** @param {ts.SourceFile} sf @param {ts.Node} node @param {string} ruleId @param {string} msg */
 function report(sf, node, ruleId, msg) {
@@ -224,6 +226,14 @@ for (const filePath of collectFiles(srcDir)) {
     // Allow Vite ?worker / ?url asset imports in audio/platform
     const cleanSpec = spec.split('?')[0];
     const targetRel = resolveTargetRel(filePath, cleanSpec);
+    if (!isTypeOnly && targetRel && targetRel.startsWith('src/') && /\.(ts|tsx)$/.test(targetRel)) {
+      let edges = valueImportGraph.get(rel);
+      if (!edges) {
+        edges = new Set();
+        valueImportGraph.set(rel, edges);
+      }
+      edges.add(targetRel);
+    }
 
     // TAURI_LAYER_LEAK: @tauri-apps/* forbidden anywhere outside src/platform/**
     if (!isPlatform && (cleanSpec === '@tauri-apps' || cleanSpec.startsWith('@tauri-apps/'))) {
@@ -353,7 +363,13 @@ for (const filePath of collectFiles(srcDir)) {
           clause.namedBindings.elements.every((el) => el.isTypeOnly));
       checkImport(node, node.moduleSpecifier.text, isTypeOnly);
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-      checkImport(node, node.moduleSpecifier.text, Boolean(node.isTypeOnly));
+      const isExportTypeOnly =
+        Boolean(node.isTypeOnly) ||
+        (Boolean(node.exportClause) &&
+          ts.isNamedExports(node.exportClause) &&
+          node.exportClause.elements.length > 0 &&
+          node.exportClause.elements.every((el) => el.isTypeOnly));
+      checkImport(node, node.moduleSpecifier.text, isExportTypeOnly);
     } else if (
       ts.isCallExpression(node) &&
       node.expression.kind === ts.SyntaxKind.ImportKeyword &&
@@ -485,6 +501,36 @@ for (const filePath of collectFiles(srcDir)) {
   }
 
   visit(sf);
+}
+
+// 3. ESM_VALUE_CYCLE: ban circular value imports across src/ so unbundled native ESM (`vite dev`) never hits TDZ ReferenceErrors
+{
+  /** @type {Map<string, number>} */
+  const visitState = new Map();
+  /** @type {string[]} */
+  const stack = [];
+  /** @param {string} node */
+  function dfsCycle(node) {
+    visitState.set(node, 1);
+    stack.push(node);
+    const neighbors = valueImportGraph.get(node);
+    if (neighbors) {
+      for (const next of neighbors) {
+        const s = visitState.get(next) ?? 0;
+        if (s === 1) {
+          const cycle = stack.slice(stack.indexOf(next)).concat(next).join(' -> ');
+          violations.push(`${node}:1:1 [ESM_VALUE_CYCLE] Circular value import breaks native ESM ('vite dev'): ${cycle}`);
+        } else if (s === 0) {
+          dfsCycle(next);
+        }
+      }
+    }
+    stack.pop();
+    visitState.set(node, 2);
+  }
+  for (const node of valueImportGraph.keys()) {
+    if (!visitState.has(node)) dfsCycle(node);
+  }
 }
 
 if (violations.length > 0) {

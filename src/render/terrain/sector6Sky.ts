@@ -32,16 +32,17 @@ import {
   vnoise,
   writePx,
 } from './backdropRaster';
-import { SCROLL_REWIND_TOLERANCE_PX, screenYToWorldY } from './sectorTerrainField';
-import type {
-  BiomeTerrainField,
-  BridgeKind,
-  PaintTerraceRowsParams,
-  SurfaceKind,
-  TerrainBridgeAnchor,
-  TerrainStamp,
-  TerrainTransitionRecord,
-  WaterCorridorBounds2x,
+import {
+  SCROLL_REWIND_TOLERANCE_PX,
+  screenYToWorldY,
+  type BiomeTerrainField,
+  type BridgeKind,
+  type PaintTerraceRowsParams,
+  type SurfaceKind,
+  type TerrainBridgeAnchor,
+  type TerrainStamp,
+  type TerrainTransitionRecord,
+  type WaterCorridorBounds2x,
 } from './types';
 
 // ─────────────────────────────────────────────────────────────────────────────

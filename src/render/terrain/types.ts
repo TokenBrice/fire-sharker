@@ -7,6 +7,32 @@
  *  - `src/render/livingWorld.ts`, `src/render/vfx.ts`, `src/render/renderer.ts`
  */
 import type { BiomeSectorId, BiomeThemeDef } from '../biomes';
+import { PLAYFIELD_H } from '../palette';
+
+/** Deterministic bridge placement cadence along world-Y (logical px). */
+export const BRIDGE_OFFSET_Y = 390;
+export const BRIDGE_SPACING_Y = 420;
+export const BRIDGE_SPAN_W = 38;
+export const BRIDGE_SPAN_H = 24;
+
+/** Sub-frame interpolation / jitter tolerance before treating a scroll decrease as a rewind (logical px). */
+export const SCROLL_REWIND_TOLERANCE_PX = 8;
+
+export function smoothstep(edge0: number, edge1: number, x: number): number {
+  if (edge1 <= edge0) return x >= edge1 ? 1 : 0;
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Convert logical screen Y (`0` top .. `360` bottom) + `scrollPx` to invariant `worldY`. */
+export function screenYToWorldY(screenY: number, scrollPx: number): number {
+  return scrollPx + (PLAYFIELD_H - screenY);
+}
+
+/** Convert invariant `worldY` + `scrollPx` to logical screen Y (`0` top .. `360` bottom). */
+export function worldYToScreenY(worldY: number, scrollPx: number): number {
+  return scrollPx + PLAYFIELD_H - worldY;
+}
 
 export type SurfaceKind =
   | 'water'

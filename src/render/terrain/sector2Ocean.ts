@@ -41,17 +41,15 @@ import {
   BRIDGE_SPACING_Y,
   SCROLL_REWIND_TOLERANCE_PX,
   screenYToWorldY,
-} from './sectorTerrainField';
-import type {
-  BiomeTerrainField,
-  BridgeKind,
-  PaintTerraceRowsParams,
-  SurfaceKind,
-  TerrainBridgeAnchor,
-  TerrainStamp,
-  TerrainStampKind,
-  TerrainTransitionRecord,
-  WaterCorridorBounds2x,
+  type BiomeTerrainField,
+  type BridgeKind,
+  type PaintTerraceRowsParams,
+  type SurfaceKind,
+  type TerrainBridgeAnchor,
+  type TerrainStamp,
+  type TerrainStampKind,
+  type TerrainTransitionRecord,
+  type WaterCorridorBounds2x,
 } from './types';
 
 // ─────────────────────────────────────────────────────────────────────────────

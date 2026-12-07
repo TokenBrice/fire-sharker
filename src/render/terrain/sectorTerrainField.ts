@@ -29,16 +29,34 @@ import {
   vnoise,
   writePx,
 } from './backdropRaster';
-import type {
-  BiomeTerrainField,
-  BridgeKind,
-  PaintTerraceRowsParams,
-  SurfaceKind,
-  TerrainBridgeAnchor,
-  TerrainCanopyStamp,
-  TerrainTransitionRecord,
-  WaterCorridorBounds2x,
+import {
+  BRIDGE_OFFSET_Y,
+  BRIDGE_SPACING_Y,
+  BRIDGE_SPAN_H,
+  BRIDGE_SPAN_W,
+  SCROLL_REWIND_TOLERANCE_PX,
+  screenYToWorldY,
+  smoothstep,
+  worldYToScreenY,
+  type BiomeTerrainField,
+  type BridgeKind,
+  type PaintTerraceRowsParams,
+  type SurfaceKind,
+  type TerrainBridgeAnchor,
+  type TerrainCanopyStamp,
+  type TerrainTransitionRecord,
+  type WaterCorridorBounds2x,
 } from './types';
+export {
+  BRIDGE_OFFSET_Y,
+  BRIDGE_SPACING_Y,
+  BRIDGE_SPAN_H,
+  BRIDGE_SPAN_W,
+  SCROLL_REWIND_TOLERANCE_PX,
+  screenYToWorldY,
+  smoothstep,
+  worldYToScreenY,
+};
 import { Sector2OceanField } from './sector2Ocean';
 import { Sector3FoundryField } from './sector3Foundry';
 import { Sector4DuneField } from './sector4Dune';
@@ -70,15 +88,6 @@ export const RAIL_TRACK_2_X = 230;
 /** River cliff lip padding outside the water channel (logical px). */
 export const RIVER_CLIFF_PAD = 4.5;
 
-/** Deterministic bridge placement cadence along world-Y (logical px). */
-export const BRIDGE_OFFSET_Y = 390;
-export const BRIDGE_SPACING_Y = 420;
-export const BRIDGE_SPAN_W = 38;
-export const BRIDGE_SPAN_H = 24;
-
-/** Sub-frame interpolation / jitter tolerance before treating a scroll decrease as a rewind (logical px). */
-export const SCROLL_REWIND_TOLERANCE_PX = 8;
-
 /** Deterministic pine canopy cell grid (logical px). */
 const CANOPY_CELL_W = 30;
 const CANOPY_CELL_H = 32;
@@ -100,22 +109,6 @@ const SEAM_CANOPY_SAFE_OFFSET = MAX_CANOPY_RADIUS + 2;
 // ─────────────────────────────────────────────────────────────────────────────
 // Pure math & coordinate helpers
 // ─────────────────────────────────────────────────────────────────────────────
-
-export function smoothstep(edge0: number, edge1: number, x: number): number {
-  if (edge1 <= edge0) return x >= edge1 ? 1 : 0;
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
-
-/** Convert logical screen Y (`0` top .. `360` bottom) + `scrollPx` to invariant `worldY`. */
-export function screenYToWorldY(screenY: number, scrollPx: number): number {
-  return scrollPx + (PLAYFIELD_H - screenY);
-}
-
-/** Convert invariant `worldY` + `scrollPx` to logical screen Y (`0` top .. `360` bottom). */
-export function worldYToScreenY(worldY: number, scrollPx: number): number {
-  return scrollPx + PLAYFIELD_H - worldY;
-}
 
 /** Deterministic unsigned 32-bit hash returning `[0, 1)`. */
 function hash2(a: number, b: number): number {
