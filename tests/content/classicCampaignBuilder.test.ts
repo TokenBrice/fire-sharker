@@ -43,7 +43,7 @@ import type {
   SectorId,
 } from '../../src/content/types';
 
-const LOCAL_ROM = '/home/ahirice/Downloads/Fire Shark (Europe).zip';
+const LOCAL_ROM = process.env.FIRE_SHARK_ROM_PATH ?? '/home/ahirice/Downloads/Fire Shark (Europe).zip';
 const hasLocalRom = existsSync(LOCAL_ROM);
 
 const STAGE_COUNT = 10;

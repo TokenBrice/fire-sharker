@@ -32,7 +32,7 @@ const SPAWNS = 0x0206e0;
 const ENEMIES = 0x05d74;
 const MOVE_IDX = 0x0281e0;
 const MOVE_SEQ = 0x0287e0;
-const LOCAL_ROM = '/home/ahirice/Downloads/Fire Shark (Europe).zip';
+const LOCAL_ROM = process.env.FIRE_SHARK_ROM_PATH ?? '/home/ahirice/Downloads/Fire Shark (Europe).zip';
 const hasLocalRom = existsSync(LOCAL_ROM);
 
 function writeText(bytes: Uint8Array, offset: number, text: string): void {

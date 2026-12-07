@@ -2521,7 +2521,15 @@ export interface StorageAdapterV3 {
   ): Promise<RunCheckpointV3 | null>;
   commitSectorCheckpoint(req: AtomicCheckpointCommitV3): Promise<CheckpointCommitResultV3>;
   commitSortieSettlement(req: SettlementCommitRequestV3): Promise<SquadronSaveV3>;
-  consumeCheckpointForResume(runId: string): Promise<RunCheckpointV3 | null>;
+  /**
+   * Takes the tab lease on `runId` and hands back its live checkpoint. The record is re-read AFTER the
+   * lease is held and must still belong to `runId`, be unsettled, and match `expected` (when given);
+   * otherwise the lease is released again and `null` is returned with `lastResumeRejection === 'missing'`.
+   */
+  consumeCheckpointForResume(
+    runId: string,
+    expected?: { readonly simSchemaVersion?: number; readonly contentHash?: number },
+  ): Promise<RunCheckpointV3 | null>;
   deleteCheckpoint(runId: string): Promise<void>;
   discardUnlockedCheckpoint(runId: string): Promise<boolean>;
   releaseRunLock(runId: string): void;
@@ -2930,9 +2938,17 @@ abstract class BaseStorageAdapterV3 implements StorageAdapterV3 {
     this.releaseTabLock(runId);
   }
 
-  async consumeCheckpointForResume(runId: string): Promise<RunCheckpointV3 | null> {
-    const cp = decodeCheckpointV3(await this.store.transaction('readonly', (tx) => tx.get(RUN_CHECKPOINT_KEY)));
-    if (cp === null || cp.runId !== runId) {
+  async consumeCheckpointForResume(
+    runId: string,
+    expected?: { readonly simSchemaVersion?: number; readonly contentHash?: number },
+  ): Promise<RunCheckpointV3 | null> {
+    const readLive = (): Promise<{ cp: RunCheckpointV3 | null; save: SquadronSaveV3 | null }> =>
+      this.store.transaction('readonly', async (tx) => ({
+        cp: decodeCheckpointV3(await tx.get(RUN_CHECKPOINT_KEY)),
+        save: normalizeSquadronSaveV3(await tx.get(SQUADRON_SAVE_KEY)),
+      }));
+    const peeked = await readLive();
+    if (peeked.cp === null || (peeked.cp.ownerRunId !== runId && peeked.cp.runId !== runId)) {
       this.lastResumeRejection = 'missing';
       return null;
     }
@@ -2940,8 +2956,25 @@ abstract class BaseStorageAdapterV3 implements StorageAdapterV3 {
       this.lastResumeRejection = 'tab_lock';
       return null;
     }
+    // The lease arbitration takes time: the run may have settled, been replaced, or failed the
+    // caller's registry check meanwhile, so both records are re-read before the lease is honoured.
+    const fresh = await readLive();
+    const freshCp = fresh.cp;
+    const save = fresh.save;
+    if (
+      freshCp === null ||
+      (freshCp.ownerRunId !== runId && freshCp.runId !== runId) ||
+      (save !== null &&
+        (save.settledRunIds.includes(freshCp.ownerRunId) || save.settledRunIds.includes(freshCp.runId))) ||
+      (expected?.simSchemaVersion !== undefined && freshCp.simSchemaVersion !== expected.simSchemaVersion) ||
+      (expected?.contentHash !== undefined && freshCp.contentHash !== expected.contentHash)
+    ) {
+      this.releaseTabLock(runId);
+      this.lastResumeRejection = 'missing';
+      return null;
+    }
     this.lastResumeRejection = 'none';
-    return cp;
+    return freshCp;
   }
 
   exportSaveJson(save: SquadronSaveV3): string {
