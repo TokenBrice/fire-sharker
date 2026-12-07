@@ -1051,7 +1051,7 @@ export const SFX_CLUNK: FmPatch = {
 };
 
 // ---------------------------------------------------------------------------
-// v0.4 SFX patches — Seeker / Rail weapons, Pom sparkle, radar, Mach & cryo
+// v0.4 SFX patches — Seeker weapon, Pom sparkle, radar, Mach & cryo
 // ---------------------------------------------------------------------------
 
 /** Volt-Seeker chirp: crisp rising 9-semitone FM micro-chirp, gentle level for low fatigue. */
@@ -1081,38 +1081,6 @@ export const PSG_SEEKER_WHOOSH: PsgPatch = {
   sustain: 15,
   release: 0.02,
   gain: 0.11,
-};
-
-/** Cobalt Railgun shot: tight metallic tungsten crack with an 18-semitone snap. */
-export const SFX_RAIL_SHOT: FmPatch = {
-  kind: 'fm',
-  name: 'sfx_rail_shot',
-  alg: 4,
-  fb: 6,
-  ops: [
-    op(11, 18, 0, 0.04, 15, 0, 0.018),
-    op(1, 8, 0, 0.05, 15, 0, 0.02),
-    op(7, 28, 0, 0.035, 15, 0, 0.015, 2),
-    op(3, 14, 0, 0.045, 15, 0, 0.018, -2),
-  ],
-  gain: 0.32,
-  pitchSweep: { semitones: 18, time: 0.012 },
-};
-
-/** Railgun magnetic breech sub-thump: punchy 14-semitone low drop. */
-export const SFX_RAIL_THUMP: FmPatch = {
-  kind: 'fm',
-  name: 'sfx_rail_thump',
-  alg: 0,
-  fb: 1,
-  ops: [
-    op(1, 44, 0, 0.05, 15, 0, 0.02),
-    op(2, 42, 0, 0.04, 15, 0, 0.02),
-    op(1, 32, 0, 0.055, 15, 0, 0.02),
-    op(1, 0, 0, 0.075, 15, 0, 0.025),
-  ],
-  gain: 0.38,
-  pitchSweep: { semitones: 14, time: 0.018 },
 };
 
 /** Pom Overcharge sparkle: bright crystalline FM chime for rapid upward arpeggios. */
@@ -1205,10 +1173,10 @@ export const SFX_FLAMER_ROAR: FmPatch = {
   alg: 1,
   fb: 7,
   ops: [
-    op(1, 16, 0.002, 0.11, 12, 0.1, 0.025),
-    op(2, 24, 0.004, 0.1, 14, 0.09, 0.025, 2),
-    op(1.5, 22, 0.003, 0.12, 12, 0.1, 0.028, -2),
-    op(1, 2, 0.004, 0.13, 15, 0, 0.025),
+    op(1, 16, 0.002, 0.11, 12, 0.1, 0.018),
+    op(2, 24, 0.004, 0.1, 14, 0.09, 0.018, 2),
+    op(1.5, 22, 0.003, 0.12, 12, 0.1, 0.02, -2),
+    op(1, 2, 0.004, 0.13, 15, 0, 0.018),
   ],
   gain: 0.28,
   pitchSweep: { semitones: 5, time: 0.032 },
@@ -1248,10 +1216,10 @@ export const SFX_BLOWTORCH_CORE: FmPatch = {
   alg: 2,
   fb: 7,
   ops: [
-    op(7, 16, 0.002, 0.1, 12, 0.09, 0.025),
-    op(3, 26, 0.003, 0.09, 15, 0, 0.022, 2),
-    op(1, 20, 0.003, 0.11, 12, 0.09, 0.025, -1),
-    op(1, 4, 0.004, 0.12, 15, 0, 0.025),
+    op(7, 16, 0.002, 0.1, 12, 0.09, 0.015),
+    op(3, 26, 0.003, 0.09, 15, 0, 0.014, 2),
+    op(1, 20, 0.003, 0.11, 12, 0.09, 0.015, -1),
+    op(1, 4, 0.004, 0.12, 15, 0, 0.015),
   ],
   gain: 0.26,
   pitchSweep: { semitones: -4, time: 0.028 },
@@ -1264,10 +1232,10 @@ export const SFX_BEAM_PRISM_HI: FmPatch = {
   alg: 6,
   fb: 1,
   ops: [
-    op(3, 28, 0.002, 0.12, 15, 0, 0.03),
-    op(2, 8, 0.004, 0.14, 15, 0, 0.032, 2),
-    op(3, 12, 0.005, 0.13, 15, 0, 0.032, -2),
-    op(4, 18, 0.006, 0.11, 15, 0, 0.028, 3),
+    op(3, 28, 0.002, 0.11, 15, 0, 0.018),
+    op(2, 8, 0.004, 0.11, 15, 0, 0.018, 2),
+    op(3, 12, 0.005, 0.1, 15, 0, 0.018, -2),
+    op(4, 18, 0.006, 0.09, 15, 0, 0.016, 3),
   ],
   gain: 0.24,
   vibrato: { rate: 18, cents: 26, delay: 0 },
@@ -1373,8 +1341,6 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   SFX_CLUNK,
   SFX_SEEKER,
   PSG_SEEKER_WHOOSH,
-  SFX_RAIL_SHOT,
-  SFX_RAIL_THUMP,
   SFX_POM_SPARKLE,
   SFX_RADAR_PING,
   SFX_MACH_CLIMB,

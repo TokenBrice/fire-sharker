@@ -7,8 +7,8 @@
  * Palette Law & Readability Contract:
  *  - Exclusively samples audited constants from `src/render/palette.ts` (`WEAPON`, `POWER`, `FX`, `ENEMY`, `TERRAIN_S1`, `V03_LIVING`).
  *  - Zero forbidden-band (`H 275°–345°, S > 0.25, V > 0.30`) pixels raw AND across all 4 CVD/HC matrices (`min margin >= 17°`).
- *  - Shark Plasma Torch (`wpn_flame`): Oxy-Cobalt blue-hot plasma progression Lv 1..6 (`24×30` → `52×60`),
- *    true `alpha=0` lacy shoulder cutouts (~28% cutout, sprite fill `[0.50, 0.58]`), alt flicker frames for Lv 3..6,
+ *  - Shark Plasma Torch (`wpn_flame`): Oxy-Cobalt blue-hot plasma progression Lv 1..6 (`20×26` → `38×48`),
+ *    true `alpha=0` lacy hollow-eddy cutouts (target fill `[0.42, 0.46]` on Lv 4–6), alt flicker frames for Lv 3..6,
  *    Backdraft gold-rimmed sear variants, 3-orb apex crowns (`shot_flame_tip_*` & `shot_flame_tip_hi_*`), and `shot_flame_lance`.
  *  - Emerald Prism Beam (`wpn_beam`): Monumental hollow-rail super-cannon (`12×52` → `40×74`, 20 px logical core at Lv 6)
  *    with true `alpha=0` transparent channels separating the incandescent core spine from outer emerald prism rails on Lv 3..6,
@@ -18,7 +18,8 @@
  *  - Volt-Seeker Swarm (`wpn_seeker`): Upscaled delta-wing homing missiles (`12×18` → `22×30`), twin Heavy Cruise Seekers
  *    (`shot_seeker_cruise_lo/hi`), and gold-tipped `shot_seeker_breach`.
  *  - 1989 Fire Shark Flamer (`wpn_flamer`): 4 width classes × 4 scalloped billowing scarlet-orange-white flame ribbons
- *    (`alpha=0` pinched waists, fill `[0.56, 0.64]`), 3-sphere boiling fireball crowns (`lo/hi/super`), and wingtip ignition bulbs.
+ *    (`alpha=0` deeply pinched S-wave waists, fill `[0.50, 0.55]`), 3-sphere boiling fireball crowns (`lo/hi/super`),
+ *    wingtip ignition bulbs, and dedicated `shot_flamer_spark` (`10×12`) trailing ember dart.
  *  - 15 Tiered Muzzles (`_t1/_t2/_t3`, `L4_PlayerFire`, anchor `[0.5, 1]`) & 11 Weapon Target-Burn / Impact Coronas (`L5`, 0 L4 cost).
  */
 import { ENEMY, FX, POWER, TERRAIN_S1, V03_LIVING, WEAPON } from '../../palette';
@@ -216,14 +217,14 @@ function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boole
   const uField = scratchUField;
   mask.fill(0, 0, total);
 
-  // Calibrated lacy shoulder cutouts (~28% cutout of teardrop envelope -> overall sprite fill in [0.51, 0.56])
-  const lacyStrength =
-    level === 1 ? 0.24 : level === 2 ? 0.27 : level === 3 ? 0.30 : level === 4 ? 0.32 : level === 5 ? 0.34 : 0.35;
-  const lacyThresh = 1 - lacyStrength;
-  const head = (0.32 * (h - 6)) / h;
+  // Calibrated lacy hollow-eddy cutouts: crisp alpha=0 plasma curls targeting fill ~0.42–0.46 on Lv 4–6
+  const lacyThresh =
+    level === 1 ? 0.4 : level === 2 ? 0.35 : level === 3 ? 0.3 : level === 4 ? 0.24 : level === 5 ? 0.2 : 0.16;
+  const head = (0.285 * (h - 5)) / h;
   const invHead = 1 / head;
   const invTail = 1 / (1 - head);
-  const halfWBase = w * 0.5 - 0.35;
+  const tailPow = level >= 4 ? 1.0 : 0.88;
+  const halfWBase = w * 0.48 - 0.35;
   const halfWCenter = w * 0.5;
   const seed19 = seed * 1.9;
   const seed17 = seed * 1.7;
@@ -240,29 +241,29 @@ function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boole
       const k = (head - t) * invHead;
       env = Math.sqrt(Math.max(0, 1 - k * k));
     } else {
-      env = Math.pow(Math.max(0, (1 - t) * invTail), 0.78);
+      env = Math.pow(Math.max(0, (1 - t) * invTail), tailPow);
     }
-    const scallop = 1 + 0.08 * Math.sin(t * 20 + seed19) * Math.sin(t * Math.PI);
+    const scallop = 1 + 0.095 * Math.sin(t * 20 + seed19) * Math.sin(t * Math.PI);
     const hw = halfWBase * env * scallop;
     if (hw < 0.75) continue;
 
     const invHw = 1 / hw;
     const centerShift = halfWCenter + Math.sin(t * 9.5 + seed17) * 0.065 * t * w;
-    const inLacyBand = t > 0.24 && t < 0.88;
+    const inLacyBand = t > 0.18 && t < 0.91;
     const waveAPos = inLacyBand ? Math.sin(t * 21 + 1.35 + seed23) * 0.55 : 0;
     const waveANeg = inLacyBand ? Math.sin(t * 21 - 1.35 + seed23) * 0.55 : 0;
     const t95Seed = -t * 9.5 + seed09;
-    const inNotchBand = t > 0.76 && Math.sin(seed31 + t * 13) > -0.35;
-    const notchMaxU = inNotchBand ? 0.34 * ((t - 0.76) / 0.24) : -1;
+    const inNotchBand = t > 0.68 && Math.sin(seed31 + t * 13) > -0.45;
+    const notchMaxU = inNotchBand ? 0.44 * ((t - 0.68) / 0.32) : -1;
     const row = y * w;
 
     for (let x = 0; x < w; x++) {
       const dx = x + 0.5 - centerShift;
       const u = Math.abs(dx) * invHw;
       if (u > 1) continue;
-      // Lacy shoulder cutouts: true alpha=0 negative-space plasma curls (~28% cutout)
-      if (inLacyBand && u > 0.28 && u < 0.86) {
-        const eddy = (dx >= 0 ? waveAPos : waveANeg) + Math.cos(u * 11.2 + t95Seed) * 0.45;
+      // Crisper lacy hollow-eddy cutouts: true alpha=0 negative-space plasma curls (fill ~0.42–0.46 on Lv 4–6)
+      if (inLacyBand && u > 0.2 && u < 0.9) {
+        const eddy = (dx >= 0 ? waveAPos : waveANeg) + Math.cos(u * 9.6 + t95Seed) * 0.45;
         if (eddy > lacyThresh) continue;
       }
       if (inNotchBand && u < notchMaxU) continue;
@@ -354,7 +355,7 @@ function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boole
 }
 
 /**
- * 2× Cobalt Plasma Apex Crown (`36×36` base / `46×46` gold-rimmed 3-orb high-tier):
+ * 2× Cobalt Plasma Apex Crown (`36×36` base / `40×40` gold-rimmed 3-orb high-tier):
  * open-cleft boiling plasma burst at the hard range wall.
  */
 const FLAME_TIP_RAMP: MaterialRamp = [FL.outer, FL.mid, FL.bright, FL.bright, FL.core, FL.hot];
@@ -1278,8 +1279,8 @@ function paintSeekerBreach2x(px: Px2x): void {
 const FLAMER_RAMP: MaterialRamp = [FM.deep, FM.outer, FM.mid, FM.mid, FM.core, FM.hot, FM.white];
 
 /**
- * 1989 Toaplan Fire Shark billowing flame ribbon segment (`16×72`, `18×74`, `22×76`, `24×78`):
- *  - Organic scalloped billowing silhouette with `alpha=0` pinched waists (`fill ∈ [0.56, 0.64]`).
+ * 1989 Toaplan Fire Shark billowing flame ribbon segment (`16×72`, `18×74`, `20×72`, `22×74`):
+ *  - Organic scalloped billowing silhouette with deeper S-wave `alpha=0` pinched waists (`fill ∈ [0.50, 0.55]`).
  *  - 4 animation frames (`frame = 0..3`) scrolling billows & lateral sway continuously upward.
  *  - 1 px `FM.crust` (`0x520b05`) dark contour strictly safe under `HIGH_CONTRAST_MATRIX` (`V <= 0.27`).
  */
@@ -1307,11 +1308,11 @@ function paintFlamerRibbon2x(px: Px2x, frame: 0 | 1 | 2 | 3, widthClass: 0 | 1 |
           ? Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.9) / 0.1, 2)))
           : 1.0;
 
-    // 3.5 billowing fireball lobes with deep true alpha=0 pinched waists (calibrated fill in [0.56, 0.64])
+    // 3.5 billowing fireball lobes with deeper S-wave true alpha=0 pinched waists (calibrated fill in [0.50, 0.55])
     const sWave = Math.abs(Math.sin(t * Math.PI * 3.5 + phase));
-    const billow = 0.28 + 0.72 * Math.pow(sWave, 1.45);
+    const billow = 0.2 + 0.8 * Math.pow(sWave, 1.72);
     // Subtle lateral liquid-fire undulation
-    const sway = Math.sin(t * Math.PI * 2.0 + phase) * (w * 0.075);
+    const sway = Math.sin(t * Math.PI * 2.0 + phase) * (w * 0.085);
     const hw = maxHalfW * capEnv * billow;
     if (hw < 0.75) continue;
 
@@ -1321,8 +1322,8 @@ function paintFlamerRibbon2x(px: Px2x, frame: 0 | 1 | 2 | 3, widthClass: 0 | 1 |
       const dx = x + 0.5 - (cx + sway);
       const u = Math.abs(dx) * invHw;
       if (u > 1) continue;
-      // Carve organic scalloped notch bites at pinched waists for authentic 1989 boiling flame silhouette
-      if (billow < 0.52 && u > 0.78) continue;
+      // Carve deeper organic scalloped notch bites at pinched waists for authentic 1989 boiling flame silhouette
+      if (billow < 0.58 && u > 0.72) continue;
       const i = row + x;
       mask[i] = 1;
       uField[i] = u;
@@ -1490,6 +1491,58 @@ function paintFlamerBulb2x(px: Px2x, frame: 0 | 1): void {
       const c = pickDither(FLAMER_RAMP, heat - 0.04, x, y, 0.2);
       px.set(x, y, c, 255);
       if (heat > 0.5) px.setEmissive(x, y, c, 240);
+    }
+  }
+}
+
+/**
+ * Dedicated `shot_flamer_spark` (`10×12`, `L4_PlayerFire`):
+ * Scarlet-gold glowing ember dart shed along flanking sweep arcs by `ham1_flamer_hydra_sweep`.
+ * Uses `FM.crust` (`0x520b05`) dark contour + scarlet-orange-gold core for 0 forbidden magenta across all 5 CVD/HC paths.
+ */
+function paintFlamerSpark2x(px: Px2x): void {
+  const cx = 5;
+  // Tapered teardrop-spear ember silhouette (1 px HC-safe FM.crust rim)
+  px.fillPoly(
+    [
+      [cx, 0.5],
+      [8.4, 4.4],
+      [7.2, 8.2],
+      [cx, 11.4],
+      [2.8, 8.2],
+      [1.6, 4.4],
+    ],
+    FM.crust,
+  );
+  // Scarlet-orange ember mantle
+  px.fillPoly(
+    [
+      [cx, 1.8],
+      [7.1, 4.6],
+      [6.1, 7.8],
+      [cx, 10.0],
+      [3.9, 7.8],
+      [2.9, 4.6],
+    ],
+    FM.mid,
+  );
+  // Glowing molten-gold ember core
+  px.fillPoly(
+    [
+      [cx, 2.5],
+      [6.2, 4.8],
+      [cx, 8.4],
+      [3.8, 4.8],
+    ],
+    FM.core,
+  );
+  // Incandescent solar-gold / cream leading hotspot
+  px.rect(4, 3, 2, 3, FM.hot, 255);
+  px.rect(4, 3, 2, 2, FM.white, 255);
+  for (let y = 3; y <= 6; y++) {
+    for (let x = 4; x <= 5; x++) {
+      const col = y <= 4 ? FM.white : y === 5 ? FM.hot : FM.core;
+      px.setEmissive(x, y, col, y <= 4 ? 255 : y === 5 ? 235 : 195);
     }
   }
 }
@@ -2393,28 +2446,28 @@ export function bakeWeaponSprites2x(): Map<string, BakedSprite2x> {
   const out = new Map<string, BakedSprite2x>();
 
   // 1. Shark Plasma Torch (Oxy-Cobalt Lv 1..6 + alt flicker Lv 3..6 + Backdraft + Apex Crowns + Supersonic Lance)
-  bake(out, 'shot_flame_lv1', 24, 30, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 1, 0, false));
-  bake(out, 'shot_flame_lv2', 28, 34, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 2, 1, false));
-  bake(out, 'shot_flame_lv3', 34, 40, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 3, 2, false));
-  bake(out, 'shot_flame_lv3_alt', 34, 40, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 3, 6, false));
-  bake(out, 'shot_flame_lv4', 40, 46, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 4, 3, false));
-  bake(out, 'shot_flame_lv4_alt', 40, 46, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 4, 9, false));
-  bake(out, 'shot_flame_lv5', 46, 54, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 5, 4, false));
-  bake(out, 'shot_flame_lv5_alt', 46, 54, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 5, 11, false));
-  bake(out, 'shot_flame_lv6', 52, 60, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 6, 7, false));
-  bake(out, 'shot_flame_lv6_alt', 52, 60, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 6, 13, false));
+  bake(out, 'shot_flame_lv1', 20, 26, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 1, 0, false));
+  bake(out, 'shot_flame_lv2', 24, 30, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 2, 1, false));
+  bake(out, 'shot_flame_lv3', 28, 34, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 3, 2, false));
+  bake(out, 'shot_flame_lv3_alt', 28, 34, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 3, 6, false));
+  bake(out, 'shot_flame_lv4', 32, 38, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 4, 3, false));
+  bake(out, 'shot_flame_lv4_alt', 32, 38, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 4, 9, false));
+  bake(out, 'shot_flame_lv5', 36, 44, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 5, 4, false));
+  bake(out, 'shot_flame_lv5_alt', 36, 44, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 5, 11, false));
+  bake(out, 'shot_flame_lv6', 38, 48, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 6, 7, false));
+  bake(out, 'shot_flame_lv6_alt', 38, 48, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 6, 13, false));
 
-  bake(out, 'shot_flame_backdraft_lv1', 24, 30, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 1, 5, true));
-  bake(out, 'shot_flame_backdraft_lv2', 28, 34, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 2, 5, true));
-  bake(out, 'shot_flame_backdraft_lv3', 34, 40, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 3, 5, true));
-  bake(out, 'shot_flame_backdraft_lv4', 40, 46, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 4, 5, true));
-  bake(out, 'shot_flame_backdraft_lv5', 46, 54, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 5, 5, true));
-  bake(out, 'shot_flame_backdraft_lv6', 52, 60, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 6, 5, true));
+  bake(out, 'shot_flame_backdraft_lv1', 20, 26, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 1, 5, true));
+  bake(out, 'shot_flame_backdraft_lv2', 24, 30, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 2, 5, true));
+  bake(out, 'shot_flame_backdraft_lv3', 28, 34, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 3, 5, true));
+  bake(out, 'shot_flame_backdraft_lv4', 32, 38, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 4, 5, true));
+  bake(out, 'shot_flame_backdraft_lv5', 36, 44, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 5, 5, true));
+  bake(out, 'shot_flame_backdraft_lv6', 38, 48, 'L4_PlayerFire', (px) => paintFlamePlume2x(px, 6, 5, true));
 
   bake(out, 'shot_flame_tip_0', 36, 36, 'L4_PlayerFire', (px) => paintFlameTip2x(px, 0, false));
   bake(out, 'shot_flame_tip_1', 36, 36, 'L4_PlayerFire', (px) => paintFlameTip2x(px, 1, false));
-  bake(out, 'shot_flame_tip_hi_0', 46, 46, 'L4_PlayerFire', (px) => paintFlameTip2x(px, 0, true));
-  bake(out, 'shot_flame_tip_hi_1', 46, 46, 'L4_PlayerFire', (px) => paintFlameTip2x(px, 1, true));
+  bake(out, 'shot_flame_tip_hi_0', 40, 40, 'L4_PlayerFire', (px) => paintFlameTip2x(px, 0, true));
+  bake(out, 'shot_flame_tip_hi_1', 40, 40, 'L4_PlayerFire', (px) => paintFlameTip2x(px, 1, true));
   bake(out, 'shot_flame_lance', 18, 52, 'L4_PlayerFire', paintFlameLance2x);
 
   // 2. Emerald Prism Beam (Hollow-Rail Super-Cannon Lv 1..6 + lv6_alt + overpierce + wing + wing_hi + rail + arc)
@@ -2474,12 +2527,12 @@ export function bakeWeaponSprites2x(): Map<string, BakedSprite2x> {
   bake(out, 'shot_seeker_cruise_hi', 24, 36, 'L4_PlayerFire', (px) => paintSeekerCruise2x(px, true));
   bake(out, 'shot_seeker_breach', 20, 30, 'L4_PlayerFire', paintSeekerBreach2x);
 
-  // 5. 1989 Fire Shark Flamer (4 width classes × 4 frames + 3-orb crowns + wingtip ignition bulbs)
+  // 5. 1989 Fire Shark Flamer (4 width classes × 4 frames + 3-orb crowns + wingtip ignition bulbs + trailing ember spark)
   for (const frame of [0, 1, 2, 3] as const) {
     bake(out, `shot_flamer_thin_${frame}`, 16, 72, 'L4_PlayerFire', (px) => paintFlamerRibbon2x(px, frame, 0));
     bake(out, `shot_flamer_med_${frame}`, 18, 74, 'L4_PlayerFire', (px) => paintFlamerRibbon2x(px, frame, 1));
-    bake(out, `shot_flamer_wide_${frame}`, 22, 76, 'L4_PlayerFire', (px) => paintFlamerRibbon2x(px, frame, 2));
-    bake(out, `shot_flamer_max_${frame}`, 24, 78, 'L4_PlayerFire', (px) => paintFlamerRibbon2x(px, frame, 3));
+    bake(out, `shot_flamer_wide_${frame}`, 20, 72, 'L4_PlayerFire', (px) => paintFlamerRibbon2x(px, frame, 2));
+    bake(out, `shot_flamer_max_${frame}`, 22, 74, 'L4_PlayerFire', (px) => paintFlamerRibbon2x(px, frame, 3));
   }
   bake(out, 'shot_flamer_crown_lo_0', 30, 30, 'L4_PlayerFire', (px) => paintFlamerCrown2x(px, 0, 'lo'));
   bake(out, 'shot_flamer_crown_lo_1', 30, 30, 'L4_PlayerFire', (px) => paintFlamerCrown2x(px, 1, 'lo'));
@@ -2488,6 +2541,7 @@ export function bakeWeaponSprites2x(): Map<string, BakedSprite2x> {
   bake(out, 'shot_flamer_crown_super', 46, 46, 'L4_PlayerFire', (px) => paintFlamerCrown2x(px, 0, 'super'));
   bake(out, 'fx_flamer_bulb_0', 24, 24, 'L4_PlayerFire', (px) => paintFlamerBulb2x(px, 0));
   bake(out, 'fx_flamer_bulb_1', 24, 24, 'L4_PlayerFire', (px) => paintFlamerBulb2x(px, 1));
+  bake(out, 'shot_flamer_spark', 10, 12, 'L4_PlayerFire', paintFlamerSpark2x);
 
   // 6. Wingman compact shots & L4 Arc-Chain bolt
   bake(out, 'shot_wingman_dart', 8, 12, 'L4_PlayerFire', paintWingmanDart2x);

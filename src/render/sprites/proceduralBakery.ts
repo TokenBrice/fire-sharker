@@ -562,6 +562,7 @@ export const CORE_SPRITE_IDS = [
   'shot_flamer_crown_super',
   'fx_flamer_bulb_0',
   'fx_flamer_bulb_1',
+  'shot_flamer_spark',
   'shot_wingman_dart',
   'shot_wingman_missile',
   'fx_arc_bolt',
@@ -773,7 +774,7 @@ export const BOSS_S1_CORE_CENTER = [
 ] as const;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// v0.5 High-Tier Airframe Wing Pods (`wing_pod_lv5` 20×24, `wing_pod_lv6` 24×28)
+// v0.5 High-Tier Airframe Wing Pods (`wing_pod_lv5` 8×12, `wing_pod_lv6` 10×14)
 // ─────────────────────────────────────────────────────────────────────────────
 
 const WING_POD_STEEL_RAMP: MaterialRamp = [
@@ -786,107 +787,83 @@ const WING_POD_STEEL_RAMP: MaterialRamp = [
 const WING_POD_GOLD_RAMP: MaterialRamp = [POWER.goldDeep, POWER.gold, POWER.goldHi, FX.flashWhite];
 
 /**
- * Bake `wing_pod_lv5` (`20×24`, armored twin-barrel gold-accent sponson) and
- * `wing_pod_lv6` (`24×28`, flared overdrive fins + incandescent intake ports) on `L3_AirUnits`.
+ * Bake `wing_pod_lv5` (`8×12`, sleek twin-barrel armored gold-trimmed sponson) and
+ * `wing_pod_lv6` (`10×14`, flared gold-trimmed overdrive sponson with bright intake pips) on `L3_AirUnits`.
  * Both IDs start with `wing_pod_lv`, so `needsSilhouetteSprite` skips them (`0 B` silhouette VRAM).
  */
 function bakeHighTierWingPods2x(opts: { readonly includeNormals: boolean }): Map<string, BakedSprite2x> {
   const includeNormals = opts.includeNormals;
   const out = new Map<string, BakedSprite2x>();
 
-  // wing_pod_lv5 (20×24): armored twin-barrel gold-accent sponson
+  // wing_pod_lv5 (8×12 native = 4×6 logical): sleek twin-barrel armored gold-trimmed sponson
   {
-    const px = new Px2x(20, 24, includeNormals);
-    // Lateral armored sponson shoulders
-    px.bevelPlate(2, 8, 4, 11, WING_POD_STEEL_RAMP, 1, 0.6, 16);
-    px.bevelPlate(14, 8, 4, 11, WING_POD_STEEL_RAMP, 1, 0.6, 16);
+    const px = new Px2x(8, 12, includeNormals);
     // Twin forward gun barrels (top)
-    px.cylinder(5, 1, 3, 6, 'vertical', WING_POD_STEEL_RAMP, 0.82, 20);
-    px.cylinder(12, 1, 3, 6, 'vertical', WING_POD_STEEL_RAMP, 0.82, 20);
-    px.rect(5, 1, 3, 2, ENEMY.barrel, 255, 0.85);
-    px.rect(12, 1, 3, 2, ENEMY.barrel, 255, 0.85);
-    px.set(6, 1, POWER.goldHi, 255, 0.94);
-    px.set(13, 1, POWER.goldHi, 255, 0.94);
-    // Central armored sponson fuselage + gold trim bands
-    px.bevelPlate(5, 6, 10, 15, WING_POD_STEEL_RAMP, 1, 0.78, 22);
-    px.bevelPlate(6, 7, 8, 3, WING_POD_GOLD_RAMP, 1, 0.86, 26);
-    px.bevelPlate(6, 17, 8, 3, WING_POD_GOLD_RAMP, 1, 0.82, 24);
-    // Glowing solar-gold power conduit core
-    px.rect(8, 10, 4, 7, POWER.gold, 255, 0.9);
-    px.rect(9, 11, 2, 5, POWER.goldHi, 255, 0.96);
-    for (let y = 11; y < 16; y++) {
-      px.setEmissive(9, y, POWER.goldHi, 240);
-      px.setEmissive(10, y, POWER.goldHi, 240);
-    }
-    // Panel rivets & rear thruster vents
-    px.rivet(3, 10, ENEMY.rivet, ENEMY.steelDeep);
-    px.rivet(15, 10, ENEMY.rivet, ENEMY.steelDeep);
-    px.rect(7, 21, 6, 2, WEAPON.flame.mid, 255, 0.5);
-    px.setEmissive(9, 22, WEAPON.flame.core, 210);
-    px.setEmissive(10, 22, WEAPON.flame.core, 210);
+    px.rect(2, 1, 1, 2, ENEMY.barrel, 255, 0.84);
+    px.rect(5, 1, 1, 2, ENEMY.barrel, 255, 0.84);
+    px.set(2, 1, POWER.goldHi, 255, 0.94);
+    px.set(5, 1, POWER.goldHi, 255, 0.94);
+    // Armored sponson fuselage + gold trim bands
+    px.bevelPlate(1, 3, 6, 7, WING_POD_STEEL_RAMP, 1, 0.78, 22);
+    px.bevelPlate(2, 3, 4, 2, WING_POD_GOLD_RAMP, 1, 0.86, 26);
+    px.rect(2, 8, 4, 1, POWER.goldDeep, 255, 0.8);
+    // Glowing solar-gold power conduit pip
+    px.rect(3, 5, 2, 1, POWER.goldHi, 255, 0.96);
+    px.rect(3, 6, 2, 1, POWER.gold, 255, 0.9);
+    px.setEmissive(3, 5, POWER.goldHi, 240);
+    px.setEmissive(4, 5, POWER.goldHi, 240);
+    px.setEmissive(3, 6, POWER.gold, 200);
+    px.setEmissive(4, 6, POWER.gold, 200);
+    // Rear micro-thruster vent
+    px.rect(3, 10, 2, 1, WEAPON.flame.mid, 255, 0.55);
+    px.setEmissive(3, 10, WEAPON.flame.core, 210);
+    px.setEmissive(4, 10, WEAPON.flame.core, 210);
     px.outline(ENEMY.outline, 1, false);
     out.set('wing_pod_lv5', px.finalize('wing_pod_lv5', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals));
   }
 
-  // wing_pod_lv6 (24×28): flared overdrive fins + incandescent intake ports
+  // wing_pod_lv6 (10×14 native = 5×7 logical): flared gold-trimmed overdrive sponson with bright intake pips
   {
-    const px = new Px2x(24, 28, includeNormals);
-    // Swept flared overdrive winglet fins (left & right)
-    px.shadePoly(
-      [
-        [6, 8],
-        [1, 14],
-        [2, 23],
-        [7, 20],
-      ],
-      WING_POD_GOLD_RAMP,
-      { baseHeight: 0.65, specPower: 24, camberX: 0.5, camberY: 0.4 },
-    );
-    px.shadePoly(
-      [
-        [18, 8],
-        [23, 14],
-        [22, 23],
-        [17, 20],
-      ],
-      WING_POD_GOLD_RAMP,
-      { baseHeight: 0.65, specPower: 24, camberX: 0.5, camberY: 0.4 },
-    );
-    // Twin heavy overdrive cannon barrels with golden muzzle collars
-    px.cylinder(6, 1, 4, 8, 'vertical', WING_POD_STEEL_RAMP, 0.85, 22);
-    px.cylinder(14, 1, 4, 8, 'vertical', WING_POD_STEEL_RAMP, 0.85, 22);
-    px.rect(6, 1, 4, 2, ENEMY.barrel, 255, 0.86);
-    px.rect(14, 1, 4, 2, ENEMY.barrel, 255, 0.86);
-    px.rect(6, 3, 4, 2, POWER.gold, 255, 0.9);
-    px.rect(14, 3, 4, 2, POWER.gold, 255, 0.9);
-    px.set(7, 1, FX.flashWhite, 255, 0.96);
-    px.set(15, 1, FX.flashWhite, 255, 0.96);
-    // Armored overdrive central hull & golden crown collar
-    px.bevelPlate(6, 7, 12, 17, WING_POD_STEEL_RAMP, 1, 0.8, 22);
-    px.bevelPlate(7, 8, 10, 3, WING_POD_GOLD_RAMP, 1, 0.9, 28);
-    px.bevelPlate(7, 20, 10, 3, WING_POD_GOLD_RAMP, 1, 0.84, 24);
-    // Twin incandescent plasma intake ports (left & right flanks)
-    px.rect(4, 14, 3, 5, WEAPON.spread.bright, 255, 0.92);
-    px.rect(5, 15, 1, 3, FX.flashWhite, 255, 0.98);
-    px.rect(17, 14, 3, 5, WEAPON.spread.bright, 255, 0.92);
-    px.rect(18, 15, 1, 3, FX.flashWhite, 255, 0.98);
-    for (let y = 14; y < 19; y++) {
-      px.setEmissive(5, y, WEAPON.spread.core, 240);
-      px.setEmissive(18, y, WEAPON.spread.core, 240);
-    }
-    // Blazing overdrive core reactor diamond
-    px.rect(9, 11, 6, 9, POWER.gold, 255, 0.92);
-    px.rect(10, 12, 4, 7, POWER.goldHi, 255, 0.96);
-    px.rect(11, 13, 2, 5, FX.flashWhite, 255, 0.99);
-    for (let y = 12; y < 19; y++) {
-      px.setEmissive(11, y, FX.flashWhite, 255);
-      px.setEmissive(12, y, FX.flashWhite, 255);
-    }
-    // Twin rear afterburner exhaust ports
-    px.rect(7, 24, 3, 3, WEAPON.flame.bright, 255, 0.6);
-    px.rect(14, 24, 3, 3, WEAPON.flame.bright, 255, 0.6);
-    px.setEmissive(8, 25, WEAPON.flame.hot, 235);
-    px.setEmissive(15, 25, WEAPON.flame.hot, 235);
+    const px = new Px2x(10, 14, includeNormals);
+    // Flared gold-trimmed lateral overdrive cheek fins
+    px.rect(1, 6, 1, 5, POWER.gold, 255, 0.82);
+    px.set(1, 6, POWER.goldHi, 255, 0.9);
+    px.set(1, 10, POWER.goldDeep, 255, 0.72);
+    px.rect(8, 6, 1, 5, POWER.gold, 255, 0.82);
+    px.set(8, 6, POWER.goldHi, 255, 0.9);
+    px.set(8, 10, POWER.goldDeep, 255, 0.72);
+    // Twin forward overdrive barrels with golden muzzle collars
+    px.rect(2, 1, 2, 3, ENEMY.barrel, 255, 0.86);
+    px.rect(6, 1, 2, 3, ENEMY.barrel, 255, 0.86);
+    px.rect(2, 2, 2, 1, POWER.gold, 255, 0.9);
+    px.rect(6, 2, 2, 1, POWER.gold, 255, 0.9);
+    px.set(2, 1, FX.flashWhite, 255, 0.96);
+    px.set(6, 1, FX.flashWhite, 255, 0.96);
+    // Armored overdrive sponson fuselage + golden crown/aft trim
+    px.bevelPlate(2, 4, 6, 8, WING_POD_STEEL_RAMP, 1, 0.82, 24);
+    px.bevelPlate(2, 4, 6, 2, WING_POD_GOLD_RAMP, 1, 0.9, 28);
+    px.rect(3, 10, 4, 1, POWER.gold, 255, 0.84);
+    // Bright incandescent plasma intake pips (left & right flanks)
+    px.set(2, 7, WEAPON.spread.bright, 255, 0.94);
+    px.set(2, 8, WEAPON.spread.core, 255, 0.96);
+    px.set(7, 7, WEAPON.spread.bright, 255, 0.94);
+    px.set(7, 8, WEAPON.spread.core, 255, 0.96);
+    px.setEmissive(2, 7, WEAPON.spread.core, 240);
+    px.setEmissive(2, 8, FX.flashWhite, 235);
+    px.setEmissive(7, 7, WEAPON.spread.core, 240);
+    px.setEmissive(7, 8, FX.flashWhite, 235);
+    // Blazing overdrive core reactor pip
+    px.rect(4, 6, 2, 4, POWER.gold, 255, 0.92);
+    px.rect(4, 7, 2, 2, FX.flashWhite, 255, 0.98);
+    px.setEmissive(4, 7, FX.flashWhite, 255);
+    px.setEmissive(5, 7, FX.flashWhite, 255);
+    px.setEmissive(4, 8, POWER.goldHi, 245);
+    px.setEmissive(5, 8, POWER.goldHi, 245);
+    // Twin rear afterburner exhaust pips
+    px.set(3, 12, WEAPON.flame.bright, 255, 0.65);
+    px.set(6, 12, WEAPON.flame.bright, 255, 0.65);
+    px.setEmissive(3, 12, WEAPON.flame.hot, 235);
+    px.setEmissive(6, 12, WEAPON.flame.hot, 235);
     px.outline(ENEMY.outline, 1, false);
     out.set('wing_pod_lv6', px.finalize('wing_pod_lv6', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals));
   }

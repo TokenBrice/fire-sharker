@@ -31,7 +31,6 @@ export type LightLayerMode = 0 | 1 | 2;
 
 const MAX_EXPLOSION_LIGHTS = 5;
 const REDUCED_FLASH_LIGHT_SCALE = 0.35;
-const REDUCED_FLASH_WEAPON_MAX_SCALE = 0.55;
 
 const FLAME_R = ((WEAPON.flame.mid >>> 16) & 255) / 255;
 const FLAME_G = ((WEAPON.flame.mid >>> 8) & 255) / 255;
@@ -118,7 +117,7 @@ const EXPLOSION_STAGE_PRIORITY: readonly ExplosionFx['stage'][] = ['large', 'med
  *  3. Grouped per-pilot player fire (up to 2 lights per pilot: Shark Fire, Emerald Beam, Spread).
  *
  * All coordinates are written in screen render pixels (`logical * RENDER_SCALE + shakePx`).
- * When `reducedFlash` is true, all light intensities are scaled by `0.35×`.
+ * When `reducedFlash` is true, all light intensities are scaled by `0.35×` and weapon light radius growth is capped at `1.0×`.
  */
 export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicLightsInput): number {
   buffer.clear();
@@ -240,11 +239,10 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
     const avgY = sumY / count;
     const spanY = maxY - minY;
     const weaponLevel = maxWeaponLevel < 1 ? 1 : maxWeaponLevel > 6 ? 6 : maxWeaponLevel;
-    const radScale = 0.8 + 0.08 * weaponLevel;
+    const rawRadScale = 0.8 + 0.08 * weaponLevel;
+    const radScale = reducedFlash ? Math.min(1.0, rawRadScale) : rawRadScale;
     const rawIntScale = 0.78 + 0.06 * weaponLevel;
-    const intScale = reducedFlash
-      ? Math.min(REDUCED_FLASH_WEAPON_MAX_SCALE, rawIntScale * REDUCED_FLASH_LIGHT_SCALE)
-      : rawIntScale;
+    const intScale = reducedFlash ? rawIntScale * REDUCED_FLASH_LIGHT_SCALE : rawIntScale;
 
     if (weaponId === 'wpn_flame') {
       const frontY = minY + spanY * 0.25;
