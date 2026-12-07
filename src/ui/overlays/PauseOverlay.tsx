@@ -1,18 +1,15 @@
-// Fire Sharker v0.2 — 2-column Pause command modal (combat && paused && no retrofit draft && no debrief).
+// Fire Sharker v0.4 — 2-column Pause command modal (combat && paused && no draft && no debrief).
 //
-// Left  : RESUME / RESTART SORTIE / ABORT TO HANGAR + shared `SettingsPanel` (one ←/→ row per setting).
-// Right : live Run Summary (sector, score, multiplier, weapons + Lv, retrofits, abort salvage warning,
-//         controls reference) + the 2P input warning when a co-op device dropped mid-combat.
-//
-// Esc / Start stay owned by the platform InputPoller's pause toggle (`ignoreEscapeCancel`), so this
-// overlay never double-toggles. Gamepad B / keyboard X resume on RELEASE (`cancelOnRelease`) and only
-// when 2P input is valid, so the held bomb button can never leak into the resumed sortie.
+// Left  : RESUME / RESTART SORTIE / ABORT TO HANGAR + shared `SettingsPanel` (reading `saveV3.settings`).
+// Right : live Run Summary (sector, score, multiplier, weapons + Lv 1..6, full Hammers & Sponsor Boons
+//         build list with Sponsor & Rank, abort salvage warning, controls reference).
 import { useState } from 'react';
 import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
+import { BOONS, HAMMERS, SPONSORS } from '@content/boons';
 import { STRINGS_EN } from '@content/strings.en';
 import { useFocusNav, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
-import { WEAPON_HUE, WEAPON_SHORT, formatCount, formatMultiplier, formatScore } from '../format';
+import { SPONSOR_TONE, WEAPON_HUE, WEAPON_SHORT, formatCount, formatMultiplier, formatScore } from '../format';
 import { SETTINGS_ROW_COUNT, SETTING_ROWS, SettingsPanel, adjustSetting, applySetting } from '../settings/SettingsPanel';
 import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
 import { COMBAT_CONTROLS, ControlsLegend } from './OptionsOverlay';
@@ -27,15 +24,12 @@ const PAUSE_ZONES: ZoneLinks = {
   settings: { up: 'menu' },
 };
 
-// Index map: 0 resume · 1 restart · 2 abort · 3..10 settings rows   (confirm dialog: 0 yes · 1 no)
 const IDX_SETTINGS = 3;
 
 export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
-  const settings = s.save.settings;
+  const settings = s.saveV3.settings;
   const [confirming, setConfirming] = useState<'restart' | 'abort' | null>(null);
   const { containerRef, onConfirm } = useClickOnConfirm();
-  // Mid-combat 2P input loss: RESUME stays locked until two distinct inputs are restored
-  // (RESTART / ABORT TO HANGAR remain available).
   const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
 
   const resume = (): void => {
@@ -180,20 +174,45 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
 function PilotLine({ p, coop }: { readonly p: PilotHudSnapshot; readonly coop: boolean }) {
   const slot = p.pilot === 0 ? 'p1' : 'p2';
   const isMax = p.weaponLevel >= p.maxWeaponLevel;
+  const hasHades = p.build.hammers.length > 0 || p.boons.length > 0;
   return (
     <div className={cx('fs-run-pilot', `is-${slot}`)} data-testid={`pause-weapons-${slot}`}>
-      {coop && <span className={cx('fs-pilot-tag', `is-${slot}`)}>{p.pilot === 0 ? '1P' : '2P'}</span>}
-      <span className={cx('fs-run-weapon', `hue-${WEAPON_HUE[p.activeWeaponId]}`)}>{WEAPON_SHORT[p.activeWeaponId]}</span>
-      <Badge tone={isMax ? 'amber' : 'cyan'}>{isMax ? 'MAX' : `LV ${p.weaponLevel}`}</Badge>
-      {p.activeEvolutionId !== null && <Badge tone="emerald">{STRINGS_EN.evolutions[p.activeEvolutionId].name.toUpperCase()}</Badge>}
-      {p.secondaryWeaponId !== null && <span className="fs-dim">2ND {WEAPON_SHORT[p.secondaryWeaponId]}</span>}
-      {p.retrofits.length > 0 && (
+      <div className="fs-run-pilot-head">
+        {coop && <span className={cx('fs-pilot-tag', `is-${slot}`)}>{p.pilot === 0 ? '1P' : '2P'}</span>}
+        <span className={cx('fs-run-weapon', `hue-${WEAPON_HUE[p.activeWeaponId]}`)}>{WEAPON_SHORT[p.activeWeaponId]}</span>
+        <Badge tone={isMax ? 'amber' : 'cyan'}>{isMax ? 'MAX' : `LV ${p.weaponLevel}`}</Badge>
+        {p.secondaryWeaponId !== null && <span className="fs-dim">2ND {WEAPON_SHORT[p.secondaryWeaponId]}</span>}
+      </div>
+      {hasHades ? (
+        <ul className="fs-build-chips" aria-label="Hammers and Sponsor Boons" data-testid={`pause-build-${slot}`}>
+          {p.build.hammers.map((h) => {
+            const def = HAMMERS[h.hammerId];
+            return (
+              <li key={`${h.weaponId}-${h.hammerId}`} className="is-hammer">
+                <Icon name="hammer" size={10} /> {(def?.name ?? h.hammerId).toUpperCase()}
+              </li>
+            );
+          })}
+          {p.boons.map((entry) => {
+            const def = BOONS[entry.boonId];
+            const sp = def ? SPONSORS[def.sponsorId] : null;
+            const tone = def ? SPONSOR_TONE[def.sponsorId] : 'cyan';
+            return (
+              <li key={entry.boonId} className={cx('is-boon', `tone-${tone}`, def?.isDuo && 'is-duo')}>
+                {sp !== null && <em>{sp.shortName}</em>}{' '}
+                {(def?.name ?? entry.boonId).toUpperCase()}{' '}
+                <span>{def?.isDuo ? 'DUO' : `RK ${entry.rank}`}</span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : p.retrofits.length > 0 ? (
         <ul className="fs-retrofit-chips" aria-label="Retrofits collected">
           {p.retrofits.map((id, i) => (
             <li key={`${id}-${i}`}>{STRINGS_EN.retrofits[id].name.toUpperCase()}</li>
           ))}
         </ul>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -201,7 +220,8 @@ function PilotLine({ p, coop }: { readonly p: PilotHudSnapshot; readonly coop: b
 function RunSummary({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
   const coop = s.mode === 'coop';
   const pilots: readonly PilotHudSnapshot[] = coop ? s.pilots : [s.pilots[0]];
-  const retrofits = pilots.reduce((n, p) => n + p.retrofits.length, 0);
+  const totalDrafts = pilots.reduce((n, p) => n + p.boons.length + p.build.hammers.length, 0);
+  const legacyCount = pilots.reduce((n, p) => n + p.retrofits.length, 0);
   return (
     <section className="fs-run-summary" aria-label="Sortie status" data-testid="pause-summary">
       <div className="fs-tiles">
@@ -221,11 +241,11 @@ function RunSummary({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
           <b className="tone-cyan">{formatMultiplier(s.sortieMultiplierBps)}</b>
         </div>
         <div className="fs-tile">
-          <span className="fs-readout-label">RETROFITS</span>
-          <b>{retrofits}</b>
+          <span className="fs-readout-label">BOONS</span>
+          <b>{totalDrafts > 0 ? totalDrafts : legacyCount}</b>
         </div>
       </div>
-      <h3 className="fs-section-head">ACTIVE WEAPONS</h3>
+      <h3 className="fs-section-head">ACTIVE BUILD · HAMMERS &amp; BOONS</h3>
       {pilots.map((p) => (
         <PilotLine key={p.pilot} p={p} coop={coop} />
       ))}

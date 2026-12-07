@@ -1,26 +1,24 @@
-// Fire Sharker v1.0 — Title / Quick-Launch "FLIGHT DECK" (screen === 'title').
+// Fire Sharker v0.4 — 5-Weapon Title / Quick-Launch "FLIGHT DECK" (screen === 'title').
 //
-//   Top bar   : FIRE SHARKER stencil marquee · [OPTIONS] · [CONTROLS]
-//   Mode row  : [ 1P SOLO | 2P CO-OP ] · [ CAMPAIGN | DROP-IN | BOSS PRACTICE ] + conditional sub-picker
-//   Deck      : 3 live Weapon Launch cards (ShotPatternPreview + REACH/POWER/CONTROL) + Squadron Hangar card
-//   Checkpoint: [RESUME CHECKPOINT] [DISCARD] (when present)
-//   Footer    : modality-aware PromptBar
+//   Top bar    : FIRE SHARKER stencil marquee · [OPTIONS] · [CONTROLS]
+//   Mode row   : [ 1P SOLO | 2P CO-OP ] · [ CAMPAIGN | DROP-IN | BOSS PRACTICE ] + conditional sub-picker
+//   Deck       : 5-column horizontal live Weapon Launch cards (all 5 weapons unlocked from Sortie 1, Lv 1..6)
+//   Hangar bar : compact 44–48 px single-row Hangar strip (SALVAGE · Airframe/2nd · Mirror Ready · [H] HANGAR)
+//   Checkpoint : [RESUME CHECKPOINT] [DISCARD] (when present)
+//   Footer     : modality-aware PromptBar
 //
-// Zoned single-cursor nav (top ↕ mode ↕ submode ↕ deck ↕ checkpoint) — no global wrap teleports.
-// Every activation funnels through `onClick`, so mouse, keyboard and gamepad share one code path.
-import { useLayoutEffect, useRef, useState } from 'react';
+// All focus indices derive dynamically from `WEAPON_ORDER.length` (5) with zero duplicates or holes.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GameActions, HudSnapshot, SortieSelection } from '@app/hudStore';
-import type { BossId, SortieKind, WeaponId } from '@content/types';
+import { PAR_BUILD_BY_SECTOR, type BossId, type SortieKind, type WeaponId, type WeaponLevel } from '@content/types';
 import { STRINGS_EN } from '@content/strings.en';
 import { THREAT_RANKS, type ThreatRank } from '@content/threatRanks';
-import { practicePerksForRank } from '@content/unlockRules';
-import { craftableNow, nextUpgradeGoal } from '../progressModel';
+import { nextUpgradeGoal } from '../progressModel';
 import { useFocusNav, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
 import { WEAPON_HUE, WEAPON_ORDER, WEAPON_SHORT, WEAPON_TAGLINE, formatCount, formatMultiplier } from '../format';
 import { BezelBadges } from '../hud/BezelBadges';
 import { ShotPatternPreview } from '../viz/ShotPatternPreview';
-import { ShipSchematic, type SocketId, type SocketState } from '../viz/ShipSchematic';
 import { StatBar } from '../viz/StatBar';
 import { CurrencyAmount } from '../viz/CostTag';
 import { weaponProfile, type PreviewLevel } from '../viz/patternModel';
@@ -36,8 +34,9 @@ export const TITLE_ZONES: ZoneLinks = {
   top: { down: 'mode' },
   mode: { up: 'top', down: 'submode' },
   submode: { up: 'mode', down: 'deck' },
-  deck: { up: 'submode', down: 'checkpoint' },
-  checkpoint: { up: 'deck' },
+  deck: { up: 'submode', down: 'hangar' },
+  hangar: { up: 'deck', down: 'checkpoint' },
+  checkpoint: { up: 'hangar' },
 };
 
 const BOSS_ORDER: readonly BossId[] = [
@@ -61,22 +60,29 @@ const SORTIE_TYPES: readonly { readonly kind: SortieKind; readonly label: string
  */
 const WEAPON_SUBTITLE: Partial<Readonly<Record<WeaponId, string>>> = { wpn_flame: 'MULTI-PLUME TORRENT' };
 
-// Stable base index map: 0..2 weapons · 3 hangar · 4 mode · 5 options · 6 controls
-// · 7..9 sortie type · 10..10+subItemCount-1 conditional sub-picker pills
-// · [idxResume · idxDiscard] optional checkpoint controls (always trailing so discarding never leaves holes).
-const IDX_HANGAR = 3;
-const IDX_MODE = 4;
-const IDX_OPTIONS = 5;
-const IDX_CONTROLS = 6;
-const IDX_SORTIE_BASE = 7;
-const IDX_SUB_BASE = 10;
+// Dynamic, zero-duplicate focus index map derived from `WEAPON_ORDER.length` (5):
+//   0..WEAPON_ORDER.length - 1  : weapon cards (zone: 'deck')
+//   IDX_HANGAR                  : bottom Hangar bar CTA (zone: 'hangar')
+//   IDX_MODE                    : 1P/2P toggle (zone: 'mode')
+//   IDX_SORTIE_KIND..+2         : Campaign / Drop-In / Boss Practice pills (zone: 'mode')
+//   IDX_OPTIONS                 : Options button (zone: 'top')
+//   IDX_CONTROLS                : Controls button (zone: 'top')
+//   IDX_SUB_PICKER..+subCount-1 : conditional Threat / Drop-In / Boss Practice sub-pills (zone: 'submode')
+//   IDX_CHECKPOINT..+1          : optional Resume / Discard checkpoint controls (zone: 'checkpoint')
+export const IDX_HANGAR = WEAPON_ORDER.length;
+export const IDX_MODE = IDX_HANGAR + 1;
+export const IDX_SORTIE_KIND = IDX_MODE + 1;
+export const IDX_OPTIONS = IDX_SORTIE_KIND + SORTIE_TYPES.length;
+export const IDX_CONTROLS = IDX_OPTIONS + 1;
+export const IDX_SUB_PICKER = IDX_CONTROLS + 1;
+
+const ALL_WEAPON_LEVELS: readonly WeaponLevel[] = [1, 2, 3, 4, 5, 6];
 
 type Sheet = 'options' | 'controls' | null;
 
 export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverlayProps) {
-  const save = s.save;
+  const save = s.saveV3;
   const coop = s.mode === 'coop';
-  // Never launch into a broken 2P state: both pilots need distinct input sources first.
   const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
   const hasCheckpoint = s.hasResumableCheckpoint;
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -86,22 +92,24 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
   const [dropInAct, setDropInAct] = useState<2 | 3>(2);
   const [practiceBoss, setPracticeBoss] = useState<BossId | null>(null);
   const [practicePhase, setPracticePhase] = useState<1 | 2 | 3>(1);
-  const [practiceWeaponLv, setPracticeWeaponLv] = useState<3 | 4>(3);
+  const [practiceWeaponLv, setPracticeWeaponLv] = useState<WeaponLevel>(2);
   const { containerRef, onConfirm } = useClickOnConfirm();
 
   const unlockedBosses = BOSS_ORDER.filter((id) => save.unlockedBossPractice.includes(id));
   const selectedBoss: BossId | null =
     practiceBoss !== null && unlockedBosses.includes(practiceBoss) ? practiceBoss : (unlockedBosses[0] ?? null);
-  const perks = practicePerksForRank(save.squadronRank);
-  const effectivePhase: 1 | 2 | 3 = perks.phaseSelect ? practicePhase : 1;
-  const effectiveWeaponLv: 3 | 4 = perks.level4Toggle ? practiceWeaponLv : 3;
+  const selectedBossIdx = selectedBoss !== null ? Math.max(0, BOSS_ORDER.indexOf(selectedBoss)) : 0;
+  const parBuild = PAR_BUILD_BY_SECTOR[selectedBossIdx] ?? PAR_BUILD_BY_SECTOR[0];
+  const parWeaponLevel: WeaponLevel = parBuild.parWeaponLevel;
+  const practiceLevels: readonly WeaponLevel[] = ALL_WEAPON_LEVELS.filter((lv) => lv >= parWeaponLevel);
+  const effectiveWeaponLv: WeaponLevel =
+    practiceWeaponLv >= parWeaponLevel ? practiceWeaponLv : parWeaponLevel;
 
   const dropInAct2Unlocked = save.unlockedActCiphers >= 1;
   const dropInAct3Unlocked = save.unlockedActCiphers >= 2;
   const dropInUnlocked = dropInAct2Unlocked;
   const bossPracticeUnlocked = unlockedBosses.length > 0;
 
-  // Determine whether the active sortie configuration is valid and launchable.
   let sortieLockReason: string | null = null;
   if (sortieKind === 'drop_in') {
     if (dropInAct === 2 && !dropInAct2Unlocked) sortieLockReason = 'NEEDS ACT II CIPHER (CLEAR SECTOR 2 BOSS)';
@@ -113,7 +121,6 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
   }
   const launchBlocked = coopBlocked || sortieLockReason !== null;
 
-  // Count conditional sub-picker focus items.
   const showCampaignSub = sortieKind === 'campaign' && save.threatRankUnlocked;
   const showDropInSub = sortieKind === 'drop_in';
   const showPracticeSub = sortieKind === 'boss_practice' && bossPracticeUnlocked;
@@ -122,20 +129,40 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
     : showDropInSub
       ? 2
       : showPracticeSub
-        ? unlockedBosses.length + 3 + 2
+        ? unlockedBosses.length + 3 + practiceLevels.length
         : 0;
 
-  const subEnd = IDX_SUB_BASE + subItemCount;
-  const idxResume = subEnd;
-  const idxDiscard = subEnd + 1;
+  const idxCheckpoint = IDX_SUB_PICKER + subItemCount;
+  const idxResume = idxCheckpoint;
+  const idxDiscard = idxCheckpoint + 1;
 
   const lastWeapon = Math.max(0, WEAPON_ORDER.indexOf(save.p1Loadout.primaryWeaponId));
   const toggleMode = (): void => {
     actions.playUiCue('ui_confirm');
     actions.setCoopMode(!coop);
   };
+  const openHangar = (): void => {
+    actions.playUiCue('ui_confirm');
+    actions.openHangar();
+  };
+
+  // [H] keyboard shortcut to jump directly into the Mirror Hangar.
+  useEffect(() => {
+    if (sheet !== null) return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        actions.playUiCue('ui_confirm');
+        actions.openHangar();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sheet, actions]);
+
   const nav = useFocusNav({
-    itemCount: subEnd + (hasCheckpoint ? 2 : 0),
+    itemCount: idxCheckpoint + (hasCheckpoint ? 2 : 0),
     enabled: sheet === null,
     initialIndex: hasCheckpoint ? idxResume : lastWeapon,
     zoneLinks: TITLE_ZONES,
@@ -152,11 +179,11 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
     prevHasCheckpoint.current = hasCheckpoint;
     if (wasCheckpoint && !hasCheckpoint) {
       resetZoneMemory('checkpoint');
-      if (focusedIndex >= subEnd) {
+      if (focusedIndex >= idxCheckpoint) {
         setFocusedIndex(launchBlocked ? IDX_HANGAR : lastWeapon);
       }
     }
-  }, [hasCheckpoint, focusedIndex, subEnd, launchBlocked, lastWeapon, setFocusedIndex, resetZoneMemory]);
+  }, [hasCheckpoint, focusedIndex, idxCheckpoint, launchBlocked, lastWeapon, setFocusedIndex, resetZoneMemory]);
 
   const prevSortieKind = useRef(sortieKind);
   useLayoutEffect(() => {
@@ -175,7 +202,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
       return {
         kind: 'boss_practice',
         bossId: selectedBoss,
-        phase: effectivePhase,
+        phase: practicePhase,
         weaponLevel: effectiveWeaponLv,
       };
     }
@@ -200,15 +227,20 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
     setSheet(next);
   };
 
-  const focusInDeck = nav.focusedIndex <= 2;
+  const focusInDeck = nav.focusedIndex < WEAPON_ORDER.length;
   const primaryWeapon = hasCheckpoint ? -1 : focusInDeck ? nav.focusedIndex : lastWeapon;
   const activeThreatDef = THREAT_RANKS[threatRank];
 
-  let subCursor = IDX_SUB_BASE;
+  let subCursor = IDX_SUB_PICKER;
 
   return (
-    <div className={cx('fs-root fs-screen fs-shell fs-title', coop && 'is-coop')} data-testid="title-screen">
-      <div className="fs-frame" ref={containerRef}>
+    <div
+      className={cx('fs-root fs-screen fs-shell fs-title', coop && 'is-coop')}
+      data-testid="title-screen"
+      data-reduced-flash={save.settings.reducedFlash ? 'on' : 'off'}
+      data-cvd={save.settings.colorBlindMode}
+    >
+      <div className="fs-frame fs-title-frame" ref={containerRef}>
         <i className="fs-frame-corner is-tl" aria-hidden="true" />
         <i className="fs-frame-corner is-tr" aria-hidden="true" />
         <i className="fs-frame-corner is-bl" aria-hidden="true" />
@@ -257,7 +289,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
                 return (
                   <NavButton
                     key={st.kind}
-                    nav={nav.getItemProps(IDX_SORTIE_BASE + idx, { zone: 'mode' })}
+                    nav={nav.getItemProps(IDX_SORTIE_KIND + idx, { zone: 'mode' })}
                     pressed={active}
                     className={cx('fs-sortie-pill', active && 'is-active', locked && 'is-locked')}
                     testId={`sortie-type-${st.kind}`}
@@ -281,7 +313,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
             {coop ? (
               <CoopInputWarning status={s.coopInputStatus} />
             ) : sortieKind === 'campaign' && !save.threatRankUnlocked ? (
-              <span className="fs-dim fs-title-mode-hint">SELECT A STARTER WEAPON · SECTORS 1–6</span>
+              <span className="fs-dim fs-title-mode-hint">ALL 5 WEAPONS UNLOCKED · SECTORS 1–6 · LV 1–6</span>
             ) : null}
             {coop && !coopBlocked && (
               <Badge tone="emerald" className="fs-title-mode-ok">
@@ -290,7 +322,6 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
             )}
           </div>
 
-          {/* Conditional compact sub-picker strip (mounted ONLY when needed inside fs-title-mode) */}
           {showCampaignSub && (
             <div className="fs-sortie-sub" data-testid="sortie-sub-campaign" role="group" aria-label="Threat rank">
               <span className="fs-readout-label">THREAT RANK</span>
@@ -330,6 +361,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
                   const idx = subCursor++;
                   const unlocked = act === 2 ? dropInAct2Unlocked : dropInAct3Unlocked;
                   const selected = dropInAct === act;
+                  const actPar = act === 2 ? PAR_BUILD_BY_SECTOR[2].parWeaponLevel : PAR_BUILD_BY_SECTOR[4].parWeaponLevel;
                   return (
                     <NavButton
                       key={act}
@@ -343,7 +375,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
                       }}
                     >
                       {!unlocked && <Icon name="lock" size={11} />}
-                      {act === 2 ? 'ACT II · S3' : 'ACT III · S5'}
+                      {act === 2 ? `ACT II · S3 · PAR LV ${actPar}` : `ACT III · S5 · PAR LV ${actPar}`}
                       {!unlocked && (act === 2 ? ' · NEEDS ACT II CIPHER' : ' · NEEDS ACT III CIPHER')}
                     </NavButton>
                   );
@@ -355,7 +387,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
                     <Icon name="lock" size={11} /> {sortieLockReason}
                   </Badge>
                 ) : (
-                  'START LV 3 · MAX LV 3 · 50% SALVAGE & XP'
+                  'PAR BUILD · FULL LV 6 CAP · 50% SALVAGE'
                 )}
               </span>
             </div>
@@ -397,58 +429,51 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
               <div className="fs-sortie-sub-pills">
                 {([1, 2, 3] as const).map((ph) => {
                   const idx = subCursor++;
-                  const locked = ph > 1 && !perks.phaseSelect;
-                  const selected = effectivePhase === ph;
+                  const selected = practicePhase === ph;
                   return (
                     <NavButton
                       key={ph}
                       nav={nav.getItemProps(idx, { zone: 'submode' })}
-                      disabled={locked}
                       pressed={selected}
-                      className={cx('fs-sub-pill', selected && 'is-active', locked && 'is-locked')}
+                      className={cx('fs-sub-pill', selected && 'is-active')}
                       testId={`practice-phase-${ph}`}
-                      ariaLabel={locked ? `Phase ${ph} (locked: requires Squadron Rank 2)` : `Phase ${ph}`}
-                      onDisabledActivate={() => actions.playUiCue('ui_error')}
+                      ariaLabel={`Phase ${ph}`}
                       onActivate={() => {
                         actions.playUiCue('ui_confirm');
                         setPracticePhase(ph);
                       }}
                     >
-                      {locked && <Icon name="lock" size={11} />}
                       PH {ph}
-                      {locked && ' (R2)'}
                     </NavButton>
                   );
                 })}
               </div>
               <span className="fs-readout-label">WPN</span>
               <div className="fs-sortie-sub-pills">
-                {([3, 4] as const).map((lv) => {
+                {practiceLevels.map((lv) => {
                   const idx = subCursor++;
-                  const locked = lv === 4 && !perks.level4Toggle;
                   const selected = effectiveWeaponLv === lv;
                   return (
                     <NavButton
                       key={lv}
                       nav={nav.getItemProps(idx, { zone: 'submode' })}
-                      disabled={locked}
                       pressed={selected}
-                      className={cx('fs-sub-pill', selected && 'is-active', locked && 'is-locked')}
+                      className={cx('fs-sub-pill', selected && 'is-active')}
                       testId={`practice-lv-${lv}`}
-                      ariaLabel={locked ? 'Weapon Level 4 (locked: requires Squadron Rank 4)' : `Weapon Level ${lv}`}
-                      onDisabledActivate={() => actions.playUiCue('ui_error')}
+                      ariaLabel={`Weapon Level ${lv}${lv === parWeaponLevel ? ' (Par Level)' : ''}`}
                       onActivate={() => {
                         actions.playUiCue('ui_confirm');
                         setPracticeWeaponLv(lv);
                       }}
                     >
-                      {locked && <Icon name="lock" size={11} />}
                       LV {lv}
-                      {locked && ' (R4)'}
                     </NavButton>
                   );
                 })}
               </div>
+              <Badge tone="amber" testId="practice-par-badge">
+                PAR LV {parWeaponLevel}
+              </Badge>
               <Badge tone="cyan">ZERO SAVE IMPACT</Badge>
             </div>
           )}
@@ -469,8 +494,9 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
               onLaunch={() => launch(id)}
             />
           ))}
-          <HangarCard snapshot={s} nav={nav.getItemProps(IDX_HANGAR, { zone: 'deck' })} onOpen={() => actions.openHangar()} />
         </section>
+
+        <HangarBar snapshot={s} nav={nav.getItemProps(IDX_HANGAR, { zone: 'hangar' })} onOpen={openHangar} />
 
         {hasCheckpoint && (
           <section className="fs-checkpoint" aria-label="Checkpoint">
@@ -492,7 +518,8 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
           <PromptBar
             actions={[
               { intent: 'move', label: 'SELECT' },
-              { intent: 'confirm', label: nav.focusedIndex <= 2 ? 'LAUNCH' : 'CONFIRM' },
+              { intent: 'confirm', label: focusInDeck ? 'LAUNCH' : 'CONFIRM' },
+              { intent: 'alt', label: 'HANGAR', keys: ['H'] },
               { intent: 'alt2', label: coop ? '1P SOLO' : '2P CO-OP' },
             ]}
           />
@@ -506,7 +533,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Weapon launch card
+// Weapon launch card (5-column deck, Lv 1..6)
 // ─────────────────────────────────────────────────────────────────────────────
 
 function WeaponCard(p: {
@@ -523,8 +550,8 @@ function WeaponCard(p: {
   const id = p.weaponId;
   const [lv, setLv] = useState<PreviewLevel>(1);
   const cur = weaponProfile(id, lv);
-  const max = weaponProfile(id, 4);
-  const ghost = (v: number, m: number): number | null => (lv < 4 && m > v ? m : null);
+  const max = weaponProfile(id, 6);
+  const ghost = (v: number, m: number): number | null => (lv < 6 && m > v ? m : null);
   const name = STRINGS_EN.weapons[id].name;
   const subtitle = WEAPON_SUBTITLE[id] ?? name.toUpperCase();
   return (
@@ -556,7 +583,7 @@ function WeaponCard(p: {
       <div className="fs-wcard-bars">
         <StatBar label="REACH" value={cur.reachBars} preview={ghost(cur.reachBars, max.reachBars)} tone={WEAPON_HUE[id]} valueText={`${cur.reach.pct}%`} compact />
         <StatBar label="POWER" value={cur.powerBars} preview={ghost(cur.powerBars, max.powerBars)} tone={WEAPON_HUE[id]} compact />
-        <StatBar label="CONTROL" value={cur.controlBars} preview={ghost(cur.controlBars, max.controlBars)} tone={WEAPON_HUE[id]} compact />
+        <StatBar label="CTRL" value={cur.controlBars} preview={ghost(cur.controlBars, max.controlBars)} tone={WEAPON_HUE[id]} compact />
       </div>
       <NavButton
         nav={p.nav}
@@ -581,53 +608,45 @@ function WeaponCard(p: {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Squadron Hangar card
+// Compact 44–48 px single-row bottom Hangar bar
 // ─────────────────────────────────────────────────────────────────────────────
 
-function HangarCard(p: {
+function HangarBar(p: {
   readonly snapshot: HudSnapshot;
   readonly nav: ReturnType<ReturnType<typeof useFocusNav>['getItemProps']>;
   readonly onOpen: () => void;
 }) {
-  const save = p.snapshot.save;
-  const ready = craftableNow(save);
-  const goal = ready.length === 0 ? nextUpgradeGoal(save) : null;
+  const save = p.snapshot.saveV3;
   const lo = save.p1Loadout;
-  const sockets: Partial<Record<SocketId, SocketState>> = {
-    primary: { filled: true, label: WEAPON_SHORT[lo.primaryWeaponId], tone: WEAPON_HUE[lo.primaryWeaponId] },
-    secondary: lo.secondaryWeaponId !== null ? { filled: true, label: WEAPON_SHORT[lo.secondaryWeaponId], tone: WEAPON_HUE[lo.secondaryWeaponId] } : { filled: false },
-    shield_core: { filled: lo.modules.shield_core !== null },
-    wingman: { filled: lo.modules.wingman !== null },
-    ordnance: { filled: lo.modules.ordnance !== null },
-    avionics: { filled: lo.modules.avionics !== null },
-  };
+  const mirrorReady = p.snapshot.mirrorNodes.filter((n) => n.canAfford).length;
+  const goal = mirrorReady === 0 ? nextUpgradeGoal(save, p.snapshot.mirrorNodes) : null;
+  const secondaryLabel =
+    lo.secondaryWeaponId !== null
+      ? `2ND ${WEAPON_SHORT[lo.secondaryWeaponId]}`
+      : (save.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1
+        ? '2ND EMPTY'
+        : '2ND LOCKED';
+
   return (
-    <article className={cx('fs-hcard', ready.length > 0 && 'has-ready')} aria-label="Squadron hangar">
-      <header className="fs-wcard-head">
-        <span className="fs-wcard-idx">
-          <Icon name="hangar" size={14} />
-        </span>
-        <span className="fs-wcard-titles">
-          <h3 className="fs-wcard-name">HANGAR</h3>
-          <span className="fs-wcard-full">RANK {String(save.squadronRank).padStart(2, '0')} · {STRINGS_EN.airframes[lo.airframeId].name.toUpperCase()}</span>
-        </span>
-      </header>
-      <div className="fs-hcard-ship">
-        <ShipSchematic airframeId={lo.airframeId} sockets={sockets} compact />
+    <section
+      className={cx('fs-hangar-bar', mirrorReady > 0 && 'has-ready')}
+      aria-label="Squadron Hangar bar"
+      data-testid="hangar-bar"
+    >
+      <div className="fs-hangar-bar-item">
+        <span className="fs-readout-label">SALVAGE</span>
+        <CurrencyAmount amount={save.salvage} currency="salvage" testId="title-salvage" />
       </div>
-      <div className="fs-hcard-wallet">
-        <span className="fs-hcard-bal">
-          <span className="fs-readout-label">SALVAGE</span>
-          <CurrencyAmount amount={save.salvage} currency="salvage" testId="title-salvage" />
-        </span>
-        <span className="fs-hcard-bal">
-          <span className="fs-readout-label">FRAGMENTS</span>
-          <CurrencyAmount amount={save.blueprintFragments} currency="fragments" testId="title-fragments" />
-        </span>
+      <span className="fs-hangar-bar-sep" aria-hidden="true" />
+      <div className="fs-hangar-bar-item" data-testid="title-loadout-summary">
+        <Icon name="airframe" size={13} />
+        <b>{STRINGS_EN.airframes[lo.airframeId].name.toUpperCase()}</b>
+        <Badge tone={lo.secondaryWeaponId !== null ? WEAPON_HUE[lo.secondaryWeaponId] : 'off'}>{secondaryLabel}</Badge>
       </div>
-      {ready.length > 0 ? (
-        <span className="fs-ready-pill is-ready" data-testid="upgrades-ready" data-count={ready.length}>
-          <Icon name="craft" size={12} /> {ready.length} UPGRADE{ready.length === 1 ? '' : 'S'} READY
+      <span className="fs-hangar-bar-sep" aria-hidden="true" />
+      {mirrorReady > 0 ? (
+        <span className="fs-ready-pill is-ready" data-testid="upgrades-ready" data-count={mirrorReady}>
+          <Icon name="craft" size={12} /> {mirrorReady} MIRROR UPGRADE{mirrorReady === 1 ? '' : 'S'} READY
         </span>
       ) : (
         <span className="fs-ready-pill" data-testid="upgrades-ready" data-count={0}>
@@ -636,13 +655,13 @@ function HangarCard(p: {
               NEXT: {goal.name.toUpperCase()} · NEED {formatCount(goal.missing)}
             </>
           ) : (
-            'ALL UPGRADES CRAFTED'
+            'MIRROR COMPLETE'
           )}
         </span>
       )}
-      <NavButton nav={p.nav} onActivate={p.onOpen} className="fs-hcard-open" testId="open-hangar">
-        <Icon name="hangar" size={14} /> OPEN SQUADRON HANGAR
+      <NavButton nav={p.nav} onActivate={p.onOpen} className="fs-hangar-bar-cta" testId="open-hangar">
+        <kbd>H</kbd> <Icon name="hangar" size={13} /> HANGAR
       </NavButton>
-    </article>
+    </section>
   );
 }

@@ -1,4 +1,4 @@
-// Fire Sharker v0.1 — routes the single active combat modal into `CombatFrame`'s overlay slot.
+// Fire Sharker v0.4 — routes the single active combat modal into `CombatFrame`'s overlay slot.
 //
 //   <CombatFrame snapshot={s} actions={a} canvasMountRef={mount}>
 //     <CombatOverlays snapshot={s} actions={a} />
@@ -13,9 +13,12 @@ export function CombatOverlays({ snapshot, actions }: { readonly snapshot: HudSn
   switch (activeOverlay(snapshot)) {
     case 'debrief':
       return <DebriefOverlay snapshot={snapshot} actions={actions} />;
-    case 'retrofit':
-      // Keyed per crate so cursor state never leaks between offers.
-      return <RetrofitPickerOverlay key={`rf-${snapshot.retrofitOffer.pickIndex}`} snapshot={snapshot} actions={actions} />;
+    case 'retrofit': {
+      const offerKey = snapshot.draftOffer.active
+        ? `draft-${snapshot.draftOffer.pickIndex}-${snapshot.draftOffer.draftKind}`
+        : `rf-${snapshot.retrofitOffer.pickIndex}`;
+      return <RetrofitPickerOverlay key={offerKey} snapshot={snapshot} actions={actions} />;
+    }
     case 'pause':
       return <PauseOverlay snapshot={snapshot} actions={actions} />;
     default:

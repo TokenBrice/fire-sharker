@@ -8,13 +8,13 @@ import { Badge, Icon, NavButton, PromptBar, useClickOnConfirm } from '../kit';
 import { SETTINGS_ROW_COUNT, SETTING_ROWS, SettingsPanel, adjustSetting, applySetting } from '../settings/SettingsPanel';
 
 export interface OptionsOverlayProps {
-  readonly snapshot: Pick<HudSnapshot, 'save'>;
+  readonly snapshot: Pick<HudSnapshot, 'saveV3'>;
   readonly actions: Pick<GameActions, 'updateSettings' | 'playUiCue'>;
   readonly onClose: () => void;
 }
 
 export function OptionsOverlay({ snapshot: s, actions, onClose }: OptionsOverlayProps) {
-  const settings = s.save.settings;
+  const settings = s.saveV3.settings;
   const { containerRef, onConfirm } = useClickOnConfirm();
   const IDX_CLOSE = SETTINGS_ROW_COUNT;
   const close = (): void => {

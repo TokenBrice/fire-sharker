@@ -1,15 +1,19 @@
-// Fire Sharker v0.2 — live weapon firing-pattern preview (integer-scaled Canvas2D, 90×120 logical px).
+// Fire Sharker v0.4 — live 5-weapon 6-level firing-pattern preview (integer-scaled Canvas2D, 90×120 logical px).
 //
-// Draws the player silhouette, live projectiles from the real emitter tables (cyan chevron fan,
-// multi-plume Shark Fire with its 250 px sear line, continuous emerald beam column), a dummy target
-// row with hit sparks, a right-edge REACH ruler and an optional grey compare ghost.
+// Draws the player silhouette, live projectiles from the real 6-tier emitter tables:
+//   - wpn_spread : cyan chevron fan
+//   - wpn_flame  : multi-plume Shark Fire with its 250 px sear line
+//   - wpn_beam   : continuous emerald prism laser column
+//   - wpn_seeker : straight volt-lime needles + curving homing seekers steering toward targets
+//   - wpn_rail   : supersonic electric-cobalt sabots + escort darts + periodic glowing Hyper-Sabot Mach ring
 //
 // • Auto-pauses while `document.hidden` · static long-exposure still under `prefers-reduced-motion`.
-// • `autoMorph`: while `active` (focused / hovered) the pattern climbs Lv 1 → Lv 4 after 500 ms.
-// • `showLevelPills`: pointer-only `[LV 1..4]` toggles (tabIndex −1, outside spatial nav).
+// • `autoMorph`: while `active` (focused / hovered) the pattern climbs Lv 1 → Lv 6 after 500 ms.
+// • `showLevelPills`: compact pointer-only `1..6` toggles (tabIndex −1, outside spatial nav).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EvolutionId, WeaponId } from '@content/types';
 import { STRINGS_EN } from '@content/strings.en';
+import { MAX_WEAPON_LEVEL } from '@sim/constants';
 import {
   PREVIEW_DIV,
   PREVIEW_H,
@@ -39,7 +43,7 @@ export interface ShotPatternPreviewProps {
   readonly compare?: PatternRef | null;
   /** Card is focused / hovered (drives `autoMorph`). */
   readonly active?: boolean;
-  /** Climb to Lv 4 while active (500 ms delay, then one level every 650 ms). */
+  /** Climb to Lv 6 while active (500 ms delay, then one level every 650 ms). */
   readonly autoMorph?: boolean;
   readonly showLevelPills?: boolean;
   readonly onLevelChange?: (level: PreviewLevel) => void;
@@ -57,8 +61,8 @@ const HUE: Readonly<Record<WeaponId, string>> = {
   wpn_spread: '#3fd6f0',
   wpn_flame: '#f5b324',
   wpn_beam: '#2ee58d',
-  wpn_seeker: '#b8f03f',
-  wpn_rail: '#3c8cf0',
+  wpn_seeker: '#b8ef3a',
+  wpn_rail: '#4294ff',
 };
 
 const canAnimateCanvas = (): boolean => typeof navigator === 'undefined' || !/jsdom/i.test(navigator.userAgent);
@@ -117,7 +121,7 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghost: boolea
     const y = L(s.y);
     if (ghost) {
       ctx.fillStyle = 'rgba(135, 150, 168, 0.45)';
-      ctx.fillRect(x, y, 1, s.kind === 'beam' ? 12 : 1);
+      ctx.fillRect(x, y, 1, s.kind === 'beam' || s.kind === 'rail' || s.kind === 'rail_hyper' ? 10 : 1);
       continue;
     }
     switch (s.kind) {
@@ -155,6 +159,56 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghost: boolea
         ctx.fillRect(x, y, 1, 13);
         break;
       }
+      case 'seeker_needle': {
+        ctx.fillStyle = '#6da61c';
+        ctx.fillRect(x, y + 2, 1, 3);
+        ctx.fillStyle = hue;
+        ctx.fillRect(x, y, 1, 2);
+        ctx.fillStyle = '#f2ffd4';
+        ctx.fillRect(x, y, 1, 1);
+        break;
+      }
+      case 'seeker_homing': {
+        const tx = L(s.x - s.vx * 0.85);
+        const ty = L(s.y - s.vy * 0.85);
+        const tx2 = L(s.x - s.vx * 1.6);
+        const ty2 = L(s.y - s.vy * 1.6);
+        ctx.fillStyle = 'rgba(184, 239, 58, 0.35)';
+        ctx.fillRect(tx2, ty2, 1, 1);
+        ctx.fillStyle = 'rgba(184, 239, 58, 0.7)';
+        ctx.fillRect(tx, ty, 1, 1);
+        ctx.fillStyle = hue;
+        ctx.fillRect(x - 1, y, 3, 1);
+        ctx.fillRect(x, y - 1, 1, 3);
+        ctx.fillStyle = '#f6ffe0';
+        ctx.fillRect(x, y, 1, 1);
+        break;
+      }
+      case 'rail': {
+        const isCenter = s.lane === 0;
+        ctx.fillStyle = 'rgba(66, 148, 255, 0.4)';
+        ctx.fillRect(x, y + 4, 1, isCenter ? 8 : 5);
+        ctx.fillStyle = hue;
+        ctx.fillRect(x - (isCenter ? 1 : 0), y, isCenter ? 3 : 1, isCenter ? 5 : 4);
+        ctx.fillStyle = '#e6f4ff';
+        ctx.fillRect(x, y, 1, isCenter ? 4 : 2);
+        break;
+      }
+      case 'rail_hyper': {
+        // Supercharged 4th-shot Hyper-Sabot + glowing Mach shock collar
+        ctx.fillStyle = 'rgba(66, 148, 255, 0.45)';
+        ctx.fillRect(x - 1, y + 5, 3, 10);
+        ctx.fillStyle = '#4294ff';
+        ctx.fillRect(x - 1, y - 1, 3, 7);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x, y - 2, 1, 7);
+        // Trailing Mach ring around the sabot nose
+        ctx.fillStyle = '#9dd0ff';
+        ctx.fillRect(x - 3, y + 2, 7, 1);
+        ctx.fillRect(x - 2, y + 1, 1, 3);
+        ctx.fillRect(x + 2, y + 1, 1, 3);
+        break;
+      }
       case 'shrapnel':
         ctx.fillStyle = '#e6fbff';
         ctx.fillRect(x, y, 1, 1);
@@ -181,6 +235,16 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
         ctx.fillRect(x + r, y, 1, 1);
         ctx.fillRect(x, y - r, 1, 1);
         ctx.fillRect(x, y + r, 1, 1);
+        break;
+      }
+      case 'mach_ring': {
+        const rx = 2 + Math.round((1 - k) * 6);
+        const ry = Math.max(1, Math.round(rx * 0.45));
+        ctx.fillStyle = k > 0.45 ? '#d8efff' : '#4294ff';
+        ctx.fillRect(x - rx, y - ry, rx * 2 + 1, 1);
+        ctx.fillRect(x - rx, y + ry, rx * 2 + 1, 1);
+        ctx.fillRect(x - rx, y - ry, 1, ry * 2 + 1);
+        ctx.fillRect(x + rx, y - ry, 1, ry * 2 + 1);
         break;
       }
       case 'arc': {
@@ -276,13 +340,13 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [pinned, setPinned] = useState<PreviewLevel | null>(null);
   const [morph, setMorph] = useState<PreviewLevel | null>(null);
-  const baseLevel = Math.max(1, Math.min(4, Math.floor(p.level))) as PreviewLevel;
+  const baseLevel = Math.max(1, Math.min(MAX_WEAPON_LEVEL, Math.floor(p.level))) as PreviewLevel;
   const level: PreviewLevel = pinned ?? morph ?? baseLevel;
   const evolutionId = p.evolutionId ?? null;
   const compare = p.compare ?? null;
   const compareKey = compare ? `${compare.weaponId}:${compare.level}:${compare.evolutionId ?? ''}` : '';
 
-  // Auto-morph Lv → 4 while active.
+  // Auto-morph Lv → 6 while active.
   const morphing = p.autoMorph === true && p.active === true && pinned === null;
   useEffect(() => {
     if (!morphing) {
@@ -293,7 +357,7 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
     let interval: ReturnType<typeof setInterval> | undefined;
     const delay = setTimeout(() => {
       interval = setInterval(() => {
-        if (lv >= 4) {
+        if (lv >= MAX_WEAPON_LEVEL) {
           if (interval !== undefined) clearInterval(interval);
           return;
         }
@@ -394,13 +458,14 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
               tabIndex={-1}
               className={cx('fs-spp-pill', lv === level && 'is-on')}
               aria-pressed={lv === level}
+              aria-label={`Preview level ${lv}`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
                 setPinned((cur) => (cur === lv ? null : lv));
               }}
             >
-              LV {lv}
+              {lv}
             </button>
           ))}
         </div>

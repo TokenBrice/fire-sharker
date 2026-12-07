@@ -1,69 +1,47 @@
-// Fire Sharker v0.2 — Squadron Hangar "Command Deck".
+// Fire Sharker v0.4 — 3-Tab Mirror Squadron Hangar ("Command Deck").
 //
-//   ┌ topbar ─ ◀ TITLE · SQUADRON HANGAR · RANK/XP · SALVAGE · FRAGMENTS · 1P|2P · EDIT 1P|2P · ▶ LAUNCH ┐
+//   ┌ topbar ─ ◀ TITLE · SQUADRON HANGAR · SALVAGE · 1P|2P · EDIT 1P|2P · ▶ LAUNCH ──────────────────────┐
 //   │ coop   ─ 2P input warning + ⇄ SWAP (only in 2P; explicitly placed grid row)                        │
-//   │ bay 40% ─ ◀ AIRFRAME ▶ + unlock CTA │ arsenal 60% ─ LOADOUT · EVOLUTIONS · MODULES · BLUEPRINTS     │
-//   │   ShipSchematic | ShotPatternPreview │   auto-fit card grid (scrolls on its own)                     │
-//   │   6 StatBars (delta ghosts)          │   live Inspector: name · desc · deltas │ cost · CRAFT & EQUIP │
-//   │   horizontal Power Budget            │                                                               │
+//   │ bay 38% ─ ◀ AIRFRAME ▶ + Salvage unlock │ arsenal 62% ─ LOADOUT · TECH TREE · SQUADRON             │
+//   │   2-socket ShipSchematic | 1..6 Preview │   zero-scroll panel grid                                  │
+//   │   6 StatBars (delta ghosts)             │   live Inspector: name · desc · chips │ cost · CTA        │
+//   │   Mirror Active Perks Summary           │                                                           │
 //   └ footer ─ modality-aware PromptBar ──────────────────────────────────────────────────────────────────┘
-//
-// One zoned single cursor (topbar · coop · bay · tabs · arsenal · inspector) with explicit links and no
-// wrap: → from the Arsenal edge never teleports to LAUNCH, ↓ from the Inspector never jumps to the header.
-// Start/F launches, Q/E (LB/RB) cycle tabs, PgUp/PgDn (LT/RT) cycle airframes, Esc/B returns to Title.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { GameActions, HangarDeepLink, HangarTabId, HudSnapshot, PowerBudgetReadout } from '@app/hudStore';
-import type { ModuleSlot } from '@content/types';
-import type { PilotLoadout, SquadronSaveV2 } from '@content/saveTypes';
+import type { GameActions, HangarDeepLink, HangarTabId, HudSnapshot, MirrorHudNode } from '@app/hudStore';
+import type { MirrorNodeId } from '@content/types';
+import type { PilotLoadoutV3, SquadronSaveV3 } from '@content/saveTypes';
 import { AIRFRAMES } from '@content/airframes';
 import { CONTRACTS } from '@content/contracts';
-import { EVOLUTIONS } from '@content/weapons';
 import { LIVERIES, needsCoopLiveryContrastTrim } from '@content/liveries';
-import { MASTERY_TREES } from '@content/mastery';
-import { BLUEPRINTS, MODULES } from '@content/modules';
+import { MIRROR_NODES } from '@content/mirror';
 import { STRINGS_EN } from '@content/strings.en';
-import { presetSlotsForRank } from '@content/unlockRules';
 import { useFocusNav, type FocusNavItemProps, type ZoneLinks } from '../nav/useFocusNav';
 import { getModality } from '../nav/inputModality';
-import { Badge, Gauge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type PromptAction, type Tone } from '../kit';
-import {
-  MAX_SHIELD_CHARGES_CAP,
-  MODULE_SLOT_LABEL,
-  WEAPON_HUE,
-  WEAPON_SHORT,
-  WEAPON_TAGLINE,
-  describeDrawback,
-  describeModuleEffect,
-  formatBpsPercent,
-  formatCount,
-  ratioPercent,
-  xpMilestone,
-} from '../format';
+import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type PromptAction, type Tone } from '../kit';
+import { WEAPON_HUE, WEAPON_SHORT, WEAPON_TAGLINE, formatCount } from '../format';
 import { BezelBadges } from '../hud/BezelBadges';
 import { CoopInputWarning, isCoopInputBlocked } from '../overlays/CoopInputWarning';
-import { ShipSchematic, SCHEMATIC_SOCKET_ORDER, SOCKET_LABEL, schematicSocketAnchor, type SocketId, type SocketState } from '../viz/ShipSchematic';
+import {
+  ShipSchematic,
+  SCHEMATIC_SOCKET_ORDER,
+  SOCKET_LABEL,
+  schematicSocketAnchor,
+  type SocketId,
+  type SocketState,
+} from '../viz/ShipSchematic';
 import { ShotPatternPreview } from '../viz/ShotPatternPreview';
 import { StatBar } from '../viz/StatBar';
 import { CostTag, CurrencyAmount } from '../viz/CostTag';
 import { PREVIEW_LEVELS, type PreviewLevel } from '../viz/patternModel';
 import { LoadoutPanel } from './LoadoutPanel';
-import { EvolutionPanel } from './EvolutionPanel';
-import { BlueprintPanel } from './BlueprintPanel';
-import { ModulePanel } from './ModulePanel';
-import { MasteryPanel } from './MasteryPanel';
-import { SquadronPanel, SQUADRON_RANK_LADDER } from './SquadronPanel';
+import { TechTreePanel } from './TechTreePanel';
+import { SquadronPanel } from './SquadronPanel';
 import {
   AIRFRAME_ORDER,
   airframeUnlockInfo,
-  blueprintProgress,
-  blueprintState,
-  craftRibbon,
-  equipEvolutionPatch,
-  evolutionCraftState,
-  isEvolutionEquipped,
-  masteryNodeState,
-  moduleTierCraftState,
-  ownedModuleOptions,
+  mirrorActivePerks,
+  mirrorRankTotals,
   primaryWeaponPatch,
   readyCountByTab,
   salvageShort,
@@ -86,14 +64,11 @@ export interface HangarScreenProps {
 
 export const HANGAR_TABS: readonly { readonly id: HangarTab; readonly label: string }[] = [
   { id: 'loadout', label: 'LOADOUT' },
-  { id: 'evolutions', label: 'EVOS' },
-  { id: 'modules', label: 'MODULES' },
-  { id: 'blueprints', label: 'PRINTS' },
-  { id: 'mastery', label: 'MASTERY' },
+  { id: 'tech_tree', label: 'TECH TREE' },
   { id: 'squadron', label: 'SQUADRON' },
 ];
 
-/** Zone graph: explicit links only, empty zones (e.g. `coop` in 1P, `subtabs` outside Squadron) are hopped over. */
+/** Zone graph: explicit links only; empty zones (e.g. `coop` in 1P, `subtabs` outside Squadron) are hopped over. */
 export const HANGAR_ZONES: ZoneLinks = {
   topbar: { down: 'coop' },
   coop: { up: 'topbar', down: 'tabs' },
@@ -111,60 +86,53 @@ interface PendingFocus {
   tries: number;
 }
 
-const tabIndexOf = (id: HangarTabId | undefined): number => Math.max(0, HANGAR_TABS.findIndex((t) => t.id === id));
+const toV3Tab = (id: HangarTabId | undefined): HangarTab =>
+  id === 'tech_tree' || id === 'squadron' ? id : 'loadout';
+const tabIndexOf = (id: HangarTabId | undefined): number =>
+  Math.max(0, HANGAR_TABS.findIndex((t) => t.id === toV3Tab(id)));
 const deepLinkKey = (t: HangarDeepLink | null | undefined): string => (t ? `${t.tab ?? ''}|${t.focusId ?? ''}` : '');
 const deepLinkPending = (t: HangarDeepLink | null | undefined): PendingFocus | null =>
-  t?.focusId !== undefined ? { tab: t.tab ?? 'loadout', match: (s) => subjectFocusId(s) === t.focusId, tries: 0 } : null;
+  t?.focusId !== undefined ? { tab: toV3Tab(t.tab), match: (s) => subjectFocusId(s) === t.focusId, tries: 0 } : null;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Horizontal Power Budget
+// Mirror Active Perks Summary (replaces retired PowerBudgetStrip)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function PowerBudgetStrip({ budget, pilot }: { readonly budget: PowerBudgetReadout; readonly pilot: 0 | 1 }) {
-  const shieldCap = Math.max(MAX_SHIELD_CHARGES_CAP, budget.maxShieldCharges);
-  const cells: boolean[] = [];
-  for (let i = 1; i <= shieldCap; i++) cells.push(i <= budget.maxShieldCharges);
-  const dpsPct = ratioPercent(budget.dpsBonusBps, budget.maxDpsBonusBps);
-  const capPct = ratioPercent(Math.max(0, budget.capacitorBonusBps), budget.maxCapacitorBonusBps);
+export function MirrorPerksSummary({
+  mirrorRanks,
+  onOpenTree,
+}: {
+  readonly mirrorRanks: SquadronSaveV3['mirrorRanks'];
+  readonly onOpenTree?: () => void;
+}) {
+  const perks = mirrorActivePerks(mirrorRanks);
+  const totals = mirrorRankTotals(mirrorRanks);
   return (
-    <section className={cx('fs-hangar-power', `is-p${pilot + 1}`)} aria-label="Power budget" data-testid="power-budget">
-      <header className="fs-hangar-power-head">
-        <span className={cx('fs-pilot-tag', `is-p${pilot + 1}`)}>{pilot === 0 ? '1P' : '2P'}</span>
-        <b>POWER BUDGET</b>
-        <span className="fs-hangar-power-note" title="Permanent Hangar bonuses are hard-capped so a fresh pilot's skill still matters.">
-          <Icon name="help" size={11} /> PERMANENT BONUSES · HARD-CAPPED SO SKILL STILL WINS
+    <section className="fs-mirror-perks" aria-label="Active Mirror perks" data-testid="mirror-perks-summary">
+      <header className="fs-mirror-perks-head">
+        <b>MIRROR ACTIVE PERKS</b>
+        <span className="fs-mirror-perks-count">
+          {totals.invested}/{totals.max} RANKS
         </span>
-        {budget.hasDrawbackPrototype && (
-          <Badge tone="crimson" testId="budget-proto">
-            ▼ PROTOTYPE DRAWBACK
-          </Badge>
-        )}
       </header>
-      <div className={cx('fs-hangar-power-row', dpsPct >= 100 && 'is-capped')} data-testid="budget-dps">
-        <span className="fs-hangar-power-label">DPS BONUS</span>
-        <Gauge percent={dpsPct} tone="amber" segments={10} label={`DPS bonus ${formatBpsPercent(budget.dpsBonusBps)}`} />
-        <span className="fs-hangar-power-value tone-amber">
-          {formatBpsPercent(budget.dpsBonusBps)} <small>/ {formatBpsPercent(budget.maxDpsBonusBps, false)}</small>
-        </span>
-      </div>
-      <div className={cx('fs-hangar-power-row', capPct >= 100 && 'is-capped')} data-testid="budget-capacitor">
-        <span className="fs-hangar-power-label">GAUGE CHARGE</span>
-        <Gauge percent={capPct} tone="cyan" segments={10} label={`Gauge charge bonus ${formatBpsPercent(budget.capacitorBonusBps)}`} />
-        <span className={cx('fs-hangar-power-value', budget.capacitorBonusBps < 0 ? 'tone-crimson' : 'tone-cyan')}>
-          {formatBpsPercent(budget.capacitorBonusBps)} <small>/ {formatBpsPercent(budget.maxCapacitorBonusBps, false)}</small>
-        </span>
-      </div>
-      <div className="fs-hangar-power-row" data-testid="budget-shields" data-value={budget.maxShieldCharges}>
-        <span className="fs-hangar-power-label">SHIELDS</span>
-        <span className="fs-hangar-power-cells" role="img" aria-label={`Max shields ${budget.maxShieldCharges} of ${MAX_SHIELD_CHARGES_CAP}`}>
-          {cells.map((on, i) => (
-            <i key={i} className={cx(on && 'on', i >= MAX_SHIELD_CHARGES_CAP && 'is-over')} />
+      {perks.length > 0 ? (
+        <div className="fs-mirror-perks-chips">
+          {perks.map((pk) => (
+            <Badge key={pk.id} tone={pk.tone}>
+              {pk.label}
+            </Badge>
           ))}
-        </span>
-        <span className="fs-hangar-power-value tone-emerald">
-          {budget.maxShieldCharges} <small>/ {MAX_SHIELD_CHARGES_CAP}</small>
-        </span>
-      </div>
+        </div>
+      ) : (
+        <div className="fs-mirror-perks-empty">
+          <span>NO MIRROR NODES UNLOCKED YET</span>
+          {onOpenTree !== undefined && (
+            <button type="button" tabIndex={-1} className="fs-mirror-perks-link" onClick={onOpenTree}>
+              OPEN TECH TREE →
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -192,28 +160,33 @@ interface InspectorView {
   readonly desc: string;
   readonly ribbon: Ribbon | null;
   readonly chips: readonly InspectorChip[];
-  readonly cost: { readonly cost: number; readonly currency: 'salvage' | 'fragments'; readonly have: number } | null;
+  readonly cost: { readonly cost: number; readonly currency: 'salvage'; readonly have: number } | null;
   readonly cta: InspectorCta;
-  /** Gamepad X / keyboard C secondary action (craft-only, unequip …). */
   readonly alt: { readonly label: string; readonly run: () => void } | null;
 }
 
 interface InspectorCtx {
-  readonly save: SquadronSaveV2;
+  readonly save: SquadronSaveV3;
+  readonly mirrorNodes: readonly MirrorHudNode[];
   readonly coop: boolean;
-  readonly loadout: PilotLoadout;
+  readonly loadout: PilotLoadoutV3;
   readonly pilot: 0 | 1;
   readonly actions: GameActions;
   readonly tag: string;
   readonly goToTab: (tab: HangarTab, match?: Match) => void;
-  readonly browseSlot: (slot: ModuleSlot) => void;
-  readonly unlockAirframe: (id: SquadronSaveV2['p1Loadout']['airframeId']) => void;
+  readonly unlockAirframe: (id: SquadronSaveV3['p1Loadout']['airframeId']) => void;
 }
 
-const NO_ACTION = (label: string): InspectorCta => ({ label, testId: 'inspector-action', enabled: false, amber: false, run: () => undefined });
+const NO_ACTION = (label: string): InspectorCta => ({
+  label,
+  testId: 'inspector-action',
+  enabled: false,
+  amber: false,
+  run: () => undefined,
+});
 
 function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
-  const { save, loadout, pilot, actions, tag } = c;
+  const { save, mirrorNodes, loadout, pilot, actions, tag } = c;
   switch (subject.kind) {
     case 'airframe': {
       const id = subject.id;
@@ -225,8 +198,7 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
         { text: `SWAP ${(def.swapRampTicks / 60).toFixed(2)}s`, tone: 'neutral' },
       ];
       if (def.capacitorRateBonusBps > 0) chips.push({ text: `GAUGE +${def.capacitorRateBonusBps / 100}%`, tone: 'emerald' });
-      if (id === 'chassis_phantom') chips.push({ text: 'TRADE-OFF · 1 MAX SHIELD · NO GAUGE BONUS', tone: 'crimson' });
-      if (info.state !== 'unlocked') chips.push({ text: info.summary, tone: 'violet' });
+      if (id === 'chassis_phantom') chips.push({ text: '1 MAX SHIELD · FAST 10t SWAP', tone: 'crimson' });
       const cta: InspectorCta =
         info.state === 'unlocked'
           ? selected
@@ -238,25 +210,32 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
                 amber: false,
                 run: () => {
                   actions.playUiCue('ui_confirm');
-                  actions.selectAirframe(pilot, id);
+                  actions.setLoadout(pilot, { airframeId: id });
                 },
               }
           : info.state === 'affordable'
             ? { label: 'UNLOCK & EQUIP', testId: 'inspector-action', enabled: true, amber: true, run: () => c.unlockAirframe(id) }
-            : NO_ACTION(info.currency === null ? 'LOCKED' : `NEED ${formatCount(info.cost - info.have)} MORE`);
+            : NO_ACTION(`NEED ${formatCount(info.short)} MORE`);
       return {
         kicker: 'AIRFRAME',
         title: STRINGS_EN.airframes[id].name.toUpperCase(),
         desc: STRINGS_EN.airframes[id].desc,
-        ribbon: selected ? { label: 'EQUIPPED', tone: 'emerald' } : info.state === 'unlocked' ? { label: 'READY', tone: 'cyan' } : { label: 'LOCKED', tone: 'off' },
+        ribbon: selected
+          ? { label: 'EQUIPPED', tone: 'emerald' }
+          : info.state === 'unlocked'
+            ? { label: 'OWNED', tone: 'cyan' }
+            : info.state === 'affordable'
+              ? { label: 'UNLOCKABLE', tone: 'amber' }
+              : { label: 'LOCKED', tone: 'off' },
         chips,
-        cost: info.state !== 'unlocked' && info.currency !== null ? { cost: info.cost, currency: info.currency, have: info.have } : null,
+        cost: info.state !== 'unlocked' && info.cost > 0 ? { cost: info.cost, currency: 'salvage', have: save.salvage } : null,
         cta,
         alt: null,
       };
     }
     case 'weapon': {
       const id = subject.id;
+      const secondaryUnlocked = (save.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1;
       if (id === null) {
         return {
           kicker: 'SECONDARY HARDPOINT',
@@ -266,27 +245,45 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
           chips: [],
           cost: null,
           cta:
-            loadout.secondaryWeaponId === null
-              ? NO_ACTION('MOUNTED')
-              : { label: 'CLEAR SECONDARY', testId: 'inspector-action', enabled: true, amber: false, run: () => actions.updatePilotLoadout(pilot, secondaryWeaponPatch(loadout, null)) },
+            !secondaryUnlocked
+              ? {
+                  label: 'UNLOCK IN TECH TREE',
+                  testId: 'inspector-action',
+                  enabled: true,
+                  amber: true,
+                  run: () => c.goToTab('tech_tree', (sub) => sub.kind === 'mirror' && sub.id === 'mirror_dual_hardpoint'),
+                }
+              : loadout.secondaryWeaponId === null
+                ? NO_ACTION('MOUNTED')
+                : {
+                    label: 'CLEAR SECONDARY',
+                    testId: 'inspector-action',
+                    enabled: true,
+                    amber: false,
+                    run: () => {
+                      actions.playUiCue('ui_confirm');
+                      actions.setLoadout(pilot, secondaryWeaponPatch(loadout, null));
+                    },
+                  },
           alt: null,
         };
       }
       const hp = subject.hardpoint;
       const mounted = hp === 'primary' ? loadout.primaryWeaponId === id : loadout.secondaryWeaponId === id;
-      const unlocked = save.unlockedWeapons.includes(id);
-      const blocked = hp === 'secondary' && loadout.primaryWeaponId === id;
+      const blocked = hp === 'secondary' && (!secondaryUnlocked || loadout.primaryWeaponId === id);
       const patch = hp === 'primary' ? primaryWeaponPatch(loadout, id) : secondaryWeaponPatch(loadout, id);
       return {
-        kicker: `${hp === 'primary' ? 'PRIMARY' : 'SECONDARY'} WEAPON · POWER LV 1–4`,
+        kicker: `${hp === 'primary' ? 'PRIMARY' : 'SECONDARY'} WEAPON · POWER LV 1–6`,
         title: STRINGS_EN.weapons[id].name.toUpperCase(),
         desc: `${STRINGS_EN.weapons[id].desc} ${WEAPON_TAGLINE[id]}`,
-        ribbon: mounted ? { label: 'MOUNTED', tone: 'emerald' } : unlocked ? { label: 'READY', tone: 'cyan' } : { label: 'LOCKED', tone: 'off' },
-        chips: blocked ? [{ text: 'ALREADY ON PRIMARY', tone: 'off' }] : [],
+        ribbon: mounted ? { label: 'MOUNTED', tone: 'emerald' } : { label: 'UNLOCKED', tone: 'cyan' },
+        chips: blocked
+          ? [{ text: secondaryUnlocked ? 'ALREADY ON PRIMARY' : 'UNLOCK DUAL MOUNT IN TECH TREE', tone: 'off' }]
+          : [{ text: 'ALL 5 STARTER WEAPONS UNLOCKED', tone: WEAPON_HUE[id] }],
         cost: null,
         cta:
-          mounted || !unlocked || blocked || Object.keys(patch).length === 0
-            ? NO_ACTION(mounted ? 'MOUNTED' : blocked ? 'ON PRIMARY' : 'LOCKED')
+          mounted || blocked || Object.keys(patch).length === 0
+            ? NO_ACTION(mounted ? 'MOUNTED' : secondaryUnlocked ? 'ON PRIMARY' : 'HARDPOINT LOCKED')
             : {
                 label: `MOUNT AS ${hp === 'primary' ? 'PRIMARY' : 'SECONDARY'}`,
                 testId: 'inspector-action',
@@ -294,349 +291,52 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
                 amber: false,
                 run: () => {
                   actions.playUiCue('ui_confirm');
-                  actions.updatePilotLoadout(pilot, patch);
+                  actions.setLoadout(pilot, patch);
                 },
               },
         alt: null,
       };
     }
-    case 'evolution': {
-      const id = subject.id;
-      const def = EVOLUTIONS[id];
-      const state = evolutionCraftState(save, id);
-      const equipped = isEvolutionEquipped(loadout, id);
-      const short = salvageShort(save, def.salvageCost);
+    case 'mirror': {
+      const node = mirrorNodes.find((m) => m.id === subject.id);
+      const def = MIRROR_NODES[subject.id];
+      const rank = node?.rank ?? (save.mirrorRanks[subject.id] ?? 0);
+      const maxRank = node?.maxRank ?? def.maxRank;
+      const nextCost = node?.nextCost ?? null;
+      const maxed = nextCost === null || rank >= maxRank;
+      const canAfford = !maxed && nextCost !== null && save.salvage >= nextCost;
+      const short = nextCost !== null ? salvageShort(save, nextCost) : 0;
       const chips: InspectorChip[] = [
-        { text: `${WEAPON_SHORT[def.baseWeaponId]} BRANCH`, tone: WEAPON_HUE[def.baseWeaponId] },
-        { text: `TECH LEVEL ${def.techTier}`, tone: 'neutral' },
+        { text: `RANK ${rank}/${maxRank}`, tone: maxed ? 'emerald' : 'cyan' },
+        { text: 'ZERO DPS · UTILITY / BUILDCRAFT', tone: 'neutral' },
       ];
-      if (def.blueprintId !== null) {
-        chips.push({ text: `BLUEPRINT · ${STRINGS_EN.blueprints[def.blueprintId].name.toUpperCase()}`, tone: save.unlockedBlueprints.includes(def.blueprintId) ? 'emerald' : 'violet' });
+      if (!maxed && def.rankSummaries[rank] !== undefined) {
+        chips.push({ text: `NEXT: ${def.rankSummaries[rank]!.toUpperCase()}`, tone: 'amber' });
       }
-      const hp = loadout.secondaryEvolutionId === id ? 'secondary' : 'primary';
-      const equip = (): void => actions.updatePilotLoadout(pilot, equipEvolutionPatch(loadout, id));
-      let cta: InspectorCta;
-      let alt: InspectorView['alt'] = null;
-      if (state === 'craftable' || state === 'insufficient_salvage') {
-        cta = {
-          label: state === 'craftable' ? 'CRAFT & EQUIP' : `NEED ${formatCount(short)} MORE`,
-          testId: `craft-equip-${id}`,
-          enabled: state === 'craftable',
-          amber: state === 'craftable',
-          run: () => {
-            actions.craftEvolution(id, pilot);
-          },
-        };
-        if (state === 'craftable') alt = { label: 'CRAFT ONLY', run: () => craftWithCue(actions, () => actions.craftEvolution(id)) };
-      } else if (state === 'owned') {
-        cta = equipped
+      const cta: InspectorCta = maxed
+        ? NO_ACTION('MAXED')
+        : canAfford
           ? {
-              label: 'UNEQUIP',
-              testId: 'inspector-action',
-              enabled: true,
-              amber: false,
-              run: () => {
-                actions.playUiCue('ui_confirm');
-                actions.updatePilotLoadout(pilot, equipEvolutionPatch(loadout, null, hp));
-              },
-            }
-          : {
-              label: `EQUIP ${tag}`,
-              testId: 'inspector-action',
-              enabled: true,
-              amber: false,
-              run: () => {
-                actions.playUiCue('ui_confirm');
-                equip();
-              },
-            };
-      } else {
-        cta = NO_ACTION(state === 'needs_blueprint' ? 'NEEDS BLUEPRINT' : `TECH LEVEL ${def.techTier}`);
-      }
-      return {
-        kicker: `WEAPON EVOLUTION · ${STRINGS_EN.weapons[def.baseWeaponId].name.toUpperCase()}`,
-        title: STRINGS_EN.evolutions[id].name.toUpperCase(),
-        desc: STRINGS_EN.evolutions[id].desc,
-        ribbon: craftRibbon(state, equipped, short),
-        chips,
-        cost: state === 'owned' ? null : { cost: def.salvageCost, currency: 'salvage', have: save.salvage },
-        cta,
-        alt,
-      };
-    }
-    case 'module': {
-      const { id, tier } = subject;
-      const def = MODULES[id];
-      const tierDef = def.tiers.find((t) => t.tier === tier) ?? def.tiers[0];
-      const state = moduleTierCraftState(save, id, tier);
-      const slot = def.slot;
-      const equipped = loadout.modules[slot]?.moduleId === id && loadout.modules[slot]?.tier === tier;
-      const short = salvageShort(save, tierDef.salvageCost);
-      const chips: InspectorChip[] = [{ text: describeModuleEffect(tierDef.behavior), tone: 'cyan' }];
-      if (id === 'mod_avio_drone_focus' && loadout.modules.wingman === null) {
-        chips.push({ text: 'NO WINGMAN EQUIPPED — DRONE FOCUS HAS NO TARGET', tone: 'crimson' });
-      }
-      if (tier === 'prototype') for (const d of def.drawbacks) chips.push({ text: `▼ ${describeDrawback(d)}`, tone: 'crimson' });
-      const equip = (): void => actions.equipModule(pilot, slot, id, tier);
-      let cta: InspectorCta;
-      let alt: InspectorView['alt'] = null;
-      if (state === 'craftable' || state === 'insufficient_salvage') {
-        cta = {
-          label: state === 'craftable' ? 'CRAFT & EQUIP' : `NEED ${formatCount(short)} MORE`,
-          testId: `craft-equip-${id}-${tier}`,
-          enabled: state === 'craftable',
-          amber: state === 'craftable',
-          run: () => {
-            actions.craftModuleTier(id, tier, pilot);
-          },
-        };
-        if (state === 'craftable') alt = { label: 'CRAFT ONLY', run: () => craftWithCue(actions, () => actions.craftModuleTier(id, tier)) };
-      } else if (state === 'owned') {
-        cta = {
-          label: equipped ? 'UNEQUIP' : `EQUIP ${tag}`,
-          testId: 'inspector-action',
-          enabled: true,
-          amber: false,
-          run: () => {
-            actions.playUiCue('ui_confirm');
-            if (equipped) actions.equipModule(pilot, slot, null);
-            else equip();
-          },
-        };
-      } else {
-        cta = NO_ACTION(
-          state === 'needs_blueprint'
-            ? 'NEEDS BLUEPRINT'
-            : state === 'needs_previous_tier'
-              ? 'CRAFT PREVIOUS TIER FIRST'
-              : `TECH LEVEL ${tierDef.techTier}`,
-        );
-      }
-      return {
-        kicker: `${MODULE_SLOT_LABEL[slot]} MODULE · ${STRINGS_EN.moduleTiers[tier].toUpperCase()} · TECH LV ${tierDef.techTier}`,
-        title: STRINGS_EN.modules[id].name.toUpperCase(),
-        desc: STRINGS_EN.modules[id].desc,
-        ribbon: craftRibbon(state, equipped, short),
-        chips,
-        cost: state === 'owned' ? null : { cost: tierDef.salvageCost, currency: 'salvage', have: save.salvage },
-        cta,
-        alt,
-      };
-    }
-    case 'slot': {
-      const slot = subject.slot;
-      const cur = loadout.modules[slot];
-      const owned = ownedModuleOptions(save, slot).length;
-      const slotChips: InspectorChip[] =
-        cur !== null ? [{ text: describeModuleEffect(MODULES[cur.moduleId].tiers.find((t) => t.tier === cur.tier)!.behavior), tone: 'cyan' }] : [];
-      if (cur !== null && cur.moduleId === 'mod_avio_drone_focus' && loadout.modules.wingman === null) {
-        slotChips.push({ text: 'NO WINGMAN EQUIPPED — DRONE FOCUS HAS NO TARGET', tone: 'crimson' });
-      }
-      return {
-        kicker: `${tag} MODULE SLOT`,
-        title: MODULE_SLOT_LABEL[slot],
-        desc:
-          cur !== null
-            ? `${STRINGS_EN.modules[cur.moduleId].name} (${STRINGS_EN.moduleTiers[cur.tier]}) is fitted. ${STRINGS_EN.modules[cur.moduleId].desc}`
-            : owned > 0
-              ? `Empty. ${owned} owned module tier${owned === 1 ? '' : 's'} fit this slot — browse them in MODULES.`
-              : 'Empty. Craft a module for this slot in MODULES (some need a Blueprint first).',
-        ribbon: cur !== null ? { label: 'FITTED', tone: 'emerald' } : { label: 'EMPTY', tone: 'off' },
-        chips: slotChips,
-        cost: null,
-        cta: { label: 'BROWSE MODULES', testId: 'inspector-action', enabled: true, amber: false, run: () => c.browseSlot(slot) },
-        alt: cur !== null ? { label: 'UNEQUIP', run: () => actions.equipModule(pilot, slot, null) } : null,
-      };
-    }
-    case 'blueprint': {
-      const id = subject.id;
-      const def = BLUEPRINTS[id];
-      const state = blueprintState(save, id);
-      const prog = blueprintProgress(save, id);
-      const target = def.target;
-      const targetName =
-        target.kind === 'module'
-          ? `${STRINGS_EN.modules[target.moduleId].name} (${STRINGS_EN.moduleTiers[target.tier]})`
-          : target.kind === 'airframe'
-            ? STRINGS_EN.airframes[target.airframeId].name
-            : STRINGS_EN.evolutions[target.evolutionId].name;
-      const targetTab = target.kind === 'module' ? 'modules' : target.kind === 'airframe' ? 'loadout' : 'evolutions';
-      const cta: InspectorCta =
-        state === 'exchangeable'
-          ? {
-              label: `EXCHANGE ${def.fragmentsRequired} FRAGMENTS`,
+              label: rank === 0 ? 'UNLOCK NODE' : `UPGRADE RANK ${rank + 1}`,
               testId: 'inspector-action',
               enabled: true,
               amber: true,
-              run: () => craftWithCue(actions, () => actions.unlockBlueprintWithFragments(id)),
+              run: () => craftWithCue(actions, () => actions.upgradeMirrorNode(subject.id)),
             }
-          : state === 'unlocked'
-            ? {
-                label: 'GO CRAFT',
-                testId: 'inspector-action',
-                enabled: true,
-                amber: false,
-                run: () =>
-                  c.goToTab(targetTab, (s) =>
-                    target.kind === 'module'
-                      ? s.kind === 'module' && s.id === target.moduleId && s.tier === target.tier
-                      : target.kind === 'airframe'
-                        ? s.kind === 'airframe' && s.id === target.airframeId
-                        : s.kind === 'evolution' && s.id === target.evolutionId,
-                  ),
-              }
-            : NO_ACTION(
-                state === 'tier_locked'
-                  ? `TECH LEVEL ${def.techTier}`
-                  : target.kind === 'airframe'
-                    ? 'CAMPAIGN BOSS DROP'
-                    : `NEED ${Math.max(0, def.fragmentsRequired - save.blueprintFragments)} MORE`,
-              );
+          : NO_ACTION(`NEED ${formatCount(short)} MORE`);
       return {
-        kicker: `BLUEPRINT · TECH LEVEL ${def.techTier}`,
-        title: STRINGS_EN.blueprints[id].name.toUpperCase(),
-        desc: STRINGS_EN.blueprints[id].desc,
-        ribbon:
-          state === 'unlocked'
-            ? { label: 'ARCHIVED', tone: 'emerald' }
-            : state === 'exchangeable'
-              ? { label: 'EXCHANGEABLE', tone: 'violet' }
-              : state === 'tier_locked'
-                ? { label: 'TECH LOCKED', tone: 'off' }
-                : { label: target.kind === 'airframe' ? 'BOSS DROP' : 'COLLECTING', tone: 'off' },
-        chips:
-          target.kind === 'airframe'
-            ? [
-                { text: `UNLOCKS ${targetName.toUpperCase()}`, tone: 'cyan' },
-                { text: 'CAMPAIGN ACT BOSS DROP', tone: 'violet' },
-              ]
-            : [
-                { text: `UNLOCKS ${targetName.toUpperCase()}`, tone: 'cyan' },
-                { text: `DROPS ${prog.have}/${prog.need}`, tone: 'violet' },
-              ],
-        cost:
-          state === 'unlocked' || state === 'tier_locked' || target.kind === 'airframe'
-            ? null
-            : { cost: def.fragmentsRequired, currency: 'fragments', have: save.blueprintFragments },
-        cta,
-        alt: null,
-      };
-    }
-    case 'mastery': {
-      const tree = MASTERY_TREES[subject.weaponId];
-      const node = tree.nodes[subject.nodeIndex] ?? tree.nodes[0];
-      const state = masteryNodeState(save, subject.weaponId, node.index);
-      const short = salvageShort(save, node.salvageCost);
-      const xpHave = save.weaponMastery[subject.weaponId].xp;
-      const xpShort = Math.max(0, node.xpRequired - xpHave);
-      const xpMet = xpShort === 0;
-      const chips: InspectorChip[] = [
-        {
-          text: node.kind === 'calibration' ? '+5% CALIBRATION' : 'DPS-NEUTRAL UTILITY',
-          tone: node.kind === 'calibration' ? 'amber' : 'cyan',
-        },
-        {
-          text: xpMet ? `REQ ${formatCount(node.xpRequired)} XP` : `NEED ${formatCount(xpShort)} MORE XP`,
-          tone: xpMet ? 'emerald' : 'off',
-        },
-      ];
-      if (node.unlocksSecondEvolution) {
-        chips.push({ text: 'UNLOCKS 2ND EVOLUTION BRANCH', tone: 'violet' });
-      }
-      const cta: InspectorCta =
-        state === 'unlockable'
-          ? {
-              label: 'UNLOCK NODE',
-              testId: 'inspector-action',
-              enabled: true,
-              amber: true,
-              run: () => craftWithCue(actions, () => actions.unlockMasteryNode(subject.weaponId, node.index)),
-            }
-          : NO_ACTION(
-              state === 'unlocked'
-                ? 'UNLOCKED'
-                : state === 'insufficient_salvage'
-                  ? `NEED ${formatCount(short)} MORE`
-                  : state === 'insufficient_xp'
-                    ? `NEED ${formatCount(xpShort)} MORE XP`
-                    : 'UNLOCK PREVIOUS NODE',
-            );
-      return {
-        kicker: `WEAPON MASTERY · ${STRINGS_EN.weapons[subject.weaponId].name.toUpperCase()} · NODE ${node.index + 1}`,
-        title: node.name.toUpperCase(),
-        desc: node.description,
-        ribbon:
-          state === 'unlocked'
-            ? { label: 'UNLOCKED', tone: 'emerald' }
-            : state === 'unlockable'
-              ? { label: 'READY', tone: 'amber' }
-              : state === 'insufficient_salvage'
-                ? { label: 'NEED SALVAGE', tone: 'crimson' }
-                : state === 'insufficient_xp'
-                  ? { label: 'NEED XP', tone: 'off' }
-                  : { label: 'LOCKED', tone: 'off' },
+        kicker: `MIRROR OF NIGHT · ${def.shortName}`,
+        title: def.name.toUpperCase(),
+        desc: def.description,
+        ribbon: maxed
+          ? { label: 'MAXED', tone: 'emerald' }
+          : canAfford
+            ? { label: 'UPGRADE READY', tone: 'amber' }
+            : { label: `NEED ${formatCount(short)}`, tone: 'crimson' },
         chips,
-        cost: state === 'unlocked' ? null : { cost: node.salvageCost, currency: 'salvage', have: save.salvage },
+        cost: !maxed && nextCost !== null ? { cost: nextCost, currency: 'salvage', have: save.salvage } : null,
         cta,
         alt: null,
-      };
-    }
-    case 'rank': {
-      const m = SQUADRON_RANK_LADDER.find((r) => r.rank === subject.rank) ?? SQUADRON_RANK_LADDER[0]!;
-      const unlocked = save.squadronRank >= m.rank;
-      const xpNeed = Math.max(0, m.xp - save.squadronXp);
-      return {
-        kicker: `SQUADRON RANK ${String(m.rank).padStart(2, '0')} · UTILITY MILESTONE`,
-        title: m.perks,
-        desc: m.detail,
-        ribbon: unlocked ? { label: 'UNLOCKED', tone: 'emerald' } : { label: 'LOCKED', tone: 'off' },
-        chips: [
-          { text: `THRESHOLD ${formatCount(m.xp)} XP`, tone: unlocked ? 'emerald' : 'cyan' },
-          { text: 'UTILITY ONLY · 0 PASSIVE DPS/HP', tone: 'neutral' },
-        ],
-        cost: null,
-        cta: NO_ACTION(unlocked ? 'PERK ACTIVE' : `NEED ${formatCount(xpNeed)} XP`),
-        alt: null,
-      };
-    }
-    case 'preset': {
-      const maxPresets = presetSlotsForRank(save.squadronRank);
-      const unlocked = subject.slotIndex < maxPresets;
-      const reqRank = subject.slotIndex < 2 ? 2 : 5;
-      const canonicalId = `preset_${subject.slotIndex + 1}`;
-      const entry = save.loadoutPresets.find((p) => p.id === canonicalId) ?? null;
-      const cta: InspectorCta = !unlocked
-        ? NO_ACTION(`NEED RANK ${reqRank}`)
-        : entry !== null
-          ? {
-              label: `APPLY TO ${tag}`,
-              testId: 'inspector-action',
-              enabled: true,
-              amber: false,
-              run: () => craftWithCue(actions, () => actions.applyPreset(subject.slotIndex, pilot)),
-            }
-          : {
-              label: `SAVE ${tag} TO SLOT`,
-              testId: 'inspector-action',
-              enabled: true,
-              amber: true,
-              run: () => craftWithCue(actions, () => actions.savePreset(subject.slotIndex, undefined, pilot)),
-            };
-      return {
-        kicker: `LOADOUT PRESET · SLOT ${subject.slotIndex + 1}`,
-        title: entry ? entry.name.toUpperCase() : `PRESET ${subject.slotIndex + 1}`,
-        desc: !unlocked
-          ? `Reach Squadron Rank ${reqRank} to unlock this named loadout preset slot.`
-          : entry !== null
-            ? `Saved build: ${STRINGS_EN.airframes[entry.loadout.airframeId].name}, ${STRINGS_EN.weapons[entry.loadout.primaryWeaponId].name}.`
-            : `Empty slot. Store ${tag}'s current airframe, weapons, evolutions, and modules for instant swap.`,
-        ribbon: !unlocked ? { label: `RANK ${reqRank}`, tone: 'off' } : entry !== null ? { label: 'SAVED', tone: 'cyan' } : { label: 'EMPTY', tone: 'off' },
-        chips: [{ text: `UNLOCKED SLOTS ${maxPresets}/4`, tone: 'neutral' }],
-        cost: null,
-        cta,
-        alt: unlocked && entry !== null
-          ? { label: `OVERWRITE ${tag}`, run: () => craftWithCue(actions, () => actions.savePreset(subject.slotIndex, undefined, pilot)) }
-          : null,
       };
     }
     case 'livery': {
@@ -675,7 +375,13 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
         kicker: `SQUADRON LIVERY · ${def.colorGroup.toUpperCase()}`,
         title: def.name,
         desc: def.description,
-        ribbon: equipped ? { label: `EQUIPPED ${tag}`, tone: 'emerald' } : owned ? { label: 'OWNED', tone: 'cyan' } : affordable ? { label: 'PURCHASABLE', tone: 'amber' } : { label: 'LOCKED', tone: 'off' },
+        ribbon: equipped
+          ? { label: `EQUIPPED ${tag}`, tone: 'emerald' }
+          : owned
+            ? { label: 'OWNED', tone: 'cyan' }
+            : affordable
+              ? { label: 'PURCHASABLE', tone: 'amber' }
+              : { label: 'LOCKED', tone: 'off' },
         chips,
         cost: owned ? null : { cost: def.salvageCost, currency: 'salvage', have: save.salvage },
         cta,
@@ -686,22 +392,14 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const def = CONTRACTS[subject.id];
       const completed = save.contracts.completedIds.includes(subject.id);
       const armed = save.contracts.armedId === subject.id;
-      const otherArmed = save.contracts.armedId !== null && save.contracts.armedId !== subject.id;
-      const affordable = !completed && !armed && save.salvage >= def.entryFeeSalvage;
-      const short = salvageShort(save, def.entryFeeSalvage);
-      const chips: InspectorChip[] = [];
-      if (!completed) {
-        chips.push({
-          text: armed
-            ? 'ENTRY FEE IS NON-REFUNDABLE · NO REFUND ON DISARM'
-            : otherArmed
-              ? 'ENTRY FEE IS NON-REFUNDABLE · REPLACES ARMED CONTRACT'
-              : 'ENTRY FEE IS NON-REFUNDABLE',
-          tone: 'amber',
-        });
+      const chips: InspectorChip[] = [
+        { text: 'FREE OPT-IN BOUNTY', tone: 'emerald' },
+        { text: `PAYOUT +${formatCount(def.rewardSalvage)} SALVAGE`, tone: 'amber' },
+        { text: `BADGE · ${def.rewardBadgeName}`, tone: 'cyan' },
+      ];
+      if (def.rewardLiveryId !== null) {
+        chips.push({ text: `LIVERY · ${LIVERIES[def.rewardLiveryId].name}`, tone: 'violet' });
       }
-      chips.push({ text: `BADGE · ${def.rewardBadgeName}`, tone: 'cyan' });
-      if (def.rewardLiveryId !== null) chips.push({ text: `LIVERY · ${LIVERIES[def.rewardLiveryId].name}`, tone: 'violet' });
       const cta: InspectorCta = completed
         ? NO_ACTION('COMPLETED')
         : armed
@@ -710,24 +408,29 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
               testId: 'inspector-action',
               enabled: true,
               amber: false,
-              run: () => craftWithCue(actions, () => actions.armContract(null)),
+              run: () => {
+                actions.playUiCue('ui_confirm');
+                actions.clearContract();
+              },
             }
-          : affordable
-            ? {
-                label: 'ARM CONTRACT',
-                testId: 'inspector-action',
-                enabled: true,
-                amber: true,
-                run: () => craftWithCue(actions, () => actions.armContract(subject.id)),
-              }
-            : NO_ACTION(`NEED ${formatCount(short)} MORE`);
+          : {
+              label: 'ARM CONTRACT',
+              testId: 'inspector-action',
+              enabled: true,
+              amber: true,
+              run: () => craftWithCue(actions, () => actions.armContract(subject.id)),
+            };
       return {
-        kicker: 'CHALLENGE CONTRACT · COSMETIC REWARD',
+        kicker: 'BOUNTY CONTRACT · FREE OPT-IN',
         title: def.name.toUpperCase(),
         desc: def.description,
-        ribbon: completed ? { label: 'COMPLETED', tone: 'emerald' } : armed ? { label: 'ARMED', tone: 'amber' } : affordable ? { label: 'READY', tone: 'cyan' } : { label: 'LOCKED', tone: 'off' },
+        ribbon: completed
+          ? { label: 'COMPLETED', tone: 'emerald' }
+          : armed
+            ? { label: 'ARMED', tone: 'amber' }
+            : { label: 'FREE', tone: 'cyan' },
         chips,
-        cost: completed || armed ? null : { cost: def.entryFeeSalvage, currency: 'salvage', have: save.salvage },
+        cost: null,
         cta,
         alt: null,
       };
@@ -740,9 +443,8 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
-  const save = s.save;
+  const save = s.saveV3;
   const coop = s.mode === 'coop';
-  // 2P launch requires two distinct input sources (keyboard + gamepad or 2 gamepads).
   const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
   const target = s.hangarFocusTarget ?? null;
 
@@ -751,17 +453,12 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
   const pilot: 0 | 1 = coop ? pilotSel : 0;
   const tag = pilot === 0 ? '1P' : '2P';
   const loadout = pilot === 0 ? save.p1Loadout : save.p2Loadout;
-  const budget = pilot === 0 ? s.p1Budget : s.p2Budget;
   const [panelCount, setPanelCount] = useState(0);
   const [inspect, setInspect] = useState<HangarSubject | null>(null);
   const [previewLv, setPreviewLv] = useState<PreviewLevel>(1);
   const { containerRef, onConfirm } = useClickOnConfirm();
-  // index → subject. Overwritten (never cleared) by every render so a concurrent render that is still in
-  // flight can't blank it under an event handler; stops without a subject write `null`.
   const subjects = useRef(new Map<number, HangarSubject | null>());
   const pending = useRef<PendingFocus | null>(null);
-  // Bumped by every `goToTab`: a socket jump that stays on the CURRENT tab (no `setTab` change) still
-  // re-renders, so the pending-focus layout effect below resolves it immediately.
   const [pendingSeq, setPendingSeq] = useState(0);
   const consumedTarget = useRef<string | null>(null);
   if (consumedTarget.current === null) {
@@ -769,7 +466,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     pending.current = deepLinkPending(target);
   }
 
-  // ── stable index space (conditional items keep their slot even when hidden) ──
+  // ── stable index space ──
   let n = 0;
   const IDX = {
     back: n++,
@@ -816,7 +513,6 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     actions.startSortie({ mode: coop ? 'coop' : 'solo' });
   };
 
-  // What the bay / inspector describe: the focused / hovered subject, else the equipped airframe.
   const subject: HangarSubject = inspect ?? { kind: 'airframe', id: loadout.airframeId };
   const bayAirframe = subject.kind === 'airframe' ? subject.id : loadout.airframeId;
 
@@ -824,7 +520,9 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     const cur = AIRFRAME_ORDER.indexOf(bayAirframe);
     const next = AIRFRAME_ORDER[(cur + dir + AIRFRAME_ORDER.length) % AIRFRAME_ORDER.length]!;
     actions.playUiCue('ui_nav');
-    if (save.unlockedAirframes.includes(next) && next !== loadout.airframeId) actions.selectAirframe(pilot, next);
+    if (save.unlockedAirframes.includes(next) && next !== loadout.airframeId) {
+      actions.setLoadout(pilot, { airframeId: next });
+    }
     setInspect({ kind: 'airframe', id: next });
   };
 
@@ -833,7 +531,6 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     setInspect({ kind: 'airframe', id });
     if (refocusBay) navRef.current?.setFocusedIndex(IDX.afNext);
   };
-  // Loadout airframe cards unlock in place: the cursor stays on the card that was activated.
   const unlockAirframeFromCard = (id: typeof bayAirframe): void => unlockAirframe(id, false);
 
   const goToTab = (id: HangarTab, match?: Match): void => {
@@ -843,18 +540,32 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     switchTab(t, { focusTab: match === undefined, keepInspect: match !== undefined });
   };
 
-  const browseSlot = (slot: ModuleSlot): void => {
-    goToTab('modules', (x) => x.kind === 'module' && MODULES[x.id].slot === slot);
-  };
+  const secondaryUnlocked = (save.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1;
 
   const onSocket = (id: SocketId): void => {
     actions.playUiCue('ui_nav');
-    if (id === 'primary') goToTab('loadout', (x) => x.kind === 'weapon' && x.hardpoint === 'primary' && x.id === loadout.primaryWeaponId);
-    else if (id === 'secondary') goToTab('loadout', (x) => x.kind === 'weapon' && x.hardpoint === 'secondary' && x.id === loadout.secondaryWeaponId);
-    else goToTab('loadout', (x) => x.kind === 'slot' && x.slot === id);
+    if (id === 'primary') {
+      goToTab('loadout', (x) => x.kind === 'weapon' && x.hardpoint === 'primary' && x.id === loadout.primaryWeaponId);
+    } else if (id === 'secondary') {
+      if (secondaryUnlocked) {
+        goToTab('loadout', (x) => x.kind === 'weapon' && x.hardpoint === 'secondary' && x.id === loadout.secondaryWeaponId);
+      } else {
+        goToTab('tech_tree', (x) => x.kind === 'mirror' && x.id === 'mirror_dual_hardpoint');
+      }
+    }
   };
 
-  const ctx: InspectorCtx = { save, coop, loadout, pilot, actions, tag, goToTab, browseSlot, unlockAirframe: (id) => unlockAirframe(id) };
+  const ctx: InspectorCtx = {
+    save,
+    mirrorNodes: s.mirrorNodes,
+    coop,
+    loadout,
+    pilot,
+    actions,
+    tag,
+    goToTab,
+    unlockAirframe: (id) => unlockAirframe(id),
+  };
   const view = inspectorView(subject, ctx);
 
   const focus = useFocusNav({
@@ -877,7 +588,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     onAlt2: () => {
       actions.playUiCue('ui_nav');
       if (coop) setPilotSel((p) => (p === 0 ? 1 : 0));
-      else setPreviewLv((lv) => ((lv % 4) + 1) as PreviewLevel);
+      else setPreviewLv((lv) => ((lv % 6) + 1) as PreviewLevel);
     },
     onBlocked: () => actions.playUiCue('ui_error'),
     onFocusChange: (i) => {
@@ -902,8 +613,6 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
         return getItemProps(panelBase + local, opts?.disabled === true ? { zone, disabled: true } : { zone });
       },
       setCount: setPanelCount,
-      // Only real pointer travel previews a card: a resting cursor that a scroll slides under never steals
-      // the Inspector from the keyboard / gamepad cursor.
       inspect: (sub) => {
         if (getModality() === 'pointer') setInspect((cur) => (sameSubject(cur, sub) ? cur : sub));
       },
@@ -915,9 +624,6 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     [getItemProps, panelBase, resetZoneMemory],
   );
 
-  // Resolve a pending deep link / socket jump once the target panel has rendered and reported its stops.
-  // Deliberately dep-less (runs after EVERY render so retries can wait for the panel's stops); a same-tab
-  // jump is guaranteed its render by the `pendingSeq` bump in `goToTab`.
   useLayoutEffect(() => {
     void pendingSeq;
     const p = pending.current;
@@ -935,7 +641,6 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     if (p.tries > 3) pending.current = null;
   });
 
-  // A new deep link while mounted (e.g. Debrief → Hangar reuse).
   const targetKey = deepLinkKey(target);
   useEffect(() => {
     if (targetKey === consumedTarget.current) return;
@@ -951,64 +656,58 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed structurally by targetKey
   }, [targetKey]);
 
-  // Pilot switch resets the bay to that pilot's airframe.
   useEffect(() => setInspect(null), [pilot]);
 
-  const ready = readyCountByTab(save);
+  const ready = readyCountByTab(save, s.mirrorNodes);
   const panelProps: HangarPanelProps = {
     save,
+    mirrorNodes: s.mirrorNodes,
     coop,
     pilot,
     loadout,
     actions,
     nav: panelNav,
     goToTab,
-    browseSlot,
     inspecting: inspect,
   };
 
-  // ── bay: schematic sockets, pattern preview, stats ──
+  // ── bay: trimmed 2-socket schematic, 1..6 pattern preview, stats ──
   const sockets: Partial<Record<SocketId, SocketState>> = {
     primary: { filled: true, label: WEAPON_SHORT[loadout.primaryWeaponId], tone: WEAPON_HUE[loadout.primaryWeaponId] },
-    secondary: loadout.secondaryWeaponId !== null ? { filled: true, label: WEAPON_SHORT[loadout.secondaryWeaponId], tone: WEAPON_HUE[loadout.secondaryWeaponId] } : { filled: false },
+    secondary: !secondaryUnlocked
+      ? { filled: false, locked: true, label: 'LOCKED' }
+      : loadout.secondaryWeaponId !== null
+        ? { filled: true, label: WEAPON_SHORT[loadout.secondaryWeaponId], tone: WEAPON_HUE[loadout.secondaryWeaponId] }
+        : { filled: false, label: 'EMPTY' },
   };
-  for (const slot of ['shield_core', 'wingman', 'ordnance', 'avionics'] as const) {
-    const m = loadout.modules[slot];
-    sockets[slot] = m !== null ? { filled: true, label: STRINGS_EN.modules[m.moduleId].name.split(' ')[0]!.toUpperCase(), tone: m.tier === 'prototype' ? 'crimson' : 'emerald' } : { filled: false };
-  }
   const activeSocket: SocketId | null =
     subject.kind === 'weapon'
       ? subject.hardpoint
-      : subject.kind === 'evolution'
-        ? loadout.secondaryEvolutionId === subject.id
-          ? 'secondary'
-          : 'primary'
-        : subject.kind === 'slot'
-          ? subject.slot
-          : subject.kind === 'module'
-            ? MODULES[subject.id].slot
-            : null;
+      : subject.kind === 'mirror' && subject.id === 'mirror_dual_hardpoint'
+        ? 'secondary'
+        : null;
 
-  // Pattern preview: the focused weapon / evolution, compared against the equipped primary.
-  const equippedPattern = { weaponId: loadout.primaryWeaponId, level: previewLv, evolutionId: loadout.primaryEvolutionId };
+  const equippedPattern = { weaponId: loadout.primaryWeaponId, level: previewLv };
   const pattern =
     subject.kind === 'weapon' && subject.id !== null
-      ? { weaponId: subject.id, level: previewLv, evolutionId: subject.hardpoint === 'primary' && subject.id === loadout.primaryWeaponId ? loadout.primaryEvolutionId : null }
-      : subject.kind === 'evolution'
-        ? { weaponId: EVOLUTIONS[subject.id].baseWeaponId, level: previewLv, evolutionId: subject.id }
-        : equippedPattern;
-  const comparing = pattern.weaponId !== equippedPattern.weaponId || pattern.evolutionId !== equippedPattern.evolutionId;
+      ? { weaponId: subject.id, level: previewLv }
+      : equippedPattern;
+  const comparing = pattern.weaponId !== equippedPattern.weaponId;
 
-  const curStats = shipStatRows(shipStats(loadout.airframeId, loadout.modules));
+  const curStats = shipStatRows(shipStats(loadout.airframeId, save.mirrorRanks));
+  const previewMirrorRanks = (nodeId: MirrorNodeId): Readonly<Record<MirrorNodeId, number>> => {
+    const curRank = save.mirrorRanks[nodeId] ?? 0;
+    const maxRank = MIRROR_NODES[nodeId].maxRank;
+    return { ...save.mirrorRanks, [nodeId]: Math.min(maxRank, curRank + 1) };
+  };
   const previewStats =
     subject.kind === 'airframe' && subject.id !== loadout.airframeId
-      ? shipStatRows(shipStats(subject.id, loadout.modules))
-      : subject.kind === 'module'
-        ? shipStatRows(shipStats(loadout.airframeId, { ...loadout.modules, [MODULES[subject.id].slot]: { moduleId: subject.id, tier: subject.tier } }))
+      ? shipStatRows(shipStats(subject.id, save.mirrorRanks))
+      : subject.kind === 'mirror' && (save.mirrorRanks[subject.id] ?? 0) < MIRROR_NODES[subject.id].maxRank
+        ? shipStatRows(shipStats(loadout.airframeId, previewMirrorRanks(subject.id)))
         : null;
 
   const bayInfo = airframeUnlockInfo(save, bayAirframe);
-  const rank = xpMilestone(save.squadronXp);
 
   const prompts: PromptAction[] = [
     { intent: 'move', label: 'NAVIGATE' },
@@ -1016,50 +715,41 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     { intent: 'tabs', label: 'TABS' },
     { intent: 'page', label: 'AIRFRAME' },
     { intent: 'alt', label: view.alt?.label ?? '', hidden: view.alt === null },
-    { intent: 'alt2', label: coop ? `EDIT ${pilot === 0 ? '2P' : '1P'}` : `PREVIEW LV ${(previewLv % 4) + 1}` },
+    { intent: 'alt2', label: coop ? `EDIT ${pilot === 0 ? '2P' : '1P'}` : `PREVIEW LV ${(previewLv % 6) + 1}` },
     { intent: 'start', label: 'LAUNCH', hidden: coopBlocked },
     { intent: 'cancel', label: 'TITLE' },
   ];
 
   return (
-    <div className={cx('fs-root fs-screen fs-shell fs-hangar-deck', coop && 'is-coop')} data-testid="hangar-screen">
+    <div
+      className={cx('fs-root fs-screen fs-shell fs-hangar-deck', coop && 'is-coop')}
+      data-testid="hangar-screen"
+      data-reduced-flash={save.settings.reducedFlash ? 'on' : 'off'}
+      data-cvd={save.settings.colorBlindMode}
+    >
       <div className={cx('fs-frame fs-hangar-frame', coop && 'has-coop')} ref={containerRef}>
         <i className="fs-frame-corner is-tl" aria-hidden="true" />
         <i className="fs-frame-corner is-tr" aria-hidden="true" />
         <i className="fs-frame-corner is-bl" aria-hidden="true" />
         <i className="fs-frame-corner is-br" aria-hidden="true" />
 
-        {/* ── topbar ── */}
+        {/* ── topbar (single currency: SALVAGE) ── */}
         <header className="fs-hangar-top">
           <NavButton nav={item(IDX.back, 'topbar')} className="fs-btn-ghost fs-hangar-back" ariaLabel="Back to title" testId="hangar-back" onActivate={() => actions.openTitle()}>
             <Icon name="chevronLeft" size={12} /> TITLE
           </NavButton>
           <div className="fs-hangar-brand">
             <span className="fs-kicker">
-              <Icon name="hangar" size={12} /> BAY-07 COMMAND DECK
+              <Icon name="hangar" size={12} /> BAY-07 MIRROR HANGAR
             </span>
             <h1 className="fs-hangar-h1">
               SQUADRON <em>{STRINGS_EN.hangar.title}</em>
             </h1>
           </div>
           <div className="fs-hangar-wallet">
-            <div className="fs-hangar-meter is-rank" data-testid="squadron-rank">
-              <span className="fs-readout-label">RANK</span>
-              <b className="tone-cyan">{String(save.squadronRank).padStart(2, '0')}</b>
-              <span className="fs-hangar-xp">
-                <Gauge percent={rank.percent} tone="cyan" segments={10} className="is-thin" label="Squadron XP" />
-                <small>
-                  {formatCount(save.squadronXp)} XP · TECH LV {save.techTier}
-                </small>
-              </span>
-            </div>
-            <div className="fs-hangar-meter" title="Salvage: crafts Evolutions, Module tiers and Airframes.">
+            <div className="fs-hangar-meter" title="Salvage: unlocks Mirror Tech Tree nodes, Airframes, and Squadron Liveries.">
               <span className="fs-readout-label">{STRINGS_EN.hangar.salvage}</span>
               <CurrencyAmount amount={save.salvage} currency="salvage" testId="salvage-readout" />
-            </div>
-            <div className="fs-hangar-meter" title="Blueprint Fragments: 3 unlock any field-ready Blueprint.">
-              <span className="fs-readout-label">{STRINGS_EN.hangar.fragments}</span>
-              <CurrencyAmount amount={save.blueprintFragments} currency="fragments" testId="fragments-readout" />
             </div>
           </div>
           <div className="fs-hangar-controls2">
@@ -1112,7 +802,6 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
           </div>
         </header>
 
-        {/* ── optional 2P row (explicit grid row; never shifts the footer into a stretching track) ── */}
         {coop && (
           <div className="fs-hangar-coop">
             <CoopInputWarning status={s.coopInputStatus} />
@@ -1152,7 +841,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
                 <Icon name="chevronRight" size={14} />
               </NavButton>
               {bayInfo.state === 'unlocked' ? (
-                <StateRibbon ribbon={bayAirframe === loadout.airframeId ? { label: `EQUIPPED · ${tag}`, tone: 'emerald' } : { label: 'READY', tone: 'cyan' }} />
+                <StateRibbon ribbon={bayAirframe === loadout.airframeId ? { label: `EQUIPPED · ${tag}`, tone: 'emerald' } : { label: 'OWNED', tone: 'cyan' }} />
               ) : (
                 <div className="fs-hangar-unlock" data-testid="airframe-unlock-rule">
                   <span className="fs-hangar-unlock-rule">
@@ -1165,7 +854,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
                     testId={`unlock-airframe-${bayAirframe}`}
                     onActivate={() => unlockAirframe(bayAirframe)}
                   >
-                    {bayInfo.currency !== null && <CostTag cost={bayInfo.cost} currency={bayInfo.currency} compact />}
+                    <CostTag cost={bayInfo.cost} currency="salvage" compact />
                     UNLOCK
                   </NavButton>
                 </div>
@@ -1199,13 +888,12 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
               </div>
               <div className="fs-hangar-pattern">
                 <span className="fs-hangar-visual-label">
-                  {comparing ? 'PATTERN · VS FITTED' : 'FIRING PATTERN'}
+                  {comparing ? 'PATTERN · VS 1ST' : 'FIRING PATTERN'}
                 </span>
                 <div className="fs-hangar-pattern-box">
                   <ShotPatternPreview
                     weaponId={pattern.weaponId}
                     level={pattern.level}
-                    evolutionId={pattern.evolutionId}
                     compare={comparing ? equippedPattern : null}
                     testId="bay-pattern"
                     className="fs-hangar-spp"
@@ -1219,9 +907,10 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
                       className={cx('fs-hangar-lv', lv === previewLv && 'is-on')}
                       pressed={lv === previewLv}
                       testId={`bay-level-${lv}`}
+                      ariaLabel={`Preview level ${lv}`}
                       onActivate={() => setPreviewLv(lv)}
                     >
-                      LV {lv}
+                      {lv}
                     </NavButton>
                   ))}
                 </div>
@@ -1248,10 +937,13 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
               })}
             </div>
 
-            <PowerBudgetStrip budget={budget} pilot={pilot} />
+            <MirrorPerksSummary
+              mirrorRanks={save.mirrorRanks}
+              {...(activeTab.id !== 'tech_tree' ? { onOpenTree: () => goToTab('tech_tree') } : {})}
+            />
           </section>
 
-          {/* Right: tabbed Arsenal + live Inspector */}
+          {/* Right: 3-Tab Arsenal + Live Inspector */}
           <section className="fs-hangar-arsenal" aria-label="Arsenal">
             <nav className="fs-hangar-tabbar" role="tablist" aria-label="Hangar sections">
               <span className="fs-hangar-tabkey" aria-hidden="true">
@@ -1283,10 +975,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
 
             <div id="hangar-panel" className="fs-hangar-scroll" role="tabpanel" aria-label={activeTab.label} data-tab={activeTab.id}>
               {activeTab.id === 'loadout' && <LoadoutPanel key={`lo-${pilot}`} {...panelProps} onUnlockAirframe={unlockAirframeFromCard} />}
-              {activeTab.id === 'evolutions' && <EvolutionPanel {...panelProps} />}
-              {activeTab.id === 'modules' && <ModulePanel {...panelProps} />}
-              {activeTab.id === 'blueprints' && <BlueprintPanel {...panelProps} />}
-              {activeTab.id === 'mastery' && <MasteryPanel {...panelProps} />}
+              {activeTab.id === 'tech_tree' && <TechTreePanel {...panelProps} />}
               {activeTab.id === 'squadron' && <SquadronPanel {...panelProps} />}
             </div>
 

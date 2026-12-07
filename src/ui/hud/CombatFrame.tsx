@@ -7,8 +7,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { BossHudSnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { RENDER_H, RENDER_W, type DisplayScaleMode } from '@content/display';
-import type { PilotLoadout, UserSettingsSave } from '@content/saveTypes';
+import type { PilotLoadoutV3, UserSettingsSave } from '@content/saveTypes';
 import { AIRFRAMES } from '@content/airframes';
+import { HAMMERS, SPONSORS, SPONSOR_ORDER } from '@content/boons';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { STRINGS_EN } from '@content/strings.en';
 import { MEDAL_CHAIN_MAX_BPS, pIconsRequiredForNextTier } from '@sim/constants';
@@ -16,6 +17,7 @@ import type { WeaponId } from '@content/types';
 import { Badge, Gauge, Icon, Pips, Readout, cx, promptGlyphs } from '../kit';
 import { detectPadFamily, useInputModality, type InputModality, type PadFamily } from '../nav/inputModality';
 import {
+  SPONSOR_TONE,
   WEAPON_HUE,
   WEAPON_SHORT,
   fitPlayfieldDisplay,
@@ -29,6 +31,7 @@ import {
   overdriveBps,
   pilotStatusLabel,
   pipStates,
+  pomOverchargeLabel,
   ratioPercent,
   weaponLevelDelta,
   type PlayfieldDisplayFit,
@@ -295,7 +298,7 @@ function useSwapCue(p: PilotHudSnapshot, s: HudSnapshot): SwapCueTrack {
     swapRampTicksRemaining: p.swapRampTicksRemaining,
     tick: s.tick,
     inCombat: s.screen === 'combat',
-    reducedFlash: s.save.settings.reducedFlash,
+    reducedFlash: s.saveV3.settings.reducedFlash,
   });
   return ref.current;
 }
@@ -411,17 +414,23 @@ function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all'
  * evolution) is never contradicted by whatever the Hangar has saved.
  */
 export interface PilotPanelHangarTags {
-  readonly airframeId: PilotLoadout['airframeId'];
+  readonly airframeId: PilotLoadoutV3['airframeId'];
   readonly avionicsFitted: boolean;
 }
 
-export function pilotPanelHangarTags(loadout: Readonly<PilotLoadout>): PilotPanelHangarTags {
-  return { airframeId: loadout.airframeId, avionicsFitted: loadout.modules.avionics !== null };
+export function pilotPanelHangarTags(
+  loadout: Readonly<Pick<PilotLoadoutV3, 'airframeId'> & { readonly modules?: { readonly avionics?: unknown } }>,
+): PilotPanelHangarTags {
+  return { airframeId: loadout.airframeId, avionicsFitted: loadout.modules?.avionics != null };
 }
 
-/** Avionics row: fitted in the Hangar OR observably cycling in the live run. */
-export function showAvionicsRow(p: Pick<PilotHudSnapshot, 'avionicsCooldownRemaining'>, tags: PilotPanelHangarTags): boolean {
-  return tags.avionicsFitted || p.avionicsCooldownRemaining > 0;
+/** Active-dash row: Afterburner Thrusters boon owned, legacy avionics fitted, or cooldown cycling. */
+export function showAvionicsRow(
+  p: Pick<PilotHudSnapshot, 'avionicsCooldownRemaining'> & { readonly boons?: PilotHudSnapshot['boons'] },
+  tags: PilotPanelHangarTags,
+): boolean {
+  const hasAfterburnerBoon = p.boons?.some((b) => b.boonId === 'boon_aegis_afterburner_thrusters') === true;
+  return tags.avionicsFitted || hasAfterburnerBoon || p.avionicsCooldownRemaining > 0;
 }
 
 function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tags: PilotPanelHangarTags; readonly s: HudSnapshot }) {
@@ -430,7 +439,6 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
   const activeAirframeId = p.airframeId ?? tags.airframeId;
   const airframe = AIRFRAMES[activeAirframeId];
   const swapMax = Math.max(airframe.swapRampTicks, p.swapRampTicksRemaining, 1);
-  const evolution = p.activeEvolutionId !== null ? STRINGS_EN.evolutions[p.activeEvolutionId].name.toUpperCase() : null;
   const isMax = p.weaponLevel >= p.maxWeaponLevel;
   const lockout = p.capacitorLockoutTicks > 0;
   const capTone = lockout ? 'crimson' : p.capacitorPercent >= 100 ? 'cyan' : 'emerald';
@@ -441,10 +449,13 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
   const { modality, padFamily } = useInputModality();
   const swapModality = pilotSwapModality(p.pilot, s.mode, s.coopInputStatus, modality);
   const swapPadFamily = pilotSwapPadFamily(p.pilot, s.mode, s.coopInputStatus, padFamily);
-  const swapGlyphs = promptGlyphs('alt2', swapModality, swapPadFamily, swapPromptKeys(s.save.settings.keyBindings));
+  const swapGlyphs = promptGlyphs('alt2', swapModality, swapPadFamily, swapPromptKeys(s.saveV3.settings.keyBindings));
   const pNeed = pIconsRequiredForNextTier(p.weaponLevel, p.maxWeaponLevel);
   const overdrive = overdriveBps(p.weaponLevel, p.pProgress, p.maxWeaponLevel);
   const hint = nextLevelHint(p.activeWeaponId, p.weaponLevel, p.pProgress, p.maxWeaponLevel);
+  const hammers = p.build.hammers.slice(0, 2);
+  const activeSponsors = SPONSOR_ORDER.filter((sp) => (p.build.sponsorCounts[sp] ?? 0) > 0);
+  const hasDebuff = p.build.chilled || p.build.windDir !== 0;
 
   return (
     <section
@@ -549,8 +560,7 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
           </div>
         )}
         <div className="fs-weapon-sub">
-          {evolution !== null ? <Badge tone="cyan">{evolution}</Badge> : <span className="fs-dim">NO EVOLUTION</span>}
-          {!isMax && (
+          {!isMax ? (
             <span className="fs-p-progress" data-testid={`hud-p-progress-${slot}`} data-need={pNeed}>
               P <Pips states={pipStates(Math.min(p.pProgress, pNeed), pNeed)} tone="amber" label="Power progress" />
               {overdrive > 0 && (
@@ -559,11 +569,58 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
                 </span>
               )}
             </span>
+          ) : (
+            <span
+              className="fs-pom-progress"
+              data-testid={`hud-pom-${slot}`}
+              data-surplus={p.build.surplusPCount}
+              data-target={p.build.surplusPTarget}
+            >
+              <span className="fs-pom-label">{pomOverchargeLabel(p.build.surplusPCount, p.build.surplusPTarget)}</span>
+              <Pips
+                states={pipStates(p.build.surplusPCount, p.build.surplusPTarget)}
+                tone="amber"
+                shape="round"
+                label="Pom Overcharge progress"
+              />
+            </span>
           )}
         </div>
         {hint !== null && (
           <div className="fs-next-hint" data-testid={`hud-next-${slot}`}>
             {hint}
+          </div>
+        )}
+        {hammers.length > 0 && (
+          <div className="fs-hud-hammers" data-testid={`hud-hammers-${slot}`}>
+            {hammers.map((h) => (
+              <Badge key={`${h.weaponId}-${h.hammerId}`} tone="amber" className="fs-hammer-pill">
+                <Icon name="hammer" size={10} /> {(HAMMERS[h.hammerId]?.name ?? h.hammerId).toUpperCase()}
+              </Badge>
+            ))}
+          </div>
+        )}
+        {activeSponsors.length > 0 && (
+          <div className="fs-hud-sponsors" data-testid={`hud-sponsors-${slot}`} aria-label="Sponsor Boons">
+            {activeSponsors.map((sp) => (
+              <Badge key={sp} tone={SPONSOR_TONE[sp]} className={`sponsor-pill-${sp}`}>
+                {SPONSORS[sp].shortName} {p.build.sponsorCounts[sp]}
+              </Badge>
+            ))}
+          </div>
+        )}
+        {hasDebuff && (
+          <div className="fs-hud-debuffs" data-testid={`hud-debuffs-${slot}`} role="status">
+            {p.build.chilled && (
+              <Badge tone="cyan" testId={`hud-chilled-${slot}`}>
+                <Icon name="frost" size={10} /> CHILLED
+              </Badge>
+            )}
+            {p.build.windDir !== 0 && (
+              <Badge tone="cobalt" testId={`hud-wind-${slot}`}>
+                <Icon name="wind" size={10} /> {p.build.windDir < 0 ? '◄ CROSSWIND' : 'CROSSWIND ►'}
+              </Badge>
+            )}
           </div>
         )}
         <div className="fs-weapon-sub">
@@ -620,7 +677,7 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
         )}
       </div>
 
-      {p.retrofits.length > 0 && (
+      {p.retrofits.length > 0 && activeSponsors.length === 0 && hammers.length === 0 && (
         <ul className="fs-retrofit-chips" aria-label="Active retrofits">
           {p.retrofits.map((id, i) => (
             <li key={`${id}-${i}`}>{STRINGS_EN.retrofits[id].name.toUpperCase()}</li>
@@ -637,14 +694,77 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
   );
 }
 
+function defaultBannerCaption(banner: HudSnapshot['banner'], bossWarning: boolean): string | null {
+  if (banner?.audioCaption !== undefined && banner.audioCaption.length > 0) return banner.audioCaption;
+  if (banner?.kind === 'boss_warning' || bossWarning) return '[KLAXON] BOSS WARNING';
+  if (banner?.kind === 'miniboss_caution') return '[KLAXON] CAUTION';
+  if (banner?.kind === 'sector_clear') return '[FANFARE] SECTOR CLEAR';
+  if (banner?.kind === 'boss_phase') return '[CHIME] PHASE SHIFT';
+  if (banner?.kind === 'sector_start') return '[CHIME] SECTOR START';
+  return null;
+}
+
 function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: HudSnapshot }) {
+  const banner = s.banner;
+  const showCaptions = s.saveV3.settings.audioAlertBanners;
+  const isBossWarning = banner?.kind === 'boss_warning' || boss.warningBannerTicks > 0;
+  const audioCaption = showCaptions ? (defaultBannerCaption(banner, isBossWarning) ?? s.alertBanner) : null;
+
   if (!boss.active || boss.bossId === null) {
+    if (isBossWarning) {
+      return (
+        <div className="fs-boss-strip is-banner" role="region" aria-label="Boss warning">
+          <div className="fs-boss-warning fs-banner-chevrons" role="alert" data-testid="hud-banner" data-banner-kind="boss_warning">
+            <span className="fs-boss-warning-text">
+              <Icon name="warning" size={14} /> {banner?.headline ?? 'WARNING! WARNING! WARNING!'} <Icon name="warning" size={14} />
+              {banner?.subtitle !== undefined && <small className="fs-boss-warning-sub">{banner.subtitle}</small>}
+            </span>
+            {audioCaption !== null && (
+              <span className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">
+                {audioCaption}
+              </span>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    if (banner !== null) {
+      const isCaution = banner.kind === 'miniboss_caution';
+      return (
+        <div
+          className={cx('fs-boss-strip is-banner', `kind-${banner.kind}`, isCaution && 'fs-banner-chevrons')}
+          role="status"
+          aria-live="polite"
+          data-testid="hud-banner"
+          data-banner-kind={banner.kind}
+        >
+          <div className="fs-hud-banner-body">
+            {isCaution && <Icon name="warning" size={14} />}
+            <strong className="fs-hud-banner-head">{banner.headline}</strong>
+            {banner.subtitle !== undefined && <span className="fs-hud-banner-sub">{banner.subtitle}</span>}
+          </div>
+          {audioCaption !== null && (
+            <span className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">
+              {audioCaption}
+            </span>
+          )}
+        </div>
+      );
+    }
+
     return (
-      <div className="fs-boss-strip is-idle" aria-hidden="true">
+      <div className="fs-boss-strip is-idle">
         <span className="fs-dim">
           {STRINGS_EN.hud.sector} {s.sectorIndex + 1} · {STRINGS_EN.sectors[s.sectorId].name.toUpperCase()}
         </span>
-        {s.alertBanner !== null && <span className="fs-alert tone-amber">{s.alertBanner}</span>}
+        {audioCaption !== null ? (
+          <span className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">
+            {audioCaption}
+          </span>
+        ) : s.alertBanner !== null ? (
+          <span className="fs-alert tone-amber">{s.alertBanner}</span>
+        ) : null}
       </div>
     );
   }
@@ -656,9 +776,34 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
   const urgent = remaining <= 15 * 60;
   return (
     <div className="fs-boss-strip" role="region" aria-label="Boss telemetry" data-testid="boss-bar">
-      {boss.warningBannerTicks > 0 && (
-        <div className="fs-boss-warning" role="alert">
-          <Icon name="warning" size={14} /> WARNING · HEAVY TARGET APPROACHING <Icon name="warning" size={14} />
+      {isBossWarning && (
+        <div className="fs-boss-warning fs-banner-chevrons" role="alert" data-testid="hud-banner" data-banner-kind="boss_warning">
+          <span className="fs-boss-warning-text">
+            <Icon name="warning" size={14} /> {banner?.headline ?? 'WARNING! WARNING! WARNING!'} <Icon name="warning" size={14} />
+            {banner?.subtitle !== undefined && <small className="fs-boss-warning-sub">{banner.subtitle}</small>}
+          </span>
+          {audioCaption !== null && (
+            <span className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">
+              {audioCaption}
+            </span>
+          )}
+        </div>
+      )}
+      {!isBossWarning && banner !== null && (
+        <div
+          className={cx('fs-boss-phase-banner', `kind-${banner.kind}`)}
+          role="status"
+          aria-live="polite"
+          data-testid="hud-banner"
+          data-banner-kind={banner.kind}
+        >
+          <strong>{banner.headline}</strong>
+          {banner.subtitle !== undefined && <span>{banner.subtitle}</span>}
+          {audioCaption !== null && (
+            <span className="fs-audio-caption" data-testid="hud-audio-caption">
+              {audioCaption}
+            </span>
+          )}
         </div>
       )}
       <div className="fs-boss-row">
@@ -754,12 +899,20 @@ function DevReadout({ s }: { readonly s: HudSnapshot }) {
 
 export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: CombatFrameProps) {
   const wellRef = useRef<HTMLDivElement | null>(null);
-  const displayFit = usePlayfieldDisplay(wellRef, s.save.settings.displayScaleMode);
+  const settings = s.saveV3.settings;
+  const displayFit = usePlayfieldDisplay(wellRef, settings.displayScaleMode);
   const coop = s.mode === 'coop';
   const [p1, p2] = s.pilots;
+  const wingCaption = settings.audioAlertBanners && s.boss.active && s.banner === null && s.alertBanner !== null ? s.alertBanner : null;
 
   return (
-    <div className={cx('fs-root fs-cabinet', coop ? 'is-coop' : 'is-solo')} data-testid="combat-frame" data-mode={s.mode}>
+    <div
+      className={cx('fs-root fs-cabinet', coop ? 'is-coop' : 'is-solo')}
+      data-testid="combat-frame"
+      data-mode={s.mode}
+      data-reduced-flash={settings.reducedFlash ? 'on' : 'off'}
+      data-cvd={settings.colorBlindMode}
+    >
       <aside className="fs-wing fs-wing-left" aria-label={coop ? 'Player 1 wing' : 'Score wing'}>
         <header className="fs-wing-cap">
           <span className="fs-marquee-logo" aria-label="Fire Sharker">
@@ -777,18 +930,22 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
         {coop ? (
           <>
             <ScoreBlock s={s} part="score" />
-            <PilotPanel p={p1} tags={pilotPanelHangarTags(s.save.p1Loadout)} s={s} />
+            <PilotPanel p={p1} tags={pilotPanelHangarTags(s.saveV3.p1Loadout)} s={s} />
           </>
         ) : (
           <ScoreBlock s={s} part="all" />
         )}
         {s.showF3Overlay && <DevReadout s={s} />}
         <div className="fs-wing-foot">
-          {s.alertBanner !== null && s.boss.active && (
+          {wingCaption !== null ? (
+            <div className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">
+              {wingCaption}
+            </div>
+          ) : s.alertBanner !== null && s.boss.active ? (
             <div className="fs-alert tone-amber" role="status">
               {s.alertBanner}
             </div>
-          )}
+          ) : null}
           <BezelBadges snapshot={s} actions={actions} />
         </div>
       </aside>
@@ -801,7 +958,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
             ref={canvasMountRef}
             data-testid="playfield-mount"
             data-scale={displayFit.logicalScale}
-            data-scale-mode={s.save.settings.displayScaleMode}
+            data-scale-mode={settings.displayScaleMode}
             style={{ width: displayFit.displayW, height: displayFit.displayH }}
           />
         </div>
@@ -825,10 +982,10 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
         {coop ? (
           <>
             <ScoreBlock s={s} part="sector" />
-            <PilotPanel p={p2} tags={pilotPanelHangarTags(s.save.p2Loadout)} s={s} />
+            <PilotPanel p={p2} tags={pilotPanelHangarTags(s.saveV3.p2Loadout)} s={s} />
           </>
         ) : (
-          <PilotPanel p={p1} tags={pilotPanelHangarTags(s.save.p1Loadout)} s={s} />
+          <PilotPanel p={p1} tags={pilotPanelHangarTags(s.saveV3.p1Loadout)} s={s} />
         )}
       </aside>
 
