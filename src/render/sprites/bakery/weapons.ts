@@ -674,10 +674,10 @@ function paintHollowRailBeam2x(px: Px2x, spec: HollowBeamSpec): void {
 }
 
 const BEAM_SOLID_PROFILES: Readonly<Record<'wing' | 'wing_hi' | 1 | 2, readonly number[]>> = {
-  // 10 px (5 px logical) slim flanking rail
-  wing: [BM.edge, BM.edge, BM.dark, BM.mid, BM.hot, BM.hot, BM.mid, BM.dark, BM.edge, BM.edge],
-  // 12 px (6 px logical) high-tier flanking rail
-  wing_hi: [BM.edge, BM.edge, BM.dark, BM.mid, BM.core, BM.hot, BM.hot, BM.core, BM.mid, BM.dark, BM.edge, BM.edge],
+  // 8 px (4 px logical) slim flanking rail
+  wing: [BM.edge, BM.dark, BM.mid, BM.hot, BM.hot, BM.mid, BM.dark, BM.edge],
+  // 10 px (5 px logical) high-tier flanking rail
+  wing_hi: [BM.edge, BM.edge, BM.dark, BM.mid, BM.hot, BM.hot, BM.mid, BM.dark, BM.edge, BM.edge],
   // 12 px (6 px logical) Lv 1 single razor
   1: [BM.edge, BM.edge, BM.dark, BM.mid, BM.core, BM.hot, BM.hot, BM.core, BM.mid, BM.dark, BM.edge, BM.edge],
   // 14 px (7 px logical) Lv 2 twin prism
@@ -2471,28 +2471,31 @@ export function bakeWeaponSprites2x(): Map<string, BakedSprite2x> {
   bake(out, 'shot_flame_lance', 18, 52, 'L4_PlayerFire', paintFlameLance2x);
 
   // 2. Emerald Prism Beam (Hollow-Rail Super-Cannon Lv 1..6 + lv6_alt + overpierce + wing + wing_hi + rail + arc)
-  bake(out, 'shot_beam_lv1', 12, 52, 'L4_PlayerFire', (px) => paintSolidBeam2x(px, BEAM_SOLID_PROFILES[1], false));
-  bake(out, 'shot_beam_lv2', 14, 56, 'L4_PlayerFire', (px) => paintSolidBeam2x(px, BEAM_SOLID_PROFILES[2], false));
-  bake(out, 'shot_beam_lv3', 24, 62, 'L4_PlayerFire', (px) =>
+  // 100 native px (50 px logical) guarantees seamless vertical overlap both stationary (42 px pitch)
+  // and flying straight down at full speed (16.5 px/t × 3t = 49.5 px pitch).
+  // Lv 6 logical bounding width: 20 + 2×5 (wing_hi) + 2×4 (wing) = 38 px <= 38 px.
+  bake(out, 'shot_beam_lv1', 12, 100, 'L4_PlayerFire', (px) => paintSolidBeam2x(px, BEAM_SOLID_PROFILES[1], false));
+  bake(out, 'shot_beam_lv2', 14, 100, 'L4_PlayerFire', (px) => paintSolidBeam2x(px, BEAM_SOLID_PROFILES[2], false));
+  bake(out, 'shot_beam_lv3', 24, 100, 'L4_PlayerFire', (px) =>
     paintHollowRailBeam2x(px, { railW: 4, gapW: 2, phaseY: 0, overpierce: false }),
   );
-  bake(out, 'shot_beam_lv4', 28, 66, 'L4_PlayerFire', (px) =>
+  bake(out, 'shot_beam_lv4', 28, 100, 'L4_PlayerFire', (px) =>
     paintHollowRailBeam2x(px, { railW: 4, gapW: 3, phaseY: 0, overpierce: false }),
   );
-  bake(out, 'shot_beam_lv5', 34, 70, 'L4_PlayerFire', (px) =>
+  bake(out, 'shot_beam_lv5', 34, 100, 'L4_PlayerFire', (px) =>
     paintHollowRailBeam2x(px, { railW: 5, gapW: 3, phaseY: 0, overpierce: false }),
   );
-  bake(out, 'shot_beam_lv6', 40, 74, 'L4_PlayerFire', (px) =>
+  bake(out, 'shot_beam_lv6', 40, 100, 'L4_PlayerFire', (px) =>
     paintHollowRailBeam2x(px, { railW: 5, gapW: 4, phaseY: 0, overpierce: false }),
   );
-  bake(out, 'shot_beam_lv6_alt', 40, 74, 'L4_PlayerFire', (px) =>
+  bake(out, 'shot_beam_lv6_alt', 40, 100, 'L4_PlayerFire', (px) =>
     paintHollowRailBeam2x(px, { railW: 5, gapW: 4, phaseY: 9, overpierce: false }),
   );
-  bake(out, 'shot_beam_overpierce', 42, 76, 'L4_PlayerFire', (px) =>
+  bake(out, 'shot_beam_overpierce', 42, 100, 'L4_PlayerFire', (px) =>
     paintHollowRailBeam2x(px, { railW: 5, gapW: 4, phaseY: 0, overpierce: true }),
   );
-  bake(out, 'shot_beam_wing', 10, 44, 'L4_PlayerFire', (px) => paintSolidBeam2x(px, BEAM_SOLID_PROFILES.wing, true));
-  bake(out, 'shot_beam_wing_hi', 12, 52, 'L4_PlayerFire', (px) =>
+  bake(out, 'shot_beam_wing', 8, 100, 'L4_PlayerFire', (px) => paintSolidBeam2x(px, BEAM_SOLID_PROFILES.wing, true));
+  bake(out, 'shot_beam_wing_hi', 10, 100, 'L4_PlayerFire', (px) =>
     paintSolidBeam2x(px, BEAM_SOLID_PROFILES.wing_hi, false),
   );
   bake(out, 'shot_beam_rail', 18, 92, 'L4_PlayerFire', paintBeamRail2x);

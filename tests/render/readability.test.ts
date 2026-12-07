@@ -388,7 +388,7 @@ function createFireSim(seed: number): FireSim {
   return { world: coopWorld(seed), vfx: new VfxSystem(seed), samples: [], fired: 0 };
 }
 
-function fireTick(sim: FireSim, weaponId: WeaponId, evolutionId: EvolutionId | null, level: 1 | 2 | 3 | 4, cooldown: number[], pilots: readonly (0 | 1)[]): void {
+function fireTick(sim: FireSim, weaponId: WeaponId, evolutionId: EvolutionId | null, level: 1 | 2 | 3 | 4 | 5 | 6, cooldown: number[], pilots: readonly (0 | 1)[]): void {
   const { world } = sim;
   const def = WEAPONS[weaponId];
   const tier = def.tiers[level - 1];
@@ -509,14 +509,16 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       for (const em of tier.emitters) expect((em.speedFx * tier.cooldownTicks) / FX_SCALE).toBe(42);
     }
     const expectedBeamH: readonly (readonly [SpriteId, number])[] = [
-      ['shot_beam_lv1', 52],
-      ['shot_beam_lv2', 56],
-      ['shot_beam_lv3', 62],
-      ['shot_beam_lv4', 66],
-      ['shot_beam_lv5', 70],
-      ['shot_beam_lv6', 74],
-      ['shot_beam_wing', 44],
-      ['shot_beam_wing_hi', 52],
+      ['shot_beam_lv1', 100],
+      ['shot_beam_lv2', 100],
+      ['shot_beam_lv3', 100],
+      ['shot_beam_lv4', 100],
+      ['shot_beam_lv5', 100],
+      ['shot_beam_lv6', 100],
+      ['shot_beam_lv6_alt', 100],
+      ['shot_beam_overpierce', 100],
+      ['shot_beam_wing', 100],
+      ['shot_beam_wing_hi', 100],
       ['shot_beam_rail', 92],
     ];
     for (const [id, h] of expectedBeamH) {
@@ -576,9 +578,9 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     }
   });
 
-  it('Emerald Beam is one continuous column: >= 75% of rows lit across hollow-rail/flanking lanes from muzzle to top, every tier and alpha', () => {
+  it('Emerald Beam is one continuous column: >= 90% of rows lit across hollow-rail/flanking lanes from muzzle to top, every tier Lv 1–6 and alpha', () => {
     const mask = new Uint8Array(PLAYFIELD_W * PLAYFIELD_H);
-    for (const level of [1, 2, 3, 4] as const) {
+    for (const level of [1, 2, 3, 4, 5, 6] as const) {
       const sim = createFireSim(0xb3a);
       const cooldown = [0, 0];
       const p = sim.world.players[0];
@@ -595,7 +597,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
           for (const laneX of lanes) {
             let lit = 0;
             for (let y = 0; y < muzzleY; y++) if (mask[y * PLAYFIELD_W + Math.round(laneX)] === 1) lit++;
-            expect(lit / muzzleY, `Lv${level} lane ${laneX} t${t} a${a}`).toBeGreaterThanOrEqual(0.5);
+            expect(lit / muzzleY, `Lv${level} lane ${laneX} t${t} a${a}`).toBeGreaterThanOrEqual(0.9);
           }
         }
       }
@@ -647,10 +649,10 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     expect(measurePlayerVfxCoverage([sample], baked).coveredPx).toBe(0);
   });
 
-  it('Emerald Beam stays visually coherent while the pilot flies straight down at full speed', () => {
+  it('Emerald Beam stays >= 90% continuous across core & flanking wings Lv 1–6 while the pilot flies straight down at full speed', () => {
     const mask = new Uint8Array(PLAYFIELD_W * PLAYFIELD_H);
     let worst = 1;
-    for (const level of [1, 2, 3, 4] as const) {
+    for (const level of [1, 2, 3, 4, 5, 6] as const) {
       const sim = createFireSim(0xd0e);
       const cooldown = [0, 0];
       const p = sim.world.players[0];
@@ -672,12 +674,12 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
             let lit = 0;
             for (let y = 0; y < noseRow; y++) if (mask[y * PLAYFIELD_W + laneX] === 1) lit++;
             worst = Math.min(worst, lit / noseRow);
-            expect(lit / noseRow, `Lv${level} lane ${laneX} t${t} a${a}`).toBeGreaterThanOrEqual(0.45);
+            expect(lit / noseRow, `Lv${level} lane ${laneX} t${t} a${a}`).toBeGreaterThanOrEqual(0.9);
           }
         }
       }
     }
-    expect(worst).toBeGreaterThanOrEqual(0.45);
+    expect(worst).toBeGreaterThanOrEqual(0.9);
   });
 
   it('ALL 3 weapons at 2P Lv 4 stay strictly <= 34,020 px (35%): Beam < 28%, Shark Fire < 25%', () => {

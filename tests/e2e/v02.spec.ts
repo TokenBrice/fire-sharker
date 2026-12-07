@@ -534,7 +534,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
     expect(errors).toEqual([]);
   });
 
-  test('v0.2-COMBAT: v0.4 live feel — 2 P icons Lv 1->2 + 2P Lv 6 Shark Fire & Emerald Beam peak-boss coverage <= 35%', async ({
+  test('v0.2-COMBAT: v0.5 live feel — P-icon Lv 1->2 + 2P Lv 6 ALL 5 weapons sustained peak-boss coverage <= 35%', async ({
     page,
     browserName,
   }) => {
@@ -616,12 +616,15 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
     await page.screenshot({ path: 'test-results/v02-combat-levelup.png' });
     await page.keyboard.up('KeyZ');
 
-    // Helper for 2P Lv 6 peak-boss verification with F3 coverage meter active.
+    type PlayableWeapon = 'wpn_spread' | 'wpn_flame' | 'wpn_beam' | 'wpn_seeker' | 'wpn_flamer';
+    // Helper for 2P Lv 6 peak-boss verification across sustained multi-frame fire with F3 coverage meter active.
     const verify2pPeakBossWeapon = async (opts: {
-      readonly weapon: 'wpn_flame' | 'wpn_beam';
+      readonly weapon: PlayableWeapon;
       readonly seed: number;
-      readonly screenshotPath: string;
-    }): Promise<void> => {
+      readonly sampleCount: number;
+      readonly spanTicks: number;
+      readonly screenshotPath?: string;
+    }): Promise<{ readonly maxCoveredPx: number; readonly maxCoverageRatio: number; readonly sampleCount: number }> => {
       await page.evaluate(
         ({ weapon, seed }) => {
           const dbg = window.__fireSharkerDebug!;
@@ -636,6 +639,10 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
           world.timeline.segmentTick = 0;
           world.timeline.segmentKind = 'boss';
           world.timeline.isBossSegment = true;
+          // Keep both pilots invulnerable so Lv 6 never drops mid-measurement under boss fire.
+          for (const p of world.players) {
+            p.iFrames = 999;
+          }
         },
         opts,
       );
@@ -651,6 +658,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
           const dbg = window.__fireSharkerDebug;
           const w = dbg?.getWorldState();
           if (!dbg || !w || !w.boss.active || w.boss.entryRemainingTicks > 0) return false;
+          for (const p of w.players) p.iFrames = Math.max(p.iFrames, 300);
           const liveBullets = w.pools.enemyBullets.filter((b) => b.active).length;
           const liveShots = w.pools.playerShots.filter((s) => s.active && s.weaponId === weaponId).length;
           const cov = dbg.getCoverageStats();
@@ -660,52 +668,147 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Weapons Combat G
         { timeout: 15_000 },
       );
 
-      const metrics = await page.evaluate(() => {
-        const dbg = window.__fireSharkerDebug!;
-        const snap = dbg.getSnapshot();
-        const cov = dbg.getCoverageStats();
-        const w = dbg.getWorldState()!;
-        return {
-          mode: snap.mode,
-          showF3: snap.showF3Overlay,
-          bossActive: snap.boss.active,
-          p1Weapon: snap.pilots[0].activeWeaponId,
-          p2Weapon: snap.pilots[1].activeWeaponId,
-          p1Lv: snap.pilots[0].weaponLevel,
-          p2Lv: snap.pilots[1].weaponLevel,
-          liveBullets: w.pools.enemyBullets.filter((b) => b.active).length,
-          coveredPx: cov.coveredPx,
-          coverageRatio: cov.coverageRatio,
-        };
-      });
+      // Sample coverage across sustained multi-frame fire (tracking peak across every rendered frame
+      // while collecting `sampleCount` spaced checkpoints spanning `spanTicks` sim ticks).
+      const metrics = await page.evaluate(
+        ({ sampleCount, spanTicks }) =>
+          new Promise<{
+            readonly mode: string;
+            readonly showF3: boolean;
+            readonly bossActive: boolean;
+            readonly p1Weapon: string;
+            readonly p2Weapon: string;
+            readonly p1Lv: number;
+            readonly p2Lv: number;
+            readonly maxLiveBullets: number;
+            readonly maxCoveredPx: number;
+            readonly maxCoverageRatio: number;
+            readonly checkpoints: number;
+            readonly elapsedTicks: number;
+          }>((resolve, reject) => {
+            const dbg = window.__fireSharkerDebug!;
+            const w = dbg.getWorldState()!;
+            const startTick = w.tick;
+            const stepTicks = Math.max(1, Math.ceil(spanTicks / Math.max(1, sampleCount - 1)));
+            let nextSampleTick = startTick;
+            let checkpoints = 0;
+            let maxLiveBullets = 0;
+            let maxCoveredPx = 0;
+            let maxCoverageRatio = 0;
+            let bossEverActive = w.boss.active;
+            const deadline = performance.now() + 12_000;
 
-      expect(metrics.mode).toBe('coop');
-      expect(metrics.showF3).toBe(true);
-      expect(metrics.bossActive).toBe(true);
-      expect(metrics.p1Weapon).toBe(opts.weapon);
-      expect(metrics.p2Weapon).toBe(opts.weapon);
-      expect(metrics.p1Lv).toBe(6);
-      expect(metrics.p2Lv).toBe(6);
-      expect(metrics.liveBullets).toBeGreaterThanOrEqual(5);
-      expect(metrics.coveredPx).toBeGreaterThan(0);
-      expect(metrics.coveredPx).toBeLessThanOrEqual(MAX_VFX_COVERAGE_PX);
-      expect(metrics.coverageRatio).toBeLessThanOrEqual(0.35);
+            const poll = (): void => {
+              const cur = dbg.getWorldState();
+              if (!cur) {
+                reject(new Error('world disposed during sustained coverage sampling'));
+                return;
+              }
+              for (const p of cur.players) p.iFrames = Math.max(p.iFrames, 300);
+              const cov = dbg.getCoverageStats();
+              if (cov.coveredPx > maxCoveredPx) maxCoveredPx = cov.coveredPx;
+              if (cov.coverageRatio > maxCoverageRatio) maxCoverageRatio = cov.coverageRatio;
+              const liveBullets = cur.pools.enemyBullets.filter((b) => b.active).length;
+              if (liveBullets > maxLiveBullets) maxLiveBullets = liveBullets;
+              if (cur.boss.active) bossEverActive = true;
 
-      await page.screenshot({ path: opts.screenshotPath });
+              if (cur.tick >= nextSampleTick) {
+                checkpoints += 1;
+                nextSampleTick = startTick + checkpoints * stepTicks;
+              }
+
+              const elapsedTicks = cur.tick - startTick;
+              if (checkpoints >= sampleCount && elapsedTicks >= spanTicks) {
+                const snap = dbg.getSnapshot();
+                resolve({
+                  mode: snap.mode,
+                  showF3: snap.showF3Overlay,
+                  bossActive: bossEverActive,
+                  p1Weapon: snap.pilots[0].activeWeaponId,
+                  p2Weapon: snap.pilots[1].activeWeaponId,
+                  p1Lv: snap.pilots[0].weaponLevel,
+                  p2Lv: snap.pilots[1].weaponLevel,
+                  maxLiveBullets,
+                  maxCoveredPx,
+                  maxCoverageRatio,
+                  checkpoints,
+                  elapsedTicks,
+                });
+                return;
+              }
+              if (performance.now() > deadline) {
+                reject(new Error(`sustained coverage sampling timed out at ${elapsedTicks}/${spanTicks} ticks`));
+                return;
+              }
+              requestAnimationFrame(poll);
+            };
+            requestAnimationFrame(poll);
+          }),
+        { sampleCount: opts.sampleCount, spanTicks: opts.spanTicks },
+      );
+
+      expect(metrics.mode, `${opts.weapon} mode`).toBe('coop');
+      expect(metrics.showF3, `${opts.weapon} F3`).toBe(true);
+      expect(metrics.bossActive, `${opts.weapon} boss active`).toBe(true);
+      expect(metrics.p1Weapon, `${opts.weapon} P1 weapon`).toBe(opts.weapon);
+      expect(metrics.p2Weapon, `${opts.weapon} P2 weapon`).toBe(opts.weapon);
+      expect(metrics.p1Lv, `${opts.weapon} P1 Lv 6`).toBe(6);
+      expect(metrics.p2Lv, `${opts.weapon} P2 Lv 6`).toBe(6);
+      expect(metrics.maxLiveBullets, `${opts.weapon} live boss bullets`).toBeGreaterThanOrEqual(5);
+      expect(metrics.checkpoints, `${opts.weapon} sustained samples`).toBeGreaterThanOrEqual(opts.sampleCount);
+      expect(metrics.elapsedTicks, `${opts.weapon} sustained span`).toBeGreaterThanOrEqual(opts.spanTicks);
+      expect(metrics.maxCoveredPx, `${opts.weapon} maxCoveredPx > 0`).toBeGreaterThan(0);
+      expect(metrics.maxCoveredPx, `${opts.weapon} maxCoveredPx <= budget`).toBeLessThanOrEqual(MAX_VFX_COVERAGE_PX);
+      expect(metrics.maxCoverageRatio, `${opts.weapon} maxCoverageRatio > 0`).toBeGreaterThan(0);
+      expect(metrics.maxCoverageRatio, `${opts.weapon} maxCoverageRatio <= 35%`).toBeLessThanOrEqual(0.35);
+
+      if (opts.screenshotPath) {
+        await page.screenshot({ path: opts.screenshotPath });
+      }
+      return {
+        maxCoveredPx: metrics.maxCoveredPx,
+        maxCoverageRatio: metrics.maxCoverageRatio,
+        sampleCount: metrics.checkpoints,
+      };
     };
 
-    // 2. 2P Lv 6 Shark Fire (250 px roaring multi-plume) peak-boss verification.
+    // 2. 2P Lv 6 ALL 5 weapons sustained multi-frame peak-boss verification (<= 35% L4 budget).
+    await verify2pPeakBossWeapon({
+      weapon: 'wpn_spread',
+      seed: 20260410,
+      sampleCount: 6,
+      spanTicks: 60,
+    });
+
     await verify2pPeakBossWeapon({
       weapon: 'wpn_flame',
       seed: 20260411,
+      sampleCount: 6,
+      spanTicks: 60,
       screenshotPath: 'test-results/v02-combat-flame-lv6.png',
     });
 
-    // 3. 2P Lv 6 Emerald Prism Beam (continuous full-screen 7-lane laser columns <= 38 px/pilot) peak-boss verification.
     await verify2pPeakBossWeapon({
       weapon: 'wpn_beam',
       seed: 20260412,
+      sampleCount: 6,
+      spanTicks: 60,
       screenshotPath: 'test-results/v02-combat-beam-lv6.png',
+    });
+
+    await verify2pPeakBossWeapon({
+      weapon: 'wpn_seeker',
+      seed: 20260413,
+      sampleCount: 6,
+      spanTicks: 60,
+    });
+
+    // Flamer spans a full 150-tick sweeping-inferno cycle across 8 checkpoints.
+    await verify2pPeakBossWeapon({
+      weapon: 'wpn_flamer',
+      seed: 20260414,
+      sampleCount: 8,
+      spanTicks: 150,
     });
 
     expect(errors).toEqual([]);

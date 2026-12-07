@@ -190,7 +190,7 @@ function fireTick(
   sim: FireSim,
   weaponId: WeaponId,
   evolutionId: EvolutionId | null,
-  level: 1 | 2 | 3 | 4,
+  level: 1 | 2 | 3 | 4 | 5 | 6,
   cooldown: number[],
   pilots: readonly (0 | 1)[],
 ): void {
@@ -331,16 +331,16 @@ describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
       shot_flame_tip_hi_1: [40, 40],
       shot_flame_lance: [18, 52],
       // Weapons: Emerald Prism Beam Lv 1..6 Hollow-Rail Super-Cannon + overpierce + wing/wing_hi + rail + arc (v0.5)
-      shot_beam_lv1: [12, 52],
-      shot_beam_lv2: [14, 56],
-      shot_beam_lv3: [24, 62],
-      shot_beam_lv4: [28, 66],
-      shot_beam_lv5: [34, 70],
-      shot_beam_lv6: [40, 74],
-      shot_beam_lv6_alt: [40, 74],
-      shot_beam_overpierce: [42, 76],
-      shot_beam_wing: [10, 44],
-      shot_beam_wing_hi: [12, 52],
+      shot_beam_lv1: [12, 100],
+      shot_beam_lv2: [14, 100],
+      shot_beam_lv3: [24, 100],
+      shot_beam_lv4: [28, 100],
+      shot_beam_lv5: [34, 100],
+      shot_beam_lv6: [40, 100],
+      shot_beam_lv6_alt: [40, 100],
+      shot_beam_overpierce: [42, 100],
+      shot_beam_wing: [8, 100],
+      shot_beam_wing_hi: [10, 100],
       shot_beam_rail: [18, 92],
       shot_beam_arc: [12, 32],
       // Weapons: Cyan Storm Fan Spread Lv 1..6 + swept chevrons + horizon crescents + hot spear + flak (v0.5)
@@ -769,32 +769,33 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     }
     expect(weaponSprites.get('shot_beam_arc')!.height).toBe(32);
 
-    // Continuity & nose anchor check on native mask across Lv 4 core & rails
+    // Continuity & nose anchor check on native mask across Lv 1..6 core & flanking wing lanes
     const mask = new Uint8Array(PLAYFIELD_W * PLAYFIELD_H);
-    const sim = createFireSim(0xb3a);
-    const cooldown = [0, 0];
-    const p = sim.world.players[0]!;
-    const muzzleY = 330;
-    p.x = p.prevX = 135 * FX_SCALE;
-    p.y = p.prevY = muzzleY * FX_SCALE;
-    const lanes = WEAPONS.wpn_beam.tiers[3]!.emitters.map((em) => 135 + (em.offsetXFx ?? 0) / FX_SCALE);
-    for (let t = 0; t < 45; t++) {
-      fireTick(sim, 'wpn_beam', null, 4, cooldown, [0]);
-      if (t < 33) continue;
-      for (const a of [0, 0.5, 1]) {
-        const shots = samplePlayerShots(sim.world.pools.playerShots, a, sim.samples);
-        rasterizePlayerVfxMask(shots, bakedWeaponsAsMap, mask);
-        const noseRow = Math.floor(p.y / FX_SCALE) - MUZZLE_NOSE_DY;
-        let below = 0;
-        for (let i = Math.max(0, noseRow) * PLAYFIELD_W; i < mask.length; i++) below += mask[i] ?? 0;
-        expect(below, `beam below nose at t=${t} a=${a}`).toBe(0);
+    for (const level of [1, 2, 3, 4, 5, 6] as const) {
+      const sim = createFireSim(0xb3a);
+      const cooldown = [0, 0];
+      const p = sim.world.players[0]!;
+      const muzzleY = 330;
+      p.x = p.prevX = 135 * FX_SCALE;
+      p.y = p.prevY = muzzleY * FX_SCALE;
+      const lanes = WEAPONS.wpn_beam.tiers[level - 1]!.emitters.map((em) => 135 + (em.offsetXFx ?? 0) / FX_SCALE);
+      for (let t = 0; t < 45; t++) {
+        fireTick(sim, 'wpn_beam', null, level, cooldown, [0]);
+        if (t < 33) continue;
+        for (const a of [0, 0.5, 1]) {
+          const shots = samplePlayerShots(sim.world.pools.playerShots, a, sim.samples);
+          rasterizePlayerVfxMask(shots, bakedWeaponsAsMap, mask);
+          const noseRow = Math.floor(p.y / FX_SCALE) - MUZZLE_NOSE_DY;
+          let below = 0;
+          for (let i = Math.max(0, noseRow) * PLAYFIELD_W; i < mask.length; i++) below += mask[i] ?? 0;
+          expect(below, `Lv${level} beam below nose at t=${t} a=${a}`).toBe(0);
 
-        rasterizePlayerVfxMask(composedSamples(sim, a), bakedWeaponsAsMap, mask);
-        for (const laneX of lanes) {
-          let lit = 0;
-          for (let y = 0; y < muzzleY; y++) if (mask[y * PLAYFIELD_W + Math.round(laneX)] === 1) lit++;
-          const minRatio = Math.round(laneX) === 135 ? 0.72 : 0.5;
-          expect(lit / muzzleY, `Lv4 lane ${laneX} t${t} a${a}`).toBeGreaterThanOrEqual(minRatio);
+          rasterizePlayerVfxMask(composedSamples(sim, a), bakedWeaponsAsMap, mask);
+          for (const laneX of lanes) {
+            let lit = 0;
+            for (let y = 0; y < muzzleY; y++) if (mask[y * PLAYFIELD_W + Math.round(laneX)] === 1) lit++;
+            expect(lit / muzzleY, `Lv${level} lane ${laneX} t${t} a${a}`).toBeGreaterThanOrEqual(0.9);
+          }
         }
       }
     }
@@ -980,8 +981,10 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     expect(fmWarm, 'shot_flamer_max_0 warm scarlet-gold').toBeGreaterThan(100);
     expect(fmCobalt, 'shot_flamer_max_0 zero cobalt').toBe(0);
 
-    // Emerald Prism Beam Lv 6: 20 px logical hollow-rail core (40 native) + 2×6 inner + 2×5 outer
+    // Emerald Prism Beam Lv 6: 20 px logical hollow-rail core (40 native) + 2×5 inner + 2×4 outer = 38 px <= 38 px
     const beam6 = weaponSprites.get('shot_beam_lv6')!;
+    const wingHi = weaponSprites.get('shot_beam_wing_hi')!;
+    const wing = weaponSprites.get('shot_beam_wing')!;
     let emeraldPx = 0;
     let hotPx = 0;
     for (const [r, g, b] of opaquePixels(beam6)) {
@@ -991,8 +994,9 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     }
     expect(emeraldPx).toBeGreaterThan(hotPx);
     expect(beam6.width / 2).toBe(20);
-    expect(weaponSprites.get('shot_beam_wing_hi')!.width / 2).toBe(6);
-    expect(weaponSprites.get('shot_beam_wing')!.width / 2).toBe(5);
+    expect(wingHi.width / 2).toBe(5);
+    expect(wing.width / 2).toBe(4);
+    expect(beam6.width / 2 + 2 * (wingHi.width / 2) + 2 * (wing.width / 2)).toBeLessThanOrEqual(38);
   });
 
   it('v0.5 worst-case static 2P Lv 6 coverage stays strictly <= 35% (136,080 render px) across ALL 5 weapons (5-lane Hollow Beam, 17-fan Spread, 9-nozzle Cobalt Torch, 16-missile Seeker, 6-stream Flamer + crowns + bulbs)', () => {

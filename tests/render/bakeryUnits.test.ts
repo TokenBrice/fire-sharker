@@ -808,8 +808,10 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     const warmCpuDelta = process.cpuUsage(warmCpu0);
     const warmBakeCpuMs = (warmCpuDelta.user + warmCpuDelta.system) / 1000;
 
-    // CPU-time budgets (warm stays strict post-JIT; cold allows headroom for parallel V8 TurboFan
-    // compilation threads when 12+ Vitest workers contend for cores while guarding cold regressions)
+    // CPU-time budgets for the 246-sprite Core Atlas (expanded from 180 sprites in v0.5):
+    // cold allows headroom for parallel V8 TurboFan compilation threads under multi-worker Vitest;
+    // warm stays at 150 ms because the 3rd invocation (first measured post-warmup call) still spikes
+    // to ~103 ms during TurboFan tier-up over 246 2× sprites before settling to ~27–57 ms.
     expect(coldCoreBaked.size).toBe(CORE_SPRITE_IDS.length);
     expect(coldBakeCpuMs, `cold bakeCoreSprites CPU ${coldBakeCpuMs.toFixed(1)} ms`).toBeLessThan(650);
     expect(warmBakeCpuMs, `warm bakeCoreSprites CPU ${warmBakeCpuMs.toFixed(1)} ms`).toBeLessThan(150);
