@@ -87,7 +87,14 @@ import {
   type EnemyBulletSlot,
   type EnemySlot,
 } from '@sim/state/pools';
-import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
+import {
+  INPUT_BIT,
+  cloneWorldState,
+  computeStateHash,
+  createWorldState,
+  type PlayerState,
+  type WorldState,
+} from '@sim/state/world';
 import { ReplayRecorder } from '@sim/replay';
 import { stepWorld } from '@sim/step';
 import { snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
@@ -115,6 +122,7 @@ import {
   upgradeMirrorNodeV3,
 } from '@sim/systems/progression';
 import { initSectorTimeline } from '@sim/systems/timeline';
+import { remapFlamerSweepTick } from '@sim/systems/weapons';
 
 /* ------------------------------------------------------------------ */
 /* Quiet test fixture                                                  */
@@ -445,6 +453,73 @@ describe('WT1A — 5 Starter Weapons, wpn_seeker, wpn_flamer & All 5 Base FOCUS 
       }
     }
     expect(maxFocusOff).toBe(32);
+  });
+
+  it('wpn_flamer period-change continuity: Lv 3 (period=120) → Lv 4 (period=150) at tick 300 & Hydra Hammer (150 → 100) preserve phase & sweep direction with zero jump', () => {
+    // 1. Pure integer remap helper invariants.
+    expect(remapFlamerSweepTick(300, 120, 150)).toBe(75); // Lv 3 outward peak (60/120 = 50%) -> Lv 4 outward peak (75/150 = 50%)
+    expect(remapFlamerSweepTick(75, 150, 100)).toBe(50); // Lv 4 peak -> Hydra peak (50/100 = 50%)
+    expect(remapFlamerSweepTick(50, 100, 150)).toBe(75); // Hydra peak -> Lv 4 peak
+    expect(remapFlamerSweepTick(300, 150, 150)).toBe(300); // unchanged period
+
+    // 2. Live combat sim: fire wpn_flamer at Lv 3 for 100 volleys so p.flamerTick === 300 (peak outward 60/120).
+    const w = makeHadesWorld({ p1: makeV3Loadout('wpn_flamer'), level: 3 });
+    for (let v = 0; v < 100; v++) {
+      w.players[0].fireCooldownTicks = 0;
+      for (const s of w.pools.playerShots) s.active = false;
+      stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    }
+    expect(w.players[0].flamerTick).toBe(300);
+    expect(w.players[0].flamerSweepPeriod).toBe(120);
+
+    // State hash & clone include flamerSweepPeriod authoritatively.
+    const cloned = cloneWorldState(w);
+    expect(cloned.players[0].flamerSweepPeriod).toBe(120);
+    expect(computeStateHash(cloned)).toBe(computeStateHash(w));
+    cloned.players[0].flamerSweepPeriod = 150;
+    expect(computeStateHash(cloned)).not.toBe(computeStateHash(w));
+
+    // Level up to Lv 4 (period 120 -> 150): very next volley stays at outward peak (~60 deg = 171 Ang, NOT 22 Ang / ~8 deg)!
+    w.players[0].weaponLevel = 4;
+    const lv4Offsets: number[] = [];
+    for (let v = 0; v < 6; v++) {
+      w.players[0].fireCooldownTicks = 0;
+      for (const s of w.pools.playerShots) s.active = false;
+      stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      const rightSide = w.pools.playerShots.find((s) => s.active && s.tendrilIdx === 3)!;
+      const leftSide = w.pools.playerShots.find((s) => s.active && s.tendrilIdx === 2)!;
+      const offR = (rightSide.angleAng - ANGLE_UP + 1024) & 1023;
+      const offL = (ANGLE_UP - leftSide.angleAng + 1024) & 1023;
+      expect(offL, `Lv4 post-transition symmetry volley ${v}`).toBe(offR);
+      lv4Offsets.push(offR);
+    }
+    expect(w.players[0].flamerSweepPeriod).toBe(150);
+    expect(lv4Offsets[0], 'first Lv 4 volley stays at outward peak (171 Ang ≈ 60°), zero teleport back to 22 Ang').toBe(171);
+    // Subsequent Lv 4 volleys sweep smoothly inward (strictly decreasing, step <= 8 Ang).
+    for (let i = 1; i < lv4Offsets.length; i++) {
+      expect(lv4Offsets[i]!, `Lv4 inward step ${i}`).toBeLessThan(lv4Offsets[i - 1]!);
+      expect(lv4Offsets[i - 1]! - lv4Offsets[i]!, `Lv4 smooth step ${i}`).toBeLessThanOrEqual(8);
+    }
+
+    // 3. Mid-inward-sweep Hammer #1 (`ham1_flamer_hydra_sweep`, period 150 -> 100) also preserves inward phase & direction!
+    const preHydraTick = w.players[0].flamerTick;
+    const expectedRemapped = remapFlamerSweepTick(preHydraTick, 150, 100);
+    expect(expectedRemapped).toBeGreaterThan(50); // still in inward half (> 50/100)
+    addHammer(w.players[0], 'wpn_flamer', 'ham1_flamer_hydra_sweep');
+    const hydraOffsets: number[] = [];
+    for (let v = 0; v < 4; v++) {
+      w.players[0].fireCooldownTicks = 0;
+      for (const s of w.pools.playerShots) s.active = false;
+      stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      const rightSide = w.pools.playerShots.find((s) => s.active && s.tendrilIdx === 3)!;
+      hydraOffsets.push((rightSide.angleAng - ANGLE_UP + 1024) & 1023);
+    }
+    expect(w.players[0].flamerSweepPeriod).toBe(100);
+    // Continues smoothly inward (strictly decreasing, no jump back to outward start).
+    expect(hydraOffsets[0]!).toBeGreaterThan(100);
+    for (let i = 1; i < hydraOffsets.length; i++) {
+      expect(hydraOffsets[i]!, `Hydra inward step ${i}`).toBeLessThan(hydraOffsets[i - 1]!);
+    }
   });
 
   it('all 5 base FOCUS stances & mechanics: Spread 35% choke, Flame growing cap 170->260 + 45% Focus + 25% close armor-melt (never coreArmorMultBps), Beam 35% convergence + Lv2 Overpierce 1.15x, Seeker 100% homing + +-12px wing pods + terminal snap + 64px cull margin', () => {

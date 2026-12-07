@@ -135,6 +135,8 @@ export interface PlayerState {
   chillCdAccumBps: number;
   /** v0.5 Fire Shark Flamer monotonic firing-tick counter driving deterministic triangle-wave side sweeps. */
   flamerTick: number;
+  /** v0.5 Active Flamer sweep period in ticks (0 until first sweeping tier); used to remap phase across period changes. */
+  flamerSweepPeriod: number;
   /** v0.5 Fire Shark Flamer volley counter (every 8th volley launches Supernova Crown with `ham2_flamer_solar_crown`). */
   flamerVolleyCounter: number;
   /** v0.4 Lv-6 surplus P counter (every 3 -> Pom Overcharge +1 rank on an owned Boon). */
@@ -495,6 +497,7 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
   chillTicks: NUM,
   chillCdAccumBps: NUM,
   flamerTick: NUM,
+  flamerSweepPeriod: NUM,
   flamerVolleyCounter: NUM,
   surplusPCount: NUM,
   boons: arr(schemaObj<ActiveBoonEntry>({ boonId: STR, rarity: STR, rank: NUM })),
@@ -993,6 +996,7 @@ function createPlayer(
     chillTicks: 0,
     chillCdAccumBps: 0,
     flamerTick: 0,
+    flamerSweepPeriod: 0,
     flamerVolleyCounter: 0,
     surplusPCount: 0,
     boons: [],
@@ -1154,6 +1158,17 @@ export function createWorldState(config: WorldConfig): WorldState {
     pools: createPools(),
     events: createEventRing(),
   };
+}
+
+/**
+ * Deterministic integer helper remapping a Fire Shark Flamer sweep tick across a period change
+ * (e.g. Lv 3 `120` → Lv 4 `150`, or Hammer `150 ↔ 100`) while preserving both normalized phase
+ * and outward/inward sweep direction with zero discontinuity.
+ */
+export function remapFlamerSweepTick(tick: number, prevPeriod: number, nextPeriod: number): number {
+  if (prevPeriod <= 0 || nextPeriod <= 0 || prevPeriod === nextPeriod) return tick;
+  const prevPhase = ((tick % prevPeriod) + prevPeriod) % prevPeriod;
+  return divTrunc(prevPhase * nextPeriod + (prevPeriod >> 1), prevPeriod) % nextPeriod;
 }
 
 function emptyWorld(): WorldState {

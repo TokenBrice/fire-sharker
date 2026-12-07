@@ -53,6 +53,7 @@ import {
   computeFlamerSweepOffsetAng,
   flamerInitialTickForPrewarm,
   patternFrameAt,
+  remapFlamerSweepTick,
   simulatedReachPx,
   weaponProfile,
   weaponReach,
@@ -516,6 +517,36 @@ describe('patternModel (5-weapon, 6-level shot pattern preview)', () => {
     const off6 = computeFlamerSweepOffsetAng(tier6, sideA6, sim6.flamerTick);
     // Same phase fraction (difference is only the +2° Lv 6 ceiling stretch: ±60° -> ±62°, <= 6 angle1024 units)
     expect(Math.abs(off6 - off5)).toBeLessThanOrEqual(6);
+  });
+
+  it('Flamer continuous sweep phase is remapped seamlessly across Lv 3 (period=120) → Lv 4 (period=150) at tick 300', () => {
+    const prewarm = 72;
+    // Advance Lv 3 sim to exact tick 300 (100 volleys × 3t = 300; 300 % 120 = 60 = 50% outward peak!).
+    const sim3 = new PatternSim({ weaponId: 'wpn_flamer', level: 3 }).advance(300);
+    expect(sim3.flamerTick).toBe(300);
+
+    const tier3 = WEAPONS.wpn_flamer.tiers[2]!;
+    const tier4 = WEAPONS.wpn_flamer.tiers[3]!;
+    const sideA3 = tier3.emitters.find((e) => e.sweepSide === 1 && (e.sweepPhaseTicks ?? 0) === 0)!;
+    const sideA4 = tier4.emitters.find((e) => e.sweepSide === 1 && (e.sweepPhaseTicks ?? 0) === 0)!;
+    expect(computeFlamerSweepOffsetAng(tier3, sideA3, sim3.flamerTick)).toBe(137); // Lv 3 peak outward
+
+    const initTick = flamerInitialTickForPrewarm(4, sim3.flamerTick, prewarm, 3);
+    const sim4 = new PatternSim({ weaponId: 'wpn_flamer', level: 4, initialFlamerTick: initTick }).advance(prewarm);
+    expect(sim4.flamerTick).toBe(remapFlamerSweepTick(300, 120, 150));
+    expect(sim4.flamerTick).toBe(75); // exact 50% outward peak of Lv 4 period=150 (NOT 0!)
+
+    const peakOff4 = computeFlamerSweepOffsetAng(tier4, sideA4, sim4.flamerTick);
+    expect(peakOff4).toBe(171); // stays at outward peak (~60°), zero teleport back to 22 Ang (~8°)!
+
+    // Advancing continues smoothly inward from peak (171 -> 165 -> 159).
+    sim4.advance(3);
+    const nextOff4 = computeFlamerSweepOffsetAng(tier4, sideA4, sim4.flamerTick);
+    sim4.advance(3);
+    const nextOff4b = computeFlamerSweepOffsetAng(tier4, sideA4, sim4.flamerTick);
+    expect(nextOff4).toBeLessThan(peakOff4);
+    expect(nextOff4b).toBeLessThan(nextOff4);
+    expect(peakOff4 - nextOff4).toBeLessThanOrEqual(8);
   });
 });
 

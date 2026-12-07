@@ -28,6 +28,8 @@ import {
   SHARK_FIRE_MAX_EDGE_FX,
 } from '@sim/constants';
 import { ANGLE_UP, divTrunc, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
+import { remapFlamerSweepTick } from '@sim/state/world';
+export { remapFlamerSweepTick };
 
 export type PreviewLevel = WeaponLevel;
 export const PREVIEW_LEVELS: readonly PreviewLevel[] = [1, 2, 3, 4, 5, 6];
@@ -328,12 +330,27 @@ export interface PatternSimConfig {
 
 /**
  * Compute the `initialFlamerTick` needed so advancing a fresh `wpn_flamer` `PatternSim` by
- * `prewarmTicks` lands on `targetFlamerTick` with zero phase discontinuity across tier changes.
+ * `prewarmTicks` lands on `targetFlamerTick` (remapped via `remapFlamerSweepTick` when
+ * transitioning between tiers with different `sweepPeriodTicks`, e.g. Lv 3 `120` → Lv 4 `150`)
+ * with zero phase discontinuity across tier changes.
  */
-export function flamerInitialTickForPrewarm(level: number, targetFlamerTick: number, prewarmTicks: number): number {
-  const cooldown = Math.max(1, getWeaponTier(WEAPONS.wpn_flamer, clampLevel(level)).cooldownTicks);
+export function flamerInitialTickForPrewarm(
+  level: number,
+  targetFlamerTick: number,
+  prewarmTicks: number,
+  prevLevel?: number,
+): number {
+  const nextTier = getWeaponTier(WEAPONS.wpn_flamer, clampLevel(level));
+  const prevPeriod =
+    prevLevel !== undefined ? (getWeaponTier(WEAPONS.wpn_flamer, clampLevel(prevLevel)).sweepPeriodTicks ?? 0) : 0;
+  const nextPeriod = nextTier.sweepPeriodTicks ?? 0;
+  const alignedTargetTick =
+    prevPeriod > 0 && nextPeriod > 0 && prevPeriod !== nextPeriod
+      ? remapFlamerSweepTick(targetFlamerTick, prevPeriod, nextPeriod)
+      : targetFlamerTick;
+  const cooldown = Math.max(1, nextTier.cooldownTicks);
   const volleys = Math.ceil(Math.max(0, prewarmTicks) / cooldown);
-  return targetFlamerTick - volleys * cooldown;
+  return alignedTargetTick - volleys * cooldown;
 }
 
 export const SPARK_LIFE = 10;

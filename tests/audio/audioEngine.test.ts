@@ -2899,7 +2899,7 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
     expect(sfxForEvent(ev('weapon_level_up', { kind: 'max', value: 6 }))).toMatchObject({ id: 'weapon_level_max', pitch: 0 });
   });
 
-  it('sustained 2-second 2P Lv 6 firing stays strictly <= 6 / 25 active SFX voices across ALL 5 weapons', () => {
+  it('sustained 2-second 2P Lv 6 firing stays strictly <= 6 / 25 active SFX voices with finite bounded stereo peak <= 1.0 across ALL 5 weapons', () => {
     const weapons = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'] as const;
     const ticks = 120; // 2.0 seconds @ 60 Hz
     const framesPerTick = Math.round(SR / 60);
@@ -2908,6 +2908,8 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
       const router = new SfxRouter();
       const core = makeCore();
       let peakVoices = 0;
+      let peakAbs = 0;
+      let allFinite = true;
 
       for (let t = 0; t < ticks; t++) {
         const now = t / 60;
@@ -2926,6 +2928,17 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
         while (remaining > 0) {
           const n = Math.min(128, remaining);
           core.render(n);
+          for (let i = 0; i < n; i++) {
+            const sL = core.sfxL[i] as number;
+            const sR = core.sfxR[i] as number;
+            if (!Number.isFinite(sL) || !Number.isFinite(sR)) {
+              allFinite = false;
+            }
+            const absL = Math.abs(sL);
+            const absR = Math.abs(sR);
+            if (absL > peakAbs) peakAbs = absL;
+            if (absR > peakAbs) peakAbs = absR;
+          }
           let activeSfx = 0;
           for (let v = SFX_VOICE_FIRST; v < VOICE_COUNT; v++) {
             if (core.voices[v]?.active) activeSfx++;
@@ -2937,6 +2950,9 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
 
       expect(peakVoices, `${weapon} 2P Lv 6 2s sustained peak voices <= 6 / 25`).toBeLessThanOrEqual(6);
       expect(peakVoices, `${weapon} 2P Lv 6 audible (> 0 voices)`).toBeGreaterThan(0);
+      expect(allFinite, `${weapon} 2P Lv 6 2s sustained stereo samples all finite`).toBe(true);
+      expect(peakAbs, `${weapon} 2P Lv 6 2s sustained stereo peak <= 1.0`).toBeLessThanOrEqual(1.0);
+      expect(peakAbs, `${weapon} 2P Lv 6 2s sustained stereo non-silent (> 0)`).toBeGreaterThan(0);
     }
   });
 

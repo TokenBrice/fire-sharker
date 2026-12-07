@@ -234,7 +234,7 @@ export interface PlayerShotRenderSample {
   readonly scaleY: number;
   /**
    * Highest on-screen row (playfield px, integer) the drawn sprite may reach: the sim's
-   * hard range cap (`SHARK_FIRE_MAX_EDGE_FX`, 250 px) measured from the shot's muzzle
+   * hard range cap (`SHARK_FIRE_MAX_EDGE_FX`, 260 px) measured from the shot's muzzle
    * origin. `-Infinity` when the shot has no hard range cap.
    */
   readonly minTop: number;

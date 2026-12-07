@@ -1581,7 +1581,7 @@ describe('v0.4 Endgame, PAR_BUILD_BY_SECTOR, Threat 3 & Co-op SittingOut Rescale
     }
 
     // Mastered full S1–S6 Threat-0 campaign clears also stay inside 2,000–2,600 Salvage with < 1,800 bulletHighWater.
-    for (const weaponId of ['wpn_spread', 'wpn_flame', 'wpn_beam'] as const) {
+    for (const weaponId of ALL_FIVE_WEAPONS) {
       const full = runCampaignBot({
         style: 'mastered',
         seed: SEED,
@@ -1592,8 +1592,8 @@ describe('v0.4 Endgame, PAR_BUILD_BY_SECTOR, Threat 3 & Co-op SittingOut Rescale
       });
       expect(full.world.phase, `Mastered T0 full ${weaponId}`).toBe('Victory');
       const sal = full.world.economy.bankedRewards.salvage;
-      expect(sal, `Mastered T0 full ${weaponId} salvage=${sal} in 2000..2650`).toBeGreaterThanOrEqual(2_000);
-      expect(sal, `Mastered T0 full ${weaponId} salvage=${sal} in 2000..2650`).toBeLessThanOrEqual(2_650);
+      expect(sal, `Mastered T0 full ${weaponId} salvage=${sal} in 2000..2600`).toBeGreaterThanOrEqual(2_000);
+      expect(sal, `Mastered T0 full ${weaponId} salvage=${sal} in 2000..2600`).toBeLessThanOrEqual(2_600);
       expect(full.world.bulletHighWater, `Mastered T0 full ${weaponId} bulletHighWater < 1800`).toBeLessThan(1_800);
     }
   });
