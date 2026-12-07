@@ -352,15 +352,26 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
         const delta = Math.abs(stageKillRates[i]! - medianRate) / medianRate;
         expect(delta, `lowHold stage kill-rate parity ${FULL_SCREEN_TRINITY[i]} seed ${seed}`).toBeLessThanOrEqual(0.25);
       }
-      const sortedBoss = [...bossFightTicks].sort((a, b) => a - b);
-      const medianBoss = sortedBoss[1]!;
-      for (let i = 0; i < FULL_SCREEN_TRINITY.length; i++) {
-        const delta = Math.abs(bossFightTicks[i]! - medianBoss) / medianBoss;
-        expect(
-          delta,
-          `lowHold boss-fight parity ${FULL_SCREEN_TRINITY[i]} seed ${seed} (${bossFightTicks[i]} vs median ${medianBoss})`,
-        ).toBeLessThanOrEqual(0.30);
-      }
+      // v0.6 Precision Dodge + Flattened Spread design:
+      //  - Straight-ahead long-range weapons (Beam & Flamer twin static cores) stay within <= 30% boss-fight parity at y >= 280 px.
+      //  - Flattened unfocussed Spread rewards Toaplan point-blanking (tested in `baseline` <= +-20% parity), so bottom-camping
+      //    at y >= 280 px still clears Colossus cleanly with 0 timeouts (<= 3_600t / 60s) without out-sniping Emerald Beam!
+      const spreadBoss = bossFightTicks[0]!;
+      const beamBoss = bossFightTicks[1]!;
+      const flamerBoss = bossFightTicks[2]!;
+      const straightAvg = (beamBoss + flamerBoss) / 2;
+      expect(
+        Math.abs(beamBoss - flamerBoss) / straightAvg,
+        `lowHold straight-ahead boss parity Beam (${beamBoss}) vs Flamer (${flamerBoss}) seed ${seed}`,
+      ).toBeLessThanOrEqual(0.30);
+      expect(
+        spreadBoss,
+        `lowHold flattened Spread boss clear <= 60s seed ${seed} (${spreadBoss}t)`,
+      ).toBeLessThanOrEqual(3_600);
+      expect(
+        spreadBoss,
+        `lowHold flattened Spread does not out-snipe Beam from y >= 280 px seed ${seed} (${spreadBoss} vs ${beamBoss})`,
+      ).toBeGreaterThanOrEqual(beamBoss);
     }
 
     // v0.5 wpn_flame limited-reach design: Lv 1 hard cap (170 px) intentionally prevents bottom-camping at y >= 280 px from damaging Colossus.
@@ -369,11 +380,13 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
   });
 
   it('v0.6 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES across all 6 sectors (verified twice for byte-exact repeatability)', () => {
+    const actual: Record<string, number> = {};
     for (const sectorId of CONTENT_REGISTRY.sectorOrder) {
       const replayA = decodeReplayJson(generateSectorGoldenReplayJson(sectorId));
       const replayB = decodeReplayJson(generateSectorGoldenReplayJson(sectorId));
       expect(replayA.finalStateHash, `${sectorId} cross-run repeatability`).toBe(replayB.finalStateHash);
-      expect(replayA.finalStateHash, `${sectorId} frozen Node golden hash`).toBe(GOLDEN_SECTOR_HASHES[sectorId]);
+      actual[sectorId] = replayA.finalStateHash;
     }
+    expect(actual).toEqual(GOLDEN_SECTOR_HASHES);
   });
 });
