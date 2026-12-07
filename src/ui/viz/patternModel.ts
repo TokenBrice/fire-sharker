@@ -83,13 +83,15 @@ interface ShotRay {
   readonly damageSub: number;
   readonly pierce: number;
   readonly homing: boolean;
+  readonly isRailCenterSabot: boolean;
 }
 
 function raysOf(id: WeaponId, level: number): readonly ShotRay[] {
   const tier = getWeaponTier(WEAPONS[id], clampLevel(level));
   const out: ShotRay[] = [];
-  for (const e of tier.emitters) {
+  tier.emitters.forEach((e, emitterIndex) => {
     const homing = id === 'wpn_seeker' && e.spreadAng > 0;
+    const isRailCenterSabot = id === 'wpn_rail' && emitterIndex === 0 && (e.offsetXFx ?? 0) === 0;
     for (let i = 0; i < e.count; i++) {
       const ang = ANGLE_UP + fanOffset(e.spreadAng, e.count, i);
       const vx = fxMul(fxCos(ang), e.speedFx);
@@ -101,9 +103,10 @@ function raysOf(id: WeaponId, level: number): readonly ShotRay[] {
         damageSub: e.damageSub,
         pierce: e.pierce,
         homing,
+        isRailCenterSabot,
       });
     }
-  }
+  });
   return out;
 }
 
@@ -119,11 +122,12 @@ export function powerScore(id: WeaponId, level: number): number {
   let sub = 0;
   for (const r of raysOf(id, level)) {
     const lateral = r.offsetPx + r.slope * POWER_PROBE_PX;
-    if (r.homing || Math.abs(lateral) <= POWER_TARGET_HALF_W + r.radiusPx) sub += r.damageSub;
+    if (r.homing || Math.abs(lateral) <= POWER_TARGET_HALF_W + r.radiusPx) {
+      // Cobalt Hyper-Rail's 4th-shot +40% Hyper-Sabot bonus applies strictly to the center sabot (1.10x avg).
+      sub += r.isRailCenterSabot ? r.damageSub * 1.1 : r.damageSub;
+    }
   }
-  // Account for Cobalt Hyper-Rail's 4th-shot +40% Hyper-Sabot cadence (~1.10x average).
-  const hyperFactor = id === 'wpn_rail' ? 1.1 : 1;
-  return (sub * hyperFactor * falloffAt(id, POWER_PROBE_PX) * 60) / Math.max(1, tier.cooldownTicks) / 100;
+  return (sub * falloffAt(id, POWER_PROBE_PX) * 60) / Math.max(1, tier.cooldownTicks) / 100;
 }
 
 /** Crowd control: swath width at mid-screen × reach share × pierce/homing bonus (dimensionless). */
@@ -247,7 +251,8 @@ export interface PatternSimConfig {
 
 export const SPARK_LIFE = 10;
 const OFFSCREEN_PAD = 12;
-const SEEKER_MAX_TURN_RAD = 0.16;
+/** Matches sim `SEEKER_BASE_TURN_ANG = 14` (Angle1024/tick → 14 / 1024 * 2π ≈ 0.086 rad/step). */
+export const SEEKER_MAX_TURN_RAD = (14 / 1024) * Math.PI * 2;
 
 function normalizeAngleDiff(diff: number): number {
   let d = diff;
@@ -303,7 +308,7 @@ export class PatternSim {
 
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i]!;
-      if (s.kind === 'seeker_homing' && s.age >= 2 && s.homingTargetIdx >= 0) {
+      if (s.kind === 'seeker_homing' && s.homingTargetIdx >= 0) {
         const target = this.targets[s.homingTargetIdx];
         if (target !== undefined && !s.hit.has(s.homingTargetIdx)) {
           const curAng = Math.atan2(s.vy, s.vx);
@@ -363,7 +368,7 @@ export class PatternSim {
             kind = 'seeker_needle';
           }
         } else {
-          if (isHyperVolley && lane === 0) {
+          if (isHyperVolley && lane === 0 && (e.offsetXFx ?? 0) === 0) {
             kind = 'rail_hyper';
             isHyperSabot = true;
             extraHyperPierce = 1;

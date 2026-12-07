@@ -15,7 +15,7 @@ export function CombatOverlays({ snapshot, actions }: { readonly snapshot: HudSn
       return <DebriefOverlay snapshot={snapshot} actions={actions} />;
     case 'retrofit': {
       const offerKey = snapshot.draftOffer.active
-        ? `draft-${snapshot.draftOffer.pickIndex}-${snapshot.draftOffer.draftKind}`
+        ? `draft-${snapshot.draftOffer.pickIndex}-${snapshot.draftOffer.draftKind}-${snapshot.draftOffer.pendingQueue.length}`
         : `rf-${snapshot.retrofitOffer.pickIndex}`;
       return <RetrofitPickerOverlay key={offerKey} snapshot={snapshot} actions={actions} />;
     }

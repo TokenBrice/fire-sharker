@@ -77,6 +77,14 @@ export const IDX_CONTROLS = IDX_OPTIONS + 1;
 export const IDX_SUB_PICKER = IDX_CONTROLS + 1;
 
 const ALL_WEAPON_LEVELS: readonly WeaponLevel[] = [1, 2, 3, 4, 5, 6];
+const PREVIEW_CYCLE: readonly (PreviewLevel | null)[] = [null, 1, 2, 3, 4, 5, 6];
+
+/** Cycle a weapon card's preview level through `AUTO -> 1..6 -> AUTO`. */
+export function cyclePreviewLevel(current: PreviewLevel | null, step: -1 | 1): PreviewLevel | null {
+  const idx = PREVIEW_CYCLE.indexOf(current);
+  const cur = idx < 0 ? 0 : idx;
+  return PREVIEW_CYCLE[(cur + step + PREVIEW_CYCLE.length) % PREVIEW_CYCLE.length] ?? null;
+}
 
 type Sheet = 'options' | 'controls' | null;
 
@@ -85,8 +93,10 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
   const coop = s.mode === 'coop';
   const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
   const hasCheckpoint = s.hasResumableCheckpoint;
+  const puristArmed = save.contracts.armedId === 'contract_purist_run';
   const [sheet, setSheet] = useState<Sheet>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const [pinnedLevels, setPinnedLevels] = useState<Partial<Record<WeaponId, PreviewLevel | null>>>({});
   const [sortieKind, setSortieKind] = useState<SortieKind>('campaign');
   const [threatRank, setThreatRank] = useState<ThreatRank>(0);
   const [dropInAct, setDropInAct] = useState<2 | 3>(2);
@@ -146,7 +156,19 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
     actions.openHangar();
   };
 
-  // [H] keyboard shortcut to jump directly into the Mirror Hangar.
+  const focusedIndexRef = useRef(0);
+  const setWeaponPinned = (id: WeaponId, next: PreviewLevel | null): void => {
+    setPinnedLevels((prev) => ({ ...prev, [id]: next }));
+  };
+  const stepFocusedPreview = (step: -1 | 1): void => {
+    const idx = focusedIndexRef.current;
+    if (idx < 0 || idx >= WEAPON_ORDER.length) return;
+    const id = WEAPON_ORDER[idx]!;
+    actions.playUiCue('ui_nav');
+    setPinnedLevels((prev) => ({ ...prev, [id]: cyclePreviewLevel(prev[id] ?? null, step) }));
+  };
+
+  // [H] keyboard shortcut for Hangar + `[` / `]` / `1`–`6` / `0` preview level controls on focused weapon card.
   useEffect(() => {
     if (sheet !== null) return;
     const onKeyDown = (e: KeyboardEvent): void => {
@@ -155,6 +177,28 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
         e.preventDefault();
         actions.playUiCue('ui_confirm');
         actions.openHangar();
+        return;
+      }
+      const idx = focusedIndexRef.current;
+      if (idx < 0 || idx >= WEAPON_ORDER.length) return;
+      const id = WEAPON_ORDER[idx]!;
+      if (e.key === '[') {
+        e.preventDefault();
+        actions.playUiCue('ui_nav');
+        setPinnedLevels((prev) => ({ ...prev, [id]: cyclePreviewLevel(prev[id] ?? null, -1) }));
+      } else if (e.key === ']') {
+        e.preventDefault();
+        actions.playUiCue('ui_nav');
+        setPinnedLevels((prev) => ({ ...prev, [id]: cyclePreviewLevel(prev[id] ?? null, 1) }));
+      } else if (e.key >= '1' && e.key <= '6') {
+        e.preventDefault();
+        const lv = Number(e.key) as PreviewLevel;
+        actions.playUiCue('ui_nav');
+        setPinnedLevels((prev) => ({ ...prev, [id]: prev[id] === lv ? null : lv }));
+      } else if (e.key === '0') {
+        e.preventDefault();
+        actions.playUiCue('ui_nav');
+        setPinnedLevels((prev) => ({ ...prev, [id]: null }));
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -167,10 +211,13 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
     initialIndex: hasCheckpoint ? idxResume : lastWeapon,
     zoneLinks: TITLE_ZONES,
     onConfirm,
+    onTab: stepFocusedPreview,
+    onAlt: openHangar,
     onAlt2: toggleMode,
     onBlocked: () => actions.playUiCue('ui_error'),
     onFocusChange: () => actions.playUiCue('ui_nav'),
   });
+  focusedIndexRef.current = nav.focusedIndex;
 
   const { focusedIndex, setFocusedIndex, resetZoneMemory } = nav;
   const prevHasCheckpoint = useRef(hasCheckpoint);
@@ -318,6 +365,11 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
             {coop && !coopBlocked && (
               <Badge tone="emerald" className="fs-title-mode-ok">
                 2P READY · {s.coopInputStatus.p1Source.toUpperCase()} + {(s.coopInputStatus.p2Source ?? '').toUpperCase()}
+              </Badge>
+            )}
+            {puristArmed && (
+              <Badge tone="amber" testId="flight-deck-purist-badge">
+                PURIST RUN · MIRROR OFF · MK-I ENFORCED
               </Badge>
             )}
           </div>
@@ -485,10 +537,14 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
               key={id}
               weaponId={id}
               index={i}
+              focused={nav.focusedIndex === i}
               active={nav.focusedIndex === i || hover === i}
               primary={primaryWeapon === i}
               blocked={launchBlocked}
               blockLabel={coopBlocked ? 'NEED 2P INPUT' : 'MODE LOCKED'}
+              pinnedLevel={pinnedLevels[id] ?? null}
+              onPinnedLevelChange={(lv) => setWeaponPinned(id, lv)}
+              reducedFlash={save.settings.reducedFlash}
               nav={nav.getItemProps(i, { zone: 'deck', disabled: launchBlocked })}
               onHover={(on) => setHover((h) => (on ? i : h === i ? null : h))}
               onLaunch={() => launch(id)}
@@ -518,6 +574,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
           <PromptBar
             actions={[
               { intent: 'move', label: 'SELECT' },
+              { intent: 'tabs', label: 'PREVIEW LV', keys: ['Q', 'E'], hidden: !focusInDeck },
               { intent: 'confirm', label: focusInDeck ? 'LAUNCH' : 'CONFIRM' },
               { intent: 'alt', label: 'HANGAR', keys: ['H'] },
               { intent: 'alt2', label: coop ? '1P SOLO' : '2P CO-OP' },
@@ -539,10 +596,14 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
 function WeaponCard(p: {
   readonly weaponId: WeaponId;
   readonly index: number;
+  readonly focused: boolean;
   readonly active: boolean;
   readonly primary: boolean;
   readonly blocked: boolean;
   readonly blockLabel: string;
+  readonly pinnedLevel: PreviewLevel | null;
+  readonly onPinnedLevelChange: (lv: PreviewLevel | null) => void;
+  readonly reducedFlash: boolean;
   readonly nav: ReturnType<ReturnType<typeof useFocusNav>['getItemProps']>;
   readonly onHover: (on: boolean) => void;
   readonly onLaunch: () => void;
@@ -554,6 +615,11 @@ function WeaponCard(p: {
   const ghost = (v: number, m: number): number | null => (lv < 6 && m > v ? m : null);
   const name = STRINGS_EN.weapons[id].name;
   const subtitle = WEAPON_SUBTITLE[id] ?? name.toUpperCase();
+  const levelCue = p.focused
+    ? p.pinnedLevel === null
+      ? 'Q/E · LB/RB: AUTO'
+      : `Q/E · LB/RB: LV ${p.pinnedLevel}`
+    : null;
   return (
     <article
       className={cx('fs-wcard', `hue-${WEAPON_HUE[id]}`, p.active && 'is-active', p.primary && 'is-primary', p.blocked && 'is-blocked')}
@@ -575,7 +641,11 @@ function WeaponCard(p: {
         active={p.active}
         autoMorph
         showLevelPills
+        pinnedLevel={p.pinnedLevel}
+        onPinnedLevelChange={p.onPinnedLevelChange}
         onLevelChange={setLv}
+        reducedFlash={p.reducedFlash}
+        levelCue={levelCue}
         className="fs-wcard-preview"
         testId={`preview-${id}`}
       />

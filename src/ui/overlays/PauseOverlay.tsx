@@ -5,11 +5,12 @@
 //         build list with Sponsor & Rank, abort salvage warning, controls reference).
 import { useState } from 'react';
 import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
+import type { PilotLoadoutV3 } from '@content/saveTypes';
 import { BOONS, HAMMERS, SPONSORS } from '@content/boons';
 import { STRINGS_EN } from '@content/strings.en';
-import { useFocusNav, type ZoneLinks } from '../nav/useFocusNav';
+import { useFocusNav, useModalFocusTrap, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
-import { SPONSOR_TONE, WEAPON_HUE, WEAPON_SHORT, formatCount, formatMultiplier, formatScore } from '../format';
+import { SPONSOR_TONE, WEAPON_HUE, WEAPON_SHORT, formatCount, formatMultiplier, formatScore, inactiveWeaponId } from '../format';
 import { SETTINGS_ROW_COUNT, SETTING_ROWS, SettingsPanel, adjustSetting, applySetting } from '../settings/SettingsPanel';
 import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
 import { COMBAT_CONTROLS, ControlsLegend } from './OptionsOverlay';
@@ -30,6 +31,7 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
   const settings = s.saveV3.settings;
   const [confirming, setConfirming] = useState<'restart' | 'abort' | null>(null);
   const { containerRef, onConfirm } = useClickOnConfirm();
+  useModalFocusTrap(containerRef, true);
   const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
 
   const resume = (): void => {
@@ -105,7 +107,7 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
 
   return (
     <div className="fs-modal" ref={containerRef} role="dialog" aria-modal="true" aria-labelledby="pause-title" data-testid="pause-overlay">
-      <div className="fs-modal-card fs-deck-card fs-pause">
+      <div className={cx('fs-modal-card fs-deck-card fs-pause', s.mode === 'coop' && 'is-coop')}>
         <header className="fs-modal-head">
           <span className="fs-kicker">SORTIE HOLD · {s.mode === 'coop' ? '2P CO-OP' : 'SOLO'}</span>
           <h2 id="pause-title" className="fs-modal-title">
@@ -171,17 +173,26 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
   );
 }
 
-function PilotLine({ p, coop }: { readonly p: PilotHudSnapshot; readonly coop: boolean }) {
+function PilotLine({
+  p,
+  savedLoadout,
+  coop,
+}: {
+  readonly p: PilotHudSnapshot;
+  readonly savedLoadout: Pick<PilotLoadoutV3, 'primaryWeaponId' | 'secondaryWeaponId'>;
+  readonly coop: boolean;
+}) {
   const slot = p.pilot === 0 ? 'p1' : 'p2';
   const isMax = p.weaponLevel >= p.maxWeaponLevel;
+  const holstered = inactiveWeaponId(p, savedLoadout);
   const hasHades = p.build.hammers.length > 0 || p.boons.length > 0;
   return (
-    <div className={cx('fs-run-pilot', `is-${slot}`)} data-testid={`pause-weapons-${slot}`}>
+    <div className={cx('fs-run-pilot', `is-${slot}`, coop && 'is-coop')} data-testid={`pause-weapons-${slot}`}>
       <div className="fs-run-pilot-head">
         {coop && <span className={cx('fs-pilot-tag', `is-${slot}`)}>{p.pilot === 0 ? '1P' : '2P'}</span>}
         <span className={cx('fs-run-weapon', `hue-${WEAPON_HUE[p.activeWeaponId]}`)}>{WEAPON_SHORT[p.activeWeaponId]}</span>
         <Badge tone={isMax ? 'amber' : 'cyan'}>{isMax ? 'MAX' : `LV ${p.weaponLevel}`}</Badge>
-        {p.secondaryWeaponId !== null && <span className="fs-dim">2ND {WEAPON_SHORT[p.secondaryWeaponId]}</span>}
+        {holstered !== null && <span className="fs-dim">2ND {WEAPON_SHORT[holstered]}</span>}
       </div>
       {hasHades ? (
         <ul className="fs-build-chips" aria-label="Hammers and Sponsor Boons" data-testid={`pause-build-${slot}`}>
@@ -220,8 +231,10 @@ function PilotLine({ p, coop }: { readonly p: PilotHudSnapshot; readonly coop: b
 function RunSummary({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
   const coop = s.mode === 'coop';
   const pilots: readonly PilotHudSnapshot[] = coop ? s.pilots : [s.pilots[0]];
-  const totalDrafts = pilots.reduce((n, p) => n + p.boons.length + p.build.hammers.length, 0);
+  const totalBoons = pilots.reduce((n, p) => n + p.boons.length, 0);
+  const totalHammers = pilots.reduce((n, p) => n + p.build.hammers.length, 0);
   const legacyCount = pilots.reduce((n, p) => n + p.retrofits.length, 0);
+  const boonDisplay = totalBoons > 0 || totalHammers > 0 ? totalBoons : legacyCount;
   return (
     <section className="fs-run-summary" aria-label="Sortie status" data-testid="pause-summary">
       <div className="fs-tiles">
@@ -242,13 +255,24 @@ function RunSummary({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
         </div>
         <div className="fs-tile">
           <span className="fs-readout-label">BOONS</span>
-          <b>{totalDrafts > 0 ? totalDrafts : legacyCount}</b>
+          <b data-testid="pause-boons-count">{boonDisplay}</b>
+        </div>
+        <div className="fs-tile">
+          <span className="fs-readout-label">HAMMERS</span>
+          <b className="tone-amber" data-testid="pause-hammers-count">{totalHammers}</b>
         </div>
       </div>
       <h3 className="fs-section-head">ACTIVE BUILD · HAMMERS &amp; BOONS</h3>
-      {pilots.map((p) => (
-        <PilotLine key={p.pilot} p={p} coop={coop} />
-      ))}
+      <div className={cx('fs-run-pilots', coop && 'is-coop')}>
+        {pilots.map((p) => (
+          <PilotLine
+            key={p.pilot}
+            p={p}
+            savedLoadout={p.pilot === 0 ? s.saveV3.p1Loadout : s.saveV3.p2Loadout}
+            coop={coop}
+          />
+        ))}
+      </div>
       <div className="fs-run-salvage">
         <span className="fs-readout-label">SECTOR SALVAGE</span>
         <b className="tone-amber">{formatCount(s.currentSectorSalvage)}</b>

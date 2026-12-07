@@ -14,7 +14,7 @@
  * All decision logic lives in pure, DOM-free helpers (`resolveSpatialNext`, `resolveZonedNext`, `advanceRepeat`,
  * `mapKeyToIntent`, `dualCursorReducer`) so it is fully unit-testable.
  */
-import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
 import { ensureModalityListeners, noteNavIntent, notePointerMove } from './inputModality';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -59,10 +59,12 @@ export interface SpatialCandidate<K = number> {
  */
 export type NavInputSource =
   | { readonly kind: 'keyboard'; readonly layout: 'primary' | 'secondary' }
-  | { readonly kind: 'gamepad'; readonly index: number };
+  | { readonly kind: 'gamepad'; readonly index: number }
+  | { readonly kind: 'none' };
 
 export const KEYBOARD_PRIMARY: NavInputSource = { kind: 'keyboard', layout: 'primary' };
 export const KEYBOARD_SECONDARY: NavInputSource = { kind: 'keyboard', layout: 'secondary' };
+export const NO_INPUT: NavInputSource = { kind: 'none' };
 export const gamepadSource = (index: number): NavInputSource => ({ kind: 'gamepad', index });
 
 export const REPEAT_INITIAL_MS = 320;
@@ -367,7 +369,13 @@ export interface DualCursorState {
 }
 
 export type DualCursorAction =
-  | { readonly type: 'navigate'; readonly player: PlayerSlot; readonly dir: NavDir; readonly layout?: readonly NavRect[] }
+  | {
+      readonly type: 'navigate';
+      readonly player: PlayerSlot;
+      readonly dir: NavDir;
+      readonly layout?: readonly NavRect[];
+      readonly orientation?: 'spatial' | 'vertical';
+    }
   | { readonly type: 'setIndex'; readonly player: PlayerSlot; readonly index: number }
   | { readonly type: 'confirm'; readonly player: PlayerSlot }
   | { readonly type: 'cancel'; readonly player: PlayerSlot }
@@ -465,6 +473,11 @@ export function dualCursorReducer(s: DualCursorState, a: DualCursorAction): Dual
     case 'navigate': {
       const c = s[a.player];
       if (c.confirmed || c.sittingOut || s.itemCount === 0) return s;
+      if (a.orientation === 'vertical') {
+        if (a.dir === 'left' || a.dir === 'right') return s;
+        const next = resolveLinearNext(c.index, s.itemCount, a.dir, s.wrap, (i) => isItemDisabled(s, i));
+        return next === null || next === c.index ? s : withPlayer(s, a.player, { ...c, index: next });
+      }
       let next: number | null;
       const cur = a.layout?.[c.index];
       if (a.layout && cur) {
@@ -539,7 +552,8 @@ export function accessibleCursorOwner(s: DualCursorState): PlayerSlot {
 // Input pump (keyboard + gamepad → intents per source), shared by both hooks
 // ─────────────────────────────────────────────────────────────────────────────
 
-const sourceKey = (s: NavInputSource): string => (s.kind === 'keyboard' ? `kb:${s.layout}` : `gp:${s.index}`);
+const sourceKey = (s: NavInputSource): string =>
+  s.kind === 'none' ? 'none' : s.kind === 'keyboard' ? `kb:${s.layout}` : `gp:${s.index}`;
 
 function isEditableTarget(t: EventTarget | null): boolean {
   if (typeof HTMLElement === 'undefined' || !(t instanceof HTMLElement)) return false;
@@ -609,7 +623,12 @@ function useNavInput<O extends string>(
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
     const owners = new Map<string, O>();
-    for (const [owner, srcs] of bindings) for (const s of srcs) if (!owners.has(sourceKey(s))) owners.set(sourceKey(s), owner);
+    for (const [owner, srcs] of bindings) {
+      for (const s of srcs) {
+        if (s.kind === 'none') continue;
+        if (!owners.has(sourceKey(s))) owners.set(sourceKey(s), owner);
+      }
+    }
     const accepts = (owner: O, intent: NavIntent, key: string | null): boolean => {
       const fn = hooksRef.current?.accepts;
       return fn ? fn(owner, intent, key) : CORE_INTENTS.has(intent);
@@ -1014,6 +1033,8 @@ export interface DualCursorNavOptions {
   readonly enabled?: boolean;
   readonly wrap?: boolean;
   readonly exclusive?: boolean;
+  /** Navigation geometry: `'vertical'` moves strictly up/down within each pilot's column and ignores left/right. */
+  readonly orientation?: 'spatial' | 'vertical';
   readonly p1Sources?: readonly NavInputSource[];
   readonly p2Sources?: readonly NavInputSource[];
   /** Downed / SittingOut pilots are auto-confirmed and ignore input. */
@@ -1062,6 +1083,7 @@ export function useDualCursorNav(options: DualCursorNavOptions): DualCursorNavRe
     enabled = true,
     wrap = true,
     exclusive = false,
+    orientation = 'spatial',
     p1Sources = [KEYBOARD_PRIMARY, gamepadSource(0)],
     p2Sources = [KEYBOARD_SECONDARY, gamepadSource(1)],
     p1SittingOut = false,
@@ -1143,16 +1165,20 @@ export function useDualCursorNav(options: DualCursorNavOptions): DualCursorNavRe
   useNavInput<PlayerSlot>(bindings, enabled, (player, intent) => {
     let action: DualCursorAction | null = null;
     if (isDir(intent)) {
-      const layout: NavRect[] = [];
-      for (let i = 0; i < itemCount; i++) {
-        const el = els.current.get(i);
-        if (!el) {
-          layout.length = 0;
-          break;
+      if (orientation === 'vertical') {
+        action = { type: 'navigate', player, dir: intent, orientation: 'vertical' };
+      } else {
+        const layout: NavRect[] = [];
+        for (let i = 0; i < itemCount; i++) {
+          const el = els.current.get(i);
+          if (!el) {
+            layout.length = 0;
+            break;
+          }
+          layout.push(toNavRect(el));
         }
-        layout.push(toNavRect(el));
+        action = layout.length === itemCount ? { type: 'navigate', player, dir: intent, layout } : { type: 'navigate', player, dir: intent };
       }
-      action = layout.length === itemCount ? { type: 'navigate', player, dir: intent, layout } : { type: 'navigate', player, dir: intent };
     } else if (intent === 'confirm') action = { type: 'confirm', player };
     else if (intent === 'cancel') {
       action = { type: 'cancel', player };
@@ -1207,4 +1233,77 @@ export function useDualCursorNav(options: DualCursorNavOptions): DualCursorNavRe
   );
 
   return { state, dispatch, getContainerProps, getItemProps };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Modal dialog Tab / Shift+Tab focus trap + focus restoration on close
+// ─────────────────────────────────────────────────────────────────────────────
+
+const MODAL_FOCUSABLE_SELECTOR = [
+  '[data-nav-index]',
+  'button:not([disabled]):not([tabindex="-1"])',
+  'a[href]:not([tabindex="-1"])',
+  'input:not([disabled]):not([tabindex="-1"])',
+  'select:not([disabled]):not([tabindex="-1"])',
+  'textarea:not([disabled]):not([tabindex="-1"])',
+  'summary:not([tabindex="-1"])',
+  '[tabindex="0"]',
+].join(', ');
+
+function collectModalFocusables(root: HTMLElement): HTMLElement[] {
+  const seen = new Set<HTMLElement>();
+  const out: HTMLElement[] = [];
+  for (const node of root.querySelectorAll<HTMLElement>(MODAL_FOCUSABLE_SELECTOR)) {
+    if (seen.has(node)) continue;
+    if (node.hasAttribute('disabled') || node.getAttribute('aria-disabled') === 'true') continue;
+    if (node.closest('[hidden], [aria-hidden="true"]')) continue;
+    seen.add(node);
+    out.push(node);
+  }
+  return out;
+}
+
+/**
+ * Trap `Tab` / `Shift+Tab` inside an active modal dialog container so keyboard Tab navigation
+ * never escapes to background controls (`CombatFrame`, launcher, etc.), and restore focus to
+ * the element that triggered the dialog when it closes.
+ */
+export function useModalFocusTrap(containerRef: RefObject<HTMLElement | null>, enabled = true): void {
+  useEffect(() => {
+    if (!enabled || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevFocus = active && !(containerRef.current?.contains(active) ?? false) ? active : null;
+
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
+      const root = containerRef.current;
+      if (!root) return;
+      e.preventDefault();
+      const focusables = collectModalFocusables(root);
+      if (focusables.length === 0) {
+        if (!root.contains(document.activeElement) && typeof root.focus === 'function') {
+          root.focus({ preventScroll: true });
+        }
+        return;
+      }
+      const cur = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const idx = cur ? focusables.indexOf(cur) : -1;
+      const nextIdx = e.shiftKey
+        ? idx <= 0
+          ? focusables.length - 1
+          : idx - 1
+        : idx < 0 || idx >= focusables.length - 1
+          ? 0
+          : idx + 1;
+      focusables[nextIdx]?.focus({ preventScroll: true });
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
+        prevFocus.focus({ preventScroll: true });
+      }
+    };
+  }, [containerRef, enabled]);
 }

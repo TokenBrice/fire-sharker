@@ -180,22 +180,38 @@ export function airframeUnlockInfo(save: AirframeSaveV3, id: AirframeId): Airfra
 }
 
 export interface MirrorActivePerk {
-  readonly id: MirrorNodeId;
+  readonly id: MirrorNodeId | 'contract_purist_run';
   readonly label: string;
-  readonly tone: 'cyan' | 'emerald' | 'amber';
+  readonly tone: 'cyan' | 'emerald' | 'amber' | 'crimson';
+}
+
+export interface MirrorPerksContext {
+  readonly airframeId?: AirframeId;
+  readonly armedContractId?: string | null;
 }
 
 /** Compact active Mirror perks for the Hangar left-bay summary strip. */
 export function mirrorActivePerks(
   mirrorRanks: Readonly<Partial<Record<MirrorNodeId, number>>>,
+  ctx?: MirrorPerksContext,
 ): readonly MirrorActivePerk[] {
+  if (ctx?.armedContractId === 'contract_purist_run') {
+    return [{ id: 'contract_purist_run', label: 'PURIST RUN · MIRROR OFF · MK-I ENFORCED', tone: 'amber' }];
+  }
+
   const out: MirrorActivePerk[] = [];
   const r = (id: MirrorNodeId): number => Math.max(0, mirrorRanks[id] ?? 0);
 
   if (r('mirror_dual_hardpoint') >= 1) out.push({ id: 'mirror_dual_hardpoint', label: 'DUAL MOUNT', tone: 'cyan' });
   if (r('mirror_reserve_hull') > 0) out.push({ id: 'mirror_reserve_hull', label: `+${r('mirror_reserve_hull')} LIVES`, tone: 'emerald' });
   if (r('mirror_shield_cap') === 1) out.push({ id: 'mirror_shield_cap', label: 'SHIELD 32s CD', tone: 'cyan' });
-  else if (r('mirror_shield_cap') >= 2) out.push({ id: 'mirror_shield_cap', label: '2 MAX SHIELDS', tone: 'emerald' });
+  else if (r('mirror_shield_cap') >= 2) {
+    if (ctx?.airframeId === 'chassis_phantom') {
+      out.push({ id: 'mirror_shield_cap', label: '1 MAX SHIELD (PHANTOM CAP)', tone: 'amber' });
+    } else {
+      out.push({ id: 'mirror_shield_cap', label: '2 MAX SHIELDS', tone: 'emerald' });
+    }
+  }
   if (r('mirror_rerolls') > 0) out.push({ id: 'mirror_rerolls', label: `+${r('mirror_rerolls')} REROLLS`, tone: 'amber' });
   if (r('mirror_requisition') > 0) out.push({ id: 'mirror_requisition', label: `+${r('mirror_requisition') * 10}% RARE`, tone: 'amber' });
   if (r('mirror_duo_resonance') > 0) out.push({ id: 'mirror_duo_resonance', label: `+${r('mirror_duo_resonance') * 10}% DUO`, tone: 'amber' });

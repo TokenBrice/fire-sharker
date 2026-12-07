@@ -9,7 +9,7 @@
 //   └ footer ─ modality-aware PromptBar ──────────────────────────────────────────────────────────────────┘
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { GameActions, HangarDeepLink, HangarTabId, HudSnapshot, MirrorHudNode } from '@app/hudStore';
-import type { MirrorNodeId } from '@content/types';
+import type { AirframeId, MirrorNodeId } from '@content/types';
 import type { PilotLoadoutV3, SquadronSaveV3 } from '@content/saveTypes';
 import { AIRFRAMES } from '@content/airframes';
 import { CONTRACTS } from '@content/contracts';
@@ -100,25 +100,33 @@ const deepLinkPending = (t: HangarDeepLink | null | undefined): PendingFocus | n
 
 export function MirrorPerksSummary({
   mirrorRanks,
-  onOpenTree,
+  airframeId,
+  armedContractId,
+  showTechTreeHint = false,
 }: {
   readonly mirrorRanks: SquadronSaveV3['mirrorRanks'];
-  readonly onOpenTree?: () => void;
+  readonly airframeId?: AirframeId;
+  readonly armedContractId?: string | null;
+  readonly showTechTreeHint?: boolean;
 }) {
-  const perks = mirrorActivePerks(mirrorRanks);
+  const perks = mirrorActivePerks(mirrorRanks, {
+    ...(airframeId !== undefined ? { airframeId } : {}),
+    ...(armedContractId !== undefined ? { armedContractId } : {}),
+  });
   const totals = mirrorRankTotals(mirrorRanks);
+  const puristArmed = armedContractId === 'contract_purist_run';
   return (
-    <section className="fs-mirror-perks" aria-label="Active Mirror perks" data-testid="mirror-perks-summary">
+    <section className={cx('fs-mirror-perks', puristArmed && 'is-purist')} aria-label="Active Mirror perks" data-testid="mirror-perks-summary">
       <header className="fs-mirror-perks-head">
         <b>MIRROR ACTIVE PERKS</b>
         <span className="fs-mirror-perks-count">
-          {totals.invested}/{totals.max} RANKS
+          {puristArmed ? 'PURIST · OFF' : `${totals.invested}/${totals.max} RANKS`}
         </span>
       </header>
       {perks.length > 0 ? (
         <div className="fs-mirror-perks-chips">
           {perks.map((pk) => (
-            <Badge key={pk.id} tone={pk.tone}>
+            <Badge key={pk.id} tone={pk.tone} {...(pk.id === 'contract_purist_run' ? { testId: 'purist-perks-badge' } : {})}>
               {pk.label}
             </Badge>
           ))}
@@ -126,10 +134,10 @@ export function MirrorPerksSummary({
       ) : (
         <div className="fs-mirror-perks-empty">
           <span>NO MIRROR NODES UNLOCKED YET</span>
-          {onOpenTree !== undefined && (
-            <button type="button" tabIndex={-1} className="fs-mirror-perks-link" onClick={onOpenTree}>
-              OPEN TECH TREE →
-            </button>
+          {showTechTreeHint && (
+            <span className="fs-mirror-perks-hint" data-testid="mirror-perks-hint">
+              TECH TREE [E / RB]
+            </span>
           )}
         </div>
       )}
@@ -895,6 +903,7 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
                     weaponId={pattern.weaponId}
                     level={pattern.level}
                     compare={comparing ? equippedPattern : null}
+                    reducedFlash={save.settings.reducedFlash}
                     testId="bay-pattern"
                     className="fs-hangar-spp"
                   />
@@ -939,7 +948,9 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
 
             <MirrorPerksSummary
               mirrorRanks={save.mirrorRanks}
-              {...(activeTab.id !== 'tech_tree' ? { onOpenTree: () => goToTab('tech_tree') } : {})}
+              airframeId={bayAirframe}
+              armedContractId={save.contracts.armedId}
+              showTechTreeHint={activeTab.id !== 'tech_tree'}
             />
           </section>
 

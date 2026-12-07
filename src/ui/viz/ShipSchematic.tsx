@@ -1,25 +1,21 @@
-// Fire Sharker v0.2 — crisp inline-SVG top-down tactical blueprint of an Airframe with 6 hardpoint
-// socket nodes (PRIMARY · SECONDARY · SHIELD CORE · WINGMAN · ORDNANCE · AVIONICS) and leader lines.
+// Fire Sharker v0.4 — crisp inline-SVG top-down tactical blueprint of an Airframe with 2 hardpoint
+// socket nodes (PRIMARY · SECONDARY) and leader lines.
 //
 // Pure presentation: sockets are pointer-clickable (`onSocket`) but sit outside spatial nav
 // (tabIndex −1); the Hangar Command Deck can overlay its own nav buttons using
 // `schematicSocketAnchor()` percentages.
 import type { AirframeId } from '@content/types';
-import { AIRFRAME_HULLS, type AirframeHullSpec, type HullPoint, type HullSocketId } from '@content/airframeHulls';
+import { AIRFRAME_HULLS, type AirframeHullSpec, type HullPoint } from '@content/airframeHulls';
 import { STRINGS_EN } from '@content/strings.en';
 import { cx } from '../kit';
 
-export type SocketId = HullSocketId;
+export type SocketId = 'primary' | 'secondary';
 
 export const SCHEMATIC_SOCKET_ORDER: readonly SocketId[] = ['primary', 'secondary'];
 
 export const SOCKET_LABEL: Readonly<Record<SocketId, string>> = {
   primary: 'PRIMARY',
   secondary: 'SECONDARY',
-  shield_core: 'SHIELD CORE',
-  wingman: 'WINGMAN',
-  ordnance: 'ORDNANCE',
-  avionics: 'AVIONICS',
 };
 
 export type SocketTone = 'cyan' | 'amber' | 'emerald' | 'lime' | 'cobalt' | 'crimson' | 'violet';
@@ -48,7 +44,7 @@ const VB_H = 150;
 const CX = 120;
 /**
  * Full (non-compact) view box: 26 units of breathing room on each side of the 240-unit hull
- * field, so the outboard socket labels ("SHIELD CORE", "SECONDARY") sit fully inside the SVG
+ * field, so the outboard socket labels ("PRIMARY", "SECONDARY") sit fully inside the SVG
  * at 1280×720 instead of overhanging it.
  */
 const VIEW_X = -26;
@@ -57,11 +53,7 @@ export const SCHEMATIC_VIEWBOX = `${VIEW_X} 0 ${VIEW_W} ${VB_H}`;
 
 const LABEL_SLOTS: Readonly<Record<SocketId, { readonly side: 'l' | 'r'; readonly y: number }>> = {
   primary: { side: 'l', y: 42 },
-  shield_core: { side: 'l', y: 76 },
-  wingman: { side: 'l', y: 118 },
   secondary: { side: 'r', y: 68 },
-  ordnance: { side: 'r', y: 94 },
-  avionics: { side: 'r', y: 120 },
 };
 
 const toPath = (pts: readonly HullPoint[]): string => `M${pts.map(([x, y]) => `${x},${y}`).join('L')}Z`;

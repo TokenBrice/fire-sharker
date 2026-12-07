@@ -11,7 +11,7 @@ import { CONTRACTS } from '@content/contracts';
 import { STRINGS_EN } from '@content/strings.en';
 import { MAX_WEAPON_LEVEL } from '@sim/constants';
 import { craftableNow, nextUpgradeGoal, type CraftableEntry } from '../progressModel';
-import { useFocusNav, type ZoneLinks } from '../nav/useFocusNav';
+import { useFocusNav, useModalFocusTrap, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Gauge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type IconName, type Tone } from '../kit';
 import { SPONSOR_TONE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore } from '../format';
 import { CostTag } from '../viz/CostTag';
@@ -120,6 +120,7 @@ function pickFunnel(entries: readonly CraftableEntry[]): CraftableEntry | null {
 export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
   const { containerRef, onConfirm } = useClickOnConfirm();
   const d = s.debrief;
+  useModalFocusTrap(containerRef, d !== null);
   const [skip, setSkip] = useState(false);
   const [openMeta, setOpenMeta] = useState(false);
   const save = s.saveV3;
