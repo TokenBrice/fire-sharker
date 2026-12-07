@@ -546,7 +546,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     attacks: [
       { pattern: 'radial', cooldownTicks: 170, firstShotDelayTicks: 75, rangeFx: 76_800,
         bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-        bulletCount: 6, spreadAng: 0, bulletRadiusFx: 448, grazeEligible: true },
+        bulletCount: 6, spreadAng: 1_024, bulletRadiusFx: 448, grazeEligible: true },
     ],
   },
 

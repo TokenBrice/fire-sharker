@@ -284,6 +284,18 @@ function formationOf(world: WorldState, id: number) {
   return world.timeline.formations.find((slot) => slot.id === id) ?? null;
 }
 
+/** Marks every normal enemy slot except the last `keepFree` as occupied by a dummy (`enemyId === null`). */
+function fillPoolExcept(w: WorldState, keepFree: number): void {
+  const pool = w.pools.enemies;
+  for (let i = BOSS_RESERVED_SLOTS; i < pool.length - keepFree; i++) pool[i]!.active = true;
+}
+
+function releaseDummies(w: WorldState): void {
+  for (const slot of w.pools.enemies) {
+    if (slot.active && slot.enemyId === null) slot.active = false;
+  }
+}
+
 /** Settles every enemy whose hull is already at 0 HP as a player kill (no player shots in flight). */
 function settleDeaths(world: WorldState, registry: ContentRegistry): void {
   stepPlayerDamageAndKills(world, registry);
@@ -452,6 +464,41 @@ describe('Toaplan Level Engine — integer piecewise-spline flight', () => {
       expect(computeStateHash(a)).toBe(computeStateHash(b));
     }
     expect(serializeWorldState(a)).toEqual(serializeWorldState(b));
+  });
+
+  it('pushes an authored edge entry out so the whole hitbox clears the playfield edge, and leaves on-screen starts untouched', () => {
+    const edge = sector(T_SPLINE, SPLINE_SECTOR.segments, {
+      customFlightPaths: [
+        { id: 'rom_shallow_left', startXFx: -8 * FX_SCALE, startYFx: 60 * FX_SCALE, steps: [{ angle1024: 0, durationTicks: 60 }] },
+        { id: 'rom_shallow_right', startXFx: 278 * FX_SCALE, startYFx: 60 * FX_SCALE, steps: [{ angle1024: 512, durationTicks: 60 }] },
+        { id: 'rom_shallow_top', startXFx: 135 * FX_SCALE, startYFx: -4 * FX_SCALE, steps: [{ angle1024: 256, durationTicks: 60 }] },
+        { id: 'rom_shallow_bottom', startXFx: 135 * FX_SCALE, startYFx: 366 * FX_SCALE, steps: [{ angle1024: 768, durationTicks: 60 }] },
+        { id: 'rom_deep_left', startXFx: -16 * FX_SCALE, startYFx: 60 * FX_SCALE, steps: [{ angle1024: 0, durationTicks: 60 }] },
+      ],
+    });
+    const registry = buildRegistry({ sectors: [edge], sectorOrder: [T_SPLINE] });
+    const radius = CONTENT_REGISTRY.enemies.enemy_scout_fighter.hitboxRadiusFx; // 9 px
+    const spawn = (splineId: string, xStepBps: number, index: number): readonly [number, number] => {
+      const world = makeWorld(registry, T_SPLINE);
+      spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId, xFracBps: -1, xStepBps }), index, registry);
+      const e = enemiesOf(world, 'enemy_scout_fighter')[0]!;
+      return [e.x, e.y];
+    };
+    // Each shallow start (8 px / 4 px past the edge) is pushed out to -(radius + 1 Fx) so the hitbox is strictly outside.
+    expect(spawn('custom:0', 0, 0)).toEqual([-radius - 1, 60 * FX_SCALE]);
+    expect(spawn('custom:1', 0, 0)).toEqual([PLAYFIELD_W_FX + radius + 1, 60 * FX_SCALE]);
+    expect(spawn('custom:2', 0, 0)).toEqual([135 * FX_SCALE, -radius - 1]);
+    expect(spawn('custom:3', 0, 0)).toEqual([135 * FX_SCALE, PLAYFIELD_H_FX + radius + 1]);
+    // A start that already clears the edge keeps its exact authored coordinates.
+    expect(spawn('custom:4', 0, 0)).toEqual([-16 * FX_SCALE, 60 * FX_SCALE]);
+    // Staggered wingmen are guarded too: a positive xStepBps can no longer pull a trailing member onto the playfield,
+    // while a wingman that already clears the edge keeps its exact staggered coordinates.
+    expect(spawn('custom:0', 512, 1)).toEqual([-radius - 1, 60 * FX_SCALE]);
+    expect(spawn('custom:0', -512, 1)).toEqual([-8 * FX_SCALE - 512, 60 * FX_SCALE]);
+    // On-screen ROM starts are untouched.
+    const onScreen = makeWorld(SPLINE_REGISTRY, T_SPLINE);
+    spawnEnemyFromEvent(onScreen, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'custom:0', xFracBps: -1 }), 0, SPLINE_REGISTRY);
+    expect([enemiesOf(onScreen, 'enemy_scout_fighter')[0]!.x, enemiesOf(onScreen, 'enemy_scout_fighter')[0]!.y]).toEqual([135 * FX_SCALE, 80 * FX_SCALE]);
   });
 });
 
@@ -719,15 +766,6 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
       ],
       sectorOrder: [T_FORMATION],
     });
-    const fillPoolExcept = (w: WorldState, keepFree: number): void => {
-      const pool = w.pools.enemies;
-      for (let i = BOSS_RESERVED_SLOTS; i < pool.length - keepFree; i++) pool[i]!.active = true;
-    };
-    const releaseDummies = (w: WorldState): void => {
-      for (const slot of w.pools.enemies) {
-        if (slot.active && slot.enemyId === null) slot.active = false;
-      }
-    };
 
     // Exactly one free slot: member 0 (tick 0) spawns, members 1 (tick 10) and 2 (tick 20) are dropped by the pool.
     const world = makeWorld(registry, T_FORMATION);
@@ -761,6 +799,61 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     expect(late).toHaveLength(2);
     expect(late.every((e) => e.formationId === 0)).toBe(true);
     expect(formationOf(tail, 21)).toBeNull();
+  });
+
+  it('keeps a mid-wave pool-exhaustion shrink when later members spawn: the truncated squadron resolves on its last kill and never pays', () => {
+    const registry = buildRegistry({
+      sectors: [
+        sector(T_FORMATION, [
+          {
+            kind: 'fixed_set_piece',
+            index: 0,
+            durationTicks: 300,
+            scrollSpeedFx: 256,
+            events: [wave({ enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 10, formationId: 23, formationBonusDrop: 'power', path: 'hover_then_leave' })],
+          },
+        ]),
+      ],
+      sectorOrder: [T_FORMATION],
+    });
+    const scout = CONTENT_REGISTRY.enemies.enemy_scout_fighter;
+
+    // Tick 0: one free slot, so member 0 opens the squadron with the full count of 4.
+    const world = makeWorld(registry, T_FORMATION);
+    fillPoolExcept(world, 1);
+    stepTimelineTicks(world, registry, 1);
+    expect(enemiesOf(world, 'enemy_scout_fighter')).toHaveLength(1);
+    expect(formationOf(world, 23)).toEqual({ id: 23, spawned: 1, remaining: 1, killedByPlayer: 0, totalExpected: 4 });
+
+    // Tick 10: the pool is full, so member 1 is dropped and the squadron shrinks to 3 expected members.
+    stepTimelineTicks(world, registry, 10);
+    expect(enemiesOf(world, 'enemy_scout_fighter')).toHaveLength(1);
+    expect(formationOf(world, 23)).toEqual({ id: 23, spawned: 1, remaining: 1, killedByPlayer: -1, totalExpected: 3 });
+
+    // Ticks 20 & 30: the pool frees up and members 2 & 3 register. The shrink must survive their registration.
+    releaseDummies(world);
+    stepTimelineTicks(world, registry, 20);
+    const members = enemiesOf(world, 'enemy_scout_fighter');
+    expect(members).toHaveLength(3);
+    expect(members.every((e) => e.formationId === 23)).toBe(true);
+    expect(formationOf(world, 23)).toEqual({ id: 23, spawned: 3, remaining: 3, killedByPlayer: -1, totalExpected: 3 });
+
+    // All 3 living members die: the truncated squadron resolves on the last kill (slot released, never stuck open)
+    // and pays its own score only: no wipe bonus, no drop.
+    const mult = computeSortieMultiplierBps(world);
+    const before = world.economy.score;
+    for (const m of members) m.hpSub = 0;
+    clearEvents(world.events);
+    settleDeaths(world, registry);
+    expect(eventsOf(world, 'squadron_wiped')).toHaveLength(0);
+    expect(activePickups(world)).toHaveLength(0);
+    expect(world.economy.score).toBe(before + 3 * scaleBps(scout.score, mult));
+    expect(activeEnemies(world)).toHaveLength(0);
+    expect(formationOf(world, 23)).toBeNull();
+
+    // The released slot is reusable straight away with a fresh announced total.
+    expect(registerFormationMember(world.timeline, 23, 2, 0)).toBe(true);
+    expect(formationOf(world, 23)).toEqual({ id: 23, spawned: 1, remaining: 1, killedByPlayer: 0, totalExpected: 2 });
   });
 
   it('truncates a wave still mid-spawn at its segment boundary and releases the slot without a partial wipe', () => {

@@ -24,7 +24,7 @@ import type {
 } from '@content/types';
 import { resolveSectorDef } from '@content/types';
 import { resolveFlightPath, type SplinePathDef, type SplineStepDef } from '@content/flightPaths';
-import { FX_SCALE, PLAYFIELD_W_FX, SCROLL_BASE_FX, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
+import { FX_SCALE, PLAYFIELD_H_FX, PLAYFIELD_W_FX, SCROLL_BASE_FX, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import {
   FX_INV_SQRT2,
   clampInt,
@@ -217,10 +217,12 @@ export function registerFormationMember(t: TimelineState, id: number, count: num
     }
     if (slot === null) return false;
     slot.id = id;
+    // Only a freshly opened slot takes the announced total: member 0 already receives the whole segment total,
+    // and re-applying it on later members would undo a mid-wave pool-exhaustion shrink.
+    slot.totalExpected = count;
   }
   slot.spawned += 1;
   slot.remaining += 1;
-  slot.totalExpected = maxInt(slot.totalExpected, count);
   return true;
 }
 
@@ -404,6 +406,16 @@ function formationSegmentTotal(
 }
 
 /**
+ * An authored spawn coordinate beyond the `[0, extentFx]` playfield edge is pushed out so a hull of `radiusFx`
+ * clears that edge by 1 Fx (strictly outside); coordinates inside the playfield are returned unchanged.
+ */
+function clearPlayfieldEdgeFx(centerFx: number, radiusFx: number, extentFx: number): number {
+  if (centerFx < 0) return minInt(centerFx, -radiusFx - 1);
+  if (centerFx > extentFx) return maxInt(centerFx, extentFx + radiusFx + 1);
+  return centerFx;
+}
+
+/**
  * Spawns the `spawnIndex`-th enemy of a wave event into a normal (non-boss) slot. `totalExpected` is the number
  * of members the wave's squadron will have registered once fully spawned (defaults to this event's `count`).
  */
@@ -423,6 +435,12 @@ export function spawnEnemyFromEvent(
   }
   const e = world.pools.enemies[index] as EnemySlot;
   const spline = ev.path === 'spline' ? resolveFlightPath(ev.splineId ?? '', sectorCustomFlightPaths(registry, world.timeline.sectorId)) : undefined;
+  e.enemyId = ev.enemyId;
+  initEnemyStats(e, def, ev.hpScaleBps);
+  if (ev.isMiniBoss === true) {
+    e.radiusFx = scaleBps(def.hitboxRadiusFx, 12_500);
+    e.explosionSize = 'large';
+  }
   let x = scaleBps(
     PLAYFIELD_W_FX,
     clampInt(ev.xFracBps + spawnIndex * ev.xStepBps, SPAWN_X_FRAC_MIN_BPS, SPAWN_X_FRAC_MAX_BPS),
@@ -430,21 +448,17 @@ export function spawnEnemyFromEvent(
   // `0 - x` keeps +0 for ground spawns (unary minus on 0 yields -0).
   let y = 0 - ev.entryOffsetFx;
   // `xFracBps < 0` hands the spawn point to the path's authored start (e.g. ROM splines); `xStepBps` then staggers
-  // the flock in Fx around it. Either axis may be authored alone.
+  // the flock in Fx around it. Either axis may be authored alone. An authored start beyond a playfield edge is pushed
+  // out until the whole hitbox clears that edge by 1 Fx (zero pop-in: the 12-16 px library margins are narrower than
+  // some hulls — torpedo bomber 13 px, slag minelayer 14 px, super bomber 24 px). On-screen starts are untouched.
   if (spline !== undefined && ev.xFracBps < 0) {
-    if (spline.startXFx !== undefined) x = spline.startXFx + spawnIndex * ev.xStepBps;
-    if (spline.startYFx !== undefined) y = spline.startYFx;
+    if (spline.startXFx !== undefined) x = clearPlayfieldEdgeFx(spline.startXFx + spawnIndex * ev.xStepBps, e.radiusFx, PLAYFIELD_W_FX);
+    if (spline.startYFx !== undefined) y = clearPlayfieldEdgeFx(spline.startYFx, e.radiusFx, PLAYFIELD_H_FX);
   }
   e.x = x;
   e.y = y;
   e.spawnX = x;
   e.spawnY = y;
-  e.enemyId = ev.enemyId;
-  initEnemyStats(e, def, ev.hpScaleBps);
-  if (ev.isMiniBoss === true) {
-    e.radiusFx = scaleBps(def.hitboxRadiusFx, 12_500);
-    e.explosionSize = 'large';
-  }
   // Co-op-only escorts are pressure, never payout: 0 Salvage and 0 Capacitor.
   e.coopOnly = ev.coopOnly === true;
   e.isMiniBoss = ev.isMiniBoss === true;

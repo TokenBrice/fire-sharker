@@ -40,9 +40,9 @@ export interface WeaponSelectOverlayProps {
 
 export const TITLE_ZONES: ZoneLinks = {
   top: { up: 'campaign', down: 'mode' },
-  mode: { up: 'top', down: 'submode', left: 'campaign', right: 'campaign' },
+  mode: { up: 'top', down: 'campaign', left: 'campaign', right: 'campaign' },
   campaign: { up: 'mode', down: 'submode', left: 'mode' },
-  submode: { up: 'mode', down: 'deck' },
+  submode: { up: 'campaign', down: 'deck' },
   deck: { up: 'submode', down: 'hangar' },
   hangar: { up: 'deck', down: 'checkpoint' },
   checkpoint: { up: 'hangar', down: 'campaign' },

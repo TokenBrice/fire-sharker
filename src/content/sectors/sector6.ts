@@ -255,7 +255,7 @@ export const SECTOR_6: SectorDef = {
         { atTick: 1_060, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_left_high',
           formationId: 2, formationBonusDrop: 'medal_cache' },
-        // Citadel Deck destructible hangar (starboard armor band).
+        // Citadel Deck destructible hangar (port armor band).
         { atTick: 1_170, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
           xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
         { atTick: 1_240, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 18,

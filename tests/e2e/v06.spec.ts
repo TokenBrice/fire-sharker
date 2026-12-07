@@ -421,7 +421,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Clea
     await page.keyboard.press('Enter');
     await page.waitForTimeout(400);
     await expect(page.getByTestId('title-screen')).toBeVisible();
-    await expect(page.getByTestId(COMBAT_CANVAS)).toHaveCount(0);
+    await expect(page.locator(COMBAT_CANVAS)).toHaveCount(0);
     await expect(corePill).toHaveClass(/is-active/);
     expect(await readCampaignSnapshot(page)).toMatchObject({ screen: 'title', campaignMode: 'core' });
 
@@ -434,7 +434,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Clea
     expect(chooser).toBeTruthy();
     await page.waitForTimeout(400);
     await expect(page.getByTestId('title-screen')).toBeVisible();
-    await expect(page.getByTestId(COMBAT_CANVAS)).toHaveCount(0);
+    await expect(page.locator(COMBAT_CANVAS)).toHaveCount(0);
     expect(await readCampaignSnapshot(page)).toMatchObject({
       screen: 'title',
       campaignMode: 'core',

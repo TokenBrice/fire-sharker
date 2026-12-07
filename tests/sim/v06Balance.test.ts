@@ -16,9 +16,17 @@ import { describe, expect, it } from 'vitest';
 import { AIRFRAMES } from '@content/airframes';
 import { BOONS, HAMMER_FLAG, HAMMERS, SPONSORS, getBoonEffectiveValue } from '@content/boons';
 import { BOSSES } from '@content/bosses';
+import { ENEMIES } from '@content/enemies';
+import { resolveFlightPath } from '@content/flightPaths';
 import { MASTERY_TREES } from '@content/mastery';
 import { createDefaultMirrorRanks } from '@content/mirror';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
+import { SECTOR_1 } from '@content/sectors/sector1';
+import { SECTOR_2 } from '@content/sectors/sector2';
+import { SECTOR_3 } from '@content/sectors/sector3';
+import { SECTOR_4 } from '@content/sectors/sector4';
+import { SECTOR_5 } from '@content/sectors/sector5';
+import { SECTOR_6 } from '@content/sectors/sector6';
 import type { PilotLoadout, PilotLoadoutV3 } from '@content/saveTypes';
 import {
   BGM_BOSS_SECTOR,
@@ -41,6 +49,8 @@ import {
   BOSS_BOMB_DAMAGE_COOLDOWN_TICKS,
   CAPACITOR_TRICKLE_PER_TICK,
   PILOT_SENTINEL_ID,
+  PLAYFIELD_H_FX,
+  PLAYFIELD_W_FX,
   SEEKER_ACQUIRE_MARGIN_FX,
   SEEKER_MIN_ACQUIRE_Y_FX,
   TICK_NEVER,
@@ -48,7 +58,7 @@ import {
 import { divTrunc, fxFromInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { clearEvents, getEvents } from '@sim/state/events';
-import { allocEnemy, allocEnemyBullet, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
+import { allocEnemy, allocEnemyBullet, freeSlot, type EnemyBulletSlot, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
 import {
   INPUT_BIT,
   cloneWorldState,
@@ -63,7 +73,10 @@ import { isBossCoreUid, snapshotBossArmorAtTickStart, spawnBoss } from '@sim/sys
 import { creditCapacitor } from '@sim/systems/capacitor';
 import { stepBombsAndDeathbombs } from '@sim/systems/combat';
 import { NO_BAY_BOMB_CAPACITOR, NO_BAY_BOMB_SALVAGE, NO_BAY_BOMB_SCORE, spawnPickup } from '@sim/systems/economy';
+import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
 import { resolvePilotLoadoutV3, resolvePlayerLoadout } from '@sim/systems/progression';
+import { spawnEnemyFromEvent, type AnySpawnEventDef } from '@sim/systems/timeline';
+import { createCampaignWorld } from './bots/campaignBots';
 
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
@@ -966,5 +979,115 @@ describe('v0.6 Redesigned 5 FOCUS-Coupled Hammers & Boons (IDs preserved, zero F
     expect(overclocked, 'firing === true: 1.20x cadence (600t / 15t, 600t / 60t)').toEqual([40, 10]);
     expect(volleys(INPUT_BIT.FIRE | INPUT_BIT.FOCUS, true), 'FOCUS never changes the Swarm Overclock').toEqual(overclocked);
     expect(overclocked[0] / idleBase[0]).toBeLessThanOrEqual(1.5);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 6. Final Release Council Remediation                                */
+/* ------------------------------------------------------------------ */
+
+const CORE_SECTORS: readonly SectorDef[] = [SECTOR_1, SECTOR_2, SECTOR_3, SECTOR_4, SECTOR_5, SECTOR_6];
+
+/** Every fixed, elastic-variant and scroll-anchored spawn event of a sector, tagged with its segment. */
+function coreSectorSpawnEvents(sector: SectorDef): { seg: number; kind: string; ev: AnySpawnEventDef }[] {
+  const out: { seg: number; kind: string; ev: AnySpawnEventDef }[] = [];
+  for (const seg of sector.segments) {
+    if (seg.kind === 'fixed_set_piece') {
+      for (const ev of seg.events) out.push({ seg: seg.index, kind: seg.kind, ev });
+    } else if (seg.kind === 'elastic_transit') {
+      for (const sw of [...seg.fillerSubWaves, seg.finalSubWave]) {
+        for (const v of sw.variants) {
+          for (const ev of v.events) out.push({ seg: seg.index, kind: seg.kind, ev });
+        }
+      }
+    } else if (seg.kind === 'scroll_map') {
+      for (const ev of seg.events) out.push({ seg: seg.index, kind: seg.kind, ev });
+    }
+  }
+  return out;
+}
+
+function activeEnemyIndices(world: WorldState): number[] {
+  const out: number[] = [];
+  world.pools.enemies.forEach((slot, i) => {
+    if (slot.active && slot.bossPartId === null) out.push(i);
+  });
+  return out;
+}
+
+describe('v0.6 Final Release Council Remediation — hangar radial fan, zero spline pop-in & formation drop shrink', () => {
+  it('enemy_destructible_hangar radial volley fans 6 orbs over 6 distinct angles (spreadAng 1_024, matching heavy_gunship & sky_frigate)', () => {
+    const def = ENEMIES.enemy_destructible_hangar;
+    const volley = def.attacks[0]!;
+    expect(volley.pattern).toBe('radial');
+    expect(volley.bulletCount).toBe(6);
+    expect(volley.spreadAng).toBe(1_024);
+    expect(ENEMIES.enemy_heavy_gunship.attacks[0]!.spreadAng, 'heavy_gunship reference fan').toBe(1_024);
+    expect(ENEMIES.enemy_sky_frigate.attacks[0]!.spreadAng, 'sky_frigate reference fan').toBe(1_024);
+
+    // Live volley from an on-screen hangar: base + i * (1_024 / 6) Ang, so no two orbs ever share a vector (no 6x graze stack).
+    const world = makeWorld();
+    const index = allocEnemy(world);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const e = world.pools.enemies[index]!;
+    e.enemyId = def.id;
+    e.layer = def.layer;
+    e.path = 'scroll_ground';
+    e.x = fxFromInt(135);
+    e.y = fxFromInt(150);
+    e.spawnX = e.x;
+    e.spawnY = e.y;
+    e.vx = 0;
+    e.vy = 0;
+    e.hpSub = def.maxHpSub;
+    e.maxHpSub = def.maxHpSub;
+    e.radiusFx = def.hitboxRadiusFx;
+    e.attackTimers.length = 0;
+    for (let i = 0; i < def.attacks.length; i++) e.attackTimers.push(1);
+    stepMotionAndEnemyAI(world, QUIET_REGISTRY);
+
+    const orbs: EnemyBulletSlot[] = world.pools.enemyBullets.filter((b) => b.active);
+    expect(orbs).toHaveLength(6);
+    const base = orbs[0]!.angleAng;
+    const offsets = orbs.map((b) => (b.angleAng - base + 1_024) & 1_023).sort((a, b) => a - b);
+    expect(offsets, 'radial step = spreadAng / bulletCount = 170 Ang').toEqual([0, 170, 340, 510, 680, 850]);
+    expect(new Set(orbs.map((b) => `${b.vx},${b.vy}`)).size, '6 distinct velocity vectors').toBe(6);
+    // Motion runs the orbs one tick after the volley, so each one is exactly its own velocity away from the hangar centre.
+    expect(orbs.every((b) => b.x - b.vx === e.x && b.y - b.vy === e.y), 'the whole fan leaves the hangar centre').toBe(true);
+  });
+
+  it('every path: spline member of all 6 Core sectors spawns with its whole hitbox strictly outside the playfield (zero pop-in)', () => {
+    const violations: string[] = [];
+    let eventsChecked = 0;
+    let membersChecked = 0;
+    for (const sector of CORE_SECTORS) {
+      const world = createCampaignWorld({ style: 'baseline', seed: 7, startSectorId: sector.id });
+      for (const { seg, kind, ev } of coreSectorSpawnEvents(sector)) {
+        if (ev.path !== 'spline') continue;
+        eventsChecked += 1;
+        const where = `${sector.id} seg${seg}(${kind}) ${ev.enemyId} '${ev.splineId}'`;
+        const spline = resolveFlightPath(ev.splineId ?? '', sector.customFlightPaths);
+        expect(spline, `${where} resolves`).toBeDefined();
+        // Choreography rule: flocks stagger AWAY from their entry edge, never back onto the playfield.
+        if (spline!.startXFx !== undefined && spline!.startXFx < 0 && ev.xStepBps > 0) violations.push(`${where}: left-edge xStepBps ${ev.xStepBps} > 0`);
+        if (spline!.startXFx !== undefined && spline!.startXFx > PLAYFIELD_W_FX && ev.xStepBps < 0) violations.push(`${where}: right-edge xStepBps ${ev.xStepBps} < 0`);
+        for (let i = 0; i < ev.count; i++) {
+          membersChecked += 1;
+          const before = new Set(activeEnemyIndices(world));
+          spawnEnemyFromEvent(world, ev, i, CONTENT_REGISTRY);
+          const fresh: number[] = activeEnemyIndices(world).filter((k) => !before.has(k));
+          expect(fresh, `${where} member ${i} spawns`).toHaveLength(1);
+          const slot = world.pools.enemies[fresh[0]!]!;
+          const { x, y, radiusFx: r } = slot;
+          if (!(x + r < 0 || x - r > PLAYFIELD_W_FX || y + r < 0 || y - r > PLAYFIELD_H_FX)) {
+            violations.push(`${where} #${i}/${ev.count} hitbox [${x - r}, ${x + r}] x [${y - r}, ${y + r}] overlaps the playfield`);
+          }
+          freeSlot(world.pools.enemies, fresh[0]!);
+        }
+      }
+    }
+    expect(eventsChecked, 'sanity: the audit really walked the spline library').toBeGreaterThan(100);
+    expect(membersChecked).toBeGreaterThan(300);
+    expect(violations).toEqual([]);
   });
 });
