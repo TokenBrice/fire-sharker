@@ -7,8 +7,11 @@
  * exact page layout and the <= 10 MB Sprite Atlas / <= 22 MB Total VRAM budgets.
  */
 import { describe, expect, it } from 'vitest';
-import type { ClassicSectorId, ResolvedPilotLoadout } from '@content/types';
+import { ENEMIES } from '@content/enemies';
+import { CONTENT_REGISTRY } from '@content/registry';
+import type { ResolvedPilotLoadout } from '@content/types';
 import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
+import { getBossVisualSpec, getBossVisualSpecForSector } from '@render/bossVisuals';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
@@ -26,6 +29,7 @@ import {
   resolveAvailableEnemySprite,
   resolveSectorPackId,
 } from '@render/renderer';
+import { AuthoredTileTerrainField } from '@render/terrain/sectorTerrainField';
 import { FX_SCALE } from '@sim/constants';
 import { createWorldState } from '@sim/state/world';
 import type { Sprite } from 'pixi.js';
@@ -240,41 +244,11 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
     }
   });
 
-  it('Wave 2 Rem-2B P1-1: every Classic 10-Stage enemy & turret/husk sprite resolves directly in Core + stage pack across classic_s1..classic_s10 without giant heavy fallbacks', () => {
-    const CLASSIC_STAGE_IDS: readonly ClassicSectorId[] = [
-      'classic_s1',
-      'classic_s2',
-      'classic_s3',
-      'classic_s4',
-      'classic_s5',
-      'classic_s6',
-      'classic_s7',
-      'classic_s8',
-      'classic_s9',
-      'classic_s10',
-    ];
-    // Canonical enemy roster emitted by classicCampaignBuilder (both EnemyIds and their direct SpriteIds)
-    const CLASSIC_ENEMY_IDS = [
-      'enemy_scout_fighter',
-      'enemy_flank_interceptor',
-      'enemy_missile_corvette',
-      'enemy_heavy_gunship',
-      'enemy_light_tank',
-      'enemy_heavy_tank',
-      'enemy_shutter_bunker',
-      'enemy_aa_turret',
-      'enemy_gunboat',
-      'enemy_destroyer',
-      'enemy_heavy_landship',
-      'enemy_heavy_cruiser',
-      'enemy_super_bomber',
-      'enemy_heavy_turret',
-      'enemy_destructible_hangar',
-      'enemy_destructible_bridge',
-      'enemy_bomb_depot',
-      'enemy_red_blimp',
-      'enemy_retrofit_zeppelin',
-    ] as const;
+  it('Wave 2 Rem-2B / Phase C: every built-in Classic 10-Stage pack mounts its boss hull/part sprites AND resolves every emitted enemyId via resolveAvailableEnemySprite without giant heavy fallbacks within VRAM budgets', () => {
+    const classicOrder = CONTENT_REGISTRY.classicSectorOrder!;
+    const classicSectors = CONTENT_REGISTRY.classicSectors!;
+    expect(classicOrder).toHaveLength(10);
+
     const CLASSIC_DIRECT_SPRITE_IDS: readonly SpriteId[] = [
       'enemy_fighter_scout',
       'enemy_flank_interceptor',
@@ -319,25 +293,86 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
     const twoRtBytes = 2 * RENDER_W * RENDER_H * 4;
     try {
       expect(hybrid.coreVramBytes).toBe(5 * MB);
-      for (const stageId of CLASSIC_STAGE_IDS) {
+      for (const stageId of classicOrder) {
+        const stage = classicSectors[stageId];
+        expect(stage, `${stageId} in CONTENT_REGISTRY.classicSectors`).toBeDefined();
+        expect(stage.bossId, `${stageId} bossId`).not.toBeNull();
+
         const packId = resolveSectorPackId(stageId);
         hybrid.mountSectorPack(stageId, bakeSectorPack(packId, { includeNormals: false }));
         expect(hybrid.sectorVramBytes, `${stageId} sector VRAM`).toBe(3_407_872);
         expect(hybrid.atlasVramBytes, `${stageId} atlas VRAM <= 10 MB`).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
         expect(hybrid.vramBytes + twoRtBytes, `${stageId} total VRAM <= 22 MB`).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
 
+        // Mounted pack matches the stage's monotonic boss ladder & contains all boss hull/core/part/scar/animated sprites
+        const bossSpec = getBossVisualSpec(stage.bossId);
+        expect(bossSpec, `${stageId} boss visual spec for ${stage.bossId}`).not.toBeNull();
+        expect(getBossVisualSpecForSector(packId)?.bossId, `${stageId} pack ${packId} matches bossId`).toBe(stage.bossId);
+        expect(hybrid.has(bossSpec!.hullSpriteId), `${stageId} (${packId}): boss hull ${bossSpec!.hullSpriteId}`).toBe(true);
+        expect(hybrid.has(bossSpec!.splitHulkSpriteId), `${stageId} (${packId}): boss hulk ${bossSpec!.splitHulkSpriteId}`).toBe(true);
+        for (const part of bossSpec!.parts) {
+          expect(hybrid.has(part.liveSpriteId), `${stageId} (${packId}): boss part live ${part.liveSpriteId}`).toBe(true);
+          expect(hybrid.has(part.wreckedSpriteId), `${stageId} (${packId}): boss part wrecked ${part.wreckedSpriteId}`).toBe(true);
+        }
+        for (const coreSpec of bossSpec!.cores) {
+          expect(hybrid.has(coreSpec.lockedSpriteId), `${stageId}: core locked ${coreSpec.lockedSpriteId}`).toBe(true);
+          expect(hybrid.has(coreSpec.baySpriteId), `${stageId}: core bay ${coreSpec.baySpriteId}`).toBe(true);
+          expect(hybrid.has(coreSpec.exposedSpriteId), `${stageId}: core exposed ${coreSpec.exposedSpriteId}`).toBe(true);
+          if (coreSpec.shutter) {
+            expect(hybrid.has(coreSpec.shutter.leftSpriteId), `${stageId}: shutter L ${coreSpec.shutter.leftSpriteId}`).toBe(true);
+            expect(hybrid.has(coreSpec.shutter.rightSpriteId), `${stageId}: shutter R ${coreSpec.shutter.rightSpriteId}`).toBe(true);
+          }
+        }
+        for (const anim of bossSpec!.animatedLayers) {
+          for (const frame of anim.frames) {
+            expect(hybrid.has(frame), `${stageId}: boss anim frame ${frame}`).toBe(true);
+          }
+        }
+        for (const scar of bossSpec!.scarLayers) {
+          for (const tierSprite of scar.tierSprites) {
+            expect(hybrid.has(tierSprite), `${stageId}: boss scar ${tierSprite}`).toBe(true);
+          }
+        }
+
+        // Core universal sprites remain directly available across every Classic stage
         for (const spriteId of CLASSIC_DIRECT_SPRITE_IDS) {
           expect(hybrid.has(spriteId), `${stageId} (${packId}): ${spriteId} directly in Core + pack`).toBe(true);
         }
-        for (const enemyId of CLASSIC_ENEMY_IDS) {
-          const primary = ENEMY_SPRITES[enemyId]!;
-          expect(primary, `ENEMY_SPRITES[${enemyId}]`).toBeDefined();
-          expect(hybrid.has(primary), `${stageId}: ${enemyId} -> ${primary}`).toBe(true);
-          const turret = ENEMY_SPLIT_TURRETS[enemyId];
-          if (turret) {
-            expect(hybrid.has(turret.id), `${stageId}: ${enemyId} split turret ${turret.id}`).toBe(true);
+
+        // Every enemyId emitted in stage.segments[0].events resolves cleanly via resolveAvailableEnemySprite
+        // and non-heavy enemies NEVER fall back to giant heavy set-pieces
+        const scrollSeg = stage.segments[0];
+        expect(scrollSeg?.kind, `${stageId} segment 0 is scroll_map`).toBe('scroll_map');
+        if (scrollSeg && scrollSeg.kind === 'scroll_map') {
+          expect(scrollSeg.events.length, `${stageId} has scroll events`).toBeGreaterThan(0);
+          const emittedEnemyIds = new Set<string>();
+          for (const ev of scrollSeg.events) {
+            emittedEnemyIds.add(ev.enemyId);
+            if (ev.linkedTurrets && ev.linkedTurrets.length > 0) {
+              emittedEnemyIds.add('enemy_heavy_turret');
+            }
+          }
+          for (const enemyId of emittedEnemyIds) {
+            const primary = ENEMY_SPRITES[enemyId]!;
+            expect(primary, `${stageId}: ENEMY_SPRITES[${enemyId}]`).toBeDefined();
+            const def = ENEMIES[enemyId as keyof typeof ENEMIES];
+            expect(def, `${stageId}: ENEMIES[${enemyId}]`).toBeDefined();
+            const ground = def.layer === 'ground';
+            const resolved = resolveAvailableEnemySprite(hybrid, primary, enemyId, ground);
+            expect(hybrid.has(resolved), `${stageId} (${packId}): ${enemyId} -> ${resolved}`).toBe(true);
+            if (!GIANT_HEAVY_SET_PIECES.has(primary)) {
+              expect(
+                GIANT_HEAVY_SET_PIECES.has(resolved),
+                `${stageId}: non-heavy ${enemyId} must not fall back to giant heavy ${resolved}`,
+              ).toBe(false);
+            }
+            const turret = ENEMY_SPLIT_TURRETS[enemyId];
+            if (turret && CORE_SPRITE_ID_SET.has(turret.id)) {
+              expect(hybrid.has(turret.id), `${stageId}: ${enemyId} core split turret ${turret.id}`).toBe(true);
+            }
           }
         }
+
         hybrid.unmountSectorPack();
       }
 
@@ -364,6 +399,29 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
       }
     } finally {
       hybrid.destroy();
+    }
+  });
+
+  it('Phase C: PixiRenderer.mountRuntimeResources({ initialSectorId: "classic_s1" }) automatically binds AuthoredTileTerrainField with zero manual setActiveSectorTilemap call', () => {
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+      expect(renderer.currentSectorId).toBe('classic_s1');
+      expect(renderer.getTerrainField()).toBeInstanceOf(AuthoredTileTerrainField);
+
+      // Swapping to another built-in Classic stage also binds its built-in AuthoredTileTerrainField automatically
+      renderer.prepareSector('classic_s10', 0);
+      expect(renderer.currentSectorId).toBe('classic_s10');
+      expect(renderer.getTerrainField()).toBeInstanceOf(AuthoredTileTerrainField);
+
+      // Clearing a custom override via setActiveSectorTilemap(id) restores the built-in Classic AuthoredTileTerrainField
+      const customTilemap = CONTENT_REGISTRY.classicSectors!.classic_s1.tilemap!;
+      renderer.setActiveSectorTilemap('classic_s10', customTilemap);
+      expect(renderer.getTerrainField()).toBeInstanceOf(AuthoredTileTerrainField);
+      renderer.setActiveSectorTilemap('classic_s10');
+      expect(renderer.getTerrainField()).toBeInstanceOf(AuthoredTileTerrainField);
+    } finally {
+      renderer.dispose();
     }
   });
 

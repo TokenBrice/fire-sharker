@@ -26,7 +26,15 @@ import {
 } from '@content/display';
 import { ENEMIES } from '@content/enemies';
 import { isLiveryId, needsCoopLiveryContrastTrim } from '@content/liveries';
-import type { ActiveBoonEntry, AirframeId, LiveryId, SectorId, WingmanKind } from '@content/types';
+import { CONTENT_REGISTRY } from '@content/registry';
+import {
+  isClassicSectorId,
+  type ActiveBoonEntry,
+  type AirframeId,
+  type LiveryId,
+  type SectorId,
+  type WingmanKind,
+} from '@content/types';
 import { FX_SCALE, PILOT_SENTINEL_ID } from '@sim/constants';
 import type { EnemyBulletSlot, EnemySlot, PickupKind, PlayerShotSlot } from '@sim/state/pools';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
@@ -221,12 +229,12 @@ export const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
  */
 const CLASSIC_SECTOR_PACK_MAP: Readonly<Record<string, BiomeSectorId>> = {
   classic_s1: 'sec_1_emerald_foothills',
-  classic_s2: 'sec_2_azure_armada',
-  classic_s3: 'sec_3_foundry_rail',
-  classic_s4: 'sec_4_scorched_dune',
+  classic_s2: 'sec_1_emerald_foothills',
+  classic_s3: 'sec_2_azure_armada',
+  classic_s4: 'sec_3_foundry_rail',
   classic_s5: 'sec_2_azure_armada',
   classic_s6: 'sec_3_foundry_rail',
-  classic_s7: 'sec_5_frostbound_perimeter',
+  classic_s7: 'sec_4_scorched_dune',
   classic_s8: 'sec_4_scorched_dune',
   classic_s9: 'sec_5_frostbound_perimeter',
   classic_s10: 'sec_6_sky_citadel',
@@ -1861,8 +1869,8 @@ export class PixiRenderer {
   /**
    * Register or clear a 20-column authored/imported tilemap for `sectorId` (`classic_s1..classic_s10`
    * or Wave 3 authored core sectors). When `sectorId` is currently active, immediately binds the
-   * resulting `AuthoredTileTerrainField` (or restores the procedural field when `tilemap` is omitted)
-   * into `TerrainRibbon` & `LivingWorld` with ZERO extra VRAM.
+   * resulting `AuthoredTileTerrainField` (or restores the built-in Classic tilemap / procedural field
+   * when `tilemap` is omitted) into `TerrainRibbon` & `LivingWorld` with ZERO extra VRAM.
    */
   setActiveSectorTilemap(sectorId: BiomeSectorId | (string & {}), tilemap?: SectorTilemapDef): void {
     const prev = this.sectorTilemaps.get(sectorId);
@@ -1877,7 +1885,7 @@ export class PixiRenderer {
       this.terrainField instanceof AuthoredTileTerrainField
         ? this.terrainField.getScrollOriginPx()
         : this.pendingSectorOriginScrollPx;
-    this.terrainField = createTerrainFieldForSector(sectorId, tilemap);
+    this.terrainField = createTerrainFieldForSector(sectorId, this.resolveTilemapForSector(sectorId));
     if (this.terrainField instanceof AuthoredTileTerrainField) {
       this.terrainField.setScrollOriginPx(prevOriginPx);
     }
@@ -1889,8 +1897,15 @@ export class PixiRenderer {
     this.syncWaterFilterArea(0, 0);
   }
 
+  private resolveTilemapForSector(sectorId: BiomeSectorId | (string & {})): SectorTilemapDef | undefined {
+    return (
+      this.sectorTilemaps.get(sectorId) ??
+      (isClassicSectorId(sectorId) ? CONTENT_REGISTRY.classicSectors?.[sectorId]?.tilemap : undefined)
+    );
+  }
+
   private buildTerrainField(sectorId: BiomeSectorId | (string & {})): BiomeTerrainField {
-    return createTerrainFieldForSector(sectorId, this.sectorTilemaps.get(sectorId));
+    return createTerrainFieldForSector(sectorId, this.resolveTilemapForSector(sectorId));
   }
 
   /** Active `HybridSpriteAtlas` (if initialized without custom baked map), for diagnostics & tests. */
@@ -2825,7 +2840,9 @@ export class PixiRenderer {
       // Skip WaterFilter when water is completely occluded / dry:
       //  - S1 Boss concrete apron (`segmentIndex >= 7`)
       //  - S4 dry desert / bastion segments (`0`, `6`, `7`, and `5` once `scrollPx >= bastionStartWorldY + S4_OASIS_TRANSITION_PX`)
-      const isAuthoredTilemap = this.sectorTilemaps.has(this.activeSectorId);
+      const isAuthoredTilemap =
+        this.terrainField instanceof AuthoredTileTerrainField ||
+        this.resolveTilemapForSector(this.activeSectorId) !== undefined;
       const s4DryDesert =
         !isAuthoredTilemap &&
         biome.id === 'sun_canyon' &&

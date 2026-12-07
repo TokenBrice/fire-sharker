@@ -1053,8 +1053,6 @@ describe('Wave 2 Rem-2B — Classic HUD/Pause safety (P0-3) & Flight Deck campai
       updateSettings: vi.fn(noop),
       playUiCue: vi.fn(noop),
       setCampaignMode: vi.fn(noop),
-      importClassicRom: vi.fn(async () => true),
-      removeClassicRom: vi.fn(async () => undefined),
     };
   }
 
@@ -1134,16 +1132,13 @@ describe('Wave 2 Rem-2B — Classic HUD/Pause safety (P0-3) & Flight Deck campai
     expect(el.querySelector('[data-testid="resume-checkpoint"]')?.textContent).toContain('AZURE ARMADA');
   });
 
-  it('P1-4: keeps Flight Deck nav indices 0..14 untouched, mounts campaign pills as NavButtons >= 15 in campaign zone, and Enter switches campaign / triggers ROM picker without calling startSortie', () => {
+  it('P1-4 / Phase C: keeps Flight Deck nav indices 0..14 untouched, unlocks Classic 10-Stage immediately with contiguous campaign NavButtons >= 15, supports D-pad mode <-> campaign <-> submode <-> deck, and toggles campaign via Enter without calling startSortie', () => {
     const actions = makeSpiedActions();
-    const snap = makeHudSnapshot({
-      campaignMode: 'classic',
-      classicRomReady: true,
-      classicRomTitle: 'FIRE SHARK',
-      classicRomStageCount: 10,
-      classicRomSpawnCount: 3000,
+    const coreSnap = makeHudSnapshot({
+      campaignMode: 'core',
+      saveV3: withSaveV3({ threatRankUnlocked: true }),
     });
-    const el = mountUi(createElement(WeaponSelectOverlay, { snapshot: snap, actions }));
+    const el = mountUi(createElement(WeaponSelectOverlay, { snapshot: coreSnap, actions }));
 
     // Existing Flight Deck nav indices 0..14 are strictly untouched!
     expect(IDX_HANGAR).toBe(5);
@@ -1160,33 +1155,46 @@ describe('Wave 2 Rem-2B — Classic HUD/Pause safety (P0-3) & Flight Deck campai
     expect(Number(el.querySelector('[data-testid="open-options"]')?.getAttribute('data-nav-index'))).toBe(13);
     expect(Number(el.querySelector('[data-testid="open-controls"]')?.getAttribute('data-nav-index'))).toBe(14);
 
-    // Campaign pills & REMOVE are NavButtons in the 'campaign' zone with indices >= 15 (contiguous 0..17)
+    // Classic 10-Stage pill is IMMEDIATELY unlocked on boot — zero lock class and zero ROM controls!
     expect(TITLE_ZONES.campaign).toBeDefined();
     const corePill = el.querySelector<HTMLButtonElement>('[data-testid="campaign-mode-core"]')!;
     const classicPill = el.querySelector<HTMLButtonElement>('[data-testid="campaign-mode-classic"]')!;
-    const removeBtn = el.querySelector<HTMLButtonElement>('[data-testid="classic-rom-remove-btn"]')!;
+    expect(corePill).not.toBeNull();
+    expect(classicPill).not.toBeNull();
+    expect(classicPill.classList.contains('is-locked')).toBe(false);
+    expect(el.querySelector('[data-testid="classic-rom-file-input"]')).toBeNull();
+    expect(el.querySelector('[data-testid="classic-rom-import-btn"]')).toBeNull();
+    expect(el.querySelector('[data-testid="classic-rom-remove-btn"]')).toBeNull();
+    expect(el.querySelector('[data-testid="classic-rom-error"]')).toBeNull();
+    expect(el.querySelector('[data-testid="classic-rom-ext-hint"]')).toBeNull();
+    expect(el.querySelector('[data-testid="classic-campaign-badge"]')).toBeNull();
+
+    // Campaign pills sit in the 'campaign' zone at contiguous indices >= 15 (after 6 threat submode pills: 21, 22)
     expect(corePill.getAttribute('data-nav-zone')).toBe('campaign');
     expect(classicPill.getAttribute('data-nav-zone')).toBe('campaign');
-    expect(removeBtn.getAttribute('data-nav-zone')).toBe('campaign');
-    expect(Number(corePill.getAttribute('data-nav-index'))).toBe(15);
-    expect(Number(classicPill.getAttribute('data-nav-index'))).toBe(16);
-    expect(Number(removeBtn.getAttribute('data-nav-index'))).toBe(17);
+    const coreNavIdx = Number(corePill.getAttribute('data-nav-index'));
+    const classicNavIdx = Number(classicPill.getAttribute('data-nav-index'));
+    expect(coreNavIdx).toBeGreaterThanOrEqual(15);
+    expect(classicNavIdx).toBe(coreNavIdx + 1);
 
-    const allIndices = [...el.querySelectorAll<HTMLElement>('[data-nav-index]')]
-      .map((n) => Number(n.getAttribute('data-nav-index')))
-      .sort((a, b) => a - b);
-    expect(allIndices).toEqual(Array.from({ length: allIndices.length }, (_, i) => i));
+    const checkContiguous = () => {
+      const allIndices = [...el.querySelectorAll<HTMLElement>('[data-nav-index]')]
+        .map((n) => Number(n.getAttribute('data-nav-index')))
+        .sort((a, b) => a - b);
+      expect(allIndices).toEqual(Array.from({ length: allIndices.length }, (_, i) => i));
+    };
+    checkContiguous();
 
-    // Focus FIRE SHARKER (6 SECTORS) pill and press Enter -> selects 'core' mode and NEVER launches a sortie!
-    act(() => corePill.focus());
-    expect(document.activeElement).toBe(corePill);
+    // Pressing Enter on CLASSIC 10-STAGE selects 'classic' mode and NEVER launches a sortie!
+    act(() => classicPill.focus());
+    expect(document.activeElement).toBe(classicPill);
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     });
-    expect(actions.setCampaignMode).toHaveBeenCalledWith('core');
+    expect(actions.setCampaignMode).toHaveBeenCalledWith('classic');
     expect(actions.startSortie).not.toHaveBeenCalled();
 
-    // Directional up/down links navigate cleanly into and out of the campaign zone
+    // D-pad navigation cleanly traverses mode <-> campaign <-> submode <-> deck
     const rect = (x: number, y: number, w = 100, h = 28) => ({ x, y, w, h });
     const RECTS: Record<string, ReturnType<typeof rect>> = {
       'open-options': rect(900, 20),
@@ -1200,7 +1208,12 @@ describe('Wave 2 Rem-2B — Classic HUD/Pause safety (P0-3) & Flight Deck campai
       'preview-mode-6': rect(900, 90),
       'campaign-mode-core': rect(200, 130),
       'campaign-mode-classic': rect(380, 130),
-      'classic-rom-remove-btn': rect(560, 130),
+      'threat-rank-0': rect(200, 170, 40),
+      'threat-rank-1': rect(250, 170, 40),
+      'threat-rank-2': rect(300, 170, 40),
+      'threat-rank-3': rect(350, 170, 40),
+      'threat-rank-4': rect(400, 170, 40),
+      'threat-rank-5': rect(450, 170, 40),
       'weapon-wpn_spread': rect(120, 320),
       'weapon-wpn_flame': rect(340, 320),
       'weapon-wpn_beam': rect(560, 320),
@@ -1219,68 +1232,67 @@ describe('Wave 2 Rem-2B — Classic HUD/Pause safety (P0-3) & Flight Deck campai
           window.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true, cancelable: true }));
         });
       };
-      // From campaign core pill -> ArrowRight moves to classic pill -> ArrowRight moves to REMOVE
+      // From classic pill -> ArrowLeft moves to core pill -> ArrowRight returns to classic pill
+      tap('ArrowLeft');
+      expect(document.activeElement).toBe(corePill);
       tap('ArrowRight');
       expect(document.activeElement).toBe(classicPill);
-      tap('ArrowRight');
-      expect(document.activeElement).toBe(removeBtn);
-      // ArrowUp leaves campaign to mode; ArrowDown from campaign returns to deck (when submode empty)
+      // ArrowUp enters mode, ArrowDown returns to campaign, ArrowDown enters submode, ArrowDown enters deck
       tap('ArrowUp');
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('mode');
-      act(() => el.querySelector<HTMLButtonElement>('[data-testid="open-hangar"]')!.focus());
       tap('ArrowDown');
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('campaign');
       tap('ArrowDown');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('submode');
+      tap('ArrowDown');
       expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('deck');
+      // Reverse walk: deck -> submode -> campaign -> mode
+      tap('ArrowUp');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('submode');
+      tap('ArrowUp');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('campaign');
+      tap('ArrowUp');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('mode');
     } finally {
       rectSpy.mockRestore();
     }
 
-    // Re-render locked (no ROM imported): .is-locked class applied, .gen shown in extension hint,
-    // and pressing Enter on focused IMPORT ROM triggers the file input without launching a sortie!
-    const lockedSnap = makeHudSnapshot({
-      campaignMode: 'core',
-      classicRomReady: false,
-    });
-    act(() => root!.render(createElement(WeaponSelectOverlay, { snapshot: lockedSnap, actions })));
-    const lockedClassic = el.querySelector<HTMLButtonElement>('[data-testid="campaign-mode-classic"]')!;
-    expect(lockedClassic.classList.contains('is-locked')).toBe(true);
-    expect(el.querySelector('[data-testid="classic-rom-ext-hint"]')?.textContent).toContain('.GEN');
+    // Re-render with campaignMode: 'classic' (and fresh save without threatRankUnlocked):
+    // badge appears, indices are exactly 15 & 16, and Enter on FIRE SHARKER switches back to 'core' without launching!
+    const classicSnap = makeHudSnapshot({ campaignMode: 'classic' });
+    act(() => root!.render(createElement(WeaponSelectOverlay, { snapshot: classicSnap, actions })));
+    const badge = el.querySelector('[data-testid="classic-campaign-badge"]');
+    expect(badge).not.toBeNull();
+    expect(badge?.textContent).toContain('10 STAGES · TOAPLAN ARCADE');
 
-    const fileInput = el.querySelector<HTMLInputElement>('[data-testid="classic-rom-file-input"]')!;
-    const inputClickSpy = vi.spyOn(fileInput, 'click').mockImplementation(() => undefined);
-    const importBtn = el.querySelector<HTMLButtonElement>('[data-testid="classic-rom-import-btn"]')!;
-    act(() => importBtn.focus());
-    expect(document.activeElement).toBe(importBtn);
-    act(() => {
-      importBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-    });
-    expect(inputClickSpy).toHaveBeenCalledTimes(1);
-    expect(actions.startSortie).not.toHaveBeenCalled();
+    const corePillAfter = el.querySelector<HTMLButtonElement>('[data-testid="campaign-mode-core"]')!;
+    const classicPillAfter = el.querySelector<HTMLButtonElement>('[data-testid="campaign-mode-classic"]')!;
+    expect(Number(corePillAfter.getAttribute('data-nav-index'))).toBe(15);
+    expect(Number(classicPillAfter.getAttribute('data-nav-index'))).toBe(16);
+    checkContiguous();
 
-    // Also test window-level Enter while importBtn has activeElement focus
+    act(() => corePillAfter.focus());
+    expect(document.activeElement).toBe(corePillAfter);
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     });
-    expect(inputClickSpy).toHaveBeenCalledTimes(2);
+    expect(actions.setCampaignMode).toHaveBeenCalledWith('core');
     expect(actions.startSortie).not.toHaveBeenCalled();
-    inputClickSpy.mockRestore();
   });
 
-  it('exposes the Discard Checkpoint button on the Flight Deck when an unavailable Classic checkpoint exists in storage', () => {
+  it('keeps checkpoint and campaign NavButton indices strictly contiguous when a resumable Classic checkpoint is banked', () => {
     const actions = makeSpiedActions();
     const snap = makeHudSnapshot({
-      campaignMode: 'core',
-      classicRomReady: false,
-      hasResumableCheckpoint: false,
-      hasDiscardableCheckpoint: true,
-      checkpointSectorId: null,
+      campaignMode: 'classic',
+      hasResumableCheckpoint: true,
+      checkpointSectorId: 'classic_s5' as SectorId,
+      checkpointSectorName: 'JUNGLE RIVERFRONT',
     });
     const el = mountUi(createElement(WeaponSelectOverlay, { snapshot: snap, actions }));
-    expect(el.querySelector('[data-testid="resume-checkpoint"]')).toBeNull();
+    expect(el.querySelector('[data-testid="resume-checkpoint"]')?.textContent).toContain('JUNGLE RIVERFRONT');
     const discardBtn = el.querySelector<HTMLButtonElement>('[data-testid="discard-checkpoint"]');
     expect(discardBtn).not.toBeNull();
-    expect(el.querySelector('.fs-checkpoint-tag')?.textContent).toContain('ROM REQUIRED');
+    expect(el.querySelector('.fs-checkpoint-tag')?.textContent).toContain('CHECKPOINT BANKED');
 
     // Nav indices remain strictly contiguous with zero holes or duplicates.
     const navIndices = [...el.querySelectorAll<HTMLElement>('[data-nav-index]')]
