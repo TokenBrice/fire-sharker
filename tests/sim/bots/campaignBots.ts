@@ -1050,12 +1050,12 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
  * Re-frozen for Wave 3 final Core Sectors 1–6 Toaplan spline/formation/heavy-vehicle overhaul.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0xbdf226af,
-  sec_2_azure_armada: 0xf083c77f,
-  sec_3_foundry_rail: 0xc11a44f5,
-  sec_4_scorched_dune: 0x0c5fd469,
-  sec_5_frostbound_perimeter: 0x36c0e99b,
-  sec_6_sky_citadel: 0x6dc17797,
+  sec_1_emerald_foothills: 0xfa123b15,
+  sec_2_azure_armada: 0x9c103c7d,
+  sec_3_foundry_rail: 0xc9de2ffb,
+  sec_4_scorched_dune: 0x33e46a53,
+  sec_5_frostbound_perimeter: 0x6ce06a4d,
+  sec_6_sky_citadel: 0x7dcdec7b,
 };
 
 export interface SectorGoldenReplayOptions {

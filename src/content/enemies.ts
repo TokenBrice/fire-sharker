@@ -489,7 +489,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
 
   enemy_heavy_landship: {
     id: 'enemy_heavy_landship', layer: 'ground', surface: 'land', maxHpSub: 48_000, armorBps: 2_000,
-    hitboxRadiusFx: 5_632, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 3,
+    hitboxRadiusFx: 5_632, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 7,
     capacitorValue: 36_000, score: 1_800, explosionSize: 'large', medalCount: 3,
     tags: ['armor'],
     attacks: [
@@ -501,7 +501,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
 
   enemy_heavy_cruiser: {
     id: 'enemy_heavy_cruiser', layer: 'ground', surface: 'sea', maxHpSub: 54_000, armorBps: 2_000,
-    hitboxRadiusFx: 5_632, moveSpeedFx: 32, contactDamageSub: 200, salvageValue: 3,
+    hitboxRadiusFx: 5_632, moveSpeedFx: 32, contactDamageSub: 200, salvageValue: 7,
     capacitorValue: 40_000, score: 2_000, explosionSize: 'large', medalCount: 3,
     tags: ['armor'],
     attacks: [
@@ -513,7 +513,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
 
   enemy_super_bomber: {
     id: 'enemy_super_bomber', layer: 'air', maxHpSub: 60_000, armorBps: 1_500,
-    hitboxRadiusFx: 6_144, moveSpeedFx: 144, contactDamageSub: 200, salvageValue: 4,
+    hitboxRadiusFx: 6_144, moveSpeedFx: 144, contactDamageSub: 200, salvageValue: 10,
     capacitorValue: 48_000, score: 2_400, explosionSize: 'large', medalCount: 4,
     tags: ['aerial'],
     attacks: [
@@ -528,7 +528,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
 
   enemy_heavy_turret: {
     id: 'enemy_heavy_turret', layer: 'ground', surface: 'land', maxHpSub: 14_000, armorBps: 1_000,
-    hitboxRadiusFx: 2_560, moveSpeedFx: 0, contactDamageSub: 150, salvageValue: 1,
+    hitboxRadiusFx: 2_560, moveSpeedFx: 0, contactDamageSub: 150, salvageValue: 2,
     capacitorValue: 12_000, score: 650, explosionSize: 'medium', medalCount: 1,
     tags: ['armor'],
     attacks: [
@@ -540,7 +540,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
 
   enemy_destructible_hangar: {
     id: 'enemy_destructible_hangar', layer: 'ground', surface: 'land', maxHpSub: 24_000, armorBps: 1_000,
-    hitboxRadiusFx: 4_608, moveSpeedFx: 0, contactDamageSub: 150, salvageValue: 2,
+    hitboxRadiusFx: 4_608, moveSpeedFx: 0, contactDamageSub: 150, salvageValue: 4,
     capacitorValue: 20_000, score: 1_100, explosionSize: 'large', medalCount: 3,
     tags: ['structure'],
     attacks: [
