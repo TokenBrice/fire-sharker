@@ -5,16 +5,20 @@
 // Directory record, picks the ROM entry (`.md` / `.bin` / `.gen` / `.smd`, preferring
 // >= 512 KiB payloads) and decodes STORED (method 0) or DEFLATE (method 8) data with a
 // canonical-Huffman inflater. `.smd` 512-byte interleaved dumps are restored to raw `.md` layout.
+// Encrypted entries, oversized declarations, zip bombs, and truncated streams are rejected hard.
 
 const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
 const LOCAL_SIGNATURE = 0x04034b50;
+const ENCRYPTED_FLAG = 0x0001;
 const ROM_EXTENSIONS: readonly string[] = ['.md', '.bin', '.gen', '.smd'];
 const SMD_HEADER_BYTES = 512;
 const SMD_BLOCK_BYTES = 16384;
 
 /** Payload size that marks an entry as a full 512 KiB Mega Drive ROM. */
 export const PREFERRED_ROM_BYTES = 524_288;
+/** Hard cap on any ROM entry's declared or inflated payload (8 MiB), stopping zip bombs. */
+export const MAX_ROM_UNCOMPRESSED_BYTES = 8 * 1024 * 1024;
 
 export interface ExtractedRom {
   readonly bytes: Uint8Array;
@@ -22,6 +26,7 @@ export interface ExtractedRom {
 }
 
 interface CentralEntry {
+  readonly flags: number;
   readonly methodName: number;
   readonly compressedSize: number;
   readonly uncompressedSize: number;
@@ -45,7 +50,7 @@ function isZip(bytes: Uint8Array): boolean {
   return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
 }
 
-/** Restores a Super Magic Drive dump (512-byte header + even/odd interleaved 16 KiB blocks). */
+/** Restores a Super Magic Drive dump (512-byte header + odd/even interleaved 16 KiB blocks). */
 function deinterleaveSmd(bytes: Uint8Array): Uint8Array {
   if (bytes.length < SMD_HEADER_BYTES || bytes.length % SMD_BLOCK_BYTES !== SMD_HEADER_BYTES) return bytes;
   if (u8(bytes, 8) !== 0xaa || u8(bytes, 9) !== 0xbb) return bytes;
@@ -55,8 +60,10 @@ function deinterleaveSmd(bytes: Uint8Array): Uint8Array {
     const src = SMD_HEADER_BYTES + block * SMD_BLOCK_BYTES;
     const dst = block * SMD_BLOCK_BYTES;
     for (let i = 0; i < halfBlock; i++) {
-      out[dst + i * 2] = u8(bytes, src + i);
-      out[dst + i * 2 + 1] = u8(bytes, src + halfBlock + i);
+      // Hardware (Genesis Plus GX / MAME) SMD convention: the first 8 KiB of every 16 KiB block
+      // holds the ODD bytes and the second 8 KiB the EVEN bytes of the de-interleaved image.
+      out[dst + i * 2 + 1] = u8(bytes, src + i);
+      out[dst + i * 2] = u8(bytes, src + halfBlock + i);
     }
   }
   return out;
@@ -80,6 +87,7 @@ function readCentralEntry(bytes: Uint8Array, offset: number): { readonly entry: 
   for (let i = 0; i < nameLength; i++) name += String.fromCharCode(u8(bytes, offset + 46 + i));
   return {
     entry: {
+      flags: u16le(bytes, offset + 8),
       methodName: u16le(bytes, offset + 10),
       compressedSize: u32le(bytes, offset + 20),
       uncompressedSize: u32le(bytes, offset + 24),
@@ -101,6 +109,17 @@ function pickRomEntry(bytes: Uint8Array, offset: number, count: number): Central
   }
   const chosen = candidates.find((c) => c.uncompressedSize >= PREFERRED_ROM_BYTES) ?? candidates[0];
   if (!chosen) throw new Error('ROM zip: no .md / .bin / .gen / .smd entry found');
+  if ((chosen.flags & ENCRYPTED_FLAG) !== 0) {
+    throw new Error(`ROM zip: entry '${chosen.name}' is encrypted; password-protected archives are not supported`);
+  }
+  if (chosen.uncompressedSize === 0) {
+    throw new Error(`ROM zip: entry '${chosen.name}' declares an empty payload`);
+  }
+  if (chosen.uncompressedSize > MAX_ROM_UNCOMPRESSED_BYTES) {
+    throw new Error(
+      `ROM zip: entry '${chosen.name}' declares ${chosen.uncompressedSize} bytes, above the ${MAX_ROM_UNCOMPRESSED_BYTES}-byte safety limit`,
+    );
+  }
   return chosen;
 }
 
@@ -140,9 +159,14 @@ class BitReader {
     this.src = src;
   }
 
+  private nextByte(): number {
+    if (this.position >= this.src.length) throw new Error('DEFLATE: truncated stream (read past end of input)');
+    return this.src[this.position++]!;
+  }
+
   read(count: number): number {
     while (this.bits < count) {
-      this.buffer |= u8(this.src, this.position++) << this.bits;
+      this.buffer |= this.nextByte() << this.bits;
       this.bits += 8;
     }
     const value = this.buffer & ((1 << count) - 1);
@@ -157,7 +181,7 @@ class BitReader {
   }
 
   readByte(): number {
-    return u8(this.src, this.position++);
+    return this.nextByte();
   }
 }
 
@@ -252,16 +276,28 @@ function dynamicTables(reader: BitReader): HuffmanPair {
   return { lit: buildHuffman(lengths.subarray(0, litCount), litCount), dist: buildHuffman(lengths.subarray(litCount), distCount) };
 }
 
-/** Inflates a raw DEFLATE stream; `sizeHint` pre-sizes the output and 0 falls back to growth. */
-export function inflateDeflate(src: Uint8Array, sizeHint: number): Uint8Array {
+/**
+ * Inflates a raw DEFLATE stream. `expectedSize` is the ZIP-declared `uncompressedSize` (0 = unknown):
+ * it caps the output buffer so any expansion past the declaration throws immediately (zip bombs),
+ * and a short stream is rejected at end-of-stream.
+ */
+export function inflateRaw(src: Uint8Array, expectedSize: number): Uint8Array {
+  if (expectedSize > MAX_ROM_UNCOMPRESSED_BYTES) {
+    throw new Error(`DEFLATE: declared size ${expectedSize} above the ${MAX_ROM_UNCOMPRESSED_BYTES}-byte safety limit`);
+  }
+  const limit = expectedSize > 0 ? expectedSize : MAX_ROM_UNCOMPRESSED_BYTES;
   const reader = new BitReader(src);
-  let out = new Uint8Array(sizeHint > 0 ? sizeHint : 4096);
+  let out = new Uint8Array(expectedSize > 0 ? expectedSize : 4096);
   let written = 0;
   const reserve = (extra: number): void => {
+    if (written + extra > limit) {
+      throw new Error(`DEFLATE: output exceeds the declared ${limit}-byte limit (zip bomb)`);
+    }
     if (written + extra <= out.length) return;
-    const grown = new Uint8Array((written + extra) * 2);
-    grown.set(out.subarray(0, written));
-    out = grown;
+    const grown = (written + extra) * 2;
+    const next = new Uint8Array(grown > limit ? limit : grown);
+    next.set(out.subarray(0, written));
+    out = next;
   };
   for (;;) {
     const isFinal = reader.read(1);
@@ -296,6 +332,9 @@ export function inflateDeflate(src: Uint8Array, sizeHint: number): Uint8Array {
     }
     if (isFinal) break;
   }
+  if (expectedSize > 0 && written !== expectedSize) {
+    throw new Error(`DEFLATE: stream produced ${written} bytes, expected ${expectedSize}`);
+  }
   return written === out.length ? out : out.subarray(0, written);
 }
 
@@ -314,7 +353,7 @@ export function extractRomFromBytes(bytes: Uint8Array): ExtractedRom {
   if (entry.methodName === 0) {
     raw = payload.slice();
   } else if (entry.methodName === 8) {
-    raw = inflateDeflate(payload, entry.uncompressedSize);
+    raw = inflateRaw(payload, entry.uncompressedSize);
   } else {
     throw new Error(`ROM zip: unsupported compression method ${entry.methodName}`);
   }

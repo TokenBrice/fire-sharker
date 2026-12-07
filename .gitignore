@@ -8,3 +8,13 @@ test-results/
 # Tauri desktop shell build output (Rust target dir + CLI-generated capability schemas)
 src-tauri/target/
 src-tauri/gen/schemas/
+
+# Local ROM hygiene: player-supplied ROM images never belong in git (generic *.md stays tracked!)
+roms/
+*.smd
+*.gen
+*.rom
+Fire Shark*.zip
+Fire Shark*.md
+Same!*.zip
+Same!*.md
