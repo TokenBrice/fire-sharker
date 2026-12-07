@@ -63,6 +63,16 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
       'sec_5_frostbound',
       'sec_5_frostbound_perimeter',
       'sec_6_sky_citadel',
+      'classic_s1',
+      'classic_s2',
+      'classic_s3',
+      'classic_s4',
+      'classic_s5',
+      'classic_s6',
+      'classic_s7',
+      'classic_s8',
+      'classic_s9',
+      'classic_s10',
     ];
     expect(Object.keys(SECTOR_BIOME_MAP).sort()).toEqual([...expectedSectorKeys].sort());
     for (const secId of expectedSectorKeys) {
