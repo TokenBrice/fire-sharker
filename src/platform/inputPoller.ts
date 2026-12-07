@@ -91,17 +91,22 @@ const ACTION_BITS: Readonly<Record<Exclude<InputAction, 'pause'>, number>> = {
   autofireToggle: PLATFORM_INPUT_BIT.AUTOFIRE_TOGGLE,
 };
 
-/* Standard-mapping gamepad */
+/* Standard-mapping & Linux raw-evdev gamepad */
 export interface GamepadLike {
   readonly index: number;
   readonly connected: boolean;
   readonly buttons: readonly { readonly pressed: boolean; readonly value: number }[];
   readonly axes: readonly number[];
+  readonly mapping?: string;
+  readonly id?: string;
 }
 
 export const DEFAULT_STICK_DEADZONE = 0.25;
+export const ANALOG_TRIGGER_THRESHOLD = 0.15;
 export const GAMEPAD_PAUSE_BUTTON = 9;
-const GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
+export const RAW_GAMEPAD_PAUSE_BUTTON = 7;
+
+const STANDARD_GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
   12: PLATFORM_INPUT_BIT.UP,
   13: PLATFORM_INPUT_BIT.DOWN,
   14: PLATFORM_INPUT_BIT.LEFT,
@@ -109,14 +114,31 @@ const GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
   0: PLATFORM_INPUT_BIT.FIRE,
   7: PLATFORM_INPUT_BIT.FIRE,
   4: PLATFORM_INPUT_BIT.FOCUS,
+  5: PLATFORM_INPUT_BIT.FOCUS,
   6: PLATFORM_INPUT_BIT.FOCUS,
   1: PLATFORM_INPUT_BIT.BOMB,
   2: PLATFORM_INPUT_BIT.BOMB,
-  5: PLATFORM_INPUT_BIT.SWAP,
-  3: PLATFORM_INPUT_BIT.SWAP,
-  10: PLATFORM_INPUT_BIT.ACTIVE,
+  3: PLATFORM_INPUT_BIT.ACTIVE,
   8: PLATFORM_INPUT_BIT.ACTIVE,
+  10: PLATFORM_INPUT_BIT.ACTIVE,
 };
+
+const RAW_GAMEPAD_BUTTON_BITS: Readonly<Record<number, number>> = {
+  12: PLATFORM_INPUT_BIT.UP,
+  13: PLATFORM_INPUT_BIT.DOWN,
+  14: PLATFORM_INPUT_BIT.LEFT,
+  15: PLATFORM_INPUT_BIT.RIGHT,
+  0: PLATFORM_INPUT_BIT.FIRE,
+  1: PLATFORM_INPUT_BIT.BOMB,
+  2: PLATFORM_INPUT_BIT.BOMB,
+  3: PLATFORM_INPUT_BIT.ACTIVE,
+  4: PLATFORM_INPUT_BIT.FOCUS,
+  5: PLATFORM_INPUT_BIT.FOCUS,
+  6: PLATFORM_INPUT_BIT.ACTIVE,
+};
+
+const TRIGGER_CAL_LT = 1 << 0;
+const TRIGGER_CAL_RT = 1 << 1;
 
 /* 2P input sources */
 export type InputSource = 'keyboard' | `gamepad:${number}`;
@@ -159,11 +181,17 @@ const defaultGetGamepads = (): readonly (GamepadLike | null)[] =>
     ? navigator.getGamepads()
     : [];
 
-function readPadButtons(pad: GamepadLike): number {
+function isStandardMapping(pad: GamepadLike): boolean {
+  return pad.mapping === undefined || pad.mapping === 'standard';
+}
+
+function readPadButtons(pad: GamepadLike, isStandard: boolean): number {
   let mask = 0;
   for (let i = 0; i < pad.buttons.length && i < 32; i++) {
     const button = pad.buttons[i];
-    if (button && (button.pressed || button.value > 0.5)) mask |= 1 << i;
+    if (!button) continue;
+    const threshold = isStandard && (i === 6 || i === 7) ? ANALOG_TRIGGER_THRESHOLD : 0.5;
+    if (button.pressed || button.value > threshold) mask |= 1 << i;
   }
   return mask;
 }
@@ -205,6 +233,8 @@ export class InputPoller {
   private readonly padSuppressedButtons = new Map<number, number>();
   /** Latest held sim-bitmask per pad (buttons + stick). */
   private readonly padHeld = new Map<number, number>();
+  /** Per-pad raw-evdev trigger calibration bitmask (bit 0 = LT axes[2], bit 1 = RT axes[5] seen < -0.5). */
+  private readonly padTriggerCalibrated = new Map<number, number>();
   private readonly latchedEdges: [number, number] = [0, 0];
   private lastInputEventMs = -1;
   private target: Window | null = null;
@@ -251,9 +281,9 @@ export class InputPoller {
   }
 
   /**
-   * In `'solo'` mode, P1 receives inputs from BOTH keyboard and the first connected
-   * gamepad so a single USB controller flies P1 immediately. In `'coop'` mode,
-   * P1 and P2 strictly read their distinct assigned sources.
+   * In `'solo'` mode, P1 receives inputs from keyboard AND all connected gamepads
+   * so controllers shifted to OS slot 2+ by virtual Linux HID devices work seamlessly.
+   * In `'coop'` mode, P1 and P2 strictly read their distinct assigned sources.
    */
   setMode(mode: 'solo' | 'coop'): void {
     this.mode = mode;
@@ -405,6 +435,7 @@ export class InputPoller {
       this.padPrevButtons.delete(index);
       this.padSuppressedButtons.delete(index);
       this.padHeld.delete(index);
+      this.padTriggerCalibrated.delete(index);
       this.onPadDisconnected(index);
       hotPlugged = true;
     }
@@ -424,7 +455,9 @@ export class InputPoller {
   }
 
   private samplePad(pad: GamepadLike): void {
-    const raw = readPadButtons(pad);
+    const isStandard = isStandardMapping(pad);
+    const buttonBits = isStandard ? STANDARD_GAMEPAD_BUTTON_BITS : RAW_GAMEPAD_BUTTON_BITS;
+    const raw = readPadButtons(pad, isStandard);
     const suppressed = this.padSuppressedButtons.get(pad.index) ?? 0;
     const pressed = raw & ~suppressed;
     // Releasing a suppressed button lifts its suppression.
@@ -437,20 +470,22 @@ export class InputPoller {
     let edgeBits = 0;
     for (let button = 0; button < 32; button++) {
       if ((pressed & (1 << button)) === 0) continue;
-      held |= GAMEPAD_BUTTON_BITS[button] ?? 0;
+      held |= buttonBits[button] ?? 0;
       if ((rising & (1 << button)) !== 0) {
-        if (button === GAMEPAD_PAUSE_BUTTON) {
+        const isPause = button === GAMEPAD_PAUSE_BUTTON || (!isStandard && button === RAW_GAMEPAD_PAUSE_BUTTON);
+        if (isPause) {
           if (this.onPauseToggle) this.onPauseToggle();
         } else {
-          edgeBits |= GAMEPAD_BUTTON_BITS[button] ?? 0;
+          edgeBits |= buttonBits[button] ?? 0;
         }
       }
     }
     if (!this.combatCaptureEnabled) {
+      if (!isStandard) this.readRawAxesAndCalibrate(pad, false);
       this.padHeld.set(pad.index, 0);
       return;
     }
-    held |= this.readAxes(pad.axes);
+    held |= isStandard ? this.readAxes(pad.axes) : this.readRawAxesAndCalibrate(pad, true);
     this.padHeld.set(pad.index, held);
 
     if (rising !== 0) this.lastInputEventMs = this.now();
@@ -469,6 +504,38 @@ export class InputPoller {
     if (x > this.deadzone) bits |= PLATFORM_INPUT_BIT.RIGHT;
     if (y < -this.deadzone) bits |= PLATFORM_INPUT_BIT.UP;
     if (y > this.deadzone) bits |= PLATFORM_INPUT_BIT.DOWN;
+    return bits;
+  }
+
+  private readRawAxesAndCalibrate(pad: GamepadLike, includeHeld: boolean): number {
+    const axes = pad.axes;
+    let cal = this.padTriggerCalibrated.get(pad.index) ?? 0;
+    const ltVal = axes.length > 2 ? axes[2] : undefined;
+    const rtVal = axes.length > 5 ? axes[5] : undefined;
+    if (ltVal !== undefined && Number.isFinite(ltVal) && ltVal < -0.5) cal |= TRIGGER_CAL_LT;
+    if (rtVal !== undefined && Number.isFinite(rtVal) && rtVal < -0.5) cal |= TRIGGER_CAL_RT;
+    if (cal !== 0) this.padTriggerCalibrated.set(pad.index, cal);
+    if (!includeHeld) return 0;
+
+    let bits = this.readAxes(axes);
+    if (ltVal !== undefined && Number.isFinite(ltVal)) {
+      const ltPressed = (cal & TRIGGER_CAL_LT) !== 0 ? ltVal > -0.65 : ltVal > 0.25;
+      if (ltPressed) bits |= PLATFORM_INPUT_BIT.FOCUS;
+    }
+    if (rtVal !== undefined && Number.isFinite(rtVal)) {
+      const rtPressed = (cal & TRIGGER_CAL_RT) !== 0 ? rtVal > -0.65 : rtVal > 0.25;
+      if (rtPressed) bits |= PLATFORM_INPUT_BIT.FIRE;
+    }
+    const hatX = axes.length > 6 ? axes[6] : undefined;
+    const hatY = axes.length > 7 ? axes[7] : undefined;
+    if (hatX !== undefined && Number.isFinite(hatX)) {
+      if (hatX < -0.5) bits |= PLATFORM_INPUT_BIT.LEFT;
+      if (hatX > 0.5) bits |= PLATFORM_INPUT_BIT.RIGHT;
+    }
+    if (hatY !== undefined && Number.isFinite(hatY)) {
+      if (hatY < -0.5) bits |= PLATFORM_INPUT_BIT.UP;
+      if (hatY > 0.5) bits |= PLATFORM_INPUT_BIT.DOWN;
+    }
     return bits;
   }
 
@@ -584,8 +651,7 @@ export class InputPoller {
 
   private pilotForSource(source: InputSource): PilotIndex | null {
     if (this.mode === 'solo') {
-      if (source === 'keyboard') return 0;
-      if (this.p1Source === source || this.p2Source === source) return 0;
+      if (source === 'keyboard' || gamepadIndexOf(source) !== null) return 0;
       return null;
     }
     if (this.p1Source === source) return 0;
@@ -628,7 +694,10 @@ export class InputPoller {
     let mask = 0;
     if (this.mode === 'solo') {
       if (pilot === 0) {
-        mask = this.readKeyboardMask() | this.readSourceMask(this.p1Source) | this.readSourceMask(this.p2Source);
+        mask = this.readKeyboardMask();
+        for (const held of this.padHeld.values()) {
+          mask |= held;
+        }
       }
     } else {
       const source = pilot === 0 ? this.p1Source : this.p2Source;
