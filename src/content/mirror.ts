@@ -127,10 +127,10 @@ export const MIRROR_NODES: Readonly<Record<MirrorNodeId, MirrorNodeDef>> = {
     id: 'mirror_ordnance_bay',
     name: 'Expanded Ordnance Bay',
     shortName: 'ORDNANCE BAY',
-    description: 'Carry additional starting and maximum Smart Bombs.',
+    description: 'Expand the Smart Bomb bay: R1 adds +1 Max Smart Bomb, R2 adds +1 Starting Smart Bomb (0/0 on Volt-Seeker).',
     maxRank: 2,
     costs: [200, 400],
-    rankSummaries: ['+1 Starting & Max Smart Bomb', '+2 Starting & Max Smart Bombs'],
+    rankSummaries: ['+1 Max Smart Bomb (2 -> 3 standard, 3 -> 4 Ironclad)', '+1 Starting Smart Bomb (2/3 standard, 3/4 Ironclad)'],
     dpsBonusBps: 0,
   },
 } as const;

@@ -29,6 +29,7 @@ import {
   BOMB_FRAG_GRAZE_DIRECT,
   BOMB_MAX_HOLD_TICKS,
   BOMB_POST_BLAST_IFRAMES_TICKS,
+  BOSS_BOMB_DAMAGE_COOLDOWN_TICKS,
   BOSS_CORE_ARMOR_MULT_BPS,
   BOSS_RESERVED_SLOTS,
   BPS_ONE,
@@ -37,6 +38,8 @@ import {
   CHILL_MAX_TICKS,
   DEATHBOMB_WINDOW_TICKS,
   DEATH_CLEAR_RADIUS_FX,
+  FLAMER_POINT_BLANK_BONUS_BPS,
+  FLAMER_POINT_BLANK_RADIUS_FX,
   FX_SCALE,
   MAX_ARC_BOLTS_PER_PILOT,
   PILOT_SENTINEL_ID,
@@ -212,6 +215,7 @@ const TEMPEST_CHAIN_RADIUS_FX = 14_336; // 56 px
 const GRAZE_SPARK_RADIUS_FX = 12_288; // 48 px
 const GRAZE_SPARK_DAMAGE_SUB = 1_200;
 const SEEKER_PROXIMITY_RADIUS_FX = 4_608; // 18 px
+const SEEKER_BREACH_SPLASH_RADIUS_FX = 4_608; // 18 px (`ham1_seeker_breach` passive non-boss splash)
 const FLAME_ARMOR_MELT_RADIUS_FX = 24_576; // 96 px (25% Close Armor-Melt on e.armorBps)
 const FLAME_ARMOR_MELT_PEN_BPS = 2_500;
 const WILDFIRE_SPREAD_RADIUS_FX = 11_264; // 44 px
@@ -523,6 +527,12 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
       ? scaleBps(bossDef.bombDamageCapSub, loadoutCapBps)
       : p.loadout.bombBossDamageCapSub;
   let bossBudget = bossCapSub;
+  // Boss bomb anti-cheese: inside the 240t window after the last bomb damaged a boss part, later
+  // bombs keep the full bullet wipe & i-frames (and still hit non-boss adds) but deal 0 boss damage.
+  const bombCooldownActive =
+    boss.active && world.tick - boss.lastBombDamageTick < BOSS_BOMB_DAMAGE_COOLDOWN_TICKS;
+  if (bombCooldownActive) bossBudget = 0;
+  let bossDamageDealt = 0;
   const coreArmorMult = bossCoreArmorMultBps(world, registry);
   const enemies = world.pools.enemies;
   const isCore = (e: EnemySlot): boolean => e.bossPartId !== null && isBossCoreUid(boss, e.uid);
@@ -538,6 +548,7 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     e.hpSub -= spent;
     e.lastHitSource = 'bomb';
     bossBudget -= spent;
+    bossDamageDealt += spent;
     if (e.hpSub <= 0) {
       recordPilotKill(world, p);
       setPendingKillWeaponLevel(world, e.uid, 0);
@@ -553,6 +564,7 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     const dealt = minInt(maxDealt, e.hpSub);
     e.hpSub -= dealt;
     e.lastHitSource = 'bomb';
+    bossDamageDealt += dealt;
     if (e.hpSub <= 0) setPendingKillWeaponLevel(world, e.uid, 0);
     if (e.hpSub > 0) {
       bossBudget = 0;
@@ -565,6 +577,21 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
       bossBudget = 0;
     }
   }
+  // Cooldown clink: the blast rings off the armored core(s) so the 0-damage bomb still reads crisply.
+  if (bombCooldownActive) {
+    for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+      const e = at(enemies, i);
+      if (!e.active || e.hpSub <= 0 || !isCore(e)) continue;
+      const clink = pushEvent(world.events, 'enemy_hit', world.tick, p.pilot);
+      if (clink !== null) {
+        clink.armored = true;
+        clink.xFx = e.x;
+        clink.yFx = e.y;
+        clink.value = e.uid;
+      }
+    }
+  }
+  if (bossDamageDealt > 0) boss.lastBombDamageTick = world.tick;
   // Pass 3 — every other vulnerable enemy takes a flat hit (closed shutter bunkers are invulnerable).
   for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const e = at(enemies, i);
@@ -2459,6 +2486,17 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
         }
       }
 
+      // `ham2_flamer_dragon_focus` (Point-Blank Dragon Core): static center flames (shotClass 1) deal
+      // +22% to foes within 120 px of the muzzle (still bounded by the Hades boss-part bucket below).
+      if (
+        s.weaponId === 'wpn_flamer' &&
+        s.shotClass === 1 &&
+        (s.hammerFlags & HAMMER_FLAG.FLAMER_DRAGON_FOCUS) !== 0 &&
+        fxWithinRadius(s.originX, s.originY, e.x, e.y, FLAMER_POINT_BLANK_RADIUS_FX)
+      ) {
+        dmg = scaleBps(dmg, BPS_ONE + FLAMER_POINT_BLANK_BONUS_BPS);
+      }
+
       // Progressive pierce attenuation on hits beyond base weapon's innate pierce count.
       if (extraPierceDamageBps !== null && s.hitUids.length > basePierce) {
         dmg = scaleBps(dmg, extraPierceDamageBps);
@@ -2646,14 +2684,20 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
           );
         }
 
-        // `ham1_seeker_breach`: Focus-locked seeker splash (16 px non-boss).
-        if ((s.hammerFlags & HAMMER_FLAG.SEEKER_BREACH) !== 0 && s.armorPenBps > 0 && s.turnRateAng > 0) {
+        // `ham1_seeker_breach`: Heavy Cruise Seekers (shotClass 3) and every Lv 1-2 volley seeker passively splash (18 px non-boss).
+        if (
+          (s.hammerFlags & HAMMER_FLAG.SEEKER_BREACH) !== 0 &&
+          !s.isShrapnel &&
+          !s.isWingman &&
+          s.turnRateAng > 0 &&
+          (s.shotClass === 3 || s.weaponLevel <= 2)
+        ) {
           applyNonBossAoePulse(
             world,
             shooter,
             e.x,
             e.y,
-            4_096,
+            SEEKER_BREACH_SPLASH_RADIUS_FX,
             scaleBps(dmg, 2_500),
             'splash',
             registry,

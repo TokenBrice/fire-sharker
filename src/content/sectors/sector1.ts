@@ -210,8 +210,8 @@ export const SECTOR_1: SectorDef = {
           path: 'straight', coopOnly: true },
         { atTick: 490, enemyId: 'enemy_light_tank', count: 2, spacingTicks: 60,
           xFracBps: 3_500, xStepBps: 4_000, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        // Bomb Depot -> guaranteed Bomb pickup.
-        { atTick: 570, enemyId: 'enemy_bomb_depot', count: 1, spacingTicks: 0,
+        // Fuel Depot (v0.6: Bomb Depots only in Sectors 2, 4, 6).
+        { atTick: 570, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 4_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 600, enemyId: 'enemy_infantry_squad', count: 1, spacingTicks: 0,
           xFracBps: 8_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },

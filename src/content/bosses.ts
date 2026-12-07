@@ -1,12 +1,12 @@
 // Fire Sharker v0.5 — declarative boss content tables (6 unique boss archetypes).
 //
-// Mathematically derived solo HP curve (4.5% bombDamageCapSub per boss):
-//   S1 Colossus:           6,800 HP (4,200 core + 4 x 650)                -> bomb cap  30,600 SubHp
-//   S2 Azure Dreadnought: 10,400 HP (5,800 core + 4 x 800 + 2 x 700)      -> bomb cap  46,800 SubHp
-//   S3 Rail-Fortress:     14,400 HP (8,400 core + 4 x 1,500)              -> bomb cap  64,800 SubHp
-//   S4 Twin Leviathan:    16,200 HP (2 x 5,100 cores + 4 x 1,500)         -> bomb cap  72,900 SubHp
-//   S5 Cryo-Carrier:      20,400 HP (11,600 core + 4 x 1,400 + 2 x 1,600) -> bomb cap  91,800 SubHp
-//   S6 Airborne Otakebi:  24,800 HP (12,400 core + 4 x 1,600 + 2 x 3,000) -> bomb cap 111,600 SubHp
+// Mathematically derived solo HP curve (3.5% bombDamageCapSub per boss):
+//   S1 Colossus:           6,800 HP (4,200 core + 4 x 650)                -> bomb cap  23,800 SubHp
+//   S2 Azure Dreadnought: 10,400 HP (5,800 core + 4 x 800 + 2 x 700)      -> bomb cap  36,400 SubHp
+//   S3 Rail-Fortress:     14,400 HP (8,400 core + 4 x 1,500)              -> bomb cap  50,400 SubHp
+//   S4 Twin Leviathan:    16,200 HP (2 x 5,100 cores + 4 x 1,500)         -> bomb cap  56,700 SubHp
+//   S5 Cryo-Carrier:      20,400 HP (11,600 core + 4 x 1,400 + 2 x 1,600) -> bomb cap  71,400 SubHp
+//   S6 Airborne Otakebi:  24,800 HP (12,400 core + 4 x 1,600 + 2 x 3,000) -> bomb cap  86,800 SubHp
 import {
   BOSS_CORE_ARMOR_MULT_BPS,
   COOP_BOSS_HP_SCALE_BPS,
@@ -28,7 +28,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: SECTOR1_BOSS_TIMEOUT_TICKS,
-    bombDamageCapSub: 30_600,
+    bombDamageCapSub: 23_800,
     extendOnDefeat: false,
     motion: { kind: 'patrol_sine', amplitudeFx: 14_336, periodTicks: 512 },
     phaseTrigger: 'core_hp',
@@ -223,7 +223,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: 5_400,
-    bombDamageCapSub: 46_800,
+    bombDamageCapSub: 36_400,
     extendOnDefeat: true,
     motion: { kind: 'patrol_sine', amplitudeFx: 12_288, periodTicks: 512 },
     phaseTrigger: 'core_hp',
@@ -447,7 +447,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: 5_100,
-    bombDamageCapSub: 64_800,
+    bombDamageCapSub: 50_400,
     extendOnDefeat: false,
     // Locked to the 3 steel tracks: X = {68, 135, 202} px -> {17_408, 34_560, 51_712} Fx.
     motion: {
@@ -647,7 +647,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: 5_400,
-    bombDamageCapSub: 72_900,
+    bombDamageCapSub: 56_700,
     extendOnDefeat: true,
     motion: { kind: 'twin_orbit', amplitudeFx: 8_192, periodTicks: 512, separationFx: 0 },
     phaseTrigger: 'core_hp',
@@ -927,7 +927,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: 5_100,
-    bombDamageCapSub: 91_800,
+    bombDamageCapSub: 71_400,
     extendOnDefeat: false,
     motion: {
       kind: 'waypoints',
@@ -1181,7 +1181,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: 5_400,
-    bombDamageCapSub: 111_600,
+    bombDamageCapSub: 86_800,
     extendOnDefeat: false,
     motion: { kind: 'patrol_sine', amplitudeFx: 11_264, periodTicks: 480, verticalAmpFx: 1_536 },
     phaseTrigger: 'parts_destroyed',

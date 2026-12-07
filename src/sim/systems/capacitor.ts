@@ -1,11 +1,12 @@
 /**
  * Capacitor economy: every credit source funnels through `creditCapacitor`, which
  * applies the loadout rate modifier and routes units either into the shield-charge
- * gauge (clamped at 100%) or, when all charges are held, 1:1 into bomb fragments.
+ * gauge (clamped at 100%) or, when all charges are held, `BOMB_OVERFLOW_RATE_BPS` (25%)
+ * of the scaled units into bomb fragments. Passive `trickle` never feeds bomb fragments.
  */
 import { getActiveBoonValue } from '@content/boons';
 import { LOADOUT_FLAG } from '@content/types';
-import { BPS_ONE, GAUGE_FULL, MAX_CAPACITOR_BONUS_BPS } from '@sim/constants';
+import { BOMB_OVERFLOW_RATE_BPS, BPS_ONE, GAUGE_FULL, MAX_CAPACITOR_BONUS_BPS } from '@sim/constants';
 import { clampInt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import type { PlayerState, WorldState } from '@sim/state/world';
@@ -15,8 +16,12 @@ export type CapSource = 'trickle' | 'graze' | 'kill' | 'medal' | 'close_kill' | 
 const GRAZE_OVERCHARGE_BPS = 2_500;
 const MIN_CAPACITOR_BONUS_BPS = -9_000;
 
-/** Routes raw units into the bomb-fragment gauge, minting whole bombs at `GAUGE_FULL`. */
+/** Routes raw units into the bomb-fragment gauge, minting whole bombs at `GAUGE_FULL`. A pilot without a bomb bay (Volt-Seeker) never holds fragments. */
 function routeBombFragments(world: WorldState, p: PlayerState, units: number): void {
+  if (p.loadout.maxBombs <= 0) {
+    p.bombFragmentGauge = 0;
+    return;
+  }
   p.bombFragmentGauge += units;
   while (p.bombFragmentGauge >= GAUGE_FULL && p.bombs < p.loadout.maxBombs) {
     p.bombFragmentGauge -= GAUGE_FULL;
@@ -35,8 +40,9 @@ export function addBombFragments(world: WorldState, p: PlayerState, rawUnits: nu
 /**
  * Credits `rawUnits` to pilot `p`. Returns the units actually added (0 when gated).
  * While charges remain the capacitor gauge fills up to `GAUGE_FULL`; with a full
- * shield the same units flow 1:1 into bomb fragments. `extraBonusBps` is a source-specific
- * rate bonus that joins the loadout bonus under the same +50% ceiling (never on the Phantom).
+ * shield `BOMB_OVERFLOW_RATE_BPS` (25%) of the scaled units flow into bomb fragments
+ * (never from passive `trickle`, never for a pilot without a bomb bay). `extraBonusBps` is a
+ * source-specific rate bonus that joins the loadout bonus under the same +50% ceiling (never on the Phantom).
  */
 export function creditCapacitor(
   world: WorldState,
@@ -73,8 +79,11 @@ export function creditCapacitor(
   if (scaled <= 0) return 0;
 
   if (p.shieldCharges >= p.loadout.maxShieldCharges) {
-    routeBombFragments(world, p, scaled);
-    return scaled;
+    // Passive trickle never feeds bomb fragments; a pilot without a bomb bay (Volt-Seeker) never mints phantom fragments.
+    if (source === 'trickle' || p.loadout.maxBombs <= 0) return 0;
+    const overflowUnits = scaleBps(scaled, BOMB_OVERFLOW_RATE_BPS);
+    routeBombFragments(world, p, overflowUnits);
+    return overflowUnits;
   }
   const next = minInt(p.capacitorGauge + scaled, GAUGE_FULL);
   const added = maxInt(0, next - p.capacitorGauge);
