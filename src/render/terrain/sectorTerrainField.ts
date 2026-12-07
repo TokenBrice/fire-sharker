@@ -41,6 +41,7 @@ import {
   type BiomeTerrainField,
   type BridgeKind,
   type PaintTerraceRowsParams,
+  type SectorTilemapDef,
   type SurfaceKind,
   type TerrainBridgeAnchor,
   type TerrainCanopyStamp,
@@ -57,11 +58,14 @@ export {
   smoothstep,
   worldYToScreenY,
 };
+import { AuthoredTileTerrainField } from './authoredTileField';
 import { Sector2OceanField } from './sector2Ocean';
 import { Sector3FoundryField } from './sector3Foundry';
 import { Sector4DuneField } from './sector4Dune';
 import { Sector5ArcticField } from './sector5Arctic';
 import { Sector6SkyField } from './sector6Sky';
+
+export { AuthoredTileTerrainField };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Layout constants (logical 270×360 playfield pixels)
@@ -1244,8 +1248,27 @@ export function unregisterTerrainFieldFactory(sectorId: BiomeSectorId | (string 
 /** Instantiate the active `BiomeTerrainField` for any campaign sector (defaults to `Sector1TerrainField`). */
 export function getTerrainFieldForSector(
   sectorId: BiomeSectorId | (string & {}),
+  tilemap?: SectorTilemapDef,
 ): BiomeTerrainField {
+  if (tilemap !== undefined) {
+    return new AuthoredTileTerrainField(sectorId, tilemap);
+  }
   const factory = TERRAIN_FIELD_FACTORIES.get(sectorId);
   if (factory) return factory(sectorId);
   return new Sector1TerrainField(sectorId);
+}
+
+/**
+ * Create the active `BiomeTerrainField` for a sector: returns an `AuthoredTileTerrainField`
+ * whenever an authored/imported 20-column `tilemap` is supplied, and falls back cleanly to
+ * the procedural S1–S6 sector terrain field otherwise.
+ */
+export function createTerrainFieldForSector(
+  sectorId: BiomeSectorId | (string & {}),
+  tilemap?: SectorTilemapDef,
+): BiomeTerrainField {
+  if (tilemap !== undefined) {
+    return new AuthoredTileTerrainField(sectorId, tilemap);
+  }
+  return getTerrainFieldForSector(sectorId);
 }
