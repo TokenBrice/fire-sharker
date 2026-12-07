@@ -301,31 +301,98 @@ function sampleForestFloorHex(
   colLocalX: number,
   localYTop: number,
   tileH2x: number,
+  nForest: boolean,
+  sForest: boolean,
+  wForest: boolean,
+  eForest: boolean,
   pal: BiomePalette,
+  sunDir: readonly [number, number],
 ): number {
-  // Subtle organic bough-shadow & sunlit needle dappling under L0d circular pine canopies
-  const cx = 12.5;
-  const cy = tileH2x * 0.48;
-  const dx = colLocalX - cx;
-  const dy = localYTop - cy;
-  const distNorm = Math.sqrt(dx * dx + dy * dy) / 14.5;
-  const needle = (ihash(spx, worldRow2x) - 0.5) * 0.18;
-  const grove = vnoise(slx * 0.16 + 7, wy * 0.16 - 5);
-  const sunDapple = dx * -0.02 + dy * -0.02;
-  const shade = 0.54 - distNorm * 0.34 + (grove - 0.5) * 0.32 + sunDapple + needle;
+  // Lush Toaplan-grade multi-crown pine/jungle canopy clusters painted directly onto L0c_Terrace
+  // so dense forests across all 6 biomes look richly foliated even beyond the 80-sprite L0d pool.
+  const hScale = tileH2x / 32;
+  const shadowOffX = -sunDir[0] * 3.4;
+  const shadowOffY = -sunDir[1] * 3.4;
 
-  if (distNorm > 0.92 && dx > 2 && dy > 2) {
-    return pal.canopyFloor;
+  // Deterministic tile-local tree crown clusters (asymmetric in colLocalX for clean 0x80 H-flip)
+  // plus seamless edge-bridging crowns whenever adjacent tiles are also forest.
+  let bestDepth = -1;
+  let bestDx = 0;
+  let bestDy = 0;
+  let inShadow = false;
+
+  const evalCrown = (cx: number, cy: number, r: number, phase: number): void => {
+    const dx = colLocalX - cx;
+    const dy = localYTop - cy;
+    const d2 = dx * dx + dy * dy;
+    const maxR = r + 1.4;
+    if (d2 <= maxR * maxR) {
+      const dist = Math.sqrt(d2);
+      const scallop = Math.sin((dx * 0.55 - dy * 0.45) + phase) * 0.85 + Math.cos((dx * 0.35 + dy * 0.65) - phase) * 0.55;
+      const effR = r + scallop;
+      if (dist <= effR) {
+        const depth = 1 - dist / Math.max(1, effR);
+        if (depth > bestDepth) {
+          bestDepth = depth;
+          bestDx = dx / Math.max(1, effR);
+          bestDy = dy / Math.max(1, effR);
+        }
+      }
+    }
+    if (!inShadow) {
+      const sdx = dx - shadowOffX;
+      const sdy = dy - shadowOffY;
+      if (sdx * sdx + sdy * sdy <= r * r * 1.04) {
+        inShadow = true;
+      }
+    }
+  };
+
+  // Three primary organic crowns filling the tile interior
+  evalCrown(8.0, 9.0 * hScale, 8.2, 0.4);
+  evalCrown(19.5, 11.5 * hScale, 7.8, 2.1);
+  evalCrown(13.0, 22.5 * hScale, 8.8, 4.3);
+
+  // Seamless boundary crowns linking adjacent forest tiles into continuous billowing groves
+  if (wForest) evalCrown(1.0, 17.5 * hScale, 7.2, 1.3);
+  if (eForest) evalCrown(25.5, 20.5 * hScale, 7.2, 3.2);
+  if (nForest) evalCrown(14.0, 1.0 * hScale, 7.0, 5.1);
+  if (sForest) evalCrown(11.5, 30.5 * hScale, 7.0, 0.9);
+  if (wForest && nForest) evalCrown(2.0, 2.0 * hScale, 6.4, 2.7);
+  if (eForest && nForest) evalCrown(24.5, 2.5 * hScale, 6.4, 4.6);
+  if (wForest && sForest) evalCrown(2.5, 29.5 * hScale, 6.4, 1.8);
+  if (eForest && sForest) evalCrown(24.5, 29.0 * hScale, 6.4, 3.9);
+
+  if (bestDepth >= 0) {
+    const sunDot = bestDx * sunDir[0] + bestDy * sunDir[1];
+    const needle = (ihash(spx >> 1, worldRow2x >> 1) - 0.5) * 0.14;
+    const grove = (vnoise(slx * 0.15 + 7, wy * 0.15 - 5) - 0.5) * 0.16;
+    const domeLight = 0.28 + bestDepth * 0.46 + sunDot * 0.34 + needle + grove;
+    return pickRamp5(
+      domeLight,
+      spx,
+      worldRow2x,
+      pal.canopyDeep,
+      pal.canopyMid,
+      pal.canopyTop,
+      pal.canopyHi,
+      pal.canopyTip,
+    );
   }
-  return pickRamp5(
-    shade,
+
+  // Deep shaded forest floor & cast SE bough shadows visible in clearings & grove borders
+  if (inShadow) {
+    return bayerAt(spx, worldRow2x) < 0.72 ? pal.canopyFloor : pal.canopyDeep;
+  }
+  const floorNoise = (vnoise(slx * 0.18 + 3, wy * 0.18 - 7) - 0.5) * 0.28 + (ihash(spx, worldRow2x) - 0.5) * 0.16;
+  return pickRamp4(
+    0.34 + floorNoise,
     spx,
     worldRow2x,
     pal.canopyFloor,
     pal.canopyDeep,
+    pal.baseDeep,
     pal.canopyMid,
-    pal.canopyTop,
-    pal.canopyHi,
   );
 }
 
@@ -337,13 +404,15 @@ function sampleRoadVHex(
   tileH2x: number,
   wRoadH: boolean,
   eRoadH: boolean,
+  wRoadV: boolean,
+  eRoadV: boolean,
   pal: BiomePalette,
 ): number {
   const inCrossBand = localYTop >= 6 && localYTop < tileH2x - 6;
-  const openWest = wRoadH && inCrossBand;
-  const openEast = eRoadH && inCrossBand;
+  const openWest = wRoadV || (wRoadH && inCrossBand);
+  const openEast = eRoadV || (eRoadH && inCrossBand);
 
-  // Outer shoulder verges (0..2 west, 24..26 east)
+  // Outer shoulder verges (0..2 west, 24..26 east) — omitted along shared multi-lane highway seams
   if ((colLocalX < 3 && !openWest) || (colLocalX >= 24 && !openEast)) {
     const g = ihash(spx, worldRow2x);
     return g > 0.66 ? pal.cliffMid : g > 0.3 ? pal.baseDark : V03_LIVING.ballastDark;
@@ -364,10 +433,18 @@ function sampleRoadVHex(
     return pal.roadMark;
   }
 
-  // Dashed center lane stripe (13..13, 18 px on / 14 px off across worldRow2x)
   const dashPhase = ((worldRow2x % 32) + 32) % 32;
-  if (colLocalX === 13 && dashPhase < 18 && !(wRoadH && eRoadH && inCrossBand)) {
-    return pal.roadMark;
+  const inFullIntersection = wRoadH && eRoadH && inCrossBand;
+
+  // Shared multi-lane dashed divider along west column seam (`colLocalX === 0`)
+  if (wRoadV && colLocalX === 0 && !inFullIntersection) {
+    return dashPhase < 16 ? pal.roadMark : pal.roadDark;
+  }
+
+  // Dashed center lane stripe on single-column roads (`!wRoadV && !eRoadV`) or subtle inner lane dashes
+  if (colLocalX === 13 && dashPhase < 18 && !inFullIntersection) {
+    if (!wRoadV && !eRoadV) return pal.roadMark;
+    if (wRoadV && eRoadV && dashPhase < 10) return pal.roadMark;
   }
 
   // Subtle horizontal asphalt tar crack every 64 rows
@@ -391,13 +468,15 @@ function sampleRoadHHex(
   tileH2x: number,
   nRoadV: boolean,
   sRoadV: boolean,
+  nRoadH: boolean,
+  sRoadH: boolean,
   pal: BiomePalette,
 ): number {
   const inCrossCol = colLocalX >= 5 && colLocalX <= 21;
-  const openNorth = nRoadV && inCrossCol;
-  const openSouth = sRoadV && inCrossCol;
+  const openNorth = nRoadH || (nRoadV && inCrossCol);
+  const openSouth = sRoadH || (sRoadV && inCrossCol);
 
-  // Top & bottom gravel shoulder verges
+  // Top & bottom gravel shoulder verges — omitted along shared multi-row boulevard seams
   if ((localYTop < 4 && !openNorth) || (localYTop >= tileH2x - 4 && !openSouth)) {
     const g = ihash(spx, worldRow2x);
     return g > 0.66 ? pal.cliffMid : g > 0.3 ? pal.baseDark : V03_LIVING.ballastDark;
@@ -418,10 +497,18 @@ function sampleRoadHHex(
     return pal.roadMark;
   }
 
+  const inFullIntersection = nRoadV && sRoadV && inCrossCol;
+
+  // Shared multi-row horizontal lane divider along north seam
+  if (nRoadH && localYTop === 0 && !inFullIntersection) {
+    return (colLocalX % 14) < 8 ? pal.roadMark : pal.roadDark;
+  }
+
   // Horizontal dashed center lane marking
   const midY = tileH2x >> 1;
-  if (localYTop === midY && (colLocalX % 14) < 8 && !(nRoadV && sRoadV && inCrossCol)) {
-    return pal.roadMark;
+  if (localYTop === midY && (colLocalX % 14) < 8 && !inFullIntersection) {
+    if (!nRoadH && !sRoadH) return pal.roadMark;
+    if (nRoadH && sRoadH && (colLocalX % 14) < 5) return pal.roadMark;
   }
 
   // Horizontal tire tracks + asphalt texture
@@ -447,21 +534,25 @@ function paintBridgePixel(
   sWater: boolean,
   wWater: boolean,
   eWater: boolean,
+  nBridge: boolean,
+  sBridge: boolean,
+  wBridge: boolean,
+  eBridge: boolean,
   pal: BiomePalette,
 ): void {
   if (horizontal) {
-    // Drop shadow cast onto water along north/south water-facing edges
-    if (localYTop < 2 && nWater) {
+    // Drop shadow cast onto water along outer north/south water-facing edges
+    if (!nBridge && localYTop < 2 && nWater) {
       writePx(out, idx, GORGE_SHADOW_HEX, localYTop === 0 ? 115 : 175, premultiply);
       return;
     }
-    if (localYTop >= tileH2x - 3 && sWater) {
+    if (!sBridge && localYTop >= tileH2x - 3 && sWater) {
       const d = tileH2x - 1 - localYTop;
       writePx(out, idx, GORGE_SHADOW_HEX, d === 0 ? 120 : d === 1 ? 175 : 210, premultiply);
       return;
     }
-    // Riveted steel top & bottom truss guardrails
-    if (localYTop < 6 || localYTop >= tileH2x - 7) {
+    // Riveted steel top & bottom truss guardrails ONLY on outer bridge edges
+    if ((!nBridge && localYTop < 6) || (!sBridge && localYTop >= tileH2x - 7)) {
       const isTop = localYTop < 6;
       const edge = localYTop === 0 || localYTop === 5 || localYTop === tileH2x - 7 || localYTop === tileH2x - 1;
       if (edge) {
@@ -475,6 +566,15 @@ function paintBridgePixel(
       }
       const litBand = isTop ? localYTop <= 3 : localYTop === tileH2x - 6;
       writePx(out, idx, litBand ? V03_LIVING.bridgeLight : V03_LIVING.bridgeMid, 255, premultiply);
+      return;
+    }
+    // Flush longitudinal splice girder along shared interior row seam
+    if (nBridge && localYTop === 0) {
+      writePx(out, idx, (colLocalX % 6) === 2 ? V03_LIVING.bridgeHi : V03_LIVING.bridgeDark, 255, premultiply);
+      return;
+    }
+    if (nBridge && localYTop === 1) {
+      writePx(out, idx, V03_LIVING.bridgeLight, 255, premultiply);
       return;
     }
     // Cross-truss vertical girder seams every 9 px
@@ -500,16 +600,16 @@ function paintBridgePixel(
   }
 
   // Vertical (N–S) steel girder bridge spanning across water/gorge
-  if (localX < 2 && wWater) {
+  if (!wBridge && localX < 2 && wWater) {
     writePx(out, idx, GORGE_SHADOW_HEX, localX === 0 ? 115 : 175, premultiply);
     return;
   }
-  if (localX >= TILE_W_2X - 2 && eWater) {
+  if (!eBridge && localX >= TILE_W_2X - 2 && eWater) {
     writePx(out, idx, GORGE_SHADOW_HEX, localX === TILE_W_2X - 1 ? 125 : 195, premultiply);
     return;
   }
-  // Twin vertical riveted steel guardrails (`colLocalX ∈ [2..5]` and `[21..24]`)
-  if (colLocalX < 6 || colLocalX >= 21) {
+  // Twin vertical riveted steel guardrails ONLY on outer bridge columns (`!wBridge` / `!eBridge`)
+  if ((!wBridge && colLocalX < 6) || (!eBridge && colLocalX >= 21)) {
     const isLeft = colLocalX < 6;
     const isOuter =
       colLocalX === 0 ||
@@ -529,6 +629,16 @@ function paintBridgePixel(
     }
     const lit = isLeft ? colLocalX <= 3 : colLocalX === 22;
     writePx(out, idx, lit ? V03_LIVING.bridgeLight : V03_LIVING.bridgeMid, 255, premultiply);
+    return;
+  }
+
+  // Flush riveted longitudinal girder splice between side-by-side bridge columns
+  if (wBridge && colLocalX === 0) {
+    writePx(out, idx, (localYTop % 6) === 2 ? V03_LIVING.bridgeHi : V03_LIVING.bridgeDark, 255, premultiply);
+    return;
+  }
+  if (wBridge && colLocalX === 1) {
+    writePx(out, idx, V03_LIVING.bridgeLight, 255, premultiply);
     return;
   }
 
@@ -684,6 +794,8 @@ function sampleRunwayHex(
   sRunway: boolean,
   wRunway: boolean,
   eRunway: boolean,
+  w2Runway: boolean,
+  e2Runway: boolean,
   pal: BiomePalette,
 ): number {
   const halfH = tileH2x >> 1;
@@ -694,19 +806,16 @@ function sampleRunwayHex(
 
   const markHex = CONCRETE_MARK;
 
-  // Outer runway edge markers (solid strip along runway perimeter, subtle dashes interior)
+  // Outer runway edge markers (solid strip along runway perimeter)
   if ((colLocalX === 1 || colLocalX === 2) && !wRunway) {
     return markHex;
   }
   if ((colLocalX === TILE_W_2X - 2 || colLocalX === TILE_W_2X - 3) && !eRunway) {
     return markHex;
   }
-  if ((colLocalX === 1 || colLocalX === TILE_W_2X - 2) && (localYTop & 7) < 4) {
-    return pal.roadMark;
-  }
 
-  // Runway threshold piano-key bars at runway ends or periodic touchdown zone every 8 rows
-  const isThresholdRow = !nRunway || !sRunway || (tileRow & 7) === 0;
+  // Runway threshold piano-key bars at runway ends or periodic aiming zone every 12 rows
+  const isThresholdRow = !nRunway || !sRunway || (tileRow % 12) === 0;
   if (isThresholdRow && localYTop >= 5 && localYTop < tileH2x - 5) {
     if (
       (colLocalX >= 5 && colLocalX <= 7) ||
@@ -716,10 +825,33 @@ function sampleRunwayHex(
     }
   }
 
-  // Bold low-glare dashed centerline stripe (`colLocalX ∈ [12..14]`)
+  // Bold low-glare dashed centerline stripe unified across 1-, 2-, 3-, and 4-column runways
   const dashPhase = ((worldRow2x % 32) + 32) % 32;
-  if (colLocalX >= 12 && colLocalX <= 14 && dashPhase < 18) {
-    return markHex;
+  if (dashPhase < 18) {
+    const centerInSelf =
+      (!wRunway && !eRunway) ||
+      (wRunway && eRunway && w2Runway === e2Runway);
+    const centerOnEastSeam =
+      (eRunway && !wRunway && !e2Runway) || // 2-col west half
+      (wRunway && eRunway && !w2Runway && e2Runway); // 4-col center-west
+    const centerOnWestSeam =
+      (wRunway && !eRunway && !w2Runway) || // 2-col east half
+      (wRunway && eRunway && w2Runway && !e2Runway); // 4-col center-east
+
+    if (centerInSelf && colLocalX >= 12 && colLocalX <= 14) {
+      return markHex;
+    }
+    if (centerOnEastSeam && colLocalX >= TILE_W_2X - 2) {
+      return markHex;
+    }
+    if (centerOnWestSeam && colLocalX <= 1) {
+      return markHex;
+    }
+  }
+
+  // Subtle inset runway shoulder guide ticks along outer lanes
+  if (((!wRunway && colLocalX === 4) || (!eRunway && colLocalX === TILE_W_2X - 5)) && (localYTop & 7) < 2) {
+    return pal.roadMark;
   }
 
   // Darkened touchdown rubber tire-skid bands flanking centerline
@@ -1682,6 +1814,8 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
       let sKind: SemanticTileKind = 0;
       let wKind: SemanticTileKind = 0;
       let eKind: SemanticTileKind = 0;
+      let w2Kind: SemanticTileKind = 0;
+      let e2Kind: SemanticTileKind = 0;
       let nWater = false;
       let sWater = false;
       let wWater = false;
@@ -1717,6 +1851,8 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
           sKind = hasSouthRow ? decodeTileKind(this.rawTileAt(southRow, col)) : kind;
           wKind = col > 0 ? decodeTileKind(this.rawTileAt(tileRow, col - 1)) : kind;
           eKind = col + 1 < TILEMAP_COLS ? decodeTileKind(this.rawTileAt(tileRow, col + 1)) : kind;
+          w2Kind = col > 1 ? decodeTileKind(this.rawTileAt(tileRow, col - 2)) : wKind;
+          e2Kind = col + 2 < TILEMAP_COLS ? decodeTileKind(this.rawTileAt(tileRow, col + 2)) : eKind;
 
           nWater = isWaterTile(nKind);
           sWater = isWaterTile(sKind);
@@ -1744,8 +1880,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
             nWater || sWater || wWater || eWater || nwWater || neWater || swWater || seWater;
 
           if (kind === 7) {
-            bridgeHorizontal =
-              wKind === 7 || eKind === 7 || wKind === 6 || eKind === 6 || (nWater && sWater && !wWater && !eWater);
+            bridgeHorizontal = this.resolveBridgeHorizontal(tileRow, col, nKind, sKind, wKind, eKind);
           }
         }
 
@@ -1817,6 +1952,10 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
             sWater,
             wWater,
             eWater,
+            nKind === 7,
+            sKind === 7,
+            flipH ? eKind === 7 : wKind === 7,
+            flipH ? wKind === 7 : eKind === 7,
             pal,
           );
           continue;
@@ -1861,7 +2000,21 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
             hex = sampleGrassHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop, pal, sunDir);
             break;
           case 4:
-            hex = sampleForestFloorHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop, tileH2x, pal);
+            hex = sampleForestFloorHex(
+              spx,
+              localWorldRow2x,
+              slx,
+              wy,
+              colLocalX,
+              localYTop,
+              tileH2x,
+              nKind === 4,
+              sKind === 4,
+              flipH ? eKind === 4 : wKind === 4,
+              flipH ? wKind === 4 : eKind === 4,
+              pal,
+              sunDir,
+            );
             break;
           case 5:
             hex = sampleRoadVHex(
@@ -1872,6 +2025,8 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
               tileH2x,
               flipH ? eKind === 6 : wKind === 6,
               flipH ? wKind === 6 : eKind === 6,
+              flipH ? eKind === 5 : wKind === 5,
+              flipH ? wKind === 5 : eKind === 5,
               pal,
             );
             break;
@@ -1884,6 +2039,8 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
               tileH2x,
               nKind === 5,
               sKind === 5,
+              nKind === 6,
+              sKind === 6,
               pal,
             );
             break;
@@ -1907,6 +2064,8 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
               sKind === 10,
               flipH ? eKind === 10 : wKind === 10,
               flipH ? wKind === 10 : eKind === 10,
+              flipH ? e2Kind === 10 : w2Kind === 10,
+              flipH ? w2Kind === 10 : e2Kind === 10,
               pal,
             );
             break;
@@ -1934,6 +2093,73 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
         writePx(out, idx, hex, 255, premultiply);
       }
     }
+  }
+
+  /**
+   * Determine whether a `BRIDGE (7)` span is oriented horizontally (E–W) or vertically (N–S)
+   * by checking direct road approaches and scanning contiguous bridge endpoints (bounded, zero-GC).
+   */
+  private resolveBridgeHorizontal(
+    tileRow: number,
+    col: number,
+    nKind: SemanticTileKind,
+    sKind: SemanticTileKind,
+    wKind: SemanticTileKind,
+    eKind: SemanticTileKind,
+  ): boolean {
+    const directNSRoad = nKind === 5 || sKind === 5;
+    const directWERoad = wKind === 6 || eKind === 6;
+    if (directNSRoad && !directWERoad) return false;
+    if (directWERoad && !directNSRoad) return true;
+
+    let endN = -1;
+    for (let r = tileRow + 1; r < this.rows && r <= tileRow + 16; r++) {
+      const k = decodeTileKind(this.rawTileAt(r, col));
+      if (k !== 7) {
+        endN = k;
+        break;
+      }
+    }
+    let endS = -1;
+    for (let r = tileRow - 1; r >= 0 && r >= tileRow - 16; r--) {
+      const k = decodeTileKind(this.rawTileAt(r, col));
+      if (k !== 7) {
+        endS = k;
+        break;
+      }
+    }
+    let endW = -1;
+    for (let c = col - 1; c >= 0 && c >= col - 16; c--) {
+      const k = decodeTileKind(this.rawTileAt(tileRow, c));
+      if (k !== 7) {
+        endW = k;
+        break;
+      }
+    }
+    let endE = -1;
+    for (let c = col + 1; c < TILEMAP_COLS && c <= col + 16; c++) {
+      const k = decodeTileKind(this.rawTileAt(tileRow, c));
+      if (k !== 7) {
+        endE = k;
+        break;
+      }
+    }
+
+    const nsRoad = endN === 5 || endS === 5;
+    const weRoad = endW === 6 || endE === 6;
+    if (nsRoad && !weRoad) return false;
+    if (weRoad && !nsRoad) return true;
+
+    const nsLand = endN >= 2 && endS >= 2;
+    const weLand = endW >= 2 && endE >= 2;
+    const nsWater = endN === 0 || endN === 1 || endS === 0 || endS === 1;
+    const weWater = endW === 0 || endW === 1 || endE === 0 || endE === 1;
+
+    if (nsLand && weWater && !(weLand && nsWater)) return false;
+    if (weLand && nsWater && !(nsLand && weWater)) return true;
+    if (nsWater && !weWater) return true;
+    if (weWater && !nsWater) return false;
+    return false;
   }
 
   // ───────────────────────────────────────────────────────────────────────────
