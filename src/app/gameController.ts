@@ -15,6 +15,7 @@ import type {
   HudBannerSnapshot,
   HudSnapshot,
   LatencyProbeSnapshot,
+  MirrorHudNode,
   PilotBuildHudSummary,
   PilotHudSnapshot,
   PowerBudgetReadout,
@@ -280,6 +281,24 @@ const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
   boss_s5_cryo_carrier: 'CRYO-CARRIER VANGUARD',
   boss_s6_otakebi: 'OTAKEBI // AERIAL CITADEL',
 };
+
+const MINI_BOSS_BANNER_SUBTITLE: Readonly<Record<string, string>> = {
+  enemy_heavy_gunship: 'IRON VANGUARD GUNSHIP',
+  enemy_destroyer: 'ARMADA COMMAND DESTROYER',
+  enemy_rail_locomotive: 'ARMORED SIEGE LOCOMOTIVE',
+  enemy_rocket_battery: 'DUNE ROCKET COMMAND',
+  enemy_glacier_gunship: 'PERMAFROST INTERCEPTOR',
+  enemy_sky_frigate: 'CITADEL ESCORT FRIGATE',
+};
+
+function miniBossBannerSubtitle(kind: string): string {
+  const trimmed = kind.trim();
+  if (trimmed.length === 0) return 'ARMORED COMMANDER';
+  const mapped = MINI_BOSS_BANNER_SUBTITLE[trimmed];
+  if (mapped !== undefined) return mapped;
+  const humanized = trimmed.replace(/^enemy_/, '').replace(/_/g, ' ').toUpperCase();
+  return humanized.length > 0 ? humanized : 'ARMORED COMMANDER';
+}
 
 function sectorBannerMeta(sectorId: SectorId | string): SectorBannerMeta {
   return (
@@ -671,6 +690,14 @@ export class GameController implements GameActions {
   private hangarWriteQueue: Promise<void> = Promise.resolve();
   /** Tracks latest in-flight settings mutation so rapid toggles never flicker back to stale values. */
   private settingsMutationSeq = 0;
+  /** Tracks in-flight settings writes so non-settings storage responses never clobber pending toggles. */
+  private pendingSettingsWrites = 0;
+  /** Memoized read-only HUD projections keyed by `this.save` reference for zero-alloc 30 Hz pushes. */
+  private cachedSaveRef: SquadronSaveV3 | null = null;
+  private cachedLegacySave: SquadronSaveV2 | null = null;
+  private cachedMirrorNodes: readonly MirrorHudNode[] | null = null;
+  private cachedP1Budget: PowerBudgetReadout | null = null;
+  private cachedP2Budget: PowerBudgetReadout | null = null;
 
   private screen: HudSnapshot['screen'] = 'title';
   private paused = false;
@@ -842,6 +869,13 @@ export class GameController implements GameActions {
     }
   }
 
+  /** Preserves optimistic user settings while any `updateSettings` write is still in flight. */
+  private mergeIncomingSave(incoming: SquadronSaveV3): SquadronSaveV3 {
+    return this.pendingSettingsWrites > 0
+      ? { ...incoming, settings: this.save.settings }
+      : incoming;
+  }
+
   private async retryPendingFailedSettlements(): Promise<void> {
     const storage = this.storage;
     if (storage === null || this.pendingFailedSettlements.size === 0) return;
@@ -851,7 +885,7 @@ export class GameController implements GameActions {
       try {
         await this.enqueueStorage(scope, async () => {
           const next = await storage.commitSortieSettlement(req);
-          this.save = next;
+          this.save = this.mergeIncomingSave(next);
           this.pendingFailedSettlements.delete(failedRunId);
           return next;
         });
@@ -1072,12 +1106,14 @@ export class GameController implements GameActions {
             : { ...s, mirrorRanks: { ...s.mirrorRanks, mirror_dual_hardpoint: 1 } },
         )
         .catch(() => null);
-      this.save = res?.squadron ?? {
-        ...loadedSave,
-        mirrorRanks: { ...loadedSave.mirrorRanks, mirror_dual_hardpoint: 1 },
-      };
+      this.save = this.mergeIncomingSave(
+        res?.squadron ?? {
+          ...loadedSave,
+          mirrorRanks: { ...loadedSave.mirrorRanks, mirror_dual_hardpoint: 1 },
+        },
+      );
     } else {
-      this.save = loadedSave;
+      this.save = this.mergeIncomingSave(loadedSave);
     }
     if (!alive()) return;
     this.checkpoint = await storage.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH).catch(() => null);
@@ -1368,7 +1404,7 @@ export class GameController implements GameActions {
           break;
         }
         case 'miniboss_warning': {
-          const subtitle = ev.kind ? ev.kind.toUpperCase() : 'ARMORED COMMANDER';
+          const subtitle = miniBossBannerSubtitle(ev.kind);
           this.setActiveBanner('miniboss_caution', 'CAUTION // ELITE UNIT', MINIBOSS_CAUTION_BANNER_TICKS, '[CHIME]', subtitle);
           bannerChanged = true;
           break;
@@ -1407,7 +1443,7 @@ export class GameController implements GameActions {
             if (storage !== null) {
               void this.enqueueStorage('boss_reach', async () => {
                 const updated = await storage.recordBossReached(reachedBossId);
-                this.save = updated;
+                this.save = this.mergeIncomingSave(updated);
                 this.pushSnapshot();
               }).catch(() => undefined);
             } else if (!this.save.reachedBossIds.includes(reachedBossId)) {
@@ -1584,6 +1620,9 @@ export class GameController implements GameActions {
     };
     if (launch.forceSecondaryUnlocked === true && (base.mirror_dual_hardpoint ?? 0) < 1) {
       base.mirror_dual_hardpoint = 1;
+    }
+    if (launch.skipVanguardDrop === true) {
+      base.mirror_vanguard_drop = 0;
     }
     return base;
   }
@@ -1783,7 +1822,7 @@ export class GameController implements GameActions {
             }
             this.tabLockConflict = false;
             const refreshed = await storage.loadSquadron();
-            if (refreshed !== null) this.save = refreshed;
+            if (refreshed !== null) this.save = this.mergeIncomingSave(refreshed);
           } else {
             const liveForeign = await storage.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH).catch(() => priorCheckpoint);
             this.checkpoint = liveForeign ?? priorCheckpoint;
@@ -1801,7 +1840,20 @@ export class GameController implements GameActions {
       }
     }
 
-    const { world, header, launchSpec } = this.buildWorld(launch);
+    // Purist Campaign runs always fly MK-I (`chassis_balanced`) for P1 (and P2 in co-op)
+    // alongside `rules.mirrorDisabled = true` without mutating the player's saved Hangar loadout.
+    const isPuristCampaign =
+      this.activeSortieSelection.kind === 'campaign' &&
+      this.save.contracts.armedId === 'contract_purist_run';
+    const effectiveLaunch: SortieLaunch = isPuristCampaign
+      ? {
+          ...launch,
+          p1: { ...launch.p1, airframeId: 'chassis_balanced' },
+          p2: { ...launch.p2, airframeId: 'chassis_balanced' },
+        }
+      : launch;
+
+    const { world, header, launchSpec } = this.buildWorld(effectiveLaunch);
     this.lastPhase = world.phase;
     this.lastRetrofitActive = world.retrofitOffer.active;
     this.lastDraftPickIndex = world.retrofitOffer.pickIndex;
@@ -1999,13 +2051,13 @@ export class GameController implements GameActions {
     const commit: Promise<SquadronSaveV3> =
       storage === null
         ? Promise.resolve().then(() => {
-            this.save = memoryFallbackSave;
-            return memoryFallbackSave;
+            this.save = { ...memoryFallbackSave, settings: this.save.settings };
+            return this.save;
           })
         : this.enqueueStorage(settlementScope, async () => {
             try {
               const next = await storage.commitSortieSettlement(settlementReq);
-              this.save = next;
+              this.save = this.mergeIncomingSave(next);
               if (rewardsEnabled) this.pendingFailedSettlements.delete(runId);
               return next;
             } catch (err) {
@@ -2079,7 +2131,7 @@ export class GameController implements GameActions {
     };
     void this.enqueueStorage('checkpoint', async () => {
       const res = await storage.commitSectorCheckpoint({ kind: 'checkpoint', checkpoint, squadron: this.save });
-      this.save = res.squadron;
+      this.save = this.mergeIncomingSave(res.squadron);
       if (res.ok) {
         if (this.runId === checkpoint.runId && this.world === world) this.checkpoint = checkpoint;
       } else if (res.conflict === 'foreign_checkpoint_owner') {
@@ -2302,8 +2354,16 @@ export class GameController implements GameActions {
         this.currentSeed = spec.seed;
         this.currentMaxSectorIndex = cp.maxSectorIndex ?? spec.rules.maxSectorIndex;
         // Restore frozen launch inputs from RunCheckpointV3 — never reload live Hangar state.
+        // Exclude contracts already completed during this run before the checkpoint so Debrief
+        // still displays the earned bounty while storage diffs against durable `completedIds`.
+        const completedDuringRunBeforeResume = new Set<ContractId>([
+          ...(cp.bankedRewards.completedContractIds ?? []),
+          ...world.economy.completedContractIds,
+        ]);
         this.runStartClearedBossIds = [...(spec.alreadyClearedBossIds ?? [])];
-        this.runStartCompletedContractIds = [...this.save.contracts.completedIds];
+        this.runStartCompletedContractIds = this.save.contracts.completedIds.filter(
+          (cid) => !completedDuringRunBeforeResume.has(cid),
+        );
         this.activeLaunchSpec = spec;
         this.activeSortieSelection = sortieSelectionFromSpec(spec);
         this.runId = cp.ownerRunId || cp.runId;
@@ -2343,7 +2403,7 @@ export class GameController implements GameActions {
     void this.enqueueStorage('checkpoint', async () => {
       await storage.deleteCheckpoint(targetRunId);
       const refreshed = await storage.loadSquadron();
-      if (refreshed !== null) this.save = refreshed;
+      if (refreshed !== null) this.save = this.mergeIncomingSave(refreshed);
       this.pushSnapshot();
     }).catch((err: unknown) => {
       const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Discard failed.';
@@ -2674,25 +2734,39 @@ export class GameController implements GameActions {
 
   updateSettings(patch: Partial<UserSettingsSave>): void {
     const seq = ++this.settingsMutationSeq;
-    const nextSettings: UserSettingsSave = { ...this.save.settings, ...patch };
+    const prevSettings = this.save.settings;
+    const nextSettings: UserSettingsSave = { ...prevSettings, ...patch };
     this.save = { ...this.save, settings: nextSettings };
     this.applySettingsToServices(nextSettings);
     this.pushSnapshot();
     const storage = this.storage;
     if (storage === null) return;
+    this.pendingSettingsWrites += 1;
     void this.enqueueStorage('settings', async () => {
-      const res = await storage.commitHangarMutation((s) => ({
-        ...s,
-        settings: { ...s.settings, ...patch },
-      }));
-      if (seq === this.settingsMutationSeq) {
-        this.save = res.squadron;
-        this.applySettingsToServices(res.squadron.settings);
-      } else {
-        this.save = { ...res.squadron, settings: this.save.settings };
+      try {
+        const res = await storage.commitHangarMutation((s) => ({
+          ...s,
+          settings: { ...s.settings, ...patch },
+        }));
+        if (seq === this.settingsMutationSeq) {
+          this.save = res.squadron;
+          this.applySettingsToServices(res.squadron.settings);
+        } else {
+          this.save = { ...res.squadron, settings: this.save.settings };
+        }
+        this.pushSnapshot();
+        return res;
+      } catch (err: unknown) {
+        if (seq === this.settingsMutationSeq) {
+          const persisted = await storage.loadSquadron().catch(() => null);
+          const rolledBackSettings = persisted?.settings ?? prevSettings;
+          this.save = { ...this.save, settings: rolledBackSettings };
+          this.applySettingsToServices(this.save.settings);
+        }
+        throw err;
+      } finally {
+        this.pendingSettingsWrites -= 1;
       }
-      this.pushSnapshot();
-      return res;
     }).catch((err: unknown) => {
       const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Storage write failed.';
       this.storageWarning = `Failed to save settings: ${detail}`;
@@ -2731,7 +2805,7 @@ export class GameController implements GameActions {
     const write = this.enqueueStorage('hangar', async () => {
       try {
         const res = await storage.commitHangarMutation(mutate);
-        this.save = res.squadron;
+        this.save = this.mergeIncomingSave(res.squadron);
         opts?.afterCommit?.(res);
         if (opts?.playCraftCues) {
           this.audio.playUi(res.ok ? 'ui_confirm' : 'ui_error');
@@ -3046,7 +3120,7 @@ export class GameController implements GameActions {
               checkpoint,
               squadron: candidate,
             });
-            this.save = res.squadron;
+            this.save = this.mergeIncomingSave(res.squadron);
             if (res.ok) {
               this.checkpoint = checkpoint;
             }
@@ -3082,7 +3156,15 @@ export class GameController implements GameActions {
     for (const entry of p.boons) {
       const def = BOONS[entry.boonId];
       if (def === undefined) continue;
-      sponsorCounts[def.sponsorId] = (sponsorCounts[def.sponsorId] ?? 0) + 1;
+      if (def.duoSponsors !== null) {
+        const [s0, s1] = def.duoSponsors;
+        sponsorCounts[s0] = (sponsorCounts[s0] ?? 0) + 1;
+        if (s1 !== s0) {
+          sponsorCounts[s1] = (sponsorCounts[s1] ?? 0) + 1;
+        }
+      } else {
+        sponsorCounts[def.sponsorId] = (sponsorCounts[def.sponsorId] ?? 0) + 1;
+      }
     }
     const windDir: -1 | 0 | 1 =
       world.boss.windForceFx < 0 ? -1 : world.boss.windForceFx > 0 ? 1 : 0;
@@ -3238,6 +3320,39 @@ export class GameController implements GameActions {
     );
   }
 
+  private getSaveHudProjections(): {
+    readonly legacySave: SquadronSaveV2;
+    readonly mirrorNodes: readonly MirrorHudNode[];
+    readonly p1Budget: PowerBudgetReadout;
+    readonly p2Budget: PowerBudgetReadout;
+  } {
+    const save = this.save;
+    if (
+      this.cachedSaveRef === save &&
+      this.cachedLegacySave !== null &&
+      this.cachedMirrorNodes !== null &&
+      this.cachedP1Budget !== null &&
+      this.cachedP2Budget !== null
+    ) {
+      return {
+        legacySave: this.cachedLegacySave,
+        mirrorNodes: this.cachedMirrorNodes,
+        p1Budget: this.cachedP1Budget,
+        p2Budget: this.cachedP2Budget,
+      };
+    }
+    const legacySave = projectV3ToLegacySaveV2(save);
+    const mirrorNodes = buildMirrorHudNodes(save);
+    const p1Budget = this.budgetHud(save.p1Loadout);
+    const p2Budget = this.budgetHud(save.p2Loadout);
+    this.cachedSaveRef = save;
+    this.cachedLegacySave = legacySave;
+    this.cachedMirrorNodes = mirrorNodes;
+    this.cachedP1Budget = p1Budget;
+    this.cachedP2Budget = p2Budget;
+    return { legacySave, mirrorNodes, p1Budget, p2Budget };
+  }
+
   private buildSnapshot(): HudSnapshot {
     const world = this.world;
     const latency = this.latencySamples.slice().sort((a, b) => a - b);
@@ -3253,7 +3368,7 @@ export class GameController implements GameActions {
     const retrofit = world?.retrofitOffer ?? null;
     const sharedRerolls = retrofit?.sharedRerollsRemaining ?? 0;
     const maxWeaponLevel: WeaponLevel = world?.rules.maxWeaponLevel ?? 6;
-    const legacySave = projectV3ToLegacySaveV2(this.save);
+    const { legacySave, mirrorNodes, p1Budget, p2Budget } = this.getSaveHudProjections();
     return {
       screen: this.screen,
       phase: world?.phase ?? 'Playing',
@@ -3305,7 +3420,7 @@ export class GameController implements GameActions {
       debrief: this.debrief,
       save: legacySave,
       saveV3: this.save,
-      mirrorNodes: buildMirrorHudNodes(this.save),
+      mirrorNodes,
       sortieSelection: this.activeSortieSelection,
       hasResumableCheckpoint: this.checkpoint !== null,
       checkpointSectorId: this.checkpoint?.nextSectorId ?? null,
@@ -3320,8 +3435,8 @@ export class GameController implements GameActions {
       fps: this.fps,
       latency: latencyProbe,
       alertBanner: this.computeAlertBanner(),
-      p1Budget: this.budgetHud(this.save.p1Loadout),
-      p2Budget: this.budgetHud(this.save.p2Loadout),
+      p1Budget,
+      p2Budget,
       hangarFocusTarget: this.hangarFocusTarget,
     };
   }

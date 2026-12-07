@@ -52,7 +52,7 @@ interface ControllerInternals {
   readonly audio: AudioEngine;
   readonly loop: { isPaused(): boolean };
   renderer: PixiRenderer | null;
-  readonly inputPoller: { update(): void };
+  readonly inputPoller: { update(): void; setDeadzone(v: number): void; setKeyBindings(b: unknown): void };
   commitSectorCheckpoint(world: WorldState): void;
   stepWorldOnce(world: WorldState, p1Mask: number, p2Mask: number): void;
   handleSortieEnd(outcome: 'victory' | 'game_over' | 'abort'): Promise<void>;
@@ -2281,17 +2281,20 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(dbg.getSnapshot().banner).toBeNull();
     expect(dbg.getSnapshot().alertBanner).toBeNull();
 
-    // 1b. Mini-boss segment triggers `miniboss_caution` (90t, `[CHIME]`).
+    // 1b. Mini-boss segment triggers `miniboss_caution` (90t, `[CHIME]`) with humanized callsign.
     initSectorTimeline(world, 'sec_1_emerald_foothills', 0, CONTENT_REGISTRY, 4);
     world.timeline.segmentTick = 590;
     internal.stepWorldOnce(world, 0, 0);
-    expect(dbg.getSnapshot().banner).toMatchObject({
+    const mbBanner = dbg.getSnapshot().banner;
+    expect(mbBanner).toMatchObject({
       kind: 'miniboss_caution',
       headline: 'CAUTION // ELITE UNIT',
+      subtitle: 'IRON VANGUARD GUNSHIP',
       ticksRemaining: 90,
       totalTicks: 90,
       audioCaption: '[CHIME]',
     });
+    expect(mbBanner?.subtitle).not.toContain('ENEMY_');
     expect(dbg.getSnapshot().alertBanner).toBe('[CHIME] CAUTION // ELITE UNIT');
 
     // 2. Boss segment triggers `boss_warning` (120t, `[KLAXON]`) and boss_spawned fills codename subtitle.
@@ -2350,7 +2353,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(dbg.getSnapshot().banner?.kind).not.toBe('sector_start');
   });
 
-  it('WT3A (6): Boss Practice guarantees 100% zero save diff & untouched campaign checkpoint across launch, draft, abort, and victory', async () => {
+  it('WT3A (6): Boss Practice guarantees 100% zero save diff & untouched campaign checkpoint across launch, draft, restart, abort, and victory', async () => {
     const { c, internal } = await bootWithBankedCheckpoint(606);
     const dbg = window.__fireSharkerDebug!;
     const campaignRunId = internal.runId;
@@ -2362,7 +2365,34 @@ describe('GameController Phase 1 committee regression suite', () => {
     const cpBefore = await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH);
     expect(cpBefore?.ownerRunId).toBe(campaignRunId);
 
-    // Launch Boss Practice S1 (Phase 1, Lv 2), complete PAR draft, then force victory.
+    const assertUntouched = async (): Promise<void> => {
+      const saveNow = JSON.stringify(await dbg.getPersistedSaveForTest());
+      const cpNow = await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH);
+      expect(saveNow).toBe(saveBefore);
+      expect(cpNow?.ownerRunId).toBe(campaignRunId);
+      expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
+    };
+
+    // 1. Launch Boss Practice S1 (Phase 1, Lv 2), complete PAR draft, then RESTART mid-fight.
+    c.startSortie({
+      mode: 'solo',
+      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 2 },
+    });
+    c.submitDraftPick(0, 'pick_0');
+    c.restartSortie();
+    await internal.settlePromise;
+    await internal.storageQueue;
+    await Promise.resolve();
+    await assertUntouched();
+
+    // 2. Complete PAR draft on restarted practice run, then ABORT to Hangar.
+    c.submitDraftPick(0, 'pick_0');
+    c.abortToHangar();
+    await internal.settlePromise;
+    await internal.storageQueue;
+    await assertUntouched();
+
+    // 3. Relaunch Boss Practice, complete PAR draft, then force VICTORY with Full Dismantle.
     c.startSortie({
       mode: 'solo',
       sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 2 },
@@ -2370,12 +2400,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     c.submitDraftPick(0, 'pick_0');
     await dbg.forceSettleSector1ForTest({ fullDismantle: true });
     await internal.storageQueue;
-
-    const saveAfter = JSON.stringify(await dbg.getPersistedSaveForTest());
-    const cpAfter = await internal.storage!.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH);
-    expect(saveAfter).toBe(saveBefore);
-    expect(cpAfter?.ownerRunId).toBe(campaignRunId);
-    expect(dbg.getSnapshot().hasResumableCheckpoint).toBe(true);
+    await assertUntouched();
   });
 
   it('WT3A (7): seedSaveForTest maps legacy V2 secondaryHardpointUnlocked -> mirror_dual_hardpoint & startDirectCombat supports Lv 6', async () => {
@@ -2402,5 +2427,399 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(w.players[0].weaponLevel).toBe(6);
     expect(w.players[0].loadout.primaryWeaponId).toBe('wpn_rail');
     expect(w.players[0].loadout.secondaryWeaponId).toBe('wpn_seeker');
+  });
+
+  it('WT3-Rem P1-1: contract_purist_run forces MK-I (chassis_balanced) & mirrorDisabled in both arm/equip orders (solo + co-op) without mutating saved Hangar loadouts', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    await dbg.seedSaveForTest({
+      salvage: 1_000,
+      unlockedAirframes: ['chassis_balanced', 'chassis_interceptor'],
+      mirrorRanks: {
+        mirror_vanguard_drop: 1,
+        mirror_dual_hardpoint: 1,
+        mirror_reserve_hull: 2,
+      },
+      p1Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_spread', secondaryWeaponId: 'wpn_rail' },
+      p2Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_flame', secondaryWeaponId: 'wpn_beam' },
+    });
+
+    const pads: GamepadLike[] = [makePad(0)];
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+    try {
+      internal.inputPoller.update();
+
+      // Order A: Equip Valkyrie on P1 & P2 FIRST -> then arm contract_purist_run.
+      c.selectAirframe(0, 'chassis_interceptor');
+      c.selectAirframe(1, 'chassis_interceptor');
+      await internal.storageQueue;
+      expect(c.armContract('contract_purist_run')).toBe(true);
+      await internal.storageQueue;
+
+      // Solo launch enforces chassis_balanced + mirrorDisabled, leaving Hangar loadout intact.
+      c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 } });
+      let world = dbg.getWorldState()!;
+      expect(world.rules.mirrorDisabled).toBe(true);
+      expect(world.players[0].loadout.airframeId).toBe('chassis_balanced');
+      expect(dbg.getSnapshot().pilots[0].airframeId).toBe('chassis_balanced');
+      expect(dbg.getSnapshot().saveV3.p1Loadout.airframeId).toBe('chassis_interceptor');
+
+      c.abortToHangar();
+      await internal.settlePromise;
+      await internal.storageQueue;
+
+      // Co-op launch enforces chassis_balanced on BOTH P1 and P2, leaving Hangar loadouts intact.
+      c.startSortie({ mode: 'coop', sortie: { kind: 'campaign', threatRank: 0 } });
+      world = dbg.getWorldState()!;
+      expect(world.rules.mirrorDisabled).toBe(true);
+      expect(world.players[0].loadout.airframeId).toBe('chassis_balanced');
+      expect(world.players[1].loadout.airframeId).toBe('chassis_balanced');
+      expect(dbg.getSnapshot().pilots[0].airframeId).toBe('chassis_balanced');
+      expect(dbg.getSnapshot().pilots[1].airframeId).toBe('chassis_balanced');
+      expect(dbg.getSnapshot().saveV3.p1Loadout.airframeId).toBe('chassis_interceptor');
+      expect(dbg.getSnapshot().saveV3.p2Loadout.airframeId).toBe('chassis_interceptor');
+
+      c.abortToHangar();
+      await internal.settlePromise;
+      await internal.storageQueue;
+
+      // Order B: Reset to MK-I, arm Purist FIRST -> then equip Valkyrie on P1 & P2.
+      c.clearContract();
+      c.selectAirframe(0, 'chassis_balanced');
+      c.selectAirframe(1, 'chassis_balanced');
+      await internal.storageQueue;
+      expect(c.armContract('contract_purist_run')).toBe(true);
+      c.selectAirframe(0, 'chassis_interceptor');
+      c.selectAirframe(1, 'chassis_interceptor');
+      await internal.storageQueue;
+      expect(dbg.getSnapshot().saveV3.p1Loadout.airframeId).toBe('chassis_interceptor');
+      expect(dbg.getSnapshot().saveV3.p2Loadout.airframeId).toBe('chassis_interceptor');
+
+      // Solo launch still enforces MK-I + mirrorDisabled.
+      c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 } });
+      world = dbg.getWorldState()!;
+      expect(world.rules.mirrorDisabled).toBe(true);
+      expect(world.players[0].loadout.airframeId).toBe('chassis_balanced');
+      expect(dbg.getSnapshot().saveV3.p1Loadout.airframeId).toBe('chassis_interceptor');
+
+      c.abortToHangar();
+      await internal.settlePromise;
+      await internal.storageQueue;
+
+      // Co-op launch still enforces MK-I + mirrorDisabled on BOTH pilots.
+      c.startSortie({ mode: 'coop', sortie: { kind: 'campaign', threatRank: 0 } });
+      world = dbg.getWorldState()!;
+      expect(world.rules.mirrorDisabled).toBe(true);
+      expect(world.players[0].loadout.airframeId).toBe('chassis_balanced');
+      expect(world.players[1].loadout.airframeId).toBe('chassis_balanced');
+      expect(dbg.getSnapshot().saveV3.p1Loadout.airframeId).toBe('chassis_interceptor');
+      expect(dbg.getSnapshot().saveV3.p2Loadout.airframeId).toBe('chassis_interceptor');
+
+      c.abortToHangar();
+      await internal.settlePromise;
+      await internal.storageQueue;
+
+      // Disarming Purist restores Valkyrie on the next Campaign launch.
+      c.clearContract();
+      await internal.storageQueue;
+      c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 } });
+      expect(dbg.getWorldState()!.rules.mirrorDisabled).toBe(false);
+      expect(dbg.getWorldState()!.players[0].loadout.airframeId).toBe('chassis_interceptor');
+    } finally {
+      delete (navigator as unknown as Record<string, unknown>).getGamepads;
+    }
+  });
+
+  it('WT3-Rem P1-2: miniboss_warning maps all sector mini-bosses to human-readable callsigns and never renders raw ENEMY_* IDs', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 1201 });
+    const world = dbg.getWorldState()!;
+
+    const realMiniBossCases: ReadonlyArray<readonly [typeof CONTENT_REGISTRY.sectorOrder[number], number, number, string]> = [
+      ['sec_1_emerald_foothills', 4, 590, 'IRON VANGUARD GUNSHIP'],
+      ['sec_2_azure_armada', 3, 650, 'ARMADA COMMAND DESTROYER'],
+      ['sec_3_foundry_rail', 4, 640, 'ARMORED SIEGE LOCOMOTIVE'],
+      ['sec_5_frostbound_perimeter', 4, 690, 'PERMAFROST INTERCEPTOR'],
+      ['sec_6_sky_citadel', 4, 700, 'CITADEL ESCORT FRIGATE'],
+    ];
+
+    for (const [sectorId, segIdx, segTick, expectedSubtitle] of realMiniBossCases) {
+      const sectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(sectorId);
+      initSectorTimeline(world, sectorId, sectorIndex, CONTENT_REGISTRY, segIdx);
+      world.timeline.segmentTick = segTick;
+      internal.stepWorldOnce(world, 0, 0);
+      const banner = dbg.getSnapshot().banner;
+      expect(banner).toMatchObject({
+        kind: 'miniboss_caution',
+        headline: 'CAUTION // ELITE UNIT',
+        subtitle: expectedSubtitle,
+      });
+      expect(banner?.subtitle).not.toContain('ENEMY_');
+    }
+  });
+
+  it('WT3-Rem P1-3: interleaved hangar mutation + updateSettings stays monotonic (no toggle flicker) and failed trailing write rolls back HUD & services', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    await dbg.seedSaveForTest({
+      unlockedLiveries: ['livery_cobalt', 'livery_amber'],
+    });
+
+    const realCommit = internal.storage!.commitHangarMutation.bind(internal.storage!);
+    let resolveHangar!: () => void;
+    const hangarGate = new Promise<void>((r) => {
+      resolveHangar = r;
+    });
+    let resolveHangarDone!: () => void;
+    const hangarDone = new Promise<void>((r) => {
+      resolveHangarDone = r;
+    });
+    let resolveSettings!: () => void;
+    const settingsGate = new Promise<void>((r) => {
+      resolveSettings = r;
+    });
+    let callIdx = 0;
+    const commitSpy = vi.spyOn(internal.storage!, 'commitHangarMutation').mockImplementation(async (fn) => {
+      callIdx += 1;
+      if (callIdx === 1) {
+        await hangarGate;
+        const res = await realCommit(fn);
+        resolveHangarDone();
+        return res;
+      }
+      if (callIdx === 2) {
+        await settingsGate;
+      }
+      return realCommit(fn);
+    });
+
+    // Start a Hangar mutation that is in flight while the user toggles reducedFlash: true.
+    c.equipLivery(0, 'livery_amber');
+
+    const observedReducedFlash: boolean[] = [];
+    const unsubscribe = c.hudStore.subscribe(() => {
+      observedReducedFlash.push(c.hudStore.getSnapshot().saveV3.settings.reducedFlash);
+    });
+
+    c.updateSettings({ reducedFlash: true });
+    expect(observedReducedFlash).toEqual([true]);
+
+    // Hangar write completes FIRST with stale `reducedFlash: false` from storage;
+    // snapshot MUST NOT flicker back to false while settings write is still pending!
+    resolveHangar();
+    await hangarDone;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(dbg.getSnapshot().saveV3.equippedLiveries[0]).toBe('livery_amber');
+    expect(dbg.getSnapshot().saveV3.settings.reducedFlash).toBe(true);
+    expect(observedReducedFlash).toEqual([true, true]);
+
+    // Settings write now settles cleanly.
+    resolveSettings();
+    await internal.storageQueue;
+    unsubscribe();
+
+    expect(observedReducedFlash).toEqual([true, true, true]);
+    expect((await dbg.getPersistedSaveForTest())?.settings.reducedFlash).toBe(true);
+    expect((await dbg.getPersistedSaveForTest())?.equippedLiveries[0]).toBe('livery_amber');
+
+    commitSpy.mockRestore();
+
+    // Failed trailing settings write MUST roll back save.settings AND re-apply to renderer, audio, and inputPoller.
+    const setAccessibility = vi.fn();
+    internal.renderer = { setAccessibility, dispose: vi.fn() } as unknown as PixiRenderer;
+    const setVolumes = vi.spyOn(internal.audio, 'setVolumes');
+    const setDeadzone = vi.spyOn(internal.inputPoller, 'setDeadzone');
+    const setKeyBindings = vi.spyOn(internal.inputPoller, 'setKeyBindings');
+    const prevDeadzone = dbg.getSnapshot().saveV3.settings.stickDeadzone;
+
+    vi.spyOn(internal.storage!, 'commitHangarMutation').mockRejectedValueOnce(new Error('settings boom'));
+    c.updateSettings({ muted: true, stickDeadzone: 0.35, reducedFlash: false });
+    await internal.storageQueue;
+
+    const afterFail = dbg.getSnapshot().saveV3.settings;
+    expect(afterFail.muted).toBe(false);
+    expect(afterFail.reducedFlash).toBe(true);
+    expect(afterFail.stickDeadzone).toBe(prevDeadzone);
+    expect(setAccessibility).toHaveBeenLastCalledWith(expect.objectContaining({ reducedFlash: true }));
+    expect(setVolumes).toHaveBeenLastCalledWith(expect.objectContaining({ muted: false }));
+    expect(setDeadzone).toHaveBeenLastCalledWith(prevDeadzone);
+    expect(setKeyBindings).toHaveBeenCalled();
+  });
+
+  it('WT3-Rem P2-1: seeded mirror_vanguard_drop: 1 + startDirectCombat({ segmentIndex: 7 }) zeroes mirror_vanguard_drop and stays in phase Playing', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    await dbg.seedSaveForTest({
+      mirrorRanks: { mirror_vanguard_drop: 1 },
+    });
+
+    dbg.startDirectCombat({ segmentIndex: 7, seed: 707 });
+    const world = dbg.getWorldState()!;
+    const snap = dbg.getSnapshot();
+    expect(world.phase).toBe('Playing');
+    expect(snap.phase).toBe('Playing');
+    expect(snap.draftOffer.active).toBe(false);
+    expect(world.timeline.segmentIndex).toBe(7);
+    expect(internal.activeLaunchSpec?.mirrorRanks?.mirror_vanguard_drop).toBe(0);
+  });
+
+  it('WT3-Rem P2-2: pilotBuildHud counts BOTH sponsors on duo boons (duo_tempest_capacitor increments volt and aegis once each)', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 2202 });
+    const world = dbg.getWorldState()!;
+    world.players[0].boons.push({ boonId: 'duo_tempest_capacitor', rarity: 'duo', rank: 1 });
+    internal.stepWorldOnce(world, 0, 0);
+    internal.stepWorldOnce(world, 0, 0);
+
+    const build = dbg.getSnapshot().pilots[0].build;
+    expect(build.sponsorCounts).toEqual({ volt: 1, aegis: 1 });
+    expect(build.totalBoons).toBe(1);
+  });
+
+  it('WT3-Rem P2-3 + P2-8: free Contract bounty is paid exactly once across checkpoint -> crash/reload -> resume -> victory with debrief.contractSalvageBonus > 0 and auto-disarm', async () => {
+    const mem = new MemoryStorageAdapterV3();
+    try {
+      // Session 1: Arm free contract_ace_collector (+250 Salvage), complete it in S1, commit S2 checkpoint, then simulate crash/reload.
+      const c1 = new GameController({ storage: mem, disableRenderer: true });
+      controllers.push(c1);
+      await c1.init();
+      const dbg1 = window.__fireSharkerDebug!;
+      const internal1 = c1 as unknown as ControllerInternals;
+
+      expect(c1.armContract('contract_ace_collector')).toBe(true);
+      await internal1.storageQueue;
+      expect(dbg1.getSnapshot().saveV3.salvage).toBe(0);
+      expect(dbg1.getSnapshot().saveV3.contracts.armedId).toBe('contract_ace_collector');
+
+      c1.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 } });
+      const w1 = dbg1.getWorldState()!;
+      addSalvage(w1, 100);
+      w1.economy.completedContractIds.push('contract_ace_collector');
+      w1.economy.bankedRewards.completedContractIds.push('contract_ace_collector');
+      bankCurrentSectorRewards(w1, 0, CONTENT_REGISTRY);
+      initSectorTimeline(w1, 'sec_2_azure_armada', 1, CONTENT_REGISTRY, 0);
+      internal1.commitSectorCheckpoint(w1);
+      await internal1.storageQueue;
+
+      // Checkpoint paid S1 salvage (100) + contract bounty (250) = 350 and auto-disarmed contract.
+      const midSave = await mem.loadSquadron();
+      expect(midSave?.salvage).toBe(350);
+      expect(midSave?.contracts.completedIds).toContain('contract_ace_collector');
+      expect(midSave?.contracts.armedId).toBeNull();
+
+      // Simulate browser crash / reload: dispose Session 1 (releases tab lock) and boot Session 2 on same storage.
+      c1.dispose();
+      const c2 = new GameController({ storage: mem, disableRenderer: true });
+      controllers.push(c2);
+      await c2.init();
+      const dbg2 = window.__fireSharkerDebug!;
+      const internal2 = c2 as unknown as ControllerInternals;
+
+      expect(dbg2.getSnapshot().hasResumableCheckpoint).toBe(true);
+      c2.resumeCheckpoint();
+      await internal2.storageQueue;
+      expect(dbg2.getSnapshot().screen).toBe('combat');
+
+      // Finish the resumed sortie with Victory: Debrief MUST show contractSalvageBonus === 250,
+      // while durable storage MUST NOT double-pay the 250 bounty (total salvage remains 350)!
+      await internal2.handleSortieEnd('victory');
+      await internal2.storageQueue;
+
+      const snap2 = dbg2.getSnapshot();
+      expect(snap2.debrief?.contractSalvageBonus).toBe(250);
+      expect(snap2.saveV3.salvage).toBe(350);
+      expect(snap2.saveV3.contracts.completedIds.filter((id) => id === 'contract_ace_collector')).toHaveLength(1);
+      expect(snap2.saveV3.contracts.armedId).toBeNull();
+      const finalPersisted = await mem.loadSquadron();
+      expect(finalPersisted?.salvage).toBe(350);
+      expect(finalPersisted?.contracts.armedId).toBeNull();
+
+      // Also verify contract completed AFTER checkpoint resume pays +400 once, shows contractSalvageBonus === 400, and auto-disarms.
+      c2.dispose();
+      const c3 = new GameController({ storage: mem, disableRenderer: true });
+      controllers.push(c3);
+      await c3.init();
+      const dbg3 = window.__fireSharkerDebug!;
+      const internal3 = c3 as unknown as ControllerInternals;
+      expect(c3.armContract('contract_ghost_flight')).toBe(true);
+      await internal3.storageQueue;
+      c3.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 } });
+      const w3 = dbg3.getWorldState()!;
+      bankCurrentSectorRewards(w3, 0, CONTENT_REGISTRY);
+      initSectorTimeline(w3, 'sec_2_azure_armada', 1, CONTENT_REGISTRY, 0);
+      internal3.commitSectorCheckpoint(w3);
+      await internal3.storageQueue;
+
+      c3.dispose();
+      const c4 = new GameController({ storage: mem, disableRenderer: true });
+      controllers.push(c4);
+      await c4.init();
+      const dbg4 = window.__fireSharkerDebug!;
+      const internal4 = c4 as unknown as ControllerInternals;
+      c4.resumeCheckpoint();
+      await internal4.storageQueue;
+      const w4 = dbg4.getWorldState()!;
+      w4.economy.completedContractIds.push('contract_ghost_flight');
+      w4.economy.bankedRewards.completedContractIds.push('contract_ghost_flight');
+      await internal4.handleSortieEnd('victory');
+      await internal4.storageQueue;
+
+      const snap4 = dbg4.getSnapshot();
+      expect(snap4.debrief?.contractSalvageBonus).toBe(400);
+      expect(snap4.saveV3.salvage).toBe(750);
+      expect(snap4.saveV3.contracts.armedId).toBeNull();
+      expect(snap4.saveV3.contracts.completedIds).toEqual(
+        expect.arrayContaining(['contract_ace_collector', 'contract_ghost_flight']),
+      );
+    } finally {
+      mem.close();
+    }
+  });
+
+  it('WT3-Rem P2-5: 30 Hz buildSnapshot() memoizes legacySave, mirrorNodes, p1Budget, and p2Budget on this.save identity', async () => {
+    const c = await bootFresh({ disableRenderer: true });
+    const dbg = window.__fireSharkerDebug!;
+    const internal = c as unknown as ControllerInternals;
+
+    dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 2505 });
+    const world = dbg.getWorldState()!;
+
+    // Step across two 30 Hz HUD push boundaries without changing this.save.
+    internal.stepWorldOnce(world, 0, 0);
+    internal.stepWorldOnce(world, 0, 0);
+    const snap1 = dbg.getSnapshot();
+    internal.stepWorldOnce(world, 0, 0);
+    internal.stepWorldOnce(world, 0, 0);
+    const snap2 = dbg.getSnapshot();
+
+    expect(snap2.tick).toBeGreaterThan(snap1.tick);
+    expect(snap2.saveV3).toBe(snap1.saveV3);
+    expect(snap2.save).toBe(snap1.save);
+    expect(snap2.mirrorNodes).toBe(snap1.mirrorNodes);
+    expect(snap2.p1Budget).toBe(snap1.p1Budget);
+    expect(snap2.p2Budget).toBe(snap1.p2Budget);
+
+    // Mutating settings replaces this.save and invalidates the memoized projections.
+    c.updateSettings({ reducedFlash: true });
+    const snap3 = dbg.getSnapshot();
+    expect(snap3.saveV3).not.toBe(snap2.saveV3);
+    expect(snap3.save).not.toBe(snap2.save);
+    expect(snap3.save.settings.reducedFlash).toBe(true);
+    expect(snap3.mirrorNodes).not.toBe(snap2.mirrorNodes);
+    expect(snap3.p1Budget).not.toBe(snap2.p1Budget);
+    expect(snap3.p2Budget).not.toBe(snap2.p2Budget);
   });
 });
