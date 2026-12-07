@@ -19,7 +19,7 @@ export const showRetrofitPicker = (s: S): boolean =>
   s.debrief === null && s.phase === 'RetrofitOffer' && hasActiveOffer(s);
 
 export const showPause = (s: S): boolean =>
-  s.screen === 'combat' && s.paused && !hasActiveOffer(s) && s.debrief === null;
+  s.screen === 'combat' && s.paused && !showRetrofitPicker(s) && s.debrief === null;
 
 export function activeOverlay(s: S): OverlayKind {
   if (showWeaponSelect(s)) return 'weaponSelect';

@@ -3,7 +3,7 @@
 // Both are modal: the Title's own focus-nav is disabled while one is open, so exactly one
 // `useFocusNav` owns the cursor. B / Esc / X close; ←/→ adjust the focused setting row.
 import type { GameActions, HudSnapshot } from '@app/hudStore';
-import { useFocusNav } from '../nav/useFocusNav';
+import { useFocusNav, useModalFocusTrap } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, useClickOnConfirm } from '../kit';
 import { SETTINGS_ROW_COUNT, SETTING_ROWS, SettingsPanel, adjustSetting, applySetting } from '../settings/SettingsPanel';
 
@@ -16,6 +16,7 @@ export interface OptionsOverlayProps {
 export function OptionsOverlay({ snapshot: s, actions, onClose }: OptionsOverlayProps) {
   const settings = s.saveV3.settings;
   const { containerRef, onConfirm } = useClickOnConfirm();
+  useModalFocusTrap(containerRef, true);
   const IDX_CLOSE = SETTINGS_ROW_COUNT;
   const close = (): void => {
     actions.playUiCue('ui_cancel');
@@ -137,6 +138,7 @@ export function ControlsLegend(p: { readonly rows?: readonly ControlRow[]; reado
 
 export function ControlsOverlay(p: { readonly actions: Pick<GameActions, 'playUiCue'>; readonly onClose: () => void; readonly coop?: boolean }) {
   const { containerRef, onConfirm } = useClickOnConfirm();
+  useModalFocusTrap(containerRef, true);
   const close = (): void => {
     p.actions.playUiCue('ui_cancel');
     p.onClose();

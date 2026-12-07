@@ -46,7 +46,14 @@ export interface ShotPatternPreviewProps {
   /** Climb to Lv 6 while active (500 ms delay, then one level every 650 ms). */
   readonly autoMorph?: boolean;
   readonly showLevelPills?: boolean;
+  /** Controlled pinned level (`null` = auto-morph, `1..6` = pinned). When omitted, managed internally. */
+  readonly pinnedLevel?: PreviewLevel | null | undefined;
+  readonly onPinnedLevelChange?: (level: PreviewLevel | null) => void;
   readonly onLevelChange?: (level: PreviewLevel) => void;
+  /** In-game Reduced Flash setting: switches to static long-exposure without hit flashes or rAF strobes. */
+  readonly reducedFlash?: boolean;
+  /** Optional inline cue displayed on the focused preview card (e.g. `Q/E · LB/RB: AUTO`). */
+  readonly levelCue?: string | null;
   /** Integer CSS scale of the 90×120 logical canvas (default 2 → 180×240). */
   readonly scale?: 1 | 2 | 3;
   readonly className?: string;
@@ -70,6 +77,11 @@ const canAnimateCanvas = (): boolean => typeof navigator === 'undefined' || !/js
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/** Pure static-preview predicate: true when either in-game `reducedFlash` or OS reduced-motion is enabled. */
+export function shouldRenderStaticPreview(reducedFlash?: boolean, osReducedMotion = prefersReducedMotion()): boolean {
+  return Boolean(reducedFlash) || osReducedMotion;
 }
 
 const L = (v: number): number => Math.round(v / PREVIEW_DIV);
@@ -101,15 +113,16 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   }
 }
 
-function drawTargets(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
+function drawTargets(ctx: CanvasRenderingContext2D, sim: PatternSim, suppressFlash = false): void {
   const r = L(PREVIEW_TARGET_R);
   for (const t of sim.targets) {
     const x = L(t.x);
     const y = L(t.y);
-    ctx.fillStyle = t.flash > 0 ? '#ffffff' : t.burn > 0 ? '#c8400c' : '#3a4d61';
+    const flash = !suppressFlash && t.flash > 0;
+    ctx.fillStyle = flash ? '#ffffff' : t.burn > 0 ? '#c8400c' : '#3a4d61';
     ctx.fillRect(x - r, y - 1, r * 2 + 1, 3);
     ctx.fillRect(x - 1, y - r + 1, 3, r * 2 - 1);
-    ctx.fillStyle = t.flash > 0 ? '#ffd25e' : '#6b8aa6';
+    ctx.fillStyle = flash ? '#ffd25e' : '#6b8aa6';
     ctx.fillRect(x, y, 1, 1);
   }
 }
@@ -311,8 +324,8 @@ function drawFrame(ctx: CanvasRenderingContext2D, sim: PatternSim, ghost: Patter
   if (alpha >= 1) drawShip(ctx);
 }
 
-/** Long-exposure still: several ticks layered with rising opacity (reduced motion). */
-function drawLongExposure(ctx: CanvasRenderingContext2D, ref: PatternRef, ghostRef: PatternRef | null): void {
+/** Long-exposure still: several ticks layered with rising opacity (reduced motion / reduced flash). */
+function drawLongExposure(ctx: CanvasRenderingContext2D, ref: PatternRef, ghostRef: PatternRef | null, suppressFlash = false): void {
   const sim = makeSim(ref);
   const ghost = ghostRef ? makeSim(ghostRef) : null;
   drawBackdrop(ctx, sim);
@@ -326,8 +339,8 @@ function drawLongExposure(ctx: CanvasRenderingContext2D, ref: PatternRef, ghostR
     drawShots(ctx, sim, false);
   }
   ctx.globalAlpha = 1;
-  drawTargets(ctx, sim);
-  drawSparks(ctx, sim);
+  drawTargets(ctx, sim, suppressFlash);
+  if (!suppressFlash) drawSparks(ctx, sim);
   drawShip(ctx);
 }
 
@@ -338,16 +351,22 @@ function drawLongExposure(ctx: CanvasRenderingContext2D, ref: PatternRef, ghostR
 export function ShotPatternPreview(p: ShotPatternPreviewProps) {
   const scale = p.scale ?? 2;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [pinned, setPinned] = useState<PreviewLevel | null>(null);
+  const [internalPinned, setInternalPinned] = useState<PreviewLevel | null>(null);
+  const pinned = p.pinnedLevel !== undefined ? p.pinnedLevel : internalPinned;
+  const setPinnedLevel = (next: PreviewLevel | null): void => {
+    if (p.pinnedLevel === undefined) setInternalPinned(next);
+    p.onPinnedLevelChange?.(next);
+  };
   const [morph, setMorph] = useState<PreviewLevel | null>(null);
   const baseLevel = Math.max(1, Math.min(MAX_WEAPON_LEVEL, Math.floor(p.level))) as PreviewLevel;
   const level: PreviewLevel = pinned ?? morph ?? baseLevel;
   const evolutionId = p.evolutionId ?? null;
   const compare = p.compare ?? null;
   const compareKey = compare ? `${compare.weaponId}:${compare.level}:${compare.evolutionId ?? ''}` : '';
+  const staticMode = shouldRenderStaticPreview(p.reducedFlash);
 
-  // Auto-morph Lv → 6 while active.
-  const morphing = p.autoMorph === true && p.active === true && pinned === null;
+  // Auto-morph Lv → 6 while active (paused when pinned or static/reducedFlash).
+  const morphing = p.autoMorph === true && p.active === true && pinned === null && !staticMode;
   useEffect(() => {
     if (!morphing) {
       setMorph(null);
@@ -388,8 +407,8 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.imageSmoothingEnabled = false;
 
-    if (prefersReducedMotion()) {
-      drawLongExposure(ctx, ref, ghostRef);
+    if (staticMode) {
+      drawLongExposure(ctx, ref, ghostRef, Boolean(p.reducedFlash));
       return;
     }
 
@@ -419,7 +438,7 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [ref, ghostRef, scale]);
+  }, [ref, ghostRef, scale, staticMode, p.reducedFlash]);
 
   const reach = useMemo(() => weaponReach(p.weaponId), [p.weaponId]);
   const topPct = (Math.max(0, PREVIEW_PLAYER_Y - reach.px) * 100) / (PREVIEW_H * PREVIEW_DIV);
@@ -430,6 +449,8 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
       className={cx('fs-spp', `is-${p.weaponId}`, p.active === true && 'is-active', p.className)}
       data-testid={p.testId}
       data-level={level}
+      data-pinned={pinned === null ? 'auto' : String(pinned)}
+      data-static={staticMode ? 'true' : 'false'}
       data-reach={reach.pct}
       style={{ ['--spp-w' as string]: `${PREVIEW_W * scale}px`, ['--spp-h' as string]: `${PREVIEW_H * scale}px` }}
     >
@@ -448,26 +469,34 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
         <span className="fs-spp-lv" aria-hidden="true">
           LV {level}
         </span>
+        {p.levelCue != null && p.levelCue.length > 0 && (
+          <span className="fs-spp-cue" data-testid={p.testId ? `${p.testId}-cue` : undefined}>
+            {p.levelCue}
+          </span>
+        )}
       </div>
       {p.showLevelPills === true && (
-        <div className="fs-spp-pills" role="group" aria-label="Preview weapon level">
-          {PREVIEW_LEVELS.map((lv) => (
-            <button
-              key={lv}
-              type="button"
-              tabIndex={-1}
-              className={cx('fs-spp-pill', lv === level && 'is-on')}
-              aria-pressed={lv === level}
-              aria-label={`Preview level ${lv}`}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                setPinned((cur) => (cur === lv ? null : lv));
-              }}
-            >
-              {lv}
-            </button>
-          ))}
+        <div className="fs-spp-pills" role="group" aria-label={`${name} preview weapon level`}>
+          {PREVIEW_LEVELS.map((lv) => {
+            const isPinnedHere = pinned === lv;
+            return (
+              <button
+                key={lv}
+                type="button"
+                tabIndex={-1}
+                className={cx('fs-spp-pill', lv === level && 'is-on', isPinnedHere && 'is-pinned')}
+                aria-pressed={lv === level}
+                aria-label={`Preview ${name} level ${lv}${isPinnedHere ? ' (pinned, activate to return to auto)' : ''}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPinnedLevel(pinned === lv ? null : lv);
+                }}
+              >
+                {lv}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

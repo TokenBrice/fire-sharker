@@ -93,24 +93,24 @@ export function SquadronPanel({ save, coop, pilot, actions, nav }: HangarPanelPr
         ))}
       </div>
 
-      {/* ── LIVERIES ── */}
+      {/* ── LIVERIES (4×2 compact grid, zero horizontal/vertical overflow) ── */}
       {subTab === 'liveries' && (
         <section className="fs-hangar-block" data-testid="squadron-pane-liveries" aria-label="Squadron liveries">
           <header className="fs-hangar-blockhead">
             SQUADRON LIVERIES ({save.unlockedLiveries.length}/{LIVERY_ORDER.length} OWNED)
             <span className="fs-hangar-blockhint">
               {coop
-                ? `COSMETIC ONLY · 1P: ${LIVERIES[save.equippedLiveries[0]].name} · 2P: ${LIVERIES[save.equippedLiveries[1]].name}`
+                ? `COSMETIC · 1P ${LIVERIES[save.equippedLiveries[0]].name} · 2P ${LIVERIES[save.equippedLiveries[1]].name}`
                 : `COSMETIC ONLY · 1P: ${LIVERIES[save.equippedLiveries[0]].name}`}
             </span>
           </header>
           {contrastTrimActive && (
             <div className="fs-banner tone-amber fs-livery-contrast" data-testid="livery-contrast-notice">
-              <Icon name="warning" size={12} /> 2P CO-OP: AUTO-CONTRAST TRIM ACTIVE — P1 &amp; P2 SHARE THE{' '}
-              <strong>{LIVERIES[save.equippedLiveries[0]].colorGroup.toUpperCase()}</strong> COLOR GROUP.
+              <Icon name="warning" size={11} /> 2P AUTO-CONTRAST TRIM ACTIVE — P1 &amp; P2 SHARE{' '}
+              <strong>{LIVERIES[save.equippedLiveries[0]].colorGroup.toUpperCase()}</strong>.
             </div>
           )}
-          <div className="fs-hangar-grid is-compact">
+          <div className="fs-livery-grid">
             {LIVERY_ORDER.map((id) => {
               const def = LIVERIES[id];
               const owned = save.unlockedLiveries.includes(id);
@@ -120,10 +120,6 @@ export function SquadronPanel({ save, coop, pilot, actions, nav }: HangarPanelPr
               const affordable = !owned && def.salvageCost > 0 && save.salvage >= def.salvageCost;
               const short = salvageShort(save, def.salvageCost);
               const subject = { kind: 'livery', id } as const;
-              const contractName =
-                def.rewardContractId !== null && def.rewardContractId in CONTRACTS
-                  ? CONTRACTS[def.rewardContractId as keyof typeof CONTRACTS].name
-                  : null;
               return (
                 <article
                   key={id}
@@ -133,42 +129,47 @@ export function SquadronPanel({ save, coop, pilot, actions, nav }: HangarPanelPr
                   data-owned={owned ? 'true' : 'false'}
                   onPointerMove={() => nav.inspect(subject)}
                 >
-                  <header className="fs-hangar-card-head">
+                  <header className="fs-livery-top">
                     <span className="fs-hangar-card-kicker">{def.colorGroup.toUpperCase()}</span>
                     <StateRibbon
                       ribbon={
                         equippedForPilot
-                          ? { label: `EQUIPPED ${tag}`, tone: 'emerald' }
+                          ? { label: `EQ ${tag}`, tone: 'emerald' }
                           : owned
                             ? { label: 'OWNED', tone: 'cyan' }
                             : affordable
-                              ? { label: 'PURCHASABLE', tone: 'amber' }
-                              : { label: `NEED ${formatCount(short)}`, tone: 'crimson' }
+                              ? { label: 'READY', tone: 'amber' }
+                              : { label: `-${formatCount(short)}`, tone: 'crimson' }
                       }
                     />
                   </header>
-                  <h4 className="fs-hangar-card-title">{def.name}</h4>
+                  <div className="fs-livery-title-row">
+                    <h4 className="fs-hangar-card-title" title={def.name}>
+                      {def.name}
+                    </h4>
+                    {(equippedP1 || equippedP2) && (
+                      <span className="fs-livery-pilots">
+                        {equippedP1 && <Badge tone="p1">1P</Badge>}
+                        {equippedP2 && <Badge tone="p2">2P</Badge>}
+                      </span>
+                    )}
+                  </div>
                   <div className="fs-livery-swatches" aria-label={`${def.name} color ramp`}>
                     {rampColors(def.ramp).map((hex, i) => (
                       <i key={i} style={{ backgroundColor: hex }} title={hex} />
                     ))}
                   </div>
-                  {contractName !== null && !owned && (
-                    <Badge tone="violet">BOUNTY · {contractName.toUpperCase()}</Badge>
-                  )}
-                  {(equippedP1 || equippedP2) && (
-                    <span className="fs-livery-pilots">
-                      {equippedP1 && <Badge tone="p1">1P</Badge>}
-                      {equippedP2 && <Badge tone="p2">2P</Badge>}
-                    </span>
-                  )}
-                  <footer className="fs-hangar-card-foot">
-                    {!owned && <CostTag cost={def.salvageCost} currency="salvage" have={save.salvage} compact />}
+                  <footer className="fs-livery-foot">
+                    {!owned ? (
+                      <CostTag cost={def.salvageCost} currency="salvage" have={save.salvage} compact />
+                    ) : (
+                      <span className="fs-livery-owned-note">{equippedForPilot ? `ACTIVE ${tag}` : 'READY'}</span>
+                    )}
                     <NavButton
                       nav={alloc.next(subject)}
                       {...(owned ? { pressed: equippedForPilot } : {})}
                       disabled={owned ? equippedForPilot : !affordable}
-                      className={cx('fs-hangar-btn', owned ? !equippedForPilot && 'is-go' : affordable && 'is-craft')}
+                      className={cx('fs-hangar-btn fs-livery-btn', owned ? !equippedForPilot && 'is-go' : affordable && 'is-craft')}
                       testId={owned ? `livery-equip-${id}` : `livery-buy-${id}`}
                       onActivate={() => {
                         if (owned) actions.equipLivery(pilot, id);
@@ -176,7 +177,7 @@ export function SquadronPanel({ save, coop, pilot, actions, nav }: HangarPanelPr
                       }}
                     >
                       {owned ? (
-                        equippedForPilot ? `EQUIPPED ${tag}` : `EQUIP ${tag}`
+                        equippedForPilot ? `EQ ${tag}` : `EQUIP`
                       ) : (
                         <>
                           <Icon name="craft" size={11} /> BUY
@@ -191,18 +192,20 @@ export function SquadronPanel({ save, coop, pilot, actions, nav }: HangarPanelPr
         </section>
       )}
 
-      {/* ── CONTRACTS (FREE OPT-IN BOUNTIES — ZERO ENTRY FEE) ── */}
+      {/* ── CONTRACTS (2×4 compact grid, FREE opt-in bounties — ZERO entry fee) ── */}
       {subTab === 'contracts' && (
         <section className="fs-hangar-block" data-testid="squadron-pane-contracts" aria-label="Bounty contracts">
           <header className="fs-hangar-blockhead">
             BOUNTY CONTRACTS ({save.contracts.completedIds.length}/{CONTRACT_ORDER.length} COMPLETED)
             <span className="fs-hangar-blockhint" data-testid="contracts-header-hint">
-              {armedContractId !== null
-                ? `ARMED: ${CONTRACTS[armedContractId].name.toUpperCase()} · FREE OPT-IN BOUNTY`
-                : 'FREE OPT-IN BOUNTIES · BONUS SALVAGE & COSMETICS'}
+              {armedContractId === 'contract_purist_run'
+                ? 'PURIST RUN · MIRROR OFF · MK-I ENFORCED'
+                : armedContractId !== null
+                  ? `ARMED: ${CONTRACTS[armedContractId].name.toUpperCase()} · FREE OPT-IN BOUNTY`
+                  : 'FREE OPT-IN BOUNTIES · BONUS SALVAGE & COSMETICS'}
             </span>
           </header>
-          <div className="fs-hangar-grid is-compact">
+          <div className="fs-contract-grid">
             {CONTRACT_ORDER.map((id) => {
               const def = CONTRACTS[id];
               const completed = save.contracts.completedIds.includes(id);
@@ -216,33 +219,32 @@ export function SquadronPanel({ save, coop, pilot, actions, nav }: HangarPanelPr
                   data-state={completed ? 'completed' : armed ? 'armed' : 'ready'}
                   onPointerMove={() => nav.inspect(subject)}
                 >
-                  <header className="fs-hangar-card-head">
-                    <span className="fs-hangar-card-kicker">FREE BOUNTY</span>
-                    <StateRibbon
-                      ribbon={
-                        completed
-                          ? { label: 'COMPLETED', tone: 'emerald' }
-                          : armed
-                            ? { label: 'ARMED', tone: 'amber' }
-                            : { label: 'FREE', tone: 'cyan' }
-                      }
-                    />
+                  <header className="fs-contract-top">
+                    <h4 className="fs-hangar-card-title" title={def.name}>
+                      {def.name.toUpperCase()}
+                    </h4>
+                    <span className="fs-contract-meta">
+                      <CurrencyAmount amount={`+${formatCount(def.rewardSalvage)}`} currency="salvage" />
+                      <StateRibbon
+                        ribbon={
+                          completed
+                            ? { label: 'DONE', tone: 'emerald' }
+                            : armed
+                              ? { label: 'ARMED', tone: 'amber' }
+                              : { label: 'FREE', tone: 'cyan' }
+                        }
+                      />
+                    </span>
                   </header>
-                  <h4 className="fs-hangar-card-title">{def.name.toUpperCase()}</h4>
-                  <p className="fs-hangar-card-desc">{def.description}</p>
-                  <div className="fs-contract-rewards">
-                    <CurrencyAmount amount={`+${formatCount(def.rewardSalvage)}`} currency="salvage" />
-                    {def.rewardLiveryId !== null && (
-                      <Badge tone="violet">LIVERY · {LIVERIES[def.rewardLiveryId].name}</Badge>
-                    )}
-                  </div>
-                  <footer className="fs-hangar-card-foot">
-                    <span className="fs-hangar-card-note">{def.rewardBadgeName}</span>
+                  <div className="fs-contract-bottom">
+                    <p className="fs-contract-rule" title={def.description}>
+                      {def.description}
+                    </p>
                     <NavButton
                       nav={alloc.next(subject)}
                       {...(armed ? { pressed: true } : {})}
                       disabled={completed}
-                      className={cx('fs-hangar-btn', !completed && !armed && 'is-craft')}
+                      className={cx('fs-hangar-btn fs-contract-btn', !completed && !armed && 'is-craft')}
                       testId={`contract-arm-${id}`}
                       onActivate={() => {
                         if (completed) return;
@@ -255,7 +257,7 @@ export function SquadronPanel({ save, coop, pilot, actions, nav }: HangarPanelPr
                       }}
                     >
                       {completed ? (
-                        '✓ COMPLETED'
+                        '✓ DONE'
                       ) : armed ? (
                         'DISARM'
                       ) : (
@@ -264,7 +266,7 @@ export function SquadronPanel({ save, coop, pilot, actions, nav }: HangarPanelPr
                         </>
                       )}
                     </NavButton>
-                  </footer>
+                  </div>
                 </article>
               );
             })}
@@ -274,16 +276,21 @@ export function SquadronPanel({ save, coop, pilot, actions, nav }: HangarPanelPr
               <Badge tone="amber" testId="contract-armed-badge">
                 ARMED · {CONTRACTS[armedContractId].name.toUpperCase()} (+{formatCount(CONTRACTS[armedContractId].rewardSalvage)} SALVAGE)
               </Badge>
+              {armedContractId === 'contract_purist_run' && (
+                <Badge tone="crimson" testId="purist-contract-notice">
+                  PURIST RUN · MIRROR OFF · MK-I ENFORCED
+                </Badge>
+              )}
               <NavButton
                 nav={alloc.next({ kind: 'contract', id: armedContractId })}
-                className="fs-hangar-btn"
+                className="fs-hangar-btn fs-contract-btn"
                 testId="contract-clear"
                 onActivate={() => {
                   actions.playUiCue('ui_confirm');
                   actions.clearContract();
                 }}
               >
-                CLEAR ARMED CONTRACT
+                CLEAR
               </NavButton>
             </div>
           )}

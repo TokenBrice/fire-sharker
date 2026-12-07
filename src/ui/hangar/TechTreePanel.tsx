@@ -54,14 +54,18 @@ export function TechTreePanel({ save, mirrorNodes, actions, nav }: HangarPanelPr
                       {node.rank}/{node.maxRank}
                     </span>
                   </span>
+                  <span className="fs-mirror-card-cost">
+                    {maxed ? (
+                      <StateRibbon ribbon={{ label: 'MAXED', tone: 'emerald' }} />
+                    ) : (
+                      <CostTag cost={node.nextCost!} currency="salvage" have={save.salvage} compact />
+                    )}
+                  </span>
                 </div>
-                <p className="fs-mirror-card-summary">{summary}</p>
                 <div className="fs-mirror-card-foot">
-                  {maxed ? (
-                    <StateRibbon ribbon={{ label: 'MAXED', tone: 'emerald' }} />
-                  ) : (
-                    <CostTag cost={node.nextCost!} currency="salvage" have={save.salvage} compact />
-                  )}
+                  <p className="fs-mirror-card-summary" title={summary}>
+                    {summary}
+                  </p>
                   <NavButton
                     nav={alloc.next(subject)}
                     disabled={maxed || !node.canAfford}

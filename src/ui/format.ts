@@ -663,3 +663,33 @@ export function xpMilestone(xp: number): XpMilestone {
   const into = v - floor;
   return { milestone, into, span, percent: ratioPercent(into, span) };
 }
+
+/**
+ * Resolve the non-active (holstered) equipped weapon for `2ND` badges across HUD, Pause,
+ * and Draft overlays without ever repeating `activeWeaponId` when swapped onto secondary.
+ */
+export function inactiveWeaponId(
+  pilot: {
+    readonly activeWeaponId: WeaponId;
+    readonly secondaryWeaponId: WeaponId | null;
+    readonly activeWeaponSlot?: 0 | 1;
+    readonly primaryWeaponId?: WeaponId;
+  },
+  savedLoadout?: { readonly primaryWeaponId: WeaponId; readonly secondaryWeaponId: WeaponId | null } | null,
+  trackedPrimary: WeaponId | null = null,
+): WeaponId | null {
+  if (pilot.secondaryWeaponId === null) return null;
+  if (pilot.activeWeaponSlot !== undefined && pilot.primaryWeaponId !== undefined) {
+    const other = pilot.activeWeaponSlot === 0 ? pilot.secondaryWeaponId : pilot.primaryWeaponId;
+    return other !== pilot.activeWeaponId ? other : null;
+  }
+  if (pilot.activeWeaponId !== pilot.secondaryWeaponId) return pilot.secondaryWeaponId;
+  if (trackedPrimary !== null && trackedPrimary !== pilot.activeWeaponId) return trackedPrimary;
+  if (savedLoadout != null) {
+    if (savedLoadout.primaryWeaponId !== pilot.activeWeaponId) return savedLoadout.primaryWeaponId;
+    if (savedLoadout.secondaryWeaponId !== null && savedLoadout.secondaryWeaponId !== pilot.activeWeaponId) {
+      return savedLoadout.secondaryWeaponId;
+    }
+  }
+  return null;
+}

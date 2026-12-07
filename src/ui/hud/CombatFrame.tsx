@@ -27,6 +27,7 @@ import {
   formatMultiplier,
   formatScore,
   formatSeconds,
+  inactiveWeaponId,
   nextLevelHint,
   overdriveBps,
   pilotStatusLabel,
@@ -38,6 +39,7 @@ import {
   type WeaponLevelDelta,
 } from '../format';
 import { BezelBadges } from './BezelBadges';
+import { activeOverlay } from '../overlays/visibility';
 
 export interface CombatFrameProps {
   readonly snapshot: HudSnapshot;
@@ -287,7 +289,8 @@ function useHolsteredWeaponId(p: PilotHudSnapshot, s: HudSnapshot): WeaponId | n
     tick: s.tick,
     inCombat: s.screen === 'combat',
   });
-  return holsteredWeaponId(p, ref.current.primaryWeaponId);
+  const savedLoadout = p.pilot === 0 ? s.saveV3.p1Loadout : s.saveV3.p2Loadout;
+  return inactiveWeaponId(p, savedLoadout, ref.current.primaryWeaponId);
 }
 
 function useSwapCue(p: PilotHudSnapshot, s: HudSnapshot): SwapCueTrack {
@@ -453,9 +456,11 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
   const pNeed = pIconsRequiredForNextTier(p.weaponLevel, p.maxWeaponLevel);
   const overdrive = overdriveBps(p.weaponLevel, p.pProgress, p.maxWeaponLevel);
   const hint = nextLevelHint(p.activeWeaponId, p.weaponLevel, p.pProgress, p.maxWeaponLevel);
-  const hammers = p.build.hammers.slice(0, 2);
+  const hammers = p.build.hammers.filter((h) => h.weaponId === p.activeWeaponId).slice(0, 2);
   const activeSponsors = SPONSOR_ORDER.filter((sp) => (p.build.sponsorCounts[sp] ?? 0) > 0);
   const hasDebuff = p.build.chilled || p.build.windDir !== 0;
+  const puristArmed = s.saveV3.contracts.armedId === 'contract_purist_run';
+  const shieldCooldownSec = (s.saveV3.mirrorRanks.mirror_shield_cap ?? 0) >= 1 && !puristArmed ? 32 : 40;
 
   return (
     <section
@@ -535,7 +540,7 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
           )}
           {p.chargeMintCooldownTicks > 0 && (
             <Badge tone="amber" testId={`hud-mint-cooldown-${slot}`}>
-              60s COOLDOWN {formatCountdown(p.chargeMintCooldownTicks)}
+              {shieldCooldownSec}s COOLDOWN {formatCountdown(p.chargeMintCooldownTicks)}
             </Badge>
           )}
         </div>
@@ -677,7 +682,7 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
         )}
       </div>
 
-      {p.retrofits.length > 0 && activeSponsors.length === 0 && hammers.length === 0 && (
+      {p.retrofits.length > 0 && activeSponsors.length === 0 && p.build.hammers.length === 0 && (
         <ul className="fs-retrofit-chips" aria-label="Active retrofits">
           {p.retrofits.map((id, i) => (
             <li key={`${id}-${i}`}>{STRINGS_EN.retrofits[id].name.toUpperCase()}</li>
@@ -697,7 +702,7 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
 function defaultBannerCaption(banner: HudSnapshot['banner'], bossWarning: boolean): string | null {
   if (banner?.audioCaption !== undefined && banner.audioCaption.length > 0) return banner.audioCaption;
   if (banner?.kind === 'boss_warning' || bossWarning) return '[KLAXON] BOSS WARNING';
-  if (banner?.kind === 'miniboss_caution') return '[KLAXON] CAUTION';
+  if (banner?.kind === 'miniboss_caution') return '[CHIME] CAUTION';
   if (banner?.kind === 'sector_clear') return '[FANFARE] SECTOR CLEAR';
   if (banner?.kind === 'boss_phase') return '[CHIME] PHASE SHIFT';
   if (banner?.kind === 'sector_start') return '[CHIME] SECTOR START';
@@ -903,7 +908,11 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
   const displayFit = usePlayfieldDisplay(wellRef, settings.displayScaleMode);
   const coop = s.mode === 'coop';
   const [p1, p2] = s.pilots;
-  const wingCaption = settings.audioAlertBanners && s.boss.active && s.banner === null && s.alertBanner !== null ? s.alertBanner : null;
+  const modalOpen = activeOverlay(s) !== null;
+  const bossStripShowsBanner =
+    !s.boss.active || s.boss.bossId === null || s.banner !== null || s.boss.warningBannerTicks > 0;
+  const showWingAlert = !bossStripShowsBanner && s.alertBanner !== null;
+  const wingCaption = showWingAlert && settings.audioAlertBanners ? s.alertBanner : null;
 
   return (
     <div
@@ -941,7 +950,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
             <div className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">
               {wingCaption}
             </div>
-          ) : s.alertBanner !== null && s.boss.active ? (
+          ) : showWingAlert ? (
             <div className="fs-alert tone-amber" role="status">
               {s.alertBanner}
             </div>
@@ -966,12 +975,22 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
 
       <aside className="fs-wing fs-wing-right" aria-label={coop ? 'Player 2 wing' : 'Player 1 wing'}>
         <header className="fs-wing-cap is-right">
-          <button type="button" className="fs-btn fs-bezel-btn" onClick={() => actions.toggleFullscreen()} data-testid="btn-fullscreen" aria-label="Toggle fullscreen (F11)">
+          <button
+            type="button"
+            className="fs-btn fs-bezel-btn"
+            tabIndex={modalOpen ? -1 : undefined}
+            aria-hidden={modalOpen ? true : undefined}
+            onClick={() => actions.toggleFullscreen()}
+            data-testid="btn-fullscreen"
+            aria-label="Toggle fullscreen (F11)"
+          >
             <Icon name="fullscreen" size={12} /> <kbd>F11</kbd>
           </button>
           <button
             type="button"
             className="fs-btn fs-bezel-btn"
+            tabIndex={modalOpen ? -1 : undefined}
+            aria-hidden={modalOpen ? true : undefined}
             onClick={() => actions.setPaused(!s.paused)}
             data-testid="btn-pause"
             aria-label={s.paused ? 'Resume (Esc)' : 'Pause (Esc)'}

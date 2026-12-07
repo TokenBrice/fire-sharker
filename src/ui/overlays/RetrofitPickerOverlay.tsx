@@ -18,7 +18,7 @@ import type {
   PilotHudSnapshot,
   RetrofitOfferHudSnapshot,
 } from '@app/hudStore';
-import type { RetrofitCommandAction } from '@content/saveTypes';
+import type { PilotLoadoutV3, RetrofitCommandAction } from '@content/saveTypes';
 import type { BoonId, BoonRarity, DraftKind, DraftOption, HammerId, LoadoutTag, RetrofitId, SponsorId } from '@content/types';
 import { BOONS, HAMMERS, SPONSORS, SPONSOR_ORDER } from '@content/boons';
 import { RETROFITS } from '@content/retrofits';
@@ -26,9 +26,12 @@ import { STRINGS_EN } from '@content/strings.en';
 import {
   KEYBOARD_PRIMARY,
   KEYBOARD_SECONDARY,
+  NO_INPUT,
+  accessibleCursorOwner,
   gamepadSource,
   useDualCursorNav,
   useFocusNav,
+  useModalFocusTrap,
   type DualCursorState,
   type NavInputSource,
   type PlayerSlot,
@@ -40,6 +43,7 @@ import {
   WEAPON_HUE,
   WEAPON_SHORT,
   describeRetrofitEffect,
+  inactiveWeaponId,
   isPilotBenched,
   retrofitBenchedLabel,
   retrofitCategory,
@@ -238,12 +242,18 @@ function DraftOptionCard(p: {
   const sponsor = SPONSORS[sponsorId];
   const isDuo = boon?.isDuo === true || option.rarity === 'duo';
   const duoPair = boon?.duoSponsors ?? null;
+  const targetRank = Math.max(1, option.nextRank);
   const owned = p.pilot?.boons.find((b) => b.boonId === option.id);
+  const prevRank = p.chosen
+    ? targetRank - 1
+    : owned !== undefined && owned.rank > 0 && owned.rank < targetRank
+      ? owned.rank
+      : targetRank - 1;
   const rankBadge = isDuo
     ? 'DUO SYNERGY'
-    : owned !== undefined && owned.rank > 0
-      ? `RANK ${owned.rank} → ${option.nextRank}`
-      : `RANK ${Math.max(1, option.nextRank)}`;
+    : prevRank <= 0
+      ? 'NEW · RANK 1'
+      : `RANK ${prevRank} → ${targetRank}`;
 
   const crestText =
     isDuo && duoPair !== null
@@ -381,22 +391,26 @@ function OfferCard(p: {
 
 function BuildStrip({
   p,
+  savedLoadout,
   label,
   compact = false,
 }: {
   readonly p: PilotHudSnapshot;
+  readonly savedLoadout?: Pick<PilotLoadoutV3, 'primaryWeaponId' | 'secondaryWeaponId'>;
   readonly label?: string;
   readonly compact?: boolean;
 }) {
   const isMax = p.weaponLevel >= p.maxWeaponLevel;
   const activeSponsors = SPONSOR_ORDER.filter((sp) => (p.build.sponsorCounts[sp] ?? 0) > 0);
   const hammerCount = p.build.hammers.length;
+  const holstered = inactiveWeaponId(p, savedLoadout);
 
   if (compact) {
     return (
       <div className="fs-rf-build is-compact" data-testid={`retrofit-build-p${p.pilot + 1}`}>
         <span className={cx('fs-run-weapon', `hue-${WEAPON_HUE[p.activeWeaponId]}`)}>{WEAPON_SHORT[p.activeWeaponId]}</span>
         <Badge tone={isMax ? 'amber' : 'cyan'}>{isMax ? 'MAX' : `LV ${p.weaponLevel}`}</Badge>
+        {holstered !== null && <span className="fs-dim">2ND {WEAPON_SHORT[holstered]}</span>}
         {hammerCount > 0 && <Badge tone="amber">HAM {hammerCount}</Badge>}
         {activeSponsors.length > 0 ? (
           activeSponsors.map((sp) => (
@@ -421,7 +435,7 @@ function BuildStrip({
           <Icon name="hammer" size={10} /> {(HAMMERS[h.hammerId]?.name ?? h.hammerId).toUpperCase()}
         </Badge>
       ))}
-      {p.secondaryWeaponId !== null && <span className="fs-dim">2ND {WEAPON_SHORT[p.secondaryWeaponId]}</span>}
+      {holstered !== null && <span className="fs-dim">2ND {WEAPON_SHORT[holstered]}</span>}
       {activeSponsors.length > 0 ? (
         <span className="fs-rf-sponsor-counts">
           {activeSponsors.map((sp) => (
@@ -525,6 +539,7 @@ function SoloPicker({
   const rerolls = offer.isV4 ? offer.sharedRerolls : offer.legacyRerolls[0];
   const canReroll = rerolls > 0 && !confirmed;
   const { containerRef, onConfirm } = useClickOnConfirm();
+  useModalFocusTrap(containerRef, true);
   const nav = useFocusNav({
     itemCount: CARD_COUNT + (rerolls > 0 ? 1 : 0),
     enabled: !confirmed,
@@ -551,7 +566,7 @@ function SoloPicker({
     >
       <div className={cx('fs-modal-card fs-deck-card is-wide fs-rf', offer.isBossDraft && 'is-boss-draft')}>
         <PickerHeader offer={offer} />
-        <BuildStrip p={s.pilots[0]} />
+        <BuildStrip p={s.pilots[0]} savedLoadout={s.saveV3.p1Loadout} />
         <div className="fs-rf-hand is-solo" role="group" aria-label="Draft options">
           {PICKS.map((action, i) => {
             const item = options[i];
@@ -621,6 +636,7 @@ function gamepadIndexOf(source: string): number | null {
 }
 
 function bindingFor(source: NavInputSource): CoopNavBinding {
+  if (source.kind === 'none') return { sources: [NO_INPUT], hint: 'INPUT DISCONNECTED · RECONNECT PAD' };
   if (source.kind === 'gamepad') return { sources: [source], hint: `PAD ${source.index + 1} · D-PAD · A PICK · B BACK` };
   return source.layout === 'primary'
     ? { sources: [source], hint: 'ARROWS/WASD · Z/ENTER PICK · X BACK' }
@@ -628,13 +644,21 @@ function bindingFor(source: NavInputSource): CoopNavBinding {
 }
 
 const toNavSource = (source: string): NavInputSource => {
+  if (source === 'keyboard') return KEYBOARD_PRIMARY;
   const pad = gamepadIndexOf(source);
-  return pad === null ? KEYBOARD_PRIMARY : gamepadSource(pad);
+  return pad !== null ? gamepadSource(pad) : NO_INPUT;
 };
 
 export function coopNavBindings(status: Pick<CoopInputBannerState, 'p1Source' | 'p2Source'>): Record<PlayerSlot, CoopNavBinding> {
   const p1 = toNavSource(status.p1Source);
-  const p2 = status.p2Source !== null ? toNavSource(status.p2Source) : p1.kind === 'keyboard' ? KEYBOARD_SECONDARY : KEYBOARD_PRIMARY;
+  const p2 =
+    status.p2Source !== null
+      ? toNavSource(status.p2Source)
+      : p1.kind === 'keyboard'
+        ? KEYBOARD_SECONDARY
+        : p1.kind === 'gamepad'
+          ? KEYBOARD_PRIMARY
+          : NO_INPUT;
   return { p1: bindingFor(p1), p2: bindingFor(p2) };
 }
 
@@ -657,12 +681,17 @@ function CoopPicker({
     p2: isPilotBenched(s.pilots[1].status),
   };
 
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(modalRef, true);
   const bindings = coopNavBindings(s.coopInputStatus);
+  const rerollRowDisabled = offer.sharedRerolls <= 0 && offer.legacyRerolls[0] <= 0 && offer.legacyRerolls[1] <= 0;
 
   const dual = useDualCursorNav({
     itemCount: CARD_COUNT + 1,
+    disabled: [false, false, false, rerollRowDisabled],
     wrap: true,
     exclusive: false,
+    orientation: 'vertical',
     p1Sources: bindings.p1.sources,
     p2Sources: bindings.p2.sources,
     p1SittingOut: benched.p1,
@@ -682,7 +711,7 @@ function CoopPicker({
       if (c.autoConfirmed) {
         const key = `${offer.pickIndex}:auto`;
         if (offer.confirmed[pilot] || sent.current[slot] === key) continue;
-        const auto = offer.options[pilot][c.choice] !== undefined ? c.choice : firstOfferedIndex(offer.options[pilot]);
+        const auto = firstOfferedIndex(offer.options[pilot]);
         if (auto === null) continue;
         sent.current[slot] = key;
         dispatchPick(pilot, PICKS[auto] ?? 'pick_0');
@@ -740,7 +769,7 @@ function CoopPicker({
     return (
       <section key={slot} className={cx('fs-rf-player', `is-${slot}`, benched[slot] && 'is-benched')} aria-label={slot === 'p1' ? 'Player 1 hand' : 'Player 2 hand'}>
         <ColumnHead slot={slot} state={state} offer={offer} status={pilotHud.status} />
-        <BuildStrip p={pilotHud} compact />
+        <BuildStrip p={pilotHud} savedLoadout={pilot === 0 ? s.saveV3.p1Loadout : s.saveV3.p2Loadout} compact />
         <div className="fs-rf-hand is-coop-compact">
           {[0, 1, 2].map((row) => {
             const cursor = c.index === row && !c.sittingOut && !offer.confirmed[pilot];
@@ -789,11 +818,13 @@ function CoopPicker({
   const p2RerollCursor = state.p2.index === REROLL_ROW && !state.p2.sittingOut && !offer.confirmed[1];
   const canP1Reroll = rerollsFor(0) > 0 && !offer.confirmed[0] && !benched.p1;
   const canP2Reroll = rerollsFor(1) > 0 && !offer.confirmed[1] && !benched.p2;
+  const owner = accessibleCursorOwner(state);
   const { onPointerMove: _rrIgnore, ...rerollItemProps } = dual.getItemProps(REROLL_ROW);
 
   return (
     <div
       className="fs-modal"
+      ref={modalRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="rf-title"
@@ -810,53 +841,42 @@ function CoopPicker({
             {hand('p2')}
           </div>
           <footer className="fs-rf-foot is-coop-foot">
-            <div
-              {...rerollItemProps}
-              aria-label={`Shared Rerolls: ${offer.sharedRerolls}`}
-              className={cx(
-                'fs-rf-shared-reroll',
-                offer.sharedRerolls <= 0 && 'is-dim',
-                p1RerollCursor && 'has-p1-cursor',
-                p2RerollCursor && 'has-p2-cursor',
-              )}
-              data-testid="shared-rerolls"
-              onClick={() => {
-                if (canP1Reroll) click('p1', REROLL_ROW);
-                else if (canP2Reroll) click('p2', REROLL_ROW);
-                else actions.playUiCue('ui_error');
-              }}
+            <button
+              type="button"
+              {...(owner === 'p1' ? rerollItemProps : {})}
+              tabIndex={-1}
+              className={cx('fs-rf-reroll-pilot is-p1', p1RerollCursor && 'has-cursor')}
+              disabled={!canP1Reroll}
+              data-testid="retrofit-reroll-p1"
+              data-cursor={p1RerollCursor}
+              onPointerMove={(e) => pointer('p1', REROLL_ROW, e)}
+              onClick={() => click('p1', REROLL_ROW)}
             >
               {p1RerollCursor && <span className="fs-cursor-tag is-p1" aria-hidden="true">1P</span>}
-              {p2RerollCursor && <span className="fs-cursor-tag is-p2" aria-hidden="true">2P</span>}
+              <Icon name="restart" size={12} /> 1P REROLL
+            </button>
+            <span
+              className={cx('fs-rf-shared-count', offer.sharedRerolls <= 0 && 'is-dim')}
+              data-testid="shared-rerolls"
+              aria-live="polite"
+            >
               <Icon name="restart" size={12} />
-              <span>SHARED REROLLS: {offer.sharedRerolls}</span>
-              <button
-                type="button"
-                tabIndex={-1}
-                className="fs-rf-reroll-pilot is-p1"
-                disabled={!canP1Reroll}
-                data-testid="retrofit-reroll-p1"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  click('p1', REROLL_ROW);
-                }}
-              >
-                1P REROLL
-              </button>
-              <button
-                type="button"
-                tabIndex={-1}
-                className="fs-rf-reroll-pilot is-p2"
-                disabled={!canP2Reroll}
-                data-testid="retrofit-reroll-p2"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  click('p2', REROLL_ROW);
-                }}
-              >
-                2P REROLL
-              </button>
-            </div>
+              SHARED REROLLS: {offer.sharedRerolls}
+            </span>
+            <button
+              type="button"
+              {...(owner === 'p2' ? rerollItemProps : {})}
+              tabIndex={-1}
+              className={cx('fs-rf-reroll-pilot is-p2', p2RerollCursor && 'has-cursor')}
+              disabled={!canP2Reroll}
+              data-testid="retrofit-reroll-p2"
+              data-cursor={p2RerollCursor}
+              onPointerMove={(e) => pointer('p2', REROLL_ROW, e)}
+              onClick={() => click('p2', REROLL_ROW)}
+            >
+              {p2RerollCursor && <span className="fs-cursor-tag is-p2" aria-hidden="true">2P</span>}
+              <Icon name="restart" size={12} /> 2P REROLL
+            </button>
           </footer>
         </div>
       </div>
