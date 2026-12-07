@@ -4,7 +4,7 @@
  * game-over phases freeze the world (no tick advancement) until resolved.
  */
 import type { BlueprintId, BossId, ContentRegistry } from '@content/types';
-import { CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS } from '@sim/constants';
+import { CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS, TICK_NEVER } from '@sim/constants';
 import { divTrunc, scaleBps } from '@sim/math/fixed';
 import { clearEvents } from '@sim/state/events';
 import { freeSlot } from '@sim/state/pools';
@@ -94,6 +94,7 @@ function resetBossState(world: WorldState): void {
   boss.summonTimers = [];
   boss.summonSalvagePaid = 0;
   boss.shutterCycleTick = 0;
+  boss.lastBombDamageTick = TICK_NEVER;
 }
 
 /** Purges all surviving non-player sector entities cleanly before mounting the next sector. */

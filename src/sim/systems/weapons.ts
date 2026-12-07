@@ -38,6 +38,8 @@ import {
   PILOT_SENTINEL_ID,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
+  SEEKER_ACQUIRE_MARGIN_FX,
+  SEEKER_MIN_ACQUIRE_Y_FX,
   substepBonusBps,
 } from '@sim/constants';
 import {
@@ -92,9 +94,6 @@ const SEEKER_VOLLEY_OVERCLOCK_BPS = 1_600;
 const BEAM_REFRACTION_SPREAD_ANG = 40;
 /** `ham2_spread_wide_sweep`: each flanking dart is capped at 10% of the tier volley (+20% emitted DPS max). */
 const SPREAD_WIDE_SWEEP_DART_BPS = 1_000;
-/** Homing only acquires foes that are already on screen (36 px below the top edge, 8 px side/bottom margins). */
-const SEEKER_MIN_ACQUIRE_Y_FX = 9_216; // 36 px
-const SEEKER_ACQUIRE_MARGIN_FX = 2_048; // 8 px
 /** Freshly launched primary missiles coast straight along their wing-pod fan angle before homing engages (8t / ~60 px Macross arc). */
 const SEEKER_LAUNCH_COAST_TICKS = 8;
 
@@ -383,12 +382,16 @@ export function spawnReboundSeeker(
   shot.hitUids.push(killedUid);
 }
 
-/** Spawns a triple Swarm homing salvo for `duo_barrage_protocol` (Bombs & Swaps). */
-export function spawnBarrageProtocolSalvo(world: WorldState, p: PlayerState): void {
+/**
+ * Spawns a triple Swarm homing salvo for `duo_barrage_protocol` (Bombs & Swaps). A bomb detonated inside
+ * the boss bomb-damage cooldown passes `allowBossDamage = false`: its salvo still launches and seeks, but as
+ * non-boss shrapnel it can only lock onto and damage regular adds (0 boss-part damage, like the parent bomb).
+ */
+export function spawnBarrageProtocolSalvo(world: WorldState, p: PlayerState, allowBossDamage = true): void {
   const weaponId = activeWeapon(p);
   const syncBps = getActiveBoonValue(p.boons, 'boon_swarm_wingman_sync');
   const dmg = scaleBps(SWARM_MISSILE_BASE_DMG_SUB, BPS_ONE + syncBps);
-  const target = findSeekerTarget(world, 0);
+  const target = findSeekerTarget(world, 0, -1, allowBossDamage);
   const offsets: readonly number[] = [-SWARM_MISSILE_POD_OFFSET_X_FX, 0, SWARM_MISSILE_POD_OFFSET_X_FX];
   for (let i = 0; i < offsets.length; i++) {
     const index = allocPlayerShot(world);
@@ -420,6 +423,8 @@ export function spawnBarrageProtocolSalvo(world: WorldState, p: PlayerState): vo
     shot.hardRangeCapFx = 0;
     shot.isWingman = true;
     shot.ordnanceBreaker = false;
+    // Cooldown-guarded salvos are shrapnel: they keep the Swarm Boon shot identity but never damage boss parts.
+    shot.isShrapnel = !allowBossDamage;
     shot.homingTargetUid = target !== null ? target.uid : -1;
     shot.retargetTimerTicks = MICRO_MISSILE_RETARGET_TICKS;
     shot.hammerFlags = HAMMER_FLAG.SWARM_BOON_SHOT;
@@ -980,7 +985,7 @@ function effectiveWingmanKind(p: PlayerState): WingmanKind {
   return 'none';
 }
 
-function applyWingmanCooldown(p: PlayerState, baseCooldownTicks: number): number {
+function applyWingmanCooldown(p: PlayerState, baseCooldownTicks: number, firing: boolean): number {
   let cd = p.retrofits.includes('rf_wingman_sync')
     ? scaleBps(baseCooldownTicks, DRONE_SYNC_COOLDOWN_BPS)
     : baseCooldownTicks;
@@ -989,10 +994,12 @@ function applyWingmanCooldown(p: PlayerState, baseCooldownTicks: number): number
     cd = divTrunc(cd * BPS_ONE, BPS_ONE + syncBps);
   }
   if (p.droneFocusTicks > 0) cd = divTrunc(cd, 2);
-  // `boon_swarm_focus_overclock` "Swarm Overclock": passive cadence multiplier whenever a pod is active (no FOCUS).
-  const swarmOverclockBps = getActiveBoonValue(p.boons, 'boon_swarm_focus_overclock');
-  if (swarmOverclockBps > BPS_ONE) {
-    cd = divTrunc(cd * BPS_ONE, swarmOverclockBps);
+  // `boon_swarm_focus_overclock` "Swarm Overclock": cadence multiplier only while the pilot is actively firing.
+  if (firing) {
+    const swarmOverclockBps = getActiveBoonValue(p.boons, 'boon_swarm_focus_overclock');
+    if (swarmOverclockBps > BPS_ONE) {
+      cd = divTrunc(cd * BPS_ONE, swarmOverclockBps);
+    }
   }
   return maxInt(1, cd);
 }
@@ -1053,7 +1060,13 @@ function findNonBossEnemyByUid(world: WorldState, uid: number, allowGround: bool
   return null;
 }
 
-function stepPointDefense(world: WorldState, p: PlayerState, weaponId: WeaponId, registry: ContentRegistry): void {
+function stepPointDefense(
+  world: WorldState,
+  p: PlayerState,
+  weaponId: WeaponId,
+  firing: boolean,
+  registry: ContentRegistry,
+): void {
   if (p.droneCooldownTicks !== 0) return;
   const beh = wingmanBehavior(p, registry);
   const cooldownTicks = beh?.kind === 'point_defense' ? beh.cooldownTicks : DRONE_COOLDOWN_TICKS;
@@ -1084,7 +1097,7 @@ function stepPointDefense(world: WorldState, p: PlayerState, weaponId: WeaponId,
   shot.hardRangeCapFx = 0;
   shot.isWingman = true;
   shot.ordnanceBreaker = true;
-  p.droneCooldownTicks = applyWingmanCooldown(p, cooldownTicks);
+  p.droneCooldownTicks = applyWingmanCooldown(p, cooldownTicks, firing);
   emitWingmanFired(world, p, 'point_defense');
 }
 
@@ -1160,11 +1173,17 @@ function stepFlankTurrets(
     }
   }
   if (!spawned) return;
-  p.droneCooldownTicks = applyWingmanCooldown(p, cooldownTicks);
+  p.droneCooldownTicks = applyWingmanCooldown(p, cooldownTicks, firing);
   emitWingmanFired(world, p, 'flank_turrets');
 }
 
-function stepMicroMissile(world: WorldState, p: PlayerState, weaponId: WeaponId, registry: ContentRegistry): void {
+function stepMicroMissile(
+  world: WorldState,
+  p: PlayerState,
+  weaponId: WeaponId,
+  firing: boolean,
+  registry: ContentRegistry,
+): void {
   if (p.droneCooldownTicks !== 0) return;
   const beh = wingmanBehavior(p, registry);
   const missileCount = beh?.kind === 'micro_missile' ? beh.missileCount : 2;
@@ -1210,13 +1229,13 @@ function stepMicroMissile(world: WorldState, p: PlayerState, weaponId: WeaponId,
     spawned = true;
   }
   if (!spawned) return;
-  p.droneCooldownTicks = applyWingmanCooldown(p, cooldownTicks);
+  p.droneCooldownTicks = applyWingmanCooldown(p, cooldownTicks, firing);
   emitWingmanFired(world, p, 'micro_missile');
 }
 
 /**
  * v0.4 Swarm Boons: Flank Turrets, Micro-Missile Pod, and Point-Defense Drone can all be
- * owned and fire simultaneously, scaling with Wingman Sync & passive Swarm Overclock (boss-part dmg <= 10%).
+ * owned and fire simultaneously, scaling with Wingman Sync & the firing-gated Swarm Overclock (boss-part dmg <= 10%).
  */
 function stepSwarmBoons(world: WorldState, p: PlayerState, weaponId: WeaponId, firing: boolean): void {
   const syncBps = getActiveBoonValue(p.boons, 'boon_swarm_wingman_sync');
@@ -1268,7 +1287,7 @@ function stepSwarmBoons(world: WorldState, p: PlayerState, weaponId: WeaponId, f
           spawned = true;
         }
         if (spawned) {
-          const cd = applyWingmanCooldown(p, SWARM_FLANK_BASE_CD);
+          const cd = applyWingmanCooldown(p, SWARM_FLANK_BASE_CD, firing);
           setSentinel(p, SWARM_FLANK_CD_SENTINEL_ID, world.tick + cd);
           emitWingmanFired(world, p, 'flank_turrets');
         }
@@ -1318,7 +1337,7 @@ function stepSwarmBoons(world: WorldState, p: PlayerState, weaponId: WeaponId, f
           spawned = true;
         }
         if (spawned) {
-          const cd = applyWingmanCooldown(p, SWARM_MISSILE_BASE_CD);
+          const cd = applyWingmanCooldown(p, SWARM_MISSILE_BASE_CD, firing);
           setSentinel(p, SWARM_MISSILE_CD_SENTINEL_ID, world.tick + cd);
           emitWingmanFired(world, p, 'micro_missile');
         }
@@ -1359,7 +1378,7 @@ function stepSwarmBoons(world: WorldState, p: PlayerState, weaponId: WeaponId, f
           shot.isWingman = true;
           shot.ordnanceBreaker = true;
           shot.hammerFlags = HAMMER_FLAG.SWARM_BOON_SHOT;
-          const cd = applyWingmanCooldown(p, pdBaseCd);
+          const cd = applyWingmanCooldown(p, pdBaseCd, firing);
           setSentinel(p, SWARM_PD_CD_SENTINEL_ID, world.tick + cd);
           emitWingmanFired(world, p, 'point_defense');
         }
@@ -1387,9 +1406,11 @@ function stepHomingWingmanShots(world: WorldState, registry: ContentRegistry): v
 
     let target: EnemySlot | null;
     if (isSwarmBoon) {
-      target = findEligibleSeekerByUid(world, shot.homingTargetUid);
+      // Non-boss-damaging salvos (e.g. a cooldown-guarded Barrage Protocol salvo) never lock onto boss parts.
+      const allowBoss = !shot.isShrapnel;
+      target = findEligibleSeekerByUid(world, shot.homingTargetUid, allowBoss);
       if (target === null) {
-        target = findSeekerTarget(world, 0);
+        target = findSeekerTarget(world, 0, -1, allowBoss);
         shot.homingTargetUid = target !== null ? target.uid : -1;
       }
     } else {
@@ -1439,8 +1460,8 @@ export function stepWeaponsAndWingmen(
     }
 
     const kind = effectiveWingmanKind(p);
-    if (kind === 'point_defense') stepPointDefense(world, p, weaponId, registry);
+    if (kind === 'point_defense') stepPointDefense(world, p, weaponId, firing, registry);
     else if (kind === 'flank_turrets') stepFlankTurrets(world, p, weaponId, firing, registry);
-    else if (kind === 'micro_missile') stepMicroMissile(world, p, weaponId, registry);
+    else if (kind === 'micro_missile') stepMicroMissile(world, p, weaponId, firing, registry);
   }
 }

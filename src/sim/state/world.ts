@@ -337,7 +337,11 @@ export interface WorldConfig {
 /* ------------------------------------------------------------------ */
 
 export type SchemaNode =
-  | { readonly k: 'num' }
+  | {
+      readonly k: 'num';
+      /** Default for snapshots written before this field joined the schema (e.g. v0.5 `boss.lastBombDamageTick`). */
+      readonly d?: number;
+    }
   | { readonly k: 'bool' }
   | { readonly k: 'str' }
   | {
@@ -569,7 +573,7 @@ const BOSS: SchemaNode = schemaObj<BossRuntimeState>({
   summonTimers: arr(NUM),
   summonSalvagePaid: NUM,
   shutterCycleTick: NUM,
-  lastBombDamageTick: NUM,
+  lastBombDamageTick: { k: 'num', d: TICK_NEVER },
 });
 const TIMELINE: SchemaNode = schemaObj<TimelineState>({
   sectorId: STR,
@@ -769,6 +773,8 @@ function restoreFields(
 function restoreValue(node: SchemaNode, current: unknown, src: unknown): unknown {
   switch (node.k) {
     case 'num':
+      // A snapshot written before this field joined the schema carries no value: keep the declared default, never `undefined`.
+      return typeof src === 'number' ? src : (node.d ?? src);
     case 'bool':
     case 'str':
       return src;

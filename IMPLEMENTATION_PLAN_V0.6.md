@@ -14,21 +14,23 @@
   1. `ham1_beam_refraction`: Fixed tight `±7°` (`spreadAng: 40`) slim flanking prism beams (always active, no FOCUS toggle).
   2. `ham1_seeker_breach`: Heavy Cruise Seekers (`shotClass === 3`, and all seekers at Lv 1–2) passively splash (`18 px`, non-boss) and shred `25%` armor (`SEEKER_BREACH_ARMOR_PEN_BPS`).
   3. `ham2_seeker_focus_overclock` (**Volley Overclock**): Passive `+16%` fire cadence (no FOCUS hold; stays `<= 1.35×` Hammer cap).
-  4. `ham2_flamer_dragon_focus` (**Point-Blank Dragon Core**): Static center flames (`shotClass === 1`) deal `+22%` damage at close range (`<= 120 px`, i.e., `abs(originY - target.y) <= 30_720 Fx` or `fxWithinRadius(originX, originY, target.x, target.y, 30_720)`) and render with a white-hot spine.
-  5. `boon_swarm_focus_overclock` (**Swarm Overclock**): Passively boosts active Swarm pod cadence while firing (`1.20× / 1.30× / 1.40×` by rarity, capped `<= 1.50×`, strictly under the `10%` Swarm boss-part DPS ceiling).
+  4. `ham2_flamer_dragon_focus` (**Point-Blank Dragon Core**): Static center flames (`shotClass === 1`) deal `+22%` damage at close range (`<= 120 px`, i.e., `abs(originY - target.y) <= 30_720 Fx` or `fxWithinRadius(originX, originY, target.x, target.y, 30_720)`) and render with a white-hot spine. The `+22%` (`FLAMER_POINT_BLANK_BONUS_BPS = 2_200`) is summed **additively** into the shared `impactBonusBps` pool (`<= +45%`, non-wingman & non-shrapnel only) alongside Buckshot / Wildfire / Resonance / hardpoint Boons — never multiplied onto raw damage outside the cap — and stays bounded by the Hades boss-part bucket.
+  5. `boon_swarm_focus_overclock` (**Swarm Overclock**): Boosts active Swarm pod cadence **only while the pilot is firing** (pods idle-ride at base cadence when the trigger is released): rank ladder `1.20× → 1.30×` across Rank 1–5 (`valuesByRank: [12_000, 12_250, 12_500, 12_750, 13_000]`) plus additive Rare `+0.10×` / Heroic `+0.20×` (`R1 1.20× / 1.30× / 1.40×`, `R5 1.30× / 1.40× / 1.50×`), clamped `<= 1.50×` in `getBoonEffectiveValue()`, strictly under the `10%` Swarm boss-part DPS ceiling.
 - **UI & Options Labels:** HUD pill reads `DODGE` (keeping `data-testid="hud-focus-p1"`/`p2` & `data-focus`), Hangar stat reads `DODGE SPEED`, Controls/Options label reads `PRECISION DODGE`, and Flight Deck / `patternModel.ts` previews show authentic unfocussed patterns with zero "Hold FOCUS" weapon copy.
 
 ### 1.2 Spread (`wpn_spread`) — Flattened Damage Across the Entire Fan
-Flatten outer/mid pellet damage so `minEmitterDmg / maxEmitterDmg >= 0.90` at EVERY tier Lv 1–6 (giving outer lanes true flank-clearing power while rewarding Toaplan point-blanking on bosses):
+Flatten outer/mid pellet damage so `minEmitterDmg / maxEmitterDmg >= 0.90` at EVERY tier Lv 1–6 (giving outer lanes true flank-clearing power while rewarding Toaplan point-blanking on bosses). Calibrated Wave 1 table (fan angles in Ang, `1024` = full turn; every pellet lands on a 16 px target at point-blank 36 px):
 
 | Lv | cd (Hz) | Pellets | Emitters (`count × damageSub`) | Outer/Center | Emitted HP/s | Tier Jump |
 |---:|---:|---:|---|---:|---:|---:|
-| 1 | 6 (10 Hz) | 3 | `1×680` (C1) + `2×640` (C2, 52) | `0.941` | `196.0` | — |
-| 2 | 6 (10 Hz) | 5 | `1×660` (C1) + `2×630` (C2, 36) + `2×600` (C2, 88) | `0.909` | `312.0` | `+59.2%` |
-| 3 | 5 (12 Hz) | 8 | `2×500` (C1, ±5px) + `2×480` (C2, 40) + `2×460` (C2, 84) + `2×460` (C3, 128) | `0.920` | `456.0` | `+46.2%` |
-| 4 | 5 (12 Hz) | 10 | `2×560` (C1) + `2×535` (C2, 38) + `2×525` (C2, 80) + `2×510` (C3, 124) + `2×510` (C3, 164) | `0.911` | `633.6` | `+38.9%` |
-| 5 | 4 (15 Hz) | 13 | `1×475` + `2×460` (C1) + `2×450` + `2×440` (C2) + `2×435` + `2×435` + `2×430` (C3) | `0.905` | `866.25` | `+36.7%` |
-| 6 | 4 (15 Hz) | 17 | `1×485` + `2×475` (C1) + `2×465` + `2×460` + `2×455` (C2) + `2×450` + `2×450` + `2×445` + `2×440` (C3) | `0.907` | `1,164.75` | `+34.5%` |
+| 1 | 6 (10 Hz) | 3 | `1×700` (C1) + `2×650` (C2, 44) | `0.929` | `200.0` | — |
+| 2 | 6 (10 Hz) | 5 | `1×680` (C1) + `2×650` (C2, 30) + `2×620` (C2, 72) | `0.912` | `322.0` | `+61.0%` |
+| 3 | 5 (12 Hz) | 8 | `2×540` (C1, ±5px) + `2×520` (C2, 30) + `2×500` (C2, 68) + `2×490` (C3, 110) | `0.907` | `492.0` | `+52.8%` |
+| 4 | 5 (12 Hz) | 10 | `2×590` (C1, ±5px) + `2×570` (C2, 28) + `2×555` (C2, 62) + `2×545` (C3, 98) + `2×535` (C3, 136) | `0.907` | `670.8` | `+36.3%` |
+| 5 | 4 (15 Hz) | 13 | `1×515` + `2×500` (C1, ±6px) + `2×490` (C2, 26) + `2×485` (C2, 54) + `2×475` (C3, 84) + `2×470` (C3, 114) + `2×465` (C3, 144) | `0.903` | `942.75` | `+40.5%` |
+| 6 | 4 (15 Hz) | 17 | `1×515` + `2×505` (C1, ±6px) + `2×495` (C2, 24) + `2×490` (C2, 46) + `2×485` (C2, 68) + `2×480` (C3, 92) + `2×475` (C3, 116) + `2×470` (C3, 140) + `2×465` (C3, 162) | `0.903` | `1,236.75` | `+31.2%` |
+
+- Delivered 36 px DPS ladder `200 / 322 / 492 / 670.8 / 942.75 / 1,236.75`, outer/center ratio `0.929 → 0.903` (never below `0.90`), outer fan angle `44 → 162` Ang (`~15° → ~57°`); every post-pip tier jump stays `>= +15%` (frozen by `tests/sim/v06Balance.test.ts` & `tests/content/budgets.test.ts`).
 
 - `ham2_spread_wide_sweep`: +2 flanking outer crescents capped at `10%` of tier total per bolt (`<= +20%` emitted DPS, safely inside `<= 1.35×` Hammer cap across Lv 1–6).
 
@@ -47,7 +49,7 @@ Flatten outer/mid pellet damage so `minEmitterDmg / maxEmitterDmg >= 0.90` at EV
 - **Stage Bomb Depots:** Keep `enemy_bomb_depot` ONLY in **Sectors 2, 4, and 6** (3 per campaign). Replace S1, S3, S5 depots with `enemy_fuel_depot`.
 - **Boss Bomb Anti-Cheese (`src/sim/systems/combat.ts`, `src/content/bosses.ts`, `src/sim/state/world.ts`):**
   - Tighten `bossDef.bombDamageCapSub` from `4.5%` → **`3.5%`** (`23_800 / 36_400 / 50_400 / 56_700 / 71_400 / 86_800` SubHp).
-  - Add `lastBombDamageTick: number` to `BossRuntimeState` (initialized `TICK_NEVER`, registered in `STATE_SCHEMA`). Within **`BOSS_BOMB_DAMAGE_COOLDOWN_TICKS = 240`** (4.0 s) of the last bomb hit on the boss, subsequent bombs still erase all enemy bullets and grant full defensive i-frames, but deal **`0` boss damage** (emitting an armored clink cue).
+  - Add `lastBombDamageTick: number` to `BossRuntimeState` (initialized `TICK_NEVER`, registered in `STATE_SCHEMA` with a `TICK_NEVER` restore default so pre-field v0.5 snapshots can never restore `undefined`/`NaN`, and explicitly reset by `spawnBoss()` and `resetBossState()` so back-to-back boss encounters both accept their first bomb). Within **`BOSS_BOMB_DAMAGE_COOLDOWN_TICKS = 240`** (4.0 s) of the last bomb hit on the boss, subsequent bombs still erase all enemy bullets and grant full defensive i-frames, but deal **`0` boss damage** (emitting an armored clink cue — on the armored core(s), or once on the first active boss part / the hull for staged bosses without a live core slot yet, e.g. S6 Otakebi Phases 0–1). A `duo_barrage_protocol` salvo launched by a cooldown-guarded bomb is spawned with `allowBossDamage = false` (`isShrapnel`): it still seeks and damages non-boss adds but can never deal boss-part damage, not even when the missiles arrive later.
 
 ### 1.4 Volt-Seeker (`wpn_seeker`) Rebalance
 - **Hard Tradeoff (`NO BOMBS · AUTO-SWARM`):**
@@ -63,8 +65,10 @@ Flatten outer/mid pellet damage so `minEmitterDmg / maxEmitterDmg >= 0.90` at EV
   - Lv 5: `2×1320` (C3) + `10×430` (C0) = `520.5 HP/s` (`+34.5%`)
   - Lv 6: `2×1500` (C3) + `14×440` (C0) = `687.0 HP/s` (`+32.0%`)
 - **On-Screen Acquisition + Launch Arc:**
-  - `isEligibleSeekerTarget`: requires `e.y >= SEEKER_MIN_ACQUIRE_Y_FX` (`36 px = 9_216 Fx`), `e.x in [8 px, 262 px]`, `e.y <= 352 px` — stops off-screen spawn-camping!
-  - Seekers launch along their initial wing-pod fan angle and coast freely for **`SEEKER_LAUNCH_COAST_TICKS = 12`** (`0.20 s`) before homing engages (classic Macross outward bloom arc!).
+  - `isEligibleSeekerTarget`: requires `e.y >= SEEKER_MIN_ACQUIRE_Y_FX` (`36 px = 9_216 Fx`), `e.x in [8 px, 262 px]`, `e.y <= 352 px` — stops off-screen spawn-camping! Both bounds are canonical `@sim/constants` exports (`SEEKER_MIN_ACQUIRE_Y_FX = 9_216`, `SEEKER_ACQUIRE_MARGIN_FX = 2_048`).
+  - Seekers launch along their initial wing-pod fan angle and coast freely for **`SEEKER_LAUNCH_COAST_TICKS = 8`** (`0.13 s`, ~60 px) before homing engages (classic Macross outward bloom arc!).
+- **Live Homing Uptime Parity:** the 100%-homing Seeker keeps **`~0.44`** live uptime on a patrolling boss versus `~0.31` for ballistic weapons (frozen as the `uptimeFactor` in `tests/content/budgets.test.ts` par-TTK projection, and verified by `tests/sim/campaignClear.test.ts`: the zero-unlock starter MK-I clears all 6 sectors with `wpn_seeker`, ZERO timeouts, worst boss `<= 75 s`).
+- **`lowHold` Straight-vs-Wide Risk/Reward (`tests/sim/determinism.test.ts`, bottom-camping at `y >= 280 px`):** straight-ahead long-range weapons (Emerald Beam & Flamer twin static cores) stay within `<= 30%` boss-fight parity of each other, while the flattened wide Spread still clears Colossus `<= 60 s` (`3_600t`) without out-sniping Emerald Beam — wide fans reward Toaplan point-blanking, straight lanes own long-range single-target DPS.
 
 ---
 

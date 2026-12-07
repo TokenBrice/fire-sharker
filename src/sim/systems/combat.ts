@@ -419,6 +419,17 @@ function clampPerSecondBossBucket(
 /* Step 6 — Bombs & deathbombs                                         */
 /* ------------------------------------------------------------------ */
 
+/** Armored ricochet cue for a 0-damage bomb (`armored: true`, no weapon tint); false only when the event ring is exhausted. */
+function emitArmoredClink(world: WorldState, pilot: 0 | 1, x: number, y: number, uid: number): boolean {
+  const clink = pushEvent(world.events, 'enemy_hit', world.tick, pilot);
+  if (clink === null) return false;
+  clink.armored = true;
+  clink.xFx = x;
+  clink.yFx = y;
+  clink.value = uid;
+  return true;
+}
+
 /**
  * Inline smart-bomb detonation. All damage resolves here, so the blast hazard is
  * purely cosmetic and an exhausted hazard pool can never weaken a bomb. `holdTicks`
@@ -504,9 +515,16 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     applyNonBossAoePulse(world, p, p.x, p.y, THERMAL_PURGE_RADIUS_FX, purgeFlareDmg, 'splash', registry, -1, 'inferno_blast');
   }
 
-  // `duo_barrage_protocol`: Smart Bomb fires a triple Swarm homing salvo.
+  // Boss bomb anti-cheese: inside the 240t window after the last bomb damaged a boss part, later
+  // bombs keep the full bullet wipe & i-frames (and still hit non-boss adds) but deal 0 boss damage.
+  const boss = world.boss;
+  const bombCooldownActive =
+    boss.active && world.tick - boss.lastBombDamageTick < BOSS_BOMB_DAMAGE_COOLDOWN_TICKS;
+
+  // `duo_barrage_protocol`: Smart Bomb fires a triple Swarm homing salvo. Inside the boss bomb-damage
+  // cooldown the salvo may only seek & damage non-boss adds (0 boss damage, exactly like the parent bomb).
   if (hasActiveBoon(p.boons, 'duo_barrage_protocol')) {
-    spawnBarrageProtocolSalvo(world, p);
+    spawnBarrageProtocolSalvo(world, p, !bombCooldownActive);
   }
 
   // `boon_ballistics_quickdraw_shockwave` (Concussion Shockwave): Smart Bomb emits a clearing shockwave (6 s shared ICD).
@@ -518,7 +536,6 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
 
   // Regular enemies take a flat hit; ALL boss parts share ONE capped damage budget honoring both
   // `loadout.bombBossDamageCapSub` and `bossDef.bombDamageCapSub` plus per-group `coreArmorMultBps`.
-  const boss = world.boss;
   const bossDef = boss.bossId === null ? undefined : registry.bosses[boss.bossId];
   const shrapnel = p.retrofits.includes('rf_bomb_shrapnel') ? registry.retrofits.rf_bomb_shrapnel.effect : null;
   const loadoutCapBps = divTrunc(p.loadout.bombBossDamageCapSub * BPS_ONE, BOMB_BOSS_DAMAGE_CAP_SUB);
@@ -527,10 +544,6 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
       ? scaleBps(bossDef.bombDamageCapSub, loadoutCapBps)
       : p.loadout.bombBossDamageCapSub;
   let bossBudget = bossCapSub;
-  // Boss bomb anti-cheese: inside the 240t window after the last bomb damaged a boss part, later
-  // bombs keep the full bullet wipe & i-frames (and still hit non-boss adds) but deal 0 boss damage.
-  const bombCooldownActive =
-    boss.active && world.tick - boss.lastBombDamageTick < BOSS_BOMB_DAMAGE_COOLDOWN_TICKS;
   if (bombCooldownActive) bossBudget = 0;
   let bossDamageDealt = 0;
   const coreArmorMult = bossCoreArmorMultBps(world, registry);
@@ -578,17 +591,28 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     }
   }
   // Cooldown clink: the blast rings off the armored core(s) so the 0-damage bomb still reads crisply.
+  // Staged bosses whose core only activates in a later phase (e.g. S6 Otakebi Phases 0-1) have no core
+  // slot yet: clink once on the first active boss part instead, or on the hull when every part is down.
   if (bombCooldownActive) {
+    let clinked = false;
     for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
       const e = at(enemies, i);
       if (!e.active || e.hpSub <= 0 || !isCore(e)) continue;
-      const clink = pushEvent(world.events, 'enemy_hit', world.tick, p.pilot);
-      if (clink !== null) {
-        clink.armored = true;
-        clink.xFx = e.x;
-        clink.yFx = e.y;
-        clink.value = e.uid;
+      clinked = emitArmoredClink(world, p.pilot, e.x, e.y, e.uid) || clinked;
+    }
+    if (!clinked) {
+      let clinkX = boss.x;
+      let clinkY = boss.y;
+      let clinkUid = boss.coreUid;
+      for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+        const e = at(enemies, i);
+        if (!e.active || e.hpSub <= 0 || e.bossPartId === null) continue;
+        clinkX = e.x;
+        clinkY = e.y;
+        clinkUid = e.uid;
+        break;
       }
+      emitArmoredClink(world, p.pilot, clinkX, clinkY, clinkUid);
     }
   }
   if (bossDamageDealt > 0) boss.lastBombDamageTick = world.tick;
@@ -2481,20 +2505,20 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry): void 
           }
           if (hpBonusBps > 0) impactBonusBps += minInt(hpBonusBps, 3_500);
         }
+        // `ham2_flamer_dragon_focus` (Point-Blank Dragon Core): static center flames (shotClass 1) gain +22%
+        // against foes within 120 px of the muzzle, summed inside the same additive impact cap (never stacked
+        // multiplicatively on raw damage, and still bounded by the Hades boss-part bucket below).
+        if (
+          s.weaponId === 'wpn_flamer' &&
+          s.shotClass === 1 &&
+          (s.hammerFlags & HAMMER_FLAG.FLAMER_DRAGON_FOCUS) !== 0 &&
+          fxWithinRadius(s.originX, s.originY, e.x, e.y, FLAMER_POINT_BLANK_RADIUS_FX)
+        ) {
+          impactBonusBps += FLAMER_POINT_BLANK_BONUS_BPS;
+        }
         if (impactBonusBps > 0) {
           dmg = scaleBps(dmg, BPS_ONE + minInt(impactBonusBps, 4_500));
         }
-      }
-
-      // `ham2_flamer_dragon_focus` (Point-Blank Dragon Core): static center flames (shotClass 1) deal
-      // +22% to foes within 120 px of the muzzle (still bounded by the Hades boss-part bucket below).
-      if (
-        s.weaponId === 'wpn_flamer' &&
-        s.shotClass === 1 &&
-        (s.hammerFlags & HAMMER_FLAG.FLAMER_DRAGON_FOCUS) !== 0 &&
-        fxWithinRadius(s.originX, s.originY, e.x, e.y, FLAMER_POINT_BLANK_RADIUS_FX)
-      ) {
-        dmg = scaleBps(dmg, BPS_ONE + FLAMER_POINT_BLANK_BONUS_BPS);
       }
 
       // Progressive pierce attenuation on hits beyond base weapon's innate pierce count.

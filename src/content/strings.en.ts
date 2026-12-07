@@ -27,15 +27,15 @@ export const STRINGS_EN = {
   airframes: {
     chassis_balanced: {
       name: 'MK-I Fire Shark',
-      desc: 'Starter chassis. Balanced speed and focus, 2 bombs, 1 shield charge.',
+      desc: 'Starter chassis. Balanced speed and Precision Dodge, 1 starting / 2 max bombs, 1 shield charge.',
     },
     chassis_interceptor: {
       name: 'Valkyrie',
-      desc: 'Fastest chassis. +15% gauge charge rate. Standard ordnance.',
+      desc: 'Fastest chassis. +15% gauge charge rate. Standard bomb bay (1 starting / 2 max).',
     },
     chassis_gunship: {
       name: 'Ironclad',
-      desc: 'Heavy gunship. 3 starting bombs, 6 max. Built for bomb-centric sorties.',
+      desc: 'Heavy gunship. 2 starting bombs, 3 max. Built for bomb-centric sorties.',
     },
     chassis_phantom: {
       name: 'Phantom Experimental',
@@ -46,23 +46,23 @@ export const STRINGS_EN = {
   weapons: {
     wpn_beam: {
       name: 'Emerald Prism Laser',
-      desc: 'Supersonic 14 px/t hollow-rail laser (1–5 lanes, infinite non-boss core pierce, 0% falloff, 176–980 DPS). Hold FOCUS for Prism Fusion.',
+      desc: 'Supersonic 14 px/t hollow-rail laser (1–5 lanes, infinite non-boss core pierce, 0% falloff, 176–980 DPS). Precision Dodge (FOCUS) never narrows the lanes.',
     },
     wpn_flame: {
       name: 'Shark Plasma Torch',
-      desc: 'Cobalt plasma wall growing 170–260 px (1–9 nozzles, 1–5 pierce, 25% close armor-melt, 200–1,200 close DPS). Hold FOCUS for Afterburner Lance.',
+      desc: 'Cobalt plasma wall growing 170–260 px (1–9 nozzles, 1–5 pierce, 25% close armor-melt, 200–1,200 close DPS). Precision Dodge (FOCUS) never compresses the cone.',
     },
     wpn_spread: {
       name: 'Cyan Storm Fan',
-      desc: '3-class ballistic fan (3–17 shots across 18°–82°, Lv 1–6, 190–1,140 DPS). Hold FOCUS for 35% Ballistic Choke.',
+      desc: '3-class ballistic fan (3–17 shots across a 15°–57° fan, Lv 1–6, 200–1,236.75 DPS, every pellet >= 0.90x center damage). Precision Dodge (FOCUS) never chokes the fan.',
     },
     wpn_seeker: {
       name: 'Volt-Seeker Swarm',
-      desc: '100% homing wing-pod swarm (2–16 missiles/salvo with Twin Heavy Cruise Seekers, 168–930 DPS). Hold FOCUS for Macross Boss Lock.',
+      desc: '100% homing wing-pod swarm (2–16 missiles/salvo with Twin Heavy Cruise Seekers, 126–687 DPS, on-screen lock-on at y >= 36 px, 8t launch coast). NO BOMB BAY (0/0): bomb pickups convert to Score, Salvage & Shield charge.',
     },
     wpn_flamer: {
       name: 'Fire Shark Flamer',
-      desc: '1989 scarlet inferno: static center flames + 120° continuous counter-sweeping flanks (1–6 streams, 190–1,080 DPS). Hold FOCUS for Dragon Lance.',
+      desc: '1989 scarlet inferno: static center flames + 120° continuous counter-sweeping flanks (1–6 streams, 190–1,080 DPS). Precision Dodge (FOCUS) never compresses the sweep.',
     },
   } satisfies Record<WeaponId, Entry>,
 

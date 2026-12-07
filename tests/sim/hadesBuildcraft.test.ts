@@ -1026,7 +1026,7 @@ describe('WT1A — All 25 Core Sponsor Boons & 6 Cross-Sponsor Duos', () => {
     expect(wPurge.players[0].chillTicks).toBe(0); // purged on burning kill!
   });
 
-  it('Swarm Boons: Flank Turrets, Micro-Missile Pod & Point-Defense Drone all co-exist simultaneously under the passive Swarm Overclock (no FOCUS hold)', () => {
+  it('Swarm Boons: Flank Turrets, Micro-Missile Pod & Point-Defense Drone all co-exist simultaneously with no FOCUS/FIRE hold (pods auto-fire at base cadence while a target lives)', () => {
     const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread'), level: 3 });
     const p = w.players[0];
     addBoon(p, 'boon_swarm_flank_turrets', 2, 'common');
@@ -2017,15 +2017,19 @@ describe('WT1-Rem-Sim — Sentinel Collision P0-1 & Opus P1 Buildcraft Integrity
     expect(flankSentinel?.expiresTick ?? 0).toBeGreaterThan(w.tick);
   });
 
-  it('P1-10: Heroic scaling clamps in getBoonEffectiveValue (Medal Tractor <= 76 px, Graze Radar <= 12 px, Swarm Overclock <= 1.50x at 1.40x Heroic)', () => {
+  it('P1-10: Heroic scaling clamps in getBoonEffectiveValue (Medal Tractor <= 76 px, Graze Radar <= 12 px, Swarm Overclock R5 Heroic = 1.50x hard cap)', () => {
     expect(getBoonEffectiveValue('boon_aegis_medal_tractor', 5, 'heroic')).toBeLessThanOrEqual(76 * 256);
     expect(getBoonEffectiveValue('boon_aegis_medal_tractor', 5, 'heroic')).toBe(76 * 256);
     expect(getBoonEffectiveValue('boon_volt_graze_radar', 5, 'heroic')).toBeLessThanOrEqual(12 * 256);
     expect(getBoonEffectiveValue('boon_volt_graze_radar', 5, 'heroic')).toBe(12 * 256);
     expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'heroic')).toBeLessThanOrEqual(15_000);
-    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'heroic')).toBe(14_000); // 1.40x, rank-independent
-    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 1, 'common')).toBe(12_000);
-    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 3, 'rare')).toBe(13_000);
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'heroic')).toBe(15_000); // 1.50x: R5 ladder 13_000 + Heroic 2_000
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 1, 'common')).toBe(12_000); // R1 Common 1.20x
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 1, 'rare')).toBe(13_000); // R1 Rare 1.30x
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 1, 'heroic')).toBe(14_000); // R1 Heroic 1.40x
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 3, 'rare')).toBe(13_500); // R3 Rare 1.35x
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'common')).toBe(13_000);
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'rare')).toBe(14_000);
   });
 
   it('P1-11: Boss timeout in Hades mode advances cleanly to S2 without awarding the defeated-boss Hammer #1', () => {

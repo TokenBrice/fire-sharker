@@ -72,7 +72,7 @@ export const SPONSORS: Readonly<Record<SponsorId, SponsorDef>> = {
     id: 'swarm',
     name: 'SWARM',
     shortName: 'SWM',
-    tagline: 'Autonomous wingman pods, micro-missiles & Focus Overclock.',
+    tagline: 'Autonomous wingman pods, micro-missiles & Swarm Overclock.',
     uiAccentHex: '#2ee58d',
     worldAccentHex: '#2ee58d',
   },
@@ -407,13 +407,13 @@ export const BOONS: Readonly<Record<BoonId, BoonDef>> = {
   boon_swarm_focus_overclock: {
     id: 'boon_swarm_focus_overclock',
     name: 'Swarm Overclock',
-    description: 'Passively overclocks active Swarm pods to 1.2x–1.4x cadence while firing (capped <= 1.5x, no extra key).',
+    description: 'Overclocks active Swarm pods to 1.20x–1.50x cadence while firing (scales with rank & rarity, capped <= 1.50x, no extra key).',
     sponsorId: 'swarm',
     duoSponsors: null,
     isDuo: false,
     maxRank: 5,
-    // Rarity-scaled (12_000 / 13_000 / 14_000 bps common / rare / heroic) in getBoonEffectiveValue.
-    valuesByRank: [12_000, 12_000, 12_000, 12_000, 12_000],
+    // 1.20x -> 1.30x by rank; Rare / Heroic add +0.10x / +0.20x in getBoonEffectiveValue (hard-capped <= 1.50x).
+    valuesByRank: [12_000, 12_250, 12_500, 12_750, 13_000],
     tags: ['swarm', 'pod_buff', 'cadence'],
     ...SAFE_BOON_LITERALS,
   },
@@ -825,7 +825,7 @@ export const HAMMERS_TIER2: Readonly<Record<Hammer2Id, HammerDef>> = {
     tier: 2,
     name: 'Volley Overclock',
     description: 'Passive +16% seeker fire cadence on every volley (no FOCUS hold).',
-    singleTargetBps: 12_000,
+    singleTargetBps: 11_600,
   },
   ham2_flamer_scorch_trail: {
     id: 'ham2_flamer_scorch_trail',
@@ -886,10 +886,10 @@ const INVERSE_COOLDOWN_BOONS: Readonly<Record<string, number>> = {
 const MAX_MEDAL_TRACTOR_FX = 19_456; // 76 px
 const MAX_GRAZE_RADAR_FX = 3_072; // 12 px
 const MAX_SWARM_OVERCLOCK_BPS = 15_000; // 1.50x
-/** `boon_swarm_focus_overclock` is rarity-scaled, rank-independent: 1.20x / 1.30x / 1.40x cadence. */
-const SWARM_OVERCLOCK_BPS_BY_RARITY: Readonly<Partial<Record<BoonRarity, number>>> = {
-  rare: 13_000,
-  heroic: 14_000,
+/** `boon_swarm_focus_overclock` adds a flat cadence bonus per rarity on top of its rank ladder (1.20x -> 1.30x). */
+const SWARM_OVERCLOCK_RARITY_ADD_BPS: Readonly<Partial<Record<BoonRarity, number>>> = {
+  rare: 1_000,
+  heroic: 2_000,
 };
 
 /**
@@ -925,8 +925,8 @@ export function getBoonEffectiveValue(boonId: BoonId, rank: number, rarity: Boon
     return base + bonus;
   }
   if (boonId === 'boon_swarm_focus_overclock') {
-    // Swarm Overclock: common 1.20x, rare 1.30x, heroic 1.40x (rank-independent), hard-capped <= 1.50x.
-    const v = SWARM_OVERCLOCK_BPS_BY_RARITY[rarity] ?? base;
+    // Swarm Overclock: rank ladder 1.20x -> 1.30x plus Rare / Heroic +0.10x / +0.20x (R1 1.20x / 1.30x / 1.40x, R5 1.30x / 1.40x / 1.50x), hard-capped <= 1.50x.
+    const v = base + (SWARM_OVERCLOCK_RARITY_ADD_BPS[rarity] ?? 0);
     return v > MAX_SWARM_OVERCLOCK_BPS ? MAX_SWARM_OVERCLOCK_BPS : v;
   }
   const prod = base * multBps;

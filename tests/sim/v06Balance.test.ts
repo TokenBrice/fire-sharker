@@ -5,15 +5,16 @@
  *   2. Flattened `wpn_spread`: `minEmitterDmg / maxEmitterDmg >= 0.90` at EVERY tier Lv 1-6, every pellet lands at 36 px.
  *   3. Tight Bomb Economy: `1/2` standard & `2/3` Ironclad caps, Mirror Ordnance Bay R1 `+1 max` / R2 `+1 start`,
  *      `25%` full-shield overflow, ZERO trickle into bomb fragments, exactly 3 Bomb Depots (S2/S4/S6),
- *      `240t` boss bomb-damage cooldown with the `3.5%` cap.
- *   4. Volt-Seeker: `NO BOMBS · AUTO-SWARM` hard lock, bomb pickup -> Score + Salvage + Capacitor,
+ *      `240t` boss bomb-damage cooldown with the `3.5%` cap (anchor reset on every encounter, armored clink
+ *      fallback for core-less phases, cooldown-guarded `duo_barrage_protocol` salvo).
+ *   4. Volt-Seeker: `NO BOMBS · AUTO-SWARM` hard lock, bomb pickup -> Score + Salvage + Capacitor (solo & mixed 2P),
  *      on-screen `y >= 36 px` acquisition, `8t` launch coast.
  *   5. Redesigned 5 Hammers/Boons: Refraction Prism, Hunter-Killer Breach, Volley Overclock,
- *      Point-Blank Dragon Core, Swarm Overclock.
+ *      Point-Blank Dragon Core (additive impact cap), firing-gated rank-scaling Swarm Overclock.
  */
 import { describe, expect, it } from 'vitest';
 import { AIRFRAMES } from '@content/airframes';
-import { BOONS, HAMMER_FLAG, HAMMERS, getBoonEffectiveValue } from '@content/boons';
+import { BOONS, HAMMER_FLAG, HAMMERS, SPONSORS, getBoonEffectiveValue } from '@content/boons';
 import { BOSSES } from '@content/bosses';
 import { MASTERY_TREES } from '@content/mastery';
 import { createDefaultMirrorRanks } from '@content/mirror';
@@ -39,14 +40,26 @@ import {
   BOMB_POST_BLAST_IFRAMES_TICKS,
   BOSS_BOMB_DAMAGE_COOLDOWN_TICKS,
   CAPACITOR_TRICKLE_PER_TICK,
+  PILOT_SENTINEL_ID,
+  SEEKER_ACQUIRE_MARGIN_FX,
+  SEEKER_MIN_ACQUIRE_Y_FX,
   TICK_NEVER,
 } from '@sim/constants';
 import { divTrunc, fxFromInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
-import { getEvents } from '@sim/state/events';
-import { allocEnemy, allocEnemyBullet, type EnemySlot } from '@sim/state/pools';
-import { INPUT_BIT, cloneWorldState, computeStateHash, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
-import { snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
+import { clearEvents, getEvents } from '@sim/state/events';
+import { allocEnemy, allocEnemyBullet, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
+import {
+  INPUT_BIT,
+  cloneWorldState,
+  computeStateHash,
+  createWorldState,
+  deserializeWorldState,
+  serializeWorldState,
+  type PlayerState,
+  type WorldState,
+} from '@sim/state/world';
+import { isBossCoreUid, snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
 import { creditCapacitor } from '@sim/systems/capacitor';
 import { stepBombsAndDeathbombs } from '@sim/systems/combat';
 import { NO_BAY_BOMB_CAPACITOR, NO_BAY_BOMB_SALVAGE, NO_BAY_BOMB_SCORE, spawnPickup } from '@sim/systems/economy';
@@ -472,6 +485,125 @@ describe('v0.6 Tight Bomb Economy — 1/2, 2/3, Mirror Ordnance Bay, 25% overflo
     expect(totalBossDamageSub(w), `bomb after 240t deals the 3.5% cap again (parts=${bossParts(w).map((e) => e.hpSub).join(',')})`).toBe(47_600);
     expect(w.boss.lastBombDamageTick).toBe(w.tick);
   });
+
+  it('lastBombDamageTick resets to TICK_NEVER on spawnBoss AND on sector hand-off (resetBossState): two consecutive boss encounters inside 240t both accept their first bomb', () => {
+    const w = makeWorld({ level: 1 });
+    const p = w.players[0]!;
+    p.bombs = 3;
+
+    // Encounter 1 (S1 Colossus): the first bomb lands the full 3.5% cap and anchors the cooldown window.
+    spawnBoss(w, 'boss_s1_colossus', QUIET_REGISTRY);
+    expect(w.boss.lastBombDamageTick, 'spawnBoss starts every encounter un-anchored').toBe(TICK_NEVER);
+    w.boss.entryRemainingTicks = 0;
+    snapshotBossArmorAtTickStart(w);
+    detonateBomb(w);
+    expect(totalBossDamageSub(w)).toBe(23_800);
+    const firstEncounterTick = w.boss.lastBombDamageTick;
+    expect(firstEncounterTick).toBe(w.tick);
+
+    // Sector hand-off (timeout path) while the S1 anchor is still fresh: resetBossState must scrub it.
+    w.boss.active = false;
+    w.boss.defeated = false;
+    w.boss.timedOut = true;
+    w.timeline.sectorClearInvuln = true;
+    w.timeline.sectorClearGraceTicks = 1;
+    stepWorld(w, 0, 0, QUIET_REGISTRY, { maxSectorIndex: 5 });
+    expect(w.timeline.sectorIndex).toBe(1);
+    expect(w.tick - firstEncounterTick).toBeLessThan(BOSS_BOMB_DAMAGE_COOLDOWN_TICKS);
+    expect(w.boss.lastBombDamageTick, 'resetBossState clears the previous encounter anchor').toBe(TICK_NEVER);
+
+    // Encounter 2 (S2 Dreadnought) well inside the old 240t window: its first bomb deals the full cap, never 0.
+    spawnBoss(w, 'boss_s2_dreadnought', QUIET_REGISTRY);
+    expect(w.boss.lastBombDamageTick).toBe(TICK_NEVER);
+    w.boss.entryRemainingTicks = 0;
+    snapshotBossArmorAtTickStart(w);
+    p.bombs = 3;
+    detonateBomb(w);
+    expect(totalBossDamageSub(w), 'second encounter accepts its first bomb inside the stale 240t window').toBe(
+      BOSSES.boss_s2_dreadnought.bombDamageCapSub,
+    );
+    expect(w.boss.lastBombDamageTick).toBe(w.tick);
+
+    // spawnBoss alone also scrubs a stale anchor (no sector hand-off required).
+    spawnBoss(w, 'boss_s1_colossus', QUIET_REGISTRY);
+    expect(w.boss.lastBombDamageTick).toBe(TICK_NEVER);
+
+    // Pre-field v0.5 snapshots share schemaVersion 5 but lack `lastBombDamageTick`: the declared schema default
+    // restores as TICK_NEVER (never `undefined`, which would turn every cooldown comparison into NaN).
+    w.boss.lastBombDamageTick = 777;
+    const snapshot = serializeWorldState(w) as Record<string, unknown>;
+    expect(deserializeWorldState(snapshot).boss.lastBombDamageTick, 'a present anchor round-trips untouched').toBe(777);
+    delete (snapshot.boss as Record<string, unknown>).lastBombDamageTick;
+    expect(deserializeWorldState(snapshot).boss.lastBombDamageTick, 'absent anchor falls back to TICK_NEVER').toBe(TICK_NEVER);
+  });
+
+  it('duo_barrage_protocol: a bomb inside the boss bomb-damage cooldown still launches its salvo, but those missiles deal 0 boss damage even after arriving while still seeking & damaging non-boss adds', () => {
+    const w = makeWorld({ level: 1 });
+    const p = w.players[0]!;
+    addBoon(p, 'duo_barrage_protocol', 1);
+    p.bombs = 3;
+    spawnBoss(w, 'boss_s1_colossus', QUIET_REGISTRY);
+    w.boss.entryRemainingTicks = 0;
+    snapshotBossArmorAtTickStart(w);
+    const liveSalvo = () =>
+      w.pools.playerShots.filter((s) => s.active && s.isWingman && (s.hammerFlags & HAMMER_FLAG.SWARM_BOON_SHOT) !== 0);
+    const settleSalvo = (): void => {
+      p.iFrames = 10_000;
+      for (let t = 0; t < 150 && liveSalvo().length > 0; t++) stepWorld(w, 0, 0, QUIET_REGISTRY);
+      expect(liveSalvo(), 'salvo fully resolves inside its 90t fuel').toHaveLength(0);
+    };
+
+    // Bomb 1 (outside the cooldown): full 3.5% cap and a boss-capable triple salvo.
+    detonateBomb(w);
+    expect(totalBossDamageSub(w), 'bomb 1 deals the 3.5% cap').toBe(23_800);
+    const anchorTick = w.boss.lastBombDamageTick;
+    expect(anchorTick).toBe(w.tick);
+    expect(liveSalvo(), 'bomb 1 launches the triple Barrage Protocol salvo').toHaveLength(3);
+    expect(liveSalvo().every((s) => !s.isShrapnel), 'bomb 1 salvo stays boss-capable').toBe(true);
+    settleSalvo();
+    const bossDamageAfterBomb1 = totalBossDamageSub(w);
+    expect(w.tick - anchorTick, 'still inside the 240t window').toBeLessThan(BOSS_BOMB_DAMAGE_COOLDOWN_TICKS);
+
+    // Bomb 2 inside the window: the blast AND its salvo are boss-damage-free.
+    detonateBomb(w);
+    expect(totalBossDamageSub(w), 'cooldown bomb blast deals 0 boss damage').toBe(bossDamageAfterBomb1);
+    expect(w.boss.lastBombDamageTick, 'cooldown anchor never refreshes on a 0-damage bomb').toBe(anchorTick);
+    expect(liveSalvo(), 'cooldown bomb still launches the triple salvo').toHaveLength(3);
+    expect(liveSalvo().every((s) => s.isShrapnel), 'cooldown-guarded salvo is non-boss shrapnel').toBe(true);
+    expect(liveSalvo().every((s) => s.homingTargetUid < 0), 'no boss part is ever assigned as the salvo target').toBe(true);
+
+    // A fresh add spawns after the blast, so ONLY the salvo missiles can damage it.
+    const add = spawnDummy(w, 135, 150, { hpSub: 500_000, radiusPx: 10 });
+    settleSalvo();
+    expect(totalBossDamageSub(w), 'salvo missiles deal 0 boss damage after arriving').toBe(bossDamageAfterBomb1);
+    expect(500_000 - add.hpSub, 'salvo still seeks & damages non-boss adds (3 x 900)').toBe(2_700);
+  });
+
+  it('cooldown clink fallback: S6 Otakebi Phases 0-1 have no live core slot, so a 0-damage bomb clinks exactly once (armored) on the first active boss part', () => {
+    const w = makeWorld({ level: 1 });
+    const p = w.players[0]!;
+    p.bombs = 3;
+    spawnBoss(w, 'boss_s6_otakebi', QUIET_REGISTRY);
+    w.boss.entryRemainingTicks = 0;
+    snapshotBossArmorAtTickStart(w);
+    expect(w.boss.coreUids, 'S6 core stays dormant until Phase 3 (activeFromPhase: 2)').toHaveLength(0);
+    const wings = bossParts(w);
+    expect(wings).toHaveLength(4);
+    expect(wings.every((e) => !isBossCoreUid(w.boss, e.uid))).toBe(true);
+
+    detonateBomb(w);
+    expect(totalBossDamageSub(w)).toBe(BOSSES.boss_s6_otakebi.bombDamageCapSub);
+    expect(w.boss.lastBombDamageTick).toBe(w.tick);
+
+    clearEvents(w.events);
+    detonateBomb(w);
+    expect(totalBossDamageSub(w), 'cooldown bomb deals 0 boss damage').toBe(BOSSES.boss_s6_otakebi.bombDamageCapSub);
+    const clinks = getEvents(w.events).filter((ev) => ev.type === 'enemy_hit' && ev.armored);
+    expect(clinks, 'exactly one armored clink for the core-less phase').toHaveLength(1);
+    expect(clinks[0]!.value).toBe(wings[0]!.uid);
+    expect(clinks[0]!.xFx).toBe(wings[0]!.x);
+    expect(clinks[0]!.yFx).toBe(wings[0]!.y);
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -532,8 +664,49 @@ describe('v0.6 Volt-Seeker — NO BOMBS · AUTO-SWARM, on-screen acquisition & 8
     expect(p.bombs).toBe(0);
   });
 
+  it('mixed 2P co-op (P1 wpn_seeker 0/0 + P2 wpn_spread 1/2): the same tick converts a bomb pickup for P1 and adds a real bomb for P2, with zero cross-talk', () => {
+    const w = createWorldState({
+      contentHash: CONTENT_HASH,
+      runSeed: 42,
+      mode: 'coop',
+      sectorId: 'sec_1_emerald_foothills',
+      sectorIndex: 0,
+      loadouts: [
+        resolvePilotLoadoutV3(v3Loadout('wpn_seeker'), EMPTY_MIRROR, CONTENT_REGISTRY),
+        resolvePilotLoadoutV3(v3Loadout('wpn_spread'), EMPTY_MIRROR, CONTENT_REGISTRY),
+      ],
+      startWeaponLevel: 1,
+      initialAutofire: [false, false],
+      initialRerolls: 0,
+      rules: { ...DEFAULT_RUN_RULES, maxWeaponLevel: 6 },
+    });
+    const p1 = w.players[0]!;
+    const p2 = w.players[1]!;
+    expect(w.mode).toBe('coop');
+    expect([p1.loadout.primaryWeaponId, p2.loadout.primaryWeaponId]).toEqual(['wpn_seeker', 'wpn_spread']);
+    expect([p1.bombs, p1.loadout.maxBombs], 'P1 Volt-Seeker hard lock').toEqual([0, 0]);
+    expect([p2.bombs, p2.loadout.maxBombs], 'P2 standard bay').toEqual([1, 2]);
+    p1.shieldCharges = 0;
+    p1.capacitorGauge = 0;
+    const score0 = w.economy.score;
+    const salvage0 = w.economy.currentSectorSalvage;
+
+    spawnPickup(w, 'bomb', p1.x, p1.y, 0);
+    spawnPickup(w, 'bomb', p2.x, p2.y, 0);
+    stepWorld(w, 0, 0, QUIET_REGISTRY);
+
+    expect(p1.bombs, 'no bay: P1 bombs stay 0').toBe(0);
+    expect(w.economy.score - score0, 'P1 pickup converts to score').toBe(NO_BAY_BOMB_SCORE);
+    expect(w.economy.currentSectorSalvage - salvage0, 'P1 pickup converts to Salvage').toBe(NO_BAY_BOMB_SALVAGE);
+    expect(p1.capacitorGauge, 'P1 pickup converts to Capacitor (+ the tick trickle)').toBe(NO_BAY_BOMB_CAPACITOR + CAPACITOR_TRICKLE_PER_TICK);
+    expect(p2.bombs, 'P2 gains a real bomb').toBe(2);
+    expect(p2.capacitorGauge, 'P2 (full shield) earns nothing from P1 conversion').toBe(0);
+    expect(p1.bombFragmentGauge).toBe(0);
+    expect(p2.bombFragmentGauge).toBe(0);
+  });
+
   it('on-screen acquisition: a target at y = 20 px is NOT acquired (y >= 36 px required), becomes eligible at exactly 36 px, and missiles coast for 8t before turning', () => {
-    expect(36 * 256).toBe(9_216);
+    expect([SEEKER_MIN_ACQUIRE_Y_FX, SEEKER_ACQUIRE_MARGIN_FX]).toEqual([36 * 256, 8 * 256]);
     const w = makeWorld({ weaponId: 'wpn_seeker', level: 1 });
     const p = w.players[0]!;
     p.x = fxFromInt(135);
@@ -628,7 +801,7 @@ describe('v0.6 Redesigned 5 FOCUS-Coupled Hammers & Boons (IDs preserved, zero F
   });
 
   it('ham2_seeker_focus_overclock (Volley Overclock): passive +16% fire cadence with no FOCUS hold, inside the <= 1.35x Hammer cap', () => {
-    expect(HAMMERS.ham2_seeker_focus_overclock.singleTargetBps).toBe(12_000);
+    expect(HAMMERS.ham2_seeker_focus_overclock.singleTargetBps).toBe(11_600); // +16% cadence metadata
     const volleys = (focus: boolean, overclock: boolean): number => {
       const w = makeWorld({ weaponId: 'wpn_seeker', level: 1 });
       if (overclock) addHammer(w.players[0]!, 'wpn_seeker', 'ham2_seeker_focus_overclock');
@@ -672,30 +845,126 @@ describe('v0.6 Redesigned 5 FOCUS-Coupled Hammers & Boons (IDs preserved, zero F
     expect(coreHit(200, true)).toBe(750);
   });
 
-  it('boon_swarm_focus_overclock (Swarm Overclock): passively boosts active Swarm pod cadence while firing (no FOCUS), Heroic R5 capped at 1.40x <= 1.50x, strictly under the 10% Swarm boss ceiling', () => {
+  it('ham2_flamer_dragon_focus stacks ADDITIVELY into the shared impactBonusBps cap (<= +45%) instead of multiplying raw damage, and stays bounded by the Hades boss-part bucket', () => {
+    // Synthetic stack on one static core stream: Dragon Focus (+22%) + Buckshot (+15%) + Wildfire (+18%) = 5_500 bps
+    // -> capped at +45% (1_087), never the legacy multiplicative 1.22 * 1.15 * 1.18 (1_242) on raw damage.
+    const stackedCoreHit = (): number => {
+      const w = makeWorld({ weaponId: 'wpn_flamer', level: 2 });
+      const p = w.players[0]!;
+      addHammer(p, 'wpn_flamer', 'ham2_flamer_dragon_focus');
+      const prey = spawnDummy(w, divTrunc(p.x, 256) - 5, divTrunc(p.y, 256) - 60, { radiusPx: 6 });
+      prey.burnTicks = 60;
+      stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      let core: PlayerShotSlot | null = null;
+      for (const s of w.pools.playerShots) {
+        if (!s.active) continue;
+        if (s.tendrilIdx !== 0 || core !== null) {
+          s.active = false; // isolate the left static core stream
+        } else {
+          core = s;
+        }
+      }
+      expect(core, 'left static core stream spawned').not.toBeNull();
+      core!.hammerFlags |= HAMMER_FLAG.SPREAD_BUCKSHOT | HAMMER_FLAG.FLAME_WILDFIRE;
+      for (let t = 0; t < 120 && w.pools.playerShots.some((s) => s.active); t++) stepWorld(w, 0, 0, QUIET_REGISTRY);
+      return 500_000 - prey.hpSub;
+    };
+    const stacked = stackedCoreHit();
+    expect(stacked).toBe(scaleBps(750, 14_500)); // 1_087: (2_200 + 1_500 + 1_800) capped at 4_500 bps
+    expect(stacked).toBeLessThan(1_242);
+    expect(scaleBps(750, 12_200), 'a lone Dragon hit keeps its full +22%').toBe(915);
+
+    // Boss hardpoint (S1 front-left turret parked 60 px above the left static core stream): the +22% Dragon hit
+    // is still clamped by the per-60t Hades boss-part bucket (Lv 2 Flamer 2x750 @ cd 3 -> 30_000 SubHp/s x 1.92 = 57_600).
+    const hardpointDamage = (preloadUsed: number | null): number => {
+      const w = makeWorld({ weaponId: 'wpn_flamer', level: 2 });
+      const p = w.players[0]!;
+      addHammer(p, 'wpn_flamer', 'ham2_flamer_dragon_focus');
+      p.iFrames = 10_000;
+      spawnBoss(w, 'boss_s1_colossus', QUIET_REGISTRY);
+      w.boss.entryRemainingTicks = 0;
+      const bossX = p.x - 1_280 + 6_144; // front-left turret offset (+6_144, +3_584) lands on the left core lane
+      const bossY = p.y - fxFromInt(60) - 3_584;
+      const pin = (): void => {
+        w.boss.x = bossX;
+        w.boss.y = bossY;
+        w.boss.elapsedTicks = 0;
+        w.boss.motionState.dwellTicks = 999;
+      };
+      pin();
+      stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      const turret = bossParts(w)[0]!;
+      expect(turret.bossPartId).toBe('boss_s1_colossus_turret_fl');
+      expect(Math.abs(turret.x - (p.x - 1_280)), 'turret parked on the left core lane').toBeLessThanOrEqual(1_024);
+      expect(Math.abs(turret.y - (p.y - fxFromInt(60))), 'turret parked ~60 px above the muzzle').toBeLessThanOrEqual(1_024);
+      if (preloadUsed !== null) {
+        p.beamGrazeCooldowns.push(
+          { beamId: PILOT_SENTINEL_ID.HADES_BOSS_WINDOW_START, expiresTick: w.tick },
+          { beamId: PILOT_SENTINEL_ID.HADES_BOSS_WINDOW_DMG, expiresTick: preloadUsed },
+        );
+      }
+      for (let t = 0; t < 12; t++) {
+        pin();
+        for (const e of bossParts(w)) e.attackTimers.length = 0;
+        stepWorld(w, t === 0 ? INPUT_BIT.FIRE : 0, 0, QUIET_REGISTRY);
+        for (const b of w.pools.enemyBullets) b.active = false;
+      }
+      return turret.maxHpSub - turret.hpSub;
+    };
+    expect(hardpointDamage(null), 'fresh bucket: both static cores land their +22% Dragon hit').toBe(2 * 915);
+    expect(hardpointDamage(57_600 - 500), 'bucket preloaded to 500 remaining: Dragon hits clamp to the bucket').toBe(500);
+  });
+
+  it('boon_swarm_focus_overclock (Swarm Overclock): accelerates pods ONLY while firing (firing === false keeps base cadence) and scales monotonically R1 -> R5 inside <= 15_000', () => {
+    expect(BOONS.boon_swarm_focus_overclock.description).toContain('while firing');
     expect(BOONS.boon_swarm_focus_overclock.description).toContain('no extra key');
-    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 1, 'common')).toBe(12_000);
-    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 3, 'rare')).toBe(13_000);
-    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'heroic')).toBe(14_000);
-    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'heroic')).toBeLessThanOrEqual(15_000);
-    const flankVolleys = (focus: boolean, overclock: boolean): number => {
+    expect(SPONSORS.swarm.tagline).toContain('Swarm Overclock');
+    expect(SPONSORS.swarm.tagline).not.toContain('Focus Overclock');
+
+    // Rank ladder 1.20x -> 1.30x (Common) plus additive Rare +0.10x / Heroic +0.20x, hard-capped <= 1.50x.
+    const ladder = [12_000, 12_250, 12_500, 12_750, 13_000] as const;
+    for (const [rarity, add] of [['common', 0], ['rare', 1_000], ['heroic', 2_000]] as const) {
+      let prev = 0;
+      for (let rank = 1; rank <= 5; rank++) {
+        const v = getBoonEffectiveValue('boon_swarm_focus_overclock', rank, rarity);
+        expect(v, `${rarity} R${rank}`).toBe(Math.min(15_000, ladder[rank - 1]! + add));
+        expect(v, `${rarity} R${rank} strictly monotonic`).toBeGreaterThan(prev);
+        expect(v).toBeLessThanOrEqual(15_000);
+        prev = v;
+      }
+    }
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 1, 'common'), 'R1 Common 1.20x').toBe(12_000);
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 1, 'rare'), 'R1 Rare 1.30x').toBe(13_000);
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 1, 'heroic'), 'R1 Heroic 1.40x').toBe(14_000);
+    expect(getBoonEffectiveValue('boon_swarm_focus_overclock', 5, 'heroic'), 'R5 Heroic 1.50x hard cap').toBe(15_000);
+
+    // Live cadence over 600t with an on-screen target: Flank Turrets (18t base) + Micro-Missile Pod (72t base).
+    const volleys = (input: number, overclock: boolean): readonly [number, number] => {
       const w = makeWorld({ weaponId: 'wpn_spread', level: 1 });
       const p = w.players[0]!;
       addBoon(p, 'boon_swarm_flank_turrets', 1, 'common');
+      addBoon(p, 'boon_swarm_micro_missile', 1, 'common');
       if (overclock) addBoon(p, 'boon_swarm_focus_overclock', 1, 'common');
       spawnDummy(w, 135, 120, { hpSub: 5_000_000, radiusPx: 24 });
-      let count = 0;
+      let flank = 0;
+      let missiles = 0;
       for (let t = 0; t < 600; t++) {
-        stepWorld(w, focus ? INPUT_BIT.FIRE | INPUT_BIT.FOCUS : INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-        count += getEvents(w.events).filter((ev) => ev.type === 'wingman_fired' && ev.kind === 'flank_turrets').length;
+        stepWorld(w, input, 0, QUIET_REGISTRY);
+        for (const ev of getEvents(w.events)) {
+          if (ev.type !== 'wingman_fired') continue;
+          if (ev.kind === 'flank_turrets') flank += 1;
+          else if (ev.kind === 'micro_missile') missiles += 1;
+        }
       }
-      return count;
+      return [flank, missiles];
     };
-    const base = flankVolleys(false, false);
-    expect(base).toBe(34); // 600t / 18t base cadence
-    const overclocked = flankVolleys(false, true);
-    expect(overclocked, 'passive 1.20x cadence with no FOCUS hold').toBe(40); // 600t / 15t
-    expect(flankVolleys(true, true), 'FOCUS never changes the passive Swarm Overclock').toBe(overclocked);
-    expect(overclocked / base).toBeLessThanOrEqual(1.5);
+    const idleBase = volleys(0, false);
+    expect(idleBase, 'idle pods ride the base cadence (600t / 18t, 600t / 72t)').toEqual([34, 9]);
+    expect(volleys(0, true), 'firing === false: the boon never accelerates idle pods').toEqual(idleBase);
+    expect(volleys(INPUT_BIT.FIRE, false), 'firing alone never changes pod cadence').toEqual(idleBase);
+    const overclocked = volleys(INPUT_BIT.FIRE, true);
+    expect(overclocked, 'firing === true: 1.20x cadence (600t / 15t, 600t / 60t)').toEqual([40, 10]);
+    expect(volleys(INPUT_BIT.FIRE | INPUT_BIT.FOCUS, true), 'FOCUS never changes the Swarm Overclock').toEqual(overclocked);
+    expect(overclocked[0] / idleBase[0]).toBeLessThanOrEqual(1.5);
   });
 });

@@ -98,6 +98,10 @@ export const BOSS_BOMB_DAMAGE_COOLDOWN_TICKS = 240;
 /** `ham2_flamer_dragon_focus` point-blank bonus radius (120 px from shot origin). */
 export const FLAMER_POINT_BLANK_RADIUS_FX = 30_720;
 export const FLAMER_POINT_BLANK_BONUS_BPS = 2_200;
+/** Seeker on-screen acquisition line: a target must already be 36 px below the top edge before homing may lock on. */
+export const SEEKER_MIN_ACQUIRE_Y_FX = 9_216;
+/** Seeker acquisition playfield side/bottom margin (8 px); never spawn-camp foes hugging the border. */
+export const SEEKER_ACQUIRE_MARGIN_FX = 2_048;
 export const MAX_RETROFITS_PER_SORTIE = 5;
 export const MAX_BOONS_PER_PILOT = 24;
 /** P icons needed to advance FROM weaponLevel (index = level - 1: Lv1→2 = 1, Lv2→3 = 2, Lv3→4 = 3, Lv4→5 = 4, Lv5→6 = 5; 15 total to MAX). */

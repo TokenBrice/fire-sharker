@@ -31,6 +31,7 @@ import {
   PLAYFIELD_W_FX,
   RESPAWN_IFRAMES_TICKS,
   SECTOR_CLEAR_GRACE_TICKS,
+  TICK_NEVER,
 } from '@sim/constants';
 import {
   absInt,
@@ -352,6 +353,7 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
   boss.summonTimers = [];
   boss.summonSalvagePaid = 0;
   boss.shutterCycleTick = 0;
+  boss.lastBombDamageTick = TICK_NEVER;
 
   let totalCoreMaxHpSub = 0;
   const initialPhaseDef = bossDef.phases[initialPhaseIndex];
