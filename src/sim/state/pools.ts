@@ -125,8 +125,12 @@ export interface PlayerShotSlot {
   armorPenBps: number;
   /** v0.4 Remaining wall/enemy ricochet bounces. */
   ricochetRemaining: number;
-  /** v0.4 Rail 4th-shot (or 3rd with Twin-Bore) automatic Hyper-Sabot flag. */
-  isHyperSabot: boolean;
+  /** v0.5 Oversized piercing 3-orb solar fireball crown (`ham2_flamer_solar_crown`). */
+  isSuperCrown: boolean;
+  /** v0.5 Projectile visual/behavioral class (0=default, 1=flamer core / heavy spear, 2=flamer sweep / mid chevron, 3=crescent / heavy cruise). */
+  shotClass: number;
+  /** v0.5 Fire Shark Flamer tendril slot (-1 = non-flamer, 0..5 = tendril index). */
+  tendrilIdx: number;
   /** v0.4 Bitmask of active Weapon Hammer modifiers on this shot. */
   hammerFlags: number;
 }
@@ -269,7 +273,9 @@ export const PLAYER_SHOT_DEFAULTS = {
   angleAng: 0,
   armorPenBps: 0,
   ricochetRemaining: 0,
-  isHyperSabot: false,
+  isSuperCrown: false,
+  shotClass: 0,
+  tendrilIdx: -1,
   hammerFlags: 0,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;
 

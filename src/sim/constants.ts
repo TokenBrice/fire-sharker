@@ -6,7 +6,7 @@
 
 import type { WeaponLevel } from '@content/types';
 
-export const SIM_SCHEMA_VERSION = 4 as const;
+export const SIM_SCHEMA_VERSION = 5 as const;
 export const TICK_HZ = 60;
 export const FX_SHIFT = 8;
 export const FX_SCALE = 256;
@@ -44,7 +44,7 @@ export const PLAYER_PICKUP_R_FX = 3_072; // 12 px
 export const MEDAL_TRACTOR_R_FX = 9_216; // 36 px
 export const SHATTER_PULSE_R_FX = 9_216; // 36 px
 export const RESCUE_BEACON_TOUCH_R_FX = 5_120; // 20 px
-export const SHARK_FIRE_MAX_EDGE_FX = 64_000; // 250 px (~69.4% playfield height)
+export const SHARK_FIRE_MAX_EDGE_FX = 66_560; // 260 px (Lv 6 hard reach cap; Lv 1-6 grows 170->260 px)
 
 // Gauges & basis-point modifiers
 export const GAUGE_FULL = 600_000;
@@ -93,12 +93,12 @@ export const BOMB_EMP_MAX_BULLETS = 50;
 export const BOMB_BOSS_DAMAGE_CAP_SUB = 60_000;
 export const MAX_RETROFITS_PER_SORTIE = 5;
 export const MAX_BOONS_PER_PILOT = 24;
-/** P icons needed to advance FROM weaponLevel (index = level - 1: Lv1→2 = 2, Lv2→3 = 3, Lv3→4 = 4, Lv4→5 = 5, Lv5→6 = 6; 20 total to MAX). */
-export const P_ICONS_FOR_NEXT_TIER = [2, 3, 4, 5, 6] as const;
-/** v0.4 6-tier P icon curve (20 total to Lv 6; active canonical constants). */
+/** P icons needed to advance FROM weaponLevel (index = level - 1: Lv1→2 = 1, Lv2→3 = 2, Lv3→4 = 3, Lv4→5 = 4, Lv5→6 = 5; 15 total to MAX). */
+export const P_ICONS_FOR_NEXT_TIER = [1, 2, 3, 4, 5] as const;
+/** v0.5 6-tier P icon curve (15 total to Lv 6; active canonical constants). */
 export const V04_MAX_WEAPON_LEVEL = 6 as const;
 export const V04_P_ICONS_FOR_NEXT_TIER = P_ICONS_FOR_NEXT_TIER;
-/** In-run damage bonus per intermediate pProgress pip (+4% / pip, capped at +10% so every tier jump stays >= +15%). */
+/** Proportional substep ceiling (+10% max scale across `divTrunc(pProgress * P_SUBSTEP_CAP_BPS, req)` — zero dead pips, every tier jump stays >= +15%). */
 export const P_SUBSTEP_DMG_BONUS_BPS = 400;
 export const P_SUBSTEP_CAP_BPS = 1_000;
 export const OVERCHARGE_SURPLUS_P_INTERVAL = 3;

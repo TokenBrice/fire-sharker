@@ -14,7 +14,7 @@
 
 export type AirframeId = 'chassis_balanced' | 'chassis_interceptor' | 'chassis_gunship' | 'chassis_phantom';
 
-export type WeaponId = 'wpn_spread' | 'wpn_flame' | 'wpn_beam' | 'wpn_seeker' | 'wpn_rail';
+export type WeaponId = 'wpn_spread' | 'wpn_flame' | 'wpn_beam' | 'wpn_seeker' | 'wpn_flamer';
 
 export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -95,9 +95,9 @@ export type Hammer1Id =
   | 'ham1_seeker_macross'
   | 'ham1_seeker_breach'
   | 'ham1_seeker_salvo'
-  | 'ham1_rail_ricochet'
-  | 'ham1_rail_rupture'
-  | 'ham1_rail_twin_bore';
+  | 'ham1_flamer_hydra_sweep'
+  | 'ham1_flamer_crown_nova'
+  | 'ham1_flamer_twin_core';
 
 export type Hammer2Id =
   | 'ham2_spread_overpressure'
@@ -112,9 +112,9 @@ export type Hammer2Id =
   | 'ham2_seeker_swarm_echo'
   | 'ham2_seeker_proximity_fuse'
   | 'ham2_seeker_focus_overclock'
-  | 'ham2_rail_executioner'
-  | 'ham2_rail_hyper_resonance'
-  | 'ham2_rail_tungsten_core';
+  | 'ham2_flamer_scorch_trail'
+  | 'ham2_flamer_dragon_focus'
+  | 'ham2_flamer_solar_crown';
 
 export type HammerId = Hammer1Id | Hammer2Id;
 
@@ -154,14 +154,14 @@ export const PAR_BUILD_BY_SECTOR: readonly [
   ParSectorBuild,
   ParSectorBuild,
 ] = [
-  { sectorIndex: 0, parWeaponLevel: 2, parPips: 0, initialDraftQueue: ['boon'] },
-  { sectorIndex: 1, parWeaponLevel: 3, parPips: 1, initialDraftQueue: ['hammer_1', 'boon', 'boon'] },
-  { sectorIndex: 2, parWeaponLevel: 4, parPips: 1, initialDraftQueue: ['hammer_1', 'boon', 'boon', 'boon', 'boon'] },
-  { sectorIndex: 3, parWeaponLevel: 5, parPips: 0, initialDraftQueue: ['hammer_1', 'boon', 'boon', 'boon', 'boon', 'boon'] },
+  { sectorIndex: 0, parWeaponLevel: 3, parPips: 0, initialDraftQueue: ['boon'] },
+  { sectorIndex: 1, parWeaponLevel: 4, parPips: 1, initialDraftQueue: ['hammer_1', 'boon', 'boon'] },
+  { sectorIndex: 2, parWeaponLevel: 5, parPips: 0, initialDraftQueue: ['hammer_1', 'boon', 'boon', 'boon', 'boon'] },
+  { sectorIndex: 3, parWeaponLevel: 5, parPips: 3, initialDraftQueue: ['hammer_1', 'boon', 'boon', 'boon', 'boon', 'boon'] },
   {
     sectorIndex: 4,
-    parWeaponLevel: 5,
-    parPips: 4,
+    parWeaponLevel: 6,
+    parPips: 0,
     initialDraftQueue: ['hammer_1', 'hammer_2', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon'],
   },
   {
@@ -579,12 +579,32 @@ export interface ProjectileEmitterDef {
   readonly rangeFx: number;
   readonly pierce: number;
   readonly lingerTicks: number;
+  /** Optional v0.5 projectile class tag (0=default/core, 1=flamer core, 2=flamer sweep, 3=spread crescent/cruise seeker). */
+  readonly shotClass?: number;
+  /** Optional v0.5 Fire Shark Flamer tendril index (0..5) for deterministic crown/ribbon grouping. */
+  readonly tendrilIdx?: number;
+  /** Optional v0.5 Flamer sweep side (-1 = port, 0 = static 0° center, +1 = starboard). */
+  readonly sweepSide?: -1 | 0 | 1;
+  /** Optional v0.5 Flamer triangle-wave start angle offset from ANGLE_UP (Angle1024). */
+  readonly sweepStartAng?: number;
+  /** Optional v0.5 Flamer triangle-wave outer ceiling offset from ANGLE_UP (Angle1024). */
+  readonly sweepEndAng?: number;
+  /** Optional v0.5 Flamer sweep phase offset in ticks (e.g. half-period for counter-sweeping Pair B). */
+  readonly sweepPhaseTicks?: number;
+  /** Optional v0.5 Flamer FOCUS inner start angle offset (Angle1024). */
+  readonly focusStartAng?: number;
+  /** Optional v0.5 Flamer FOCUS outer cap offset (Angle1024). */
+  readonly focusEndAng?: number;
 }
 
 export interface WeaponTierDef {
   readonly level: WeaponLevel;
   readonly cooldownTicks: number;
   readonly emitters: readonly ProjectileEmitterDef[];
+  /** Optional v0.5 per-tier hard range wall (Q24.8; overrides WeaponDef.hardRangeCapFx when set). */
+  readonly hardRangeCapFx?: number;
+  /** Optional v0.5 Flamer full round-trip back-and-forth sweep period in ticks (must divide 600 evenly). */
+  readonly sweepPeriodTicks?: number;
 }
 
 /** Linear vertical falloff: full damage within `nearFx`, `farBps` at/beyond `farFx`. */

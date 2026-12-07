@@ -133,8 +133,10 @@ export interface PlayerState {
   chillTicks: number;
   /** v0.4 Fractional cooldown accumulator in bps for exact +20% chill slow across all 5 weapons. */
   chillCdAccumBps: number;
-  /** v0.4 Cobalt Hyper-Rail shot cadence counter (every 4th shot / 3rd with Twin-Bore). */
-  railShotCounter: number;
+  /** v0.5 Fire Shark Flamer monotonic firing-tick counter driving deterministic triangle-wave side sweeps. */
+  flamerTick: number;
+  /** v0.5 Fire Shark Flamer volley counter (every 8th volley launches Supernova Crown with `ham2_flamer_solar_crown`). */
+  flamerVolleyCounter: number;
   /** v0.4 Lv-6 surplus P counter (every 3 -> Pom Overcharge +1 rank on an owned Boon). */
   surplusPCount: number;
   /** v0.4 Owned Sponsor Boons & Duo Synergies (up to MAX_BOONS_PER_PILOT = 24). */
@@ -492,7 +494,8 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
   retrofits: arr(STR),
   chillTicks: NUM,
   chillCdAccumBps: NUM,
-  railShotCounter: NUM,
+  flamerTick: NUM,
+  flamerVolleyCounter: NUM,
   surplusPCount: NUM,
   boons: arr(schemaObj<ActiveBoonEntry>({ boonId: STR, rarity: STR, rank: NUM })),
   hammers: arr(schemaObj<ActiveHammerEntry>({ weaponId: STR, hammerId: STR })),
@@ -989,7 +992,8 @@ function createPlayer(
     retrofits: [],
     chillTicks: 0,
     chillCdAccumBps: 0,
-    railShotCounter: 0,
+    flamerTick: 0,
+    flamerVolleyCounter: 0,
     surplusPCount: 0,
     boons: [],
     hammers: [],

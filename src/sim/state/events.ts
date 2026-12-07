@@ -49,7 +49,8 @@ export type SimEventType =
   | 'beam_cancelled'
   | 'miniboss_warning'
   | 'victory_flyoff'
-  | 'sector_start';
+  | 'sector_start'
+  | 'aoe_pulse';
 
 export type SimEventSize = 'small' | 'medium' | 'large';
 

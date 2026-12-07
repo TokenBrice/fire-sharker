@@ -83,6 +83,8 @@ export interface PilotHudSnapshot {
   readonly swapRampTicksRemaining: number;
   readonly avionicsCooldownRemaining: number;
   readonly autofireEnabled: boolean;
+  /** Live v0.5 Focus stance flag (`(p.prevInputMask & INPUT_BIT.FOCUS) !== 0`). */
+  readonly focusHeld?: boolean;
   readonly retrofits: readonly RetrofitId[];
   /** Active v0.4 Sponsor Boons & Duos owned by this pilot. */
   readonly boons: readonly ActiveBoonEntry[];

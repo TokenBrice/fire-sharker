@@ -12,13 +12,13 @@ import { EVOLUTIONS, WEAPONS } from './weapons';
 /** One-time Squadron XP awarded per first-ever boss reach (paid on non-abort commit only). */
 export const BOSS_REACH_XP_BONUS = 40;
 
-/** Canonical v0.4 5-weapon starter roster (all 5 weapons unlocked from Sortie 1). */
+/** Canonical v0.5 5-weapon starter roster (all 5 weapons unlocked from Sortie 1). */
 export const V04_STARTER_WEAPON_IDS: readonly WeaponId[] = [
   'wpn_spread',
   'wpn_flame',
   'wpn_beam',
   'wpn_seeker',
-  'wpn_rail',
+  'wpn_flamer',
 ];
 
 /** Starter weapon roster every squadron owns (all 5 v0.4 weapons unlocked from Sortie 1). */
