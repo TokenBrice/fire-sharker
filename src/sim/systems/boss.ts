@@ -1949,7 +1949,7 @@ export function settleBossOutcome(
     if (bossDef.extendOnDefeat) awardExtend(world, 0);
 
     // Evaluate armed Challenge Contract strictly when rewardsEnabled === true.
-    evaluateArmedContract(world, 'boss_defeat');
+    evaluateArmedContract(world, 'boss_defeat', registry);
 
     const bd = pushEvent(world.events, 'boss_defeated', world.tick);
     if (bd !== null) {

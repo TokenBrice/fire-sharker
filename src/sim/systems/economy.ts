@@ -267,7 +267,7 @@ export function evaluateArmedContract(
         world.rules.kind === 'campaign' &&
         sectorIdx >= finalSectorIndex &&
         world.rules.threatRank >= 3 &&
-        world.economy.bossesCleared.includes(OTAKEBI_BOSS_ID);
+        (world.boss.bossId === OTAKEBI_BOSS_ID || world.economy.bossesCleared.includes(OTAKEBI_BOSS_ID));
       break;
     case 'contract_iron_armada':
       satisfied =

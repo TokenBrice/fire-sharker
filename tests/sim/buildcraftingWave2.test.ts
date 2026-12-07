@@ -1031,12 +1031,20 @@ describe('WT2A — 8 Challenge Contracts, Threat Ranks (0..5), Liveries & Preset
           ...(opts.mirrorDisabled !== undefined ? { mirrorDisabled: opts.mirrorDisabled } : {}),
         },
       });
-      w.timeline.sectorIndex = opts.sectorIndex ?? 1;
+      const secIdx = opts.sectorIndex ?? 1;
+      const secId = CONTENT_REGISTRY.sectorOrder[secIdx] ?? 'sec_2_azure_armada';
+      const bossId = CONTENT_REGISTRY.sectors[secId].bossId;
+      w.timeline.sectorIndex = secIdx;
+      w.timeline.sectorId = secId;
       w.timeline.sectorNoHitValid = opts.noHit ?? true;
       w.tick = opts.tick ?? 10_000;
+      w.boss.bossId = bossId;
       w.boss.defeated = true;
       w.boss.timedOut = false;
       w.boss.fullDismantled = opts.fullDismantled ?? false;
+      if (bossId !== null && !w.economy.bossesCleared.includes(bossId)) {
+        w.economy.bossesCleared.push(bossId);
+      }
       return w;
     };
 
