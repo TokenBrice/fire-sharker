@@ -231,13 +231,14 @@ function RunSummary({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
   const totalHammers = pilots.reduce((n, p) => n + p.build.hammers.length, 0);
   const legacyCount = pilots.reduce((n, p) => n + p.retrofits.length, 0);
   const boonDisplay = totalBoons > 0 || totalHammers > 0 ? totalBoons : legacyCount;
+  const sectorName = s.sectorName ?? STRINGS_EN.sectors[s.sectorId]?.name ?? s.sectorId;
   return (
     <section className="fs-run-summary" aria-label="Sortie status" data-testid="pause-summary">
       <div className="fs-tiles">
         <div className="fs-tile">
           <span className="fs-readout-label">SECTOR</span>
           <b>{String(s.sectorIndex + 1).padStart(2, '0')}</b>
-          <small>{STRINGS_EN.sectors[s.sectorId].name.toUpperCase()}</small>
+          <small>{sectorName.toUpperCase()}</small>
         </div>
         <div className="fs-tile is-wide">
           <span className="fs-readout-label">{STRINGS_EN.hud.score}</span>

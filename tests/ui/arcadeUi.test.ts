@@ -1,8 +1,10 @@
-import { createElement } from 'react';
+// @vitest-environment jsdom
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GameActions, PilotHudSnapshot } from '@app/hudStore';
-import type { AirframeId } from '@content/types';
+import type { AirframeId, SectorId } from '@content/types';
 import type { PilotLoadoutV3, SquadronSaveV3 } from '@content/saveTypes';
 import {
   COMBAT_CONTROL_LABELS,
@@ -75,7 +77,23 @@ import {
   LEVEL_UP_FLASH_TICKS,
   levelUpReducer,
 } from '@ui/hud/CombatFrame';
+import { PauseOverlay } from '@ui/overlays/PauseOverlay';
+import {
+  IDX_CONTROLS,
+  IDX_HANGAR,
+  IDX_MODE,
+  IDX_OPTIONS,
+  IDX_PREVIEW_MODE,
+  IDX_SORTIE_KIND,
+  IDX_SUB_PICKER,
+  TITLE_ZONES,
+  WeaponSelectOverlay,
+} from '@ui/overlays/WeaponSelectOverlay';
 import { makeHudSnapshot } from './hudFixture';
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
 
 const withSaveV3 = (patch: Partial<SquadronSaveV3>): SquadronSaveV3 => ({ ...makeHudSnapshot().saveV3, ...patch });
 
@@ -982,5 +1000,270 @@ describe('viz + settings helpers', () => {
     expect(describeRetrofitEffect(RETROFITS.rf_coop_tether.effect, RETROFITS.rf_coop_tether.behavior)).toBe(
       '5.0s RESCUE BEACON',
     );
+  });
+});
+
+describe('Wave 2 Rem-2B — Classic HUD/Pause safety (P0-3) & Flight Deck campaign nav (P1-4)', () => {
+  let host: HTMLDivElement | null = null;
+  let root: Root | null = null;
+
+  function mountUi(node: ReturnType<typeof createElement>): HTMLDivElement {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => root!.render(node));
+    return host;
+  }
+
+  function makeSpiedActions(): GameActions {
+    const noop = (): void => undefined;
+    return {
+      startSortie: vi.fn(noop),
+      resumeCheckpoint: vi.fn(noop),
+      discardCheckpoint: vi.fn(noop),
+      openHangar: vi.fn(noop),
+      openTitle: vi.fn(noop),
+      setPaused: vi.fn(noop),
+      restartSortie: vi.fn(noop),
+      abortToHangar: vi.fn(noop),
+      submitRetrofitAction: vi.fn(noop),
+      submitDraftPick: vi.fn(noop),
+      upgradeMirrorNode: vi.fn(() => false),
+      setLoadout: vi.fn(noop),
+      clearContract: vi.fn(noop),
+      exportReplayJson: vi.fn(() => null),
+      downloadReplay: vi.fn(noop),
+      toggleFullscreen: vi.fn(noop),
+      unlockAudio: vi.fn(noop),
+      setCoopMode: vi.fn(noop),
+      swapCoopInputSources: vi.fn(noop),
+      updatePilotLoadout: vi.fn(noop),
+      equipModule: vi.fn(noop),
+      craftEvolution: vi.fn(() => false),
+      craftModuleTier: vi.fn(() => false),
+      unlockBlueprintWithFragments: vi.fn(() => false),
+      unlockAirframe: vi.fn(() => false),
+      selectAirframe: vi.fn(noop),
+      unlockMasteryNode: vi.fn(() => false),
+      savePreset: vi.fn(() => false),
+      applyPreset: vi.fn(() => false),
+      purchaseLivery: vi.fn(() => false),
+      equipLivery: vi.fn(noop),
+      armContract: vi.fn(() => false),
+      updateSettings: vi.fn(noop),
+      playUiCue: vi.fn(noop),
+      setCampaignMode: vi.fn(noop),
+      importClassicRom: vi.fn(async () => true),
+      removeClassicRom: vi.fn(async () => undefined),
+    };
+  }
+
+  afterEach(() => {
+    if (root) {
+      act(() => root!.unmount());
+      root = null;
+    }
+    if (host) {
+      host.remove();
+      host = null;
+    }
+  });
+
+  it('P0-3: mounts real CombatFrame AND PauseOverlay with Classic HudSnapshot without crashing, rendering sectorName & Act salvage multiplier badge', () => {
+    const actions = makeSpiedActions();
+    const classicSnap = makeHudSnapshot({
+      screen: 'combat',
+      paused: true,
+      sectorId: 'classic_s1' as SectorId,
+      sectorIndex: 0,
+      sectorName: 'EMERALD HARBOR',
+      sectorActIndex: 2,
+      sectorActSalvageBps: 13_000,
+      campaignMode: 'classic',
+    });
+
+    const el = mountUi(
+      createElement(
+        CombatFrame,
+        { snapshot: classicSnap, actions, canvasMountRef: { current: null } },
+        createElement(PauseOverlay, { snapshot: classicSnap, actions }),
+      ),
+    );
+
+    // CombatFrame ScoreBlock + idle BossStrip render EMERALD HARBOR and ACT II · 1.30× badge
+    expect(el.querySelector('.fs-sector-name')?.textContent).toBe('EMERALD HARBOR');
+    expect(el.querySelector('.fs-boss-strip.is-idle')?.textContent).toContain('EMERALD HARBOR');
+    const actBadge = el.querySelector('[data-testid="hud-act-mult"]');
+    expect(actBadge).not.toBeNull();
+    expect(actBadge?.textContent).toContain(`ACT II · ${formatMultiplier(13_000)}`);
+
+    // PauseOverlay RunSummary renders EMERALD HARBOR with zero crash
+    const pauseSummary = el.querySelector('[data-testid="pause-summary"]');
+    expect(pauseSummary).not.toBeNull();
+    expect(pauseSummary?.textContent).toContain('EMERALD HARBOR');
+
+    // Defensive fallback when optional Classic metadata fields are omitted
+    const minimalClassic = makeHudSnapshot({
+      screen: 'combat',
+      paused: true,
+      sectorId: 'classic_s9' as SectorId,
+      sectorIndex: 8,
+    });
+    act(() =>
+      root!.render(
+        createElement(
+          CombatFrame,
+          { snapshot: minimalClassic, actions, canvasMountRef: { current: null } },
+          createElement(PauseOverlay, { snapshot: minimalClassic, actions }),
+        ),
+      ),
+    );
+    expect(el.querySelector('.fs-sector-name')?.textContent).toBe('CLASSIC_S9');
+    expect(el.querySelector('[data-testid="pause-summary"]')?.textContent).toContain('CLASSIC_S9');
+    expect(el.querySelector('[data-testid="hud-act-mult"]')).toBeNull();
+  });
+
+  it('P0-3: WeaponSelectOverlay renders checkpointSectorName for Classic checkpoints without crashing', () => {
+    const actions = makeSpiedActions();
+    const snap = makeHudSnapshot({
+      hasResumableCheckpoint: true,
+      checkpointSectorId: 'classic_s3' as SectorId,
+      checkpointSectorName: 'AZURE ARMADA',
+    });
+    const el = mountUi(createElement(WeaponSelectOverlay, { snapshot: snap, actions }));
+    expect(el.querySelector('[data-testid="resume-checkpoint"]')?.textContent).toContain('AZURE ARMADA');
+  });
+
+  it('P1-4: keeps Flight Deck nav indices 0..14 untouched, mounts campaign pills as NavButtons >= 15 in campaign zone, and Enter switches campaign / triggers ROM picker without calling startSortie', () => {
+    const actions = makeSpiedActions();
+    const snap = makeHudSnapshot({
+      campaignMode: 'classic',
+      classicRomReady: true,
+      classicRomTitle: 'FIRE SHARK',
+      classicRomStageCount: 10,
+      classicRomSpawnCount: 3000,
+    });
+    const el = mountUi(createElement(WeaponSelectOverlay, { snapshot: snap, actions }));
+
+    // Existing Flight Deck nav indices 0..14 are strictly untouched!
+    expect(IDX_HANGAR).toBe(5);
+    expect(IDX_MODE).toBe(6);
+    expect(IDX_SORTIE_KIND).toBe(7);
+    expect(IDX_PREVIEW_MODE).toBe(10);
+    expect(IDX_OPTIONS).toBe(13);
+    expect(IDX_CONTROLS).toBe(14);
+    expect(IDX_SUB_PICKER).toBe(15);
+    expect(Number(el.querySelector('[data-testid="weapon-wpn_spread"]')?.getAttribute('data-nav-index'))).toBe(0);
+    expect(Number(el.querySelector('[data-testid="weapon-wpn_flamer"]')?.getAttribute('data-nav-index'))).toBe(4);
+    expect(Number(el.querySelector('[data-testid="open-hangar"]')?.getAttribute('data-nav-index'))).toBe(5);
+    expect(Number(el.querySelector('[data-testid="mode-toggle"]')?.getAttribute('data-nav-index'))).toBe(6);
+    expect(Number(el.querySelector('[data-testid="open-options"]')?.getAttribute('data-nav-index'))).toBe(13);
+    expect(Number(el.querySelector('[data-testid="open-controls"]')?.getAttribute('data-nav-index'))).toBe(14);
+
+    // Campaign pills & REMOVE are NavButtons in the 'campaign' zone with indices >= 15 (contiguous 0..17)
+    expect(TITLE_ZONES.campaign).toBeDefined();
+    const corePill = el.querySelector<HTMLButtonElement>('[data-testid="campaign-mode-core"]')!;
+    const classicPill = el.querySelector<HTMLButtonElement>('[data-testid="campaign-mode-classic"]')!;
+    const removeBtn = el.querySelector<HTMLButtonElement>('[data-testid="classic-rom-remove-btn"]')!;
+    expect(corePill.getAttribute('data-nav-zone')).toBe('campaign');
+    expect(classicPill.getAttribute('data-nav-zone')).toBe('campaign');
+    expect(removeBtn.getAttribute('data-nav-zone')).toBe('campaign');
+    expect(Number(corePill.getAttribute('data-nav-index'))).toBe(15);
+    expect(Number(classicPill.getAttribute('data-nav-index'))).toBe(16);
+    expect(Number(removeBtn.getAttribute('data-nav-index'))).toBe(17);
+
+    const allIndices = [...el.querySelectorAll<HTMLElement>('[data-nav-index]')]
+      .map((n) => Number(n.getAttribute('data-nav-index')))
+      .sort((a, b) => a - b);
+    expect(allIndices).toEqual(Array.from({ length: allIndices.length }, (_, i) => i));
+
+    // Focus FIRE SHARKER (6 SECTORS) pill and press Enter -> selects 'core' mode and NEVER launches a sortie!
+    act(() => corePill.focus());
+    expect(document.activeElement).toBe(corePill);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(actions.setCampaignMode).toHaveBeenCalledWith('core');
+    expect(actions.startSortie).not.toHaveBeenCalled();
+
+    // Directional up/down links navigate cleanly into and out of the campaign zone
+    const rect = (x: number, y: number, w = 100, h = 28) => ({ x, y, w, h });
+    const RECTS: Record<string, ReturnType<typeof rect>> = {
+      'open-options': rect(900, 20),
+      'open-controls': rect(1020, 20),
+      'mode-toggle': rect(200, 90),
+      'sortie-type-campaign': rect(360, 90),
+      'sortie-type-drop_in': rect(480, 90),
+      'sortie-type-boss_practice': rect(600, 90),
+      'preview-mode-auto': rect(740, 90),
+      'preview-mode-1': rect(820, 90),
+      'preview-mode-6': rect(900, 90),
+      'campaign-mode-core': rect(200, 130),
+      'campaign-mode-classic': rect(380, 130),
+      'classic-rom-remove-btn': rect(560, 130),
+      'weapon-wpn_spread': rect(120, 320),
+      'weapon-wpn_flame': rect(340, 320),
+      'weapon-wpn_beam': rect(560, 320),
+      'weapon-wpn_seeker': rect(780, 320),
+      'weapon-wpn_flamer': rect(1000, 320),
+      'open-hangar': rect(1000, 440),
+    };
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const r = RECTS[this.getAttribute('data-testid') ?? ''] ?? rect(-4000, -4000, 1, 1);
+      return { x: r.x, y: r.y, left: r.x, top: r.y, width: r.w, height: r.h, right: r.x + r.w, bottom: r.y + r.h, toJSON: () => r } as DOMRect;
+    });
+    try {
+      const tap = (key: string) => {
+        act(() => {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+          window.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true, cancelable: true }));
+        });
+      };
+      // From campaign core pill -> ArrowRight moves to classic pill -> ArrowRight moves to REMOVE
+      tap('ArrowRight');
+      expect(document.activeElement).toBe(classicPill);
+      tap('ArrowRight');
+      expect(document.activeElement).toBe(removeBtn);
+      // ArrowUp leaves campaign to mode; ArrowDown from campaign returns to deck (when submode empty)
+      tap('ArrowUp');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('mode');
+      act(() => el.querySelector<HTMLButtonElement>('[data-testid="open-hangar"]')!.focus());
+      tap('ArrowDown');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('campaign');
+      tap('ArrowDown');
+      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('deck');
+    } finally {
+      rectSpy.mockRestore();
+    }
+
+    // Re-render locked (no ROM imported): .is-locked class applied, .gen shown in extension hint,
+    // and pressing Enter on focused IMPORT ROM triggers the file input without launching a sortie!
+    const lockedSnap = makeHudSnapshot({
+      campaignMode: 'core',
+      classicRomReady: false,
+    });
+    act(() => root!.render(createElement(WeaponSelectOverlay, { snapshot: lockedSnap, actions })));
+    const lockedClassic = el.querySelector<HTMLButtonElement>('[data-testid="campaign-mode-classic"]')!;
+    expect(lockedClassic.classList.contains('is-locked')).toBe(true);
+    expect(el.querySelector('[data-testid="classic-rom-ext-hint"]')?.textContent).toContain('.GEN');
+
+    const fileInput = el.querySelector<HTMLInputElement>('[data-testid="classic-rom-file-input"]')!;
+    const inputClickSpy = vi.spyOn(fileInput, 'click').mockImplementation(() => undefined);
+    const importBtn = el.querySelector<HTMLButtonElement>('[data-testid="classic-rom-import-btn"]')!;
+    act(() => importBtn.focus());
+    expect(document.activeElement).toBe(importBtn);
+    act(() => {
+      importBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(inputClickSpy).toHaveBeenCalledTimes(1);
+    expect(actions.startSortie).not.toHaveBeenCalled();
+
+    // Also test window-level Enter while importBtn has activeElement focus
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(inputClickSpy).toHaveBeenCalledTimes(2);
+    expect(actions.startSortie).not.toHaveBeenCalled();
+    inputClickSpy.mockRestore();
   });
 });

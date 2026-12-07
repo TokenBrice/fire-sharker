@@ -241,11 +241,18 @@ function usePowerPipTrack(p: PilotHudSnapshot, s: HudSnapshot): PowerPipTrack {
 
 const ACT_ROMAN = ['', 'I', 'II', 'III'] as const;
 
+function resolveSectorName(s: HudSnapshot): string {
+  return s.sectorName ?? STRINGS_EN.sectors[s.sectorId]?.name ?? s.sectorId;
+}
+
 function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all' | 'score' | 'sector' }) {
   const chainPct = ratioPercent(s.medalChainBps, MEDAL_CHAIN_MAX_BPS);
-  const sectorDef = CONTENT_REGISTRY.sectors[s.sectorId];
+  const fallbackSector = CONTENT_REGISTRY.sectors[s.sectorId];
+  const sectorName = resolveSectorName(s);
+  const actIndex = s.sectorActIndex ?? fallbackSector?.actIndex ?? 1;
+  const actSalvageBps = s.sectorActSalvageBps ?? fallbackSector?.actSalvageBps ?? 10_000;
   const sel = s.sortieSelection;
-  const showActMult = sectorDef.actSalvageBps > 10_000 && sel.kind !== 'boss_practice';
+  const showActMult = actSalvageBps > 10_000 && sel.kind !== 'boss_practice';
   const modeBadge: { readonly text: string; readonly tone: 'violet' | 'cyan' | 'crimson' } | null =
     sel.kind === 'boss_practice'
       ? { text: `PRACTICE · PH${sel.phase}`, tone: 'violet' }
@@ -272,12 +279,12 @@ function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all'
       {part !== 'score' && (
         <>
           <Readout label={STRINGS_EN.hud.sector} value={`${String(s.sectorIndex + 1).padStart(2, '0')}`} testId="hud-sector" />
-          <div className="fs-sector-name">{STRINGS_EN.sectors[s.sectorId].name.toUpperCase()}</div>
+          <div className="fs-sector-name">{sectorName.toUpperCase()}</div>
           {(showActMult || modeBadge !== null) && (
             <div className="fs-score-badges">
               {showActMult && (
                 <Badge tone="amber" testId="hud-act-mult">
-                  ACT {ACT_ROMAN[sectorDef.actIndex] ?? sectorDef.actIndex} · {formatMultiplier(sectorDef.actSalvageBps)}
+                  ACT {ACT_ROMAN[actIndex] ?? actIndex} · {formatMultiplier(actSalvageBps)}
                 </Badge>
               )}
               {modeBadge !== null && (
@@ -684,7 +691,7 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
     return (
       <div className="fs-boss-strip is-idle">
         <span className="fs-dim">
-          {STRINGS_EN.hud.sector} {s.sectorIndex + 1} · {STRINGS_EN.sectors[s.sectorId].name.toUpperCase()}
+          {STRINGS_EN.hud.sector} {s.sectorIndex + 1} · {resolveSectorName(s).toUpperCase()}
         </span>
         {audioCaption !== null ? (
           <span className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">
@@ -735,7 +742,7 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
         </div>
       )}
       <div className="fs-boss-row">
-        <span className="fs-boss-name">{STRINGS_EN.bosses[boss.bossId].name.toUpperCase()}</span>
+        <span className="fs-boss-name">{(STRINGS_EN.bosses[boss.bossId]?.name ?? boss.bossId).toUpperCase()}</span>
         <span className="fs-boss-phase">PH {boss.phaseIndex + 1}</span>
         {boss.cores.length > 1 ? (
           boss.cores.map((core, idx) => (

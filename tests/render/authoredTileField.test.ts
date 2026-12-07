@@ -1,7 +1,8 @@
 import { Container } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
-import type { SectorId, SectorTilemapDef, SemanticTileKind } from '@content/types';
+import type { ResolvedPilotLoadout, SectorId, SectorTilemapDef, SemanticTileKind } from '@content/types';
+import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
 import { biomeForSector } from '@render/biomes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
@@ -43,6 +44,9 @@ import {
   type SurfaceKind,
   type TerrainStamp,
 } from '@render/terrain/types';
+import { PixiRenderer } from '@render/renderer';
+import { FX_SCALE } from '@sim/constants';
+import { createWorldState } from '@sim/state/world';
 
 const ALL_A11Y_MATRICES = [
   ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
@@ -680,6 +684,201 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
         }
         expect(diffPx, `tile kind ${i} vs ${j}`).toBeGreaterThan(40);
       }
+    }
+  });
+
+  it('Wave 2 Rem-2B P1-3: stage-local scrollOriginPx=4608 samples row 0 at scrollPx=4608, offsets canopies, and matches scrollOriginPx=0 byte-for-byte in paintTerraceRows', () => {
+    const rows = 34;
+    const tiles = new Uint8Array(TILEMAP_COLS * rows);
+    // Distinctive landmark row 0 vs last row (rows - 1):
+    // Row 0: cols 0..5 = runway (10 -> concrete), cols 6..11 = coast_sand (2 -> sand), cols 12..19 = forest (4 -> forest)
+    // Rows 1..32: grass (3)
+    // Last row (row 33): pure water_deep (0 -> water)
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < TILEMAP_COLS; c++) {
+        const idx = r * TILEMAP_COLS + c;
+        if (r === 0) {
+          tiles[idx] = c < 6 ? 10 : c < 12 ? 2 : 4;
+        } else if (r === rows - 1) {
+          tiles[idx] = 0;
+        } else {
+          tiles[idx] = 3;
+        }
+      }
+    }
+    const tilemap: SectorTilemapDef = {
+      cols: 20,
+      rows,
+      tiles,
+      rowHeightPx: 16,
+      biomeId: 'sec_1_emerald_foothills',
+    };
+    const theme = biomeForSector('sec_1_emerald_foothills');
+    const stage1 = new AuthoredTileTerrainField('classic_s1', tilemap, theme);
+    const stage2 = new AuthoredTileTerrainField('classic_s2', tilemap, theme);
+
+    const originPx = 4608;
+    stage2.setScrollOriginPx(originPx);
+    expect(stage2.getScrollOriginPx()).toBe(originPx);
+
+    // At scrollPx = 4608, Stage 2 samples row 0 landmarks (NOT clamped last row 33 water!)
+    expect(stage2.sampleSurface(2.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, originPx)).toBe('concrete');
+    expect(stage2.sampleSurface(8.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, originPx)).toBe('sand');
+    expect(stage2.sampleSurface(15.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, originPx)).toBe('forest');
+    // And sampling past the end of Stage 2 (4608 + 33 * 16 + 8) reaches row 33 water
+    expect(stage2.sampleSurfaceAtWorld(2.5 * TILE_W_LOGICAL, originPx + (rows - 1) * 16 + 8)).toBe('water');
+
+    // Forest canopies on row 0 are shifted by +4608 in worldY and match Stage 1 canopies identically
+    const c1: TerrainStamp[] = [];
+    const c2: TerrainStamp[] = [];
+    expect(stage1.queryCanopiesInWorldYRange(0, 32, c1)).toBe(8);
+    expect(stage2.queryCanopiesInWorldYRange(originPx, originPx + 32, c2)).toBe(8);
+    expect(c2.map((s) => ({ ...s, worldY: s.worldY - originPx }))).toEqual(c1);
+
+    const near1: TerrainStamp[] = [];
+    const near2: TerrainStamp[] = [];
+    const screenY = worldYToScreenY(8, 0);
+    expect(stage1.queryCanopiesNear(15.5 * TILE_W_LOGICAL, screenY, 0, 8, near1)).toBeGreaterThanOrEqual(1);
+    expect(stage2.queryCanopiesNear(15.5 * TILE_W_LOGICAL, screenY, originPx, 8, near2)).toBe(near1.length);
+    expect(near2[0]!.worldY).toBe(near1[0]!.worldY + originPx);
+
+    // paintTerraceRows with scrollOriginPx = 4608 on worldRow2x = 9216..9239 matches scrollOriginPx = 0 on 0..23 byte-for-byte!
+    const stripH = 24;
+    const buf0 = new Uint8ClampedArray(RENDER_W * stripH * 4);
+    const bufStage2 = new Uint8ClampedArray(RENDER_W * stripH * 4);
+    stage1.paintTerraceRows({
+      out: buf0,
+      width: RENDER_W,
+      bufferHeight: stripH,
+      minWorldRow2x: 0,
+      maxWorldRow2x: 23,
+      theme,
+      toroidal: false,
+      premultiply: false,
+    });
+    stage2.paintTerraceRows({
+      out: bufStage2,
+      width: RENDER_W,
+      bufferHeight: stripH,
+      minWorldRow2x: 9216,
+      maxWorldRow2x: 9239,
+      theme,
+      toroidal: false,
+      premultiply: false,
+    });
+    let diffBytes = 0;
+    for (let i = 0; i < buf0.length; i++) {
+      if (buf0[i] !== bufStage2[i]) diffBytes++;
+    }
+    expect(diffBytes).toBe(0);
+
+    // reset() restores scrollOriginPx to 0
+    stage2.reset();
+    expect(stage2.getScrollOriginPx()).toBe(0);
+  });
+
+  it('Wave 2 Rem-2B P1-3: maps water tiles (0/1) to slag on iron_rail and cloud_abyss on sky_armada via biome waterMode', () => {
+    const tiles = new Uint8Array(TILEMAP_COLS * 2);
+    tiles[0] = 0; // water_deep
+    tiles[1] = 1; // water_shallow
+    tiles[2] = 14; // steel_deck
+
+    const foundryMap: SectorTilemapDef = { cols: 20, rows: 2, tiles, rowHeightPx: 16, biomeId: 'sec_3_foundry_rail' };
+    const skyMap: SectorTilemapDef = { cols: 20, rows: 2, tiles, rowHeightPx: 16, biomeId: 'sec_6_sky_citadel' };
+    const oceanMap: SectorTilemapDef = { cols: 20, rows: 2, tiles, rowHeightPx: 16, biomeId: 'sec_2_azure_armada' };
+
+    expect(semanticTileToSurface(0, 'slag')).toBe('slag');
+    expect(semanticTileToSurface(1, 'slag')).toBe('slag');
+    expect(semanticTileToSurface(0, 'cloud_abyss')).toBe('cloud_abyss');
+    expect(semanticTileToSurface(1, 'cloud_abyss')).toBe('cloud_abyss');
+
+    // Via createTerrainFieldForSector (passes biomeForSector(sectorId)) across both Core & Classic sector IDs
+    for (const sectorId of ['sec_3_foundry_rail', 'classic_s4', 'classic_s8'] as const) {
+      const f = createTerrainFieldForSector(sectorId, foundryMap);
+      expect(f.sampleSurface(0.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, 0), `${sectorId} tile 0`).toBe('slag');
+      expect(f.sampleSurface(1.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, 0), `${sectorId} tile 1`).toBe('slag');
+      expect(f.sampleSurface(2.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, 0), `${sectorId} tile 14`).toBe('deck');
+      expect(isNonSolidSurface(f.sampleSurface(0.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, 0))).toBe(true);
+    }
+
+    for (const sectorId of ['sec_6_sky_citadel', 'classic_s10'] as const) {
+      const f = createTerrainFieldForSector(sectorId, skyMap);
+      expect(f.sampleSurface(0.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, 0), `${sectorId} tile 0`).toBe('cloud_abyss');
+      expect(f.sampleSurface(1.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, 0), `${sectorId} tile 1`).toBe('cloud_abyss');
+      expect(f.sampleSurface(2.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, 0), `${sectorId} tile 14`).toBe('deck');
+      expect(isNonSolidSurface(f.sampleSurface(0.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, 0))).toBe(true);
+    }
+
+    const oceanField = createTerrainFieldForSector('sec_2_azure_armada', oceanMap);
+    expect(oceanField.sampleSurface(0.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, 0)).toBe('water');
+    expect(oceanField.sampleSurface(1.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, 0)).toBe('water');
+  });
+
+  it('Wave 2 Rem-2B: PixiRenderer.setActiveSectorTilemap avoids redundant rebuilds and syncs sectorStartScrollPxFx on Stage 2 transition', () => {
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      const s1Map = buildShowcaseTilemap20x34('sec_1_emerald_foothills');
+      const s2Map = buildShowcaseTilemap20x34('sec_4_scorched_dune');
+      renderer.setActiveSectorTilemap('classic_s1', s1Map);
+      renderer.setActiveSectorTilemap('classic_s2', s2Map);
+      renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+
+      const initialField = renderer.getTerrainField();
+      expect(initialField).toBeInstanceOf(AuthoredTileTerrainField);
+
+      // Passing identical tilemap ref is a strict no-op (no rebuild/repaint!)
+      renderer.setActiveSectorTilemap('classic_s1', s1Map);
+      expect(renderer.getTerrainField()).toBe(initialField);
+
+      // Sim tick transitioning into classic_s2 with sectorStartScrollPxFx = 4608 syncs scrollOriginPx === 4608
+      const loadout: ResolvedPilotLoadout = {
+        ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
+        airframeId: 'chassis_balanced',
+        primaryWeaponId: 'wpn_spread',
+        primaryEvolutionId: null,
+        secondaryWeaponId: 'wpn_beam',
+        secondaryEvolutionId: null,
+        shieldCore: null,
+        wingman: null,
+        ordnance: null,
+        avionics: null,
+        weaponMasteryBps: 0,
+        verticalDpsBonusBps: 0,
+        capacitorRateBonusBps: 0,
+        maxShieldCharges: 2,
+        startingBombs: 1,
+        maxBombs: 2,
+        moveSpeedFx: 560,
+        focusSpeedFx: 280,
+        swapRampTicks: 24,
+        avionicsCooldownTicks: 600,
+        bombBossDamageCapSub: 60_000,
+        empBulletCap: 50,
+        shatterLockoutTicks: 180,
+        flags: 0,
+      };
+      const world = createWorldState({
+        contentHash: 1,
+        runSeed: 1,
+        mode: 'solo',
+        sectorId: 'sec_1_emerald_foothills',
+        sectorIndex: 0,
+        loadouts: [loadout, null],
+        startWeaponLevel: 1,
+        initialAutofire: [true, true],
+        initialRerolls: 1,
+      });
+      world.timeline.sectorId = 'classic_s2' as SectorId;
+      world.timeline.totalScrollPxFx = 4608 * FX_SCALE;
+      world.timeline.sectorStartScrollPxFx = 4608 * FX_SCALE;
+      world.tick = 100;
+      renderer.onSimTick(world);
+
+      const stage2Field = renderer.getTerrainField();
+      expect(stage2Field).toBeInstanceOf(AuthoredTileTerrainField);
+      expect((stage2Field as AuthoredTileTerrainField).getScrollOriginPx()).toBe(4608);
+    } finally {
+      renderer.dispose();
     }
   });
 });

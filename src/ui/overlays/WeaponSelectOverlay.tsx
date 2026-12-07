@@ -39,12 +39,13 @@ export interface WeaponSelectOverlayProps {
 }
 
 export const TITLE_ZONES: ZoneLinks = {
-  top: { down: 'mode' },
-  mode: { up: 'top', down: 'submode' },
+  top: { up: 'campaign', down: 'mode' },
+  mode: { up: 'top', down: 'submode', left: 'campaign', right: 'campaign' },
+  campaign: { up: 'mode', down: 'submode', left: 'mode' },
   submode: { up: 'mode', down: 'deck' },
   deck: { up: 'submode', down: 'hangar' },
   hangar: { up: 'deck', down: 'checkpoint' },
-  checkpoint: { up: 'hangar' },
+  checkpoint: { up: 'hangar', down: 'campaign' },
 };
 
 const BOSS_ORDER: readonly BossId[] = [
@@ -96,6 +97,7 @@ export function cycleDeckPreviewMode(current: DeckPreviewMode, step: -1 | 1): De
 //   IDX_CONTROLS                : Controls button (zone: 'top')
 //   IDX_SUB_PICKER..+subCount-1 : conditional Threat / Drop-In / Boss Practice sub-pills (zone: 'submode')
 //   IDX_CHECKPOINT..+1          : optional Resume / Discard checkpoint controls (zone: 'checkpoint')
+//   IDX_CAMPAIGN..+1/+2         : Campaign switcher pills + optional Remove ROM button (zone: 'campaign')
 export const IDX_HANGAR = WEAPON_ORDER.length;
 export const IDX_MODE = IDX_HANGAR + 1;
 export const IDX_SORTIE_KIND = IDX_MODE + 1;
@@ -207,6 +209,12 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
   const idxCheckpoint = IDX_SUB_PICKER + subItemCount;
   const idxResume = idxCheckpoint;
   const idxDiscard = idxCheckpoint + 1;
+  const checkpointItemCount = hasCheckpoint ? 2 : 0;
+  const idxCampaign = idxCheckpoint + checkpointItemCount;
+  const idxCampaignCore = idxCampaign;
+  const idxCampaignClassic = idxCampaign + 1;
+  const idxCampaignRemove = idxCampaign + 2;
+  const campaignItemCount = classicRomReady ? 3 : 2;
 
   const lastWeapon = Math.max(0, WEAPON_ORDER.indexOf(save.p1Loadout.primaryWeaponId));
   const toggleMode = (): void => {
@@ -299,12 +307,27 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [sheet, actions]);
 
+  const handleNavConfirm = (index: number): void => {
+    // Non-nav auxiliary buttons (e.g. file-picker trigger `IMPORT ROM` or error dismiss) must
+    // activate themselves on Enter/Space and NEVER forward to `nav.focusedIndex` (launching a sortie).
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    if (
+      active instanceof HTMLButtonElement &&
+      containerRef.current?.contains(active) === true &&
+      !active.hasAttribute('data-nav-index')
+    ) {
+      if (!active.disabled) active.click();
+      return;
+    }
+    onConfirm(index);
+  };
+
   const nav = useFocusNav({
-    itemCount: idxCheckpoint + (hasCheckpoint ? 2 : 0),
+    itemCount: idxCampaign + campaignItemCount,
     enabled: sheet === null,
     initialIndex: hasCheckpoint ? idxResume : lastWeapon,
     zoneLinks: TITLE_ZONES,
-    onConfirm,
+    onConfirm: handleNavConfirm,
     onTab: stepFocusedPreview,
     onAlt: openHangar,
     onAlt2: toggleMode,
@@ -320,11 +343,26 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
     prevHasCheckpoint.current = hasCheckpoint;
     if (wasCheckpoint && !hasCheckpoint) {
       resetZoneMemory('checkpoint');
-      if (focusedIndex >= idxCheckpoint) {
+      resetZoneMemory('campaign');
+      if (focusedIndex >= idxCheckpoint && focusedIndex < idxCheckpoint + 2) {
         setFocusedIndex(launchBlocked ? IDX_HANGAR : lastWeapon);
+      } else if (focusedIndex >= idxCheckpoint + 2) {
+        setFocusedIndex(focusedIndex - 2);
       }
     }
   }, [hasCheckpoint, focusedIndex, idxCheckpoint, launchBlocked, lastWeapon, setFocusedIndex, resetZoneMemory]);
+
+  const prevClassicRomReady = useRef(classicRomReady);
+  useLayoutEffect(() => {
+    const wasReady = prevClassicRomReady.current;
+    prevClassicRomReady.current = classicRomReady;
+    if (wasReady && !classicRomReady) {
+      resetZoneMemory('campaign');
+      if (focusedIndex >= idxCampaignRemove) {
+        setFocusedIndex(idxCampaignCore);
+      }
+    }
+  }, [classicRomReady, focusedIndex, idxCampaignRemove, idxCampaignCore, setFocusedIndex, resetZoneMemory]);
 
   const prevSortieKind = useRef(sortieKind);
   useLayoutEffect(() => {
@@ -332,6 +370,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
       prevSortieKind.current = sortieKind;
       resetZoneMemory('submode');
       resetZoneMemory('checkpoint');
+      resetZoneMemory('campaign');
     }
   }, [sortieKind, resetZoneMemory]);
 
@@ -495,33 +534,33 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
           <div className="fs-campaign-strip" data-testid="campaign-strip" role="group" aria-label="Campaign mode">
             <span className="fs-kicker">CAMPAIGN</span>
             <div className="fs-sortie-seg">
-              <button
-                type="button"
-                className={cx('fs-btn fs-sortie-pill fs-campaign-pill', campaignMode === 'core' && 'is-active')}
-                data-testid="campaign-mode-core"
-                aria-pressed={campaignMode === 'core'}
-                onClick={() => {
+              <NavButton
+                nav={nav.getItemProps(idxCampaignCore, { zone: 'campaign' })}
+                pressed={campaignMode === 'core'}
+                className={cx('fs-sortie-pill fs-campaign-pill', campaignMode === 'core' && 'is-active')}
+                testId="campaign-mode-core"
+                onActivate={() => {
                   actions.playUiCue('ui_confirm');
                   actions.setCampaignMode?.('core');
                 }}
               >
                 FIRE SHARKER (6 SECTORS)
-              </button>
-              <button
-                type="button"
+              </NavButton>
+              <NavButton
+                nav={nav.getItemProps(idxCampaignClassic, { zone: 'campaign' })}
+                pressed={campaignMode === 'classic'}
                 className={cx(
-                  'fs-btn fs-sortie-pill fs-campaign-pill is-classic',
+                  'fs-sortie-pill fs-campaign-pill is-classic',
                   campaignMode === 'classic' && 'is-active',
                   !classicRomReady && 'is-locked',
                 )}
-                data-testid="campaign-mode-classic"
-                aria-pressed={campaignMode === 'classic'}
-                aria-label={
+                testId="campaign-mode-classic"
+                ariaLabel={
                   classicRomReady
                     ? 'Classic 10-Stage Campaign'
-                    : 'Classic 10-Stage Campaign (import local Fire Shark ROM to enable)'
+                    : 'Classic 10-Stage Campaign (import local Fire Shark ROM .md, .bin, .gen, .smd, or .zip to enable)'
                 }
-                onClick={() => {
+                onActivate={() => {
                   if (classicRomReady) {
                     actions.playUiCue('ui_confirm');
                     actions.setCampaignMode?.('classic');
@@ -534,7 +573,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
               >
                 {!classicRomReady && <Icon name="lock" size={11} />}
                 CLASSIC 10-STAGE
-              </button>
+              </NavButton>
             </div>
 
             <input
@@ -565,18 +604,35 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
             />
 
             {!classicRomReady ? (
-              <button
-                type="button"
-                className="fs-btn fs-campaign-import"
-                data-testid="classic-rom-import-btn"
-                disabled={romImporting}
-                onClick={() => {
-                  actions.playUiCue('ui_nav');
-                  romInputRef.current?.click();
-                }}
-              >
-                <Icon name="download" size={12} /> {romImporting ? 'IMPORTING…' : 'IMPORT ROM (.MD / .ZIP)'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="fs-btn fs-campaign-import"
+                  data-testid="classic-rom-import-btn"
+                  title="Import local Fire Shark ROM (.md, .bin, .gen, .smd, or .zip)"
+                  aria-label="Import local Fire Shark ROM (.md, .bin, .gen, .smd, or .zip)"
+                  disabled={romImporting}
+                  onClick={() => {
+                    actions.playUiCue('ui_nav');
+                    romInputRef.current?.click();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ' || e.key === 'z' || e.key === 'Z') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!romImporting) {
+                        actions.playUiCue('ui_nav');
+                        romInputRef.current?.click();
+                      }
+                    }
+                  }}
+                >
+                  <Icon name="download" size={12} /> {romImporting ? 'IMPORTING…' : 'IMPORT ROM (.MD / .ZIP)'}
+                </button>
+                <span className="fs-campaign-hint" data-testid="classic-rom-ext-hint">
+                  .MD · .BIN · .GEN · .SMD · .ZIP
+                </span>
+              </>
             ) : (
               <div className="fs-campaign-rom-meta">
                 <span
@@ -590,17 +646,17 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
                 >
                   <Icon name="star" size={11} /> READY · {classicRomStageCount > 0 ? classicRomStageCount : 10} STAGES
                 </span>
-                <button
-                  type="button"
-                  className="fs-btn fs-campaign-remove"
-                  data-testid="classic-rom-remove-btn"
-                  onClick={() => {
+                <NavButton
+                  nav={nav.getItemProps(idxCampaignRemove, { zone: 'campaign' })}
+                  className="fs-campaign-remove"
+                  testId="classic-rom-remove-btn"
+                  onActivate={() => {
                     setDismissedRomError(null);
                     void actions.removeClassicRom?.();
                   }}
                 >
                   <Icon name="close" size={11} /> REMOVE
-                </button>
+                </NavButton>
               </div>
             )}
           </div>
@@ -617,6 +673,14 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
                 onClick={() => {
                   actions.playUiCue('ui_cancel');
                   setDismissedRomError(classicRomError);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ' || e.key === 'z' || e.key === 'Z') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    actions.playUiCue('ui_cancel');
+                    setDismissedRomError(classicRomError);
+                  }
                 }}
               >
                 <Icon name="close" size={11} />
@@ -814,7 +878,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
               {s.checkpointSectorId !== null && (
                 <small>
                   {' '}
-                  · {(STRINGS_EN.sectors[s.checkpointSectorId]?.name ?? s.checkpointSectorId).toUpperCase()}
+                  · {(s.checkpointSectorName ?? STRINGS_EN.sectors[s.checkpointSectorId]?.name ?? s.checkpointSectorId).toUpperCase()}
                 </small>
               )}
             </NavButton>
