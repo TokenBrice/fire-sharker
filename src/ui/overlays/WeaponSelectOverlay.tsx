@@ -55,16 +55,35 @@ const SORTIE_TYPES: readonly { readonly kind: SortieKind; readonly label: string
 ];
 
 /**
- * Card subtitle under the short name. Defaults to the full weapon name; Shark Fire's full name equals its
- * short name, so it gets a distinct descriptor instead of repeating "SHARK FIRE" under "SHARK FIRE".
+ * Card subtitle under the short name. Defaults to the full weapon name; Shark Plasma Torch and
+ * 1989 Fire Shark Flamer carry distinctive cabinet descriptors.
  */
-const WEAPON_SUBTITLE: Partial<Readonly<Record<WeaponId, string>>> = { wpn_flame: 'MULTI-PLUME TORRENT' };
+const WEAPON_SUBTITLE: Partial<Readonly<Record<WeaponId, string>>> = {
+  wpn_flame: 'COBALT PLASMA TORCH',
+  wpn_flamer: '1989 ROTATING INFERNO',
+};
+
+export type DeckPreviewMode = 'auto' | 1 | 6;
+
+const PREVIEW_MODES: readonly { readonly mode: DeckPreviewMode; readonly label: string }[] = [
+  { mode: 'auto', label: 'AUTO' },
+  { mode: 1, label: 'LV 1' },
+  { mode: 6, label: 'LV 6 MAX' },
+];
+
+/** Cycle global Flight Deck quick-compare preview mode (`AUTO -> LV 1 -> LV 6 MAX -> AUTO`). */
+export function cycleDeckPreviewMode(current: DeckPreviewMode, step: -1 | 1): DeckPreviewMode {
+  const idx = PREVIEW_MODES.findIndex((m) => m.mode === current);
+  const cur = idx < 0 ? 0 : idx;
+  return PREVIEW_MODES[(cur + step + PREVIEW_MODES.length) % PREVIEW_MODES.length]!.mode;
+}
 
 // Dynamic, zero-duplicate focus index map derived from `WEAPON_ORDER.length` (5):
 //   0..WEAPON_ORDER.length - 1  : weapon cards (zone: 'deck')
 //   IDX_HANGAR                  : bottom Hangar bar CTA (zone: 'hangar')
 //   IDX_MODE                    : 1P/2P toggle (zone: 'mode')
 //   IDX_SORTIE_KIND..+2         : Campaign / Drop-In / Boss Practice pills (zone: 'mode')
+//   IDX_PREVIEW_MODE..+2        : AUTO / LV 1 / LV 6 MAX quick-compare toggle (zone: 'mode')
 //   IDX_OPTIONS                 : Options button (zone: 'top')
 //   IDX_CONTROLS                : Controls button (zone: 'top')
 //   IDX_SUB_PICKER..+subCount-1 : conditional Threat / Drop-In / Boss Practice sub-pills (zone: 'submode')
@@ -72,7 +91,8 @@ const WEAPON_SUBTITLE: Partial<Readonly<Record<WeaponId, string>>> = { wpn_flame
 export const IDX_HANGAR = WEAPON_ORDER.length;
 export const IDX_MODE = IDX_HANGAR + 1;
 export const IDX_SORTIE_KIND = IDX_MODE + 1;
-export const IDX_OPTIONS = IDX_SORTIE_KIND + SORTIE_TYPES.length;
+export const IDX_PREVIEW_MODE = IDX_SORTIE_KIND + SORTIE_TYPES.length;
+export const IDX_OPTIONS = IDX_PREVIEW_MODE + PREVIEW_MODES.length;
 export const IDX_CONTROLS = IDX_OPTIONS + 1;
 export const IDX_SUB_PICKER = IDX_CONTROLS + 1;
 
@@ -96,6 +116,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
   const puristArmed = save.contracts.armedId === 'contract_purist_run';
   const [sheet, setSheet] = useState<Sheet>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const [deckPreviewMode, setDeckPreviewMode] = useState<DeckPreviewMode>('auto');
   const [pinnedLevels, setPinnedLevels] = useState<Partial<Record<WeaponId, PreviewLevel | null>>>({});
   const [sortieKind, setSortieKind] = useState<SortieKind>('campaign');
   const [threatRank, setThreatRank] = useState<ThreatRank>(0);
@@ -157,15 +178,34 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
   };
 
   const focusedIndexRef = useRef(0);
+  const deckPreviewModeRef = useRef<DeckPreviewMode>(deckPreviewMode);
+  deckPreviewModeRef.current = deckPreviewMode;
+  const applyDeckPreviewMode = (next: DeckPreviewMode): void => {
+    actions.playUiCue('ui_nav');
+    setDeckPreviewMode(next);
+    setPinnedLevels({});
+  };
   const setWeaponPinned = (id: WeaponId, next: PreviewLevel | null): void => {
     setPinnedLevels((prev) => ({ ...prev, [id]: next }));
   };
+  const effectivePinnedFor = (
+    prev: Partial<Record<WeaponId, PreviewLevel | null>>,
+    id: WeaponId,
+    mode: DeckPreviewMode,
+  ): PreviewLevel | null => (prev[id] !== undefined ? prev[id]! : mode === 'auto' ? null : mode);
+
   const stepFocusedPreview = (step: -1 | 1): void => {
     const idx = focusedIndexRef.current;
-    if (idx < 0 || idx >= WEAPON_ORDER.length) return;
-    const id = WEAPON_ORDER[idx]!;
-    actions.playUiCue('ui_nav');
-    setPinnedLevels((prev) => ({ ...prev, [id]: cyclePreviewLevel(prev[id] ?? null, step) }));
+    if (idx >= 0 && idx < WEAPON_ORDER.length) {
+      const id = WEAPON_ORDER[idx]!;
+      actions.playUiCue('ui_nav');
+      setPinnedLevels((prev) => ({
+        ...prev,
+        [id]: cyclePreviewLevel(effectivePinnedFor(prev, id, deckPreviewModeRef.current), step),
+      }));
+      return;
+    }
+    applyDeckPreviewMode(cycleDeckPreviewMode(deckPreviewModeRef.current, step));
   };
 
   // [H] keyboard shortcut for Hangar + `[` / `]` / `1`–`6` / `0` preview level controls on focused weapon card.
@@ -185,16 +225,25 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
       if (e.key === '[') {
         e.preventDefault();
         actions.playUiCue('ui_nav');
-        setPinnedLevels((prev) => ({ ...prev, [id]: cyclePreviewLevel(prev[id] ?? null, -1) }));
+        setPinnedLevels((prev) => ({
+          ...prev,
+          [id]: cyclePreviewLevel(effectivePinnedFor(prev, id, deckPreviewModeRef.current), -1),
+        }));
       } else if (e.key === ']') {
         e.preventDefault();
         actions.playUiCue('ui_nav');
-        setPinnedLevels((prev) => ({ ...prev, [id]: cyclePreviewLevel(prev[id] ?? null, 1) }));
+        setPinnedLevels((prev) => ({
+          ...prev,
+          [id]: cyclePreviewLevel(effectivePinnedFor(prev, id, deckPreviewModeRef.current), 1),
+        }));
       } else if (e.key >= '1' && e.key <= '6') {
         e.preventDefault();
         const lv = Number(e.key) as PreviewLevel;
         actions.playUiCue('ui_nav');
-        setPinnedLevels((prev) => ({ ...prev, [id]: prev[id] === lv ? null : lv }));
+        setPinnedLevels((prev) => ({
+          ...prev,
+          [id]: effectivePinnedFor(prev, id, deckPreviewModeRef.current) === lv ? null : lv,
+        }));
       } else if (e.key === '0') {
         e.preventDefault();
         actions.playUiCue('ui_nav');
@@ -352,6 +401,26 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
                   >
                     {locked && <Icon name="lock" size={11} />}
                     {st.label}
+                  </NavButton>
+                );
+              })}
+            </div>
+
+            <span className="fs-kicker fs-sortie-kicker">PREVIEW</span>
+            <div className="fs-sortie-seg fs-preview-seg" role="group" aria-label="Weapon preview compare level" data-testid="deck-preview-compare">
+              {PREVIEW_MODES.map((pm, idx) => {
+                const active = deckPreviewMode === pm.mode && Object.keys(pinnedLevels).length === 0;
+                return (
+                  <NavButton
+                    key={String(pm.mode)}
+                    nav={nav.getItemProps(IDX_PREVIEW_MODE + idx, { zone: 'mode' })}
+                    pressed={active}
+                    className={cx('fs-sortie-pill fs-preview-pill', active && 'is-active', pm.mode === 6 && 'is-max')}
+                    testId={`preview-mode-${pm.mode}`}
+                    ariaLabel={`Compare all 5 weapons at ${pm.label}`}
+                    onActivate={() => applyDeckPreviewMode(pm.mode)}
+                  >
+                    {pm.label}
                   </NavButton>
                 );
               })}
@@ -542,7 +611,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
               primary={primaryWeapon === i}
               blocked={launchBlocked}
               blockLabel={coopBlocked ? 'NEED 2P INPUT' : 'MODE LOCKED'}
-              pinnedLevel={pinnedLevels[id] ?? null}
+              pinnedLevel={effectivePinnedFor(pinnedLevels, id, deckPreviewMode)}
               onPinnedLevelChange={(lv) => setWeaponPinned(id, lv)}
               reducedFlash={save.settings.reducedFlash}
               nav={nav.getItemProps(i, { zone: 'deck', disabled: launchBlocked })}
@@ -574,7 +643,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
           <PromptBar
             actions={[
               { intent: 'move', label: 'SELECT' },
-              { intent: 'tabs', label: 'PREVIEW LV', keys: ['Q', 'E'], hidden: !focusInDeck },
+              { intent: 'tabs', label: focusInDeck ? 'PREVIEW LV' : 'COMPARE LV', keys: ['Q', 'E'] },
               { intent: 'confirm', label: focusInDeck ? 'LAUNCH' : 'CONFIRM' },
               { intent: 'alt', label: 'HANGAR', keys: ['H'] },
               { intent: 'alt2', label: coop ? '1P SOLO' : '2P CO-OP' },
@@ -640,6 +709,7 @@ function WeaponCard(p: {
         level={1}
         active={p.active}
         autoMorph
+        ambientCycle
         showLevelPills
         pinnedLevel={p.pinnedLevel}
         onPinnedLevelChange={p.onPinnedLevelChange}

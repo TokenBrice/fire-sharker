@@ -1,14 +1,15 @@
-// Fire Sharker v0.4 — live 5-weapon 6-level firing-pattern preview (integer-scaled Canvas2D, 90×120 logical px).
+// Fire Sharker v0.5 — live 5-weapon 6-level firing-pattern preview (integer-scaled Canvas2D, 90×120 logical px).
 //
 // Draws the player silhouette, live projectiles from the real 6-tier emitter tables:
-//   - wpn_spread : cyan chevron fan
-//   - wpn_flame  : multi-plume Shark Fire with its 250 px sear line
-//   - wpn_beam   : continuous emerald prism laser column
-//   - wpn_seeker : straight volt-lime needles + curving homing seekers steering toward targets
-//   - wpn_rail   : supersonic electric-cobalt sabots + escort darts + periodic glowing Hyper-Sabot Mach ring
+//   - wpn_spread : 3-class cyan ballistic storm (Heavy Spears, rotated Razor Chevrons, Horizon Crescents)
+//   - wpn_flame  : Cobalt Shark Plasma Torch + solar-gold sear crest + growing dashed hard-cap range wall (170 -> 260 px)
+//   - wpn_beam   : Monumental emerald hollow-rail super-cannon (6 -> 20 px core + flanking prism rails)
+//   - wpn_seeker : 100% homing volt-lime wing-pod swarm + Twin Heavy Cruise Seekers + curved vapor contrails
+//   - wpn_flamer : 1989 Fire Shark Flamer — billowing scarlet-orange-gold tendrils + wingtip ignition bulbs (Lv 4-6)
+//                  + boiling 3-sphere fireball tip crowns (static 0° center + continuous back-and-forth side sweeps)
 //
-// • Auto-pauses while `document.hidden` · static long-exposure still under `prefers-reduced-motion`.
-// • `autoMorph`: while `active` (focused / hovered) the pattern climbs Lv 1 → Lv 6 after 500 ms.
+// • Auto-pauses while `document.hidden` · static long-exposure still under `prefers-reduced-motion` or `reducedFlash`.
+// • `autoMorph` + `ambientCycle`: smoothly climbs Lv 1 -> Lv 6 MAX (with subtle tier-up ring flash on Lv N -> N+1).
 // • `showLevelPills`: compact pointer-only `1..6` toggles (tabIndex −1, outside spatial nav).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EvolutionId, WeaponId } from '@content/types';
@@ -26,6 +27,7 @@ import {
   SPARK_LIFE,
   weaponReach,
   type PreviewLevel,
+  type PreviewShot,
 } from './patternModel';
 import { cx } from '../kit';
 
@@ -41,10 +43,12 @@ export interface ShotPatternPreviewProps {
   readonly evolutionId?: EvolutionId | null;
   /** Grey ghost of another weapon / evolution / level for side-by-side comparison. */
   readonly compare?: PatternRef | null;
-  /** Card is focused / hovered (drives `autoMorph`). */
+  /** Card is focused / hovered (drives faster `autoMorph` cadence). */
   readonly active?: boolean;
-  /** Climb to Lv 6 while active (500 ms delay, then one level every 650 ms). */
+  /** Climb Lv 1 -> Lv 6 while active. */
   readonly autoMorph?: boolean;
+  /** Ambiently cycle Lv 1 <-> Lv 6 even when unfocused (Flight Deck showcase). */
+  readonly ambientCycle?: boolean;
   readonly showLevelPills?: boolean;
   /** Controlled pinned level (`null` = auto-morph, `1..6` = pinned). When omitted, managed internally. */
   readonly pinnedLevel?: PreviewLevel | null | undefined;
@@ -60,16 +64,19 @@ export interface ShotPatternPreviewProps {
   readonly testId?: string;
 }
 
-const MORPH_DELAY_MS = 500;
-const MORPH_STEP_MS = 650;
+const MORPH_DELAY_MS = 450;
+const MORPH_STEP_MS = 750;
+const AMBIENT_STEP_MS = 1050;
+const MAX_HOLD_STEPS = 2;
+const TIER_FLASH_TICKS = 14;
 const PREWARM_TICKS = 72;
 
 const HUE: Readonly<Record<WeaponId, string>> = {
   wpn_spread: '#3fd6f0',
-  wpn_flame: '#f5b324',
+  wpn_flame: '#4294ff',
   wpn_beam: '#2ee58d',
   wpn_seeker: '#b8ef3a',
-  wpn_rail: '#4294ff',
+  wpn_flamer: '#f25c19',
 };
 
 const canAnimateCanvas = (): boolean => typeof navigator === 'undefined' || !/jsdom/i.test(navigator.userAgent);
@@ -101,12 +108,12 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   for (let x = 5; x < PREVIEW_W; x += 10) ctx.fillRect(x, 0, 1, PREVIEW_H);
   for (let y = 0; y < PREVIEW_H; y += 10) ctx.fillRect(0, y, PREVIEW_W, 1);
 
-  // Out-of-reach dead zone (Shark Fire): crisp hatch above the sear line.
+  // Out-of-reach dead zone (Shark Plasma Torch hard wall & sub-100% reach): crisp hatch above the cap line.
   const reachTop = L(PREVIEW_PLAYER_Y - sim.reach.px);
   if (reachTop > 0) {
-    ctx.fillStyle = 'rgba(224, 60, 60, 0.07)';
+    ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(48, 136, 255, 0.08)' : 'rgba(224, 60, 60, 0.06)';
     ctx.fillRect(0, 0, PREVIEW_W - 5, reachTop);
-    ctx.fillStyle = 'rgba(224, 60, 60, 0.16)';
+    ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(66, 148, 255, 0.16)' : 'rgba(224, 60, 60, 0.14)';
     for (let y = 0; y < reachTop; y++) {
       for (let x = (6 - (y % 6)) % 6; x < PREVIEW_W - 5; x += 6) ctx.fillRect(x, y, 1, 1);
     }
@@ -119,107 +126,315 @@ function drawTargets(ctx: CanvasRenderingContext2D, sim: PatternSim, suppressFla
     const x = L(t.x);
     const y = L(t.y);
     const flash = !suppressFlash && t.flash > 0;
-    ctx.fillStyle = flash ? '#ffffff' : t.burn > 0 ? '#c8400c' : '#3a4d61';
+    ctx.fillStyle = flash ? '#ffffff' : t.burn > 0 ? '#ee4c16' : '#3a4d61';
     ctx.fillRect(x - r, y - 1, r * 2 + 1, 3);
     ctx.fillRect(x - 1, y - r + 1, 3, r * 2 - 1);
-    ctx.fillStyle = flash ? '#ffd25e' : '#6b8aa6';
+    ctx.fillStyle = flash ? '#ffd652' : t.burn > 0 ? '#ffc933' : '#6b8aa6';
     ctx.fillRect(x, y, 1, 1);
   }
 }
 
+/** Draw a 3-sphere boiling fireball crown (leading tendril tips & Flamer burn caps). */
+function drawBoilingCrown(ctx: CanvasRenderingContext2D, x: number, y: number, tick: number, seed: number, heavy: boolean): void {
+  const bob = ((tick >> 1) + seed) & 1;
+  const spread = heavy ? 2 : 1;
+  // Outer crimson-orange boiling spheres (3-orb cluster)
+  ctx.fillStyle = '#c4280c';
+  ctx.fillRect(x - spread - 1, y - 1 + bob, 3, 3);
+  ctx.fillRect(x + spread - 1, y - 1 + (1 - bob), 3, 3);
+  ctx.fillRect(x - 1, y - 2 - bob, 3, 3);
+  // Mid orange-gold molten spheres
+  ctx.fillStyle = '#ff8c1c';
+  ctx.fillRect(x - spread, y + bob, 2, 2);
+  ctx.fillRect(x + spread - 1, y + (1 - bob), 2, 2);
+  ctx.fillRect(x - 1, y - 1, 3, 2);
+  // Incandescent solar-gold / white-hot boiling cores
+  ctx.fillStyle = '#ffd652';
+  ctx.fillRect(x - spread, y + bob, 1, 1);
+  ctx.fillRect(x + spread, y + (1 - bob), 1, 1);
+  ctx.fillStyle = '#fff6d4';
+  ctx.fillRect(x, y - 1, 1, 1);
+}
+
+/** Draw billowing chained Fire Shark Flamer tendrils + 3-sphere boiling crowns. */
+function drawFlamerTendrils(ctx: CanvasRenderingContext2D, sim: PatternSim, ghost: boolean): void {
+  const byTendril = new Map<number, PreviewShot[]>();
+  for (const s of sim.shots) {
+    if (s.kind !== 'flamer_core' && s.kind !== 'flamer_sweep') continue;
+    const list = byTendril.get(s.tendrilIdx);
+    if (list) list.push(s);
+    else byTendril.set(s.tendrilIdx, [s]);
+  }
+
+  for (const [tendrilIdx, segs] of byTendril) {
+    segs.sort((a, b) => a.age - b.age);
+    const isCore = segs[0]!.kind === 'flamer_core';
+
+    if (ghost) {
+      ctx.fillStyle = 'rgba(135, 150, 168, 0.42)';
+      for (const s of segs) {
+        ctx.fillRect(L(s.x), L(s.y), isCore ? 2 : 1, 3);
+      }
+      continue;
+    }
+
+    // 1. Continuous chained crimson outer ribbon connecting consecutive segments (zero gaps!).
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i]!;
+      const x = L(s.x);
+      const y = L(s.y);
+      const next = segs[i + 1];
+      const t = s.age / Math.max(1, s.maxAge);
+      const scallop = (((s.age + tendrilIdx) >> 1) & 1) === 0 ? 1 : 0;
+      const baseR = isCore ? (sim.level >= 5 ? 2 : 1) : 1;
+      const outerR = baseR + (t > 0.25 ? scallop : 0);
+
+      if (next) {
+        const nx = L(next.x);
+        const ny = L(next.y);
+        const mx = Math.round((x + nx) / 2);
+        const my = Math.round((y + ny) / 2);
+        ctx.fillStyle = '#9e240e';
+        ctx.fillRect(mx - outerR, my - 1, outerR * 2 + 1, 3);
+        ctx.fillStyle = '#ee4c16';
+        ctx.fillRect(mx - Math.max(0, outerR - 1), my - 1, Math.max(1, outerR * 2 - 1), 2);
+      }
+
+      // Outer scarlet-crimson billowing lobe
+      ctx.fillStyle = '#9e240e';
+      ctx.fillRect(x - outerR - 1, y - 1, outerR * 2 + 3, 3);
+      ctx.fillStyle = '#ee4c16';
+      ctx.fillRect(x - outerR, y - 1, outerR * 2 + 1, 3);
+      // Molten orange body
+      ctx.fillStyle = '#ff8c1c';
+      ctx.fillRect(x - Math.max(0, outerR - 1), y - 1, Math.max(1, outerR * 2 - 1), 2);
+      // Bright gold / white-hot inner spine (hottest near nozzle and center core)
+      ctx.fillStyle = isCore && t < 0.7 ? '#fff6d4' : '#ffd652';
+      ctx.fillRect(x, y, 1, isCore ? 2 : 1);
+    }
+
+    // 2. Boiling 3-sphere fireball crown on the leading tip of every tendril!
+    const tip = segs[segs.length - 1];
+    if (tip && tip.age >= 4) {
+      drawBoilingCrown(ctx, L(tip.x), L(tip.y), sim.tick, tendrilIdx, isCore && sim.level >= 4);
+    }
+  }
+}
+
+/** Draw a small pixel sprite rotated cleanly along `(vx, vy)` using pure `fillRect` (crisp pixel art, zero antialias blur). */
+function drawRotatedPixels(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  color: string,
+  pts: readonly (readonly [number, number])[],
+): void {
+  const len = Math.hypot(vx, vy) || 1;
+  // Forward unit vector (fx, fy) along travel; right unit vector (rx, ry) = (-fy, fx).
+  const fx = vx / len;
+  const fy = vy / len;
+  const rx = -fy;
+  const ry = fx;
+  ctx.fillStyle = color;
+  for (const [ox, oy] of pts) {
+    // oy < 0 means forward (ahead of centre), ox > 0 means starboard
+    const px = Math.round(x + rx * ox - fx * oy);
+    const py = Math.round(y + ry * ox - fy * oy);
+    ctx.fillRect(px, py, 1, 1);
+  }
+}
+
+/** Draw a crisp 1px pixel circle using pure `fillRect` (for subtle tier-up shockwave rings). */
+function drawPixelRing(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string): void {
+  ctx.fillStyle = color;
+  let x = r;
+  let y = 0;
+  let err = 1 - r;
+  while (x >= y) {
+    ctx.fillRect(cx + x, cy + y, 1, 1);
+    ctx.fillRect(cx + y, cy + x, 1, 1);
+    ctx.fillRect(cx - y, cy + x, 1, 1);
+    ctx.fillRect(cx - x, cy + y, 1, 1);
+    ctx.fillRect(cx - x, cy - y, 1, 1);
+    ctx.fillRect(cx - y, cy - x, 1, 1);
+    ctx.fillRect(cx + y, cy - x, 1, 1);
+    ctx.fillRect(cx + x, cy - y, 1, 1);
+    y++;
+    if (err < 0) {
+      err += 2 * y + 1;
+    } else {
+      x--;
+      err += 2 * (y - x) + 1;
+    }
+  }
+}
+
+const SPREAD_CHEVRON_WINGS: readonly (readonly [number, number])[] = [
+  [-2, 1],
+  [-1, 0],
+  [1, 0],
+  [2, 1],
+];
+const SPREAD_CHEVRON_CORE: readonly (readonly [number, number])[] = [
+  [0, -1],
+  [0, 0],
+];
+const SPREAD_CRESCENT_OUTER: readonly (readonly [number, number])[] = [
+  [-3, 1],
+  [-2, 0],
+  [2, 0],
+  [3, 1],
+];
+const SPREAD_CRESCENT_MID: readonly (readonly [number, number])[] = [
+  [-2, -1],
+  [-1, -1],
+  [1, -1],
+  [2, -1],
+];
+const SPREAD_CRESCENT_CORE: readonly (readonly [number, number])[] = [
+  [-1, -2],
+  [0, -2],
+  [1, -2],
+  [0, -1],
+];
+const SEEKER_CRUISE_FINS: readonly (readonly [number, number])[] = [
+  [-2, 1],
+  [2, 1],
+  [-1, 2],
+  [1, 2],
+];
+const SEEKER_CRUISE_BODY: readonly (readonly [number, number])[] = [
+  [-1, 0],
+  [0, 0],
+  [1, 0],
+  [-1, 1],
+  [0, 1],
+  [1, 1],
+];
+const SEEKER_CRUISE_NOSE: readonly (readonly [number, number])[] = [
+  [0, -2],
+  [0, -1],
+];
+const SEEKER_MICRO_BODY: readonly (readonly [number, number])[] = [
+  [-1, 1],
+  [0, 0],
+  [1, 1],
+];
+const SEEKER_MICRO_NOSE: readonly (readonly [number, number])[] = [[0, -1]];
+
 function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghost: boolean): void {
   const hue = HUE[sim.weaponId];
+  if (sim.weaponId === 'wpn_flamer') {
+    drawFlamerTendrils(ctx, sim, ghost);
+  }
+
   for (const s of sim.shots) {
+    if (s.kind === 'flamer_core' || s.kind === 'flamer_sweep') continue;
     const x = L(s.x);
     const y = L(s.y);
     if (ghost) {
       ctx.fillStyle = 'rgba(135, 150, 168, 0.45)';
-      ctx.fillRect(x, y, 1, s.kind === 'beam' || s.kind === 'rail' || s.kind === 'rail_hyper' ? 10 : 1);
+      ctx.fillRect(x, y, 1, s.kind === 'beam' ? 10 : 1);
       continue;
     }
     switch (s.kind) {
-      case 'spread': {
-        const heavy = s.lane === 0;
+      case 'spread_spear': {
+        // Heavy Spear: tall bright cyan-white lance
+        ctx.fillStyle = '#0b5a73';
+        ctx.fillRect(x - 1, y - 1, 3, 5);
         ctx.fillStyle = hue;
-        ctx.fillRect(x - 1, y + 1, 1, 1);
-        ctx.fillRect(x + 1, y + 1, 1, 1);
-        if (heavy) {
-          ctx.fillRect(x - 2, y + 2, 1, 1);
-          ctx.fillRect(x + 2, y + 2, 1, 1);
-        }
-        ctx.fillStyle = '#e6fbff';
-        ctx.fillRect(x, y, 1, heavy ? 2 : 1);
+        ctx.fillRect(x - 1, y + 1, 3, 2);
+        ctx.fillStyle = '#e4fdff';
+        ctx.fillRect(x, y - 2, 1, 5);
+        break;
+      }
+      case 'spread_chevron': {
+        // Rotated Razor Chevron aligned along velocity
+        drawRotatedPixels(ctx, x, y, s.vx, s.vy, hue, SPREAD_CHEVRON_WINGS);
+        drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#e4fdff', SPREAD_CHEVRON_CORE);
+        break;
+      }
+      case 'spread_crescent': {
+        // Horizon Crescent: wider curved cyan-white boomerang arc rotated along velocity
+        drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#15a6cc', SPREAD_CRESCENT_OUTER);
+        drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#6ef2ff', SPREAD_CRESCENT_MID);
+        drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#e4fdff', SPREAD_CRESCENT_CORE);
         break;
       }
       case 'flame': {
+        // Cobalt Shark Plasma Torch: oxy-cobalt blue-hot core + #ffc933 solar-gold sear crest
         const t = s.age / Math.max(1, s.maxAge);
-        const size = Math.max(1, Math.round(L(s.radius) + t * 2.2));
-        ctx.fillStyle = t < 0.25 ? '#fff3c4' : t < 0.5 ? '#ffd25e' : t < 0.78 ? '#f5a312' : '#c8400c';
-        ctx.fillRect(x - (size >> 1), y - (size >> 1), size, size);
-        if (t < 0.5) {
-          ctx.fillStyle = '#fffbe8';
+        const size = Math.max(2, Math.round(L(s.radius) + t * 2.4));
+        const half = size >> 1;
+        // Deep cobalt rim
+        ctx.fillStyle = t < 0.35 ? '#3088ff' : '#1656c8';
+        ctx.fillRect(x - half, y - half, size, size);
+        // Bright cobalt plasma body
+        if (size >= 3) {
+          ctx.fillStyle = t < 0.4 ? '#6cb8ff' : '#3088ff';
+          ctx.fillRect(x - half + 1, y - half + 1, Math.max(1, size - 2), Math.max(1, size - 2));
+        }
+        // White-hot oxy-cobalt nucleus
+        if (t < 0.6) {
+          ctx.fillStyle = t < 0.25 ? '#ffffff' : '#bce4ff';
           ctx.fillRect(x, y, 1, 1);
+        }
+        // Solar-gold sear crest on the leading edge of maturing plasma licks
+        if (t >= 0.42) {
+          ctx.fillStyle = '#ffc933';
+          ctx.fillRect(x - Math.max(0, half - 1), y - half, Math.max(1, size - 1), 1);
         }
         break;
       }
       case 'beam': {
-        const w = Math.max(1, Math.round((s.radius * 2) / PREVIEW_DIV / 2));
+        // Monumental hollow-rail Emerald Prism Laser (core scales 6 -> 20 px across Lv 1..6)
+        const isCore = s.shotClass === 1;
+        const coreHalf = isCore
+          ? Math.max(1, Math.min(3, Math.round((sim.level >= 6 ? 20 : sim.level === 5 ? 17 : sim.level === 4 ? 14 : sim.level === 3 ? 12 : sim.level === 2 ? 7 : 6) / PREVIEW_DIV / 2)))
+          : 0;
+        const w = isCore ? coreHalf : Math.max(0, Math.round(s.radius / PREVIEW_DIV));
         ctx.fillStyle = '#0a5a2a';
-        ctx.fillRect(x - w, y, w * 2 + 1, 13);
+        ctx.fillRect(x - w - (isCore ? 1 : 0), y, (w + (isCore ? 1 : 0)) * 2 + 1, 14);
         ctx.fillStyle = hue;
-        ctx.fillRect(x - w + 1, y, Math.max(1, w * 2 - 1), 13);
-        ctx.fillStyle = '#e8fff0';
-        ctx.fillRect(x, y, 1, 13);
+        ctx.fillRect(x - w, y, w * 2 + 1, 14);
+        if (isCore && w >= 2) {
+          // Hollow-rail luminous inner rails + blazing white-mint center spine
+          ctx.fillStyle = '#b8ffd4';
+          ctx.fillRect(x - w + 1, y, Math.max(1, w * 2 - 1), 14);
+          ctx.fillStyle = '#0f8c44';
+          ctx.fillRect(x - 1, y, 3, 14);
+          ctx.fillStyle = '#e8fff0';
+          ctx.fillRect(x, y, 1, 14);
+        } else {
+          ctx.fillStyle = '#e8fff0';
+          ctx.fillRect(x, y, 1, 14);
+        }
         break;
       }
-      case 'seeker_needle': {
-        ctx.fillStyle = '#6da61c';
-        ctx.fillRect(x, y + 2, 1, 3);
-        ctx.fillStyle = hue;
-        ctx.fillRect(x, y, 1, 2);
-        ctx.fillStyle = '#f2ffd4';
-        ctx.fillRect(x, y, 1, 1);
-        break;
-      }
-      case 'seeker_homing': {
-        const tx = L(s.x - s.vx * 0.85);
-        const ty = L(s.y - s.vy * 0.85);
-        const tx2 = L(s.x - s.vx * 1.6);
-        const ty2 = L(s.y - s.vy * 1.6);
-        ctx.fillStyle = 'rgba(184, 239, 58, 0.35)';
-        ctx.fillRect(tx2, ty2, 1, 1);
-        ctx.fillStyle = 'rgba(184, 239, 58, 0.7)';
-        ctx.fillRect(tx, ty, 1, 1);
-        ctx.fillStyle = hue;
-        ctx.fillRect(x - 1, y, 3, 1);
-        ctx.fillRect(x, y - 1, 1, 3);
-        ctx.fillStyle = '#f6ffe0';
-        ctx.fillRect(x, y, 1, 1);
-        break;
-      }
-      case 'rail': {
-        const isCenter = s.lane === 0;
-        ctx.fillStyle = 'rgba(66, 148, 255, 0.4)';
-        ctx.fillRect(x, y + 4, 1, isCenter ? 8 : 5);
-        ctx.fillStyle = hue;
-        ctx.fillRect(x - (isCenter ? 1 : 0), y, isCenter ? 3 : 1, isCenter ? 5 : 4);
-        ctx.fillStyle = '#e6f4ff';
-        ctx.fillRect(x, y, 1, isCenter ? 4 : 2);
-        break;
-      }
-      case 'rail_hyper': {
-        // Supercharged 4th-shot Hyper-Sabot + glowing Mach shock collar
-        ctx.fillStyle = 'rgba(66, 148, 255, 0.45)';
-        ctx.fillRect(x - 1, y + 5, 3, 10);
-        ctx.fillStyle = '#4294ff';
-        ctx.fillRect(x - 1, y - 1, 3, 7);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(x, y - 2, 1, 7);
-        // Trailing Mach ring around the sabot nose
-        ctx.fillStyle = '#9dd0ff';
-        ctx.fillRect(x - 3, y + 2, 7, 1);
-        ctx.fillRect(x - 2, y + 1, 1, 3);
-        ctx.fillRect(x + 2, y + 1, 1, 3);
+      case 'seeker_homing':
+      case 'seeker_cruise': {
+        const isCruise = s.kind === 'seeker_cruise';
+        // Curved vapor contrail along recent trail history
+        for (let ti = 0; ti < s.trail.length; ti++) {
+          const pt = s.trail[ti]!;
+          const frac = (ti + 1) / (s.trail.length + 1);
+          ctx.fillStyle = isCruise
+            ? `rgba(226, 255, 107, ${(0.22 + frac * 0.52).toFixed(2)})`
+            : `rgba(184, 239, 58, ${(0.18 + frac * 0.48).toFixed(2)})`;
+          ctx.fillRect(L(pt.x), L(pt.y), isCruise && frac > 0.6 ? 2 : 1, 1);
+        }
+        if (isCruise) {
+          // Heavy Cruise Seeker warhead rotated along flight vector
+          drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#73a612', SEEKER_CRUISE_FINS);
+          drawRotatedPixels(ctx, x, y, s.vx, s.vy, hue, SEEKER_CRUISE_BODY);
+          drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#f7ffd6', SEEKER_CRUISE_NOSE);
+        } else {
+          // Agile Micro-Seeker dart rotated along flight vector
+          drawRotatedPixels(ctx, x, y, s.vx, s.vy, hue, SEEKER_MICRO_BODY);
+          drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#f7ffd6', SEEKER_MICRO_NOSE);
+        }
         break;
       }
       case 'shrapnel':
@@ -241,6 +456,10 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
         ctx.fillRect(x - 1, y, 3, 1);
         ctx.fillRect(x, y - 1, 1, 3);
         break;
+      case 'flamer_boil': {
+        drawBoilingCrown(ctx, x, y, sim.tick, sp.age, k > 0.45);
+        break;
+      }
       case 'splash': {
         const r = 2 + Math.round((1 - k) * 4);
         ctx.fillStyle = 'rgba(63, 214, 240, 0.6)';
@@ -248,16 +467,6 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
         ctx.fillRect(x + r, y, 1, 1);
         ctx.fillRect(x, y - r, 1, 1);
         ctx.fillRect(x, y + r, 1, 1);
-        break;
-      }
-      case 'mach_ring': {
-        const rx = 2 + Math.round((1 - k) * 6);
-        const ry = Math.max(1, Math.round(rx * 0.45));
-        ctx.fillStyle = k > 0.45 ? '#d8efff' : '#4294ff';
-        ctx.fillRect(x - rx, y - ry, rx * 2 + 1, 1);
-        ctx.fillRect(x - rx, y + ry, rx * 2 + 1, 1);
-        ctx.fillRect(x - rx, y - ry, 1, ry * 2 + 1);
-        ctx.fillRect(x + rx, y - ry, 1, ry * 2 + 1);
         break;
       }
       case 'arc': {
@@ -274,9 +483,24 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   }
 }
 
-function drawShip(ctx: CanvasRenderingContext2D): void {
+function drawShip(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   const x = L(PREVIEW_PLAYER_X);
   const y = L(PREVIEW_PLAYER_Y);
+  // Lv 4-6 Fire Shark Flamer: twin glowing wingtip ignition bulbs
+  if (sim.weaponId === 'wpn_flamer' && sim.level >= 4) {
+    const pulse = (sim.tick >> 2) & 1;
+    ctx.fillStyle = '#c4280c';
+    ctx.fillRect(x - 5, y, 3, 3);
+    ctx.fillRect(x + 3, y, 3, 3);
+    ctx.fillStyle = pulse === 0 ? '#ff8c1c' : '#ffd652';
+    ctx.fillRect(x - 4, y + 1, 1, 1);
+    ctx.fillRect(x + 4, y + 1, 1, 1);
+    if (sim.level >= 6) {
+      ctx.fillStyle = '#fff6d4';
+      ctx.fillRect(x - 4, y, 1, 1);
+      ctx.fillRect(x + 4, y, 1, 1);
+    }
+  }
   ctx.fillStyle = '#c9d6e3';
   ctx.fillRect(x, y - 3, 1, 7); // fuselage
   ctx.fillRect(x - 1, y - 1, 3, 4);
@@ -284,6 +508,21 @@ function drawShip(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(x - 2, y + 4, 5, 1); // tail
   ctx.fillStyle = '#e03c3c';
   ctx.fillRect(x, y - 1, 1, 2); // canopy
+}
+
+function drawTierFlash(ctx: CanvasRenderingContext2D, sim: PatternSim, flashTicks: number): void {
+  if (flashTicks <= 0) return;
+  const x = L(PREVIEW_PLAYER_X);
+  const y = L(PREVIEW_PLAYER_Y);
+  const progress = 1 - flashTicks / TIER_FLASH_TICKS;
+  const r = 4 + Math.round(progress * 11);
+  const prevAlpha = ctx.globalAlpha;
+  ctx.globalAlpha = Math.max(0.18, (1 - progress) * 0.85);
+  drawPixelRing(ctx, x, y, r, sim.level >= MAX_WEAPON_LEVEL ? '#ffd652' : HUE[sim.weaponId]);
+  if (sim.level >= MAX_WEAPON_LEVEL && r > 6) {
+    drawPixelRing(ctx, x, y, r - 3, HUE[sim.weaponId]);
+  }
+  ctx.globalAlpha = prevAlpha;
 }
 
 function drawRuler(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
@@ -301,16 +540,24 @@ function drawRuler(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
     const ty = PREVIEW_H - Math.round((PREVIEW_H * i) / 10);
     if (ty > top && ty < bottom) ctx.fillRect(x, ty, 2, 1);
   }
-  // Reach cap bracket + sear line across the field
-  ctx.fillStyle = '#ffffff';
+  // Reach cap bracket + dashed hard-cap range line across the field
+  ctx.fillStyle = sim.weaponId === 'wpn_flame' ? '#ffc933' : '#ffffff';
   ctx.fillRect(x - 2, top, 5, 1);
   if (top > 0) {
-    ctx.fillStyle = hue;
-    for (let px = 0; px < PREVIEW_W - 5; px += 3) ctx.fillRect(px, top, 2, 1);
+    for (let px = 0; px < PREVIEW_W - 5; px += 4) {
+      ctx.fillStyle = sim.weaponId === 'wpn_flame' && ((px >> 2) & 1) === 1 ? '#ffc933' : hue;
+      ctx.fillRect(px, top, 2, 1);
+    }
   }
 }
 
-function drawFrame(ctx: CanvasRenderingContext2D, sim: PatternSim, ghost: PatternSim | null, alpha = 1): void {
+function drawFrame(
+  ctx: CanvasRenderingContext2D,
+  sim: PatternSim,
+  ghost: PatternSim | null,
+  tierFlashTicks = 0,
+  alpha = 1,
+): void {
   if (alpha >= 1) {
     drawBackdrop(ctx, sim);
     drawRuler(ctx, sim);
@@ -321,7 +568,10 @@ function drawFrame(ctx: CanvasRenderingContext2D, sim: PatternSim, ghost: Patter
   drawShots(ctx, sim, false);
   drawSparks(ctx, sim);
   ctx.globalAlpha = 1;
-  if (alpha >= 1) drawShip(ctx);
+  if (alpha >= 1) {
+    drawShip(ctx, sim);
+    if (tierFlashTicks > 0) drawTierFlash(ctx, sim, tierFlashTicks);
+  }
 }
 
 /** Long-exposure still: several ticks layered with rising opacity (reduced motion / reduced flash). */
@@ -341,7 +591,7 @@ function drawLongExposure(ctx: CanvasRenderingContext2D, ref: PatternRef, ghostR
   ctx.globalAlpha = 1;
   drawTargets(ctx, sim, suppressFlash);
   if (!suppressFlash) drawSparks(ctx, sim);
-  drawShip(ctx);
+  drawShip(ctx, sim);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -358,6 +608,10 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
     p.onPinnedLevelChange?.(next);
   };
   const [morph, setMorph] = useState<PreviewLevel | null>(null);
+  const [tierUpPulse, setTierUpPulse] = useState(false);
+  const prevLevelRef = useRef<PreviewLevel>(1);
+  const tierFlashRef = useRef(0);
+
   const baseLevel = Math.max(1, Math.min(MAX_WEAPON_LEVEL, Math.floor(p.level))) as PreviewLevel;
   const level: PreviewLevel = pinned ?? morph ?? baseLevel;
   const evolutionId = p.evolutionId ?? null;
@@ -365,30 +619,56 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
   const compareKey = compare ? `${compare.weaponId}:${compare.level}:${compare.evolutionId ?? ''}` : '';
   const staticMode = shouldRenderStaticPreview(p.reducedFlash);
 
-  // Auto-morph Lv → 6 while active (paused when pinned or static/reducedFlash).
-  const morphing = p.autoMorph === true && p.active === true && pinned === null && !staticMode;
+  // Auto-morph / ambient cycle Lv 1 <-> Lv 6 (paused when pinned or static/reducedFlash).
+  const activeMorph = p.autoMorph === true && p.active === true;
+  const cycling = pinned === null && !staticMode && (activeMorph || p.ambientCycle === true);
   useEffect(() => {
-    if (!morphing) {
+    if (!cycling) {
       setMorph(null);
       return;
     }
     let lv = baseLevel;
+    let maxHold = 0;
     let interval: ReturnType<typeof setInterval> | undefined;
-    const delay = setTimeout(() => {
-      interval = setInterval(() => {
-        if (lv >= MAX_WEAPON_LEVEL) {
-          if (interval !== undefined) clearInterval(interval);
+    const stepMs = activeMorph ? MORPH_STEP_MS : AMBIENT_STEP_MS;
+    const delayMs = activeMorph ? MORPH_DELAY_MS : AMBIENT_STEP_MS;
+
+    const advanceLevel = (): void => {
+      if (lv >= MAX_WEAPON_LEVEL) {
+        if (maxHold < MAX_HOLD_STEPS) {
+          maxHold++;
           return;
         }
-        lv = (lv + 1) as PreviewLevel;
+        maxHold = 0;
+        lv = 1;
         setMorph(lv);
-      }, MORPH_STEP_MS);
-    }, MORPH_DELAY_MS);
+        return;
+      }
+      lv = (lv + 1) as PreviewLevel;
+      setMorph(lv);
+    };
+
+    const delay = setTimeout(() => {
+      advanceLevel();
+      interval = setInterval(advanceLevel, stepMs);
+    }, delayMs);
+
     return () => {
       clearTimeout(delay);
       if (interval !== undefined) clearInterval(interval);
     };
-  }, [morphing, baseLevel]);
+  }, [cycling, activeMorph, baseLevel]);
+
+  // Subtle tier-up ring flash when morphing Lv N -> Lv N+1 (suppressed under reducedFlash/reducedMotion).
+  useEffect(() => {
+    const prev = prevLevelRef.current;
+    prevLevelRef.current = level;
+    if (staticMode || level <= prev) return;
+    tierFlashRef.current = TIER_FLASH_TICKS;
+    setTierUpPulse(true);
+    const t = setTimeout(() => setTierUpPulse(false), 280);
+    return () => clearTimeout(t);
+  }, [level, staticMode]);
 
   const onLevelChange = p.onLevelChange;
   useEffect(() => {
@@ -414,7 +694,7 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
 
     const sim = makeSim(ref);
     const ghost = ghostRef ? makeSim(ghostRef) : null;
-    drawFrame(ctx, sim, ghost);
+    drawFrame(ctx, sim, ghost, tierFlashRef.current);
     let raf = 0;
     let last = performance.now();
     let acc = 0;
@@ -431,18 +711,20 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
       while (acc >= tickMs && steps < 4) {
         sim.step();
         ghost?.step();
+        if (tierFlashRef.current > 0) tierFlashRef.current--;
         acc -= tickMs;
         steps++;
       }
-      if (steps > 0) drawFrame(ctx, sim, ghost);
+      if (steps > 0) drawFrame(ctx, sim, ghost, tierFlashRef.current);
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
   }, [ref, ghostRef, scale, staticMode, p.reducedFlash]);
 
-  const reach = useMemo(() => weaponReach(p.weaponId), [p.weaponId]);
+  const reach = useMemo(() => weaponReach(p.weaponId, level), [p.weaponId, level]);
   const topPct = (Math.max(0, PREVIEW_PLAYER_Y - reach.px) * 100) / (PREVIEW_H * PREVIEW_DIV);
   const name = STRINGS_EN.weapons[p.weaponId].name;
+  const isMax = level >= MAX_WEAPON_LEVEL;
 
   return (
     <div
@@ -466,8 +748,8 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
         <span className="fs-spp-reach" style={{ top: `${topPct}%` }} aria-hidden="true">
           REACH {reach.pct}%
         </span>
-        <span className="fs-spp-lv" aria-hidden="true">
-          LV {level}
+        <span className={cx('fs-spp-lv', isMax && 'is-max', tierUpPulse && !staticMode && 'is-tierup')} aria-hidden="true">
+          {isMax ? 'LV 6 MAX' : `LV ${level}`}
         </span>
         {p.levelCue != null && p.levelCue.length > 0 && (
           <span className="fs-spp-cue" data-testid={p.testId ? `${p.testId}-cue` : undefined}>
