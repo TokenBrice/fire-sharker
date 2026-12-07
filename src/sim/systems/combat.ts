@@ -107,7 +107,7 @@ import {
   evaluateArmedContract,
   spawnPickup,
 } from './economy';
-import { mirrorMinChargeRechargeTicks } from './progression';
+import { mirrorGrazeRadiusBonusFx, mirrorMinChargeRechargeTicks } from './progression';
 import { spawnBarrageProtocolSalvo, spawnReboundSeeker } from './weapons';
 
 /* ------------------------------------------------------------------ */
@@ -128,6 +128,12 @@ const BOSS_HARDPOINT_SCORE = 2_500;
 /** Rescue beacons drift down 0.25 px/tick while waiting for the partner. */
 const BEACON_DRIFT_FX = 64;
 const SHATTER_PULSE_TICKS = 12;
+/** Phantom Experimental innate expanded graze sensor (+6 px). */
+export const PHANTOM_GRAZE_RADIUS_BONUS_FX = 1_536;
+/** Concussion Shockwave (`boon_ballistics_quickdraw_shockwave`) hazard & brief surge constants. */
+const SWAP_SHOCKWAVE_TICKS = 8;
+const QUICKDRAW_SHOCKWAVE_RADIUS_FX = 14_336; // 56 px
+const QUICKDRAW_SURGE_TICKS = 120;
 const GRAZE_MOMENTUM_STEP_BPS = 100;
 const GRAZE_MOMENTUM_MAX_BPS = 15_000;
 const GRAZE_SCORE = 25;
@@ -230,6 +236,29 @@ function setCombatSentinel(p: PlayerState, id: number, value: number): void {
     }
   }
   p.beamGrazeCooldowns.push({ beamId: id, expiresTick: value });
+}
+
+/** Emits a clearing Concussion Shockwave hazard (`swap_shockwave`) + brief surge for `boon_ballistics_quickdraw_shockwave`. */
+function emitConcussionShockwave(world: WorldState, p: PlayerState, damageSub: number): void {
+  const index = allocHazard(world);
+  if (index !== -1) {
+    const h = world.pools.hazards[index];
+    if (h !== undefined) {
+      h.kind = 'swap_shockwave';
+      h.pilot = p.pilot;
+      h.x = p.x;
+      h.y = p.y;
+      h.radiusFx = QUICKDRAW_SHOCKWAVE_RADIUS_FX;
+      h.damageSub = damageSub;
+      h.remainingTicks = SWAP_SHOCKWAVE_TICKS;
+      h.maxTicks = SWAP_SHOCKWAVE_TICKS;
+    }
+  }
+  for (const b of world.pools.enemyBullets) {
+    if (!b.active || b.isBeam) continue;
+    if (fxWithinRadius(b.x, b.y, p.x, p.y, QUICKDRAW_SHOCKWAVE_RADIUS_FX)) b.active = false;
+  }
+  setCombatSentinel(p, PILOT_SENTINEL_ID.QUICKDRAW_SURGE, world.tick + QUICKDRAW_SURGE_TICKS);
 }
 
 /** Increments pilot kill counter and refreshes the rolling kill window for Inferno `boon_inferno_blazing_overdrive`. */
@@ -423,6 +452,13 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
   // `duo_barrage_protocol`: Smart Bomb fires a triple Swarm homing salvo.
   if (hasActiveBoon(p.boons, 'duo_barrage_protocol')) {
     spawnBarrageProtocolSalvo(world, p);
+  }
+
+  // `boon_ballistics_quickdraw_shockwave` (Concussion Shockwave): Smart Bomb emits a clearing shockwave (6 s shared ICD).
+  const quickdrawDmg = getActiveBoonValue(p.boons, 'boon_ballistics_quickdraw_shockwave');
+  if (quickdrawDmg > 0 && p.swapRetrofitCooldownTicks === 0) {
+    p.swapRetrofitCooldownTicks = SWAP_RETROFIT_ICD_TICKS;
+    emitConcussionShockwave(world, p, quickdrawDmg);
   }
 
   // Regular enemies take a flat hit; ALL boss parts share ONE capped damage budget honoring both
@@ -1507,12 +1543,16 @@ export function stepCollisionsShatterAndBeacons(world: WorldState, registry: Con
 /* Step 8 — Graze ring                                                 */
 /* ------------------------------------------------------------------ */
 
-function grazeRadiusFx(p: PlayerState, registry: ContentRegistry): number {
+function grazeRadiusFx(p: PlayerState, registry: ContentRegistry, mirrorDisabled = false): number {
   let radius = PLAYER_GRAZE_R_FX;
   if (p.retrofits.includes('rf_graze_radar')) {
     const effect = registry.retrofits.rf_graze_radar.effect;
     radius = scaleBps(radius, effect.kind === 'graze_radar' ? effect.radiusBps : BPS_ONE);
   }
+  if (p.loadout.airframeId === 'chassis_phantom') {
+    radius += PHANTOM_GRAZE_RADIUS_BONUS_FX;
+  }
+  radius += mirrorGrazeRadiusBonusFx(p.loadout, mirrorDisabled);
   const boonRadarFx = getActiveBoonValue(p.boons, 'boon_volt_graze_radar');
   if (boonRadarFx > 0) radius += boonRadarFx;
   return radius;
@@ -1535,7 +1575,7 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
   if (world.timeline.sectorClearInvuln) return;
   for (const p of world.players) {
     if (!p.active || p.status !== 'Alive' || p.iFrames !== 0) continue;
-    const grazeR = grazeRadiusFx(p, registry);
+    const grazeR = grazeRadiusFx(p, registry, world.rules.mirrorDisabled);
     const pilotBit = 1 << p.pilot;
     const isPhantom = (p.loadout.flags & LOADOUT_FLAG.PHANTOM_LOCK) !== 0;
     const shieldBeh = shieldCoreBehavior(p, registry);
@@ -1613,20 +1653,35 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
           }
         }
       }
-      // `ham2_rail_hyper_resonance`: graze burst (every 5th graze, sharing SWAP_RETROFIT_ICD_TICKS) primes immediate Hyper-Sabot.
-      const activeWpn =
-        p.activeWeaponSlot === 0
-          ? p.loadout.primaryWeaponId
-          : (p.loadout.secondaryWeaponId ?? p.loadout.primaryWeaponId);
-      if (
-        activeWpn === 'wpn_rail' &&
-        p.swapRetrofitCooldownTicks === 0 &&
-        p.stats.grazes % 5 === 0 &&
-        hasActiveHammer(p.hammers, 'wpn_rail', 'ham2_rail_hyper_resonance')
-      ) {
-        p.swapRetrofitCooldownTicks = SWAP_RETROFIT_ICD_TICKS;
-        const period = hasActiveHammer(p.hammers, 'wpn_rail', 'ham1_rail_twin_bore') ? 3 : 4;
-        p.railShotCounter = period - 1;
+      // Graze-burst triggers sharing `SWAP_RETROFIT_ICD_TICKS` (360t = 6 s):
+      // - `ham2_rail_hyper_resonance`: every 5th graze primes immediate Hyper-Sabot.
+      // - `boon_ballistics_quickdraw_shockwave` (Concussion Shockwave): every 6th graze emits clearing shockwave.
+      // - `duo_barrage_protocol`: every 6th graze fires a triple Swarm homing salvo.
+      if (p.swapRetrofitCooldownTicks === 0) {
+        const activeWpn =
+          p.activeWeaponSlot === 0
+            ? p.loadout.primaryWeaponId
+            : (p.loadout.secondaryWeaponId ?? p.loadout.primaryWeaponId);
+        const triggerHyperRes =
+          activeWpn === 'wpn_rail' &&
+          p.stats.grazes % 5 === 0 &&
+          hasActiveHammer(p.hammers, 'wpn_rail', 'ham2_rail_hyper_resonance');
+        const isSixthGraze = p.stats.grazes % 6 === 0;
+        const quickdrawDmg = isSixthGraze ? getActiveBoonValue(p.boons, 'boon_ballistics_quickdraw_shockwave') : 0;
+        const triggerBarrage = isSixthGraze && hasActiveBoon(p.boons, 'duo_barrage_protocol');
+        if (triggerHyperRes || quickdrawDmg > 0 || triggerBarrage) {
+          p.swapRetrofitCooldownTicks = SWAP_RETROFIT_ICD_TICKS;
+          if (triggerHyperRes) {
+            const period = hasActiveHammer(p.hammers, 'wpn_rail', 'ham1_rail_twin_bore') ? 3 : 4;
+            p.railShotCounter = period - 1;
+          }
+          if (quickdrawDmg > 0) {
+            emitConcussionShockwave(world, p, quickdrawDmg);
+          }
+          if (triggerBarrage) {
+            spawnBarrageProtocolSalvo(world, p);
+          }
+        }
       }
       const e = pushEvent(world.events, 'graze', world.tick, p.pilot);
       if (e !== null) {

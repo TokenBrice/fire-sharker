@@ -80,7 +80,6 @@ export const COMBAT_CONTROLS: readonly ControlRow[] = [
   { action: 'SHOT', keys: ['Z', 'SPACE'], pad: ['A', 'RT'] },
   { action: 'BOMB', keys: ['X'], pad: ['B', 'X'] },
   { action: 'FOCUS', keys: ['SHIFT'], pad: ['LB', 'LT'] },
-  { action: 'SWAP WEAPON', keys: ['C'], pad: ['RB', 'Y'] },
   { action: 'AVIONICS', keys: ['V', 'E'], pad: ['VIEW', 'L3'] },
   { action: 'AUTOFIRE', keys: ['T', 'TAB'], pad: [] },
   { action: 'PAUSE', keys: ['ESC', 'P'], pad: ['MENU'] },

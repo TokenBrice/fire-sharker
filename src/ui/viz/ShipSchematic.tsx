@@ -1,5 +1,5 @@
-// Fire Sharker v0.4 — crisp inline-SVG top-down tactical blueprint of an Airframe with 2 hardpoint
-// socket nodes (PRIMARY · SECONDARY) and leader lines.
+// Fire Sharker v0.4 — crisp inline-SVG top-down tactical blueprint of an Airframe with its
+// primary weapon hardpoint socket node and leader line.
 //
 // Pure presentation: sockets are pointer-clickable (`onSocket`) but sit outside spatial nav
 // (tabIndex −1); the Hangar Command Deck can overlay its own nav buttons using
@@ -9,13 +9,12 @@ import { AIRFRAME_HULLS, type AirframeHullSpec, type HullPoint } from '@content/
 import { STRINGS_EN } from '@content/strings.en';
 import { cx } from '../kit';
 
-export type SocketId = 'primary' | 'secondary';
+export type SocketId = 'primary';
 
-export const SCHEMATIC_SOCKET_ORDER: readonly SocketId[] = ['primary', 'secondary'];
+export const SCHEMATIC_SOCKET_ORDER: readonly SocketId[] = ['primary'];
 
 export const SOCKET_LABEL: Readonly<Record<SocketId, string>> = {
   primary: 'PRIMARY',
-  secondary: 'SECONDARY',
 };
 
 export type SocketTone = 'cyan' | 'amber' | 'emerald' | 'lime' | 'cobalt' | 'crimson' | 'violet';
@@ -53,7 +52,6 @@ export const SCHEMATIC_VIEWBOX = `${VIEW_X} 0 ${VIEW_W} ${VB_H}`;
 
 const LABEL_SLOTS: Readonly<Record<SocketId, { readonly side: 'l' | 'r'; readonly y: number }>> = {
   primary: { side: 'l', y: 42 },
-  secondary: { side: 'r', y: 68 },
 };
 
 const toPath = (pts: readonly HullPoint[]): string => `M${pts.map(([x, y]) => `${x},${y}`).join('L')}Z`;

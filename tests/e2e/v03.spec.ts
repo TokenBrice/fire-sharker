@@ -241,7 +241,6 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
         mode: 'solo',
         airframeId: 'chassis_balanced',
         weapon: 'wpn_flame',
-        secondaryWeaponId: 'wpn_beam',
         startWeaponLevel: 4,
         seed: 0x301,
         graphicsQuality: 'high',
@@ -276,16 +275,13 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     await assertNoDocumentOverflow(page);
     await auditWebglCanvas(page, 'v03-G1 @ 1280x720');
 
-    // HUD SWAP cue is visible & pulsing while secondary weapon is equipped and before swapping.
-    const swapCue = page.getByTestId('hud-swap-cue-p1');
-    await expect(swapCue).toBeVisible();
-    await expect(swapCue).toContainText('SWAP');
-    await expect(swapCue).toHaveClass(/\bis-pulsing\b/);
-    await expect(swapCue).toHaveAttribute('data-pulsing', 'true');
+    // Single-weapon HUD: no SWAP cue or secondary weapon badge rendered.
+    await expect(page.getByTestId('hud-swap-cue-p1')).toHaveCount(0);
+    await expect(page.getByTestId('hud-loadout-p1')).not.toContainText('NO SECONDARY');
 
     await page.screenshot({ path: 'test-results/v03-gorge-flame-1280x720.png' });
 
-    // Keep P1 invulnerable during the deterministic capture + KeyC swap sequence so stray enemy shots cannot interrupt swap.
+    // Keep P1 invulnerable during the deterministic capture sequence.
     await page.evaluate(() => {
       const p1 = window.__fireSharkerDebug?.getWorldState()?.players[0];
       if (p1) p1.iFrames = 600;
@@ -313,8 +309,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     await assertNoDocumentOverflow(page);
     await auditWebglCanvas(page, 'v03-G1 @ 1920x1080');
 
-    // Clear iFrames right before capture so P1 renders at crisp 1.0 opacity (no blink frame)
-    // while keeping 2 shield charges active for the upcoming KeyC swap check.
+    // Clear iFrames right before capture so P1 renders at crisp 1.0 opacity (no blink frame).
     await page.evaluate(() => {
       const p1 = window.__fireSharkerDebug?.getWorldState()?.players[0];
       if (p1) {
@@ -326,27 +321,10 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
     await page.screenshot({ path: 'test-results/v03-gorge-flame-1920x1080.png' });
 
-    // Dispatch weapon swap (KeyC) and verify the HUD SWAP cue pulse dismisses cleanly.
     await page.evaluate(() => {
-      window.__fireSharkerDebug!.dispatchTestKey('KeyC', true);
-    });
-    await page.waitForFunction(
-      () => {
-        const snap = window.__fireSharkerDebug?.getSnapshot();
-        return snap !== undefined && snap.pilots[0].activeWeaponId === 'wpn_beam';
-      },
-      undefined,
-      { timeout: 5_000 },
-    );
-    await page.evaluate(() => {
-      window.__fireSharkerDebug!.dispatchTestKey('KeyC', false);
       window.__fireSharkerDebug!.dispatchTestKey('KeyZ', false);
     });
     await waitForLayoutFrames(page, 2);
-
-    await expect(swapCue).toBeVisible();
-    await expect(swapCue).not.toHaveClass(/\bis-pulsing\b/);
-    await expect(swapCue).toHaveAttribute('data-pulsing', 'false');
 
     errors.assertClean();
   });
@@ -368,7 +346,6 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
         mode: 'solo',
         airframeId: 'chassis_balanced',
         weapon: 'wpn_beam',
-        secondaryWeaponId: 'wpn_spread',
         startWeaponLevel: 4,
         seed: 0x302,
         segmentIndex: 7,

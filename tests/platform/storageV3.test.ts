@@ -32,6 +32,7 @@ import {
   createDefaultSquadronSaveV3,
   createStorageAdapterV3,
   exportSaveJsonV3,
+  normalizeSquadronSaveV3,
   upgradeRecordToV3,
   type StorageAdapterV3,
 } from '../../src/platform/storage';
@@ -599,18 +600,18 @@ describe.each(['indexeddb', 'tauri'] as const)(
       }
       expect((await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH))?.ownerRunId).toBe('run_A');
 
-      // Transactional Hangar mutation buys Mirror Dual Hardpoint (150 Salvage -> 0).
+      // Transactional Hangar mutation buys Mirror Graze Siphon Array (150 Salvage -> 0).
       const buy = await storage.commitHangarMutation((cur) => {
         if (cur.salvage < 150) return null;
         return {
           ...cur,
           salvage: cur.salvage - 150,
-          mirrorRanks: { ...cur.mirrorRanks, mirror_dual_hardpoint: 1 },
+          mirrorRanks: { ...cur.mirrorRanks, mirror_graze_collector: 1 },
         };
       });
       expect(buy.ok).toBe(true);
       expect(buy.squadron.salvage).toBe(0);
-      expect(buy.squadron.mirrorRanks.mirror_dual_hardpoint).toBe(1);
+      expect(buy.squadron.mirrorRanks.mirror_graze_collector).toBe(1);
 
       // Refused mutation returns ok: false without modifying storage.
       const refused = await storage.commitHangarMutation(() => null);
@@ -729,6 +730,35 @@ describe.each(['indexeddb', 'tauri'] as const)(
       expect(afterPracticeSettle).toEqual(beforePractice);
       expect(await storage.loadSquadron()).toEqual(beforePractice);
       expect(await storage.loadCheckpoint(SIM_SCHEMA, CONTENT_HASH)).toEqual(beforeCp);
+    });
+
+    it('migrates legacy V3 mirror_dual_hardpoint rank -> mirror_graze_collector & forces secondaryWeaponId: null', () => {
+      const legacyV3 = {
+        ...createDefaultSquadronSaveV3(),
+        mirrorRanks: {
+          mirror_dual_hardpoint: 1,
+          mirror_rerolls: 2,
+        },
+        p1Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_beam', secondaryWeaponId: 'wpn_rail' },
+      };
+      const normalized = normalizeSquadronSaveV3(legacyV3)!;
+      expect(normalized.mirrorRanks.mirror_graze_collector).toBe(1);
+      expect(normalized.mirrorRanks.mirror_rerolls).toBe(2);
+      expect(normalized.p1Loadout).toEqual({
+        airframeId: 'chassis_balanced',
+        primaryWeaponId: 'wpn_beam',
+        secondaryWeaponId: null,
+      });
+
+      // If mirror_graze_collector is explicitly present (even 0), do not overwrite it from legacy key.
+      const explicitV3 = {
+        ...createDefaultSquadronSaveV3(),
+        mirrorRanks: {
+          mirror_dual_hardpoint: 1,
+          mirror_graze_collector: 0,
+        },
+      };
+      expect(normalizeSquadronSaveV3(explicitV3)!.mirrorRanks.mirror_graze_collector).toBe(0);
     });
   },
 );

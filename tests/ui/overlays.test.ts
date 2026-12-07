@@ -639,9 +639,9 @@ describe('Debrief Sortie Report (v0.4 Salvage & Mirror)', () => {
     const actions = mockActions();
     const c = mount(createElement(DebriefOverlay, { snapshot: debriefSnapshot(1_000_000), actions }));
     const craft = byId(c, 'debrief-craft');
-    expect(craft.textContent).toContain('UNLOCK DUAL HARDPOINT MOUNT IN HANGAR');
+    expect(craft.textContent).toContain('UNLOCK GRAZE SIPHON ARRAY IN HANGAR');
     click(c, 'debrief-craft');
-    expect(actions.openHangar).toHaveBeenCalledWith({ tab: 'tech_tree', focusId: 'mirror_dual_hardpoint' });
+    expect(actions.openHangar).toHaveBeenCalledWith({ tab: 'tech_tree', focusId: 'mirror_graze_collector' });
     // The plain hangar exit keeps its legacy hook.
     click(c, 'debrief-hangar');
     expect(actions.openHangar).toHaveBeenLastCalledWith();
@@ -650,7 +650,7 @@ describe('Debrief Sortie Report (v0.4 Salvage & Mirror)', () => {
   it('without an affordable upgrade it shows progress toward the next Mirror node', () => {
     const c = mount(createElement(DebriefOverlay, { snapshot: debriefSnapshot(30), actions: mockActions() }));
     expect(c.querySelector('[data-testid="debrief-craft"]')).toBeNull();
-    expect(byId(c, 'debrief-funnel').textContent).toContain('DUAL HARDPOINT MOUNT');
+    expect(byId(c, 'debrief-funnel').textContent).toContain('GRAZE SIPHON ARRAY');
     expect(byId(c, 'debrief-funnel').textContent).toContain('NEED 120 MORE');
   });
 

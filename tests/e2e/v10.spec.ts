@@ -380,13 +380,13 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
     await assertThreeTabsOneRow(1920, 1080);
     await assertThreeTabsOneRow(1280, 720);
 
-    // ── 4. TECH TREE tab: upgrade Mirror Dual Hardpoint & Rerolls, verify Salvage deducted ──
+    // ── 4. TECH TREE tab: upgrade Mirror Graze Siphon Array & Rerolls, verify Salvage deducted ──
     await page.getByTestId('hangar-tab-tech_tree').click();
     await expect(page.getByTestId('panel-tech_tree')).toBeVisible();
     await waitForLayoutFrames(page, 2);
     const salvageBeforeMirror = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.salvage);
-    await page.getByTestId('upgrade-mirror_dual_hardpoint').click();
-    await expect(page.getByTestId('mirror-node-mirror_dual_hardpoint')).toHaveAttribute('data-state', 'maxed', {
+    await page.getByTestId('upgrade-mirror_graze_collector').click();
+    await expect(page.getByTestId('mirror-node-mirror_graze_collector')).toHaveAttribute('data-state', 'maxed', {
       timeout: 5_000,
     });
     await page.getByTestId('upgrade-mirror_rerolls').click();

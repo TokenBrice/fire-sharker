@@ -235,8 +235,8 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     await expect(page.getByTestId('hangar-tab-blueprints')).toHaveCount(0);
     await expect(page.getByTestId('hangar-tab-mastery')).toHaveCount(0);
 
-    // 1. LOADOUT: Secondary locked banner visible before mirror_dual_hardpoint; direct Salvage unlock for Valkyrie (300 Salvage).
-    await expect(page.getByTestId('secondary-locked-banner')).toBeVisible();
+    // 1. LOADOUT: Single focused weapon (no Secondary section); direct Salvage unlock for Valkyrie (300 Salvage).
+    await expect(page.getByTestId('secondary-locked-banner')).toHaveCount(0);
     await page.getByTestId('airframe-chassis_interceptor').click();
     await page.waitForFunction(
       () => {
@@ -254,22 +254,16 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     await page.getByTestId('primary-wpn_seeker').click();
     await expect(page.getByTestId('primary-wpn_seeker')).toHaveAttribute('aria-pressed', 'true');
 
-    // 2. TECH TREE: Upgrade mirror_dual_hardpoint (150) & mirror_rerolls (150) -> verify Salvage 900 -> 600.
+    // 2. TECH TREE: Upgrade mirror_graze_collector (150) & mirror_rerolls (150) -> verify Salvage 900 -> 600.
     await page.getByTestId('hangar-tab-tech_tree').click();
     await expect(page.getByTestId('panel-tech_tree')).toBeVisible();
     await waitForLayoutFrames(page, 2);
     await assertNoDocumentOverflow(page);
 
-    await page.getByTestId('upgrade-mirror_dual_hardpoint').click();
-    await expect(page.getByTestId('mirror-node-mirror_dual_hardpoint')).toHaveAttribute('data-rank', '1');
+    await page.getByTestId('upgrade-mirror_graze_collector').click();
+    await expect(page.getByTestId('mirror-node-mirror_graze_collector')).toHaveAttribute('data-rank', '1');
     await page.getByTestId('upgrade-mirror_rerolls').click();
     await expect(page.getByTestId('mirror-node-mirror_rerolls')).toHaveAttribute('data-rank', '1');
-
-    // Return to LOADOUT and mount wpn_rail as Secondary (now unlocked!).
-    await page.getByTestId('hangar-tab-loadout').click();
-    await expect(page.getByTestId('secondary-locked-banner')).toHaveCount(0);
-    await page.getByTestId('secondary-wpn_rail').click();
-    await expect(page.getByTestId('secondary-wpn_rail')).toHaveAttribute('aria-pressed', 'true');
 
     // 3. SQUADRON: Liveries + FREE Opt-In Bounty Contracts (0 Salvage deducted on arm/unarm!).
     await page.getByTestId('hangar-tab-squadron').click();
@@ -297,19 +291,19 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     const salvageAfterClear = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.salvage);
     expect(salvageAfterClear).toBe(600);
 
-    // Arm a non-purist contract so reload persistence covers armed contract + Mirror ranks + Airframe + Dual Weapons!
+    // Arm a non-purist contract so reload persistence covers armed contract + Mirror ranks + Airframe + Primary Weapon!
     await page.getByTestId('contract-arm-contract_ghost_flight').click();
     await expect(page.getByTestId('contract-contract_ghost_flight')).toHaveAttribute('data-state', 'armed');
     await page.waitForTimeout(200);
 
-    // Reload browser and confirm all Mirror ranks, Salvage, Airframe, Primary/Secondary, and Armed Contract persisted!
+    // Reload browser and confirm all Mirror ranks, Salvage, Airframe, Primary Weapon, and Armed Contract persisted!
     await page.reload();
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
     const persisted = await page.evaluate(() => {
       const s = window.__fireSharkerDebug!.getSnapshot().saveV3;
       return {
         salvage: s.salvage,
-        dualHardpoint: s.mirrorRanks.mirror_dual_hardpoint,
+        grazeCollector: s.mirrorRanks.mirror_graze_collector,
         rerolls: s.mirrorRanks.mirror_rerolls,
         airframeId: s.p1Loadout.airframeId,
         primaryWeaponId: s.p1Loadout.primaryWeaponId,
@@ -319,11 +313,11 @@ test.describe('v0.4 Playtest Overhaul — Full E2E Pillars (Chromium & Firefox)'
     });
     expect(persisted).toEqual({
       salvage: 600,
-      dualHardpoint: 1,
+      grazeCollector: 1,
       rerolls: 1,
       airframeId: 'chassis_interceptor',
       primaryWeaponId: 'wpn_seeker',
-      secondaryWeaponId: 'wpn_rail',
+      secondaryWeaponId: null,
       armedContract: 'contract_ghost_flight',
     });
 

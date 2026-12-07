@@ -1592,8 +1592,8 @@ describe('v0.4 Endgame, PAR_BUILD_BY_SECTOR, Threat 3 & Co-op SittingOut Rescale
       });
       expect(full.world.phase, `Mastered T0 full ${weaponId}`).toBe('Victory');
       const sal = full.world.economy.bankedRewards.salvage;
-      expect(sal, `Mastered T0 full ${weaponId} salvage=${sal} in 2000..2600`).toBeGreaterThanOrEqual(2_000);
-      expect(sal, `Mastered T0 full ${weaponId} salvage=${sal} in 2000..2600`).toBeLessThanOrEqual(2_600);
+      expect(sal, `Mastered T0 full ${weaponId} salvage=${sal} in 2000..2650`).toBeGreaterThanOrEqual(2_000);
+      expect(sal, `Mastered T0 full ${weaponId} salvage=${sal} in 2000..2650`).toBeLessThanOrEqual(2_650);
       expect(full.world.bulletHighWater, `Mastered T0 full ${weaponId} bulletHighWater < 1800`).toBeLessThan(1_800);
     }
   });

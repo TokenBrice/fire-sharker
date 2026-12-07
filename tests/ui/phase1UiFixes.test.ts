@@ -180,8 +180,8 @@ describe('combat pilot panel shows the ACTIVE run loadout', () => {
     expect(c.querySelector('[data-testid="hud-weapon-p1"]')?.textContent).toBe(WEAPON_SHORT.wpn_flame);
     const panel = c.querySelector<HTMLElement>('[data-testid="hud-loadout-p1"]');
     expect(panel?.dataset['weapon']).toBe('wpn_flame');
-    expect(panel?.dataset['secondary']).toBe('');
-    expect(panel?.textContent).toContain('NO SECONDARY');
+    expect(panel?.textContent).not.toContain('NO SECONDARY');
+    expect(panel?.textContent).not.toContain('2ND');
     expect(panel?.textContent).not.toContain(WEAPON_SHORT.wpn_beam);
   });
 

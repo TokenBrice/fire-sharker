@@ -5,12 +5,11 @@
 //         build list with Sponsor & Rank, abort salvage warning, controls reference).
 import { useState } from 'react';
 import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
-import type { PilotLoadoutV3 } from '@content/saveTypes';
 import { BOONS, HAMMERS, SPONSORS } from '@content/boons';
 import { STRINGS_EN } from '@content/strings.en';
 import { useFocusNav, useModalFocusTrap, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
-import { SPONSOR_TONE, WEAPON_HUE, WEAPON_SHORT, formatCount, formatMultiplier, formatScore, inactiveWeaponId } from '../format';
+import { SPONSOR_TONE, WEAPON_HUE, WEAPON_SHORT, formatCount, formatMultiplier, formatScore } from '../format';
 import { SETTINGS_ROW_COUNT, SETTING_ROWS, SettingsPanel, adjustSetting, applySetting } from '../settings/SettingsPanel';
 import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
 import { COMBAT_CONTROLS, ControlsLegend } from './OptionsOverlay';
@@ -175,16 +174,13 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
 
 function PilotLine({
   p,
-  savedLoadout,
   coop,
 }: {
   readonly p: PilotHudSnapshot;
-  readonly savedLoadout: Pick<PilotLoadoutV3, 'primaryWeaponId' | 'secondaryWeaponId'>;
   readonly coop: boolean;
 }) {
   const slot = p.pilot === 0 ? 'p1' : 'p2';
   const isMax = p.weaponLevel >= p.maxWeaponLevel;
-  const holstered = inactiveWeaponId(p, savedLoadout);
   const hasHades = p.build.hammers.length > 0 || p.boons.length > 0;
   return (
     <div className={cx('fs-run-pilot', `is-${slot}`, coop && 'is-coop')} data-testid={`pause-weapons-${slot}`}>
@@ -192,7 +188,6 @@ function PilotLine({
         {coop && <span className={cx('fs-pilot-tag', `is-${slot}`)}>{p.pilot === 0 ? '1P' : '2P'}</span>}
         <span className={cx('fs-run-weapon', `hue-${WEAPON_HUE[p.activeWeaponId]}`)}>{WEAPON_SHORT[p.activeWeaponId]}</span>
         <Badge tone={isMax ? 'amber' : 'cyan'}>{isMax ? 'MAX' : `LV ${p.weaponLevel}`}</Badge>
-        {holstered !== null && <span className="fs-dim">2ND {WEAPON_SHORT[holstered]}</span>}
       </div>
       {hasHades ? (
         <ul className="fs-build-chips" aria-label="Hammers and Sponsor Boons" data-testid={`pause-build-${slot}`}>
@@ -266,12 +261,7 @@ function RunSummary({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
       <h3 className="fs-section-head">ACTIVE BUILD · HAMMERS &amp; BOONS</h3>
       <div className={cx('fs-run-pilots', coop && 'is-coop')}>
         {pilots.map((p) => (
-          <PilotLine
-            key={p.pilot}
-            p={p}
-            savedLoadout={p.pilot === 0 ? s.saveV3.p1Loadout : s.saveV3.p2Loadout}
-            coop={coop}
-          />
+          <PilotLine key={p.pilot} p={p} coop={coop} />
         ))}
       </div>
       <div className="fs-run-salvage">

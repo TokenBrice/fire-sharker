@@ -427,33 +427,37 @@ describe('WT1A — All 30 Weapon Hammers (15 #1 + 15 #2) & Slot Isolation', () =
     }
   });
 
-  it('stores Hammers per weaponId so secondary weapon hot-swap isolates each weapon’s Hammers cleanly', () => {
-    const w = makeHadesWorld({
+  it('stores Hammers per weaponId cleanly and enforces single focused weapon per V3 sortie', () => {
+    const wRail = makeHadesWorld({
       p1: makeV3Loadout('wpn_rail', 'wpn_seeker'),
-      mirrorRanks: { mirror_dual_hardpoint: 1 },
+      mirrorRanks: { mirror_graze_collector: 1 },
       level: 4,
     });
-    const p = w.players[0];
-    addHammer(p, 'wpn_rail', 'ham1_rail_twin_bore');
-    addHammer(p, 'wpn_seeker', 'ham1_seeker_macross');
+    const pRail = wRail.players[0];
+    expect(pRail.loadout.secondaryWeaponId).toBeNull();
+    addHammer(pRail, 'wpn_rail', 'ham1_rail_twin_bore');
+    addHammer(pRail, 'wpn_seeker', 'ham1_seeker_macross');
 
-    // On slot 0 (wpn_rail): Twin-Bore triggers Hyper-Sabot on 3rd shot (counter 0->1->2).
+    // On wpn_rail: Twin-Bore triggers Hyper-Sabot on 3rd shot (counter 0->1->2).
     let hyperOnShot3 = false;
     for (let v = 0; v < 3; v++) {
-      p.fireCooldownTicks = 0;
-      for (const s of w.pools.playerShots) s.active = false;
-      stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-      if (v === 2) hyperOnShot3 = w.pools.playerShots.some((s) => s.active && s.isHyperSabot);
+      pRail.fireCooldownTicks = 0;
+      for (const s of wRail.pools.playerShots) s.active = false;
+      stepWorld(wRail, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+      if (v === 2) hyperOnShot3 = wRail.pools.playerShots.some((s) => s.active && s.isHyperSabot);
     }
     expect(hyperOnShot3).toBe(true);
 
-    // Swap to slot 1 (wpn_seeker): Macross adds +2 micro-seekers (more shots than base Lv4 Seeker).
-    p.activeWeaponSlot = 1;
-    p.swapRampTicksRemaining = 0;
-    p.fireCooldownTicks = 0;
-    for (const s of w.pools.playerShots) s.active = false;
-    stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    const macrossCount = w.pools.playerShots.filter((s) => s.active).length;
+    // BTN_SWAP is a strict no-op on single-weapon V3 sorties.
+    stepWorld(wRail, INPUT_BIT.SWAP, 0, QUIET_REGISTRY);
+    expect(pRail.activeWeaponSlot).toBe(0);
+    expect(pRail.swapRampTicksRemaining).toBe(0);
+
+    // On wpn_seeker: Macross adds +2 micro-seekers (more shots than base Lv4 Seeker).
+    const wSeeker = makeHadesWorld({ p1: makeV3Loadout('wpn_seeker'), level: 4 });
+    addHammer(wSeeker.players[0], 'wpn_seeker', 'ham1_seeker_macross');
+    stepWorld(wSeeker, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    const macrossCount = wSeeker.pools.playerShots.filter((s) => s.active).length;
 
     const wBase = makeHadesWorld({ p1: makeV3Loadout('wpn_seeker'), level: 4 });
     stepWorld(wBase, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
@@ -541,18 +545,18 @@ describe('WT1A — All 30 Weapon Hammers (15 #1 + 15 #2) & Slot Isolation', () =
     expect(splashVictim.hpSub).toBeLessThan(500_000);
     expect(nearbyVictim.hpSub, 'ham1_rail_rupture shock-cone splashes nearby enemy').toBeLessThan(500_000);
 
-    // Rail ham2_rail_hyper_resonance: weapon swap primes immediate Hyper-Sabot on ramp completion & respects SWAP_RETROFIT_ICD_TICKS = 360.
-    const wSwap = makeHadesWorld({
-      p1: makeV3Loadout('wpn_beam', 'wpn_rail'),
-      mirrorRanks: { mirror_dual_hardpoint: 1 },
+    // Rail ham2_rail_hyper_resonance: 5th graze primes immediate Hyper-Sabot & respects SWAP_RETROFIT_ICD_TICKS = 360.
+    const wGraze = makeHadesWorld({
+      p1: makeV3Loadout('wpn_rail'),
       level: 3,
     });
-    addHammer(wSwap.players[0], 'wpn_rail', 'ham2_rail_hyper_resonance');
-    stepWorld(wSwap, INPUT_BIT.SWAP, 0, QUIET_REGISTRY);
-    expect(wSwap.players[0].activeWeaponSlot).toBe(1);
-    for (let t = 0; t < wSwap.players[0].loadout.swapRampTicks; t++) stepWorld(wSwap, 0, 0, QUIET_REGISTRY);
-    expect(wSwap.players[0].railShotCounter).toBe(3); // immediately primed on swap completion!
-    expect(wSwap.players[0].swapRetrofitCooldownTicks).toBe(SWAP_RETROFIT_ICD_TICKS);
+    addHammer(wGraze.players[0], 'wpn_rail', 'ham2_rail_hyper_resonance');
+    wGraze.players[0].stats.grazes = 4;
+    spawnBulletAt(wGraze, wGraze.players[0].x + fxFromInt(10), wGraze.players[0].y);
+    stepWorld(wGraze, 0, 0, QUIET_REGISTRY);
+    expect(wGraze.players[0].stats.grazes).toBe(5);
+    expect(wGraze.players[0].railShotCounter).toBe(3); // immediately primed on 5th graze!
+    expect(wGraze.players[0].swapRetrofitCooldownTicks).toBe(SWAP_RETROFIT_ICD_TICKS);
   });
 });
 
@@ -730,18 +734,26 @@ describe('WT1A — All 25 Core Sponsor Boons & 6 Cross-Sponsor Duos', () => {
     for (let t = 0; t < 40 && droneTarget.burnTicks === 0; t++) stepWorld(wCd, 0, 0, QUIET_REGISTRY);
     expect(droneTarget.burnTicks, 'Cinder Drones ignites target').toBeGreaterThan(0);
 
-    // 3. Barrage Protocol: weapon swap fires triple Swarm salvo on ramp completion and shares SWAP_RETROFIT_ICD_TICKS = 360.
+    // 3. Barrage Protocol: Smart Bomb AND every 6th graze fire a triple Swarm salvo (6th graze shares SWAP_RETROFIT_ICD_TICKS = 360).
     const wBp = makeHadesWorld({
-      p1: makeV3Loadout('wpn_spread', 'wpn_beam'),
-      mirrorRanks: { mirror_dual_hardpoint: 1 },
+      p1: makeV3Loadout('wpn_spread'),
     });
     addBoon(wBp.players[0], 'duo_barrage_protocol', 1, 'duo');
     spawnTarget(wBp, 135, 160, { hpSub: 500_000, maxHpSub: 500_000 });
-    stepWorld(wBp, INPUT_BIT.SWAP, 0, QUIET_REGISTRY);
-    for (let t = 0; t < wBp.players[0].loadout.swapRampTicks; t++) stepWorld(wBp, 0, 0, QUIET_REGISTRY);
+    wBp.players[0].stats.grazes = 5;
+    spawnBulletAt(wBp, wBp.players[0].x + fxFromInt(10), wBp.players[0].y);
+    stepWorld(wBp, 0, 0, QUIET_REGISTRY);
+    expect(wBp.players[0].stats.grazes).toBe(6);
     const swarmShots = wBp.pools.playerShots.filter((s) => s.active && s.isWingman);
     expect(swarmShots.length).toBeGreaterThanOrEqual(3);
     expect(wBp.players[0].swapRetrofitCooldownTicks).toBe(SWAP_RETROFIT_ICD_TICKS);
+
+    const wBpBomb = makeHadesWorld({ p1: makeV3Loadout('wpn_spread') });
+    addBoon(wBpBomb.players[0], 'duo_barrage_protocol', 1, 'duo');
+    spawnTarget(wBpBomb, 135, 160, { hpSub: 500_000, maxHpSub: 500_000 });
+    stepWorld(wBpBomb, INPUT_BIT.BOMB, 0, QUIET_REGISTRY);
+    stepWorld(wBpBomb, 0, 0, QUIET_REGISTRY); // release detonates Smart Bomb!
+    expect(wBpBomb.pools.playerShots.filter((s) => s.active && s.isWingman).length).toBeGreaterThanOrEqual(3);
 
     // 4. Thermobaric Payload: Bomb Shrapnel hit spawns mini-napalm hazard puddle (blastY = p.y - 48 px, shard 0 flies +x).
     const wTp = makeHadesWorld({});
@@ -1129,7 +1141,7 @@ describe('WT1A — Mirror V3 (10 Nodes + mirrorDisabled), Salvage Rebalance & Fr
     }
 
     const maxedRanks: Record<MirrorNodeId, number> = {
-      mirror_dual_hardpoint: 1,
+      mirror_graze_collector: 1,
       mirror_reserve_hull: 2,
       mirror_shield_cap: 2,
       mirror_rerolls: 3,
@@ -1151,7 +1163,8 @@ describe('WT1A — Mirror V3 (10 Nodes + mirrorDisabled), Salvage Rebalance & Fr
     expect(pMax.loadout.maxShieldCharges).toBe(2); // 1 + 1
     expect(pMax.loadout.maxBombs).toBe(7); // MK-I base maxBombs (5) + 2
     expect(pMax.bombs).toBe(4); // MK-I startingBombs (2) + 2
-    expect(pMax.loadout.secondaryWeaponId).toBe('wpn_rail');
+    expect(pMax.loadout.secondaryWeaponId).toBeNull(); // single focused weapon per sortie!
+    expect(pMax.loadout.capacitorRateBonusBps).toBe(1_500); // mirror_graze_collector +15%
     expect(pMax.loadout.weaponMasteryBps).toBe(0);
     expect(pMax.loadout.verticalDpsBonusBps).toBe(0);
     expect(pMax.loadout.activeKind).toBe('none'); // NO innate dash!
@@ -1161,13 +1174,14 @@ describe('WT1A — Mirror V3 (10 Nodes + mirrorDisabled), Salvage Rebalance & Fr
     expect(wMax.phase).toBe('RetrofitOffer');
     expect(wMax.retrofitOffer.draftKind).toBe('boon');
 
-    // Phantom hard-locked to 1 shield even with Mirror Shield Cap R2.
+    // Phantom hard-locked to 1 shield & <= 0 capacitor bonus even with Mirror Shield Cap R2 + Graze Siphon Array R1.
     const phantomResolved = resolvePilotLoadoutV3(
       makeV3Loadout('wpn_beam', null, 'chassis_phantom'),
       maxedRanks,
       CONTENT_REGISTRY,
     );
     expect(phantomResolved.maxShieldCharges).toBe(1);
+    expect(phantomResolved.capacitorRateBonusBps).toBeLessThanOrEqual(0);
 
     // Shield Cap R1 lowers min recharge cooldown from base MIN_CHARGE_RECHARGE_TICKS -> 1920t (32s).
     expect(MIN_CHARGE_RECHARGE_TICKS).toBe(3_600);
@@ -1185,6 +1199,7 @@ describe('WT1A — Mirror V3 (10 Nodes + mirrorDisabled), Salvage Rebalance & Fr
     expect(pPurist.loadout.maxBombs).toBe(5); // MK-I base maxBombs (5)
     expect(pPurist.bombs).toBe(2); // MK-I base startingBombs (2)
     expect(pPurist.loadout.secondaryWeaponId).toBeNull();
+    expect(pPurist.loadout.capacitorRateBonusBps).toBe(0);
     expect(wPurist.retrofitOffer.sharedRerollsRemaining).toBe(0);
     stepWorld(wPurist, 0, 0, QUIET_REGISTRY);
     expect(wPurist.phase).toBe('Playing'); // Vanguard Drop suppressed!
@@ -1226,8 +1241,8 @@ describe('WT1A — Mirror V3 (10 Nodes + mirrorDisabled), Salvage Rebalance & Fr
 
     // V3 Hangar mutations: Mirror upgrade, zero-blueprint Airframe unlock, free Contract arm/switch & one-time Salvage bounty.
     let save: SquadronSaveV3 = { ...createDefaultSquadronSaveV3(), salvage: 1_000 };
-    save = upgradeMirrorNodeV3(save, 'mirror_dual_hardpoint')!;
-    expect(save.mirrorRanks.mirror_dual_hardpoint).toBe(1);
+    save = upgradeMirrorNodeV3(save, 'mirror_graze_collector')!;
+    expect(save.mirrorRanks.mirror_graze_collector).toBe(1);
     expect(save.salvage).toBe(850);
 
     save = unlockAirframeV3(save, 'chassis_interceptor')!;
@@ -1526,8 +1541,11 @@ describe('WT1-Rem-Sim — Sentinel Collision P0-1 & Opus P1 Buildcraft Integrity
     p.beamGrazeCooldowns.push({ beamId: PILOT_SENTINEL_ID.HADES_BOSS_WINDOW_DMG, expiresTick: 999_999_999 });
 
     const hpBefore = boss.hpSub;
-    // Trigger Quickdraw swap shockwave right on top of the boss part!
-    stepWorld(w, INPUT_BIT.SWAP, 0, QUIET_REGISTRY);
+    // Trigger Concussion Shockwave (6th graze) right on top of the boss part!
+    p.stats.grazes = 5;
+    spawnBulletAt(w, p.x + fxFromInt(10), p.y);
+    stepWorld(w, 0, 0, QUIET_REGISTRY);
+    stepWorld(w, 0, 0, QUIET_REGISTRY);
     // Bucket is exhausted -> secondaryDamage (swap_shockwave) deals 0 damage to boss part!
     expect(boss.hpSub).toBe(hpBefore);
   });
@@ -1756,7 +1774,7 @@ describe('WT1-Rem-Sim — Sentinel Collision P0-1 & Opus P1 Buildcraft Integrity
     const lo = resolvePilotLoadoutV3(makeV3Loadout('wpn_spread'), createDefaultMirrorRanks(), CONTENT_REGISTRY);
     const oversized = {
       ...createDefaultMirrorRanks(),
-      mirror_dual_hardpoint: 99,
+      mirror_graze_collector: 99,
       mirror_rerolls: 42,
       mirror_reserve_hull: -5,
       mirror_shield_cap: 3.7,
@@ -1778,7 +1796,7 @@ describe('WT1-Rem-Sim — Sentinel Collision P0-1 & Opus P1 Buildcraft Integrity
       loadouts: [lo, null],
     });
     const replay = rec.finalize(0);
-    expect(replay.mirrorRanks.mirror_dual_hardpoint).toBe(MIRROR_NODES.mirror_dual_hardpoint.maxRank);
+    expect(replay.mirrorRanks.mirror_graze_collector).toBe(MIRROR_NODES.mirror_graze_collector.maxRank);
     expect(replay.mirrorRanks.mirror_rerolls).toBe(MIRROR_NODES.mirror_rerolls.maxRank);
     expect(replay.mirrorRanks.mirror_reserve_hull).toBe(0);
     expect(replay.mirrorRanks.mirror_shield_cap).toBe(MIRROR_NODES.mirror_shield_cap.maxRank);
@@ -1814,5 +1832,135 @@ describe('WT1-Rem-Sim — Sentinel Collision P0-1 & Opus P1 Buildcraft Integrity
       stepWorld(wPrac, 0, 0, QUIET_REGISTRY);
       expect(getEvents(wPrac.events).some((e) => e.type === 'sector_start')).toBe(false);
     }
+  });
+
+  it('Softened power-up balloons (60 HP / 180 HP 0% armor) hold hover_then_leave for 420t while normal enemies exit at 240t', () => {
+    const redBlimp = CONTENT_REGISTRY.enemies.enemy_red_blimp;
+    expect(redBlimp.maxHpSub).toBe(6_000);
+    expect(redBlimp.moveSpeedFx).toBe(192);
+
+    const zeppelin = CONTENT_REGISTRY.enemies.enemy_retrofit_zeppelin;
+    expect(zeppelin.maxHpSub).toBe(18_000);
+    expect(zeppelin.armorBps).toBe(0);
+    expect(zeppelin.moveSpeedFx).toBe(160);
+
+    const w = makeHadesWorld({ p1: makeV3Loadout('wpn_spread') });
+    const spawnHover = (enemyId: 'enemy_red_blimp' | 'enemy_retrofit_zeppelin' | 'enemy_heavy_gunship', xPx: number): EnemySlot => {
+      const def = CONTENT_REGISTRY.enemies[enemyId];
+      const idx = allocEnemy(w);
+      const e = w.pools.enemies[idx]!;
+      e.enemyId = enemyId;
+      e.layer = def.layer;
+      e.x = fxFromInt(xPx);
+      e.y = fxFromInt(-10);
+      e.spawnX = e.x;
+      e.spawnY = e.y;
+      e.vx = 0;
+      e.vy = def.moveSpeedFx;
+      e.hpSub = def.maxHpSub;
+      e.maxHpSub = def.maxHpSub;
+      e.armorBps = def.armorBps;
+      e.radiusFx = def.hitboxRadiusFx;
+      e.path = 'hover_then_leave';
+      e.ageTicks = 0;
+      e.attackTimers.length = 0; // suppress attacks to isolate hover timing
+      return e;
+    };
+
+    const blimp = spawnHover('enemy_red_blimp', 60);
+    const zepp = spawnHover('enemy_retrofit_zeppelin', 135);
+    const normal = spawnHover('enemy_heavy_gunship', 210);
+
+    // At tick 260 (> 240t HOVER_TICKS): normal enemy has begun climbing off-screen (vy < 0),
+    // while both supply balloons remain hovered at y = 80 px (20_480 fx)!
+    for (let t = 0; t < 260; t++) stepWorld(w, 0, 0, QUIET_REGISTRY);
+    expect(normal.vy).toBeLessThan(0);
+    expect(blimp.active).toBe(true);
+    expect(blimp.y).toBe(20_480);
+    expect(blimp.vy).toBe(0);
+    expect(zepp.active).toBe(true);
+    expect(zepp.y).toBe(20_480);
+    expect(zepp.vy).toBe(0);
+
+    // At tick 419 (< 420t SUPPLY_HOVER_TICKS): still hovered!
+    for (let t = 260; t < 419; t++) stepWorld(w, 0, 0, QUIET_REGISTRY);
+    expect(blimp.vy).toBe(0);
+    expect(zepp.vy).toBe(0);
+
+    // By tick 425 (>= 420t SUPPLY_HOVER_TICKS): both supply balloons begin climbing off the top!
+    for (let t = 419; t < 425; t++) stepWorld(w, 0, 0, QUIET_REGISTRY);
+    expect(blimp.vy).toBeLessThan(0);
+    expect(zepp.vy).toBeLessThan(0);
+  });
+
+  it('mirror_graze_collector (+4 px graze, +15% cap except Phantom) & Phantom innate +6 px graze sensor work live', () => {
+    // Base MK-I graze radius is 16 px (4_096 fx); bullet radius 2 px (512 fx) -> max touch = 18 px.
+    // Bullet at dx = 20 px misses base MK-I, hits MK-I + mirror_graze_collector (+4 px -> 22 px touch).
+    const testGrazeAt = (
+      airframeId: AirframeId,
+      mirrorRanks: Partial<Record<MirrorNodeId, number>>,
+      dxPx: number,
+      mirrorDisabled = false,
+    ): { grazed: boolean; capBonusBps: number } => {
+      const w = makeHadesWorld({
+        p1: makeV3Loadout('wpn_spread', null, airframeId),
+        mirrorRanks,
+        rules: { mirrorDisabled },
+      });
+      const p = w.players[0];
+      spawnBulletAt(w, p.x + fxFromInt(dxPx), p.y, { radiusFx: 512 });
+      stepWorld(w, 0, 0, QUIET_REGISTRY);
+      return { grazed: p.stats.grazes > 0, capBonusBps: p.loadout.capacitorRateBonusBps };
+    };
+
+    expect(testGrazeAt('chassis_balanced', {}, 20)).toEqual({ grazed: false, capBonusBps: 0 });
+    expect(testGrazeAt('chassis_balanced', { mirror_graze_collector: 1 }, 20)).toEqual({
+      grazed: true,
+      capBonusBps: 1_500,
+    });
+    // Purist (mirrorDisabled) suppresses mirror_graze_collector completely.
+    expect(testGrazeAt('chassis_balanced', { mirror_graze_collector: 1 }, 20, true)).toEqual({
+      grazed: false,
+      capBonusBps: 0,
+    });
+    // Valkyrie (+15% innate) + mirror_graze_collector (+15%) = +30% (<= 50% cap).
+    expect(testGrazeAt('chassis_interceptor', { mirror_graze_collector: 1 }, 20)).toEqual({
+      grazed: true,
+      capBonusBps: 3_000,
+    });
+    // Phantom innate +6 px graze sensor reaches dx = 23 px (16 + 6 + 2 = 24 px), hard-locking capBonus <= 0!
+    expect(testGrazeAt('chassis_phantom', {}, 23)).toEqual({ grazed: true, capBonusBps: 0 });
+    expect(testGrazeAt('chassis_phantom', {}, 26)).toEqual({ grazed: false, capBonusBps: 0 });
+    // Phantom + mirror_graze_collector (+6 + +4 = +10 px -> 28 px touch) reaches dx = 26 px while still locking capBonus <= 0!
+    expect(testGrazeAt('chassis_phantom', { mirror_graze_collector: 1 }, 26)).toEqual({
+      grazed: true,
+      capBonusBps: 0,
+    });
+  });
+
+  it('Concussion Shockwave (boon_ballistics_quickdraw_shockwave) triggers on Smart Bomb AND every 6th graze (sharing 6 s ICD)', () => {
+    expect(BOONS.boon_ballistics_quickdraw_shockwave.name).toBe('Concussion Shockwave');
+    expect(BOONS.boon_ballistics_quickdraw_shockwave.tags).toEqual(['ballistics', 'bomb', 'graze']);
+
+    // 1. Trigger on Smart Bomb detonation (emits swap_shockwave hazard & sets 360t shared ICD).
+    const wBomb = makeHadesWorld({ p1: makeV3Loadout('wpn_spread') });
+    addBoon(wBomb.players[0], 'boon_ballistics_quickdraw_shockwave', 1, 'common');
+    stepWorld(wBomb, INPUT_BIT.BOMB, 0, QUIET_REGISTRY);
+    stepWorld(wBomb, 0, 0, QUIET_REGISTRY); // release detonates Smart Bomb!
+    expect(wBomb.pools.hazards.some((h) => h.active && h.kind === 'swap_shockwave')).toBe(true);
+    expect(wBomb.players[0].swapRetrofitCooldownTicks).toBe(SWAP_RETROFIT_ICD_TICKS);
+
+    // 2. Trigger on every 6th graze (emits swap_shockwave hazard, clears nearby non-beam bullets, sets 360t shared ICD).
+    const wGraze = makeHadesWorld({ p1: makeV3Loadout('wpn_spread') });
+    const pg = wGraze.players[0];
+    addBoon(pg, 'boon_ballistics_quickdraw_shockwave', 1, 'common');
+    pg.stats.grazes = 5;
+    spawnBulletAt(wGraze, pg.x + fxFromInt(10), pg.y);
+    const nearbyBullet = spawnBulletAt(wGraze, pg.x + fxFromInt(40), pg.y);
+    stepWorld(wGraze, 0, 0, QUIET_REGISTRY);
+    expect(pg.stats.grazes).toBe(6);
+    expect(wGraze.pools.hazards.some((h) => h.active && h.kind === 'swap_shockwave')).toBe(true);
+    expect(nearbyBullet.active).toBe(false);
+    expect(pg.swapRetrofitCooldownTicks).toBe(SWAP_RETROFIT_ICD_TICKS);
   });
 });

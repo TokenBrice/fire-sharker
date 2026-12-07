@@ -7,15 +7,13 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { BossHudSnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { RENDER_H, RENDER_W, type DisplayScaleMode } from '@content/display';
-import type { PilotLoadoutV3, UserSettingsSave } from '@content/saveTypes';
-import { AIRFRAMES } from '@content/airframes';
+import type { PilotLoadoutV3 } from '@content/saveTypes';
 import { HAMMERS, SPONSORS, SPONSOR_ORDER } from '@content/boons';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { STRINGS_EN } from '@content/strings.en';
 import { MEDAL_CHAIN_MAX_BPS, pIconsRequiredForNextTier } from '@sim/constants';
 import type { WeaponId } from '@content/types';
-import { Badge, Gauge, Icon, Pips, Readout, cx, promptGlyphs } from '../kit';
-import { detectPadFamily, useInputModality, type InputModality, type PadFamily } from '../nav/inputModality';
+import { Badge, Gauge, Icon, Pips, Readout, cx } from '../kit';
 import {
   SPONSOR_TONE,
   WEAPON_HUE,
@@ -27,7 +25,6 @@ import {
   formatMultiplier,
   formatScore,
   formatSeconds,
-  inactiveWeaponId,
   nextLevelHint,
   overdriveBps,
   pilotStatusLabel,
@@ -51,8 +48,6 @@ export interface CombatFrameProps {
 const MAX_EXTENDS = 2;
 /** Level-up delta badge lifetime in sim ticks (frozen while paused). */
 export const LEVEL_UP_FLASH_TICKS = 150;
-/** Weapon-swap HUD cue pulse duration in sim ticks (10s @ 60 Hz; pause-safe). */
-export const SWAP_CUE_PULSE_TICKS = 600;
 const MAX_SHIP_PIPS = 6;
 const HARDPOINT_LABELS = ['FL', 'FR', 'RL', 'RR'] as const;
 const VFX_COVERAGE_BUDGET_PCT = 35;
@@ -89,221 +84,6 @@ function usePlayfieldDisplay(
     };
   }, [wellRef, mode]);
   return fit;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Weapon-swap HUD cue tracking (pure reducer — pause-safe & StrictMode idempotent)
-// ─────────────────────────────────────────────────────────────────────────────
-
-export interface SwapCueTrack {
-  readonly weaponId: WeaponId;
-  readonly startTick: number;
-  readonly lastTick: number;
-  readonly dismissed: boolean;
-  readonly pulsing: boolean;
-}
-
-export interface SwapCueSample {
-  readonly activeWeaponId: WeaponId;
-  readonly hasSecondary: boolean;
-  readonly swapRampTicksRemaining: number;
-  readonly tick: number;
-  readonly inCombat: boolean;
-  readonly reducedFlash: boolean;
-}
-
-/**
- * Tracks the non-intrusive HUD weapon-swap cue pulse.
- *  - Driven strictly from sim `s.tick` (pause-safe).
- *  - Resets on `tick === 0 || tick < prev.lastTick || !inCombat`.
- *  - Dismisses once the pilot swaps (`activeWeaponId !== prev.weaponId || swapRampTicksRemaining > 0`)
- *    or after `SWAP_CUE_PULSE_TICKS` (600 ticks).
- *  - Pulse is disabled whenever `reducedFlash` is enabled.
- */
-export function swapCueReducer(prev: SwapCueTrack | null, n: SwapCueSample): SwapCueTrack {
-  if (prev === null || !n.inCombat || n.tick === 0 || n.tick < prev.lastTick) {
-    const dismissed = !n.hasSecondary || n.swapRampTicksRemaining > 0;
-    const pulsing = n.inCombat && !dismissed && !n.reducedFlash;
-    if (
-      prev !== null &&
-      prev.weaponId === n.activeWeaponId &&
-      prev.startTick === n.tick &&
-      prev.lastTick === n.tick &&
-      prev.dismissed === dismissed &&
-      prev.pulsing === pulsing
-    ) {
-      return prev;
-    }
-    return { weaponId: n.activeWeaponId, startTick: n.tick, lastTick: n.tick, dismissed, pulsing };
-  }
-  const swapped = n.activeWeaponId !== prev.weaponId || n.swapRampTicksRemaining > 0;
-  const dismissed = prev.dismissed || !n.hasSecondary || swapped;
-  const pulsing = !dismissed && !n.reducedFlash && n.tick - prev.startTick < SWAP_CUE_PULSE_TICKS;
-  if (
-    prev.weaponId === n.activeWeaponId &&
-    prev.lastTick === n.tick &&
-    prev.dismissed === dismissed &&
-    prev.pulsing === pulsing
-  ) {
-    return prev;
-  }
-  return {
-    weaponId: n.activeWeaponId,
-    startTick: prev.startTick,
-    lastTick: n.tick,
-    dismissed,
-    pulsing,
-  };
-}
-
-/** Format a KeyboardEvent `code` into a short keycap label for the swap cue chip. */
-export function formatSwapKeyCap(code: string): string {
-  if (code.startsWith('Key') && code.length === 4) return code.slice(3).toUpperCase();
-  if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
-  if (code === 'Space') return 'SPC';
-  if (code === 'Tab') return 'TAB';
-  if (code === 'ShiftLeft' || code === 'ShiftRight') return 'SHIFT';
-  if (code === 'ControlLeft' || code === 'ControlRight') return 'CTRL';
-  return code.toUpperCase();
-}
-
-/** Primary swap keycap derived from `settings.keyBindings.swap` (defaults to `['C']`). */
-export function swapPromptKeys(keyBindings: UserSettingsSave['keyBindings']): readonly string[] {
-  const bound = keyBindings['swap'];
-  const first = bound?.[0];
-  if (first !== undefined && first.length > 0) return [formatSwapKeyCap(first)];
-  return ['C'];
-}
-
-/**
- * Resolve per-pilot swap-cue glyph modality:
- * - In local 2P (`mode === 'coop'`), reads the pilot's own source from `coopInputStatus`
- *   (`p1Source` / `p2Source`) so P2 on gamepad never flips to `C` when P1 presses keys.
- * - In solo, follows the global input modality (`gamepad` vs `keyboard`).
- */
-export function pilotSwapModality(
-  pilot: 0 | 1,
-  mode: HudSnapshot['mode'],
-  coopInputStatus: HudSnapshot['coopInputStatus'],
-  globalModality: InputModality,
-): InputModality {
-  if (mode === 'coop') {
-    const src = pilot === 0 ? coopInputStatus.p1Source : coopInputStatus.p2Source;
-    if (src !== null && src.startsWith('gamepad')) return 'gamepad';
-    if (src === 'keyboard') return 'keyboard';
-  }
-  return globalModality === 'gamepad' ? 'gamepad' : 'keyboard';
-}
-
-/** Resolve per-pilot gamepad family in co-op when a specific `gamepad:<index>` source is bound. */
-export function pilotSwapPadFamily(
-  pilot: 0 | 1,
-  mode: HudSnapshot['mode'],
-  coopInputStatus: HudSnapshot['coopInputStatus'],
-  globalPadFamily: PadFamily,
-): PadFamily {
-  if (mode === 'coop') {
-    const src = pilot === 0 ? coopInputStatus.p1Source : coopInputStatus.p2Source;
-    if (src !== null && src.startsWith('gamepad:')) {
-      const idx = Number(src.slice('gamepad:'.length));
-      if (Number.isInteger(idx) && typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
-        try {
-          const pad = navigator.getGamepads()[idx];
-          if (pad?.id) return detectPadFamily(pad.id);
-        } catch {
-          // ignore headless / sandboxed navigator
-        }
-      }
-    }
-  }
-  return globalPadFamily;
-}
-
-export type PilotWeaponSlots = Pick<PilotHudSnapshot, 'activeWeaponId' | 'secondaryWeaponId'> & {
-  readonly activeWeaponSlot?: 0 | 1;
-  readonly primaryWeaponId?: WeaponId;
-};
-
-export interface PrimaryWeaponTrack {
-  readonly primaryWeaponId: WeaponId | null;
-  readonly secondaryWeaponId: WeaponId | null;
-  readonly lastTick: number;
-}
-
-/** Tracks the pilot's primary weapon across swaps during a sortie (pure & StrictMode idempotent). */
-export function primaryWeaponReducer(
-  prev: PrimaryWeaponTrack | null,
-  n: {
-    readonly activeWeaponId: WeaponId;
-    readonly secondaryWeaponId: WeaponId | null;
-    readonly tick: number;
-    readonly inCombat: boolean;
-  },
-): PrimaryWeaponTrack {
-  if (n.secondaryWeaponId === null) {
-    if (prev !== null && prev.primaryWeaponId === null && prev.secondaryWeaponId === null && prev.lastTick === n.tick) {
-      return prev;
-    }
-    return { primaryWeaponId: null, secondaryWeaponId: null, lastTick: n.tick };
-  }
-  const reset =
-    prev === null ||
-    !n.inCombat ||
-    n.tick === 0 ||
-    n.tick < prev.lastTick ||
-    prev.secondaryWeaponId !== n.secondaryWeaponId;
-  const knownPrimary = !reset ? prev.primaryWeaponId : null;
-  const primaryWeaponId = n.activeWeaponId !== n.secondaryWeaponId ? n.activeWeaponId : knownPrimary;
-  if (
-    prev !== null &&
-    prev.primaryWeaponId === primaryWeaponId &&
-    prev.secondaryWeaponId === n.secondaryWeaponId &&
-    prev.lastTick === n.tick
-  ) {
-    return prev;
-  }
-  return { primaryWeaponId, secondaryWeaponId: n.secondaryWeaponId, lastTick: n.tick };
-}
-
-/**
- * Resolve the holstered (inactive) weapon displayed on the `2ND` HUD badge:
- *  - Returns `null` when no secondary weapon is fitted.
- *  - Uses `activeWeaponSlot === 0 ? secondaryWeaponId : primaryWeaponId` when present.
- *  - Otherwise derives the holstered weapon from `activeWeaponId`, `secondaryWeaponId`,
- *    and the tracked primary weapon so swapping accurately flips `2ND` to the weapon you'll swap back to.
- */
-export function holsteredWeaponId(p: PilotWeaponSlots, trackedPrimary: WeaponId | null = null): WeaponId | null {
-  if (p.secondaryWeaponId === null) return null;
-  if (p.activeWeaponSlot !== undefined && p.primaryWeaponId !== undefined) {
-    return p.activeWeaponSlot === 0 ? p.secondaryWeaponId : p.primaryWeaponId;
-  }
-  if (p.activeWeaponId !== p.secondaryWeaponId) return p.secondaryWeaponId;
-  return trackedPrimary ?? p.secondaryWeaponId;
-}
-
-function useHolsteredWeaponId(p: PilotHudSnapshot, s: HudSnapshot): WeaponId | null {
-  const ref = useRef<PrimaryWeaponTrack | null>(null);
-  ref.current = primaryWeaponReducer(ref.current, {
-    activeWeaponId: p.activeWeaponId,
-    secondaryWeaponId: p.secondaryWeaponId,
-    tick: s.tick,
-    inCombat: s.screen === 'combat',
-  });
-  const savedLoadout = p.pilot === 0 ? s.saveV3.p1Loadout : s.saveV3.p2Loadout;
-  return inactiveWeaponId(p, savedLoadout, ref.current.primaryWeaponId);
-}
-
-function useSwapCue(p: PilotHudSnapshot, s: HudSnapshot): SwapCueTrack {
-  const ref = useRef<SwapCueTrack | null>(null);
-  ref.current = swapCueReducer(ref.current, {
-    activeWeaponId: p.activeWeaponId,
-    hasSecondary: p.secondaryWeaponId !== null,
-    swapRampTicksRemaining: p.swapRampTicksRemaining,
-    tick: s.tick,
-    inCombat: s.screen === 'combat',
-    reducedFlash: s.saveV3.settings.reducedFlash,
-  });
-  return ref.current;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -440,19 +220,11 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
   const slot = p.pilot === 0 ? 'p1' : 'p2';
   const status = pilotStatusLabel(p.status);
   const activeAirframeId = p.airframeId ?? tags.airframeId;
-  const airframe = AIRFRAMES[activeAirframeId];
-  const swapMax = Math.max(airframe.swapRampTicks, p.swapRampTicksRemaining, 1);
   const isMax = p.weaponLevel >= p.maxWeaponLevel;
   const lockout = p.capacitorLockoutTicks > 0;
   const capTone = lockout ? 'crimson' : p.capacitorPercent >= 100 ? 'cyan' : 'emerald';
   const benched = p.status === 'SittingOut' || p.status === 'Eliminated' || !p.active;
   const levelUp = useLevelUpFlash(p, s);
-  const swapCue = useSwapCue(p, s);
-  const holsteredWeapon = useHolsteredWeaponId(p, s);
-  const { modality, padFamily } = useInputModality();
-  const swapModality = pilotSwapModality(p.pilot, s.mode, s.coopInputStatus, modality);
-  const swapPadFamily = pilotSwapPadFamily(p.pilot, s.mode, s.coopInputStatus, padFamily);
-  const swapGlyphs = promptGlyphs('alt2', swapModality, swapPadFamily, swapPromptKeys(s.saveV3.settings.keyBindings));
   const pNeed = pIconsRequiredForNextTier(p.weaponLevel, p.maxWeaponLevel);
   const overdrive = overdriveBps(p.weaponLevel, p.pProgress, p.maxWeaponLevel);
   const hint = nextLevelHint(p.activeWeaponId, p.weaponLevel, p.pProgress, p.maxWeaponLevel);
@@ -556,7 +328,6 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
         data-testid={`hud-loadout-${slot}`}
         data-weapon={p.activeWeaponId}
         data-evolution={p.activeEvolutionId ?? ''}
-        data-secondary={holsteredWeapon ?? ''}
       >
         <div className="fs-weapon-head">
           <span className="fs-weapon-name" data-testid={`hud-weapon-${slot}`}>
@@ -633,46 +404,11 @@ function PilotPanel({ p, tags, s }: { readonly p: PilotHudSnapshot; readonly tag
             )}
           </div>
         )}
-        <div className="fs-weapon-sub">
-          {holsteredWeapon !== null ? (
-            <span className="fs-secondary-row">
-              <Badge tone="neutral">2ND {WEAPON_SHORT[holsteredWeapon]}</Badge>
-              <span
-                className={cx('fs-swap-cue', swapCue.pulsing && 'is-pulsing')}
-                data-testid={`hud-swap-cue-${slot}`}
-                data-pulsing={swapCue.pulsing ? 'true' : 'false'}
-              >
-                {swapGlyphs.map((g, i) =>
-                  g.kind === 'cap' || g.kind === 'face' ? (
-                    <kbd key={i} className="fs-swap-key">
-                      {g.text}
-                    </kbd>
-                  ) : g.kind === 'ps' ? (
-                    <kbd key={i} className="fs-swap-key" aria-label={g.shape}>
-                      <svg width="10" height="10" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                        <path d="M8 3.2L12.8 12H3.2Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                      </svg>
-                    </kbd>
-                  ) : (
-                    <Icon key={i} name={g.icon} size={11} />
-                  ),
-                )}
-                <span>SWAP</span>
-              </span>
-            </span>
-          ) : (
-            <span className="fs-dim">NO SECONDARY</span>
-          )}
-          {p.autofireEnabled && (
+        {p.autofireEnabled && (
+          <div className="fs-weapon-sub">
             <Badge tone="emerald" testId={`hud-auto-${slot}`}>
               AUTO
             </Badge>
-          )}
-        </div>
-        {p.swapRampTicksRemaining > 0 && (
-          <div className="fs-swap" data-testid={`hud-swap-${slot}`}>
-            <span className="fs-readout-label">{STRINGS_EN.hud.swap}</span>
-            <Gauge percent={100 - ratioPercent(p.swapRampTicksRemaining, swapMax)} tone="cyan" segments={8} label="Swap ramp" className="is-thin" />
           </div>
         )}
         {showAvionicsRow(p, tags) && (

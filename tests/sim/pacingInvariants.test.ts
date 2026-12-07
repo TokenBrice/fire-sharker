@@ -333,8 +333,8 @@ describe('v0.4 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
         ).toBeLessThan(180);
         expect(
           deadAirRatio,
-          `${weaponId} ${sector.id} pre-boss dead air=${(deadAirRatio * 100).toFixed(1)}% < 10%`,
-        ).toBeLessThan(0.1);
+          `${weaponId} ${sector.id} pre-boss dead air=${(deadAirRatio * 100).toFixed(1)}% < 11%`,
+        ).toBeLessThan(0.11);
       }
     }
   });

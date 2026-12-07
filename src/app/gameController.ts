@@ -154,9 +154,8 @@ export interface DirectCombatOptions {
 }
 
 /**
- * Accepts V3 save patches natively while gracefully mapping legacy V2 patch keys
- * (e.g. `secondaryHardpointUnlocked: true` -> `mirrorRanks.mirror_dual_hardpoint = 1`)
- * for smooth Wave 4 E2E migration.
+ * Accepts V3 save patches natively while gracefully ignoring legacy V2 patch keys
+ * for smooth test compatibility.
  */
 export type SeedSavePatch = Partial<Omit<SquadronSaveV3, 'p1Loadout' | 'p2Loadout' | 'mirrorRanks'>> & {
   readonly p1Loadout?: Partial<PilotLoadoutV3> & Partial<PilotLoadout>;
@@ -410,7 +409,7 @@ function projectV3ToLegacySaveV2(saveV3: SquadronSaveV3): SquadronSaveV2 {
     blueprintFragmentProgress: {},
     unlockedBlueprints: [],
     unlockedAirframes: [...saveV3.unlockedAirframes],
-    secondaryHardpointUnlocked: (saveV3.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1,
+    secondaryHardpointUnlocked: false,
     unlockedWeapons: [...saveV3.unlockedWeapons],
     unlockedEvolutions: [],
     unlockedModules: {},
@@ -450,8 +449,7 @@ function projectV3ToLegacySaveV2(saveV3: SquadronSaveV3): SquadronSaveV2 {
  * Validates and applies a `PilotLoadoutV3` patch against `SquadronSaveV3`:
  *  - `airframeId` must be in `save.unlockedAirframes`
  *  - `primaryWeaponId` must be in `save.unlockedWeapons`
- *  - `secondaryWeaponId` requires `mirrorRanks.mirror_dual_hardpoint >= 1` and `!== primaryWeaponId`
- *  - Auto-swaps primary & secondary when setting `primaryWeaponId` equal to current `secondaryWeaponId`!
+ *  - `secondaryWeaponId` is always `null` (single focused weapon per sortie)
  */
 function validateAndPatchLoadoutV3(
   save: SquadronSaveV3,
@@ -468,39 +466,16 @@ function validateAndPatchLoadoutV3(
       return null;
     }
   }
-  const dualUnlocked = (save.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1;
-  const nextPrimary = patch.primaryWeaponId ?? current.primaryWeaponId;
-  let nextSecondary: WeaponId | null;
-
-  if (patch.secondaryWeaponId !== undefined) {
-    if (patch.secondaryWeaponId !== null) {
-      if (
-        !dualUnlocked ||
-        patch.secondaryWeaponId === nextPrimary ||
-        CONTENT_REGISTRY.weapons[patch.secondaryWeaponId] === undefined ||
-        !save.unlockedWeapons.includes(patch.secondaryWeaponId)
-      ) {
-        return null;
-      }
-    }
-    nextSecondary = patch.secondaryWeaponId;
-  } else if (dualUnlocked && current.secondaryWeaponId !== null) {
-    // Auto-swap primary & secondary if setting primary equal to current secondary.
-    if (patch.primaryWeaponId !== undefined && patch.primaryWeaponId === current.secondaryWeaponId) {
-      nextSecondary = current.primaryWeaponId;
-    } else {
-      nextSecondary = current.secondaryWeaponId;
-    }
-  } else {
-    nextSecondary = null;
+  if (patch.secondaryWeaponId !== undefined && patch.secondaryWeaponId !== null) {
+    return null;
   }
 
   return sanitizeLoadoutV3(
     save,
     {
       airframeId: patch.airframeId ?? current.airframeId,
-      primaryWeaponId: nextPrimary,
-      secondaryWeaponId: nextSecondary,
+      primaryWeaponId: patch.primaryWeaponId ?? current.primaryWeaponId,
+      secondaryWeaponId: null,
     },
     CONTENT_REGISTRY,
   );
@@ -608,7 +583,6 @@ interface SortieLaunch {
   readonly maxSectorIndex: number;
   readonly evolution: EvolutionId | null;
   readonly sortie?: SortieSelection;
-  readonly forceSecondaryUnlocked?: boolean;
   readonly mirrorRanksOverride?: Readonly<Partial<Record<MirrorNodeId, number>>>;
   readonly skipVanguardDrop?: boolean;
 }
@@ -1087,7 +1061,6 @@ export class GameController implements GameActions {
     const params = new URLSearchParams(window.location.search);
     this.latencyProbeEnabled = params.get('latencyProbe') === '1';
     this.latencyMarkerEnabled = params.get('latencyMarker') === '1';
-    const unlockSecondaryParam = params.get('unlockSecondary') === '1';
     const weaponLevel = Number(params.get('weaponLevel'));
     this.urlStartWeaponLevel = weaponLevel >= 1 && weaponLevel <= 6 ? (weaponLevel as WeaponLevel) : 1;
 
@@ -1117,23 +1090,7 @@ export class GameController implements GameActions {
       this.pushSnapshot();
     };
     const loadedSave = (await storage.loadSquadron()) ?? createDefaultSquadronSaveV3();
-    if (unlockSecondaryParam && (loadedSave.mirrorRanks.mirror_dual_hardpoint ?? 0) < 1) {
-      const res = await storage
-        .commitHangarMutation((s) =>
-          (s.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1
-            ? s
-            : { ...s, mirrorRanks: { ...s.mirrorRanks, mirror_dual_hardpoint: 1 } },
-        )
-        .catch(() => null);
-      this.save = this.mergeIncomingSave(
-        res?.squadron ?? {
-          ...loadedSave,
-          mirrorRanks: { ...loadedSave.mirrorRanks, mirror_dual_hardpoint: 1 },
-        },
-      );
-    } else {
-      this.save = this.mergeIncomingSave(loadedSave);
-    }
+    this.save = this.mergeIncomingSave(loadedSave);
     if (!alive()) return;
     this.checkpoint = await storage.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH).catch(() => null);
     if (!alive()) return;
@@ -1637,9 +1594,6 @@ export class GameController implements GameActions {
       ...this.save.mirrorRanks,
       ...(launch.mirrorRanksOverride ?? {}),
     };
-    if (launch.forceSecondaryUnlocked === true && (base.mirror_dual_hardpoint ?? 0) < 1) {
-      base.mirror_dual_hardpoint = 1;
-    }
     if (launch.skipVanguardDrop === true) {
       base.mirror_vanguard_drop = 0;
     }
@@ -2293,25 +2247,23 @@ export class GameController implements GameActions {
       return;
     }
     const p1Base = this.save.p1Loadout;
-    let p1: PilotLoadoutV3 = p1Base;
     const override = opts?.p1PrimaryWeapon;
-    if (override !== undefined && override !== p1Base.primaryWeaponId) {
-      // Primary and Secondary must never be the same weapon: auto-swap if matching secondary.
-      p1 =
-        override === p1Base.secondaryWeaponId
-          ? {
-              ...p1Base,
-              primaryWeaponId: override,
-              secondaryWeaponId: p1Base.primaryWeaponId,
-            }
-          : { ...p1Base, primaryWeaponId: override };
-    }
+    const p1: PilotLoadoutV3 = {
+      airframeId: p1Base.airframeId,
+      primaryWeaponId: override ?? p1Base.primaryWeaponId,
+      secondaryWeaponId: null,
+    };
+    const p2: PilotLoadoutV3 = {
+      airframeId: this.save.p2Loadout.airframeId,
+      primaryWeaponId: this.save.p2Loadout.primaryWeaponId,
+      secondaryWeaponId: null,
+    };
     const campaignWeaponLevel = sortie.kind === 'campaign' ? opts?.startWeaponLevel : undefined;
     this.hangarFocusTarget = null;
     this.launchSortie({
       mode,
       p1,
-      p2: this.save.p2Loadout,
+      p2,
       ...(campaignWeaponLevel !== undefined ? { startWeaponLevel: campaignWeaponLevel } : {}),
       seed: freshSeed(),
       maxSectorIndex: Math.max(0, CONTENT_REGISTRY.sectorOrder.length - 1),
@@ -2953,16 +2905,11 @@ export class GameController implements GameActions {
         if (opts?.graphicsQuality !== undefined) {
           this.updateSettings({ graphicsQuality: opts.graphicsQuality });
         }
-        const patchLoadout = (base: PilotLoadoutV3): PilotLoadoutV3 => {
-          const primaryWeaponId = opts?.weapon ?? base.primaryWeaponId;
-          const rawSecondary = opts?.secondaryWeaponId !== undefined ? opts.secondaryWeaponId : base.secondaryWeaponId;
-          const secondaryWeaponId = rawSecondary === primaryWeaponId ? null : rawSecondary;
-          return {
-            airframeId: opts?.airframeId ?? base.airframeId,
-            primaryWeaponId,
-            secondaryWeaponId,
-          };
-        };
+        const patchLoadout = (base: PilotLoadoutV3): PilotLoadoutV3 => ({
+          airframeId: opts?.airframeId ?? base.airframeId,
+          primaryWeaponId: opts?.weapon ?? base.primaryWeaponId,
+          secondaryWeaponId: null,
+        });
         const p1 = patchLoadout(this.save.p1Loadout);
         const p2 = patchLoadout(this.save.p2Loadout);
         const directSectorIdx =
@@ -2976,7 +2923,6 @@ export class GameController implements GameActions {
           ...(opts?.sectorId !== undefined ? { sectorId: opts.sectorId } : {}),
           maxSectorIndex: opts?.maxSectorIndex ?? (directSectorIdx >= 0 ? directSectorIdx : 0),
           evolution: opts?.evolution ?? null,
-          forceSecondaryUnlocked: opts?.secondaryWeaponId !== undefined && opts.secondaryWeaponId !== null,
           ...(opts?.mirrorRanks !== undefined ? { mirrorRanksOverride: opts.mirrorRanks } : {}),
           ...(opts?.segmentIndex !== undefined && opts.segmentIndex !== 0 ? { skipVanguardDrop: true } : {}),
         });
@@ -3047,18 +2993,23 @@ export class GameController implements GameActions {
           ...this.save.mirrorRanks,
           ...(patch.mirrorRanks ?? {}),
         };
-        if (patch.secondaryHardpointUnlocked === true && (nextMirrorRanks.mirror_dual_hardpoint ?? 0) < 1) {
-          nextMirrorRanks.mirror_dual_hardpoint = 1;
+        const rawPatchMirror = patch.mirrorRanks as Readonly<Record<string, number>> | undefined;
+        if (
+          rawPatchMirror !== undefined &&
+          rawPatchMirror['mirror_graze_collector'] === undefined &&
+          (rawPatchMirror['mirror_dual_hardpoint'] ?? 0) >= 1
+        ) {
+          nextMirrorRanks.mirror_graze_collector = 1;
         }
         const mergeLoadoutV3 = (
           base: PilotLoadoutV3,
           override?: Partial<PilotLoadoutV3> & Partial<PilotLoadout>,
         ): PilotLoadoutV3 => {
-          if (override === undefined) return base;
+          if (override === undefined) return { ...base, secondaryWeaponId: null };
           return {
             airframeId: override.airframeId ?? base.airframeId,
             primaryWeaponId: override.primaryWeaponId ?? base.primaryWeaponId,
-            secondaryWeaponId: override.secondaryWeaponId !== undefined ? override.secondaryWeaponId : base.secondaryWeaponId,
+            secondaryWeaponId: null,
           };
         };
         const candidate: SquadronSaveV3 = applyMilestoneUnlocksV3({

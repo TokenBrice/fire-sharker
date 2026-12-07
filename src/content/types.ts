@@ -29,7 +29,7 @@ export type BoonRarity = 'common' | 'rare' | 'heroic' | 'duo';
 export type DraftKind = 'boon' | 'hammer_1' | 'hammer_2';
 
 export type MirrorNodeId =
-  | 'mirror_dual_hardpoint'
+  | 'mirror_graze_collector'
   | 'mirror_reserve_hull'
   | 'mirror_shield_cap'
   | 'mirror_rerolls'

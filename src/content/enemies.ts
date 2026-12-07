@@ -143,8 +143,8 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   },
 
   enemy_red_blimp: {
-    id: 'enemy_red_blimp', layer: 'air', maxHpSub: 15_000, armorBps: 0,
-    hitboxRadiusFx: 5_120, moveSpeedFx: 128, contactDamageSub: 300, salvageValue: 1,
+    id: 'enemy_red_blimp', layer: 'air', maxHpSub: 6_000, armorBps: 0,
+    hitboxRadiusFx: 5_120, moveSpeedFx: 192, contactDamageSub: 300, salvageValue: 1,
     capacitorValue: 12_000, score: 500, explosionSize: 'large', guaranteedDrop: 'power',
     tags: ['aerial', 'supply'],
     attacks: [
@@ -155,8 +155,8 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   },
 
   enemy_retrofit_zeppelin: {
-    id: 'enemy_retrofit_zeppelin', layer: 'air', maxHpSub: 38_000, armorBps: 1_000,
-    hitboxRadiusFx: 6_144, moveSpeedFx: 96, contactDamageSub: 300, salvageValue: 1,
+    id: 'enemy_retrofit_zeppelin', layer: 'air', maxHpSub: 18_000, armorBps: 0,
+    hitboxRadiusFx: 6_144, moveSpeedFx: 160, contactDamageSub: 300, salvageValue: 1,
     capacitorValue: 28_000, score: 1_500, explosionSize: 'large', guaranteedDrop: 'retrofit_crate',
     tags: ['aerial', 'supply'],
     attacks: [

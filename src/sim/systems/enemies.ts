@@ -68,11 +68,16 @@ const DIVE_HOMING_TICKS = 45;
 const DIVE_HOMING_ACCEL_MAX_FX = 12;
 const DIVE_HOMING_LEAD_TICKS = 90;
 const DIVE_GRAVITY_FX = 6;
-/** `hover_then_leave`: park at 80 px for 4 s, then accelerate back off the top. */
+/** `hover_then_leave`: park at 80 px for 4 s (7 s for supply balloons), then accelerate back off the top. */
 const HOVER_Y_FX = 20_480;
 const HOVER_TICKS = 240;
+export const SUPPLY_HOVER_TICKS = 420;
 const HOVER_LEAVE_ACCEL_FX = 16;
 const HOVER_LEAVE_MAX_SPEED_FX = 1_536;
+
+function isSupplyBalloon(id: string | null): boolean {
+  return id === 'enemy_red_blimp' || id === 'enemy_retrofit_zeppelin';
+}
 /** `strafe_h`: descend to 96 px, sweep horizontally for 4 s, then depart. */
 const STRAFE_Y_FX = 24_576;
 const STRAFE_MARGIN_FX = 4_096;
@@ -164,7 +169,7 @@ function estimateEnemyExitTick(world: WorldState, e: EnemySlot): number {
   const path = e.path as ExtendedEnemyPathKind;
   switch (path) {
     case 'hover_then_leave':
-      return HOVER_TICKS;
+      return isSupplyBalloon(e.enemyId) ? SUPPLY_HOVER_TICKS : HOVER_TICKS;
     case 'strafe_h':
       return STRAFE_DURATION_TICKS;
     case 'ace_loop':
@@ -312,7 +317,7 @@ function stepEnemyPath(world: WorldState, e: EnemySlot): void {
         e.vx = divTrunc(e.vx, 2);
         e.vy = 0;
         e.y = clampInt(e.y, BEAM_MIN_Y_FX, BEAM_MAX_Y_FX);
-      } else if (e.ageTicks >= HOVER_TICKS) {
+      } else if (e.ageTicks >= (isSupplyBalloon(e.enemyId) ? SUPPLY_HOVER_TICKS : HOVER_TICKS)) {
         e.vy = maxInt(e.vy - HOVER_LEAVE_ACCEL_FX, -HOVER_LEAVE_MAX_SPEED_FX);
         e.y += e.vy;
       } else if (e.y < HOVER_Y_FX) {

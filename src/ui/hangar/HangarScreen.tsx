@@ -46,7 +46,6 @@ import {
   readyCountByTab,
   salvageShort,
   sameSubject,
-  secondaryWeaponPatch,
   shipStatRows,
   shipStats,
   statDelta,
@@ -203,10 +202,9 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
       const selected = loadout.airframeId === id;
       const chips: InspectorChip[] = [
         { text: `BOMBS ${def.startingBombs}/${def.maxBombs}`, tone: 'neutral' },
-        { text: `SWAP ${(def.swapRampTicks / 60).toFixed(2)}s`, tone: 'neutral' },
       ];
       if (def.capacitorRateBonusBps > 0) chips.push({ text: `GAUGE +${def.capacitorRateBonusBps / 100}%`, tone: 'emerald' });
-      if (id === 'chassis_phantom') chips.push({ text: '1 MAX SHIELD · FAST 10t SWAP', tone: 'crimson' });
+      if (id === 'chassis_phantom') chips.push({ text: '1 MAX SHIELD · +6PX GRAZE', tone: 'crimson' });
       const cta: InspectorCta =
         info.state === 'unlocked'
           ? selected
@@ -243,57 +241,20 @@ function inspectorView(subject: HangarSubject, c: InspectorCtx): InspectorView {
     }
     case 'weapon': {
       const id = subject.id;
-      const secondaryUnlocked = (save.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1;
-      if (id === null) {
-        return {
-          kicker: 'SECONDARY HARDPOINT',
-          title: 'NO SECONDARY',
-          desc: 'Fly with a single weapon. Mount a Secondary to hot-swap in 0.25s with the swap button.',
-          ribbon: loadout.secondaryWeaponId === null ? { label: 'MOUNTED', tone: 'emerald' } : null,
-          chips: [],
-          cost: null,
-          cta:
-            !secondaryUnlocked
-              ? {
-                  label: 'UNLOCK IN TECH TREE',
-                  testId: 'inspector-action',
-                  enabled: true,
-                  amber: true,
-                  run: () => c.goToTab('tech_tree', (sub) => sub.kind === 'mirror' && sub.id === 'mirror_dual_hardpoint'),
-                }
-              : loadout.secondaryWeaponId === null
-                ? NO_ACTION('MOUNTED')
-                : {
-                    label: 'CLEAR SECONDARY',
-                    testId: 'inspector-action',
-                    enabled: true,
-                    amber: false,
-                    run: () => {
-                      actions.playUiCue('ui_confirm');
-                      actions.setLoadout(pilot, secondaryWeaponPatch(loadout, null));
-                    },
-                  },
-          alt: null,
-        };
-      }
-      const hp = subject.hardpoint;
-      const mounted = hp === 'primary' ? loadout.primaryWeaponId === id : loadout.secondaryWeaponId === id;
-      const blocked = hp === 'secondary' && (!secondaryUnlocked || loadout.primaryWeaponId === id);
-      const patch = hp === 'primary' ? primaryWeaponPatch(loadout, id) : secondaryWeaponPatch(loadout, id);
+      const mounted = loadout.primaryWeaponId === id;
+      const patch = primaryWeaponPatch(loadout, id);
       return {
-        kicker: `${hp === 'primary' ? 'PRIMARY' : 'SECONDARY'} WEAPON · POWER LV 1–6`,
+        kicker: 'PRIMARY WEAPON · POWER LV 1–6',
         title: STRINGS_EN.weapons[id].name.toUpperCase(),
         desc: `${STRINGS_EN.weapons[id].desc} ${WEAPON_TAGLINE[id]}`,
         ribbon: mounted ? { label: 'MOUNTED', tone: 'emerald' } : { label: 'UNLOCKED', tone: 'cyan' },
-        chips: blocked
-          ? [{ text: secondaryUnlocked ? 'ALREADY ON PRIMARY' : 'UNLOCK DUAL MOUNT IN TECH TREE', tone: 'off' }]
-          : [{ text: 'ALL 5 STARTER WEAPONS UNLOCKED', tone: WEAPON_HUE[id] }],
+        chips: [{ text: 'ALL 5 STARTER WEAPONS UNLOCKED', tone: WEAPON_HUE[id] }],
         cost: null,
         cta:
-          mounted || blocked || Object.keys(patch).length === 0
-            ? NO_ACTION(mounted ? 'MOUNTED' : secondaryUnlocked ? 'ON PRIMARY' : 'HARDPOINT LOCKED')
+          mounted || Object.keys(patch).length === 0
+            ? NO_ACTION('MOUNTED')
             : {
-                label: `MOUNT AS ${hp === 'primary' ? 'PRIMARY' : 'SECONDARY'}`,
+                label: 'MOUNT AS PRIMARY',
                 testId: 'inspector-action',
                 enabled: true,
                 amber: false,
@@ -548,18 +509,10 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     switchTab(t, { focusTab: match === undefined, keepInspect: match !== undefined });
   };
 
-  const secondaryUnlocked = (save.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1;
-
   const onSocket = (id: SocketId): void => {
     actions.playUiCue('ui_nav');
     if (id === 'primary') {
       goToTab('loadout', (x) => x.kind === 'weapon' && x.hardpoint === 'primary' && x.id === loadout.primaryWeaponId);
-    } else if (id === 'secondary') {
-      if (secondaryUnlocked) {
-        goToTab('loadout', (x) => x.kind === 'weapon' && x.hardpoint === 'secondary' && x.id === loadout.secondaryWeaponId);
-      } else {
-        goToTab('tech_tree', (x) => x.kind === 'mirror' && x.id === 'mirror_dual_hardpoint');
-      }
     }
   };
 
@@ -679,25 +632,15 @@ export function HangarScreen({ snapshot: s, actions }: HangarScreenProps) {
     inspecting: inspect,
   };
 
-  // ── bay: trimmed 2-socket schematic, 1..6 pattern preview, stats ──
+  // ── bay: single primary hardpoint schematic, 1..6 pattern preview, stats ──
   const sockets: Partial<Record<SocketId, SocketState>> = {
     primary: { filled: true, label: WEAPON_SHORT[loadout.primaryWeaponId], tone: WEAPON_HUE[loadout.primaryWeaponId] },
-    secondary: !secondaryUnlocked
-      ? { filled: false, locked: true, label: 'LOCKED' }
-      : loadout.secondaryWeaponId !== null
-        ? { filled: true, label: WEAPON_SHORT[loadout.secondaryWeaponId], tone: WEAPON_HUE[loadout.secondaryWeaponId] }
-        : { filled: false, label: 'EMPTY' },
   };
-  const activeSocket: SocketId | null =
-    subject.kind === 'weapon'
-      ? subject.hardpoint
-      : subject.kind === 'mirror' && subject.id === 'mirror_dual_hardpoint'
-        ? 'secondary'
-        : null;
+  const activeSocket: SocketId | null = subject.kind === 'weapon' ? 'primary' : null;
 
   const equippedPattern = { weaponId: loadout.primaryWeaponId, level: previewLv };
   const pattern =
-    subject.kind === 'weapon' && subject.id !== null
+    subject.kind === 'weapon'
       ? { weaponId: subject.id, level: previewLv }
       : equippedPattern;
   const comparing = pattern.weaponId !== equippedPattern.weaponId;

@@ -344,14 +344,14 @@ export const BOONS: Readonly<Record<BoonId, BoonDef>> = {
   },
   boon_ballistics_quickdraw_shockwave: {
     id: 'boon_ballistics_quickdraw_shockwave',
-    name: 'Quickdraw Shockwave',
-    description: 'Weapon swaps emit a clearing shockwave and brief damage surge (6 s shared ICD).',
+    name: 'Concussion Shockwave',
+    description: 'Smart Bombs and every 6th graze emit a clearing 50 px shockwave (6 s shared ICD).',
     sponsorId: 'ballistics',
     duoSponsors: null,
     isDuo: false,
     maxRank: 5,
     valuesByRank: [1_200, 1_500, 1_800, 2_100, 2_400],
-    tags: ['ballistics', 'swap'],
+    tags: ['ballistics', 'bomb', 'graze'],
     ...SAFE_BOON_LITERALS,
   },
 
@@ -519,7 +519,7 @@ export const BOONS: Readonly<Record<BoonId, BoonDef>> = {
   duo_barrage_protocol: {
     id: 'duo_barrage_protocol',
     name: 'Barrage Protocol',
-    description: 'DUO (Ballistics x Swarm): Smart Bombs and weapon swaps fire a triple Swarm salvo (6 s shared ICD).',
+    description: 'DUO (Ballistics x Swarm): Smart Bombs and every 6th graze fire a triple Swarm salvo (6 s shared ICD).',
     sponsorId: 'ballistics',
     duoSponsors: ['ballistics', 'swarm'],
     isDuo: true,
@@ -839,7 +839,7 @@ export const HAMMERS_TIER2: Readonly<Record<Hammer2Id, HammerDef>> = {
     weaponId: 'wpn_rail',
     tier: 2,
     name: 'Hyper-Resonance',
-    description: 'Weapon swap or graze burst primes an immediate Hyper-Sabot (6 s shared ICD).',
+    description: 'Every 5th graze primes an immediate Hyper-Sabot (6 s shared ICD).',
     singleTargetBps: 11_000,
   },
   ham2_rail_tungsten_core: {

@@ -21,7 +21,7 @@ export const AIRFRAME_ORDER: readonly AirframeId[] = [
 /** Anything the live Inspector can describe in the 3-Tab Mirror Hangar. */
 export type HangarSubject =
   | { readonly kind: 'airframe'; readonly id: AirframeId }
-  | { readonly kind: 'weapon'; readonly id: WeaponId | null; readonly hardpoint: 'primary' | 'secondary' }
+  | { readonly kind: 'weapon'; readonly id: WeaponId; readonly hardpoint: 'primary' }
   | { readonly kind: 'mirror'; readonly id: MirrorNodeId }
   | { readonly kind: 'livery'; readonly id: LiveryId }
   | { readonly kind: 'contract'; readonly id: KnownContractId };
@@ -33,7 +33,7 @@ export function subjectFocusId(s: HangarSubject): string {
     case 'mirror':
       return s.id;
     case 'weapon':
-      return `${s.hardpoint}-${s.id ?? 'none'}`;
+      return `${s.hardpoint}-${s.id}`;
     case 'livery':
       return `livery-${s.id}`;
     case 'contract':
@@ -44,25 +44,10 @@ export function subjectFocusId(s: HangarSubject): string {
 export const sameSubject = (a: HangarSubject | null, b: HangarSubject | null): boolean =>
   a === b || (a !== null && b !== null && a.kind === b.kind && subjectFocusId(a) === subjectFocusId(b));
 
-/**
- * Patch that mounts `weaponId` as Primary. The same weapon can never sit in both
- * hardpoints, so a collision swaps Primary <-> Secondary cleanly.
- */
+/** Patch that mounts `weaponId` as the pilot's focused Primary weapon. */
 export function primaryWeaponPatch(l: PilotLoadoutV3, weaponId: WeaponId): Partial<PilotLoadoutV3> {
   if (l.primaryWeaponId === weaponId) return {};
-  if (l.secondaryWeaponId === weaponId) {
-    return {
-      primaryWeaponId: weaponId,
-      secondaryWeaponId: l.primaryWeaponId,
-    };
-  }
   return { primaryWeaponId: weaponId };
-}
-
-/** Patch that mounts `weaponId` (or nothing) as Secondary; refuses to duplicate Primary. */
-export function secondaryWeaponPatch(l: PilotLoadoutV3, weaponId: WeaponId | null): Partial<PilotLoadoutV3> {
-  if (weaponId === l.secondaryWeaponId || weaponId === l.primaryWeaponId) return {};
-  return { secondaryWeaponId: weaponId };
 }
 
 /** Display-only mirror of Airframe + Mirror of Night rank stats (no @sim import). */
@@ -72,11 +57,12 @@ export interface ShipStats {
   readonly maxShieldCharges: number;
   readonly startingBombs: number;
   readonly maxBombs: number;
-  readonly swapRampTicks: number;
   readonly capacitorRateBonusBps: number;
 }
 
 const THRUSTER_BONUS_BPS = [0, 600, 1_200] as const;
+const GRAZE_COLLECTOR_CAP_BPS = 1_500;
+const MAX_CAPACITOR_BONUS_BPS = 5_000;
 
 export function shipStats(
   airframeId: AirframeId,
@@ -99,7 +85,10 @@ export function shipStats(
   const startingBombs = af.startingBombs + ordnanceRank;
   const maxBombs = af.maxBombs + ordnanceRank;
 
-  const capacitorRateBonusBps = airframeId === 'chassis_phantom' ? 0 : af.capacitorRateBonusBps;
+  const grazeCollectorRank = Math.max(0, Math.min(1, mirrorRanks.mirror_graze_collector ?? 0));
+  const grazeCapBps = grazeCollectorRank >= 1 ? GRAZE_COLLECTOR_CAP_BPS : 0;
+  const capacitorRateBonusBps =
+    airframeId === 'chassis_phantom' ? 0 : Math.min(MAX_CAPACITOR_BONUS_BPS, af.capacitorRateBonusBps + grazeCapBps);
 
   return {
     moveSpeedFx,
@@ -107,12 +96,11 @@ export function shipStats(
     maxShieldCharges,
     startingBombs,
     maxBombs,
-    swapRampTicks: af.swapRampTicks,
     capacitorRateBonusBps,
   };
 }
 
-export type StatKey = 'speed' | 'focus' | 'shields' | 'bombs' | 'swap' | 'gauge';
+export type StatKey = 'speed' | 'focus' | 'shields' | 'bombs' | 'gauge';
 
 export interface StatRow {
   readonly key: StatKey;
@@ -125,7 +113,7 @@ export interface StatRow {
 
 const pxPerSecond = (fx: number): number => Math.round((fx * 60) / 256);
 
-/** Human-readable stat rows (SPEED · FOCUS SPEED · SHIELDS · BOMBS · SWAP TIME · GAUGE CHARGE). */
+/** Human-readable stat rows (SPEED · FOCUS SPEED · SHIELDS · BOMBS · GAUGE CHARGE). */
 export function shipStatRows(s: ShipStats): StatRow[] {
   const gaugePct = 100 + s.capacitorRateBonusBps / 100;
   return [
@@ -133,7 +121,6 @@ export function shipStatRows(s: ShipStats): StatRow[] {
     { key: 'focus', label: 'FOCUS SPEED', value: (s.focusSpeedFx / 430) * 12, segments: 12, text: `${pxPerSecond(s.focusSpeedFx)} PX/S` },
     { key: 'shields', label: 'SHIELDS', value: s.maxShieldCharges, segments: MAX_SHIELD_CHARGES_CAP, text: `${s.maxShieldCharges} MAX` },
     { key: 'bombs', label: 'BOMBS', value: Math.min(8, s.maxBombs), segments: 8, text: `${s.startingBombs}/${s.maxBombs}` },
-    { key: 'swap', label: 'SWAP TIME', value: 120 / Math.max(1, s.swapRampTicks), segments: 12, text: `${(s.swapRampTicks / 60).toFixed(2)}s` },
     { key: 'gauge', label: 'GAUGE CHARGE', value: gaugePct / 12.5, segments: 12, text: `${Math.round(gaugePct)}%` },
   ];
 }
@@ -202,7 +189,13 @@ export function mirrorActivePerks(
   const out: MirrorActivePerk[] = [];
   const r = (id: MirrorNodeId): number => Math.max(0, mirrorRanks[id] ?? 0);
 
-  if (r('mirror_dual_hardpoint') >= 1) out.push({ id: 'mirror_dual_hardpoint', label: 'DUAL MOUNT', tone: 'cyan' });
+  if (r('mirror_graze_collector') >= 1) {
+    out.push({
+      id: 'mirror_graze_collector',
+      label: ctx?.airframeId === 'chassis_phantom' ? 'GRAZE +4px' : 'GRAZE +4px · +15% CAP',
+      tone: 'cyan',
+    });
+  }
   if (r('mirror_reserve_hull') > 0) out.push({ id: 'mirror_reserve_hull', label: `+${r('mirror_reserve_hull')} LIVES`, tone: 'emerald' });
   if (r('mirror_shield_cap') === 1) out.push({ id: 'mirror_shield_cap', label: 'SHIELD 32s CD', tone: 'cyan' });
   else if (r('mirror_shield_cap') >= 2) {

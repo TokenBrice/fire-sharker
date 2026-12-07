@@ -20,7 +20,7 @@ export interface MirrorNodeDef {
 }
 
 export const MIRROR_NODE_ORDER: readonly MirrorNodeId[] = [
-  'mirror_dual_hardpoint',
+  'mirror_graze_collector',
   'mirror_reserve_hull',
   'mirror_shield_cap',
   'mirror_rerolls',
@@ -33,14 +33,14 @@ export const MIRROR_NODE_ORDER: readonly MirrorNodeId[] = [
 ] as const;
 
 export const MIRROR_NODES: Readonly<Record<MirrorNodeId, MirrorNodeDef>> = {
-  mirror_dual_hardpoint: {
-    id: 'mirror_dual_hardpoint',
-    name: 'Dual Hardpoint Mount',
-    shortName: 'DUAL MOUNT',
-    description: 'Unlock the Secondary Weapon hardpoint for mid-sortie hot-swapping (SWAP).',
+  mirror_graze_collector: {
+    id: 'mirror_graze_collector',
+    name: 'Graze Siphon Array',
+    shortName: 'GRAZE SIPHON',
+    description: 'Expand pilot graze sensor ring (+4 px) and boost Capacitor charge rate (+15%; Phantom shield lock applies).',
     maxRank: 1,
     costs: [150],
-    rankSummaries: ['Unlock Secondary Weapon hot-swap'],
+    rankSummaries: ['+4 px graze ring & +15% Capacitor rate'],
     dpsBonusBps: 0,
   },
   mirror_reserve_hull: {
@@ -140,7 +140,7 @@ export const MIRROR_TOTAL_SALVAGE_COST = 5_700 as const;
 
 export function createDefaultMirrorRanks(): Record<MirrorNodeId, number> {
   return {
-    mirror_dual_hardpoint: 0,
+    mirror_graze_collector: 0,
     mirror_reserve_hull: 0,
     mirror_shield_cap: 0,
     mirror_rerolls: 0,

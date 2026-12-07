@@ -74,22 +74,19 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readab
       'wpn_rail',
     ]);
 
-    // Unlock mirror_dual_hardpoint (150 Salvage) in TECH TREE tab to unlock Secondary Weapon hot-swap!
+    // Unlock mirror_graze_collector (150 Salvage) in TECH TREE tab!
     await page.getByTestId('hangar-tab-tech_tree').click();
     await expect(page.getByTestId('panel-tech_tree')).toBeVisible();
-    await page.getByTestId('upgrade-mirror_dual_hardpoint').click();
-    await expect(page.getByTestId('mirror-node-mirror_dual_hardpoint')).toHaveAttribute('data-rank', '1');
+    await page.getByTestId('upgrade-mirror_graze_collector').click();
+    await expect(page.getByTestId('mirror-node-mirror_graze_collector')).toHaveAttribute('data-rank', '1');
 
-    // Return to LOADOUT tab: verify all 5 starter weapons are enabled, mount wpn_flame as Primary & wpn_beam as Secondary!
+    // Return to LOADOUT tab: verify all 5 starter weapons are enabled, mount wpn_flame as Primary (single focused weapon)!
     await page.getByTestId('hangar-tab-loadout').click();
     for (const wpn of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']) {
       await expect(page.getByTestId(`primary-${wpn}`)).toBeEnabled();
     }
     await page.getByTestId('primary-wpn_flame').click();
     await expect(page.getByTestId('primary-wpn_flame')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('secondary-wpn_beam')).toBeEnabled();
-    await page.getByTestId('secondary-wpn_beam').click();
-    await expect(page.getByTestId('secondary-wpn_beam')).toHaveAttribute('aria-pressed', 'true');
     // Allow serialized IndexedDB saveSquadron transaction to commit before simulating F5.
     await page.waitForTimeout(150);
 
@@ -102,39 +99,28 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readab
       const saveV3 = window.__fireSharkerDebug!.getSnapshot().saveV3;
       return {
         salvage: saveV3.salvage,
-        dualHardpointRank: saveV3.mirrorRanks.mirror_dual_hardpoint,
+        grazeCollectorRank: saveV3.mirrorRanks.mirror_graze_collector,
         primaryWeaponId: saveV3.p1Loadout.primaryWeaponId,
         secondaryWeaponId: saveV3.p1Loadout.secondaryWeaponId,
       };
     });
     expect(postCraftReload.salvage).toBe(restoredV3.salvage - 150);
-    expect(postCraftReload.dualHardpointRank).toBe(1);
+    expect(postCraftReload.grazeCollectorRank).toBe(1);
     expect(postCraftReload.primaryWeaponId).toBe('wpn_flame');
-    expect(postCraftReload.secondaryWeaponId).toBe('wpn_beam');
+    expect(postCraftReload.secondaryWeaponId).toBeNull();
 
-    // Relaunch with Shark Fire (Primary) + Emerald Beam (Secondary).
+    // Relaunch with Shark Fire (single focused weapon).
     await page.getByTestId('launch-sortie').click();
     await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
 
-    // Verify 0.25s KeyC weapon swap transitions to Secondary (wpn_beam) and back to Primary (wpn_flame).
+    // KeyC is a clean no-op on single-weapon sorties (remains on wpn_flame with 0 swap ramp).
     await page.keyboard.press('KeyC');
-    await page.waitForFunction(
-      () => {
-        const p1 = window.__fireSharkerDebug?.getSnapshot().pilots[0];
-        return p1?.activeWeaponId === 'wpn_beam' && p1.swapRampTicksRemaining === 0;
-      },
-      undefined,
-      { timeout: 5_000 },
-    );
-    await page.keyboard.press('KeyC');
-    await page.waitForFunction(
-      () => {
-        const p1 = window.__fireSharkerDebug?.getSnapshot().pilots[0];
-        return p1?.activeWeaponId === 'wpn_flame' && p1.swapRampTicksRemaining === 0;
-      },
-      undefined,
-      { timeout: 5_000 },
-    );
+    await page.waitForTimeout(100);
+    const activeAfterKeyC = await page.evaluate(() => {
+      const p1 = window.__fireSharkerDebug?.getSnapshot().pilots[0];
+      return { activeWeaponId: p1?.activeWeaponId, swapRamp: p1?.swapRampTicksRemaining };
+    });
+    expect(activeAfterKeyC).toEqual({ activeWeaponId: 'wpn_flame', swapRamp: 0 });
 
     // Grant v0.4 Backdraft Ordnance-Cutter Weapon Hammer (ham1_flame_backdraft) & inject a live
     // Destructible Ordnance missile directly ahead of P1, then fire Shark Fire to shred it!

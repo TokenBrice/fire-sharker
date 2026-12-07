@@ -150,7 +150,7 @@ describe('sim/replay schema verification & codecs', () => {
     );
     const customMirror = {
       ...createDefaultMirrorRanks(),
-      mirror_dual_hardpoint: 1,
+      mirror_graze_collector: 1,
       mirror_rerolls: 3,
       mirror_vanguard_drop: 1,
     };

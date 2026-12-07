@@ -445,7 +445,7 @@ export function applyMilestoneUnlocksV3(save: SquadronSaveV3): SquadronSaveV3 {
   };
 }
 
-/** Sanitizes a persistent v0.4 `PilotLoadoutV3` against ownership and `mirror_dual_hardpoint`. */
+/** Sanitizes a persistent v0.4 `PilotLoadoutV3` against ownership (single focused weapon per sortie). */
 export function sanitizeLoadoutV3(
   save: SquadronSaveV3,
   loadout: PilotLoadoutV3,
@@ -464,17 +464,5 @@ export function sanitizeLoadoutV3(
       ? loadout.primaryWeaponId
       : 'wpn_spread';
 
-  const dualUnlocked = (save.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1;
-  let secondaryWeaponId: WeaponId | null = null;
-  if (
-    dualUnlocked &&
-    loadout.secondaryWeaponId !== null &&
-    loadout.secondaryWeaponId !== primaryWeaponId &&
-    weapons[loadout.secondaryWeaponId] !== undefined &&
-    save.unlockedWeapons.includes(loadout.secondaryWeaponId)
-  ) {
-    secondaryWeaponId = loadout.secondaryWeaponId;
-  }
-
-  return { airframeId, primaryWeaponId, secondaryWeaponId };
+  return { airframeId, primaryWeaponId, secondaryWeaponId: null };
 }

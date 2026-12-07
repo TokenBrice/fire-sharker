@@ -364,11 +364,10 @@ describe('P0-3 + P1-6: Late-run Co-op Pause layout, distinct BOONS/HAMMERS, and 
     expect(c.querySelector('.fs-run-pilots.is-coop')).not.toBeNull();
     expect(byId(c, 'pause-boons-count').textContent).toBe('18');
     expect(byId(c, 'pause-hammers-count').textContent).toBe('4');
-    // P1 swapped onto Shark Fire -> 2ND must show holstered Spread, NOT repeat Shark Fire!
+    // Single-weapon Pause header shows only active focused weapon (no 2ND badge).
     const p1Head = byId(c, 'pause-weapons-p1').querySelector('.fs-run-pilot-head')?.textContent ?? '';
     expect(p1Head).toContain('SHARK FIRE');
-    expect(p1Head).toContain('2ND SPREAD');
-    expect(p1Head).not.toContain('2ND SHARK FIRE');
+    expect(p1Head).not.toContain('2ND');
     expect(byId(c, 'pause-build-p1').querySelectorAll('li')).toHaveLength(11);
     expect(byId(c, 'pause-build-p2').querySelectorAll('li')).toHaveLength(11);
   });
@@ -673,35 +672,36 @@ describe('P1-7 + P1-8: Seeker/Rail preview parity & retired schematic sockets re
     expect(powerScore('wpn_rail', 6)).toBeLessThan(inflatedAll);
   });
 
-  it('ShipSchematic exposes only the 2 active hardpoint sockets (primary & secondary)', () => {
-    expect(Object.keys(SOCKET_LABEL)).toEqual(['primary', 'secondary']);
+  it('ShipSchematic exposes only the single active primary hardpoint socket', () => {
+    expect(Object.keys(SOCKET_LABEL)).toEqual(['primary']);
   });
 });
 
 describe('Final Release Council fixes: Pause chips, active-run weapon/cooldown, Squadron hint', () => {
-  it('Pause & Draft show active-run Flight Deck primary override as 2ND after swap (never stale saved Hangar weapon)', () => {
+  it('Pause shows active-run Flight Deck weapon (never stale saved Hangar weapon or 2ND badge)', () => {
     const base = makeHudSnapshot({ screen: 'combat', paused: true });
     const snap = makeHudSnapshot({
       screen: 'combat',
       paused: true,
       saveV3: {
         ...base.saveV3,
-        p1Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_spread', secondaryWeaponId: 'wpn_beam' },
+        p1Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_spread', secondaryWeaponId: null },
       },
       pilots: [
         {
           ...base.pilots[0],
-          activeWeaponId: 'wpn_beam',
+          activeWeaponId: 'wpn_rail',
           primaryWeaponId: 'wpn_rail',
-          activeWeaponSlot: 1,
-          secondaryWeaponId: 'wpn_beam',
+          activeWeaponSlot: 0,
+          secondaryWeaponId: null,
         },
         base.pilots[1],
       ],
     });
     const c = mount(createElement(PauseOverlay, { snapshot: snap, actions: mockActions() }));
-    expect(byId(c, 'pause-weapons-p1').textContent).toContain('2ND RAIL');
-    expect(byId(c, 'pause-weapons-p1').textContent).not.toContain('2ND SPREAD');
+    expect(byId(c, 'pause-weapons-p1').textContent).toContain('RAIL');
+    expect(byId(c, 'pause-weapons-p1').textContent).not.toContain('SPREAD');
+    expect(byId(c, 'pause-weapons-p1').textContent).not.toContain('2ND');
   });
 
   it('CombatFrame reads active-run minChargeRechargeTicks (32s in Boss Practice even when Purist is armed in Hangar)', () => {

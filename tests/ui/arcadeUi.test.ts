@@ -31,7 +31,6 @@ import {
   mirrorRankTotals,
   primaryWeaponPatch,
   readyCountByTab,
-  secondaryWeaponPatch,
   shipStats,
 } from '@ui/hangar/hangarModel';
 import { coopWarningText } from '@ui/overlays/CoopInputWarning';
@@ -56,14 +55,7 @@ import { promptGlyphs } from '@ui/kit';
 import {
   CombatFrame,
   LEVEL_UP_FLASH_TICKS,
-  SWAP_CUE_PULSE_TICKS,
-  formatSwapKeyCap,
-  holsteredWeaponId,
   levelUpReducer,
-  pilotSwapModality,
-  primaryWeaponReducer,
-  swapCueReducer,
-  swapPromptKeys,
 } from '@ui/hud/CombatFrame';
 import { makeHudSnapshot } from './hudFixture';
 
@@ -336,15 +328,11 @@ describe('hangar model (v0.4 Mirror & Salvage)', () => {
     expect(airframeUnlockInfo(withSaveV3({ salvage: 800 }), 'chassis_phantom')).toMatchObject({ state: 'affordable', cost: 800 });
   });
 
-  it('never mounts the same weapon on both hardpoints across all 5 weapons', () => {
-    expect(primaryWeaponPatch(loadout, 'wpn_spread')).toEqual({
-      primaryWeaponId: 'wpn_spread',
-      secondaryWeaponId: 'wpn_flame',
-    });
+  it('patches primary weapon cleanly across all 5 weapons (single focused weapon)', () => {
+    expect(primaryWeaponPatch(loadout, 'wpn_flame')).toEqual({});
+    expect(primaryWeaponPatch(loadout, 'wpn_spread')).toEqual({ primaryWeaponId: 'wpn_spread' });
     expect(primaryWeaponPatch(loadout, 'wpn_seeker')).toEqual({ primaryWeaponId: 'wpn_seeker' });
     expect(primaryWeaponPatch(loadout, 'wpn_rail')).toEqual({ primaryWeaponId: 'wpn_rail' });
-    expect(secondaryWeaponPatch(loadout, 'wpn_flame')).toEqual({});
-    expect(secondaryWeaponPatch(loadout, 'wpn_rail')).toEqual({ secondaryWeaponId: 'wpn_rail' });
   });
 
   it('projects Mirror ranks onto ship stats & active perks while keeping legacy tab counts at 0', () => {
@@ -519,202 +507,6 @@ describe('weapon level copy', () => {
     expect(levelUpReducer(t, { weaponId: 'wpn_beam', level: 2, tick: 21, inCombat: true }).flash).toBeNull();
     expect(levelUpReducer(t, { weaponId: 'wpn_spread', level: 2, tick: 21, inCombat: false }).flash).toBeNull();
   });
-
-  it('HUD swap-cue reducer pulses for 600 ticks, dismisses on swap, respects reducedFlash, and resets cleanly', () => {
-    expect(SWAP_CUE_PULSE_TICKS).toBe(600);
-    // Initial combat frame with secondary weapon -> pulsing.
-    let c = swapCueReducer(null, {
-      activeWeaponId: 'wpn_spread',
-      hasSecondary: true,
-      swapRampTicksRemaining: 0,
-      tick: 10,
-      inCombat: true,
-      reducedFlash: false,
-    });
-    expect(c).toMatchObject({ dismissed: false, pulsing: true, startTick: 10 });
-    // StrictMode idempotent on identical sample.
-    expect(
-      swapCueReducer(c, {
-        activeWeaponId: 'wpn_spread',
-        hasSecondary: true,
-        swapRampTicksRemaining: 0,
-        tick: 10,
-        inCombat: true,
-        reducedFlash: false,
-      }),
-    ).toBe(c);
-    // Still pulsing at startTick + 599; stops pulsing at startTick + 600.
-    expect(
-      swapCueReducer(c, {
-        activeWeaponId: 'wpn_spread',
-        hasSecondary: true,
-        swapRampTicksRemaining: 0,
-        tick: 10 + SWAP_CUE_PULSE_TICKS - 1,
-        inCombat: true,
-        reducedFlash: false,
-      }).pulsing,
-    ).toBe(true);
-    expect(
-      swapCueReducer(c, {
-        activeWeaponId: 'wpn_spread',
-        hasSecondary: true,
-        swapRampTicksRemaining: 0,
-        tick: 10 + SWAP_CUE_PULSE_TICKS,
-        inCombat: true,
-        reducedFlash: false,
-      }).pulsing,
-    ).toBe(false);
-    // reducedFlash disables pulse without dismissing.
-    const rf = swapCueReducer(c, {
-      activeWeaponId: 'wpn_spread',
-      hasSecondary: true,
-      swapRampTicksRemaining: 0,
-      tick: 20,
-      inCombat: true,
-      reducedFlash: true,
-    });
-    expect(rf.pulsing).toBe(false);
-    expect(rf.dismissed).toBe(false);
-    // Dismisses immediately on weapon change or active swap ramp.
-    const swapped = swapCueReducer(c, {
-      activeWeaponId: 'wpn_flame',
-      hasSecondary: true,
-      swapRampTicksRemaining: 0,
-      tick: 25,
-      inCombat: true,
-      reducedFlash: false,
-    });
-    expect(swapped.dismissed).toBe(true);
-    expect(swapped.pulsing).toBe(false);
-    const ramping = swapCueReducer(c, {
-      activeWeaponId: 'wpn_spread',
-      hasSecondary: true,
-      swapRampTicksRemaining: 12,
-      tick: 25,
-      inCombat: true,
-      reducedFlash: false,
-    });
-    expect(ramping.dismissed).toBe(true);
-    expect(ramping.pulsing).toBe(false);
-    // Resets on tick === 0, tick rewind (< lastTick), or leaving combat.
-    expect(
-      swapCueReducer(swapped, {
-        activeWeaponId: 'wpn_spread',
-        hasSecondary: true,
-        swapRampTicksRemaining: 0,
-        tick: 0,
-        inCombat: true,
-        reducedFlash: false,
-      }),
-    ).toMatchObject({ dismissed: false, pulsing: true, startTick: 0 });
-    expect(
-      swapCueReducer(swapped, {
-        activeWeaponId: 'wpn_spread',
-        hasSecondary: true,
-        swapRampTicksRemaining: 0,
-        tick: 5,
-        inCombat: true,
-        reducedFlash: false,
-      }),
-    ).toMatchObject({ dismissed: false, pulsing: true, startTick: 5 });
-    const left = swapCueReducer(c, {
-      activeWeaponId: 'wpn_spread',
-      hasSecondary: true,
-      swapRampTicksRemaining: 0,
-      tick: 30,
-      inCombat: false,
-      reducedFlash: false,
-    });
-    expect(left.pulsing).toBe(false);
-    // Keycap formatting & rebound swap key lookup.
-    expect(swapPromptKeys({})).toEqual(['C']);
-    expect(swapPromptKeys({ swap: ['KeyQ', 'KeyL'] })).toEqual(['Q']);
-    expect(formatSwapKeyCap('Digit2')).toBe('2');
-    expect(formatSwapKeyCap('Space')).toBe('SPC');
-  });
-
-  it('per-pilot swap modality uses coopInputStatus in 2P so P2 on gamepad never flips to keyboard when P1 types', () => {
-    const kbPad = { valid: true, reason: 'ok' as const, p1Source: 'keyboard', p2Source: 'gamepad:0' };
-    expect(pilotSwapModality(0, 'coop', kbPad, 'gamepad')).toBe('keyboard');
-    expect(pilotSwapModality(1, 'coop', kbPad, 'keyboard')).toBe('gamepad');
-    expect(pilotSwapModality(1, 'coop', kbPad, 'pointer')).toBe('gamepad');
-    // Swapped sources flip cleanly per pilot.
-    const padKb = { valid: true, reason: 'ok' as const, p1Source: 'gamepad:0', p2Source: 'keyboard' };
-    expect(pilotSwapModality(0, 'coop', padKb, 'keyboard')).toBe('gamepad');
-    expect(pilotSwapModality(1, 'coop', padKb, 'gamepad')).toBe('keyboard');
-    // Two gamepads keep both pilots on gamepad glyphs.
-    const twoPads = { valid: true, reason: 'ok' as const, p1Source: 'gamepad:0', p2Source: 'gamepad:1' };
-    expect(pilotSwapModality(0, 'coop', twoPads, 'keyboard')).toBe('gamepad');
-    expect(pilotSwapModality(1, 'coop', twoPads, 'keyboard')).toBe('gamepad');
-    // Solo follows global modality (pointer maps to keyboard swap cap).
-    expect(pilotSwapModality(0, 'solo', kbPad, 'gamepad')).toBe('gamepad');
-    expect(pilotSwapModality(0, 'solo', kbPad, 'keyboard')).toBe('keyboard');
-    expect(pilotSwapModality(0, 'solo', kbPad, 'pointer')).toBe('keyboard');
-  });
-
-  it('holsteredWeaponId shows the inactive weapon on the 2ND badge before and after swapping', () => {
-    // Explicit activeWeaponSlot + primaryWeaponId path.
-    expect(
-      holsteredWeaponId({
-        activeWeaponId: 'wpn_spread',
-        primaryWeaponId: 'wpn_spread',
-        secondaryWeaponId: 'wpn_flame',
-        activeWeaponSlot: 0,
-      }),
-    ).toBe('wpn_flame');
-    expect(
-      holsteredWeaponId({
-        activeWeaponId: 'wpn_flame',
-        primaryWeaponId: 'wpn_spread',
-        secondaryWeaponId: 'wpn_flame',
-        activeWeaponSlot: 1,
-      }),
-    ).toBe('wpn_spread');
-    expect(
-      holsteredWeaponId({
-        activeWeaponId: 'wpn_spread',
-        primaryWeaponId: 'wpn_spread',
-        secondaryWeaponId: null,
-        activeWeaponSlot: 0,
-      }),
-    ).toBeNull();
-
-    // Live reducer path (tracks primary across swaps from activeWeaponId + secondaryWeaponId).
-    let track = primaryWeaponReducer(null, {
-      activeWeaponId: 'wpn_spread',
-      secondaryWeaponId: 'wpn_flame',
-      tick: 10,
-      inCombat: true,
-    });
-    expect(track.primaryWeaponId).toBe('wpn_spread');
-    expect(holsteredWeaponId({ activeWeaponId: 'wpn_spread', secondaryWeaponId: 'wpn_flame' }, track.primaryWeaponId)).toBe('wpn_flame');
-    // StrictMode idempotent.
-    expect(
-      primaryWeaponReducer(track, {
-        activeWeaponId: 'wpn_spread',
-        secondaryWeaponId: 'wpn_flame',
-        tick: 10,
-        inCombat: true,
-      }),
-    ).toBe(track);
-    // Pilot swaps to secondary (wpn_flame) -> 2ND badge flips to holstered primary (wpn_spread)!
-    track = primaryWeaponReducer(track, {
-      activeWeaponId: 'wpn_flame',
-      secondaryWeaponId: 'wpn_flame',
-      tick: 25,
-      inCombat: true,
-    });
-    expect(track.primaryWeaponId).toBe('wpn_spread');
-    expect(holsteredWeaponId({ activeWeaponId: 'wpn_flame', secondaryWeaponId: 'wpn_flame' }, track.primaryWeaponId)).toBe('wpn_spread');
-    // Pilot swaps back to primary -> 2ND badge flips back to wpn_flame.
-    track = primaryWeaponReducer(track, {
-      activeWeaponId: 'wpn_spread',
-      secondaryWeaponId: 'wpn_flame',
-      tick: 50,
-      inCombat: true,
-    });
-    expect(holsteredWeaponId({ activeWeaponId: 'wpn_spread', secondaryWeaponId: 'wpn_flame' }, track.primaryWeaponId)).toBe('wpn_flame');
-  });
 });
 
 describe('progression funnel (v0.4 Mirror + Airframes + Liveries)', () => {
@@ -729,7 +521,7 @@ describe('progression funnel (v0.4 Mirror + Airframes + Liveries)', () => {
       expect(e.focusId.length).toBeGreaterThan(0);
       expect(e.currency).toBe('salvage');
     }
-    expect(rich.some((e) => e.kind === 'mirror' && e.focusId === 'mirror_dual_hardpoint')).toBe(true);
+    expect(rich.some((e) => e.kind === 'mirror' && e.focusId === 'mirror_graze_collector')).toBe(true);
     expect(rich.some((e) => e.kind === 'airframe' && e.focusId === 'chassis_interceptor')).toBe(true);
   });
 

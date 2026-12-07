@@ -39,7 +39,7 @@ export const STRINGS_EN = {
     },
     chassis_phantom: {
       name: 'Phantom Experimental',
-      desc: 'Agile prototype with a fast 10-tick weapon swap. Hard shield/gauge lock applies.',
+      desc: 'Agile prototype with an expanded +6 px graze sensor. Hard 1-shield / gauge cap applies.',
     },
   } satisfies Record<AirframeId, Entry>,
 

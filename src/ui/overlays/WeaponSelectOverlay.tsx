@@ -690,12 +690,6 @@ function HangarBar(p: {
   const lo = save.p1Loadout;
   const mirrorReady = p.snapshot.mirrorNodes.filter((n) => n.canAfford).length;
   const goal = mirrorReady === 0 ? nextUpgradeGoal(save, p.snapshot.mirrorNodes) : null;
-  const secondaryLabel =
-    lo.secondaryWeaponId !== null
-      ? `2ND ${WEAPON_SHORT[lo.secondaryWeaponId]}`
-      : (save.mirrorRanks.mirror_dual_hardpoint ?? 0) >= 1
-        ? '2ND EMPTY'
-        : '2ND LOCKED';
 
   return (
     <section
@@ -711,7 +705,6 @@ function HangarBar(p: {
       <div className="fs-hangar-bar-item" data-testid="title-loadout-summary">
         <Icon name="airframe" size={13} />
         <b>{STRINGS_EN.airframes[lo.airframeId].name.toUpperCase()}</b>
-        <Badge tone={lo.secondaryWeaponId !== null ? WEAPON_HUE[lo.secondaryWeaponId] : 'off'}>{secondaryLabel}</Badge>
       </div>
       <span className="fs-hangar-bar-sep" aria-hidden="true" />
       {mirrorReady > 0 ? (

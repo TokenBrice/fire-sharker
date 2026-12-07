@@ -1771,16 +1771,16 @@ describe('v0.4 V3 production storage defaults, round-trip & export/import', () =
       const mut = await storage.commitHangarMutation((s) => ({
         ...s,
         salvage: 420,
-        mirrorRanks: { ...s.mirrorRanks, mirror_dual_hardpoint: 1, mirror_rerolls: 2 },
-        p1Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_seeker', secondaryWeaponId: 'wpn_rail' },
+        mirrorRanks: { ...s.mirrorRanks, mirror_graze_collector: 1, mirror_rerolls: 2 },
+        p1Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_seeker', secondaryWeaponId: null },
       }));
       expect(mut.ok).toBe(true);
       const loaded = await storage.loadSquadron();
       expect(loaded?.schemaVersion).toBe(3);
       expect(loaded?.salvage).toBe(420);
-      expect(loaded?.mirrorRanks.mirror_dual_hardpoint).toBe(1);
+      expect(loaded?.mirrorRanks.mirror_graze_collector).toBe(1);
       expect(loaded?.mirrorRanks.mirror_rerolls).toBe(2);
-      expect(loaded?.p1Loadout.secondaryWeaponId).toBe('wpn_rail');
+      expect(loaded?.p1Loadout.secondaryWeaponId).toBeNull();
 
       const exported = exportSaveJsonV3(loaded!);
       const imported = importSaveJsonV3(exported);

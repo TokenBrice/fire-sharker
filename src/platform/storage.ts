@@ -2024,11 +2024,15 @@ function migrateMirrorRanks(raw: unknown): Record<MirrorNodeId, number> {
     const clamped = rawRank <= 0 ? 0 : rawRank >= maxRank ? maxRank : Math.floor(rawRank);
     out[id] = clamped;
   }
+  // Carry forward legacy `mirror_dual_hardpoint` rank into `mirror_graze_collector` when absent.
+  if (raw.mirror_graze_collector === undefined && num(raw.mirror_dual_hardpoint, 0) >= 1) {
+    out.mirror_graze_collector = 1;
+  }
   return out;
 }
 
 function migrateLoadoutV3(raw: unknown, fallback: PilotLoadoutV3): PilotLoadoutV3 {
-  if (!isRecord(raw)) return fallback;
+  if (!isRecord(raw)) return { ...fallback, secondaryWeaponId: null };
   const airframeId: AirframeId =
     typeof raw.airframeId === 'string' && AIRFRAMES[raw.airframeId as AirframeId] !== undefined
       ? (raw.airframeId as AirframeId)
@@ -2037,12 +2041,7 @@ function migrateLoadoutV3(raw: unknown, fallback: PilotLoadoutV3): PilotLoadoutV
     typeof raw.primaryWeaponId === 'string' && WEAPONS[raw.primaryWeaponId as WeaponId] !== undefined
       ? (raw.primaryWeaponId as WeaponId)
       : fallback.primaryWeaponId;
-  let secondaryWeaponId: WeaponId | null =
-    typeof raw.secondaryWeaponId === 'string' && WEAPONS[raw.secondaryWeaponId as WeaponId] !== undefined
-      ? (raw.secondaryWeaponId as WeaponId)
-      : null;
-  if (secondaryWeaponId === primaryWeaponId) secondaryWeaponId = null;
-  return { airframeId, primaryWeaponId, secondaryWeaponId };
+  return { airframeId, primaryWeaponId, secondaryWeaponId: null };
 }
 
 export function createDefaultSquadronSaveV3(settingsOverride?: unknown): SquadronSaveV3 {

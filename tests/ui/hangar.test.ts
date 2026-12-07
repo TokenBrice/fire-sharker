@@ -227,7 +227,7 @@ describe('blocked 2P launch', () => {
 });
 
 describe('LOADOUT: 5 weapons, Secondary Mirror gate, 4 direct-Salvage airframes, 2-socket schematic', () => {
-  it('all 5 weapons are selectable on Primary; Secondary locked state jumps straight to TECH TREE Dual Hardpoint', () => {
+  it('all 5 weapons are selectable on Primary with single-weapon focus (no Secondary section)', () => {
     const actions = mockActions();
     const c = mount(createElement(HangarScreen, { snapshot: hangarSnapshot({ salvage: 200 }), actions }));
     for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_rail']) {
@@ -236,31 +236,28 @@ describe('LOADOUT: 5 weapons, Secondary Mirror gate, 4 direct-Salvage airframes,
     click(c, 'primary-wpn_rail');
     expect(actions.setLoadout).toHaveBeenLastCalledWith(0, { primaryWeaponId: 'wpn_rail' });
 
-    // Secondary hardpoint is locked until mirror_dual_hardpoint >= 1; clicking CTA jumps to TECH TREE.
-    expect(has(c, 'secondary-unlock-cta')).toBe(true);
-    click(c, 'secondary-unlock-cta');
-    expect(activeTab(c)).toBe('tech_tree');
-    expect(activeTestId()).toBe('upgrade-mirror_dual_hardpoint');
+    // Single focused weapon per sortie: no secondary hardpoint section or unlock banner.
+    expect(has(c, 'secondary-unlock-cta')).toBe(false);
+    expect(has(c, 'secondary-locked-banner')).toBe(false);
+    expect(has(c, 'secondary-none')).toBe(false);
   });
 
-  it('once mirror_dual_hardpoint >= 1, both Primary & Secondary expose all 5 weapons and swap cleanly', () => {
+  it('mounts primary weapons cleanly with Phantom graze sensor badge and single primary schematic socket', () => {
     const base = makeHudSnapshot().saveV3;
     const actions = mockActions();
     const c = mount(
       createElement(HangarScreen, {
         snapshot: hangarSnapshot({
-          mirrorRanks: { ...base.mirrorRanks, mirror_dual_hardpoint: 1 },
-          p1Loadout: { ...base.p1Loadout, primaryWeaponId: 'wpn_flame', secondaryWeaponId: 'wpn_seeker' },
+          mirrorRanks: { ...base.mirrorRanks, mirror_graze_collector: 1 },
+          p1Loadout: { ...base.p1Loadout, primaryWeaponId: 'wpn_flame', secondaryWeaponId: null },
         }),
         actions,
       }),
     );
-    expect(byId(c, 'secondary-wpn_flame').getAttribute('aria-disabled')).toBe('true'); // on Primary
-    expect(byId(c, 'primary-wpn_seeker').textContent).toContain('SWAPS 2ND');
+    expect(byId(c, 'phantom-tradeoff').textContent).toContain('+6PX GRAZE');
     click(c, 'primary-wpn_seeker');
-    expect(actions.setLoadout).toHaveBeenLastCalledWith(0, { primaryWeaponId: 'wpn_seeker', secondaryWeaponId: 'wpn_flame' });
-    click(c, 'secondary-wpn_rail');
-    expect(actions.setLoadout).toHaveBeenLastCalledWith(0, { secondaryWeaponId: 'wpn_rail' });
+    expect(actions.setLoadout).toHaveBeenLastCalledWith(0, { primaryWeaponId: 'wpn_seeker' });
+    expect(byId(c, 'mirror-perks-summary').textContent).toContain('GRAZE +4px · +15% CAP');
   });
 
   it('4 airframes unlock directly with Salvage (300 / 500 / 800, zero Blueprint/Tech gates) and equip via setLoadout', () => {
@@ -291,9 +288,9 @@ describe('LOADOUT: 5 weapons, Secondary Mirror gate, 4 direct-Salvage airframes,
     click(c, 'airframe-chassis_phantom');
     expect(actions.unlockAirframe).toHaveBeenCalledTimes(1);
 
-    // Bay schematic has exact 2 sockets: primary & secondary only.
+    // Bay schematic has exact 1 socket: primary only.
     const sockets = [...byId(c, 'bay-schematic').querySelectorAll('[data-socket]')].map((el) => el.getAttribute('data-socket'));
-    expect(sockets).toEqual(['primary', 'secondary']);
+    expect(sockets).toEqual(['primary']);
   });
 });
 
@@ -305,7 +302,7 @@ describe('TECH TREE: 10-node Mirror of Night grid', () => {
       createElement(HangarScreen, {
         snapshot: hangarSnapshot({
           salvage: 260,
-          mirrorRanks: { ...base.mirrorRanks, mirror_dual_hardpoint: 1, mirror_rerolls: 2 },
+          mirrorRanks: { ...base.mirrorRanks, mirror_graze_collector: 1, mirror_rerolls: 2 },
         }),
         actions,
       }),
@@ -316,8 +313,8 @@ describe('TECH TREE: 10-node Mirror of Night grid', () => {
     for (const id of MIRROR_NODE_ORDER) {
       expect(has(c, `upgrade-${id}`), id).toBe(true);
     }
-    expect(byId(c, 'mirror-node-mirror_dual_hardpoint').getAttribute('data-state')).toBe('maxed');
-    expect(byId(c, 'upgrade-mirror_dual_hardpoint').textContent).toContain('MAXED');
+    expect(byId(c, 'mirror-node-mirror_graze_collector').getAttribute('data-state')).toBe('maxed');
+    expect(byId(c, 'upgrade-mirror_graze_collector').textContent).toContain('MAXED');
     expect(byId(c, 'mirror-node-mirror_reserve_hull').getAttribute('data-state')).toBe('affordable');
     expect(byId(c, 'mirror-node-mirror_vanguard_drop').getAttribute('data-state')).toBe('locked'); // 350 > 260
 
@@ -465,21 +462,28 @@ describe('Command Deck view-model (v0.4)', () => {
   it('ship stats reflect airframe traits + Mirror ranks (with Phantom shield lock) and signed deltas', () => {
     const empty = {};
     const base = shipStatRows(shipStats('chassis_balanced', empty));
-    expect(base.map((r) => r.label)).toEqual(['SPEED', 'FOCUS SPEED', 'SHIELDS', 'BOMBS', 'SWAP TIME', 'GAUGE CHARGE']);
+    expect(base.map((r) => r.label)).toEqual(['SPEED', 'FOCUS SPEED', 'SHIELDS', 'BOMBS', 'GAUGE CHARGE']);
     expect(base[0]!.text).toBe('150 PX/S');
     expect(base[2]!.segments).toBe(2);
     const valk = shipStatRows(shipStats('chassis_interceptor', empty));
     expect(statDelta(base[0]!, valk[0])).toBe(1);
-    expect(statDelta(base[5]!, valk[5])).toBe(1);
+    expect(statDelta(base[4]!, valk[4])).toBe(1);
     const iron = shipStatRows(shipStats('chassis_gunship', empty));
     expect(statDelta(base[0]!, iron[0])).toBe(-1);
     expect(statDelta(base[3]!, iron[3])).toBe(1);
-    const upgraded = shipStats('chassis_balanced', { mirror_thrusters: 2, mirror_shield_cap: 2, mirror_ordnance_bay: 1 });
+    const upgraded = shipStats('chassis_balanced', {
+      mirror_graze_collector: 1,
+      mirror_thrusters: 2,
+      mirror_shield_cap: 2,
+      mirror_ordnance_bay: 1,
+    });
     expect(upgraded.moveSpeedFx).toBeGreaterThan(640);
     expect(upgraded.maxShieldCharges).toBe(2);
     expect(upgraded.startingBombs).toBe(3);
-    const phantom = shipStats('chassis_phantom', { mirror_shield_cap: 2 });
+    expect(upgraded.capacitorRateBonusBps).toBe(1_500);
+    const phantom = shipStats('chassis_phantom', { mirror_shield_cap: 2, mirror_graze_collector: 1 });
     expect(phantom.maxShieldCharges).toBe(1);
+    expect(phantom.capacitorRateBonusBps).toBe(0);
   });
 
   it('airframeUnlockInfo & mirrorRankTotals & subjectFocusId', () => {
@@ -490,6 +494,6 @@ describe('Command Deck view-model (v0.4)', () => {
     expect(airframeUnlockInfo(save, 'chassis_phantom')).toMatchObject({ state: 'locked', cost: 800 });
     expect(mirrorRankTotals(save.mirrorRanks).invested).toBe(0);
     expect(mirrorRankTotals(save.mirrorRanks).max).toBeGreaterThan(0);
-    expect(subjectFocusId({ kind: 'mirror', id: 'mirror_dual_hardpoint' })).toBe('mirror_dual_hardpoint');
+    expect(subjectFocusId({ kind: 'mirror', id: 'mirror_graze_collector' })).toBe('mirror_graze_collector');
   });
 });

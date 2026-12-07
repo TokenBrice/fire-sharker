@@ -285,35 +285,33 @@ describe('GameController Phase 1 committee regression suite', () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
     const internal = c as unknown as ControllerInternals;
-    // Unlock Mirror Dual Hardpoint durably and equip Secondary weapon.
+    // Unlock Mirror Graze Siphon Array durably and verify single focused primary weapon override.
     await internal.storage!.commitHangarMutation((s) => ({
       ...s,
       salvage: 200,
     }));
     c.setLoadout(0, {});
     await internal.storageQueue;
-    expect(c.upgradeMirrorNode('mirror_dual_hardpoint')).toBe(true);
-    await internal.storageQueue;
-    c.setLoadout(0, { secondaryWeaponId: 'wpn_beam' });
+    expect(c.upgradeMirrorNode('mirror_graze_collector')).toBe(true);
     await internal.storageQueue;
 
-    // Overriding Primary with the Secondary weapon swaps the pair.
+    // Overriding Primary deploys with the chosen weapon and secondaryWeaponId === null.
     c.startSortie({ p1PrimaryWeapon: 'wpn_beam' });
     let loadout = dbg.getWorldState()!.players[0].loadout;
     expect(loadout.primaryWeaponId).toBe('wpn_beam');
-    expect(loadout.secondaryWeaponId).toBe('wpn_spread');
+    expect(loadout.secondaryWeaponId).toBeNull();
 
-    // A different weapon replaces Primary and leaves Secondary alone.
+    // A different weapon replaces Primary and keeps single focused weapon.
     c.openTitle();
     c.startSortie({ p1PrimaryWeapon: 'wpn_rail' });
     loadout = dbg.getWorldState()!.players[0].loadout;
     expect(loadout.primaryWeaponId).toBe('wpn_rail');
-    expect(loadout.secondaryWeaponId).toBe('wpn_beam');
+    expect(loadout.secondaryWeaponId).toBeNull();
 
-    // Same weapon as Primary: no change at all.
+    // Same weapon as Primary: deploys cleanly with null secondary.
     c.openTitle();
     c.startSortie({ p1PrimaryWeapon: 'wpn_spread' });
-    expect(dbg.getWorldState()!.players[0].loadout).toMatchObject({ primaryWeaponId: 'wpn_spread', secondaryWeaponId: 'wpn_beam' });
+    expect(dbg.getWorldState()!.players[0].loadout).toMatchObject({ primaryWeaponId: 'wpn_spread', secondaryWeaponId: null });
   });
 
   it('Phase 2: restarting mid-run settles the abandoned run before launching the new one', async () => {
@@ -447,8 +445,8 @@ describe('GameController Phase 1 committee regression suite', () => {
     const c = await bootFresh();
     const dbg = window.__fireSharkerDebug!;
 
-    c.openHangar({ tab: 'tech_tree', focusId: 'mirror_dual_hardpoint' });
-    expect(dbg.getSnapshot().hangarFocusTarget).toEqual({ tab: 'tech_tree', focusId: 'mirror_dual_hardpoint' });
+    c.openHangar({ tab: 'tech_tree', focusId: 'mirror_graze_collector' });
+    expect(dbg.getSnapshot().hangarFocusTarget).toEqual({ tab: 'tech_tree', focusId: 'mirror_graze_collector' });
 
     // Starting a sortie from Hangar clears hangarFocusTarget.
     c.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread', startWeaponLevel: 1 });
@@ -779,10 +777,10 @@ describe('GameController Phase 1 committee regression suite', () => {
 
     // 1. Atomic upgradeMirrorNode: must NOT upgrade when durable salvage is 0!
     playUi.mockClear();
-    c.upgradeMirrorNode('mirror_dual_hardpoint');
+    c.upgradeMirrorNode('mirror_graze_collector');
     await internal.storageQueue;
     let durable = (await internal.storage!.loadSquadron())!;
-    expect(durable.mirrorRanks.mirror_dual_hardpoint).toBe(0);
+    expect(durable.mirrorRanks.mirror_graze_collector).toBe(0);
     expect(playUi).toHaveBeenCalledWith('ui_error');
 
     // 2. Atomic unlockAirframe(id, 0): must NOT equip unowned airframe on stale-salvage failure!
@@ -799,33 +797,32 @@ describe('GameController Phase 1 committee regression suite', () => {
     await internal.storage!.commitHangarMutation((s) => ({ ...s, salvage: 600 }));
     c.setLoadout(0, {});
     await internal.storageQueue;
-    c.upgradeMirrorNode('mirror_dual_hardpoint'); // 150
+    c.upgradeMirrorNode('mirror_graze_collector'); // 150
     c.unlockAirframe('chassis_interceptor', 0); // 300
     await internal.storageQueue;
     durable = (await internal.storage!.loadSquadron())!;
     expect(durable.salvage).toBe(600 - 150 - 300);
-    expect(durable.mirrorRanks.mirror_dual_hardpoint).toBe(1);
+    expect(durable.mirrorRanks.mirror_graze_collector).toBe(1);
     expect(durable.unlockedAirframes).toContain('chassis_interceptor');
     expect(durable.p1Loadout.airframeId).toBe('chassis_interceptor');
 
-    // 4. Direct setLoadout enforces airframe ownership, secondary !== primary, and auto-swaps primary/secondary!
+    // 4. Direct setLoadout enforces airframe ownership & single-weapon invariant (secondaryWeaponId always null)!
     playUi.mockClear();
     c.setLoadout(0, { airframeId: 'chassis_phantom' }); // locked -> rejected
-    c.setLoadout(0, { secondaryWeaponId: 'wpn_spread' }); // same as primary -> rejected
+    c.setLoadout(0, { secondaryWeaponId: 'wpn_rail' }); // non-null secondary -> rejected
     await internal.storageQueue;
     durable = (await internal.storage!.loadSquadron())!;
     expect(durable.p1Loadout.airframeId).toBe('chassis_interceptor');
     expect(durable.p1Loadout.secondaryWeaponId).toBeNull();
     expect(playUi).toHaveBeenCalledWith('ui_error');
 
-    // Equip valid secondary wpn_rail, then set primary to wpn_rail -> auto-swaps primary/secondary!
+    // Setting primary weapon succeeds and keeps secondaryWeaponId === null.
     playUi.mockClear();
-    c.setLoadout(0, { secondaryWeaponId: 'wpn_rail' });
     c.setLoadout(0, { primaryWeaponId: 'wpn_rail' });
     await internal.storageQueue;
     durable = (await internal.storage!.loadSquadron())!;
     expect(durable.p1Loadout.primaryWeaponId).toBe('wpn_rail');
-    expect(durable.p1Loadout.secondaryWeaponId).toBe('wpn_spread');
+    expect(durable.p1Loadout.secondaryWeaponId).toBeNull();
     expect(playUi).not.toHaveBeenCalledWith('ui_error');
 
     // 5. commitHangar surfaces storageWarning + ui_error when storage write rejects (no silent swallow).
@@ -1173,17 +1170,17 @@ describe('GameController Phase 1 committee regression suite', () => {
     await internal.storageQueue;
 
     // 3. Transactional V3 Hangar mutations: upgradeMirrorNode, setLoadout, purchaseLivery, equipLivery, free armContract + clearContract.
-    expect(c.upgradeMirrorNode('mirror_dual_hardpoint')).toBe(true);
+    expect(c.upgradeMirrorNode('mirror_graze_collector')).toBe(true);
     await internal.storageQueue;
-    expect(dbg.getSnapshot().saveV3.mirrorRanks.mirror_dual_hardpoint).toBe(1);
+    expect(dbg.getSnapshot().saveV3.mirrorRanks.mirror_graze_collector).toBe(1);
     expect(dbg.getSnapshot().saveV3.salvage).toBe(2_000 - 150);
 
-    c.setLoadout(0, { primaryWeaponId: 'wpn_beam', secondaryWeaponId: 'wpn_seeker' });
+    c.setLoadout(0, { primaryWeaponId: 'wpn_beam' });
     await internal.storageQueue;
     expect(dbg.getSnapshot().saveV3.p1Loadout).toEqual({
       airframeId: 'chassis_balanced',
       primaryWeaponId: 'wpn_beam',
-      secondaryWeaponId: 'wpn_seeker',
+      secondaryWeaponId: null,
     });
 
     expect(c.purchaseLivery('livery_cobalt', 0)).toBe(true);
@@ -1787,9 +1784,9 @@ describe('GameController Phase 1 committee regression suite', () => {
 
     // Trigger Hangar edits and IMMEDIATELY start sortie before IndexedDB commits settle!
     c.armContract('contract_ghost_flight');
-    c.upgradeMirrorNode('mirror_dual_hardpoint');
+    c.upgradeMirrorNode('mirror_graze_collector');
     c.upgradeMirrorNode('mirror_rerolls');
-    c.setLoadout(0, { secondaryWeaponId: 'wpn_rail' });
+    c.setLoadout(0, { primaryWeaponId: 'wpn_rail' });
     c.equipLivery(0, 'livery_amber');
     c.startSortie({ mode: 'solo' });
 
@@ -1804,9 +1801,10 @@ describe('GameController Phase 1 committee regression suite', () => {
     const world = dbg.getWorldState()!;
     expect(world).not.toBeNull();
     expect(world.rules.armedContractId).toBe('contract_ghost_flight');
-    expect(world.players[0].loadout.secondaryWeaponId).toBe('wpn_rail');
+    expect(world.players[0].loadout.primaryWeaponId).toBe('wpn_rail');
+    expect(world.players[0].loadout.secondaryWeaponId).toBeNull();
     expect(world.retrofitOffer.sharedRerollsRemaining).toBe(1);
-    expect(internal.activeLaunchSpec?.mirrorRanks?.mirror_dual_hardpoint).toBe(1);
+    expect(internal.activeLaunchSpec?.mirrorRanks?.mirror_graze_collector).toBe(1);
     expect(setLiveries).toHaveBeenLastCalledWith('livery_amber', 'livery_amber');
 
     // Cancellation: if user navigates away (openTitle) while startSortie awaits a Hangar commit, launch is cancelled.
@@ -2126,12 +2124,12 @@ describe('GameController Phase 1 committee regression suite', () => {
         mirror_vanguard_drop: 1,
         mirror_rerolls: 2,
         mirror_reserve_hull: 2,
-        mirror_dual_hardpoint: 1,
+        mirror_graze_collector: 1,
       },
-      p1Loadout: { primaryWeaponId: 'wpn_seeker', secondaryWeaponId: 'wpn_rail' },
+      p1Loadout: { primaryWeaponId: 'wpn_seeker', secondaryWeaponId: null },
     });
 
-    // 1. Normal Campaign with Vanguard Drop + Rerolls + Reserve Hull + Dual Hardpoint.
+    // 1. Normal Campaign with Vanguard Drop + Rerolls + Reserve Hull + Graze Siphon Array.
     c.startSortie({ mode: 'solo', sortie: { kind: 'campaign', threatRank: 0 } });
     const wNorm = dbg.getWorldState()!;
     let snap = dbg.getSnapshot();
@@ -2140,7 +2138,8 @@ describe('GameController Phase 1 committee regression suite', () => {
     expect(wNorm.rules.mirrorDisabled).toBe(false);
     expect(wNorm.rules.initialDraftQueue).toEqual(['boon']);
     expect(wNorm.players[0].lives).toBe(5);
-    expect(wNorm.players[0].loadout.secondaryWeaponId).toBe('wpn_rail');
+    expect(wNorm.players[0].loadout.secondaryWeaponId).toBeNull();
+    expect(wNorm.players[0].loadout.capacitorRateBonusBps).toBe(1_500);
     expect(snap.draftOffer.active).toBe(true);
     expect(snap.draftOffer.draftKind).toBe('boon');
     expect(snap.draftOffer.sharedRerollsRemaining).toBe(2);
@@ -2403,18 +2402,18 @@ describe('GameController Phase 1 committee regression suite', () => {
     await assertUntouched();
   });
 
-  it('WT3A (7): seedSaveForTest maps legacy V2 secondaryHardpointUnlocked -> mirror_dual_hardpoint & startDirectCombat supports Lv 6', async () => {
+  it('WT3A (7): seedSaveForTest maps legacy mirror_dual_hardpoint -> mirror_graze_collector & startDirectCombat supports Lv 6 single-weapon', async () => {
     await bootFresh({ disableRenderer: true });
     const dbg = window.__fireSharkerDebug!;
 
     await dbg.seedSaveForTest({
       salvage: 777,
-      secondaryHardpointUnlocked: true,
+      mirrorRanks: { mirror_dual_hardpoint: 1 } as unknown as Partial<SquadronSaveV3['mirrorRanks']>,
     });
     const persisted = await dbg.getPersistedSaveForTest();
     expect(persisted?.schemaVersion).toBe(3);
     expect(persisted?.salvage).toBe(777);
-    expect(persisted?.mirrorRanks.mirror_dual_hardpoint).toBe(1);
+    expect(persisted?.mirrorRanks.mirror_graze_collector).toBe(1);
 
     dbg.startDirectCombat({
       mode: 'solo',
@@ -2426,7 +2425,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     const w = dbg.getWorldState()!;
     expect(w.players[0].weaponLevel).toBe(6);
     expect(w.players[0].loadout.primaryWeaponId).toBe('wpn_rail');
-    expect(w.players[0].loadout.secondaryWeaponId).toBe('wpn_seeker');
+    expect(w.players[0].loadout.secondaryWeaponId).toBeNull();
   });
 
   it('WT3-Rem P1-1: contract_purist_run forces MK-I (chassis_balanced) & mirrorDisabled in both arm/equip orders (solo + co-op) without mutating saved Hangar loadouts', async () => {
@@ -2439,11 +2438,11 @@ describe('GameController Phase 1 committee regression suite', () => {
       unlockedAirframes: ['chassis_balanced', 'chassis_interceptor'],
       mirrorRanks: {
         mirror_vanguard_drop: 1,
-        mirror_dual_hardpoint: 1,
+        mirror_graze_collector: 1,
         mirror_reserve_hull: 2,
       },
-      p1Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_spread', secondaryWeaponId: 'wpn_rail' },
-      p2Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_flame', secondaryWeaponId: 'wpn_beam' },
+      p1Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_spread', secondaryWeaponId: null },
+      p2Loadout: { airframeId: 'chassis_balanced', primaryWeaponId: 'wpn_flame', secondaryWeaponId: null },
     });
 
     const pads: GamepadLike[] = [makePad(0)];
@@ -2884,34 +2883,32 @@ describe('GameController Phase 1 committee regression suite', () => {
     await dbg.seedSaveForTest({
       mirrorRanks: {
         ...dbg.getSnapshot().saveV3.mirrorRanks,
-        mirror_dual_hardpoint: 1,
+        mirror_graze_collector: 1,
         mirror_shield_cap: 1,
       },
       p1Loadout: {
         airframeId: 'chassis_balanced',
         primaryWeaponId: 'wpn_spread',
-        secondaryWeaponId: 'wpn_beam',
+        secondaryWeaponId: null,
       },
       contracts: { armedId: 'contract_purist_run', completedIds: [] },
       unlockedBossPractice: ['boss_s1_colossus'],
     });
 
-    // Launch Boss Practice overriding primary to wpn_rail (over saved wpn_spread/wpn_beam) while Purist is armed in Hangar.
+    // Launch Boss Practice overriding primary to wpn_rail (over saved wpn_spread) while Purist is armed in Hangar.
     c.startSortie({
       mode: 'solo',
       p1PrimaryWeapon: 'wpn_rail',
       sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 2 },
     });
     const w = dbg.getWorldState()!;
-    // Swap to secondary (wpn_beam) -> primaryWeaponId MUST remain wpn_rail (not stale saved wpn_spread!).
-    w.players[0].activeWeaponSlot = 1;
     internal.stepWorldOnce(w, 0, 0);
     internal.stepWorldOnce(w, 0, 0);
     const snap = dbg.getSnapshot();
-    expect(snap.pilots[0].activeWeaponId).toBe('wpn_beam');
+    expect(snap.pilots[0].activeWeaponId).toBe('wpn_rail');
     expect(snap.pilots[0].primaryWeaponId).toBe('wpn_rail');
-    expect(snap.pilots[0].activeWeaponSlot).toBe(1);
-    expect(snap.pilots[0].secondaryWeaponId).toBe('wpn_beam');
+    expect(snap.pilots[0].activeWeaponSlot).toBe(0);
+    expect(snap.pilots[0].secondaryWeaponId).toBeNull();
     // Boss Practice keeps Mirror enabled -> minChargeRechargeTicks MUST be 1,920 (32s), not 2,400 (40s)!
     expect(snap.pilots[0].minChargeRechargeTicks).toBe(1_920);
   });

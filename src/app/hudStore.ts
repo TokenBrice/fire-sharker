@@ -472,7 +472,7 @@ export function createEmptyPilotHud(pilot: 0 | 1): PilotHudSnapshot {
     chargeMintCooldownTicks: 0,
     activeWeaponId: 'wpn_spread',
     activeEvolutionId: null,
-    secondaryWeaponId: 'wpn_flame',
+    secondaryWeaponId: null,
     weaponLevel: 1,
     maxWeaponLevel: 6,
     pProgress: 0,

@@ -358,7 +358,7 @@ export function resolvePlayerLoadout(
 /* v0.4 Mirror of Night V3 bit-packing & loadout resolution            */
 /* ------------------------------------------------------------------ */
 
-/** Upper bits of `ResolvedPilotLoadout.flags` (bits 16..28, disjoint from LOADOUT_FLAG 0..12). */
+/** Upper bits of `ResolvedPilotLoadout.flags` (bits 16..29, disjoint from LOADOUT_FLAG 0..12). */
 const MIRROR_FLAG_V3 = 1 << 16;
 const MIRROR_RESERVE_HULL_SHIFT = 17; // 2 bits (0..2)
 const MIRROR_SHIELD_CAP_R1_BIT = 1 << 19; // 1 bit (40s -> 32s min recharge)
@@ -367,7 +367,11 @@ const MIRROR_DUO_RESONANCE_SHIFT = 22; // 2 bits (0..2)
 const MIRROR_TRACTOR_SHIFT = 24; // 2 bits (0..2)
 const MIRROR_VANGUARD_DROP_BIT = 1 << 26; // 1 bit
 const MIRROR_REROLLS_SHIFT = 27; // 2 bits (0..3)
+const MIRROR_GRAZE_COLLECTOR_BIT = 1 << 29; // 1 bit (+4 px graze ring & +15% Capacitor rate)
 
+/** `mirror_graze_collector` R1 bonuses (+4 px graze ring, +15% Capacitor charge rate). */
+export const MIRROR_GRAZE_COLLECTOR_RADIUS_FX = 1_024;
+export const MIRROR_GRAZE_COLLECTOR_CAP_BPS = 1_500;
 /** Shield-cap R1 reduces V4 minimum shield recharge from 40 s (2,400t) to 32 s (1,920t). */
 export const MIRROR_SHIELD_CAP_R1_RECHARGE_TICKS = 1_920;
 /** Passive pickup magnet radii for `mirror_tractor_array` Ranks 1 & 2 (28 px / 44 px). */
@@ -383,7 +387,8 @@ const MIRROR_REQUISITION_STEP_BPS = 1_000;
 const MIRROR_DUO_RESONANCE_STEP_BPS = 1_000;
 
 export interface MirrorRunBonuses {
-  readonly dualHardpoint: boolean;
+  readonly grazeRadiusBonusFx: number;
+  readonly capacitorRateBonusBps: number;
   readonly extraLives: number;
   readonly minChargeRechargeTicks: number;
   readonly extraShieldCharges: number;
@@ -412,7 +417,7 @@ export function computeMirrorRunBonuses(
   mirrorRanks: Readonly<Partial<Record<MirrorNodeId, number>>>,
   mirrorDisabled = false,
 ): MirrorRunBonuses {
-  const dual = mirrorRank(mirrorRanks, 'mirror_dual_hardpoint', mirrorDisabled);
+  const grazeCollector = mirrorRank(mirrorRanks, 'mirror_graze_collector', mirrorDisabled);
   const reserve = mirrorRank(mirrorRanks, 'mirror_reserve_hull', mirrorDisabled);
   const shieldCap = mirrorRank(mirrorRanks, 'mirror_shield_cap', mirrorDisabled);
   const rerolls = mirrorRank(mirrorRanks, 'mirror_rerolls', mirrorDisabled);
@@ -424,7 +429,8 @@ export function computeMirrorRunBonuses(
   const ordnance = mirrorRank(mirrorRanks, 'mirror_ordnance_bay', mirrorDisabled);
 
   return {
-    dualHardpoint: dual >= 1,
+    grazeRadiusBonusFx: grazeCollector >= 1 ? MIRROR_GRAZE_COLLECTOR_RADIUS_FX : 0,
+    capacitorRateBonusBps: grazeCollector >= 1 ? MIRROR_GRAZE_COLLECTOR_CAP_BPS : 0,
     extraLives: reserve,
     minChargeRechargeTicks: shieldCap >= 1 ? MIRROR_SHIELD_CAP_R1_RECHARGE_TICKS : MIN_CHARGE_RECHARGE_TICKS_V4,
     extraShieldCharges: shieldCap >= 2 ? 1 : 0,
@@ -441,6 +447,11 @@ export function computeMirrorRunBonuses(
 
 export function isMirrorV3Loadout(loadout: ResolvedPilotLoadout): boolean {
   return (loadout.flags & MIRROR_FLAG_V3) !== 0;
+}
+
+export function mirrorGrazeRadiusBonusFx(loadout: ResolvedPilotLoadout, mirrorDisabled = false): number {
+  if (mirrorDisabled || !isMirrorV3Loadout(loadout)) return 0;
+  return (loadout.flags & MIRROR_GRAZE_COLLECTOR_BIT) !== 0 ? MIRROR_GRAZE_COLLECTOR_RADIUS_FX : 0;
 }
 
 export function mirrorReserveHullBonus(loadout: ResolvedPilotLoadout, mirrorDisabled = false): number {
@@ -529,11 +540,12 @@ export function resolvePilotLoadoutV3(
   flags |= (tractorRank & 0x3) << MIRROR_TRACTOR_SHIFT;
   if (bonuses.vanguardDrop) flags |= MIRROR_VANGUARD_DROP_BIT;
   flags |= (rerollRank & 0x3) << MIRROR_REROLLS_SHIFT;
+  if (bonuses.grazeRadiusBonusFx > 0) flags |= MIRROR_GRAZE_COLLECTOR_BIT;
 
   if (bonuses.tractorRadiusFx > 0) flags |= LOADOUT_FLAG.MEDAL_TRACTOR;
 
   let maxShieldCharges = airframe.maxShieldCharges + bonuses.extraShieldCharges;
-  let capacitorRateBonusBps = airframe.capacitorRateBonusBps;
+  let capacitorRateBonusBps = airframe.capacitorRateBonusBps + bonuses.capacitorRateBonusBps;
   if (loadout.airframeId === PHANTOM_AIRFRAME) {
     maxShieldCharges = 1;
     capacitorRateBonusBps = minInt(0, capacitorRateBonusBps);
@@ -551,12 +563,8 @@ export function resolvePilotLoadoutV3(
       ? scaleBps(airframe.focusSpeedFx, BPS_ONE + bonuses.moveSpeedBonusBps)
       : airframe.focusSpeedFx;
 
-  const secondaryWeaponId: WeaponId | null =
-    bonuses.dualHardpoint &&
-    loadout.secondaryWeaponId !== null &&
-    loadout.secondaryWeaponId !== loadout.primaryWeaponId
-      ? loadout.secondaryWeaponId
-      : null;
+  // Single focused weapon per sortie (v0.4+): V3 sorties never mount a secondary weapon.
+  const secondaryWeaponId: WeaponId | null = null;
 
   const maxBombs = maxInt(1, airframe.maxBombs + bonuses.extraBombs);
   const startingBombs = minInt(maxBombs, airframe.startingBombs + bonuses.extraBombs);
