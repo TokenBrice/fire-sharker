@@ -78,6 +78,15 @@ import { bakeEnemySprites2x } from './bakery/enemies';
 import { bakeSector2Enemies2x, bakeSector3Enemies2x, bakeSector4Enemies2x } from './bakery/enemiesS2S4';
 import { bakeSector5Enemies2x, bakeSector6Enemies2x } from './bakery/enemiesS5S6';
 import {
+  HEAVY_CRUISER_TURRET_SOCKETS_2X,
+  HEAVY_LANDSHIP_TURRET_SOCKETS_2X,
+  HEAVY_SPRITE_IDS,
+  HEAVY_SPRITE_SIZES_2X,
+  HEAVY_TURRET_PIVOT_2X,
+  bakeHeavySprites2x,
+  type HeavySpriteId,
+} from './bakery/enemiesHeavy';
+import {
   bakeSector2Props2x,
   bakeSector3Props2x,
   bakeSector4Props2x,
@@ -122,6 +131,11 @@ export {
   BOSS_S6_HULL_SIZE_2X,
   BOSS_S6_SCAR_SIZE_2X,
   BOSS_S6_THRUSTER_SIZE_2X,
+  HEAVY_CRUISER_TURRET_SOCKETS_2X,
+  HEAVY_LANDSHIP_TURRET_SOCKETS_2X,
+  HEAVY_SPRITE_IDS,
+  HEAVY_SPRITE_SIZES_2X,
+  HEAVY_TURRET_PIVOT_2X,
   airframeSpriteId,
   bakeAirframeLivery2x,
   bankSideScale,
@@ -133,6 +147,7 @@ export {
   type BankIdx,
   type BankSuffix,
   type BankTransform,
+  type HeavySpriteId,
   type PilotIndex,
 };
 
@@ -480,6 +495,17 @@ export const CORE_SPRITE_IDS = [
   'ordnance_missile',
   'ordnance_mine',
   'ordnance_heavy_rocket',
+  // L1/L2/L3 — v0.6 Toaplan Heavy Set-Pieces, Destructible Landmarks & Ruined Husks (9; Core so every
+  // core sector AND every Classic ROM stage resolves them without a sector-pack miss)
+  'enemy_heavy_landship',
+  'enemy_heavy_cruiser',
+  'enemy_super_bomber',
+  'enemy_heavy_turret',
+  'enemy_destructible_hangar',
+  'enemy_destructible_bridge',
+  'husk_heavy_landship',
+  'husk_destructible_hangar',
+  'husk_destructible_bridge',
   // L4/L5 — v0.5 Five-Weapon Arsenal (Lv 1–6), 15 Tiered Muzzles & 11 Target-Burn / Impact Coronas
   'shot_flame_lv1',
   'shot_flame_lv2',
@@ -888,6 +914,7 @@ export function bakeCoreSprites(opts?: { readonly includeNormals?: boolean }): M
     bakeAirframeSprites2x({ includeNormals }),
     bakeHighTierWingPods2x({ includeNormals }),
     bakeEnemySprites2x({ includeNormals, onlyIds: CORE_ENEMY_IDS }),
+    bakeHeavySprites2x({ includeNormals }),
     bakeWeaponSprites2x(),
     bakeTerrainAndFxSprites2x({
       includeNormals,
@@ -1136,6 +1163,7 @@ function buildAllSprites(includeNormals: boolean): Map<SpriteId, RawBakedSprite>
     bakeAirframeSprites2x({ includeNormals }),
     bakeHighTierWingPods2x({ includeNormals }),
     bakeEnemySprites2x({ includeNormals }),
+    bakeHeavySprites2x({ includeNormals }),
     bakeBossS1Sprites2x({ includeNormals }),
     bakeBossS2Sprites2x({ includeNormals }),
     bakeSector2Enemies2x({ includeNormals }),
