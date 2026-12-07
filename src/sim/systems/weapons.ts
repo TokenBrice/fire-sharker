@@ -1,11 +1,13 @@
 /**
  * Step weapons: 5-weapon Lv 1-6 firing (Cyan Storm Fan, Shark Plasma Torch,
  * Emerald Prism Laser, Volt-Seeker Swarm, 1989 Fire Shark Flamer), 30 Weapon Hammers,
- * base FOCUS stances across all 5 weapons, proportional zero-dead-pip substep scaling,
+ * ZERO weapon-narrowing FOCUS (INPUT_BIT.FOCUS is purely the Precision Dodge movement
+ * hold handled in movement.ts), proportional zero-dead-pip substep scaling,
  * Sponsor Boon cadence/damage hooks, exact fractional Cryo chill cooldown, victory
- * ceasefire, Seeker Angle1024 homing with terminal snap & smart boss targeting,
- * Spread wall-bank ricochet, legacy V2 Wingman modules, and all 3 simultaneous v0.4
- * Swarm Boons (Flank Turrets, Micro-Missile Pod, Point-Defense Drone).
+ * ceasefire, Seeker on-screen acquisition + Angle1024 homing with 12t launch coast,
+ * terminal snap & smart boss targeting, Spread wall-bank ricochet, legacy V2 Wingman
+ * modules, and all 3 simultaneous v0.4 Swarm Boons (Flank Turrets, Micro-Missile Pod,
+ * Point-Defense Drone).
  */
 import {
   HAMMER_FLAG,
@@ -40,7 +42,6 @@ import {
 } from '@sim/constants';
 import {
   ANGLE_UP,
-  absInt,
   clampInt,
   divTrunc,
   fanOffset,
@@ -63,15 +64,9 @@ import { isBossCoreUid } from './boss';
 
 /** `rf_spread_choke`: legacy Cyan Chevron choke (75% spread). */
 const SPREAD_CHOKE_ANG_BPS = 7_500;
-/** Base `wpn_spread` FOCUS stance: 35% Ballistic Choke. */
-const SPREAD_FOCUS_CHOKE_BPS = 3_500;
 /** `ham1_flame_jet_lance`: narrows Flame plumes to 50% spread. */
 const FLAME_JET_LANCE_SPREAD_BPS = 5_000;
-/** Base `wpn_flame` FOCUS stance: 45% Afterburner Lance cone (floor >= 25% with Jet Lance). */
-const FLAME_FOCUS_SPREAD_BPS = 4_500;
 const FLAME_MIN_SPREAD_BPS = 2_500;
-/** Base `wpn_beam` FOCUS stance: 35% Prism Fusion lateral offset collapse. */
-const BEAM_FOCUS_OFFSET_BPS = 3_500;
 
 /** 1989 Fire Shark Flamer Hammer constants. */
 const FLAMER_HYDRA_PERIOD_TICKS = 100;
@@ -80,19 +75,28 @@ const FLAMER_HYDRA_SPARK_SPEED_FX = 1_792;
 const FLAMER_TWIN_CORE_ARMOR_PEN_BPS = 2_000; // 20% armorPenBps on e.armorBps
 const FLAMER_SOLAR_CROWN_INTERVAL = 8; // Every 8th volley launches Supernova Crown
 
-/** Volt-Seeker Swarm speeds, pod offset, FOCUS arc, steering rates & terminal snap. */
+/** Volt-Seeker Swarm speeds, pod offset, steering rates, acquisition window & terminal snap. */
 const SEEKER_MICRO_SPEED_FX = 1_920; // 7.5 px/t
 const SEEKER_CRUISE_SPEED_FX = 1_664; // 6.5 px/t
 const SEEKER_WING_POD_OFFSET_X_FX = 3_072; // +/-12 px lateral wing-pod launch
-const SEEKER_FOCUS_SPREAD_BPS = 7_000; // 70% launch arc on Focus
 const SEEKER_BASE_TURN_ANG = 22;
-const SEEKER_FOCUS_TURN_ANG = 32;
 const SEEKER_SALVO_BONUS_TURN_ANG = 8;
 const SEEKER_TERMINAL_SNAP_AGE = 16;
 const SEEKER_TERMINAL_SNAP_TURN_ANG = 12;
 const SEEKER_RETARGET_TICKS = 4;
 const SEEKER_BREACH_ARMOR_PEN_BPS = 2_500;
 const SEEKER_PROXIMITY_SPEED_BPS = 12_500;
+/** `ham2_seeker_focus_overclock` "Volley Overclock": passive +16% fire cadence (cd=8 -> ~6.9t via accumulator). */
+const SEEKER_VOLLEY_OVERCLOCK_BPS = 1_600;
+/** `ham1_beam_refraction`: fixed +/-7 deg (40 Ang total fan) slim flanking prism beams, always active. */
+const BEAM_REFRACTION_SPREAD_ANG = 40;
+/** `ham2_spread_wide_sweep`: each flanking dart is capped at 10% of the tier volley (+20% emitted DPS max). */
+const SPREAD_WIDE_SWEEP_DART_BPS = 1_000;
+/** Homing only acquires foes that are already on screen (36 px below the top edge, 8 px side/bottom margins). */
+const SEEKER_MIN_ACQUIRE_Y_FX = 9_216; // 36 px
+const SEEKER_ACQUIRE_MARGIN_FX = 2_048; // 8 px
+/** Freshly launched primary missiles coast straight along their wing-pod fan angle before homing engages. */
+const SEEKER_LAUNCH_COAST_TICKS = 12;
 
 /** Wall-bank margin for `ham1_spread_ricochet` (4 px). */
 const WALL_BANK_MARGIN_FX = 1_024;
@@ -185,7 +189,15 @@ function isCoreArmoredForSeeker(world: WorldState, e: EnemySlot): boolean {
 
 function isEligibleSeekerTarget(world: WorldState, e: EnemySlot, allowBoss: boolean): boolean {
   if (!e.active || e.hpSub <= 0) return false;
-  if (e.x < 0 || e.x > PLAYFIELD_W_FX || e.y < 0 || e.y > PLAYFIELD_H_FX) return false;
+  // On-screen acquisition only: never spawn-camp foes still above the top edge or hugging the playfield border.
+  if (
+    e.y < SEEKER_MIN_ACQUIRE_Y_FX ||
+    e.x < SEEKER_ACQUIRE_MARGIN_FX ||
+    e.x > PLAYFIELD_W_FX - SEEKER_ACQUIRE_MARGIN_FX ||
+    e.y > PLAYFIELD_H_FX - SEEKER_ACQUIRE_MARGIN_FX
+  ) {
+    return false;
+  }
   if (e.bossPartId === null) {
     return e.shutterOpen;
   }
@@ -201,15 +213,10 @@ function isEligibleSeekerTarget(world: WorldState, e: EnemySlot, allowBoss: bool
  * Selects a deterministic homing target for `wpn_seeker` (and Swarm Boon missiles).
  *  - Skips boss cores with `coreArmoredAtTickStart === true` while group hardpoints live.
  *  - When multiple unarmored boss cores live (S4 Twin-Hull), prefers the lowest-HP unarmored core.
- *  - When `focusHeld === true`: hard-locks the single target nearest the pilot's nose axis.
- *  - When `focusHeld === false`: round-robins deterministically across visible eligible foes.
+ *  - Round-robins deterministically across on-screen eligible foes (zero FOCUS nose-axis override).
  */
 function findSeekerTarget(
   world: WorldState,
-  originX: number,
-  originY: number,
-  noseX: number,
-  focusHeld: boolean,
   rrIndex: number,
   excludeUid = -1,
   allowBoss = true,
@@ -243,23 +250,6 @@ function findSeekerTarget(
     return lowest;
   }
 
-  if (focusHeld) {
-    let best: EnemySlot = eligible[0]!;
-    let bestAxis = absInt(best.x - noseX);
-    let bestDistSq = (best.x - originX) * (best.x - originX) + (best.y - originY) * (best.y - originY);
-    for (let i = 1; i < eligible.length; i++) {
-      const e = eligible[i]!;
-      const axis = absInt(e.x - noseX);
-      const distSq = (e.x - originX) * (e.x - originX) + (e.y - originY) * (e.y - originY);
-      if (axis < bestAxis || (axis === bestAxis && distSq < bestDistSq)) {
-        best = e;
-        bestAxis = axis;
-        bestDistSq = distSq;
-      }
-    }
-    return best;
-  }
-
   const pick = ((rrIndex % eligible.length) + eligible.length) % eligible.length;
   return eligible[pick]!;
 }
@@ -272,8 +262,13 @@ function findEligibleSeekerByUid(world: WorldState, uid: number, allowBoss = tru
   return null;
 }
 
-/** Deterministic Angle1024 angular steering for `wpn_seeker` + wall-bank reflection for `ham1_spread_ricochet`. */
-function stepSeekerAndRicochetShots(world: WorldState, held: readonly [number, number]): void {
+/**
+ * Deterministic Angle1024 angular steering for `wpn_seeker` + wall-bank reflection for `ham1_spread_ricochet`.
+ * Freshly launched primary missiles (`isShrapnel === false`, `ageTicks < SEEKER_LAUNCH_COAST_TICKS`) fly straight
+ * along their wing-pod fan angle; retargeting and steering only engage once the coast has elapsed.
+ * Rebound shrapnel seekers (`isShrapnel`) home immediately.
+ */
+function stepSeekerAndRicochetShots(world: WorldState): void {
   for (const shot of world.pools.playerShots) {
     if (!shot.active) continue;
 
@@ -297,24 +292,23 @@ function stepSeekerAndRicochetShots(world: WorldState, held: readonly [number, n
     }
 
     if (shot.isWingman || shot.turnRateAng <= 0) continue;
+    if (shot.retargetTimerTicks > 0) shot.retargetTimerTicks -= 1;
+    // Launch coast: arc outward along the wing-pod fan angle for 12t before homing may retarget or steer
+    // (the spawn-time retarget timer counts the coast down so acquisition engages right as it ends).
+    if (!shot.isShrapnel && shot.ageTicks < SEEKER_LAUNCH_COAST_TICKS) continue;
 
     const owner = world.players[shot.pilot];
-    const focusHeld = (held[shot.pilot] & INPUT_BIT.FOCUS) !== 0;
     const instantRelock = (shot.hammerFlags & HAMMER_FLAG.SEEKER_MACROSS) !== 0;
     // Non-boss-damaging shrapnel seekers (e.g. Swarm Echo rebound) never lock onto boss parts.
     const allowBoss = !shot.isShrapnel;
 
     let target = findEligibleSeekerByUid(world, shot.homingTargetUid, allowBoss);
-    if (shot.retargetTimerTicks > 0) shot.retargetTimerTicks -= 1;
-    const needRetarget =
-      shot.retargetTimerTicks <= 0 ||
-      (instantRelock && target === null) ||
-      (focusHeld && shot.retargetTimerTicks <= 0);
+    const needRetarget = shot.retargetTimerTicks <= 0 || (instantRelock && target === null);
     if (needRetarget) {
       shot.retargetTimerTicks = SEEKER_RETARGET_TICKS;
-      if (focusHeld || target === null) {
+      if (target === null) {
         const rr = getSentinel(owner, SEEKER_RR_SENTINEL_ID);
-        target = findSeekerTarget(world, shot.x, shot.y, owner.x, focusHeld, rr, -1, allowBoss);
+        target = findSeekerTarget(world, rr, -1, allowBoss);
         setSentinel(owner, SEEKER_RR_SENTINEL_ID, rr + 1);
         shot.homingTargetUid = target !== null ? target.uid : -1;
       }
@@ -325,9 +319,8 @@ function stepSeekerAndRicochetShots(world: WorldState, held: readonly [number, n
       let diff = (desiredAng - shot.angleAng) & ANGLE_MASK;
       if (diff >= 512) diff -= 1024;
       const salvoBonus = (shot.hammerFlags & HAMMER_FLAG.SEEKER_SALVO) !== 0 ? SEEKER_SALVO_BONUS_TURN_ANG : 0;
-      const liveBaseTurn = (focusHeld ? SEEKER_FOCUS_TURN_ANG : SEEKER_BASE_TURN_ANG) + salvoBonus;
       const terminalSnap = shot.ageTicks >= SEEKER_TERMINAL_SNAP_AGE ? SEEKER_TERMINAL_SNAP_TURN_ANG : 0;
-      const effectiveTurnRate = liveBaseTurn + terminalSnap;
+      const effectiveTurnRate = SEEKER_BASE_TURN_ANG + salvoBonus + terminalSnap;
       const step = clampInt(diff, -effectiveTurnRate, effectiveTurnRate);
       shot.angleAng = (shot.angleAng + step) & ANGLE_MASK;
       const baseSpeed = shot.shotClass === 3 ? SEEKER_CRUISE_SPEED_FX : SEEKER_MICRO_SPEED_FX;
@@ -354,7 +347,7 @@ export function spawnReboundSeeker(
   if (index === -1) return;
   const shot = world.pools.playerShots[index] as PlayerShotSlot;
   // Swarm Echo rebound seekers are shrapnel (non-boss-damaging) so never lock onto boss parts.
-  const target = findSeekerTarget(world, fromX, fromY, p.x, false, 0, killedUid, false);
+  const target = findSeekerTarget(world, 0, killedUid, false);
   const ang = target !== null ? (fxAtan2(target.y - fromY, target.x - fromX) & ANGLE_MASK) : ANGLE_UP;
   const speedFx = hasActiveHammer(p.hammers, 'wpn_seeker', 'ham2_seeker_proximity_fuse')
     ? scaleBps(SEEKER_MICRO_SPEED_FX, SEEKER_PROXIMITY_SPEED_BPS)
@@ -395,7 +388,7 @@ export function spawnBarrageProtocolSalvo(world: WorldState, p: PlayerState): vo
   const weaponId = activeWeapon(p);
   const syncBps = getActiveBoonValue(p.boons, 'boon_swarm_wingman_sync');
   const dmg = scaleBps(SWARM_MISSILE_BASE_DMG_SUB, BPS_ONE + syncBps);
-  const target = findSeekerTarget(world, p.x, p.y, p.x, false, 0);
+  const target = findSeekerTarget(world, 0);
   const offsets: readonly number[] = [-SWARM_MISSILE_POD_OFFSET_X_FX, 0, SWARM_MISSILE_POD_OFFSET_X_FX];
   for (let i = 0; i < offsets.length; i++) {
     const index = allocPlayerShot(world);
@@ -438,16 +431,11 @@ export function spawnBarrageProtocolSalvo(world: WorldState, p: PlayerState): vo
 /* Primary / Secondary Weapon Firing                                   */
 /* ------------------------------------------------------------------ */
 
-function computeEffectiveCooldown(
-  world: WorldState,
-  p: PlayerState,
-  baseCooldown: number,
-  weaponId: WeaponId,
-  focusHeld: boolean,
-): number {
+function computeEffectiveCooldown(world: WorldState, p: PlayerState, baseCooldown: number, weaponId: WeaponId): number {
   let cd = baseCooldown;
 
-  // Cadence boosts (`boon_inferno_blazing_overdrive` during active medal/graze streak or rolling kill window & `ham2_seeker_focus_overclock`).
+  // Cadence boosts (`boon_inferno_blazing_overdrive` during active medal/graze streak or rolling kill window
+  // & passive `ham2_seeker_focus_overclock` "Volley Overclock" +16% on wpn_seeker, zero FOCUS check).
   let speedUpBps = 0;
   const overdriveBps = getActiveBoonValue(p.boons, 'boon_inferno_blazing_overdrive');
   const hasOverdriveStreak =
@@ -457,11 +445,11 @@ function computeEffectiveCooldown(
   if (overdriveBps > 0 && hasOverdriveStreak) {
     speedUpBps += minInt(overdriveBps, 2_000);
   }
-  if (focusHeld && weaponId === 'wpn_seeker' && hasActiveHammer(p.hammers, 'wpn_seeker', 'ham2_seeker_focus_overclock')) {
-    speedUpBps += 2_000;
+  if (weaponId === 'wpn_seeker' && hasActiveHammer(p.hammers, 'wpn_seeker', 'ham2_seeker_focus_overclock')) {
+    speedUpBps += SEEKER_VOLLEY_OVERCLOCK_BPS;
   }
   if (speedUpBps > 0) {
-    // Fractional reduction: e.g. +20% cadence -> cooldown * (10_000 / 12_000) via accumulator.
+    // Fractional reduction: e.g. +16% cadence -> cooldown * (10_000 / 11_600) via accumulator.
     const savedBps = divTrunc(cd * speedUpBps * BPS_ONE, BPS_ONE + speedUpBps);
     let accum = getSentinel(p, CADENCE_ACCUM_SENTINEL_ID) + savedBps;
     const wholeSaved = divTrunc(accum, BPS_ONE);
@@ -489,12 +477,11 @@ function fireWeapon(
   p: PlayerState,
   weaponId: WeaponId,
   evolutionId: EvolutionId | null,
-  focusHeld: boolean,
   registry: ContentRegistry,
 ): void {
   const weaponDef = registry.weapons[weaponId];
   const tierDef = getWeaponTier(weaponDef, p.weaponLevel);
-  p.fireCooldownTicks = computeEffectiveCooldown(world, p, tierDef.cooldownTicks, weaponId, focusHeld);
+  p.fireCooldownTicks = computeEffectiveCooldown(world, p, tierDef.cooldownTicks, weaponId);
   const evolution: EvolutionDef | undefined = evolutionId === null ? undefined : registry.evolutions[evolutionId];
   const masteryBps = activeMasteryBps(p);
 
@@ -629,7 +616,6 @@ function fireWeapon(
       extraPierce,
       ordnanceBreaker,
       choke,
-      focusHeld,
       volleyHammerFlags,
       flamerTickForVolley,
       isSuperCrownVolley,
@@ -639,14 +625,17 @@ function fireWeapon(
   if (weaponId === 'wpn_flamer') {
     // `ham1_flamer_hydra_sweep`: shed periodic non-boss flanking ember micro-darts (0 boss dmg).
     if ((hammerFlags & HAMMER_FLAG.FLAMER_HYDRA_SWEEP) !== 0 && p.flamerVolleyCounter % 3 === 0) {
-      spawnFlamerHydraSparks(world, p, tierDef, flamerTickForVolley, dmgBps, focusHeld, volleyHammerFlags);
+      spawnFlamerHydraSparks(world, p, tierDef, flamerTickForVolley, dmgBps, volleyHammerFlags);
     }
     p.flamerTick += tierDef.cooldownTicks;
   }
 
-  // `ham2_spread_wide_sweep`: +2 flanking darts at outer fan angle.
+  // `ham2_spread_wide_sweep`: +2 flanking darts at the outer fan angle, each capped at 10% of the tier volley
+  // (<= +20% emitted DPS, strictly inside the <= 1.35x Hammer cap across Lv 1-6).
   if (weaponId === 'wpn_spread' && (hammerFlags & HAMMER_FLAG.SPREAD_WIDE_SWEEP) !== 0) {
     const outer = tierDef.emitters[tierDef.emitters.length - 1]!;
+    let tierTotalDmgSub = 0;
+    for (const em of tierDef.emitters) tierTotalDmgSub += em.damageSub * em.count;
     spawnEmitterShots(
       world,
       p,
@@ -654,19 +643,23 @@ function fireWeapon(
       evolutionId,
       tierDef,
       tierHardRangeCapFx,
-      { ...outer, count: 2, spreadAng: minInt(280, outer.spreadAng + 24) },
+      {
+        ...outer,
+        damageSub: minInt(outer.damageSub, scaleBps(tierTotalDmgSub, SPREAD_WIDE_SWEEP_DART_BPS)),
+        count: 2,
+        spreadAng: minInt(280, outer.spreadAng + 24),
+      },
       dmgBps,
       extraPierce,
       ordnanceBreaker,
       choke,
-      focusHeld,
       volleyHammerFlags,
       flamerTickForVolley,
       false,
     );
   }
 
-  // `ham1_beam_refraction`: +/-12 deg (+/-34 Ang) slim flanking beams collapsing inward on FOCUS (<= 1.35x across Lv 1-6).
+  // `ham1_beam_refraction`: fixed +/-7 deg slim flanking prism beams, always active (<= 1.35x across Lv 1-6).
   if (weaponId === 'wpn_beam' && (hammerFlags & HAMMER_FLAG.BEAM_REFRACTION) !== 0) {
     const coreEmitter = tierDef.emitters[0]!;
     let tierTotalDmgSub = 0;
@@ -683,7 +676,7 @@ function fireWeapon(
         damageSub: refrDmg,
         speedFx: coreEmitter.speedFx,
         count: 2,
-        spreadAng: focusHeld ? 16 : 68,
+        spreadAng: BEAM_REFRACTION_SPREAD_ANG,
         muzzleOffsetFx: 0,
         offsetXFx: 0,
         hitboxRadiusFx: 512,
@@ -696,7 +689,6 @@ function fireWeapon(
       extraPierce,
       ordnanceBreaker,
       false,
-      focusHeld,
       volleyHammerFlags,
       flamerTickForVolley,
       false,
@@ -725,7 +717,6 @@ function fireWeapon(
       extraPierce,
       ordnanceBreaker,
       false,
-      focusHeld,
       volleyHammerFlags,
       flamerTickForVolley,
       false,
@@ -745,7 +736,6 @@ function computeFlamerSweepOffsetAng(
   tierDef: WeaponTierDef,
   emitter: ProjectileEmitterDef,
   flamerTick: number,
-  focusHeld: boolean,
   hammerFlags: number,
 ): number {
   const basePeriod = tierDef.sweepPeriodTicks ?? 150;
@@ -754,9 +744,9 @@ function computeFlamerSweepOffsetAng(
   const phaseOffset = (emitter.sweepPhaseTicks ?? 0) > 0 ? half : 0;
   const cyc = (flamerTick + phaseOffset) % period;
   const tri = cyc < half ? cyc : period - cyc;
-  const a0 = focusHeld ? (emitter.focusStartAng ?? 8) : (emitter.sweepStartAng ?? 22);
-  let a1 = focusHeld ? (emitter.focusEndAng ?? 30) : (emitter.sweepEndAng ?? 171);
-  if (!focusHeld && (hammerFlags & HAMMER_FLAG.FLAMER_HYDRA_SWEEP) !== 0) {
+  const a0 = emitter.sweepStartAng ?? 22;
+  let a1 = emitter.sweepEndAng ?? 171;
+  if ((hammerFlags & HAMMER_FLAG.FLAMER_HYDRA_SWEEP) !== 0) {
     a1 += FLAMER_HYDRA_EXTRA_ANG;
   }
   return a0 + divTrunc(tri * (a1 - a0), maxInt(1, half));
@@ -769,17 +759,12 @@ function spawnFlamerHydraSparks(
   tierDef: WeaponTierDef,
   flamerTick: number,
   dmgBps: number,
-  focusHeld: boolean,
   hammerFlags: number,
 ): void {
   const coreEm = tierDef.emitters[0]!;
   const sideEm = tierDef.emitters.find((em) => (em.sweepSide ?? 0) !== 0);
   const offAng =
-    sideEm !== undefined
-      ? computeFlamerSweepOffsetAng(tierDef, sideEm, flamerTick, focusHeld, hammerFlags)
-      : focusHeld
-        ? 24
-        : 120;
+    sideEm !== undefined ? computeFlamerSweepOffsetAng(tierDef, sideEm, flamerTick, hammerFlags) : 120;
   const sparkDmg = scaleBps(scaleBps(coreEm.damageSub, 3_500), dmgBps);
   for (const side of [-1, 1] as const) {
     const idx = allocPlayerShot(world);
@@ -826,36 +811,22 @@ function spawnEmitterShots(
   extraPierce: number,
   ordnanceBreaker: boolean,
   choke: boolean,
-  focusHeld: boolean,
   hammerFlags: number,
   flamerTick: number,
   isSuperCrownVolley: boolean,
 ): void {
   let spreadAng = emitter.spreadAng;
-  let offsetXFx = emitter.offsetXFx ?? 0;
+  const offsetXFx = emitter.offsetXFx ?? 0;
 
   if (weaponId === 'wpn_spread') {
     if (choke) spreadAng = scaleBps(spreadAng, SPREAD_CHOKE_ANG_BPS);
-    if (focusHeld) spreadAng = scaleBps(spreadAng, SPREAD_FOCUS_CHOKE_BPS);
   } else if (weaponId === 'wpn_flame') {
     let flameSpreadBps = BPS_ONE;
     if ((hammerFlags & HAMMER_FLAG.FLAME_JET_LANCE) !== 0) {
       flameSpreadBps = scaleBps(flameSpreadBps, FLAME_JET_LANCE_SPREAD_BPS);
     }
-    if (focusHeld) {
-      flameSpreadBps = scaleBps(flameSpreadBps, FLAME_FOCUS_SPREAD_BPS);
-      if (offsetXFx !== 0) offsetXFx = divTrunc(offsetXFx, 2);
-    }
     if (flameSpreadBps < BPS_ONE) {
       spreadAng = scaleBps(spreadAng, maxInt(FLAME_MIN_SPREAD_BPS, flameSpreadBps));
-    }
-  } else if (weaponId === 'wpn_beam') {
-    if (focusHeld && offsetXFx !== 0) {
-      offsetXFx = scaleBps(offsetXFx, BEAM_FOCUS_OFFSET_BPS);
-    }
-  } else if (weaponId === 'wpn_seeker') {
-    if (focusHeld) {
-      spreadAng = scaleBps(spreadAng, SEEKER_FOCUS_SPREAD_BPS);
     }
   }
 
@@ -886,16 +857,14 @@ function spawnEmitterShots(
   if (weaponId === 'wpn_beam' && (hammerFlags & HAMMER_FLAG.BEAM_OVERPIERCE) !== 0 && emitter.shotClass === 1) {
     effectiveDmgBps = minInt(effectiveDmgBps + 1_500, MAX_HADES_WEAPON_DMG_BPS);
   }
-  // 1989 Fire Shark Flamer core Hammers (Crown Nova +10%, Twin Core +18% & +1 pierce, Dragon Focus +22% on FOCUS).
+  // 1989 Fire Shark Flamer core Hammers (Crown Nova +10%, Twin Core +18% & +1 pierce).
+  // `ham2_flamer_dragon_focus` close-range bonus is applied on impact in combat.ts.
   if (isFlamerCore) {
     let flamerCoreBonusBps = 0;
     if ((hammerFlags & HAMMER_FLAG.FLAMER_CROWN_NOVA) !== 0) flamerCoreBonusBps += 1_000;
     if ((hammerFlags & HAMMER_FLAG.FLAMER_TWIN_CORE) !== 0) {
       flamerCoreBonusBps += 1_800;
       laneExtraPierce += 1;
-    }
-    if (focusHeld && (hammerFlags & HAMMER_FLAG.FLAMER_DRAGON_FOCUS) !== 0) {
-      flamerCoreBonusBps += 2_200;
     }
     if (flamerCoreBonusBps > 0) {
       effectiveDmgBps = minInt(effectiveDmgBps + flamerCoreBonusBps, MAX_HADES_WEAPON_DMG_BPS);
@@ -911,7 +880,12 @@ function spawnEmitterShots(
   let armorPenBps = 0;
   if (isFlamerCore && (hammerFlags & HAMMER_FLAG.FLAMER_TWIN_CORE) !== 0) {
     armorPenBps = FLAMER_TWIN_CORE_ARMOR_PEN_BPS;
-  } else if (isSeekerMissile && focusHeld && (hammerFlags & HAMMER_FLAG.SEEKER_BREACH) !== 0) {
+  } else if (
+    isSeekerMissile &&
+    (hammerFlags & HAMMER_FLAG.SEEKER_BREACH) !== 0 &&
+    // `ham1_seeker_breach`: Heavy Cruise Seekers, or every seeker at Lv 1-2 where no C3 exists.
+    ((emitter.shotClass ?? 0) === 3 || !tierDef.emitters.some((em) => em.shotClass === 3))
+  ) {
     armorPenBps = SEEKER_BREACH_ARMOR_PEN_BPS;
   }
 
@@ -921,8 +895,7 @@ function spawnEmitterShots(
   }
 
   const turnRateAng = isSeekerMissile
-    ? (focusHeld ? SEEKER_FOCUS_TURN_ANG : SEEKER_BASE_TURN_ANG) +
-      ((hammerFlags & HAMMER_FLAG.SEEKER_SALVO) !== 0 ? SEEKER_SALVO_BONUS_TURN_ANG : 0)
+    ? SEEKER_BASE_TURN_ANG + ((hammerFlags & HAMMER_FLAG.SEEKER_SALVO) !== 0 ? SEEKER_SALVO_BONUS_TURN_ANG : 0)
     : 0;
 
   const halfCount = emitter.count >> 1;
@@ -937,7 +910,7 @@ function spawnEmitterShots(
       if (flamerSide === 0) {
         ang = ANGLE_UP;
       } else {
-        const offAng = computeFlamerSweepOffsetAng(tierDef, emitter, flamerTick, focusHeld, hammerFlags);
+        const offAng = computeFlamerSweepOffsetAng(tierDef, emitter, flamerTick, hammerFlags);
         ang = (ANGLE_UP + flamerSide * offAng) & ANGLE_MASK;
       }
     } else {
@@ -980,11 +953,9 @@ function spawnEmitterShots(
     shot.tendrilIdx = emitter.tendrilIdx ?? -1;
     shot.hammerFlags = hammerFlags;
     if (isSeekerMissile) {
-      const rr = getSentinel(p, SEEKER_RR_SENTINEL_ID);
-      const initialTarget = findSeekerTarget(world, shot.x, shot.y, p.x, focusHeld, rr);
-      setSentinel(p, SEEKER_RR_SENTINEL_ID, rr + 1);
-      shot.homingTargetUid = initialTarget !== null ? initialTarget.uid : -1;
-      shot.retargetTimerTicks = 1;
+      // Launch coast: no target yet; homing acquires once `ageTicks >= SEEKER_LAUNCH_COAST_TICKS`.
+      shot.homingTargetUid = -1;
+      shot.retargetTimerTicks = SEEKER_LAUNCH_COAST_TICKS;
     }
   }
 }
@@ -1009,7 +980,7 @@ function effectiveWingmanKind(p: PlayerState): WingmanKind {
   return 'none';
 }
 
-function applyWingmanCooldown(p: PlayerState, baseCooldownTicks: number, focusHeld: boolean): number {
+function applyWingmanCooldown(p: PlayerState, baseCooldownTicks: number): number {
   let cd = p.retrofits.includes('rf_wingman_sync')
     ? scaleBps(baseCooldownTicks, DRONE_SYNC_COOLDOWN_BPS)
     : baseCooldownTicks;
@@ -1018,11 +989,10 @@ function applyWingmanCooldown(p: PlayerState, baseCooldownTicks: number, focusHe
     cd = divTrunc(cd * BPS_ONE, BPS_ONE + syncBps);
   }
   if (p.droneFocusTicks > 0) cd = divTrunc(cd, 2);
-  if (focusHeld) {
-    const focusOverclockBps = getActiveBoonValue(p.boons, 'boon_swarm_focus_overclock');
-    if (focusOverclockBps > BPS_ONE) {
-      cd = divTrunc(cd * BPS_ONE, focusOverclockBps);
-    }
+  // `boon_swarm_focus_overclock` "Swarm Overclock": passive cadence multiplier whenever a pod is active (no FOCUS).
+  const swarmOverclockBps = getActiveBoonValue(p.boons, 'boon_swarm_focus_overclock');
+  if (swarmOverclockBps > BPS_ONE) {
+    cd = divTrunc(cd * BPS_ONE, swarmOverclockBps);
   }
   return maxInt(1, cd);
 }
@@ -1083,13 +1053,7 @@ function findNonBossEnemyByUid(world: WorldState, uid: number, allowGround: bool
   return null;
 }
 
-function stepPointDefense(
-  world: WorldState,
-  p: PlayerState,
-  weaponId: WeaponId,
-  focusHeld: boolean,
-  registry: ContentRegistry,
-): void {
+function stepPointDefense(world: WorldState, p: PlayerState, weaponId: WeaponId, registry: ContentRegistry): void {
   if (p.droneCooldownTicks !== 0) return;
   const beh = wingmanBehavior(p, registry);
   const cooldownTicks = beh?.kind === 'point_defense' ? beh.cooldownTicks : DRONE_COOLDOWN_TICKS;
@@ -1120,7 +1084,7 @@ function stepPointDefense(
   shot.hardRangeCapFx = 0;
   shot.isWingman = true;
   shot.ordnanceBreaker = true;
-  p.droneCooldownTicks = applyWingmanCooldown(p, cooldownTicks, focusHeld);
+  p.droneCooldownTicks = applyWingmanCooldown(p, cooldownTicks);
   emitWingmanFired(world, p, 'point_defense');
 }
 
@@ -1138,7 +1102,6 @@ function stepFlankTurrets(
   p: PlayerState,
   weaponId: WeaponId,
   firing: boolean,
-  focusHeld: boolean,
   registry: ContentRegistry,
 ): void {
   if (p.droneCooldownTicks !== 0) return;
@@ -1197,17 +1160,11 @@ function stepFlankTurrets(
     }
   }
   if (!spawned) return;
-  p.droneCooldownTicks = applyWingmanCooldown(p, cooldownTicks, focusHeld);
+  p.droneCooldownTicks = applyWingmanCooldown(p, cooldownTicks);
   emitWingmanFired(world, p, 'flank_turrets');
 }
 
-function stepMicroMissile(
-  world: WorldState,
-  p: PlayerState,
-  weaponId: WeaponId,
-  focusHeld: boolean,
-  registry: ContentRegistry,
-): void {
+function stepMicroMissile(world: WorldState, p: PlayerState, weaponId: WeaponId, registry: ContentRegistry): void {
   if (p.droneCooldownTicks !== 0) return;
   const beh = wingmanBehavior(p, registry);
   const missileCount = beh?.kind === 'micro_missile' ? beh.missileCount : 2;
@@ -1253,21 +1210,15 @@ function stepMicroMissile(
     spawned = true;
   }
   if (!spawned) return;
-  p.droneCooldownTicks = applyWingmanCooldown(p, cooldownTicks, focusHeld);
+  p.droneCooldownTicks = applyWingmanCooldown(p, cooldownTicks);
   emitWingmanFired(world, p, 'micro_missile');
 }
 
 /**
  * v0.4 Swarm Boons: Flank Turrets, Micro-Missile Pod, and Point-Defense Drone can all be
- * owned and fire simultaneously, scaling with Wingman Sync & Focus Overclock (boss-part dmg <= 10%).
+ * owned and fire simultaneously, scaling with Wingman Sync & passive Swarm Overclock (boss-part dmg <= 10%).
  */
-function stepSwarmBoons(
-  world: WorldState,
-  p: PlayerState,
-  weaponId: WeaponId,
-  firing: boolean,
-  focusHeld: boolean,
-): void {
+function stepSwarmBoons(world: WorldState, p: PlayerState, weaponId: WeaponId, firing: boolean): void {
   const syncBps = getActiveBoonValue(p.boons, 'boon_swarm_wingman_sync');
   const flankDmgBase = getActiveBoonValue(p.boons, 'boon_swarm_flank_turrets');
   const missileCount = getActiveBoonValue(p.boons, 'boon_swarm_micro_missile');
@@ -1277,7 +1228,7 @@ function stepSwarmBoons(
   if (flankDmgBase > 0) {
     const nextReadyTick = getSentinel(p, SWARM_FLANK_CD_SENTINEL_ID);
     if (world.tick >= nextReadyTick) {
-      const target = findSeekerTarget(world, p.x, p.y, p.x, focusHeld, 0);
+      const target = findSeekerTarget(world, 0);
       if (firing || target !== null) {
         const dartDmg = scaleBps(flankDmgBase, BPS_ONE + syncBps);
         const pods: readonly (readonly [number, number])[] = [
@@ -1317,7 +1268,7 @@ function stepSwarmBoons(
           spawned = true;
         }
         if (spawned) {
-          const cd = applyWingmanCooldown(p, SWARM_FLANK_BASE_CD, focusHeld);
+          const cd = applyWingmanCooldown(p, SWARM_FLANK_BASE_CD);
           setSentinel(p, SWARM_FLANK_CD_SENTINEL_ID, world.tick + cd);
           emitWingmanFired(world, p, 'flank_turrets');
         }
@@ -1329,7 +1280,7 @@ function stepSwarmBoons(
   if (missileCount > 0) {
     const nextReadyTick = getSentinel(p, SWARM_MISSILE_CD_SENTINEL_ID);
     if (world.tick >= nextReadyTick) {
-      const target = findSeekerTarget(world, p.x, p.y, p.x, focusHeld, 0);
+      const target = findSeekerTarget(world, 0);
       if (target !== null) {
         const dmg = scaleBps(SWARM_MISSILE_BASE_DMG_SUB, BPS_ONE + syncBps);
         let spawned = false;
@@ -1367,7 +1318,7 @@ function stepSwarmBoons(
           spawned = true;
         }
         if (spawned) {
-          const cd = applyWingmanCooldown(p, SWARM_MISSILE_BASE_CD, focusHeld);
+          const cd = applyWingmanCooldown(p, SWARM_MISSILE_BASE_CD);
           setSentinel(p, SWARM_MISSILE_CD_SENTINEL_ID, world.tick + cd);
           emitWingmanFired(world, p, 'micro_missile');
         }
@@ -1408,7 +1359,7 @@ function stepSwarmBoons(
           shot.isWingman = true;
           shot.ordnanceBreaker = true;
           shot.hammerFlags = HAMMER_FLAG.SWARM_BOON_SHOT;
-          const cd = applyWingmanCooldown(p, pdBaseCd, focusHeld);
+          const cd = applyWingmanCooldown(p, pdBaseCd);
           setSentinel(p, SWARM_PD_CD_SENTINEL_ID, world.tick + cd);
           emitWingmanFired(world, p, 'point_defense');
         }
@@ -1438,7 +1389,7 @@ function stepHomingWingmanShots(world: WorldState, registry: ContentRegistry): v
     if (isSwarmBoon) {
       target = findEligibleSeekerByUid(world, shot.homingTargetUid);
       if (target === null) {
-        target = findSeekerTarget(world, shot.x, shot.y, owner.x, false, 0);
+        target = findSeekerTarget(world, 0);
         shot.homingTargetUid = target !== null ? target.uid : -1;
       }
     } else {
@@ -1461,7 +1412,7 @@ export function stepWeaponsAndWingmen(
   held: readonly [number, number],
   registry: ContentRegistry,
 ): void {
-  stepSeekerAndRicochetShots(world, held);
+  stepSeekerAndRicochetShots(world);
   stepHomingWingmanShots(world, registry);
 
   // Victory Dance Sim Contract: ceasefire during genuine boss-defeat grace.
@@ -1473,11 +1424,10 @@ export function stepWeaponsAndWingmen(
     if (!p.active || p.status !== 'Alive') continue;
     const weaponId = activeWeapon(p);
     const firing = (held[p.pilot] & INPUT_BIT.FIRE) !== 0 || p.autofireEnabled;
-    const focusHeld = (held[p.pilot] & INPUT_BIT.FOCUS) !== 0;
 
     // Only the weapon is locked out during a swap ramp; wingmen/Swarm keep firing/intercepting.
     if (p.swapRampTicksRemaining === 0 && firing && p.fireCooldownTicks === 0) {
-      fireWeapon(world, p, weaponId, activeEvolution(p), focusHeld, registry);
+      fireWeapon(world, p, weaponId, activeEvolution(p), registry);
     }
 
     const hasSwarmBoons =
@@ -1485,12 +1435,12 @@ export function stepWeaponsAndWingmen(
       hasActiveBoon(p.boons, 'boon_swarm_micro_missile') ||
       hasActiveBoon(p.boons, 'boon_swarm_point_defense');
     if (hasSwarmBoons) {
-      stepSwarmBoons(world, p, weaponId, firing, focusHeld);
+      stepSwarmBoons(world, p, weaponId, firing);
     }
 
     const kind = effectiveWingmanKind(p);
-    if (kind === 'point_defense') stepPointDefense(world, p, weaponId, focusHeld, registry);
-    else if (kind === 'flank_turrets') stepFlankTurrets(world, p, weaponId, firing, focusHeld, registry);
-    else if (kind === 'micro_missile') stepMicroMissile(world, p, weaponId, focusHeld, registry);
+    if (kind === 'point_defense') stepPointDefense(world, p, weaponId, registry);
+    else if (kind === 'flank_turrets') stepFlankTurrets(world, p, weaponId, firing, registry);
+    else if (kind === 'micro_missile') stepMicroMissile(world, p, weaponId, registry);
   }
 }

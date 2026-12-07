@@ -406,14 +406,15 @@ export const BOONS: Readonly<Record<BoonId, BoonDef>> = {
   },
   boon_swarm_focus_overclock: {
     id: 'boon_swarm_focus_overclock',
-    name: 'Focus Overclock',
-    description: 'Holding FOCUS overclocks active Swarm pods to 1.5x cadence (no extra key).',
+    name: 'Swarm Overclock',
+    description: 'Passively overclocks active Swarm pods to 1.2x–1.4x cadence while firing (capped <= 1.5x, no extra key).',
     sponsorId: 'swarm',
     duoSponsors: null,
     isDuo: false,
     maxRank: 5,
-    valuesByRank: [15_000, 15_500, 16_000, 16_500, 17_000],
-    tags: ['swarm', 'focus', 'pod_buff'],
+    // Rarity-scaled (12_000 / 13_000 / 14_000 bps common / rare / heroic) in getBoonEffectiveValue.
+    valuesByRank: [12_000, 12_000, 12_000, 12_000, 12_000],
+    tags: ['swarm', 'pod_buff', 'cadence'],
     ...SAFE_BOON_LITERALS,
   },
 
@@ -676,7 +677,7 @@ export const HAMMERS_TIER1: Readonly<Record<Hammer1Id, HammerDef>> = {
     weaponId: 'wpn_beam',
     tier: 1,
     name: 'Refraction Prism',
-    description: 'Adds +/-12 deg slim flanking beams that collapse inward on FOCUS.',
+    description: 'Adds two slim +/-7 deg flanking prism beams (always active, no FOCUS toggle).',
     singleTargetBps: 10_500,
   },
   ham1_seeker_macross: {
@@ -692,7 +693,7 @@ export const HAMMERS_TIER1: Readonly<Record<Hammer1Id, HammerDef>> = {
     weaponId: 'wpn_seeker',
     tier: 1,
     name: 'Hunter-Killer Breach',
-    description: 'Focus-locked seekers splash on impact and shred 25% enemy armor.',
+    description: 'Heavy Cruise Seekers (every seeker at Lv 1–2) passively splash on impact and shred 25% enemy armor.',
     singleTargetBps: 11_500,
   },
   ham1_seeker_salvo: {
@@ -822,8 +823,8 @@ export const HAMMERS_TIER2: Readonly<Record<Hammer2Id, HammerDef>> = {
     id: 'ham2_seeker_focus_overclock',
     weaponId: 'wpn_seeker',
     tier: 2,
-    name: 'Focus Overclock',
-    description: '+20% fire cadence while holding FOCUS lock.',
+    name: 'Volley Overclock',
+    description: 'Passive +16% seeker fire cadence on every volley (no FOCUS hold).',
     singleTargetBps: 12_000,
   },
   ham2_flamer_scorch_trail: {
@@ -838,8 +839,8 @@ export const HAMMERS_TIER2: Readonly<Record<Hammer2Id, HammerDef>> = {
     id: 'ham2_flamer_dragon_focus',
     weaponId: 'wpn_flamer',
     tier: 2,
-    name: 'Dragon Lance',
-    description: 'While holding FOCUS, static center flames gain +22% damage and a white-hot spine.',
+    name: 'Point-Blank Dragon Core',
+    description: 'Static center flames deal +22% damage within 120 px of the nose and burn white-hot.',
     singleTargetBps: 12_200,
   },
   ham2_flamer_solar_crown: {
@@ -884,7 +885,12 @@ const INVERSE_COOLDOWN_BOONS: Readonly<Record<string, number>> = {
 /** Hard Heroic rarity scaling ceilings so utility/cadence Boons never break playfield geometry or pacing. */
 const MAX_MEDAL_TRACTOR_FX = 19_456; // 76 px
 const MAX_GRAZE_RADAR_FX = 3_072; // 12 px
-const MAX_FOCUS_OVERCLOCK_BPS = 17_500; // 1.75x
+const MAX_SWARM_OVERCLOCK_BPS = 15_000; // 1.50x
+/** `boon_swarm_focus_overclock` is rarity-scaled, rank-independent: 1.20x / 1.30x / 1.40x cadence. */
+const SWARM_OVERCLOCK_BPS_BY_RARITY: Readonly<Partial<Record<BoonRarity, number>>> = {
+  rare: 13_000,
+  heroic: 14_000,
+};
 
 /**
  * Pure integer Boon value lookup applying rank (1..maxRank) and rarity scalar (`1.0x / 1.3x / 1.6x`).
@@ -919,11 +925,9 @@ export function getBoonEffectiveValue(boonId: BoonId, rank: number, rarity: Boon
     return base + bonus;
   }
   if (boonId === 'boon_swarm_focus_overclock') {
-    // Base is 15_000..17_000 (1.5x..1.7x); scale only the bonus above 10_000, clamped <= 1.75x.
-    const bonus = base - 10_000;
-    const scaledBonus = ((bonus * multBps) - ((bonus * multBps) % 10_000)) / 10_000;
-    const v = 10_000 + scaledBonus;
-    return v > MAX_FOCUS_OVERCLOCK_BPS ? MAX_FOCUS_OVERCLOCK_BPS : v;
+    // Swarm Overclock: common 1.20x, rare 1.30x, heroic 1.40x (rank-independent), hard-capped <= 1.50x.
+    const v = SWARM_OVERCLOCK_BPS_BY_RARITY[rarity] ?? base;
+    return v > MAX_SWARM_OVERCLOCK_BPS ? MAX_SWARM_OVERCLOCK_BPS : v;
   }
   const prod = base * multBps;
   const res = (prod - (prod % 10_000)) / 10_000;
