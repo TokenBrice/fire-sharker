@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BankedRunRewards, LaunchRunSpec, PilotLoadout, RunCheckpointV2, SquadronSaveV1 } from '../../src/content/saveTypes';
+import type { BankedRunRewards, LaunchRunSpec, PilotLoadout, RunCheckpointV2, RunCheckpointV3, SquadronSaveV1 } from '../../src/content/saveTypes';
 import { DEFAULT_RUN_RULES, type ResolvedPilotLoadout } from '../../src/content/types';
 import { BOSS_REACH_XP_BONUS } from '../../src/content/unlockRules';
 import { TauriStoreCommands, type TauriCoreBridge } from '../../src/platform/tauriBridge';
@@ -13,6 +13,7 @@ import {
   MAX_SETTLED_RUN_IDS,
   MEMORY_DURABILITY_WARNING,
   MemoryStorageAdapter,
+  MemoryStorageAdapterV3,
   RETIRED_V1_CHECKPOINT_NOTICE,
   RUN_CHECKPOINT_KEY,
   SQUADRON_BACKUP_V1_KEY,
@@ -34,6 +35,7 @@ import {
   migrateLegacyWeaponId,
   migrateSquadronSave,
   type StorageAdapter,
+  type StorageAdapterV3,
 } from '../../src/platform/storage';
 import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
 
@@ -1853,5 +1855,139 @@ describe('v0.4 V3 production storage defaults, round-trip & export/import', () =
     ]);
     expect(Object.hasOwn(migrated.weaponMastery, 'toString')).toBe(false);
     expect(Object.hasOwn(migrated.weaponMastery, 'constructor')).toBe(false);
+  });
+});
+
+describe('V3 consumeCheckpointForResume — post-lease re-validation (Final-Rem-B P1-2)', () => {
+  /**
+   * Memory adapter with a genuine cross-instance lease registry plus a hook that runs while a lease is
+   * being arbitrated, so another tab's settlement can land between the first read and the acquisition.
+   */
+  class LeasedMemoryStorageV3 extends MemoryStorageAdapterV3 {
+    static readonly leases = new Set<string>();
+    static readonly released: string[] = [];
+    duringAcquire: ((runId: string) => Promise<void>) | null = null;
+
+    protected override async acquireTabLock(runId?: string): Promise<boolean> {
+      if (runId === undefined) return false;
+      await this.duringAcquire?.(runId);
+      if (LeasedMemoryStorageV3.leases.has(runId)) {
+        this.onTabLockConflict?.(runId);
+        return false;
+      }
+      LeasedMemoryStorageV3.leases.add(runId);
+      return true;
+    }
+
+    protected override releaseTabLock(runId?: string): void {
+      if (runId === undefined) return;
+      LeasedMemoryStorageV3.released.push(runId);
+      LeasedMemoryStorageV3.leases.delete(runId);
+    }
+  }
+
+  const checkpointV3 = (runId: string): RunCheckpointV3 => ({ ...checkpoint(runId, 1, rewards(100)), schemaVersion: 3 });
+
+  async function commitV3(storage: StorageAdapterV3, runId: string): Promise<void> {
+    await storage.saveSquadron(createDefaultSquadronSaveV3());
+    const res = await storage.commitSectorCheckpoint({
+      kind: 'checkpoint',
+      checkpoint: checkpointV3(runId),
+      squadron: createDefaultSquadronSaveV3(),
+    });
+    expect(res.ok).toBe(true);
+    expect(LeasedMemoryStorageV3.leases.has(runId)).toBe(true);
+    storage.releaseRunLock(runId);
+    expect(LeasedMemoryStorageV3.leases.has(runId)).toBe(false);
+    expect(await storage.peekCheckpoint(SIM_SCHEMA)).toMatchObject({ ownerRunId: runId });
+  }
+
+  beforeEach(() => {
+    LeasedMemoryStorageV3.leases.clear();
+    LeasedMemoryStorageV3.released.length = 0;
+  });
+
+  it('returns null with lastResumeRejection "missing" and releases the tab lock when the run settles between the first read and the lease', async () => {
+    const storage = new LeasedMemoryStorageV3();
+    try {
+      await commitV3(storage, 'r1');
+
+      // A different run never even reaches the lease arbitration.
+      expect(await storage.consumeCheckpointForResume('other_run')).toBeNull();
+      expect(storage.lastResumeRejection).toBe('missing');
+      expect(LeasedMemoryStorageV3.leases.size).toBe(0);
+
+      // While this tab arbitrates the r1 lease, another tab settles r1 (deleting its checkpoint
+      // and tombstoning the run) without touching any tab lock itself.
+      storage.duringAcquire = async () => {
+        const settled = await storage.loadSquadron();
+        await storage.importAndPersistSave(exportSaveJsonV3({ ...settled!, settledRunIds: ['r1'] }));
+      };
+      expect(await storage.consumeCheckpointForResume('r1')).toBeNull();
+      expect(storage.lastResumeRejection).toBe('missing');
+      expect(await storage.peekCheckpoint(SIM_SCHEMA)).toBeNull();
+      expect((await storage.loadSquadron())!.settledRunIds).toContain('r1');
+      // The lease taken for the resume was handed straight back.
+      expect(LeasedMemoryStorageV3.leases.has('r1')).toBe(false);
+      expect(LeasedMemoryStorageV3.released).toContain('r1');
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('returns null with lastResumeRejection "missing" and releases the tab lock when the fresh record fails the expected sim/content hash', async () => {
+    const storage = new LeasedMemoryStorageV3();
+    try {
+      await commitV3(storage, 'r1');
+
+      expect(await storage.consumeCheckpointForResume('r1', { contentHash: CONTENT_HASH ^ 1 })).toBeNull();
+      expect(storage.lastResumeRejection).toBe('missing');
+      expect(LeasedMemoryStorageV3.leases.has('r1')).toBe(false);
+
+      expect(await storage.consumeCheckpointForResume('r1', { simSchemaVersion: SIM_SCHEMA + 1 })).toBeNull();
+      expect(storage.lastResumeRejection).toBe('missing');
+      expect(LeasedMemoryStorageV3.leases.has('r1')).toBe(false);
+
+      // A rejected resume never retires the checkpoint, and a matching expectation takes the lease.
+      expect(await storage.peekCheckpoint(SIM_SCHEMA)).toMatchObject({ runId: 'r1' });
+      const cp = await storage.consumeCheckpointForResume('r1', {
+        simSchemaVersion: SIM_SCHEMA,
+        contentHash: CONTENT_HASH,
+      });
+      expect(cp?.runId).toBe('r1');
+      expect(storage.lastResumeRejection).toBe('none');
+      expect(LeasedMemoryStorageV3.leases.has('r1')).toBe(true);
+      storage.releaseRunLock('r1');
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('re-reads the record after taking the lease, so a checkpoint replaced mid-arbitration is returned as stored', async () => {
+    const storage = new LeasedMemoryStorageV3();
+    try {
+      await commitV3(storage, 'r1');
+      const replacement = { ...checkpointV3('r1'), paidThroughSector: 2, inputLog: [7, 7] };
+      storage.duringAcquire = async () => {
+        storage.duringAcquire = null;
+        await storage.saveSquadron(createDefaultSquadronSaveV3());
+        const res = await storage.commitSectorCheckpoint({
+          kind: 'checkpoint',
+          checkpoint: replacement,
+          squadron: createDefaultSquadronSaveV3(),
+        });
+        expect(res.ok).toBe(true);
+        storage.releaseRunLock('r1');
+      };
+      const cp = await storage.consumeCheckpointForResume('r1', {
+        simSchemaVersion: SIM_SCHEMA,
+        contentHash: CONTENT_HASH,
+      });
+      expect(cp).toMatchObject({ runId: 'r1', paidThroughSector: 2, inputLog: [7, 7] });
+      expect(LeasedMemoryStorageV3.leases.has('r1')).toBe(true);
+      storage.releaseRunLock('r1');
+    } finally {
+      storage.close();
+    }
   });
 });

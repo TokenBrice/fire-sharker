@@ -7,7 +7,7 @@
  * independent runs), with a mid-stage clone / serialize / deserialize / hash round-trip, and then through the
  * whole arc `classic_s1 -> classic_s2 -> ... -> classic_s10 -> Victory`.
  *
- * Live gate (`it.skipIf`, only when the player's own ROM sits at
+ * Live gate (`it.skipIf`, only when the player's own ROM sits at `FIRE_SHARK_ROM_PATH`, defaulting to
  * `/home/ahirice/Downloads/Fire Shark (Europe).zip`): Stage 1 for 3,000 ticks (authentic spline squadrons,
  * linked heavy vehicles, zero NaN / crash), two independent 1,200-tick runs with a bit-identical
  * `computeStateHash` (the schema-driven `hashWorldState`), and 180 ticks of every one of the 10 real stages.
@@ -57,7 +57,7 @@ import { campaignBotInput, createStarterPilotLoadout } from './bots/campaignBots
 /* Fixtures                                                            */
 /* ------------------------------------------------------------------ */
 
-const LOCAL_ROM = '/home/ahirice/Downloads/Fire Shark (Europe).zip';
+const LOCAL_ROM = process.env.FIRE_SHARK_ROM_PATH ?? '/home/ahirice/Downloads/Fire Shark (Europe).zip';
 const hasLocalRom = existsSync(LOCAL_ROM);
 
 const LAST_SECTOR_INDEX = CLASSIC_SECTOR_ORDER.length - 1;
