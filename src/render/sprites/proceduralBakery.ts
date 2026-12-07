@@ -9,7 +9,7 @@
  * for seamless drop-in compatibility with headless Vitest audits and readability tests.
  */
 import type { BiomeSectorId } from '../biomes';
-import type { RenderLayerId } from '../palette';
+import { ENEMY, FX, POWER, WEAPON, type RenderLayerId } from '../palette';
 import {
   AIRFRAME_PROPULSION,
   AIRFRAME_WING_POD_SOCKETS,
@@ -85,7 +85,7 @@ import {
   bakeSector6Props2x,
   bakeSharedPalmProps2x,
 } from './bakery/propsS2S6';
-import type { BakeOptions, BakedSprite2x } from './bakery/px2x';
+import { Px2x, type BakeOptions, type BakedSprite2x, type MaterialRamp } from './bakery/px2x';
 import { bakeTerrainAndFxSprites2x } from './bakery/terrainAndFx';
 import { bakeWeaponSprites2x } from './bakery/weapons';
 
@@ -461,6 +461,8 @@ export const CORE_SPRITE_IDS = [
   'wing_pod_lv2',
   'wing_pod_lv3',
   'wing_pod_lv4',
+  'wing_pod_lv5',
+  'wing_pod_lv6',
   'drone_flank',
   'drone_micro_missile',
   'drone_point_defense',
@@ -478,14 +480,17 @@ export const CORE_SPRITE_IDS = [
   'ordnance_missile',
   'ordnance_mine',
   'ordnance_heavy_rocket',
-  // L4/L5 — 5-Weapon Class Arsenal (Lv 1–6), Muzzles & Beam Splash
+  // L4/L5 — v0.5 Five-Weapon Arsenal (Lv 1–6), 15 Tiered Muzzles & 11 Target-Burn / Impact Coronas
   'shot_flame_lv1',
   'shot_flame_lv2',
   'shot_flame_lv3',
   'shot_flame_lv3_alt',
   'shot_flame_lv4',
+  'shot_flame_lv4_alt',
   'shot_flame_lv5',
+  'shot_flame_lv5_alt',
   'shot_flame_lv6',
+  'shot_flame_lv6_alt',
   'shot_flame_backdraft_lv1',
   'shot_flame_backdraft_lv2',
   'shot_flame_backdraft_lv3',
@@ -494,13 +499,19 @@ export const CORE_SPRITE_IDS = [
   'shot_flame_backdraft_lv6',
   'shot_flame_tip_0',
   'shot_flame_tip_1',
+  'shot_flame_tip_hi_0',
+  'shot_flame_tip_hi_1',
+  'shot_flame_lance',
   'shot_beam_lv1',
   'shot_beam_lv2',
   'shot_beam_lv3',
   'shot_beam_lv4',
   'shot_beam_lv5',
   'shot_beam_lv6',
+  'shot_beam_lv6_alt',
+  'shot_beam_overpierce',
   'shot_beam_wing',
+  'shot_beam_wing_hi',
   'shot_beam_rail',
   'shot_beam_arc',
   'shot_spread_lv1',
@@ -515,6 +526,9 @@ export const CORE_SPRITE_IDS = [
   'shot_spread_lv4_side',
   'shot_spread_lv5_side',
   'shot_spread_lv6_side',
+  'shot_spread_crescent_lo',
+  'shot_spread_crescent_hi',
+  'shot_spread_hot',
   'shot_spread_flak',
   'shot_seeker_lv1',
   'shot_seeker_lv2',
@@ -522,33 +536,61 @@ export const CORE_SPRITE_IDS = [
   'shot_seeker_lv4',
   'shot_seeker_lv5',
   'shot_seeker_lv6',
-  'shot_seeker_needle_lv1',
-  'shot_seeker_needle_lv2',
-  'shot_seeker_needle_lv3',
-  'shot_seeker_needle_lv4',
-  'shot_seeker_needle_lv5',
-  'shot_seeker_needle_lv6',
-  'shot_rail_lv1',
-  'shot_rail_lv2',
-  'shot_rail_lv3',
-  'shot_rail_lv4',
-  'shot_rail_lv5',
-  'shot_rail_lv6',
-  'shot_rail_dart_lv1',
-  'shot_rail_dart_lv2',
-  'shot_rail_dart_lv3',
-  'shot_rail_dart_lv4',
-  'shot_rail_dart_lv5',
-  'shot_rail_dart_lv6',
-  'shot_rail_hyper',
+  'shot_seeker_cruise_lo',
+  'shot_seeker_cruise_hi',
+  'shot_seeker_breach',
+  'shot_flamer_thin_0',
+  'shot_flamer_thin_1',
+  'shot_flamer_thin_2',
+  'shot_flamer_thin_3',
+  'shot_flamer_med_0',
+  'shot_flamer_med_1',
+  'shot_flamer_med_2',
+  'shot_flamer_med_3',
+  'shot_flamer_wide_0',
+  'shot_flamer_wide_1',
+  'shot_flamer_wide_2',
+  'shot_flamer_wide_3',
+  'shot_flamer_max_0',
+  'shot_flamer_max_1',
+  'shot_flamer_max_2',
+  'shot_flamer_max_3',
+  'shot_flamer_crown_lo_0',
+  'shot_flamer_crown_lo_1',
+  'shot_flamer_crown_hi_0',
+  'shot_flamer_crown_hi_1',
+  'shot_flamer_crown_super',
+  'fx_flamer_bulb_0',
+  'fx_flamer_bulb_1',
   'shot_wingman_dart',
   'shot_wingman_missile',
   'fx_arc_bolt',
-  'fx_muzzle_spread',
-  'fx_muzzle_flame',
-  'fx_muzzle_beam',
-  'fx_muzzle_seeker',
-  'fx_muzzle_rail',
+  'fx_muzzle_spread_t1',
+  'fx_muzzle_spread_t2',
+  'fx_muzzle_spread_t3',
+  'fx_muzzle_flame_t1',
+  'fx_muzzle_flame_t2',
+  'fx_muzzle_flame_t3',
+  'fx_muzzle_beam_t1',
+  'fx_muzzle_beam_t2',
+  'fx_muzzle_beam_t3',
+  'fx_muzzle_seeker_t1',
+  'fx_muzzle_seeker_t2',
+  'fx_muzzle_seeker_t3',
+  'fx_muzzle_flamer_t1',
+  'fx_muzzle_flamer_t2',
+  'fx_muzzle_flamer_t3',
+  'fx_flamer_burn_0',
+  'fx_flamer_burn_1',
+  'fx_flamer_burn_2',
+  'fx_beam_corona_0',
+  'fx_beam_corona_1',
+  'fx_flame_sear_0',
+  'fx_flame_sear_1',
+  'fx_spread_hit_0',
+  'fx_spread_hit_1',
+  'fx_seeker_pop_0',
+  'fx_seeker_pop_1',
   'fx_beam_splash_0',
   'fx_beam_splash_1',
   'fx_beam_splash_2',
@@ -731,6 +773,128 @@ export const BOSS_S1_CORE_CENTER = [
 ] as const;
 
 // ─────────────────────────────────────────────────────────────────────────────
+// v0.5 High-Tier Airframe Wing Pods (`wing_pod_lv5` 20×24, `wing_pod_lv6` 24×28)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const WING_POD_STEEL_RAMP: MaterialRamp = [
+  ENEMY.steelDeep,
+  ENEMY.steelDark,
+  ENEMY.steel,
+  ENEMY.steelLight,
+  ENEMY.steelHi,
+];
+const WING_POD_GOLD_RAMP: MaterialRamp = [POWER.goldDeep, POWER.gold, POWER.goldHi, FX.flashWhite];
+
+/**
+ * Bake `wing_pod_lv5` (`20×24`, armored twin-barrel gold-accent sponson) and
+ * `wing_pod_lv6` (`24×28`, flared overdrive fins + incandescent intake ports) on `L3_AirUnits`.
+ * Both IDs start with `wing_pod_lv`, so `needsSilhouetteSprite` skips them (`0 B` silhouette VRAM).
+ */
+function bakeHighTierWingPods2x(opts: { readonly includeNormals: boolean }): Map<string, BakedSprite2x> {
+  const includeNormals = opts.includeNormals;
+  const out = new Map<string, BakedSprite2x>();
+
+  // wing_pod_lv5 (20×24): armored twin-barrel gold-accent sponson
+  {
+    const px = new Px2x(20, 24, includeNormals);
+    // Lateral armored sponson shoulders
+    px.bevelPlate(2, 8, 4, 11, WING_POD_STEEL_RAMP, 1, 0.6, 16);
+    px.bevelPlate(14, 8, 4, 11, WING_POD_STEEL_RAMP, 1, 0.6, 16);
+    // Twin forward gun barrels (top)
+    px.cylinder(5, 1, 3, 6, 'vertical', WING_POD_STEEL_RAMP, 0.82, 20);
+    px.cylinder(12, 1, 3, 6, 'vertical', WING_POD_STEEL_RAMP, 0.82, 20);
+    px.rect(5, 1, 3, 2, ENEMY.barrel, 255, 0.85);
+    px.rect(12, 1, 3, 2, ENEMY.barrel, 255, 0.85);
+    px.set(6, 1, POWER.goldHi, 255, 0.94);
+    px.set(13, 1, POWER.goldHi, 255, 0.94);
+    // Central armored sponson fuselage + gold trim bands
+    px.bevelPlate(5, 6, 10, 15, WING_POD_STEEL_RAMP, 1, 0.78, 22);
+    px.bevelPlate(6, 7, 8, 3, WING_POD_GOLD_RAMP, 1, 0.86, 26);
+    px.bevelPlate(6, 17, 8, 3, WING_POD_GOLD_RAMP, 1, 0.82, 24);
+    // Glowing solar-gold power conduit core
+    px.rect(8, 10, 4, 7, POWER.gold, 255, 0.9);
+    px.rect(9, 11, 2, 5, POWER.goldHi, 255, 0.96);
+    for (let y = 11; y < 16; y++) {
+      px.setEmissive(9, y, POWER.goldHi, 240);
+      px.setEmissive(10, y, POWER.goldHi, 240);
+    }
+    // Panel rivets & rear thruster vents
+    px.rivet(3, 10, ENEMY.rivet, ENEMY.steelDeep);
+    px.rivet(15, 10, ENEMY.rivet, ENEMY.steelDeep);
+    px.rect(7, 21, 6, 2, WEAPON.flame.mid, 255, 0.5);
+    px.setEmissive(9, 22, WEAPON.flame.core, 210);
+    px.setEmissive(10, 22, WEAPON.flame.core, 210);
+    px.outline(ENEMY.outline, 1, false);
+    out.set('wing_pod_lv5', px.finalize('wing_pod_lv5', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals));
+  }
+
+  // wing_pod_lv6 (24×28): flared overdrive fins + incandescent intake ports
+  {
+    const px = new Px2x(24, 28, includeNormals);
+    // Swept flared overdrive winglet fins (left & right)
+    px.shadePoly(
+      [
+        [6, 8],
+        [1, 14],
+        [2, 23],
+        [7, 20],
+      ],
+      WING_POD_GOLD_RAMP,
+      { baseHeight: 0.65, specPower: 24, camberX: 0.5, camberY: 0.4 },
+    );
+    px.shadePoly(
+      [
+        [18, 8],
+        [23, 14],
+        [22, 23],
+        [17, 20],
+      ],
+      WING_POD_GOLD_RAMP,
+      { baseHeight: 0.65, specPower: 24, camberX: 0.5, camberY: 0.4 },
+    );
+    // Twin heavy overdrive cannon barrels with golden muzzle collars
+    px.cylinder(6, 1, 4, 8, 'vertical', WING_POD_STEEL_RAMP, 0.85, 22);
+    px.cylinder(14, 1, 4, 8, 'vertical', WING_POD_STEEL_RAMP, 0.85, 22);
+    px.rect(6, 1, 4, 2, ENEMY.barrel, 255, 0.86);
+    px.rect(14, 1, 4, 2, ENEMY.barrel, 255, 0.86);
+    px.rect(6, 3, 4, 2, POWER.gold, 255, 0.9);
+    px.rect(14, 3, 4, 2, POWER.gold, 255, 0.9);
+    px.set(7, 1, FX.flashWhite, 255, 0.96);
+    px.set(15, 1, FX.flashWhite, 255, 0.96);
+    // Armored overdrive central hull & golden crown collar
+    px.bevelPlate(6, 7, 12, 17, WING_POD_STEEL_RAMP, 1, 0.8, 22);
+    px.bevelPlate(7, 8, 10, 3, WING_POD_GOLD_RAMP, 1, 0.9, 28);
+    px.bevelPlate(7, 20, 10, 3, WING_POD_GOLD_RAMP, 1, 0.84, 24);
+    // Twin incandescent plasma intake ports (left & right flanks)
+    px.rect(4, 14, 3, 5, WEAPON.spread.bright, 255, 0.92);
+    px.rect(5, 15, 1, 3, FX.flashWhite, 255, 0.98);
+    px.rect(17, 14, 3, 5, WEAPON.spread.bright, 255, 0.92);
+    px.rect(18, 15, 1, 3, FX.flashWhite, 255, 0.98);
+    for (let y = 14; y < 19; y++) {
+      px.setEmissive(5, y, WEAPON.spread.core, 240);
+      px.setEmissive(18, y, WEAPON.spread.core, 240);
+    }
+    // Blazing overdrive core reactor diamond
+    px.rect(9, 11, 6, 9, POWER.gold, 255, 0.92);
+    px.rect(10, 12, 4, 7, POWER.goldHi, 255, 0.96);
+    px.rect(11, 13, 2, 5, FX.flashWhite, 255, 0.99);
+    for (let y = 12; y < 19; y++) {
+      px.setEmissive(11, y, FX.flashWhite, 255);
+      px.setEmissive(12, y, FX.flashWhite, 255);
+    }
+    // Twin rear afterburner exhaust ports
+    px.rect(7, 24, 3, 3, WEAPON.flame.bright, 255, 0.6);
+    px.rect(14, 24, 3, 3, WEAPON.flame.bright, 255, 0.6);
+    px.setEmissive(8, 25, WEAPON.flame.hot, 235);
+    px.setEmissive(15, 25, WEAPON.flame.hot, 235);
+    px.outline(ENEMY.outline, 1, false);
+    out.set('wing_pod_lv6', px.finalize('wing_pod_lv6', 'L3_AirUnits', 0.5, 0.5, 2, includeNormals));
+  }
+
+  return out;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Hybrid Core + Per-Sector Pack Bakery (v1.0 Runtime Fast Path)
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -745,6 +909,7 @@ export function bakeCoreSprites(opts?: { readonly includeNormals?: boolean }): M
   const merged = new Map<string, BakedSprite2x>();
   const sources = [
     bakeAirframeSprites2x({ includeNormals }),
+    bakeHighTierWingPods2x({ includeNormals }),
     bakeEnemySprites2x({ includeNormals, onlyIds: CORE_ENEMY_IDS }),
     bakeWeaponSprites2x(),
     bakeTerrainAndFxSprites2x({
@@ -992,6 +1157,7 @@ function buildAllSprites(includeNormals: boolean): Map<SpriteId, RawBakedSprite>
   const merged = new Map<string, BakedSprite2x>();
   const sources = [
     bakeAirframeSprites2x({ includeNormals }),
+    bakeHighTierWingPods2x({ includeNormals }),
     bakeEnemySprites2x({ includeNormals }),
     bakeBossS1Sprites2x({ includeNormals }),
     bakeBossS2Sprites2x({ includeNormals }),

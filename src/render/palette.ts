@@ -349,36 +349,48 @@ export const AIRFRAME = {
 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// L4 — Weapon Trinity
+// L4 — Five-Weapon Arsenal Palette (v0.5, 5-Path CVD & High-Contrast Audited)
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const WEAPON = {
-  /** Cyan Chevron Fan; `deep` is the heavy-tier (Lv 3–4) chevron outline. */
+  /** Cyan Storm Fan; `deep` is the heavy-tier chevron outline. */
   spread: { deep: 0x0b5a73, dark: 0x15a6cc, bright: 0x6ef2ff, core: 0xe4fdff },
   /**
-   * Shark Fire temperature ramp: Lv 1 amber tongue (`outer → mid → core`), Lv 2 adds the
-   * hot cream core, Lv 3–4 climb to `gold` / `white` with a 1 px `cobalt` far-tip lick
-   * (H ≈ 222°, far outside the reserved magenta band).
+   * Shark Plasma Torch (v0.5): Oxy-Cobalt Blue-Hot Plasma Torch (H 208°–220°, 5-path CVD-safe)
+   * with `#ffc933` solar-gold sear crest for high-tier leading licks.
+   * `cobalt` / `cobaltHi` aliases are retained for `airframes.ts` afterburners (`fx_afterburner_0..2`).
    */
   flame: {
-    deep: 0xa8260c,
-    outer: 0xd93814,
-    mid: 0xff851b,
-    core: 0xffdd66,
-    hot: 0xfff6d2,
-    gold: 0xffe9a0,
-    white: 0xffffff,
-    cobalt: 0x3d7dff,
-    cobaltHi: 0x8cc4ff,
+    deep: 0x0b265c,
+    outer: 0x1656c8,
+    mid: 0x3088ff,
+    bright: 0x6cb8ff,
+    core: 0xbce4ff,
+    hot: 0xffffff,
+    crest: 0xffc933,
+    ring: 0x4ca2ff,
+    cobalt: 0x3088ff,
+    cobaltHi: 0x6cb8ff,
   },
-  backdraft: { rim: 0xffc233, rimDark: 0xc98612, outer: 0xff6a1a, core: 0xffe680, white: 0xffffff },
+  /**
+   * Backdraft Hammer plasma sear: blazing solar-gold rim (`0xffc933`, `0xfff2a6`)
+   * contrasting dramatically against the oxy-cobalt plasma core.
+   */
+  backdraft: {
+    rim: 0xffc933,
+    rimDark: 0xc98612,
+    outer: 0x1656c8,
+    mid: 0x3088ff,
+    core: 0xfff2a6,
+    white: 0xffffff,
+  },
   /**
    * Emerald Prism Beam: crisp dark forest-emerald 1 px `edge` rim so the column pops over
    * Sector 1 olive grass, then `dark → mid → core → hot` toward the `#E8FFF0` centre.
    */
   beam: { edge: 0x0a5a2a, dark: 0x12a850, mid: 0x24eb74, core: 0xb8ffd4, hot: 0xe8fff0 },
   /**
-   * Volt-Seeker Swarm (v0.4): 5-path CVD-verified Volt-Lime ramp (H 72–77°, 69° CVD margin).
+   * Volt-Seeker Swarm (v0.4/v0.5): 5-path CVD-verified Volt-Lime ramp (H 72–77°, 69°+ CVD margin).
    */
   seeker: {
     deep: 0x364a08,
@@ -388,14 +400,18 @@ export const WEAPON = {
     hot: 0xf7ffd6,
   },
   /**
-   * Cobalt Hyper-Rail (v0.4): 5-path CVD-verified Electric Cobalt ramp (H 209–221°, >= 35° CVD margin).
+   * 1989 Toaplan Fire Shark Flamer (v0.5, replaces `wpn_rail`): Scarlet-Crimson-Orange-Gold ramp.
+   * CRITICAL High-Contrast safety: `crust` MUST stay `0x520b05` (V <= 0.27 < 0.30 under `HIGH_CONTRAST_MATRIX`).
    */
-  rail: {
-    deep: 0x0c285e,
-    dark: 0x1a56bd,
-    bright: 0x3b88f5,
-    core: 0x82bfff,
-    hot: 0xe8f4ff,
+  flamer: {
+    crust: 0x520b05,
+    deep: 0x9e240e,
+    outer: 0xc4280c,
+    mid: 0xee4c16,
+    core: 0xff8c1c,
+    hot: 0xffd652,
+    white: 0xfff6d4,
+    ring: 0xf25c19,
   },
 } as const;
 
