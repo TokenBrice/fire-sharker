@@ -1,4 +1,22 @@
 {
   "note": "v0.8 sprite packs loaded when ?v8art=1. Each directory holds a manifest (schema v1) and its PNG.",
-  "packs": ["pilot-l", "pilot-s", "pilot-landmarks", "s2-ground", "s2-air", "s2-small", "s2-boss"]
+  "packs": [
+    "pilot-l",
+    "pilot-s",
+    "pilot-landmarks",
+    "s2-ground",
+    "s2-air",
+    "s2-small",
+    "s2-boss",
+    "c-fort",
+    "c-rail",
+    "c-seaair",
+    "c-small",
+    "c1-boss",
+    "c3-boss",
+    "classic_s1-landmarks",
+    "classic_s3-landmarks",
+    "classic_s6-landmarks",
+    "classic_s9-landmarks"
+  ]
 }
