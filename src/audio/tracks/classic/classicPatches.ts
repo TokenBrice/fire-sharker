@@ -10,10 +10,30 @@
  */
 import type { FmOperatorSpec, FmPatch } from '../../types';
 
-/** Exact YM2612 Timer-A music tick rate in Hz (`(1024 - 128) * 144` YM clocks). */
-export const FIRE_SHARK_TICK_RATE_HZ = 59.4498;
-/** PAL Mega Drive YM2612 master clock (Hz) matching Fire Shark (Europe). */
+/** PAL Mega Drive YM2612 master clock (Hz) matching Fire Shark (Europe): `53,203,424 / 7`. */
 export const YM2612_PAL_CLOCK_HZ = 7_600_489;
+/** NTSC Mega Drive YM2612 master clock (Hz) (`53,693,175 / 7`) for hardware reference. */
+export const YM2612_NTSC_CLOCK_HZ = 7_670_454;
+/** Captured YM2612 Timer-A MSB (`0x24 = 0x20`) and LSB (`0x25 = 0x01`) from `fixed_logs/t01.log..t07.log`. */
+export const FIRE_SHARK_TIMER_A_MSB = 0x20;
+export const FIRE_SHARK_TIMER_A_LSB = 0x01;
+/** Combined 10-bit Timer-A reload value: `(0x20 << 2) | (0x01 & 0x03) = 129` (`1024 - 129 = 895`). */
+export const FIRE_SHARK_TIMER_A = (FIRE_SHARK_TIMER_A_MSB << 2) | (FIRE_SHARK_TIMER_A_LSB & 0x03);
+/**
+ * Exact YM2612 Timer-A music tick rate in Hz on PAL Mega Drive (`Fire Shark (Europe)`):
+ * `YM2612_PAL_CLOCK_HZ / (144 * (1024 - FIRE_SHARK_TIMER_A)) = 7_600_489 / (144 * 895) = 58.973378... Hz`.
+ * (For reference, the same `0x24=0x20, 0x25=0x01` reload on NTSC `7_670_454 Hz` runs at `59.5162 Hz`;
+ * omitting `0x25=0x01` on NTSC yielded `7_670_454 / (144 * 896) = 59.4498 Hz`.)
+ */
+export const FIRE_SHARK_TICK_RATE_HZ = Number(
+  (YM2612_PAL_CLOCK_HZ / (144 * (1024 - FIRE_SHARK_TIMER_A))).toFixed(4),
+);
+/**
+ * Captured SN76489 PSG3 noise control byte (`0xE7`) written at init across `t01.log..t07.log` & `t34.log`:
+ * bit 2 = 1 (white noise LFSR), bits 0..1 = 3 (Tone2 rate; Tone2 is held at unused period `0x000` / muted `0xDF`,
+ * resolving to the authentic SN76489 `/512` clock divider `3,579,545 / 512 ≈ 6,991.3 Hz`).
+ */
+export const CLASSIC_PSG_NOISE_CONTROL = 0xe7;
 
 function op(
   mul: number,

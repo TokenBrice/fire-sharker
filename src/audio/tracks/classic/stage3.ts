@@ -4,9 +4,9 @@
  * Pure data module (`AUDIO_WORKLET_PURE` compliant: zero DOM globals).
  */
 import type { FmStreamTrackDef } from '../../types';
-import { CLASSIC_PSG_ENVELOPES, FIRE_SHARK_TICK_RATE_HZ } from './classicPatches';
+import { CLASSIC_PSG_ENVELOPES, CLASSIC_PSG_NOISE_CONTROL, FIRE_SHARK_TICK_RATE_HZ } from './classicPatches';
 
-/** Vice in the Sky (Classic Stage 3 & 8) — 961 FM notes, 372 PSG3 hits, loop 13..4541 (76.17s). */
+/** Vice in the Sky (Classic Stage 3 & 8) — 961 FM notes, 372 PSG3 hits, loop 13..4541 (76.78s). */
 export const BGM_CLASSIC_S3: FmStreamTrackDef = {
   kind: 'stream',
   id: 'bgm_classic_s3',
@@ -18,6 +18,7 @@ export const BGM_CLASSIC_S3: FmStreamTrackDef = {
   loopEndTick: 4541,
   patchTable: ['classic_fm_08', 'classic_fm_02', 'classic_fm_09', 'classic_fm_10', 'classic_fm_11', 'classic_fm_12', 'classic_fm_13'],
   psgEnvelopes: CLASSIC_PSG_ENVELOPES,
+  psgNoiseControl: CLASSIC_PSG_NOISE_CONTROL,
   fmNotes: [
     13,35,2,0,5209,0,13,35,3,0,4512,0,13,12,5,1,4310,0,14,35,4,2,4512,-45,
     49,35,2,0,5410,0,49,35,3,0,4711,0,49,12,5,1,4310,0,50,35,4,2,4711,-45,

@@ -4,9 +4,9 @@
  * Pure data module (`AUDIO_WORKLET_PURE` compliant: zero DOM globals).
  */
 import type { FmStreamTrackDef } from '../../types';
-import { CLASSIC_PSG_ENVELOPES, FIRE_SHARK_TICK_RATE_HZ } from './classicPatches';
+import { CLASSIC_PSG_ENVELOPES, CLASSIC_PSG_NOISE_CONTROL, FIRE_SHARK_TICK_RATE_HZ } from './classicPatches';
 
-/** From the Sun to Me (Classic Stage 5 & 10) — 1489 FM notes, 282 PSG3 hits, loop 25..5405 (90.50s). */
+/** From the Sun to Me (Classic Stage 5 & 10) — 1489 FM notes, 282 PSG3 hits, loop 25..5405 (91.23s). */
 export const BGM_CLASSIC_S5: FmStreamTrackDef = {
   kind: 'stream',
   id: 'bgm_classic_s5',
@@ -18,6 +18,7 @@ export const BGM_CLASSIC_S5: FmStreamTrackDef = {
   loopEndTick: 5405,
   patchTable: ['classic_fm_02', 'classic_fm_15', 'classic_fm_16', 'classic_fm_17', 'classic_fm_18', 'classic_fm_19'],
   psgEnvelopes: CLASSIC_PSG_ENVELOPES,
+  psgNoiseControl: CLASSIC_PSG_NOISE_CONTROL,
   fmNotes: [
     2,4,5,0,4310,0,7,4,5,0,4310,0,12,10,5,0,4310,0,23,10,5,0,4310,0,
     25,6,2,1,6912,0,25,6,3,1,6409,0,27,10,4,2,4512,-45,43,10,5,0,4310,0,

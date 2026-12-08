@@ -4,9 +4,9 @@
  * Pure data module (`AUDIO_WORKLET_PURE` compliant: zero DOM globals).
  */
 import type { FmStreamTrackDef } from '../../types';
-import { CLASSIC_PSG_ENVELOPES, FIRE_SHARK_TICK_RATE_HZ } from './classicPatches';
+import { CLASSIC_PSG_ENVELOPES, CLASSIC_PSG_NOISE_CONTROL, FIRE_SHARK_TICK_RATE_HZ } from './classicPatches';
 
-/** In the Blue Sky (Classic Victory) — 225 FM notes, 18 PSG3 hits, loop 0..1600 (26.91s). */
+/** In the Blue Sky (Classic Victory) — 225 FM notes, 18 PSG3 hits, loop 0..1600 (27.13s). */
 export const BGM_CLASSIC_VICTORY: FmStreamTrackDef = {
   kind: 'stream',
   id: 'bgm_classic_victory',
@@ -19,6 +19,7 @@ export const BGM_CLASSIC_VICTORY: FmStreamTrackDef = {
   loopEndTick: 1600,
   patchTable: ['classic_fm_20', 'classic_fm_04', 'classic_fm_21'],
   psgEnvelopes: CLASSIC_PSG_ENVELOPES,
+  psgNoiseControl: CLASSIC_PSG_NOISE_CONTROL,
   fmNotes: [
     13,11,4,0,3611,0,13,11,5,1,4310,0,25,11,4,0,3611,0,25,12,5,1,4310,0,
     37,11,4,0,3611,0,49,11,4,0,3611,0,49,11,5,1,4310,0,61,11,4,0,3611,0,
@@ -84,7 +85,7 @@ export const BGM_CLASSIC_VICTORY: FmStreamTrackDef = {
   ],
 };
 
-/** Try Again (Classic Continue / Game Over) — 127 FM notes, 16 PSG3 hits, loop 7..787 (13.12s). */
+/** Try Again (Classic Continue / Game Over) — 127 FM notes, 16 PSG3 hits, loop 7..787 (13.23s). */
 export const BGM_CLASSIC_GAMEOVER: FmStreamTrackDef = {
   kind: 'stream',
   id: 'bgm_classic_gameover',
@@ -96,6 +97,7 @@ export const BGM_CLASSIC_GAMEOVER: FmStreamTrackDef = {
   loopEndTick: 787,
   patchTable: ['classic_fm_22', 'classic_fm_04', 'classic_fm_23'],
   psgEnvelopes: CLASSIC_PSG_ENVELOPES,
+  psgNoiseControl: CLASSIC_PSG_NOISE_CONTROL,
   fmNotes: [
     7,35,1,0,6211,0,7,35,2,0,5911,0,7,35,3,0,5510,0,7,12,5,1,4310,0,
     13,11,4,2,3611,0,25,11,4,2,3611,0,37,11,4,2,3611,0,43,48,1,0,6409,0,
