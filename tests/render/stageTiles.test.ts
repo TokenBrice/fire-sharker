@@ -59,9 +59,9 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['sea', 'vegetation', 'ground'],
     landmarkPack: 'assets/sprites/classic_s3-landmarks',
     hashes: [
-      '3fa15afe95489cdc5aed46812ca9102e35e63a4616ef911f22dfe20a578cf4fb',
-      '6f9cc0994c9ad4967ba279bc17e17cfe671729b91de84af57681dc6f621b54ad',
-      '5a558e2f29b8fef7f6a9173bd1ad97bb3028dc40b30aad57f3ea104ba7431cde',
+      'e5b65b5fbab61e16a9bbd7fc20a23c42900217ce56de47c68441c76c07cdecaf',
+      'f60f5b325baed1cff902aaf50c88187083a41150dbf294814a47d08cf2d86ac3',
+      '4ead750271c127d9f7ebab19b6933bf1f23e15f4602e2c5e6ba267f923411ff9',
       '1f38574a5219cb40398801f45484a38adb75bab908c25aadfa60a4153c740493',
       '9842f6b89757cda31da217a0c2c922f0031b56123dd9e873c526c127b4276016',
     ],

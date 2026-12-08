@@ -34,10 +34,10 @@ export const LAGOON_DEFAULTS = {
   bar: { step: 7, sway: 1.5, waveLen: 24 },
   coast: { shelfMin: 18, shelfSpan: 14, shelfAreaRef: 700, foamR: 3.4, anchorCell: 9, wetNear: 1.5, wetBand: 3.5, dropShadow: 3, reefInShelf: 0.6, barInShelf: 0.69, shallowWarp: 9, poolMax: 1600 },
   open: {
-    fadeFrom: 26, fadeSpan: 18, darkT: 0.64, darkMin: 2400, darkClear: 22, reefT: 0.52, barT: 0.66,
+    fadeFrom: 26, fadeSpan: 18, darkT: 0.64, darkMin: 2400, darkClear: 22, reefT: 0.47, barT: 0.66,
     // authored shoals: one under each sea set-piece (radius = landmarkR x its half-diagonal), then free shoals in any
     // open-water gap longer than `every` px, alternating sides of the field
-    landmarkR: 1.25, every: 280, freeR: [36, 60], landClear: 46, sides: [0.24, 0.76],
+    landmarkR: 1.3, every: 280, freeR: [40, 64], landClear: 46, sides: [0.24, 0.76], lobe2: 0.45, lobeDist: 0.95,
   },
 };
 
@@ -234,6 +234,16 @@ export function planShoals(water, dLand, W, H, landmarks, O) {
     if (cR >= H || dLand[cR * W + cx] < O.landClear) continue;
     shoals.push({ x: cx, R: cR, r, salt: 100 + shoals.length });
     side++;
+  }
+  // satellite lobes: each shoal grows one or two smaller shoals off its flank (multi-lobed reef flats, not discs)
+  for (const s of shoals.slice()) {
+    const n = 1 + (hash(s.salt, 7, 993) < O.lobe2 ? 1 : 0);
+    for (let k = 0; k < n; k++) {
+      const ang = (hash(s.salt, 8 + k, 993) + k * 0.5) * Math.PI * 2;
+      const x = Math.round(s.x + Math.cos(ang) * s.r * O.lobeDist), R = Math.round(s.R + Math.sin(ang) * s.r * O.lobeDist);
+      if (x < 0 || x >= W || R < 0 || R >= H || dLand[R * W + x] < O.landClear * 0.6) continue;
+      shoals.push({ x, R, r: s.r * (0.45 + 0.2 * hash(s.salt, 9 + k, 993)), salt: 300 + shoals.length });
+    }
   }
   return shoals;
 }

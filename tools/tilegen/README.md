@@ -41,6 +41,15 @@ Exports `stage`, `palette: { file, order }`, `materials: [names]` (lattice ids =
 Clean-up helpers for PixelLab tiles (`tileops.mjs`): `makeFlattenSand`, `makeFlattenCanopy`, `regionsTo`. Coded exact
 geometry (`coded.mjs`): `concreteSlab`, `asphalt`, `grassTarmac`, `grassConcrete`, `seaQuay`, all taking the stage's paving codes.
 
+## Lagoon sea layers (w3, Classic Stage 3)
+`water.layers: lagoonLayers(params)` (`stage/seaLagoon.mjs`) swaps what the sea zones hold and the coast pass, on the same
+weave, zones, foam codes and runtime: SHELF = jade lagoon ripple, REEF = coral heads, SHELF_SH = sandbar, DEEP_SH = drop-off
+shadow; lagoon shelves round every beach, semantic shallow (kind 1) as lagoon, authored open-water shoals (one under each
+sea set-piece, free ones in every long gap, satellite lobes), lit/dark drop-off lips, reefs and sandbars, trench patches,
+tide pools for small enclosed water. Roles: a 20-colour ramp (`lagoonRolesFromRamp`, `LAGOON_ROLES`). Landmark rules may
+set `sea: true` (wholly on open water, `seaClear` px from land) and the config an `xScore(centreX, type, windowY)`.
+Without `layers` the sea is Stage 2's, byte for byte (`tests/tools/tilegenClassicS3.test.ts` checks both stages).
+
 ## Add a stage
 1. Commit the palette, kit and (optional) landmark pack above. Review the palette sheet first (plan §5.3).
 2. `cp tools/tilegen/stage/configs/_template.mjs tools/tilegen/stage/configs/<stage>.mjs`; edit every `EDIT` line: palette
