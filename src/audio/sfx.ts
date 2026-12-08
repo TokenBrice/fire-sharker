@@ -11,7 +11,7 @@
  *
  * v1.0 full bank: 22 rich layered YM2612/PSG cues — six evolution procs (all `category: 'proc'`,
  * globally capped at 2 / 100 ms), per-pilot-cooldown wingmen at priority 1–2, Afterburner /
- * Drone Focus avionics, layered Salvage EMP / Napalm Barrage smart bombs, boss combat cues and
+ * Drone Focus avionics, layered Score EMP / Napalm Barrage smart bombs, boss combat cues and
  * UI fanfares — routed by `SimEvent.kind`.
  *
  * Pure TypeScript (no DOM) so it is shared with the worklet and headless tests.
@@ -303,8 +303,8 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     steps: [s('sfx_boom', 33, 0, 0.5), s('psg_explode_big', 60, 0, 0.6), s('sfx_boom', 40, 0.12, 0.3, 0.7)],
   },
   // v1.0 layered smart bombs (routed from `bomb_detonated` by `kind`)
-  /** Salvage EMP: long FM sweep + static crackle over the bomb body, crowned by a metallic chime. */
-  bomb_salvage_emp: {
+  /** Score EMP (`sys_ord_score_emp`): long FM sweep + static crackle over the bomb body, crowned by a metallic chime. */
+  bomb_score_emp: {
     priority: 10,
     category: 'explosion',
     steps: [
@@ -1126,10 +1126,10 @@ export function avionicsSfxForKind(kind: string | undefined): SfxId {
   return 'avionics';
 }
 
-/** `bomb_detonated.kind` (`loadout.ordnanceKind`) → layered smart-bomb SFX. */
+/** `bomb_detonated.kind` (`'score_emp' | 'napalm_barrage' | 'standard'`) → layered smart-bomb SFX. */
 export function bombSfxForKind(kind: string | undefined): SfxId {
   const k = kind ?? '';
-  if (k.includes('emp') || k.includes('salvage')) return 'bomb_salvage_emp';
+  if (k.includes('emp')) return 'bomb_score_emp';
   if (k.includes('napalm')) return 'bomb_napalm_barrage';
   return 'bomb_detonate';
 }

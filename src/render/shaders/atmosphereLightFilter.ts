@@ -229,7 +229,7 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
 
     for (let i = 0; i < shots.length; i++) {
       const shot = shots[i]!;
-      if (!shot.active || shot.pilot !== pilot || shot.isWingman || shot.isShrapnel) continue;
+      if (!shot.active || shot.pilot !== pilot || shot.isInterceptor || shot.isShrapnel || shot.genDepth > 0 || shot.shotBehavior >= 2) continue;
       const sx = (shot.prevX + (shot.x - shot.prevX) * alpha) / FX_SCALE;
       const sy = (shot.prevY + (shot.y - shot.prevY) * alpha) / FX_SCALE;
       if (count === 0) {
