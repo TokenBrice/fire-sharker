@@ -1,5 +1,5 @@
 /**
- * Fire Sharker v0.4 — Pacing, Density, HP Scaling & Elite Mini-Boss Invariants (S1–S6).
+ * Fire Sharker v0.7 — Pacing, Density, HP Scaling & Elite Mini-Boss Invariants (S1–S6).
  *
  * Verifies:
  *  1. Fixed segment durations: S1 = 4,200t (70s), S2–S4 = 5,040t (84s), S5 = 5,280t (88s), S6 = 5,400t (90s).
@@ -12,13 +12,13 @@
  *  6. 4–5 P drops per sector (stage + boss Ph2 recovery).
  *  7. 6 Elite Mini-Bosses (1/sector, isMiniBoss: true, emits miniboss_warning, 1.25x radius,
  *     'large' explosion, par TTK <= 12s).
- *  8. Live mastered Lv 6 Beam & Spread replay check: 0 stretches >= 180t with 0 visible enemies
- *     and < 11% pre-boss dead air across all 6 sectors.
+ *  8. Live mastered Lv 6 Beam & Spread check: 0 stretches >= 180t with 0 visible enemies
+ *     and < 11% pre-boss dead air across all 6 sectors (Refit Bays auto-resolved by the bot picker).
  */
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
 import { ENEMIES } from '@content/enemies';
-import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
+import { CONTENT_REGISTRY } from '@content/registry';
 import {
   getWeaponTier,
   type SectorDef,
@@ -29,11 +29,15 @@ import {
 import { PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants';
 import { divTrunc, scaleBps } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
-import { createWorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
-import { applyRetrofitCommand, resolvePlayerLoadout } from '@sim/systems/progression';
 import { spawnEnemyFromEvent } from '@sim/systems/timeline';
-import { campaignBotInput, createCampaignWorld, createStarterPilotLoadout } from './bots/campaignBots';
+import {
+  campaignBotInput,
+  createCampaignWorld,
+  createV07WorldInit,
+  createWorldFromV07Init,
+  pickRefitOfferForBot,
+} from './bots/campaignBots';
 
 const SECTORS: readonly SectorDef[] = CONTENT_REGISTRY.sectorOrder.map((id) => CONTENT_REGISTRY.sectors[id]);
 
@@ -72,9 +76,15 @@ function isExemptFromHpScale(ev: SpawnEventDef): boolean {
   const def = ENEMIES[ev.enemyId];
   const drop = ev.guaranteedDrop ?? def.guaranteedDrop;
   if (ev.enemyId === 'enemy_retrofit_zeppelin') return true;
-  if (drop === 'power' || drop === 'retrofit_crate' || drop === 'blueprint_fragment') return true;
+  if (drop === 'power' || drop === 'retrofit_crate') return true;
   if (def.tags.includes('supply')) return true;
-  return false;
+  // Wave 3.0 renamed the three authored blueprint-fragment hosts to `medal_cache` Score carriers: the
+  // blimp-style `hover_then_leave` gunships / frigates and S3's center-track Armored Supply Locomotive
+  // (the right-track Siege Locomotive in seg 4 shares the id but is a scaled combat unit).
+  return (
+    drop === 'medal_cache' &&
+    (ev.path === 'hover_then_leave' || (ev.enemyId === 'enemy_rail_locomotive' && ev.path === 'rail' && ev.xFracBps === 5_000))
+  );
 }
 
 function expectedSoloT0StageEnemies(sector: SectorDef): number {
@@ -139,7 +149,7 @@ function countStageAndBossPowerDrops(sector: SectorDef): { stage: number; total:
   return { stage, total: stage + bossP };
 }
 
-describe('v0.4 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S6)', () => {
+describe('v0.7 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S6)', () => {
   it('enforces +40% fixed durations, 3 elastic filler waves, zero empty tails (<= 120t / <= 135t breather) and post-elastic start <= 45t', () => {
     for (const sector of SECTORS) {
       let fixedSum = 0;
@@ -257,18 +267,14 @@ describe('v0.4 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S
       expect(parTtkSec, `${sector.id} mini-boss ${mb.enemyId} par TTK=${parTtkSec.toFixed(1)}s <= 12s`).toBeLessThanOrEqual(12);
 
       // Verify timeline spawn sets 1.25x radius, 'large' explosion, and emits 'miniboss_warning'.
-      const p1Lo = resolvePlayerLoadout(createStarterPilotLoadout('wpn_spread'), CONTENT_REGISTRY);
-      const world = createWorldState({
-        contentHash: CONTENT_HASH,
-        runSeed: 123,
-        mode: 'solo',
-        sectorId: sector.id,
-        sectorIndex: sector.index,
-        loadouts: [p1Lo, null],
-        startWeaponLevel: PAR_LEVEL_BY_SECTOR[sector.id],
-        initialAutofire: [false, false],
-        initialRerolls: 0,
-      });
+      const world = createWorldFromV07Init(
+        createV07WorldInit({
+          seed: 123,
+          sectorId: sector.id,
+          weapons: ['wpn_spread', null],
+          startWeaponLevel: PAR_LEVEL_BY_SECTOR[sector.id],
+        }),
+      );
       spawnEnemyFromEvent(world, mb, 0, CONTENT_REGISTRY);
       const spawned = world.pools.enemies.find((e) => e.active && e.enemyId === mb.enemyId);
       expect(spawned).toBeDefined();
@@ -279,7 +285,7 @@ describe('v0.4 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S
   });
 });
 
-describe('v0.4 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches (S1–S6)', () => {
+describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches (S1–S6)', () => {
   it('mastered Lv 6 Beam & Spread suffer 0 stretches >= 180t with 0 visible enemies and < 11% pre-boss dead air across S1–S6', { timeout: 60_000 }, () => {
     for (const weaponId of ['wpn_beam', 'wpn_spread'] as const) {
       for (const sector of SECTORS) {
@@ -298,8 +304,9 @@ describe('v0.4 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
         let maxEmptyStreak = 0;
 
         for (let t = 0; t < 12_000; t++) {
-          if (world.phase === 'RetrofitOffer' && world.retrofitOffer.active) {
-            applyRetrofitCommand(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY);
+          if (world.phase === 'RefitOffer' && world.refitOffer.active) {
+            // S1–S6 single-sector sorties never open a bay before the boss; guard anyway.
+            if (pickRefitOfferForBot(world, CONTENT_REGISTRY).length === 0) break;
             continue;
           }
           if (world.phase !== 'Playing' || world.timeline.isBossSegment || world.boss.active) break;
