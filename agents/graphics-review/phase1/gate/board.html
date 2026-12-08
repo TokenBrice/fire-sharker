@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body{margin:0;font-family:var(--font-sans,system-ui);color:var(--foreground,#ddd);background:transparent}
+  .b{display:grid;gap:14px}
+  .p{background:var(--card,#16181d);border:1px solid var(--border,#2a2d35);border-radius:var(--radius,8px);padding:16px}
+  h3{margin:0 0 4px;font-size:15px}
+  p{margin:0 0 10px;font-size:13px;color:var(--muted-foreground,#9aa)}
+  img{display:block;max-width:100%;image-rendering:pixelated;border-radius:4px}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+  .cap{font-size:12px;color:var(--muted-foreground,#9aa);padding-top:4px}
+  @media(max-width:520px){.row{grid-template-columns:1fr}}
+</style>
+<div class="b">
+  <div class="p"><h3>1. Coast: original vs PixelLab tile mock</h3>
+    <p>Left: original Fire Shark. Right: a 270×360 mock screen built from the PixelLab tileset, landmarks and sprites after clean-up. This is a composed mock, not yet running in the game.</p>
+    <div class="row"><div><img src="/var/tmp/ahirice-dev/claude-1000/-home-ahirice-Documents-git-fire-sharker/99c4f113-8cab-4376-ac30-c0338035b053/scratchpad/gate/ref.png"><div class="cap">Original (Mega Drive)</div></div>
+    <div><img src="p1-pixellab-mock.png"><div class="cap">PixelLab mock</div></div></div></div>
+  <div class="p"><h3>2. In game: Classic Stage 2, before and after</h3>
+    <p>Same seed and tick. Left half is the game after Phase 0; right half adds the coded tile pipeline and the new tank sprites (<code>?v8art=1</code>).</p>
+    <img src="p2-ingame-before-after.png">
+    <div class="cap" style="padding:8px 0 6px">Airfield with hand-grid player sprite, and open sea with pier and islets:</div>
+    <img src="p2b-ingame-airfield-sea.png"></div>
+  <div class="p"><h3>3. Sprite shootout</h3>
+    <p>The same three units made three ways, at 4–6× on flat backgrounds.</p>
+    <img src="p3a-track-L.png"><div class="cap" style="padding-bottom:10px">Track L: code-defined 3D models rendered to pixels. Real roll frames, 16 turret directions, exact shadows.</div>
+    <img src="p3b-track-S.png"><div class="cap" style="padding-bottom:10px">Track S: hand-authored pixel grids with a critique loop.</div>
+    <img src="p3c-track-P.png"><div class="cap">Track P: PixelLab after clean-up (single frames only), plus bunker, hangar, pier and radar landmarks.</div></div>
+  <div class="p"><h3>4. Flamethrower and bullets on bright ground</h3>
+    <p>Rebuilt flamethrower at max level: 2-player on sand (left), solo against a boss (right). Enemy bullets are the magenta shapes.</p>
+    <img src="p4-flamer.png"></div>
+  <div class="p"><h3>5. Explosions</h3>
+    <p>Native 24, 44 and 72 px explosions with 8, 10 and 12 frames, shown at 4×.</p>
+    <img src="p5-explosions.png"></div>
+  <div class="p"><h3>6. Full page at 1920×1080</h3>
+    <p>Playfield at exactly 3× filling the full height.</p>
+    <img src="p6-page-1080.png" style="image-rendering:auto"></div>
+</div>
