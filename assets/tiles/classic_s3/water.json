@@ -1,0 +1,983 @@
+{
+ "version": 1,
+ "stage": "classic_s3",
+ "generator": "coded (tools/artgen/stages/classic_s3_water.mjs)",
+ "palette": "assets/palettes/classic_s3.json",
+ "image": "water.png",
+ "pattern": 48,
+ "variants": 4,
+ "frames": 4,
+ "frameTicks": 10,
+ "zones": [
+  "deep",
+  "dark",
+  "shadow",
+  "lagoon",
+  "reef",
+  "bar"
+ ],
+ "pixelScale": 1,
+ "note": "World-space pattern blocks: pick variant per 48 px block by hash, sample (x mod 48, worldY mod 48). Coast pass (shelf, lips, surf, wet sand, shoals) is paintWater() in the generator.",
+ "blocks": [
+  {
+   "id": "water_deep_v0_f0",
+   "zone": "deep",
+   "variant": 0,
+   "frame": 0,
+   "x": 0,
+   "y": 0,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v0_f1",
+   "zone": "deep",
+   "variant": 0,
+   "frame": 1,
+   "x": 48,
+   "y": 0,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v0_f2",
+   "zone": "deep",
+   "variant": 0,
+   "frame": 2,
+   "x": 96,
+   "y": 0,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v0_f3",
+   "zone": "deep",
+   "variant": 0,
+   "frame": 3,
+   "x": 144,
+   "y": 0,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v1_f0",
+   "zone": "deep",
+   "variant": 1,
+   "frame": 0,
+   "x": 0,
+   "y": 48,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v1_f1",
+   "zone": "deep",
+   "variant": 1,
+   "frame": 1,
+   "x": 48,
+   "y": 48,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v1_f2",
+   "zone": "deep",
+   "variant": 1,
+   "frame": 2,
+   "x": 96,
+   "y": 48,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v1_f3",
+   "zone": "deep",
+   "variant": 1,
+   "frame": 3,
+   "x": 144,
+   "y": 48,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v2_f0",
+   "zone": "deep",
+   "variant": 2,
+   "frame": 0,
+   "x": 0,
+   "y": 96,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v2_f1",
+   "zone": "deep",
+   "variant": 2,
+   "frame": 1,
+   "x": 48,
+   "y": 96,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v2_f2",
+   "zone": "deep",
+   "variant": 2,
+   "frame": 2,
+   "x": 96,
+   "y": 96,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v2_f3",
+   "zone": "deep",
+   "variant": 2,
+   "frame": 3,
+   "x": 144,
+   "y": 96,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v3_f0",
+   "zone": "deep",
+   "variant": 3,
+   "frame": 0,
+   "x": 0,
+   "y": 144,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v3_f1",
+   "zone": "deep",
+   "variant": 3,
+   "frame": 1,
+   "x": 48,
+   "y": 144,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v3_f2",
+   "zone": "deep",
+   "variant": 3,
+   "frame": 2,
+   "x": 96,
+   "y": 144,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_deep_v3_f3",
+   "zone": "deep",
+   "variant": 3,
+   "frame": 3,
+   "x": 144,
+   "y": 144,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v0_f0",
+   "zone": "dark",
+   "variant": 0,
+   "frame": 0,
+   "x": 0,
+   "y": 192,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v0_f1",
+   "zone": "dark",
+   "variant": 0,
+   "frame": 1,
+   "x": 48,
+   "y": 192,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v0_f2",
+   "zone": "dark",
+   "variant": 0,
+   "frame": 2,
+   "x": 96,
+   "y": 192,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v0_f3",
+   "zone": "dark",
+   "variant": 0,
+   "frame": 3,
+   "x": 144,
+   "y": 192,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v1_f0",
+   "zone": "dark",
+   "variant": 1,
+   "frame": 0,
+   "x": 0,
+   "y": 240,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v1_f1",
+   "zone": "dark",
+   "variant": 1,
+   "frame": 1,
+   "x": 48,
+   "y": 240,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v1_f2",
+   "zone": "dark",
+   "variant": 1,
+   "frame": 2,
+   "x": 96,
+   "y": 240,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v1_f3",
+   "zone": "dark",
+   "variant": 1,
+   "frame": 3,
+   "x": 144,
+   "y": 240,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v2_f0",
+   "zone": "dark",
+   "variant": 2,
+   "frame": 0,
+   "x": 0,
+   "y": 288,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v2_f1",
+   "zone": "dark",
+   "variant": 2,
+   "frame": 1,
+   "x": 48,
+   "y": 288,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v2_f2",
+   "zone": "dark",
+   "variant": 2,
+   "frame": 2,
+   "x": 96,
+   "y": 288,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v2_f3",
+   "zone": "dark",
+   "variant": 2,
+   "frame": 3,
+   "x": 144,
+   "y": 288,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v3_f0",
+   "zone": "dark",
+   "variant": 3,
+   "frame": 0,
+   "x": 0,
+   "y": 336,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v3_f1",
+   "zone": "dark",
+   "variant": 3,
+   "frame": 1,
+   "x": 48,
+   "y": 336,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v3_f2",
+   "zone": "dark",
+   "variant": 3,
+   "frame": 2,
+   "x": 96,
+   "y": 336,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_dark_v3_f3",
+   "zone": "dark",
+   "variant": 3,
+   "frame": 3,
+   "x": 144,
+   "y": 336,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v0_f0",
+   "zone": "shadow",
+   "variant": 0,
+   "frame": 0,
+   "x": 0,
+   "y": 384,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v0_f1",
+   "zone": "shadow",
+   "variant": 0,
+   "frame": 1,
+   "x": 48,
+   "y": 384,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v0_f2",
+   "zone": "shadow",
+   "variant": 0,
+   "frame": 2,
+   "x": 96,
+   "y": 384,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v0_f3",
+   "zone": "shadow",
+   "variant": 0,
+   "frame": 3,
+   "x": 144,
+   "y": 384,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v1_f0",
+   "zone": "shadow",
+   "variant": 1,
+   "frame": 0,
+   "x": 0,
+   "y": 432,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v1_f1",
+   "zone": "shadow",
+   "variant": 1,
+   "frame": 1,
+   "x": 48,
+   "y": 432,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v1_f2",
+   "zone": "shadow",
+   "variant": 1,
+   "frame": 2,
+   "x": 96,
+   "y": 432,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v1_f3",
+   "zone": "shadow",
+   "variant": 1,
+   "frame": 3,
+   "x": 144,
+   "y": 432,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v2_f0",
+   "zone": "shadow",
+   "variant": 2,
+   "frame": 0,
+   "x": 0,
+   "y": 480,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v2_f1",
+   "zone": "shadow",
+   "variant": 2,
+   "frame": 1,
+   "x": 48,
+   "y": 480,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v2_f2",
+   "zone": "shadow",
+   "variant": 2,
+   "frame": 2,
+   "x": 96,
+   "y": 480,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v2_f3",
+   "zone": "shadow",
+   "variant": 2,
+   "frame": 3,
+   "x": 144,
+   "y": 480,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v3_f0",
+   "zone": "shadow",
+   "variant": 3,
+   "frame": 0,
+   "x": 0,
+   "y": 528,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v3_f1",
+   "zone": "shadow",
+   "variant": 3,
+   "frame": 1,
+   "x": 48,
+   "y": 528,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v3_f2",
+   "zone": "shadow",
+   "variant": 3,
+   "frame": 2,
+   "x": 96,
+   "y": 528,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_shadow_v3_f3",
+   "zone": "shadow",
+   "variant": 3,
+   "frame": 3,
+   "x": 144,
+   "y": 528,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v0_f0",
+   "zone": "lagoon",
+   "variant": 0,
+   "frame": 0,
+   "x": 0,
+   "y": 576,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v0_f1",
+   "zone": "lagoon",
+   "variant": 0,
+   "frame": 1,
+   "x": 48,
+   "y": 576,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v0_f2",
+   "zone": "lagoon",
+   "variant": 0,
+   "frame": 2,
+   "x": 96,
+   "y": 576,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v0_f3",
+   "zone": "lagoon",
+   "variant": 0,
+   "frame": 3,
+   "x": 144,
+   "y": 576,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v1_f0",
+   "zone": "lagoon",
+   "variant": 1,
+   "frame": 0,
+   "x": 0,
+   "y": 624,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v1_f1",
+   "zone": "lagoon",
+   "variant": 1,
+   "frame": 1,
+   "x": 48,
+   "y": 624,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v1_f2",
+   "zone": "lagoon",
+   "variant": 1,
+   "frame": 2,
+   "x": 96,
+   "y": 624,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v1_f3",
+   "zone": "lagoon",
+   "variant": 1,
+   "frame": 3,
+   "x": 144,
+   "y": 624,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v2_f0",
+   "zone": "lagoon",
+   "variant": 2,
+   "frame": 0,
+   "x": 0,
+   "y": 672,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v2_f1",
+   "zone": "lagoon",
+   "variant": 2,
+   "frame": 1,
+   "x": 48,
+   "y": 672,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v2_f2",
+   "zone": "lagoon",
+   "variant": 2,
+   "frame": 2,
+   "x": 96,
+   "y": 672,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v2_f3",
+   "zone": "lagoon",
+   "variant": 2,
+   "frame": 3,
+   "x": 144,
+   "y": 672,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v3_f0",
+   "zone": "lagoon",
+   "variant": 3,
+   "frame": 0,
+   "x": 0,
+   "y": 720,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v3_f1",
+   "zone": "lagoon",
+   "variant": 3,
+   "frame": 1,
+   "x": 48,
+   "y": 720,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v3_f2",
+   "zone": "lagoon",
+   "variant": 3,
+   "frame": 2,
+   "x": 96,
+   "y": 720,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_lagoon_v3_f3",
+   "zone": "lagoon",
+   "variant": 3,
+   "frame": 3,
+   "x": 144,
+   "y": 720,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v0_f0",
+   "zone": "reef",
+   "variant": 0,
+   "frame": 0,
+   "x": 0,
+   "y": 768,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v0_f1",
+   "zone": "reef",
+   "variant": 0,
+   "frame": 1,
+   "x": 48,
+   "y": 768,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v0_f2",
+   "zone": "reef",
+   "variant": 0,
+   "frame": 2,
+   "x": 96,
+   "y": 768,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v0_f3",
+   "zone": "reef",
+   "variant": 0,
+   "frame": 3,
+   "x": 144,
+   "y": 768,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v1_f0",
+   "zone": "reef",
+   "variant": 1,
+   "frame": 0,
+   "x": 0,
+   "y": 816,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v1_f1",
+   "zone": "reef",
+   "variant": 1,
+   "frame": 1,
+   "x": 48,
+   "y": 816,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v1_f2",
+   "zone": "reef",
+   "variant": 1,
+   "frame": 2,
+   "x": 96,
+   "y": 816,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v1_f3",
+   "zone": "reef",
+   "variant": 1,
+   "frame": 3,
+   "x": 144,
+   "y": 816,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v2_f0",
+   "zone": "reef",
+   "variant": 2,
+   "frame": 0,
+   "x": 0,
+   "y": 864,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v2_f1",
+   "zone": "reef",
+   "variant": 2,
+   "frame": 1,
+   "x": 48,
+   "y": 864,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v2_f2",
+   "zone": "reef",
+   "variant": 2,
+   "frame": 2,
+   "x": 96,
+   "y": 864,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v2_f3",
+   "zone": "reef",
+   "variant": 2,
+   "frame": 3,
+   "x": 144,
+   "y": 864,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v3_f0",
+   "zone": "reef",
+   "variant": 3,
+   "frame": 0,
+   "x": 0,
+   "y": 912,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v3_f1",
+   "zone": "reef",
+   "variant": 3,
+   "frame": 1,
+   "x": 48,
+   "y": 912,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v3_f2",
+   "zone": "reef",
+   "variant": 3,
+   "frame": 2,
+   "x": 96,
+   "y": 912,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_reef_v3_f3",
+   "zone": "reef",
+   "variant": 3,
+   "frame": 3,
+   "x": 144,
+   "y": 912,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v0_f0",
+   "zone": "bar",
+   "variant": 0,
+   "frame": 0,
+   "x": 0,
+   "y": 960,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v0_f1",
+   "zone": "bar",
+   "variant": 0,
+   "frame": 1,
+   "x": 48,
+   "y": 960,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v0_f2",
+   "zone": "bar",
+   "variant": 0,
+   "frame": 2,
+   "x": 96,
+   "y": 960,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v0_f3",
+   "zone": "bar",
+   "variant": 0,
+   "frame": 3,
+   "x": 144,
+   "y": 960,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v1_f0",
+   "zone": "bar",
+   "variant": 1,
+   "frame": 0,
+   "x": 0,
+   "y": 1008,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v1_f1",
+   "zone": "bar",
+   "variant": 1,
+   "frame": 1,
+   "x": 48,
+   "y": 1008,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v1_f2",
+   "zone": "bar",
+   "variant": 1,
+   "frame": 2,
+   "x": 96,
+   "y": 1008,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v1_f3",
+   "zone": "bar",
+   "variant": 1,
+   "frame": 3,
+   "x": 144,
+   "y": 1008,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v2_f0",
+   "zone": "bar",
+   "variant": 2,
+   "frame": 0,
+   "x": 0,
+   "y": 1056,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v2_f1",
+   "zone": "bar",
+   "variant": 2,
+   "frame": 1,
+   "x": 48,
+   "y": 1056,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v2_f2",
+   "zone": "bar",
+   "variant": 2,
+   "frame": 2,
+   "x": 96,
+   "y": 1056,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v2_f3",
+   "zone": "bar",
+   "variant": 2,
+   "frame": 3,
+   "x": 144,
+   "y": 1056,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v3_f0",
+   "zone": "bar",
+   "variant": 3,
+   "frame": 0,
+   "x": 0,
+   "y": 1104,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v3_f1",
+   "zone": "bar",
+   "variant": 3,
+   "frame": 1,
+   "x": 48,
+   "y": 1104,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v3_f2",
+   "zone": "bar",
+   "variant": 3,
+   "frame": 2,
+   "x": 96,
+   "y": 1104,
+   "w": 48,
+   "h": 48
+  },
+  {
+   "id": "water_bar_v3_f3",
+   "zone": "bar",
+   "variant": 3,
+   "frame": 3,
+   "x": 144,
+   "y": 1104,
+   "w": 48,
+   "h": 48
+  }
+ ]
+}

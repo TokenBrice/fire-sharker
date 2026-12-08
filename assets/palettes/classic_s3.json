@@ -1,0 +1,79 @@
+{
+  "stage": "classic_s3",
+  "note": "v0.8 Classic Stage 3 (tropical archipelago) palette. Original palette; ramps run dark to light. Sea: shadow SH, deep cobalt-teal weave D0-D3, crest D4, glint D5; lagoon shelf L0-L4 (L0 = drop-off rim); reef under water R0-R3; sandbar under water B0 body, B1 ripple; surf foam F0 edge, F1 core. Vegetation: jungle V0-V6 (V5-V6 lit top-left clusters). Ground: sand S0 wet line, S1 wet sand, S2-S4 cream beach; rock K0-K3 (warm, not grey-on-grey); concrete C0-C2 gun platform; wood W0-W2 pier planks. structures = landmark-only ramps. Bullet-safe: every terrain colour keeps OKLab dE >= 12 from the enemy-bullet magenta in raw, CVD and high-contrast paths, so mid-bright cyans (V 0.6-0.85) are avoided: lagoon is a jade-teal body with pale strands.",
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "sea": [
+    "#021a2c",
+    "#032944",
+    "#043556",
+    "#06426a",
+    "#0a5280",
+    "#176399",
+    "#b0ecf2",
+    "#0b4f6c",
+    "#106a70",
+    "#138076",
+    "#a6f0e6",
+    "#e2f8ec",
+    "#0b4a62",
+    "#11736b",
+    "#3f8c66",
+    "#9fd6bf",
+    "#c9dca8",
+    "#b8d8a8",
+    "#cdf6ef",
+    "#f6fdf8"
+  ],
+  "vegetation": [
+    "#04170e",
+    "#092a16",
+    "#0f411f",
+    "#185b28",
+    "#267a2f",
+    "#4c9f37",
+    "#8ccb4a"
+  ],
+  "ground": [
+    "#7a5a36",
+    "#94744a",
+    "#d6b67e",
+    "#ecd29c",
+    "#f9ebc4",
+    "#2e2626",
+    "#544640",
+    "#82705e",
+    "#b4a184",
+    "#4b525c",
+    "#6b737e",
+    "#c9ced3",
+    "#4e2f1c",
+    "#80532e",
+    "#dcae70"
+  ],
+  "structures": {
+    "red": [
+      "#4a1418",
+      "#86231f",
+      "#c0402a",
+      "#e8774a"
+    ],
+    "white": [
+      "#6d7a8a",
+      "#a9b6c2",
+      "#dfe6ea"
+    ],
+    "teal": [
+      "#16424a",
+      "#24686c",
+      "#3f9690"
+    ],
+    "thatch": [
+      "#5c4022",
+      "#8c6a38",
+      "#bf9c58",
+      "#e3c986"
+    ]
+  }
+}
