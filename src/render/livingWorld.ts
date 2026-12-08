@@ -22,6 +22,7 @@ import type { PlayerState, WorldState } from '@sim/state/world';
 import { BIOME_THEMES, biomeForSector } from './biomes';
 import { BOSS_S1_CHAIN_BLAST_POINTS, getBossVisualSpec, type BossVisualSpec } from './bossVisuals';
 import { FX, PLAYFIELD_H, PLAYFIELD_W, V03_LIVING } from './palette';
+import { isV8ArtEnabled } from './v8art';
 import type {
   SurfaceKind,
   TerrainBridgeAnchor,
@@ -71,7 +72,12 @@ export type BossWreckPhase = 'inactive' | 'seizure' | 'chain_detonation' | 'impl
 
 export interface HuskFx {
   active: boolean;
-  kind: ActiveHuskKind;
+  /** `'none'` only for v0.8 per-enemy wrecks (`?v8art=1`) of enemies without a legacy husk. */
+  kind: HuskKind;
+  /** v0.8 (`?v8art=1`): enemy that left the husk, for its own wreck sprite; `null` otherwise. */
+  enemyId: string | null;
+  /** v0.8 (`?v8art=1`): wreck going down in water (fades out, no smoke). */
+  sinking: boolean;
   x: number;
   y: number;
   scrollAtSpawnPx: number;
@@ -842,6 +848,8 @@ export class LivingWorldSystem {
       this.husks.push({
         active: false,
         kind: 'husk_tank_light',
+        enemyId: null,
+        sinking: false,
         x: 0,
         y: 0,
         scrollAtSpawnPx: 0,
@@ -1143,6 +1151,10 @@ export class LivingWorldSystem {
       if (biome.waterKillGeysers) {
         this.emitWaterGeyserAndRipple(x, y, scrollPx);
       }
+      if (isV8ArtEnabled()) {
+        const enemyId = this.resolveDeadGroundEnemyId(e, world);
+        if (enemyId) this.spawnHusk(huskKindForEnemyId(enemyId), x, y, scrollPx, enemyId, true);
+      }
       return {
         surface,
         waterKill: biome.waterKillGeysers,
@@ -1176,9 +1188,10 @@ export class LivingWorldSystem {
       };
     }
 
-    const huskKind = this.resolveGroundHuskKind(e, world);
+    const deadEnemyId = this.resolveDeadGroundEnemyId(e, world);
+    const huskKind = deadEnemyId !== undefined ? huskKindForEnemyId(deadEnemyId) : huskKindForFallbackSize(e.size);
     if (huskKind !== 'none') {
-      this.spawnHusk(huskKind, x, y, scrollPx);
+      this.spawnHusk(huskKind, x, y, scrollPx, isV8ArtEnabled() ? (deadEnemyId ?? null) : null);
     }
     return {
       surface,
@@ -1309,7 +1322,8 @@ export class LivingWorldSystem {
 
   // ── Exact Settled-Slot Ground Husk Matching ────────────────────────────────
 
-  private resolveGroundHuskKind(e: Readonly<SimEvent>, world?: Readonly<WorldState>): HuskKind {
+  /** Enemy id of the ground slot that died at `e` (`null` when its slot recorded none), or `undefined` when unmatched. */
+  private resolveDeadGroundEnemyId(e: Readonly<SimEvent>, world?: Readonly<WorldState>): string | null | undefined {
     if (e.tick !== this.consumedDeadSlotTick) {
       this.consumedDeadSlotTick = e.tick;
       this.consumedDeadSlotUids.clear();
@@ -1331,7 +1345,7 @@ export class LivingWorldSystem {
         if (cached.x + cached.vx === e.xFx && cached.y + moveY === e.yFx) {
           cached.consumed = true;
           this.consumedDeadSlotUids.add(cached.uid);
-          return huskKindForEnemyId(cached.enemyId);
+          return cached.enemyId;
         }
       }
 
@@ -1344,7 +1358,7 @@ export class LivingWorldSystem {
         if (cached.x === e.xFx && cached.y === e.yFx) {
           cached.consumed = true;
           this.consumedDeadSlotUids.add(cached.uid);
-          return huskKindForEnemyId(cached.enemyId);
+          return cached.enemyId;
         }
       }
 
@@ -1366,20 +1380,22 @@ export class LivingWorldSystem {
         }
         if (slot.x === e.xFx && slot.y === e.yFx) {
           this.consumedDeadSlotUids.add(slot.uid);
-          return huskKindForEnemyId(slot.enemyId);
+          return slot.enemyId;
         }
       }
     }
 
     // Fallback when no live or newly inactive slot matches (e.g. recycled slot or synthetic event).
-    return huskKindForFallbackSize(e.size);
+    return undefined;
   }
 
-  private spawnHusk(kind: ActiveHuskKind, x: number, y: number, scrollPx: number): void {
+  private spawnHusk(kind: HuskKind, x: number, y: number, scrollPx: number, enemyId: string | null = null, sinking = false): void {
     const slot = this.husks[this.huskCursor]!;
     this.huskCursor = (this.huskCursor + 1) % MAX_HUSKS;
     slot.active = true;
     slot.kind = kind;
+    slot.enemyId = enemyId;
+    slot.sinking = sinking;
     slot.x = Math.round(x);
     slot.y = Math.round(y);
     slot.scrollAtSpawnPx = scrollPx;
@@ -2411,7 +2427,7 @@ export class LivingWorldSystem {
         h.active = false;
         continue;
       }
-      if ((h.ageTicks + h.smokePhase) % 18 === 0 && screenY >= -20) {
+      if (!h.sinking && (h.ageTicks + h.smokePhase) % 18 === 0 && screenY >= -20) {
         this.sink.spawnSmokePuff(
           h.x + this.srand() * 3,
           h.y - 2,

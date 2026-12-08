@@ -1,22 +1,100 @@
 /// <reference types="vite/client" />
-// v0.8 Phase 1 pilot sprite packs (IMPLEMENTATION_PLAN_V0.8.md §5.2, §6 Phase 1). Only used with `?v8art=1`.
+// v0.8 sprite packs (IMPLEMENTATION_PLAN_V0.8.md §5.2). Only used with `?v8art=1`.
 //
-// Packs live in `assets/sprites/pilot-{l,s,p}/` (PNG + manifest v1, ids prefixed `v8l_` / `v8s_` / `v8p_`);
-// `?v8track=L|S|P` picks one. A missing pack, or a missing id inside it, falls back to the procedural sprite.
-// Id mapping: `assets/sprites/PILOT_IDS.md`.
+// Every pack directory listed in `assets/sprites/packs.json` that exists is loaded (PNG + manifest v1; a missing
+// directory is skipped). The manifests drive the mapping onto the legacy procedural sprite ids, so the renderer keeps
+// calling `atlas.get(<legacy id>)`:
+//   - `"replaces": "<legacy id>"` on a sprite: the legacy id resolves to this sprite.
+//   - `"wreckOf": "<legacy husk id>"`: same, for husk/wreck sprites. `"wreckOf": "<enemy id>"` (a key of ENEMIES)
+//     gives that enemy its own wreck, also where the legacy husk is shared or absent (ships).
+//   - `"dirSets": [{ "base", "count": 16 | 9, "replaces" }]` (top level): frames `<base>_dNN` replace runtime rotation
+//     of the legacy sprite. 16 = full circle, d00 = pointing up, clockwise. 9 = lower half-circle, d00 = west,
+//     d04 = south (toward the player), d08 = east. The legacy id itself resolves to the south-facing frame.
+// Later packs in `packs.json` override earlier ones; inside a pack an explicit `replaces` beats a dirSet default.
+// Unknown fields and entries are ignored.
 
 import type { BankIdx } from './bakery/airframes';
 import { sliceManifestSprites, type AtlasBakedInput, type SpriteManifestV1 } from './atlas';
-import { isV8ArtEnabled, v8SpriteTrack } from '../v8art';
+import { isV8ArtEnabled } from '../v8art';
+import PACK_LIST from '../../../assets/sprites/packs.json';
 
 // Lazy globs: nothing is fetched or bundled into the main chunk unless the flag is on.
-const MANIFESTS = import.meta.glob<SpriteManifestV1>('../../../assets/sprites/pilot-*/manifest.json', { import: 'default' });
-const IMAGES = import.meta.glob<string>('../../../assets/sprites/pilot-*/*.png', { query: '?url', import: 'default' });
+const MANIFESTS = import.meta.glob<SpriteManifestV1>('../../../assets/sprites/*/*.json', { import: 'default' });
+const IMAGES = import.meta.glob<string>('../../../assets/sprites/*/*.png', { query: '?url', import: 'default' });
 
-export interface V8SpritePack {
-  /** Id prefix of the loaded pack (`v8l_`, `v8s_` or `v8p_`). */
-  readonly prefix: string;
+export interface V8DirSet {
+  /** Frame ids are `${base}_dNN`. */
+  readonly base: string;
+  readonly count: 9 | 16;
+}
+
+/** Mapping fields a manifest may carry on top of schema v1. */
+export interface V8MappingManifest {
+  readonly sprites: readonly { readonly id: string; readonly replaces?: unknown; readonly wreckOf?: unknown }[];
+  readonly dirSets?: readonly { readonly base?: unknown; readonly count?: unknown; readonly replaces?: unknown }[];
+}
+
+export interface V8Mapping {
+  /** Legacy atlas id → manifest sprite id. */
+  readonly aliases: ReadonlyMap<string, string>;
+  /** Legacy atlas id → direction frame set replacing its runtime rotation. */
+  readonly dirSets: ReadonlyMap<string, V8DirSet>;
+  /** Enemy id → its own wreck sprite id. */
+  readonly wrecks: ReadonlyMap<string, string>;
+}
+
+export interface V8SpritePack extends V8Mapping {
   readonly sprites: ReadonlyMap<string, AtlasBakedInput>;
+}
+
+export const v8Frame = (n: number): string => String(n).padStart(2, '0');
+
+/**
+ * Resolve the legacy-id mapping of manifests given in pack order. `isEnemyId` tells an enemy id (per-enemy wreck)
+ * from a legacy husk sprite id. Sets whose frames are missing are dropped.
+ */
+export function resolveV8Mapping(manifests: readonly V8MappingManifest[], isEnemyId: (id: string) => boolean): V8Mapping {
+  const aliases = new Map<string, string>();
+  const dirSets = new Map<string, V8DirSet>();
+  const wrecks = new Map<string, string>();
+  for (const m of manifests) {
+    const ids = new Set(m.sprites.map((s) => s.id));
+    for (const d of m.dirSets ?? []) {
+      const { base, count, replaces } = d;
+      if (typeof base !== 'string' || typeof replaces !== 'string' || (count !== 9 && count !== 16)) continue;
+      let complete = true;
+      for (let k = 0; k < count; k++) if (!ids.has(`${base}_d${v8Frame(k)}`)) complete = false;
+      if (!complete) continue;
+      dirSets.set(replaces, { base, count });
+      aliases.set(replaces, `${base}_d${v8Frame(count === 16 ? 8 : 4)}`);
+    }
+    for (const s of m.sprites) {
+      if (typeof s.replaces === 'string') {
+        aliases.set(s.replaces, s.id);
+        if (!m.dirSets?.some((d) => d.replaces === s.replaces)) dirSets.delete(s.replaces);
+      }
+      if (typeof s.wreckOf === 'string') {
+        if (isEnemyId(s.wreckOf)) wrecks.set(s.wreckOf, s.id);
+        else aliases.set(s.wreckOf, s.id);
+      }
+    }
+  }
+  return { aliases, dirSets, wrecks };
+}
+
+const DIR16 = Math.PI / 8;
+
+/**
+ * Frame index in a direction set for a sprite authored facing down and turned by Pixi `rotation` (clockwise).
+ * 16: d00 up, d04 east, d08 south, d12 west. 9: d00 west, d04 south, d08 east; the upper half clamps to the ends.
+ */
+export function v8DirIndex(count: 9 | 16, rotation: number): number {
+  const k = Math.round(rotation / DIR16);
+  if (count === 16) return (((k + 8) % 16) + 16) % 16;
+  let a = rotation % (Math.PI * 2);
+  if (a > Math.PI) a -= Math.PI * 2;
+  if (a <= -Math.PI) a += Math.PI * 2;
+  return Math.max(0, Math.min(8, 4 - Math.round(a / DIR16)));
 }
 
 async function decodePng(url: string): Promise<{ data: Uint8ClampedArray; width: number }> {
@@ -33,56 +111,74 @@ async function decodePng(url: string): Promise<{ data: Uint8ClampedArray; width:
   return { data: ctx.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width };
 }
 
-/** Load the selected track's pack, or `null` when the flag is off or the pack is absent/broken. */
-export async function loadV8SpritePack(): Promise<V8SpritePack | null> {
-  if (!isV8ArtEnabled()) return null;
-  const letter = v8SpriteTrack().toLowerCase();
-  const dir = `../../../assets/sprites/pilot-${letter}/`;
-  const loadManifest = MANIFESTS[`${dir}manifest.json`];
-  if (!loadManifest) return null;
+/** The manifest of a pack directory: `manifest.json`, else its only JSON file. */
+function manifestKey(dir: string): string | undefined {
+  const prefix = `../../../assets/sprites/${dir}/`;
+  if (MANIFESTS[`${prefix}manifest.json`]) return `${prefix}manifest.json`;
+  const keys = Object.keys(MANIFESTS).filter((k) => k.startsWith(prefix));
+  return keys.length === 1 ? keys[0] : undefined;
+}
+
+async function loadPack(dir: string): Promise<{ manifest: SpriteManifestV1; sprites: Map<string, AtlasBakedInput> } | null> {
+  const key = manifestKey(dir);
+  if (!key) return null;
   try {
-    const manifest = await loadManifest();
-    const loadUrl = IMAGES[dir + manifest.image];
+    const manifest = await MANIFESTS[key]!();
+    const loadUrl = IMAGES[`../../../assets/sprites/${dir}/${manifest.image}`];
     if (manifest.version !== 1 || !loadUrl) return null;
     const png = await decodePng(await loadUrl());
-    return { prefix: `v8${letter}_`, sprites: sliceManifestSprites(manifest, png.data, png.width) };
+    return { manifest, sprites: sliceManifestSprites(manifest, png.data, png.width) };
   } catch (err) {
-    console.warn('v8 sprite pack failed to load; using procedural sprites', err);
+    console.warn(`v8 sprite pack ${dir} failed to load; skipped`, err);
     return null;
   }
 }
 
+/** Load every listed pack, or `null` when the flag is off or nothing loads. */
+export async function loadV8SpritePacks(isEnemyId: (id: string) => boolean): Promise<V8SpritePack | null> {
+  if (!isV8ArtEnabled()) return null;
+  const loaded = (await Promise.all(PACK_LIST.packs.map(loadPack))).filter((p) => p !== null);
+  if (!loaded.length) return null;
+  const sprites = new Map<string, AtlasBakedInput>();
+  for (const p of loaded) for (const [id, s] of p.sprites) sprites.set(id, s);
+  const mapping = resolveV8Mapping(
+    loaded.map((p) => p.manifest as unknown as V8MappingManifest),
+    isEnemyId,
+  );
+  return { sprites, ...mapping };
+}
+
 const BANK_SUFFIX: Readonly<Record<BankIdx, string>> = { [-2]: 'bm2', [-1]: 'bm1', [0]: 'b0', [1]: 'bp1', [2]: 'bp2' };
 
-/** `player_b*` suffix for a bank step. */
-export function v8PlayerSuffix(bank: BankIdx): string {
-  return `player_${BANK_SUFFIX[bank]}`;
+/** Track S player frame id for a bank step (Phase 1 gate G2: Track S owns the player). */
+export function v8PlayerId(bank: BankIdx): string {
+  return `v8s_player_${BANK_SUFFIX[bank]}`;
 }
 
-const DIR16 = Math.PI / 8;
+type Px = readonly [number, number];
 
-/** 16-direction frame index for a Pixi rotation (sprite authored facing down): `d00` down, `d04` left. */
-export function v8Dir16(rotation: number): number {
-  return (((Math.round(rotation / DIR16) % 16) + 16) % 16);
+/**
+ * Unit geometry the manifests cannot express (logical px, hull facing down, relative to the hull anchor). Keyed by
+ * enemy id; used only with `?v8art=1`.
+ * - `turretRings`: where the split turret (`ENEMY_SPLIT_TURRETS`) is drawn; several rings draw several turrets.
+ * - `linkedTurret` / `linkedSockets`: sprite id (or dirSet key) and sockets for sim-linked `enemy_heavy_turret`
+ *   pods; each pod snaps to the socket nearest its sim mount offset scaled by `linkedScale`.
+ * - `shadow`: contact shadow offset (default 3, 4). `wakeY`: stern wake offset along the hull.
+ */
+export interface V8UnitRig {
+  readonly turretRings?: readonly Px[];
+  readonly linkedTurret?: string;
+  readonly linkedSockets?: readonly Px[];
+  readonly linkedScale?: number;
+  readonly shadow?: Px;
+  readonly wakeY?: number;
 }
 
-/** 9-frame ±90° traverse index for a turret rotation relative to its hull (`d04` = along the bow). */
-export function v8Dir9(relRotation: number): number {
-  let a = relRotation % (Math.PI * 2);
-  if (a > Math.PI) a -= Math.PI * 2;
-  if (a <= -Math.PI) a += Math.PI * 2;
-  return Math.max(0, Math.min(8, Math.round(a / DIR16) + 4));
-}
-
-export const v8Frame = (n: number): string => String(n).padStart(2, '0');
-
-/** Pilot unit geometry the renderer needs beyond the manifest (logical px, hull facing down). */
-export const V8_UNITS = {
-  tankTurretRing: [0, -2],
-  gunboatTurretRing: [0, 9],
-  /** Gunboat stern wake offset (bigger hull than today's 22 px boat). */
-  gunboatWakeY: -22,
+export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
+  enemy_light_tank: { turretRings: [[0, -2]] },
+  enemy_gunboat: { turretRings: [[0, 9]], wakeY: -22 },
   /** Player propeller spinner (nose up) and wing-socket spread versus today's 20 px hull. */
-  playerPropY: -16.5,
-  playerSocketScale: 1.75,
-} as const;
+};
+
+/** Player propeller spinner (nose up) and wing-socket spread for the Track S hull versus today's 20 px hull. */
+export const V8_PLAYER = { propY: -16.5, socketScale: 1.75 } as const;
