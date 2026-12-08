@@ -9,8 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { ENEMIES } from '@content/enemies';
 import { CONTENT_REGISTRY } from '@content/registry';
-import type { ResolvedPilotLoadout } from '@content/types';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
+import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { getBossVisualSpec, getBossVisualSpecForSector } from '@render/bossVisuals';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
@@ -435,42 +434,17 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
       renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
-      const loadout: ResolvedPilotLoadout = {
-        ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-        airframeId: 'chassis_balanced',
-        primaryWeaponId: 'wpn_spread',
-        primaryEvolutionId: null,
-        secondaryWeaponId: 'wpn_beam',
-        secondaryEvolutionId: null,
-        shieldCore: null,
-        wingman: null,
-        ordnance: null,
-        avionics: null,
-        weaponMasteryBps: 0,
-        verticalDpsBonusBps: 0,
-        capacitorRateBonusBps: 0,
-        maxShieldCharges: 2,
-        startingBombs: 1,
-        maxBombs: 2,
-        moveSpeedFx: 560,
-        focusSpeedFx: 280,
-        swapRampTicks: 24,
-        avionicsCooldownTicks: 600,
-        bombBossDamageCapSub: 60_000,
-        empBulletCap: 50,
-        shatterLockoutTicks: 180,
-        flags: 0,
-      };
       const world = createWorldState({
-        contentHash: 1,
-        runSeed: 1,
-        mode: 'solo',
-        sectorId: 'sec_1_emerald_foothills',
+        ...createV07WorldInit({
+          contentHash: 1,
+          seed: 1,
+          mode: 'solo',
+          sectorId: 'sec_1_emerald_foothills',
+          weapons: ['wpn_spread', null],
+          startWeaponLevel: 1,
+          initialAutofire: [true, true],
+        }),
         sectorIndex: 0,
-        loadouts: [loadout, null],
-        startWeaponLevel: 1,
-        initialAutofire: [true, true],
-        initialRerolls: 1,
       });
 
       // Put linked turret in slot 0 (lower pool index) and its parent landship hull in slot 1 (higher pool index)!
