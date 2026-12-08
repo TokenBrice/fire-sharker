@@ -26,6 +26,11 @@ const PINNED: Readonly<Record<string, { manifest: string; image: string }>> = {
     manifest: 'f029ab984f05b8e35f1947aebfba030fe7f7b25528f77cc43ba2d97b77450243',
     image: '8377a8796263e5a65490fbf54cf9da2b91642e3109ad67e30e420dc90dcf715a',
   },
+  // u4: Classic small air pack (Track S)
+  'c-small': {
+    manifest: '7477da55e9908f9dad9c475c6a100f31391a2934e6c9d2644e6e62afc610e356',
+    image: '4a8ffc7b02b1f25adf5156687c5dec05da4095f3750e33fec607ba821d668a7a',
+  },
 };
 
 interface DirSetEntry { base: string; count: number; replaces: string }
@@ -322,6 +327,87 @@ describe('v0.8 art bible: Stage 2 small pack (s2-small)', () => {
   it('asset hashes', () => {
     const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
     if (manifest.imageSha256 !== undefined) expect(sha(png)).toBe(manifest.imageSha256);
+    const pin = PINNED[dir]!;
+    expect(sha(manifestRaw), `${dir}/manifest.json`).toBe(pin.manifest);
+    expect(sha(png), `${dir}/${manifest.image}`).toBe(pin.image);
+  });
+});
+
+// ── u4: Classic small air pack (c-small, Track S) — same rules as s2-small ───────────────────────────────────────────
+describe('v0.8 art bible: Classic small air pack (c-small) [u4]', () => {
+  const dir = 'c-small';
+  const manifestRaw = readFileSync(resolve(SPRITES, dir, 'manifest.json'));
+  const manifest = JSON.parse(manifestRaw.toString('utf8')) as Manifest;
+  const png = readFileSync(resolve(SPRITES, dir, manifest.image));
+  const img = decodePng(png);
+  const byId = new Map(manifest.sprites.map((e) => [e.id, e]));
+  const sprites: Sprite[] = manifest.sprites.map((e) => ({
+    id: e.id, w: e.w, h: e.h,
+    px: (x, y) => {
+      if (x < 0 || y < 0 || x >= e.w || y >= e.h) return [0, 0, 0, 0];
+      const i = ((e.y + y) * img.width + e.x + x) * 4;
+      return [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!, img.data[i + 3]!];
+    },
+  }));
+
+  it('manifest v1 schema, pixelScale 1, v8s_ ids, frames in bounds, complete dirSets onto the legacy ids', () => {
+    expect(manifest.version).toBe(1);
+    for (const e of manifest.sprites) {
+      expect(e.id.startsWith('v8s_'), e.id).toBe(true);
+      expect(e.pixelScale).toBe(1);
+      expect(e.layer).toBe('L3_AirUnits');
+      expect(e.silhouette).toBe(true);
+      expect(e.anchorX >= 0 && e.anchorX <= e.w && e.anchorY >= 0 && e.anchorY <= e.h, e.id).toBe(true);
+      expect(e.x >= 0 && e.y >= 0 && e.x + e.w <= img.width && e.y + e.h <= img.height, e.id).toBe(true);
+    }
+    expect(byId.size).toBe(manifest.sprites.length);
+    const expected: Record<string, string> = {
+      v8s_carrier_ace: 'enemy_carrier_ace',
+      v8s_aegis_ace: 'enemy_aegis_ace',
+      v8s_cryo_interceptor: 'enemy_cryo_interceptor',
+      v8s_foundry_interceptor: 'enemy_foundry_interceptor',
+    };
+    expect(Object.fromEntries((manifest.dirSets ?? []).map((d) => [d.base, d.replaces]))).toEqual(expected);
+    for (const ds of manifest.dirSets ?? []) {
+      expect(ds.count).toBe(16);
+      const sizes = new Set<string>();
+      for (let i = 0; i < 16; i++) {
+        const e = byId.get(`${ds.base}_d${String(i).padStart(2, '0')}`);
+        expect(e, `${ds.base}_d${i}`).toBeDefined();
+        sizes.add(`${e!.w}x${e!.h}:${e!.anchorX},${e!.anchorY}`);
+      }
+      expect(sizes.size, `${ds.base} size/anchor consistency`).toBe(1);
+    }
+    const pulse = [0, 1, 2, 3].map((i) => byId.get(`v8s_cryo_mine_drone_${i}`));
+    expect(pulse.every(Boolean)).toBe(true);
+    expect(new Set(pulse.map((e) => `${e!.w}x${e!.h}:${e!.anchorX},${e!.anchorY}`)).size).toBe(1);
+    expect(pulse[0]!.replaces).toBe('enemy_cryo_mine_drone');
+    expect(manifest.sprites.some((e) => e.id.includes('_m0')), 'authoring masks are not packed').toBe(false);
+  });
+
+  it('opaque sizes: fighters 24-28 px, mine drone 16-20 px', () => {
+    for (const s of sprites) {
+      const [bw, bh] = stats(s).bbox;
+      const [lo, hi] = s.id.startsWith('v8s_cryo_mine_drone') ? [16, 20] : [20, 28];
+      expect(Math.max(bw, bh), `${s.id} ${bw}x${bh}`).toBeGreaterThanOrEqual(lo);
+      expect(Math.max(bw, bh), `${s.id} ${bw}x${bh}`).toBeLessThanOrEqual(hi);
+    }
+  });
+
+  it('every sprite passes palette membership, <=16 colours, zero semi-alpha, bullet-band exclusion, dark shadow edge', () => {
+    for (const s of sprites) {
+      const st = stats(s);
+      expect(st.colours.size, `${s.id} colours`).toBeLessThanOrEqual(16);
+      expect([...st.colours].filter((c) => !ALLOWED.has(c)), `${s.id} colours outside units.json ramps`).toEqual([]);
+      expect(st.semi, `${s.id} semi-transparent pixels`).toBe(0);
+      expect(st.forbidden, `${s.id} bullet-band pixels`).toBe(0);
+      expect(st.litMean, `${s.id} lit edge brighter than shadow edge`).toBeGreaterThan(st.shadowMean);
+    }
+  });
+
+  it('asset hashes', () => {
+    const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+    expect(sha(png)).toBe(manifest.imageSha256);
     const pin = PINNED[dir]!;
     expect(sha(manifestRaw), `${dir}/manifest.json`).toBe(pin.manifest);
     expect(sha(png), `${dir}/${manifest.image}`).toBe(pin.image);

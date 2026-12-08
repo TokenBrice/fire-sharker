@@ -177,6 +177,8 @@ export interface V8UnitRig {
   readonly wakeY?: number;
   readonly bowWakeY?: number;
   readonly wakeScale?: number;
+  /** u4: looping frame set `${base}${n}` (n < count) stepped every 2^shift ticks, staggered per enemy uid. */
+  readonly pulse?: { readonly base: string; readonly count: number; readonly shift: number };
 }
 
 const SHIP_SHADOW: Px = [3, 4];
@@ -220,6 +222,8 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_fuel_depot: { shadow: STRUCTURE },
   enemy_desert_shutter_bunker: { shadow: STRUCTURE },
   enemy_destructible_hangar: { shadow: STRUCTURE },
+  // u4 (c-small): the mine drone does not rotate; it loops a 4-frame warning-lamp pulse instead.
+  enemy_cryo_mine_drone: { pulse: { base: 'v8s_cryo_mine_drone_', count: 4, shift: 3 } },
 };
 
 /** Player propeller spinner (nose up) and wing-socket spread for the Track S hull versus today's 20 px hull. */

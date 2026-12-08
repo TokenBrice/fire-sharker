@@ -3550,6 +3550,11 @@ export class PixiRenderer {
       return;
     }
     id = resolveAvailableEnemySprite(atlas, id, enemyIdStr, ground);
+    // u4: v0.8 looping frame set (rig.pulse), e.g. the c-small mine drone's lamp pulse.
+    if (rig?.pulse) {
+      const frame = `${rig.pulse.base}${((world.tick >> rig.pulse.shift) + en.uid) % rig.pulse.count}` as SpriteId;
+      if (atlas.has(frame)) id = frame;
+    }
     if (this.v8Pack && en.parentEnemyUid >= 0 && this.drawV8LinkedTurret(world, en, alpha, scrollSpeedFx, id, atlas, pool, flashPool)) return;
     if ((ground && SEA_WAKE_ENEMIES.has(enemyIdStr)) || rig?.wakeY !== undefined) {
       const wakeFrame = (world.tick >> 3) & 1;
