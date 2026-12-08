@@ -1749,11 +1749,15 @@ const CLASSIC_REGISTRY = buildRegistry({
   classic: { sectors: CLASSIC_SECTORS, order: CLASSIC_ORDER },
 });
 
-/** Same overlay, but every stage fields its authentic boss (Stage 6 = Rail Fortress, Stage 10 = Otakebi). */
+/** Same overlay, but every stage fields its authentic Classic boss (Stage 1 = no end boss, Stage 6 = Super-Bomber, Stage 10 = Citadel Mega-Fortress). */
 const CLASSIC_AUTHENTIC_SECTORS = Object.fromEntries(
   CLASSIC_ORDER.map((id, index) => {
     const bossId = CLASSIC_STAGE_META[index]!.bossId;
-    return [id, { ...classicSector(index), bossId, segments: [{ kind: 'boss' as const, index: 0, bossId, entryTicks: 60 }] }];
+    const segments =
+      bossId === null
+        ? [{ kind: 'fixed_set_piece' as const, index: 0, durationTicks: 10, scrollSpeedFx: 256, events: [] }]
+        : [{ kind: 'boss' as const, index: 0, bossId, entryTicks: 60 }];
+    return [id, { ...classicSector(index), bossId, segments }];
   }),
 ) as unknown as Record<ClassicSectorId, SectorDef<ClassicSectorId>>;
 const CLASSIC_AUTHENTIC_REGISTRY = buildRegistry({
@@ -1886,13 +1890,13 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     }
   });
 
-  it('Classic Stage 6 (Rail Fortress) neither ends the run nor unlocks Otakebi Slayer; Stage 10 (Otakebi) does both', () => {
-    expect(CLASSIC_STAGE_META[5]!.bossId).toBe('boss_s3_rail_fortress');
-    expect(CLASSIC_STAGE_META[9]!.bossId).toBe('boss_s6_otakebi');
+  it('Classic Stage 6 (Super-Bomber) neither ends the run nor unlocks Threat III Conqueror; Stage 10 (Citadel Mega-Fortress) does both', () => {
+    expect(CLASSIC_STAGE_META[5]!.bossId).toBe('boss_c6_super_bomber');
+    expect(CLASSIC_STAGE_META[9]!.bossId).toBe('boss_c10_mega_fortress');
     const registry = CLASSIC_AUTHENTIC_REGISTRY;
 
     // Contract evaluator: finality follows the active campaign order and Threat III Conqueror demands the
-    // Otakebi kill itself; without a registry the order is read from the sector id's campaign.
+    // final campaign boss kill (Core S6 Otakebi or Classic S10 Mega-Fortress).
     const armed = (sectorId: CampaignSectorId, sectorIndex: number, cleared: readonly BossId[], contractId: ContractId): WorldState => {
       const w = makeWorld(registry, sectorId, { kind: 'campaign', armedContractId: contractId, threatRank: 3, mirrorDisabled: true });
       w.timeline.sectorIndex = sectorIndex;
@@ -1901,21 +1905,21 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
       w.economy.bossesCleared.push(...cleared);
       return w;
     };
-    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_s3_rail_fortress'], 'contract_threat3_conqueror'), 'boss_defeat', registry)).toBeNull();
-    expect(evaluateArmedContract(armed('classic_s9', 8, ['boss_s6_otakebi'], 'contract_threat3_conqueror'), 'boss_defeat', registry)).toBeNull();
-    expect(evaluateArmedContract(armed('classic_s10', 9, ['boss_s5_cryo_carrier'], 'contract_threat3_conqueror'), 'boss_defeat', registry)).toBeNull();
-    const slayer = armed('classic_s10', 9, ['boss_s6_otakebi'], 'contract_threat3_conqueror');
+    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_c6_super_bomber'], 'contract_threat3_conqueror'), 'boss_defeat', registry)).toBeNull();
+    expect(evaluateArmedContract(armed('classic_s9', 8, ['boss_c10_mega_fortress'], 'contract_threat3_conqueror'), 'boss_defeat', registry)).toBeNull();
+    expect(evaluateArmedContract(armed('classic_s10', 9, ['boss_c9_hovercraft_trio'], 'contract_threat3_conqueror'), 'boss_defeat', registry)).toBeNull();
+    const slayer = armed('classic_s10', 9, ['boss_c10_mega_fortress'], 'contract_threat3_conqueror');
     expect(evaluateArmedContract(slayer, 'boss_defeat', registry)).toBe('contract_threat3_conqueror');
     expect(slayer.economy.completedContractIds).toEqual(['contract_threat3_conqueror']);
     const coreSlayer = armed('sec_6_sky_citadel', 5, ['boss_s6_otakebi'], 'contract_threat3_conqueror');
     expect(evaluateArmedContract(coreSlayer, 'boss_defeat', registry)).toBe('contract_threat3_conqueror');
     // Registry-less fallback (production `boss_defeat` call sites): Classic 10 / core 6 orders by sector id.
-    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_s3_rail_fortress'], 'contract_threat3_conqueror'), 'boss_defeat')).toBeNull();
-    expect(evaluateArmedContract(armed('classic_s10', 9, ['boss_s6_otakebi'], 'contract_threat3_conqueror'), 'boss_defeat')).toBe('contract_threat3_conqueror');
+    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_c6_super_bomber'], 'contract_threat3_conqueror'), 'boss_defeat')).toBeNull();
+    expect(evaluateArmedContract(armed('classic_s10', 9, ['boss_c10_mega_fortress'], 'contract_threat3_conqueror'), 'boss_defeat')).toBe('contract_threat3_conqueror');
     // Purist Run rides the same finality: Stage 6 is not the end of the Classic arc.
-    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_s3_rail_fortress'], 'contract_purist_run'), 'boss_defeat', registry)).toBeNull();
-    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_s3_rail_fortress'], 'contract_purist_run'), 'boss_defeat')).toBeNull();
-    expect(evaluateArmedContract(armed('classic_s10', 9, ['boss_s6_otakebi'], 'contract_purist_run'), 'boss_defeat', registry)).toBe('contract_purist_run');
+    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_c6_super_bomber'], 'contract_purist_run'), 'boss_defeat', registry)).toBeNull();
+    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_c6_super_bomber'], 'contract_purist_run'), 'boss_defeat')).toBeNull();
+    expect(evaluateArmedContract(armed('classic_s10', 9, ['boss_c10_mega_fortress'], 'contract_purist_run'), 'boss_defeat', registry)).toBe('contract_purist_run');
 
     // Live run: clearing Stage 6 redeploys into Stage 7 as an ordinary sector (no trueClear, no contract).
     const stage6 = createWorldState({
@@ -1936,12 +1940,12 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
       if (stage6.boss.active) defeatActiveBoss(stage6, registry);
       else stepWorld(stage6, 0, 0, registry);
     }
-    expect(stage6.economy.bossesCleared).toEqual(['boss_s3_rail_fortress']);
+    expect(stage6.economy.bossesCleared).toEqual(['boss_c6_super_bomber']);
     expect([stage6.timeline.sectorId, stage6.timeline.sectorIndex, stage6.phase]).toEqual(['classic_s7', 6, 'RetrofitOffer']);
     expect([stage6.economy.trueClear, stage6.economy.bankedRewards.trueClear]).toEqual([false, false]);
     expect(stage6.economy.completedContractIds).not.toContain('contract_threat3_conqueror');
 
-    // Stage 10: the Otakebi clear closes the arc with the Full-Clear Bonus and the contract.
+    // Stage 10: the Citadel Mega-Fortress clear closes the arc with the Full-Clear Bonus and the contract.
     const stage10 = createWorldState({
       contentHash: registry.contentHash,
       runSeed: 11,
@@ -1962,7 +1966,7 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     }
     expect(stage10.phase).toBe('Victory');
     expect(stage10.timeline.sectorId).toBe('classic_s10');
-    expect(stage10.economy.bossesCleared).toEqual(['boss_s6_otakebi']);
+    expect(stage10.economy.bossesCleared).toEqual(['boss_c10_mega_fortress']);
     expect([stage10.economy.trueClear, stage10.economy.bankedRewards.trueClear]).toEqual([true, true]);
     expect(stage10.economy.completedContractIds).toEqual(['contract_threat3_conqueror']);
   });
@@ -1971,16 +1975,16 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect(CLASSIC_STAGE_META.map((m) => m.sectorId)).toEqual([...CLASSIC_SECTOR_ORDER]);
     expect(CONTENT_REGISTRY.classicSectorOrder).toEqual([...CLASSIC_SECTOR_ORDER]);
     expect(CLASSIC_STAGE_META.map((m) => m.bossId)).toEqual([
-      'boss_s1_colossus', 'boss_s1_colossus', 'boss_s2_dreadnought', 'boss_s3_rail_fortress', 'boss_s2_dreadnought',
-      'boss_s3_rail_fortress', 'boss_s4_twin_leviathan', 'boss_s4_twin_leviathan', 'boss_s5_cryo_carrier', 'boss_s6_otakebi',
+      null, 'boss_c2_gantry', 'boss_c3_battleship', 'boss_c4_rail_dome', 'boss_c5_hover_tank',
+      'boss_c6_super_bomber', 'boss_c7_bomber_trio', 'boss_c8_carrier', 'boss_c9_hovercraft_trio', 'boss_c10_mega_fortress',
     ]);
     for (const [index, meta] of CLASSIC_STAGE_META.entries()) {
       const def = resolveSectorDef(CONTENT_REGISTRY, meta.sectorId);
       expect([def.id, def.index, def.displayName, def.bossId, def.trackId], meta.sectorId).toEqual([
         meta.sectorId, index, meta.displayName, meta.bossId, meta.trackId,
       ]);
-      // Every Classic stage borrows a real Core biome for its terrain theme.
-      expect(CONTENT_REGISTRY.sectors[meta.biomeId]).toBeDefined();
+      // Every Classic stage maps cleanly to its own dedicated Classic biome id.
+      expect(meta.biomeId).toBe(meta.sectorId);
     }
   });
 });

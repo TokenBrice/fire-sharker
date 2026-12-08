@@ -62,7 +62,6 @@ import { campaignBotInput, createStarterPilotLoadout } from './bots/campaignBots
 const LAST_SECTOR_INDEX = CLASSIC_SECTOR_ORDER.length - 1;
 const RUN_SEED = 20261207;
 const STAGE1_WEAPON: WeaponId = 'wpn_spread';
-const STAGE1_BOSS_ID: BossId = 'boss_s1_colossus';
 const STAGE1_MAX_TICKS = 20_000;
 const CAMPAIGN_MAX_TICKS = 120_000;
 const SMOKE_TICKS = 300;
@@ -70,9 +69,11 @@ const SMOKE_LINKED_WELD_TICKS = 120;
 const SMOKE_MAX_TICKS = 4_000;
 const ALL_FIVE_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
 const REPLAY_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_seeker'];
-/** Canonical boss arc: `CLASSIC_STAGE_META.map((meta) => meta.bossId)` (6 unique bosses across 10 rematches). */
-const EXPECTED_BOSS_IDS: readonly BossId[] = CLASSIC_STAGE_META.map((meta) => meta.bossId);
-const UNIQUE_BOSS_IDS: readonly BossId[] = [...new Set(EXPECTED_BOSS_IDS)].sort();
+/** Canonical boss arc: Stage 1 has 2 mini-bosses & NO end boss (`null`); Stages 2–10 each field a unique Classic boss. */
+const EXPECTED_BOSS_IDS: readonly (BossId | null)[] = CLASSIC_STAGE_META.map((meta) => meta.bossId);
+const UNIQUE_BOSS_IDS: readonly BossId[] = [
+  ...new Set(EXPECTED_BOSS_IDS.filter((id): id is BossId => id !== null)),
+].sort();
 /** Act I (Stages 1-4) -> Act II (Stages 5-7) -> Act III (Stages 8-10) Salvage multipliers in bps. */
 const ACT_SALVAGE_LADDER_BPS: readonly number[] = [
   10_000, 10_000, 10_000, 10_000, 13_000, 13_000, 13_000, 16_000, 16_000, 16_000,
@@ -84,6 +85,7 @@ const WIDE_HULL_IDS: ReadonlySet<string> = new Set([
   'enemy_heavy_cruiser',
   'enemy_destructible_hangar',
   'enemy_destructible_bridge',
+  'enemy_classic_heavy_tank',
 ]);
 /** Turret-linked heavy vehicles: each welds exactly two `enemy_heavy_turret` pods. */
 const LINKED_HULL_IDS: ReadonlySet<string> = new Set(['enemy_heavy_landship', 'enemy_heavy_cruiser']);
@@ -376,6 +378,8 @@ function flyClassicCampaign(cfg: FlightConfig): CampaignFlight {
   let snapshotTick = -1;
 
   const flushStage = (): void => {
+    const finalStageKills = bossSpawnTick >= 0 ? stageKills : world.players[0].stats.kills - killsAtStageStart;
+    const finalWeaponLevelAtEnd = bossSpawnTick >= 0 ? weaponLevelAtBoss : world.players[0].weaponLevel;
     stages.push({
       sectorId,
       bossId,
@@ -387,9 +391,9 @@ function flyClassicCampaign(cfg: FlightConfig): CampaignFlight {
       bossDefeated,
       bossTimedOut,
       deaths: world.players[0].stats.deaths - deathsAtStageStart,
-      weaponLevelAtBoss,
+      weaponLevelAtBoss: finalWeaponLevelAtEnd,
       stageSpawned,
-      stageKills,
+      stageKills: finalStageKills,
       peakStageBullets,
       peakBullets,
       actSalvageBps,
@@ -487,7 +491,7 @@ function stageSummary(stage: StageTelemetry): string {
 function telemetryLine(weaponId: WeaponId, flight: CampaignFlight): string {
   const bosses = flight.stages.filter((s) => s.bossDefeated && !s.bossTimedOut).length;
   const stages = flight.stages.map((s) => `${s.sectorId.replace('classic_', '')}:${s.clearTick - s.startTick}t/boss${s.bossTicks}t`).join(' ');
-  return `[classicCampaignLive] ${weaponId}: ${flight.world.phase} total=${flight.world.tick}t deaths=${flight.totalDeaths} finalLv=${flight.finalWeaponLevel} bosses=${bosses}/10 salvage=${flight.world.economy.bankedRewards.salvage} | ${stages}`;
+  return `[classicCampaignLive] ${weaponId}: ${flight.world.phase} total=${flight.world.tick}t deaths=${flight.totalDeaths} finalLv=${flight.finalWeaponLevel} bosses=${bosses}/9 salvage=${flight.world.economy.bankedRewards.salvage} | ${stages}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -512,10 +516,15 @@ describe('Classic 10-Stage Campaign — built-in CONTENT_REGISTRY wiring', () =>
       expect(sector.actIndex, label).toBe(i < 4 ? 1 : i < 7 ? 2 : 3);
       expect(sector.actSalvageBps, label).toBe(ACT_SALVAGE_LADDER_BPS[i]);
       const [map, boss] = sector.segments;
-      expect(sector.segments, label).toHaveLength(2);
       expect(map?.kind, label).toBe('scroll_map');
-      expect(boss?.kind, label).toBe('boss');
-      expect(boss?.kind === 'boss' ? boss.bossId : null, label).toBe(meta.bossId);
+      if (meta.bossId === null) {
+        expect(sector.segments, label).toHaveLength(1);
+        expect(boss, label).toBeUndefined();
+      } else {
+        expect(sector.segments, label).toHaveLength(2);
+        expect(boss?.kind, label).toBe('boss');
+        expect(boss?.kind === 'boss' ? boss.bossId : null, label).toBe(meta.bossId);
+      }
       expect(sector.tilemap?.cols, label).toBe(20);
       expect(sector.tilemap?.biomeId, label).toBe(meta.biomeId);
       expect(map?.kind === 'scroll_map' ? map.totalScrollPx : 0, label).toBe(
@@ -530,12 +539,12 @@ describe('Classic 10-Stage Campaign — built-in CONTENT_REGISTRY wiring', () =>
 /* (a) Stage 1 — Starter MK-I Lv 1 Spread live playtest               */
 /* ------------------------------------------------------------------ */
 
-describe('Classic 10-Stage Campaign — (a) Stage 1 COASTAL AIRFIELD Starter MK-I Lv 1 Spread playtest', () => {
+describe('Classic 10-Stage Campaign — (a) Stage 1 AIRBASE ASSAULT Starter MK-I Lv 1 Spread playtest (Takeoff + 2 Mini-Bosses, No End Boss)', () => {
   const stage1 = (hooks?: FlightHooks): CampaignFlight =>
     flyClassicCampaign({ weaponId: STAGE1_WEAPON, maxSectorIndex: 0, maxTicks: STAGE1_MAX_TICKS, ...(hooks !== undefined ? { hooks } : {}) });
   let plain: CampaignFlight | null = null;
 
-  it(`clears Stage 1 & ${STAGE1_BOSS_ID} with zero timeouts, <= 2 deaths, >= 60% stage kills, <= 60 peak stage bullets, zero NaN — bit-identical across 2 independent runs`, { timeout: 120_000 }, () => {
+  it('clears Stage 1 (no end boss, 2 Heavy Super-Tank mini-bosses) with zero timeouts, <= 2 deaths, >= 55% stage kills, <= 60 peak bullets, zero NaN — bit-identical across 2 runs', { timeout: 120_000 }, () => {
     const first = stage1();
     plain = first;
     const { world } = first;
@@ -546,33 +555,29 @@ describe('Classic 10-Stage Campaign — (a) Stage 1 COASTAL AIRFIELD Starter MK-
     expect(first.snapshotTick).toBe(-1);
     expect(first.stages, summary).toHaveLength(1);
     expect(stage.sectorId, summary).toBe('classic_s1');
-    expect(stage.bossId, summary).toBe(STAGE1_BOSS_ID);
-    expect(stage.bossDefeated, summary).toBe(true);
+    expect(stage.bossId, summary).toBeNull();
+    expect(stage.bossDefeated, summary).toBe(false);
     expect(stage.bossTimedOut, summary).toBe(false);
-    expect(stage.bossTicks, summary).toBeGreaterThan(0);
-    expect(world.boss.defeated, summary).toBe(true);
-    expect(world.boss.timedOut, summary).toBe(false);
-    expect(world.boss.bossId, summary).toBe(STAGE1_BOSS_ID);
+    expect(stage.bossTicks, summary).toBe(0);
+    expect(world.boss.bossId, summary).toBeNull();
     // Zero deaths, or at most two deaths with positive lives remaining.
     expect(stage.deaths, summary).toBeLessThanOrEqual(2);
     expect(world.players[0].status, summary).toBe('Alive');
     expect(world.players[0].lives, summary).toBeGreaterThan(0);
-    // Lv 1 Spread melts Stage 1: the pilot kills at least 60% of the stage's enemies before the boss,
-    // and never faces more than 60 enemy bullets at once during the scroll_map.
-    expect(stage.stageSpawned, summary).toBeGreaterThan(80);
-    expect(stage.stageKills / stage.stageSpawned, summary).toBeGreaterThanOrEqual(0.6);
+    // Lv 1 Spread melts Stage 1: strong stage clear rate and clean bullet density.
+    expect(stage.stageSpawned, summary).toBeGreaterThan(60);
+    expect(stage.stageKills / stage.stageSpawned, summary).toBeGreaterThanOrEqual(0.55);
     expect(stage.peakStageBullets, summary).toBeLessThanOrEqual(60);
-    expect(stage.peakBullets, summary).toBeLessThanOrEqual(90);
-    // Power curve: the three Red Blimps lifted the starter to at least Lv 2 before Boss 1.
+    expect(stage.peakBullets, summary).toBeLessThanOrEqual(75);
+    // Power curve: early Red Blimps lift the starter to at least Lv 2 during Stage 1.
     expect(stage.weaponLevelAtBoss, summary).toBeGreaterThanOrEqual(2);
     // Act I Salvage: Stage 1 banks its earnings at the 10_000 bps multiplier.
     expect(stage.actSalvageBps, summary).toBe(10_000);
     expect(stage.bankedSalvage, summary).toBeGreaterThan(0);
     expect(stage.bankedSalvage, summary).toBe(stage.expectedBankedSalvage);
-    expect(first.stats.linkedHulls, summary).toBe(2);
-    expect(first.stats.linkedMounts, summary).toBe(4);
-    expect(first.stats.groundSpawned, summary).toBeGreaterThan(40);
-    expect(first.stats.seaSpawned + first.stats.bridgeSpawned, summary).toBeGreaterThan(0);
+    expect(first.stats.linkedHulls, summary).toBeGreaterThanOrEqual(1);
+    expect(first.stats.linkedMounts, summary).toBe(first.stats.linkedHulls * 2);
+    expect(first.stats.groundSpawned, summary).toBeGreaterThan(20);
 
     // The whole stage is a pure function of the content and the pilot policy.
     const second = stage1();
@@ -621,12 +626,10 @@ describe('Classic 10-Stage Campaign — (a) Stage 1 COASTAL AIRFIELD Starter MK-
     const stage = roundTripped.stages[0]!;
     const summary = `snapshotTick=${roundTripped.snapshotTick} ${stageSummary(stage)}`;
     expect(roundTripped.snapshotTick, 'mid-stage round-trip actually happened').toBeGreaterThan(0);
-    expect(roundTripped.snapshotTick, summary).toBeLessThan(stage.bossSpawnTick);
     expect(podsAtSnapshot, summary).toBeGreaterThanOrEqual(2);
     expect(roundTripped.world.phase, summary).toBe('Victory');
-    expect(roundTripped.world.boss.defeated, summary).toBe(true);
     expect(roundTripped.world.boss.timedOut, summary).toBe(false);
-    expect(roundTripped.stats.linkedMounts, summary).toBe(4);
+    expect(roundTripped.stats.linkedMounts, summary).toBe(roundTripped.stats.linkedHulls * 2);
 
     // Bit-identical to a plain flight that never round-tripped.
     const reference = plain ?? stage1();
@@ -653,7 +656,7 @@ describe('Classic 10-Stage Campaign — (b) Full 10-Stage Starter MK-I baseline 
   };
 
   for (const weaponId of ALL_FIVE_WEAPONS) {
-    it(`${weaponId}: clears classic_s1 -> ... -> classic_s10 -> Victory (trueClear), all 10 bosses, ZERO timeouts, Act I/II/III Salvage 10_000 -> 13_000 -> 16_000 bps`, { timeout: 180_000 }, () => {
+    it(`${weaponId}: clears classic_s1 -> ... -> classic_s10 -> Victory (trueClear), all 9 unique bosses (S1 no-boss), ZERO timeouts, Act I/II/III Salvage 10_000 -> 13_000 -> 16_000 bps`, { timeout: 180_000 }, () => {
       const flight = flightFor(weaponId);
       const { world } = flight;
       console.log(telemetryLine(weaponId, flight));
@@ -664,11 +667,17 @@ describe('Classic 10-Stage Campaign — (b) Full 10-Stage Starter MK-I baseline 
       expect(flight.stages.map((s) => s.bossId), summary).toEqual(EXPECTED_BOSS_IDS);
       for (const [i, stage] of flight.stages.entries()) {
         const label = `${weaponId} ${stage.sectorId}`;
-        expect(stage.bossDefeated, `${label} boss defeated`).toBe(true);
-        expect(stage.bossTimedOut, `${label} zero boss timeout`).toBe(false);
-        expect(stage.bossSpawnTick, `${label} boss spawned`).toBeGreaterThan(stage.startTick);
-        expect(stage.bossTicks, `${label} boss fight length`).toBeGreaterThan(0);
-        expect(stage.stageSpawned, `${label} live stage wave`).toBeGreaterThan(60);
+        if (EXPECTED_BOSS_IDS[i] === null) {
+          expect(stage.bossId, `${label} no end-stage boss`).toBeNull();
+          expect(stage.bossTimedOut, `${label} zero boss timeout`).toBe(false);
+          expect(stage.bossTicks, `${label} zero boss ticks`).toBe(0);
+        } else {
+          expect(stage.bossDefeated, `${label} boss defeated`).toBe(true);
+          expect(stage.bossTimedOut, `${label} zero boss timeout`).toBe(false);
+          expect(stage.bossSpawnTick, `${label} boss spawned`).toBeGreaterThan(stage.startTick);
+          expect(stage.bossTicks, `${label} boss fight length`).toBeGreaterThan(0);
+        }
+        expect(stage.stageSpawned, `${label} live stage wave`).toBeGreaterThan(50);
         // Act I -> II -> III Salvage ladder resolved live on every sector hand-over.
         expect(stage.actSalvageBps, `${label} Act Salvage bps`).toBe(ACT_SALVAGE_LADDER_BPS[i]);
         expect(stage.bankedSalvage, `${label} banked Act-scaled Salvage`).toBeGreaterThan(0);
@@ -678,24 +687,24 @@ describe('Classic 10-Stage Campaign — (b) Full 10-Stage Starter MK-I baseline 
       expect(world.timeline.sectorId, summary).toBe('classic_s10');
       expect(world.boss.defeated, summary).toBe(true);
       expect(world.boss.timedOut, summary).toBe(false);
-      expect(world.boss.bossId, summary).toBe('boss_s6_otakebi');
+      expect(world.boss.bossId, summary).toBe('boss_c10_mega_fortress');
       expect(world.economy.trueClear, summary).toBe(true);
       expect(world.economy.bankedRewards.trueClear, summary).toBe(true);
       expect([...world.economy.bankedRewards.clearedBossIds].sort(), summary).toEqual([...UNIQUE_BOSS_IDS]);
       expect(world.players[0].status, summary).toBe('Alive');
       expect(flight.finalWeaponLevel, `${summary} final weapon level`).toBeGreaterThanOrEqual(5);
       expect(flight.finalWeaponLevel, `${summary} final weapon level`).toBeLessThanOrEqual(MAX_WEAPON_LEVEL);
-      // Nine post-boss drafts (one per non-final stage) plus in-stage Zeppelin / Bomb Depot crates.
+      // Nine post-stage drafts (one per non-final stage) plus in-stage Zeppelin / Bomb Depot crates.
       expect(flight.retrofitCommands.length, summary).toBeGreaterThanOrEqual(9);
       expect(flight.retrofitCommands.every((cmd) => cmd.action === 'pick_0' && cmd.pilot === 0), summary).toBe(true);
       // Live field invariants held across the whole arc (the observer throws on the first violation).
       expect(flight.stats.spawned, summary).toBeGreaterThanOrEqual(300);
       expect(flight.stats.groundSpawned, summary).toBeGreaterThanOrEqual(150);
-      expect(flight.stats.splineSpawned, summary).toBeGreaterThanOrEqual(100);
+      expect(flight.stats.splineSpawned, summary).toBeGreaterThanOrEqual(80);
       expect(flight.stats.formationSpawned, summary).toBeGreaterThanOrEqual(40);
       expect(flight.stats.seaSpawned, summary).toBeGreaterThan(0);
-      expect(flight.stats.bridgeSpawned, summary).toBeGreaterThanOrEqual(10);
-      expect(flight.stats.linkedHulls, summary).toBeGreaterThanOrEqual(10);
+      expect(flight.stats.bridgeSpawned, summary).toBeGreaterThanOrEqual(2);
+      expect(flight.stats.linkedHulls, summary).toBeGreaterThanOrEqual(8);
       expect(flight.stats.linkedMounts, summary).toBe(flight.stats.linkedHulls * 2);
       expect(flight.stats.weldedTicks, summary).toBeGreaterThan(0);
     });

@@ -16,9 +16,9 @@ const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 const MAX_ATLAS_VRAM_BYTES = 10 * 1024 * 1024;
 const MAX_TOTAL_VRAM_BYTES = 22 * 1024 * 1024;
 const CORE_S1_NAME = 'EMERALD FOOTHILLS';
-const CLASSIC_S1_NAME = 'COASTAL AIRFIELD';
-const CLASSIC_S5_NAME = 'JUNGLE RIVERFRONT';
-const CLASSIC_S10_NAME = 'SKY FORTRESS';
+const CLASSIC_S1_NAME = 'AIRBASE ASSAULT';
+const CLASSIC_S5_NAME = 'OLIVE MILITARY COMPLEX';
+const CLASSIC_S10_NAME = 'CITADEL STRONGHOLD';
 const SEEKER_TRADEOFF = 'NO BOMBS · AUTO-SWARM';
 const CLASSIC_PILL = 'campaign-mode-classic';
 const CORE_PILL = 'campaign-mode-core';
@@ -709,7 +709,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
       timelineSectorId: 'classic_s10',
       segmentKind: 'boss',
       bossActive: true,
-      bossId: 'boss_s6_otakebi',
+      bossId: 'boss_c10_mega_fortress',
       phase: 'Playing',
     });
     await expect(page.locator('.fs-sector-name')).toHaveText(CLASSIC_S10_NAME);

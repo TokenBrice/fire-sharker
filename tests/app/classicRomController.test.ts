@@ -141,7 +141,7 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     expect(window.__fireSharkerDebug!.getWorldState()).toBeNull();
   });
 
-  it('launches Classic Stage 1 (COASTAL AIRFIELD) straight from a fresh boot, flies 60 clean ticks and publishes banner, HUD metadata & music', async () => {
+  it('launches Classic Stage 1 (AIRBASE ASSAULT) straight from a fresh boot, runs deterministic takeoff rollout and publishes banner, HUD metadata & Classic OST', async () => {
     const c = await bootFresh();
     const internal = internalsOf(c);
     const playMusic = vi.spyOn(internal.audio, 'playMusic');
@@ -152,14 +152,19 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     expect(world.timeline.sectorId).toBe('classic_s1');
     expect(world.timeline.sectorIndex).toBe(0);
     expect(world.timeline.segmentKind).toBe('scroll_map');
+    expect(world.timeline.takeoffTotalTicks).toBe(180);
+    expect(world.timeline.takeoffTicksRemaining).toBe(180);
     expect(world.rules.kind).toBe('campaign');
     expect(world.rules.maxSectorIndex).toBe(9);
     expect(world.contentHash).toBe(CONTENT_HASH);
-    expect(playMusic).toHaveBeenLastCalledWith('bgm_sector1');
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_classic_s1');
 
-    // Step 60 ticks cleanly with zero crash.
+    // Step 60 ticks cleanly during stationary hangar blast-wall rollout, then 30 more ticks into runway liftoff scroll.
     for (let t = 0; t < 60; t++) internal.stepWorldOnce(world, 0, 0);
     expect(world.tick).toBe(60);
+    expect(world.timeline.totalScrollPxFx).toBe(0);
+    for (let t = 0; t < 30; t++) internal.stepWorldOnce(world, 0, 0);
+    expect(world.tick).toBe(90);
     expect(world.timeline.totalScrollPxFx).toBeGreaterThan(0);
 
     const snap = c.hudStore.getSnapshot();
@@ -167,13 +172,13 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     expect(snap.campaignMode).toBe('classic');
     expect(snap.sectorId).toBe('classic_s1');
     expect(snap.sectorIndex).toBe(0);
-    expect(snap.sectorName).toBe('COASTAL AIRFIELD');
+    expect(snap.sectorName).toBe('AIRBASE ASSAULT');
     expect(snap.sectorActIndex).toBe(1);
     expect(snap.sectorActSalvageBps).toBe(10_000);
     // Classic Stage 01 banner (`CLASSIC // STAGE 01` kicker from the built-in `actLabel`).
     expect(snap.banner).toMatchObject({
       kind: 'sector_start',
-      headline: 'COASTAL AIRFIELD',
+      headline: 'AIRBASE ASSAULT',
       subtitle: 'CLASSIC // STAGE 01',
     });
   });
@@ -196,12 +201,12 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     const playMusic = vi.spyOn(internalsOf(c).audio, 'playMusic');
 
     expect(CLASSIC_STAGE_META.map((m) => m.displayName)).toEqual([
-      'COASTAL AIRFIELD', 'SCORCHED CANYON', 'AZURE ARMADA', 'ARMORED HIGHWAY', 'JUNGLE RIVERFRONT',
-      'IRON HARBOR', 'FROZEN AIRBASE', 'FOUNDRY CITADEL', 'DREADNOUGHT FLEET', 'SKY FORTRESS',
+      'AIRBASE ASSAULT', 'SWAMP & HARBOR BASE', 'AZURE ARCHIPELAGO', 'CHASM & RAIL YARDS', 'OLIVE MILITARY COMPLEX',
+      'DUNES & TRENCH MAZE', 'METROPOLIS & CANAL', 'REEF ARMADA', 'GLACIER & PIPELINES', 'CITADEL STRONGHOLD',
     ]);
     expect(CLASSIC_STAGE_META.map((m) => m.trackId)).toEqual([
-      'bgm_sector1', 'bgm_sector4', 'bgm_sector2', 'bgm_sector3', 'bgm_sector1',
-      'bgm_sector2', 'bgm_sector5', 'bgm_sector3', 'bgm_sector2', 'bgm_sector6',
+      'bgm_classic_s1', 'bgm_classic_s2', 'bgm_classic_s3', 'bgm_classic_s4', 'bgm_classic_s5',
+      'bgm_classic_s1', 'bgm_classic_s2', 'bgm_classic_s3', 'bgm_classic_s4', 'bgm_classic_s5',
     ]);
     expect(CLASSIC_STAGES.map((stage) => [stage.def.actIndex, stage.def.actSalvageBps])).toEqual([
       [1, 10_000], [1, 10_000], [1, 10_000], [1, 10_000], [2, 13_000],
@@ -490,7 +495,7 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
       const snapB0 = tabB.hudStore.getSnapshot();
       expect(snapB0.hasResumableCheckpoint).toBe(true);
       expect(snapB0.checkpointSectorId).toBe('classic_s2');
-      expect(snapB0.checkpointSectorName).toBe('SCORCHED CANYON');
+      expect(snapB0.checkpointSectorName).toBe('SWAMP & HARBOR BASE');
 
       tabB.actions.discardCheckpoint();
       await internalB.storageQueue;
@@ -506,7 +511,7 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
       expect(snapB.storageWarning).toMatch(/Another tab is currently flying this sortie/);
       expect(snapB.hasResumableCheckpoint).toBe(true);
       expect(snapB.checkpointSectorId).toBe('classic_s2');
-      expect(snapB.checkpointSectorName).toBe('SCORCHED CANYON');
+      expect(snapB.checkpointSectorName).toBe('SWAMP & HARBOR BASE');
       expect(internalB.checkpoint?.ownerRunId).toBe(ownerRunId);
 
       // Tab A keeps its lease (a further checkpoint write stays clean) and settles with the FULL payout.

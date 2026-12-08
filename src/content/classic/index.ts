@@ -5,7 +5,7 @@
 // 10-stage Toaplan encounter scripts (`classicStages1to5.ts` & `classicStages6to10.ts`).
 import { CLASSIC_STAGES_1_TO_5 } from './classicStages1to5';
 import { CLASSIC_STAGES_6_TO_10 } from './classicStages6to10';
-import type { BossId, ClassicSectorId, SectorDef, SectorId, TrackId } from '../types';
+import type { BossId, CampaignSectorId, ClassicSectorId, SectorDef, TrackId } from '../types';
 
 export const CLASSIC_SECTOR_ORDER: readonly ClassicSectorId[] = [
   'classic_s1',
@@ -29,24 +29,25 @@ export interface ClassicStageMeta {
   readonly sectorId: ClassicSectorId;
   /** HUD / banner stage name. */
   readonly displayName: string;
-  /** Core biome palette + terrain theme paired with this stage's landmark tilemap. */
-  readonly biomeId: SectorId;
+  /** Biome sector id paired with this stage's landmark tilemap. */
+  readonly biomeId: CampaignSectorId;
+  /** Authentic 1990 Fire Shark YM2612+PSG stage theme (5-track cycle S1..S5, S6..S10). */
   readonly trackId: TrackId;
-  /** Monotonic rematch arc across 6 bosses, closing with Sky Fortress Otakebi. */
-  readonly bossId: BossId;
+  /** Authentic boss arc: Stage 1 has 2 Heavy Super-Tank mini-bosses & NO end boss (`null`); Stages 2–10 each have a unique Classic boss. */
+  readonly bossId: BossId | null;
 }
 
 export const CLASSIC_STAGE_META: readonly ClassicStageMeta[] = [
-  { sectorId: 'classic_s1', displayName: 'COASTAL AIRFIELD', biomeId: 'sec_1_emerald_foothills', trackId: 'bgm_sector1', bossId: 'boss_s1_colossus' },
-  { sectorId: 'classic_s2', displayName: 'SCORCHED CANYON', biomeId: 'sec_4_scorched_dune', trackId: 'bgm_sector4', bossId: 'boss_s1_colossus' },
-  { sectorId: 'classic_s3', displayName: 'AZURE ARMADA', biomeId: 'sec_2_azure_armada', trackId: 'bgm_sector2', bossId: 'boss_s2_dreadnought' },
-  { sectorId: 'classic_s4', displayName: 'ARMORED HIGHWAY', biomeId: 'sec_3_foundry_rail', trackId: 'bgm_sector3', bossId: 'boss_s3_rail_fortress' },
-  { sectorId: 'classic_s5', displayName: 'JUNGLE RIVERFRONT', biomeId: 'sec_1_emerald_foothills', trackId: 'bgm_sector1', bossId: 'boss_s2_dreadnought' },
-  { sectorId: 'classic_s6', displayName: 'IRON HARBOR', biomeId: 'sec_2_azure_armada', trackId: 'bgm_sector2', bossId: 'boss_s3_rail_fortress' },
-  { sectorId: 'classic_s7', displayName: 'FROZEN AIRBASE', biomeId: 'sec_5_frostbound_perimeter', trackId: 'bgm_sector5', bossId: 'boss_s4_twin_leviathan' },
-  { sectorId: 'classic_s8', displayName: 'FOUNDRY CITADEL', biomeId: 'sec_3_foundry_rail', trackId: 'bgm_sector3', bossId: 'boss_s4_twin_leviathan' },
-  { sectorId: 'classic_s9', displayName: 'DREADNOUGHT FLEET', biomeId: 'sec_2_azure_armada', trackId: 'bgm_sector2', bossId: 'boss_s5_cryo_carrier' },
-  { sectorId: 'classic_s10', displayName: 'SKY FORTRESS', biomeId: 'sec_6_sky_citadel', trackId: 'bgm_sector6', bossId: 'boss_s6_otakebi' },
+  { sectorId: 'classic_s1', displayName: 'AIRBASE ASSAULT', biomeId: 'classic_s1', trackId: 'bgm_classic_s1', bossId: null },
+  { sectorId: 'classic_s2', displayName: 'SWAMP & HARBOR BASE', biomeId: 'classic_s2', trackId: 'bgm_classic_s2', bossId: 'boss_c2_gantry' },
+  { sectorId: 'classic_s3', displayName: 'AZURE ARCHIPELAGO', biomeId: 'classic_s3', trackId: 'bgm_classic_s3', bossId: 'boss_c3_battleship' },
+  { sectorId: 'classic_s4', displayName: 'CHASM & RAIL YARDS', biomeId: 'classic_s4', trackId: 'bgm_classic_s4', bossId: 'boss_c4_rail_dome' },
+  { sectorId: 'classic_s5', displayName: 'OLIVE MILITARY COMPLEX', biomeId: 'classic_s5', trackId: 'bgm_classic_s5', bossId: 'boss_c5_hover_tank' },
+  { sectorId: 'classic_s6', displayName: 'DUNES & TRENCH MAZE', biomeId: 'classic_s6', trackId: 'bgm_classic_s1', bossId: 'boss_c6_super_bomber' },
+  { sectorId: 'classic_s7', displayName: 'METROPOLIS & CANAL', biomeId: 'classic_s7', trackId: 'bgm_classic_s2', bossId: 'boss_c7_bomber_trio' },
+  { sectorId: 'classic_s8', displayName: 'REEF ARMADA', biomeId: 'classic_s8', trackId: 'bgm_classic_s3', bossId: 'boss_c8_carrier' },
+  { sectorId: 'classic_s9', displayName: 'GLACIER & PIPELINES', biomeId: 'classic_s9', trackId: 'bgm_classic_s4', bossId: 'boss_c9_hovercraft_trio' },
+  { sectorId: 'classic_s10', displayName: 'CITADEL STRONGHOLD', biomeId: 'classic_s10', trackId: 'bgm_classic_s5', bossId: 'boss_c10_mega_fortress' },
 ] as const;
 
 export { CLASSIC_STAGES_1_TO_5 } from './classicStages1to5';
