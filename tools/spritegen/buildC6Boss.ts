@@ -14,7 +14,7 @@ import { encodePng, writePng } from '../gfx/png.mjs';
 import { render, silhouette, type Frame } from './render.ts';
 import { blit, greyscale, row, scale, shadow, type Img } from './units/bossC3/compose.ts';
 import {
-  AIRFRAME_SPEC, AIRFRAME_SPEC_B, BAY, DORSAL, NACELLE_X, SOCKETS, airframeDecals, airframeMesh, leAt, paintBevels, type Variant,
+  AIRFRAME_SPEC, AIRFRAME_SPEC_B, BAY, DORSAL, PROP_KEYS, PROP_R, SOCKETS, airframeDecals, airframeMesh, paintBevels, propCentre, type Variant,
 } from './units/bossC6/airframe.ts';
 import { PIECE_CENTRE, PIECE_FRAMES, PIECE_SPEC, WRECK_SPEC, paintDamage, renderCentre, renderPiece } from './units/bossC6/damage.ts';
 import { FLY_SHADOW, TRAIL, fxFrames } from './units/bossC6/fx.ts';
@@ -51,15 +51,6 @@ const L3 = 'L3_AirUnits';
 const dir9 = (d: number) => -((d - 4) * Math.PI) / 8;
 /** 16-direction index -> rotation (d08 = south = 0, d00 north, d04 east, d12 west). */
 const dir16 = (d: number) => ((d - 8) * Math.PI) / 8;
-
-/** Prop disc radius by nacelle (inner, middle, outer) and the disc centre on screen. */
-export const PROP_R = [14, 13, 12] as const;
-export const PROP_KEYS = ['l', 'm', 's'] as const;
-export function propCentre(i: number): readonly [number, number] {
-  const x = NACELLE_X[i]!;
-  const nose = leAt('A', x) + (x < 40 ? 11 : x < 80 ? 10 : 9);
-  return [x, Math.round(nose + 3)];
-}
 
 export function renderAirframe(v: Variant = 'A'): Frame {
   const spec = v === 'A' ? AIRFRAME_SPEC : AIRFRAME_SPEC_B;

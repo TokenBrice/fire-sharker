@@ -120,7 +120,8 @@ export const paintA: WingPaint = (ax, u) => {
   if (ax > 111 && ax < 119) return IV;
   if (u < 0.07) return ST;
   if (u > 0.77 && ax > 36 && ax < 111) return NV_DK2;
-  return NV_W;
+  // the aft half of each panel catches the sun (one step lighter): a big lit plane behind the spar line
+  return u > 0.38 && u < 0.77 ? NV : NV_W;
 };
 const paintB: WingPaint = (ax, u) => {
   if (ax > 122) return RD;
@@ -243,8 +244,7 @@ export function airframeDecals(v: Variant = 'A'): Decal[] {
 
 /** Panel-break bevels painted after the render: [x0, y0, x1, y1] screen lines (one side; mirrored). */
 const BREAKS: readonly (readonly [number, number, number, number])[] = [
-  // spanwise main spar line and the flap/aileron hinge line
-  [20, 10, 124, -2],
+  // the flap/aileron hinge line
   [36, -21, 122, -10],
   // chordwise panel breaks outboard of each nacelle and at the band
   [44, 26, 44, -26],
@@ -263,8 +263,8 @@ export function paintBevels(f: Frame, ax: number, ay: number, v: Variant = 'A'):
       if (!c || c[0] !== 'navy_hull') continue;
       const lx = horiz ? x : x + 1, ly = horiz ? y + 1 : y;
       const l = rampAt(f, lx, ly);
-      setPx(f, x, y, 'navy_hull', Math.max(0, c[1] - 1));
-      if (l && l[0] === 'navy_hull') setPx(f, lx, ly, 'navy_hull', Math.min(4, l[1] + 2));
+      setPx(f, x, y, 'navy_hull', 0);
+      if (l && l[0] === 'navy_hull') setPx(f, lx, ly, 'navy_hull', 4);
     }
   }
   // the polished leading edge gets a 1 px bright glint line along its very front where it is lit
@@ -291,5 +291,14 @@ export const AIRFRAME_SPEC: RenderSpec = {
   noCrease: ['glass', 'livery_ivory', 'livery_red', 'naval_steel'],
 };
 export const AIRFRAME_SPEC_B: RenderSpec = { ...AIRFRAME_SPEC };
+
+/** Prop disc radius by nacelle (inner, middle, outer) and the disc centre on screen. */
+export const PROP_R = [14, 13, 12] as const;
+export const PROP_KEYS = ['l', 'm', 's'] as const;
+export function propCentre(i: number): readonly [number, number] {
+  const x = NACELLE_X[i]!;
+  const nose = leAt('A', x) + (x < 40 ? 11 : x < 80 ? 10 : 9);
+  return [x, Math.round(nose + 3)];
+}
 
 export { ST_MD, DK_LT };

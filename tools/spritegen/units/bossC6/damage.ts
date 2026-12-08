@@ -171,9 +171,8 @@ export function renderPiece(p: Exclude<Piece, 'centre'>, k: number): Frame {
   const cs = Math.cos(-spin), sn = Math.sin(-spin);
   burn(f, 40 + (side + 1) * 7 + k, (x, y) => {
     const lx = (x - ax) * cs - (y - ay) * sn + cx, ly = (x - ax) * sn + (y - ay) * cs + cy;
-    const d = side === 0 ? BREAK_Y - ly : Math.abs(lx) - BREAX(side);
+    const d = side === 0 ? BREAK_Y - ly : Math.abs(lx) - BREAK_X;
     return d < 0 ? -1 : d;
   }, side === 0 ? [[0, 6, 6, 3]] : [[side * 8, -6, 7, 3], [side * -6, 10, 6, 3], [side * 20, 4, 5, 3]], ax, ay);
   return f;
 }
-const BREAX = (_s: number) => BREAK_X;

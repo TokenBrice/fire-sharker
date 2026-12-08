@@ -326,8 +326,10 @@ export function v8C6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const side = name === 'wingl' ? -1 : name === 'wingr' ? 1 : 0;
       const hit = side ? 46 : 54;
       const v = Math.min(u, hit);
-      const px = Math.round(cx + side * v * 0.62 + (side ? 0 : v * 0.12));
-      const py = Math.round(cy + v * (side ? 0.55 : 0.32));
+      // falling is read through the closing shadow; the sections lose airspeed and drop behind the centre section
+      // (up-screen against the hulk pass's own downward drift), tumbling outward clear of the stage-clear banner
+      const px = Math.round(cx + side * v * 0.72 + (side ? 0 : v * 0.12));
+      const py = Math.round(cy - v * (side ? 1.1 : 0.5));
       if (u < hit) {
         const g = 1 - u / hit;
         // its shadow closes in as it drops

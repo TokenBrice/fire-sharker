@@ -37,8 +37,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c6-boss');
 
 /** Pinned SHA-256 hashes of the committed c6-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '6e2076829d389c100aa097d0dfd72e437abb056ff22a82b1662ff0db7b3afb39',
-  image: 'c04a700ad1c3622193056a1f97e834d2cbd9071b4823cbdfdeb3c93dfb5ae6b8',
+  manifest: '95a60252cee520b19444969269146a77e29e2ee1f340d854ac35330b9b1923f7',
+  image: 'db68a0ddedbd349dcf10a7ae334024c8c3b60808af1e790553e7fda747e299c3',
 } as const;
 
 interface Entry {
@@ -285,8 +285,7 @@ describe('boss_c6_super_bomber v0.8 rig (render-only, behind ?v8art=1)', () => {
   it('rig constants match the generator (damage spots, falling sections, props, dorsal turrets, bay, shadow)', async () => {
     const { DAMAGE_SPOTS, PIECE_CENTRE } = await import('../../tools/spritegen/units/bossC6/damage.ts');
     const { FLY_SHADOW } = await import('../../tools/spritegen/units/bossC6/fx.ts');
-    const { DORSAL, BAY } = await import('../../tools/spritegen/units/bossC6/airframe.ts');
-    const { propCentre } = await import('../../tools/spritegen/buildC6Boss.ts');
+    const { DORSAL, BAY, propCentre } = await import('../../tools/spritegen/units/bossC6/airframe.ts');
     expect(V8_C6_DAMAGE_SPOTS).toEqual(DAMAGE_SPOTS);
     expect(V8_C6_PIECES.map(([, x, y]) => [x, y])).toEqual([[...PIECE_CENTRE.wingL], [...PIECE_CENTRE.wingR], [...PIECE_CENTRE.tail]]);
     expect([...V8_C6_FLY_SHADOW]).toEqual([...FLY_SHADOW]);
