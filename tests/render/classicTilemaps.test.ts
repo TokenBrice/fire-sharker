@@ -355,7 +355,7 @@ describe('Fire Sharker v0.6 Classic Campaign Overhaul — 1:1 Mega Drive 10-Stag
     }
   });
 
-  it('Palette Law & 5-Path CVD/HC Audit: painted L0a/L0b/L0c RGBA strips of ALL 10 stages obey S<=0.45, V<=0.48 & 0 forbidden magenta across raw + all 4 CVD/HC paths', () => {
+  it('Palette Law & 5-Path CVD/HC Audit: painted L0a/L0b/L0c RGBA strips of ALL 10 stages obey the v0.8 terrain law S<=0.90, V<=0.90 & 0 forbidden magenta across raw + all 4 CVD/HC paths', () => {
     const stripRows = 8; // 8 metatile rows = 256 native 2× rows per band × 4 bands = 1,024 native rows per stage!
     const stripH2x = stripRows * CLASSIC_TILEMAP_ROW_HEIGHT_PX * RENDER_SCALE; // 256
     const terraceBuf = new Uint8ClampedArray(RENDER_W * stripH2x * 4);

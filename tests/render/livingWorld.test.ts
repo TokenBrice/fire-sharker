@@ -531,7 +531,7 @@ describe('Exact settled-slot ground husk matching & water routing', () => {
     expect(husks.map((h) => h.kind)).not.toContain('husk_tank_heavy');
   });
 
-  it('stores charred husks in a dedicated 48-slot ring buffer never evicted by craters and emits dark smoke <= 0.40 alpha', () => {
+  it('stores charred husks in a dedicated 48-slot ring buffer never evicted by craters and emits dark smoke <= 0.70 alpha (v0.8)', () => {
     const world = makeWorld(13);
     world.tick = 1;
     const vfx = new VfxSystem(world.runSeed);
@@ -555,7 +555,8 @@ describe('Exact settled-slot ground husk matching & water routing', () => {
     expect(vfx.living.activeHuskCount()).toBe(5);
     expect(vfx.living.husks).toHaveLength(MAX_HUSKS);
 
-    // Step enough ticks for husks to emit lazy dark smoke, verifying alpha <= 0.40
+    // Step enough ticks for husks to emit lazy dark smoke, verifying alpha <= 0.70 (v0.8 §4 cap)
+    expect(HUSK_SMOKE_MAX_ALPHA).toBeLessThanOrEqual(0.7);
     for (let t = 0; t < 24; t++) vfx.step();
     const smoke = vfx.smokePuffs.filter((s) => s.active);
     expect(smoke.length).toBeGreaterThan(0);

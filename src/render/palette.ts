@@ -4,9 +4,10 @@
  * Every procedural sprite colour lives here. The contract is testable headlessly
  * (`tests/render/paletteBakery.test.ts`):
  *  - The magenta/violet hue band is RESERVED for `L6_EnemyBullets`; every other layer
- *    must stay out of the forbidden buffer `H 275°–345°` (when `S > 0.25 && V > 0.30`),
- *    both raw and after each colour-blind ColorMatrix.
- *  - Sector 1 terrain is clamped to `S <= 0.45, V <= 0.48` so combat always pops.
+ *    must stay out of the forbidden buffer `H 280°–340°` for bullet-like pixels
+ *    (`S > 0.55 && V > 0.55`), both raw and after each colour-blind ColorMatrix.
+ *  - Terrain obeys `S <= 0.90, V <= 0.90` (v0.8 §4); readability comes from measured
+ *    bullet separation (`tests/render/bulletContrast.test.ts`), not a dark world.
  *  - Destructible Ordnance (`L5`) is charcoal steel + ice-white warhead: never magenta,
  *    never amber (so it never reads as P2 Gold or Shark Fire).
  *
@@ -46,8 +47,8 @@ export const PLAYER_FIRE_GROUP_ALPHA = { solo: 0.7, coop2p: 0.4 } as const;
 /** Max player-VFX playfield coverage: 35% of 270×360 = 34,020 px. */
 export const PLAYER_FIRE_MAX_COVERAGE = 0.35;
 export const PLAYER_FIRE_MAX_COVERAGE_PX = Math.floor(PLAYFIELD_W * PLAYFIELD_H * PLAYER_FIRE_MAX_COVERAGE);
-/** Napalm scorch decals on L1 never exceed 40% alpha. */
-export const NAPALM_MAX_ALPHA = 0.4;
+/** Napalm scorch decals on L1 never exceed 70% alpha (v0.8 §4). */
+export const NAPALM_MAX_ALPHA = 0.7;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Hue bands
@@ -55,12 +56,12 @@ export const NAPALM_MAX_ALPHA = 0.4;
 
 /** Hue reserved for enemy bullets (degrees). */
 export const ENEMY_BULLET_HUE_BAND = { min: 285, max: 335 } as const;
-/** Forbidden buffer for everything outside L6 (degrees + saturation/value floor). */
-export const FORBIDDEN_BULLET_BAND = { hueMin: 275, hueMax: 345, minS: 0.25, minV: 0.3 } as const;
+/** Forbidden buffer for bullet-like pixels outside L6 (degrees + S/V floor); wider than the bullet band by 5°. */
+export const FORBIDDEN_BULLET_BAND = { hueMin: 280, hueMax: 340, minS: 0.55, minV: 0.55 } as const;
 /** "Amber" band used to keep Destructible Ordnance distinct from P2 Gold / flame. */
 export const AMBER_BAND = { hueMin: 15, hueMax: 65, minS: 0.3, minV: 0.3 } as const;
-/** Sector 1 terrain clamp. */
-export const TERRAIN_LIMITS = { maxS: 0.45, maxV: 0.48 } as const;
+/** Terrain colour law (v0.8 §4): a sanity ceiling, no longer a darkening clamp. */
+export const TERRAIN_LIMITS = { maxS: 0.9, maxV: 0.9 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Colour math
@@ -119,7 +120,7 @@ export function isInAmberBand(r: number, g: number, b: number): boolean {
   return h >= AMBER_BAND.hueMin && h <= AMBER_BAND.hueMax && s >= AMBER_BAND.minS && v >= AMBER_BAND.minV;
 }
 
-/** True if the pixel obeys the Sector 1 terrain clamp. */
+/** True if the pixel obeys the terrain colour law. */
 export function isTerrainSafe(r: number, g: number, b: number): boolean {
   const { s, v } = rgbToHsv(r, g, b);
   return s <= TERRAIN_LIMITS.maxS + 1e-9 && v <= TERRAIN_LIMITS.maxV + 1e-9;
@@ -192,7 +193,7 @@ export const TERRAIN_S1 = {
 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// L1 — Ground FX (dark craters, dark desaturated napalm scorch, alpha ≤ 0.40)
+// L1 — Ground FX (dark craters, dark desaturated napalm scorch, alpha ≤ 0.70)
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const GROUND_FX = {
@@ -630,7 +631,7 @@ export type ColorBlindMode = 'deuteranopia' | 'protanopia' | 'tritanopia';
 type Mat3 = readonly [number, number, number, number, number, number, number, number, number];
 
 /** Machado, Oliveira & Fernandes (2009) dichromat simulation, severity 1.0 (linear RGB approx.). */
-const CVD_SIMULATION: Readonly<Record<ColorBlindMode, Mat3>> = {
+export const CVD_SIMULATION: Readonly<Record<ColorBlindMode, Mat3>> = {
   protanopia: [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998],
   deuteranopia: [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.01182, 0.04294, 0.953881],
   tritanopia: [1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.3039],
@@ -639,7 +640,7 @@ const CVD_SIMULATION: Readonly<Record<ColorBlindMode, Mat3>> = {
 /**
  * Daltonisation error redistribution, hand-tuned for the Palette Law.
  *
- * The only linear moves that can drag a non-bullet colour into H 275–345 are "add blue
+ * The only linear moves that can drag a non-bullet colour into H 280–340 are "add blue
  * to a red" (crimson/flame → violet) and "add red to a blue" (pickup badge/glass →
  * violet). These shifts never do either: lost red/green information is re-injected along
  * the teal↔amber axis (blue += green error only), and tritan blue/yellow error moves into

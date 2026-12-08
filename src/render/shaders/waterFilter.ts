@@ -6,9 +6,9 @@
  * - Uses deterministic sim time `(world.tick + alpha) / 60` wrapped modulo 3600s and wrapped scroll px.
  * - ALL Y spatial frequencies are exact integer multiples of `2π / 2048` so `uScrollPx` wraps
  *   `2047.99 → 0.0` with `C1` continuity (`delta < 0.01`).
- * - Strictly caps caustic strength (`<= 0.06`), HSV Value (`<= 0.46`, `<= 0.40` in `high_contrast`),
- *   post-shader Saturation (`<= 0.44` for `slag`, `<= 0.45` for all other modes), and passes
- *   every pixel through `chromaGate(vec3)` so water NEVER competes with `L6` bullets.
+ * - v0.8 colour law: caustic strength `<= 0.25`, HSV Value capped only by `maxValue` (the renderer passes
+ *   `1.0`, `0.85` in `high_contrast`), post-shader Saturation `<= 0.90` (the terrain law ceiling), and
+ *   every pixel passes through `chromaGate(vec3)` so water NEVER enters the `L6` bullet band.
  */
 import { Filter, GlProgram, UniformGroup } from 'pixi.js';
 import type { WaterShaderMode } from '@render/biomes';
@@ -50,15 +50,18 @@ export const WATER_MODE_INDEX: Readonly<Record<WaterShaderMode, number>> = {
   cloud_sea: 5,
 };
 
-/** Post-shader HSV saturation ceilings (`slag <= 0.44`, all other modes `<= 0.45`). */
+/** Post-shader HSV saturation ceilings (v0.8: the terrain-law ceiling `S <= 0.90` in every mode). */
 export const WATER_MODE_MAX_SAT: Readonly<Record<WaterShaderMode, number>> = {
-  river: 0.45,
-  ocean: 0.45,
-  slag: 0.44,
-  oasis: 0.45,
-  ice: 0.45,
-  cloud_sea: 0.45,
+  river: 0.9,
+  ocean: 0.9,
+  slag: 0.9,
+  oasis: 0.9,
+  ice: 0.9,
+  cloud_sea: 0.9,
 };
+
+/** Upper sanity clamp on `causticStrength` (v0.8; was a tiny `0.06`). */
+export const WATER_MAX_CAUSTIC_STRENGTH = 0.25;
 
 /** GLSL ES 3.00 fragment shader for 6-mode water/slag/cloud caustics, ripples & Palette Law cap. */
 export const WATER_FILTER_FRAG = /* glsl */ `#version 300 es
@@ -117,7 +120,7 @@ void main(void) {
     float caustic = 0.0;
     float ripple = 0.0;
     vec3 tint = vec3(0.72, 0.96, 1.0);
-    float maxSat = 0.45;
+    float maxSat = 0.9;
 
     // ALL Y spatial frequencies below are exact integer multiples of 2*pi/2048 for C1 wrap at 2048.
     if (uWaterMode < 0.5) {
@@ -140,7 +143,7 @@ void main(void) {
         ripple = smoothstep(0.52, 0.94, crestRow);
         tint = vec3(0.72, 0.94, 0.98);
     } else if (uWaterMode < 2.5) {
-        // Mode 2: slag (Sector 3 — viscous pulsing molten veins, Y freqs = 8, 14, 18, 28, 16; S <= 0.44)
+        // Mode 2: slag (Sector 3 — viscous pulsing molten veins, Y freqs = 8, 14, 18, 28, 16)
         float sFlow = flow * 0.55;
         float w1 = fastCos(wp.x * 0.052 + wp.y * 0.024543693 - sFlow * 0.9 - 1.5708)
                  * fastCos(wp.x * 0.038 - wp.y * 0.042951462 - sFlow * 0.65);
@@ -149,7 +152,6 @@ void main(void) {
         caustic = smoothstep(0.24, 0.88, 0.5 + 0.36 * w1 + 0.22 * w2);
         ripple = smoothstep(0.60, 0.96, fastCos(wp.y * 0.049087385 - sFlow * 1.2 + fastCos(wp.x * 0.06) * 1.2 - 1.5708));
         tint = vec3(1.0, 0.62, 0.26);
-        maxSat = 0.425;
     } else if (uWaterMode < 3.5) {
         // Mode 3: oasis (Sector 4 — tranquil mineral ripples, Y freqs = 8, 16, 22, 28, 32)
         float oFlow = flow * 0.72;
@@ -182,7 +184,7 @@ void main(void) {
         tint = vec3(0.96, 0.94, 0.84);
     }
 
-    float strength = clamp(uCausticStrength, 0.0, 0.06);
+    float strength = clamp(uCausticStrength, 0.0, 0.25);
     rgb += tint * (caustic * strength + ripple * shallowMask * strength * 0.45);
 
     rgb = clampMaxValue(rgb, uMaxValue);
@@ -248,7 +250,7 @@ export function evalWaterCausticRgb(input: EvalWaterCausticInput): [number, numb
   let tintR = 0.72;
   let tintG = 0.96;
   let tintB = 1.0;
-  let maxSat = 0.45;
+  const maxSat = WATER_MODE_MAX_SAT[input.waterMode];
 
   if (modeIdx < 0.5) {
     // river
@@ -299,7 +301,6 @@ export function evalWaterCausticRgb(input: EvalWaterCausticInput): [number, numb
     tintR = 1.0;
     tintG = 0.62;
     tintB = 0.26;
-    maxSat = 0.425;
   } else if (modeIdx < 3.5) {
     // oasis
     const oFlow = flow * 0.72;
@@ -356,7 +357,7 @@ export function evalWaterCausticRgb(input: EvalWaterCausticInput): [number, numb
     tintB = 0.84;
   }
 
-  const strength = Math.min(0.06, Math.max(0.0, input.causticStrength));
+  const strength = Math.min(WATER_MAX_CAUSTIC_STRENGTH, Math.max(0.0, input.causticStrength));
   const boost = caustic * strength + ripple * shallowMask * strength * 0.45;
   let r = input.r + tintR * boost;
   let g = input.g + tintG * boost;
@@ -411,7 +412,7 @@ export class WaterFilter extends Filter {
       uCausticStrength: { value: 0.055, type: 'f32' },
       uCurrentSpeed: { value: 1.4, type: 'f32' },
       uWaterMode: { value: 0, type: 'f32' },
-      uMaxValue: { value: 0.46, type: 'f32' },
+      uMaxValue: { value: 1.0, type: 'f32' },
     });
 
     const glProgram = GlProgram.from({
@@ -443,7 +444,7 @@ export class WaterFilter extends Filter {
     u.uScrollPx = params.scrollPx;
     this.shakeArr[0] = params.shakeXPx;
     this.shakeArr[1] = params.shakeYPx;
-    u.uCausticStrength = Math.min(0.06, Math.max(0, params.causticStrength));
+    u.uCausticStrength = Math.min(WATER_MAX_CAUSTIC_STRENGTH, Math.max(0, params.causticStrength));
     u.uCurrentSpeed = params.currentSpeed;
     u.uWaterMode = WATER_MODE_INDEX[params.waterMode];
     u.uMaxValue = params.maxValue;

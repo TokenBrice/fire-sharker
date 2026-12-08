@@ -448,7 +448,7 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
     expect(canopyRgba[centerIdx + 3]).toBe(255); // center opaque
   });
 
-  it('Palette Law Audit: every painted pixel in L0a/L0b/L0c/L0d across Seg 1, 3, 5, 7 obeys S<=0.45, V<=0.48 & 0 forbidden-band hits raw + 4 CVD/HC', () => {
+  it('Palette Law Audit: every painted pixel in L0a/L0b/L0c/L0d across Seg 1, 3, 5, 7 obeys the v0.8 terrain law S<=0.90, V<=0.90 & 0 forbidden-band hits raw + 4 CVD/HC', () => {
     const theme = biomeForSector('sec_1_emerald_foothills');
     const field = new Sector1TerrainField('sec_1_emerald_foothills');
 
@@ -1336,7 +1336,7 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
   });
 });
 
-describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainFields, Snow V<=0.42 & Zero-Spawn-Surface-Mismatch Audits', () => {
+describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainFields, v0.8 Ivory Snow & Zero-Spawn-Surface-Mismatch Audits', () => {
   it('registers dedicated BiomeTerrainField factories for S5 (including sec_5_frostbound alias) and S6 in getTerrainFieldForSector()', () => {
     const f5 = getTerrainFieldForSector('sec_5_frostbound_perimeter');
     const f5Alias = getTerrainFieldForSector('sec_5_frostbound');
@@ -1351,7 +1351,7 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
     expect(f6.hasDecorativeTrain).toBe(false);
   });
 
-  it('S5 Frostbound Perimeter (arctic_citadel): snow flats V∈[0.14,0.42], crevasse [112..158] water, shelves [20..102]/[168..250] solid ice/concrete, ice_truss bridge & Palette Law', () => {
+  it('S5 Frostbound Perimeter (arctic_citadel): ivory snow flats (v0.8 probe), crevasse [112..158] water, shelves [20..102]/[168..250] solid ice/concrete, ice_truss bridge & Palette Law', () => {
     const theme = BIOME_THEMES.arctic_citadel;
     expect(theme.waterMode).toBe('ice');
     expect(theme.hasDestructibleBridges).toBe(true);
@@ -1415,7 +1415,7 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
       expect(field.sampleSurfaceAtWorld(b.centerX - b.spanW * 0.42, b.worldY)).toBe('bridge');
     }
 
-    // Palette Law + S5 Snow Flats V ∈ [0.25, 0.42] audit across L0a / L0b / L0c (early snow flats + late citadel pads)
+    // Palette Law + S5 ivory snow flats audit across L0a / L0b / L0c (early snow flats + late citadel pads)
     const field = new Sector5ArcticField('sec_5_frostbound_perimeter');
     field.observeTimeline('sec_5_frostbound_perimeter', 0, 0);
     const deep = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
@@ -1439,8 +1439,11 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
     expect(tAudit.checkedPixels).toBeGreaterThan(200_000);
     expect(tAudit.violations).toEqual([]);
 
-    // Strictly verify EVERY twilight snow flat pixel on [20..102] & [168..250] obeys V ∈ [0.14, 0.42] and S <= 0.45!
+    // v0.8 probe (plan §6 step 0.4): shelves [20..102] & [168..250] are cool ivory snow (V >= 0.72) with
+    // blue shadows; every pixel obeys the terrain law and every tinted snow pixel (V >= 0.5, i.e. not the
+    // dark pipeline hardware) stays cool (H 180°–240°).
     let snowChecked = 0;
+    let snowBright = 0;
     let minSnowV = 1;
     for (let row = 0; row < RENDER_H; row++) {
       for (let px = 0; px < RENDER_W; px++) {
@@ -1454,13 +1457,19 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
         expect(a).toBe(255);
         const hsv = rgbToHsv(terrace[idx]!, terrace[idx + 1]!, terrace[idx + 2]!);
         if (hsv.v < minSnowV) minSnowV = hsv.v;
+        if (hsv.v >= 0.72) snowBright++;
         expect(hsv.v, `S5 snow flat px(${px},${row}) V`).toBeGreaterThanOrEqual(0.14 - 1e-6);
-        expect(hsv.v, `S5 snow flat px(${px},${row}) V`).toBeLessThanOrEqual(0.42 + 1e-6);
+        expect(hsv.v, `S5 snow flat px(${px},${row}) V`).toBeLessThanOrEqual(TERRAIN_LIMITS.maxV + 1e-6);
         expect(hsv.s, `S5 snow flat px(${px},${row}) S`).toBeLessThanOrEqual(TERRAIN_LIMITS.maxS + 1e-6);
+        if (hsv.s > 0.15 && hsv.v >= 0.5) {
+          expect(hsv.h, `S5 snow flat px(${px},${row}) cool shadow H`).toBeGreaterThanOrEqual(180);
+          expect(hsv.h, `S5 snow flat px(${px},${row}) cool shadow H`).toBeLessThanOrEqual(240);
+        }
         snowChecked++;
       }
     }
     expect(snowChecked).toBeGreaterThan(150_000);
+    expect(snowBright / snowChecked, 'S5 shelves are mostly bright snow (V >= 0.72)').toBeGreaterThan(0.6);
     expect(minSnowV).toBeLessThan(0.25); // crisp cast sastrugi & pipeline shadows active!
 
     // Also audit Seg 6 armored arctic perimeter concrete pads

@@ -376,7 +376,7 @@ export interface LivingWorldVfxSink {
 
 export const MAX_HUSKS = 48;
 export const HUSK_MAX_TICKS = 900;
-export const HUSK_SMOKE_MAX_ALPHA = 0.4;
+export const HUSK_SMOKE_MAX_ALPHA = 0.7;
 export const RECOIL_MAX_PX = 4;
 export const RECOIL_DURATION_TICKS = 6;
 export const ENEMY_MUZZLE_MAX_TICKS = 3; // strictly <= 4
@@ -2325,7 +2325,7 @@ export class LivingWorldSystem {
         this.srand() * 0.2,
         -0.35 - this.sink.rand() * 0.2,
         10 + Math.round(this.sink.rand() * 4),
-        Math.min(HUSK_SMOKE_MAX_ALPHA, 0.34 * fadeAlpha),
+        Math.min(HUSK_SMOKE_MAX_ALPHA, 0.55 * fadeAlpha),
         V03_LIVING.smokeDeep,
         32,
         null,
@@ -2398,7 +2398,7 @@ export class LivingWorldSystem {
       }
     }
 
-    // 3. Age charred ground husks & emit lazy dark smoke (alpha <= 0.40).
+    // 3. Age charred ground husks & emit lazy dark smoke (alpha <= 0.70).
     for (const h of this.husks) {
       if (!h.active) continue;
       h.ageTicks++;
@@ -2418,7 +2418,7 @@ export class LivingWorldSystem {
           0.12 + this.srand() * 0.15,
           -0.3 - this.sink.rand() * 0.2,
           8 + Math.round(this.sink.rand() * 3),
-          Math.min(HUSK_SMOKE_MAX_ALPHA, 0.28 + this.sink.rand() * 0.1),
+          Math.min(HUSK_SMOKE_MAX_ALPHA, 0.45 + this.sink.rand() * 0.15),
           this.sink.rand() < 0.5 ? V03_LIVING.smokeDeep : V03_LIVING.smokeMid,
           28,
           h.scrollAtSpawnPx,

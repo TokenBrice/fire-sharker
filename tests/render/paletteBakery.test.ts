@@ -378,7 +378,7 @@ describe('procedural bakery', () => {
     expect(tiles.length).toBe(FALLBACK_TILE_SPRITE_IDS.length);
   });
 
-  it('WT2B Biome L0d Props obey TERRAIN_LIMITS (S <= 0.45, V <= 0.48), 5-path CVD, anti-flatness & shattered ice has zero wood hues', () => {
+  it('WT2B Biome L0d Props obey the v0.8 terrain law TERRAIN_LIMITS (S <= 0.90, V <= 0.90), 5-path CVD, anti-flatness & shattered ice has zero wood hues', () => {
     const propIds: readonly SpriteId[] = [
       'prop_s2_palm_0',
       'prop_s2_palm_1',
@@ -558,7 +558,7 @@ describe('Toaplan Palette Law', () => {
         checkRgb(`${sp.id}#${key.toString(16)}`, r, g, b, true, a);
       }
     }
-    expect(weaponMinMargin, `5-path CVD/HC min margin from H 275-345 on all 5 weapons (worst: ${worstDesc})`).toBeGreaterThanOrEqual(17.0);
+    expect(weaponMinMargin, `5-path CVD/HC min margin from H 280-340 on all 5 weapons (worst: ${worstDesc})`).toBeGreaterThanOrEqual(17.0);
 
     // Audit all airframes.ts sprites across all 5 CVD/HC paths: strictly 0 forbidden magenta pixels
     for (const sp of airframeSpriteAudit) {
@@ -571,12 +571,17 @@ describe('Toaplan Palette Law', () => {
       }
     }
 
-    // The beam rim is a crisp, dark, saturated forest emerald (high contrast vs Sector 1 olive turf).
+    // The beam rim is a crisp, dark, saturated forest emerald (more saturated than any Sector 1 olive turf swatch).
     const rim = hexToHsv(WEAPON.beam.edge);
     expect(rim.h).toBeGreaterThan(120);
     expect(rim.h).toBeLessThan(160);
     expect(rim.v).toBeLessThanOrEqual(0.4);
-    expect(rim.s).toBeGreaterThan(TERRAIN_LIMITS.maxS);
+    const s1TurfMaxS = Math.max(
+      ...Object.entries(TERRAIN_S1)
+        .filter(([k]) => k !== 'cloudWisp' && k !== 'cloudWispShade')
+        .map(([, hex]) => hexToHsv(hex).s),
+    );
+    expect(rim.s).toBeGreaterThan(s1TurfMaxS);
   });
 
   it('rgbToHsv / isInForbiddenBulletBand behave as specified', () => {
@@ -589,7 +594,7 @@ describe('Toaplan Palette Law', () => {
     expect(isInForbiddenBulletBand(40, 0, 40)).toBe(false); // V too low
   });
 
-  it('has zero non-bullet pixels in the forbidden H 275–345 band (raw)', () => {
+  it('has zero non-bullet pixels in the forbidden H 280–340 bullet-like band (raw)', () => {
     expect(violations(nonBullets, isInForbiddenBulletBand)).toEqual([]);
   });
 
@@ -645,7 +650,8 @@ describe('Toaplan Palette Law', () => {
     }
   });
 
-  it(`Sector 1 terrain tiles obey S ≤ ${TERRAIN_LIMITS.maxS}, V ≤ ${TERRAIN_LIMITS.maxV} (≤ 0.50 gate)`, () => {
+  it(`Sector 1 terrain tiles obey the v0.8 terrain law S ≤ ${TERRAIN_LIMITS.maxS}, V ≤ ${TERRAIN_LIMITS.maxV}`, () => {
+    expect(TERRAIN_LIMITS).toEqual({ maxS: 0.9, maxV: 0.9 });
     expect(
       violations(tiles, (r, g, b) => {
         const { s, v } = rgbToHsv(r, g, b);
@@ -655,8 +661,8 @@ describe('Toaplan Palette Law', () => {
     for (const hex of Object.values(TERRAIN_S1)) {
       if (hex === TERRAIN_S1.cloudWisp || hex === TERRAIN_S1.cloudWispShade) continue;
       const { s, v } = hexToHsv(hex);
-      expect(s).toBeLessThanOrEqual(0.45 + 1e-9);
-      expect(v).toBeLessThanOrEqual(0.5);
+      expect(s).toBeLessThanOrEqual(TERRAIN_LIMITS.maxS + 1e-9);
+      expect(v).toBeLessThanOrEqual(TERRAIN_LIMITS.maxV + 1e-9);
     }
   });
 
@@ -674,7 +680,7 @@ describe('Toaplan Palette Law', () => {
     }
   });
 
-  it('L1 napalm scorch stays dark, desaturated and ≤ 40% alpha', () => {
+  it('L1 napalm scorch stays dark, desaturated and ≤ 70% alpha (v0.8 §4)', () => {
     const maxA = Math.floor(NAPALM_MAX_ALPHA * 255);
     for (const id of ['napalm_scorch_0', 'napalm_scorch_1'] as const) {
       for (const [r, g, b, a] of pixels(baked.get(id)!)) {

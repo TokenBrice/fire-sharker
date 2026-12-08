@@ -3,13 +3,11 @@
  *
  * Three instances (`L0_Terrain`, `L2a_GroundAndBoss`, `L3_AirUnits`) share ONE zero-GC
  * `SharedLightBuffer` (`Float32Array(64)` posRad + `Float32Array(64)` colorInt):
- *  - Mode 0 (`L0_Terrain`): directional golden sun warmth, soft diagonal scrolling cloud
- *    shadows (`<= 0.18`), cool top-of-screen altitude haze, dynamic ground bounce, and
- *    strict HSV value cap (`<= 0.52`, `<= 0.44` under `high_contrast`).
- *  - Mode 1 (`L2a_GroundAndBoss`): 1-texel directional key rim light + dynamic specular bounce.
- *  - Mode 2 (`L3_AirUnits`): alpha-gated (`smoothstep(0.6, 0.9, c.a)`) 1-texel rim light
- *    (so translucent contrails & 0.35α iFrame blinking ships never get white outlines) +
- *    dynamic weapon/explosion specular bounce.
+ *  - Mode 0 (`L0_Terrain`): directional golden sun warmth, optional soft diagonal scrolling cloud
+ *    shadows (`<= 0.18`), top-of-screen altitude haze (off by default since v0.8), dynamic ground
+ *    bounce, and an HSV value cap driven by `maxTerrainV` (v0.8: `1.0`, `0.85` under `high_contrast`).
+ *  - Mode 1 (`L2a_GroundAndBoss`) & Mode 2 (`L3_AirUnits`): dynamic weapon/explosion specular
+ *    bounce only (the v0.3 1-texel rim light was removed in v0.8: light is baked into the art).
  *  - All modes pass final RGB through `chromaGate(vec3)` and re-premultiply cleanly.
  *  - `L2b_AirShadows` and `L6..L8` NEVER receive this filter.
  */
@@ -389,7 +387,7 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
   return buffer.count;
 }
 
-/** GLSL ES 3.00 fragment shader for L0 atmosphere/clouds/lighting & L2a/L3 directional rim + bounce. */
+/** GLSL ES 3.00 fragment shader for L0 atmosphere/clouds/lighting & L2a/L3 dynamic bounce. */
 export const ATMOSPHERE_LIGHT_FRAG = /* glsl */ `#version 300 es
 in vec2 vTextureCoord;
 out vec4 finalColor;
@@ -471,16 +469,7 @@ void main(void) {
         rgb += dynLight * 0.65;
         rgb = clampMaxValue(rgb, uCaps.x);
     } else {
-        // L2a_GroundAndBoss (1) & L3_AirUnits (2): 1-texel directional key rim (+uSunDir faces sun) + bounce.
-        float rimStrength = uCloudParams.w;
-        if (rimStrength > 0.001) {
-            vec2 rimUv = clamp(vTextureCoord + uSunDir * uInputSize.zw, uInputClamp.xy, uInputClamp.zw);
-            float neighborA = texture(uTexture, rimUv).a;
-            float edge = clamp(1.0 - neighborA, 0.0, 1.0);
-            float alphaGate = (uLayerMode == 2) ? smoothstep(0.6, 0.9, c.a) : 1.0;
-            rgb += uSunTint.rgb * (edge * alphaGate * rimStrength * 0.28);
-        }
-
+        // L2a_GroundAndBoss (1) & L3_AirUnits (2): dynamic bounce only.
         float bounceGain = (uLayerMode == 1) ? 0.55 : 0.42;
         rgb += dynLight * bounceGain;
     }
@@ -625,7 +614,6 @@ export interface AtmosphereLightUpdate {
   readonly scrollPx: number;
   readonly time: number;
   readonly cloudShadowAlpha: number;
-  readonly rimStrength: number;
   readonly maxTerrainV: number;
   readonly lightGain: number;
   readonly shakeXPx: number;
@@ -719,7 +707,6 @@ export class AtmosphereLightFilter extends Filter {
     this.cloudParamsArr[0] = params.scrollPx;
     this.cloudParamsArr[1] = params.time;
     this.cloudParamsArr[2] = Math.min(0.18, Math.max(0, params.cloudShadowAlpha));
-    this.cloudParamsArr[3] = params.rimStrength;
 
     this.capsArr[0] = params.maxTerrainV;
     this.capsArr[1] = params.lightGain;

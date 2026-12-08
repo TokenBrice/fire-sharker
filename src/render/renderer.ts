@@ -618,8 +618,8 @@ export function computeTakeoffVisualState(
     overpassY,
   };
 }
-/** Pre-baked silhouette shadow alpha (pure black at 0.42). */
-export const AIR_SHADOW_ALPHA = 0.42;
+/** Pre-baked silhouette shadow alpha (pure black at 0.62, v0.8 §3.1: solid air shadows 0.60–0.70). */
+export const AIR_SHADOW_ALPHA = 0.62;
 /** Mid-air cloud shadow alpha cap (never muddies ground contrast). */
 export const CLOUD_SHADOW_MAX_ALPHA = 0.18;
 /** Attack-timer countdown threshold (ticks) that renders L6a_Telegraphs. */
@@ -820,7 +820,7 @@ export interface NapalmDecalPlacement {
 
 /**
  * True when placing a `napalm_scorch` decal of visual radius `r` at `(x, y)` does not overlap
- * any already-placed decal this frame (guaranteeing combined ground scorch alpha stays `<= 40%`).
+ * any already-placed decal this frame (guaranteeing combined ground scorch alpha stays `<= 70%`).
  */
 export function canPlaceNonOverlappingNapalmDecal(
   placed: readonly Readonly<NapalmDecalPlacement>[],
@@ -1270,7 +1270,7 @@ export class PixiRenderer {
     causticStrength: 0.055,
     currentSpeed: 1.4,
     waterMode: 'river',
-    maxValue: 0.46,
+    maxValue: 1.0,
   };
   private readonly lightUpdateScratch: { -readonly [K in keyof AtmosphereLightUpdate]: AtmosphereLightUpdate[K] } = {
     lightCount: 0,
@@ -1283,8 +1283,7 @@ export class PixiRenderer {
     scrollPx: 0,
     time: 0,
     cloudShadowAlpha: 0.15,
-    rimStrength: 0,
-    maxTerrainV: 0.52,
+    maxTerrainV: 1.0,
     lightGain: 1.0,
     shakeXPx: 0,
     shakeYPx: 0,
@@ -1807,9 +1806,8 @@ export class PixiRenderer {
       scrollPx: 0,
       time: 0,
       cloudShadowAlpha: 0,
-      maxTerrainV: 0.52,
+      maxTerrainV: 1.0,
       lightGain: 1,
-      rimStrength: 0,
       shakeXPx: 0,
       shakeYPx: 0,
     });
@@ -2954,10 +2952,11 @@ export class PixiRenderer {
         ws.scrollPx = (((this.scrollPxScratch * biome.waterParallaxRatio * RENDER_SCALE) % 2048) + 2048) % 2048;
         ws.shakeXPx = shakeXPx;
         ws.shakeYPx = shakeYPx;
-        ws.causticStrength = Math.min(0.06, biome.causticStrength) * (reducedFlash ? 0.5 : 1.0);
+        ws.causticStrength = biome.causticStrength * (reducedFlash ? 0.5 : 1.0);
         ws.currentSpeed = biome.waterCurrentSpeed;
         ws.waterMode = biome.waterMode;
-        ws.maxValue = highContrast ? 0.40 : 0.46;
+        // v0.8 §4: no water value cap; only `high_contrast` keeps 0.85.
+        ws.maxValue = highContrast ? 0.85 : 1.0;
         this.waterFilter.update(ws);
       }
     }
@@ -2983,21 +2982,21 @@ export class PixiRenderer {
     ls.sunTintHex = biome.palette.sunTint;
     ls.sunStrength = biome.sunStrength;
     ls.hazeTintHex = biome.palette.hazeTint;
-    ls.hazeAlpha = biome.hazeAlpha;
+    // v0.8 §4: atmospheric haze is off by default (it only washed contrast out of the top of the field).
+    ls.hazeAlpha = 0;
     ls.scrollPx = (((this.scrollPxScratch * RENDER_SCALE * 1.35) % 2048) + 2048) % 2048;
     ls.time = simTime;
     ls.cloudShadowAlpha = this.l0ShaderActive ? biome.cloudShadowAlpha : 0;
-    ls.maxTerrainV = highContrast ? 0.44 : 0.52;
+    // v0.8 §4: no terrain value cap; only `high_contrast` keeps 0.85.
+    ls.maxTerrainV = highContrast ? 0.85 : 1.0;
     ls.lightGain = 1.0;
     ls.shakeXPx = shakeXPx;
     ls.shakeYPx = shakeYPx;
 
     if (this.l0LightFilter) {
-      ls.rimStrength = 0;
       this.l0LightFilter.update(ls);
     }
     if (eff === 'high') {
-      ls.rimStrength = 1.0;
       this.l2aLightFilter?.update(ls);
       this.l3LightFilter?.update(ls);
     }
@@ -3213,7 +3212,7 @@ export class PixiRenderer {
       const y = VfxSystem.groundAnchoredY(d.y, d.scrollAtSpawnPx, scrollPx);
       if (y > PLAYFIELD_H + 32) continue;
       const s = this.place(pool, atlas, d.spriteId, d.x, y);
-      s.alpha = 0.9;
+      s.alpha = 1.0; // v0.8 §4: craters are opaque
     }
 
     const frameSeq = ++this.napalmFrameSeq;
@@ -3243,7 +3242,7 @@ export class PixiRenderer {
       const surface = this.terrainField.sampleSurface(hx, hy, scrollPx);
       if (isNonSolidSurface(surface)) continue;
 
-      // Enforce non-overlapping spacing so combined scorch alpha stays strictly <= 40% (`NAPALM_MAX_ALPHA`).
+      // Enforce non-overlapping spacing so combined scorch alpha stays strictly <= 70% (`NAPALM_MAX_ALPHA`).
       const largeZone = fx(h.radiusFx) >= 20;
       const visualRadius = largeZone ? 24 : 12;
       if (!canPlaceNonOverlappingNapalmDecal(this.placedNapalmScratch, placedNapalmCount, hx, hy, visualRadius)) {
@@ -3263,7 +3262,7 @@ export class PixiRenderer {
       const id: SpriteId = (h.uid & 1) === 0 ? 'napalm_scorch_0' : 'napalm_scorch_1';
       const s = this.place(pool, atlas, id, hx, hy);
       const life = h.maxTicks > 0 ? Math.min(1, (h.remainingTicks / h.maxTicks) * 1.5) : 1;
-      // `napalm_scorch_{0,1}` are already baked at <= NAPALM_MAX_ALPHA (alpha <= 102); never double-alpha!
+      // `napalm_scorch_{0,1}` are already baked at <= NAPALM_MAX_ALPHA (alpha <= 178); never double-alpha!
       s.alpha = life;
       if (largeZone) s.scale.set(s.scale.x * 2, s.scale.y * 2);
     }

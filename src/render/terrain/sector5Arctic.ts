@@ -68,15 +68,16 @@ const S5_CREVASSE_CORRIDOR_2X: WaterCorridorBounds2x = {
 const S5_BRIDGE_KINDS: readonly BridgeKind[] = ['ice_truss'];
 
 /**
- * Audited S5 Seg 0 shelf palette swatches (EVERY swatch strictly `V ∈ [0.14, 0.42]`, `S <= 0.45`, 0 CVD hits):
- *  - `S5_SNOW_FLAT_HI`: `0x4c5e6b` (`V = 0.4196 <= 0.42, S = 0.290`)
- *  - `S5_DRIFT_SHADOW`: `0x1d2730` (`V = 0.1882 >= 0.14, S = 0.396`)
+ * Audited S5 Seg 0 shelf palette swatches (v0.8 probe: cool ivory snow `V >= 0.72` with blue shadows, 0 CVD hits):
+ *  - `S5_SNOW_FLAT_HI`: `0xe0ddd0` (`V = 0.878, S = 0.071`, warm ivory sunlit crest)
+ *  - `S5_DRIFT_SHADOW`: `0x2b4a80` (`V = 0.502, S = 0.664`, H 218° deep blue drift shadow; dark so magenta
+ *    bullet bodies stay ΔE-separated for protan/deutan viewers, see `tests/render/bulletContrast.test.ts`)
  *  - `S5_PIPE_DARK`:    `0x222a32` (`V = 0.1961 >= 0.14, S = 0.320`)
  *  - `S5_PIPE_MID`:     `0x39444e` (`V = 0.3059, S = 0.269`)
  *  - `S5_PIPE_HI`:      `0x525f6a` (`V = 0.4157 <= 0.42, S = 0.226`)
  */
-const S5_SNOW_FLAT_HI = 0x4c5e6b;
-const S5_DRIFT_SHADOW = 0x1d2730;
+const S5_SNOW_FLAT_HI = 0xe0ddd0;
+const S5_DRIFT_SHADOW = 0x2b4a80;
 const S5_PIPE_DARK = 0x222a32;
 const S5_PIPE_MID = 0x39444e;
 const S5_PIPE_HI = 0x525f6a;
@@ -546,7 +547,7 @@ export class Sector5ArcticField implements BiomeTerrainField {
         }
 
         // 5. Wind-Carved Sastrugi Snowdrifts, Stepped Glacial Shelves & Fractured Ice-Plates
-        //    STRICTLY `V ∈ [0.14, 0.42]`, `S <= 0.45` on EVERY pixel!
+        //    v0.8 probe: ivory snow body `V >= 0.72`, deep blue shadows (terrain law `S, V <= 0.90`).
         const warp = (vnoise(lx * 0.055, wy * 0.055) - 0.5) * 5.0;
         const plateA = Math.abs(Math.sin((lx + warp) * 0.075 + (wy - warp) * 0.042));
         const plateB = Math.abs(Math.cos((lx - warp) * 0.052 - (wy + warp) * 0.068));

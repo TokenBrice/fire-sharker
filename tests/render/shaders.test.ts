@@ -27,6 +27,9 @@ import { DEFAULT_RENDER_ACCESSIBILITY, HIGH_CONTRAST_MATRIX } from '@render/filt
 import {
   COLOR_BLIND_MATRICES,
   COLOR_BLIND_MODES,
+  ENEMY_BULLET_HUE_BAND,
+  FORBIDDEN_BULLET_BAND,
+  TERRAIN_LIMITS,
   WEAPON,
   applyColorMatrix,
   isInForbiddenBulletBand,
@@ -44,12 +47,21 @@ import {
   evalL0TerrainRgb,
   packDynamicLights,
 } from '@render/shaders/atmosphereLightFilter';
-import { CHROMA_GATE_GLSL, applyChromaGateRgb } from '@render/shaders/chromaGate';
+import {
+  CHROMA_GATE_GLSL,
+  CHROMA_GATE_HUE_MAX,
+  CHROMA_GATE_HUE_MIN,
+  CHROMA_GATE_MAX_S,
+  CHROMA_GATE_MIN_S,
+  CHROMA_GATE_MIN_V,
+  applyChromaGateRgb,
+} from '@render/shaders/chromaGate';
 import { isWebGL2Context, prepareGlsl300, probeGlProgram, type GlProbeContext } from '@render/shaders/glProbe';
 import { SHARP_BILINEAR_FRAG, SHARP_BILINEAR_VERT } from '@render/shaders/sharpBilinearFilter';
 import {
   DEFAULT_FILTER_VERT,
   WATER_FILTER_FRAG,
+  WATER_MAX_CAUSTIC_STRENGTH,
   WATER_MODE_MAX_SAT,
   WaterFilter,
   evalWaterCausticRgb,
@@ -80,7 +92,7 @@ const ALL_FIVE_PATHS: ReadonlyArray<readonly [string, ColorMatrix | null]> = [
   ['high_contrast', HIGH_CONTRAST_MATRIX],
 ];
 
-describe('WT3A — chromaGate Palette Law 5-path proof', () => {
+describe('v0.8 — narrowed chromaGate bullet-band 5-path proof', () => {
   it('blocks 100% of forbidden-band leaks on the exhaustive 32³ RGB cube across all 5 display paths', () => {
     const leaks: string[] = [];
     for (let ri = 0; ri < 32; ri++) {
@@ -109,12 +121,12 @@ describe('WT3A — chromaGate Palette Law 5-path proof', () => {
     expect(leaks).toEqual([]);
   });
 
-  it('blocks 100% of forbidden-band leaks on dense H ∈ [245°, 360°], V ∈ [0.15..1.0], S ∈ [0.05..1.0] boundary sweep', () => {
+  it('blocks 100% of forbidden-band leaks on dense H ∈ [245°, 360°], V ∈ [0.15..1.0] step 0.0125, S ∈ [0.05..1.0] step 0.025 boundary sweep', () => {
     const leaks: string[] = [];
     for (let h = 245; h <= 360; h += 0.5) {
-      for (let v = 0.15; v <= 1.0001; v += 0.025) {
+      for (let v = 0.15; v <= 1.0001; v += 0.0125) {
         const vc = Math.min(1, v);
-        for (let s = 0.05; s <= 1.0001; s += 0.05) {
+        for (let s = 0.05; s <= 1.0001; s += 0.025) {
           const sc = Math.min(1, s);
           const [r01, g01, b01] = hsvToRgb01(h, sc, vc);
           const [gr, gg, gb] = applyChromaGateRgb(r01, g01, b01);
@@ -155,11 +167,42 @@ describe('WT3A — chromaGate Palette Law 5-path proof', () => {
       expect(gb).toBeCloseTo(b, 6);
     }
 
-    // Pure magenta inside [258°, 352°] with V > 0.22 is cleanly desaturated to S <= 0.14 preserving V
+    // v0.8: violet, rose and crimson outside the bullet-like S/V window are usable again (untouched)
+    const nowLegal: ReadonlyArray<readonly [string, number, number, number]> = [
+      ['muted violet (H~285, S 0.40, V 0.80)', 0xb6 / 255, 0x7a / 255, 0xcc / 255],
+      ['deep violet (H~280, V 0.50)', 0x5e / 255, 0x13 / 255, 0x80 / 255],
+      ['rose crimson (H~352)', 0xe0 / 255, 0x1f / 255, 0x3a / 255],
+      ['indigo (H~262)', 0x5a / 255, 0x30 / 255, 0xe0 / 255],
+    ];
+    for (const [name, r, g, b] of nowLegal) {
+      const [gr, gg, gb] = applyChromaGateRgb(r, g, b);
+      expect(gr, name).toBeCloseTo(r, 6);
+      expect(gg, name).toBeCloseTo(g, 6);
+      expect(gb, name).toBeCloseTo(b, 6);
+    }
+
+    // Bullet-like magenta is cleanly desaturated to S = CHROMA_GATE_MAX_S (0.30) preserving V
     const [mr, mg, mb] = applyChromaGateRgb(1.0, 0.22, 0.83);
     const hsv = rgbToHsv(Math.round(mr * 255), Math.round(mg * 255), Math.round(mb * 255));
-    expect(hsv.s).toBeLessThanOrEqual(0.145);
+    expect(hsv.s).toBeLessThanOrEqual(CHROMA_GATE_MAX_S + 0.005);
     expect(hsv.v).toBeCloseTo(1.0, 2);
+  });
+
+  it('forbidden band = 280–340° bullet-like pixels (S > 0.55, V > 0.55), strictly wider than the enemy bullet band', () => {
+    expect(FORBIDDEN_BULLET_BAND).toEqual({ hueMin: 280, hueMax: 340, minS: 0.55, minV: 0.55 });
+    expect(FORBIDDEN_BULLET_BAND.hueMin).toBeLessThanOrEqual(ENEMY_BULLET_HUE_BAND.min - 5);
+    expect(FORBIDDEN_BULLET_BAND.hueMax).toBeGreaterThanOrEqual(ENEMY_BULLET_HUE_BAND.max + 5);
+    // The gate trigger covers the band (plus its display-matrix pre-image margin) and its output sits below the S floor
+    expect(CHROMA_GATE_HUE_MIN).toBeLessThanOrEqual(FORBIDDEN_BULLET_BAND.hueMin);
+    expect(CHROMA_GATE_HUE_MAX).toBeGreaterThanOrEqual(FORBIDDEN_BULLET_BAND.hueMax);
+    expect(CHROMA_GATE_MIN_S).toBeLessThanOrEqual(FORBIDDEN_BULLET_BAND.minS);
+    expect(CHROMA_GATE_MIN_V).toBeLessThanOrEqual(FORBIDDEN_BULLET_BAND.minV);
+    expect(CHROMA_GATE_MAX_S).toBeLessThan(FORBIDDEN_BULLET_BAND.minS);
+    // Only bullet-like pixels are forbidden: dim or pastel magenta is legal outside L6
+    expect(isInForbiddenBulletBand(0xff, 0x38, 0xd4)).toBe(true); // ENEMY_BULLET.body
+    expect(isInForbiddenBulletBand(0x80, 0x1c, 0x6a)).toBe(false); // V 0.50
+    expect(isInForbiddenBulletBand(0xe6, 0xa0, 0xd8)).toBe(false); // S 0.30
+    expect(isInForbiddenBulletBand(0xff, 0x30, 0x48)).toBe(false); // H 353 crimson
   });
 });
 
@@ -796,12 +839,12 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
     expect(ATMOSPHERE_LIGHT_FRAG).toContain('uInputClamp');
     expect(ATMOSPHERE_LIGHT_FRAG).toContain('uniform vec4 uGlobalFrame;');
     expect(ATMOSPHERE_LIGHT_FRAG).toContain('uOutputFrame.xy + uGlobalFrame.xy');
-    expect(ATMOSPHERE_LIGHT_FRAG).toContain('vTextureCoord + uSunDir * uInputSize.zw');
-    expect(ATMOSPHERE_LIGHT_FRAG).not.toContain('vTextureCoord - uSunDir * uInputSize.zw');
+    // v0.8: the 1-texel rim-light pass on L2a/L3 is removed (light is baked into the art)
+    expect(ATMOSPHERE_LIGHT_FRAG).not.toContain('uSunDir * uInputSize.zw');
     expect(ATMOSPHERE_LIGHT_FRAG).not.toContain('uLayerMode == 0 ||');
     expect(ATMOSPHERE_LIGHT_FRAG).not.toContain('smoothstep(320.0, 0.0');
     expect(ATMOSPHERE_LIGHT_FRAG).toContain('(1.0 - smoothstep(0.0, 320.0, sp.y))');
-    expect(ATMOSPHERE_LIGHT_FRAG).toContain('smoothstep(0.6, 0.9, c.a)');
+    expect(ATMOSPHERE_LIGHT_FRAG).not.toContain('smoothstep(0.6, 0.9, c.a)');
     expect(ATMOSPHERE_LIGHT_FRAG).toContain('clampMaxValue(');
 
     // Verify ZERO reversed smoothstep(edge0, edge1, ...) calls exist in either custom shader
@@ -824,7 +867,7 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
     expect(SHARP_BILINEAR_FRAG).not.toContain('chromaGate');
   });
 
-  it('proves fastCos polarity, C1 scroll-wrap continuity across 2047.99 -> 0.0, and hard brightness/caustic caps', () => {
+  it('proves fastCos polarity, C1 scroll-wrap continuity across 2047.99 -> 0.0, and the v0.8 value/caustic caps (high_contrast only)', () => {
     // 1. fastCos polarity matches +cos(x): fastCos(0) == +1, fastCos(pi) == -1, fastCos(pi/2) == 0
     expect(fastCos(0)).toBeCloseTo(1.0, 5);
     expect(fastCos(Math.PI)).toBeCloseTo(-1.0, 5);
@@ -869,7 +912,7 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
             causticStrength: biome.causticStrength,
             currentSpeed: biome.waterCurrentSpeed,
             waterMode: biome.waterMode,
-            maxValue: 0.46,
+            maxValue: 1.0,
           });
           const wAfter = evalWaterCausticRgb({
             r: br,
@@ -884,7 +927,7 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
             causticStrength: biome.causticStrength,
             currentSpeed: biome.waterCurrentSpeed,
             waterMode: biome.waterMode,
-            maxValue: 0.46,
+            maxValue: 1.0,
           });
           const dw = Math.max(
             Math.abs(wAfter[0] - wBefore[0]),
@@ -897,7 +940,7 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
           const g8 = Math.round(wAfter[1] * 255);
           const b8 = Math.round(wAfter[2] * 255);
           const hsv = rgbToHsv(r8, g8, b8);
-          if (hsv.s > maxSat + 1e-6 || hsv.v > 0.48 + 1e-6) {
+          if (hsv.s > maxSat + 1e-6) {
             if (leaks.length < 5) leaks.push(`${biome.waterMode} (${x},${y}) S=${hsv.s.toFixed(3)} V=${hsv.v.toFixed(3)}`);
           }
           for (const [pathName, mat] of ALL_FIVE_PATHS) {
@@ -925,18 +968,19 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
           causticStrength: 0.05,
           currentSpeed: 1.0,
           waterMode: biome.waterMode,
-          maxValue: 0.46,
+          maxValue: 1.0,
         }),
       );
     }
-    expect(WATER_MODE_MAX_SAT.slag).toBe(0.44);
+    // v0.8: water saturation ceiling is the terrain law (S <= 0.90) in every mode
+    for (const sat of Object.values(WATER_MODE_MAX_SAT)) expect(sat).toBe(TERRAIN_LIMITS.maxS);
     // Distinct caustic behavior between river, ocean, slag, oasis, ice, cloud_sea
     expect(modeOutputs.get('river')).not.toEqual(modeOutputs.get('ocean'));
     expect(modeOutputs.get('river')).not.toEqual(modeOutputs.get('slag'));
     expect(modeOutputs.get('ocean')).not.toEqual(modeOutputs.get('cloud_sea'));
     expect(modeOutputs.get('ice')).not.toEqual(modeOutputs.get('oasis'));
 
-    // 3. Hard brightness & caustic caps across extreme light + albedo inputs
+    // 3. v0.8 caps across extreme light + albedo inputs: no value cap in standard mode, 0.85 in high_contrast
     const extremeLights = new SharedLightBuffer();
     for (let i = 0; i < MAX_DYNAMIC_LIGHTS; i++) {
       extremeLights.push(270, 180, 400, 1, 1.0, 0.2, 0.95, 2.5);
@@ -949,7 +993,7 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
       [0.45, 0.48, 0.44],
     ];
     for (const [r, g, b] of extremeAlbedos) {
-      // L0 standard cap V <= 0.52
+      // L0 standard: maxTerrainV 1.0 (no cap), still never in the bullet band
       const [lr, lg, lb] = evalL0TerrainRgb({
         r,
         g,
@@ -963,14 +1007,14 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
         cloudScrollPx: 128,
         time: 5.0,
         cloudShadowAlpha: 0.0,
-        maxTerrainV: 0.52,
+        maxTerrainV: 1.0,
         lightGain: 2.0,
         lights: extremeLights,
       });
-      expect(Math.max(lr, lg, lb)).toBeLessThanOrEqual(0.52 + 1e-6);
+      expect(Math.max(lr, lg, lb)).toBeLessThanOrEqual(1.0 + 1e-6);
       expect(isInForbiddenBulletBand(Math.round(lr * 255), Math.round(lg * 255), Math.round(lb * 255))).toBe(false);
 
-      // L0 high_contrast cap V <= 0.44
+      // L0 high_contrast cap V <= 0.85
       const [hcr, hcg, hcb] = evalL0TerrainRgb({
         r,
         g,
@@ -984,14 +1028,14 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
         cloudScrollPx: 128,
         time: 5.0,
         cloudShadowAlpha: 0.0,
-        maxTerrainV: 0.44,
+        maxTerrainV: 0.85,
         lightGain: 2.0,
         lights: extremeLights,
       });
-      expect(Math.max(hcr, hcg, hcb)).toBeLessThanOrEqual(0.44 + 1e-6);
+      expect(Math.max(hcr, hcg, hcb)).toBeLessThanOrEqual(0.85 + 1e-6);
       expect(isInForbiddenBulletBand(Math.round(hcr * 255), Math.round(hcg * 255), Math.round(hcb * 255))).toBe(false);
 
-      // Water cap V <= 0.46 (and <= 0.40 HC) + causticStrength strictly clamped <= 0.06
+      // Water: no value cap (0.85 in HC) + causticStrength sanity-clamped <= WATER_MAX_CAUSTIC_STRENGTH
       const clampedAtMax = evalWaterCausticRgb({
         r,
         g,
@@ -1000,10 +1044,10 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
         y: 220,
         time: 3.2,
         scrollPx: 64,
-        causticStrength: 0.06,
+        causticStrength: WATER_MAX_CAUSTIC_STRENGTH,
         currentSpeed: 2.0,
         waterMode: 'river',
-        maxValue: 0.46,
+        maxValue: 1.0,
       });
       const clampedFromOver = evalWaterCausticRgb({
         r,
@@ -1016,10 +1060,10 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
         causticStrength: 50.0,
         currentSpeed: 2.0,
         waterMode: 'river',
-        maxValue: 0.46,
+        maxValue: 1.0,
       });
       expect(clampedFromOver).toEqual(clampedAtMax);
-      expect(Math.max(...clampedFromOver)).toBeLessThanOrEqual(0.46 + 1e-6);
+      expect(Math.max(...clampedFromOver)).toBeLessThanOrEqual(1.0 + 1e-6);
       expect(
         isInForbiddenBulletBand(
           Math.round(clampedFromOver[0] * 255),
@@ -1036,12 +1080,12 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
         y: 220,
         time: 3.2,
         scrollPx: 64,
-        causticStrength: 0.06,
+        causticStrength: WATER_MAX_CAUSTIC_STRENGTH,
         currentSpeed: 2.0,
         waterMode: 'slag',
-        maxValue: 0.40,
+        maxValue: 0.85,
       });
-      expect(Math.max(...waterHc)).toBeLessThanOrEqual(0.40 + 1e-6);
+      expect(Math.max(...waterHc)).toBeLessThanOrEqual(0.85 + 1e-6);
     }
   });
 

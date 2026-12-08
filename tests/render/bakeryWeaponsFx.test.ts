@@ -4,7 +4,7 @@
  *
  * Audits every baked pixel from `bakery/weapons.ts` and `bakery/terrainAndFx.ts`:
  *  - Exact 2× sprite manifest, dimensions, anchors, layers, determinism & `pixelScale: 2`.
- *  - Toaplan Palette Law: 0 forbidden-band (`H 275°–345°, S > 0.25, V > 0.30`) hits on every
+ *  - Toaplan Palette Law: 0 forbidden-band (`H 280°–340°, S > 0.55, V > 0.55`) hits on every
  *    non-`L6` sprite BOTH raw AND after all 4 CVD/HC matrices (`deuteranopia`, `protanopia`,
  *    `tritanopia`, `high_contrast`).
  *  - Shark Fire plumes: opaque fill ratio strictly in `[0.50, 0.62]` (passing `[0.50, 0.65]`
@@ -14,7 +14,7 @@
  *    >= 90% continuous beam column, and `0 px` below nose.
  *  - Worst-case 2P Lv 4 composed coverage gate via `measurePlayerVfxCoverage()` proving:
  *      Spread <= 35% (`<= 136,080` render px), Flame < 25% (`< 97,200` render px), Beam < 28%.
- *  - `tile_s1_*` `S <= 0.45, V <= 0.48`; `napalm_scorch_{0,1}` `a <= 102, S <= 0.45, V <= 0.35`.
+ *  - `tile_s1_*` `S <= 0.90, V <= 0.90` (v0.8 terrain law); `napalm_scorch_{0,1}` `a <= 178, S <= 0.45, V <= 0.35`.
  *  - Water geysers & steam jets contain ZERO pure-white (`#ffffff`) pixels.
  *  - Anti-flatness craft bar (`>= 4` brightness steps & `>= 0.12` value delta) + tangent-space normals
  *    on armored freight train & charred husks.
@@ -581,7 +581,7 @@ describe('Wave 2 (WT2B) — Toaplan Palette Law (Raw + All 4 CVD/HC Matrices)', 
     expect(findViolations(nonBulletSprites, isInForbiddenBulletBand, matrix)).toEqual([]);
   });
 
-  it('keeps all 8 tile_s1_* tiles strictly within TERRAIN_LIMITS (S <= 0.45, V <= 0.48)', () => {
+  it('keeps all 8 tile_s1_* tiles within the v0.8 terrain law TERRAIN_LIMITS (S <= 0.90, V <= 0.90)', () => {
     const tiles = allList.filter((s) => s.id.startsWith('tile_s1_'));
     expect(tiles).toHaveLength(8);
     expect(
@@ -592,9 +592,10 @@ describe('Wave 2 (WT2B) — Toaplan Palette Law (Raw + All 4 CVD/HC Matrices)', 
     ).toEqual([]);
   });
 
-  it('keeps napalm_scorch_{0,1} strictly within alpha <= 102, S <= 0.45, V <= 0.35', () => {
+  it('keeps napalm_scorch_{0,1} strictly within alpha <= 178 (v0.8: NAPALM_MAX_ALPHA 0.70), S <= 0.45, V <= 0.35', () => {
     const maxA = Math.floor(NAPALM_MAX_ALPHA * 255);
-    expect(maxA).toBe(102);
+    expect(NAPALM_MAX_ALPHA).toBeLessThanOrEqual(0.7);
+    expect(maxA).toBe(178);
     for (const id of ['napalm_scorch_0', 'napalm_scorch_1'] as const) {
       const s = terrainFxSprites.get(id)!;
       for (const [r, g, b, a] of opaquePixels(s)) {

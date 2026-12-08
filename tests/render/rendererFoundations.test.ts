@@ -33,14 +33,19 @@ import { huskKindForEnemyId, shutterBunkerPose } from '@render/livingWorld';
 import { PLAYFIELD_H, RENDER_LAYERS } from '@render/palette';
 import { PixiRenderer, computeCapsuleBeamEndpoints, resolveBossWindDirection } from '@render/renderer';
 import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
-import { needsSilhouetteSprite } from '@render/sprites/atlas';
+import {
+  ATLAS_VRAM_BUDGET_BYTES,
+  SECTOR_ATLAS_VRAM_BUDGET_BYTES,
+  TOTAL_VRAM_BUDGET_BYTES,
+  needsSilhouetteSprite,
+} from '@render/sprites/atlas';
 import { bakeSectorPack, registerSectorPackBaker, unregisterSectorPackBaker } from '@render/sprites/proceduralBakery';
 import { S4_OASIS_TRANSITION_PX } from '@render/terrain/sector4Dune';
 import { isNonSolidSurface, type SurfaceKind } from '@render/terrain/types';
 
 const MB = 1024 * 1024;
-const SPRITE_ATLAS_VRAM_BUDGET_BYTES = 10 * MB;
-const TOTAL_RENDERER_VRAM_BUDGET_BYTES = 22 * MB;
+const SPRITE_ATLAS_VRAM_BUDGET_BYTES = ATLAS_VRAM_BUDGET_BYTES; // v0.8 §4: 64 MB
+const TOTAL_RENDERER_VRAM_BUDGET_BYTES = TOTAL_VRAM_BUDGET_BYTES; // v0.8 §4: 128 MB
 
 describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardown & VRAM Budgets', () => {
   it('preserves exact 9 root RENDER_LAYERS and prepends L3_AirBoss & L3_AirBossFlash as first children of L3_AirUnits', () => {
@@ -204,7 +209,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       }
       expect(onWarmupDraw).toHaveBeenCalledTimes(1);
 
-      // Even worst-case full-width S2 WaterFilter FBO + 2 RTs stays strictly <= 22 MB Total Renderer VRAM!
+      // Even worst-case full-width S2 WaterFilter FBO + 2 RTs stays strictly <= 128 MB Total Renderer VRAM!
       const s2Vram = renderer.getVramMetrics();
       expect(s2Vram.atlasVramBytes).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
       expect(s2Vram.totalVramBytes + twoRtBytes).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
@@ -318,7 +323,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     expect(clamped.radiusPx).toBe(2);
   });
 
-  it('includes S1 freight train sprites in silhouette atlas while staying inside 512x512 silhouette and 10 MB atlas budgets', () => {
+  it('includes S1 freight train sprites in silhouette atlas while staying inside 512x512 silhouette and 64 MB atlas budgets', () => {
     const s1Baked = bakeSectorPack('sec_1_emerald_foothills');
     const trainSprites = [...s1Baked.values()].filter((s) => s.id.startsWith('train_'));
     expect(trainSprites.length).toBeGreaterThan(0);
@@ -353,7 +358,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     for (const s of solid) expect(isNonSolidSurface(s), s).toBe(false);
   });
 
-  it('WT2B PixiRenderer.setLiveries() lazily bakes LRU-8 liveries (< 300 KB), activates P2 auto-contrast trim on same colorGroup, enforces safe eviction teardown & stays <= 22 MB Total VRAM', () => {
+  it('WT2B PixiRenderer.setLiveries() lazily bakes LRU-8 liveries (< 300 KB), activates P2 auto-contrast trim on same colorGroup, enforces safe eviction teardown & stays <= 128 MB Total VRAM', () => {
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const uploadedSources: BufferImageSource[] = [];
     const renderer = new PixiRenderer({ latencyMarker: false });
@@ -447,7 +452,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     }
   });
 
-  it('WT3B swaps S1 -> S2 -> S3 -> S4 -> S1 via prepareSector() within <= 10 MB Atlas / <= 22 MB Total VRAM and resolves all S2–S4 boss specs & enemy husks', () => {
+  it('WT3B swaps S1 -> S2 -> S3 -> S4 -> S1 via prepareSector() within <= 64 MB Atlas / <= 128 MB Total VRAM and resolves all S2–S4 boss specs & enemy husks', () => {
     // 1. Verify all 4 built-in BossVisualSpecs are registered & indexed by bossId + sectorId
     expect(getBossVisualSpec('boss_s2_dreadnought')).toBe(BOSS_S2_VISUAL_SPEC);
     expect(getBossVisualSpec('boss_s3_rail_fortress')).toBe(BOSS_S3_VISUAL_SPEC);
@@ -505,8 +510,8 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
         expect(hybrid.activeSectorId).toBe(nextSector);
 
         const vram = renderer.getVramMetrics();
-        expect(vram.atlasVramBytes, `${nextSector} atlas VRAM <= 10 MB`).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
-        expect(vram.totalVramBytes + twoRtBytes, `${nextSector} total VRAM <= 22 MB`).toBeLessThanOrEqual(
+        expect(vram.atlasVramBytes, `${nextSector} atlas VRAM <= 64 MB`).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
+        expect(vram.totalVramBytes + twoRtBytes, `${nextSector} total VRAM <= 128 MB`).toBeLessThanOrEqual(
           TOTAL_RENDERER_VRAM_BUDGET_BYTES,
         );
         prevSectorSources = hybrid.getSectorGpuSources();
@@ -790,7 +795,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     }
   });
 
-  it('WT4B Full 6-Sector Swap Chain (S1 -> S2 -> S3 -> S4 -> S5 -> S6 -> S1): stays strictly <= 10 MB Sprite/Atlas VRAM and <= 22 MB Total Renderer VRAM with zero leaked sources', () => {
+  it('WT4B Full 6-Sector Swap Chain (S1 -> S2 -> S3 -> S4 -> S5 -> S6 -> S1): stays strictly <= 64 MB Sprite/Atlas VRAM and <= 128 MB Total Renderer VRAM with zero leaked sources', () => {
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
@@ -822,11 +827,13 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
         expect(hybrid.activeSectorId).toBe(nextSector);
 
         const vram = renderer.getVramMetrics();
-        expect(hybrid.sectorVramBytes, `${nextSector} exact 0 B extra VRAM sector pack`).toBe(3_407_872);
-        expect(vram.atlasVramBytes, `${nextSector} sprite/atlas VRAM <= 10 MB`).toBeLessThanOrEqual(
+        expect(hybrid.sectorVramBytes, `${nextSector} sector pack VRAM <= 24 MB`).toBeLessThanOrEqual(
+          SECTOR_ATLAS_VRAM_BUDGET_BYTES,
+        );
+        expect(vram.atlasVramBytes, `${nextSector} sprite/atlas VRAM <= 64 MB`).toBeLessThanOrEqual(
           SPRITE_ATLAS_VRAM_BUDGET_BYTES,
         );
-        expect(vram.totalVramBytes + twoRtBytes, `${nextSector} total renderer VRAM <= 22 MB`).toBeLessThanOrEqual(
+        expect(vram.totalVramBytes + twoRtBytes, `${nextSector} total renderer VRAM <= 128 MB`).toBeLessThanOrEqual(
           TOTAL_RENDERER_VRAM_BUDGET_BYTES,
         );
         prevSectorSources = hybrid.getSectorGpuSources();
