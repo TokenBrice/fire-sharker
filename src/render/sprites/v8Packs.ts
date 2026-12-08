@@ -229,6 +229,13 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_bomb_depot: { shadow: STRUCTURE },
   enemy_destructible_bridge: { shadow: EMPLACEMENT },
   // end u1
+  // ── u2 (c-rail pack, assets/sprites/c-rail/MAPPING.md): rail cars + Classic vehicles ──
+  enemy_rail_locomotive: { shadow: [4, 5] },
+  enemy_rail_flak_car: { turretRings: [[0, 0]], shadow: [4, 5] },
+  enemy_rail_cannon_car: { turretRings: [[0, 0]], shadow: [4, 5] },
+  enemy_heavy_crawler: { turretRings: [[0, -1]], shadow: [4, 5] },
+  enemy_classic_heavy_tank: { shadow: [5, 6] },
+  // ── end u2 ──
 };
 
 /** Player propeller spinner (nose up) and wing-socket spread for the Track S hull versus today's 20 px hull. */
