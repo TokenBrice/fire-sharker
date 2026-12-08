@@ -54,6 +54,20 @@ Three things are fine and stay: the 270×360 logical playfield (360 divides 720/
 | D12 | Presentation extras in scope | HUD/frame restyle, title screen art, optional CRT/scanline mode. **TATE mode is out of scope.** |
 | D13 | Go-ahead | Phase 0 and Phase 1 are approved. Work stops at the Phase 1 gate for owner sign-off on the six-panel board. |
 
+### 2.1 Phase 1 gate outcome (owner sign-off, 2026-12-08)
+
+Evidence: `agents/graphics-review/phase1/gate/board.html`, `agents/graphics-review/phase1/p1c/VERDICT.md`.
+
+| # | Decision | Locked |
+|---|---|---|
+| G1 | Terrain source | **PixelLab + coded geometry.** PixelLab (`create-tileset` pro mode and image generation, then `tools/artgen/clean.mjs`) for organic tiles, transition sets and static landmarks, locked to each stage palette; coded tiles (`tools/tilegen`) only for exact geometry such as runway markings, kerbs and deck plating. PixelLab sea and sand need a flattening pass to meet the macro/micro test. |
+| G2 | Sprite tracks | **Split by job.** Track L (3D-rendered, `tools/spritegen`) for anything with turrets or many frames and for units of 40 px and up, including bosses and destructible structures. Track S (hand-authored grids, `tools/pixelmask`) for player planes and small units. PixelLab for static props only; never for multi-frame units (it failed frame consistency in the trial). |
+| G3 | v0.7 | Not finished. v0.8 continues with work that does not depend on it and merges `weapon-streamlining` when the owner says it is done. Player-plane roster work waits for that merge. |
+| G4 | Next stop | **One finished stage.** Classic Stage 2 goes to final quality in game (PixelLab terrain and landmarks wired in, the stage's full enemy roster and boss at new size, effects), then work stops for the owner to play it before roll-out to the other 15 stages. |
+| G5 | PixelLab capacity | Owner will upgrade the subscription for one month if needed; the 10k tier is the recommended fit (estimate 5,000–7,000 generations for the whole rework, extrapolated from one stage). |
+
+Known gaps carried from the gate: enemy hit radii are unchanged until re-freeze R1, so enlarged enemies are only hit near their centre; the software-rendering latency check (`tests/e2e/v01a.spec.ts:107`) failed in full-suite runs under heavy machine load and passed alone, and must be re-run on a quiet machine.
+
 ---
 
 ## 3. Target: the art bible
