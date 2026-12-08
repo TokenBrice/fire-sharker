@@ -18,3 +18,13 @@ Fire Shark*.zip
 Fire Shark*.md
 Same!*.zip
 Same!*.md
+
+# Local secrets (API tokens) never belong in git
+.env
+.env.*
+!.env.example
+
+# Third-party reference captures are for local comparison only
+agents/graphics-review/ref-original/
+agents/graphics-review/ref-current/
+agents/graphics-review/tmp/
