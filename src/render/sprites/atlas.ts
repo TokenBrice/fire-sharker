@@ -198,6 +198,8 @@ export interface HybridSpriteAtlas extends SpriteAtlas {
   ): Texture;
   /** Clear & destroy all cached lazy livery textures/sources (invoking `onBeforeClear` first). */
   clearLiveryCache(onBeforeClear?: () => void): void;
+  /** v0.8 (`?v8art=1`): resolve legacy ids to Core sprites (`has`, `entry`, `get`, `silhouette`), ahead of the Sector Pack. */
+  setAliases(aliases: ReadonlyMap<string, string>): void;
   mountSectorPack(sectorId: string, sectorBaked: ReadonlyMap<string, AtlasBakedInput>): void;
   unmountSectorPack(): void;
 }
@@ -1068,6 +1070,7 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
   private readonly liveryCache = new Map<string, CachedLiveryStrip>();
   private liveryEvictCallback: ((evicted: LiveryEvictionInfo) => void) | null = null;
   private destroyed = false;
+  private aliases: ReadonlyMap<string, string> = new Map();
 
   constructor(
     coreBaked: ReadonlyMap<string, AtlasBakedInput>,
@@ -1235,13 +1238,20 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
     this.liveryCache.clear();
   }
 
+  setAliases(aliases: ReadonlyMap<string, string>): void {
+    this.aliases = new Map([...aliases].filter(([, target]) => this.core.has(target)));
+  }
+
   has(id: string): id is SpriteId {
     if (this.destroyed) return false;
+    if (this.aliases.has(id)) return true;
     return (this.sector?.has(id) ?? false) || this.core.has(id);
   }
 
   entry(id: SpriteId): AtlasEntry {
     if (this.destroyed) throw new Error('HybridSpriteAtlas used after destroy()');
+    const alias = this.aliases.get(id);
+    if (alias !== undefined) return this.core.entry(alias as SpriteId);
     if (this.sector?.has(id)) return this.sector.entry(id);
     return this.core.entry(id);
   }
@@ -1252,6 +1262,8 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
 
   silhouette(id: SpriteId): Texture | null {
     if (this.destroyed) return null;
+    const alias = this.aliases.get(id);
+    if (alias !== undefined) return this.core.silhouette(alias as SpriteId);
     if (this.sector) {
       const s = this.sector.silhouette(id);
       if (s) return s;

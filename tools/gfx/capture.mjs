@@ -6,6 +6,7 @@
 //     [--filmstrip N --step TICKS --filmstrip-at mid]   N consecutive frames TICKS sim ticks apart (deterministic clock)
 //     [--fast-forward]   old 10x scroll fast-forward instead of the scroll teleport (piles enemies up)
 //     [--query v8art=1]  URL query string passed to the page
+//     [--hold-fire]      pilot does not shoot (judge unit art without hit-flash and kills)
 // Output: <out>/<stage>-<checkpoint>-{canvas,page}.png, <out>/manifest.json (default out: agents/graphics-review/captures/<label>/).
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
@@ -36,7 +37,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (!argv[i].startsWith('--')) continue;
     const k = argv[i].slice(2);
-    o[k] = k === 'fast-forward' ? true : argv[++i];
+    o[k] = k === 'fast-forward' || k === 'hold-fire' ? true : argv[++i];
   }
   o.port = Number(o.port); o.seed = Number(o.seed); o.step = Number(o.step); o.filmstrip = Number(o.filmstrip ?? 0);
   if (o.port === 4173) throw new Error('port 4173 is reserved for the dev/test server; pick another (default 4195)');
@@ -79,12 +80,13 @@ try {
     throw new Error(`frozen clock: condition not met within ${maxFrames} frames`);
   }
   /** Keep the pilot alive and confirm any boon/retrofit overlay (it pauses the sim until answered). */
-  const assist = () => page.evaluate(() => {
+  const assist = () => page.evaluate((holdFire) => {
     const w = window.__fireSharkerDebug.getWorldState();
     if (w) w.players[0].iFrames = 100000;
+    if (w && holdFire) w.players[0].autofireEnabled = false;
     if (document.querySelector('[data-testid="retrofit-picker"]')) { window.__fireSharkerDebug.dispatchTestKey('Enter', true); window.__fireSharkerDebug.dispatchTestKey('Enter', false); }
     return w?.tick ?? 0;
-  });
+  }, Boolean(o['hold-fire']));
   /** Advance to sim tick `target`, in coarse chunks first and single frames at the end. */
   async function tickTo(target) {
     for (let guard = 0; guard < 4000; guard++) {

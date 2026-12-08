@@ -47,6 +47,8 @@ export interface RenderSpec {
   readonly litEdge?: 'none' | 'dark';
   /** Materials that never receive the dark crease line (e.g. glass). */
   readonly noCrease?: readonly string[];
+  /** Colour cap per frame: the rarest tones merge into the nearest used tone of the same ramp (else nearest luma). */
+  readonly maxColours?: number;
 }
 
 export interface Decal {
@@ -281,6 +283,8 @@ export function render(mesh: Mesh, spec: RenderSpec, decals: readonly Decal[] = 
     }
   }
 
+  if (spec.maxColours !== undefined) capColours(mat, tone, mats, spec.maxColours);
+
   // Orphan removal: a pixel whose colour matches none of its 8 neighbours takes the most common neighbour colour.
   for (let pass = 0; pass < 3; pass++) {
     const m0 = Int16Array.from(mat), t0 = Int8Array.from(tone);
@@ -317,6 +321,47 @@ export function render(mesh: Mesh, spec: RenderSpec, decals: readonly Decal[] = 
     rgba.set([rgb[0], rgb[1], rgb[2], 255], i * 4);
   }
   return { w, h, rgba, mat, tone };
+}
+
+const hexOf = (mats: readonly string[], m: number, t: number): string => (mats[m] === OUTLINE ? OUTLINE_HEX : RAMPS[mats[m]!]![t]!).toLowerCase();
+const luma = (hex: string): number => { const [r, g, b] = hexRgb(hex); return 0.299 * r + 0.587 * g + 0.114 * b; };
+
+/** Merge the rarest output colours until at most `max` remain (deterministic). */
+function capColours(mat: Int16Array, tone: Int8Array, mats: readonly string[], max: number): void {
+  for (;;) {
+    const count = new Map<string, number>();
+    for (let i = 0; i < mat.length; i++) if (mat[i]! >= 0) { const h = hexOf(mats, mat[i]!, tone[i]!); count.set(h, (count.get(h) ?? 0) + 1); }
+    if (count.size <= max) return;
+    let rare = '', rn = Infinity;
+    for (const [h, n] of count) if (h !== OUTLINE_HEX.toLowerCase() && (n < rn || (n === rn && h < rare))) { rare = h; rn = n; }
+    const target = new Map<number, [number, number]>();
+    for (let i = 0; i < mat.length; i++) {
+      const m = mat[i]!;
+      if (m < 0 || hexOf(mats, m, tone[i]!) !== rare || target.has(m * 16 + tone[i]!)) continue;
+      const t = tone[i]!;
+      let best: [number, number] | null = null, bd = Infinity;
+      const ramp = mats[m] === OUTLINE ? [] : RAMPS[mats[m]!]!;
+      for (let k = 0; k < ramp.length; k++) {
+        const h = hexOf(mats, m, k);
+        if (h !== rare && count.has(h) && Math.abs(k - t) < bd) { bd = Math.abs(k - t); best = [m, k]; }
+      }
+      if (!best) {
+        // no other tone of this ramp in use: the used colour of nearest luma (any material)
+        let bl = Infinity;
+        for (let j = 0; j < mat.length; j++) {
+          if (mat[j]! < 0) continue;
+          const h = hexOf(mats, mat[j]!, tone[j]!);
+          const d = Math.abs(luma(h) - luma(rare));
+          if (h !== rare && d < bl) { bl = d; best = [mat[j]!, tone[j]!]; }
+        }
+      }
+      target.set(m * 16 + t, best!);
+    }
+    for (let i = 0; i < mat.length; i++) {
+      const r = mat[i]! >= 0 ? target.get(mat[i]! * 16 + tone[i]!) : undefined;
+      if (r && hexOf(mats, mat[i]!, tone[i]!) === rare) { mat[i] = r[0]; tone[i] = r[1]; }
+    }
+  }
 }
 
 /** Solid silhouette (for previews; the runtime derives shadows from the atlas silhouette). */

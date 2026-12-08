@@ -88,7 +88,7 @@ import { DEFAULT_FILTER_VERT, WATER_FILTER_FRAG, WaterFilter, type WaterFilterUp
 import { S4_OASIS_TRANSITION_PX, Sector4DuneField } from './terrain/sector4Dune';
 import { AuthoredTileTerrainField, createTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
 import { RIVER_ENVELOPE_MAX_X_2X, TerrainRibbon } from './terrain/terrainRibbon';
-import { loadV8SpritePack, v8Dir16, v8Dir9, v8Frame, v8PlayerSuffix, V8_UNITS, type V8SpritePack } from './sprites/v8Packs';
+import { loadV8SpritePacks, v8DirIndex, v8Frame, v8PlayerId, V8_PLAYER, V8_UNIT_RIGS, type V8SpritePack } from './sprites/v8Packs';
 import { isV8ArtEnabled } from './v8art';
 import { PilotS2TileField } from './terrain/pilotS2/pilotS2Field';
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
@@ -585,6 +585,8 @@ export const LATENCY_MARKER_SIZE = 16;
 /** Tight ground-unit / Boss Colossus contact shadow offset (logical px). */
 export const CONTACT_SHADOW_OFFSET_X = 3;
 export const CONTACT_SHADOW_OFFSET_Y = 4;
+/** v0.8 (`?v8art=1`): ticks for a ship wreck to fade out as it sinks. */
+const V8_SINK_TICKS = 240;
 /** Airborne enemy & player cast shadow offset onto L2b_AirShadows (logical px). */
 export const AIR_SHADOW_OFFSET_X = 22;
 export const AIR_SHADOW_OFFSET_Y = 26;
@@ -1264,7 +1266,7 @@ export class PixiRenderer {
   private hybridAtlas: HybridSpriteAtlas | null = null;
   private readonly customBaked: ReadonlyMap<SpriteId, RawBakedSprite> | null;
   private readonly bakedCore: ReadonlyMap<SpriteId, RawBakedSprite>;
-  /** v0.8 pilot sprite pack (`?v8art=1` only), merged into the Core atlas at mount. */
+  /** v0.8 sprite packs (`?v8art=1` only), merged into the Core atlas at mount; legacy ids alias onto them. */
   private v8Pack: V8SpritePack | null = null;
   private readonly baked = new Map<SpriteId, RawBakedSprite>();
   private readonly host: HTMLElement | null;
@@ -1790,7 +1792,7 @@ export class PixiRenderer {
 
     if (!this.runtimeMounted) {
       if (isV8ArtEnabled()) {
-        this.v8Pack = await loadV8SpritePack();
+        this.v8Pack = await loadV8SpritePacks((id) => Object.hasOwn(ENEMIES, id));
         if (this.disposed) return false;
       }
       const texSys = (app.renderer as unknown as { texture?: { initSource?: (src: unknown) => void } }).texture;
@@ -1943,6 +1945,7 @@ export class PixiRenderer {
     } else {
       const coreBaked = this.v8Pack ? new Map<string, RawBakedSprite | AtlasBakedInput>([...this.bakedCore, ...this.v8Pack.sprites]) : this.bakedCore;
       const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+      if (this.v8Pack) hybrid.setAliases(this.v8Pack.aliases);
       hybrid.setLiveryEvictCallback((evicted) => {
         // Strict PixiJS v8 teardown order: detach only sprites referencing the evicted BufferImageSource
         // (without resetting `used` mid-frame so an already-drawn co-op pilot never vanishes for 1 frame).
@@ -3111,11 +3114,37 @@ export class PixiRenderer {
     return entry?.pixelScale ?? this.baked.get(id)?.pixelScale ?? 1;
   }
 
-  /** v0.8 pilot sprite id (`<prefix><suffix>`) when the selected pack provides it. */
-  private v8Id(suffix: string): SpriteId | null {
-    if (!this.v8Pack) return null;
-    const id = this.v8Pack.prefix + suffix;
-    return this.atlas?.has(id) ? id : null;
+  /** v0.8 sprite id when a loaded pack provides it. */
+  private v8Id(id: string): SpriteId | null {
+    return this.v8Pack && this.atlas?.has(id) ? id : null;
+  }
+
+  /**
+   * `place()` for a sprite authored facing down and turned by `rotation`. Under `?v8art=1` a manifest direction set
+   * for `id` picks the pre-lit frame instead of rotating pixels; 9-frame sets are relative to `hullRotation` and
+   * follow the hull. Returns the sprite and the id actually drawn (for shadows and hit-flash).
+   */
+  private placeDir(
+    pool: SpritePool,
+    atlas: SpriteAtlas,
+    id: SpriteId,
+    x: number,
+    y: number,
+    rotation: number,
+    hullRotation = 0,
+  ): { s: Sprite; id: SpriteId } {
+    const set = this.v8Pack?.dirSets.get(id);
+    if (set) {
+      const frame = `${set.base}_d${v8Frame(v8DirIndex(set.count, set.count === 9 ? rotation - hullRotation : rotation))}`;
+      if (atlas.has(frame)) {
+        const s = this.place(pool, atlas, frame, x, y);
+        s.rotation = set.count === 9 ? hullRotation : 0;
+        return { s, id: frame };
+      }
+    }
+    const s = this.place(pool, atlas, id, x, y);
+    s.rotation = rotation;
+    return { s, id };
   }
 
   private place(pool: SpritePool, atlas: SpriteAtlas, id: SpriteId, x: number, y: number): Sprite {
@@ -3447,7 +3476,8 @@ export class PixiRenderer {
       }
     }
     const recoil = this.vfx.living.getRecoilOffset(en.uid);
-    const splitTurret = ENEMY_SPLIT_TURRETS[enemyIdStr];
+    const rig = this.v8Pack ? V8_UNIT_RIGS[enemyIdStr] : undefined;
+    const splitTurret = ENEMY_SPLIT_TURRETS[enemyIdStr] ?? (rig?.turret !== undefined ? { id: rig.turret, offsetY: 0 } : undefined);
     const hasSplitTurret = splitTurret !== undefined && atlas.has(splitTurret.id);
     const baseX = interpEnemyX(en, alpha) + (ground && !hasSplitTurret ? recoil.x : 0);
     const baseY = interpEnemyY(en, scrollSpeedFx, alpha) + (ground && !hasSplitTurret ? recoil.y : 0);
@@ -3470,20 +3500,26 @@ export class PixiRenderer {
       return;
     }
     id = resolveAvailableEnemySprite(atlas, id, enemyIdStr, ground);
-    if (this.v8Pack && ground && this.drawV8GroundUnit(world, en, enemyIdStr, baseX, baseY, rotation, recoil, atlas, pool, flashPool)) return;
-    if (ground && SEA_WAKE_ENEMIES.has(enemyIdStr)) {
+    if (this.v8Pack && en.parentEnemyUid >= 0 && this.drawV8LinkedTurret(world, en, alpha, scrollSpeedFx, id, atlas, pool, flashPool)) return;
+    if ((ground && SEA_WAKE_ENEMIES.has(enemyIdStr)) || rig?.wakeY !== undefined) {
       const wakeId: SpriteId = ((world.tick >> 3) & 1) === 0 ? 'fx_sea_wake_0' : 'fx_sea_wake_1';
       if (atlas.has(wakeId)) {
-        const wakeOffsetY = enemyIdStr === 'enemy_destroyer' ? -22 : enemyIdStr === 'enemy_sea_convoy' ? -19 : -13;
-        const wake = this.place(pool, atlas, wakeId, baseX, baseY + wakeOffsetY);
+        const wakeOffsetY = rig?.wakeY ?? (enemyIdStr === 'enemy_destroyer' ? -22 : enemyIdStr === 'enemy_sea_convoy' ? -19 : -13);
+        const wake =
+          rig?.wakeY !== undefined
+            ? this.place(pool, atlas, wakeId, baseX - Math.sin(rotation) * wakeOffsetY, baseY + Math.cos(rotation) * wakeOffsetY)
+            : this.place(pool, atlas, wakeId, baseX, baseY + wakeOffsetY);
         wake.rotation = rotation;
         wake.alpha = 0.85;
       }
     }
-    const s = this.place(pool, atlas, id, baseX, baseY);
-    s.rotation = rotation;
+    const hull = this.placeDir(pool, atlas, id, baseX, baseY, rotation);
+    const s = hull.s;
+    id = hull.id;
+    const shadowX = rig?.shadow?.[0] ?? CONTACT_SHADOW_OFFSET_X;
+    const shadowY = rig?.shadow?.[1] ?? CONTACT_SHADOW_OFFSET_Y;
     if (ground) {
-      this.placeShadow(this.contactShadowPool, id, s, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.85);
+      this.placeShadow(this.contactShadowPool, id, s, shadowX, shadowY, 0.85);
     } else {
       // Airborne enemy shadow on L2b_AirShadows: glides over terrain, tanks, and Boss Colossus.
       this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, 1);
@@ -3491,73 +3527,65 @@ export class PixiRenderer {
     this.overlayFlash(flashPool, id, s, en.uid);
 
     // Split rotating gun turret (tanks & AA emplacement): tracks nearest player & takes barrel recoil independently!
+    // Under `?v8art=1` a unit rig may move the ring or add rings (one turret per ring).
     if (hasSplitTurret && splitTurret) {
       const cosR = Math.cos(rotation);
       const sinR = Math.sin(rotation);
-      const tx = baseX - sinR * splitTurret.offsetY + recoil.x;
-      const ty = baseY + cosR * splitTurret.offsetY + recoil.y;
-      const turret = this.place(pool, atlas, splitTurret.id, tx, ty);
-      turret.rotation = this.nearestPlayer(world, tx, ty)
-        ? quantize16(faceVelocity(this.aimX - tx, this.aimY - ty))
-        : rotation;
-      if (ground) {
-        this.placeShadow(this.contactShadowPool, splitTurret.id, turret, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.72);
+      const rings = rig?.turretRings;
+      for (let r = 0; r < (rings ? rings.length : 1); r++) {
+        const rx = rings ? rings[r]![0] : 0;
+        const ry = rings ? rings[r]![1] : splitTurret.offsetY;
+        const tx = baseX + cosR * rx - sinR * ry + recoil.x;
+        const ty = baseY + sinR * rx + cosR * ry + recoil.y;
+        const aim = this.nearestPlayer(world, tx, ty) ? quantize16(faceVelocity(this.aimX - tx, this.aimY - ty)) : rotation;
+        const turret = this.placeDir(pool, atlas, splitTurret.id, tx, ty, aim, rotation);
+        if (ground) {
+          this.placeShadow(this.contactShadowPool, turret.id, turret.s, shadowX, shadowY, 0.72);
+        }
+        this.overlayFlash(flashPool, turret.id, turret.s, en.uid);
       }
-      this.overlayFlash(flashPool, splitTurret.id, turret, en.uid);
     }
   }
 
   /**
-   * v0.8 pilot (`?v8art=1`): light tank and gunboat drawn from the selected manifest pack at 1× density, with
-   * pre-lit direction frames instead of runtime turret rotation. Returns false to fall back to procedural art.
+   * v0.8 (`?v8art=1`): a sim-linked turret pod (`enemy_heavy_turret` welded onto a landship or cruiser) drawn on the
+   * enlarged hull's socket nearest its mount, from the rig's turret art. False when the parent has no rig sockets.
    */
-  private drawV8GroundUnit(
+  private drawV8LinkedTurret(
     world: Readonly<WorldState>,
     en: Readonly<EnemySlot>,
-    enemyIdStr: string,
-    baseX: number,
-    baseY: number,
-    rotation: number,
-    recoil: { readonly x: number; readonly y: number },
+    alpha: number,
+    scrollSpeedFx: number,
+    id: SpriteId,
     atlas: SpriteAtlas,
     pool: SpritePool,
     flashPool: SpritePool,
   ): boolean {
-    const tank = enemyIdStr === 'enemy_light_tank';
-    if (!tank && enemyIdStr !== 'enemy_gunboat') return false;
-    const unit = tank ? 'tank_light' : 'gunboat';
-    const hullDirId = tank ? this.v8Id(`tank_light_hull_d${v8Frame(v8Dir16(rotation))}`) : null;
-    const hullId = hullDirId ?? this.v8Id(`${unit}_hull`);
-    if (!hullId) return false;
-    if (!tank) {
-      const wakeId: SpriteId = ((world.tick >> 3) & 1) === 0 ? 'fx_sea_wake_0' : 'fx_sea_wake_1';
-      if (atlas.has(wakeId)) {
-        const wake = this.place(pool, atlas, wakeId, baseX - Math.sin(rotation) * V8_UNITS.gunboatWakeY, baseY + Math.cos(rotation) * V8_UNITS.gunboatWakeY);
-        wake.rotation = rotation;
-        wake.alpha = 0.85;
+    let parent: Readonly<EnemySlot> | null = null;
+    for (const p of world.pools.enemies) {
+      if (p.active && p.uid === en.parentEnemyUid) {
+        parent = p;
+        break;
       }
     }
-    const hull = this.place(pool, atlas, hullId, baseX, baseY);
-    hull.rotation = hullDirId ? 0 : rotation;
-    this.placeShadow(this.contactShadowPool, hullId, hull, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.85);
-    this.overlayFlash(flashPool, hullId, hull, en.uid);
-
-    const [rx, ry] = tank ? V8_UNITS.tankTurretRing : V8_UNITS.gunboatTurretRing;
-    const cosR = Math.cos(rotation);
-    const sinR = Math.sin(rotation);
-    // `baseX/Y` already carry the recoil for units without a procedural split turret (the gunboat).
-    const tx = baseX + cosR * rx - sinR * ry + (tank ? recoil.x : 0);
-    const ty = baseY + sinR * rx + cosR * ry + (tank ? recoil.y : 0);
-    const aim = this.nearestPlayer(world, tx, ty) ? faceVelocity(this.aimX - tx, this.aimY - ty) : rotation;
-    const turretId = tank
-      ? this.v8Id(`tank_light_turret_d${v8Frame(v8Dir16(aim))}`)
-      : this.v8Id(`gunboat_turret_d${v8Frame(v8Dir9(aim - rotation))}`);
-    if (!turretId) return true;
-    const turret = this.place(pool, atlas, turretId, tx, ty);
-    // Tank frames are absolute (light stays top-left); gunboat frames are hull-local and follow the hull.
-    turret.rotation = tank ? 0 : rotation;
-    this.placeShadow(this.contactShadowPool, turretId, turret, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.72);
-    this.overlayFlash(flashPool, turretId, turret, en.uid);
+    const rig = parent?.enemyId ? V8_UNIT_RIGS[parent.enemyId] : undefined;
+    if (!parent || !rig?.linkedSockets?.length) return false;
+    const k = rig.linkedScale ?? 1;
+    const mx = (en.mountOffsetXFx / FX_SCALE) * k;
+    const my = (en.mountOffsetYFx / FX_SCALE) * k;
+    let socket = rig.linkedSockets[0]!;
+    for (const c of rig.linkedSockets) {
+      if (Math.hypot(c[0] - mx, c[1] - my) < Math.hypot(socket[0] - mx, socket[1] - my)) socket = c;
+    }
+    const recoil = this.vfx.living.getRecoilOffset(en.uid);
+    const tx = interpEnemyX(parent, alpha) + socket[0] + recoil.x;
+    const ty = interpEnemyY(parent, scrollSpeedFx, alpha) + socket[1] + recoil.y;
+    const aim = this.nearestPlayer(world, tx, ty) ? quantize16(faceVelocity(this.aimX - tx, this.aimY - ty)) : 0;
+    const turretId = rig.linkedTurret !== undefined && atlas.has(rig.linkedTurret) ? rig.linkedTurret : id;
+    const turret = this.placeDir(pool, atlas, turretId, tx, ty, aim);
+    const shadow = rig.shadow ?? [CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y];
+    this.placeShadow(this.contactShadowPool, turret.id, turret.s, shadow[0], shadow[1], 0.72);
+    this.overlayFlash(flashPool, turret.id, turret.s, en.uid);
     return true;
   }
 
@@ -3697,7 +3725,6 @@ export class PixiRenderer {
             hardpointsAlive++;
             if (atlas.has(partSpec.liveSpriteId)) {
               const rec = this.vfx.living.getRecoilOffset(part.uid);
-              const s = this.place(pool, atlas, partSpec.liveSpriteId, tx + rec.x, ty + rec.y);
               const partVisual = resolveBossPartVisualState(
                 spec,
                 partSpec.partId,
@@ -3706,6 +3733,16 @@ export class PixiRenderer {
                 part.shutterOpen,
               );
               const isShuttered = partVisual.state === 'shuttered' || !part.shutterOpen;
+              const aims = !isShuttered && !partSpec.spinRadPerTick && partSpec.aimsAtPlayer !== false && hasTarget;
+              const placed = this.placeDir(
+                pool,
+                atlas,
+                partSpec.liveSpriteId,
+                tx + rec.x,
+                ty + rec.y,
+                aims ? turretBarrelRotation(this.aimX - tx, this.aimY - ty) : 0,
+              );
+              const s = placed.s;
               if (isShuttered) {
                 const closedTint =
                   partVisual.state === 'shuttered'
@@ -3723,10 +3760,8 @@ export class PixiRenderer {
                   .stroke({ width: RENDER_SCALE, color: V03_LIVING.huskDark, alpha: 0.9 });
               } else if (partSpec.spinRadPerTick) {
                 s.rotation = (world.tick + alpha) * partSpec.spinRadPerTick;
-              } else if (partSpec.aimsAtPlayer !== false && hasTarget) {
-                s.rotation = turretBarrelRotation(this.aimX - tx, this.aimY - ty);
               }
-              this.overlayFlash(flashPool, partSpec.liveSpriteId, s, part.uid);
+              this.overlayFlash(flashPool, placed.id, s, part.uid);
             }
           } else {
             const tx = bx + partSpec.offsetX;
@@ -4070,10 +4105,10 @@ export class PixiRenderer {
       if (!h.active) continue;
       const sy = VfxSystem.groundAnchoredY(h.y, h.scrollAtSpawnPx, scrollPx);
       if (sy < -40 || sy > PLAYFIELD_H + 40) continue;
-      const huskId = (h.kind === 'husk_tank_light' ? this.v8Id('tank_light_wreck') : null) ?? h.kind;
+      const huskId = (h.enemyId !== null ? this.v8Pack?.wrecks.get(h.enemyId) : undefined) ?? h.kind;
       if (!atlas.has(huskId)) continue;
       const s = this.place(hp, atlas, huskId, h.x, sy);
-      s.alpha = 0.96;
+      s.alpha = h.sinking ? 0.96 * Math.max(0, 1 - h.ageTicks / V8_SINK_TICKS) : 0.96;
     }
     hp.end();
 
@@ -4604,9 +4639,9 @@ export class PixiRenderer {
       this.shipDrawn[p.pilot] = true;
       const bank5: BankIdx = pose.overrideActive ? pose.bankIdx : this.vfx.living.pilotBankIndex(p.pilot);
       const airframeId = p.loadout.airframeId;
-      const v8PlayerId = p.pilot === 0 && airframeId === 'chassis_balanced' ? this.v8Id(v8PlayerSuffix(bank5)) : null;
-      const id = v8PlayerId ?? airframeSpriteId(airframeId, p.pilot, bank5);
-      const socketScale = v8PlayerId ? V8_UNITS.playerSocketScale : 1;
+      const v8PlayerSprite = p.pilot === 0 && airframeId === 'chassis_balanced' ? this.v8Id(v8PlayerId(bank5)) : null;
+      const id = v8PlayerSprite ?? airframeSpriteId(airframeId, p.pilot, bank5);
+      const socketScale = v8PlayerSprite ? V8_PLAYER.socketScale : 1;
       const inTakeoff = !pose.overrideActive && takeoff.inTakeoff;
       const unitScale = inTakeoff ? takeoff.playerScale : 1;
       const isInvuln = !pose.overrideActive && !inTakeoff && p.iFrames > 0;
@@ -4690,7 +4725,7 @@ export class PixiRenderer {
       }
 
       // 5-angle banked 2× Hangar airframe (lazy LRU-8 Squadron Livery or Core default) + Core Silhouette air shadow
-      const liveryTex = v8PlayerId ? null : this.resolvePilotAirframeTexture(airframeId, p.pilot, bank5);
+      const liveryTex = v8PlayerSprite ? null : this.resolvePilotAirframeTexture(airframeId, p.pilot, bank5);
       const s = liveryTex
         ? (() => {
             const e = atlas.entry(id);
@@ -4738,7 +4773,7 @@ export class PixiRenderer {
       // Propeller blur discs render over the nose / nacelle spinners (foreshortened horizontally on banks)
       if (prop.kind === 'prop') {
         const propId = PROP_BLUR_FRAMES[propFrame]!;
-        for (const [ox, oy] of v8PlayerId ? [[0, V8_UNITS.playerPropY] as const] : prop.offsets) {
+        for (const [ox, oy] of v8PlayerSprite ? [[0, V8_PLAYER.propY] as const] : prop.offsets) {
           const propScaleX =
             ox === 0
               ? (bankSideScale(-1, bank5) + bankSideScale(1, bank5)) * 0.5
