@@ -41,7 +41,7 @@
 
 import { BPS_ONE, PLAYFIELD_H_PX } from '../../sim/constants';
 import { clampInt, divFloor, maxInt } from '../../sim/math/fixed';
-import type { ClassicSectorId, SectorId, SectorTilemapDef, SemanticTileKind } from '../types';
+import type { CampaignSectorId, ClassicSectorId, SectorTilemapDef, SemanticTileKind } from '../types';
 
 /* ------------------------------------------------------------------ */
 /* Public geometry & stage contracts                                   */
@@ -1790,7 +1790,7 @@ function decodeStageTiles(sectorId: ClassicSectorId, seed: number): Uint8Array {
   return tiles;
 }
 
-function buildStage(sectorId: ClassicSectorId, biomeId: SectorId, seed: number): SectorTilemapDef {
+function buildStage(sectorId: ClassicSectorId, biomeId: CampaignSectorId, seed: number): SectorTilemapDef {
   return {
     cols: 20,
     rows: CLASSIC_STAGE_ROWS[sectorId],
@@ -1805,16 +1805,16 @@ function buildStage(sectorId: ClassicSectorId, biomeId: SectorId, seed: number):
 /* ------------------------------------------------------------------ */
 
 export const CLASSIC_TILEMAPS: Readonly<Record<ClassicSectorId, SectorTilemapDef>> = {
-  classic_s1: buildStage('classic_s1', 'sec_1_emerald_foothills', 101),
-  classic_s2: buildStage('classic_s2', 'sec_4_scorched_dune', 202),
-  classic_s3: buildStage('classic_s3', 'sec_2_azure_armada', 303),
-  classic_s4: buildStage('classic_s4', 'sec_3_foundry_rail', 404),
-  classic_s5: buildStage('classic_s5', 'sec_1_emerald_foothills', 505),
-  classic_s6: buildStage('classic_s6', 'sec_2_azure_armada', 606),
-  classic_s7: buildStage('classic_s7', 'sec_5_frostbound_perimeter', 707),
-  classic_s8: buildStage('classic_s8', 'sec_3_foundry_rail', 808),
-  classic_s9: buildStage('classic_s9', 'sec_2_azure_armada', 909),
-  classic_s10: buildStage('classic_s10', 'sec_6_sky_citadel', 1_010),
+  classic_s1: buildStage('classic_s1', 'classic_s1', 101),
+  classic_s2: buildStage('classic_s2', 'classic_s2', 202),
+  classic_s3: buildStage('classic_s3', 'classic_s3', 303),
+  classic_s4: buildStage('classic_s4', 'classic_s4', 404),
+  classic_s5: buildStage('classic_s5', 'classic_s5', 505),
+  classic_s6: buildStage('classic_s6', 'classic_s6', 606),
+  classic_s7: buildStage('classic_s7', 'classic_s7', 707),
+  classic_s8: buildStage('classic_s8', 'classic_s8', 808),
+  classic_s9: buildStage('classic_s9', 'classic_s9', 909),
+  classic_s10: buildStage('classic_s10', 'classic_s10', 1_010),
 };
 
 /* ------------------------------------------------------------------ */
@@ -2004,7 +2004,7 @@ export const CLASSIC_LANDMARK_CORRIDORS: Readonly<Record<ClassicSectorId, readon
 };
 
 /** Stage-to-biome reference map (kept in sync with `SECTOR_BIOME_MAP` in `src/render/biomes.ts`). */
-export const CLASSIC_TILEMAP_BIOME_IDS: Readonly<Record<ClassicSectorId, SectorId>> = {
+export const CLASSIC_TILEMAP_BIOME_IDS: Readonly<Record<ClassicSectorId, CampaignSectorId>> = {
   classic_s1: CLASSIC_TILEMAPS.classic_s1.biomeId,
   classic_s2: CLASSIC_TILEMAPS.classic_s2.biomeId,
   classic_s3: CLASSIC_TILEMAPS.classic_s3.biomeId,

@@ -446,8 +446,8 @@ export interface SectorTilemapDef {
   readonly tiles: Uint8Array | readonly number[];
   /** Logical height of each metatile row in px (default 16). */
   readonly rowHeightPx: number;
-  /** Core biome palette used to paint this tilemap. */
-  readonly biomeId: SectorId;
+  /** Biome sector id used to paint this tilemap (`SectorId` or `ClassicSectorId`). */
+  readonly biomeId: CampaignSectorId;
 }
 
 export interface SplineStepDef {

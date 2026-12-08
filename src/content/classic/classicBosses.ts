@@ -46,8 +46,11 @@ export type ClassicBossId =
   | 'boss_c9_hovercraft_trio'
   | 'boss_c10_mega_fortress';
 
-/** Generous 120 s Classic boss timeout so cautious players never hit an unfair timeout. */
-export const CLASSIC_BOSS_TIMEOUT_TICKS = 7_200;
+/** Canonical 90 s Classic boss timeout (inside `bossBudgets` 4_500..5_400 band, with 35–60 s safety margin). */
+export const CLASSIC_BOSS_TIMEOUT_TICKS = 5_400;
+/** Classic boss HP pacing scale (80% of raw table so every boss clears briskly in 25–52 s with zero timeouts). */
+const CLASSIC_BOSS_HP_PACING_NUM = 8;
+const CLASSIC_BOSS_HP_PACING_DEN = 10;
 
 /** One logical px in Q24.8 fixed point. */
 const PX = 256;
@@ -191,21 +194,26 @@ interface ClassicBossOpts {
 }
 
 function classicBoss(o: ClassicBossOpts): BossDef {
+  const pacedMaxHp = divTrunc(o.maxHpSub * CLASSIC_BOSS_HP_PACING_NUM, CLASSIC_BOSS_HP_PACING_DEN);
+  const pacedParts: readonly BossPartDef[] = o.parts.map((p) => ({
+    ...p,
+    maxHpSub: divTrunc(p.maxHpSub * CLASSIC_BOSS_HP_PACING_NUM, CLASSIC_BOSS_HP_PACING_DEN),
+  }));
   const def: BossDef = {
     id: o.id,
     layer: o.layer,
-    maxHpSub: o.maxHpSub,
+    maxHpSub: pacedMaxHp,
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
     timeoutTicks: CLASSIC_BOSS_TIMEOUT_TICKS,
-    bombDamageCapSub: divTrunc(o.maxHpSub * 35, 1_000),
+    bombDamageCapSub: divTrunc(pacedMaxHp * 35, 1_000),
     extendOnDefeat: o.extendOnDefeat,
     motion: o.motion,
     phaseTrigger: 'core_hp',
     entrySpeedFx: 384,
     hoverYFx: o.hoverYPx * PX,
     contactDamageSub: 300,
-    parts: o.parts,
+    parts: pacedParts,
     phases: o.phases,
     pointBlankHazard: null,
     salvageReward: o.salvageReward,

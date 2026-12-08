@@ -455,20 +455,20 @@ describe('Fire Sharker v0.6 Classic Campaign Overhaul — 1:1 Mega Drive 10-Stag
     expect(outerRivetPx, 'outer west bridge guardrail rivets').toBeGreaterThanOrEqual(4);
     expect(innerGuardrailPx, 'interior bridge lane has zero duplicate guardrails').toBe(0);
 
-    // 3. 10-col Stage 1 RUNWAY (row 12, cols 5..14) paints solid outer edge markers on cols 5 & 14 only
+    // 3. 10-col Stage 1 RUNWAY (row 12, cols 5..14) paints dark outer concrete curb strips on cols 5 & 14 only
     const runway = paint('classic_s1', 12);
-    const CONCRETE_MARK = 0x727466;
+    const CONCRETE_DARK = 0x282c2e;
     let westEdgePx = 0;
     let eastEdgePx = 0;
     let interiorEdgePx = 0;
     for (let y = 0; y < stripH; y++) {
-      if (runway.hexAt(y, 5 * TILE_W_2X + 1) === CONCRETE_MARK) westEdgePx++;
-      if (runway.hexAt(y, 14 * TILE_W_2X + TILE_W_2X - 2) === CONCRETE_MARK) eastEdgePx++;
-      if (runway.hexAt(y, 8 * TILE_W_2X + 1) === CONCRETE_MARK) interiorEdgePx++;
+      if (runway.hexAt(y, 5 * TILE_W_2X + 1) === CONCRETE_DARK) westEdgePx++;
+      if (runway.hexAt(y, 14 * TILE_W_2X + TILE_W_2X - 2) === CONCRETE_DARK) eastEdgePx++;
+      if (runway.hexAt(y, 8 * TILE_W_2X + 1) === CONCRETE_DARK) interiorEdgePx++;
     }
-    expect(westEdgePx, 'runway west edge strip').toBeGreaterThanOrEqual(20);
-    expect(eastEdgePx, 'runway east edge strip').toBeGreaterThanOrEqual(20);
-    expect(interiorEdgePx, 'interior runway lane has no edge strip').toBeLessThan(westEdgePx);
+    expect(westEdgePx, 'runway west curb strip').toBeGreaterThanOrEqual(20);
+    expect(eastEdgePx, 'runway east curb strip').toBeGreaterThanOrEqual(20);
+    expect(interiorEdgePx, 'interior runway lane has no outer curb strip').toBeLessThan(westEdgePx);
 
     // 4. Deterministic rasterization parity across independent AuthoredTileTerrainField instances
     expect(paint('classic_s5', 76).buf).toEqual(bridge.buf);
