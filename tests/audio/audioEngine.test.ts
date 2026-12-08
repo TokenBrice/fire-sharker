@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { AudioEngine, MAX_DECODED_STREAM_CACHE, STREAM_FADE_S } from '@audio/engine';
+import { describe, expect, it, vi } from 'vitest';
+import { AudioEngine, MAX_DECODED_STREAM_CACHE, STREAM_FADE_S, isClassicTrackId } from '@audio/engine';
 import {
   FmSynthCore,
   LFSR_SEED,
@@ -1662,6 +1662,253 @@ describe('AudioEngine v1.0 — LRU-2 .ogg Streaming, 20ms Fade, Zero Speculative
       globalThis.AudioWorkletNode = origNode;
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it('Classic OST streaming: enforces 1.0x playbackRate lock, override gain, stale-fetch race guard, pause/resume offset preservation, prewarm cache, and silent FM fallback', async () => {
+    expect(isClassicTrackId('bgm_classic_s1')).toBe(true);
+    expect(isClassicTrackId('bgm_classic_gameover')).toBe(true);
+    expect(isClassicTrackId('bgm_sector1')).toBe(false);
+    expect(isClassicTrackId('bgm_victory')).toBe(false);
+    expect(isClassicTrackId(null)).toBe(false);
+
+    interface DetailedSource {
+      buffer: AudioBuffer | null;
+      loop: boolean;
+      loopStart: number;
+      loopEnd: number;
+      playbackRate: { value: number };
+      onended: (() => void) | null;
+      startArgs: [number | undefined, number | undefined][];
+      stoppedAt: number | undefined;
+      stopped: boolean;
+      disconnected: boolean;
+      connect: () => void;
+      disconnect: () => void;
+      start: (when?: number, offset?: number) => void;
+      stop: (when?: number) => void;
+    }
+
+    const sources: DetailedSource[] = [];
+    const gains: { gain: { value: number; setValueAtTime: () => void; linearRampToValueAtTime: () => void; cancelScheduledValues: () => void; setTargetAtTime: () => void }; connect: () => void; disconnect: () => void }[] = [];
+    const rawCtx = {
+      state: 'suspended' as AudioContextState,
+      currentTime: 0,
+      destination: {},
+      addEventListener: () => {},
+      createDynamicsCompressor: () => ({
+        threshold: { value: 0 },
+        knee: { value: 0 },
+        ratio: { value: 0 },
+        attack: { value: 0 },
+        release: { value: 0 },
+        connect() {},
+      }),
+      createGain: () => {
+        const g = {
+          gain: {
+            value: 1,
+            setValueAtTime() {},
+            linearRampToValueAtTime() {},
+            cancelScheduledValues() {},
+            setTargetAtTime() {},
+          },
+          connect() {},
+          disconnect() {},
+        };
+        gains.push(g);
+        return g;
+      },
+      createBufferSource: (): DetailedSource => {
+        const src: DetailedSource = {
+          buffer: null,
+          loop: false,
+          loopStart: 0,
+          loopEnd: 0,
+          playbackRate: { value: 1 },
+          onended: null,
+          startArgs: [],
+          stoppedAt: undefined,
+          stopped: false,
+          disconnected: false,
+          connect() {},
+          disconnect() {
+            this.disconnected = true;
+          },
+          start(when?: number, offset?: number) {
+            this.startArgs.push([when, offset]);
+          },
+          stop(when?: number) {
+            this.stopped = true;
+            this.stoppedAt = when;
+          },
+        };
+        sources.push(src);
+        return src;
+      },
+      decodeAudioData: async (buf: ArrayBuffer) => ({ byteLength: buf.byteLength, duration: 100 } as unknown as AudioBuffer),
+      audioWorklet: { addModule: async () => {} },
+      resume: async () => {
+        rawCtx.state = 'running';
+      },
+      suspend: async () => {
+        rawCtx.state = 'suspended';
+      },
+      close: async () => {
+        rawCtx.state = 'closed';
+      },
+    };
+
+    const origNode = globalThis.AudioWorkletNode;
+    const origFetch = globalThis.fetch;
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchedUrls: string[] = [];
+    const slowResolvers: ((res: Response) => void)[] = [];
+
+    globalThis.AudioWorkletNode = class {
+      port = { postMessage: () => {} };
+      connect() {}
+      disconnect() {}
+    } as unknown as typeof AudioWorkletNode;
+
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const url = String(input);
+      fetchedUrls.push(url);
+      if (url.includes('missing')) {
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }
+      if (url.includes('slow_s1')) {
+        return new Promise<Response>((resolve) => {
+          slowResolvers.push(resolve);
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new ArrayBuffer(32),
+      } as unknown as Response);
+    }) as typeof fetch;
+
+    try {
+      const engine = new AudioEngine({
+        createContext: () => rawCtx as unknown as AudioContext,
+        workletUrl: 'data:text/javascript,',
+        sequencerTimers: null,
+        maxDecodedCache: 7,
+      });
+      await engine.unlock();
+
+      // 1. Stale-fetch race guard: slow bgm_classic_s1 starts fetching, then caller rapidly switches to bgm_classic_s2.
+      engine.setTrackOverride('bgm_classic_s1', {
+        url: '/audio/classic/slow_s1.ogg',
+        loop: true,
+        loopStartSec: 10,
+        loopEndSec: 90,
+        gain: 0.82,
+      });
+      engine.setTrackOverride('bgm_classic_s2', {
+        url: '/audio/classic/bgm_classic_s2.ogg',
+        loop: true,
+        loopStartSec: 2,
+        loopEndSec: 45,
+        gain: 0.82,
+      });
+      engine.setTrackOverride('bgm_classic_s3', {
+        url: '/audio/classic/missing_s3.ogg',
+        loop: true,
+        gain: 0.82,
+      });
+
+      rawCtx.currentTime = 1.0;
+      engine.playMusic('bgm_classic_s1');
+      // Switch to s2 BEFORE slow_s1 resolves!
+      rawCtx.currentTime = 1.5;
+      engine.playMusic('bgm_classic_s2');
+      await flushMicrotasks();
+      expect(sources).toHaveLength(1);
+      const s2Src = sources[0]!;
+      expect(s2Src.loop).toBe(true);
+      expect(s2Src.loopStart).toBe(2);
+      expect(s2Src.loopEnd).toBe(45);
+      // Override gain (0.82) applied cleanly on streamGain.
+      expect(gains[gains.length - 1]!.gain.value).toBeCloseTo(0.82, 6);
+
+      // Now let the stale slow_s1 fetch resolve — it MUST NOT start a new AudioBufferSourceNode or stop s2!
+      expect(slowResolvers).toHaveLength(1);
+      slowResolvers[0]!({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new ArrayBuffer(64),
+      } as unknown as Response);
+      await flushMicrotasks();
+      expect(sources).toHaveLength(1);
+      expect(s2Src.stopped).toBe(false);
+
+      // 2. Classic 1.0x playbackRate lock: calling setTempoScale(1.25) NEVER speeds up Classic streaming audio!
+      engine.setTempoScale(1.25);
+      expect(s2Src.playbackRate.value).toBe(1);
+
+      // Switching to s1 now hits the decoded cache instantaneously (zero re-fetch!) and STILL stays locked at 1.0x!
+      const fetchesBeforeS1Reuse = fetchedUrls.length;
+      rawCtx.currentTime = 5.0;
+      engine.playMusic('bgm_classic_s1');
+      await flushMicrotasks();
+      expect(fetchedUrls.length).toBe(fetchesBeforeS1Reuse);
+      expect(sources).toHaveLength(2);
+      const s1Src = sources[1]!;
+      expect(s1Src.playbackRate.value).toBe(1);
+      expect(s1Src.loopStart).toBe(10);
+      expect(s1Src.loopEnd).toBe(90);
+
+      // 3. Pause / resume exact offset preservation (including wrap across loopEndSec -> loopStartSec)!
+      // s1 started at currentTime=5.0 (offset 0), advance to currentTime=100.0 => elapsed=95.0s
+      // With loop [10..90] (length 80s): 10 + ((95 - 10) % 80) = 15.0s!
+      rawCtx.currentTime = 100.0;
+      engine.pauseMusic();
+      expect(s1Src.stopped).toBe(true);
+      expect(engine.streamOffsetSec).toBeCloseTo(15.0, 6);
+
+      // Advance clock 30s while paused — resume MUST start from exact saved offset 15.0s!
+      rawCtx.currentTime = 130.0;
+      engine.resumeMusic();
+      await flushMicrotasks();
+      expect(sources).toHaveLength(3);
+      const resumedSrc = sources[2]!;
+      expect(resumedSrc.startArgs).toEqual([[0, 15]]);
+      expect(resumedSrc.playbackRate.value).toBe(1);
+
+      // Blur suspend/resume also preserves exact offset!
+      rawCtx.currentTime = 134.25; // +4.25s => 19.25s
+      await engine.suspendForBlur();
+      expect(engine.streamOffsetSec).toBeCloseTo(19.25, 6);
+      rawCtx.currentTime = 150.0;
+      await engine.resumeFromBlur();
+      await flushMicrotasks();
+      expect(sources).toHaveLength(4);
+      expect(sources[3]!.startArgs).toEqual([[0, 19.25]]);
+
+      // 4. Clean automatic FM fallback on fetch 404 with ZERO noisy console.warn in Vitest!
+      engine.playMusic('bgm_classic_s3');
+      await flushMicrotasks();
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(engine.sequencer.currentTrack).toBe('bgm_classic_s3');
+      expect(engine.sequencer.isStreaming).toBe(false);
+      expect(engine.sequencer.state).toBe('playing');
+
+      // 5. prewarmTrack() caches a track without starting playback, and maxDecodedCache: 7 retains all cached buffers!
+      engine.setTrackOverride('bgm_classic_s4', { url: '/audio/classic/bgm_classic_s4.ogg', loop: true });
+      const sourcesBeforePrewarm = sources.length;
+      expect(await engine.prewarmTrack('bgm_classic_s4')).toBe(true);
+      expect(sources.length).toBe(sourcesBeforePrewarm);
+      expect(engine.decodedCacheKeys).toContain('/audio/classic/bgm_classic_s4.ogg');
+      expect(engine.decodedCacheKeys).toContain('/audio/classic/slow_s1.ogg');
+      expect(engine.decodedCacheKeys).toContain('/audio/classic/bgm_classic_s2.ogg');
+
+      await engine.dispose();
+    } finally {
+      warnSpy.mockRestore();
+      globalThis.AudioWorkletNode = origNode;
+      globalThis.fetch = origFetch;
     }
   });
 });

@@ -69,6 +69,7 @@ import {
   type SectorId,
   type SponsorId,
   type TechTier,
+  type TrackId,
   type UiCueType,
   type WeaponId,
   type WeaponLevel,
@@ -633,6 +634,52 @@ function bossTempoScaleForPhase(phaseIndex: number): number {
   return 1.0;
 }
 
+/** Crisp non-clipping override gain for the loudness-normalized (-16 LUFS) Classic Mega Drive OST. */
+const CLASSIC_OST_OVERRIDE_GAIN = 0.82;
+
+interface ClassicOstOverrideSpec {
+  readonly file: string;
+  readonly loop: boolean;
+  readonly loopStartSec?: number;
+  readonly loopEndSec?: number;
+}
+
+const CLASSIC_OST_OVERRIDES: readonly (readonly [TrackId, ClassicOstOverrideSpec])[] = [
+  [
+    'bgm_classic_s1',
+    { file: 'audio/classic/bgm_classic_s1.ogg', loop: true, loopStartSec: 19.643039, loopEndSec: 108.735102 },
+  ],
+  [
+    'bgm_classic_s2',
+    { file: 'audio/classic/bgm_classic_s2.ogg', loop: true, loopStartSec: 1.640726, loopEndSec: 44.734059 },
+  ],
+  [
+    'bgm_classic_s3',
+    { file: 'audio/classic/bgm_classic_s3.ogg', loop: true, loopStartSec: 14.713741, loopEndSec: 89.058231 },
+  ],
+  [
+    'bgm_classic_s4',
+    { file: 'audio/classic/bgm_classic_s4.ogg', loop: true, loopStartSec: 13.377596, loopEndSec: 62.70839 },
+  ],
+  [
+    'bgm_classic_s5',
+    { file: 'audio/classic/bgm_classic_s5.ogg', loop: true, loopStartSec: 13.707438, loopEndSec: 99.897007 },
+  ],
+  ['bgm_classic_victory', { file: 'audio/classic/bgm_classic_victory.ogg', loop: false }],
+  ['bgm_classic_gameover', { file: 'audio/classic/bgm_classic_gameover.ogg', loop: false }],
+];
+
+function resolvePublicAssetUrl(relativePath: string): string {
+  const rawBase =
+    typeof import.meta !== 'undefined' &&
+    typeof (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL === 'string'
+      ? (import.meta as { env: { BASE_URL: string } }).env.BASE_URL
+      : './';
+  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  const cleanRel = relativePath.startsWith('/') ? relativePath.slice(1) : relativePath;
+  return `${base}${cleanRel}`;
+}
+
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return (
     value !== null &&
@@ -689,7 +736,7 @@ export class GameController implements GameActions {
   private readonly hostWindow: HostWindowAdapter;
   private readonly disableRenderer: boolean;
   private readonly createRenderer: ((opts: RendererFactoryOptions) => PixiRenderer) | undefined;
-  private readonly audio = new AudioEngine();
+  private readonly audio = new AudioEngine({ maxDecodedCache: CLASSIC_OST_OVERRIDES.length });
   private readonly inputPoller: InputPoller;
   private readonly loop: FixedLoop;
   private renderer: PixiRenderer | null = null;
@@ -791,6 +838,7 @@ export class GameController implements GameActions {
     this.injectedStorage = options.storage;
     this.disableRenderer = options.disableRenderer ?? false;
     this.createRenderer = options.createRenderer;
+    this.registerClassicOstOverrides();
     this.hudStore = new HudStore(this.buildSnapshot());
     this.actions = {
       startSortie: (opts) => this.startSortie(opts),
@@ -1051,7 +1099,24 @@ export class GameController implements GameActions {
     }
   }
 
+  private registerClassicOstOverrides(): void {
+    for (const [trackId, spec] of CLASSIC_OST_OVERRIDES) {
+      this.audio.setTrackOverride(trackId, {
+        url: resolvePublicAssetUrl(spec.file),
+        loop: spec.loop,
+        ...(spec.loopStartSec !== undefined ? { loopStartSec: spec.loopStartSec } : {}),
+        ...(spec.loopEndSec !== undefined ? { loopEndSec: spec.loopEndSec } : {}),
+        gain: CLASSIC_OST_OVERRIDE_GAIN,
+      });
+    }
+  }
+
   private syncBossTempoScale(world: WorldState): void {
+    // Authentic 1990 Fire Shark Classic keeps steady 1.0× stage tempo throughout bosses.
+    if (isClassicSectorId(world.timeline.sectorId)) {
+      this.audio.setTempoScale(1.0);
+      return;
+    }
     const scale = world.boss.active ? bossTempoScaleForPhase(world.boss.phaseIndex) : 1.0;
     this.audio.setTempoScale(scale);
   }
