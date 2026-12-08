@@ -74,12 +74,11 @@ const QUIET_SECTOR_1: SectorDef = {
   id: 'sec_1_emerald_foothills',
   index: 0,
   actIndex: 1,
-  actSalvageBps: 10_000,
   trackId: 'bgm_sector1',
   bossTrackId: 'bgm_boss1',
   techTier: 1,
   bossId: null,
-  clearNoHitBonusSalvage: 0,
+  clearNoHitBonusScore: 0,
   clearXpReward: 0,
   segments: [{ kind: 'fixed_set_piece', index: 0, durationTicks: 1_000_000, scrollSpeedFx: 0, events: [] }],
 };

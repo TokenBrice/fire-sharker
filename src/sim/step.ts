@@ -115,7 +115,7 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   const isFinalSector = world.timeline.sectorIndex >= maxSectorIndex || world.timeline.sectorIndex + 1 >= campaignOrder.length;
 
   if (world.timeline.sectorNoHitValid) {
-    addScore(world, prevSectorDef.clearNoHitBonusSalvage, registry);
+    addScore(world, prevSectorDef.clearNoHitBonusScore, registry);
     economy.noHitSectors += 1;
   }
 

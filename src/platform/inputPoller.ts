@@ -329,7 +329,7 @@ export class InputPoller {
   }
 
   /**
-   * While `false` (Title / Hangar / Pause / Retrofit menus), Pause & hot-plug remain
+   * While `false` (Title / Flight Deck / Pause / Refit Bay menus), Pause & hot-plug remain
    * active, but combat edges (BOMB/SWAP/ACTIVE/AUTOFIRE) are not latched and menu
    * keys like Space/Tab are not preventDefault-swallowed.
    */

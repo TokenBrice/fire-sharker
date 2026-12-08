@@ -284,7 +284,7 @@ function spawnBossPart(
   slot.armorBps = part.armorBps;
   slot.radiusFx = part.hitboxRadiusFx;
   slot.contactDamageSub = part.contactDamageSub;
-  slot.scoreValue = part.salvageReward;
+  slot.scoreValue = part.scoreReward;
   slot.capacitorValue = part.capacitorValue;
   slot.explosionSize = 'large';
   slot.path = 'straight';
@@ -1328,7 +1328,7 @@ function stepBossSummons(
     if (toSpawn <= 0) continue;
 
     const def = registry.enemies[summon.enemyId];
-    const payoutCap = minInt(bossDef.phaseAddSalvageCap, summon.phaseAddSalvageCap);
+    const payoutCap = minInt(bossDef.phaseAddScoreCap, summon.phaseAddScoreCap);
     for (let k = 0; k < toSpawn; k++) {
       const idx = allocEnemy(world);
       if (idx === -1) break;
@@ -1352,7 +1352,7 @@ function stepBossSummons(
       slot.contactDamageSub = def.contactDamageSub;
       slot.coopOnly = false;
       const unpaid = boss.summonPayoutCount >= payoutCap;
-      slot.scoreValue = unpaid ? 0 : def.salvageValue;
+      slot.scoreValue = unpaid ? 0 : def.bonusScore;
       slot.capacitorValue = unpaid ? 0 : def.capacitorValue;
       if (!unpaid) boss.summonPayoutCount += 1;
       slot.score = def.score;
@@ -1398,8 +1398,8 @@ function spawnPhaseAdds(
   slot.contactDamageSub = def.contactDamageSub;
   // Co-op flank escorts and adds past the per-phase cap are worth 0 Score and 0 Capacitor.
   slot.coopOnly = event.coopOnly === true;
-  const unpaid = slot.coopOnly || boss.spawnCursor >= bossDef.phaseAddSalvageCap;
-  slot.scoreValue = unpaid ? 0 : def.salvageValue;
+  const unpaid = slot.coopOnly || boss.spawnCursor >= bossDef.phaseAddScoreCap;
+  slot.scoreValue = unpaid ? 0 : def.bonusScore;
   slot.capacitorValue = unpaid ? 0 : def.capacitorValue;
   slot.score = def.score;
   slot.explosionSize = def.explosionSize;
@@ -1949,14 +1949,14 @@ export function settleBossOutcome(world: WorldState, registry: ContentRegistry):
     world.timeline.sectorClearInvuln = true;
     world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
 
-    addScore(world, bossDef.salvageReward, registry);
+    addScore(world, bossDef.scoreReward, registry);
 
     // Full Dismantle: every spawned non-core hardpoint across all armorGroups destroyed on/before final core death.
     if (boss.totalHardpoints > 0 && remainingHardpoints === 0) {
       boss.fullDismantled = true;
       if (world.rules.rewardsEnabled) {
         world.economy.fullDismantles += 1;
-        addScore(world, bossDef.fullDismantleBonusSalvage, registry);
+        addScore(world, bossDef.fullDismantleBonusScore, registry);
       }
       // Team credit: +1 Module reroll (cap 3) for every eligible pilot; 0 in Arcade Pure.
       grantFullDismantleReroll(world);
@@ -1990,7 +1990,7 @@ export function settleBossOutcome(world: WorldState, registry: ContentRegistry):
       boss.defeated = false;
       boss.active = false;
       cleanupBossEncounterArena(world);
-      addScore(world, bossDef.timeoutSalvageReward, registry);
+      addScore(world, bossDef.timeoutScoreReward, registry);
       world.timeline.sectorClearInvuln = true;
       world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
       pushEvent(world.events, 'sector_cleared', world.tick);

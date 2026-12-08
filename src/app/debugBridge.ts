@@ -9,7 +9,7 @@ import type { DisplayScaleMode, GraphicsQuality, RenderDiagnostics } from '@cont
 import type { ProfileSaveV4, UserSettingsSave } from '@content/saveTypes';
 import type { BossId, CampaignSectorId, WeaponId, WeaponLevel } from '@content/types';
 import type { DraftAction, V07RunMode } from '@content/v07SimTypes';
-import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
+import { migrateWeaponIdV4 } from '@platform/storageV4';
 import type { WorldState } from '@sim/state/world';
 
 /** Direct combat launch for E2E / visual tests (skips the Flight Deck). */
@@ -128,11 +128,6 @@ declare global {
 /* Legacy V1–V3 save-patch shim (isolated; Wave 5C deletes it)         */
 /* ------------------------------------------------------------------ */
 
-/** v0.4 `'wpn_rail'` became `'wpn_flamer'` (mirrors the legacy storage migration). */
-const LEGACY_WEAPON_ALIASES: Readonly<Record<string, WeaponId>> = {
-  wpn_rail: 'wpn_flamer',
-};
-
 const CORE_BOSS_IDS: readonly BossId[] = [
   'boss_s1_colossus',
   'boss_s2_dreadnought',
@@ -146,10 +141,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Live `WeaponId`s pass through; pre-v0.5 ids map exactly as the `storageV4` legacy extractor maps them. */
 function asWeaponId(value: unknown): WeaponId | null {
-  if (typeof value !== 'string') return null;
-  if ((WEAPON_PLANE_ORDER as readonly string[]).includes(value)) return value as WeaponId;
-  return LEGACY_WEAPON_ALIASES[value] ?? null;
+  return migrateWeaponIdV4(value);
 }
 
 function asBossIds(value: unknown): BossId[] {
@@ -165,8 +159,8 @@ function union(...lists: readonly (readonly BossId[])[]): BossId[] {
 
 /**
  * Maps a legacy `SquadronSaveV1–V3`-shaped test patch onto the v0.7 profile fields it still
- * means something for. Meta-currency (Salvage, Mirror, Liveries, Contracts, Airframes…) is
- * dropped. `unlockedActCiphers` / `threatRankUnlocked` / `unlockedBossPractice` become the boss
+ * means something for. Every retired meta-progression field (currencies, cosmetics, chassis…)
+ * is dropped. `unlockedActCiphers` / `threatRankUnlocked` / `unlockedBossPractice` become the boss
  * clears/reaches the v0.7 derivations read.
  */
 export function legacyPatchToV4(patch: unknown, base: ProfileSaveV4): Partial<ProfileSaveV4> {
@@ -217,7 +211,7 @@ export function legacyPatchToV4(patch: unknown, base: ProfileSaveV4): Partial<Pr
   return out;
 }
 
-/** Narrowed legacy `startDirectCombat` options (drops airframe / livery / Mirror / evolution keys). */
+/** Narrowed legacy `startDirectCombat` options (drops every retired chassis / cosmetic / meta / evolution key). */
 function directCombatFromLegacy(opts: unknown): DirectCombatOptions | undefined {
   if (!isRecord(opts)) return undefined;
   const weapon = asWeaponId(opts.weapon);

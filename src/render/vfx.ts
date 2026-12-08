@@ -2031,7 +2031,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     slot.flip = this.rand() < 0.5;
   }
 
-  /** Spawn an L5 Salvage EMP expanding ring (`fx_emp_ring`). */
+  /** Spawn an L5 Score EMP expanding ring (`fx_emp_ring`). */
   spawnEmpRing(x: number, y: number): void {
     const r = claimSlot(this.rings);
     r.active = true;

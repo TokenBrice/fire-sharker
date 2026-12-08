@@ -287,7 +287,8 @@ function uniqueStrings(items: readonly unknown[]): string[] {
   return Array.from(new Set(items.filter((x): x is string => typeof x === 'string')));
 }
 
-function migrateWeaponIdV4(raw: unknown): WeaponId | null {
+/** Maps a persisted (possibly pre-v0.5) weapon id onto the live `WeaponId` union, or `null`. */
+export function migrateWeaponIdV4(raw: unknown): WeaponId | null {
   if (typeof raw !== 'string') return null;
   if (Object.hasOwn(LEGACY_WEAPON_ALIASES_V4, raw)) return LEGACY_WEAPON_ALIASES_V4[raw]!;
   return Object.hasOwn(WEAPONS, raw) ? (raw as WeaponId) : null;

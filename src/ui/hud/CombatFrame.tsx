@@ -3,7 +3,7 @@
 // Vertical chrome is limited to the 52px boss strip so a 800px-tall window still fits 2×.
 //
 // Pilot panel: plane callsign, Lv 1–6 P-progress bar, Overhaul family / rank pills, Module Bays x/8,
-// module rerolls left, 1–2 shield pips, Volt Wasp `NO BAY`, pure Score. Zero Salvage / Hangar text.
+// module rerolls left, 1–2 shield pips, Volt Wasp `NO BAY`, pure Score. Zero meta-currency text.
 //
 // Strictly outside the playfield: nothing here is ever positioned over the canvas.
 // The only thing that may cover it is `children` (modal overlays: pause / Refit Bay / debrief).

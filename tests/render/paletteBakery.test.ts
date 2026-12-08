@@ -333,7 +333,6 @@ describe('procedural bakery', () => {
       fx_bomb_ring: [128, 128],
       fx_emp_ring: [128, 128],
       fx_napalm_barrage_plume: [48, 48],
-      pickup_salvage: [20, 20],
       rescue_beacon_1: [32, 32],
       bullet_enemy_orb: [16, 16],
       bullet_enemy_diamond: [20, 20],

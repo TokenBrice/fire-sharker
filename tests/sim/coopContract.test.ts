@@ -62,12 +62,11 @@ const QUIET_SECTOR_1: SectorDef = {
   id: 'sec_1_emerald_foothills',
   index: 0,
   actIndex: 1,
-  actSalvageBps: 10_000,
   trackId: 'bgm_sector1',
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 1,
   bossId: null,
-  clearNoHitBonusSalvage: 0,
+  clearNoHitBonusScore: 0,
   clearXpReward: 0,
   segments: [{ kind: 'fixed_set_piece', index: 0, durationTicks: 1_000_000, scrollSpeedFx: 0, events: [] }],
 };
@@ -173,7 +172,7 @@ function spawnStationaryEnemy(world: WorldState, dxPx: number, dyPx: number, hpS
   e.attackTimers.length = 0;
   if (enemyId !== null) {
     e.capacitorValue = ENEMIES[enemyId].capacitorValue;
-    e.scoreValue = ENEMIES[enemyId].salvageValue;
+    e.scoreValue = ENEMIES[enemyId].bonusScore;
     e.score = ENEMIES[enemyId].score;
   }
   return e;
@@ -585,7 +584,7 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     expect(world.boss.fullDismantled).toBe(true);
     expect(world.phase).toBe('Playing'); // still not a loss while P2 sits out
     const turretCount = bossDef.parts.filter((part) => part.role === 'turret').length;
-    const expectedScore = turretCount * (BOSS_HARDPOINT_SCORE_BASE + 4) + bossDef.salvageReward + bossDef.fullDismantleBonusSalvage;
+    const expectedScore = turretCount * (BOSS_HARDPOINT_SCORE_BASE + 4) + bossDef.scoreReward + bossDef.fullDismantleBonusScore;
     expect(world.economy.score - scoreBeforeDefeat).toBe(expectedScore);
     // Full Dismantle team credit: +1 Module reroll for the eligible pilot only.
     expect(p1.moduleRerollsRemaining).toBe(2);
@@ -1326,7 +1325,7 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     expect(paid).toBeDefined();
     expect(paid!.coopOnly).toBe(false);
     expect(paid!.capacitorValue).toBe(ENEMIES.enemy_scout_fighter.capacitorValue);
-    expect(paid!.scoreValue).toBe(ENEMIES.enemy_scout_fighter.salvageValue);
+    expect(paid!.scoreValue).toBe(ENEMIES.enemy_scout_fighter.bonusScore);
     for (const p of world.players) {
       p.iFrames = 0;
       p.capacitorLockoutTicks = 0;
@@ -1395,9 +1394,9 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     expect(coop.boss.fullDismantled).toBe(true);
     const bossDef = BOSSES.boss_s1_colossus;
     const expected =
-      bossDef.salvageReward +
-      bossDef.fullDismantleBonusSalvage +
-      bossDef.parts.filter((p) => p.role !== 'core').reduce((sum, p) => sum + BOSS_HARDPOINT_SCORE_BASE + p.salvageReward, 0);
+      bossDef.scoreReward +
+      bossDef.fullDismantleBonusScore +
+      bossDef.parts.filter((p) => p.role !== 'core').reduce((sum, p) => sum + BOSS_HARDPOINT_SCORE_BASE + p.scoreReward, 0);
     expect(solo.economy.score - soloScoreBefore).toBe(expected);
     expect(coop.economy.score - coopScoreBefore).toBe(expected); // 1× payout, never split or doubled
     expect(coop.economy.fullDismantles).toBe(solo.economy.fullDismantles);

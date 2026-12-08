@@ -2,31 +2,17 @@
  * In-run progression wiring (v0.7): the deterministic Refit Bay lifecycle around the
  * `refitOffer` engine — opening the post-boss / post-stage bay on sector advance, the
  * immediate Core S6 crate offer, Zeppelin crate deferral / vacuum, and the replay-safe
- * `DraftCommand` application. Zero Hangar, zero Retrofits, zero Boons/Hammers.
+ * `DraftCommand` application. Zero meta-progression.
  */
 import type { ContentRegistry } from '@content/types';
 import type { DraftCommand, RefitSlotKind } from '@content/v07SimTypes';
 import { pushEvent } from '@sim/state/events';
-import type { PlayerState, WorldState } from '@sim/state/world';
+import type { WorldState } from '@sim/state/world';
 import {
   applyDraftCommand,
   openImmediateCrateOffer,
   openRefitOffer,
 } from './refitOffer';
-
-/**
- * @deprecated Legacy V1–V3 launch fixture bridge: resolves a `PilotLoadout`-shaped object to
- * its weapon (= plane). Kept ONLY until Wave 3.2D migrates the last test fixture to
- * `WorldInitOptions.weapons`; v0.7 launches pass `weapons` directly.
- */
-export interface LegacyLaunchLoadout {
-  readonly primaryWeaponId: PlayerState['weaponId'];
-}
-
-/** @deprecated See `LegacyLaunchLoadout`. */
-export function resolvePlayerLoadout(loadout: LegacyLaunchLoadout): LegacyLaunchLoadout {
-  return { primaryWeaponId: loadout.primaryWeaponId };
-}
 
 /** Active campaign's Refit schedule entry for `sectorIndex` (Core 6 / Classic 10), or `null` when none is authored. */
 export function refitScheduleEntryFor(

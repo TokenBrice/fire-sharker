@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 2 "Azure Armada" stage script (Act I, 1.0x Salvage, 1.5x HP).
+// Fire Sharker v0.6 — Sector 2 "Azure Armada" stage script (Act I, 1.5x HP).
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - Open 'water' everywhere except transitionWorldY-anchored coastal islands on
@@ -26,7 +26,7 @@
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import type { SectorDef } from '../types';
 
-const S2_HP = 15_000; // 1.5x combat HP (exempt: supply caches, P-carriers, Retrofit Zeppelin)
+const S2_HP = 15_000; // 1.5x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
 /** Socket-exact stern/bow barbette rings painted on `enemy_heavy_cruiser` (`enemiesHeavy.ts`). */
 const CRUISER_TURRETS = [
@@ -38,12 +38,11 @@ export const SECTOR_2: SectorDef = {
   id: 'sec_2_azure_armada',
   index: 1,
   actIndex: 1,
-  actSalvageBps: 10_000,
   trackId: 'bgm_sector2',
   bossTrackId: 'bgm_boss_act',
   techTier: 1,
   bossId: 'boss_s2_dreadnought',
-  clearNoHitBonusSalvage: 10,
+  clearNoHitBonusScore: 10,
   clearXpReward: 150,
   segments: [
     /* ---- seg0: Open-Sea Vanguard (1_260t, sea + air only, ZERO land) ---- */
@@ -295,10 +294,10 @@ export const SECTOR_2: SectorDef = {
           xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 195, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 8_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        // Sea Supply Convoy -> Blueprint Fragment + 5 Medals (supply exempt, open sea corridor).
+        // Sea Supply Convoy -> Medal Cache + 5 Medals (supply exempt, open sea corridor).
         { atTick: 150, enemyId: 'enemy_sea_convoy', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'sea_drift' },
-        // Armored Retrofit Zeppelin -> guaranteed Retrofit Crate (exempt).
+        // Armored Zeppelin -> guaranteed module crate (exempt).
         { atTick: 270, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
         { atTick: 350, enemyId: 'enemy_destroyer', count: 2, spacingTicks: 80,

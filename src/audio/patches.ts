@@ -1083,21 +1083,6 @@ export const PSG_SEEKER_WHOOSH: PsgPatch = {
   gain: 0.11,
 };
 
-/** Pom Overcharge sparkle: bright crystalline FM chime for rapid upward arpeggios. */
-export const SFX_POM_SPARKLE: FmPatch = {
-  kind: 'fm',
-  name: 'sfx_pom_sparkle',
-  alg: 4,
-  fb: 0,
-  ops: [
-    op(11, 36, 0, 0.12, 15, 0, 0.08),
-    op(1, 4, 0, 0.16, 15, 0, 0.12),
-    op(3, 40, 0, 0.1, 15, 0, 0.08, 2),
-    op(2, 14, 0, 0.14, 15, 0, 0.1, -2),
-  ],
-  gain: 0.34,
-};
-
 /** Clean arcade radar ping for sector start & mini-boss caution alerts. */
 export const SFX_RADAR_PING: FmPatch = {
   kind: 'fm',
@@ -1341,7 +1326,6 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   SFX_CLUNK,
   SFX_SEEKER,
   PSG_SEEKER_WHOOSH,
-  SFX_POM_SPARKLE,
   SFX_RADAR_PING,
   SFX_MACH_CLIMB,
   SFX_WIND_WHISTLE,

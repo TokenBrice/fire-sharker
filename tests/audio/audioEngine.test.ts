@@ -1761,13 +1761,7 @@ describe('SfxRouter v1.0 — Canonical SfxId, Safe Pan Law, Proc Cap & New Event
       'boss_attack_cue',
     ]);
 
-    const newUiCues: readonly UiCueType[] = [
-      'ui_craft',
-      'ui_blueprint_unlock',
-      'ui_rank_up',
-      'ui_threat_select',
-      'ui_contract_complete',
-    ];
+    const newUiCues: readonly UiCueType[] = ['ui_threat_select'];
     const uiRes = r.route(newUiCues.map((c) => ev(c)), 1);
     expect(uiRes.triggers.map((t) => t.sfx)).toEqual([...newUiCues]);
 
@@ -1779,11 +1773,7 @@ describe('SfxRouter v1.0 — Canonical SfxId, Safe Pan Law, Proc Cap & New Event
       'wingman_shot',
       'boss_phase_shift',
       'boss_attack_cue',
-      'ui_craft',
-      'ui_blueprint_unlock',
-      'ui_rank_up',
       'ui_threat_select',
-      'ui_contract_complete',
     ];
     for (const id of newIds) {
       const core = makeCore();
@@ -1849,11 +1839,7 @@ const V10_CUES: readonly SfxId[] = [
   'boss_phase_shift',
   ...BOSS_CUE_KINDS.map(([, id]) => id),
   'weapon_level_max',
-  'ui_craft',
-  'ui_blueprint_unlock',
-  'ui_rank_up',
   'ui_threat_select',
-  'ui_contract_complete',
 ];
 
 describe('SfxRouter v1.0 — Full 22-Cue SFX Bank, Proc Cap & Cooldown Routing', () => {
@@ -1874,7 +1860,7 @@ describe('SfxRouter v1.0 — Full 22-Cue SFX Bank, Proc Cap & Cooldown Routing',
     }
     // No NaN leaks even when several rich cues stack on the bus.
     const stacked = makeCore();
-    for (const id of ['bomb_napalm_barrage', 'boss_phase_shift', 'evol_backdraft_burst', 'ui_rank_up'] as const) {
+    for (const id of ['bomb_napalm_barrage', 'boss_phase_shift', 'evol_backdraft_burst', 'ui_threat_select'] as const) {
       stacked.triggerSfx(id, 1.5);
     }
     const both = renderStereo(stacked, SR);
@@ -2093,7 +2079,7 @@ describe('SfxRouter v1.0 — Full 22-Cue SFX Bank, Proc Cap & Cooldown Routing',
       });
     }
     // UI cues carry no position: always centered.
-    for (const id of ['ui_craft', 'ui_blueprint_unlock', 'ui_rank_up', 'ui_threat_select', 'ui_contract_complete'] as const) {
+    for (const id of ['ui_nav', 'ui_confirm', 'ui_cancel', 'ui_error', 'ui_threat_select'] as const) {
       expect(SFX_BANK[id].steps.every((st) => st.pan >= -0.3 && st.pan <= 0.3), id).toBe(true);
       expect(new SfxRouter().route([ev(id)], 0).triggers[0]?.pan, id).toBe(0);
     }
@@ -2131,14 +2117,11 @@ describe('SfxRouter v1.0 — Full 22-Cue SFX Bank, Proc Cap & Cooldown Routing',
         expect(kinds, `${id} PSG`).toContain('psg');
       }
     }
-    // Signature layers: rail pierce shrieks highest, buckshot fires twice, rank-up climbs D4→D6.
+    // Signature layers: rail pierce shrieks highest, buckshot fires twice.
     const top = (id: SfxId): number => Math.max(...SFX_BANK[id].steps.map((st) => st.note));
     expect(top('evol_rail_pierce')).toBeGreaterThan(top('evol_buckshot_blast'));
     expect(top('evol_rail_pierce')).toBeGreaterThan(top('proc_arc_chain'));
     expect(SFX_BANK.evol_buckshot_blast.steps.filter((st) => st.patch === 'sfx_scatter_thump').map((st) => st.at)).toEqual([0, 0.075]);
-    const rankUp = SFX_BANK.ui_rank_up.steps.filter((st) => st.at < 0.5).map((st) => st.note);
-    expect(rankUp).toEqual([62, 69, 74, 78, 81]);
-    expect(SFX_BANK.ui_rank_up.steps.some((st) => st.patch === 'psg_crash')).toBe(true);
     expect(SFX_BANK.weapon_level_max.steps.filter((st) => st.patch === 'sfx_brass_stab').map((st) => st.note).slice(0, 4)).toEqual([86, 90, 93, 98]);
     expect(SFX_BANK.bomb_score_emp.steps.some((st) => st.patch === 'sfx_chime')).toBe(true);
     expect(SFX_BANK.bomb_napalm_barrage.steps.some((st) => st.patch === 'psg_roar')).toBe(true);
@@ -2806,8 +2789,6 @@ const V05_NEW_SFX_IDS: readonly SfxId[] = [
   'aoe_buckshot_blast',
   'boon_picked',
   'hammer_picked',
-  'pom_overcharge',
-  'mirror_upgrade',
   'sector_start',
   'miniboss_caution',
   'victory_flyoff',
@@ -2825,7 +2806,6 @@ const V05_NEW_PATCHES: readonly string[] = [
   'sfx_blowtorch_core',
   'sfx_beam_prism_hi',
   'sfx_shot_spread_max',
-  'sfx_pom_sparkle',
   'sfx_radar_ping',
   'sfx_mach_climb',
   'sfx_wind_whistle',
@@ -2882,9 +2862,6 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
     expect(SFX_BANK.miniboss_caution.steps.filter((st) => st.patch === 'sfx_radar_ping')).toHaveLength(2);
     expect(SFX_BANK.hammer_picked.steps.some((st) => st.patch === 'anvil_clang')).toBe(true);
     expect(SFX_BANK.hammer_picked.steps.filter((st) => st.patch === 'sfx_brass_stab').length).toBeGreaterThanOrEqual(3);
-    const pomArp = SFX_BANK.pom_overcharge.steps.filter((st) => st.patch === 'sfx_pom_sparkle').map((st) => st.note);
-    expect(pomArp.length).toBeGreaterThanOrEqual(5);
-    for (let i = 1; i < pomArp.length; i++) expect(pomArp[i]).toBeGreaterThan(pomArp[i - 1]!);
   });
 
   it('routes wpn_seeker and wpn_flamer shots across 3 bands (Lv 1–2 / Lv 3–4 / Lv 5–6) & 5-step weapon_level_up ladder', () => {
@@ -3021,9 +2998,6 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
     const cases: ReadonlyArray<readonly [AudioSimEvent, SfxId]> = [
       [ev('boon_picked'), 'boon_picked'],
       [ev('hammer_picked'), 'hammer_picked'],
-      [ev('pom_overcharge'), 'pom_overcharge'],
-      [ev('ui_craft', { kind: 'mirror' }), 'mirror_upgrade'],
-      [ev('ui_craft'), 'ui_craft'],
       [ev('miniboss_warning'), 'miniboss_caution'],
       [ev('victory_flyoff'), 'victory_flyoff'],
       [ev('sector_start'), 'sector_start'],
@@ -3041,7 +3015,6 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
     const panCases: readonly AudioSimEvent['type'][] = [
       'boon_picked',
       'hammer_picked',
-      'pom_overcharge',
       'miniboss_warning',
       'victory_flyoff',
       'sector_start',

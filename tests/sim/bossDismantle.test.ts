@@ -46,7 +46,7 @@ const CORE_HP_SUB = 420_000;
 const TURRET_HP_SUB = 65_000;
 const SOLO_TOTAL_HP_SUB = CORE_HP_SUB + 4 * TURRET_HP_SUB;
 const COLOSSUS_BOMB_CAP_SUB = 23_800;
-/** `BOSS_HARDPOINT_SCORE` (2_500) + the Colossus turret `salvageReward` (4), paid in pure Score. */
+/** `BOSS_HARDPOINT_SCORE` (2_500) + the Colossus turret `scoreReward` (4), paid in pure Score. */
 const COLOSSUS_TURRET_SCORE = 2_504;
 const COLOSSUS_CORE_SCORE = 185;
 const COLOSSUS_TIMEOUT_SCORE = 92;
@@ -58,12 +58,11 @@ const QUIET_SECTOR_1: SectorDef = {
   id: 'sec_1_emerald_foothills',
   index: 0,
   actIndex: 1,
-  actSalvageBps: 10_000,
   trackId: 'bgm_sector1',
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 1,
   bossId: null,
-  clearNoHitBonusSalvage: 0,
+  clearNoHitBonusScore: 0,
   clearXpReward: 0,
   segments: [{ kind: 'fixed_set_piece', index: 0, durationTicks: 1_000_000, scrollSpeedFx: 0, events: [] }],
 };
@@ -220,10 +219,10 @@ describe('boss HP reconciliation', () => {
     expect(world.boss.totalHardpoints).toBe(4);
     expect(totalBossHpSub(world)).toBe(SOLO_TOTAL_HP_SUB);
     expect(divTrunc(totalBossHpSub(world), 100)).toBe(6_800);
-    // Every former Salvage yield is pure Score: parts carry `scoreValue`, never `salvageValue`.
+    // Every former Salvage yield is pure Score: parts carry `scoreValue`, never `bonusScore`.
     for (const part of bossParts(world)) {
-      expect('salvageValue' in part).toBe(false);
-      expect(part.scoreValue).toBe(REGISTRY.bosses[BOSS_ID].parts.find((def) => def.id === part.bossPartId)!.salvageReward);
+      expect('bonusScore' in part).toBe(false);
+      expect(part.scoreValue).toBe(REGISTRY.bosses[BOSS_ID].parts.find((def) => def.id === part.bossPartId)!.scoreReward);
     }
   });
 
@@ -738,7 +737,7 @@ describe('boss phase adds', () => {
     expect(first).toBeDefined();
     expect(first.y).toBe(-4_096);
     expect(first.vy).toBe(corvette.moveSpeedFx);
-    expect(first.scoreValue).toBe(corvette.salvageValue);
+    expect(first.scoreValue).toBe(corvette.bonusScore);
     expect(first.capacitorValue).toBe(corvette.capacitorValue);
     const blimps = bossAdds(world).filter((e) => e.enemyId === 'enemy_red_blimp');
     expect(blimps).toHaveLength(1);
@@ -794,7 +793,7 @@ describe('boss phase adds', () => {
     stepBossAI(world, REGISTRY);
     expect(bossAdds(world)).toHaveLength(2);
     const firstCorvette = bossAdds(world).find((e) => e.enemyId === 'enemy_missile_corvette')!;
-    boss.spawnCursor = bossDef.phaseAddSalvageCap;
+    boss.spawnCursor = bossDef.phaseAddScoreCap;
     const eventTimer = bossDef.phases[1]!.coreAttacks.length;
     boss.attackTimers[eventTimer] = 0; // the event fires again this tick with one corvette left
     stepBossAI(world, REGISTRY);
@@ -802,7 +801,7 @@ describe('boss phase adds', () => {
     expect(capped.scoreValue).toBe(0); // 0 salvage-Score past the per-phase cap (arcade base score stays)
     expect(capped.score).toBe(corvette.score);
     expect(capped.capacitorValue).toBe(0);
-    expect(boss.spawnCursor).toBe(bossDef.phaseAddSalvageCap + 1);
+    expect(boss.spawnCursor).toBe(bossDef.phaseAddScoreCap + 1);
 
     // Phase 0's flank escorts are coop-only: unpaid, staggered, and never advance the cursor.
     const coop = spawnBossWorld('coop');

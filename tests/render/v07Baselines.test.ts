@@ -3,14 +3,13 @@
  *
  * Originally the Phase 0 Seat 0C characterization oracle pinned on tag `v07-base` (`18de4a9`); migrated
  * in Wave 3.2G to the live v0.7 Wave 3.1D render stack:
- *   - The runtime Core Atlas (`bakeCoreAtlasSprites`, what `PixiRenderer` mounts) is the frozen 272-sprite
- *     `bakeCoreSprites` manifest PLUS the 50 weapon-bound planes (`plane_<shortKey>_p{1|2}_<bank>`, 5 planes
- *     x 2 pilots x 5 banks, `layer: 'L3_AirUnits'`). Coexistence pack: Albedo `668 / 1024` + Silhouette
- *     `378 / 512` (73 unique shapes = 48 legacy + 25 planes; P1/P2 alpha masks dedupe 50 sprites -> 25
- *     shapes) = 1 page each = exact 5.00 MB Core VRAM.
- *   - Wave 3.3 (`v07/p3h-contract`) deletes the 46 legacy airframe sprites (40 `airframe_*` + 6 `plane_p*`)
- *     and the baked L7 `hitbox_p1/p2` / `graze_ring` sprites; it MUST then update the contracted pins below
- *     to Albedo `576 / 1024` + Silhouette `298 / 512` (53 unique shapes = 28 + 25).
+ *   - The runtime Core Atlas (`bakeCoreAtlasSprites`, what `PixiRenderer` mounts) is the contracted
+ *     222-sprite `bakeCoreSprites` manifest PLUS the 50 weapon-bound planes (`plane_<shortKey>_p{1|2}_<bank>`,
+ *     5 planes x 2 pilots x 5 banks, `layer: 'L3_AirUnits'`).
+ *   - Wave 3.3 (`v07/p3h-contract`) deleted the 46 legacy airframe sprites (40 `airframe_*` + 6 `plane_p*`),
+ *     the baked L7 `hitbox_p1/p2` / `graze_ring` sprites and `pickup_salvage`. Contracted pack: Albedo
+ *     `576 / 1024` + Silhouette `298 / 512` (53 unique shapes = 28 + 25; P1/P2 alpha masks dedupe 50 sprites
+ *     -> 25 shapes) = 1 page each = exact 5.00 MB Core VRAM.
  *
  * Cursor Y is measured from the packed texture frames (see `shelfCursorY`): the shelf packer stacks
  * shelves strictly top-down, so `max(frame.y + frame.height + ATLAS_GUTTER_PX)` over every packed
@@ -62,25 +61,25 @@ import { BANK_INDICES, PLANE_SPRITE_IDS, planeSpriteId } from '@render/sprites/b
 const baked = bakeProceduralSprites();
 
 /**
- * Wave 3.1D coexistence Core Atlas pins (`bakeCoreAtlasSprites`, the manifest `PixiRenderer` mounts):
- * 272 frozen `bakeCoreSprites` ids + 50 weapon-bound planes = 322 sprites.
- * NOTE: Wave 3.3 (`v07/p3h-contract`) deletes the 46 legacy airframe sprites (+ baked L7 sprites) and MUST
- * update these to the contracted Albedo `576 / 1024` + Silhouette `298 / 512` (53 shapes = 28 + 25).
+ * Wave 3.3 contracted Core Atlas pins (`bakeCoreAtlasSprites`, the manifest `PixiRenderer` mounts):
+ * 222 contracted `bakeCoreSprites` ids + 50 weapon-bound planes = 272 sprites.
  */
-const CORE_ATLAS_SPRITE_COUNT_V07 = 322;
-const CORE_ALBEDO_CURSOR_Y_V07 = 668;
-const CORE_SILHOUETTE_CURSOR_Y_V07 = 378;
-/** Unique alpha shapes on the Core Silhouette page: 48 legacy + 25 planes (P1/P2 masks dedupe). */
-const CORE_SILHOUETTE_UNIQUE_SHAPES_V07 = 73;
-/** Sprite ids mapped onto those 73 unique shapes: 76 legacy + 50 planes. */
-const CORE_SILHOUETTE_SPRITE_MAPPINGS_V07 = 126;
-
-/** Frozen `v07-base` pins of the legacy 272-sprite `bakeCoreSprites` subset (unchanged by Wave 3.1D). */
-const CORE_SPRITE_COUNT_V07_BASE = 272;
-const CORE_ALBEDO_CURSOR_Y_V07_BASE = 576;
-const CORE_SILHOUETTE_CURSOR_Y_V07_BASE = 278;
-const CORE_SILHOUETTE_UNIQUE_SHAPES_V07_BASE = 48;
-const CORE_SILHOUETTE_SPRITE_MAPPINGS_V07_BASE = 76;
+const CORE_SPRITE_COUNT_V07 = 222;
+const CORE_ATLAS_SPRITE_COUNT_V07 = 272;
+const CORE_ALBEDO_CURSOR_Y_V07 = 576;
+const CORE_SILHOUETTE_CURSOR_Y_V07 = 298;
+/** Unique alpha shapes on the Core Silhouette page: 28 retained units + 25 planes (P1/P2 masks dedupe). */
+const CORE_SILHOUETTE_UNIQUE_SHAPES_V07 = 53;
+/** Sprite ids mapped onto those 53 unique shapes: 30 retained + 50 planes. */
+const CORE_SILHOUETTE_SPRITE_MAPPINGS_V07 = 80;
+/** Sprites retired by the Wave 3.3 contraction — none may survive in any Core manifest. */
+const RETIRED_CORE_SPRITE = (id: string): boolean =>
+  id.startsWith('airframe_') ||
+  /^plane_p[12]_/.test(id) ||
+  id === 'hitbox_p1' ||
+  id === 'hitbox_p2' ||
+  id === 'graze_ring' ||
+  id === 'pickup_salvage';
 
 /**
  * Exact shelf-pack cursor (`nextShelfY`) of a packed page, derived from the packed frames:
@@ -94,7 +93,7 @@ function shelfCursorY(frames: Iterable<Rectangle>): number {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Core Atlas VRAM & shelf-pack (Wave 3.1D coexistence)
+// Core Atlas VRAM & shelf-pack (Wave 3.3 contracted)
 // ─────────────────────────────────────────────────────────────────────────────
 
 function expectExactFiveMbCore(hybrid: ReturnType<typeof createHybridSpriteAtlas>): void {
@@ -113,8 +112,8 @@ function expectExactFiveMbCore(hybrid: ReturnType<typeof createHybridSpriteAtlas
   expect(hybrid.coreVramBytes).toBe(5 * 1024 * 1024);
 }
 
-describe('v07 Wave 3.1D — Core Atlas coexistence pack (5 weapon-bound planes + legacy airframes)', () => {
-  it('packs all 322 runtime Core sprites (272 + 50 planes) into 1 Albedo 1024x1024 + 1 Silhouette 512x512 = exact 5.00 MB', () => {
+describe('v07 Wave 3.3 — contracted Core Atlas pack (5 weapon-bound planes, zero legacy airframes)', () => {
+  it('packs all 272 runtime Core sprites (222 + 50 planes) into 1 Albedo 1024x1024 + 1 Silhouette 512x512 = exact 5.00 MB', () => {
     const core = bakeCoreAtlasSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
     try {
@@ -132,7 +131,7 @@ describe('v07 Wave 3.1D — Core Atlas coexistence pack (5 weapon-bound planes +
     }
   });
 
-  it('pins the exact coexistence cursor Y (668/1024 Albedo, 378/512 Silhouette) & 73 unique silhouette shapes', () => {
+  it('pins the exact contracted cursor Y (576/1024 Albedo, 298/512 Silhouette) & 53 unique silhouette shapes', () => {
     const core = bakeCoreAtlasSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
     try {
@@ -172,27 +171,13 @@ describe('v07 Wave 3.1D — Core Atlas coexistence pack (5 weapon-bound planes +
     }
   });
 
-  it('keeps the frozen v07-base legacy 272-sprite subset pins (576/1024, 278/512, 48 shapes) inside its own 5.00 MB pack', () => {
+  it('contracts the static Core manifest to 222 sprites with zero retired airframe / plane_p* / L7 / salvage ids', () => {
     const core = bakeCoreSprites({ includeNormals: false });
-    const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
-    try {
-      expect(core.size).toBe(CORE_SPRITE_COUNT_V07_BASE);
-      expect(CORE_SPRITE_IDS).toHaveLength(CORE_SPRITE_COUNT_V07_BASE);
-      expectExactFiveMbCore(hybrid);
-      expect(shelfCursorY(CORE_SPRITE_IDS.map((id) => hybrid.entry(id as SpriteId).texture.frame))).toBe(
-        CORE_ALBEDO_CURSOR_Y_V07_BASE,
-      );
-      const silhouetteFrames: Rectangle[] = [];
-      for (const id of CORE_SPRITE_IDS) {
-        const tex = hybrid.silhouette(id as SpriteId);
-        if (tex) silhouetteFrames.push(tex.frame);
-      }
-      expect(shelfCursorY(silhouetteFrames)).toBe(CORE_SILHOUETTE_CURSOR_Y_V07_BASE);
-      expect(hybrid.coreSilhouetteUniqueCount).toBe(CORE_SILHOUETTE_UNIQUE_SHAPES_V07_BASE);
-      expect(hybrid.coreSilhouetteSpriteCount).toBe(CORE_SILHOUETTE_SPRITE_MAPPINGS_V07_BASE);
-    } finally {
-      hybrid.destroy();
-    }
+    expect(core.size).toBe(CORE_SPRITE_COUNT_V07);
+    expect(CORE_SPRITE_IDS).toHaveLength(CORE_SPRITE_COUNT_V07);
+    expect(CORE_SPRITE_IDS.filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
+    expect([...bakeCoreAtlasSprites({ includeNormals: false }).keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
+    expect([...baked.keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
   });
 });
 

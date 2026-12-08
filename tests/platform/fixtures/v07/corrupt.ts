@@ -1,6 +1,6 @@
 // Damaged and newer-build records: what HEAD must reject or default without throwing, and
 // what it must leave byte-for-byte untouched on disk.
-import { RUN_CHECKPOINT_KEY, SQUADRON_SAVE_KEY } from '../../../../src/platform/storage';
+import { LEGACY_SQUADRON_SAVE_KEY as SQUADRON_SAVE_KEY, RUN_CHECKPOINT_KEY } from '../../../../src/platform/storageV4';
 import type { IdbRecordSet } from './idbRecords';
 import { FIXTURE_CONTENT_HASH, LEGACY_SIM_SCHEMA_V04, buildV3RunCheckpoint } from './checkpoints';
 import { buildCustomSettings, FIXTURE_TIMESTAMPS } from './common';

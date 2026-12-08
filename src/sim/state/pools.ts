@@ -170,7 +170,7 @@ export interface EnemySlot {
   armorBps: number;
   radiusFx: number;
   contactDamageSub: number;
-  /** Score paid on death (every former Salvage yield is pure Score in v0.7). */
+  /** Bonus Score paid on death (every reward yield is pure Score in v0.7). */
   scoreValue: number;
   capacitorValue: number;
   score: number;

@@ -1,5 +1,5 @@
 // Local typings for the legacy records real players have persisted. They mirror
-// `src/content/saveTypes.ts` field-for-field, widened only where a build older than HEAD wrote a
+// the frozen `./legacySchema` copy field-for-field, widened only where a build older than HEAD wrote a
 // weapon id that no longer exists in the `WeaponId` union (`'wpn_rail'` → `'wpn_flamer'`).
 import type {
   EquippedModuleSlot,
@@ -7,8 +7,9 @@ import type {
   SquadronSaveV2,
   SquadronSaveV3,
   WeaponMasteryEntry,
-} from '../../../../src/content/saveTypes';
-import type { AirframeId, EvolutionId, MirrorNodeId, ModuleSlot, WeaponId } from '../../../../src/content/types';
+} from './legacySchema';
+import type { WeaponId } from '../../../../src/content/types';
+import type { AirframeId, EvolutionId, MirrorNodeId, ModuleSlot } from './legacySchema';
 
 /** `WeaponId` as persisted by v0.1–v0.4 builds, before `'wpn_rail'` was renamed `'wpn_flamer'`. */
 export type LegacyWeaponId = WeaponId | 'wpn_rail';

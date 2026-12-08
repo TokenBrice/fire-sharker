@@ -52,7 +52,6 @@ export type AudioSimEventType =
   | 'boss_attack_cue'
   | 'boon_picked'
   | 'hammer_picked'
-  | 'pom_overcharge'
   | 'boss_enrage'
   | 'boss_wind_cue'
   | 'player_chilled'
@@ -282,18 +281,12 @@ export type SfxId =
   | 'retrofit_select'
   | 'boon_picked'
   | 'hammer_picked'
-  | 'pom_overcharge'
-  | 'mirror_upgrade'
   | 'sector_clear'
   | 'ui_nav'
   | 'ui_confirm'
   | 'ui_cancel'
   | 'ui_error'
-  | 'ui_craft'
-  | 'ui_blueprint_unlock'
-  | 'ui_rank_up'
-  | 'ui_threat_select'
-  | 'ui_contract_complete';
+  | 'ui_threat_select';
 
 export type SfxCategory =
   | 'shot'

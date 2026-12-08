@@ -404,8 +404,8 @@ interface UniqueSilhouetteShape extends ShelfItem {
 
 /**
  * Build a deduplicated premultiplied-alpha white `SilhouetteAtlas` (`512×512` default pages,
- * `1 px` extruded gutter). Automatically collapses identical alpha masks (e.g. P1/P2 airframes
- * and `plane_p*` aliases) onto the same packed silhouette frame.
+ * `1 px` extruded gutter). Automatically collapses identical alpha masks (e.g. the P1/P2 banks of each
+ * weapon-bound plane) onto the same packed silhouette frame.
  */
 export function createSilhouetteAtlas(
   baked: ReadonlyMap<string, AtlasBakedInput>,

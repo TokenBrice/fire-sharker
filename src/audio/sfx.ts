@@ -71,7 +71,7 @@ export const BEAM_SHOT_COOLDOWN_S = 0.095;
 export const FLAME_SHOT_COOLDOWN_S = 0.095;
 export const SEEKER_SHOT_COOLDOWN_S = 0.09;
 export const FLAMER_SHOT_COOLDOWN_S = 0.09;
-/** Low-priority AoE Hammer/Boon blast pop throttle window (75 ms). */
+/** Low-priority AoE Overhaul blast pop throttle window (75 ms). */
 export const AOE_PULSE_COOLDOWN_S = 0.075;
 /**
  * Level-up fanfare dedupe window (seconds). Unlike the per-pilot shot cooldowns this one is
@@ -415,7 +415,7 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_brass_stab', 38, 0, 0.065, 0.45),
     ],
   },
-  // --- Low-priority AoE Hammer/Boon blast pops (priority 2, 75 ms throttled; never steal explosions/alerts) ---
+  // --- Low-priority AoE Overhaul blast pops (priority 2, 75 ms throttled; never steal explosions/alerts) ---
   /** Inferno AoE blast (`aoe_pulse` `inferno_blast`): crisp fiery pop + ember crackle. */
   aoe_inferno_blast: {
     priority: 2,
@@ -856,7 +856,7 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     ],
   },
   retrofit_select: { priority: 6, category: 'system', steps: [s('sfx_blip', 86, 0, 0.06), s('sfx_bell', 93, 0.06, 0.25)] },
-  /** Hades Sponsor Boon picked: radiant harmonic swell resolving into a bright chime triad. */
+  /** Draft pick: radiant harmonic swell resolving into a bright chime triad. */
   boon_picked: {
     priority: 7,
     category: 'system',
@@ -885,31 +885,6 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_bell', 86, 0.14, 0.5, 0.8, 0.15),
     ],
   },
-  /** Lv-6 surplus P Pom Overcharge: sparkling upward FM arpeggio (D6 → F#6 → A6 → C#7 → E7 → D7). */
-  pom_overcharge: {
-    priority: 7,
-    category: 'pickup',
-    steps: [
-      s('sfx_pom_sparkle', 86, 0, 0.08, 0.75),
-      s('sfx_pom_sparkle', 90, 0.045, 0.08, 0.8, -0.2),
-      s('sfx_pom_sparkle', 93, 0.09, 0.08, 0.85, 0.2),
-      s('sfx_pom_sparkle', 97, 0.135, 0.09, 0.9, -0.2),
-      s('sfx_pom_sparkle', 100, 0.18, 0.11, 0.95, 0.2),
-      s('sfx_bell', 98, 0.225, 0.34, 0.9),
-      s('sfx_chime', 102, 0.24, 0.32, 0.65, -0.15),
-    ],
-  },
-  /** Mirror of Night upgrade: crisp UI tactile click + luminous harmonic chime. */
-  mirror_upgrade: {
-    priority: 5,
-    category: 'ui',
-    steps: [
-      s('psg_square', 86, 0, 0.03, 0.55),
-      s('sfx_chime', 81, 0.01, 0.14, 0.75, -0.15),
-      s('sfx_chime', 88, 0.065, 0.18, 0.85, 0.15),
-      s('sfx_bell', 93, 0.12, 0.28, 0.9),
-    ],
-  },
   /** D minor → D major victory resolution. */
   sector_clear: {
     priority: 8,
@@ -929,48 +904,6 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
   ui_confirm: { priority: 5, category: 'ui', steps: [s('psg_square', 81, 0, 0.04), s('psg_square', 88, 0.05, 0.08)] },
   ui_cancel: { priority: 5, category: 'ui', steps: [s('psg_square', 81, 0, 0.04), s('psg_square', 74, 0.05, 0.08)] },
   ui_error: { priority: 5, category: 'ui', steps: [s('sfx_alarm', 46, 0, 0.14, 0.7), s('sfx_alarm', 52, 0, 0.14, 0.6)] },
-  /** Forge / anvil confirmation: metallic strike into a D5 + A5 power chord resolving on a D6 bell. */
-  ui_craft: {
-    priority: 5,
-    category: 'ui',
-    steps: [
-      s('sfx_clang', 72, 0, 0.2, 0.9),
-      s('psg_metal', 79, 0, 0.06, 0.6),
-      s('sfx_brass_stab', 74, 0.08, 0.08, 0.8, -0.15),
-      s('sfx_brass_stab', 81, 0.08, 0.08, 0.85, 0.15),
-      s('sfx_bell', 86, 0.14, 0.3, 0.8),
-    ],
-  },
-  /** Bright harmonic unlock arpeggio: A5 → D6 → F#6 → A6 → C#7 → E7 (major 7th) with a sweep shimmer. */
-  ui_blueprint_unlock: {
-    priority: 6,
-    category: 'ui',
-    steps: [
-      s('sfx_sweep_up', 74, 0, 0.18, 0.5),
-      s('sfx_bell', 81, 0, 0.08, 0.7),
-      s('sfx_bell', 86, 0.06, 0.08, 0.75, 0.2),
-      s('sfx_bell', 90, 0.12, 0.08, 0.8, -0.2),
-      s('sfx_bell', 93, 0.18, 0.08, 0.85, 0.2),
-      s('sfx_bell', 97, 0.24, 0.08, 0.9, -0.2),
-      s('sfx_bell', 101, 0.3, 0.4, 1),
-    ],
-  },
-  /** Heroic squadron rank-up fanfare: D4 → A4 → D5 → F#5 → A5 → D6 over a D-major chord + crash. */
-  ui_rank_up: {
-    priority: 6,
-    category: 'ui',
-    steps: [
-      s('sfx_brass_stab', 62, 0, 0.1, 0.8),
-      s('sfx_brass_stab', 69, 0.1, 0.1, 0.85),
-      s('sfx_brass_stab', 74, 0.2, 0.1, 0.9),
-      s('sfx_brass_stab', 78, 0.3, 0.1, 0.9, -0.15),
-      s('sfx_brass_stab', 81, 0.4, 0.1, 0.95, 0.15),
-      s('sfx_brass_stab', 86, 0.5, 0.5, 1),
-      s('sfx_brass_stab', 74, 0.5, 0.5, 0.8, -0.2),
-      s('sfx_brass_stab', 78, 0.5, 0.5, 0.8),
-      s('psg_crash', 60, 0.5, 0.7, 0.5),
-    ],
-  },
   /** Menacing low FM brass stab: D2 + Ab2 + D3 tritone cluster dropping a semitone, over a sub boom. */
   ui_threat_select: {
     priority: 5,
@@ -982,21 +915,6 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_boom', 31, 0, 0.3, 0.45),
       s('sfx_brass_stab', 37, 0.16, 0.3, 0.85, -0.15),
       s('sfx_brass_stab', 43, 0.16, 0.3, 0.75, 0.15),
-    ],
-  },
-  /** Triumphant metallic medal sting: D6/A6 chimes into a D-major brass hit + crash. */
-  ui_contract_complete: {
-    priority: 6,
-    category: 'ui',
-    steps: [
-      s('sfx_chime', 86, 0, 0.3, 0.8, 0.2),
-      s('sfx_chime', 93, 0.06, 0.35, 0.85, -0.2),
-      s('sfx_brass_stab', 74, 0.1, 0.1, 0.85),
-      s('sfx_brass_stab', 78, 0.1, 0.1, 0.85, -0.15),
-      s('sfx_brass_stab', 81, 0.1, 0.1, 0.9, 0.15),
-      s('sfx_brass_stab', 86, 0.2, 0.5, 1),
-      s('sfx_bell', 98, 0.2, 0.5, 0.7),
-      s('psg_crash', 60, 0.2, 0.7, 0.5),
     ],
   },
 };
@@ -1277,8 +1195,6 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
       return { id: 'boon_picked', pitch: 0, gain: 1 };
     case 'hammer_picked':
       return { id: 'hammer_picked', pitch: 0, gain: 1 };
-    case 'pom_overcharge':
-      return { id: 'pom_overcharge', pitch: 0, gain: 1 };
     case 'boss_enrage':
       return { id: 'boss_enrage', pitch: 0, gain: 1 };
     case 'boss_wind_cue':
@@ -1295,16 +1211,11 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
       return { id: aoePulseSfxForKind(e.kind), pitch: 0, gain: 1 };
     case 'beam_cancelled':
       return null;
-    case 'ui_craft':
-      return { id: (e.kind ?? '').includes('mirror') ? 'mirror_upgrade' : 'ui_craft', pitch: 0, gain: 1 };
     case 'ui_nav':
     case 'ui_confirm':
     case 'ui_cancel':
     case 'ui_error':
-    case 'ui_blueprint_unlock':
-    case 'ui_rank_up':
     case 'ui_threat_select':
-    case 'ui_contract_complete':
       return { id: e.type, pitch: 0, gain: 1 };
     default:
       return null;

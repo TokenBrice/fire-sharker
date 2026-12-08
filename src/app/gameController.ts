@@ -3,7 +3,7 @@
 // `DraftCommand`s through `applyDraftCommandToWorld`, records `ReplayFileV4`, persists
 // `ProfileSaveV4` + `RunCheckpointV4`, and pushes immutable HUD snapshots into `HudStore`.
 //
-// Pure arcade: no Hangar, no Salvage, no Mirror / Liveries / Contracts / Airframes. Picking a
+// Pure arcade: no meta-progression or meta-currency of any kind. Picking a
 // weapon IS picking the plane.
 import type {
   BossCoreHudEntry,
@@ -46,8 +46,8 @@ import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { getThreatRankDef } from '@content/threatRanks';
 import { CLASSIC_SECTOR_ORDER, CLASSIC_STAGE_META } from '@content/classic';
 import { STRINGS_EN } from '@content/strings.en';
+import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
 import {
-  PAR_BUILD_BY_SECTOR,
   isClassicSectorId,
   resolveCampaignOrder,
   resolveSectorDef,
@@ -308,7 +308,7 @@ function parWeaponLevelFor(sectorId: CampaignSectorId): WeaponLevel {
   const idx = Math.max(0, order.indexOf(sectorId));
   const coreIdx = isClassicSectorId(sectorId) ? Math.floor((idx * PAR_BUILD_BY_SECTOR.length) / Math.max(1, order.length)) : idx;
   const row = PAR_BUILD_BY_SECTOR[Math.min(coreIdx, PAR_BUILD_BY_SECTOR.length - 1)] ?? PAR_BUILD_BY_SECTOR[0];
-  return row.parWeaponLevel;
+  return row?.parWeaponLevel ?? 3;
 }
 
 function clampWeaponLevel(level: number): WeaponLevel {

@@ -529,7 +529,7 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
     );
     expect(world.timeline.sectorNoHitValid).toBe(true);
     const scoreBefore = world.economy.score;
-    const expectedBonus = scaleBps(SECTOR_2.clearNoHitBonusSalvage, computeSortieMultiplierBps(world, CONTENT_REGISTRY));
+    const expectedBonus = scaleBps(SECTOR_2.clearNoHitBonusScore, computeSortieMultiplierBps(world, CONTENT_REGISTRY));
     world.timeline.sectorClearGraceTicks = 1;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
 

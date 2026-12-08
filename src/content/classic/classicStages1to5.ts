@@ -260,7 +260,7 @@ const S1_EVENTS: readonly ScrollSpawnEventDef[] = [
   ground(rowPx(138), 'enemy_aa_turret', colX(14), H_S1),
   ground(rowPx(143), 'enemy_heavy_tank', colX(6), H_S1),
   flock(1_968, 'enemy_mirage_ace', 'uturn_center_left', 2, 16, X_STEP_LEFT, H_S1),
-  // Mid-stage Retrofit Crate carrier (~50% scroll) over the desert scrublands.
+  // Mid-stage module crate carrier (~50% scroll) over the desert scrublands.
   hover(2_048, 'enemy_retrofit_zeppelin', colX(10), H_ECONOMY, ENTRY_ZEPPELIN_FX, { guaranteedDrop: 'retrofit_crate' }),
   ground(rowPx(154), 'enemy_fuel_depot', colX(5), H_ECONOMY),
   groundColumn(rowPx(158), 'enemy_light_tank', 2, 24, colX(14), -2_000, H_S1),
@@ -300,12 +300,11 @@ export const CLASSIC_STAGE_1: SectorDef<'classic_s1'> = {
   id: 'classic_s1',
   index: 0,
   actIndex: 1,
-  actSalvageBps: 10_000,
   trackId: 'bgm_classic_s1',
   bossTrackId: 'bgm_classic_s1',
   techTier: 1,
   bossId: null,
-  clearNoHitBonusSalvage: 10,
+  clearNoHitBonusScore: 10,
   clearXpReward: 120,
   takeoffIntro: {
     totalTicks: 180,
@@ -371,7 +370,7 @@ const S2_EVENTS: readonly ScrollSpawnEventDef[] = [
   flock(1_920, 'enemy_flank_interceptor', 'pincer_dive_left', 2, 16, X_STEP_LEFT, H_S2),
   groundColumn(rowPx(145), 'enemy_gunboat', 2, 24, colX(14), -1_000, H_S2),
   ground(rowPx(151), 'enemy_destroyer', colX(5), H_S2),
-  // Mid-stage Retrofit Zeppelin (~52% scroll) crossing the harbor sea wall.
+  // Mid-stage Armored Zeppelin (~52% scroll) crossing the harbor sea wall.
   hover(2_128, 'enemy_retrofit_zeppelin', colX(10), H_ECONOMY, ENTRY_ZEPPELIN_FX, { guaranteedDrop: 'retrofit_crate' }),
   groundColumn(rowPx(156), 'enemy_gunboat', 2, 24, colX(12), -1_000, H_S2),
   flock(2_240, 'enemy_scout_fighter', 'rear_climb_right', 2, 20, 0, H_S2, { coopOnly: true }),
@@ -417,12 +416,11 @@ export const CLASSIC_STAGE_2: SectorDef<'classic_s2'> = {
   id: 'classic_s2',
   index: 1,
   actIndex: 1,
-  actSalvageBps: 10_000,
   trackId: 'bgm_classic_s2',
   bossTrackId: 'bgm_classic_s2',
   techTier: 1,
   bossId: 'boss_c2_gantry',
-  clearNoHitBonusSalvage: 10,
+  clearNoHitBonusScore: 10,
   clearXpReward: 140,
   segments: [
     scrollMap(classicStageTotalScrollPx('classic_s2'), S2_EVENTS),
@@ -527,12 +525,11 @@ export const CLASSIC_STAGE_3: SectorDef<'classic_s3'> = {
   id: 'classic_s3',
   index: 2,
   actIndex: 1,
-  actSalvageBps: 10_000,
   trackId: 'bgm_classic_s3',
   bossTrackId: 'bgm_classic_s3',
   techTier: 1,
   bossId: 'boss_c3_battleship',
-  clearNoHitBonusSalvage: 10,
+  clearNoHitBonusScore: 10,
   clearXpReward: 160,
   segments: [
     scrollMap(classicStageTotalScrollPx('classic_s3'), S3_EVENTS),
@@ -630,12 +627,11 @@ export const CLASSIC_STAGE_4: SectorDef<'classic_s4'> = {
   id: 'classic_s4',
   index: 3,
   actIndex: 1,
-  actSalvageBps: 10_000,
   trackId: 'bgm_classic_s4',
   bossTrackId: 'bgm_classic_s4',
   techTier: 1,
   bossId: 'boss_c4_rail_dome',
-  clearNoHitBonusSalvage: 10,
+  clearNoHitBonusScore: 10,
   clearXpReward: 180,
   segments: [
     scrollMap(classicStageTotalScrollPx('classic_s4'), S4_EVENTS),
@@ -709,7 +705,7 @@ const S5_EVENTS: readonly ScrollSpawnEventDef[] = [
   flock(2_064, 'enemy_scout_fighter', 'sweep_right_wave', 4, 16, X_STEP_LEFT, H_S5, { formationId: 4, ...SQUADRON }),
   groundColumn(rowPx(154), 'enemy_light_tank', 2, 24, colX(5), 2_000, H_S5),
   ground(rowPx(160), 'enemy_coastal_battery', colX(15), H_S5),
-  // Mid-stage Retrofit Zeppelin (~52% scroll) drifting across the olive airstrip.
+  // Mid-stage Armored Zeppelin (~52% scroll) drifting across the olive airstrip.
   hover(2_264, 'enemy_retrofit_zeppelin', colX(10), H_ECONOMY, ENTRY_ZEPPELIN_FX, { guaranteedDrop: 'retrofit_crate' }),
   // Inner complex hangar #2 on olive tarmac apron (r166, cols 11..13 all TARMAC 9; 1_952 px after hangar #1).
   ground(rowPx(166), 'enemy_destructible_hangar', colX(12), H_S5),
@@ -748,12 +744,11 @@ export const CLASSIC_STAGE_5: SectorDef<'classic_s5'> = {
   id: 'classic_s5',
   index: 4,
   actIndex: 2,
-  actSalvageBps: 13_000,
   trackId: 'bgm_classic_s5',
   bossTrackId: 'bgm_classic_s5',
   techTier: 2,
   bossId: 'boss_c5_hover_tank',
-  clearNoHitBonusSalvage: 10,
+  clearNoHitBonusScore: 10,
   clearXpReward: 200,
   segments: [
     scrollMap(classicStageTotalScrollPx('classic_s5'), S5_EVENTS),

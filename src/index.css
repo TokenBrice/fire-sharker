@@ -16,7 +16,7 @@ html, body, #root {
   user-select: none;
 }
 
-/* Atmospheric blueprint backdrop: radial deck light, 32px drafting grid, vignette. */
+/* Atmospheric drafting-grid backdrop: radial deck light, 32px drafting grid, vignette. */
 body {
   background-color: #060a0f;
   background-image:

@@ -206,11 +206,11 @@ function PilotLine({ p, coop }: { readonly p: PilotHudSnapshot; readonly coop: b
         ))}
       </ul>
       <ul className="fs-build-chips" aria-label="System Modules" data-testid={`pause-modules-${slot}`}>
-        <li className="is-boon">
+        <li className="is-module">
           <span className="fs-chip-rk">MODULES {moduleBayLabel(p.modules)}</span>
         </li>
         {p.modules.map((id) => (
-          <li key={id} className="is-boon">
+          <li key={id} className="is-module">
             <span className="fs-chip-name">{moduleName(id).toUpperCase()}</span>
           </li>
         ))}
