@@ -1,0 +1,8 @@
+{
+  "stage": "classic_s2",
+  "note": "v0.8 Phase 1 pilot palette. 3 sub-palettes x <=15 colours + shared black. Original palette; ramps run dark to light.",
+  "shared": { "black": "#0b0d1a" },
+  "sea": ["#0a1a4a", "#10286b", "#17388c", "#1f4aa8", "#2a5fc4", "#3f7ad8", "#63a0e8", "#bfe3f5", "#ffffff"],
+  "vegetation": ["#0c2a16", "#12401f", "#1a5a2a", "#267a33", "#3c9a3e", "#62b84a", "#4f9a3a", "#6cb646", "#8fd05a"],
+  "ground": ["#7a5a34", "#9a7446", "#8a7a52", "#c9a56a", "#dfc083", "#f0d9a0", "#3a3f48", "#525964", "#6e7682", "#c8ccd2"]
+}

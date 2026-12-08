@@ -1,0 +1,11 @@
+{
+  "note": "v0.8 Phase 1 pilot unit material ramps, dark to light, hue-shifted. Key light top-left ~45 degrees. Outline uses shared black on the shadow side only.",
+  "shared": { "outline": "#0b0d1a" },
+  "livery_red": ["#3a0a12", "#7a1420", "#b8202a", "#e2483a", "#ff8a5a"],
+  "steel": ["#1a2030", "#38445a", "#62728a", "#93a4b8", "#d0dce8"],
+  "olive": ["#1c2412", "#34421e", "#52642c", "#7a8c40", "#a8b860"],
+  "navy_hull": ["#141c2c", "#26344c", "#3e5270", "#607a98", "#9ab4cc"],
+  "glass": ["#0e2a4a", "#1f5a8a", "#58a8d8", "#d8f4ff"],
+  "dark_metal": ["#0e1016", "#22262e", "#3c424e", "#5a6270"],
+  "marking_yellow": ["#b8860b", "#f0c020", "#fff0a0"]
+}
