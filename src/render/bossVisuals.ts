@@ -172,6 +172,37 @@ export interface BossJetOverdriveSpec {
   readonly afterburnerOffsets: readonly (readonly [number, number])[];
 }
 
+/** v0.8 render-only overlay layer: ground shadow (L1), under the hull, over the hull/scars, or on top of parts & cores. */
+export type BossOverlayLayer = 'shadow' | 'under' | 'over' | 'top';
+
+/** One overlay sprite, positioned in logical px relative to the boss origin. */
+export interface BossOverlaySprite {
+  id: SpriteId;
+  x: number;
+  y: number;
+  layer: BossOverlayLayer;
+  alpha: number;
+  additive: boolean;
+  tint: number;
+}
+
+/** Read-only boss state handed to `BossVisualSpec.overlay` (render-side values only; never written back to the sim). */
+export interface BossOverlayState {
+  /** Sim tick plus the interpolation alpha. */
+  time: number;
+  tick: number;
+  phaseIndex: number;
+  scarTier: number;
+  /** Sim entry-glide ticks still to run (0 once the boss has settled). */
+  entryTicksLeft: number;
+  /** Defeat-sequence age in ticks (-1 while the boss is alive). */
+  wreckAge: number;
+  /** Boss x in logical px. */
+  x: number;
+  /** Whether a boss part is alive (always false during the defeat sequence). */
+  partAlive: (partId: string) => boolean;
+}
+
 export interface BossVisualSpec {
   readonly bossId: string;
   readonly sectorId: BiomeSectorId;
@@ -208,6 +239,11 @@ export interface BossVisualSpec {
   readonly cryoAura?: BossCryoAuraSpec;
   /** Optional v0.4 S6 wing-break jet-mode & core overdrive styling metadata. */
   readonly jetOverdrive?: BossJetOverdriveSpec;
+  /**
+   * Optional v0.8 render-only overlay: appends animated sprites (moving machinery, smoke, fire, lamps, entrance cues)
+   * to `out` for the current frame. Only consulted by the renderer when the hook is present (v0.8 art only).
+   */
+  readonly overlay?: ((s: Readonly<BossOverlayState>, out: BossOverlaySprite[]) => void) | undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

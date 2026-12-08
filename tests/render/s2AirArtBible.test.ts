@@ -1,4 +1,5 @@
-// v0.8 art-bible + asset-hash QA gate for Classic Stage 2 large air units & boss (`assets/sprites/s2-air/`).
+// v0.8 art-bible + asset-hash QA gate for Classic Stage 2 large air units (`assets/sprites/s2-air/`).
+// The Stage 2 boss moved to its own pack (`assets/sprites/s2-boss/`, tests/render/s2BossArtBible.test.ts).
 // Never runs a generator; reads the committed PNG, manifest, and palette ramps only.
 
 import { createHash } from 'node:crypto';
@@ -14,7 +15,6 @@ import {
   isInForbiddenBulletBand,
   type ColorMatrix,
 } from '@render/palette';
-import { CLASSIC_C2_BOSS_SPRITE_IDS } from '@render/sprites/bakery/classic/c2Gantry';
 import { decodePng } from '../../tools/gfx/png.mjs';
 
 const ROOT = resolve(__dirname, '../..');
@@ -22,8 +22,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/s2-air');
 
 /** Pinned SHA-256 hashes of the committed s2-air pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '620d3774627acbbd356ad75f4b3e56f12a46e8840c6e97add2da3a18c2ea9eb3',
-  image: '7082693c6816c54c4a0bc04ecff76b17104e3c4b9a434ab82b7f0769d0d76198',
+  manifest: '1bcd7ab6220ebd16152b19f70e1c4f141f2e15bc4536a78e2366e49b37db8948',
+  image: '2d702ec3b933f5d18a305a27753f29e5e9d379d745fd144f110bb8f703fa16c6',
 } as const;
 
 interface Entry {
@@ -168,7 +168,7 @@ function inspect(s: SpriteView) {
   };
 }
 
-describe('v0.8 art bible: Stage 2 large air & boss pack (assets/sprites/s2-air)', () => {
+describe('v0.8 art bible: Stage 2 large air pack (assets/sprites/s2-air)', () => {
   it('manifest schema v1, pixelScale 1, v8l_ prefix, valid layers, anchors & bounds', () => {
     expect(manifest.version).toBe(1);
     expect(typeof manifest.generator).toBe('string');
@@ -187,14 +187,12 @@ describe('v0.8 art bible: Stage 2 large air & boss pack (assets/sprites/s2-air)'
     }
   });
 
-  it('covers all 4 large air units, all 19 legacy Stage 2 boss sprites, bank/prop sets & 9-dir boss turret sets', () => {
+  it('covers all 4 large air units and bank/prop sets, and no longer carries the Stage 2 boss', () => {
     const replaced = new Set(manifest.sprites.map((e) => e.replaces).filter(Boolean));
     for (const legacyAir of ['blimp_red_carrier', 'zeppelin_retrofit', 'enemy_super_bomber', 'enemy_heavy_gunship']) {
       expect(replaced.has(legacyAir), `replaces ${legacyAir}`).toBe(true);
     }
-    for (const bossId of CLASSIC_C2_BOSS_SPRITE_IDS) {
-      expect(replaced.has(bossId), `replaces ${bossId}`).toBe(true);
-    }
+    expect(manifest.sprites.filter((e) => e.id.includes('boss'))).toEqual([]);
 
     const byId = new Map(manifest.sprites.map((e) => [e.id, e]));
     for (const b of ['bm1', 'b0', 'bp1']) {
@@ -205,22 +203,10 @@ describe('v0.8 art bible: Stage 2 large air & boss pack (assets/sprites/s2-air)'
       expect(byId.has(`v8l_super_bomber_prop_${f}`)).toBe(true);
     }
 
-    expect(manifest.dirSets).toEqual([
-      { base: 'v8l_boss_c2_turret_l', count: 9, replaces: 'boss_c2_turret_l' },
-      { base: 'v8l_boss_c2_turret_r', count: 9, replaces: 'boss_c2_turret_r' },
-    ]);
-    for (const ds of manifest.dirSets) {
-      const sizes = new Set<string>();
-      for (let d = 0; d < ds.count; d++) {
-        const frame = byId.get(`${ds.base}_d${String(d).padStart(2, '0')}`);
-        expect(frame, `${ds.base}_d${d}`).toBeDefined();
-        sizes.add(`${frame!.w}x${frame!.h}:${frame!.anchorX},${frame!.anchorY}`);
-      }
-      expect(sizes.size, `${ds.base} uniform frame size/anchor`).toBe(1);
-    }
+    expect(manifest.dirSets).toEqual([]);
   });
 
-  it('meets size targets for all 4 air units and boss hull footprint', () => {
+  it('meets size targets for all 4 air units', () => {
     const byId = new Map(sprites.map((s) => [s.entry.id, s]));
     const checkBox = (id: string, [wMin, wMax]: [number, number], [hMin, hMax]: [number, number]) => {
       const st = inspect(byId.get(id)!);
@@ -233,15 +219,13 @@ describe('v0.8 art bible: Stage 2 large air & boss pack (assets/sprites/s2-air)'
     checkBox('v8l_zeppelin_retrofit', [52, 64], [80, 110]);
     checkBox('v8l_super_bomber_b0', [72, 100], [60, 72]);
     checkBox('v8l_heavy_gunship_b0', [48, 56], [42, 50]);
-    checkBox('v8l_boss_c2_hull', [156, 160], [140, 144]);
   });
 
-  it('every sprite passes colour cap (<=16, boss hull <=24), units.json ramp membership, 0 orphans, selective outline & top-left light', () => {
+  it('every sprite passes colour cap (<=16), units.json ramp membership, 0 orphans, selective outline & top-left light', () => {
     for (const s of sprites) {
       const st = inspect(s);
       const id = s.entry.id;
-      const cap = id === 'v8l_boss_c2_hull' ? 24 : 16;
-      expect(st.colours.size, `${id} colour count`).toBeLessThanOrEqual(cap);
+      expect(st.colours.size, `${id} colour count`).toBeLessThanOrEqual(16);
       const strays = [...st.colours].filter((c) => !ALLOWED.has(c));
       expect(strays, `${id} colours outside units.json`).toEqual([]);
       expect(st.orphans, `${id} orphans`).toBe(0);

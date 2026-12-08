@@ -1,4 +1,4 @@
 {
   "note": "v0.8 sprite packs loaded when ?v8art=1. Each directory holds a manifest (schema v1) and its PNG.",
-  "packs": ["pilot-l", "pilot-s", "pilot-landmarks", "s2-ground", "s2-air", "s2-small"]
+  "packs": ["pilot-l", "pilot-s", "pilot-landmarks", "s2-ground", "s2-air", "s2-small", "s2-boss"]
 }

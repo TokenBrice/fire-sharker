@@ -45,6 +45,9 @@ import { biomeForSector, type BiomeSectorId } from './biomes';
 import {
   getBossVisualSpec,
   getBossVisualSpecForSector,
+  type BossOverlayLayer,
+  type BossOverlaySprite,
+  type BossOverlayState,
   resolveBossPartVisualState,
   resolveBossThrusterTickShift,
   type BossVisualSpec,
@@ -3662,6 +3665,52 @@ export class PixiRenderer {
     return true;
   }
 
+  private readonly bossOverlayOut: BossOverlaySprite[] = [];
+  private readonly bossOverlayState: BossOverlayState = {
+    time: 0, tick: 0, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 0,
+    partAlive: (id) => this.bossPartsScratch.has(id),
+  };
+
+  /** v0.8 boss overlay sprites for this frame (empty unless the spec carries an `overlay` hook). */
+  private collectBossOverlay(
+    spec: BossVisualSpec, tick: number, time: number, phaseIndex: number, scarTier: number, entryTicksLeft: number, wreckAge: number, x: number,
+  ): readonly BossOverlaySprite[] {
+    const out = this.bossOverlayOut;
+    out.length = 0;
+    if (!spec.overlay) return out;
+    const st = this.bossOverlayState;
+    st.tick = tick; st.time = time; st.phaseIndex = phaseIndex; st.scarTier = scarTier;
+    st.entryTicksLeft = entryTicksLeft; st.wreckAge = wreckAge; st.x = x;
+    spec.overlay(st, out);
+    return out;
+  }
+
+  private drawBossOverlay(
+    list: readonly BossOverlaySprite[], layer: BossOverlayLayer, pool: SpritePool, shadowPool: SpritePool, atlas: SpriteAtlas, bx: number, by: number,
+  ): void {
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i]!;
+      if (o.layer !== layer || !atlas.has(o.id)) continue;
+      if (layer === 'shadow') {
+        const t = this.shadowTexture(o.id);
+        if (!t) continue;
+        const sh = shadowPool.next(t);
+        const e = atlas.entry(o.id);
+        const sc = RENDER_SCALE / this.spritePixelScale(o.id);
+        sh.anchor.set(e.anchorX, e.anchorY);
+        sh.scale.set(sc, sc);
+        sh.position.set(Math.round((bx + o.x) * RENDER_SCALE), Math.round((by + o.y) * RENDER_SCALE));
+        sh.tint = 0x000000;
+        sh.alpha = AIR_SHADOW_ALPHA * o.alpha;
+        continue;
+      }
+      const s = this.place(pool, atlas, o.id, bx + o.x, by + o.y);
+      s.alpha = o.alpha;
+      s.tint = o.tint;
+      if (o.additive) s.blendMode = 'add';
+    }
+  }
+
   // Data-driven Boss Renderer (`L2a_GroundAndBoss` for ground/sea bosses; `L3_AirBoss` + `L3_AirBossFlash` for air bosses)
   private drawBoss(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     this.bossPool.begin();
@@ -3699,6 +3748,10 @@ export class PixiRenderer {
         for (const en of world.pools.enemies) {
           if (en.active && en.bossPartId !== null) parts.set(en.bossPartId, en);
         }
+        // v0.8 render-only overlay (machinery, smoke, fire, lamps, entrance cues); empty for specs without the hook
+        const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, boss.phaseIndex, livingBoss.scarTier, boss.entryRemainingTicks, -1, bx);
+        this.drawBossOverlay(overlay, 'shadow', pool, shadowPool, atlas, bx, by);
+        this.drawBossOverlay(overlay, 'under', pool, shadowPool, atlas, bx, by);
 
         // 1. Under-hull animated layers (e.g. tight-cropped mirrored L/R treads, wakes, or S6 jet-mode thrusters)
         for (let i = 0; i < spec.animatedLayers.length; i++) {
@@ -3782,6 +3835,7 @@ export class PixiRenderer {
             if (scar.mirrorX) s.scale.x = -s.scale.x;
           }
         }
+        this.drawBossOverlay(overlay, 'over', pool, shadowPool, atlas, bx, by);
 
         // 6. Variable-length hardpoints / turrets
         const contentBossDef = boss.bossId in BOSSES ? BOSSES[boss.bossId] : undefined;
@@ -3973,6 +4027,7 @@ export class PixiRenderer {
             this.overlayFlash(flashPool, coreFlashId, coreSprite, coreUid);
           }
         }
+        this.drawBossOverlay(overlay, 'top', pool, shadowPool, atlas, bx, by);
 
         parts.clear();
       }
@@ -3996,6 +4051,9 @@ export class PixiRenderer {
         const wy = wreck.y;
         if (!wreck.showSplitHulk) {
           const wreckTint = wreck.phase === 'implosion' ? 0xfff0cc : 0xb8b2a8;
+          const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, 0, 3, 0, wreck.ageTicks, wx);
+          this.drawBossOverlay(overlay, 'shadow', pool, shadowPool, atlas, wx, wy);
+          this.drawBossOverlay(overlay, 'under', pool, shadowPool, atlas, wx, wy);
           for (let i = 0; i < spec.animatedLayers.length; i++) {
             const anim = spec.animatedLayers[i]!;
             if (anim.placement === 'over_hull' || anim.frames.length === 0) continue;
@@ -4044,6 +4102,7 @@ export class PixiRenderer {
             if (scar.mirrorX) s.scale.x = -s.scale.x;
             s.tint = wreckTint;
           }
+          this.drawBossOverlay(overlay, 'over', pool, shadowPool, atlas, wx, wy);
           for (let i = 0; i < spec.parts.length; i++) {
             const partSpec = spec.parts[i]!;
             const isWrecked = wreck.ageTicks >= 18 || wreck.wreckedPartIds.has(partSpec.partId);
@@ -4060,6 +4119,7 @@ export class PixiRenderer {
             core.tint = wreckTint;
             core.alpha = 0.9;
           }
+          this.drawBossOverlay(overlay, 'top', pool, shadowPool, atlas, wx, wy);
         } else if (atlas.has(spec.splitHulkSpriteId)) {
           // Baked 2× split blackened hulk drifting downward & splitting apart across ticks 82..154 (fading to 0 by age 155)
           const hulkAlpha = Math.max(0, Math.min(1, wreck.splitHulkAlpha));
