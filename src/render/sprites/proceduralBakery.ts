@@ -8,6 +8,8 @@
  * Every legacy `SpriteId`, `bakeProceduralSprites()`, anchor, and socket constant is preserved
  * for seamless drop-in compatibility with headless Vitest audits and readability tests.
  */
+import { PLANE_HULLS } from '@content/planeHulls';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import type { BiomeSectorId } from '../biomes';
 import { ENEMY, FX, POWER, WEAPON, type RenderLayerId } from '../palette';
 import {
@@ -122,8 +124,25 @@ import {
 import { Px2x, type BakeOptions, type BakedSprite2x, type MaterialRamp } from './bakery/px2x';
 import { bakeTerrainAndFxSprites2x } from './bakery/terrainAndFx';
 import { bakeWeaponSprites2x } from './bakery/weapons';
+import {
+  BANK_SUFFIX,
+  PLANE_PROPULSION,
+  PLANE_SPRITE_IDS,
+  PLANE_WING_POD_SOCKETS,
+  bakeWeaponPlanes,
+  planeSpriteId,
+  type PlanePropulsionSocketSpec,
+  type PlaneSpriteId,
+} from './bakery/weaponPlanes';
 
 export {
+  BANK_SUFFIX,
+  PLANE_PROPULSION,
+  PLANE_SPRITE_IDS,
+  PLANE_WING_POD_SOCKETS,
+  planeSpriteId,
+  type PlanePropulsionSocketSpec,
+  type PlaneSpriteId,
   AIRFRAME_PROPULSION,
   AIRFRAME_WING_POD_SOCKETS,
   BANK_TRANSFORMS,
@@ -749,7 +768,11 @@ export type Sector4SpriteId = (typeof SECTOR_4_SPRITE_IDS)[number];
 export type Sector5SpriteId = (typeof SECTOR_5_SPRITE_IDS)[number];
 export type Sector6SpriteId = (typeof SECTOR_6_SPRITE_IDS)[number];
 export type FallbackTileSpriteId = (typeof FALLBACK_TILE_SPRITE_IDS)[number];
-export type SpriteId = (typeof ALL_SPRITE_IDS)[number];
+/**
+ * v0.7 Wave 3.1D: the 50 weapon-bound plane sprites (`plane_<shortKey>_p{1|2}_<bank>`) coexist in the
+ * runtime Core Atlas next to the legacy `airframe_*` / `plane_p*` sprites (contracted in Wave 3.3).
+ */
+export type SpriteId = (typeof ALL_SPRITE_IDS)[number] | PlaneSpriteId;
 
 export const CORE_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(CORE_SPRITE_IDS);
 export const SECTOR_1_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SECTOR_1_SPRITE_IDS);
@@ -976,6 +999,18 @@ export function bakeCoreSprites(opts?: { readonly includeNormals?: boolean }): M
     out.set(id, { ...raw, id });
   }
   recordCoreMetadata(out);
+  return out;
+}
+
+/**
+ * v0.7 Wave 3.1D coexistence Core Atlas manifest: the frozen 272-sprite `bakeCoreSprites` manifest plus the
+ * 50 weapon-bound planes from `bakery/weaponPlanes.ts` (`322` sprites). Shelf-packs into exactly 1 Albedo
+ * `1024×1024` (cursor `668/1024`) + 1 Silhouette `512×512` (cursor `378/512`, 73 shapes) = exact 5.00 MB Core.
+ */
+export function bakeCoreAtlasSprites(opts?: { readonly includeNormals?: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts?.includeNormals ?? false;
+  const out = bakeCoreSprites({ includeNormals });
+  for (const [id, sp] of bakeWeaponPlanes({ includeNormals })) out.set(id, { ...sp, id });
   return out;
 }
 
@@ -1488,6 +1523,15 @@ function recordCoreMetadata(coreMap: ReadonlyMap<SpriteId, RawBakedSprite>): voi
       pixelScale: s.pixelScale ?? 1,
       layer: s.layer,
     });
+  }
+  // v0.7 coexistence planes: metadata straight from `PLANE_HULLS` geometry (native 2×, L3) — zero extra bake.
+  for (const weaponId of WEAPON_PLANE_ORDER) {
+    const [w, h] = PLANE_HULLS[weaponId].size2x;
+    for (const pilot of [0, 1] as const) {
+      for (const bank of [-2, -1, 0, 1, 2] as const) {
+        meta.set(planeSpriteId(weaponId, pilot, bank), { size: { width: w, height: h }, pixelScale: 2, layer: 'L3_AirUnits' });
+      }
+    }
   }
   cachedCoreMetaMap = meta;
 }

@@ -11,13 +11,15 @@
  *
  * Zero PixiJS objects are constructed here: safe for headless Vitest.
  */
-import { HAMMER_FLAG } from '@content/boons';
+import { muzzleNoseDyPx } from '@content/planeHulls';
+import { SHOT_BEHAVIOR } from '@content/v07SimTypes';
 import { FX_SCALE, RESCUE_BEACON_FULL_TICKS, SHATTER_PULSE_R_FX } from '@sim/constants';
 import { VFX_RNG_SALT, createRng, nextU32, type RngState } from '@sim/math/rng';
 import type { SimEvent, SimEventRing, SimEventSize } from '@sim/state/events';
 import type { PlayerShotSlot } from '@sim/state/pools';
-import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
+import { INPUT_BIT, type PilotStatus, type WorldState } from '@sim/state/world';
 import { ArcadeBannerSystem } from './arcadeBanners';
+import { OVERHAUL_BITS, isCompactDroneShot, isOrbiter, isPlantedAnchor, isSupernovaCrownShot } from './overhaulVisuals';
 import { getBombFlashMaxAlpha, getShakeMultiplier, type ScreenShakeMode } from './filters';
 import { VictoryDanceController } from './victoryDance';
 import {
@@ -241,7 +243,7 @@ export interface PlayerShotRenderSample {
   /**
    * Lowest on-screen row (playfield px, integer, exclusive bottom edge) the drawn sprite may
    * reach. Emerald Beam segments are clipped at the muzzle nose (`floor(originY) -
-   * MUZZLE_NOSE_DY`) so no beam pixel ever draws through the fuselage or behind the tail,
+   * muzzleNoseDyPx(weaponId)`) so no beam pixel ever draws through the fuselage or behind the tail,
    * at any interpolation alpha. `null` when the shot is not nose-anchored.
    */
   readonly maxBottom: number | null;
@@ -363,60 +365,44 @@ const FLAMER_MAX_IDS: readonly [SpriteId, SpriteId, SpriteId, SpriteId] = [
   'shot_flamer_max_3',
 ];
 
+/** Duration of the L7 hitbox calibration pulse (ticks). */
+export const HITBOX_CALIBRATION_PULSE_TICKS = 45;
+
 /** Emerald Beam outer wing emitter threshold (`radiusFx <= 768` at Lv 1–3, `<= 512` at Lv 4–6; legacy fallback when `shotClass === 0`). */
 export const BEAM_WING_MAX_RADIUS_FX = 768;
 export const BEAM_WING_MAX_RADIUS_FX_LV4 = 512;
 /** Lv 4–6 core lane threshold (`radiusFx >= 1024`; legacy fallback when `shotClass === 0`). */
 export const BEAM_LV4_CORE_MIN_RADIUS_FX = 1024;
 
-type PilotRenderHint = Readonly<Pick<PlayerState, 'hammers'>> & {
+/** Minimal per-pilot render hint (FOCUS held) — every Overhaul read comes from the shot's own `upgradeMask`. */
+export type PilotRenderHint = {
   readonly prevInputMask?: number;
 };
-
-function pilotHasHammer(
-  pilots: readonly PilotRenderHint[] | undefined,
-  pilot: 0 | 1,
-  weaponId: PlayerShotSlot['weaponId'],
-  hammerId: string,
-): boolean {
-  const p = pilots?.[pilot];
-  if (!p?.hammers || p.hammers.length === 0) return false;
-  for (let i = 0; i < p.hammers.length; i++) {
-    const h = p.hammers[i]!;
-    if (h.weaponId === weaponId && h.hammerId === hammerId) return true;
-  }
-  return false;
-}
 
 function pilotFocusHeld(pilots: readonly PilotRenderHint[] | undefined, pilot: 0 | 1): boolean {
   return ((pilots?.[pilot]?.prevInputMask ?? 0) & INPUT_BIT.FOCUS) !== 0;
 }
 
-/** Sprite drawn for a player shot (wingman compact routing FIRST, then v0.5 class/Hammer variant & Lv 1–6 tier). */
+/**
+ * Sprite drawn for a player shot: Point-Defense drone interceptors route FIRST to compact `<= 10×12`
+ * escort sprites, N3 `ORBIT` satellites to per-weapon orbiter sprites, then v0.7 Overhaul card variants
+ * (read from the shot's own `upgradeMask`) & Lv 1–6 tier.
+ */
 export function playerShotSpriteId(
   shot: Readonly<PlayerShotSlot>,
   pilots?: readonly PilotRenderHint[],
 ): SpriteId {
-  // Check `shot.isWingman` FIRST so wingman shots always use compact `<= 10×12` sprites
-  // regardless of the pilot's active primary weapon (`wpn_flame` / `wpn_beam` / `wpn_spread` / `wpn_seeker` / `wpn_flamer`).
-  if (shot.isWingman) {
-    return shot.homingTargetUid >= 0 || shot.retargetTimerTicks > 0
-      ? 'shot_wingman_missile'
-      : 'shot_wingman_dart';
+  if (isCompactDroneShot(shot)) {
+    return shot.homingTargetUid >= 0 || shot.retargetTimerTicks > 0 ? 'shot_wingman_missile' : 'shot_wingman_dart';
   }
   const tier = tierOf(shot.weaponLevel);
+  if (isOrbiter(shot)) return orbiterSpriteId(shot, tier);
+  const mask = shot.upgradeMask;
   switch (shot.weaponId) {
     case 'wpn_flame': {
       if (shot.isShrapnel) return 'shot_flamer_spark';
-      const hasJetLance =
-        (shot.hammerFlags & HAMMER_FLAG.FLAME_JET_LANCE) !== 0 ||
-        pilotHasHammer(pilots, shot.pilot, 'wpn_flame', 'ham1_flame_jet_lance');
-      if (hasJetLance) return 'shot_flame_lance';
-      const hasBackdraft =
-        (shot.hammerFlags & HAMMER_FLAG.FLAME_BACKDRAFT) !== 0 ||
-        pilotHasHammer(pilots, shot.pilot, 'wpn_flame', 'ham1_flame_backdraft') ||
-        shot.evolutionId === 'evol_flame_backdraft';
-      if (hasBackdraft) return BACKDRAFT_IDS[tier];
+      if ((mask & OVERHAUL_BITS.flameJetLance) !== 0 && shot.genDepth === 0) return 'shot_flame_lance';
+      if ((mask & OVERHAUL_BITS.flameBackdraft) !== 0) return BACKDRAFT_IDS[tier];
       // All high tiers Lv 3..6 animate 2-frame lacy cobalt plasma flicker.
       if (tier >= 3) {
         return ((shot.ageTicks >> 1) & 1) === 0 ? FLAME_IDS[tier] : FLAME_ALT_IDS[tier as 3 | 4 | 5 | 6];
@@ -424,7 +410,7 @@ export function playerShotSpriteId(
       return FLAME_IDS[tier];
     }
     case 'wpn_beam': {
-      if (shot.isArc || shot.isShrapnel) return 'shot_beam_arc';
+      if (shot.isShrapnel || shot.genDepth > 0) return 'shot_beam_arc';
       if (shot.shotClass === 3) return 'shot_beam_wing';
       if (shot.shotClass === 2) return 'shot_beam_wing_hi';
       if (shot.shotClass !== 1) {
@@ -433,15 +419,8 @@ export function playerShotSpriteId(
         if (shot.radiusFx > 0 && shot.radiusFx <= wingMaxRadius) return 'shot_beam_wing';
         if (tier >= 3 && shot.radiusFx > 0 && shot.radiusFx < BEAM_LV4_CORE_MIN_RADIUS_FX) return 'shot_beam_wing_hi';
       }
-      const hasOverpierce =
-        (shot.hammerFlags & HAMMER_FLAG.BEAM_OVERPIERCE) !== 0 ||
-        pilotHasHammer(pilots, shot.pilot, 'wpn_beam', 'ham2_beam_overpierce');
-      if (hasOverpierce) return 'shot_beam_overpierce';
-      const hasRailbeam =
-        (shot.hammerFlags & HAMMER_FLAG.BEAM_RAILBEAM) !== 0 ||
-        pilotHasHammer(pilots, shot.pilot, 'wpn_beam', 'ham1_beam_railbeam') ||
-        shot.evolutionId === 'evol_beam_pierce';
-      if (hasRailbeam) return 'shot_beam_rail';
+      if ((mask & OVERHAUL_BITS.beamRailCannon) !== 0) return 'shot_beam_rail';
+      if ((mask & OVERHAUL_BITS.beamShockRail) !== 0) return 'shot_beam_overpierce';
       if (tier === 6) return ((shot.ageTicks >> 1) & 1) === 0 ? 'shot_beam_lv6' : 'shot_beam_lv6_alt';
       return BEAM_IDS[tier];
     }
@@ -449,35 +428,45 @@ export function playerShotSpriteId(
       if (shot.isShrapnel) return 'shot_spread_flak';
       if (shot.shotClass === 3) return tier >= 5 ? 'shot_spread_crescent_hi' : 'shot_spread_crescent_lo';
       if (shot.shotClass === 2) return SPREAD_SIDE_IDS[tier];
-      const isOverpressure =
-        (shot.hammerFlags & HAMMER_FLAG.SPREAD_OVERPRESSURE) !== 0 ||
-        pilotHasHammer(pilots, shot.pilot, 'wpn_spread', 'ham2_spread_overpressure');
+      const isOverpressure = (mask & OVERHAUL_BITS.spreadOverpressure) !== 0;
       if (shot.shotClass === 1) return isOverpressure ? 'shot_spread_hot' : SPREAD_CENTER_IDS[tier];
       // Fallback when `shotClass === 0`: route center vs angled by `vx`.
       return shot.vx === 0 ? (isOverpressure ? 'shot_spread_hot' : SPREAD_CENTER_IDS[tier]) : SPREAD_SIDE_IDS[tier];
     }
     case 'wpn_seeker': {
       if (shot.shotClass === 3) return tier >= 5 ? 'shot_seeker_cruise_hi' : 'shot_seeker_cruise_lo';
-      if ((shot.hammerFlags & HAMMER_FLAG.SEEKER_BREACH) !== 0 && shot.armorPenBps > 0) {
-        return 'shot_seeker_breach';
-      }
+      if ((mask & OVERHAUL_BITS.seekerBreach) !== 0 && shot.armorPenBps > 0) return 'shot_seeker_breach';
       return SEEKER_IDS[tier];
     }
     case 'wpn_flamer': {
       if (shot.isShrapnel) return 'shot_flamer_spark';
-      if (shot.isSuperCrown) return 'shot_flamer_crown_super';
+      if (isSupernovaCrownShot(shot)) return 'shot_flamer_crown_super';
       const boil = (shot.uid + (shot.ageTicks >> 2)) & 3;
       const isCore = shot.shotClass === 1;
-      const dragonFocus =
-        isCore &&
-        ((shot.hammerFlags & HAMMER_FLAG.FLAMER_DRAGON_FOCUS) !== 0 ||
-          pilotHasHammer(pilots, shot.pilot, 'wpn_flamer', 'ham2_flamer_dragon_focus')) &&
-        pilotFocusHeld(pilots, shot.pilot);
+      const dragonFocus = isCore && (mask & OVERHAUL_BITS.flamerDragonCore) !== 0 && pilotFocusHeld(pilots, shot.pilot);
       if (dragonFocus || (isCore && tier >= 6)) return FLAMER_MAX_IDS[boil]!;
       if ((isCore && tier === 5) || (!isCore && tier >= 6)) return FLAMER_WIDE_IDS[boil]!;
       if ((isCore && tier >= 3) || (!isCore && tier === 5)) return FLAMER_MED_IDS[boil]!;
       return FLAMER_THIN_IDS[boil]!;
     }
+  }
+}
+
+/** N3 `ORBIT` satellite sprites: Blade Escort, Thermal Aegis Ring, Wasp Escort drones, Fire-Ring Whirls, Beam/other fallback. */
+function orbiterSpriteId(shot: Readonly<PlayerShotSlot>, tier: Tier): SpriteId {
+  switch (shot.weaponId) {
+    case 'wpn_spread':
+      return 'shot_spread_flak';
+    case 'wpn_flame':
+      return ((shot.uid + (shot.ageTicks >> 1)) & 1) === 0 ? 'shot_flamer_spark' : FLAME_IDS[1];
+    case 'wpn_seeker':
+      return 'shot_wingman_dart';
+    case 'wpn_flamer': {
+      const cFrame = (shot.uid + (shot.ageTicks >> 1)) & 1;
+      return cFrame === 0 ? 'shot_flamer_crown_lo_0' : 'shot_flamer_crown_lo_1';
+    }
+    case 'wpn_beam':
+      return tier >= 4 ? 'shot_beam_wing_hi' : 'shot_beam_arc';
   }
 }
 
@@ -540,13 +529,19 @@ export function samplePlayerShots(
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i]!;
     if (!s.active) continue;
-    const xFx = s.x - s.vx * (1 - a);
-    const yFx = s.y - s.vy * (1 - a);
+    // N2 `ANCHOR` hazards render on L5 at `<= 40%` alpha (`drawOverhaulPrimitives`), never into L4.
+    if (isPlantedAnchor(s)) continue;
+    const orbiter = isOrbiter(s);
+    // Orbiters are moved by the sim's single orbit owner (vx/vy stay 0): interpolate from prevX/prevY.
+    const xFx = orbiter ? s.prevX + (s.x - s.prevX) * a : s.x - s.vx * (1 - a);
+    const yFx = orbiter ? s.prevY + (s.y - s.prevY) * a : s.y - s.vy * (1 - a);
     let scaleX = 1;
     let scaleY = 1;
-    // Wingman & shrapnel shots are strictly exempt from FLAME_PLUME_GROWTH, flame tip-swap, range-cap clamp, and beam nose-clip.
-    const isWingman = s.isWingman;
-    const isShrapnel = s.isShrapnel;
+    // Escort-drone, orbiter & shrapnel shots are strictly exempt from FLAME_PLUME_GROWTH, flame tip-swap,
+    // range-cap clamp, and beam nose-clip.
+    const isWingman = isCompactDroneShot(s) || orbiter;
+    const isShrapnel = s.isShrapnel || s.genDepth > 0;
+    const isSuperCrown = isSupernovaCrownShot(s);
     const spriteId = playerShotSpriteId(s, pilots);
     // Leading-edge wall: the sim pins `y - radius` at `originY - hardRangeCapFx`, so the
     // drawn plume may never reach above that row either (ceil = stay on the muzzle side).
@@ -556,7 +551,7 @@ export function samplePlayerShots(
       const t = range > 0 ? Math.min(1, Math.hypot(xFx - s.originX, yFx - s.originY) / range) : 0;
       scaleX = 1 + FLAME_PLUME_GROWTH_X * t;
       scaleY = 1 + FLAME_PLUME_GROWTH_Y * t;
-    } else if (!isWingman && s.weaponId === 'wpn_flamer' && !isShrapnel && !s.isSuperCrown) {
+    } else if (!isWingman && s.weaponId === 'wpn_flamer' && !isShrapnel && !isSuperCrown) {
       const ageFrac = s.maxAgeTicks > 0 ? Math.min(1, s.ageTicks / s.maxAgeTicks) : 0;
       const taper = 0.86 + 0.18 * ageFrac;
       scaleX = taper;
@@ -564,23 +559,27 @@ export function samplePlayerShots(
     }
     // Nose anchor: vertical Emerald Beam segments never draw below the muzzle nose they were fired
     // from (symmetric to the Shark Fire `minTop` wall), so no beam pixel crosses the fuselage.
-    // Radial `isShrapnel` shards (`ham2_beam_prism_nova`) are exempt from nose-clip.
+    // Radial `isShrapnel` shards (Prism Nova) & N1 children are exempt from nose-clip. The clip row is
+    // the plane's own muzzle socket (`muzzleNoseDyPx(weaponId)`).
     const maxBottom =
-      !isWingman && !isShrapnel && s.weaponId === 'wpn_beam' && !s.isArc && s.vx === 0
-        ? Math.floor(s.originY / FX_SCALE) - MUZZLE_NOSE_DY
+      !isWingman && !isShrapnel && s.weaponId === 'wpn_beam' && s.shotBehavior === SHOT_BEHAVIOR.STANDARD && s.vx === 0
+        ? Math.floor(s.originY / FX_SCALE) - muzzleNoseDyPx(s.weaponId)
         : null;
     // Rotate angled Spread chevrons/crescents, Jet Lance, angled Beam refraction, Volt-Seekers,
     // Fire Shark Flamer ribbons/sparks, Flame/Beam radial shrapnel, homing wingman missiles, and ricochet rounds along velocity.
     let rotation = 0;
-    const isHomingMissile = isWingman && (s.homingTargetUid >= 0 || s.retargetTimerTicks > 0);
+    const isHomingMissile = isCompactDroneShot(s) && (s.homingTargetUid >= 0 || s.retargetTimerTicks > 0);
     const isSeeker = !isWingman && s.weaponId === 'wpn_seeker';
     const isAngledSpread = !isWingman && s.weaponId === 'wpn_spread' && (s.vx !== 0 || isShrapnel);
     const isAngledFlamer = !isWingman && s.weaponId === 'wpn_flamer' && (s.vx !== 0 || isShrapnel);
     const isFlameShrapnel = !isWingman && s.weaponId === 'wpn_flame' && isShrapnel;
     const isAngledJetLance = !isWingman && spriteId === 'shot_flame_lance' && s.vx !== 0;
-    const isAngledBeam = !isWingman && s.weaponId === 'wpn_beam' && ((!s.isArc && s.vx !== 0) || isShrapnel);
+    const isAngledBeam = !isWingman && s.weaponId === 'wpn_beam' && (s.vx !== 0 || isShrapnel);
     const isRicochet = !isWingman && s.ricochetRemaining > 0 && s.vx !== 0;
-    if (
+    if (orbiter) {
+      // Tangent heading around the owner (Angle1024 → radians), so blades / drones fly nose-first.
+      rotation = (s.orbitAngleAng / 1024) * Math.PI * 2 + (s.orbitAngVelAng >= 0 ? Math.PI : 0);
+    } else if (
       (isSeeker ||
         isAngledSpread ||
         isAngledFlamer ||
@@ -637,7 +636,7 @@ export function samplePlayerShots(
     if (slotIdx < 0) continue;
     const tipSlot = slots[slotIdx]!;
     // Supernova Crown already renders `shot_flamer_crown_super` directly as its shot sprite.
-    if (tipSlot.isSuperCrown) continue;
+    if (isSupernovaCrownShot(tipSlot)) continue;
     const tipSample = out[flamerTipSampleIdx[k]!]!;
     const speed = Math.hypot(tipSlot.vx, tipSlot.vy);
     const dirX = speed > 1 ? tipSlot.vx / speed : 0;
@@ -687,7 +686,10 @@ export function muzzleSpriteFor(kind: MuzzleKind, weaponLevel: number): SpriteId
 
 /** Flare lifetime (ticks): Spread/Seeker 2, Shark Torch / Beam / Fire Shark Flamer 3. */
 export const MUZZLE_TICKS: Readonly<Record<MuzzleKind, number>> = { spread: 2, flame: 3, beam: 3, seeker: 2, flamer: 3 };
-/** Flares sit bottom-anchored just above the ship centre, over the nose. */
+/**
+ * Legacy fixed v0.6 nose lift (px). v0.7 flares & beam nose-clips use the per-plane muzzle socket
+ * `muzzleNoseDyPx(weaponId)` from `@content/planeHulls` instead.
+ */
 export const MUZZLE_NOSE_DY = 8;
 
 /**
@@ -717,7 +719,7 @@ export function appendMuzzleSamples(
       muzzleSpriteFor(m.kind, m.weaponLevel),
       m.pilot,
       shipX,
-      shipY - MUZZLE_NOSE_DY,
+      shipY - muzzleNoseDyPx(p.weaponId),
       pipSwell,
       pipSwell,
       -Infinity,
@@ -1302,6 +1304,10 @@ export class VfxSystem implements LivingWorldVfxSink {
   readonly muzzles: readonly [MuzzleFx, MuzzleFx];
   /** Per-pilot level-up white-silhouette flash (remaining ticks). */
   readonly pilotFlash: [number, number] = [0, 0];
+  /** Remaining ticks of each pilot's 45-tick L7 hitbox calibration pulse (`status → 'Alive'` edge / `sector_start`). */
+  private readonly hitboxPulse: [number, number] = [0, 0];
+  /** Pilot status observed on the previous tick (`null` = inactive / not yet observed). */
+  private readonly prevPilotStatus: [PilotStatus | null, PilotStatus | null] = [null, null];
   /** Sim tick of the event batch being ingested (per-tick caps reset when it changes). */
   private eventTick = -1;
   /** Last observed sim tick for automatic full VFX reset on tick rewind. */
@@ -1544,6 +1550,10 @@ export class VfxSystem implements LivingWorldVfxSink {
     }
     this.pilotFlash[0] = 0;
     this.pilotFlash[1] = 0;
+    this.hitboxPulse[0] = 0;
+    this.hitboxPulse[1] = 0;
+    this.prevPilotStatus[0] = null;
+    this.prevPilotStatus[1] = null;
     this.eventTick = -1;
     this.lastObservedTick = -1;
     this.hitBurstUids.clear();
@@ -1631,6 +1641,21 @@ export class VfxSystem implements LivingWorldVfxSink {
     if (t <= 0) return 0;
     const peak = this.settings.reducedFlash ? 0.4 : 0.9;
     return (peak * t) / LEVEL_FLASH_TICKS;
+  }
+
+  /**
+   * L7 hitbox calibration pulse strength `[0, 1]` (1 on the trigger tick, linearly fading over
+   * `HITBOX_CALIBRATION_PULSE_TICKS`). Triggered strictly on a pilot's `status → 'Alive'` edge (respawn /
+   * launch, excluding a deathbomb save) or `sector_start` — never by `iFrames`, so bombs never misfire it.
+   */
+  hitboxCalibrationPulse(pilot: 0 | 1): number {
+    const t = this.hitboxPulse[pilot];
+    return t > 0 ? t / HITBOX_CALIBRATION_PULSE_TICKS : 0;
+  }
+
+  /** Start (or restart) a pilot's 45-tick hitbox calibration pulse. */
+  triggerHitboxCalibration(pilot: 0 | 1): void {
+    this.hitboxPulse[pilot] = HITBOX_CALIBRATION_PULSE_TICKS;
   }
 
   /** MAX aura pulse `[0, 1]` (cosmetic clock). */
@@ -2061,12 +2086,87 @@ export class VfxSystem implements LivingWorldVfxSink {
   private lastVictoryContrailAge = -1;
 
   /**
+   * Per-tick pilot edge tracking: fires the L7 calibration pulse on the `status → 'Alive'` edge (respawn /
+   * launch; a `PendingDeathbomb → Alive` deathbomb save is a bomb and never pulses), and sheds the
+   * Afterburner dash trail while `dashTicksRemaining > 0`.
+   */
+  private observePilotEdges(world: Readonly<WorldState>): void {
+    for (let i = 0; i < 2; i++) {
+      const pilot = i as 0 | 1;
+      const p = world.players[i];
+      const status: PilotStatus | null = p && p.active ? p.status : null;
+      const prev = this.prevPilotStatus[pilot];
+      if (status === 'Alive' && prev !== 'Alive' && prev !== 'PendingDeathbomb') this.triggerHitboxCalibration(pilot);
+      this.prevPilotStatus[pilot] = status;
+      if (p && status === 'Alive' && p.dashTicksRemaining > 0 && world.hitStopTicks === 0) {
+        const px = p.x / FX_SCALE;
+        const py = p.y / FX_SCALE;
+        const speed = Math.hypot(p.dashVx, p.dashVy);
+        const dirX = speed > 1 ? p.dashVx / speed : 0;
+        const dirY = speed > 1 ? p.dashVy / speed : -1;
+        // Twin hot-cyan streak puffs trailing the dash vector (L5, zero L4 coverage cost).
+        for (const side of [-1, 1] as const) {
+          this.spawnSeekerTrail(
+            px - dirX * 8 + -dirY * side * 3,
+            py - dirY * 8 + dirX * side * 3,
+            -dirX * 0.35,
+            -dirY * 0.35,
+            2.4,
+            side < 0 ? RUNTIME_COLORS.aegisCobaltHi.color : RUNTIME_COLORS.sparkHot.color,
+            12,
+          );
+        }
+      }
+    }
+  }
+
+  /** Weapon-tinted burst for a v0.7 Overhaul primitive proc (`evolution_proc` kinds emitted by the sim). */
+  private spawnOverhaulProc(e: Readonly<SimEvent>, x: number, y: number): void {
+    const weapon = OVERHAUL_PROC_WEAPON[e.kind] ?? e.weapon;
+    const [hue, hot] = weaponAccentColors(weapon);
+    switch (e.kind) {
+      // N1 FUSE detonations (cluster / MIRV / splitting orbs / plasma plumes / kill shard rings)
+      case 'mirv_split':
+      case 'supernova_split':
+      case 'plasma_burst':
+      case 'cinder_burst':
+      case 'crown_nova':
+      case 'prism_nova':
+      case 'swarm_echo':
+        this.spawnAoePulseRing(x, y, 14, hue);
+        this.spawnSparks(x, y, 6, 2.1, 11, false, hue, hot);
+        break;
+      // N2 ANCHOR plants (Napalm Slag pools, Solar Flare anchors, Tesla Pylons, Breach Beacons)
+      case 'slag_anchor':
+      case 'solar_flare':
+      case 'tesla_pylon':
+      case 'breach_beacon':
+        this.spawnPowerRing('power_step', x, y, 18, 12, hue);
+        this.spawnSparks(x, y, 5, 1.6, 12, false, hue, hot);
+        break;
+      // N3 orbiter / interceptor ordnance cuts
+      case 'ordnance_cut':
+        this.spawnSparks(x, y, 4, 1.8, 9, false, RUNTIME_COLORS.aegisCobaltHi.color, RUNTIME_COLORS.sparkHot.color);
+        break;
+      case 'rail_slug':
+      case 'shock_wake':
+      case 'harmonic_pulse':
+      case 'overhaul_splash':
+        this.spawnSparks(x, y, 3, 1.5, 9, false, hue, hot);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /**
    * Per-tick read-only world observation (after `ingestEvents`):
    *  - Shark Plasma Torch plumes at their hard range wall shed cobalt+gold sparks every ~4 ticks.
    *  - Volt-Seeker missiles leave curved Macross vapor contrail pips on L5 (`0` L4 coverage cost).
    */
   observeWorld(world: Readonly<WorldState>): void {
     this.checkTickRewind(world);
+    this.observePilotEdges(world);
     this.living.observeWorld(world);
     this.banners.observeWorld(world);
     this.victoryDance.observeWorld(world);
@@ -2102,7 +2202,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       }
     }
     for (const s of world.pools.playerShots) {
-      if (!s.active || s.isWingman) continue;
+      if (!s.active || isCompactDroneShot(s) || isOrbiter(s) || isPlantedAnchor(s)) continue;
       if (s.weaponId === 'wpn_flame' && !s.isShrapnel && s.hardRangeCapFx > 0) {
         const reachFx = s.originY - s.y + s.radiusFx;
         const speedFx = Math.abs(s.vy) + Math.abs(s.vx);
@@ -2232,7 +2332,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     switch (e.type) {
       case 'player_shot_fired': {
         const level = e.value > 0 ? e.value : (world?.players[e.pilot]?.weaponLevel ?? 1);
-        const pProgress = world?.players[e.pilot]?.pProgress ?? 0;
+        const pProgress = world?.players[e.pilot]?.pIconsInTier ?? 0;
         this.triggerMuzzle(e.pilot, e.weapon, level, pProgress);
         break;
       }
@@ -2350,9 +2450,9 @@ export class VfxSystem implements LivingWorldVfxSink {
         break;
       case 'bomb_detonated':
       case 'deathbomb_save': {
-        const pilotOrd = world?.players[e.pilot]?.loadout.ordnanceKind;
-        const isEmp = e.kind === 'salvage_emp' || pilotOrd === 'salvage_emp';
-        const isNapalmBarrage = e.kind === 'napalm_barrage' || pilotOrd === 'napalm_barrage';
+        // v0.7 System Module ordnance: `sys_ord_score_emp` → `score_emp`, `sys_ord_napalm_barrage` → `napalm_barrage`.
+        const isEmp = e.kind === 'score_emp';
+        const isNapalmBarrage = e.kind === 'napalm_barrage';
         if (isEmp) {
           this.spawnEmpRing(x, y);
         } else {
@@ -2405,13 +2505,31 @@ export class VfxSystem implements LivingWorldVfxSink {
           this.spawnNapalmPlume(x, y, scrollPx, 0.9, NAPALM_PLUME_TTL_TICKS);
           this.spawnSparks(x, y, 4, 1.5, 12, false, RUNTIME_COLORS.sparkFlame.color, RUNTIME_COLORS.flameEmberHot.color);
         } else if (e.kind === 'flak_burst') {
+          this.spawnAoePulseRing(x, y, 12, RUNTIME_COLORS.sparkSpread.color);
           this.spawnSparks(x, y, 6, 2.0, 10, false, RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.sparkHot.color);
         } else if (e.kind === 'backdraft') {
           this.spawnSparks(x, y, 8, 2.2, 12, false, RUNTIME_COLORS.sparkTorch.color, RUNTIME_COLORS.sparkTorchCrest.color);
           this.spawnPowerRing('power_step', x, y, 16, 10, RUNTIME_COLORS.torchRing.color);
+        } else {
+          this.spawnOverhaulProc(e, x, y);
         }
         break;
       }
+      case 'sector_start':
+        this.triggerHitboxCalibration(0);
+        this.triggerHitboxCalibration(1);
+        break;
+      case 'avionics_activated':
+        if (e.kind === 'afterburner') {
+          this.spawnPowerRing('power_step', x, y, 14, 8, RUNTIME_COLORS.aegisCobaltHi.color, 0, e.pilot);
+          this.spawnSparks(x, y + 8, 6, 2.2, 10, false, RUNTIME_COLORS.aegisCobaltHi.color, RUNTIME_COLORS.sparkHot.color);
+        }
+        break;
+      case 'wingman_fired':
+        if (e.kind === 'point_defense') {
+          this.spawnSparks(x, y + 16, 2, 1.2, 6, false, RUNTIME_COLORS.droneFocusGlow.color, RUNTIME_COLORS.sparkHot.color);
+        }
+        break;
       case 'aoe_pulse': {
         const radiusPx = e.value > 0 ? e.value : 24;
         let ringColor: number = RUNTIME_COLORS.flamerRing.color;
@@ -2467,7 +2585,7 @@ export class VfxSystem implements LivingWorldVfxSink {
         const level = tierOf(e.value > 0 ? e.value : (world?.players[e.pilot]?.weaponLevel ?? 2));
         const maxLvl = world?.rules.maxWeaponLevel ?? 6;
         const max = e.kind === 'max' || level >= maxLvl;
-        const weaponStr = e.weapon || world?.players[e.pilot]?.loadout.primaryWeaponId || '';
+        const weaponStr = e.weapon || world?.players[e.pilot]?.weaponId || '';
         const [weaponHue, weaponHot] = weaponAccentColors(weaponStr);
         if (max) {
           this.spawnPowerRing('power_max', x, y, MAX_POWER_RING_R, MAX_POWER_RING_TICKS, weaponHue, 0, -1, LEVEL_UP_RING_START_R);
@@ -2538,34 +2656,6 @@ export class VfxSystem implements LivingWorldVfxSink {
         }
         break;
       }
-      case 'pom_overcharge':
-        this.spawnPowerRing('power_level', x, y, LEVEL_UP_RING_R, LEVEL_UP_RING_TICKS, RUNTIME_COLORS.pomGold.color);
-        this.spawnPowerRing('power_level', x, y, LEVEL_UP_RING_R - 6, LEVEL_UP_RING_TICKS, RUNTIME_COLORS.pomLime.color, 3);
-        this.spawnSparks(x, y, LEVEL_UP_SPARKS, 2.3, 18, false, RUNTIME_COLORS.pomGold.color, RUNTIME_COLORS.pomLime.color);
-        this.spawnPowerCallout('POM OVERCHARGE!', RUNTIME_COLORS.pomGold.color, x, y, LEVEL_UP_CALLOUT_TICKS);
-        this.addShake(LEVEL_UP_TRAUMA);
-        break;
-      case 'boon_picked':
-      case 'hammer_picked':
-        this.spawnPowerRing(
-          'power_level',
-          x || PLAYFIELD_W / 2,
-          y || PLAYFIELD_H * 0.7,
-          LEVEL_UP_RING_R,
-          LEVEL_UP_RING_TICKS,
-          e.type === 'hammer_picked' ? RUNTIME_COLORS.powerRing.color : RUNTIME_COLORS.aegisCobalt.color,
-        );
-        this.spawnSparks(
-          x || PLAYFIELD_W / 2,
-          y || PLAYFIELD_H * 0.7,
-          12,
-          2.0,
-          16,
-          false,
-          RUNTIME_COLORS.powerRing.color,
-          RUNTIME_COLORS.powerSpark.color,
-        );
-        break;
       case 'victory_flyoff':
         // Per-pilot tail Mach shock ring is owned exclusively by `VictoryDanceController` on `139 → 140`;
         // never spawn a duplicate center-screen shock ring here!
@@ -2592,6 +2682,8 @@ export class VfxSystem implements LivingWorldVfxSink {
     }
     if (this.pilotFlash[0] > 0) this.pilotFlash[0]--;
     if (this.pilotFlash[1] > 0) this.pilotFlash[1]--;
+    if (this.hitboxPulse[0] > 0) this.hitboxPulse[0]--;
+    if (this.hitboxPulse[1] > 0) this.hitboxPulse[1]--;
     for (const [uid, t] of this.hitFlashMap) {
       if (t <= 1) this.hitFlashMap.delete(uid);
       else this.hitFlashMap.set(uid, t - 1);
@@ -2798,6 +2890,25 @@ function weaponToMuzzleKind(weapon: string): MuzzleKind {
   if (weapon.includes('seeker')) return 'seeker';
   return 'spread';
 }
+
+/** Owning weapon of each v0.7 `evolution_proc` kind (tints the burst when `e.weapon` is empty). */
+const OVERHAUL_PROC_WEAPON: Readonly<Record<string, string>> = {
+  flak_burst: 'wpn_spread',
+  cinder_burst: 'wpn_flame',
+  slag_anchor: 'wpn_flame',
+  plasma_burst: 'wpn_flame',
+  rail_slug: 'wpn_beam',
+  harmonic_pulse: 'wpn_beam',
+  shock_wake: 'wpn_beam',
+  tesla_pylon: 'wpn_beam',
+  prism_nova: 'wpn_beam',
+  crown_nova: 'wpn_flamer',
+  supernova_split: 'wpn_flamer',
+  solar_flare: 'wpn_flamer',
+  swarm_echo: 'wpn_seeker',
+  breach_beacon: 'wpn_seeker',
+  mirv_split: 'wpn_seeker',
+};
 
 function weaponAccentColors(weapon: string): readonly [number, number] {
   if (weapon.includes('flamer')) return [RUNTIME_COLORS.flamerRing.color, RUNTIME_COLORS.sparkFlamerHot.color];

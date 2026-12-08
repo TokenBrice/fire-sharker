@@ -939,7 +939,7 @@ export const SFX_EMP: FmPatch = {
   vibrato: { rate: 9, cents: 45, delay: 0 },
 };
 
-/** Metallic salvage chime: inharmonic ×3/×4/×7/×11 additive bell. */
+/** Metallic Score-EMP chime: inharmonic ×3/×4/×7/×11 additive bell. */
 export const SFX_CHIME: FmPatch = {
   kind: 'fm',
   name: 'sfx_chime',
