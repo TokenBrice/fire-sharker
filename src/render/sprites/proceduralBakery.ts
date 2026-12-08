@@ -121,7 +121,11 @@ import {
 } from './bakery/propsS2S6';
 import { Px2x, type BakeOptions, type BakedSprite2x, type MaterialRamp } from './bakery/px2x';
 import { bakeTerrainAndFxSprites2x } from './bakery/terrainAndFx';
+import { V8_FX_SPRITE_IDS, V8_FX_SPRITE_ID_SET, bakeV8FxSprites1x, type V8FxSpriteId } from './bakery/v8Fx';
 import { bakeWeaponSprites2x } from './bakery/weapons';
+import { isV8ArtEnabled } from '../v8art';
+
+export { V8_FX_SPRITE_IDS, V8_FX_SPRITE_ID_SET, bakeV8FxSprites1x, type V8FxSpriteId };
 
 export {
   AIRFRAME_PROPULSION,
@@ -775,7 +779,7 @@ export type Sector4SpriteId = (typeof SECTOR_4_SPRITE_IDS)[number];
 export type Sector5SpriteId = (typeof SECTOR_5_SPRITE_IDS)[number];
 export type Sector6SpriteId = (typeof SECTOR_6_SPRITE_IDS)[number];
 export type FallbackTileSpriteId = (typeof FALLBACK_TILE_SPRITE_IDS)[number];
-export type SpriteId = (typeof ALL_SPRITE_IDS)[number];
+export type SpriteId = (typeof ALL_SPRITE_IDS)[number] | V8FxSpriteId;
 
 export const CORE_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(CORE_SPRITE_IDS);
 export const SECTOR_1_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SECTOR_1_SPRITE_IDS);
@@ -975,8 +979,12 @@ function bakeHighTierWingPods2x(opts: { readonly includeNormals: boolean }): Map
  * Defaults to `includeNormals: false` (skips Sobel normal generation) and omits legacy `tile_s1_*`
  * fallback tiles so cold startup completes in `<= 100 ms` and fits cleanly in one `1024×1024` page.
  */
-export function bakeCoreSprites(opts?: { readonly includeNormals?: boolean }): Map<SpriteId, RawBakedSprite> {
+export function bakeCoreSprites(opts?: {
+  readonly includeNormals?: boolean;
+  readonly includeV8Fx?: boolean;
+}): Map<SpriteId, RawBakedSprite> {
   const includeNormals = opts?.includeNormals ?? false;
+  const includeV8Fx = opts?.includeV8Fx ?? isV8ArtEnabled();
   const merged = new Map<string, BakedSprite2x>();
   const sources = [
     bakeAirframeSprites2x({ includeNormals }),
@@ -1000,6 +1008,11 @@ export function bakeCoreSprites(opts?: { readonly includeNormals?: boolean }): M
     const raw = merged.get(id);
     if (!raw) throw new Error(`proceduralBakery: missing Core sprite '${id}'`);
     out.set(id, { ...raw, id });
+  }
+  if (includeV8Fx) {
+    for (const [id, raw] of bakeV8FxSprites1x()) {
+      out.set(id as SpriteId, { ...raw, id: id as SpriteId });
+    }
   }
   recordCoreMetadata(out);
   return out;
@@ -1501,6 +1514,31 @@ let cachedCoreMetaMap: Map<
   SpriteId,
   { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
 > | null = null;
+let cachedV8FxMetaMap: Map<
+  SpriteId,
+  { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
+> | null = null;
+
+function cachedV8FxMeta(): Map<
+  SpriteId,
+  { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
+> {
+  if (cachedV8FxMetaMap === null) {
+    const meta = new Map<
+      SpriteId,
+      { readonly size: { readonly width: number; readonly height: number }; readonly pixelScale: 1 | 2; readonly layer: RenderLayerId }
+    >();
+    for (const [id, s] of bakeV8FxSprites1x()) {
+      meta.set(id as SpriteId, {
+        size: { width: s.width, height: s.height },
+        pixelScale: s.pixelScale ?? 1,
+        layer: s.layer,
+      });
+    }
+    cachedV8FxMetaMap = meta;
+  }
+  return cachedV8FxMetaMap;
+}
 
 function recordCoreMetadata(coreMap: ReadonlyMap<SpriteId, RawBakedSprite>): void {
   if (cachedCoreMetaMap !== null) return;
@@ -1530,14 +1568,14 @@ function cachedCoreMeta(): Map<
 
 /** Fast Core-only metadata query (cached once from `bakeCoreSprites({ includeNormals: false })`, never bakes S1–S6 sector packs). */
 export function coreSpriteSize(id: SpriteId): { readonly width: number; readonly height: number } {
-  const entry = cachedCoreMeta().get(id);
+  const entry = V8_FX_SPRITE_ID_SET.has(id) ? cachedV8FxMeta().get(id) : cachedCoreMeta().get(id);
   if (!entry) throw new Error(`proceduralBakery: '${id}' is not in Core manifest`);
   return entry.size;
 }
 
 /** Fast Core-only pixelScale query (cached once from `bakeCoreSprites({ includeNormals: false })`, never bakes S1–S6 sector packs). */
 export function coreSpritePixelScale(id: SpriteId): 1 | 2 {
-  const entry = cachedCoreMeta().get(id);
+  const entry = V8_FX_SPRITE_ID_SET.has(id) ? cachedV8FxMeta().get(id) : cachedCoreMeta().get(id);
   if (!entry) throw new Error(`proceduralBakery: '${id}' is not in Core manifest`);
   return entry.pixelScale;
 }
@@ -1604,6 +1642,9 @@ function cachedSizes(): Map<SpriteId, { readonly width: number; readonly height:
 }
 
 export function spriteSize(id: SpriteId): { readonly width: number; readonly height: number } {
+  if (V8_FX_SPRITE_ID_SET.has(id)) {
+    return cachedV8FxMeta().get(id)!.size;
+  }
   if (CORE_SPRITE_ID_SET.has(id)) {
     return cachedCoreMeta().get(id)!.size;
   }
@@ -1611,6 +1652,9 @@ export function spriteSize(id: SpriteId): { readonly width: number; readonly hei
 }
 
 export function spritePixelScale(id: SpriteId): 1 | 2 {
+  if (V8_FX_SPRITE_ID_SET.has(id)) {
+    return cachedV8FxMeta().get(id)!.pixelScale;
+  }
   if (CORE_SPRITE_ID_SET.has(id)) {
     return cachedCoreMeta().get(id)!.pixelScale;
   }
@@ -1618,6 +1662,9 @@ export function spritePixelScale(id: SpriteId): 1 | 2 {
 }
 
 export function spriteLayer(id: SpriteId): RenderLayerId {
+  if (V8_FX_SPRITE_ID_SET.has(id)) {
+    return cachedV8FxMeta().get(id)!.layer;
+  }
   if (CORE_SPRITE_ID_SET.has(id)) {
     return cachedCoreMeta().get(id)!.layer;
   }

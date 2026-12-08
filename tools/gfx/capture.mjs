@@ -32,7 +32,7 @@ function recipe(short, cp) {
 const sectorOf = (short) => (short.startsWith('classic') ? short.replace('-', '_') : CORE[Number(short.slice(6)) - 1]);
 
 function parseArgs(argv) {
-  const o = { label: 'baseline', port: 4195, viewport: '1920x1080', seed: 7, stages: 'all', checkpoints: 'start,mid,late,boss', step: 6, 'filmstrip-at': 'mid' };
+  const o = { label: 'baseline', port: 4195, viewport: '1920x1080', seed: 7, stages: 'all', checkpoints: 'start,mid,late,boss', step: 6, 'filmstrip-at': 'mid', query: '' };
   for (let i = 0; i < argv.length; i++) {
     if (!argv[i].startsWith('--')) continue;
     const k = argv[i].slice(2);
@@ -70,7 +70,8 @@ try {
   await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true }));
   page.on('pageerror', (e) => console.log('pageerror', e.message));
   await page.clock.install({ time: 0 });
-  await page.goto(`http://127.0.0.1:${o.port}/${o.query ? `?${o.query}` : ''}`); // --query 'v8art=1&v8track=L'
+  const qs = o.query ? (o.query.startsWith('?') ? o.query : `?${o.query}`) : '';
+  await page.goto(`http://127.0.0.1:${o.port}/${qs}`);
   await page.clock.pauseAt(1000);
   /** Advance the frozen clock one frame at a time until `pred(arg)` holds in the page. */
   async function until(pred, arg, maxFrames = 3000) {

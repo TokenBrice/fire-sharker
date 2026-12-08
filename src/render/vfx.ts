@@ -56,7 +56,24 @@ import {
   type WaterFxKind,
 } from './livingWorld';
 import { coreSpritePixelScale, coreSpriteSize, type RawBakedSprite, type SpriteId } from './sprites/proceduralBakery';
+import {
+  V8_EXP_LG_IDS,
+  V8_EXP_MD_IDS,
+  V8_EXP_SM_IDS,
+  V8_FLAMER_BULB_IDS,
+  V8_FLAMER_CROWN_HI_IDS,
+  V8_FLAMER_CROWN_LO_IDS,
+  V8_FLAMER_CROWN_SUPER_IDS,
+  V8_FLAMER_MAX_IDS,
+  V8_FLAMER_MED_IDS,
+  V8_FLAMER_MUZZLE_T1_IDS,
+  V8_FLAMER_MUZZLE_T2_IDS,
+  V8_FLAMER_MUZZLE_T3_IDS,
+  V8_FLAMER_THIN_IDS,
+  V8_FLAMER_WIDE_IDS,
+} from './sprites/bakery/v8Fx';
 import type { TerrainSurfaceSampler } from './terrain/types';
+import { isV8ArtEnabled } from './v8art';
 
 export type {
   CasingFx,
@@ -397,6 +414,7 @@ function pilotFocusHeld(pilots: readonly PilotRenderHint[] | undefined, pilot: 0
 export function playerShotSpriteId(
   shot: Readonly<PlayerShotSlot>,
   pilots?: readonly PilotRenderHint[],
+  v8Art = isV8ArtEnabled(),
 ): SpriteId {
   // Check `shot.isWingman` FIRST so wingman shots always use compact `<= 10×12` sprites
   // regardless of the pilot's active primary weapon (`wpn_flame` / `wpn_beam` / `wpn_spread` / `wpn_seeker` / `wpn_flamer`).
@@ -466,14 +484,24 @@ export function playerShotSpriteId(
     }
     case 'wpn_flamer': {
       if (shot.isShrapnel) return 'shot_flamer_spark';
-      if (shot.isSuperCrown) return 'shot_flamer_crown_super';
-      const boil = (shot.uid + (shot.ageTicks >> 2)) & 3;
       const isCore = shot.shotClass === 1;
       const dragonFocus =
         isCore &&
         ((shot.hammerFlags & HAMMER_FLAG.FLAMER_DRAGON_FOCUS) !== 0 ||
           pilotHasHammer(pilots, shot.pilot, 'wpn_flamer', 'ham2_flamer_dragon_focus')) &&
         pilotFocusHeld(pilots, shot.pilot);
+      if (v8Art) {
+        if (shot.isSuperCrown) return V8_FLAMER_CROWN_SUPER_IDS[(shot.uid + (shot.ageTicks >> 1)) & 3]!;
+        // Spatially coherent scroll phase along each tendril so overlapping segments merge into ONE unbroken stream!
+        const tendrilPhase = shot.tendrilIdx >= 0 ? shot.tendrilIdx * 2 : 0;
+        const boil8 = ((shot.ageTicks >> 1) + tendrilPhase) & 7;
+        if (dragonFocus || (isCore && tier >= 6)) return V8_FLAMER_MAX_IDS[boil8]!;
+        if ((isCore && tier >= 4) || (!isCore && tier >= 5)) return V8_FLAMER_WIDE_IDS[boil8]!;
+        if ((isCore && tier === 3) || (!isCore && tier === 4)) return V8_FLAMER_MED_IDS[boil8]!;
+        return V8_FLAMER_THIN_IDS[boil8]!;
+      }
+      if (shot.isSuperCrown) return 'shot_flamer_crown_super';
+      const boil = (shot.uid + (shot.ageTicks >> 2)) & 3;
       if (dragonFocus || (isCore && tier >= 6)) return FLAMER_MAX_IDS[boil]!;
       if ((isCore && tier === 5) || (!isCore && tier >= 6)) return FLAMER_WIDE_IDS[boil]!;
       if ((isCore && tier >= 3) || (!isCore && tier === 5)) return FLAMER_MED_IDS[boil]!;
@@ -532,6 +560,7 @@ export function samplePlayerShots(
   alpha: number,
   out: PlayerShotRenderSample[] = [],
   pilots?: readonly PilotRenderHint[],
+  v8Art = isV8ArtEnabled(),
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
   flamerTipAge.fill(-1);
@@ -548,7 +577,7 @@ export function samplePlayerShots(
     // Wingman & shrapnel shots are strictly exempt from FLAME_PLUME_GROWTH, flame tip-swap, range-cap clamp, and beam nose-clip.
     const isWingman = s.isWingman;
     const isShrapnel = s.isShrapnel;
-    const spriteId = playerShotSpriteId(s, pilots);
+    const spriteId = playerShotSpriteId(s, pilots, v8Art);
     // Leading-edge wall: the sim pins `y - radius` at `originY - hardRangeCapFx`, so the
     // drawn plume may never reach above that row either (ceil = stay on the muzzle side).
     const minTop = !isWingman && !isShrapnel && s.hardRangeCapFx > 0 ? Math.ceil((s.originY - s.hardRangeCapFx) / FX_SCALE) : -Infinity;
@@ -557,17 +586,20 @@ export function samplePlayerShots(
       const t = range > 0 ? Math.min(1, Math.hypot(xFx - s.originX, yFx - s.originY) / range) : 0;
       scaleX = 1 + FLAME_PLUME_GROWTH_X * t;
       scaleY = 1 + FLAME_PLUME_GROWTH_Y * t;
-    } else if (!isWingman && s.weaponId === 'wpn_flamer' && !isShrapnel && !s.isSuperCrown) {
+    } else if (!v8Art && !isWingman && s.weaponId === 'wpn_flamer' && !isShrapnel && !s.isSuperCrown) {
       const ageFrac = s.maxAgeTicks > 0 ? Math.min(1, s.ageTicks / s.maxAgeTicks) : 0;
       const taper = 0.86 + 0.18 * ageFrac;
       scaleX = taper;
       scaleY = taper;
     }
-    // Nose anchor: vertical Emerald Beam segments never draw below the muzzle nose they were fired
-    // from (symmetric to the Shark Fire `minTop` wall), so no beam pixel crosses the fuselage.
+    // Nose anchor: vertical Emerald Beam (and v0.8 Fire Shark Flamer) segments never draw below the muzzle nose
+    // they were fired from, so the aircraft hull stays completely crisp and unobstructed!
     // Radial `isShrapnel` shards (`ham2_beam_prism_nova`) are exempt from nose-clip.
     const maxBottom =
-      !isWingman && !isShrapnel && s.weaponId === 'wpn_beam' && !s.isArc && s.vx === 0
+      !isWingman &&
+      !isShrapnel &&
+      s.vx === 0 &&
+      ((s.weaponId === 'wpn_beam' && !s.isArc) || (v8Art && s.weaponId === 'wpn_flamer' && !s.isSuperCrown))
         ? Math.floor(s.originY / FX_SCALE) - MUZZLE_NOSE_DY
         : null;
     // Rotate angled Spread chevrons/crescents, Jet Lance, angled Beam refraction, Volt-Seekers,
@@ -595,13 +627,26 @@ export function samplePlayerShots(
       const r = Math.atan2(s.vy, s.vx) + Math.PI / 2;
       rotation = Math.abs(r) < 1e-4 ? 0 : r;
     }
+    let sampleX = xFx / FX_SCALE;
+    let sampleY = yFx / FX_SCALE;
+    // Under v0.8, freshly emitted angled flank Flamer segments shift slightly forward along their launch vector
+    // so they erupt cleanly from the wingtip ignition bulbs without back-projecting over the aircraft tail!
+    if (v8Art && !isWingman && !isShrapnel && !s.isSuperCrown && s.weaponId === 'wpn_flamer' && s.vx !== 0 && s.ageTicks <= 2) {
+      const spd = Math.hypot(s.vx, s.vy);
+      if (spd > 1) {
+        const push = (3 - s.ageTicks) * 5;
+        sampleX += (s.vx / spd) * push;
+        sampleY += (s.vy / spd) * push;
+        scaleY = Math.min(scaleY, 0.72);
+      }
+    }
     const sample = writeSample(
       out,
       n,
       spriteId,
       s.pilot,
-      xFx / FX_SCALE,
-      yFx / FX_SCALE,
+      sampleX,
+      sampleY,
       scaleX,
       scaleY,
       minTop,
@@ -643,19 +688,198 @@ export function samplePlayerShots(
     const speed = Math.hypot(tipSlot.vx, tipSlot.vy);
     const dirX = speed > 1 ? tipSlot.vx / speed : 0;
     const dirY = speed > 1 ? tipSlot.vy / speed : -1;
-    const tipX = tipSample.x + dirX * 10;
-    const tipY = tipSample.y + dirY * 10;
-    const cFrame = (tipSlot.uid + (tipSlot.ageTicks >> 1)) & 1;
+    const tipX = tipSample.x + dirX * (v8Art ? 14 : 10);
+    const tipY = tipSample.y + dirY * (v8Art ? 14 : 10);
     const isHi = tipSlot.weaponLevel >= 4 || (tipSlot.weaponLevel === 3 && tipSlot.shotClass === 1);
-    const crownId: SpriteId = isHi
-      ? cFrame === 0
-        ? 'shot_flamer_crown_hi_0'
-        : 'shot_flamer_crown_hi_1'
-      : cFrame === 0
-        ? 'shot_flamer_crown_lo_0'
-        : 'shot_flamer_crown_lo_1';
+    let crownId: SpriteId;
+    if (v8Art) {
+      const cFrame4 = (tipSlot.uid + (tipSlot.ageTicks >> 1)) & 3;
+      crownId = isHi ? V8_FLAMER_CROWN_HI_IDS[cFrame4]! : V8_FLAMER_CROWN_LO_IDS[cFrame4]!;
+    } else {
+      const cFrame = (tipSlot.uid + (tipSlot.ageTicks >> 1)) & 1;
+      crownId = isHi
+        ? cFrame === 0
+          ? 'shot_flamer_crown_hi_0'
+          : 'shot_flamer_crown_hi_1'
+        : cFrame === 0
+          ? 'shot_flamer_crown_lo_0'
+          : 'shot_flamer_crown_lo_1';
+    }
     writeSample(out, n, crownId, tipSlot.pilot, tipX, tipY, 1, 1, -Infinity, null, tipSample.rotation ?? 0);
     n++;
+  }
+  out.length = n;
+  return out;
+}
+
+/** Zero-GC scratch buffers for v0.8 renderer-side continuous flamethrower ribbon stitching (12 tendrils: 2 pilots × 6). */
+const V8_STITCH_MAX_PER_TENDRIL = 32;
+const v8StitchCount = new Int32Array(12);
+const v8StitchSlotIdx = new Int32Array(12 * V8_STITCH_MAX_PER_TENDRIL);
+const v8StitchSampleIdx = new Int32Array(12 * V8_STITCH_MAX_PER_TENDRIL);
+const v8StitchAge = new Int32Array(12 * V8_STITCH_MAX_PER_TENDRIL);
+const v8StitchX = new Float32Array(12 * V8_STITCH_MAX_PER_TENDRIL);
+const v8StitchY = new Float32Array(12 * V8_STITCH_MAX_PER_TENDRIL);
+
+/**
+ * Renderer-side stitching for `wpn_flamer` under `isV8ArtEnabled()`:
+ *  - Aligns every curved sweeping flank segment to the local curve tangent (`next - prev`) instead of
+ *    its radial launch velocity so curved sweeps flow smoothly with zero stair-stepped corners!
+ *  - Bridges consecutive segments along a tendril and connects the aircraft wingtip/nose to the newest
+ *    fresh segment so every tendril renders as one unbroken, roaring ribbon of fire.
+ * Reads sim shot positions only (zero sim mutation).
+ */
+export function appendV8FlamerRibbonStitches(
+  slots: readonly Readonly<PlayerShotSlot>[],
+  players: readonly Readonly<Pick<PlayerState, 'active' | 'status' | 'x' | 'y' | 'prevX' | 'prevY' | 'hammers' | 'prevInputMask'>>[],
+  alpha: number,
+  out: PlayerShotRenderSample[],
+): PlayerShotRenderSample[] {
+  const a = Math.min(1, Math.max(0, alpha));
+  v8StitchCount.fill(0);
+
+  // Map each active shot index back to its sample index in `out` (the first `activeShotCount` entries of `out`
+  // match the active slots in iteration order because `samplePlayerShots` emits one sample per active slot before crowns).
+  let sampleCursor = 0;
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i]!;
+    if (!s.active) continue;
+    const sampleIdx = sampleCursor++;
+    if (s.isWingman || s.isShrapnel || s.isSuperCrown || s.weaponId !== 'wpn_flamer') continue;
+    if (s.tendrilIdx < 0 || s.tendrilIdx >= 6) continue;
+    const k = s.pilot * 6 + s.tendrilIdx;
+    const count = v8StitchCount[k]!;
+    if (count >= V8_STITCH_MAX_PER_TENDRIL) continue;
+    const base = k * V8_STITCH_MAX_PER_TENDRIL;
+    const sx = (s.x - s.vx * (1 - a)) / FX_SCALE;
+    const sy = (s.y - s.vy * (1 - a)) / FX_SCALE;
+    // Insertion-sort by ageTicks ascending (newest near aircraft -> oldest near tip)
+    let pos = count;
+    while (pos > 0 && v8StitchAge[base + pos - 1]! > s.ageTicks) {
+      v8StitchAge[base + pos] = v8StitchAge[base + pos - 1]!;
+      v8StitchSlotIdx[base + pos] = v8StitchSlotIdx[base + pos - 1]!;
+      v8StitchSampleIdx[base + pos] = v8StitchSampleIdx[base + pos - 1]!;
+      v8StitchX[base + pos] = v8StitchX[base + pos - 1]!;
+      v8StitchY[base + pos] = v8StitchY[base + pos - 1]!;
+      pos--;
+    }
+    v8StitchAge[base + pos] = s.ageTicks;
+    v8StitchSlotIdx[base + pos] = i;
+    v8StitchSampleIdx[base + pos] = sampleIdx;
+    v8StitchX[base + pos] = sx;
+    v8StitchY[base + pos] = sy;
+    v8StitchCount[k] = count + 1;
+  }
+
+  let n = out.length;
+  const segH = 44; // logical height of v8_shot_flamer_*_0..7
+
+  for (let k = 0; k < 12; k++) {
+    const count = v8StitchCount[k]!;
+    if (count === 0) continue;
+    const base = k * V8_STITCH_MAX_PER_TENDRIL;
+    const pilotIdx = (k >= 6 ? 1 : 0) as 0 | 1;
+    const tendrilIdx = k % 6;
+    const firstSlot = slots[v8StitchSlotIdx[base]!]!;
+    const isFlank = firstSlot.shotClass !== 1;
+    const p = players[pilotIdx];
+    const hasShip = Boolean(p && p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb'));
+    const shipX = hasShip ? (p!.prevX + (p!.x - p!.prevX) * a) / FX_SCALE : v8StitchX[base]!;
+    const shipY = hasShip ? (p!.prevY + (p!.y - p!.prevY) * a) / FX_SCALE : v8StitchY[base]!;
+    const offX =
+      firstSlot.shotClass === 1
+        ? firstSlot.weaponLevel <= 1
+          ? 0
+          : tendrilIdx === 0
+            ? -5
+            : 5
+        : (tendrilIdx & 1) === 0
+          ? -9
+          : 9;
+    const nozX = shipX + offX;
+    const nozY = shipY - (firstSlot.shotClass === 1 ? MUZZLE_NOSE_DY : 4);
+
+    // 1. Re-orient sweeping flank samples cleanly along the true local curve tangent (`older - newer`)
+    //    so curved tendrils form one unbroken liquid-fire serpent with zero protruding square corners!
+    if (isFlank) {
+      for (let j = 0; j < count; j++) {
+        const sm = out[v8StitchSampleIdx[base + j]!] as MutableSample | undefined;
+        if (!sm) continue;
+        const prevX = j === 0 && hasShip && firstSlot.ageTicks <= 4 ? nozX : j > 0 ? v8StitchX[base + j - 1]! : v8StitchX[base + j]!;
+        const prevY = j === 0 && hasShip && firstSlot.ageTicks <= 4 ? nozY : j > 0 ? v8StitchY[base + j - 1]! : v8StitchY[base + j]!;
+        const nextX = j + 1 < count ? v8StitchX[base + j + 1]! : v8StitchX[base + j]!;
+        const nextY = j + 1 < count ? v8StitchY[base + j + 1]! : v8StitchY[base + j]!;
+        const tdx = nextX - prevX;
+        const tdy = nextY - prevY;
+        if (Math.hypot(tdx, tdy) > 2) {
+          const rot = Math.atan2(tdy, tdx) + Math.PI * 0.5;
+          sm.rotation = Math.abs(rot) < 1e-4 ? 0 : rot;
+          // Fit each curved segment tightly to local chord span (+10 px overlap) so bends never stick out
+          const spanPrev = j > 0 ? Math.hypot(v8StitchX[base + j]! - v8StitchX[base + j - 1]!, v8StitchY[base + j]! - v8StitchY[base + j - 1]!) : 24;
+          const spanNext = j + 1 < count ? Math.hypot(v8StitchX[base + j + 1]! - v8StitchX[base + j]!, v8StitchY[base + j + 1]! - v8StitchY[base + j]!) : 24;
+          const avgSpan = (spanPrev + spanNext) * 0.5;
+          sm.scaleY = Math.min(1.05, Math.max(0.68, (avgSpan + 10) / segH));
+        }
+      }
+    }
+
+    // 2. Bridge from aircraft nozzle to the newest fresh segment (`ageTicks <= 4`) so fire never detaches at the plane
+    if (hasShip && firstSlot.ageTicks <= 4) {
+      const nx = v8StitchX[base]!;
+      const ny = v8StitchY[base]!;
+      const dx = nx - nozX;
+      const dy = ny - nozY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 14 && dist < 64) {
+        const rot = Math.atan2(dy, dx) + Math.PI * 0.5;
+        const spriteId = playerShotSpriteId(firstSlot, players, true);
+        writeSample(
+          out,
+          n,
+          spriteId,
+          pilotIdx,
+          (nozX + nx) * 0.5,
+          (nozY + ny) * 0.5,
+          1,
+          Math.max(0.65, (dist + 6) / segH),
+          -Infinity,
+          null,
+          Math.abs(rot) < 1e-4 ? 0 : rot,
+        );
+        n++;
+      }
+    }
+
+    // 3. Stitch consecutive segments along the tendril across curved sweeping flanks or rapid movement gaps
+    for (let j = 0; j < count - 1; j++) {
+      const ax = v8StitchX[base + j]!;
+      const ay = v8StitchY[base + j]!;
+      const bx = v8StitchX[base + j + 1]!;
+      const by = v8StitchY[base + j + 1]!;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 14 || dist >= 84) continue;
+      // Straight center tendrils already overlap by 17 px; only bridge when stretched > 29 px or curving smoothly
+      if (!isFlank && dist <= 29) continue;
+      const olderSlot = slots[v8StitchSlotIdx[base + j + 1]!]!;
+      const rot = Math.atan2(dy, dx) + Math.PI * 0.5;
+      const spriteId = playerShotSpriteId(olderSlot, players, true);
+      writeSample(
+        out,
+        n,
+        spriteId,
+        pilotIdx,
+        (ax + bx) * 0.5,
+        (ay + by) * 0.5,
+        1,
+        Math.max(0.72, (dist + 8) / segH),
+        -Infinity,
+        null,
+        Math.abs(rot) < 1e-4 ? 0 : rot,
+      );
+      n++;
+    }
   }
   out.length = n;
   return out;
@@ -702,6 +926,7 @@ export function appendMuzzleSamples(
   world: Readonly<Pick<WorldState, 'players'>>,
   alpha: number,
   out: PlayerShotRenderSample[],
+  v8Art = isV8ArtEnabled(),
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
   let n = out.length;
@@ -712,10 +937,22 @@ export function appendMuzzleSamples(
     const shipX = Math.round((p.prevX + (p.x - p.prevX) * a) / FX_SCALE);
     const shipY = Math.round((p.prevY + (p.y - p.prevY) * a) / FX_SCALE);
     const pipSwell = 1 + 0.06 * Math.max(0, Math.min(4, m.pProgress));
+    let muzzleId: SpriteId;
+    if (v8Art && m.kind === 'flamer') {
+      const f3 = ((vfx.vfxTick ?? m.ticks) >> 1) % 3;
+      muzzleId =
+        m.weaponLevel >= 5
+          ? V8_FLAMER_MUZZLE_T3_IDS[f3]!
+          : m.weaponLevel >= 3
+            ? V8_FLAMER_MUZZLE_T2_IDS[f3]!
+            : V8_FLAMER_MUZZLE_T1_IDS[f3]!;
+    } else {
+      muzzleId = muzzleSpriteFor(m.kind, m.weaponLevel);
+    }
     writeSample(
       out,
       n,
-      muzzleSpriteFor(m.kind, m.weaponLevel),
+      muzzleId,
       m.pilot,
       shipX,
       shipY - MUZZLE_NOSE_DY,
@@ -725,7 +962,11 @@ export function appendMuzzleSamples(
     );
     n++;
     if (m.kind === 'flamer' && m.weaponLevel >= 4) {
-      const bulbId: SpriteId = (((vfx.vfxTick ?? m.ticks) >> 1) & 1) === 0 ? 'fx_flamer_bulb_0' : 'fx_flamer_bulb_1';
+      const bulbId: SpriteId = v8Art
+        ? V8_FLAMER_BULB_IDS[((vfx.vfxTick ?? m.ticks) >> 1) % 3]!
+        : (((vfx.vfxTick ?? m.ticks) >> 1) & 1) === 0
+          ? 'fx_flamer_bulb_0'
+          : 'fx_flamer_bulb_1';
       writeSample(out, n, bulbId, m.pilot, shipX - 9, shipY - 4, 1, 1, -Infinity);
       n++;
       writeSample(out, n, bulbId, m.pilot, shipX + 9, shipY - 4, 1, 1, -Infinity);
@@ -734,6 +975,41 @@ export function appendMuzzleSamples(
   }
   out.length = n;
   return out;
+}
+
+/**
+ * Pure geometry for v0.8 player shield wingtip arcs & focus brackets, sized strictly from the
+ * player sprite's actual logical bounds (never hard-coded to a 16 px hull).
+ */
+export interface PlayerRingGeometry {
+  readonly shieldRadius: number;
+  readonly shieldOuterRadius: number;
+  /** Half-angle (radians) of each left/right wingtip shield arc. */
+  readonly shieldArcHalfAngle: number;
+  readonly shieldOuterArcHalfAngle: number;
+  readonly focusHalfW: number;
+  readonly focusHalfH: number;
+  readonly focusArm: number;
+  /** Target logical scale for `graze_ring` so it clears the hull without crowding the 2 px hitbox dot. */
+  readonly grazeRingScale: number;
+}
+
+export function computePlayerRingGeometry(logicalW: number, logicalH: number): PlayerRingGeometry {
+  const halfW = Math.max(8, logicalW * 0.5);
+  const halfH = Math.max(8, logicalH * 0.5);
+  const halfSpan = Math.max(halfW, halfH);
+  const shieldRadius = Math.ceil(halfW) + 4;
+  return {
+    shieldRadius,
+    shieldOuterRadius: shieldRadius + 3,
+    shieldArcHalfAngle: 0.42,
+    shieldOuterArcHalfAngle: 0.28,
+    focusHalfW: Math.ceil(halfW) + 5,
+    focusHalfH: Math.ceil(halfH) + 5,
+    focusArm: Math.max(3, Math.min(6, Math.round(halfSpan * 0.25))),
+    // Legacy graze_ring is 34 logical px wide (r ≈ 16); scale gently if hull exceeds 24 px so ring clears wingtips.
+    grazeRingScale: Math.max(1, (halfSpan + 5) / 16),
+  };
 }
 
 /**
@@ -1249,6 +1525,23 @@ const LG_FRAMES: readonly SpriteId[] = [
   'fx_explosion_lg_5',
 ];
 
+/** Resolve explosion frame sheet, scale, and cadence for legacy 2× vs v0.8 native 1× sheets (`24/44/72`, never 2×-upscaled). */
+export function resolveExplosionSpec(
+  stage: ExplosionStage,
+  v8Art = isV8ArtEnabled(),
+): { readonly frames: readonly SpriteId[]; readonly scale: number; readonly ticksPerFrame: number } {
+  if (v8Art) {
+    if (stage === 'small') return { frames: V8_EXP_SM_IDS, scale: 1, ticksPerFrame: 2 };
+    if (stage === 'medium') return { frames: V8_EXP_MD_IDS, scale: 1, ticksPerFrame: 2.4 };
+    return { frames: V8_EXP_LG_IDS, scale: 1, ticksPerFrame: 3 };
+  }
+  return {
+    frames: stage === 'small' ? SM_FRAMES : LG_FRAMES,
+    scale: stage === 'large' ? 2 : 1,
+    ticksPerFrame: stage === 'large' ? 4 : 3,
+  };
+}
+
 const SHAKE_TRAUMA: Readonly<Record<ExplosionStage, number>> = { small: 0.06, medium: 0.16, large: 0.38 };
 const SPARK_COUNT: Readonly<Record<ExplosionStage, number>> = { small: 4, medium: 8, large: 14 };
 
@@ -1673,6 +1966,8 @@ export class VfxSystem implements LivingWorldVfxSink {
    * with the terrain, exactly like its crater decal); `null` for air / screen-space blasts.
    */
   spawnExplosion(stage: ExplosionStage, x: number, y: number, delayTicks = 0, groundScrollPx: number | null = null, sparkScale = 1): void {
+    const v8Art = isV8ArtEnabled();
+    const spec = resolveExplosionSpec(stage, v8Art);
     const groundAnchored = groundScrollPx !== null;
     const scrollAtSpawnPx = groundScrollPx ?? 0;
     const e = claimSlot(this.explosions);
@@ -1682,24 +1977,27 @@ export class VfxSystem implements LivingWorldVfxSink {
     e.stage = stage;
     e.delayTicks = delayTicks;
     e.ageTicks = 0;
-    e.frames = stage === 'small' ? SM_FRAMES : LG_FRAMES;
-    e.scale = stage === 'large' ? 2 : 1;
-    e.ticksPerFrame = stage === 'large' ? 4 : 3;
+    e.frames = spec.frames;
+    e.scale = spec.scale;
+    e.ticksPerFrame = spec.ticksPerFrame;
     e.groundAnchored = groundAnchored;
     e.scrollAtSpawnPx = scrollAtSpawnPx;
     this.spawnSparks(x, y, Math.round(SPARK_COUNT[stage] * sparkScale), stage === 'large' ? 2.6 : 1.8, stage === 'large' ? 26 : 18, false);
     if (stage === 'large') {
+      const satSpec = resolveExplosionSpec('small', v8Art);
+      const spreadX = v8Art ? 20 : 16;
+      const spreadY = v8Art ? 16 : 12;
       for (let i = 0; i < 3; i++) {
         const sat = claimSlot(this.explosions);
         sat.active = true;
-        sat.x = x + Math.round(this.srand() * 16);
-        sat.y = y + Math.round(this.srand() * 12);
+        sat.x = x + Math.round(this.srand() * spreadX);
+        sat.y = y + Math.round(this.srand() * spreadY);
         sat.stage = 'small';
         sat.delayTicks = delayTicks + 4 + i * 4;
         sat.ageTicks = 0;
-        sat.frames = SM_FRAMES;
-        sat.scale = 1;
-        sat.ticksPerFrame = 3;
+        sat.frames = satSpec.frames;
+        sat.scale = satSpec.scale;
+        sat.ticksPerFrame = satSpec.ticksPerFrame;
         sat.groundAnchored = groundAnchored;
         sat.scrollAtSpawnPx = scrollAtSpawnPx;
       }
