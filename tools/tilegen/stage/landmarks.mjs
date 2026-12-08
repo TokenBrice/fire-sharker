@@ -36,6 +36,7 @@ export function placeLandmarks(root, cfg, mats, stageH, waterMaterial) {
   const m0 = (s, x0, yTop) => matAtPx(x0 + Math.floor(s.w / 2), yTop - Math.floor(s.h / 2));
   function fits(s, x0, yTop) {
     const rule = RULES[s.type];
+    if (rule.y && (yTop < rule.y[0] || yTop > rule.y[1])) return false; // w1: optional worldY band of the sprite top
     let body = 0, land = 0, water = 0;
     for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
       if (packImg.data[((s.y + y) * packImg.width + s.x + x) * 4 + 3] < 255) continue;
