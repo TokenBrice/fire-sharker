@@ -220,6 +220,8 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_fuel_depot: { shadow: STRUCTURE },
   enemy_desert_shutter_bunker: { shadow: STRUCTURE },
   enemy_destructible_hangar: { shadow: STRUCTURE },
+  // b1: Classic Stage 1 mini-boss (assets/sprites/c1-boss): long hard hull shadow (deck ~14 px up).
+  enemy_classic_heavy_tank: { shadow: [7, 9], shadowAlpha: 0.9 },
 };
 
 /** Player propeller spinner (nose up) and wing-socket spread for the Track S hull versus today's 20 px hull. */
