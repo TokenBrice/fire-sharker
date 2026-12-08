@@ -690,9 +690,18 @@ describe('Council Remediation Seat 0 — Classic Pack Completeness, Font, ArmorG
     expect(c10Quad.armorGroup).toBe(1);
     expect(c9EscortR.armorGroup).toBe(0);
 
-    // Parity against CLASSIC_BOSSES for C3 hatch & C10 quad
-    expect(CLASSIC_BOSSES.boss_c3_battleship.parts.find((p) => p.id === 'boss_c3_battleship_hatch')!.armorGroup).toBe(1);
-    expect(CLASSIC_BOSSES.boss_c10_mega_fortress.parts.find((p) => p.id === 'boss_c10_mega_fortress_quad')!.armorGroup).toBe(1);
+    // Exact armorGroup parity against CLASSIC_BOSSES for EVERY part & core across ALL 9 Classic bosses
+    for (const bossDef of Object.values(CLASSIC_BOSSES)) {
+      const visualSpec = getBossVisualSpec(bossDef.id)!;
+      for (const coreSpec of visualSpec.cores) {
+        const simCore = bossDef.parts.find((p) => p.id === coreSpec.corePartId)!;
+        expect(coreSpec.armorGroup, `${bossDef.id} core ${coreSpec.corePartId} armorGroup`).toBe(simCore.armorGroup);
+      }
+      for (const partSpec of visualSpec.parts) {
+        const simPart = bossDef.parts.find((p) => p.id === partSpec.partId)!;
+        expect(partSpec.armorGroup, `${bossDef.id} part ${partSpec.partId} armorGroup`).toBe(simPart.armorGroup);
+      }
+    }
 
     // Verify single-core shutter opening on BOTH C3 Battleship and C10 Mega-Fortress while armorGroup 1 remains alive
     for (const [sectorId, spec] of [

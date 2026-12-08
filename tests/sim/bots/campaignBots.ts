@@ -1052,12 +1052,12 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
  * (which shifts `CONTENT_HASH` inside `WorldState` while Core Sector 1–6 trajectories remain unchanged).
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0x5486d046,
-  sec_2_azure_armada: 0x463f1936,
-  sec_3_foundry_rail: 0x7ad1baca,
-  sec_4_scorched_dune: 0x0db18add,
-  sec_5_frostbound_perimeter: 0xa880dc06,
-  sec_6_sky_citadel: 0x069816f0,
+  sec_1_emerald_foothills: 0x9a6417f7,
+  sec_2_azure_armada: 0x284b2519,
+  sec_3_foundry_rail: 0xfff35271,
+  sec_4_scorched_dune: 0xa8253582,
+  sec_5_frostbound_perimeter: 0x19360d15,
+  sec_6_sky_citadel: 0xb3f4948f,
 };
 
 export interface SectorGoldenReplayOptions {
