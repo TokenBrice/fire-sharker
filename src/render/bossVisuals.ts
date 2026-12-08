@@ -201,6 +201,18 @@ export interface BossOverlayState {
   x: number;
   /** Whether a boss part is alive (always false during the defeat sequence). */
   partAlive: (partId: string) => boolean;
+  // b7: optional live geometry for multi-airframe overlays (the Stage 7 bomber trio); absent on older call sites.
+  /** b7: a live part's offset from the boss origin (logical px, sim position) and HP fraction; null when gone. */
+  partInfo?: ((partId: string) => BossOverlayPartInfo | null) | undefined;
+  /** b7: boss lateral velocity in logical px per tick (live pass only). */
+  bossVx?: (() => number) | undefined;
+}
+
+/** b7: live geometry of one boss part handed to `BossOverlayState.partInfo`. */
+export interface BossOverlayPartInfo {
+  dx: number;
+  dy: number;
+  hpFrac: number;
 }
 
 export interface BossVisualSpec {
