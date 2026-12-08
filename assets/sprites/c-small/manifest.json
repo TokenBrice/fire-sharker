@@ -1,0 +1,1255 @@
+{
+  "version": 1,
+  "generator": "pixelmask/v1",
+  "image": "sheet.png",
+  "dirSets": [
+    {
+      "base": "v8s_carrier_ace",
+      "count": 16,
+      "replaces": "enemy_carrier_ace"
+    },
+    {
+      "base": "v8s_aegis_ace",
+      "count": 16,
+      "replaces": "enemy_aegis_ace"
+    },
+    {
+      "base": "v8s_cryo_interceptor",
+      "count": 16,
+      "replaces": "enemy_cryo_interceptor"
+    },
+    {
+      "base": "v8s_foundry_interceptor",
+      "count": 16,
+      "replaces": "enemy_foundry_interceptor"
+    }
+  ],
+  "sprites": [
+    {
+      "id": "v8s_aegis_ace_d00",
+      "x": 1,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_00"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d01",
+      "x": 30,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_01"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d02",
+      "x": 59,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_02"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d03",
+      "x": 88,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_03"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d04",
+      "x": 117,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_04"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d05",
+      "x": 146,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_05"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d06",
+      "x": 175,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_06"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d07",
+      "x": 204,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_07"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d08",
+      "x": 233,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_08"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d09",
+      "x": 262,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_09"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d10",
+      "x": 291,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_10"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d11",
+      "x": 320,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_11"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d12",
+      "x": 349,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_12"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d13",
+      "x": 378,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_13"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d14",
+      "x": 407,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_14"
+      ]
+    },
+    {
+      "id": "v8s_aegis_ace_d15",
+      "x": 436,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "aegis_ace",
+        "dir_15"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d00",
+      "x": 465,
+      "y": 1,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_00"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d01",
+      "x": 1,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_01"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d02",
+      "x": 30,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_02"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d03",
+      "x": 59,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_03"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d04",
+      "x": 88,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_04"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d05",
+      "x": 117,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_05"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d06",
+      "x": 146,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_06"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d07",
+      "x": 175,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_07"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d08",
+      "x": 204,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_08"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d09",
+      "x": 233,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_09"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d10",
+      "x": 262,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_10"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d11",
+      "x": 291,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_11"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d12",
+      "x": 320,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_12"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d13",
+      "x": 349,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_13"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d14",
+      "x": 378,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_14"
+      ]
+    },
+    {
+      "id": "v8s_carrier_ace_d15",
+      "x": 407,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "carrier_ace",
+        "dir_15"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d00",
+      "x": 436,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_00"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d01",
+      "x": 465,
+      "y": 30,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_01"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d02",
+      "x": 1,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_02"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d03",
+      "x": 30,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_03"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d04",
+      "x": 59,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_04"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d05",
+      "x": 88,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_05"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d06",
+      "x": 117,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_06"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d07",
+      "x": 146,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_07"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d08",
+      "x": 175,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_08"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d09",
+      "x": 204,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_09"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d10",
+      "x": 233,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_10"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d11",
+      "x": 262,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_11"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d12",
+      "x": 291,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_12"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d13",
+      "x": 320,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_13"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d14",
+      "x": 349,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_14"
+      ]
+    },
+    {
+      "id": "v8s_cryo_interceptor_d15",
+      "x": 378,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_interceptor",
+        "dir_15"
+      ]
+    },
+    {
+      "id": "v8s_cryo_mine_drone_0",
+      "x": 378,
+      "y": 88,
+      "w": 20,
+      "h": 20,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_mine_drone",
+        "pulse_0"
+      ],
+      "replaces": "enemy_cryo_mine_drone"
+    },
+    {
+      "id": "v8s_cryo_mine_drone_1",
+      "x": 399,
+      "y": 88,
+      "w": 20,
+      "h": 20,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_mine_drone",
+        "pulse_1"
+      ]
+    },
+    {
+      "id": "v8s_cryo_mine_drone_2",
+      "x": 420,
+      "y": 88,
+      "w": 20,
+      "h": 20,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_mine_drone",
+        "pulse_2"
+      ]
+    },
+    {
+      "id": "v8s_cryo_mine_drone_3",
+      "x": 441,
+      "y": 88,
+      "w": 20,
+      "h": 20,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "cryo_mine_drone",
+        "pulse_3"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d00",
+      "x": 407,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_00"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d01",
+      "x": 436,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_01"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d02",
+      "x": 465,
+      "y": 59,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_02"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d03",
+      "x": 1,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_03"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d04",
+      "x": 30,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_04"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d05",
+      "x": 59,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_05"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d06",
+      "x": 88,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_06"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d07",
+      "x": 117,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_07"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d08",
+      "x": 146,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_08"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d09",
+      "x": 175,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_09"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d10",
+      "x": 204,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_10"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d11",
+      "x": 233,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_11"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d12",
+      "x": 262,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_12"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d13",
+      "x": 291,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_13"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d14",
+      "x": 320,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_14"
+      ]
+    },
+    {
+      "id": "v8s_foundry_interceptor_d15",
+      "x": 349,
+      "y": 88,
+      "w": 28,
+      "h": 28,
+      "anchorX": 14,
+      "anchorY": 14,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "air",
+        "foundry_interceptor",
+        "dir_15"
+      ]
+    }
+  ],
+  "imageSha256": "4a8ffc7b02b1f25adf5156687c5dec05da4095f3750e33fec607ba821d668a7a"
+}
