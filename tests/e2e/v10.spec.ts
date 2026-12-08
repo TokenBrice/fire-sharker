@@ -6,7 +6,8 @@ import { GOLDEN_SECTOR_HASHES, generateSectorGoldenReplayJson } from '../sim/bot
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 const MAX_ATLAS_VRAM_BYTES = 10 * 1024 * 1024;
 const MAX_TOTAL_VRAM_BYTES = 22 * 1024 * 1024;
-const BOSS_STRIP_MAX_HEIGHT_PX = 54;
+/** v0.8 D11: the boss bar is a slim overlay inside the top of the playfield. */
+const BOSS_BAR_MAX_HEIGHT_PX = 48;
 const FX_SCALE = 256;
 
 const ALL_SECTORS: readonly SectorId[] = [
@@ -735,6 +736,24 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
     await page.goto('/?debug=1');
     await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
 
+    // Boss bar sits inside the top edge of the playfield (zero vertical chrome above the well) and stays slim.
+    const assertBossBarInField = async (label: string): Promise<void> => {
+      const barBox = await page.getByTestId('boss-bar').boundingBox();
+      const fieldBox = await page.getByTestId('playfield-mount').boundingBox();
+      expect(barBox, `${label} boss-bar boundingBox`).not.toBeNull();
+      expect(fieldBox, `${label} playfield boundingBox`).not.toBeNull();
+      expect(barBox!.height, `${label} boss-bar height <= ${BOSS_BAR_MAX_HEIGHT_PX}px`).toBeLessThanOrEqual(
+        BOSS_BAR_MAX_HEIGHT_PX,
+      );
+      expect(Math.abs(barBox!.y - fieldBox!.y), `${label} boss-bar pinned to playfield top`).toBeLessThanOrEqual(1);
+      expect(barBox!.x, `${label} boss-bar left edge`).toBeGreaterThanOrEqual(fieldBox!.x - 1);
+      expect(barBox!.x + barBox!.width, `${label} boss-bar right edge`).toBeLessThanOrEqual(
+        fieldBox!.x + fieldBox!.width + 1,
+      );
+      // 1280×720 under 'auto': the playfield takes the full viewport height at exactly 2× (540×720).
+      expect(fieldBox!.height, `${label} playfield height`).toBe(720);
+    };
+
     const mountSector = async (opts: {
       readonly sectorId: SectorId;
       readonly segmentIndex: number;
@@ -851,9 +870,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
 
     const bossBarS4 = page.getByTestId('boss-bar');
     await expect(bossBarS4).toBeVisible();
-    const s4BarBox = await bossBarS4.boundingBox();
-    expect(s4BarBox, 'S4 boss-bar boundingBox').not.toBeNull();
-    expect(s4BarBox!.height, 'S4 boss-bar height <= 54px').toBeLessThanOrEqual(BOSS_STRIP_MAX_HEIGHT_PX);
+    await assertBossBarInField('S4');
 
     const core0 = page.getByTestId('boss-core-hp');
     const core1 = page.getByTestId('boss-core-hp-1');
@@ -863,7 +880,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
     await expect(core1).toHaveAttribute('data-armor', 'active');
 
     // Dismantle Armor Group 0 (left turrets fl/rl) while keeping Group 1 (right turrets fr/rr) alive
-    // to prove independent per-core `data-armor` state inside the 52px BossStrip!
+    // to prove independent per-core `data-armor` state inside the in-field boss bar!
     await page.evaluate(() => {
       const w = window.__fireSharkerDebug!.getWorldState()!;
       for (const slot of w.pools.enemies) {
@@ -896,7 +913,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
     await expect(page.getByTestId('boss-core-hp')).toBeVisible();
     await page.screenshot({ path: 'test-results/v10-s5-arctic.png' });
 
-    // 5. Sector 6 — Sky Citadel + Airborne Otakebi (`L3_AirBoss` active, dormant `PH2` pills, 52px BossStrip).
+    // 5. Sector 6 — Sky Citadel + Airborne Otakebi (`L3_AirBoss` active, dormant `PH2` pills, in-field boss bar).
     const s6Diag = await mountSector({
       sectorId: 'sec_6_sky_citadel',
       segmentIndex: 7,
@@ -910,9 +927,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
 
     const bossBarS6 = page.getByTestId('boss-bar');
     await expect(bossBarS6).toBeVisible();
-    const s6BarBox = await bossBarS6.boundingBox();
-    expect(s6BarBox, 'S6 boss-bar boundingBox').not.toBeNull();
-    expect(s6BarBox!.height, 'S6 boss-bar height <= 54px').toBeLessThanOrEqual(BOSS_STRIP_MAX_HEIGHT_PX);
+    await assertBossBarInField('S6');
 
     const dormantPills = page.locator('[data-testid="boss-hardpoints"] .fs-hardpoint.is-dormant');
     await expect(dormantPills).toHaveCount(2);

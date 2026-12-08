@@ -2502,14 +2502,22 @@ export class PixiRenderer {
 
   /**
    * Unified canvas presentation + 2-stage sharp-bilinear present pass activation:
-   * - `'sharp_fit'` (non-integer, `effectiveQuality !== 'retro'`): resizes renderer to exact
-   *   physical `(outDevW, outDevH)` and activates `sceneRT (540×720) -> SharpBilinearFilter` pass.
-   * - Exact integer multiple (`540×720`, `1080×1440`), `'integer'` mode, or `'retro'`: bypasses
-   *   `sceneRT` completely, keeping native `540×720` backbuffer with device-pixel origin snapping.
+   * - Exact integer multiple of the `540×720` backbuffer (`540×720`, `1080×1440`), `'integer'` mode, or
+   *   `'retro'` at such sizes: bypasses `sceneRT` completely, keeping the native `540×720` backbuffer
+   *   with device-pixel origin snapping and CSS `pixelated` scaling.
+   * - Whole LOGICAL multiple that is not a backbuffer multiple (`810×1080` = 3× logical = 1.5× backbuffer,
+   *   chosen by `'auto'` at 1080p): on hardware WebGL the sharp-bilinear present pass renders it, which maps
+   *   each 2×2 backbuffer block (one logical pixel) onto exactly 3×3 screen pixels and only blends
+   *   half-logical detail (glow, text). Where that pass is unavailable (software WebGL `'balanced'`,
+   *   `'retro'`, shader fallback) the `540×720` backbuffer is CSS-scaled with `pixelated` (nearest), which
+   *   also lands every even-aligned logical pixel on exactly `k` screen pixels — never plain bilinear.
+   * - Other fractional sizes (`'auto'` / `'sharp_fit'` fills such as `675×900`): resize the renderer to exact
+   *   physical `(outDevW, outDevH)` and activate the `sceneRT (540×720) -> SharpBilinearFilter` pass where
+   *   the tier allows it, else CSS bilinear.
    */
   private applyCanvasPresentation(canvas: HTMLCanvasElement, devW: number, devH: number, dpr: number): void {
     const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
-    const mode = this.settings.displayScaleMode ?? 'sharp_fit';
+    const mode = this.settings.displayScaleMode ?? 'auto';
     const kw = Math.round(devW / RENDER_W);
     const kh = Math.round(devH / RENDER_H);
     const isExactInteger =
@@ -2517,6 +2525,23 @@ export class PixiRenderer {
       kw === kh &&
       Math.abs(devW - kw * RENDER_W) <= 1 &&
       Math.abs(devH - kh * RENDER_H) <= 1;
+    const logicalW = RENDER_W / RENDER_SCALE;
+    const logicalH = RENDER_H / RENDER_SCALE;
+    const klw = Math.round(devW / logicalW);
+    const klh = Math.round(devH / logicalH);
+    const isIntegerLogical =
+      klw >= 1 &&
+      klw === klh &&
+      Math.abs(devW - klw * logicalW) <= 1 &&
+      Math.abs(devH - klh * logicalH) <= 1;
+
+    const eff = this.effectiveGraphicsQuality();
+    // On software WebGL in 'balanced' auto-tier, bypass the extra sceneRT + SharpBilinear blit
+    // so software rasterizers keep <= 2-frame latency headroom (full present pass runs on 'high'
+    // and on hardware WebGL in both 'high' & 'balanced').
+    const allowPresentForTier = eff === 'high' || (eff === 'balanced' && !this.isSoftwareWebGL);
+    const presentAvailable =
+      allowPresentForTier && !this.shaderFallback && this.sceneRT !== null && this.sharpBilinearFilter !== null;
 
     const snapK =
       mode === 'integer' && devW >= RENDER_W && devH >= RENDER_H
@@ -2524,23 +2549,28 @@ export class PixiRenderer {
         : isExactInteger
           ? kw
           : 0;
+    // Whole logical scale without the present pass: nearest-neighbour CSS scale of the 540×720 backbuffer.
+    const snapLogicalK = snapK === 0 && isIntegerLogical && !presentAvailable ? klw : 0;
 
-    if (snapK >= 1) {
+    // Device-pixel origin snapping: a centred fractional frame (e.g. 675 px in a 1104 px well) can sit
+    // on a half pixel, which would resample the whole canvas.
+    const host = this.host;
+    let fracX = 0;
+    let fracY = 0;
+    if (host) {
+      const r = host.getBoundingClientRect();
+      const ox = (r.left + host.clientLeft) * safeDpr;
+      const oy = (r.top + host.clientTop) * safeDpr;
+      fracX = ox - Math.floor(ox);
+      fracY = oy - Math.floor(oy);
+    }
+
+    if (snapK >= 1 || snapLogicalK >= 1) {
       this.presentPassActive = false;
       this.resizeBackbufferIfNeeded(RENDER_W, RENDER_H);
 
-      const outW = RENDER_W * snapK;
-      const outH = RENDER_H * snapK;
-      const host = this.host;
-      let fracX = 0;
-      let fracY = 0;
-      if (host) {
-        const r = host.getBoundingClientRect();
-        const ox = (r.left + host.clientLeft) * safeDpr;
-        const oy = (r.top + host.clientTop) * safeDpr;
-        fracX = ox - Math.floor(ox);
-        fracY = oy - Math.floor(oy);
-      }
+      const outW = snapK >= 1 ? RENDER_W * snapK : logicalW * snapLogicalK;
+      const outH = snapK >= 1 ? RENDER_H * snapK : logicalH * snapLogicalK;
       const offX = Math.floor((devW - outW) / 2) - fracX;
       const offY = Math.floor((devH - outH) / 2) - fracY;
       canvas.style.width = `${outW / safeDpr}px`;
@@ -2553,20 +2583,7 @@ export class PixiRenderer {
 
     const outDevW = Math.max(1, Math.round(devW));
     const outDevH = Math.max(1, Math.round(devH));
-    const eff = this.effectiveGraphicsQuality();
-    // On software WebGL in 'balanced' auto-tier, bypass the extra sceneRT + SharpBilinear blit
-    // so software rasterizers keep <= 2-frame latency headroom (full present pass runs on 'high'
-    // and on hardware WebGL in both 'high' & 'balanced').
-    const allowPresentForTier = eff === 'high' || (eff === 'balanced' && !this.isSoftwareWebGL);
-    const wantPresentPass =
-      allowPresentForTier &&
-      !this.shaderFallback &&
-      mode === 'sharp_fit' &&
-      !isExactInteger &&
-      outDevW > 0 &&
-      outDevH > 0 &&
-      this.sceneRT !== null &&
-      this.sharpBilinearFilter !== null;
+    const wantPresentPass = presentAvailable && mode !== 'integer' && !isExactInteger && outDevW > 0 && outDevH > 0;
 
     if (wantPresentPass) {
       this.presentPassActive = true;
@@ -2579,8 +2596,8 @@ export class PixiRenderer {
       TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, RENDER_H, 1);
     }
 
-    canvas.style.left = '0px';
-    canvas.style.top = '0px';
+    canvas.style.left = `${-fracX / safeDpr}px`;
+    canvas.style.top = `${-fracY / safeDpr}px`;
     canvas.style.width = '100%';
     canvas.style.height = '100%';
     canvas.style.imageRendering = 'auto';
@@ -2727,7 +2744,7 @@ export class PixiRenderer {
       canvasH: this.app?.canvas.height ?? RENDER_H,
       requestedQuality: req,
       effectiveQuality: eff,
-      displayScaleMode: this.settings.displayScaleMode ?? 'sharp_fit',
+      displayScaleMode: this.settings.displayScaleMode ?? 'auto',
       isSoftwareWebGL: this.isSoftwareWebGL,
       shaderFallback: this.shaderFallback,
       activeLights: this.activeLightsCount,

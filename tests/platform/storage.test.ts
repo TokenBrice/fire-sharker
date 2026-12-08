@@ -356,6 +356,25 @@ describe.each(backends)('$name', ({ open }) => {
     expect(migrateSquadronSave(null)).toBeNull();
   });
 
+  it('defaults to the v0.8 auto scale mode and migrates the persisted legacy sharp_fit default to auto exactly once', () => {
+    expect(createDefaultSquadronSave().settings.displayScaleMode).toBe('auto');
+    expect(createDefaultSquadronSave().settings.displayScaleModeRev).toBe(1);
+    // Pre-v0.8 saves persisted the old 'sharp_fit' default with no policy revision: moved to 'auto'.
+    const legacy = migrateSquadronSave({ schemaVersion: 2, settings: { displayScaleMode: 'sharp_fit' } });
+    expect(legacy?.settings.displayScaleMode).toBe('auto');
+    expect(legacy?.settings.displayScaleModeRev).toBe(1);
+    // An explicit legacy 'integer' choice is kept.
+    expect(migrateSquadronSave({ schemaVersion: 2, settings: { displayScaleMode: 'integer' } })?.settings.displayScaleMode).toBe(
+      'integer',
+    );
+    // Once migrated, an explicit 'sharp_fit' choice survives every later load.
+    const chosen = migrateSquadronSave({ schemaVersion: 2, settings: { displayScaleMode: 'sharp_fit', displayScaleModeRev: 1 } });
+    expect(chosen?.settings.displayScaleMode).toBe('sharp_fit');
+    expect(migrateSquadronSave(chosen)?.settings.displayScaleMode).toBe('sharp_fit');
+    // Unknown values fall back to the default.
+    expect(migrateSquadronSave({ schemaVersion: 2, settings: { displayScaleMode: 'stretch' } })?.settings.displayScaleMode).toBe('auto');
+  });
+
   it('exports and imports V1 and V2 save JSON (raw + enveloped) and retires active checkpoint on importAndPersistSave', async () => {
     const storage = track(await open());
     const save = { ...createDefaultSquadronSave(), salvage: 10, unlockedAirframes: ['chassis_balanced', 'chassis_interceptor'] as const };

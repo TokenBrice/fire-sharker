@@ -58,6 +58,7 @@ const CUSTOM_SETTINGS: UserSettingsSave = {
   muted: true,
   graphicsQuality: 'retro',
   displayScaleMode: 'integer',
+  displayScaleModeRev: 1,
   keyBindings: { p1_fire: ['KeyZ', 'Space'], p1_bomb: ['KeyX'] },
 };
 

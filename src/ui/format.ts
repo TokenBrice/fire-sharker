@@ -324,6 +324,12 @@ export function fitPlayfieldScale(w: number, h: number, baseW = 270, baseH = 360
 /** ±3% integer snap tolerance for `sharp_fit` around exact multiples of 540×720. */
 const SHARP_FIT_INTEGER_SNAP_TOLERANCE = 0.03;
 const LOGICAL_BASE_W = RENDER_W / RENDER_SCALE; // 270
+const LOGICAL_BASE_H = RENDER_H / RENDER_SCALE; // 360
+/**
+ * `auto` keeps the largest whole logical scale unless it leaves more than this share of the best
+ * (fractional) fit unused, e.g. 2× in a 900 px well would waste 20%, so 900 px uses a 2.5× fill.
+ */
+export const AUTO_INTEGER_MAX_WASTE = 0.15;
 
 export interface PlayfieldDisplayFit {
   /** CSS width of the playfield frame inside `.fs-well` (px). */
@@ -341,7 +347,11 @@ export interface PlayfieldDisplayFit {
 }
 
 /**
- * Unified v0.3 playfield display sizing for `540×720` (`RENDER_W × RENDER_H`):
+ * Unified playfield display sizing for `540×720` (`RENDER_W × RENDER_H`):
+ *  - `'auto'` (default, IMPLEMENTATION_PLAN_V0.8 §4): counted in LOGICAL 270×360 pixels. Picks the largest
+ *    integer `k` of device pixels per logical pixel that fits (720 → 2×, 1080 → 3×, 1440 → 4×, 2160 → 6×);
+ *    if that leaves more than `AUTO_INTEGER_MAX_WASTE` of the best fit unused (900 → 2×, 20% unused), it
+ *    falls back to the sharp fractional fill instead (900 → 2.5×, ~1008 → 2.8×).
  *  - `'sharp_fit'`: exact 3:4 fit filling `.fs-well`, snapping down within ±3% to exact integer
  *    multiples of `540×720` device pixels (e.g. `1280×800`'s 728 px well snaps to exact `540×720`).
  *  - `'integer'`: gated on device pixels (`Math.floor(wellW * dpr) >= 540 && Math.floor(wellH * dpr) >= 720`),
@@ -426,6 +436,26 @@ export function fitPlayfieldDisplay(
       isExactInteger,
     };
   };
+
+  if (mode === 'auto') {
+    const bestFit = Math.min(devWellW / LOGICAL_BASE_W, devWellH / LOGICAL_BASE_H);
+    const k = Math.floor(bestFit);
+    if (k >= 1 && 1 - k / bestFit <= AUTO_INTEGER_MAX_WASTE) {
+      const outDevW = LOGICAL_BASE_W * k;
+      const outDevH = LOGICAL_BASE_H * k;
+      const displayW = Math.min(wellW, outDevW / safeDpr);
+      const displayH = Math.min(wellH, outDevH / safeDpr);
+      return {
+        displayW,
+        displayH,
+        logicalScale: Math.round((displayW / LOGICAL_BASE_W) * 1000) / 1000,
+        outDevW,
+        outDevH,
+        isExactInteger: k % RENDER_SCALE === 0,
+      };
+    }
+    return makeFit();
+  }
 
   if (mode === 'integer') {
     if (devWellW >= RENDER_W && devWellH >= RENDER_H) {
