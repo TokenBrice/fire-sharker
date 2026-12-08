@@ -58,7 +58,7 @@ export type ActiveHuskKind = Exclude<HuskKind, 'none'>;
 
 export type DebrisKind = 'girder' | 'armor_plate' | 'hull_shard' | 'turret_cap';
 
-export type WaterFxKind = 'geyser' | 'ripple' | 'slag_splash';
+export type WaterFxKind = 'geyser' | 'ripple' | 'slag_splash' | 'splash_sm';
 
 export type SteamArcKind = 'steam_jet' | 'electric_arc';
 
@@ -176,6 +176,8 @@ export interface EnemyMuzzleFlashFx {
   ageTicks: number;
   /** Strictly `<= 4` ticks (brief amber flash at barrel tip). */
   maxTicks: number;
+  /** True for heavy salvos / heavy units (selects large v0.8 3-frame muzzle sprite). */
+  large?: boolean;
 }
 
 export interface RecoilState {
@@ -361,7 +363,7 @@ export interface LivingWorldVfxSink {
     coreColor: number,
     maxTicks: number,
   ): void;
-  spawnEnemyMuzzle(x: number, y: number, dirX: number, dirY: number, maxTicks?: number): void;
+  spawnEnemyMuzzle(x: number, y: number, dirX: number, dirY: number, maxTicks?: number, large?: boolean): void;
   spawnBossShockwaveRing(x: number, y: number, maxRadius: number, maxTicks: number, color: number, delayTicks?: number): void;
   spawnCallout(
     text: string,
@@ -1148,7 +1150,8 @@ export class LivingWorldSystem {
 
     const surface = this.sampler.sampleSurface(x, y, scrollPx);
     if (surface === 'water') {
-      if (biome.waterKillGeysers) {
+      const emitWater = biome.waterKillGeysers || isV8ArtEnabled();
+      if (emitWater) {
         this.emitWaterGeyserAndRipple(x, y, scrollPx);
       }
       if (isV8ArtEnabled()) {
@@ -1157,7 +1160,7 @@ export class LivingWorldSystem {
       }
       return {
         surface,
-        waterKill: biome.waterKillGeysers,
+        waterKill: emitWater,
         slagSplash: false,
         spawnCrater: false,
         huskKind: 'none',
@@ -1569,7 +1572,7 @@ export class LivingWorldSystem {
       const originY = grp.sumY / grp.count / FX_SCALE;
       const tipX = originX + dirX * 6;
       const tipY = originY + dirY * 6;
-      this.sink.spawnEnemyMuzzle(tipX, tipY, dirX, dirY, ENEMY_MUZZLE_MAX_TICKS);
+      this.sink.spawnEnemyMuzzle(tipX, tipY, dirX, dirY, ENEMY_MUZZLE_MAX_TICKS, grp.count >= 3);
 
       // Emit 1–2 dark-brass casings ejecting laterally from the breech.
       const casingCount = this.sink.rand() < 0.5 ? 1 : 2;
@@ -2427,16 +2430,18 @@ export class LivingWorldSystem {
         h.active = false;
         continue;
       }
-      if (!h.sinking && (h.ageTicks + h.smokePhase) % 18 === 0 && screenY >= -20) {
+      const v8Art = isV8ArtEnabled();
+      const smokeCadence = v8Art ? (h.ageTicks < 240 ? 10 : 16) : 18;
+      if (!h.sinking && (h.ageTicks + h.smokePhase) % smokeCadence === 0 && screenY >= -20) {
         this.sink.spawnSmokePuff(
           h.x + this.srand() * 3,
           h.y - 2,
           0.12 + this.srand() * 0.15,
           -0.3 - this.sink.rand() * 0.2,
-          8 + Math.round(this.sink.rand() * 3),
+          v8Art && h.ageTicks < 240 ? 10 + Math.round(this.sink.rand() * 3) : 8 + Math.round(this.sink.rand() * 3),
           Math.min(HUSK_SMOKE_MAX_ALPHA, 0.45 + this.sink.rand() * 0.15),
           this.sink.rand() < 0.5 ? V03_LIVING.smokeDeep : V03_LIVING.smokeMid,
-          28,
+          v8Art ? 32 : 28,
           h.scrollAtSpawnPx,
         );
       }

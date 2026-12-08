@@ -43,6 +43,49 @@ const EXP_CRIMSON = 0x8a2210; // deep crimson ember
 const EXP_ASH = 0x68504a; // lit warm charcoal ash (top-left highlight on smoke)
 const EXP_SMOKE = 0x3b2c2e; // mid dark crimson-charcoal smoke body
 const EXP_DARK = 0x1a1319; // deepest charcoal shadow / shadow-side rim
+const SMOKE_HI = 0x8a756f; // warm ash top-left highlight crest on dense smoke
+
+// Stage 2 opaque ground crater palette (3 dark colours, ΔV >= 0.25 vs grass/sand/dirt/tarmac).
+const CRATER_PIT = 0x0b090e; // V = 0.055 — deep black-charcoal blast pit
+const CRATER_SOOT = 0x1c1416; // V = 0.110 — scorched soot basin & ragged rim
+const CRATER_EMBER = 0x3b1812; // V = 0.231 — Fire Shark scorched crimson-rust lip (never magenta)
+
+// Stage 2 water aftermath & splash palette (matches assets/palettes/classic_s2.json sea + steel debris).
+const OUTLINE_DARK = 0x0b0d1a; // shared selective shadow outline
+const SLICK_OIL = 0x102042; // dark oil sheen on water
+const SEA_MID = 0x1f4aa8; // deep azure column base
+const SEA_LIT = 0x3f7ad8; // lit wave body
+const SEA_SPRAY = 0x63a0e8; // bright water spray
+const SEA_FOAM = 0xbfe3f5; // luminous surf foam
+const SEA_WHITE = 0xffffff; // crisp splash crest
+
+// Debris material ramps from assets/palettes/units.json (steel, olive, dark_metal, livery_red).
+const DEB_STEEL_DARK = 0x38445a;
+const DEB_STEEL_MID = 0x62728a;
+const DEB_STEEL_LIT = 0x93a4b8;
+const DEB_STEEL_HI = 0xd0dce8;
+const DEB_OLIVE_DARK = 0x34421e;
+const DEB_OLIVE_MID = 0x52642c;
+const DEB_OLIVE_LIT = 0x7a8c40;
+const DEB_DARK_MID = 0x22262e;
+const DEB_DARK_LIT = 0x5a6270;
+const DEB_RED_MID = 0xb8202a;
+const DEB_RED_LIT = 0xe2483a;
+
+// Electric Aqua-Cyan spread bolt palette (measured OKLab ΔE winner across grass/sea/sand/tarmac/bullets/flamer).
+// Raw ΔE: grass 18.2, sea 25.9, sand 18.5, tarmac 37.0, magenta bullets 46.5, flamer 22.9; CVD bullet ΔE >= 13.7.
+const SPREAD_RIM = OUTLINE_DARK; // #0b0d1a — thin selective lower-right dark rim
+const SPREAD_DEEP = 0x005264; // deep shadow teal (crisp upper-left edge & tail shadow)
+const SPREAD_MID = 0x00aba8; // rich saturated teal-aqua body shadow
+const SPREAD_BODY = 0x00f5e4; // vivid electric aqua body (H=176°, S=1.0, V=0.96)
+const SPREAD_HOT = 0xa8fff6; // bright aqua-white inner rim around core
+const SPREAD_WHITE = 0xffffff; // tight pure white-hot core streak
+
+// Overpressure hot-gold spread variant (`ham2_spread_overpressure`).
+const SPREAD_HOT_DEEP = 0x8a4808;
+const SPREAD_HOT_MID = 0xe89614;
+const SPREAD_HOT_BODY = 0xffdc38;
+const SPREAD_HOT_CREAM = 0xfff7c4;
 
 export const V8_FLAMER_THIN_IDS = [
   'v8_shot_flamer_thin_0',
@@ -172,6 +215,185 @@ export const V8_EXP_LG_IDS = [
   'v8_fx_exp_lg_11',
 ] as const;
 
+// Stage 2 Ground & Water Aftermath
+export const V8_CRATER_IDS = [
+  'v8_crater_12',
+  'v8_crater_20',
+  'v8_crater_28',
+  'v8_crater_40',
+] as const;
+
+export const V8_WATER_SLICK_IDS = [
+  'v8_water_slick_20',
+  'v8_water_slick_28',
+  'v8_water_slick_40',
+] as const;
+
+// 4-frame Fire (12×14) & 4-frame Pixel-Art Smoke Puffs (2 sizes: 12×12, 20×20)
+export const V8_FIRE_IDS = [
+  'v8_fx_fire_0',
+  'v8_fx_fire_1',
+  'v8_fx_fire_2',
+  'v8_fx_fire_3',
+] as const;
+
+export const V8_SMOKE_SM_IDS = [
+  'v8_fx_smoke_sm_0',
+  'v8_fx_smoke_sm_1',
+  'v8_fx_smoke_sm_2',
+  'v8_fx_smoke_sm_3',
+] as const;
+
+export const V8_SMOKE_LG_IDS = [
+  'v8_fx_smoke_lg_0',
+  'v8_fx_smoke_lg_1',
+  'v8_fx_smoke_lg_2',
+  'v8_fx_smoke_lg_3',
+] as const;
+
+// Sprite-based Small FX: Enemy Muzzles (3f × 2 sizes), Sparks, Hit Flash, Debris (4 types × 4f), Shockwave (5f), Water Splash & Ripple
+export const V8_ENEMY_MUZZLE_SM_IDS = [
+  'v8_fx_enemy_muzzle_sm_0',
+  'v8_fx_enemy_muzzle_sm_1',
+  'v8_fx_enemy_muzzle_sm_2',
+] as const;
+
+export const V8_ENEMY_MUZZLE_LG_IDS = [
+  'v8_fx_enemy_muzzle_lg_0',
+  'v8_fx_enemy_muzzle_lg_1',
+  'v8_fx_enemy_muzzle_lg_2',
+] as const;
+
+export const V8_SPARK_IDS = [
+  'v8_fx_spark_sm',
+  'v8_fx_spark_lg',
+] as const;
+
+export const V8_HIT_FLASH_IDS = [
+  'v8_fx_hit_flash_0',
+  'v8_fx_hit_flash_1',
+  'v8_fx_hit_flash_2',
+] as const;
+
+export const V8_DEBRIS_PLATE_IDS = [
+  'v8_fx_debris_plate_0',
+  'v8_fx_debris_plate_1',
+  'v8_fx_debris_plate_2',
+  'v8_fx_debris_plate_3',
+] as const;
+
+export const V8_DEBRIS_GIRDER_IDS = [
+  'v8_fx_debris_girder_0',
+  'v8_fx_debris_girder_1',
+  'v8_fx_debris_girder_2',
+  'v8_fx_debris_girder_3',
+] as const;
+
+export const V8_DEBRIS_SHARD_IDS = [
+  'v8_fx_debris_shard_0',
+  'v8_fx_debris_shard_1',
+  'v8_fx_debris_shard_2',
+  'v8_fx_debris_shard_3',
+] as const;
+
+export const V8_DEBRIS_CAP_IDS = [
+  'v8_fx_debris_cap_0',
+  'v8_fx_debris_cap_1',
+  'v8_fx_debris_cap_2',
+  'v8_fx_debris_cap_3',
+] as const;
+
+export const V8_SHOCKWAVE_IDS = [
+  'v8_fx_shockwave_0',
+  'v8_fx_shockwave_1',
+  'v8_fx_shockwave_2',
+  'v8_fx_shockwave_3',
+  'v8_fx_shockwave_4',
+] as const;
+
+export const V8_WATER_SPLASH_SM_IDS = [
+  'v8_fx_water_splash_sm_0',
+  'v8_fx_water_splash_sm_1',
+  'v8_fx_water_splash_sm_2',
+  'v8_fx_water_splash_sm_3',
+] as const;
+
+export const V8_WATER_SPLASH_LG_IDS = [
+  'v8_fx_water_splash_lg_0',
+  'v8_fx_water_splash_lg_1',
+  'v8_fx_water_splash_lg_2',
+  'v8_fx_water_splash_lg_3',
+  'v8_fx_water_splash_lg_4',
+  'v8_fx_water_splash_lg_5',
+] as const;
+
+export const V8_WATER_RIPPLE_IDS = [
+  'v8_fx_water_ripple_0',
+  'v8_fx_water_ripple_1',
+  'v8_fx_water_ripple_2',
+  'v8_fx_water_ripple_3',
+] as const;
+
+// Player Default Spread Shot (`wpn_spread`, 3-frame pulse, chunky solid Electric Aqua bolts)
+export const V8_SPREAD_CENTER_IDS = {
+  1: ['v8_shot_spread_lv1_0', 'v8_shot_spread_lv1_1', 'v8_shot_spread_lv1_2'],
+  2: ['v8_shot_spread_lv2_0', 'v8_shot_spread_lv2_1', 'v8_shot_spread_lv2_2'],
+  3: ['v8_shot_spread_lv3_0', 'v8_shot_spread_lv3_1', 'v8_shot_spread_lv3_2'],
+  4: ['v8_shot_spread_lv4_0', 'v8_shot_spread_lv4_1', 'v8_shot_spread_lv4_2'],
+  5: ['v8_shot_spread_lv5_0', 'v8_shot_spread_lv5_1', 'v8_shot_spread_lv5_2'],
+  6: ['v8_shot_spread_lv6_0', 'v8_shot_spread_lv6_1', 'v8_shot_spread_lv6_2'],
+} as const;
+
+export const V8_SPREAD_SIDE_IDS = {
+  1: ['v8_shot_spread_side_lv1_0', 'v8_shot_spread_side_lv1_1', 'v8_shot_spread_side_lv1_2'],
+  2: ['v8_shot_spread_side_lv2_0', 'v8_shot_spread_side_lv2_1', 'v8_shot_spread_side_lv2_2'],
+  3: ['v8_shot_spread_side_lv3_0', 'v8_shot_spread_side_lv3_1', 'v8_shot_spread_side_lv3_2'],
+  4: ['v8_shot_spread_side_lv4_0', 'v8_shot_spread_side_lv4_1', 'v8_shot_spread_side_lv4_2'],
+  5: ['v8_shot_spread_side_lv5_0', 'v8_shot_spread_side_lv5_1', 'v8_shot_spread_side_lv5_2'],
+  6: ['v8_shot_spread_side_lv6_0', 'v8_shot_spread_side_lv6_1', 'v8_shot_spread_side_lv6_2'],
+} as const;
+
+export const V8_SPREAD_CRESCENT_LO_IDS = [
+  'v8_shot_spread_crescent_lo_0',
+  'v8_shot_spread_crescent_lo_1',
+  'v8_shot_spread_crescent_lo_2',
+] as const;
+
+export const V8_SPREAD_CRESCENT_HI_IDS = [
+  'v8_shot_spread_crescent_hi_0',
+  'v8_shot_spread_crescent_hi_1',
+  'v8_shot_spread_crescent_hi_2',
+] as const;
+
+export const V8_SPREAD_HOT_IDS = [
+  'v8_shot_spread_hot_0',
+  'v8_shot_spread_hot_1',
+  'v8_shot_spread_hot_2',
+] as const;
+
+export const V8_SPREAD_FLAK_IDS = [
+  'v8_shot_spread_flak_0',
+  'v8_shot_spread_flak_1',
+] as const;
+
+export const V8_SPREAD_MUZZLE_T1_IDS = [
+  'v8_fx_muzzle_spread_t1_0',
+  'v8_fx_muzzle_spread_t1_1',
+  'v8_fx_muzzle_spread_t1_2',
+] as const;
+
+export const V8_SPREAD_MUZZLE_T2_IDS = [
+  'v8_fx_muzzle_spread_t2_0',
+  'v8_fx_muzzle_spread_t2_1',
+  'v8_fx_muzzle_spread_t2_2',
+] as const;
+
+export const V8_SPREAD_MUZZLE_T3_IDS = [
+  'v8_fx_muzzle_spread_t3_0',
+  'v8_fx_muzzle_spread_t3_1',
+  'v8_fx_muzzle_spread_t3_2',
+] as const;
+
 export const V8_FX_SPRITE_IDS = [
   ...V8_FLAMER_THIN_IDS,
   ...V8_FLAMER_MED_IDS,
@@ -187,6 +409,42 @@ export const V8_FX_SPRITE_IDS = [
   ...V8_EXP_SM_IDS,
   ...V8_EXP_MD_IDS,
   ...V8_EXP_LG_IDS,
+  ...V8_CRATER_IDS,
+  ...V8_WATER_SLICK_IDS,
+  ...V8_FIRE_IDS,
+  ...V8_SMOKE_SM_IDS,
+  ...V8_SMOKE_LG_IDS,
+  ...V8_ENEMY_MUZZLE_SM_IDS,
+  ...V8_ENEMY_MUZZLE_LG_IDS,
+  ...V8_SPARK_IDS,
+  ...V8_HIT_FLASH_IDS,
+  ...V8_DEBRIS_PLATE_IDS,
+  ...V8_DEBRIS_GIRDER_IDS,
+  ...V8_DEBRIS_SHARD_IDS,
+  ...V8_DEBRIS_CAP_IDS,
+  ...V8_SHOCKWAVE_IDS,
+  ...V8_WATER_SPLASH_SM_IDS,
+  ...V8_WATER_SPLASH_LG_IDS,
+  ...V8_WATER_RIPPLE_IDS,
+  ...V8_SPREAD_CENTER_IDS[1],
+  ...V8_SPREAD_CENTER_IDS[2],
+  ...V8_SPREAD_CENTER_IDS[3],
+  ...V8_SPREAD_CENTER_IDS[4],
+  ...V8_SPREAD_CENTER_IDS[5],
+  ...V8_SPREAD_CENTER_IDS[6],
+  ...V8_SPREAD_SIDE_IDS[1],
+  ...V8_SPREAD_SIDE_IDS[2],
+  ...V8_SPREAD_SIDE_IDS[3],
+  ...V8_SPREAD_SIDE_IDS[4],
+  ...V8_SPREAD_SIDE_IDS[5],
+  ...V8_SPREAD_SIDE_IDS[6],
+  ...V8_SPREAD_CRESCENT_LO_IDS,
+  ...V8_SPREAD_CRESCENT_HI_IDS,
+  ...V8_SPREAD_HOT_IDS,
+  ...V8_SPREAD_FLAK_IDS,
+  ...V8_SPREAD_MUZZLE_T1_IDS,
+  ...V8_SPREAD_MUZZLE_T2_IDS,
+  ...V8_SPREAD_MUZZLE_T3_IDS,
 ] as const;
 
 export type V8FxSpriteId = (typeof V8_FX_SPRITE_IDS)[number];
@@ -928,6 +1186,887 @@ function paintV8Explosion1x(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 3. Stage 2 Ground Aftermath — Opaque Craters (12/20/28/40) & Water Oil Slicks
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Paint an opaque 3-colour Toaplan scorched ember crater (`12/20/28/40` logical px).
+ * Pass 2: chunky irregular Fire Shark blast oval (no starfish symmetry!) with deep charcoal pit,
+ * scorched soot basin, scattered warm dark crimson-rust ember flecks, and jagged outer scorch teeth.
+ */
+function paintV8Crater1x(px: Px2x, size: 12 | 20 | 28 | 40): void {
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const maxR = size * 0.44;
+  const seed = size * 0.61;
+
+  // Build an organic, lumpy multi-lobe silhouette (main crater + 2 asymmetric sub-lobes, never a regular star)
+  const subLobes: readonly (readonly [number, number, number, number])[] = [
+    [0, 0, maxR * 0.96, maxR * 0.88],
+    [-maxR * 0.24, -maxR * 0.16, maxR * 0.62, maxR * 0.54],
+    [maxR * 0.22, maxR * 0.2, maxR * 0.6, maxR * 0.52],
+    [maxR * 0.26, -maxR * 0.14, maxR * 0.44, maxR * 0.48],
+  ];
+
+  // 1. Outer jagged soot blast silhouette
+  const mask = new Uint8Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x + 0.5 - cx;
+      const dy = y + 0.5 - cy;
+      let inside = false;
+      for (const [lx, ly, rx, ry] of subLobes) {
+        const vx = dx - lx;
+        const vy = dy - ly;
+        const a = Math.atan2(vy, vx);
+        const jag = 1.0 + 0.08 * Math.sin(a * 7 + seed) + 0.06 * Math.cos(a * 11 - seed * 1.4);
+        if ((vx * vx) / ((rx * jag) ** 2) + (vy * vy) / ((ry * jag) ** 2) <= 1.0) {
+          inside = true;
+          break;
+        }
+      }
+      if (!inside) continue;
+      mask[y * size + x] = 1;
+      px.set(x, y, CRATER_SOOT, 255);
+    }
+  }
+
+  // 2. Warm dark crimson-rust scorched inner basin rim (catches bottom-right concave wall + jagged scorch clusters)
+  fillEllipse(px, cx + maxR * 0.06, cy + maxR * 0.06, maxR * 0.72, maxR * 0.64, CRATER_EMBER);
+  fillEllipse(px, cx - maxR * 0.14, cy + maxR * 0.14, maxR * 0.48, maxR * 0.42, CRATER_EMBER);
+
+  // 3. Deep charred pit shifted slightly top-left inside the concave rim (top-left light leaves SE inner lip glowing dark rust)
+  fillEllipse(px, cx - maxR * 0.06, cy - maxR * 0.06, maxR * 0.56, maxR * 0.5, CRATER_PIT);
+  fillEllipse(px, cx + maxR * 0.12, cy + maxR * 0.08, maxR * 0.34, maxR * 0.3, CRATER_PIT);
+
+  // 4. Sculpted Fire Shark style scorched ember flecks & radial blast soot chunks
+  const clusterCount = size >= 40 ? 11 : size >= 28 ? 8 : size >= 20 ? 5 : 3;
+  for (let i = 0; i < clusterCount; i++) {
+    const ang = (i / clusterCount) * Math.PI * 2 + 0.28 + (i % 3) * 0.21;
+    const rad = maxR * (0.44 + (i % 2) * 0.28);
+    const fx = cx + Math.cos(ang) * rad;
+    const fy = cy + Math.sin(ang) * rad;
+    const r = size >= 28 ? 1.65 : 1.15;
+    fillEllipse(px, fx, fy, r, r * 0.85, i % 3 === 0 ? CRATER_PIT : CRATER_EMBER);
+  }
+  // Crisp 2×2 scorched blast-ejecta specks just outside the jagged lip on large craters (Fire Shark ground scarring)
+  if (size >= 28) {
+    const ejectaAngles = [-2.4, -0.7, 0.9, 2.3];
+    for (let i = 0; i < ejectaAngles.length; i++) {
+      const a = ejectaAngles[i]!;
+      const er = maxR * 0.94;
+      const ex = Math.round(cx + Math.cos(a) * er);
+      const ey = Math.round(cy + Math.sin(a) * er);
+      if (ex >= 1 && ex < size - 2 && ey >= 1 && ey < size - 2) {
+        mask[ey * size + ex] = 1;
+        mask[ey * size + ex + 1] = 1;
+        mask[(ey + 1) * size + ex] = 1;
+        px.set(ex, ey, CRATER_SOOT, 255);
+        px.set(ex + 1, ey, CRATER_SOOT, 255);
+        px.set(ex, ey + 1, CRATER_PIT, 255);
+      }
+    }
+  }
+
+  // Clip strictly to the jagged outer crater mask and enforce ragged dark soot outer lip
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = y * size + x;
+      if (mask[idx] === 0) {
+        const o = idx * 4;
+        px.rgba[o] = 0;
+        px.rgba[o + 1] = 0;
+        px.rgba[o + 2] = 0;
+        px.rgba[o + 3] = 0;
+        continue;
+      }
+      const nUp = y > 0 && mask[idx - size]! > 0;
+      const nDn = y + 1 < size && mask[idx + size]! > 0;
+      const nLt = x > 0 && mask[idx - 1]! > 0;
+      const nRt = x + 1 < size && mask[idx + 1]! > 0;
+      if (!nUp || !nDn || !nLt || !nRt) {
+        px.set(x, y, !nDn || !nRt ? CRATER_PIT : CRATER_SOOT, 255);
+      }
+    }
+  }
+  pruneOrphans(px);
+}
+
+/**
+ * Paint a persistent water-kill aftermath decal (`20/28/40` logical px):
+ * Pass 2: asymmetric swirling dark oil slick + broken concentric surf ripple + angled charred wreckage planks.
+ */
+function paintV8WaterSlick1x(px: Px2x, size: 20 | 28 | 40): void {
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const maxR = size * 0.46;
+
+  // 1. Asymmetric swirling dark oil sheen (elongated diagonally, zero symmetrical face look!)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x + 0.5 - cx;
+      const dy = y + 0.5 - cy;
+      // Rotate coordinates 28° for an organic drifting current slick
+      const rx = dx * 0.88 + dy * 0.47;
+      const ry = -dx * 0.47 + dy * 0.88;
+      const d = Math.hypot(rx * 0.86, ry * 1.18);
+      const ang = Math.atan2(ry, rx);
+      const oilR = maxR * (0.58 + 0.14 * Math.sin(ang * 2 + 0.5) + 0.08 * Math.cos(ang * 5 - 0.8));
+      if (d <= oilR * 0.55) {
+        px.set(x, y, OUTLINE_DARK, 215);
+      } else if (d <= oilR) {
+        px.set(x, y, SLICK_OIL, 185);
+      }
+
+      // 2. Broken concentric surf foam ripple ring around the slick
+      const ringD = Math.hypot(dx, dy);
+      const rAng = Math.atan2(dy, dx);
+      const arcMask = Math.sin(rAng * 3 + 0.9) > -0.25;
+      if (arcMask && Math.abs(ringD - maxR * 0.88) <= 0.8) {
+        const isLitArc = dx + dy < -1;
+        px.set(x, y, isLitArc ? SEA_FOAM : SEA_SPRAY, isLitArc ? 230 : 185);
+      } else if (!arcMask && size >= 28 && Math.abs(ringD - maxR * 0.68) <= 0.7) {
+        px.set(x, y, SEA_SPRAY, 165);
+      }
+    }
+  }
+
+  // 3. Asymmetric drifting charred hull wreckage planks & plates (angled randomly, clear material silhouette)
+  const planks: readonly (readonly [number, number, number, number, number])[] =
+    size >= 40
+      ? [
+          [-0.3, -0.05, 7, 2, 0.25],
+          [0.24, -0.24, 5, 2, -0.7],
+          [0.08, 0.28, 6, 2, 0.55],
+          [-0.14, 0.22, 4, 2, -0.3],
+        ]
+      : size >= 28
+        ? [
+            [-0.26, -0.08, 6, 2, 0.3],
+            [0.22, 0.18, 5, 2, -0.6],
+            [0.12, -0.24, 4, 1, 0.9],
+          ]
+        : [
+            [-0.22, -0.08, 5, 2, 0.35],
+            [0.2, 0.18, 4, 1, -0.55],
+          ];
+  for (const [fx, fy, len, thick, ang] of planks) {
+    const sx = cx + fx * maxR;
+    const sy = cy + fy * maxR;
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    for (let u = -len * 0.5; u <= len * 0.5; u += 0.6) {
+      for (let v = -thick * 0.5; v <= thick * 0.5; v += 0.6) {
+        const pxX = Math.round(sx + ca * u - sa * v);
+        const pxY = Math.round(sy + sa * u + ca * v);
+        if (pxX >= 1 && pxX < size - 1 && pxY >= 1 && pxY < size - 1) {
+          const isLit = v < 0;
+          px.set(pxX, pxY, isLit ? DEB_STEEL_MID : DEB_DARK_MID, 255);
+          if (pxY + 1 < size - 1 && v >= 0) px.set(pxX, pxY + 1, OUTLINE_DARK, 255);
+        }
+      }
+    }
+  }
+  pruneOrphans(px);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 4. 4-Frame Burning Fire (12×14) & 4-Frame Pixel-Art Smoke Puffs (12×12, 20×20)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Paint one of 4 looping pixel-art wreck/crater/damage fire frames (`12×14`, anchor `[0.5, 0.85]`). */
+function paintV8Fire1x(px: Px2x, frame: number): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const baseY = h - 3;
+  const ph = (frame / 4) * Math.PI * 2;
+
+  const swayMain = Math.sin(ph) * 1.4;
+  const swayLeft = Math.cos(ph + 0.6) * 1.1;
+  const swayRight = Math.sin(ph + 1.8) * 1.0;
+
+  // Outer crimson-red base & 3 licking flame tongues
+  fillEllipse(px, cx, baseY, 4.1, 2.7, FLAME_RED);
+  fillFlameTongue(px, cx - 2.1, baseY - 0.5, -Math.PI * 0.56 + swayLeft * 0.14, 5.2 + Math.sin(ph) * 0.9, 1.9, FLAME_RED);
+  fillFlameTongue(px, cx + 2.1, baseY - 0.5, -Math.PI * 0.44 + swayRight * 0.14, 4.8 + Math.cos(ph) * 0.8, 1.8, FLAME_RED);
+  fillFlameTongue(px, cx + swayMain * 0.25, baseY - 1.0, -Math.PI * 0.5 + swayMain * 0.15, 7.8 + Math.sin(ph * 1.0) * 1.1, 2.6, FLAME_RED);
+
+  // Mid orange-vermilion body
+  fillEllipse(px, cx, baseY - 0.4, 3.3, 2.3, FLAME_VERMILION);
+  fillFlameTongue(px, cx + swayMain * 0.22, baseY - 1.0, -Math.PI * 0.5 + swayMain * 0.14, 6.2 + Math.sin(ph) * 0.9, 2.1, FLAME_ORANGE);
+  fillFlameTongue(px, cx - 1.6, baseY - 0.6, -Math.PI * 0.55 + swayLeft * 0.12, 3.6, 1.3, FLAME_ORANGE);
+  fillFlameTongue(px, cx + 1.6, baseY - 0.6, -Math.PI * 0.45 + swayRight * 0.12, 3.4, 1.2, FLAME_ORANGE);
+
+  // Bright solar yellow & white-cream core (with additive emissive)
+  fillEllipse(px, cx - 0.1, baseY - 0.7, 2.4, 2.1, FLAME_YELLOW, 150);
+  fillFlameTongue(px, cx + swayMain * 0.16, baseY - 1.1, -Math.PI * 0.5 + swayMain * 0.1, 3.9, 1.4, FLAME_YELLOW, 145);
+  fillEllipse(px, cx - 0.1, baseY - 0.6, 1.45, 1.5, FLAME_CREAM, 215);
+  fillEllipse(px, cx, baseY - 0.4, 0.9, 0.95, FLAME_WHITE, 250);
+
+  applySelectiveRim(px, FLAME_RIM, FLAME_DEEP);
+
+  // Detached rising glowing ember lick on top (loops cleanly across 4 frames)
+  const sparkX = Math.round(cx + Math.sin(ph + 0.9) * 2.1);
+  const sparkY = Math.max(1, Math.round(2.5 - (frame % 2) * 1.1));
+  if (sparkX >= 1 && sparkX < w - 1 && sparkY >= 1 && sparkY < h - 1) {
+    px.set(sparkX, sparkY, FLAME_YELLOW, 255);
+    px.set(sparkX, sparkY + 1, FLAME_ORANGE, 255);
+    px.setEmissive(sparkX, sparkY, FLAME_YELLOW, 200);
+  }
+  pruneOrphans(px);
+}
+
+/** Paint one of 4 chunky flat-shaded pixel-art smoke puff frames (`12×12` small or `20×20` large). Pass 2: natural cumulus curls, no donut hole! */
+function paintV8SmokePuff1x(px: Px2x, frame: number, large: boolean): void {
+  const s = px.w;
+  const cx = s * 0.5;
+  const cy = s * 0.5;
+  const r = large ? 4.8 : 2.9;
+
+  // 4-frame puff progression: tight emerging puff -> full billowing cumulus -> curling diagonal plume -> 2 cohesive drifting wisps
+  const lobes: readonly (readonly [number, number, number])[] =
+    frame === 0
+      ? [
+          [0, 0.4, r * 0.92],
+          [-r * 0.42, 0.05, r * 0.68],
+          [r * 0.4, -0.22, r * 0.6],
+        ]
+      : frame === 1
+        ? [
+            [-r * 0.12, -r * 0.14, r * 1.1],
+            [-r * 0.65, r * 0.22, r * 0.84],
+            [r * 0.6, -0.2, r * 0.78],
+            [r * 0.18, r * 0.52, r * 0.76],
+          ]
+        : frame === 2
+          ? [
+              [-r * 0.62, -r * 0.42, r * 0.96],
+              [r * 0.36, -r * 0.36, r * 0.82],
+              [-r * 0.56, r * 0.32, r * 0.72],
+              [r * 0.48, r * 0.46, r * 0.76],
+            ]
+          : [
+              [-r * 0.58, -r * 0.46, r * 0.78],
+              [-r * 0.14, -r * 0.56, r * 0.56],
+              [r * 0.54, r * 0.36, r * 0.7],
+              [r * 0.14, r * 0.56, r * 0.52],
+            ];
+
+  // Shadow underside (bottom-right)
+  for (const [lx, ly, lr] of lobes) {
+    fillEllipse(px, cx + lx + 0.6, cy + ly + 0.7, lr, lr * 0.95, EXP_DARK);
+  }
+  // Mid charcoal soot mass
+  for (const [lx, ly, lr] of lobes) {
+    fillEllipse(px, cx + lx - 0.15, cy + ly - 0.15, lr * 0.88, lr * 0.84, EXP_SMOKE);
+  }
+  // Top-left warm ash highlight
+  for (const [lx, ly, lr] of lobes) {
+    fillEllipse(px, cx + lx - lr * 0.26, cy + ly - lr * 0.28, lr * 0.6, lr * 0.56, EXP_ASH);
+    if (frame <= 1 && lr >= 2.2) {
+      fillEllipse(px, cx + lx - lr * 0.36, cy + ly - lr * 0.38, lr * 0.3, lr * 0.28, SMOKE_HI);
+    }
+  }
+  // Pass 3: organic C-shaped outer curl notch on frame 2 (zero center donut hole!)
+  if (frame === 2) {
+    eraseDisc(px, cx + r * 0.68, cy + r * 0.04, r * 0.42);
+  }
+  applySelectiveRim(px, EXP_DARK, EXP_SMOKE);
+  pruneOrphans(px);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 5. Sprite-Based Small FX: Enemy Muzzles, Streak Sparks, Debris, Shockwave, Water
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Paint 3-frame directional enemy muzzle flash (`10×12` small or `16×20` large, anchor `[0.5, 0.85]`).
+ * Authored pointing UP (`-Y`) so `rotation = Math.atan2(dirY, dirX) + Math.PI / 2` aligns to shot direction.
+ * Strictly warm amber-gold/orange/white (ZERO magenta so it never imitates enemy bullets).
+ */
+function paintV8EnemyMuzzle1x(px: Px2x, frame: number, large: boolean): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const baseY = h - 2.2;
+  const scale = large ? 1.0 : 0.62;
+
+  if (frame === 0) {
+    // Frame 0: intense blazing starburst + short forward cone
+    fillEllipse(px, cx, baseY - 2.2 * scale, 4.6 * scale, 3.8 * scale, FLAME_ORANGE, 180);
+    fillFlameTongue(px, cx, baseY - 1.5 * scale, -Math.PI * 0.5, 11 * scale, 2.8 * scale, FLAME_ORANGE, 175);
+    fillFlameTongue(px, cx, baseY - 1.5 * scale, -Math.PI * 0.78, 6.2 * scale, 1.8 * scale, FLAME_ORANGE, 140);
+    fillFlameTongue(px, cx, baseY - 1.5 * scale, -Math.PI * 0.22, 6.2 * scale, 1.8 * scale, FLAME_ORANGE, 140);
+    fillFlameTongue(px, cx, baseY - 1.5 * scale, -Math.PI * 0.5, 8.2 * scale, 2.0 * scale, FLAME_YELLOW, 220);
+    fillEllipse(px, cx, baseY - 2.0 * scale, 3.0 * scale, 2.6 * scale, FLAME_CREAM, 245);
+    fillEllipse(px, cx, baseY - 1.8 * scale, 1.8 * scale, 1.7 * scale, FLAME_WHITE, 255);
+  } else if (frame === 1) {
+    // Frame 1: elongated arcade trident flash with twin side blast ears
+    fillFlameTongue(px, cx, baseY - 1.0 * scale, -Math.PI * 0.5, 14.5 * scale, 2.9 * scale, FLAME_RED);
+    fillFlameTongue(px, cx - 1.4 * scale, baseY - 1.5 * scale, -Math.PI * 0.84, 6.8 * scale, 1.8 * scale, FLAME_RED);
+    fillFlameTongue(px, cx + 1.4 * scale, baseY - 1.5 * scale, -Math.PI * 0.16, 6.8 * scale, 1.8 * scale, FLAME_RED);
+    fillFlameTongue(px, cx, baseY - 1.2 * scale, -Math.PI * 0.5, 11.8 * scale, 2.2 * scale, FLAME_ORANGE, 130);
+    fillFlameTongue(px, cx, baseY - 1.4 * scale, -Math.PI * 0.5, 8.5 * scale, 1.6 * scale, FLAME_YELLOW, 200);
+    fillEllipse(px, cx, baseY - 2.4 * scale, 1.9 * scale, 2.4 * scale, FLAME_CREAM, 235);
+    fillEllipse(px, cx, baseY - 2.0 * scale, 1.0 * scale, 1.2 * scale, FLAME_WHITE, 250);
+  } else {
+    // Frame 2: tapering hot ember tail (keep bright inner streak crisp on small size)
+    fillFlameTongue(px, cx, baseY - 2.2 * scale, -Math.PI * 0.5, 10.5 * scale, Math.max(1.6, 2.2 * scale), FLAME_RED);
+    fillFlameTongue(px, cx, baseY - 2.5 * scale, -Math.PI * 0.5, 7.2 * scale, Math.max(1.2, 1.5 * scale), FLAME_ORANGE, 100);
+    applySelectiveRim(px, FLAME_RIM, FLAME_DEEP);
+    fillEllipse(px, cx, baseY - 3.6 * scale, Math.max(0.85, 1.1 * scale), Math.max(1.2, 1.6 * scale), FLAME_YELLOW, 165);
+    pruneOrphans(px);
+    return;
+  }
+  applySelectiveRim(px, FLAME_RIM, FLAME_DEEP);
+  pruneOrphans(px);
+}
+
+/** Paint a short directional streak spark (`3×7` or `3×11`, tapered needle, never bullet-shaped, never magenta). */
+function paintV8SparkStreak1x(px: Px2x): void {
+  const h = px.h;
+  // Pass 3: hotter white-hot leading tip + dark crimson shadow tail edge so streaks pop even over bright sand!
+  px.set(1, 0, EXP_WHITE, 255);
+  px.setEmissive(1, 0, EXP_WHITE, 255);
+  for (let y = 1; y < h; y++) {
+    const t = y / (h - 1);
+    const coreCol = t < 0.42 ? EXP_WHITE : t < 0.72 ? EXP_YELLOW : t < 0.9 ? EXP_ORANGE : EXP_CRIMSON;
+    const wingCol = t < 0.45 ? EXP_YELLOW : t < 0.78 ? EXP_ORANGE : EXP_CRIMSON;
+    px.set(1, y, coreCol, 255);
+    if (t < 0.65) px.setEmissive(1, y, coreCol, Math.round((1 - t) * 235));
+    if (y >= 1 && y < h - 1) {
+      px.set(0, y, wingCol, 240);
+      px.set(2, y, t > 0.55 ? EXP_CRIMSON : wingCol, 240);
+    }
+  }
+}
+
+/** Paint a crisp 3-frame asymmetric warm impact hit-flash (`12×12`, replaces cyan asterisk, never bullet-shaped). */
+function paintV8HitFlash1x(px: Px2x, frame: number): void {
+  const cx = 6;
+  const cy = 6;
+  if (frame === 0) {
+    // Sharp diagonal cross-slash + bright core
+    const dirs: readonly (readonly [number, number, number])[] = [
+      [-2.35, 5.2, 1.3],
+      [-0.75, 4.6, 1.1],
+      [0.82, 5.0, 1.2],
+      [2.42, 4.4, 1.1],
+    ];
+    for (const [a, len, r] of dirs) fillFlameTongue(px, cx, cy, a, len, r, FLAME_ORANGE, 170);
+    for (const [a, len, r] of dirs) fillFlameTongue(px, cx, cy, a, len * 0.72, r * 0.75, FLAME_YELLOW, 225);
+    fillEllipse(px, cx, cy, 2.2, 2.2, FLAME_WHITE, 255);
+  } else if (frame === 1) {
+    const dirs: readonly (readonly [number, number, number])[] = [
+      [-2.35, 4.2, 1.0],
+      [-0.75, 3.8, 0.9],
+      [0.82, 4.0, 1.0],
+      [2.42, 3.6, 0.9],
+    ];
+    for (const [a, len, r] of dirs) fillFlameTongue(px, cx, cy, a, len, r, FLAME_RED);
+    for (const [a, len, r] of dirs) fillFlameTongue(px, cx, cy, a, len * 0.65, r * 0.7, FLAME_YELLOW, 180);
+    fillEllipse(px, cx, cy, 1.5, 1.5, FLAME_CREAM, 220);
+  } else {
+    // 4 tiny flying outer amber sparks (hollow center)
+    const pts: readonly (readonly [number, number])[] = [
+      [2, 2],
+      [9, 3],
+      [3, 9],
+      [9, 9],
+    ];
+    for (const [x, y] of pts) {
+      const ix = x < 6 ? 1 : -1;
+      px.set(x, y, FLAME_RED, 255);
+      px.set(x + ix, y, FLAME_ORANGE, 255);
+      px.set(x + ix, y + (y < 6 ? 1 : -1), FLAME_YELLOW, 255);
+    }
+  }
+  pruneOrphans(px);
+}
+
+/**
+ * Paint 4 tumbling frames of one of 4 distinct debris shard types (`10×10`, top-left light consistent per frame!).
+ * Types: `plate` (bent armor plate), `girder` (steel strut), `shard` (painted fuselage splinter), `cap` (turret hatch/panel).
+ */
+function paintV8Debris1x(px: Px2x, kind: 'plate' | 'girder' | 'shard' | 'cap', frame: number): void {
+  const cx = 5;
+  const cy = 5;
+  const ang = (frame / 4) * Math.PI; // 0°, 45°, 90°, 135° tumble
+
+  if (kind === 'plate') {
+    // Tumbling bent steel armor plate: foreshortens cleanly across frames 0..3
+    const ry = frame === 0 ? 3.2 : frame === 1 ? 2.2 : frame === 2 ? 1.2 : 2.4;
+    const rx = 3.8;
+    const ca = Math.cos(ang * 0.65);
+    const sa = Math.sin(ang * 0.65);
+    for (let y = 1; y < 9; y++) {
+      for (let x = 1; x < 9; x++) {
+        const dx = x + 0.5 - cx;
+        const dy = y + 0.5 - cy;
+        const lx = dx * ca + dy * sa;
+        const ly = -dx * sa + dy * ca;
+        if (Math.abs(lx) <= rx && Math.abs(ly) <= ry) {
+          const lit = dx + dy < -0.5;
+          const glint = frame === 2 && Math.abs(lx) < 2.2;
+          px.set(x, y, glint ? DEB_STEEL_HI : lit ? DEB_STEEL_LIT : DEB_STEEL_MID, 255);
+        }
+      }
+    }
+    applySelectiveRim(px, OUTLINE_DARK, DEB_STEEL_DARK);
+  } else if (kind === 'girder') {
+    // Structural steel I-beam rotating through 4 crisp angles (3–4 px thick with bright top flange)
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    for (let y = 1; y < 9; y++) {
+      for (let x = 1; x < 9; x++) {
+        const dx = x + 0.5 - cx;
+        const dy = y + 0.5 - cy;
+        const lx = dx * ca + dy * sa;
+        const ly = -dx * sa + dy * ca;
+        if (Math.abs(lx) <= 4.1 && Math.abs(ly) <= 1.75) {
+          const lit = dx + dy < 0.2;
+          px.set(x, y, Math.abs(ly) < 0.7 ? (lit ? DEB_STEEL_HI : DEB_STEEL_LIT) : lit ? DEB_STEEL_LIT : DEB_STEEL_MID, 255);
+        }
+      }
+    }
+    applySelectiveRim(px, OUTLINE_DARK, DEB_STEEL_LIT);
+  } else if (kind === 'shard') {
+    // Jagged olive/crimson painted hull splinter tumbling
+    const ca = Math.cos(ang * 1.15);
+    const sa = Math.sin(ang * 1.15);
+    for (let y = 1; y < 9; y++) {
+      for (let x = 1; x < 9; x++) {
+        const dx = x + 0.5 - cx;
+        const dy = y + 0.5 - cy;
+        const lx = dx * ca + dy * sa;
+        const ly = -dx * sa + dy * ca;
+        // Triangular jagged shard silhouette
+        if (lx >= -3.6 && lx <= 3.6 && Math.abs(ly) <= (3.6 - lx) * 0.48 + 0.5) {
+          const lit = dx + dy < -0.3;
+          const stripe = lx < -1.2;
+          px.set(
+            x,
+            y,
+            stripe ? (lit ? DEB_RED_LIT : DEB_RED_MID) : lit ? DEB_OLIVE_LIT : DEB_OLIVE_MID,
+            255,
+          );
+        }
+      }
+    }
+    applySelectiveRim(px, OUTLINE_DARK, DEB_OLIVE_DARK);
+  } else {
+    // Broken turret hatch / wheel cap flipping front -> 3/4 -> thin edge -> shadowed underside
+    const rx = frame === 2 ? 2.0 : frame === 1 || frame === 3 ? 2.8 : 3.5;
+    const ry = 3.5;
+    for (let y = 1; y < 9; y++) {
+      for (let x = 1; x < 9; x++) {
+        const dx = x + 0.5 - cx;
+        const dy = y + 0.5 - cy;
+        if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1) {
+          const lit = dx + dy < -0.4;
+          const col =
+            frame === 3
+              ? lit
+                ? DEB_DARK_LIT
+                : DEB_DARK_MID
+              : frame === 2
+                ? lit
+                  ? DEB_STEEL_HI
+                  : DEB_STEEL_MID
+                : lit
+                  ? DEB_STEEL_LIT
+                  : DEB_STEEL_MID;
+          px.set(x, y, col, 255);
+        }
+      }
+    }
+    if (frame === 0) px.set(5, 5, DEB_DARK_MID, 255); // hatch bolt center
+    applySelectiveRim(px, OUTLINE_DARK, frame === 2 ? DEB_STEEL_HI : DEB_DARK_MID);
+  }
+  pruneOrphans(px);
+}
+
+/**
+ * Paint 5-frame expanding ground/heavy-kill shockwave ring (`64×64`, 2 ticks/frame = 10 ticks).
+ * Pass 2: clean ground-perspective blast ellipse (no hexagonal wobble!), bold fiery leading ring +
+ * dark shadow rim so late dust/ember arcs remain crisp over bright sand and grass alike.
+ */
+function paintV8Shockwave1x(px: Px2x, frame: number): void {
+  const size = px.w;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const radii = [12, 18.5, 24, 27.5, 29.8] as const;
+  const widths = [3.6, 3.2, 2.6, 2.0, 1.5] as const;
+  const rMid = radii[frame]!;
+  const halfW = widths[frame]!;
+  const aspectY = 0.86; // subtle top-down ground perspective
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x + 0.5 - cx;
+      const dy = (y + 0.5 - cy) / aspectY;
+      const d = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx);
+      // Subtle organic tremor (no regular polygon ridges)
+      const wobble = 0.45 * Math.sin(ang * 3 + frame * 1.1) + 0.35 * Math.cos(ang * 7 - frame * 0.8);
+      const delta = d - (rMid + wobble);
+      if (Math.abs(delta) > halfW) continue;
+
+      // Later frames break cleanly into chunky directional shockwave arcs
+      if (frame === 3 && Math.sin(ang * 3 + 0.8) < -0.52) continue;
+      if (frame === 4 && Math.sin(ang * 4 - 0.4) < -0.05) continue;
+
+      const inner = delta < -halfW * 0.28;
+      const outer = delta > halfW * 0.42;
+      const center = Math.abs(delta) <= halfW * 0.38;
+      if (frame === 0) {
+        const col = center ? EXP_WHITE : inner ? EXP_YELLOW : outer ? EXP_RED : EXP_ORANGE;
+        px.set(x, y, col, 255);
+        px.setEmissive(x, y, col, center ? 235 : 155);
+      } else if (frame === 1) {
+        const col = center ? EXP_CREAM : inner ? EXP_ORANGE : outer ? EXP_CRIMSON : EXP_YELLOW;
+        px.set(x, y, col, 250);
+        px.setEmissive(x, y, col, center ? 165 : 95);
+      } else if (frame === 2) {
+        const col = center ? EXP_YELLOW : outer ? EXP_CRIMSON : EXP_ORANGE;
+        px.set(x, y, col, 235);
+      } else if (frame === 3) {
+        const col = center ? EXP_ORANGE : outer ? EXP_DARK : EXP_ASH;
+        px.set(x, y, col, 215);
+      } else {
+        const col = center ? EXP_ASH : outer ? EXP_DARK : EXP_SMOKE;
+        px.set(x, y, col, 180);
+      }
+    }
+  }
+  pruneOrphans(px);
+}
+
+/** Paint 4-frame compact water splash for shots/hits over water (`14×14`, anchor `[0.5, 0.75]`). */
+function paintV8WaterSplashSm1x(px: Px2x, frame: number): void {
+  const cx = 7;
+  const baseY = 10;
+  const rise = [3.5, 6.2, 7.2, 5.5][frame]!;
+  const spread = [2.2, 3.6, 4.8, 5.4][frame]!;
+
+  // Base foam ring
+  if (frame <= 2) {
+    fillEllipse(px, cx, baseY, spread, 1.7, SEA_SPRAY);
+    fillEllipse(px, cx, baseY - 0.3, spread * 0.68, 1.1, SEA_FOAM);
+  }
+  // Rising water jet & droplets
+  if (frame <= 1) {
+    fillFlameTongue(px, cx, baseY, -Math.PI * 0.5, rise, 2.0 - frame * 0.3, SEA_SPRAY);
+    fillFlameTongue(px, cx, baseY - 0.5, -Math.PI * 0.5, rise * 0.8, 1.3, SEA_FOAM);
+    fillEllipse(px, cx, baseY - rise * 0.72, 1.3, 1.3, SEA_WHITE);
+  }
+  // Side spray arcs
+  if (frame >= 1) {
+    const dropY = baseY - rise + (frame === 3 ? 2.5 : 0);
+    const lx = Math.max(1, Math.round(cx - spread * 0.85));
+    const rx = Math.min(12, Math.round(cx + spread * 0.85));
+    const dy = Math.max(1, Math.round(dropY));
+    px.set(lx, dy, SEA_FOAM, 255);
+    px.set(lx, dy + 1, SEA_SPRAY, 235);
+    px.set(rx, dy, SEA_WHITE, 255);
+    px.set(rx, dy + 1, SEA_SPRAY, 235);
+    if (frame === 2) {
+      px.set(cx, Math.max(1, dy - 1), SEA_WHITE, 255);
+      px.set(cx, Math.max(2, dy), SEA_FOAM, 255);
+    }
+  }
+  pruneOrphans(px);
+}
+
+/**
+ * Paint 6-frame dramatic flaring fountain water geyser for kills over water (`28×36`, anchor `[0.5, 0.85]`).
+ * Pass 2: broad Toaplan multi-plume sea eruption flaring into twin/triple spray arcs (zero lollipop silhouette!).
+ */
+function paintV8WaterSplashLg1x(px: Px2x, frame: number): void {
+  const cx = 14;
+  const baseY = 30;
+  const colH = [10, 18, 23, 25, 21, 13][frame]!;
+  const ringR = [6.2, 8.8, 10.8, 12.2, 12.8, 13.0][frame]!;
+
+  // 1. Broad turbulent foaming base collar
+  if (frame <= 4) {
+    fillEllipse(px, cx, baseY + 0.5, ringR, 3.8, SEA_MID);
+    fillEllipse(px, cx, baseY - 0.3, ringR * 0.88, 2.9, SEA_LIT);
+    fillEllipse(px, cx - 0.4, baseY - 0.8, ringR * 0.72, 2.2, SEA_SPRAY);
+    fillEllipse(px, cx - 0.6, baseY - 1.1, ringR * 0.48, 1.5, SEA_FOAM);
+  }
+
+  // 2. Cohesive erupting sea wall flaring into asymmetric spray crests (Pass 3: no thin trident gaps!)
+  if (frame <= 4) {
+    // Central turbulent boiling body connecting the lower 65% of the fountain
+    const coreH = colH * 0.68;
+    const coreSteps = Math.max(5, Math.ceil(coreH * 0.7));
+    for (let i = 0; i <= coreSteps; i++) {
+      const t = i / coreSteps;
+      const y = baseY - 1 - t * coreH;
+      const w = (5.4 - frame * 0.35) * (1 - t * 0.18);
+      fillEllipse(px, cx + 0.4, y, w, 2.2, SEA_MID);
+      fillEllipse(px, cx, y - 0.2, w * 0.86, 1.9, SEA_LIT);
+      fillEllipse(px, cx - 0.4, y - 0.3, w * 0.66, 1.6, SEA_SPRAY);
+      if (t > 0.2) fillEllipse(px, cx - 0.6, y - 0.4, w * 0.45, 1.3, SEA_FOAM);
+    }
+    const jets: readonly (readonly [number, number, number, number])[] = [
+      [0, -Math.PI * 0.5, colH, 3.6 - frame * 0.25],
+      [-2.4, -Math.PI * 0.58 - frame * 0.03, colH * 0.86, 2.8 - frame * 0.2],
+      [2.4, -Math.PI * 0.42 + frame * 0.03, colH * 0.88, 2.8 - frame * 0.2],
+    ];
+    for (const [ox, ang, len, baseR] of jets) {
+      const steps = Math.max(6, Math.ceil(len));
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const flare = t > 0.55 ? 1 + (t - 0.55) * 0.85 : 1 - t * 0.2;
+        const jx = cx + ox + Math.cos(ang) * len * t + (ox !== 0 ? Math.sign(ox) * t * t * (2.6 + frame * 0.7) : 0);
+        const jy = baseY - 1 + Math.sin(ang) * len * t + t * t * (frame >= 3 ? (frame - 2) * 2.5 : 0);
+        const r = Math.max(1.1, baseR * flare);
+        fillEllipse(px, jx + 0.5, jy + 0.3, r, r * 0.92, SEA_MID);
+        fillEllipse(px, jx, jy, r * 0.84, r * 0.8, SEA_LIT);
+        fillEllipse(px, jx - 0.4, jy - 0.2, r * 0.65, r * 0.62, SEA_SPRAY);
+        if (t > 0.28) fillEllipse(px, jx - 0.5, jy - 0.3, r * 0.48, r * 0.45, SEA_FOAM);
+        if (t > 0.58 && frame <= 3) fillEllipse(px, jx - 0.4, jy - 0.4, r * 0.34, r * 0.32, SEA_WHITE);
+      }
+    }
+    // Wide crest spray clouds at fountain tips (asymmetrical, sculpted foam billows)
+    if (frame >= 1 && frame <= 3) {
+      const topY = baseY - colH;
+      fillPuff(px, cx - 4.0 - frame * 0.6, topY + 3.2, 2.9, SEA_FOAM, frame * 1.1);
+      fillPuff(px, cx + 4.0 + frame * 0.6, topY + 2.8, 2.8, SEA_FOAM, frame * 2.3);
+      fillPuff(px, cx - 0.5, topY + 0.6, 3.3, SEA_WHITE, frame * 0.7);
+    }
+  }
+
+  // 3. Ballistic falling spray curtains & splashing droplets (frames 2..5)
+  if (frame >= 2) {
+    const spreadF = (frame - 1) / 4;
+    const drops: readonly (readonly [number, number])[] = [
+      [-1, 0.75],
+      [1, 0.78],
+      [-0.65, 1.0],
+      [0.65, 0.96],
+      [-1.18, 0.48],
+      [1.18, 0.52],
+    ];
+    for (const [side, hMul] of drops) {
+      const dx = Math.round(cx + side * (5 + spreadF * 7.5));
+      const dy = Math.round(baseY - colH * hMul + spreadF * spreadF * 15);
+      if (dx >= 1 && dx < 26 && dy >= 1 && dy < 34) {
+        px.set(dx, dy, SEA_WHITE, 255);
+        px.set(dx, dy + 1, SEA_FOAM, 255);
+        px.set(dx + (side < 0 ? 1 : -1), dy + 1, SEA_SPRAY, 230);
+      }
+    }
+  }
+  if (frame === 5) {
+    for (let x = 2; x < 26; x++) {
+      const dx = x + 0.5 - cx;
+      const d = Math.abs(dx);
+      if (d >= 6.5 && d <= 12.5) {
+        px.set(x, baseY, d < 9.5 ? SEA_FOAM : SEA_SPRAY, 225);
+        if (d < 10.5) px.set(x, baseY + 1, SEA_LIT, 195);
+      }
+    }
+  }
+  if (frame <= 4) {
+    applySelectiveRim(px, SEA_MID, SEA_LIT, 2, 0);
+  }
+  pruneOrphans(px);
+}
+
+/** Paint 4-frame expanding pixel-art water ripple ring (`32×32`, replaces vector `g.circle()`). */
+function paintV8WaterRipple1x(px: Px2x, frame: number): void {
+  const s = px.w;
+  const cx = s * 0.5;
+  const cy = s * 0.5;
+  const r = [5.5, 9.0, 12.2, 14.5][frame]!;
+  for (let y = 0; y < s; y++) {
+    for (let x = 0; x < s; x++) {
+      const dx = x + 0.5 - cx;
+      const dy = y + 0.5 - cy;
+      const d = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx);
+      if (frame >= 2 && Math.sin(ang * 4 + frame) < -0.25) continue;
+      if (Math.abs(d - r) <= (frame <= 1 ? 1.05 : 0.85)) {
+        const lit = dx + dy < -2.0;
+        const deep = dx + dy > 1.5;
+        const col = lit ? SEA_WHITE : deep ? SEA_SPRAY : SEA_FOAM;
+        px.set(x, y, col, frame === 3 ? 185 : lit ? 245 : 215);
+      } else if (frame >= 1 && Math.abs(d - r * 0.58) <= 0.65 && Math.sin(ang * 3 - frame) > 0.1) {
+        px.set(x, y, SEA_LIT, 175);
+      }
+    }
+  }
+  pruneOrphans(px);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 6. Player Default Spread Shot (`wpn_spread`, Electric Aqua-Cyan, 3f pulse)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Paint a chunky solid Toaplan spread bolt (`10×18` Lv1 -> `18×28` Lv6 center; `6×12` -> `11×20` side).
+ * Pass 2: rich 65% saturated Electric Aqua-Cyan body + crisp, tight 30% white-hot inner energy streak
+ * (never washed out to white!) + thin `#0b0d1a` lower-right selective rim. Zero internal alpha holes.
+ */
+function paintV8SpreadBolt1x(px: Px2x, frame: number, hotVariant = false): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+
+  const colDeep = hotVariant ? SPREAD_HOT_DEEP : SPREAD_DEEP;
+  const colMid = hotVariant ? SPREAD_HOT_MID : SPREAD_MID;
+  const colBody = hotVariant ? SPREAD_HOT_BODY : SPREAD_BODY;
+  const colHot = hotVariant ? SPREAD_HOT_CREAM : SPREAD_HOT;
+
+  // 3-frame energy pulse: f0 crisp -> f1 glowing swell -> f2 surging tip core
+  const corePulse = frame === 0 ? 0.85 : frame === 1 ? 1.05 : 0.96;
+  const bodyW = w * 0.5 - 0.65;
+  const noseY = 2.0;
+  const tailY = h - 1.2;
+
+  const mask = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const yc = y + 0.5;
+    if (yc < 0.5 || yc > h - 0.5) continue;
+    // Chunky Toaplan capsule silhouette: crisp rounded nose, strong parallel body, neat tapered plasma tail
+    const t = Math.max(0, Math.min(1, (yc - noseY) / Math.max(1, tailY - noseY)));
+    let env: number;
+    if (yc < noseY + bodyW * 0.72) {
+      const u = Math.max(0, Math.min(1, (yc - 0.6) / Math.max(1, noseY + bodyW * 0.72 - 0.6)));
+      env = Math.sqrt(Math.max(0, 2 * u - u * u));
+    } else if (t < 0.72) {
+      env = 1.0 - (t - 0.2) * 0.05 + (frame === 1 ? 0.03 : 0);
+    } else {
+      const u = (t - 0.72) / 0.28;
+      env = Math.max(0.36, 1 - u * 0.64);
+    }
+    const hw = Math.max(1.3, bodyW * Math.min(1, env));
+    for (let x = 0; x < w; x++) {
+      const xc = x + 0.5;
+      const dx = xc - cx;
+      if (Math.abs(dx) > hw) continue;
+      mask[y * w + x] = 1;
+
+      const u = Math.abs(dx) / Math.max(1, hw);
+      // Top-left key light: bright saturated Electric Aqua body across left/center, rich mid-teal right/tail
+      const shadowBias = (dx > 0 ? 0.22 : -0.14) + (t > 0.66 ? (t - 0.66) * 0.95 : 0);
+      const shade = Math.max(0, Math.min(1, u + shadowBias));
+
+      let col: number;
+      if (shade > 0.88) col = colDeep;
+      else if (shade > 0.52) col = colMid;
+      else col = colBody;
+      px.set(x, y, col, 255);
+    }
+  }
+
+  // Tight, crisp white-hot inner core (~28–32% of bolt width) so the saturated Electric Aqua body dominates!
+  const coreRx = Math.max(0.8, w * 0.14 * corePulse);
+  const coreRy = Math.max(2.0, h * 0.27 * (frame === 2 ? 1.08 : 0.96));
+  const coreCy = cy - h * 0.11;
+  fillEllipse(px, cx - 0.35, coreCy, coreRx + 0.65, coreRy + 0.9, colHot, 85);
+  fillEllipse(px, cx - 0.35, coreCy - 0.35, coreRx, coreRy, SPREAD_WHITE, 155);
+
+  // Thin dark selective rim strictly on the LOWER-RIGHT edge (`!nDn || !nRt`), deep teal on upper-left edge
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      if (mask[idx] === 0) continue;
+      const nUp = y > 0 && mask[idx - w]! > 0;
+      const nDn = y + 1 < h && mask[idx + w]! > 0;
+      const nLt = x > 0 && mask[idx - 1]! > 0;
+      const nRt = x + 1 < w && mask[idx + 1]! > 0;
+      if (nUp && nDn && nLt && nRt) continue;
+      const isLowerRight = (!nDn && y >= Math.floor(h * 0.25)) || (!nRt && x >= Math.floor(w * 0.5));
+      if (isLowerRight) {
+        px.set(x, y, SPREAD_RIM, 255);
+      } else if (!nUp || !nLt) {
+        px.set(x, y, colDeep, 255);
+      }
+    }
+  }
+  pruneOrphans(px);
+}
+
+/** Paint 3-frame outer horizon crescent (`12×9` lo, `15×11` hi) in Electric Aqua with white core & lower-right dark rim. */
+function paintV8SpreadCrescent1x(px: Px2x, frame: number): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const outerRx = w * 0.46;
+  const outerRy = h * 0.74;
+  const mask = new Uint8Array(w * h);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = x + 0.5 - cx;
+      const dy = y + 0.5 - (h * 0.85);
+      const dOut = (dx * dx) / (outerRx * outerRx) + (dy * dy) / (outerRy * outerRy);
+      const dIn = (dx * dx) / ((outerRx * 0.72) ** 2) + ((dy - h * 0.28) ** 2) / ((outerRy * 0.58) ** 2);
+      if (dOut <= 1.0 && dIn >= 1.0 && y < h - 1) {
+        mask[y * w + x] = 1;
+        const lit = dx < 0 && dy < -h * 0.25;
+        px.set(x, y, lit ? SPREAD_BODY : SPREAD_MID, 255);
+      }
+    }
+  }
+  const coreScale = frame === 1 ? 1.1 : 0.95;
+  fillEllipse(px, cx - 0.3, h * 0.36, outerRx * 0.42 * coreScale, 1.5 * coreScale, SPREAD_HOT, 185);
+  fillEllipse(px, cx - 0.3, h * 0.34, outerRx * 0.26 * coreScale, 1.0, SPREAD_WHITE, 240);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      if (mask[idx] === 0) continue;
+      const nDn = y + 1 < h && mask[idx + w]! > 0;
+      const nRt = x + 1 < w && mask[idx + 1]! > 0;
+      const nUp = y > 0 && mask[idx - w]! > 0;
+      const nLt = x > 0 && mask[idx - 1]! > 0;
+      if (nUp && nDn && nLt && nRt) continue;
+      px.set(x, y, !nDn || !nRt ? SPREAD_RIM : SPREAD_DEEP, 255);
+    }
+  }
+  pruneOrphans(px);
+}
+
+/** Paint 2-frame compact shrapnel flak bolt (`7×7`, Electric Aqua diamond-bolt). */
+function paintV8SpreadFlak1x(px: Px2x, frame: number): void {
+  const cx = 3.5;
+  const cy = 3.5;
+  fillEllipse(px, cx, cy, 2.6, 2.8, SPREAD_MID);
+  fillEllipse(px, cx - 0.3, cy - 0.3, 1.9, 2.1, SPREAD_BODY, 140);
+  fillEllipse(px, cx - 0.2, cy - 0.2, frame === 0 ? 1.1 : 1.35, frame === 0 ? 1.2 : 1.45, SPREAD_WHITE, 235);
+  applySelectiveRim(px, SPREAD_RIM, SPREAD_DEEP);
+  pruneOrphans(px);
+}
+
+/** Paint 3-frame Electric Aqua spread muzzle flare (`t1` 14×10, `t2` 20×14, `t3` 26×18, anchor `[0.5, 1]`). */
+function paintV8SpreadMuzzle1x(px: Px2x, frame: number, tier: 1 | 2 | 3): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const baseY = h - 1.5;
+  const pulse = frame === 1 ? 1.08 : frame === 2 ? 0.88 : 1.0;
+  const rays = tier === 1 ? 3 : 5;
+  for (let i = 0; i < rays; i++) {
+    const frac = (i / (rays - 1)) * 2 - 1;
+    const len = h * (0.72 - Math.abs(frac) * 0.24) * pulse;
+    const ang = -Math.PI * 0.5 + frac * 0.52;
+    fillFlameTongue(px, cx + frac * w * 0.18, baseY, ang, len, Math.max(1.3, w * 0.1), SPREAD_MID);
+    fillFlameTongue(px, cx + frac * w * 0.16, baseY, ang, len * 0.78, Math.max(1.0, w * 0.08), SPREAD_BODY, 165);
+  }
+  fillEllipse(px, cx, baseY - 1.5, w * 0.24 * pulse, h * 0.26 * pulse, SPREAD_HOT, 210);
+  fillEllipse(px, cx, baseY - 1.2, w * 0.14 * pulse, h * 0.16 * pulse, SPREAD_WHITE, 250);
+  applySelectiveRim(px, SPREAD_RIM, SPREAD_DEEP);
+  pruneOrphans(px);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Public v0.8 1× FX Bakery Entry Point
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -946,7 +2085,7 @@ function bake1x(
   out.set(id, px.finalize(id, layer, anchorX, anchorY, 1, false));
 }
 
-/** Bake all Phase 1 v0.8 1× FX sprites (`wpn_flamer` + native 24/44/72 explosions). */
+/** Bake all v0.8 1× FX & player spread sprites (flamer, explosions, aftermath, small FX, spread bolts). */
 export function bakeV8FxSprites1x(): Map<string, BakedSprite2x> {
   const out = new Map<string, BakedSprite2x>();
 
@@ -982,6 +2121,90 @@ export function bakeV8FxSprites1x(): Map<string, BakedSprite2x> {
   }
   for (let f = 0; f < 12; f++) {
     bake1x(out, V8_EXP_LG_IDS[f]!, 72, 72, 'L5_ExplosionsPickups', (px) => paintV8Explosion1x(px, f, 12, LG_TRACKS, 'lg'));
+  }
+
+  // 5. Opaque ground craters (12, 20, 28, 40 px) & water oil slicks (20, 28, 40 px)
+  bake1x(out, 'v8_crater_12', 12, 12, 'L1_GroundFX', (px) => paintV8Crater1x(px, 12));
+  bake1x(out, 'v8_crater_20', 20, 20, 'L1_GroundFX', (px) => paintV8Crater1x(px, 20));
+  bake1x(out, 'v8_crater_28', 28, 28, 'L1_GroundFX', (px) => paintV8Crater1x(px, 28));
+  bake1x(out, 'v8_crater_40', 40, 40, 'L1_GroundFX', (px) => paintV8Crater1x(px, 40));
+  bake1x(out, 'v8_water_slick_20', 20, 20, 'L1_GroundFX', (px) => paintV8WaterSlick1x(px, 20));
+  bake1x(out, 'v8_water_slick_28', 28, 28, 'L1_GroundFX', (px) => paintV8WaterSlick1x(px, 28));
+  bake1x(out, 'v8_water_slick_40', 40, 40, 'L1_GroundFX', (px) => paintV8WaterSlick1x(px, 40));
+
+  // 6. 4-frame fire (12×14) & 4-frame pixel-art smoke puffs (12×12 small, 20×20 large)
+  for (let f = 0; f < 4; f++) {
+    bake1x(out, V8_FIRE_IDS[f]!, 12, 14, 'L5_ExplosionsPickups', (px) => paintV8Fire1x(px, f), 0.5, 0.85);
+    bake1x(out, V8_SMOKE_SM_IDS[f]!, 12, 12, 'L1_GroundFX', (px) => paintV8SmokePuff1x(px, f, false));
+    bake1x(out, V8_SMOKE_LG_IDS[f]!, 20, 20, 'L1_GroundFX', (px) => paintV8SmokePuff1x(px, f, true));
+  }
+
+  // 7. Enemy muzzle flashes (3f × 2 sizes), directional streak sparks, 3f hit flash
+  for (let f = 0; f < 3; f++) {
+    bake1x(out, V8_ENEMY_MUZZLE_SM_IDS[f]!, 10, 12, 'L5_ExplosionsPickups', (px) => paintV8EnemyMuzzle1x(px, f, false), 0.5, 0.85);
+    bake1x(out, V8_ENEMY_MUZZLE_LG_IDS[f]!, 16, 20, 'L5_ExplosionsPickups', (px) => paintV8EnemyMuzzle1x(px, f, true), 0.5, 0.85);
+    bake1x(out, V8_HIT_FLASH_IDS[f]!, 12, 12, 'L5_ExplosionsPickups', (px) => paintV8HitFlash1x(px, f));
+  }
+  bake1x(out, 'v8_fx_spark_sm', 3, 7, 'L5_ExplosionsPickups', paintV8SparkStreak1x);
+  bake1x(out, 'v8_fx_spark_lg', 3, 11, 'L5_ExplosionsPickups', paintV8SparkStreak1x);
+
+  // 8. 4 tumbling debris shard types × 4 frames
+  for (let f = 0; f < 4; f++) {
+    bake1x(out, V8_DEBRIS_PLATE_IDS[f]!, 10, 10, 'L5_ExplosionsPickups', (px) => paintV8Debris1x(px, 'plate', f));
+    bake1x(out, V8_DEBRIS_GIRDER_IDS[f]!, 10, 10, 'L5_ExplosionsPickups', (px) => paintV8Debris1x(px, 'girder', f));
+    bake1x(out, V8_DEBRIS_SHARD_IDS[f]!, 10, 10, 'L5_ExplosionsPickups', (px) => paintV8Debris1x(px, 'shard', f));
+    bake1x(out, V8_DEBRIS_CAP_IDS[f]!, 10, 10, 'L5_ExplosionsPickups', (px) => paintV8Debris1x(px, 'cap', f));
+  }
+
+  // 9. 5-frame ground/heavy shockwave ring (10 ticks @ 2t/f)
+  for (let f = 0; f < 5; f++) {
+    bake1x(out, V8_SHOCKWAVE_IDS[f]!, 64, 64, 'L5_ExplosionsPickups', (px) => paintV8Shockwave1x(px, f));
+  }
+
+  // 10. Water splash (4f small, 6f large) & 4f pixel water ripple
+  for (let f = 0; f < 4; f++) {
+    bake1x(out, V8_WATER_SPLASH_SM_IDS[f]!, 14, 14, 'L5_ExplosionsPickups', (px) => paintV8WaterSplashSm1x(px, f), 0.5, 0.75);
+    bake1x(out, V8_WATER_RIPPLE_IDS[f]!, 32, 32, 'L1_GroundFX', (px) => paintV8WaterRipple1x(px, f));
+  }
+  for (let f = 0; f < 6; f++) {
+    bake1x(out, V8_WATER_SPLASH_LG_IDS[f]!, 28, 36, 'L5_ExplosionsPickups', (px) => paintV8WaterSplashLg1x(px, f), 0.5, 0.85);
+  }
+
+  // 11. Chunky solid Electric Aqua-Cyan player spread shots (`wpn_spread`, 3f pulse, 10×18 -> 18×28)
+  const centerDims: Readonly<Record<1 | 2 | 3 | 4 | 5 | 6, readonly [number, number]>> = {
+    1: [10, 18],
+    2: [11, 20],
+    3: [13, 22],
+    4: [14, 24],
+    5: [16, 26],
+    6: [18, 28],
+  };
+  const sideDims: Readonly<Record<1 | 2 | 3 | 4 | 5 | 6, readonly [number, number]>> = {
+    1: [6, 12],
+    2: [7, 13],
+    3: [8, 15],
+    4: [9, 16],
+    5: [10, 18],
+    6: [11, 20],
+  };
+  for (const lv of [1, 2, 3, 4, 5, 6] as const) {
+    const [cw, ch] = centerDims[lv];
+    const [sw, sh] = sideDims[lv];
+    for (let f = 0; f < 3; f++) {
+      bake1x(out, V8_SPREAD_CENTER_IDS[lv][f]!, cw, ch, 'L4_PlayerFire', (px) => paintV8SpreadBolt1x(px, f, false));
+      bake1x(out, V8_SPREAD_SIDE_IDS[lv][f]!, sw, sh, 'L4_PlayerFire', (px) => paintV8SpreadBolt1x(px, f, false));
+    }
+  }
+  for (let f = 0; f < 3; f++) {
+    bake1x(out, V8_SPREAD_CRESCENT_LO_IDS[f]!, 12, 9, 'L4_PlayerFire', (px) => paintV8SpreadCrescent1x(px, f));
+    bake1x(out, V8_SPREAD_CRESCENT_HI_IDS[f]!, 15, 11, 'L4_PlayerFire', (px) => paintV8SpreadCrescent1x(px, f));
+    bake1x(out, V8_SPREAD_HOT_IDS[f]!, 16, 26, 'L4_PlayerFire', (px) => paintV8SpreadBolt1x(px, f, true));
+    bake1x(out, V8_SPREAD_MUZZLE_T1_IDS[f]!, 14, 10, 'L4_PlayerFire', (px) => paintV8SpreadMuzzle1x(px, f, 1), 0.5, 1);
+    bake1x(out, V8_SPREAD_MUZZLE_T2_IDS[f]!, 20, 14, 'L4_PlayerFire', (px) => paintV8SpreadMuzzle1x(px, f, 2), 0.5, 1);
+    bake1x(out, V8_SPREAD_MUZZLE_T3_IDS[f]!, 26, 18, 'L4_PlayerFire', (px) => paintV8SpreadMuzzle1x(px, f, 3), 0.5, 1);
+  }
+  for (let f = 0; f < 2; f++) {
+    bake1x(out, V8_SPREAD_FLAK_IDS[f]!, 7, 7, 'L4_PlayerFire', (px) => paintV8SpreadFlak1x(px, f));
   }
 
   return out;
