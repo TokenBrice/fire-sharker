@@ -201,6 +201,18 @@ export interface BossOverlayState {
   x: number;
   /** Whether a boss part is alive (always false during the defeat sequence). */
   partAlive: (partId: string) => boolean;
+  // b9 (v0.8 C9 hovercraft trio): boss y and live part poses, for per-craft effects on independently gliding parts.
+  /** Boss y in logical px (b9). */
+  y?: number;
+  /** Fill `out` with a live part's offset from the boss origin (logical px) and its HP; false when not alive (b9). */
+  partPose?: (partId: string, out: BossPartPose) => boolean;
+}
+
+/** b9: live pose of a boss part, relative to the boss origin (render-side copy; never written back). */
+export interface BossPartPose {
+  dx: number;
+  dy: number;
+  hpSub: number;
 }
 
 export interface BossVisualSpec {
