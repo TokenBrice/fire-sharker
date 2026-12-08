@@ -1,148 +1,52 @@
 /**
- * v0.8 Phase 1 pilot (plan §5.3): shared geometry of the Classic Stage 2 visual map.
+ * v0.8 Classic Stage 2 visual map geometry (plan §5.3, `?v8art=1`). Pure and import-free so `tools/tilegen/s2`
+ * (plain Node, type stripping), the runtime and the tests share it.
  *
- * Pure and import-free so `tools/tilegen` (plain Node, type stripping) and the tests use the exact same
- * marching-squares masks as the committed tiles. The visual map is a lattice of material samples every
- * 8 logical px; each 8×8 cell is drawn from its 4 corner samples. Materials are layered by priority: the
- * lowest material in a cell fills it, each higher one is drawn through a mask of the corners at or above it.
+ * The map is a dual grid of 16 × 16 tiles: a lattice of material samples (vertices) every 16 logical px, and each
+ * tile is the Wang corner tile for its 4 corner materials (at most two materials per tile; see the assembler).
  *
- * Coordinates: lattice point (i, j) sits at x = 8i − 1, worldY = 8j + 4 (worldY grows north, stage-local).
- * Cell (i, j) spans x ∈ [8i − 1, 8i + 7), worldY ∈ [8j + 4, 8j + 12); inside it, local (lx, ly) runs
- * east/south from its north-west corner. Semantic row r's centre (worldY 16r + 8) is mid-height of cell 2r.
+ * Coordinates: vertex (i, j) sits at x = 16i − 1, worldY = 16j + 8 (worldY grows north, stage-local), so every
+ * semantic row centre (worldY 16r + 8) lies on vertex row r. Tile (i, j) spans x ∈ [16i − 1, 16i + 15),
+ * worldY ∈ [16j + 8, 16j + 24); inside it local (lx, ly) run east/south from its north-west corner.
+ * Map rows are stored south first: map row r holds tile row j = r − 1 (row 0 covers worldY [−8, 8)).
  */
 
-export const MAT = {
-  DEEP: 0,
-  SHALLOW: 1,
-  SAND: 2,
-  DIRT: 3,
-  GRASS: 4,
-  FOREST: 5,
-  TARMAC: 6,
-  CONCRETE: 7,
-} as const;
-export type Material = (typeof MAT)[keyof typeof MAT];
-export const MATERIAL_COUNT = 8;
-
-export const CELL = 8;
-export const MAP_COLS = 34; // 272 px, 1 px cropped on each side of the 270 px field
+export const TILE = 16;
+export const MAP_COLS = 17; // 272 px, 1 px cropped on each side of the 270 px field
 export const LATTICE_COLS = MAP_COLS + 1;
 export const ORIGIN_X = -1;
-export const ORIGIN_Y = 4;
-/** First cell row index (cell row −1 covers worldY [−4, 4)). */
-export const FIRST_CELL_ROW = -1;
+export const ORIGIN_Y = 8;
+/** Tile row j of map row 0. */
+export const FIRST_TILE_ROW = -1;
 
-export function isWaterMaterial(m: number): boolean {
-  return m <= MAT.SHALLOW;
-}
+/** Lattice materials, in no particular order (pairs are listed by the assembler). */
+export const MAT = {
+  DEEP: 0,
+  SAND: 1,
+  GRASS: 2,
+  FOREST: 3,
+  DIRT: 4,
+  TARMAC: 5,
+  CONCRETE: 6,
+} as const;
+export type Material = (typeof MAT)[keyof typeof MAT];
 
-/** Corner bits of a cell mask. */
-export const TL = 1;
-export const TR = 2;
-export const BR = 4;
-export const BL = 8;
+/** Wang corner bits (a set bit = the corner holds the pair's upper material). */
+export const NW = 1;
+export const NE = 2;
+export const SW = 4;
+export const SE = 8;
 
-const CX = [0, 8, 8, 0] as const;
-const CY = [0, 0, 8, 8] as const;
-
-function popcount4(mask: number): number {
-  return (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1) + ((mask >> 3) & 1);
-}
-
-/**
- * Signed distance (px, > 0 inside) to the curved marching-squares shape of a 4-bit corner mask at local
- * point (px, py) ∈ [0, 8]². Single corners are quarter discs of radius 4, three corners the complement of
- * one, edge pairs a straight half-cell, diagonal pairs two separate discs. The boundary always crosses a
- * cell edge at its midpoint and at a right angle, so bands up to 4 px wide join seamlessly across cells.
- */
-export function maskDist(mask: number, px: number, py: number): number {
-  const n = popcount4(mask);
-  if (n === 0) return -99;
-  if (n === 4) return 99;
-  if (n === 1 || n === 3) {
-    const k = n === 1 ? mask : ~mask & 15;
-    const c = k === TL ? 0 : k === TR ? 1 : k === BR ? 2 : 3;
-    const r = Math.hypot(px - CX[c], py - CY[c]);
-    return n === 1 ? 4 - r : r - 4;
-  }
-  if (mask === (TL | TR)) return 4 - py;
-  if (mask === (BL | BR)) return py - 4;
-  if (mask === (TL | BL)) return 4 - px;
-  if (mask === (TR | BR)) return px - 4;
-  // Diagonal pair: two separate quarter discs.
-  const a = mask === (TL | BR) ? 0 : 1;
-  const b = a + 2;
-  return Math.max(4 - Math.hypot(px - CX[a], py - CY[a]), 4 - Math.hypot(px - CX[b]!, py - CY[b]!));
-}
-
-const TAU = Math.PI * 2;
-
-/**
- * Edge raggedness per material (global px coords, x east, y south), period 16 = one metatile so each
- * transition case needs 4 phase variants. Coasts get a gentle wave, land-over-land edges a rougher one.
- */
-export function edgeBump(m: number, gx: number, gy: number): number {
-  if (m === MAT.FOREST) {
-    return (
-      1.1 * Math.sin((TAU * (gx + 0.5)) / 16 + 0.7) * Math.cos((TAU * (gy + 0.5)) / 16 - 0.4) +
-      0.6 * Math.sin((TAU * (gx + gy + 1)) / 8 + 1.3)
-    );
-  }
-  if (m === MAT.GRASS || m === MAT.DIRT) {
-    return 0.6 * Math.sin((TAU * (gx - gy)) / 8 + 0.5) + 0.35 * Math.cos((TAU * (gx + 2 * gy)) / 16);
-  }
-  if (m === MAT.SHALLOW) return 0.8 * Math.sin((TAU * (gx + 2 * gy)) / 16);
-  if (m === MAT.SAND) return 0.7 * Math.sin((TAU * (gx - gy)) / 16 + 0.9) + 0.4 * Math.sin((TAU * (gx + gy)) / 8);
-  return 0;
-}
-
-/** Corner materials of a cell: [TL, TR, BR, BL]. `lat(i, j)` reads the lattice (clamped by the caller). */
-export function cellCorners(lat: (i: number, j: number) => number, i: number, j: number): [number, number, number, number] {
-  return [lat(i, j + 1), lat(i + 1, j + 1), lat(i + 1, j), lat(i, j)];
-}
-
-/** Mask of corners whose material is ≥ m. */
-export function layerMask(corners: readonly number[], m: number): number {
-  let mask = 0;
-  for (let c = 0; c < 4; c++) if (corners[c]! >= m) mask |= 1 << c;
-  return mask;
-}
-
-/** Ascending list of the distinct materials among the 4 corners. */
-export function cellMaterials(corners: readonly number[]): number[] {
-  const out: number[] = [];
-  for (let c = 0; c < 4; c++) if (!out.includes(corners[c]!)) out.push(corners[c]!);
-  return out.sort((a, b) => a - b);
-}
-
-/** Global px coordinates (x east, y south, both ≥ 0 and 16-periodic per metatile) of a cell's local pixel. */
-export function globalPx(i: number, j: number, lx: number, ly: number, rows: number): [number, number] {
-  return [i * CELL + lx, (rows - 1 - (j - FIRST_CELL_ROW)) * CELL + ly];
-}
-
-/** Effective signed distance of material m's layer at local pixel (lx, ly) of cell (i, j). */
-export function layerDist(corners: readonly number[], m: number, i: number, j: number, lx: number, ly: number, rows: number): number {
-  const d = maskDist(layerMask(corners, m), lx + 0.5, ly + 0.5);
-  if (d <= -90 || d >= 90) return d;
-  const [gx, gy] = globalPx(i, j, lx, ly, rows);
-  return d + edgeBump(m, gx, gy);
-}
-
-/** Visible (top) material at local pixel (lx, ly) of cell (i, j). */
-export function topMaterialAt(corners: readonly number[], i: number, j: number, lx: number, ly: number, rows: number): number {
-  const mats = cellMaterials(corners);
-  let top = mats[0]!;
-  for (let k = 1; k < mats.length; k++) {
-    if (layerDist(corners, mats[k]!, i, j, lx, ly, rows) >= 0) top = mats[k]!;
-  }
-  return top;
-}
-
-/** Cell (i, j) and local pixel containing logical point (x, worldY). */
-export function locatePixel(x: number, worldY: number): { i: number; j: number; lx: number; ly: number } {
+/** Map row, tile column and local pixel of logical point (x, worldY). */
+export function locatePixel(x: number, worldY: number): { row: number; col: number; lx: number; ly: number } {
   const xi = Math.floor(x) - ORIGIN_X;
   const wy = Math.floor(worldY) - ORIGIN_Y;
-  const i = Math.floor(xi / CELL);
-  const j = Math.floor(wy / CELL);
-  return { i, j, lx: xi - i * CELL, ly: CELL - 1 - (wy - j * CELL) };
+  const col = Math.floor(xi / TILE);
+  const j = Math.floor(wy / TILE);
+  return { row: j - FIRST_TILE_ROW, col, lx: xi - col * TILE, ly: TILE - 1 - (wy - j * TILE) };
+}
+
+/** Stage-local worldY of the south edge of map row `row`. */
+export function rowSouthWorldY(row: number): number {
+  return (row + FIRST_TILE_ROW) * TILE + ORIGIN_Y;
 }

@@ -1,27 +1,24 @@
 /**
- * v0.8 Phase 1 pilot (plan §5.3, `?v8art=1` only): Classic Stage 2 terrain blitted from the committed tileset
- * (`assets/tiles/pilot-g/classic_s2.json`) and visual map (`assets/maps/pilot/classic_s2.json`) made by
- * `tools/tilegen`, instead of the per-pixel `sample*Hex` painters.
+ * v0.8 Classic Stage 2 terrain (plan §5.3, `?v8art=1` only): blitted from the committed 16 × 16 tileset
+ * (`assets/tiles/classic_s2/tileset.json`) and visual map (`assets/maps/classic_s2.json`) made by
+ * `tools/tilegen/s2/assemble.mjs`, instead of the per-pixel `sample*Hex` painters.
  *
  * Gameplay queries (`sampleSurface`, `queryCanopiesNear`, …) are inherited unchanged from
  * `AuthoredTileTerrainField`: the semantic grid stays the gameplay truth. Only `paintTerraceRows` changes.
- * Each cell is composed from its layer stack (base motif tile, then transition tile + motif tile per higher
- * material) into palette indices, and each logical pixel is written as a 2×2 block, so the art sits on whole
- * logical pixels. Animated surf/glint tiles and landmarks are drawn by `PilotS2Overlay` above the strip.
+ * Each map cell is one opaque palette-code tile; each logical pixel is written as a 2×2 block, so the art sits on
+ * whole logical pixels. Animated sea/surf/quay tiles and landmarks are drawn by `PilotS2Overlay` above the strip.
  */
 import { RENDER_W } from '@content/display';
 import type { SectorTilemapDef } from '@content/types';
-import tilesetJson from '../../../../assets/tiles/pilot-g/classic_s2.json';
-import mapJson from '../../../../assets/maps/pilot/classic_s2.json';
+import tilesetJson from '../../../../assets/tiles/classic_s2/tileset.json';
+import mapJson from '../../../../assets/maps/classic_s2.json';
 import type { BiomeSectorId, BiomeThemeDef } from '../../biomes';
 import { AuthoredTileTerrainField } from '../authoredTileField';
 import type { PaintTerraceRowsParams, TerrainStamp } from '../types';
-import { CELL, MAP_COLS } from './geometry';
+import { FIRST_TILE_ROW, MAP_COLS, ORIGIN_Y, TILE } from './geometry';
 
-export const PILOT_MOTIF_CODE = 254;
-export const PILOT_SHADOW_CODE = 255;
-const ROW_W = MAP_COLS * CELL; // 272 composed px per row (1 px cropped each side)
-const ROW_CACHE = 16;
+const ROW_W = MAP_COLS * TILE; // 272 composed px per row (1 px cropped each side)
+const ROW_CACHE = 8;
 
 function b64(s: string): Uint8Array {
   const bin = atob(s);
@@ -31,6 +28,7 @@ function b64(s: string): Uint8Array {
 }
 
 export interface PilotLandmark {
+  /** `v8_landmark_<type>`; the art is the pack sprite `v8p_lm_<type>`. */
   readonly id: string;
   /** Logical x of the sprite's left edge. */
   readonly x: number;
@@ -40,22 +38,18 @@ export interface PilotLandmark {
   readonly h: number;
 }
 
-/** Decoded tileset + map, shared by every field instance (decoded once, ~1/4 MB). */
+/** Decoded tileset + map, shared by every field instance (decoded once, ~70 KB). */
 export interface PilotS2Data {
-  readonly tiles: Uint8Array; // tileCount × 64 palette codes
+  readonly tiles: Uint8Array; // tileCount × 256 palette codes
   readonly tileCount: number;
-  /** Opaque ABGR (little-endian RGBA) per palette index; index 0 unused. */
+  /** Opaque ABGR (little-endian RGBA) per palette code; code 0 unused. */
   readonly palette32: Uint32Array;
-  readonly shadowOf: Uint8Array;
-  readonly shadowAlpha: number;
-  readonly cellRows: number;
-  readonly rowStart: Uint32Array;
+  readonly rows: number;
+  /** Tile id per map cell, row-major, map row 0 = south. */
   readonly cells: Uint16Array;
-  /** [cellRow, col, firstTile, phase] quadruples sorted by cellRow. */
-  readonly anim: Uint16Array;
+  /** First of 4 animation frame tiles per tile id, or −1. */
+  readonly animFirst: Int32Array;
   readonly landmarks: readonly PilotLandmark[];
-  readonly landmarkPixels: Readonly<Record<string, Uint8Array>>;
-  readonly sprites: readonly { readonly id: string; readonly w: number; readonly h: number }[];
 }
 
 let decoded: PilotS2Data | null = null;
@@ -68,52 +62,40 @@ export function pilotS2Data(): PilotS2Data {
     const v = parseInt(colors[i]!.slice(1, 7), 16);
     palette32[i + 1] = (0xff000000 | ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff)) >>> 0;
   }
-  const landmarkPixels: Record<string, Uint8Array> = {};
-  for (const [id, s] of Object.entries(tilesetJson.landmarkPixels)) landmarkPixels[id] = b64(s);
-  const rs = b64(mapJson.rowStart);
+  const animFirst = new Int32Array(tilesetJson.tileCount).fill(-1);
+  for (let k = 0; k < tilesetJson.anim.length; k += 2) animFirst[tilesetJson.anim[k]!] = tilesetJson.anim[k + 1]!;
   const cs = b64(mapJson.cells);
-  const an = b64(mapJson.anim);
   decoded = {
     tiles: b64(tilesetJson.tiles),
     tileCount: tilesetJson.tileCount,
     palette32,
-    shadowOf: Uint8Array.from(tilesetJson.shadowOf),
-    shadowAlpha: tilesetJson.codes.shadowAlpha,
-    cellRows: mapJson.cellRows,
-    rowStart: new Uint32Array(rs.buffer, 0, rs.length >> 2),
+    rows: mapJson.rows,
     cells: new Uint16Array(cs.buffer, 0, cs.length >> 1),
-    anim: new Uint16Array(an.buffer, 0, an.length >> 1),
+    animFirst,
     landmarks: mapJson.landmarks,
-    landmarkPixels,
-    sprites: tilesetJson.sprites,
   };
   return decoded;
 }
 
-/** Bytes held by the decoded tileset (palette codes) as RGBA8 would need them: the plan §5.3 RAM budget metric. */
+/** Bytes the decoded tileset would take as RGBA8: the plan §5.3 RAM budget metric (≤ 2 MB). */
 export function pilotS2TilesetRgbaBytes(data: PilotS2Data = pilotS2Data()): number {
-  return data.tileCount * CELL * CELL * 4;
+  return data.tileCount * TILE * TILE * 4;
 }
 
-/** Compose one cell row (34 cells) into `out` (`272 × 8` palette indices, row-major, north row first). */
-export function composePilotRow(data: PilotS2Data, cellRow: number, out: Uint8Array): void {
-  const { tiles, cells, shadowOf } = data;
-  let p = data.rowStart[cellRow]!;
+/** Map row and local row (0 = north) of the logical pixel row at stage-local worldY `w`. */
+export function pilotRowAt(w: number, rows: number): { row: number; ly: number } {
+  const wy = w - ORIGIN_Y;
+  const raw = Math.floor(wy / TILE) - FIRST_TILE_ROW;
+  return { row: raw < 0 ? 0 : raw >= rows ? rows - 1 : raw, ly: TILE - 1 - (((wy % TILE) + TILE) % TILE) };
+}
+
+/** Compose one map row (17 tiles) into `out` (`272 × 16` palette codes, row-major, north row first). */
+export function composePilotRow(data: PilotS2Data, row: number, out: Uint8Array): void {
+  const { tiles, cells } = data;
   for (let i = 0; i < MAP_COLS; i++) {
-    const n = cells[p++]!;
-    const ox = i * CELL;
-    let t = cells[p++]! * 64;
-    for (let q = 0; q < 64; q++) out[(q >> 3) * ROW_W + ox + (q & 7)] = tiles[t + q]!;
-    for (let k = 1; k < n; k++) {
-      const tr = cells[p++]! * 64;
-      t = cells[p++]! * 64;
-      for (let q = 0; q < 64; q++) {
-        const c = tiles[tr + q]!;
-        if (c === 0) continue;
-        const at = (q >> 3) * ROW_W + ox + (q & 7);
-        out[at] = c === PILOT_MOTIF_CODE ? tiles[t + q]! : c === PILOT_SHADOW_CODE ? shadowOf[out[at]!]! : c;
-      }
-    }
+    const t = cells[row * MAP_COLS + i]! * 256;
+    const ox = i * TILE;
+    for (let y = 0; y < TILE; y++) out.set(tiles.subarray(t + y * TILE, t + y * TILE + TILE), y * ROW_W + ox);
   }
 }
 
@@ -126,7 +108,7 @@ export class PilotS2TileField extends AuthoredTileTerrainField {
   constructor(sectorId: BiomeSectorId | (string & {}), tilemap: SectorTilemapDef, theme?: BiomeThemeDef) {
     super(sectorId, tilemap, theme);
     this.data = pilotS2Data();
-    for (let i = 0; i < ROW_CACHE; i++) this.rowBufs.push(new Uint8Array(ROW_W * CELL));
+    for (let i = 0; i < ROW_CACHE; i++) this.rowBufs.push(new Uint8Array(ROW_W * TILE));
   }
 
   /** Stage-local scroll origin snapped to whole logical px (the strip moves in whole logical px). */
@@ -134,12 +116,12 @@ export class PilotS2TileField extends AuthoredTileTerrainField {
     return Math.round(this.getScrollOriginPx());
   }
 
-  private composed(cellRow: number): Uint8Array {
-    const slot = cellRow % ROW_CACHE;
+  private composed(row: number): Uint8Array {
+    const slot = row % ROW_CACHE;
     const buf = this.rowBufs[slot]!;
-    if (this.rowKeys[slot] !== cellRow) {
-      composePilotRow(this.data, cellRow, buf);
-      this.rowKeys[slot] = cellRow;
+    if (this.rowKeys[slot] !== row) {
+      composePilotRow(this.data, row, buf);
+      this.rowKeys[slot] = row;
     }
     return buf;
   }
@@ -161,16 +143,12 @@ export class PilotS2TileField extends AuthoredTileTerrainField {
     }
     const u32 = this.u32Out;
     const pal = this.data.palette32;
-    const lastRow = this.data.cellRows - 1;
     const originL = this.originLogicalPx;
     for (let worldRow2x = minWorldRow2x; worldRow2x <= maxWorldRow2x; worldRow2x++) {
       const bufRow = toroidal ? (((-worldRow2x) % bufferHeight) + bufferHeight) % bufferHeight : maxWorldRow2x - worldRow2x;
       if (bufRow < 0 || bufRow >= bufferHeight) continue;
-      const w = Math.floor(worldRow2x / 2) - originL; // stage-local worldY of this logical pixel row
-      const raw = Math.floor((w + 4) / CELL);
-      const cellRow = raw < 0 ? 0 : raw > lastRow ? lastRow : raw;
-      const ly = CELL - 1 - ((((w + 4) % CELL) + CELL) % CELL);
-      const line = this.composed(cellRow);
+      const { row, ly } = pilotRowAt(Math.floor(worldRow2x / 2) - originL, this.data.rows);
+      const line = this.composed(row);
       const src = ly * ROW_W + 1;
       let dst = bufRow * width;
       for (let x = 0; x < width >> 1; x++) {
