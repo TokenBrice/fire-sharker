@@ -111,11 +111,14 @@ import {
   VfxSystem,
   appendArcBoltSamples,
   appendMuzzleSamples,
+  appendV8FlamerRibbonStitches,
+  computePlayerRingGeometry,
   measurePlayerVfxCoverage,
   samplePlayerShots,
   type PlayerShotRenderSample,
   type RingFx,
 } from './vfx';
+import { isV8ArtEnabled } from './v8art';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pure helpers (headless-testable)
@@ -4746,6 +4749,9 @@ export class PixiRenderer {
     // Hit-stop freezes the sim (no shot motion), so sample at alpha 1: frozen shots never wobble.
     const shotAlpha = world.hitStopTicks > 0 ? 1 : alpha;
     const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players);
+    if (isV8ArtEnabled()) {
+      appendV8FlamerRibbonStitches(world.pools.playerShots, world.players, shotAlpha, samples);
+    }
     appendArcBoltSamples(this.vfx, samples);
     // Muzzle flares move out of the dimmed L4 RT onto `L4b_PlayerMuzzles` + `L4c_PlayerFireEmissive`.
     this.muzzleSamples.length = 0;
@@ -5656,26 +5662,68 @@ export class PixiRenderer {
       const rx = Math.round(lx * RENDER_SCALE);
       const ry = Math.round(ly * RENDER_SCALE);
       const focus = (p.prevInputMask & INPUT_BIT.FOCUS) !== 0;
-      if (p.shieldCharges > 0) {
-        g.circle(rx, ry, 13 * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.shieldHalo.color, alpha: 0.55 });
-        if (p.shieldCharges > 1) {
-          g.circle(rx, ry, 15 * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.shieldHalo.color, alpha: 0.3 });
+      if (isV8ArtEnabled()) {
+        const shipId = airframeSpriteId(p.loadout.airframeId, p.pilot, 0);
+        const shipEntry = atlas.entry(shipId);
+        const shipPs = this.spritePixelScale(shipId);
+        const rings = computePlayerRingGeometry(shipEntry.width / shipPs, shipEntry.height / shipPs);
+        if (p.shieldCharges > 0) {
+          const r1 = rings.shieldRadius * RENDER_SCALE;
+          const ha = rings.shieldArcHalfAngle;
+          const col = RUNTIME_COLORS.shieldHalo.color;
+          g.moveTo(rx + Math.cos(-ha) * r1, ry + Math.sin(-ha) * r1)
+            .arc(rx, ry, r1, -ha, ha)
+            .moveTo(rx + Math.cos(Math.PI - ha) * r1, ry + Math.sin(Math.PI - ha) * r1)
+            .arc(rx, ry, r1, Math.PI - ha, Math.PI + ha)
+            .stroke({ width: RENDER_SCALE, color: col, alpha: 0.48 });
+          if (p.shieldCharges > 1) {
+            const r2 = rings.shieldOuterRadius * RENDER_SCALE;
+            const ha2 = rings.shieldOuterArcHalfAngle;
+            g.moveTo(rx + Math.cos(-ha2) * r2, ry + Math.sin(-ha2) * r2)
+              .arc(rx, ry, r2, -ha2, ha2)
+              .moveTo(rx + Math.cos(Math.PI - ha2) * r2, ry + Math.sin(Math.PI - ha2) * r2)
+              .arc(rx, ry, r2, Math.PI - ha2, Math.PI + ha2)
+              .stroke({ width: RENDER_SCALE, color: col, alpha: 0.28 });
+          }
         }
-      }
-      if (focus) {
-        const ring = this.place(pool, atlas, 'graze_ring', lx, ly);
-        ring.alpha = 0.58;
-        // Crisp 4-corner Precision Dodge chevron brackets on L7_PlayerHitboxes (unmistakable controller/keyboard dodge cue)
-        const pulse = this.settings.reducedFlash ? 0 : Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
-        const br = Math.round((15 + pulse * 1.2) * RENDER_SCALE);
-        const arm = 4 * RENDER_SCALE;
-        const bAlpha = this.settings.reducedFlash ? 0.72 : 0.86;
-        const bCol = RUNTIME_COLORS.focusBracket.color;
-        g.moveTo(rx - br, ry - br + arm).lineTo(rx - br, ry - br).lineTo(rx - br + arm, ry - br)
-          .moveTo(rx + br - arm, ry - br).lineTo(rx + br, ry - br).lineTo(rx + br, ry - br + arm)
-          .moveTo(rx - br, ry + br - arm).lineTo(rx - br, ry + br).lineTo(rx - br + arm, ry + br)
-          .moveTo(rx + br - arm, ry + br).lineTo(rx + br, ry + br).lineTo(rx + br, ry + br - arm)
-          .stroke({ width: RENDER_SCALE, color: bCol, alpha: bAlpha });
+        if (focus) {
+          const ring = this.place(pool, atlas, 'graze_ring', lx, ly);
+          ring.scale.set(ring.scale.x * rings.grazeRingScale, ring.scale.y * rings.grazeRingScale);
+          ring.alpha = 0.34;
+          const pulse = this.settings.reducedFlash ? 0 : Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
+          const bx = Math.round((rings.focusHalfW + pulse * 1.0) * RENDER_SCALE);
+          const by = Math.round((rings.focusHalfH + pulse * 1.0) * RENDER_SCALE);
+          const arm = rings.focusArm * RENDER_SCALE;
+          const bAlpha = this.settings.reducedFlash ? 0.6 : 0.72;
+          const bCol = RUNTIME_COLORS.focusBracket.color;
+          g.moveTo(rx - bx, ry - by + arm).lineTo(rx - bx, ry - by).lineTo(rx - bx + arm, ry - by)
+            .moveTo(rx + bx - arm, ry - by).lineTo(rx + bx, ry - by).lineTo(rx + bx, ry - by + arm)
+            .moveTo(rx - bx, ry + by - arm).lineTo(rx - bx, ry + by).lineTo(rx - bx + arm, ry + by)
+            .moveTo(rx + bx - arm, ry + by).lineTo(rx + bx, ry + by).lineTo(rx + bx, ry + by - arm)
+            .stroke({ width: RENDER_SCALE, color: bCol, alpha: bAlpha });
+        }
+      } else {
+        if (p.shieldCharges > 0) {
+          g.circle(rx, ry, 13 * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.shieldHalo.color, alpha: 0.55 });
+          if (p.shieldCharges > 1) {
+            g.circle(rx, ry, 15 * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.shieldHalo.color, alpha: 0.3 });
+          }
+        }
+        if (focus) {
+          const ring = this.place(pool, atlas, 'graze_ring', lx, ly);
+          ring.alpha = 0.58;
+          // Crisp 4-corner Precision Dodge chevron brackets on L7_PlayerHitboxes (unmistakable controller/keyboard dodge cue)
+          const pulse = this.settings.reducedFlash ? 0 : Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
+          const br = Math.round((15 + pulse * 1.2) * RENDER_SCALE);
+          const arm = 4 * RENDER_SCALE;
+          const bAlpha = this.settings.reducedFlash ? 0.72 : 0.86;
+          const bCol = RUNTIME_COLORS.focusBracket.color;
+          g.moveTo(rx - br, ry - br + arm).lineTo(rx - br, ry - br).lineTo(rx - br + arm, ry - br)
+            .moveTo(rx + br - arm, ry - br).lineTo(rx + br, ry - br).lineTo(rx + br, ry - br + arm)
+            .moveTo(rx - br, ry + br - arm).lineTo(rx - br, ry + br).lineTo(rx - br + arm, ry + br)
+            .moveTo(rx + br - arm, ry + br).lineTo(rx + br, ry + br).lineTo(rx + br, ry + br - arm)
+            .stroke({ width: RENDER_SCALE, color: bCol, alpha: bAlpha });
+        }
       }
       if (focus || this.settings.alwaysShowHitbox) {
         this.place(pool, atlas, p.pilot === 0 ? 'hitbox_p1' : 'hitbox_p2', lx, ly);

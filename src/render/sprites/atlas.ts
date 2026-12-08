@@ -222,7 +222,18 @@ export function isRuntimeEmissiveSpriteId(id: string): boolean {
     id.startsWith('fx_spread_hit_') ||
     id.startsWith('fx_seeker_pop_') ||
     id.startsWith('fx_beam_splash_') ||
-    id.startsWith('fx_afterburner_')
+    id.startsWith('fx_afterburner_') ||
+    id.startsWith('v8_shot_flamer_') ||
+    id.startsWith('v8_fx_flamer_') ||
+    id.startsWith('v8_fx_muzzle_flamer_') ||
+    id === 'v8_fx_exp_sm_0' ||
+    id === 'v8_fx_exp_sm_1' ||
+    id === 'v8_fx_exp_md_0' ||
+    id === 'v8_fx_exp_md_1' ||
+    id === 'v8_fx_exp_md_2' ||
+    id === 'v8_fx_exp_lg_0' ||
+    id === 'v8_fx_exp_lg_1' ||
+    id === 'v8_fx_exp_lg_2'
   );
 }
 
