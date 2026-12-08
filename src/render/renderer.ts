@@ -5451,10 +5451,18 @@ export class PixiRenderer {
           const cand = `${base}_${f4}` as SpriteId;
           if (atlas.has(cand)) pid = cand;
         }
-        // Subtle sunlit drop shadow (2 px lower-right) lifts pickups cleanly off bright sand, grass, sea & tarmac
-        const sh = this.place(pool, atlas, pid, px + 2, py + bob + 2);
-        sh.tint = 0x000000;
-        sh.alpha = 0.44;
+        // Visibility plate: a dark backing disc separates the pickup from bright terrain and a pulsing bright
+        // ring separates it from dark terrain (sea, forest), so every pickup kind reads on every ground.
+        // Medals come in long strings and are already bright gold: they keep a plain drop shadow instead.
+        if (pk.kind === 'medal') {
+          const sh = this.place(pool, atlas, pid, px + 2, py + bob + 2);
+          sh.tint = 0x000000;
+          sh.alpha = 0.44;
+        } else if (atlas.has('v8_fx_pickup_back')) {
+          this.place(pool, atlas, 'v8_fx_pickup_back', px, py + bob).alpha = 0.55;
+          const rf = ((this.vfx.vfxTick >> 3) + pk.uid) & 3;
+          this.place(pool, atlas, `v8_fx_pickup_ring_${rf}` as SpriteId, px, py + bob);
+        }
         this.place(pool, atlas, pid, px, py + bob);
         continue;
       }

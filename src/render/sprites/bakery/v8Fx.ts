@@ -339,6 +339,15 @@ export const V8_BOW_WAKE_IDS = [
   'v8_fx_bow_wake_1',
 ] as const;
 
+/** Pickup visibility plate: dark backing disc + 4-frame pulsing bright ring drawn behind every pickup. */
+export const V8_PICKUP_BACK_ID = 'v8_fx_pickup_back' as const;
+export const V8_PICKUP_RING_IDS = [
+  'v8_fx_pickup_ring_0',
+  'v8_fx_pickup_ring_1',
+  'v8_fx_pickup_ring_2',
+  'v8_fx_pickup_ring_3',
+] as const;
+
 export const V8_STERN_WAKE_IDS = [
   'v8_fx_stern_wake_0',
   'v8_fx_stern_wake_1',
@@ -437,6 +446,8 @@ export const V8_FX_SPRITE_IDS = [
   ...V8_WATER_SPLASH_LG_IDS,
   ...V8_WATER_RIPPLE_IDS,
   ...V8_BOW_WAKE_IDS,
+  V8_PICKUP_BACK_ID,
+  ...V8_PICKUP_RING_IDS,
   ...V8_STERN_WAKE_IDS,
   ...V8_SPREAD_CENTER_IDS[1],
   ...V8_SPREAD_CENTER_IDS[2],
@@ -2159,6 +2170,38 @@ function paintV8SpreadMuzzle1x(px: Px2x, frame: number, tier: 1 | 2 | 3): void {
 // Public v0.8 1× FX Bakery Entry Point
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Solid dark backing disc (`26×26`, r=11); the renderer draws it semi-transparent so pickups separate from bright terrain. */
+function paintV8PickupBack1x(px: Px2x): void {
+  const c = px.w * 0.5;
+  for (let y = 0; y < px.h; y++) {
+    for (let x = 0; x < px.w; x++) {
+      if (Math.hypot(x + 0.5 - c, y + 0.5 - c) <= 11) px.set(x, y, 0x0b0d1a, 255);
+    }
+  }
+}
+
+/** Bright pulsing ring (`26×26`): white-gold band breathing r=10..12 with four sparkle ticks that step around it. */
+function paintV8PickupRing1x(px: Px2x, frame: number): void {
+  const c = px.w * 0.5;
+  const r = [10, 11, 12, 11][frame]!;
+  for (let y = 0; y < px.h; y++) {
+    for (let x = 0; x < px.w; x++) {
+      const d = Math.hypot(x + 0.5 - c, y + 0.5 - c);
+      if (Math.abs(d - r) <= 0.75) px.set(x, y, frame === 2 ? 0xffffff : 0xfff0a0, 255);
+    }
+  }
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2 + (frame * Math.PI) / 8;
+    const sx = Math.round(c - 0.5 + Math.cos(a) * r);
+    const sy = Math.round(c - 0.5 + Math.sin(a) * r);
+    for (const [ox, oy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const x = sx + ox;
+      const y = sy + oy;
+      if (x >= 0 && y >= 0 && x < px.w && y < px.h) px.set(x, y, 0xffffff, 255);
+    }
+  }
+}
+
 function bake1x(
   out: Map<string, BakedSprite2x>,
   id: V8FxSpriteId,
@@ -2261,6 +2304,12 @@ export function bakeV8FxSprites1x(): Map<string, BakedSprite2x> {
   for (let f = 0; f < 2; f++) {
     bake1x(out, V8_BOW_WAKE_IDS[f]!, 24, 16, 'L1_GroundFX', (px) => paintV8BowWake1x(px, f), 0.5, 0.78);
     bake1x(out, V8_STERN_WAKE_IDS[f]!, 20, 16, 'L1_GroundFX', (px) => paintV8SternWake1x(px, f), 0.5, 0.9);
+  }
+
+  // 10b. Pickup visibility plate (dark backing disc + 4-frame pulsing ring)
+  bake1x(out, V8_PICKUP_BACK_ID, 26, 26, 'L5_ExplosionsPickups', (px) => paintV8PickupBack1x(px));
+  for (let f = 0; f < 4; f++) {
+    bake1x(out, V8_PICKUP_RING_IDS[f]!, 26, 26, 'L5_ExplosionsPickups', (px) => paintV8PickupRing1x(px, f));
   }
 
   // 11. Compact, punchy Electric Aqua-Cyan player spread shots (`wpn_spread`, 3f pulse, 5×11 -> 8×16 center; 3×7 -> 6×12 side)
