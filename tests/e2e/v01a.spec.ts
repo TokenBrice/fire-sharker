@@ -35,14 +35,14 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     const collectors = attachStrictCollectors(page);
 
     await page.goto('/');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
     const report = await page.evaluate((json) => {
-      return window.__fireSharkerDebug!.runReplayJson(json);
+      return window.__FIRE_SHARKER__!.runReplayJson(json);
     }, GOLDEN_JSON);
 
     collectors.assertClean();
-    expect(GOLDEN_REPLAY.formatVersion).toBe(3);
+    expect(GOLDEN_REPLAY.formatVersion).toBe(4);
     expect(report.ok).toBe(true);
     expect(report.mismatchTick).toBe(-1);
     expect(report.finalStateHash).toBe(GOLDEN_REPLAY.finalStateHash);
@@ -60,14 +60,14 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     const collectors = attachStrictCollectors(page);
 
     await page.goto('/?latencyProbe=1&latencyMarker=1');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
-    // Launch Solo combat from Title screen using Spread.
+    // Launch Solo combat straight from the Flight Deck plane card (picking Spread IS picking its plane).
     await page.getByTestId('weapon-wpn_spread').click();
     await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
     // Wait until async prepareSector() + initial SwiftShader WebGL pipeline warm-up frames settle.
     await page.waitForFunction(
-      () => (window.__fireSharkerDebug?.getSnapshot().tick ?? 0) >= 30,
+      () => (window.__FIRE_SHARKER__?.getHud().tick ?? 0) >= 30,
       undefined,
       { timeout: 10_000 },
     );
@@ -85,8 +85,8 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     }
 
     const stats = await page.evaluate(() => {
-      const dbg = window.__fireSharkerDebug!;
-      const snap = dbg.getSnapshot();
+      const dbg = window.__FIRE_SHARKER__!;
+      const snap = dbg.getHud();
       const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="playfield-mount"] canvas');
       return {
         screen: snap.screen,
@@ -113,9 +113,9 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
 
     // Peak-boss chaos capture: jump into Boss Colossus Phase 1 with live turrets & magenta curtains!
     const bossStats = await page.evaluate(() => {
-      const dbg = window.__fireSharkerDebug!;
+      const dbg = window.__FIRE_SHARKER__!;
       dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 2, seed: 20260303 });
-      const world = dbg.getWorldState()!;
+      const world = dbg.getWorld()!;
       // Fast-forward timeline directly into the boss segment so Colossus enters & fires curtains.
       world.timeline.segmentIndex = 7;
       world.timeline.segmentTick = 0;
@@ -128,7 +128,7 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     // Let Colossus finish entry (120t) + fire curtains & turret bursts (~300t real steps -> ~5s, or step cleanly).
     await page.waitForFunction(
       () => {
-        const w = window.__fireSharkerDebug?.getWorldState();
+        const w = window.__FIRE_SHARKER__?.getWorld();
         if (!w || !w.boss.active) return false;
         const liveBullets = w.pools.enemyBullets.filter((b) => b.active).length;
         return w.boss.entryRemainingTicks === 0 && liveBullets >= 5;
@@ -138,9 +138,9 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     );
 
     const bossSnapshot = await page.evaluate(() => {
-      const dbg = window.__fireSharkerDebug!;
-      const snap = dbg.getSnapshot();
-      const w = dbg.getWorldState()!;
+      const dbg = window.__FIRE_SHARKER__!;
+      const snap = dbg.getHud();
+      const w = dbg.getWorld()!;
       return {
         bossActive: snap.boss.active,
         aliveHardpoints: snap.boss.aliveHardpoints,

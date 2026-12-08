@@ -1,4 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
+import { upgradeBit } from '../../src/content/weaponUpgrades';
+
+/** Shark Fire Backdraft family (index 1) rank I Overhaul bit — the ordnance-cutter family. */
+const BACKDRAFT_RANK1_MASK = 1 << upgradeBit(1, 1);
 
 function attachStrictCollectors(page: Page) {
   const pageErrors: string[] = [];
@@ -25,8 +29,8 @@ function attachStrictCollectors(page: Page) {
   };
 }
 
-test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readability Gates', () => {
-  test('v0.1b-G1: fresh Sector 1 clear -> reload -> IndexedDB V3 restore -> Mirror Dual Hardpoint -> Backdraft Hammer shreds ordnance', async ({
+test.describe('v0.1b Fresh-Profile Reload, Flight Deck Plane Pick, Backdraft Overhaul & 2P Readability Gates', () => {
+  test('v0.1b-G1: fresh Sector 1 clear -> reload -> IndexedDB ProfileSaveV4 restore -> Flight Deck plane pick -> Backdraft Overhaul shreds ordnance', async ({
     page,
   }) => {
     const collectors = attachStrictCollectors(page);
@@ -35,102 +39,86 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readab
     });
 
     await page.goto('/');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
+    await expect(page.getByTestId('flight-deck')).toBeVisible();
 
-    // Launch Solo Sector 1 from a fresh V3 save with Shark Fire.
+    // Launch Solo Sector 1 from a fresh profile by picking the Shark Fire plane on the Flight Deck.
     await page.getByTestId('weapon-wpn_flame').click();
     await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
+    const launchedPlane = await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().pilots[0].weaponId);
+    expect(launchedPlane).toBe('wpn_flame');
 
-    // Settle Sector 1 through real Boss Full Dismantle + atomic IndexedDB V3 commit.
+    // Settle Sector 1 through real Boss Full Dismantle + atomic IndexedDB ProfileSaveV4 commit.
     await page.evaluate(async () => {
-      await window.__fireSharkerDebug!.forceSettleSector1ForTest({ fullDismantle: true });
+      await window.__FIRE_SHARKER__!.forceSettleSector1ForTest({ fullDismantle: true });
     });
 
-    // Verify Debrief overlay shows Victory & rewards.
+    // Pure-arcade Score Debrief: Victory, a banked Score and Colossus counted as cleared.
     const debriefOutcome = page.getByTestId('debrief-outcome');
     await expect(debriefOutcome).toBeVisible({ timeout: 10_000 });
     await expect(debriefOutcome).toHaveAttribute('data-outcome', 'victory');
+    await expect(page.getByTestId('debrief-bosses-cleared')).toHaveAttribute('data-count', '1');
+    await expect(page.getByTestId('debrief-practice-notice')).toHaveCount(0);
+    const debrief = await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().debrief);
+    expect(debrief).not.toBeNull();
+    expect(debrief!.rewardsBanked).toBe(true);
+    expect(debrief!.score).toBeGreaterThan(0);
+    expect(debrief!.bossFullDismantled).toBe(true);
+    expect(debrief!.weapons).toEqual(['wpn_flame', null]);
 
-    // Hard browser reload to prove IndexedDB V3 persistence survived.
+    // Hard browser reload to prove IndexedDB ProfileSaveV4 persistence survived.
     await page.reload();
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
+    await expect(page.getByTestId('flight-deck')).toBeVisible();
 
-    // Open 3-Tab Mirror Hangar from Title screen.
-    await page.getByTestId('open-hangar').click();
-
-    // Verify V3 save restored >= 200 Salvage (S1 Boss + Full Dismantle = 210) and all 5 starter weapons unlocked.
-    const restoredV3 = await page.evaluate(() => {
-      const saveV3 = window.__fireSharkerDebug!.getSnapshot().saveV3;
+    const restored = await page.evaluate(async () => {
+      const dbg = window.__FIRE_SHARKER__!;
+      const persisted = await dbg.getPersistedProfile();
+      const live = dbg.getHud().profileV4;
       return {
-        schemaVersion: saveV3.schemaVersion,
-        salvage: saveV3.salvage,
-        unlockedWeapons: saveV3.unlockedWeapons,
+        persistedSchema: persisted?.schemaVersion ?? null,
+        schemaVersion: live.schemaVersion,
+        lastP1Weapon: live.lastP1Weapon,
+        clearedBossIds: [...live.clearedBossIds],
+        highScoreCount: live.highScores.length,
+        topScore: live.highScores[0]?.score ?? 0,
+        topScoreWeapon: live.highScores[0]?.weaponId ?? null,
+        settledRuns: live.settledRunIds.length,
       };
     });
-    expect(restoredV3.schemaVersion).toBe(3);
-    expect(restoredV3.salvage).toBeGreaterThanOrEqual(200);
-    expect(restoredV3.unlockedWeapons).toEqual([
-      'wpn_spread',
-      'wpn_flame',
-      'wpn_beam',
-      'wpn_seeker',
-      'wpn_flamer',
-    ]);
+    expect(restored.persistedSchema).toBe(4);
+    expect(restored.schemaVersion).toBe(4);
+    expect(restored.lastP1Weapon).toBe('wpn_flame');
+    expect(restored.clearedBossIds).toContain('boss_s1_colossus');
+    expect(restored.highScoreCount).toBeGreaterThanOrEqual(1);
+    expect(restored.topScore).toBe(debrief!.score);
+    expect(restored.topScoreWeapon).toBe('wpn_flame');
+    expect(restored.settledRuns).toBeGreaterThanOrEqual(1);
 
-    // Unlock mirror_graze_collector (150 Salvage) in TECH TREE tab!
-    await page.getByTestId('hangar-tab-tech_tree').click();
-    await expect(page.getByTestId('panel-tech_tree')).toBeVisible();
-    await page.getByTestId('upgrade-mirror_graze_collector').click();
-    await expect(page.getByTestId('mirror-node-mirror_graze_collector')).toHaveAttribute('data-rank', '1');
-
-    // Return to LOADOUT tab: verify all 5 starter weapons are enabled, mount wpn_flame as Primary (single focused weapon)!
-    await page.getByTestId('hangar-tab-loadout').click();
-    for (const wpn of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']) {
-      await expect(page.getByTestId(`primary-${wpn}`)).toBeEnabled();
+    // Flight Deck: all 5 weapon-bound planes are always flyable (no unlock economy).
+    for (const wpn of ['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame']) {
+      await expect(page.getByTestId(`weapon-${wpn}`)).toBeEnabled();
     }
-    await page.getByTestId('primary-wpn_flame').click();
-    await expect(page.getByTestId('primary-wpn_flame')).toHaveAttribute('aria-pressed', 'true');
-    // Allow serialized IndexedDB saveSquadron transaction to commit before simulating F5.
-    await page.waitForTimeout(150);
+    await expect(page.getByTestId('launch-sortie')).toBeEnabled();
 
-    // Second hard browser reload AFTER Mirror upgrade & equipping to prove Hangar writes persist!
-    await page.reload();
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
-    await page.getByTestId('open-hangar').click();
-
-    const postCraftReload = await page.evaluate(() => {
-      const saveV3 = window.__fireSharkerDebug!.getSnapshot().saveV3;
-      return {
-        salvage: saveV3.salvage,
-        grazeCollectorRank: saveV3.mirrorRanks.mirror_graze_collector,
-        primaryWeaponId: saveV3.p1Loadout.primaryWeaponId,
-        secondaryWeaponId: saveV3.p1Loadout.secondaryWeaponId,
-      };
-    });
-    expect(postCraftReload.salvage).toBe(restoredV3.salvage - 150);
-    expect(postCraftReload.grazeCollectorRank).toBe(1);
-    expect(postCraftReload.primaryWeaponId).toBe('wpn_flame');
-    expect(postCraftReload.secondaryWeaponId).toBeNull();
-
-    // Relaunch with Shark Fire (single focused weapon).
-    await page.getByTestId('launch-sortie').click();
+    // Relaunch Shark Fire straight from its plane card (picking the weapon IS picking the plane).
+    await page.getByTestId('weapon-wpn_flame').click();
     await page.waitForSelector('[data-testid="playfield-mount"] canvas', { timeout: 10_000 });
+    await page.waitForFunction(() => (window.__FIRE_SHARKER__?.getHud().tick ?? 0) >= 4, undefined, { timeout: 10_000 });
 
-    // KeyC is a clean no-op on single-weapon sorties (remains on wpn_flame with 0 swap ramp).
+    // KeyC is a clean no-op: the weapon IS the plane, so there is nothing to swap mid-sortie.
     await page.keyboard.press('KeyC');
     await page.waitForTimeout(100);
-    const activeAfterKeyC = await page.evaluate(() => {
-      const p1 = window.__fireSharkerDebug?.getSnapshot().pilots[0];
-      return { activeWeaponId: p1?.activeWeaponId, swapRamp: p1?.swapRampTicksRemaining };
-    });
-    expect(activeAfterKeyC).toEqual({ activeWeaponId: 'wpn_flame', swapRamp: 0 });
+    const afterKeyC = await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().pilots[0].weaponId);
+    expect(afterKeyC).toBe('wpn_flame');
 
-    // Grant v0.4 Backdraft Ordnance-Cutter Weapon Hammer (ham1_flame_backdraft) & inject a live
-    // Destructible Ordnance missile directly ahead of P1, then fire Shark Fire to shred it!
-    await page.evaluate(() => {
-      const world = window.__fireSharkerDebug!.getWorldState()!;
+    // Grant the Backdraft I Overhaul (ordnance-cutter family) & inject a live Destructible Ordnance
+    // missile directly ahead of P1, then fire Shark Fire to shred it!
+    await page.evaluate((backdraftMask) => {
+      const world = window.__FIRE_SHARKER__!.getWorld()!;
       const p1 = world.players[0];
-      p1.hammers.push({ weaponId: 'wpn_flame', hammerId: 'ham1_flame_backdraft' });
+      p1.upgradeMask |= backdraftMask;
+      p1.iFrames = 600;
       const slot = world.pools.enemyBullets.find((b) => !b.active)!;
       slot.active = true;
       slot.uid = world.nextUid++;
@@ -146,30 +134,29 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readab
       slot.ageTicks = 0;
       slot.telegraphTicks = 0;
       slot.grazeEligible = false;
-    });
+    }, BACKDRAFT_RANK1_MASK);
     await page.keyboard.down('KeyZ');
     await page.waitForTimeout(350);
     await page.keyboard.up('KeyZ');
 
-    const ordnanceCheck = await page.evaluate(() => {
-      const dbg = window.__fireSharkerDebug!;
-      const snap = dbg.getSnapshot();
-      const world = dbg.getWorldState();
+    const ordnanceCheck = await page.evaluate((backdraftMask) => {
+      const dbg = window.__FIRE_SHARKER__!;
+      const snap = dbg.getHud();
+      const world = dbg.getWorld();
       const remainingOrdnance = world?.pools.enemyBullets.filter((b) => b.active && b.ordnanceKind === 'missile').length ?? -1;
       return {
         screen: snap.screen,
-        p1Weapon: snap.pilots[0].activeWeaponId,
-        hasBackdraftHammer: snap.pilots[0].build.hammers.some((h) => h.hammerId === 'ham1_flame_backdraft'),
-        remainingSalvage: snap.saveV3.salvage,
+        p1Weapon: snap.pilots[0].weaponId,
+        hasBackdraft: (snap.pilots[0].upgradeMask & backdraftMask) !== 0,
         remainingOrdnance,
       };
-    });
+    }, BACKDRAFT_RANK1_MASK);
+    await expect(page.getByTestId('hud-overhauls-p1')).toBeVisible();
 
     collectors.assertClean();
     expect(ordnanceCheck.screen).toBe('combat');
     expect(ordnanceCheck.p1Weapon).toBe('wpn_flame');
-    expect(ordnanceCheck.hasBackdraftHammer).toBe(true);
-    expect(ordnanceCheck.remainingSalvage).toBe(restoredV3.salvage - 150);
+    expect(ordnanceCheck.hasBackdraft).toBe(true);
     expect(ordnanceCheck.remainingOrdnance).toBe(0);
   });
 
@@ -182,26 +169,25 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readab
     });
 
     await page.goto('/');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
-    // Toggle 2P Co-op with no gamepad connected -> amber warning visible AND launch blocked on Title + Hangar!
+    // Toggle 2P Co-op with no gamepad connected -> amber warning visible AND Flight Deck launch blocked!
     await page.getByTestId('mode-toggle').click();
     await expect(page.getByTestId('coop-warning')).toBeVisible();
-    await expect(page.getByTestId('weapon-wpn_spread')).toBeDisabled();
-    await page.getByTestId('open-hangar').click();
-    await expect(page.getByTestId('coop-warning')).toBeVisible();
     await expect(page.getByTestId('launch-sortie')).toBeDisabled();
+    await expect(page.getByTestId('launch-sortie')).toContainText('NEED 2P INPUT');
+    await expect(page.getByTestId('coop-ready-badge')).toHaveCount(0);
 
     // Spin up deterministic 2P Lv 6 Shark Fire direct combat and jump straight into Boss Colossus Phase 1.
     await page.evaluate(() => {
-      const dbg = window.__fireSharkerDebug!;
+      const dbg = window.__FIRE_SHARKER__!;
       dbg.startDirectCombat({
         mode: 'coop',
         weapon: 'wpn_flame',
         startWeaponLevel: 6,
         seed: 20260202,
       });
-      const world = dbg.getWorldState()!;
+      const world = dbg.getWorld()!;
       world.timeline.segmentIndex = 7;
       world.timeline.segmentTick = 0;
       world.timeline.segmentKind = 'boss';
@@ -213,8 +199,8 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readab
     // Wait for Boss Colossus entry to finish + live magenta curtains while both 2P ships autofire Lv 6 Shark Fire!
     await page.waitForFunction(
       () => {
-        const dbg = window.__fireSharkerDebug;
-        const w = dbg?.getWorldState();
+        const dbg = window.__FIRE_SHARKER__;
+        const w = dbg?.getWorld();
         if (!dbg || !w || !w.boss.active || w.boss.entryRemainingTicks > 0) return false;
         const liveBullets = w.pools.enemyBullets.filter((b) => b.active).length;
         const cov = dbg.getCoverageStats();
@@ -225,10 +211,10 @@ test.describe('v0.1b Fresh-Save Hangar Reload, Mirror Dual-Hardpoint & 2P Readab
     );
 
     const result = await page.evaluate(() => {
-      const dbg = window.__fireSharkerDebug!;
-      const snap = dbg.getSnapshot();
+      const dbg = window.__FIRE_SHARKER__!;
+      const snap = dbg.getHud();
       const cov = dbg.getCoverageStats();
-      const w = dbg.getWorldState()!;
+      const w = dbg.getWorld()!;
       return {
         mode: snap.mode,
         showF3: snap.showF3Overlay,
