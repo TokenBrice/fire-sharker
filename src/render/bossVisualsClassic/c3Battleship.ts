@@ -1,7 +1,9 @@
 import type { BossVisualSpec } from '../bossVisuals';
 import { makeChainBlastPoints } from './shared';
 
-// Stage 3 — Emerald Multi-Turret Dreadnought Battleship (`boss_c3_battleship`, 148×104 logical / 296×208 2×)
+// Stage 3 — Gargantuan Vertical Emerald Sea-Fortress Dreadnought (`boss_c3_battleship`, 148×208 logical / 296×416 2×).
+// Ground truth: 1990 Fire Shark `boss_s3.png`. Stern cannon-bridge at the top (-Y), bow cutwater at the bottom (+Y).
+// Part offsets mirror `BOSS_C3_BATTLESHIP` (`src/content/classic/bosses/c3Battleship.ts`) 1:1.
 export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_c3_battleship',
   sectorId: 'classic_s3',
@@ -11,18 +13,19 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_c3_hulk_split',
   animatedLayers: [
+    // Tall frothy port & starboard wakes: crest hugs the flank at the bow and fans out toward the stern.
     {
       frames: ['boss_c3_wake_0', 'boss_c3_wake_1'],
-      offsetX: -72,
-      offsetY: 4,
+      offsetX: -82,
+      offsetY: 0,
       mirrorX: false,
       tickShift: 2,
       placement: 'under_hull',
     },
     {
       frames: ['boss_c3_wake_0', 'boss_c3_wake_1'],
-      offsetX: 72,
-      offsetY: 4,
+      offsetX: 82,
+      offsetY: 0,
       mirrorX: true,
       tickShift: 2,
       placement: 'under_hull',
@@ -32,13 +35,13 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
     {
       tierSprites: ['boss_c3_hull_scar_1', 'boss_c3_hull_scar_2', 'boss_c3_hull_scar_3'],
       offsetX: -24,
-      offsetY: 0,
+      offsetY: 4,
       mirrorX: false,
     },
     {
       tierSprites: ['boss_c3_hull_scar_1', 'boss_c3_hull_scar_2', 'boss_c3_hull_scar_3'],
       offsetX: 24,
-      offsetY: 0,
+      offsetY: 4,
       mirrorX: true,
     },
   ],
@@ -47,7 +50,7 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
       corePartId: 'boss_c3_battleship_core',
       armorGroup: 0,
       offsetX: 0,
-      offsetY: 4,
+      offsetY: 12,
       lockedSpriteId: 'boss_c3_core_locked',
       baySpriteId: 'boss_c3_core_bay',
       exposedSpriteId: 'boss_c3_core_exposed',
@@ -59,8 +62,8 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
         retractFactor: 0.78,
       },
       coreLightRgb: [0.28, 0.9, 1.0],
-      coreLightRadius2x: 124,
-      coreLightIntensity: 0.44,
+      coreLightRadius2x: 140,
+      coreLightIntensity: 0.48,
       emitsTelegraph: true,
     },
   ],
@@ -68,8 +71,8 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_c3_battleship_flak_fl',
       armorGroup: 0,
-      offsetX: -48,
-      offsetY: 26,
+      offsetX: -50,
+      offsetY: 58,
       liveSpriteId: 'boss_c3_flak_l',
       wreckedSpriteId: 'boss_c3_turret_wreck',
       aimsAtPlayer: true,
@@ -77,8 +80,8 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_c3_battleship_flak_fr',
       armorGroup: 0,
-      offsetX: 48,
-      offsetY: 26,
+      offsetX: 50,
+      offsetY: 58,
       liveSpriteId: 'boss_c3_flak_r',
       wreckedSpriteId: 'boss_c3_turret_wreck_1',
       aimsAtPlayer: true,
@@ -86,8 +89,8 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_c3_battleship_flak_rl',
       armorGroup: 0,
-      offsetX: -48,
-      offsetY: -26,
+      offsetX: -50,
+      offsetY: -58,
       liveSpriteId: 'boss_c3_flak_l',
       wreckedSpriteId: 'boss_c3_turret_wreck_1',
       aimsAtPlayer: true,
@@ -95,8 +98,8 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_c3_battleship_flak_rr',
       armorGroup: 0,
-      offsetX: 48,
-      offsetY: -26,
+      offsetX: 50,
+      offsetY: -58,
       liveSpriteId: 'boss_c3_flak_r',
       wreckedSpriteId: 'boss_c3_turret_wreck',
       aimsAtPlayer: true,
@@ -105,7 +108,7 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
       partId: 'boss_c3_battleship_hatch',
       armorGroup: 1,
       offsetX: 0,
-      offsetY: -24,
+      offsetY: -56,
       liveSpriteId: 'boss_c3_hatch',
       wreckedSpriteId: 'boss_c3_turret_wreck',
       aimsAtPlayer: false,
@@ -114,11 +117,11 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
   shadowParts: [{ spriteId: 'boss_c3_hull', offsetX: 0, offsetY: 0, alphaScale: 0.85 }],
   trackRuts: [],
   arcSocketOffsets: [
-    [-48, 26],
-    [48, 26],
-    [-48, -26],
-    [48, -26],
-    [0, -24],
+    [-50, 58],
+    [50, 58],
+    [-50, -58],
+    [50, -58],
+    [0, -56],
   ],
-  chainBlastPoints: makeChainBlastPoints(64, 44),
+  chainBlastPoints: makeChainBlastPoints(64, 160),
 };
