@@ -96,7 +96,6 @@ import { isV8ArtEnabled } from './v8art';
 import { StageTileField } from './terrain/stageTiles/stageTileField'; // t0: generic stage tile kits
 import { stageTileKitPending } from './terrain/stageTiles/registry'; // t0
 import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
-import { PilotS2TileField } from './terrain/pilotS2/pilotS2Field';
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
 import {
   computeSourcesVramBytes,
