@@ -2360,7 +2360,8 @@ export class PixiRenderer {
     if (!spec) return;
     this.dynamicTexBossId = spec.bossId;
 
-    if (atlas.has(spec.splitHulkSpriteId)) {
+    // v0.8 b3: `hulkWhole` specs draw their hulk unsplit (no left/right halves), see the split-hulk pass in drawBoss.
+    if (atlas.has(spec.splitHulkSpriteId) && !spec.hulkWhole) {
       const hulkEntry = atlas.entry(spec.splitHulkSpriteId);
       const hf = hulkEntry.texture.frame;
       const halfW = hf.width >> 1;
@@ -4189,6 +4190,12 @@ export class PixiRenderer {
         } else if (atlas.has(spec.splitHulkSpriteId)) {
           // Baked 2× split blackened hulk drifting downward & splitting apart across ticks 82..154 (fading to 0 by age 155)
           const hulkAlpha = Math.max(0, Math.min(1, wreck.splitHulkAlpha));
+          // v0.8 b3: `hulkWhole` specs keep their render-only overlay through the sinking pass (oil, fires, foam).
+          const hulkOverlay = spec.hulkWhole ? this.collectBossOverlay(spec, world.tick, world.tick + alpha, 0, 3, 0, wreck.ageTicks, wx) : null;
+          if (hulkOverlay) {
+            this.drawBossOverlay(hulkOverlay, 'shadow', pool, shadowPool, atlas, wx, wy);
+            this.drawBossOverlay(hulkOverlay, 'under', pool, shadowPool, atlas, wx, wy);
+          }
           if (hulkAlpha > 0) {
             const hulkEntry = atlas.entry(spec.splitHulkSpriteId);
             const hulkScale = RENDER_SCALE / this.spritePixelScale(spec.splitHulkSpriteId);
@@ -4229,6 +4236,10 @@ export class PixiRenderer {
               const hulk = this.place(pool, atlas, spec.splitHulkSpriteId, wx, wy);
               hulk.alpha = hulkAlpha;
               this.placeShadow(shadowPool, spec.splitHulkSpriteId, hulk, shadowDx, shadowDy, 0.78 * hulkAlpha);
+            }
+            if (hulkOverlay) {
+              this.drawBossOverlay(hulkOverlay, 'over', pool, shadowPool, atlas, wx, wy);
+              this.drawBossOverlay(hulkOverlay, 'top', pool, shadowPool, atlas, wx, wy);
             }
             // Subtle cooling molten slag embers pulsing down the torn central chasm (attenuated by hulkAlpha)
             const rx = Math.round(wx * RENDER_SCALE);

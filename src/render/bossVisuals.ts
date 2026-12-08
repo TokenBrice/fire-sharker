@@ -244,6 +244,11 @@ export interface BossVisualSpec {
    * to `out` for the current frame. Only consulted by the renderer when the hook is present (v0.8 art only).
    */
   readonly overlay?: ((s: Readonly<BossOverlayState>, out: BossOverlaySprite[]) => void) | undefined;
+  /**
+   * v0.8 b3: draw the split hulk whole (no left/right halves sliding apart) and keep calling `overlay` through the
+   * split-hulk pass, for wrecks that are not symmetric about the keel (a broken, sinking ship).
+   */
+  readonly hulkWhole?: boolean | undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
