@@ -16,10 +16,24 @@
  */
 import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
 import type { ClassicBossId } from '@content/classic/classicBosses';
+import { ARCADE_PURE_BOSS_HP_BPS } from '@content/draftSchedule';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { getThreatRankDef } from '@content/threatRanks';
-import type { BossDef, BossId, ClassicSectorId, SectorId, WeaponId, WeaponLevel } from '@content/types';
+import {
+  resolveSectorDef,
+  type BossDef,
+  type BossId,
+  type CampaignSectorId,
+  type ClassicSectorId,
+  type ContentRegistry,
+  type SectorId,
+  type WeaponId,
+  type WeaponLevel,
+} from '@content/types';
 import { BPS_ONE, DMG_SCALE, TICK_HZ } from '@sim/constants';
+
+/** `ARCADE_PURE_BOSS_HP_BPS` (§2.4 Council P0-5 fix): Refit-less Arcade Pure boss HP scale (single source: `@content/draftSchedule`). */
+export { ARCADE_PURE_BOSS_HP_BPS };
 
 /* ------------------------------------------------------------------ */
 /* Frozen envelope constants (§2.4 / §5.11)                            */
@@ -45,9 +59,6 @@ export type TtkPilotMode = keyof typeof COOP_TTK_FACTOR;
 export const OVERHAUL_BOSS_BUDGET_BPS = 14_500;
 export const K_OVERHAUL_MIN = 1.0;
 export const K_OVERHAUL_PEAK = overhaulFactorFromBps(OVERHAUL_BOSS_BUDGET_BPS);
-
-/** `ARCADE_PURE_BOSS_HP_BPS` (§2.4 Council P0-5 fix): Refit-less Arcade Pure boss HP scale. */
-export const ARCADE_PURE_BOSS_HP_BPS = 8_500;
 
 /** Peak floor check: 4 bombs × the 3.5 % `bombDamageCapSub` ceiling strip at most 14 % of boss HP. */
 export const BOSS_BOMB_CAP_BPS = 350;
@@ -90,6 +101,33 @@ export const CLASSIC_BOSS_IDS: readonly ClassicBossId[] = CLASSIC_BOSS_SECTOR_ID
   (id) => requireEndBoss(id, CLASSIC_SECTORS[id].bossId) as ClassicBossId,
 );
 export const ALL_V07_BOSS_IDS: readonly BossId[] = [...CORE_BOSS_IDS, ...CLASSIC_BOSS_IDS];
+
+/** Every stage (Core + Classic) whose end boss the 640-cell envelope iterates, with its `bossHpMultBps`. */
+export interface SectorBossCell {
+  readonly sectorId: CampaignSectorId;
+  readonly bossId: BossId;
+  /** `SectorDef.bossHpMultBps` (`10_000` = 1.0× when the stage authors none). */
+  readonly bossHpMultBps: number;
+}
+
+/** `SectorDef.bossHpMultBps` of `sectorId` (`10_000` = 1.0× when the stage authors none). */
+export function sectorBossHpMultBps(registry: ContentRegistry, sectorId: CampaignSectorId): number {
+  return resolveSectorDef(registry, sectorId).bossHpMultBps ?? BPS_ONE;
+}
+
+/** The Core + Classic end-boss stages (one per `ALL_V07_BOSS_IDS`) with their authored `bossHpMultBps` — the sector axis of the analytic cells. */
+export const ALL_V07_SECTOR_BOSS_CELLS: readonly SectorBossCell[] = [
+  ...CORE_SECTOR_IDS.map((sectorId) => ({
+    sectorId,
+    bossId: requireEndBoss(sectorId, CONTENT_REGISTRY.sectors[sectorId].bossId),
+    bossHpMultBps: sectorBossHpMultBps(CONTENT_REGISTRY, sectorId),
+  })),
+  ...CLASSIC_BOSS_SECTOR_IDS.map((sectorId) => ({
+    sectorId,
+    bossId: requireEndBoss(sectorId, CLASSIC_SECTORS[sectorId].bossId),
+    bossHpMultBps: sectorBossHpMultBps(CONTENT_REGISTRY, sectorId),
+  })),
+];
 
 /* ------------------------------------------------------------------ */
 /* Emitted DPS                                                         */
@@ -185,7 +223,7 @@ export interface TtkInput {
   readonly bossId: BossId;
   readonly weaponId: WeaponId;
   readonly weaponLevel: WeaponLevel;
-  /** `SectorDef.bossHpMultBps` (10_000 = 1.0×; not yet authored on `v07-base`). */
+  /** `SectorDef.bossHpMultBps` of the stage (`sectorBossHpMultBps`; `10_000` = 1.0× when unauthored). */
   readonly stageHpMultBps?: number;
   /** `ARCADE_PURE_BOSS_HP_BPS` when `rules.arcadePure`. */
   readonly arcadePure?: boolean;
