@@ -396,6 +396,11 @@ async function abortToHangarAndReturn(page: Page, alreadyPaused = false): Promis
 // ─────────────────────────────────────────────────────────────────────────────
 
 test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Built-In Classic 10-Stage Campaign (Chromium & Firefox)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
+    });
+  });
   test('v06-P1: Flight Deck zero-overflow @1280x800 & 820x640 · Volt-Seeker NO BOMBS · AUTO-SWARM · live combat 0/0 NO BAY · Shift DODGE · Pause PRECISION DODGE', async ({
     page,
   }) => {

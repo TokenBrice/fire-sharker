@@ -193,6 +193,11 @@ async function auditWebglCanvas(page: Page, label: string): Promise<CanvasPixelA
 }
 
 test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In & Boss Practice E2E Suite', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
+    });
+  });
   test('v10-G1: Cross-engine 6-sector bit-identical determinism (Node vs Chromium & Firefox)', async ({ page }) => {
     const collectors = attachStrictCollectors(page);
 
