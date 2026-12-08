@@ -183,6 +183,10 @@ export interface V8UnitRig {
   readonly wakeScale?: number;
   /** u4: looping frame set `${base}${n}` (n < count) stepped every 2^shift ticks, staggered per enemy uid. */
   readonly pulse?: { readonly base: string; readonly count: number; readonly shift: number };
+  /** q2: when the drawn frame is `from` and |vx| >= minVx (fx/tick), draw `${base}bp1` (moving right) or `${base}bm1`. */
+  readonly bank?: { readonly from: string; readonly base: string; readonly minVx: number };
+  /** q2: prop overlay `${overlay}${drawn id minus base}_${n}` (n < count, every 2^shift ticks) over frames starting with `base`. */
+  readonly props?: { readonly base: string; readonly overlay: string; readonly count: number; readonly shift: number };
 }
 
 const SHIP_SHADOW: Px = [3, 4];
@@ -249,6 +253,13 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_missile_corvette: { turret: 'v8_missile_corvette_turret', turretRings: [[0, 11]] },
   enemy_sky_frigate: { turret: 'v8_sky_frigate_turret', turretRings: [[0, 31], [-10, -27], [10, -27]] },
   // ── end u3 ──
+  // q2: in-game bank frames and prop discs for the c-seaair bomber and gunship (assets/sprites/c-seaair/MAPPING.md).
+  enemy_torpedo_bomber: {
+    bank: { from: 'v8l_torpedo_bomber_d08', base: 'v8l_torpedo_bomber_', minVx: 24 },
+    props: { base: 'v8l_torpedo_bomber', overlay: 'v8l_torpedo_bomber_prop', count: 4, shift: 1 },
+  },
+  enemy_glacier_gunship: { bank: { from: 'v8l_glacier_gunship_b0', base: 'v8l_glacier_gunship_', minVx: 24 } },
+  // ── end q2 ──
   // u4 (c-small): the mine drone does not rotate; it loops a 4-frame warning-lamp pulse instead.
   enemy_cryo_mine_drone: { pulse: { base: 'v8s_cryo_mine_drone_', count: 4, shift: 3 } },
   // b1: Classic Stage 1 mini-boss (assets/sprites/c1-boss): long hard hull shadow (deck ~14 px up).

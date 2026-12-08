@@ -1,0 +1,175 @@
+[
+ {
+  "name": "convoy-s3",
+  "stage": "classic_s3",
+  "scrollPx": 1008,
+  "enemy": "enemy_sea_convoy",
+  "box": 96,
+  "margin": 60,
+  "wait": 30
+ },
+ {
+  "name": "corvette-s1",
+  "stage": "classic_s1",
+  "scrollPx": 3312,
+  "enemy": "enemy_missile_corvette",
+  "box": 80,
+  "margin": 40,
+  "wait": 60
+ },
+ {
+  "name": "minelayer-s4",
+  "stage": "classic_s4",
+  "scrollPx": 224,
+  "enemy": "enemy_slag_minelayer",
+  "box": 80,
+  "margin": 40,
+  "wait": 40
+ },
+ {
+  "name": "frigate-s10",
+  "stage": "classic_s10",
+  "scrollPx": 592,
+  "enemy": "enemy_sky_frigate",
+  "box": 130,
+  "margin": 70,
+  "wait": 30
+ },
+ {
+  "name": "gunship-s9",
+  "stage": "classic_s9",
+  "scrollPx": 1232,
+  "enemy": "enemy_glacier_gunship",
+  "box": 96,
+  "margin": 40,
+  "wait": 40
+ },
+ {
+  "name": "bomber-s3",
+  "stage": "classic_s3",
+  "scrollPx": 288,
+  "enemy": "enemy_torpedo_bomber",
+  "box": 80,
+  "margin": 30,
+  "wait": 20
+ },
+ {
+  "name": "bomber-s9",
+  "stage": "classic_s9",
+  "scrollPx": 208,
+  "enemy": "enemy_torpedo_bomber",
+  "box": 80,
+  "margin": 30,
+  "wait": 20
+ },
+ {
+  "name": "carrier-s3",
+  "stage": "classic_s3",
+  "scrollPx": 512,
+  "enemy": "enemy_carrier_ace",
+  "box": 64,
+  "margin": 30
+ },
+ {
+  "name": "aegis-s10",
+  "stage": "classic_s10",
+  "scrollPx": 16,
+  "enemy": "enemy_aegis_ace",
+  "box": 64,
+  "margin": 30
+ },
+ {
+  "name": "cryo-s9",
+  "stage": "classic_s9",
+  "scrollPx": 80,
+  "enemy": "enemy_cryo_interceptor",
+  "box": 64,
+  "margin": 30
+ },
+ {
+  "name": "foundry-s4",
+  "stage": "classic_s4",
+  "scrollPx": 112,
+  "enemy": "enemy_foundry_interceptor",
+  "box": 64,
+  "margin": 30
+ },
+ {
+  "name": "mine-s9",
+  "stage": "classic_s9",
+  "scrollPx": 848,
+  "enemy": "enemy_cryo_mine_drone",
+  "box": 64,
+  "margin": 30
+ },
+ {
+  "name": "film-mine-s9",
+  "stage": "classic_s9",
+  "scrollPx": 848,
+  "enemy": "enemy_cryo_mine_drone",
+  "box": 40,
+  "margin": 30,
+  "frames": 8,
+  "step": 8
+ },
+ {
+  "name": "film-aegis-s10",
+  "stage": "classic_s10",
+  "scrollPx": 336,
+  "enemy": "enemy_aegis_ace",
+  "box": 48,
+  "margin": 20,
+  "frames": 20,
+  "step": 5
+ },
+ {
+  "name": "film-cryo-s9",
+  "stage": "classic_s9",
+  "scrollPx": 720,
+  "enemy": "enemy_cryo_interceptor",
+  "box": 48,
+  "margin": 20,
+  "frames": 20,
+  "step": 5
+ },
+ {
+  "name": "film-carrier-s3",
+  "stage": "classic_s3",
+  "scrollPx": 512,
+  "enemy": "enemy_carrier_ace",
+  "box": 48,
+  "margin": 20,
+  "frames": 24,
+  "step": 4
+ },
+ {
+  "name": "film-bomber-s3b",
+  "stage": "classic_s3",
+  "scrollPx": 1552,
+  "enemy": "enemy_torpedo_bomber",
+  "box": 56,
+  "margin": 20,
+  "frames": 40,
+  "step": 3
+ },
+ {
+  "name": "film-gunship-s9",
+  "stage": "classic_s9",
+  "scrollPx": 1232,
+  "enemy": "enemy_glacier_gunship",
+  "box": 72,
+  "margin": 30,
+  "frames": 16,
+  "step": 12
+ },
+ {
+  "name": "film-minelayer-s4",
+  "stage": "classic_s4",
+  "scrollPx": 624,
+  "enemy": "enemy_slag_minelayer",
+  "box": 72,
+  "margin": 30,
+  "frames": 8,
+  "step": 20
+ }
+]

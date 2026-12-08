@@ -6,7 +6,7 @@ export default {
   base: 'v8s_carrier_ace',
   tag: 'carrier ace',
   canvas: { w: 28, h: 28, ax: 14, ay: 14 },
-  legend: { B: 'ace_navy[2]', Y: 'marking_yellow[1]', g: 'glass[2]', s: 'steel[2]' },
+  legend: { B: 'ace_cobalt[2]', Y: 'marking_yellow[1]', g: 'glass[2]', s: 'steel[2]' },
   shapes: [
     // rear fuselage + tail
     { poly: [[-3.2, -6], [3.2, -6], [3.0, 2], [1.6, 9], [1.0, 13.2], [-1.0, 13.2], [-1.6, 9], [-3.0, 2]], mat: B },

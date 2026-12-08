@@ -7,7 +7,7 @@ export default {
   base: 'v8s_cryo_interceptor',
   tag: 'cryo interceptor',
   canvas: { w: 28, h: 28, ax: 14, ay: 14 },
-  legend: { I: 'cryo_ice[2]', d: 'dark_metal[1]', g: 'glass[2]' },
+  legend: { I: 'cryo_frost[2]', d: 'dark_metal[1]', g: 'glass[2]' },
   shapes: [
     // forward-swept wing: root LE (-2,2) -> tip LE (-12.6,-4.6); tip TE (-12.6,-1.6) -> root TE (-2,7)
     { poly: [[-1.5, 1.0], [-13.0, -5.4], [-13.0, -1.0], [-1.5, 7.6]], mat: I, mirror: true },

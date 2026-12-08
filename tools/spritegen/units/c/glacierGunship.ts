@@ -64,7 +64,7 @@ export const GLACIER_GUNSHIP_SPEC: RenderSpec = {
 };
 
 export function glacierGunshipFrame(bank: number): { mesh: Mesh; decals: Decal[] } {
-  const roll = (bank * 17 * Math.PI) / 180;
+  const roll = (-bank * 17 * Math.PI) / 180; // q2: +1 drops the screen-right wing (moving right)
   const c = Math.cos(roll), s = Math.sin(roll);
   const rp = (x: number, y: number, z: number): V3 => [x * c - (z - 2.5) * s, y, 2.5 + x * s + (z - 2.5) * c];
   return {

@@ -9,7 +9,7 @@ tags: mask
 
 legend:
   . = transparent
-  I = cryo_ice[2]
+  I = cryo_frost[2]
   d = dark_metal[1]
   g = glass[2]
 

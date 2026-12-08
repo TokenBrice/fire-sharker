@@ -17,10 +17,10 @@ import { deorphan, litRim } from './units/c/common.ts';
 import { SEA_CONVOY_SPEC, seaConvoyHull, seaConvoyWreck } from './units/c/seaConvoy.ts';
 import { MISSILE_CORVETTE_SPEC, MISSILE_CORVETTE_TURRET_SPEC, missileCorvetteHull, missileCorvetteTurret } from './units/c/missileCorvette.ts';
 import { SLAG_MINELAYER_SPEC, slagMinelayerDecals, slagMinelayerMesh } from './units/c/slagMinelayer.ts';
-import { SKY_FRIGATE_SPEC, SKY_FRIGATE_TURRET_SPEC, skyFrigateHull, skyFrigateTurret } from './units/c/skyFrigate.ts';
+import { SKY_FRIGATE_SPEC, SKY_FRIGATE_TURRET_SPEC, skyFrigateDetail, skyFrigateHull, skyFrigateTurret, stampOver } from './units/c/skyFrigate.ts';
 import { GLACIER_GUNSHIP_SPEC, glacierGunshipFrame } from './units/c/glacierGunship.ts';
 import {
-  TORPEDO_BOMBER_PROP_SPEC, TORPEDO_BOMBER_SPEC, torpedoBomberBank, torpedoBomberDir, torpedoBomberProps,
+  TORPEDO_BOMBER_PROP_SPEC, TORPEDO_BOMBER_SPEC, torpedoBomberBank, torpedoBomberDir, torpedoBomberPropFrame,
 } from './units/c/torpedoBomber.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -71,7 +71,9 @@ export function buildItems(): { items: Out[]; dirSets: { base: string; count: 16
   add('slag_minelayer', SLAG_MINELAYER_SPEC, draw(SLAG_MINELAYER_SPEC, { mesh: slagMinelayerMesh(), decals: slagMinelayerDecals() }), AIR, ['slag_minelayer', 'air'], { replaces: 'enemy_slag_minelayer' });
 
   // 4. enemy_sky_frigate (air showpiece): hull + 16-direction turret set on three rings
-  add('sky_frigate_hull', SKY_FRIGATE_SPEC, draw(SKY_FRIGATE_SPEC, { mesh: skyFrigateHull() }), AIR, ['sky_frigate', 'hull', 'air', 'heavy'], { replaces: 'enemy_sky_frigate' });
+  // q2: hull capped at 11 colours (+ outline), then the bridge glass, nozzle glows, red pod noses and plank seams stamped on (<= 16 in all)
+  const frigate = stampOver(draw({ ...SKY_FRIGATE_SPEC, maxColours: 11 }, { mesh: skyFrigateHull() }), render(skyFrigateDetail(), { ...SKY_FRIGATE_SPEC, maxColours: 5, castShadow: false }));
+  add('sky_frigate_hull', SKY_FRIGATE_SPEC, deorphan(frigate), AIR, ['sky_frigate', 'hull', 'air', 'heavy'], { replaces: 'enemy_sky_frigate' });
   dirSet('sky_frigate_turret', SKY_FRIGATE_TURRET_SPEC, (r) => ({ mesh: rotZ(skyFrigateTurret(), r) }), ['sky_frigate', 'turret'], 'v8_sky_frigate_turret');
 
   // 5. enemy_glacier_gunship (air): 3 bank frames, b0 replaces the legacy id
@@ -84,11 +86,17 @@ export function buildItems(): { items: Out[]; dirSets: { base: string; count: 16
   // 6. enemy_torpedo_bomber (air, turns to its velocity): 16 directions replace the legacy id; bank frames and
   //    the prop overlay are for the facing-down pose.
   dirSet('torpedo_bomber', TORPEDO_BOMBER_SPEC, (r) => ({ mesh: torpedoBomberDir(r) }), ['torpedo_bomber', 'air'], 'enemy_torpedo_bomber');
-  for (const [sfx, bank] of [['bm1', -1], ['b0', 0], ['bp1', 1]] as const) {
+  // q2: the facing-down pose is d08, so only the two banked frames are kept; the renderer swaps them in by lateral speed.
+  for (const [sfx, bank] of [['bm1', -1], ['bp1', 1]] as const) {
     add(`torpedo_bomber_${sfx}`, TORPEDO_BOMBER_SPEC, draw(TORPEDO_BOMBER_SPEC, { mesh: torpedoBomberBank(bank) }), AIR, ['torpedo_bomber', 'air', 'bank'], { bank });
   }
-  for (let f = 0; f < 4; f++) {
-    add(`torpedo_bomber_prop_${f}`, TORPEDO_BOMBER_PROP_SPEC, deorphan(render(torpedoBomberProps(f), TORPEDO_BOMBER_PROP_SPEC)), AIR, ['torpedo_bomber', 'prop'], { frame: f, frames: 4 }, false);
+  // q2: 4-frame prop overlay per drawn frame (16 directions + 2 banks): `torpedo_bomber_prop_<d08|bp1..>_<n>`.
+  const propPoses: [string, { rad: number } | { bank: number }][] = [
+    ...Array.from({ length: 16 }, (_, k): [string, { rad: number }] => [`d${String(k).padStart(2, '0')}`, { rad: dirRotation(16, k) }]),
+    ['bm1', { bank: -1 }], ['bp1', { bank: 1 }],
+  ];
+  for (const [pose, at] of propPoses) for (let f = 0; f < 4; f++) {
+    add(`torpedo_bomber_prop_${pose}_${f}`, TORPEDO_BOMBER_PROP_SPEC, deorphan(torpedoBomberPropFrame(f, at)), AIR, ['torpedo_bomber', 'prop'], { frame: f, frames: 4, pose }, false);
   }
   return { items, dirSets };
 }

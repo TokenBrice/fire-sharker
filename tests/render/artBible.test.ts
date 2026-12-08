@@ -26,10 +26,10 @@ const PINNED: Readonly<Record<string, { manifest: string; image: string }>> = {
     manifest: 'f029ab984f05b8e35f1947aebfba030fe7f7b25528f77cc43ba2d97b77450243',
     image: '8377a8796263e5a65490fbf54cf9da2b91642e3109ad67e30e420dc90dcf715a',
   },
-  // u4: Classic small air pack (Track S)
+  // u4: Classic small air pack (Track S); q2: re-pinned (cobalt carrier, slate aegis, frost cryo ramps)
   'c-small': {
-    manifest: '7477da55e9908f9dad9c475c6a100f31391a2934e6c9d2644e6e62afc610e356',
-    image: '4a8ffc7b02b1f25adf5156687c5dec05da4095f3750e33fec607ba821d668a7a',
+    manifest: 'c893629da0c0da2805211bffa91df357d20b69748df57acab29179d7c46fd9c6',
+    image: '3986a812040f41e04245f244854de2de38efafcc40f2fcab2448df8ab7552949',
   },
 };
 

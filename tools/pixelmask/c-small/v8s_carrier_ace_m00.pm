@@ -9,7 +9,7 @@ tags: mask
 
 legend:
   . = transparent
-  B = ace_navy[2]
+  B = ace_cobalt[2]
   Y = marking_yellow[1]
   g = glass[2]
   s = steel[2]

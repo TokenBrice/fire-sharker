@@ -55,6 +55,16 @@ Renderer notes:
 (`marking_yellow`, `glass`, `steel`, `brass_bronze`, `dark_metal`, `rust`, `crane_gunmetal`, `core_amber`). No pixel is
 in the enemy-bullet band (hue 280–340 at S > 0.55, V > 0.55).
 
+## q2 in-game pass (agents/graphics-review/wave3/q2/NOTES.md)
+
+Judged in game with `?v8art=1` and against the new-style terrain palettes. Three new ramps (appended to
+`assets/palettes/units.json`) replace the original body ramps; the masks are unchanged:
+- carrier ace `ace_navy` → `ace_cobalt`: navy was blue-on-blue on the Stage 3/7/8 dark sea weave.
+- aegis ace `aegis_obsidian` → `aegis_slate`: the obsidian field sank into the dark Stage 10 citadel ground.
+- cryo interceptor `cryo_ice` → `cryo_frost` (one value step darker body, same white highlights): ice white vanished
+  on the Stage 9 snow and ice; the mid-value body now reads on snow, ice and the dark fjord water. The mine drone keeps
+  `cryo_ice` (its dark spikes and amber lamp carry it on snow).
+
 ## Rebuild
 
 ```sh

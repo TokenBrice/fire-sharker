@@ -14,7 +14,7 @@ export default {
   base: 'v8s_aegis_ace',
   tag: 'aegis ace',
   canvas: { w: 28, h: 28, ax: 14, ay: 14 },
-  legend: { O: 'aegis_obsidian[2]', R: 'brass_bronze[3]', g: 'glass[2]' },
+  legend: { O: 'aegis_slate[2]', R: 'brass_bronze[3]', g: 'glass[2]' },
   shapes: [
     { poly: shield(1.0), mat: O },
     { poly: shield(0.87), mat: R, weight: 1.5 },

@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen c-seaair v1 (u3)",
  "image": "sheet.png",
- "imageSha256": "9a09750c0e45c44f7adaaceaa21fe32cd5d574a2e4463ad5eada7a5165be6323",
+ "imageSha256": "7028a76e04f4b9abb3d148b51b664de9bdef76a74f5c77c066e81884bf2df13b",
  "dirSets": [
   {
    "base": "v8l_missile_corvette_turret",
@@ -1097,26 +1097,8 @@
    "bank": -1
   },
   {
-   "id": "v8l_torpedo_bomber_b0",
-   "x": 47,
-   "y": 294,
-   "w": 46,
-   "h": 46,
-   "anchorX": 23,
-   "anchorY": 23,
-   "layer": "L3_AirUnits",
-   "pixelScale": 1,
-   "silhouette": true,
-   "tags": [
-    "torpedo_bomber",
-    "air",
-    "bank"
-   ],
-   "bank": 0
-  },
-  {
    "id": "v8l_torpedo_bomber_bp1",
-   "x": 94,
+   "x": 47,
    "y": 294,
    "w": 46,
    "h": 46,
@@ -1133,8 +1115,8 @@
    "bank": 1
   },
   {
-   "id": "v8l_torpedo_bomber_prop_0",
-   "x": 141,
+   "id": "v8l_torpedo_bomber_prop_d00_0",
+   "x": 94,
    "y": 294,
    "w": 46,
    "h": 46,
@@ -1148,11 +1130,12 @@
     "prop"
    ],
    "frame": 0,
-   "frames": 4
+   "frames": 4,
+   "pose": "d00"
   },
   {
-   "id": "v8l_torpedo_bomber_prop_1",
-   "x": 188,
+   "id": "v8l_torpedo_bomber_prop_d00_1",
+   "x": 141,
    "y": 294,
    "w": 46,
    "h": 46,
@@ -1166,11 +1149,12 @@
     "prop"
    ],
    "frame": 1,
-   "frames": 4
+   "frames": 4,
+   "pose": "d00"
   },
   {
-   "id": "v8l_torpedo_bomber_prop_2",
-   "x": 235,
+   "id": "v8l_torpedo_bomber_prop_d00_2",
+   "x": 188,
    "y": 294,
    "w": 46,
    "h": 46,
@@ -1184,11 +1168,12 @@
     "prop"
    ],
    "frame": 2,
-   "frames": 4
+   "frames": 4,
+   "pose": "d00"
   },
   {
-   "id": "v8l_torpedo_bomber_prop_3",
-   "x": 282,
+   "id": "v8l_torpedo_bomber_prop_d00_3",
+   "x": 235,
    "y": 294,
    "w": 46,
    "h": 46,
@@ -1202,7 +1187,1300 @@
     "prop"
    ],
    "frame": 3,
-   "frames": 4
+   "frames": 4,
+   "pose": "d00"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d01_0",
+   "x": 282,
+   "y": 294,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d01"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d01_1",
+   "x": 329,
+   "y": 294,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d01"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d01_2",
+   "x": 376,
+   "y": 294,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d01"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d01_3",
+   "x": 423,
+   "y": 294,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d01"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d02_0",
+   "x": 0,
+   "y": 341,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d02"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d02_1",
+   "x": 47,
+   "y": 341,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d02"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d02_2",
+   "x": 94,
+   "y": 341,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d02"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d02_3",
+   "x": 141,
+   "y": 341,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d02"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d03_0",
+   "x": 188,
+   "y": 341,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d03"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d03_1",
+   "x": 235,
+   "y": 341,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d03"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d03_2",
+   "x": 282,
+   "y": 341,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d03"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d03_3",
+   "x": 329,
+   "y": 341,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d03"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d04_0",
+   "x": 376,
+   "y": 341,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d04"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d04_1",
+   "x": 423,
+   "y": 341,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d04"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d04_2",
+   "x": 0,
+   "y": 388,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d04"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d04_3",
+   "x": 47,
+   "y": 388,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d04"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d05_0",
+   "x": 94,
+   "y": 388,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d05"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d05_1",
+   "x": 141,
+   "y": 388,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d05"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d05_2",
+   "x": 188,
+   "y": 388,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d05"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d05_3",
+   "x": 235,
+   "y": 388,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d05"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d06_0",
+   "x": 282,
+   "y": 388,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d06"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d06_1",
+   "x": 329,
+   "y": 388,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d06"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d06_2",
+   "x": 376,
+   "y": 388,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d06"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d06_3",
+   "x": 423,
+   "y": 388,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d06"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d07_0",
+   "x": 0,
+   "y": 435,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d07"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d07_1",
+   "x": 47,
+   "y": 435,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d07"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d07_2",
+   "x": 94,
+   "y": 435,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d07"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d07_3",
+   "x": 141,
+   "y": 435,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d07"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d08_0",
+   "x": 188,
+   "y": 435,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d08"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d08_1",
+   "x": 235,
+   "y": 435,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d08"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d08_2",
+   "x": 282,
+   "y": 435,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d08"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d08_3",
+   "x": 329,
+   "y": 435,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d08"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d09_0",
+   "x": 376,
+   "y": 435,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d09"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d09_1",
+   "x": 423,
+   "y": 435,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d09"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d09_2",
+   "x": 0,
+   "y": 482,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d09"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d09_3",
+   "x": 47,
+   "y": 482,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d09"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d10_0",
+   "x": 94,
+   "y": 482,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d10"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d10_1",
+   "x": 141,
+   "y": 482,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d10"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d10_2",
+   "x": 188,
+   "y": 482,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d10"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d10_3",
+   "x": 235,
+   "y": 482,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d10"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d11_0",
+   "x": 282,
+   "y": 482,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d11"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d11_1",
+   "x": 329,
+   "y": 482,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d11"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d11_2",
+   "x": 376,
+   "y": 482,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d11"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d11_3",
+   "x": 423,
+   "y": 482,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d11"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d12_0",
+   "x": 0,
+   "y": 529,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d12"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d12_1",
+   "x": 47,
+   "y": 529,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d12"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d12_2",
+   "x": 94,
+   "y": 529,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d12"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d12_3",
+   "x": 141,
+   "y": 529,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d12"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d13_0",
+   "x": 188,
+   "y": 529,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d13"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d13_1",
+   "x": 235,
+   "y": 529,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d13"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d13_2",
+   "x": 282,
+   "y": 529,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d13"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d13_3",
+   "x": 329,
+   "y": 529,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d13"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d14_0",
+   "x": 376,
+   "y": 529,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d14"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d14_1",
+   "x": 423,
+   "y": 529,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d14"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d14_2",
+   "x": 0,
+   "y": 576,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d14"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d14_3",
+   "x": 47,
+   "y": 576,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d14"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d15_0",
+   "x": 94,
+   "y": 576,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "d15"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d15_1",
+   "x": 141,
+   "y": 576,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "d15"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d15_2",
+   "x": 188,
+   "y": 576,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "d15"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_d15_3",
+   "x": 235,
+   "y": 576,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "d15"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_bm1_0",
+   "x": 282,
+   "y": 576,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "bm1"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_bm1_1",
+   "x": 329,
+   "y": 576,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "bm1"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_bm1_2",
+   "x": 376,
+   "y": 576,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "bm1"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_bm1_3",
+   "x": 423,
+   "y": 576,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "bm1"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_bp1_0",
+   "x": 0,
+   "y": 623,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 0,
+   "frames": 4,
+   "pose": "bp1"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_bp1_1",
+   "x": 47,
+   "y": 623,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 1,
+   "frames": 4,
+   "pose": "bp1"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_bp1_2",
+   "x": 94,
+   "y": 623,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 2,
+   "frames": 4,
+   "pose": "bp1"
+  },
+  {
+   "id": "v8l_torpedo_bomber_prop_bp1_3",
+   "x": 141,
+   "y": 623,
+   "w": 46,
+   "h": 46,
+   "anchorX": 23,
+   "anchorY": 23,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "torpedo_bomber",
+    "prop"
+   ],
+   "frame": 3,
+   "frames": 4,
+   "pose": "bp1"
   }
  ]
 }

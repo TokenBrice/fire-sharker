@@ -7,13 +7,13 @@ from: v8s_carrier_ace_m02
 transform: rot90cw
 relight: aircraftTopLeft
 
-# Pass 3 hand polish: d06 (diagonal toward the player) relit its whole cowl to ace_navy[1], a dark navy ball.
+# Pass 3 hand polish: d06 (diagonal toward the player) relit its whole cowl to ace_cobalt[1], a dark navy ball.
 # Hand-shade the cowl as a lit dome (top-left highlight) and give it a bright yellow ring around the steel spinner.
 
 legend:
-  A = ace_navy[3]
-  B = ace_navy[2]
-  i = ace_navy[1]
+  A = ace_cobalt[3]
+  B = ace_cobalt[2]
+  i = ace_cobalt[1]
   Y = marking_yellow[1]
   S = steel[3]
   s = steel[2]
