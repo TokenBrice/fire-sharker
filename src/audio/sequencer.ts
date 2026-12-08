@@ -10,13 +10,16 @@
  *
  * Pure TypeScript with injectable clock/timers so it runs headless in Vitest.
  */
-import type {
-  OggTrackOverride,
-  TrackChannel,
-  TrackData,
-  TrackId,
-  TrackLoopMode,
-  TrackStepsPerBar,
+import {
+  isStreamTrack,
+  type FmStreamTrackDef,
+  type FmTrackDef,
+  type OggTrackOverride,
+  type TrackChannel,
+  type TrackData,
+  type TrackId,
+  type TrackLoopMode,
+  type TrackStepsPerBar,
 } from './types';
 
 export const SCHEDULER_INTERVAL_MS = 25;
@@ -84,6 +87,45 @@ export interface CompiledTrack {
   readonly thenTrack?: TrackId;
   /** Notes starting at each step. */
   readonly byStep: readonly (readonly CompiledNote[])[];
+}
+
+export type CompiledStreamEvent =
+  | {
+      readonly kind: 'noteOn';
+      readonly tick: number;
+      readonly channel: number;
+      readonly patch: string;
+      readonly note: number;
+      readonly vel: number;
+      readonly pan: number;
+      readonly durTicks: number;
+    }
+  | {
+      readonly kind: 'pitch';
+      readonly tick: number;
+      readonly channel: number;
+      readonly note: number;
+    }
+  | {
+      readonly kind: 'psgNoise';
+      readonly tick: number;
+      readonly att: number;
+    };
+
+export interface CompiledStreamTrack {
+  readonly kind: 'stream';
+  readonly id: TrackId;
+  readonly tickRateHz: number;
+  /** Seconds per tick at tempoScale = 1 (`1 / tickRateHz`). */
+  readonly tickDur: number;
+  readonly loopStartTick: number;
+  readonly loopEndTick: number;
+  readonly loopMode: TrackLoopMode;
+  readonly thenTrack?: TrackId;
+  /** Events sorted ascending by `tick` (`0 <= tick < loopEndTick`). */
+  readonly events: readonly CompiledStreamEvent[];
+  /** First index in `events` with `tick >= loopStartTick`. */
+  readonly loopStartIdx: number;
 }
 
 function tokenize(pattern: string): string[] {
@@ -163,6 +205,127 @@ export function compileTrack(track: TrackData): CompiledTrack {
   return track.thenTrack !== undefined ? { ...base, thenTrack: track.thenTrack } : base;
 }
 
+const STREAM_EVENT_ORDER: Readonly<Record<CompiledStreamEvent['kind'], number>> = {
+  noteOn: 0,
+  pitch: 1,
+  psgNoise: 2,
+};
+
+/** Compile a tick-accurate `FmStreamTrackDef` into a sorted event stream. Throws on malformed data. */
+export function compileStreamTrack(track: FmStreamTrackDef): CompiledStreamTrack {
+  if (!Number.isFinite(track.tickRateHz) || track.tickRateHz <= 0) {
+    throw new Error(`${track.id}: invalid tickRateHz ${track.tickRateHz}`);
+  }
+  if (track.loopStartTick < 0 || track.loopStartTick >= track.loopEndTick) {
+    throw new Error(`${track.id}: invalid loop range [${track.loopStartTick}, ${track.loopEndTick})`);
+  }
+  if (track.fmNotes.length % 6 !== 0) {
+    throw new Error(`${track.id}: fmNotes length (${track.fmNotes.length}) must be a multiple of 6`);
+  }
+  if (track.fmBends && track.fmBends.length % 3 !== 0) {
+    throw new Error(`${track.id}: fmBends length (${track.fmBends.length}) must be a multiple of 3`);
+  }
+  if (track.psgNoise && track.psgNoise.length % 2 !== 0) {
+    throw new Error(`${track.id}: psgNoise length (${track.psgNoise.length}) must be a multiple of 2`);
+  }
+
+  const events: CompiledStreamEvent[] = [];
+  const end = track.loopEndTick;
+  const fm = track.fmNotes;
+  for (let i = 0; i < fm.length; i += 6) {
+    const tick = fm[i] as number;
+    const rawDur = fm[i + 1] as number;
+    const channel = fm[i + 2] as number;
+    const patchIdx = fm[i + 3] as number;
+    const midiCents = fm[i + 4] as number;
+    const panQ = fm[i + 5] as number;
+    if (tick < 0 || tick >= end) continue;
+    const patch = track.patchTable[patchIdx];
+    if (!patch) {
+      throw new Error(`${track.id}: patchIdx ${patchIdx} out of range (${track.patchTable.length})`);
+    }
+    const durTicks = Math.max(1, Math.min(rawDur, end - tick));
+    events.push({
+      kind: 'noteOn',
+      tick,
+      channel,
+      patch,
+      note: midiCents / 100,
+      vel: 1,
+      pan: panQ / 100,
+      durTicks,
+    });
+  }
+
+  if (track.fmBends) {
+    const bends = track.fmBends;
+    for (let i = 0; i < bends.length; i += 3) {
+      const tick = bends[i] as number;
+      const channel = bends[i + 1] as number;
+      const midiCents = bends[i + 2] as number;
+      if (tick < 0 || tick >= end) continue;
+      events.push({ kind: 'pitch', tick, channel, note: midiCents / 100 });
+    }
+  }
+
+  if (track.psgNoise && track.psgEnvelopes) {
+    const psg = track.psgNoise;
+    const envs = track.psgEnvelopes;
+    for (let i = 0; i < psg.length; i += 2) {
+      const startTick = psg[i] as number;
+      const envIdx = psg[i + 1] as number;
+      const env = envs[envIdx];
+      if (!env) {
+        throw new Error(`${track.id}: psg envelope index ${envIdx} out of range (${envs.length})`);
+      }
+      let terminated = false;
+      for (let j = 0; j < env.length; j += 2) {
+        const t = startTick + (env[j] as number);
+        const att = env[j + 1] as number;
+        if (t < 0 || t >= end) continue;
+        events.push({ kind: 'psgNoise', tick: t, att });
+        if (att >= 15) terminated = true;
+      }
+      if (!terminated && startTick >= 0 && startTick < end) {
+        events.push({ kind: 'psgNoise', tick: end - 1, att: 15 });
+      }
+    }
+  }
+
+  events.sort((a, b) => a.tick - b.tick || STREAM_EVENT_ORDER[a.kind] - STREAM_EVENT_ORDER[b.kind]);
+  let loopStartIdx = events.length;
+  for (let i = 0; i < events.length; i++) {
+    if ((events[i] as CompiledStreamEvent).tick >= track.loopStartTick) {
+      loopStartIdx = i;
+      break;
+    }
+  }
+
+  const base: CompiledStreamTrack = {
+    kind: 'stream',
+    id: track.id,
+    tickRateHz: track.tickRateHz,
+    tickDur: 1 / track.tickRateHz,
+    loopStartTick: track.loopStartTick,
+    loopEndTick: track.loopEndTick,
+    loopMode: track.loopMode ?? 'loop',
+    events,
+    loopStartIdx,
+  };
+  return track.thenTrack !== undefined ? { ...base, thenTrack: track.thenTrack } : base;
+}
+
+function findStreamEventIndex(events: readonly CompiledStreamEvent[], tick: number): number {
+  let lo = 0;
+  let hi = events.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((events[mid] as CompiledStreamEvent).tick < tick) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 // ---------------------------------------------------------------------------
 // Sequencer
 // ---------------------------------------------------------------------------
@@ -170,6 +333,10 @@ export function compileTrack(track: TrackData): CompiledTrack {
 export interface SequencerSink {
   noteOn(channel: number, patch: string, note: number, velocity: number, pan: number, time: number): void;
   noteOff(channel: number, time: number): void;
+  /** Optional live pitch update on an active voice without retriggering envelopes. */
+  pitch?(channel: number, note: number, time: number): void;
+  /** Optional SN76489 PSG3 white-noise attenuation update on music voice 6. */
+  psgNoise?(att: number, time: number, divider?: number): void;
   /** Silence music voices and drop every queued-but-unplayed music event. */
   cancelAll(): void;
   /** Called once at the end of each scheduling pass (batch flush). */
@@ -208,9 +375,12 @@ export class Sequencer {
   private readonly clock: () => number;
   private readonly timers: SequencerTimers | null;
   private readonly tracks = new Map<TrackId, CompiledTrack>();
+  private readonly streamTracks = new Map<TrackId, CompiledStreamTrack>();
   private readonly oggOverrides = new Map<TrackId, OggTrackOverride>();
   private timer: unknown = null;
   private track: CompiledTrack | null = null;
+  private streamTrack: CompiledStreamTrack | null = null;
+  private streamEventIdx = 0;
   private trackId: TrackId | null = null;
   private streaming = false;
   private step = 0;
@@ -255,14 +425,28 @@ export class Sequencer {
     return clamped;
   }
 
-  register(track: TrackData): CompiledTrack {
+  register(track: TrackData): CompiledTrack;
+  register(track: FmStreamTrackDef): CompiledStreamTrack;
+  register(track: FmTrackDef): CompiledTrack | CompiledStreamTrack;
+  register(track: FmTrackDef): CompiledTrack | CompiledStreamTrack {
+    if (isStreamTrack(track)) {
+      const compiled = compileStreamTrack(track);
+      this.streamTracks.set(track.id, compiled);
+      this.tracks.delete(track.id);
+      return compiled;
+    }
     const compiled = compileTrack(track);
     this.tracks.set(track.id, compiled);
+    this.streamTracks.delete(track.id);
     return compiled;
   }
 
   getTrack(id: TrackId): CompiledTrack | undefined {
     return this.tracks.get(id);
+  }
+
+  getStreamTrack(id: TrackId): CompiledStreamTrack | undefined {
+    return this.streamTracks.get(id);
   }
 
   setOggOverride(id: TrackId, override: string | OggTrackOverride | null): void {
@@ -292,15 +476,31 @@ export class Sequencer {
       return;
     }
     const track = this.tracks.get(id);
-    if (!track) {
+    if (track) {
+      this.track = track;
+      this.streamTrack = null;
+      this.streamEventIdx = 0;
+      this.step = 0;
+      this.nextTime = this.clock() + START_DELAY_S;
+      this.lastNoteOffTime = -1;
+      this.finishedScheduling = track.loopMode === 'once' && track.totalSteps === 0;
+      this._state = 'playing';
+      this.startTimer();
+      this.tick();
+      return;
+    }
+    const st = this.streamTracks.get(id);
+    if (!st) {
       this.trackId = null;
       throw new Error(`Sequencer: track '${id}' not registered`);
     }
-    this.track = track;
+    this.track = null;
+    this.streamTrack = st;
+    this.streamEventIdx = 0;
     this.step = 0;
     this.nextTime = this.clock() + START_DELAY_S;
     this.lastNoteOffTime = -1;
-    this.finishedScheduling = track.loopMode === 'once' && track.totalSteps === 0;
+    this.finishedScheduling = st.loopMode === 'once' && st.loopEndTick === 0;
     this._state = 'playing';
     this.startTimer();
     this.tick();
@@ -315,6 +515,8 @@ export class Sequencer {
     }
     this.streaming = false;
     this.track = null;
+    this.streamTrack = null;
+    this.streamEventIdx = 0;
     this.trackId = null;
     this.step = 0;
     this.lastNoteOffTime = -1;
@@ -352,8 +554,13 @@ export class Sequencer {
 
   /** One scheduling pass (called by the 25 ms timer; public for tests). */
   tick(): void {
+    if (this._state !== 'playing' || this.streaming) return;
+    if (this.streamTrack) {
+      this.tickStream(this.streamTrack);
+      return;
+    }
     const track = this.track;
-    if (this._state !== 'playing' || !track || this.streaming) return;
+    if (!track) return;
     const now = this.clock();
     const dur = track.stepDur / this._tempoScale;
     // Timer starvation (throttled background tab, debugger…): skip missed steps silently.
@@ -386,7 +593,74 @@ export class Sequencer {
     if (track.loopMode === 'once' && this.finishedScheduling) {
       const endTime = this.lastNoteOffTime >= 0 ? this.lastNoteOffTime : this.nextTime;
       if (now >= endTime) {
-        this.completeOnceTrack(track);
+        this.completeOnceTrack(track.id, track.thenTrack);
+      }
+    }
+  }
+
+  private tickStream(st: CompiledStreamTrack): void {
+    const now = this.clock();
+    const dur = st.tickDur / this._tempoScale;
+    // Timer starvation (throttled background tab, debugger…): skip missed ticks silently.
+    if (!this.finishedScheduling && this.nextTime < now - dur) {
+      const missed = Math.ceil((now - this.nextTime) / dur);
+      const rawNext = this.step + missed;
+      if (rawNext >= st.loopEndTick) {
+        if (st.loopMode === 'once') {
+          this.step = st.loopEndTick;
+          this.finishedScheduling = true;
+          this.streamEventIdx = st.events.length;
+        } else {
+          const loopLen = st.loopEndTick - st.loopStartTick;
+          this.step = st.loopStartTick + ((rawNext - st.loopStartTick) % loopLen);
+          this.streamEventIdx = findStreamEventIndex(st.events, this.step);
+        }
+      } else {
+        this.step = rawNext;
+        this.streamEventIdx = findStreamEventIndex(st.events, this.step);
+      }
+      this.nextTime = this.finishedScheduling ? Math.min(this.nextTime + missed * dur, now) : this.nextTime + missed * dur;
+    }
+    const horizon = now + this.lookahead;
+    let any = false;
+    const events = st.events;
+    while (!this.finishedScheduling && this.nextTime < horizon) {
+      while (this.streamEventIdx < events.length && (events[this.streamEventIdx] as CompiledStreamEvent).tick < this.step) {
+        this.streamEventIdx++;
+      }
+      while (this.streamEventIdx < events.length && (events[this.streamEventIdx] as CompiledStreamEvent).tick === this.step) {
+        const ev = events[this.streamEventIdx] as CompiledStreamEvent;
+        const t = this.nextTime;
+        if (ev.kind === 'noteOn') {
+          this.sink.noteOn(ev.channel, ev.patch, ev.note, ev.vel, ev.pan, t);
+          const off = t + Math.max(0.012, ev.durTicks * dur);
+          this.sink.noteOff(ev.channel, off);
+          if (off > this.lastNoteOffTime) this.lastNoteOffTime = off;
+        } else if (ev.kind === 'pitch') {
+          this.sink.pitch?.(ev.channel, ev.note, t);
+        } else {
+          this.sink.psgNoise?.(ev.att, t);
+        }
+        any = true;
+        this.streamEventIdx++;
+      }
+      this.step++;
+      this.nextTime += dur;
+      if (this.step >= st.loopEndTick) {
+        if (st.loopMode === 'once') {
+          this.step = st.loopEndTick;
+          this.finishedScheduling = true;
+        } else {
+          this.step = st.loopStartTick;
+          this.streamEventIdx = st.loopStartIdx;
+        }
+      }
+    }
+    if (any) this.sink.flush?.();
+    if (st.loopMode === 'once' && this.finishedScheduling) {
+      const endTime = this.lastNoteOffTime >= 0 ? this.lastNoteOffTime : this.nextTime;
+      if (now >= endTime) {
+        this.completeOnceTrack(st.id, st.thenTrack);
       }
     }
   }
@@ -403,11 +677,11 @@ export class Sequencer {
     }
   }
 
-  private completeOnceTrack(track: CompiledTrack): void {
-    const endedId = track.id;
-    const nextTrack = track.thenTrack;
+  private completeOnceTrack(endedId: TrackId, nextTrack: TrackId | undefined): void {
     this.stopTimer();
     this.track = null;
+    this.streamTrack = null;
+    this.streamEventIdx = 0;
     this.trackId = null;
     this.step = 0;
     this.lastNoteOffTime = -1;
@@ -417,7 +691,7 @@ export class Sequencer {
     if (
       nextTrack &&
       this._state === 'stopped' &&
-      (this.tracks.has(nextTrack) || this.oggOverrides.has(nextTrack))
+      (this.tracks.has(nextTrack) || this.streamTracks.has(nextTrack) || this.oggOverrides.has(nextTrack))
     ) {
       this.play(nextTrack);
     }

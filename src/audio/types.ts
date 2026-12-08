@@ -391,8 +391,56 @@ export interface TrackData {
   readonly loop: readonly TrackSection[];
 }
 
-/** Canonical alias for FM track definitions used by `tracks/registry.ts`. */
-export type FmTrackDef = TrackData;
+/**
+ * Tick-accurate YM2612 + SN76489 register-stream track (used by the authentic
+ * 1990 Fire Shark Mega Drive Classic OST).
+ */
+export interface FmStreamTrackDef {
+  readonly kind: 'stream';
+  readonly id: TrackId;
+  readonly title: string;
+  readonly key: string;
+  /** Exact YM2612 Timer-A tick rate in Hz (59.4498 Hz for Fire Shark Mega Drive). */
+  readonly tickRateHz: number;
+  /** `'loop'` (default) wraps `loopEndTick -> loopStartTick`; `'once'` plays through and stops. */
+  readonly loopMode?: TrackLoopMode;
+  /** Optional track to start automatically after a `'once'` track finishes. */
+  readonly thenTrack?: TrackId;
+  /** Tick index where the loop restarts (`0 <= loopStartTick < loopEndTick`). */
+  readonly loopStartTick: number;
+  /** Exclusive end tick of the track / loop cycle. */
+  readonly loopEndTick: number;
+  /** Patch names referenced by `patchIdx` in `fmNotes`. */
+  readonly patchTable: readonly string[];
+  /**
+   * Compact packed FM note events: flat groups of 6 integers
+   * `[tick, durTicks, channel(0..5), patchIdx, midiCents(Math.round(midi * 100)), panQ(-100..100)]`.
+   */
+  readonly fmNotes: readonly number[];
+  /**
+   * Optional live FM pitch-bend / vibrato updates without retriggering envelopes:
+   * flat groups of 3 integers `[tick, channel(0..5), midiCents]`.
+   */
+  readonly fmBends?: readonly number[];
+  /**
+   * Optional SN76489 PSG3 white-noise drum bursts:
+   * flat groups of 2 integers `[tick, envIdx]` indexing `psgEnvelopes`.
+   */
+  readonly psgNoise?: readonly number[];
+  /**
+   * SN76489 PSG3 attenuation envelopes indexed by `envIdx` in `psgNoise`.
+   * Each envelope is flat pairs `[offsetTick, att(0..15), ...]`.
+   */
+  readonly psgEnvelopes?: readonly (readonly number[])[];
+}
+
+/** Canonical union for FM track definitions used by `tracks/registry.ts`. */
+export type FmTrackDef = TrackData | FmStreamTrackDef;
+
+/** Narrow a `FmTrackDef` to a tick-accurate `FmStreamTrackDef`. */
+export function isStreamTrack(track: FmTrackDef): track is FmStreamTrackDef {
+  return 'kind' in track && track.kind === 'stream';
+}
 
 /** Explicit streaming override for a `TrackId` (`.ogg` with optional `.m4a` fallback URLs). */
 export interface OggTrackOverride {
@@ -424,6 +472,31 @@ export type WorkletInMessage =
       readonly duration?: number;
     }
   | { readonly type: 'noteOff'; readonly time: number; readonly channel: number }
+  | {
+      readonly type: 'pitch';
+      readonly time: number;
+      readonly channel: number;
+      /** Exact fractional MIDI note number (e.g. `67.10` for G4 +10c). */
+      readonly note: number;
+    }
+  | {
+      readonly type: 'psgNoise';
+      readonly time: number;
+      /** SN76489 attenuation 0..15 (0 = max, 15 = silent). */
+      readonly att: number;
+      /** Optional SN76489 clock divider (default 2 = crisp Sega VDP white noise). */
+      readonly divider?: number;
+      /** Optional periodic noise mode (default false = white noise). */
+      readonly periodic?: boolean;
+      /** Optional linear output gain (default 0.42). */
+      readonly gain?: number;
+      /** Optional stereo pan in `[-1, 1]`. */
+      readonly pan?: number;
+    }
+  | {
+      readonly type: 'registerPatches';
+      readonly patches: Readonly<Record<string, SynthPatch>>;
+    }
   | {
       readonly type: 'sfxTrigger';
       readonly time: number;
