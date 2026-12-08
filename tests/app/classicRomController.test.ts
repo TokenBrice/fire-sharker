@@ -16,7 +16,7 @@ import { GameController, type GameControllerOptions } from '@app/gameController'
 import { CLASSIC_SECTOR_ORDER, CLASSIC_STAGE_META } from '@content/classic';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import type { ClassicSectorId } from '@content/types';
-import { PAR_BUILD_BY_SECTOR } from '@content/types';
+import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
 import type { LaunchRunSpecV4, RunCheckpointV4 } from '@content/v07SimTypes';
 import { FX_SCALE, SIM_SCHEMA_VERSION } from '@sim/constants';
 import { buildWorldFromLaunchSpec } from '@sim/replay';
@@ -327,7 +327,7 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
       runKind: 'boss_practice',
       practiceBossId: 'boss_s1_colossus',
       practicePhase: 1,
-      practiceWeaponLevel: PAR_BUILD_BY_SECTOR[0].parWeaponLevel,
+      practiceWeaponLevel: PAR_BUILD_BY_SECTOR[0]!.parWeaponLevel,
     });
     expect(practice.timeline.sectorId).toBe('sec_1_emerald_foothills');
     expect(practice.rules.runKind).toBe('boss_practice');

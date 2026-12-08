@@ -21,8 +21,6 @@ export interface ThreatRankDef {
   readonly sortieMultCapBps: number;
   /** Graze momentum ceiling (15_000 = 1.5x -> 20_000 = 2.0x). */
   readonly grazeMomentumMaxBps: number;
-  /** Salvage multiplier applied at sector banking (10_000 = 1.00x -> 17_500 = 1.75x). */
-  readonly salvageBps: number;
   /** Close-range-safe revenge bullets enabled at Threat Rank >= 2. */
   readonly revengeBullets: boolean;
   /** v0.7 standard enemy bullet speed scale (10_000 = 1.00x -> 11_500 = 1.15x); gated on plain bullets only (§2.4). */
@@ -49,7 +47,6 @@ export const THREAT_RANKS: readonly [
     attackCooldownBps: 10_000,
     sortieMultCapBps: 30_000,
     grazeMomentumMaxBps: 15_000,
-    salvageBps: 10_000,
     revengeBullets: false,
     bulletSpeedBps: 10_000,
     zeppelinCratesEnabled: true,
@@ -63,7 +60,6 @@ export const THREAT_RANKS: readonly [
     attackCooldownBps: 9_600,
     sortieMultCapBps: 33_000,
     grazeMomentumMaxBps: 16_000,
-    salvageBps: 11_500,
     revengeBullets: false,
     bulletSpeedBps: 10_300,
     zeppelinCratesEnabled: true,
@@ -77,7 +73,6 @@ export const THREAT_RANKS: readonly [
     attackCooldownBps: 9_200,
     sortieMultCapBps: 36_000,
     grazeMomentumMaxBps: 17_000,
-    salvageBps: 13_000,
     revengeBullets: true,
     bulletSpeedBps: 10_600,
     zeppelinCratesEnabled: true,
@@ -91,7 +86,6 @@ export const THREAT_RANKS: readonly [
     attackCooldownBps: 8_700,
     sortieMultCapBps: 39_000,
     grazeMomentumMaxBps: 18_000,
-    salvageBps: 14_500,
     revengeBullets: true,
     bulletSpeedBps: 10_900,
     zeppelinCratesEnabled: true,
@@ -105,7 +99,6 @@ export const THREAT_RANKS: readonly [
     attackCooldownBps: 8_200,
     sortieMultCapBps: 42_000,
     grazeMomentumMaxBps: 19_000,
-    salvageBps: 16_000,
     revengeBullets: true,
     bulletSpeedBps: 11_200,
     zeppelinCratesEnabled: false,
@@ -119,7 +112,6 @@ export const THREAT_RANKS: readonly [
     attackCooldownBps: 7_800,
     sortieMultCapBps: 45_000,
     grazeMomentumMaxBps: 20_000,
-    salvageBps: 17_500,
     revengeBullets: true,
     bulletSpeedBps: 11_500,
     zeppelinCratesEnabled: false,

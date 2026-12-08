@@ -1,6 +1,6 @@
 /**
  * Economy & pickups (canonical Step 10): the sortie multiplier, pure Score crediting
- * (every former Salvage yield is Score in v0.7), power-icon tiering with surplus payouts,
+ * (every reward yield is Score in v0.7), power-icon tiering with surplus payouts,
  * pickup flight (single tractor magnet source, collection, medal chain & raw-medal Extends).
  */
 import type { ContentRegistry, WeaponLevel } from '@content/types';

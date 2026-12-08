@@ -1,9 +1,9 @@
 // Shared building blocks for the v0.7 legacy save fixtures. Every value is a literal so the
 // fixtures are byte-stable across runs (`updatedAtIso` is frozen, no `Date`/`Math.random`).
 import type { UserSettingsSave } from '../../../../src/content/saveTypes';
-import type { ResolvedPilotLoadout } from '../../../../src/content/types';
+import type { ResolvedPilotLoadout } from './legacySchema';
 
-/** Every one of the 14 settings differs from `DEFAULT_SETTINGS` in `src/platform/storage.ts`. */
+/** Every one of the 14 settings differs from the v0.7 `storageV4` defaults. */
 export function buildCustomSettings(): UserSettingsSave {
   return {
     alwaysShowHitbox: true,

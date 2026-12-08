@@ -225,19 +225,12 @@ function registryImportedModules(): Set<string> {
 describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
   const ast = registryAst();
 
-  it('BASE_CONTENT binds exactly the 20 live tables by identifier, in registry key order (15 §2 tables + 5 legacy tables until Wave 3.3)', () => {
+  it('BASE_CONTENT binds exactly the 15 live §2 tables by identifier, in registry key order (Wave 3.3 contracted the 5 legacy tables)', () => {
     expect(ast.keys).toEqual([
-      // Legacy v0.6 tables still bound until the Wave 3.3 CONTRACT seat strips them.
-      'airframes',
-      // Wave 3.0 additions.
       'weaponPlanes',
       'weapons',
       'weaponUpgrades',
       'systemModules',
-      'evolutions',
-      'modules',
-      'blueprints',
-      'retrofits',
       'draftSchedule',
       'doctrineKits',
       'threatRanks',
@@ -252,15 +245,10 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
     ]);
     expect(Object.keys(CONTENT_REGISTRY).filter((k) => k !== 'contentHash')).toEqual(ast.keys);
     expect(ast.bindings.map((b) => b.localIdentifier)).toEqual([
-      'AIRFRAMES',
       'WEAPON_PLANES',
       'WEAPONS',
       'WEAPON_UPGRADES',
       'SYSTEM_MODULES',
-      'EVOLUTIONS',
-      'MODULES',
-      'BLUEPRINTS',
-      'RETROFITS',
       'DRAFT_SCHEDULE',
       'DOCTRINE_KITS',
       'THREAT_RANKS',
@@ -296,15 +284,12 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
 
   it('the SECTORS and DRAFT_SCHEDULE locals assemble their content imports and both campaign orders list every stage in order', () => {
     expect([...ast.boundModules].sort()).toEqual([
-      'airframes',
       'bosses',
       'classic',
       'doctrineKits',
       'draftSchedule',
       'enemies',
       'flightPaths',
-      'modules',
-      'retrofits',
       'sectors/sector1',
       'sectors/sector2',
       'sectors/sector3',

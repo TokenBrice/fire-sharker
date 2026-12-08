@@ -243,7 +243,7 @@ function makeWorld(registry: ContentRegistry, sectorId: CampaignSectorId, rules:
 
 /** Pure Score a non-coop-only enemy kill pays (`settleKills`): its base `score` plus its former Salvage yield (`scoreValue`). */
 function killScore(def: EnemyDef): number {
-  return def.score + def.salvageValue;
+  return def.score + def.bonusScore;
 }
 
 function activeEnemies(world: WorldState): EnemySlot[] {
@@ -1230,7 +1230,7 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     expect([turrets[1]!.mountOffsetXFx, turrets[1]!.mountOffsetYFx, turrets[1]!.x, turrets[1]!.y]).toEqual([6_144, 1_024, parent.x + 6_144, parent.y + 1_024]);
     // Mount hpScaleBps overrides the wave's; omitted falls back to the wave's 10_000.
     expect([turrets[0]!.maxHpSub, turrets[1]!.maxHpSub]).toEqual([scaleBps(TURRET.maxHpSub, 5_000), TURRET.maxHpSub]);
-    expect([turrets[0]!.score, turrets[0]!.scoreValue, turrets[1]!.attackTimers[0]]).toEqual([TURRET.score, TURRET.salvageValue, TURRET.attacks[0]!.firstShotDelayTicks]);
+    expect([turrets[0]!.score, turrets[0]!.scoreValue, turrets[1]!.attackTimers[0]]).toEqual([TURRET.score, TURRET.bonusScore, TURRET.attacks[0]!.firstShotDelayTicks]);
   });
 
   it('locks every turret to the living hull each tick and never culls an off-screen mount while the hull is on the field', () => {
@@ -1723,9 +1723,6 @@ const CLASSIC_ORDER: readonly ClassicSectorId[] = [
   'classic_s6', 'classic_s7', 'classic_s8', 'classic_s9', 'classic_s10',
 ];
 
-/** Classic Act I / II / III Salvage multipliers, mirroring `ACT_SALVAGE_BPS` in the Classic campaign builder. */
-const CLASSIC_ACT_SALVAGE_BPS = [10_000, 13_000, 16_000] as const;
-
 function classicActIndex(stage: number): 1 | 2 | 3 {
   return stage <= 4 ? 1 : stage <= 7 ? 2 : 3;
 }
@@ -1739,7 +1736,6 @@ function classicSector(index: number): SectorDef<ClassicSectorId> {
     id,
     index,
     actIndex,
-    actSalvageBps: CLASSIC_ACT_SALVAGE_BPS[actIndex - 1]!,
     displayName: `STAGE ${stage}`,
     actLabel: `CLASSIC // STAGE ${String(stage).padStart(2, '0')}`,
     segments: [{ kind: 'boss', index: 0, bossId: 'boss_s1_colossus', entryTicks: 60 }],
@@ -2218,7 +2214,7 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
       id: 'classic_s1',
       index: 0,
       bossId: null,
-      clearNoHitBonusSalvage: 15,
+      clearNoHitBonusScore: 15,
       clearXpReward: 120,
       segments: [{ kind: 'scroll_map', index: 0, totalScrollPx: 64, scrollSpeedFx: 256, events: stage1Events }],
       customFlightPaths: [holdPath],
@@ -2339,7 +2335,7 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     expect(world.refitOffer.pilots[0].overhaulOptions).toEqual(buildOverhaulOffer('wpn_spread', 0, CONTENT_REGISTRY));
     expect([p1.x, p1.y]).toEqual([divTrunc(PLAYFIELD_W_FX, 2), 300 * FX_SCALE]);
     expect(world.economy.noHitSectors).toBe(1);
-    expect(world.economy.score).toBeGreaterThanOrEqual(15); // s1 clearNoHitBonusSalvage (+ the vacuumed medal)
+    expect(world.economy.score).toBeGreaterThanOrEqual(15); // s1 clearNoHitBonusScore (+ the vacuumed medal)
     expect(world.economy.bankedRewards).toEqual({ clearedBossIds: [], reachedBossIds: [], trueClear: false });
     // Resolving the bay installs the Overhaul and resumes Stage 2.
     expect(pickRefitOfferForBot(world, registry)).toHaveLength(1);
@@ -2415,8 +2411,7 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
           offsetXFx: 0,
           offsetYFx: 0,
           contactDamageSub: 300,
-          salvageReward: 18,
-          fragmentProgress: 0,
+          scoreReward: 18,
           capacitorValue: 70_000,
           attacks: [],
         },
@@ -2432,8 +2427,7 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
           slideOffsetXFx: SLIDE_OFFSET_X_FX,
           slidePeriodTicks: SLIDE_PERIOD_TICKS,
           contactDamageSub: 200,
-          salvageReward: 2,
-          fragmentProgress: 20,
+          scoreReward: 2,
           capacitorValue: 24_000,
           attacks: [],
         },
@@ -2449,8 +2443,7 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
           slideOffsetXFx: -SLIDE_OFFSET_X_FX,
           slidePeriodTicks: SLIDE_PERIOD_TICKS,
           contactDamageSub: 200,
-          salvageReward: 2,
-          fragmentProgress: 20,
+          scoreReward: 2,
           capacitorValue: 24_000,
           attacks: [],
         },
@@ -2658,7 +2651,7 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     const finalNoBoss = sector(
       finalNoBossId,
       [{ kind: 'scroll_map', index: 0, totalScrollPx: 16, scrollSpeedFx: 256, events: [] }],
-      { bossId: null, clearNoHitBonusSalvage: 0, clearXpReward: 100 },
+      { bossId: null, clearNoHitBonusScore: 0, clearXpReward: 100 },
     );
     const registry = buildRegistry({ sectors: [finalNoBoss], sectorOrder: [finalNoBossId] });
     const world = makeWorld(registry, finalNoBossId, { runKind: 'campaign', rewardsEnabled: true, fullClearEligible: true });

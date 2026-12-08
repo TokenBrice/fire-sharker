@@ -365,7 +365,7 @@ function initEnemyStats(e: EnemySlot, def: EnemyDef, hpScaleBps: number): void {
   e.armorBps = def.armorBps;
   e.radiusFx = def.hitboxRadiusFx;
   e.contactDamageSub = def.contactDamageSub;
-  e.scoreValue = def.salvageValue;
+  e.scoreValue = def.bonusScore;
   e.capacitorValue = def.capacitorValue;
   e.score = def.score;
   e.explosionSize = def.explosionSize;

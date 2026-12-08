@@ -125,12 +125,12 @@ export function pilotStatusLabel(status: PilotStatus): { readonly label: string;
   }
 }
 
-/** Pilots that cannot act during a Retrofit draft (auto-confirmed): downed, sitting out or eliminated. */
+/** Pilots that cannot act during a Refit Bay draft (auto-confirmed): downed, sitting out or eliminated. */
 export function isPilotBenched(status: PilotStatus): boolean {
   return status === 'DownedBeacon' || status === 'SittingOut' || status === 'Eliminated';
 }
 
-/** Retrofit column badge for a benched pilot (`null` when the pilot drafts normally). */
+/** Refit Bay column badge for a benched pilot (`null` when the pilot drafts normally). */
 export function retrofitBenchedLabel(status: PilotStatus): string | null {
   switch (status) {
     case 'DownedBeacon':

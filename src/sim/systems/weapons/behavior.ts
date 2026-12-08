@@ -217,7 +217,7 @@ export interface OverhaulVolleyState {
 
 /** Caller-resolved per-volley parameters handed to `fire` (mirrors the v0.6 `fireWeapon` locals). */
 export interface V07FireParams {
-  /** Resolved damage multiplier (`10_000` = tier data; v0.7 carries no Hangar / Retrofit modifiers). */
+  /** Resolved damage multiplier (`10_000` = tier data; v0.7 carries no meta-progression damage modifiers). */
   readonly dmgBps: number;
   /** Extra pierce already resolved by the caller. */
   readonly extraPierce: number;

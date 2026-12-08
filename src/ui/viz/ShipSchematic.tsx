@@ -1,4 +1,4 @@
-// Fire Sharker v0.7 — crisp inline-SVG top-down tactical blueprint of a weapon-bound aircraft.
+// Fire Sharker v0.7 — crisp inline-SVG top-down tactical schematic of a weapon-bound aircraft.
 //
 // Picking a weapon IS picking a plane (IMPLEMENTATION_PLAN_V0.7 §2.1), so the schematic keys off
 // `WeaponId` and draws straight from the unhashed `PLANE_HULLS` geometry (schematic units, 4 = 1

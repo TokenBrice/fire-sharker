@@ -20,8 +20,8 @@
  *    on armored freight train & charred husks.
  *  - Sovereign `L6` bullets: exact 6 IDs, UNLIT (`normalRgba === undefined`, `emissiveRgba === undefined`),
  *    `white >= 16`, `magenta >= 32`, `dark >= 36`, `_hc` dark `> base + 32`.
- *  - v0.7: the retired baked L7 `hitbox_p1` / `hitbox_p2` / `graze_ring` sprites are NOT part of the audited
- *    manifest (L7 is a dynamic `Graphics` pass, see `rendererFoundations.test.ts`; Wave 3.3 deletes them).
+ *  - v0.7: the baked L7 `hitbox_p1` / `hitbox_p2` / `graze_ring` sprites and `pickup_salvage` were deleted in
+ *    Wave 3.3 (L7 is a dynamic `Graphics` pass, see `rendererFoundations.test.ts`).
  */
 import { describe, expect, it } from 'vitest';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
@@ -72,8 +72,8 @@ import {
 
 const weaponSprites = bakeWeaponSprites2x();
 const terrainFxSprites = bakeTerrainAndFxSprites2x();
-/** Retired baked L7 sprites (`hitbox_p1/p2`, `graze_ring`) superseded by the v0.7 dynamic L7 `hitboxGraphics`; Wave 3.3 deletes them. */
-const RETIRED_BAKED_L7_IDS: ReadonlySet<string> = new Set(['hitbox_p1', 'hitbox_p2', 'graze_ring']);
+/** Sprites deleted in Wave 3.3 (baked L7 `hitbox_p1/p2` / `graze_ring` → dynamic `hitboxGraphics`; `pickup_salvage`). */
+const RETIRED_BAKED_IDS: readonly string[] = ['hitbox_p1', 'hitbox_p2', 'graze_ring', 'pickup_salvage'];
 const allSprites = new Map<string, BakedSprite2x>([...weaponSprites, ...terrainFxSprites]);
 const allList = [...allSprites.values()];
 const bulletSprites = allList.filter((s) => s.layer === 'L6_EnemyBullets');
@@ -469,7 +469,6 @@ describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
       pickup_p_glint: [24, 24],
       pickup_medal: [24, 24],
       pickup_bomb: [24, 24],
-      pickup_salvage: [20, 20],
       pickup_fragment: [24, 24],
       pickup_blueprint: [24, 24],
       rescue_beacon_0: [32, 32],
@@ -487,7 +486,8 @@ describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
       boss_pip_dead: [12, 12],
     };
 
-    const auditedIds = [...allSprites.keys()].filter((id) => !RETIRED_BAKED_L7_IDS.has(id));
+    for (const id of RETIRED_BAKED_IDS) expect(allSprites.has(id), `${id} deleted`).toBe(false);
+    const auditedIds = [...allSprites.keys()];
     expect(auditedIds).toHaveLength(Object.keys(expectedDims).length);
 
     for (const [id, [w, h]] of Object.entries(expectedDims)) {

@@ -187,8 +187,7 @@ function makeTwinCoreBoss(overrides: Partial<BossDef> = {}): BossDef {
     offsetXFx,
     offsetYFx,
     contactDamageSub: 200,
-    salvageReward: role === 'core' ? 0 : 40,
-    fragmentProgress: role === 'core' ? 0 : 25,
+    scoreReward: role === 'core' ? 0 : 40,
     capacitorValue: 20_000,
     attacks: [],
   });
@@ -244,8 +243,7 @@ function makeAirborneStagedBoss(overrides: Partial<BossDef> = {}): BossDef {
     offsetXFx,
     offsetYFx,
     contactDamageSub: 300,
-    salvageReward: role === 'core' ? 0 : 40,
-    fragmentProgress: role === 'core' ? 0 : 20,
+    scoreReward: role === 'core' ? 0 : 40,
     capacitorValue: 20_000,
     attacks: [],
   });
@@ -1273,7 +1271,7 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(wBoss.economy.bankedRewards).toEqual({ clearedBossIds: [], reachedBossIds: ['boss_s1_colossus'], trueClear: false });
     expect(wBoss.economy.fullDismantles).toBe(1);
     const bossMult = computeSortieMultiplierBps(wBoss, CONTENT_REGISTRY);
-    expect(wBoss.economy.score).toBe(scoreBeforeBoss + scaleBps(hardpointScore + bossDef.salvageReward + bossDef.fullDismantleBonusSalvage, bossMult));
+    expect(wBoss.economy.score).toBe(scoreBeforeBoss + scaleBps(hardpointScore + bossDef.scoreReward + bossDef.fullDismantleBonusScore, bossMult));
     expect(wBoss.players.map((pl) => pl.moduleRerollsRemaining)).toEqual([2, 1]); // benched P2 forfeits the team credit
     expect(wBoss.refitOffer.active).toBe(false);
   });

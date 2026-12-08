@@ -1,16 +1,12 @@
 // Fire Sharker v0.1 — canonical content registry and deterministic FNV-1a contentHash.
 //
 // Zero external imports, zero Math.* calls, zero DOM globals.
-import { AIRFRAMES } from './airframes';
-import { BOONS, HAMMERS, SPONSORS } from './boons';
 import { BOSSES } from './bosses';
 import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from './classic';
 import { DOCTRINE_KITS } from './doctrineKits';
 import { CLASSIC_REFIT_SCHEDULE, CORE_REFIT_SCHEDULE, PAR_BUILD_BY_SECTOR } from './draftSchedule';
 import { ENEMIES, ORDNANCE } from './enemies';
 import { BUILTIN_FLIGHT_PATHS } from './flightPaths';
-import { BLUEPRINTS, MODULES } from './modules';
-import { RETROFITS } from './retrofits';
 import { SECTOR_1 } from './sectors/sector1';
 import { SECTOR_2 } from './sectors/sector2';
 import { SECTOR_3 } from './sectors/sector3';
@@ -20,7 +16,7 @@ import { SECTOR_6 } from './sectors/sector6';
 import { SYSTEM_MODULES } from './systemModules';
 import { THREAT_RANKS } from './threatRanks';
 import type { ContentRegistry, DraftScheduleTables, SectorId } from './types';
-import { EVOLUTIONS, WEAPONS } from './weapons';
+import { WEAPONS } from './weapons';
 import { WEAPON_PLANES } from './weaponPlanes';
 import { WEAPON_UPGRADES } from './weaponUpgrades';
 
@@ -106,21 +102,14 @@ const DRAFT_SCHEDULE: DraftScheduleTables = {
 };
 
 export function computeContentHash(registry: Omit<ContentRegistry, 'contentHash'>): number {
-  let h = hashValue(FNV_OFFSET_BASIS, registry);
-  h = hashValue(h, HAMMERS);
-  return h >>> 0;
+  return hashValue(FNV_OFFSET_BASIS, registry) >>> 0;
 }
 
 const BASE_CONTENT: Omit<ContentRegistry, 'contentHash'> = {
-  airframes: AIRFRAMES,
   weaponPlanes: WEAPON_PLANES,
   weapons: WEAPONS,
   weaponUpgrades: WEAPON_UPGRADES,
   systemModules: SYSTEM_MODULES,
-  evolutions: EVOLUTIONS,
-  modules: MODULES,
-  blueprints: BLUEPRINTS,
-  retrofits: RETROFITS,
   draftSchedule: DRAFT_SCHEDULE,
   doctrineKits: DOCTRINE_KITS,
   threatRanks: THREAT_RANKS,
@@ -141,5 +130,3 @@ export const CONTENT_REGISTRY: ContentRegistry = {
   contentHash: CONTENT_HASH,
 };
 
-export { BOONS, HAMMERS, SPONSORS };
-export { MIRROR_NODES } from './mirror';

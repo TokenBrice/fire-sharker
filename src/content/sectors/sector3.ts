@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 3 "Foundry Rail Corridor" stage script (Act II, 1.3x Salvage, 2.2x HP).
+// Fire Sharker v0.6 — Sector 3 "Foundry Rail Corridor" stage script (Act II, 2.2x HP).
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - Dual side 'slag' troughs strictly at x in [0, 34] and [236, 270] px.
@@ -26,7 +26,7 @@ import { BGM_BOSS_SECTOR, type SectorDef } from '../types';
 const RAIL_LEFT_BPS = 2_519;   // 68.01 px
 const RAIL_CENTER_BPS = 5_000; // 135.00 px
 const RAIL_RIGHT_BPS = 7_481;  // 201.98 px
-const S3_HP = 22_000;          // 2.2x combat HP (exempt: supply caches, P-carriers, Retrofit Zeppelin)
+const S3_HP = 22_000;          // 2.2x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
 /** Socket-exact rear/front barbette centres painted on `enemy_heavy_landship` (`enemiesHeavy.ts`). */
 const LANDSHIP_TURRETS = [
@@ -38,12 +38,11 @@ export const SECTOR_3: SectorDef = {
   id: 'sec_3_foundry_rail',
   index: 2,
   actIndex: 2,
-  actSalvageBps: 13_000,
   trackId: 'bgm_sector3',
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 2,
   bossId: 'boss_s3_rail_fortress',
-  clearNoHitBonusSalvage: 10,
+  clearNoHitBonusScore: 10,
   clearXpReward: 180,
   segments: [
     /* ---- seg0: Foundry Yard Entry (1_260t) ---- */
@@ -412,7 +411,7 @@ export const SECTOR_3: SectorDef = {
         // Forge shed: destructible hangar on the dry east bank (hull centre x = 202.5 px).
         { atTick: 240, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
           xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'scroll_ground' },
-        // Armored Retrofit Zeppelin -> guaranteed Retrofit Crate (exempt).
+        // Armored Zeppelin -> guaranteed module crate (exempt).
         { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
         // Forge Raiders: starboard-entry curling dive in a 12t train (Squadron-Wipe #5).

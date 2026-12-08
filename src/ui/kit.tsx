@@ -36,20 +36,12 @@ function gearPath(teeth: number, ro: number, ri: number): string {
 }
 
 const OPTIONS_GEAR = gearPath(8, 7.4, 5.6);
-const SALVAGE_GEAR = gearPath(6, 7.6, 5.4);
 
 const ICONS = {
   options: (
     <>
       <path d={OPTIONS_GEAR} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
       <circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
-    </>
-  ),
-  salvage: <path d={`${SALVAGE_GEAR}M8 5.3L10.35 6.65V9.35L8 10.7L5.65 9.35V6.65Z`} fill="currentColor" fillRule="evenodd" />,
-  fragment: (
-    <>
-      <path d="M8 1L13.5 6L8 15L2.5 6Z" fill="currentColor" />
-      <path d="M2.5 6H13.5M8 1L6 6L8 15L10 6Z" fill="none" stroke="rgb(0 0 0 / 0.45)" strokeWidth="0.9" strokeLinejoin="round" />
     </>
   ),
   help: (

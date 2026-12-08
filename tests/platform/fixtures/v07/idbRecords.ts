@@ -1,12 +1,12 @@
-// Bare IndexedDB `records` object-store contents keyed exactly as `src/platform/storage.ts`
-// writes them (`squadron_save`, `run_checkpoint`, `squadron_save_backup_v1`, `squadron_save_backup_v2`),
+// Bare IndexedDB `records` object-store contents keyed exactly as the pre-v0.7 legacy adapters
+// wrote them (`squadron_save`, `run_checkpoint`, `squadron_save_backup_v1`, `squadron_save_backup_v2`),
 // paired with the DB version a real device would still be sitting on.
 import {
+  LEGACY_SQUADRON_BACKUP_V1_KEY as SQUADRON_BACKUP_V1_KEY,
+  LEGACY_SQUADRON_BACKUP_V2_KEY as SQUADRON_BACKUP_V2_KEY,
+  LEGACY_SQUADRON_SAVE_KEY as SQUADRON_SAVE_KEY,
   RUN_CHECKPOINT_KEY,
-  SQUADRON_BACKUP_V1_KEY,
-  SQUADRON_BACKUP_V2_KEY,
-  SQUADRON_SAVE_KEY,
-} from '../../../../src/platform/storage';
+} from '../../../../src/platform/storageV4';
 import type { CheckpointSeed } from './checkpoints';
 import { buildV1RunCheckpoint, buildV2RunCheckpoint, buildV3RunCheckpoint } from './checkpoints';
 import { buildV1SquadronSave, buildV2SquadronSave, buildV3SquadronSave } from './squadronSaves';

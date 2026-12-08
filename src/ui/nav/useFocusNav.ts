@@ -3,7 +3,7 @@
  *
  * Two modes:
  *  - `useFocusNav`            — single cursor (Hangar, Pause, Debrief, WeaponSelect). Owns native DOM focus.
- *  - `useDualCursorNav`       — two LOGICAL cursors (Retrofit picker, local 2P). NEVER calls `el.focus()` per
+ *  - `useDualCursorNav`       — two LOGICAL cursors (Refit Bay, local 2P). NEVER calls `el.focus()` per
  *                               cursor: `document.activeElement` is singular, so only the container is focused
  *                               (once) and the accessible cursor is exposed through `aria-activedescendant`.
  *
@@ -657,7 +657,7 @@ function readGamepad(
 /**
  * Buttons (from `GAMEPAD_BUTTON_INTENTS`) currently held on gamepad `index`. Used to seed
  * the edge detector so a button already held when a menu opens (e.g. Fire/A held through
- * a Retrofit crate) never registers as a fresh press — it must be released first.
+ * a module crate) never registers as a fresh press — it must be released first.
  */
 export function heldGamepadNavButtons(
   index: number,
@@ -1110,7 +1110,7 @@ export function useFocusNav(options: FocusNavOptions): FocusNavResult {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Dual virtual-cursor hook (Retrofit picker, local 2P)
+// Dual virtual-cursor hook (Refit Bay, local 2P)
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface DualCursorNavOptions {

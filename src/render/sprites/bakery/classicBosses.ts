@@ -442,7 +442,7 @@ function bakeGenericSplitHulk(
   px.bevelPlate(padX, padY, halfW, bodyH, CHAR_RAMP, 3, 0.66, 10);
   px.bevelPlate(cx + gapHalf, padY, halfW, bodyH, CHAR_RAMP, 3, 0.66, 10);
 
-  // Scorched original livery remnants along outer flanks
+  // Scorched original paint markings along outer flanks
   const remW = Math.max(18, Math.floor(halfW * 0.34));
   px.bevelPlate(padX + 4, padY + 8, remW, bodyH - 16, [B.charDeep, remnantRamp[0]!, remnantRamp[1]!, remnantRamp[2]!], 2, 0.72, 10);
   px.bevelPlate(w - padX - 4 - remW, padY + 8, remW, bodyH - 16, [B.charDeep, remnantRamp[0]!, remnantRamp[1]!, remnantRamp[2]!], 2, 0.72, 10);

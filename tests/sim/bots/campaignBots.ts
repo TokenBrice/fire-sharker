@@ -18,6 +18,7 @@ import {
   isClassicSectorId,
   resolveSectorDef,
   type CampaignSectorId,
+  type ClassicSectorId,
   type ContentRegistry,
   type SectorId,
   type WeaponId,
@@ -1178,23 +1179,55 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
 };
 
 /**
- * Frozen v0.6 per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot,
- * `GOLDEN_SECTOR_SEEDS`). Asserted across Node, Chromium, and Firefox so any cross-engine
- * determinism drift fails immediately even if all engines drift identically.
- *
- * The Wave 3.1A v0.7 cut-over (`PlayerState` v6, `combatStats`, Refit Bay, `ReplayFileV4`) moves
- * every trajectory, so these v0.6 values are stale on `v07/p3-integration`: Wave 3.2C isolates the
- * frozen `expect` into its own `it` (self-consistency stays green) and Golden Re-Freeze #1 (Wave 3.3)
- * re-freezes them.
+ * Golden Re-Freeze #1 (v0.7 Wave 3.3, contracted `CONTENT_HASH`, `SIM_SCHEMA_VERSION = 6`, `ReplayFileV4`):
+ * per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot, `GOLDEN_SECTOR_SEEDS`).
+ * Asserted across Node, Chromium, and Firefox so any cross-engine determinism drift fails immediately
+ * even if all engines drift identically.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0x9a6417f7,
-  sec_2_azure_armada: 0x284b2519,
-  sec_3_foundry_rail: 0xfff35271,
-  sec_4_scorched_dune: 0xa8253582,
-  sec_5_frostbound_perimeter: 0x19360d15,
-  sec_6_sky_citadel: 0xb3f4948f,
+  sec_1_emerald_foothills: 0x9ccc24a5,
+  sec_2_azure_armada: 0xe2935538,
+  sec_3_foundry_rail: 0x58e569a7,
+  sec_4_scorched_dune: 0xd212d2d7,
+  sec_5_frostbound_perimeter: 0xee8fbe1c,
+  sec_6_sky_citadel: 0xae5c166d,
 };
+
+/** Per-stage golden replay seeds for the built-in Classic 10-Stage campaign. */
+export const GOLDEN_CLASSIC_STAGE_SEEDS: Readonly<Record<ClassicSectorId, number>> = {
+  classic_s1: 20261101,
+  classic_s2: 20261102,
+  classic_s3: 20261103,
+  classic_s4: 20261104,
+  classic_s5: 20261105,
+  classic_s6: 20261106,
+  classic_s7: 20261107,
+  classic_s8: 20261108,
+  classic_s9: 20261109,
+  classic_s10: 20261110,
+};
+
+/**
+ * Golden Re-Freeze #1 (v0.7 Wave 3.3): per-stage golden `finalStateHash` values for all 10 Classic stages
+ * (1,000 ticks, `mastered` Spread bot, `GOLDEN_CLASSIC_STAGE_SEEDS`).
+ */
+export const GOLDEN_CLASSIC_STAGE_HASHES: Readonly<Record<ClassicSectorId, number>> = {
+  classic_s1: 0xd95c66c8,
+  classic_s2: 0xa26326a1,
+  classic_s3: 0xf6d69b7b,
+  classic_s4: 0x3d654db1,
+  classic_s5: 0xbbf12283,
+  classic_s6: 0xa7024e67,
+  classic_s7: 0xf1ab8680,
+  classic_s8: 0x34392c07,
+  classic_s9: 0xced87b67,
+  classic_s10: 0xba062cb5,
+};
+
+/** Golden replay seed for any Core sector or Classic stage. */
+export function goldenReplaySeedFor(sectorId: CampaignSectorId): number {
+  return isClassicSectorId(sectorId) ? GOLDEN_CLASSIC_STAGE_SEEDS[sectorId] : GOLDEN_SECTOR_SEEDS[sectorId as SectorId];
+}
 
 export interface SectorGoldenReplayOptions {
   readonly seed?: number;
@@ -1206,16 +1239,16 @@ export interface SectorGoldenReplayOptions {
 const GOLDEN_CHECKPOINT_INTERVAL_TICKS = 300;
 
 /**
- * Generates a deterministic single-sector `ReplayFileV4` (default 1,000 ticks exercising stage
+ * Generates a deterministic single-sector (Core sector or Classic stage) `ReplayFileV4` (default 1,000 ticks exercising stage
  * waves & combat) for cross-engine Node vs. Chromium/Firefox bit-identical verification. The
  * launch spec in the header is the exact one the world was built from, so `buildWorldFromLaunchSpec`
  * rebuilds the identical tick-0 world for `verifyReplay`.
  */
 export function generateSectorGoldenReplay(
-  sectorId: SectorId,
+  sectorId: CampaignSectorId,
   opts: SectorGoldenReplayOptions = {},
 ): ReplayFileV4 {
-  const seed = (opts.seed ?? GOLDEN_SECTOR_SEEDS[sectorId]) >>> 0;
+  const seed = (opts.seed ?? goldenReplaySeedFor(sectorId)) >>> 0;
   const ticks = opts.ticks ?? 1_000;
   const style: CampaignBotStyle = opts.style ?? 'mastered';
   const weaponId: WeaponId = opts.weaponId ?? 'wpn_spread';
@@ -1253,7 +1286,7 @@ export function generateSectorGoldenReplay(
 }
 
 export function generateSectorGoldenReplayJson(
-  sectorId: SectorId,
+  sectorId: CampaignSectorId,
   opts: SectorGoldenReplayOptions = {},
 ): string {
   return encodeReplayJson(generateSectorGoldenReplay(sectorId, opts));

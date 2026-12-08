@@ -8,9 +8,8 @@ import type {
   RunCheckpointV1,
   RunCheckpointV2,
   RunCheckpointV3,
-} from '../../../../src/content/saveTypes';
-import { createDefaultMirrorRanks } from '../../../../src/content/mirror';
-import { DEFAULT_RUN_RULES } from '../../../../src/content/types';
+} from './legacySchema';
+import { createDefaultMirrorRanks, DEFAULT_RUN_RULES } from './legacySchema';
 import { buildResolvedLoadout, FIXTURE_TIMESTAMPS } from './common';
 
 /** `SIM_SCHEMA_VERSION` written by v0.4 builds — stale on HEAD, which writes 5. */

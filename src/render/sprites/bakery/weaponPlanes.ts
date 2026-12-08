@@ -759,7 +759,7 @@ export function paintWeaponPlane(px: Px2x, weaponId: WeaponId, ramp: PilotRamp, 
     px.set(i, (p - i) / w, hex, 255, 0.12);
   }
 
-  // ── 14. Enforce exact hull alpha mask (identical for every livery) ─────────────────────────
+  // ── 14. Enforce exact hull alpha mask (identical for every pilot paint) ─────────────────────────
   for (let p = 0; p < w * h; p++) {
     const i = p % w;
     const j = (p - i) / w;

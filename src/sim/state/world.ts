@@ -396,17 +396,7 @@ export interface WorldInitOptions {
   readonly rules?: Partial<WorldRules>;
   readonly doctrineKits?: readonly [DoctrineKitId | null, DoctrineKitId | null];
   readonly practiceSnapshot?: readonly [PracticeBuildSnapshot | null, PracticeBuildSnapshot | null];
-  readonly weapons?: readonly [WeaponId, WeaponId | null];
-  /**
-   * @deprecated Legacy V1–V3 launch fixture shape (`loadouts[i].primaryWeaponId`) kept ONLY until Wave 3.2D
-   * migrates the last test fixture to `weapons`; ignored whenever `weapons` is set.
-   */
-  readonly loadouts?: readonly [LegacyLaunchLoadout | null, LegacyLaunchLoadout | null];
-}
-
-/** @deprecated See `WorldInitOptions.loadouts`. */
-export interface LegacyLaunchLoadout {
-  readonly primaryWeaponId: WeaponId;
+  readonly weapons: readonly [WeaponId, WeaponId | null];
 }
 
 /** 0-based index of `sectorId` inside its campaign order (Core 6 / Classic 10). */
@@ -1168,16 +1158,6 @@ function createBossState(): BossRuntimeState {
   };
 }
 
-function resolveLaunchWeapons(init: WorldInitOptions): readonly [WeaponId, WeaponId | null] {
-  if (init.weapons !== undefined) return init.weapons;
-  // Deprecated fixture bridge (`loadouts`): see `WorldInitOptions.loadouts`.
-  const legacy = init.loadouts;
-  const p1 = legacy?.[0];
-  if (p1 === null || p1 === undefined) throw new Error('createWorldState: `weapons` is required');
-  const p2 = legacy?.[1];
-  return [p1.primaryWeaponId, p2 === null || p2 === undefined ? null : p2.primaryWeaponId];
-}
-
 /**
  * Tick-0 Doctrine Kit / Boss Practice snapshot injection (zero modals). Kits inject the first
  * `parOverhaulCount` Overhaul bits and `effectiveParModuleCount` chassis-legal modules of the
@@ -1223,7 +1203,7 @@ function kitWeaponMatches(tables: WorldInitTables, kitId: DoctrineKitId, weaponI
 
 export function createWorldState(init: WorldInitOptions): WorldState {
   const tables = init.registry ?? EMPTY_TABLES;
-  const weapons = resolveLaunchWeapons(init);
+  const weapons = init.weapons;
   const coop = init.mode === 'coop' && weapons[1] !== null;
   const centerX = divTrunc(PLAYFIELD_W_FX, 2);
   const spawnY = PLAYER_MAX_Y_FX - fxFromInt(SPAWN_MARGIN_PX);

@@ -121,8 +121,7 @@ interface PartOpts {
   readonly armorGroup?: number;
   readonly armorBps?: number;
   readonly radiusPx?: number;
-  readonly salvage?: number;
-  readonly fragments?: number;
+  readonly score?: number;
   readonly slidePx?: number;
   readonly slidePeriodTicks?: number;
   readonly activeFromPhase?: number;
@@ -148,8 +147,7 @@ function part(
     offsetXFx: offsetXPx * PX,
     offsetYFx: offsetYPx * PX,
     contactDamageSub: isCore ? 300 : 200,
-    salvageReward: o.salvage ?? (isCore ? 18 : 2),
-    fragmentProgress: o.fragments ?? (isCore ? 0 : 20),
+    scoreReward: o.score ?? (isCore ? 18 : 2),
     capacitorValue: isCore ? 70_000 : 24_000,
     attacks,
   };
@@ -188,7 +186,7 @@ interface ClassicBossOpts {
   readonly hoverYPx: number;
   readonly parts: readonly BossPartDef[];
   readonly phases: readonly BossPhaseDef[];
-  readonly salvageReward: number;
+  readonly scoreReward: number;
   readonly hullHalfWPx?: number;
   readonly hullHalfHPx?: number;
 }
@@ -216,13 +214,10 @@ function classicBoss(o: ClassicBossOpts): BossDef {
     parts: pacedParts,
     phases: o.phases,
     pointBlankHazard: null,
-    salvageReward: o.salvageReward,
-    timeoutSalvageReward: divTrunc(o.salvageReward, 2),
-    firstClearBlueprintId: 'bp_mod_shield_graze_siphon',
-    duplicateBlueprintSalvage: 16,
-    fullDismantleBonusSalvage: 10,
-    fullDismantleFragmentProgress: 60,
-    phaseAddSalvageCap: 4,
+    scoreReward: o.scoreReward,
+    timeoutScoreReward: divTrunc(o.scoreReward, 2),
+    fullDismantleBonusScore: 10,
+    phaseAddScoreCap: 4,
   };
   if (o.hullHalfWPx === undefined || o.hullHalfHPx === undefined) return def;
   return { ...def, hullContactBox: { halfW: o.hullHalfWPx * PX, halfH: o.hullHalfHPx * PX } };
@@ -242,7 +237,7 @@ const BOSS_C2_GANTRY = classicBoss({
   extendOnDefeat: false,
   motion: { kind: 'patrol_sine', amplitudeFx: 10_240, periodTicks: 540 },
   hoverYPx: 92,
-  salvageReward: 16,
+  scoreReward: 16,
   hullHalfWPx: 48,
   hullHalfHPx: 28,
   parts: [
@@ -282,12 +277,12 @@ const BOSS_C2_GANTRY = classicBoss({
       summons: [
         {
           enemyId: 'enemy_light_tank', count: 1, path: 'straight', hpScaleBps: 10_000,
-          intervalTicks: 300, initialDelayTicks: 120, maxAlive: 2, phaseAddSalvageCap: 4,
+          intervalTicks: 300, initialDelayTicks: 120, maxAlive: 2, phaseAddScoreCap: 4,
           requiresPartId: 'boss_c2_gantry_tread_l', spawnFromPart: true,
         },
         {
           enemyId: 'enemy_rocket_battery', count: 1, path: 'straight', hpScaleBps: 10_000,
-          intervalTicks: 360, initialDelayTicks: 240, maxAlive: 1, phaseAddSalvageCap: 4,
+          intervalTicks: 360, initialDelayTicks: 240, maxAlive: 1, phaseAddScoreCap: 4,
           requiresPartId: 'boss_c2_gantry_tread_r', spawnFromPart: true,
         },
       ],
@@ -313,7 +308,7 @@ const BOSS_C3_BATTLESHIP = classicBoss({
   extendOnDefeat: true,
   motion: { kind: 'patrol_sine', amplitudeFx: 8_192, periodTicks: 720 },
   hoverYPx: 96,
-  salvageReward: 18,
+  scoreReward: 18,
   hullHalfWPx: 56,
   hullHalfHPx: 36,
   parts: [
@@ -373,7 +368,7 @@ const BOSS_C4_RAIL_DOME = classicBoss({
   extendOnDefeat: false,
   motion: { kind: 'rail_traverse', trackXsFx: [96 * PX, 135 * PX, 174 * PX, 135 * PX], speedFx: 160, dwellTicks: 120 },
   hoverYPx: 94,
-  salvageReward: 18,
+  scoreReward: 18,
   hullHalfWPx: 46,
   hullHalfHPx: 30,
   parts: [
@@ -429,7 +424,7 @@ const BOSS_C5_HOVER_TANK = classicBoss({
   extendOnDefeat: false,
   motion: { kind: 'patrol_sine', amplitudeFx: 12_288, periodTicks: 480 },
   hoverYPx: 90,
-  salvageReward: 18,
+  scoreReward: 18,
   hullHalfWPx: 30,
   hullHalfHPx: 22,
   parts: [
@@ -488,7 +483,7 @@ const BOSS_C6_SUPER_BOMBER = classicBoss({
     speedFx: 192,
   },
   hoverYPx: 84,
-  salvageReward: 20,
+  scoreReward: 20,
   hullHalfWPx: 70,
   hullHalfHPx: 20,
   parts: [
@@ -541,7 +536,7 @@ const BOSS_C7_BOMBER_TRIO = classicBoss({
   extendOnDefeat: false,
   motion: { kind: 'patrol_sine', amplitudeFx: 14_336, periodTicks: 600, verticalAmpFx: 4_096 },
   hoverYPx: 86,
-  salvageReward: 20,
+  scoreReward: 20,
   hullHalfWPx: 64,
   hullHalfHPx: 22,
   parts: [
@@ -601,7 +596,7 @@ const BOSS_C8_CARRIER = classicBoss({
   extendOnDefeat: false,
   motion: { kind: 'patrol_sine', amplitudeFx: 9_216, periodTicks: 660, verticalAmpFx: 2_048 },
   hoverYPx: 96,
-  salvageReward: 22,
+  scoreReward: 22,
   hullHalfWPx: 56,
   hullHalfHPx: 36,
   parts: [
@@ -649,7 +644,7 @@ const BOSS_C9_HOVERCRAFT_TRIO = classicBoss({
   extendOnDefeat: false,
   motion: { kind: 'twin_orbit', amplitudeFx: 6_144, periodTicks: 600, separationFx: 0 },
   hoverYPx: 92,
-  salvageReward: 22,
+  scoreReward: 22,
   hullHalfWPx: 64,
   hullHalfHPx: 28,
   parts: [
@@ -716,7 +711,7 @@ const BOSS_C10_MEGA_FORTRESS = classicBoss({
   extendOnDefeat: false,
   motion: { kind: 'patrol_sine', amplitudeFx: 8_192, periodTicks: 720 },
   hoverYPx: 98,
-  salvageReward: 30,
+  scoreReward: 30,
   hullHalfWPx: 72,
   hullHalfHPx: 38,
   parts: [

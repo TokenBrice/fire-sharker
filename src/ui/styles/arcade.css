@@ -1,6 +1,6 @@
 /* ==========================================================================
    Fire Sharker v0.2 — "FLIGHT DECK" cabinet UI
-   Steel console plates over a blueprint backdrop: hard 1px rules, 0-radius
+   Steel console plates over a drafting-grid backdrop: hard 1px rules, 0-radius
    offset shadows, target-lock focus brackets. Tokens live in tokens.css; the
    legacy --bezel/--panel/--line/--ink names below alias them so the Squadron
    Hangar (re-skinned in a later wave) keeps rendering unchanged.
@@ -57,8 +57,8 @@
 .fs-cabinet,
 .fs-screen {
   background:
-    linear-gradient(var(--blueprint) 1px, transparent 1px) 0 0 / 32px 32px,
-    linear-gradient(90deg, var(--blueprint) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(var(--drafting-grid) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, var(--drafting-grid) 1px, transparent 1px) 0 0 / 32px 32px,
     radial-gradient(ellipse 70% 60% at 50% 35%, rgb(36 72 104 / 0.35), transparent 70%),
     var(--bezel-0);
 }
@@ -721,12 +721,12 @@
   border-color: var(--amber);
   background: rgb(245 179 36 / 0.12);
 }
-.fs-build-chips li.is-boon {
+.fs-build-chips li.is-module {
   color: var(--tone, var(--cyan));
   border-color: color-mix(in srgb, var(--tone, var(--cyan)) 55%, #000);
 }
-.fs-build-chips li.is-boon em { font-style: normal; opacity: 0.85; }
-.fs-build-chips li.is-boon span { color: var(--ink); }
+.fs-build-chips li.is-module em { font-style: normal; opacity: 0.85; }
+.fs-build-chips li.is-module span { color: var(--ink); }
 .fs-build-chips li.is-duo { border-color: var(--amber); background: rgb(245 179 36 / 0.14); }
 
 /* Pilot panels */
@@ -895,21 +895,6 @@
 .fs-p-progress { display: inline-flex; align-items: center; gap: 4px; font: 700 11px var(--font-mono); color: var(--amber); }
 .fs-swap, .fs-avionics { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; font: 700 11px var(--font-mono); }
 .fs-avionics { grid-template-columns: 1fr auto; }
-.fs-retrofit-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.fs-retrofit-chips li {
-  padding: 0 4px;
-  font: 700 11px/14px var(--font-mono);
-  color: var(--cyan);
-  border: 1px solid #1c4a55;
-  background: #071a1f;
-}
 .fs-pilot-stats { display: flex; justify-content: space-between; font: 700 11px var(--font-mono); color: var(--ink-dim); }
 
 .fs-dev { display: flex; flex-direction: column; gap: 3px; font: 400 11px/1.35 var(--font-mono); }
@@ -976,8 +961,6 @@
 .fs-seg.on { color: #fff; background: var(--p1); }
 .fs-seg.is-p2.on { color: #160d00; background: var(--p2); }
 .fs-coop-sources { font-weight: 500; color: var(--ink-dim); }
-
-/* (The legacy v0.1 Squadron Hangar shell — .fs-hangar, .fs-tabs, … — now lives in hangar/hangar.css.) */
 
 /* Vertical Power Budget meter */
 .fs-budget {
@@ -1274,10 +1257,8 @@
 
 /* Currency / cost */
 .fs-currency { display: inline-flex; align-items: center; gap: 5px; font: 700 var(--t-body)/1 var(--font-mono); white-space: nowrap; }
-.fs-currency.is-salvage { color: var(--amber); }
 .fs-currency.is-fragments { color: var(--violet); }
 .fs-cost { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font: 700 var(--t-label)/1.2 var(--font-mono); }
-.fs-cost.is-salvage { color: var(--amber); }
 .fs-cost.is-fragments { color: var(--violet); }
 .fs-cost.is-short { color: var(--ink-faint); }
 .fs-cost-need { font: 700 var(--t-micro)/1 var(--font-mono); letter-spacing: 0.08em; color: var(--crimson); }
@@ -1790,244 +1771,10 @@
   overflow-wrap: break-word;
 }
 .fs-run-weapon { font: 700 var(--t-h3)/1 var(--font-display); letter-spacing: 0.04em; color: var(--hue, var(--ink)); }
-.fs-run-salvage { display: flex; justify-content: space-between; align-items: baseline; }
-.fs-run-salvage b { font: 700 var(--t-ui) var(--font-mono); }
 .fs-pause-controls { padding: 6px 8px; background: rgb(3 6 10 / 0.5); border: 1px solid #000; box-shadow: inset 0 0 0 1px var(--line); }
 .fs-pause-controls .fs-controls.is-compact { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; }
 .fs-pause-controls .fs-controls.is-compact .fs-controls-row.is-head { display: none; }
 .fs-pause-controls .fs-controls.is-compact .fs-controls-row { grid-template-columns: minmax(64px, auto) minmax(0, 1fr) minmax(0, auto); gap: 4px; padding: 1px 0; }
-
-/* ==========================================================================
-   Retrofit Picker — arcade card draft
-   ========================================================================== */
-
-.fs-rf { gap: 10px; }
-.fs-rf.is-boss-draft { box-shadow: inset 0 0 0 2px var(--amber), inset 0 0 0 5px #000, 4px 4px 0 #000; }
-.fs-rf-head { display: flex; flex-direction: column; gap: 3px; }
-.fs-rf-head.is-hammer .fs-kicker { color: var(--amber); }
-.fs-rf-head.is-boss-draft .fs-modal-title { color: var(--amber); }
-.fs-rf-kicker-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.fs-rf-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font: 700 var(--t-micro)/1 var(--font-mono); letter-spacing: 0.12em; color: var(--ink-dim); }
-.fs-rf-legend i { display: inline-block; width: 10px; height: 10px; margin-left: 6px; border: 1px solid #000; }
-.fs-rf-legend i.cat-offense { background: var(--crimson); }
-.fs-rf-legend i.cat-defense { background: var(--cyan); }
-.fs-rf-legend i.cat-utility { background: var(--emerald); }
-.fs-rf-build {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px 8px;
-  padding: 5px 10px;
-  background: var(--well);
-  border: 1px solid #000;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.fs-rf-build.is-compact {
-  flex-wrap: nowrap;
-  height: 24px;
-  max-height: 26px;
-  padding: 2px 8px;
-  gap: 5px;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.fs-rf-build.is-compact .fs-run-weapon { font-size: 13px; }
-.fs-rf-sponsor-counts { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-.fs-rf-hand { display: flex; flex-direction: column; gap: 8px; }
-.fs-rf-hand.is-coop-compact { gap: 6px; }
-.fs-rf-hand.is-solo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.fs-rf-slot { padding: 0; align-items: stretch; justify-content: stretch; min-height: 210px; background: none; box-shadow: none; border: 0; text-transform: none; letter-spacing: 0; }
-.fs-rf-slot:hover { background: none; }
-.fs-rf-slot:hover .fs-rf-card { translate: 0 -2px; }
-.fs-rf-slot > .fs-rf-card { flex: 1; }
-.fs-rf-card {
-  --cat: var(--line-hi);
-  --card-ring: inset 0 0 0 1px color-mix(in srgb, var(--cat) 50%, var(--line));
-  --card-pilot-stripe: inset 0 0 0 0 transparent;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 0 12px 10px;
-  text-align: left;
-  text-transform: none;
-  letter-spacing: 0;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--cat) 14%, var(--panel)) 0, var(--panel-lo) 55%);
-  border: 1px solid #000;
-  box-shadow: var(--card-pilot-stripe), var(--card-ring), var(--hard);
-  animation: fs-deal 0.36s steps(6, end) both;
-  animation-delay: calc(var(--deal, 0) * 90ms);
-}
-@keyframes fs-deal {
-  from { translate: 0 28px; rotate: -4deg; opacity: 0; }
-  to { translate: 0 0; rotate: 0deg; opacity: 1; }
-}
-.fs-rf-card.cat-offense { --cat: var(--crimson); }
-.fs-rf-card.cat-defense { --cat: var(--cyan); }
-.fs-rf-card.cat-utility { --cat: var(--emerald); }
-/* v0.4 Sponsor & Hammer accents */
-.fs-draft-card.is-hammer { --cat: var(--amber); }
-.fs-draft-card.sponsor-inferno { --cat: #f57c24; }
-.fs-draft-card.sponsor-volt { --cat: #3fd6f0; }
-.fs-draft-card.sponsor-ballistics { --cat: #d8b44c; }
-.fs-draft-card.sponsor-swarm { --cat: #2ee58d; }
-.fs-draft-card.sponsor-aegis { --cat: #8d7bf6; }
-.fs-draft-card.is-boss-draft { --card-ring: inset 0 0 0 1px var(--amber); }
-.fs-draft-card.is-duo { --card-ring: inset 0 0 0 2px var(--amber); }
-.fs-rf-card.is-p1 { --card-pilot-stripe: inset 3px 0 0 var(--p1); }
-.fs-rf-card.is-p2 { --card-pilot-stripe: inset -3px 0 0 var(--p2); }
-.fs-rf-card.is-chosen { background: linear-gradient(180deg, #1f4a33 0, #0f2419 60%); }
-.fs-rf-card.is-dim { opacity: 0.4; }
-.fs-rf-card.is-empty { display: grid; place-items: center; min-height: 88px; color: var(--ink-faint); font-size: var(--t-micro); }
-.fs-rf-stripe {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  align-self: stretch;
-  margin: 0 -12px 2px;
-  padding: 4px 10px;
-  background: var(--cat);
-  color: #000;
-}
-.fs-rf-cat { display: inline-flex; align-items: center; gap: 4px; font: 700 var(--t-micro)/1 var(--font-mono); letter-spacing: 0.16em; }
-.fs-draft-rarity,
-.fs-draft-wpntag {
-  padding: 1px 4px;
-  font: 700 11px/1 var(--font-mono);
-  letter-spacing: 0.08em;
-  background: rgb(0 0 0 / 0.72);
-  color: #fff;
-}
-.fs-draft-wpntag { color: var(--hue, #fff); }
-.fs-draft-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
-.fs-draft-desc { font: 500 var(--t-micro)/1.35 var(--font-mono); color: var(--ink-dim); }
-.fs-rf-glyph {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  color: var(--cat);
-  background: var(--well);
-  box-shadow: 0 0 0 1px #000, inset 0 0 0 1px color-mix(in srgb, var(--cat) 50%, #000);
-}
-.fs-rf-name { font: 700 var(--t-h3)/1.05 var(--font-display); letter-spacing: 0.04em; color: var(--ink); }
-.fs-rf-effect { font: 700 var(--t-label)/1.3 var(--font-mono); color: var(--cat); }
-.fs-rf-desc { font: 500 var(--t-micro)/1.4 var(--font-mono); color: var(--ink-dim); }
-.fs-rf-synergy { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: auto; }
-.fs-rf-synergy-head { font: 700 var(--t-micro)/1 var(--font-mono); letter-spacing: 0.16em; color: var(--ink-faint); }
-.fs-chip-tag {
-  padding: 2px 5px;
-  font: 700 var(--t-micro)/1.1 var(--font-mono);
-  color: var(--ink-dim);
-  border: 1px solid var(--line);
-  background: var(--well);
-}
-.fs-chip-tag.is-match { color: #031a0c; background: var(--emerald); border-color: #000; }
-.fs-rf-stamp {
-  position: absolute;
-  top: 26px;
-  right: 8px;
-  padding: 1px 6px;
-  font: 700 var(--t-micro) var(--font-mono);
-  letter-spacing: 0.12em;
-  color: #031a0c;
-  background: var(--emerald);
-  border: 1px solid #000;
-  rotate: 6deg;
-}
-.fs-rf-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-size: var(--t-micro); }
-.fs-rf-foot .fs-prompt-bar { margin-left: auto; }
-
-.fs-rf-dual-wrap { display: flex; flex-direction: column; gap: 8px; outline: none; }
-.fs-rf-dual-wrap:focus-visible { outline: 1px dashed var(--line-hi); outline-offset: 4px; }
-.fs-rf-dual { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
-.fs-rf-player { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.fs-rf-player.is-benched { opacity: 0.55; }
-.fs-rf-player .fs-rf-card {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 3px 8px;
-  padding: 0 10px 6px;
-  max-height: 102px;
-  overflow: hidden;
-}
-.fs-rf-player .fs-rf-stripe { flex: 1 0 100%; margin: 0 -10px 2px; padding: 3px 8px; }
-.fs-rf-player .fs-rf-glyph { width: 26px; height: 26px; }
-.fs-rf-player .fs-draft-title-row { flex: 1; min-width: 0; }
-.fs-rf-player .fs-rf-name { flex: 1; min-width: 0; font-size: var(--t-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fs-rf-player .fs-draft-desc {
-  flex: 1 0 100%;
-  font-size: 11px;
-  line-height: 1.25;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.fs-rf-player .fs-rf-effect,
-.fs-rf-player .fs-rf-desc,
-.fs-rf-player .fs-rf-synergy { flex: 1 0 100%; }
-.fs-rf-player .fs-rf-desc { display: none; }
-.fs-rf-col-head { display: flex; align-items: center; gap: 8px; padding: 3px 6px; background: #0f151d; border-top: 3px solid var(--p1); }
-.fs-rf-col-head.is-p2 { border-top-color: var(--p2); }
-.fs-rf-col-head.is-p1 .fs-pilot-tag { background: var(--p1); }
-.fs-rf-col-head.is-p2 .fs-pilot-tag { background: var(--p2); color: #160d00; }
-.fs-rf-cell { position: relative; cursor: pointer; display: flex; }
-.fs-rf-cell > .fs-rf-card { flex: 1; }
-.fs-rf-cell.has-cursor.is-p1 { outline: 3px solid var(--p1); outline-offset: 2px; }
-.fs-rf-cell.has-cursor.is-p2 { outline: 3px solid var(--p2); outline-offset: 2px; }
-.fs-rf-cell.is-benched { cursor: default; }
-.fs-rf-cell[data-focused='true']::after { display: none; }
-.fs-rf-cell[data-focused='true'] { outline: none; }
-.fs-rf-cell.has-cursor.is-p1[data-focused='true'] { outline: 3px solid var(--p1); }
-.fs-cursor-tag {
-  position: absolute;
-  top: -9px;
-  z-index: 2;
-  padding: 0 4px;
-  font: 700 var(--t-micro)/14px var(--font-mono);
-  border: 1px solid #000;
-}
-.fs-rf-cell.is-p1 .fs-cursor-tag,
-.fs-cursor-tag.is-p1 { left: 8px; color: #fff; background: var(--p1); }
-.fs-rf-cell.is-p2 .fs-cursor-tag,
-.fs-cursor-tag.is-p2 { right: 8px; color: #160d00; background: var(--p2); }
-.fs-rf-foot.is-coop-foot { justify-content: space-between; align-items: center; gap: 12px; padding-top: 2px; }
-.fs-rf-shared-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  font: 700 var(--t-label)/1 var(--font-mono);
-  letter-spacing: 0.1em;
-  color: var(--amber);
-  background: #1d1503;
-  border: 1px solid var(--amber);
-}
-.fs-rf-shared-count.is-dim { color: var(--ink-faint); border-color: var(--off); background: var(--panel-lo); }
-.fs-rf-reroll-pilot {
-  position: relative;
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 4px 12px;
-  font: 700 11px/1.1 var(--font-mono);
-  letter-spacing: 0.08em;
-  border: 1px solid #000;
-  cursor: pointer;
-}
-.fs-rf-reroll-pilot.is-p1 { color: #fff; background: var(--p1); }
-.fs-rf-reroll-pilot.is-p2 { color: #160d00; background: var(--p2); }
-.fs-rf-reroll-pilot.is-p1.has-cursor { outline: 3px solid var(--p1); outline-offset: 2px; }
-.fs-rf-reroll-pilot.is-p2.has-cursor { outline: 3px solid var(--p2); outline-offset: 2px; }
-.fs-rf-reroll-pilot:disabled { opacity: 0.35; cursor: not-allowed; }
-.fs-rf-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font: 500 var(--t-micro)/1.25 var(--font-mono); }
 
 /* ==========================================================================
    Debrief — Sortie Report
@@ -2075,7 +1822,6 @@
 .fs-ledger-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font: 700 var(--t-label)/1.2 var(--font-mono); }
 .fs-ledger-row > span { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-dim); }
 .fs-ledger-row > b { font-size: var(--t-ui); }
-.fs-ledger-row.is-salvage > b { color: var(--amber); }
 .fs-ledger-row.is-xp > b { color: var(--cyan); }
 .fs-ledger-row.is-frag > b { color: var(--violet); }
 .fs-new-bps ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font: 700 var(--t-micro) var(--font-mono); }

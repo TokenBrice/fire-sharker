@@ -916,7 +916,7 @@ describe('Wave 2 WT2A — Native 2× Weapon-Bound Planes, Enemies, Boss S1 & She
     for (const src of coreSources) expect(src.destroyed, src.label).toBe(true);
   });
 
-  it('v0.7 Wave 3.1D coexistence Core Atlas: 50 weapon-bound planes at exact 5.00 MB (668/1024 Albedo, 378/512 Silhouette, 73 shapes), zero livery LRU cache', () => {
+  it('v0.7 Wave 3.3 contracted Core Atlas: 50 weapon-bound planes at exact 5.00 MB (576/1024 Albedo, 298/512 Silhouette, 53 shapes), zero livery LRU cache', () => {
     const coreBaked = bakeCoreAtlasSprites({ includeNormals: false });
     const s1Baked = bakeSectorPack('sec_1_emerald_foothills', { includeNormals: false });
     const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
@@ -926,8 +926,8 @@ describe('Wave 2 WT2A — Native 2× Weapon-Bound Planes, Enemies, Boss S1 & She
         expect(retired in hybrid, `retired HybridSpriteAtlas.${retired}`).toBe(false);
       }
 
-      // Exact 5.00 MB Core: 1 Albedo 1024² + 1 Silhouette 512², shelf cursors 668/1024 & 378/512, 73 unique shapes.
-      expect(coreBaked.size).toBe(322);
+      // Exact 5.00 MB Core: 1 Albedo 1024² + 1 Silhouette 512², shelf cursors 576/1024 & 298/512, 53 unique shapes.
+      expect(coreBaked.size).toBe(272);
       const coreSources = hybrid.getCoreGpuSources();
       expect(coreSources.filter((s) => s.label.includes('albedo')).map((s) => [s.width, s.height])).toEqual([[1024, 1024]]);
       expect(coreSources.filter((s) => s.label.includes('silhouette')).map((s) => [s.width, s.height])).toEqual([
@@ -945,9 +945,9 @@ describe('Wave 2 WT2A — Native 2× Weapon-Bound Planes, Enemies, Boss S1 & She
         const f = hybrid.silhouette(id)?.frame;
         if (f) silCursorY = Math.max(silCursorY, f.y + f.height + ATLAS_GUTTER_PX);
       }
-      expect(albedoCursorY).toBe(668);
-      expect(silCursorY).toBe(378);
-      expect(hybrid.coreSilhouetteUniqueCount).toBe(73);
+      expect(albedoCursorY).toBe(576);
+      expect(silCursorY).toBe(298);
+      expect(hybrid.coreSilhouetteUniqueCount).toBe(53);
 
       // Every plane (P1 + P2, all banks) shares one silhouette shape per weapon × bank (25 shapes for 50 sprites).
       const planeShapes = new Set<string>();

@@ -2,7 +2,7 @@
 //
 // Score, High Scores (top 5 + this run's rank), Best Sector / Campaign ticks, Bosses Cleared, Threat
 // Clear badge progress (x/30), the per-pilot Build Summary (Overhauls + System Modules), Retry and
-// Return to Flight Deck. Zero Salvage, zero Hangar, zero meta-currency.
+// Return to Flight Deck. Pure Score, zero meta-currency.
 import { useEffect, useState, type ReactNode } from 'react';
 import type { DebriefSummarySnapshot, GameActions, HudSnapshot, PilotBuildSummary } from '@app/hudStore';
 import { STRINGS_EN } from '@content/strings.en';
@@ -118,7 +118,7 @@ function BuildRow({ build, coop }: { readonly build: PilotBuildSummary; readonly
             </li>
           ))}
           {build.modules.map((id) => (
-            <li key={id} className="is-boon" data-testid="debrief-module">
+            <li key={id} className="is-module" data-testid="debrief-module">
               <Icon name="bolt" size={10} /> {SYSTEM_MODULES[id].name.toUpperCase()}
             </li>
           ))}

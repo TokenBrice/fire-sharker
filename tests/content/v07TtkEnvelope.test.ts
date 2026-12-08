@@ -12,7 +12,8 @@ import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
 import { CLASSIC_BOSSES } from '@content/classic/classicBosses';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { getThreatRankDef, MAX_THREAT_RANK } from '@content/threatRanks';
-import { PAR_BUILD_BY_SECTOR, type BossId, type WeaponId } from '@content/types';
+import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
+import type { BossId, WeaponId } from '@content/types';
 import { BPS_ONE, BOSS_CORE_ARMOR_MULT_BPS, DMG_SCALE } from '@sim/constants';
 import {
   ALL_5_WEAPON_IDS,
