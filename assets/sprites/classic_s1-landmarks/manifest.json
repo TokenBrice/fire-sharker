@@ -1,0 +1,218 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/stages/classic_s1_landmarks.ts (Track L s1lm + PixelLab v2 clean) k1@1",
+ "image": "landmarks.png",
+ "note": "Decorative Classic Stage 1 set-pieces (task k1), top-left anchored, hard cast shadow to the lower-right baked in (shared black, alpha 175). Not destructible: no enemy look-alikes (no rust-red single hangar, no round bunded tanks, no closed sandbag ring). Map anchors v8_landmark_s1_<type> resolve to v8p_lm_s1_<type>.",
+ "sprites": [
+  {
+   "id": "v8p_lm_s1_control_tower",
+   "x": 2,
+   "y": 2,
+   "w": 53,
+   "h": 41,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s1",
+    "control_tower",
+    "track_l"
+   ],
+   "rawSource": "tools/spritegen/units/s1lm/controlTower.ts",
+   "colors": 16
+  },
+  {
+   "id": "v8p_lm_s1_hangar_row",
+   "x": 57,
+   "y": 2,
+   "w": 84,
+   "h": 40,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s1",
+    "hangar_row",
+    "track_l"
+   ],
+   "rawSource": "tools/spritegen/units/s1lm/hangarRow.ts",
+   "colors": 16
+  },
+  {
+   "id": "v8p_lm_s1_bowsers",
+   "x": 143,
+   "y": 2,
+   "w": 40,
+   "h": 43,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s1",
+    "bowsers",
+    "track_l"
+   ],
+   "rawSource": "tools/spritegen/units/s1lm/bowsers.ts",
+   "colors": 16
+  },
+  {
+   "id": "v8p_lm_s1_radar",
+   "x": 185,
+   "y": 2,
+   "w": 39,
+   "h": 36,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s1",
+    "radar",
+    "track_l"
+   ],
+   "rawSource": "tools/spritegen/units/s1lm/radar.ts",
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_s1_water_tower",
+   "x": 2,
+   "y": 47,
+   "w": 45,
+   "h": 45,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s1",
+    "water_tower",
+    "track_l"
+   ],
+   "rawSource": "tools/spritegen/units/s1lm/waterTower.ts",
+   "colors": 16
+  },
+  {
+   "id": "v8p_lm_s1_aircraft_a",
+   "x": 49,
+   "y": 47,
+   "w": 66,
+   "h": 47,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s1",
+    "aircraft_a",
+    "track_l"
+   ],
+   "rawSource": "tools/spritegen/units/s1lm/aircraftA.ts",
+   "colors": 16
+  },
+  {
+   "id": "v8p_lm_s1_aircraft_b",
+   "x": 117,
+   "y": 47,
+   "w": 41,
+   "h": 56,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s1",
+    "aircraft_b",
+    "track_l"
+   ],
+   "rawSource": "tools/spritegen/units/s1lm/aircraftB.ts",
+   "colors": 16
+  },
+  {
+   "id": "v8p_lm_s1_palms",
+   "x": 160,
+   "y": 47,
+   "w": 51,
+   "h": 53,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s1",
+    "palms",
+    "pixellab"
+   ],
+   "rawSource": "pixellab:k1_lm_palms/raw_13.png",
+   "colors": 8
+  },
+  {
+   "id": "v8p_lm_s1_wreck",
+   "x": 213,
+   "y": 47,
+   "w": 24,
+   "h": 34,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s1",
+    "wreck",
+    "pixellab"
+   ],
+   "rawSource": "pixellab:k1_lm_wreck/raw_28.png",
+   "colors": 8
+  },
+  {
+   "id": "v8p_lm_s1_gun_pit",
+   "x": 2,
+   "y": 105,
+   "w": 43,
+   "h": 42,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s1",
+    "gun_pit",
+    "pixellab"
+   ],
+   "rawSource": "pixellab:k1_lm_gunpit/raw_23.png",
+   "colors": 9
+  }
+ ]
+}
