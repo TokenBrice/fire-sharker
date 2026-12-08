@@ -219,10 +219,10 @@ export const SECTOR_5: SectorDef = {
         { atTick: 80, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -1_536 }, { offsetXFx: 0, offsetYFx: 1_280 }] },
-        // Glacier Heavy Gunship carrying Blueprint Fragment (supply-drop exempt).
+        // Glacier Heavy Gunship carrying a Medal Cache (supply-drop exempt).
         { atTick: 145, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000,
-          path: 'hover_then_leave', guaranteedDrop: 'blueprint_fragment' },
+          path: 'hover_then_leave', guaranteedDrop: 'medal_cache' },
         { atTick: 220, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 7_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         // Squadron 1: right-edge sweep flock (Squadron-Wipe -> medal cache).

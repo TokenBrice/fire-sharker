@@ -217,7 +217,7 @@ export const SECTOR_6: SectorDef = {
           xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
         { atTick: 155, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000,
-          path: 'hover_then_leave', guaranteedDrop: 'blueprint_fragment' },
+          path: 'hover_then_leave', guaranteedDrop: 'medal_cache' },
         { atTick: 220, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 290, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,

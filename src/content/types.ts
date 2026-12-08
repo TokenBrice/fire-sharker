@@ -8,6 +8,14 @@
 //   *Ticks  simulation ticks (60 Hz)
 //   *Gauge  Capacitor / Bomb-Fragment gauge units (600_000 = full)
 
+import type { DoctrineKitDef, DoctrineKitId } from './doctrineKits';
+import type { ParBuild, RefitScheduleEntry } from './draftSchedule';
+import type { BUILTIN_FLIGHT_PATHS } from './flightPaths';
+import type { SystemModuleDef, SystemModuleId } from './systemModules';
+import type { THREAT_RANKS } from './threatRanks';
+import type { WeaponPlaneDef } from './weaponPlanes';
+import type { WeaponUpgradeDef, WeaponUpgradeId } from './weaponUpgrades';
+
 /* ------------------------------------------------------------------ */
 /* Identity unions                                                     */
 /* ------------------------------------------------------------------ */
@@ -619,7 +627,7 @@ export interface ResolvedModuleSlot {
 
 export type ActiveAvionicsKind = 'none' | 'afterburner' | 'drone_focus';
 export type WingmanKind = 'none' | 'point_defense' | 'flank_turrets' | 'micro_missile';
-export type OrdnanceModuleKind = 'none' | 'salvage_emp' | 'napalm_barrage';
+export type OrdnanceModuleKind = 'none' | 'salvage_emp' | 'score_emp' | 'napalm_barrage';
 
 export interface ResolvedPilotLoadout {
   readonly airframeId: AirframeId;
@@ -1162,6 +1170,12 @@ export interface SectorDef<Id extends CampaignSectorId = SectorId> {
   readonly displayName?: string;
   /** Optional HUD/banner subtitle override (e.g., `'CLASSIC // STAGE 01'`). */
   readonly actLabel?: string;
+  /**
+   * v0.7 locked per-stage boss HP multiplier in bps (`10_000` = 1.00× when omitted). Applied inside BOTH
+   * `bossHpScaleBps()` & `soloCoreMaxHpSubForBoss()` after Threat / co-op scaling, and composed with
+   * `ARCADE_PURE_BOSS_HP_BPS` when `rules.arcadePure` (IMPLEMENTATION_PLAN_V0.7 §2.4).
+   */
+  readonly bossHpMultBps?: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1349,14 +1363,43 @@ export interface BossDef {
 /* Registry                                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Grouped v0.7 Refit schedules hashed as the single `BASE_CONTENT.draftSchedule` table
+ * (IMPLEMENTATION_PLAN_V0.7 §2.4). Shape matches the sim's `V07DraftScheduleTables` so the registry
+ * can be handed straight to the Refit Bay engine.
+ */
+export interface DraftScheduleTables {
+  /** Core S1–S6 post-boss Refit cadence. */
+  readonly core: readonly RefitScheduleEntry<SectorId>[];
+  /** Classic C1–C10 post-stage Refit cadence. */
+  readonly classic: readonly RefitScheduleEntry<ClassicSectorId>[];
+  /** Core S1–S6 par builds entering each sector (index = sectorIndex). */
+  readonly parBuildBySector: readonly ParBuild[];
+}
+
+/**
+ * Every gameplay table imported by `src/sim/**` is a property here and therefore hashed into
+ * `CONTENT_HASH` (IMPLEMENTATION_PLAN_V0.7 §2). Structurally satisfies the sim's registry-shaped
+ * `V07PilotStatTables` and `V07RefitTables` views (and every `V07WeaponTables` field the weapon
+ * behaviors read), so Wave 3.1A passes `registry` straight into `pilotStats`, `weapons/*` and
+ * `refitOffer`. Render-only `planeHulls` is never hashed. Legacy v0.6 tables stay until Wave 3.3
+ * contracts them.
+ */
 export interface ContentRegistry {
   readonly contentHash: number;
   readonly airframes: Readonly<Record<AirframeId, AirframeDef>>;
+  readonly weaponPlanes: Readonly<Record<WeaponId, WeaponPlaneDef>>;
   readonly weapons: Readonly<Record<WeaponId, WeaponDef>>;
+  readonly weaponUpgrades: Readonly<Record<WeaponUpgradeId, WeaponUpgradeDef>>;
+  readonly systemModules: Readonly<Record<SystemModuleId, SystemModuleDef>>;
   readonly evolutions: Readonly<Record<EvolutionId, EvolutionDef>>;
   readonly modules: Readonly<Record<ModuleId, ModuleDef>>;
   readonly blueprints: Readonly<Record<BlueprintId, BlueprintDef>>;
   readonly retrofits: Readonly<Record<RetrofitId, RetrofitDef>>;
+  readonly draftSchedule: DraftScheduleTables;
+  readonly doctrineKits: Readonly<Record<DoctrineKitId, DoctrineKitDef>>;
+  readonly threatRanks: typeof THREAT_RANKS;
+  readonly flightPaths: typeof BUILTIN_FLIGHT_PATHS;
   readonly enemies: Readonly<Record<EnemyId, EnemyDef>>;
   readonly ordnance: Readonly<Partial<Record<Exclude<OrdnanceKind, 'none'>, DestructibleOrdnanceDef>>>;
   readonly bosses: Readonly<Record<BossId, BossDef>>;
