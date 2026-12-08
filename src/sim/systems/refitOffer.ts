@@ -1,0 +1,610 @@
+/**
+ * Fire Sharker v0.7 — Deterministic Refit Bay engine (IMPLEMENTATION_PLAN_V0.7 §1.4–1.5, §2.2–2.4, §3.1).
+ *
+ * Dark-launched in Wave 1.2 Seat 1C: nothing outside the Phase 1 file lists imports this module yet.
+ *
+ *   - Overhaul offers are deterministic (0 RNG, 0 rerolls): the next rank (`I → II → III`) of every
+ *     unexhausted family; a family holding its Rank III Capstone is omitted (2-card offer, `pick_2` rejected).
+ *   - Module offers draw from an independent per-pilot PRNG sub-stream keyed by
+ *     `(runSeed, pickIndex, slotIndex, pilot, moduleRerollCount)` through `@sim/math/rng`, excluding equipped
+ *     and chassis-ineligible modules (Wasp hides the 4 Ordnance modules, Bulwark hides Aegis Cell).
+ *   - A Refit Bay is a per-pilot stepper (`[overhaul] → [module] → [crate_module]`); 9th+ modules enter an
+ *     inline SWAP that atomically clamps held shields/bombs without touching running cooldowns.
+ *   - Every invalid `DraftCommand` is rejected with ZERO state mutation (replay-safe).
+ *
+ * Structural views (`RefitPilotView` / `RefitWorldView`) are subsets of the Wave 3.1A `PlayerState` /
+ * `WorldState` so the cut-over satisfies them directly. Content tables arrive through the registry-shaped
+ * `V07RefitTables` argument (type-only content imports), keeping `CONTENT_HASH` the only sim content surface.
+ * Pure integer logic — zero floats, zero `Math.*`, zero raw `/`.
+ */
+import type { DoctrineKitDef, DoctrineKitId } from '@content/doctrineKits';
+import type { SystemModuleDef, SystemModuleId } from '@content/systemModules';
+import type { WeaponId } from '@content/types';
+import type {
+  DraftAction,
+  DraftCommand,
+  PilotRefitState,
+  PilotStatBlock,
+  PracticeBuildSnapshot,
+  RefitOfferState,
+  RefitSlotKind,
+  V07CampaignMode,
+  V07PilotStatTables,
+} from '@content/v07SimTypes';
+import type { WeaponPlaneDef } from '@content/weaponPlanes';
+import type { WeaponUpgradeDef, WeaponUpgradeId } from '@content/weaponUpgrades';
+import { clampInt, minInt } from '@sim/math/fixed';
+import { LOOT_RNG_SALT, createRng, hash32, nextInt } from '@sim/math/rng';
+import { MAX_SHIELD_CHARGES_V4 } from '@sim/state/pilotStats';
+import type { PilotStatus } from '@sim/state/world';
+import { clampPilotResourcesToStats, derivePilotStats } from '@sim/systems/pilotStatsMut';
+
+/* ------------------------------------------------------------------ */
+/* Tuning constants (parity pinned against @content/* in refitOffer.test.ts) */
+/* ------------------------------------------------------------------ */
+
+/** Module Bays per pilot (9th+ pick enters the inline SWAP). Mirrors `MAX_SYSTEM_MODULES`. */
+export const MAX_MODULE_BAYS = 8;
+/** Module cards per offer on Threat 0–4. */
+export const MODULE_OFFER_COUNT = 3;
+/** Module cards per offer on Threat 5 (build scarcity). */
+export const MODULE_OFFER_COUNT_THREAT_5 = 2;
+export const THREAT_RANK_5 = 5;
+/** Per-pilot Module reroll ceiling (`1` at launch + `+1` per Boss Full Dismantle). */
+export const MAX_MODULE_REROLLS = 3;
+/** Threat rank from which Zeppelin crates stop dropping (par-module clamp for Drop-In / Practice). */
+export const PAR_MODULE_CLAMP_THREAT_RANK = 4;
+/** Overhaul families per weapon. */
+export const OVERHAUL_FAMILIES = 3;
+/** Ranks per Overhaul family. */
+export const OVERHAUL_RANKS = 3;
+
+const MAX_MODULE_ORDINALS = 32;
+const NOT_AN_INDEX = -1;
+
+const PICK_INDEX: Readonly<Record<string, number>> = { pick_0: 0, pick_1: 1, pick_2: 2 };
+const SWAP_INDEX: Readonly<Record<string, number>> = {
+  swap_0: 0,
+  swap_1: 1,
+  swap_2: 2,
+  swap_3: 3,
+  swap_4: 4,
+  swap_5: 5,
+  swap_6: 6,
+  swap_7: 7,
+};
+
+/* ------------------------------------------------------------------ */
+/* Registry-shaped table view                                          */
+/* ------------------------------------------------------------------ */
+
+/** Structural subset of `RefitScheduleEntry` the engine reads (both Core and Classic schedules satisfy it). */
+export interface V07RefitScheduleEntry {
+  readonly sectorIndex: number;
+  readonly postBossSlots: readonly RefitSlotKind[];
+  readonly deferCrateToPostBoss: boolean;
+}
+
+/** Structural subset of `ParBuild` the engine reads. */
+export interface V07ParBuild {
+  readonly parModuleCount: number;
+}
+
+export interface V07DraftScheduleTables {
+  readonly core: readonly V07RefitScheduleEntry[];
+  readonly classic: readonly V07RefitScheduleEntry[];
+  /** Core S1–S6 par builds entering each sector (index = sectorIndex). */
+  readonly parBuildBySector: readonly V07ParBuild[];
+}
+
+export interface V07RefitTables extends V07PilotStatTables {
+  readonly weaponUpgrades: Readonly<Record<WeaponUpgradeId, WeaponUpgradeDef>>;
+  readonly draftSchedule: V07DraftScheduleTables;
+  readonly doctrineKits: Readonly<Record<DoctrineKitId, DoctrineKitDef>>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Structural pilot / world views (Wave 3.1A states satisfy directly)  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Per-pilot fields the Refit Bay reads and writes. `PlayerState` (v6) carries every field with the same
+ * mutability, so no adapter is needed at the cut-over.
+ */
+export interface RefitPilotView {
+  readonly pilot: 0 | 1;
+  readonly active: boolean;
+  readonly status: PilotStatus;
+  readonly weaponId: WeaponId;
+  /** `u16` Overhaul bitmask (`bits 0..8`). */
+  upgradeMask: number;
+  /** Equipped System Modules (`length ≤ MAX_MODULE_BAYS`). */
+  modules: SystemModuleId[];
+  /** `u32` module mask (`1 << ordinal`). */
+  moduleMask: number;
+  moduleRerollsRemaining: number;
+  shieldCharges: number;
+  bombs: number;
+  /** Resolved stat block (rewritten by `derivePilotStats` on every module change). */
+  combatStats: PilotStatBlock;
+}
+
+/** World fields the Refit Bay reads and writes (`WorldState` satisfies it directly). */
+export interface RefitWorldView {
+  readonly runSeed: number;
+  readonly rules: { readonly arcadePure: boolean };
+  readonly players: readonly [RefitPilotView, RefitPilotView];
+  refitOffer: RefitOfferState;
+}
+
+/* ------------------------------------------------------------------ */
+/* Empty states                                                        */
+/* ------------------------------------------------------------------ */
+
+export function createEmptyPilotRefitState(): PilotRefitState {
+  return {
+    slotQueue: [],
+    slotIndex: 0,
+    overhaulOptions: [],
+    moduleOptions: [],
+    moduleRerollCount: 0,
+    pendingSwapModuleId: null,
+  };
+}
+
+export function createEmptyRefitOfferState(): RefitOfferState {
+  return {
+    active: false,
+    deferredCrateCount: 0,
+    sectorIndex: 0,
+    pickIndex: 0,
+    pilots: [createEmptyPilotRefitState(), createEmptyPilotRefitState()],
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Eligibility                                                         */
+/* ------------------------------------------------------------------ */
+
+/** `Alive`, `PendingDeathbomb` and `DownedBeacon` pilots participate; `SittingOut` / `Eliminated` / inactive forfeit. */
+export function isPilotRefitEligible(p: RefitPilotView): boolean {
+  return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb' || p.status === 'DownedBeacon');
+}
+
+/** Module cards per offer at `threatRank` (`3` on T0–T4, `2` on T5). */
+export function moduleOfferCountForThreat(threatRank: number): number {
+  return threatRank >= THREAT_RANK_5 ? MODULE_OFFER_COUNT_THREAT_5 : MODULE_OFFER_COUNT;
+}
+
+/** Chassis eligibility: Wasp (`maxBombs === 0`) hides the 4 Ordnance modules; Bulwark (`maxShieldCharges === 2`) hides Aegis Cell. */
+function isModuleEligible(def: SystemModuleDef, plane: WeaponPlaneDef): boolean {
+  switch (def.eligibility) {
+    case 'requires_bomb_bay':
+      return plane.maxBombs > 0;
+    case 'requires_shield_room':
+      return plane.maxShieldCharges < MAX_SHIELD_CHARGES_V4;
+    default:
+      return true;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* One-time table indexes (per immutable tables object; later lookups allocate nothing) */
+/* ------------------------------------------------------------------ */
+
+const upgradeBitIndexCache = new WeakMap<V07RefitTables['weaponUpgrades'], Readonly<Record<WeaponId, readonly WeaponUpgradeDef[]>>>();
+const moduleOrdinalCache = new WeakMap<V07RefitTables['systemModules'], readonly SystemModuleDef[]>();
+
+/** Per-weapon Overhaul defs ordered by bit (`index === bit`). */
+function upgradesByBit(tables: V07RefitTables): Readonly<Record<WeaponId, readonly WeaponUpgradeDef[]>> {
+  let index = upgradeBitIndexCache.get(tables.weaponUpgrades);
+  if (index === undefined) {
+    const byWeapon: Record<WeaponId, WeaponUpgradeDef[]> = { wpn_seeker: [], wpn_beam: [], wpn_spread: [], wpn_flamer: [], wpn_flame: [] };
+    for (const key in tables.weaponUpgrades) {
+      const def = tables.weaponUpgrades[key as WeaponUpgradeId];
+      byWeapon[def.weaponId][def.bit] = def;
+    }
+    index = byWeapon;
+    upgradeBitIndexCache.set(tables.weaponUpgrades, index);
+  }
+  return index;
+}
+
+/** Module defs in ascending ordinal order (offer pool order; also `1 << ordinal` mask bit). */
+function modulesByOrdinal(tables: V07RefitTables): readonly SystemModuleDef[] {
+  let index = moduleOrdinalCache.get(tables.systemModules);
+  if (index === undefined) {
+    const dense: (SystemModuleDef | undefined)[] = [];
+    for (let ord = 0; ord < MAX_MODULE_ORDINALS; ord++) dense.push(undefined);
+    for (const key in tables.systemModules) {
+      const def = tables.systemModules[key as SystemModuleId];
+      dense[def.ordinal] = def;
+    }
+    index = dense.filter((def): def is SystemModuleDef => def !== undefined);
+    moduleOrdinalCache.set(tables.systemModules, index);
+  }
+  return index;
+}
+
+/* ------------------------------------------------------------------ */
+/* Offers                                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Deterministic Overhaul offer (0 RNG): the next unowned rank of every family that has not reached its
+ * Rank III Capstone. Fresh mask → 3 cards; one exhausted family → 2 cards (exhausted family omitted).
+ */
+export function buildOverhaulOffer(weaponId: WeaponId, upgradeMask: number, tables: V07RefitTables): WeaponUpgradeId[] {
+  const byBit = upgradesByBit(tables)[weaponId];
+  const out: WeaponUpgradeId[] = [];
+  for (let family = 0; family < OVERHAUL_FAMILIES; family++) {
+    const base = family * OVERHAUL_RANKS;
+    if ((upgradeMask & (1 << (base + OVERHAUL_RANKS - 1))) !== 0) continue;
+    for (let rank = 1; rank <= OVERHAUL_RANKS; rank++) {
+      const bit = base + (rank - 1);
+      if ((upgradeMask & (1 << bit)) !== 0) continue;
+      const def = byBit[bit];
+      if (def !== undefined) out.push(def.id);
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * Deterministic Module offer from the per-pilot sub-stream `(runSeed, pickIndex, slotIndex, pilot, rerollCount)`:
+ * uniform without replacement over the chassis-eligible, not-yet-equipped modules (ordinal order pool,
+ * swap-remove draw). `offerCount` cards (`3` on T0–T4, `2` on T5), fewer only when the pool is smaller.
+ */
+export function buildModuleOffer(
+  runSeed: number,
+  pickIndex: number,
+  slotIndex: number,
+  pilot: 0 | 1,
+  rerollCount: number,
+  weaponId: WeaponId,
+  equippedMask: number,
+  offerCount: number,
+  tables: V07RefitTables,
+): SystemModuleId[] {
+  const plane = tables.weaponPlanes[weaponId];
+  const pool: SystemModuleId[] = [];
+  for (const def of modulesByOrdinal(tables)) {
+    if ((equippedMask & (1 << def.ordinal)) !== 0) continue;
+    if (!isModuleEligible(def, plane)) continue;
+    pool.push(def.id);
+  }
+  const rng = createRng(hash32(runSeed, pickIndex, slotIndex, pilot, rerollCount), LOOT_RNG_SALT);
+  const picked: SystemModuleId[] = [];
+  while (picked.length < offerCount && pool.length > 0) {
+    const idx = nextInt(rng, pool.length);
+    picked.push(pool[idx] as SystemModuleId);
+    pool[idx] = pool[pool.length - 1] as SystemModuleId;
+    pool.pop();
+  }
+  return picked;
+}
+
+/* ------------------------------------------------------------------ */
+/* Module installation                                                 */
+/* ------------------------------------------------------------------ */
+
+/** Recompute `moduleMask` from the equipped list, re-derive stats and clamp held shields/bombs (cooldowns untouched). */
+function deriveEquipped(pilot: RefitPilotView, tables: V07RefitTables): void {
+  let mask = 0;
+  for (const id of pilot.modules) mask |= 1 << tables.systemModules[id].ordinal;
+  pilot.moduleMask = mask >>> 0;
+  derivePilotStats(pilot.combatStats, pilot.weaponId, pilot.moduleMask, tables);
+  clampPilotResourcesToStats(pilot);
+}
+
+/**
+ * Replace the pilot's Module Bays with `modules` (first `MAX_MODULE_BAYS` distinct ids), re-derive stats
+ * and clamp held resources. Used by tick-0 injection (Doctrine Kit / Practice snapshot).
+ */
+export function installPilotModules(pilot: RefitPilotView, modules: readonly SystemModuleId[], tables: V07RefitTables): void {
+  pilot.modules.length = 0;
+  let mask = 0;
+  for (const id of modules) {
+    if (pilot.modules.length >= MAX_MODULE_BAYS) break;
+    const bit = 1 << tables.systemModules[id].ordinal;
+    if ((mask & bit) !== 0) continue;
+    mask |= bit;
+    pilot.modules.push(id);
+  }
+  pilot.moduleMask = mask >>> 0;
+  derivePilotStats(pilot.combatStats, pilot.weaponId, pilot.moduleMask, tables);
+  clampPilotResourcesToStats(pilot);
+}
+
+/* ------------------------------------------------------------------ */
+/* Refit Bay stepper                                                   */
+/* ------------------------------------------------------------------ */
+
+function resetPilotRefitState(st: PilotRefitState, queue: readonly RefitSlotKind[]): void {
+  st.slotQueue = [...queue];
+  st.slotIndex = 0;
+  st.overhaulOptions = [];
+  st.moduleOptions = [];
+  st.moduleRerollCount = 0;
+  st.pendingSwapModuleId = null;
+}
+
+/** (Re)build the options for the pilot's active slot; a benched / finished pilot (`slotIndex >= length`) gets none. */
+function populateSlotOptions(world: RefitWorldView, pilot: 0 | 1, threatRank: number, tables: V07RefitTables): void {
+  const offer = world.refitOffer;
+  const p = world.players[pilot];
+  const st = offer.pilots[pilot];
+  st.overhaulOptions = [];
+  st.moduleOptions = [];
+  st.moduleRerollCount = 0;
+  st.pendingSwapModuleId = null;
+  const slot = st.slotQueue[st.slotIndex];
+  if (slot === 'overhaul') {
+    st.overhaulOptions = buildOverhaulOffer(p.weaponId, p.upgradeMask, tables);
+  } else if (slot === 'module' || slot === 'crate_module') {
+    st.moduleOptions = buildModuleOffer(
+      world.runSeed,
+      offer.pickIndex,
+      st.slotIndex,
+      pilot,
+      0,
+      p.weaponId,
+      p.moduleMask,
+      moduleOfferCountForThreat(threatRank),
+      tables,
+    );
+  }
+}
+
+function bayComplete(offer: RefitOfferState): boolean {
+  return offer.pilots[0].slotIndex >= offer.pilots[0].slotQueue.length && offer.pilots[1].slotIndex >= offer.pilots[1].slotQueue.length;
+}
+
+/** Advance the pilot to its next slot (populating its options) and auto-close the bay once nobody has slots left. */
+function advanceSlot(world: RefitWorldView, pilot: 0 | 1, threatRank: number, tables: V07RefitTables): void {
+  const offer = world.refitOffer;
+  const st = offer.pilots[pilot];
+  st.slotIndex += 1;
+  if (st.slotIndex >= st.slotQueue.length) {
+    st.overhaulOptions = [];
+    st.moduleOptions = [];
+    st.pendingSwapModuleId = null;
+  } else {
+    populateSlotOptions(world, pilot, threatRank, tables);
+  }
+  if (bayComplete(offer)) offer.active = false;
+}
+
+/**
+ * Open a bay with the per-pilot `queues`: eligible pilots receive the full queue with their first slot
+ * populated; benched / inactive pilots auto-confirm with an empty queue. Consumes any deferred crate and
+ * bumps `pickIndex` (the Module RNG sub-stream key). Returns `false` (bay closed) when nobody participates.
+ */
+function openBay(
+  world: RefitWorldView,
+  sectorIndex: number,
+  queues: readonly [readonly RefitSlotKind[], readonly RefitSlotKind[]],
+  threatRank: number,
+  tables: V07RefitTables,
+): boolean {
+  const offer = world.refitOffer;
+  // A bay already resolving its commands is never clobbered (the sim is paused in `RefitOffer`).
+  if (offer.active) return false;
+  offer.sectorIndex = sectorIndex;
+  offer.pickIndex += 1;
+  offer.deferredCrateCount = 0;
+  let participating = false;
+  for (const pilot of [0, 1] as const) {
+    const st = offer.pilots[pilot];
+    if (queues[pilot].length > 0 && isPilotRefitEligible(world.players[pilot])) {
+      resetPilotRefitState(st, queues[pilot]);
+      populateSlotOptions(world, pilot, threatRank, tables);
+      participating = true;
+    } else {
+      resetPilotRefitState(st, []);
+    }
+  }
+  offer.active = participating;
+  return participating;
+}
+
+/**
+ * Open the post-boss / post-stage Refit Bay for `sectorIndex` (0-based within its campaign).
+ * `slotQueue = postBossSlots + ('crate_module' when a crate was deferred into this bay)`. Returns `false`
+ * without mutation in Arcade Pure or when the schedule has nothing to open (Core S6 / Classic C10).
+ */
+export function openRefitOffer(
+  world: RefitWorldView,
+  sectorIndex: number,
+  campaignMode: V07CampaignMode,
+  threatRank: number,
+  arcadePure: boolean,
+  tables: V07RefitTables,
+): boolean {
+  if (arcadePure) return false;
+  const schedule = campaignMode === 'core' ? tables.draftSchedule.core : tables.draftSchedule.classic;
+  let entry: V07RefitScheduleEntry | undefined;
+  for (const e of schedule) {
+    if (e.sectorIndex === sectorIndex) {
+      entry = e;
+      break;
+    }
+  }
+  if (entry === undefined) return false;
+  const queue: RefitSlotKind[] = [...entry.postBossSlots];
+  if (world.refitOffer.deferredCrateCount === 1 && entry.deferCrateToPostBoss) queue.push('crate_module');
+  if (queue.length === 0) return false;
+  return openBay(world, sectorIndex, [queue, queue], threatRank, tables);
+}
+
+/**
+ * Open an immediate crate-only bay (`['crate_module']`) — Core S6 picks the Zeppelin crate up mid-stage
+ * and opens it on the spot. Never defers; `false` without mutation in Arcade Pure.
+ */
+export function openImmediateCrateOffer(
+  world: RefitWorldView,
+  sectorIndex: number,
+  threatRank: number,
+  arcadePure: boolean,
+  tables: V07RefitTables,
+): boolean {
+  if (arcadePure) return false;
+  return openBay(world, sectorIndex, [['crate_module'], ['crate_module']], threatRank, tables);
+}
+
+function pickIndexOf(action: DraftAction): number {
+  return PICK_INDEX[action] ?? NOT_AN_INDEX;
+}
+
+function swapIndexOf(action: DraftAction): number {
+  return SWAP_INDEX[action] ?? NOT_AN_INDEX;
+}
+
+/**
+ * Apply a `DraftCommand` for one pilot. Every rejection returns `false` with ZERO state mutation:
+ * out-of-range `pick_0..2` (2-card T5 offer, exhausted-family Overhaul offer), `reroll` on Overhaul steps /
+ * without rerolls / inside a SWAP, `swap_*` outside a SWAP, and any command for a benched or finished pilot.
+ * The bay auto-closes once every participating pilot has consumed its `slotQueue`.
+ */
+export function applyDraftCommand(world: RefitWorldView, cmd: DraftCommand, threatRank: number, tables: V07RefitTables): boolean {
+  const offer = world.refitOffer;
+  if (!offer.active) return false;
+  const pilot = cmd.pilot;
+  const p = world.players[pilot];
+  const st = offer.pilots[pilot];
+  if (!p.active || st.slotIndex >= st.slotQueue.length) return false;
+  const slot = st.slotQueue[st.slotIndex];
+  const swapIdx = swapIndexOf(cmd.action);
+
+  /* ---- inline SWAP (8 bays full): only swap_N / swap_cancel / swap_skip are legal ---- */
+  if (st.pendingSwapModuleId !== null) {
+    if (cmd.action === 'swap_cancel') {
+      st.pendingSwapModuleId = null;
+      return true;
+    }
+    if (cmd.action === 'swap_skip') {
+      st.pendingSwapModuleId = null;
+      advanceSlot(world, pilot, threatRank, tables);
+      return true;
+    }
+    if (swapIdx < 0 || swapIdx >= p.modules.length) return false;
+    p.modules[swapIdx] = st.pendingSwapModuleId;
+    deriveEquipped(p, tables);
+    st.pendingSwapModuleId = null;
+    advanceSlot(world, pilot, threatRank, tables);
+    return true;
+  }
+
+  if (swapIdx >= 0 || cmd.action === 'swap_cancel' || cmd.action === 'swap_skip') return false;
+
+  /* ---- per-pilot Module reroll (regenerates only this pilot's cards) ---- */
+  if (cmd.action === 'reroll') {
+    if (slot !== 'module' && slot !== 'crate_module') return false;
+    if (p.moduleRerollsRemaining <= 0) return false;
+    p.moduleRerollsRemaining -= 1;
+    st.moduleRerollCount += 1;
+    st.moduleOptions = buildModuleOffer(
+      world.runSeed,
+      offer.pickIndex,
+      st.slotIndex,
+      pilot,
+      st.moduleRerollCount,
+      p.weaponId,
+      p.moduleMask,
+      moduleOfferCountForThreat(threatRank),
+      tables,
+    );
+    return true;
+  }
+
+  const index = pickIndexOf(cmd.action);
+  if (index < 0) return false;
+
+  /* ---- Overhaul pick: deterministic next rank, 0 RNG ---- */
+  if (slot === 'overhaul') {
+    const upgradeId = st.overhaulOptions[index];
+    if (upgradeId === undefined) return false;
+    p.upgradeMask |= 1 << tables.weaponUpgrades[upgradeId].bit;
+    advanceSlot(world, pilot, threatRank, tables);
+    return true;
+  }
+
+  /* ---- Module / crate pick: install, or enter the inline SWAP when all 8 bays are full ---- */
+  if (slot === 'module' || slot === 'crate_module') {
+    const moduleId = st.moduleOptions[index];
+    if (moduleId === undefined) return false;
+    if (p.modules.length < MAX_MODULE_BAYS) {
+      p.modules.push(moduleId);
+      deriveEquipped(p, tables);
+      advanceSlot(world, pilot, threatRank, tables);
+      return true;
+    }
+    st.pendingSwapModuleId = moduleId;
+    return true;
+  }
+  return false;
+}
+
+/* ------------------------------------------------------------------ */
+/* Full Dismantle team credit                                          */
+/* ------------------------------------------------------------------ */
+
+/** `+1` Module reroll (cap `MAX_MODULE_REROLLS`) for every eligible pilot; `0` in Arcade Pure. */
+export function grantFullDismantleReroll(world: RefitWorldView): void {
+  if (world.rules.arcadePure) return;
+  for (const p of world.players) {
+    if (!isPilotRefitEligible(p)) continue;
+    p.moduleRerollsRemaining = minInt(MAX_MODULE_REROLLS, p.moduleRerollsRemaining + 1);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Tick-0 injection (Drop-In Doctrine Kits / Boss Practice snapshot)   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Par Module count for a Drop-In / Practice launch entering `sectorIndex` (0-based Core). On Threat 4–5
+ * (no Zeppelin crates) clamp to `min(parModuleCount, sectorIndex)` so disabled crate modules are never injected.
+ */
+export function effectiveParModuleCountForThreat(sectorIndex: number, threatRank: number, tables: V07RefitTables): number {
+  const list = tables.draftSchedule.parBuildBySector;
+  if (list.length === 0) return 0;
+  const idx = clampInt(sectorIndex, 0, list.length - 1);
+  const par = list[idx]?.parModuleCount ?? 0;
+  return threatRank >= PAR_MODULE_CLAMP_THREAT_RANK ? minInt(par, idx) : par;
+}
+
+/**
+ * Inject a Doctrine Kit at tick 0 (0 modals): first `parOverhaulCount` bits of `overhaulBitOrder` and the
+ * first `parModuleCount` chassis-legal modules of `moduleOrder`. Returns `false` for an unknown kit.
+ */
+export function applyDoctrineKitToPilot(
+  pilot: RefitPilotView,
+  kitId: DoctrineKitId,
+  parOverhaulCount: number,
+  parModuleCount: number,
+  tables: V07RefitTables,
+): boolean {
+  const kit = tables.doctrineKits[kitId];
+  if (kit === undefined) return false;
+  const nOverhauls = clampInt(parOverhaulCount, 0, kit.overhaulBitOrder.length);
+  let mask = 0;
+  for (let i = 0; i < nOverhauls; i++) mask |= 1 << (kit.overhaulBitOrder[i] as number);
+  pilot.upgradeMask = mask;
+  const plane = tables.weaponPlanes[pilot.weaponId];
+  const modules: SystemModuleId[] = [];
+  for (const id of kit.moduleOrder) {
+    if (modules.length >= clampInt(parModuleCount, 0, MAX_MODULE_BAYS)) break;
+    if (!isModuleEligible(tables.systemModules[id], plane)) continue;
+    modules.push(id);
+  }
+  installPilotModules(pilot, modules, tables);
+  return true;
+}
+
+/** Inject a Boss Practice "My Last Build" snapshot at tick 0 (0 modals). */
+export function applyPracticeSnapshotToPilot(pilot: RefitPilotView, snapshot: PracticeBuildSnapshot, tables: V07RefitTables): void {
+  pilot.upgradeMask = snapshot.upgradeMask;
+  installPilotModules(pilot, snapshot.modules, tables);
+}
