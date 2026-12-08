@@ -122,7 +122,6 @@ import {
   type PlayerShotRenderSample,
   type RingFx,
 } from './vfx';
-import { isV8ArtEnabled } from './v8art';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pure helpers (headless-testable)
