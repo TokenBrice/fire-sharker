@@ -1,0 +1,49 @@
+{
+  "stage": "classic_s1",
+  "note": "v0.8 Classic Stage 1 \"Airbase Assault\" palette (task k1, tools/artgen/stages/classic_s1_palette.mjs). 3 terrain sub-palettes x <=15 colours + shared black, ramps dark to light. desert: sand (SD2,SD cast shadows, S0-S2 ripple ramp), dirt track D0-D2, cracked clay C0-C2. rock: terracotta outcrop/cliff R0-R4, scrub V0-V3, dry straw V4. hardstand: tarmac T0-T3, concrete K0-K2, paint white/yellow/red. Mid-tone V: sand 0.84, dirt 0.58, clay 0.61, rock 0.64, scrub 0.41, concrete 0.64, tarmac 0.38.",
+  "order": [
+    "desert",
+    "rock",
+    "hardstand"
+  ],
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "desert": [
+    "#46281f",
+    "#8a5a3e",
+    "#bf8e52",
+    "#d6a764",
+    "#e8c282",
+    "#6e4a2e",
+    "#93653c",
+    "#ad7e4c",
+    "#4a3428",
+    "#9c8466",
+    "#b49c7a"
+  ],
+  "rock": [
+    "#2e1612",
+    "#6e3626",
+    "#8c4a2e",
+    "#a3603a",
+    "#c4804e",
+    "#1c2614",
+    "#34461c",
+    "#53682a",
+    "#7a8c3a",
+    "#b49a4a"
+  ],
+  "hardstand": [
+    "#24232a",
+    "#45434a",
+    "#5a5760",
+    "#7d7870",
+    "#847c6e",
+    "#a39a88",
+    "#c4bca6",
+    "#ebe6d6",
+    "#e0a82a",
+    "#a83a2a"
+  ]
+}
