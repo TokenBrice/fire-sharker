@@ -8,218 +8,21 @@
 //   *Ticks  simulation ticks (60 Hz)
 //   *Gauge  Capacitor / Bomb-Fragment gauge units (600_000 = full)
 
+import type { DoctrineKitDef, DoctrineKitId } from './doctrineKits';
+import type { ParBuild, RefitScheduleEntry } from './draftSchedule';
+import type { BUILTIN_FLIGHT_PATHS } from './flightPaths';
+import type { SystemModuleDef, SystemModuleId } from './systemModules';
+import type { THREAT_RANKS } from './threatRanks';
+import type { WeaponPlaneDef } from './weaponPlanes';
+import type { WeaponUpgradeDef, WeaponUpgradeId } from './weaponUpgrades';
+
 /* ------------------------------------------------------------------ */
 /* Identity unions                                                     */
 /* ------------------------------------------------------------------ */
 
-export type AirframeId = 'chassis_balanced' | 'chassis_interceptor' | 'chassis_gunship' | 'chassis_phantom';
-
 export type WeaponId = 'wpn_spread' | 'wpn_flame' | 'wpn_beam' | 'wpn_seeker' | 'wpn_flamer';
 
 export type WeaponLevel = 1 | 2 | 3 | 4 | 5 | 6;
-
-/* ------------------------------------------------------------------ */
-/* v0.4 Hades Buildcraft & Mirror of Night identity unions             */
-/* ------------------------------------------------------------------ */
-
-export type SponsorId = 'inferno' | 'volt' | 'ballistics' | 'swarm' | 'aegis';
-
-export type BoonRarity = 'common' | 'rare' | 'heroic' | 'duo';
-
-export type DraftKind = 'boon' | 'hammer_1' | 'hammer_2';
-
-export type MirrorNodeId =
-  | 'mirror_graze_collector'
-  | 'mirror_reserve_hull'
-  | 'mirror_shield_cap'
-  | 'mirror_rerolls'
-  | 'mirror_requisition'
-  | 'mirror_duo_resonance'
-  | 'mirror_vanguard_drop'
-  | 'mirror_thrusters'
-  | 'mirror_tractor_array'
-  | 'mirror_ordnance_bay';
-
-export type CoreBoonId =
-  // Inferno (5)
-  | 'boon_inferno_napalm_barrage'
-  | 'boon_inferno_cinder_shots'
-  | 'boon_inferno_scorched_detonation'
-  | 'boon_inferno_thermal_purge'
-  | 'boon_inferno_blazing_overdrive'
-  // Volt (5)
-  | 'boon_volt_graze_siphon'
-  | 'boon_volt_kill_surge'
-  | 'boon_volt_static_arc'
-  | 'boon_volt_graze_radar'
-  | 'boon_volt_supercharge'
-  // Ballistics (5)
-  | 'boon_ballistics_armor_breaker'
-  | 'boon_ballistics_dismantle_payday'
-  | 'boon_ballistics_bomb_shrapnel'
-  | 'boon_ballistics_salvage_emp'
-  | 'boon_ballistics_quickdraw_shockwave'
-  // Swarm (5)
-  | 'boon_swarm_flank_turrets'
-  | 'boon_swarm_micro_missile'
-  | 'boon_swarm_point_defense'
-  | 'boon_swarm_wingman_sync'
-  | 'boon_swarm_focus_overclock'
-  // Aegis (5)
-  | 'boon_aegis_reinforced_cell'
-  | 'boon_aegis_shielded_ram'
-  | 'boon_aegis_medal_tractor'
-  | 'boon_aegis_emergency_bulwark'
-  | 'boon_aegis_afterburner_thrusters';
-
-export type DuoBoonId =
-  | 'duo_plasma_storm'
-  | 'duo_cinder_drones'
-  | 'duo_tempest_capacitor'
-  | 'duo_barrage_protocol'
-  | 'duo_thermobaric_payload'
-  | 'duo_vanguard_breaker';
-
-export type BoonId = CoreBoonId | DuoBoonId;
-
-export type Hammer1Id =
-  | 'ham1_spread_flak'
-  | 'ham1_spread_buckshot'
-  | 'ham1_spread_ricochet'
-  | 'ham1_flame_napalm'
-  | 'ham1_flame_backdraft'
-  | 'ham1_flame_jet_lance'
-  | 'ham1_beam_railbeam'
-  | 'ham1_beam_arc'
-  | 'ham1_beam_refraction'
-  | 'ham1_seeker_macross'
-  | 'ham1_seeker_breach'
-  | 'ham1_seeker_salvo'
-  | 'ham1_flamer_hydra_sweep'
-  | 'ham1_flamer_crown_nova'
-  | 'ham1_flamer_twin_core';
-
-export type Hammer2Id =
-  | 'ham2_spread_overpressure'
-  | 'ham2_spread_shrapnel_fuse'
-  | 'ham2_spread_wide_sweep'
-  | 'ham2_flame_napalm_linger'
-  | 'ham2_flame_cinder_burst'
-  | 'ham2_flame_wildfire'
-  | 'ham2_beam_overpierce'
-  | 'ham2_beam_resonance'
-  | 'ham2_beam_prism_nova'
-  | 'ham2_seeker_swarm_echo'
-  | 'ham2_seeker_proximity_fuse'
-  | 'ham2_seeker_focus_overclock'
-  | 'ham2_flamer_scorch_trail'
-  | 'ham2_flamer_dragon_focus'
-  | 'ham2_flamer_solar_crown';
-
-export type HammerId = Hammer1Id | Hammer2Id;
-
-export interface DraftOption {
-  readonly kind: DraftKind;
-  readonly id: BoonId | HammerId;
-  readonly rarity: BoonRarity;
-  readonly sponsorId: SponsorId | null;
-  readonly weaponId: WeaponId | null;
-  readonly nextRank: number;
-}
-
-export interface ActiveBoonEntry {
-  readonly boonId: BoonId;
-  rarity: BoonRarity;
-  rank: number;
-}
-
-export interface ActiveHammerEntry {
-  readonly weaponId: WeaponId;
-  readonly hammerId: HammerId;
-}
-
-export interface ParSectorBuild {
-  readonly sectorIndex: 0 | 1 | 2 | 3 | 4 | 5;
-  readonly parWeaponLevel: WeaponLevel;
-  readonly parPips: number;
-  readonly initialDraftQueue: readonly DraftKind[];
-}
-
-/** Shared par build progression across Sectors 1–6 (Drop-In, Boss Practice & test gates). */
-export const PAR_BUILD_BY_SECTOR: readonly [
-  ParSectorBuild,
-  ParSectorBuild,
-  ParSectorBuild,
-  ParSectorBuild,
-  ParSectorBuild,
-  ParSectorBuild,
-] = [
-  { sectorIndex: 0, parWeaponLevel: 3, parPips: 0, initialDraftQueue: ['boon'] },
-  { sectorIndex: 1, parWeaponLevel: 4, parPips: 1, initialDraftQueue: ['hammer_1', 'boon', 'boon'] },
-  { sectorIndex: 2, parWeaponLevel: 5, parPips: 0, initialDraftQueue: ['hammer_1', 'boon', 'boon', 'boon', 'boon'] },
-  { sectorIndex: 3, parWeaponLevel: 5, parPips: 3, initialDraftQueue: ['hammer_1', 'boon', 'boon', 'boon', 'boon', 'boon'] },
-  {
-    sectorIndex: 4,
-    parWeaponLevel: 6,
-    parPips: 0,
-    initialDraftQueue: ['hammer_1', 'hammer_2', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon'],
-  },
-  {
-    sectorIndex: 5,
-    parWeaponLevel: 6,
-    parPips: 0,
-    initialDraftQueue: ['hammer_1', 'hammer_2', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon'],
-  },
-] as const;
-
-export type EvolutionId =
-  | 'evol_flame_napalm'
-  | 'evol_flame_backdraft'
-  | 'evol_spread_flak'
-  | 'evol_spread_buckshot'
-  | 'evol_beam_pierce'
-  | 'evol_beam_arc';
-
-export type ModuleSlot = 'shield_core' | 'wingman' | 'ordnance' | 'avionics';
-
-export type ModuleTier = 'standard' | 'military' | 'prototype';
-
-export type ModuleId =
-  | 'mod_shield_graze_siphon'
-  | 'mod_shield_reinforced_cell'
-  | 'mod_shield_kill_surge'
-  | 'mod_wing_point_defense'
-  | 'mod_wing_flank_turrets'
-  | 'mod_wing_micro_missile'
-  | 'mod_ord_salvage_emp'
-  | 'mod_ord_napalm_barrage'
-  | 'mod_avio_afterburner'
-  | 'mod_avio_power_retention'
-  | 'mod_avio_medal_tractor'
-  | 'mod_avio_drone_focus';
-
-export type RetrofitId =
-  | 'rf_armor_breaker'
-  | 'rf_medal_magnet'
-  | 'rf_graze_overcharge'
-  | 'rf_bomb_shrapnel'
-  | 'rf_graze_radar'
-  | 'rf_flame_cinder_burst'
-  | 'rf_spread_choke'
-  | 'rf_beam_harmonic'
-  | 'rf_swap_shockwave'
-  | 'rf_swap_quickdraw'
-  | 'rf_wingman_sync'
-  | 'rf_napalm_linger'
-  | 'rf_backdraft_shrapnel'
-  | 'rf_flak_fuse'
-  | 'rf_buckshot_point'
-  | 'rf_rail_overpierce'
-  | 'rf_arc_extra_hop'
-  | 'rf_emp_overclock'
-  | 'rf_afterburner_wake'
-  | 'rf_dismantle_specialist'
-  | 'rf_coop_tether';
 
 export type EnemyId =
   | 'enemy_infantry_squad'
@@ -381,38 +184,6 @@ export type BossPartId =
   | 'boss_c10_mega_fortress_rl'
   | 'boss_c10_mega_fortress_rr';
 
-export type BlueprintId =
-  | 'bp_mod_shield_graze_siphon'
-  | 'bp_mod_shield_reinforced_cell'
-  | 'bp_mod_shield_kill_surge'
-  | 'bp_mod_wing_point_defense'
-  | 'bp_mod_wing_flank_turrets'
-  | 'bp_mod_wing_micro_missile'
-  | 'bp_mod_ord_salvage_emp'
-  | 'bp_mod_ord_napalm_barrage'
-  | 'bp_mod_avio_afterburner'
-  | 'bp_mod_avio_power_retention'
-  | 'bp_mod_avio_medal_tractor'
-  | 'bp_mod_avio_drone_focus'
-  | 'bp_proto_shield_graze_siphon'
-  | 'bp_proto_shield_reinforced_cell'
-  | 'bp_proto_shield_kill_surge'
-  | 'bp_proto_wing_point_defense'
-  | 'bp_proto_wing_flank_turrets'
-  | 'bp_proto_wing_micro_missile'
-  | 'bp_proto_ord_salvage_emp'
-  | 'bp_proto_ord_napalm_barrage'
-  | 'bp_proto_avio_afterburner'
-  | 'bp_proto_avio_power_retention'
-  | 'bp_proto_avio_medal_tractor'
-  | 'bp_proto_avio_drone_focus'
-  | 'bp_evol_flame_napalm'
-  | 'bp_evol_spread_buckshot'
-  | 'bp_evol_beam_arc'
-  | 'bp_chassis_interceptor'
-  | 'bp_chassis_gunship'
-  | 'bp_chassis_phantom';
-
 export type SectorId =
   | 'sec_1_emerald_foothills'
   | 'sec_2_azure_armada'
@@ -503,64 +274,7 @@ export type UiCueType =
   | 'ui_confirm'
   | 'ui_cancel'
   | 'ui_error'
-  | 'ui_craft'
-  | 'ui_blueprint_unlock'
-  | 'ui_rank_up'
-  | 'ui_threat_select'
-  | 'ui_contract_complete';
-
-export type ContractId = string;
-export type LiveryColorGroup = 'red' | 'gold' | 'green' | 'blue' | 'slate';
-export type LiveryId =
-  | 'livery_crimson'
-  | 'livery_amber'
-  | 'livery_olive'
-  | 'livery_cobalt'
-  | 'livery_ochre'
-  | 'livery_arctic'
-  | 'livery_graphite'
-  | 'livery_otakebi_gold';
-export type SortieKind = 'campaign' | 'boss_practice' | 'drop_in';
-
-export interface RunRules {
-  readonly kind: SortieKind;
-  readonly startSectorIndex: number;
-  readonly startSegmentIndex: number;
-  readonly practicePhase: 1 | 2 | 3;
-  readonly maxSectorIndex: number;
-  readonly maxWeaponLevel: WeaponLevel;
-  readonly rewardRateBps: number;
-  readonly rewardsEnabled: boolean;
-  readonly fragmentsEnabled: boolean;
-  readonly fullClearEligible: boolean;
-  readonly threatRank: number;
-  readonly sortieMultCapBps: number;
-  readonly grazeMomentumMaxBps: number;
-  readonly armedContractId: ContractId | null;
-  readonly mirrorDisabled?: boolean;
-  readonly initialDraftQueue?: readonly DraftKind[];
-}
-
-export const DEFAULT_RUN_RULES: RunRules = {
-  kind: 'campaign',
-  startSectorIndex: 0,
-  startSegmentIndex: 0,
-  practicePhase: 1,
-  maxSectorIndex: 0,
-  maxWeaponLevel: 4,
-  rewardRateBps: 10_000,
-  rewardsEnabled: true,
-  fragmentsEnabled: true,
-  fullClearEligible: true,
-  threatRank: 0,
-  sortieMultCapBps: 30_000,
-  grazeMomentumMaxBps: 15_000,
-  armedContractId: null,
-  mirrorDisabled: false,
-  initialDraftQueue: [],
-};
-
-export type TechTier = 1 | 2 | 3;
+  | 'ui_threat_select';
 
 export type AltitudeLayer = 'ground' | 'air';
 
@@ -568,126 +282,8 @@ export type EnemyBulletShape = 'orb' | 'diamond' | 'needle';
 
 export type OrdnanceKind = 'none' | 'missile' | 'mine' | 'heavy_rocket';
 
-/** Tags usable as retrofit prerequisites / wave modifiers / behavior filters. */
-export type LoadoutTag =
-  | WeaponId
-  | EvolutionId
-  | AirframeId
-  | 'has_secondary'
-  | 'has_shield_core'
-  | 'has_wingman'
-  | 'has_ordnance_mod'
-  | 'has_active_avionics'
-  | 'mode_coop';
-
 /* ------------------------------------------------------------------ */
-/* Resolved pilot loadout (immutable snapshot injected into sim/replay) */
-/* ------------------------------------------------------------------ */
-
-/** Bitmask over `ResolvedPilotLoadout.flags`. */
-export const LOADOUT_FLAG = {
-  POWER_RETENTION: 1 << 0,
-  AFTERBURNER_DASH: 1 << 1,
-  MEDAL_TRACTOR: 1 << 2,
-  SALVAGE_EMP: 1 << 3,
-  POINT_DEFENSE: 1 << 4,
-  GRAZE_SIPHON: 1 << 5,
-  PHANTOM_LOCK: 1 << 7,
-  FLANK_TURRETS: 1 << 9,
-  MICRO_MISSILE: 1 << 10,
-  DRONE_FOCUS: 1 << 12,
-} as const;
-
-/** Bitmask over `ResolvedPilotLoadout.medalTractorPullMask`. */
-export const PICKUP_PULL_MASK = {
-  MEDAL: 1 << 0,
-  BOMB: 1 << 1,
-  POWER: 1 << 2,
-} as const;
-
-/** Bitmask over `ResolvedPilotLoadout.{primary,secondary}MasteryFlags` (strictly DPS-neutral horizontal perks). */
-export const MASTERY_FLAG = {
-  PICKUP_COMFORT: 1 << 0,
-  SWAP_RAMP_TRIM: 1 << 1,
-  FOCUS_STEER_COMFORT: 1 << 2,
-} as const;
-
-export interface ResolvedModuleSlot {
-  readonly moduleId: ModuleId;
-  readonly tier: ModuleTier;
-}
-
-export type ActiveAvionicsKind = 'none' | 'afterburner' | 'drone_focus';
-export type WingmanKind = 'none' | 'point_defense' | 'flank_turrets' | 'micro_missile';
-export type OrdnanceModuleKind = 'none' | 'salvage_emp' | 'napalm_barrage';
-
-export interface ResolvedPilotLoadout {
-  readonly airframeId: AirframeId;
-  readonly primaryWeaponId: WeaponId;
-  readonly primaryEvolutionId: EvolutionId | null;
-  readonly secondaryWeaponId: WeaponId | null;
-  readonly secondaryEvolutionId: EvolutionId | null;
-  readonly shieldCore: ResolvedModuleSlot | null;
-  readonly wingman: ResolvedModuleSlot | null;
-  readonly ordnance: ResolvedModuleSlot | null;
-  readonly avionics: ResolvedModuleSlot | null;
-  /** Legacy alias mirroring `primaryMasteryBps` until W2A replaces reads. */
-  readonly weaponMasteryBps: number;
-  readonly primaryMasteryBps: number;
-  readonly secondaryMasteryBps: number;
-  readonly primaryMasteryFlags: number;
-  readonly secondaryMasteryFlags: number;
-  readonly verticalDpsBonusBps: number;
-  readonly capacitorRateBonusBps: number;
-  readonly grazeCapacitorDrawbackBps: number;
-  readonly maxShieldCharges: number;
-  readonly startingBombs: number;
-  readonly maxBombs: number;
-  readonly moveSpeedFx: number;
-  readonly focusSpeedFx: number;
-  readonly swapRampTicks: number;
-  readonly avionicsCooldownTicks: number;
-  readonly activeKind: ActiveAvionicsKind;
-  readonly dashTicks: number;
-  readonly dashSpeedFx: number;
-  readonly droneFocusDurationTicks: number;
-  readonly droneFocusResetsWingmanCooldown: boolean;
-  readonly bombBossDamageCapSub: number;
-  readonly empBulletCap: number;
-  readonly empSalvagePerBullet: number;
-  readonly empOrdnanceSalvage: number;
-  readonly powerRetentionSubProgressBps: number;
-  readonly powerRetentionDropsShard: boolean;
-  readonly shatterLockoutTicks: number;
-  readonly shatterClearsOrdnance: boolean;
-  readonly shatterRamBoost: boolean;
-  readonly wingmanKind: WingmanKind;
-  readonly ordnanceKind: OrdnanceModuleKind;
-  readonly medalTractorRadiusFx: number;
-  readonly medalTractorPullMask: number;
-  readonly flags: number;
-}
-
-/* ------------------------------------------------------------------ */
-/* Airframes                                                           */
-/* ------------------------------------------------------------------ */
-
-export interface AirframeDef {
-  readonly id: AirframeId;
-  readonly maxHpSub: number;
-  readonly hitboxRadiusFx: number;
-  readonly moveSpeedFx: number;
-  readonly focusSpeedFx: number;
-  readonly swapRampTicks: number;
-  readonly startingBombs: number;
-  readonly maxBombs: number;
-  readonly capacitorRateBonusBps: number;
-  readonly maxShieldCharges: number;
-  readonly tags: readonly LoadoutTag[];
-}
-
-/* ------------------------------------------------------------------ */
-/* Weapons & evolutions                                                */
+/* Weapons                                                             */
 /* ------------------------------------------------------------------ */
 
 export interface ProjectileEmitterDef {
@@ -746,191 +342,13 @@ export interface WeaponDef {
   readonly falloff: RangeFalloffDef;
   readonly hardRangeCapFx?: number;
   readonly hitCapacitorGauge: number;
-  readonly tags: readonly LoadoutTag[];
+  readonly tags: readonly WeaponId[];
 }
 
 /** Safe tier lookup supporting both 4-tier (W0 transition) and 6-tier (v0.4) weapon definitions. */
 export function getWeaponTier(def: WeaponDef, level: WeaponLevel): WeaponTierDef {
   const idx = level - 1;
   return def.tiers[idx] ?? def.tiers[def.tiers.length - 1]!;
-}
-
-export type EvolutionBehaviorDef =
-  | {
-      readonly kind: 'burn';
-      readonly dpsSub: number;
-      readonly dpsSubByLevel?: readonly number[];
-      readonly durationTicks: number;
-    }
-  | { readonly kind: 'ordnance_breaker' }
-  | { readonly kind: 'splash'; readonly radiusFx: number; readonly splashBps: number }
-  | { readonly kind: 'shrapnel'; readonly count: number; readonly spreadAng: number; readonly damageBps: number }
-  | { readonly kind: 'pierce'; readonly extraTargets: number; readonly extraPierceDamageBps?: number }
-  | { readonly kind: 'arc'; readonly chainTargets: number; readonly chainRangeFx: number; readonly chainBps: number };
-
-export interface EvolutionDef {
-  readonly id: EvolutionId;
-  readonly baseWeaponId: WeaponId;
-  readonly techTier: TechTier;
-  readonly salvageCost: number;
-  readonly blueprintId: BlueprintId | null;
-  readonly singleTargetBps: number;
-  readonly behaviors: readonly EvolutionBehaviorDef[];
-  readonly tags: readonly LoadoutTag[];
-}
-
-/* ------------------------------------------------------------------ */
-/* Modules & blueprints                                                */
-/* ------------------------------------------------------------------ */
-
-/** Authoritative v1.0 12-module behavioral effect union read by simulation systems & Hangar UI. */
-export type ModuleBehaviorDef =
-  | {
-      readonly kind: 'graze_siphon';
-      readonly grazeBonusBps: number;
-      readonly overflowFragBonusBps: number;
-      readonly grazeMomentumBonusBps: number;
-    }
-  | {
-      readonly kind: 'kill_surge';
-      readonly killBonusBps: number;
-      readonly medalBonusBps: number;
-      readonly refreshesChainGrace: boolean;
-    }
-  | {
-      readonly kind: 'reinforced_cell';
-      readonly extraCharges: number;
-      readonly shatterLockoutTicks: number;
-      readonly clearsOrdnance: boolean;
-      readonly ramBoost: boolean;
-    }
-  | { readonly kind: 'point_defense'; readonly cooldownTicks: number; readonly rangeFx: number }
-  | {
-      readonly kind: 'flank_turrets';
-      readonly damageSub: number;
-      readonly cooldownTicks: number;
-      readonly dartsPerPod: number;
-      readonly tracksAirborneRadiusFx: number;
-    }
-  | {
-      readonly kind: 'micro_missile';
-      readonly missileCount: number;
-      readonly damageSub: number;
-      readonly cooldownTicks: number;
-      readonly retargetTicks: number;
-      readonly targetsGround: boolean;
-    }
-  | {
-      readonly kind: 'salvage_emp';
-      readonly bulletCap: number;
-      readonly salvagePerBullet: number;
-      readonly ordnanceSalvage: number;
-    }
-  | {
-      readonly kind: 'napalm_barrage';
-      readonly zoneCount: number;
-      readonly radiusFx: number;
-      readonly dpsSub: number;
-      readonly durationTicks: number;
-    }
-  | { readonly kind: 'afterburner'; readonly dashTicks: number; readonly speedFx: number; readonly cooldownTicks: number }
-  | {
-      readonly kind: 'power_retention';
-      readonly subProgressRetentionBps: number;
-      readonly dropsRecoveryShard: boolean;
-    }
-  | {
-      readonly kind: 'medal_tractor';
-      readonly radiusFx: number;
-      readonly pullMask: number;
-    }
-  | {
-      readonly kind: 'drone_focus';
-      readonly durationTicks: number;
-      readonly cooldownTicks: number;
-      readonly locksFlankForward: boolean;
-      readonly resetsWingmanCooldown: boolean;
-    };
-
-export type ModuleDrawbackDef =
-  | { readonly kind: 'move_speed_bps'; readonly bps: number }
-  | { readonly kind: 'capacitor_rate_bps'; readonly bps: number }
-  | { readonly kind: 'graze_capacitor_bps'; readonly bps: number }
-  | { readonly kind: 'bomb_boss_cap_bps'; readonly bps: number }
-  | { readonly kind: 'avionics_cooldown_ticks'; readonly ticks: number }
-  | { readonly kind: 'max_shield_charges'; readonly delta: number }
-  | { readonly kind: 'max_bombs'; readonly delta: number };
-
-export interface ModuleTierDef {
-  readonly tier: ModuleTier;
-  readonly techTier: TechTier;
-  readonly salvageCost: number;
-  readonly blueprintId: BlueprintId | null;
-  readonly behavior: ModuleBehaviorDef;
-}
-
-export interface ModuleDef {
-  readonly id: ModuleId;
-  readonly slot: ModuleSlot;
-  readonly tiers: readonly [ModuleTierDef, ModuleTierDef, ModuleTierDef];
-  readonly drawbacks: readonly ModuleDrawbackDef[];
-  readonly tags: readonly LoadoutTag[];
-}
-
-export type BlueprintTarget =
-  | { readonly kind: 'module'; readonly moduleId: ModuleId; readonly tier: ModuleTier }
-  | { readonly kind: 'evolution'; readonly evolutionId: EvolutionId }
-  | { readonly kind: 'airframe'; readonly airframeId: AirframeId };
-
-export interface BlueprintDef {
-  readonly id: BlueprintId;
-  readonly target: BlueprintTarget;
-  readonly techTier: TechTier;
-  readonly fragmentsRequired: number;
-}
-
-/* ------------------------------------------------------------------ */
-/* Retrofits (in-run picks)                                            */
-/* ------------------------------------------------------------------ */
-
-export type RetrofitEffectDef =
-  | { readonly kind: 'armor_break'; readonly bps: number }
-  | { readonly kind: 'pickup_magnet'; readonly radiusBps: number }
-  | { readonly kind: 'graze_overcharge'; readonly gaugeBps: number }
-  | { readonly kind: 'bomb_shrapnel'; readonly count: number; readonly damageBps: number }
-  | { readonly kind: 'graze_radar'; readonly radiusBps: number }
-  | { readonly kind: 'weapon_bonus'; readonly weaponId: WeaponId; readonly bps: number }
-  | { readonly kind: 'swap_shockwave'; readonly radiusFx: number; readonly damageSub: number }
-  | { readonly kind: 'swap_quickdraw'; readonly rampDeltaBps: number }
-  | { readonly kind: 'wingman_sync'; readonly bps: number };
-
-/** Authoritative v1.0 specialized retrofit behavior union read by simulation systems. */
-export type RetrofitBehaviorDef =
-  | { readonly kind: 'napalm_linger'; readonly extraDurationTicks: number }
-  | { readonly kind: 'backdraft_shrapnel'; readonly count: number; readonly damageSub: number; readonly spreadAng: number }
-  | { readonly kind: 'flak_fuse'; readonly extraShards: number; readonly bonusDamageBps: number }
-  | { readonly kind: 'buckshot_point'; readonly closeRangeFx: number; readonly closeDamageBps: number }
-  | { readonly kind: 'rail_overpierce'; readonly extraPierce: number }
-  | { readonly kind: 'arc_extra_hop'; readonly extraTargets: number }
-  | { readonly kind: 'emp_overclock'; readonly extraSalvagePerBullet: number }
-  | { readonly kind: 'afterburner_wake'; readonly radiusFx: number; readonly dpsSub: number; readonly durationTicks: number }
-  | { readonly kind: 'dismantle_specialist'; readonly hardpointSalvageBps: number }
-  | { readonly kind: 'coop_tether'; readonly beaconTicks: number };
-
-export interface RetrofitDef {
-  readonly id: RetrofitId;
-  readonly weight: number;
-  readonly maxStacks: number;
-  readonly requires: readonly LoadoutTag[];
-  /** Optional specific module prerequisite (enforced in `filterEligibleRetrofits` alongside `requires`). */
-  readonly requiresModuleId?: ModuleId;
-  readonly effect: RetrofitEffectDef;
-  readonly behavior?: RetrofitBehaviorDef;
-  // Safety literals: content data can never express these forbidden effects.
-  readonly grantsShieldCharge: false;
-  readonly bypassesCapacitorFloor: false;
-  readonly grantsExtraLife: false;
-  readonly erasesStandardBullets: false;
 }
 
 /* ------------------------------------------------------------------ */
@@ -948,7 +366,7 @@ export interface EnemyShutterDef {
 
 export type EnemyAttackPattern = 'aimed' | 'radial' | 'curtain' | 'spiral' | 'beam' | 'rail_line';
 
-export type GuaranteedDropKind = 'power' | 'bomb' | 'retrofit_crate' | 'blueprint_fragment' | 'medal_cache';
+export type GuaranteedDropKind = 'power' | 'bomb' | 'retrofit_crate' | 'medal_cache';
 
 export type BossZoneKind = 'cryo_zone' | 'slag_pool' | 'mortar_zone';
 
@@ -997,7 +415,7 @@ export interface EnemyDef {
   readonly hitboxRadiusFx: number;
   readonly moveSpeedFx: number;
   readonly contactDamageSub: number;
-  readonly salvageValue: number;
+  readonly bonusScore: number;
   readonly capacitorValue: number;
   readonly score: number;
   readonly explosionSize: 'small' | 'medium' | 'large';
@@ -1016,7 +434,7 @@ export interface DestructibleOrdnanceDef {
   readonly speedFx: number;
   readonly contactDamageSub: number;
   readonly blastRadiusFx: number;
-  readonly salvageValue: number;
+  readonly bonusScore: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1144,12 +562,11 @@ export interface SectorDef<Id extends CampaignSectorId = SectorId> {
   readonly id: Id;
   readonly index: number;
   readonly actIndex: 1 | 2 | 3;
-  readonly actSalvageBps: number;
   readonly trackId: TrackId;
   readonly bossTrackId: TrackId;
-  readonly techTier: TechTier;
+  readonly techTier: 1 | 2 | 3;
   readonly bossId: BossId | null;
-  readonly clearNoHitBonusSalvage: number;
+  readonly clearNoHitBonusScore: number;
   readonly clearXpReward: number;
   readonly segments: readonly SegmentDef[];
   /** Optional 20-column authored/imported 2D landmark tilemap (rendered via AuthoredTileTerrainField). */
@@ -1162,6 +579,12 @@ export interface SectorDef<Id extends CampaignSectorId = SectorId> {
   readonly displayName?: string;
   /** Optional HUD/banner subtitle override (e.g., `'CLASSIC // STAGE 01'`). */
   readonly actLabel?: string;
+  /**
+   * v0.7 locked per-stage boss HP multiplier in bps (`10_000` = 1.00× when omitted). Applied inside BOTH
+   * `bossHpScaleBps()` & `soloCoreMaxHpSubForBoss()` after Threat / co-op scaling, and composed with
+   * `ARCADE_PURE_BOSS_HP_BPS` when `rules.arcadePure` (IMPLEMENTATION_PLAN_V0.7 §2.4).
+   */
+  readonly bossHpMultBps?: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1240,8 +663,7 @@ export interface BossPartDef {
   readonly slideOffsetXFx?: number;
   readonly slidePeriodTicks?: number;
   readonly contactDamageSub: number;
-  readonly salvageReward: number;
-  readonly fragmentProgress: number;
+  readonly scoreReward: number;
   readonly capacitorValue: number;
   readonly attacks: readonly EnemyAttackDef[];
 }
@@ -1279,7 +701,7 @@ export interface BossSummonDef {
   readonly intervalTicks: number;
   readonly initialDelayTicks: number;
   readonly maxAlive: number;
-  readonly phaseAddSalvageCap: number;
+  readonly phaseAddScoreCap: number;
   readonly requiresPartId?: BossPartId;
   readonly spawnFromPart?: boolean;
 }
@@ -1334,29 +756,47 @@ export interface BossDef {
   readonly phases: readonly BossPhaseDef[];
   readonly enragePhases?: readonly BossEnragePhaseDef[];
   readonly pointBlankHazard: PointBlankHazardDef | null;
-  readonly salvageReward: number;
-  readonly timeoutSalvageReward: number;
-  readonly firstClearBlueprintId: BlueprintId;
-  /** Optional ordered pool for dynamic first-unowned Campaign blueprint drops (e.g. S3 T2 Evolutions). */
-  readonly firstClearBlueprintPool?: readonly BlueprintId[];
-  readonly duplicateBlueprintSalvage: number;
-  readonly fullDismantleBonusSalvage: number;
-  readonly fullDismantleFragmentProgress: number;
-  readonly phaseAddSalvageCap: number;
+  readonly scoreReward: number;
+  readonly timeoutScoreReward: number;
+  readonly fullDismantleBonusScore: number;
+  readonly phaseAddScoreCap: number;
 }
 
 /* ------------------------------------------------------------------ */
 /* Registry                                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Grouped v0.7 Refit schedules hashed as the single `BASE_CONTENT.draftSchedule` table
+ * (IMPLEMENTATION_PLAN_V0.7 §2.4). Shape matches the sim's `V07DraftScheduleTables` so the registry
+ * can be handed straight to the Refit Bay engine.
+ */
+export interface DraftScheduleTables {
+  /** Core S1–S6 post-boss Refit cadence. */
+  readonly core: readonly RefitScheduleEntry<SectorId>[];
+  /** Classic C1–C10 post-stage Refit cadence. */
+  readonly classic: readonly RefitScheduleEntry<ClassicSectorId>[];
+  /** Core S1–S6 par builds entering each sector (index = sectorIndex). */
+  readonly parBuildBySector: readonly ParBuild[];
+}
+
+/**
+ * Every gameplay table imported by `src/sim/**` is a property here and therefore hashed into
+ * `CONTENT_HASH` (IMPLEMENTATION_PLAN_V0.7 §2). Structurally satisfies the sim's registry-shaped
+ * `V07PilotStatTables` and `V07RefitTables` views (and every `V07WeaponTables` field the weapon
+ * behaviors read), so Wave 3.1A passes `registry` straight into `pilotStats`, `weapons/*` and
+ * `refitOffer`. Render-only `planeHulls` is never hashed.
+ */
 export interface ContentRegistry {
   readonly contentHash: number;
-  readonly airframes: Readonly<Record<AirframeId, AirframeDef>>;
+  readonly weaponPlanes: Readonly<Record<WeaponId, WeaponPlaneDef>>;
   readonly weapons: Readonly<Record<WeaponId, WeaponDef>>;
-  readonly evolutions: Readonly<Record<EvolutionId, EvolutionDef>>;
-  readonly modules: Readonly<Record<ModuleId, ModuleDef>>;
-  readonly blueprints: Readonly<Record<BlueprintId, BlueprintDef>>;
-  readonly retrofits: Readonly<Record<RetrofitId, RetrofitDef>>;
+  readonly weaponUpgrades: Readonly<Record<WeaponUpgradeId, WeaponUpgradeDef>>;
+  readonly systemModules: Readonly<Record<SystemModuleId, SystemModuleDef>>;
+  readonly draftSchedule: DraftScheduleTables;
+  readonly doctrineKits: Readonly<Record<DoctrineKitId, DoctrineKitDef>>;
+  readonly threatRanks: typeof THREAT_RANKS;
+  readonly flightPaths: typeof BUILTIN_FLIGHT_PATHS;
   readonly enemies: Readonly<Record<EnemyId, EnemyDef>>;
   readonly ordnance: Readonly<Partial<Record<Exclude<OrdnanceKind, 'none'>, DestructibleOrdnanceDef>>>;
   readonly bosses: Readonly<Record<BossId, BossDef>>;

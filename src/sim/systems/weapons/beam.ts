@@ -179,8 +179,8 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
     }
 
     const rankArc = ownedRank(mask, FAMILY_ARC);
-    if (rankArc >= 1 && !shot.isArc) {
-      shot.isArc = true;
+    // One arc per shot: the first impact only (the hit ring already holds exactly this target).
+    if (rankArc >= 1 && shot.hitUids.length === 1) {
       const prm = beamParams(ctx.tables, FAMILY_ARC, rankArc);
       ctx.arcChain(p, enemy.x, enemy.y, shot.hitUids, dealtDmgSub, prm.arcHops ?? 2, prm.arcRangeFx ?? 14_336, ARC_NONBOSS_HOP_BPS, prm.arcBossHopsMax ?? 1, prm.arcBossHopBps ?? 1_200);
     }

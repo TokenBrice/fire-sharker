@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 6 "Sky Citadel Otakebi" stage script (Act III, 1.6x Salvage, 4.0x HP).
+// Fire Sharker v0.6 — Sector 6 "Sky Citadel Otakebi" stage script (Act III, 4.0x HP).
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - seg 0..1 = parting clouds ('cloud_abyss'): ZERO ground spawns!
@@ -19,18 +19,17 @@
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import type { SectorDef } from '../types';
 
-const S6_HP = 40_000; // 4.0x combat HP (exempt: supply caches, P-carriers, Retrofit Zeppelin)
+const S6_HP = 40_000; // 4.0x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
 export const SECTOR_6: SectorDef = {
   id: 'sec_6_sky_citadel',
   index: 5,
   actIndex: 3,
-  actSalvageBps: 16_000,
   trackId: 'bgm_sector6',
   bossTrackId: 'bgm_boss_otakebi',
   techTier: 3,
   bossId: 'boss_s6_otakebi',
-  clearNoHitBonusSalvage: 10,
+  clearNoHitBonusScore: 10,
   clearXpReward: 300,
   segments: [
     /* ---- seg0: Parting Clouds Ascent (1_350t, 'cloud_abyss', ZERO ground spawns) ---- */
@@ -217,7 +216,7 @@ export const SECTOR_6: SectorDef = {
           xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
         { atTick: 155, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000,
-          path: 'hover_then_leave', guaranteedDrop: 'blueprint_fragment' },
+          path: 'hover_then_leave', guaranteedDrop: 'medal_cache' },
         { atTick: 220, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 290, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
@@ -393,7 +392,7 @@ export const SECTOR_6: SectorDef = {
         { atTick: 150, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000,
           path: 'scroll_ground', guaranteedDrop: 'medal_cache' },
-        // High-Altitude Retrofit Zeppelin -> guaranteed Retrofit Crate (exempt).
+        // High-Altitude Armored Zeppelin -> guaranteed module crate (exempt).
         { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
         { atTick: 290, enemyId: 'enemy_aegis_ace', count: 7, spacingTicks: 10,

@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 5 "Frostbound Perimeter" stage script (Act III, 1.6x Salvage, 3.5x HP).
+// Fire Sharker v0.6 — Sector 5 "Frostbound Perimeter" stage script (Act III, 3.5x HP).
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - Central dark-cobalt glacial crevasse corridor ('water') strictly in x in [112, 158] px.
@@ -17,18 +17,17 @@
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import { BGM_BOSS_SECTOR, type SectorDef } from '../types';
 
-const S5_HP = 35_000; // 3.5x combat HP (exempt: supply caches, P-carriers, Retrofit Zeppelin)
+const S5_HP = 35_000; // 3.5x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
 export const SECTOR_5: SectorDef = {
   id: 'sec_5_frostbound_perimeter',
   index: 4,
   actIndex: 3,
-  actSalvageBps: 16_000,
   trackId: 'bgm_sector5',
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 3,
   bossId: 'boss_s5_cryo_carrier',
-  clearNoHitBonusSalvage: 10,
+  clearNoHitBonusScore: 10,
   clearXpReward: 240,
   segments: [
     /* ---- seg0: Frostbound Perimeter Outpost (1_320t) ---- */
@@ -219,10 +218,10 @@ export const SECTOR_5: SectorDef = {
         { atTick: 80, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -1_536 }, { offsetXFx: 0, offsetYFx: 1_280 }] },
-        // Glacier Heavy Gunship carrying Blueprint Fragment (supply-drop exempt).
+        // Glacier Heavy Gunship carrying a Medal Cache (supply-drop exempt).
         { atTick: 145, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000,
-          path: 'hover_then_leave', guaranteedDrop: 'blueprint_fragment' },
+          path: 'hover_then_leave', guaranteedDrop: 'medal_cache' },
         { atTick: 220, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 7_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         // Squadron 1: right-edge sweep flock (Squadron-Wipe -> medal cache).
@@ -404,7 +403,7 @@ export const SECTOR_5: SectorDef = {
         { atTick: 150, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000,
           path: 'scroll_ground', guaranteedDrop: 'medal_cache' },
-        // Armored Retrofit Zeppelin -> guaranteed Retrofit Crate (exempt).
+        // Armored Zeppelin -> guaranteed module crate (exempt).
         { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
         { atTick: 290, enemyId: 'enemy_cryo_interceptor', count: 7, spacingTicks: 10,

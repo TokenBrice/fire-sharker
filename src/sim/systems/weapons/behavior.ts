@@ -10,7 +10,6 @@
  * Zero-GC: handlers write into caller-preallocated structs (`OverhaulVolleyState`) and never allocate on
  * the hot path. Zero `Math.*`, zero float literals, zero raw `/`.
  */
-import type { RefitScheduleEntry } from '@content/draftSchedule';
 import type { SystemModuleDef, SystemModuleId } from '@content/systemModules';
 import type { ProjectileEmitterDef, WeaponDef, WeaponId, WeaponLevel, WeaponTierDef } from '@content/types';
 import type { WeaponPlaneDef } from '@content/weaponPlanes';
@@ -100,9 +99,8 @@ export const SEEKER_LAUNCH_COAST_TICKS = 8;
 /* ------------------------------------------------------------------ */
 
 /**
- * Flat Wave 3.1A `PlayerShotSlot` extension (§3.1): the v0.6 slot plus the Overhaul primitive fields.
- * `pools.ts` gains these fields in 3.1A; until then `initV07ShotFields` (shared.ts) initializes them on
- * freshly allocated v0.6 slots.
+ * Flat v0.7 `PlayerShotSlot` Overhaul extension (§3.1): `pools.ts` carries these fields natively and
+ * `resetSlot` zeroes them on every claim; `initV07ShotFields` (shared.ts) stamps the owner mask and spawn tick.
  */
 export interface V07ShotSlotView extends PlayerShotSlot {
   /** Copy of the owner's Overhaul mask at spawn (hit-time card lookups; inherited by children). */
@@ -156,13 +154,18 @@ export interface V07PilotWeaponView {
   bossDpsWindowDmgSub: number;
 }
 
+/** Structural subset of the registry's `draftSchedule` the behaviors are typed against (nothing reads it yet; `ContentRegistry` satisfies it directly). */
+export interface V07WeaponDraftScheduleTables {
+  readonly parBuildBySector: readonly { readonly parModuleCount: number }[];
+}
+
 /** Registry-shaped tables the behaviors read (type-only content imports; never value-import a v0.7 table). */
 export interface V07WeaponTables {
   readonly weapons: Readonly<Record<WeaponId, WeaponDef>>;
   readonly weaponPlanes: Readonly<Record<WeaponId, WeaponPlaneDef>>;
   readonly weaponUpgrades: Readonly<Record<WeaponUpgradeId, WeaponUpgradeDef>>;
   readonly systemModules: Readonly<Record<SystemModuleId, SystemModuleDef>>;
-  readonly draftSchedule: readonly RefitScheduleEntry[];
+  readonly draftSchedule: V07WeaponDraftScheduleTables;
 }
 
 /* ------------------------------------------------------------------ */
@@ -214,11 +217,11 @@ export interface OverhaulVolleyState {
 
 /** Caller-resolved per-volley parameters handed to `fire` (mirrors the v0.6 `fireWeapon` locals). */
 export interface V07FireParams {
-  /** Resolved damage multiplier (mastery / evolution / perm caps). */
+  /** Resolved damage multiplier (`10_000` = tier data; v0.7 carries no meta-progression damage modifiers). */
   readonly dmgBps: number;
-  /** Extra pierce already resolved by the caller (evolutions / retrofits). */
+  /** Extra pierce already resolved by the caller. */
   readonly extraPierce: number;
-  /** Caller-resolved ordnance breaking (evolution). */
+  /** Caller-resolved ordnance breaking. */
   readonly ordnanceBreaker: boolean;
   readonly hardRangeCapFx: number;
 }
@@ -279,9 +282,9 @@ export interface V07ShotSpawnSpec {
 /* ------------------------------------------------------------------ */
 
 /**
- * Callbacks the behaviors use to touch the world. Wave 3.1A provides the live implementation on top of
- * `combat.ts` (`secondaryDamage`, `applyNonBossAoePulse`, `applyArc`, ordnance cutting); the dark module
- * ships a standalone zero-GC implementation in `shared.ts` used by the unit tests.
+ * Callbacks the behaviors use to touch the world. The live implementation lives in `combat.ts`
+ * (`getLiveOverhaulContext`: secondary damage with the boss rail, non-boss splash, burn, arc chain,
+ * ordnance cutting); `shared.ts` ships the standalone zero-GC implementation used by the unit tests.
  */
 export interface V07ShotEmitterContext {
   readonly world: WorldState;

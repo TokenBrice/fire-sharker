@@ -1,38 +1,34 @@
 // @vitest-environment jsdom
 /**
- * Phase C — Built-in, always-unlocked Classic 10-Stage Campaign integration tests for:
- *  - `GameController`: immediate availability on boot (zero ROM import step), campaign switching,
- *    Classic Stage 1 launch (`classic_s1`), 60-tick run, HUD stage metadata / banner / music routing,
- *    Drop-In & Boss Practice staying on Core sectors, Sortie Again staying on Classic, Abort to Hangar,
- *    Classic checkpoint persistence across stages (reload -> Continue -> `resumeCheckpoint()`), replay
- *    verification against the built-in registry, and multi-tab lease-safe `discardCheckpoint()`.
- *  - `PixiRenderer` heavy 2× sprites, ground husks (`livingWorld.ts`), per-sector authored tilemap
- *    binding (`setActiveSectorTilemap`) with zero extra VRAM, and `'squadron_wiped'` gold callout / ring VFX.
+ * Phase C — Built-in, always-unlocked Classic 10-Stage Campaign integration tests for the v0.7
+ * `GameController` (`ProfileSaveV4` + `RunCheckpointV4`, one weapon-bound aircraft per pilot):
+ *  - immediate availability on boot (zero ROM import step), campaign switching, Classic Stage 1 launch
+ *    (`classic_s1`), 60-tick run, HUD stage metadata / banner / music routing,
+ *  - Drop-In & Boss Practice staying on Core sectors, Sortie Again staying on Classic, Abort to Flight Deck,
+ *  - Classic checkpoint persistence across stages (reload → RESUME → `resumeCheckpoint()`), stale checkpoint
+ *    retirement, replay verification against the built-in registry and the multi-tab lease-safe `discardCheckpoint()`.
+ *  - `PixiRenderer` heavy 2× sprites, ground husks (`livingWorld.ts`), per-sector authored tilemap binding
+ *    (`setActiveSectorTilemap`) with zero extra VRAM, and `'squadron_wiped'` gold callout / ring VFX.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { indexedDB as fakeIndexedDB } from 'fake-indexeddb';
 import { GameController, type GameControllerOptions } from '@app/gameController';
 import { CLASSIC_SECTOR_ORDER, CLASSIC_STAGE_META } from '@content/classic';
-import { createDefaultMirrorRanks } from '@content/mirror';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
-import type { RunCheckpointV3 } from '@content/saveTypes';
 import type { ClassicSectorId } from '@content/types';
-import { PAR_BUILD_BY_SECTOR } from '@content/types';
+import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
+import type { LaunchRunSpecV4, RunCheckpointV4 } from '@content/v07SimTypes';
 import { FX_SCALE, SIM_SCHEMA_VERSION } from '@sim/constants';
-import { addSalvage, bankCurrentSectorRewards } from '@sim/systems/economy';
+import { buildWorldFromLaunchSpec } from '@sim/replay';
+import { addScore } from '@sim/systems/economy';
 import { initSectorTimeline } from '@sim/systems/timeline';
 import { pushEvent } from '@sim/state/events';
-import { createWorldState, type WorldState } from '@sim/state/world';
-import { resolvePilotLoadoutV3 } from '@sim/systems/progression';
+import type { WorldState } from '@sim/state/world';
 import { huskKindForEnemyId } from '@render/livingWorld';
 import { ENEMY_SPRITES, PixiRenderer } from '@render/renderer';
 import { AuthoredTileTerrainField } from '@render/terrain/sectorTerrainField';
 import { RUNTIME_COLORS } from '@render/vfx';
-import {
-  IndexedDBStorageV3,
-  MemoryStorageAdapterV3,
-  STORAGE_DB_NAME,
-} from '@platform/storage';
+import { IndexedDBStorageV4, MemoryStorageAdapterV4, PROFILE_DB_NAME } from '@platform/storageV4';
 import type { AudioEngine } from '@audio/engine';
 
 const CLASSIC_STAGES = CLASSIC_STAGE_META.map((meta, index) => ({
@@ -47,8 +43,9 @@ function stageOf(sectorId: ClassicSectorId): (typeof CLASSIC_STAGES)[number] {
 
 interface ControllerInternals {
   readonly storageQueue: Promise<void>;
+  readonly profileWriteQueue: Promise<void>;
   readonly settlePromise: Promise<void> | null;
-  readonly checkpoint: RunCheckpointV3 | null;
+  readonly checkpoint: RunCheckpointV4 | null;
   readonly runId: string;
   readonly audio: AudioEngine;
   commitSectorCheckpoint(world: WorldState): void;
@@ -60,9 +57,11 @@ function internalsOf(c: GameController): ControllerInternals {
   return c as unknown as ControllerInternals;
 }
 
+const dbg = () => window.__FIRE_SHARKER__!;
+
 async function deleteStorageDatabase(): Promise<void> {
   await new Promise<void>((resolve) => {
-    const req = indexedDB.deleteDatabase(STORAGE_DB_NAME);
+    const req = indexedDB.deleteDatabase(PROFILE_DB_NAME);
     req.onsuccess = () => resolve();
     req.onerror = () => resolve();
     req.onblocked = () => resolve();
@@ -81,7 +80,6 @@ function mockRenderer(record: { tilemaps: Map<string, unknown>; prepared: string
       record.prepared.push(sectorId);
     },
     setCoverageOverlay: noop,
-    setLiveries: noop,
     setAccessibility: noop,
     resetVfx: noop,
     onSimTick: noop,
@@ -100,10 +98,25 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
   });
 
   async function bootFresh(options?: GameControllerOptions): Promise<GameController> {
-    const c = new GameController({ disableRenderer: true, storage: new MemoryStorageAdapterV3(), ...options });
+    const c = new GameController({ disableRenderer: true, storage: new MemoryStorageAdapterV4(), ...options });
     controllers.push(c);
     await c.init();
     return c;
+  }
+
+  /**
+   * `startSortie` waits for in-flight profile commits (e.g. a `setCampaignMode` write) before launching,
+   * so tests await the write queues and then read the live world.
+   */
+  async function launchAndWait(c: GameController, opts: Parameters<GameController['startSortie']>[0]): Promise<WorldState> {
+    const internal = internalsOf(c);
+    c.actions.startSortie(opts);
+    await internal.profileWriteQueue;
+    await internal.storageQueue;
+    await Promise.resolve();
+    const world = dbg().getWorldState();
+    if (world === null) throw new Error('sortie did not launch');
+    return world;
   }
 
   it('boots with Classic built in and always unlocked: setCampaignMode("classic") applies immediately with zero import step', async () => {
@@ -111,7 +124,9 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     const boot = c.hudStore.getSnapshot();
     expect(boot.screen).toBe('title');
     expect(boot.campaignMode).toBe('core');
-    expect(boot.hasResumableCheckpoint).toBe(false);
+    expect(boot.hasCheckpoint).toBe(false);
+    expect(boot.runCheckpoint).toBeNull();
+    expect(boot.profileV4.schemaVersion).toBe(4);
 
     // No ROM library state is published anywhere on the HUD anymore.
     const deprecated = boot as unknown as Record<string, unknown>;
@@ -122,15 +137,23 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
       'classicRomSpawnCount',
       'classicRomError',
       'hasDiscardableCheckpoint',
+      'hasResumableCheckpoint',
+      'checkpointSectorId',
+      'checkpointSectorName',
+      'saveV3',
+      'salvage',
     ]) {
       expect(deprecated[key]).toBeUndefined();
     }
-    expect('importClassicRom' in c.actions).toBe(false);
-    expect('removeClassicRom' in c.actions).toBe(false);
+    const actions = c.actions as unknown as Record<string, unknown>;
+    expect('importClassicRom' in actions).toBe(false);
+    expect('removeClassicRom' in actions).toBe(false);
+    expect('abortToHangar' in actions).toBe(false);
 
     // The switch is immediate, idempotent, and never launches a sortie by itself.
     c.actions.setCampaignMode('classic');
     expect(c.hudStore.getSnapshot().campaignMode).toBe('classic');
+    expect(c.hudStore.getSnapshot().profileV4.lastCampaignMode).toBe('classic');
     c.actions.setCampaignMode('classic');
     expect(c.hudStore.getSnapshot().campaignMode).toBe('classic');
     expect(c.hudStore.getSnapshot().screen).toBe('title');
@@ -138,7 +161,7 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     expect(c.hudStore.getSnapshot().campaignMode).toBe('core');
     c.actions.setCampaignMode('classic');
     expect(c.hudStore.getSnapshot().campaignMode).toBe('classic');
-    expect(window.__fireSharkerDebug!.getWorldState()).toBeNull();
+    expect(dbg().getWorldState()).toBeNull();
   });
 
   it('launches Classic Stage 1 (AIRBASE ASSAULT) straight from a fresh boot, runs deterministic takeoff rollout and publishes banner, HUD metadata & Classic OST', async () => {
@@ -147,16 +170,18 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     const playMusic = vi.spyOn(internal.audio, 'playMusic');
     c.actions.setCampaignMode('classic');
 
-    c.actions.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread' });
-    const world = window.__fireSharkerDebug!.getWorldState()!;
+    const world = await launchAndWait(c, { mode: 'solo', weapons: ['wpn_spread', null] });
     expect(world.timeline.sectorId).toBe('classic_s1');
     expect(world.timeline.sectorIndex).toBe(0);
     expect(world.timeline.segmentKind).toBe('scroll_map');
     expect(world.timeline.takeoffTotalTicks).toBe(180);
     expect(world.timeline.takeoffTicksRemaining).toBe(180);
-    expect(world.rules.kind).toBe('campaign');
+    expect(world.rules.runKind).toBe('campaign');
+    expect(world.rules.campaignMode).toBe('classic');
     expect(world.rules.maxSectorIndex).toBe(9);
     expect(world.contentHash).toBe(CONTENT_HASH);
+    expect(world.schemaVersion).toBe(SIM_SCHEMA_VERSION);
+    expect(world.players[0].weaponId).toBe('wpn_spread');
     expect(playMusic).toHaveBeenLastCalledWith('bgm_classic_s1');
 
     // Step 60 ticks cleanly during stationary hangar blast-wall rollout, then 30 more ticks into runway liftoff scroll.
@@ -174,13 +199,15 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     expect(snap.sectorIndex).toBe(0);
     expect(snap.sectorName).toBe('AIRBASE ASSAULT');
     expect(snap.sectorActIndex).toBe(1);
-    expect(snap.sectorActSalvageBps).toBe(10_000);
+    // v0.7 removed the Act Salvage multiplier badge (Score is the only currency).
+    expect(snap).not.toHaveProperty('sectorActSalvageBps');
     // Classic Stage 01 banner (`CLASSIC // STAGE 01` kicker from the built-in `actLabel`).
     expect(snap.banner).toMatchObject({
       kind: 'sector_start',
       headline: 'AIRBASE ASSAULT',
       subtitle: 'CLASSIC // STAGE 01',
     });
+    expect(snap.pilots[0].weaponId).toBe('wpn_spread');
   });
 
   it('binds every built-in Classic stage tilemap (classic_s1..classic_s10) to the renderer as soon as it mounts', async () => {
@@ -195,9 +222,8 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     }
   });
 
-  it('routes HUD stage name / Act index / Act salvage and the stage music for all ten Classic stages (classic_s1..classic_s10)', async () => {
+  it('routes HUD stage name / Act index and the stage music for all ten Classic stages (classic_s1..classic_s10)', async () => {
     const c = await bootFresh();
-    const dbg = window.__fireSharkerDebug!;
     const playMusic = vi.spyOn(internalsOf(c).audio, 'playMusic');
 
     expect(CLASSIC_STAGE_META.map((m) => m.displayName)).toEqual([
@@ -208,13 +234,10 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
       'bgm_classic_s1', 'bgm_classic_s2', 'bgm_classic_s3', 'bgm_classic_s4', 'bgm_classic_s5',
       'bgm_classic_s1', 'bgm_classic_s2', 'bgm_classic_s3', 'bgm_classic_s4', 'bgm_classic_s5',
     ]);
-    expect(CLASSIC_STAGES.map((stage) => [stage.def.actIndex, stage.def.actSalvageBps])).toEqual([
-      [1, 10_000], [1, 10_000], [1, 10_000], [1, 10_000], [2, 13_000],
-      [2, 13_000], [2, 13_000], [3, 16_000], [3, 16_000], [3, 16_000],
-    ]);
+    expect(CLASSIC_STAGES.map((stage) => stage.def.actIndex)).toEqual([1, 1, 1, 1, 2, 2, 2, 3, 3, 3]);
 
     for (const { meta, index, def } of CLASSIC_STAGES) {
-      dbg.startDirectCombat({
+      dbg().startDirectCombat({
         mode: 'solo',
         weapon: 'wpn_spread',
         startWeaponLevel: 1,
@@ -227,13 +250,13 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
       expect(snap.sectorIndex, meta.sectorId).toBe(index);
       expect(snap.sectorName, meta.sectorId).toBe(meta.displayName);
       expect(snap.sectorActIndex, meta.sectorId).toBe(def.actIndex);
-      expect(snap.sectorActSalvageBps, meta.sectorId).toBe(def.actSalvageBps);
       expect(playMusic, meta.sectorId).toHaveBeenLastCalledWith(meta.trackId);
-      expect(dbg.getWorldState()!.rules.maxSectorIndex, meta.sectorId).toBe(9);
+      expect(dbg().getWorldState()!.rules.maxSectorIndex, meta.sectorId).toBe(9);
+      expect(dbg().getWorldState()!.rules.campaignMode, meta.sectorId).toBe('classic');
     }
 
-    // Core sectors keep resolving through the shared strings table and core Act salvage multipliers.
-    dbg.startDirectCombat({
+    // Core sectors keep resolving through the shared strings table.
+    dbg().startDirectCombat({
       mode: 'solo',
       weapon: 'wpn_spread',
       startWeaponLevel: 1,
@@ -244,76 +267,85 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     expect(core.sectorId).toBe('sec_3_foundry_rail');
     expect(core.sectorName).toBe('Foundry Rail Corridor');
     expect(core.sectorActIndex).toBe(2);
-    expect(core.sectorActSalvageBps).toBe(13_000);
     expect(playMusic).toHaveBeenLastCalledWith('bgm_sector3');
   });
 
-  it('keeps Sortie Again on the Classic campaign and returns to the Hangar cleanly on Abort', async () => {
-    const storage = new MemoryStorageAdapterV3();
+  it('keeps Sortie Again on the Classic campaign and returns to the Flight Deck cleanly on Abort', async () => {
+    const storage = new MemoryStorageAdapterV4();
     const c = await bootFresh({ storage });
-    const dbg = window.__fireSharkerDebug!;
     const internal = internalsOf(c);
     c.actions.setCampaignMode('classic');
 
-    c.actions.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread' });
-    expect(dbg.getWorldState()!.timeline.sectorId).toBe('classic_s1');
+    await launchAndWait(c, { mode: 'solo', weapons: ['wpn_spread', null] });
+    expect(dbg().getWorldState()!.timeline.sectorId).toBe('classic_s1');
 
     // Sortie Again relaunches Stage 1 of the Classic campaign, never Core Sector 1.
     c.actions.restartSortie();
     await internal.settlePromise;
     await internal.storageQueue;
-    const again = dbg.getWorldState()!;
+    const again = dbg().getWorldState()!;
     expect(again.timeline.sectorId).toBe('classic_s1');
     expect(again.timeline.sectorIndex).toBe(0);
     expect(again.rules.maxSectorIndex).toBe(9);
     expect(c.hudStore.getSnapshot().campaignMode).toBe('classic');
 
-    // Abort to Hangar settles the run and leaves a clean Hangar with no checkpoint left behind.
-    c.actions.abortToHangar();
+    // Abort to Flight Deck settles the run (Score banked) and leaves a clean title with no checkpoint left behind.
+    c.actions.abortToFlightDeck();
     await internal.settlePromise;
     await internal.storageQueue;
-    const hangar = c.hudStore.getSnapshot();
-    expect(hangar.screen).toBe('hangar');
-    expect(hangar.campaignMode).toBe('classic');
-    expect(hangar.hasResumableCheckpoint).toBe(false);
-    expect(hangar.checkpointSectorName).toBeNull();
-    expect(dbg.getWorldState()).toBeNull();
-    expect(await storage.peekCheckpoint(SIM_SCHEMA_VERSION)).toBeNull();
+    const deck = c.hudStore.getSnapshot();
+    expect(deck.screen).toBe('title');
+    expect(deck.campaignMode).toBe('classic');
+    expect(deck.hasCheckpoint).toBe(false);
+    expect(deck.runCheckpoint).toBeNull();
+    expect(dbg().getWorldState()).toBeNull();
+    expect(await storage.peekCheckpoint()).toBeNull();
+    // The aborted run was settled once: two sorties (restart + abort) are on the ledger.
+    const profile = (await storage.loadProfile())!;
+    expect(profile.stats.totalSorties).toBe(2);
+    expect(profile.settledRunIds).toHaveLength(2);
+    expect(profile.lastCampaignMode).toBe('classic');
   });
 
   it('keeps Drop-In and Boss Practice on the Core sectors while Classic is selected, and switches back to Core on request', async () => {
     const c = await bootFresh();
-    const dbg = window.__fireSharkerDebug!;
     const internal = internalsOf(c);
     c.actions.setCampaignMode('classic');
-    await dbg.seedSaveForTest({ unlockedActCiphers: 1, unlockedBossPractice: ['boss_s1_colossus'] });
+    await dbg().setProfileV4({ reachedBossIds: ['boss_s1_colossus'], clearedBossIds: ['boss_s1_colossus', 'boss_s2_dreadnought'] });
     await internal.storageQueue;
 
-    c.actions.startSortie({ mode: 'solo', sortie: { kind: 'drop_in', act: 2 } });
-    const dropIn = dbg.getWorldState()!;
+    const dropIn = await launchAndWait(c, { mode: 'solo', runKind: 'drop_in', startSectorId: 'sec_3_foundry_rail' });
     expect(dropIn.timeline.sectorId).toBe('sec_3_foundry_rail');
     expect(dropIn.timeline.sectorIndex).toBe(2);
-    expect(dropIn.rules.kind).toBe('drop_in');
+    expect(dropIn.rules.runKind).toBe('drop_in');
+    expect(dropIn.rules.campaignMode).toBe('core');
     expect(dropIn.rules.maxSectorIndex).toBe(5);
     expect(c.hudStore.getSnapshot().sectorName).toBe('Foundry Rail Corridor');
 
-    c.actions.startSortie({
+    const practice = await launchAndWait(c, {
       mode: 'solo',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: PAR_BUILD_BY_SECTOR[0].parWeaponLevel },
+      runKind: 'boss_practice',
+      practiceBossId: 'boss_s1_colossus',
+      practicePhase: 1,
+      practiceWeaponLevel: PAR_BUILD_BY_SECTOR[0]!.parWeaponLevel,
     });
-    const practice = dbg.getWorldState()!;
     expect(practice.timeline.sectorId).toBe('sec_1_emerald_foothills');
-    expect(practice.rules.kind).toBe('boss_practice');
+    expect(practice.rules.runKind).toBe('boss_practice');
     expect(practice.rules.maxSectorIndex).toBe(0);
-    // Flying a Core-only mode never changes the pilot's campaign selection.
+    expect(practice.rules.rewardsEnabled).toBe(false);
+    // Flying a Core-only mode never changes the pilot's DURABLE campaign selection (the live Flight Deck
+    // selection follows the launched spec, so a Campaign launch without a pill press resumes the Core order).
+    expect(c.hudStore.getSnapshot().profileV4.lastCampaignMode).toBe('classic');
+    const coreAfterPractice = await launchAndWait(c, { mode: 'solo', weapons: ['wpn_spread', null] });
+    expect(coreAfterPractice.timeline.sectorId).toBe('sec_1_emerald_foothills');
+    // Re-selecting CLASSIC · 10 STAGES (an explicit `campaignMode`) launches Stage 1 of the Classic order again.
+    const classicAgain = await launchAndWait(c, { mode: 'solo', weapons: ['wpn_spread', null], campaignMode: 'classic' });
+    expect(classicAgain.timeline.sectorId).toBe('classic_s1');
     expect(c.hudStore.getSnapshot().campaignMode).toBe('classic');
-
-    c.actions.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread' });
-    expect(dbg.getWorldState()!.timeline.sectorId).toBe('classic_s1');
+    expect(c.hudStore.getSnapshot().profileV4.lastCampaignMode).toBe('classic');
 
     c.actions.setCampaignMode('core');
-    c.actions.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread' });
-    const core = dbg.getWorldState()!;
+    const core = await launchAndWait(c, { mode: 'solo', weapons: ['wpn_spread', null] });
     expect(core.timeline.sectorId).toBe('sec_1_emerald_foothills');
     expect(core.rules.maxSectorIndex).toBe(5);
     expect(c.hudStore.getSnapshot().sectorName).toBe('Emerald Foothills');
@@ -327,32 +359,35 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
   for (const { sectorId, index } of RESUME_STAGES) {
     it(`persists a Classic checkpoint at ${sectorId} across a reload and resumes it in Classic mode with the real stage name`, async () => {
       const { meta, def } = stageOf(sectorId);
-      const storage = new MemoryStorageAdapterV3();
+      const storage = new MemoryStorageAdapterV4();
 
-      // Session 1: launch Classic Stage 1, bank the stage, hand off to the next stage (the controller
+      // Session 1: launch Classic Stage 1, bank Score, hand off to the next stage (the controller
       // commits the checkpoint on the sector change).
       const c1 = await bootFresh({ storage });
       const internal1 = internalsOf(c1);
       c1.actions.setCampaignMode('classic');
-      c1.actions.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread' });
-      const world1 = window.__fireSharkerDebug!.getWorldState()!;
+      const world1 = await launchAndWait(c1, { mode: 'solo', weapons: ['wpn_spread', null], seed: 77 });
       expect(world1.timeline.sectorId).toBe('classic_s1');
       for (let t = 0; t < 30; t++) internal1.stepWorldOnce(world1, 0, 0);
-      addSalvage(world1, 120);
-      bankCurrentSectorRewards(world1, 0, CONTENT_REGISTRY);
+      addScore(world1, 1_200, CONTENT_REGISTRY);
       initSectorTimeline(world1, sectorId, index, CONTENT_REGISTRY);
+      // The controller detects the sector hand-off on the next step and commits the checkpoint itself.
       internal1.stepWorldOnce(world1, 0, 0);
       await internal1.storageQueue;
 
-      const stored = (await storage.peekCheckpoint(SIM_SCHEMA_VERSION))!;
-      expect(stored).toMatchObject({ nextSectorId: sectorId, contentHash: CONTENT_HASH, paidThroughSector: index });
-      expect(stored.launchSpec.rules.maxSectorIndex).toBe(9);
+      const stored = (await storage.peekCheckpoint())!;
+      expect(stored.schemaVersion).toBe(4);
+      expect(stored).toMatchObject({ nextSectorId: sectorId, contentHash: CONTENT_HASH, paidThroughSector: index, simSchemaVersion: SIM_SCHEMA_VERSION });
+      expect(stored.launchSpec.campaignMode).toBe('classic');
+      expect(stored.launchSpec.maxSectorIndex).toBe(9);
+      expect(stored.launchSpec.weapons).toEqual(['wpn_spread', null]);
+      expect((stored.worldSnapshot as { tick: number }).tick).toBe(31);
       expect(c1.hudStore.getSnapshot()).toMatchObject({
-        hasResumableCheckpoint: true,
-        checkpointSectorId: sectorId,
-        checkpointSectorName: meta.displayName,
+        hasCheckpoint: true,
+        runCheckpoint: { runId: stored.ownerRunId, nextSectorId: sectorId, sectorName: meta.displayName, sectorIndex: index, campaignMode: 'classic' },
       });
-      expect(c1.hudStore.getSnapshot().saveV3.salvage).toBe(120);
+      // Checkpoints carry no banked meta rewards in v0.7: Score stays on the world until settlement.
+      expect((await storage.loadProfile())!.stats.totalSorties).toBe(0);
 
       // Reload: a fresh controller on the same save is immediately resumable (no ROM / hydration step).
       c1.dispose();
@@ -361,48 +396,51 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
       const playMusic = vi.spyOn(internalsOf(c2).audio, 'playMusic');
       const reloaded = c2.hudStore.getSnapshot();
       expect(reloaded.screen).toBe('title');
-      expect(reloaded.hasResumableCheckpoint).toBe(true);
-      expect(reloaded.checkpointSectorId).toBe(sectorId);
-      expect(reloaded.checkpointSectorName).toBe(meta.displayName);
-      expect(reloaded.saveV3.salvage).toBe(120);
+      expect(reloaded.hasCheckpoint).toBe(true);
+      expect(reloaded.runCheckpoint?.nextSectorId).toBe(sectorId);
+      expect(reloaded.runCheckpoint?.sectorName).toBe(meta.displayName);
+      expect(reloaded.profileV4.lastCampaignMode).toBe('classic');
+      expect(reloaded.campaignMode).toBe('classic');
 
       c2.actions.resumeCheckpoint();
       await internal2.storageQueue;
       const resumed = c2.hudStore.getSnapshot();
-      const world2 = window.__fireSharkerDebug!.getWorldState()!;
+      const world2 = dbg().getWorldState()!;
       expect(resumed.screen).toBe('combat');
       expect(resumed.campaignMode).toBe('classic');
       expect(resumed.sectorId).toBe(sectorId);
       expect(resumed.sectorName).toBe(meta.displayName);
       expect(resumed.sectorActIndex).toBe(def.actIndex);
-      expect(resumed.sectorActSalvageBps).toBe(def.actSalvageBps);
       expect(playMusic).toHaveBeenLastCalledWith(meta.trackId);
       expect(world2.timeline.sectorId).toBe(sectorId);
       expect(world2.timeline.sectorIndex).toBe(index);
       expect(world2.tick).toBe(31);
+      expect(world2.economy.score).toBe(1_200);
       expect(world2.rules.maxSectorIndex).toBe(9);
-      expect(world2.economy.bankedRewards.salvage).toBe(120);
+      // The lease follows the resumed run and the live recording can no longer verify from tick 0.
+      expect(internalsOf(c2).runId).toBe(stored.ownerRunId);
+      expect(resumed.hasCheckpoint).toBe(true);
 
       // Sortie Again after a resume relaunches the Classic campaign from Stage 1.
       c2.actions.restartSortie();
       await internal2.settlePromise;
       await internal2.storageQueue;
-      expect(window.__fireSharkerDebug!.getWorldState()!.timeline.sectorId).toBe('classic_s1');
+      expect(dbg().getWorldState()!.timeline.sectorId).toBe('classic_s1');
       expect(c2.hudStore.getSnapshot().campaignMode).toBe('classic');
 
-      c2.actions.abortToHangar();
+      c2.actions.abortToFlightDeck();
       await internal2.settlePromise;
       await internal2.storageQueue;
-      expect(c2.hudStore.getSnapshot().screen).toBe('hangar');
-      expect(await storage.peekCheckpoint(SIM_SCHEMA_VERSION)).toBeNull();
+      expect(c2.hudStore.getSnapshot().screen).toBe('title');
+      expect(await storage.peekCheckpoint()).toBeNull();
     });
   }
 
   it('retires a stale Classic checkpoint left by an older build on boot instead of letting it block the next run', async () => {
-    const storage = new MemoryStorageAdapterV3();
+    const storage = new MemoryStorageAdapterV4();
     const c1 = await bootFresh({ storage });
     const internal1 = internalsOf(c1);
-    window.__fireSharkerDebug!.startDirectCombat({
+    dbg().startDirectCombat({
       mode: 'solo',
       weapon: 'wpn_spread',
       startWeaponLevel: 1,
@@ -410,38 +448,35 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
       sectorId: 'classic_s3',
       maxSectorIndex: 9,
     });
-    const world = window.__fireSharkerDebug!.getWorldState()!;
-    addSalvage(world, 70);
-    bankCurrentSectorRewards(world, 0, CONTENT_REGISTRY);
+    const world = dbg().getWorldState()!;
+    addScore(world, 700, CONTENT_REGISTRY);
     internal1.commitSectorCheckpoint(world);
     await internal1.storageQueue;
-    const live = (await storage.peekCheckpoint(SIM_SCHEMA_VERSION))!;
+    const live = (await storage.peekCheckpoint())!;
 
-    // Rewrite the record as an older build's Classic checkpoint: same stage, foreign content hash.
+    // Rewrite the record as an older build's Classic checkpoint: same stage, foreign content hash + owner.
     const staleOwner = 'run_stale_classic';
     await storage.deleteCheckpoint(live.ownerRunId);
     await storage.commitSectorCheckpoint({
-      kind: 'checkpoint',
-      squadron: c1.hudStore.getSnapshot().saveV3,
       checkpoint: { ...live, ownerRunId: staleOwner, runId: staleOwner, contentHash: (CONTENT_HASH ^ 1) >>> 0 },
+      profile: c1.hudStore.getSnapshot().profileV4,
     });
-    expect(await storage.peekCheckpoint(SIM_SCHEMA_VERSION)).toMatchObject({ ownerRunId: staleOwner });
+    expect(await storage.peekCheckpoint()).toMatchObject({ ownerRunId: staleOwner });
     c1.dispose();
 
     const c2 = await bootFresh({ storage });
-    expect(c2.hudStore.getSnapshot().hasResumableCheckpoint).toBe(false);
-    expect(c2.hudStore.getSnapshot().checkpointSectorName).toBeNull();
-    expect(await storage.peekCheckpoint(SIM_SCHEMA_VERSION)).toBeNull();
-    expect((await storage.loadSquadron())!.settledRunIds).toContain(staleOwner);
+    expect(c2.hudStore.getSnapshot().hasCheckpoint).toBe(false);
+    expect(c2.hudStore.getSnapshot().runCheckpoint).toBeNull();
+    expect(await storage.peekCheckpoint()).toBeNull();
+    // The stale run was tombstoned so it can never be paid twice.
+    expect((await storage.loadProfile())!.settledRunIds).toContain(staleOwner);
   });
 
   it('records and verifies a Classic replay against the built-in registry', async () => {
     const c = await bootFresh();
     const internal = internalsOf(c);
-    const dbg = window.__fireSharkerDebug!;
     c.actions.setCampaignMode('classic');
-    c.actions.startSortie({ mode: 'solo', p1PrimaryWeapon: 'wpn_spread' });
-    const world = dbg.getWorldState()!;
+    const world = await launchAndWait(c, { mode: 'solo', weapons: ['wpn_spread', null], seed: 21 });
     expect(world.timeline.sectorId).toBe('classic_s1');
     for (let t = 0; t < 120; t++) internal.stepWorldOnce(world, 0, 0);
     expect(world.tick).toBe(120);
@@ -449,22 +484,27 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     await internal.handleSortieEnd('abort');
     const json = c.exportReplayJson();
     expect(json).not.toBeNull();
-    expect((JSON.parse(json!) as { contentHash: number }).contentHash).toBe(CONTENT_HASH);
-    expect(dbg.runReplayJson(json!)).toMatchObject({ ok: true, tick: 120 });
+    const replay = JSON.parse(json!) as { contentHash: number; simSchemaVersion: number; launchSpec: LaunchRunSpecV4 };
+    expect(replay.contentHash).toBe(CONTENT_HASH);
+    expect(replay.simSchemaVersion).toBe(SIM_SCHEMA_VERSION);
+    expect(replay.launchSpec.campaignMode).toBe('classic');
+    expect(replay.launchSpec.startSectorId).toBe('classic_s1');
+    expect(dbg().runReplayJson(json!)).toMatchObject({ ok: true, tick: 120, mismatchTick: -1 });
   });
 
   it('never lets Tab B discard a live Classic checkpoint Tab A is flying (lease-safe), and Tab A still settles with full payout', async () => {
     // Two genuine IndexedDB tabs sharing one save: BroadcastChannel arbitration makes the lease real.
     (globalThis as { indexedDB?: IDBFactory }).indexedDB = fakeIndexedDB;
-    const storages: IndexedDBStorageV3[] = [];
+    const storages: IndexedDBStorageV4[] = [];
     try {
       await deleteStorageDatabase();
-      const storageA = await IndexedDBStorageV3.open({ arbitrationMs: 5 });
+      const storageA = await IndexedDBStorageV4.open({ arbitrationMs: 5 });
       storages.push(storageA);
       const tabA = await bootFresh({ storage: storageA });
-      const dbgA = window.__fireSharkerDebug!;
       const internalA = internalsOf(tabA);
+      const dbgA = dbg(); // Tab A's own bridge (Tab B re-mounts the global alias below)
       tabA.actions.setCampaignMode('classic');
+      await internalA.profileWriteQueue;
       dbgA.startDirectCombat({
         mode: 'solo',
         weapon: 'wpn_spread',
@@ -475,65 +515,82 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
       });
       const worldA = dbgA.getWorldState()!;
       expect(worldA.timeline.sectorId).toBe('classic_s2');
-      addSalvage(worldA, 120);
-      bankCurrentSectorRewards(worldA, 0, CONTENT_REGISTRY);
+      addScore(worldA, 1_200, CONTENT_REGISTRY);
       internalA.commitSectorCheckpoint(worldA);
       await internalA.storageQueue;
       const ownerRunId = internalA.runId;
-      expect(await storageA.peekCheckpoint(SIM_SCHEMA_VERSION)).toMatchObject({
+      expect(await storageA.peekCheckpoint()).toMatchObject({
         ownerRunId,
         nextSectorId: 'classic_s2',
         contentHash: CONTENT_HASH,
       });
-      expect(tabA.hudStore.getSnapshot().saveV3.salvage).toBe(120);
+      expect(tabA.hudStore.getSnapshot()).toMatchObject({ hasCheckpoint: true, runCheckpoint: { sectorName: 'SWAMP & HARBOR BASE' } });
 
       // Tab B opens on the same save while Tab A is still flying `ownerRunId` and holding its lease.
-      const storageB = await IndexedDBStorageV3.open({ arbitrationMs: 5 });
+      const storageB = await IndexedDBStorageV4.open({ arbitrationMs: 5 });
       storages.push(storageB);
       const tabB = await bootFresh({ storage: storageB });
       const internalB = internalsOf(tabB);
       const snapB0 = tabB.hudStore.getSnapshot();
-      expect(snapB0.hasResumableCheckpoint).toBe(true);
-      expect(snapB0.checkpointSectorId).toBe('classic_s2');
-      expect(snapB0.checkpointSectorName).toBe('SWAMP & HARBOR BASE');
+        expect(snapB0.hasCheckpoint).toBe(true);
+      expect(snapB0.runCheckpoint?.nextSectorId).toBe('classic_s2');
+      expect(snapB0.runCheckpoint?.sectorName).toBe('SWAMP & HARBOR BASE');
 
       tabB.actions.discardCheckpoint();
       await internalB.storageQueue;
 
       // Neither deleted nor tombstoned: Tab B is told the sortie is live in another tab and keeps seeing it.
-      expect(await storageB.peekCheckpoint(SIM_SCHEMA_VERSION)).toMatchObject({
+      expect(await storageB.peekCheckpoint()).toMatchObject({
         ownerRunId,
         nextSectorId: 'classic_s2',
       });
-      expect((await storageB.loadSquadron())!.settledRunIds).not.toContain(ownerRunId);
+      expect((await storageB.loadProfile())!.settledRunIds).not.toContain(ownerRunId);
       const snapB = tabB.hudStore.getSnapshot();
       expect(snapB.tabLockConflict).toBe(true);
       expect(snapB.storageWarning).toMatch(/Another tab is currently flying this sortie/);
-      expect(snapB.hasResumableCheckpoint).toBe(true);
-      expect(snapB.checkpointSectorId).toBe('classic_s2');
-      expect(snapB.checkpointSectorName).toBe('SWAMP & HARBOR BASE');
-      expect(internalB.checkpoint?.ownerRunId).toBe(ownerRunId);
+      expect(snapB.hasCheckpoint).toBe(true);
+      expect(snapB.runCheckpoint?.nextSectorId).toBe('classic_s2');
+      expect(snapB.runCheckpoint?.sectorName).toBe('SWAMP & HARBOR BASE');
+      expect(internalsOf(tabB).checkpoint?.ownerRunId).toBe(ownerRunId);
 
       // Tab A keeps its lease (a further checkpoint write stays clean) and settles with the FULL payout.
       internalA.commitSectorCheckpoint(worldA);
       await internalA.storageQueue;
       expect(tabA.hudStore.getSnapshot().storageWarning).toBeNull();
       expect(tabA.hudStore.getSnapshot().tabLockConflict).toBe(false);
-      expect(tabA.hudStore.getSnapshot().hasResumableCheckpoint).toBe(true);
+      expect(tabA.hudStore.getSnapshot().hasCheckpoint).toBe(true);
 
       await dbgA.forceSettleSector1ForTest({ fullDismantle: true });
       await internalA.settlePromise;
       const snapA = tabA.hudStore.getSnapshot();
       expect(snapA.debrief?.outcome).toBe('victory');
-      // Banked 120 was credited at checkpoint time; the settlement pays the boss remainder on top.
-      expect(snapA.debrief?.rewards.salvage).toBeGreaterThan(120);
-      expect(snapA.saveV3.salvage).toBe(snapA.debrief?.rewards.salvage);
-      expect(snapA.saveV3.settledRunIds).toContain(ownerRunId);
-      expect(await storageA.peekCheckpoint(SIM_SCHEMA_VERSION)).toBeNull();
+      // Every Score point earned in the run (banked 1,200 + the boss / dismantle remainder) lands once.
+      expect(snapA.debrief?.score).toBeGreaterThan(1_200);
+      expect(snapA.profileV4.highScores[0]?.score).toBe(snapA.debrief?.score);
+      expect(snapA.profileV4.stats.bestScoreSolo).toBe(snapA.debrief?.score);
+      expect(snapA.profileV4.clearedBossIds).toContain('boss_s1_colossus');
+      expect(snapA.profileV4.settledRunIds).toContain(ownerRunId);
+      expect(await storageA.peekCheckpoint()).toBeNull();
+      expect(internalsOf(tabA).checkpoint).toBeNull();
     } finally {
       for (const storage of storages) storage.close();
       delete (globalThis as { indexedDB?: IDBFactory }).indexedDB;
     }
+  });
+
+  it('publishes the Live ProfileSaveV4 on the HUD and round-trips it through export / import', async () => {
+    const c = await bootFresh();
+    await dbg().setProfileV4({ lastP1Weapon: 'wpn_flamer', lastP2Weapon: 'wpn_beam', arcadePureDefault: true });
+    const snap = c.hudStore.getSnapshot();
+    expect(snap.profileV4.lastP1Weapon).toBe('wpn_flamer');
+    expect(snap.profileV4.lastP2Weapon).toBe('wpn_beam');
+    expect(snap.profileV4.arcadePureDefault).toBe(true);
+    expect(snap.arcadePure).toBe(true);
+    expect(snap.settings).toBe(snap.profileV4.settings); // `settings` aliases `profileV4.settings`
+    expect(snap.pilots[0].weaponId).toBe('wpn_flamer');
+    const json = dbg().exportProfileJson();
+    expect(dbg().importProfileJson(json)).toEqual(snap.profileV4);
+    expect(await dbg().getPersistedProfile()).toEqual(snap.profileV4);
   });
 });
 
@@ -621,26 +678,25 @@ describe('Phase C — Renderer Heavy Sprites, Authored Tilemap Wiring & Squadron
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
       renderer.mountRuntimeResources();
-      const p1Loadout = resolvePilotLoadoutV3(
-        {
-          airframeId: 'chassis_balanced',
-          primaryWeaponId: 'wpn_spread',
-          secondaryWeaponId: null,
-        },
-        createDefaultMirrorRanks(),
-        CONTENT_REGISTRY,
-      );
-      const world = createWorldState({
-        contentHash: CONTENT_REGISTRY.contentHash,
-        runSeed: 77,
+      const spec: LaunchRunSpecV4 = {
+        seed: 77,
         mode: 'solo',
-        sectorId: 'sec_1_emerald_foothills',
-        sectorIndex: 0,
-        loadouts: [p1Loadout, null],
+        campaignMode: 'core',
+        runKind: 'campaign',
+        weapons: ['wpn_spread', null],
+        startSectorId: 'sec_1_emerald_foothills',
+        startSegmentIndex: 0,
+        maxSectorIndex: 5,
         startWeaponLevel: 1,
+        practicePhase: 1,
+        practiceBossId: null,
+        threatRank: 0,
+        arcadePure: false,
+        doctrineKits: [null, null],
+        practiceSnapshot: [null, null],
         initialAutofire: [true, true],
-        initialRerolls: 0,
-      });
+      };
+      const world = buildWorldFromLaunchSpec(spec, CONTENT_REGISTRY, CONTENT_HASH);
 
       const ev = pushEvent(world.events, 'squadron_wiped', 42);
       expect(ev).not.toBeNull();

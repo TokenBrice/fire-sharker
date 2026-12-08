@@ -10,7 +10,6 @@ import type {
   EnemyBulletShape,
   EnemyId,
   EnemyPathKind,
-  EvolutionId,
   GuaranteedDropKind,
   HazardShape,
   OrdnanceKind,
@@ -26,7 +25,7 @@ import {
   MAX_PLAYER_SHOTS,
 } from '@sim/constants';
 
-export type PickupKind = 'power' | 'medal' | 'bomb' | 'salvage' | 'blueprint_fragment' | 'retrofit_crate';
+export type PickupKind = 'power' | 'medal' | 'bomb' | 'retrofit_crate' | 'medal_cache';
 export type HazardKind =
   | 'napalm'
   | 'bomb_blast'
@@ -40,7 +39,7 @@ export type ExplosionSize = 'small' | 'medium' | 'large';
 export type HitSource =
   | 'none'
   | 'shot'
-  | 'wingman'
+  | 'interceptor'
   | 'bomb'
   | 'bomb_shrapnel'
   | 'splash'
@@ -90,7 +89,6 @@ export interface PlayerShotSlot {
   uid: number;
   pilot: 0 | 1;
   weaponId: WeaponId;
-  evolutionId: EvolutionId | null;
   weaponLevel: WeaponLevel;
   x: number;
   y: number;
@@ -103,36 +101,58 @@ export interface PlayerShotSlot {
   radiusFx: number;
   damageSub: number;
   pierceRemaining: number;
-  /** Cleared on alloc; callers keep at most 8 entries. */
+  /** Ring-capped hit history (strictly `<= 8` entries; ring overwrite on persistent orbiters). */
   hitUids: number[];
   ageTicks: number;
   maxAgeTicks: number;
   rangeFx: number;
   hardRangeCapFx: number;
-  isWingman: boolean;
+  /** Non-boss-only damage (flak shards, N1 payloads, N3 orbiters): never damages boss parts. */
   isShrapnel: boolean;
-  /** Bomb-shrapnel retrofit shards: never damage boss parts (the bomb cap already covers those). */
+  /** Bomb-shrapnel shards: never damage boss parts and pay no weapon-level kill credit. */
   isBombShrapnel: boolean;
-  isArc: boolean;
+  /** Cuts destructible ordnance on contact (Backdraft, Thermal Aegis, Point-Defense Drone). */
   ordnanceBreaker: boolean;
+  /** Ordnance-only interceptor (Point-Defense Drone): 0 enemy/boss damage, 0 standard bullet erasure. */
+  isInterceptor: boolean;
   homingTargetUid: number;
   retargetTimerTicks: number;
-  /** v0.4 Seeker steering rate (Angle1024/tick). */
+  /** Seeker steering rate (Angle1024/tick). */
   turnRateAng: number;
-  /** v0.4 Heading angle (Angle1024) for nose-rotated seeker/ricochet projectiles. */
+  /** Heading angle (Angle1024) for nose-rotated seeker/ricochet projectiles. */
   angleAng: number;
-  /** v0.4 Armor penetration strictly against `e.armorBps` (never `coreArmorMultBps`). */
+  /** Armor penetration strictly against `e.armorBps` (never `coreArmorMultBps`). */
   armorPenBps: number;
-  /** v0.4 Remaining wall/enemy ricochet bounces. */
+  /** Remaining wall/enemy ricochet bounces. */
   ricochetRemaining: number;
-  /** v0.5 Oversized piercing 3-orb solar fireball crown (`ham2_flamer_solar_crown`). */
-  isSuperCrown: boolean;
-  /** v0.5 Projectile visual/behavioral class (0=default, 1=flamer core / heavy spear, 2=flamer sweep / mid chevron, 3=crescent / heavy cruise). */
+  /** Projectile visual/behavioral class (0=default, 1=flamer core / heavy spear, 2=flamer sweep / mid chevron, 3=crescent / heavy cruise). */
   shotClass: number;
-  /** v0.5 Fire Shark Flamer tendril slot (-1 = non-flamer, 0..5 = tendril index). */
+  /** Fire Shark Flamer tendril slot (-1 = non-flamer, 0..5 = tendril index). */
   tendrilIdx: number;
-  /** v0.4 Bitmask of active Weapon Hammer modifiers on this shot. */
-  hammerFlags: number;
+  /* ---- v0.7 Overhaul primitives (N1 FUSE / N2 ANCHOR / N3 ORBIT) ---- */
+  /** Copy of the owner's Overhaul mask at spawn (hit-time card lookups; inherited by children). */
+  upgradeMask: number;
+  /** 0 = primary, 1 = N1 child (children never fuse again). */
+  genDepth: number;
+  /** `SHOT_BEHAVIOR` (0 standard, 1 FUSE, 2 ANCHOR, 3 ORBIT). */
+  shotBehavior: number;
+  /** `FUSE_MODE` bitmask. */
+  fuseMode: number;
+  fuseTicksRemaining: number;
+  fuseTriggerRadiusFx: number;
+  /** `FUSE_PAYLOAD` kind; also the lineage marker inherited by children (sub-shot caps count on it). */
+  fusePayloadKind: number;
+  /** `ANCHOR_STATE`. */
+  anchorState: number;
+  anchorTicksRemaining: number;
+  anchorPulseInterval: number;
+  anchorPulseTimer: number;
+  anchorRadiusFx: number;
+  orbitRadiusFx: number;
+  orbitAngleAng: number;
+  orbitAngVelAng: number;
+  /** Tick the slot was (re)claimed; `genDepth === 1` children activate strictly after this tick. */
+  spawnedTick: number;
 }
 
 export interface EnemySlot {
@@ -150,7 +170,8 @@ export interface EnemySlot {
   armorBps: number;
   radiusFx: number;
   contactDamageSub: number;
-  salvageValue: number;
+  /** Bonus Score paid on death (every reward yield is pure Score in v0.7). */
+  scoreValue: number;
   capacitorValue: number;
   score: number;
   explosionSize: ExplosionSize;
@@ -164,30 +185,32 @@ export interface EnemySlot {
   burnPilot: 0 | 1;
   coopOnly: boolean;
   isBossAdd: boolean;
-  /** v0.4 Elite stage mini-boss flag (used for mid-screen hold on sea_drift / rail). */
+  /** Elite stage mini-boss flag (used for mid-screen hold on sea_drift / rail). */
   isMiniBoss: boolean;
   guaranteedDrop: GuaranteedDropKind | null;
   medalCount: number;
   stateParam: number;
   lastHitSource: HitSource;
+  /** Pilot whose damage last struck this enemy (`-1` = none / non-pilot source). */
+  lastHitPilot: 0 | 1 | -1;
   shutterOpen: boolean;
-  /** v0.4 Snapshot of boss-core armor lock at tick start (kept separate from turret `shutterOpen`). */
+  /** Snapshot of boss-core armor lock at tick start (kept separate from turret `shutterOpen`). */
   coreArmoredAtTickStart: boolean;
-  /** v0.6 Spline flight path key (built-in `FlightPathId` or sector `'custom:N'`); `''` when not on a spline. */
+  /** Spline flight path key (built-in `FlightPathId` or sector `'custom:N'`); `''` when not on a spline. */
   splinePathKey: string;
-  /** v0.6 Current spline leg index (clamped to the last leg once the path completes). */
+  /** Current spline leg index (clamped to the last leg once the path completes). */
   splineStepIdx: number;
-  /** v0.6 Ticks spent on the current spline leg. */
+  /** Ticks spent on the current spline leg. */
   splineStepTicks: number;
-  /** v0.6 Weapon gate for `path: 'spline'`: false while the active leg is authored `fireActive: false`. */
+  /** Weapon gate for `path: 'spline'`: false while the active leg is authored `fireActive: false`. */
   splineFireActive: boolean;
-  /** v0.6 Squadron formation id (`0` = untracked). */
+  /** Squadron formation id (`0` = untracked). */
   formationId: number;
-  /** v0.6 Bonus drop paid by the Squadron-Wipe when every formation member is destroyed by the player. */
+  /** Bonus drop paid by the Squadron-Wipe when every formation member is destroyed by the player. */
   formationDrop: GuaranteedDropKind | null;
-  /** v0.6 Linked-turret mount: `uid` of the parent hull this slot is welded to (`-1` = free-flying). */
+  /** Linked-turret mount: `uid` of the parent hull this slot is welded to (`-1` = free-flying). */
   parentEnemyUid: number;
-  /** v0.6 Linked-turret mount: fixed offset from the parent hull position (Q24.8). */
+  /** Linked-turret mount: fixed offset from the parent hull position (Q24.8). */
   mountOffsetXFx: number;
   mountOffsetYFx: number;
 }
@@ -218,9 +241,9 @@ export interface HazardSlot {
   maxTicks: number;
   tickInterval: number;
   budgetRemainingSub: number;
-  /** v0.4 Non-zero while hazard is in its telegraph warning phase before dealing damage/effects. */
+  /** Non-zero while hazard is in its telegraph warning phase before dealing damage/effects. */
   telegraphTicks: number;
-  /** v0.4 Footprint geometry (`'circle'` uses `radiusFx`; `'rect'` uses `halfWFx`/`halfHFx`). */
+  /** Footprint geometry (`'circle'` uses `radiusFx`; `'rect'` uses `halfWFx`/`halfHFx`). */
   shape: HazardShape;
   halfWFx: number;
   halfHFx: number;
@@ -261,7 +284,6 @@ export const PLAYER_SHOT_DEFAULTS = {
   uid: 0,
   pilot: 0,
   weaponId: 'wpn_spread',
-  evolutionId: null,
   weaponLevel: 1,
   x: 0,
   y: 0,
@@ -279,21 +301,34 @@ export const PLAYER_SHOT_DEFAULTS = {
   maxAgeTicks: 0,
   rangeFx: 0,
   hardRangeCapFx: 0,
-  isWingman: false,
   isShrapnel: false,
   isBombShrapnel: false,
-  isArc: false,
   ordnanceBreaker: false,
+  isInterceptor: false,
   homingTargetUid: -1,
   retargetTimerTicks: 0,
   turnRateAng: 0,
   angleAng: 0,
   armorPenBps: 0,
   ricochetRemaining: 0,
-  isSuperCrown: false,
   shotClass: 0,
   tendrilIdx: -1,
-  hammerFlags: 0,
+  upgradeMask: 0,
+  genDepth: 0,
+  shotBehavior: 0,
+  fuseMode: 0,
+  fuseTicksRemaining: 0,
+  fuseTriggerRadiusFx: 0,
+  fusePayloadKind: 0,
+  anchorState: 0,
+  anchorTicksRemaining: 0,
+  anchorPulseInterval: 0,
+  anchorPulseTimer: 0,
+  anchorRadiusFx: 0,
+  orbitRadiusFx: 0,
+  orbitAngleAng: 0,
+  orbitAngVelAng: 0,
+  spawnedTick: 0,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;
 
 export const ENEMY_DEFAULTS = {
@@ -311,7 +346,7 @@ export const ENEMY_DEFAULTS = {
   armorBps: 0,
   radiusFx: 0,
   contactDamageSub: 0,
-  salvageValue: 0,
+  scoreValue: 0,
   capacitorValue: 0,
   score: 0,
   explosionSize: 'small',
@@ -330,6 +365,7 @@ export const ENEMY_DEFAULTS = {
   medalCount: 0,
   stateParam: 0,
   lastHitSource: 'none',
+  lastHitPilot: -1,
   shutterOpen: true,
   coreArmoredAtTickStart: false,
   splinePathKey: '',
@@ -392,46 +428,78 @@ export interface PoolHost {
 }
 
 type Defaults<S> = Readonly<Record<keyof S, unknown>>;
+type Keys<S extends object> = readonly (keyof S & string)[];
 
 function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
 }
 
-function freshSlot<S extends object>(defaults: Defaults<S>): S {
-  const slot = { ...defaults } as S;
+/**
+ * `Object.keys(defaults)` cached once at module load per defaults table so every `resetSlot`
+ * (each pool alloc) iterates a frozen key list with zero allocation.
+ */
+function cacheKeys<S extends object>(defaults: Defaults<S>): Keys<S> {
+  return Object.freeze(Object.keys(defaults)) as unknown as Keys<S>;
+}
+
+const ENEMY_BULLET_KEYS = cacheKeys(ENEMY_BULLET_DEFAULTS);
+const PLAYER_SHOT_KEYS = cacheKeys(PLAYER_SHOT_DEFAULTS);
+const ENEMY_KEYS = cacheKeys(ENEMY_DEFAULTS);
+const PICKUP_KEYS = cacheKeys(PICKUP_DEFAULTS);
+const HAZARD_KEYS = cacheKeys(HAZARD_DEFAULTS);
+
+interface KeyedDefaults<S extends object> {
+  readonly defaults: Defaults<S>;
+  readonly keys: Keys<S>;
+  /** Defaults-table keys whose value is an array (every slot owns a fresh, empty instance). */
+  readonly arrayKeys: Keys<S>;
+}
+
+function tableOf<S extends object>(defaults: Defaults<S>, keys: Keys<S>): KeyedDefaults<S> {
+  const arrayKeys = keys.filter((key) => Array.isArray((defaults as Record<string, unknown>)[key])) as unknown as Keys<S>;
+  return { defaults, keys, arrayKeys };
+}
+
+const ENEMY_BULLET_TABLE: KeyedDefaults<EnemyBulletSlot> = tableOf(ENEMY_BULLET_DEFAULTS, ENEMY_BULLET_KEYS);
+const PLAYER_SHOT_TABLE: KeyedDefaults<PlayerShotSlot> = tableOf(PLAYER_SHOT_DEFAULTS, PLAYER_SHOT_KEYS);
+const ENEMY_TABLE: KeyedDefaults<EnemySlot> = tableOf(ENEMY_DEFAULTS, ENEMY_KEYS);
+const PICKUP_TABLE: KeyedDefaults<PickupSlot> = tableOf(PICKUP_DEFAULTS, PICKUP_KEYS);
+const HAZARD_TABLE: KeyedDefaults<HazardSlot> = tableOf(HAZARD_DEFAULTS, HAZARD_KEYS);
+
+function freshSlot<S extends object>(table: KeyedDefaults<S>): S {
+  const slot = { ...table.defaults } as S & { active: boolean };
   const target = slot as unknown as Record<string, unknown>;
-  const src = defaults as Record<string, unknown>;
-  for (const key of Object.keys(defaults)) {
-    if (Array.isArray(src[key])) target[key] = [];
-  }
-  (slot as { active: boolean }).active = false;
+  for (const key of table.arrayKeys) target[key] = [];
+  slot.active = false;
   return slot;
 }
 
 /** Full reset from the defaults table; array fields are truncated, never re-allocated. */
-function resetSlot<S extends object>(slot: S, defaults: Defaults<S>): void {
+function resetSlot<S extends object>(slot: S, table: KeyedDefaults<S>): void {
   const target = slot as unknown as Record<string, unknown>;
-  const src = defaults as Record<string, unknown>;
-  for (const key of Object.keys(defaults)) {
+  const src = table.defaults as Record<string, unknown>;
+  const keys = table.keys;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i] as string;
     const d = src[key];
     if (Array.isArray(d)) (target[key] as unknown[]).length = 0;
     else target[key] = d;
   }
 }
 
-function createSlots<S extends object>(capacity: number, defaults: Defaults<S>): S[] {
+function createSlots<S extends object>(capacity: number, table: KeyedDefaults<S>): S[] {
   const slots: S[] = [];
-  for (let i = 0; i < capacity; i++) slots.push(freshSlot(defaults));
+  for (let i = 0; i < capacity; i++) slots.push(freshSlot(table));
   return slots;
 }
 
 export function createPools(): SimPools {
   return {
-    enemyBullets: createSlots<EnemyBulletSlot>(MAX_ENEMY_BULLETS, ENEMY_BULLET_DEFAULTS),
-    playerShots: createSlots<PlayerShotSlot>(MAX_PLAYER_SHOTS, PLAYER_SHOT_DEFAULTS),
-    enemies: createSlots<EnemySlot>(MAX_ENEMIES, ENEMY_DEFAULTS),
-    pickups: createSlots<PickupSlot>(MAX_PICKUPS, PICKUP_DEFAULTS),
-    hazards: createSlots<HazardSlot>(MAX_HAZARDS, HAZARD_DEFAULTS),
+    enemyBullets: createSlots<EnemyBulletSlot>(MAX_ENEMY_BULLETS, ENEMY_BULLET_TABLE),
+    playerShots: createSlots<PlayerShotSlot>(MAX_PLAYER_SHOTS, PLAYER_SHOT_TABLE),
+    enemies: createSlots<EnemySlot>(MAX_ENEMIES, ENEMY_TABLE),
+    pickups: createSlots<PickupSlot>(MAX_PICKUPS, PICKUP_TABLE),
+    hazards: createSlots<HazardSlot>(MAX_HAZARDS, HAZARD_TABLE),
   };
 }
 
@@ -450,11 +518,11 @@ function findFree(pool: readonly { active: boolean }[], from: number, to: number
 function claim<S extends { active: boolean; uid: number }>(
   host: PoolHost,
   pool: readonly S[],
-  defaults: Defaults<S>,
+  table: KeyedDefaults<S>,
   index: number,
 ): number {
   const slot = at(pool, index);
-  resetSlot(slot, defaults);
+  resetSlot(slot, table);
   slot.uid = host.nextUid;
   host.nextUid = host.nextUid + 1;
   return index;
@@ -463,12 +531,12 @@ function claim<S extends { active: boolean; uid: number }>(
 function allocRange<S extends { active: boolean; uid: number }>(
   host: PoolHost,
   pool: readonly S[],
-  defaults: Defaults<S>,
+  table: KeyedDefaults<S>,
   from: number,
   to: number,
 ): number {
   const index = findFree(pool, from, to);
-  return index === -1 ? -1 : claim(host, pool, defaults, index);
+  return index === -1 ? -1 : claim(host, pool, table, index);
 }
 
 function isRecyclableBullet(slot: EnemyBulletSlot): boolean {
@@ -514,7 +582,7 @@ export function allocEnemyBullet(host: PoolHost): number {
     chosen = oldest;
   }
 
-  const index = claim(host, pool, ENEMY_BULLET_DEFAULTS, chosen);
+  const index = claim(host, pool, ENEMY_BULLET_TABLE, chosen);
   host.bulletAllocCursor = chosen + 1 < len ? chosen + 1 : 0;
 
   let activeCount = len;
@@ -530,27 +598,27 @@ export function allocEnemyBullet(host: PoolHost): number {
 
 export function allocPlayerShot(host: PoolHost): number {
   const pool = host.pools.playerShots;
-  return allocRange(host, pool, PLAYER_SHOT_DEFAULTS, 0, pool.length);
+  return allocRange(host, pool, PLAYER_SHOT_TABLE, 0, pool.length);
 }
 
 /** Normal spawns: slots `BOSS_RESERVED_SLOTS..MAX_ENEMIES-1` only. */
 export function allocEnemy(host: PoolHost): number {
   const pool = host.pools.enemies;
-  return allocRange(host, pool, ENEMY_DEFAULTS, BOSS_RESERVED_SLOTS, pool.length);
+  return allocRange(host, pool, ENEMY_TABLE, BOSS_RESERVED_SLOTS, pool.length);
 }
 
 /** Boss parts: slots `0..BOSS_RESERVED_SLOTS-1` only. */
 export function allocBossEnemy(host: PoolHost): number {
   const pool = host.pools.enemies;
-  return allocRange(host, pool, ENEMY_DEFAULTS, 0, BOSS_RESERVED_SLOTS);
+  return allocRange(host, pool, ENEMY_TABLE, 0, BOSS_RESERVED_SLOTS);
 }
 
 export function allocPickup(host: PoolHost): number {
   const pool = host.pools.pickups;
-  return allocRange(host, pool, PICKUP_DEFAULTS, 0, pool.length);
+  return allocRange(host, pool, PICKUP_TABLE, 0, pool.length);
 }
 
 export function allocHazard(host: PoolHost): number {
   const pool = host.pools.hazards;
-  return allocRange(host, pool, HAZARD_DEFAULTS, 0, pool.length);
+  return allocRange(host, pool, HAZARD_TABLE, 0, pool.length);
 }

@@ -8,9 +8,10 @@
  *   - 8-bay inline SWAP (atomic shield/bomb clamps, cooldowns untouched, cancel / skip),
  *   - E1 per-pilot reroll isolation + Full Dismantle team credit, co-op `DownedBeacon` / `SittingOut` rules,
  *   - exhaustive R3 survival sweep over every eligible module subset of ≤ 8 bays for all 5 planes,
- *   - Doctrine Kit & Boss Practice tick-0 injection, dark-launch + integer purity of the engine module.
+ *   - Doctrine Kit & Boss Practice tick-0 injection + integer purity of the engine module (wired live in Wave 3.1A:
+ *     `state/world.ts`, `systems/boss.ts` and `systems/progression.ts` all import the engine).
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -262,16 +263,6 @@ function maskReachableBuilds(weaponId: WeaponId): Set<number> {
   };
   walk(0, 0);
   return builds;
-}
-
-function listTsFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir)) {
-    const full = path.join(dir, entry);
-    if (statSync(full).isDirectory()) out.push(...listTsFiles(full));
-    else if (entry.endsWith('.ts') && !entry.endsWith('.d.ts')) out.push(full);
-  }
-  return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1073,10 +1064,10 @@ describe('Refit Bay — tick-0 injection', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* Empty states, dark launch & integer purity                          */
+/* Empty states & integer purity                                       */
 /* ------------------------------------------------------------------ */
 
-describe('Refit Bay — empty states, dark launch & integer purity', () => {
+describe('Refit Bay — empty states & integer purity', () => {
   it('empty states match the v07SimTypes contract', () => {
     expect(createEmptyPilotRefitState()).toEqual({
       slotQueue: [],
@@ -1133,14 +1124,5 @@ describe('Refit Bay — empty states, dark launch & integer purity', () => {
     visit(sf);
     expect(violations).toEqual([]);
     expect(contentImports).toEqual(['@content/doctrineKits', '@content/systemModules', '@content/types', '@content/v07SimTypes', '@content/weaponPlanes', '@content/weaponUpgrades']);
-  });
-
-  it('is dark-launched: nothing in src/ outside the Seat 1C file imports systems/refitOffer', () => {
-    const importers: string[] = [];
-    for (const file of listTsFiles(path.join(ROOT, 'src'))) {
-      if (file === path.join(ROOT, 'src', 'sim', 'systems', 'refitOffer.ts')) continue;
-      if (/from\s+['"][^'"]*\/refitOffer['"]/.test(readFileSync(file, 'utf8'))) importers.push(path.relative(ROOT, file));
-    }
-    expect(importers).toEqual([]);
   });
 });

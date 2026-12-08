@@ -18,12 +18,11 @@ import type {
   EnemyPathKind,
   LinkedTurretMountDef,
   ScrollSpawnEventDef,
-  SectorId,
   SegmentDef,
   SpawnEventDef,
 } from '@content/types';
 import { resolveSectorDef } from '@content/types';
-import { resolveFlightPath, type SplinePathDef, type SplineStepDef } from '@content/flightPaths';
+import type { SplinePathDef, SplineStepDef } from '@content/flightPaths';
 import { FX_SCALE, PLAYFIELD_H_FX, PLAYFIELD_W_FX, SCROLL_BASE_FX, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import {
   FX_INV_SQRT2,
@@ -41,7 +40,6 @@ import { hash32 } from '@sim/math/rng';
 import { pushEvent } from '../state/events';
 import { allocEnemy, freeSlot, type EnemySlot } from '../state/pools';
 import type { FormationSlot, TimelineState, WorldState } from '../state/world';
-import { applyMirrorStartBonuses, ensureDropInDraftsStarted, mirrorHasVanguardDrop } from './progression';
 
 /** Filler sub-waves give up waiting for stragglers this long after their last spawn. */
 const ELASTIC_FILLER_TIMEOUT_TICKS = 240;
@@ -142,8 +140,8 @@ export function initSectorTimeline(
   const sectorDef = resolveSectorDef(registry, sectorId);
   const segments = sectorDef.segments;
   const clampedStart = segments.length > 0 ? clampInt(startSegmentIndex, 0, segments.length - 1) : 0;
-  // Classic ids ride the core-typed `TimelineState.sectorId` (see its doc comment).
-  t.sectorId = sectorId as SectorId;
+  // Classic ids are first-class `CampaignSectorId`s; every lookup goes through `resolveSectorDef`.
+  t.sectorId = sectorId;
   t.sectorIndex = sectorIndex;
   // Stage-local terrain origin: every stage (and every checkpoint inside it) measures scroll from this offset.
   t.sectorStartScrollPxFx = t.totalScrollPxFx;
@@ -156,7 +154,7 @@ export function initSectorTimeline(
   enterSegment(world, registry, clampedStart);
 
   // Deterministic runway takeoff intro (e.g. Classic Stage 1 rollout from under hangar blast wall).
-  const intro = clampedStart === 0 && world.rules.kind !== 'boss_practice' ? sectorDef.takeoffIntro : undefined;
+  const intro = clampedStart === 0 && world.rules.runKind !== 'boss_practice' ? sectorDef.takeoffIntro : undefined;
   if (intro !== undefined && intro.totalTicks > 0) {
     t.takeoffTotalTicks = intro.totalTicks;
     t.takeoffTicksRemaining = intro.totalTicks;
@@ -170,25 +168,6 @@ export function initSectorTimeline(
   } else {
     t.takeoffTotalTicks = 0;
     t.takeoffTicksRemaining = 0;
-  }
-
-  // Apply Mirror start-of-sortie bonuses (reserve lives, shared rerolls) once at tick 0.
-  if (world.tick === 0) {
-    applyMirrorStartBonuses(world);
-    const hasInitialQueue = (world.rules.initialDraftQueue?.length ?? 0) > 0;
-    const hasVanguard = world.rules.kind === 'campaign' && clampedStart === 0 && !t.isBossSegment && mirrorHasVanguardDrop(world);
-    if (hasInitialQueue || hasVanguard) {
-      ensureDropInDraftsStarted(world, registry);
-    } else if (world.rules.kind === 'drop_in') {
-      if (clampedStart === 0 && !t.isBossSegment) {
-        ensureDropInDraftsStarted(world, registry);
-      } else {
-        world.retrofitOffer.active = false;
-        world.retrofitOffer.draftTotal = 0;
-        world.retrofitOffer.pendingDrafts = 0;
-        if (world.phase === 'RetrofitOffer') world.phase = 'Playing';
-      }
-    }
   }
 }
 
@@ -386,7 +365,7 @@ function initEnemyStats(e: EnemySlot, def: EnemyDef, hpScaleBps: number): void {
   e.armorBps = def.armorBps;
   e.radiusFx = def.hitboxRadiusFx;
   e.contactDamageSub = def.contactDamageSub;
-  e.salvageValue = def.salvageValue;
+  e.scoreValue = def.bonusScore;
   e.capacitorValue = def.capacitorValue;
   e.score = def.score;
   e.explosionSize = def.explosionSize;
@@ -400,6 +379,23 @@ function initEnemyStats(e: EnemySlot, def: EnemyDef, hpScaleBps: number): void {
 /** Resolves a sector's spline library (built-ins plus the sector's own `'custom:N'` paths). */
 export function sectorCustomFlightPaths(registry: ContentRegistry, sectorId: CampaignSectorId): readonly SplinePathDef[] | undefined {
   return resolveSectorDef(registry, sectorId).customFlightPaths;
+}
+
+const CUSTOM_PATH_PREFIX = 'custom:';
+const CUSTOM_INDEX_PATTERN = /^\d+$/;
+
+/**
+ * Spline reference resolution through the hashed registry: named built-in ids hit
+ * `registry.flightPaths`, `'custom:N'` indexes the sector's own `customFlightPaths`.
+ * Out-of-range, malformed, or unknown references resolve to `undefined`.
+ */
+export function resolveSplinePath(registry: ContentRegistry, sectorId: CampaignSectorId, id: string): SplinePathDef | undefined {
+  if (!id.startsWith(CUSTOM_PATH_PREFIX)) {
+    return Object.prototype.hasOwnProperty.call(registry.flightPaths, id) ? registry.flightPaths[id as keyof typeof registry.flightPaths] : undefined;
+  }
+  const key = id.slice(CUSTOM_PATH_PREFIX.length);
+  if (!CUSTOM_INDEX_PATTERN.test(key)) return undefined;
+  return sectorCustomFlightPaths(registry, sectorId)?.[Number(key)];
 }
 
 /**
@@ -456,7 +452,7 @@ export function spawnEnemyFromEvent(
     return;
   }
   const e = world.pools.enemies[index] as EnemySlot;
-  const spline = ev.path === 'spline' ? resolveFlightPath(ev.splineId ?? '', sectorCustomFlightPaths(registry, world.timeline.sectorId)) : undefined;
+  const spline = ev.path === 'spline' ? resolveSplinePath(registry, world.timeline.sectorId, ev.splineId ?? '') : undefined;
   e.enemyId = ev.enemyId;
   initEnemyStats(e, def, ev.hpScaleBps);
   if (ev.isMiniBoss === true) {
@@ -481,11 +477,11 @@ export function spawnEnemyFromEvent(
   e.y = y;
   e.spawnX = x;
   e.spawnY = y;
-  // Co-op-only escorts are pressure, never payout: 0 Salvage and 0 Capacitor.
+  // Co-op-only escorts are pressure, never payout: 0 Score and 0 Capacitor.
   e.coopOnly = ev.coopOnly === true;
   e.isMiniBoss = ev.isMiniBoss === true;
   if (e.coopOnly) {
-    e.salvageValue = 0;
+    e.scoreValue = 0;
     e.capacitorValue = 0;
   }
   if (ev.guaranteedDrop !== undefined) e.guaranteedDrop = ev.guaranteedDrop;
@@ -530,10 +526,10 @@ function spawnLinkedTurrets(
     initEnemyStats(turret, def, mount.hpScaleBps ?? hpScaleBps);
     turret.layer = parent.layer;
     turret.path = parent.path;
-    // A co-op-only hull's pods are pressure too: zero Salvage / Capacitor, never a payout.
+    // A co-op-only hull's pods are pressure too: zero Score / Capacitor, never a payout.
     turret.coopOnly = parent.coopOnly;
     if (turret.coopOnly) {
-      turret.salvageValue = 0;
+      turret.scoreValue = 0;
       turret.capacitorValue = 0;
     }
     turret.parentEnemyUid = parent.uid;
@@ -760,7 +756,7 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
     t.elasticSubWaveIndex === 0 &&
     !t.isBossSegment &&
     seg.kind !== 'boss' &&
-    world.rules.kind !== 'boss_practice' &&
+    world.rules.runKind !== 'boss_practice' &&
     (isFirstTakeoffTick || isFirstNormalTick)
   ) {
     const startEv = pushEvent(world.events, 'sector_start', world.tick);

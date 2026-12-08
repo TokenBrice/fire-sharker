@@ -11,10 +11,9 @@
  */
 import { ColorMatrixFilter } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
+import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import { FX_SCALE } from '@sim/constants';
-import type { ResolvedPilotLoadout } from '@content/types';
 import { createWorldState, type WorldState } from '@sim/state/world';
 import { BIOME_IDS, BIOME_THEMES } from '@render/biomes';
 import {
@@ -277,44 +276,19 @@ describe('WT3A — glProbe silent WebGL2 capability & shader compilation probe',
 });
 
 describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
-  const TEST_LOADOUT: ResolvedPilotLoadout = {
-    ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-    airframeId: 'chassis_balanced',
-    primaryWeaponId: 'wpn_spread',
-    primaryEvolutionId: null,
-    secondaryWeaponId: 'wpn_flame',
-    secondaryEvolutionId: null,
-    shieldCore: null,
-    wingman: null,
-    ordnance: null,
-    avionics: null,
-    weaponMasteryBps: 0,
-    verticalDpsBonusBps: 0,
-    capacitorRateBonusBps: 0,
-    maxShieldCharges: 1,
-    startingBombs: 2,
-    maxBombs: 5,
-    moveSpeedFx: 640,
-    focusSpeedFx: 320,
-    swapRampTicks: 15,
-    avionicsCooldownTicks: 0,
-    bombBossDamageCapSub: 60_000,
-    empBulletCap: 50,
-    shatterLockoutTicks: 180,
-    flags: 0,
-  };
 
   function makeTestWorld(mode: 'solo' | 'coop', runSeed: number): WorldState {
     return createWorldState({
-      contentHash: 0,
-      runSeed,
-      mode,
-      sectorId: 'sec_1_emerald_foothills',
+      ...createV07WorldInit({
+        contentHash: 0,
+        seed: runSeed,
+        mode,
+        sectorId: 'sec_1_emerald_foothills',
+        weapons: ['wpn_spread', 'wpn_spread'],
+        startWeaponLevel: 2,
+        initialAutofire: [false, false],
+      }),
       sectorIndex: 0,
-      loadouts: [TEST_LOADOUT, TEST_LOADOUT],
-      startWeaponLevel: 2,
-      initialAutofire: [false, false],
-      initialRerolls: [0, 0],
     });
   }
 
@@ -489,7 +463,7 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
       s.prevY = s.y;
       s.originX = 80 * FX_SCALE;
       s.originY = 220 * FX_SCALE;
-      s.isWingman = false;
+      s.isInterceptor = false;
       s.isShrapnel = false;
     }
     for (let i = 12; i < 20; i++) {
@@ -503,7 +477,7 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
       s.prevY = s.y;
       s.originX = 190 * FX_SCALE;
       s.originY = 230 * FX_SCALE;
-      s.isWingman = false;
+      s.isInterceptor = false;
       s.isShrapnel = false;
     }
 

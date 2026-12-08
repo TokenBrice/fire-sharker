@@ -1,30 +1,33 @@
 /**
- * Fire Sharker v1.0 — Reusable deterministic Campaign AI bots (`campaignBots.ts`).
+ * Fire Sharker v0.7 — Reusable deterministic Campaign AI bots (`campaignBots.ts`).
  *
  * Pure-integer policies over `WorldState` (zero `Math.random`, zero wall clock) supporting:
- *  - Any single sector (`sec_1` .. `sec_4`+) OR continuous multi-sector Campaigns
- *  - Solo 1P and Simultaneous 2P Co-op (`mode: 'coop'`)
+ *  - Any single Core or Classic sector OR continuous multi-sector Campaigns
+ *  - Solo 1P and Simultaneous 2P Co-op (`mode: 'coop'`), one weapon-bound aircraft per pilot
+ *  - Per-pilot resolved `combatStats` (every hitbox / speed read goes through `@sim/state/pilotStats`)
+ *  - The deterministic Refit Bay (`refitOffer`): Overhaul → Module → inline SWAP auto-picked
+ *    through the replay-safe `applyDraftCommandToWorld`
  *  - Oriented capsule beams (both active & telegraphing beams via `fxSegmentHitsCircle`)
  *  - Multi-core bosses (`isBossCoreUid` + independent `armorGroup` dismantling)
  *  - Rail bosses (`rail_traverse`), twin-orbit bosses (`twin_orbit`), and shutter bunkers
  */
+import type { DoctrineKitId } from '@content/doctrineKits';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
-import type { PilotLoadout, RetrofitCommand, RunMode } from '@content/saveTypes';
 import {
-  DEFAULT_RUN_RULES,
   getWeaponTier,
-  type BlueprintId,
-  type BossId,
-  type RunRules,
+  isClassicSectorId,
+  resolveSectorDef,
+  type CampaignSectorId,
+  type ClassicSectorId,
+  type ContentRegistry,
   type SectorId,
   type WeaponId,
   type WeaponLevel,
 } from '@content/types';
+import type { DraftCommand, LaunchRunSpecV4, PracticeBuildSnapshot, V07RunKind, V07RunMode } from '@content/v07SimTypes';
 import {
-  BOMB_BOSS_DAMAGE_CAP_SUB,
   BOSS_RESERVED_SLOTS,
-  MAX_WEAPON_LEVEL,
-  PLAYER_HITBOX_R_FX,
+  CHILL_SPEED_BPS,
   PLAYER_MAX_X_FX,
   PLAYER_MAX_Y_FX,
   PLAYER_MIN_X_FX,
@@ -44,17 +47,31 @@ import {
   fxSin,
   maxInt,
   minInt,
+  scaleBps,
 } from '@sim/math/fixed';
 import {
   ReplayRecorder,
   encodeReplayJson,
-  type ReplayFileV3,
+  replayHeaderFromLaunchSpec,
+  type ReplayFileV4,
 } from '@sim/replay';
 import type { EnemySlot, PickupSlot } from '@sim/state/pools';
-import { computeStateHash, createWorldState, INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
-import { stepWorld } from '@sim/step';
+import { effectiveMoveSpeedFx, pilotHitboxRadiusFx } from '@sim/state/pilotStats';
+import {
+  campaignSectorIndexOf,
+  computeStateHash,
+  createWorldState,
+  DEFAULT_WORLD_RULES,
+  INPUT_BIT,
+  worldInitFromLaunchSpec,
+  type PlayerState,
+  type WorldInitOptions,
+  type WorldRules,
+  type WorldState,
+} from '@sim/state/world';
+import { stepWorld, type StepOptions } from '@sim/step';
 import { isBossCoreUid } from '@sim/systems/boss';
-import { applyRetrofitCommand, resolvePlayerLoadout } from '@sim/systems/progression';
+import { applyDraftCommandToWorld } from '@sim/systems/progression';
 import { initSectorTimeline } from '@sim/systems/timeline';
 
 /* ------------------------------------------------------------------ */
@@ -64,7 +81,7 @@ import { initSectorTimeline } from '@sim/systems/timeline';
 export type CampaignBotStyle = 'baseline' | 'mastered';
 
 export interface SectorRunTelemetry {
-  readonly sectorId: SectorId;
+  readonly sectorId: CampaignSectorId;
   readonly sectorIndex: number;
   readonly startTick: number;
   readonly endTick: number;
@@ -76,25 +93,33 @@ export interface SectorRunTelemetry {
   readonly fullDismantled: boolean;
   readonly destroyedHardpoints: number;
   readonly totalHardpoints: number;
-  readonly powerRetentionUsedAtEnd: boolean;
+  /** Banked Score (`economy.score`) when the sortie left the sector. */
+  readonly scoreAtEnd: number;
 }
 
 export interface CampaignRunOptions {
   readonly style: CampaignBotStyle;
   readonly seed: number;
-  readonly startSectorId: SectorId;
+  readonly startSectorId: CampaignSectorId;
+  /** Registry the sortie plays against (defaults to `CONTENT_REGISTRY`); also derives the pilot stats. */
+  readonly registry?: ContentRegistry | undefined;
   /** Inclusive final sector index; defaults to `startSectorIndex` (single sector). */
-  readonly maxSectorIndex?: number;
-  readonly mode?: RunMode;
-  readonly p1WeaponId?: WeaponId;
-  readonly p2WeaponId?: WeaponId;
-  readonly p1Loadout?: PilotLoadout;
-  readonly p2Loadout?: PilotLoadout;
-  readonly startWeaponLevel?: WeaponLevel;
-  readonly rules?: Partial<RunRules>;
-  readonly alreadyUnlockedBlueprints?: readonly BlueprintId[];
-  readonly alreadyClearedBossIds?: readonly BossId[];
-  readonly maxTicks?: number;
+  readonly maxSectorIndex?: number | undefined;
+  readonly mode?: V07RunMode | undefined;
+  readonly p1WeaponId?: WeaponId | undefined;
+  /** P2 plane; only launched in `coop` (defaults to the P1 plane). */
+  readonly p2WeaponId?: WeaponId | undefined;
+  readonly startWeaponLevel?: WeaponLevel | undefined;
+  readonly threatRank?: number | undefined;
+  /** No Refits, P-levels only, `ARCADE_PURE_BOSS_HP_BPS`. */
+  readonly arcadePure?: boolean | undefined;
+  /** Per-pilot Doctrine Kit injected at tick 0 (Drop-In / Boss Practice). */
+  readonly doctrineKits?: readonly [DoctrineKitId | null, DoctrineKitId | null] | undefined;
+  /** Boss Practice "My Last Build" per pilot (wins over the kit). */
+  readonly practiceSnapshot?: readonly [PracticeBuildSnapshot | null, PracticeBuildSnapshot | null] | undefined;
+  /** Overrides applied on top of the launch-spec-derived `WorldRules` (e.g. `runKind`, `maxWeaponLevel`). */
+  readonly rules?: Partial<WorldRules> | undefined;
+  readonly maxTicks?: number | undefined;
 }
 
 export interface CampaignRunResult {
@@ -105,56 +130,164 @@ export interface CampaignRunResult {
   readonly stateHash: number;
   readonly totalShatters: number;
   readonly sectors: readonly SectorRunTelemetry[];
-  readonly retrofitCommands: readonly RetrofitCommand[];
+  /** Every Refit Bay command the bot applied, in replay order. */
+  readonly draftCommands: readonly DraftCommand[];
 }
 
 /* ------------------------------------------------------------------ */
-/* World factory                                                       */
+/* v0.7 world factory                                                  */
 /* ------------------------------------------------------------------ */
 
-const EMPTY_MODULES = { shield_core: null, wingman: null, ordnance: null, avionics: null } as const;
+export interface V07WorldInitOptions {
+  readonly seed: number;
+  readonly sectorId: CampaignSectorId;
+  /** Registry the sortie plays against (defaults to `CONTENT_REGISTRY`); feeds `derivePilotStats` + tick-0 injection. */
+  readonly registry?: ContentRegistry | undefined;
+  /** P1 (= plane) / optional P2 launch pair (defaults to a solo `wpn_spread`). */
+  readonly weapons?: readonly [WeaponId, WeaponId | null] | undefined;
+  /** Defaults to `'coop'` iff `weapons[1] !== null`. */
+  readonly mode?: V07RunMode | undefined;
+  readonly contentHash?: number | undefined;
+  readonly startWeaponLevel?: WeaponLevel | undefined;
+  /** Inclusive final sector index (defaults to the start sector). */
+  readonly maxSectorIndex?: number | undefined;
+  readonly threatRank?: number | undefined;
+  readonly arcadePure?: boolean | undefined;
+  readonly runKind?: V07RunKind | undefined;
+  readonly doctrineKits?: readonly [DoctrineKitId | null, DoctrineKitId | null] | undefined;
+  readonly practiceSnapshot?: readonly [PracticeBuildSnapshot | null, PracticeBuildSnapshot | null] | undefined;
+  readonly initialAutofire?: readonly [boolean, boolean] | undefined;
+  /** Overrides applied on top of the launch-spec-derived `WorldRules`. */
+  readonly rules?: Partial<WorldRules> | undefined;
+}
 
-export function createStarterPilotLoadout(weaponId: WeaponId): PilotLoadout {
-  return {
-    airframeId: 'chassis_balanced',
-    primaryWeaponId: weaponId,
-    primaryEvolutionId: null,
-    secondaryWeaponId: null,
-    secondaryEvolutionId: null,
-    modules: EMPTY_MODULES,
+/**
+ * Freezes a v0.7 `LaunchRunSpecV4` from crisp bot inputs and resolves it into `WorldInitOptions`
+ * through the canonical `worldInitFromLaunchSpec` (sector index via `campaignSectorIndexOf`, Core /
+ * Classic campaign mode from the id). The same spec feeds the replay recorder through
+ * `launchSpecFromWorldInit`, so a recorded replay rebuilds the identical world.
+ */
+export function createV07WorldInit(opts: V07WorldInitOptions): WorldInitOptions {
+  const registry = opts.registry ?? CONTENT_REGISTRY;
+  const weapons: readonly [WeaponId, WeaponId | null] = opts.weapons ?? ['wpn_spread', null];
+  const sectorIndex = campaignSectorIndexOf(registry, opts.sectorId);
+  const spec: LaunchRunSpecV4 = {
+    seed: opts.seed >>> 0,
+    mode: opts.mode ?? (weapons[1] === null ? 'solo' : 'coop'),
+    campaignMode: isClassicSectorId(opts.sectorId) ? 'classic' : 'core',
+    runKind: opts.runKind ?? 'campaign',
+    weapons,
+    startSectorId: opts.sectorId,
+    startSegmentIndex: 0,
+    maxSectorIndex: opts.maxSectorIndex ?? sectorIndex,
+    startWeaponLevel: opts.startWeaponLevel ?? 1,
+    practicePhase: 1,
+    practiceBossId: null,
+    threatRank: opts.threatRank ?? 0,
+    arcadePure: opts.arcadePure ?? false,
+    doctrineKits: opts.doctrineKits ?? [null, null],
+    practiceSnapshot: opts.practiceSnapshot ?? [null, null],
+    initialAutofire: opts.initialAutofire ?? [false, false],
   };
+  const init = worldInitFromLaunchSpec(spec, registry, opts.contentHash);
+  if (opts.rules === undefined) return init;
+  return { ...init, rules: { ...init.rules, ...opts.rules } };
+}
+
+/** Recovers the frozen `LaunchRunSpecV4` a `createWorldState` input was derived from (replay recorder header). */
+export function launchSpecFromWorldInit(init: WorldInitOptions): LaunchRunSpecV4 {
+  const rules: WorldRules = { ...DEFAULT_WORLD_RULES, ...init.rules };
+  return {
+    seed: init.runSeed >>> 0,
+    mode: init.mode,
+    campaignMode: rules.campaignMode,
+    runKind: rules.runKind,
+    weapons: init.weapons ?? ['wpn_spread', null],
+    startSectorId: init.sectorId,
+    startSegmentIndex: rules.startSegmentIndex,
+    maxSectorIndex: rules.maxSectorIndex,
+    startWeaponLevel: clampInt(init.startWeaponLevel, 1, rules.maxWeaponLevel) as WeaponLevel,
+    practicePhase: rules.practicePhase,
+    practiceBossId: rules.practiceBossId,
+    threatRank: rules.threatRank,
+    arcadePure: rules.arcadePure,
+    doctrineKits: init.doctrineKits ?? [null, null],
+    practiceSnapshot: init.practiceSnapshot ?? [null, null],
+    initialAutofire: init.initialAutofire,
+  };
+}
+
+/** Builds the world from a v0.7 init and enters its start segment (the one place bots call `initSectorTimeline`). */
+export function createWorldFromV07Init(init: WorldInitOptions, registry: ContentRegistry = CONTENT_REGISTRY): WorldState {
+  const world = createWorldState(init);
+  initSectorTimeline(world, init.sectorId, init.sectorIndex, registry, init.rules?.startSegmentIndex ?? 0);
+  return world;
+}
+
+/** `WorldInitOptions` for a bot campaign run (single sector by default, continuous when `maxSectorIndex` is set). */
+export function campaignWorldInit(opts: CampaignRunOptions): WorldInitOptions {
+  const registry = opts.registry ?? CONTENT_REGISTRY;
+  const sectorIndex = campaignSectorIndexOf(registry, opts.startSectorId);
+  const p1WeaponId = opts.p1WeaponId ?? 'wpn_spread';
+  return createV07WorldInit({
+    seed: opts.seed,
+    sectorId: opts.startSectorId,
+    registry,
+    weapons: [p1WeaponId, opts.mode === 'coop' ? (opts.p2WeaponId ?? p1WeaponId) : null],
+    mode: opts.mode,
+    startWeaponLevel: opts.startWeaponLevel,
+    maxSectorIndex: opts.maxSectorIndex ?? sectorIndex,
+    threatRank: opts.threatRank,
+    arcadePure: opts.arcadePure,
+    doctrineKits: opts.doctrineKits,
+    practiceSnapshot: opts.practiceSnapshot,
+    rules: opts.rules,
+  });
 }
 
 export function createCampaignWorld(opts: CampaignRunOptions): WorldState {
-  const mode: RunMode = opts.mode ?? 'solo';
-  const startSectorIndex = maxInt(0, CONTENT_REGISTRY.sectorOrder.indexOf(opts.startSectorId));
-  const maxSectorIndex = opts.maxSectorIndex ?? startSectorIndex;
-  const p1Def = opts.p1Loadout ?? createStarterPilotLoadout(opts.p1WeaponId ?? 'wpn_spread');
-  const p2Def = opts.p2Loadout ?? createStarterPilotLoadout(opts.p2WeaponId ?? opts.p1WeaponId ?? 'wpn_spread');
-  const p1Resolved = resolvePlayerLoadout(p1Def, CONTENT_REGISTRY, { secondaryUnlocked: false, masteryBps: 0 });
-  const p2Resolved =
-    mode === 'coop' ? resolvePlayerLoadout(p2Def, CONTENT_REGISTRY, { secondaryUnlocked: false, masteryBps: 0 }) : null;
-  const rules: RunRules = {
-    ...DEFAULT_RUN_RULES,
-    maxWeaponLevel: MAX_WEAPON_LEVEL,
-    startSectorIndex,
-    maxSectorIndex,
-    ...opts.rules,
-  };
-  const world = createWorldState({
-    contentHash: CONTENT_HASH,
-    runSeed: opts.seed >>> 0,
-    mode,
-    sectorId: opts.startSectorId,
-    sectorIndex: startSectorIndex,
-    loadouts: [p1Resolved, p2Resolved],
-    startWeaponLevel: opts.startWeaponLevel ?? 1,
-    initialAutofire: [false, false],
-    initialRerolls: 0,
-    rules,
-  });
-  initSectorTimeline(world, opts.startSectorId, startSectorIndex, CONTENT_REGISTRY, rules.startSegmentIndex);
-  return world;
+  return createWorldFromV07Init(campaignWorldInit(opts), opts.registry ?? CONTENT_REGISTRY);
+}
+
+/* ------------------------------------------------------------------ */
+/* Deterministic Refit Bay auto-picker                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The bot's deterministic command for `pilot`'s pending Refit Bay step: `pick_0` on Overhaul /
+ * Module / crate steps and `swap_0` inside an inline SWAP (all 8 bays full). `null` when the pilot
+ * has nothing to resolve (bay closed, benched or finished pilot, or an empty Module offer).
+ */
+export function refitPickCommandFor(world: WorldState, pilot: 0 | 1): DraftCommand | null {
+  const offer = world.refitOffer;
+  if (world.phase !== 'RefitOffer' || !offer.active) return null;
+  const p = world.players[pilot];
+  const st = offer.pilots[pilot];
+  if (!p.active || st.slotIndex >= st.slotQueue.length) return null;
+  if (st.pendingSwapModuleId !== null) return { atTick: world.tick, pilot, action: 'swap_0' };
+  const slot = st.slotQueue[st.slotIndex];
+  if ((slot === 'module' || slot === 'crate_module') && st.moduleOptions.length === 0) return null;
+  return { atTick: world.tick, pilot, action: 'pick_0' };
+}
+
+/**
+ * Resolves the open Refit Bay for every pilot with the deterministic bot picks (Overhaul → Module
+ * → SWAP), applying each command through the replay-safe `applyDraftCommandToWorld`. Returns the
+ * applied commands in order (empty when nothing was pending); stops early once a step cannot resolve.
+ */
+export function pickRefitOfferForBot(world: WorldState, registry: ContentRegistry = CONTENT_REGISTRY): DraftCommand[] {
+  const applied: DraftCommand[] = [];
+  while (world.phase === 'RefitOffer' && world.refitOffer.active) {
+    let progressed = false;
+    for (const pilot of [0, 1] as const) {
+      const cmd = refitPickCommandFor(world, pilot);
+      if (cmd === null || !applyDraftCommandToWorld(world, cmd, registry)) continue;
+      applied.push(cmd);
+      progressed = true;
+    }
+    if (!progressed) break;
+  }
+  return applied;
 }
 
 /* ------------------------------------------------------------------ */
@@ -221,14 +354,8 @@ function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
 }
 
-function activeWeaponId(p: PlayerState): WeaponId {
-  return p.activeWeaponSlot === 0
-    ? p.loadout.primaryWeaponId
-    : (p.loadout.secondaryWeaponId ?? p.loadout.primaryWeaponId);
-}
-
-function weaponShotSpeedFx(p: PlayerState): number {
-  const tier = getWeaponTier(CONTENT_REGISTRY.weapons[activeWeaponId(p)], p.weaponLevel);
+function weaponShotSpeedFx(p: PlayerState, registry: ContentRegistry): number {
+  const tier = getWeaponTier(registry.weapons[p.weaponId], p.weaponLevel);
   return tier.emitters[0]?.speedFx ?? SHOT_SPEED_FX;
 }
 
@@ -287,7 +414,15 @@ function distSqPointToSegment(
   return Math.trunc(cx * cx + cy * cy);
 }
 
-function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, minYFx: number = PLAYER_MIN_Y_FX): Danger {
+function evaluateDanger(
+  world: WorldState,
+  p: PlayerState,
+  desiredMask: number,
+  registry: ContentRegistry,
+  minYFx: number = PLAYER_MIN_Y_FX,
+): Danger {
+  // Per-pilot resolved chassis hitbox (`combatStats.hitboxRadiusFx`): every obstacle radius below is centred on it.
+  const hitboxRFx = pilotHitboxRadiusFx(p);
   // Flat point-obstacle rows: x, y, vx, vy, combined hit radius.
   const obs: number[] = [];
   const beams: BeamObstacle[] = [];
@@ -304,19 +439,19 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
         angleAng: b.angleAng,
         angVel: b.beamAngVelAng,
         lengthFx: b.lengthFx,
-        r: PLAYER_HITBOX_R_FX + b.radiusFx,
+        r: hitboxRFx + b.radiusFx,
         telegraphTicks: b.telegraphTicks,
       });
       continue;
     }
     if (b.telegraphTicks > 0) continue;
     if (absInt(b.x - p.x) > EVADE_SCAN_RANGE_FX || absInt(b.y - p.y) > EVADE_SCAN_RANGE_FX) continue;
-    obs.push(b.x, b.y, b.vx, b.vy, PLAYER_HITBOX_R_FX + b.radiusFx);
+    obs.push(b.x, b.y, b.vx, b.vy, hitboxRFx + b.radiusFx);
   }
   for (const e of world.pools.enemies) {
     if (!e.active || e.hpSub <= 0 || e.layer !== 'air') continue;
     if (absInt(e.x - p.x) > EVADE_SCAN_RANGE_FX || absInt(e.y - p.y) > EVADE_SCAN_RANGE_FX) continue;
-    obs.push(e.x, e.y, e.vx, e.vy, PLAYER_HITBOX_R_FX + e.radiusFx);
+    obs.push(e.x, e.y, e.vx, e.vy, hitboxRFx + e.radiusFx);
   }
   for (const h of world.pools.hazards) {
     if (!h.active) continue;
@@ -326,7 +461,7 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
         x: h.x,
         y: h.y,
         shape: h.shape,
-        r: PLAYER_HITBOX_R_FX + h.radiusFx,
+        r: hitboxRFx + h.radiusFx,
         halfW: h.halfWFx,
         halfH: h.halfHFx,
         telegraphTicks: h.telegraphTicks,
@@ -337,7 +472,7 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
         x: h.x,
         y: h.y,
         shape: h.shape,
-        r: PLAYER_HITBOX_R_FX + h.radiusFx,
+        r: hitboxRFx + h.radiusFx,
         halfW: h.halfWFx,
         halfH: h.halfHFx,
         telegraphTicks: h.telegraphTicks,
@@ -346,13 +481,14 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
     }
   }
   const boss = world.boss;
-  const bossDef = boss.active && boss.bossId !== null ? CONTENT_REGISTRY.bosses[boss.bossId] : undefined;
+  const bossDef = boss.active && boss.bossId !== null ? registry.bosses[boss.bossId] : undefined;
   const airBossHullBox = bossDef !== undefined && bossDef.layer === 'air' ? bossDef.hullContactBox : undefined;
   if ((obs.length === 0 && beams.length === 0 && hazards.length === 0 && airBossHullBox === undefined) || p.iFrames >= EVADE_HORIZON_TICKS) {
     return { needEvade: false, doomed: false, dirMask: 0 };
   }
 
-  const speed = p.chillTicks > 0 ? divTrunc(p.loadout.moveSpeedFx * 7, 10) : p.loadout.moveSpeedFx;
+  const moveSpeedFx = effectiveMoveSpeedFx(p);
+  const speed = p.chillTicks > 0 ? scaleBps(moveSpeedFx, CHILL_SPEED_BPS) : moveSpeedFx;
   const diag = fxMul(FX_INV_SQRT2, speed);
   const windX = boss.active && !boss.defeated && !boss.timedOut && boss.windActiveTicks > 0 ? boss.windForceFx : 0;
   const desiredDx = (desiredMask & INPUT_BIT.LEFT) !== 0 ? -1 : (desiredMask & INPUT_BIT.RIGHT) !== 0 ? 1 : 0;
@@ -425,7 +561,7 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
           const bx = nx - px;
           const by = ny - py;
           dSq = bx * bx + by * by;
-          r = PLAYER_HITBOX_R_FX;
+          r = hitboxRFx;
         } else {
           const bx = hz.x - px;
           const by = hz.y - py;
@@ -457,7 +593,7 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
         const bx = nx - px;
         const by = ny - py;
         const dSq = bx * bx + by * by;
-        const r = PLAYER_HITBOX_R_FX;
+        const r = hitboxRFx;
         const slack = dSq - r * r;
         if (slack < minSlack) minSlack = slack;
         const safeR = r + EVADE_SAFE_CLEARANCE_FX + 1_024;
@@ -499,7 +635,7 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
           const bx = nx - endX;
           const by = ny - endY;
           dSq = bx * bx + by * by;
-          r = PLAYER_HITBOX_R_FX;
+          r = hitboxRFx;
         } else {
           const bx = hz.x - endX;
           const by = hz.y - endY;
@@ -609,8 +745,8 @@ const SEA_DRIFT_AMPLITUDE_FX = 3_072;
 const HOVER_TICKS = 240;
 const STRAFE_DURATION_TICKS = 240;
 
-function predictX(p: PlayerState, e: EnemySlot): number {
-  const shotSpeed = maxInt(1, weaponShotSpeedFx(p));
+function predictX(p: PlayerState, e: EnemySlot, registry: ContentRegistry): number {
+  const shotSpeed = maxInt(1, weaponShotSpeedFx(p, registry));
   const travel = clampInt(divTrunc(p.y - e.y, shotSpeed), 0, 60);
   switch (e.path) {
     case 'sine':
@@ -689,7 +825,7 @@ function selectBossTarget(world: WorldState, p: PlayerState, preferHardpoints: b
   return nearestBossPartByX(world, p, (e) => isBossPart(e) && (isBossCoreUid(world.boss, e.uid) || e.shutterOpen));
 }
 
-function baselineAim(world: WorldState, p: PlayerState, carrier: EnemySlot | null): number {
+function baselineAim(world: WorldState, p: PlayerState, carrier: EnemySlot | null, registry: ContentRegistry): number {
   const boss = bossActive(world);
   if (!boss && carrier === null) {
     const pk = catchablePickup(world, p);
@@ -702,15 +838,15 @@ function baselineAim(world: WorldState, p: PlayerState, carrier: EnemySlot | nul
     : carrier ?? nearestEnemy(world, p, enemyOnField);
   if (target === null) return moveTo(p, divTrunc(PLAYFIELD_W_FX, 2), BASELINE_HOLD_Y_FX);
 
-  const bossLeadTicks = clampInt(divTrunc(maxInt(0, p.y - target.y), maxInt(1, weaponShotSpeedFx(p))), 1, 5);
-  let aimX = target.bossPartId !== null ? target.x + world.boss.vx * bossLeadTicks : predictX(p, target);
+  const bossLeadTicks = clampInt(divTrunc(maxInt(0, p.y - target.y), maxInt(1, weaponShotSpeedFx(p, registry))), 1, 5);
+  let aimX = target.bossPartId !== null ? target.x + world.boss.vx * bossLeadTicks : predictX(p, target, registry);
   if (target.bossPartId !== null && !isBossCoreUid(world.boss, target.uid) && target.y < world.boss.y) {
     aimX += target.x >= world.boss.x ? 1_536 : -1_536;
   }
   if (carrier === null && world.tick % BASELINE_STAGE_FIRE_PERIOD_TICKS >= BASELINE_STAGE_FIRE_ON_TICKS && !boss) {
     aimX += fxMul(fxSin((world.tick * 24) & 1023), BASELINE_WEAVE_AMPLITUDE_FX);
   }
-  const flameCapY = activeWeaponId(p) === 'wpn_flame' ? target.y + 42_000 : PLAYER_MAX_Y_FX;
+  const flameCapY = p.weaponId === 'wpn_flame' ? target.y + 42_000 : PLAYER_MAX_Y_FX;
   const holdY =
     target.bossPartId !== null
       ? minInt(flameCapY, maxInt(world.boss.y + BASELINE_BOSS_STANDOFF_FX, target.y + BASELINE_BOSS_STANDOFF_FX))
@@ -720,7 +856,7 @@ function baselineAim(world: WorldState, p: PlayerState, carrier: EnemySlot | nul
   return moveTo(p, clampInt(aimX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), clampInt(holdY, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX), boss ? BOSS_AIM_DEADZONE_FX : AIM_DEADZONE_FX);
 }
 
-function baselinePilotInput(world: WorldState, pilot: 0 | 1): number {
+function baselinePilotInput(world: WorldState, pilot: 0 | 1, registry: ContentRegistry): number {
   const p = world.players[pilot];
   if (!p.active) return 0;
   if (p.status === 'PendingDeathbomb') return p.bombs > 0 ? INPUT_BIT.BOMB : 0;
@@ -730,8 +866,8 @@ function baselinePilotInput(world: WorldState, pilot: 0 | 1): number {
   const firing = boss
     ? world.tick % BASELINE_BOSS_FIRE_PERIOD_TICKS < BASELINE_BOSS_FIRE_ON_TICKS
     : carrier !== null || world.tick % BASELINE_STAGE_FIRE_PERIOD_TICKS < BASELINE_STAGE_FIRE_ON_TICKS;
-  const desired = baselineAim(world, p, carrier);
-  const danger = evaluateDanger(world, p, desired);
+  const desired = baselineAim(world, p, carrier, registry);
+  const danger = evaluateDanger(world, p, desired, registry);
   if (danger.doomed && canBomb(p)) return INPUT_BIT.BOMB;
   if (danger.needEvade) return (firing && !danger.doomed ? INPUT_BIT.FIRE : 0) | danger.dirMask;
   return (firing ? INPUT_BIT.FIRE : 0) | desired;
@@ -754,9 +890,9 @@ const MASTERED_STAGE_DPS_SUB = 16_000;
 
 type StageObjective = { readonly enemy: EnemySlot } | { readonly powerPickup: PickupSlot };
 
-function masteredBossStandpoint(world: WorldState, p: PlayerState, part: EnemySlot): readonly [number, number] {
+function masteredBossStandpoint(world: WorldState, p: PlayerState, part: EnemySlot, registry: ContentRegistry): readonly [number, number] {
   const boss = world.boss;
-  const shotSpeed = maxInt(1, weaponShotSpeedFx(p));
+  const shotSpeed = maxInt(1, weaponShotSpeedFx(p, registry));
   if (isBossCoreUid(boss, part.uid)) {
     const travel = divTrunc(MASTERED_CORE_STANDOFF_FX, shotSpeed);
     return [clampInt(part.x + boss.vx * travel, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), part.y + MASTERED_CORE_STANDOFF_FX];
@@ -784,15 +920,15 @@ function bossBombReady(world: WorldState, p: PlayerState, bombsUsedBeforeBoss: n
     alive += 1;
     minHp = minInt(minHp, slot.hpSub);
   }
-  const bossCap = boss.bossId !== null ? CONTENT_REGISTRY.bosses[boss.bossId].bombDamageCapSub : BOMB_BOSS_DAMAGE_CAP_SUB;
-  return alive === 2 && minHp > divTrunc(bossCap, 2);
+  // `bombDamageCapSub` is the live shared Smart Bomb budget `spawnBoss` derived from the boss def (stage × Arcade-Pure scaled).
+  return alive === 2 && minHp > divTrunc(boss.bombDamageCapSub, 2);
 }
 
-function masteredStageObjective(world: WorldState, p: PlayerState): StageObjective | null {
+function masteredStageObjective(world: WorldState, p: PlayerState, registry: ContentRegistry): StageObjective | null {
   let best: StageObjective | null = null;
   let bestBucket = Number.MAX_SAFE_INTEGER;
   let bestKey = Number.MAX_SAFE_INTEGER;
-  const speed = maxInt(1, p.loadout.moveSpeedFx);
+  const speed = maxInt(1, effectiveMoveSpeedFx(p));
   const consider = (objective: StageObjective, cost: number, deadline: number, carrier: boolean): void => {
     if (deadline <= 0) return;
     const bucket = cost <= deadline || (carrier && divTrunc(cost, 4) <= deadline) ? 0 : 1;
@@ -804,7 +940,7 @@ function masteredStageObjective(world: WorldState, p: PlayerState): StageObjecti
       best = objective;
     }
   };
-  const shotSpeed = maxInt(1, weaponShotSpeedFx(p));
+  const shotSpeed = maxInt(1, weaponShotSpeedFx(p, registry));
   for (const e of world.pools.enemies) {
     if (!enemyOnField(e) || e.bossPartId !== null || e.layer !== 'air') continue;
     const cost =
@@ -836,14 +972,15 @@ function masteredStageObjective(world: WorldState, p: PlayerState): StageObjecti
   return any === null ? null : { enemy: any };
 }
 
-function regrouping(world: WorldState): boolean {
+/** Fixed set pieces end on a timer; resolved through the registry so Classic stages regroup too. */
+function regrouping(world: WorldState, registry: ContentRegistry): boolean {
   const t = world.timeline;
   if (t.segmentKind !== 'fixed_set_piece') return false;
-  const seg = CONTENT_REGISTRY.sectors[t.sectorId].segments[t.segmentIndex];
+  const seg = resolveSectorDef(registry, t.sectorId).segments[t.segmentIndex];
   return seg !== undefined && seg.kind === 'fixed_set_piece' && t.segmentTick >= seg.durationTicks - MASTERED_REGROUP_TICKS;
 }
 
-function masteredAim(world: WorldState, p: PlayerState, pilot: 0 | 1): number {
+function masteredAim(world: WorldState, p: PlayerState, pilot: 0 | 1, registry: ContentRegistry): number {
   if (bossActive(world)) {
     // In 2P co-op, P2 prefers right-side hardpoints/cores while P1 prefers left-side so both hulls melt in parallel!
     let part: EnemySlot | null = null;
@@ -867,32 +1004,32 @@ function masteredAim(world: WorldState, p: PlayerState, pilot: 0 | 1): number {
       part = selectBossTarget(world, p, true);
     }
     if (part === null) return 0;
-    const [tx, ty] = masteredBossStandpoint(world, p, part);
+    const [tx, ty] = masteredBossStandpoint(world, p, part, registry);
     return moveTo(p, tx, ty, BOSS_AIM_DEADZONE_FX);
   }
-  const objective = masteredStageObjective(world, p);
+  const objective = masteredStageObjective(world, p, registry);
   if (objective !== null) {
     if ('powerPickup' in objective) {
       const pk = objective.powerPickup;
       return moveTo(p, pk.x, pk.y > MASTERED_HOLD_Y_FX ? pickupIntercept(pk, MASTERED_PICKUP_MIN_Y_FX) : MASTERED_HOLD_Y_FX);
     }
-    return moveTo(p, predictX(p, objective.enemy), MASTERED_HOLD_Y_FX);
+    return moveTo(p, predictX(p, objective.enemy, registry), MASTERED_HOLD_Y_FX);
   }
-  if (regrouping(world)) return moveTo(p, MASTERED_REGROUP_X_FX, MASTERED_HOLD_Y_FX);
+  if (regrouping(world, registry)) return moveTo(p, MASTERED_REGROUP_X_FX, MASTERED_HOLD_Y_FX);
   const pk = catchablePickup(world, p);
   if (pk !== null) return moveTo(p, pk.x, pickupIntercept(pk, MASTERED_PICKUP_MIN_Y_FX));
   const ground = nearestEnemy(world, p, enemyOnField);
-  if (ground !== null) return moveTo(p, predictX(p, ground), MASTERED_HOLD_Y_FX);
+  if (ground !== null) return moveTo(p, predictX(p, ground, registry), MASTERED_HOLD_Y_FX);
   return moveTo(p, MASTERED_REGROUP_X_FX, MASTERED_HOLD_Y_FX);
 }
 
-function masteredPilotInput(world: WorldState, pilot: 0 | 1, bombsUsedBeforeBoss: number): number {
+function masteredPilotInput(world: WorldState, pilot: 0 | 1, bombsUsedBeforeBoss: number, registry: ContentRegistry): number {
   const p = world.players[pilot];
   if (!p.active) return 0;
   if (p.status === 'PendingDeathbomb') return p.bombs > 0 ? INPUT_BIT.BOMB : 0;
   if (p.status !== 'Alive') return 0;
-  const desired = masteredAim(world, p, pilot);
-  const danger = evaluateDanger(world, p, desired);
+  const desired = masteredAim(world, p, pilot, registry);
+  const danger = evaluateDanger(world, p, desired, registry);
   if (canBomb(p) && (danger.doomed || bossBombReady(world, p, bombsUsedBeforeBoss))) return INPUT_BIT.BOMB;
   if (danger.needEvade) return INPUT_BIT.FIRE | danger.dirMask;
   return INPUT_BIT.FIRE | desired;
@@ -902,27 +1039,34 @@ function masteredPilotInput(world: WorldState, pilot: 0 | 1, bombsUsedBeforeBoss
 /* Public runner                                                       */
 /* ------------------------------------------------------------------ */
 
+/**
+ * One pilot's input mask as a pure function of world state (same world, same mask). `registry`
+ * feeds the aim heuristics (weapon shot speed, boss hull box, set-piece regroup timer) and defaults
+ * to `CONTENT_REGISTRY`; pass the registry the world plays against when it differs.
+ */
 export function campaignBotInput(
   style: CampaignBotStyle,
   world: WorldState,
   pilot: 0 | 1 = 0,
   bombsUsedBeforeBoss = 0,
+  registry: ContentRegistry = CONTENT_REGISTRY,
 ): number {
-  return style === 'baseline' ? baselinePilotInput(world, pilot) : masteredPilotInput(world, pilot, bombsUsedBeforeBoss);
+  return style === 'baseline'
+    ? baselinePilotInput(world, pilot, registry)
+    : masteredPilotInput(world, pilot, bombsUsedBeforeBoss, registry);
 }
 
 export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
+  const registry = opts.registry ?? CONTENT_REGISTRY;
   const world = createCampaignWorld(opts);
-  const startSectorIndex = maxInt(0, CONTENT_REGISTRY.sectorOrder.indexOf(opts.startSectorId));
+  const startSectorIndex = world.timeline.sectorIndex;
   const maxSectorIndex = opts.maxSectorIndex ?? startSectorIndex;
   const maxTicks = opts.maxTicks ?? (maxSectorIndex - startSectorIndex + 1) * 20_000;
-  const unlockedBps = opts.alreadyUnlockedBlueprints ?? [];
-  const clearedBossIds = opts.alreadyClearedBossIds ?? [];
-  const stepOpts = { maxSectorIndex, alreadyUnlockedBlueprints: unlockedBps, alreadyClearedBossIds: clearedBossIds };
-  const retrofitCommands: RetrofitCommand[] = [];
+  const stepOpts: StepOptions = { maxSectorIndex };
+  const draftCommands: DraftCommand[] = [];
   const sectors: SectorRunTelemetry[] = [];
 
-  let currentSectorId: SectorId = world.timeline.sectorId;
+  let currentSectorId: CampaignSectorId = world.timeline.sectorId;
   let currentSectorIndex = world.timeline.sectorIndex;
   let currentSectorStartTick = 0;
   let currentBossSpawnTick = -1;
@@ -934,30 +1078,21 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
   let lastTotalHardpoints = 0;
 
   while (world.tick < maxTicks) {
-    // Auto-resolve any open Retrofit / Hades Draft offer (both P1 and P2 in co-op) with pick_0.
-    if (world.phase === 'RetrofitOffer' && world.retrofitOffer.active) {
-      let progressed = false;
-      for (const pilot of [0, 1] as const) {
-        const hasChoice =
-          world.retrofitOffer.options[pilot].length > 0 || world.retrofitOffer.draftOptions[pilot].length > 0;
-        if (!world.retrofitOffer.confirmed[pilot] && hasChoice) {
-          const cmd: RetrofitCommand = { atTick: world.tick, pilot, action: 'pick_0' };
-          if (applyRetrofitCommand(world, cmd, CONTENT_REGISTRY)) {
-            retrofitCommands.push(cmd);
-            progressed = true;
-          }
-        }
-      }
-      if (progressed) continue;
-      break;
+    // Auto-resolve any open Refit Bay (both P1 and P2 in co-op: Overhaul → Module → SWAP, pick 0).
+    if (world.phase === 'RefitOffer' && world.refitOffer.active) {
+      const applied = pickRefitOfferForBot(world, registry);
+      if (applied.length === 0) break;
+      draftCommands.push(...applied);
+      continue;
     }
     if (world.phase !== 'Playing') break;
 
-    const p1Mask = campaignBotInput(opts.style, world, 0, bombsUsedBeforeBoss[0]);
-    const p2Mask = world.mode === 'coop' ? campaignBotInput(opts.style, world, 1, bombsUsedBeforeBoss[1]) : 0;
+    const p1Mask = campaignBotInput(opts.style, world, 0, bombsUsedBeforeBoss[0], registry);
+    const p2Mask = world.mode === 'coop' ? campaignBotInput(opts.style, world, 1, bombsUsedBeforeBoss[1], registry) : 0;
     const prevSectorIndex = world.timeline.sectorIndex;
-    const prevRetention = world.players[0].powerRetentionUsedThisAct;
-    stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, stepOpts);
+    stepWorld(world, p1Mask, p2Mask, registry, stepOpts);
+    // Banked Score once `advanceSector` (inside the step) paid the clear bonuses for the sector being left.
+    const scoreAtHandoff = world.economy.score;
 
     if (currentBossSpawnTick < 0 && world.boss.active) {
       currentBossSpawnTick = world.tick;
@@ -987,7 +1122,7 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
         fullDismantled: lastFullDismantled,
         destroyedHardpoints: lastDestroyedHardpoints,
         totalHardpoints: lastTotalHardpoints,
-        powerRetentionUsedAtEnd: prevRetention,
+        scoreAtEnd: scoreAtHandoff,
       });
       currentSectorId = world.timeline.sectorId;
       currentSectorIndex = world.timeline.sectorIndex;
@@ -1018,7 +1153,7 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
     fullDismantled: lastFullDismantled || world.boss.fullDismantled,
     destroyedHardpoints: lastDestroyedHardpoints || world.boss.destroyedHardpoints,
     totalHardpoints: lastTotalHardpoints || world.boss.totalHardpoints,
-    powerRetentionUsedAtEnd: world.players[0].powerRetentionUsedThisAct,
+    scoreAtEnd: world.economy.score,
   });
 
   const firstStage = sectors[0]?.stageTicks ?? 0;
@@ -1030,7 +1165,7 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
     stateHash: computeStateHash(world),
     totalShatters: world.players[0].stats.shatters + world.players[1].stats.shatters,
     sectors,
-    retrofitCommands,
+    draftCommands,
   };
 }
 
@@ -1044,21 +1179,55 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
 };
 
 /**
- * Frozen v0.6 per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot,
- * `GOLDEN_SECTOR_SEEDS`). Asserted across Node, Chromium, and Firefox so any cross-engine
- * determinism drift fails immediately even if all engines drift identically.
- * Re-frozen for Wave 3 final Core Sectors 1–6 Toaplan spline/formation/heavy-vehicle overhaul, Final
- * Release Council remediation, and built-in Classic 10-Stage Campaign integration into `CONTENT_REGISTRY`
- * (which shifts `CONTENT_HASH` inside `WorldState` while Core Sector 1–6 trajectories remain unchanged).
+ * Golden Re-Freeze #1 (v0.7 Wave 3.3, contracted `CONTENT_HASH`, `SIM_SCHEMA_VERSION = 6`, `ReplayFileV4`):
+ * per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot, `GOLDEN_SECTOR_SEEDS`).
+ * Asserted across Node, Chromium, and Firefox so any cross-engine determinism drift fails immediately
+ * even if all engines drift identically.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0x9a6417f7,
-  sec_2_azure_armada: 0x284b2519,
-  sec_3_foundry_rail: 0xfff35271,
-  sec_4_scorched_dune: 0xa8253582,
-  sec_5_frostbound_perimeter: 0x19360d15,
-  sec_6_sky_citadel: 0xb3f4948f,
+  sec_1_emerald_foothills: 0x9ccc24a5,
+  sec_2_azure_armada: 0xe2935538,
+  sec_3_foundry_rail: 0x58e569a7,
+  sec_4_scorched_dune: 0xd212d2d7,
+  sec_5_frostbound_perimeter: 0xee8fbe1c,
+  sec_6_sky_citadel: 0xae5c166d,
 };
+
+/** Per-stage golden replay seeds for the built-in Classic 10-Stage campaign. */
+export const GOLDEN_CLASSIC_STAGE_SEEDS: Readonly<Record<ClassicSectorId, number>> = {
+  classic_s1: 20261101,
+  classic_s2: 20261102,
+  classic_s3: 20261103,
+  classic_s4: 20261104,
+  classic_s5: 20261105,
+  classic_s6: 20261106,
+  classic_s7: 20261107,
+  classic_s8: 20261108,
+  classic_s9: 20261109,
+  classic_s10: 20261110,
+};
+
+/**
+ * Golden Re-Freeze #1 (v0.7 Wave 3.3): per-stage golden `finalStateHash` values for all 10 Classic stages
+ * (1,000 ticks, `mastered` Spread bot, `GOLDEN_CLASSIC_STAGE_SEEDS`).
+ */
+export const GOLDEN_CLASSIC_STAGE_HASHES: Readonly<Record<ClassicSectorId, number>> = {
+  classic_s1: 0xd95c66c8,
+  classic_s2: 0xa26326a1,
+  classic_s3: 0xf6d69b7b,
+  classic_s4: 0x3d654db1,
+  classic_s5: 0xbbf12283,
+  classic_s6: 0xa7024e67,
+  classic_s7: 0xf1ab8680,
+  classic_s8: 0x34392c07,
+  classic_s9: 0xced87b67,
+  classic_s10: 0xba062cb5,
+};
+
+/** Golden replay seed for any Core sector or Classic stage. */
+export function goldenReplaySeedFor(sectorId: CampaignSectorId): number {
+  return isClassicSectorId(sectorId) ? GOLDEN_CLASSIC_STAGE_SEEDS[sectorId] : GOLDEN_SECTOR_SEEDS[sectorId as SectorId];
+}
 
 export interface SectorGoldenReplayOptions {
   readonly seed?: number;
@@ -1070,56 +1239,34 @@ export interface SectorGoldenReplayOptions {
 const GOLDEN_CHECKPOINT_INTERVAL_TICKS = 300;
 
 /**
- * Generates a deterministic single-sector `ReplayFileV3` (default 1,000 ticks exercising stage
- * waves & combat) for cross-engine Node vs. Chromium/Firefox bit-identical verification.
+ * Generates a deterministic single-sector (Core sector or Classic stage) `ReplayFileV4` (default 1,000 ticks exercising stage
+ * waves & combat) for cross-engine Node vs. Chromium/Firefox bit-identical verification. The
+ * launch spec in the header is the exact one the world was built from, so `buildWorldFromLaunchSpec`
+ * rebuilds the identical tick-0 world for `verifyReplay`.
  */
 export function generateSectorGoldenReplay(
-  sectorId: SectorId,
+  sectorId: CampaignSectorId,
   opts: SectorGoldenReplayOptions = {},
-): ReplayFileV3 {
-  const seed = (opts.seed ?? GOLDEN_SECTOR_SEEDS[sectorId]) >>> 0;
+): ReplayFileV4 {
+  const seed = (opts.seed ?? goldenReplaySeedFor(sectorId)) >>> 0;
   const ticks = opts.ticks ?? 1_000;
   const style: CampaignBotStyle = opts.style ?? 'mastered';
   const weaponId: WeaponId = opts.weaponId ?? 'wpn_spread';
-  const startSectorIndex = maxInt(0, CONTENT_REGISTRY.sectorOrder.indexOf(sectorId));
-  const world = createCampaignWorld({
-    style,
-    seed,
-    startSectorId: sectorId,
-    maxSectorIndex: startSectorIndex,
-    p1WeaponId: weaponId,
-  });
-  const recorder = new ReplayRecorder({
-    simSchemaVersion: world.schemaVersion,
-    contentHash: CONTENT_HASH,
-    runSeed: seed,
-    mode: 'solo',
-    sectorStart: sectorId,
-    finalSectorIndex: startSectorIndex,
-    startSegmentIndex: world.rules.startSegmentIndex,
-    practicePhase: world.rules.practicePhase,
-    rules: world.rules,
-    startWeaponLevel: world.players[0].weaponLevel,
-    initialAutofire: [false, false],
-    initialRerolls: 0,
-    loadouts: [world.players[0].loadout, null],
-  });
-  const stepOpts = { maxSectorIndex: startSectorIndex };
+  const sectorIndex = campaignSectorIndexOf(CONTENT_REGISTRY, sectorId);
+  const init = createV07WorldInit({ seed, sectorId, weapons: [weaponId, null], maxSectorIndex: sectorIndex });
+  const world = createWorldFromV07Init(init);
+  const recorder = new ReplayRecorder(replayHeaderFromLaunchSpec(launchSpecFromWorldInit(init), CONTENT_HASH));
+  const stepOpts: StepOptions = { maxSectorIndex: sectorIndex };
   let lastCheckpointTick = -1;
   let bombsUsedBeforeBoss = 0;
   let sawBoss = false;
 
   for (;;) {
-    if (world.phase === 'RetrofitOffer' && world.retrofitOffer.active) {
-      const hasChoice = world.retrofitOffer.options[0].length > 0 || world.retrofitOffer.draftOptions[0].length > 0;
-      if (!world.retrofitOffer.confirmed[0] && hasChoice) {
-        const cmd: RetrofitCommand = { atTick: world.tick, pilot: 0, action: 'pick_0' };
-        if (applyRetrofitCommand(world, cmd, CONTENT_REGISTRY)) {
-          recorder.recordRetrofitCommand(cmd);
-          continue;
-        }
-      }
-      break;
+    if (world.phase === 'RefitOffer' && world.refitOffer.active) {
+      const applied = pickRefitOfferForBot(world);
+      if (applied.length === 0) break;
+      for (const cmd of applied) recorder.recordDraftCommand(cmd);
+      continue;
     }
     if (world.tick % GOLDEN_CHECKPOINT_INTERVAL_TICKS === 0 && world.tick !== lastCheckpointTick) {
       lastCheckpointTick = world.tick;
@@ -1139,7 +1286,7 @@ export function generateSectorGoldenReplay(
 }
 
 export function generateSectorGoldenReplayJson(
-  sectorId: SectorId,
+  sectorId: CampaignSectorId,
   opts: SectorGoldenReplayOptions = {},
 ): string {
   return encodeReplayJson(generateSectorGoldenReplay(sectorId, opts));

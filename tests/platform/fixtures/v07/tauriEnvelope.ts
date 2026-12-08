@@ -1,10 +1,17 @@
 // Desktop `fire_sharker_store.json` envelopes exactly as `serializeFileStore` (format 2) and
-// `serializeFileStoreV3` (format 3) in `src/platform/storage.ts` write them. Envelope keys map
+// `serializeFileStoreV3` (format 3) in the retired pre-v0.7 `src/platform/storage.ts` wrote them. Envelope keys map
 // onto record keys: `squadron` ↔ `squadron_save`, `checkpoint` ↔ `run_checkpoint`,
 // `backupV1` ↔ `squadron_save_backup_v1`, `backupV2` ↔ `squadron_save_backup_v2`.
-import { FILE_STORE_FORMAT_VERSION, FILE_STORE_FORMAT_VERSION_V3 } from '../../../../src/platform/storage';
+import { FILE_STORE_FORMAT_VERSIONS_LEGACY } from '../../../../src/platform/storageV4';
 import { FIXTURE_CONTENT_HASH, LEGACY_SIM_SCHEMA_V04, buildV2RunCheckpoint, buildV3RunCheckpoint } from './checkpoints';
 import { buildV1SquadronSave, buildV2SquadronSave, buildV3SquadronSave } from './squadronSaves';
+
+/** Legacy desktop envelope versions (pinned locally; the v0.7 build only upgrades them via `storageV4`). */
+export const FILE_STORE_FORMAT_VERSION = 2 as const;
+export const FILE_STORE_FORMAT_VERSION_V3 = 3 as const;
+if (!FILE_STORE_FORMAT_VERSIONS_LEGACY.includes(FILE_STORE_FORMAT_VERSION) || !FILE_STORE_FORMAT_VERSIONS_LEGACY.includes(FILE_STORE_FORMAT_VERSION_V3)) {
+  throw new Error('tauriEnvelope fixtures: legacy envelope versions drifted from storageV4');
+}
 
 /** `{ formatVersion: 2, squadron, checkpoint, backupV1 }` — written by desktop v1.0 / v0.3 builds. */
 export interface TauriFileStoreV2Envelope {

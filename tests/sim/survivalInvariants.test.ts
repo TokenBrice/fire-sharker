@@ -1,20 +1,26 @@
 /**
- * v0.1a-G4 Exit Gate — automated survival invariants: zero-credit capacitor during
- * every invulnerability window, the boss-stall trickle gate, the PendingDeathbomb
- * window, the 10 s 2-Shatter Breaker, the zero-credit ShatterPulse, the 60 s
- * charge-mint floor, death refills, the swept afterburner dash, EMP / boss bomb caps,
- * the shared beam graze cap and the Shark Fire hard leading-edge cap.
+ * Fire Sharker v0.7 — Survival Invariants (Wave 3.2A migration of the v0.1a-G4 exit gate).
+ *
+ * Zero-credit capacitor during every invulnerability window, the boss-stall trickle gate, the
+ * PendingDeathbomb window, the 2-Shatter Breaker, the zero-credit ShatterPulse, the unified 40 s
+ * charge-mint floor (`MIN_CHARGE_RECHARGE_TICKS_V4 = 2_400`, `1_920` with Cryo-Cooled Cells), the
+ * `>= 120 t` shatter-lockout floor, death refills with zero hit/death power loss, the exact 50 %
+ * Precision Dodge on all five aircraft, the swept Afterburner dash, the EMP Harvester / smart-bomb
+ * boss budget, the shared 30 t beam graze cap and the Torch Bulwark leading-edge cap.
  */
 import { describe, expect, it } from 'vitest';
-import type { PilotLoadout } from '@content/saveTypes';
-import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
-import { LOADOUT_FLAG, type ResolvedPilotLoadout } from '@content/types';
+import { CONTENT_REGISTRY } from '@content/registry';
+import { SYSTEM_MODULES, type SystemModuleId } from '@content/systemModules';
+import { BGM_BOSS_SECTOR, type ContentRegistry, type SectorDef, type WeaponId } from '@content/types';
+import { WEAPON_PLANE_ORDER, WEAPON_PLANES } from '@content/weaponPlanes';
 import {
+  ARCADE_PURE_BOSS_HP_BPS,
   BASE_STARTING_LIVES,
   BEAM_GRAZE_COOLDOWN_TICKS,
-  BOMB_BOSS_DAMAGE_CAP_SUB,
   BOMB_EMP_MAX_BULLETS,
   BOMB_POST_BLAST_IFRAMES_TICKS,
+  BOSS_BOMB_DAMAGE_COOLDOWN_TICKS,
+  BOMB_FRAG_GRAZE_DIRECT,
   CAPACITOR_GRAZE_BASE,
   CAPACITOR_LOCKOUT_TICKS,
   CAPACITOR_MEDAL_BASE,
@@ -22,7 +28,7 @@ import {
   DEATHBOMB_WINDOW_TICKS,
   FX_SCALE,
   GAUGE_FULL,
-  MIN_CHARGE_RECHARGE_TICKS,
+  MIN_CHARGE_RECHARGE_TICKS_V4,
   RESPAWN_IFRAMES_TICKS,
   SECTOR_CLEAR_GRACE_TICKS,
   SHARK_FIRE_MAX_EDGE_FX,
@@ -31,14 +37,27 @@ import {
   SHATTER_IFRAMES_BASE_TICKS,
   SHATTER_IFRAMES_CHAIN_TICKS,
   SHATTER_PULSE_R_FX,
+  SYS_FLAG,
+  SYSTEM_MODULE_PARAMS,
   TICK_NEVER,
 } from '@sim/constants';
-import { fxSegmentHitsCircle } from '@sim/math/fixed';
-import { allocEnemy, allocEnemyBullet, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
+import { DIR8_Y, DIR_UP, divTrunc, fxMul, fxSegmentHitsCircle, scaleBps } from '@sim/math/fixed';
+import { allocEnemy, allocEnemyBullet, allocPlayerShot, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
+import {
+  MAX_MOVE_SPEED_FX,
+  MAX_SHIELD_CHARGES_V4,
+  MIN_CHARGE_RECHARGE_FLOOR_V4,
+  MIN_SHATTER_LOCKOUT_TICKS,
+  createDefaultPilotStatBlock,
+  effectiveMinRechargeTicks,
+  effectiveShatterLockoutTicks,
+  hasSystemFlag,
+} from '@sim/state/pilotStats';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
-import { creditCapacitor, type CapSource } from '@sim/systems/capacitor';
+import { WASP_OVERFLOW_SCORE_BURST, WASP_OVERFLOW_SCORE_STEP_CAP, creditCapacitor, type CapSource } from '@sim/systems/capacitor';
 import {
+  getLiveOverhaulContext,
   stepBombsAndDeathbombs,
   stepCollisionsShatterAndBeacons,
   stepGrazeRing,
@@ -48,59 +67,63 @@ import { computeSortieMultiplierBps } from '@sim/systems/economy';
 import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
 import { stepInputAndTimers } from '@sim/systems/input';
 import { stepPlayerMovement } from '@sim/systems/movement';
-import { resolvePlayerLoadout } from '@sim/systems/progression';
-import { stepWeaponsAndWingmen } from '@sim/systems/weapons';
+import { derivePilotStats } from '@sim/systems/pilotStatsMut';
+import { installPilotModules } from '@sim/systems/refitOffer';
+import { stepPlayerWeapons } from '@sim/systems/weapons';
 import { stepWorld } from '@sim/step';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS, TEST_CONTENT_REGISTRY } from './helpers/testRegistry';
+import { createV07WorldInit } from './bots/campaignBots';
+import { createTestRegistry } from './helpers/testRegistry';
 
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
 /* ------------------------------------------------------------------ */
 
-const BASE_LOADOUT: ResolvedPilotLoadout = {
-  ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-  airframeId: 'chassis_balanced',
-  primaryWeaponId: 'wpn_spread',
-  primaryEvolutionId: null,
-  secondaryWeaponId: null,
-  secondaryEvolutionId: null,
-  shieldCore: null,
-  wingman: null,
-  ordnance: null,
-  avionics: null,
-  weaponMasteryBps: 0,
-  verticalDpsBonusBps: 0,
-  capacitorRateBonusBps: 0,
-  maxShieldCharges: 2,
-  startingBombs: 2,
-  maxBombs: 5,
-  moveSpeedFx: 640,
-  focusSpeedFx: 256,
-  swapRampTicks: 15,
-  avionicsCooldownTicks: 0,
-  bombBossDamageCapSub: BOMB_BOSS_DAMAGE_CAP_SUB,
-  empBulletCap: BOMB_EMP_MAX_BULLETS,
-  shatterLockoutTicks: 0,
-  flags: 0,
+/** Sector 1 with every scripted spawn removed (boss included) for fully controlled combat setups. */
+const QUIET_SECTOR_1: SectorDef = {
+  id: 'sec_1_emerald_foothills',
+  index: 0,
+  actIndex: 1,
+  trackId: 'bgm_sector1',
+  bossTrackId: BGM_BOSS_SECTOR,
+  techTier: 1,
+  bossId: null,
+  clearNoHitBonusScore: 0,
+  clearXpReward: 0,
+  segments: [{ kind: 'fixed_set_piece', index: 0, durationTicks: 1_000_000, scrollSpeedFx: 0, events: [] }],
 };
+
+const REGISTRY: ContentRegistry = createTestRegistry({
+  sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: QUIET_SECTOR_1 },
+});
+
+interface WorldOpts {
+  readonly weaponId?: WeaponId;
+  readonly mode?: 'solo' | 'coop';
+  readonly modules?: readonly SystemModuleId[];
+  readonly startWeaponLevel?: 1 | 2 | 3 | 4 | 5 | 6;
+  readonly arcadePure?: boolean;
+}
+
+/** Fresh quiet sortie through the canonical v0.7 launch path (`createV07WorldInit` → `createWorldState`). */
+function makeWorld(opts: WorldOpts = {}): WorldState {
+  const weaponId = opts.weaponId ?? 'wpn_spread';
+  const mode = opts.mode ?? 'solo';
+  const init = createV07WorldInit({
+    seed: 1,
+    sectorId: 'sec_1_emerald_foothills',
+    registry: REGISTRY,
+    weapons: [weaponId, mode === 'coop' ? weaponId : null],
+    mode,
+    startWeaponLevel: opts.startWeaponLevel ?? 1,
+    arcadePure: opts.arcadePure ?? false,
+  });
+  const world = createWorldState(init);
+  if (opts.modules !== undefined && opts.modules.length > 0) installPilotModules(world.players[0], opts.modules, REGISTRY);
+  return world;
+}
 
 function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
-}
-
-function makeWorld(overrides: Partial<ResolvedPilotLoadout> = {}): WorldState {
-  const loadout = { ...BASE_LOADOUT, ...overrides } as ResolvedPilotLoadout;
-  return createWorldState({
-    contentHash: CONTENT_HASH,
-    runSeed: 1,
-    mode: 'solo',
-    sectorId: 'sec_1_emerald_foothills',
-    sectorIndex: 0,
-    loadouts: [loadout, null],
-    startWeaponLevel: 1,
-    initialAutofire: [false, false],
-    initialRerolls: [0, 0],
-  });
 }
 
 function p1(world: WorldState): PlayerState {
@@ -116,6 +139,38 @@ function spawnBullet(world: WorldState, x: number, y: number, overrides: Partial
   b.maxAgeTicks = 600;
   Object.assign(b, overrides);
   return b;
+}
+
+/** Mirror of the authored `missile` ordnance row (1_500 SubHp, 6 px hitbox) for ordnance-intercept setups. */
+const SYSTEM_MISSILE = { hpSub: 1_500, radiusFx: 1_536 } as const;
+
+/** Stationary destructible missile for ordnance-intercept setups. */
+function spawnMissile(world: WorldState, x: number, y: number): EnemyBulletSlot {
+  return spawnBullet(world, x, y, {
+    radiusFx: SYSTEM_MISSILE.radiusFx,
+    hpSub: SYSTEM_MISSILE.hpSub,
+    maxHpSub: SYSTEM_MISSILE.hpSub,
+    ordnanceKind: 'missile',
+    shape: 'orb',
+    maxAgeTicks: 10_000,
+  });
+}
+
+/** Stationary non-firing ground dummy (never collides with the ship; only air bodies do). */
+function spawnDummy(world: WorldState, dx: number, dy: number, hpSub = 1_000_000): EnemySlot {
+  const p = p1(world);
+  const index = allocEnemy(world);
+  const e = at(world.pools.enemies, index);
+  e.x = p.x + dx;
+  e.y = p.y + dy;
+  e.spawnX = e.x;
+  e.spawnY = e.y;
+  e.hpSub = hpSub;
+  e.maxHpSub = hpSub;
+  e.radiusFx = 256;
+  e.layer = 'ground';
+  e.attackTimers.length = 0;
+  return e;
 }
 
 function activeBullets(world: WorldState): number {
@@ -137,17 +192,17 @@ function armPendingDeathbomb(world: WorldState): void {
   p.bombs = 2;
   p.iFrames = 0;
   spawnBullet(world, p.x, p.y);
-  stepCollisionsShatterAndBeacons(world, CONTENT_REGISTRY);
+  stepCollisionsShatterAndBeacons(world, REGISTRY);
   expect(p.status).toBe('PendingDeathbomb');
   expect(p.deathbombWindowTicks).toBe(DEATHBOMB_WINDOW_TICKS);
 }
 
-/** Unshielded core hit while dashing across the bullet. */
+/** Unshielded core hit (a bullet on the ship) while dashing is NOT active. */
 function shatterHit(world: WorldState): void {
   const p = p1(world);
   p.iFrames = 0;
   spawnBullet(world, p.x, p.y);
-  stepCollisionsShatterAndBeacons(world, CONTENT_REGISTRY);
+  stepCollisionsShatterAndBeacons(world, REGISTRY);
 }
 
 /* ------------------------------------------------------------------ */
@@ -155,7 +210,7 @@ function shatterHit(world: WorldState): void {
 /* ------------------------------------------------------------------ */
 
 describe('zero-credit capacitor gates', () => {
-  const SOURCES: readonly CapSource[] = ['trickle', 'graze', 'kill', 'medal', 'tempest'];
+  const SOURCES: readonly CapSource[] = ['trickle', 'graze', 'kill', 'medal', 'close_kill'];
 
   const GATES: readonly { readonly name: string; readonly apply: (p: PlayerState, world: WorldState) => void }[] = [
     { name: 'iFrames', apply: (p) => void (p.iFrames = BOMB_POST_BLAST_IFRAMES_TICKS) },
@@ -168,8 +223,7 @@ describe('zero-credit capacitor gates', () => {
     graze: CAPACITOR_GRAZE_BASE,
     kill: 30_000,
     medal: CAPACITOR_MEDAL_BASE,
-    close_kill: 0,
-    tempest: 150_000,
+    close_kill: 60_000,
   };
 
   for (const gate of GATES) {
@@ -177,19 +231,22 @@ describe('zero-credit capacitor gates', () => {
       it(`${source} credits 0 while ${gate.name} is active`, () => {
         const world = makeWorld();
         const p = p1(world);
-        p.shieldCharges = 1;
+        p.shieldCharges = 0; // route every unit into the gauge so a non-zero credit would be visible
         p.capacitorGauge = 1_000;
         gate.apply(p, world);
         expect(creditCapacitor(world, p, AMOUNTS[source], source)).toBe(0);
         expect(p.capacitorGauge).toBe(1_000);
+        expect(p.bombFragmentGauge).toBe(0);
       });
     }
   }
 
-  it('ungated trickle / graze / kill / medal all credit', () => {
+  it('ungated trickle / graze / kill / medal all credit at the Cyan Shrike 1.00x chassis rate', () => {
     const world = makeWorld();
     const p = p1(world);
-    p.shieldCharges = 1;
+    expect(p.weaponId).toBe('wpn_spread');
+    expect(p.combatStats.capacitorRateBonusBps).toBe(0);
+    p.shieldCharges = 0;
     expect(creditCapacitor(world, p, CAPACITOR_TRICKLE_PER_TICK, 'trickle')).toBe(20);
     expect(creditCapacitor(world, p, CAPACITOR_GRAZE_BASE, 'graze')).toBe(3_000);
     expect(creditCapacitor(world, p, 30_000, 'kill')).toBe(30_000);
@@ -197,52 +254,81 @@ describe('zero-credit capacitor gates', () => {
     expect(p.capacitorGauge).toBe(45_020);
   });
 
-  it('grazes credit +3_000 with a charge held and +6_000 when out of charges', () => {
-    const withCharge = makeWorld();
+  it('grazes credit into the gauge with a charge held and double when out of charges (Torch Bulwark, the only 2-charge chassis, -15% rate)', () => {
+    expect(WEAPON_PLANES.wpn_flame.maxShieldCharges).toBe(2);
+    expect(MAX_SHIELD_CHARGES_V4).toBe(2);
+    const withCharge = makeWorld({ weaponId: 'wpn_flame' });
     const pA = p1(withCharge);
     pA.shieldCharges = 1;
     spawnBullet(withCharge, pA.x + 8 * FX_SCALE, pA.y);
-    stepGrazeRing(withCharge, CONTENT_REGISTRY);
+    stepGrazeRing(withCharge, REGISTRY);
     expect(pA.stats.grazes).toBe(1);
-    expect(pA.capacitorGauge).toBe(3_000);
+    expect(pA.capacitorGauge).toBe(scaleBps(3_000, 8_500));
+    expect(pA.capacitorGauge).toBe(2_550);
 
-    const bare = makeWorld();
+    const bare = makeWorld({ weaponId: 'wpn_flame' });
     const pB = p1(bare);
     pB.shieldCharges = 0;
     spawnBullet(bare, pB.x + 8 * FX_SCALE, pB.y);
-    stepGrazeRing(bare, CONTENT_REGISTRY);
+    stepGrazeRing(bare, REGISTRY);
     expect(pB.stats.grazes).toBe(1);
-    expect(pB.capacitorGauge).toBe(6_000);
+    expect(pB.capacitorGauge).toBe(scaleBps(6_000, 8_500));
+    expect(pB.capacitorGauge).toBe(5_100);
   });
 
-  it('the graze ring itself is skipped while invulnerable and credits 0 during lockout', () => {
+  it('the graze ring itself is skipped while invulnerable and credits 0 (no bomb fragments either) during lockout', () => {
     const invuln = makeWorld();
     const pA = p1(invuln);
-    pA.shieldCharges = 1;
     pA.iFrames = 5;
     spawnBullet(invuln, pA.x + 8 * FX_SCALE, pA.y);
-    stepGrazeRing(invuln, CONTENT_REGISTRY);
+    stepGrazeRing(invuln, REGISTRY);
     expect(pA.stats.grazes).toBe(0);
     expect(pA.capacitorGauge).toBe(0);
+    expect(pA.bombFragmentGauge).toBe(0);
 
     const locked = makeWorld();
     const pB = p1(locked);
-    pB.shieldCharges = 1;
     pB.capacitorLockoutTicks = CAPACITOR_LOCKOUT_TICKS;
     spawnBullet(locked, pB.x + 8 * FX_SCALE, pB.y);
-    stepGrazeRing(locked, CONTENT_REGISTRY);
+    stepGrazeRing(locked, REGISTRY);
     expect(pB.stats.grazes).toBe(1);
     expect(pB.capacitorGauge).toBe(0);
+    expect(pB.bombFragmentGauge).toBe(0);
+  });
+
+  it('BOMB_FRAG_GRAZE_DIRECT is gated on capacitorLockoutTicks === 0: a locked pilot banks no graze fragments, an unlocked one banks 1_500', () => {
+    expect(BOMB_FRAG_GRAZE_DIRECT).toBe(1_500);
+    const locked = makeWorld();
+    const pL = p1(locked);
+    pL.shieldCharges = 0;
+    pL.capacitorLockoutTicks = 1;
+    spawnBullet(locked, pL.x + 8 * FX_SCALE, pL.y);
+    stepGrazeRing(locked, REGISTRY);
+    expect(pL.stats.grazes).toBe(1);
+    expect(pL.capacitorGauge).toBe(0);
+    expect(pL.bombFragmentGauge).toBe(0);
+    expect(pL.bombs).toBe(WEAPON_PLANES.wpn_spread.startBombs);
+
+    const open = makeWorld();
+    const pO = p1(open);
+    pO.shieldCharges = 0;
+    pO.capacitorLockoutTicks = 1;
+    stepInputAndTimers(open, 0, 0); // lockout counts down to 0
+    expect(pO.capacitorLockoutTicks).toBe(0);
+    spawnBullet(open, pO.x + 8 * FX_SCALE, pO.y);
+    stepGrazeRing(open, REGISTRY);
+    expect(pO.stats.grazes).toBe(1);
+    expect(pO.capacitorGauge).toBe(6_000);
+    expect(pO.bombFragmentGauge).toBe(BOMB_FRAG_GRAZE_DIRECT);
   });
 
   it('sector-clear invulnerability zeroes graze / bomb fragments / score and the final grace tick still blocks credit', () => {
     const world = makeWorld();
     const p = p1(world);
-    p.shieldCharges = 1;
     world.timeline.sectorClearInvuln = true;
     world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
     const bullet = spawnBullet(world, p.x + 8 * FX_SCALE, p.y);
-    stepGrazeRing(world, CONTENT_REGISTRY);
+    stepGrazeRing(world, REGISTRY);
     expect(bullet.grazedMask).toBe(0);
     expect(p.stats.grazes).toBe(0);
     expect(p.capacitorGauge).toBe(0);
@@ -258,8 +344,9 @@ describe('zero-credit capacitor gates', () => {
 
     // End to end: the sector hand-off tick itself credits nothing; the next sector resumes.
     world.timeline.sectorClearGraceTicks = 1;
+    p.shieldCharges = 0;
     p.capacitorGauge = 0;
-    stepWorld(world, 0, 0, TEST_CONTENT_REGISTRY);
+    stepWorld(world, 0, 0, REGISTRY);
     expect(world.timeline.sectorClearGraceTicks).toBe(0);
     expect(world.timeline.sectorClearInvuln).toBe(false);
     expect(p.capacitorGauge).toBe(0);
@@ -275,7 +362,7 @@ describe('boss segment trickle stall', () => {
   it('trickle credits 0 during a boss segment while kills / grazes / medals still credit', () => {
     const world = makeWorld();
     const p = p1(world);
-    p.shieldCharges = 1;
+    p.shieldCharges = 0;
     world.timeline.isBossSegment = true;
     expect(creditCapacitor(world, p, CAPACITOR_TRICKLE_PER_TICK, 'trickle')).toBe(0);
     expect(creditCapacitor(world, p, CAPACITOR_GRAZE_BASE, 'graze')).toBe(3_000);
@@ -302,13 +389,13 @@ describe('PendingDeathbomb', () => {
     expect(p.y).toBe(y0);
 
     const shotsBefore = world.pools.playerShots.filter((s) => s.active).length;
-    stepWeaponsAndWingmen(world, [INPUT_BIT.FIRE, 0], CONTENT_REGISTRY);
+    stepPlayerWeapons(world, [INPUT_BIT.FIRE, 0], REGISTRY, getLiveOverhaulContext(world, REGISTRY));
     expect(world.pools.playerShots.filter((s) => s.active).length).toBe(shotsBefore);
     expect(p.fireCooldownTicks).toBe(0);
 
     p.deathbombWindowTicks = 2;
     spawnBullet(world, p.x, p.y);
-    stepCollisionsShatterAndBeacons(world, CONTENT_REGISTRY);
+    stepCollisionsShatterAndBeacons(world, REGISTRY);
     expect(p.status).toBe('PendingDeathbomb');
     expect(p.deathbombWindowTicks).toBe(1);
     expect(p.shieldCharges).toBe(0);
@@ -323,11 +410,11 @@ describe('PendingDeathbomb', () => {
       p.bombs = 2;
       p.iFrames = 0;
       spawnBullet(world, p.x, p.y);
-      stepWorld(world, 0, 0, CONTENT_REGISTRY);
+      stepWorld(world, 0, 0, REGISTRY);
       expect(p.status).toBe('PendingDeathbomb');
 
-      for (let t = 1; t < pressTick; t++) stepWorld(world, 0, 0, CONTENT_REGISTRY);
-      stepWorld(world, INPUT_BIT.BOMB, 0, CONTENT_REGISTRY);
+      for (let t = 1; t < pressTick; t++) stepWorld(world, 0, 0, REGISTRY);
+      stepWorld(world, INPUT_BIT.BOMB, 0, REGISTRY);
 
       expect(p.status).toBe('Alive');
       expect(p.bombs).toBe(1);
@@ -346,7 +433,7 @@ describe('PendingDeathbomb', () => {
     p.bombs = 2;
     p.iFrames = 0;
     spawnBullet(world, p.x, p.y);
-    stepWorld(world, INPUT_BIT.BOMB, 0, CONTENT_REGISTRY);
+    stepWorld(world, INPUT_BIT.BOMB, 0, REGISTRY);
     expect(p.status).toBe('Alive');
     expect(p.stats.deathbombs).toBe(0);
     expect(eventTypes(world)).toContain('bomb_launched');
@@ -360,16 +447,16 @@ describe('PendingDeathbomb', () => {
     p.capacitorGauge = 123_456;
     p.iFrames = 0;
     spawnBullet(world, p.x, p.y);
-    stepWorld(world, 0, 0, CONTENT_REGISTRY);
+    stepWorld(world, 0, 0, REGISTRY);
     expect(p.status).toBe('PendingDeathbomb');
     const gaugeAtHit = p.capacitorGauge;
 
-    stepWorld(world, 0, 0, CONTENT_REGISTRY);
-    stepWorld(world, 0, 0, CONTENT_REGISTRY);
+    stepWorld(world, 0, 0, REGISTRY);
+    stepWorld(world, 0, 0, REGISTRY);
     expect(p.status).toBe('PendingDeathbomb');
     expect(p.deathbombWindowTicks).toBe(1);
 
-    stepWorld(world, 0, 0, CONTENT_REGISTRY);
+    stepWorld(world, 0, 0, REGISTRY);
     expect(eventTypes(world)).toContain('player_death');
     expect(p.lives).toBe(BASE_STARTING_LIVES - 1);
     expect(p.stats.deaths).toBe(1);
@@ -377,59 +464,76 @@ describe('PendingDeathbomb', () => {
     expect(p.bombs).toBe(2);
     expect(p.capacitorGauge).toBe(gaugeAtHit);
 
-    stepWorld(world, INPUT_BIT.BOMB, 0, CONTENT_REGISTRY);
+    stepWorld(world, INPUT_BIT.BOMB, 0, REGISTRY);
     expect(p.stats.deathbombs).toBe(0);
     expect(p.lives).toBe(BASE_STARTING_LIVES - 1);
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* 10 s 2-Shatter Breaker (tri-core fixture)                           */
+/* 2-Shatter Breaker (under the v0.7 maxShieldCharges <= 2 ceiling)    */
 /* ------------------------------------------------------------------ */
 
 describe('2-Shatter Breaker', () => {
-  function triCoreWorld(): WorldState {
-    return makeWorld({ maxShieldCharges: 3, startingBombs: 2 });
-  }
-
-  it('two shatters inside 600 t arm the breaker and the third hit bypasses the last charge', () => {
-    const world = triCoreWorld();
+  it('a third hit inside 600 t bypasses the last charge into the deathbomb path (breaker window logic)', () => {
+    const world = makeWorld({ weaponId: 'wpn_flame' });
     const p = p1(world);
-    expect(p.shieldCharges).toBe(3);
+    expect(p.shieldCharges).toBe(2);
 
     world.tick = 100;
     shatterHit(world);
-    expect(p.shieldCharges).toBe(2);
+    expect(p.shieldCharges).toBe(1);
     expect(p.iFrames).toBe(SHATTER_IFRAMES_BASE_TICKS);
 
     world.tick = SHATTER_CHAIN_WINDOW_TICKS;
     shatterHit(world);
-    expect(p.shieldCharges).toBe(1);
+    expect(p.shieldCharges).toBe(0);
     expect(p.iFrames).toBe(SHATTER_IFRAMES_CHAIN_TICKS);
+    expect(p.stats.shatters).toBe(2);
 
+    // The second shatter already spent the last charge, so inside v0.7's 2-charge ceiling a
+    // third hit can only ever fall through to the deathbomb path.
     world.tick = SHATTER_BREAKER_WINDOW_TICKS;
     p.bombs = 2;
     p.iFrames = 0;
     spawnBullet(world, p.x, p.y);
-    stepCollisionsShatterAndBeacons(world, CONTENT_REGISTRY);
+    stepCollisionsShatterAndBeacons(world, REGISTRY);
     expect(p.status).toBe('PendingDeathbomb');
-    expect(p.shieldCharges).toBe(1);
+    expect(p.shieldCharges).toBe(0);
     expect(p.stats.shatters).toBe(2);
+
+    // Breaker window oracle: with a charge present the breaker still bypasses it (no third absorb).
+    const breaker = makeWorld({ weaponId: 'wpn_flame' });
+    const q = p1(breaker);
+    breaker.tick = 100;
+    shatterHit(breaker);
+    breaker.tick = SHATTER_CHAIN_WINDOW_TICKS;
+    shatterHit(breaker);
+    expect(q.shieldCharges).toBe(0);
+    breaker.tick = SHATTER_BREAKER_WINDOW_TICKS;
+    q.shieldCharges = 1;
+    q.bombs = 2;
+    q.iFrames = 0;
+    spawnBullet(breaker, q.x, q.y);
+    stepCollisionsShatterAndBeacons(breaker, REGISTRY);
+    expect(q.status).toBe('PendingDeathbomb');
+    expect(q.shieldCharges).toBe(1);
+    expect(q.stats.shatters).toBe(2);
   });
 
   it('the lethal third hit kills outright when no bombs remain', () => {
-    const world = triCoreWorld();
+    const world = makeWorld({ weaponId: 'wpn_flame' });
     const p = p1(world);
     world.tick = 0;
     shatterHit(world);
     world.tick = 200;
     shatterHit(world);
-    expect(p.shieldCharges).toBe(1);
+    expect(p.shieldCharges).toBe(0);
     world.tick = 500;
     p.bombs = 0;
     p.iFrames = 0;
     spawnBullet(world, p.x, p.y);
-    stepCollisionsShatterAndBeacons(world, CONTENT_REGISTRY);
+    stepCollisionsShatterAndBeacons(world, REGISTRY);
     expect(p.status).toBe('Alive');
     expect(p.lives).toBe(BASE_STARTING_LIVES - 1);
     expect(p.stats.shatters).toBe(2);
@@ -437,19 +541,22 @@ describe('2-Shatter Breaker', () => {
     expect(eventTypes(world)).toContain('player_death');
   });
 
-  it('a third hit outside the 600 t window is absorbed normally', () => {
-    const world = triCoreWorld();
+  it('a third hit outside the 600 t window is absorbed normally once a charge is available again', () => {
+    const world = makeWorld({ weaponId: 'wpn_flame' });
     const p = p1(world);
     world.tick = 0;
     shatterHit(world);
     world.tick = 200;
     shatterHit(world);
+    expect(p.shieldCharges).toBe(0);
     world.tick = SHATTER_BREAKER_WINDOW_TICKS + 200;
+    p.shieldCharges = 1; // a minted charge (the breaker window has long expired)
     p.iFrames = 0;
     shatterHit(world);
     expect(p.shieldCharges).toBe(0);
     expect(p.iFrames).toBe(SHATTER_IFRAMES_BASE_TICKS);
     expect(p.status).toBe('Alive');
+    expect(p.stats.shatters).toBe(3);
   });
 });
 
@@ -458,13 +565,12 @@ describe('2-Shatter Breaker', () => {
 /* ------------------------------------------------------------------ */
 
 describe('ShatterPulse', () => {
-  it('clears bullets within 36 px on the same tick, credits 0 and trims sortie bonus by -25%', () => {
+  it('clears standard bullets within 36 px on the same tick, credits 0 and trims sortie bonus by -25%', () => {
     const world = makeWorld();
     const p = p1(world);
-    p.shieldCharges = 1;
     p.iFrames = 0;
     world.economy.medalChainBps = 10_000;
-    const before = computeSortieMultiplierBps(world);
+    const before = computeSortieMultiplierBps(world, REGISTRY);
     expect(before).toBe(20_000);
 
     const inside = spawnBullet(world, p.x + 10 * FX_SCALE, p.y);
@@ -472,7 +578,7 @@ describe('ShatterPulse', () => {
     const beam = spawnBullet(world, p.x, p.y + 10 * FX_SCALE, { isBeam: true, logicalBeamId: 3 });
     const hitBullet = spawnBullet(world, p.x, p.y);
 
-    stepCollisionsShatterAndBeacons(world, CONTENT_REGISTRY);
+    stepCollisionsShatterAndBeacons(world, REGISTRY);
 
     expect(hitBullet.active).toBe(false);
     expect(inside.active).toBe(false);
@@ -489,69 +595,104 @@ describe('ShatterPulse', () => {
     // Bonus 10_000 * 0.75 = 7_500 -> sortie mult 17_500 (x1.75), debt = 2_500.
     expect(world.economy.medalChainBps).toBe(10_000);
     expect(world.economy.shatterDebtBps).toBe(2_500);
-    expect(computeSortieMultiplierBps(world)).toBe(17_500);
+    expect(computeSortieMultiplierBps(world, REGISTRY)).toBe(17_500);
+  });
+
+  it('the base pulse never cuts destructible ordnance; Reinforced Capacitor (sys_aegis_fast_lockout) does', () => {
+    const base = makeWorld();
+    const pB = p1(base);
+    const missile = spawnMissile(base, pB.x + 10 * FX_SCALE, pB.y);
+    pB.iFrames = 0;
+    spawnBullet(base, pB.x, pB.y);
+    stepCollisionsShatterAndBeacons(base, REGISTRY);
+    expect(pB.stats.shatters).toBe(1);
+    expect(missile.active).toBe(true);
+
+    const reinforced = makeWorld({ modules: ['sys_aegis_fast_lockout'] });
+    const pR = p1(reinforced);
+    expect(hasSystemFlag(pR, SYS_FLAG.SHATTER_CLEARS_ORDNANCE)).toBe(true);
+    const cut = spawnMissile(reinforced, pR.x + 10 * FX_SCALE, pR.y);
+    pR.iFrames = 0;
+    spawnBullet(reinforced, pR.x, pR.y);
+    stepCollisionsShatterAndBeacons(reinforced, REGISTRY);
+    expect(pR.stats.shatters).toBe(1);
+    expect(cut.active).toBe(false);
   });
 
   it('a graze-only x2.50 multiplier trims its bonus -25% to x2.125, and mixed chains split the trim', () => {
     const grazeOnly = makeWorld();
-    const pA = p1(grazeOnly);
-    pA.shieldCharges = 1;
     grazeOnly.economy.grazeMomentumBps = 15_000;
-    expect(computeSortieMultiplierBps(grazeOnly)).toBe(25_000);
+    expect(computeSortieMultiplierBps(grazeOnly, REGISTRY)).toBe(25_000);
     shatterHit(grazeOnly);
     expect(grazeOnly.economy.grazeMomentumBps).toBe(11_250);
     expect(grazeOnly.economy.shatterDebtBps).toBe(0);
     expect(grazeOnly.economy.medalChainBps).toBe(0);
-    expect(computeSortieMultiplierBps(grazeOnly)).toBe(21_250);
+    expect(computeSortieMultiplierBps(grazeOnly, REGISTRY)).toBe(21_250);
 
     // x2.50 from medal 5_000 + graze 10_000: bonus 15_000 -> 11_250 (medal 5_000 kept, graze trimmed to 6_250).
     const mixed = makeWorld();
-    const pB = p1(mixed);
-    pB.shieldCharges = 1;
     mixed.economy.medalChainBps = 5_000;
     mixed.economy.grazeMomentumBps = 10_000;
-    expect(computeSortieMultiplierBps(mixed)).toBe(25_000);
+    expect(computeSortieMultiplierBps(mixed, REGISTRY)).toBe(25_000);
     shatterHit(mixed);
     expect(mixed.economy.medalChainBps).toBe(5_000);
     expect(mixed.economy.grazeMomentumBps).toBe(6_250);
     expect(mixed.economy.shatterDebtBps).toBe(0);
-    expect(computeSortieMultiplierBps(mixed)).toBe(21_250);
+    expect(computeSortieMultiplierBps(mixed, REGISTRY)).toBe(21_250);
 
     // Below x1.00 there is nothing to halve.
     const floor = makeWorld();
-    const pC = p1(floor);
-    pC.shieldCharges = 1;
     shatterHit(floor);
     expect(floor.economy.shatterDebtBps).toBe(0);
     expect(floor.economy.grazeMomentumBps).toBe(0);
-    expect(computeSortieMultiplierBps(floor)).toBe(10_000);
+    expect(computeSortieMultiplierBps(floor, REGISTRY)).toBe(10_000);
   });
 
-  it('the 180 t shatter lockout zeroes every capacitor source', () => {
+  it('the shatter lockout zeroes every capacitor source: 180 t base, 135 t with Reinforced Capacitor, floor >= 120 t', () => {
+    expect(CAPACITOR_LOCKOUT_TICKS).toBe(180);
+    expect(MIN_SHATTER_LOCKOUT_TICKS).toBe(120);
     const world = makeWorld();
     const p = p1(world);
-    p.shieldCharges = 2;
     shatterHit(world);
     expect(p.capacitorLockoutTicks).toBe(CAPACITOR_LOCKOUT_TICKS);
+    expect(effectiveShatterLockoutTicks(p)).toBe(180);
     expect(creditCapacitor(world, p, CAPACITOR_TRICKLE_PER_TICK, 'trickle')).toBe(0);
     expect(creditCapacitor(world, p, CAPACITOR_GRAZE_BASE, 'graze')).toBe(0);
     expect(creditCapacitor(world, p, 30_000, 'kill')).toBe(0);
     expect(creditCapacitor(world, p, CAPACITOR_MEDAL_BASE, 'medal')).toBe(0);
     expect(p.capacitorGauge).toBe(0);
+
+    const fast = makeWorld({ modules: ['sys_aegis_fast_lockout'] });
+    const q = p1(fast);
+    expect(SYSTEM_MODULES.sys_aegis_fast_lockout.shatterLockoutDeltaTicks).toBe(-45);
+    expect(effectiveShatterLockoutTicks(q)).toBe(135);
+    shatterHit(fast);
+    expect(q.capacitorLockoutTicks).toBe(135);
+
+    // Floor proof: a hypothetical -999 t module still clamps at the 120 t floor.
+    const block = createDefaultPilotStatBlock('wpn_spread', REGISTRY);
+    derivePilotStats(block, 'wpn_spread', 1 << SYSTEM_MODULES.sys_aegis_fast_lockout.ordinal, {
+      ...REGISTRY,
+      systemModules: {
+        ...SYSTEM_MODULES,
+        sys_aegis_fast_lockout: { ...SYSTEM_MODULES.sys_aegis_fast_lockout, shatterLockoutDeltaTicks: -999 },
+      },
+    });
+    expect(block.shatterLockoutTicks).toBe(120);
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* 60-second first-mint floor                                          */
+/* 40-second charge-mint floor (MIN_CHARGE_RECHARGE_TICKS_V4)          */
 /* ------------------------------------------------------------------ */
 
 describe('charge mint floor', () => {
   function dropFromMax(world: WorldState): PlayerState {
     const p = p1(world);
-    p.shieldCharges = 2;
+    expect(p.shieldCharges).toBe(2);
     shatterHit(world);
     expect(p.shieldCharges).toBe(1);
-    expect(p.chargeMintCooldownTicks).toBe(MIN_CHARGE_RECHARGE_TICKS);
+    expect(p.chargeMintCooldownTicks).toBe(effectiveMinRechargeTicks(p));
     p.capacitorGauge = GAUGE_FULL;
     return p;
   }
@@ -562,30 +703,81 @@ describe('charge mint floor', () => {
       p.iFrames = 0;
       p.capacitorLockoutTicks = 0;
       world.timeline.sectorClearGraceTicks = 0;
-      stepInputAndTimers(world, 0, 0, CONTENT_REGISTRY);
+      stepInputAndTimers(world, 0, 0);
       world.tick += 1;
     }
   }
 
-  it('a full gauge never mints before 3_600 un-gated ticks and never stockpiles over 100%', () => {
-    const world = makeWorld();
-    const p = dropFromMax(world);
+  it('pins the unified floor: 2_400 t base (40 s), 1_920 t with Cryo-Cooled Cells (32 s), never below 1_920 t', () => {
+    expect(MIN_CHARGE_RECHARGE_TICKS_V4).toBe(2_400);
+    expect(MIN_CHARGE_RECHARGE_FLOOR_V4).toBe(1_920);
+    expect(divTrunc(MIN_CHARGE_RECHARGE_TICKS_V4, 60)).toBe(40);
+    expect(divTrunc(MIN_CHARGE_RECHARGE_FLOOR_V4, 60)).toBe(32);
+    const base = makeWorld({ weaponId: 'wpn_flame' });
+    expect(effectiveMinRechargeTicks(p1(base))).toBe(2_400);
+    const quick = makeWorld({ weaponId: 'wpn_flame', modules: ['sys_aegis_quick_mint'] });
+    expect(SYSTEM_MODULES.sys_aegis_quick_mint.minRechargeTicksDelta).toBe(-480);
+    expect(effectiveMinRechargeTicks(p1(quick))).toBe(1_920);
 
-    expect(creditCapacitor(world, p, 500_000, 'kill')).toBe(0);
-    expect(p.capacitorGauge).toBe(GAUGE_FULL);
+    // Floor proof: a hypothetical -99_999 t module still clamps at 1_920 t.
+    const block = createDefaultPilotStatBlock('wpn_spread', REGISTRY);
+    derivePilotStats(block, 'wpn_spread', 1 << SYSTEM_MODULES.sys_aegis_quick_mint.ordinal, {
+      ...REGISTRY,
+      systemModules: {
+        ...SYSTEM_MODULES,
+        sys_aegis_quick_mint: { ...SYSTEM_MODULES.sys_aegis_quick_mint, minRechargeTicksDelta: -99_999 },
+      },
+    });
+    expect(block.minRechargeTicks).toBe(1_920);
+  });
 
-    runUngatedTicks(world, MIN_CHARGE_RECHARGE_TICKS - 1);
-    expect(p.shieldCharges).toBe(1);
-    expect(p.capacitorGauge).toBe(GAUGE_FULL);
-    expect(p.chargeMintCooldownTicks).toBe(1);
+  for (const [label, modules, floorTicks] of [
+    ['base 2_400 t', [], 2_400],
+    ['Cryo-Cooled Cells 1_920 t', ['sys_aegis_quick_mint'], 1_920],
+  ] as const) {
+    it(`a full gauge never mints before ${label} un-gated ticks after a from-max shatter and never stockpiles over 100%`, () => {
+      const world = makeWorld({ weaponId: 'wpn_flame', modules: [...modules] });
+      const p = dropFromMax(world);
+      expect(p.chargeMintCooldownTicks).toBe(floorTicks);
 
-    runUngatedTicks(world, 1);
-    expect(p.shieldCharges).toBe(2);
-    expect(p.capacitorGauge).toBe(0);
+      expect(creditCapacitor(world, p, 500_000, 'kill')).toBe(0);
+      expect(p.capacitorGauge).toBe(GAUGE_FULL);
+
+      runUngatedTicks(world, floorTicks - 1);
+      expect(p.shieldCharges).toBe(1);
+      expect(p.capacitorGauge).toBe(GAUGE_FULL);
+      expect(p.chargeMintCooldownTicks).toBe(1);
+
+      runUngatedTicks(world, 1);
+      expect(p.shieldCharges).toBe(2);
+      expect(p.capacitorGauge).toBe(0);
+      expect(eventTypes(world)).toContain('shield_ready');
+    });
+  }
+
+  it('a non-max mint re-arms the same floor: the next charge waits 2_400 t (1_920 t with Cryo-Cooled Cells)', () => {
+    for (const [label, modules, floorTicks] of [
+      ['base', [], 2_400],
+      ['quick mint', ['sys_aegis_quick_mint'], 1_920],
+    ] as const) {
+      const world = makeWorld({ weaponId: 'wpn_flame', modules: [...modules] });
+      const p = p1(world);
+      p.shieldCharges = 0;
+      p.capacitorGauge = GAUGE_FULL;
+      runUngatedTicks(world, 1);
+      expect(p.shieldCharges, label).toBe(1);
+      expect(p.capacitorGauge, label).toBe(0);
+      expect(p.chargeMintCooldownTicks, label).toBe(floorTicks);
+      p.capacitorGauge = GAUGE_FULL;
+      runUngatedTicks(world, floorTicks - 1);
+      expect(p.shieldCharges, label).toBe(1);
+      runUngatedTicks(world, 1);
+      expect(p.shieldCharges, label).toBe(2);
+    }
   });
 
   it('chargeMintCooldownTicks pauses during i-frames, lockout and sector-clear grace', () => {
-    const world = makeWorld();
+    const world = makeWorld({ weaponId: 'wpn_flame' });
     const p = dropFromMax(world);
     p.chargeMintCooldownTicks = 1_000;
 
@@ -593,7 +785,7 @@ describe('charge mint floor', () => {
       p.iFrames = 5;
       p.capacitorLockoutTicks = 0;
       world.timeline.sectorClearGraceTicks = 0;
-      stepInputAndTimers(world, 0, 0, CONTENT_REGISTRY);
+      stepInputAndTimers(world, 0, 0);
     }
     expect(p.chargeMintCooldownTicks).toBe(1_000);
 
@@ -601,7 +793,7 @@ describe('charge mint floor', () => {
       p.iFrames = 0;
       p.capacitorLockoutTicks = 5;
       world.timeline.sectorClearGraceTicks = 0;
-      stepInputAndTimers(world, 0, 0, CONTENT_REGISTRY);
+      stepInputAndTimers(world, 0, 0);
     }
     expect(p.chargeMintCooldownTicks).toBe(1_000);
 
@@ -609,22 +801,22 @@ describe('charge mint floor', () => {
       p.iFrames = 0;
       p.capacitorLockoutTicks = 0;
       world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
-      stepInputAndTimers(world, 0, 0, CONTENT_REGISTRY);
+      stepInputAndTimers(world, 0, 0);
     }
     expect(p.chargeMintCooldownTicks).toBe(1_000);
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* Zero shield / bomb refill on death                                  */
+/* Zero shield / bomb refill on death & zero hit/death power loss      */
 /* ------------------------------------------------------------------ */
 
-describe('death refills', () => {
+describe('death refills & zero power loss', () => {
   it('finalizeUnshieldedDeath keeps bombs and the capacitor gauge and never refills the shield', () => {
-    const world = makeWorld();
+    const world = makeWorld({ weaponId: 'wpn_flame' });
     const p = p1(world);
     p.shieldCharges = 1;
-    p.bombs = 3;
+    p.bombs = 2;
     p.capacitorGauge = 456_789;
     p.iFrames = 0;
 
@@ -632,90 +824,202 @@ describe('death refills', () => {
     expect(p.shieldCharges).toBe(0);
 
     p.iFrames = 0;
-    p.bombs = 3;
     spawnBullet(world, p.x, p.y);
-    stepCollisionsShatterAndBeacons(world, CONTENT_REGISTRY);
+    stepCollisionsShatterAndBeacons(world, REGISTRY);
     expect(p.status).toBe('PendingDeathbomb');
 
     p.deathbombWindowTicks = 1;
-    stepCollisionsShatterAndBeacons(world, CONTENT_REGISTRY);
+    stepCollisionsShatterAndBeacons(world, REGISTRY);
 
     expect(eventTypes(world)).toContain('player_death');
     expect(p.lives).toBe(BASE_STARTING_LIVES - 1);
     expect(p.status).toBe('Alive');
     expect(p.iFrames).toBe(RESPAWN_IFRAMES_TICKS);
     expect(p.shieldCharges).toBe(0);
-    expect(p.bombs).toBe(3);
+    expect(p.bombs).toBe(2);
     expect(p.capacitorGauge).toBe(456_789);
+  });
+
+  it('zero hit/death power loss on every aircraft: weaponLevel, P icons, Overhaul mask and Modules survive a shatter and a death untouched', () => {
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const world = makeWorld({ weaponId, modules: ['sys_cap_graze_radar', 'sys_util_ace_telemetry'], startWeaponLevel: 4 });
+      const p = p1(world);
+      p.pIconsInTier = 2;
+      p.upgradeMask = 0b101_101_101;
+      const maskBefore = p.upgradeMask;
+      const modulesBefore = [...p.modules];
+      const statsBefore = { ...p.combatStats };
+      expect(p.weaponLevel).toBe(4);
+
+      shatterHit(world);
+      expect(p.weaponLevel, weaponId).toBe(4);
+      expect(p.pIconsInTier, weaponId).toBe(2);
+      expect(p.upgradeMask, weaponId).toBe(maskBefore);
+      expect(p.modules, weaponId).toEqual(modulesBefore);
+      expect(p.combatStats, weaponId).toEqual(statsBefore);
+      expect(eventTypes(world)).not.toContain('weapon_level_down');
+
+      // Death (no bombs left on the Wasp; bombs removed elsewhere).
+      p.iFrames = 0;
+      p.bombs = 0;
+      p.shieldCharges = 0;
+      spawnBullet(world, p.x, p.y);
+      stepCollisionsShatterAndBeacons(world, REGISTRY);
+      expect(eventTypes(world)).toContain('player_death');
+      expect(p.lives, weaponId).toBe(BASE_STARTING_LIVES - 1);
+      expect(p.weaponLevel, weaponId).toBe(4);
+      expect(p.pIconsInTier, weaponId).toBe(2);
+      expect(p.upgradeMask, weaponId).toBe(maskBefore);
+      expect(p.modules, weaponId).toEqual(modulesBefore);
+      expect(eventTypes(world)).not.toContain('weapon_level_down');
+    }
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* Final death banks the sector (abort forfeits it)                   */
+/* Final death: pure Score, frozen world                               */
 /* ------------------------------------------------------------------ */
 
-describe('final death banking', () => {
-  it('GameOver banks 100% of the current-sector Salvage / XP / Fragment progress', () => {
+describe('final death', () => {
+  it('GameOver keeps the run Score and cleared boss ids intact and freezes the world', () => {
     const world = makeWorld();
     const p = p1(world);
     p.lives = 1;
     p.shieldCharges = 0;
     p.bombs = 0;
     p.iFrames = 0;
-    world.economy.currentSectorSalvage = 123;
-    world.economy.currentSectorXp = 45;
-    world.economy.currentSectorFragmentProgress = 250;
-    world.economy.bankedRewards.salvage = 7;
+    world.economy.score = 12_345;
+    world.economy.bankedRewards.clearedBossIds.push('boss_s1_colossus');
+    world.economy.bankedRewards.reachedBossIds.push('boss_s1_colossus');
 
     spawnBullet(world, p.x, p.y);
-    stepWorld(world, 0, 0, CONTENT_REGISTRY);
+    stepWorld(world, 0, 0, REGISTRY);
 
     expect(eventTypes(world)).toContain('player_death');
     expect(p.status).toBe('Eliminated');
     expect(world.phase).toBe('GameOver');
-    expect(world.economy.bankedRewards.salvage).toBe(7 + 123);
-    expect(world.economy.bankedRewards.squadronXp).toBe(45);
-    expect(world.economy.bankedRewards.blueprintFragments).toBe(2);
-    expect(world.economy.currentSectorFragmentProgress).toBe(50);
-    expect(world.economy.currentSectorSalvage).toBe(0);
-    expect(world.economy.currentSectorXp).toBe(0);
+    expect(world.economy.score).toBe(12_345);
+    expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']);
+    expect(world.economy.bankedRewards.reachedBossIds).toEqual(['boss_s1_colossus']);
+    const tick = world.tick;
+    stepWorld(world, INPUT_BIT.FIRE, 0, REGISTRY);
+    expect(world.tick).toBe(tick);
   });
 
-  it('an ordinary death that still leaves lives keeps the sector earnings unbanked', () => {
+  it('an ordinary death that still leaves lives keeps the sortie playing and the Score flowing', () => {
     const world = makeWorld();
     const p = p1(world);
     p.shieldCharges = 0;
     p.bombs = 0;
     p.iFrames = 0;
-    world.economy.currentSectorSalvage = 123;
-    world.economy.currentSectorFragmentProgress = 250;
+    world.economy.score = 500;
     spawnBullet(world, p.x, p.y);
-    stepWorld(world, 0, 0, CONTENT_REGISTRY);
+    stepWorld(world, 0, 0, REGISTRY);
     expect(p.lives).toBe(BASE_STARTING_LIVES - 1);
     expect(world.phase).toBe('Playing');
-    expect(world.economy.bankedRewards.salvage).toBe(0);
-    expect(world.economy.bankedRewards.blueprintFragments).toBe(0);
-    expect(world.economy.currentSectorSalvage).toBe(123);
-    expect(world.economy.currentSectorFragmentProgress).toBe(250);
+    expect(world.economy.score).toBe(500);
+    expect(p.status).toBe('Alive');
+    expect(p.iFrames).toBe(RESPAWN_IFRAMES_TICKS);
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* Swept Afterburner Dash (3.2x, 10 t, 0 i-frames)                     */
+/* Exact 50% Precision Dodge on every aircraft                         */
+/* ------------------------------------------------------------------ */
+
+describe('Precision Dodge', () => {
+  it('focusSpeedFx === moveSpeedFx >> 1 on every plane, with an even-quantized moveSpeedFx', () => {
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const p = p1(makeWorld({ weaponId }));
+      const plane = WEAPON_PLANES[weaponId];
+      expect(p.combatStats.moveSpeedFx, weaponId).toBe(plane.moveSpeedFx & ~1);
+      expect(p.combatStats.moveSpeedFx % 2, weaponId).toBe(0);
+      expect(p.combatStats.focusSpeedFx, weaponId).toBe(p.combatStats.moveSpeedFx >> 1);
+      expect(plane.focusSpeedFx, weaponId).toBe(plane.moveSpeedFx >> 1);
+    }
+  });
+
+  it('speed modules keep Focus at exactly 50% (+10% Vector Thrusters, +5% Stabilizers, both; cap 864 Fx)', () => {
+    expect(MAX_MOVE_SPEED_FX).toBe(864);
+    const cases: readonly (readonly [string, readonly SystemModuleId[]])[] = [
+      ['overdrive', ['sys_thruster_overdrive']],
+      ['stabilizers', ['sys_thruster_stabilizers']],
+      ['both', ['sys_thruster_overdrive', 'sys_thruster_stabilizers']],
+    ];
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      for (const [label, modules] of cases) {
+        const p = p1(makeWorld({ weaponId, modules }));
+        expect(p.combatStats.moveSpeedFx % 2, `${weaponId} ${label}`).toBe(0);
+        expect(p.combatStats.focusSpeedFx, `${weaponId} ${label}`).toBe(p.combatStats.moveSpeedFx >> 1);
+        expect(p.combatStats.moveSpeedFx, `${weaponId} ${label}`).toBeLessThanOrEqual(MAX_MOVE_SPEED_FX);
+      }
+    }
+    // Worked example: Shrike 736 + 10% = 809 -> even 808 / 404; + 15% = 846 / 423.
+    const shrikeOver = p1(makeWorld({ weaponId: 'wpn_spread', modules: ['sys_thruster_overdrive'] }));
+    expect(shrikeOver.combatStats.moveSpeedFx).toBe(808);
+    expect(shrikeOver.combatStats.focusSpeedFx).toBe(404);
+    const shrikeBoth = p1(makeWorld({ weaponId: 'wpn_spread', modules: ['sys_thruster_overdrive', 'sys_thruster_stabilizers'] }));
+    expect(shrikeBoth.combatStats.moveSpeedFx).toBe(846);
+    expect(shrikeBoth.combatStats.focusSpeedFx).toBe(423);
+    // Cap proof: a hypothetical +9_000 bps module clamps at 864 Fx / 432 Fx.
+    const block = createDefaultPilotStatBlock('wpn_spread', REGISTRY);
+    derivePilotStats(block, 'wpn_spread', 1 << SYSTEM_MODULES.sys_thruster_overdrive.ordinal, {
+      ...REGISTRY,
+      systemModules: { ...SYSTEM_MODULES, sys_thruster_overdrive: { ...SYSTEM_MODULES.sys_thruster_overdrive, moveSpeedBonusBps: 9_000 } },
+    });
+    expect(block.moveSpeedFx).toBe(864);
+    expect(block.focusSpeedFx).toBe(432);
+  });
+
+  it('holding FOCUS for one tick moves exactly half as far as a normal tick (live movement, every plane)', () => {
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const normal = makeWorld({ weaponId });
+      const pN = p1(normal);
+      const y0 = pN.y;
+      stepPlayerMovement(normal, [INPUT_BIT.UP, 0]);
+      const normalDy = y0 - pN.y;
+
+      const focus = makeWorld({ weaponId });
+      const pF = p1(focus);
+      const y1 = pF.y;
+      stepPlayerMovement(focus, [INPUT_BIT.UP | INPUT_BIT.FOCUS, 0]);
+      expect(normalDy, weaponId).toBe(pN.combatStats.moveSpeedFx);
+      expect(y1 - pF.y, weaponId).toBe(pF.combatStats.focusSpeedFx);
+      expect(y1 - pF.y, weaponId).toBe(normalDy >> 1);
+      expect((y1 - pF.y) * 2, weaponId).toBe(normalDy);
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Swept Afterburner Dash (2.6x, 10 t, 0 i-frames)                     */
 /* ------------------------------------------------------------------ */
 
 describe('afterburner dash sweep', () => {
-  it('dash grants 10 ticks at 3.2x speed with zero i-frames', () => {
-    const world = makeWorld({ flags: LOADOUT_FLAG.AFTERBURNER_DASH, avionicsCooldownTicks: 300 });
+  const DASH_SPEED_FX = scaleBps(WEAPON_PLANES.wpn_spread.moveSpeedFx, SYSTEM_MODULE_PARAMS.afterburnerDashSpeedBps);
+  const DASH_VY = fxMul(DIR8_Y[DIR_UP] ?? 0, DASH_SPEED_FX);
+
+  it('dash grants 10 ticks at 2.6x chassis speed with zero i-frames and a 180 t cooldown', () => {
+    expect(SYSTEM_MODULE_PARAMS.afterburnerDashTicks).toBe(10);
+    expect(SYSTEM_MODULE_PARAMS.afterburnerDashSpeedBps).toBe(26_000);
+    expect(SYSTEM_MODULE_PARAMS.afterburnerCooldownTicks).toBe(180);
+    expect(DASH_SPEED_FX).toBe(1_913);
+    expect(DASH_VY).toBe(-1_913);
+    const world = makeWorld({ modules: ['sys_thruster_afterburner'] });
     const p = p1(world);
-    p.avionicsCooldownRemaining = 0;
+    p.activeCooldownTicks = 0;
     p.iFrames = 0;
-    stepInputAndTimers(world, INPUT_BIT.ACTIVE | INPUT_BIT.UP, 0, CONTENT_REGISTRY);
+    stepInputAndTimers(world, INPUT_BIT.ACTIVE | INPUT_BIT.UP, 0);
     expect(p.dashTicksRemaining).toBe(10);
     expect(p.dashVx).toBe(0);
-    expect(p.dashVy).toBe(-2_048);
+    expect(p.dashVy).toBe(DASH_VY);
     expect(p.iFrames).toBe(0);
-    expect(p.avionicsCooldownRemaining).toBe(300);
+    expect(p.activeCooldownTicks).toBe(SYSTEM_MODULE_PARAMS.afterburnerCooldownTicks);
+    expect(eventTypes(world)).toContain('avionics_activated');
+    // A pilot without the module never dashes.
+    const plain = makeWorld();
+    stepInputAndTimers(plain, INPUT_BIT.ACTIVE | INPUT_BIT.UP, 0);
+    expect(p1(plain).dashTicksRemaining).toBe(0);
   });
 
   it('fxSegmentHitsCircle catches a bullet swept straight across', () => {
@@ -729,7 +1033,6 @@ describe('afterburner dash sweep', () => {
     const p = p1(dashing);
     const cx = p.x;
     const cy = p.y;
-    p.shieldCharges = 1;
     p.iFrames = 0;
     p.dashTicksRemaining = 1;
     p.prevX = cx;
@@ -737,30 +1040,28 @@ describe('afterburner dash sweep', () => {
     p.x = cx;
     p.y = cy - 3_000;
     const bullet = spawnBullet(dashing, cx, cy);
-    stepCollisionsShatterAndBeacons(dashing, CONTENT_REGISTRY);
+    stepCollisionsShatterAndBeacons(dashing, REGISTRY);
     expect(bullet.active).toBe(false);
     expect(p.shieldCharges).toBe(0);
     expect(p.stats.shatters).toBe(1);
 
     const walking = makeWorld();
     const q = p1(walking);
-    q.shieldCharges = 1;
     q.iFrames = 0;
     q.prevX = cx;
     q.prevY = cy + 3_000;
     q.x = cx;
     q.y = cy - 3_000;
     const missed = spawnBullet(walking, cx, cy);
-    stepCollisionsShatterAndBeacons(walking, CONTENT_REGISTRY);
+    stepCollisionsShatterAndBeacons(walking, REGISTRY);
     expect(missed.active).toBe(true);
     expect(q.shieldCharges).toBe(1);
     expect(q.stats.shatters).toBe(0);
   });
 
   it('every one of the 10 dash ticks is swept through stepWorld, including the final one', () => {
-    const world = makeWorld({ flags: LOADOUT_FLAG.AFTERBURNER_DASH, avionicsCooldownTicks: 300 });
+    const world = makeWorld({ modules: ['sys_thruster_afterburner'] });
     const p = p1(world);
-    const dashVy = -2_048;
     for (let tick = 1; tick <= 10; tick++) {
       // Keep every hit an ordinary shield absorb so the breaker never escalates.
       p.iFrames = 0;
@@ -768,10 +1069,10 @@ describe('afterburner dash sweep', () => {
       p.shatterWindowTicks = [TICK_NEVER, TICK_NEVER];
       for (const b of world.pools.enemyBullets) b.active = false;
       // 1_000 fx behind the end of this tick's sweep: beyond the point radius, on the segment.
-      const bullet = spawnBullet(world, p.x, p.y + dashVy + 1_000);
+      const bullet = spawnBullet(world, p.x, p.y + DASH_VY + 1_000);
       const fromY = p.y;
-      stepWorld(world, tick === 1 ? INPUT_BIT.ACTIVE | INPUT_BIT.UP : 0, 0, CONTENT_REGISTRY);
-      expect(p.y, `dash tick ${tick}`).toBe(fromY + dashVy);
+      stepWorld(world, tick === 1 ? INPUT_BIT.ACTIVE | INPUT_BIT.UP : 0, 0, REGISTRY);
+      expect(p.y, `dash tick ${tick}`).toBe(fromY + DASH_VY);
       expect(bullet.active, `dash tick ${tick}`).toBe(false);
       expect(p.stats.shatters, `dash tick ${tick}`).toBe(tick);
       expect(p.dashTicksRemaining, `dash tick ${tick}`).toBe(10 - tick);
@@ -784,37 +1085,51 @@ describe('afterburner dash sweep', () => {
     p.shatterWindowTicks = [TICK_NEVER, TICK_NEVER];
     for (const b of world.pools.enemyBullets) b.active = false;
     const missed = spawnBullet(world, p.x, p.y - 1_048);
-    stepWorld(world, 0, 0, CONTENT_REGISTRY);
+    stepWorld(world, 0, 0, REGISTRY);
     expect(missed.active).toBe(true);
     expect(p.stats.shatters).toBe(10);
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* Salvage EMP 50-bullet cap & Prototype 36_000 SubHp boss bomb cap    */
+/* EMP Harvester & smart-bomb boss budget                              */
 /* ------------------------------------------------------------------ */
 
-describe('EMP and prototype bomb caps', () => {
-  it('Salvage EMP converts at most 50 of 80 bullets', () => {
-    const world = makeWorld({ flags: LOADOUT_FLAG.SALVAGE_EMP });
+describe('EMP Harvester and smart-bomb boss budget', () => {
+  it('EMP Harvester pays +150 Score per erased bullet (cap 50 of 80), erases every bullet and credits 0 Capacitor', () => {
+    const world = makeWorld({ weaponId: 'wpn_flamer', modules: ['sys_ord_score_emp'] });
     const p = p1(world);
+    expect(hasSystemFlag(p, SYS_FLAG.BOMB_SCORE_EMP)).toBe(true);
+    expect(SYSTEM_MODULES.sys_ord_score_emp.weaponDamageBps).toBe(0);
     p.bombs = 1;
+    p.shieldCharges = 0;
+    p.capacitorGauge = 7_000;
     for (let i = 0; i < 80; i++) spawnBullet(world, i * 512, 4_096);
-    stepBombsAndDeathbombs(world, [INPUT_BIT.BOMB, 0], [INPUT_BIT.BOMB, 0], CONTENT_REGISTRY);
-    stepBombsAndDeathbombs(world, [0, 0], [0, 0], CONTENT_REGISTRY);
-    expect(world.economy.currentSectorSalvage).toBe(50);
+    stepBombsAndDeathbombs(world, [INPUT_BIT.BOMB, 0], [INPUT_BIT.BOMB, 0], REGISTRY);
+    stepBombsAndDeathbombs(world, [0, 0], [0, 0], REGISTRY);
+    expect(BOMB_EMP_MAX_BULLETS).toBe(50);
+    expect(world.economy.score).toBe(50 * SYSTEM_MODULE_PARAMS.scoreEmpPerBullet);
+    expect(world.economy.score).toBe(7_500);
     expect(activeBullets(world)).toBe(0);
     expect(p.bombs).toBe(0);
+    expect(p.iFrames).toBe(BOMB_POST_BLAST_IFRAMES_TICKS);
+    expect(p.capacitorGauge).toBe(7_000); // 0 Capacitor during bomb i-frames
+    const detonated = world.events.events.slice(0, world.events.count).find((e) => e.type === 'bomb_detonated');
+    expect(detonated?.kind).toBe('score_emp');
   });
 
-  it('the prototype Salvage EMP cuts the boss bomb budget proportionally (60% of 23_800 = 14_280 SubHp on Colossus)', () => {
-    const world = makeWorld({ bombBossDamageCapSub: 36_000 });
-    spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
+  it('the smart bomb spends exactly BossRuntimeState.bombDamageCapSub (stage-scaled 23_800 on the S1 Colossus) hardpoints-first', () => {
+    const world = makeWorld();
+    spawnBoss(world, 'boss_s1_colossus', REGISTRY);
+    const bossDef = REGISTRY.bosses.boss_s1_colossus;
+    expect(bossDef.bombDamageCapSub).toBe(23_800);
+    expect(world.boss.bombDamageCapSub).toBe(scaleBps(bossDef.bombDamageCapSub, REGISTRY.sectors.sec_1_emerald_foothills.bossHpMultBps ?? 10_000));
+    expect(world.boss.bombDamageCapSub).toBe(23_800);
     const p = p1(world);
     p.bombs = 1;
     snapshotBossArmorAtTickStart(world);
-    stepBombsAndDeathbombs(world, [INPUT_BIT.BOMB, 0], [INPUT_BIT.BOMB, 0], CONTENT_REGISTRY);
-    stepBombsAndDeathbombs(world, [0, 0], [0, 0], CONTENT_REGISTRY);
+    stepBombsAndDeathbombs(world, [INPUT_BIT.BOMB, 0], [INPUT_BIT.BOMB, 0], REGISTRY);
+    stepBombsAndDeathbombs(world, [0, 0], [0, 0], REGISTRY);
 
     let damage = 0;
     let coreHp = 0;
@@ -823,29 +1138,66 @@ describe('EMP and prototype bomb caps', () => {
       damage += e.maxHpSub - e.hpSub;
       if (e.uid === world.boss.coreUid) coreHp = e.hpSub;
     }
-    expect(damage).toBe(14_280);
+    expect(damage).toBe(world.boss.bombDamageCapSub);
+    expect(damage).toBe(23_800);
     expect(coreHp).toBe(420_000);
+    expect(world.boss.lastBombDamageTick).toBe(world.tick);
+
+    // Anti-cheese: a second bomb inside the 240 t window keeps the bullet wipe but deals 0 boss damage.
+    p.iFrames = 0;
+    p.bombs = 1;
+    stepBombsAndDeathbombs(world, [INPUT_BIT.BOMB, 0], [INPUT_BIT.BOMB, 0], REGISTRY);
+    stepBombsAndDeathbombs(world, [0, 0], [0, 0], REGISTRY);
+    expect(BOSS_BOMB_DAMAGE_COOLDOWN_TICKS).toBe(240);
+    let damageAfter = 0;
+    for (const e of world.pools.enemies) {
+      if (!e.active || e.bossPartId === null) continue;
+      damageAfter += e.maxHpSub - e.hpSub;
+    }
+    expect(damageAfter).toBe(23_800);
+    expect(eventTypes(world)).toContain('bomb_detonated');
   });
 
-  it('resolving a prototype Salvage EMP loadout yields the 36_000 cap and the 50-bullet EMP cap', () => {
-    const base: PilotLoadout = {
-      airframeId: 'chassis_balanced',
-      primaryWeaponId: 'wpn_spread',
-      primaryEvolutionId: null,
-      secondaryWeaponId: null,
-      secondaryEvolutionId: null,
-      modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
-    };
-    expect(resolvePlayerLoadout(base, CONTENT_REGISTRY).bombBossDamageCapSub).toBe(BOMB_BOSS_DAMAGE_CAP_SUB);
+  it('Arcade Pure scales the bomb cap by 0.85x exactly like boss HP', () => {
+    expect(ARCADE_PURE_BOSS_HP_BPS).toBe(8_500);
+    const world = makeWorld({ arcadePure: true });
+    spawnBoss(world, 'boss_s1_colossus', REGISTRY);
+    expect(world.boss.bombDamageCapSub).toBe(scaleBps(23_800, ARCADE_PURE_BOSS_HP_BPS));
+    expect(world.boss.bombDamageCapSub).toBe(20_230);
+    expect(world.boss.coreMaxHpSub).toBe(scaleBps(420_000, ARCADE_PURE_BOSS_HP_BPS));
+  });
+});
 
-    const proto: PilotLoadout = {
-      ...base,
-      modules: { ...base.modules, ordnance: { moduleId: 'mod_ord_salvage_emp', tier: 'prototype' } },
-    };
-    const resolved = resolvePlayerLoadout(proto, CONTENT_REGISTRY);
-    expect(resolved.bombBossDamageCapSub).toBe(36_000);
-    expect(resolved.empBulletCap).toBe(50); // hard 50-bullet EMP cap across all tiers
-    expect(resolved.empSalvagePerBullet).toBe(2);
+/* ------------------------------------------------------------------ */
+/* Volt Wasp `no_bomb_bay`: overflow → Score bursts                    */
+/* ------------------------------------------------------------------ */
+
+describe('Volt Wasp no bomb bay', () => {
+  it('banks every 600_000 full-shield overflow into a flat +5,000 Score burst with 0 bombs and 0 bomb fragments', () => {
+    const world = makeWorld({ weaponId: 'wpn_seeker' });
+    const p = p1(world);
+    expect(p.combatStats.maxBombs).toBe(0);
+    expect(p.bombs).toBe(0);
+    expect(p.shieldCharges).toBe(p.combatStats.maxShieldCharges); // launches full
+    expect(WASP_OVERFLOW_SCORE_STEP_CAP).toBe(600_000);
+    expect(WASP_OVERFLOW_SCORE_BURST).toBe(5_000);
+
+    expect(creditCapacitor(world, p, 500_000, 'kill')).toBe(500_000);
+    expect(p.waspCapOverflowAccum).toBe(500_000);
+    expect(world.economy.score).toBe(0);
+    expect(p.bombFragmentGauge).toBe(0);
+    expect(creditCapacitor(world, p, 100_000, 'graze')).toBe(100_000);
+    expect(world.economy.score).toBe(5_000);
+    expect(p.waspCapOverflowAccum).toBe(0);
+    expect(creditCapacitor(world, p, 600_000, 'medal')).toBe(600_000);
+    expect(world.economy.score).toBe(10_000);
+    expect(p.bombs).toBe(0);
+    expect(p.bombFragmentGauge).toBe(0);
+    // Out of charges the gauge fills normally again.
+    p.shieldCharges = 0;
+    expect(creditCapacitor(world, p, 30_000, 'kill')).toBe(30_000);
+    expect(p.capacitorGauge).toBe(30_000);
+    expect(world.economy.score).toBe(10_000);
   });
 });
 
@@ -857,52 +1209,118 @@ describe('beam graze cap', () => {
   it('two segments of one logical beam graze once per 30 ticks', () => {
     const world = makeWorld();
     const p = p1(world);
-    p.shieldCharges = 1;
     spawnBullet(world, p.x + 8 * FX_SCALE, p.y, { isBeam: true, logicalBeamId: 7 });
     spawnBullet(world, p.x - 8 * FX_SCALE, p.y, { isBeam: true, logicalBeamId: 7 });
 
-    stepGrazeRing(world, CONTENT_REGISTRY);
+    stepGrazeRing(world, REGISTRY);
     expect(p.stats.grazes).toBe(1);
-    expect(p.capacitorGauge).toBe(3_000);
+    expect(p.capacitorGauge).toBe(0); // full shield: 25% overflow -> bomb fragments
+    expect(p.bombFragmentGauge).toBe(scaleBps(3_000, 2_500) + 1_500);
 
     world.tick += BEAM_GRAZE_COOLDOWN_TICKS - 1;
-    stepGrazeRing(world, CONTENT_REGISTRY);
+    stepGrazeRing(world, REGISTRY);
     expect(p.stats.grazes).toBe(1);
 
     world.tick += 1;
-    stepGrazeRing(world, CONTENT_REGISTRY);
+    stepGrazeRing(world, REGISTRY);
     expect(p.stats.grazes).toBe(2);
-    expect(p.capacitorGauge).toBe(6_000);
+    expect(p.bombFragmentGauge).toBe(2 * (scaleBps(3_000, 2_500) + 1_500));
+    expect(p.beamGrazeBeamIds).toHaveLength(16);
+    expect(p.beamGrazeBeamIds.filter((id) => id === 7)).toHaveLength(1);
   });
 
   it('distinct logical beams keep independent graze cooldowns', () => {
     const world = makeWorld();
     const p = p1(world);
-    p.shieldCharges = 1;
+    p.shieldCharges = 0;
     spawnBullet(world, p.x + 8 * FX_SCALE, p.y, { isBeam: true, logicalBeamId: 1 });
     spawnBullet(world, p.x - 8 * FX_SCALE, p.y, { isBeam: true, logicalBeamId: 2 });
-    stepGrazeRing(world, CONTENT_REGISTRY);
+    stepGrazeRing(world, REGISTRY);
     expect(p.stats.grazes).toBe(2);
-    expect(p.capacitorGauge).toBe(6_000);
+    expect(p.capacitorGauge).toBe(12_000);
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* wpn_flame hard leading-edge cap (250 px) & swept shot collision     */
+/* Ordnance-only interceptors erase 0 standard bullets                 */
+/* ------------------------------------------------------------------ */
+
+describe('ordnance-only interceptor purity', () => {
+  it('the Point-Defense Drone darts intercept a missile within 80 px and never erase standard bullets or damage enemies', () => {
+    const world = makeWorld({ modules: ['sys_util_point_defense'] });
+    const p = p1(world);
+    expect(hasSystemFlag(p, SYS_FLAG.POINT_DEFENSE_DRONE)).toBe(true);
+    expect(SYSTEM_MODULES.sys_util_point_defense.weaponDamageBps).toBe(0);
+    const missile = spawnMissile(world, p.x, p.y - 16 * FX_SCALE);
+    // Standard bullets beside the dart's path and right next to the missile: none may be erased.
+    const bystanders = [
+      spawnBullet(world, p.x + 20 * FX_SCALE, p.y, { grazeEligible: false }),
+      spawnBullet(world, p.x + FX_SCALE, p.y - 16 * FX_SCALE, { grazeEligible: false }),
+      spawnBullet(world, p.x - FX_SCALE, p.y - 30 * FX_SCALE, { grazeEligible: false }),
+    ];
+    const dummy = spawnDummy(world, 0, -24 * FX_SCALE);
+
+    let ticks = 0;
+    while (missile.active && ticks < 6) {
+      stepWorld(world, 0, 0, REGISTRY);
+      ticks += 1;
+    }
+    expect(missile.active).toBe(false);
+    expect(ticks).toBe(1);
+    for (const b of bystanders) expect(b.active).toBe(true);
+    expect(dummy.hpSub).toBe(1_000_000);
+    expect(p.stats.kills).toBe(0);
+    expect(activeBullets(world)).toBe(bystanders.length);
+    const destroyed = world.events.events
+      .slice(0, world.events.count)
+      .filter((e) => e.type === 'enemy_destroyed');
+    expect(destroyed).toHaveLength(1);
+    expect(destroyed[0]?.chain).toBe(0); // interceptors pay no weapon-level kill credit
+    expect(p.droneCooldownTicks).toBe(SYSTEM_MODULE_PARAMS.pointDefenseCooldownTicks);
+  });
+
+  it('an isInterceptor shot overlapping a boss part and a non-boss enemy deals 0 damage to both', () => {
+    const world = makeWorld();
+    spawnBoss(world, 'boss_s1_colossus', REGISTRY);
+    const part = world.pools.enemies.find((e) => e.active && e.bossPartId !== null);
+    expect(part).toBeDefined();
+    const dummy = spawnDummy(world, 0, 0, 500_000);
+    const index = allocPlayerShot(world);
+    const shot = world.pools.playerShots[index];
+    expect(shot).toBeDefined();
+    if (shot === undefined || part === undefined) return;
+    shot.pilot = 0;
+    shot.isInterceptor = true;
+    shot.ordnanceBreaker = true;
+    shot.damageSub = 3_000;
+    shot.x = part.x;
+    shot.y = part.y;
+    shot.prevX = dummy.x;
+    shot.prevY = dummy.y;
+    shot.radiusFx = 4_096;
+    shot.spawnedTick = world.tick;
+    const partHp = part.hpSub;
+    stepPlayerDamageAndKills(world, REGISTRY, getLiveOverhaulContext(world, REGISTRY));
+    expect(part.hpSub).toBe(partHp);
+    expect(dummy.hpSub).toBe(500_000);
+    expect(shot.active).toBe(true); // never consumed by a hull
+    expect(p1(world).stats.kills).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Torch Bulwark hard leading-edge cap (250 px) & swept shot collision */
 /* ------------------------------------------------------------------ */
 
 describe('Shark Fire leading-edge cap', () => {
-  function spawnDummy(world: WorldState, y: number): EnemySlot {
-    const index = allocEnemy(world);
-    const e = at(world.pools.enemies, index);
+  function spawnAirDummy(world: WorldState, y: number): EnemySlot {
+    const e = spawnDummy(world, 0, 0, 1_000_000);
+    e.layer = 'air';
     e.x = p1(world).x;
     e.y = y;
     e.spawnX = e.x;
     e.spawnY = y;
-    e.hpSub = 1_000_000;
-    e.maxHpSub = 1_000_000;
     e.radiusFx = 256;
-    e.layer = 'air';
     return e;
   }
 
@@ -910,13 +1328,14 @@ describe('Shark Fire leading-edge cap', () => {
     const p = p1(world);
     p.y = 80_000;
     p.fireCooldownTicks = 0;
-    stepWeaponsAndWingmen(world, [INPUT_BIT.FIRE, 0], CONTENT_REGISTRY);
+    const ctx = getLiveOverhaulContext(world, REGISTRY);
+    stepPlayerWeapons(world, [INPUT_BIT.FIRE, 0], REGISTRY, ctx);
     const shot = world.pools.playerShots.find((s) => s.active);
     expect(shot?.hardRangeCapFx).toBe(expectedCapFx);
     expect(SHARK_FIRE_MAX_EDGE_FX).toBe(260 * FX_SCALE);
     for (let i = 0; i < 60; i++) {
-      stepMotionAndEnemyAI(world, CONTENT_REGISTRY);
-      stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
+      stepMotionAndEnemyAI(world, REGISTRY, ctx);
+      stepPlayerDamageAndKills(world, REGISTRY, ctx);
       if (!world.pools.playerShots.some((s) => s.active)) break;
     }
   }
@@ -924,56 +1343,50 @@ describe('Shark Fire leading-edge cap', () => {
   it('the plume hits a target whose centre sits right at the tier leading edge (Lv1 170 px & Lv6 260 px) with close-sear falloff', () => {
     // Lv 1: hard cap 170 px (43_520 Fx)
     const lv1CapFx = 170 * FX_SCALE;
-    const w1 = makeWorld({ primaryWeaponId: 'wpn_flame' });
+    const w1 = makeWorld({ weaponId: 'wpn_flame' });
     const originY = 80_000;
-    const target1 = spawnDummy(w1, originY - lv1CapFx);
+    const target1 = spawnAirDummy(w1, originY - lv1CapFx);
     fireAndFly(w1, lv1CapFx);
     expect(target1.hpSub).toBeLessThan(1_000_000);
     expect(1_000_000 - target1.hpSub).toBeLessThan(2_000); // seared below point-blank 2_000 SubHp
 
     // Lv 6: hard cap 260 px (SHARK_FIRE_MAX_EDGE_FX = 66_560 Fx)
-    const w6 = makeWorld({ primaryWeaponId: 'wpn_flame' });
-    w6.players[0].weaponLevel = 6;
-    const target6 = spawnDummy(w6, originY - SHARK_FIRE_MAX_EDGE_FX);
+    const w6 = makeWorld({ weaponId: 'wpn_flame', startWeaponLevel: 6 });
+    expect(p1(w6).weaponLevel).toBe(6);
+    const target6 = spawnAirDummy(w6, originY - SHARK_FIRE_MAX_EDGE_FX);
     fireAndFly(w6, SHARK_FIRE_MAX_EDGE_FX);
     expect(target6.hpSub).toBeLessThan(1_000_000);
   });
 
   it('the plume never reaches a target beyond its tier leading edge (Lv1 > 170 px & Lv6 > 260 px)', () => {
     const lv1CapFx = 170 * FX_SCALE;
-    const w1 = makeWorld({ primaryWeaponId: 'wpn_flame' });
     const originY = 80_000;
-    const target1 = spawnDummy(w1, originY - lv1CapFx - 257);
+    const w1 = makeWorld({ weaponId: 'wpn_flame' });
+    const target1 = spawnAirDummy(w1, originY - lv1CapFx - 257);
     fireAndFly(w1, lv1CapFx);
     expect(target1.hpSub).toBe(1_000_000);
 
-    const w6 = makeWorld({ primaryWeaponId: 'wpn_flame' });
-    w6.players[0].weaponLevel = 6;
-    const target6 = spawnDummy(w6, originY - SHARK_FIRE_MAX_EDGE_FX - 257);
+    const w6 = makeWorld({ weaponId: 'wpn_flame', startWeaponLevel: 6 });
+    const target6 = spawnAirDummy(w6, originY - SHARK_FIRE_MAX_EDGE_FX - 257);
     fireAndFly(w6, SHARK_FIRE_MAX_EDGE_FX);
     expect(target6.hpSub).toBe(1_000_000);
   });
 
   it('swept shot collision catches fast 14 px/t Emerald Beam bolts passing through a tiny target with zero tunneling', () => {
-    const world = makeWorld({ primaryWeaponId: 'wpn_beam' });
+    const world = makeWorld({ weaponId: 'wpn_beam' });
     const p = p1(world);
     p.y = 80_000;
     // Place a tiny 1 px target halfway between two 14 px/t beam ticks (7 px above muzzle, aligned with center core).
-    const index = allocEnemy(world);
-    const target = at(world.pools.enemies, index);
-    target.x = p.x;
-    target.y = p.y - 7 * FX_SCALE;
-    target.spawnX = target.x;
-    target.spawnY = target.y;
+    const target = spawnAirDummy(world, p.y - 7 * FX_SCALE);
     target.hpSub = 100_000;
     target.maxHpSub = 100_000;
     target.radiusFx = FX_SCALE; // 1 px target: point test at t=1 (y-14 px) would miss!
-    target.layer = 'air';
 
     p.fireCooldownTicks = 0;
-    stepWeaponsAndWingmen(world, [INPUT_BIT.FIRE, 0], CONTENT_REGISTRY);
-    stepMotionAndEnemyAI(world, CONTENT_REGISTRY);
-    stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
+    const ctx = getLiveOverhaulContext(world, REGISTRY);
+    stepPlayerWeapons(world, [INPUT_BIT.FIRE, 0], REGISTRY, ctx);
+    stepMotionAndEnemyAI(world, REGISTRY, ctx);
+    stepPlayerDamageAndKills(world, REGISTRY, ctx);
     expect(target.hpSub).toBe(100_000 - 880);
   });
 });

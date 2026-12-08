@@ -18,8 +18,6 @@
  */
 
 import { Assets, BufferImageSource, Rectangle, Texture, type Spritesheet, type TextureSource } from 'pixi.js';
-import type { AirframeId, LiveryId } from '@content/types';
-import { bakeAirframeLivery2x, type BankIdx } from './bakery/airframes';
 import type { RawBakedSprite, SpriteId } from './proceduralBakery';
 
 export type { RawBakedSprite, SpriteId } from './proceduralBakery';
@@ -33,20 +31,6 @@ export const SILHOUETTE_PAGE_W = 512;
 export const SILHOUETTE_PAGE_H = 512;
 export const EMISSIVE_PAGE_W = 256;
 export const EMISSIVE_PAGE_H = 256;
-
-/** Max cached lazy-baked Squadron Livery strips (`8 × 204×44×4 = 287,232 B = 280.5 KiB < 300 KB`). */
-export const LIVERY_CACHE_MAX_ENTRIES = 8;
-const LIVERY_BANK_INDICES: readonly BankIdx[] = [-2, -1, 0, 1, 2];
-const LIVERY_FRAME_W = 40;
-const LIVERY_FRAME_H = 44;
-const LIVERY_FRAME_SEP = 1;
-const LIVERY_STRIP_W = LIVERY_FRAME_W * 5 + LIVERY_FRAME_SEP * 4; // 204
-const LIVERY_STRIP_H = LIVERY_FRAME_H; // 44
-
-export interface LiveryEvictionInfo {
-  readonly key: string;
-  readonly source: BufferImageSource;
-}
 
 /** Default shelf-atlas page dimensions (`1024×1024`). */
 export const ATLAS_PAGE_W = CORE_ATLAS_PAGE_W;
@@ -155,9 +139,6 @@ export interface HybridSpriteAtlas extends SpriteAtlas {
   readonly sectorPageSources: readonly BufferImageSource[];
   readonly coreVramBytes: number;
   readonly sectorVramBytes: number;
-  readonly liveryVramBytes: number;
-  readonly liveryCacheSize: number;
-  readonly liveryCacheMaxEntries: number;
   readonly atlasVramBytes: number;
   readonly vramBytes: number;
   readonly coreSilhouetteSpriteCount: number;
@@ -166,26 +147,6 @@ export interface HybridSpriteAtlas extends SpriteAtlas {
   readonly sectorSilhouetteUniqueCount: number;
   getCoreGpuSources(): readonly BufferImageSource[];
   getSectorGpuSources(): readonly BufferImageSource[];
-  getLiveryGpuSources(): readonly BufferImageSource[];
-  /**
-   * Register a PixiJS v8 pre-eviction teardown hook (e.g. `playerPool.clearTextures()`)
-   * invoked strictly BEFORE destroying evicted livery `Texture`s and `BufferImageSource`s.
-   */
-  setLiveryEvictCallback(cb: ((evicted: LiveryEvictionInfo) => void) | null): void;
-  /**
-   * Lazily CPU-bake (on miss, `~1.0–1.3 ms`) and LRU-8 cache a `(airframeId, liveryId, p2ContrastVariant)`
-   * 5-bank strip (`204×44` RGBA8 = `35.06 KiB`, `8` entries `< 300 KB`), returning the texture for `bankIdx`.
-   * Shadows & flashes continue to reuse Core Silhouette frames (`0 B` extra silhouette VRAM).
-   */
-  getLiveryTexture(
-    airframeId: AirframeId,
-    liveryId: LiveryId,
-    bankIdx: BankIdx,
-    p2ContrastVariant?: boolean,
-    onBeforeEvict?: (evicted: LiveryEvictionInfo) => void,
-  ): Texture;
-  /** Clear & destroy all cached lazy livery textures/sources (invoking `onBeforeClear` first). */
-  clearLiveryCache(onBeforeClear?: () => void): void;
   mountSectorPack(sectorId: string, sectorBaked: ReadonlyMap<string, AtlasBakedInput>): void;
   unmountSectorPack(): void;
 }
@@ -443,8 +404,8 @@ interface UniqueSilhouetteShape extends ShelfItem {
 
 /**
  * Build a deduplicated premultiplied-alpha white `SilhouetteAtlas` (`512×512` default pages,
- * `1 px` extruded gutter). Automatically collapses identical alpha masks (e.g. P1/P2 airframes
- * and `plane_p*` aliases) onto the same packed silhouette frame.
+ * `1 px` extruded gutter). Automatically collapses identical alpha masks (e.g. the P1/P2 banks of each
+ * weapon-bound plane) onto the same packed silhouette frame.
  */
 export function createSilhouetteAtlas(
   baked: ReadonlyMap<string, AtlasBakedInput>,
@@ -945,77 +906,10 @@ export function createPixiAtlas<K extends string = SpriteId>(
   return new PixiSpriteAtlas(baked, opts);
 }
 
-interface CachedLiveryStrip {
-  readonly key: string;
-  readonly source: BufferImageSource;
-  readonly frames: Readonly<Record<BankIdx, Texture>>;
-  readonly vramBytes: number;
-}
-
-function buildLiveryStripEntry(
-  key: string,
-  airframeId: AirframeId,
-  liveryId: LiveryId,
-  p2ContrastVariant: boolean,
-): CachedLiveryStrip {
-  const baked = bakeAirframeLivery2x(airframeId, liveryId, p2ContrastVariant, { includeNormals: false });
-  const buf = new Uint8ClampedArray(LIVERY_STRIP_W * LIVERY_STRIP_H * 4);
-
-  for (let i = 0; i < LIVERY_BANK_INDICES.length; i++) {
-    const bankIdx = LIVERY_BANK_INDICES[i]!;
-    const raw = baked[bankIdx];
-    const dstX0 = i * (LIVERY_FRAME_W + LIVERY_FRAME_SEP);
-    const src = raw.rgba;
-    for (let y = 0; y < LIVERY_FRAME_H; y++) {
-      for (let x = 0; x < LIVERY_FRAME_W; x++) {
-        const so = (y * LIVERY_FRAME_W + x) * 4;
-        const doff = (y * LIVERY_STRIP_W + (dstX0 + x)) * 4;
-        const a = src[so + 3] ?? 0;
-        buf[doff] = (((src[so] ?? 0) * a + 127) / 255) | 0;
-        buf[doff + 1] = (((src[so + 1] ?? 0) * a + 127) / 255) | 0;
-        buf[doff + 2] = (((src[so + 2] ?? 0) * a + 127) / 255) | 0;
-        buf[doff + 3] = a;
-      }
-    }
-  }
-
-  const source = new BufferImageSource({
-    resource: buf,
-    width: LIVERY_STRIP_W,
-    height: LIVERY_STRIP_H,
-    format: 'rgba8unorm',
-    alphaMode: 'premultiplied-alpha',
-    scaleMode: 'nearest',
-    antialias: false,
-    autoGenerateMipmaps: false,
-    label: `livery:${key}`,
-  });
-
-  const frames = {} as Record<BankIdx, Texture>;
-  for (let i = 0; i < LIVERY_BANK_INDICES.length; i++) {
-    const bankIdx = LIVERY_BANK_INDICES[i]!;
-    const x0 = i * (LIVERY_FRAME_W + LIVERY_FRAME_SEP);
-    frames[bankIdx] = new Texture({
-      source,
-      frame: new Rectangle(x0, 0, LIVERY_FRAME_W, LIVERY_FRAME_H),
-      label: `livery:${key}:b${bankIdx}`,
-      defaultAnchor: { x: 0.5, y: 0.5 },
-    });
-  }
-
-  return {
-    key,
-    source,
-    frames,
-    vramBytes: LIVERY_STRIP_W * LIVERY_STRIP_H * 4,
-  };
-}
-
 /**
  * Runtime Hybrid Core + Lazy Sector Pack `SpriteAtlas` (`<= 10 MB` Sprite/Atlas VRAM):
  *  - Core stays resident across the entire session (`1024×1024` albedo + `512×512` deduped silhouette = `5.0 MB`).
  *  - Active Sector Pack mounts/unmounts cleanly per sector (`1024×512` albedo + `512×512` silhouette + `256×256` emissive = `3.25 MB`).
- *  - Lazy LRU-8 Squadron Livery cache (`<= 8 × 35.06 KiB = 280.5 KiB < 300 KB`), reusing Core Silhouette frames.
  *  - Total active Sprite/Atlas VRAM `<= 8.53 MB <= 10.0 MB`!
  */
 class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
@@ -1023,8 +917,6 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
   private sector: PixiSpriteAtlas | null = null;
   private _activeSectorId: string | null = null;
   private readonly includeNormals: boolean;
-  private readonly liveryCache = new Map<string, CachedLiveryStrip>();
-  private liveryEvictCallback: ((evicted: LiveryEvictionInfo) => void) | null = null;
   private destroyed = false;
 
   constructor(
@@ -1068,9 +960,6 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
   get pageSources(): readonly BufferImageSource[] {
     const out: BufferImageSource[] = [...this.core.pageSources];
     if (this.sector) out.push(...this.sector.pageSources);
-    for (const entry of this.liveryCache.values()) {
-      if (!entry.source.destroyed) out.push(entry.source);
-    }
     return out;
   }
 
@@ -1082,24 +971,8 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
     return this.sector ? this.sector.vramBytes : 0;
   }
 
-  get liveryVramBytes(): number {
-    let bytes = 0;
-    for (const entry of this.liveryCache.values()) {
-      if (!entry.source.destroyed) bytes += entry.vramBytes;
-    }
-    return bytes;
-  }
-
-  get liveryCacheSize(): number {
-    return this.liveryCache.size;
-  }
-
-  get liveryCacheMaxEntries(): number {
-    return LIVERY_CACHE_MAX_ENTRIES;
-  }
-
   get atlasVramBytes(): number {
-    return this.coreVramBytes + this.sectorVramBytes + this.liveryVramBytes;
+    return this.coreVramBytes + this.sectorVramBytes;
   }
 
   get vramBytes(): number {
@@ -1128,69 +1001,6 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
 
   getSectorGpuSources(): readonly BufferImageSource[] {
     return this.sector ? this.sector.pageSources : [];
-  }
-
-  getLiveryGpuSources(): readonly BufferImageSource[] {
-    const out: BufferImageSource[] = [];
-    for (const entry of this.liveryCache.values()) {
-      if (!entry.source.destroyed) out.push(entry.source);
-    }
-    return out;
-  }
-
-  setLiveryEvictCallback(cb: ((evicted: LiveryEvictionInfo) => void) | null): void {
-    this.liveryEvictCallback = cb;
-  }
-
-  private destroyLiveryEntry(entry: CachedLiveryStrip, onBeforeEvict?: (evicted: LiveryEvictionInfo) => void): void {
-    const info: LiveryEvictionInfo = { key: entry.key, source: entry.source };
-    // Strict PixiJS v8 teardown order: detach pilot sprites FIRST, then destroy frames + BufferImageSource!
-    onBeforeEvict?.(info);
-    this.liveryEvictCallback?.(info);
-    for (const bankIdx of LIVERY_BANK_INDICES) {
-      entry.frames[bankIdx].destroy(false);
-    }
-    if (!entry.source.destroyed) entry.source.destroy();
-  }
-
-  getLiveryTexture(
-    airframeId: AirframeId,
-    liveryId: LiveryId,
-    bankIdx: BankIdx,
-    p2ContrastVariant = false,
-    onBeforeEvict?: (evicted: LiveryEvictionInfo) => void,
-  ): Texture {
-    if (this.destroyed) throw new Error('HybridSpriteAtlas used after destroy()');
-    const key = `${airframeId}|${liveryId}|${p2ContrastVariant ? 'p2c' : 'std'}`;
-    const existing = this.liveryCache.get(key);
-    if (existing) {
-      // Refresh LRU order (delete & re-insert at MRU tail)
-      this.liveryCache.delete(key);
-      this.liveryCache.set(key, existing);
-      return existing.frames[bankIdx];
-    }
-
-    if (this.liveryCache.size >= LIVERY_CACHE_MAX_ENTRIES) {
-      const oldestKey = this.liveryCache.keys().next().value;
-      if (oldestKey !== undefined) {
-        const evicted = this.liveryCache.get(oldestKey)!;
-        this.liveryCache.delete(oldestKey);
-        this.destroyLiveryEntry(evicted, onBeforeEvict);
-      }
-    }
-
-    const created = buildLiveryStripEntry(key, airframeId, liveryId, p2ContrastVariant);
-    this.liveryCache.set(key, created);
-    return created.frames[bankIdx];
-  }
-
-  clearLiveryCache(onBeforeClear?: () => void): void {
-    if (this.liveryCache.size === 0) return;
-    onBeforeClear?.();
-    for (const entry of this.liveryCache.values()) {
-      this.destroyLiveryEntry(entry);
-    }
-    this.liveryCache.clear();
   }
 
   has(id: string): id is SpriteId {
@@ -1268,8 +1078,6 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.clearLiveryCache();
-    this.liveryEvictCallback = null;
     this.unmountSectorPack();
     this.core.destroy();
   }

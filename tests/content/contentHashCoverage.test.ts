@@ -1,10 +1,11 @@
 /**
- * Fire Sharker v0.7 — Phase 0 Seat 0A `CONTENT_HASH` Coverage Oracle (IMPLEMENTATION_PLAN_V0.7.md §3.1).
+ * Fire Sharker v0.7 — `CONTENT_HASH` Coverage Gate (IMPLEMENTATION_PLAN_V0.7.md §2 / §3.1).
  *
  * Binding-level AST inspection of `BASE_CONTENT` in `src/content/registry.ts` plus a live
- * mutation-sensitivity sweep over every bound table. The strict v0.7 gate (every sim-imported content
- * table — including `flightPaths` and `threatRanks` — is hashed) is quarantined in `tests/QUARANTINE.md`
- * until Wave 3.0 wires the expanded `BASE_CONTENT`; it goes green in Wave 3.2B.
+ * mutation-sensitivity sweep over every bound table. Wave 3.0 expanded `BASE_CONTENT` with the 7 v0.7
+ * tables (`weaponPlanes`, `weaponUpgrades`, `systemModules`, `draftSchedule`, `doctrineKits`,
+ * `threatRanks`, `flightPaths`); Wave 3.2B un-quarantined the strict gate so every runtime content
+ * import of `src/sim/**` is a hashed table and render-only `planeHulls.ts` stays outside the hash.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -29,12 +30,33 @@ const ALIAS_MAP: Readonly<Record<string, string>> = {
   '@ui/': path.join(SRC_DIR, 'ui') + path.sep,
 };
 
-/** Modules under `src/content/` that are not gameplay tables (types / save schemas / pure functions / UI strings). */
-const NON_TABLE_CONTENT_MODULES: readonly string[] = ['types', 'saveTypes', 'unlockRules', 'display', 'strings.en'];
-/** v1/v2 meta layers still imported by `src/sim/**` on `v07-base`; Wave 3.3 deletes them, so this allowlist must shrink with them. */
-const RETIRED_META_CONTENT_MODULES: readonly string[] = ['boons', 'contracts', 'liveries', 'mastery', 'mirror'];
-/** Render/UI-only SSoT that must NEVER be imported by `src/sim/**` (§2). */
+/**
+ * Modules under `src/content/` that are not gameplay tables. After the Wave 3.1A cut-over `src/sim/**`
+ * value-imports ONLY the pure helper functions of `types` (`getWeaponTier`, `isClassicSectorId`,
+ * `resolveCampaignOrder`, `resolveSectorDef`); every table arrives through the hashed registry.
+ */
+const NON_TABLE_CONTENT_MODULES: readonly string[] = ['types'];
+/** Render/UI-only SSoT that must NEVER be imported by `src/sim/**` (§2) and never bound into `BASE_CONTENT`. */
 const RENDER_ONLY_CONTENT_MODULES: readonly string[] = ['planeHulls'];
+/** Canonical §2 gameplay tables Wave 3.0 hashed into `BASE_CONTENT` (7 new v0.7 tables + the 2 former HEAD gaps). */
+const WAVE_3_0_NEW_TABLES: readonly string[] = [
+  'weaponPlanes',
+  'weaponUpgrades',
+  'systemModules',
+  'draftSchedule',
+  'doctrineKits',
+  'threatRanks',
+  'flightPaths',
+];
+const WAVE_3_0_IDENTIFIERS: Readonly<Record<string, string>> = {
+  weaponPlanes: 'WEAPON_PLANES',
+  weaponUpgrades: 'WEAPON_UPGRADES',
+  systemModules: 'SYSTEM_MODULES',
+  draftSchedule: 'DRAFT_SCHEDULE',
+  doctrineKits: 'DOCTRINE_KITS',
+  threatRanks: 'THREAT_RANKS',
+  flightPaths: 'BUILTIN_FLIGHT_PATHS',
+};
 
 /* ------------------------------------------------------------------ */
 /* Source helpers                                                      */
@@ -184,27 +206,35 @@ function registryAst(): RegistryAst {
   return { bindings, boundModules, keys: Array.from(baseContent.keys()) };
 }
 
-/** Content modules imported at runtime by `src/sim/**` that are gameplay tables (not types / functions / UI text). */
+/** Content modules imported at runtime by `src/sim/**` that are gameplay tables (not the pure `types` helpers). */
 function simImportedTableModules(): string[] {
-  const nonTables = new Set([...NON_TABLE_CONTENT_MODULES, ...RETIRED_META_CONTENT_MODULES]);
+  const nonTables = new Set(NON_TABLE_CONTENT_MODULES);
   return [...simValueContentImports()].filter((m) => !nonTables.has(m)).sort();
+}
+
+/** Every `src/content` module `registry.ts` imports (value or type), resolved to module keys. */
+function registryImportedModules(): Set<string> {
+  const sf = parse(REGISTRY_PATH, readFileSync(REGISTRY_PATH, 'utf8'));
+  return new Set(contentImportsOfFile(REGISTRY_PATH, sf).map((imp) => imp.module));
 }
 
 /* ------------------------------------------------------------------ */
 /* Binding-level AST checks                                            */
 /* ------------------------------------------------------------------ */
 
-describe('v0.7 Phase 0A — BASE_CONTENT binding-level AST coverage', () => {
+describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
   const ast = registryAst();
 
-  it('BASE_CONTENT binds exactly the 13 v0.6 tables by identifier, in registry key order', () => {
+  it('BASE_CONTENT binds exactly the 15 live §2 tables by identifier, in registry key order (Wave 3.3 contracted the 5 legacy tables)', () => {
     expect(ast.keys).toEqual([
-      'airframes',
+      'weaponPlanes',
       'weapons',
-      'evolutions',
-      'modules',
-      'blueprints',
-      'retrofits',
+      'weaponUpgrades',
+      'systemModules',
+      'draftSchedule',
+      'doctrineKits',
+      'threatRanks',
+      'flightPaths',
       'enemies',
       'ordnance',
       'bosses',
@@ -215,12 +245,14 @@ describe('v0.7 Phase 0A — BASE_CONTENT binding-level AST coverage', () => {
     ]);
     expect(Object.keys(CONTENT_REGISTRY).filter((k) => k !== 'contentHash')).toEqual(ast.keys);
     expect(ast.bindings.map((b) => b.localIdentifier)).toEqual([
-      'AIRFRAMES',
+      'WEAPON_PLANES',
       'WEAPONS',
-      'EVOLUTIONS',
-      'MODULES',
-      'BLUEPRINTS',
-      'RETROFITS',
+      'WEAPON_UPGRADES',
+      'SYSTEM_MODULES',
+      'DRAFT_SCHEDULE',
+      'DOCTRINE_KITS',
+      'THREAT_RANKS',
+      'BUILTIN_FLIGHT_PATHS',
       'ENEMIES',
       'ORDNANCE',
       'BOSSES',
@@ -229,31 +261,51 @@ describe('v0.7 Phase 0A — BASE_CONTENT binding-level AST coverage', () => {
       'CLASSIC_SECTORS',
       'CLASSIC_SECTOR_ORDER',
     ]);
-    expect(ast.bindings.filter((b) => b.module === null).map((b) => b.key).sort()).toEqual(['sectorOrder', 'sectors']);
+    expect(ast.bindings.filter((b) => b.module === null).map((b) => b.key).sort()).toEqual(['draftSchedule', 'sectorOrder', 'sectors']);
     for (const binding of ast.bindings) {
       // Every table module lives under src/content and is imported by the registry, never from src/sim or src/render.
       if (binding.module !== null) expect(binding.module.startsWith('sim') || binding.module.startsWith('render'), binding.key).toBe(false);
     }
   });
 
-  it('the SECTORS local assembles the 6 Core sector imports and sectorOrder lists them in order', () => {
+  it('every Wave 3.0 table is bound by its own identifier to its own content module', () => {
+    const byKey = new Map(ast.bindings.map((b) => [b.key, b]));
+    for (const table of WAVE_3_0_NEW_TABLES) {
+      const binding = byKey.get(table);
+      expect(binding, `${table} key`).toBeDefined();
+      // `draftSchedule` is the one Wave 3.0 table assembled in registry.ts from 3 `draftSchedule.ts` imports.
+      if (table === 'draftSchedule') expect(binding!.module, `${table} local`).toBeNull();
+      else expect(binding!.module, `${table} module`).toBe(table);
+      expect(binding!.localIdentifier, `${table} identifier`).toBe(WAVE_3_0_IDENTIFIERS[table]);
+      expect(ast.boundModules.has(table), `${table} bound`).toBe(true);
+      expect(CONTENT_REGISTRY[table as keyof Omit<ContentRegistry, 'contentHash'>], `${table} live`).toBeDefined();
+    }
+  });
+
+  it('the SECTORS and DRAFT_SCHEDULE locals assemble their content imports and both campaign orders list every stage in order', () => {
     expect([...ast.boundModules].sort()).toEqual([
-      'airframes',
       'bosses',
       'classic',
+      'doctrineKits',
+      'draftSchedule',
       'enemies',
-      'modules',
-      'retrofits',
+      'flightPaths',
       'sectors/sector1',
       'sectors/sector2',
       'sectors/sector3',
       'sectors/sector4',
       'sectors/sector5',
       'sectors/sector6',
+      'systemModules',
+      'threatRanks',
+      'weaponPlanes',
+      'weaponUpgrades',
       'weapons',
     ]);
     expect(CONTENT_REGISTRY.sectorOrder).toEqual(['sec_1_emerald_foothills', 'sec_2_azure_armada', 'sec_3_foundry_rail', 'sec_4_scorched_dune', 'sec_5_frostbound_perimeter', 'sec_6_sky_citadel']);
     expect(CONTENT_REGISTRY.classicSectorOrder).toEqual(['classic_s1', 'classic_s2', 'classic_s3', 'classic_s4', 'classic_s5', 'classic_s6', 'classic_s7', 'classic_s8', 'classic_s9', 'classic_s10']);
+    expect(CONTENT_REGISTRY.draftSchedule.core.map((e) => e.sectorId)).toEqual([...CONTENT_REGISTRY.sectorOrder]);
+    expect(CONTENT_REGISTRY.draftSchedule.classic.map((e) => e.sectorId)).toEqual([...CONTENT_REGISTRY.classicSectorOrder ?? []]);
   });
 
   it('computeContentHash over the live BASE_CONTENT tables reproduces CONTENT_HASH', () => {
@@ -262,10 +314,12 @@ describe('v0.7 Phase 0A — BASE_CONTENT binding-level AST coverage', () => {
     expect(CONTENT_REGISTRY.contentHash).toBe(CONTENT_HASH);
   });
 
-  it('mutating any single table currently in BASE_CONTENT changes computeContentHash', () => {
+  it('mutating EVERY table in BASE_CONTENT changes computeContentHash (none is shadowed by another)', () => {
     const { contentHash: _omitted, ...base } = CONTENT_REGISTRY;
+    const keys = Object.keys(base);
+    expect(keys).toEqual(ast.keys);
     const mutatedKeys: string[] = [];
-    for (const key of Object.keys(base)) {
+    for (const key of keys) {
       const clone = structuredClone(base) as unknown as Record<string, unknown>;
       const table = clone[key];
       expect(mutateFirstLeaf(table), key).toBe(true);
@@ -275,47 +329,60 @@ describe('v0.7 Phase 0A — BASE_CONTENT binding-level AST coverage', () => {
       expect(computeContentHash(base)).toBe(CONTENT_HASH);
       mutatedKeys.push(key);
     }
-    expect(mutatedKeys).toEqual(Object.keys(base));
+    expect(mutatedKeys).toEqual(keys);
     // Distinct tables mutate into distinct hashes (no table is shadowed by another).
     const hashes = new Set<number>();
-    for (const key of Object.keys(base)) {
+    for (const key of keys) {
       const clone = structuredClone(base) as unknown as Record<string, unknown>;
       mutateFirstLeaf(clone[key]);
       hashes.add(computeContentHash(clone as unknown as Omit<ContentRegistry, 'contentHash'>));
     }
-    expect(hashes.size).toBe(Object.keys(base).length);
+    expect(hashes.size).toBe(keys.length);
   });
 
-  it('render-only planeHulls is never imported by src/sim (hashed tables stay the only sim content surface)', () => {
-    const imported = simValueContentImports();
-    for (const module of RENDER_ONLY_CONTENT_MODULES) expect(imported.has(module), module).toBe(false);
-  });
-
-  it('HEAD gap ledger: flightPaths and threatRanks are the only sim-imported gameplay tables missing from BASE_CONTENT', () => {
+  it('gap ledger: no sim-imported gameplay table is missing from BASE_CONTENT (the v07-base flightPaths / threatRanks gap is closed)', () => {
     const missing = simImportedTableModules().filter((m) => !ast.boundModules.has(m));
-    // Characterizes the v07-base failure the Wave 3.0 expansion closes; Phase 3.2B flips this to [].
-    expect(missing).toEqual(['flightPaths', 'threatRanks']);
+    expect(missing).toEqual([]);
+    for (const module of ['flightPaths', 'threatRanks']) expect(ast.boundModules.has(module), module).toBe(true);
+  });
+
+  it('render-only planeHulls is never imported by src/sim nor bound into BASE_CONTENT (hashed tables stay the only sim content surface)', () => {
+    const imported = simValueContentImports();
+    for (const module of RENDER_ONLY_CONTENT_MODULES) {
+      expect(imported.has(module), `${module} sim import`).toBe(false);
+      expect(ast.keys.includes(module), `${module} BASE_CONTENT key`).toBe(false);
+      expect(Object.keys(CONTENT_REGISTRY).includes(module), `${module} CONTENT_REGISTRY key`).toBe(false);
+    }
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* Quarantined strict v0.7 gate (Wave 3.0 / 3.2B)                      */
+/* Strict v0.7 gate (un-quarantined in Wave 3.2B)                       */
 /* ------------------------------------------------------------------ */
 
-describe('v0.7 Phase 0A — strict CONTENT_HASH gate (quarantined until Wave 3.0)', () => {
-  it.skip('v0.7 BASE_CONTENT hashes every sim-imported content table including flightPaths and threatRanks', () => {
+describe('v0.7 strict CONTENT_HASH gate', () => {
+  it('v0.7 BASE_CONTENT hashes every sim-imported content table including flightPaths and threatRanks', () => {
     const ast = registryAst();
     const imported = simValueContentImports();
-    // Allowlist hygiene: every non-table / retired entry must still exist as a sim import, else prune it.
-    for (const module of [...NON_TABLE_CONTENT_MODULES, ...RETIRED_META_CONTENT_MODULES]) {
+    // Allowlist hygiene: every non-table entry must still exist as a sim runtime import, else prune it.
+    for (const module of NON_TABLE_CONTENT_MODULES) {
       expect(imported.has(module), `stale allowlist entry ${module}`).toBe(true);
     }
-    for (const module of RENDER_ONLY_CONTENT_MODULES) expect(imported.has(module), module).toBe(false);
+    expect([...imported].sort()).toEqual([...NON_TABLE_CONTENT_MODULES]);
+    for (const module of RENDER_ONLY_CONTENT_MODULES) {
+      expect(imported.has(module), module).toBe(false);
+      expect(registryImportedModules().has(module), `${module} must stay out of registry.ts`).toBe(false);
+      expect(ast.keys.includes(module), `${module} key`).toBe(false);
+    }
     expect(simImportedTableModules().filter((m) => !ast.boundModules.has(m))).toEqual([]);
     for (const module of ['flightPaths', 'threatRanks']) {
       expect(ast.boundModules.has(module), module).toBe(true);
       expect(ast.keys.includes(module), `${module} key`).toBe(true);
     }
+    for (const table of WAVE_3_0_NEW_TABLES) expect(ast.keys.includes(table), `${table} key`).toBe(true);
+    // Live sanity: the hashed registry reproduces CONTENT_HASH from its own tables.
+    const { contentHash: _omitted, ...base } = CONTENT_REGISTRY;
+    expect(computeContentHash(base)).toBe(CONTENT_HASH);
   });
 });
 

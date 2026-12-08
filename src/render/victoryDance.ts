@@ -18,9 +18,10 @@
  *
  * Plus `18t` cosmetic bottom fly-in on S2–S6 campaign start (`sectorIndex >= 1`, `segmentIndex === 0`).
  */
+import { PLANE_HULLS } from '@content/planeHulls';
 import { FX_SCALE, PLAYFIELD_H_PX, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import type { PlayerState, WorldState } from '@sim/state/world';
-import type { BankIdx } from './sprites/bakery/airframes';
+import { bankSideScale, type BankIdx } from './sprites/bakery/weaponPlanes';
 
 export type VictoryDancePhase =
   | 'inactive'
@@ -224,7 +225,7 @@ export class VictoryDanceController {
     // 1. Check 18-tick cosmetic bottom fly-in on S2–S6 campaign start
     const inSectorFlyIn =
       !inVictory &&
-      world.rules.kind !== 'boss_practice' &&
+      world.rules.runKind !== 'boss_practice' &&
       world.timeline.sectorIndex >= 1 &&
       world.timeline.segmentIndex === 0 &&
       world.timeline.segmentTick < SECTOR_FLYIN_TICKS;
@@ -397,18 +398,18 @@ export class VictoryDanceController {
       }
 
       // Compute exact wingtip coordinates (helical roll projection during S6 360° barrel-roll; full span during Mach climb)
+      const halfSpanPx = p ? PLANE_HULLS[p.weaponId].halfSpanPx : 10;
       if (pose.barrelRollRad !== 0) {
-        const wx = 10 * Math.cos(pose.barrelRollRad);
+        const wx = halfSpanPx * Math.cos(pose.barrelRollRad);
         const wy = 3.5 * Math.sin(pose.barrelRollRad);
         pose.leftWingtipX = pose.x - wx;
         pose.leftWingtipY = pose.y + 4 - wy;
         pose.rightWingtipX = pose.x + wx;
         pose.rightWingtipY = pose.y + 4 + wy;
       } else {
-        const halfSpan = 10 - Math.abs(pose.bankIdx) * 1.5;
-        pose.leftWingtipX = pose.x - halfSpan;
+        pose.leftWingtipX = pose.x - bankSideScale(-1, pose.bankIdx) * halfSpanPx;
         pose.leftWingtipY = pose.y + 4;
-        pose.rightWingtipX = pose.x + halfSpan;
+        pose.rightWingtipX = pose.x + bankSideScale(1, pose.bankIdx) * halfSpanPx;
         pose.rightWingtipY = pose.y + 4;
       }
     }

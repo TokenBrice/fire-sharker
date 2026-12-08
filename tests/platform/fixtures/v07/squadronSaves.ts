@@ -1,8 +1,8 @@
 // Golden `squadron_save` records exactly as v0.1 (V1), v0.4 (V2 & early V3) and v0.5 (V3) builds
 // persisted them. Each builder returns a fresh JSON-clean object (safe for `structuredClone`
 // and IndexedDB seeding) with every field of the real schema present.
-import type { SquadronSaveV3 } from '../../../../src/content/saveTypes';
-import type { BossId, MirrorNodeId } from '../../../../src/content/types';
+import type { BossId } from '../../../../src/content/types';
+import type { MirrorNodeId, SquadronSaveV3 } from './legacySchema';
 import { buildCustomSettings, FIXTURE_TIMESTAMPS } from './common';
 import type { LegacySquadronSaveV1, LegacySquadronSaveV2, LegacySquadronSaveV3 } from './legacyTypes';
 

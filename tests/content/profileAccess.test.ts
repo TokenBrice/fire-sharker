@@ -42,7 +42,6 @@ import { MAX_THREAT_RANK_V4 } from '@content/saveTypes';
 import type { PracticeBuildSnapshot, ProfileSaveV4 } from '@content/saveTypes';
 import { THREAT_RANKS } from '@content/threatRanks';
 import type { BossId, WeaponId } from '@content/types';
-import { BOSS_MILESTONES } from '@content/unlockRules';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -263,16 +262,11 @@ describe('v0.7 Phase 2B — Threat Rank selection after boss_s6_otakebi', () => 
     expect(getMaxSelectableThreatRank(profile)).toBe(5);
   });
 
-  it('matches unlockRules.BOSS_MILESTONES exactly: S6 is the only `unlockThreatRanks` boss, Classic has no milestone', () => {
+  it('S6 is the only boss whose clear unlocks Threat Ranks (every other Core & Classic boss leaves them locked)', () => {
     expect(THREAT_RANK_UNLOCK_BOSS_ID).toBe('boss_s6_otakebi');
-    for (const [bossId, milestone] of Object.entries(BOSS_MILESTONES)) {
-      expect(isThreatRankSelectionUnlocked(makeProfile({ clearedBossIds: [bossId as BossId] })), bossId).toBe(
-        milestone.defeat.unlockThreatRanks,
-      );
-      expect(milestone.defeat.unlockThreatRanks, bossId).toBe(bossId === 'boss_s6_otakebi');
+    for (const bossId of [...CORE_BOSS_ORDER, ...CLASSIC_BOSS_ORDER]) {
+      expect(isThreatRankSelectionUnlocked(makeProfile({ clearedBossIds: [bossId] })), bossId).toBe(bossId === 'boss_s6_otakebi');
     }
-    expect(Object.keys(BOSS_MILESTONES).sort()).toEqual([...CORE_BOSS_ORDER].sort());
-    for (const bossId of CLASSIC_BOSS_ORDER) expect(BOSS_MILESTONES[bossId]).toBeUndefined();
   });
 
   it('a Classic full-campaign clear (C10) never unlocks Threat Ranks', () => {

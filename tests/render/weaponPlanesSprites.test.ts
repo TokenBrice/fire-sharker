@@ -478,6 +478,10 @@ interface PackReport {
   readonly coreVramBytes: number;
 }
 
+/** Contracted (Wave 3.3) static Core manifest size and Albedo shelf cursor. */
+const CONTRACTED_CORE_SPRITE_COUNT = 222;
+const CONTRACTED_ALBEDO_CURSOR_Y = 576;
+
 function simulateCorePack(manifest: ReadonlyMap<string, AtlasBakedInput>): PackReport {
   const hybrid = createHybridSpriteAtlas(manifest, { includeNormals: false });
   try {
@@ -512,65 +516,42 @@ function simulateCorePack(manifest: ReadonlyMap<string, AtlasBakedInput>): PackR
   }
 }
 
-describe('v07 Seat 1E — simulated Core Atlas shelf-pack proof (exact 5.00 MB Core)', () => {
+describe('v07 Wave 3.3 — contracted Core Atlas shelf-pack proof (exact 5.00 MB Core)', () => {
   const core = bakeCoreSprites({ includeNormals: false });
   const runtimePlanes = bakeWeaponPlanes({ includeNormals: false });
   const runtimeAux = bakePlaneAuxiliaries({ includeNormals: false });
 
-  it('Wave 3.1D coexistence (272 Core + 50 planes) fits 1 Albedo 1024² + 1 Silhouette 512²', () => {
-    expect(CORE_SPRITE_IDS).toHaveLength(272);
-    const manifest = new Map<string, AtlasBakedInput>(core as ReadonlyMap<string, AtlasBakedInput>);
-    for (const [id, sp] of runtimePlanes) {
-      expect(manifest.has(id), `${id} must be new`).toBe(false);
-      manifest.set(id, sp);
-    }
-    expect(manifest.size).toBe(322);
-    const r = simulateCorePack(manifest);
-    // 48 HEAD shapes + 25 new plane shapes; 76 HEAD silhouette sprites + 50 planes
-    expect(r.uniqueShapes).toBe(73);
-    expect(r.silhouetteSprites).toBe(126);
-    // Exact §3.2 Seat 4 probe numbers: Albedo 668/1024, Silhouette 378/512
-    expect(r.albedoCursorY).toBe(668);
-    expect(r.silhouetteCursorY).toBe(378);
-    expect(r.albedoCursorY).toBeLessThanOrEqual(CORE_ATLAS_PAGE_H);
-    expect(r.silhouetteCursorY).toBeLessThanOrEqual(SILHOUETTE_PAGE_H);
-    console.info(
-      `[weaponPlanesSprites] coexistence: albedo ${r.albedoCursorY}/1024, silhouette ${r.silhouetteCursorY}/512 (${r.uniqueShapes} shapes), core ${r.coreVramBytes} B`,
-    );
-  });
-
-  it('Wave 3.3 contracted (−40 airframe_* −6 plane_p* −3 L7 +50 planes) fits with generous headroom', () => {
-    const removed = (id: string): boolean =>
+  it('contracted Core (−40 airframe_* −6 plane_p* −3 L7 −pickup_salvage, +50 planes) fits 1 Albedo 1024² + 1 Silhouette 512²', () => {
+    const retired = (id: string): boolean =>
       id.startsWith('airframe_') ||
       /^plane_p[12]_/.test(id) ||
       id === 'hitbox_p1' ||
       id === 'hitbox_p2' ||
-      id === 'graze_ring';
-    const removedIds = [...core.keys()].filter(removed);
-    expect(removedIds.filter((id) => id.startsWith('airframe_'))).toHaveLength(40);
-    expect(removedIds.filter((id) => /^plane_p[12]_/.test(id))).toHaveLength(6);
-    expect(removedIds.filter((id) => id === 'hitbox_p1' || id === 'hitbox_p2' || id === 'graze_ring')).toHaveLength(3);
+      id === 'graze_ring' ||
+      id === 'pickup_salvage';
+    expect([...core.keys()].filter(retired)).toEqual([]);
+    expect(CORE_SPRITE_IDS).toHaveLength(CONTRACTED_CORE_SPRITE_COUNT);
 
-    const manifest = new Map<string, AtlasBakedInput>();
-    for (const [id, sp] of core) if (!removed(id)) manifest.set(id, sp);
-    // Auxiliaries now sourced from weaponPlanes.ts (airframes.ts deleted)
-    for (const [id, sp] of runtimeAux) {
-      expect(manifest.has(id), `${id} retained in Core`).toBe(true);
+    const manifest = new Map<string, AtlasBakedInput>(core as ReadonlyMap<string, AtlasBakedInput>);
+    // Auxiliaries are sourced from weaponPlanes.ts (airframes.ts deleted) and byte-identical in Core.
+    for (const [id] of runtimeAux) expect(manifest.has(id), `${id} retained in Core`).toBe(true);
+    for (const [id, sp] of runtimePlanes) {
+      expect(manifest.has(id), `${id} must be new`).toBe(false);
       manifest.set(id, sp);
     }
-    for (const [id, sp] of runtimePlanes) manifest.set(id, sp);
-    expect(manifest.size).toBe(272 - 49 + 50);
+    expect(manifest.size).toBe(CONTRACTED_CORE_SPRITE_COUNT + 50);
 
     const r = simulateCorePack(manifest);
     // 28 retained unit shapes + 25 plane shapes
     expect(r.uniqueShapes).toBe(53);
     expect(r.silhouetteSprites).toBe(30 + 50);
-    // Exact §3.2 final numbers: Albedo 576/1024 (448 px free), Silhouette 298/512 (214 px free)
-    expect(r.albedoCursorY).toBe(576);
+    // Exact §3.2 final numbers: Albedo 576/1024, Silhouette 298/512
+    expect(r.albedoCursorY).toBe(CONTRACTED_ALBEDO_CURSOR_Y);
     expect(r.silhouetteCursorY).toBe(298);
     // Generous headroom: ≥ 25% of each page left free
     expect(r.albedoCursorY).toBeLessThanOrEqual(768);
     expect(r.silhouetteCursorY).toBeLessThanOrEqual(384);
+    expect(r.coreVramBytes).toBe(5 * 1024 * 1024);
     console.info(
       `[weaponPlanesSprites] contracted: albedo ${r.albedoCursorY}/1024, silhouette ${r.silhouetteCursorY}/512 (${r.uniqueShapes} shapes), core ${r.coreVramBytes} B`,
     );

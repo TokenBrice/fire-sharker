@@ -8,16 +8,24 @@
  *    alive, and clean tracker release on pool exhaustion / segment cutoff
  *  - Scroll-Y-anchored `scroll_map` segments (exact `atScrollPx` triggers incl. `0`, `spacingTicks` trails, hand-over to boss)
  *  - Linked multi-turret heavy vehicles (zero-lag parent tracking in any slot order, individual destroyability,
- *    cascade on hull death, same-tick Inferno death-AoE settlement)
- *  - Schema round-trip (clone / serialize / deserialize / hash) plus pre-field v0.5 snapshot compatibility
- *  - Classic 10-stage campaign advancement through `resolveCampaignOrder` with Hammer #1 / #2 pacing, Act salvage
- *    scaling and campaign-aware finality / contracts
+ *    cascade on hull death, same-tick death-AoE settlement; every kill pays pure Score + Capacitor)
+ *  - Schema round-trip (clone / serialize / deserialize / hash, `SIM_SCHEMA_VERSION = 6`) plus pre-field
+ *    snapshot compatibility for the Wave 2A fields
+ *  - Classic 10-stage campaign advancement through `resolveCampaignOrder` with the built-in 9-pause Refit cadence
+ *    (odd stages Overhaul, even stages Module), campaign-aware finality and the Full-Clear Bonus
+ *
+ * v0.7: every world launches through `createV07WorldInit` / `createWorldFromV07Init` (weapon-bound aircraft with
+ * resolved `combatStats`), combat systems receive the live Overhaul context, Score is pure (former Salvage yields
+ * are Score) and Refit Bays resolve through the replay-safe `applyDraftCommandToWorld`.
  */
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_FLIGHT_PATHS, resolveFlightPath, type SplinePathDef } from '@content/flightPaths';
 import { CLASSIC_SECTOR_ORDER, CLASSIC_STAGE_META } from '@content/classic';
 import { CONTENT_REGISTRY, computeContentHash } from '@content/registry';
-import type { RetrofitCommand } from '@content/saveTypes';
+import type { WeaponId } from '@content/types';
+import type { DraftCommand, RefitSlotKind } from '@content/v07SimTypes';
+import { WEAPON_PLANES } from '@content/weaponPlanes';
+import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import {
   resolveCampaignOrder,
   resolveSectorDef,
@@ -25,10 +33,8 @@ import {
   type BossId,
   type CampaignSectorId,
   type ClassicSectorId,
-  type ContractId,
   type ContentRegistry,
-  type ResolvedPilotLoadout,
-  type RunRules,
+  type EnemyDef,
   type ScrollSpawnEventDef,
   type SectorDef,
   type SectorId,
@@ -36,9 +42,8 @@ import {
   type SpawnEventDef,
 } from '@content/types';
 import {
-  BOMB_BOSS_DAMAGE_CAP_SUB,
-  BOMB_EMP_MAX_BULLETS,
   BOSS_RESERVED_SLOTS,
+  BPS_ONE,
   FX_SCALE,
   MAX_ACTIVE_FORMATIONS,
   PLAYER_MAX_Y_FX,
@@ -51,24 +56,25 @@ import {
 import { divTrunc, fxCos, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { clearEvents, getEvents, type SimEvent } from '@sim/state/events';
-import { ENEMY_DEFAULTS, allocEnemyBullet, freeSlot, type EnemySlot } from '@sim/state/pools';
+import { ENEMY_DEFAULTS, allocEnemyBullet, allocPlayerShot, freeSlot, type EnemySlot } from '@sim/state/pools';
 import {
   INPUT_BIT,
   cloneWorldState,
   computeStateHash,
-  createWorldState,
   deserializeWorldState,
   restoreWorldState,
   serializeWorldState,
   type WorldState,
+  type WorldRules,
 } from '@sim/state/world';
 import { spawnBoss, stepBossAI } from '@sim/systems/boss';
-import { stepCollisionsShatterAndBeacons, stepPlayerDamageAndKills } from '@sim/systems/combat';
-import { bankCurrentSectorRewards, computeSortieMultiplierBps, evaluateArmedContract, spawnPickup } from '@sim/systems/economy';
+import { getLiveOverhaulContext, stepCollisionsShatterAndBeacons, stepPlayerDamageAndKills } from '@sim/systems/combat';
+import { computeSortieMultiplierBps, spawnPickup } from '@sim/systems/economy';
 import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
-import { applyRetrofitCommand, postBossDraftKindForSector } from '@sim/systems/progression';
+import { refitScheduleEntryFor } from '@sim/systems/progression';
+import { buildOverhaulOffer, createEmptyRefitOfferState, installPilotModules } from '@sim/systems/refitOffer';
 import { initSectorTimeline, registerFormationMember, recordFormationKill, spawnEnemyFromEvent, stepTimeline } from '@sim/systems/timeline';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from './helpers/testRegistry';
+import { createV07WorldInit, createWorldFromV07Init, pickRefitOfferForBot } from './bots/campaignBots';
 
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
@@ -224,47 +230,20 @@ const SPLINE_SECTOR = sector(T_SPLINE, [{ kind: 'fixed_set_piece', index: 0, dur
 });
 const SPLINE_REGISTRY = buildRegistry({ sectors: [SPLINE_SECTOR], sectorOrder: [T_SPLINE] });
 
-const LOADOUT: ResolvedPilotLoadout = {
-  ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-  airframeId: 'chassis_balanced',
-  primaryWeaponId: 'wpn_spread',
-  primaryEvolutionId: null,
-  secondaryWeaponId: null,
-  secondaryEvolutionId: null,
-  shieldCore: null,
-  wingman: null,
-  ordnance: null,
-  avionics: null,
-  weaponMasteryBps: 0,
-  verticalDpsBonusBps: 0,
-  capacitorRateBonusBps: 0,
-  maxShieldCharges: 1,
-  startingBombs: 1,
-  maxBombs: 2,
-  moveSpeedFx: 640,
-  focusSpeedFx: 256,
-  swapRampTicks: 15,
-  avionicsCooldownTicks: 300,
-  bombBossDamageCapSub: BOMB_BOSS_DAMAGE_CAP_SUB,
-  empBulletCap: BOMB_EMP_MAX_BULLETS,
-  flags: 0,
-};
+/** Solo Cyan Shrike (`wpn_spread`): 1 shield, 1/2 bombs, 736 Fx move speed, Lv 1. */
+const P1_WEAPON: WeaponId = 'wpn_spread';
+const P1_START_BOMBS: number = WEAPON_PLANES.wpn_spread.startBombs;
+const P1_MOVE_SPEED_FX: number = WEAPON_PLANES.wpn_spread.moveSpeedFx;
 
-function makeWorld(registry: ContentRegistry, sectorId: CampaignSectorId, rules: Partial<RunRules> = {}): WorldState {
-  const world = createWorldState({
-    contentHash: registry.contentHash,
-    runSeed: 7,
-    mode: 'solo',
-    sectorId,
-    sectorIndex: 0,
-    loadouts: [LOADOUT, null],
-    startWeaponLevel: 1,
-    initialAutofire: [false, false],
-    initialRerolls: 0,
-    rules,
-  });
-  initSectorTimeline(world, sectorId, 0, registry);
-  return world;
+/** v0.7 world through the canonical launch path, its sector timeline entered at segment 0. */
+function makeWorld(registry: ContentRegistry, sectorId: CampaignSectorId, rules: Partial<WorldRules> = {}): WorldState {
+  const init = createV07WorldInit({ seed: 7, sectorId, registry, weapons: [P1_WEAPON, null], startWeaponLevel: 1, rules });
+  return createWorldFromV07Init(init, registry);
+}
+
+/** Pure Score a non-coop-only enemy kill pays (`settleKills`): its base `score` plus its former Salvage yield (`scoreValue`). */
+function killScore(def: EnemyDef): number {
+  return def.score + def.bonusScore;
 }
 
 function activeEnemies(world: WorldState): EnemySlot[] {
@@ -309,12 +288,12 @@ function releaseDummies(w: WorldState): void {
 
 /** Settles every enemy whose hull is already at 0 HP as a player kill (no player shots in flight). */
 function settleDeaths(world: WorldState, registry: ContentRegistry): void {
-  stepPlayerDamageAndKills(world, registry);
+  stepPlayerDamageAndKills(world, registry, getLiveOverhaulContext(world, registry));
 }
 
 /** Advances pure motion / enemy AI by `ticks` steps (no timeline, no collisions). */
 function stepMotion(world: WorldState, registry: ContentRegistry, ticks: number): void {
-  for (let i = 0; i < ticks; i++) stepMotionAndEnemyAI(world, registry);
+  for (let i = 0; i < ticks; i++) stepMotionAndEnemyAI(world, registry, getLiveOverhaulContext(world, registry));
 }
 
 /** Advances the timeline by `ticks` steps (no motion, no collisions). */
@@ -344,7 +323,7 @@ describe('Toaplan Level Engine — integer piecewise-spline flight', () => {
     expect([enemy.vx, enemy.vy, enemy.splineFireActive]).toEqual([SCOUT_SPEED_FX, 0, true]);
 
     const step = (ticks: number): void => {
-      for (let i = 0; i < ticks; i++) stepMotionAndEnemyAI(world, SPLINE_REGISTRY);
+      for (let i = 0; i < ticks; i++) stepMotionAndEnemyAI(world, SPLINE_REGISTRY, getLiveOverhaulContext(world, SPLINE_REGISTRY));
     };
 
     step(1);
@@ -398,7 +377,7 @@ describe('Toaplan Level Engine — integer piecewise-spline flight', () => {
     const enemy = enemiesOf(world, 'enemy_scout_fighter')[0]!;
     const firstShotDelay = CONTENT_REGISTRY.enemies.enemy_scout_fighter.attacks[0]!.firstShotDelayTicks;
     const step = (ticks: number): void => {
-      for (let i = 0; i < ticks; i++) stepMotionAndEnemyAI(world, SPLINE_REGISTRY);
+      for (let i = 0; i < ticks; i++) stepMotionAndEnemyAI(world, SPLINE_REGISTRY, getLiveOverhaulContext(world, SPLINE_REGISTRY));
     };
 
     step(firstShotDelay + 10);
@@ -442,7 +421,7 @@ describe('Toaplan Level Engine — integer piecewise-spline flight', () => {
       const enemy = enemiesOf(world, 'enemy_scout_fighter')[0]!;
       expect([enemy.splinePathKey, enemy.splineFireActive]).toEqual([splineId, true]);
       expect([enemy.x, enemy.y, enemy.vx, enemy.vy]).toEqual([scaleBps(PLAYFIELD_W_FX, 2_000), 0, 0, SCOUT_SPEED_FX]);
-      stepMotionAndEnemyAI(world, bare);
+      stepMotionAndEnemyAI(world, bare, getLiveOverhaulContext(world, bare));
       expect(enemy.y).toBe(SCOUT_SPEED_FX);
     }
     for (const splineId of ['', 'custom:0']) {
@@ -470,8 +449,8 @@ describe('Toaplan Level Engine — integer piecewise-spline flight', () => {
     const a = run();
     const b = run();
     for (let tick = 0; tick < 120; tick++) {
-      stepMotionAndEnemyAI(a, SPLINE_REGISTRY);
-      stepMotionAndEnemyAI(b, SPLINE_REGISTRY);
+      stepMotionAndEnemyAI(a, SPLINE_REGISTRY, getLiveOverhaulContext(a, SPLINE_REGISTRY));
+      stepMotionAndEnemyAI(b, SPLINE_REGISTRY, getLiveOverhaulContext(b, SPLINE_REGISTRY));
       expect(computeStateHash(a)).toBe(computeStateHash(b));
     }
     expect(serializeWorldState(a)).toEqual(serializeWorldState(b));
@@ -562,8 +541,8 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     spawnFormationMembers(world, 4);
     expect(formationOf(world, 7)).toEqual({ id: 7, spawned: 4, remaining: 4, killedByPlayer: 0, totalExpected: 4 });
     const members = enemiesOf(world, 'enemy_scout_fighter');
-    const mult = computeSortieMultiplierBps(world);
-    const scoutScore = CONTENT_REGISTRY.enemies.enemy_scout_fighter.score;
+    const mult = computeSortieMultiplierBps(world, FORMATION_REGISTRY);
+    const scoutScore = killScore(CONTENT_REGISTRY.enemies.enemy_scout_fighter); // score + former-Salvage yield, both pure Score
 
     for (let i = 0; i < 3; i++) {
       clearEvents(world.events);
@@ -607,7 +586,7 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     escapee.ageTicks = 300;
     clearEvents(world.events);
     const before = world.economy.score;
-    stepMotionAndEnemyAI(world, FORMATION_REGISTRY);
+    stepMotionAndEnemyAI(world, FORMATION_REGISTRY, getLiveOverhaulContext(world, FORMATION_REGISTRY));
     expect(escapee.active).toBe(false);
     expect(eventsOf(world, 'squadron_wiped')).toHaveLength(0);
     expect(world.economy.score).toBe(before);
@@ -623,10 +602,10 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     lateMembers[0]!.ageTicks = 300;
     for (let i = 1; i < 4; i++) lateMembers[i]!.hpSub = 0;
     const lateBefore = late.economy.score;
-    stepMotionAndEnemyAI(late, FORMATION_REGISTRY);
+    stepMotionAndEnemyAI(late, FORMATION_REGISTRY, getLiveOverhaulContext(late, FORMATION_REGISTRY));
     settleDeaths(late, FORMATION_REGISTRY);
     expect(eventsOf(late, 'squadron_wiped')).toHaveLength(0);
-    expect(late.economy.score).toBe(lateBefore + 3 * scaleBps(CONTENT_REGISTRY.enemies.enemy_scout_fighter.score, computeSortieMultiplierBps(late)));
+    expect(late.economy.score).toBe(lateBefore + 3 * scaleBps(killScore(CONTENT_REGISTRY.enemies.enemy_scout_fighter), computeSortieMultiplierBps(late, FORMATION_REGISTRY)));
     expect(formationOf(late, 7)).toBeNull();
   });
 
@@ -722,12 +701,12 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     const first = enemiesOf(world, 'enemy_scout_fighter')[0]!;
     first.hpSub = 0;
     clearEvents(world.events);
-    const mult = computeSortieMultiplierBps(world);
+    const mult = computeSortieMultiplierBps(world, FORMATION_REGISTRY);
     let before = world.economy.score;
     settleDeaths(world, registry);
     expect(eventsOf(world, 'squadron_wiped')).toHaveLength(0);
     expect(activePickups(world)).toHaveLength(0);
-    expect(world.economy.score).toBe(before + scaleBps(scout.score, mult));
+    expect(world.economy.score).toBe(before + scaleBps(killScore(scout), mult));
     expect(formationOf(world, 11)).toEqual({ id: 11, spawned: 1, remaining: 0, killedByPlayer: 1, totalExpected: 2 });
     stepTimelineTicks(world, registry, 100);
     expect(formationOf(world, 11)).toEqual({ id: 11, spawned: 2, remaining: 1, killedByPlayer: 1, totalExpected: 2 });
@@ -737,7 +716,7 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     before = world.economy.score;
     settleDeaths(world, registry);
     expect(eventsOf(world, 'squadron_wiped')).toHaveLength(1);
-    expect(world.economy.score).toBe(before + scaleBps(scout.score + SQUADRON_WIPE_BONUS_SCORE, mult));
+    expect(world.economy.score).toBe(before + scaleBps(killScore(scout) + SQUADRON_WIPE_BONUS_SCORE, mult));
     expect(activePickups(world)).toEqual([{ kind: 'power', x: second.x, y: second.y }]);
     expect(formationOf(world, 11)).toBeNull();
 
@@ -747,7 +726,7 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     const escapee = enemiesOf(escaped, 'enemy_scout_fighter')[0]!;
     escapee.y = PLAYFIELD_H_FX + 30_000;
     escapee.ageTicks = 300;
-    stepMotionAndEnemyAI(escaped, registry);
+    stepMotionAndEnemyAI(escaped, registry, getLiveOverhaulContext(escaped, registry));
     expect(escapee.active).toBe(false);
     expect(formationOf(escaped, 11)).toEqual({ id: 11, spawned: 1, remaining: 0, killedByPlayer: 0, totalExpected: 2 });
     stepTimelineTicks(escaped, registry, 100);
@@ -757,7 +736,7 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     before = escaped.economy.score;
     settleDeaths(escaped, registry);
     expect(eventsOf(escaped, 'squadron_wiped')).toHaveLength(0);
-    expect(escaped.economy.score).toBe(before + scaleBps(scout.score, computeSortieMultiplierBps(escaped)));
+    expect(escaped.economy.score).toBe(before + scaleBps(killScore(scout), computeSortieMultiplierBps(escaped, FORMATION_REGISTRY)));
     expect(activePickups(escaped)).toHaveLength(0);
     expect(formationOf(escaped, 11)).toBeNull();
   });
@@ -795,7 +774,7 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     // The surviving member pays its own score only: no wipe bonus, no drop, slot released.
     expect(eventsOf(world, 'squadron_wiped')).toHaveLength(0);
     expect(activePickups(world)).toHaveLength(0);
-    expect(world.economy.score).toBe(before + scaleBps(CONTENT_REGISTRY.enemies.enemy_scout_fighter.score, computeSortieMultiplierBps(world)));
+    expect(world.economy.score).toBe(before + scaleBps(killScore(CONTENT_REGISTRY.enemies.enemy_scout_fighter), computeSortieMultiplierBps(world, FORMATION_REGISTRY)));
     expect(formationOf(world, 21)).toBeNull();
 
     // Member 0 itself dropped (pool full on tick 0): the later members never open a partial tail slot.
@@ -851,14 +830,14 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
 
     // All 3 living members die: the truncated squadron resolves on the last kill (slot released, never stuck open)
     // and pays its own score only: no wipe bonus, no drop.
-    const mult = computeSortieMultiplierBps(world);
+    const mult = computeSortieMultiplierBps(world, FORMATION_REGISTRY);
     const before = world.economy.score;
     for (const m of members) m.hpSub = 0;
     clearEvents(world.events);
     settleDeaths(world, registry);
     expect(eventsOf(world, 'squadron_wiped')).toHaveLength(0);
     expect(activePickups(world)).toHaveLength(0);
-    expect(world.economy.score).toBe(before + 3 * scaleBps(scout.score, mult));
+    expect(world.economy.score).toBe(before + 3 * scaleBps(killScore(scout), mult));
     expect(activeEnemies(world)).toHaveLength(0);
     expect(formationOf(world, 23)).toBeNull();
 
@@ -895,7 +874,7 @@ describe('Toaplan Level Engine — Squadron-Wipe Bonus', () => {
     settleDeaths(world, registry);
     expect(eventsOf(world, 'squadron_wiped')).toHaveLength(0);
     expect(activePickups(world)).toHaveLength(0);
-    expect(world.economy.score).toBe(before + scaleBps(CONTENT_REGISTRY.enemies.enemy_scout_fighter.score, computeSortieMultiplierBps(world)));
+    expect(world.economy.score).toBe(before + scaleBps(killScore(CONTENT_REGISTRY.enemies.enemy_scout_fighter), computeSortieMultiplierBps(world, FORMATION_REGISTRY)));
     expect(formationOf(world, 22)).toBeNull();
 
     // A member already down when the boundary hits releases the slot on the spot.
@@ -1117,7 +1096,7 @@ describe('Toaplan Level Engine — scroll_map segments', () => {
     // Leg 1 (straight down) carries it back out: culled past the bottom margin on tick 229 (age > 60, no longer climbing).
     let ticks = 39;
     while (enemy.active && ticks < 600) {
-      stepMotionAndEnemyAI(world, SPLINE_REGISTRY);
+      stepMotionAndEnemyAI(world, SPLINE_REGISTRY, getLiveOverhaulContext(world, SPLINE_REGISTRY));
       ticks += 1;
     }
     expect(ticks).toBe(229);
@@ -1140,11 +1119,11 @@ describe('Toaplan Level Engine — scroll_map segments', () => {
     const climber = enemiesOf(pinned, 'enemy_scout_fighter')[0]!;
     for (let tick = 0; tick < 180; tick++) {
       climber.y = 417 * FX_SCALE;
-      stepMotionAndEnemyAI(pinned, SPLINE_REGISTRY);
+      stepMotionAndEnemyAI(pinned, SPLINE_REGISTRY, getLiveOverhaulContext(pinned, SPLINE_REGISTRY));
     }
     expect([climber.active, climber.ageTicks, climber.vy < 0]).toEqual([true, 180, true]);
     climber.y = 417 * FX_SCALE;
-    stepMotionAndEnemyAI(pinned, SPLINE_REGISTRY);
+    stepMotionAndEnemyAI(pinned, SPLINE_REGISTRY, getLiveOverhaulContext(pinned, SPLINE_REGISTRY));
     expect(climber.active).toBe(false);
 
     // Non-spline enemies keep the unconditional bottom-edge cull.
@@ -1152,7 +1131,7 @@ describe('Toaplan Level Engine — scroll_map segments', () => {
     spawnEnemyFromEvent(plain, wave({ enemyId: 'enemy_scout_fighter', path: 'straight', entryOffsetFx: -417 * FX_SCALE }), 0, SPLINE_REGISTRY);
     const diver = enemiesOf(plain, 'enemy_scout_fighter')[0]!;
     expect(diver.y).toBe(417 * FX_SCALE);
-    stepMotionAndEnemyAI(plain, SPLINE_REGISTRY);
+    stepMotionAndEnemyAI(plain, SPLINE_REGISTRY, getLiveOverhaulContext(plain, SPLINE_REGISTRY));
     expect(diver.active).toBe(false);
   });
 
@@ -1172,7 +1151,7 @@ describe('Toaplan Level Engine — scroll_map segments', () => {
     ]);
     let ticks = 31;
     while (enemy.active && ticks < 600) {
-      stepMotionAndEnemyAI(held, SPLINE_REGISTRY);
+      stepMotionAndEnemyAI(held, SPLINE_REGISTRY, getLiveOverhaulContext(held, SPLINE_REGISTRY));
       ticks += 1;
     }
     expect(ticks).toBe(164);
@@ -1188,7 +1167,7 @@ describe('Toaplan Level Engine — scroll_map segments', () => {
     expect([ice.splineStepTicks, ice.vx, ice.vy]).toEqual([21, 0, -SCOUT_SPEED_FX]);
     ticks = 21;
     while (ice.active && ticks < 600) {
-      stepMotionAndEnemyAI(frozen, SPLINE_REGISTRY);
+      stepMotionAndEnemyAI(frozen, SPLINE_REGISTRY, getLiveOverhaulContext(frozen, SPLINE_REGISTRY));
       ticks += 1;
     }
     expect(ticks).toBe(181);
@@ -1251,7 +1230,7 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     expect([turrets[1]!.mountOffsetXFx, turrets[1]!.mountOffsetYFx, turrets[1]!.x, turrets[1]!.y]).toEqual([6_144, 1_024, parent.x + 6_144, parent.y + 1_024]);
     // Mount hpScaleBps overrides the wave's; omitted falls back to the wave's 10_000.
     expect([turrets[0]!.maxHpSub, turrets[1]!.maxHpSub]).toEqual([scaleBps(TURRET.maxHpSub, 5_000), TURRET.maxHpSub]);
-    expect([turrets[0]!.score, turrets[0]!.salvageValue, turrets[1]!.attackTimers[0]]).toEqual([TURRET.score, TURRET.salvageValue, TURRET.attacks[0]!.firstShotDelayTicks]);
+    expect([turrets[0]!.score, turrets[0]!.scoreValue, turrets[1]!.attackTimers[0]]).toEqual([TURRET.score, TURRET.bonusScore, TURRET.attacks[0]!.firstShotDelayTicks]);
   });
 
   it('locks every turret to the living hull each tick and never culls an off-screen mount while the hull is on the field', () => {
@@ -1260,7 +1239,7 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     // Pin the terrain scroll so the hull parks at y = 0 with its high mount hovering above the top edge.
     world.timeline.scrollSpeedFx = 0;
     for (let tick = 0; tick < 120; tick++) {
-      stepMotionAndEnemyAI(world, TURRET_REGISTRY);
+      stepMotionAndEnemyAI(world, TURRET_REGISTRY, getLiveOverhaulContext(world, TURRET_REGISTRY));
       for (const turret of turrets) {
         expect(turret.active).toBe(true);
         expect([turret.x, turret.y, turret.vx, turret.vy]).toEqual([parent.x + turret.mountOffsetXFx, parent.y + turret.mountOffsetYFx, parent.vx, parent.vy]);
@@ -1275,7 +1254,7 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
   it('tracks a scrolling hull and drops its mounts on the very tick the hull leaves the field, whatever the slot order', () => {
     const world = makeWorld(TURRET_REGISTRY, T_TURRETS);
     const { parent, turrets } = spawnLandship(world);
-    for (let tick = 0; tick < 40; tick++) stepMotionAndEnemyAI(world, TURRET_REGISTRY);
+    for (let tick = 0; tick < 40; tick++) stepMotionAndEnemyAI(world, TURRET_REGISTRY, getLiveOverhaulContext(world, TURRET_REGISTRY));
     expect(parent.y).toBe(40 * 256);
     expect(turrets[1]!.y).toBe(parent.y + 1_024);
 
@@ -1292,7 +1271,7 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
 
     let ticks = 0;
     while (parent.active && ticks < 1_000) {
-      stepMotionAndEnemyAI(world, TURRET_REGISTRY);
+      stepMotionAndEnemyAI(world, TURRET_REGISTRY, getLiveOverhaulContext(world, TURRET_REGISTRY));
       ticks += 1;
     }
     expect(parent.active).toBe(false);
@@ -1300,20 +1279,22 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     expect(enemiesOf(world, 'enemy_heavy_turret')).toHaveLength(0);
   });
 
-  it('lets each turret be destroyed individually for its own score and Salvage while the hull keeps fighting', () => {
+  it('lets each turret be destroyed individually for its own Score and Capacitor while the hull keeps fighting', () => {
     const world = makeWorld(TURRET_REGISTRY, T_TURRETS);
     const { parent, turrets } = spawnLandship(world);
-    for (let tick = 0; tick < 40; tick++) stepMotionAndEnemyAI(world, TURRET_REGISTRY);
+    for (let tick = 0; tick < 40; tick++) stepMotionAndEnemyAI(world, TURRET_REGISTRY, getLiveOverhaulContext(world, TURRET_REGISTRY));
 
     clearEvents(world.events);
+    const p = world.players[0]!;
+    p.shieldCharges = 0; // capacitor room: the kill's Capacitor credit lands on the gauge
     const scoreBefore = world.economy.score;
-    const salvageBefore = world.economy.currentSectorSalvage;
+    const gaugeBefore = p.capacitorGauge;
     turrets[0]!.hpSub = 0;
     settleDeaths(world, TURRET_REGISTRY);
     expect(turrets[0]!.active).toBe(false);
     expect([parent.active, turrets[1]!.active]).toEqual([true, true]);
-    expect(world.economy.score).toBe(scoreBefore + scaleBps(TURRET.score, computeSortieMultiplierBps(world)));
-    expect(world.economy.currentSectorSalvage).toBe(salvageBefore + TURRET.salvageValue);
+    expect(world.economy.score).toBe(scoreBefore + scaleBps(killScore(TURRET), computeSortieMultiplierBps(world, TURRET_REGISTRY)));
+    expect(p.capacitorGauge).toBe(gaugeBefore + TURRET.capacitorValue);
     expect(eventsOf(world, 'squadron_wiped')).toHaveLength(0);
     const destroyed = eventsOf(world, 'enemy_destroyed');
     expect(destroyed).toHaveLength(1);
@@ -1321,26 +1302,28 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     expect(activePickups(world)).toHaveLength(TURRET.medalCount ?? 0);
 
     // The surviving mount stays welded to the hull afterwards.
-    for (let tick = 0; tick < 10; tick++) stepMotionAndEnemyAI(world, TURRET_REGISTRY);
+    for (let tick = 0; tick < 10; tick++) stepMotionAndEnemyAI(world, TURRET_REGISTRY, getLiveOverhaulContext(world, TURRET_REGISTRY));
     expect([turrets[1]!.active, turrets[1]!.parentEnemyUid]).toEqual([true, parent.uid]);
     expect([turrets[1]!.x, turrets[1]!.y]).toEqual([parent.x + 6_144, parent.y + 1_024]);
   });
 
-  it('cascade-destroys every living mount when the hull dies first (score, Salvage, drops, explosion; never double-counted)', () => {
+  it('cascade-destroys every living mount when the hull dies first (Score, Capacitor, drops, explosion; never double-counted)', () => {
     const world = makeWorld(TURRET_REGISTRY, T_TURRETS);
     const { parent, turrets } = spawnLandship(world);
-    for (let tick = 0; tick < 10; tick++) stepMotionAndEnemyAI(world, TURRET_REGISTRY);
+    for (let tick = 0; tick < 10; tick++) stepMotionAndEnemyAI(world, TURRET_REGISTRY, getLiveOverhaulContext(world, TURRET_REGISTRY));
 
     clearEvents(world.events);
+    const p = world.players[0]!;
+    p.shieldCharges = 0;
     const scoreBefore = world.economy.score;
-    const salvageBefore = world.economy.currentSectorSalvage;
+    const gaugeBefore = p.capacitorGauge;
     parent.hpSub = 0;
     settleDeaths(world, TURRET_REGISTRY);
     expect([parent.active, ...turrets.map((turret) => turret.active)]).toEqual([false, false, false]);
     expect(activeEnemies(world)).toHaveLength(0);
-    const mult = computeSortieMultiplierBps(world);
-    expect(world.economy.score).toBe(scoreBefore + scaleBps(LANDSHIP.score + 2 * TURRET.score, mult));
-    expect(world.economy.currentSectorSalvage).toBe(salvageBefore + LANDSHIP.salvageValue + 2 * TURRET.salvageValue);
+    const mult = computeSortieMultiplierBps(world, TURRET_REGISTRY);
+    expect(world.economy.score).toBe(scoreBefore + scaleBps(killScore(LANDSHIP) + 2 * killScore(TURRET), mult));
+    expect(p.capacitorGauge).toBe(gaugeBefore + LANDSHIP.capacitorValue + 2 * TURRET.capacitorValue);
     const destroyed = eventsOf(world, 'enemy_destroyed');
     expect(destroyed).toHaveLength(3);
     expect(destroyed.map((e) => e.size).sort()).toEqual(['large', 'medium', 'medium']);
@@ -1351,8 +1334,9 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
 
     // Already-settled: a second pass pays nothing more.
     const scoreAfter = world.economy.score;
+    const gaugeAfter = p.capacitorGauge;
     settleDeaths(world, TURRET_REGISTRY);
-    expect(world.economy.score).toBe(scoreAfter);
+    expect([world.economy.score, p.capacitorGauge]).toEqual([scoreAfter, gaugeAfter]);
   });
 
   it('never double-pays a mount that dies in the same pass as its hull', () => {
@@ -1364,8 +1348,8 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     clearEvents(world.events);
     const scoreBefore = world.economy.score;
     settleDeaths(world, TURRET_REGISTRY);
-    const mult = computeSortieMultiplierBps(world);
-    expect(world.economy.score).toBe(scoreBefore + scaleBps(LANDSHIP.score + 2 * TURRET.score, mult));
+    const mult = computeSortieMultiplierBps(world, TURRET_REGISTRY);
+    expect(world.economy.score).toBe(scoreBefore + scaleBps(killScore(LANDSHIP) + 2 * killScore(TURRET), mult));
     expect(eventsOf(world, 'enemy_destroyed')).toHaveLength(3);
   });
 
@@ -1392,7 +1376,7 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     expect(pool.indexOf(turret)).toBeLessThan(pool.indexOf(parent));
 
     for (let tick = 0; tick < 400; tick++) {
-      stepMotionAndEnemyAI(world, TURRET_REGISTRY);
+      stepMotionAndEnemyAI(world, TURRET_REGISTRY, getLiveOverhaulContext(world, TURRET_REGISTRY));
       expect([turret.active, parent.active]).toEqual([true, true]);
       // Zero lag: the mount sits on the hull's post-motion position on the very same tick.
       expect([turret.x, turret.y, turret.vx, turret.vy]).toEqual([parent.x, parent.y - 80 * FX_SCALE, parent.vx, parent.vy]);
@@ -1404,32 +1388,35 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     clearEnemyBullets(world);
     turret.attackTimers[0] = 1;
     parent.attackTimers[0] = 99_999;
-    stepMotionAndEnemyAI(world, TURRET_REGISTRY);
+    stepMotionAndEnemyAI(world, TURRET_REGISTRY, getLiveOverhaulContext(world, TURRET_REGISTRY));
     expect([parent.active, turret.active]).toEqual([false, false]);
     expect(countActiveBullets(world)).toBe(0);
     expect(enemiesOf(world, 'enemy_heavy_turret')).toHaveLength(0);
   });
 
-  it("propagates the hull's coopOnly pressure flag (zero Salvage / Capacitor) and its flight path onto every mount", () => {
+  it("propagates the hull's coopOnly pressure flag (zero former-Salvage Score / Capacitor) and its flight path onto every mount", () => {
     const world = makeWorld(TURRET_REGISTRY, T_TURRETS);
     spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_heavy_landship', path: 'scroll_ground', coopOnly: true, linkedTurrets: [{ offsetXFx: 6_144, offsetYFx: 1_024 }] }), 0, TURRET_REGISTRY);
     const parent = enemiesOf(world, 'enemy_heavy_landship')[0]!;
     const turret = enemiesOf(world, 'enemy_heavy_turret')[0]!;
     expect(parent.coopOnly).toBe(true);
-    expect([turret.coopOnly, turret.salvageValue, turret.capacitorValue, turret.path]).toEqual([true, 0, 0, 'scroll_ground']);
+    expect([turret.coopOnly, turret.scoreValue, turret.capacitorValue, turret.path]).toEqual([true, 0, 0, 'scroll_ground']);
     // A spline hull's mount inherits the spline path (its motion stays welded, never re-stepped).
     spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'sweep_right_wave', xFracBps: -1, linkedTurrets: [{ offsetXFx: 0, offsetYFx: 0 }] }), 0, TURRET_REGISTRY);
     const splineMount = enemiesOf(world, 'enemy_heavy_turret')[1]!;
     expect([splineMount.path, splineMount.layer]).toEqual(['spline', 'air']);
 
-    // The pressure hull's cascade pays score but zero Salvage for hull and mounts alike.
-    const salvageBefore = world.economy.currentSectorSalvage;
+    // The pressure hull's cascade pays only the base `score` (never the former-Salvage yield) and zero Capacitor
+    // for hull and mounts alike.
+    const p = world.players[0]!;
+    p.shieldCharges = 0;
+    const gaugeBefore = p.capacitorGauge;
     const scoreBefore = world.economy.score;
     parent.hpSub = 0;
     settleDeaths(world, TURRET_REGISTRY);
     expect([parent.active, turret.active]).toEqual([false, false]);
-    expect(world.economy.currentSectorSalvage).toBe(salvageBefore);
-    expect(world.economy.score).toBe(scoreBefore + scaleBps(LANDSHIP.score + TURRET.score, computeSortieMultiplierBps(world)));
+    expect(p.capacitorGauge).toBe(gaugeBefore);
+    expect(world.economy.score).toBe(scoreBefore + scaleBps(LANDSHIP.score + TURRET.score, computeSortieMultiplierBps(world, TURRET_REGISTRY)));
   });
 
   it('never displaces a linked mount off its hull with a shielded ram', () => {
@@ -1457,29 +1444,55 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     expect(turret.hpSub).toBe(before[2] - 2_500);
   });
 
-  it('settles a lower-index hull killed by an Inferno death-AoE on the same tick, cascading its mounts (never a zombie)', () => {
+  it('settles a lower-index hull killed by a same-tick BUCKSHOT splash off its dying burner, cascading its mounts (never a zombie)', () => {
     const world = makeWorld(TURRET_REGISTRY, T_TURRETS);
     const { parent, turrets } = spawnLandship(world);
     // The dying burner spawns AFTER the hull, so a single ordered pass has already gone past the hull's index.
     spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_scout_fighter', path: 'straight' }), 0, TURRET_REGISTRY);
     const burner = enemiesOf(world, 'enemy_scout_fighter')[0]!;
     expect(world.pools.enemies.indexOf(burner)).toBeGreaterThan(world.pools.enemies.indexOf(parent));
-    world.players[0]!.boons.push({ boonId: 'boon_inferno_scorched_detonation', rank: 1, rarity: 'common' });
-    burner.x = parent.x;
-    burner.y = parent.y;
-    burner.burnTicks = 10;
-    burner.hpSub = 0;
-    // The hull survives the burner's own death but not the 1,800 SubHp blast (2,000 armor bps -> 1,440).
-    parent.hpSub = 1_000;
+    // Live Overhaul: Point-Blank Buckshot splashes 16 px of non-boss damage (25 % of the hit) around its target.
+    const p = world.players[0]!;
+    p.upgradeMask = 1 << WEAPON_UPGRADES.wu_spread_buckshot_1.bit;
+    p.shieldCharges = 0;
+    burner.x = p.x;
+    burner.y = p.y - 20 * FX_SCALE; // inside the 72 px close-range window
+    // The hull sits 30 px beside the burner: outside the pellet's own reach (2 px + its 22 px hitbox = 24 px)
+    // but inside the 16 px splash ring around the burner (16 px + 22 px = 38 px).
+    parent.x = burner.x + 30 * FX_SCALE;
+    parent.y = burner.y;
+    expect(parent.radiusFx + 512).toBeLessThan(30 * FX_SCALE);
+    expect(16 * FX_SCALE + parent.radiusFx).toBeGreaterThan(30 * FX_SCALE);
+    parent.hpSub = 1_000; // survives nothing of the 2,000 SubHp splash (2,500 x 80 % armor)
+    const shotIdx = allocPlayerShot(world);
+    const shot = world.pools.playerShots[shotIdx]!;
+    shot.pilot = 0;
+    shot.weaponId = 'wpn_spread';
+    shot.weaponLevel = 3;
+    shot.x = burner.x;
+    shot.y = burner.y;
+    shot.prevX = shot.x;
+    shot.prevY = shot.y;
+    shot.originX = p.x;
+    shot.originY = p.y;
+    shot.radiusFx = 512;
+    shot.damageSub = 10_000;
+    shot.pierceRemaining = 0;
+    shot.maxAgeTicks = 10;
+    shot.rangeFx = 92_160;
+    shot.upgradeMask = p.upgradeMask;
+    shot.spawnedTick = world.tick;
     clearEvents(world.events);
     const scoreBefore = world.economy.score;
-    const salvageBefore = world.economy.currentSectorSalvage;
+    const gaugeBefore = p.capacitorGauge;
     settleDeaths(world, TURRET_REGISTRY);
     expect(activeEnemies(world)).toHaveLength(0);
     expect([parent.active, burner.active, ...turrets.map((t) => t.active)]).toEqual([false, false, false, false]);
-    const mult = computeSortieMultiplierBps(world);
-    expect(world.economy.score).toBe(scoreBefore + scaleBps(LANDSHIP.score + 2 * TURRET.score + CONTENT_REGISTRY.enemies.enemy_scout_fighter.score, mult));
-    expect(world.economy.currentSectorSalvage).toBe(salvageBefore + LANDSHIP.salvageValue + 2 * TURRET.salvageValue + CONTENT_REGISTRY.enemies.enemy_scout_fighter.salvageValue);
+    const mult = computeSortieMultiplierBps(world, TURRET_REGISTRY);
+    expect(world.economy.score).toBe(scoreBefore + scaleBps(killScore(LANDSHIP) + 2 * killScore(TURRET) + killScore(CONTENT_REGISTRY.enemies.enemy_scout_fighter), mult));
+    // Cyan Shrike `close_air_support`: the shooter's own non-boss air kill within 64 px (the burner, 20 px below)
+    // doubles its raw kill Cap; the ground hull and its cascaded mounts pay their plain Capacitor.
+    expect(p.capacitorGauge).toBe(gaugeBefore + LANDSHIP.capacitorValue + 2 * TURRET.capacitorValue + 2 * CONTENT_REGISTRY.enemies.enemy_scout_fighter.capacitorValue);
     expect(eventsOf(world, 'enemy_destroyed').map((e) => e.size).sort()).toEqual(['large', 'medium', 'medium', 'small']);
     expect(eventsOf(world, 'aoe_pulse')).toHaveLength(1);
     // Already-settled: a second pass pays nothing more.
@@ -1538,13 +1551,14 @@ function populatedWorld(): WorldState {
 }
 
 describe('Toaplan Level Engine — schema round-trip', () => {
-  it('keeps SIM_SCHEMA_VERSION at 5 with every Wave 2A field defaulted and registered in the schema', () => {
-    expect(SIM_SCHEMA_VERSION).toBe(5);
+  it('keeps SIM_SCHEMA_VERSION at 6 with every Wave 2A field defaulted and registered in the schema', () => {
+    expect(SIM_SCHEMA_VERSION).toBe(6);
     for (const field of NEW_ENEMY_FIELDS) {
       expect(Object.prototype.hasOwnProperty.call(ENEMY_DEFAULTS, field)).toBe(true);
     }
     expect(Object.keys(ENEMY_DEFAULTS).slice(-NEW_ENEMY_FIELDS.length)).toEqual(NEW_ENEMY_FIELDS);
     const world = makeWorld(ROUNDTRIP_REGISTRY, T_ROUNDTRIP);
+    expect(world.schemaVersion).toBe(6);
     expect([world.timeline.segmentScrollPxFx, world.timeline.scrollSpawnCursor]).toEqual([0, 0]);
     expect(world.timeline.formations).toHaveLength(MAX_ACTIVE_FORMATIONS);
     expect(world.timeline.formations.every((slot) => slot.id === 0)).toBe(true);
@@ -1625,7 +1639,7 @@ describe('Toaplan Level Engine — schema round-trip', () => {
     expect(serializeWorldState(target)).toEqual(serializeWorldState(world));
   });
 
-  it('restores pre-field v0.5 snapshots (schemaVersion 5, no Wave 2A fields) onto the declared defaults', () => {
+  it('restores pre-field snapshots (current schemaVersion, no Wave 2A fields) onto the declared defaults', () => {
     const world = populatedWorld();
     const snapshot = serializeWorldState(world) as Record<string, unknown>;
     const timeline = snapshot['timeline'] as Record<string, unknown>;
@@ -1671,31 +1685,24 @@ describe('Toaplan Level Engine — schema round-trip', () => {
     expect(computeStateHash(restored)).toBe(hash);
 
     // Live sector hand-off: the Classic run's Stage 2 opens at exactly the scroll Stage 1 ended on.
-    const run = createWorldState({
-      contentHash: CLASSIC_REGISTRY.contentHash,
-      runSeed: 11,
-      mode: 'solo',
-      sectorId: 'classic_s1',
-      sectorIndex: 0,
-      loadouts: [LOADOUT, null],
-      startWeaponLevel: 1,
-      initialAutofire: [false, false],
-      initialRerolls: 0,
-      rules: { maxWeaponLevel: 6 },
-    });
-    initSectorTimeline(run, 'classic_s1', 0, CLASSIC_REGISTRY);
+    const run = makeWorld(CLASSIC_REGISTRY, 'classic_s1', { maxWeaponLevel: 6 });
     expect(run.timeline.sectorStartScrollPxFx).toBe(0);
     for (let guard = 0; guard < 5_000 && run.timeline.sectorIndex === 0; guard++) {
-      if (run.boss.active) defeatActiveBoss(run, CLASSIC_REGISTRY);
+      if (run.phase === 'RefitOffer') {
+        expect(pickRefitOfferForBot(run, CLASSIC_REGISTRY).length).toBeGreaterThan(0);
+      } else if (run.boss.active) defeatActiveBoss(run, CLASSIC_REGISTRY);
       else stepWorld(run, 0, 0, CLASSIC_REGISTRY);
     }
-    expect([run.timeline.sectorId, run.timeline.sectorIndex]).toEqual(['classic_s2', 1]);
+    expect([run.timeline.sectorId, run.timeline.sectorIndex, run.phase]).toEqual(['classic_s2', 1, 'RefitOffer']);
+    // The hand-off opened Stage 1's (odd) single Overhaul slot for the pilot before Stage 2 resumes.
+    expect([run.refitOffer.sectorIndex, run.refitOffer.pilots[0].slotQueue]).toEqual([0, ['overhaul']]);
     const stage2Start = run.timeline.sectorStartScrollPxFx;
     expect(stage2Start).toBeGreaterThan(0);
     expect(run.timeline.sectorStartScrollPxFx).toBe(run.timeline.totalScrollPxFx);
     const runHash = computeStateHash(run);
     const runRestored = deserializeWorldState(JSON.parse(JSON.stringify(serializeWorldState(run))) as unknown);
     expect([runRestored.timeline.sectorStartScrollPxFx, computeStateHash(runRestored)]).toEqual([stage2Start, runHash]);
+    expect(runRestored.refitOffer).toEqual(run.refitOffer);
   });
 });
 
@@ -1716,9 +1723,6 @@ const CLASSIC_ORDER: readonly ClassicSectorId[] = [
   'classic_s6', 'classic_s7', 'classic_s8', 'classic_s9', 'classic_s10',
 ];
 
-/** Classic Act I / II / III Salvage multipliers, mirroring `ACT_SALVAGE_BPS` in the Classic campaign builder. */
-const CLASSIC_ACT_SALVAGE_BPS = [10_000, 13_000, 16_000] as const;
-
 function classicActIndex(stage: number): 1 | 2 | 3 {
   return stage <= 4 ? 1 : stage <= 7 ? 2 : 3;
 }
@@ -1732,7 +1736,6 @@ function classicSector(index: number): SectorDef<ClassicSectorId> {
     id,
     index,
     actIndex,
-    actSalvageBps: CLASSIC_ACT_SALVAGE_BPS[actIndex - 1]!,
     displayName: `STAGE ${stage}`,
     actLabel: `CLASSIC // STAGE ${String(stage).padStart(2, '0')}`,
     segments: [{ kind: 'boss', index: 0, bossId: 'boss_s1_colossus', entryTicks: 60 }],
@@ -1792,38 +1795,56 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect(resolveSectorDef(SPLINE_REGISTRY, T_SPLINE)).toBe(SPLINE_SECTOR);
   });
 
-  it('paces post-boss drafts: core keeps Hammer #1 after S1 / Hammer #2 after S4; Classic lands them after Stage 2 / Stage 6', () => {
-    const core = [0, 1, 2, 3, 4, 5].map((i) => postBossDraftKindForSector(i));
-    expect(core).toEqual(['hammer_1', 'boon', 'boon', 'hammer_2', 'boon', 'boon']);
-    const classic = CLASSIC_ORDER.map((_, i) => postBossDraftKindForSector(i, true));
-    expect(classic).toEqual(['boon', 'hammer_1', 'boon', 'boon', 'boon', 'hammer_2', 'boon', 'boon', 'boon', 'boon']);
+  it('paces post-stage Refit Bays: core opens [Overhaul, Module] after S1–S5 and nothing after S6; Classic alternates Overhaul (odd) / Module (even) across 9 pauses', () => {
+    const core = CONTENT_REGISTRY.draftSchedule.core;
+    expect(core.map((e) => e.sectorIndex)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(core.map((e) => e.postBossSlots)).toEqual([
+      ['overhaul', 'module'], ['overhaul', 'module'], ['overhaul', 'module'], ['overhaul', 'module'], ['overhaul', 'module'], [],
+    ]);
+    expect(core.map((e) => e.deferCrateToPostBoss)).toEqual([true, true, true, true, true, false]);
+    expect(core.slice(0, 5).every((e) => e.refitTrigger === 'boss_defeat' && e.hasEndBoss && e.zeppelinAuthored)).toBe(true);
+    expect(core[5]).toMatchObject({ sectorIndex: 5, postBossSlots: [], deferCrateToPostBoss: false, refitTrigger: 'none', hasEndBoss: true, zeppelinAuthored: true });
+    // The sim's lookup resolves the same entries for every index.
+    for (const e of core) expect(refitScheduleEntryFor(CONTENT_REGISTRY, 'core', e.sectorIndex)).toBe(e);
+    expect(refitScheduleEntryFor(CONTENT_REGISTRY, 'core', 6)).toBeNull();
+
+    const classic = CONTENT_REGISTRY.draftSchedule.classic;
+    expect(classic.map((e) => e.postBossSlots)).toEqual([
+      ['overhaul'], ['module'], ['overhaul'], ['module'], ['overhaul'], ['module'], ['overhaul'], ['module'], ['overhaul'], [],
+    ]);
+    expect(classic.map((e) => e.deferCrateToPostBoss)).toEqual([true, true, true, true, true, true, true, true, true, false]);
+    expect(classic.map((e) => e.refitTrigger)).toEqual([
+      'stage_cleared_cleanly', 'boss_defeat', 'boss_defeat', 'boss_defeat', 'boss_defeat', 'boss_defeat', 'boss_defeat', 'boss_defeat', 'boss_defeat', 'none',
+    ]);
+    expect(classic.map((e) => e.hasEndBoss)).toEqual([false, true, true, true, true, true, true, true, true, true]);
+    expect(classic.map((e) => e.sectorId)).toEqual([...CLASSIC_SECTOR_ORDER]);
+    for (const e of classic) expect(refitScheduleEntryFor(CONTENT_REGISTRY, 'classic', e.sectorIndex)).toBe(e);
+    // Zeppelins are authored on Classic C1, C2, C5, C6 and C8.
+    expect(classic.filter((e) => e.zeppelinAuthored).map((e) => e.sectorId)).toEqual(['classic_s1', 'classic_s2', 'classic_s5', 'classic_s6', 'classic_s8']);
   });
 
-  it('advances classic_s1 -> classic_s2 -> ... -> classic_s10 -> Victory through resolveCampaignOrder', () => {
-    const world = createWorldState({
-      contentHash: CLASSIC_REGISTRY.contentHash,
-      runSeed: 11,
-      mode: 'solo',
-      sectorId: 'classic_s1',
-      sectorIndex: 0,
-      loadouts: [LOADOUT, null],
-      startWeaponLevel: 1,
-      initialAutofire: [false, false],
-      initialRerolls: 0,
-      rules: { maxWeaponLevel: 6 },
-    });
+  it('advances classic_s1 -> classic_s2 -> ... -> classic_s10 -> Victory through resolveCampaignOrder with 9 alternating Refit pauses', () => {
+    const world = makeWorld(CLASSIC_REGISTRY, 'classic_s1', { maxWeaponLevel: 6 });
     expect(world.timeline.sectorId).toBe('classic_s1');
-    initSectorTimeline(world, 'classic_s1', 0, CLASSIC_REGISTRY);
-    expect([world.timeline.segmentKind, world.timeline.isBossSegment]).toEqual(['boss', true]);
+    expect([world.rules.campaignMode, world.rules.runKind, world.timeline.segmentKind, world.timeline.isBossSegment]).toEqual(['classic', 'campaign', 'boss', true]);
+    expect(world.refitOffer).toEqual(createEmptyRefitOfferState());
 
     const visited: string[] = [];
-    const drafts: [string, string][] = [];
-    let lastPlayingSector = world.timeline.sectorId;
+    const bays: [string, RefitSlotKind[]][] = [];
+    const applied: DraftCommand[] = [];
+    let lastPlayingSector: CampaignSectorId = world.timeline.sectorId;
     for (let guard = 0; guard < 20_000 && world.phase !== 'Victory' && world.phase !== 'GameOver'; guard++) {
-      if (world.phase === 'RetrofitOffer') {
-        drafts.push([lastPlayingSector, world.retrofitOffer.draftKind]);
-        const cmd: RetrofitCommand = { atTick: world.tick, pilot: 0, action: 'pick_0' };
-        expect(applyRetrofitCommand(world, cmd, CLASSIC_REGISTRY)).toBe(true);
+      if (world.phase === 'RefitOffer') {
+        bays.push([lastPlayingSector, [...world.refitOffer.pilots[0].slotQueue]]);
+        expect(world.refitOffer.sectorIndex).toBe(CLASSIC_ORDER.indexOf(lastPlayingSector as ClassicSectorId));
+        expect(world.refitOffer.deferredCrateCount).toBe(0); // this synthetic overlay authors no Zeppelin
+        // The world is frozen while the bay waits: a step is a no-op until the pilot resolves it.
+        const frozenHash = computeStateHash(world);
+        stepWorld(world, INPUT_BIT.FIRE, 0, CLASSIC_REGISTRY);
+        expect(computeStateHash(world)).toBe(frozenHash);
+        const picks = pickRefitOfferForBot(world, CLASSIC_REGISTRY);
+        expect(picks.length).toBeGreaterThan(0);
+        applied.push(...picks);
         expect(world.phase).toBe('Playing');
         continue;
       }
@@ -1839,25 +1860,29 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     }
 
     expect(world.phase).toBe('Victory');
-    expect(visited).toEqual(CLASSIC_ORDER);
-    expect(drafts).toEqual([
-      ['classic_s1', 'boon'],
-      ['classic_s2', 'hammer_1'],
-      ['classic_s3', 'boon'],
-      ['classic_s4', 'boon'],
-      ['classic_s5', 'boon'],
-      ['classic_s6', 'hammer_2'],
-      ['classic_s7', 'boon'],
-      ['classic_s8', 'boon'],
-      ['classic_s9', 'boon'],
+    expect(visited).toEqual([...CLASSIC_ORDER]);
+    expect(bays).toEqual([
+      ['classic_s1', ['overhaul']],
+      ['classic_s2', ['module']],
+      ['classic_s3', ['overhaul']],
+      ['classic_s4', ['module']],
+      ['classic_s5', ['overhaul']],
+      ['classic_s6', ['module']],
+      ['classic_s7', ['overhaul']],
+      ['classic_s8', ['module']],
+      ['classic_s9', ['overhaul']],
     ]);
+    expect(applied).toHaveLength(9);
+    expect(applied.every((c) => c.pilot === 0 && c.action === 'pick_0')).toBe(true);
+    expect([world.refitOffer.pickIndex, world.refitOffer.active]).toEqual([9, false]);
+    // 5 Overhaul picks (odd stages): family 0 ranks I→III (one Capstone), then family 1 ranks I→II → bits 0..4.
+    expect(world.players[0].upgradeMask).toBe(0b11111);
+    // 4 Module picks (even stages): one per pause, all distinct.
+    expect(world.players[0].modules).toHaveLength(4);
+    expect(new Set(world.players[0].modules).size).toBe(4);
     expect(world.timeline.sectorIndex).toBe(9);
-    expect(world.economy.trueClear).toBe(true);
-    expect(world.players[0].hammers.some((h) => h.hammerId.startsWith('ham1_'))).toBe(true);
-    expect(world.players[0].hammers.some((h) => h.hammerId.startsWith('ham2_'))).toBe(true);
-    // 7 Boon drafts across the 10 stages: each pick adds exactly one rank (new Boon or upgrade).
-    expect(world.players[0].boons.reduce((acc, b) => acc + b.rank, 0)).toBe(7);
-    expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']);
+    expect([world.economy.trueClear, world.economy.bankedRewards.trueClear]).toEqual([true, true]);
+    expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']); // every synthetic stage fields the S1 boss
   });
 
   it('keeps core 6-sector finality intact: sector index 5 is still the final stage for core ids', () => {
@@ -1867,98 +1892,60 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect(resolveCampaignOrder(CLASSIC_REGISTRY, 'classic_s6')).toHaveLength(10);
   });
 
-  it('banks Classic Act II (13_000) and Act III (16_000) actSalvageBps through resolveSectorDef (never the 1.0x fallback)', () => {
-    expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'classic_s5').actSalvageBps).toBe(13_000);
-    expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'classic_s8').actSalvageBps).toBe(16_000);
-    expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'sec_6_sky_citadel').actSalvageBps).toBe(16_000);
-    const cases: readonly [CampaignSectorId, ContentRegistry, number][] = [
-      ['classic_s1', CLASSIC_AUTHENTIC_REGISTRY, 10_000],
-      ['classic_s5', CLASSIC_AUTHENTIC_REGISTRY, 13_000],
-      ['classic_s8', CLASSIC_AUTHENTIC_REGISTRY, 16_000],
-      ['sec_4_scorched_dune', CLASSIC_AUTHENTIC_REGISTRY, 13_000],
-      ['sec_6_sky_citadel', CLASSIC_AUTHENTIC_REGISTRY, 16_000],
-    ];
-    for (const [sectorId, registry, bps] of cases) {
-      const world = makeWorld(registry, sectorId);
-      expect(resolveSectorDef(registry, sectorId).actSalvageBps).toBe(bps);
-      world.economy.currentSectorSalvage = 2_000;
-      world.economy.currentSectorXp = 500;
-      bankCurrentSectorRewards(world, 0, registry);
-      expect(world.economy.bankedRewards.salvage, sectorId).toBe(scaleBps(2_000, bps));
-      expect(world.economy.bankedRewards.squadronXp).toBe(500);
-      expect([world.economy.currentSectorSalvage, world.economy.currentSectorXp]).toEqual([0, 0]);
+  it('resolves the Classic Act I/II/III structure through resolveSectorDef and freezes campaignMode into the launch rules (never an act Salvage multiplier)', () => {
+    expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'classic_s4').actIndex).toBe(1);
+    expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'classic_s5').actIndex).toBe(2);
+    expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'classic_s8').actIndex).toBe(3);
+    expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'sec_2_azure_armada').actIndex).toBe(1);
+    expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'sec_6_sky_citadel').actIndex).toBe(3);
+    for (const [sectorId, campaignMode, sectorIndex] of [
+      ['classic_s5', 'classic', 4],
+      ['sec_5_frostbound_perimeter', 'core', 4],
+    ] as const) {
+      const world = makeWorld(CLASSIC_AUTHENTIC_REGISTRY, sectorId);
+      expect([world.rules.campaignMode, world.rules.runKind, world.timeline.sectorId, world.timeline.sectorIndex]).toEqual([
+        campaignMode, 'campaign', sectorId, sectorIndex,
+      ]);
+      // The active campaign's schedule drives the bays: a Classic odd stage → Overhaul only; Core → Overhaul + Module.
+      expect(refitScheduleEntryFor(CLASSIC_AUTHENTIC_REGISTRY, world.rules.campaignMode, world.timeline.sectorIndex)?.postBossSlots).toEqual(
+        campaignMode === 'classic' ? ['overhaul'] : ['overhaul', 'module'],
+      );
+      // Pure Score: no Salvage / XP purse exists on the economy any more.
+      expect(Object.keys(world.economy)).not.toContain('currentSectorSalvage');
+      expect(Object.keys(world.economy)).not.toContain('currentSectorXp');
+      expect(Object.keys(world.economy.bankedRewards).sort()).toEqual(['clearedBossIds', 'reachedBossIds', 'trueClear']);
     }
   });
 
-  it('Classic Stage 6 (Super-Bomber) neither ends the run nor unlocks Threat III Conqueror; Stage 10 (Citadel Mega-Fortress) does both', () => {
+  it('Classic Stage 6 (Super-Bomber) neither ends the run nor banks a Full Clear; Stage 10 (Citadel Mega-Fortress) closes the arc with the Full-Clear Bonus & trueClear', () => {
     expect(CLASSIC_STAGE_META[5]!.bossId).toBe('boss_c6_super_bomber');
     expect(CLASSIC_STAGE_META[9]!.bossId).toBe('boss_c10_mega_fortress');
     const registry = CLASSIC_AUTHENTIC_REGISTRY;
 
-    // Contract evaluator: finality follows the active campaign order and Threat III Conqueror demands the
-    // final campaign boss kill (Core S6 Otakebi or Classic S10 Mega-Fortress).
-    const armed = (sectorId: CampaignSectorId, sectorIndex: number, cleared: readonly BossId[], contractId: ContractId): WorldState => {
-      const w = makeWorld(registry, sectorId, { kind: 'campaign', armedContractId: contractId, threatRank: 3, mirrorDisabled: true });
-      w.timeline.sectorIndex = sectorIndex;
-      w.boss.defeated = true;
-      w.boss.timedOut = false;
-      w.economy.bossesCleared.push(...cleared);
-      return w;
-    };
-    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_c6_super_bomber'], 'contract_threat3_conqueror'), 'boss_defeat', registry)).toBeNull();
-    expect(evaluateArmedContract(armed('classic_s9', 8, ['boss_c10_mega_fortress'], 'contract_threat3_conqueror'), 'boss_defeat', registry)).toBeNull();
-    expect(evaluateArmedContract(armed('classic_s10', 9, ['boss_c9_hovercraft_trio'], 'contract_threat3_conqueror'), 'boss_defeat', registry)).toBeNull();
-    const slayer = armed('classic_s10', 9, ['boss_c10_mega_fortress'], 'contract_threat3_conqueror');
-    expect(evaluateArmedContract(slayer, 'boss_defeat', registry)).toBe('contract_threat3_conqueror');
-    expect(slayer.economy.completedContractIds).toEqual(['contract_threat3_conqueror']);
-    const coreSlayer = armed('sec_6_sky_citadel', 5, ['boss_s6_otakebi'], 'contract_threat3_conqueror');
-    expect(evaluateArmedContract(coreSlayer, 'boss_defeat', registry)).toBe('contract_threat3_conqueror');
-    // Registry-less fallback (production `boss_defeat` call sites): Classic 10 / core 6 orders by sector id.
-    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_c6_super_bomber'], 'contract_threat3_conqueror'), 'boss_defeat')).toBeNull();
-    expect(evaluateArmedContract(armed('classic_s10', 9, ['boss_c10_mega_fortress'], 'contract_threat3_conqueror'), 'boss_defeat')).toBe('contract_threat3_conqueror');
-    // Purist Run rides the same finality: Stage 6 is not the end of the Classic arc.
-    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_c6_super_bomber'], 'contract_purist_run'), 'boss_defeat', registry)).toBeNull();
-    expect(evaluateArmedContract(armed('classic_s6', 5, ['boss_c6_super_bomber'], 'contract_purist_run'), 'boss_defeat')).toBeNull();
-    expect(evaluateArmedContract(armed('classic_s10', 9, ['boss_c10_mega_fortress'], 'contract_purist_run'), 'boss_defeat', registry)).toBe('contract_purist_run');
-
-    // Live run: clearing Stage 6 redeploys into Stage 7 as an ordinary sector (no trueClear, no contract).
-    const stage6 = createWorldState({
-      contentHash: registry.contentHash,
-      runSeed: 11,
-      mode: 'solo',
-      sectorId: 'classic_s6',
-      sectorIndex: 5,
-      loadouts: [LOADOUT, null],
-      startWeaponLevel: 1,
-      initialAutofire: [false, false],
-      initialRerolls: 0,
-      rules: { kind: 'campaign', armedContractId: 'contract_threat3_conqueror', threatRank: 3, maxWeaponLevel: 6 },
-    });
-    initSectorTimeline(stage6, 'classic_s6', 5, registry);
+    // Live run: clearing Stage 6 redeploys into Stage 7 as an ordinary sector (no trueClear) and opens Stage 6's
+    // even-stage Module bay before Stage 7 resumes.
+    const stage6 = makeWorld(registry, 'classic_s6', { runKind: 'campaign', threatRank: 3, maxWeaponLevel: 6 });
+    expect([stage6.timeline.sectorIndex, stage6.rules.campaignMode, stage6.rules.threatRank]).toEqual([5, 'classic', 3]);
     let guard = 0;
-    while (stage6.timeline.sectorId === ('classic_s6' as SectorId) && guard++ < 2_000) {
+    while (stage6.timeline.sectorId === 'classic_s6' && guard++ < 2_000) {
       if (stage6.boss.active) defeatActiveBoss(stage6, registry);
       else stepWorld(stage6, 0, 0, registry);
     }
-    expect(stage6.economy.bossesCleared).toEqual(['boss_c6_super_bomber']);
-    expect([stage6.timeline.sectorId, stage6.timeline.sectorIndex, stage6.phase]).toEqual(['classic_s7', 6, 'RetrofitOffer']);
-    expect([stage6.economy.trueClear, stage6.economy.bankedRewards.trueClear]).toEqual([false, false]);
-    expect(stage6.economy.completedContractIds).not.toContain('contract_threat3_conqueror');
-
-    // Stage 10: the Citadel Mega-Fortress clear closes the arc with the Full-Clear Bonus and the contract.
-    const stage10 = createWorldState({
-      contentHash: registry.contentHash,
-      runSeed: 11,
-      mode: 'solo',
-      sectorId: 'classic_s10',
-      sectorIndex: 9,
-      loadouts: [LOADOUT, null],
-      startWeaponLevel: 1,
-      initialAutofire: [false, false],
-      initialRerolls: 0,
-      rules: { kind: 'campaign', armedContractId: 'contract_threat3_conqueror', threatRank: 3, maxWeaponLevel: 6 },
+    expect(stage6.economy.bankedRewards).toEqual({
+      clearedBossIds: ['boss_c6_super_bomber'],
+      reachedBossIds: ['boss_c6_super_bomber'],
+      trueClear: false,
     });
-    initSectorTimeline(stage10, 'classic_s10', 9, registry);
+    expect([stage6.timeline.sectorId, stage6.timeline.sectorIndex, stage6.phase]).toEqual(['classic_s7', 6, 'RefitOffer']);
+    expect([stage6.refitOffer.sectorIndex, stage6.refitOffer.pilots[0].slotQueue]).toEqual([5, ['module']]);
+    expect([stage6.economy.trueClear, stage6.economy.bankedRewards.trueClear]).toEqual([false, false]);
+    expect(pickRefitOfferForBot(stage6, registry)).toHaveLength(1);
+    expect([stage6.phase, stage6.players[0].modules.length]).toEqual(['Playing', 1]);
+
+    // Stage 10: the Citadel Mega-Fortress clear closes the arc with the Full-Clear Bonus; C10 opens no bay.
+    const stage10 = makeWorld(registry, 'classic_s10', { runKind: 'campaign', threatRank: 3, maxWeaponLevel: 6 });
+    expect([stage10.timeline.sectorIndex, stage10.refitOffer.active, stage10.refitOffer.pickIndex]).toEqual([9, false, 0]);
+    const scoreBefore = stage10.economy.score;
     guard = 0;
     while (stage10.phase === 'Playing' && guard++ < 2_000) {
       if (stage10.boss.active) defeatActiveBoss(stage10, registry);
@@ -1966,9 +1953,15 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     }
     expect(stage10.phase).toBe('Victory');
     expect(stage10.timeline.sectorId).toBe('classic_s10');
-    expect(stage10.economy.bossesCleared).toEqual(['boss_c10_mega_fortress']);
-    expect([stage10.economy.trueClear, stage10.economy.bankedRewards.trueClear]).toEqual([true, true]);
-    expect(stage10.economy.completedContractIds).toEqual(['contract_threat3_conqueror']);
+    expect(stage10.economy.bankedRewards).toEqual({
+      clearedBossIds: ['boss_c10_mega_fortress'],
+      reachedBossIds: ['boss_c10_mega_fortress'],
+      trueClear: true,
+    });
+    expect(stage10.economy.trueClear).toBe(true);
+    expect([stage10.refitOffer.pickIndex, stage10.refitOffer.active]).toEqual([0, false]);
+    // The +500 Full-Clear Bonus is pure Score (boss rewards + no-hit bonus + bonus all credit through the one multiplier).
+    expect(stage10.economy.score).toBeGreaterThanOrEqual(scoreBefore + 500);
   });
 
   it('ships the canonical built-in 10-stage CLASSIC_STAGE_META (boss arc, biome, track) matching the production sector defs', () => {
@@ -2067,7 +2060,7 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
       // Movement, weapons, and bombs remain strictly locked across the entire takeoff sequence.
       expect(p1.x).toBe(startX);
       expect(countActivePlayerShots(world)).toBe(0);
-      expect(p1.bombs).toBe(LOADOUT.startingBombs);
+      expect(p1.bombs).toBe(P1_START_BOMBS);
       expect(p1.stats.bombsUsed).toBe(0);
 
       // Invulnerability stays active throughout takeoff (zero shatter/death from the tick-35 bullet).
@@ -2132,10 +2125,10 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     // while edge-triggered BOMB held across takeoff does NOT spurious-fire until released and pressed fresh.
     stepWorld(world, INPUT_BIT.LEFT | INPUT_BIT.FIRE | INPUT_BIT.BOMB, 0, registry);
     stepWorld(midRestored!, INPUT_BIT.LEFT | INPUT_BIT.FIRE | INPUT_BIT.BOMB, 0, registry);
-    expect(p1.x).toBe(startX - LOADOUT.moveSpeedFx);
+    expect(p1.x).toBe(startX - P1_MOVE_SPEED_FX);
     expect(countActivePlayerShots(world)).toBeGreaterThan(0);
     expect(p1.stats.bombsUsed).toBe(0);
-    expect(p1.bombs).toBe(LOADOUT.startingBombs);
+    expect(p1.bombs).toBe(P1_START_BOMBS);
     expect(computeStateHash(midRestored!)).toBe(computeStateHash(world));
 
     // Releasing BOMB and pressing it fresh fires cleanly with exact deserialize parity.
@@ -2144,11 +2137,11 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     stepWorld(world, INPUT_BIT.LEFT | INPUT_BIT.FIRE | INPUT_BIT.BOMB, 0, registry);
     stepWorld(midRestored!, INPUT_BIT.LEFT | INPUT_BIT.FIRE | INPUT_BIT.BOMB, 0, registry);
     expect(p1.stats.bombsUsed).toBe(1);
-    expect(p1.bombs).toBe(LOADOUT.startingBombs - 1);
+    expect(p1.bombs).toBe(P1_START_BOMBS - 1);
     expect(computeStateHash(midRestored!)).toBe(computeStateHash(world));
   });
 
-  it('P1-3: holding BOMB | ACTIVE | SWAP | AUTOFIRE_TOGGLE across takeoff rollout (0..totalTicks+10) fires 0 bombs, 0 dashes, 0 swaps, 0 autofire toggles, and accepts a fresh press after release', () => {
+  it('P1-3: holding BOMB | ACTIVE | SWAP | AUTOFIRE_TOGGLE across takeoff rollout (0..totalTicks+10) fires 0 bombs, 0 dashes, 0 autofire toggles (SWAP is a retired no-op), and accepts a fresh press after release', () => {
     const takeoffSectorId = 'sec_t_takeoff_edge' as unknown as SectorId;
     const takeoffSector = sector(
       takeoffSectorId,
@@ -2156,37 +2149,25 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
       { bossId: null, takeoffIntro: TAKEOFF_INTRO },
     );
     const registry = buildRegistry({ sectors: [takeoffSector], sectorOrder: [takeoffSectorId] });
-    const edgeLoadout: ResolvedPilotLoadout = {
-      ...LOADOUT,
-      secondaryWeaponId: 'wpn_beam',
-      activeKind: 'afterburner',
-      startingBombs: 2,
-      maxBombs: 3,
-    };
-    const world = createWorldState({
-      contentHash: registry.contentHash,
-      runSeed: 7,
-      mode: 'solo',
-      sectorId: takeoffSectorId,
-      sectorIndex: 0,
-      loadouts: [edgeLoadout, null],
-      startWeaponLevel: 1,
-      initialAutofire: [false, false],
-      initialRerolls: 0,
-    });
-    initSectorTimeline(world, takeoffSectorId, 0, registry);
+    const world = makeWorld(registry, takeoffSectorId);
     const p1 = world.players[0]!;
+    // Afterburner Thrusters: the ACTIVE module (System Module bay 0), stats re-derived from the chassis + module.
+    installPilotModules(p1, ['sys_thruster_afterburner'], CONTENT_REGISTRY);
+    expect(p1.modules).toEqual(['sys_thruster_afterburner']);
+    expect(p1.combatStats.moveSpeedFx).toBe(P1_MOVE_SPEED_FX); // +10 % Vector Thrusters is a different module
+    const startBombs = p1.bombs;
+    expect(startBombs).toBe(P1_START_BOMBS);
     const EDGE_BUTTONS = INPUT_BIT.BOMB | INPUT_BIT.ACTIVE | INPUT_BIT.SWAP | INPUT_BIT.AUTOFIRE_TOGGLE;
 
     // Hold all 4 edge-triggered buttons continuously from tick 0 through totalTicks + 10.
     for (let tick = 0; tick <= TAKEOFF_INTRO.totalTicks + 10; tick++) {
       stepWorld(world, EDGE_BUTTONS, 0, registry);
       expect(p1.stats.bombsUsed, `tick ${tick} bombsUsed`).toBe(0);
-      expect(p1.bombs, `tick ${tick} bombs`).toBe(edgeLoadout.startingBombs);
+      expect(p1.bombs, `tick ${tick} bombs`).toBe(startBombs);
       expect(p1.dashTicksRemaining, `tick ${tick} dashTicksRemaining`).toBe(0);
-      expect(p1.avionicsCooldownRemaining, `tick ${tick} avionicsCd`).toBe(0);
+      expect(p1.activeCooldownTicks, `tick ${tick} activeCd`).toBe(0);
       expect(eventsOf(world, 'avionics_activated'), `tick ${tick} avionics`).toHaveLength(0);
-      expect(p1.activeWeaponSlot, `tick ${tick} activeWeaponSlot`).toBe(0);
+      expect(p1.weaponId, `tick ${tick} weaponId`).toBe('wpn_spread'); // weapon swap is retired with secondary weapons
       expect(eventsOf(world, 'weapon_swapped'), `tick ${tick} weapon_swapped`).toHaveLength(0);
       expect(p1.autofireEnabled, `tick ${tick} autofireEnabled`).toBe(false);
     }
@@ -2195,17 +2176,17 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     stepWorld(world, 0, 0, registry);
     expect(p1.stats.bombsUsed).toBe(0);
     expect(p1.dashTicksRemaining).toBe(0);
-    expect(p1.activeWeaponSlot).toBe(0);
+    expect(p1.weaponId).toBe('wpn_spread');
     expect(p1.autofireEnabled).toBe(false);
 
-    // Fresh press after release cleanly fires bomb, afterburner dash, weapon swap & autofire toggle.
+    // Fresh press after release cleanly fires the bomb, the afterburner dash & the autofire toggle.
     stepWorld(world, EDGE_BUTTONS, 0, registry);
     expect(p1.stats.bombsUsed).toBe(1);
-    expect(p1.bombs).toBe(edgeLoadout.startingBombs - 1);
+    expect(p1.bombs).toBe(startBombs - 1);
     expect(p1.dashTicksRemaining).toBeGreaterThan(0);
     expect(eventsOf(world, 'avionics_activated')).toHaveLength(1);
-    expect(p1.activeWeaponSlot).toBe(1);
-    expect(eventsOf(world, 'weapon_swapped')).toHaveLength(1);
+    expect(p1.weaponId).toBe('wpn_spread');
+    expect(eventsOf(world, 'weapon_swapped')).toHaveLength(0);
     expect(p1.autofireEnabled).toBe(true);
   });
 
@@ -2233,7 +2214,7 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
       id: 'classic_s1',
       index: 0,
       bossId: null,
-      clearNoHitBonusSalvage: 15,
+      clearNoHitBonusScore: 15,
       clearXpReward: 120,
       segments: [{ kind: 'scroll_map', index: 0, totalScrollPx: 64, scrollSpeedFx: 256, events: stage1Events }],
       customFlightPaths: [holdPath],
@@ -2342,19 +2323,23 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     expect(activePickups(world)).toHaveLength(0);
 
     // Stage 1 advanced cleanly to Stage 2 with `stageClearedCleanly === true`:
-    //   - Post-stage Hades draft queue opened as a boss-grade clear draft (`isBossDraft === true`, `'boon'`)
+    //   - Post-stage Refit Bay opened for the no-end-boss stage (odd Classic stage → single Overhaul slot)
     //   - Pilot redeployed cleanly to canonical bottom launch coordinates `(135 px, 300 px)`
-    //   - No-hit bonus + clear XP banked
+    //   - No-hit bonus paid as pure Score (no XP / Salvage purse exists any more)
     expect([world.timeline.sectorId, world.timeline.sectorIndex]).toEqual(['classic_s2', 1]);
     expect(world.timeline.noBossMiniBossWaitTicks).toBe(0);
-    expect(world.phase).toBe('RetrofitOffer');
-    expect(world.retrofitOffer.active).toBe(true);
-    expect(world.retrofitOffer.isBossDraft).toBe(true);
-    expect(world.retrofitOffer.draftKind).toBe('boon');
+    expect(world.phase).toBe('RefitOffer');
+    expect(world.refitOffer.active).toBe(true);
+    expect([world.refitOffer.sectorIndex, world.refitOffer.deferredCrateCount, world.refitOffer.pickIndex]).toEqual([0, 0, 1]);
+    expect(world.refitOffer.pilots[0].slotQueue).toEqual(['overhaul']);
+    expect(world.refitOffer.pilots[0].overhaulOptions).toEqual(buildOverhaulOffer('wpn_spread', 0, CONTENT_REGISTRY));
     expect([p1.x, p1.y]).toEqual([divTrunc(PLAYFIELD_W_FX, 2), 300 * FX_SCALE]);
     expect(world.economy.noHitSectors).toBe(1);
-    expect(world.economy.bankedRewards.squadronXp).toBe(120);
-    expect(world.economy.bankedRewards.salvage).toBeGreaterThanOrEqual(15);
+    expect(world.economy.score).toBeGreaterThanOrEqual(15); // s1 clearNoHitBonusScore (+ the vacuumed medal)
+    expect(world.economy.bankedRewards).toEqual({ clearedBossIds: [], reachedBossIds: [], trueClear: false });
+    // Resolving the bay installs the Overhaul and resumes Stage 2.
+    expect(pickRefitOfferForBot(world, registry)).toHaveLength(1);
+    expect([world.phase, world.players[0].upgradeMask]).toEqual(['Playing', 1]);
   });
 
   it('releases a no-end-boss mini-boss hold at the exact 600-tick safety cap and never holds when no mini-boss survives', () => {
@@ -2426,8 +2411,7 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
           offsetXFx: 0,
           offsetYFx: 0,
           contactDamageSub: 300,
-          salvageReward: 18,
-          fragmentProgress: 0,
+          scoreReward: 18,
           capacitorValue: 70_000,
           attacks: [],
         },
@@ -2443,8 +2427,7 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
           slideOffsetXFx: SLIDE_OFFSET_X_FX,
           slidePeriodTicks: SLIDE_PERIOD_TICKS,
           contactDamageSub: 200,
-          salvageReward: 2,
-          fragmentProgress: 20,
+          scoreReward: 2,
           capacitorValue: 24_000,
           attacks: [],
         },
@@ -2460,8 +2443,7 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
           slideOffsetXFx: -SLIDE_OFFSET_X_FX,
           slidePeriodTicks: SLIDE_PERIOD_TICKS,
           contactDamageSub: 200,
-          salvageReward: 2,
-          fragmentProgress: 20,
+          scoreReward: 2,
           capacitorValue: 24_000,
           attacks: [],
         },
@@ -2669,18 +2651,21 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     const finalNoBoss = sector(
       finalNoBossId,
       [{ kind: 'scroll_map', index: 0, totalScrollPx: 16, scrollSpeedFx: 256, events: [] }],
-      { bossId: null, clearNoHitBonusSalvage: 0, clearXpReward: 100 },
+      { bossId: null, clearNoHitBonusScore: 0, clearXpReward: 100 },
     );
     const registry = buildRegistry({ sectors: [finalNoBoss], sectorOrder: [finalNoBossId] });
-    const world = makeWorld(registry, finalNoBossId, { kind: 'campaign', rewardsEnabled: true, fullClearEligible: true });
+    const world = makeWorld(registry, finalNoBossId, { runKind: 'campaign', rewardsEnabled: true, fullClearEligible: true });
 
     for (let t = 0; t < 300 && world.phase === 'Playing'; t++) {
       stepWorld(world, 0, 0, registry);
     }
     expect(world.phase).toBe('Victory');
-    expect(world.economy.trueClear).toBe(true);
-    expect(world.economy.bankedRewards.trueClear).toBe(true);
-    expect(world.economy.bankedRewards.salvage).toBe(500);
+    expect([world.economy.trueClear, world.economy.bankedRewards.trueClear]).toEqual([true, true]);
+    expect(world.economy.bankedRewards).toEqual({ clearedBossIds: [], reachedBossIds: [], trueClear: true });
+    // The Full-Clear Bonus is pure Score through the sortie multiplier (no banked Salvage purse).
+    expect(computeSortieMultiplierBps(world, registry)).toBe(BPS_ONE);
+    expect(world.economy.score).toBe(500);
+    expect(world.refitOffer).toEqual(createEmptyRefitOfferState());
   });
 });
 
