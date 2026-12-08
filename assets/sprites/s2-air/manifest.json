@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (s2-air)",
  "image": "sheet.png",
- "imageSha256": "92e9a9a1aaea6950c507bb921e62efa610fecaaacfbb1270950e9b02177338fa",
+ "imageSha256": "7082693c6816c54c4a0bc04ecff76b17104e3c4b9a434ab82b7f0769d0d76198",
  "dirSets": [
   {
    "base": "v8l_boss_c2_turret_l",

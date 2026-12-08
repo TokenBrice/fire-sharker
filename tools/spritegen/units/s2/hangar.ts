@@ -37,7 +37,7 @@ function roof(y0: number, y1: number, r: number, bias: number): Mesh {
   return lathe([[y0, r], [y1, r]], 14, { ...M('rust', bias), cz: 0, rz: 0.55, halfTop: true });
 }
 
-export const HANGAR_SPEC: RenderSpec = { w: 60, h: 50, ax: 30, ay: 25, coverage: 7, noCrease: ['glass'] };
+export const HANGAR_SPEC: RenderSpec = { w: 60, h: 50, ax: 30, ay: 25, coverage: 7, noCrease: ['glass'], contrast: 'punchy', maxColours: 16 };
 
 export function hangarWreck(): { mesh: Mesh; decals: Decal[] } {
   // roof caved in: skin gone, bare rust ribs over a burnt concrete floor, end wall stumps

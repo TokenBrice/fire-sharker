@@ -8,9 +8,9 @@ import type { Decal, RenderSpec } from '../render.ts';
 
 const TAN = { mat: 'bomber_tan' };
 const TAN_LT = { mat: 'bomber_tan', bias: 1 };
-const OLIVE = { mat: 'olive' };
-const OLIVE_LT = { mat: 'olive', bias: 1 };
-const OLIVE_DK = { mat: 'olive', bias: -2 };
+const OLIVE = { mat: 'armor_khaki' };
+const OLIVE_LT = { mat: 'armor_khaki', bias: 1 };
+const OLIVE_DK = { mat: 'armor_khaki', bias: -2 };
 const GLASS = { mat: 'glass', bias: 1 };
 const YEL = { mat: 'marking_yellow', bias: 1 };
 
@@ -202,6 +202,8 @@ export const SUPER_BOMBER_SPEC: RenderSpec = {
   coverage: 7,
   edgeStep: 1.6,
   noCrease: ['glass', 'marking_yellow'],
+  contrast: 'punchy',
+  maxColours: 16,
 };
 
 /** Bank index (-1, 0, +1) -> roll around Y (17 deg for unmistakable banking silhouette). */

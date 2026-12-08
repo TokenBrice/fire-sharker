@@ -8,7 +8,7 @@ import type { Decal, RenderSpec } from '../../render.ts';
 import { M, bar, burnt, cylinder, fire, scorch } from './parts.ts';
 import { lifeboat, shipHull } from './destroyer.ts';
 
-const HULL = M('navy_grey');
+const HULL = M('naval_steel');
 const DARK = M('dark_metal');
 
 export const CRUISER_SOCKETS: readonly [number, number][] = [[0, 41], [0, -47]];
@@ -81,11 +81,11 @@ export function cruiserHull(): Mesh {
   return m;
 }
 
-export const CRUISER_SPEC: RenderSpec = { w: 60, h: 144, ax: 30, ay: 72, coverage: 7, edgeStep: 1.4, noCrease: ['glass'] };
-export const CRUISER_TURRET_SPEC: RenderSpec = { w: 42, h: 42, ax: 21, ay: 21, coverage: 7 };
+export const CRUISER_SPEC: RenderSpec = { w: 60, h: 144, ax: 30, ay: 72, coverage: 7, edgeStep: 1.4, noCrease: ['glass'], contrast: 'punchy', maxColours: 16 };
+export const CRUISER_TURRET_SPEC: RenderSpec = { w: 42, h: 42, ax: 21, ay: 21, coverage: 7, contrast: 'punchy', maxColours: 16 };
 
 export function cruiserWreck(): { mesh: Mesh; decals: Decal[] } {
-  const hull = burnt(cruiserHull(), ['navy_grey', 'teak'], 7, (t) => (t.p[0][2] > 9 && t.p[0][1] > -16 && t.p[0][1] < 22) || (t.p[0][1] > 20 && t.p[0][1] < 34 && t.p[0][2] > 7));
+  const hull = burnt(cruiserHull(), ['naval_steel', 'navy_grey', 'teak'], 7, (t) => (t.p[0][2] > 9 && t.p[0][1] > -16 && t.p[0][1] < 22) || (t.p[0][1] > 20 && t.p[0][1] < 34 && t.p[0][2] > 7));
   const listed = hull.map((t) => ({ ...t, p: t.p.map((p) => [p[0], p[1], p[2] - p[0] * 0.1]) as typeof t.p }));
   const decals: Decal[] = [
     scorch([0, -9, 5.2], 'dark_metal', 3), scorch([6, 30, 8], 'dark_metal', 2), scorch([-8, -40, 5.2], 'dark_metal', 2),

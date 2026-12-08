@@ -7,7 +7,7 @@ import { M, burnt, cylinder, fire, ringWall, scorch } from './parts.ts';
 
 const CON = M('concrete');
 const SAND = M('desert_tan');
-const STEEL = M('steel');
+const STEEL = M('naval_steel');
 const DARK = M('dark_metal');
 
 const PIT = ngon(0, 0, 16, 16, 8, Math.PI / 8);
@@ -46,8 +46,8 @@ export function aaMount(): Mesh {
   return m;
 }
 
-export const AA_BASE_SPEC: RenderSpec = { w: 38, h: 38, ax: 19, ay: 19, coverage: 7 };
-export const AA_MOUNT_SPEC: RenderSpec = { w: 34, h: 34, ax: 17, ay: 17, coverage: 7 };
+export const AA_BASE_SPEC: RenderSpec = { w: 38, h: 38, ax: 19, ay: 19, coverage: 7, contrast: 'punchy', maxColours: 16 };
+export const AA_MOUNT_SPEC: RenderSpec = { w: 34, h: 34, ax: 17, ay: 17, coverage: 7, contrast: 'punchy', maxColours: 16 };
 
 export function aaWreck(): { mesh: Mesh; decals: Decal[] } {
   const base = burnt(aaBase(), ['concrete', 'desert_tan'], 4, (t) => t.p[0][0] > 6 && t.p[0][1] < -4 && t.p[0][2] > 2);

@@ -49,6 +49,8 @@ export interface RenderSpec {
   readonly noCrease?: readonly string[];
   /** Colour cap per frame: the rarest tones merge into the nearest used tone of the same ramp (else nearest luma). */
   readonly maxColours?: number;
+  /** Opt-in high-contrast arcade shading: deeper cast shadows, brighter sunlit top-left bevels & silhouette rims. */
+  readonly contrast?: 'punchy';
 }
 
 export interface Decal {
@@ -78,7 +80,12 @@ function hexRgb(hex: string): [number, number, number] {
 }
 
 /** Lambert term → ramp step. The darkest step is reserved for creases and cast-shadow cores. */
-function toneFor(l: number, n: number): number {
+function toneFor(l: number, n: number, punchy = false): number {
+  if (punchy) {
+    if (n >= 5) return l < 0.34 ? 1 : l < 0.65 ? 2 : l < 0.80 ? 3 : 4;
+    if (n === 4) return l < 0.38 ? 1 : l < 0.78 ? 2 : 3;
+    return l < 0.38 ? 0 : l < 0.82 ? 1 : 2;
+  }
   if (n >= 5) return l < 0.3 ? 1 : l < 0.74 ? 2 : l < 0.93 ? 3 : 4;
   if (n === 4) return l < 0.4 ? 1 : l < 0.88 ? 2 : 3;
   return l < 0.4 ? 0 : l < 0.9 ? 1 : 2;
@@ -190,8 +197,9 @@ export function render(mesh: Mesh, spec: RenderSpec, decals: readonly Decal[] = 
         l += lb[i]!; s += sh[i]!; n++; zt = Math.max(zt, zb[i]!); bias = bb[i]!;
       }
       const ramp = RAMPS[mats[best]!]!;
-      let t = toneFor(l / n, ramp.length) + bias;
-      if (s * 2 >= n) t = Math.min(t - 1, ramp.length >= 4 ? 1 : 0);
+      const punchy = spec.contrast === 'punchy';
+      let t = toneFor(l / n, ramp.length, punchy) + bias;
+      if (s * 2 >= n) t = punchy ? Math.max(0, Math.min(t - 2, ramp.length >= 5 ? 1 : 0)) : Math.min(t - 1, ramp.length >= 4 ? 1 : 0);
       mat[y * w + x] = best;
       tone[y * w + x] = Math.max(0, Math.min(ramp.length - 1, t));
       hgt[y * w + x] = zt;
@@ -216,6 +224,7 @@ export function render(mesh: Mesh, spec: RenderSpec, decals: readonly Decal[] = 
 
   // Part edges: lit rim where a part rises above its up/left neighbour, dark crease where it drops toward down/right.
   const step = spec.edgeStep ?? 1.1;
+  const punchy = spec.contrast === 'punchy';
   const noCrease = new Set((spec.noCrease ?? []).map((m) => matIndex.get(m) ?? -2));
   const tone2 = Int8Array.from(tone);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -225,8 +234,11 @@ export function render(mesh: Mesh, spec: RenderSpec, decals: readonly Decal[] = 
     const hz = hgt[i]!;
     const drop = (xx: number, yy: number) => at(xx, yy) >= 0 && hz - hgt[yy * w + xx]! > step;
     const rise = (xx: number, yy: number) => at(xx, yy) >= 0 && hgt[yy * w + xx]! - hz > step;
+    const openLit = punchy && (at(x - 1, y) < 0 || at(x, y - 1) < 0) && at(x + 1, y) >= 0 && at(x, y + 1) >= 0;
     if ((drop(x + 1, y) || drop(x, y + 1)) && !noCrease.has(m)) tone2[i] = 0;
-    else if ((drop(x - 1, y) || drop(x, y - 1)) && !rise(x + 1, y) && !rise(x, y + 1)) tone2[i] = Math.min(n - 1, tone[i]! + 1);
+    else if ((openLit || drop(x - 1, y) || drop(x, y - 1)) && !rise(x + 1, y) && !rise(x, y + 1)) {
+      tone2[i] = Math.min(n - 1, tone[i]! + 1);
+    }
   }
   tone.set(tone2);
 

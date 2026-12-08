@@ -5,7 +5,7 @@ import { box, lathe, ngon, prism, recolor, rotZ, translate, type Mesh, type P2 }
 import type { Decal, RenderSpec } from '../../render.ts';
 import { M, burnt, fire, scorch, track } from './parts.ts';
 
-const BODY = M('field_grey');
+const BODY = M('heavy_slate');
 const DARK = M('dark_metal');
 const SAND = M('desert_tan', 1);
 
@@ -70,9 +70,9 @@ export function heavyTankTurret(): Mesh {
   return m;
 }
 
-export const HEAVY_TANK_HULL_SPEC: RenderSpec = { w: 58, h: 58, ax: 29, ay: 29, coverage: 7 };
-export const HEAVY_TANK_TURRET_SPEC: RenderSpec = { w: 50, h: 50, ax: 25, ay: 25, coverage: 7 };
-export const HEAVY_TANK_WRECK_SPEC: RenderSpec = { w: 40, h: 48, ax: 20, ay: 24, coverage: 7 };
+export const HEAVY_TANK_HULL_SPEC: RenderSpec = { w: 58, h: 58, ax: 29, ay: 29, coverage: 7, contrast: 'punchy', maxColours: 16 };
+export const HEAVY_TANK_TURRET_SPEC: RenderSpec = { w: 50, h: 50, ax: 25, ay: 25, coverage: 7, contrast: 'punchy', maxColours: 16 };
+export const HEAVY_TANK_WRECK_SPEC: RenderSpec = { w: 40, h: 48, ax: 20, ay: 24, coverage: 7, contrast: 'punchy', maxColours: 16 };
 
 export function heavyTankHullFrame(rad: number): Mesh {
   return rotZ(heavyTankHull(), rad);
@@ -84,7 +84,7 @@ export function heavyTankTurretFrame(rad: number): Mesh {
 }
 
 export function heavyTankWreck(): { mesh: Mesh; decals: Decal[] } {
-  const hull = burnt(heavyTankHull(), ['field_grey'], 7, (t) => t.p[0][0] > 11 && t.p[0][1] > 4);
+  const hull = burnt(heavyTankHull(), ['heavy_slate'], 7, (t) => t.p[0][0] > 11 && t.p[0][1] > 4);
   const turret = recolor(translate(rotZ(heavyTankTurret(), 2.2), [HEAVY_TANK_RING[0] - 1, HEAVY_TANK_RING[1] + 2, -3.5]), (t) =>
     t.mat === 'field_grey' ? { mat: 'field_grey', bias: t.bias - 1 } : { mat: 'dark_metal', bias: 0 },
   );

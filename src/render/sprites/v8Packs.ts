@@ -173,20 +173,50 @@ export interface V8UnitRig {
   readonly linkedSockets?: readonly Px[];
   readonly linkedScale?: number;
   readonly shadow?: Px;
+  readonly shadowAlpha?: number;
   readonly wakeY?: number;
+  readonly bowWakeY?: number;
+  readonly wakeScale?: number;
 }
 
-const SHIP: Px = [5, 6];
-const STRUCTURE: Px = [6, 6];
+const SHIP_SHADOW: Px = [3, 4];
+const EMPLACEMENT: Px = [4, 5];
+const STRUCTURE: Px = [7, 8];
 
 /** Stage 2 rigs (assets/sprites/s2-ground/MAPPING.md). */
 export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
-  enemy_light_tank: { turretRings: [[0, -2]] },
-  enemy_heavy_tank: { turretRings: [[0, -3]] },
-  enemy_gunboat: { turret: 'v8_gunboat_turret', turretRings: [[0, 9]], wakeY: -22, shadow: SHIP },
-  enemy_destroyer: { turretRings: [[0, 29], [0, -33]], wakeY: -46, shadow: SHIP },
-  enemy_heavy_cruiser: { linkedTurret: 'v8_heavy_cruiser_turret', linkedSockets: [[0, 41], [0, -47]], wakeY: -68, shadow: SHIP },
-  enemy_heavy_landship: { linkedSockets: [[0, 11], [0, -15]], shadow: [4, 5] },
+  enemy_light_tank: { turretRings: [[0, -2]], shadow: [3, 4] },
+  enemy_heavy_tank: { turretRings: [[0, -3]], shadow: [3, 4] },
+  enemy_desert_convoy: { shadow: [3, 4] },
+  enemy_aa_turret: { shadow: EMPLACEMENT },
+  enemy_rocket_battery: { shadow: EMPLACEMENT },
+  enemy_gunboat: {
+    turret: 'v8_gunboat_turret',
+    turretRings: [[0, 9]],
+    wakeY: -22,
+    bowWakeY: 21,
+    wakeScale: 0.95,
+    shadow: SHIP_SHADOW,
+    shadowAlpha: 0.48,
+  },
+  enemy_destroyer: {
+    turretRings: [[0, 29], [0, -33]],
+    wakeY: -47,
+    bowWakeY: 46,
+    wakeScale: 1.25,
+    shadow: SHIP_SHADOW,
+    shadowAlpha: 0.48,
+  },
+  enemy_heavy_cruiser: {
+    linkedTurret: 'v8_heavy_cruiser_turret',
+    linkedSockets: [[0, 41], [0, -47]],
+    wakeY: -68,
+    bowWakeY: 67,
+    wakeScale: 1.55,
+    shadow: SHIP_SHADOW,
+    shadowAlpha: 0.48,
+  },
+  enemy_heavy_landship: { linkedSockets: [[0, 11], [0, -15]], shadow: [5, 6] },
   enemy_fuel_depot: { shadow: STRUCTURE },
   enemy_desert_shutter_bunker: { shadow: STRUCTURE },
   enemy_destructible_hangar: { shadow: STRUCTURE },

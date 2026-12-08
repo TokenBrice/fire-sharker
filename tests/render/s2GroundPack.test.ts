@@ -16,8 +16,8 @@ const DIR = resolve(ROOT, 'assets/sprites/s2-ground');
 
 /** Update deliberately when the art changes (`node tools/spritegen/buildS2Ground.ts`). */
 const PINNED = {
-  manifest: '797a650cdd2838253b524e425b9b4623d7d558f6677efd3ab7f8067afe1705b3',
-  image: 'b806c70846e28f5e466d21ce2cd071495eef9742ca25fc08ded4e9119efd37b2',
+  manifest: '38bd5ffdb564415a25acc7e96d8fb78e1fa055d7f5f1dcdb1117246611b9910b',
+  image: 'ddc5cb745d9e1d80e225d9d60776c9dd48a5c781ce937fc7e48decaeb181b175',
 };
 
 interface Entry {

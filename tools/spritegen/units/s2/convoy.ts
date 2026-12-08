@@ -6,7 +6,7 @@ import { box, lathe, type Mesh } from '../../mesh.ts';
 import type { Decal, RenderSpec } from '../../render.ts';
 import { M, burnt, fire, scorch } from './parts.ts';
 
-const CAB = M('olive');
+const CAB = M('armor_khaki');
 const TILT = M('desert_tan');
 const DARK = M('dark_metal');
 
@@ -31,8 +31,8 @@ export function truck(): Mesh {
   return m;
 }
 
-export const CONVOY_SPEC: RenderSpec = { w: 48, h: 48, ax: 24, ay: 24, coverage: 7, noCrease: ['glass'] };
-export const CONVOY_WRECK_SPEC: RenderSpec = { w: 28, h: 46, ax: 14, ay: 23, coverage: 7 };
+export const CONVOY_SPEC: RenderSpec = { w: 48, h: 48, ax: 24, ay: 24, coverage: 7, noCrease: ['glass'], contrast: 'punchy', maxColours: 16 };
+export const CONVOY_WRECK_SPEC: RenderSpec = { w: 28, h: 46, ax: 14, ay: 23, coverage: 7, contrast: 'punchy', maxColours: 16 };
 
 export function convoyWreck(): { mesh: Mesh; decals: Decal[] } {
   // canvas burnt away: keep the hoops as dark ribs, cab charred

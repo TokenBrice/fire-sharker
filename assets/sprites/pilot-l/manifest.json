@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1",
  "image": "sheet.png",
- "imageSha256": "ee42cbfb8ab1937bf9b8fd7109d58dc9da40466163e910647ba1a106aa7ae5d9",
+ "imageSha256": "d3a2c6a9fe8d2b7f0e8175ceae377285dbe237f3bf242a803d5caa55561ddf87",
  "sprites": [
   {
    "id": "v8l_player_bm2",

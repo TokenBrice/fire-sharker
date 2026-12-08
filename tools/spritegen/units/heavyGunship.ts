@@ -7,12 +7,12 @@
 import { box, lathe, mirrorStations, ngon, prism, rotY, wing, type Mesh, type P2, type V3, type WingStation } from '../mesh.ts';
 import type { Decal, RenderSpec } from '../render.ts';
 
-const TEAL = { mat: 'gunship_teal' };
-const TEAL_DK = { mat: 'gunship_teal', bias: -2 };
-const STEEL = { mat: 'steel' };
-const STEEL_LT = { mat: 'steel', bias: 1 };
+const TEAL = { mat: 'gunship_slate', bias: -1 };
+const TEAL_DK = { mat: 'dark_metal', bias: 0 };
+const STEEL = { mat: 'steel', bias: 0 };
+const STEEL_LT = { mat: 'naval_steel', bias: 0 };
 const GLASS = { mat: 'glass', bias: 1 };
-const YEL = { mat: 'marking_yellow', bias: 1 };
+const YEL = { mat: 'livery_orange', bias: 0 };
 
 /** Aggressive swept-taper armored gunship wing half-planform (52-55 px wingspan, nose DOWN = +y). */
 const WING_HALF: readonly WingStation[] = [
@@ -78,8 +78,8 @@ export function heavyGunshipMesh(): Mesh {
   m.push(...prism(body, 0.4, 6.4, { ...TEAL, topScale: [0.76, 0.92], topShift: [0, -0.4] }));
 
   // Raised dorsal armor spine & engine air-scoop deck
-  m.push(...box(-4.0, -11.0, 4.0, 5.5, 6.4, 8.0, { ...TEAL, bias: 1, topScale: [0.82, 0.9] }));
-  m.push(...box(-3.4, -15.5, 3.4, -11.0, 5.8, 7.0, { ...TEAL, bias: -1 }));
+  m.push(...box(-4.0, -11.0, 4.0, 5.5, 6.4, 8.2, { mat: 'gunship_slate', bias: 0, topScale: [0.82, 0.9] }));
+  m.push(...box(-3.4, -15.5, 3.4, -11.0, 5.8, 7.0, TEAL_DK));
 
   // Compact aerodynamic twin steel engine nacelles (tapered cowls, bright spinners)
   for (const nx of [-13.0, 13.0]) {
@@ -98,16 +98,19 @@ export function heavyGunshipMesh(): Mesh {
       { x: nx + 4.2, le: 12.3, te: 11.5, t: 0.4 },
     ];
     m.push(...wing(propWing, 3.1, { ...STEEL_LT, ridge: 0.4 }));
-    // Outboard ordnance rocket pod with yellow warhead tip
+    // Outboard ordnance rocket pod with bright orange warhead tip + forward autocannon barrel
     const rx = nx > 0 ? 18.0 : -18.0;
-    m.push(...prism(ngon(rx, 4.0, 1.6, 3.8, 8), 1.8, 4.0, { ...TEAL_DK, topScale: 0.85 }));
-    m.push(...box(rx - 1.0, 7.2, rx + 1.0, 9.0, 2.4, 3.6, YEL));
+    m.push(...prism(ngon(rx, 4.0, 1.6, 3.8, 8), 1.8, 4.2, { ...TEAL_DK, topScale: 0.85 }));
+    m.push(...box(rx - 1.0, 7.2, rx + 1.0, 9.2, 2.4, 3.8, YEL));
+    m.push(...box(rx - 0.5, 9.0, rx + 0.5, 11.2, 2.6, 3.6, TEAL_DK));
   }
 
-  // Prominent dorsal rotating armored steel gun turret + twin heavy barrels
-  m.push(...prism(ngon(0, -4.2, 4.4, 4.4, 12), 7.8, 11.0, { ...STEEL_LT, topScale: 0.72 }));
-  m.push(...box(-1.9, -11.8, -0.7, -7.0, 9.0, 10.0, TEAL_DK));
-  m.push(...box(0.7, -11.8, 1.9, -7.0, 9.0, 10.0, TEAL_DK));
+  // Prominent dorsal rotating armored steel gun turret + dark collar + twin heavy barrels
+  m.push(...prism(ngon(0, -4.2, 4.9, 4.9, 12), 7.6, 8.6, TEAL_DK));
+  m.push(...prism(ngon(0, -4.2, 4.3, 4.3, 12), 8.6, 11.4, { ...STEEL_LT, topScale: 0.72 }));
+  m.push(...box(-1.8, -5.6, 0.2, -3.4, 11.4, 12.1, { ...STEEL_LT, bias: 1 }));
+  m.push(...box(-1.9, -11.8, -0.7, -7.0, 9.2, 10.2, TEAL_DK));
+  m.push(...box(0.7, -11.8, 1.9, -7.0, 9.2, 10.2, TEAL_DK));
 
   // Stepped armored cockpit canopy
   const canopy: P2[] = [
@@ -135,7 +138,9 @@ export const HEAVY_GUNSHIP_SPEC: RenderSpec = {
   persp: 0.018,
   coverage: 7,
   edgeStep: 1.5,
-  noCrease: ['glass', 'marking_yellow', 'steel'],
+  noCrease: ['glass', 'livery_orange', 'naval_steel'],
+  contrast: 'punchy',
+  maxColours: 16,
 };
 
 export function heavyGunshipFrame(bank: number): { mesh: Mesh; decals: Decal[] } {

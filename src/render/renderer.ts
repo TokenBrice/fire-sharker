@@ -111,12 +111,14 @@ import {
   type SpriteId,
 } from './sprites/proceduralBakery';
 import {
+  V8_BOW_WAKE_IDS,
   V8_ENEMY_MUZZLE_LG_IDS,
   V8_ENEMY_MUZZLE_SM_IDS,
   V8_FIRE_IDS,
   V8_SHOCKWAVE_IDS,
   V8_SMOKE_LG_IDS,
   V8_SMOKE_SM_IDS,
+  V8_STERN_WAKE_IDS,
   V8_WATER_RIPPLE_IDS,
   V8_WATER_SPLASH_LG_IDS,
   V8_WATER_SPLASH_SM_IDS,
@@ -3459,6 +3461,33 @@ export class PixiRenderer {
       const ground = en.layer === 'ground';
       this.drawEnemy(world, en, alpha, scrollSpeedFx, atlas, ground, ground ? gp : ap, ground ? gf : af);
     }
+    // Pass 3 (v0.8): 1–2 tick incandescent white death-silhouette flash for dying medium/large enemies before explosion
+    if (isV8ArtEnabled()) {
+      const scrollPx = this.scrollPxScratch;
+      const peak = this.settings.reducedFlash ? 0.5 : 1.0;
+      for (const df of this.vfx.deathFlashes) {
+        if (!df.active) continue;
+        const dy = df.groundAnchored ? VfxSystem.groundAnchoredY(df.y, df.scrollAtSpawnPx, scrollPx) : df.y;
+        if (dy < -80 || dy > PLAYFIELD_H + 80) continue;
+        const rawId: SpriteId = ENEMY_SPRITES[df.enemyId] ?? 'enemy_tank_light';
+        const availId = resolveAvailableEnemySprite(atlas, rawId, df.enemyId, df.groundAnchored);
+        const dirSet = this.v8Pack?.dirSets.get(availId);
+        const targetId: SpriteId =
+          dirSet !== undefined ? (`${dirSet.base}_d${v8Frame(v8DirIndex(dirSet.count, df.rotation))}` as SpriteId) : availId;
+        const tex = this.flashTexture(targetId) ?? this.flashTexture(availId);
+        if (!tex) continue;
+        const entry = atlas.entry(atlas.has(targetId) ? targetId : availId);
+        const sc = RENDER_SCALE / this.spritePixelScale(atlas.has(targetId) ? targetId : availId);
+        const fPool = df.groundAnchored ? gf : af;
+        const sp = fPool.next(tex);
+        sp.anchor.set(entry.anchorX, entry.anchorY);
+        sp.scale.set(sc, sc);
+        sp.position.set(Math.round(df.x * RENDER_SCALE), Math.round(dy * RENDER_SCALE));
+        sp.rotation = dirSet !== undefined ? 0 : df.rotation;
+        sp.tint = 0xffffff;
+        sp.alpha = peak * (df.ageTicks === 0 ? 1.0 : 0.78);
+      }
+    }
     gp.end();
     ap.end();
     af.end();
@@ -3520,7 +3549,13 @@ export class PixiRenderer {
     id = resolveAvailableEnemySprite(atlas, id, enemyIdStr, ground);
     if (this.v8Pack && en.parentEnemyUid >= 0 && this.drawV8LinkedTurret(world, en, alpha, scrollSpeedFx, id, atlas, pool, flashPool)) return;
     if ((ground && SEA_WAKE_ENEMIES.has(enemyIdStr)) || rig?.wakeY !== undefined) {
-      const wakeId: SpriteId = ((world.tick >> 3) & 1) === 0 ? 'fx_sea_wake_0' : 'fx_sea_wake_1';
+      const wakeFrame = (world.tick >> 3) & 1;
+      const v8Wake = isV8ArtEnabled() && atlas.has(V8_STERN_WAKE_IDS[0]);
+      const wakeId: SpriteId = v8Wake
+        ? V8_STERN_WAKE_IDS[wakeFrame]!
+        : wakeFrame === 0
+          ? 'fx_sea_wake_0'
+          : 'fx_sea_wake_1';
       if (atlas.has(wakeId)) {
         const wakeOffsetY = rig?.wakeY ?? (enemyIdStr === 'enemy_destroyer' ? -22 : enemyIdStr === 'enemy_sea_convoy' ? -19 : -13);
         const wake =
@@ -3528,7 +3563,26 @@ export class PixiRenderer {
             ? this.place(pool, atlas, wakeId, baseX - Math.sin(rotation) * wakeOffsetY, baseY + Math.cos(rotation) * wakeOffsetY)
             : this.place(pool, atlas, wakeId, baseX, baseY + wakeOffsetY);
         wake.rotation = rotation;
-        wake.alpha = 0.85;
+        if (v8Wake && rig?.wakeScale !== undefined && rig.wakeScale !== 1) {
+          wake.scale.set(wake.scale.x * rig.wakeScale, wake.scale.y * rig.wakeScale);
+        }
+        wake.alpha = v8Wake ? 0.92 : 0.85;
+      }
+      // v0.8 ship V-shaped foaming bow wake curling cleanly from the prow
+      if (v8Wake && rig?.bowWakeY !== undefined && atlas.has(V8_BOW_WAKE_IDS[0])) {
+        const bowId = V8_BOW_WAKE_IDS[wakeFrame]!;
+        const bow = this.place(
+          pool,
+          atlas,
+          bowId,
+          baseX - Math.sin(rotation) * rig.bowWakeY,
+          baseY + Math.cos(rotation) * rig.bowWakeY,
+        );
+        bow.rotation = rotation;
+        if (rig.wakeScale !== undefined && rig.wakeScale !== 1) {
+          bow.scale.set(bow.scale.x * rig.wakeScale, bow.scale.y * rig.wakeScale);
+        }
+        bow.alpha = 0.92;
       }
     }
     const hull = this.placeDir(pool, atlas, id, baseX, baseY, rotation);
@@ -3536,8 +3590,9 @@ export class PixiRenderer {
     id = hull.id;
     const shadowX = rig?.shadow?.[0] ?? CONTACT_SHADOW_OFFSET_X;
     const shadowY = rig?.shadow?.[1] ?? CONTACT_SHADOW_OFFSET_Y;
+    const shadowAlpha = rig?.shadowAlpha ?? 0.85;
     if (ground) {
-      this.placeShadow(this.contactShadowPool, id, s, shadowX, shadowY, 0.85);
+      this.placeShadow(this.contactShadowPool, id, s, shadowX, shadowY, shadowAlpha);
     } else {
       // Airborne enemy shadow on L2b_AirShadows: glides over terrain, tanks, and Boss Colossus.
       this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, 1);
@@ -5312,6 +5367,37 @@ export class PixiRenderer {
       if (!pk.active) continue;
       const px = fx(pk.x - pk.vx * (1 - alpha));
       const py = fx(pk.y - pk.vy * (1 - alpha));
+      if (v8ArtFx) {
+        const bob = this.vfx.powerPickupBob(pk.uid);
+        let pid: SpriteId = PICKUP_SPRITES[pk.kind];
+        if (pk.kind === 'medal') {
+          const mf = ((this.vfx.vfxTick >> 2) + pk.uid) % 6;
+          const cand = `v8s_pickup_medal_${mf}` as SpriteId;
+          if (atlas.has(cand)) pid = cand;
+        } else if (pk.kind === 'power') {
+          const pf = ((this.vfx.vfxTick >> 2) + pk.uid) & 3;
+          const cand = `v8s_pickup_power_${pf}` as SpriteId;
+          pid = atlas.has(cand) ? cand : this.vfx.powerPickupGlint(pk.uid) ? 'pickup_p_glint' : 'pickup_p';
+        } else if (pk.kind === 'bomb' || pk.kind === 'salvage' || pk.kind === 'blueprint_fragment' || pk.kind === 'retrofit_crate') {
+          const base =
+            pk.kind === 'bomb'
+              ? 'v8s_pickup_bomb'
+              : pk.kind === 'salvage'
+                ? 'v8s_pickup_salvage'
+                : pk.kind === 'blueprint_fragment'
+                  ? 'v8s_pickup_fragment'
+                  : 'v8s_pickup_blueprint';
+          const f4 = ((this.vfx.vfxTick >> 3) + pk.uid) & 3;
+          const cand = `${base}_${f4}` as SpriteId;
+          if (atlas.has(cand)) pid = cand;
+        }
+        // Subtle sunlit drop shadow (2 px lower-right) lifts pickups cleanly off bright sand, grass, sea & tarmac
+        const sh = this.place(pool, atlas, pid, px + 2, py + bob + 2);
+        sh.tint = 0x000000;
+        sh.alpha = 0.44;
+        this.place(pool, atlas, pid, px, py + bob);
+        continue;
+      }
       if (pk.kind === 'power') {
         // Subtle ±1 px bob + 2-frame gold glint so the `P` calls out to the player.
         const id: SpriteId = this.vfx.powerPickupGlint(pk.uid) ? 'pickup_p_glint' : 'pickup_p';

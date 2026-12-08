@@ -23,6 +23,7 @@ import {
   needsSilhouetteSprite,
 } from '@render/sprites/atlas';
 import {
+  V8_BOW_WAKE_IDS,
   V8_CRATER_IDS,
   V8_DEBRIS_CAP_IDS,
   V8_DEBRIS_GIRDER_IDS,
@@ -60,6 +61,7 @@ import {
   V8_SPREAD_MUZZLE_T2_IDS,
   V8_SPREAD_MUZZLE_T3_IDS,
   V8_SPREAD_SIDE_IDS,
+  V8_STERN_WAKE_IDS,
   V8_WATER_RIPPLE_IDS,
   V8_WATER_SLICK_IDS,
   V8_WATER_SPLASH_LG_IDS,
@@ -77,6 +79,7 @@ import {
   playerShotSpriteId,
   resolveExplosionSpec,
   resolveV8CraterId,
+  resolveV8KillProfile,
   resolveV8WaterSlickId,
   samplePlayerShots,
   v8DebrisSpriteId,
@@ -188,21 +191,23 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     checkGroup(V8_WATER_SPLASH_SM_IDS, 14, 14, 'L5_ExplosionsPickups');
     checkGroup(V8_WATER_SPLASH_LG_IDS, 28, 36, 'L5_ExplosionsPickups');
     checkGroup(V8_WATER_RIPPLE_IDS, 32, 32, 'L1_GroundFX');
-    checkGroup(V8_SPREAD_CENTER_IDS[1], 10, 18, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_CENTER_IDS[2], 11, 20, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_CENTER_IDS[3], 13, 22, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_CENTER_IDS[4], 14, 24, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_CENTER_IDS[5], 16, 26, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_CENTER_IDS[6], 18, 28, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_SIDE_IDS[1], 6, 12, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_SIDE_IDS[6], 11, 20, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_CRESCENT_LO_IDS, 12, 9, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_CRESCENT_HI_IDS, 15, 11, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_HOT_IDS, 16, 26, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_FLAK_IDS, 7, 7, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_MUZZLE_T1_IDS, 14, 10, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_MUZZLE_T2_IDS, 20, 14, 'L4_PlayerFire');
-    checkGroup(V8_SPREAD_MUZZLE_T3_IDS, 26, 18, 'L4_PlayerFire');
+    checkGroup(V8_BOW_WAKE_IDS, 24, 16, 'L1_GroundFX');
+    checkGroup(V8_STERN_WAKE_IDS, 20, 16, 'L1_GroundFX');
+    checkGroup(V8_SPREAD_CENTER_IDS[1], 5, 11, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CENTER_IDS[2], 6, 12, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CENTER_IDS[3], 6, 13, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CENTER_IDS[4], 7, 14, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CENTER_IDS[5], 7, 15, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CENTER_IDS[6], 8, 16, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_SIDE_IDS[1], 3, 7, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_SIDE_IDS[6], 6, 12, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CRESCENT_LO_IDS, 7, 7, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CRESCENT_HI_IDS, 8, 8, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_HOT_IDS, 8, 16, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_FLAK_IDS, 5, 5, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_MUZZLE_T1_IDS, 6, 4, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_MUZZLE_T2_IDS, 8, 5, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_MUZZLE_T3_IDS, 10, 6, 'L4_PlayerFire');
   });
 
   it('has ZERO internal alpha holes in all flamethrower body frames and boiling crowns', () => {
@@ -549,6 +554,20 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
 
     expect(v8WreckFireOffsets(24, 24)).toHaveLength(1);
     expect(v8WreckFireOffsets(44, 48)).toHaveLength(2);
+
+    // Bounds-matched kill profiles: 96 px bomber gets large + 4 staggered chain blasts + 2-tick death flash; structures erupt
+    const bomberKill = resolveV8KillProfile('enemy_super_bomber', 'medium');
+    expect(bomberKill.mainStage).toBe('large');
+    expect(bomberKill.deathFlashTicks).toBe(2);
+    expect(bomberKill.chainBlasts.length).toBe(4);
+    expect(bomberKill.shockwave).toBe(true);
+    const depotKill = resolveV8KillProfile('enemy_fuel_depot', 'medium');
+    expect(depotKill.mainStage).toBe('large');
+    expect(depotKill.structureEruption).toBe(true);
+    expect(depotKill.chainBlasts.length).toBeGreaterThanOrEqual(2);
+    const smallKill = resolveV8KillProfile('enemy_scout_fighter', 'small');
+    expect(smallKill.mainStage).toBe('small');
+    expect(smallKill.deathFlashTicks).toBe(0);
 
     // Manifest sprites declaring silhouette: false (landmarks with baked cast shadows) must NOT generate duplicate shadows
     const dummyRgba = new Uint8ClampedArray(16 * 16 * 4);

@@ -153,6 +153,8 @@ export const RED_BLIMP_SPEC: RenderSpec = {
   coverage: 7,
   edgeStep: 1.8,
   noCrease: ['glass', 'blimp_oxide', 'canvas_cream', 'steel'],
+  contrast: 'punchy',
+  maxColours: 16,
 };
 
 export function redBlimpFrame(): { mesh: Mesh; decals: Decal[] } {

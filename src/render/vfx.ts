@@ -675,9 +675,10 @@ export function samplePlayerShots(
     } else if (v8Art && !isWingman && !isShrapnel && s.weaponId === 'wpn_spread' && s.ageTicks <= 1) {
       const spd = Math.hypot(s.vx, s.vy);
       if (spd > 1) {
-        const push = s.ageTicks === 0 ? 14 : 6;
+        const push = s.ageTicks === 0 ? (s.shotClass === 1 ? 15 : 13) : 6;
         sampleX += (s.vx / spd) * push;
-        sampleY += (s.vy / spd) * push;
+        sampleY += (s.vy / spd) * push - (s.ageTicks === 0 ? 4 : 0);
+        if (s.ageTicks === 0) scaleY = 0.78;
       }
     }
     const sample = writeSample(
@@ -997,7 +998,8 @@ export function appendMuzzleSamples(
     } else {
       muzzleId = muzzleSpriteFor(m.kind, m.weaponLevel);
     }
-    const noseDy = v8Art ? 15 : MUZZLE_NOSE_DY;
+    const noseDy = v8Art ? (m.kind === 'spread' ? 17 : 15) : MUZZLE_NOSE_DY;
+    const mScale = v8Art && m.kind === 'spread' ? 1 : pipSwell;
     writeSample(
       out,
       n,
@@ -1005,8 +1007,8 @@ export function appendMuzzleSamples(
       m.pilot,
       shipX,
       shipY - noseDy,
-      pipSwell,
-      pipSwell,
+      mScale,
+      mScale,
       -Infinity,
     );
     n++;
@@ -1474,6 +1476,280 @@ export interface ShockwaveFx {
   scrollAtSpawnPx: number;
 }
 
+/** 1–2 tick white death-silhouette flash rendered before medium/large explosions under `?v8art=1`. */
+export interface DeathFlashFx {
+  active: boolean;
+  enemyId: string;
+  x: number;
+  y: number;
+  rotation: number;
+  groundAnchored: boolean;
+  scrollAtSpawnPx: number;
+  ageTicks: number;
+  maxTicks: number;
+}
+
+export interface V8KillChainBlast {
+  readonly stage: ExplosionStage;
+  readonly dx: number;
+  readonly dy: number;
+  readonly delay: number;
+}
+
+export interface V8KillProfile {
+  readonly mainStage: ExplosionStage;
+  readonly deathFlashTicks: number;
+  readonly chainBlasts: readonly V8KillChainBlast[];
+  readonly extraTrauma: number;
+  readonly debrisCount: number;
+  readonly shockwave: boolean;
+  readonly structureEruption: boolean;
+}
+
+const V8_KILL_PROFILES: Readonly<Partial<Record<string, V8KillProfile>>> = {
+  // Medium ground/sea units (30–46 px bounds): 2-tick white death flash + medium 44 px blast + secondary puff
+  enemy_light_tank: {
+    mainStage: 'medium',
+    deathFlashTicks: 2,
+    chainBlasts: [{ stage: 'small', dx: 6, dy: -4, delay: 5 }],
+    extraTrauma: 0.04,
+    debrisCount: 3,
+    shockwave: false,
+    structureEruption: false,
+  },
+  enemy_heavy_tank: {
+    mainStage: 'medium',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'medium', dx: -8, dy: 6, delay: 5 },
+      { stage: 'small', dx: 9, dy: -8, delay: 9 },
+    ],
+    extraTrauma: 0.12,
+    debrisCount: 5,
+    shockwave: true,
+    structureEruption: false,
+  },
+  enemy_aa_turret: {
+    mainStage: 'medium',
+    deathFlashTicks: 2,
+    chainBlasts: [{ stage: 'small', dx: -6, dy: 5, delay: 5 }],
+    extraTrauma: 0.05,
+    debrisCount: 4,
+    shockwave: false,
+    structureEruption: false,
+  },
+  enemy_rocket_battery: {
+    mainStage: 'medium',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'small', dx: -7, dy: -5, delay: 4 },
+      { stage: 'small', dx: 7, dy: 6, delay: 8 },
+    ],
+    extraTrauma: 0.08,
+    debrisCount: 4,
+    shockwave: false,
+    structureEruption: false,
+  },
+  enemy_desert_convoy: {
+    mainStage: 'medium',
+    deathFlashTicks: 2,
+    chainBlasts: [{ stage: 'small', dx: 0, dy: -10, delay: 5 }],
+    extraTrauma: 0.05,
+    debrisCount: 4,
+    shockwave: false,
+    structureEruption: false,
+  },
+  enemy_gunboat: {
+    mainStage: 'medium',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'small', dx: -5, dy: -10, delay: 5 },
+      { stage: 'small', dx: 5, dy: 10, delay: 9 },
+    ],
+    extraTrauma: 0.08,
+    debrisCount: 4,
+    shockwave: false,
+    structureEruption: false,
+  },
+  // Destructible structures: dramatic multi-stage eruptions + shockwave + fiery debris!
+  enemy_fuel_depot: {
+    mainStage: 'large',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'medium', dx: -11, dy: -8, delay: 4 },
+      { stage: 'medium', dx: 11, dy: 9, delay: 8 },
+      { stage: 'small', dx: 8, dy: -10, delay: 12 },
+    ],
+    extraTrauma: 0.16,
+    debrisCount: 7,
+    shockwave: true,
+    structureEruption: true,
+  },
+  enemy_desert_shutter_bunker: {
+    mainStage: 'large',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'medium', dx: -9, dy: 7, delay: 5 },
+      { stage: 'medium', dx: 10, dy: -6, delay: 10 },
+    ],
+    extraTrauma: 0.14,
+    debrisCount: 6,
+    shockwave: true,
+    structureEruption: true,
+  },
+  enemy_destructible_hangar: {
+    mainStage: 'large',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'medium', dx: -16, dy: -6, delay: 4 },
+      { stage: 'medium', dx: 16, dy: 6, delay: 8 },
+      { stage: 'small', dx: 0, dy: -12, delay: 12 },
+    ],
+    extraTrauma: 0.18,
+    debrisCount: 7,
+    shockwave: true,
+    structureEruption: true,
+  },
+  // Large air & ground command units (48–66 px bounds): 72 px main + 2–3 staggered chain blasts
+  enemy_red_blimp: {
+    mainStage: 'large',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'medium', dx: -8, dy: -14, delay: 5 },
+      { stage: 'medium', dx: 8, dy: 14, delay: 9 },
+    ],
+    extraTrauma: 0.10,
+    debrisCount: 5,
+    shockwave: true,
+    structureEruption: false,
+  },
+  enemy_heavy_gunship: {
+    mainStage: 'large',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'medium', dx: -15, dy: 4, delay: 4 },
+      { stage: 'medium', dx: 15, dy: -4, delay: 8 },
+      { stage: 'small', dx: 0, dy: -14, delay: 12 },
+    ],
+    extraTrauma: 0.18,
+    debrisCount: 6,
+    shockwave: true,
+    structureEruption: false,
+  },
+  enemy_heavy_landship: {
+    mainStage: 'large',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'medium', dx: -12, dy: -16, delay: 4 },
+      { stage: 'medium', dx: 12, dy: 14, delay: 8 },
+      { stage: 'medium', dx: 0, dy: -2, delay: 13 },
+    ],
+    extraTrauma: 0.20,
+    debrisCount: 7,
+    shockwave: true,
+    structureEruption: false,
+  },
+  // Huge units (96–144 px bounds): 72 px main + 4 staggered blasts walking across the full wingspan/hull!
+  enemy_super_bomber: {
+    mainStage: 'large',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'large', dx: -26, dy: 4, delay: 4 },
+      { stage: 'large', dx: 26, dy: -4, delay: 8 },
+      { stage: 'medium', dx: -12, dy: -18, delay: 12 },
+      { stage: 'medium', dx: 14, dy: 16, delay: 16 },
+    ],
+    extraTrauma: 0.24,
+    debrisCount: 8,
+    shockwave: true,
+    structureEruption: false,
+  },
+  enemy_destroyer: {
+    mainStage: 'large',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'medium', dx: -4, dy: -28, delay: 4 },
+      { stage: 'medium', dx: 5, dy: 26, delay: 8 },
+      { stage: 'medium', dx: -6, dy: 8, delay: 12 },
+      { stage: 'small', dx: 6, dy: -14, delay: 15 },
+    ],
+    extraTrauma: 0.20,
+    debrisCount: 7,
+    shockwave: true,
+    structureEruption: false,
+  },
+  enemy_retrofit_zeppelin: {
+    mainStage: 'large',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'large', dx: 0, dy: -28, delay: 4 },
+      { stage: 'large', dx: 0, dy: 28, delay: 8 },
+      { stage: 'medium', dx: -14, dy: 0, delay: 12 },
+      { stage: 'medium', dx: 14, dy: 4, delay: 16 },
+    ],
+    extraTrauma: 0.22,
+    debrisCount: 8,
+    shockwave: true,
+    structureEruption: false,
+  },
+  enemy_heavy_cruiser: {
+    mainStage: 'large',
+    deathFlashTicks: 2,
+    chainBlasts: [
+      { stage: 'large', dx: 0, dy: -42, delay: 4 },
+      { stage: 'large', dx: 0, dy: 40, delay: 8 },
+      { stage: 'medium', dx: -12, dy: -14, delay: 12 },
+      { stage: 'medium', dx: 12, dy: 16, delay: 16 },
+    ],
+    extraTrauma: 0.26,
+    debrisCount: 8,
+    shockwave: true,
+    structureEruption: false,
+  },
+};
+
+/** Resolve v0.8 bounds-matched kill profile for an enemy id (pure helper; falls back cleanly by event size). */
+export function resolveV8KillProfile(enemyId: string | undefined, fallbackStage: ExplosionStage): V8KillProfile {
+  if (enemyId !== undefined) {
+    const p = V8_KILL_PROFILES[enemyId];
+    if (p) return p;
+  }
+  if (fallbackStage === 'large') {
+    return {
+      mainStage: 'large',
+      deathFlashTicks: 2,
+      chainBlasts: [
+        { stage: 'medium', dx: -12, dy: -8, delay: 5 },
+        { stage: 'medium', dx: 12, dy: 8, delay: 9 },
+      ],
+      extraTrauma: 0.14,
+      debrisCount: 5,
+      shockwave: true,
+      structureEruption: false,
+    };
+  }
+  if (fallbackStage === 'medium') {
+    return {
+      mainStage: 'medium',
+      deathFlashTicks: 2,
+      chainBlasts: [{ stage: 'small', dx: 6, dy: -5, delay: 5 }],
+      extraTrauma: 0.05,
+      debrisCount: 3,
+      shockwave: false,
+      structureEruption: false,
+    };
+  }
+  return {
+    mainStage: 'small',
+    deathFlashTicks: 0,
+    chainBlasts: [],
+    extraTrauma: 0,
+    debrisCount: 0,
+    shockwave: false,
+    structureEruption: false,
+  };
+}
+
 /** L4 `fx_arc_bolt` jagged electric chain (`<= 6` active per pilot, `4t` TTL, drawn inside `playerFireRT`). */
 export interface ArcBoltFx {
   active: boolean;
@@ -1638,6 +1914,7 @@ const MAX_RINGS = 24;
 const MAX_CALLOUTS = 16;
 const MAX_DECALS = 48;
 const MAX_SHOCKWAVES = 16;
+const MAX_DEATH_FLASHES = 16;
 const MAX_DEBRIS = 64;
 const MAX_SMOKE_PUFFS = 64;
 const MAX_WATER_FX = 32;
@@ -1706,6 +1983,7 @@ export class VfxSystem implements LivingWorldVfxSink {
   readonly callouts: CalloutFx[];
   readonly decals: DecalFx[];
   readonly shockwaves: ShockwaveFx[];
+  readonly deathFlashes: DeathFlashFx[];
   /** v0.3 semantic living-world pooled VFX. */
   readonly debris: DebrisFx[];
   readonly smokePuffs: SmokePuffFx[];
@@ -1830,6 +2108,17 @@ export class VfxSystem implements LivingWorldVfxSink {
       maxTicks: V8_SHOCKWAVE_TICKS,
       groundAnchored: false,
       scrollAtSpawnPx: 0,
+    }));
+    this.deathFlashes = makePool(MAX_DEATH_FLASHES, () => ({
+      active: false,
+      enemyId: '',
+      x: 0,
+      y: 0,
+      rotation: 0,
+      groundAnchored: false,
+      scrollAtSpawnPx: 0,
+      ageTicks: 0,
+      maxTicks: 2,
     }));
     this.debris = makePool(MAX_DEBRIS, () => ({
       active: false,
@@ -1970,6 +2259,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       this.callouts,
       this.decals,
       this.shockwaves,
+      this.deathFlashes,
       this.muzzles,
       this.debris,
       this.smokePuffs,
@@ -2011,6 +2301,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       this.coronas,
       this.decals,
       this.shockwaves,
+      this.deathFlashes,
       this.debris,
       this.smokePuffs,
       this.waterFx,
@@ -2699,6 +2990,50 @@ export class VfxSystem implements LivingWorldVfxSink {
     return tierOf(world?.players[e.pilot]?.weaponLevel ?? 1);
   }
 
+  /** Spawn a 1–2 frame incandescent white death-silhouette flash for a dying medium/large enemy (`?v8art=1`). */
+  spawnDeathFlash(
+    enemyId: string,
+    x: number,
+    y: number,
+    rotation: number,
+    groundScrollPx: number | null,
+    maxTicks = 2,
+  ): void {
+    if (maxTicks <= 0 || !enemyId) return;
+    const f = claimSlot(this.deathFlashes);
+    f.active = true;
+    f.enemyId = enemyId;
+    f.x = x;
+    f.y = y;
+    f.rotation = rotation;
+    f.groundAnchored = groundScrollPx !== null;
+    f.scrollAtSpawnPx = groundScrollPx ?? 0;
+    f.ageTicks = 0;
+    f.maxTicks = maxTicks;
+  }
+
+  /** Match the newly-inactive enemy slot that emitted `enemy_destroyed` at `(e.xFx, e.yFx)`. */
+  private findDeadEnemySlot(
+    e: Readonly<SimEvent>,
+    world: Readonly<WorldState> | undefined,
+  ): { enemyId: string; vx: number; vy: number } | undefined {
+    if (!world) return undefined;
+    const targetLayer = e.kind === 'ground' ? 'ground' : 'air';
+    let best: { enemyId: string; vx: number; vy: number } | undefined;
+    let bestD = Infinity;
+    for (const en of world.pools.enemies) {
+      if (en.active || en.enemyId === null || en.bossPartId !== null) continue;
+      if (en.layer !== targetLayer) continue;
+      const d = Math.abs(en.x - e.xFx) + Math.abs(en.y - e.yFx);
+      if (d === 0) return { enemyId: en.enemyId, vx: en.vx, vy: en.vy };
+      if (d < bestD && d <= 2048) {
+        bestD = d;
+        best = { enemyId: en.enemyId, vx: en.vx, vy: en.vy };
+      }
+    }
+    return best;
+  }
+
   spawnDecal(
     spriteId: SpriteId,
     x: number,
@@ -2835,50 +3170,103 @@ export class VfxSystem implements LivingWorldVfxSink {
       }
       case 'enemy_destroyed': {
         const v8Art = isV8ArtEnabled();
-        const stage = sizeToStage(e.size);
+        const fallbackStage = sizeToStage(e.size);
         const ground = e.kind === 'ground';
         const killTier = Math.max(e.chain, this.tickHitTier);
         const rawScale = killTier >= 1 ? (KILL_SPARK_SCALE_BY_TIER[tierOf(killTier) - 1] ?? 1) : 1;
         const sparkScale = this.settings.reducedFlash ? Math.min(1.15, rawScale) : rawScale;
-        this.spawnExplosion(stage, x, y, 0, ground ? scrollPx : null, sparkScale);
-        if (ground) {
-          const res = this.living.handleGroundDestroyed(e, world, x, y, scrollPx);
-          if (v8Art) {
+        const groundScroll = ground ? scrollPx : null;
+        if (v8Art) {
+          const dead = this.findDeadEnemySlot(e, world);
+          const profile = resolveV8KillProfile(dead?.enemyId, fallbackStage);
+          const stage = profile.mainStage;
+          const blastDelay = profile.deathFlashTicks;
+          if (blastDelay > 0 && dead) {
+            const rot = dead.vx !== 0 || dead.vy !== 0 ? Math.atan2(dead.vy, dead.vx) - Math.PI * 0.5 : 0;
+            this.spawnDeathFlash(dead.enemyId, x, y, rot, groundScroll, blastDelay);
+          }
+          // Primary bounds-matched explosion (starts right after the 1–2 tick death silhouette flash)
+          this.spawnExplosion(stage, x, y, blastDelay, groundScroll, sparkScale);
+          // Staggered chain blasts across medium/large/huge unit bounds & destructible structures
+          for (const cb of profile.chainBlasts) {
+            const cSpec = resolveExplosionSpec(cb.stage, true);
+            const ce = claimSlot(this.explosions);
+            ce.active = true;
+            ce.x = x + cb.dx + Math.round(this.srand() * 3);
+            ce.y = y + cb.dy + Math.round(this.srand() * 3);
+            ce.stage = cb.stage;
+            ce.delayTicks = blastDelay + cb.delay;
+            ce.ageTicks = 0;
+            ce.frames = cSpec.frames;
+            ce.scale = cSpec.scale;
+            ce.ticksPerFrame = cSpec.ticksPerFrame;
+            ce.groundAnchored = ground;
+            ce.scrollAtSpawnPx = scrollPx;
+          }
+          if (profile.extraTrauma > 0) {
+            this.addShake(profile.extraTrauma);
+          }
+          if (ground) {
+            const res = this.living.handleGroundDestroyed(e, world, x, y, scrollPx);
             if (res.spawnCrater) {
               const craterId = resolveV8CraterId(stage, res.huskKind !== 'none', this.rand());
-              const burn = stage === 'large' ? 240 : stage === 'medium' ? 200 : 140;
+              const burn = profile.structureEruption ? 300 : stage === 'large' ? 240 : stage === 'medium' ? 200 : 140;
               this.spawnDecal(craterId, x, y, scrollPx, burn, false, 3600);
             } else if (res.surface === 'water') {
               const slickId = resolveV8WaterSlickId(stage);
               this.spawnDecal(slickId, x, y, scrollPx, stage === 'large' ? 120 : 0, true, 3600);
             }
-          } else if (res.spawnCrater) {
-            this.spawnDecal(stage === 'small' ? 'crater_sm' : 'crater_lg', x, y, scrollPx);
+          } else if (e.kind !== '') {
+            this.living.charCanopiesNear(x, y, scrollPx);
           }
-        } else if (e.kind !== '') {
-          this.living.charCanopiesNear(x, y, scrollPx);
-        }
-        if (v8Art && (stage === 'medium' || stage === 'large')) {
-          const shardKinds: readonly DebrisKind[] = ['armor_plate', 'girder', 'hull_shard', 'turret_cap'];
-          const count = stage === 'large' ? 5 : 3;
-          for (let i = 0; i < count; i++) {
-            const ang = (i / count) * Math.PI * 2 + this.srand() * 0.45;
-            const spd = (stage === 'large' ? 1.5 : 1.1) + this.rand() * 1.3;
-            this.spawnDebris(
-              shardKinds[i % shardKinds.length]!,
-              x + this.srand() * 4,
-              y + this.srand() * 4,
-              Math.cos(ang) * spd,
-              Math.sin(ang) * spd - 0.35,
-              this.srand() * 0.25,
-              26 + Math.round(this.rand() * 14),
-              V03_LIVING.huskRim,
-              ground ? scrollPx : null,
-              1,
-            );
+          if (profile.debrisCount > 0) {
+            const shardKinds: readonly DebrisKind[] = ['armor_plate', 'girder', 'hull_shard', 'turret_cap'];
+            for (let i = 0; i < profile.debrisCount; i++) {
+              const ang = (i / profile.debrisCount) * Math.PI * 2 + this.srand() * 0.45;
+              const spd = (stage === 'large' ? 1.65 : 1.15) + this.rand() * 1.4;
+              this.spawnDebris(
+                shardKinds[i % shardKinds.length]!,
+                x + this.srand() * (profile.structureEruption ? 8 : 4),
+                y + this.srand() * (profile.structureEruption ? 8 : 4),
+                Math.cos(ang) * spd,
+                Math.sin(ang) * spd - (profile.structureEruption ? 0.55 : 0.35),
+                this.srand() * 0.25,
+                28 + Math.round(this.rand() * 16),
+                V03_LIVING.huskRim,
+                groundScroll,
+                1,
+              );
+            }
           }
-          if (stage === 'large') {
-            this.spawnShockwave(x, y, ground ? scrollPx : null);
+          if (profile.shockwave) {
+            this.spawnShockwave(x, y, groundScroll);
+          }
+          if (profile.structureEruption) {
+            // Extra fiery plume smoke & hot embers erupting from destroyed fuel depots, bunkers, and hangars
+            this.spawnSparks(x, y, Math.round(14 * sparkScale), 2.8, 28, false);
+            for (let si = 0; si < 3; si++) {
+              this.spawnSmokePuff(
+                x + this.srand() * 10,
+                y + this.srand() * 8,
+                this.srand() * 0.22,
+                -0.45 - this.rand() * 0.25,
+                12,
+                0.65,
+                si === 0 ? V03_LIVING.smokeDeep : V03_LIVING.smokeMid,
+                34,
+                scrollPx,
+              );
+            }
+          }
+        } else {
+          this.spawnExplosion(fallbackStage, x, y, 0, groundScroll, sparkScale);
+          if (ground) {
+            const res = this.living.handleGroundDestroyed(e, world, x, y, scrollPx);
+            if (res.spawnCrater) {
+              this.spawnDecal(fallbackStage === 'small' ? 'crater_sm' : 'crater_lg', x, y, scrollPx);
+            }
+          } else if (e.kind !== '') {
+            this.living.charCanopiesNear(x, y, scrollPx);
           }
         }
         if (e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 10);
@@ -3239,6 +3627,11 @@ export class VfxSystem implements LivingWorldVfxSink {
       sw.ageTicks++;
       if (sw.ageTicks >= sw.maxTicks) sw.active = false;
     }
+    for (const df of this.deathFlashes) {
+      if (!df.active) continue;
+      df.ageTicks++;
+      if (df.ageTicks >= df.maxTicks) df.active = false;
+    }
     for (const d of this.debris) {
       if (!d.active) continue;
       d.x += d.vx;
@@ -3370,6 +3763,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       this.callouts,
       this.decals,
       this.shockwaves,
+      this.deathFlashes,
       this.muzzles,
       this.debris,
       this.smokePuffs,

@@ -11,11 +11,11 @@ tags: enemy, air, flank_interceptor, dir_01
 legend:
   . = transparent
   k = shared.outline
-  0 = livery_teal[0]
-  1 = livery_teal[1]
-  2 = livery_teal[2]
-  3 = livery_teal[3]
-  4 = livery_teal[4]
+  0 = gunship_slate[0]
+  1 = gunship_slate[1]
+  2 = gunship_slate[2]
+  3 = gunship_slate[3]
+  4 = gunship_slate[4]
   s = steel[1]
   S = steel[2]
   L = steel[3]
