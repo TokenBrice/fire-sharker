@@ -4,7 +4,7 @@
 
 import { rotZ, type Mesh, type V3 } from '../../mesh.ts';
 import { CASTER, type Frame, type RenderSpec } from '../../render.ts';
-import { BARBETTE_Z, DECK_Z, SOCKETS, deckOutline, hullMesh } from './hull.ts';
+import { BARBETTE_Z, SOCKETS, deckOutline, hullMesh } from './hull.ts';
 import { O, alphaAt, blank, hash, inPoly, rampAt, setPx } from './lib.ts';
 import { turretWreckMesh } from './parts.ts';
 
@@ -141,7 +141,6 @@ export function wreckMesh(): Mesh {
     sunk.push({ mat, bias, p: p.map(([x, sy, zz]) => { const z2 = Math.max(0, zz); return [x, sy + z2 * O, z2]; }) as [V3, V3, V3] });
   }
   m.push(...rotZ(sunk, 0.16, 0, BREAK_Y).map((t) => ({ ...t, p: t.p.map(([x, y, z]) => [x + 8, y + 11, z]) as [V3, V3, V3] })));
-  void DECK_Z;
   return m;
 }
 /** Centred on the boss origin (the hulk is drawn whole, see `hulkWhole` in the visual spec). */

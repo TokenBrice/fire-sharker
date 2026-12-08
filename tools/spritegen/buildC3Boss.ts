@@ -84,8 +84,6 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
 
   // The broken, sinking wreck (drawn whole as the split hulk).
   const wreck = render(wreckMesh(), WRECK_SPEC);
-  const burnt = paintDamage(wreckAsHullFrame(wreck), 3, WRECK_SPEC.ax, WRECK_SPEC.ay);
-  void burnt;
   finishWreck(wreck, WRECK_SPEC.ax, WRECK_SPEC.ay);
   cleanOrphans(wreck);
   push('v8b_c3_wreck', wreck, WRECK_SPEC.ax, WRECK_SPEC.ay, ['hulk'], { replaces: 'boss_c3_hulk_split' });
@@ -99,7 +97,6 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
     ],
   };
 }
-const wreckAsHullFrame = (f: Frame): Frame => f;
 
 export function packSheet(items: readonly BuildItem[], sheetW = 1024): { png: Uint8Array; placed: { it: BuildItem; x: number; y: number }[] } {
   const order = items.map((it, i) => ({ it, i })).sort((a, b) => b.it.frame.h - a.it.frame.h || a.i - b.i);
@@ -190,7 +187,7 @@ function sceneOf(state: 'full' | 'mid' | 'near' | 'wreck', k: number, byId: Map<
   const put = (id: string, x: number, y: number, alpha = 1) => { const it = byId.get(id)!; blit(sea, it.frame, BX + x, BY + y, it.anchorX, it.anchorY, alpha); };
   const sh = (id: string, x: number, y: number, a: number) => { const it = byId.get(id)!; shadow(sea, it.frame, BX + x, BY + y, it.anchorX, it.anchorY, a); };
   if (state === 'wreck') {
-    put('v8b_c3_oil_2', -30, 30); put('v8b_c3_oil_2', 20, 70); put('v8b_c3_oil_1', -40, 110); put('v8b_c3_oil_1', 30, -30);
+    for (const [i, [x, y]] of ([[-40, -20], [36, 30], [-24, 70], [30, -70], [0, 110], [-56, 40]] as const).entries()) put(`v8b_c3_oil_${i % 3}`, x, y, 0.62);
     sh('v8b_c3_wreck', 3, 4, 0.5);
     put('v8b_c3_wreck', 0, 0);
     for (const [i, [x, y]] of ([[-8, 2], [14, 10], [-30, -40]] as const).entries()) { put(`v8b_c3_bigfire_${(k + i) & 3}`, x, y); put(`v8b_c3_bigsoot_${(k + i * 2) % 6}`, x + 6, y - 18); }
@@ -198,7 +195,7 @@ function sceneOf(state: 'full' | 'mid' | 'near' | 'wreck', k: number, byId: Map<
   }
   const tier = state === 'full' ? 0 : state === 'mid' ? 2 : 3;
   put(`v8b_c3_wash_${k % 8}`, 0, 0);
-  if (tier >= 2) { put('v8b_c3_oil_0', 30, 150); put('v8b_c3_oil_1', -16, 200); put('v8b_c3_debris_0', 40, 170); put('v8b_c3_debris_3', -30, 186); }
+  if (tier >= 2) { put('v8b_c3_oil_0', 10, 150, 0.62); put('v8b_c3_oil_1', -16, 210, 0.62); put('v8b_c3_debris_0', 40, 170); put('v8b_c3_debris_3', -30, 186); }
   sh('v8b_c3_hull', 10, 12, 0.55);
   put('v8b_c3_hull', 0, 0);
   if (tier) put(`v8b_c3_dmg_${tier}`, 0, 0);

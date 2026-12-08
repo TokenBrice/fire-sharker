@@ -193,18 +193,21 @@ function splashFrame(k: number): Frame {
   return f;
 }
 
-/** Oil slick blob (flat, dark, with a thin teal-violet-free sheen line on its upper-left). */
+/** Oil slick: a flat film stretched along the flow (drawn translucent), with a thin iridescent sheen of teal and brown. */
 function oilFrame(v: number): Frame {
-  const W = [24, 34, 46][v]!, H = [16, 22, 30][v]!;
+  const W = [18, 26, 34][v]!, H = [30, 42, 56][v]!;
   const f = blank(W, H);
   const cx = W / 2, cy = H / 2;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const a = Math.atan2(y - cy, x - cx);
-    const rr = 1 + 0.18 * Math.sin(a * 3 + v) + 0.1 * Math.sin(a * 5 + v * 2);
+    const rr = 1 + 0.16 * Math.sin(a * 3 + v) + 0.1 * Math.sin(a * 5 + v * 2) + 0.06 * Math.sin(a * 9 + v);
     const d = Math.hypot((x - cx) / (W / 2 - 1), (y - cy) / (H / 2 - 1)) / rr;
     if (d > 1) continue;
-    const sheen = d > 0.72 && d < 0.86 && (x - cx) + (y - cy) < 0;
-    setPx(f, x, y, sheen ? 'livery_teal' : 'dark_metal', sheen ? 1 : d < 0.55 ? 0 : 1);
+    const band = Math.sin((y + x * 0.6) * 0.55 + v) > 0.86 && d < 0.8;
+    if (d > 0.8 && (x - cx) * 0.7 + (y - cy) * 0.3 < 0) setPx(f, x, y, 'livery_teal', 2);
+    else if (d > 0.8) setPx(f, x, y, 'crane_oxide', 1);
+    else if (band) setPx(f, x, y, (Math.floor(y / 3) + v) % 2 ? 'livery_teal' : 'crane_oxide', 1);
+    else setPx(f, x, y, 'dark_metal', d < 0.5 ? 0 : 1);
   }
   return f;
 }

@@ -11,7 +11,7 @@
 import type { Mesh, P2 } from '../../mesh.ts';
 import { CASTER, type Decal, type RenderSpec } from '../../render.ts';
 import {
-  DECK, DECK_DK, DK, DK_LT, GM, GM_DK, GM_LT, O, OX, OX_DK, OX_LT, ST, ST_DK, ST_LT,
+  DECK, DK, DK_LT, GM, GM_DK, GM_LT, O, OX, OX_LT, ST, ST_LT,
   at, chain, disc, inflate, line, loft, mirrorOutline, oval, sbox, slab,
 } from './lib.ts';
 
@@ -228,4 +228,3 @@ export const HULL_SPEC: RenderSpec = {
 };
 export const HULL_SPEC_B: RenderSpec = { ...HULL_SPEC, w: 150, h: 272, ax: 75, ay: 132 };
 
-void OX_DK; void ST_DK; void DECK_DK;
