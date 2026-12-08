@@ -1,83 +1,95 @@
-// v0.8 Phase 1 pilot (plan §5.3): committed Classic Stage 2 tileset + visual map from tools/tilegen.
-// Tests never run the generator: they check the committed assets and the runtime blit.
+// v0.8 Classic Stage 2 (plan §5.3, G1): committed tileset + visual map from tools/tilegen/s2/assemble.mjs and the
+// decorative landmark pack from tools/artgen/build_s2_landmarks.mjs. Tests never run the generators: they check the
+// committed assets and the runtime blit.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RENDER_W } from '@content/display';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
+import { CLASSIC_STAGE_2 } from '@content/classic/classicStages1to5';
+import type { ScrollSpawnEventDef } from '@content/types';
 import { biomeForSector } from '@render/biomes';
 import { isInForbiddenBulletBand } from '@render/palette';
 import { getTerrainFieldForSector } from '@render/terrain/sectorTerrainField';
 import { AuthoredTileTerrainField } from '@render/terrain/authoredTileField';
-import {
-  LATTICE_COLS,
-  cellCorners,
-  isWaterMaterial,
-  locatePixel,
-  topMaterialAt,
-} from '@render/terrain/pilotS2/geometry';
+import { MAP_COLS, locatePixel } from '@render/terrain/pilotS2/geometry';
 import { PilotS2TileField, pilotS2Data, pilotS2TilesetRgbaBytes } from '@render/terrain/pilotS2/pilotS2Field';
+import { landmarkSpriteId } from '@render/terrain/pilotS2/pilotS2Overlay';
 import { decodePng } from '../../tools/gfx/png.mjs';
-import tileset from '../../assets/tiles/pilot-g/classic_s2.json';
-import visualMap from '../../assets/maps/pilot/classic_s2.json';
+import tileset from '../../assets/tiles/classic_s2/tileset.json';
+import visualMap from '../../assets/maps/classic_s2.json';
 import palette from '../../assets/palettes/classic_s2.json';
+import pack from '../../assets/sprites/pilot-landmarks/manifest.json';
 
 const ROOT = new URL('../../', import.meta.url);
 const sha = (p: string): string => createHash('sha256').update(readFileSync(new URL(p, ROOT))).digest('hex');
 const b64 = (s: string): Uint8Array => Uint8Array.from(Buffer.from(s, 'base64'));
 const hexRgb = (h: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
+const hsv = (r: number, g: number, b: number): [number, number, number] => {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d) h = mx === r ? 60 * (((g - b) / d) % 6) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+  return [(h + 360) % 360, mx ? d / mx : 0, mx / 255];
+};
 
 const SEM = CLASSIC_TILEMAPS.classic_s2;
 const semKind = (r: number, c: number): number => Number(SEM.tiles[r * SEM.cols + c]) & 0x7f;
 const semIsWater = (k: number): boolean => k === 0 || k === 1;
 const COL_W = 270 / 20;
+const tiles = b64(tileset.tiles);
+const cells = new Uint16Array(b64(visualMap.cells).buffer);
+const [W0, W1] = tileset.waterCodes as [number, number];
+const codeAt = (x: number, worldY: number): number => {
+  const { row, col, lx, ly } = locatePixel(x, worldY);
+  return tiles[cells[row * MAP_COLS + col]! * 256 + ly * 16 + lx]!;
+};
+const waterAt = (x: number, worldY: number): boolean => {
+  const c = codeAt(x, worldY);
+  return c >= W0 && c <= W1;
+};
 
-describe('pilot S2 tileset asset', () => {
-  it('committed assets match their pinned hashes (regenerate with `node tools/tilegen/tilegen.mjs`)', () => {
-    expect(sha('assets/tiles/pilot-g/classic_s2.png')).toBe('32547d5d4cbcd5030122d87c07b999747e3fb1a4f0831e551a6acefee8053113');
-    expect(sha('assets/tiles/pilot-g/classic_s2.json')).toBe('2e45c4e1a79e713fdb30dcf57b3a2395b3cc046dae9831d88c47d33c10a6b221');
-    expect(sha('assets/maps/pilot/classic_s2.json')).toBe('28cad24224227d3d8ea77b38d431b1c2fb140ffed0185cbafa3dce25c1e474a1');
+describe('classic_s2 tileset asset', () => {
+  it('committed assets match their pinned hashes (regenerate with tools/artgen/build_s2_landmarks.mjs, tools/tilegen/s2/assemble.mjs)', () => {
+    expect(sha('assets/tiles/classic_s2/tileset.png')).toBe('0515061e802c561409e771970b0cc621131542a58cab4e7cfaf29fc516a0ddd6');
+    expect(sha('assets/tiles/classic_s2/tileset.json')).toBe('35ed4f216d3b69fff984bed2762c1ea8cd5b50acda615a8754000d5c4ed578b9');
+    expect(sha('assets/maps/classic_s2.json')).toBe('0ef1b0b9019835617cbc57751861cf1eeb1c37b93dada401072c1d57bc7f0f1d');
+    expect(sha('assets/sprites/pilot-landmarks/landmarks.png')).toBe('1962518029760148faea9f75db9547829942f5871715d2fbdb7fe4ae3c10e2f2');
+    expect(sha('assets/sprites/pilot-landmarks/manifest.json')).toBe('b960fe7d88bd8f4715dd03a84dc7109aabfabde32bea3d1517089cc509defd1f');
   });
 
-  it('uses only the classic_s2 pilot palette and stays out of the enemy-bullet hue band', () => {
+  it('uses only the classic_s2 terrain palette and stays out of the enemy-bullet hue band', () => {
     const allowed = [palette.shared.black, ...palette.sea, ...palette.vegetation, ...palette.ground].map((c) => c.toLowerCase());
-    expect(tileset.colors.map((c) => c.toLowerCase().slice(0, 7))).toEqual(allowed);
+    expect(tileset.colors).toEqual(allowed);
     for (const c of allowed) expect(isInForbiddenBulletBand(...hexRgb(c)), c).toBe(false);
+    for (const c of tiles) expect(c >= 1 && c <= allowed.length).toBe(true);
+    expect([W0, W1]).toEqual([2, 1 + palette.sea.length]);
   });
 
   it('PNG sheet is the exact render of the JSON tile codes', () => {
-    const img = decodePng(readFileSync(new URL('assets/tiles/pilot-g/classic_s2.png', ROOT)));
-    const tiles = b64(tileset.tiles);
-    const { motif, shadow, shadowAlpha } = tileset.codes;
+    const img = decodePng(readFileSync(new URL('assets/tiles/classic_s2/tileset.png', ROOT)));
     for (let id = 0; id < tileset.tileCount; id++) {
-      for (let q = 0; q < 64; q++) {
-        const x = (id % tileset.sheetCols) * 8 + (q & 7);
-        const y = Math.floor(id / tileset.sheetCols) * 8 + (q >> 3);
+      for (let q = 0; q < 256; q++) {
+        const x = (id % tileset.sheetCols) * 16 + (q & 15);
+        const y = Math.floor(id / tileset.sheetCols) * 16 + (q >> 4);
         const o = (y * img.width + x) * 4;
-        const code = tiles[id * 64 + q]!;
-        const px = [img.data[o], img.data[o + 1], img.data[o + 2], img.data[o + 3]];
-        if (code === 0 || code === motif) expect(px[3]).toBe(0);
-        else if (code === shadow) expect(px).toEqual([...hexRgb(palette.shared.black), shadowAlpha]);
-        else expect(px).toEqual([...hexRgb(tileset.colors[code - 1]!), 255]);
+        expect([img.data[o], img.data[o + 1], img.data[o + 2], img.data[o + 3]]).toEqual([...hexRgb(tileset.colors[tiles[id * 256 + q]! - 1]!), 255]);
       }
     }
   });
 
   it('no tile is more than 10% checkerboard-dithered pixels', () => {
-    const tiles = b64(tileset.tiles);
     let worst = 0;
     for (let id = 0; id < tileset.tileCount; id++) {
-      const t = (x: number, y: number): number => tiles[id * 64 + y * 8 + x]!;
+      const t = (x: number, y: number): number => tiles[id * 256 + y * 16 + x]!;
       let dithered = 0;
-      for (let y = 1; y < 7; y++) {
-        for (let x = 1; x < 7; x++) {
-          const p = t(x, y);
-          const n = t(x - 1, y);
-          if (p === 0 || n === p || t(x + 1, y) !== n || t(x, y - 1) !== n || t(x, y + 1) !== n) continue;
+      for (let y = 1; y < 15; y++) {
+        for (let x = 1; x < 15; x++) {
+          const p = t(x, y), n = t(x - 1, y);
+          if (n === p || t(x + 1, y) !== n || t(x, y - 1) !== n || t(x, y + 1) !== n) continue;
           if (t(x - 1, y - 1) === p && t(x + 1, y + 1) === p && t(x - 1, y + 1) === p && t(x + 1, y - 1) === p) dithered++;
         }
       }
-      worst = Math.max(worst, dithered / 64);
+      worst = Math.max(worst, dithered / 256);
     }
     expect(worst).toBeLessThanOrEqual(0.1);
   });
@@ -86,35 +98,30 @@ describe('pilot S2 tileset asset', () => {
     expect(pilotS2TilesetRgbaBytes()).toBeLessThanOrEqual(2 * 1024 * 1024);
   });
 
-  it('manifest sprites follow schema v1 and include the 4 landmark placeholders', () => {
-    expect(tileset.version).toBe(1);
-    const ids = tileset.sprites.map((s) => s.id).sort();
-    expect(ids).toEqual(['v8_landmark_bunker', 'v8_landmark_hangar', 'v8_landmark_pier', 'v8_landmark_radar']);
-    for (const s of tileset.sprites) {
-      expect(s.pixelScale).toBe(1);
-      expect(s.layer).toBe('L0_Terrain');
-      expect(b64(tileset.landmarkPixels[s.id as keyof typeof tileset.landmarkPixels]).length).toBe(s.w * s.h);
+  it('animated tiles have 4 frames whose first frame equals the static tile', () => {
+    const anim = tileset.anim;
+    expect(anim.length).toBeGreaterThan(0);
+    for (let k = 0; k < anim.length; k += 2) {
+      const [base, first] = [anim[k]!, anim[k + 1]!];
+      expect(first + 3).toBeLessThan(tileset.tileCount);
+      expect(tiles.subarray(first * 256, first * 256 + 256)).toEqual(tiles.subarray(base * 256, base * 256 + 256));
     }
   });
 });
 
-describe('pilot S2 visual map vs semantic grid', () => {
-  const lattice = b64(visualMap.lattice);
-  const latRows = lattice.length / LATTICE_COLS;
-  const lat = (i: number, j: number): number =>
-    lattice[Math.max(0, Math.min(latRows - 1, j + 1)) * LATTICE_COLS + Math.max(0, Math.min(LATTICE_COLS - 1, i))]!;
-  const topAt = (x: number, worldY: number): number => {
-    const { i, j, lx, ly } = locatePixel(x, worldY);
-    return topMaterialAt(cellCorners(lat, i, j), i, j, lx, ly, visualMap.cellRows);
-  };
+describe('classic_s2 visual map vs semantic grid', () => {
+  it('every map cell references a tile and the map covers the stage', () => {
+    expect(visualMap.cols).toBe(MAP_COLS);
+    expect(visualMap.rows).toBe(SEM.rows + 1);
+    expect(cells.length).toBe(visualMap.rows * MAP_COLS);
+    for (const c of cells) expect(c).toBeLessThan(tileset.tileCount);
+  });
 
   it('every semantic cell centre keeps its water/solid class (100%)', () => {
-    expect(SEM.rows * 2 + 1).toBe(visualMap.cellRows);
     const bad: string[] = [];
     for (let r = 0; r < SEM.rows; r++) {
       for (let c = 0; c < SEM.cols; c++) {
-        const water = isWaterMaterial(topAt((c + 0.5) * COL_W, r * 16 + 8));
-        if (water !== semIsWater(semKind(r, c))) bad.push(`${r},${c}`);
+        if (waterAt((c + 0.5) * COL_W, r * 16 + 8) !== semIsWater(semKind(r, c))) bad.push(`${r},${c}`);
       }
     }
     expect(bad).toEqual([]);
@@ -126,28 +133,65 @@ describe('pilot S2 visual map vs semantic grid', () => {
     for (let y = 0; y < SEM.rows * 16; y += 2) {
       for (let x = 0; x < 270; x += 2) {
         total++;
-        if (isWaterMaterial(topAt(x, y)) === semIsWater(semKind(y >> 4, Math.min(19, Math.floor(x / COL_W))))) agree++;
+        if (waterAt(x, y) === semIsWater(semKind(y >> 4, Math.min(19, Math.floor(x / COL_W))))) agree++;
       }
     }
     expect(agree / total).toBeGreaterThanOrEqual(0.9);
   });
+});
 
-  it('places 8-12 landmarks of >= 3 types on compatible cells, about one per 1-1.5 screens', () => {
-    const lms = visualMap.landmarks;
-    expect(lms.length).toBeGreaterThanOrEqual(8);
-    expect(lms.length).toBeLessThanOrEqual(12);
-    expect(new Set(lms.map((l) => l.id)).size).toBeGreaterThanOrEqual(3);
-    for (const l of lms) {
-      // centre (bunker/hangar/radar) or landward end (pier) sits on semantic land
-      const cy = l.id === 'v8_landmark_pier' ? l.y - 2 : l.y - l.h / 2;
-      const k = semKind(Math.floor(cy / 16), Math.floor((l.x + l.w / 2) / COL_W));
-      expect(semIsWater(k), l.id).toBe(false);
+describe('classic_s2 decorative landmarks', () => {
+  const lms = visualMap.landmarks;
+  const sprite = (id: string) => pack.sprites.find((s) => s.id === landmarkSpriteId(id));
+
+  it('pack follows schema v1, <= 16 colours per sprite, no bullet-band or hazard-yellow pixels', () => {
+    expect(pack.version).toBe(1);
+    const img = decodePng(readFileSync(new URL(`assets/sprites/pilot-landmarks/${pack.image}`, ROOT)));
+    for (const s of pack.sprites) {
+      expect(s.id.startsWith('v8p_lm_')).toBe(true);
+      // decorations never mimic the destructible structures (hangar, bunker, depot) of the stage
+      expect(s.id, 'enemy look-alike').not.toMatch(/hangar|bunker|depot/);
+      expect(s.pixelScale).toBe(1);
+      const colours = new Set<number>();
+      for (let y = 0; y < s.h; y++) {
+        for (let x = 0; x < s.w; x++) {
+          const o = ((s.y + y) * img.width + s.x + x) * 4;
+          if (img.data[o + 3]! < 255) continue;
+          const [r, g, b] = [img.data[o]!, img.data[o + 1]!, img.data[o + 2]!];
+          colours.add((r << 16) | (g << 8) | b);
+          expect(isInForbiddenBulletBand(r, g, b), s.id).toBe(false);
+          const [h, sat, v] = hsv(r, g, b);
+          expect(h >= 40 && h <= 62 && sat > 0.6 && v > 0.7, `${s.id} hazard yellow`).toBe(false);
+        }
+      }
+      expect(colours.size, s.id).toBeLessThanOrEqual(16);
     }
-    // Gaps over 1.5 screens only where the stretch between is open sea with no land to build on.
-    for (let n = 1; n < lms.length; n++) {
-      const a = lms[n - 1]!.y;
-      const b = lms[n]!.y;
-      expect(b - a).toBeGreaterThan(200);
+  });
+
+  it('places 10-14 landmarks of >= 6 types on whole logical px, every id resolving to a pack sprite', () => {
+    expect(lms.length).toBeGreaterThanOrEqual(10);
+    expect(lms.length).toBeLessThanOrEqual(14);
+    expect(new Set(lms.map((l) => l.id)).size).toBeGreaterThanOrEqual(6);
+    for (const l of lms) {
+      const s = sprite(l.id);
+      expect(s, l.id).toBeDefined();
+      expect([l.w, l.h]).toEqual([s!.w, s!.h]);
+      expect(Number.isInteger(l.x) && Number.isInteger(l.y)).toBe(true);
+      // some part of every set-piece stands on semantic land
+      let land = false;
+      for (let y = l.y - l.h + 1; y <= l.y; y += 2) for (let x = l.x; x < l.x + l.w; x += 2) {
+        if (y >= 0 && y < SEM.rows * 16 && x >= 0 && x < 270) land ||= !semIsWater(semKind(y >> 4, Math.min(19, Math.floor(x / COL_W))));
+      }
+      expect(land, l.id).toBe(true);
+    }
+  });
+
+  it('keeps a set-piece every 1-1.5 screens except over open sea', () => {
+    const ys = lms.map((l) => l.y).sort((a, b) => a - b);
+    expect(ys[0]).toBeLessThanOrEqual(540);
+    for (let n = 1; n < ys.length; n++) {
+      const a = ys[n - 1]!, b = ys[n]!;
+      expect(b - a).toBeGreaterThan(160);
       if (b - a <= 540) continue;
       let openSeaRows = 0;
       for (let r = Math.ceil(a / 16); r < Math.floor((b - 63) / 16); r++) {
@@ -158,9 +202,24 @@ describe('pilot S2 visual map vs semantic grid', () => {
       expect(openSeaRows * 16, `gap ${a}..${b}`).toBeGreaterThanOrEqual(360);
     }
   });
+
+  it('stays clear of the ground spawns of destructible structures (fuel depot, shutter bunker, hangar)', () => {
+    const events: readonly ScrollSpawnEventDef[] = CLASSIC_STAGE_2.segments.flatMap((s) => (s.kind === 'scroll_map' ? s.events : []));
+    const structures = events.filter((e) => /fuel_depot|shutter_bunker|destructible_hangar/.test(e.enemyId));
+    expect(structures.length).toBeGreaterThan(0);
+    for (const e of structures) {
+      const x = (e.xFracBps * 270) / 10_000;
+      const y = e.atScrollPx + 360;
+      for (const l of lms) {
+        const dx = Math.max(l.x - x, 0, x - (l.x + l.w));
+        const dy = Math.max(l.y - l.h - y, 0, y - l.y);
+        expect(Math.hypot(dx, dy), `${l.id} near ${e.enemyId}`).toBeGreaterThan(20);
+      }
+    }
+  });
 });
 
-describe('pilot S2 runtime field', () => {
+describe('classic_s2 runtime field', () => {
   it('is not used when ?v8art=1 is off', () => {
     const field = getTerrainFieldForSector('classic_s2', SEM);
     expect(field).toBeInstanceOf(AuthoredTileTerrainField);

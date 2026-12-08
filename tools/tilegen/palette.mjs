@@ -16,7 +16,7 @@ export function loadPalette(path) {
 export const K = 1;
 export const S = Array.from({ length: 9 }, (_, i) => 2 + i); // sea: S[0] darkest .. S[8] white
 export const V = Array.from({ length: 9 }, (_, i) => 11 + i); // vegetation: V0-V5 forest ramp, V6-V8 grass ramp
-export const G = Array.from({ length: 10 }, (_, i) => 20 + i); // ground: G0-G1 dirt, G2-G5 sand, G6-G8 greys, G9 paint
+export const G = Array.from({ length: 12 }, (_, i) => 20 + i); // ground: G0-G1 dirt, G2-G5 sand, G6-G8 greys, G9 paint, G10-G11 concrete
 
 /** Hard-shadow colour for each index (its own ramp, two steps down). */
 export const SHADOW_OF = (() => {

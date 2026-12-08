@@ -1,0 +1,168 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/build_s2_landmarks.mjs (PixelLab v2 + clean)",
+ "image": "landmarks.png",
+ "note": "Decorative Classic Stage 2 set-pieces, top-left anchored, hard cast shadow baked (black, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_<type>.",
+ "sprites": [
+  {
+   "id": "v8p_lm_radar",
+   "x": 2,
+   "y": 2,
+   "w": 42,
+   "h": 44,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s2",
+    "radar"
+   ],
+   "rawSource": "lm_radar_v1/raw_1.png",
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_pier",
+   "x": 46,
+   "y": 2,
+   "w": 31,
+   "h": 67,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s2",
+    "pier"
+   ],
+   "rawSource": "lm_pier_v1/raw_13.png",
+   "colors": 8
+  },
+  {
+   "id": "v8p_lm_tower",
+   "x": 79,
+   "y": 2,
+   "w": 46,
+   "h": 47,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s2",
+    "tower"
+   ],
+   "rawSource": "s2a_lm_tower_v1/raw_7.png",
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_crane",
+   "x": 127,
+   "y": 2,
+   "w": 49,
+   "h": 66,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s2",
+    "crane"
+   ],
+   "rawSource": "s2a_lm_crane_v1/raw_3.png",
+   "colors": 7
+  },
+  {
+   "id": "v8p_lm_lighthouse",
+   "x": 178,
+   "y": 2,
+   "w": 32,
+   "h": 56,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s2",
+    "lighthouse"
+   ],
+   "rawSource": "s2a_lm_lighthouse_v1/raw_1.png",
+   "colors": 8
+  },
+  {
+   "id": "v8p_lm_containers",
+   "x": 2,
+   "y": 71,
+   "w": 56,
+   "h": 40,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s2",
+    "containers"
+   ],
+   "rawSource": "s2a_lm_containers_v1/raw_15.png",
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_warehouse",
+   "x": 60,
+   "y": 71,
+   "w": 64,
+   "h": 40,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s2",
+    "warehouse"
+   ],
+   "rawSource": "s2a_lm_warehouse_v1/raw_7.png",
+   "colors": 7
+  },
+  {
+   "id": "v8p_lm_boathouse",
+   "x": 126,
+   "y": 71,
+   "w": 44,
+   "h": 35,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s2",
+    "boathouse"
+   ],
+   "rawSource": "s2a_lm_boathouse_v1/raw_3.png",
+   "colors": 6
+  }
+ ]
+}
