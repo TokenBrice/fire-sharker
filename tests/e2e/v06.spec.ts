@@ -3,14 +3,15 @@
  * 10-Stage Campaign on the Flight Deck (always unlocked, zero ROM plumbing), live Classic Stage 1 combat under
  * the VRAM budget, and Reload / Sortie-Again / mid & late Classic stage stability through the debug bridge.
  *
- * Classic Campaign Flight Deck DOM contract:
- *   - `campaign-strip` holds `campaign-mode-core` (`FIRE SHARKER (6 SECTORS)`) and `campaign-mode-classic`
- *     (`CLASSIC 10-STAGE`); BOTH pills are always unlocked right on boot (no `.is-locked`, no `classic-rom-*`
- *     controls, no ROM error banner).
- *   - `classic-campaign-badge` is visible while `campaignMode === 'classic'`.
+ * v0.7 Flight Deck (`WeaponSelectOverlay`) Classic Campaign DOM contract:
+ *   - `campaign-strip` holds `campaign-mode-core` (`FIRE SHARKER · 6 SECTORS`) and `campaign-mode-classic`
+ *     (`CLASSIC · 10 STAGES`); BOTH pills are always unlocked right on boot (no `.is-locked`, no `classic-rom-*`
+ *     controls, no ROM error banner). The active pill carries `.is-active` + `aria-pressed="true"`.
  *   - Enter on either pill switches `campaignMode` (`'core' <-> 'classic'`) without launching a sortie.
+ *   - Pause -> Abort returns straight to the Flight Deck (zero Hangar).
  */
 import { test, expect, type Page } from '@playwright/test';
+import { WEAPON_PLANES } from '../../src/content/weaponPlanes';
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 const MAX_ATLAS_VRAM_BYTES = 10 * 1024 * 1024;
@@ -19,10 +20,8 @@ const CORE_S1_NAME = 'EMERALD FOOTHILLS';
 const CLASSIC_S1_NAME = 'AIRBASE ASSAULT';
 const CLASSIC_S5_NAME = 'OLIVE MILITARY COMPLEX';
 const CLASSIC_S10_NAME = 'CITADEL STRONGHOLD';
-const SEEKER_TRADEOFF = 'NO BOMBS · AUTO-SWARM';
 const CLASSIC_PILL = 'campaign-mode-classic';
 const CORE_PILL = 'campaign-mode-core';
-const CLASSIC_BADGE = 'classic-campaign-badge';
 /** ROM-importer controls that must be gone from the Flight Deck entirely. */
 const ROM_CONTROL_TEST_IDS: readonly string[] = [
   'classic-rom-file-input',
@@ -169,8 +168,17 @@ async function expectCampaignControlsInViewport(page: Page, testIds: readonly st
   }
 }
 
-const CAMPAIGN_PILLS: readonly string[] = [CLASSIC_PILL, CORE_PILL];
-const CAMPAIGN_PILLS_AND_BADGE: readonly string[] = [CLASSIC_PILL, CORE_PILL, CLASSIC_BADGE];
+const CAMPAIGN_PILLS: readonly string[] = [CLASSIC_PILL, CORE_PILL, 'campaign-strip'];
+
+/** The active campaign pill carries `.is-active` + `aria-pressed="true"` (the inactive one neither). */
+async function expectActiveCampaign(page: Page, mode: 'core' | 'classic'): Promise<void> {
+  const active = page.getByTestId(mode === 'core' ? CORE_PILL : CLASSIC_PILL);
+  const inactive = page.getByTestId(mode === 'core' ? CLASSIC_PILL : CORE_PILL);
+  await expect(active).toHaveClass(/is-active/);
+  await expect(active).toHaveAttribute('aria-pressed', 'true');
+  await expect(inactive).not.toHaveClass(/is-active/);
+  await expect(inactive).toHaveAttribute('aria-pressed', 'false');
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // App helpers
@@ -178,7 +186,7 @@ const CAMPAIGN_PILLS_AND_BADGE: readonly string[] = [CLASSIC_PILL, CORE_PILL, CL
 
 async function bootFlightDeck(page: Page): Promise<void> {
   await page.goto('/');
-  await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+  await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
   await expect(page.getByTestId('title-screen')).toBeVisible();
   await waitForLayoutFrames(page, 2);
 }
@@ -186,7 +194,7 @@ async function bootFlightDeck(page: Page): Promise<void> {
 /** The ONLY campaign fields the Flight Deck still exposes: `screen` + `campaignMode` (no `classicRom*`). */
 async function readCampaignSnapshot(page: Page): Promise<{ screen: string; campaignMode: string | null }> {
   return page.evaluate(() => {
-    const s = window.__fireSharkerDebug!.getSnapshot();
+    const s = window.__FIRE_SHARKER__!.getHud();
     return { screen: s.screen, campaignMode: s.campaignMode ?? null };
   });
 }
@@ -195,12 +203,12 @@ async function assertClassicAlwaysUnlocked(page: Page): Promise<void> {
   await expect(page.getByTestId('campaign-strip')).toBeVisible();
   const classicPill = page.getByTestId(CLASSIC_PILL);
   await expect(classicPill).toBeVisible();
-  await expect(classicPill).toContainText('CLASSIC 10-STAGE');
+  await expect(classicPill).toContainText('CLASSIC · 10 STAGES');
   await expect(classicPill).not.toHaveClass(/is-locked/);
   await expect(classicPill).not.toHaveAttribute('aria-label', /ROM/i);
   const corePill = page.getByTestId(CORE_PILL);
   await expect(corePill).toBeVisible();
-  await expect(corePill).toContainText('FIRE SHARKER');
+  await expect(corePill).toContainText('FIRE SHARKER · 6 SECTORS');
   await expect(corePill).not.toHaveClass(/is-locked/);
   for (const testId of ROM_CONTROL_TEST_IDS) {
     await expect(page.getByTestId(testId), `${testId} must be gone from the Flight Deck`).toHaveCount(0);
@@ -216,7 +224,7 @@ async function assertStillOnFlightDeck(page: Page): Promise<void> {
 async function waitForLiveCombat(page: Page, sectorId: string | null, minTick: number): Promise<void> {
   await page.waitForFunction(
     ({ sectorId, minTick }) => {
-      const s = window.__fireSharkerDebug?.getSnapshot();
+      const s = window.__FIRE_SHARKER__?.getHud();
       return s !== undefined && s.screen === 'combat' && (sectorId === null || s.sectorId === sectorId) && s.tick >= minTick;
     },
     { sectorId, minTick },
@@ -277,11 +285,11 @@ async function sampleWorldFrames(page: Page, minTicks: number): Promise<FrameSam
             scan(item, `${path}.${key}`, seen, budget);
           }
         };
-        const startTick = window.__fireSharkerDebug!.getSnapshot().tick;
+        const startTick = window.__FIRE_SHARKER__!.getHud().tick;
         let frames = 0;
         const step = (): void => {
-          const world = window.__fireSharkerDebug!.getWorldState();
-          const tick = window.__fireSharkerDebug!.getSnapshot().tick;
+          const world = window.__FIRE_SHARKER__!.getWorld();
+          const tick = window.__FIRE_SHARKER__!.getHud().tick;
           if (world !== null) scan(world, 'world', new WeakSet(), { left: 500_000 });
           ticks.push(tick);
           frames += 1;
@@ -306,7 +314,7 @@ async function assertLiveClassicStageClean(page: Page, sectorId: string, minFram
   expect(sample.monotonic, `${sectorId} simulation ticks never regress`).toBe(true);
   expect(sample.scannedNodes, `${sectorId} NaN deep-scan actually traversed the WorldState`).toBeGreaterThan(1_000);
   expect(sample.nonFinite, `${sectorId} zero NaN / Infinity in live Classic WorldState`).toEqual([]);
-  const diag = await page.evaluate(() => window.__fireSharkerDebug!.getRenderDiagnostics());
+  const diag = await page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
   expect(diag.activeSectorId, `${sectorId} active sector`).toBe(sectorId);
   expect(diag.atlasVramBytes, `${sectorId} atlas VRAM <= 10 MB`).toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
   expect(diag.totalVramBytes, `${sectorId} total VRAM <= 22 MB`).toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
@@ -326,9 +334,9 @@ interface LiveCombatSnapshot {
 
 async function readLiveCombat(page: Page): Promise<LiveCombatSnapshot> {
   return page.evaluate(() => {
-    const dbg = window.__fireSharkerDebug!;
-    const s = dbg.getSnapshot();
-    const w = dbg.getWorldState();
+    const dbg = window.__FIRE_SHARKER__!;
+    const s = dbg.getHud();
+    const w = dbg.getWorld();
     return {
       screen: s.screen,
       sectorId: s.sectorId,
@@ -355,11 +363,10 @@ async function launchViaDebugBridge(
 ): Promise<void> {
   await page.evaluate(
     ({ sectorId, segmentIndex, startWeaponLevel, seed }) => {
-      const dbg = window.__fireSharkerDebug!;
+      const dbg = window.__FIRE_SHARKER__!;
       dbg.dispatchTestKey('KeyZ', false);
       dbg.startDirectCombat({
         mode: 'solo',
-        airframeId: 'chassis_balanced',
         weapon: 'wpn_spread',
         startWeaponLevel,
         sectorId,
@@ -367,7 +374,7 @@ async function launchViaDebugBridge(
         maxSectorIndex: 9,
         seed,
       });
-      const world = dbg.getWorldState();
+      const world = dbg.getWorld();
       if (world !== null) world.players[0].iFrames = 600;
     },
     launch,
@@ -377,8 +384,8 @@ async function launchViaDebugBridge(
   await waitForLiveCombat(page, launch.sectorId, 1);
 }
 
-/** Pause (unless already paused) -> Abort -> confirm -> Hangar -> back to the Flight Deck. */
-async function abortToHangarAndReturn(page: Page, alreadyPaused = false): Promise<void> {
+/** Pause (unless already paused) -> Abort -> confirm -> straight back to the Flight Deck (zero Hangar). */
+async function abortToFlightDeck(page: Page, alreadyPaused = false): Promise<void> {
   if (!alreadyPaused) {
     await page.keyboard.press('Escape');
   }
@@ -386,9 +393,9 @@ async function abortToHangarAndReturn(page: Page, alreadyPaused = false): Promis
   await page.getByTestId('pause-abort').click();
   await expect(page.getByTestId('pause-confirm')).toBeVisible({ timeout: 5_000 });
   await page.getByTestId('pause-confirm-yes').click();
-  await expect(page.getByTestId('hangar-screen')).toBeVisible({ timeout: 10_000 });
-  await page.getByTestId('hangar-back').click();
-  await expect(page.getByTestId('title-screen')).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByTestId('title-screen')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId('flight-deck')).toBeVisible();
+  await expect(page.getByTestId('hangar-screen')).toHaveCount(0);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -401,7 +408,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
       Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
     });
   });
-  test('v06-P1: Flight Deck zero-overflow @1280x800 & 820x640 · Volt-Seeker NO BOMBS · AUTO-SWARM · live combat 0/0 NO BAY · Shift DODGE · Pause PRECISION DODGE', async ({
+  test('v06-P1: Flight Deck zero-overflow @1280x800 & 820x640 · Volt Wasp NO BAY chassis · live combat 0/0 NO BAY · Shift DODGE · Pause PRECISION DODGE', async ({
     page,
   }) => {
     const collectors = attachStrictCollectors(page);
@@ -420,29 +427,31 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     await waitForLayoutFrames(page, 2);
     await assertNoDocumentOverflow(page);
 
-    // Select Volt-Seeker on the Flight Deck: NO BOMBS · AUTO-SWARM tradeoff badge visible in viewport.
+    // Select the Volt Wasp (Seeker) plane on the Flight Deck: NO BAY bomb stat + chassis rule badge in viewport.
     const seekerCard = page.getByTestId('weapon-wpn_seeker');
     await seekerCard.focus();
     await expect(seekerCard).toHaveAttribute('data-focused', 'true');
     await expect(page.locator('article.fs-wcard[data-weapon="wpn_seeker"]')).toHaveClass(/hue-lime/);
-    const tradeoff = page.getByTestId('weapon-tradeoff-wpn_seeker');
-    await expect(tradeoff).toBeVisible();
-    await expect(tradeoff).toContainText(SEEKER_TRADEOFF);
-    await assertInViewport(page, '[data-testid="weapon-tradeoff-wpn_seeker"]', 'seeker tradeoff badge');
+    await expect(page.locator('[data-testid="plane-stats-wpn_seeker"] .is-none')).toHaveText('NO BAY');
+    const chassisRule = page.getByTestId('chassis-rule-wpn_seeker');
+    await expect(chassisRule).toBeVisible();
+    await expect(chassisRule).toHaveAttribute('data-rule', WEAPON_PLANES.wpn_seeker.chassisRule);
+    await assertInViewport(page, '[data-testid="chassis-rule-wpn_seeker"]', 'seeker chassis rule badge');
 
     // Launch sortie into combat: CombatFrame mounts cleanly with the 0 / 0 · NO BAY indicator.
     await launchFromFlightDeck(page, 'weapon-wpn_seeker');
-    await expect(page.getByTestId('hud-weapon-p1')).toHaveText('SEEKER');
+    await expect(page.getByTestId('hud-weapon-p1')).toHaveText(WEAPON_PLANES.wpn_seeker.pillarLabel.toUpperCase());
+    await expect(page.getByTestId('hud-plane-p1')).toHaveText(WEAPON_PLANES.wpn_seeker.callsign.toUpperCase());
     const bombs = page.getByTestId('hud-bombs-p1');
     await expect(bombs).toBeVisible();
     await expect(bombs).toHaveAttribute('data-no-bomb-bay', 'true');
     await expect(bombs).toHaveAttribute('data-value', '0');
     await expect(bombs).toHaveAttribute('data-max', '0');
-    await expect(bombs).toContainText('0/0 · NO BAY');
+    await expect(bombs).toContainText('NO BAY');
     await expect(page.getByTestId('hud-focus-p1')).toHaveCount(0);
     const bay = await page.evaluate(() => {
-      const p = window.__fireSharkerDebug!.getSnapshot().pilots[0];
-      return { bombs: p.bombs, maxBombs: p.maxBombs, weapon: p.activeWeaponId };
+      const p = window.__FIRE_SHARKER__!.getHud().pilots[0];
+      return { bombs: p.bombs, maxBombs: p.maxBombs, weapon: p.weaponId };
     });
     expect(bay).toEqual({ bombs: 0, maxBombs: 0, weapon: 'wpn_seeker' });
 
@@ -483,7 +492,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     collectors.assertClean();
   });
 
-  test('v06-P2: Flight Deck boots with Classic 10-Stage immediately UNLOCKED (zero ROM controls) · Enter on either campaign pill switches campaignMode without a sortie · Classic badge, zero overflow & >= 11px typography @1280x720 / 1920x1080 / 820x640', async ({
+  test('v06-P2: Flight Deck boots with Classic 10-Stage immediately UNLOCKED (zero ROM controls) · Enter on either campaign pill switches campaignMode without a sortie · active pill, zero overflow & >= 11px typography @1280x720 / 1920x1080 / 820x640', async ({
     page,
   }) => {
     const collectors = attachStrictCollectors(page);
@@ -492,9 +501,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
 
     // Boot state: Core active, Classic unlocked, NO ROM importer plumbing anywhere on the Flight Deck.
     await assertClassicAlwaysUnlocked(page);
-    await expect(page.getByTestId(CORE_PILL)).toHaveClass(/is-active/);
-    await expect(page.getByTestId(CLASSIC_PILL)).not.toHaveClass(/is-active/);
-    await expect(page.getByTestId(CLASSIC_BADGE)).toBeHidden();
+    await expectActiveCampaign(page, 'core');
     expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'core' });
     expect(Object.keys(await readCampaignSnapshot(page)).sort(), 'campaign snapshot only exposes screen + campaignMode').toEqual([
       'campaignMode',
@@ -510,13 +517,11 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     await page.keyboard.press('Enter');
     await page.waitForTimeout(400);
     await assertStillOnFlightDeck(page);
-    await expect(classicPill).toHaveClass(/is-active/);
-    await expect(page.getByTestId(CORE_PILL)).not.toHaveClass(/is-active/);
-    await expect(page.getByTestId(CLASSIC_BADGE)).toBeVisible();
+    await expectActiveCampaign(page, 'classic');
     expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'classic' });
 
-    // Classic mode Flight Deck: zero document overflow, readable typography and the badge + both campaign
-    // pills fully reachable in the viewport across the three canonical viewports.
+    // Classic mode Flight Deck: zero document overflow, readable typography and both campaign pills
+    // fully reachable in the viewport across the three canonical viewports.
     for (const [width, height] of [
       [1280, 720],
       [1920, 1080],
@@ -526,8 +531,8 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
       await waitForLayoutFrames(page, 2);
       await assertNoDocumentOverflow(page);
       await assertReadableTypography(page, '[data-testid="title-screen"]', `Classic Flight Deck @${width}x${height}`);
-      await expect(page.getByTestId(CLASSIC_BADGE)).toBeVisible();
-      await expectCampaignControlsInViewport(page, CAMPAIGN_PILLS_AND_BADGE, `@${width}x${height}`);
+      await expectActiveCampaign(page, 'classic');
+      await expectCampaignControlsInViewport(page, CAMPAIGN_PILLS, `@${width}x${height}`);
       expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'classic' });
     }
 
@@ -540,9 +545,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     await page.keyboard.press('Enter');
     await page.waitForTimeout(400);
     await assertStillOnFlightDeck(page);
-    await expect(corePill).toHaveClass(/is-active/);
-    await expect(classicPill).not.toHaveClass(/is-active/);
-    await expect(page.getByTestId(CLASSIC_BADGE)).toBeHidden();
+    await expectActiveCampaign(page, 'core');
     expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'core' });
     await assertNoDocumentOverflow(page);
     await assertClassicAlwaysUnlocked(page);
@@ -550,7 +553,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     collectors.assertClean();
   });
 
-  test('v06-P3: Classic Stage 1 (COASTAL AIRFIELD) live combat — >= 20 NaN-free frames, Sprite Atlas <= 10 MB & total <= 22 MB VRAM, HUD & PauseOverlay stage name, zero errors -> Pause -> Abort to Hangar -> Flight Deck -> back to Core', async ({
+  test('v06-P3: Classic Stage 1 (COASTAL AIRFIELD) live combat — >= 20 NaN-free frames, Sprite Atlas <= 10 MB & total <= 22 MB VRAM, HUD & PauseOverlay stage name, zero errors -> Pause -> Abort to Flight Deck -> back to Core', async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -561,8 +564,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
 
     // Click the Classic pill: Classic 10-Stage becomes the active campaign on the Flight Deck.
     await page.getByTestId(CLASSIC_PILL).click();
-    await expect(page.getByTestId(CLASSIC_PILL)).toHaveClass(/is-active/);
-    await expect(page.getByTestId(CLASSIC_BADGE)).toBeVisible();
+    await expectActiveCampaign(page, 'classic');
     expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'classic' });
 
     // Launch Classic Stage 1 with Spread: live CombatFrame mounts on classic_s1 with zero exceptions.
@@ -583,7 +585,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     await expect(page.locator('[data-testid="hud-banner"][data-banner-kind="sector_start"]')).toContainText(
       CLASSIC_S1_NAME,
     );
-    await expect(page.getByTestId('hud-weapon-p1')).toHaveText('SPREAD');
+    await expect(page.getByTestId('hud-weapon-p1')).toHaveText(WEAPON_PLANES.wpn_spread.pillarLabel.toUpperCase());
 
     // Steps smoothly for >= 20 frames with zero NaN / Infinity anywhere in the WorldState, inside the VRAM budget.
     await assertLiveClassicStageClean(page, 'classic_s1');
@@ -601,23 +603,20 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     await assertInViewport(page, '[data-testid="pause-overlay"] .fs-modal-card', 'pause card');
     expect(
       await page.evaluate(() => {
-        const s = window.__fireSharkerDebug!.getSnapshot();
+        const s = window.__FIRE_SHARKER__!.getHud();
         return { paused: s.paused, sectorId: s.sectorId, sectorName: s.sectorName ?? null };
       }),
     ).toEqual({ paused: true, sectorId: 'classic_s1', sectorName: CLASSIC_S1_NAME });
 
-    // Abort to Hangar, back to the Flight Deck: Classic stays the active campaign with zero ROM plumbing.
-    await abortToHangarAndReturn(page, true);
+    // Abort straight back to the Flight Deck: Classic stays the active campaign with zero ROM plumbing.
+    await abortToFlightDeck(page, true);
     await assertClassicAlwaysUnlocked(page);
-    await expect(page.getByTestId(CLASSIC_PILL)).toHaveClass(/is-active/);
-    await expect(page.getByTestId(CLASSIC_BADGE)).toBeVisible();
+    await expectActiveCampaign(page, 'classic');
     expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'classic' });
 
     // Switch back to Core cleanly: Core active, Classic badge gone, no overflow, still on the Flight Deck.
     await page.getByTestId(CORE_PILL).click();
-    await expect(page.getByTestId(CORE_PILL)).toHaveClass(/is-active/);
-    await expect(page.getByTestId(CLASSIC_PILL)).not.toHaveClass(/is-active/);
-    await expect(page.getByTestId(CLASSIC_BADGE)).toBeHidden();
+    await expectActiveCampaign(page, 'core');
     expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'core' });
     await assertStillOnFlightDeck(page);
     await assertNoDocumentOverflow(page);
@@ -641,15 +640,15 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
 
     // Reload: Classic stays built-in and unlocked (nothing to re-import), Core active on boot.
     await page.reload();
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
     await expect(page.getByTestId('title-screen')).toBeVisible();
     await assertClassicAlwaysUnlocked(page);
-    await expect(page.getByTestId(CLASSIC_BADGE)).toBeHidden();
+    await expectActiveCampaign(page, 'core');
     expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'core' });
 
-    // Classic Stage 1 -> forced settle -> Debrief -> SORTIE AGAIN relaunches Classic Stage 1 cleanly.
+    // Classic Stage 1 -> forced settle -> pure-arcade Score Debrief -> RETRY relaunches Classic Stage 1 cleanly.
     await page.getByTestId(CLASSIC_PILL).click();
-    await expect(page.getByTestId(CLASSIC_PILL)).toHaveClass(/is-active/);
+    await expectActiveCampaign(page, 'classic');
     await launchFromFlightDeck(page, 'weapon-wpn_spread', 'classic_s1');
     expect(await readLiveCombat(page)).toMatchObject({
       screen: 'combat',
@@ -660,7 +659,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     });
     await assertLiveClassicStageClean(page, 'classic_s1');
     await page.evaluate(async () => {
-      await window.__fireSharkerDebug!.forceSettleSector1ForTest({ fullDismantle: true });
+      await window.__FIRE_SHARKER__!.forceSettleSector1ForTest({ fullDismantle: true });
     });
     await expect(page.getByTestId('debrief-overlay')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId('debrief-outcome')).toHaveAttribute('data-outcome', 'victory');
@@ -716,7 +715,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     await assertLiveClassicStageClean(page, 'classic_s10');
 
     // Leave the bridge sortie the normal way: Classic is still the active, unlocked campaign.
-    await abortToHangarAndReturn(page);
+    await abortToFlightDeck(page);
     await assertClassicAlwaysUnlocked(page);
     expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'classic' });
     await assertNoDocumentOverflow(page);
