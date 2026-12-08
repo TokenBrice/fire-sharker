@@ -9,7 +9,7 @@ pnpm gfx:capture -- --label after-0.4                          # 16 stages x sta
 pnpm gfx:capture -- --stages classic-s6,core-s5 --checkpoints mid --viewport 1280x720
 pnpm gfx:capture -- --stages classic-s2 --checkpoints mid --filmstrip 12 --step 4   # 12 frames, 4 sim ticks apart
 ```
-Flags: `--out dir`, `--port 4195` (own `vite preview`; 4173 refused), `--seed 7`, `--stages all|classic|core|ids`, `--fast-forward`
+Flags: `--out dir`, `--port 4195` (own `vite preview`; 4173 refused), `--seed 7`, `--stages all|classic|core|ids`, `--hold-fire` (pilot never shoots: unit art without hit-flash), `--fast-forward`
 (legacy 10x scroll, piles enemies up). Needs `dist/` — it never builds. Stage ids: `classic-s1..s10`, `core-s1..s6`.
 Files: `<stage>-<cp>-canvas.png` (playfield), `-page.png` (whole page), `-film-NN-canvas.png`, `manifest.json` (tick, segment, scroll).
 

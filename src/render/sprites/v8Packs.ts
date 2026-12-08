@@ -160,12 +160,14 @@ type Px = readonly [number, number];
 /**
  * Unit geometry the manifests cannot express (logical px, hull facing down, relative to the hull anchor). Keyed by
  * enemy id; used only with `?v8art=1`.
- * - `turretRings`: where the split turret (`ENEMY_SPLIT_TURRETS`) is drawn; several rings draw several turrets.
+ * - `turret`: split-turret sprite id or dirSet key for units without one in `ENEMY_SPLIT_TURRETS`.
+ * - `turretRings`: where the split turret is drawn; several rings draw several turrets.
  * - `linkedTurret` / `linkedSockets`: sprite id (or dirSet key) and sockets for sim-linked `enemy_heavy_turret`
- *   pods; each pod snaps to the socket nearest its sim mount offset scaled by `linkedScale`.
+ *   pods; each pod snaps to the socket nearest its sim mount offset scaled by `linkedScale`. Parents must not rotate.
  * - `shadow`: contact shadow offset (default 3, 4). `wakeY`: stern wake offset along the hull.
  */
 export interface V8UnitRig {
+  readonly turret?: string;
   readonly turretRings?: readonly Px[];
   readonly linkedTurret?: string;
   readonly linkedSockets?: readonly Px[];
@@ -174,11 +176,21 @@ export interface V8UnitRig {
   readonly wakeY?: number;
 }
 
+const SHIP: Px = [5, 6];
+const STRUCTURE: Px = [6, 6];
+
+/** Stage 2 rigs (assets/sprites/s2-ground/MAPPING.md). */
 export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_light_tank: { turretRings: [[0, -2]] },
-  enemy_gunboat: { turretRings: [[0, 9]], wakeY: -22 },
-  /** Player propeller spinner (nose up) and wing-socket spread versus today's 20 px hull. */
+  enemy_heavy_tank: { turretRings: [[0, -3]] },
+  enemy_gunboat: { turret: 'v8_gunboat_turret', turretRings: [[0, 9]], wakeY: -22, shadow: SHIP },
+  enemy_destroyer: { turretRings: [[0, 29], [0, -33]], wakeY: -46, shadow: SHIP },
+  enemy_heavy_cruiser: { linkedTurret: 'v8_heavy_cruiser_turret', linkedSockets: [[0, 41], [0, -47]], wakeY: -68, shadow: SHIP },
+  enemy_heavy_landship: { linkedSockets: [[0, 11], [0, -15]], shadow: [4, 5] },
+  enemy_fuel_depot: { shadow: STRUCTURE },
+  enemy_desert_shutter_bunker: { shadow: STRUCTURE },
+  enemy_destructible_hangar: { shadow: STRUCTURE },
 };
 
 /** Player propeller spinner (nose up) and wing-socket spread for the Track S hull versus today's 20 px hull. */
-export const V8_PLAYER = { propY: -16.5, socketScale: 1.75 } as const;
+export const V8_PLAYER = { propY: -14, socketScale: 1.75 } as const;

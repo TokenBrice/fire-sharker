@@ -3476,7 +3476,8 @@ export class PixiRenderer {
       }
     }
     const recoil = this.vfx.living.getRecoilOffset(en.uid);
-    const splitTurret = ENEMY_SPLIT_TURRETS[enemyIdStr];
+    const rig = this.v8Pack ? V8_UNIT_RIGS[enemyIdStr] : undefined;
+    const splitTurret = ENEMY_SPLIT_TURRETS[enemyIdStr] ?? (rig?.turret !== undefined ? { id: rig.turret, offsetY: 0 } : undefined);
     const hasSplitTurret = splitTurret !== undefined && atlas.has(splitTurret.id);
     const baseX = interpEnemyX(en, alpha) + (ground && !hasSplitTurret ? recoil.x : 0);
     const baseY = interpEnemyY(en, scrollSpeedFx, alpha) + (ground && !hasSplitTurret ? recoil.y : 0);
@@ -3500,7 +3501,6 @@ export class PixiRenderer {
     }
     id = resolveAvailableEnemySprite(atlas, id, enemyIdStr, ground);
     if (this.v8Pack && en.parentEnemyUid >= 0 && this.drawV8LinkedTurret(world, en, alpha, scrollSpeedFx, id, atlas, pool, flashPool)) return;
-    const rig = this.v8Pack ? V8_UNIT_RIGS[enemyIdStr] : undefined;
     if ((ground && SEA_WAKE_ENEMIES.has(enemyIdStr)) || rig?.wakeY !== undefined) {
       const wakeId: SpriteId = ((world.tick >> 3) & 1) === 0 ? 'fx_sea_wake_0' : 'fx_sea_wake_1';
       if (atlas.has(wakeId)) {
