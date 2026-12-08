@@ -558,19 +558,20 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     attacks: [],
   },
 
+  // Classic Stage 1 Heavy Olive Super-Tank mini-boss (ROM `$40` `BOSS_0000` @ `$B102`, 2 per Stage 1, no end boss):
+  // (a) 3-shot big-orb volley straight down at 135°/180°/225° (ROM 0° = up) + (b) rotary-turret aimed small-bullet burst.
   enemy_classic_heavy_tank: {
-    id: 'enemy_classic_heavy_tank', layer: 'ground', surface: 'land', maxHpSub: 115_000, armorBps: 1_000,
-    hitboxRadiusFx: 6_144, moveSpeedFx: 128, contactDamageSub: 220, salvageValue: 8,
+    id: 'enemy_classic_heavy_tank', layer: 'ground', surface: 'land', maxHpSub: 32_000, armorBps: 1_000,
+    hitboxRadiusFx: 4_608, moveSpeedFx: 128, contactDamageSub: 250, salvageValue: 8,
     capacitorValue: 30_000, score: 3_000, explosionSize: 'large', medalCount: 4,
     tags: ['armor'],
     attacks: [
-      { pattern: 'radial', cooldownTicks: 96, firstShotDelayTicks: 32, rangeFx: 88_000,
+      { pattern: 'curtain', cooldownTicks: 80, firstShotDelayTicks: 30, rangeFx: 88_000,
         bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-        bulletCount: 3, spreadAng: 256, bulletRadiusFx: 512, grazeEligible: true },
-      { pattern: 'aimed', cooldownTicks: 64, firstShotDelayTicks: 54, rangeFx: 88_000,
+        bulletCount: 3, spreadAng: 256, bulletRadiusFx: 640, grazeEligible: true },
+      { pattern: 'aimed', cooldownTicks: 24, firstShotDelayTicks: 64, rangeFx: 88_000,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-        bulletCount: 3, spreadAng: 112, bulletRadiusFx: 384, grazeEligible: true,
-        burstCount: 3, burstGapTicks: 10 },
+        bulletCount: 2, spreadAng: 48, bulletRadiusFx: 384, grazeEligible: true },
     ],
   },
 };

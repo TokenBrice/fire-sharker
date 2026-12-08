@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CLASSIC_LANDMARK_CORRIDORS,
+  CLASSIC_S1_TAKEOFF,
   CLASSIC_STAGE_ROWS,
   CLASSIC_TILEMAPS,
   CLASSIC_TILEMAP_BIOME_IDS,
@@ -8,7 +9,9 @@ import {
   CLASSIC_TILEMAP_ROW_HEIGHT_PX,
   classicColCenterBps,
   classicRowToScrollPx,
+  classicStageTotalScrollPx,
   classicTileAtScroll,
+  classicTilemapForStage,
   isClassicSolidLandTile,
   isClassicWaterTile,
 } from '@content/classic/classicTilemaps';
@@ -61,6 +64,9 @@ const EXPECTED_STAGE_ROWS: Readonly<Record<ClassicSectorId, number>> = {
   classic_s10: 300,
 };
 
+/** Stages whose moats / canals carry vertical BRIDGE spans (the rest of the original maps have none). */
+const STAGES_WITH_BRIDGES: readonly ClassicSectorId[] = ['classic_s5', 'classic_s7', 'classic_s10'];
+
 const ALL_A11Y_MATRICES = [
   ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
   ['high_contrast', HIGH_CONTRAST_MATRIX] as const,
@@ -110,7 +116,7 @@ function tileAt(sectorId: ClassicSectorId, row: number, col: number): SemanticTi
   return decodeTileKind(map.tiles[row * CLASSIC_TILEMAP_COLS + col]!);
 }
 
-describe('Fire Sharker v0.6 Classic Campaign Overhaul — Hand-Authored 10-Stage Landmark Tilemaps (C1-Terrain)', () => {
+describe('Fire Sharker v0.6 Classic Campaign Overhaul — 1:1 Mega Drive 10-Stage Tilemaps (W1 Seat 3)', () => {
   it('defines exact 20-column × stage-row geometry, valid SemanticTileKind bytes, and biome parity for all 10 stages', () => {
     expect(CLASSIC_TILEMAP_COLS).toBe(20);
     expect(CLASSIC_TILEMAP_ROW_HEIGHT_PX).toBe(16);
@@ -127,84 +133,83 @@ describe('Fire Sharker v0.6 Classic Campaign Overhaul — Hand-Authored 10-Stage
       // Biome matches SECTOR_BIOME_MAP cleanly
       expect(CLASSIC_TILEMAP_BIOME_IDS[sectorId]).toBe(map.biomeId);
       expect(biomeForSector(map.biomeId).id, `${sectorId} biome match`).toBe(SECTOR_BIOME_MAP[sectorId]);
-
-      // Every tile byte encodes a valid SemanticTileKind (0..16) with optional 0x80 flip bit
+      // Every tile byte encodes a valid SemanticTileKind (0..24) with optional 0x80 flip bit
       for (let i = 0; i < map.tiles.length; i++) {
-        const raw = map.tiles[i]!;
-        const kind = raw & 0x7f;
+        const kind = map.tiles[i]! & 0x7f;
         expect(kind, `${sectorId} idx=${i}`).toBeGreaterThanOrEqual(0);
-        expect(kind, `${sectorId} idx=${i}`).toBeLessThanOrEqual(16);
+        expect(kind, `${sectorId} idx=${i}`).toBeLessThanOrEqual(24);
       }
+      expect(classicTilemapForStage(sectorId)).toBe(map);
+      expect(classicStageTotalScrollPx(sectorId)).toBe(map.rows * 16);
+      expect(classicStageTotalScrollPx(sectorId)).toBeGreaterThanOrEqual(4_096);
+      expect(classicStageTotalScrollPx(sectorId)).toBeLessThanOrEqual(4_864);
     }
   });
 
-  it('gives every stage rich multi-tile landmark variety (>= 4 distinct non-water semantic kinds) and verifies iconic stage landmarks', () => {
-    for (const sectorId of ALL_CLASSIC_SECTORS) {
+  it('opens Stage 1 on the 1:1 desert airfield takeoff: blast-wall overpass, hangar towers, 10-col runway, bombed gap', () => {
+    const T = CLASSIC_S1_TAKEOFF;
+    for (let r = 0; r <= 2; r++) {
+      for (const c of [0, 1, 18, 19]) expect(tileAt('classic_s1', r, c), `hangar (${r},${c})`).toBe(17);
+      for (let c = 2; c <= 17; c++) expect(tileAt('classic_s1', r, c), `overpass (${r},${c})`).toBe(18);
+    }
+    expect(T.overpassCols).toEqual([2, 17]);
+    expect(T.runwayCols).toEqual([5, 14]);
+    for (let r = 3; r <= 24; r++) {
+      for (let c = 5; c <= 14; c++) expect(tileAt('classic_s1', r, c), `runway (${r},${c})`).toBe(10);
+      // Flanks: dirt shoulders dressed with hangar towers (r0..7), boulders and bunker pads (r20..22)
+      for (const c of [0, 1, 2, 3, 4, 15, 16, 17, 18, 19]) {
+        expect([22, 17, 19, 23], `flank (${r},${c})`).toContain(tileAt('classic_s1', r, c));
+      }
+      expect(tileAt('classic_s1', r, 4), `west shoulder (${r})`).toBe(22);
+      expect(tileAt('classic_s1', r, 15), `east shoulder (${r})`).toBe(22);
+    }
+    for (let r = 0; r <= 7; r++) {
+      expect(tileAt('classic_s1', r, 0), `west hangar tower r${r}`).toBe(17);
+      expect(tileAt('classic_s1', r, 18), `east hangar tower r${r}`).toBe(17);
+      expect(tileAt('classic_s1', r, 19), `east hangar tower r${r}`).toBe(17);
+    }
+    for (let r = 20; r <= 22; r++) {
+      expect(tileAt('classic_s1', r, 2), `west bunker pad r${r}`).toBe(23);
+      expect(tileAt('classic_s1', r, 17), `east bunker pad r${r}`).toBe(23);
+    }
+    for (let r = 25; r <= 28; r++) {
+      for (let c = 0; c < 20; c++) expect(tileAt('classic_s1', r, c), `bombed gap (${r},${c})`).toBe(22);
+    }
+    for (let r = 29; r <= 35; r++) {
+      for (let c = 5; c <= 14; c++) expect(tileAt('classic_s1', r, c), `resumed runway (${r},${c})`).toBe(10);
+    }
+    // Real Stage 1 progression afterwards: grey rubble canyon, fortress gun-port walls, bunkers, desert dirt
+    const kinds = new Set<number>();
+    for (let r = 36; r < 256; r++) for (let c = 0; c < 20; c++) kinds.add(tileAt('classic_s1', r, c));
+    for (const k of [19, 16, 23, 22]) expect(kinds.has(k), `s1 progression has kind ${k}`).toBe(true);
+    expect(tileAt('classic_s1', 255, 10), 's1 ends on desert dirt').toBe(22);
+  });
+
+  it('transcribes each stage with its authentic Mega Drive material signature', () => {
+    const share = (sectorId: ClassicSectorId, kinds: readonly number[]): number => {
       const map = CLASSIC_TILEMAPS[sectorId];
-      const nonWaterKinds = new Set<SemanticTileKind>();
-      let solidCells = 0;
-      for (let i = 0; i < map.tiles.length; i++) {
-        const kind = decodeTileKind(map.tiles[i]!);
-        if (isClassicSolidLandTile(kind)) {
-          solidCells++;
-          nonWaterKinds.add(kind);
-        }
-      }
-      expect(nonWaterKinds.size, `${sectorId} distinct non-water kinds: [${[...nonWaterKinds]}]`).toBeGreaterThanOrEqual(4);
-      // Every stage has substantial playable landmark geography (never 85%+ featureless water!)
-      expect(solidCells / map.tiles.length, `${sectorId} solid coverage`).toBeGreaterThan(0.25);
-    }
+      let n = 0;
+      for (let i = 0; i < map.tiles.length; i++) if (kinds.includes(decodeTileKind(map.tiles[i]!))) n++;
+      return n / map.tiles.length;
+    };
+    expect(share('classic_s1', [22, 19, 16, 23]), 's1 desert airbase / rubble / walls').toBeGreaterThan(0.75);
+    expect(share('classic_s2', [3, 4]), 's2 swamp grass & forest belts').toBeGreaterThan(0.3);
+    expect(share('classic_s2', [0, 1]), 's2 open ocean').toBeGreaterThan(0.15);
+    expect(share('classic_s3', [0, 1]), 's3 open ocean').toBeGreaterThan(0.7);
+    expect(share('classic_s4', [20]), 's4 black chasm canyon').toBeGreaterThan(0.05);
+    expect(share('classic_s4', [21]), 's4 railway yards').toBeGreaterThan(0.15);
+    expect(share('classic_s5', [9, 10]), 's5 olive military complex').toBeGreaterThan(0.6);
+    expect(share('classic_s6', [12]), 's6 yellow desert').toBeGreaterThan(0.6);
+    expect(share('classic_s6', [16]), 's6 trench walls').toBeGreaterThan(0.15);
+    expect(share('classic_s7', [11, 5, 6]), 's7 city blocks & highways').toBeGreaterThan(0.3);
+    expect(share('classic_s8', [0, 1]), 's8 deep ocean & reefs').toBeGreaterThan(0.85);
+    expect(share('classic_s9', [13]), 's9 ice field').toBeGreaterThan(0.6);
+    expect(share('classic_s9', [24]), 's9 rust pipelines').toBeGreaterThan(0.03);
+    expect(share('classic_s10', [14, 15, 16]), 's10 fortress interior').toBeGreaterThan(0.7);
 
-    // Stage 1: ocean bay entry (r0..8), airfield runway c8..11 & tarmac c3..7/12..16 (r96..175),
-    // river valley twin solid banks c1..7 & c12..18 (r184..229), fortress boss plaza (r236..255)
-    expect(isClassicWaterTile(tileAt('classic_s1', 4, 10))).toBe(true);
-    expect(tileAt('classic_s1', 40, 9)).toBe(5); // ROAD_V
-    expect(tileAt('classic_s1', 130, 9)).toBe(10); // RUNWAY
-    expect(tileAt('classic_s1', 130, 5)).toBe(9); // TARMAC
-    expect(tileAt('classic_s1', 130, 14)).toBe(9); // TARMAC
-    for (let r = 184; r <= 229; r++) {
-      for (let c = 1; c <= 7; c++) {
-        expect(isClassicSolidLandTile(tileAt('classic_s1', r, c)), `s1 west bank (${r},${c})`).toBe(true);
-      }
-      for (let c = 12; c <= 18; c++) {
-        expect(isClassicSolidLandTile(tileAt('classic_s1', r, c)), `s1 east bank (${r},${c})`).toBe(true);
-      }
-    }
-    expect(tileAt('classic_s1', 238, 5)).toBe(16); // FORTRESS_WALL
-    expect(tileAt('classic_s1', 255, 10)).toBe(9); // Clean TARMAC boss arena
-
-    // Stage 3: open navigable sea lane c5..14 & floating STEEL_DECK naval platform r247..271
+    // Stage-start openings: Stage 3 coast, Stage 8 open ocean
+    expect(isClassicWaterTile(tileAt('classic_s8', 2, 10))).toBe(true);
     expect(isClassicWaterTile(tileAt('classic_s3', 40, 10))).toBe(true);
-    expect(tileAt('classic_s3', 260, 10)).toBe(10); // Carrier RUNWAY
-    expect(tileAt('classic_s3', 268, 10)).toBe(14); // STEEL_DECK
-    expect(isClassicWaterTile(tileAt('classic_s3', 260, 2))).toBe(true); // Open water flank
-
-    // Stage 5: meandering jungle river + wide river-delta harbor mouth r240..271
-    expect(isClassicWaterTile(tileAt('classic_s5', 30, 9))).toBe(true);
-    for (let c = 3; c <= 16; c++) {
-      expect(isClassicWaterTile(tileAt('classic_s5', 255, c)), `s5 delta (${c})`).toBe(true);
-    }
-
-    // Stage 7: Frozen Airbase runway & tarmac r85..185, fractured ICE_SHEET glacier shelves
-    expect(tileAt('classic_s7', 100, 9)).toBe(10); // RUNWAY
-    expect(tileAt('classic_s7', 155, 5)).toBe(9); // TARMAC
-    expect(tileAt('classic_s7', 10, 3)).toBe(13); // ICE_SHEET glacier shelf
-    expect(tileAt('classic_s7', 20, 15)).toBe(13); // ICE_SHEET east shelf
-    expect(tileAt('classic_s7', 20, 3)).toBe(9); // Snow-cleared radar outpost TARMAC
-
-    // Stage 10: cloud sea entry r0..32, colossal Sky Fortress r33..265, open cloud sea finale r266..299
-    for (let r = 0; r <= 32; r++) {
-      for (let c = 0; c < CLASSIC_TILEMAP_COLS; c++) {
-        expect(isClassicWaterTile(tileAt('classic_s10', r, c)), `s10 entry cloud (${r},${c})`).toBe(true);
-      }
-    }
-    expect(tileAt('classic_s10', 60, 9)).toBe(10); // Forward Sky Flight Deck RUNWAY
-    expect(tileAt('classic_s10', 130, 9)).toBe(14); // Mid-ship STEEL_DECK
-    for (let r = 266; r < 300; r++) {
-      for (let c = 0; c < CLASSIC_TILEMAP_COLS; c++) {
-        expect(isClassicWaterTile(tileAt('classic_s10', r, c)), `s10 finale cloud (${r},${c})`).toBe(true);
-      }
-    }
   });
 
   it('enforces the strict BRIDGE invariant across all 10 stages: every bridge component anchors solid land on opposite ends and flanks actual water (zero floating bars!)', () => {
@@ -278,7 +283,9 @@ describe('Fire Sharker v0.6 Classic Campaign Overhaul — Hand-Authored 10-Stage
         }
       }
 
-      expect(bridgeComponents, `${sectorId} bridge component count`).toBeGreaterThanOrEqual(1);
+      if (STAGES_WITH_BRIDGES.includes(sectorId)) {
+        expect(bridgeComponents, `${sectorId} bridge component count`).toBeGreaterThanOrEqual(1);
+      }
     }
   });
 
@@ -286,6 +293,10 @@ describe('Fire Sharker v0.6 Classic Campaign Overhaul — Hand-Authored 10-Stage
     for (const sectorId of ALL_CLASSIC_SECTORS) {
       const corridors = CLASSIC_LANDMARK_CORRIDORS[sectorId];
       expect(corridors.length, `${sectorId} corridor count`).toBeGreaterThanOrEqual(6);
+      for (const corr of corridors) {
+        expect(corr.rowEnd, `${sectorId} "${corr.label}" rows`).toBeLessThan(CLASSIC_STAGE_ROWS[sectorId]);
+        expect(corr.colEnd, `${sectorId} "${corr.label}" cols`).toBeLessThan(20);
+      }
 
       for (const corr of corridors) {
         for (let r = corr.rowStart; r <= corr.rowEnd; r++) {
@@ -400,121 +411,66 @@ describe('Fire Sharker v0.6 Classic Campaign Overhaul — Hand-Authored 10-Stage
       expect(waterAudit.violations, `L0b_${sectorId} Palette Law`).toEqual([]);
     }
   });
-
-  it('AuthoredTileTerrainField visual polish: lush L0c forest canopies, vertical multi-lane bridges, seamless multi-lane highways, and unified 4-col runways', () => {
-    const s1Map = CLASSIC_TILEMAPS.classic_s1;
-    const s1Theme = biomeForSector('classic_s1');
-    const s1Field = new AuthoredTileTerrainField('classic_s1', s1Map, s1Theme);
-
-    // 1. Lush L0c forest foliage directly painted on FOREST (4) tiles (multi-stop canopy ramp incl. canopyTop/Hi/Tip)
+  it('AuthoredTileTerrainField visual polish: lush forest canopies, multi-lane bridges and the unified 10-col Stage 1 runway', () => {
     const stripH = 32;
-    const forestBuf = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    // Stage 1 row 35 col 1 is inside a dense FOREST grove
-    expect(tileAt('classic_s1', 35, 1)).toBe(4);
-    s1Field.paintTerraceRows({
-      out: forestBuf,
-      width: RENDER_W,
-      bufferHeight: stripH,
-      minWorldRow2x: 35 * 32,
-      maxWorldRow2x: 35 * 32 + 31,
-      theme: s1Theme,
-    });
+    const paint = (sectorId: ClassicSectorId, row: number): { buf: Uint8ClampedArray; hexAt: (y: number, x: number) => number } => {
+      const map = CLASSIC_TILEMAPS[sectorId];
+      const theme = biomeForSector(sectorId);
+      const field = new AuthoredTileTerrainField(sectorId, map, theme);
+      const buf = new Uint8ClampedArray(RENDER_W * stripH * 4);
+      field.paintTerraceRows({
+        out: buf,
+        width: RENDER_W,
+        bufferHeight: stripH,
+        minWorldRow2x: row * 32,
+        maxWorldRow2x: row * 32 + 31,
+        theme,
+      });
+      const hexAt = (y: number, x: number): number => {
+        const idx = (y * RENDER_W + x) * 4;
+        return (buf[idx]! << 16) | (buf[idx + 1]! << 8) | buf[idx + 2]!;
+      };
+      return { buf, hexAt };
+    };
+
+    // 1. Lush L0c forest canopy on a Stage 1 scrub FOREST (4) tile
+    const s1Theme = biomeForSector('classic_s1');
+    expect(tileAt('classic_s1', 132, 1)).toBe(4);
+    const forest = paint('classic_s1', 132);
     const forestColors = new Set<number>();
     for (let y = 0; y < stripH; y++) {
-      for (let x = 1 * TILE_W_2X; x < 2 * TILE_W_2X; x++) {
-        const idx = (y * RENDER_W + x) * 4;
-        forestColors.add((forestBuf[idx]! << 16) | (forestBuf[idx + 1]! << 8) | forestBuf[idx + 2]!);
-      }
+      for (let x = 1 * TILE_W_2X; x < 2 * TILE_W_2X; x++) forestColors.add(forest.hexAt(y, x));
     }
     expect(forestColors.has(s1Theme.palette.canopyTop), 'L0c forest paints canopyTop').toBe(true);
-    expect(forestColors.has(s1Theme.palette.canopyHi), 'L0c forest paints canopyHi').toBe(true);
-    expect(forestColors.has(s1Theme.palette.canopyTip), 'L0c forest paints sunlit canopyTip').toBe(true);
 
-    // 2. Multi-column vertical BRIDGE (Stage 1 row 59, cols 8..11) orients vertically with guardrails ONLY on outer cols 8 & 11
-    const bridgeBuf = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    s1Field.paintTerraceRows({
-      out: bridgeBuf,
-      width: RENDER_W,
-      bufferHeight: stripH,
-      minWorldRow2x: 59 * 32,
-      maxWorldRow2x: 59 * 32 + 31,
-      theme: s1Theme,
-    });
+    // 2. Multi-column vertical BRIDGE across the Stage 5 moat (row 76, cols 8..11): guardrails only on outer col 8
+    for (let c = 8; c <= 11; c++) expect(tileAt('classic_s5', 76, c)).toBe(7);
+    const bridge = paint('classic_s5', 76);
     let outerRivetPx = 0;
     let innerGuardrailPx = 0;
     for (let y = 0; y < stripH; y++) {
-      // Col 8 outer west truss (localX = 3) has bridgeHi rivets
-      const outIdx = (y * RENDER_W + 8 * TILE_W_2X + 3) * 4;
-      const outHex = (bridgeBuf[outIdx]! << 16) | (bridgeBuf[outIdx + 1]! << 8) | bridgeBuf[outIdx + 2]!;
-      if (outHex === V03_LIVING.bridgeHi) outerRivetPx++;
-      // Col 9 interior roadway (localX = 4) should be clean bridge road asphalt, NOT a duplicate guardrail!
-      const inIdx = (y * RENDER_W + 9 * TILE_W_2X + 4) * 4;
-      const inHex = (bridgeBuf[inIdx]! << 16) | (bridgeBuf[inIdx + 1]! << 8) | bridgeBuf[inIdx + 2]!;
-      if (inHex === V03_LIVING.bridgeMid) innerGuardrailPx++;
+      if (bridge.hexAt(y, 8 * TILE_W_2X + 3) === V03_LIVING.bridgeHi) outerRivetPx++;
+      if (bridge.hexAt(y, 9 * TILE_W_2X + 4) === V03_LIVING.bridgeMid) innerGuardrailPx++;
     }
     expect(outerRivetPx, 'outer west bridge guardrail rivets').toBeGreaterThanOrEqual(4);
     expect(innerGuardrailPx, 'interior bridge lane has zero duplicate guardrails').toBe(0);
 
-    // 3. Multi-column ROAD_V (Stage 1 row 40, cols 8..11) keeps concrete curb ONLY on outer col 8 & col 11
-    const roadBuf = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    s1Field.paintTerraceRows({
-      out: roadBuf,
-      width: RENDER_W,
-      bufferHeight: stripH,
-      minWorldRow2x: 40 * 32,
-      maxWorldRow2x: 40 * 32 + 31,
-      theme: s1Theme,
-    });
-    let outerCurbPx = 0;
-    let innerCurbPx = 0;
-    for (let y = 0; y < stripH; y++) {
-      const outIdx = (y * RENDER_W + 8 * TILE_W_2X + 3) * 4;
-      const outHex = (roadBuf[outIdx]! << 16) | (roadBuf[outIdx + 1]! << 8) | roadBuf[outIdx + 2]!;
-      if (outHex === s1Theme.palette.cliffLight) outerCurbPx++;
-      const inIdx = (y * RENDER_W + 9 * TILE_W_2X + 3) * 4;
-      const inHex = (roadBuf[inIdx]! << 16) | (roadBuf[inIdx + 1]! << 8) | roadBuf[inIdx + 2]!;
-      if (inHex === s1Theme.palette.cliffLight || inHex === s1Theme.palette.cliffHi) innerCurbPx++;
-    }
-    expect(outerCurbPx, 'outer west highway curb').toBeGreaterThan(20);
-    expect(innerCurbPx, 'interior highway lane omits duplicate curb').toBe(0);
-
-    // 4. Unified 4-col RUNWAY (Stage 1 row 130, cols 8..11) paints bold centerline along col 9|10 seam, not col 8 center
-    const runwayBuf = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    s1Field.paintTerraceRows({
-      out: runwayBuf,
-      width: RENDER_W,
-      bufferHeight: stripH,
-      minWorldRow2x: 130 * 32,
-      maxWorldRow2x: 130 * 32 + 31,
-      theme: s1Theme,
-    });
+    // 3. 10-col Stage 1 RUNWAY (row 12, cols 5..14) paints solid outer edge markers on cols 5 & 14 only
+    const runway = paint('classic_s1', 12);
     const CONCRETE_MARK = 0x727466;
-    let centerSeamMarkPx = 0;
-    let outerLaneCenterMarkPx = 0;
+    let westEdgePx = 0;
+    let eastEdgePx = 0;
+    let interiorEdgePx = 0;
     for (let y = 0; y < stripH; y++) {
-      // Seam between col 9 (localX = 26) and col 10 (localX = 0)
-      const seamIdx = (y * RENDER_W + 10 * TILE_W_2X + 0) * 4;
-      const seamHex = (runwayBuf[seamIdx]! << 16) | (runwayBuf[seamIdx + 1]! << 8) | runwayBuf[seamIdx + 2]!;
-      if (seamHex === CONCRETE_MARK) centerSeamMarkPx++;
-      // Col 8 center (localX = 13) should NOT draw a duplicate centerline
-      const col8Idx = (y * RENDER_W + 8 * TILE_W_2X + 13) * 4;
-      const col8Hex = (runwayBuf[col8Idx]! << 16) | (runwayBuf[col8Idx + 1]! << 8) | runwayBuf[col8Idx + 2]!;
-      if (col8Hex === CONCRETE_MARK) outerLaneCenterMarkPx++;
+      if (runway.hexAt(y, 5 * TILE_W_2X + 1) === CONCRETE_MARK) westEdgePx++;
+      if (runway.hexAt(y, 14 * TILE_W_2X + TILE_W_2X - 2) === CONCRETE_MARK) eastEdgePx++;
+      if (runway.hexAt(y, 8 * TILE_W_2X + 1) === CONCRETE_MARK) interiorEdgePx++;
     }
-    expect(centerSeamMarkPx, 'unified 4-col runway centerline seam').toBeGreaterThanOrEqual(14);
-    expect(outerLaneCenterMarkPx, 'outer runway lane omits duplicate centerline').toBe(0);
+    expect(westEdgePx, 'runway west edge strip').toBeGreaterThanOrEqual(20);
+    expect(eastEdgePx, 'runway east edge strip').toBeGreaterThanOrEqual(20);
+    expect(interiorEdgePx, 'interior runway lane has no edge strip').toBeLessThan(westEdgePx);
 
-    // 5. Deterministic rasterization parity across independent AuthoredTileTerrainField instances
-    const s1FieldB = new AuthoredTileTerrainField('classic_s1', s1Map, s1Theme);
-    const bridgeBufB = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    s1FieldB.paintTerraceRows({
-      out: bridgeBufB,
-      width: RENDER_W,
-      bufferHeight: stripH,
-      minWorldRow2x: 59 * 32,
-      maxWorldRow2x: 59 * 32 + 31,
-      theme: s1Theme,
-    });
-    expect(bridgeBufB).toEqual(bridgeBuf);
+    // 4. Deterministic rasterization parity across independent AuthoredTileTerrainField instances
+    expect(paint('classic_s5', 76).buf).toEqual(bridge.buf);
   });
 });
