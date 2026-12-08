@@ -32,6 +32,8 @@ interface StageExpect {
   readonly landmarks: { readonly min: number; readonly max: number; readonly types: number };
   /** worldRow2x of a 160-row band that crosses several materials (runtime blit test). */
   readonly blitRow2x: number;
+  /** w3: landmark types that stand wholly on open water (on a shoal) instead of touching semantic land. */
+  readonly seaLandmarks?: readonly string[];
 }
 
 const STAGES: readonly StageExpect[] = [
@@ -49,6 +51,23 @@ const STAGES: readonly StageExpect[] = [
     ],
     landmarks: { min: 10, max: 14, types: 6 },
     blitRow2x: 3200, // crosses the coast north of the forest
+  },
+  // w3: Classic Stage 3 (tropical archipelago, tools/tilegen/stage/configs/classic_s3.mjs + seaLagoon.mjs)
+  {
+    sectorId: 'classic_s3',
+    palette: 'assets/palettes/classic_s3.json',
+    subPalettes: ['sea', 'vegetation', 'ground'],
+    landmarkPack: 'assets/sprites/classic_s3-landmarks',
+    hashes: [
+      '3fa15afe95489cdc5aed46812ca9102e35e63a4616ef911f22dfe20a578cf4fb',
+      '6f9cc0994c9ad4967ba279bc17e17cfe671729b91de84af57681dc6f621b54ad',
+      '5a558e2f29b8fef7f6a9173bd1ad97bb3028dc40b30aad57f3ea104ba7431cde',
+      '1f38574a5219cb40398801f45484a38adb75bab908c25aadfa60a4153c740493',
+      '9842f6b89757cda31da217a0c2c922f0031b56123dd9e873c526c127b4276016',
+    ],
+    landmarks: { min: 10, max: 14, types: 6 },
+    blitRow2x: 4060, // crosses the first island's south coast (lagoon, surf, beach, jungle)
+    seaLandmarks: ['rock_stacks', 'lighthouse_rock', 'sea_fort_ruin', 'beached_wreck'],
   },
 ];
 
@@ -118,7 +137,8 @@ describe('stage tile kit registry', () => {
 
   it('stages without a kit keep the legacy terrain with the flag on', () => {
     vi.stubGlobal('location', { search: '?v8art=1' });
-    const field = getTerrainFieldForSector('classic_s3', CLASSIC_TILEMAPS.classic_s3);
+    // w3: classic_s3 has a kit now; classic_s7 has none in this wave
+    const field = getTerrainFieldForSector('classic_s7', CLASSIC_TILEMAPS.classic_s7);
     expect(field).toBeInstanceOf(AuthoredTileTerrainField);
     expect(field).not.toBeInstanceOf(StageTileField);
   });
@@ -294,7 +314,8 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
         for (let y = l.y - l.h + 1; y <= l.y; y += 2) for (let x = l.x; x < l.x + l.w; x += 2) {
           if (y >= 0 && y < SEM.rows * 16 && x >= 0 && x < 270) land ||= !semIsWater(semKind(y >> 4, Math.min(19, Math.floor(x / COL_W))));
         }
-        expect(land, l.id).toBe(true);
+        // w3: sea set-pieces (rock stacks, lighthouse rock, ...) stand on open water instead
+        if (!st.seaLandmarks?.includes(l.id.slice('v8_landmark_'.length))) expect(land, l.id).toBe(true);
       }
     });
 

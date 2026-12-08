@@ -31,7 +31,7 @@ const mod = (a, n) => ((a % n) + n) % n;
 // (column mod 4, dash mod 2), so the pattern repeats exactly every 48 px; the 4 variants differ only in which dashes
 // carry a 2 px crest tick (D4, rarely D5), placed away from the block edge.
 // Frames: crest ticks slide 0,1,2,1 px down their dash (a slow ping-pong drift); nothing else moves, so no shimmer.
-function weaveA(x, y, f, variant) {
+export function weaveA(x, y, f, variant) {
   const a = x - Math.floor(y / 2);
   const c = Math.floor(a / 6);
   const u = mod(a, 6);
@@ -64,7 +64,7 @@ const shelfOf = (deep) => (x, y, f, variant) => {
 };
 const shelfA = shelfOf(weaveA);
 
-const DARKER = { D0: 'SH', D1: 'D0', D2: 'D1', D3: 'D2', D4: 'D3' };
+export const DARKER = { D0: 'SH', D1: 'D0', D2: 'D1', D3: 'D2', D4: 'D3' };
 const SHADE = { SH: 'SH', D0: 'SH', D1: 'SH', D2: 'D0', D3: 'D1', D4: 'D2', D5: 'D3', H0: 'D2', H1: 'D3', H2: 'D3' };
 const REEF = { D3: 'H0', H0: 'H1', H1: 'H2', H2: 'F0' };
 
@@ -195,8 +195,11 @@ function weaveC(x, y, f, variant) {
 
 export const CANDIDATES = { A: { deep: weaveA, shelf: shelfA }, B: { deep: weaveB, shelf: shelfOf(weaveB) }, C: { deep: weaveC, shelf: shelfOf(weaveC) } };
 
-/** zone × variant × frame × PAT × PAT palette codes (`roles`: sea role -> palette code). */
-export function buildPatterns(roles, candidate = 'A') {
+/**
+ * zone × variant × frame × PAT × PAT palette codes (`roles`: sea role -> palette code). `zones` (optional, a stage's
+ * sea layers, e.g. seaLagoon.mjs): { [zone index]: (x, y, f, variant) -> role } replacing that zone's motif.
+ */
+export function buildPatterns(roles, candidate = 'A', zones = null) {
   const { deep, shelf } = CANDIDATES[candidate];
   const out = new Uint8Array(SEA_ZONES * VARIANTS * SEA_FRAMES * PAT * PAT);
   const zoneFn = [
@@ -209,6 +212,7 @@ export function buildPatterns(roles, candidate = 'A') {
     (x, y) => (((x + y) & 1) === 0 ? 'F0' : 'H1'),
     (x, y) => ((x & 1) === 0 && ((x >> 1) + y) % 2 === 0 ? 'F0' : 'H1'),
   ];
+  if (zones) for (const [z, fn] of Object.entries(zones)) zoneFn[Number(z)] = fn;
   for (let z = 0; z < SEA_ZONES; z++) for (let v = 0; v < VARIANTS; v++) for (let f = 0; f < SEA_FRAMES; f++) {
     const o = ((z * VARIANTS + v) * SEA_FRAMES + f) * PAT * PAT;
     for (let y = 0; y < PAT; y++) for (let x = 0; x < PAT; x++) {
@@ -225,12 +229,12 @@ export function buildPatterns(roles, candidate = 'A') {
  * edge (1/2 then 1/4 foam), e = L + 2 the dark under-line, beyond that the shelf: a 2-4 px band lapping 2 px.
  */
 export const LAP_LEVEL = [1, 2, 3, 2];
-export function buildLut(SEA, lapLevel = LAP_LEVEL) {
+export function buildLut(SEA, lapLevel = LAP_LEVEL, underline = SEA.D3) {
   const lut = new Int16Array(SPECIAL_COUNT * 4);
   for (let z = 0; z < SEA_ZONES; z++) for (let f = 0; f < 4; f++) lut[z * 4 + f] = -z - 1;
   for (let e = 0; e < FOAM_STEPS; e++) for (let f = 0; f < 4; f++) {
     const L = lapLevel[f];
-    lut[(SEA_FOAM - SPECIAL_BASE + e) * 4 + f] = e < L - 1 ? SEA.F1 : e === L - 1 ? SEA.F0 : e === L || e === L + 1 ? -SEA_ZONE.FOAM_EDGE - 1 - (e - L) : e === L + 2 ? SEA.D3 : -SEA_ZONE.SHELF - 1;
+    lut[(SEA_FOAM - SPECIAL_BASE + e) * 4 + f] = e < L - 1 ? SEA.F1 : e === L - 1 ? SEA.F0 : e === L || e === L + 1 ? -SEA_ZONE.FOAM_EDGE - 1 - (e - L) : e === L + 2 ? underline : -SEA_ZONE.SHELF - 1;
   }
   [SEA.D4, SEA.F0, SEA.D4, SEA.D3].forEach((c, f) => { lut[(SEA_LAP - SPECIAL_BASE) * 4 + f] = c; });
   return lut;
@@ -286,7 +290,7 @@ const bayer = (x, y) => (BAYER4[(mod(y, 4) << 2) | mod(x, 4)] + 0.5) / 16;
  * to the other class (radius 3) and re-threshold. Only sand and water pixels may flip, never within 3 px of quay or
  * paving, never a `locked` pixel (semantic cell centres). New sand takes the sand body colour; the wet band follows.
  */
-function smoothCoast(sea, codes, quay, locked, W, H) {
+export function smoothCoast(sea, codes, quay, locked, W, H) {
   const { isSeaCode } = sea;
   const { isSand, fill } = sea.beach;
   const N = W * H;
@@ -326,6 +330,8 @@ function smoothCoast(sea, codes, quay, locked, W, H) {
   }
   return flips;
 }
+
+export const bayerAt = bayer;
 
 export function paintSea(sea, codes, quay, W, H, opts = {}) {
   const { isSeaCode } = sea;
@@ -443,6 +449,9 @@ export function paintSea(sea, codes, quay, W, H, opts = {}) {
  *   beach      { isSand(code), fill (code for new sand), wet: [near, far] } - sand that may flip to water / get wet
  *   coast      paintSea options: shelfMin 19, shelfSpan 12 (shelf width px), foamR 3.6, darkT 0.67, reefT 0.8
  *   lapLevel   foam lap level per frame (default [1, 2, 3, 2]); glint: three roles (default D4, D5, F1)
+ *   layers     optional stage sea layers replacing parts of the above (Classic Stage 3: `lagoonLayers()` in
+ *              seaLagoon.mjs): { zones (buildPatterns motif overrides), foamUnderline (role), paint(sea, codes, quay,
+ *              W, H, opts) (coast pass) }. Absent: the Stage 2 sea, unchanged.
  */
 export function createSea(style) {
   const roles = style.roles;
@@ -453,9 +462,9 @@ export function createSea(style) {
   const sea = {
     style, roles, CODE, isSeaCode, waterCodes: [lo, hi], beach: style.beach,
     glint: (style.glint ?? ['D4', 'D5', 'F1']).map((r) => roles[r]),
-    patterns: (candidate = style.weave ?? 'A') => buildPatterns(roles, candidate),
-    lut: () => buildLut(roles, style.lapLevel ?? LAP_LEVEL),
-    paint: (codes, quay, W, H, opts = {}) => paintSea(sea, codes, quay, W, H, { ...style.coast, ...opts }),
+    patterns: (candidate = style.weave ?? 'A') => buildPatterns(roles, candidate, style.layers?.zones),
+    lut: () => buildLut(roles, style.lapLevel ?? LAP_LEVEL, roles[style.layers?.foamUnderline ?? 'D3']),
+    paint: (codes, quay, W, H, opts = {}) => (style.layers?.paint ?? paintSea)(sea, codes, quay, W, H, { ...style.coast, ...opts }),
   };
   return sea;
 }

@@ -9,7 +9,7 @@ import { encodePng, scaleNearest } from '../../gfx/png.mjs';
 import { LATTICE_COLS, MAP_COLS, ORIGIN_X, ORIGIN_Y, SEA_FRAMES, SPECIAL_BASE, SPECIAL_COUNT, TILE, forEachGlint, locatePixel, resolveSea } from '../../../src/render/terrain/stageTiles/geometry.ts';
 import { loadStagePalette } from '../palette.mjs';
 import { loadKit } from './kit.mjs';
-import { FIELD_W, allowedPairs, deriveMaterials, hash, pairKey, readSemanticGrid, semIsWater, semanticCentres, smoothKinds } from './lattice.mjs';
+import { FIELD_W, allowedPairs, deriveMaterials, hash, pairKey, readSemanticGrid, semAt, semIsWater, semanticCentres, smoothKinds } from './lattice.mjs';
 import { placeLandmarks } from './landmarks.mjs';
 import { CODE, PAT, VARIANTS, createSea } from './sea.mjs';
 import { at, inT } from './tileops.mjs';
@@ -190,7 +190,9 @@ export function assembleStage(root, mod, opts = {}) {
     const px = Math.floor(ce.x) - ORIGIN_X, R = Math.floor(ce.y) + 8;
     for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (R + dy >= 0 && R + dy < RH && px + dx >= 0 && px + dx < RW) locked[(R + dy) * RW + px + dx] = 1;
   }
-  const seaStats = sea.paint(raster, quay, RW, RH, { locked });
+  // stage sea layers may read the semantic grid (shallow kind 1) and the placed set-pieces; Stage 2's pass ignores both
+  const semKindAt = (px, R) => semAt(sem, Math.max(0, Math.min(FIELD_W - 1, px - 1)), R - 8);
+  const seaStats = sea.paint(raster, quay, RW, RH, { locked, landmarks, semKindAt });
   const landStats = cfg.landPass ? cfg.landPass(raster, RW, RH, { landmarks, mats, sea }) : {};
   const outTiles = [];
   const outNames = [];
