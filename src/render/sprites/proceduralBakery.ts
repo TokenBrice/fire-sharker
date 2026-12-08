@@ -74,6 +74,31 @@ import {
   BOSS_S6_THRUSTER_SIZE_2X,
   bakeBossS6Sprites2x,
 } from './bakery/bossS6';
+import {
+  CLASSIC_BOSS_SPRITE_IDS,
+  CLASSIC_C2_BOSS_SPRITE_IDS,
+  CLASSIC_C3_BOSS_SPRITE_IDS,
+  CLASSIC_C4_BOSS_SPRITE_IDS,
+  CLASSIC_C5_BOSS_SPRITE_IDS,
+  CLASSIC_C6_BOSS_SPRITE_IDS,
+  CLASSIC_C7_BOSS_SPRITE_IDS,
+  CLASSIC_C8_BOSS_SPRITE_IDS,
+  CLASSIC_C9_BOSS_SPRITE_IDS,
+  CLASSIC_C10_BOSS_SPRITE_IDS,
+  CLASSIC_S1_MINIBOSS_SPRITE_IDS,
+  bakeAllClassicBossSprites2x,
+  bakeClassicBossC2Sprites2x,
+  bakeClassicBossC3Sprites2x,
+  bakeClassicBossC4Sprites2x,
+  bakeClassicBossC5Sprites2x,
+  bakeClassicBossC6Sprites2x,
+  bakeClassicBossC7Sprites2x,
+  bakeClassicBossC8Sprites2x,
+  bakeClassicBossC9Sprites2x,
+  bakeClassicBossC10Sprites2x,
+  bakeClassicS1MiniBossSprites2x,
+  type ClassicBossSpriteId,
+} from './bakery/classicBosses';
 import { bakeEnemySprites2x } from './bakery/enemies';
 import { bakeSector2Enemies2x, bakeSector3Enemies2x, bakeSector4Enemies2x } from './bakery/enemiesS2S4';
 import { bakeSector5Enemies2x, bakeSector6Enemies2x } from './bakery/enemiesS5S6';
@@ -131,6 +156,17 @@ export {
   BOSS_S6_HULL_SIZE_2X,
   BOSS_S6_SCAR_SIZE_2X,
   BOSS_S6_THRUSTER_SIZE_2X,
+  CLASSIC_BOSS_SPRITE_IDS,
+  CLASSIC_C2_BOSS_SPRITE_IDS,
+  CLASSIC_C3_BOSS_SPRITE_IDS,
+  CLASSIC_C4_BOSS_SPRITE_IDS,
+  CLASSIC_C5_BOSS_SPRITE_IDS,
+  CLASSIC_C6_BOSS_SPRITE_IDS,
+  CLASSIC_C7_BOSS_SPRITE_IDS,
+  CLASSIC_C8_BOSS_SPRITE_IDS,
+  CLASSIC_C9_BOSS_SPRITE_IDS,
+  CLASSIC_C10_BOSS_SPRITE_IDS,
+  CLASSIC_S1_MINIBOSS_SPRITE_IDS,
   HEAVY_CRUISER_TURRET_SOCKETS_2X,
   HEAVY_LANDSHIP_TURRET_SOCKETS_2X,
   HEAVY_SPRITE_IDS,
@@ -138,6 +174,7 @@ export {
   HEAVY_TURRET_PIVOT_2X,
   airframeSpriteId,
   bakeAirframeLivery2x,
+  bakeAllClassicBossSprites2x,
   bankSideScale,
   paintAirframe,
   type AirframePropulsionSpec,
@@ -147,6 +184,7 @@ export {
   type BankIdx,
   type BankSuffix,
   type BankTransform,
+  type ClassicBossSpriteId,
   type HeavySpriteId,
   type PilotIndex,
 };
@@ -685,7 +723,7 @@ export const CORE_SPRITE_IDS = [
   'boss_pip_dead',
 ] as const;
 
-/** Canonical full sprite manifest (Core + Sectors 1–6 + Fallback Tiles). */
+/** Canonical full Core+Sectors 1–6+Fallback sprite manifest (partitioned for palette audits). */
 export const SPRITE_IDS = [
   ...CORE_SPRITE_IDS,
   ...SECTOR_1_SPRITE_IDS,
@@ -697,6 +735,12 @@ export const SPRITE_IDS = [
   ...FALLBACK_TILE_SPRITE_IDS,
 ] as const;
 
+/** Extended full sprite manifest including all Classic Fire Shark Stage 1–10 boss & mini-boss sprites. */
+export const ALL_SPRITE_IDS = [
+  ...SPRITE_IDS,
+  ...CLASSIC_BOSS_SPRITE_IDS,
+] as const;
+
 export type CoreSpriteId = (typeof CORE_SPRITE_IDS)[number];
 export type Sector1SpriteId = (typeof SECTOR_1_SPRITE_IDS)[number];
 export type Sector2SpriteId = (typeof SECTOR_2_SPRITE_IDS)[number];
@@ -705,7 +749,7 @@ export type Sector4SpriteId = (typeof SECTOR_4_SPRITE_IDS)[number];
 export type Sector5SpriteId = (typeof SECTOR_5_SPRITE_IDS)[number];
 export type Sector6SpriteId = (typeof SECTOR_6_SPRITE_IDS)[number];
 export type FallbackTileSpriteId = (typeof FALLBACK_TILE_SPRITE_IDS)[number];
-export type SpriteId = (typeof SPRITE_IDS)[number];
+export type SpriteId = (typeof ALL_SPRITE_IDS)[number];
 
 export const CORE_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(CORE_SPRITE_IDS);
 export const SECTOR_1_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SECTOR_1_SPRITE_IDS);
@@ -715,6 +759,7 @@ export const SECTOR_4_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SECTO
 export const SECTOR_5_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SECTOR_5_SPRITE_IDS);
 export const SECTOR_6_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SECTOR_6_SPRITE_IDS);
 export const FALLBACK_TILE_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(FALLBACK_TILE_SPRITE_IDS);
+export const CLASSIC_BOSS_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(CLASSIC_BOSS_SPRITE_IDS);
 
 const CORE_ENEMY_IDS: ReadonlySet<string> = new Set<string>([
   'enemy_fuel_depot',
@@ -1060,6 +1105,270 @@ function bakeSector6Pack(opts: { readonly includeNormals: boolean }): Map<Sprite
   return out;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Dedicated Classic 10-Stage Sector Packs (`classic_s1`..`classic_s10`, 1024×512)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const CLASSIC_S1_SHARED_EXTRAS: readonly SpriteId[] = [
+  'enemy_infantry',
+  'enemy_infantry_1',
+  'enemy_supply_convoy',
+  'husk_convoy',
+  'train_loco',
+  'train_flatcar_0',
+  'train_flatcar_1',
+  'enemy_desert_bunker_closed',
+  'enemy_desert_bunker_half',
+  'enemy_desert_bunker_open',
+  'enemy_desert_convoy',
+  'enemy_dune_skimmer',
+  'enemy_mirage_ace',
+  'enemy_rocket_battery',
+  'enemy_rocket_battery_pod',
+  'husk_desert_bunker',
+  'husk_desert_convoy',
+  'prop_s4_ruin_0',
+  'prop_s4_ruin_1',
+];
+
+const CLASSIC_S2_SHARED_EXTRAS: readonly SpriteId[] = [
+  'enemy_infantry',
+  'enemy_infantry_1',
+  'enemy_supply_convoy',
+  'husk_convoy',
+  'enemy_desert_bunker_closed',
+  'enemy_desert_bunker_half',
+  'enemy_desert_bunker_open',
+  'enemy_desert_convoy',
+  'enemy_dune_skimmer',
+  'enemy_mirage_ace',
+  'enemy_rocket_battery',
+  'enemy_rocket_battery_pod',
+  'husk_desert_bunker',
+  'husk_desert_convoy',
+  'prop_s4_ruin_0',
+  'prop_s4_ruin_1',
+];
+
+const CLASSIC_NAVAL_EXTRAS: readonly SpriteId[] = [
+  'enemy_sea_convoy',
+  'enemy_torpedo_bomber',
+  'enemy_coastal_battery',
+  'enemy_coastal_battery_gun',
+  'enemy_carrier_ace',
+  'husk_coastal_battery',
+  's2_wave_glint_0',
+  's2_wave_glint_1',
+  'prop_rock_0',
+  'prop_rock_1',
+];
+
+const CLASSIC_RAIL_EXTRAS: readonly SpriteId[] = [
+  'enemy_rail_locomotive',
+  'enemy_rail_flak_car',
+  'enemy_rail_flak_turret',
+  'enemy_rail_cannon_car',
+  'enemy_rail_cannon_turret',
+  'enemy_heavy_crawler',
+  'enemy_heavy_crawler_turret',
+  'enemy_slag_minelayer',
+  'enemy_foundry_interceptor',
+  'husk_rail_car',
+  'husk_heavy_crawler',
+  'prop_s3_gantry_0',
+  'prop_s3_gantry_1',
+  'prop_s3_vat_0',
+  'prop_s3_vat_1',
+];
+
+const CLASSIC_S5_SHARED_EXTRAS: readonly SpriteId[] = [
+  'enemy_infantry',
+  'enemy_infantry_1',
+  'enemy_supply_convoy',
+  'husk_convoy',
+  'train_loco',
+  'train_flatcar_0',
+  'train_flatcar_1',
+  'enemy_coastal_battery',
+  'enemy_coastal_battery_gun',
+  'enemy_carrier_ace',
+  'enemy_torpedo_bomber',
+  'husk_coastal_battery',
+];
+
+const CLASSIC_S6_SHARED_EXTRAS: readonly SpriteId[] = [
+  'enemy_desert_bunker_closed',
+  'enemy_desert_bunker_half',
+  'enemy_desert_bunker_open',
+  'enemy_desert_convoy',
+  'enemy_dune_skimmer',
+  'enemy_mirage_ace',
+  'enemy_rocket_battery',
+  'enemy_rocket_battery_pod',
+  'husk_desert_bunker',
+  'husk_desert_convoy',
+  'prop_s4_ruin_0',
+  'prop_s4_ruin_1',
+  's2_wave_glint_0',
+  's2_wave_glint_1',
+  'prop_rock_0',
+  'prop_rock_1',
+];
+
+const CLASSIC_S8_SHARED_EXTRAS: readonly SpriteId[] = [
+  ...CLASSIC_NAVAL_EXTRAS,
+  'prop_s3_gantry_0',
+  'prop_s3_gantry_1',
+  'prop_s3_vat_0',
+  'prop_s3_vat_1',
+];
+
+const CLASSIC_ARCTIC_EXTRAS: readonly SpriteId[] = [
+  'enemy_radar_spire',
+  'enemy_turret_grid_node',
+  'enemy_turret_grid_node_gun',
+  'enemy_cryo_interceptor',
+  'enemy_glacier_gunship',
+  'enemy_cryo_mine_drone',
+  'husk_radar_spire',
+  'husk_turret_grid',
+  'prop_s5_ice_spire_0',
+  'prop_s5_ice_spire_1',
+  'prop_s5_ice_spire_shatter',
+];
+
+const CLASSIC_CITADEL_EXTRAS: readonly SpriteId[] = [
+  'enemy_sky_frigate',
+  'enemy_citadel_flak_turret',
+  'enemy_citadel_flak_turret_gun',
+  'enemy_aegis_ace',
+  'enemy_citadel_rail_drone',
+  'husk_citadel_flak',
+  'prop_s6_pylon_0',
+  'prop_s6_pylon_1',
+  'prop_s6_arch_0',
+  'prop_s6_arch_1',
+];
+
+function collectClassicSectorPack(
+  label: string,
+  ids: readonly SpriteId[],
+  sources: readonly Map<string, BakedSprite2x>[],
+): Map<SpriteId, RawBakedSprite> {
+  const merged = new Map<string, BakedSprite2x>();
+  for (const map of sources) {
+    for (const [k, v] of map) merged.set(k, v);
+  }
+  const out = new Map<SpriteId, RawBakedSprite>();
+  for (const id of ids) {
+    const raw = merged.get(id);
+    if (!raw) throw new Error(`proceduralBakery: missing ${label} sprite '${id}'`);
+    out.set(id, { ...raw, id });
+  }
+  return out;
+}
+
+function bakeClassicS1Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  return collectClassicSectorPack('classic_s1', [...CLASSIC_S1_MINIBOSS_SPRITE_IDS, ...CLASSIC_S1_SHARED_EXTRAS], [
+    bakeClassicS1MiniBossSprites2x({ includeNormals }),
+    bakeEnemySprites2x({ includeNormals, onlyIds: SECTOR_1_ENEMY_IDS }),
+    bakeTerrainAndFxSprites2x({ includeNormals, includeFallbackTiles: false, onlyIds: SECTOR_1_TERRAIN_IDS }),
+    bakeSector4Enemies2x({ includeNormals }),
+    bakeSector4Props2x({ includeNormals }),
+  ]);
+}
+
+function bakeClassicS2Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  return collectClassicSectorPack('classic_s2', [...CLASSIC_C2_BOSS_SPRITE_IDS, ...CLASSIC_S2_SHARED_EXTRAS], [
+    bakeClassicBossC2Sprites2x({ includeNormals }),
+    bakeEnemySprites2x({ includeNormals, onlyIds: SECTOR_1_ENEMY_IDS }),
+    bakeTerrainAndFxSprites2x({ includeNormals, includeFallbackTiles: false, onlyIds: SECTOR_1_TERRAIN_IDS }),
+    bakeSector4Enemies2x({ includeNormals }),
+    bakeSector4Props2x({ includeNormals }),
+  ]);
+}
+
+function bakeClassicS3Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  return collectClassicSectorPack('classic_s3', [...CLASSIC_C3_BOSS_SPRITE_IDS, ...CLASSIC_NAVAL_EXTRAS], [
+    bakeClassicBossC3Sprites2x({ includeNormals }),
+    bakeSector2Enemies2x({ includeNormals }),
+    bakeTerrainAndFxSprites2x({ includeNormals: false, includeFallbackTiles: false, onlyIds: SECTOR_2_TERRAIN_IDS }),
+    bakeSector2Props2x({ includeNormals }),
+  ]);
+}
+
+function bakeClassicS4Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  return collectClassicSectorPack('classic_s4', [...CLASSIC_C4_BOSS_SPRITE_IDS, ...CLASSIC_RAIL_EXTRAS], [
+    bakeClassicBossC4Sprites2x({ includeNormals }),
+    bakeSector3Enemies2x({ includeNormals }),
+    bakeSector3Props2x({ includeNormals }),
+  ]);
+}
+
+function bakeClassicS5Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  return collectClassicSectorPack('classic_s5', [...CLASSIC_C5_BOSS_SPRITE_IDS, ...CLASSIC_S5_SHARED_EXTRAS], [
+    bakeClassicBossC5Sprites2x({ includeNormals }),
+    bakeEnemySprites2x({ includeNormals, onlyIds: SECTOR_1_ENEMY_IDS }),
+    bakeTerrainAndFxSprites2x({ includeNormals, includeFallbackTiles: false, onlyIds: SECTOR_1_TERRAIN_IDS }),
+    bakeSector2Enemies2x({ includeNormals }),
+  ]);
+}
+
+function bakeClassicS6Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  return collectClassicSectorPack('classic_s6', [...CLASSIC_C6_BOSS_SPRITE_IDS, ...CLASSIC_S6_SHARED_EXTRAS], [
+    bakeClassicBossC6Sprites2x({ includeNormals }),
+    bakeSector4Enemies2x({ includeNormals }),
+    bakeSector4Props2x({ includeNormals }),
+    bakeTerrainAndFxSprites2x({ includeNormals: false, includeFallbackTiles: false, onlyIds: SECTOR_2_TERRAIN_IDS }),
+    bakeSector2Props2x({ includeNormals }),
+  ]);
+}
+
+function bakeClassicS7Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  return collectClassicSectorPack('classic_s7', [...CLASSIC_C7_BOSS_SPRITE_IDS, ...CLASSIC_NAVAL_EXTRAS], [
+    bakeClassicBossC7Sprites2x({ includeNormals }),
+    bakeSector2Enemies2x({ includeNormals }),
+    bakeTerrainAndFxSprites2x({ includeNormals: false, includeFallbackTiles: false, onlyIds: SECTOR_2_TERRAIN_IDS }),
+    bakeSector2Props2x({ includeNormals }),
+  ]);
+}
+
+function bakeClassicS8Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  return collectClassicSectorPack('classic_s8', [...CLASSIC_C8_BOSS_SPRITE_IDS, ...CLASSIC_S8_SHARED_EXTRAS], [
+    bakeClassicBossC8Sprites2x({ includeNormals }),
+    bakeSector2Enemies2x({ includeNormals }),
+    bakeTerrainAndFxSprites2x({ includeNormals: false, includeFallbackTiles: false, onlyIds: SECTOR_2_TERRAIN_IDS }),
+    bakeSector2Props2x({ includeNormals }),
+    bakeSector3Props2x({ includeNormals }),
+  ]);
+}
+
+function bakeClassicS9Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  return collectClassicSectorPack('classic_s9', [...CLASSIC_C9_BOSS_SPRITE_IDS, ...CLASSIC_ARCTIC_EXTRAS], [
+    bakeClassicBossC9Sprites2x({ includeNormals }),
+    bakeSector5Enemies2x({ includeNormals }),
+    bakeSector5Props2x({ includeNormals }),
+  ]);
+}
+
+function bakeClassicS10Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts.includeNormals;
+  return collectClassicSectorPack('classic_s10', [...CLASSIC_C10_BOSS_SPRITE_IDS, ...CLASSIC_CITADEL_EXTRAS], [
+    bakeClassicBossC10Sprites2x({ includeNormals }),
+    bakeSector6Enemies2x({ includeNormals }),
+    bakeSector6Props2x({ includeNormals }),
+  ]);
+}
+
 const BUILTIN_SECTOR_PACK_BAKERS: ReadonlyMap<string, SectorPackBaker> = new Map<string, SectorPackBaker>([
   ['sec_1_emerald_foothills', bakeSector1Pack],
   ['sec_2_azure_armada', bakeSector2Pack],
@@ -1068,6 +1377,16 @@ const BUILTIN_SECTOR_PACK_BAKERS: ReadonlyMap<string, SectorPackBaker> = new Map
   ['sec_5_frostbound_perimeter', bakeSector5Pack],
   ['sec_5_frostbound', bakeSector5Pack],
   ['sec_6_sky_citadel', bakeSector6Pack],
+  ['classic_s1', bakeClassicS1Pack],
+  ['classic_s2', bakeClassicS2Pack],
+  ['classic_s3', bakeClassicS3Pack],
+  ['classic_s4', bakeClassicS4Pack],
+  ['classic_s5', bakeClassicS5Pack],
+  ['classic_s6', bakeClassicS6Pack],
+  ['classic_s7', bakeClassicS7Pack],
+  ['classic_s8', bakeClassicS8Pack],
+  ['classic_s9', bakeClassicS9Pack],
+  ['classic_s10', bakeClassicS10Pack],
 ]);
 
 const SECTOR_PACK_BAKERS = new Map<string, SectorPackBaker>(BUILTIN_SECTOR_PACK_BAKERS);
@@ -1173,6 +1492,7 @@ function buildAllSprites(includeNormals: boolean): Map<SpriteId, RawBakedSprite>
     bakeSector5Enemies2x({ includeNormals }),
     bakeBossS6Sprites2x({ includeNormals }),
     bakeSector6Enemies2x({ includeNormals }),
+    bakeAllClassicBossSprites2x({ includeNormals }),
     bakeWeaponSprites2x(),
     bakeSharedPalmProps2x({ includeNormals }),
     bakeSector2Props2x({ includeNormals }),
@@ -1186,7 +1506,7 @@ function buildAllSprites(includeNormals: boolean): Map<SpriteId, RawBakedSprite>
     for (const [k, v] of map) merged.set(k, v);
   }
   const out = new Map<SpriteId, RawBakedSprite>();
-  for (const id of SPRITE_IDS) {
+  for (const id of ALL_SPRITE_IDS) {
     const raw = merged.get(id);
     if (!raw) throw new Error(`proceduralBakery: missing 2× sprite '${id}'`);
     out.set(id, { ...raw, id });
@@ -1255,13 +1575,16 @@ export function bakeSprite(id: SpriteId, opts?: { readonly includeNormals?: bool
 export function bakeProceduralSprites(opts?: {
   readonly includeNormals?: boolean;
   readonly includeFallbackTiles?: boolean;
+  readonly includeClassic?: boolean;
 }): Map<SpriteId, RawBakedSprite> {
   const includeNormals = opts?.includeNormals ?? true;
   const includeFallbackTiles = opts?.includeFallbackTiles ?? true;
+  const includeClassic = opts?.includeClassic ?? false;
   const src = includeNormals ? cachedFullSprites() : cachedMetaSprites();
   const out = new Map<SpriteId, RawBakedSprite>();
   for (const [id, s] of src) {
     if (!includeFallbackTiles && FALLBACK_TILE_SPRITE_ID_SET.has(id)) continue;
+    if (!includeClassic && CLASSIC_BOSS_SPRITE_ID_SET.has(id)) continue;
     out.set(id, {
       ...s,
       rgba: new Uint8ClampedArray(s.rgba),
