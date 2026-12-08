@@ -21,7 +21,7 @@ import { stepWorld } from '@sim/step';
 import { cloneWorldState, computeStateHash, restoreWorldState, type WorldState } from '@sim/state/world';
 import { openSectorRefitOffer } from '@sim/systems/progression';
 import { describe, expect, it } from 'vitest';
-import { GOLDEN_SECTOR_HASHES, generateSectorGoldenReplayJson } from './bots/campaignBots';
+import { GOLDEN_CLASSIC_STAGE_HASHES, GOLDEN_SECTOR_HASHES, generateSectorGoldenReplayJson } from './bots/campaignBots';
 import {
   GOLDEN_REPLAY_SEED,
   LOW_HOLD_MIN_Y_FX,
@@ -432,17 +432,34 @@ describe('v0.7 Sector 1 timing gate', () => {
     expect(flameLow.world.economy.bankedRewards.clearedBossIds).toEqual([]);
   });
 
-  // Wave 3.1A's v0.7 cut-over (PlayerState v6, combatStats, Refit Bay, ReplayFileV4) moved every trajectory, so the
-  // v0.6 hashes below are stale on `v07/p3-integration`. Golden Re-Freeze #1 (Wave 3.3, after it strips the legacy
-  // fields from `BASE_CONTENT` and `CONTENT_HASH` settles) un-skips this test and locks the contracted hashes.
-  it.skip('v0.7 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES (re-frozen in Wave 3.3)', () => {
+  // Golden Re-Freeze #1 (Wave 3.3): the contracted v0.7 `CONTENT_HASH` / `SIM_SCHEMA_VERSION = 6` / `ReplayFileV4`
+  // trajectories, generated twice per sector for byte-exact repeatability before the frozen comparison.
+  it('v0.7 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES (Golden Re-Freeze #1)', () => {
     const actual: Record<string, number> = {};
     for (const sectorId of CONTENT_REGISTRY.sectorOrder) {
-      const replayA = decodeReplayJson(generateSectorGoldenReplayJson(sectorId));
-      const replayB = decodeReplayJson(generateSectorGoldenReplayJson(sectorId));
-      expect(replayA.finalStateHash, `${sectorId} cross-run repeatability`).toBe(replayB.finalStateHash);
-      actual[sectorId] = replayA.finalStateHash;
+      const jsonA = generateSectorGoldenReplayJson(sectorId);
+      const jsonB = generateSectorGoldenReplayJson(sectorId);
+      expect(jsonA, `${sectorId} byte-exact cross-run repeatability`).toBe(jsonB);
+      actual[sectorId] = decodeReplayJson(jsonA).finalStateHash;
     }
+    expect(Object.keys(actual)).toHaveLength(6);
     expect(actual).toEqual(GOLDEN_SECTOR_HASHES);
+  });
+
+  it('v0.7 Node golden Classic stage hashes match frozen GOLDEN_CLASSIC_STAGE_HASHES (Golden Re-Freeze #1)', { timeout: 120_000 }, () => {
+    const order = CONTENT_REGISTRY.classicSectorOrder ?? [];
+    expect(order).toHaveLength(10);
+    const actual: Record<string, number> = {};
+    for (const stageId of order) {
+      const jsonA = generateSectorGoldenReplayJson(stageId);
+      const jsonB = generateSectorGoldenReplayJson(stageId);
+      expect(jsonA, `${stageId} byte-exact cross-run repeatability`).toBe(jsonB);
+      const replay = decodeReplayJson(jsonA);
+      expect(replay.launchSpec.startSectorId, stageId).toBe(stageId);
+      expect(replay.launchSpec.campaignMode, stageId).toBe('classic');
+      expect(replay.inputs.length, `${stageId} flew the full golden window`).toBeGreaterThan(0);
+      actual[stageId] = replay.finalStateHash;
+    }
+    expect(actual).toEqual(GOLDEN_CLASSIC_STAGE_HASHES);
   });
 });

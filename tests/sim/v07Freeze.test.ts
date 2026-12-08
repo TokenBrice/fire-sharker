@@ -1,115 +1,97 @@
 /**
- * Fire Sharker v0.7 — Phase 0 Seat 0A Freeze Pins (`G-golden-frozen` + `G-quarantine`).
+ * Fire Sharker v0.7 — Golden Re-Freeze #1 Pins (Wave 3.3 CONTRACT, `G-golden-frozen` + `G-quarantine`).
  *
- * Pins the exact `v07-base` invariants so every later wave changes them deliberately:
- *   - `CONTENT_HASH` literal (re-derived from the live `BASE_CONTENT` tables at the pin commit),
- *   - `SIM_SCHEMA_VERSION === 5`, `ReplayFileV3.formatVersion === 3` (type literal + runtime codecs),
- *   - every skip / todo / fixme in `tests/` is title-keyed in `tests/QUARANTINE.md`, zero `.only` modifiers.
- * Wave 3.3 (Golden Re-Freeze #1) flips the schema pins to v6 / v4 and clears the ledger.
+ * Pins the exact contracted v0.7 invariants so every later wave changes them deliberately:
+ *   - `CONTENT_HASH` literal (re-derived from the live contracted `BASE_CONTENT` tables at the re-freeze commit),
+ *   - `SIM_SCHEMA_VERSION === 6`, `REPLAY_FORMAT_VERSION === 4` / `ReplayFileV4.formatVersion === 4`
+ *     (type literal + recorder + runtime codecs),
+ *   - every skip / todo / fixme in `tests/` is title-keyed in `tests/QUARANTINE.md`, zero `.only` modifiers,
+ *     and the ledger holds ZERO rows from Golden Re-Freeze #1 onward.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CONTENT_HASH, CONTENT_REGISTRY, computeContentHash } from '@content/registry';
-import type { PilotLoadout } from '@content/saveTypes';
-import { DEFAULT_RUN_RULES } from '@content/types';
-import { SIM_SCHEMA_VERSION } from '@sim/constants';
-import { ReplayRecorder, decodeReplayBinary, decodeReplayJson, encodeReplayBinary, encodeReplayJson, type ReplayFileV3 } from '@sim/replay';
+import { REPLAY_FORMAT_VERSION, SIM_SCHEMA_VERSION } from '@sim/constants';
+import {
+  ReplayRecorder,
+  decodeReplayBinary,
+  decodeReplayJson,
+  encodeReplayBinary,
+  encodeReplayJson,
+  replayHeaderFromLaunchSpec,
+  type ReplayFileV4,
+} from '@sim/replay';
 import { createWorldState } from '@sim/state/world';
-import { resolvePlayerLoadout } from '@sim/systems/progression';
+import { createV07WorldInit, launchSpecFromWorldInit } from './bots/campaignBots';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TESTS_DIR = path.join(ROOT, 'tests');
 const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
 
+/** Golden Re-Freeze #1: the contracted v0.7 `CONTENT_HASH` (Wave 3.3, `v07/p3h-contract`). */
+const CONTENT_HASH_V07_REFREEZE_1 = 3_719_429_459;
+
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */
 /* ------------------------------------------------------------------ */
 
-describe('v0.7 Freeze — v07-base invariants (G-golden-frozen)', () => {
-  it('pins CONTENT_HASH to the exact v07-base literal and re-derives it from the live BASE_CONTENT tables', () => {
-    // Read once at runtime from v07-base (`8df9def`, tag `v07-base` @ `18de4a9`) and frozen as a literal.
-    expect(CONTENT_HASH).toBe(1_023_470_040);
+describe('v0.7 Freeze — Golden Re-Freeze #1 invariants (G-golden-frozen)', () => {
+  it('pins CONTENT_HASH to the exact contracted v0.7 literal and re-derives it from the live BASE_CONTENT tables', () => {
+    expect(CONTENT_HASH).toBe(CONTENT_HASH_V07_REFREEZE_1);
     expect(CONTENT_REGISTRY.contentHash).toBe(CONTENT_HASH);
     const { contentHash: _omitted, ...base } = CONTENT_REGISTRY;
     expect(computeContentHash(base)).toBe(CONTENT_HASH);
     // Hashing the registry WITH its own contentHash key must never reproduce the pin (no self-reference).
     expect(computeContentHash(CONTENT_REGISTRY)).not.toBe(CONTENT_HASH);
+    // The contracted registry binds zero retired legacy tables.
+    for (const retired of ['airframes', 'evolutions', 'modules', 'blueprints', 'retrofits']) {
+      expect(CONTENT_REGISTRY, retired).not.toHaveProperty(retired);
+    }
   });
 
-  it('pins SIM_SCHEMA_VERSION === 5 at the type level and on a freshly created world', () => {
-    const schemaType: 5 = SIM_SCHEMA_VERSION;
-    expect(schemaType).toBe(5);
-    const loadout = resolvePlayerLoadout(LOADOUT, CONTENT_REGISTRY);
-    const world = createWorldState({
-      contentHash: CONTENT_HASH,
-      runSeed: 1,
-      mode: 'solo',
-      sectorId: 'sec_1_emerald_foothills',
-      sectorIndex: 0,
-      loadouts: [loadout, null],
-      startWeaponLevel: 1,
-      initialAutofire: [false, false],
-      initialRerolls: 0,
-    });
-    expect(world.schemaVersion).toBe(5);
+  it('pins SIM_SCHEMA_VERSION === 6 at the type level and on a freshly created world', () => {
+    const schemaType: 6 = SIM_SCHEMA_VERSION;
+    expect(schemaType).toBe(6);
+    const world = createWorldState(createV07WorldInit({ seed: 1, sectorId: 'sec_1_emerald_foothills' }));
+    expect(world.schemaVersion).toBe(6);
   });
 
-  it('pins ReplayFileV3.formatVersion === 3 (type literal, recorder, binary + JSON codecs reject everything else)', () => {
-    const formatType: ReplayFileV3['formatVersion'] = 3;
-    expect(formatType).toBe(3);
+  it('pins ReplayFileV4.formatVersion === 4 (type literal, recorder, binary + JSON codecs reject everything else)', () => {
+    const formatType: ReplayFileV4['formatVersion'] = 4;
+    const constType: 4 = REPLAY_FORMAT_VERSION;
+    expect(formatType).toBe(4);
+    expect(constType).toBe(4);
     const replay = recordReplay();
-    expect(replay.formatVersion).toBe(3);
-    expect(replay.simSchemaVersion).toBe(5);
+    expect(replay.formatVersion).toBe(4);
+    expect(replay.simSchemaVersion).toBe(6);
+    expect(replay.contentHash).toBe(CONTENT_HASH);
 
     const bytes = encodeReplayBinary(replay);
     expect([...bytes.slice(0, 4)]).toEqual([0x46, 0x53, 0x48, 0x4b]); // 'FSHK' magic, then u16 formatVersion
-    expect(bytes[4]).toBe(3);
+    expect(bytes[4]).toBe(4);
     expect(bytes[5]).toBe(0);
     const roundTrip = decodeReplayBinary(bytes);
-    expect(roundTrip.formatVersion).toBe(3);
-    expect(decodeReplayJson(encodeReplayJson(replay)).formatVersion).toBe(3);
+    expect(roundTrip.formatVersion).toBe(4);
+    expect(decodeReplayJson(encodeReplayJson(replay)).formatVersion).toBe(4);
 
     const tampered = new Uint8Array(bytes);
-    tampered[4] = 4;
-    expect(() => decodeReplayBinary(tampered)).toThrow('FSHK: unsupported format version 4');
-    tampered[4] = 2;
-    expect(() => decodeReplayBinary(tampered)).toThrow('FSHK: ReplayFileV2 is unsupported (expected format version 3)');
-    expect(() => decodeReplayJson(JSON.stringify({ ...replay, formatVersion: 4 }))).toThrow('decodeReplayJson: not a ReplayFileV3');
-    expect(() => decodeReplayJson(JSON.stringify({ ...replay, formatVersion: 1 }))).toThrow(
-      'decodeReplayJson: ReplayFileV1 is unsupported; expected ReplayFileV3 (formatVersion: 3)',
-    );
+    tampered[4] = 5;
+    expect(() => decodeReplayBinary(tampered)).toThrow('FSHK: unsupported format version 5');
+    for (const legacy of [1, 2, 3]) {
+      tampered[4] = legacy;
+      expect(() => decodeReplayBinary(tampered)).toThrow(`FSHK: ReplayFileV${legacy} is unsupported (expected format version 4)`);
+      expect(() => decodeReplayJson(JSON.stringify({ ...replay, formatVersion: legacy }))).toThrow(
+        `decodeReplayJson: formatVersion ${legacy} is unsupported; expected ReplayFileV4 (formatVersion: 4)`,
+      );
+    }
   });
 });
 
-const LOADOUT: PilotLoadout = {
-  airframeId: 'chassis_balanced',
-  primaryWeaponId: 'wpn_spread',
-  primaryEvolutionId: null,
-  secondaryWeaponId: null,
-  secondaryEvolutionId: null,
-  modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
-};
-
-function recordReplay(): ReplayFileV3 {
-  const loadout = resolvePlayerLoadout(LOADOUT, CONTENT_REGISTRY);
-  const recorder = new ReplayRecorder({
-    simSchemaVersion: SIM_SCHEMA_VERSION,
-    contentHash: CONTENT_HASH,
-    runSeed: 7,
-    mode: 'solo',
-    sectorStart: 'sec_1_emerald_foothills',
-    finalSectorIndex: 0,
-    startSegmentIndex: 0,
-    practicePhase: 1,
-    rules: DEFAULT_RUN_RULES,
-    startWeaponLevel: 1,
-    initialAutofire: [false, false],
-    initialRerolls: 0,
-    alreadyUnlockedBlueprints: [],
-    loadouts: [loadout, null],
-  });
+function recordReplay(): ReplayFileV4 {
+  const init = createV07WorldInit({ seed: 7, sectorId: 'sec_1_emerald_foothills' });
+  const recorder = new ReplayRecorder(replayHeaderFromLaunchSpec(launchSpecFromWorldInit(init), CONTENT_HASH));
   recorder.recordTick(0, 0);
   return recorder.finalize(0);
 }
@@ -230,7 +212,6 @@ describe('G-quarantine — every skip/todo/fixme in tests/ is title-keyed in tes
   });
 
   it('every quarantined call site matches an exact ledger title (no untitled or unledgered skips)', () => {
-    expect(scan.callSites.length).toBeGreaterThan(0);
     expect(new Set(scan.callSites.map((c) => c.title)).size).toBe(scan.callSites.length);
     for (const call of scan.callSites) {
       expect(titles, `${call.kind} at ${call.file}:${call.line}`).toContain(call.title);
@@ -244,10 +225,8 @@ describe('G-quarantine — every skip/todo/fixme in tests/ is title-keyed in tes
     expect(titles.filter((t) => !live.has(t))).toEqual([]);
   });
 
-  it('on v07-base the ledger holds exactly the Wave 3.0 contentHashCoverage row', () => {
-    expect(scan.callSites.map((c) => [c.file, c.kind, c.title])).toEqual([
-      ['tests/content/contentHashCoverage.test.ts', 'skip', 'v0.7 BASE_CONTENT hashes every sim-imported content table including flightPaths and threatRanks'],
-    ]);
-    expect(titles).toEqual(['v0.7 BASE_CONTENT hashes every sim-imported content table including flightPaths and threatRanks']);
+  it('Golden Re-Freeze #1 cleared the ledger: ZERO quarantined call sites and ZERO ledger rows', () => {
+    expect(scan.callSites.map((c) => [c.file, c.kind, c.title])).toEqual([]);
+    expect(titles).toEqual([]);
   });
 });
