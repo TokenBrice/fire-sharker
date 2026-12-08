@@ -5,9 +5,11 @@
 // raster coast pass. Everything stage-specific is data in S3_WATER_STYLE (tone ramps by role, pattern and coast
 // parameters), so a generalised stage pipeline can take this module as "a water style" instead of hard-coding Stage 2.
 //
-// Reuse: `hash` / `valueNoise` (tools/tilegen/s2/lattice.mjs) and `distanceField` (tools/tilegen/s2/sea.mjs) are
-// imported. The Stage 2 weave itself (weaveA in sea.mjs) is not exported and is tied to the Stage 2 palette, so the
-// basket weave is re-implemented compactly here with its geometry as parameters.
+// One implementation (w3): the deep basket weave is the stage pipeline's (`weaveA`, tools/tilegen/stage/sea.mjs) and
+// the lagoon / coral / sandbar motifs live in tools/tilegen/stage/seaLagoon.mjs, which the game's Stage 3 tileset is
+// built with (`water.layers: lagoonLayers()` in tools/tilegen/stage/configs/classic_s3.mjs). This module keeps the k3
+// parameters, the water sheet (assets/tiles/classic_s3/water.png, a review sheet the runtime does not read) and
+// `paintWater`, the mock compositor's coast pass (the in-game pass is `paintLagoonSea` in seaLagoon.mjs).
 //
 // Zones (pattern blocks):
 //   deep    dark saturated cobalt-teal basket weave (SH, D0-D3 body, D4 crest ticks drifting 0/1/2/1 px, D5 rare glint)
@@ -22,8 +24,9 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hash, valueNoise } from '../../tilegen/s2/lattice.mjs';
-import { distanceField } from '../../tilegen/s2/sea.mjs';
+import { hash, valueNoise } from '../../tilegen/stage/lattice.mjs';
+import { distanceField, weaveA } from '../../tilegen/stage/sea.mjs';
+import { coralMotif, lagoonRipple as lagoonRippleP, sandbarMotif as sandbarMotifP } from '../../tilegen/stage/seaLagoon.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 export const S3_PALETTE_PATH = 'assets/palettes/classic_s3.json';
@@ -44,9 +47,7 @@ export const S3_WATER_STYLE = {
   frames: 4,
   frameTicks: 10,
   zones: ['deep', 'dark', 'shadow', 'lagoon', 'reef', 'bar'],
-  // Basket weave on a sheared lattice: a = x - floor(y / shear), colW px columns, dashes `dash` rows long in a
-  // `period`-row cycle, neighbouring columns offset half a period. Crest ticks drift `drift[f]` px down their dash.
-  weave: { colW: 6, shear: 2, period: 12, dash: [6, 7], tickRate: 0.42, glintRate: 0.18, drift: [0, 1, 2, 1] },
+  // The deep weave is the pipeline's weave A (6 px sheared columns, 12-row dash period, crest drift 0/1/2/1).
   // Lagoon: faint periodic Worley net (cells x cells per block, `keep` of the strands survive, nodes wobble by
   // `wobble[f]` px) plus pale ripple dashes on a staggered dashCell x dashRow lattice (dashRate of the slots).
   ripple: { cells: 4, line: 0.9, keep: 0.75, warp: 1.6, wobble: [[0, 0], [1, 0], [1, 1], [0, 1]], dashCell: 12, dashRow: 6, dashRate: 0.42 },
@@ -71,162 +72,15 @@ const ST = S3_WATER_STYLE;
 
 // ── 1. Pattern motifs (role per pixel, block-local x, y in [0, pat)) ────────────────────────────────────────────────
 
-/** Deep basket weave (re-implementation of the Stage 2 weave with parameters). Repeats exactly every 48 px. */
-export function deepWeave(x, y, f, variant) {
-  const { colW, shear, period, dash, tickRate, glintRate, drift } = ST.weave;
-  const P = ST.pat;
-  const a = x - Math.floor(y / shear);
-  const c = Math.floor(a / colW);
-  const u = mod(a, colW);
-  const yy = y + c * colW;
-  const v = mod(yy, period);
-  const d = Math.floor(yy / period);
-  const cls = mod(c, 4) * 2 + mod(d, 2);
-  const len = dash[0] + (hash(cls, 0, 31) < 0.5 ? dash[1] - dash[0] : 0);
-  const v2 = (v + period / 2) % period;
-  if (u <= 1) {
-    if (v < len) {
-      const tick = variant >= 0 && hash(cls, variant, 37) < tickRate && x >= 2 && x < P - 2 && y >= 2 && y < P - 3;
-      const head = drift[f] + 1;
-      if (tick && v === head) return u === 0 && hash(cls, variant, 39) < glintRate ? 'D5' : 'D4';
-      if (tick && v === head + 1 && u === 0) return 'D4';
-      return v < 3 ? 'D3' : v < len - 1 && u === 0 ? 'D3' : 'D2';
-    }
-    return u === 0 ? 'D1' : 'D2';
-  }
-  if (u === 2) return v <= len ? 'D0' : 'D1';
-  if (u === 3) return v2 < len ? 'D0' : 'D2';
-  if (u === 4) return v2 < len ? 'D1' : 'D2';
-  return v2 < len ? 'D0' : 'D1';
-}
+/** Deep basket weave: the stage pipeline's weave A (Stage 2 geometry; tick 0.4, glint 0.2 of ticks). */
+export const deepWeave = (x, y, f, variant) => weaveA(x, y, f, variant);
 
-/** Value noise whose lattice wraps every pattern block (so blocks tile seamlessly). */
-function periodicNoise(x, y, cell, salt) {
-  const n = ST.pat / cell;
-  const fi = x / cell, fj = y / cell;
-  const i0 = Math.floor(fi), j0 = Math.floor(fj);
-  const s = (t) => t * t * (3 - 2 * t);
-  const u = s(fi - i0), v = s(fj - j0);
-  const h = (i, j) => hash(mod(i, n), mod(j, n), salt);
-  const a = h(i0, j0), b = h(i0 + 1, j0), c = h(i0, j0 + 1), d = h(i0 + 1, j0 + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-
-/** Periodic sway (whole sine periods per block) so warped coordinates stay 48-periodic. */
-const sway = (t, k, amp, ph) => amp * Math.sin((2 * Math.PI * (k * t)) / ST.pat + ph);
-
-/** Periodic Worley distances (F1, F2, F3) on a warped grid; only interior nodes depend on the variant. */
-function rippleDist(x, y, f, variant) {
-  const { cells, wobble, warp } = ST.ripple;
-  const P = ST.pat;
-  const cs = P / cells;
-  // domain warp: wavy strands instead of straight Voronoi walls (periodic, so blocks still tile)
-  const xw = x + sway(y, 2, warp, 0.7) + sway(y, 3, warp * 0.5, 2.1);
-  const yw = y + sway(x, 2, warp, 1.9) + sway(x, 1, warp * 0.6, 0.3);
-  const ci = Math.floor(xw / cs), cj = Math.floor(yw / cs);
-  const ds = [Infinity, Infinity, Infinity];
-  for (let oj = -1; oj <= 1; oj++) for (let oi = -1; oi <= 1; oi++) {
-    const gi = ci + oi, gj = cj + oj;
-    const wi = mod(gi, cells), wj = mod(gj, cells);
-    const inner = wi > 0 && wj > 0 && wi < cells - 1 && wj < cells - 1;
-    const salt = inner ? 211 + variant * 13 : 211;
-    const moves = hash(wi, wj, 303) < 0.5; // only half the nodes wobble: calm, no shimmer
-    const [wx, wy] = moves ? wobble[f] : [0, 0];
-    const sx = hash(wi, wj, 301) < 0.5 ? -1 : 1, sy = hash(wi, wj, 302) < 0.5 ? -1 : 1;
-    const span = cs - 4;
-    const px = gi * cs + 2 + hash(wi, wj, salt) * span + sx * wx;
-    const py = gj * cs + 2 + hash(wi, wj, salt + 50) * span + sy * wy;
-    const dd = Math.hypot((xw - px) * 0.85, (yw - py) * 1.15);
-    if (dd < ds[0]) { ds[2] = ds[1]; ds[1] = ds[0]; ds[0] = dd; } else if (dd < ds[1]) { ds[2] = ds[1]; ds[1] = dd; } else if (dd < ds[2]) ds[2] = dd;
-  }
-  return ds;
-}
-/**
- * Calm lagoon: a faint caustic net one step darker than the jade body (L1 on L2) for texture, plus sparse pale ripple
- * dashes (L3, 2-5 px, with an L1 underline on their lower-right) on a staggered 12 x 6 lattice. Half the net nodes
- * wobble 1 px and half the dashes slide 1 px sideways over the 4 frames: calm, no shimmer.
- */
-export function lagoonRipple(x, y, f, variant) {
-  const P = ST.pat;
-  const { dashCell: cw, dashRow: rh, dashRate } = ST.ripple;
-  const dashAt = (xx, yy) => {
-    const r = Math.floor(yy / rh);
-    if (mod(yy, rh) !== 0) return false;
-    const shift = mod(r, 2) * (cw / 2);
-    const c = Math.floor((xx - shift) / cw);
-    const wc = mod(c, P / cw), wr = mod(r, P / rh);
-    const border = wc === 0 || wr === 0 || wc === P / cw - 1 || wr === P / rh - 1;
-    const salt = border ? 700 : 700 + variant * 5;
-    if (hash(wc, wr, salt) >= dashRate) return false;
-    const len = 2 + Math.floor(hash(wc, wr, salt + 1) * 4);
-    const slide = hash(wc, wr, salt + 2) < 0.5 ? [0, 1, 1, 0][f] : 0;
-    const x0 = c * cw + shift + 2 + Math.floor(hash(wc, wr, salt + 3) * (cw - len - 3)) + slide;
-    return xx >= x0 && xx < x0 + len;
-  };
-  if (dashAt(x, y)) return 'L3';
-  if (dashAt(x - 1, y - 1)) return 'L1';
-  const [a, b2] = rippleDist(x + 0.5, y + 0.5, f, variant);
-  if (b2 - a < ST.ripple.line) {
-    const edge = x < 4 || y < 4 || x >= P - 4 || y >= P - 4;
-    if (periodicNoise(x, y, 8, edge ? 401 : 401 + variant) <= ST.ripple.keep) return 'L1';
-  }
-  return 'L2';
-}
-
-/** Coral heads under shallow water. Static (frames identical); heads in border cells do not depend on the variant. */
-export function reefMotif(x, y, _f, variant) {
-  const { cell, rMin, rMax, lobeRate } = ST.reef;
-  const P = ST.pat;
-  const n = P / cell;
-  const ci = Math.floor(x / cell), cj = Math.floor(y / cell);
-  let best = null, second = Infinity;
-  for (let oj = -1; oj <= 1; oj++) for (let oi = -1; oi <= 1; oi++) {
-    const gi = ci + oi, gj = cj + oj;
-    const wi = mod(gi, n), wj = mod(gj, n);
-    const border = wi === 0 || wj === 0 || wi === n - 1 || wj === n - 1;
-    const salt = border ? 500 : 500 + variant * 7;
-    if (hash(wi, wj, salt + 9) < 0.12) continue; // some cells empty: sand gaps
-    const h = hash(wi, wj, salt + 3);
-    const r = rMin + h * h * (rMax - rMin);
-    const cx0 = gi * cell + hash(wi, wj, salt) * cell, cy0 = gj * cell + hash(wi, wj, salt + 1) * cell;
-    const lobes = [[cx0, cy0, r]];
-    const nl = hash(wi, wj, salt + 4) < lobeRate ? 1 + Math.floor(hash(wi, wj, salt + 6) * 2) : 0;
-    for (let k = 0; k < nl; k++) {
-      const ang = hash(wi, wj, salt + 5 + k * 11) * Math.PI * 2;
-      lobes.push([cx0 + Math.cos(ang) * r * 0.95, cy0 + Math.sin(ang) * r * 0.95, r * (0.55 + 0.25 * hash(wi, wj, salt + 7 + k))]);
-    }
-    for (const [cx, cy, rr] of lobes) {
-      const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
-      const q = Math.hypot(dx, dy) - rr;
-      if (!best || q < best.q) { if (best) second = Math.min(second, best.q); best = { q, dx, dy, rr, big: r }; } else second = Math.min(second, q);
-    }
-  }
-  const { q, dx, dy, rr, big } = best;
-  if (q < 0) {
-    if (second < 0 && Math.abs(q - second) < 0.7) return 'R0'; // crease where two heads meet
-    const lit = -(dx + dy) / (rr * 1.414);
-    // brain-coral ridge: a dark ring half-way in on the larger heads' shadow side
-    if (big > 2.6 && Math.abs(q + rr * 0.5) < 0.5 && lit < 0.2) return 'R1';
-    if (lit > 0.5 && q < -0.4) return 'R3';
-    if (lit > -0.1) return 'R2';
-    if (q > -1.1) return 'R0';
-    return 'R1';
-  }
-  // floor: dark gap, deepened by the head's shadow on its lower-right, pale sand where no head is near
-  if (q < 1.8 && dx + dy > 0) return 'SH';
-  if (q > 2.6) return periodicNoise(x, y, 12, 610) > 0.5 ? 'L1' : 'R0';
-  return 'R0';
-}
-
-/** Sandbar under shallow water: pale B0 body with sparse broken B1 ripple lines (slow sway). Static. */
-export function sandbarMotif(x, y) {
-  const { step, sway, waveLen } = ST.bar;
-  const yy = y + Math.round(sway * Math.sin((2 * Math.PI * x) / waveLen) + sway * 0.6 * Math.sin((2 * Math.PI * 2 * x) / waveLen + 1));
-  const m = mod(yy, step);
-  const seg = periodicNoise(x, Math.floor(yy / step) * step, 12, 620) < 0.55;
-  if (m === 0 && seg) return 'B1';
-  return 'B0';
-}
+/** Calm lagoon ripple (tools/tilegen/stage/seaLagoon.mjs) with the k3 parameters. */
+export const lagoonRipple = (x, y, f, variant) => lagoonRippleP(x, y, f, variant, ST);
+/** Coral heads under shallow water (static). */
+export const reefMotif = (x, y, f, variant) => coralMotif(x, y, f, variant, ST);
+/** Sandbar under shallow water (static). */
+export const sandbarMotif = (x, y) => sandbarMotifP(x, y, 0, 0, ST);
 
 const ZONE_FN = {
   deep: (x, y, f, v) => deepWeave(x, y, f, v),

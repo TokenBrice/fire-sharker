@@ -20,7 +20,8 @@ export function readGroundSpawns(root, { file, from, to }) {
 
 /**
  * `cfg` (a config's `landmarks`): { pack (dir with manifest.json), spritePrefix, rules: { <type>: { on: [material ids],
- * landRows?: 'bottom' | 'centre' } }, spawns: { file, from, to }, window = 360, start = 40, clear = [22, 26] }.
+ * landRows?: 'bottom' | 'centre', sea?: true (all on open water), seaClear?: px } }, spawns: { file, from, to },
+ * window = 360, start = 40, clear = [22, 26], xScore?(centreX, type, windowY) (default 0.1 x distance to the field centre) }.
  * `waterMaterial`: the open-water material id. Returns { landmarks, pack, packImg }.
  */
 export function placeLandmarks(root, cfg, mats, stageH, waterMaterial) {
@@ -49,9 +50,13 @@ export function placeLandmarks(root, cfg, mats, stageH, waterMaterial) {
     }
     if (rule.landRows === 'bottom' && water < body * 0.5) return false;
     if (rule.landRows === 'centre' && (m0(s, x0, yTop) === waterMaterial || water < body * 0.08)) return false;
-    if (!rule.landRows && water) return false;
+    if (rule.sea) { // a sea piece: every body pixel on open water, at least `seaClear` px from any land vertex
+      if (land) return false;
+      const c = rule.seaClear ?? 0;
+      for (const [dx, dy] of [[-c, c], [s.w + c, c], [-c, -s.h - c], [s.w + c, -s.h - c], [s.w / 2, c], [s.w / 2, -s.h - c], [-c, -s.h / 2], [s.w + c, -s.h / 2]]) if (matAtPx(x0 + dx, yTop + dy) !== waterMaterial) return false;
+    } else if (!rule.landRows && water) return false;
     for (const sp of spawns) if (Math.abs(sp.x - (x0 + s.w / 2)) < s.w / 2 + clearX && Math.abs(sp.y - (yTop - s.h / 2)) < s.h / 2 + clearY) return false;
-    return land > 0;
+    return rule.sea ? body > 0 : land > 0;
   }
   const landmarks = [];
   const used = new Map();
@@ -62,7 +67,7 @@ export function placeLandmarks(root, cfg, mats, stageH, waterMaterial) {
     for (const s of lmTypes) {
       for (let yTop = w0 + s.h; yTop < Math.min(stageH - 8, w0 + WINDOW); yTop += 2) {
         for (let x0 = 2; x0 + s.w <= FIELD_W - 2; x0 += 2) {
-          const score = Math.abs(yTop - s.h / 2 - centreY) * 0.6 + 0.1 * Math.abs(x0 + s.w / 2 - FIELD_W / 2) + 160 * (used.get(s.type) ?? 0);
+          const score = Math.abs(yTop - s.h / 2 - centreY) * 0.6 + (cfg.xScore ? cfg.xScore(x0 + s.w / 2, s.type, w0) : 0.1 * Math.abs(x0 + s.w / 2 - FIELD_W / 2)) + 160 * (used.get(s.type) ?? 0);
           if (best && score >= best.score) continue;
           if (!fits(s, x0, yTop)) continue;
           best = { s, x: x0, y: yTop, score };

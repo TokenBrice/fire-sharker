@@ -145,6 +145,21 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
     },
     options: { animateSea: false, glints: false },
   },
+  // w3: Classic Stage 3 (tropical archipelago): woven sea with the lagoon layers (tools/tilegen/stage/seaLagoon.mjs);
+  // the animated sea overlay repaints every water pixel (weave crest drift, lagoon ripple, surf lap) and keeps glints.
+  {
+    sectorId: 'classic_s3',
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/classic_s3/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/classic_s3.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_s3_',
+      imageUrl: new URL('../../../../assets/sprites/classic_s3-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/classic_s3-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 10, glints: true, glintCell: 44, glintChance: 36 },
+  },
 ];
 
 /** A registered kit with its options resolved. */

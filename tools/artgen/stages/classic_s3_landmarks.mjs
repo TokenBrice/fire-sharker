@@ -13,7 +13,7 @@ import { readPng, writePng } from '../../gfx/png.mjs';
 import { addHardCastShadow, buildPaletteEntries, cleanImage, hexToRgb } from '../clean.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { K3_RAW } from './classic_s3_pixellab.mjs';
-import { hash, valueNoise } from '../../tilegen/s2/lattice.mjs';
+import { hash, valueNoise } from '../../tilegen/stage/lattice.mjs';
 
 const P = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/classic_s3.json'), 'utf8'));
 const K = P.shared.black;

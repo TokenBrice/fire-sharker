@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
-import { hash, valueNoise } from '../../tilegen/s2/lattice.mjs';
-import { distanceField } from '../../tilegen/s2/sea.mjs';
+import { hash, valueNoise } from '../../tilegen/stage/lattice.mjs';
+import { distanceField } from '../../tilegen/stage/sea.mjs';
 import { applyRoles, hexRgb, KIND, paintWater, ROLE_HEX } from './classic_s3_water.mjs';
 
 const OUT = process.argv[2] ?? join(REPO_ROOT, 'agents/graphics-review/rollout/k3');
