@@ -64,6 +64,10 @@ const CONTROL_PERIOD = 32;
 const SILENCE = 1e-5;
 const MUSIC_HEADROOM = 0.42;
 const SFX_HEADROOM = 0.5;
+/** Extra headroom trim for Classic YM2612 fallback patches (`classic_fm_*`) so 6-ch FM + PSG never saturates. */
+export const CLASSIC_FM_HEADROOM = 0.72;
+/** Default linear output gain for direct SN76489 PSG3 noise (`psgNoise`) in Classic fallback mode. */
+export const CLASSIC_PSG_DEFAULT_GAIN = 0.3;
 
 const SINE_SIZE = 4096;
 const SINE = new Float64Array(SINE_SIZE + 1);
@@ -453,7 +457,7 @@ export class FmSynthCore {
               : ctrl !== undefined
                 ? sn76489NoiseDivider(ctrl)
                 : CLASSIC_PSG_DEFAULT_DIVIDER;
-        this.applyPsgNoise(msg.att, divider, periodic, msg.gain ?? 0.42, msg.pan ?? 0);
+        this.applyPsgNoise(msg.att, divider, periodic, msg.gain ?? CLASSIC_PSG_DEFAULT_GAIN, msg.pan ?? 0);
         return;
       }
       case 'sfxTrigger':
@@ -643,7 +647,8 @@ export class FmSynthCore {
         op.configure(patch.ops[k as 0 | 1 | 2 | 3], sr);
         op.keyOn();
       }
-      const g = vel * patch.gain * (ALG_GAIN[patch.alg] ?? 1) * Math.SQRT2;
+      const classicTrim = v.isMusic && patch.name.startsWith('classic_fm_') ? CLASSIC_FM_HEADROOM : 1;
+      const g = vel * patch.gain * classicTrim * (ALG_GAIN[patch.alg] ?? 1) * Math.SQRT2;
       v.gainL = g * Math.cos(angle);
       v.gainR = g * Math.sin(angle);
     } else {
