@@ -1,0 +1,233 @@
+/**
+ * Fire Sharker v0.7 — `wpn_flame` (HG-9 Torch Bulwark) Overhaul behaviors, IMPLEMENTATION_PLAN_V0.7 §2.2.
+ *
+ *   NAPALM    I Napalm Carpet (burn DoT + 16 px air+ground non-boss pool) → II Anchored Slag (N2 90t 20 px
+ *             range-end anchor, 16 px merge-refresh, cap 4) → III Wildfire Furnace (24 px anchor + 44 px burn leap).
+ *   BACKDRAFT I Ordnance Cutter → II Cinder Burst (≤128 px kill 6-shard ring) → III Thermal Aegis Ring
+ *             (24 px N3 ordnance-cutting orbiters, cap 6).
+ *   LANCE     I Jet Lance (50% cone, 1.25× speed, +1 pierce) → II Plasma Bolt (every 4th volley: long orb
+ *             bursting at 290 px into a 7-plume ring) → III Sunspear (full-screen piercing center jet, −1 pair).
+ */
+import { absInt, divTrunc, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import type { EnemySlot } from '@sim/state/pools';
+import {
+  FUSE_MODE,
+  FUSE_PAYLOAD,
+  cardParams,
+  ownedRank,
+  resetOverhaulVolley,
+  VOLLEY_FLAG,
+  type OverhaulVolleyState,
+  type V07FireParams,
+  type V07PilotWeaponView,
+  type V07ShotEmitterContext,
+  type V07ShotSlotView,
+  type WeaponBehaviorHandler,
+} from './behavior';
+import {
+  ANCHOR_PULSE_DAMAGE_BPS,
+  SHARD_DAMAGE_BPS,
+  SPLASH_DAMAGE_BPS,
+  emitTierVolley,
+  ensureOrbiters,
+  normalizedBonusDamageSub,
+  plantOrRefreshAnchor,
+  spawnRadialShards,
+  spawnShotAt,
+  syncOrStepPilotOrbiters,
+  tagAnchorOnRangeEnd,
+  tagFuse,
+  triggerFusePayload,
+} from './shared';
+
+const FAMILY_NAPALM = 0;
+const FAMILY_BACKDRAFT = 1;
+const FAMILY_LANCE = 2;
+
+/** Plasma Bolt orb: 25% of the tier volley, every 4th volley (≤ +6.25% emitted DPS). */
+const PLASMA_ORB_BPS = 2_500;
+/** Plasma Bolt burst distance (290 px) — deliberately past every tier range cap. */
+const PLASMA_ORB_RANGE_FX = 74_240;
+const PLASMA_ORB_RADIUS_FX = 1_024;
+/** Every-Nth volley for Plasma Bolt / Sunspear. */
+const LANCE_SPECIAL_EVERY_NTH = 4;
+/** Cinder Burst ring shard speed (6 px/t). */
+const CINDER_SHARD_SPEED_FX = 1_536;
+/** Thermal Aegis cutters persist 10 s and are topped up every volley. */
+const AEGIS_ORBIT_LIFETIME_TICKS = 600;
+const AEGIS_ORBITER_KIND = 1;
+/** Thermal Aegis cutter burn on non-boss contacts. */
+const AEGIS_BURN_DPS_SUB = 2_400;
+const AEGIS_BURN_TICKS = 90;
+
+function flameParams(ctx: V07ShotEmitterContext, family: number, rank: number) {
+  return cardParams(ctx.tables, 'wpn_flame', family, rank);
+}
+
+/** Ignites every non-boss enemy inside `radiusFx` (air + ground; burn never DoTs boss parts). */
+function igniteNonBossInRadius(
+  ctx: V07ShotEmitterContext,
+  pilot: 0 | 1,
+  xFx: number,
+  yFx: number,
+  radiusFx: number,
+  dpsSub: number,
+  ticks: number,
+): void {
+  for (const e of ctx.world.pools.enemies) {
+    if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0) continue;
+    const dx = e.x - xFx;
+    const dy = e.y - yFx;
+    const r = radiusFx + e.radiusFx;
+    if (dx * dx + dy * dy > r * r) continue;
+    ctx.applyBurn(e, pilot, dpsSub, ticks);
+  }
+}
+
+function onAegisCutterHit(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, _shot: V07ShotSlotView, e: EnemySlot): void {
+  ctx.applyBurn(e, p.pilot, AEGIS_BURN_DPS_SUB, AEGIS_BURN_TICKS);
+}
+
+function spawnPlasmaOrb(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, params: V07FireParams, volley: OverhaulVolleyState): void {
+  const prm = flameParams(ctx, FAMILY_LANCE, 2);
+  const speedFx = scaleBps(2_048, volley.speedBps);
+  const maxAgeTicks = maxInt(1, divTrunc(PLASMA_ORB_RANGE_FX, maxInt(1, speedFx)));
+  const orb = spawnShotAt(ctx, p, p.x, p.y, 768, speedFx, PLASMA_ORB_RADIUS_FX, normalizedBonusDamageSub(volley, PLASMA_ORB_BPS), params.extraPierce + volley.extraPierce, maxAgeTicks, PLASMA_ORB_RANGE_FX);
+  if (orb === null) return;
+  orb.ordnanceBreaker = params.ordnanceBreaker || volley.ordnanceBreaker;
+  orb.shotClass = 1;
+  tagFuse(orb, prm.fuseMode ?? (FUSE_MODE.RANGE_END | FUSE_MODE.ON_HIT), FUSE_PAYLOAD.SHARDS, 0, 0);
+}
+
+function tagPrimary(
+  _ctx: V07ShotEmitterContext,
+  _p: V07PilotWeaponView,
+  shot: V07ShotSlotView,
+  _emitterIndex: number,
+  _emitter: { readonly shotClass?: number },
+  volley: OverhaulVolleyState,
+): void {
+  if (volley.rank0 >= 2) tagAnchorOnRangeEnd(shot);
+}
+
+export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
+  planVolley(_tables, p, tierDef, volley) {
+    resetOverhaulVolley(volley, tierDef, volley.volleyOrdinal);
+    const mask = p.upgradeMask;
+    volley.rank0 = ownedRank(mask, FAMILY_NAPALM);
+    volley.rank1 = ownedRank(mask, FAMILY_BACKDRAFT);
+    volley.rank2 = ownedRank(mask, FAMILY_LANCE);
+    if (volley.rank1 >= 1) volley.ordnanceBreaker = true;
+    if (volley.rank2 >= 1) {
+      volley.coneBps = 5_000;
+      volley.speedBps = 12_500;
+      volley.extraPierce += 1;
+    }
+    if (volley.rank2 >= 2 && volley.volleyOrdinal % LANCE_SPECIAL_EVERY_NTH === 0) volley.flags |= VOLLEY_FLAG.SPECIAL;
+    if (volley.rank2 >= 3) volley.nozzlePairDelta = -1;
+  },
+
+  fire(ctx, p, tierDef, params, volley) {
+    p.volleyCounter += 1;
+    volley.volleyOrdinal = p.volleyCounter;
+    FLAME_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
+    emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
+    if ((volley.flags & VOLLEY_FLAG.SPECIAL) !== 0 && volley.rank2 >= 2) spawnPlasmaOrb(ctx, p, params, volley);
+    if (volley.rank1 >= 3) {
+      const prm = flameParams(ctx, FAMILY_BACKDRAFT, 3);
+      ensureOrbiters(
+        ctx,
+        p,
+        prm.orbitCap ?? 6,
+        prm.orbitRadiusFx ?? 6_144,
+        prm.orbitAngVelAng ?? 10,
+        normalizedBonusDamageSub(volley, ANCHOR_PULSE_DAMAGE_BPS),
+        AEGIS_ORBIT_LIFETIME_TICKS,
+        true,
+        AEGIS_ORBITER_KIND,
+      );
+    }
+  },
+
+  onShotHit(ctx, p, shot, enemy, dealtDmgSub) {
+    if (enemy.bossPartId !== null || shot.genDepth > 0) return;
+    const rankNapalm = ownedRank(shot.upgradeMask, FAMILY_NAPALM);
+    if (rankNapalm >= 1) {
+      const prm = flameParams(ctx, FAMILY_NAPALM, rankNapalm);
+      // Napalm Carpet: ignite the victim + 16 px air+ground burn pool (non-boss neighbours).
+      if (shot.hitUids.length <= 1) {
+        ctx.nonBossSplash(p, enemy.x, enemy.y, prm.splashRadiusFx ?? 4_096, scaleBps(dealtDmgSub, SPLASH_DAMAGE_BPS), 'splash', shot.hitUids);
+        igniteNonBossInRadius(ctx, p.pilot, enemy.x, enemy.y, prm.splashRadiusFx ?? 4_096, prm.burnDpsSub ?? 2_400, prm.burnTicks ?? 90);
+      }
+      // Wildfire Furnace: hitting a burning foe leaps the burn to the nearest non-boss within 44 px.
+      if (rankNapalm >= 3 && enemy.burnTicks > 0) {
+        const leap = ctx.findNonBossEnemy(enemy.x, enemy.y, prm.secondaryRadiusFx ?? 11_264, shot.hitUids);
+        if (leap !== null) ctx.applyBurn(leap, p.pilot, prm.burnDpsSub ?? 2_400, prm.burnTicks ?? 90);
+      }
+    }
+    if (shot.fusePayloadKind === FUSE_PAYLOAD.SHARDS && (shot.fuseMode & FUSE_MODE.ON_HIT) !== 0 && triggerFusePayload(ctx, p, shot, FLAME_BEHAVIOR)) {
+      shot.active = false;
+    }
+  },
+
+  onShotKill(ctx, p, shot, killed, dealtDmgSub) {
+    if (ownedRank(shot.upgradeMask, FAMILY_BACKDRAFT) < 2) return;
+    const prm = flameParams(ctx, FAMILY_BACKDRAFT, 2);
+    const dx = killed.x - p.x;
+    const dy = killed.y - p.y;
+    const close = prm.closeRangeFx ?? 32_768;
+    if (dx * dx + dy * dy > close * close) return;
+    // Cinder Burst: 6-shard non-boss ring from the kill.
+    spawnRadialShards(ctx, p, killed.x, killed.y, prm.childCount ?? 6, CINDER_SHARD_SPEED_FX, scaleBps(dealtDmgSub, SHARD_DAMAGE_BPS), killed.uid, FUSE_PAYLOAD.SHARDS);
+    ctx.emitProc(p, 'cinder_burst', killed.x, killed.y);
+  },
+
+  onFuseTrigger(ctx, p, shot) {
+    if (shot.genDepth > 0) return true;
+    if (shot.fusePayloadKind === FUSE_PAYLOAD.ANCHOR) {
+      const rank = ownedRank(shot.upgradeMask, FAMILY_NAPALM);
+      const prm = flameParams(ctx, FAMILY_NAPALM, maxInt(2, rank));
+      const anchor = plantOrRefreshAnchor(
+        ctx,
+        p,
+        shot.x,
+        shot.y,
+        prm.anchorTicks ?? 90,
+        prm.anchorRadiusFx ?? 5_120,
+        prm.anchorPulseTicks ?? 15,
+        scaleBps(shot.damageSub, ANCHOR_PULSE_DAMAGE_BPS),
+        minInt(prm.anchorCap ?? 4, 4),
+        prm.mergeRadiusFx ?? 4_096,
+      );
+      if (anchor !== null) ctx.emitProc(p, 'slag_anchor', anchor.x, anchor.y);
+      return false;
+    }
+    if (shot.fusePayloadKind === FUSE_PAYLOAD.SHARDS) {
+      // Plasma Bolt: 7-plume non-boss ring at 290 px or on impact.
+      const prm = flameParams(ctx, FAMILY_LANCE, 2);
+      const speedFx = maxInt(absInt(shot.vx), absInt(shot.vy));
+      spawnRadialShards(ctx, p, shot.x, shot.y, prm.childCount ?? 7, speedFx, scaleBps(shot.damageSub, SHARD_DAMAGE_BPS), -1, shot.fusePayloadKind);
+      ctx.emitProc(p, 'plasma_burst', shot.x, shot.y);
+      return false;
+    }
+    return true;
+  },
+
+  onAnchorPulse(ctx, p, shot) {
+    const rank = ownedRank(shot.upgradeMask, FAMILY_NAPALM);
+    if (rank < 2) return;
+    const prm = flameParams(ctx, FAMILY_NAPALM, rank);
+    // Slag anchors keep the pool burning: every pulse re-ignites non-boss foes inside the anchor radius.
+    igniteNonBossInRadius(ctx, p.pilot, shot.x, shot.y, shot.anchorRadiusFx, prm.burnDpsSub ?? 2_400, prm.burnTicks ?? 90);
+  },
+
+  stepOrbiters(ctx, p) {
+    syncOrStepPilotOrbiters(ctx, p, onAegisCutterHit);
+  },
+};
+
+/** Exported for the Wave 3.1A ordnance-breaker pass (Cinder Burst ring on cut) — mirrors `onShotKill`. */
+export function cinderBurstRingAt(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, x: number, y: number, damageSub: number): number {
+  if (ownedRank(p.upgradeMask, FAMILY_BACKDRAFT) < 2) return 0;
+  return spawnRadialShards(ctx, p, x, y, 6, CINDER_SHARD_SPEED_FX, scaleBps(damageSub, SHARD_DAMAGE_BPS), -1, FUSE_PAYLOAD.SHARDS);
+}
