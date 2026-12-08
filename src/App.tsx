@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { GameController } from './app/gameController';
 import { CombatFrame } from './ui/hud/CombatFrame';
 import { CombatOverlays } from './ui/overlays/CombatOverlays';
-import { HangarScreen } from './ui/hangar/HangarScreen';
 import { WeaponSelectOverlay } from './ui/overlays/WeaponSelectOverlay';
 import './ui/styles/arcade.css';
 
@@ -15,7 +14,7 @@ export function App() {
   );
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const inCombat = snapshot.screen === 'combat';
-  const settings = snapshot.saveV3.settings;
+  const settings = snapshot.profileV4.settings;
 
   useEffect(() => {
     void controller.init();
@@ -28,6 +27,7 @@ export function App() {
     return () => controller.mountCanvas(null);
   }, [controller, inCombat]);
 
+  // v0.7: two screens only — the Flight Deck (`title`) and `combat`.
   let body: ReactNode;
   if (inCombat) {
     body = (
@@ -35,8 +35,6 @@ export function App() {
         <CombatOverlays snapshot={snapshot} actions={controller.actions} />
       </CombatFrame>
     );
-  } else if (snapshot.screen === 'hangar') {
-    body = <HangarScreen snapshot={snapshot} actions={controller.actions} />;
   } else {
     body = <WeaponSelectOverlay snapshot={snapshot} actions={controller.actions} />;
   }

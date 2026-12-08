@@ -1,66 +1,62 @@
-// Fire Sharker v0.4 — Debrief "Sortie Report" (debrief !== null).
+// Fire Sharker v0.7 — pure-arcade Debrief "Sortie Report" (debrief !== null).
 //
-// Displays Salvage earned, Contract Bounty bonus (`debrief.contractSalvageBonus`), Hammers & Sponsor
-// Boons taken (`debrief.hammersTaken` / `debrief.boonsTaken`), and Mirror Upgrades Ready count
-// (`snapshot.mirrorNodes.filter(n => n.canAfford).length`). Zero retired XP / Rank / Fragments /
-// Blueprints clutter!
+// Score, High Scores (top 5 + this run's rank), Best Sector / Campaign ticks, Bosses Cleared, Threat
+// Clear badge progress (x/30), the per-pilot Build Summary (Overhauls + System Modules), Retry and
+// Return to Flight Deck. Zero Salvage, zero Hangar, zero meta-currency.
 import { useEffect, useState, type ReactNode } from 'react';
-import type { DebriefSummarySnapshot, GameActions, HudSnapshot } from '@app/hudStore';
-import { BOONS, HAMMERS, SPONSORS } from '@content/boons';
-import { CONTRACTS } from '@content/contracts';
+import type { DebriefSummarySnapshot, GameActions, HudSnapshot, PilotBuildSummary } from '@app/hudStore';
 import { STRINGS_EN } from '@content/strings.en';
+import { SYSTEM_MODULES } from '@content/systemModules';
+import { WEAPON_PLANES } from '@content/weaponPlanes';
+import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { MAX_WEAPON_LEVEL } from '@sim/constants';
-import { craftableNow, nextUpgradeGoal, type CraftableEntry } from '../progressModel';
 import { useFocusNav, useModalFocusTrap, type ZoneLinks } from '../nav/useFocusNav';
-import { Badge, Gauge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type IconName, type Tone } from '../kit';
-import { SPONSOR_TONE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore } from '../format';
-import { CostTag } from '../viz/CostTag';
+import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type IconName, type Tone } from '../kit';
+import { WEAPON_HUE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore } from '../format';
 
 export interface DebriefOverlayProps {
   readonly snapshot: HudSnapshot;
   readonly actions: GameActions;
 }
 
+/** 5 planes × Threat 0–5. */
+export const THREAT_BADGE_TOTAL = 30;
+
 function outcomeBanner(d: DebriefSummarySnapshot): { readonly text: string; readonly sub: string; readonly tone: 'emerald' | 'crimson' | 'amber' } {
   const sel = d.sortieSelection;
-  if (sel?.kind === 'boss_practice') {
-    if (d.outcome === 'victory') {
-      return { text: 'BOSS PRACTICE COMPLETE', sub: 'ZERO SAVE IMPACT · SIMULATION RECORD ONLY', tone: 'emerald' };
-    }
-    return {
-      text: 'PRACTICE ENDED',
-      sub: 'ZERO SAVE IMPACT · ADJUST PHASE OR LOADOUT TO RETRY',
-      tone: d.outcome === 'abort' ? 'amber' : 'crimson',
-    };
+  if (sel.kind === 'boss_practice') {
+    if (d.outcome === 'victory') return { text: 'BOSS PRACTICE COMPLETE', sub: 'PRACTICE RUN · NOTHING BANKED', tone: 'emerald' };
+    return { text: 'PRACTICE ENDED', sub: 'PRACTICE RUN · ADJUST PHASE OR BUILD AND RETRY', tone: d.outcome === 'abort' ? 'amber' : 'crimson' };
   }
   switch (d.outcome) {
     case 'victory':
-      if (d.trueClear === true) {
-        return { text: 'CAMPAIGN CLEARED!', sub: 'ALL 6 SECTORS CONQUERED · FULL-CLEAR BONUS CREDITED · THREAT RANKS UNLOCKED', tone: 'emerald' };
+      if (d.trueClear) {
+        return {
+          text: 'CAMPAIGN CLEARED!',
+          sub: `${d.campaignMode === 'classic' ? 'CLASSIC' : 'CORE'} CAMPAIGN CONQUERED · FULL-CLEAR BONUS CREDITED`,
+          tone: 'emerald',
+        };
       }
-      if (sel?.kind === 'drop_in') {
-        return { text: 'DROP-IN CLEARED!', sub: 'FORWARD AIRBASE SORTIE COMPLETE · 50% SALVAGE AWARDED', tone: 'emerald' };
-      }
+      if (sel.kind === 'drop_in') return { text: 'DROP-IN CLEARED!', sub: 'FORWARD AIRBASE SORTIE COMPLETE', tone: 'emerald' };
       return { text: 'SECTOR CLEARED!', sub: 'MISSION ACCOMPLISHED · ALL PILOTS RETURN TO BASE', tone: 'emerald' };
     case 'game_over':
-      return { text: 'SORTIE FAILED', sub: 'SQUADRON DOWN · SALVAGE RECOVERED FROM THE WRECKAGE', tone: 'crimson' };
+      return { text: 'SORTIE FAILED', sub: 'SQUADRON DOWN · SCORE BANKED', tone: 'crimson' };
     case 'abort':
-      return { text: 'SORTIE ABORTED', sub: 'PILOTS RECALLED · MID-SECTOR SALVAGE FORFEITED', tone: 'amber' };
+      return { text: 'SORTIE ABORTED', sub: 'PILOTS RECALLED · SCORE BANKED', tone: 'amber' };
   }
 }
 
 function sortieModeTag(d: DebriefSummarySnapshot): string | null {
   const sel = d.sortieSelection;
-  if (!sel) return null;
-  if (sel.kind === 'boss_practice') return `BOSS PRACTICE · PH${sel.phase} · LV ${sel.weaponLevel}`;
-  if (sel.kind === 'drop_in') return `DROP-IN ACT ${sel.act === 2 ? 'II' : 'III'} · 50%`;
-  if (sel.threatRank > 0) return `THREAT ${sel.threatRank}`;
-  return null;
+  const pure = d.arcadePure ? ' · ARCADE PURE' : '';
+  if (sel.kind === 'boss_practice') return `BOSS PRACTICE · PH${sel.phase} · LV ${sel.weaponLevel}${pure}`;
+  if (sel.kind === 'drop_in') return `DROP-IN ACT ${sel.act === 1 ? 'I' : sel.act === 2 ? 'II' : 'III'}${pure}`;
+  const camp = d.campaignMode === 'classic' ? 'CLASSIC' : 'CORE';
+  return `${camp} · THREAT ${sel.threatRank}${pure}`;
 }
 
 const DEBRIEF_ZONES: ZoneLinks = {
-  funnel: { down: 'actions' },
-  actions: { up: 'funnel', down: 'meta' },
+  actions: { down: 'meta' },
   meta: { up: 'actions' },
 };
 
@@ -105,16 +101,33 @@ function Tile(p: { readonly icon: IconName; readonly label: string; readonly ton
   );
 }
 
-function pickFunnel(entries: readonly CraftableEntry[]): CraftableEntry | null {
-  // Prioritize permanent Mirror Tech Tree upgrades -> Airframes -> Cosmetic Liveries.
-  const rank: Readonly<Record<CraftableEntry['kind'], number>> = { mirror: 0, airframe: 1, livery: 2 };
-  let best: CraftableEntry | null = null;
-  for (const e of entries) {
-    if (best === null || rank[e.kind] < rank[best.kind] || (rank[e.kind] === rank[best.kind] && e.cost < best.cost)) {
-      best = e;
-    }
-  }
-  return best;
+function BuildRow({ build, coop }: { readonly build: PilotBuildSummary; readonly coop: boolean }) {
+  const plane = WEAPON_PLANES[build.weaponId];
+  return (
+    <div className={cx('fs-run-pilot', coop && 'is-coop')} data-testid={`debrief-build-p${build.pilot + 1}`}>
+      <span className="fs-readout-label">
+        {coop && <Badge tone={build.pilot === 0 ? 'p1' : 'p2'}>{`P${build.pilot + 1}`}</Badge>}{' '}
+        <span className={`tone-${WEAPON_HUE[build.weaponId]}`}>{plane.displayName.toUpperCase()}</span> ·{' '}
+        {build.weaponLevel >= MAX_WEAPON_LEVEL ? 'MAX' : `LV ${build.weaponLevel}`}
+      </span>
+      {build.overhauls.length > 0 || build.modules.length > 0 ? (
+        <ul className="fs-build-chips">
+          {build.overhauls.map((id) => (
+            <li key={id} className="is-hammer" data-testid="debrief-overhaul">
+              <Icon name="hammer" size={10} /> {WEAPON_UPGRADES[id].title.toUpperCase()}
+            </li>
+          ))}
+          {build.modules.map((id) => (
+            <li key={id} className="is-boon" data-testid="debrief-module">
+              <Icon name="bolt" size={10} /> {SYSTEM_MODULES[id].name.toUpperCase()}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <span className="fs-dim fs-mini">P-LEVELS ONLY · NO OVERHAULS OR MODULES</span>
+      )}
+    </div>
+  );
 }
 
 export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
@@ -123,17 +136,11 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
   useModalFocusTrap(containerRef, d !== null);
   const [skip, setSkip] = useState(false);
   const [openMeta, setOpenMeta] = useState(false);
-  const save = s.saveV3;
-  const mirrorReadyCount = s.mirrorNodes.filter((n) => n.canAfford).length;
-  const ready = craftableNow(save, s.mirrorNodes);
-  const funnel = pickFunnel(ready);
-  const goal = funnel === null ? nextUpgradeGoal(save, s.mirrorNodes) : null;
 
-  const base = funnel !== null ? 1 : 0;
-  const IDX_HANGAR = base;
-  const IDX_AGAIN = base + 1;
-  const IDX_META = base + 2;
-  const IDX_REPLAY = base + 3;
+  const IDX_DECK = 0;
+  const IDX_AGAIN = 1;
+  const IDX_META = 2;
+  const IDX_REPLAY = 3;
   const nav = useFocusNav({
     itemCount: IDX_META + 1 + (openMeta ? 1 : 0),
     enabled: d !== null,
@@ -151,12 +158,9 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
 
   const banner = outcomeBanner(d);
   const modeTag = sortieModeTag(d);
-  const isPractice = d.sortieSelection?.kind === 'boss_practice';
   const boss = bossOutcomeLabel(d);
-  const r = d.rewards;
-  const contractBonus = d.contractSalvageBonus ?? 0;
-  const hammersTaken = d.hammersTaken ?? [];
-  const boonsTaken = d.boonsTaken ?? [];
+  const coop = d.mode === 'coop';
+  const bestClear = d.sectorClearTicks[d.sectorClearTicks.length - 1] ?? null;
 
   return (
     <div
@@ -171,7 +175,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
       <div className="fs-modal-card fs-deck-card is-wide fs-debrief">
         <header className={cx('fs-debrief-head', `tone-${banner.tone}`)}>
           <span className="fs-kicker">
-            {STRINGS_EN.debrief.title} · SORTIE REPORT · {d.mode === 'coop' ? '2P CO-OP' : 'SOLO'}
+            {STRINGS_EN.debrief.title} · SORTIE REPORT · {coop ? '2P CO-OP' : 'SOLO'}
             {modeTag !== null && ` · ${modeTag}`}
           </span>
           <h2 id="debrief-title" className="fs-debrief-banner" data-testid="debrief-outcome" data-outcome={d.outcome}>
@@ -213,154 +217,105 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
                   )}
                 </b>
               </div>
-              {d.kills !== undefined && (
-                <Tile icon="skull" label="KILLS" testId="debrief-kills">
-                  {formatCount(counted(d.kills, t))}
-                </Tile>
-              )}
-              {d.grazes !== undefined && (
-                <Tile icon="graze" label={STRINGS_EN.debrief.grazeCount} testId="debrief-grazes">
-                  {formatCount(counted(d.grazes, t))}
-                </Tile>
-              )}
-              {d.maxMedalChainBps !== undefined && (
-                <Tile icon="chain" label={STRINGS_EN.debrief.maxChain} tone="emerald" testId="debrief-chain">
-                  {formatBpsPercent(d.maxMedalChainBps)}
-                </Tile>
-              )}
-              {d.peakWeaponLevel !== undefined && (
-                <Tile icon="powerUp" label="PEAK LV" tone={d.peakWeaponLevel >= MAX_WEAPON_LEVEL ? 'amber' : 'cyan'} testId="debrief-peak-lv">
-                  {d.peakWeaponLevel >= MAX_WEAPON_LEVEL ? 'MAX' : `LV ${d.peakWeaponLevel}`}
-                </Tile>
-              )}
+              <Tile icon="skull" label="KILLS" testId="debrief-kills">
+                {formatCount(counted(d.kills, t))}
+              </Tile>
+              <Tile icon="graze" label={STRINGS_EN.debrief.grazeCount} testId="debrief-grazes">
+                {formatCount(counted(d.grazes, t))}
+              </Tile>
+              <Tile icon="chain" label={STRINGS_EN.debrief.maxChain} tone="emerald" testId="debrief-chain">
+                {formatBpsPercent(d.maxMedalChainBps)}
+              </Tile>
+              <Tile icon="powerUp" label="PEAK LV" tone={d.peakWeaponLevel >= MAX_WEAPON_LEVEL ? 'amber' : 'cyan'} testId="debrief-peak-lv">
+                {d.peakWeaponLevel >= MAX_WEAPON_LEVEL ? 'MAX' : `LV ${d.peakWeaponLevel}`}
+              </Tile>
             </div>
 
-            {/* Hammers & Boons Run Build Recap */}
-            <section className="fs-debrief-build" aria-label="Sortie build" data-testid="debrief-build">
+            <section className="fs-debrief-build" aria-label="Build summary" data-testid="debrief-build">
               <div className="fs-debrief-build-head">
-                <span className="fs-readout-label">RUN BUILD · HAMMERS &amp; SPONSOR BOONS</span>
-                <span className="fs-dim">
-                  {hammersTaken.length} HAMMER{hammersTaken.length === 1 ? '' : 'S'} · {boonsTaken.length} BOON{boonsTaken.length === 1 ? '' : 'S'}
-                </span>
+                <span className="fs-readout-label">BUILD SUMMARY · OVERHAULS &amp; SYSTEM MODULES</span>
+                {d.arcadePure && <Badge tone="violet">ARCADE PURE</Badge>}
               </div>
-              {hammersTaken.length > 0 || boonsTaken.length > 0 ? (
-                <ul className="fs-build-chips">
-                  {hammersTaken.map((h) => (
-                    <li key={`${h.weaponId}-${h.hammerId}`} className="is-hammer">
-                      <Icon name="hammer" size={10} /> {(HAMMERS[h.hammerId]?.name ?? h.hammerId).toUpperCase()}
-                    </li>
-                  ))}
-                  {boonsTaken.map((entry) => {
-                    const def = BOONS[entry.boonId];
-                    const sp = def ? SPONSORS[def.sponsorId] : null;
-                    const tone = def ? SPONSOR_TONE[def.sponsorId] : 'cyan';
-                    return (
-                      <li key={entry.boonId} className={cx('is-boon', `tone-${tone}`, def?.isDuo && 'is-duo')}>
-                        {sp !== null && <em>{sp.shortName}</em>} {(def?.name ?? entry.boonId).toUpperCase()}{' '}
-                        <span>{def?.isDuo ? 'DUO' : `RK ${entry.rank}`}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <span className="fs-dim fs-mini">NO HAMMERS OR BOONS DRAFTED THIS SORTIE</span>
-              )}
+              {d.builds.map((b) => (
+                <BuildRow key={b.pilot} build={b} coop={coop} />
+              ))}
             </section>
           </section>
 
           <aside className="fs-debrief-side">
-            <section className="fs-payout" aria-label="Squadron payout" data-testid="debrief-payout">
+            <section className="fs-payout" aria-label="Records" data-testid="debrief-records">
               <h3 className="fs-section-head">
-                SQUADRON PAYOUT
-                {isPractice && (
+                RECORDS
+                {!d.rewardsBanked && (
                   <Badge tone="violet" testId="debrief-practice-notice">
-                    ZERO SAVE IMPACT
+                    NOT BANKED
                   </Badge>
                 )}
               </h3>
-              <div className="fs-ledger-row is-salvage">
+              <div className="fs-ledger-row" data-testid="debrief-high-score-rank">
                 <span>
-                  <Icon name="salvage" size={14} /> {STRINGS_EN.hangar.salvage} EARNED
+                  <Icon name="star" size={14} /> HIGH SCORE
                 </span>
-                <b data-testid="debrief-salvage">+{formatCount(counted(r.salvage, t))}</b>
+                <b className={d.highScoreRank !== null ? 'tone-amber' : 'fs-dim'}>
+                  {d.highScoreRank !== null ? `#${d.highScoreRank}` : '—'}
+                </b>
               </div>
-              {contractBonus > 0 && (
-                <div className="fs-ledger-row is-bounty" data-testid="debrief-contract-bonus">
-                  <span>
-                    <Icon name="target" size={14} /> CONTRACT BOUNTY
-                  </span>
-                  <b>+{formatCount(counted(contractBonus, t))}</b>
-                </div>
-              )}
-              <div className="fs-ledger-row is-mirror" data-testid="debrief-mirror-ready" data-count={mirrorReadyCount}>
+              <ol className="fs-debrief-highscores" data-testid="debrief-high-scores">
+                {d.highScores.map((e, i) => (
+                  <li key={`${e.atIso}-${i}`} className={cx(d.highScoreRank === i + 1 && 'is-current')}>
+                    <span>{i + 1}.</span> <b>{formatScore(e.score)}</b> <em>{WEAPON_PLANES[e.weaponId].code}</em> <small>S{e.sector}</small>
+                  </li>
+                ))}
+                {d.highScores.length === 0 && <li className="fs-dim">NO SCORES YET</li>}
+              </ol>
+              <div className="fs-ledger-row" data-testid="debrief-best-sector">
                 <span>
-                  <Icon name="craft" size={14} /> MIRROR UPGRADES READY
+                  <Icon name="clock" size={14} /> BEST SECTOR
                 </span>
-                <b className={mirrorReadyCount > 0 ? 'tone-amber' : 'fs-dim'}>{mirrorReadyCount}</b>
+                <b>
+                  {bestClear !== null ? formatClock(bestClear.ticks) : '—'}
+                  {d.bestSectorTicks !== null && <small className="fs-dim"> / BEST {formatClock(d.bestSectorTicks)}</small>}
+                </b>
               </div>
-              {d.completedContracts !== undefined && d.completedContracts.length > 0 && (
-                <div className="fs-new-bps" data-testid="debrief-completed-contracts">
-                  <span className="fs-readout-label">CONTRACTS CLEARED</span>
-                  <ul>
-                    {d.completedContracts.map((id) => (
-                      <li key={id}>
-                        <Badge tone="emerald">CLEARED</Badge>{' '}
-                        {(id in CONTRACTS ? CONTRACTS[id as keyof typeof CONTRACTS].name : id).toUpperCase()}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </section>
-
-            <section className={cx('fs-funnel', funnel !== null && 'is-ready')} aria-label="Next upgrade" data-testid="debrief-funnel">
-              {funnel !== null ? (
-                <>
-                  <span className="fs-kicker">
-                    <Icon name="craft" size={12} /> UPGRADE READY{ready.length > 1 ? ` · ${ready.length} AVAILABLE` : ''}
-                  </span>
-                  <span className="fs-funnel-name">{funnel.name.toUpperCase()}</span>
-                  <CostTag cost={funnel.cost} currency="salvage" have={save.salvage} />
-                  <NavButton
-                    nav={nav.getItemProps(0, { zone: 'funnel' })}
-                    className="fs-btn-cta fs-btn-wide"
-                    testId="debrief-craft"
-                    onActivate={() => {
-                      actions.playUiCue('ui_confirm');
-                      actions.openHangar({ tab: funnel.tab, focusId: funnel.focusId });
-                    }}
-                  >
-                    <Icon name="craft" size={14} /> UNLOCK {funnel.name.toUpperCase()} IN HANGAR
-                  </NavButton>
-                </>
-              ) : goal !== null ? (
-                <>
-                  <span className="fs-kicker">NEXT UPGRADE</span>
-                  <span className="fs-funnel-name">{goal.name.toUpperCase()}</span>
-                  <Gauge percent={(goal.have * 100) / Math.max(1, goal.cost)} tone="amber" segments={12} label="Progress to next upgrade" testId="debrief-goal-bar" />
-                  <CostTag cost={goal.cost} currency="salvage" have={goal.have} />
-                </>
-              ) : (
-                <>
-                  <span className="fs-kicker">HANGAR COMPLETE</span>
-                  <span className="fs-funnel-name">ALL MIRROR NODES &amp; AIRFRAMES UNLOCKED</span>
-                </>
-              )}
+              <div className="fs-ledger-row" data-testid="debrief-best-campaign">
+                <span>
+                  <Icon name="clock" size={14} /> BEST CAMPAIGN
+                </span>
+                <b>
+                  {d.campaignTicks !== null ? formatClock(d.campaignTicks) : '—'}
+                  {d.bestCampaignTicks !== null && <small className="fs-dim"> / BEST {formatClock(d.bestCampaignTicks)}</small>}
+                </b>
+              </div>
+              <div className="fs-ledger-row" data-testid="debrief-bosses-cleared" data-count={d.bossesCleared.length}>
+                <span>
+                  <Icon name="target" size={14} /> BOSSES CLEARED
+                </span>
+                <b>{d.bossesCleared.length}</b>
+              </div>
+              <div className="fs-ledger-row" data-testid="debrief-threat-badges" data-count={d.threatBadgesLit}>
+                <span>
+                  <Icon name="shield" size={14} /> THREAT CLEAR BADGES
+                </span>
+                <b className={d.newThreatBadge ? 'tone-amber' : undefined}>
+                  {d.threatBadgesLit}/{THREAT_BADGE_TOTAL}
+                  {d.newThreatBadge && ' · NEW!'}
+                </b>
+              </div>
             </section>
           </aside>
         </div>
 
         <div className="fs-row fs-debrief-actions">
           <NavButton
-            nav={nav.getItemProps(IDX_HANGAR, { zone: 'actions' })}
-            className={cx(funnel === null && 'fs-btn-cta')}
-            testId="debrief-hangar"
-            onActivate={() => actions.openHangar()}
+            nav={nav.getItemProps(IDX_DECK, { zone: 'actions' })}
+            className="fs-btn-cta"
+            testId="debrief-flight-deck"
+            onActivate={() => actions.openTitle()}
           >
-            <Icon name="hangar" size={14} /> {STRINGS_EN.debrief.returnToHangar}
+            <Icon name="airframe" size={14} /> RETURN TO FLIGHT DECK
           </NavButton>
           <NavButton nav={nav.getItemProps(IDX_AGAIN, { zone: 'actions' })} testId="debrief-again" onActivate={() => actions.restartSortie()}>
-            <Icon name="restart" size={14} /> SORTIE AGAIN
+            <Icon name="restart" size={14} /> RETRY
           </NavButton>
         </div>
 

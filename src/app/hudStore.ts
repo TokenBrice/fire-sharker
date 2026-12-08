@@ -1,64 +1,102 @@
-// Fire Sharker v0.1 — React 19 external HUD & app-screen store (`useSyncExternalStore`).
+// Fire Sharker v0.7 — React 19 external HUD & app-screen store (`useSyncExternalStore`).
 //
-// Zero gameplay mutations here: `GameController` pushes immutable snapshots on
-// state transitions / throttled HUD intervals (20–30 Hz), and React views subscribe
-// cleanly without touching PixiJS, AudioWorklet, or mutable WorldState.
+// Zero gameplay mutations here: `GameController` pushes immutable snapshots on state transitions /
+// throttled HUD intervals (20–30 Hz), and React views subscribe without touching PixiJS, the
+// AudioWorklet or the mutable `WorldState`.
+//
+// v0.7 pure-arcade contract (IMPLEMENTATION_PLAN_V0.7 §3.3): two screens (`title` Flight Deck +
+// `combat`), one weapon-bound aircraft per pilot, Overhaul `upgradeMask` + System Module bays, the
+// deterministic Refit Bay (`refitOffer`), `ProfileSaveV4` + `RunCheckpointV4` and a pure Score
+// debrief. Every typed pilot/HUD field lives directly on these interfaces (no module augmentation).
+import type { DoctrineKitId } from '@content/doctrineKits';
+import type { HighScoreEntryV4, ProfileSaveV4, UserSettingsSave } from '@content/saveTypes';
+import type { SystemModuleId } from '@content/systemModules';
+import type { BossId, BossPartId, CampaignSectorId, UiCueType, WeaponId, WeaponLevel } from '@content/types';
 import type {
-  ActiveBoonEntry,
-  ActiveHammerEntry,
-  AirframeId,
-  BlueprintId,
-  BossId,
-  BossPartId,
-  ContractId,
-  DraftKind,
-  DraftOption,
-  EvolutionId,
-  LiveryId,
-  MirrorNodeId,
-  ModuleId,
-  ModuleSlot,
-  ModuleTier,
-  RetrofitId,
-  SectorId,
-  SponsorId,
-  UiCueType,
-  WeaponId,
-  WeaponLevel,
-} from '@content/types';
-import { MIRROR_NODES, MIRROR_NODE_ORDER, getMirrorNodeCost } from '@content/mirror';
-import type {
-  BankedRunRewards,
-  PilotLoadout,
-  PilotLoadoutV3,
-  RetrofitCommandAction,
-  RunMode,
-  SquadronSaveV2,
-  SquadronSaveV3,
-  UserSettingsSave,
-} from '@content/saveTypes';
+  DraftAction,
+  PilotStatBlock,
+  RefitOfferState,
+  V07CampaignMode,
+  V07RunKind,
+  V07RunMode,
+} from '@content/v07SimTypes';
+import type { WeaponUpgradeId } from '@content/weaponUpgrades';
 import type { PilotStatus, RunPhase } from '@sim/state/world';
-import { BASE_MAX_BOMBS, BASE_STARTING_BOMBS, BPS_ONE, GAUGE_FULL, OVERCHARGE_SURPLUS_P_INTERVAL } from '@sim/constants';
+import { BPS_ONE, GAUGE_FULL, MAX_WEAPON_LEVEL, pIconsRequiredForNextTier } from '@sim/constants';
 
 export type { UiCueType } from '@content/types';
 
-export type AppScreen = 'title' | 'hangar' | 'combat';
+/** v0.7 has exactly two screens: the Flight Deck (`title`) and `combat`. */
+export type AppScreen = 'title' | 'combat';
 
-export type CampaignMode = 'core' | 'classic';
+export type CampaignMode = V07CampaignMode;
+export type RunMode = V07RunMode;
+export type RunKind = V07RunKind;
 
+/** What the Flight Deck launched (drives HUD mode badges and Debrief copy). */
 export type SortieSelection =
   | { readonly kind: 'campaign'; readonly threatRank: 0 | 1 | 2 | 3 | 4 | 5 }
-  | { readonly kind: 'drop_in'; readonly act: 2 | 3 }
+  | { readonly kind: 'drop_in'; readonly act: 1 | 2 | 3 }
   | { readonly kind: 'boss_practice'; readonly bossId: BossId; readonly phase: 1 | 2 | 3; readonly weaponLevel: WeaponLevel };
 
 export const DEFAULT_SORTIE_SELECTION: SortieSelection = { kind: 'campaign', threatRank: 0 };
+
+/**
+ * Flight Deck launch request. Picking a weapon IS picking the plane (`weapons[0]` = P1, `weapons[1]` = P2
+ * in co-op). Doctrine Kits / "My Last Build" are injected at tick 0 (zero tick-0 modals).
+ */
+export interface StartSortieOptions {
+  readonly weapons?: readonly [WeaponId, WeaponId | null];
+  readonly mode?: RunMode;
+  readonly campaignMode?: CampaignMode;
+  readonly runKind?: RunKind;
+  /** No Refits, P-levels only, `ARCADE_PURE_BOSS_HP_BPS`. */
+  readonly arcadePure?: boolean;
+  /** Campaign Threat Rank `0..5` (clamped to the derived unlock ceiling). */
+  readonly threatRank?: number;
+  /** Per-pilot Doctrine Kit (Drop-In / Boss Practice). */
+  readonly doctrineKits?: readonly [DoctrineKitId | null, DoctrineKitId | null];
+  /** Boss Practice "My Last Build" per pilot (falls back to the kit when no snapshot exists). */
+  readonly useLastBuild?: boolean | readonly [boolean, boolean];
+  readonly practiceBossId?: BossId | null;
+  readonly practicePhase?: 1 | 2 | 3;
+  /** Boss Practice weapon level (floored at the sector par). */
+  readonly practiceWeaponLevel?: WeaponLevel;
+  /** Drop-In / direct start sector (Core or Classic). */
+  readonly startSectorId?: CampaignSectorId;
+  readonly startWeaponLevel?: WeaponLevel;
+  readonly seed?: number;
+}
+
+export interface PilotStatsHud {
+  readonly grazes: number;
+  readonly kills: number;
+  readonly shatters: number;
+  readonly deaths: number;
+  readonly bombsUsed: number;
+  readonly deathbombs: number;
+}
 
 export interface PilotHudSnapshot {
   readonly pilot: 0 | 1;
   readonly active: boolean;
   readonly status: PilotStatus;
-  /** Active sortie airframe for this pilot (never stale Hangar save). */
-  readonly airframeId?: AirframeId;
+  /** Weapon-bound aircraft (the weapon IS the plane). */
+  readonly weaponId: WeaponId;
+  readonly weaponLevel: WeaponLevel;
+  readonly maxWeaponLevel: WeaponLevel;
+  /** P icons collected toward the next tier. */
+  readonly pIconsInTier: number;
+  /** P icons required for the next tier (`0` at MAX). */
+  readonly pIconsForNextTier: number;
+  /** `u16` Overhaul bitmask (bits `0..8`). */
+  readonly upgradeMask: number;
+  /** Equipped System Modules (Module Bays, `≤ 8`). */
+  readonly modules: readonly SystemModuleId[];
+  readonly moduleMask: number;
+  readonly moduleRerollsRemaining: number;
+  /** Resolved per-pilot combat stats (chassis + modules). */
+  readonly combatStats: Readonly<PilotStatBlock>;
   readonly lives: number;
   readonly bombs: number;
   readonly maxBombs: number;
@@ -66,42 +104,23 @@ export interface PilotHudSnapshot {
   readonly maxShieldCharges: number;
   /** 0..100 integer percent */
   readonly capacitorPercent: number;
-  /** 0..100 integer percent */
+  /** 0..100 integer percent (`0` when the plane has no bomb bay). */
   readonly bombFragmentPercent: number;
   readonly capacitorLockoutTicks: number;
   readonly chargeMintCooldownTicks: number;
-  /** Active sortie's effective min shield-mint cooldown ticks (honors Boss Practice / Purist rules). */
-  readonly minChargeRechargeTicks?: number;
-  readonly activeWeaponId: WeaponId;
-  /** Active sortie's primary weapon ID (reflects Flight Deck launch override, never stale Hangar save). */
-  readonly primaryWeaponId?: WeaponId;
-  /** Active weapon slot (0 = primary, 1 = secondary). */
-  readonly activeWeaponSlot?: 0 | 1;
-  readonly activeEvolutionId: EvolutionId | null;
-  readonly secondaryWeaponId: WeaponId | null;
-  readonly weaponLevel: WeaponLevel;
-  readonly maxWeaponLevel: WeaponLevel;
-  readonly pProgress: number;
-  readonly swapRampTicksRemaining: number;
-  readonly avionicsCooldownRemaining: number;
+  /** Effective shield-mint recharge floor in ticks (`combatStats.minRechargeTicks`). */
+  readonly minChargeRechargeTicks: number;
+  /** ACTIVE module cooldown (Afterburner dash). */
+  readonly activeCooldownTicks: number;
   readonly autofireEnabled: boolean;
-  /** Live v0.6 Precision Dodge flag (`(p.prevInputMask & INPUT_BIT.FOCUS) !== 0`). */
-  readonly focusHeld?: boolean;
-  readonly retrofits: readonly RetrofitId[];
-  /** Active v0.4 Sponsor Boons & Duos owned by this pilot. */
-  readonly boons: readonly ActiveBoonEntry[];
-  /** Compact v0.4 HUD build summary (Hammers, Sponsor counts, Lv 6 Pom bar, S5 chill/wind). */
-  readonly build: PilotBuildHudSummary;
+  /** Live Precision Dodge flag. */
+  readonly focusHeld: boolean;
+  readonly chilled: boolean;
+  readonly chillTicks: number;
+  readonly windDir: -1 | 0 | 1;
   readonly beaconRemainingTicks: number;
   readonly beaconTouched: boolean;
-  readonly stats: {
-    readonly grazes: number;
-    readonly kills: number;
-    readonly shatters: number;
-    readonly deaths: number;
-    readonly bombsUsed: number;
-    readonly deathbombs: number;
-  };
+  readonly stats: PilotStatsHud;
 }
 
 export interface BossPartHudEntry {
@@ -128,10 +147,6 @@ export interface BossHudSnapshot {
   readonly coreMaxHpSub: number;
   readonly aliveHardpoints: number;
   readonly totalHardpoints: number;
-  /**
-   * Optional per-turret liveness in FL, FR, RL, RR order. When omitted the HUD lights
-   * the first `aliveHardpoints` pips (count-accurate, position-approximate).
-   */
   readonly hardpointsAlive?: readonly boolean[];
   readonly parts: readonly BossPartHudEntry[];
   readonly cores: readonly BossCoreHudEntry[];
@@ -141,55 +156,6 @@ export interface BossHudSnapshot {
   readonly timeoutTicks: number;
   readonly warningBannerTicks: number;
 }
-
-export interface RetrofitOfferHudSnapshot {
-  readonly active: boolean;
-  readonly pickIndex: number;
-  readonly pendingDrafts: number;
-  readonly draftTotal: number;
-  readonly options: readonly [readonly RetrofitId[], readonly RetrofitId[]];
-  readonly confirmed: readonly [boolean, boolean];
-  readonly rerollsRemaining: readonly [number, number];
-  readonly chosen: readonly [RetrofitId | null, RetrofitId | null];
-}
-
-export type HangarTabId = 'loadout' | 'tech_tree' | 'squadron';
-
-export interface HangarDeepLink {
-  readonly tab?: HangarTabId;
-  readonly focusId?: string;
-}
-
-export interface DebriefSummarySnapshot {
-  readonly outcome: 'victory' | 'game_over' | 'abort';
-  readonly mode: RunMode;
-  readonly tick: number;
-  readonly score: number;
-  readonly finalStateHash: number;
-  readonly bossDefeated: boolean;
-  readonly bossTimedOut: boolean;
-  readonly bossFullDismantled: boolean;
-  readonly sectorNoHit: boolean;
-  readonly rewards: BankedRunRewards;
-  readonly hasReplay: boolean;
-  readonly sortieSelection?: SortieSelection;
-  readonly trueClear?: boolean;
-  readonly completedContracts?: readonly ContractId[];
-  readonly sectorId?: SectorId;
-  readonly sectorIndex?: number;
-  readonly kills?: number;
-  readonly grazes?: number;
-  readonly maxMedalChainBps?: number;
-  readonly peakWeaponLevel?: WeaponLevel;
-  readonly retrofitsTaken?: readonly RetrofitId[];
-  readonly boonsTaken?: readonly ActiveBoonEntry[];
-  readonly hammersTaken?: readonly ActiveHammerEntry[];
-  readonly contractSalvageBonus?: number;
-}
-
-/* ------------------------------------------------------------------ */
-/* Frozen v0.4 App <-> UI Contracts (WT3A & WT3B code against these)   */
-/* ------------------------------------------------------------------ */
 
 export type HudBannerKind = 'sector_start' | 'miniboss_caution' | 'boss_warning' | 'boss_phase' | 'sector_clear';
 
@@ -203,97 +169,63 @@ export interface HudBannerSnapshot {
   readonly audioCaption?: string;
 }
 
-export interface DraftOfferHudSnapshot {
-  readonly active: boolean;
-  readonly draftKind: DraftKind;
-  readonly isBossDraft?: boolean;
-  readonly pickIndex: number;
-  readonly pendingQueue: readonly DraftKind[];
-  readonly draftTotal: number;
-  readonly sharedRerollsRemaining: number;
-  readonly options: readonly [readonly DraftOption[], readonly DraftOption[]];
-  readonly confirmed: readonly [boolean, boolean];
-  readonly rerollCounts: readonly [number, number];
-  readonly chosen: readonly [DraftOption | null, DraftOption | null];
+/** End-of-run build per pilot (Debrief build summary + "My Last Build" source). */
+export interface PilotBuildSummary {
+  readonly pilot: 0 | 1;
+  readonly weaponId: WeaponId;
+  readonly weaponLevel: WeaponLevel;
+  readonly upgradeMask: number;
+  readonly overhauls: readonly WeaponUpgradeId[];
+  readonly modules: readonly SystemModuleId[];
 }
 
-export interface MirrorHudNode {
-  readonly id: MirrorNodeId;
-  readonly name: string;
-  readonly shortName: string;
-  readonly description: string;
-  readonly rank: number;
-  readonly maxRank: number;
-  readonly nextCost: number | null;
-  readonly canAfford: boolean;
-  readonly rankSummaries: readonly string[];
-}
-
-export interface PilotBuildHudSummary {
-  /** Active Weapon Hammers (at most 2 per weapon: Hammer #1 + Hammer #2). */
-  readonly hammers: readonly ActiveHammerEntry[];
-  /** Count of owned Boons per Sponsor for compact HUD pips. */
-  readonly sponsorCounts: Readonly<Partial<Record<SponsorId, number>>>;
-  readonly totalBoons: number;
-  /** Surplus P icons collected at Lv 6 toward next Pom Overcharge (0..2). */
-  readonly surplusPCount: number;
-  readonly surplusPTarget: number;
-  readonly chilled: boolean;
-  readonly chillTicks: number;
-  readonly windDir: -1 | 0 | 1;
-}
-
-export type HangarTabIdV3 = 'loadout' | 'tech_tree' | 'squadron';
-
-export interface HangarDeepLinkV3 {
-  readonly tab?: HangarTabIdV3;
-  readonly focusId?: string;
-}
-
-export type SortieSelectionV3 =
-  | { readonly kind: 'campaign'; readonly threatRank: 0 | 1 | 2 | 3 | 4 | 5 }
-  | { readonly kind: 'drop_in'; readonly act: 2 | 3 }
-  | { readonly kind: 'boss_practice'; readonly bossId: BossId; readonly phase: 1 | 2 | 3; readonly weaponLevel: WeaponLevel };
-
-export type V3SaveHudSnapshot = SquadronSaveV3;
-
-/** Complete frozen v0.4 GameActions interface consumed by WT3A (controller) & WT3B (UI). */
-export interface V04GameActions {
-  // Sortie & checkpoint lifecycle
-  startSortie(opts?: {
-    readonly mode?: RunMode;
-    readonly p1PrimaryWeapon?: WeaponId;
-    readonly startWeaponLevel?: WeaponLevel;
-    readonly sortie?: SortieSelectionV3;
-  }): void;
-  resumeCheckpoint(): void;
-  discardCheckpoint(): void;
-  restartSortie(): void;
-  abortToHangar(): void;
-  // Navigation & pause
-  openHangar(target?: HangarDeepLinkV3): void;
-  openTitle(): void;
-  setPaused(paused: boolean): void;
-  // In-run Hades Draft
-  submitDraftPick(pilot: 0 | 1, action: RetrofitCommandAction): void;
-  // 3-Tab Mirror Hangar mutations
-  upgradeMirrorNode(nodeId: MirrorNodeId): boolean;
-  unlockAirframe(airframeId: AirframeId, equipForPilot?: 0 | 1): boolean;
-  setLoadout(pilot: 0 | 1, patch: Partial<PilotLoadoutV3>): void;
-  armContract(contractId: ContractId): boolean;
-  clearContract(): void;
-  purchaseLivery(liveryId: LiveryId, equipForPilot?: 0 | 1): boolean;
-  equipLivery(pilot: 0 | 1, liveryId: LiveryId): void;
-  // Replay, audio, display, settings & co-op
-  exportReplayJson(): string | null;
-  downloadReplay(): void;
-  toggleFullscreen(): void;
-  unlockAudio(): void;
-  setCoopMode(enabled: boolean): void;
-  swapCoopInputSources(): void;
-  updateSettings(patch: Partial<UserSettingsSave>): void;
-  playUiCue(cue: UiCueType): void;
-  setCampaignMode?(mode: CampaignMode): void;
+/** Pure-arcade Debrief: Score, high scores, best ticks, bosses cleared, Threat badges and the build. */
+export interface DebriefSummarySnapshot {
+  readonly outcome: 'victory' | 'game_over' | 'abort';
+  readonly mode: RunMode;
+  readonly campaignMode: CampaignMode;
+  readonly runKind: RunKind;
+  readonly arcadePure: boolean;
+  readonly threatRank: number;
+  readonly sortieSelection: SortieSelection;
+  readonly tick: number;
+  readonly score: number;
+  readonly finalStateHash: number;
+  readonly bossDefeated: boolean;
+  readonly bossTimedOut: boolean;
+  readonly bossFullDismantled: boolean;
+  readonly sectorNoHit: boolean;
+  readonly trueClear: boolean;
+  readonly hasReplay: boolean;
+  readonly sectorId: CampaignSectorId;
+  readonly sectorIndex: number;
+  readonly sectorName: string;
+  readonly kills: number;
+  readonly grazes: number;
+  readonly maxMedalChainBps: number;
+  readonly peakWeaponLevel: WeaponLevel;
+  readonly fullDismantles: number;
+  /** Bosses cleared during THIS run (banked rewards). */
+  readonly bossesCleared: readonly BossId[];
+  /** `[P1 plane, P2 plane | null]` as launched. */
+  readonly weapons: readonly [WeaponId, WeaponId | null];
+  readonly builds: readonly PilotBuildSummary[];
+  /** 1-based place in the top-20 table after settlement (`null` = not ranked / not banked). */
+  readonly highScoreRank: number | null;
+  /** Profile top scores after settlement (≤ 5 shown). */
+  readonly highScores: readonly HighScoreEntryV4[];
+  /** Ticks of every sector cleared this run (Best Sector comparison). */
+  readonly sectorClearTicks: readonly { readonly sectorId: CampaignSectorId; readonly ticks: number }[];
+  readonly bestSectorTicks: number | null;
+  /** Full-campaign clear ticks (`null` unless the campaign was completed). */
+  readonly campaignTicks: number | null;
+  readonly bestCampaignTicks: number | null;
+  /** Threat Clear badges lit after settlement (5 planes × 6 ranks = 30). */
+  readonly threatBadgesLit: number;
+  /** `true` when this run lit a new Threat Clear badge. */
+  readonly newThreatBadge: boolean;
+  /** `false` for Boss Practice / Abort: nothing was banked. */
+  readonly rewardsBanked: boolean;
 }
 
 export interface CoopInputBannerState {
@@ -312,197 +244,194 @@ export interface LatencyProbeSnapshot {
   readonly markerFlash: boolean;
 }
 
-export interface PowerBudgetReadout {
-  readonly dpsBonusBps: number;
-  readonly maxDpsBonusBps: number;
-  readonly capacitorBonusBps: number;
-  readonly maxCapacitorBonusBps: number;
-  readonly maxShieldCharges: number;
-  readonly hasDrawbackPrototype: boolean;
+/** Lightweight view of the stored `RunCheckpointV4` for the Flight Deck `launch` zone. */
+export interface RunCheckpointHud {
+  readonly runId: string;
+  readonly nextSectorId: CampaignSectorId;
+  readonly sectorName: string;
+  readonly sectorIndex: number;
+  readonly campaignMode: CampaignMode;
+  readonly mode: RunMode;
+  readonly weapons: readonly [WeaponId, WeaponId | null];
+  readonly threatRank: number;
+  readonly arcadePure: boolean;
+  readonly savedAtIso: string;
 }
 
 export interface HudSnapshot {
   readonly screen: AppScreen;
   readonly phase: RunPhase;
+  /** Alias of `phase` for the Refit Bay routing (`'RefitOffer'`). */
+  readonly worldPhase: RunPhase;
   readonly paused: boolean;
   readonly mode: RunMode;
-  readonly sectorId: SectorId;
+  readonly campaignMode: CampaignMode;
+  readonly runKind: RunKind;
+  readonly arcadePure: boolean;
+  readonly threatRank: number;
+  readonly sortieSelection: SortieSelection;
+  readonly sectorId: CampaignSectorId;
   readonly sectorIndex: number;
-  /** Resolved display name for the active sector (supports both Core 6-sector and Classic 10-stage). */
-  readonly sectorName?: string;
-  /** Resolved Act index (1..3) for the active sector from the active run registry. */
-  readonly sectorActIndex?: 1 | 2 | 3;
-  /** Resolved Act Salvage multiplier in bps (e.g. 10_000 / 13_000 / 16_000) from the active run registry. */
-  readonly sectorActSalvageBps?: number;
-  /** Resolved display name for the resumable checkpoint sector (when available). */
-  readonly checkpointSectorName?: string | null;
+  readonly sectorName: string;
+  readonly sectorActIndex: 1 | 2 | 3;
   readonly tick: number;
   readonly score: number;
   readonly medalChainBps: number;
   readonly sortieMultiplierBps: number;
   readonly rawMedals: number;
   readonly extendsAwarded: number;
-  readonly currentSectorSalvage: number;
   readonly pilots: readonly [PilotHudSnapshot, PilotHudSnapshot];
   readonly boss: BossHudSnapshot;
-  readonly retrofitOffer: RetrofitOfferHudSnapshot;
-  /** Canonical v0.4 Hades Draft offer (Hammers, Sponsor Boons & Duos). */
-  readonly draftOffer: DraftOfferHudSnapshot;
-  /** Canonical v0.4 non-blocking arcade presentation banner snapshot. */
+  /** Deep-copied Refit Bay state (`active === false` outside `'RefitOffer'`). */
+  readonly refitOffer: RefitOfferState;
   readonly banner: HudBannerSnapshot | null;
   readonly debrief: DebriefSummarySnapshot | null;
-  readonly save: SquadronSaveV2;
-  /** Canonical v0.4 single-currency Mirror of Night save snapshot. */
-  readonly saveV3: SquadronSaveV3;
-  /** Pre-computed Mirror of Night Tech Tree nodes for the 3-Tab Hangar. */
-  readonly mirrorNodes: readonly MirrorHudNode[];
-  readonly sortieSelection: SortieSelection;
-  readonly hasResumableCheckpoint: boolean;
-  readonly checkpointSectorId: SectorId | null;
-  readonly hasRetiredLegacyCheckpoint?: boolean;
+  /** Canonical v0.7 profile (`'profile_v4'`). */
+  readonly profileV4: ProfileSaveV4;
+  /** Convenience alias of `profileV4.settings`. */
+  readonly settings: UserSettingsSave;
+  readonly hasCheckpoint: boolean;
+  readonly runCheckpoint: RunCheckpointHud | null;
+  /** `RETIRED_LEGACY_CHECKPOINT_NOTICE_V4` (or another one-shot storage upgrade notice) until dismissed. */
+  readonly upgradeNotice: string | null;
   readonly tabLockConflict: boolean;
   readonly storageWarning: string | null;
   readonly audioUnlocked: boolean;
   readonly coopInputStatus: CoopInputBannerState;
+  /** `true` while P1/P2 input sources are swapped. */
+  readonly coopInputsSwapped: boolean;
   readonly showF3Overlay: boolean;
   readonly vfxCoveragePx: number;
   readonly vfxCoveragePct: number;
   readonly fps: number;
   readonly latency: LatencyProbeSnapshot;
   readonly alertBanner: string | null;
-  readonly p1Budget: PowerBudgetReadout;
-  readonly p2Budget: PowerBudgetReadout;
-  readonly hangarFocusTarget?: HangarDeepLink | null;
-  readonly campaignMode?: CampaignMode;
 }
 
+/** Complete v0.7 `GameActions` contract (Flight Deck, combat overlays, Refit Bay). */
 export interface GameActions {
-  startSortie(opts?: {
-    mode?: RunMode;
-    p1PrimaryWeapon?: WeaponId;
-    startWeaponLevel?: WeaponLevel;
-    sortie?: SortieSelection;
-  }): void;
+  startSortie(opts?: StartSortieOptions): void;
+  /** Persists the Flight Deck plane pick (`lastP1Weapon` / `lastP2Weapon`). */
+  selectWeapon(pilot: 0 | 1, weaponId: WeaponId): void;
   resumeCheckpoint(): void;
   discardCheckpoint(): void;
-  openHangar(target?: HangarDeepLink): void;
+  restartSortie(): void;
+  /** Abort the run (settled as `abort`) and return to the Flight Deck. */
+  abortToFlightDeck(): void;
+  /** Return to the Flight Deck (post-Debrief). */
   openTitle(): void;
   setPaused(paused: boolean): void;
-  restartSortie(): void;
-  abortToHangar(): void;
-  submitRetrofitAction(pilot: 0 | 1, action: RetrofitCommandAction): void;
-  /** Canonical v0.4 Hades Draft command action. */
-  submitDraftPick(pilot: 0 | 1, action: RetrofitCommandAction): void;
-  /** Canonical v0.4 Mirror of Night node upgrade. */
-  upgradeMirrorNode(nodeId: MirrorNodeId): boolean;
-  /** Canonical v0.4 lean pilot loadout patch (airframe, primary, secondary). */
-  setLoadout(pilot: 0 | 1, patch: Partial<PilotLoadoutV3>): void;
-  /** Canonical v0.4 free contract unarm action. */
-  clearContract(): void;
+  /** Refit Bay command → `applyDraftCommandToWorld` (replay-recorded). */
+  submitDraftCommand(pilot: 0 | 1, action: DraftAction): void;
+  setCoopMode(enabled: boolean): void;
+  swapCoopInputSources(): void;
+  setCampaignMode(mode: CampaignMode): void;
+  setArcadePureDefault(enabled: boolean): void;
+  dismissUpgradeNotice(): void;
   exportReplayJson(): string | null;
   downloadReplay(): void;
   toggleFullscreen(): void;
   unlockAudio(): void;
-  setCoopMode(enabled: boolean): void;
-  swapCoopInputSources(): void;
-  updatePilotLoadout(pilot: 0 | 1, patch: Partial<PilotLoadout>): void;
-  equipModule(pilot: 0 | 1, slot: ModuleSlot, moduleId: ModuleId | null, tier?: ModuleTier): void;
-  craftEvolution(evolutionId: EvolutionId, equipForPilot?: 0 | 1): boolean;
-  craftModuleTier(moduleId: ModuleId, tier: ModuleTier, equipForPilot?: 0 | 1): boolean;
-  unlockBlueprintWithFragments(blueprintId: BlueprintId): boolean;
-  unlockAirframe(airframeId: AirframeId, equipForPilot?: 0 | 1): boolean;
-  selectAirframe(pilot: 0 | 1, airframeId: AirframeId): void;
-  unlockMasteryNode(weaponId: WeaponId, nodeIndex: number): boolean;
-  savePreset(slotIndex: number, name?: string, pilot?: 0 | 1): boolean;
-  applyPreset(slotIndex: number, pilot: 0 | 1): boolean;
-  purchaseLivery(liveryId: LiveryId, equipForPilot?: 0 | 1): boolean;
-  equipLivery(pilot: 0 | 1, liveryId: LiveryId): void;
-  armContract(contractId: ContractId | null): boolean;
   updateSettings(patch: Partial<UserSettingsSave>): void;
   playUiCue(cue: UiCueType): void;
-  setCampaignMode?(mode: CampaignMode): void;
 }
 
-/** Concrete `GameController.actions` contract where the campaign switch is always bound. */
-export type ControllerGameActions = GameActions & { setCampaignMode(mode: CampaignMode): void; };
-
-export function createEmptyPilotBuildHud(): PilotBuildHudSummary {
+export function createEmptyStatBlock(): PilotStatBlock {
   return {
-    hammers: [],
-    sponsorCounts: {},
-    totalBoons: 0,
-    surplusPCount: 0,
-    surplusPTarget: OVERCHARGE_SURPLUS_P_INTERVAL,
-    chilled: false,
-    chillTicks: 0,
-    windDir: 0,
+    hitboxRadiusFx: 512,
+    moveSpeedFx: 640,
+    focusSpeedFx: 320,
+    grazeRadiusFx: 4_096,
+    maxShieldCharges: 1,
+    maxBombs: 2,
+    capacitorRateBonusBps: 0,
+    grazeCapBonusBps: 0,
+    killCapBonusBps: 0,
+    emergencyCapBonusBps: 0,
+    bombFragRateBonusBps: 0,
+    shatterLockoutTicks: 180,
+    minRechargeTicks: 2_400,
+    tractorRadiusFx: 0,
+    pickupCollectRadiusFx: 3_072,
+    systemFlags: 0,
   };
 }
 
-export function createEmptyDraftOfferHud(): DraftOfferHudSnapshot {
-  return {
-    active: false,
-    draftKind: 'boon',
-    isBossDraft: false,
-    pickIndex: 0,
-    pendingQueue: [],
-    draftTotal: 0,
-    sharedRerollsRemaining: 0,
-    options: [[], []],
-    confirmed: [false, false],
-    rerollCounts: [0, 0],
-    chosen: [null, null],
-  };
-}
-
-export function buildMirrorHudNodes(save: SquadronSaveV3): readonly MirrorHudNode[] {
-  return MIRROR_NODE_ORDER.map((id) => {
-    const def = MIRROR_NODES[id];
-    const rank = Math.max(0, Math.min(def.maxRank, save.mirrorRanks[id] ?? 0));
-    const nextCost = getMirrorNodeCost(id, rank);
-    return {
-      id,
-      name: def.name,
-      shortName: def.shortName,
-      description: def.description,
-      rank,
-      maxRank: def.maxRank,
-      nextCost,
-      canAfford: nextCost !== null && save.salvage >= nextCost,
-      rankSummaries: def.rankSummaries,
-    };
-  });
-}
-
-export function createEmptyPilotHud(pilot: 0 | 1): PilotHudSnapshot {
+export function createEmptyPilotHud(pilot: 0 | 1, weaponId: WeaponId = 'wpn_flamer'): PilotHudSnapshot {
   return {
     pilot,
     active: pilot === 0,
     status: pilot === 0 ? 'Alive' : 'SittingOut',
+    weaponId,
+    weaponLevel: 1,
+    maxWeaponLevel: MAX_WEAPON_LEVEL,
+    pIconsInTier: 0,
+    pIconsForNextTier: pIconsRequiredForNextTier(1),
+    upgradeMask: 0,
+    modules: [],
+    moduleMask: 0,
+    moduleRerollsRemaining: 0,
+    combatStats: createEmptyStatBlock(),
     lives: 3,
-    bombs: BASE_STARTING_BOMBS,
-    maxBombs: BASE_MAX_BOMBS,
+    bombs: 0,
+    maxBombs: 0,
     shieldCharges: 1,
     maxShieldCharges: 1,
     capacitorPercent: 0,
     bombFragmentPercent: 0,
     capacitorLockoutTicks: 0,
     chargeMintCooldownTicks: 0,
-    activeWeaponId: 'wpn_spread',
-    activeEvolutionId: null,
-    secondaryWeaponId: null,
-    weaponLevel: 1,
-    maxWeaponLevel: 6,
-    pProgress: 0,
-    swapRampTicksRemaining: 0,
-    avionicsCooldownRemaining: 0,
+    minChargeRechargeTicks: 2_400,
+    activeCooldownTicks: 0,
     autofireEnabled: false,
-    retrofits: [],
-    boons: [],
-    build: createEmptyPilotBuildHud(),
+    focusHeld: false,
+    chilled: false,
+    chillTicks: 0,
+    windDir: 0,
     beaconRemainingTicks: 0,
     beaconTouched: false,
     stats: { grazes: 0, kills: 0, shatters: 0, deaths: 0, bombsUsed: 0, deathbombs: 0 },
+  };
+}
+
+/** Inactive (closed) Refit Bay view. */
+export function createEmptyRefitOfferHud(): RefitOfferState {
+  const pilot = () => ({
+    slotQueue: [],
+    slotIndex: 0,
+    overhaulOptions: [],
+    moduleOptions: [],
+    moduleRerollCount: 0,
+    pendingSwapModuleId: null,
+  });
+  return { active: false, deferredCrateCount: 0, sectorIndex: 0, pickIndex: 0, pilots: [pilot(), pilot()] };
+}
+
+/** Deep copy of a live `RefitOfferState` (snapshots never alias mutable sim arrays). */
+export function copyRefitOffer(offer: RefitOfferState): RefitOfferState {
+  return {
+    active: offer.active,
+    deferredCrateCount: offer.deferredCrateCount,
+    sectorIndex: offer.sectorIndex,
+    pickIndex: offer.pickIndex,
+    pilots: [
+      {
+        slotQueue: [...offer.pilots[0].slotQueue],
+        slotIndex: offer.pilots[0].slotIndex,
+        overhaulOptions: [...offer.pilots[0].overhaulOptions],
+        moduleOptions: [...offer.pilots[0].moduleOptions],
+        moduleRerollCount: offer.pilots[0].moduleRerollCount,
+        pendingSwapModuleId: offer.pilots[0].pendingSwapModuleId,
+      },
+      {
+        slotQueue: [...offer.pilots[1].slotQueue],
+        slotIndex: offer.pilots[1].slotIndex,
+        overhaulOptions: [...offer.pilots[1].overhaulOptions],
+        moduleOptions: [...offer.pilots[1].moduleOptions],
+        moduleRerollCount: offer.pilots[1].moduleRerollCount,
+        pendingSwapModuleId: offer.pilots[1].pendingSwapModuleId,
+      },
+    ],
   };
 }
 
@@ -512,7 +441,7 @@ export function computeGaugePercent(gauge: number): number {
   return Math.floor((gauge * 100) / GAUGE_FULL);
 }
 
-/** Integer bomb-fragment percent 0..100 (strictly 0 when `maxBombs <= 0`, e.g. Volt-Seeker NO BOMB BAY). */
+/** Integer bomb-fragment percent 0..100 (strictly 0 when `maxBombs <= 0`, e.g. Volt Wasp NO BOMB BAY). */
 export function computeBombFragmentPercent(gauge: number, maxBombs: number): number {
   if (maxBombs <= 0) return 0;
   return computeGaugePercent(gauge);

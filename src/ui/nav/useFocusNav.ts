@@ -1132,6 +1132,14 @@ export interface DualCursorNavOptions {
   readonly pointerPlayer?: PlayerSlot;
   readonly onCancel?: (player: PlayerSlot) => void;
   readonly onComplete?: (choices: { p1: number | null; p2: number | null }) => void;
+  /**
+   * A pilot pushed a direction with no in-list target (or while READY-locked). Lets a host hand the pilot's
+   * input off to a neighbouring single-cursor zone (e.g. the Flight Deck strip). The pilot's cursor and READY
+   * lock are left untouched — a locked pilot never detaches from its choice.
+   */
+  readonly onEdge?: (player: PlayerSlot, dir: NavDir) => void;
+  /** Per-pilot tab (Q/E · U/O · LB/RB) — e.g. cycle the pilot's Doctrine Kit. */
+  readonly onTab?: (player: PlayerSlot, step: -1 | 1) => void;
 }
 
 export interface DualCursorItemProps {
@@ -1248,8 +1256,45 @@ export function useDualCursorNav(options: DualCursorNavOptions): DualCursorNavRe
       ] as const,
     [p1Sources, p2Sources],
   );
+  const stateRef = useRef(state);
+  stateRef.current = state;
   useNavInput<PlayerSlot>(bindings, enabled, (player, intent) => {
     let action: DualCursorAction | null = null;
+    if (intent === 'tabPrev' || intent === 'tabNext') {
+      optsRef.current.onTab?.(player, intent === 'tabPrev' ? -1 : 1);
+      return;
+    }
+    if (isDir(intent) && optsRef.current.onEdge) {
+      const cur = stateRef.current;
+      const c = cur[player];
+      let moves = false;
+      if (!c.confirmed && !c.sittingOut && cur.itemCount > 0) {
+        if (orientation === 'vertical') {
+          if (intent === 'up' || intent === 'down') {
+            const n = resolveLinearNext(c.index, cur.itemCount, intent, cur.wrap, (i) => isItemDisabled(cur, i));
+            moves = n !== null && n !== c.index;
+          }
+        } else {
+          const curEl = els.current.get(c.index);
+          if (curEl) {
+            const cands: SpatialCandidate<number>[] = [];
+            for (let i = 0; i < itemCount; i++) {
+              const el = els.current.get(i);
+              if (el) cands.push({ key: i, rect: toNavRect(el), disabled: isItemDisabled(cur, i) || i === c.index });
+            }
+            const n = resolveSpatialNext(toNavRect(curEl), cands, intent, cur.wrap);
+            moves = n !== null && n !== c.index;
+          } else {
+            const n = resolveLinearNext(c.index, cur.itemCount, intent, cur.wrap, (i) => isItemDisabled(cur, i));
+            moves = n !== null && n !== c.index;
+          }
+        }
+      }
+      if (!moves) {
+        optsRef.current.onEdge(player, intent);
+        return;
+      }
+    }
     if (isDir(intent)) {
       if (orientation === 'vertical') {
         action = { type: 'navigate', player, dir: intent, orientation: 'vertical' };
