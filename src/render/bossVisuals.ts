@@ -201,6 +201,11 @@ export interface BossOverlayState {
   x: number;
   /** Whether a boss part is alive (always false during the defeat sequence). */
   partAlive: (partId: string) => boolean;
+  // v0.8 b10: offset (logical px) from the boss origin to the nearest drawn pilot while the boss is live (undefined
+  // when there is none; not refreshed during the defeat sequence, so overlays ignore it once `wreckAge >= 0`). The C10
+  // searchlights find the player with it.
+  targetDx?: number | undefined;
+  targetDy?: number | undefined;
 }
 
 export interface BossVisualSpec {

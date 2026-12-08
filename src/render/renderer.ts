@@ -3814,6 +3814,13 @@ export class PixiRenderer {
         for (const en of world.pools.enemies) {
           if (en.active && en.bossPartId !== null) parts.set(en.bossPartId, en);
         }
+        // v0.8 b10: nearest-pilot offset for overlays that track the player (C10 searchlights); only overlay hooks read it
+        if (spec.overlay) {
+          const ost = this.bossOverlayState;
+          const found = this.nearestPlayer(world, bx, by);
+          ost.targetDx = found ? this.aimX - bx : undefined;
+          ost.targetDy = found ? this.aimY - by : undefined;
+        }
         // v0.8 render-only overlay (machinery, smoke, fire, lamps, entrance cues); empty for specs without the hook
         const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, boss.phaseIndex, livingBoss.scarTier, boss.entryRemainingTicks, -1, bx);
         this.drawBossOverlay(overlay, 'shadow', pool, shadowPool, atlas, bx, by);
