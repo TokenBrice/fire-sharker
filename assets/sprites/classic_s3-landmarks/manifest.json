@@ -1,0 +1,208 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/stages/classic_s3_landmarks.mjs (PixelLab v2 + clean, coded)",
+ "image": "landmarks.png",
+ "note": "Decorative Classic Stage 3 set-pieces, top-left anchored, hard cast shadow baked (black, alpha 150) toward the lower-right; sea pieces carry a baked foam ring. Not wired yet: map anchors v8_landmark_s3_<type> are expected to resolve to v8p_lm_s3_<type>.",
+ "sprites": [
+  {
+   "id": "v8p_lm_s3_stilt_huts",
+   "x": 2,
+   "y": 2,
+   "w": 51,
+   "h": 50,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "stilt_huts"
+   ],
+   "rawSource": "k3_lm_huts/raw_2.png",
+   "colors": 8
+  },
+  {
+   "id": "v8p_lm_s3_palms_a",
+   "x": 55,
+   "y": 2,
+   "w": 51,
+   "h": 52,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "palms_a"
+   ],
+   "rawSource": "k3_lm_palms/raw_0.png",
+   "colors": 8
+  },
+  {
+   "id": "v8p_lm_s3_palms_b",
+   "x": 108,
+   "y": 2,
+   "w": 52,
+   "h": 46,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "palms_b"
+   ],
+   "rawSource": "k3_lm_palms/raw_9.png",
+   "colors": 8
+  },
+  {
+   "id": "v8p_lm_s3_fishing_boats",
+   "x": 162,
+   "y": 2,
+   "w": 39,
+   "h": 49,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "fishing_boats"
+   ],
+   "rawSource": "k3_lm_boats/raw_0.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_s3_beached_wreck",
+   "x": 2,
+   "y": 56,
+   "w": 54,
+   "h": 61,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "beached_wreck"
+   ],
+   "rawSource": "k3_lm_wreck/raw_1.png",
+   "colors": 6
+  },
+  {
+   "id": "v8p_lm_s3_lighthouse_rock",
+   "x": 58,
+   "y": 56,
+   "w": 44,
+   "h": 60,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "lighthouse_rock"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s3_landmarks.mjs",
+   "colors": 16
+  },
+  {
+   "id": "v8p_lm_s3_rock_stacks",
+   "x": 104,
+   "y": 56,
+   "w": 49,
+   "h": 50,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "rock_stacks"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s3_landmarks.mjs",
+   "colors": 7
+  },
+  {
+   "id": "v8p_lm_s3_sea_fort_ruin",
+   "x": 155,
+   "y": 56,
+   "w": 65,
+   "h": 68,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "sea_fort_ruin"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s3_landmarks.mjs",
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_s3_radio_mast",
+   "x": 222,
+   "y": 56,
+   "w": 29,
+   "h": 54,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "radio_mast"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s3_landmarks.mjs",
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_s3_jetty",
+   "x": 2,
+   "y": 126,
+   "w": 33,
+   "h": 86,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "jetty"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s3_landmarks.mjs",
+   "colors": 8
+  }
+ ]
+}
