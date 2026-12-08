@@ -474,7 +474,7 @@ export interface LinkedTurretMountDef {
 /** Canonical OST catalog (Core 13 tracks + 7 Classic Fire Shark YM2612 tracks; re-exported by `src/audio/types.ts`). */
 export type TrackId =
   | 'bgm_title'
-  | 'bgm_hangar'
+  | 'bgm_debrief'
   | 'bgm_sector1'
   | 'bgm_sector2'
   | 'bgm_sector3'

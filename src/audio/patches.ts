@@ -57,7 +57,7 @@ export const LEAD_HEROIC: FmPatch = {
   vibrato: { rate: 5.6, cents: 22, delay: 0.22 },
 };
 
-/** Softer tactical lead for the hangar (same stack, tamer feedback / index). */
+/** Softer tactical lead for the debrief (same stack, tamer feedback / index). */
 export const LEAD_TACTICAL: FmPatch = {
   kind: 'fm',
   name: 'lead_tactical',
@@ -107,7 +107,7 @@ export const CHORD_CRUNCH: FmPatch = {
   gain: 0.8,
 };
 
-/** Tine e-piano for hangar arpeggios. */
+/** Tine e-piano for debrief arpeggios. */
 export const EP_TINE: FmPatch = {
   kind: 'fm',
   name: 'ep_tine',

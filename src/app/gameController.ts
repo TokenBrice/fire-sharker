@@ -2137,7 +2137,7 @@ export class GameController implements GameActions {
       this.audio.playMusic(gameOverTrack);
     } else {
       this.activeStingerTrack = null;
-      this.audio.playMusic('bgm_hangar');
+      this.audio.playMusic('bgm_debrief');
     }
 
     const storage = this.storage;
@@ -2290,7 +2290,7 @@ export class GameController implements GameActions {
   private playScreenMusic(): void {
     const world = this.world;
     if (this.screen === 'combat') {
-      // Do not clobber a playing Victory/Game Over stinger (Core & Classic victory stingers chain to bgm_hangar).
+      // Do not clobber a playing Victory/Game Over stinger (Core & Classic victory stingers chain to bgm_debrief).
       if (this.activeStingerTrack !== null) return;
       if (world !== null && (world.phase === 'Playing' || world.phase === 'RetrofitOffer')) {
         const sectorDef = resolveSectorDef(CONTENT_REGISTRY, world.timeline.sectorId);
@@ -2310,12 +2310,12 @@ export class GameController implements GameActions {
         return;
       }
       this.audio.setTempoScale(1.0);
-      this.audio.playMusic('bgm_hangar');
+      this.audio.playMusic('bgm_debrief');
       return;
     }
     this.activeStingerTrack = null;
     this.audio.setTempoScale(1.0);
-    this.audio.playMusic(this.screen === 'title' ? 'bgm_title' : 'bgm_hangar');
+    this.audio.playMusic(this.screen === 'title' ? 'bgm_title' : 'bgm_debrief');
   }
 
   private onPauseToggle(): void {

@@ -973,7 +973,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     c.openTitle();
     expect(playMusic).toHaveBeenLastCalledWith('bgm_title');
     c.openHangar();
-    expect(playMusic).toHaveBeenLastCalledWith('bgm_hangar');
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_debrief');
 
     // Campaign launch plays Sector 1 track & resets tempo to 1.0.
     c.startSortie({ mode: 'solo' });
@@ -996,7 +996,7 @@ describe('GameController Phase 1 committee regression suite', () => {
     internal.stepWorldOnce(world, 0, 0);
     expect(setTempo).toHaveBeenLastCalledWith(1.15);
 
-    // Victory debrief plays bgm_victory (chaining to bgm_hangar via thenTrack), resets tempo to 1.0, and playScreenMusic() must NOT clobber it!
+    // Victory debrief plays bgm_victory (chaining to bgm_debrief via thenTrack), resets tempo to 1.0, and playScreenMusic() must NOT clobber it!
     playMusic.mockClear();
     await internal.handleSortieEnd('victory');
     expect(setTempo).toHaveBeenLastCalledWith(1.0);
@@ -1005,9 +1005,9 @@ describe('GameController Phase 1 committee regression suite', () => {
     internal.playScreenMusic();
     expect(playMusic).not.toHaveBeenCalled();
 
-    // Leaving debrief (openHangar) clears stinger guard and plays bgm_hangar.
+    // Leaving debrief (openHangar) clears stinger guard and plays bgm_debrief.
     c.openHangar();
-    expect(playMusic).toHaveBeenLastCalledWith('bgm_hangar');
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_debrief');
 
     // Game Over debrief plays bgm_gameover.
     playMusic.mockClear();

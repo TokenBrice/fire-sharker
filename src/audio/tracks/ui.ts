@@ -9,12 +9,12 @@
  *
  * `bgm_victory` — "Medal of the Squadron": 132 BPM in D major, one-shot ~5.5 s. Triumphant
  *   brass fanfare (D → G → A → D6) with shred counter-line, crystalline bell arpeggios,
- *   timpani and a full-kit crash; `loopMode: 'once'` + `thenTrack: 'bgm_hangar'` resolve
- *   cleanly back into the Hangar theme after the final `noteOff` passes.
+ *   timpani and a full-kit crash; `loopMode: 'once'` + `thenTrack: 'bgm_debrief'` resolve
+ *   cleanly back into the Debrief theme after the final `noteOff` passes.
  *
  * `bgm_gameover` — "Downdraft": 104 BPM in E minor, one-shot ~4.6 s. Descending brass
  *   and bell game-over sting over a dark timpani / snare roll; `loopMode: 'once'` +
- *   `thenTrack: 'bgm_hangar'`.
+ *   `thenTrack: 'bgm_debrief'`.
  *
  * Pattern grammar: see `TrackSection` (one token per 16th, 16 per bar).
  */
@@ -243,7 +243,7 @@ export const BGM_TITLE: TrackData = {
 };
 
 // ---------------------------------------------------------------------------
-// bgm_victory — "Medal of the Squadron" (one-shot → bgm_hangar)
+// bgm_victory — "Medal of the Squadron" (one-shot → bgm_debrief)
 // ---------------------------------------------------------------------------
 
 const VICTORY_CHANNELS: TrackChannel[] = [
@@ -301,14 +301,14 @@ export const BGM_VICTORY: TrackData = {
   stepsPerBar: 16,
   key: 'D major',
   loopMode: 'once',
-  thenTrack: 'bgm_hangar',
+  thenTrack: 'bgm_debrief',
   channels: VICTORY_CHANNELS,
   intro: [VICTORY_INTRO],
   loop: [],
 };
 
 // ---------------------------------------------------------------------------
-// bgm_gameover — "Downdraft" (one-shot → bgm_hangar)
+// bgm_gameover — "Downdraft" (one-shot → bgm_debrief)
 // ---------------------------------------------------------------------------
 
 const GAMEOVER_CHANNELS: TrackChannel[] = [
@@ -363,7 +363,7 @@ export const BGM_GAMEOVER: TrackData = {
   stepsPerBar: 16,
   key: 'E minor',
   loopMode: 'once',
-  thenTrack: 'bgm_hangar',
+  thenTrack: 'bgm_debrief',
   channels: GAMEOVER_CHANNELS,
   intro: [GAMEOVER_INTRO],
   loop: [],

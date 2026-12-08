@@ -1,7 +1,7 @@
 /**
- * `bgm_hangar` — "Squadron Briefing": 118 BPM, A minor, 8-bar cool tactical FM groove.
- * Am7 | Fmaj7 | Dm7 | E7 (×2): syncopated slap-bass groove, FM tine e-piano arpeggios,
- * soft brass guide-tone pad, laid-back tactical lead and a light PSG hat shuffle.
+ * `bgm_debrief` — "Squadron Briefing": post-sortie Tactical Debrief theme. 118 BPM, A minor,
+ * 8-bar cool tactical FM groove. Am7 | Fmaj7 | Dm7 | E7 (×2): syncopated slap-bass groove,
+ * FM tine e-piano arpeggios, soft brass guide-tone pad, laid-back tactical lead and a light PSG hat shuffle.
  */
 import { midiToName, pitchIn } from '../sequencer';
 import type { TrackData, TrackSection } from '../types';
@@ -40,7 +40,7 @@ const KICK = 'k! . . . . . . k . . k . . . . .';
 const SNARE = '. . . . s . . . . . . . s . . .';
 const HATS = 'H . h . H . h h H . h . H . h o';
 
-const HANGAR_LOOP: TrackSection = {
+const DEBRIEF_LOOP: TrackSection = {
   name: 'loop_briefing',
   bars: 8,
   patterns: {
@@ -63,8 +63,8 @@ const HANGAR_LOOP: TrackSection = {
   },
 };
 
-export const BGM_HANGAR: TrackData = {
-  id: 'bgm_hangar',
+export const BGM_DEBRIEF: TrackData = {
+  id: 'bgm_debrief',
   title: 'Squadron Briefing',
   bpm: 118,
   key: 'A minor',
@@ -88,5 +88,5 @@ export const BGM_HANGAR: TrackData = {
     },
   ],
   intro: [],
-  loop: [HANGAR_LOOP],
+  loop: [DEBRIEF_LOOP],
 };
