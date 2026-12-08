@@ -16,8 +16,8 @@
  *    harbor quay walls, beach foam lips, hull freeboards, or glacier edges + cast shadows.
  *
  * Palette Law:
- *  - Every painted pixel across all 17 `SemanticTileKind`s and all 6 `BIOME_THEMES` strictly obeys
- *    `TERRAIN_LIMITS` (`S <= 0.45, V <= 0.48`) with `0` forbidden-band hits raw and across all 4
+ *  - Every painted pixel across all 25 `SemanticTileKind`s and all 16 `BIOME_THEMES` (6 Core + 10 Classic)
+ *    strictly obeys `TERRAIN_LIMITS` (`S <= 0.45, V <= 0.48`) with `0` forbidden-band hits raw and across all 4
  *    accessibility matrices (`protanopia`, `deuteranopia`, `tritanopia`, `high_contrast`).
  */
 import { RENDER_SCALE, RENDER_W } from '@content/display';
@@ -139,18 +139,44 @@ const FOUNDRY_PIT_DARK = 0x181514;
 const FOUNDRY_EMBER_DIM = 0x46342a;
 const FOUNDRY_EMBER_MID = 0x5c4234;
 
+// Stage 1 ribbed steel-blue glass hangar ramp (H ~200 deg, S <= 0.440, V <= 0.471, 0 magenta)
+const HANGAR_GLASS_MULLION = 0x162026;
+const HANGAR_GLASS_DEEP = 0x202f38;
+const HANGAR_GLASS_MID = 0x2c424e;
+const HANGAR_GLASS_LIGHT = 0x385664;
+const HANGAR_GLASS_HI = 0x486978;
+
+// Stage 1/4 warm desert airfield dirt ramp (H ~28 deg, S <= 0.436, V <= 0.475, 0 magenta)
+const DIRT_CRACK = 0x2a2018;
+const DIRT_DEEP = 0x3a2c21;
+const DIRT_DARK = 0x4c3a2b;
+const DIRT_MID = 0x5e4935;
+const DIRT_LIGHT = 0x6f573f;
+const DIRT_HI = 0x796248;
+
+// Stage 9/10 weathered rust-steel pipeline ramp (H ~19 deg, S <= 0.440, V <= 0.471, 0 magenta)
+const PIPE_SHADOW = 0x161210;
+const PIPE_RUST_DARK = 0x36261f;
+const PIPE_RUST_MID = 0x4d362c;
+const PIPE_RUST_LIGHT = 0x644738;
+const PIPE_RUST_HI = 0x785744;
+
+// Abyssal canyon chasm floor & wide airfield runway warm ochre-amber centerline (S <= 0.417, V <= 0.471)
+const CHASM_ABYSS = 0x0c0e10;
+const RUNWAY_AMBER_MARK = 0x786246;
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Pure classification & geometry helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Decode a raw tile byte (`SemanticTileKind | 0x80` flip flag) into a valid `SemanticTileKind` (`0..16`). */
+/** Decode a raw tile byte (`SemanticTileKind | 0x80` flip flag) into a valid `SemanticTileKind` (`0..24`). */
 export function decodeTileKind(raw: number): SemanticTileKind {
   const kind = raw & TILE_KIND_MASK;
   if (kind <= MAX_SEMANTIC_TILE_KIND) return kind as SemanticTileKind;
   return 0;
 }
 
-/** Map each of the 17 `SemanticTileKind` values onto its canonical `SurfaceKind`. */
+/** Map each of the 25 `SemanticTileKind` values onto its canonical `SurfaceKind`. */
 export function semanticTileToSurface(
   kind: SemanticTileKind,
   waterSurface: SurfaceKind = 'water',
@@ -828,6 +854,7 @@ function sampleRunwayHex(
   slx: number,
   wy: number,
   tileRow: number,
+  localX: number,
   colLocalX: number,
   localYTop: number,
   tileH2x: number,
@@ -837,15 +864,84 @@ function sampleRunwayHex(
   eRunway: boolean,
   w2Runway: boolean,
   e2Runway: boolean,
+  runwayLocalCol: number,
+  runwaySpanWidth: number,
   pal: BiomePalette,
 ): number {
   const halfH = tileH2x >> 1;
+  const markHex = CONCRETE_MARK;
+
+  // Wide multi-column desert airfield runway (e.g., Classic Stage 1 cols 5..14):
+  // dark outer curb strips, ribbed longitudinal concrete expansion lanes, and iconic twin warm-amber dashed centerlines!
+  if (runwaySpanWidth >= 5) {
+    const spanPx = runwaySpanWidth * TILE_W_2X;
+    const rx = runwayLocalCol * TILE_W_2X + localX;
+
+    // Dark outer concrete curb strips on west & east runway flanks
+    if (!wRunway && localX < 8) {
+      if (localX === 0 || localX === 7) return CONCRETE_SEAM;
+      if (localX === 3) return CONCRETE_MID;
+      return CONCRETE_DARK;
+    }
+    if (!eRunway && localX >= TILE_W_2X - 8) {
+      if (localX === TILE_W_2X - 1 || localX === TILE_W_2X - 8) return CONCRETE_SEAM;
+      if (localX === TILE_W_2X - 4) return CONCRETE_MID;
+      return CONCRETE_DARK;
+    }
+
+    // Twin warm-amber/ochre dashed centerlines flanking the central concrete median (~35% & ~65% span)
+    const stripeL = Math.round(spanPx * 0.35);
+    const stripeR = Math.round(spanPx * 0.65);
+    const onStripe =
+      (rx >= stripeL - 2 && rx <= stripeL + 1) ||
+      (rx >= stripeR - 2 && rx <= stripeR + 1);
+    if (onStripe) {
+      const dashPhase = ((worldRow2x % 24) + 24) % 24;
+      const isOuter =
+        rx === stripeL - 2 ||
+        rx === stripeL + 1 ||
+        rx === stripeR - 2 ||
+        rx === stripeR + 1;
+      if (dashPhase < 14) {
+        if (dashPhase === 0 || dashPhase === 13) return CONCRETE_SEAM;
+        return isOuter ? pal.roadMark : RUNWAY_AMBER_MARK;
+      }
+      return isOuter ? CONCRETE_SEAM : CONCRETE_DARK;
+    }
+
+    // Runway threshold piano-key bars strictly at north/south ends
+    if ((!nRunway || !sRunway) && localYTop >= 5 && localYTop < tileH2x - 5) {
+      if ((colLocalX >= 5 && colLocalX <= 7) || (colLocalX >= 19 && colLocalX <= 21)) {
+        return markHex;
+      }
+    }
+
+    // Crisp transverse concrete expansion joints across full runway width
+    if (localYTop === 0) return CONCRETE_SEAM;
+
+    // Subtle dark rubber tire touchdown streaks flanking the twin centerlines
+    const nearSkid =
+      (rx >= stripeL + 7 && rx <= stripeL + 14) ||
+      (rx >= stripeR - 14 && rx <= stripeR - 7);
+    if (nearSkid && vnoise(slx * 0.34, wy * 0.08) > 0.62) {
+      return bayerAt(spx, worldRow2x) < 0.45 ? OIL_DARK : CONCRETE_SEAM;
+    }
+
+    // Iconic Fire Shark ribbed longitudinal concrete expansion lanes (9-px native 2× fluted pitch)
+    const flute = rx % 9;
+    if (flute === 0) return CONCRETE_SEAM;
+    const grit = (ihash(spx, worldRow2x) - 0.5) * 0.14 + (vnoise(slx * 0.14, wy * 0.14) - 0.5) * 0.14;
+    if (flute === 1) return grit < -0.06 ? CONCRETE_LIGHT : CONCRETE_BEVEL;
+    if (flute === 2 || flute === 3) return grit < -0.05 ? CONCRETE_MID : CONCRETE_LIGHT;
+    if (flute === 4 || flute === 5) return grit > 0.06 ? CONCRETE_LIGHT : CONCRETE_MID;
+    if (flute === 6 || flute === 7) return grit > 0.07 ? CONCRETE_MID : CONCRETE_DARK;
+    return CONCRETE_DARK;
+  }
+
   // Crisp transverse concrete expansion joints
   if (localYTop === 0 || localYTop === halfH) {
     return CONCRETE_SEAM;
   }
-
-  const markHex = CONCRETE_MARK;
 
   // Outer runway edge markers (solid strip along runway perimeter)
   if ((colLocalX === 1 || colLocalX === 2) && !wRunway) {
@@ -1275,6 +1371,618 @@ function sampleFortressWallHex(
   );
 }
 
+/**
+ * 17: `HANGAR_BLUE` — Ribbed steel-blue glass hangar tower roof with crisp dark structural mullions,
+ * recessed skylight panes, top-left bevel highlight, and cast shadow edge (Classic Stage 1 airfield).
+ */
+function sampleHangarBlueHex(
+  spx: number,
+  worldRow2x: number,
+  colLocalX: number,
+  localYTop: number,
+  tileH2x: number,
+  nHangar: boolean,
+  sHangar: boolean,
+  wHangar: boolean,
+  eHangar: boolean,
+): number {
+  // Cast outer perimeter shadow on exposed east/south tower edges
+  if (!eHangar && colLocalX >= TILE_W_2X - 2) {
+    return colLocalX === TILE_W_2X - 1 ? GORGE_SHADOW_HEX : HANGAR_GLASS_MULLION;
+  }
+  if (!sHangar && localYTop >= tileH2x - 2) {
+    return localYTop === tileH2x - 1 ? GORGE_SHADOW_HEX : HANGAR_GLASS_MULLION;
+  }
+  // Crisp outer perimeter frame & NW aluminum roof coping highlight
+  if ((!wHangar && colLocalX === 0) || (!nHangar && localYTop === 0)) {
+    return HANGAR_GLASS_MULLION;
+  }
+  if ((!wHangar && colLocalX === 1) || (!nHangar && localYTop === 1)) {
+    return HANGAR_GLASS_HI;
+  }
+  if ((!wHangar && colLocalX === 2) || (!nHangar && localYTop === 2)) {
+    return HANGAR_GLASS_LIGHT;
+  }
+
+  // Asymmetric recessed rooftop louver / maintenance hatch (mirrors cleanly on 0x80 H-flip)
+  if (colLocalX >= 11 && colLocalX <= 16 && localYTop >= 9 && localYTop <= 14) {
+    if (colLocalX === 11 || colLocalX === 16 || localYTop === 9 || localYTop === 14) {
+      return HANGAR_GLASS_MULLION;
+    }
+    if (colLocalX === 12 || localYTop === 10) return HANGAR_GLASS_HI;
+    return (localYTop & 1) === 0 ? HANGAR_GLASS_DEEP : HANGAR_GLASS_MID;
+  }
+
+  // Horizontal structural roof purlin crossbars every 8 native 2× px
+  const purlin = localYTop & 7;
+  if (purlin === 0) return HANGAR_GLASS_MULLION;
+
+  // Vertical ribbed steel-blue glass curtain bays (9-px pitch: 3 exact bays across 27 px)
+  const bay = colLocalX % 9;
+  if (bay === 0) return HANGAR_GLASS_MULLION;
+  if (bay === 8) return HANGAR_GLASS_DEEP;
+
+  // Top-left recessed skylight mullion catchlight below each crossbar
+  if (purlin === 1) {
+    return bay <= 3 ? HANGAR_GLASS_HI : HANGAR_GLASS_LIGHT;
+  }
+  if (purlin === 7) return HANGAR_GLASS_DEEP;
+
+  // Diagonal glass reflection glint across ribbed vertical panes
+  const diagGlint = ((colLocalX + localYTop) & 7) === 2;
+  if (bay === 1) return HANGAR_GLASS_HI;
+  if (bay === 2 || bay === 3) return diagGlint ? HANGAR_GLASS_HI : HANGAR_GLASS_LIGHT;
+  if (bay === 4 || bay === 5) return diagGlint ? HANGAR_GLASS_LIGHT : HANGAR_GLASS_MID;
+  return bayerAt(spx, worldRow2x) < 0.35 ? HANGAR_GLASS_DEEP : HANGAR_GLASS_MID;
+}
+
+/**
+ * 18: `OVERPASS` — Ribbed concrete hangar blast wall / overpass with crisp vertical concrete buttress
+ * ribs, horizontal cornice lip, and recessed dark vertical grille bay slots along its southern face.
+ */
+function sampleOverpassHex(
+  spx: number,
+  worldRow2x: number,
+  colLocalX: number,
+  localYTop: number,
+  tileH2x: number,
+): number {
+  const hScale = tileH2x / 32;
+  const yNorm = Math.min(31, Math.floor(localYTop / Math.max(0.25, hScale)));
+
+  // 1. North concrete coping lip (yNorm 0..3)
+  if (yNorm === 0) return CONCRETE_SEAM;
+  if (yNorm === 1 || yNorm === 2) return CONCRETE_BEVEL;
+  if (yNorm === 3) return CONCRETE_LIGHT;
+
+  // 2. Ribbed vertical concrete buttress parapet (yNorm 4..13, 6-px rib pitch)
+  if (yNorm <= 13) {
+    const rib = colLocalX % 6;
+    if (yNorm === 4) return rib <= 2 ? CONCRETE_BEVEL : CONCRETE_SEAM;
+    if (yNorm === 13) return rib <= 1 ? CONCRETE_MID : CONCRETE_SEAM;
+    if (rib === 0) return CONCRETE_SEAM;
+    if (rib === 1) return CONCRETE_BEVEL;
+    if (rib === 2) return CONCRETE_LIGHT;
+    if (rib === 3) return CONCRETE_MID;
+    if (rib === 4) return CONCRETE_DARK;
+    return CONCRETE_SEAM;
+  }
+
+  // 3. Projecting horizontal concrete cornice beam (yNorm 14..18)
+  if (yNorm <= 18) {
+    // Asymmetric bolt / drain mark on cornice slab for clean 0x80 H-flip
+    if (yNorm === 16 && (colLocalX === 6 || colLocalX === 15)) return CONCRETE_SEAM;
+    if (yNorm === 14) return CONCRETE_BEVEL;
+    if (yNorm <= 16) return CONCRETE_LIGHT;
+    if (yNorm === 17) return CONCRETE_MID;
+    return CONCRETE_SEAM;
+  }
+
+  // 4. Recessed southern vertical grille bay slots framed by solid concrete piers (yNorm 19..28)
+  if (yNorm <= 28) {
+    const bay = colLocalX % 9;
+    // Concrete support pier (bay 0..3)
+    if (bay <= 3) {
+      if (bay === 0) return CONCRETE_SEAM;
+      if (bay === 1) return yNorm === 19 ? CONCRETE_LIGHT : CONCRETE_BEVEL;
+      if (bay === 2) return yNorm === 28 ? CONCRETE_DARK : CONCRETE_LIGHT;
+      return CONCRETE_DARK;
+    }
+    // Recessed vertical grille slot opening (bay 4..8) with crisp vertical dark iron bars
+    if (yNorm === 19) return GORGE_SHADOW_HEX;
+    if (yNorm === 24) return CONCRETE_SEAM; // horizontal iron tie-bar
+    if ((bay & 1) === 0) {
+      // Dark vertical iron bar with subtle weathered steel edge
+      return bayerAt(spx, worldRow2x) < 0.3 ? CONCRETE_DARK : CONCRETE_SEAM;
+    }
+    // Deep recessed slot gap showing subtle warm earth shadow underneath
+    return yNorm < 22 ? GORGE_SHADOW_HEX : DIRT_CRACK;
+  }
+
+  // 5. Dark underside apron shadow overhang (yNorm 29..31)
+  if (yNorm === 29) return CONCRETE_DARK;
+  if (yNorm === 30) return CONCRETE_SEAM;
+  return GORGE_SHADOW_HEX;
+}
+
+/**
+ * 19: `ROCK_RUBBLE` — Jagged multi-faceted grey canyon rubble boulders & scree slopes
+ * with directional top-left shading, crisp facet ridges, and dark fissure crevices.
+ */
+function sampleRockRubbleHex(
+  spx: number,
+  worldRow2x: number,
+  slx: number,
+  wy: number,
+  tileRow: number,
+  col: number,
+  colLocalX: number,
+  localYTop: number,
+  tileH2x: number,
+  pal: BiomePalette,
+  sunDir: readonly [number, number],
+): number {
+  const hScale = tileH2x / 32;
+  const tileSeed = ihash(col * 37 + 11, tileRow * 53 + 17);
+  const shiftX = (tileSeed - 0.5) * 3.0;
+  const shiftY = (ihash(col * 19 + 3, tileRow * 41 + 29) - 0.5) * 3.0;
+
+  let hitBoulder = false;
+  let boulderRim = false;
+  let boulderLight = 0;
+  let inShadow = false;
+
+  const evalFacetRock = (
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    rot: number,
+  ): void => {
+    const dx = colLocalX - cx;
+    const dy = (localYTop / Math.max(0.25, hScale)) - cy;
+    const ca = Math.cos(rot);
+    const sa = Math.sin(rot);
+    const u = (dx * ca + dy * sa) / rx;
+    const v = (-dx * sa + dy * ca) / ry;
+    // Octagonal jagged boulder metric
+    const oct = Math.max(Math.abs(u), Math.abs(v), (Math.abs(u) + Math.abs(v)) * 0.72);
+    const jag = 0.08 * Math.sin(u * 4.5 - v * 3.2) + 0.06 * Math.cos(u * 2.8 + v * 5.1);
+    const d = oct + jag;
+
+    if (d <= 1.0) {
+      hitBoulder = true;
+      if (d > 0.86) {
+        boulderRim = true;
+        return;
+      }
+      // Quantized multi-faceted rock plane normal
+      const qx = u < -0.2 ? -0.85 : u > 0.2 ? 0.85 : 0;
+      const qy = v < -0.2 ? -0.85 : v > 0.2 ? 0.85 : 0;
+      const nx = qx * ca - qy * sa;
+      const ny = qx * sa + qy * ca;
+      const ndl = nx * sunDir[0] + ny * sunDir[1];
+      const crown = d < 0.42 ? 0.22 : 0;
+      const ridge = Math.abs(Math.abs(u) - Math.abs(v)) < 0.09 ? -0.22 : 0;
+      boulderLight = 0.46 + ndl * 0.42 + crown + ridge;
+      boulderRim = false;
+    } else if (!inShadow) {
+      // Cast SE shadow onto rubble scree
+      const sdx = dx - 2.4;
+      const sdy = dy - 2.4;
+      const su = (sdx * ca + sdy * sa) / rx;
+      const sv = (-sdx * sa + sdy * ca) / ry;
+      const soct = Math.max(Math.abs(su), Math.abs(sv), (Math.abs(su) + Math.abs(sv)) * 0.72);
+      if (soct <= 1.02) inShadow = true;
+    }
+  };
+
+  // Three overlapping jagged canyon rock boulders (asymmetric in colLocalX for clean 0x80 H-flip)
+  evalFacetRock(8.5 + shiftX * 0.5, 9.5 + shiftY * 0.5, 6.8, 6.2, 0.35);
+  evalFacetRock(19.5 + shiftX * 0.4, 14.0 - shiftY * 0.4, 6.4, 6.8, -0.45);
+  evalFacetRock(11.0 - shiftX * 0.4, 23.5 + shiftY * 0.4, 7.6, 5.8, 0.18);
+
+  if (hitBoulder) {
+    if (boulderRim) return GORGE_SHADOW_HEX;
+    const grit = (ihash(spx, worldRow2x) - 0.5) * 0.14;
+    return pickRamp4(
+      boulderLight + grit,
+      spx,
+      worldRow2x,
+      pal.cliffDark,
+      pal.cliffMid,
+      pal.cliffLight,
+      pal.cliffHi,
+    );
+  }
+
+  if (inShadow) {
+    return bayerAt(spx, worldRow2x) < 0.65 ? GORGE_SHADOW_HEX : CONCRETE_SEAM;
+  }
+
+  // Angular gravel & rocky scree bed between boulders
+  const screeN = vnoise(slx * 0.28 + 3.1, wy * 0.28 - 4.7);
+  const pebble = ihash(spx >> 1, worldRow2x >> 1);
+  if (pebble > 0.88) return pal.cliffLight;
+  if (pebble < 0.14) return CONCRETE_SEAM;
+  return pickRamp4(
+    screeN * 0.55 + (pebble - 0.5) * 0.25,
+    spx,
+    worldRow2x,
+    CONCRETE_SEAM,
+    pal.cliffDark,
+    pal.cliffMid,
+    pal.baseMid,
+  );
+}
+
+/**
+ * 20: `CHASM` — Deep dramatic abyssal canyon drop-off with stepped rocky rim ledges
+ * descending into near-black void (Classic Stage 4 chasm canyon, Stage 9 crevasse, Stage 10 pit).
+ */
+function sampleChasmHex(
+  spx: number,
+  worldRow2x: number,
+  slx: number,
+  wy: number,
+  localX: number,
+  colLocalX: number,
+  localYTop: number,
+  tileH2x: number,
+  nChasm: boolean,
+  sChasm: boolean,
+  wChasm: boolean,
+  eChasm: boolean,
+  pal: BiomePalette,
+): number {
+  const jagged = Math.round((vnoise(slx * 0.32, wy * 0.32) - 0.5) * 3.0);
+  const dN = nChasm ? 99 : localYTop + jagged;
+  const dS = sChasm ? 99 : (tileH2x - 1 - localYTop) + jagged;
+  const dW = wChasm ? 99 : localX + jagged;
+  const dE = eChasm ? 99 : (TILE_W_2X - 1 - localX) + jagged;
+  const minEdge = Math.min(dN, dS, dW, dE);
+
+  // Stepped rocky canyon rim ledges where chasm drops off from solid terrain
+  if (minEdge < 11) {
+    const litRim = (dS === minEdge || dE === minEdge) && !(dN === minEdge || dW === minEdge);
+    if (minEdge <= 1) {
+      return litRim ? pal.cliffLight : pal.cliffDark;
+    }
+    if (minEdge <= 3) {
+      return litRim ? pal.cliffMid : CONCRETE_SEAM;
+    }
+    if (minEdge <= 6) {
+      const striation = ((localX + localYTop) & 3) === 0;
+      if (striation) return GORGE_SHADOW_HEX;
+      return litRim ? pal.cliffDark : (pal.troughWater ?? GORGE_SHADOW_HEX);
+    }
+    // Lower plunging cliff shadow fading via Bayer dither into the abyss
+    const fade = (minEdge - 6) / 5;
+    return bayerAt(spx, worldRow2x) < fade ? CHASM_ABYSS : (pal.troughWater ?? GORGE_SHADOW_HEX);
+  }
+
+  // Deep abyssal void with faint deep-canyon contour relief & subtle asymmetric rock spur
+  const spur = colLocalX >= 5 && colLocalX <= 9 && localYTop >= 11 && localYTop <= 15;
+  if (spur && bayerAt(spx, worldRow2x) < 0.5) {
+    return pal.deepWater;
+  }
+  const abyssWave =
+    0.5 +
+    0.35 * Math.sin(slx * 0.08 + wy * 0.05) * Math.cos(slx * 0.05 - wy * 0.07) +
+    (vnoise(slx * 0.16, wy * 0.16) - 0.5) * 0.3;
+  const troughHex = pal.troughWater ?? GORGE_SHADOW_HEX;
+  if (abyssWave > 0.78) {
+    return bayerAt(spx, worldRow2x) < (abyssWave - 0.78) * 3.5 ? pal.deepWater : troughHex;
+  }
+  if (abyssWave > 0.52) {
+    return bayerAt(spx, worldRow2x) < (abyssWave - 0.52) * 2.8 ? troughHex : CHASM_ABYSS;
+  }
+  return CHASM_ABYSS;
+}
+
+/**
+ * 21: `RAIL_TRACK` — Twin crisp parallel steel railway tracks over weathered timber sleepers
+ * and crushed gravel ballast (Classic Stage 4 railway marshalling yards).
+ */
+function sampleRailTrackHex(
+  spx: number,
+  worldRow2x: number,
+  colLocalX: number,
+  localYTop: number,
+  pal: BiomePalette,
+): number {
+  // Crushed gravel ballast shoulders along outer left/right edges (0..2 and 24..26)
+  if (colLocalX <= 2 || colLocalX >= 24) {
+    if (colLocalX === 0 || colLocalX === 26) return pal.cliffDark;
+    const g = ihash(spx, worldRow2x);
+    return g > 0.65 ? V03_LIVING.ballastMid : g > 0.25 ? V03_LIVING.ballastDark : CONCRETE_SEAM;
+  }
+
+  // Asymmetric bolted steel fishplate / switch box accent on west rail (clean 0x80 H-flip)
+  if (colLocalX >= 3 && colLocalX <= 5 && localYTop >= 10 && localYTop <= 15) {
+    if (colLocalX === 3 || localYTop === 10 || localYTop === 15) return CONCRETE_SEAM;
+    return localYTop === 12 ? V03_LIVING.railHi : pal.structMid;
+  }
+
+  // Twin parallel polished steel rails at colLocalX = 6..8 (west) and 18..20 (east)
+  const onWestRail = colLocalX >= 6 && colLocalX <= 8;
+  const onEastRail = colLocalX >= 18 && colLocalX <= 20;
+  if (onWestRail || onEastRail) {
+    const rLocal = onWestRail ? colLocalX - 6 : colLocalX - 18;
+    if (rLocal === 1) {
+      // Gleaming top steel rail head with slight weathering
+      return ((worldRow2x & 7) === 0 && ihash(spx, worldRow2x) > 0.65)
+        ? V03_LIVING.railSteel
+        : V03_LIVING.railHi;
+    }
+    if (rLocal === 0) return V03_LIVING.railSteel;
+    // Shaded east rail web + cast shadow / subtle rust patina
+    return (localYTop & 3) === 1 ? pal.accentRust : CONCRETE_SEAM;
+  }
+
+  // Transverse weathered timber railway sleepers every 4 native 2× px (rows 0..2 = tie, row 3 = gravel)
+  const sleeperPhase = localYTop & 3;
+  if (sleeperPhase === 0) {
+    return CONCRETE_SEAM; // top shadow / bevel recess of timber tie
+  }
+  if (sleeperPhase === 1 || sleeperPhase === 2) {
+    // Iron tie-plate fasteners flanking both rails
+    if (
+      sleeperPhase === 1 &&
+      (colLocalX === 5 || colLocalX === 9 || colLocalX === 17 || colLocalX === 21)
+    ) {
+      return V03_LIVING.railSteel;
+    }
+    // Weathered timber grain
+    const wood = ihash(spx >> 1, worldRow2x);
+    if (sleeperPhase === 1 && wood > 0.55) return pal.accentRust;
+    return wood > 0.25 ? V03_LIVING.sleeperDark : CONCRETE_SEAM;
+  }
+
+  // Exposed crushed gravel ballast bed between timber ties
+  const grit = ihash(spx, worldRow2x);
+  if (grit > 0.72) return V03_LIVING.ballastMid;
+  if (grit > 0.22) return V03_LIVING.ballastDark;
+  return CONCRETE_SEAM;
+}
+
+/**
+ * 22: `DIRT` — Textured warm tan desert airfield dirt/earth with wind-swept grain,
+ * scattered pebbles with SE cast shadows, worn tire ruts, and occasional ground cracks
+ * (Classic Stage 1 runway shoulders & bombed dirt break).
+ */
+function sampleDirtHex(
+  spx: number,
+  worldRow2x: number,
+  slx: number,
+  wy: number,
+  tileRow: number,
+  col: number,
+  colLocalX: number,
+  localYTop: number,
+  tileH2x: number,
+): number {
+  const hScale = tileH2x / 32;
+  const yNorm = Math.min(31, Math.floor(localYTop / Math.max(0.25, hScale)));
+
+  // Iconic Fire Shark scattered desert pebbles (NW bright highlight pixel + SE cast shadow pixel)
+  const pRoll = ihash(col * 29 + 5, tileRow * 43 + 13);
+  const p1x = 4 + Math.floor(pRoll * 6);
+  const p1y = 5 + Math.floor(ihash(col * 17 + 1, tileRow * 23 + 9) * 8);
+  const p2x = 16 + Math.floor(ihash(col * 31 + 7, tileRow * 19 + 3) * 7);
+  const p2y = 17 + Math.floor(ihash(col * 13 + 11, tileRow * 37 + 5) * 10);
+
+  if ((colLocalX === p1x && yNorm === p1y) || (colLocalX === p2x && yNorm === p2y)) {
+    return DIRT_HI;
+  }
+  if (
+    (colLocalX === p1x + 1 && yNorm === p1y + 1) ||
+    (colLocalX === p2x + 1 && yNorm === p2y + 1)
+  ) {
+    return DIRT_CRACK;
+  }
+  if (
+    (colLocalX === p1x + 1 && yNorm === p1y) ||
+    (colLocalX === p1x && yNorm === p1y + 1) ||
+    (colLocalX === p2x + 1 && yNorm === p2y)
+  ) {
+    return DIRT_DARK;
+  }
+
+  // Occasional subtle airfield ground stake / apron marker post (asymmetric in colLocalX)
+  if (pRoll > 0.72 && colLocalX >= 6 && colLocalX <= 10 && yNorm >= 22 && yNorm <= 25) {
+    if (colLocalX === 7 && yNorm === 23) return CONCRETE_BEVEL;
+    if (colLocalX === 8 && yNorm === 24) return DIRT_CRACK;
+    if (colLocalX === 9 && yNorm === 25) return DIRT_CRACK;
+  }
+
+  // Subtle meandering dry desert earth fissure cracks
+  const crackField = Math.abs(vnoise(slx * 0.13 + 9.2, wy * 0.13 - 4.4) - 0.5);
+  if (crackField < 0.011) {
+    return DIRT_CRACK;
+  }
+  if (crackField < 0.022 && bayerAt(spx, worldRow2x) < 0.55) {
+    return DIRT_DEEP;
+  }
+
+  // Subtle vehicle tire-track ruts & wind-swept earthy soil grain
+  const windSoil =
+    0.5 +
+    0.16 * (vnoise(slx * 0.09, wy * 0.07) - 0.5) +
+    0.14 * (vnoise(slx * 0.22 + 5, wy * 0.22 - 3) - 0.5);
+  const rutDip =
+    pRoll < 0.35 && (Math.abs(colLocalX - 10) <= 1 || Math.abs(colLocalX - 19) <= 1) ? -0.14 : 0;
+  const microGrit = (ihash(spx >> 1, worldRow2x >> 1) - 0.5) * 0.16;
+
+  return pickRamp5(
+    windSoil + rutDip + microGrit,
+    spx,
+    worldRow2x,
+    DIRT_DEEP,
+    DIRT_DARK,
+    DIRT_MID,
+    DIRT_LIGHT,
+    DIRT_HI,
+  );
+}
+
+/**
+ * 23: `BUNKER` — Reinforced olive-concrete octagonal gun bunker / pillbox emplacement
+ * with recessed armored roof hatch, corner rivets, and sandbagged perimeter shadow.
+ */
+function sampleBunkerHex(
+  spx: number,
+  worldRow2x: number,
+  colLocalX: number,
+  localYTop: number,
+  tileH2x: number,
+  pal: BiomePalette,
+): number {
+  const hScale = tileH2x / 32;
+  const yNorm = (localYTop + 0.5) / Math.max(0.25, hScale);
+  const cx = 13.0;
+  const cy = 15.0;
+  const dx = colLocalX - cx;
+  const dy = yNorm - cy;
+  const octDist = Math.max(Math.abs(dx), Math.abs(dy), (Math.abs(dx) + Math.abs(dy)) * 0.72);
+
+  // Asymmetric west-flank armored ammo access hatch / vent (clean 0x80 H-flip)
+  if (colLocalX >= 2 && colLocalX <= 4 && yNorm >= 13 && yNorm <= 18) {
+    if (colLocalX === 2 || yNorm < 14 || yNorm > 17) return CONCRETE_SEAM;
+    return colLocalX === 3 ? pal.structHi : pal.structDark;
+  }
+
+  // Octagonal reinforced concrete pillbox structure (radius ~11 px)
+  if (octDist <= 11.2) {
+    // Exterior dark outline
+    if (octDist > 10.2) return CONCRETE_SEAM;
+
+    // Sloped armored octagonal glacis walls (radius 7.8..10.2)
+    if (octDist > 7.8) {
+      const litNW = dx + dy < 0;
+      // Rivet dots near the 8 octagonal corners
+      const cornerBolt =
+        Math.abs(Math.abs(dx) - Math.abs(dy)) < 1.2 && octDist > 8.6 && octDist < 9.7;
+      if (cornerBolt) return pal.structHi;
+      if (litNW) return octDist > 9.1 ? CONCRETE_BEVEL : pal.cliffLight;
+      return octDist > 9.1 ? CONCRETE_DARK : pal.cliffDark;
+    }
+
+    // Armored roof deck rim bevel
+    if (octDist > 6.8) {
+      return dx + dy < 0 ? pal.cliffHi : CONCRETE_SEAM;
+    }
+
+    // Central recessed octagonal/square gun-port pit & armored roof hatch (radius <= 4.2)
+    if (Math.abs(dx) <= 4.2 && Math.abs(dy) <= 4.2) {
+      if (Math.abs(dx) > 3.2 || Math.abs(dy) > 3.2) {
+        // Recessed hatch rim
+        return dx + dy < 0 ? STEEL_PIT : pal.structHi;
+      }
+      // South-facing firing embrasure slit
+      if (dy > 1.2 && Math.abs(dx) <= 2.2) return GORGE_SHADOW_HEX;
+      // Split double armored roof hatch doors
+      if (Math.abs(dx) < 0.7 || Math.abs(dy) < 0.7) return STEEL_PIT;
+      return ((colLocalX + localYTop) & 1) === 0 ? pal.structDark : CONCRETE_SEAM;
+    }
+
+    // Flat olive-concrete bunker roof deck with subtle weathered rivets
+    const g = ihash(spx >> 1, worldRow2x >> 1);
+    if (g > 0.92) return pal.accentRust;
+    return g > 0.5 ? pal.structDeck : pal.structMid;
+  }
+
+  // Heavy SE cast drop shadow from pillbox onto perimeter pad
+  const sdx = dx - 2.2;
+  const sdy = dy - 2.5;
+  const sOct = Math.max(Math.abs(sdx), Math.abs(sdy), (Math.abs(sdx) + Math.abs(sdy)) * 0.72);
+  if (sOct <= 11.4) {
+    return bayerAt(spx, worldRow2x) < 0.78 ? GORGE_SHADOW_HEX : CONCRETE_SEAM;
+  }
+
+  // Sandbagged earthen apron perimeter around the bunker
+  const sandbag = ((colLocalX >> 2) + (localYTop >> 2)) & 1;
+  const grit = ihash(spx, worldRow2x);
+  if (octDist <= 13.0) {
+    return sandbag === 0 ? pal.cliffDark : pal.baseDark;
+  }
+  return grit > 0.55 ? pal.baseDark : pal.baseDeep;
+}
+
+/**
+ * 24: `PIPELINE` — Heavy riveted industrial conduit / rust-steel pipeline pipes with
+ * flanged coupling collars, bolt dots, and ground contact shadow (Stage 9 glacier & Stage 10 citadel).
+ */
+function samplePipelineHex(
+  spx: number,
+  worldRow2x: number,
+  colLocalX: number,
+  localYTop: number,
+  pal: BiomePalette,
+): number {
+  const flangePhase = localYTop & 15; // 16-px periodic flanged coupling collars
+
+  // Asymmetric pressure valve wheel / manifold gauge on west pipe (clean 0x80 H-flip)
+  if (colLocalX >= 5 && colLocalX <= 9 && localYTop >= 7 && localYTop <= 11) {
+    const vdx = colLocalX - 7;
+    const vdy = localYTop - 9;
+    const vd2 = vdx * vdx + vdy * vdy;
+    if (vd2 <= 4) {
+      if (vdx === 0 && vdy === 0) return pal.structHi;
+      if (vdx === 0 || vdy === 0) return pal.structMid;
+      return PIPE_SHADOW;
+    }
+  }
+
+  // Twin heavy parallel cylindrical rust-steel conduits: west pipe (3..11) & east pipe (15..23)
+  const inWestPipe = colLocalX >= 3 && colLocalX <= 11;
+  const inEastPipe = colLocalX >= 15 && colLocalX <= 23;
+  const inWestFlange = flangePhase <= 3 && colLocalX >= 2 && colLocalX <= 12;
+  const inEastFlange = flangePhase <= 3 && colLocalX >= 14 && colLocalX <= 24;
+
+  // Heavy riveted steel coupling flange collar (protrudes ±1 px wider than cylinder)
+  if (inWestFlange || inEastFlange) {
+    const fLocal = inWestFlange ? colLocalX - 2 : colLocalX - 14; // 0..10
+    if (flangePhase === 0 || flangePhase === 3 || fLocal === 0 || fLocal === 10) {
+      return PIPE_SHADOW;
+    }
+    // Crisp flange bolt rivets along the collar center
+    if (flangePhase === 1 && (fLocal === 2 || fLocal === 5 || fLocal === 8)) {
+      return pal.structHi;
+    }
+    if (flangePhase === 2 && (fLocal === 2 || fLocal === 5 || fLocal === 8)) {
+      return PIPE_SHADOW;
+    }
+    if (fLocal <= 3) return flangePhase === 1 ? pal.structHi : pal.structDeck;
+    if (fLocal <= 7) return pal.structMid;
+    return pal.structDark;
+  }
+
+  // Cylindrical shaded rust-steel pipe body
+  if (inWestPipe || inEastPipe) {
+    const pLocal = inWestPipe ? colLocalX - 3 : colLocalX - 15; // 0..8
+    // Shadow cast immediately below coupling flange collar
+    if (flangePhase === 4) return PIPE_SHADOW;
+    if (pLocal === 0 || pLocal === 8) return PIPE_SHADOW;
+    const rustSpeck = ihash(spx, worldRow2x);
+    if (pLocal === 2) return rustSpeck > 0.8 ? PIPE_RUST_LIGHT : PIPE_RUST_HI;
+    if (pLocal === 1 || pLocal === 3) return PIPE_RUST_LIGHT;
+    if (pLocal === 4 || pLocal === 5) return rustSpeck > 0.85 ? pal.accentRust : PIPE_RUST_MID;
+    return PIPE_RUST_DARK;
+  }
+
+  // Deep SE ground contact shadows cast to the right of each pipe (cols 12..13 and 24..25)
+  if (colLocalX === 12 || colLocalX === 13 || colLocalX === 24 || colLocalX === 25) {
+    const isNear = colLocalX === 12 || colLocalX === 24;
+    return isNear || bayerAt(spx, worldRow2x) < 0.65 ? PIPE_SHADOW : GORGE_SHADOW_HEX;
+  }
+
+  // Recessed industrial utility trench / ground cradle beneath pipelines
+  const g = ihash(spx >> 1, worldRow2x >> 1);
+  if ((localYTop & 7) === 0) return pal.cliffDark;
+  return g > 0.55 ? pal.baseDark : pal.baseDeep;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Auto-Beveling Shoreline Embankment / Quay Wall Painter (3–5 px 2× edge)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1284,8 +1992,21 @@ type ShoreStyle = 'beach' | 'ice' | 'hull' | 'quay' | 'bank';
 function shoreStyleForTile(kind: SemanticTileKind): ShoreStyle {
   if (kind === 2 || kind === 12) return 'beach';
   if (kind === 13) return 'ice';
-  if (kind === 14 || kind === 15) return 'hull';
-  if (kind === 5 || kind === 6 || kind === 9 || kind === 10 || kind === 11 || kind === 16) return 'quay';
+  if (kind === 14 || kind === 15 || kind === 24) return 'hull';
+  if (
+    kind === 5 ||
+    kind === 6 ||
+    kind === 9 ||
+    kind === 10 ||
+    kind === 11 ||
+    kind === 16 ||
+    kind === 17 ||
+    kind === 18 ||
+    kind === 21 ||
+    kind === 23
+  ) {
+    return 'quay';
+  }
   return 'bank';
 }
 
@@ -2098,6 +2819,8 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
       let hasDeepEdge = false;
       let hasAnyWaterNeighbor = false;
       let bridgeHorizontal = false;
+      let runwaySpanStartCol = 0;
+      let runwaySpanWidth = 1;
 
       for (let px = 0; px < width; px++) {
         const idx = rowOffset + px * 4;
@@ -2168,6 +2891,13 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
             hasDeepEdge = nDeep || sDeep || wDeep || eDeep || nwDeep || neDeep || swDeep || seDeep;
           } else if (kind === 7) {
             bridgeHorizontal = this.resolveBridgeHorizontal(tileRow, col, nKind, sKind, wKind, eKind);
+          } else if (kind === 10) {
+            let startC = col;
+            while (startC > 0 && decodeTileKind(this.rawTileAt(tileRow, startC - 1)) === 10) startC--;
+            let endC = col;
+            while (endC + 1 < TILEMAP_COLS && decodeTileKind(this.rawTileAt(tileRow, endC + 1)) === 10) endC++;
+            runwaySpanStartCol = startC;
+            runwaySpanWidth = endC - startC + 1;
           }
         }
 
@@ -2276,7 +3006,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
           continue;
         }
 
-        // ── Interior 2× pixel-art tile dispatch (14 solid land kinds) ──
+        // ── Interior 2× pixel-art tile dispatch (22 solid land kinds) ──
         let hex: number;
         switch (kind) {
           case 2:
@@ -2343,6 +3073,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
               slx,
               wy,
               tileRow,
+              localX,
               colLocalX,
               localYTop,
               tileH2x,
@@ -2352,6 +3083,8 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
               flipH ? wKind === 10 : eKind === 10,
               flipH ? e2Kind === 10 : w2Kind === 10,
               flipH ? w2Kind === 10 : e2Kind === 10,
+              col - runwaySpanStartCol,
+              runwaySpanWidth,
               pal,
             );
             break;
@@ -2371,8 +3104,68 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
             hex = sampleFoundryFloorHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop, tileH2x, pal);
             break;
           case 16:
-          default:
             hex = sampleFortressWallHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop, tileH2x);
+            break;
+          case 17:
+            hex = sampleHangarBlueHex(
+              spx,
+              localWorldRow2x,
+              colLocalX,
+              localYTop,
+              tileH2x,
+              nKind === 17,
+              sKind === 17,
+              flipH ? eKind === 17 : wKind === 17,
+              flipH ? wKind === 17 : eKind === 17,
+            );
+            break;
+          case 18:
+            hex = sampleOverpassHex(spx, localWorldRow2x, colLocalX, localYTop, tileH2x);
+            break;
+          case 19:
+            hex = sampleRockRubbleHex(
+              spx,
+              localWorldRow2x,
+              slx,
+              wy,
+              tileRow,
+              col,
+              colLocalX,
+              localYTop,
+              tileH2x,
+              pal,
+              sunDir,
+            );
+            break;
+          case 20:
+            hex = sampleChasmHex(
+              spx,
+              localWorldRow2x,
+              slx,
+              wy,
+              localX,
+              colLocalX,
+              localYTop,
+              tileH2x,
+              nKind === 20,
+              sKind === 20,
+              wKind === 20,
+              eKind === 20,
+              pal,
+            );
+            break;
+          case 21:
+            hex = sampleRailTrackHex(spx, localWorldRow2x, colLocalX, localYTop, pal);
+            break;
+          case 22:
+            hex = sampleDirtHex(spx, localWorldRow2x, slx, wy, tileRow, col, colLocalX, localYTop, tileH2x);
+            break;
+          case 23:
+            hex = sampleBunkerHex(spx, localWorldRow2x, colLocalX, localYTop, tileH2x, pal);
+            break;
+          case 24:
+          default:
+            hex = samplePipelineHex(spx, localWorldRow2x, colLocalX, localYTop, pal);
             break;
         }
 
