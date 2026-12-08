@@ -147,7 +147,7 @@ import {
 import type { RenderAccessibilitySettings } from '@render/filters';
 import { PixiRenderer, type CoverageReadout } from '@render/renderer';
 import { AudioEngine } from '@audio/engine';
-import { trackForBoss, trackForSector } from '@audio/tracks/registry';
+import { trackForSector } from '@audio/tracks/registry';
 
 export interface DirectCombatOptions {
   readonly mode?: RunMode;
@@ -292,6 +292,15 @@ const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
   boss_s4_twin_leviathan: 'TWIN-HULL LEVIATHAN',
   boss_s5_cryo_carrier: 'CRYO-CARRIER VANGUARD',
   boss_s6_otakebi: 'OTAKEBI // AERIAL CITADEL',
+  boss_c2_gantry: 'HARBOR GANTRY CRAWLER',
+  boss_c3_battleship: 'EMERALD SEA BATTLESHIP',
+  boss_c4_rail_dome: 'RAIL SIEGE DOME FORTRESS',
+  boss_c5_hover_tank: 'SLIDING-POD HOVER-TANK',
+  boss_c6_super_bomber: 'DUNE CAMO SUPER-BOMBER',
+  boss_c7_bomber_trio: 'SILVER HEAVY BOMBER WING',
+  boss_c8_carrier: 'REEF SUPERCARRIER ARMADA',
+  boss_c9_hovercraft_trio: 'GLACIER HOVERCRAFT TRIO',
+  boss_c10_mega_fortress: 'CITADEL MEGA FORTRESS',
 };
 
 const SECTOR_MINI_BOSS_BANNER_SUBTITLE: Readonly<Partial<Record<SectorId, string>>> = {
@@ -310,6 +319,7 @@ const MINI_BOSS_BANNER_SUBTITLE: Readonly<Record<string, string>> = {
   enemy_rocket_battery: 'DUNE ROCKET COMMAND',
   enemy_glacier_gunship: 'PERMAFROST INTERCEPTOR',
   enemy_sky_frigate: 'CITADEL ESCORT FRIGATE',
+  enemy_classic_heavy_tank: 'HEAVY SUPER-TANK',
 };
 
 function miniBossBannerSubtitle(kind: string, sectorId?: SectorId): string {
@@ -689,7 +699,12 @@ export class GameController implements GameActions {
   private transitionSeq = 0;
   private preparingSector = false;
   private preparedSectorId: SectorId | null = null;
-  private activeStingerTrack: 'bgm_victory' | 'bgm_gameover' | null = null;
+  private activeStingerTrack:
+    | 'bgm_victory'
+    | 'bgm_gameover'
+    | 'bgm_classic_victory'
+    | 'bgm_classic_gameover'
+    | null = null;
   private lastBossPhaseIndex = -1;
   private readonly unresolvedStorageErrors = new Map<StorageErrorScope, Error>();
   /** Retains failed reward-bearing settlements keyed by `runId` until that exact run commits. */
@@ -1460,6 +1475,7 @@ export class GameController implements GameActions {
       }
     }
 
+    let bossMusicSynced = false;
     for (const ev of evs) {
       switch (ev.type) {
         case 'sector_start': {
@@ -1478,6 +1494,11 @@ export class GameController implements GameActions {
         }
         case 'boss_warning': {
           this.bossWarningTicks = BOSS_WARNING_BANNER_TICKS;
+          if (!bossMusicSynced) {
+            const sectorDef = resolveSectorDef(registry, world.timeline.sectorId);
+            this.audio.playMusic(sectorDef.bossTrackId);
+            bossMusicSynced = true;
+          }
           this.setActiveBanner(
             'boss_warning',
             'WARNING!',
@@ -1489,8 +1510,10 @@ export class GameController implements GameActions {
           break;
         }
         case 'boss_spawned': {
-          if (world.boss.bossId !== null) {
-            this.audio.playMusic(trackForBoss(world.boss.bossId));
+          if (!bossMusicSynced && world.boss.bossId !== null) {
+            const sectorDef = resolveSectorDef(registry, world.timeline.sectorId);
+            this.audio.playMusic(sectorDef.bossTrackId);
+            bossMusicSynced = true;
           }
           this.syncBossTempoScale(world);
           if (world.boss.entryRemainingTicks > 0) {
@@ -1557,9 +1580,11 @@ export class GameController implements GameActions {
         }
         case 'sector_cleared': {
           if (this.activeBanner === null || this.activeBanner.kind !== 'sector_clear') {
+            const sectorDef = resolveSectorDef(registry, world.timeline.sectorId);
             const meta = sectorBannerMeta(world.timeline.sectorId, registry);
-            const timedOut = world.boss.timedOut;
-            const fullDismantled = !timedOut && world.boss.fullDismantled;
+            const isNoEndBoss = sectorDef.bossId === null;
+            const timedOut = !isNoEndBoss && world.boss.timedOut;
+            const fullDismantled = !isNoEndBoss && !timedOut && world.boss.fullDismantled;
             const noHit = !timedOut && world.timeline.sectorNoHitValid;
             const headline = timedOut ? 'TIME UP // TARGET ESCAPED' : meta.clearTitle;
             const subtitle = timedOut
@@ -1570,7 +1595,9 @@ export class GameController implements GameActions {
                   ? 'FULL DISMANTLE!'
                   : noHit
                     ? 'NO-HIT BONUS'
-                    : 'TARGET DESTROYED';
+                    : isNoEndBoss
+                      ? 'SECTOR CLEAR'
+                      : 'TARGET DESTROYED';
             this.setActiveBanner('sector_clear', headline, SECTOR_CLEAR_BANNER_TICKS, '[FANFARE]', subtitle);
             bannerChanged = true;
           }
@@ -2099,12 +2126,15 @@ export class GameController implements GameActions {
       hammersTaken,
       contractSalvageBonus,
     };
+    const isClassicSortie = isClassicSectorId(world.timeline.sectorId);
     if (outcome === 'victory') {
-      this.activeStingerTrack = 'bgm_victory';
-      this.audio.playMusic('bgm_victory');
+      const victoryTrack = isClassicSortie ? 'bgm_classic_victory' : 'bgm_victory';
+      this.activeStingerTrack = victoryTrack;
+      this.audio.playMusic(victoryTrack);
     } else if (outcome === 'game_over') {
-      this.activeStingerTrack = 'bgm_gameover';
-      this.audio.playMusic('bgm_gameover');
+      const gameOverTrack = isClassicSortie ? 'bgm_classic_gameover' : 'bgm_gameover';
+      this.activeStingerTrack = gameOverTrack;
+      this.audio.playMusic(gameOverTrack);
     } else {
       this.activeStingerTrack = null;
       this.audio.playMusic('bgm_hangar');
@@ -2260,16 +2290,20 @@ export class GameController implements GameActions {
   private playScreenMusic(): void {
     const world = this.world;
     if (this.screen === 'combat') {
-      // Do not clobber a playing Victory/Game Over one-shot stinger (which chains to bgm_hangar via thenTrack).
+      // Do not clobber a playing Victory/Game Over stinger (Core & Classic victory stingers chain to bgm_hangar).
       if (this.activeStingerTrack !== null) return;
       if (world !== null && (world.phase === 'Playing' || world.phase === 'RetrofitOffer')) {
-        if (world.boss.active && world.boss.bossId !== null) {
-          this.audio.playMusic(trackForBoss(world.boss.bossId));
+        const sectorDef = resolveSectorDef(CONTENT_REGISTRY, world.timeline.sectorId);
+        const inBossEncounter =
+          (world.boss.active && world.boss.bossId !== null) ||
+          (world.timeline.isBossSegment && !world.boss.defeated && !world.boss.timedOut);
+        if (inBossEncounter) {
+          this.audio.playMusic(sectorDef.bossTrackId);
           this.syncBossTempoScale(world);
         } else {
           this.audio.setTempoScale(1.0);
           const trackId = isClassicSectorId(world.timeline.sectorId)
-            ? resolveSectorDef(CONTENT_REGISTRY, world.timeline.sectorId).trackId
+            ? sectorDef.trackId
             : trackForSector(world.timeline.sectorId);
           this.audio.playMusic(trackId);
         }
