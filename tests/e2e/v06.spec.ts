@@ -377,9 +377,11 @@ async function launchViaDebugBridge(
   await waitForLiveCombat(page, launch.sectorId, 1);
 }
 
-/** Pause -> Abort -> confirm -> Hangar -> back to the Flight Deck. */
-async function abortToHangarAndReturn(page: Page): Promise<void> {
-  await page.keyboard.press('Escape');
+/** Pause (unless already paused) -> Abort -> confirm -> Hangar -> back to the Flight Deck. */
+async function abortToHangarAndReturn(page: Page, alreadyPaused = false): Promise<void> {
+  if (!alreadyPaused) {
+    await page.keyboard.press('Escape');
+  }
   await expect(page.getByTestId('pause-overlay')).toBeVisible({ timeout: 5_000 });
   await page.getByTestId('pause-abort').click();
   await expect(page.getByTestId('pause-confirm')).toBeVisible({ timeout: 5_000 });
@@ -600,7 +602,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     ).toEqual({ paused: true, sectorId: 'classic_s1', sectorName: CLASSIC_S1_NAME });
 
     // Abort to Hangar, back to the Flight Deck: Classic stays the active campaign with zero ROM plumbing.
-    await abortToHangarAndReturn(page);
+    await abortToHangarAndReturn(page, true);
     await assertClassicAlwaysUnlocked(page);
     await expect(page.getByTestId(CLASSIC_PILL)).toHaveClass(/is-active/);
     await expect(page.getByTestId(CLASSIC_BADGE)).toBeVisible();
