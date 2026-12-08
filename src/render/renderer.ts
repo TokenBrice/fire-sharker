@@ -3735,6 +3735,7 @@ export class PixiRenderer {
   private readonly bossOverlayState: BossOverlayState = {
     time: 0, tick: 0, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 0,
     partAlive: (id) => this.bossPartsScratch.has(id),
+    partShutterOpen: (id) => this.bossPartsScratch.get(id)?.shutterOpen ?? false, // b8
   };
 
   /** v0.8 boss overlay sprites for this frame (empty unless the spec carries an `overlay` hook). */
@@ -3926,6 +3927,7 @@ export class PixiRenderer {
                 part.shutterOpen,
               );
               const isShuttered = partVisual.state === 'shuttered' || !part.shutterOpen;
+              if (isShuttered && spec.overlayDrawsShutteredParts) continue; // b8: the overlay draws the lowered lift
               const aims = !isShuttered && !partSpec.spinRadPerTick && partSpec.aimsAtPlayer !== false && hasTarget;
               const placed = this.placeDir(
                 pool,

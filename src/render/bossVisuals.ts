@@ -201,6 +201,8 @@ export interface BossOverlayState {
   x: number;
   /** Whether a boss part is alive (always false during the defeat sequence). */
   partAlive: (partId: string) => boolean;
+  /** b8: whether a live boss part's sim shutter is open (false when shut or dead). Optional for older callers. */
+  partShutterOpen?: (partId: string) => boolean;
 }
 
 export interface BossVisualSpec {
@@ -249,6 +251,11 @@ export interface BossVisualSpec {
    * split-hulk pass, for wrecks that are not symmetric about the keel (a broken, sinking ship).
    */
   readonly hulkWhole?: boolean | undefined;
+  /**
+   * b8: shut (shuttered) live parts are not drawn by the renderer (no grey tint plate); the spec's `overlay` draws
+   * them instead (the Stage 8 carrier lowers its elevators into the hangar).
+   */
+  readonly overlayDrawsShutteredParts?: boolean | undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
