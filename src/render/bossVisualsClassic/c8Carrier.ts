@@ -1,0 +1,121 @@
+import type { BossVisualSpec } from '../bossVisuals';
+import { V03_LIVING } from '../palette';
+import { makeChainBlastPoints } from './shared';
+
+// Stage 8 — Maroon & Charcoal Twin-Runway Supercarrier (`boss_c8_carrier`, 168×108 logical / 336×216 2×)
+export const BOSS_C8_VISUAL_SPEC: BossVisualSpec = {
+  bossId: 'boss_c8_carrier',
+  sectorId: 'classic_s8',
+  layer: 'ground',
+  hullSpriteId: 'boss_c8_hull',
+  hullOffsetX: 0,
+  hullOffsetY: 0,
+  splitHulkSpriteId: 'boss_c8_hulk_split',
+  animatedLayers: [
+    {
+      frames: ['boss_c8_wake_0', 'boss_c8_wake_1'],
+      offsetX: -82,
+      offsetY: 2,
+      mirrorX: false,
+      tickShift: 2,
+      placement: 'under_hull',
+    },
+    {
+      frames: ['boss_c8_wake_0', 'boss_c8_wake_1'],
+      offsetX: 82,
+      offsetY: 2,
+      mirrorX: true,
+      tickShift: 2,
+      placement: 'under_hull',
+    },
+  ],
+  scarLayers: [
+    {
+      tierSprites: ['boss_c8_hull_scar_1', 'boss_c8_hull_scar_2', 'boss_c8_hull_scar_3'],
+      offsetX: -26,
+      offsetY: 0,
+      mirrorX: false,
+    },
+    {
+      tierSprites: ['boss_c8_hull_scar_1', 'boss_c8_hull_scar_2', 'boss_c8_hull_scar_3'],
+      offsetX: 26,
+      offsetY: 0,
+      mirrorX: true,
+    },
+  ],
+  cores: [
+    {
+      corePartId: 'boss_c8_carrier_core',
+      armorGroup: 0,
+      offsetX: 0,
+      offsetY: 0,
+      lockedSpriteId: 'boss_c8_core_locked',
+      baySpriteId: 'boss_c8_core_bay',
+      exposedSpriteId: 'boss_c8_core_exposed',
+      shutter: {
+        leftSpriteId: 'boss_c8_shutter_left',
+        rightSpriteId: 'boss_c8_shutter_right',
+        pocketHalfWPx: 13,
+        maxVisibleH2x: 48,
+        retractFactor: 0.78,
+      },
+      coreLightRgb: [1.0, 0.58, 0.16],
+      coreLightRadius2x: 126,
+      coreLightIntensity: 0.46,
+      emitsTelegraph: true,
+    },
+  ],
+  parts: [
+    {
+      partId: 'boss_c8_carrier_hatch_fl',
+      armorGroup: 0,
+      offsetX: -46,
+      offsetY: 26,
+      liveSpriteId: 'boss_c8_hatch_l',
+      wreckedSpriteId: 'boss_c8_turret_wreck',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_c8_carrier_hatch_fr',
+      armorGroup: 0,
+      offsetX: 46,
+      offsetY: 26,
+      liveSpriteId: 'boss_c8_hatch_r',
+      wreckedSpriteId: 'boss_c8_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_c8_carrier_hatch_rl',
+      armorGroup: 0,
+      offsetX: -46,
+      offsetY: -26,
+      liveSpriteId: 'boss_c8_hatch_l',
+      wreckedSpriteId: 'boss_c8_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_c8_carrier_hatch_rr',
+      armorGroup: 0,
+      offsetX: 46,
+      offsetY: -26,
+      liveSpriteId: 'boss_c8_hatch_r',
+      wreckedSpriteId: 'boss_c8_turret_wreck',
+      aimsAtPlayer: true,
+    },
+  ],
+  shadowParts: [{ spriteId: 'boss_c8_hull', offsetX: 0, offsetY: 0, alphaScale: 0.86 }],
+  trackRuts: [],
+  arcSocketOffsets: [
+    [-46, 26],
+    [46, 26],
+    [-46, -26],
+    [46, -26],
+  ],
+  chainBlastPoints: makeChainBlastPoints(72, 46),
+  turretShutterCue: {
+    minPhaseIndex: 0,
+    closedTint: 0x6f757c,
+    ventColor: V03_LIVING.steamMid,
+    steamJetLengthPx: 18,
+  },
+};

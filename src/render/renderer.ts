@@ -3427,14 +3427,29 @@ export class PixiRenderer {
         const bx = interpBossCoord(boss.x, boss.vx, alpha);
         const by = interpBossCoord(boss.y, boss.vy, alpha);
 
+        // Index active boss parts up front so part-bound animated layers & shadows track live movement & hide on death.
+        const parts = this.bossPartsScratch;
+        parts.clear();
+        for (const en of world.pools.enemies) {
+          if (en.active && en.bossPartId !== null) parts.set(en.bossPartId, en);
+        }
+
         // 1. Under-hull animated layers (e.g. tight-cropped mirrored L/R treads, wakes, or S6 jet-mode thrusters)
         for (let i = 0; i < spec.animatedLayers.length; i++) {
           const anim = spec.animatedLayers[i]!;
           if (anim.placement === 'over_hull' || anim.frames.length === 0) continue;
+          let ax = bx + anim.offsetX;
+          let ay = by + anim.offsetY;
+          if (anim.partId !== undefined) {
+            const boundPart = parts.get(anim.partId);
+            if (!boundPart) continue;
+            ax = bx + (boundPart.x - boss.x) / FX_SCALE + anim.offsetX;
+            ay = by + (boundPart.y - boss.y) / FX_SCALE + anim.offsetY;
+          }
           const shift = resolveBossThrusterTickShift(spec, anim.tickShift ?? 2, boss.phaseIndex);
           const frameId = anim.frames[(world.tick >> shift) % anim.frames.length]!;
           if (!atlas.has(frameId)) continue;
-          const s = this.place(pool, atlas, frameId, bx + anim.offsetX, by + anim.offsetY);
+          const s = this.place(pool, atlas, frameId, ax, ay);
           if (anim.mirrorX) s.scale.x = -s.scale.x;
         }
 
@@ -3446,6 +3461,14 @@ export class PixiRenderer {
         // 3. Non-overlapping shadow silhouette pieces (ground -> L1 contactShadowPool; air -> L2b_AirShadows)
         for (let i = 0; i < spec.shadowParts.length; i++) {
           const sp = spec.shadowParts[i]!;
+          let sx = bx + sp.offsetX;
+          let sy = by + sp.offsetY;
+          if (sp.partId !== undefined) {
+            const boundPart = parts.get(sp.partId);
+            if (!boundPart) continue;
+            sx = bx + (boundPart.x - boss.x) / FX_SCALE;
+            sy = by + (boundPart.y - boss.y) / FX_SCALE;
+          }
           const t = this.shadowTexture(sp.spriteId);
           if (!t) continue;
           const sh = shadowPool.next(t);
@@ -3456,8 +3479,8 @@ export class PixiRenderer {
           const dx = sp.shadowDx ?? defaultShadowDx;
           const dy = sp.shadowDy ?? defaultShadowDy;
           sh.position.set(
-            Math.round((bx + sp.offsetX + dx) * RENDER_SCALE),
-            Math.round((by + sp.offsetY + dy) * RENDER_SCALE),
+            Math.round((sx + dx) * RENDER_SCALE),
+            Math.round((sy + dy) * RENDER_SCALE),
           );
           sh.tint = 0x000000;
           sh.alpha = AIR_SHADOW_ALPHA * (sp.alphaScale ?? 0.9);
@@ -3467,10 +3490,18 @@ export class PixiRenderer {
         for (let i = 0; i < spec.animatedLayers.length; i++) {
           const anim = spec.animatedLayers[i]!;
           if (anim.placement !== 'over_hull' || anim.frames.length === 0) continue;
+          let ax = bx + anim.offsetX;
+          let ay = by + anim.offsetY;
+          if (anim.partId !== undefined) {
+            const boundPart = parts.get(anim.partId);
+            if (!boundPart) continue;
+            ax = bx + (boundPart.x - boss.x) / FX_SCALE + anim.offsetX;
+            ay = by + (boundPart.y - boss.y) / FX_SCALE + anim.offsetY;
+          }
           const shift = resolveBossThrusterTickShift(spec, anim.tickShift ?? 2, boss.phaseIndex);
           const frameId = anim.frames[(world.tick >> shift) % anim.frames.length]!;
           if (!atlas.has(frameId)) continue;
-          const s = this.place(pool, atlas, frameId, bx + anim.offsetX, by + anim.offsetY);
+          const s = this.place(pool, atlas, frameId, ax, ay);
           if (anim.mirrorX) s.scale.x = -s.scale.x;
         }
 
@@ -3487,11 +3518,6 @@ export class PixiRenderer {
         }
 
         // 6. Variable-length hardpoints / turrets
-        const parts = this.bossPartsScratch;
-        parts.clear();
-        for (const en of world.pools.enemies) {
-          if (en.active && en.bossPartId !== null) parts.set(en.bossPartId, en);
-        }
         const contentBossDef = boss.bossId in BOSSES ? BOSSES[boss.bossId] : undefined;
         let hardpointsAlive = 0;
         const hasTarget = this.nearestPlayer(world, bx, by);
@@ -3530,6 +3556,8 @@ export class PixiRenderer {
                 dmg.moveTo(rx - half + 2, ry)
                   .lineTo(rx + half - 2, ry)
                   .stroke({ width: RENDER_SCALE, color: V03_LIVING.huskDark, alpha: 0.9 });
+              } else if (partSpec.spinRadPerTick) {
+                s.rotation = (world.tick + alpha) * partSpec.spinRadPerTick;
               } else if (partSpec.aimsAtPlayer !== false && hasTarget) {
                 s.rotation = turretBarrelRotation(this.aimX - tx, this.aimY - ty);
               }
@@ -3548,7 +3576,7 @@ export class PixiRenderer {
                 }
               }
             }
-            if ((activationPhase ?? 0) <= boss.phaseIndex && atlas.has(partSpec.wreckedSpriteId)) {
+            if (!partSpec.hideWhenWrecked && (activationPhase ?? 0) <= boss.phaseIndex && atlas.has(partSpec.wreckedSpriteId)) {
               this.place(pool, atlas, partSpec.wreckedSpriteId, tx, ty);
             }
           }
@@ -3696,6 +3724,7 @@ export class PixiRenderer {
           for (let i = 0; i < spec.animatedLayers.length; i++) {
             const anim = spec.animatedLayers[i]!;
             if (anim.placement === 'over_hull' || anim.frames.length === 0) continue;
+            if (anim.partId && (wreck.ageTicks >= 18 || wreck.wreckedPartIds.has(anim.partId))) continue;
             const frameId = anim.frames[0]!;
             if (!atlas.has(frameId)) continue;
             const s = this.place(pool, atlas, frameId, wx + anim.offsetX, wy + anim.offsetY);
@@ -3708,6 +3737,7 @@ export class PixiRenderer {
           }
           for (let i = 0; i < spec.shadowParts.length; i++) {
             const sp = spec.shadowParts[i]!;
+            if (sp.partId && (wreck.ageTicks >= 18 || wreck.wreckedPartIds.has(sp.partId))) continue;
             const t = this.shadowTexture(sp.spriteId);
             if (!t) continue;
             const sh = shadowPool.next(t);
@@ -3733,6 +3763,7 @@ export class PixiRenderer {
           for (let i = 0; i < spec.parts.length; i++) {
             const partSpec = spec.parts[i]!;
             const isWrecked = wreck.ageTicks >= 18 || wreck.wreckedPartIds.has(partSpec.partId);
+            if (isWrecked && partSpec.hideWhenWrecked) continue;
             const partSpriteId = isWrecked ? partSpec.wreckedSpriteId : partSpec.liveSpriteId;
             if (!atlas.has(partSpriteId)) continue;
             const partSprite = this.place(pool, atlas, partSpriteId, wx + partSpec.offsetX, wy + partSpec.offsetY);

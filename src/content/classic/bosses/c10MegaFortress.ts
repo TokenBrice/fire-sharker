@@ -1,0 +1,82 @@
+// Pure deterministic integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.
+import { ENEMY_BULLET_FAST_FX, ENEMY_BULLET_SLOW_FX } from '../../../sim/constants';
+import type { BossDef, BossPartDef, BossPartId } from '../../types';
+import { atk, classicBoss, part, powerBlimp } from './shared';
+
+/* ------------------------------------------------------------------ */
+/* Stage 10 — Citadel Juggernaut (`$65` + `$57` quad + `$56` core)     */
+/* ------------------------------------------------------------------ */
+
+const C10_QUAD: BossPartId = 'boss_c10_mega_fortress_quad';
+const C10_BASTIONS: readonly BossPartId[] = [
+  'boss_c10_mega_fortress_fl',
+  'boss_c10_mega_fortress_fr',
+  'boss_c10_mega_fortress_rl',
+  'boss_c10_mega_fortress_rr',
+];
+
+/** Corner citadel bastion: heavy 3-way crossfire fan (`$C170` ±21 px emplacements). */
+function c10Bastion(id: BossPartId, x: number, y: number, delay: number): BossPartDef {
+  return part(id, 'hardpoint', x, y, 60_000, [
+    atk('aimed', { cd: 170, delay, count: 3, spread: 128, radius: 640 }),
+  ], { radiusPx: 12, armorBps: 500 });
+}
+
+export const BOSS_C10_MEGA_FORTRESS: BossDef = classicBoss({
+  id: 'boss_c10_mega_fortress',
+  layer: 'ground',
+  maxHpSub: 1_050_000,
+  extendOnDefeat: false,
+  motion: { kind: 'patrol_sine', amplitudeFx: 8_192, periodTicks: 720 },
+  hoverYPx: 98,
+  salvageReward: 30,
+  hullHalfWPx: 72,
+  hullHalfHPx: 38,
+  parts: [
+    part('boss_c10_mega_fortress_core', 'core', 0, 18, 1_050_000, [], { radiusPx: 17 }),
+    // `$C250` quad-rotor turret (its rotating spiral / scissor sweep runs on the per-phase core channel below).
+    // It sits behind the reactor core, so it uses its own armorGroup and never keeps the core armoured.
+    part(C10_QUAD, 'turret', 0, -20, 140_000, [
+      atk('aimed', { cd: 140, delay: 160, count: 4, spread: 96, speed: ENEMY_BULLET_FAST_FX, shape: 'needle', radius: 384 }),
+    ], { radiusPx: 14, armorGroup: 1 }),
+    c10Bastion('boss_c10_mega_fortress_fl', -62, 28, 100),
+    c10Bastion('boss_c10_mega_fortress_fr', 62, 28, 185),
+    c10Bastion('boss_c10_mega_fortress_rl', -62, -26, 270),
+    c10Bastion('boss_c10_mega_fortress_rr', 62, -26, 355),
+  ],
+  phases: [
+    {
+      // Phase 1 (100–65 %): bastion crossfire + quad-rotor 4-arm rotating spiral.
+      hpThresholdBps: 10_000,
+      coreAttacks: [
+        atk('spiral', { cd: 14, delay: 120, count: 4, spread: 256, speed: ENEMY_BULLET_SLOW_FX, spiralAng: 3, shape: 'diamond', radius: 448 }),
+      ],
+      activePartIds: [C10_QUAD, ...C10_BASTIONS],
+      spawnEvents: [],
+    },
+    {
+      // Phase 2 (65–30 %): 16-bullet scissor sweep (ring + counter-rotating spiral) + aimed reactor pressure.
+      hpThresholdBps: 6_500,
+      motion: { kind: 'patrol_sine', amplitudeFx: 12_288, periodTicks: 600 },
+      coreAttacks: [
+        atk('radial', { cd: 150, delay: 90, count: 16, spread: 1_024, speed: ENEMY_BULLET_SLOW_FX }),
+        atk('spiral', { cd: 18, delay: 60, count: 2, spread: 512, speed: ENEMY_BULLET_SLOW_FX, spiralAng: 4, spiralDir: -1, shape: 'diamond', radius: 448 }),
+        atk('aimed', { cd: 130, delay: 120, count: 4, spread: 96, radius: 640 }),
+      ],
+      activePartIds: [C10_QUAD, ...C10_BASTIONS],
+      spawnEvents: [powerBlimp(60, 2_200)],
+    },
+    {
+      // Phase 3 (< 30 %): reactor overdrive — offset dual-axis rings + aimed streams, gaps kept dodgeable.
+      hpThresholdBps: 3_000,
+      motion: { kind: 'patrol_sine', amplitudeFx: 16_384, periodTicks: 480, verticalAmpFx: 3_072 },
+      coreAttacks: [
+        atk('radial', { cd: 110, delay: 60, count: 12, spread: 1_024, speed: ENEMY_BULLET_SLOW_FX }),
+        atk('spiral', { cd: 110, delay: 115, count: 12, spread: 85, speed: ENEMY_BULLET_SLOW_FX, spiralAng: 1, shape: 'diamond', radius: 448 }),
+        atk('aimed', { cd: 90, delay: 90, count: 3, spread: 48, speed: ENEMY_BULLET_FAST_FX, shape: 'needle', radius: 384 }),
+      ],
+      activePartIds: [C10_QUAD, ...C10_BASTIONS],
+      spawnEvents: [powerBlimp(60, 7_800)],
+    },
+  ],
+});

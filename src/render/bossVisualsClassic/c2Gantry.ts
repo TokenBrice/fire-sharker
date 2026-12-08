@@ -1,0 +1,117 @@
+import type { BossVisualSpec } from '../bossVisuals';
+import { makeChainBlastPoints } from './shared';
+
+// Stage 2 — Twin-Legged Gantry-Crawler Fortress (`boss_c2_gantry`, 112×88 logical / 224×176 2×)
+export const BOSS_C2_VISUAL_SPEC: BossVisualSpec = {
+  bossId: 'boss_c2_gantry',
+  sectorId: 'classic_s2',
+  layer: 'ground',
+  hullSpriteId: 'boss_c2_hull',
+  hullOffsetX: 0,
+  hullOffsetY: 0,
+  splitHulkSpriteId: 'boss_c2_hulk_split',
+  animatedLayers: [
+    {
+      frames: ['boss_c2_treads_0', 'boss_c2_treads_1'],
+      offsetX: -50,
+      offsetY: 4,
+      mirrorX: false,
+      tickShift: 2,
+      placement: 'under_hull',
+    },
+    {
+      frames: ['boss_c2_treads_0', 'boss_c2_treads_1'],
+      offsetX: 50,
+      offsetY: 4,
+      mirrorX: true,
+      tickShift: 2,
+      placement: 'under_hull',
+    },
+  ],
+  scarLayers: [
+    {
+      tierSprites: ['boss_c2_hull_scar_1', 'boss_c2_hull_scar_2', 'boss_c2_hull_scar_3'],
+      offsetX: -20,
+      offsetY: 0,
+      mirrorX: false,
+    },
+    {
+      tierSprites: ['boss_c2_hull_scar_1', 'boss_c2_hull_scar_2', 'boss_c2_hull_scar_3'],
+      offsetX: 20,
+      offsetY: 0,
+      mirrorX: true,
+    },
+  ],
+  cores: [
+    {
+      corePartId: 'boss_c2_gantry_core',
+      armorGroup: 0,
+      offsetX: 0,
+      offsetY: -4,
+      lockedSpriteId: 'boss_c2_core_locked',
+      baySpriteId: 'boss_c2_core_bay',
+      exposedSpriteId: 'boss_c2_core_exposed',
+      shutter: {
+        leftSpriteId: 'boss_c2_shutter_left',
+        rightSpriteId: 'boss_c2_shutter_right',
+        pocketHalfWPx: 12,
+        maxVisibleH2x: 44,
+        retractFactor: 0.78,
+      },
+      coreLightRgb: [1.0, 0.64, 0.16],
+      coreLightRadius2x: 108,
+      coreLightIntensity: 0.42,
+      emitsTelegraph: true,
+    },
+  ],
+  parts: [
+    {
+      partId: 'boss_c2_gantry_turret_l',
+      armorGroup: 0,
+      offsetX: -32,
+      offsetY: -16,
+      liveSpriteId: 'boss_c2_turret_l',
+      wreckedSpriteId: 'boss_c2_turret_wreck',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_c2_gantry_turret_r',
+      armorGroup: 0,
+      offsetX: 32,
+      offsetY: -16,
+      liveSpriteId: 'boss_c2_turret_r',
+      wreckedSpriteId: 'boss_c2_turret_wreck_1',
+      aimsAtPlayer: true,
+    },
+    {
+      partId: 'boss_c2_gantry_tread_l',
+      armorGroup: 0,
+      offsetX: -40,
+      offsetY: 20,
+      liveSpriteId: 'boss_c2_tread_armor_l',
+      wreckedSpriteId: 'boss_c2_turret_wreck_1',
+      aimsAtPlayer: false,
+    },
+    {
+      partId: 'boss_c2_gantry_tread_r',
+      armorGroup: 0,
+      offsetX: 40,
+      offsetY: 20,
+      liveSpriteId: 'boss_c2_tread_armor_r',
+      wreckedSpriteId: 'boss_c2_turret_wreck',
+      aimsAtPlayer: false,
+    },
+  ],
+  shadowParts: [{ spriteId: 'boss_c2_hull', offsetX: 0, offsetY: 0, alphaScale: 0.9 }],
+  trackRuts: [
+    { offsetX: -46, startOffsetY: 38, widthPx: 18, maxLengthPx: 180 },
+    { offsetX: 46, startOffsetY: 38, widthPx: 18, maxLengthPx: 180 },
+  ],
+  arcSocketOffsets: [
+    [-32, -16],
+    [32, -16],
+    [-40, 20],
+    [40, 20],
+  ],
+  chainBlastPoints: makeChainBlastPoints(48, 36),
+};

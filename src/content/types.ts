@@ -340,17 +340,21 @@ export type BossPartId =
   | 'boss_c2_gantry_turret_r'
   | 'boss_c2_gantry_tread_l'
   | 'boss_c2_gantry_tread_r'
+  | 'boss_c2_gantry_crawler'
   | 'boss_c3_battleship_core'
   | 'boss_c3_battleship_flak_fl'
   | 'boss_c3_battleship_flak_fr'
   | 'boss_c3_battleship_flak_rl'
   | 'boss_c3_battleship_flak_rr'
   | 'boss_c3_battleship_hatch'
+  | 'boss_c3_battleship_broadside_l'
+  | 'boss_c3_battleship_broadside_r'
   | 'boss_c4_rail_dome_core'
   | 'boss_c4_rail_dome_armor_l'
   | 'boss_c4_rail_dome_armor_r'
   | 'boss_c4_rail_dome_cannon_l'
   | 'boss_c4_rail_dome_cannon_r'
+  | 'boss_c4_rail_dome_gun_car'
   | 'boss_c5_hover_tank_core'
   | 'boss_c5_hover_tank_pod_l'
   | 'boss_c5_hover_tank_pod_r'
@@ -369,6 +373,8 @@ export type BossPartId =
   | 'boss_c8_carrier_hatch_fr'
   | 'boss_c8_carrier_hatch_rl'
   | 'boss_c8_carrier_hatch_rr'
+  | 'boss_c8_carrier_sponson_l'
+  | 'boss_c8_carrier_sponson_r'
   | 'boss_c9_hovercraft_trio_core'
   | 'boss_c9_hovercraft_trio_escort_l'
   | 'boss_c9_hovercraft_trio_escort_r'
@@ -379,7 +385,9 @@ export type BossPartId =
   | 'boss_c10_mega_fortress_fl'
   | 'boss_c10_mega_fortress_fr'
   | 'boss_c10_mega_fortress_rl'
-  | 'boss_c10_mega_fortress_rr';
+  | 'boss_c10_mega_fortress_rr'
+  | 'boss_c10_mega_fortress_crown_l'
+  | 'boss_c10_mega_fortress_crown_r';
 
 export type BlueprintId =
   | 'bp_mod_shield_graze_siphon'
@@ -1236,9 +1244,12 @@ export interface BossPartDef {
   readonly hitboxRadiusFx: number;
   readonly offsetXFx: number;
   readonly offsetYFx: number;
-  /** Optional lateral oscillation outward & back (`0 -> +slideOffsetXFx -> 0` raised cosine over `slidePeriodTicks`). */
+  /** Optional lateral/vertical oscillation (`0 -> +slideOffset*Fx -> 0` raised cosine over `slidePeriodTicks`). */
   readonly slideOffsetXFx?: number;
+  readonly slideOffsetYFx?: number;
   readonly slidePeriodTicks?: number;
+  /** Optional tick phase offset added to `boss.elapsedTicks` before wrapping modulo `slidePeriodTicks`. */
+  readonly slidePhaseOffsetTicks?: number;
   readonly contactDamageSub: number;
   readonly salvageReward: number;
   readonly fragmentProgress: number;

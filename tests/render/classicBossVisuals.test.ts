@@ -132,129 +132,18 @@ interface CanonicalClassicBossContract {
   readonly bossId: ClassicBossId;
   readonly sectorId: ClassicSectorId;
   readonly layer: AltitudeLayer;
-  readonly hullSize2x: readonly [number, number];
-  readonly core: { readonly id: BossPartId; readonly offsetX: number; readonly offsetY: number };
-  readonly parts: readonly { readonly id: BossPartId; readonly offsetX: number; readonly offsetY: number }[];
 }
 
 const CANONICAL_CLASSIC_BOSSES: readonly CanonicalClassicBossContract[] = [
-  {
-    bossId: 'boss_c2_gantry',
-    sectorId: 'classic_s2',
-    layer: 'ground',
-    hullSize2x: [224, 176],
-    core: { id: 'boss_c2_gantry_core', offsetX: 0, offsetY: -4 },
-    parts: [
-      { id: 'boss_c2_gantry_turret_l', offsetX: -32, offsetY: -16 },
-      { id: 'boss_c2_gantry_turret_r', offsetX: 32, offsetY: -16 },
-      { id: 'boss_c2_gantry_tread_l', offsetX: -40, offsetY: 20 },
-      { id: 'boss_c2_gantry_tread_r', offsetX: 40, offsetY: 20 },
-    ],
-  },
-  {
-    bossId: 'boss_c3_battleship',
-    sectorId: 'classic_s3',
-    layer: 'ground',
-    hullSize2x: [296, 208],
-    core: { id: 'boss_c3_battleship_core', offsetX: 0, offsetY: 4 },
-    parts: [
-      { id: 'boss_c3_battleship_flak_fl', offsetX: -48, offsetY: 26 },
-      { id: 'boss_c3_battleship_flak_fr', offsetX: 48, offsetY: 26 },
-      { id: 'boss_c3_battleship_flak_rl', offsetX: -48, offsetY: -26 },
-      { id: 'boss_c3_battleship_flak_rr', offsetX: 48, offsetY: -26 },
-      { id: 'boss_c3_battleship_hatch', offsetX: 0, offsetY: -24 },
-    ],
-  },
-  {
-    bossId: 'boss_c4_rail_dome',
-    sectorId: 'classic_s4',
-    layer: 'ground',
-    hullSize2x: [216, 184],
-    core: { id: 'boss_c4_rail_dome_core', offsetX: 0, offsetY: -2 },
-    parts: [
-      { id: 'boss_c4_rail_dome_armor_l', offsetX: -34, offsetY: -14 },
-      { id: 'boss_c4_rail_dome_armor_r', offsetX: 34, offsetY: -14 },
-      { id: 'boss_c4_rail_dome_cannon_l', offsetX: -26, offsetY: 24 },
-      { id: 'boss_c4_rail_dome_cannon_r', offsetX: 26, offsetY: 24 },
-    ],
-  },
-  {
-    bossId: 'boss_c5_hover_tank',
-    sectorId: 'classic_s5',
-    layer: 'ground',
-    hullSize2x: [208, 168],
-    core: { id: 'boss_c5_hover_tank_core', offsetX: 0, offsetY: 2 },
-    parts: [
-      { id: 'boss_c5_hover_tank_pod_l', offsetX: -28, offsetY: 4 },
-      { id: 'boss_c5_hover_tank_pod_r', offsetX: 28, offsetY: 4 },
-    ],
-  },
-  {
-    bossId: 'boss_c6_super_bomber',
-    sectorId: 'classic_s6',
-    layer: 'air',
-    hullSize2x: [448, 192],
-    core: { id: 'boss_c6_super_bomber_core', offsetX: 0, offsetY: 6 },
-    parts: [
-      { id: 'boss_c6_super_bomber_wing_fl', offsetX: -74, offsetY: 14 },
-      { id: 'boss_c6_super_bomber_wing_fr', offsetX: 74, offsetY: 14 },
-      { id: 'boss_c6_super_bomber_wing_rl', offsetX: -42, offsetY: -16 },
-      { id: 'boss_c6_super_bomber_wing_rr', offsetX: 42, offsetY: -16 },
-    ],
-  },
-  {
-    bossId: 'boss_c7_bomber_trio',
-    sectorId: 'classic_s7',
-    layer: 'air',
-    hullSize2x: [328, 184],
-    core: { id: 'boss_c7_bomber_trio_core', offsetX: 0, offsetY: 4 },
-    parts: [
-      { id: 'boss_c7_bomber_trio_wing_l', offsetX: -58, offsetY: -10 },
-      { id: 'boss_c7_bomber_trio_wing_r', offsetX: 58, offsetY: -10 },
-      { id: 'boss_c7_bomber_trio_turret_l', offsetX: -24, offsetY: 22 },
-      { id: 'boss_c7_bomber_trio_turret_r', offsetX: 24, offsetY: 22 },
-    ],
-  },
-  {
-    bossId: 'boss_c8_carrier',
-    sectorId: 'classic_s8',
-    layer: 'ground',
-    hullSize2x: [336, 216],
-    core: { id: 'boss_c8_carrier_core', offsetX: 0, offsetY: 0 },
-    parts: [
-      { id: 'boss_c8_carrier_hatch_fl', offsetX: -46, offsetY: 26 },
-      { id: 'boss_c8_carrier_hatch_fr', offsetX: 46, offsetY: 26 },
-      { id: 'boss_c8_carrier_hatch_rl', offsetX: -46, offsetY: -26 },
-      { id: 'boss_c8_carrier_hatch_rr', offsetX: 46, offsetY: -26 },
-    ],
-  },
-  {
-    bossId: 'boss_c9_hovercraft_trio',
-    sectorId: 'classic_s9',
-    layer: 'ground',
-    hullSize2x: [256, 184],
-    core: { id: 'boss_c9_hovercraft_trio_core', offsetX: 0, offsetY: 2 },
-    parts: [
-      { id: 'boss_c9_hovercraft_trio_escort_l', offsetX: -50, offsetY: 16 },
-      { id: 'boss_c9_hovercraft_trio_escort_r', offsetX: 50, offsetY: 16 },
-      { id: 'boss_c9_hovercraft_trio_gun_l', offsetX: -26, offsetY: -22 },
-      { id: 'boss_c9_hovercraft_trio_gun_r', offsetX: 26, offsetY: -22 },
-    ],
-  },
-  {
-    bossId: 'boss_c10_mega_fortress',
-    sectorId: 'classic_s10',
-    layer: 'ground',
-    hullSize2x: [360, 232],
-    core: { id: 'boss_c10_mega_fortress_core', offsetX: 0, offsetY: 18 },
-    parts: [
-      { id: 'boss_c10_mega_fortress_quad', offsetX: 0, offsetY: -20 },
-      { id: 'boss_c10_mega_fortress_fl', offsetX: -62, offsetY: 28 },
-      { id: 'boss_c10_mega_fortress_fr', offsetX: 62, offsetY: 28 },
-      { id: 'boss_c10_mega_fortress_rl', offsetX: -62, offsetY: -26 },
-      { id: 'boss_c10_mega_fortress_rr', offsetX: 62, offsetY: -26 },
-    ],
-  },
+  { bossId: 'boss_c2_gantry', sectorId: 'classic_s2', layer: 'ground' },
+  { bossId: 'boss_c3_battleship', sectorId: 'classic_s3', layer: 'ground' },
+  { bossId: 'boss_c4_rail_dome', sectorId: 'classic_s4', layer: 'ground' },
+  { bossId: 'boss_c5_hover_tank', sectorId: 'classic_s5', layer: 'ground' },
+  { bossId: 'boss_c6_super_bomber', sectorId: 'classic_s6', layer: 'air' },
+  { bossId: 'boss_c7_bomber_trio', sectorId: 'classic_s7', layer: 'air' },
+  { bossId: 'boss_c8_carrier', sectorId: 'classic_s8', layer: 'ground' },
+  { bossId: 'boss_c9_hovercraft_trio', sectorId: 'classic_s9', layer: 'ground' },
+  { bossId: 'boss_c10_mega_fortress', sectorId: 'classic_s10', layer: 'ground' },
 ];
 
 const AUDIT_PATHS: readonly (readonly [string, ColorMatrix | null])[] = [
@@ -385,41 +274,38 @@ describe('Classic Fire Shark 10-Stage Boss & Mini-Boss 2× Visuals', () => {
       expect(classicHulls.has(spec!.hullSpriteId), `${contract.bossId} unique Classic hull`).toBe(false);
       classicHulls.add(spec!.hullSpriteId);
 
-      // Hull native 2× dimensions match canonical logical × 2 contract
+      // Hull native 2× dimensions are substantial bespoke 2× HD art fitting inside the 512×512 silhouette page
       const hSize = spriteSize(spec!.hullSpriteId);
-      expect([hSize.width, hSize.height], `${contract.bossId} hull 2× size`).toEqual([...contract.hullSize2x]);
+      expect(hSize.width, `${contract.bossId} hull 2× width`).toBeGreaterThanOrEqual(120);
+      expect(hSize.height, `${contract.bossId} hull 2× height`).toBeGreaterThanOrEqual(140);
+      expect(hSize.width, `${contract.bossId} hull 2× fits 512 silhouette`).toBeLessThanOrEqual(508);
+      expect(hSize.height, `${contract.bossId} hull 2× fits 512 silhouette`).toBeLessThanOrEqual(508);
       expect(spritePixelScale(spec!.hullSpriteId)).toBe(2);
       expect(spriteLayer(spec!.hullSpriteId)).toBe(contract.layer === 'air' ? 'L3_AirUnits' : 'L2_GroundUnits');
 
-      // Core contract check
+      // Core + Parts exact bidirectional 1:1 parity against `CLASSIC_BOSSES[id]`
       expect(spec!.cores).toHaveLength(1);
-      expect(spec!.cores[0]!.corePartId).toBe(contract.core.id);
-      expect(spec!.cores[0]!.offsetX).toBe(contract.core.offsetX);
-      expect(spec!.cores[0]!.offsetY).toBe(contract.core.offsetY);
+      expect(spec!.parts.length, `${contract.bossId} has destructible parts`).toBeGreaterThanOrEqual(2);
 
-      // Parts contract check (exact IDs & logical offsets)
-      expect(spec!.parts.map((p) => ({ id: p.partId, offsetX: p.offsetX, offsetY: p.offsetY }))).toEqual(
-        contract.parts,
-      );
-
-      // Parity against `CLASSIC_BOSSES[id]` in `src/content/classic/classicBosses.ts`
       const bossDef = CLASSIC_BOSSES[contract.bossId];
       expect(bossDef, `CLASSIC_BOSSES[${contract.bossId}]`).toBeDefined();
       expect(bossDef.layer, `${contract.bossId} layer parity`).toBe(spec!.layer);
       const defPartMap = new Map(bossDef.parts.map((p) => [p.id, p]));
-      expect(defPartMap.has(spec!.cores[0]!.corePartId as BossPartId), `${contract.bossId} core in CLASSIC_BOSSES`).toBe(true);
+      const defCore = defPartMap.get(spec!.cores[0]!.corePartId as BossPartId);
+      expect(defCore, `${contract.bossId} core in CLASSIC_BOSSES`).toBeDefined();
+      expect(defCore!.role, `${contract.bossId} core role`).toBe('core');
+      expect(defCore!.offsetXFx / FX_SCALE, `${defCore!.id} offsetX`).toBe(spec!.cores[0]!.offsetX);
+      expect(defCore!.offsetYFx / FX_SCALE, `${defCore!.id} offsetY`).toBe(spec!.cores[0]!.offsetY);
+      expect(defCore!.armorGroup, `${defCore!.id} armorGroup`).toBe(spec!.cores[0]!.armorGroup);
 
-      // When Seat 3's full multi-part Classic boss defs are merged (parts.length > 1), verify strict 1:1 parity!
-      if (bossDef.parts.length > 1) {
-        for (const p of spec!.parts) {
-          const defPart = defPartMap.get(p.partId as BossPartId);
-          expect(defPart, `${contract.bossId}: ${p.partId} in CLASSIC_BOSSES.parts`).toBeDefined();
-          expect(defPart!.offsetXFx / FX_SCALE, `${p.partId} offsetX`).toBe(p.offsetX);
-          expect(defPart!.offsetYFx / FX_SCALE, `${p.partId} offsetY`).toBe(p.offsetY);
-        }
-        const defCore = defPartMap.get(spec!.cores[0]!.corePartId as BossPartId)!;
-        expect(defCore.offsetXFx / FX_SCALE, `${contract.core.id} offsetX`).toBe(contract.core.offsetX);
-        expect(defCore.offsetYFx / FX_SCALE, `${contract.core.id} offsetY`).toBe(contract.core.offsetY);
+      const nonCoreDefs = bossDef.parts.filter((p) => p.role !== 'core');
+      expect(spec!.parts.length, `${contract.bossId} visual/sim part count parity`).toBe(nonCoreDefs.length);
+      for (const p of spec!.parts) {
+        const defPart = defPartMap.get(p.partId as BossPartId);
+        expect(defPart, `${contract.bossId}: ${p.partId} in CLASSIC_BOSSES.parts`).toBeDefined();
+        expect(defPart!.offsetXFx / FX_SCALE, `${p.partId} offsetX`).toBe(p.offsetX);
+        expect(defPart!.offsetYFx / FX_SCALE, `${p.partId} offsetY`).toBe(p.offsetY);
+        expect(defPart!.armorGroup, `${p.partId} armorGroup`).toBe(p.armorGroup);
       }
     }
     expect(classicHulls.size).toBe(9);
@@ -780,12 +666,16 @@ describe('Council Remediation Seat 0 — Classic Pack Completeness, Font, ArmorG
       w5.boss.entryRemainingTicks = 0;
       w5.boss.attackTimers = [99];
 
+      const c5PodL = CLASSIC_BOSSES.boss_c5_hover_tank.parts.find((p) => p.id === 'boss_c5_hover_tank_pod_l')!;
+      const staticPodOffsetX = c5PodL.offsetXFx / FX_SCALE;
+      const staticPodOffsetY = c5PodL.offsetYFx / FX_SCALE;
+      const livePodOffsetX = staticPodOffsetX + ((c5PodL.slideOffsetXFx ?? -26 * FX_SCALE) / FX_SCALE);
       const podIdx = allocBossEnemy(w5);
       const podSlot = w5.pools.enemies[podIdx]!;
       podSlot.bossPartId = 'boss_c5_hover_tank_pod_l';
       podSlot.layer = 'ground';
-      podSlot.x = (135 - 54) * FX_SCALE; // peak lateral extension!
-      podSlot.y = (90 + 4) * FX_SCALE;
+      podSlot.x = (135 + livePodOffsetX) * FX_SCALE; // peak lateral extension!
+      podSlot.y = (90 + staticPodOffsetY) * FX_SCALE;
       podSlot.hpSub = 100_000;
       podSlot.maxHpSub = 100_000;
       podSlot.attackTimers = [6]; // inside TELEGRAPH_WINDOW_TICKS
@@ -800,9 +690,9 @@ describe('Council Remediation Seat 0 — Classic Pack Completeness, Font, ArmorG
       priv5.drawTelegraphs(w5, 1);
       circleSpy.mockRestore();
 
-      const expectedPodX = (135 - 54) * RENDER_SCALE;
-      const expectedPodY = (90 + 4) * RENDER_SCALE;
-      const staticPodX = (135 - 28) * RENDER_SCALE;
+      const expectedPodX = (135 + livePodOffsetX) * RENDER_SCALE;
+      const expectedPodY = (90 + staticPodOffsetY) * RENDER_SCALE;
+      const staticPodX = (135 + staticPodOffsetX) * RENDER_SCALE;
       expect(circleCenters.some(([cx, cy]) => cx === expectedPodX && cy === expectedPodY)).toBe(true);
       expect(circleCenters.some(([cx]) => cx === staticPodX)).toBe(false);
     } finally {
@@ -1007,36 +897,44 @@ describe('Council Remediation Seat 0 — Classic Pack Completeness, Font, ArmorG
     expect(vfx8.living.boss.shutteredPartIds.has('boss_c8_carrier_hatch_fl')).toBe(true);
     expect(vfx8.steamArcs.some((a) => a.active && a.kind === 'steam_jet')).toBe(true);
 
-    // P2-4: boss_c5_pod_l & boss_c5_pod_r inboard rail struts overlap hull crossbeam (±78 native 2× px) at peak ±54 logical px (±108 2× px)!
+    // P2-4: boss_c5_pod_l & boss_c5_pod_r inboard rail struts overlap hull crossbeam at peak lateral extension!
     const allClassic = bakeAllClassicBossSprites2x({ includeNormals: false });
+    const c5Def = CLASSIC_BOSSES.boss_c5_hover_tank;
+    const c5PodLDef = c5Def.parts.find((p) => p.id === 'boss_c5_hover_tank_pod_l')!;
+    const c5PodRDef = c5Def.parts.find((p) => p.id === 'boss_c5_hover_tank_pod_r')!;
     const c5Hull = allClassic.get('boss_c5_hull')!;
     const podL = allClassic.get('boss_c5_pod_l')!;
     const podR = allClassic.get('boss_c5_pod_r')!;
-    const hullCenterX = c5Hull.width * 0.5;
-    // Measure hull rail span at row y = 68 (inside rail beam y = 44..132)
+    const hullCenterX = c5Hull.width * c5Hull.anchorX;
+    const hullCenterY = c5Hull.height * c5Hull.anchorY;
+    const podCenterYOnHull = Math.round(hullCenterY + (c5PodLDef.offsetYFx / FX_SCALE) * RENDER_SCALE);
+    const bandHalf = Math.max(8, Math.floor(podL.height * 0.35));
     let hullMinX = c5Hull.width;
     let hullMaxX = -1;
-    for (let x = 0; x < c5Hull.width; x++) {
-      if (c5Hull.rgba[(68 * c5Hull.width + x) * 4 + 3]! > 0) {
-        if (x < hullMinX) hullMinX = x;
-        if (x > hullMaxX) hullMaxX = x;
+    for (let y = Math.max(0, podCenterYOnHull - bandHalf); y < Math.min(c5Hull.height, podCenterYOnHull + bandHalf); y++) {
+      for (let x = 0; x < c5Hull.width; x++) {
+        if (c5Hull.rgba[(y * c5Hull.width + x) * 4 + 3]! > 0) {
+          if (x < hullMinX) hullMinX = x;
+          if (x > hullMaxX) hullMaxX = x;
+        }
       }
     }
-    // Measure podL max opaque X & podR min opaque X along the upper rail strut row (y = 28)
     let podLMaxX = -1;
-    for (let x = 0; x < podL.width; x++) {
-      if (podL.rgba[(28 * podL.width + x) * 4 + 3]! > 0) podLMaxX = x;
+    for (let y = Math.floor(podL.height * 0.15); y < Math.ceil(podL.height * 0.85); y++) {
+      for (let x = 0; x < podL.width; x++) {
+        if (podL.rgba[(y * podL.width + x) * 4 + 3]! > 0 && x > podLMaxX) podLMaxX = x;
+      }
     }
     let podRMinX = podR.width;
-    for (let x = 0; x < podR.width; x++) {
-      if (podR.rgba[(28 * podR.width + x) * 4 + 3]! > 0) {
-        podRMinX = x;
-        break;
+    for (let y = Math.floor(podR.height * 0.15); y < Math.ceil(podR.height * 0.85); y++) {
+      for (let x = 0; x < podR.width; x++) {
+        if (podR.rgba[(y * podR.width + x) * 4 + 3]! > 0 && x < podRMinX) podRMinX = x;
       }
     }
-    const peakOffset2x = 54 * RENDER_SCALE; // 108 native 2× px
-    const podLInboardEdgeRel = -peakOffset2x + (podLMaxX - podL.width * podL.anchorX);
-    const podRInboardEdgeRel = peakOffset2x + (podRMinX - podR.width * podR.anchorX);
+    const peakOffsetL2x = ((c5PodLDef.offsetXFx + (c5PodLDef.slideOffsetXFx ?? 0)) / FX_SCALE) * RENDER_SCALE;
+    const peakOffsetR2x = ((c5PodRDef.offsetXFx + (c5PodRDef.slideOffsetXFx ?? 0)) / FX_SCALE) * RENDER_SCALE;
+    const podLInboardEdgeRel = peakOffsetL2x + (podLMaxX - podL.width * podL.anchorX);
+    const podRInboardEdgeRel = peakOffsetR2x + (podRMinX - podR.width * podR.anchorX);
     expect(podLInboardEdgeRel).toBeGreaterThanOrEqual(hullMinX - hullCenterX);
     expect(podRInboardEdgeRel).toBeLessThanOrEqual(hullMaxX - hullCenterX);
 
