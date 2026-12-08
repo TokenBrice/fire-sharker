@@ -213,7 +213,7 @@ export function define({ P }) {
     pickBase(m, ids, i, j) {
       if (m === SNOW) {
         // calm snow (v4, v5) in broad fields; the wind-streaked variants only in low-frequency clusters
-        if (valueNoise(i, j, 4, 9) < 0.62) return ids[4 + Math.floor(hash(i, j, 6) * 2)];
+        if (valueNoise(i, j, 4, 9) < 0.72) return ids[4 + Math.floor(hash(i, j, 6) * 2)];
         return ids[Math.floor(hash(i, j, 5) * 4)];
       }
       if (m === CONC) { const q = hash(i, j, 5); return ids[q < 0.64 ? 0 : q < 0.76 ? 1 : q < 0.9 ? 2 : 3]; }
@@ -342,7 +342,7 @@ export function define({ P }) {
     const dIn = distanceField(gorge.map((v) => v ^ 1), W, H); // distance from a gorge pixel to the rim
     const at = (m, x, Rr) => (x < 0 || x >= W || Rr < 0 || Rr >= H ? 0 : m[Rr * W + x]);
     const out = r.slice();
-    const FLOOR = new Map([[B[5], B[3]], [B[4], B[2]], [B[3], B[2]], [B[2], B[1]], [B[1], B[0]], [B[0], B[0]]]);
+    const FLOOR = new Map([[B[5], B[2]], [B[4], B[2]], [B[3], B[2]], [B[2], B[1]], [B[1], B[0]], [B[0], B[0]]]); // flat floor, cracks stay
     const DEEP = new Map([[B[3], B[2]], [B[2], B[1]], [B[1], B[0]], [B[0], B[0]]]);
     const FACE = 5, SHADOW = 8;
     let face = 0, shadow = 0, lip = 0;
@@ -354,7 +354,7 @@ export function define({ P }) {
         for (let k = 1; k <= FACE && !up; k++) if (!at(gorge, x, Rr + k)) up = k;
         if (up) {
           const streak = hash(x, Math.floor((Rr + 3 * x) / 9), 501) < 0.35;
-          out[p] = up <= 1 ? K : up <= 2 ? B[1] : streak ? B[2] : B[1];
+          out[p] = up <= 2 ? K : streak ? B[1] : B[0];
           face++;
           continue;
         }
@@ -406,7 +406,7 @@ export function define({ P }) {
       const p = Rr * W + x;
       if (!rock[p] || !(isRock(r[p]) || r[p] === K)) continue;
       const g = (hAt(x + 1, Rr) - hAt(x - 1, Rr)) + (hAt(x, Rr - 1) - hAt(x, Rr + 1)); // > 0: slope faces up-left
-      const t = Math.max(0, Math.min(4, (r[p] === K ? 1 : tone(r[p])) + (g > 0.6 ? 1 : g < -0.6 ? -1 : 0)));
+      const t = Math.max(0, Math.min(4, (r[p] === K ? 1 : tone(r[p])) + (g > 0.6 ? 1 : g < -0.6 ? -2 : 0)));
       facet[p] = R[t];
     }
     r.set(facet);

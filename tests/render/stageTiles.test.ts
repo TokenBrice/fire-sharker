@@ -57,9 +57,9 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['water', 'ice', 'ground', 'pipeline'],
     landmarkPack: 'assets/sprites/classic_s9-landmarks',
     hashes: [
-      '596a3fe07207399c058579f7785266f23ac7a5e01b301cf1502d49ce2780b120',
-      '567cbdbb96b1113b7880acf1a1840ddc73581d868051a8613fdc9b7e80e2d3cb',
-      '41f78221b502ed2e2acb0a5c53f6a9745998a9ff7c04699e53d1cae5f666e414',
+      '2fe0337de051bf2c86ab2e5c4ebb353732859f4975cd86ca1a0e5cb17a0a1db0',
+      '4734b51b623b7501e022fb5f5ca43b68f5e4ba043c0f0925dcb1df8e83054bdb',
+      '729cc319013233efa3d263d6b466d176f04b45d58cee39f1136691943732bc18',
       '2f782bd12032e0f806a4a6cd3fe31685da1573bf1aa0b570880dd40e5323bf51',
       'a1caef9067aeb91568dd1692d2a830c7265df70c2e40063baf2b33f567f762b8',
     ],
