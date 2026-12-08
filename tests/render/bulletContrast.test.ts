@@ -136,15 +136,19 @@ function bodyColours(s: RawBakedSprite): Rgb[] {
 }
 
 describe('v0.8 §3.3 test 7 — enemy bullet body vs terrain colour separation (5 colour-vision paths)', () => {
-  it('bakes all 6 enemy bullet sprites with a magenta body', () => {
-    expect(bullets.map((b) => b.id).sort()).toEqual([
-      'bullet_enemy_diamond',
-      'bullet_enemy_diamond_hc',
-      'bullet_enemy_needle',
-      'bullet_enemy_needle_hc',
-      'bullet_enemy_orb',
-      'bullet_enemy_orb_hc',
-    ]);
+  it('bakes every enemy bullet sprite (base shapes + strobe frames) with a magenta body', () => {
+    const ids = bullets.map((b) => b.id);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'bullet_enemy_diamond',
+        'bullet_enemy_diamond_hc',
+        'bullet_enemy_needle',
+        'bullet_enemy_needle_hc',
+        'bullet_enemy_orb',
+        'bullet_enemy_orb_hc',
+      ]),
+    );
+    for (const id of ids) expect(id.startsWith('bullet_enemy_'), id).toBe(true);
     for (const b of bullets) {
       const body = bodyColours(b);
       expect(body.length, `${b.id} body colours`).toBeGreaterThan(0);
