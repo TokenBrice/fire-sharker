@@ -68,6 +68,24 @@ Evidence: `agents/graphics-review/phase1/gate/board.html`, `agents/graphics-revi
 
 Known gaps carried from the gate: enemy hit radii are unchanged until re-freeze R1, so enlarged enemies are only hit near their centre; the software-rendering latency check (`tests/e2e/v01a.spec.ts:107`) failed in full-suite runs under heavy machine load and passed alone, and must be re-run on a quiet machine.
 
+### 2.2 Stage 2 sign-off and lessons (2026-12-08)
+
+Classic Stage 2 was taken to final quality behind `?v8art=1`, refined once after owner feedback ("water poor, boss not epic"), and then approved ("much better"). Evidence: `agents/graphics-review/stage2/final/`. It is the style reference for the roll-out.
+
+Lessons that override earlier sections where they conflict:
+
+| # | Lesson | Consequence |
+|---|---|---|
+| L1 | The "big shapes over texture" metric (§3.3 test 3) pushed the sea toward a flat fill with specks, which looked poor. The original's own sea scores low on it because the weave is the surface. | Water is judged by eye against same-scale reference crops, not by test 3. Sea is a dense woven pattern in 4–5 close dark tones with a lighter shelf along coasts, scalloped animated foam and large depth patches. Test 3 applies to land only, as a diagnostic, not a gate. |
+| L2 | Clean and correct is not enough; the first pass read as toy-like. | Every asset family needs strong value separation from the ground it sits on, a few big masses with bright lit bevels and long hard shadows, and restraint in small detail. No olive-on-green or grey-on-grey. |
+| L3 | Bosses drawn at the sim's collision footprint look small and boxy. | Boss visuals may extend well beyond the collision parts (Stage 2: 222 px wide), with layered height, asymmetry, render-only animation and real damage states. Sim part positions never move. |
+| L4 | A larger, brighter player shot carpeted the screen. | Player fire is compact; coverage is measured per weapon level and kept low (spread: about 8% at level 6 solo). |
+| L5 | Art made before a terrain change can stop reading afterwards (ships on the darker sea, pickups on brighter ground). | Units are checked against the final terrain they appear on; pickups carry a backing disc and pulsing ring; ships are designed light-on-dark with wake and boot stripe. |
+| L6 | The coded woven sea beat the PixelLab sea; PixelLab remained best for organic land tiles, transition sets and static landmarks. | G1 stands, with water moved to the coded side. |
+| L7 | Agents converge on bland results unless forced to compare. | Briefs require same-scale side-by-sides against the reference and the Stage 2 result, two or three candidates for headline items, and several look-and-fix rounds. |
+| L8 | The capture tool makes the pilot invulnerable, which draws the player semi-transparent. | Faded player sprites in captures are an artefact, not a defect. |
+| L9 | The software-rendering latency check (`tests/e2e/v01a.spec.ts:107`) fails in full-suite runs on this machine on untouched `main` as well (3 of 3 runs). | Not a v0.8 regression. The limit or the suite's parallelism needs an owner decision. |
+
 ---
 
 ## 3. Target: the art bible
