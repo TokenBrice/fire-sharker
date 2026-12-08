@@ -21,6 +21,7 @@ import type { RetrofitCommand } from '@content/saveTypes';
 import {
   resolveCampaignOrder,
   resolveSectorDef,
+  type BossDef,
   type BossId,
   type CampaignSectorId,
   type ClassicSectorId,
@@ -31,6 +32,7 @@ import {
   type ScrollSpawnEventDef,
   type SectorDef,
   type SectorId,
+  type SectorTakeoffIntroDef,
   type SpawnEventDef,
 } from '@content/types';
 import {
@@ -39,16 +41,19 @@ import {
   BOSS_RESERVED_SLOTS,
   FX_SCALE,
   MAX_ACTIVE_FORMATIONS,
+  PLAYER_MAX_Y_FX,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
+  SECTOR_CLEAR_GRACE_TICKS,
   SIM_SCHEMA_VERSION,
   SQUADRON_WIPE_BONUS_SCORE,
 } from '@sim/constants';
-import { fxCos, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
+import { divTrunc, fxCos, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { clearEvents, getEvents, type SimEvent } from '@sim/state/events';
-import { ENEMY_DEFAULTS, freeSlot, type EnemySlot } from '@sim/state/pools';
+import { ENEMY_DEFAULTS, allocEnemyBullet, freeSlot, type EnemySlot } from '@sim/state/pools';
 import {
+  INPUT_BIT,
   cloneWorldState,
   computeStateHash,
   createWorldState,
@@ -57,8 +62,9 @@ import {
   serializeWorldState,
   type WorldState,
 } from '@sim/state/world';
+import { spawnBoss, stepBossAI } from '@sim/systems/boss';
 import { stepCollisionsShatterAndBeacons, stepPlayerDamageAndKills } from '@sim/systems/combat';
-import { bankCurrentSectorRewards, computeSortieMultiplierBps, evaluateArmedContract } from '@sim/systems/economy';
+import { bankCurrentSectorRewards, computeSortieMultiplierBps, evaluateArmedContract, spawnPickup } from '@sim/systems/economy';
 import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
 import { applyRetrofitCommand, postBossDraftKindForSector } from '@sim/systems/progression';
 import { initSectorTimeline, registerFormationMember, recordFormationKill, spawnEnemyFromEvent, stepTimeline } from '@sim/systems/timeline';
@@ -192,6 +198,7 @@ function sector(id: SectorId, segments: SectorDef['segments'], extra: Partial<Se
 interface RegistrySpec {
   readonly sectors: readonly SectorDef[];
   readonly sectorOrder: readonly SectorId[];
+  readonly bosses?: Readonly<Partial<Record<BossId, BossDef>>>;
   readonly classic?: {
     readonly sectors: Readonly<Record<ClassicSectorId, SectorDef<ClassicSectorId>>>;
     readonly order: readonly ClassicSectorId[];
@@ -201,8 +208,10 @@ interface RegistrySpec {
 function buildRegistry(spec: RegistrySpec): ContentRegistry {
   const sectors = { ...PROD_BASE.sectors } as Record<string, SectorDef>;
   for (const def of spec.sectors) sectors[def.id] = def;
+  const bosses = spec.bosses !== undefined ? ({ ...PROD_BASE.bosses, ...spec.bosses } as ContentRegistry['bosses']) : PROD_BASE.bosses;
   const base: Omit<ContentRegistry, 'contentHash'> = {
     ...BASE_WITHOUT_CLASSIC,
+    bosses,
     sectors: sectors as unknown as ContentRegistry['sectors'],
     sectorOrder: spec.sectorOrder,
     ...(spec.classic !== undefined ? { classicSectors: spec.classic.sectors, classicSectorOrder: spec.classic.order } : {}),
@@ -1973,6 +1982,509 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
       // Every Classic stage borrows a real Core biome for its terrain theme.
       expect(CONTENT_REGISTRY.sectors[meta.biomeId]).toBeDefined();
     }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 7. Step A Classic 1:1 capabilities (isolated synthetic fixtures)    */
+/* ------------------------------------------------------------------ */
+
+describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-end-boss clear, sliding boss pods)', () => {
+  const TAKEOFF_INTRO: SectorTakeoffIntroDef = {
+    totalTicks: 120,
+    scrollStartTick: 40,
+    liftoffStartTick: 70,
+    liftoffEndTick: 100,
+    startYFx: 372 * FX_SCALE, // 95_232 Fx — tucked below PLAYER_MAX_Y_FX (89_600 Fx)
+    endYFx: 270 * FX_SCALE,   // 69_120 Fx — cruise altitude
+  };
+
+  function countActivePlayerShots(world: WorldState): number {
+    let count = 0;
+    for (const shot of world.pools.playerShots) {
+      if (shot.active) count += 1;
+    }
+    return count;
+  }
+
+  function injectLiveEnemyBullet(world: WorldState, xFx: number, yFx: number): void {
+    const idx = allocEnemyBullet(world);
+    expect(idx).toBeGreaterThanOrEqual(0);
+    const b = world.pools.enemyBullets[idx]!;
+    b.x = xFx;
+    b.y = yFx;
+    b.vx = 0;
+    b.vy = 0;
+    b.radiusFx = 512;
+    b.damageSub = 100;
+    b.maxAgeTicks = 300;
+  }
+
+  it('runs a deterministic runway takeoff sequence (takeoffIntro): below-clamp spawn, input/weapon/bomb lock, scroll delay, smooth climb, single sector_start, invulnerability, clean handoff & mid-takeoff serialize/deserialize parity', () => {
+    const takeoffSectorId = 'sec_t_takeoff' as unknown as SectorId;
+    const takeoffSector = sector(
+      takeoffSectorId,
+      [{ kind: 'scroll_map', index: 0, totalScrollPx: 4_000, scrollSpeedFx: 256, events: [] }],
+      { bossId: null, takeoffIntro: TAKEOFF_INTRO },
+    );
+    const registry = buildRegistry({ sectors: [takeoffSector], sectorOrder: [takeoffSectorId] });
+    const world = makeWorld(registry, takeoffSectorId);
+    const p1 = world.players[0]!;
+    const startX = p1.x;
+
+    // Spawn state: pilot tucked below normal clamp, scroll held at 0, takeoff counters & iFrames primed.
+    expect(TAKEOFF_INTRO.startYFx).toBeGreaterThan(PLAYER_MAX_Y_FX);
+    expect([p1.y, p1.prevY]).toEqual([TAKEOFF_INTRO.startYFx, TAKEOFF_INTRO.startYFx]);
+    expect([world.timeline.takeoffTotalTicks, world.timeline.takeoffTicksRemaining]).toEqual([120, 120]);
+    expect([world.timeline.scrollSpeedFx, world.timeline.totalScrollPxFx]).toEqual([0, 0]);
+    expect(p1.iFrames).toBeGreaterThanOrEqual(TAKEOFF_INTRO.totalTicks);
+
+    const ALL_INPUTS = INPUT_BIT.LEFT | INPUT_BIT.UP | INPUT_BIT.FIRE | INPUT_BIT.BOMB;
+    const sectorStartTicks: number[] = [];
+    let midRestored: WorldState | null = null;
+    let prevY = p1.y;
+
+    for (let elapsed = 0; elapsed < TAKEOFF_INTRO.totalTicks; elapsed++) {
+      // Drop a live enemy bullet directly on the pilot during taxi to prove full takeoff invulnerability.
+      if (elapsed === 35) {
+        injectLiveEnemyBullet(world, p1.x, p1.y);
+      }
+
+      stepWorld(world, ALL_INPUTS, 0, registry);
+      if (midRestored !== null) {
+        stepWorld(midRestored, ALL_INPUTS, 0, registry);
+        expect(computeStateHash(midRestored)).toBe(computeStateHash(world));
+      }
+
+      for (const ev of eventsOf(world, 'sector_start')) {
+        sectorStartTicks.push(ev.tick);
+      }
+
+      // Movement, weapons, and bombs remain strictly locked across the entire takeoff sequence.
+      expect(p1.x).toBe(startX);
+      expect(countActivePlayerShots(world)).toBe(0);
+      expect(p1.bombs).toBe(LOADOUT.startingBombs);
+      expect(p1.stats.bombsUsed).toBe(0);
+
+      // Invulnerability stays active throughout takeoff (zero shatter/death from the tick-35 bullet).
+      expect(p1.status).toBe('Alive');
+      expect(p1.lives).toBe(3);
+      expect(p1.shieldCharges).toBe(1);
+      expect([p1.stats.shatters, p1.stats.deaths]).toEqual([0, 0]);
+      expect(p1.iFrames).toBeGreaterThan(0);
+
+      // Smooth deterministic integer climb from startYFx to endYFx by liftoffEndTick, then steady cruise.
+      const nextElapsed = elapsed + 1;
+      const progress = Math.min(nextElapsed, TAKEOFF_INTRO.liftoffEndTick);
+      const expectedY =
+        TAKEOFF_INTRO.startYFx +
+        divTrunc((TAKEOFF_INTRO.endYFx - TAKEOFF_INTRO.startYFx) * progress, TAKEOFF_INTRO.liftoffEndTick);
+      expect(p1.y).toBe(expectedY);
+      if (nextElapsed <= TAKEOFF_INTRO.liftoffEndTick) {
+        expect(p1.y).toBeLessThan(prevY);
+      } else {
+        expect(p1.y).toBe(TAKEOFF_INTRO.endYFx);
+      }
+      prevY = p1.y;
+
+      // Scroll holds at 0 strictly for elapsed < scrollStartTick and engages at exact elapsed === scrollStartTick.
+      if (elapsed < TAKEOFF_INTRO.scrollStartTick) {
+        expect(world.timeline.scrollSpeedFx).toBe(0);
+        expect(world.timeline.totalScrollPxFx).toBe(0);
+      } else {
+        expect(world.timeline.scrollSpeedFx).toBe(256);
+        expect(world.timeline.totalScrollPxFx).toBe((elapsed - TAKEOFF_INTRO.scrollStartTick + 1) * 256);
+      }
+
+      // Mid-takeoff serialize -> deserialize round-trip must preserve exact takeoff fields and bit-identical hash.
+      if (elapsed === 50) {
+        expect([world.timeline.takeoffTicksRemaining, world.timeline.takeoffTotalTicks]).toEqual([69, 120]);
+        const midHash = computeStateHash(world);
+        const serialized = serializeWorldState(world);
+        const restored = deserializeWorldState(JSON.parse(JSON.stringify(serialized)) as unknown);
+        expect(computeStateHash(restored)).toBe(midHash);
+        expect(serializeWorldState(restored)).toEqual(serialized);
+        expect([restored.timeline.takeoffTicksRemaining, restored.timeline.takeoffTotalTicks]).toEqual([69, 120]);
+
+        // Both takeoff counters are authoritative in the FNV-1a state hash.
+        const mutRem = cloneWorldState(world);
+        mutRem.timeline.takeoffTicksRemaining += 1;
+        expect(computeStateHash(mutRem)).not.toBe(midHash);
+        const mutTotal = cloneWorldState(world);
+        mutTotal.timeline.takeoffTotalTicks += 1;
+        expect(computeStateHash(mutTotal)).not.toBe(midHash);
+
+        midRestored = restored;
+      }
+    }
+
+    // `sector_start` fired strictly ONCE at tick 0; takeoff is now complete at cruise altitude.
+    expect(sectorStartTicks).toEqual([0]);
+    expect(world.timeline.takeoffTicksRemaining).toBe(0);
+    expect(p1.y).toBe(TAKEOFF_INTRO.endYFx);
+    expect(midRestored).not.toBeNull();
+
+    // Exact control handoff at elapsed === totalTicks: movement, weapons, and bombs all engage immediately.
+    stepWorld(world, INPUT_BIT.LEFT | INPUT_BIT.FIRE | INPUT_BIT.BOMB, 0, registry);
+    stepWorld(midRestored!, INPUT_BIT.LEFT | INPUT_BIT.FIRE | INPUT_BIT.BOMB, 0, registry);
+    expect(p1.x).toBe(startX - LOADOUT.moveSpeedFx);
+    expect(countActivePlayerShots(world)).toBeGreaterThan(0);
+    expect(p1.stats.bombsUsed).toBe(1);
+    expect(p1.bombs).toBe(LOADOUT.startingBombs - 1);
+    expect(computeStateHash(midRestored!)).toBe(computeStateHash(world));
+  });
+
+  function buildNoBossClassicRegistry(withMiniBoss: boolean): ContentRegistry {
+    const holdPath: SplinePathDef = {
+      id: 'hold_miniboss',
+      startXFx: 135 * FX_SCALE,
+      startYFx: 96 * FX_SCALE,
+      steps: [{ angle1024: 256, durationTicks: 900, pause: true, fireActive: false }],
+    };
+    const stage1Events: readonly ScrollSpawnEventDef[] = withMiniBoss
+      ? [
+          scrollWave({
+            atScrollPx: 16,
+            enemyId: 'enemy_classic_heavy_tank',
+            xFracBps: -1,
+            path: 'spline',
+            splineId: 'custom:0',
+            isMiniBoss: true,
+          }),
+        ]
+      : [];
+    const s1: SectorDef<'classic_s1'> = {
+      ...classicSector(0),
+      id: 'classic_s1',
+      index: 0,
+      bossId: null,
+      clearNoHitBonusSalvage: 15,
+      clearXpReward: 120,
+      segments: [{ kind: 'scroll_map', index: 0, totalScrollPx: 64, scrollSpeedFx: 256, events: stage1Events }],
+      customFlightPaths: [holdPath],
+    };
+    const s2: SectorDef<'classic_s2'> = {
+      ...classicSector(1),
+      id: 'classic_s2',
+      index: 1,
+      bossId: 'boss_c2_gantry',
+      segments: [{ kind: 'scroll_map', index: 0, totalScrollPx: 256, scrollSpeedFx: 256, events: [] }],
+    };
+    const sectors = { ...CLASSIC_SECTORS, classic_s1: s1, classic_s2: s2 };
+    return buildRegistry({
+      sectors: [],
+      sectorOrder: PROD_BASE.sectorOrder,
+      classic: { sectors, order: CLASSIC_ORDER },
+    });
+  }
+
+  it('holds a no-end-boss scroll_map stage for a live mini-boss, then enters 180t victory grace (bullet cancel, weapon/bomb lock, pickup vacuum, victory_flyoff at tick 40) and advances cleanly to Stage 2 with draft & bottom redeploy', () => {
+    const registry = buildNoBossClassicRegistry(true);
+    const world = makeWorld(registry, 'classic_s1', { maxWeaponLevel: 6 });
+    const p1 = world.players[0]!;
+    // Move pilot away from the canonical bottom redeploy line so we can prove clean Stage 2 redeploy.
+    p1.x = 50 * FX_SCALE;
+    p1.y = 200 * FX_SCALE;
+    p1.prevX = p1.x;
+    p1.prevY = p1.y;
+
+    let miniBossWarnKind = '';
+    for (let t = 0; t < 64; t++) {
+      stepWorld(world, 0, 0, registry);
+      for (const ev of eventsOf(world, 'miniboss_warning')) miniBossWarnKind = ev.kind;
+    }
+
+    // Scroll reached totalScrollPx (64 px) with the mini-boss still alive: scroll holds cleanly at 0.
+    const miniBoss = enemiesOf(world, 'enemy_classic_heavy_tank')[0]!;
+    expect(miniBoss).toBeDefined();
+    expect(miniBoss.isMiniBoss).toBe(true);
+    expect(miniBossWarnKind).toBe('enemy_classic_heavy_tank');
+    expect(world.timeline.segmentScrollPxFx).toBe(64 * FX_SCALE);
+    expect(world.timeline.totalScrollPxFx).toBe(64 * FX_SCALE);
+    expect(world.timeline.scrollSpeedFx).toBe(0);
+    expect(world.timeline.segmentIndex).toBe(0);
+    expect(world.timeline.noBossMiniBossWaitTicks).toBe(0);
+    expect(world.timeline.sectorClearGraceTicks).toBe(0);
+
+    // Hold for 25 ticks while mini-boss survives: scroll stays pinned and wait counter climbs deterministically.
+    for (let hold = 1; hold <= 25; hold++) {
+      stepWorld(world, 0, 0, registry);
+      expect(world.timeline.segmentScrollPxFx).toBe(64 * FX_SCALE);
+      expect(world.timeline.totalScrollPxFx).toBe(64 * FX_SCALE);
+      expect(world.timeline.scrollSpeedFx).toBe(0);
+      expect(world.timeline.noBossMiniBossWaitTicks).toBe(hold);
+      expect(world.timeline.sectorClearGraceTicks).toBe(0);
+    }
+
+    // Mid-hold serialization round-trip preserves `noBossMiniBossWaitTicks` and state hash.
+    const holdHash = computeStateHash(world);
+    const restoredHold = deserializeWorldState(JSON.parse(JSON.stringify(serializeWorldState(world))) as unknown);
+    expect(restoredHold.timeline.noBossMiniBossWaitTicks).toBe(25);
+    expect(computeStateHash(restoredHold)).toBe(holdHash);
+
+    // Destroy the mini-boss; settle its kill on the next tick.
+    miniBoss.hpSub = 0;
+    stepWorld(world, 0, 0, registry);
+    expect(miniBoss.active).toBe(false);
+
+    // Seed a stray active enemy bullet AND a distant medal pickup far from the pilot before Stage Clear begins.
+    injectLiveEnemyBullet(world, 200 * FX_SCALE, 100 * FX_SCALE);
+    expect(countActiveBullets(world)).toBe(1);
+    spawnPickup(world, 'medal', 20 * FX_SCALE, 40 * FX_SCALE, 200);
+    expect(activePickups(world).length).toBeGreaterThanOrEqual(1);
+
+    // Step 1 tick for stepScrollMap to advance past seg 0, then 1 tick for stepTimeline to enter 180t victory grace.
+    stepWorld(world, 0, 0, registry);
+    expect(world.timeline.segmentIndex).toBe(1);
+    stepWorld(world, INPUT_BIT.FIRE | INPUT_BIT.BOMB, 0, registry);
+
+    expect(world.timeline.sectorClearGraceTicks).toBe(SECTOR_CLEAR_GRACE_TICKS);
+    expect(SECTOR_CLEAR_GRACE_TICKS).toBe(180);
+    expect(world.timeline.sectorClearInvuln).toBe(true);
+    expect(eventsOf(world, 'sector_cleared')).toHaveLength(1);
+    // Active enemy bullets are cancelled immediately, weapons & bombs are locked, and pickups start vacuuming.
+    expect(countActiveBullets(world)).toBe(0);
+    expect(countActivePlayerShots(world)).toBe(0);
+    expect(p1.stats.bombsUsed).toBe(0);
+    expect(world.pools.pickups.filter((pk) => pk.active).every((pk) => pk.magnetizedBy === 0)).toBe(true);
+
+    // Step through all 180 grace ticks while hammering fire + bomb; track exact `victory_flyoff` grace tick.
+    const flyoffGraceTicks: number[] = [];
+    for (let g = 0; g < SECTOR_CLEAR_GRACE_TICKS; g++) {
+      const graceBefore = world.timeline.sectorClearGraceTicks;
+      stepWorld(world, INPUT_BIT.FIRE | INPUT_BIT.BOMB, 0, registry);
+      expect(countActivePlayerShots(world)).toBe(0);
+      expect(p1.stats.bombsUsed).toBe(0);
+      if (eventsOf(world, 'victory_flyoff').length > 0) {
+        flyoffGraceTicks.push(graceBefore);
+      }
+    }
+
+    // `victory_flyoff` emitted strictly ONCE at grace tick 40 remaining.
+    expect(flyoffGraceTicks).toEqual([40]);
+    // Distant pickups were auto-vacuumed and collected during the grace window.
+    expect(world.economy.rawMedalsCollected).toBeGreaterThanOrEqual(1);
+    expect(activePickups(world)).toHaveLength(0);
+
+    // Stage 1 advanced cleanly to Stage 2 with `stageClearedCleanly === true`:
+    //   - Post-stage Hades draft queue opened as a boss-grade clear draft (`isBossDraft === true`, `'boon'`)
+    //   - Pilot redeployed cleanly to canonical bottom launch coordinates `(135 px, 300 px)`
+    //   - No-hit bonus + clear XP banked
+    expect([world.timeline.sectorId, world.timeline.sectorIndex]).toEqual(['classic_s2', 1]);
+    expect(world.timeline.noBossMiniBossWaitTicks).toBe(0);
+    expect(world.phase).toBe('RetrofitOffer');
+    expect(world.retrofitOffer.active).toBe(true);
+    expect(world.retrofitOffer.isBossDraft).toBe(true);
+    expect(world.retrofitOffer.draftKind).toBe('boon');
+    expect([p1.x, p1.y]).toEqual([divTrunc(PLAYFIELD_W_FX, 2), 300 * FX_SCALE]);
+    expect(world.economy.noHitSectors).toBe(1);
+    expect(world.economy.bankedRewards.squadronXp).toBe(120);
+    expect(world.economy.bankedRewards.salvage).toBeGreaterThanOrEqual(15);
+  });
+
+  it('releases a no-end-boss mini-boss hold at the exact 600-tick safety cap and never holds when no mini-boss survives', () => {
+    // 1. Live mini-boss exceeds the 600t safety cap: holds through 599, releases at exact 600.
+    const cappedRegistry = buildNoBossClassicRegistry(true);
+    const capped = makeWorld(cappedRegistry, 'classic_s1', { maxWeaponLevel: 6 });
+    for (let t = 0; t < 64; t++) stepWorld(capped, 0, 0, cappedRegistry);
+    expect(enemiesOf(capped, 'enemy_classic_heavy_tank')).toHaveLength(1);
+    expect(capped.timeline.segmentIndex).toBe(0);
+
+    for (let hold = 1; hold < 600; hold++) {
+      stepWorld(capped, 0, 0, cappedRegistry);
+    }
+    expect(capped.timeline.segmentIndex).toBe(0);
+    expect(capped.timeline.scrollSpeedFx).toBe(0);
+    expect(capped.timeline.noBossMiniBossWaitTicks).toBe(599);
+    expect(capped.timeline.sectorClearGraceTicks).toBe(0);
+    expect(enemiesOf(capped, 'enemy_classic_heavy_tank')).toHaveLength(1);
+
+    // 600th hold tick releases the finish-line hold; next tick enters 180t Stage Clear grace.
+    stepWorld(capped, 0, 0, cappedRegistry);
+    expect(capped.timeline.noBossMiniBossWaitTicks).toBe(600);
+    expect(capped.timeline.segmentIndex).toBe(1);
+    stepWorld(capped, 0, 0, cappedRegistry);
+    expect(capped.timeline.sectorClearGraceTicks).toBe(SECTOR_CLEAR_GRACE_TICKS);
+    expect(capped.timeline.sectorClearInvuln).toBe(true);
+    expect(eventsOf(capped, 'sector_cleared')).toHaveLength(1);
+
+    // 2. No-end-boss stage with zero surviving mini-bosses transitions immediately at totalScrollPx (0 hold ticks).
+    const immediateRegistry = buildNoBossClassicRegistry(false);
+    const immediate = makeWorld(immediateRegistry, 'classic_s1', { maxWeaponLevel: 6 });
+    for (let t = 0; t < 64; t++) stepWorld(immediate, 0, 0, immediateRegistry);
+    expect(immediate.timeline.segmentIndex).toBe(1);
+    expect(immediate.timeline.noBossMiniBossWaitTicks).toBe(0);
+    stepWorld(immediate, 0, 0, immediateRegistry);
+    expect(immediate.timeline.sectorClearGraceTicks).toBe(SECTOR_CLEAR_GRACE_TICKS);
+    expect(eventsOf(immediate, 'sector_cleared')).toHaveLength(1);
+  });
+
+  it('oscillates sliding boss weapon pods along an exact fixed-point raised cosine (offsetXFx -> offsetXFx + slideOffsetXFx at half-period -> offsetXFx at full period)', () => {
+    const SLIDE_OFFSET_X_FX = -26 * FX_SCALE;
+    const SLIDE_PERIOD_TICKS = 240;
+    const LEFT_BASE_X_FX = -28 * FX_SCALE;
+    const RIGHT_BASE_X_FX = 28 * FX_SCALE;
+
+    // Stationary, non-firing synthetic boss isolating `slideOffsetXFx` / `slidePeriodTicks` math.
+    const baseC5 = CONTENT_REGISTRY.bosses.boss_c5_hover_tank;
+    const syntheticSlideBoss: BossDef = {
+      ...baseC5,
+      motion: { kind: 'patrol_sine', amplitudeFx: 0, periodTicks: SLIDE_PERIOD_TICKS },
+      parts: [
+        {
+          id: 'boss_c5_hover_tank_core',
+          role: 'core',
+          armorGroup: 0,
+          maxHpSub: 500_000,
+          armorBps: 0,
+          hitboxRadiusFx: 16 * FX_SCALE,
+          offsetXFx: 0,
+          offsetYFx: 0,
+          contactDamageSub: 300,
+          salvageReward: 18,
+          fragmentProgress: 0,
+          capacitorValue: 70_000,
+          attacks: [],
+        },
+        {
+          id: 'boss_c5_hover_tank_pod_l',
+          role: 'turret',
+          armorGroup: 0,
+          maxHpSub: 100_000,
+          armorBps: 0,
+          hitboxRadiusFx: 12 * FX_SCALE,
+          offsetXFx: LEFT_BASE_X_FX,
+          offsetYFx: 4 * FX_SCALE,
+          slideOffsetXFx: SLIDE_OFFSET_X_FX,
+          slidePeriodTicks: SLIDE_PERIOD_TICKS,
+          contactDamageSub: 200,
+          salvageReward: 2,
+          fragmentProgress: 20,
+          capacitorValue: 24_000,
+          attacks: [],
+        },
+        {
+          id: 'boss_c5_hover_tank_pod_r',
+          role: 'turret',
+          armorGroup: 0,
+          maxHpSub: 100_000,
+          armorBps: 0,
+          hitboxRadiusFx: 12 * FX_SCALE,
+          offsetXFx: RIGHT_BASE_X_FX,
+          offsetYFx: 4 * FX_SCALE,
+          slideOffsetXFx: -SLIDE_OFFSET_X_FX,
+          slidePeriodTicks: SLIDE_PERIOD_TICKS,
+          contactDamageSub: 200,
+          salvageReward: 2,
+          fragmentProgress: 20,
+          capacitorValue: 24_000,
+          attacks: [],
+        },
+      ],
+      phases: [
+        {
+          hpThresholdBps: 10_000,
+          coreAttacks: [],
+          activePartIds: ['boss_c5_hover_tank_pod_l', 'boss_c5_hover_tank_pod_r'],
+          spawnEvents: [],
+        },
+      ],
+    };
+
+    const slideSectorId = 'sec_t_slide_boss' as unknown as SectorId;
+    const slideSector = sector(
+      slideSectorId,
+      [{ kind: 'boss', index: 0, bossId: 'boss_c5_hover_tank', entryTicks: 60 }],
+      { bossId: 'boss_c5_hover_tank' },
+    );
+    const registry = buildRegistry({
+      sectors: [slideSector],
+      sectorOrder: [slideSectorId],
+      bosses: { boss_c5_hover_tank: syntheticSlideBoss },
+    });
+
+    const runTrace = (): readonly { readonly elapsed: number; readonly leftX: number; readonly rightX: number }[] => {
+      const world = makeWorld(registry, slideSectorId);
+      spawnBoss(world, 'boss_c5_hover_tank', registry);
+      world.boss.entryRemainingTicks = 0;
+      world.boss.y = syntheticSlideBoss.hoverYFx;
+      const bossX = world.boss.x;
+
+      const podL = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c5_hover_tank_pod_l')!;
+      const podR = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c5_hover_tank_pod_r')!;
+      expect(podL).toBeDefined();
+      expect(podR).toBeDefined();
+
+      // Immediately upon spawn (elapsedTicks === 0): pods sit flush at exact offsetXFx.
+      expect(world.boss.elapsedTicks).toBe(0);
+      expect([podL.x, podR.x]).toEqual([bossX + LEFT_BASE_X_FX, bossX + RIGHT_BASE_X_FX]);
+
+      const trace: { elapsed: number; leftX: number; rightX: number }[] = [];
+      let prevLeftX = podL.x;
+      let prevRightX = podR.x;
+
+      for (let elapsed = 0; elapsed <= SLIDE_PERIOD_TICKS; elapsed++) {
+        // stepWorld runs stepBossAI (syncing pods for current `elapsedTicks`), then increments `elapsedTicks`.
+        expect(world.boss.elapsedTicks).toBe(elapsed);
+        stepWorld(world, 0, 0, registry);
+        expect(world.boss.x).toBe(bossX);
+
+        const angle = divTrunc((elapsed % SLIDE_PERIOD_TICKS) * 1024, SLIDE_PERIOD_TICKS) & 1023;
+        const factorFx = divTrunc(FX_SCALE - fxCos(angle), 2);
+        const expectedLeftX = bossX + LEFT_BASE_X_FX + fxMul(SLIDE_OFFSET_X_FX, factorFx);
+        const expectedRightX = bossX + RIGHT_BASE_X_FX + fxMul(-SLIDE_OFFSET_X_FX, factorFx);
+        expect(podL.x).toBe(expectedLeftX);
+        expect(podR.x).toBe(expectedRightX);
+
+        // Monotonic outward glide on [0..120], monotonic retraction on [120..240].
+        if (elapsed >= 1 && elapsed <= 120) {
+          expect(podL.x).toBeLessThanOrEqual(prevLeftX);
+          expect(podR.x).toBeGreaterThanOrEqual(prevRightX);
+        } else if (elapsed > 120) {
+          expect(podL.x).toBeGreaterThanOrEqual(prevLeftX);
+          expect(podR.x).toBeLessThanOrEqual(prevRightX);
+        }
+        prevLeftX = podL.x;
+        prevRightX = podR.x;
+        trace.push({ elapsed, leftX: podL.x, rightX: podR.x });
+      }
+
+      // Direct `stepBossAI` verification at exact landmark `elapsedTicks` (0, 60, 120, 180, 240).
+      for (const [tick, expectedDelta] of [
+        [0, 0],
+        [60, divTrunc(SLIDE_OFFSET_X_FX, 2)],
+        [120, SLIDE_OFFSET_X_FX],
+        [180, divTrunc(SLIDE_OFFSET_X_FX, 2)],
+        [240, 0],
+      ] as const) {
+        world.boss.elapsedTicks = tick;
+        stepBossAI(world, registry);
+        expect(podL.x).toBe(bossX + LEFT_BASE_X_FX + expectedDelta);
+        expect(podR.x).toBe(bossX + RIGHT_BASE_X_FX - expectedDelta);
+      }
+
+      return trace;
+    };
+
+    const traceA = runTrace();
+    const traceB = runTrace();
+    const centerX = divTrunc(PLAYFIELD_W_FX, 2);
+
+    // Key landmarks: exact base at 0, exact midpoint at 60, exact full extension at 120, exact retraction at 240.
+    expect(traceA[0]).toEqual({ elapsed: 0, leftX: centerX + LEFT_BASE_X_FX, rightX: centerX + RIGHT_BASE_X_FX });
+    expect(traceA[60]).toEqual({
+      elapsed: 60,
+      leftX: centerX + LEFT_BASE_X_FX + divTrunc(SLIDE_OFFSET_X_FX, 2),
+      rightX: centerX + RIGHT_BASE_X_FX - divTrunc(SLIDE_OFFSET_X_FX, 2),
+    });
+    expect(traceA[120]).toEqual({
+      elapsed: 120,
+      leftX: centerX + LEFT_BASE_X_FX + SLIDE_OFFSET_X_FX,
+      rightX: centerX + RIGHT_BASE_X_FX - SLIDE_OFFSET_X_FX,
+    });
+    expect(traceA[240]).toEqual({ elapsed: 240, leftX: centerX + LEFT_BASE_X_FX, rightX: centerX + RIGHT_BASE_X_FX });
+    // Pure deterministic fixed-point parity across independent runs.
+    expect(traceA).toEqual(traceB);
   });
 });
 
