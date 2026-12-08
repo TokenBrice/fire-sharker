@@ -3,8 +3,7 @@
  * leading-edge clamp), non-boss enemy paths and attacks, enemy bullet /
  * destructible-ordnance flight and hazard countdowns.
  */
-import { getThreatRankDef } from '@content/threatRanks';
-import { resolveFlightPath, type SplinePathDef, type SplineStepDef } from '@content/flightPaths';
+import type { SplineStepDef } from '@content/flightPaths';
 import type { ContentRegistry, EnemyAttackDef, EnemyAttackPattern, EnemyDef, EnemyPathKind } from '@content/types';
 import {
   BOSS_HULL_SOURCE_UID,
@@ -14,6 +13,8 @@ import {
   PLAYFIELD_H_FX,
   PLAYFIELD_H_PX,
   PLAYFIELD_W_FX,
+  SEEKER_ACQUIRE_MARGIN_FX,
+  SEEKER_MIN_ACQUIRE_Y_FX,
 } from '@sim/constants';
 import {
   ANGLE_DOWN,
@@ -31,9 +32,22 @@ import {
   scaleBps,
 } from '@sim/math/fixed';
 import { pushEvent } from '../state/events';
-import { allocEnemyBullet, freeSlot, type EnemyBulletSlot, type EnemySlot, type HazardSlot, type PlayerShotSlot } from '../state/pools';
+import { allocEnemyBullet, freeSlot, type EnemyBulletSlot, type EnemySlot, type HazardSlot } from '../state/pools';
 import type { PlayerState, WorldState } from '../state/world';
-import { applySplineStep, recordFormationEscape, sectorCustomFlightPaths, splineBaseSpeedFx } from './timeline';
+import { applySplineStep, recordFormationEscape, resolveSplinePath, splineBaseSpeedFx } from './timeline';
+import { threatRankDef } from './threat';
+import {
+  ANCHOR_STATE,
+  SHOT_BEHAVIOR,
+  WEAPON_BEHAVIORS,
+  seekerInstantRelock,
+  seekerSteerSpeedFx,
+  seekerTerminalSnapAng,
+  stepPilotOverhaulShots,
+  type V07ShotEmitterContext,
+  type V07ShotSlotView,
+  type WeaponBehaviorHandler,
+} from './weapons/index';
 
 type ExtendedEnemyPathKind = EnemyPathKind | 'rail' | 'strafe_h' | 'ace_loop' | 'ace_ambush' | 'sea_drift';
 type ExtendedEnemyAttackPattern = EnemyAttackPattern | 'beam' | 'rail_line';
@@ -253,11 +267,157 @@ function nearestAlivePilot(world: WorldState, x: number, y: number): PlayerState
   return best;
 }
 
-function stepPlayerShots(world: WorldState): void {
-  const shots = world.pools.playerShots;
-  for (let i = 0; i < shots.length; i++) {
-    const shot = shots[i] as PlayerShotSlot;
+/** Player pilot steering a seeker: on-screen acquisition + Angle1024 homing with launch coast, terminal snap and MACROSS instant relock. */
+function isCoreArmoredForSeeker(world: WorldState, e: EnemySlot): boolean {
+  return e.bossPartId !== null && world.boss.coreUids.includes(e.uid) && e.coreArmoredAtTickStart;
+}
+
+/** On-screen acquisition only: never spawn-camp foes still above the top edge or hugging the playfield border. */
+function isEligibleSeekerTarget(world: WorldState, e: EnemySlot, allowBoss: boolean): boolean {
+  if (!e.active || e.hpSub <= 0) return false;
+  if (
+    e.y < SEEKER_MIN_ACQUIRE_Y_FX ||
+    e.x < SEEKER_ACQUIRE_MARGIN_FX ||
+    e.x > PLAYFIELD_W_FX - SEEKER_ACQUIRE_MARGIN_FX ||
+    e.y > PLAYFIELD_H_FX - SEEKER_ACQUIRE_MARGIN_FX
+  ) {
+    return false;
+  }
+  if (e.bossPartId === null) return e.shutterOpen;
+  if (!allowBoss) return false;
+  // Smart boss targeting: skip cores armored by surviving hardpoints in their armorGroup.
+  if (world.boss.coreUids.includes(e.uid)) return !isCoreArmoredForSeeker(world, e);
+  return e.shutterOpen;
+}
+
+/**
+ * Selects a deterministic homing target for `wpn_seeker` without allocating a candidate array:
+ *  - Skips boss cores with `coreArmoredAtTickStart === true` while group hardpoints live.
+ *  - When multiple unarmored boss cores live (S4 Twin-Hull), prefers the lowest-HP unarmored core.
+ *  - Round-robins deterministically across on-screen eligible foes (zero FOCUS nose-axis override).
+ */
+function findSeekerTarget(world: WorldState, rrIndex: number, excludeUid: number, allowBoss: boolean): EnemySlot | null {
+  const enemies = world.pools.enemies;
+  let eligibleCount = 0;
+  let unarmoredCoreCount = 0;
+  let lowestCore: EnemySlot | null = null;
+  // Pass 1: size the eligible pool and resolve the Twin-Hull smart pick.
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i]!;
+    if (e.uid === excludeUid || !isEligibleSeekerTarget(world, e, allowBoss)) continue;
+    eligibleCount += 1;
+    if (e.bossPartId !== null && world.boss.coreUids.includes(e.uid)) {
+      unarmoredCoreCount += 1;
+      if (lowestCore === null || e.hpSub < lowestCore.hpSub || (e.hpSub === lowestCore.hpSub && e.uid < lowestCore.uid)) {
+        lowestCore = e;
+      }
+    }
+  }
+  if (eligibleCount === 0) return null;
+  if (unarmoredCoreCount >= 2 && lowestCore !== null) return lowestCore;
+  // Pass 2: walk the pool again to the round-robin ordinal (no allocation, identical pick).
+  const pick = ((rrIndex % eligibleCount) + eligibleCount) % eligibleCount;
+  let ordinal = 0;
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i]!;
+    if (e.uid === excludeUid || !isEligibleSeekerTarget(world, e, allowBoss)) continue;
+    if (ordinal === pick) return e;
+    ordinal += 1;
+  }
+  return null;
+}
+
+function findEligibleSeekerByUid(world: WorldState, uid: number, allowBoss: boolean): EnemySlot | null {
+  if (uid < 0) return null;
+  for (const e of world.pools.enemies) {
+    if (e.uid === uid) return isEligibleSeekerTarget(world, e, allowBoss) ? e : null;
+  }
+  return null;
+}
+
+const SEEKER_RETARGET_TICKS = 4;
+/** Wall-bank margin for RICOCHET wall reflection (4 px). */
+const WALL_BANK_MARGIN_FX = 1_024;
+
+/**
+ * Deterministic Angle1024 angular steering for homing shots + wall-bank reflection (`ricochetRemaining > 0`).
+ * Freshly launched primaries fly straight along their fan angle for the launch coast (`retargetTimerTicks`
+ * counts it down: 8t, 5t with High-Agility Salvo); retargeting and steering only engage once it elapses.
+ * Missile speed is preserved (the current velocity magnitude).
+ */
+function stepHomingAndRicochetShots(world: WorldState): void {
+  for (const shot of world.pools.playerShots) {
     if (!shot.active) continue;
+
+    if (shot.ricochetRemaining > 0) {
+      if (shot.x <= WALL_BANK_MARGIN_FX && shot.vx < 0) {
+        shot.x = WALL_BANK_MARGIN_FX;
+        shot.vx = -shot.vx;
+        shot.ricochetRemaining -= 1;
+        shot.angleAng = fxAtan2(shot.vy, shot.vx) & ANGLE_MASK;
+      } else if (shot.x >= PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX && shot.vx > 0) {
+        shot.x = PLAYFIELD_W_FX - WALL_BANK_MARGIN_FX;
+        shot.vx = -shot.vx;
+        shot.ricochetRemaining -= 1;
+        shot.angleAng = fxAtan2(shot.vy, shot.vx) & ANGLE_MASK;
+      }
+    }
+
+    if (shot.turnRateAng <= 0) continue;
+    if (shot.retargetTimerTicks > 0) shot.retargetTimerTicks -= 1;
+
+    const owner = world.players[shot.pilot];
+    const instantRelock = seekerInstantRelock(shot.upgradeMask);
+    // Non-boss-damaging shrapnel seekers (e.g. Swarm Echo rebound) never lock onto boss parts.
+    const allowBoss = !shot.isShrapnel;
+
+    let target = findEligibleSeekerByUid(world, shot.homingTargetUid, allowBoss);
+    // MACROSS instant relock fires only when a held lock is lost (target killed / left the field); a missile that
+    // never locked still flies its launch coast, so stationary boss parts see the bare-tier arc.
+    const needRetarget = shot.retargetTimerTicks <= 0 || (instantRelock && target === null && shot.homingTargetUid >= 0);
+    if (needRetarget) {
+      shot.retargetTimerTicks = SEEKER_RETARGET_TICKS;
+      if (target === null) {
+        const rr = owner.seekerRrIndex;
+        target = findSeekerTarget(world, rr, -1, allowBoss);
+        owner.seekerRrIndex = rr + 1;
+        shot.homingTargetUid = target !== null ? target.uid : -1;
+      }
+    }
+
+    if (target === null) continue;
+    const desiredAng = fxAtan2(target.y - shot.y, target.x - shot.x) & ANGLE_MASK;
+    let diff = (desiredAng - shot.angleAng) & ANGLE_MASK;
+    if (diff >= 512) diff -= 1024;
+    // Bare tier: flat +12 from age 16; Overhaul tier missiles escalate it (no endless orbits) — see `seekerTerminalSnapAng`.
+    const terminalSnap = seekerTerminalSnapAng(shot.genDepth === 0 && !shot.isShrapnel ? shot.upgradeMask : 0, shot.ageTicks);
+    const effectiveTurnRate = shot.turnRateAng + terminalSnap;
+    const step = clampInt(diff, -effectiveTurnRate, effectiveTurnRate);
+    shot.angleAng = (shot.angleAng + step) & ANGLE_MASK;
+    const speedFx = seekerSteerSpeedFx(shot.upgradeMask, shot.vx, shot.vy);
+    shot.vx = fxMul(fxCos(shot.angleAng), speedFx);
+    shot.vy = fxMul(fxSin(shot.angleAng), speedFx);
+  }
+}
+
+/**
+ * Single movement owner for player shots: N1 fuses + N2 planted anchors advance first (trigger-before-free),
+ * then flying `STANDARD` / `FUSE` / `ANCHOR` shots move and cull, then each pilot's N3 orbiters take their
+ * one orbit step (`SHOT_BEHAVIOR.ORBIT` is never moved here). Same-tick children (`spawnedTick === tick`)
+ * are activated by the collision pass, not here.
+ */
+function stepPlayerShots(world: WorldState, ctx: V07ShotEmitterContext): void {
+  const shots = world.pools.playerShots;
+  for (const p of world.players) {
+    if (!p.active) continue;
+    stepPilotOverhaulShots(ctx, p, WEAPON_BEHAVIORS[p.weaponId]);
+  }
+  stepHomingAndRicochetShots(world);
+  for (let i = 0; i < shots.length; i++) {
+    const shot = shots[i] as V07ShotSlotView;
+    if (!shot.active) continue;
+    if (shot.shotBehavior === SHOT_BEHAVIOR.ORBIT) continue;
+    if (shot.shotBehavior === SHOT_BEHAVIOR.ANCHOR && shot.anchorState === ANCHOR_STATE.PLANTED) continue;
     shot.prevX = shot.x;
     shot.prevY = shot.y;
     shot.x += shot.vx;
@@ -282,6 +442,10 @@ function stepPlayerShots(world: WorldState): void {
       freeSlot(shots, i);
     }
   }
+  for (const p of world.players) {
+    const handler: WeaponBehaviorHandler = WEAPON_BEHAVIORS[p.weaponId];
+    handler.stepOrbiters(ctx, p);
+  }
 }
 
 /**
@@ -289,8 +453,8 @@ function stepPlayerShots(world: WorldState): void {
  * `pause` and gates weapons through `splineFireActive`. Past the last leg the unit keeps flying along it so
  * it exits the field cleanly.
  */
-function stepSplinePath(e: EnemySlot, def: EnemyDef | undefined, customPaths: readonly SplinePathDef[] | undefined): void {
-  const steps = resolveFlightPath(e.splinePathKey, customPaths)?.steps;
+function stepSplinePath(world: WorldState, registry: ContentRegistry, e: EnemySlot, def: EnemyDef | undefined): void {
+  const steps = resolveSplinePath(registry, world.timeline.sectorId, e.splinePathKey)?.steps;
   const baseSpeedFx = splineBaseSpeedFx(def);
   let step: SplineStepDef | undefined;
   if (steps !== undefined && steps.length > 0) {
@@ -320,17 +484,12 @@ function stepSplinePath(e: EnemySlot, def: EnemyDef | undefined, customPaths: re
   e.y += e.vy;
 }
 
-function stepEnemyPath(
-  world: WorldState,
-  e: EnemySlot,
-  def: EnemyDef | undefined,
-  customPaths: readonly SplinePathDef[] | undefined,
-): void {
+function stepEnemyPath(world: WorldState, registry: ContentRegistry, e: EnemySlot, def: EnemyDef | undefined): void {
   const path = e.path as ExtendedEnemyPathKind;
   const holdingBeam = enemyOwnsLiveBeam(world, e.uid);
   switch (path) {
     case 'spline':
-      stepSplinePath(e, def, customPaths);
+      stepSplinePath(world, registry, e, def);
       break;
     case 'scroll_ground':
       e.y += world.timeline.scrollSpeedFx;
@@ -530,12 +689,13 @@ function hasActiveRadarSpire(world: WorldState): boolean {
 
 function enemyAttackCooldownTicks(
   world: WorldState,
+  registry: ContentRegistry,
   e: EnemySlot,
   baseCooldownTicks: number,
   radarBoostActive: boolean,
 ): number {
   let cd = baseCooldownTicks;
-  const threatCdBps = getThreatRankDef(world.rules.threatRank).attackCooldownBps;
+  const threatCdBps = threatRankDef(registry, world.rules.threatRank).attackCooldownBps;
   if (threatCdBps !== BPS_ONE) cd = scaleBps(cd, threatCdBps);
   if (radarBoostActive && e.enemyId !== 'enemy_radar_spire') {
     cd = scaleBps(cd, RADAR_SPIRE_COOLDOWN_BPS);
@@ -574,7 +734,7 @@ function stepEnemyAttacks(
         continue;
       }
       if (e.y > BEAM_MAX_Y_FX) {
-        e.attackTimers[i] = enemyAttackCooldownTicks(world, e, attack.cooldownTicks, radarBoostActive);
+        e.attackTimers[i] = enemyAttackCooldownTicks(world, registry, e, attack.cooldownTicks, radarBoostActive);
         continue;
       }
       const ext = attack as ExtendedEnemyAttackDef;
@@ -596,11 +756,11 @@ function stepEnemyAttacks(
       const duration = computeBeamMaxAgeTicks(attack, attack.bulletSpeedFx, lengthFx);
       const exitTick = estimateEnemyExitTick(world, e);
       if (e.ageTicks + telegraph + duration >= exitTick) {
-        e.attackTimers[i] = enemyAttackCooldownTicks(world, e, attack.cooldownTicks, radarBoostActive);
+        e.attackTimers[i] = enemyAttackCooldownTicks(world, registry, e, attack.cooldownTicks, radarBoostActive);
         continue;
       }
     }
-    e.attackTimers[i] = enemyAttackCooldownTicks(world, e, attack.cooldownTicks, radarBoostActive);
+    e.attackTimers[i] = enemyAttackCooldownTicks(world, registry, e, attack.cooldownTicks, radarBoostActive);
     spawnEnemyAttack(world, e.uid, e.x, e.y, attack, false, registry, e.isBossAdd);
   }
 }
@@ -619,7 +779,6 @@ function findLivingParent(world: WorldState, parentEnemyUid: number): EnemySlot 
 function stepEnemies(world: WorldState, registry: ContentRegistry): void {
   const enemies = world.pools.enemies;
   const radarBoostActive = hasActiveRadarSpire(world);
-  const customPaths = sectorCustomFlightPaths(registry, world.timeline.sectorId);
   // Pass 1 — free flyers: motion, off-screen culling (with formation-escape accounting) and attacks. Every hull
   // has moved (or left the field) before any of its mounts looks at it.
   for (let i = 0; i < enemies.length; i++) {
@@ -627,7 +786,7 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
     if (!e.active || e.bossPartId !== null || e.parentEnemyUid >= 0) continue;
     const def = e.enemyId === null ? undefined : registry.enemies[e.enemyId];
     e.ageTicks += 1;
-    stepEnemyPath(world, e, def, customPaths);
+    stepEnemyPath(world, registry, e, def);
     if (isEnemyOffscreen(e)) {
       cancelBeamsForSource(world, e.uid);
       // A formation member that escapes alive resolves without a kill, disqualifying its Squadron-Wipe Bonus.
@@ -713,10 +872,15 @@ export function spawnEnemyAttack(
   }
   const ordnance = attack.ordnanceKind === undefined ? undefined : registry.ordnance[attack.ordnanceKind];
   const hasBrake = attack.brakeAfterTicks !== undefined && attack.brakeAfterTicks > 0;
-  const speedFx =
+  const isBeam = isBeamAttackDef(attack);
+  // Threat bullet speed applies to plain standard bullets only: never destructible ordnance, beams,
+  // braking mortar-impact orbs (spawned separately below), thermal-flak orbs or revenge bullets.
+  const threatSpeedBps = ordnance === undefined && !isBeam && !hasBrake ? threatRankDef(registry, world.rules.threatRank).bulletSpeedBps : BPS_ONE;
+  const baseSpeedFx =
     ordnance !== undefined && !hasBrake && attack.bulletSpeedFx > 0 && ordnance.speedFx > 0
       ? ordnance.speedFx
       : attack.bulletSpeedFx;
+  const speedFx = threatSpeedBps === BPS_ONE ? baseSpeedFx : scaleBps(baseSpeedFx, threatSpeedBps);
   // A single aimed shot uses the exact normalized velocity instead of the 10-bit angle table.
   const exact = pattern === 'aimed' && attack.bulletCount === 1 && speedFx > 0
     ? fxAimVelocity(target.x - originX, target.y - originY, speedFx)
@@ -896,8 +1060,8 @@ function stepHazards(world: WorldState): void {
   }
 }
 
-export function stepMotionAndEnemyAI(world: WorldState, registry: ContentRegistry): void {
-  stepPlayerShots(world);
+export function stepMotionAndEnemyAI(world: WorldState, registry: ContentRegistry, ctx: V07ShotEmitterContext): void {
+  stepPlayerShots(world, ctx);
   const uidBeforeEnemies = world.nextUid;
   stepEnemies(world, registry);
   stepEnemyBullets(world, uidBeforeEnemies);

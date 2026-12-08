@@ -12,12 +12,11 @@ export const SECTOR_2_FIXTURE: Omit<SectorDef, 'id'> & { readonly id: TestFixtur
   id: 'sec_2_test_fixture',
   index: 1,
   actIndex: 1,
-  actSalvageBps: 10_000,
   trackId: 'bgm_sector2',
   bossTrackId: 'bgm_boss_act',
   techTier: 1,
   bossId: null,
-  clearNoHitBonusSalvage: 40,
+  clearNoHitBonusScore: 40,
   clearXpReward: 80,
   segments: [
     {

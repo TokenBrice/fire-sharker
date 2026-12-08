@@ -42,7 +42,7 @@ export const BOSS_C5_HOVER_TANK: BossDef = classicBoss({
   extendOnDefeat: false,
   motion: { kind: 'patrol_sine', amplitudeFx: 12_288, periodTicks: 480 },
   hoverYPx: 96,
-  salvageReward: 18,
+  scoreReward: 18,
   hullHalfWPx: 42,
   hullHalfHPx: 44,
   parts: [

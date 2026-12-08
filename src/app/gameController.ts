@@ -1,129 +1,108 @@
-// Fire Sharker v0.4 — integration root: owns the platform services (loop, input,
-// V3 storage, audio, renderer), drives the deterministic sim once per fixed step,
-// executes Hades buildcraft drafts & 3-tab Mirror Hangar mutations, and pushes
-// immutable HUD snapshots into `HudStore` for React.
+// Fire Sharker v0.7 — integration root: owns the platform services (loop, input, `StorageV4Service`,
+// audio, renderer), drives the deterministic sim once per fixed step, routes Refit Bay
+// `DraftCommand`s through `applyDraftCommandToWorld`, records `ReplayFileV4`, persists
+// `ProfileSaveV4` + `RunCheckpointV4`, and pushes immutable HUD snapshots into `HudStore`.
+//
+// Pure arcade: no meta-progression or meta-currency of any kind. Picking a
+// weapon IS picking the plane.
 import type {
   BossCoreHudEntry,
   BossHudSnapshot,
   BossPartHudEntry,
   CampaignMode,
-  ControllerGameActions,
   CoopInputBannerState,
   DebriefSummarySnapshot,
-  DraftOfferHudSnapshot,
   GameActions,
-  HangarDeepLink,
   HudBannerKind,
   HudBannerSnapshot,
   HudSnapshot,
   LatencyProbeSnapshot,
-  MirrorHudNode,
-  PilotBuildHudSummary,
+  PilotBuildSummary,
   PilotHudSnapshot,
-  PowerBudgetReadout,
+  RunCheckpointHud,
   SortieSelection,
+  StartSortieOptions,
 } from '@app/hudStore';
 import {
   DEFAULT_SORTIE_SELECTION,
   HudStore,
-  buildMirrorHudNodes,
   computeBombFragmentPercent,
   computeGaugePercent,
   computeSortieMultiplierBps,
-  createEmptyDraftOfferHud,
+  copyRefitOffer,
   createEmptyPilotHud,
+  createEmptyRefitOfferHud,
 } from '@app/hudStore';
-import { BOONS } from '@content/boons';
-import { getContractDef } from '@content/contracts';
-import { createDefaultMirrorRanks } from '@content/mirror';
+import {
+  emptyRenderDiagnostics,
+  mountDebugBridge,
+  type DebugHost,
+  type DebugRenderDiagnostics,
+  type DirectCombatOptions,
+  type ReplayVerifyReport,
+  type SetProfileOptions,
+} from '@app/debugBridge';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { getThreatRankDef } from '@content/threatRanks';
 import { CLASSIC_SECTOR_ORDER, CLASSIC_STAGE_META } from '@content/classic';
 import { STRINGS_EN } from '@content/strings.en';
+import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
 import {
-  DEFAULT_RUN_RULES,
-  PAR_BUILD_BY_SECTOR,
   isClassicSectorId,
   resolveCampaignOrder,
   resolveSectorDef,
-  type ActiveBoonEntry,
-  type ActiveHammerEntry,
-  type AirframeId,
-  type BlueprintId,
   type BossId,
   type BossPartId,
   type CampaignSectorId,
   type ContentRegistry,
-  type ContractId,
-  type DraftKind,
-  type DraftOption,
-  type EvolutionId,
-  type LiveryId,
-  type MirrorNodeId,
-  type ModuleId,
-  type ModuleSlot,
-  type ModuleTier,
-  type ResolvedPilotLoadout,
-  type RetrofitId,
-  type RunRules,
   type SectorId,
-  type SponsorId,
-  type TechTier,
   type TrackId,
   type UiCueType,
   type WeaponId,
   type WeaponLevel,
 } from '@content/types';
-import { applyMilestoneUnlocksV3, sanitizeLoadoutV3 } from '@content/unlockRules';
-import type { GraphicsQuality, RenderDiagnostics } from '@content/display';
-import type {
-  BankedRunRewards,
-  LaunchRunSpec,
-  PilotLoadout,
-  PilotLoadoutV3,
-  RetrofitCommand,
-  RetrofitCommandAction,
-  RunCheckpointV3,
-  RunMode,
-  SquadronSaveV2,
-  SquadronSaveV3,
-  UserSettingsSave,
-  WeaponMasteryEntry,
-} from '@content/saveTypes';
+import type { DoctrineKitId } from '@content/doctrineKits';
+import { DOCTRINE_KITS } from '@content/doctrineKits';
 import {
-  OVERCHARGE_SURPLUS_P_INTERVAL,
-  SECTOR1_BOSS_TIMEOUT_TICKS,
-  SIM_SCHEMA_VERSION,
-} from '@sim/constants';
+  BOSS_TO_CAMPAIGN_SECTOR,
+  DROP_IN_ACTS,
+  getAllThreatClearBadges,
+  getMaxSelectableThreatRank,
+  getPracticeSnapshotForPlane,
+  getUnlockedBossPracticeIds,
+  isDropInActUnlocked,
+} from '@content/profileAccess';
+import type { ProfileSaveV4, UserSettingsSave } from '@content/saveTypes';
+import type {
+  DraftAction,
+  DraftCommand,
+  LaunchRunSpecV4,
+  PracticeBuildSnapshot,
+  RunCheckpointV4,
+  V07RunKind,
+} from '@content/v07SimTypes';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
+import { upgradeForBit } from '@content/weaponUpgrades';
+import type { WeaponUpgradeId } from '@content/weaponUpgrades';
+import { MAX_WEAPON_LEVEL, SECTOR1_BOSS_TIMEOUT_TICKS, SIM_SCHEMA_VERSION, pIconsRequiredForNextTier } from '@sim/constants';
 import type { WorldState } from '@sim/state/world';
 import {
   INPUT_BIT,
+  campaignSectorIndexOf,
   computeStateHash,
   deserializeWorldState,
   serializeWorldState,
 } from '@sim/state/world';
 import { getEvents } from '@sim/state/events';
 import { stepWorld } from '@sim/step';
-import {
-  applyDebriefPayoutV3,
-  applyRetrofitCommand,
-  armContractV3,
-  computeLoadoutPowerBudget,
-  equipLiveryV3,
-  mirrorMinChargeRechargeTicks,
-  purchaseLiveryV3,
-  resolvePilotLoadoutV3,
-  unlockAirframeV3,
-  upgradeMirrorNodeV3,
-} from '@sim/systems/progression';
+import { applyDraftCommandToWorld } from '@sim/systems/progression';
 import { settleBossOutcome, spawnBoss } from '@sim/systems/boss';
-import type { ReplayFileV3, ReplayHeader } from '@sim/replay';
+import type { ReplayFileV4 } from '@sim/replay';
 import {
   ReplayRecorder,
   buildWorldFromLaunchSpec,
   decodeReplayJson,
   encodeReplayJson,
-  launchSpecFromReplayHeader,
   replayHeaderFromLaunchSpec,
   verifyReplay,
 } from '@sim/replay';
@@ -135,104 +114,24 @@ import {
   type HostWindowAdapter,
 } from '@platform/hostWindow';
 import {
-  EMPTY_REWARDS,
-  createDefaultSquadronSaveV3,
-  createStorageAdapterV3,
-  exportSaveJsonV3,
-  importSaveJsonV3,
-  migrateLegacyWeaponId,
-  type HangarMutationResultV3,
-  type SettlementCommitRequestV3,
-  type StorageAdapterV3,
-} from '@platform/storage';
+  RETIRED_LEGACY_CHECKPOINT_NOTICE_V4,
+  createDefaultProfileV4,
+  createStorageAdapterV4,
+  exportProfileJsonV4,
+  importProfileJsonV4,
+  recordPracticeBuildSnapshot,
+  settleRunIntoProfileV4,
+  type RunSettlementV4,
+  type SectorClearV4,
+  type SettlementCommitRequestV4,
+  type StorageV4Service,
+} from '@platform/storageV4';
 import type { RenderAccessibilitySettings } from '@render/filters';
 import { PixiRenderer, type CoverageReadout } from '@render/renderer';
 import { AudioEngine } from '@audio/engine';
 import { trackForSector } from '@audio/tracks/registry';
 
-export interface DirectCombatOptions {
-  readonly mode?: RunMode;
-  readonly airframeId?: AirframeId;
-  readonly weapon?: WeaponId;
-  readonly secondaryWeaponId?: WeaponId | null;
-  readonly evolution?: EvolutionId | null;
-  readonly startWeaponLevel?: WeaponLevel;
-  readonly seed?: number;
-  readonly sectorId?: CampaignSectorId;
-  readonly liveryIds?: readonly [LiveryId, LiveryId];
-  readonly maxSectorIndex?: number;
-  readonly graphicsQuality?: GraphicsQuality;
-  readonly segmentIndex?: number;
-  readonly mirrorRanks?: Readonly<Partial<Record<MirrorNodeId, number>>>;
-}
-
-/**
- * Accepts V3 save patches natively while gracefully ignoring legacy V2 patch keys
- * for smooth test compatibility.
- */
-export type SeedSavePatch = Partial<Omit<SquadronSaveV3, 'p1Loadout' | 'p2Loadout' | 'mirrorRanks'>> & {
-  readonly p1Loadout?: Partial<PilotLoadoutV3> & Partial<PilotLoadout>;
-  readonly p2Loadout?: Partial<PilotLoadoutV3> & Partial<PilotLoadout>;
-  readonly mirrorRanks?: Readonly<Partial<Record<MirrorNodeId, number>>>;
-  readonly secondaryHardpointUnlocked?: boolean;
-  readonly squadronXp?: number;
-  readonly squadronRank?: number;
-  readonly techTier?: TechTier;
-  readonly blueprintFragments?: number;
-  readonly unlockedBlueprints?: readonly BlueprintId[];
-  readonly unlockedEvolutions?: readonly EvolutionId[];
-  readonly unlockedModules?: Readonly<Partial<Record<ModuleId, readonly ModuleTier[]>>>;
-  readonly weaponMastery?: Readonly<Partial<Record<WeaponId, WeaponMasteryEntry>>>;
-};
-
-export interface DebugRenderDiagnostics extends RenderDiagnostics {
-  readonly atlasVramBytes: number;
-  readonly totalVramBytes: number;
-  readonly activeSectorId: SectorId | string;
-  readonly airBossVisibleSprites: number;
-}
-
-export interface ReplayVerifyReport {
-  readonly ok: boolean;
-  readonly mismatchTick: number;
-  readonly expectedHash: number;
-  readonly actualHash: number;
-  readonly finalStateHash: number;
-  readonly tick: number;
-  readonly reason?: string;
-}
-
-export interface FireSharkerDebugApi {
-  runReplayJson(json: string): ReplayVerifyReport;
-  getSnapshot(): HudSnapshot;
-  getWorldState(): WorldState | null;
-  getLatencyStats(): LatencyProbeSnapshot;
-  getCoverageStats(): CoverageReadout;
-  getRenderDiagnostics(): DebugRenderDiagnostics;
-  startDirectCombat(opts?: DirectCombatOptions): void;
-  forceSettleSector1ForTest(opts?: { readonly fullDismantle?: boolean }): Promise<void>;
-  seedSaveForTest(
-    patch: SeedSavePatch,
-    opts?: { readonly seedCheckpointSectorId?: SectorId },
-  ): Promise<void>;
-  getPersistedSaveForTest(): Promise<SquadronSaveV3 | null>;
-  exportSaveJsonForTest(): string;
-  importSaveJsonForTest(raw: string): SquadronSaveV3 | null;
-  dispatchTestKey(code: string, down: boolean): void;
-}
-
-declare module '@app/hudStore' {
-  interface PilotHudSnapshot {
-    /** Active sortie airframe for this pilot (never stale Hangar save). */
-    readonly airframeId?: AirframeId;
-  }
-}
-
-declare global {
-  interface Window {
-    __fireSharkerDebug?: FireSharkerDebugApi;
-  }
-}
+export type { DirectCombatOptions, ReplayVerifyReport } from '@app/debugBridge';
 
 const LATENCY_SAMPLE_MAX = 240;
 const HUD_PUSH_TICK_INTERVAL = 2;
@@ -364,7 +263,7 @@ function sectorBannerMeta(sectorId: SectorId | string, registry: ContentRegistry
 }
 
 /** HUD display name for a Core or Classic sector id against the registry that owns it. */
-function sectorDisplayName(sectorId: SectorId, registry: ContentRegistry): string {
+function sectorDisplayName(sectorId: CampaignSectorId, registry: ContentRegistry): string {
   if (isClassicSectorId(sectorId)) return sectorBannerMeta(sectorId, registry).title;
   return STRINGS_EN.sectors[sectorId]?.name ?? resolveSectorDef(registry, sectorId).displayName ?? sectorId;
 }
@@ -398,132 +297,44 @@ function bossPhaseBannerHeadline(
   return `PHASE ${Math.max(2, phaseIndex + 1)} ENGAGED`;
 }
 
-function sectorIndexForBoss(bossId: BossId): number {
-  for (let i = 0; i < CONTENT_REGISTRY.sectorOrder.length; i++) {
-    const sid = CONTENT_REGISTRY.sectorOrder[i]!;
-    if (CONTENT_REGISTRY.sectors[sid]?.bossId === bossId) return i;
-  }
-  return 0;
+function campaignOrderFor(mode: CampaignMode): readonly CampaignSectorId[] {
+  return mode === 'classic'
+    ? (CONTENT_REGISTRY.classicSectorOrder ?? CLASSIC_SECTOR_ORDER)
+    : CONTENT_REGISTRY.sectorOrder;
 }
 
-function sortieSelectionFromSpec(spec: LaunchRunSpec): SortieSelection {
-  const { rules } = spec;
-  if (rules.kind === 'boss_practice') {
-    const sectorDef = resolveSectorDef(CONTENT_REGISTRY, spec.sectorStart);
-    const bossId = sectorDef.bossId ?? 'boss_s1_colossus';
-    const weaponLevel = Math.max(1, Math.min(6, spec.startWeaponLevel)) as WeaponLevel;
-    return { kind: 'boss_practice', bossId, phase: rules.practicePhase, weaponLevel };
-  }
-  if (rules.kind === 'drop_in') {
-    return { kind: 'drop_in', act: rules.startSectorIndex >= 4 ? 3 : 2 };
-  }
-  const threatRank = Math.max(0, Math.min(5, rules.threatRank)) as 0 | 1 | 2 | 3 | 4 | 5;
-  return { kind: 'campaign', threatRank };
+/** Sector par weapon level (Classic stages map proportionally onto the 6 Core par rows). */
+function parWeaponLevelFor(sectorId: CampaignSectorId): WeaponLevel {
+  const order = resolveCampaignOrder(CONTENT_REGISTRY, sectorId);
+  const idx = Math.max(0, order.indexOf(sectorId));
+  const coreIdx = isClassicSectorId(sectorId) ? Math.floor((idx * PAR_BUILD_BY_SECTOR.length) / Math.max(1, order.length)) : idx;
+  const row = PAR_BUILD_BY_SECTOR[Math.min(coreIdx, PAR_BUILD_BY_SECTOR.length - 1)] ?? PAR_BUILD_BY_SECTOR[0];
+  return row?.parWeaponLevel ?? 3;
 }
 
-function projectLoadoutV3ToLegacy(loadout: PilotLoadoutV3): PilotLoadout {
-  return {
-    airframeId: loadout.airframeId,
-    primaryWeaponId: loadout.primaryWeaponId,
-    primaryEvolutionId: null,
-    secondaryWeaponId: loadout.secondaryWeaponId,
-    secondaryEvolutionId: null,
-    modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
-  };
+function clampWeaponLevel(level: number): WeaponLevel {
+  return Math.max(1, Math.min(MAX_WEAPON_LEVEL, Math.trunc(level))) as WeaponLevel;
 }
 
-/**
- * Clean read-only projection from canonical `SquadronSaveV3` to `SquadronSaveV2` ONLY
- * to populate `HudSnapshot.save` temporarily until post-W3 cleanup removes `HudSnapshot.save`.
- */
-function projectV3ToLegacySaveV2(saveV3: SquadronSaveV3): SquadronSaveV2 {
-  const emptyMastery: WeaponMasteryEntry = { xp: 0, unlockedNodeIds: [] };
-  return {
-    schemaVersion: 2,
-    updatedAtIso: saveV3.updatedAtIso,
-    writerBuild: saveV3.writerBuild,
-    salvage: saveV3.salvage,
-    squadronXp: 0,
-    squadronRank: 1,
-    techTier: 1,
-    blueprintFragments: 0,
-    blueprintFragmentProgress: {},
-    unlockedBlueprints: [],
-    unlockedAirframes: [...saveV3.unlockedAirframes],
-    secondaryHardpointUnlocked: false,
-    unlockedWeapons: [...saveV3.unlockedWeapons],
-    unlockedEvolutions: [],
-    unlockedModules: {},
-    unlockedActCiphers: saveV3.unlockedActCiphers,
-    unlockedBossPractice: [...saveV3.unlockedBossPractice],
-    clearedBossIds: [...saveV3.clearedBossIds],
-    reachedBossIds: [...saveV3.reachedBossIds],
-    reachXpPaidBossIds: [],
-    settledRunIds: [...saveV3.settledRunIds],
-    p1Loadout: projectLoadoutV3ToLegacy(saveV3.p1Loadout),
-    p2Loadout: projectLoadoutV3ToLegacy(saveV3.p2Loadout),
-    coopModeEnabled: saveV3.coopModeEnabled,
-    loadoutPresets: [],
-    weaponMastery: {
-      wpn_spread: emptyMastery,
-      wpn_flame: emptyMastery,
-      wpn_beam: emptyMastery,
-      wpn_seeker: emptyMastery,
-      wpn_flamer: emptyMastery,
-    },
-    unlockedLiveries: [...saveV3.unlockedLiveries],
-    equippedLiveries: [saveV3.equippedLiveries[0], saveV3.equippedLiveries[1]],
-    contracts: {
-      armedId: saveV3.contracts.armedId,
-      completedIds: [...saveV3.contracts.completedIds],
-    },
-    bestSectorTicks: { ...saveV3.bestSectorTicks },
-    bestCampaignTicks: saveV3.bestCampaignTicks,
-    threatRankUnlocked: saveV3.threatRankUnlocked,
-    maxThreatCleared: saveV3.maxThreatCleared,
-    settings: saveV3.settings,
-    stats: { ...saveV3.stats },
-  };
+function clampThreatRank(rank: number): 0 | 1 | 2 | 3 | 4 | 5 {
+  return Math.max(0, Math.min(5, Math.trunc(rank))) as 0 | 1 | 2 | 3 | 4 | 5;
 }
 
-/**
- * Validates and applies a `PilotLoadoutV3` patch against `SquadronSaveV3`:
- *  - `airframeId` must be in `save.unlockedAirframes`
- *  - `primaryWeaponId` must be in `save.unlockedWeapons`
- *  - `secondaryWeaponId` is always `null` (single focused weapon per sortie)
- */
-function validateAndPatchLoadoutV3(
-  save: SquadronSaveV3,
-  current: PilotLoadoutV3,
-  patch: Partial<PilotLoadoutV3>,
-): PilotLoadoutV3 | null {
-  if (patch.airframeId !== undefined) {
-    if (CONTENT_REGISTRY.airframes[patch.airframeId] === undefined || !save.unlockedAirframes.includes(patch.airframeId)) {
-      return null;
-    }
-  }
-  if (patch.primaryWeaponId !== undefined) {
-    if (CONTENT_REGISTRY.weapons[patch.primaryWeaponId] === undefined || !save.unlockedWeapons.includes(patch.primaryWeaponId)) {
-      return null;
-    }
-  }
-  if (patch.secondaryWeaponId !== undefined && patch.secondaryWeaponId !== null) {
-    return null;
-  }
-
-  return sanitizeLoadoutV3(
-    save,
-    {
-      airframeId: patch.airframeId ?? current.airframeId,
-      primaryWeaponId: patch.primaryWeaponId ?? current.primaryWeaponId,
-      secondaryWeaponId: null,
-    },
-    CONTENT_REGISTRY,
-  );
+function isWeaponId(value: unknown): value is WeaponId {
+  return typeof value === 'string' && (WEAPON_PLANE_ORDER as readonly string[]).includes(value);
 }
 
-function at<T>(arr: readonly T[], index: number): T {
-  return arr[index] as T;
+function sortieSelectionFromSpec(spec: LaunchRunSpecV4): SortieSelection {
+  if (spec.runKind === 'boss_practice') {
+    const sectorDef = resolveSectorDef(CONTENT_REGISTRY, spec.startSectorId);
+    const bossId = spec.practiceBossId ?? sectorDef.bossId ?? 'boss_s1_colossus';
+    return { kind: 'boss_practice', bossId, phase: spec.practicePhase, weaponLevel: clampWeaponLevel(spec.startWeaponLevel) };
+  }
+  if (spec.runKind === 'drop_in') {
+    const def = DROP_IN_ACTS.find((d) => d.sectorId === spec.startSectorId);
+    return { kind: 'drop_in', act: def?.act ?? 1 };
+  }
+  return { kind: 'campaign', threatRank: clampThreatRank(spec.threatRank) };
 }
 
 function toRenderA11y(settings: UserSettingsSave): RenderAccessibilitySettings {
@@ -567,65 +378,6 @@ function freshRunId(seed: number): string {
 
 function freshSeed(): number {
   return (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
-}
-
-function toBankedRewards(rewards: BankedRunRewards): BankedRunRewards {
-  return {
-    salvage: rewards.salvage,
-    squadronXp: rewards.squadronXp,
-    blueprintFragments: rewards.blueprintFragments,
-    blueprintFragmentProgress: { ...rewards.blueprintFragmentProgress },
-    newBlueprints: [...rewards.newBlueprints],
-    clearedBossIds: [...rewards.clearedBossIds],
-    reachedBossIds: [...rewards.reachedBossIds],
-    ...(rewards.weaponMasteryXp !== undefined ? { weaponMasteryXp: { ...rewards.weaponMasteryXp } } : {}),
-    ...(rewards.completedContractIds !== undefined ? { completedContractIds: [...rewards.completedContractIds] } : {}),
-    ...(rewards.trueClear !== undefined ? { trueClear: rewards.trueClear } : {}),
-  };
-}
-
-/** `total − credited`, clamped at zero, so a fallback payout never re-pays banked rewards. */
-function uncreditedRewards(total: BankedRunRewards, credited: BankedRunRewards): BankedRunRewards {
-  const progress: Partial<Record<BlueprintId, number>> = {};
-  for (const id of Object.keys(total.blueprintFragmentProgress) as BlueprintId[]) {
-    const gain = Math.max(0, (total.blueprintFragmentProgress[id] ?? 0) - (credited.blueprintFragmentProgress[id] ?? 0));
-    if (gain > 0) progress[id] = gain;
-  }
-  const masteryXp: Partial<Record<WeaponId, number>> = {};
-  if (total.weaponMasteryXp !== undefined) {
-    for (const id of Object.keys(total.weaponMasteryXp) as WeaponId[]) {
-      const gain = Math.max(0, (total.weaponMasteryXp[id] ?? 0) - (credited.weaponMasteryXp?.[id] ?? 0));
-      if (gain > 0) masteryXp[id] = gain;
-    }
-  }
-  const creditedContracts = credited.completedContractIds ?? [];
-  const newContracts = (total.completedContractIds ?? []).filter((id) => !creditedContracts.includes(id));
-  return {
-    salvage: Math.max(0, total.salvage - credited.salvage),
-    squadronXp: Math.max(0, total.squadronXp - credited.squadronXp),
-    blueprintFragments: Math.max(0, total.blueprintFragments - credited.blueprintFragments),
-    blueprintFragmentProgress: progress,
-    newBlueprints: total.newBlueprints.filter((id) => !credited.newBlueprints.includes(id)),
-    clearedBossIds: total.clearedBossIds.filter((id) => !credited.clearedBossIds.includes(id)),
-    reachedBossIds: total.reachedBossIds.filter((id) => !credited.reachedBossIds.includes(id)),
-    ...(Object.keys(masteryXp).length > 0 ? { weaponMasteryXp: masteryXp } : {}),
-    ...(newContracts.length > 0 ? { completedContractIds: newContracts } : {}),
-    ...(total.trueClear === true && credited.trueClear !== true ? { trueClear: true } : {}),
-  };
-}
-
-interface SortieLaunch {
-  readonly mode: RunMode;
-  readonly p1: PilotLoadoutV3;
-  readonly p2: PilotLoadoutV3;
-  readonly startWeaponLevel?: WeaponLevel;
-  readonly seed: number;
-  readonly sectorId?: CampaignSectorId;
-  readonly maxSectorIndex: number;
-  readonly evolution: EvolutionId | null;
-  readonly sortie?: SortieSelection;
-  readonly mirrorRanksOverride?: Readonly<Partial<Record<MirrorNodeId, number>>>;
-  readonly skipVanguardDrop?: boolean;
 }
 
 function bossTempoScaleForPhase(phaseIndex: number): number {
@@ -689,12 +441,26 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
+function overhaulIdsOf(weaponId: WeaponId, mask: number): WeaponUpgradeId[] {
+  const out: WeaponUpgradeId[] = [];
+  for (let bit = 0; bit < 9; bit++) {
+    if ((mask & (1 << bit)) === 0) continue;
+    const def = upgradeForBit(weaponId, bit);
+    if (def !== null) out.push(def.id);
+  }
+  return out;
+}
+
+function errorDetail(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message.length > 0 ? err.message : fallback;
+}
+
 type StorageErrorScope =
   | `settlement:${string}`
   | 'practice_settlement'
   | 'checkpoint'
   | 'settings'
-  | 'hangar'
+  | 'profile'
   | 'boss_reach'
   | 'resume';
 
@@ -707,8 +473,8 @@ export interface RendererFactoryOptions {
 
 export interface GameControllerOptions {
   readonly hostWindow?: HostWindowAdapter;
-  /** Optional injected V3 storage adapter (e.g. `MemoryStorageAdapterV3` for tests). */
-  readonly storage?: StorageAdapterV3;
+  /** Optional injected V4 storage (e.g. `MemoryStorageAdapterV4` for tests). */
+  readonly storage?: StorageV4Service;
   /**
    * Headless / no-canvas mode for unit tests that run without mounting a canvas.
    * Defaults to `false` so browser/desktop launches keep `FixedLoop` paused until
@@ -719,20 +485,27 @@ export interface GameControllerOptions {
   readonly createRenderer?: (opts: RendererFactoryOptions) => PixiRenderer;
 }
 
+/** Frozen launch request kept for Retry (a fresh seed per retry). */
+interface SortieLaunch {
+  readonly spec: LaunchRunSpecV4;
+  /** `true` when launched through the debug bridge's direct-combat path (segment jump). */
+  readonly direct?: boolean;
+}
+
 export class GameController implements GameActions {
   readonly hudStore: HudStore;
-  readonly actions: ControllerGameActions;
+  readonly actions: GameActions;
 
   private campaignMode: CampaignMode = 'core';
 
-  private save: SquadronSaveV3 = createDefaultSquadronSaveV3();
-  private storage: StorageAdapterV3 | null = null;
-  private readonly injectedStorage: StorageAdapterV3 | undefined;
+  private profile: ProfileSaveV4 = createDefaultProfileV4();
+  private storage: StorageV4Service | null = null;
+  private readonly injectedStorage: StorageV4Service | undefined;
   /** The live checkpoint as it sits in storage; non-null only while that record is resumable here. */
-  private checkpoint: RunCheckpointV3 | null = null;
+  private checkpoint: RunCheckpointV4 | null = null;
   /** Monotonic guard so only the latest checkpoint refresh applies its result. */
   private checkpointRefreshSeq = 0;
-  private hasRetiredLegacyCheckpoint = false;
+  private upgradeNotice: string | null = null;
   private readonly hostWindow: HostWindowAdapter;
   private readonly disableRenderer: boolean;
   private readonly createRenderer: ((opts: RendererFactoryOptions) => PixiRenderer) | undefined;
@@ -745,7 +518,7 @@ export class GameController implements GameActions {
   /** Monotonic sequence guard against stale async `prepareSector` / launch / restart completions. */
   private transitionSeq = 0;
   private preparingSector = false;
-  private preparedSectorId: SectorId | null = null;
+  private preparedSectorId: CampaignSectorId | null = null;
   private activeStingerTrack:
     | 'bgm_victory'
     | 'bgm_gameover'
@@ -755,39 +528,33 @@ export class GameController implements GameActions {
   private lastBossPhaseIndex = -1;
   private readonly unresolvedStorageErrors = new Map<StorageErrorScope, Error>();
   /** Retains failed reward-bearing settlements keyed by `runId` until that exact run commits. */
-  private readonly pendingFailedSettlements = new Map<string, SettlementCommitRequestV3>();
+  private readonly pendingFailedSettlements = new Map<string, SettlementCommitRequestV4>();
 
   private world: WorldState | null = null;
   private recorder: ReplayRecorder | null = null;
-  private lastReplay: ReplayFileV3 | null = null;
+  private lastReplay: ReplayFileV4 | null = null;
   private replayTruncated = false;
   private inputLog: number[] = [];
-  private retrofitCommands: RetrofitCommand[] = [];
+  private draftCommands: DraftCommand[] = [];
   private runId = '';
   private currentSeed = 0;
   private currentMaxSectorIndex = CONTENT_REGISTRY.sectorOrder.length - 1;
   private lastSectorIndex = 0;
   private lastLaunch: SortieLaunch | null = null;
-  private activeLaunchSpec: LaunchRunSpec | null = null;
+  private activeLaunchSpec: LaunchRunSpecV4 | null = null;
   private activeSortieSelection: SortieSelection = DEFAULT_SORTIE_SELECTION;
   private debrief: DebriefSummarySnapshot | null = null;
   private settling = false;
   private settlePromise: Promise<void> | null = null;
-  /** Serializes every durable write so Hangar edits never interleave with run commits. */
+  /** Serializes every durable write so profile edits never interleave with run commits. */
   private storageQueue: Promise<void> = Promise.resolve();
-  /** Tracks pending Hangar writes so `startSortie` never freezes stale loadout/contract/Mirror state. */
-  private pendingHangarWrites = 0;
-  private hangarWriteQueue: Promise<void> = Promise.resolve();
-  /** Tracks latest in-flight settings mutation so rapid toggles never flicker back to stale values. */
+  /** Tracks pending profile writes so `startSortie` never freezes a stale plane pick. */
+  private pendingProfileWrites = 0;
+  private profileWriteQueue: Promise<void> = Promise.resolve();
+  /** Latest in-flight settings mutation so rapid toggles never flicker back to stale values. */
   private settingsMutationSeq = 0;
-  /** Tracks in-flight settings writes so non-settings storage responses never clobber pending toggles. */
+  /** In-flight settings writes so non-settings storage responses never clobber pending toggles. */
   private pendingSettingsWrites = 0;
-  /** Memoized read-only HUD projections keyed by `this.save` reference for zero-alloc 30 Hz pushes. */
-  private cachedSaveRef: SquadronSaveV3 | null = null;
-  private cachedLegacySave: SquadronSaveV2 | null = null;
-  private cachedMirrorNodes: readonly MirrorHudNode[] | null = null;
-  private cachedP1Budget: PowerBudgetReadout | null = null;
-  private cachedP2Budget: PowerBudgetReadout | null = null;
 
   private screen: HudSnapshot['screen'] = 'title';
   private paused = false;
@@ -802,13 +569,9 @@ export class GameController implements GameActions {
   private markerFlashTicks = 0;
   private readonly latencySamples: number[] = [];
   private pendingInputFrame = false;
-  private runStartClearedBossIds: readonly BossId[] = [];
-  private runStartCompletedContractIds: readonly ContractId[] = [];
   private bossWarningTicks = 0;
   private activeBanner: HudBannerSnapshot | null = null;
   private sectorLoadErrorBanner: string | null = null;
-  private draftChosen: [DraftOption | null, DraftOption | null] = [null, null];
-  private lastDraftPickIndex = 0;
   private fpsFrames = 0;
   private fpsWindowStartMs = 0;
   private fps = 0;
@@ -825,9 +588,12 @@ export class GameController implements GameActions {
   private coopSwapped = false;
   private lastPhase: HudSnapshot['phase'] = 'Playing';
   private lastBossActive = false;
-  private lastRetrofitActive = false;
+  private lastRefitActive = false;
   private maxMedalChainBps = 0;
   private peakWeaponLevel: WeaponLevel = 1;
+  /** Tick the current sector began (Best Sector ticks). */
+  private sectorStartTick = 0;
+  private sectorClears: SectorClearV4[] = [];
 
   private initGeneration = 0;
   private initialized = false;
@@ -839,43 +605,29 @@ export class GameController implements GameActions {
     this.disableRenderer = options.disableRenderer ?? false;
     this.createRenderer = options.createRenderer;
     this.registerClassicOstOverrides();
+    this.campaignMode = this.profile.lastCampaignMode;
     this.hudStore = new HudStore(this.buildSnapshot());
     this.actions = {
       startSortie: (opts) => this.startSortie(opts),
+      selectWeapon: (pilot, weaponId) => this.selectWeapon(pilot, weaponId),
       resumeCheckpoint: () => this.resumeCheckpoint(),
       discardCheckpoint: () => this.discardCheckpoint(),
-      openHangar: (target) => this.openHangar(target),
+      restartSortie: () => this.restartSortie(),
+      abortToFlightDeck: () => this.abortToFlightDeck(),
       openTitle: () => this.openTitle(),
       setPaused: (paused) => this.setPaused(paused),
-      restartSortie: () => this.restartSortie(),
-      abortToHangar: () => this.abortToHangar(),
-      submitRetrofitAction: (pilot, action) => this.submitRetrofitAction(pilot, action),
-      submitDraftPick: (pilot, action) => this.submitDraftPick(pilot, action),
-      upgradeMirrorNode: (nodeId) => this.upgradeMirrorNode(nodeId),
-      setLoadout: (pilot, patch) => this.setLoadout(pilot, patch),
-      clearContract: () => this.clearContract(),
+      submitDraftCommand: (pilot, action) => this.submitDraftCommand(pilot, action),
+      setCoopMode: (enabled) => this.setCoopMode(enabled),
+      swapCoopInputSources: () => this.swapCoopInputSources(),
+      setCampaignMode: (mode) => this.setCampaignMode(mode),
+      setArcadePureDefault: (enabled) => this.setArcadePureDefault(enabled),
+      dismissUpgradeNotice: () => this.dismissUpgradeNotice(),
       exportReplayJson: () => this.exportReplayJson(),
       downloadReplay: () => this.downloadReplay(),
       toggleFullscreen: () => this.toggleFullscreen(),
       unlockAudio: () => this.unlockAudio(),
-      setCoopMode: (enabled) => this.setCoopMode(enabled),
-      swapCoopInputSources: () => this.swapCoopInputSources(),
-      updatePilotLoadout: (pilot, patch) => this.updatePilotLoadout(pilot, patch),
-      equipModule: (pilot, slot, moduleId, tier) => this.equipModule(pilot, slot, moduleId, tier),
-      craftEvolution: (evolutionId, equipForPilot) => this.craftEvolution(evolutionId, equipForPilot),
-      craftModuleTier: (moduleId, tier, equipForPilot) => this.craftModuleTier(moduleId, tier, equipForPilot),
-      unlockBlueprintWithFragments: (blueprintId) => this.unlockBlueprintWithFragments(blueprintId),
-      unlockAirframe: (airframeId, equipForPilot) => this.unlockAirframe(airframeId, equipForPilot),
-      selectAirframe: (pilot, airframeId) => this.selectAirframe(pilot, airframeId),
-      unlockMasteryNode: (weaponId, nodeIndex) => this.unlockMasteryNode(weaponId, nodeIndex),
-      savePreset: (slotIndex, name, pilot) => this.savePreset(slotIndex, name, pilot),
-      applyPreset: (slotIndex, pilot) => this.applyPreset(slotIndex, pilot),
-      purchaseLivery: (liveryId, equipForPilot) => this.purchaseLivery(liveryId, equipForPilot),
-      equipLivery: (pilot, liveryId) => this.equipLivery(pilot, liveryId),
-      armContract: (contractId) => this.armContract(contractId),
       updateSettings: (patch) => this.updateSettings(patch),
       playUiCue: (cue) => this.playUiCue(cue),
-      setCampaignMode: (mode) => this.setCampaignMode(mode),
     };
     this.inputPoller = new InputPoller({
       onPauseToggle: () => this.onPauseToggle(),
@@ -894,8 +646,8 @@ export class GameController implements GameActions {
         this.pushSnapshot();
       },
     });
-    this.inputPoller.setKeyBindings(this.save.settings.keyBindings);
-    this.inputPoller.setDeadzone(this.save.settings.stickDeadzone);
+    this.inputPoller.setKeyBindings(this.profile.settings.keyBindings);
+    this.inputPoller.setDeadzone(this.profile.settings.stickDeadzone);
     this.loop = new FixedLoop({
       onFrame: () => this.inputPoller.update(),
       onStep: () => this.onStep(),
@@ -915,11 +667,15 @@ export class GameController implements GameActions {
   private syncInputCapture(): void {
     const inActivePlay = this.screen === 'combat' && this.world?.phase === 'Playing' && !this.paused;
     this.inputPoller.setCombatCaptureEnabled(inActivePlay);
-    const mode = this.world?.mode ?? (this.save.coopModeEnabled ? 'coop' : 'solo');
+    const mode = this.world?.mode ?? (this.profile.coopModeEnabled ? 'coop' : 'solo');
     this.inputPoller.setMode(mode);
     // Live 2P combat keeps each pilot on their own source across hot-plug events.
     this.inputPoller.setCombatSourceLock(this.screen === 'combat' && this.world?.mode === 'coop');
   }
+
+  /* ------------------------------------------------------------------ */
+  /* Storage queue                                                       */
+  /* ------------------------------------------------------------------ */
 
   /** Runs `op` after every previously queued storage write has settled. */
   private enqueueStorage<T>(scope: StorageErrorScope, op: () => Promise<T>): Promise<T> {
@@ -943,8 +699,7 @@ export class GameController implements GameActions {
 
   /**
    * Runs a read after every previously queued write has settled, in strict order, WITHOUT touching
-   * the unresolved-failure ledger: a successful checkpoint peek must never clear a pending
-   * `checkpoint` write error that `flushPendingStorage()` still has to surface.
+   * the unresolved-failure ledger.
    */
   private enqueueStorageRead<T>(op: () => Promise<T>): Promise<T> {
     const run = this.storageQueue.then(op);
@@ -976,31 +731,26 @@ export class GameController implements GameActions {
   }
 
   /** Preserves optimistic user settings while any `updateSettings` write is still in flight. */
-  private mergeIncomingSave(incoming: SquadronSaveV3): SquadronSaveV3 {
-    return this.pendingSettingsWrites > 0
-      ? { ...incoming, settings: this.save.settings }
-      : incoming;
+  private mergeIncomingProfile(incoming: ProfileSaveV4): ProfileSaveV4 {
+    return this.pendingSettingsWrites > 0 ? { ...incoming, settings: this.profile.settings } : incoming;
   }
 
   private async retryPendingFailedSettlements(): Promise<void> {
     const storage = this.storage;
     if (storage === null || this.pendingFailedSettlements.size === 0) return;
-    const entries = Array.from(this.pendingFailedSettlements.entries());
-    for (const [failedRunId, req] of entries) {
+    for (const [failedRunId, req] of Array.from(this.pendingFailedSettlements.entries())) {
       const scope: StorageErrorScope = `settlement:${failedRunId}`;
       try {
         await this.enqueueStorage(scope, async () => {
-          const next = await storage.commitSortieSettlement(req);
-          this.save = this.mergeIncomingSave(next);
+          const next = await storage.commitSortieSettlement({ ...req, profile: this.profile });
+          this.profile = this.mergeIncomingProfile(next);
           this.pendingFailedSettlements.delete(failedRunId);
           return next;
         });
-        if (this.unresolvedStorageErrors.size === 0) {
-          this.storageWarning = null;
-        }
+        if (this.unresolvedStorageErrors.size === 0) this.storageWarning = null;
         this.pushSnapshot();
       } catch {
-        // Retain failedRunId in `pendingFailedSettlements` & `unresolvedStorageErrors`.
+        // Retained in `pendingFailedSettlements` & `unresolvedStorageErrors`.
       }
     }
   }
@@ -1011,6 +761,7 @@ export class GameController implements GameActions {
       await this.retryPendingFailedSettlements();
       await this.drainStorageQueues();
     }
+    if (this.storage !== null) await this.storage.flush();
     if (this.unresolvedStorageErrors.size > 0) {
       if (this.unresolvedStorageErrors.size === 1) {
         const [only] = this.unresolvedStorageErrors.values();
@@ -1022,6 +773,51 @@ export class GameController implements GameActions {
       throw new Error(`Unresolved storage write failures (${messages})`);
     }
   }
+
+  /**
+   * Transactional profile mutation (`commitProfileMutation`). The optimistic result is applied
+   * immediately; the durable result replaces it once the write lands.
+   */
+  private commitProfile(
+    mutate: (profile: ProfileSaveV4) => ProfileSaveV4 | null,
+    opts?: { readonly afterCommit?: () => void; readonly scope?: StorageErrorScope },
+  ): void {
+    const optimistic = mutate(this.profile);
+    if (optimistic !== null) {
+      this.profile = optimistic;
+      opts?.afterCommit?.();
+      this.pushSnapshot();
+    }
+    const storage = this.storage;
+    if (storage === null) return;
+    this.pendingProfileWrites += 1;
+    const write = this.enqueueStorage(opts?.scope ?? 'profile', async () => {
+      try {
+        const res = await storage.commitProfileMutation(mutate);
+        this.profile = this.mergeIncomingProfile(res.profile);
+        if (res.reason === 'newer_build') {
+          this.storageWarning = 'A newer build owns this save — changes were not written.';
+        }
+        opts?.afterCommit?.();
+        this.pushSnapshot();
+        return res;
+      } finally {
+        this.pendingProfileWrites -= 1;
+      }
+    }).then(
+      () => undefined,
+      (err: unknown) => {
+        this.storageWarning = `Failed to save profile: ${errorDetail(err, 'Storage write failed.')}`;
+        this.audio.playUi('ui_error');
+        this.pushSnapshot();
+      },
+    );
+    this.profileWriteQueue = write;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Loop gating / renderer                                              */
+  /* ------------------------------------------------------------------ */
 
   private isRendererReady(): boolean {
     return this.renderer !== null && !this.rendererInitPending;
@@ -1049,15 +845,10 @@ export class GameController implements GameActions {
     const wasPaused = this.loop.isPaused();
     this.loop.setPaused(shouldPause);
     if (wasPaused && !shouldPause) {
-      // Discard input timestamps captured while paused or awaiting sector pre-warm so
-      // startup/pause waits never pollute live combat input-to-step latency samples.
+      // Discard input timestamps captured while paused or awaiting sector pre-warm.
       this.lastSeenInputMs = Math.max(this.lastSeenInputMs, this.inputPoller.getLastInputEventMs());
       this.pendingInputEventMs = -1;
     }
-  }
-
-  private syncRendererLiveries(save: SquadronSaveV3 = this.save): void {
-    this.renderer?.setLiveries(save.equippedLiveries[0], save.equippedLiveries[1]);
   }
 
   /** Binds every built-in Classic stage tilemap so any `classic_sN` sector paints its authored landmarks. */
@@ -1068,10 +859,7 @@ export class GameController implements GameActions {
     }
   }
 
-  /**
-   * Re-inspects the persisted checkpoint: Core and Classic stages share `CONTENT_REGISTRY`, so a live
-   * record is resumable exactly when it matches `CONTENT_HASH`, and the normal loader retires anything older.
-   */
+  /** Re-inspects the persisted `RunCheckpointV4` (Core or Classic) for the Flight Deck Resume prompt. */
   private async refreshResumableCheckpoint(): Promise<void> {
     const storage = this.storage;
     if (storage === null) {
@@ -1081,21 +869,15 @@ export class GameController implements GameActions {
     const seq = ++this.checkpointRefreshSeq;
     try {
       await this.enqueueStorageRead(async () => {
-        const checkpoint = await storage.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH);
-        if (checkpoint === null) {
-          // The loader keeps a Classic record with a foreign hash untouched for an overlay that may
-          // still be hydrating. The built-in campaign has none, so such a leftover can never resume:
-          // retire it lease-safely (another tab may still be flying it) before it blocks the next
-          // run's checkpoint as a foreign owner.
-          const stale = await storage.peekCheckpoint(SIM_SCHEMA_VERSION);
-          if (stale !== null) await storage.discardUnlockedCheckpoint(stale.ownerRunId || stale.runId);
-        }
+        const checkpoint = await storage.loadCheckpoint({ simSchemaVersion: SIM_SCHEMA_VERSION, contentHash: CONTENT_HASH });
         if (seq !== this.checkpointRefreshSeq) return;
         this.checkpoint = checkpoint;
       });
     } catch {
-      // Unreadable storage leaves the in-memory checkpoint untouched; a failed read is not a
-      // pending write, so it never touches the unresolved-failure ledger.
+      // A failed read is not a pending write; it never touches the unresolved-failure ledger.
+    }
+    if (storage.retiredCheckpointNotice !== null && this.upgradeNotice === null) {
+      this.upgradeNotice = storage.retiredCheckpointNotice;
     }
   }
 
@@ -1146,7 +928,7 @@ export class GameController implements GameActions {
 
   private computeAlertBanner(): string | null {
     if (this.sectorLoadErrorBanner !== null) return this.sectorLoadErrorBanner;
-    if (this.save.settings.audioAlertBanners && this.activeBanner !== null) {
+    if (this.profile.settings.audioAlertBanners && this.activeBanner !== null) {
       return this.activeBanner.audioCaption !== undefined
         ? `${this.activeBanner.audioCaption} ${this.activeBanner.headline}`
         : this.activeBanner.headline;
@@ -1155,12 +937,11 @@ export class GameController implements GameActions {
   }
 
   /**
-   * Pauses `FixedLoop`, runs `renderer.prepareSector(sectorId, initialScrollPx)` (handling both
-   * synchronous `PixiRenderer` calls and Promise-returning test doubles), and unpauses only if
-   * the monotonic `transitionSeq` token is still current and `canRunSimulation()` holds.
+   * Pauses `FixedLoop`, runs `renderer.prepareSector(sectorId, initialScrollPx)` (sync or
+   * Promise-returning test doubles) and unpauses only if `transitionSeq` is still current.
    */
   private runSectorPrewarm(
-    sectorId: SectorId,
+    sectorId: CampaignSectorId,
     initialScrollPx: number,
     seq: number,
     onPrepared?: () => void,
@@ -1179,10 +960,7 @@ export class GameController implements GameActions {
       return;
     }
 
-    if (!this.isRendererReady()) {
-      // Canvas/renderer is not mounted or still initializing; `mountCanvas()` will prepare once ready.
-      return;
-    }
+    if (!this.isRendererReady()) return; // `mountCanvas()` prepares once ready.
 
     let result: unknown = undefined;
     let syncFailed = false;
@@ -1201,20 +979,15 @@ export class GameController implements GameActions {
     };
     const fail = (): void => {
       if (seq !== this.transitionSeq) return;
-      // Keep simulation paused & sector unprepared so `onSimTick` never runs against an unready pack.
       this.preparedSectorId = null;
       this.preparingSector = true;
       this.sectorLoadErrorBanner = 'SECTOR LOAD FAILED';
       this.syncLoopRunState();
       this.pushSnapshot();
     };
-    if (syncFailed) {
-      fail();
-    } else if (isPromiseLike(result)) {
-      void Promise.resolve(result).then(finish, fail);
-    } else {
-      finish();
-    }
+    if (syncFailed) fail();
+    else if (isPromiseLike(result)) void Promise.resolve(result).then(finish, fail);
+    else finish();
   }
 
   /* ------------------------------------------------------------------ */
@@ -1231,12 +1004,12 @@ export class GameController implements GameActions {
     this.latencyProbeEnabled = params.get('latencyProbe') === '1';
     this.latencyMarkerEnabled = params.get('latencyMarker') === '1';
     const weaponLevel = Number(params.get('weaponLevel'));
-    this.urlStartWeaponLevel = weaponLevel >= 1 && weaponLevel <= 6 ? (weaponLevel as WeaponLevel) : 1;
+    this.urlStartWeaponLevel = weaponLevel >= 1 && weaponLevel <= MAX_WEAPON_LEVEL ? (weaponLevel as WeaponLevel) : 1;
 
-    const storage: StorageAdapterV3 =
+    const storage: StorageV4Service =
       this.injectedStorage !== undefined
         ? this.injectedStorage
-        : await createStorageAdapterV3({
+        : await createStorageAdapterV4({
             onBlocked: () => {
               if (!alive()) return;
               this.storageWarning = 'Database upgrade waiting on another open tab. Close other tabs to continue.';
@@ -1253,20 +1026,25 @@ export class GameController implements GameActions {
       return;
     }
     this.storage = storage;
-    this.hasRetiredLegacyCheckpoint = storage.retiredCheckpointNotice !== null;
     storage.onTabLockConflict = () => {
       this.tabLockConflict = true;
       this.pushSnapshot();
     };
-    const loadedSave = (await storage.loadSquadron()) ?? createDefaultSquadronSaveV3();
-    this.save = this.mergeIncomingSave(loadedSave);
+    const loaded = (await storage.loadProfile()) ?? createDefaultProfileV4();
+    this.profile = this.mergeIncomingProfile(loaded);
+    this.campaignMode = this.profile.lastCampaignMode;
     if (!alive()) return;
     await this.refreshResumableCheckpoint();
     if (!alive()) return;
-    this.storageWarning = this.storageWarning ?? storage.durabilityWarning ?? storage.retiredCheckpointNotice;
+    if (storage.retiredCheckpointNotice !== null) {
+      this.upgradeNotice = RETIRED_LEGACY_CHECKPOINT_NOTICE_V4;
+    } else {
+      const notice = storage.upgradeNotices.find((n) => n.detail.length > 0);
+      if (notice !== undefined) this.upgradeNotice = notice.detail;
+    }
+    this.storageWarning = this.storageWarning ?? storage.durabilityWarning;
 
-    this.applySettingsToServices(this.save.settings);
-    this.syncRendererLiveries(this.save);
+    this.applySettingsToServices(this.profile.settings);
 
     this.audio.init().catch(() => undefined);
     this.disposers.push(
@@ -1307,13 +1085,8 @@ export class GameController implements GameActions {
       },
     );
     this.disposers.push(detachCloseFlush);
-
     this.disposers.push(this.loop.attachLifecycleListeners(window, document));
-
-    window.__fireSharkerDebug = this.createDebugApi();
-    this.disposers.push(() => {
-      delete window.__fireSharkerDebug;
-    });
+    this.disposers.push(mountDebugBridge(this.createDebugHost()));
 
     this.playScreenMusic();
     this.fpsWindowStartMs = performance.now();
@@ -1338,9 +1111,7 @@ export class GameController implements GameActions {
     this.audio.dispose();
     if (this.storage !== null) {
       this.storage.onTabLockConflict = null;
-      if (this.injectedStorage === undefined) {
-        this.storage.close();
-      }
+      if (this.injectedStorage === undefined) this.storage.close();
       this.storage = null;
     }
   }
@@ -1359,30 +1130,27 @@ export class GameController implements GameActions {
 
     const rendererOpts: RendererFactoryOptions = {
       host,
-      accessibility: toRenderA11y(this.save.settings),
+      accessibility: toRenderA11y(this.profile.settings),
       latencyMarker: this.latencyMarkerEnabled,
       runSeed: this.currentSeed,
     };
     const renderer =
       this.createRenderer !== undefined ? this.createRenderer(rendererOpts) : new PixiRenderer(rendererOpts);
     renderer.setCoverageOverlay(this.showF3Overlay);
-    renderer.setLiveries(this.save.equippedLiveries[0], this.save.equippedLiveries[1]);
     this.syncClassicTilemapsToRenderer(renderer);
     this.renderer = renderer;
     this.rendererInitPending = true;
 
     const mountWorld = this.world;
-    const initialSectorId: SectorId | null = mountWorld !== null ? mountWorld.timeline.sectorId : null;
-    const initialScrollPx =
-      mountWorld !== null ? Math.floor(mountWorld.timeline.totalScrollPxFx / 256) : 0;
+    const initialSectorId: CampaignSectorId | null = mountWorld !== null ? mountWorld.timeline.sectorId : null;
+    const initialScrollPx = mountWorld !== null ? Math.floor(mountWorld.timeline.totalScrollPxFx / 256) : 0;
     let prewarmResult: unknown = undefined;
     let prewarmSyncFailed = false;
     if (initialSectorId !== null) {
       this.preparingSector = true;
       this.sectorLoadErrorBanner = null;
       this.syncLoopRunState();
-      // Queue target sector BEFORE init() so PixiRenderer.mountRuntimeResources() bakes the
-      // right sector once on boot instead of baking S1 and immediately tearing it down.
+      // Queue the target sector BEFORE init() so the runtime bakes the right sector once on boot.
       try {
         prewarmResult = renderer.prepareSector(initialSectorId, initialScrollPx);
       } catch {
@@ -1440,11 +1208,7 @@ export class GameController implements GameActions {
         } else {
           renderer.resetVfx(this.currentSeed);
           const seq = ++this.transitionSeq;
-          this.runSectorPrewarm(
-            neededSectorId,
-            Math.floor(currentWorld.timeline.totalScrollPxFx / 256),
-            seq,
-          );
+          this.runSectorPrewarm(neededSectorId, Math.floor(currentWorld.timeline.totalScrollPxFx / 256), seq);
         }
       },
       () => {
@@ -1488,7 +1252,7 @@ export class GameController implements GameActions {
     const prevSectorId = world.timeline.sectorId;
     let bannerChanged = false;
 
-    // Decrement active HUD banner strictly on active sim ticks.
+    // Decrement the active HUD banner strictly on active sim ticks.
     if (this.bossWarningTicks > 0) this.bossWarningTicks -= 1;
     if (this.activeBanner !== null) {
       const nextRemaining = this.activeBanner.ticksRemaining - 1;
@@ -1502,23 +1266,19 @@ export class GameController implements GameActions {
 
     const registry = CONTENT_REGISTRY;
     this.recorder?.recordTick(p1Mask, p2Mask);
-    this.inputLog.push(p1Mask, p2Mask);
-    stepWorld(world, p1Mask, p2Mask, registry, {
-      alreadyUnlockedBlueprints: [],
-      alreadyClearedBossIds: this.runStartClearedBossIds,
-      maxSectorIndex: this.currentMaxSectorIndex,
-    });
-    if (world.economy.medalChainBps > this.maxMedalChainBps) {
-      this.maxMedalChainBps = world.economy.medalChainBps;
-    }
+    this.inputLog.push(p1Mask & 0xffff, p2Mask & 0xffff);
+    stepWorld(world, p1Mask, p2Mask, registry, { maxSectorIndex: this.currentMaxSectorIndex });
+    if (world.economy.medalChainBps > this.maxMedalChainBps) this.maxMedalChainBps = world.economy.medalChainBps;
     const stepPeak = this.computePeakWeaponLevel(world);
     if (stepPeak > this.peakWeaponLevel) this.peakWeaponLevel = stepPeak;
-    // Record 300t checkpoint AFTER RetrofitOffer resolves so order matches verifyReplay().
-    if (world.tick % CHECKPOINT_TICK_INTERVAL === 0 && world.phase !== 'RetrofitOffer') {
+    // Record the 300t checkpoint only outside the Refit Bay so ordering matches `verifyReplay()`;
+    // the draft submit path records it once the bay closes.
+    if (world.tick % CHECKPOINT_TICK_INTERVAL === 0 && world.phase !== 'RefitOffer') {
       this.recorder?.recordCheckpoint(world.tick, computeStateHash(world));
     }
 
     const evs = getEvents(world.events);
+    // `bomb_detonated` (kind `'score_emp'`) routes to the `bomb_score_emp` SFX inside the engine.
     this.audio.handleEvents(evs);
 
     const sectorChanged =
@@ -1533,18 +1293,16 @@ export class GameController implements GameActions {
       }
     }
 
-    if (sectorChanged) {
-      if (this.activeBanner !== null || this.bossWarningTicks > 0) {
-        this.clearActiveBanner();
-        bannerChanged = true;
-      }
+    if (sectorChanged && (this.activeBanner !== null || this.bossWarningTicks > 0)) {
+      this.clearActiveBanner();
+      bannerChanged = true;
     }
 
     let bossMusicSynced = false;
     for (const ev of evs) {
       switch (ev.type) {
         case 'sector_start': {
-          if (world.rules.kind !== 'boss_practice') {
+          if (world.rules.runKind !== 'boss_practice') {
             const meta = sectorBannerMeta(ev.kind || world.timeline.sectorId, registry);
             this.setActiveBanner('sector_start', meta.title, SECTOR_START_BANNER_TICKS, '[CHIME]', meta.kicker);
             bannerChanged = true;
@@ -1552,7 +1310,7 @@ export class GameController implements GameActions {
           break;
         }
         case 'miniboss_warning': {
-          const subtitle = miniBossBannerSubtitle(ev.kind, world.timeline.sectorId);
+          const subtitle = miniBossBannerSubtitle(ev.kind, world.timeline.sectorId as SectorId);
           this.setActiveBanner('miniboss_caution', 'CAUTION // ELITE UNIT', MINIBOSS_CAUTION_BANNER_TICKS, '[CHIME]', subtitle);
           bannerChanged = true;
           break;
@@ -1560,24 +1318,16 @@ export class GameController implements GameActions {
         case 'boss_warning': {
           this.bossWarningTicks = BOSS_WARNING_BANNER_TICKS;
           if (!bossMusicSynced) {
-            const sectorDef = resolveSectorDef(registry, world.timeline.sectorId);
-            this.audio.playMusic(sectorDef.bossTrackId);
+            this.audio.playMusic(resolveSectorDef(registry, world.timeline.sectorId).bossTrackId);
             bossMusicSynced = true;
           }
-          this.setActiveBanner(
-            'boss_warning',
-            'WARNING!',
-            BOSS_WARNING_BANNER_TICKS,
-            '[KLAXON]',
-            bossBannerSubtitle(world.boss.bossId),
-          );
+          this.setActiveBanner('boss_warning', 'WARNING!', BOSS_WARNING_BANNER_TICKS, '[KLAXON]', bossBannerSubtitle(world.boss.bossId));
           bannerChanged = true;
           break;
         }
         case 'boss_spawned': {
           if (!bossMusicSynced && world.boss.bossId !== null) {
-            const sectorDef = resolveSectorDef(registry, world.timeline.sectorId);
-            this.audio.playMusic(sectorDef.bossTrackId);
+            this.audio.playMusic(resolveSectorDef(registry, world.timeline.sectorId).bossTrackId);
             bossMusicSynced = true;
           }
           this.syncBossTempoScale(world);
@@ -1585,28 +1335,14 @@ export class GameController implements GameActions {
             const subtitle = bossBannerSubtitle(world.boss.bossId);
             if (this.activeBanner !== null && this.activeBanner.kind === 'boss_warning') {
               this.activeBanner = { ...this.activeBanner, subtitle };
-              bannerChanged = true;
             } else {
               this.bossWarningTicks = world.boss.entryRemainingTicks;
               this.setActiveBanner('boss_warning', 'WARNING!', world.boss.entryRemainingTicks, '[KLAXON]', subtitle);
-              bannerChanged = true;
             }
+            bannerChanged = true;
           }
-          if (world.rules.kind !== 'boss_practice' && world.boss.bossId !== null) {
-            const reachedBossId = world.boss.bossId;
-            const storage = this.storage;
-            if (storage !== null) {
-              void this.enqueueStorage('boss_reach', async () => {
-                const updated = await storage.recordBossReached(reachedBossId);
-                this.save = this.mergeIncomingSave(updated);
-                this.pushSnapshot();
-              }).catch(() => undefined);
-            } else if (!this.save.reachedBossIds.includes(reachedBossId)) {
-              this.save = applyMilestoneUnlocksV3({
-                ...this.save,
-                reachedBossIds: [...this.save.reachedBossIds, reachedBossId],
-              });
-            }
+          if (world.rules.runKind !== 'boss_practice' && world.boss.bossId !== null) {
+            this.recordBossReached(world.boss.bossId);
           }
           break;
         }
@@ -1644,11 +1380,18 @@ export class GameController implements GameActions {
           break;
         }
         case 'sector_cleared': {
+          const sectorDef = resolveSectorDef(registry, world.timeline.sectorId);
+          const isNoEndBoss = sectorDef.bossId === null;
+          const timedOut = !isNoEndBoss && world.boss.timedOut;
+          if (!timedOut && world.rules.runKind !== 'boss_practice') {
+            const ticks = Math.max(1, world.tick - this.sectorStartTick);
+            this.sectorClears = [
+              ...this.sectorClears.filter((c) => c.sectorId !== world.timeline.sectorId),
+              { sectorId: world.timeline.sectorId, ticks },
+            ];
+          }
           if (this.activeBanner === null || this.activeBanner.kind !== 'sector_clear') {
-            const sectorDef = resolveSectorDef(registry, world.timeline.sectorId);
             const meta = sectorBannerMeta(world.timeline.sectorId, registry);
-            const isNoEndBoss = sectorDef.bossId === null;
-            const timedOut = !isNoEndBoss && world.boss.timedOut;
             const fullDismantled = !isNoEndBoss && !timedOut && world.boss.fullDismantled;
             const noHit = !timedOut && world.timeline.sectorNoHitValid;
             const headline = timedOut ? 'TIME UP // TARGET ESCAPED' : meta.clearTitle;
@@ -1674,15 +1417,14 @@ export class GameController implements GameActions {
     }
 
     if (world.boss.active) {
-      if (!this.lastBossActive || world.boss.phaseIndex !== this.lastBossPhaseIndex) {
-        this.syncBossTempoScale(world);
-      }
+      if (!this.lastBossActive || world.boss.phaseIndex !== this.lastBossPhaseIndex) this.syncBossTempoScale(world);
     } else if (this.lastBossActive) {
       this.audio.setTempoScale(1.0);
     }
 
     if (sectorChanged) {
       this.lastSectorIndex = world.timeline.sectorIndex;
+      this.sectorStartTick = world.tick;
       this.commitSectorCheckpoint(world);
       this.lastBossPhaseIndex = -1;
       this.audio.setTempoScale(1.0);
@@ -1691,40 +1433,28 @@ export class GameController implements GameActions {
     }
 
     if (needsSectorPrepare) {
-      // Pause immediately and run ONE `prepareSector` BEFORE forwarding `onSimTick` for the new sector
-      // (covers both inter-sector DraftOffer and skipped-Draft paths).
+      // Pause and run ONE `prepareSector` BEFORE forwarding `onSimTick` for the new sector
+      // (covers both the post-boss Refit Bay and skipped-bay paths).
       const seq = ++this.transitionSeq;
-      this.runSectorPrewarm(
-        world.timeline.sectorId,
-        Math.floor(world.timeline.totalScrollPxFx / 256),
-        seq,
-        () => {
-          if (this.world === world) {
-            this.renderer?.onSimTick(world);
-          }
-        },
-      );
-    }
-
-    if (!world.retrofitOffer.active || world.retrofitOffer.pickIndex !== this.lastDraftPickIndex) {
-      this.draftChosen = [null, null];
-      this.lastDraftPickIndex = world.retrofitOffer.pickIndex;
+      this.runSectorPrewarm(world.timeline.sectorId, Math.floor(world.timeline.totalScrollPxFx / 256), seq, () => {
+        if (this.world === world) this.renderer?.onSimTick(world);
+      });
     }
 
     const phaseChanged = world.phase !== this.lastPhase;
     const bossChanged = world.boss.active !== this.lastBossActive;
-    const retrofitChanged = world.retrofitOffer.active !== this.lastRetrofitActive;
+    const refitChanged = world.refitOffer.active !== this.lastRefitActive;
     this.lastPhase = world.phase;
     this.lastBossActive = world.boss.active;
     this.lastBossPhaseIndex = world.boss.active ? world.boss.phaseIndex : -1;
-    this.lastRetrofitActive = world.retrofitOffer.active;
+    this.lastRefitActive = world.refitOffer.active;
 
     if (phaseChanged) {
       this.syncLoopRunState();
       this.syncInputCapture();
     }
 
-    if (phaseChanged || bossChanged || retrofitChanged || bannerChanged || world.tick % HUD_PUSH_TICK_INTERVAL === 0) {
+    if (phaseChanged || bossChanged || refitChanged || bannerChanged || world.tick % HUD_PUSH_TICK_INTERVAL === 0) {
       this.pushSnapshot();
     }
 
@@ -1733,14 +1463,18 @@ export class GameController implements GameActions {
     }
   }
 
+  /** Banks a first boss reach immediately (Boss Practice unlock survives an abort). */
+  private recordBossReached(bossId: BossId): void {
+    if (this.profile.reachedBossIds.includes(bossId)) return;
+    this.commitProfile(
+      (p) => (p.reachedBossIds.includes(bossId) ? null : { ...p, reachedBossIds: [...p.reachedBossIds, bossId] }),
+      { scope: 'boss_reach' },
+    );
+  }
+
   private onRender(alpha: number): void {
     const world = this.world;
-    if (
-      world !== null &&
-      this.isRendererReady() &&
-      !this.preparingSector &&
-      this.preparedSectorId === world.timeline.sectorId
-    ) {
+    if (world !== null && this.isRendererReady() && !this.preparingSector && this.preparedSectorId === world.timeline.sectorId) {
       this.renderer!.render({ world, alpha, inputFrame: this.pendingInputFrame });
       this.pendingInputFrame = false;
     }
@@ -1768,176 +1502,133 @@ export class GameController implements GameActions {
   }
 
   /* ------------------------------------------------------------------ */
+  /* Launch spec (Flight Deck → `LaunchRunSpecV4`)                        */
+  /* ------------------------------------------------------------------ */
+
+  /** Kit for `weaponId` (null when the kit belongs to another plane or is absent). */
+  private static kitFor(kit: DoctrineKitId | null | undefined, weaponId: WeaponId | null): DoctrineKitId | null {
+    if (kit === null || kit === undefined || weaponId === null) return null;
+    return DOCTRINE_KITS[kit]?.weaponId === weaponId ? kit : null;
+  }
+
+  /**
+   * Resolves Flight Deck options into a frozen `LaunchRunSpecV4`, enforcing the derived unlocks
+   * (`profileAccess`). Returns `null` when the request is not allowed.
+   */
+  private buildLaunchSpec(opts: StartSortieOptions = {}): LaunchRunSpecV4 | null {
+    const profile = this.profile;
+    const mode = opts.mode ?? (profile.coopModeEnabled ? 'coop' : 'solo');
+    const p1Weapon: WeaponId = isWeaponId(opts.weapons?.[0]) ? opts.weapons![0] : profile.lastP1Weapon;
+    const p2Requested = opts.weapons?.[1];
+    const p2Weapon: WeaponId | null =
+      mode === 'coop' ? (isWeaponId(p2Requested) ? p2Requested : (profile.lastP2Weapon ?? p1Weapon)) : null;
+    const weapons: readonly [WeaponId, WeaponId | null] = [p1Weapon, p2Weapon];
+    const runKind: V07RunKind =
+      opts.runKind ?? (opts.practiceBossId !== undefined && opts.practiceBossId !== null ? 'boss_practice' : 'campaign');
+    const arcadePure = opts.arcadePure ?? profile.arcadePureDefault;
+    const initialAutofire: readonly [boolean, boolean] = [
+      profile.settings.defaultAutofire,
+      profile.settings.defaultAutofire,
+    ];
+    const seed = (opts.seed ?? freshSeed()) >>> 0;
+    const kitsFor = (): readonly [DoctrineKitId | null, DoctrineKitId | null] =>
+      arcadePure
+        ? [null, null]
+        : [GameController.kitFor(opts.doctrineKits?.[0], p1Weapon), GameController.kitFor(opts.doctrineKits?.[1], p2Weapon)];
+
+    if (runKind === 'boss_practice') {
+      const bossId = opts.practiceBossId ?? null;
+      if (bossId === null || !getUnlockedBossPracticeIds(profile).includes(bossId)) return null;
+      const startSectorId = BOSS_TO_CAMPAIGN_SECTOR[bossId];
+      const phase = opts.practicePhase ?? 1;
+      if (phase < 1 || phase > 3) return null;
+      const sectorIndex = campaignSectorIndexOf(CONTENT_REGISTRY, startSectorId);
+      const sector = resolveSectorDef(CONTENT_REGISTRY, startSectorId);
+      const bossSegIdx = sector.segments.findIndex((seg) => seg.kind === 'boss');
+      const par = parWeaponLevelFor(startSectorId);
+      const requested = opts.practiceWeaponLevel ?? opts.startWeaponLevel ?? par;
+      const useLast = opts.useLastBuild;
+      const wantsLast = (pilot: 0 | 1): boolean =>
+        useLast === undefined ? false : typeof useLast === 'boolean' ? useLast : useLast[pilot];
+      const snapshotFor = (pilot: 0 | 1, weaponId: WeaponId | null): PracticeBuildSnapshot | null =>
+        !arcadePure && weaponId !== null && wantsLast(pilot) ? getPracticeSnapshotForPlane(profile, weaponId) : null;
+      return {
+        seed,
+        mode,
+        campaignMode: isClassicSectorId(startSectorId) ? 'classic' : 'core',
+        runKind: 'boss_practice',
+        weapons,
+        startSectorId,
+        startSegmentIndex: bossSegIdx >= 0 ? bossSegIdx : 0,
+        maxSectorIndex: sectorIndex,
+        startWeaponLevel: clampWeaponLevel(Math.max(par, requested)),
+        practicePhase: phase,
+        practiceBossId: bossId,
+        threatRank: 0,
+        arcadePure,
+        doctrineKits: kitsFor(),
+        practiceSnapshot: [snapshotFor(0, p1Weapon), snapshotFor(1, p2Weapon)],
+        initialAutofire,
+      };
+    }
+
+    if (runKind === 'drop_in') {
+      const def = DROP_IN_ACTS.find((d) => d.sectorId === opts.startSectorId) ?? DROP_IN_ACTS[1];
+      if (def === undefined || !isDropInActUnlocked(profile, def.act)) return null;
+      const order = campaignOrderFor('core');
+      return {
+        seed,
+        mode,
+        campaignMode: 'core',
+        runKind: 'drop_in',
+        weapons,
+        startSectorId: def.sectorId,
+        startSegmentIndex: 0,
+        maxSectorIndex: Math.max(def.sectorIndex, order.length - 1),
+        startWeaponLevel: parWeaponLevelFor(def.sectorId),
+        practicePhase: 1,
+        practiceBossId: null,
+        threatRank: 0,
+        arcadePure,
+        doctrineKits: kitsFor(),
+        practiceSnapshot: [null, null],
+        initialAutofire,
+      };
+    }
+
+    const campaignMode: CampaignMode =
+      opts.campaignMode ??
+      (opts.startSectorId !== undefined && isClassicSectorId(opts.startSectorId) ? 'classic' : this.campaignMode);
+    const order = campaignOrderFor(campaignMode);
+    const startSectorId =
+      opts.startSectorId !== undefined && order.includes(opts.startSectorId) ? opts.startSectorId : (order[0] ?? 'sec_1_emerald_foothills');
+    const requestedRank = clampThreatRank(opts.threatRank ?? 0);
+    if (requestedRank > getMaxSelectableThreatRank(profile)) return null;
+    return {
+      seed,
+      mode,
+      campaignMode,
+      runKind: 'campaign',
+      weapons,
+      startSectorId,
+      startSegmentIndex: 0,
+      maxSectorIndex: Math.max(0, order.length - 1),
+      startWeaponLevel: clampWeaponLevel(opts.startWeaponLevel ?? this.urlStartWeaponLevel),
+      practicePhase: 1,
+      practiceBossId: null,
+      threatRank: requestedRank,
+      arcadePure,
+      doctrineKits: [null, null],
+      practiceSnapshot: [null, null],
+      initialAutofire,
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Sortie lifecycle                                                    */
   /* ------------------------------------------------------------------ */
 
-  private effectiveMirrorRanks(launch: SortieLaunch): Record<MirrorNodeId, number> {
-    const base: Record<MirrorNodeId, number> = {
-      ...createDefaultMirrorRanks(),
-      ...this.save.mirrorRanks,
-      ...(launch.mirrorRanksOverride ?? {}),
-    };
-    if (launch.skipVanguardDrop === true) {
-      base.mirror_vanguard_drop = 0;
-    }
-    return base;
-  }
-
-  private resolveLaunchLoadout(
-    loadout: PilotLoadoutV3,
-    mirrorRanks: Readonly<Record<MirrorNodeId, number>>,
-    mirrorDisabled: boolean,
-    evolution: EvolutionId | null,
-  ): ResolvedPilotLoadout {
-    const resolved = resolvePilotLoadoutV3(loadout, mirrorRanks, CONTENT_REGISTRY, { mirrorDisabled });
-    return evolution === null ? resolved : { ...resolved, primaryEvolutionId: evolution };
-  }
-
-  private buildRulesForLaunch(
-    launch: SortieLaunch,
-    mirrorRanks: Readonly<Record<MirrorNodeId, number>>,
-  ): RunRules {
-    const selection = launch.sortie ?? DEFAULT_SORTIE_SELECTION;
-    const base: RunRules = {
-      ...DEFAULT_RUN_RULES,
-      maxSectorIndex: launch.maxSectorIndex,
-      maxWeaponLevel: 6,
-      armedContractId: this.save.contracts.armedId,
-      mirrorDisabled: false,
-      initialDraftQueue: [],
-    };
-    if (selection.kind === 'boss_practice') {
-      const startSectorIndex = sectorIndexForBoss(selection.bossId);
-      const sec = resolveSectorDef(CONTENT_REGISTRY, CONTENT_REGISTRY.sectorOrder[startSectorIndex] ?? 'sec_1_emerald_foothills');
-      const bossSegIdx = sec.segments.findIndex((seg) => seg.kind === 'boss');
-      const startSegmentIndex = bossSegIdx >= 0 ? bossSegIdx : 0;
-      const par = PAR_BUILD_BY_SECTOR[startSectorIndex] ?? PAR_BUILD_BY_SECTOR[0];
-      return {
-        ...base,
-        kind: 'boss_practice',
-        startSectorIndex,
-        startSegmentIndex,
-        maxSectorIndex: startSectorIndex,
-        practicePhase: selection.phase,
-        maxWeaponLevel: 6,
-        rewardRateBps: 0,
-        rewardsEnabled: false,
-        fragmentsEnabled: false,
-        fullClearEligible: false,
-        armedContractId: null,
-        mirrorDisabled: false,
-        initialDraftQueue: [...par.initialDraftQueue],
-      };
-    }
-    if (selection.kind === 'drop_in') {
-      const targetSectorIndex = selection.act === 3 ? 4 : 2;
-      const startSectorIndex = Math.min(targetSectorIndex, Math.max(0, CONTENT_REGISTRY.sectorOrder.length - 1));
-      const par = PAR_BUILD_BY_SECTOR[startSectorIndex] ?? PAR_BUILD_BY_SECTOR[2];
-      return {
-        ...base,
-        kind: 'drop_in',
-        startSectorIndex,
-        maxSectorIndex: Math.max(startSectorIndex, launch.maxSectorIndex),
-        maxWeaponLevel: 6,
-        rewardRateBps: 5_000,
-        rewardsEnabled: true,
-        fragmentsEnabled: false,
-        fullClearEligible: false,
-        mirrorDisabled: false,
-        initialDraftQueue: [...par.initialDraftQueue],
-      };
-    }
-    const threatDef = getThreatRankDef(selection.threatRank);
-    const directSectorIndex =
-      launch.sectorId !== undefined
-        ? resolveCampaignOrder(CONTENT_REGISTRY, launch.sectorId).indexOf(launch.sectorId)
-        : -1;
-    const startSectorIndex = directSectorIndex >= 0 ? directSectorIndex : 0;
-    const mirrorDisabled = this.save.contracts.armedId === 'contract_purist_run';
-    const initialDraftQueue: readonly DraftKind[] =
-      !mirrorDisabled &&
-      launch.skipVanguardDrop !== true &&
-      (mirrorRanks.mirror_vanguard_drop ?? 0) >= 1
-        ? ['boon']
-        : [];
-    return {
-      ...base,
-      kind: 'campaign',
-      startSectorIndex,
-      maxSectorIndex: Math.max(startSectorIndex, launch.maxSectorIndex),
-      maxWeaponLevel: 6,
-      threatRank: threatDef.rank,
-      sortieMultCapBps: threatDef.sortieMultCapBps,
-      grazeMomentumMaxBps: threatDef.grazeMomentumMaxBps,
-      mirrorDisabled,
-      initialDraftQueue,
-    };
-  }
-
-  private buildWorld(launch: SortieLaunch): {
-    readonly world: WorldState;
-    readonly header: ReplayHeader;
-    readonly launchSpec: LaunchRunSpec;
-  } {
-    const selection = launch.sortie ?? DEFAULT_SORTIE_SELECTION;
-    const mirrorRanks = this.effectiveMirrorRanks(launch);
-    const rules = this.buildRulesForLaunch(launch, mirrorRanks);
-    // A Classic stage id (or a stage-less launch while Classic is selected) flies the built-in 10-stage
-    // order; Drop-In and Boss Practice always stay on the Core sectors.
-    const useClassicCampaign =
-      selection.kind === 'campaign' &&
-      ((launch.sectorId !== undefined && isClassicSectorId(launch.sectorId)) ||
-        (launch.sectorId === undefined && this.campaignMode === 'classic'));
-    const campaignOrder: readonly CampaignSectorId[] = useClassicCampaign
-      ? (CONTENT_REGISTRY.classicSectorOrder ?? CLASSIC_SECTOR_ORDER)
-      : CONTENT_REGISTRY.sectorOrder;
-    const sectorStart = (campaignOrder[rules.startSectorIndex] ??
-      campaignOrder[0] ??
-      'sec_1_emerald_foothills') as SectorId;
-
-    let rawWeaponLevel: WeaponLevel;
-    if (selection.kind === 'boss_practice') {
-      const par = PAR_BUILD_BY_SECTOR[rules.startSectorIndex] ?? PAR_BUILD_BY_SECTOR[0];
-      rawWeaponLevel = Math.max(par.parWeaponLevel, Math.min(6, selection.weaponLevel)) as WeaponLevel;
-    } else if (selection.kind === 'drop_in') {
-      const par = PAR_BUILD_BY_SECTOR[rules.startSectorIndex] ?? PAR_BUILD_BY_SECTOR[2];
-      rawWeaponLevel = par.parWeaponLevel;
-    } else {
-      rawWeaponLevel = launch.startWeaponLevel ?? this.urlStartWeaponLevel;
-    }
-
-    const startWeaponLevel = Math.max(1, Math.min(rawWeaponLevel, rules.maxWeaponLevel)) as WeaponLevel;
-    const mirrorDisabled = rules.mirrorDisabled === true;
-    const p1 = this.resolveLaunchLoadout(launch.p1, mirrorRanks, mirrorDisabled, launch.evolution);
-    const p2 = this.resolveLaunchLoadout(launch.p2, mirrorRanks, mirrorDisabled, launch.evolution);
-    const initialAutofire: readonly [boolean, boolean] = [
-      this.save.settings.defaultAutofire,
-      this.save.settings.defaultAutofire,
-    ];
-    const initialRerolls = mirrorDisabled ? 0 : (mirrorRanks.mirror_rerolls ?? 0);
-    const launchSpec: LaunchRunSpec = {
-      rules,
-      seed: launch.seed,
-      mode: launch.mode,
-      sectorStart,
-      p1Loadout: p1,
-      p2Loadout: launch.mode === 'coop' ? p2 : null,
-      startWeaponLevel,
-      initialAutofire,
-      ownedBlueprints: [],
-      alreadyClearedBossIds: [...this.runStartClearedBossIds],
-      initialRerolls,
-      mirrorRanks,
-    };
-    const world = buildWorldFromLaunchSpec(launchSpec, CONTENT_REGISTRY, CONTENT_HASH);
-    const header = replayHeaderFromLaunchSpec(launchSpec, CONTENT_HASH);
-    return { world, launchSpec, header };
-  }
-
-  private launchSortie(launch: SortieLaunch): void {
-    const priorCheckpoint = this.checkpoint;
-    const hadTabLockConflict = this.tabLockConflict;
-    const seq = ++this.transitionSeq;
+  private resetRunTracking(): void {
     this.preparingSector = true;
     this.preparedSectorId = null;
     this.sectorLoadErrorBanner = null;
@@ -1952,100 +1643,109 @@ export class GameController implements GameActions {
     this.lastReplay = null;
     this.replayTruncated = false;
     this.inputLog = [];
-    this.retrofitCommands = [];
+    this.draftCommands = [];
     this.clearActiveBanner();
-    this.draftChosen = [null, null];
-    this.lastDraftPickIndex = 0;
     this.pendingInputFrame = false;
     this.lastPhase = 'Playing';
     this.lastBossActive = false;
-    this.lastRetrofitActive = false;
+    this.lastRefitActive = false;
     this.maxMedalChainBps = 0;
-    this.currentSeed = launch.seed;
-    this.runStartClearedBossIds = [...this.save.clearedBossIds];
-    this.runStartCompletedContractIds = [...this.save.contracts.completedIds];
-    this.runId = freshRunId(launch.seed);
-    this.lastLaunch = launch;
-    this.activeSortieSelection = launch.sortie ?? DEFAULT_SORTIE_SELECTION;
+    this.sectorClears = [];
+  }
 
-    // Starting a new non-practice run cleanly discards an unlocked stored checkpoint (tombstoning its
-    // ownerRunId), Core or Classic, while preserving a checkpoint held by another active tab.
-    // Boss Practice NEVER deletes or tombstones a resumable Campaign checkpoint.
-    const isBossPractice = this.activeSortieSelection.kind === 'boss_practice';
-    if (!isBossPractice) {
-      if (priorCheckpoint !== null && this.storage !== null) {
-        const storage = this.storage;
-        const priorOwnerRunId = priorCheckpoint.ownerRunId || priorCheckpoint.runId;
-        if (!hadTabLockConflict) {
-          this.checkpoint = null;
-          this.tabLockConflict = false;
-        }
-        void this.enqueueStorage('checkpoint', async () => {
-          const discarded = await storage.discardUnlockedCheckpoint(priorOwnerRunId);
-          if (discarded) {
-            if (this.checkpoint !== null && (this.checkpoint.ownerRunId === priorOwnerRunId || this.checkpoint.runId === priorOwnerRunId)) {
-              this.checkpoint = null;
-            }
-            this.tabLockConflict = false;
-            const refreshed = await storage.loadSquadron();
-            if (refreshed !== null) this.save = this.mergeIncomingSave(refreshed);
-          } else {
-            // Another active tab is flying the prior run: its checkpoint stays exactly as stored and
-            // stays resumable here.
-            const live = await storage.peekCheckpoint(SIM_SCHEMA_VERSION).catch(() => null);
-            const kept = live ?? priorCheckpoint;
-            this.checkpoint = kept.contentHash === CONTENT_HASH ? kept : null;
-            this.tabLockConflict = true;
-          }
-          this.pushSnapshot();
-        }).catch((err: unknown) => {
-          const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Checkpoint cleanup failed.';
-          this.storageWarning = `Failed to retire previous checkpoint: ${detail}`;
-          this.pushSnapshot();
-        });
-      } else {
-        this.checkpoint = null;
-        this.tabLockConflict = false;
-      }
-    }
-
-    // Purist Campaign runs always fly MK-I (`chassis_balanced`) for P1 (and P2 in co-op)
-    // alongside `rules.mirrorDisabled = true` without mutating the player's saved Hangar loadout.
-    const isPuristCampaign =
-      this.activeSortieSelection.kind === 'campaign' &&
-      this.save.contracts.armedId === 'contract_purist_run';
-    const effectiveLaunch: SortieLaunch = isPuristCampaign
-      ? {
-          ...launch,
-          p1: { ...launch.p1, airframeId: 'chassis_balanced' },
-          p2: { ...launch.p2, airframeId: 'chassis_balanced' },
-        }
-      : launch;
-
-    const { world, header, launchSpec } = this.buildWorld(effectiveLaunch);
-    this.lastPhase = world.phase;
-    this.lastRetrofitActive = world.retrofitOffer.active;
-    this.lastDraftPickIndex = world.retrofitOffer.pickIndex;
-    this.lastSectorIndex = launchSpec.rules.startSectorIndex;
-    this.currentMaxSectorIndex = launchSpec.rules.maxSectorIndex;
-    this.peakWeaponLevel = launchSpec.startWeaponLevel;
+  private enterCombat(world: WorldState, seed: number, seq: number): void {
     this.world = world;
-    this.activeLaunchSpec = launchSpec;
-    this.recorder = new ReplayRecorder(header);
-    this.syncRendererLiveries(this.save);
-    this.renderer?.resetVfx(launch.seed);
+    this.lastPhase = world.phase;
+    this.lastBossActive = world.boss.active;
+    this.lastRefitActive = world.refitOffer.active;
+    this.lastSectorIndex = world.timeline.sectorIndex;
+    this.sectorStartTick = world.tick;
+    this.renderer?.resetVfx(seed);
     this.audio.clearPendingDelayed();
     this.screen = 'combat';
     this.syncInputCapture();
     this.coopInputStatus = this.inputPoller.validateCoopInputs();
     this.inputPoller.clearHeldUntilRelease();
     this.playScreenMusic();
-    this.runSectorPrewarm(
-      world.timeline.sectorId,
-      Math.floor(world.timeline.totalScrollPxFx / 256),
-      seq,
-    );
+    this.runSectorPrewarm(world.timeline.sectorId, Math.floor(world.timeline.totalScrollPxFx / 256), seq);
     this.pushSnapshot();
+  }
+
+  private launchSortie(launch: SortieLaunch): void {
+    const spec = launch.spec;
+    const priorCheckpoint = this.checkpoint;
+    const hadTabLockConflict = this.tabLockConflict;
+    const seq = ++this.transitionSeq;
+    this.resetRunTracking();
+    this.currentSeed = spec.seed;
+    this.runId = freshRunId(spec.seed);
+    this.lastLaunch = launch;
+    this.activeLaunchSpec = spec;
+    this.activeSortieSelection = sortieSelectionFromSpec(spec);
+    this.campaignMode = spec.campaignMode;
+
+    // A new non-practice run discards an unlocked stored checkpoint (Core or Classic) while
+    // preserving one held by another live tab. Boss Practice NEVER touches a resumable checkpoint.
+    if (spec.runKind !== 'boss_practice') {
+      if (priorCheckpoint !== null && this.storage !== null) {
+        if (!hadTabLockConflict) {
+          this.checkpoint = null;
+          this.tabLockConflict = false;
+        }
+        this.retireCheckpoint(priorCheckpoint, false);
+      } else {
+        this.checkpoint = null;
+        this.tabLockConflict = false;
+      }
+    }
+
+    const world = buildWorldFromLaunchSpec(spec, CONTENT_REGISTRY, CONTENT_HASH);
+    this.currentMaxSectorIndex = spec.maxSectorIndex;
+    this.peakWeaponLevel = spec.startWeaponLevel;
+    this.recorder = new ReplayRecorder(replayHeaderFromLaunchSpec(spec, CONTENT_HASH));
+    this.enterCombat(world, spec.seed, seq);
+  }
+
+  /**
+   * Lease-safe checkpoint retirement: `consumeCheckpointForResume` claims the multi-tab lease first;
+   * only when this tab owns it (or the record is already gone) is `deleteCheckpoint` issued.
+   */
+  private retireCheckpoint(target: RunCheckpointV4, announce: boolean): void {
+    const storage = this.storage;
+    if (storage === null) return;
+    const targetRunId = target.ownerRunId || target.runId;
+    void this.enqueueStorage('checkpoint', async () => {
+      const claimed = await storage.consumeCheckpointForResume(targetRunId);
+      if (claimed === null && storage.lastResumeRejection === 'tab_lock') {
+        // Another tab is flying this sortie: deleting it here would break that tab's payout.
+        this.checkpoint = target;
+        this.tabLockConflict = true;
+        if (announce) {
+          this.storageWarning = 'Another tab is currently flying this sortie; close it before discarding its checkpoint.';
+        }
+      } else {
+        await storage.deleteCheckpoint(targetRunId);
+        if (this.checkpoint !== null && (this.checkpoint.ownerRunId || this.checkpoint.runId) === targetRunId) {
+          this.checkpoint = null;
+        }
+        this.tabLockConflict = false;
+      }
+      this.pushSnapshot();
+    }).catch((err: unknown) => {
+      this.storageWarning = `Failed to discard checkpoint: ${errorDetail(err, 'Discard failed.')}`;
+      this.pushSnapshot();
+    });
+  }
+
+  private pilotBuild(p: WorldState['players'][number]): PilotBuildSummary {
+    return {
+      pilot: p.pilot,
+      weaponId: p.weaponId,
+      weaponLevel: p.weaponLevel,
+      upgradeMask: p.upgradeMask,
+      overhauls: overhaulIdsOf(p.weaponId, p.upgradeMask),
+      modules: [...p.modules],
+    };
   }
 
   private handleSortieEnd(outcome: 'victory' | 'game_over' | 'abort'): Promise<void> {
@@ -2057,9 +1757,7 @@ export class GameController implements GameActions {
     this.lastBossPhaseIndex = -1;
     this.clearActiveBanner();
     this.audio.setTempoScale(1.0);
-    if (outcome === 'abort') {
-      this.audio.clearPendingDelayed();
-    }
+    if (outcome === 'abort') this.audio.clearPendingDelayed();
     this.settling = true;
     this.syncLoopRunState();
     this.syncInputCapture();
@@ -2067,194 +1765,154 @@ export class GameController implements GameActions {
     const finalStateHash = computeStateHash(world);
     this.lastReplay = this.recorder?.finalize(finalStateHash) ?? null;
     this.recorder = null;
-    const rewardsEnabled = world.rules.rewardsEnabled;
-    const rewards =
-      !rewardsEnabled || outcome === 'abort' ? EMPTY_REWARDS : toBankedRewards(world.economy.bankedRewards);
-    const sector1Ticks = outcome === 'victory' && world.timeline.sectorIndex === 0 ? world.tick : null;
-    const statsUpdate = {
-      mode: world.mode,
-      score: world.economy.score,
-      sector1Ticks,
-      fullDismantled: world.boss.fullDismantled,
-    };
+    const rules = world.rules;
+    const rewardsEnabled = rules.rewardsEnabled;
     const runId = this.runId;
-    const nowIso = new Date().toISOString();
-
-    // First-completion Contract Salvage bounty earned during this sortie (for Debrief display).
-    // Durable payment diffs strictly against stored `completedIds` inside `StorageAdapterV3`.
-    let contractSalvageBonus = 0;
-    if (rewardsEnabled && outcome !== 'abort') {
-      for (const cid of new Set(world.economy.completedContractIds)) {
-        if (!this.runStartCompletedContractIds.includes(cid)) {
-          contractSalvageBonus += getContractDef(cid)?.rewardSalvage ?? 0;
-        }
-      }
-    }
-
-    // Apply only run statistics onto the pre-settlement save; `commitSortieSettlement`
-    // performs the single atomic reward credit so rewards are never double-counted.
-    // Boss Practice (`rewardsEnabled === false`) makes zero save mutations.
-    let statsOnlyBase: SquadronSaveV3 = this.save;
-    if (rewardsEnabled) {
-      const withStats = applyDebriefPayoutV3(this.save, EMPTY_REWARDS, statsUpdate);
-      const isTrueCampaignClear =
-        outcome === 'victory' &&
-        world.rules.kind === 'campaign' &&
-        world.rules.fullClearEligible &&
-        world.economy.trueClear;
-      const bestCampaignTicks = isTrueCampaignClear
-        ? withStats.bestCampaignTicks === null
-          ? world.tick
-          : Math.min(withStats.bestCampaignTicks, world.tick)
-        : withStats.bestCampaignTicks;
-      const maxThreatCleared = isTrueCampaignClear
-        ? Math.max(withStats.maxThreatCleared, world.rules.threatRank)
-        : withStats.maxThreatCleared;
-      statsOnlyBase = {
-        ...withStats,
-        bestCampaignTicks,
-        maxThreatCleared,
-        updatedAtIso: nowIso,
-      };
-    }
-
-    // Storage-less fallback: banked checkpoint rewards were already applied to `this.save`
-    // by `commitSectorCheckpoint`, so only the uncredited remainder may be paid here.
-    const alreadyBanked =
-      this.checkpoint !== null && (this.checkpoint.ownerRunId === runId || this.checkpoint.runId === runId)
-        ? this.checkpoint.bankedRewards
-        : EMPTY_REWARDS;
-    const fallbackRewards = uncreditedRewards(rewards, alreadyBanked);
-    const buildFallbackSave = (base: SquadronSaveV3): SquadronSaveV3 =>
-      rewardsEnabled
-        ? {
-            ...applyDebriefPayoutV3(base, fallbackRewards, statsUpdate),
-            bestCampaignTicks: statsOnlyBase.bestCampaignTicks,
-            maxThreatCleared: statsOnlyBase.maxThreatCleared,
-            updatedAtIso: nowIso,
-            settledRunIds: base.settledRunIds.includes(runId) ? base.settledRunIds : [...base.settledRunIds, runId],
-          }
-        : base;
-    const memoryFallbackSave = buildFallbackSave(this.save);
-
-    const activePilots = world.players.filter((p) => p.active);
-    const totalKills = activePilots.reduce((sum, p) => sum + p.stats.kills, 0);
-    const totalGrazes = activePilots.reduce((sum, p) => sum + p.stats.grazes, 0);
-    const retrofitsTaken: RetrofitId[] = [];
-    const boonsById = new Map<string, ActiveBoonEntry>();
-    const hammersSeen = new Set<string>();
-    const hammersTaken: ActiveHammerEntry[] = [];
-    for (const p of activePilots) {
-      for (const rf of p.retrofits) {
-        if (!retrofitsTaken.includes(rf)) retrofitsTaken.push(rf);
-      }
-      for (const b of p.boons) {
-        const existing = boonsById.get(b.boonId);
-        if (existing === undefined || b.rank > existing.rank) {
-          boonsById.set(b.boonId, { ...b });
-        }
-      }
-      for (const h of p.hammers) {
-        const key = `${h.weaponId}:${h.hammerId}`;
-        if (!hammersSeen.has(key)) {
-          hammersSeen.add(key);
-          hammersTaken.push({ ...h });
-        }
-      }
-    }
-    const boonsTaken = Array.from(boonsById.values());
-    const peakWeaponLevel = Math.max(this.peakWeaponLevel, this.computePeakWeaponLevel(world)) as WeaponLevel;
-    const maxMedalChainBps = Math.max(this.maxMedalChainBps, world.economy.medalChainBps);
-    const debrief: DebriefSummarySnapshot = {
+    const spec = this.activeLaunchSpec;
+    const weapons: readonly [WeaponId, WeaponId | null] = spec?.weapons ?? [
+      world.players[0].weaponId,
+      world.mode === 'coop' ? world.players[1].weaponId : null,
+    ];
+    const campaignTicks =
+      outcome === 'victory' && rules.runKind === 'campaign' && rules.startSectorIndex === 0 && world.economy.trueClear
+        ? world.tick
+        : null;
+    const settlement: RunSettlementV4 = {
+      runId,
       outcome,
       mode: world.mode,
-      tick: world.tick,
+      campaignMode: rules.campaignMode,
+      weapons,
       score: world.economy.score,
-      finalStateHash,
-      bossDefeated: world.boss.defeated,
-      bossTimedOut: world.boss.timedOut,
-      bossFullDismantled: world.boss.fullDismantled,
-      sectorNoHit: world.timeline.sectorNoHitValid,
-      rewards,
-      hasReplay: this.lastReplay !== null && !this.replayTruncated,
-      sortieSelection: this.activeSortieSelection,
-      trueClear: world.economy.trueClear,
-      completedContracts: [...world.economy.completedContractIds],
-      sectorId: world.timeline.sectorId,
-      sectorIndex: world.timeline.sectorIndex,
-      kills: totalKills,
-      grazes: totalGrazes,
-      maxMedalChainBps,
-      peakWeaponLevel,
-      retrofitsTaken,
-      boonsTaken,
-      hammersTaken,
-      contractSalvageBonus,
+      sectorReached: world.timeline.sectorIndex + 1,
+      sectorClears: [...this.sectorClears],
+      campaignTicks,
+      reachedBossIds: [...world.economy.bankedRewards.reachedBossIds],
+      clearedBossIds: [...world.economy.bankedRewards.clearedBossIds],
+      threatRank: rules.threatRank,
+      fullDismantles: world.economy.fullDismantles,
+      rewardsEnabled,
     };
-    const isClassicSortie = isClassicSectorId(world.timeline.sectorId);
+    // "My Last Build" — one per plane, from real (non-practice, non-Arcade-Pure) builds only.
+    const activePilots = world.players.filter((p) => p.active);
+    const snapshots: PracticeBuildSnapshot[] =
+      rewardsEnabled && !rules.arcadePure && rules.runKind !== 'boss_practice'
+        ? activePilots
+            .filter((p) => p.upgradeMask !== 0 || p.modules.length > 0)
+            .map((p) => ({ weaponId: p.weaponId, weaponLevel: p.weaponLevel, upgradeMask: p.upgradeMask, modules: [...p.modules] }))
+        : [];
+    const builds = activePilots.map((p) => this.pilotBuild(p));
+    const peakWeaponLevel = Math.max(this.peakWeaponLevel, this.computePeakWeaponLevel(world)) as WeaponLevel;
+    const maxMedalChainBps = Math.max(this.maxMedalChainBps, world.economy.medalChainBps);
+    const badgesBefore = getAllThreatClearBadges(this.profile).totalCleared;
+    const sectorClearTicks = [...this.sectorClears];
+    const lastClear = sectorClearTicks[sectorClearTicks.length - 1] ?? null;
+    const buildDebrief = (profile: ProfileSaveV4): DebriefSummarySnapshot => {
+      const badgesAfter = getAllThreatClearBadges(profile).totalCleared;
+      const rankIdx = profile.highScores.findIndex(
+        (e) => e.score === settlement.score && e.weaponId === weapons[0] && e.sector === settlement.sectorReached,
+      );
+      return {
+        outcome,
+        mode: world.mode,
+        campaignMode: rules.campaignMode,
+        runKind: rules.runKind,
+        arcadePure: rules.arcadePure,
+        threatRank: rules.threatRank,
+        sortieSelection: this.activeSortieSelection,
+        tick: world.tick,
+        score: world.economy.score,
+        finalStateHash,
+        bossDefeated: world.boss.defeated,
+        bossTimedOut: world.boss.timedOut,
+        bossFullDismantled: world.boss.fullDismantled,
+        sectorNoHit: world.timeline.sectorNoHitValid,
+        trueClear: world.economy.trueClear,
+        hasReplay: this.lastReplay !== null && !this.replayTruncated,
+        sectorId: world.timeline.sectorId,
+        sectorIndex: world.timeline.sectorIndex,
+        sectorName: sectorDisplayName(world.timeline.sectorId, CONTENT_REGISTRY),
+        kills: activePilots.reduce((sum, p) => sum + p.stats.kills, 0),
+        grazes: activePilots.reduce((sum, p) => sum + p.stats.grazes, 0),
+        maxMedalChainBps,
+        peakWeaponLevel,
+        fullDismantles: world.economy.fullDismantles,
+        bossesCleared: [...world.economy.bankedRewards.clearedBossIds],
+        weapons,
+        builds,
+        highScoreRank: rewardsEnabled && rankIdx >= 0 && settlement.score > 0 ? rankIdx + 1 : null,
+        highScores: profile.highScores.slice(0, 5),
+        sectorClearTicks,
+        bestSectorTicks: lastClear !== null ? (profile.bestSectorTicks[lastClear.sectorId] ?? null) : null,
+        campaignTicks,
+        bestCampaignTicks: profile.bestCampaignTicks,
+        threatBadgesLit: badgesAfter,
+        newThreatBadge: badgesAfter > badgesBefore,
+        rewardsBanked: rewardsEnabled,
+      };
+    };
+
+    const isClassicSortie = rules.campaignMode === 'classic' || isClassicSectorId(world.timeline.sectorId);
     if (outcome === 'victory') {
-      const victoryTrack = isClassicSortie ? 'bgm_classic_victory' : 'bgm_victory';
-      this.activeStingerTrack = victoryTrack;
-      this.audio.playMusic(victoryTrack);
+      const track = isClassicSortie ? 'bgm_classic_victory' : 'bgm_victory';
+      this.activeStingerTrack = track;
+      this.audio.playMusic(track);
     } else if (outcome === 'game_over') {
-      const gameOverTrack = isClassicSortie ? 'bgm_classic_gameover' : 'bgm_gameover';
-      this.activeStingerTrack = gameOverTrack;
-      this.audio.playMusic(gameOverTrack);
+      const track = isClassicSortie ? 'bgm_classic_gameover' : 'bgm_gameover';
+      this.activeStingerTrack = track;
+      this.audio.playMusic(track);
     } else {
       this.activeStingerTrack = null;
-      this.audio.playMusic('bgm_hangar');
+      this.audio.playMusic('bgm_debrief');
     }
 
     const storage = this.storage;
-    const settlementReq: SettlementCommitRequestV3 = {
-      kind: 'settlement',
-      runId,
-      rewards,
-      squadron: statsOnlyBase,
+    const settlementReq: SettlementCommitRequestV4 = {
+      ...settlement,
+      profile: this.profile,
       deleteCheckpointRunId: rewardsEnabled ? runId : null,
-      outcome,
-      rewardsEnabled,
     };
-    const settlementScope: StorageErrorScope = rewardsEnabled
-      ? `settlement:${runId}`
-      : 'practice_settlement';
-    // The save is assigned inside the queued op so the next queued write never persists a
-    // pre-settlement snapshot over the payout that just landed.
-    const commit: Promise<SquadronSaveV3> =
+    const scope: StorageErrorScope = rewardsEnabled ? `settlement:${runId}` : 'practice_settlement';
+    const applySnapshots = (profile: ProfileSaveV4): ProfileSaveV4 =>
+      snapshots.reduce((acc, snap) => recordPracticeBuildSnapshot(acc, snap), profile);
+    const commit: Promise<ProfileSaveV4> =
       storage === null
         ? Promise.resolve().then(() => {
-            this.save = { ...memoryFallbackSave, settings: this.save.settings };
-            return this.save;
+            this.profile = applySnapshots(settleRunIntoProfileV4(this.profile, settlement));
+            return this.profile;
           })
-        : this.enqueueStorage(settlementScope, async () => {
+        : this.enqueueStorage(scope, async () => {
             try {
               const next = await storage.commitSortieSettlement(settlementReq);
-              this.save = this.mergeIncomingSave(next);
+              this.profile = this.mergeIncomingProfile(next);
               if (rewardsEnabled) this.pendingFailedSettlements.delete(runId);
-              return next;
             } catch (err) {
               if (rewardsEnabled) this.pendingFailedSettlements.set(runId, settlementReq);
               throw err;
             }
+            if (snapshots.length > 0) {
+              const res = await storage.commitProfileMutation((p) => applySnapshots(p));
+              this.profile = this.mergeIncomingProfile(res.profile);
+            }
+            return this.profile;
           });
     const promise = commit.then(
-      () => {
+      (profile) => {
         if (
           rewardsEnabled &&
           this.runId === runId &&
           this.checkpoint !== null &&
-          (this.checkpoint.ownerRunId === runId || this.checkpoint.runId === runId)
+          (this.checkpoint.ownerRunId || this.checkpoint.runId) === runId
         ) {
           this.checkpoint = null;
         }
-        if (this.runId === runId && this.screen === 'combat') this.debrief = debrief;
+        if (this.runId === runId && this.screen === 'combat') this.debrief = buildDebrief(profile);
         this.pushSnapshot();
       },
       (err: unknown) => {
-        const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Settlement write failed.';
-        this.storageWarning = `Failed to save sortie settlement: ${detail}`;
+        this.storageWarning = `Failed to save sortie settlement: ${errorDetail(err, 'Settlement write failed.')}`;
         this.audio.playUi('ui_error');
-        if (this.runId === runId && this.screen === 'combat') this.debrief = debrief;
+        if (this.runId === runId && this.screen === 'combat') this.debrief = buildDebrief(this.profile);
         this.pushSnapshot();
       },
     );
@@ -2262,71 +1920,57 @@ export class GameController implements GameActions {
     return promise;
   }
 
-  private commitSectorCheckpoint(world: WorldState): void {
-    const storage = this.storage;
-    if (storage === null || world.rules.kind === 'boss_practice' || !world.rules.rewardsEnabled) return;
-    const campaignOrder = resolveCampaignOrder(CONTENT_REGISTRY, world.timeline.sectorId);
-    const p1Loadout = at(world.players, 0).loadout;
-    const p2Loadout = world.mode === 'coop' ? at(world.players, 1).loadout : null;
-    const launchSpec: LaunchRunSpec = this.activeLaunchSpec ?? {
-      rules: world.rules,
-      seed: this.currentSeed,
-      mode: world.mode,
-      sectorStart: (campaignOrder[world.rules.startSectorIndex] ?? world.timeline.sectorId) as SectorId,
-      p1Loadout,
-      p2Loadout,
-      startWeaponLevel: at(world.players, 0).weaponLevel,
-      initialAutofire: [at(world.players, 0).autofireEnabled, at(world.players, 1).autofireEnabled],
-      ownedBlueprints: [],
-      alreadyClearedBossIds: [...this.runStartClearedBossIds],
-      initialRerolls: world.retrofitOffer.sharedRerollsRemaining,
-      mirrorRanks: { ...this.save.mirrorRanks },
-    };
-    const checkpoint: RunCheckpointV3 = {
-      schemaVersion: 3,
-      ownerRunId: this.runId,
-      runId: this.runId,
+  private buildCheckpoint(world: WorldState, spec: LaunchRunSpecV4, runId: string): RunCheckpointV4 {
+    return {
+      schemaVersion: 4,
+      ownerRunId: runId,
+      runId,
       savedAtIso: new Date().toISOString(),
-      simSchemaVersion: SIM_SCHEMA_VERSION,
+      simSchemaVersion: 6,
       contentHash: CONTENT_HASH,
       paidThroughSector: world.timeline.sectorIndex,
       mode: world.mode,
       nextSectorId: world.timeline.sectorId,
-      seed: this.currentSeed,
-      launchSpec,
-      p1LoadoutSnapshot: p1Loadout,
-      p2LoadoutSnapshot: p2Loadout,
+      seed: spec.seed,
+      launchSpec: spec,
       worldSnapshot: serializeWorldState(world),
       inputLog: [...this.inputLog],
-      retrofitCommands: [...this.retrofitCommands],
-      bankedRewards: toBankedRewards(world.economy.bankedRewards),
+      draftCommands: this.draftCommands.map((c) => ({ ...c })),
+      reachedBossIds: [...world.economy.bankedRewards.reachedBossIds],
+      clearedBossIds: [...world.economy.bankedRewards.clearedBossIds],
       maxSectorIndex: this.currentMaxSectorIndex,
     };
+  }
+
+  private commitSectorCheckpoint(world: WorldState): void {
+    const storage = this.storage;
+    const spec = this.activeLaunchSpec;
+    if (storage === null || spec === null || world.rules.runKind === 'boss_practice' || !world.rules.rewardsEnabled) return;
+    const checkpoint = this.buildCheckpoint(world, spec, this.runId);
     void this.enqueueStorage('checkpoint', async () => {
-      const res = await storage.commitSectorCheckpoint({ kind: 'checkpoint', checkpoint, squadron: this.save });
-      this.save = this.mergeIncomingSave(res.squadron);
+      const res = await storage.commitSectorCheckpoint({ checkpoint, profile: this.profile });
+      this.profile = this.mergeIncomingProfile(res.profile);
       if (res.ok) {
         if (this.runId === checkpoint.runId && this.world === world) this.checkpoint = checkpoint;
       } else if (res.conflict === 'foreign_checkpoint_owner') {
         this.storageWarning = 'An older run checkpoint is still saved — settle or discard it before checkpointing a new run.';
-        const foreign = await storage.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH).catch(() => null);
-        if (foreign !== null) {
-          this.checkpoint = foreign;
-        }
+        const foreign = await storage.loadCheckpoint({ simSchemaVersion: SIM_SCHEMA_VERSION, contentHash: CONTENT_HASH }).catch(() => null);
+        if (foreign !== null) this.checkpoint = foreign;
+      } else if (res.conflict === 'tab_lock') {
+        this.tabLockConflict = true;
+      } else if (res.conflict === 'newer_build') {
+        this.storageWarning = 'A newer build owns this save — run checkpoints are paused.';
       }
       return res;
     })
-      .then(() => {
-        this.pushSnapshot();
-      })
+      .then(() => this.pushSnapshot())
       .catch((err: unknown) => {
-        const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Checkpoint write failed.';
-        this.storageWarning = `Failed to save sector checkpoint: ${detail}`;
+        this.storageWarning = `Failed to save sector checkpoint: ${errorDetail(err, 'Checkpoint write failed.')}`;
         this.pushSnapshot();
       });
   }
 
-  private leaveCombat(screen: 'title' | 'hangar'): void {
+  private leaveCombat(): void {
     this.transitionSeq++;
     this.preparingSector = false;
     this.preparedSectorId = null;
@@ -2334,18 +1978,16 @@ export class GameController implements GameActions {
     this.activeStingerTrack = null;
     this.lastBossPhaseIndex = -1;
     this.clearActiveBanner();
-    this.draftChosen = [null, null];
-    this.lastDraftPickIndex = 0;
     this.audio.setTempoScale(1.0);
     this.audio.clearPendingDelayed();
     this.world = null;
     this.recorder = null;
     this.lastReplay = null;
     this.debrief = null;
-    // An in-flight settlement keeps tracked via `settlePromise` so awaiters get the real commit.
+    // An in-flight settlement stays tracked via `settlePromise` so awaiters get the real commit.
     this.paused = false;
     this.inputPoller.clearHeldUntilRelease();
-    this.screen = screen;
+    this.screen = 'title';
     this.syncLoopRunState();
     this.syncInputCapture();
     this.playScreenMusic();
@@ -2355,9 +1997,9 @@ export class GameController implements GameActions {
   private playScreenMusic(): void {
     const world = this.world;
     if (this.screen === 'combat') {
-      // Do not clobber a playing Victory/Game Over stinger (Core & Classic victory stingers chain to bgm_hangar).
+      // Never clobber a Victory / Game Over stinger (they chain to `bgm_debrief`).
       if (this.activeStingerTrack !== null) return;
-      if (world !== null && (world.phase === 'Playing' || world.phase === 'RetrofitOffer')) {
+      if (world !== null && (world.phase === 'Playing' || world.phase === 'RefitOffer')) {
         const sectorDef = resolveSectorDef(CONTENT_REGISTRY, world.timeline.sectorId);
         const inBossEncounter =
           (world.boss.active && world.boss.bossId !== null) ||
@@ -2367,20 +2009,17 @@ export class GameController implements GameActions {
           this.syncBossTempoScale(world);
         } else {
           this.audio.setTempoScale(1.0);
-          const trackId = isClassicSectorId(world.timeline.sectorId)
-            ? sectorDef.trackId
-            : trackForSector(world.timeline.sectorId);
-          this.audio.playMusic(trackId);
+          this.audio.playMusic(isClassicSectorId(world.timeline.sectorId) ? sectorDef.trackId : trackForSector(world.timeline.sectorId));
         }
         return;
       }
       this.audio.setTempoScale(1.0);
-      this.audio.playMusic('bgm_hangar');
+      this.audio.playMusic('bgm_debrief');
       return;
     }
     this.activeStingerTrack = null;
     this.audio.setTempoScale(1.0);
-    this.audio.playMusic(this.screen === 'title' ? 'bgm_title' : 'bgm_hangar');
+    this.audio.playMusic('bgm_title');
   }
 
   private onPauseToggle(): void {
@@ -2392,39 +2031,16 @@ export class GameController implements GameActions {
   /* GameActions                                                         */
   /* ------------------------------------------------------------------ */
 
-  private isSortieSelectionAllowed(selection: SortieSelection): boolean {
-    if (selection.kind === 'campaign') {
-      return selection.threatRank === 0 || this.save.threatRankUnlocked;
-    }
-    if (selection.kind === 'drop_in') {
-      const needCiphers = selection.act === 3 ? 2 : 1;
-      return this.save.unlockedActCiphers >= needCiphers;
-    }
-    // v0.4 Boss Practice: ZERO Squadron Rank gate!
-    // Phases 1..3 unlocked immediately on first boss reach; weaponLevel floored at sector par up to 6.
-    if (!this.save.unlockedBossPractice.includes(selection.bossId)) return false;
-    if (selection.phase < 1 || selection.phase > 3) return false;
-    const sectorIdx = sectorIndexForBoss(selection.bossId);
-    const par = PAR_BUILD_BY_SECTOR[sectorIdx] ?? PAR_BUILD_BY_SECTOR[0];
-    if (selection.weaponLevel < par.parWeaponLevel || selection.weaponLevel > 6) return false;
-    return true;
-  }
-
-  startSortie(opts?: {
-    readonly mode?: RunMode;
-    readonly p1PrimaryWeapon?: WeaponId;
-    readonly startWeaponLevel?: WeaponLevel;
-    readonly sortie?: SortieSelection;
-  }): void {
-    if (this.pendingHangarWrites === 0) {
+  startSortie(opts?: StartSortieOptions): void {
+    if (this.pendingProfileWrites === 0) {
       this.executeStartSortie(opts);
       return;
     }
     const seq = ++this.transitionSeq;
     void (async () => {
       let drained: Promise<void> | null = null;
-      while (this.pendingHangarWrites > 0 && this.hangarWriteQueue !== drained) {
-        drained = this.hangarWriteQueue;
+      while (this.pendingProfileWrites > 0 && this.profileWriteQueue !== drained) {
+        drained = this.profileWriteQueue;
         await drained;
       }
       if (seq !== this.transitionSeq) return;
@@ -2432,13 +2048,8 @@ export class GameController implements GameActions {
     })();
   }
 
-  private executeStartSortie(opts?: {
-    readonly mode?: RunMode;
-    readonly p1PrimaryWeapon?: WeaponId;
-    readonly startWeaponLevel?: WeaponLevel;
-    readonly sortie?: SortieSelection;
-  }): void {
-    const mode = opts?.mode ?? (this.save.coopModeEnabled ? 'coop' : 'solo');
+  private executeStartSortie(opts?: StartSortieOptions): void {
+    const mode = opts?.mode ?? (this.profile.coopModeEnabled ? 'coop' : 'solo');
     if (mode === 'coop') {
       this.coopInputStatus = this.inputPoller.validateCoopInputs();
       if (!this.coopInputStatus.valid) {
@@ -2447,42 +2058,34 @@ export class GameController implements GameActions {
         return;
       }
     }
-    const sortie = opts?.sortie ?? DEFAULT_SORTIE_SELECTION;
-    if (!this.isSortieSelectionAllowed(sortie)) {
+    const spec = this.buildLaunchSpec({ ...(opts ?? {}), mode });
+    if (spec === null) {
       this.audio.playUi('ui_error');
       this.pushSnapshot();
       return;
     }
-    const p1Base = this.save.p1Loadout;
-    const override = opts?.p1PrimaryWeapon;
-    const p1: PilotLoadoutV3 = {
-      airframeId: p1Base.airframeId,
-      primaryWeaponId: override ?? p1Base.primaryWeaponId,
-      secondaryWeaponId: null,
-    };
-    const p2: PilotLoadoutV3 = {
-      airframeId: this.save.p2Loadout.airframeId,
-      primaryWeaponId: this.save.p2Loadout.primaryWeaponId,
-      secondaryWeaponId: null,
-    };
-    const campaignWeaponLevel = sortie.kind === 'campaign' ? opts?.startWeaponLevel : undefined;
-    // Only a Campaign sortie follows the selected campaign; Drop-In and Boss Practice always fly Core.
-    const useClassicCampaign = sortie.kind === 'campaign' && this.campaignMode === 'classic';
-    const activeOrder: readonly CampaignSectorId[] = useClassicCampaign
-      ? (CONTENT_REGISTRY.classicSectorOrder ?? CLASSIC_SECTOR_ORDER)
-      : CONTENT_REGISTRY.sectorOrder;
-    this.hangarFocusTarget = null;
-    this.launchSortie({
-      mode,
-      p1,
-      p2,
-      ...(campaignWeaponLevel !== undefined ? { startWeaponLevel: campaignWeaponLevel } : {}),
-      ...(useClassicCampaign ? { sectorId: 'classic_s1' as CampaignSectorId } : {}),
-      seed: freshSeed(),
-      maxSectorIndex: Math.max(0, activeOrder.length - 1),
-      evolution: null,
-      sortie,
-    });
+    // Remember the Flight Deck picks (planes, campaign) for the next visit.
+    const [w1, w2] = spec.weapons;
+    if (
+      this.profile.lastP1Weapon !== w1 ||
+      (w2 !== null && this.profile.lastP2Weapon !== w2) ||
+      (spec.runKind === 'campaign' && this.profile.lastCampaignMode !== spec.campaignMode)
+    ) {
+      this.commitProfile((p) => ({
+        ...p,
+        lastP1Weapon: w1,
+        lastP2Weapon: w2 ?? p.lastP2Weapon,
+        lastCampaignMode: spec.runKind === 'campaign' ? spec.campaignMode : p.lastCampaignMode,
+      }));
+    }
+    this.launchSortie({ spec });
+  }
+
+  selectWeapon(pilot: 0 | 1, weaponId: WeaponId): void {
+    if (!isWeaponId(weaponId)) return;
+    const current = pilot === 0 ? this.profile.lastP1Weapon : this.profile.lastP2Weapon;
+    if (current === weaponId) return;
+    this.commitProfile((p) => (pilot === 0 ? { ...p, lastP1Weapon: weaponId } : { ...p, lastP2Weapon: weaponId }));
   }
 
   resumeCheckpoint(): void {
@@ -2490,9 +2093,6 @@ export class GameController implements GameActions {
     const checkpoint = this.checkpoint;
     if (storage === null || checkpoint === null) return;
     const runId = checkpoint.ownerRunId || checkpoint.runId;
-    // Re-validate the content hash BEFORE taking any resume lease or mutating state: a record from an
-    // older build (Core or Classic) can no longer be resumed here.
-    const isClassic = isClassicSectorId(checkpoint.nextSectorId);
     if (checkpoint.contentHash !== CONTENT_HASH) {
       this.checkpoint = null;
       this.audio.playUi('ui_error');
@@ -2511,76 +2111,33 @@ export class GameController implements GameActions {
           return;
         }
         if (cp === null) {
-          if (storage.lastResumeRejection === 'tab_lock') {
-            // Another tab is live on this run: keep the checkpoint for a later retry.
-            this.tabLockConflict = true;
-          } else {
-            this.checkpoint = null;
-          }
-          this.storageWarning = storage.durabilityWarning ?? storage.retiredCheckpointNotice;
+          if (storage.lastResumeRejection === 'tab_lock') this.tabLockConflict = true;
+          else this.checkpoint = null;
+          this.storageWarning = storage.durabilityWarning;
           this.pushSnapshot();
           return;
         }
         const world = deserializeWorldState(cp.worldSnapshot);
         const spec = cp.launchSpec;
-        this.preparingSector = true;
-        this.preparedSectorId = null;
-        this.sectorLoadErrorBanner = null;
-        this.activeStingerTrack = null;
+        this.resetRunTracking();
         this.lastBossPhaseIndex = world.boss.active ? world.boss.phaseIndex : -1;
-        this.loop.setPaused(true);
-        this.paused = false;
         this.tabLockConflict = false;
-        this.settling = false;
-        this.settlePromise = null;
-        this.debrief = null;
-        this.lastReplay = null;
+        // The live recording cannot replay from tick 0 any more (the world was restored).
         this.replayTruncated = true;
         this.inputLog = [...cp.inputLog];
-        this.retrofitCommands = [...cp.retrofitCommands];
-        this.clearActiveBanner();
-        this.draftChosen = [null, null];
-        this.lastDraftPickIndex = world.retrofitOffer.pickIndex;
-        this.lastPhase = world.phase;
-        this.lastBossActive = world.boss.active;
-        this.lastRetrofitActive = world.retrofitOffer.active;
+        this.draftCommands = cp.draftCommands.map((c) => ({ ...c }));
         this.maxMedalChainBps = world.economy.medalChainBps;
         this.peakWeaponLevel = this.computePeakWeaponLevel(world);
-        this.lastSectorIndex = world.timeline.sectorIndex;
         this.currentSeed = spec.seed;
-        this.currentMaxSectorIndex = cp.maxSectorIndex ?? spec.rules.maxSectorIndex;
-        // Restore frozen launch inputs from RunCheckpointV3 — never reload live Hangar state.
-        // Exclude contracts already completed during this run before the checkpoint so Debrief
-        // still displays the earned bounty while storage diffs against durable `completedIds`.
-        const completedDuringRunBeforeResume = new Set<ContractId>([
-          ...(cp.bankedRewards.completedContractIds ?? []),
-          ...world.economy.completedContractIds,
-        ]);
-        this.runStartClearedBossIds = [...(spec.alreadyClearedBossIds ?? [])];
-        this.runStartCompletedContractIds = this.save.contracts.completedIds.filter(
-          (cid) => !completedDuringRunBeforeResume.has(cid),
-        );
+        this.currentMaxSectorIndex = cp.maxSectorIndex;
         this.activeLaunchSpec = spec;
         this.activeSortieSelection = sortieSelectionFromSpec(spec);
-        this.runId = cp.ownerRunId || cp.runId;
-        this.lastLaunch = null;
-        // Later Sortie Again / retry launches stay in the campaign the checkpoint was flown in.
-        this.campaignMode = isClassic ? 'classic' : 'core';
-        this.world = world;
+        this.runId = runId;
+        this.lastLaunch = { spec };
+        // Retry / later launches stay in the campaign the checkpoint was flown in (Core or Classic).
+        this.campaignMode = spec.campaignMode;
         this.recorder = new ReplayRecorder(replayHeaderFromLaunchSpec(spec, CONTENT_HASH));
-        this.syncRendererLiveries(this.save);
-        this.renderer?.resetVfx(spec.seed);
-        this.screen = 'combat';
-        this.syncInputCapture();
-        this.coopInputStatus = this.inputPoller.validateCoopInputs();
-        this.inputPoller.clearHeldUntilRelease();
-        this.playScreenMusic();
-        this.runSectorPrewarm(
-          world.timeline.sectorId,
-          Math.floor(world.timeline.totalScrollPxFx / 256),
-          seq,
-        );
-        this.pushSnapshot();
+        this.enterCombat(world, spec.seed, seq);
       } catch {
         // A corrupt snapshot must not leak this tab's lease on the run.
         storage.releaseRunLock(runId);
@@ -2591,48 +2148,16 @@ export class GameController implements GameActions {
   }
 
   discardCheckpoint(): void {
-    const storage = this.storage;
     const target = this.checkpoint;
     this.checkpoint = null;
     this.tabLockConflict = false;
     this.pushSnapshot();
-    if (storage === null || target === null) return;
-    const targetRunId = target.ownerRunId || target.runId;
-    void this.enqueueStorage('checkpoint', async () => {
-      const discarded = await storage.discardUnlockedCheckpoint(targetRunId);
-      if (discarded) {
-        if (this.checkpoint !== null && (this.checkpoint.ownerRunId === targetRunId || this.checkpoint.runId === targetRunId)) {
-          this.checkpoint = null;
-        }
-        this.tabLockConflict = false;
-        const refreshed = await storage.loadSquadron();
-        if (refreshed !== null) this.save = this.mergeIncomingSave(refreshed);
-      } else {
-        // Another tab holds this run's lease and is still flying it: deleting or tombstoning the
-        // checkpoint here would block that tab's checkpointing and final payout, so it stays put.
-        this.checkpoint = target;
-        this.tabLockConflict = true;
-        this.storageWarning =
-          'Another tab is currently flying this sortie; close it before discarding its checkpoint.';
-      }
-      this.pushSnapshot();
-    }).catch((err: unknown) => {
-      const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Discard failed.';
-      this.storageWarning = `Failed to discard checkpoint: ${detail}`;
-      this.pushSnapshot();
-    });
-  }
-
-  private hangarFocusTarget: HangarDeepLink | null = null;
-
-  openHangar(target?: HangarDeepLink): void {
-    this.hangarFocusTarget = target ?? null;
-    this.leaveCombat('hangar');
+    if (target === null) return;
+    this.retireCheckpoint(target, true);
   }
 
   openTitle(): void {
-    this.hangarFocusTarget = null;
-    this.leaveCombat('title');
+    this.leaveCombat();
   }
 
   setPaused(paused: boolean): void {
@@ -2651,21 +2176,21 @@ export class GameController implements GameActions {
 
   restartSortie(): void {
     const world = this.world;
-    const active = world !== null && (world.phase === 'Playing' || world.phase === 'RetrofitOffer');
+    const active = world !== null && (world.phase === 'Playing' || world.phase === 'RefitOffer');
     const launch = (): void => {
       const last = this.lastLaunch;
       if (last === null) {
-        this.startSortie({ sortie: this.activeSortieSelection });
+        this.startSortie();
         return;
       }
-      this.launchSortie({ ...last, seed: freshSeed() });
+      this.launchSortie({ ...last, spec: { ...last.spec, seed: freshSeed() } });
     };
     if (!active) {
       launch();
       return;
     }
     if (this.settling) return; // an in-flight restart launches once its settlement lands
-    // The abandoned run is settled atomically (payout, checkpoint delete, tab-lock release) first.
+    // The abandoned run is settled atomically (profile, checkpoint delete, tab-lock release) first.
     this.loop.setPaused(true);
     const settle = this.handleSortieEnd('abort');
     const restartSeq = this.transitionSeq;
@@ -2676,60 +2201,41 @@ export class GameController implements GameActions {
     void settle.then(launchIfCurrent, launchIfCurrent);
   }
 
-  abortToHangar(): void {
-    this.hangarFocusTarget = null;
+  abortToFlightDeck(): void {
     const currentRunId = this.runId;
-    const isOwnRun = (cp: RunCheckpointV3 | null): boolean =>
-      cp !== null && (cp.ownerRunId === currentRunId || cp.runId === currentRunId);
-    if (isOwnRun(this.checkpoint)) {
+    if (this.checkpoint !== null && (this.checkpoint.ownerRunId || this.checkpoint.runId) === currentRunId) {
       this.checkpoint = null;
     }
-    if (this.world !== null && (this.world.phase === 'Playing' || this.world.phase === 'RetrofitOffer')) {
+    if (this.world !== null && (this.world.phase === 'Playing' || this.world.phase === 'RefitOffer')) {
       void this.handleSortieEnd('abort');
     }
-    this.leaveCombat('hangar');
+    this.leaveCombat();
   }
 
-  submitDraftPick(pilot: 0 | 1, action: RetrofitCommandAction): void {
-    this.submitRetrofitAction(pilot, action);
-  }
-
-  submitRetrofitAction(pilot: 0 | 1, action: RetrofitCommandAction): void {
+  /** Refit Bay command → `applyDraftCommandToWorld` (validated, replay-recorded). */
+  submitDraftCommand(pilot: 0 | 1, action: DraftAction): void {
     const world = this.world;
-    if (world === null || world.phase !== 'RetrofitOffer') return;
+    if (world === null || world.phase !== 'RefitOffer' || !world.refitOffer.active) return;
     const beforeCount = world.events.count;
-    const prevPickIndex = world.retrofitOffer.pickIndex;
-    const pickedOption: DraftOption | null =
-      action === 'reroll'
-        ? null
-        : (world.retrofitOffer.draftOptions[pilot][action === 'pick_0' ? 0 : action === 'pick_1' ? 1 : 2] ?? null);
-    const cmd: RetrofitCommand = { atTick: world.tick, pilot, action };
-    const ok = applyRetrofitCommand(world, cmd, CONTENT_REGISTRY);
+    const cmd: DraftCommand = { atTick: world.tick, pilot, action };
+    const ok = applyDraftCommandToWorld(world, cmd, CONTENT_REGISTRY);
     if (!ok) {
       this.audio.playUi('ui_error');
+      this.pushSnapshot();
       return;
     }
-    if (world.retrofitOffer.active && world.retrofitOffer.pickIndex === prevPickIndex) {
-      if (action !== 'reroll' && pickedOption !== null) {
-        this.draftChosen[pilot] = { ...pickedOption };
-      }
-    } else {
-      this.draftChosen = [null, null];
-      this.lastDraftPickIndex = world.retrofitOffer.pickIndex;
-    }
+    this.recorder?.recordDraftCommand(cmd);
+    this.draftCommands.push({ ...cmd });
     const appended = world.events.events.slice(beforeCount, world.events.count);
     if (appended.length > 0) {
       this.audio.handleEvents(appended);
       if (this.isRendererReady() && this.renderer?.vfx !== undefined) {
         this.renderer.vfx.ingestEvents({ events: appended, count: appended.length }, world);
       }
-    }
-    this.recorder?.recordRetrofitCommand(cmd);
-    this.retrofitCommands.push(cmd);
-    if (appended.length === 0) {
+    } else {
       this.audio.playUi('ui_confirm');
     }
-    this.lastRetrofitActive = world.retrofitOffer.active;
+    this.lastRefitActive = world.refitOffer.active;
     const nextPhase = (world as WorldState).phase;
     this.lastPhase = nextPhase;
     if (nextPhase === 'Playing') {
@@ -2741,30 +2247,21 @@ export class GameController implements GameActions {
           p1Source: validation.p1Source,
           p2Source: validation.p2Source,
         };
-        if (!validation.valid) {
-          this.paused = true;
-        }
+        if (!validation.valid) this.paused = true;
       }
+      // Bay closed: record the deferred 300t checkpoint so ordering matches `verifyReplay()`.
       if (world.tick > 0 && world.tick % CHECKPOINT_TICK_INTERVAL === 0) {
         this.recorder?.recordCheckpoint(world.tick, computeStateHash(world));
       }
       this.inputPoller.clearHeldUntilRelease();
-      if (
-        !this.disableRenderer &&
-        this.isRendererReady() &&
-        !this.preparingSector &&
-        this.preparedSectorId !== world.timeline.sectorId
-      ) {
+      if (!this.disableRenderer && this.isRendererReady() && !this.preparingSector && this.preparedSectorId !== world.timeline.sectorId) {
         const seq = ++this.transitionSeq;
-        this.runSectorPrewarm(
-          world.timeline.sectorId,
-          Math.floor(world.timeline.totalScrollPxFx / 256),
-          seq,
-        );
+        this.runSectorPrewarm(world.timeline.sectorId, Math.floor(world.timeline.totalScrollPxFx / 256), seq);
       } else {
         this.syncLoopRunState();
       }
       this.syncInputCapture();
+      this.playScreenMusic();
     }
     this.pushSnapshot();
   }
@@ -2780,8 +2277,7 @@ export class GameController implements GameActions {
     void this.hostWindow
       .saveTextFile(`fire_sharker_replay_${this.runId}.json`, json, 'application/json')
       .catch((err: unknown) => {
-        const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Replay export failed.';
-        this.storageWarning = `Failed to export replay: ${detail}`;
+        this.storageWarning = `Failed to export replay: ${errorDetail(err, 'Replay export failed.')}`;
         this.audio.playUi('ui_error');
         this.pushSnapshot();
       });
@@ -2796,15 +2292,13 @@ export class GameController implements GameActions {
   }
 
   setCoopMode(enabled: boolean): void {
-    this.commitHangar(
-      (s) => ({ ...s, coopModeEnabled: enabled }),
-      {
-        afterCommit: () => {
-          this.syncInputCapture();
-          this.coopInputStatus = this.inputPoller.validateCoopInputs();
-        },
+    if (this.profile.coopModeEnabled === enabled) return;
+    this.commitProfile((p) => ({ ...p, coopModeEnabled: enabled }), {
+      afterCommit: () => {
+        this.syncInputCapture();
+        this.coopInputStatus = this.inputPoller.validateCoopInputs();
       },
-    );
+    });
   }
 
   swapCoopInputSources(): void {
@@ -2819,138 +2313,23 @@ export class GameController implements GameActions {
     this.audio.playUi(cue);
   }
 
-  /** Both campaigns are built in and always unlocked; the switch only steers the next Campaign sortie. */
+  /** Both campaigns are built in; the switch steers the next Campaign sortie and is remembered. */
   setCampaignMode(mode: CampaignMode): void {
     if (this.campaignMode === mode) return;
     this.campaignMode = mode;
+    this.commitProfile((p) => (p.lastCampaignMode === mode ? null : { ...p, lastCampaignMode: mode }));
     this.pushSnapshot();
   }
 
-  /* ------------------------------------------------------------------ */
-  /* 3-Tab Mirror Hangar Actions (Transactional V3)                      */
-  /* ------------------------------------------------------------------ */
-
-  upgradeMirrorNode(nodeId: MirrorNodeId): boolean {
-    return this.commitHangar((save) => upgradeMirrorNodeV3(save, nodeId), { playCraftCues: true });
+  setArcadePureDefault(enabled: boolean): void {
+    if (this.profile.arcadePureDefault === enabled) return;
+    this.commitProfile((p) => ({ ...p, arcadePureDefault: enabled }));
   }
 
-  setLoadout(pilot: 0 | 1, patch: Partial<PilotLoadoutV3>): void {
-    const key = pilot === 0 ? 'p1Loadout' : 'p2Loadout';
-    this.commitHangar(
-      (s) => {
-        const nextLoadout = validateAndPatchLoadoutV3(s, s[key], patch);
-        if (nextLoadout === null) return null;
-        return { ...s, [key]: nextLoadout };
-      },
-      {
-        afterCommit: (res) => {
-          if (!res.ok) this.audio.playUi('ui_error');
-        },
-      },
-    );
-  }
-
-  updatePilotLoadout(pilot: 0 | 1, patch: Partial<PilotLoadout>): void {
-    const v3Patch: {
-      airframeId?: AirframeId;
-      primaryWeaponId?: WeaponId;
-      secondaryWeaponId?: WeaponId | null;
-    } = {};
-    if (patch.airframeId !== undefined) v3Patch.airframeId = patch.airframeId;
-    if (patch.primaryWeaponId !== undefined) v3Patch.primaryWeaponId = patch.primaryWeaponId;
-    if (patch.secondaryWeaponId !== undefined) v3Patch.secondaryWeaponId = patch.secondaryWeaponId;
-    this.setLoadout(pilot, v3Patch);
-  }
-
-  unlockAirframe(airframeId: AirframeId, equipForPilot?: 0 | 1): boolean {
-    return this.commitHangar(
-      (save) => {
-        const unlocked = unlockAirframeV3(save, airframeId);
-        if (unlocked === null) return null;
-        if (equipForPilot === undefined) return unlocked;
-        const key = equipForPilot === 0 ? 'p1Loadout' : 'p2Loadout';
-        const nextLoadout = sanitizeLoadoutV3(unlocked, { ...unlocked[key], airframeId }, CONTENT_REGISTRY);
-        return { ...unlocked, [key]: nextLoadout };
-      },
-      { playCraftCues: true },
-    );
-  }
-
-  selectAirframe(pilot: 0 | 1, airframeId: AirframeId): void {
-    this.setLoadout(pilot, { airframeId });
-  }
-
-  purchaseLivery(liveryId: LiveryId, equipForPilot?: 0 | 1): boolean {
-    return this.commitHangar(
-      (save) => {
-        const purchased = purchaseLiveryV3(save, liveryId);
-        if (purchased === null) return null;
-        if (equipForPilot === undefined) return purchased;
-        return equipLiveryV3(purchased, equipForPilot, liveryId) ?? purchased;
-      },
-      {
-        playCraftCues: true,
-        afterCommit: (res) => {
-          if (res.ok) this.syncRendererLiveries(res.squadron);
-        },
-      },
-    );
-  }
-
-  equipLivery(pilot: 0 | 1, liveryId: LiveryId): void {
-    this.commitHangar((save) => equipLiveryV3(save, pilot, liveryId), {
-      afterCommit: (res) => {
-        if (res.ok) {
-          this.syncRendererLiveries(res.squadron);
-          this.audio.playUi('ui_confirm');
-        } else {
-          this.audio.playUi('ui_error');
-        }
-      },
-    });
-  }
-
-  armContract(contractId: ContractId | null): boolean {
-    return this.commitHangar((save) => armContractV3(save, contractId), { playCraftCues: true });
-  }
-
-  clearContract(): void {
-    this.armContract(null);
-  }
-
-  // Retired V2 Hangar actions (kept as no-ops until post-W3 GameActions cleanup).
-  equipModule(_pilot: 0 | 1, _slot: ModuleSlot, _moduleId: ModuleId | null, _tier?: ModuleTier): void {
-    this.audio.playUi('ui_error');
-  }
-
-  craftEvolution(_evolutionId: EvolutionId, _equipForPilot?: 0 | 1): boolean {
-    this.audio.playUi('ui_error');
-    return false;
-  }
-
-  craftModuleTier(_moduleId: ModuleId, _tier: ModuleTier, _equipForPilot?: 0 | 1): boolean {
-    this.audio.playUi('ui_error');
-    return false;
-  }
-
-  unlockBlueprintWithFragments(_blueprintId: BlueprintId): boolean {
-    this.audio.playUi('ui_error');
-    return false;
-  }
-
-  unlockMasteryNode(_weaponId: WeaponId, _nodeIndex: number): boolean {
-    this.audio.playUi('ui_error');
-    return false;
-  }
-
-  savePreset(_slotIndex: number, _name?: string, _pilot: 0 | 1 = 0): boolean {
-    this.audio.playUi('ui_error');
-    return false;
-  }
-
-  applyPreset(_slotIndex: number, _pilot: 0 | 1): boolean {
-    this.audio.playUi('ui_error');
-    return false;
+  dismissUpgradeNotice(): void {
+    if (this.upgradeNotice === null) return;
+    this.upgradeNotice = null;
+    this.pushSnapshot();
   }
 
   private computePeakWeaponLevel(world: WorldState): WeaponLevel {
@@ -2963,9 +2342,9 @@ export class GameController implements GameActions {
 
   updateSettings(patch: Partial<UserSettingsSave>): void {
     const seq = ++this.settingsMutationSeq;
-    const prevSettings = this.save.settings;
+    const prevSettings = this.profile.settings;
     const nextSettings: UserSettingsSave = { ...prevSettings, ...patch };
-    this.save = { ...this.save, settings: nextSettings };
+    this.profile = { ...this.profile, settings: nextSettings };
     this.applySettingsToServices(nextSettings);
     this.pushSnapshot();
     const storage = this.storage;
@@ -2973,88 +2352,30 @@ export class GameController implements GameActions {
     this.pendingSettingsWrites += 1;
     void this.enqueueStorage('settings', async () => {
       try {
-        const res = await storage.commitHangarMutation((s) => ({
-          ...s,
-          settings: { ...s.settings, ...patch },
-        }));
+        const res = await storage.commitProfileMutation((p) => ({ ...p, settings: { ...p.settings, ...patch } }));
         if (seq === this.settingsMutationSeq) {
-          this.save = res.squadron;
-          this.applySettingsToServices(res.squadron.settings);
+          this.profile = res.profile;
+          this.applySettingsToServices(res.profile.settings);
         } else {
-          this.save = { ...res.squadron, settings: this.save.settings };
+          this.profile = { ...res.profile, settings: this.profile.settings };
         }
         this.pushSnapshot();
         return res;
       } catch (err: unknown) {
         if (seq === this.settingsMutationSeq) {
-          const persisted = await storage.loadSquadron().catch(() => null);
-          const rolledBackSettings = persisted?.settings ?? prevSettings;
-          this.save = { ...this.save, settings: rolledBackSettings };
-          this.applySettingsToServices(this.save.settings);
+          const persisted = await storage.loadProfile().catch(() => null);
+          this.profile = { ...this.profile, settings: persisted?.settings ?? prevSettings };
+          this.applySettingsToServices(this.profile.settings);
         }
         throw err;
       } finally {
         this.pendingSettingsWrites -= 1;
       }
     }).catch((err: unknown) => {
-      const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Storage write failed.';
-      this.storageWarning = `Failed to save settings: ${detail}`;
+      this.storageWarning = `Failed to save settings: ${errorDetail(err, 'Storage write failed.')}`;
       this.audio.playUi('ui_error');
       this.pushSnapshot();
     });
-  }
-
-  /**
-   * Executes a Hangar mutation via transactional `commitHangarMutation(fn)` against durable
-   * V3 storage, publishing UI snapshot & confirmation cues only after the commit resolves.
-   */
-  private commitHangar(
-    mutate: (save: SquadronSaveV3) => SquadronSaveV3 | null,
-    opts?: {
-      readonly playCraftCues?: boolean;
-      readonly afterCommit?: (res: HangarMutationResultV3) => void;
-    },
-  ): boolean {
-    const optimisticNext = mutate(this.save);
-    const optimisticOk = optimisticNext !== null;
-    const storage = this.storage;
-    if (storage === null) {
-      if (optimisticNext !== null) {
-        this.save = optimisticNext;
-        opts?.afterCommit?.({ ok: true, squadron: optimisticNext });
-        if (opts?.playCraftCues) this.audio.playUi('ui_confirm');
-        this.pushSnapshot();
-      } else {
-        opts?.afterCommit?.({ ok: false, squadron: this.save });
-        if (opts?.playCraftCues) this.audio.playUi('ui_error');
-      }
-      return optimisticOk;
-    }
-    this.pendingHangarWrites += 1;
-    const write = this.enqueueStorage('hangar', async () => {
-      try {
-        const res = await storage.commitHangarMutation(mutate);
-        this.save = this.mergeIncomingSave(res.squadron);
-        opts?.afterCommit?.(res);
-        if (opts?.playCraftCues) {
-          this.audio.playUi(res.ok ? 'ui_confirm' : 'ui_error');
-        }
-        this.pushSnapshot();
-        return res;
-      } finally {
-        this.pendingHangarWrites -= 1;
-      }
-    }).then(
-      () => undefined,
-      (err: unknown) => {
-        const detail = err instanceof Error && err.message.length > 0 ? err.message : 'Storage write failed.';
-        this.storageWarning = `Failed to save Hangar changes: ${detail}`;
-        this.audio.playUi('ui_error');
-        this.pushSnapshot();
-      },
-    );
-    this.hangarWriteQueue = write;
-    return optimisticOk;
   }
 
   private applySettingsToServices(settings: UserSettingsSave): void {
@@ -3070,391 +2391,318 @@ export class GameController implements GameActions {
   }
 
   /* ------------------------------------------------------------------ */
-  /* Debug API (Playwright / E2E)                                        */
+  /* Debug host (`window.__FIRE_SHARKER__`, see `debugBridge.ts`)          */
   /* ------------------------------------------------------------------ */
 
-  private createDebugApi(): FireSharkerDebugApi {
+  private runReplayJson(json: string): ReplayVerifyReport {
+    const replay = decodeReplayJson(json);
+    if (replay.simSchemaVersion !== SIM_SCHEMA_VERSION || replay.contentHash !== CONTENT_HASH) {
+      return {
+        ok: false,
+        mismatchTick: 0,
+        expectedHash: replay.finalStateHash,
+        actualHash: 0,
+        finalStateHash: replay.finalStateHash,
+        tick: 0,
+        reason: 'schema_or_content_mismatch',
+      };
+    }
+    const result = verifyReplay(
+      replay,
+      (world, p1Mask, p2Mask) => stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, { maxSectorIndex: replay.finalSectorIndex }),
+      (file) => buildWorldFromLaunchSpec(file.launchSpec, CONTENT_REGISTRY, file.contentHash),
+      (world, cmd) => applyDraftCommandToWorld(world, cmd, CONTENT_REGISTRY),
+    );
     return {
-      runReplayJson: (json) => {
-        const replay = decodeReplayJson(json);
-        if (replay.simSchemaVersion !== SIM_SCHEMA_VERSION || replay.contentHash !== CONTENT_HASH) {
-          return {
-            ok: false,
-            mismatchTick: 0,
-            expectedHash: replay.finalStateHash,
-            actualHash: 0,
-            finalStateHash: replay.finalStateHash,
-            tick: 0,
-          };
-        }
-        const result = verifyReplay(
-          replay,
-          (world, p1Mask, p2Mask) =>
-            stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, {
-              alreadyUnlockedBlueprints: replay.alreadyUnlockedBlueprints ?? [],
-              alreadyClearedBossIds: replay.alreadyClearedBossIds ?? [],
-              maxSectorIndex: replay.finalSectorIndex,
-            }),
-          (file) => this.buildWorldFromHeader(file),
-          (world, cmd) => applyRetrofitCommand(world, cmd, CONTENT_REGISTRY),
-        );
-        return {
-          ok: result.ok,
-          mismatchTick: result.mismatchTick,
-          expectedHash: result.expectedHash,
-          actualHash: result.actualHash,
-          finalStateHash: replay.finalStateHash,
-          tick: Math.floor(replay.inputs.length / 2),
-          ...(result.reason !== undefined ? { reason: result.reason } : {}),
-        };
-      },
-      getSnapshot: () => this.hudStore.getSnapshot(),
-      getWorldState: () => this.world,
-      getLatencyStats: () => this.hudStore.getSnapshot().latency,
-      getCoverageStats: () => this.renderer?.getLastCoverageStats() ?? EMPTY_COVERAGE,
-      getRenderDiagnostics: (): DebugRenderDiagnostics => {
-        const activeSectorId =
-          this.renderer?.currentSectorId ?? this.world?.timeline.sectorId ?? 'sec_1_emerald_foothills';
-        let airBossVisibleSprites = 0;
-        if (this.renderer !== null) {
-          const l3 = this.renderer.getLayer('L3_AirUnits');
-          const l3AirBoss = l3.children.find((c) => c.label === 'L3_AirBoss');
-          const airBossSprites = l3AirBoss?.children.find((c) => c.label === 'airBoss');
-          if (airBossSprites !== undefined && 'children' in airBossSprites) {
-            airBossVisibleSprites = airBossSprites.children.filter((s) => s.visible).length;
-          }
-          return {
-            ...this.renderer.getRenderDiagnostics(this.fps),
-            activeSectorId,
-            airBossVisibleSprites,
-          };
-        }
-        return {
-          canvasW: 0,
-          canvasH: 0,
-          requestedQuality: this.save.settings.graphicsQuality,
-          effectiveQuality: this.save.settings.graphicsQuality === 'auto' ? 'high' : this.save.settings.graphicsQuality,
-          displayScaleMode: this.save.settings.displayScaleMode,
-          isSoftwareWebGL: false,
-          shaderFallback: false,
-          activeLights: 0,
-          presentPassActive: false,
-          fps: this.fps,
-          atlasVramBytes: 0,
-          totalVramBytes: 0,
-          activeSectorId,
-          airBossVisibleSprites: 0,
-        };
-      },
-      startDirectCombat: (opts) => {
-        const seed = opts?.seed ?? freshSeed();
-        if (opts?.graphicsQuality !== undefined) {
-          this.updateSettings({ graphicsQuality: opts.graphicsQuality });
-        }
-        const patchLoadout = (base: PilotLoadoutV3): PilotLoadoutV3 => ({
-          airframeId: opts?.airframeId ?? base.airframeId,
-          primaryWeaponId: opts?.weapon ?? base.primaryWeaponId,
-          secondaryWeaponId: null,
-        });
-        const p1 = patchLoadout(this.save.p1Loadout);
-        const p2 = patchLoadout(this.save.p2Loadout);
-        const directSectorIdx =
-          opts?.sectorId !== undefined
-            ? resolveCampaignOrder(CONTENT_REGISTRY, opts.sectorId).indexOf(opts.sectorId)
-            : -1;
-        this.launchSortie({
-          mode: opts?.mode ?? 'solo',
-          p1,
-          p2,
-          startWeaponLevel: opts?.startWeaponLevel ?? 1,
-          seed,
-          ...(opts?.sectorId !== undefined ? { sectorId: opts.sectorId } : {}),
-          maxSectorIndex: opts?.maxSectorIndex ?? (directSectorIdx >= 0 ? directSectorIdx : 0),
-          evolution: opts?.evolution ?? null,
-          ...(opts?.mirrorRanks !== undefined ? { mirrorRanksOverride: opts.mirrorRanks } : {}),
-          ...(opts?.segmentIndex !== undefined && opts.segmentIndex !== 0 ? { skipVanguardDrop: true } : {}),
-        });
-        if (opts?.liveryIds !== undefined) {
-          this.renderer?.setLiveries(opts.liveryIds[0], opts.liveryIds[1]);
-        }
-        if (opts?.segmentIndex !== undefined && this.world !== null) {
-          const sector = resolveSectorDef(CONTENT_REGISTRY, this.world.timeline.sectorId);
-          const seg = sector?.segments[opts.segmentIndex];
-          if (sector && seg) {
-            if (opts.segmentIndex !== 0) {
-              this.replayTruncated = true;
-            }
-            this.world.timeline.segmentIndex = opts.segmentIndex;
-            this.world.timeline.segmentKind = seg.kind;
-            this.world.timeline.segmentTick = 0;
-            this.world.timeline.isBossSegment = seg.kind === 'boss';
-            this.world.timeline.scrollSpeedFx =
-              seg.kind === 'fixed_set_piece' || seg.kind === 'scroll_map'
-                ? seg.scrollSpeedFx
-                : seg.kind === 'elastic_transit'
-                  ? seg.baseScrollSpeedFx
-                  : 256;
-            if (seg.kind === 'boss') {
-              if (sector.bossId !== null && !this.world.boss.active) {
-                spawnBoss(this.world, sector.bossId, CONTENT_REGISTRY);
-              }
-              this.lastBossActive = this.world.boss.active;
-              this.playScreenMusic();
-            }
-            this.pushSnapshot();
+      ok: result.ok,
+      mismatchTick: result.mismatchTick,
+      expectedHash: result.expectedHash,
+      actualHash: result.actualHash,
+      finalStateHash: replay.finalStateHash,
+      tick: Math.floor(replay.inputs.length / 2),
+      ...(result.reason !== undefined ? { reason: result.reason } : {}),
+    };
+  }
+
+  private renderDiagnostics(): DebugRenderDiagnostics {
+    const activeSectorId: string =
+      this.renderer?.currentSectorId ?? this.world?.timeline.sectorId ?? 'sec_1_emerald_foothills';
+    const settings = this.profile.settings;
+    if (this.renderer === null) {
+      return emptyRenderDiagnostics(this.fps, settings.graphicsQuality, settings.displayScaleMode, activeSectorId);
+    }
+    let airBossVisibleSprites = 0;
+    const l3 = this.renderer.getLayer('L3_AirUnits');
+    const l3AirBoss = l3.children.find((c) => c.label === 'L3_AirBoss');
+    const airBossSprites = l3AirBoss?.children.find((c) => c.label === 'airBoss');
+    if (airBossSprites !== undefined && 'children' in airBossSprites) {
+      airBossVisibleSprites = airBossSprites.children.filter((s) => s.visible).length;
+    }
+    return { ...this.renderer.getRenderDiagnostics(this.fps), activeSectorId, airBossVisibleSprites };
+  }
+
+  private startDirectCombat(opts: DirectCombatOptions = {}): void {
+    if (opts.graphicsQuality !== undefined) this.updateSettings({ graphicsQuality: opts.graphicsQuality });
+    const mode = opts.mode ?? 'solo';
+    const p1 = opts.weapon ?? this.profile.lastP1Weapon;
+    const p2 = mode === 'coop' ? (opts.p2Weapon ?? this.profile.lastP2Weapon ?? p1) : null;
+    const startSectorId = opts.sectorId ?? 'sec_1_emerald_foothills';
+    const order = resolveCampaignOrder(CONTENT_REGISTRY, startSectorId);
+    const sectorIdx = Math.max(0, order.indexOf(startSectorId));
+    const spec: LaunchRunSpecV4 = {
+      seed: (opts.seed ?? freshSeed()) >>> 0,
+      mode,
+      campaignMode: isClassicSectorId(startSectorId) ? 'classic' : 'core',
+      runKind: 'campaign',
+      weapons: [p1, p2],
+      startSectorId,
+      startSegmentIndex: 0,
+      maxSectorIndex: Math.max(sectorIdx, opts.maxSectorIndex ?? sectorIdx),
+      startWeaponLevel: clampWeaponLevel(opts.startWeaponLevel ?? 1),
+      practicePhase: 1,
+      practiceBossId: null,
+      threatRank: clampThreatRank(opts.threatRank ?? 0),
+      arcadePure: opts.arcadePure ?? false,
+      doctrineKits: [null, null],
+      practiceSnapshot: [null, null],
+      initialAutofire: [this.profile.settings.defaultAutofire, this.profile.settings.defaultAutofire],
+    };
+    this.launchSortie({ spec, direct: true });
+    const world = this.world as WorldState | null;
+    if (opts.segmentIndex === undefined || world === null) return;
+    const sector = resolveSectorDef(CONTENT_REGISTRY, world.timeline.sectorId);
+    const seg = sector.segments[opts.segmentIndex];
+    if (seg === undefined) return;
+    // A segment jump is not part of the recorded launch spec: the replay can no longer verify.
+    if (opts.segmentIndex !== 0) this.replayTruncated = true;
+    world.timeline.segmentIndex = opts.segmentIndex;
+    world.timeline.segmentKind = seg.kind;
+    world.timeline.segmentTick = 0;
+    world.timeline.isBossSegment = seg.kind === 'boss';
+    world.timeline.scrollSpeedFx =
+      seg.kind === 'fixed_set_piece' || seg.kind === 'scroll_map'
+        ? seg.scrollSpeedFx
+        : seg.kind === 'elastic_transit'
+          ? seg.baseScrollSpeedFx
+          : 256;
+    if (seg.kind === 'boss') {
+      if (sector.bossId !== null && !world.boss.active) spawnBoss(world, sector.bossId, CONTENT_REGISTRY);
+      this.lastBossActive = world.boss.active;
+      this.playScreenMusic();
+    }
+    this.pushSnapshot();
+  }
+
+  private async forceSettleSector1ForTest(opts?: { readonly fullDismantle?: boolean }): Promise<void> {
+    const world = this.world;
+    if (world === null || this.settling) return;
+    this.loop.setPaused(true);
+    // The forced kill is not in the input log, so the recording can no longer verify.
+    this.replayTruncated = true;
+    // Cap at Sector 1 so clearing Colossus settles to the Victory Debrief.
+    this.currentMaxSectorIndex = 0;
+    world.rules = { ...world.rules, maxSectorIndex: 0 };
+    if (!world.boss.active && !world.boss.defeated && world.phase === 'Playing') {
+      spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
+    }
+    const fullDismantle = opts?.fullDismantle ?? false;
+    for (const slot of world.pools.enemies) {
+      if (!slot.active || slot.bossPartId === null) continue;
+      const isCore = slot.uid === world.boss.coreUid;
+      if (isCore || fullDismantle) slot.hpSub = 0;
+    }
+    settleBossOutcome(world, CONTENT_REGISTRY);
+    this.lastPhase = world.phase;
+    this.pushSnapshot();
+    for (let i = 0; i < 2 * SECTOR_CLEAR_GRACE_SAFE_STEPS && world.phase !== 'Victory' && world.phase !== 'GameOver'; i++) {
+      if (world.phase === 'RefitOffer') {
+        // Resolve the bay deterministically (recorded) so the test helper always reaches the Debrief.
+        if (!this.autoResolveRefitBay(world)) break;
+        continue;
+      }
+      this.stepWorldOnce(world, 0, 0);
+    }
+    if (world.phase === 'Victory' || world.phase === 'GameOver') {
+      await this.handleSortieEnd(world.phase === 'Victory' ? 'victory' : 'game_over');
+    }
+  }
+
+  /** Takes the first card for every pilot (or skips a full-bay swap) until the Refit Bay closes. */
+  private autoResolveRefitBay(world: WorldState): boolean {
+    for (let guard = 0; guard < 64 && world.phase === 'RefitOffer' && world.refitOffer.active; guard++) {
+      let progressed = false;
+      for (const pilot of [0, 1] as const) {
+        for (const action of ['pick_0', 'swap_skip'] as const) {
+          if (applyDraftCommandToWorld(world, { atTick: world.tick, pilot, action }, CONTENT_REGISTRY)) {
+            const cmd: DraftCommand = { atTick: world.tick, pilot, action };
+            this.recorder?.recordDraftCommand(cmd);
+            this.draftCommands.push(cmd);
+            progressed = true;
+            break;
           }
         }
-      },
-      forceSettleSector1ForTest: async (opts) => {
-        const world = this.world;
-        if (world === null || this.settling) return;
-        this.loop.setPaused(true);
-        // The forced kill is not in the input log, so the recording can no longer verify.
-        this.replayTruncated = true;
-        // Cap this Sector-1-only test settle helper at Sector 1 so clearing Colossus settles
-        // cleanly to Victory Debrief instead of advancing into Sector 2's DraftOffer.
-        this.currentMaxSectorIndex = 0;
-        world.rules = { ...world.rules, maxSectorIndex: 0 };
-        if (!world.boss.active && !world.boss.defeated && world.phase === 'Playing') {
-          spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
+      }
+      if (!progressed) return false;
+    }
+    this.lastPhase = world.phase;
+    this.lastRefitActive = world.refitOffer.active;
+    return world.phase !== 'RefitOffer';
+  }
+
+  private async setProfileV4(patch: Partial<ProfileSaveV4>, opts?: SetProfileOptions): Promise<void> {
+    await this.flushPendingStorage().catch(() => undefined);
+    const candidate: ProfileSaveV4 = {
+      ...this.profile,
+      ...patch,
+      settings: { ...this.profile.settings, ...(patch.settings ?? {}) },
+      updatedAtIso: patch.updatedAtIso ?? new Date().toISOString(),
+    };
+    const storage = this.storage;
+    if (storage === null) {
+      this.profile = candidate;
+      this.campaignMode = candidate.lastCampaignMode;
+      this.applySettingsToServices(candidate.settings);
+      this.pushSnapshot();
+      return;
+    }
+    await this.enqueueStorage('profile', async () => {
+      await storage.saveProfile(candidate);
+      this.profile = (await storage.loadProfile()) ?? candidate;
+      this.campaignMode = this.profile.lastCampaignMode;
+      const cpSectorId = opts?.seedCheckpointSectorId;
+      if (cpSectorId !== undefined) {
+        const order = resolveCampaignOrder(CONTENT_REGISTRY, cpSectorId);
+        const cpSectorIndex = Math.max(0, order.indexOf(cpSectorId));
+        const cpRunId = `test_cp_${cpSectorId}`;
+        const spec: LaunchRunSpecV4 = {
+          seed: 0x1055,
+          mode: 'solo',
+          campaignMode: isClassicSectorId(cpSectorId) ? 'classic' : 'core',
+          runKind: 'campaign',
+          weapons: [this.profile.lastP1Weapon, null],
+          startSectorId: cpSectorId,
+          startSegmentIndex: 0,
+          maxSectorIndex: Math.max(cpSectorIndex, order.length - 1),
+          startWeaponLevel: 2,
+          practicePhase: 1,
+          practiceBossId: null,
+          threatRank: 0,
+          arcadePure: this.profile.arcadePureDefault,
+          doctrineKits: [null, null],
+          practiceSnapshot: [null, null],
+          initialAutofire: [false, false],
+        };
+        const cpWorld = buildWorldFromLaunchSpec(spec, CONTENT_REGISTRY, CONTENT_HASH);
+        const checkpoint: RunCheckpointV4 = {
+          schemaVersion: 4,
+          ownerRunId: cpRunId,
+          runId: cpRunId,
+          savedAtIso: this.profile.updatedAtIso,
+          simSchemaVersion: 6,
+          contentHash: CONTENT_HASH,
+          paidThroughSector: cpSectorIndex,
+          mode: 'solo',
+          nextSectorId: cpSectorId,
+          seed: spec.seed,
+          launchSpec: spec,
+          worldSnapshot: serializeWorldState(cpWorld),
+          inputLog: [],
+          draftCommands: [],
+          reachedBossIds: [],
+          clearedBossIds: [],
+          maxSectorIndex: spec.maxSectorIndex,
+        };
+        const res = await storage.commitSectorCheckpoint({ checkpoint, profile: this.profile });
+        this.profile = this.mergeIncomingProfile(res.profile);
+        if (res.ok) {
+          // Seeding claims this tab's lease; release it so Resume can re-claim the run.
+          storage.releaseRunLock(cpRunId);
+          this.checkpoint = checkpoint;
         }
-        const fullDismantle = opts?.fullDismantle ?? false;
-        for (const slot of world.pools.enemies) {
-          if (!slot.active || slot.bossPartId === null) continue;
-          const isCore = slot.uid === world.boss.coreUid;
-          if (isCore || fullDismantle) slot.hpSub = 0;
-        }
-        settleBossOutcome(world, CONTENT_REGISTRY, [], this.runStartClearedBossIds);
-        this.lastPhase = world.phase;
-        this.pushSnapshot();
-        for (let i = 0; i < 2 * SECTOR_CLEAR_GRACE_SAFE_STEPS && world.phase !== 'Victory' && world.phase !== 'GameOver'; i++) {
-          this.stepWorldOnce(world, 0, 0);
-        }
-        if (world.phase === 'Victory' || world.phase === 'GameOver') {
-          await this.handleSortieEnd(world.phase === 'Victory' ? 'victory' : 'game_over');
-        }
-      },
-      seedSaveForTest: async (patch, opts) => {
+      }
+    });
+    this.applySettingsToServices(this.profile.settings);
+    this.pushSnapshot();
+  }
+
+  private createDebugHost(): DebugHost {
+    return {
+      getHud: () => this.hudStore.getSnapshot(),
+      getWorld: () => this.world,
+      startSortie: (opts) => this.startSortie(opts),
+      selectWeapon: (pilot, weaponId) => this.selectWeapon(pilot, weaponId),
+      submitDraftCommand: (pilot, action) => this.submitDraftCommand(pilot, action),
+      startDirectCombat: (opts) => this.startDirectCombat(opts),
+      setProfileV4: (patch, opts) => this.setProfileV4(patch, opts),
+      getProfileV4: () => this.profile,
+      getPersistedProfile: async () => {
         await this.flushPendingStorage().catch(() => undefined);
-        const nextMirrorRanks: Record<MirrorNodeId, number> = {
-          ...createDefaultMirrorRanks(),
-          ...this.save.mirrorRanks,
-          ...(patch.mirrorRanks ?? {}),
-        };
-        const rawPatchMirror = patch.mirrorRanks as Readonly<Record<string, number>> | undefined;
-        if (
-          rawPatchMirror !== undefined &&
-          rawPatchMirror['mirror_graze_collector'] === undefined &&
-          (rawPatchMirror['mirror_dual_hardpoint'] ?? 0) >= 1
-        ) {
-          nextMirrorRanks.mirror_graze_collector = 1;
-        }
-        const mergeLoadoutV3 = (
-          base: PilotLoadoutV3,
-          override?: Partial<PilotLoadoutV3> & Partial<PilotLoadout>,
-        ): PilotLoadoutV3 => {
-          if (override === undefined) return { ...base, secondaryWeaponId: null };
-          return {
-            airframeId: override.airframeId ?? base.airframeId,
-            primaryWeaponId:
-              override.primaryWeaponId !== undefined
-                ? (migrateLegacyWeaponId(override.primaryWeaponId) ?? base.primaryWeaponId)
-                : base.primaryWeaponId,
-            secondaryWeaponId: null,
-          };
-        };
-        const candidate: SquadronSaveV3 = applyMilestoneUnlocksV3({
-          ...this.save,
-          ...(patch.salvage !== undefined ? { salvage: patch.salvage } : {}),
-          ...(patch.unlockedAirframes !== undefined ? { unlockedAirframes: [...patch.unlockedAirframes] } : {}),
-          ...(patch.unlockedWeapons !== undefined ? { unlockedWeapons: [...patch.unlockedWeapons] } : {}),
-          ...(patch.unlockedLiveries !== undefined ? { unlockedLiveries: [...patch.unlockedLiveries] } : {}),
-          ...(patch.equippedLiveries !== undefined ? { equippedLiveries: [patch.equippedLiveries[0], patch.equippedLiveries[1]] } : {}),
-          ...(patch.contracts !== undefined ? { contracts: { armedId: patch.contracts.armedId, completedIds: [...patch.contracts.completedIds] } } : {}),
-          ...(patch.clearedBossIds !== undefined ? { clearedBossIds: [...patch.clearedBossIds] } : {}),
-          ...(patch.reachedBossIds !== undefined ? { reachedBossIds: [...patch.reachedBossIds] } : {}),
-          ...(patch.unlockedBossPractice !== undefined ? { unlockedBossPractice: [...patch.unlockedBossPractice] } : {}),
-          ...(patch.unlockedActCiphers !== undefined ? { unlockedActCiphers: patch.unlockedActCiphers } : {}),
-          ...(patch.threatRankUnlocked !== undefined ? { threatRankUnlocked: patch.threatRankUnlocked } : {}),
-          ...(patch.maxThreatCleared !== undefined ? { maxThreatCleared: patch.maxThreatCleared } : {}),
-          ...(patch.bestSectorTicks !== undefined ? { bestSectorTicks: { ...patch.bestSectorTicks } } : {}),
-          ...(patch.bestCampaignTicks !== undefined ? { bestCampaignTicks: patch.bestCampaignTicks } : {}),
-          ...(patch.settledRunIds !== undefined ? { settledRunIds: [...patch.settledRunIds] } : {}),
-          ...(patch.coopModeEnabled !== undefined ? { coopModeEnabled: patch.coopModeEnabled } : {}),
-          ...(patch.settings !== undefined ? { settings: { ...this.save.settings, ...patch.settings } } : {}),
-          ...(patch.stats !== undefined ? { stats: { ...this.save.stats, ...patch.stats } } : {}),
-          mirrorRanks: nextMirrorRanks,
-          p1Loadout: mergeLoadoutV3(this.save.p1Loadout, patch.p1Loadout),
-          p2Loadout: mergeLoadoutV3(this.save.p2Loadout, patch.p2Loadout),
-          updatedAtIso: patch.updatedAtIso ?? new Date().toISOString(),
-        });
-        const storage = this.storage;
-        if (storage === null) {
-          this.save = candidate;
-          this.applySettingsToServices(this.save.settings);
-          this.syncRendererLiveries(this.save);
-          this.pushSnapshot();
-          return;
-        }
-        await this.enqueueStorage('hangar', async () => {
-          await storage.saveSquadron(candidate);
-          this.save = candidate;
-          if (opts?.seedCheckpointSectorId !== undefined) {
-            const cpSectorId = opts.seedCheckpointSectorId;
-            const cpSectorIndex = Math.max(0, CONTENT_REGISTRY.sectorOrder.indexOf(cpSectorId));
-            const cpRunId = `test_cp_${cpSectorId}`;
-            const p1Resolved = resolvePilotLoadoutV3(candidate.p1Loadout, candidate.mirrorRanks, CONTENT_REGISTRY);
-            const cpRules: RunRules = {
-              ...DEFAULT_RUN_RULES,
-              kind: 'campaign',
-              startSectorIndex: cpSectorIndex,
-              maxSectorIndex: Math.max(cpSectorIndex, CONTENT_REGISTRY.sectorOrder.length - 1),
-              maxWeaponLevel: 6,
-              mirrorDisabled: false,
-              initialDraftQueue: [],
-            };
-            const cpSpec: LaunchRunSpec = {
-              rules: cpRules,
-              seed: 0x1055,
-              mode: 'solo',
-              sectorStart: cpSectorId,
-              startWeaponLevel: 2,
-              initialAutofire: [false, false],
-              p1Loadout: p1Resolved,
-              p2Loadout: null,
-              ownedBlueprints: [],
-              alreadyClearedBossIds: [...candidate.clearedBossIds],
-              initialRerolls: candidate.mirrorRanks.mirror_rerolls ?? 0,
-              mirrorRanks: { ...candidate.mirrorRanks },
-            };
-            const cpWorld = buildWorldFromLaunchSpec(cpSpec, CONTENT_REGISTRY, CONTENT_HASH);
-            const checkpoint: RunCheckpointV3 = {
-              schemaVersion: 3,
-              ownerRunId: cpRunId,
-              runId: cpRunId,
-              savedAtIso: candidate.updatedAtIso,
-              simSchemaVersion: SIM_SCHEMA_VERSION,
-              contentHash: CONTENT_HASH,
-              paidThroughSector: cpSectorIndex,
-              mode: 'solo',
-              nextSectorId: cpSectorId,
-              seed: cpSpec.seed,
-              launchSpec: cpSpec,
-              p1LoadoutSnapshot: p1Resolved,
-              p2LoadoutSnapshot: null,
-              worldSnapshot: serializeWorldState(cpWorld),
-              inputLog: [],
-              retrofitCommands: [],
-              bankedRewards: EMPTY_REWARDS,
-              maxSectorIndex: cpRules.maxSectorIndex,
-            };
-            const res = await storage.commitSectorCheckpoint({
-              kind: 'checkpoint',
-              checkpoint,
-              squadron: candidate,
-            });
-            this.save = this.mergeIncomingSave(res.squadron);
-            if (res.ok) {
-              this.checkpoint = checkpoint;
-            }
-          }
-        });
-        this.applySettingsToServices(this.save.settings);
-        this.syncRendererLiveries(this.save);
-        this.pushSnapshot();
+        return this.storage !== null ? this.storage.loadProfile() : this.profile;
       },
-      getPersistedSaveForTest: async () => {
-        await this.flushPendingStorage().catch(() => undefined);
-        return this.storage !== null ? this.storage.loadSquadron() : this.save;
-      },
-      exportSaveJsonForTest: () => exportSaveJsonV3(this.save),
-      importSaveJsonForTest: (raw) => importSaveJsonV3(raw),
+      exportProfileJson: () => exportProfileJsonV4(this.profile),
+      importProfileJson: (raw) => importProfileJsonV4(raw),
+      runReplayJson: (json) => this.runReplayJson(json),
+      exportReplayJson: () => this.exportReplayJson(),
+      forceSettleSector1ForTest: (opts) => this.forceSettleSector1ForTest(opts),
       dispatchTestKey: (code, down) => {
         if (down) this.inputPoller.onKeyDown(code);
         else this.inputPoller.onKeyUp(code);
       },
+      getLatencyStats: () => this.hudStore.getSnapshot().latency,
+      getCoverageStats: () => this.renderer?.getLastCoverageStats() ?? EMPTY_COVERAGE,
+      getRenderDiagnostics: () => this.renderDiagnostics(),
     };
-  }
-
-  private buildWorldFromHeader(header: ReplayHeader): WorldState {
-    return buildWorldFromLaunchSpec(launchSpecFromReplayHeader(header), CONTENT_REGISTRY, header.contentHash);
   }
 
   /* ------------------------------------------------------------------ */
   /* HUD snapshot                                                        */
   /* ------------------------------------------------------------------ */
 
-  private pilotBuildHud(p: WorldState['players'][number], world: WorldState): PilotBuildHudSummary {
-    const sponsorCounts: Partial<Record<SponsorId, number>> = {};
-    for (const entry of p.boons) {
-      const def = BOONS[entry.boonId];
-      if (def === undefined) continue;
-      if (def.duoSponsors !== null) {
-        const [s0, s1] = def.duoSponsors;
-        sponsorCounts[s0] = (sponsorCounts[s0] ?? 0) + 1;
-        if (s1 !== s0) {
-          sponsorCounts[s1] = (sponsorCounts[s1] ?? 0) + 1;
-        }
-      } else {
-        sponsorCounts[def.sponsorId] = (sponsorCounts[def.sponsorId] ?? 0) + 1;
-      }
-    }
-    const windDir: -1 | 0 | 1 =
-      world.boss.windForceFx < 0 ? -1 : world.boss.windForceFx > 0 ? 1 : 0;
-    return {
-      hammers: p.hammers.map((h) => ({ ...h })),
-      sponsorCounts,
-      totalBoons: p.boons.length,
-      surplusPCount: p.surplusPCount,
-      surplusPTarget: OVERCHARGE_SURPLUS_P_INTERVAL,
-      chilled: p.chillTicks > 0,
-      chillTicks: p.chillTicks,
-      windDir,
-    };
-  }
-
-  private pilotHud(p: WorldState['players'][number], world: WorldState, maxWeaponLevel: WeaponLevel): PilotHudSnapshot {
-    const loadout = p.loadout;
-    const activePrimary = p.activeWeaponSlot === 0;
-    const activeWeaponId = activePrimary ? loadout.primaryWeaponId : (loadout.secondaryWeaponId ?? loadout.primaryWeaponId);
-    const activeEvolutionId = activePrimary ? loadout.primaryEvolutionId : loadout.secondaryEvolutionId;
+  private pilotHud(p: WorldState['players'][number], world: WorldState): PilotHudSnapshot {
+    const stats = p.combatStats;
+    const maxLevel = world.rules.maxWeaponLevel;
+    const windDir: -1 | 0 | 1 = world.boss.windForceFx < 0 ? -1 : world.boss.windForceFx > 0 ? 1 : 0;
     return {
       pilot: p.pilot,
       active: p.active,
       status: p.status,
-      airframeId: loadout.airframeId,
+      weaponId: p.weaponId,
+      weaponLevel: p.weaponLevel,
+      maxWeaponLevel: maxLevel,
+      pIconsInTier: p.pIconsInTier,
+      pIconsForNextTier: pIconsRequiredForNextTier(p.weaponLevel, maxLevel),
+      upgradeMask: p.upgradeMask,
+      modules: [...p.modules],
+      moduleMask: p.moduleMask,
+      moduleRerollsRemaining: p.moduleRerollsRemaining,
+      combatStats: { ...stats },
       lives: p.lives,
       bombs: p.bombs,
-      maxBombs: loadout.maxBombs,
+      maxBombs: stats.maxBombs,
       shieldCharges: p.shieldCharges,
-      maxShieldCharges: loadout.maxShieldCharges,
+      maxShieldCharges: stats.maxShieldCharges,
       capacitorPercent: computeGaugePercent(p.capacitorGauge),
-      bombFragmentPercent: computeBombFragmentPercent(p.bombFragmentGauge, loadout.maxBombs),
+      bombFragmentPercent: computeBombFragmentPercent(p.bombFragmentGauge, stats.maxBombs),
       capacitorLockoutTicks: p.capacitorLockoutTicks,
       chargeMintCooldownTicks: p.chargeMintCooldownTicks,
-      minChargeRechargeTicks: mirrorMinChargeRechargeTicks(loadout, world.rules.mirrorDisabled),
-      activeWeaponId,
-      primaryWeaponId: loadout.primaryWeaponId,
-      activeWeaponSlot: p.activeWeaponSlot,
-      activeEvolutionId,
-      secondaryWeaponId: loadout.secondaryWeaponId,
-      weaponLevel: p.weaponLevel,
-      maxWeaponLevel,
-      pProgress: p.pProgress,
-      swapRampTicksRemaining: p.swapRampTicksRemaining,
-      avionicsCooldownRemaining: p.avionicsCooldownRemaining,
+      minChargeRechargeTicks: stats.minRechargeTicks,
+      activeCooldownTicks: p.activeCooldownTicks,
       autofireEnabled: p.autofireEnabled,
       focusHeld:
-        !this.paused &&
-        !this.preparingSector &&
-        world.phase === 'Playing' &&
-        (p.prevInputMask & INPUT_BIT.FOCUS) !== 0,
-      retrofits: [...p.retrofits],
-      boons: p.boons.map((b) => ({ ...b })),
-      build: this.pilotBuildHud(p, world),
+        !this.paused && !this.preparingSector && world.phase === 'Playing' && (p.prevInputMask & INPUT_BIT.FOCUS) !== 0,
+      chilled: p.chillTicks > 0,
+      chillTicks: p.chillTicks,
+      windDir,
       beaconRemainingTicks: p.beacon.remainingTicks,
       beaconTouched: p.beacon.touchedByPartner,
-      stats: { ...p.stats },
+      stats: {
+        grazes: p.stats.grazes,
+        kills: p.stats.kills,
+        shatters: p.stats.shatters,
+        deaths: p.stats.deaths,
+        bombsUsed: p.stats.bombsUsed,
+        deathbombs: p.stats.deathbombs,
+      },
     };
   }
 
@@ -3473,7 +2721,7 @@ export class GameController implements GameActions {
     const hardpointsAlive: boolean[] = [];
     let aliveHardpoints = 0;
 
-    if (bossDef !== null && boss.active) {
+    if (bossDef !== null && bossDef !== undefined && boss.active) {
       for (const part of bossDef.parts) {
         const live = activeSlotsByPart.get(part.id);
         const dormant = live === undefined && (part.activeFromPhase ?? 0) > boss.phaseIndex;
@@ -3505,11 +2753,7 @@ export class GameController implements GameActions {
     const cores: BossCoreHudEntry[] = [];
     for (const entry of parts) {
       if (entry.role !== 'core') continue;
-      cores.push({
-        id: entry.id,
-        hpPct: entry.hpPct,
-        armorActive: aliveNonCoreByGroup.has(entry.armorGroup),
-      });
+      cores.push({ id: entry.id, hpPct: entry.hpPct, armorActive: aliveNonCoreByGroup.has(entry.armorGroup) });
     }
 
     return {
@@ -3530,74 +2774,28 @@ export class GameController implements GameActions {
     };
   }
 
-  private draftOfferHud(world: WorldState | null): DraftOfferHudSnapshot {
-    const offer = world?.retrofitOffer ?? null;
-    if (offer === null) return createEmptyDraftOfferHud();
+  private checkpointHud(): RunCheckpointHud | null {
+    const cp = this.checkpoint;
+    if (cp === null) return null;
+    const spec = cp.launchSpec;
     return {
-      active: offer.active,
-      draftKind: offer.draftKind,
-      isBossDraft: offer.isBossDraft,
-      pickIndex: offer.pickIndex,
-      pendingQueue: [...offer.pendingQueue],
-      draftTotal: offer.draftTotal,
-      sharedRerollsRemaining: offer.sharedRerollsRemaining,
-      options: [
-        offer.draftOptions[0].map((opt) => ({ ...opt })),
-        offer.draftOptions[1].map((opt) => ({ ...opt })),
-      ],
-      confirmed: [offer.confirmed[0], offer.confirmed[1]],
-      rerollCounts: [offer.rerollCounts[0], offer.rerollCounts[1]],
-      chosen: [
-        this.draftChosen[0] !== null ? { ...this.draftChosen[0] } : null,
-        this.draftChosen[1] !== null ? { ...this.draftChosen[1] } : null,
-      ],
+      runId: cp.ownerRunId || cp.runId,
+      nextSectorId: cp.nextSectorId,
+      sectorName: sectorDisplayName(cp.nextSectorId, CONTENT_REGISTRY),
+      sectorIndex: cp.paidThroughSector,
+      campaignMode: spec.campaignMode,
+      mode: cp.mode,
+      weapons: [spec.weapons[0], spec.weapons[1]],
+      threatRank: spec.threatRank,
+      arcadePure: spec.arcadePure,
+      savedAtIso: cp.savedAtIso,
     };
-  }
-
-  private budgetHud(loadout: PilotLoadoutV3): PowerBudgetReadout {
-    const mirrorDisabled = this.save.contracts.armedId === 'contract_purist_run';
-    return computeLoadoutPowerBudget(
-      resolvePilotLoadoutV3(loadout, this.save.mirrorRanks, CONTENT_REGISTRY, { mirrorDisabled }),
-    );
-  }
-
-  private getSaveHudProjections(): {
-    readonly legacySave: SquadronSaveV2;
-    readonly mirrorNodes: readonly MirrorHudNode[];
-    readonly p1Budget: PowerBudgetReadout;
-    readonly p2Budget: PowerBudgetReadout;
-  } {
-    const save = this.save;
-    if (
-      this.cachedSaveRef === save &&
-      this.cachedLegacySave !== null &&
-      this.cachedMirrorNodes !== null &&
-      this.cachedP1Budget !== null &&
-      this.cachedP2Budget !== null
-    ) {
-      return {
-        legacySave: this.cachedLegacySave,
-        mirrorNodes: this.cachedMirrorNodes,
-        p1Budget: this.cachedP1Budget,
-        p2Budget: this.cachedP2Budget,
-      };
-    }
-    const legacySave = projectV3ToLegacySaveV2(save);
-    const mirrorNodes = buildMirrorHudNodes(save);
-    const p1Budget = this.budgetHud(save.p1Loadout);
-    const p2Budget = this.budgetHud(save.p2Loadout);
-    this.cachedSaveRef = save;
-    this.cachedLegacySave = legacySave;
-    this.cachedMirrorNodes = mirrorNodes;
-    this.cachedP1Budget = p1Budget;
-    this.cachedP2Budget = p2Budget;
-    return { legacySave, mirrorNodes, p1Budget, p2Budget };
   }
 
   private buildSnapshot(): HudSnapshot {
     const world = this.world;
     const latency = this.latencySamples.slice().sort((a, b) => a - b);
-    const p95Ms = latency.length === 0 ? 0 : at(latency, Math.max(0, Math.ceil(latency.length * 0.95) - 1));
+    const p95Ms = latency.length === 0 ? 0 : (latency[Math.max(0, Math.ceil(latency.length * 0.95) - 1)] ?? 0);
     const latencyProbe: LatencyProbeSnapshot = {
       enabled: this.latencyProbeEnabled,
       markerEnabled: this.latencyMarkerEnabled,
@@ -3606,25 +2804,26 @@ export class GameController implements GameActions {
       sampleCount: this.latencyProbeEnabled ? latency.length : 0,
       markerFlash: this.latencyMarkerEnabled && (this.pendingInputFrame || this.markerFlashTicks > 0),
     };
-    const retrofit = world?.retrofitOffer ?? null;
-    const sharedRerolls = retrofit?.sharedRerollsRemaining ?? 0;
-    const maxWeaponLevel: WeaponLevel = world?.rules.maxWeaponLevel ?? 6;
-    const { legacySave, mirrorNodes, p1Budget, p2Budget } = this.getSaveHudProjections();
-    const sectorId = world?.timeline.sectorId ?? (CONTENT_REGISTRY.sectorOrder[0] ?? 'sec_1_emerald_foothills');
+    const profile = this.profile;
+    const sectorId: CampaignSectorId = world?.timeline.sectorId ?? (campaignOrderFor(this.campaignMode)[0] ?? 'sec_1_emerald_foothills');
     const sectorDef = resolveSectorDef(CONTENT_REGISTRY, sectorId);
-    const checkpoint = this.checkpoint;
-    const checkpointSectorName =
-      checkpoint !== null ? sectorDisplayName(checkpoint.nextSectorId, CONTENT_REGISTRY) : null;
+    const phase = world?.phase ?? 'Playing';
+    const p2Fallback = profile.lastP2Weapon ?? profile.lastP1Weapon;
     return {
       screen: this.screen,
-      phase: world?.phase ?? 'Playing',
+      phase,
+      worldPhase: phase,
       paused: this.paused,
-      mode: world?.mode ?? (this.save.coopModeEnabled ? 'coop' : 'solo'),
+      mode: world?.mode ?? (profile.coopModeEnabled ? 'coop' : 'solo'),
+      campaignMode: world?.rules.campaignMode ?? this.campaignMode,
+      runKind: world?.rules.runKind ?? 'campaign',
+      arcadePure: world?.rules.arcadePure ?? profile.arcadePureDefault,
+      threatRank: world?.rules.threatRank ?? 0,
+      sortieSelection: this.activeSortieSelection,
       sectorId,
+      sectorIndex: world?.timeline.sectorIndex ?? 0,
       sectorName: sectorDisplayName(sectorId, CONTENT_REGISTRY),
       sectorActIndex: sectorDef.actIndex,
-      sectorActSalvageBps: sectorDef.actSalvageBps,
-      sectorIndex: world?.timeline.sectorIndex ?? 0,
       tick: world?.tick ?? 0,
       score: world?.economy.score ?? 0,
       medalChainBps: world?.economy.medalChainBps ?? 0,
@@ -3635,60 +2834,34 @@ export class GameController implements GameActions {
               world.economy.medalChainBps,
               world.economy.grazeMomentumBps,
               world.economy.shatterDebtBps,
-              Math.max(
-                world.rules.sortieMultCapBps,
-                getThreatRankDef(world.rules.threatRank).sortieMultCapBps,
-              ),
+              Math.max(world.rules.sortieMultCapBps, getThreatRankDef(world.rules.threatRank).sortieMultCapBps),
             ),
       rawMedals: world?.economy.rawMedalsCollected ?? 0,
       extendsAwarded: world?.economy.extendsAwarded ?? 0,
-      currentSectorSalvage: world?.economy.currentSectorSalvage ?? 0,
       pilots:
         world === null
-          ? [
-              { ...createEmptyPilotHud(0), airframeId: this.save.p1Loadout.airframeId, focusHeld: false },
-              { ...createEmptyPilotHud(1), airframeId: this.save.p2Loadout.airframeId, focusHeld: false },
-            ]
-          : [
-              this.pilotHud(at(world.players, 0), world, maxWeaponLevel),
-              this.pilotHud(at(world.players, 1), world, maxWeaponLevel),
-            ],
+          ? [createEmptyPilotHud(0, profile.lastP1Weapon), createEmptyPilotHud(1, p2Fallback)]
+          : [this.pilotHud(world.players[0], world), this.pilotHud(world.players[1], world)],
       boss: this.bossHud(world),
-      retrofitOffer: {
-        active: retrofit?.active ?? false,
-        pickIndex: retrofit?.pickIndex ?? 0,
-        pendingDrafts: retrofit?.pendingDrafts ?? 0,
-        draftTotal: retrofit?.draftTotal ?? 0,
-        options: [[...(retrofit?.options[0] ?? [])], [...(retrofit?.options[1] ?? [])]],
-        confirmed: [retrofit?.confirmed[0] ?? false, retrofit?.confirmed[1] ?? false],
-        rerollsRemaining: [sharedRerolls, sharedRerolls],
-        chosen: [retrofit?.chosen[0] ?? null, retrofit?.chosen[1] ?? null],
-      },
-      draftOffer: this.draftOfferHud(world),
+      refitOffer: world !== null ? copyRefitOffer(world.refitOffer) : createEmptyRefitOfferHud(),
       banner: this.activeBanner !== null ? { ...this.activeBanner } : null,
       debrief: this.debrief,
-      save: legacySave,
-      saveV3: this.save,
-      mirrorNodes,
-      sortieSelection: this.activeSortieSelection,
-      hasResumableCheckpoint: this.checkpoint !== null,
-      checkpointSectorId: this.checkpoint?.nextSectorId ?? null,
-      checkpointSectorName,
-      hasRetiredLegacyCheckpoint: this.hasRetiredLegacyCheckpoint,
+      profileV4: profile,
+      settings: profile.settings,
+      hasCheckpoint: this.checkpoint !== null,
+      runCheckpoint: this.checkpointHud(),
+      upgradeNotice: this.upgradeNotice,
       tabLockConflict: this.tabLockConflict,
       storageWarning: this.storageWarning,
       audioUnlocked: this.audioUnlocked,
       coopInputStatus: this.coopInputStatus,
+      coopInputsSwapped: this.coopSwapped,
       showF3Overlay: this.showF3Overlay,
       vfxCoveragePx: this.vfxCoveragePx,
       vfxCoveragePct: this.vfxCoveragePct,
       fps: this.fps,
       latency: latencyProbe,
       alertBanner: this.computeAlertBanner(),
-      p1Budget,
-      p2Budget,
-      hangarFocusTarget: this.hangarFocusTarget,
-      campaignMode: this.campaignMode,
     };
   }
 

@@ -14,7 +14,7 @@ export const BGM_CLASSIC_VICTORY: FmStreamTrackDef = {
   key: 'C major',
   tickRateHz: FIRE_SHARK_TICK_RATE_HZ,
   loopMode: 'once',
-  thenTrack: 'bgm_hangar',
+  thenTrack: 'bgm_debrief',
   loopStartTick: 0,
   loopEndTick: 1600,
   patchTable: ['classic_fm_20', 'classic_fm_04', 'classic_fm_21'],

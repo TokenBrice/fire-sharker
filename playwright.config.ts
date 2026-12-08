@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// `PLAYWRIGHT_PORT` lets parallel worktrees run the suite against their own `vite preview` server.
+const PORT = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
+const BASE_URL = `http://127.0.0.1:${PORT}`;
+
 export default defineConfig({
   testDir: './tests/e2e',
   timeout: 60_000,
@@ -7,7 +11,7 @@ export default defineConfig({
   workers: 5,
   retries: 0,
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: BASE_URL,
     viewport: { width: 1280, height: 800 },
   },
   projects: [
@@ -23,7 +27,7 @@ export default defineConfig({
     },
     {
       name: 'firefox',
-      testMatch: /(?:v01a|v10|v04|v06)\.spec\.ts/,
+      testMatch: /(?:v01a|v10|v04|v06|v07)\.spec\.ts/,
       use: { ...devices['Desktop Firefox'] },
     },
     ...(process.env.PLAYWRIGHT_INCLUDE_WEBKIT === '1'
@@ -37,8 +41,8 @@ export default defineConfig({
       : []),
   ],
   webServer: {
-    command: 'pnpm preview --host 127.0.0.1 --port 4173 --strictPort',
-    url: 'http://127.0.0.1:4173',
+    command: `pnpm exec vite preview --host 127.0.0.1 --port ${PORT} --strictPort`,
+    url: BASE_URL,
     reuseExistingServer: true,
     timeout: 30_000,
   },

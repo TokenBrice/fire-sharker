@@ -14,7 +14,6 @@
  * - All cosmetic randomness lives in `VfxSystem` (isolated `vfxRng`).
  */
 import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture, TexturePool, type Filter } from 'pixi.js';
-import { HAMMER_FLAG, hasActiveHammer } from '@content/boons';
 import { BOSSES } from '@content/bosses';
 import {
   RENDER_H,
@@ -25,21 +24,27 @@ import {
   type RenderDiagnostics,
 } from '@content/display';
 import { ENEMIES } from '@content/enemies';
-import { isLiveryId, needsCoopLiveryContrastTrim } from '@content/liveries';
+import { PLANE_HULLS } from '@content/planeHulls';
 import { CONTENT_REGISTRY } from '@content/registry';
 import {
   isClassicSectorId,
   resolveSectorDef,
-  type ActiveBoonEntry,
-  type AirframeId,
-  type LiveryId,
   type SectorId,
   type SectorTakeoffIntroDef,
-  type WingmanKind,
+  type WeaponId,
 } from '@content/types';
-import { FX_SCALE, PILOT_SENTINEL_ID } from '@sim/constants';
+import { SYS_FLAG } from '@content/systemModules';
+import { FUSE_MODE } from '@content/v07SimTypes';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
+import { FX_SCALE, INPUT_BIT } from '@sim/constants';
+import {
+  effectiveGrazeRadiusFx,
+  hasSystemFlag,
+  pilotHitboxRadiusFx,
+  type PilotStatsView,
+} from '@sim/state/pilotStats';
 import type { EnemyBulletSlot, EnemySlot, PickupKind, PlayerShotSlot } from '@sim/state/pools';
-import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
+import type { PlayerState, WorldState } from '@sim/state/world';
 import { hasActiveEnemyBullets, type ActiveBannerView } from './arcadeBanners';
 import { biomeForSector, type BiomeSectorId } from './biomes';
 import {
@@ -60,6 +65,7 @@ import { shutterBunkerPose } from './livingWorld';
 import { rasterizeText } from './pixelFont';
 import {
   ENEMY_BULLET,
+  HUD,
   PLAYER_FIRE_GROUP_ALPHA,
   PLAYFIELD_H,
   PLAYFIELD_W,
@@ -93,16 +99,16 @@ import {
   type HybridSpriteAtlas,
   type SpriteAtlas,
 } from './sprites/atlas';
+import { bakeCoreAtlasSprites, bakeSectorPack, type RawBakedSprite, type SpriteId } from './sprites/proceduralBakery';
 import {
-  AIRFRAME_PROPULSION,
-  AIRFRAME_WING_POD_SOCKETS,
-  airframeSpriteId,
-  bakeCoreSprites,
-  bakeSectorPack,
+  PLANE_PROPULSION,
+  PLANE_WING_POD_SOCKETS,
+  bankSideScale,
+  planeBankMask,
+  planeSpriteId,
   type BankIdx,
-  type RawBakedSprite,
-  type SpriteId,
-} from './sprites/proceduralBakery';
+} from './sprites/bakery/weaponPlanes';
+import { OVERHAUL_BITS, isLiveFuse, isOrbiter, isPlantedAnchor } from './overhaulVisuals';
 import {
   RUNTIME_COLORS,
   VfxSystem,
@@ -299,9 +305,8 @@ const PICKUP_SPRITES: Readonly<Record<PickupKind, SpriteId>> = {
   power: 'pickup_p',
   medal: 'pickup_medal',
   bomb: 'pickup_bomb',
-  salvage: 'pickup_salvage',
-  blueprint_fragment: 'pickup_fragment',
   retrofit_crate: 'pickup_blueprint',
+  medal_cache: 'pickup_medal',
 };
 
 const ORDNANCE_SPRITES = {
@@ -315,6 +320,28 @@ const BULLET_SPRITES = {
   diamond: ['bullet_enemy_diamond', 'bullet_enemy_diamond_hc'],
   needle: ['bullet_enemy_needle', 'bullet_enemy_needle_hc'],
 } as const satisfies Record<EnemyBulletSlot['shape'], readonly [SpriteId, SpriteId]>;
+
+/** Victory/takeoff tail afterburner socket for prop planes (just aft of each plane's tail, logical px). */
+const PROP_TAIL_JET_OFFSETS: Readonly<Record<WeaponId, readonly (readonly [number, number])[]>> = Object.freeze(
+  Object.fromEntries(
+    WEAPON_PLANE_ORDER.map((w) => [w, Object.freeze([Object.freeze([0, (PLANE_HULLS[w].size2x[1] >> 2) - 1] as const)])]),
+  ) as Record<WeaponId, readonly (readonly [number, number])[]>,
+);
+
+/** N2 anchor hazards never exceed 40% alpha on L5 (keeps the L4 player-fire budget untouched). */
+const ANCHOR_MAX_ALPHA = 0.4;
+
+/** `[base, hot]` per-weapon tints for N2 anchors & N1 fuse pips (audited palette tokens). */
+const ANCHOR_COLORS: Readonly<Record<WeaponId, readonly [number, number]>> = {
+  wpn_flame: [WEAPON.flame.outer, WEAPON.flame.bright],
+  wpn_flamer: [WEAPON.flamer.mid, WEAPON.flamer.hot],
+  wpn_beam: [WEAPON.beam.mid, WEAPON.beam.core],
+  wpn_seeker: [WEAPON.seeker.bright, WEAPON.seeker.core],
+  wpn_spread: [WEAPON.spread.bright, WEAPON.spread.core],
+};
+
+/** Dash count of the L7 focus graze ring. */
+const GRAZE_RING_DASHES = 16;
 
 const PROP_BLUR_FRAMES: readonly SpriteId[] = ['fx_prop_blur_0', 'fx_prop_blur_1', 'fx_prop_blur_2'];
 const AFTERBURNER_FRAMES: readonly SpriteId[] = ['fx_afterburner_0', 'fx_afterburner_1', 'fx_afterburner_2'];
@@ -347,18 +374,6 @@ export const ENEMY_SPLIT_TURRETS: Readonly<Partial<Record<string, SplitTurretSpe
   enemy_citadel_flak_turret: { id: 'enemy_citadel_flak_turret_gun', offsetY: 0 },
 };
 
-function bankSideScale(side: -1 | 1, bank: BankIdx): number {
-  if (bank === 0) return 1;
-  if (side < 0) {
-    if (bank === -2) return 0.72;
-    if (bank === -1) return 0.88;
-    return bank === 2 ? 0.96 : 0.98;
-  }
-  if (bank === 2) return 0.72;
-  if (bank === 1) return 0.88;
-  return bank === -2 ? 0.96 : 0.98;
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Ship wingtip power lights (L3, zero L4 coverage cost)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -380,74 +395,89 @@ interface BankWingPipRow {
   readonly innerR: number;
 }
 
-interface AirframeWingPipSpec {
+interface PlaneWingPipSpec {
   readonly dy: number;
   readonly banks: Readonly<Record<BankIdx, BankWingPipRow>>;
 }
 
-/**
- * Exact per-airframe, per-bank wing pip positions audited against all 40×44 (2×) baked airframes:
- * - Every native 2×2 pixel of every Lv 2–4 pip lands on `alpha === 255` wing art across all 5 banks.
- * - Inner & tip pips sit visually clear of `AIRFRAME_WING_POD_SOCKETS` and symmetric around `x = -0.5` at bank 0.
- */
-const AIRFRAME_WING_PIPS: Readonly<Record<AirframeId, AirframeWingPipSpec>> = {
-  chassis_balanced: {
-    dy: 2,
-    banks: {
-      [-2]: { tipL: -6, tipR: 6, innerL: -3, innerR: 3 },
-      [-1]: { tipL: -7, tipR: 6, innerL: -4, innerR: 3 },
-      [0]: { tipL: -8, tipR: 7, innerL: -4, innerR: 3 },
-      [1]: { tipL: -8, tipR: 6, innerL: -4, innerR: 3 },
-      [2]: { tipL: -8, tipR: 5, innerL: -4, innerR: 2 },
-    },
-  },
-  chassis_interceptor: {
-    dy: 4,
-    banks: {
-      [-2]: { tipL: -4, tipR: 4, innerL: -2, innerR: 2 },
-      [-1]: { tipL: -5, tipR: 4, innerL: -2, innerR: 2 },
-      [0]: { tipL: -5, tipR: 4, innerL: -3, innerR: 2 },
-      [1]: { tipL: -5, tipR: 3, innerL: -3, innerR: 1 },
-      [2]: { tipL: -5, tipR: 3, innerL: -3, innerR: 1 },
-    },
-  },
-  chassis_gunship: {
-    dy: 2,
-    banks: {
-      [-2]: { tipL: -7, tipR: 8, innerL: -3, innerR: 4 },
-      [-1]: { tipL: -8, tipR: 8, innerL: -4, innerR: 4 },
-      [0]: { tipL: -9, tipR: 8, innerL: -5, innerR: 4 },
-      [1]: { tipL: -9, tipR: 7, innerL: -5, innerR: 3 },
-      [2]: { tipL: -9, tipR: 5, innerL: -5, innerR: 2 },
-    },
-  },
-  chassis_phantom: {
-    dy: 5,
-    banks: {
-      [-2]: { tipL: -7, tipR: 8, innerL: -3, innerR: 3 },
-      [-1]: { tipL: -8, tipR: 8, innerL: -4, innerR: 4 },
-      [0]: { tipL: -9, tipR: 8, innerL: -5, innerR: 4 },
-      [1]: { tipL: -9, tipR: 7, innerL: -5, innerR: 3 },
-      [2]: { tipL: -9, tipR: 6, innerL: -4, innerR: 2 },
-    },
-  },
-};
-
 const EMPTY_WINGTIP_PIPS: readonly WingtipPip[] = Object.freeze([]);
 const BANK_INDICES: readonly BankIdx[] = [-2, -1, 0, 1, 2];
-const AIRFRAME_IDS: readonly AirframeId[] = [
-  'chassis_balanced',
-  'chassis_interceptor',
-  'chassis_gunship',
-  'chassis_phantom',
-];
+
+/** True when the full native 2×2 block of logical pixel `(lx, ly)` is opaque hull on a centre-anchored plane mask. */
+function planeMaskSolid(mask: ReturnType<typeof planeBankMask>, lx: number, ly: number, w = 1): boolean {
+  const cx = mask.w >> 1;
+  const cy = mask.h >> 1;
+  for (let k = 0; k < w; k++) {
+    const x0 = cx + (lx + k) * 2;
+    const y0 = cy + ly * 2;
+    if (x0 < 0 || y0 < 0 || x0 + 1 >= mask.w || y0 + 1 >= mask.h) return false;
+    for (let dy = 0; dy < 2; dy++) {
+      for (let dx = 0; dx < 2; dx++) {
+        if (mask.data[(y0 + dy) * mask.w + x0 + dx] !== 1) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Derive per-plane, per-bank wing pip rows straight from the `PLANE_HULLS` bank masks: the pip row is
+ * the widest fully-opaque logical wing row, tips sit on its outermost 2-px-solid columns and inner pips
+ * halfway in (clear of `PLANE_WING_POD_SOCKETS` when the pod shares the row), so every native 2×2 pixel
+ * of every Lv 2–6 pip lands on opaque hull art across all 5 banks.
+ */
+function derivePlaneWingPipSpec(weaponId: WeaponId): PlaneWingPipSpec {
+  const hull = PLANE_HULLS[weaponId];
+  const b0 = planeBankMask(weaponId, 0);
+  const halfH = (hull.size2x[1] >> 2) - 1;
+  let bestDy = 0;
+  let bestSpan = -1;
+  for (let ly = -halfH; ly <= halfH; ly++) {
+    let l = 0;
+    while (planeMaskSolid(b0, l - 1, ly, 2)) l--;
+    let r = -1;
+    while (planeMaskSolid(b0, r + 1, ly, 2)) r++;
+    const span = r - l;
+    if (span > bestSpan) {
+      bestSpan = span;
+      bestDy = ly;
+    }
+  }
+  const pod = PLANE_WING_POD_SOCKETS[weaponId][1];
+  const podShareRow = Math.abs(pod[1] - bestDy) < 2;
+  const banks = {} as Record<BankIdx, BankWingPipRow>;
+  for (const bank of BANK_INDICES) {
+    const m = planeBankMask(weaponId, bank);
+    let tipL = 0;
+    while (planeMaskSolid(m, tipL - 1, bestDy, 2)) tipL--;
+    let tipR = -1;
+    while (planeMaskSolid(m, tipR, bestDy, 2)) tipR++;
+    const podL = Math.round(-Math.abs(pod[0]) * bankSideScale(-1, bank));
+    const podR = Math.round(Math.abs(pod[0]) * bankSideScale(1, bank));
+    const pickInner = (tip: number, side: -1 | 1, podX: number): number => {
+      // Narrow wing rows (Volt Wasp) have no room for a separate inner light: stack it on the tip.
+      if (tipR - tipL < 8) return tip;
+      const target = Math.round(tip * 0.5);
+      for (let d = 0; d <= Math.abs(tip); d++) {
+        for (const c of [target + d, target - d]) {
+          if (side < 0 ? c <= tip + 1 || c > -1 : c >= tip - 1 || c < 1) continue;
+          if (podShareRow && Math.abs(c - podX) <= 1) continue;
+          if (planeMaskSolid(m, side < 0 ? c : c - 1, bestDy, 2)) return c;
+        }
+      }
+      return side < 0 ? Math.min(-1, tip + 1) : Math.max(1, tip - 1);
+    };
+    banks[bank] = { tipL, tipR, innerL: pickInner(tipL, -1, podL), innerR: pickInner(tipR, 1, podR) };
+  }
+  return { dy: bestDy, banks };
+}
 
 type WingtipPipBankTable = Readonly<Record<BankIdx, Readonly<Record<2 | 3 | 4 | 5 | 6, readonly WingtipPip[]>>>>;
 
-function buildWingtipPipTable(): Readonly<Record<AirframeId, WingtipPipBankTable>> {
-  const table = {} as Record<AirframeId, WingtipPipBankTable>;
-  for (const af of AIRFRAME_IDS) {
-    const spec = AIRFRAME_WING_PIPS[af];
+function buildWingtipPipTable(): Readonly<Record<WeaponId, WingtipPipBankTable>> {
+  const table = {} as Record<WeaponId, WingtipPipBankTable>;
+  for (const weaponId of WEAPON_PLANE_ORDER) {
+    const spec = derivePlaneWingPipSpec(weaponId);
     const perBank = {} as Record<BankIdx, Readonly<Record<2 | 3 | 4 | 5 | 6, readonly WingtipPip[]>>>;
     for (const bank of BANK_INDICES) {
       const row = spec.banks[bank];
@@ -484,13 +514,13 @@ function buildWingtipPipTable(): Readonly<Record<AirframeId, WingtipPipBankTable
       ]);
       perBank[bank] = Object.freeze({ 2: lv2, 3: lv3, 4: lv4, 5: lv5, 6: lv6 });
     }
-    table[af] = Object.freeze(perBank);
+    table[weaponId] = Object.freeze(perBank);
   }
   return Object.freeze(table);
 }
 
-/** Module-load precomputed wingtip pip lookup table (zero per-frame allocation). */
-const WINGTIP_PIP_TABLE: Readonly<Record<AirframeId, WingtipPipBankTable>> = buildWingtipPipTable();
+/** Module-load precomputed per-plane wingtip pip lookup table (zero per-frame allocation). */
+const WINGTIP_PIP_TABLE: Readonly<Record<WeaponId, WingtipPipBankTable>> = buildWingtipPipTable();
 
 /**
  * Wingtip energy pips for a weapon level: Lv 1 none, Lv 2 two tip lights, Lv 3 four lights
@@ -500,12 +530,12 @@ const WINGTIP_PIP_TABLE: Readonly<Record<AirframeId, WingtipPipBankTable>> = bui
 export function wingtipPips(
   weaponLevel: number,
   bank: BankIdx = 0,
-  airframeId: AirframeId = 'chassis_balanced',
+  weaponId: WeaponId = 'wpn_flamer',
 ): readonly WingtipPip[] {
   if (weaponLevel <= 1) return EMPTY_WINGTIP_PIPS;
   const tier: 2 | 3 | 4 | 5 | 6 =
     weaponLevel >= 6 ? 6 : weaponLevel === 5 ? 5 : weaponLevel === 4 ? 4 : weaponLevel === 3 ? 3 : 2;
-  return WINGTIP_PIP_TABLE[airframeId][bank][tier];
+  return WINGTIP_PIP_TABLE[weaponId][bank][tier];
 }
 
 /** Socketed wing weapon pod sprite for weapon levels Lv 2..6 (`null` at Lv 1). */
@@ -743,14 +773,17 @@ export function computeCapsuleBeamEndpoints(
   };
 }
 
+/** Escort pod kinds still rendered by v0.7 (only the Point-Defense Drone System Module is live). */
+export type WingmanPodKind = 'flank_turrets' | 'micro_missile' | 'point_defense';
+
 export interface WingmanPodLayout {
-  readonly kind: Exclude<WingmanKind, 'none'>;
+  readonly kind: WingmanPodKind;
   readonly spriteId: SpriteId;
   /** Logical offsets `(dx, dy)` relative to the pilot's anchor. */
   readonly offsets: readonly (readonly [number, number])[];
 }
 
-const WINGMAN_POD_LAYOUTS: Readonly<Record<Exclude<WingmanKind, 'none'>, WingmanPodLayout>> = {
+const WINGMAN_POD_LAYOUTS: Readonly<Record<WingmanPodKind, WingmanPodLayout>> = {
   flank_turrets: {
     kind: 'flank_turrets',
     spriteId: 'drone_flank',
@@ -774,42 +807,15 @@ const WINGMAN_POD_LAYOUTS: Readonly<Record<Exclude<WingmanKind, 'none'>, Wingman
   },
 };
 
+const NO_WINGMAN_PODS: readonly WingmanPodLayout[] = Object.freeze([]);
+const POINT_DEFENSE_PODS: readonly WingmanPodLayout[] = Object.freeze([WINGMAN_POD_LAYOUTS.point_defense]);
+
 /**
- * Resolve all active wingman pod layouts for a pilot (up to 3 simultaneous Swarm Boon pods:
- * `Flank ±15,+8`, `Missiles ±22,+12`, `Point-Defense 0,+16` without overlap, plus legacy module fallback).
+ * Resolve the escort pod layouts for a v0.7 pilot: the `sys_util_point_defense` System Module
+ * (`SYS_FLAG.POINT_DEFENSE_DRONE`) mounts the `drone_point_defense` pod at `0,+16` (zero allocation).
  */
-export function resolvePilotWingmanPods(
-  loadout: Readonly<Pick<PlayerState['loadout'], 'wingmanKind' | 'wingman'>>,
-  boons?: readonly Readonly<ActiveBoonEntry>[],
-): readonly WingmanPodLayout[] {
-  let hasFlank = false;
-  let hasMissile = false;
-  let hasPd = false;
-
-  if (boons && boons.length > 0) {
-    for (let i = 0; i < boons.length; i++) {
-      const id = boons[i]!.boonId;
-      if (id === 'boon_swarm_flank_turrets') hasFlank = true;
-      else if (id === 'boon_swarm_micro_missile') hasMissile = true;
-      else if (id === 'boon_swarm_point_defense') hasPd = true;
-    }
-  }
-
-  if (loadout.wingmanKind === 'flank_turrets') hasFlank = true;
-  else if (loadout.wingmanKind === 'micro_missile') hasMissile = true;
-  else if (loadout.wingmanKind === 'point_defense') hasPd = true;
-  else if (loadout.wingman) {
-    const modId = loadout.wingman.moduleId;
-    if (modId.includes('point_defense')) hasPd = true;
-    else if (modId.includes('micro_missile')) hasMissile = true;
-    else hasFlank = true;
-  }
-
-  const out: WingmanPodLayout[] = [];
-  if (hasFlank) out.push(WINGMAN_POD_LAYOUTS.flank_turrets);
-  if (hasMissile) out.push(WINGMAN_POD_LAYOUTS.micro_missile);
-  if (hasPd) out.push(WINGMAN_POD_LAYOUTS.point_defense);
-  return out;
+export function resolvePilotWingmanPods(p: Readonly<PilotStatsView>): readonly WingmanPodLayout[] {
+  return hasSystemFlag(p, SYS_FLAG.POINT_DEFENSE_DRONE) ? POINT_DEFENSE_PODS : NO_WINGMAN_PODS;
 }
 
 export interface NapalmDecalPlacement {
@@ -906,13 +912,9 @@ function isBossCoreUidRender(boss: Readonly<WorldState['boss']>, uid: number): b
   return uid === boss.coreUid;
 }
 
-/** Active weapon id currently selected by a pilot (handles primary/secondary slot parity with sim `activeWeapon`). */
-export function resolvePilotActiveWeaponId(
-  pilot: Readonly<Pick<PlayerState, 'activeWeaponSlot' | 'loadout'>>,
-): PlayerState['loadout']['primaryWeaponId'] {
-  return pilot.activeWeaponSlot === 0
-    ? pilot.loadout.primaryWeaponId
-    : (pilot.loadout.secondaryWeaponId ?? pilot.loadout.primaryWeaponId);
+/** Weapon-bound aircraft id of a pilot (v0.7: picking the weapon IS picking the plane). */
+export function resolvePilotActiveWeaponId(pilot: Readonly<Pick<PlayerState, 'weaponId'>>): WeaponId {
+  return pilot.weaponId;
 }
 
 /** On-screen Seeker target acquisition bounds matching sim `isEligibleSeekerTarget` (v0.6 §1.4). */
@@ -927,20 +929,23 @@ const FLAMER_DRAGON_CORE_RANGE_PX = FLAMER_DRAGON_CORE_RANGE_FX / FX_SCALE;
 const FLAMER_DRAGON_CORE_RANGE_SQ_FX = FLAMER_DRAGON_CORE_RANGE_FX * FLAMER_DRAGON_CORE_RANGE_FX;
 
 /**
- * Pure v0.6 predicate for `ham2_flamer_dragon_focus` (Point-Blank Dragon Core):
- * static center Flamer shots (`shotClass === 1`, non-wingman, non-shrapnel) carrying
- * `HAMMER_FLAG.FLAMER_DRAGON_FOCUS` within `120 px` (`30_720 Fx`) of `(originX, originY)`
+ * Pure v0.7 predicate for the Dragon Core Overhaul (`wu_flamer_dragon_1`, Point-Blank Dragon Core):
+ * static center Flamer shots (`shotClass === 1`, standard primary, non-interceptor, non-shrapnel) whose
+ * `upgradeMask` carries Dragon Core within `120 px` (`30_720 Fx`) of `(originX, originY)`
  * — strictly distance-gated (zero `focusHeld` requirement).
  */
 export function isFlamerDragonCoreShot(shot: Readonly<PlayerShotSlot>): boolean {
   if (
     !shot.active ||
-    shot.isWingman ||
+    shot.isInterceptor ||
     shot.isShrapnel ||
-    shot.isSuperCrown ||
+    shot.genDepth !== 0 ||
+    isLiveFuse(shot) ||
+    isOrbiter(shot) ||
+    isPlantedAnchor(shot) ||
     shot.weaponId !== 'wpn_flamer' ||
     shot.shotClass !== 1 ||
-    (shot.hammerFlags & HAMMER_FLAG.FLAMER_DRAGON_FOCUS) === 0
+    (shot.upgradeMask & OVERHAUL_BITS.flamerDragonCore) === 0
   ) {
     return false;
   }
@@ -1086,7 +1091,6 @@ export interface RendererVramMetrics {
   readonly atlasVramBytes: number;
   readonly coreAtlasVramBytes: number;
   readonly sectorAtlasVramBytes: number;
-  readonly liveryAtlasVramBytes: number;
   readonly terrainRibbonVramBytes: number;
   readonly renderTargetsVramBytes: number;
   readonly filterFboVramBytes: number;
@@ -1377,7 +1381,6 @@ export class PixiRenderer {
   private readonly bulletPool: SpritePool;
   // L7 (UNFILTERED, UNLIT)
   private readonly hitboxGraphics = new Graphics({ label: 'L7_halo' });
-  private readonly hitboxPool: SpritePool;
   // L8 (UNFILTERED, UNSHAKEN)
   private readonly hudGraphics = new Graphics({ label: 'L8_rings' });
   private readonly hudPool: SpritePool;
@@ -1393,8 +1396,6 @@ export class PixiRenderer {
   private readonly napalmHazardScroll = new Map<number, NapalmHazardTrack>();
   private napalmFrameSeq = 0;
   private readonly placedNapalmScratch: NapalmDecalPlacement[] = [];
-  private readonly pilotLiveries: [LiveryId, LiveryId] = ['livery_crimson', 'livery_amber'];
-  private readonly uploadedLiverySources = new WeakSet<BufferImageSource>();
   private readonly shotRectScratch = { left: 0, top: 0, width: 0, height: 0 };
   private readonly shotSamples: PlayerShotRenderSample[] = [];
   private coverageOverlay = false;
@@ -1425,7 +1426,7 @@ export class PixiRenderer {
   constructor(options: PixiRendererOptions = {}) {
     this.host = options.host ?? null;
     this.customBaked = options.baked ?? null;
-    this.bakedCore = options.baked ?? bakeCoreSprites({ includeNormals: false });
+    this.bakedCore = options.baked ?? bakeCoreAtlasSprites({ includeNormals: false });
     for (const [id, raw] of this.bakedCore) {
       this.baked.set(id, raw);
     }
@@ -1589,8 +1590,6 @@ export class PixiRenderer {
 
     // L7_PlayerHitboxes: L7_halo, hitboxes (UNFILTERED, UNLIT)
     layers.L7_PlayerHitboxes.addChild(this.hitboxGraphics);
-    const l7Hitboxes = addSub(layers.L7_PlayerHitboxes, 'hitboxes');
-    this.hitboxPool = new SpritePool(l7Hitboxes);
 
     // L8_InWorldHUD: L8_rings, callouts, latencyMarker (UNFILTERED, UNSHAKEN)
     layers.L8_InWorldHUD.addChild(this.hudGraphics);
@@ -1762,7 +1761,7 @@ export class PixiRenderer {
       }
     }
 
-    const warmTex = atlas.get('plane_p1_center');
+    const warmTex = atlas.get('plane_flamer_p1_b0');
     const warmShotTex = atlas.get('shot_spread_lv1');
     this.playerShotPool.begin();
     const warmShot = this.playerShotPool.next(warmShotTex);
@@ -1869,11 +1868,6 @@ export class PixiRenderer {
       this.hybridAtlas = null;
     } else {
       const hybrid = createHybridSpriteAtlas(this.bakedCore, { includeNormals: false });
-      hybrid.setLiveryEvictCallback((evicted) => {
-        // Strict PixiJS v8 teardown order: detach only sprites referencing the evicted BufferImageSource
-        // (without resetting `used` mid-frame so an already-drawn co-op pilot never vanishes for 1 frame).
-        this.playerPool.detachTextureSource(evicted.source);
-      });
       const packSectorId = resolveSectorPackId(sectorId);
       const sectorBaked = bakeSectorPack(packSectorId, { includeNormals: false });
       hybrid.mountSectorPack(sectorId, sectorBaked);
@@ -2003,58 +1997,6 @@ export class PixiRenderer {
   /** True iff `WaterFilter` is genuinely attached to `L0b_Water`'s `filters` array (false on detached balanced SwiftShader / retro). */
   get isWaterFilterAttached(): boolean {
     return this.waterFilterAttached;
-  }
-
-  /**
-   * Configure cosmetic Squadron Liveries for P1 and P2 (outside `ResolvedPilotLoadout` & sim hash).
-   * Whenever `needsCoopLiveryContrastTrim(p1, p2)` is true (same livery OR same `colorGroup`),
-   * P2 automatically receives a lazily-baked high-contrast wing-band, dorsal spine & canopy trim.
-   * Never eagerly bakes all 8 liveries; textures are lazily CPU-baked on demand into the LRU-8 cache.
-   */
-  setLiveries(p1: LiveryId, p2: LiveryId): void {
-    const nextP1: LiveryId = isLiveryId(p1) ? p1 : 'livery_crimson';
-    const nextP2: LiveryId = isLiveryId(p2) ? p2 : 'livery_amber';
-    if (this.pilotLiveries[0] === nextP1 && this.pilotLiveries[1] === nextP2) return;
-    this.pilotLiveries[0] = nextP1;
-    this.pilotLiveries[1] = nextP2;
-    this.playerPool.clearTextures();
-  }
-
-  /** Current cosmetic `[p1LiveryId, p2LiveryId]` pair. */
-  getLiveries(): readonly [LiveryId, LiveryId] {
-    return [this.pilotLiveries[0], this.pilotLiveries[1]];
-  }
-
-  /** True when P2 auto-contrast trim is active for the currently selected `[p1, p2]` liveries. */
-  isP2ContrastTrimActive(): boolean {
-    return needsCoopLiveryContrastTrim(this.pilotLiveries[0], this.pilotLiveries[1]);
-  }
-
-  /**
-   * Resolve the live albedo `Texture` for a pilot's airframe & bank angle, using Core Atlas for
-   * default `(p1=crimson, p2=amber)` without contrast trim and lazily baking into `HybridSpriteAtlas`'s
-   * LRU-8 livery cache (`< 300 KB`) for all other combinations.
-   */
-  resolvePilotAirframeTexture(airframeId: AirframeId, pilot: 0 | 1, bankIdx: BankIdx): Texture | null {
-    const atlas = this.atlas;
-    if (!atlas) return null;
-    const liveryId = this.pilotLiveries[pilot];
-    const p2Contrast = pilot === 1 && needsCoopLiveryContrastTrim(this.pilotLiveries[0], this.pilotLiveries[1]);
-    const isDefaultCore =
-      !p2Contrast &&
-      ((pilot === 0 && liveryId === 'livery_crimson') || (pilot === 1 && liveryId === 'livery_amber'));
-    if (isDefaultCore || !this.hybridAtlas) {
-      return atlas.get(airframeSpriteId(airframeId, pilot, bankIdx));
-    }
-    const tex = this.hybridAtlas.getLiveryTexture(airframeId, liveryId, bankIdx, p2Contrast);
-    if (this.runtimeInitSourceHook) {
-      const src = tex.source as BufferImageSource;
-      if (!src.destroyed && !this.uploadedLiverySources.has(src)) {
-        this.uploadedLiverySources.add(src);
-        this.runtimeInitSourceHook(src);
-      }
-    }
-    return tex;
   }
 
   /**
@@ -2630,8 +2572,7 @@ export class PixiRenderer {
         ? computeSourcesVramBytes(this.atlas.pageSources)
         : 0;
     const sectorAtlasVramBytes = this.hybridAtlas ? this.hybridAtlas.sectorVramBytes : 0;
-    const liveryAtlasVramBytes = this.hybridAtlas ? this.hybridAtlas.liveryVramBytes : 0;
-    const atlasVramBytes = coreAtlasVramBytes + sectorAtlasVramBytes + liveryAtlasVramBytes;
+    const atlasVramBytes = coreAtlasVramBytes + sectorAtlasVramBytes;
     const terrainRibbonVramBytes = this.terrainRibbon ? this.terrainRibbon.getVramBytes() : 0;
     const renderTargetsVramBytes =
       (this.playerFireRT ? RENDER_W * RENDER_H * 4 : 0) +
@@ -2703,7 +2644,6 @@ export class PixiRenderer {
       atlasVramBytes,
       coreAtlasVramBytes,
       sectorAtlasVramBytes,
-      liveryAtlasVramBytes,
       terrainRibbonVramBytes,
       renderTargetsVramBytes,
       filterFboVramBytes,
@@ -2880,7 +2820,7 @@ export class PixiRenderer {
     this.drawLivingWaterAndDebris(atlas);
     this.drawFxAndPickups(world, alpha, atlas);
     this.drawEnemyBullets(world, alpha, atlas);
-    this.drawHitboxes(world, alpha, atlas);
+    this.drawHitboxes(world, alpha);
     this.drawHud(frame);
 
     this.updateShaders(world, alpha, shakeXPx, shakeYPx);
@@ -4437,8 +4377,9 @@ export class PixiRenderer {
       this.shipY[p.pilot] = y;
       this.shipDrawn[p.pilot] = true;
       const bank5: BankIdx = pose.overrideActive ? pose.bankIdx : this.vfx.living.pilotBankIndex(p.pilot);
-      const airframeId = p.loadout.airframeId;
-      const id = airframeSpriteId(airframeId, p.pilot, bank5);
+      const weaponId = p.weaponId;
+      // v0.7 weapon-bound plane (`plane_<shortKey>_p{1|2}_<bank>`, fixed P1 Crimson / P2 Amber bake)
+      const id: SpriteId = planeSpriteId(weaponId, p.pilot, bank5);
       const inTakeoff = !pose.overrideActive && takeoff.inTakeoff;
       const unitScale = inTakeoff ? takeoff.playerScale : 1;
       const isInvuln = !pose.overrideActive && !inTakeoff && p.iFrames > 0;
@@ -4446,10 +4387,10 @@ export class PixiRenderer {
       // Under `reducedFlash`, invulnerable pilots use steady readable opacity (0.65) instead of rapid blinking!
       const unitAlpha = isInvuln ? (this.settings.reducedFlash ? 0.65 : blink ? 0.35 : 1) : 1;
 
-      // Up to 3 simultaneous Swarm Boon wingman pods (Flank ±15,+8 · Missiles ±22,+12 · Point-Defense 0,+16)
-      const wingmanLayouts = resolvePilotWingmanPods(p.loadout, p.boons);
+      // Point-Defense Drone escort pod (`sys_util_point_defense`, 0,+16): glows while the drone is armed
+      const wingmanLayouts = resolvePilotWingmanPods(p);
       if (wingmanLayouts.length > 0) {
-        const focusActive = p.droneFocusTicks > 0;
+        const focusActive = p.droneCooldownTicks <= 0;
         const focusPulse = focusActive
           ? this.settings.reducedFlash
             ? 0.5
@@ -4492,43 +4433,31 @@ export class PixiRenderer {
       }
 
       // Jet afterburners render beneath the fuselage nozzle before the hull (boosted on Victory Squat/Mach Climb, warmed up during Takeoff!)
-      const prop = AIRFRAME_PROPULSION[airframeId];
-      if (prop.kind === 'jet' || pose.afterburnerScale > 1.2) {
+      const prop = PLANE_PROPULSION[weaponId];
+      // Afterburner dash (`sys_thruster_afterburner`): every nozzle flares hot for the dash window
+      const abScale = !pose.overrideActive && p.dashTicksRemaining > 0 ? Math.max(1.6, pose.afterburnerScale) : pose.afterburnerScale;
+      if (prop.kind === 'jet' || abScale > 1.2) {
         const jetId = AFTERBURNER_FRAMES[propFrame]!;
-        const offsets = prop.kind === 'jet' ? prop.offsets : ([[0, 14]] as const);
+        const offsets = prop.kind === 'jet' ? prop.offsets : PROP_TAIL_JET_OFFSETS[weaponId];
         const jetTakeoffScaleX = inTakeoff ? 0.65 + 0.35 * takeoff.climbT : 1;
         const jetTakeoffScaleY = inTakeoff ? takeoff.afterburnerScale : 1;
         const jetTakeoffAlpha = inTakeoff ? takeoff.afterburnerAlpha : 1;
         for (const [ox, oy] of offsets) {
           const sx = ox === 0 ? 0 : ox * bankSideScale(ox < 0 ? -1 : 1, bank5);
           const jet = this.place(pool, atlas, jetId, x + sx * unitScale, y + oy * unitScale);
-          if (pose.afterburnerScale !== 1 || inTakeoff) {
+          if (abScale !== 1 || inTakeoff) {
             jet.scale.set(
-              jet.scale.x * Math.min(1.5, pose.afterburnerScale) * jetTakeoffScaleX,
-              jet.scale.y * pose.afterburnerScale * jetTakeoffScaleY,
+              jet.scale.x * Math.min(1.5, abScale) * jetTakeoffScaleX,
+              jet.scale.y * abScale * jetTakeoffScaleY,
             );
           }
           jet.alpha = 0.92 * unitAlpha * jetTakeoffAlpha;
         }
       }
 
-      // 5-angle banked 2× Hangar airframe (lazy LRU-8 Squadron Livery or Core default) + Core Silhouette air shadow
-      const liveryTex = this.resolvePilotAirframeTexture(airframeId, p.pilot, bank5);
-      const s = liveryTex
-        ? (() => {
-            const e = atlas.entry(id);
-            const sp = pool.next(liveryTex);
-            const sc = RENDER_SCALE / this.spritePixelScale(id);
-            sp.anchor.set(e.anchorX, e.anchorY);
-            sp.scale.set(sc * pose.scaleX * unitScale, sc * unitScale);
-            sp.position.set(Math.round(x * RENDER_SCALE), Math.round(y * RENDER_SCALE));
-            return sp;
-          })()
-        : (() => {
-            const sp = this.place(pool, atlas, id, x, y);
-            sp.scale.set(sp.scale.x * pose.scaleX * unitScale, sp.scale.y * unitScale);
-            return sp;
-          })();
+      // 5-angle banked 2× weapon-bound plane (Core Atlas, fixed P1/P2 bake) + Core Silhouette air shadow
+      const s = this.place(pool, atlas, atlas.has(id) ? id : 'plane_flamer_p1_b0', x, y);
+      s.scale.set(s.scale.x * pose.scaleX * unitScale, s.scale.y * unitScale);
       if (unitAlpha < 1) s.alpha = unitAlpha;
       const shTex = this.shadowTexture(id);
       if (shTex && pose.shadowAlpha > 0.01) {
@@ -4549,7 +4478,7 @@ export class PixiRenderer {
       // Socketed wing weapon pods at Lv 2..6 (foreshortened cleanly with roll angle & takeoff scale)
       const podId = wingPodSpriteId(p.weaponLevel);
       if (podId !== null) {
-        const sockets = AIRFRAME_WING_POD_SOCKETS[airframeId];
+        const sockets = PLANE_WING_POD_SOCKETS[weaponId];
         for (const [ox, oy] of sockets) {
           const sx = ox * bankSideScale(ox < 0 ? -1 : 1, bank5) * pose.scaleX * unitScale;
           const pod = this.place(pool, atlas, podId, x + sx, y + oy * unitScale);
@@ -4577,7 +4506,7 @@ export class PixiRenderer {
         pool,
         p.weaponLevel,
         bank5,
-        airframeId,
+        weaponId,
         s.position.x,
         s.position.y,
         unitAlpha,
@@ -4620,14 +4549,14 @@ export class PixiRenderer {
     pool: SpritePool,
     weaponLevel: number,
     bank: BankIdx,
-    airframeId: AirframeId,
+    weaponId: WeaponId,
     xRenderPx: number,
     yRenderPx: number,
     unitAlpha: number,
     scaleX = 1,
     scaleY = 1,
   ): void {
-    const pips = wingtipPips(weaponLevel, bank, airframeId);
+    const pips = wingtipPips(weaponLevel, bank, weaponId);
     if (pips.length === 0) return;
     const pulse = this.settings.reducedFlash ? 0.5 : 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
     const hot = pulse > 0.7;
@@ -4865,6 +4794,7 @@ export class PixiRenderer {
     }
     // Enemy Inferno burn embers (`e.burnTicks > 0`), Beam Resonance halos, and Seeker Volley Overclock lock-reticle brackets on L5.
     this.drawEnemyStatusAndLockFx(world, alpha);
+    this.drawOverhaulPrimitives(world, alpha);
     for (const sp of this.vfx.sparks) {
       if (!sp.active) continue;
       const s = pool.next(Texture.WHITE);
@@ -5002,8 +4932,153 @@ export class PixiRenderer {
   }
 
   /**
-   * L5 per-enemy burn embers (`e.burnTicks > 0`), `ham2_beam_resonance` tightening emerald-gold
-   * target halo rings, and `ham2_seeker_focus_overclock` lime-gold lock-reticle brackets.
+   * v0.7 Overhaul primitives on L5 (zero L4 coverage cost):
+   *  - N2 `ANCHOR` hazards — Napalm Slag pools, Solar Flare anchors, Tesla Pylons (with electric arcs) and
+   *    Breach Beacons — at `<= 40%` alpha with an expanding pulse ring timed to `anchorPulseTimer`.
+   *  - N1 `FUSE` primaries in flight — glowing blinking fuse pips riding the shot (proximity fuses add a
+   *    faint trigger ring).
+   * N3 `ORBIT` satellites render as sprites in the shared L4 composite (`samplePlayerShots`).
+   */
+  private drawOverhaulPrimitives(world: Readonly<WorldState>, alpha: number): void {
+    const g = this.fxGraphics;
+    const reduced = this.settings.reducedFlash;
+    const tick = this.vfx.vfxTick;
+    for (const s of world.pools.playerShots) {
+      if (!s.active) continue;
+      if (isPlantedAnchor(s)) {
+        const ax = Math.round(fx(s.x) * RENDER_SCALE);
+        const ay = Math.round(fx(s.y) * RENDER_SCALE);
+        const r = Math.max(6, fx(s.anchorRadiusFx)) * RENDER_SCALE;
+        const life = s.maxAgeTicks > 0 ? Math.min(1, s.anchorTicksRemaining / Math.min(30, s.maxAgeTicks)) : 1;
+        const fade = Math.max(0.25, life);
+        const [base, hot] = ANCHOR_COLORS[s.weaponId];
+        // Pulse ring: expands to the full damage radius right after each pulse, then fades.
+        const t = s.anchorPulseInterval > 0 ? 1 - s.anchorPulseTimer / s.anchorPulseInterval : 1;
+        const ringR = r * (0.55 + 0.45 * (reduced ? 1 : 1 - t));
+        g.circle(ax, ay, ringR).stroke({ width: RENDER_SCALE, color: hot, alpha: ANCHOR_MAX_ALPHA * (reduced ? 0.6 : 1 - 0.6 * t) * fade });
+        switch (s.weaponId) {
+          case 'wpn_flame': {
+            // Napalm Slag pool: molten disc + bubbling crust ring
+            g.circle(ax, ay, r).fill({ color: base, alpha: 0.22 * fade });
+            g.circle(ax, ay, r * 0.55).fill({ color: hot, alpha: 0.16 * fade });
+            break;
+          }
+          case 'wpn_flamer': {
+            // Solar Flare anchor: corona disc + 4 slowly rotating flare rays
+            g.circle(ax, ay, r * 0.7).fill({ color: base, alpha: 0.2 * fade });
+            const rot = reduced ? 0 : tick * 0.05;
+            for (let k = 0; k < 4; k++) {
+              const ang = rot + k * QUARTER_TURN;
+              g.moveTo(ax + Math.cos(ang) * r * 0.35, ay + Math.sin(ang) * r * 0.35).lineTo(ax + Math.cos(ang) * r, ay + Math.sin(ang) * r);
+            }
+            g.stroke({ width: RENDER_SCALE, color: hot, alpha: ANCHOR_MAX_ALPHA * fade });
+            break;
+          }
+          case 'wpn_beam': {
+            // Tesla Pylon: bright pylon core + 3 jagged electric arcs (deterministic cosmetic jitter)
+            const core = 2 * RENDER_SCALE;
+            g.rect(ax - core, ay - core, core * 2, core * 2).fill({ color: hot, alpha: ANCHOR_MAX_ALPHA * fade });
+            const frame = reduced ? 0 : tick >> 2;
+            for (let k = 0; k < 3; k++) {
+              const ang = ((s.uid * 37 + frame * 53 + k * 341) % 1024) * (TWO_PI / 1024);
+              const ex = ax + Math.cos(ang) * r;
+              const ey = ay + Math.sin(ang) * r;
+              g.moveTo(ax, ay);
+              for (let seg = 1; seg <= 3; seg++) {
+                const f = seg / 4;
+                const jit = (((s.uid + frame + k * 7 + seg * 13) % 5) - 2) * RENDER_SCALE;
+                g.lineTo(ax + (ex - ax) * f - Math.sin(ang) * jit, ay + (ey - ay) * f + Math.cos(ang) * jit);
+              }
+              g.lineTo(ex, ey);
+            }
+            g.stroke({ width: RENDER_SCALE, color: base, alpha: ANCHOR_MAX_ALPHA * fade });
+            break;
+          }
+          case 'wpn_seeker': {
+            // Breach Beacon: strike crosshair + blinking centre light
+            const arm = r * 0.45;
+            g.moveTo(ax - r, ay).lineTo(ax - r + arm, ay).moveTo(ax + r - arm, ay).lineTo(ax + r, ay)
+              .moveTo(ax, ay - r).lineTo(ax, ay - r + arm).moveTo(ax, ay + r - arm).lineTo(ax, ay + r)
+              .stroke({ width: RENDER_SCALE, color: base, alpha: ANCHOR_MAX_ALPHA * fade });
+            const blink = reduced || ((tick >> 3) & 1) === 0;
+            g.circle(ax, ay, 2 * RENDER_SCALE).fill({ color: hot, alpha: (blink ? ANCHOR_MAX_ALPHA : 0.18) * fade });
+            break;
+          }
+          default: {
+            g.circle(ax, ay, r).fill({ color: base, alpha: 0.18 * fade });
+            break;
+          }
+        }
+      } else if (isLiveFuse(s)) {
+        // N1 fuse pip (cluster munitions / MIRV / splitting orbs) riding the in-flight primary: a blinking
+        // DIAMOND (never a square — squares are N2 pylons) with a short burning fuse spark trailing the shot.
+        const px = Math.round(fx(s.x - s.vx * (1 - alpha)) * RENDER_SCALE);
+        const py = Math.round(fx(s.y - s.vy * (1 - alpha)) * RENDER_SCALE);
+        const [, hot] = ANCHOR_COLORS[s.weaponId];
+        const lit = reduced || ((tick + s.uid) & 4) === 0;
+        const pip = RENDER_SCALE;
+        const speed = Math.hypot(s.vx, s.vy);
+        if (speed > 0) {
+          const tail = 4 * RENDER_SCALE;
+          g.moveTo(px, py)
+            .lineTo(Math.round(px - (s.vx / speed) * tail), Math.round(py - (s.vy / speed) * tail))
+            .stroke({ width: RENDER_SCALE, color: hot, alpha: 0.45 });
+        }
+        g.poly([px, py - pip * 1.5, px + pip * 1.5, py, px, py + pip * 1.5, px - pip * 1.5, py]).fill({
+          color: lit ? 0xffffff : hot,
+          alpha: lit ? 0.92 : 0.65,
+        });
+        if ((s.fuseMode & FUSE_MODE.PROXY) !== 0 && s.fuseTriggerRadiusFx > 0) {
+          g.circle(px, py, fx(s.fuseTriggerRadiusFx) * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: hot, alpha: 0.16 });
+        }
+      } else if (isOrbiter(s)) {
+        // N3: remember the widest live orbit per pilot for the dashed ring track drawn below.
+        const k = s.pilot === 1 ? 1 : 0;
+        if (s.orbitRadiusFx > this.orbitTrackFx[k]) {
+          this.orbitTrackFx[k] = s.orbitRadiusFx;
+          this.orbitTrackWeapon[k] = s.weaponId;
+        }
+      }
+    }
+    this.drawOrbitTracks(world, alpha);
+  }
+
+  /** Widest live N3 orbit radius per pilot this frame (`0` = none) + its weapon tint. */
+  private readonly orbitTrackFx: [number, number] = [0, 0];
+  private readonly orbitTrackWeapon: [WeaponId, WeaponId] = ['wpn_spread', 'wpn_spread'];
+
+  /**
+   * N3 `ORBIT` ring track (L5, `<= 22%` alpha, zero L4 cost): a slowly counter-rotating dashed circle around
+   * each pilot that owns live orbiters, so Blade Escort / Thermal Aegis / Wasp Escort / Fire-Ring Whirls read
+   * as a satellite ring distinct from N1 fuse diamonds and N2 hazard zones.
+   */
+  private drawOrbitTracks(world: Readonly<WorldState>, alpha: number): void {
+    const g = this.fxGraphics;
+    const reduced = this.settings.reducedFlash;
+    for (let k = 0; k < 2; k++) {
+      const rFx = this.orbitTrackFx[k]!;
+      this.orbitTrackFx[k] = 0;
+      if (rFx <= 0) continue;
+      const p = world.players[k];
+      if (!p || !isDrawnPilot(p)) continue;
+      const cx = Math.round(fx(p.prevX + (p.x - p.prevX) * alpha) * RENDER_SCALE);
+      const cy = Math.round(fx(p.prevY + (p.y - p.prevY) * alpha) * RENDER_SCALE);
+      const r = fx(rFx) * RENDER_SCALE;
+      const [base] = ANCHOR_COLORS[this.orbitTrackWeapon[k]!];
+      const dashes = 12;
+      const dashArc = TWO_PI / (dashes * 2);
+      const spin = reduced ? 0 : -(this.vfx.vfxTick * 0.015) % TWO_PI;
+      for (let d = 0; d < dashes; d++) {
+        const a0 = spin + d * 2 * dashArc;
+        g.moveTo(cx + Math.cos(a0) * r, cy + Math.sin(a0) * r).arc(cx, cy, r, a0, a0 + dashArc);
+      }
+      g.stroke({ width: RENDER_SCALE, color: base, alpha: 0.22 });
+    }
+  }
+
+  /**
+   * L5 per-enemy burn embers (`e.burnTicks > 0`), beam target-lock resonance tightening emerald-gold
+   * target halo rings, and Seeker Salvo lime-gold lock-reticle brackets.
    */
   private drawEnemyStatusAndLockFx(world: Readonly<WorldState>, alpha: number): void {
     const pool = this.fxPool;
@@ -5042,16 +5117,12 @@ export class PixiRenderer {
       if (!isDrawnPilot(p)) continue;
       const activeWeaponId = resolvePilotActiveWeaponId(p);
 
-      // 2a. `ham2_beam_resonance`: tightening emerald-gold halo rings around locked target (gated on active `wpn_beam`)
-      if (activeWeaponId === 'wpn_beam' && hasActiveHammer(p.hammers, 'wpn_beam', 'ham2_beam_resonance')) {
-        let targetUid = -1;
-        let hits = 0;
-        for (let i = 0; i < p.beamGrazeCooldowns.length; i++) {
-          const entry = p.beamGrazeCooldowns[i]!;
-          if (entry.beamId === PILOT_SENTINEL_ID.BEAM_RESONANCE_TARGET) targetUid = entry.expiresTick;
-          else if (entry.beamId === PILOT_SENTINEL_ID.BEAM_RESONANCE_HITS) hits = entry.expiresTick;
-        }
-        if (targetUid > 0 && hits > 0) {
+      // 2a. Beam target-lock resonance (Harmonic Lock ramp): tightening emerald-gold halo rings around the
+      //     locked target, read straight from the typed v0.7 `beamResonanceTargetUid` / `beamResonanceHits`.
+      if (activeWeaponId === 'wpn_beam' && p.beamResonanceTargetUid > 0 && p.beamResonanceHits > 0) {
+        const targetUid = p.beamResonanceTargetUid;
+        const hits = p.beamResonanceHits;
+        {
           let target: Readonly<EnemySlot> | null = null;
           for (const en of world.pools.enemies) {
             if (en.active && en.hpSub > 0 && en.uid === targetUid) {
@@ -5094,13 +5165,9 @@ export class PixiRenderer {
         }
       }
 
-      // 2b. `ham2_seeker_focus_overclock` (Volley Overclock — passive, zero FOCUS gate):
-      //     pulsing lime-gold lock-reticle brackets on the nearest eligible target (`y >= 36 px`)
-      //     whenever `wpn_seeker` is active and Volley Overclock is owned.
-      if (
-        activeWeaponId === 'wpn_seeker' &&
-        hasActiveHammer(p.hammers, 'wpn_seeker', 'ham2_seeker_focus_overclock')
-      ) {
+      // 2b. High-Agility Salvo telemetry (`wu_seeker_salvo_1+`, passive, zero FOCUS gate):
+      //     pulsing lime-gold lock-reticle brackets on the nearest eligible target (`y >= 36 px`).
+      if (activeWeaponId === 'wpn_seeker' && (p.upgradeMask & OVERHAUL_BITS.seekerSalvo) !== 0) {
         const best = resolveSeekerFocusLockTarget(world, p);
         if (best !== null) {
           const ex = interpEnemyX(best, alpha);
@@ -5472,11 +5539,17 @@ export class PixiRenderer {
   }
 
   // L7 (UNFILTERED, UNLIT) ───────────────────────────────────────────
-  private drawHitboxes(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
-    const pool = this.hitboxPool;
+  /**
+   * Dynamic L7 `Graphics` (IMPLEMENTATION_PLAN_V0.7 §3.2): true-scale hitbox core disc
+   * (`pilotHitboxRadiusFx(p) / 256` = `1.50..2.25 px`) with crisp P1/P2 rim, the 45-tick calibration pulse
+   * (driven by `VfxSystem` on the `status → 'Alive'` edge / `sector_start`, never by `iFrames`), Precision
+   * Dodge Focus corner brackets at `r + 4 px`, dynamic shield rings (`max(13, halfSpanPx + 3)` and `+2` for
+   * the second charge) and the dashed graze ring at `effectiveGrazeRadiusFx(p) / 256` (`16..24 px`).
+   */
+  private drawHitboxes(world: Readonly<WorldState>, alpha: number): void {
     const g = this.hitboxGraphics;
-    pool.begin();
     g.clear();
+    const reduced = this.settings.reducedFlash;
     const dancePoses = this.vfx.victoryDance.sample(world, alpha);
     for (const p of world.players) {
       if (!isDrawnPilot(p)) continue;
@@ -5489,20 +5562,45 @@ export class PixiRenderer {
       const rx = Math.round(lx * RENDER_SCALE);
       const ry = Math.round(ly * RENDER_SCALE);
       const focus = (p.prevInputMask & INPUT_BIT.FOCUS) !== 0;
+      const hull = PLANE_HULLS[p.weaponId];
+
+      // Shield rings sized to the plane's wingspan (2-shield Bulwark / `sys_aegis_cell` adds ring 2 at +2 px).
+      // 1 vs 2 charges must read at a glance: ring 2 is near-full strength and a crisp charge-pip row sits on
+      // the 12 o'clock apex of ring 1 (one pip per held charge, never confused with the graze dashes).
       if (p.shieldCharges > 0) {
-        g.circle(rx, ry, 13 * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.shieldHalo.color, alpha: 0.55 });
+        const ring1 = Math.max(13, hull.halfSpanPx + 3);
+        const shieldCol = RUNTIME_COLORS.shieldHalo.color;
+        g.circle(rx, ry, ring1 * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: shieldCol, alpha: 0.6 });
         if (p.shieldCharges > 1) {
-          g.circle(rx, ry, 15 * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.shieldHalo.color, alpha: 0.3 });
+          g.circle(rx, ry, (ring1 + 2) * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: shieldCol, alpha: 0.42 });
+        }
+        const pips = Math.min(2, p.shieldCharges);
+        const pipY = ry - (ring1 + (pips > 1 ? 2 : 0)) * RENDER_SCALE - RENDER_SCALE;
+        for (let k = 0; k < pips; k++) {
+          const pipX = rx + (pips > 1 ? (k === 0 ? -3 : 1) : -1) * RENDER_SCALE;
+          g.rect(pipX, pipY, 2 * RENDER_SCALE, 2 * RENDER_SCALE).fill({ color: shieldCol, alpha: 0.92 });
         }
       }
+
+      const r = pilotHitboxRadiusFx(p) / FX_SCALE;
+      const rPx = r * RENDER_SCALE;
       if (focus) {
-        const ring = this.place(pool, atlas, 'graze_ring', lx, ly);
-        ring.alpha = 0.58;
-        // Crisp 4-corner Precision Dodge chevron brackets on L7_PlayerHitboxes (unmistakable controller/keyboard dodge cue)
-        const pulse = this.settings.reducedFlash ? 0 : Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 24);
-        const br = Math.round((15 + pulse * 1.2) * RENDER_SCALE);
-        const arm = 4 * RENDER_SCALE;
-        const bAlpha = this.settings.reducedFlash ? 0.72 : 0.86;
+        // Dashed graze ring at the pilot's effective graze radius (Graze Radar widens it)
+        const grazeR = (effectiveGrazeRadiusFx(p) / FX_SCALE) * RENDER_SCALE;
+        // Dark under-track keeps the dashes legible over bright terrain / explosions.
+        g.circle(rx, ry, grazeR).stroke({ width: 2 * RENDER_SCALE, color: HUD.pipOutline, alpha: 0.26 });
+        const dashArc = TWO_PI / (GRAZE_RING_DASHES * 2);
+        const spin = reduced ? 0 : (this.vfx.vfxTick * 0.02) % TWO_PI;
+        for (let k = 0; k < GRAZE_RING_DASHES; k++) {
+          const a0 = spin + k * 2 * dashArc;
+          g.moveTo(rx + Math.cos(a0) * grazeR, ry + Math.sin(a0) * grazeR).arc(rx, ry, grazeR, a0, a0 + dashArc);
+        }
+        g.stroke({ width: RENDER_SCALE, color: HUD.graze, alpha: reduced ? 0.66 : 0.72 });
+
+        // Crisp 4-corner Precision Dodge brackets hugging the true hitbox at `r + 4 px`
+        const br = Math.round((r + 4) * RENDER_SCALE);
+        const arm = 2 * RENDER_SCALE;
+        const bAlpha = reduced ? 0.72 : 0.86;
         const bCol = RUNTIME_COLORS.focusBracket.color;
         g.moveTo(rx - br, ry - br + arm).lineTo(rx - br, ry - br).lineTo(rx - br + arm, ry - br)
           .moveTo(rx + br - arm, ry - br).lineTo(rx + br, ry - br).lineTo(rx + br, ry - br + arm)
@@ -5510,11 +5608,29 @@ export class PixiRenderer {
           .moveTo(rx + br - arm, ry + br).lineTo(rx + br, ry + br).lineTo(rx + br, ry + br - arm)
           .stroke({ width: RENDER_SCALE, color: bCol, alpha: bAlpha });
       }
-      if (focus || this.settings.alwaysShowHitbox) {
-        this.place(pool, atlas, p.pilot === 0 ? 'hitbox_p1' : 'hitbox_p2', lx, ly);
+
+      // 45-tick calibration pulse (respawn / sector start): an expanding rim ring that collapses onto the core
+      const pulse = this.vfx.hitboxCalibrationPulse(p.pilot);
+      if (pulse > 0) {
+        const ringR = rPx + (reduced ? 3 : 2 + 10 * pulse) * RENDER_SCALE;
+        const pulseAlpha = reduced ? 0.6 : 0.35 + 0.55 * pulse;
+        g.circle(rx, ry, ringR).stroke({ width: RENDER_SCALE, color: HUD.hitboxCore, alpha: pulseAlpha });
+        // 4 calibration ticks converging on the true hitbox with the ring (pixel-snapped crosshair)
+        const tIn = Math.round(ringR + RENDER_SCALE);
+        const tOut = tIn + 2 * RENDER_SCALE;
+        g.moveTo(rx - tOut, ry).lineTo(rx - tIn, ry)
+          .moveTo(rx + tIn, ry).lineTo(rx + tOut, ry)
+          .moveTo(rx, ry - tOut).lineTo(rx, ry - tIn)
+          .moveTo(rx, ry + tIn).lineTo(rx, ry + tOut)
+          .stroke({ width: RENDER_SCALE, color: HUD.hitboxCore, alpha: pulseAlpha });
+      }
+
+      if (focus || pulse > 0 || this.settings.alwaysShowHitbox) {
+        const rim = p.pilot === 0 ? HUD.hitboxP1Rim : HUD.hitboxP2Rim;
+        g.circle(rx, ry, rPx + RENDER_SCALE * 0.5).stroke({ width: RENDER_SCALE, color: rim, alpha: 1 });
+        g.circle(rx, ry, rPx).fill({ color: HUD.hitboxCore, alpha: 1 });
       }
     }
-    pool.end();
   }
 
   /** Draw an arcade banner (L5 combat alerts or L8 WARNING!/SECTOR CLEAR) with counter-scrolling chevron tapes & 1×/2× headlines. */
@@ -5688,7 +5804,6 @@ export class PixiRenderer {
     this.fxPool.clearTextures();
     this.l5BannerPool.clearTextures();
     this.bulletPool.clearTextures();
-    this.hitboxPool.clearTextures();
     this.hudPool.clearTextures();
     this.cloudPool.clearTextures();
     this.terrainPool.clearTextures();

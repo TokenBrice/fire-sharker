@@ -2,16 +2,17 @@
  * Fire Sharker v0.3 — Wave 2 WT2A Headless Craft, Palette Law, IoU & Shelf-Atlas Audit.
  *
  * Audits every native 2× sprite from:
- *  - `src/render/sprites/bakery/airframes.ts` (4 Hangar warbirds × P1/P2 × 5 banks + compat + prop/jet/pods/drones)
+ *  - `src/render/sprites/bakery/weaponPlanes.ts` (v0.7: 5 weapon-bound planes × P1/P2 × 5 banks + 12 prop/jet/pod/drone auxiliaries)
  *  - `src/render/sprites/bakery/enemies.ts` (14 ground enemies, 7 air enemies, 3 destructible ordnance)
  *  - `src/render/sprites/bakery/bossS1.ts` (20 Boss S1 Colossus sprites on L2_GroundUnits)
  *  - `src/render/sprites/atlas.ts` (2048×1024 shelf-packer, 1px gutter extrusion, safe single-frame override)
  */
 import { describe, expect, it, vi } from 'vitest';
 import { Assets, BufferImageSource, Rectangle, Texture, type Spritesheet } from 'pixi.js';
-import { LIVERY_ORDER } from '@content/liveries';
+import { PLANE_HULLS } from '@content/planeHulls';
 import { CONTENT_REGISTRY } from '@content/registry';
-import type { AirframeId, EnemyId, LiveryId } from '@content/types';
+import type { EnemyId } from '@content/types';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import { huskKindForEnemyId } from '@render/livingWorld';
 import { ENEMY_SPLIT_TURRETS, ENEMY_SPRITES, SEA_WAKE_ENEMIES } from '@render/renderer';
@@ -41,7 +42,6 @@ import {
   ATLAS_PAGE_W,
   EMISSIVE_PAGE_H,
   EMISSIVE_PAGE_W,
-  LIVERY_CACHE_MAX_ENTRIES,
   SECTOR_ATLAS_PAGE_H,
   SECTOR_ATLAS_PAGE_W,
   SILHOUETTE_PAGE_H,
@@ -55,19 +55,21 @@ import {
   CORE_SPRITE_IDS,
   FALLBACK_TILE_SPRITE_IDS,
   SECTOR_1_SPRITE_IDS,
+  bakeCoreAtlasSprites,
   bakeCoreSprites,
   bakeSectorPack,
 } from '@render/sprites/proceduralBakery';
 import {
-  AIRFRAME_PROPULSION,
-  AIRFRAME_WING_POD_SOCKETS,
   BANK_TRANSFORMS,
-  airframeSpriteId,
-  bakeAirframeLivery2x,
-  bakeAirframeSprites2x,
+  PLANE_AUX_SPRITE_IDS,
+  PLANE_PROPULSION,
+  PLANE_SPRITE_IDS,
+  PLANE_WING_POD_SOCKETS,
+  bakeWeaponPlaneSprites2x,
   bankSideScale,
+  planeSpriteId,
   type BankIdx,
-} from '@render/sprites/bakery/airframes';
+} from '@render/sprites/bakery/weaponPlanes';
 import {
   BOSS_S1_CORE_CENTER_2X,
   BOSS_S1_SCAR_SIZE_2X,
@@ -78,11 +80,11 @@ import {
 import { bakeEnemySprites2x } from '@render/sprites/bakery/enemies';
 import type { BakedSprite2x } from '@render/sprites/bakery/px2x';
 
-const airframeMap = bakeAirframeSprites2x();
+const planeMap = bakeWeaponPlaneSprites2x();
 const enemyMap = bakeEnemySprites2x();
 const bossMap = bakeBossS1Sprites2x();
 
-const allUnitsMap = new Map<string, BakedSprite2x>([...airframeMap, ...enemyMap, ...bossMap]);
+const allUnitsMap = new Map<string, BakedSprite2x>([...planeMap, ...enemyMap, ...bossMap]);
 const allUnits = [...allUnitsMap.values()];
 
 const AUDIT_MATRICES: readonly (readonly [string, ColorMatrix | null])[] = [
@@ -108,6 +110,29 @@ function silhouetteIoU(a: BakedSprite2x, b: BakedSprite2x): number {
     const ob = b.rgba[i * 4 + 3]! > 0;
     if (oa && ob) inter++;
     if (oa || ob) union++;
+  }
+  return union === 0 ? 0 : inter / union;
+}
+
+/** Centre-aligned silhouette IoU for sprites of different canvas sizes (both centre-anchored). */
+function alignedSilhouetteIoU(a: BakedSprite2x, b: BakedSprite2x): number {
+  const w = Math.max(a.width, b.width);
+  const h = Math.max(a.height, b.height);
+  const opaqueAt = (s: BakedSprite2x, x: number, y: number): boolean => {
+    const sx = x - ((w - s.width) >> 1);
+    const sy = y - ((h - s.height) >> 1);
+    if (sx < 0 || sy < 0 || sx >= s.width || sy >= s.height) return false;
+    return s.rgba[(sy * s.width + sx) * 4 + 3]! > 0;
+  };
+  let inter = 0;
+  let union = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const oa = opaqueAt(a, x, y);
+      const ob = opaqueAt(b, x, y);
+      if (oa && ob) inter++;
+      if (oa || ob) union++;
+    }
   }
   return union === 0 ? 0 : inter / union;
 }
@@ -138,45 +163,36 @@ function wingHalfSpan(s: BakedSprite2x, side: 'left' | 'right'): number {
   return maxDist;
 }
 
-describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed Atlas', () => {
+describe('Wave 2 WT2A — Native 2× Weapon-Bound Planes, Enemies, Boss S1 & Shelf-Packed Atlas', () => {
   it('bakes complete manifests with exact 2× dimensions, layers, anchors & determinism', () => {
-    // 1. Airframes: 40 chassis×pilot×bank + 6 compat + 3 prop + 3 afterburner + 3 wing pods + 3 drones = 58
-    expect(airframeMap.size).toBe(58);
-    const chassisIds: readonly AirframeId[] = [
-      'chassis_balanced',
-      'chassis_interceptor',
-      'chassis_gunship',
-      'chassis_phantom',
-    ];
+    // 1. v0.7 weapon-bound planes: 5 planes × P1/P2 × 5 banks = 50 + 12 auxiliaries = 62
+    expect(planeMap.size).toBe(62);
+    expect(PLANE_SPRITE_IDS).toHaveLength(50);
+    expect(PLANE_AUX_SPRITE_IDS).toHaveLength(12);
     const banks: readonly BankIdx[] = [-2, -1, 0, 1, 2];
-    for (const cid of chassisIds) {
-      expect(AIRFRAME_WING_POD_SOCKETS[cid]).toHaveLength(2);
-      expect(AIRFRAME_PROPULSION[cid].offsets.length).toBeGreaterThanOrEqual(1);
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      expect(PLANE_WING_POD_SOCKETS[weaponId]).toHaveLength(2);
+      expect(PLANE_PROPULSION[weaponId].offsets.length).toBeGreaterThanOrEqual(1);
+      const [w2x, h2x] = PLANE_HULLS[weaponId].size2x;
+      expect(w2x).toBeLessThanOrEqual(56);
+      expect(h2x).toBeLessThanOrEqual(56);
       for (const pilot of [0, 1] as const) {
         for (const b of banks) {
-          const id = airframeSpriteId(cid, pilot, b);
-          const sp = airframeMap.get(id);
+          const id = planeSpriteId(weaponId, pilot, b);
+          const sp = planeMap.get(id);
           expect(sp, id).toBeDefined();
-          expect([sp!.width, sp!.height, sp!.pixelScale, sp!.layer], id).toEqual([40, 44, 2, 'L3_AirUnits']);
+          expect([sp!.width, sp!.height, sp!.pixelScale, sp!.layer], id).toEqual([w2x, h2x, 2, 'L3_AirUnits']);
         }
       }
     }
-    // Backward-compatible plane_p{1,2}_{center,left,right} match balanced b0/bm2/bp2 pixel-for-pixel
-    for (const [compat, src] of [
-      ['plane_p1_center', 'airframe_balanced_p1_b0'],
-      ['plane_p1_left', 'airframe_balanced_p1_bm2'],
-      ['plane_p1_right', 'airframe_balanced_p1_bp2'],
-      ['plane_p2_center', 'airframe_balanced_p2_b0'],
-      ['plane_p2_left', 'airframe_balanced_p2_bm2'],
-      ['plane_p2_right', 'airframe_balanced_p2_bp2'],
-    ] as const) {
-      expect(Buffer.from(airframeMap.get(compat)!.rgba).equals(Buffer.from(airframeMap.get(src)!.rgba)), compat).toBe(
-        true,
-      );
+    // Retired legacy compat ids (`plane_p{1,2}_{center,left,right}`, `airframe_*`) are NOT part of the plane bakery.
+    for (const id of planeMap.keys()) {
+      expect(id.startsWith('airframe_'), id).toBe(false);
+      expect(/^plane_p[12]_/.test(id), id).toBe(false);
     }
 
     // Auxiliary propulsion, wing pods & 2× wingman drones
-    const expectedAirframeAux: Readonly<Record<string, readonly [number, number]>> = {
+    const expectedPlaneAux: Readonly<Record<string, readonly [number, number]>> = {
       fx_prop_blur_0: [16, 4],
       fx_prop_blur_1: [16, 4],
       fx_prop_blur_2: [16, 4],
@@ -190,8 +206,8 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
       drone_micro_missile: [20, 20],
       drone_point_defense: [20, 20],
     };
-    for (const [id, [w, h]] of Object.entries(expectedAirframeAux)) {
-      const sp = airframeMap.get(id);
+    for (const [id, [w, h]] of Object.entries(expectedPlaneAux)) {
+      const sp = planeMap.get(id);
       expect(sp, id).toBeDefined();
       expect([sp!.width, sp!.height, sp!.pixelScale, sp!.layer], id).toEqual([w, h, 2, 'L3_AirUnits']);
     }
@@ -269,9 +285,9 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
       expect([sp!.width, sp!.height, sp!.pixelScale, sp!.layer], id).toEqual([w, h, 2, 'L2_GroundUnits']);
     }
 
-    // Determinism & buffer integrity across all 101 sprites
+    // Determinism & buffer integrity across all 106 sprites
     const again = new Map<string, BakedSprite2x>([
-      ...bakeAirframeSprites2x(),
+      ...bakeWeaponPlaneSprites2x(),
       ...bakeEnemySprites2x(),
       ...bakeBossS1Sprites2x(),
     ]);
@@ -308,40 +324,41 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     }
   });
 
-  it('guarantees distinct silhouettes (pairwise IoU < 0.70) across all 4 Hangar airframes (b0) and foreshortened banking', () => {
-    const chassisIds: readonly AirframeId[] = [
-      'chassis_balanced',
-      'chassis_interceptor',
-      'chassis_gunship',
-      'chassis_phantom',
-    ];
+  it('guarantees distinct silhouettes (centre-aligned pairwise IoU < 0.70) across all 5 weapon-bound planes (b0) and foreshortened banking', () => {
     for (const pilot of [0, 1] as const) {
-      for (let i = 0; i < chassisIds.length; i++) {
-        for (let j = i + 1; j < chassisIds.length; j++) {
-          const a = airframeMap.get(airframeSpriteId(chassisIds[i]!, pilot, 0))!;
-          const b = airframeMap.get(airframeSpriteId(chassisIds[j]!, pilot, 0))!;
-          const iou = silhouetteIoU(a, b);
+      for (let i = 0; i < WEAPON_PLANE_ORDER.length; i++) {
+        for (let j = i + 1; j < WEAPON_PLANE_ORDER.length; j++) {
+          const a = planeMap.get(planeSpriteId(WEAPON_PLANE_ORDER[i]!, pilot, 0))!;
+          const b = planeMap.get(planeSpriteId(WEAPON_PLANE_ORDER[j]!, pilot, 0))!;
+          const iou = alignedSilhouetteIoU(a, b);
           expect(iou, `IoU(${a.id}, ${b.id}) = ${iou.toFixed(3)}`).toBeLessThan(0.7);
         }
       }
     }
 
+    // Identical P1/P2 alpha masks (silhouette dedup) on every plane & bank
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      for (const b of [-2, -1, 0, 1, 2] as const) {
+        const p1 = planeMap.get(planeSpriteId(weaponId, 0, b))!;
+        const p2 = planeMap.get(planeSpriteId(weaponId, 1, b))!;
+        expect(silhouetteIoU(p1, p2), `${weaponId} b${b} P1/P2 mask`).toBe(1);
+      }
+    }
+
     // Banking foreshortening check: bm2 narrows left wing, bp2 narrows right wing
-    for (const cid of chassisIds) {
-      const b0 = airframeMap.get(airframeSpriteId(cid, 0, 0))!;
-      const bm2 = airframeMap.get(airframeSpriteId(cid, 0, -2))!;
-      const bp2 = airframeMap.get(airframeSpriteId(cid, 0, 2))!;
-      expect(wingHalfSpan(bm2, 'left'), `${cid} bm2 left foreshorten`).toBeLessThan(wingHalfSpan(b0, 'left'));
-      expect(wingHalfSpan(bp2, 'right'), `${cid} bp2 right foreshorten`).toBeLessThan(wingHalfSpan(b0, 'right'));
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const b0 = planeMap.get(planeSpriteId(weaponId, 0, 0))!;
+      const bm2 = planeMap.get(planeSpriteId(weaponId, 0, -2))!;
+      const bp2 = planeMap.get(planeSpriteId(weaponId, 0, 2))!;
+      expect(wingHalfSpan(bm2, 'left'), `${weaponId} bm2 left foreshorten`).toBeLessThan(wingHalfSpan(b0, 'left'));
+      expect(wingHalfSpan(bp2, 'right'), `${weaponId} bp2 right foreshorten`).toBeLessThan(wingHalfSpan(b0, 'right'));
     }
   });
 
-  it('passes anti-flatness craft gate (>= 4 brightness steps AND >= 0.12 value delta) on every 2× airframe, enemy, and Boss hull', () => {
+  it('passes anti-flatness craft gate (>= 4 brightness steps AND >= 0.12 value delta) on every 2× plane, enemy, and Boss hull', () => {
     const craftSprites: BakedSprite2x[] = [
-      // All 40 airframes + 6 compat + 2 drones
-      ...[...airframeMap.values()].filter(
-        (s) => s.id.startsWith('airframe_') || s.id.startsWith('plane_') || s.id.startsWith('drone_'),
-      ),
+      // All 50 weapon-bound planes + 3 drones
+      ...[...planeMap.values()].filter((s) => s.id.startsWith('plane_') || s.id.startsWith('drone_')),
       // All 24 enemies & ordnance
       ...enemyMap.values(),
       // Boss hull, treads, wreck, turrets, core bay, shutters, compat cores
@@ -387,10 +404,6 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     };
 
     for (const id of [
-      'airframe_balanced_p1_b0',
-      'airframe_interceptor_p2_b0',
-      'airframe_gunship_p1_b0',
-      'airframe_phantom_p2_b0',
       'fx_afterburner_1',
       'wing_pod_lv4',
       'drone_flank',
@@ -406,7 +419,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     }
 
     // Check normal map has non-default tangent vectors on shaded units
-    for (const id of ['airframe_balanced_p1_b0', 'enemy_tank_heavy', 'boss_s1_hull', 'boss_s1_turret_fl']) {
+    for (const id of ['plane_flame_p1_b0', 'plane_beam_p2_b0', 'enemy_tank_heavy', 'boss_s1_hull', 'boss_s1_turret_fl']) {
       const sp = allUnitsMap.get(id)!;
       expect(sp.normalRgba, `${id} normalRgba`).toBeDefined();
       let varied = 0;
@@ -433,8 +446,8 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     }
 
     // Verify paired textures, pixelScale, and >= 1px non-overlapping gutters on shared page
-    const targetId = 'airframe_balanced_p1_b0' as SpriteId;
-    const siblingId = 'airframe_gunship_p1_b0' as SpriteId;
+    const targetId = 'plane_flame_p1_b0' as SpriteId;
+    const siblingId = 'plane_spread_p1_b0' as SpriteId;
     const bossId = 'boss_s1_hull' as SpriteId;
 
     const targetBefore = atlas.entry(targetId);
@@ -552,10 +565,10 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
 
   it('preserves ownsSource: false external Textures/sources via atlas-local wrappers and destroys shared ownsSource: true sources cleanly', async () => {
     const atlas = createPixiAtlas(allUnitsMap);
-    const idA = 'airframe_balanced_p1_b0' as SpriteId;
-    const idB = 'airframe_gunship_p1_b0' as SpriteId;
-    const idC = 'airframe_interceptor_p1_b0' as SpriteId;
-    const idD = 'airframe_phantom_p1_b0' as SpriteId;
+    const idA = 'plane_flame_p1_b0' as SpriteId;
+    const idB = 'plane_spread_p1_b0' as SpriteId;
+    const idC = 'plane_beam_p1_b0' as SpriteId;
+    const idD = 'plane_seeker_p1_b0' as SpriteId;
 
     // 1. ownsSource: false wraps incoming Textures so override() and destroy() NEVER destroy external Textures or sources
     const extSrc = new BufferImageSource({
@@ -691,23 +704,18 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     extNormSrc.destroy();
   });
 
-  it('aligns propulsion offsets onto opaque b0 nacelle/nozzle pixels, keeps Gunship nacelles symmetric & twin props non-overlapping, and keeps Boss hull outer track cutouts transparent', () => {
+  it('aligns propulsion offsets onto opaque b0 nacelle/nozzle pixels, keeps every plane b0 mirror-symmetric & Bulwark twin props non-overlapping, and keeps Boss hull outer track cutouts transparent', () => {
     // 1. Exported BANK_TRANSFORMS & bankSideScale stay consistent
     expect(bankSideScale(-1, 0)).toBe(1);
     expect(bankSideScale(1, 0)).toBe(1);
     expect(bankSideScale(-1, -2)).toBe(BANK_TRANSFORMS[-2].leftScale);
     expect(bankSideScale(1, 2)).toBe(BANK_TRANSFORMS[2].rightScale);
 
-    // 2. Every airframe's propulsion offset lands on or adjacent to (<= 1px) opaque pixels on b0
-    const chassisIds: readonly AirframeId[] = [
-      'chassis_balanced',
-      'chassis_interceptor',
-      'chassis_gunship',
-      'chassis_phantom',
-    ];
-    for (const cid of chassisIds) {
-      const b0 = airframeMap.get(airframeSpriteId(cid, 0, 0))!;
-      const spec = AIRFRAME_PROPULSION[cid];
+    // 2. Every plane's propulsion offset lands on or adjacent to (<= 1px) opaque pixels on b0
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const b0 = planeMap.get(planeSpriteId(weaponId, 0, 0))!;
+      const spec = PLANE_PROPULSION[weaponId];
+      expect(spec.kind).toBe(PLANE_HULLS[weaponId].propulsion.kind);
       for (const [ox, oy] of spec.offsets) {
         const px = Math.round(b0.width * b0.anchorX - 0.5 + ox * b0.pixelScale);
         const py = Math.round(b0.height * b0.anchorY - 0.5 + oy * b0.pixelScale);
@@ -721,36 +729,32 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
             }
           }
         }
-        expect(hits, `${cid} propulsion offset [${ox}, ${oy}] -> (${px}, ${py})`).toBeGreaterThan(0);
+        expect(hits, `${weaponId} propulsion offset [${ox}, ${oy}] -> (${px}, ${py})`).toBeGreaterThan(0);
       }
     }
 
-    // 3. Gunship twin nacelles & nose bay on b0 are strictly symmetric around CX = 19.5 (x vs 39 - x)
-    const gunshipB0 = airframeMap.get('airframe_gunship_p1_b0')!;
-    for (let y = 9; y <= 16; y++) {
-      for (let x = 0; x < 20; x++) {
-        const aL = gunshipB0.rgba[(y * gunshipB0.width + x) * 4 + 3]! > 0;
-        const aR = gunshipB0.rgba[(y * gunshipB0.width + (39 - x)) * 4 + 3]! > 0;
-        expect(aL, `gunship forward symmetry at (${x}, ${y}) vs (${39 - x}, ${y})`).toBe(aR);
-      }
-    }
-    for (let y = 9; y <= 29; y++) {
-      for (let x = 8; x <= 13; x++) {
-        const aL = gunshipB0.rgba[(y * gunshipB0.width + x) * 4 + 3]! > 0;
-        const aR = gunshipB0.rgba[(y * gunshipB0.width + (39 - x)) * 4 + 3]! > 0;
-        expect(aL, `gunship nacelle body symmetry at (${x}, ${y}) vs (${39 - x}, ${y})`).toBe(aR);
+    // 3. Every plane's b0 alpha mask is an exact left/right mirror (x vs width - 1 - x)
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const b0 = planeMap.get(planeSpriteId(weaponId, 0, 0))!;
+      for (let y = 0; y < b0.height; y++) {
+        for (let x = 0; x < b0.width >> 1; x++) {
+          const aL = b0.rgba[(y * b0.width + x) * 4 + 3]! > 0;
+          const aR = b0.rgba[(y * b0.width + (b0.width - 1 - x)) * 4 + 3]! > 0;
+          expect(aL, `${weaponId} b0 symmetry at (${x}, ${y})`).toBe(aR);
+        }
       }
     }
 
-    // 4. Twin 16×4 prop discs on chassis_gunship have ZERO horizontal overlap and stay inside 39px wingspan
-    const prop = airframeMap.get('fx_prop_blur_0')!;
+    // 4. Twin 16×4 prop discs on the HG-9 Torch Bulwark (`wpn_flame`) have ZERO horizontal overlap and stay inside its wingspan
+    const prop = planeMap.get('fx_prop_blur_0')!;
     expect([prop.width, prop.height]).toEqual([16, 4]);
-    const [leftOff, rightOff] = AIRFRAME_PROPULSION.chassis_gunship.offsets;
+    expect(PLANE_PROPULSION.wpn_flame.kind).toBe('prop');
+    const [leftOff, rightOff] = PLANE_PROPULSION.wpn_flame.offsets;
     const leftCenter2x = leftOff![0] * 2;
     const rightCenter2x = rightOff![0] * 2;
     const halfPropW = prop.width * 0.5;
     expect(leftCenter2x + halfPropW).toBeLessThan(rightCenter2x - halfPropW); // clean gap, zero overlap!
-    expect(rightCenter2x + halfPropW - (leftCenter2x - halfPropW)).toBeLessThanOrEqual(39);
+    expect(rightCenter2x + halfPropW - (leftCenter2x - halfPropW)).toBeLessThanOrEqual(PLANE_HULLS.wpn_flame.size2x[0]);
 
     // 5. Boss Colossus hull leaves outer track cutouts (x = 0..31 and x = 200..231) 100% transparent,
     //    while tight-cropped 34×144 treads sit cleanly underneath at BOSS_S1_VISUAL_SPEC offsets (±49.5, 0) mirrored.
@@ -816,7 +820,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     expect(coldBakeCpuMs, `cold bakeCoreSprites CPU ${coldBakeCpuMs.toFixed(1)} ms`).toBeLessThan(650);
     expect(warmBakeCpuMs, `warm bakeCoreSprites CPU ${warmBakeCpuMs.toFixed(1)} ms`).toBeLessThan(150);
     expect(coreBaked.size).toBe(CORE_SPRITE_IDS.length);
-    // v0.5 high-tier airframe wing pods live in Core at exact 8×12 / 10×14 with 0 silhouette VRAM
+    // v0.5 high-tier wing pods live in Core at exact 8×12 / 10×14 with 0 silhouette VRAM
     expect([coreBaked.get('wing_pod_lv5')?.width, coreBaked.get('wing_pod_lv5')?.height]).toEqual([8, 12]);
     expect([coreBaked.get('wing_pod_lv6')?.width, coreBaked.get('wing_pod_lv6')?.height]).toEqual([10, 14]);
     for (const tileId of FALLBACK_TILE_SPRITE_IDS) {
@@ -827,13 +831,16 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     }
 
     // Opt-in includeNormals: true still produces varied normal maps for unit audits
-    const coreWithNormals = bakeCoreSprites({ includeNormals: true });
-    expect(coreWithNormals.get('airframe_balanced_p1_b0')?.normalRgba).toBeDefined();
+    const coreWithNormals = bakeCoreAtlasSprites({ includeNormals: true });
+    expect(coreWithNormals.get('plane_flame_p1_b0')?.normalRgba).toBeDefined();
     const s1WithNormals = bakeSectorPack('sec_1_emerald_foothills', { includeNormals: true });
     expect(s1WithNormals.get('boss_s1_hull')?.normalRgba).toBeDefined();
 
-    // Runtime Hybrid Atlas + Sector 1 Pack
-    const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+    // Runtime Hybrid Atlas (v0.7 coexistence manifest: Core + 50 weapon-bound planes) + Sector 1 Pack
+    const runtimeCore = bakeCoreAtlasSprites({ includeNormals: false });
+    expect(runtimeCore.size).toBe(CORE_SPRITE_IDS.length + 50);
+    for (const sp of runtimeCore.values()) expect(sp.normalRgba, `${sp.id} runtime normal omitted`).toBeUndefined();
+    const hybrid = createHybridSpriteAtlas(runtimeCore, { includeNormals: false });
     const s1Baked = bakeSectorPack('sec_1_emerald_foothills', { includeNormals: false });
     expect(s1Baked.size).toBe(SECTOR_1_SPRITE_IDS.length);
     for (const sp of s1Baked.values()) {
@@ -867,13 +874,11 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     ]);
     expect(sectorSources.filter((s) => s.label.includes('normal'))).toHaveLength(0);
 
-    // P1/P2 airframe silhouette deduplication shares exact silhouette frame rects
-    const p1Sil = hybrid.silhouette('airframe_balanced_p1_b0');
-    const p2Sil = hybrid.silhouette('airframe_balanced_p2_b0');
-    const compatP1Sil = hybrid.silhouette('plane_p1_center');
+    // P1/P2 plane silhouette deduplication shares exact silhouette frame rects
+    const p1Sil = hybrid.silhouette('plane_flame_p1_b0');
+    const p2Sil = hybrid.silhouette('plane_flame_p2_b0');
     expect(p1Sil).not.toBeNull();
     expect(p2Sil).not.toBeNull();
-    expect(compatP1Sil).not.toBeNull();
     expect(p1Sil!.source).toBe(p2Sil!.source);
     expect([p1Sil!.frame.x, p1Sil!.frame.y, p1Sil!.frame.width, p1Sil!.frame.height]).toEqual([
       p2Sil!.frame.x,
@@ -881,7 +886,6 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
       p2Sil!.frame.width,
       p2Sil!.frame.height,
     ]);
-    expect([p1Sil!.frame.x, p1Sil!.frame.y]).toEqual([compatP1Sil!.frame.x, compatP1Sil!.frame.y]);
     expect(hybrid.coreSilhouetteUniqueCount).toBeLessThan(hybrid.coreSilhouetteSpriteCount);
     // v0.5 gate: wing_pod_lv5 & wing_pod_lv6 are excluded from the Silhouette Atlas (0 B silhouette VRAM)
     expect(hybrid.has('wing_pod_lv5')).toBe(true);
@@ -892,7 +896,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     // Runtime emissive sheet only packs active runtime emissive entries (boss_s1_core_bay / boss_s1_core_exposed)
     expect(hybrid.entry('boss_s1_core_bay').emissiveTexture).not.toBeNull();
     expect(hybrid.entry('boss_s1_core_exposed').emissiveTexture).not.toBeNull();
-    expect(hybrid.entry('airframe_balanced_p1_b0').emissiveTexture).toBeNull();
+    expect(hybrid.entry('plane_flame_p1_b0').emissiveTexture).toBeNull();
 
     // Sprite/Atlas VRAM <= 10 MB (exact 8.25 MB = 8,650,752 bytes)
     expect(hybrid.coreVramBytes).toBe(5 * 1024 * 1024);
@@ -905,93 +909,62 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     for (const src of sectorSources) expect(src.destroyed, src.label).toBe(true);
     for (const src of coreSources) expect(src.destroyed, src.label).toBe(false);
     expect(hybrid.has('boss_s1_hull')).toBe(false);
-    expect(hybrid.has('airframe_balanced_p1_b0')).toBe(true);
+    expect(hybrid.has('plane_flame_p1_b0')).toBe(true);
     expect(hybrid.sectorVramBytes).toBe(0);
 
     hybrid.destroy();
     for (const src of coreSources) expect(src.destroyed, src.label).toBe(true);
   });
 
-  it('WT2B Lazy 8-Livery Bakery & LRU-8 GPU Cache: < 5 ms bake, < 300 KB VRAM, Core Silhouette reuse & strict eviction teardown', () => {
-    const coreBaked = bakeCoreSprites({ includeNormals: false });
+  it('v0.7 Wave 3.3 contracted Core Atlas: 50 weapon-bound planes at exact 5.00 MB (576/1024 Albedo, 298/512 Silhouette, 53 shapes), zero livery LRU cache', () => {
+    const coreBaked = bakeCoreAtlasSprites({ includeNormals: false });
     const s1Baked = bakeSectorPack('sec_1_emerald_foothills', { includeNormals: false });
     const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
-    hybrid.mountSectorPack('sec_1_emerald_foothills', s1Baked);
+    try {
+      // The retired LRU-8 livery cache API is gone from the runtime atlas (planes bake P1 Crimson / P2 Amber into Core).
+      for (const retired of ['liveryCacheSize', 'liveryVramBytes', 'liveryCacheMaxEntries', 'getLiveryTexture', 'getLiveryGpuSources', 'setLiveryEvictCallback']) {
+        expect(retired in hybrid, `retired HybridSpriteAtlas.${retired}`).toBe(false);
+      }
 
-    // Startup: 0 lazy liveries eagerly baked!
-    expect(hybrid.liveryCacheSize).toBe(0);
-    expect(hybrid.liveryVramBytes).toBe(0);
-    expect(hybrid.liveryCacheMaxEntries).toBe(LIVERY_CACHE_MAX_ENTRIES);
-    expect(LIVERY_CACHE_MAX_ENTRIES).toBe(8);
+      // Exact 5.00 MB Core: 1 Albedo 1024² + 1 Silhouette 512², shelf cursors 576/1024 & 298/512, 53 unique shapes.
+      expect(coreBaked.size).toBe(272);
+      const coreSources = hybrid.getCoreGpuSources();
+      expect(coreSources.filter((s) => s.label.includes('albedo')).map((s) => [s.width, s.height])).toEqual([[1024, 1024]]);
+      expect(coreSources.filter((s) => s.label.includes('silhouette')).map((s) => [s.width, s.height])).toEqual([
+        [SILHOUETTE_PAGE_W, SILHOUETTE_PAGE_H],
+      ]);
+      expect(hybrid.coreVramBytes).toBe(5 * 1024 * 1024);
+      const ids = [...coreBaked.keys()];
+      let albedoCursorY = 0;
+      for (const id of ids) {
+        const f = hybrid.entry(id).texture.frame;
+        albedoCursorY = Math.max(albedoCursorY, f.y + f.height + ATLAS_GUTTER_PX);
+      }
+      let silCursorY = 0;
+      for (const id of ids) {
+        const f = hybrid.silhouette(id)?.frame;
+        if (f) silCursorY = Math.max(silCursorY, f.y + f.height + ATLAS_GUTTER_PX);
+      }
+      expect(albedoCursorY).toBe(576);
+      expect(silCursorY).toBe(298);
+      expect(hybrid.coreSilhouetteUniqueCount).toBe(53);
 
-    // Warm JIT once on bakeAirframeLivery2x, then time a single lazy 5-bank CPU bake (< 5 ms)
-    bakeAirframeLivery2x('chassis_balanced', 'livery_cobalt', false, { includeNormals: false });
-    const cpu0 = process.cpuUsage();
-    const lazyFrames = bakeAirframeLivery2x('chassis_interceptor', 'livery_otakebi_gold', true, {
-      includeNormals: false,
-    });
-    const cpuDelta = process.cpuUsage(cpu0);
-    const lazyCpuMs = (cpuDelta.user + cpuDelta.system) / 1000;
-    expect(lazyCpuMs).toBeLessThan(5);
-    for (const bank of [-2, -1, 0, 1, 2] as const) {
-      expect([lazyFrames[bank].width, lazyFrames[bank].height]).toEqual([40, 44]);
-      expect(lazyFrames[bank].normalRgba).toBeUndefined();
-    }
+      // Every plane (P1 + P2, all banks) shares one silhouette shape per weapon × bank (25 shapes for 50 sprites).
+      const planeShapes = new Set<string>();
+      for (const id of PLANE_SPRITE_IDS) {
+        const sil = hybrid.silhouette(id);
+        expect(sil, `${id} silhouette`).not.toBeNull();
+        planeShapes.add(`${sil!.frame.x},${sil!.frame.y}`);
+      }
+      expect(planeShapes.size).toBe(25);
+      expect(hybrid.silhouette('drone_micro_missile')).not.toBeNull();
 
-    // Track eviction callback ordering: callback MUST fire BEFORE evicted BufferImageSource is destroyed!
-    const evictedEvents: Array<{ key: string; destroyedAtCallback: boolean; source: BufferImageSource }> = [];
-    hybrid.setLiveryEvictCallback((info) => {
-      evictedEvents.push({
-        key: info.key,
-        destroyedAtCallback: info.source.destroyed,
-        source: info.source,
-      });
-    });
-
-    // Populate all 8 LRU slots across the 8 Squadron Liveries
-    const entrySources = new Map<LiveryId, BufferImageSource>();
-    for (const liv of LIVERY_ORDER) {
-      const tex = hybrid.getLiveryTexture('chassis_balanced', liv, 0, false);
-      expect(tex.destroyed).toBe(false);
-      expect([tex.frame.width, tex.frame.height]).toEqual([40, 44]);
-      entrySources.set(liv, tex.source as BufferImageSource);
-    }
-    expect(hybrid.liveryCacheSize).toBe(8);
-    expect(evictedEvents).toHaveLength(0);
-    // Strict < 300 KB total LRU-8 VRAM & total Sprite/Atlas VRAM <= 10 MB!
-    expect(hybrid.liveryVramBytes).toBeGreaterThan(0);
-    expect(hybrid.liveryVramBytes).toBeLessThan(300 * 1024);
-    expect(hybrid.liveryVramBytes).toBeLessThan(300_000);
-    expect(hybrid.atlasVramBytes).toBeLessThanOrEqual(10 * 1024 * 1024);
-
-    // Core Silhouette reuse: zero extra silhouette sources created; shadows reuse Core Silhouette frames
-    const silCountBefore = hybrid.getCoreGpuSources().filter((s) => s.label.includes('silhouette')).length;
-    expect(silCountBefore).toBe(1);
-    expect(hybrid.silhouette(airframeSpriteId('chassis_balanced', 0, 0))).not.toBeNull();
-    expect(hybrid.silhouette('drone_micro_missile')).not.toBeNull();
-
-    // Refresh LRU order of the 1st livery (`livery_crimson`) so the 2nd (`livery_amber`) becomes LRU!
-    const refreshed = hybrid.getLiveryTexture('chassis_balanced', 'livery_crimson', 2, false);
-    expect(refreshed.source).toBe(entrySources.get('livery_crimson'));
-    expect(evictedEvents).toHaveLength(0);
-
-    // Inserting a 9th distinct entry (P2 contrast trim) MUST evict `livery_amber` strictly in teardown order
-    const ninthTex = hybrid.getLiveryTexture('chassis_balanced', 'livery_crimson', 0, true);
-    expect(ninthTex.destroyed).toBe(false);
-    expect(hybrid.liveryCacheSize).toBe(8);
-    expect(hybrid.liveryVramBytes).toBeLessThan(300 * 1024);
-    expect(evictedEvents).toHaveLength(1);
-    expect(evictedEvents[0]!.key).toBe('chassis_balanced|livery_amber|std');
-    expect(evictedEvents[0]!.destroyedAtCallback).toBe(false);
-    expect(evictedEvents[0]!.source.destroyed).toBe(true);
-    expect(entrySources.get('livery_crimson')!.destroyed).toBe(false);
-
-    // Destroying hybrid atlas cleans up every remaining livery BufferImageSource
-    const remainingLiverySources = hybrid.getLiveryGpuSources();
-    expect(remainingLiverySources).toHaveLength(8);
-    hybrid.destroy();
-    for (const src of remainingLiverySources) {
-      expect(src.destroyed, src.label).toBe(true);
+      // Core + Sector 1 stays strictly <= 10 MB Sprite/Atlas VRAM (exact 8.25 MB).
+      hybrid.mountSectorPack('sec_1_emerald_foothills', s1Baked);
+      expect(hybrid.atlasVramBytes).toBe(8_650_752);
+      expect(hybrid.atlasVramBytes).toBeLessThanOrEqual(10 * 1024 * 1024);
+    } finally {
+      hybrid.destroy();
     }
   });
 

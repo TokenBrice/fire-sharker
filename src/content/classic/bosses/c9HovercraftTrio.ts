@@ -20,7 +20,7 @@ export const BOSS_C9_HOVERCRAFT_TRIO: BossDef = classicBoss({
   extendOnDefeat: false,
   motion: { kind: 'twin_orbit', amplitudeFx: 6_144, periodTicks: 600, separationFx: 0 },
   hoverYPx: 100,
-  salvageReward: 22,
+  scoreReward: 22,
   // Contact box hugs the free-standing command oval only (escorts are separate hovercraft).
   hullHalfWPx: 42,
   hullHalfHPx: 52,

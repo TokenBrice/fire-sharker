@@ -24,8 +24,8 @@ import { CLASSIC_STAGE_META } from '@content/classic';
 import { CLASSIC_BOSSES, type ClassicBossId } from '@content/classic/classicBosses';
 import { RENDER_SCALE, RENDER_W } from '@content/display';
 import { CONTENT_REGISTRY } from '@content/registry';
-import type { AltitudeLayer, BossPartId, ClassicSectorId, EnemyId, ResolvedPilotLoadout } from '@content/types';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
+import type { AltitudeLayer, BossPartId, ClassicSectorId, EnemyId } from '@content/types';
+import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { FX_SCALE, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import { pushEvent } from '@sim/state/events';
 import { allocBossEnemy, allocEnemy, freeSlot } from '@sim/state/pools';
@@ -381,42 +381,17 @@ describe('Classic Fire Shark 10-Stage Boss & Mini-Boss 2× Visuals', () => {
 });
 
 function makeTestWorld(sectorId: ClassicSectorId = 'classic_s1') {
-  const loadout: ResolvedPilotLoadout = {
-    ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-    airframeId: 'chassis_balanced',
-    primaryWeaponId: 'wpn_spread',
-    primaryEvolutionId: null,
-    secondaryWeaponId: 'wpn_beam',
-    secondaryEvolutionId: null,
-    shieldCore: null,
-    wingman: null,
-    ordnance: null,
-    avionics: null,
-    weaponMasteryBps: 0,
-    verticalDpsBonusBps: 0,
-    capacitorRateBonusBps: 0,
-    maxShieldCharges: 2,
-    startingBombs: 1,
-    maxBombs: 2,
-    moveSpeedFx: 560,
-    focusSpeedFx: 280,
-    swapRampTicks: 24,
-    avionicsCooldownTicks: 600,
-    bombBossDamageCapSub: 60_000,
-    empBulletCap: 50,
-    shatterLockoutTicks: 180,
-    flags: 0,
-  };
   return createWorldState({
-    contentHash: 1,
-    runSeed: 9001,
-    mode: 'solo',
-    sectorId,
+    ...createV07WorldInit({
+      contentHash: 1,
+      seed: 9001,
+      mode: 'solo',
+      sectorId,
+      weapons: ['wpn_spread', null],
+      startWeaponLevel: 2,
+      initialAutofire: [false, false],
+    }),
     sectorIndex: CLASSIC_STAGE_IDS.indexOf(sectorId),
-    loadouts: [loadout, null],
-    startWeaponLevel: 2,
-    initialAutofire: [false, false],
-    initialRerolls: 0,
   });
 }
 

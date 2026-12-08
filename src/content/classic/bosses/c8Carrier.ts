@@ -35,7 +35,7 @@ export const BOSS_C8_CARRIER: BossDef = classicBoss({
   // Majestic slow supercarrier sway: ±24 px lateral, ±6 px heave over a 12 s swell.
   motion: { kind: 'patrol_sine', amplitudeFx: 6_144, periodTicks: 720, verticalAmpFx: 1_536 },
   hoverYPx: 112,
-  salvageReward: 22,
+  scoreReward: 22,
   hullHalfWPx: 66,
   hullHalfHPx: 84,
   parts: [

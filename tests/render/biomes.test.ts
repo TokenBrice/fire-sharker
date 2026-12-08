@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AIRFRAME_HULLS } from '@content/airframeHulls';
+import { PLANE_HULLS, PLANE_MAX_HALF_SPAN_PX, PLANE_MAX_SIZE_2X } from '@content/planeHulls';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { RENDER_H, RENDER_SCALE, RENDER_TILE_SIZE, RENDER_W } from '@content/display';
 import {
   ALL_BIOME_IDS,
@@ -33,7 +34,7 @@ const unpackRgb = (hex: number): readonly [number, number, number] => [
   hex & 255,
 ];
 
-describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biome & Living Palette Law', () => {
+describe('Fire Sharker v0.3 Wave 0 — Display constants, Weapon-bound plane hulls, 6-Biome & Living Palette Law', () => {
   it('locks 2× Hi-Bit render dimensions to exact multiples of the 270×360 sim space', () => {
     expect(RENDER_SCALE).toBe(2);
     expect(RENDER_W).toBe(PLAYFIELD_W * RENDER_SCALE);
@@ -41,16 +42,17 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
     expect(RENDER_TILE_SIZE).toBe(TILE_SIZE * RENDER_SCALE);
   });
 
-  it('exports all 4 Hangar airframe hull definitions cleanly', () => {
-    expect(Object.keys(AIRFRAME_HULLS).sort()).toEqual([
-      'chassis_balanced',
-      'chassis_gunship',
-      'chassis_interceptor',
-      'chassis_phantom',
-    ]);
-    for (const spec of Object.values(AIRFRAME_HULLS)) {
-      expect(spec.half.length).toBeGreaterThanOrEqual(6);
-      expect(spec.spars.length).toBeGreaterThanOrEqual(2);
+  it('exports all 5 v0.7 weapon-bound plane hull definitions cleanly (PLANE_HULLS)', () => {
+    expect(Object.keys(PLANE_HULLS).sort()).toEqual([...WEAPON_PLANE_ORDER].sort());
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const spec = PLANE_HULLS[weaponId];
+      expect(spec.weaponId).toBe(weaponId);
+      expect(spec.parts.length, weaponId).toBeGreaterThanOrEqual(1);
+      for (const part of spec.parts) expect(part.length, weaponId).toBeGreaterThanOrEqual(3);
+      expect(spec.spars.length, weaponId).toBeGreaterThanOrEqual(2);
+      expect(spec.size2x[0], weaponId).toBeLessThanOrEqual(PLANE_MAX_SIZE_2X);
+      expect(spec.size2x[1], weaponId).toBeLessThanOrEqual(PLANE_MAX_SIZE_2X);
+      expect(spec.halfSpanPx, weaponId).toBeLessThanOrEqual(PLANE_MAX_HALF_SPAN_PX);
     }
   });
 

@@ -8,25 +8,10 @@
  * Every legacy `SpriteId`, `bakeProceduralSprites()`, anchor, and socket constant is preserved
  * for seamless drop-in compatibility with headless Vitest audits and readability tests.
  */
+import { PLANE_HULLS } from '@content/planeHulls';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import type { BiomeSectorId } from '../biomes';
 import { ENEMY, FX, POWER, WEAPON, type RenderLayerId } from '../palette';
-import {
-  AIRFRAME_PROPULSION,
-  AIRFRAME_WING_POD_SOCKETS,
-  BANK_TRANSFORMS,
-  airframeSpriteId,
-  bakeAirframeLivery2x,
-  bakeAirframeSprites2x,
-  bankSideScale,
-  paintAirframe,
-  type AirframePropulsionSpec,
-  type AirframeShortKey,
-  type AirframeSpriteId,
-  type BankIdx,
-  type BankSuffix,
-  type BankTransform,
-  type PilotIndex,
-} from './bakery/airframes';
 import {
   BOSS_S1_CORE_CENTER_2X,
   BOSS_S1_SCAR_SIZE_2X,
@@ -122,10 +107,32 @@ import {
 import { Px2x, type BakeOptions, type BakedSprite2x, type MaterialRamp } from './bakery/px2x';
 import { bakeTerrainAndFxSprites2x } from './bakery/terrainAndFx';
 import { bakeWeaponSprites2x } from './bakery/weapons';
+import {
+  BANK_SUFFIX,
+  BANK_TRANSFORMS,
+  PLANE_PROPULSION,
+  PLANE_SPRITE_IDS,
+  PLANE_WING_POD_SOCKETS,
+  bakePlaneAuxiliaries,
+  bakeWeaponPlanes,
+  bankSideScale,
+  planeSpriteId,
+  type BankIdx,
+  type BankSuffix,
+  type BankTransform,
+  type PilotIndex,
+  type PlanePropulsionSocketSpec,
+  type PlaneSpriteId,
+} from './bakery/weaponPlanes';
 
 export {
-  AIRFRAME_PROPULSION,
-  AIRFRAME_WING_POD_SOCKETS,
+  BANK_SUFFIX,
+  PLANE_PROPULSION,
+  PLANE_SPRITE_IDS,
+  PLANE_WING_POD_SOCKETS,
+  planeSpriteId,
+  type PlanePropulsionSocketSpec,
+  type PlaneSpriteId,
   BANK_TRANSFORMS,
   BOSS_S1_CORE_CENTER_2X,
   BOSS_S1_SCAR_SIZE_2X,
@@ -172,14 +179,8 @@ export {
   HEAVY_SPRITE_IDS,
   HEAVY_SPRITE_SIZES_2X,
   HEAVY_TURRET_PIVOT_2X,
-  airframeSpriteId,
-  bakeAirframeLivery2x,
   bakeAllClassicBossSprites2x,
   bankSideScale,
-  paintAirframe,
-  type AirframePropulsionSpec,
-  type AirframeShortKey,
-  type AirframeSpriteId,
   type BakeOptions,
   type BankIdx,
   type BankSuffix,
@@ -440,54 +441,8 @@ export const SECTOR_6_SPRITE_IDS = [
 
 /** Universal Core Atlas sprites (baked once at startup, packs into 1024×1024). */
 export const CORE_SPRITE_IDS = [
-  // L3 — 4 Hangar Airframes × 2 Pilots × 5 Banks (40)
-  'airframe_balanced_p1_bm2',
-  'airframe_balanced_p1_bm1',
-  'airframe_balanced_p1_b0',
-  'airframe_balanced_p1_bp1',
-  'airframe_balanced_p1_bp2',
-  'airframe_balanced_p2_bm2',
-  'airframe_balanced_p2_bm1',
-  'airframe_balanced_p2_b0',
-  'airframe_balanced_p2_bp1',
-  'airframe_balanced_p2_bp2',
-  'airframe_interceptor_p1_bm2',
-  'airframe_interceptor_p1_bm1',
-  'airframe_interceptor_p1_b0',
-  'airframe_interceptor_p1_bp1',
-  'airframe_interceptor_p1_bp2',
-  'airframe_interceptor_p2_bm2',
-  'airframe_interceptor_p2_bm1',
-  'airframe_interceptor_p2_b0',
-  'airframe_interceptor_p2_bp1',
-  'airframe_interceptor_p2_bp2',
-  'airframe_gunship_p1_bm2',
-  'airframe_gunship_p1_bm1',
-  'airframe_gunship_p1_b0',
-  'airframe_gunship_p1_bp1',
-  'airframe_gunship_p1_bp2',
-  'airframe_gunship_p2_bm2',
-  'airframe_gunship_p2_bm1',
-  'airframe_gunship_p2_b0',
-  'airframe_gunship_p2_bp1',
-  'airframe_gunship_p2_bp2',
-  'airframe_phantom_p1_bm2',
-  'airframe_phantom_p1_bm1',
-  'airframe_phantom_p1_b0',
-  'airframe_phantom_p1_bp1',
-  'airframe_phantom_p1_bp2',
-  'airframe_phantom_p2_bm2',
-  'airframe_phantom_p2_bm1',
-  'airframe_phantom_p2_b0',
-  'airframe_phantom_p2_bp1',
-  'airframe_phantom_p2_bp2',
-  // L3 — Backward-compatible balanced aliases, propulsion, wing pods & drones (17)
-  'plane_p1_center',
-  'plane_p1_left',
-  'plane_p1_right',
-  'plane_p2_center',
-  'plane_p2_left',
-  'plane_p2_right',
+  // L3 — Shared plane propulsion, wing pods & drones (12 + 2 high-tier pods; the 50 weapon-bound planes
+  // `plane_<shortKey>_p{1|2}_<bank>` join in `bakeCoreAtlasSprites`)
   'fx_prop_blur_0',
   'fx_prop_blur_1',
   'fx_prop_blur_2',
@@ -704,7 +659,6 @@ export const CORE_SPRITE_IDS = [
   'pickup_p_glint',
   'pickup_medal',
   'pickup_bomb',
-  'pickup_salvage',
   'pickup_fragment',
   'pickup_blueprint',
   'rescue_beacon_0',
@@ -715,9 +669,6 @@ export const CORE_SPRITE_IDS = [
   'bullet_enemy_diamond_hc',
   'bullet_enemy_needle',
   'bullet_enemy_needle_hc',
-  'hitbox_p1',
-  'hitbox_p2',
-  'graze_ring',
   'shatter_ring',
   'boss_pip_alive',
   'boss_pip_dead',
@@ -749,7 +700,8 @@ export type Sector4SpriteId = (typeof SECTOR_4_SPRITE_IDS)[number];
 export type Sector5SpriteId = (typeof SECTOR_5_SPRITE_IDS)[number];
 export type Sector6SpriteId = (typeof SECTOR_6_SPRITE_IDS)[number];
 export type FallbackTileSpriteId = (typeof FALLBACK_TILE_SPRITE_IDS)[number];
-export type SpriteId = (typeof ALL_SPRITE_IDS)[number];
+/** Every baked sprite id: the static manifests plus the 50 weapon-bound planes (`plane_<shortKey>_p{1|2}_<bank>`). */
+export type SpriteId = (typeof ALL_SPRITE_IDS)[number] | PlaneSpriteId;
 
 export const CORE_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(CORE_SPRITE_IDS);
 export const SECTOR_1_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SECTOR_1_SPRITE_IDS);
@@ -842,7 +794,7 @@ export const BOSS_S1_CORE_CENTER = [
 ] as const;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// v0.5 High-Tier Airframe Wing Pods (`wing_pod_lv5` 8×12, `wing_pod_lv6` 10×14)
+// v0.5 High-Tier Plane Wing Pods (`wing_pod_lv5` 8×12, `wing_pod_lv6` 10×14)
 // ─────────────────────────────────────────────────────────────────────────────
 
 const WING_POD_STEEL_RAMP: MaterialRamp = [
@@ -944,7 +896,8 @@ function bakeHighTierWingPods2x(opts: { readonly includeNormals: boolean }): Map
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Bake universal Core Atlas sprites (airframes, weapons, FX, pickups, bullets, HUD, universal blimps/ordnance).
+ * Bake universal Core Atlas sprites (plane propulsion/pods/drones, weapons, FX, pickups, bullets, HUD, universal
+ * blimps/ordnance). The 50 weapon-bound planes are added by `bakeCoreAtlasSprites`.
  *
  * Defaults to `includeNormals: false` (skips Sobel normal generation) and omits legacy `tile_s1_*`
  * fallback tiles so cold startup completes in `<= 100 ms` and fits cleanly in one `1024×1024` page.
@@ -953,7 +906,7 @@ export function bakeCoreSprites(opts?: { readonly includeNormals?: boolean }): M
   const includeNormals = opts?.includeNormals ?? false;
   const merged = new Map<string, BakedSprite2x>();
   const sources = [
-    bakeAirframeSprites2x({ includeNormals }),
+    bakePlaneAuxiliaries({ includeNormals }),
     bakeHighTierWingPods2x({ includeNormals }),
     bakeEnemySprites2x({ includeNormals, onlyIds: CORE_ENEMY_IDS }),
     bakeSector2Enemies2x({ includeNormals }),
@@ -976,6 +929,18 @@ export function bakeCoreSprites(opts?: { readonly includeNormals?: boolean }): M
     out.set(id, { ...raw, id });
   }
   recordCoreMetadata(out);
+  return out;
+}
+
+/**
+ * v0.7 contracted runtime Core Atlas manifest (what `PixiRenderer` mounts): the `bakeCoreSprites` manifest plus
+ * the 50 weapon-bound planes from `bakery/weaponPlanes.ts`. Shelf-packs into exactly 1 Albedo `1024×1024` +
+ * 1 Silhouette `512×512` = exact 5.00 MB Core (pinned in `tests/render/v07Baselines.test.ts`).
+ */
+export function bakeCoreAtlasSprites(opts?: { readonly includeNormals?: boolean }): Map<SpriteId, RawBakedSprite> {
+  const includeNormals = opts?.includeNormals ?? false;
+  const out = bakeCoreSprites({ includeNormals });
+  for (const [id, sp] of bakeWeaponPlanes({ includeNormals })) out.set(id, { ...sp, id });
   return out;
 }
 
@@ -1489,6 +1454,15 @@ function recordCoreMetadata(coreMap: ReadonlyMap<SpriteId, RawBakedSprite>): voi
       layer: s.layer,
     });
   }
+  // v0.7 coexistence planes: metadata straight from `PLANE_HULLS` geometry (native 2×, L3) — zero extra bake.
+  for (const weaponId of WEAPON_PLANE_ORDER) {
+    const [w, h] = PLANE_HULLS[weaponId].size2x;
+    for (const pilot of [0, 1] as const) {
+      for (const bank of [-2, -1, 0, 1, 2] as const) {
+        meta.set(planeSpriteId(weaponId, pilot, bank), { size: { width: w, height: h }, pixelScale: 2, layer: 'L3_AirUnits' });
+      }
+    }
+  }
   cachedCoreMetaMap = meta;
 }
 
@@ -1519,7 +1493,7 @@ export function coreSpritePixelScale(id: SpriteId): 1 | 2 {
 function buildAllSprites(includeNormals: boolean): Map<SpriteId, RawBakedSprite> {
   const merged = new Map<string, BakedSprite2x>();
   const sources = [
-    bakeAirframeSprites2x({ includeNormals }),
+    bakePlaneAuxiliaries({ includeNormals }),
     bakeHighTierWingPods2x({ includeNormals }),
     bakeEnemySprites2x({ includeNormals }),
     bakeHeavySprites2x({ includeNormals }),

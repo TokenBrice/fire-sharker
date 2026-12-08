@@ -34,7 +34,7 @@ export const BOSS_C3_BATTLESHIP: BossDef = classicBoss({
   extendOnDefeat: true,
   motion: { kind: 'patrol_sine', amplitudeFx: 8_192, periodTicks: 840 },
   hoverYPx: 112,
-  salvageReward: 18,
+  scoreReward: 18,
   hullHalfWPx: 64,
   hullHalfHPx: 82,
   parts: [

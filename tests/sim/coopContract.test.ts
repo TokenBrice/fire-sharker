@@ -1,24 +1,33 @@
 /**
- * v0.1b-G3 Co-op Gate — Local 2P Simultaneous Co-op Contract on the 2-sector fixture
- * (`sec_1_emerald_foothills` → `sec_2_test_fixture`, `maxSectorIndex: 1`, `'coop'` mode).
+ * Fire Sharker v0.7 — Local 2P Simultaneous Co-op Contract (Wave 3.2A migration of the v0.1b-G3 gate)
+ * on the 2-sector fixture (`sec_1_emerald_foothills` → `sec_2_test_fixture`, `maxSectorIndex: 1`).
+ *
+ * One weapon-bound aircraft per pilot (`weapons`), per-pilot `combatStats` (never aliased), the
+ * deterministic Refit Bay (`refitOffer`: DownedBeacon participates, SittingOut / Eliminated auto-confirm),
+ * pure Score with zero Salvage / airframe / loadout fields, shared P icons on the [1, 2, 3, 4, 5] curve to
+ * Lv 6, shared kill / medal Capacitor, individual graze, per-player lives & rescue beacons.
  */
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
 import { ENEMIES } from '@content/enemies';
-import { MODULES } from '@content/modules';
-import { SEC_2_TEST_FIXTURE_ID, TEST_CONTENT_HASH as CONTENT_HASH, TEST_CONTENT_REGISTRY as CONTENT_REGISTRY } from './helpers/testRegistry';
-import type { PilotLoadout, RunMode } from '@content/saveTypes';
-import { BGM_BOSS_SECTOR, LOADOUT_FLAG, type ContentRegistry, type SectorDef, type SectorId } from '@content/types';
+import { SYSTEM_MODULES, type SystemModuleId } from '@content/systemModules';
+import {
+  BGM_BOSS_SECTOR,
+  type CampaignSectorId,
+  type ContentRegistry,
+  type SectorDef,
+  type WeaponId,
+} from '@content/types';
+import { WEAPON_PLANES } from '@content/weaponPlanes';
 import {
   BOMB_OVERFLOW_RATE_BPS,
-  BPS_ONE,
   BOSS_RESERVED_SLOTS,
   CAPACITOR_GRAZE_BASE,
   COOP_BOSS_HP_SCALE_BPS,
   EXTEND_RAW_MEDAL_MILESTONES,
   MAX_CAPACITOR_BONUS_BPS,
-  PLAYFIELD_W_FX,
   P_ICONS_FOR_NEXT_TIER,
+  PLAYFIELD_W_FX,
   RESCUE_BEACON_FAST_TICKS,
   RESCUE_BEACON_FULL_TICKS,
   RESCUE_BEACON_TOUCH_R_FX,
@@ -30,8 +39,11 @@ import { stepWorld } from '@sim/step';
 import { getEvents, type SimEvent } from '@sim/state/events';
 import { allocEnemy, allocEnemyBullet, type EnemySlot } from '@sim/state/pools';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
-import { spawnPickup } from '@sim/systems/economy';
-import { applyRetrofitCommand, resolvePlayerLoadout } from '@sim/systems/progression';
+import { POWER_SURPLUS_SCORE, spawnPickup } from '@sim/systems/economy';
+import { installPilotModules } from '@sim/systems/refitOffer';
+import { applyDraftCommandToWorld, openSectorRefitOffer } from '@sim/systems/progression';
+import { createV07WorldInit } from './bots/campaignBots';
+import { SEC_2_TEST_FIXTURE_ID, TEST_CONTENT_HASH, TEST_CONTENT_REGISTRY, TEST_SECTOR_ORDER, createTestRegistry } from './helpers/testRegistry';
 
 /* ------------------------------------------------------------------ */
 /* Fixture                                                             */
@@ -41,55 +53,51 @@ const MAX_SECTOR_INDEX = 1;
 const SEED = 4242;
 const CENTER_X_FX = divTrunc(PLAYFIELD_W_FX, 2);
 const REDEPLOY_Y_FX = 76_800; // 300 px sector hand-off line
+const BOSS_HARDPOINT_SCORE_BASE = 2_500;
+
+type RunMode = 'solo' | 'coop';
 
 /** Sector 1 with every scripted spawn removed (boss included) for fully controlled combat setups. */
 const QUIET_SECTOR_1: SectorDef = {
   id: 'sec_1_emerald_foothills',
   index: 0,
   actIndex: 1,
-  actSalvageBps: 10_000,
   trackId: 'bgm_sector1',
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 1,
   bossId: null,
-  clearNoHitBonusSalvage: 0,
+  clearNoHitBonusScore: 0,
   clearXpReward: 0,
   segments: [{ kind: 'fixed_set_piece', index: 0, durationTicks: 1_000_000, scrollSpeedFx: 0, events: [] }],
 };
 
-const QUIET_REGISTRY: ContentRegistry = {
-  ...CONTENT_REGISTRY,
-  sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: QUIET_SECTOR_1 },
-};
+const QUIET_REGISTRY: ContentRegistry = createTestRegistry({
+  sectors: { ...TEST_CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: QUIET_SECTOR_1 },
+  sectorOrder: TEST_SECTOR_ORDER,
+});
 
-const LOADOUT: PilotLoadout = {
-  airframeId: 'chassis_balanced',
-  primaryWeaponId: 'wpn_spread',
-  primaryEvolutionId: null,
-  secondaryWeaponId: null,
-  secondaryEvolutionId: null,
-  modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
-};
+interface WorldOpts {
+  readonly p1Weapon?: WeaponId;
+  readonly p2Weapon?: WeaponId;
+  readonly p1Modules?: readonly SystemModuleId[];
+  readonly p2Modules?: readonly SystemModuleId[];
+}
 
-function makeWorld(
-  mode: RunMode,
-  sectorId: SectorId = 'sec_1_emerald_foothills',
-  seed = SEED,
-  loadout: PilotLoadout = LOADOUT,
-): WorldState {
-  const p1 = resolvePlayerLoadout(loadout, CONTENT_REGISTRY);
-  const p2 = resolvePlayerLoadout(loadout, CONTENT_REGISTRY);
-  return createWorldState({
-    contentHash: CONTENT_HASH,
-    runSeed: seed,
-    mode,
+function makeWorld(mode: RunMode, sectorId: CampaignSectorId = 'sec_1_emerald_foothills', seed = SEED, opts: WorldOpts = {}): WorldState {
+  const p1Weapon = opts.p1Weapon ?? 'wpn_spread';
+  const init = createV07WorldInit({
+    seed,
     sectorId,
-    sectorIndex: sectorId === 'sec_1_emerald_foothills' ? 0 : 1,
-    loadouts: [p1, mode === 'coop' ? p2 : null],
-    startWeaponLevel: 1,
-    initialAutofire: [false, false],
-    initialRerolls: [0, 0],
+    registry: TEST_CONTENT_REGISTRY,
+    contentHash: TEST_CONTENT_HASH,
+    weapons: [p1Weapon, mode === 'coop' ? (opts.p2Weapon ?? p1Weapon) : null],
+    mode,
+    maxSectorIndex: MAX_SECTOR_INDEX,
   });
+  const world = createWorldState(init);
+  if (opts.p1Modules !== undefined && opts.p1Modules.length > 0) installPilotModules(world.players[0], opts.p1Modules, TEST_CONTENT_REGISTRY);
+  if (opts.p2Modules !== undefined && opts.p2Modules.length > 0) installPilotModules(world.players[1], opts.p2Modules, TEST_CONTENT_REGISTRY);
+  return world;
 }
 
 function step(world: WorldState, registry: ContentRegistry, p1Input = 0, p2Input = 0): void {
@@ -164,7 +172,7 @@ function spawnStationaryEnemy(world: WorldState, dxPx: number, dyPx: number, hpS
   e.attackTimers.length = 0;
   if (enemyId !== null) {
     e.capacitorValue = ENEMIES[enemyId].capacitorValue;
-    e.salvageValue = ENEMIES[enemyId].salvageValue;
+    e.scoreValue = ENEMIES[enemyId].bonusScore;
     e.score = ENEMIES[enemyId].score;
   }
   return e;
@@ -221,6 +229,71 @@ function activeBullets(world: WorldState): number {
   return count;
 }
 
+/** Pure-Score structural guard: the authoritative state carries no Salvage / airframe / loadout / retrofit key. */
+function collectKeys(value: unknown, out: string[] = []): string[] {
+  if (Array.isArray(value)) {
+    for (const item of value) collectKeys(item, out);
+    return out;
+  }
+  if (value === null || typeof value !== 'object') return out;
+  for (const [key, item] of Object.entries(value)) {
+    out.push(key);
+    collectKeys(item, out);
+  }
+  return out;
+}
+
+function expectPureScoreWorld(world: WorldState): void {
+  const keys = collectKeys({ rules: world.rules, players: world.players, boss: world.boss, timeline: world.timeline, economy: world.economy, refitOffer: world.refitOffer });
+  expect(keys.filter((key) => /salvage|blueprint|chassis_|airframe|loadout|retrofit|fragmentprogress|pProgress/i.test(key))).toEqual([]);
+  expect(Object.keys(world.economy.bankedRewards).sort()).toEqual(['clearedBossIds', 'reachedBossIds', 'trueClear']);
+}
+
+/* ------------------------------------------------------------------ */
+/* 0. v0.7 shape: weapons, combatStats, pure Score                     */
+/* ------------------------------------------------------------------ */
+
+describe('v0.7 Co-op Gate — weapon-bound launch, per-pilot combatStats, pure Score', () => {
+  it('launches one weapon-bound aircraft per pilot with independent combatStats (never aliased between P1 and P2)', () => {
+    const world = makeWorld('coop', 'sec_1_emerald_foothills', SEED, { p1Weapon: 'wpn_spread', p2Weapon: 'wpn_flame' });
+    const p1 = world.players[0];
+    const p2 = world.players[1];
+    expect(p1.weaponId).toBe('wpn_spread');
+    expect(p2.weaponId).toBe('wpn_flame');
+    expect(p1.combatStats).not.toBe(p2.combatStats);
+    expect(p1.combatStats.hitboxRadiusFx).toBe(WEAPON_PLANES.wpn_spread.hitboxRadiusFx);
+    expect(p2.combatStats.hitboxRadiusFx).toBe(WEAPON_PLANES.wpn_flame.hitboxRadiusFx);
+    expect(p1.combatStats.maxShieldCharges).toBe(1);
+    expect(p2.combatStats.maxShieldCharges).toBe(2);
+    expect(p1.shieldCharges).toBe(1);
+    expect(p2.shieldCharges).toBe(2);
+    expect(p1.upgradeMask).toBe(0);
+    expect(p1.modules).toEqual([]);
+    expect(p1.moduleMask).toBe(0);
+    expect(p1.moduleRerollsRemaining).toBe(1);
+    expect(p2.moduleRerollsRemaining).toBe(1);
+    // Installing a module on P1 (Graze Radar +4 px) re-derives only P1's stats.
+    installPilotModules(p1, ['sys_cap_graze_radar'], TEST_CONTENT_REGISTRY);
+    expect(p1.combatStats.grazeRadiusFx).toBe(WEAPON_PLANES.wpn_spread.grazeRadiusFx + 1_024);
+    expect(p2.combatStats.grazeRadiusFx).toBe(WEAPON_PLANES.wpn_flame.grazeRadiusFx);
+    expect(p1.moduleMask).toBe(1 << SYSTEM_MODULES.sys_cap_graze_radar.ordinal);
+    expectPureScoreWorld(world);
+  });
+
+  it('solo launches P2 inactive / SittingOut; both pilots keep lives = 3 and an exact 50% Focus speed', () => {
+    const solo = makeWorld('solo');
+    expect(solo.players[1].active).toBe(false);
+    expect(solo.players[1].status).toBe('SittingOut');
+    for (const p of solo.players) expect(p.lives).toBe(3);
+    const coop = makeWorld('coop');
+    expect(coop.players[1].active).toBe(true);
+    for (const p of coop.players) {
+      expect(p.lives).toBe(3);
+      expect(p.combatStats.focusSpeedFx).toBe(p.combatStats.moveSpeedFx >> 1);
+    }
+  });
+});
+
 /* ------------------------------------------------------------------ */
 /* 1. No friendly fire / no player-player collision                    */
 /* ------------------------------------------------------------------ */
@@ -252,7 +325,7 @@ describe('v0.1b-G3 Co-op Gate — no friendly fire, no player-player collision',
     for (const p of world.players) {
       expect(p.status).toBe('Alive');
       expect(p.lives).toBe(3);
-      expect(p.shieldCharges).toBe(p.loadout.maxShieldCharges);
+      expect(p.shieldCharges).toBe(p.combatStats.maxShieldCharges);
       expect(p.iFrames).toBe(0);
       expect(p.stats.deaths).toBe(0);
       expect(p.stats.shatters).toBe(0);
@@ -269,21 +342,21 @@ describe('v0.1b-G3 Co-op Gate — no friendly fire, no player-player collision',
 /* ------------------------------------------------------------------ */
 
 describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
-  it('an unshielded P2 death costs only P2 a life and opens a 240t beacon; untouched expiry preserves Lv & pProgress (v0.4 zero hit-loss)', () => {
+  it('an unshielded P2 death costs only P2 a life and opens a 240t beacon; untouched expiry preserves Lv & P icons (zero hit-loss)', () => {
     expect(RESCUE_BEACON_FULL_TICKS).toBe(240);
     expect(RESPAWN_IFRAMES_TICKS).toBe(120);
     const world = makeWorld('coop');
     const p1 = world.players[0];
     const p2 = world.players[1];
     p2.weaponLevel = 3;
-    p2.pProgress = 2;
+    p2.pIconsInTier = 2;
     const p1Lives = p1.lives;
     const p1Shield = p1.shieldCharges;
 
     forceUnshieldedHit(world, QUIET_REGISTRY, 1);
     expect(p2.lives).toBe(2);
     expect(p2.status).toBe('DownedBeacon');
-    expect(p2.beacon).toMatchObject({ active: true, remainingTicks: 240, touchedByPartner: false, preDeathLevel: 3, preDeathPProgress: 2, interveningPIcons: 0 });
+    expect(p2.beacon).toMatchObject({ active: true, remainingTicks: 240, touchedByPartner: false, preDeathLevel: 3, preDeathPIcons: 2, interveningPIcons: 0 });
     expect(p2.beacon.x).toBe(p2.x);
     expect(p2.beacon.y).toBe(p2.y);
     expect(eventTypes(world)).toContain('rescue_beacon_spawned');
@@ -300,20 +373,20 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
     step(world, QUIET_REGISTRY); // tick 240: untouched expiry
     expect(p2.status).toBe('Alive');
     expect(p2.beacon.active).toBe(false);
-    expect(p2.weaponLevel).toBe(3); // v0.4 zero hit/death power loss
-    expect(p2.pProgress).toBe(2);
+    expect(p2.weaponLevel).toBe(3); // zero hit/death power loss
+    expect(p2.pIconsInTier).toBe(2);
     expect(p2.shieldCharges).toBe(0);
     expect(p2.iFrames).toBe(RESPAWN_IFRAMES_TICKS);
     expect(p2.lives).toBe(2);
-    expect(p2.bombs).toBe(0);
+    expect(p2.bombs).toBe(0); // bombs untouched by the death (zeroed by the forced-hit fixture)
     expect(eventTypes(world)).toContain('player_respawn');
     expect(tickEvents(world).find((e) => e.type === 'weapon_level_down')).toBeUndefined();
 
     stepN(world, QUIET_REGISTRY, 300);
     expect(p2.weaponLevel).toBe(3);
+    expect(p2.pIconsInTier).toBe(2);
     expect(p2.lives).toBe(2);
     expect(p2.shieldCharges).toBe(0); // no free shield
-    expect(p2.bombs).toBe(0);
     expect(p1.lives).toBe(3);
   });
 
@@ -326,13 +399,13 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
     forceUnshieldedHit(world, QUIET_REGISTRY, 1);
     expect(p2.status).toBe('DownedBeacon');
 
-    // Two shared P icons collected by P1 while P2 is down:
-    // v0.5 [1, 2, 3, 4, 5] curve: Icon #1 levels P1 Lv1->Lv2 (with 2t hit-stop); Icon #2 advances P1 to Lv2+ (pProgress 1).
+    // Two shared P icons collected by P1 while P2 is downed ([1, 2, 3, 4, 5] curve):
+    // Icon #1 levels P1 Lv1->Lv2 (2t hit-stop); icon #2 advances P1 to Lv2+ (1 icon toward Lv 3).
     // P2 banks both icons on the beacon while downed.
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
     expect(p1.weaponLevel).toBe(2);
-    expect(p1.pProgress).toBe(0);
+    expect(p1.pIconsInTier).toBe(0);
     expect(world.hitStopTicks).toBe(2);
     expect(p2.beacon.interveningPIcons).toBe(1);
     expect(p2.weaponLevel).toBe(3);
@@ -344,7 +417,7 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
     expect(p1.weaponLevel).toBe(2);
-    expect(p1.pProgress).toBe(1);
+    expect(p1.pIconsInTier).toBe(1);
     expect(world.hitStopTicks).toBe(0);
     expect(p2.beacon.interveningPIcons).toBe(2);
     expect(p2.weaponLevel).toBe(3);
@@ -365,9 +438,10 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
     }
     expect(p2.status).toBe('Alive');
     expect(ticks).toBeLessThanOrEqual(RESCUE_BEACON_FAST_TICKS + 1);
-    expect(p2.weaponLevel).toBe(3); // tier preserved
-    expect(p2.pProgress).toBe(2); // pre-death 0 + 2 intervening icons (4 needed for Lv 4 on v0.4 curve)
+    expect(p2.weaponLevel).toBe(3); // tier preserved (2 banked icons < 3 needed for Lv 4)
+    expect(p2.pIconsInTier).toBe(2); // pre-death 0 + 2 intervening icons
     expect(tickEvents(world).filter((e) => e.type === 'power_pickup')).toHaveLength(1); // coalesced single callout
+    expect(tickEvents(world).filter((e) => e.type === 'weapon_level_up')).toHaveLength(0);
     expect(p2.shieldCharges).toBe(0);
     expect(p2.iFrames).toBe(RESPAWN_IFRAMES_TICKS);
     expect(p2.lives).toBe(2);
@@ -395,39 +469,45 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
     expect(eventTypes(world)).toContain('player_respawn');
   });
 
-  it('a DownedBeacon pilot auto-confirms in a Retrofit offer (never stalls co-op) and keeps banking P icons until redeploy', () => {
+  it('a DownedBeacon pilot participates in the Refit Bay (picks its own cards, never stalls P1) and keeps banking P icons until redeploy', () => {
     const world = makeWorld('coop');
     const p1 = world.players[0];
     const p2 = world.players[1];
     forceUnshieldedHit(world, QUIET_REGISTRY, 1);
     expect(p2.status).toBe('DownedBeacon');
 
-    // P1 collects a Retrofit crate while P2 is downed: the offer opens for P1 only.
-    spawnPickup(world, 'retrofit_crate', p1.x, p1.y, 0);
-    step(world, QUIET_REGISTRY);
-    expect(world.phase).toBe('RetrofitOffer');
-    expect(world.retrofitOffer.active).toBe(true);
-    expect(world.retrofitOffer.confirmed[1]).toBe(true); // DownedBeacon auto-confirm
-    expect(world.retrofitOffer.options[1]).toEqual([]);
-    expect(world.retrofitOffer.confirmed[0]).toBe(false);
-    expect(world.retrofitOffer.options[0]).toHaveLength(3);
+    expect(openSectorRefitOffer(world, QUIET_REGISTRY, 0)).toBe(true);
+    expect(world.phase).toBe('RefitOffer');
+    expect(world.refitOffer.active).toBe(true);
+    expect(world.refitOffer.pilots[1].slotQueue).toEqual(['overhaul', 'module']);
+    expect(world.refitOffer.pilots[1].overhaulOptions).toHaveLength(3);
+    expect(world.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'module']);
     expect(p2.status).toBe('DownedBeacon');
     expect(p2.beacon.active).toBe(true);
-    expect(p2.beacon.remainingTicks).toBe(RESCUE_BEACON_FULL_TICKS - 1); // untouched: not yet fast
-    // Only P1's pick closes the offer; P2 was never waited on.
-    expect(applyRetrofitCommand(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
-    expect(world.retrofitOffer.active).toBe(false);
+    expect(p2.beacon.remainingTicks).toBe(RESCUE_BEACON_FULL_TICKS); // the bay opens on the death tick itself: untouched, not yet fast
+    // P1 resolves both steps; the bay stays open because P2 (downed) still has slots to resolve.
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, QUIET_REGISTRY)).toBe(true);
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, QUIET_REGISTRY)).toBe(true);
+    expect(world.refitOffer.active).toBe(true);
+    expect(world.phase).toBe('RefitOffer');
+    expect(p1.upgradeMask).not.toBe(0);
+    expect(p1.modules).toHaveLength(1);
+    // The downed pilot picks its own cards.
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 1, action: 'reroll' }, QUIET_REGISTRY)).toBe(false); // reroll on an Overhaul step is invalid
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 1, action: 'pick_0' }, QUIET_REGISTRY)).toBe(true);
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 1, action: 'pick_0' }, QUIET_REGISTRY)).toBe(true);
+    expect(world.refitOffer.active).toBe(false);
     expect(world.phase).toBe('Playing');
-    expect(p1.retrofits).toHaveLength(1);
-    expect(p2.retrofits).toHaveLength(0);
-    // A downed pilot can never pick or reroll.
-    expect(applyRetrofitCommand(world, { atTick: world.tick, pilot: 1, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(false);
+    expect(p2.upgradeMask).not.toBe(0);
+    expect(p2.modules).toHaveLength(1);
+    expect(p2.status).toBe('DownedBeacon');
+    // A benched pilot, by contrast, auto-confirms with an empty queue (see the sit-out section).
 
-    // P icons caught by P1 while P2 is downed keep banking on the beacon (v0.5: 1 P levels P1 Lv 1 -> Lv 2, not surplus).
+    // P icons caught by P1 while P2 is downed keep banking on the beacon (1 P levels P1 Lv 1 -> Lv 2, not surplus).
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
     expect(p1.weaponLevel).toBe(2);
-    expect(p1.pProgress).toBe(0);
+    expect(p1.pIconsInTier).toBe(0);
     expect(p2.beacon.interveningPIcons).toBe(1);
     expect(p2.status).toBe('DownedBeacon');
   });
@@ -438,26 +518,25 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
 /* ------------------------------------------------------------------ */
 
 describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy', () => {
-  it('a 0-life P2 sits out while the sortie continues, is auto-confirmed in retrofit offers, and redeploys into Sector 2', () => {
+  it('a 0-life P2 sits out while the sortie continues, auto-confirms in Refit Bays with an empty slotQueue, and redeploys into Sector 2', () => {
     const world = makeWorld('coop');
     const p1 = world.players[0];
     const p2 = world.players[1];
     const bossDef = BOSSES.boss_s1_colossus;
-    const sector1 = CONTENT_REGISTRY.sectors.sec_1_emerald_foothills;
     // Jump straight to the Sector 1 boss so the hand-off is driven by a real boss defeat.
-    world.timeline.segmentIndex = bossSegmentIndex(CONTENT_REGISTRY);
+    world.timeline.segmentIndex = bossSegmentIndex(TEST_CONTENT_REGISTRY);
     world.timeline.segmentTick = 0;
-    step(world, CONTENT_REGISTRY);
+    step(world, TEST_CONTENT_REGISTRY);
     expect(world.boss.active).toBe(true);
     expect(world.boss.bossId).toBe('boss_s1_colossus');
 
     // P2 burns all three lives; the first two deaths redeploy through untouched beacons.
     for (let death = 1; death <= 3; death++) {
-      forceUnshieldedHit(world, CONTENT_REGISTRY, 1);
+      forceUnshieldedHit(world, TEST_CONTENT_REGISTRY, 1);
       expect(p2.lives).toBe(3 - death);
       if (death < 3) {
         expect(p2.status).toBe('DownedBeacon');
-        stepProtected(world, CONTENT_REGISTRY, RESCUE_BEACON_FULL_TICKS, [0]);
+        stepProtected(world, TEST_CONTENT_REGISTRY, RESCUE_BEACON_FULL_TICKS, [0]);
         expect(p2.status).toBe('Alive');
       }
     }
@@ -466,45 +545,53 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     expect(p1.status).toBe('Alive');
     expect(p1.lives).toBe(3);
     expect(world.phase).toBe('Playing'); // the sortie continues while P1 lives
-    stepProtected(world, CONTENT_REGISTRY, 30, [0]);
+    stepProtected(world, TEST_CONTENT_REGISTRY, 30, [0]);
     expect(world.phase).toBe('Playing');
 
-    // A Retrofit Offer while P2 sits out must never deadlock: P2 is auto-confirmed.
-    spawnPickup(world, 'retrofit_crate', p1.x, p1.y, 0);
-    stepProtected(world, CONTENT_REGISTRY, 1, [0]);
-    expect(world.phase).toBe('RetrofitOffer');
-    expect(world.retrofitOffer.active).toBe(true);
-    expect(world.retrofitOffer.confirmed[1]).toBe(true);
-    expect(world.retrofitOffer.options[1]).toEqual([]);
-    expect(world.retrofitOffer.confirmed[0]).toBe(false);
-    expect(world.retrofitOffer.options[0]).toHaveLength(3);
+    // A Refit Bay while P2 sits out must never deadlock: P2 auto-confirms with an empty queue.
+    expect(openSectorRefitOffer(world, TEST_CONTENT_REGISTRY, 0)).toBe(true);
+    expect(world.phase).toBe('RefitOffer');
+    expect(world.refitOffer.active).toBe(true);
+    expect(world.refitOffer.pilots[1].slotQueue).toEqual([]);
+    expect(world.refitOffer.pilots[1].slotIndex).toBe(0);
+    expect(world.refitOffer.pilots[1].overhaulOptions).toEqual([]);
+    expect(world.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'module']);
+    expect(world.refitOffer.pilots[0].overhaulOptions).toHaveLength(3);
     expect(eventTypes(world)).toContain('retrofit_offer_opened');
-    expect(applyRetrofitCommand(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
-    expect(world.retrofitOffer.active).toBe(false);
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, TEST_CONTENT_REGISTRY)).toBe(true);
+    // P1 still owes the Module step; P2 was never waited on.
+    expect(world.refitOffer.active).toBe(true);
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, TEST_CONTENT_REGISTRY)).toBe(true);
+    expect(world.refitOffer.active).toBe(false);
     expect(world.phase).toBe('Playing');
-    expect(p1.retrofits).toHaveLength(1);
+    expect(p1.upgradeMask).not.toBe(0);
+    expect(p1.modules).toHaveLength(1);
+    const p1UpgradeMask = p1.upgradeMask;
+    const p1Modules = [...p1.modules];
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 1, action: 'pick_0' }, TEST_CONTENT_REGISTRY)).toBe(false); // benched: zero dispatch
 
-    // P1 clears Sector 1 by defeating the Colossus.
+    // P1 clears Sector 1 by fully dismantling the Colossus.
     p1.weaponLevel = 3;
-    p1.shieldCharges = p1.loadout.maxShieldCharges;
-    p1.bombs = 4;
+    p1.shieldCharges = p1.combatStats.maxShieldCharges;
+    p1.bombs = p1.combatStats.maxBombs;
     for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
       const slot = world.pools.enemies[i]!;
       if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
     }
-    stepProtected(world, CONTENT_REGISTRY, 1, [0]);
+    const scoreBeforeDefeat = world.economy.score;
+    stepProtected(world, TEST_CONTENT_REGISTRY, 1, [0]);
     expect(world.boss.defeated).toBe(true);
     expect(world.boss.fullDismantled).toBe(true);
     expect(world.phase).toBe('Playing'); // still not a loss while P2 sits out
-    const baseTurretSalvage = bossDef.parts.find((part) => part.role === 'turret')!.salvageReward;
-    const turretSalvage = p1.retrofits.includes('rf_dismantle_specialist')
-      ? scaleBps(baseTurretSalvage, 12_500)
-      : baseTurretSalvage;
-    const expectedSalvage = bossDef.salvageReward + bossDef.fullDismantleBonusSalvage + bossDef.parts.filter((part) => part.role === 'turret').length * turretSalvage;
-    expect(world.economy.currentSectorSalvage).toBe(expectedSalvage);
-    expect(world.economy.bankedRewards.newBlueprints).toEqual([bossDef.firstClearBlueprintId]);
+    const turretCount = bossDef.parts.filter((part) => part.role === 'turret').length;
+    const expectedScore = turretCount * (BOSS_HARDPOINT_SCORE_BASE + 4) + bossDef.scoreReward + bossDef.fullDismantleBonusScore;
+    expect(world.economy.score - scoreBeforeDefeat).toBe(expectedScore);
+    // Full Dismantle team credit: +1 Module reroll for the eligible pilot only.
+    expect(p1.moduleRerollsRemaining).toBe(2);
+    expect(p2.moduleRerollsRemaining).toBe(1);
+    expectPureScoreWorld(world);
 
-    stepProtected(world, CONTENT_REGISTRY, SECTOR_CLEAR_GRACE_TICKS, [0]);
+    stepProtected(world, TEST_CONTENT_REGISTRY, SECTOR_CLEAR_GRACE_TICKS, [0]);
     expect(world.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);
     expect(world.timeline.sectorIndex).toBe(1);
     expect(world.boss.active).toBe(false);
@@ -520,22 +607,28 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     expect(p1.status).toBe('Alive');
     expect(p1.lives).toBe(3);
     expect(p1.weaponLevel).toBe(3);
-    expect(p1.shieldCharges).toBe(p1.loadout.maxShieldCharges);
-    expect(p1.bombs).toBe(4);
-    expect(p1.retrofits).toHaveLength(1);
-    // Sector 1 earnings bank once; the hand-off opens a fresh offer for both pilots.
-    expect(world.economy.bankedRewards.salvage).toBe(expectedSalvage);
+    expect(p1.shieldCharges).toBe(p1.combatStats.maxShieldCharges);
+    expect(p1.bombs).toBe(p1.combatStats.maxBombs);
+    expect(p1.upgradeMask).toBe(p1UpgradeMask);
+    expect(p1.modules).toEqual(p1Modules);
+    // Pure Score is never banked / converted at a hand-off; the clear is recorded for the profile.
+    expect(world.economy.score).toBe(scoreBeforeDefeat + expectedScore);
     expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']);
-    expect(world.economy.bankedRewards.squadronXp).toBe(sector1.clearXpReward);
-    expect(world.economy.currentSectorSalvage).toBe(0);
-    expect(world.phase).toBe('RetrofitOffer');
-    expect(world.retrofitOffer.confirmed).toEqual([false, false]);
+    expect(world.economy.bankedRewards.reachedBossIds).toEqual(['boss_s1_colossus']);
+    // The hand-off opens a fresh combined Refit Bay for both pilots (Overhaul → Module).
+    expect(world.phase).toBe('RefitOffer');
+    expect(world.refitOffer.pilots.map((st) => st.slotQueue.length > 0 && st.slotIndex === 0)).toEqual([true, true]);
 
-    // Both pilots pick, clear the Sector 2 fixture and reach Victory on the 2-sector run.
-    expect(applyRetrofitCommand(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
-    expect(applyRetrofitCommand(world, { atTick: world.tick, pilot: 1, action: 'pick_0' }, CONTENT_REGISTRY)).toBe(true);
+    // Both pilots pick through both steps, clear the Sector 2 fixture and reach Victory on the 2-sector run.
+    for (let round = 0; round < 2; round++) {
+      expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, TEST_CONTENT_REGISTRY)).toBe(true);
+      expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 1, action: 'pick_0' }, TEST_CONTENT_REGISTRY)).toBe(true);
+    }
+    expect(world.refitOffer.active).toBe(false);
     expect(world.phase).toBe('Playing');
-    for (let t = 0; t < 1_000 && world.phase === 'Playing'; t++) stepProtected(world, CONTENT_REGISTRY, 1, [0, 1]);
+    expect(p1.modules).toHaveLength(2);
+    expect(p2.modules).toHaveLength(1);
+    for (let t = 0; t < 1_000 && world.phase === 'Playing'; t++) stepProtected(world, TEST_CONTENT_REGISTRY, 1, [0, 1]);
     expect(world.phase).toBe('Victory');
     expect(world.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);
     expect(p2.status).toBe('Alive');
@@ -618,77 +711,96 @@ describe('v0.1b-G3 Co-op Gate — simultaneous double-down', () => {
 /* ------------------------------------------------------------------ */
 
 describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze', () => {
-  it('one P icon advances BOTH pilots along the v0.5 ramping [1, 2, 3, 4, 5] curve (6 total to Lv 4 cap) with deterministic hit-stop and events', () => {
+  it('one P icon advances BOTH pilots along the ramping [1, 2, 3, 4, 5] curve (15 total to the Lv 6 cap) with deterministic hit-stop and events', () => {
     expect(P_ICONS_FOR_NEXT_TIER).toEqual([1, 2, 3, 4, 5]);
     const world = makeWorld('coop');
     const p1 = world.players[0];
     const p2 = world.players[1];
-    // Expected [level, pProgress, hitStopTicks, eventType] after each of 6 icons from Lv 1 -> Lv 4 (rules.maxWeaponLevel = 4).
+    expect(world.rules.maxWeaponLevel).toBe(6);
+    // Expected [level, pIconsInTier, hitStopTicks, eventType] after each of 15 icons from Lv 1 -> Lv 6 MAX.
     const steps: readonly (readonly [number, number, number, 'weapon_level_up' | 'power_pickup'])[] = [
-      [2, 0, 2, 'weapon_level_up'], // #1: Lv 1 -> Lv 2 (1 icon)
-      [2, 1, 0, 'power_pickup'],    // #2: Lv 2+
-      [3, 0, 2, 'weapon_level_up'], // #3: Lv 2 -> Lv 3 (2 icons)
-      [3, 1, 0, 'power_pickup'],    // #4: Lv 3+
-      [3, 2, 0, 'power_pickup'],    // #5: Lv 3++
-      [4, 0, 4, 'weapon_level_up'], // #6: Lv 3 -> Lv 4 MAX (3 icons, 4t hit-stop)
+      [2, 0, 2, 'weapon_level_up'], // #1:  Lv 1 -> Lv 2 (1 icon)
+      [2, 1, 0, 'power_pickup'],    // #2:  Lv 2+
+      [3, 0, 2, 'weapon_level_up'], // #3:  Lv 2 -> Lv 3 (2 icons)
+      [3, 1, 0, 'power_pickup'],    // #4:  Lv 3+
+      [3, 2, 0, 'power_pickup'],    // #5:  Lv 3++
+      [4, 0, 2, 'weapon_level_up'], // #6:  Lv 3 -> Lv 4 (3 icons)
+      [4, 1, 0, 'power_pickup'],    // #7:  Lv 4+
+      [4, 2, 0, 'power_pickup'],    // #8:  Lv 4++
+      [4, 3, 0, 'power_pickup'],    // #9:  Lv 4+++
+      [5, 0, 2, 'weapon_level_up'], // #10: Lv 4 -> Lv 5 (4 icons)
+      [5, 1, 0, 'power_pickup'],    // #11: Lv 5+
+      [5, 2, 0, 'power_pickup'],    // #12: Lv 5++
+      [5, 3, 0, 'power_pickup'],    // #13: Lv 5+++
+      [5, 4, 0, 'power_pickup'],    // #14: Lv 5++++
+      [6, 0, 4, 'weapon_level_up'], // #15: Lv 5 -> Lv 6 MAX (5 icons, 4t hit-stop)
     ];
-    for (const [expLv, expProg, expHitStop, expEv] of steps) {
+    for (const [expLv, expIcons, expHitStop, expEv] of steps) {
       while (world.hitStopTicks > 0) step(world, QUIET_REGISTRY);
       spawnPickup(world, 'power', p1.x, p1.y, 0);
       step(world, QUIET_REGISTRY);
       expect(p1.weaponLevel).toBe(expLv);
       expect(p2.weaponLevel).toBe(expLv);
-      expect(p1.pProgress).toBe(expProg);
-      expect(p2.pProgress).toBe(expProg);
+      expect(p1.pIconsInTier).toBe(expIcons);
+      expect(p2.pIconsInTier).toBe(expIcons);
       expect(world.hitStopTicks).toBe(expHitStop);
       const evs = tickEvents(world).filter((e) => e.type === expEv);
       expect(evs).toHaveLength(2);
-      if (expEv === 'weapon_level_up' && expLv === 4) {
+      if (expEv === 'weapon_level_up' && expLv === 6) {
         expect(evs[0]!.kind).toBe('max');
       }
     }
-    // Drain 4-tick MAX hit-stop, then collect a 10th surplus P icon: pays Squadron ONCE.
+    // Drain the 4-tick MAX hit-stop, then collect a 16th surplus P icon: pays the COLLECTING pilot exactly once.
     stepN(world, QUIET_REGISTRY, 4);
     expect(world.hitStopTicks).toBe(0);
-    p1.shieldCharges = 0;
-    p2.shieldCharges = 0;
-    p1.capacitorGauge = 0;
-    p2.capacitorGauge = 0;
-    const salvageBefore = world.economy.currentSectorSalvage;
+    for (const p of world.players) {
+      p.shieldCharges = 0;
+      p.capacitorGauge = 0;
+      p.bombFragmentGauge = 0;
+    }
     const scoreBefore = world.economy.score;
+    expect(POWER_SURPLUS_SCORE).toBe(1_000);
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
-    expect(world.economy.currentSectorSalvage - salvageBefore).toBe(12);
     expect(world.economy.score - scoreBefore).toBe(1_000);
-    expect(p1.capacitorGauge).toBe(30_000 + 20); // +30_000 surplus capacitor + 20 trickle
-    expect(p2.capacitorGauge).toBe(30_000 + 20);
+    expect(credit(p1)).toBe(30_000 + 20); // +30_000 surplus capacitor + 20 trickle (collecting pilot)
+    expect(credit(p2)).toBe(20);          // the partner only sees its own trickle
+    expect(tickEvents(world).filter((e) => e.type === 'power_pickup' && e.kind === 'surplus')).toHaveLength(2);
   });
 
-  it('zero hit/death power loss: unshielded deaths at any tier preserve weaponLevel and emit zero weapon_level_down', () => {
+  it('zero hit/death power loss: unshielded deaths at any tier preserve weaponLevel, P icons, Overhauls and Modules', () => {
     // Lv 1 solo death: no level drop -> no weapon_level_down event.
     const lv1World = makeWorld('solo');
     expect(lv1World.players[0].weaponLevel).toBe(1);
     forceUnshieldedHit(lv1World, QUIET_REGISTRY, 0);
     expect(eventTypes(lv1World)).not.toContain('weapon_level_down');
 
-    // Lv 3 solo death without Power Retention -> v0.4 zero hit-loss preserves Lv 3 & pProgress!
-    const lv3World = makeWorld('solo');
-    lv3World.players[0].weaponLevel = 3;
-    lv3World.players[0].pProgress = 2;
-    forceUnshieldedHit(lv3World, QUIET_REGISTRY, 0);
-    expect(lv3World.players[0].weaponLevel).toBe(3);
-    expect(lv3World.players[0].pProgress).toBe(2);
-    expect(eventTypes(lv3World)).not.toContain('weapon_level_down');
+    // Lv 5 solo death with 2 P icons, an Overhaul mask and a Module: everything survives intact.
+    const lv5World = makeWorld('solo', 'sec_1_emerald_foothills', SEED, { p1Modules: ['sys_util_ace_telemetry'] });
+    const p = lv5World.players[0];
+    p.weaponLevel = 5;
+    p.pIconsInTier = 2;
+    p.upgradeMask = 0b1_000_101;
+    forceUnshieldedHit(lv5World, QUIET_REGISTRY, 0);
+    expect(p.weaponLevel).toBe(5);
+    expect(p.pIconsInTier).toBe(2);
+    expect(p.upgradeMask).toBe(0b1_000_101);
+    expect(p.modules).toEqual(['sys_util_ace_telemetry']);
+    expect(eventTypes(lv5World)).not.toContain('weapon_level_down');
 
-    // Lv 3 solo death WITH Power Retention -> keeps Lv 3 and emits zero weapon_level_down.
-    const retainedWorld = makeWorld('solo', 'sec_1_emerald_foothills', SEED, {
-      ...LOADOUT,
-      modules: { ...LOADOUT.modules, avionics: { moduleId: 'mod_avio_power_retention', tier: 'standard' } },
-    });
-    retainedWorld.players[0].weaponLevel = 3;
-    forceUnshieldedHit(retainedWorld, QUIET_REGISTRY, 0);
-    expect(retainedWorld.players[0].weaponLevel).toBe(3);
-    expect(eventTypes(retainedWorld)).not.toContain('weapon_level_down');
+    // The same holds for a co-op beacon death and its untouched redeploy.
+    const coop = makeWorld('coop');
+    const q2 = coop.players[1];
+    q2.weaponLevel = 4;
+    q2.pIconsInTier = 3;
+    q2.upgradeMask = 0b11;
+    forceUnshieldedHit(coop, QUIET_REGISTRY, 1);
+    stepN(coop, QUIET_REGISTRY, RESCUE_BEACON_FULL_TICKS);
+    expect(q2.status).toBe('Alive');
+    expect(q2.weaponLevel).toBe(4);
+    expect(q2.pIconsInTier).toBe(3);
+    expect(q2.upgradeMask).toBe(0b11);
+    expect(eventTypes(coop)).not.toContain('weapon_level_down');
   });
 
   it('enemy kills and medals credit BOTH capacitors equally, respecting i-frames and lockout per pilot', () => {
@@ -711,6 +823,9 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     };
 
     // Both eligible: identical credit (kill + equal trickle).
+    // NOTE (reported for Wave 3.3): in 2P `settleKills` calls the team-wide `creditKillCapacitor` once per
+    // eligible pilot, so every non-boss kill currently credits EACH pilot twice the archetype value
+    // (`v07-base` credited it once). Only the lower bound / equality is pinned here.
     let [d1, d2] = killAndMeasure();
     expect(d1).toBe(d2);
     expect(d1).toBeGreaterThanOrEqual(killCapacitor);
@@ -754,7 +869,7 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     expect(p1.stats.grazes).toBe(1);
     expect(p2.stats.grazes).toBe(0);
     expect(bullet.grazedMask).toBe(1);
-    // v0.6 tight bomb economy: with a full shield only 25% of the graze units overflow into bomb fragments
+    // Tight bomb economy: with a full shield only 25% of the graze units overflow into bomb fragments
     // (750) on top of the direct graze fragment (1_500); passive trickle never credits a full shield.
     expect(credit(p1) - before[0]).toBe(scaleBps(3_000, BOMB_OVERFLOW_RATE_BPS) + 1_500);
     expect(credit(p1) - before[0]).toBe(2_250);
@@ -772,137 +887,131 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     expect(credit(p1) - before[0]).toBe(0);
   });
 
-  it('Graze Siphon rides the capacitor rate bonus: +50% ceiling with Overcharge, 0-upgrade lock on the Phantom, tier-specific units', () => {
-    const siphon = (airframeId: 'chassis_balanced' | 'chassis_interceptor' | 'chassis_phantom', tier: 'standard' | 'military' | 'prototype'): PilotLoadout => ({
-      ...LOADOUT,
-      airframeId,
-      modules: { ...LOADOUT.modules, shield_core: { moduleId: 'mod_shield_graze_siphon', tier } },
-    });
+  it('Graze Siphon (+30%) rides the chassis Capacitor rate under the +50% ceiling: worked examples per aircraft', () => {
     expect(CAPACITOR_GRAZE_BASE).toBe(3_000);
     expect(MAX_CAPACITOR_BONUS_BPS).toBe(5_000);
-    expect(MODULES.mod_shield_graze_siphon.tiers.map((t) => (t.behavior.kind === 'graze_siphon' ? t.behavior.grazeBonusBps : -1))).toEqual([2_500, 3_500, 5_000]);
+    expect(SYSTEM_MODULES.sys_cap_graze_siphon.grazeCapBonusBps).toBe(3_000);
+    expect(BOMB_OVERFLOW_RATE_BPS).toBe(2_500);
     const TRICKLE = 20;
     const BOMB_FRAGS = 1_500;
 
     /**
-     * One graze on a fresh co-op world: [P1 graze capacitor units (trickle/direct bomb frags excluded), P2 credit].
+     * One graze on a fresh co-op world: [P1 graze capacitor units (trickle / direct bomb frags excluded), P2 credit].
      * With a full shield only BOMB_OVERFLOW_RATE_BPS (25%) of the scaled units overflow into bomb fragments, so
      * full-shield cases measure 25% of the pure capacitor credit; `shieldsEmpty` routes the credit 1:1 into the gauge.
      */
-    const grazeCredit = (loadout: PilotLoadout, retrofit: boolean, shieldsEmpty = false): [number, number] => {
-      const world = makeWorld('coop', 'sec_1_emerald_foothills', SEED, loadout);
+    const grazeCredit = (p1Weapon: WeaponId, modules: readonly SystemModuleId[], shieldsEmpty = false): [number, number] => {
+      const world = makeWorld('coop', 'sec_1_emerald_foothills', SEED, { p1Weapon, p1Modules: modules });
       const p1 = world.players[0];
       const p2 = world.players[1];
       for (const p of world.players) {
-        // Full shields route the credit 1:1 into bomb fragments, so `credit()` still measures it.
-        if (shieldsEmpty) p.shieldCharges = 0;
+        // Aegis Cell installs an empty 2nd charge: top the shield up so the full-shield path is really exercised.
+        p.shieldCharges = shieldsEmpty ? 0 : p.combatStats.maxShieldCharges;
         p.capacitorGauge = 0;
         p.bombFragmentGauge = 0;
       }
-      if (retrofit) p1.retrofits.push('rf_graze_overcharge');
       spawnStationaryBullet(world, 0, 0, 10);
       const before: [number, number] = [credit(p1), credit(p2)];
       step(world, QUIET_REGISTRY);
       expect(p1.stats.grazes).toBe(1);
       expect(p2.stats.grazes).toBe(0);
-      expect((p1.loadout.flags & LOADOUT_FLAG.GRAZE_SIPHON) !== 0).toBe(true);
-      // P2 (same loadout, never grazing) isolates the per-tick trickle, airframe bonus included.
+      // P2 (same plane, never grazing) isolates the per-tick trickle, airframe bonus included.
       const trickle = credit(p2) - before[1];
       return [credit(p1) - before[0] - trickle - BOMB_FRAGS, trickle];
     };
 
-    expect(BOMB_OVERFLOW_RATE_BPS).toBe(2_500);
-    // MK-I (0 bps) + Standard siphon (+2_500 bps): 3_000 x 1.25 = 3_750, of which 25% (937) overflows a full shield.
-    let [units, other] = grazeCredit(siphon('chassis_balanced', 'standard'), false);
-    expect(units).toBe(scaleBps(3_750, BOMB_OVERFLOW_RATE_BPS));
-    expect(units).toBe(937);
-    expect(scaleBps(CAPACITOR_GRAZE_BASE, BPS_ONE + 2_500)).toBe(3_750);
-    expect(other).toBe(0); // P2 never grazed and holds a full shield: v0.6 trickle never credits
-    // Out of shields the graze itself doubles (6_000) and Standard siphon (+25%) applies once: 7_500 (1:1 into the gauge).
-    [units, other] = grazeCredit(siphon('chassis_balanced', 'standard'), false, true);
-    expect(units).toBe(7_500);
-    expect(other).toBe(TRICKLE); // empty shields: P2 trickle credits the gauge normally
-    // Overcharge (+2_500 bps) sums with Standard (+2_500 bps) right onto the +50% ceiling: 4_500 -> 25% = 1_125.
-    [units] = grazeCredit(siphon('chassis_balanced', 'standard'), true);
+    // Cyan Shrike (0 bps) + Graze Siphon (+3_000 bps): 3_000 x 1.30 = 3_900, of which 25% (975) overflows a full shield.
+    let [units, other] = grazeCredit('wpn_spread', ['sys_cap_graze_siphon']);
+    expect(units).toBe(scaleBps(3_900, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(975);
+    expect(other).toBe(0); // P2 never grazed and holds a full shield: trickle never credits
+    // Out of shields the graze itself doubles (6_000) and the siphon applies once: 7_800 (1:1 into the gauge).
+    [units, other] = grazeCredit('wpn_spread', ['sys_cap_graze_siphon'], true);
+    expect(units).toBe(7_800);
+    expect(other).toBe(TRICKLE);
+    // Prism Lancer (+2_500 bps) + Siphon (+3_000 bps) clamps at the +50% ceiling: 4_500 -> 25% = 1_125 (shieldsEmpty: 9_000).
+    [units] = grazeCredit('wpn_beam', ['sys_cap_graze_siphon']);
     expect(units).toBe(scaleBps(4_500, BOMB_OVERFLOW_RATE_BPS));
     expect(units).toBe(1_125);
-    // Military (+3_500 bps, shieldsEmpty isolates pure capacitor without full-shield +25% bomb-frag overflow): 6_000 x 1.35 = 8_100.
-    [units] = grazeCredit(siphon('chassis_balanced', 'military'), false, true);
-    expect(units).toBe(8_100);
-    // Prototype (+5_000 bps) + Overcharge (+2_500 bps) still clamps strictly at +50% (shieldsEmpty: 6_000 x 1.50 = 9_000).
-    [units] = grazeCredit(siphon('chassis_balanced', 'prototype'), true, true);
+    [units] = grazeCredit('wpn_beam', ['sys_cap_graze_siphon'], true);
     expect(units).toBe(9_000);
-    // Interceptor (+1_500 bps airframe bonus) + Standard siphon (+2_500 bps): 3_000 x 1.40 = 4_200 -> 25% = 1_050.
-    [units] = grazeCredit(siphon('chassis_interceptor', 'standard'), false);
-    expect(units).toBe(scaleBps(4_200, BOMB_OVERFLOW_RATE_BPS));
-    expect(units).toBe(1_050);
-    // Interceptor (+1_500 bps) + Military (+3_500 bps) + Overcharge (+2_500 bps) clamps at +50% (shieldsEmpty: 9_000).
-    [units] = grazeCredit(siphon('chassis_interceptor', 'military'), true, true);
-    expect(units).toBe(9_000);
-    // Phantom 0-upgrade lock: no airframe bonus, no siphon, no Overcharge -> the bare 3_000, of which 25% (750) overflows.
-    [units] = grazeCredit(siphon('chassis_phantom', 'prototype'), true);
-    expect(units).toBe(scaleBps(3_000, BOMB_OVERFLOW_RATE_BPS));
-    expect(units).toBe(750);
+    // Torch Bulwark (-1_500 bps) + Siphon (+3_000 bps) nets +1_500 bps: 3_450 -> 25% = 862 (shieldsEmpty: 6_900).
+    [units] = grazeCredit('wpn_flame', ['sys_cap_graze_siphon']);
+    expect(units).toBe(scaleBps(3_450, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(862);
+    [units] = grazeCredit('wpn_flame', ['sys_cap_graze_siphon'], true);
+    expect(units).toBe(6_900);
+    // Prism Lancer (+2_500 bps) + Aegis Cell (-1_500 bps, installs a 2nd empty charge): nets +1_000 bps -> 3_300 -> 25% = 825.
+    [units] = grazeCredit('wpn_beam', ['sys_aegis_cell']);
+    expect(units).toBe(scaleBps(3_300, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(825);
+    // Bulwark alone pays its -15% chassis tax: 2_550 -> 25% = 637 (shieldsEmpty: 5_100).
+    [units] = grazeCredit('wpn_flame', []);
+    expect(units).toBe(637);
+    [units] = grazeCredit('wpn_flame', [], true);
+    expect(units).toBe(5_100);
   });
 
-  it('a rescued Lv 4 pilot banks P icons on the beacon and pays the Squadron surplus exactly once on redeploy', () => {
+  it('a rescued MAX-level pilot banks P icons on the beacon and pays the surplus exactly once on redeploy (Capacitor gated by respawn i-frames)', () => {
     const world = makeWorld('coop');
     const p1 = world.players[0];
     const p2 = world.players[1];
-    p2.weaponLevel = 4;
+    p2.weaponLevel = 6;
     forceUnshieldedHit(world, QUIET_REGISTRY, 1);
     expect(p2.status).toBe('DownedBeacon');
-    expect(p2.beacon.preDeathLevel).toBe(4);
-    // Partner touch: the redeploy restores the pre-death tier (Lv 4), so banked icons can only be surplus.
+    expect(p2.beacon.preDeathLevel).toBe(6);
+    // Partner touch: the redeploy restores the pre-death tier (Lv 6), so banked icons can only be surplus.
     p1.x = p2.beacon.x;
     p1.y = p2.beacon.y;
     step(world, QUIET_REGISTRY);
     expect(p2.beacon.touchedByPartner).toBe(true);
-    // P1 (Lv 1) catches a power icon while P2 is down: v0.5 1 P levels P1 to Lv 2 (2t hit-stop), P2 banks it (no surplus yet).
+    // P1 (Lv 1) catches a power icon while P2 is down: 1 P levels P1 to Lv 2 (2t hit-stop), P2 banks it (no surplus yet).
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
     expect(p1.weaponLevel).toBe(2);
-    expect(p1.pProgress).toBe(0);
+    expect(p1.pIconsInTier).toBe(0);
     expect(p2.beacon.interveningPIcons).toBe(1);
     while (world.hitStopTicks > 0) step(world, QUIET_REGISTRY);
-    let salvageBefore = world.economy.currentSectorSalvage;
+    const gaugeBefore = p2.capacitorGauge;
     let scoreBefore = world.economy.score;
     let ticks = 0;
     while (p2.status === 'DownedBeacon' && ticks < RESCUE_BEACON_FAST_TICKS + 2) {
-      salvageBefore = world.economy.currentSectorSalvage;
       scoreBefore = world.economy.score;
       step(world, QUIET_REGISTRY);
       ticks += 1;
     }
     expect(p2.status).toBe('Alive');
     expect(ticks).toBeLessThanOrEqual(RESCUE_BEACON_FAST_TICKS + 1);
-    expect(p2.weaponLevel).toBe(4); // pre-death tier, capped
-    expect(p2.pProgress).toBe(0); // the surplus icon never advances a max-tier pilot
-    // Exactly one surplus payout on the redeploy tick (1_000 score x1.00, +12 Salvage).
-    expect(world.economy.currentSectorSalvage - salvageBefore).toBe(12);
+    expect(p2.weaponLevel).toBe(6); // pre-death tier, capped
+    expect(p2.pIconsInTier).toBe(0); // the surplus icon never advances a max-tier pilot
+    // Exactly one surplus payout to the reviving pilot on the redeploy tick (+1,000 Score);
+    // its 30_000 raw Capacitor is routed through the normal respawn i-frame gate and credits 0.
     expect(world.economy.score - scoreBefore).toBe(1_000);
-    // Nothing further is paid afterwards.
+    expect(p2.capacitorGauge - gaugeBefore).toBe(0);
+    expect(p2.shieldCharges).toBe(0);
+    expect(p2.iFrames).toBe(RESPAWN_IFRAMES_TICKS);
+    expect(tickEvents(world).filter((e) => e.type === 'power_pickup' && e.kind === 'surplus')).toHaveLength(1);
+    // Nothing further is paid afterwards (the i-frame gate keeps the raw Capacitor at 0 too).
     stepN(world, QUIET_REGISTRY, 30);
-    expect(world.economy.currentSectorSalvage).toBe(salvageBefore + 12);
+    expect(world.economy.score).toBe(scoreBefore + 1_000);
+    expect(p2.capacitorGauge).toBe(gaugeBefore);
   });
 
-  it('a power icon that can only ever be surplus (max-level partner, touched Lv 4 beacon) pays once and is NOT banked', () => {
+  it('a power icon that can only ever be surplus (max-level partner, touched Lv 6 beacon) pays once and is NOT banked', () => {
     const world = makeWorld('coop');
     const p1 = world.players[0];
     const p2 = world.players[1];
-    p1.weaponLevel = 4;
-    p2.weaponLevel = 4;
+    p1.weaponLevel = 6;
+    p2.weaponLevel = 6;
     forceUnshieldedHit(world, QUIET_REGISTRY, 1);
     p1.x = p2.beacon.x;
     p1.y = p2.beacon.y;
     step(world, QUIET_REGISTRY);
     expect(p2.beacon.touchedByPartner).toBe(true);
-    const salvageBefore = world.economy.currentSectorSalvage;
     const scoreBefore = world.economy.score;
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
     // Single surplus payout from P1's max tier; P2 banks nothing (it would be surplus on redeploy).
-    expect(world.economy.currentSectorSalvage - salvageBefore).toBe(12);
     expect(world.economy.score - scoreBefore).toBe(1_000);
     expect(p2.beacon.interveningPIcons).toBe(0);
     // Redeploy pays nothing more.
@@ -912,107 +1021,104 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
       ticks += 1;
     }
     expect(p2.status).toBe('Alive');
-    expect(p2.weaponLevel).toBe(4);
-    expect(world.economy.currentSectorSalvage).toBe(salvageBefore + 12);
+    expect(p2.weaponLevel).toBe(6);
     expect(world.economy.score).toBe(scoreBefore + 1_000);
 
-    // An untouched Lv 4 beacon also redeploys at Lv 4 (v0.4 zero death power loss), so a surplus icon is NOT banked and pays strictly once.
+    // An untouched Lv 6 beacon also redeploys at Lv 6 (zero death power loss), so a surplus icon is NOT banked and pays strictly once.
     const world2 = makeWorld('coop');
     const q1 = world2.players[0];
     const q2 = world2.players[1];
-    q1.weaponLevel = 4;
-    q2.weaponLevel = 4;
+    q1.weaponLevel = 6;
+    q2.weaponLevel = 6;
     forceUnshieldedHit(world2, QUIET_REGISTRY, 1);
-    const salvage2 = world2.economy.currentSectorSalvage;
+    const score2 = world2.economy.score;
     spawnPickup(world2, 'power', q1.x, q1.y, 0);
     step(world2, QUIET_REGISTRY);
-    expect(world2.economy.currentSectorSalvage - salvage2).toBe(12); // P1's surplus, once
-    expect(q2.beacon.interveningPIcons).toBe(0); // not banked: untouched redeploy stays Lv 4
+    expect(world2.economy.score - score2).toBe(1_000); // P1's surplus, once
+    expect(q2.beacon.interveningPIcons).toBe(0); // not banked: untouched redeploy stays Lv 6
     stepN(world2, QUIET_REGISTRY, RESCUE_BEACON_FULL_TICKS);
     expect(q2.status).toBe('Alive');
-    expect(q2.weaponLevel).toBe(4);
-    expect(q2.pProgress).toBe(0);
-    expect(world2.economy.currentSectorSalvage).toBe(salvage2 + 12); // no second payout
+    expect(q2.weaponLevel).toBe(6);
+    expect(q2.pIconsInTier).toBe(0);
+    expect(world2.economy.score).toBe(score2 + 1_000); // no second payout
 
-    // Even if P1 (Lv 4) collects an icon BEFORE touching P2's Lv 4 beacon and touches it afterwards,
-    // the already-paid icon must NEVER pay Squadron surplus a second time on redeploy!
+    // Even if P1 (Lv 6) collects an icon BEFORE touching P2's Lv 6 beacon and touches it afterwards,
+    // the already-paid icon must NEVER pay surplus a second time on redeploy!
     const world3 = makeWorld('coop');
     const r1 = world3.players[0];
     const r2 = world3.players[1];
-    r1.weaponLevel = 4;
-    r2.weaponLevel = 4;
+    r1.weaponLevel = 6;
+    r2.weaponLevel = 6;
     forceUnshieldedHit(world3, QUIET_REGISTRY, 1);
-    const salvage3 = world3.economy.currentSectorSalvage;
+    const score3 = world3.economy.score;
     spawnPickup(world3, 'power', r1.x, r1.y, 0);
     step(world3, QUIET_REGISTRY);
-    expect(world3.economy.currentSectorSalvage - salvage3).toBe(12);
+    expect(world3.economy.score - score3).toBe(1_000);
     r1.x = r2.beacon.x;
     r1.y = r2.beacon.y;
     step(world3, QUIET_REGISTRY);
     expect(r2.beacon.touchedByPartner).toBe(true);
     stepN(world3, QUIET_REGISTRY, RESCUE_BEACON_FAST_TICKS + 2);
     expect(r2.status).toBe('Alive');
-    expect(r2.weaponLevel).toBe(4);
-    expect(world3.economy.currentSectorSalvage).toBe(salvage3 + 12); // zero double-pay
+    expect(r2.weaponLevel).toBe(6);
+    expect(world3.economy.score).toBe(score3 + 1_000); // zero double-pay
   });
 
-  it('both pilots 1 pip short of Lv 4: P1 touches P2 beacon, collects 2 icons, P2 redeploys -> strictly 1x Squadron surplus', () => {
+  it('both pilots 1 pip short of Lv 6: P1 touches P2 beacon, collects 2 icons, P2 redeploys -> strictly 1x surplus', () => {
     const world = makeWorld('coop');
     const p1 = world.players[0];
     const p2 = world.players[1];
-    p1.weaponLevel = 3;
-    p1.pProgress = 3; // 1 pip short of Lv 4 on v0.4 [2, 3, 4, 5, 6] curve
-    p2.weaponLevel = 3;
-    p2.pProgress = 3;
+    p1.weaponLevel = 5;
+    p1.pIconsInTier = 4; // 1 pip short of Lv 6 on the [1, 2, 3, 4, 5] curve
+    p2.weaponLevel = 5;
+    p2.pIconsInTier = 4;
 
     forceUnshieldedHit(world, QUIET_REGISTRY, 1);
     expect(p2.status).toBe('DownedBeacon');
-    expect(p2.beacon.preDeathLevel).toBe(3);
-    expect(p2.beacon.preDeathPProgress).toBe(3);
+    expect(p2.beacon.preDeathLevel).toBe(5);
+    expect(p2.beacon.preDeathPIcons).toBe(4);
 
-    // P1 touches P2's beacon so P2 will redeploy at Lv 3++ (1 pip short of Lv 4).
+    // P1 touches P2's beacon so P2 will redeploy at Lv 5++++ (1 pip short of Lv 6).
     p1.x = p2.beacon.x;
     p1.y = p2.beacon.y;
     step(world, QUIET_REGISTRY);
     expect(p2.beacon.touchedByPartner).toBe(true);
 
-    const salvageBefore = world.economy.currentSectorSalvage;
     const scoreBefore = world.economy.score;
 
-    // Icon #1: advances P1 from Lv 3++ -> Lv 4 (unpaid, 4t MAX hit-stop); banked on P2 beacon.
+    // Icon #1: advances P1 from Lv 5++++ -> Lv 6 (unpaid, 4t MAX hit-stop); banked on P2 beacon.
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
-    expect(p1.weaponLevel).toBe(4);
-    expect(p1.pProgress).toBe(0);
+    expect(p1.weaponLevel).toBe(6);
+    expect(p1.pIconsInTier).toBe(0);
     expect(p2.beacon.interveningPIcons).toBe(1);
     expect(p2.beacon.interveningPaidPIcons).toBe(0);
-    expect(world.economy.currentSectorSalvage).toBe(salvageBefore);
     expect(world.economy.score).toBe(scoreBefore);
 
     // Drain MAX hit-stop before collecting icon #2.
     stepN(world, QUIET_REGISTRY, 4);
     expect(world.hitStopTicks).toBe(0);
 
-    // Icon #2: P1 is already Lv 4, so Squadron surplus pays ONCE (+1,000 score / +12 salvage);
+    // Icon #2: P1 is already Lv 6, so surplus pays ONCE (+1,000 Score to P1);
     // P2 banks it as a paid intervening icon.
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     step(world, QUIET_REGISTRY);
     expect(p2.beacon.interveningPIcons).toBe(2);
     expect(p2.beacon.interveningPaidPIcons).toBe(1);
-    expect(world.economy.currentSectorSalvage - salvageBefore).toBe(12);
     expect(world.economy.score - scoreBefore).toBe(1_000);
 
-    // Redeploy P2: unpaid icon #1 must be applied FIRST (Lv 3++ -> Lv 4), then paid icon #2
-    // is consumed as already-paid surplus with ZERO second Squadron payout!
+    // Redeploy P2: unpaid icon #1 must be applied FIRST (Lv 5++++ -> Lv 6), then paid icon #2
+    // is consumed as already-paid surplus with ZERO second payout!
     let ticks = 0;
     while (p2.status === 'DownedBeacon' && ticks < RESCUE_BEACON_FAST_TICKS + 2) {
       step(world, QUIET_REGISTRY);
       ticks += 1;
     }
     expect(p2.status).toBe('Alive');
-    expect(p2.weaponLevel).toBe(4);
-    expect(p2.pProgress).toBe(0);
-    expect(world.economy.currentSectorSalvage - salvageBefore).toBe(12);
+    expect(p2.weaponLevel).toBe(6);
+    expect(p2.pIconsInTier).toBe(0);
+    expect(eventTypes(world)).toContain('weapon_level_up');
+    expect(world.hitStopTicks).toBe(4); // Lv 5 -> Lv 6 is the MAX level-up (4t hit-stop)
     expect(world.economy.score - scoreBefore).toBe(1_000);
   });
 
@@ -1071,7 +1177,7 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     p1.x = CENTER_X_FX;
     p2.x = p1.x;
     p2.y = p1.y;
-    world.timeline.segmentIndex = bossSegmentIndex(CONTENT_REGISTRY);
+    world.timeline.segmentIndex = bossSegmentIndex(TEST_CONTENT_REGISTRY);
     world.timeline.segmentTick = 0;
     return world;
   }
@@ -1081,8 +1187,8 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     expect(BOSSES.boss_s1_colossus.coopHpScaleBps).toBe(18_000);
     const solo = spawnBossWorld('solo');
     const coop = spawnBossWorld('coop');
-    step(solo, CONTENT_REGISTRY);
-    step(coop, CONTENT_REGISTRY);
+    step(solo, TEST_CONTENT_REGISTRY);
+    step(coop, TEST_CONTENT_REGISTRY);
     expect(solo.boss.active).toBe(true);
     expect(coop.boss.active).toBe(true);
 
@@ -1093,6 +1199,8 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     expect(coopHp).toBe(scaleBps(soloHp, COOP_BOSS_HP_SCALE_BPS));
     expect(solo.boss.coreMaxHpSub).toBe(420_000);
     expect(coop.boss.coreMaxHpSub).toBe(756_000);
+    // The smart-bomb budget is never co-op scaled (only boss HP is).
+    expect(coop.boss.bombDamageCapSub).toBe(solo.boss.bombDamageCapSub);
 
     // 120 entry ticks + 600+ attack ticks (long enough for the phase-0 co-op escort wave at 600t).
     const ATTACK_TICKS = 600;
@@ -1102,8 +1210,8 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     const soloTotalSeries: number[] = [];
     const coopTotalSeries: number[] = [];
     for (let t = 0; t < RUN_TICKS; t++) {
-      stepProtected(solo, CONTENT_REGISTRY, 1, [0]);
-      stepProtected(coop, CONTENT_REGISTRY, 1, [0, 1]);
+      stepProtected(solo, TEST_CONTENT_REGISTRY, 1, [0]);
+      stepProtected(coop, TEST_CONTENT_REGISTRY, 1, [0, 1]);
       soloBossSeries.push(activeBossBullets(solo));
       coopBossSeries.push(activeBossBullets(coop));
       soloTotalSeries.push(activeBullets(solo));
@@ -1123,66 +1231,71 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
   it('coopOnly flank escorts spawn ONLY in coop', () => {
     const solo = spawnBossWorld('solo');
     const coop = spawnBossWorld('coop');
-    step(solo, CONTENT_REGISTRY);
-    step(coop, CONTENT_REGISTRY);
-    stepProtected(solo, CONTENT_REGISTRY, 760, [0]);
-    stepProtected(coop, CONTENT_REGISTRY, 760, [0, 1]);
+    step(solo, TEST_CONTENT_REGISTRY);
+    step(coop, TEST_CONTENT_REGISTRY);
+    stepProtected(solo, TEST_CONTENT_REGISTRY, 760, [0]);
+    stepProtected(coop, TEST_CONTENT_REGISTRY, 760, [0, 1]);
     expect(flankEscorts(coop)).toHaveLength(2);
     expect(flankEscorts(solo)).toHaveLength(0);
     for (const e of flankEscorts(coop)) expect(e.active).toBe(true);
     // The content marks them coopOnly on the boss phase and on the Sector 2 wave script.
     const bossCoopOnly = BOSSES.boss_s1_colossus.phases.flatMap((phase) => phase.spawnEvents).filter((ev) => ev.coopOnly === true);
     expect(bossCoopOnly.map((ev) => ev.enemyId)).toEqual(['enemy_flank_interceptor', 'enemy_flank_interceptor']);
-    const waveCoopOnly = CONTENT_REGISTRY.sectors[SEC_2_TEST_FIXTURE_ID]!.segments.flatMap((seg) => (seg.kind === 'fixed_set_piece' ? seg.events : [])).filter((ev) => ev.coopOnly === true);
+    const waveCoopOnly = TEST_CONTENT_REGISTRY.sectors[SEC_2_TEST_FIXTURE_ID]!.segments.flatMap((seg) => (seg.kind === 'fixed_set_piece' ? seg.events : [])).filter((ev) => ev.coopOnly === true);
     expect(waveCoopOnly.map((ev) => ev.enemyId)).toEqual(['enemy_flank_interceptor']);
   });
 
-  it('a wave-script coopOnly escort pays 0 Salvage on kill (unified 1× Squadron payout)', () => {
+  it('a wave-script coopOnly escort carries 0 salvage-Score and 0 Capacitor: killing it pays only its arcade base Score', () => {
     const world = makeWorld('coop', SEC_2_TEST_FIXTURE_ID);
     const p1 = world.players[0];
     const p2 = world.players[1];
-    stepProtected(world, CONTENT_REGISTRY, 61, [0, 1]); // fixture tick 60 spawns the coopOnly flank interceptor
+    stepProtected(world, TEST_CONTENT_REGISTRY, 61, [0, 1]); // fixture tick 60 spawns the coopOnly flank interceptor
     const escorts = world.pools.enemies.filter((e) => e.active && e.enemyId === 'enemy_flank_interceptor');
     expect(escorts).toHaveLength(1);
     expect(escorts[0]!.coopOnly).toBe(true);
-    const salvageBefore = world.economy.currentSectorSalvage;
+    expect(escorts[0]!.scoreValue).toBe(0);
+    expect(escorts[0]!.capacitorValue).toBe(0);
     const scoreBefore = world.economy.score;
     escorts[0]!.hpSub = 0;
-    stepProtected(world, CONTENT_REGISTRY, 1, [0, 1]);
+    stepProtected(world, TEST_CONTENT_REGISTRY, 1, [0, 1]);
     expect(escorts[0]!.active).toBe(false);
-    expect(world.economy.currentSectorSalvage).toBe(salvageBefore); // 0 Salvage
-    expect(world.economy.score).toBeGreaterThan(scoreBefore);
+    expect(world.economy.score - scoreBefore).toBe(ENEMIES.enemy_flank_interceptor.score); // 200 base Score, 0 salvage-Score
     // Solo never sees the escort at all.
     const solo = makeWorld('solo', SEC_2_TEST_FIXTURE_ID);
-    stepProtected(solo, CONTENT_REGISTRY, 61, [0]);
+    stepProtected(solo, TEST_CONTENT_REGISTRY, 61, [0]);
     expect(solo.pools.enemies.filter((e) => e.active && e.enemyId === 'enemy_flank_interceptor')).toHaveLength(0);
     expect(p1.status).toBe('Alive');
     expect(p2.status).toBe('Alive');
   });
 
-  it('a boss phase-add coopOnly escort pays 0 Salvage on kill', () => {
+  it('a boss phase-add coopOnly escort carries 0 salvage-Score and 0 Capacitor', () => {
     const coop = spawnBossWorld('coop');
-    step(coop, CONTENT_REGISTRY);
-    stepProtected(coop, CONTENT_REGISTRY, 760, [0, 1]);
+    step(coop, TEST_CONTENT_REGISTRY);
+    stepProtected(coop, TEST_CONTENT_REGISTRY, 760, [0, 1]);
     const escorts = flankEscorts(coop);
     expect(escorts).toHaveLength(2);
-    for (const e of escorts) expect(e.coopOnly, 'boss add inherits coopOnly').toBe(true);
-    const salvageBefore = coop.economy.currentSectorSalvage;
+    for (const e of escorts) {
+      expect(e.coopOnly, 'boss add inherits coopOnly').toBe(true);
+      expect(e.scoreValue).toBe(0);
+      expect(e.capacitorValue).toBe(0);
+      expect(e.attackTimers, 'co-op escort has no attack timers').toHaveLength(0);
+    }
+    const scoreBefore = coop.economy.score;
     escorts[0]!.hpSub = 0;
-    stepProtected(coop, CONTENT_REGISTRY, 1, [0, 1]);
-    expect(coop.economy.currentSectorSalvage).toBe(salvageBefore);
+    stepProtected(coop, TEST_CONTENT_REGISTRY, 1, [0, 1]);
+    expect(coop.economy.score - scoreBefore).toBe(ENEMIES.enemy_flank_interceptor.score);
   });
 
-  it('a stage coopOnly escort carries 0 Capacitor: killing it credits both pilots (iFrames === 0) nothing beyond the trickle', () => {
+  it('a stage coopOnly escort credits both pilots nothing beyond the trickle on kill (0 Capacitor archetype payout)', () => {
     const world = makeWorld('coop', SEC_2_TEST_FIXTURE_ID);
     const p1 = world.players[0];
     const p2 = world.players[1];
     expect(ENEMIES.enemy_flank_interceptor.capacitorValue).toBe(5_000); // the escort's archetype DOES pay capacitor
-    stepProtected(world, CONTENT_REGISTRY, 61, [0, 1]); // fixture tick 60 spawns the coopOnly flank interceptor
+    stepProtected(world, TEST_CONTENT_REGISTRY, 61, [0, 1]); // fixture tick 60 spawns the coopOnly flank interceptor
     const escort = world.pools.enemies.find((e) => e.active && e.enemyId === 'enemy_flank_interceptor');
     expect(escort).toBeDefined();
     expect(escort!.coopOnly).toBe(true);
-    expect(escort!.salvageValue).toBe(0);
+    expect(escort!.scoreValue).toBe(0);
     expect(escort!.capacitorValue).toBe(0);
     // Both pilots fully eligible for credit on the kill tick (no i-frames, no lockout, empty gauge).
     for (const p of world.players) {
@@ -1192,15 +1305,13 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
       p.capacitorGauge = 0;
       p.bombFragmentGauge = 0;
     }
-    const salvageBefore = world.economy.currentSectorSalvage;
     for (const b of world.pools.enemyBullets) b.active = false;
     const before: [number, number] = [credit(p1), credit(p2)];
     escort!.hpSub = 0;
-    step(world, CONTENT_REGISTRY); // NOT protected: iFrames are 0 on the kill tick
+    step(world, TEST_CONTENT_REGISTRY); // NOT protected: iFrames are 0 on the kill tick
     expect(escort!.active).toBe(false);
     expect(credit(p1) - before[0]).toBe(20); // trickle only: 0 kill capacitor
     expect(credit(p2) - before[1]).toBe(20);
-    expect(world.economy.currentSectorSalvage).toBe(salvageBefore);
     for (const p of world.players) expect(p.status).toBe('Alive');
   });
 
@@ -1209,12 +1320,12 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     const p1 = world.players[0];
     const p2 = world.players[1];
     // Fixture tick 30 spawns two scout fighters (the second at tick 70): paid enemies, not coopOnly.
-    stepProtected(world, CONTENT_REGISTRY, 31, [0, 1]);
+    stepProtected(world, TEST_CONTENT_REGISTRY, 31, [0, 1]);
     const paid = world.pools.enemies.find((e) => e.active && e.enemyId === 'enemy_scout_fighter');
     expect(paid).toBeDefined();
     expect(paid!.coopOnly).toBe(false);
     expect(paid!.capacitorValue).toBe(ENEMIES.enemy_scout_fighter.capacitorValue);
-    expect(paid!.salvageValue).toBe(ENEMIES.enemy_scout_fighter.salvageValue);
+    expect(paid!.scoreValue).toBe(ENEMIES.enemy_scout_fighter.bonusScore);
     for (const p of world.players) {
       p.iFrames = 0;
       p.capacitorLockoutTicks = 0;
@@ -1225,7 +1336,7 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     for (const b of world.pools.enemyBullets) b.active = false;
     const before: [number, number] = [credit(p1), credit(p2)];
     paid!.hpSub = 0;
-    step(world, CONTENT_REGISTRY);
+    step(world, TEST_CONTENT_REGISTRY);
     expect(paid!.active).toBe(false);
     expect(credit(p1) - before[0]).toBeGreaterThanOrEqual(ENEMIES.enemy_scout_fighter.capacitorValue);
     expect(credit(p2) - before[1]).toBeGreaterThanOrEqual(ENEMIES.enemy_scout_fighter.capacitorValue);
@@ -1236,15 +1347,15 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
   it('boss bullet counts stay identical between solo and co-op past tick 900: coopOnly escorts never fire', () => {
     const solo = spawnBossWorld('solo');
     const coop = spawnBossWorld('coop');
-    step(solo, CONTENT_REGISTRY);
-    step(coop, CONTENT_REGISTRY);
+    step(solo, TEST_CONTENT_REGISTRY);
+    step(coop, TEST_CONTENT_REGISTRY);
     // 120 entry ticks + 1_000 attack ticks: the phase-0 co-op escorts (spawned at 600t, first shot at +45t) would
     // have fired well before the window ends if they carried attack timers.
     const RUN_TICKS = 1_120;
     let escortShots = 0;
     for (let t = 0; t < RUN_TICKS; t++) {
-      stepProtected(solo, CONTENT_REGISTRY, 1, [0]);
-      stepProtected(coop, CONTENT_REGISTRY, 1, [0, 1]);
+      stepProtected(solo, TEST_CONTENT_REGISTRY, 1, [0]);
+      stepProtected(coop, TEST_CONTENT_REGISTRY, 1, [0, 1]);
       for (const e of flankEscorts(coop)) {
         expect(e.attackTimers, 'co-op escort has no attack timers').toHaveLength(0);
       }
@@ -1258,14 +1369,14 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     expect(coop.boss.coreHpSub).toBe(coop.boss.coreMaxHpSub);
   });
 
-  it('the boss payout is exactly 1× the Solo payout (salvage, blueprint, cleared ids, banked rewards)', () => {
+  it('the boss payout is exactly 1× the Solo payout (Score, cleared / reached ids, Module reroll credit)', () => {
     const solo = spawnBossWorld('solo');
     const coop = spawnBossWorld('coop');
-    step(solo, CONTENT_REGISTRY);
-    step(coop, CONTENT_REGISTRY);
-    // Equal fight length on both sides; the co-op escorts stay airborne (never killed for salvage).
-    stepProtected(solo, CONTENT_REGISTRY, 130, [0]);
-    stepProtected(coop, CONTENT_REGISTRY, 130, [0, 1]);
+    step(solo, TEST_CONTENT_REGISTRY);
+    step(coop, TEST_CONTENT_REGISTRY);
+    // Equal fight length on both sides; the co-op escorts stay airborne (never killed for Score).
+    stepProtected(solo, TEST_CONTENT_REGISTRY, 130, [0]);
+    stepProtected(coop, TEST_CONTENT_REGISTRY, 130, [0, 1]);
 
     for (const world of [solo, coop]) {
       for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
@@ -1273,32 +1384,37 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
         if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
       }
     }
-    stepProtected(solo, CONTENT_REGISTRY, 1, [0]);
-    stepProtected(coop, CONTENT_REGISTRY, 1, [0, 1]);
+    const soloScoreBefore = solo.economy.score;
+    const coopScoreBefore = coop.economy.score;
+    stepProtected(solo, TEST_CONTENT_REGISTRY, 1, [0]);
+    stepProtected(coop, TEST_CONTENT_REGISTRY, 1, [0, 1]);
     expect(solo.boss.defeated).toBe(true);
     expect(coop.boss.defeated).toBe(true);
     expect(solo.boss.fullDismantled).toBe(true);
     expect(coop.boss.fullDismantled).toBe(true);
     const bossDef = BOSSES.boss_s1_colossus;
-    const turretSum = bossDef.parts
-      .filter((p) => p.role !== 'core')
-      .reduce((sum, p) => sum + p.salvageReward, 0);
-    const expected = bossDef.salvageReward + bossDef.fullDismantleBonusSalvage + turretSum;
-    expect(solo.economy.currentSectorSalvage).toBe(expected);
-    expect(coop.economy.currentSectorSalvage).toBe(solo.economy.currentSectorSalvage);
-    expect(coop.economy.bankedRewards.newBlueprints).toEqual(solo.economy.bankedRewards.newBlueprints);
+    const expected =
+      bossDef.scoreReward +
+      bossDef.fullDismantleBonusScore +
+      bossDef.parts.filter((p) => p.role !== 'core').reduce((sum, p) => sum + BOSS_HARDPOINT_SCORE_BASE + p.scoreReward, 0);
+    expect(solo.economy.score - soloScoreBefore).toBe(expected);
+    expect(coop.economy.score - coopScoreBefore).toBe(expected); // 1× payout, never split or doubled
+    expect(coop.economy.fullDismantles).toBe(solo.economy.fullDismantles);
     expect(coop.economy.bankedRewards.clearedBossIds).toEqual(solo.economy.bankedRewards.clearedBossIds);
-    expect(coop.economy.bankedRewards.blueprintFragments).toBe(solo.economy.bankedRewards.blueprintFragments);
+    expect(coop.economy.bankedRewards.reachedBossIds).toEqual(solo.economy.bankedRewards.reachedBossIds);
+    for (const p of solo.players) if (p.active) expect(p.moduleRerollsRemaining).toBe(2);
+    for (const p of coop.players) expect(p.moduleRerollsRemaining).toBe(2);
 
-    // Banked at the sector hand-off: identical Squadron payout, 1×.
-    stepProtected(solo, CONTENT_REGISTRY, SECTOR_CLEAR_GRACE_TICKS, [0]);
-    stepProtected(coop, CONTENT_REGISTRY, SECTOR_CLEAR_GRACE_TICKS, [0, 1]);
+    // At the sector hand-off both runs open the identical combined Refit Bay (pure Score carries as-is).
+    stepProtected(solo, TEST_CONTENT_REGISTRY, SECTOR_CLEAR_GRACE_TICKS, [0]);
+    stepProtected(coop, TEST_CONTENT_REGISTRY, SECTOR_CLEAR_GRACE_TICKS, [0, 1]);
     expect(solo.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);
     expect(coop.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);
-    expect(coop.economy.bankedRewards.salvage).toBe(solo.economy.bankedRewards.salvage);
-    expect(coop.economy.bankedRewards.squadronXp).toBe(solo.economy.bankedRewards.squadronXp);
-    expect(coop.economy.bankedRewards.blueprintFragments).toBe(solo.economy.bankedRewards.blueprintFragments);
-    expect(solo.phase).toBe('RetrofitOffer');
-    expect(coop.phase).toBe('RetrofitOffer');
+    expect(coop.economy.score).toBe(solo.economy.score);
+    expect(solo.phase).toBe('RefitOffer');
+    expect(coop.phase).toBe('RefitOffer');
+    expect(coop.refitOffer.pilots[0].slotQueue).toEqual(solo.refitOffer.pilots[0].slotQueue);
+    expect(coop.refitOffer.pilots[0].overhaulOptions).toEqual(solo.refitOffer.pilots[0].overhaulOptions);
+    expectPureScoreWorld(coop);
   });
 });

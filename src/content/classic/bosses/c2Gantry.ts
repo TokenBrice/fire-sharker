@@ -26,7 +26,7 @@ export const BOSS_C2_GANTRY: BossDef = classicBoss({
   extendOnDefeat: false,
   motion: { kind: 'patrol_sine', amplitudeFx: 10_240, periodTicks: 540 },
   hoverYPx: 96,
-  salvageReward: 16,
+  scoreReward: 16,
   hullHalfWPx: 68,
   hullHalfHPx: 44,
   parts: [
@@ -71,12 +71,12 @@ export const BOSS_C2_GANTRY: BossDef = classicBoss({
       summons: [
         {
           enemyId: 'enemy_light_tank', count: 1, path: 'straight', hpScaleBps: 10_000,
-          intervalTicks: 300, initialDelayTicks: 120, maxAlive: 2, phaseAddSalvageCap: 4,
+          intervalTicks: 300, initialDelayTicks: 120, maxAlive: 2, phaseAddScoreCap: 4,
           requiresPartId: 'boss_c2_gantry_tread_l', spawnFromPart: true,
         },
         {
           enemyId: 'enemy_rocket_battery', count: 1, path: 'straight', hpScaleBps: 10_000,
-          intervalTicks: 360, initialDelayTicks: 240, maxAlive: 1, phaseAddSalvageCap: 4,
+          intervalTicks: 360, initialDelayTicks: 240, maxAlive: 1, phaseAddScoreCap: 4,
           requiresPartId: 'boss_c2_gantry_tread_r', spawnFromPart: true,
         },
       ],
