@@ -11,7 +11,8 @@
  *
  * Zero PixiJS objects are constructed here: safe for headless Vitest.
  */
-import { muzzleNoseDyPx } from '@content/planeHulls';
+import { PLANE_HULLS, SCHEMATIC_UNITS_PER_LOGICAL_PX, muzzleNoseDyPx } from '@content/planeHulls';
+import type { WeaponId } from '@content/types';
 import { SHOT_BEHAVIOR } from '@content/v07SimTypes';
 import { FX_SCALE, RESCUE_BEACON_FULL_TICKS, SHATTER_PULSE_R_FX } from '@sim/constants';
 import { VFX_RNG_SALT, createRng, nextU32, type RngState } from '@sim/math/rng';
@@ -691,6 +692,35 @@ export const MUZZLE_TICKS: Readonly<Record<MuzzleKind, number>> = { spread: 2, f
  * `muzzleNoseDyPx(weaponId)` from `@content/planeHulls` instead.
  */
 export const MUZZLE_NOSE_DY = 8;
+
+type NozzlePx = readonly [number, number];
+const DASH_TRAIL_NOZZLES = new Map<WeaponId, readonly [NozzlePx, NozzlePx]>();
+
+/**
+ * Afterburner dash-trail anchors (logical px from the hitbox centre): the two outermost jet nozzles, or a
+ * ±1.5 px pair at a prop plane's tail (half the 2× sprite height aft). Pure + memoized per plane.
+ */
+export function dashTrailNozzles(weaponId: WeaponId): readonly [NozzlePx, NozzlePx] {
+  const hit = DASH_TRAIL_NOZZLES.get(weaponId);
+  if (hit) return hit;
+  const hull = PLANE_HULLS[weaponId];
+  let out: readonly [NozzlePx, NozzlePx];
+  if (hull.propulsion.kind === 'jet' && hull.propulsion.offsets.length > 0) {
+    let lo = hull.propulsion.offsets[0]!;
+    let hi = lo;
+    for (const o of hull.propulsion.offsets) {
+      if (o[0] < lo[0]) lo = o;
+      if (o[0] > hi[0]) hi = o;
+    }
+    const u = SCHEMATIC_UNITS_PER_LOGICAL_PX;
+    out = lo === hi ? [[lo[0] / u - 1.5, lo[1] / u + 1], [hi[0] / u + 1.5, hi[1] / u + 1]] : [[lo[0] / u, lo[1] / u + 1], [hi[0] / u, hi[1] / u + 1]];
+  } else {
+    const tail = (hull.size2x[1] >> 2) - 1;
+    out = [[-1.5, tail], [1.5, tail]];
+  }
+  DASH_TRAIL_NOZZLES.set(weaponId, out);
+  return out;
+}
 
 /**
  * Append one tiered muzzle-flare sample per pilot with a live flare (plus Lv 4–6 `wpn_flamer`
@@ -2104,15 +2134,18 @@ export class VfxSystem implements LivingWorldVfxSink {
         const speed = Math.hypot(p.dashVx, p.dashVy);
         const dirX = speed > 1 ? p.dashVx / speed : 0;
         const dirY = speed > 1 ? p.dashVy / speed : -1;
-        // Twin hot-cyan streak puffs trailing the dash vector (L5, zero L4 coverage cost).
-        for (const side of [-1, 1] as const) {
+        // Twin hot-cyan streak puffs anchored on the plane's real exhaust (jet nozzles, or the tail socket
+        // just aft of a prop plane), trailing the dash vector (L5, zero L4 coverage cost).
+        const [n0, n1] = dashTrailNozzles(p.weaponId);
+        for (let side = 0; side < 2; side++) {
+          const [nx, ny] = side === 0 ? n0 : n1;
           this.spawnSeekerTrail(
-            px - dirX * 8 + -dirY * side * 3,
-            py - dirY * 8 + dirX * side * 3,
+            px + nx - dirX * 2,
+            py + ny - dirY * 2,
             -dirX * 0.35,
             -dirY * 0.35,
             2.4,
-            side < 0 ? RUNTIME_COLORS.aegisCobaltHi.color : RUNTIME_COLORS.sparkHot.color,
+            side === 0 ? RUNTIME_COLORS.aegisCobaltHi.color : RUNTIME_COLORS.sparkHot.color,
             12,
           );
         }

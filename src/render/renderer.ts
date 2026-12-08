@@ -4970,17 +4970,69 @@ export class PixiRenderer {
           }
         }
       } else if (isLiveFuse(s)) {
-        // N1 fuse pip (cluster munitions / MIRV / splitting orbs) riding the in-flight primary
+        // N1 fuse pip (cluster munitions / MIRV / splitting orbs) riding the in-flight primary: a blinking
+        // DIAMOND (never a square — squares are N2 pylons) with a short burning fuse spark trailing the shot.
         const px = Math.round(fx(s.x - s.vx * (1 - alpha)) * RENDER_SCALE);
         const py = Math.round(fx(s.y - s.vy * (1 - alpha)) * RENDER_SCALE);
         const [, hot] = ANCHOR_COLORS[s.weaponId];
         const lit = reduced || ((tick + s.uid) & 4) === 0;
         const pip = RENDER_SCALE;
-        g.rect(px - pip, py - pip, pip * 2, pip * 2).fill({ color: lit ? 0xffffff : hot, alpha: lit ? 0.9 : 0.6 });
+        const speed = Math.hypot(s.vx, s.vy);
+        if (speed > 0) {
+          const tail = 4 * RENDER_SCALE;
+          g.moveTo(px, py)
+            .lineTo(Math.round(px - (s.vx / speed) * tail), Math.round(py - (s.vy / speed) * tail))
+            .stroke({ width: RENDER_SCALE, color: hot, alpha: 0.45 });
+        }
+        g.poly([px, py - pip * 1.5, px + pip * 1.5, py, px, py + pip * 1.5, px - pip * 1.5, py]).fill({
+          color: lit ? 0xffffff : hot,
+          alpha: lit ? 0.92 : 0.65,
+        });
         if ((s.fuseMode & FUSE_MODE.PROXY) !== 0 && s.fuseTriggerRadiusFx > 0) {
           g.circle(px, py, fx(s.fuseTriggerRadiusFx) * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: hot, alpha: 0.16 });
         }
+      } else if (isOrbiter(s)) {
+        // N3: remember the widest live orbit per pilot for the dashed ring track drawn below.
+        const k = s.pilot === 1 ? 1 : 0;
+        if (s.orbitRadiusFx > this.orbitTrackFx[k]) {
+          this.orbitTrackFx[k] = s.orbitRadiusFx;
+          this.orbitTrackWeapon[k] = s.weaponId;
+        }
       }
+    }
+    this.drawOrbitTracks(world, alpha);
+  }
+
+  /** Widest live N3 orbit radius per pilot this frame (`0` = none) + its weapon tint. */
+  private readonly orbitTrackFx: [number, number] = [0, 0];
+  private readonly orbitTrackWeapon: [WeaponId, WeaponId] = ['wpn_spread', 'wpn_spread'];
+
+  /**
+   * N3 `ORBIT` ring track (L5, `<= 22%` alpha, zero L4 cost): a slowly counter-rotating dashed circle around
+   * each pilot that owns live orbiters, so Blade Escort / Thermal Aegis / Wasp Escort / Fire-Ring Whirls read
+   * as a satellite ring distinct from N1 fuse diamonds and N2 hazard zones.
+   */
+  private drawOrbitTracks(world: Readonly<WorldState>, alpha: number): void {
+    const g = this.fxGraphics;
+    const reduced = this.settings.reducedFlash;
+    for (let k = 0; k < 2; k++) {
+      const rFx = this.orbitTrackFx[k]!;
+      this.orbitTrackFx[k] = 0;
+      if (rFx <= 0) continue;
+      const p = world.players[k];
+      if (!p || !isDrawnPilot(p)) continue;
+      const cx = Math.round(fx(p.prevX + (p.x - p.prevX) * alpha) * RENDER_SCALE);
+      const cy = Math.round(fx(p.prevY + (p.y - p.prevY) * alpha) * RENDER_SCALE);
+      const r = fx(rFx) * RENDER_SCALE;
+      const [base] = ANCHOR_COLORS[this.orbitTrackWeapon[k]!];
+      const dashes = 12;
+      const dashArc = TWO_PI / (dashes * 2);
+      const spin = reduced ? 0 : -(this.vfx.vfxTick * 0.015) % TWO_PI;
+      for (let d = 0; d < dashes; d++) {
+        const a0 = spin + d * 2 * dashArc;
+        g.moveTo(cx + Math.cos(a0) * r, cy + Math.sin(a0) * r).arc(cx, cy, r, a0, a0 + dashArc);
+      }
+      g.stroke({ width: RENDER_SCALE, color: base, alpha: 0.22 });
     }
   }
 
@@ -5472,16 +5524,21 @@ export class PixiRenderer {
       const focus = (p.prevInputMask & INPUT_BIT.FOCUS) !== 0;
       const hull = PLANE_HULLS[p.weaponId];
 
-      // Shield rings sized to the plane's wingspan (2-shield Bulwark / `sys_aegis_cell` adds ring 2 at +2 px)
+      // Shield rings sized to the plane's wingspan (2-shield Bulwark / `sys_aegis_cell` adds ring 2 at +2 px).
+      // 1 vs 2 charges must read at a glance: ring 2 is near-full strength and a crisp charge-pip row sits on
+      // the 12 o'clock apex of ring 1 (one pip per held charge, never confused with the graze dashes).
       if (p.shieldCharges > 0) {
         const ring1 = Math.max(13, hull.halfSpanPx + 3);
-        g.circle(rx, ry, ring1 * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.shieldHalo.color, alpha: 0.55 });
+        const shieldCol = RUNTIME_COLORS.shieldHalo.color;
+        g.circle(rx, ry, ring1 * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: shieldCol, alpha: 0.6 });
         if (p.shieldCharges > 1) {
-          g.circle(rx, ry, (ring1 + 2) * RENDER_SCALE).stroke({
-            width: RENDER_SCALE,
-            color: RUNTIME_COLORS.shieldHalo.color,
-            alpha: 0.3,
-          });
+          g.circle(rx, ry, (ring1 + 2) * RENDER_SCALE).stroke({ width: RENDER_SCALE, color: shieldCol, alpha: 0.42 });
+        }
+        const pips = Math.min(2, p.shieldCharges);
+        const pipY = ry - (ring1 + (pips > 1 ? 2 : 0)) * RENDER_SCALE - RENDER_SCALE;
+        for (let k = 0; k < pips; k++) {
+          const pipX = rx + (pips > 1 ? (k === 0 ? -3 : 1) : -1) * RENDER_SCALE;
+          g.rect(pipX, pipY, 2 * RENDER_SCALE, 2 * RENDER_SCALE).fill({ color: shieldCol, alpha: 0.92 });
         }
       }
 
@@ -5490,13 +5547,15 @@ export class PixiRenderer {
       if (focus) {
         // Dashed graze ring at the pilot's effective graze radius (Graze Radar widens it)
         const grazeR = (effectiveGrazeRadiusFx(p) / FX_SCALE) * RENDER_SCALE;
+        // Dark under-track keeps the dashes legible over bright terrain / explosions.
+        g.circle(rx, ry, grazeR).stroke({ width: 2 * RENDER_SCALE, color: HUD.pipOutline, alpha: 0.26 });
         const dashArc = TWO_PI / (GRAZE_RING_DASHES * 2);
         const spin = reduced ? 0 : (this.vfx.vfxTick * 0.02) % TWO_PI;
         for (let k = 0; k < GRAZE_RING_DASHES; k++) {
           const a0 = spin + k * 2 * dashArc;
           g.moveTo(rx + Math.cos(a0) * grazeR, ry + Math.sin(a0) * grazeR).arc(rx, ry, grazeR, a0, a0 + dashArc);
         }
-        g.stroke({ width: RENDER_SCALE, color: HUD.graze, alpha: 0.58 });
+        g.stroke({ width: RENDER_SCALE, color: HUD.graze, alpha: reduced ? 0.66 : 0.72 });
 
         // Crisp 4-corner Precision Dodge brackets hugging the true hitbox at `r + 4 px`
         const br = Math.round((r + 4) * RENDER_SCALE);
@@ -5514,11 +5573,16 @@ export class PixiRenderer {
       const pulse = this.vfx.hitboxCalibrationPulse(p.pilot);
       if (pulse > 0) {
         const ringR = rPx + (reduced ? 3 : 2 + 10 * pulse) * RENDER_SCALE;
-        g.circle(rx, ry, ringR).stroke({
-          width: RENDER_SCALE,
-          color: HUD.hitboxCore,
-          alpha: reduced ? 0.6 : 0.35 + 0.55 * pulse,
-        });
+        const pulseAlpha = reduced ? 0.6 : 0.35 + 0.55 * pulse;
+        g.circle(rx, ry, ringR).stroke({ width: RENDER_SCALE, color: HUD.hitboxCore, alpha: pulseAlpha });
+        // 4 calibration ticks converging on the true hitbox with the ring (pixel-snapped crosshair)
+        const tIn = Math.round(ringR + RENDER_SCALE);
+        const tOut = tIn + 2 * RENDER_SCALE;
+        g.moveTo(rx - tOut, ry).lineTo(rx - tIn, ry)
+          .moveTo(rx + tIn, ry).lineTo(rx + tOut, ry)
+          .moveTo(rx, ry - tOut).lineTo(rx, ry - tIn)
+          .moveTo(rx, ry + tIn).lineTo(rx, ry + tOut)
+          .stroke({ width: RENDER_SCALE, color: HUD.hitboxCore, alpha: pulseAlpha });
       }
 
       if (focus || pulse > 0 || this.settings.alwaysShowHitbox) {

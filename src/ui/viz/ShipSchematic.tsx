@@ -5,9 +5,14 @@
 // logical px, hitbox at `(0, 0)`) inside a fixed `viewBox="-92 -92 184 184"` — large enough for the
 // widest graze ring (20 px = 80 units). Socket-less: v0.7 has no hardpoint sockets.
 //
-// Highlights: hitbox core (true scale), graze ring, propulsion (jet exhausts / prop discs), wing
-// pods and the muzzle. The SVG carries NO `<text>` — every label is HTML (`ShipSchematicLegend`) so
-// the ≥ 11 px font floor holds at any rendered size.
+// Highlights: true-scale hitbox core (+ crisp 4-tick reticle), subtle dashed graze ring, propulsion
+// (jet exhaust plumes / prop discs) and wing pods with leader-line callouts that key into the HTML
+// `ShipSchematicLegend`, and the muzzle. The SVG carries NO `<text>` — every label is HTML so the
+// ≥ 11 px font floor holds at any rendered size.
+//
+// Variants: `full` (schematic grid + spars + callouts), `deck` (compact socket-less Flight Deck card:
+// no grid / spars / callouts, bolder hull, keeps graze / propulsion / pods / muzzle) and `compact`
+// (thumbnail: hull + canopy + hitbox only).
 import type { WeaponId } from '@content/types';
 import { PLANE_HULLS, SCHEMATIC_UNITS_PER_LOGICAL_PX, planeHullSvgPath, type HullPoint } from '@content/planeHulls';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
@@ -17,11 +22,17 @@ import { cx } from '../kit';
 export const SCHEMATIC_VIEWBOX = '-92 -92 184 184';
 const VB_MIN = -92;
 const VB_SIZE = 184;
+/** Callout rail x (schematic units) — inside the viewBox, outside the widest 14 px half-span (56 units). */
+const CALLOUT_X = 78;
+
+export type ShipSchematicVariant = 'full' | 'deck' | 'compact';
 
 export interface ShipSchematicProps {
   readonly weaponId: WeaponId;
-  /** Thumbnail mode: hull + hitbox only (no graze ring / grid / pods). */
+  /** Thumbnail mode: hull + hitbox only (no graze ring / grid / pods). Same as `variant: 'compact'`. */
   readonly compact?: boolean;
+  /** `full` (default), `deck` (socket-less Flight Deck card) or `compact` (thumbnail). */
+  readonly variant?: ShipSchematicVariant;
   /** Hide the graze ring even in full mode. */
   readonly hideGraze?: boolean;
   readonly className?: string;
@@ -44,17 +55,37 @@ function polyPath(poly: readonly HullPoint[], sx: 1 | -1): string {
   return `${d}Z`;
 }
 
+/** Elbow leader line from a part at `(x, y)` out to the callout rail on side `sx` at row `ry`. */
+function leaderPath(x: number, y: number, sx: 1 | -1, ry: number): string {
+  const railX = CALLOUT_X * sx;
+  const elbowX = railX - 10 * sx;
+  return `M${x} ${y}L${elbowX} ${ry}H${railX}`;
+}
+
+/** Resolved variant (legacy `compact` flag wins for backward compatibility). */
+export function schematicVariant(p: Pick<ShipSchematicProps, 'compact' | 'variant'>): ShipSchematicVariant {
+  return p.compact === true ? 'compact' : (p.variant ?? 'full');
+}
+
 export function ShipSchematic(p: ShipSchematicProps) {
   const hull = PLANE_HULLS[p.weaponId];
   const plane = WEAPON_PLANES[p.weaponId];
-  const compact = p.compact === true;
+  const variant = schematicVariant(p);
+  const compact = variant === 'compact';
+  const full = variant === 'full';
   const hitR = fxToSchematicUnits(plane.hitboxRadiusFx);
   const grazeR = fxToSchematicUnits(plane.grazeRadiusFx);
   const gridId = `fs-bp-grid-${hull.shortKey}`;
-  const propR = hull.propulsion.kind === 'prop' ? 6 : 3;
+  const isProp = hull.propulsion.kind === 'prop';
+  const propR = isProp ? 6 : 3;
+  // Callouts: propulsion on the starboard rail (first part with x >= 0), wing pods on the port rail.
+  const propAnchor = hull.propulsion.offsets.find(([x]) => x >= 0) ?? hull.propulsion.offsets[0]!;
+  const podAnchor = hull.wingPods[0];
+  const reticleIn = hitR + 2;
+  const reticleOut = hitR + 6;
   return (
     <svg
-      className={cx('fs-schematic', compact && 'is-compact', p.className)}
+      className={cx('fs-schematic', compact && 'is-compact', variant === 'deck' && 'is-deck', p.className)}
       viewBox={SCHEMATIC_VIEWBOX}
       role="img"
       aria-label={`${plane.displayName} schematic — hitbox ${(plane.hitboxRadiusFx / FX_SCALE).toFixed(2)} px`}
@@ -62,8 +93,10 @@ export function ShipSchematic(p: ShipSchematicProps) {
       data-weapon={p.weaponId}
       data-plane={hull.shortKey}
       data-propulsion={hull.propulsion.kind}
+      data-variant={variant}
+      shapeRendering="geometricPrecision"
     >
-      {!compact && (
+      {full && (
         <>
           <defs>
             <pattern id={gridId} width="8" height="8" patternUnits="userSpaceOnUse" x={VB_MIN} y={VB_MIN}>
@@ -72,22 +105,22 @@ export function ShipSchematic(p: ShipSchematicProps) {
           </defs>
           <rect x={VB_MIN} y={VB_MIN} width={VB_SIZE} height={VB_SIZE} fill={`url(#${gridId})`} />
           <path d={`M0 ${VB_MIN + 4}V${VB_MIN + VB_SIZE - 4}`} stroke="#3fd6f0" strokeOpacity="0.16" strokeWidth="0.6" strokeDasharray="3 2" />
-          {p.hideGraze !== true && (
-            <circle
-              className="fs-schematic-graze"
-              data-part="graze"
-              cx="0"
-              cy="0"
-              r={grazeR}
-              fill="#b98cff"
-              fillOpacity="0.04"
-              stroke="#b98cff"
-              strokeOpacity="0.55"
-              strokeWidth="0.9"
-              strokeDasharray="5 4"
-            />
-          )}
         </>
+      )}
+      {!compact && p.hideGraze !== true && (
+        <circle
+          className="fs-schematic-graze"
+          data-part="graze"
+          cx="0"
+          cy="0"
+          r={grazeR}
+          fill="#b98cff"
+          fillOpacity="0.035"
+          stroke="#b98cff"
+          strokeOpacity="0.5"
+          strokeWidth="0.8"
+          strokeDasharray="4 4"
+        />
       )}
       {/* hull (mirrored right-half union; nonzero fill unions overlapping parts) */}
       <path
@@ -95,13 +128,13 @@ export function ShipSchematic(p: ShipSchematicProps) {
         data-part="hull"
         d={planeHullSvgPath(p.weaponId)}
         fill="#3fd6f0"
-        fillOpacity={compact ? 0.22 : 0.1}
+        fillOpacity={compact ? 0.22 : variant === 'deck' ? 0.16 : 0.1}
         stroke="#7fe6f7"
-        strokeWidth={compact ? 1.6 : 1.1}
+        strokeWidth={compact ? 1.6 : variant === 'deck' ? 1.3 : 1.1}
         strokeLinejoin="miter"
         fillRule="nonzero"
       />
-      {!compact &&
+      {full &&
         hull.spars.map(([a, b], i) => (
           <path key={i} d={segPath(a, b, 1) + segPath(a, b, -1)} stroke="#3fd6f0" strokeOpacity="0.45" strokeWidth="0.7" fill="none" />
         ))}
@@ -118,15 +151,17 @@ export function ShipSchematic(p: ShipSchematicProps) {
       {!compact && (
         <g className="fs-schematic-propulsion" data-part="propulsion" data-kind={hull.propulsion.kind}>
           {hull.propulsion.offsets.map(([x, y], i) =>
-            hull.propulsion.kind === 'prop' ? (
+            isProp ? (
               <g key={i}>
-                <circle cx={x} cy={y} r={propR} fill="none" stroke="#f5b324" strokeOpacity="0.75" strokeWidth="0.8" strokeDasharray="2 2" />
-                <path d={`M${x - propR} ${y}H${x + propR}`} stroke="#f5b324" strokeWidth="1" />
+                <circle cx={x} cy={y} r={propR} fill="#f5b324" fillOpacity="0.08" stroke="#f5b324" strokeOpacity="0.75" strokeWidth="0.8" strokeDasharray="2 2" />
+                <path d={`M${x - propR} ${y}H${x + propR}M${x} ${y - 1.5}v3`} stroke="#f5b324" strokeWidth="1" />
               </g>
             ) : (
               <g key={i}>
+                {/* tapered afterburner plume trailing the nozzle */}
+                <path d={`M${x - 1.6} ${y + 3}L${x} ${y + 13}L${x + 1.6} ${y + 3}Z`} fill="#f5b324" fillOpacity="0.35" />
                 <rect x={x - 2} y={y - 1} width="4" height="4" fill="#f5b324" fillOpacity="0.85" />
-                <path d={`M${x} ${y + 3}v8`} stroke="#f5b324" strokeOpacity="0.5" strokeWidth="1.6" />
+                <path d={`M${x} ${y + 3}v5`} stroke="#ffd652" strokeOpacity="0.8" strokeWidth="1" />
               </g>
             ),
           )}
@@ -140,9 +175,28 @@ export function ShipSchematic(p: ShipSchematicProps) {
           <path d={`M${hull.muzzle[0]} ${hull.muzzle[1]}v-7`} stroke="#eaf6ff" strokeOpacity="0.8" strokeWidth="1" data-part="muzzle" />
         </g>
       )}
-      {/* hitbox core — true scale relative to the hull */}
+      {full && (
+        <g className="fs-schematic-callouts" data-part="callouts" fill="none" strokeWidth="0.6">
+          <path data-callout="propulsion" d={leaderPath(propAnchor[0], propAnchor[1], 1, 64)} stroke="#f5b324" strokeOpacity="0.55" />
+          <rect x={CALLOUT_X - 1.5} y={62.5} width="3" height="3" fill="#f5b324" />
+          <path data-callout="pods" d={leaderPath(podAnchor[0], podAnchor[1], -1, 64)} stroke="#2ee58d" strokeOpacity="0.55" />
+          <rect x={-CALLOUT_X - 1.5} y={62.5} width="3" height="3" fill="none" stroke="#2ee58d" strokeWidth="0.8" />
+        </g>
+      )}
+      {/* hitbox core — true scale relative to the hull, crisp 4-tick reticle */}
+      {!compact && (
+        <path
+          className="fs-schematic-reticle"
+          data-part="hitbox-reticle"
+          d={`M${-reticleOut} 0H${-reticleIn}M${reticleIn} 0H${reticleOut}M0 ${-reticleOut}V${-reticleIn}M0 ${reticleIn}V${reticleOut}`}
+          stroke="#ffffff"
+          strokeOpacity="0.9"
+          strokeWidth="0.8"
+          strokeLinecap="square"
+        />
+      )}
       <circle className="fs-schematic-hitbox" data-part="hitbox" cx="0" cy="0" r={hitR} fill="#e03c3c" stroke="#fff" strokeWidth="0.8" />
-      {!compact && <circle cx="0" cy="0" r={hitR + 3} fill="none" stroke="#e03c3c" strokeOpacity="0.6" strokeWidth="0.6" />}
+      {!compact && <circle cx="0" cy="0" r={hitR + 3} fill="none" stroke="#e03c3c" strokeOpacity="0.5" strokeWidth="0.5" />}
     </svg>
   );
 }
