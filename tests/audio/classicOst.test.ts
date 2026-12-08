@@ -998,4 +998,64 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
       expect(op.release, `OP${opIdx + 1} RR`).toBeCloseTo(ymDecay60dBSec(4 * rr + 2 + kc), 3);
     }
   });
+
+  it('P1-5b: pausing shortly after setTempoScale() (1.25x or 0.75x) preserves exact queued worklet timestamps and never skips an unplayed attack', () => {
+    for (const newScale of [1.25, 0.75] as const) {
+      const oneTickAttackTrack: FmStreamTrackDef = {
+        kind: 'stream',
+        id: 'bgm_classic_s4',
+        title: `Tempo-Change Pause (${newScale}x)`,
+        key: 'C major',
+        tickRateHz: 60,
+        loopMode: 'loop',
+        loopStartTick: 0,
+        loopEndTick: 120,
+        patchTable: ['classic_fm_00'],
+        // 1-tick attack at tick 10 -> originally queued at 0.05 + 10/60 = 216.67 ms!
+        fmNotes: [10, 1, 2, 0, 7400, 0],
+      };
+
+      const core = makeClassicCore();
+      let now = 0;
+      let resumed = false;
+      const resumedAttacks: { note: number; time: number }[] = [];
+      const sink: SequencerSink = {
+        noteOn: (ch, patch, note, vel, pan, time) => {
+          if (resumed && ch === 2) resumedAttacks.push({ note, time });
+          core.handleMessage({ type: 'noteOn', time, channel: ch, patch, note, velocity: vel, pan });
+        },
+        noteOff: (ch, time) => core.handleMessage({ type: 'noteOff', time, channel: ch }),
+        cancelAll: () => core.handleMessage({ type: 'allNotesOff', scope: 'music', clearQueue: true }),
+      };
+
+      const seq = new Sequencer(sink, () => now, { timers: null });
+      seq.register(oneTickAttackTrack);
+      seq.play('bgm_classic_s4');
+
+      // Advance to 125 ms: 100 ms lookahead [125, 225) has ALREADY queued tick 10 at 216.67 ms.
+      now = 0.125;
+      seq.tick();
+      expect(seq.position, `${newScale}x lookahead queued past tick 10`).toBeGreaterThan(10);
+
+      // Change tempo at 125 ms (already-queued tick 10 stays at 216.67 ms in the worklet!).
+      seq.setTempoScale(newScale);
+
+      // Advance to 215 ms (< 216.67 ms: tick 10 has NOT sounded yet!) and pause.
+      now = 0.215;
+      seq.tick();
+      seq.pause();
+      // Pause MUST rewind to tick 10 (the exact first unplayed queued tick), NEVER skip to tick 11+!
+      expect(seq.position, `${newScale}x pause preserves unplayed tick 10`).toBe(10);
+
+      // Resume after a 2-second pause -> tick 10 attack MUST fire cleanly!
+      now += 2.0;
+      resumed = true;
+      seq.resume();
+      seq.tick();
+
+      expect(resumedAttacks.length, `${newScale}x tick-10 attack plays on resume`).toBe(1);
+      expect(resumedAttacks[0]!.note).toBeCloseTo(74, 2);
+      expect(resumedAttacks[0]!.time).toBeCloseTo(now + 0.05, 6);
+    }
+  });
 });

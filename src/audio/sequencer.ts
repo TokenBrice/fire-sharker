@@ -544,8 +544,8 @@ export class Sequencer {
   private streamTrack: CompiledStreamTrack | null = null;
   private streamEventIdx = 0;
   private streamLoopCount = 0;
-  private streamAnchorLinearTick = 0;
-  private streamAnchorTime = 0;
+  /** Exact `(linearTick, scheduledTime)` pairs dispatched to the worklet (preserves true timing across tempo changes). */
+  private streamQueuedTicks: { linearTick: number; time: number }[] = [];
   private pausedStreamLinearTick: number | null = null;
   private trackId: TrackId | null = null;
   private streaming = false;
@@ -582,25 +582,11 @@ export class Sequencer {
     return this._tempoScale;
   }
 
-  /** Set playback tempo multiplier (clamped to `[0.75, 1.25]`), scaling both step `dur` and `off` times. */
+  /** Set playback tempo multiplier (clamped to `[0.75, 1.25]`), scaling future step `dur` and `off` times. */
   setTempoScale(scale: number): number {
     const clamped = Number.isFinite(scale)
       ? Math.max(MIN_TEMPO_SCALE, Math.min(MAX_TEMPO_SCALE, scale))
       : 1;
-    if (clamped !== this._tempoScale && this._state === 'playing' && this.streamTrack && !this.streaming) {
-      const st = this.streamTrack;
-      const now = this.clock();
-      const oldDur = st.tickDur / this._tempoScale;
-      const newDur = st.tickDur / clamped;
-      if (now >= this.streamAnchorTime) {
-        const elapsed = (now - this.streamAnchorTime) / oldDur;
-        const whole = Math.floor(elapsed);
-        const frac = elapsed - whole;
-        const scheduledLinear = this.streamLinearTick(st, this.streamLoopCount, this.step);
-        this.streamAnchorLinearTick = Math.min(this.streamAnchorLinearTick + whole, scheduledLinear);
-        this.streamAnchorTime = now - frac * newDur;
-      }
-    }
     this._tempoScale = clamped;
     return clamped;
   }
@@ -680,8 +666,7 @@ export class Sequencer {
     this.streamLoopCount = 0;
     this.step = 0;
     this.nextTime = this.clock() + START_DELAY_S;
-    this.streamAnchorLinearTick = 0;
-    this.streamAnchorTime = this.nextTime;
+    this.streamQueuedTicks.length = 0;
     this.pausedStreamLinearTick = null;
     this.lastNoteOffTime = -1;
     this.finishedScheduling = st.loopMode === 'once' && st.loopEndTick === 0;
@@ -702,8 +687,7 @@ export class Sequencer {
     this.streamTrack = null;
     this.streamEventIdx = 0;
     this.streamLoopCount = 0;
-    this.streamAnchorLinearTick = 0;
-    this.streamAnchorTime = 0;
+    this.streamQueuedTicks.length = 0;
     this.pausedStreamLinearTick = null;
     this.trackId = null;
     this.step = 0;
@@ -720,19 +704,17 @@ export class Sequencer {
       if (this.streamTrack) {
         const st = this.streamTrack;
         const now = this.clock();
-        const effectiveTickDur = st.tickDur / this._tempoScale;
-        const rawLinear =
-          Math.floor((now - this.streamAnchorTime) / effectiveTickDur) + this.streamAnchorLinearTick;
-        const scheduledLinear = this.streamLinearTick(st, this.streamLoopCount, this.step);
-        const clampedLinear = Math.max(this.streamAnchorLinearTick, Math.min(rawLinear, scheduledLinear));
-        const pos = this.streamFromLinearTick(st, clampedLinear);
-        this.pausedStreamLinearTick = clampedLinear;
+        const { linearTick: resumeLinear, hasUnplayed } = this.resolveStreamPauseLinearTick(st, now);
+        const pos = this.streamFromLinearTick(st, resumeLinear);
+        this.pausedStreamLinearTick = resumeLinear;
         this.step = pos.tick;
         this.streamLoopCount = pos.loopCount;
         this.streamEventIdx = findStreamEventIndex(st.events, pos.tick);
+        this.streamQueuedTicks.length = 0;
         if (
           st.loopMode === 'once' &&
-          (pos.tick < st.loopEndTick || (pos.tick === st.loopEndTick && st.hasEndTickEvents && clampedLinear < scheduledLinear))
+          hasUnplayed &&
+          (pos.tick < st.loopEndTick || (pos.tick === st.loopEndTick && st.hasEndTickEvents))
         ) {
           this.finishedScheduling = false;
         }
@@ -763,8 +745,7 @@ export class Sequencer {
         this.streamLoopCount = pos.loopCount;
         this.streamEventIdx = findStreamEventIndex(st.events, pos.tick);
         this.nextTime = now + START_DELAY_S;
-        this.streamAnchorLinearTick = resumeLinear;
-        this.streamAnchorTime = this.nextTime;
+        this.streamQueuedTicks.length = 0;
         this.lastNoteOffTime = -1;
         this.pausedStreamLinearTick = null;
         if (this.restoreStreamStateAt(st, pos.tick, pos.loopCount, this.nextTime)) {
@@ -823,6 +804,7 @@ export class Sequencer {
       this.advance(track);
       this.nextTime += dur;
     }
+    this.pruneStreamQueuedTicks(now);
     if (any) this.sink.flush?.();
     if (track.loopMode === 'once' && this.finishedScheduling) {
       const endTime = this.lastNoteOffTime >= 0 ? this.lastNoteOffTime : this.nextTime;
@@ -864,8 +846,7 @@ export class Sequencer {
       this.nextTime = this.finishedScheduling
         ? Math.min(this.nextTime + missed * dur, now)
         : this.nextTime + missed * dur;
-      this.streamAnchorLinearTick = this.streamLinearTick(st, this.streamLoopCount, this.step);
-      this.streamAnchorTime = this.nextTime;
+      this.streamQueuedTicks.length = 0;
 
       const releaseFm = this.collectSkippedFmReleases(
         st,
@@ -894,6 +875,8 @@ export class Sequencer {
     const horizon = now + this.lookahead;
     const events = st.events;
     while (!this.finishedScheduling && this.nextTime < horizon) {
+      const curLinear = this.streamLinearTick(st, this.streamLoopCount, this.step);
+      this.streamQueuedTicks.push({ linearTick: curLinear, time: this.nextTime });
       while (this.streamEventIdx < events.length && (events[this.streamEventIdx] as CompiledStreamEvent).tick < this.step) {
         this.streamEventIdx++;
       }
@@ -938,6 +921,7 @@ export class Sequencer {
         }
       }
     }
+    this.pruneStreamQueuedTicks(now);
     if (any) this.sink.flush?.();
     if (st.loopMode === 'once' && this.finishedScheduling) {
       const endTime = this.lastNoteOffTime >= 0 ? this.lastNoteOffTime : this.nextTime;
@@ -945,6 +929,30 @@ export class Sequencer {
         this.completeOnceTrack(st.id, st.thenTrack, now);
       }
     }
+  }
+
+  private pruneStreamQueuedTicks(now: number): void {
+    // Keep at most one already-sounded tick (`<= now`) plus all future queued ticks (`> now`).
+    let dropCount = 0;
+    while (
+      dropCount + 1 < this.streamQueuedTicks.length &&
+      this.streamQueuedTicks[dropCount + 1]!.time <= now
+    ) {
+      dropCount++;
+    }
+    if (dropCount > 0) this.streamQueuedTicks.splice(0, dropCount);
+  }
+
+  private resolveStreamPauseLinearTick(
+    st: CompiledStreamTrack,
+    now: number,
+  ): { readonly linearTick: number; readonly hasUnplayed: boolean } {
+    const scheduledLinear = this.streamLinearTick(st, this.streamLoopCount, this.step);
+    for (let i = 0; i < this.streamQueuedTicks.length; i++) {
+      const entry = this.streamQueuedTicks[i]!;
+      if (entry.time > now) return { linearTick: entry.linearTick, hasUnplayed: true };
+    }
+    return { linearTick: scheduledLinear, hasUnplayed: false };
   }
 
   private streamLinearTick(st: CompiledStreamTrack, loopCount: number, tick: number): number {
@@ -1158,8 +1166,7 @@ export class Sequencer {
     this.streamTrack = null;
     this.streamEventIdx = 0;
     this.streamLoopCount = 0;
-    this.streamAnchorLinearTick = 0;
-    this.streamAnchorTime = 0;
+    this.streamQueuedTicks.length = 0;
     this.pausedStreamLinearTick = null;
     this.trackId = null;
     this.step = 0;
