@@ -815,6 +815,8 @@ export const CLASSIC_STAGE_6: SectorDef<'classic_s6'> = {
   bossTrackId: 'bgm_classic_s1',
   techTier: 2,
   bossId: 'boss_c6_super_bomber',
+  /** v0.7 Phase 4B: effective Refit boss HP `10_608` (monotonic C2 → C10; 360-cell `[15, 70] s` envelope). */
+  bossHpMultBps: 13_000,
   clearNoHitBonusScore: 10,
   clearXpReward: 220,
   displayName: 'DUNES & TRENCH MAZE',
@@ -831,6 +833,8 @@ export const CLASSIC_STAGE_7: SectorDef<'classic_s7'> = {
   bossTrackId: 'bgm_classic_s2',
   techTier: 2,
   bossId: 'boss_c7_bomber_trio',
+  /** v0.7 Phase 4B: effective Refit boss HP `11_232` (monotonic C2 → C10; 360-cell `[15, 70] s` envelope). */
+  bossHpMultBps: 13_000,
   clearNoHitBonusScore: 10,
   clearXpReward: 240,
   displayName: 'METROPOLIS & CANAL',
@@ -847,6 +851,8 @@ export const CLASSIC_STAGE_8: SectorDef<'classic_s8'> = {
   bossTrackId: 'bgm_classic_s3',
   techTier: 3,
   bossId: 'boss_c8_carrier',
+  /** v0.7 Phase 4B: effective Refit boss HP `11_832` (monotonic C2 → C10; 360-cell `[15, 70] s` envelope). */
+  bossHpMultBps: 14_500,
   clearNoHitBonusScore: 10,
   clearXpReward: 260,
   displayName: 'REEF ARMADA',
@@ -863,6 +869,8 @@ export const CLASSIC_STAGE_9: SectorDef<'classic_s9'> = {
   bossTrackId: 'bgm_classic_s4',
   techTier: 3,
   bossId: 'boss_c9_hovercraft_trio',
+  /** v0.7 Phase 4B: effective Refit boss HP `12_636` (monotonic C2 → C10; 360-cell `[15, 70] s` envelope). */
+  bossHpMultBps: 13_500,
   clearNoHitBonusScore: 10,
   clearXpReward: 280,
   displayName: 'GLACIER & PIPELINES',
@@ -879,6 +887,8 @@ export const CLASSIC_STAGE_10: SectorDef<'classic_s10'> = {
   bossTrackId: 'bgm_classic_s5',
   techTier: 3,
   bossId: 'boss_c10_mega_fortress',
+  /** v0.7 Phase 4B: effective Refit boss HP `13_156` (monotonic C2 → C10; 360-cell `[15, 70] s` envelope). */
+  bossHpMultBps: 11_500,
   clearNoHitBonusScore: 10,
   clearXpReward: 320,
   displayName: 'CITADEL STRONGHOLD',
