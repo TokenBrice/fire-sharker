@@ -2128,14 +2128,85 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     expect(p1.y).toBe(TAKEOFF_INTRO.endYFx);
     expect(midRestored).not.toBeNull();
 
-    // Exact control handoff at elapsed === totalTicks: movement, weapons, and bombs all engage immediately.
+    // Exact control handoff at elapsed === totalTicks: level-held movement & weapons engage immediately,
+    // while edge-triggered BOMB held across takeoff does NOT spurious-fire until released and pressed fresh.
     stepWorld(world, INPUT_BIT.LEFT | INPUT_BIT.FIRE | INPUT_BIT.BOMB, 0, registry);
     stepWorld(midRestored!, INPUT_BIT.LEFT | INPUT_BIT.FIRE | INPUT_BIT.BOMB, 0, registry);
     expect(p1.x).toBe(startX - LOADOUT.moveSpeedFx);
     expect(countActivePlayerShots(world)).toBeGreaterThan(0);
+    expect(p1.stats.bombsUsed).toBe(0);
+    expect(p1.bombs).toBe(LOADOUT.startingBombs);
+    expect(computeStateHash(midRestored!)).toBe(computeStateHash(world));
+
+    // Releasing BOMB and pressing it fresh fires cleanly with exact deserialize parity.
+    stepWorld(world, INPUT_BIT.LEFT | INPUT_BIT.FIRE, 0, registry);
+    stepWorld(midRestored!, INPUT_BIT.LEFT | INPUT_BIT.FIRE, 0, registry);
+    stepWorld(world, INPUT_BIT.LEFT | INPUT_BIT.FIRE | INPUT_BIT.BOMB, 0, registry);
+    stepWorld(midRestored!, INPUT_BIT.LEFT | INPUT_BIT.FIRE | INPUT_BIT.BOMB, 0, registry);
     expect(p1.stats.bombsUsed).toBe(1);
     expect(p1.bombs).toBe(LOADOUT.startingBombs - 1);
     expect(computeStateHash(midRestored!)).toBe(computeStateHash(world));
+  });
+
+  it('P1-3: holding BOMB | ACTIVE | SWAP | AUTOFIRE_TOGGLE across takeoff rollout (0..totalTicks+10) fires 0 bombs, 0 dashes, 0 swaps, 0 autofire toggles, and accepts a fresh press after release', () => {
+    const takeoffSectorId = 'sec_t_takeoff_edge' as unknown as SectorId;
+    const takeoffSector = sector(
+      takeoffSectorId,
+      [{ kind: 'scroll_map', index: 0, totalScrollPx: 4_000, scrollSpeedFx: 256, events: [] }],
+      { bossId: null, takeoffIntro: TAKEOFF_INTRO },
+    );
+    const registry = buildRegistry({ sectors: [takeoffSector], sectorOrder: [takeoffSectorId] });
+    const edgeLoadout: ResolvedPilotLoadout = {
+      ...LOADOUT,
+      secondaryWeaponId: 'wpn_beam',
+      activeKind: 'afterburner',
+      startingBombs: 2,
+      maxBombs: 3,
+    };
+    const world = createWorldState({
+      contentHash: registry.contentHash,
+      runSeed: 7,
+      mode: 'solo',
+      sectorId: takeoffSectorId,
+      sectorIndex: 0,
+      loadouts: [edgeLoadout, null],
+      startWeaponLevel: 1,
+      initialAutofire: [false, false],
+      initialRerolls: 0,
+    });
+    initSectorTimeline(world, takeoffSectorId, 0, registry);
+    const p1 = world.players[0]!;
+    const EDGE_BUTTONS = INPUT_BIT.BOMB | INPUT_BIT.ACTIVE | INPUT_BIT.SWAP | INPUT_BIT.AUTOFIRE_TOGGLE;
+
+    // Hold all 4 edge-triggered buttons continuously from tick 0 through totalTicks + 10.
+    for (let tick = 0; tick <= TAKEOFF_INTRO.totalTicks + 10; tick++) {
+      stepWorld(world, EDGE_BUTTONS, 0, registry);
+      expect(p1.stats.bombsUsed, `tick ${tick} bombsUsed`).toBe(0);
+      expect(p1.bombs, `tick ${tick} bombs`).toBe(edgeLoadout.startingBombs);
+      expect(p1.dashTicksRemaining, `tick ${tick} dashTicksRemaining`).toBe(0);
+      expect(p1.avionicsCooldownRemaining, `tick ${tick} avionicsCd`).toBe(0);
+      expect(eventsOf(world, 'avionics_activated'), `tick ${tick} avionics`).toHaveLength(0);
+      expect(p1.activeWeaponSlot, `tick ${tick} activeWeaponSlot`).toBe(0);
+      expect(eventsOf(world, 'weapon_swapped'), `tick ${tick} weapon_swapped`).toHaveLength(0);
+      expect(p1.autofireEnabled, `tick ${tick} autofireEnabled`).toBe(false);
+    }
+
+    // Release for 1 tick: still zero triggers.
+    stepWorld(world, 0, 0, registry);
+    expect(p1.stats.bombsUsed).toBe(0);
+    expect(p1.dashTicksRemaining).toBe(0);
+    expect(p1.activeWeaponSlot).toBe(0);
+    expect(p1.autofireEnabled).toBe(false);
+
+    // Fresh press after release cleanly fires bomb, afterburner dash, weapon swap & autofire toggle.
+    stepWorld(world, EDGE_BUTTONS, 0, registry);
+    expect(p1.stats.bombsUsed).toBe(1);
+    expect(p1.bombs).toBe(edgeLoadout.startingBombs - 1);
+    expect(p1.dashTicksRemaining).toBeGreaterThan(0);
+    expect(eventsOf(world, 'avionics_activated')).toHaveLength(1);
+    expect(p1.activeWeaponSlot).toBe(1);
+    expect(eventsOf(world, 'weapon_swapped')).toHaveLength(1);
+    expect(p1.autofireEnabled).toBe(true);
   });
 
   function buildNoBossClassicRegistry(withMiniBoss: boolean): ContentRegistry {
@@ -2312,15 +2383,25 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     expect(capped.timeline.sectorClearInvuln).toBe(true);
     expect(eventsOf(capped, 'sector_cleared')).toHaveLength(1);
 
-    // 2. No-end-boss stage with zero surviving mini-bosses transitions immediately at totalScrollPx (0 hold ticks).
+    // 2. No-end-boss stage with zero surviving mini-bosses transitions immediately at totalScrollPx (0 hold ticks),
+    //    and P2-2 freezes `scrollSpeedFx` to 0 so surviving ground units do not slide during Stage Clear grace.
     const immediateRegistry = buildNoBossClassicRegistry(false);
     const immediate = makeWorld(immediateRegistry, 'classic_s1', { maxWeaponLevel: 6 });
     for (let t = 0; t < 64; t++) stepWorld(immediate, 0, 0, immediateRegistry);
     expect(immediate.timeline.segmentIndex).toBe(1);
     expect(immediate.timeline.noBossMiniBossWaitTicks).toBe(0);
+    // Spawn a stationary ground unit just before clear grace to prove zero ground slide across frozen terrain.
+    spawnEnemyFromEvent(immediate, wave({ enemyId: 'enemy_aa_turret', path: 'scroll_ground', xFracBps: 5_000 }), 0, immediateRegistry);
+    const groundUnit = enemiesOf(immediate, 'enemy_aa_turret')[0]!;
+    groundUnit.y = 120 * FX_SCALE;
     stepWorld(immediate, 0, 0, immediateRegistry);
     expect(immediate.timeline.sectorClearGraceTicks).toBe(SECTOR_CLEAR_GRACE_TICKS);
+    expect(immediate.timeline.scrollSpeedFx).toBe(0);
+    expect(groundUnit.y).toBe(120 * FX_SCALE);
     expect(eventsOf(immediate, 'sector_cleared')).toHaveLength(1);
+    stepWorld(immediate, 0, 0, immediateRegistry);
+    expect(immediate.timeline.scrollSpeedFx).toBe(0);
+    expect(groundUnit.y).toBe(120 * FX_SCALE);
   });
 
   it('oscillates sliding boss weapon pods along an exact fixed-point raised cosine (offsetXFx -> offsetXFx + slideOffsetXFx at half-period -> offsetXFx at full period)', () => {
@@ -2489,6 +2570,117 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     expect(traceA[240]).toEqual({ elapsed: 240, leftX: centerX + LEFT_BASE_X_FX, rightX: centerX + RIGHT_BASE_X_FX });
     // Pure deterministic fixed-point parity across independent runs.
     expect(traceA).toEqual(traceB);
+  });
+
+  it('P1-1: boss_c9_hovercraft_trio keeps core & hull guns 100% locked to hull sockets (separationFx=0, all parts armorGroup=0) while escorts breathe smoothly +/-10 px over 300t', () => {
+    const c9Def = CONTENT_REGISTRY.bosses.boss_c9_hovercraft_trio;
+    expect(c9Def.motion.kind).toBe('twin_orbit');
+    if (c9Def.motion.kind === 'twin_orbit') {
+      expect(c9Def.motion.separationFx).toBe(0);
+    }
+    for (const part of c9Def.parts) {
+      expect(part.armorGroup, part.id).toBe(0);
+    }
+    const escortLDef = c9Def.parts.find((p) => p.id === 'boss_c9_hovercraft_trio_escort_l')!;
+    const escortRDef = c9Def.parts.find((p) => p.id === 'boss_c9_hovercraft_trio_escort_r')!;
+    expect([escortLDef.slideOffsetXFx, escortLDef.slidePeriodTicks]).toEqual([-10 * FX_SCALE, 300]);
+    expect([escortRDef.slideOffsetXFx, escortRDef.slidePeriodTicks]).toEqual([10 * FX_SCALE, 300]);
+
+    const c9SectorId = 'sec_t_c9' as unknown as SectorId;
+    const c9Sector = sector(c9SectorId, [{ kind: 'boss', index: 0, bossId: 'boss_c9_hovercraft_trio', entryTicks: 60 }], {
+      bossId: 'boss_c9_hovercraft_trio',
+    });
+    const registry = buildRegistry({ sectors: [c9Sector], sectorOrder: [c9SectorId] });
+    const world = makeWorld(registry, c9SectorId);
+    spawnBoss(world, 'boss_c9_hovercraft_trio', registry);
+    world.boss.entryRemainingTicks = 0;
+    world.boss.y = c9Def.hoverYFx;
+
+    const core = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c9_hovercraft_trio_core')!;
+    const gunL = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c9_hovercraft_trio_gun_l')!;
+    const gunR = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c9_hovercraft_trio_gun_r')!;
+    const escortL = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c9_hovercraft_trio_escort_l')!;
+    const escortR = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c9_hovercraft_trio_escort_r')!;
+
+    // Step across a full 300-tick escort breathe cycle (including half-period 150 where escorts reach full ±10 px sway).
+    for (let t = 0; t <= 300; t++) {
+      world.boss.elapsedTicks = t;
+      stepBossAI(world, registry);
+      expect([core.x - world.boss.x, core.y - world.boss.y], `core drift at t=${t}`).toEqual([0, 2 * FX_SCALE]);
+      expect([gunL.x - world.boss.x, gunL.y - world.boss.y], `gunL drift at t=${t}`).toEqual([-26 * FX_SCALE, -22 * FX_SCALE]);
+      expect([gunR.x - world.boss.x, gunR.y - world.boss.y], `gunR drift at t=${t}`).toEqual([26 * FX_SCALE, -22 * FX_SCALE]);
+      if (t === 150) {
+        expect(escortL.x - world.boss.x).toBe(-60 * FX_SCALE);
+        expect(escortR.x - world.boss.x).toBe(60 * FX_SCALE);
+      } else if (t === 300) {
+        expect(escortL.x - world.boss.x).toBe(-50 * FX_SCALE);
+        expect(escortR.x - world.boss.x).toBe(50 * FX_SCALE);
+      }
+    }
+
+    // Phase 2 transition keeps core & hull guns locked with ZERO 1-tick snap.
+    core.hpSub = divTrunc(core.maxHpSub, 4);
+    stepBossAI(world, registry);
+    expect(world.boss.phaseIndex).toBe(1);
+    expect([core.x - world.boss.x, core.y - world.boss.y]).toEqual([0, 2 * FX_SCALE]);
+    expect([gunL.x - world.boss.x, gunL.y - world.boss.y]).toEqual([-26 * FX_SCALE, -22 * FX_SCALE]);
+    expect([gunR.x - world.boss.x, gunR.y - world.boss.y]).toEqual([26 * FX_SCALE, -22 * FX_SCALE]);
+  });
+
+  it('P2-1: boss_armor_broken only emits when the cleared armorGroup actually guards a core part (C3 hatch / C10 quad in armorGroup 1 stay silent)', () => {
+    for (const [bossId, group1PartId] of [
+      ['boss_c3_battleship', 'boss_c3_battleship_hatch'],
+      ['boss_c10_mega_fortress', 'boss_c10_mega_fortress_quad'],
+    ] as const) {
+      const secId = `sec_t_p21_${bossId}` as unknown as SectorId;
+      const reg = buildRegistry({
+        sectors: [sector(secId, [{ kind: 'boss', index: 0, bossId, entryTicks: 60 }], { bossId })],
+        sectorOrder: [secId],
+      });
+      const world = makeWorld(reg, secId);
+      spawnBoss(world, bossId, reg);
+
+      // Destroy standalone armorGroup: 1 part while armorGroup: 0 core guards are still alive -> ZERO boss_armor_broken!
+      const g1Part = world.pools.enemies.find((e) => e.active && e.bossPartId === group1PartId)!;
+      expect(g1Part).toBeDefined();
+      expect(g1Part.stateParam).toBe(1);
+      g1Part.hpSub = 0;
+      clearEvents(world.events);
+      settleDeaths(world, reg);
+      expect(eventsOf(world, 'boss_hardpoint_destroyed')).toHaveLength(1);
+      expect(eventsOf(world, 'boss_armor_broken'), `${bossId} armorGroup 1 should not emit boss_armor_broken`).toHaveLength(0);
+
+      // Destroy all armorGroup: 0 hardpoints -> emits boss_armor_broken strictly once for group 0!
+      for (const e of world.pools.enemies) {
+        if (e.active && e.bossPartId !== null && e.stateParam === 0 && e.uid !== world.boss.coreUid) {
+          e.hpSub = 0;
+        }
+      }
+      clearEvents(world.events);
+      settleDeaths(world, reg);
+      const broken = eventsOf(world, 'boss_armor_broken');
+      expect(broken, `${bossId} armorGroup 0 emits boss_armor_broken`).toHaveLength(1);
+      expect(broken[0]!.value).toBe(0);
+    }
+  });
+
+  it('P2-4: clearing a final no-end-boss campaign stage awards Full-Clear Bonus & sets trueClear = true', () => {
+    const finalNoBossId = 'sec_t_final_noboss' as unknown as SectorId;
+    const finalNoBoss = sector(
+      finalNoBossId,
+      [{ kind: 'scroll_map', index: 0, totalScrollPx: 16, scrollSpeedFx: 256, events: [] }],
+      { bossId: null, clearNoHitBonusSalvage: 0, clearXpReward: 100 },
+    );
+    const registry = buildRegistry({ sectors: [finalNoBoss], sectorOrder: [finalNoBossId] });
+    const world = makeWorld(registry, finalNoBossId, { kind: 'campaign', rewardsEnabled: true, fullClearEligible: true });
+
+    for (let t = 0; t < 300 && world.phase === 'Playing'; t++) {
+      stepWorld(world, 0, 0, registry);
+    }
+    expect(world.phase).toBe('Victory');
+    expect(world.economy.trueClear).toBe(true);
+    expect(world.economy.bankedRewards.trueClear).toBe(true);
+    expect(world.economy.bankedRewards.salvage).toBe(500);
   });
 });
 

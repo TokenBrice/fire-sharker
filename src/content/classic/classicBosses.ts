@@ -647,20 +647,20 @@ const BOSS_C9_HOVERCRAFT_TRIO = classicBoss({
   layer: 'ground',
   maxHpSub: 880_000,
   extendOnDefeat: false,
-  motion: { kind: 'twin_orbit', amplitudeFx: 6_144, periodTicks: 600, separationFx: 6_144 },
+  motion: { kind: 'twin_orbit', amplitudeFx: 6_144, periodTicks: 600, separationFx: 0 },
   hoverYPx: 92,
   salvageReward: 22,
   hullHalfWPx: 64,
   hullHalfHPx: 28,
   parts: [
     part('boss_c9_hovercraft_trio_core', 'core', 0, 2, 880_000, [], { radiusPx: 16 }),
-    // Flanking crimson / emerald escorts: crisp 5-way V-sweep fans (orbit in opposition by armorGroup parity).
+    // Flanking crimson / emerald escorts: crisp 5-way V-sweep fans with smooth opposite lateral hover sway.
     part('boss_c9_hovercraft_trio_escort_l', 'hardpoint', -50, 16, 90_000, [
       atk('curtain', { cd: 150, delay: 110, count: 5, spread: 224, radius: 576 }),
-    ], { armorGroup: 0, radiusPx: 14 }),
+    ], { armorGroup: 0, radiusPx: 14, slidePx: -10, slidePeriodTicks: 300 }),
     part('boss_c9_hovercraft_trio_escort_r', 'hardpoint', 50, 16, 90_000, [
       atk('curtain', { cd: 150, delay: 185, count: 5, spread: 224, radius: 576 }),
-    ], { armorGroup: 1, radiusPx: 14 }),
+    ], { armorGroup: 0, radiusPx: 14, slidePx: 10, slidePeriodTicks: 300 }),
     // `$B856`: hull guns facing the player fire twin aimed shots.
     part('boss_c9_hovercraft_trio_gun_l', 'turret', -26, -22, 55_000, [
       atk('aimed', { cd: 100, delay: 90, count: 2, spread: 32, speed: ENEMY_BULLET_FAST_FX, shape: 'needle', radius: 384 }),

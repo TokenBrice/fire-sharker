@@ -66,6 +66,7 @@ export function stepInputAndTimers(
 ): InputFrame {
   const pressed: [number, number] = [0, 0];
   const held: [number, number] = [0, 0];
+  const takeoffLocked = world.timeline.takeoffTicksRemaining > 0;
   const inBossVictoryGrace =
     world.timeline.sectorClearInvuln &&
     !world.boss.timedOut &&
@@ -74,9 +75,9 @@ export function stepInputAndTimers(
   for (const pilot of [0, 1] as const) {
     const p = world.players[pilot];
     const mask = (pilot === 0 ? p1Input : p2Input) & INPUT_MASK;
-    const rising = mask & (~p.prevInputMask & INPUT_MASK);
+    const rising = takeoffLocked ? 0 : mask & (~p.prevInputMask & INPUT_MASK);
     p.prevInputMask = mask;
-    held[pilot] = mask;
+    held[pilot] = takeoffLocked ? 0 : mask;
     pressed[pilot] = rising;
 
     if ((rising & INPUT_BIT.AUTOFIRE_TOGGLE) !== 0) p.autofireEnabled = !p.autofireEnabled;

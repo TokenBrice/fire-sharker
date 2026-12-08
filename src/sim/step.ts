@@ -139,7 +139,7 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
       world.rules.rewardsEnabled &&
       world.rules.fullClearEligible &&
       world.rules.kind === 'campaign' &&
-      bossDefeated &&
+      stageClearedCleanly &&
       world.timeline.sectorIndex >= campaignOrder.length - 1
     ) {
       const threatBps = threatSalvageBpsForRank(world.rules.threatRank);
@@ -236,14 +236,8 @@ export function stepWorld(
     return;
   }
 
-  // 1. Input edges & pilot timers (masked during deterministic runway takeoff intro).
-  const takeoffLocked = world.timeline.takeoffTicksRemaining > 0;
-  const { pressed, held } = stepInputAndTimers(
-    world,
-    takeoffLocked ? 0 : p1Input,
-    takeoffLocked ? 0 : p2Input,
-    registry,
-  );
+  // 1. Input edges & pilot timers (takeoff masking lives in `stepInputAndTimers` so `prevInputMask` tracks held buttons).
+  const { pressed, held } = stepInputAndTimers(world, p1Input, p2Input, registry);
   // 2. Player movement.
   stepPlayerMovement(world, held);
   // 3. Timeline & spawns (boss trickle credit applies from the spawn tick on).
