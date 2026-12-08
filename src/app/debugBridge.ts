@@ -1,15 +1,13 @@
 // Fire Sharker v0.7 — Playwright / E2E debug bridge (`window.__FIRE_SHARKER__`).
 //
 // The controller hands a narrow `DebugHost` to `mountDebugBridge`; this module never imports
-// `gameController` values, so the bridge (and its isolated legacy-patch shim) can be removed or
-// replaced without touching the controller. `legacyPatchToV4` + the deprecated
-// `window.__fireSharkerDebug` alias exist only until Wave 5C migrates the last V1–V3 E2E fixture.
+// `gameController` values, so the bridge can be removed or replaced without touching the
+// controller. Profiles are seeded only through the v0.7 `setProfileV4` surface.
 import type { HudSnapshot, LatencyProbeSnapshot, StartSortieOptions } from '@app/hudStore';
 import type { DisplayScaleMode, GraphicsQuality, RenderDiagnostics } from '@content/display';
-import type { ProfileSaveV4, UserSettingsSave } from '@content/saveTypes';
-import type { BossId, CampaignSectorId, WeaponId, WeaponLevel } from '@content/types';
+import type { ProfileSaveV4 } from '@content/saveTypes';
+import type { CampaignSectorId, WeaponId, WeaponLevel } from '@content/types';
 import type { DraftAction, V07RunMode } from '@content/v07SimTypes';
-import { migrateWeaponIdV4 } from '@platform/storageV4';
 import type { WorldState } from '@sim/state/world';
 
 /** Direct combat launch for E2E / visual tests (skips the Flight Deck). */
@@ -105,130 +103,10 @@ export interface FireSharkerDebugApi {
   getRenderDiagnostics(): DebugRenderDiagnostics;
 }
 
-/**
- * @deprecated V1–V3 E2E compatibility surface (`window.__fireSharkerDebug`). Wave 5C deletes it
- * together with `legacyPatchToV4`.
- */
-export interface FireSharkerLegacyDebugApi extends FireSharkerDebugApi {
-  seedSaveForTest(patch: unknown, opts?: SetProfileOptions): Promise<void>;
-  getPersistedSaveForTest(): Promise<ProfileSaveV4 | null>;
-  exportSaveJsonForTest(): string;
-  importSaveJsonForTest(raw: string): ProfileSaveV4 | null;
-}
-
 declare global {
   interface Window {
     __FIRE_SHARKER__?: FireSharkerDebugApi;
-    /** @deprecated Use `__FIRE_SHARKER__`. */
-    __fireSharkerDebug?: FireSharkerLegacyDebugApi;
   }
-}
-
-/* ------------------------------------------------------------------ */
-/* Legacy V1–V3 save-patch shim (isolated; Wave 5C deletes it)         */
-/* ------------------------------------------------------------------ */
-
-const CORE_BOSS_IDS: readonly BossId[] = [
-  'boss_s1_colossus',
-  'boss_s2_dreadnought',
-  'boss_s3_rail_fortress',
-  'boss_s4_twin_leviathan',
-  'boss_s5_cryo_carrier',
-  'boss_s6_otakebi',
-];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** Live `WeaponId`s pass through; pre-v0.5 ids map exactly as the `storageV4` legacy extractor maps them. */
-function asWeaponId(value: unknown): WeaponId | null {
-  return migrateWeaponIdV4(value);
-}
-
-function asBossIds(value: unknown): BossId[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((v): v is BossId => typeof v === 'string' && v.startsWith('boss_'));
-}
-
-function union(...lists: readonly (readonly BossId[])[]): BossId[] {
-  const out: BossId[] = [];
-  for (const list of lists) for (const id of list) if (!out.includes(id)) out.push(id);
-  return out;
-}
-
-/**
- * Maps a legacy `SquadronSaveV1–V3`-shaped test patch onto the v0.7 profile fields it still
- * means something for. Every retired meta-progression field (currencies, cosmetics, chassis…)
- * is dropped. `unlockedActCiphers` / `threatRankUnlocked` / `unlockedBossPractice` become the boss
- * clears/reaches the v0.7 derivations read.
- */
-export function legacyPatchToV4(patch: unknown, base: ProfileSaveV4): Partial<ProfileSaveV4> {
-  if (!isRecord(patch)) return {};
-  const out: { -readonly [K in keyof ProfileSaveV4]?: ProfileSaveV4[K] } = {};
-  let cleared = 'clearedBossIds' in patch ? asBossIds(patch.clearedBossIds) : [...base.clearedBossIds];
-  let reached = 'reachedBossIds' in patch ? asBossIds(patch.reachedBossIds) : [...base.reachedBossIds];
-  const ciphers = typeof patch.unlockedActCiphers === 'number' ? patch.unlockedActCiphers : 0;
-  if (ciphers >= 1) cleared = union(cleared, ['boss_s1_colossus', 'boss_s2_dreadnought']);
-  if (ciphers >= 2) cleared = union(cleared, CORE_BOSS_IDS.slice(0, 4));
-  if (patch.threatRankUnlocked === true) cleared = union(cleared, CORE_BOSS_IDS);
-  reached = union(reached, asBossIds(patch.unlockedBossPractice), cleared);
-  if (
-    'clearedBossIds' in patch ||
-    'reachedBossIds' in patch ||
-    'unlockedBossPractice' in patch ||
-    ciphers > 0 ||
-    patch.threatRankUnlocked === true
-  ) {
-    out.clearedBossIds = cleared;
-    out.reachedBossIds = reached;
-  }
-  const p1 = isRecord(patch.p1Loadout) ? asWeaponId(patch.p1Loadout.primaryWeaponId) : null;
-  const p2 = isRecord(patch.p2Loadout) ? asWeaponId(patch.p2Loadout.primaryWeaponId) : null;
-  if (p1 !== null) out.lastP1Weapon = p1;
-  if (p2 !== null) out.lastP2Weapon = p2;
-  if (typeof patch.coopModeEnabled === 'boolean') out.coopModeEnabled = patch.coopModeEnabled;
-  if (typeof patch.maxThreatCleared === 'number') {
-    const plane = p1 ?? base.lastP1Weapon;
-    out.maxThreatClearedByPlane = {
-      ...base.maxThreatClearedByPlane,
-      [plane]: Math.max(0, Math.min(5, Math.trunc(patch.maxThreatCleared))),
-    };
-  }
-  if (isRecord(patch.bestSectorTicks)) {
-    out.bestSectorTicks = patch.bestSectorTicks as ProfileSaveV4['bestSectorTicks'];
-  }
-  if (patch.bestCampaignTicks === null || typeof patch.bestCampaignTicks === 'number') {
-    out.bestCampaignTicks = patch.bestCampaignTicks;
-  }
-  if (Array.isArray(patch.settledRunIds)) {
-    out.settledRunIds = patch.settledRunIds.filter((v): v is string => typeof v === 'string');
-  }
-  if (isRecord(patch.settings)) {
-    out.settings = { ...base.settings, ...(patch.settings as Partial<UserSettingsSave>) };
-  }
-  if (typeof patch.updatedAtIso === 'string') out.updatedAtIso = patch.updatedAtIso;
-  return out;
-}
-
-/** Narrowed legacy `startDirectCombat` options (drops every retired chassis / cosmetic / meta / evolution key). */
-function directCombatFromLegacy(opts: unknown): DirectCombatOptions | undefined {
-  if (!isRecord(opts)) return undefined;
-  const weapon = asWeaponId(opts.weapon);
-  const p2Weapon = opts.p2Weapon === null ? null : asWeaponId(opts.p2Weapon);
-  const out: { -readonly [K in keyof DirectCombatOptions]?: DirectCombatOptions[K] } = {};
-  if (opts.mode === 'solo' || opts.mode === 'coop') out.mode = opts.mode;
-  if (weapon !== null) out.weapon = weapon;
-  if (p2Weapon !== null || opts.p2Weapon === null) out.p2Weapon = p2Weapon;
-  if (typeof opts.startWeaponLevel === 'number') out.startWeaponLevel = opts.startWeaponLevel as WeaponLevel;
-  if (typeof opts.seed === 'number') out.seed = opts.seed;
-  if (typeof opts.sectorId === 'string') out.sectorId = opts.sectorId as CampaignSectorId;
-  if (typeof opts.maxSectorIndex === 'number') out.maxSectorIndex = opts.maxSectorIndex;
-  if (typeof opts.graphicsQuality === 'string') out.graphicsQuality = opts.graphicsQuality as GraphicsQuality;
-  if (typeof opts.segmentIndex === 'number') out.segmentIndex = opts.segmentIndex;
-  if (typeof opts.arcadePure === 'boolean') out.arcadePure = opts.arcadePure;
-  if (typeof opts.threatRank === 'number') out.threatRank = opts.threatRank;
-  return out;
 }
 
 /** Default diagnostics when no renderer is mounted. */
@@ -256,7 +134,7 @@ export function emptyRenderDiagnostics(
   };
 }
 
-/** Mounts `window.__FIRE_SHARKER__` (+ the deprecated alias). Returns the unmount disposer. */
+/** Mounts `window.__FIRE_SHARKER__`. Returns the unmount disposer. */
 export function mountDebugBridge(host: DebugHost, target: Window = window): () => void {
   const api: FireSharkerDebugApi = {
     getHud: () => host.getHud(),
@@ -264,7 +142,7 @@ export function mountDebugBridge(host: DebugHost, target: Window = window): () =
     getWorld: () => host.getWorld(),
     getWorldState: () => host.getWorld(),
     startSortie: (opts) => host.startSortie(opts),
-    startDirectCombat: (opts) => host.startDirectCombat(directCombatFromLegacy(opts)),
+    startDirectCombat: (opts) => host.startDirectCombat(opts),
     selectWeapon: (pilot, weaponId) => host.selectWeapon(pilot, weaponId),
     dispatchDraftAction: (pilot, action) => host.submitDraftCommand(pilot, action),
     setProfileV4: (patch, opts) => host.setProfileV4(patch, opts),
@@ -280,17 +158,8 @@ export function mountDebugBridge(host: DebugHost, target: Window = window): () =
     getCoverageStats: () => host.getCoverageStats(),
     getRenderDiagnostics: () => host.getRenderDiagnostics(),
   };
-  const legacy: FireSharkerLegacyDebugApi = {
-    ...api,
-    seedSaveForTest: (patch, opts) => host.setProfileV4(legacyPatchToV4(patch, host.getProfileV4()), opts),
-    getPersistedSaveForTest: () => host.getPersistedProfile(),
-    exportSaveJsonForTest: () => host.exportProfileJson(),
-    importSaveJsonForTest: (raw) => host.importProfileJson(raw),
-  };
   target.__FIRE_SHARKER__ = api;
-  target.__fireSharkerDebug = legacy;
   return () => {
     if (target.__FIRE_SHARKER__ === api) delete target.__FIRE_SHARKER__;
-    if (target.__fireSharkerDebug === legacy) delete target.__fireSharkerDebug;
   };
 }
