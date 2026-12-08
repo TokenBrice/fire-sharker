@@ -48,6 +48,7 @@ import {
   type BossOverlayLayer,
   type BossOverlaySprite,
   type BossOverlayState,
+  type BossOverlayPartInfo, // b7
   resolveBossPartVisualState,
   resolveBossThrusterTickShift,
   type BossVisualSpec,
@@ -3735,7 +3736,22 @@ export class PixiRenderer {
   private readonly bossOverlayState: BossOverlayState = {
     time: 0, tick: 0, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 0,
     partAlive: (id) => this.bossPartsScratch.has(id),
+    partInfo: (id) => this.b7PartInfo(id), // b7
+    bossVx: () => (this.b7Boss.live ? this.b7Boss.vx / FX_SCALE : 0), // b7
   };
+  // b7: boss fixed-point position / velocity behind `BossOverlayState.partInfo` and `bossVx` (live overlay call only)
+  private readonly b7Boss = { x: 0, y: 0, vx: 0, live: false };
+  private readonly b7PartScratch: BossOverlayPartInfo = { dx: 0, dy: 0, hpFrac: 1 };
+  private b7PartInfo(id: string): BossOverlayPartInfo | null {
+    const en = this.b7Boss.live ? this.bossPartsScratch.get(id) : undefined;
+    if (!en) return null;
+    const o = this.b7PartScratch;
+    o.dx = (en.x - this.b7Boss.x) / FX_SCALE;
+    o.dy = (en.y - this.b7Boss.y) / FX_SCALE;
+    o.hpFrac = en.maxHpSub > 0 ? Math.max(0, Math.min(1, en.hpSub / en.maxHpSub)) : 1;
+    return o;
+  }
+  // ── end b7
 
   /** v0.8 boss overlay sprites for this frame (empty unless the spec carries an `overlay` hook). */
   private collectBossOverlay(
@@ -3815,7 +3831,9 @@ export class PixiRenderer {
           if (en.active && en.bossPartId !== null) parts.set(en.bossPartId, en);
         }
         // v0.8 render-only overlay (machinery, smoke, fire, lamps, entrance cues); empty for specs without the hook
+        this.b7Boss.x = boss.x; this.b7Boss.y = boss.y; this.b7Boss.vx = boss.vx; this.b7Boss.live = true; // b7
         const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, boss.phaseIndex, livingBoss.scarTier, boss.entryRemainingTicks, -1, bx);
+        this.b7Boss.live = false; // b7
         this.drawBossOverlay(overlay, 'shadow', pool, shadowPool, atlas, bx, by);
         this.drawBossOverlay(overlay, 'under', pool, shadowPool, atlas, bx, by);
 
