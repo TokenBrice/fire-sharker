@@ -14,11 +14,11 @@
 import { PLANE_HULLS, SCHEMATIC_UNITS_PER_LOGICAL_PX, muzzleNoseDyPx } from '@content/planeHulls';
 import type { WeaponId } from '@content/types';
 import { SHOT_BEHAVIOR } from '@content/v07SimTypes';
-import { FX_SCALE, RESCUE_BEACON_FULL_TICKS, SHATTER_PULSE_R_FX } from '@sim/constants';
+import { FX_SCALE, INPUT_BIT, RESCUE_BEACON_FULL_TICKS, SHATTER_PULSE_R_FX } from '@sim/constants';
 import { VFX_RNG_SALT, createRng, nextU32, type RngState } from '@sim/math/rng';
 import type { SimEvent, SimEventRing, SimEventSize } from '@sim/state/events';
 import type { PlayerShotSlot } from '@sim/state/pools';
-import { INPUT_BIT, type PilotStatus, type WorldState } from '@sim/state/world';
+import type { PilotStatus, WorldState } from '@sim/state/world';
 import { ArcadeBannerSystem } from './arcadeBanners';
 import { OVERHAUL_BITS, isCompactDroneShot, isOrbiter, isPlantedAnchor, isSupernovaCrownShot } from './overhaulVisuals';
 import { getBombFlashMaxAlpha, getShakeMultiplier, type ScreenShakeMode } from './filters';

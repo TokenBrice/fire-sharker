@@ -613,8 +613,17 @@ export function applyDoctrineKitToPilot(
   return true;
 }
 
-/** Inject a Boss Practice "My Last Build" snapshot at tick 0 (0 modals). */
+/** Inject a Boss Practice "My Last Build" snapshot at tick 0 (0 modals), filtering for chassis eligibility. */
 export function applyPracticeSnapshotToPilot(pilot: RefitPilotView, snapshot: PracticeBuildSnapshot, tables: V07RefitTables): void {
   pilot.upgradeMask = snapshot.upgradeMask;
-  installPilotModules(pilot, snapshot.modules, tables);
+  const plane = tables.weaponPlanes[pilot.weaponId];
+  const eligible: SystemModuleId[] = [];
+  for (const id of snapshot.modules) {
+    if (eligible.length >= MAX_MODULE_BAYS) break;
+    const def = tables.systemModules[id];
+    if (def === undefined || !isModuleEligible(def, plane)) continue;
+    if (eligible.includes(id)) continue;
+    eligible.push(id);
+  }
+  installPilotModules(pilot, eligible, tables);
 }

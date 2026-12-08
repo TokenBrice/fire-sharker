@@ -195,3 +195,17 @@ export const BOSS_RESERVED_SLOTS = 32;
 export const MAX_PICKUPS = 512;
 export const MAX_HAZARDS = 128;
 export const MAX_EVENTS_PER_TICK = 512;
+
+/** Per-pilot deterministic input bitmask (pure constants, safe for render/UI value-imports). */
+export const INPUT_BIT = {
+  UP: 1 << 0,
+  DOWN: 1 << 1,
+  LEFT: 1 << 2,
+  RIGHT: 1 << 3,
+  FIRE: 1 << 4,
+  FOCUS: 1 << 5,
+  BOMB: 1 << 6,
+  SWAP: 1 << 7,
+  ACTIVE: 1 << 8,
+  AUTOFIRE_TOGGLE: 1 << 9,
+} as const;

@@ -36,7 +36,7 @@ import {
 import { SYS_FLAG } from '@content/systemModules';
 import { FUSE_MODE } from '@content/v07SimTypes';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
-import { FX_SCALE } from '@sim/constants';
+import { FX_SCALE, INPUT_BIT } from '@sim/constants';
 import {
   effectiveGrazeRadiusFx,
   hasSystemFlag,
@@ -44,7 +44,7 @@ import {
   type PilotStatsView,
 } from '@sim/state/pilotStats';
 import type { EnemyBulletSlot, EnemySlot, PickupKind, PlayerShotSlot } from '@sim/state/pools';
-import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
+import type { PlayerState, WorldState } from '@sim/state/world';
 import { hasActiveEnemyBullets, type ActiveBannerView } from './arcadeBanners';
 import { biomeForSector, type BiomeSectorId } from './biomes';
 import {
