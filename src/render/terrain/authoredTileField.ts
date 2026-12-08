@@ -1104,16 +1104,16 @@ function sampleCityBlockHex(
 function sampleDesertSandHex(
   spx: number,
   worldRow2x: number,
-  slx: number,
+  lx: number,
   wy: number,
   colLocalX: number,
   localYTop: number,
 ): number {
-  // Sweeping wind-carved arid dune strata + sharp shadowed slip-faces
-  const dunePhase = slx * 0.095 + wy * 0.062 + Math.sin(wy * 0.025) * 2.1;
+  // Sweeping wind-carved arid dune strata + sharp shadowed slip-faces (unflipped `lx` keeps dunes continuous across H-flipped tiles)
+  const dunePhase = lx * 0.095 + wy * 0.062 + Math.sin(wy * 0.025) * 2.1;
   const duneWave = Math.sin(dunePhase);
-  const fineRipple = Math.sin(slx * 0.36 - wy * 0.22 + colLocalX * 0.08) * 0.14;
-  const scree = (vnoise(slx * 0.24, wy * 0.24) - 0.5) * 0.18;
+  const fineRipple = Math.sin(lx * 0.36 - wy * 0.22) * 0.14;
+  const scree = (vnoise(lx * 0.24, wy * 0.24) - 0.5) * 0.18;
 
   // Crisp slip-face ridge shadow where derivative turns SE
   const slipShadow = duneWave < -0.35 ? -0.22 : duneWave > 0.62 ? 0.16 : 0;
@@ -3092,7 +3092,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
             hex = sampleCityBlockHex(spx, localWorldRow2x, tileRow, col, colLocalX, localYTop, tileH2x);
             break;
           case 12:
-            hex = sampleDesertSandHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop);
+            hex = sampleDesertSandHex(spx, localWorldRow2x, lx, wy, colLocalX, localYTop);
             break;
           case 13:
             hex = sampleIceSheetHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop);

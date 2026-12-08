@@ -1305,16 +1305,20 @@ function bakeBossC5HoverTank(includeNormals: boolean): BakedSprite2x[] {
     return px.finalize(`boss_c5_thruster_${frame}`, 'L2_GroundUnits', 0.5, 0.5, 2, includeNormals);
   });
 
-  // Iconic chunky curved silver-periwinkle SLIDING ARMORED SIDE WEAPON PODS (`48×104`, `boss_s5.png`!)
+  // Iconic chunky curved silver-periwinkle SLIDING ARMORED SIDE WEAPON PODS (`68×104`, `boss_s5.png`!)
+  // Extended inboard telescoping steel rail struts (+9 native 2× px) maintain solid overlap with the hull
+  // crossbeam (`±78` native 2× px) even at peak `±54` logical px (`±108` 2× px) lateral extension!
   const pods = ([false, true] as const).map((isRight) => {
-    const px = new Px2x(48, 104, includeNormals);
-    // Inner slide-rail strut brackets (protruding inward toward hull)
-    const railX = isRight ? 0 : 38;
-    px.bevelPlate(railX, 22, 10, 12, STEEL_RAMP, 1, 0.72, 18);
-    px.bevelPlate(railX, 68, 10, 12, STEEL_RAMP, 1, 0.72, 18);
+    const px = new Px2x(68, 104, includeNormals);
+    // Extended inner telescoping slide-rail strut bars (protruding inward toward hull crossbeam)
+    const railX = isRight ? 1 : 48;
+    px.bevelPlate(railX, 22, 19, 12, STEEL_RAMP, 1, 0.72, 18);
+    px.panelSeam(railX + 1, 28, railX + 17, 28, STEEL_RAMP[0]!, STEEL_RAMP[4]!);
+    px.bevelPlate(railX, 68, 19, 12, STEEL_RAMP, 1, 0.72, 18);
+    px.panelSeam(railX + 1, 74, railX + 17, 74, STEEL_RAMP[0]!, STEEL_RAMP[4]!);
 
-    // Chunky rounded-rectangular armored side pod shell
-    const ox = isRight ? 6 : 4;
+    // Chunky rounded-rectangular armored side pod shell (centered at identical hitbox offset as 48×104)
+    const ox = isRight ? 16 : 14;
     const podPoly: Pt2[] = [
       [ox + 6, 4],
       [ox + 32, 4],

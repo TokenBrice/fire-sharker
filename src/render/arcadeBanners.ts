@@ -77,7 +77,7 @@ interface SectorBannerMeta {
   readonly clearTitle: string;
 }
 
-const SECTOR_BANNER_META: Readonly<Record<string, SectorBannerMeta>> = {
+export const SECTOR_BANNER_META: Readonly<Record<string, SectorBannerMeta>> = {
   sec_1_emerald_foothills: {
     kicker: 'ACT I // SECTOR 01',
     title: 'EMERALD FOOTHILLS',
@@ -165,7 +165,7 @@ const SECTOR_BANNER_META: Readonly<Record<string, SectorBannerMeta>> = {
   },
 };
 
-const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
+export const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
   boss_s1_colossus: 'COLOSSUS // SIEGE CHARGER',
   boss_s2_dreadnought: 'AZURE DREADNOUGHT // CARRIER',
   boss_s3_rail_fortress: 'RAIL-FORTRESS // SIEGE TRAIN',
@@ -273,7 +273,9 @@ export class ArcadeBannerSystem {
 
   reset(): void {
     this.l5Slot.active = false;
+    this.l5Slot.bossId = null;
     this.l8Slot.active = false;
+    this.l8Slot.bossId = null;
     this.lastAnnouncedSectorKey = '';
     this.lastBossEntryActive = false;
     this.lastClearGraceActive = false;
@@ -283,7 +285,9 @@ export class ArcadeBannerSystem {
   /** Clear sector-scoped live banners on sector transition without leaking stale alerts. */
   clearSector(): void {
     this.l5Slot.active = false;
+    this.l5Slot.bossId = null;
     this.l8Slot.active = false;
+    this.l8Slot.bossId = null;
     this.lastBossEntryActive = false;
     this.lastClearGraceActive = false;
     this.liveEnemyBulletsPresent = false;
@@ -350,10 +354,12 @@ export class ArcadeBannerSystem {
     noHitValid: boolean,
     initialAgeTicks = 0,
     timedOut = false,
+    bossId?: BossId | null,
   ): void {
     this.l5Slot.active = false;
     const meta = sectorMeta(sectorId);
     const s = this.l8Slot;
+    if (bossId !== undefined) s.bossId = bossId;
     const effectiveFullDismantled = !timedOut && fullDismantled;
     const effectiveNoHit = !timedOut && noHitValid;
     s.active = true;
@@ -361,7 +367,11 @@ export class ArcadeBannerSystem {
     s.layer = 'L8_InWorldHUD';
     s.ageTicks = Math.max(0, initialAgeTicks);
     s.maxTicks = SECTOR_CLEAR_BANNER_TICKS;
-    s.kicker = timedOut ? 'TIME UP // TARGET ESCAPED' : 'TARGET DESTROYED';
+    s.kicker = timedOut
+      ? 'TIME UP // TARGET ESCAPED'
+      : s.bossId === null
+        ? 'AREA SECURED'
+        : 'TARGET DESTROYED';
     s.headline = meta.clearTitle;
     s.subtitle = timedOut
       ? 'TARGET ESCAPED'
@@ -411,7 +421,7 @@ export class ArcadeBannerSystem {
         const sectorId = world?.timeline.sectorId ?? 'sec_1_emerald_foothills';
         const fullDismantled = e.kind === 'full_dismantle' || (world?.boss.fullDismantled ?? false);
         const noHit = world?.timeline.sectorNoHitValid ?? false;
-        this.triggerSectorClear(sectorId, fullDismantled, noHit, 0);
+        this.triggerSectorClear(sectorId, fullDismantled, noHit, 0, false, world?.boss.bossId);
         break;
       }
       case 'sector_cleared': {
@@ -420,7 +430,7 @@ export class ArcadeBannerSystem {
         const timedOut = world?.boss.timedOut ?? false;
         const fullDismantled = !timedOut && (world?.boss.fullDismantled ?? false);
         const noHit = !timedOut && (world?.timeline.sectorNoHitValid ?? false);
-        this.triggerSectorClear(sectorId, fullDismantled, noHit, 0, timedOut);
+        this.triggerSectorClear(sectorId, fullDismantled, noHit, 0, timedOut, world?.boss.bossId);
         break;
       }
       default:
@@ -470,9 +480,11 @@ export class ArcadeBannerSystem {
     this.lastBossEntryActive = bossEntryNow;
 
     // 3. Synchronize Sector Clear age strictly with `SECTOR_CLEAR_GRACE_TICKS - sectorClearGraceTicks`
-    //    (renders neutral `TIME UP // TARGET ESCAPED` when `world.boss.timedOut === true`!).
+    //    (renders neutral `TIME UP // TARGET ESCAPED` when `world.boss.timedOut === true`,
+    //     or `AREA SECURED` on no-end-boss stages like Classic Stage 1 where `world.boss.bossId === null`!).
     const inClearGrace =
-      world.timeline.sectorClearInvuln && (world.boss.defeated || world.boss.timedOut);
+      world.timeline.sectorClearInvuln &&
+      (world.boss.defeated || world.boss.timedOut || world.boss.bossId === null);
     if (inClearGrace) {
       const timedOut = world.boss.timedOut;
       const clearAge = Math.max(0, SECTOR_CLEAR_GRACE_TICKS - world.timeline.sectorClearGraceTicks);
@@ -483,15 +495,19 @@ export class ArcadeBannerSystem {
           !timedOut && world.timeline.sectorNoHitValid,
           clearAge,
           timedOut,
+          world.boss.bossId,
         );
       } else if (this.l8Slot.active && this.l8Slot.kind === 'sector_clear') {
         this.l8Slot.ageTicks = clearAge;
         this.l8Slot.timedOut = timedOut;
+        this.l8Slot.bossId = world.boss.bossId;
         this.l8Slot.fullDismantled = !timedOut && world.boss.fullDismantled;
         this.l8Slot.noHitValid = !timedOut && world.timeline.sectorNoHitValid;
         if (timedOut) {
           this.l8Slot.kicker = 'TIME UP // TARGET ESCAPED';
           this.l8Slot.subtitle = 'TARGET ESCAPED';
+        } else {
+          this.l8Slot.kicker = world.boss.bossId === null ? 'AREA SECURED' : 'TARGET DESTROYED';
         }
       }
     }
@@ -685,7 +701,11 @@ export class ArcadeBannerSystem {
             alpha: Math.max(0, localAlpha),
             kicker: '',
             kickerColor: accent,
-            headline: slot.timedOut ? 'TIME UP // TARGET ESCAPED' : 'TARGET DESTROYED',
+            headline: slot.timedOut
+              ? 'TIME UP // TARGET ESCAPED'
+              : slot.bossId === null
+                ? 'AREA SECURED'
+                : 'TARGET DESTROYED',
             headlineScale: 1,
             headlineColor: accent,
             subtitle: '',

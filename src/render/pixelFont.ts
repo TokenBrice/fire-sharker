@@ -57,6 +57,7 @@ const GLYPHS: Readonly<Record<string, string>> = {
   '/': '....#|....#|...#.|..#..|.#...|#....|#....',
   '"': '.#.#.|.#.#.|.....|.....|.....|.....|.....',
   "'": '..#..|..#..|.....|.....|.....|.....|.....',
+  '&': '.##..|#..#.|.##..|#.#.#|#..#.|#..#.|.###.',
   x: '.....|.....|#...#|.#.#.|..#..|.#.#.|#...#',
   ' ': '.....|.....|.....|.....|.....|.....|.....',
 };
@@ -68,6 +69,11 @@ for (const [ch, rows] of Object.entries(GLYPHS)) {
     for (let x = 0; x < GLYPH_W; x++) bits[y * GLYPH_W + x] = row[x] === '#' ? 1 : 0;
   });
   GLYPH_BITS.set(ch, bits);
+}
+
+/** True iff `ch` (or its uppercase form) has a defined 5×7 glyph in `GLYPHS`. */
+export function hasGlyph(ch: string): boolean {
+  return GLYPH_BITS.has(ch) || GLYPH_BITS.has(ch.toUpperCase());
 }
 
 export interface RasterText {

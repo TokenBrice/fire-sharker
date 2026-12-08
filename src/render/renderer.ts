@@ -3562,8 +3562,9 @@ export class PixiRenderer {
           const coreSpec = spec.cores[c]!;
           const liveCore = c < livingBoss.cores.length ? livingBoss.cores[c] : undefined;
           const coreAlive = !liveCore || liveCore.alive;
-          const coreX = bx + coreSpec.offsetX;
-          const coreY = by + coreSpec.offsetY;
+          const coreSlot = parts.get(coreSpec.corePartId);
+          const coreX = coreSlot ? bx + (coreSlot.x - boss.x) / FX_SCALE : bx + coreSpec.offsetX;
+          const coreY = coreSlot ? by + (coreSlot.y - boss.y) / FX_SCALE : by + coreSpec.offsetY;
           const coreExposed = liveCore ? liveCore.armorBroken : globalExposed;
           const openT = liveCore
             ? coreExposed
@@ -5384,7 +5385,17 @@ export class PixiRenderer {
               const coreSpec = bossSpec.cores[c]!;
               const liveCore = this.vfx.living.boss.cores[c];
               if (!coreSpec.emitsTelegraph || (liveCore && !liveCore.alive && !dormantSingleCore)) continue;
-              this.drawTelegraphRing(g, bx + coreSpec.offsetX, by + coreSpec.offsetY, soonestCore, true);
+              let cx = bx + coreSpec.offsetX;
+              let cy = by + coreSpec.offsetY;
+              for (let ei = 0; ei < world.pools.enemies.length; ei++) {
+                const slot = world.pools.enemies[ei]!;
+                if (slot.active && slot.bossPartId === coreSpec.corePartId) {
+                  cx = bx + (slot.x - boss.x) / FX_SCALE;
+                  cy = by + (slot.y - boss.y) / FX_SCALE;
+                  break;
+                }
+              }
+              this.drawTelegraphRing(g, cx, cy, soonestCore, true);
             }
           } else {
             this.drawTelegraphRing(g, bx, by, soonestCore, true);
@@ -5412,18 +5423,8 @@ export class PixiRenderer {
           if (t < soonestPart && this.isInRangeOfPilot(world, en.x, en.y, atk.rangeFx)) soonestPart = t;
         }
         if (soonestPart <= TELEGRAPH_WINDOW_TICKS) {
-          let tx = fx(en.x);
-          let ty = fx(en.y);
-          if (bossSpec) {
-            for (let k = 0; k < bossSpec.parts.length; k++) {
-              const partSpec = bossSpec.parts[k]!;
-              if (partSpec.partId === en.bossPartId) {
-                tx = bx + partSpec.offsetX;
-                ty = by + partSpec.offsetY;
-                break;
-              }
-            }
-          }
+          const tx = bx + (en.x - boss.x) / FX_SCALE;
+          const ty = by + (en.y - boss.y) / FX_SCALE;
           this.drawTelegraphRing(g, tx, ty, soonestPart, false);
         }
       }

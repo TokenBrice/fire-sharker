@@ -137,6 +137,7 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
     const allHardpointsBroken =
       boss.totalHardpoints > 0 && boss.destroyedHardpoints >= boss.totalHardpoints;
     const bossCores = input.bossCores;
+    const enemies = world.pools.enemies;
 
     for (let c = 0; c < bossSpec.cores.length && buffer.count < cap; c++) {
       const coreSpec = bossSpec.cores[c]!;
@@ -160,9 +161,19 @@ export function packDynamicLights(buffer: SharedLightBuffer, input: PackDynamicL
 
       if (openT > 0.1) {
         const coreLight = resolveBossCoreLightOverride(bossSpec, c, boss.phaseIndex, boss.enrageVariant);
+        let coreXLogical = bxLogical + coreSpec.offsetX;
+        let coreYLogical = byLogical + coreSpec.offsetY;
+        for (let i = 0; i < enemies.length; i++) {
+          const en = enemies[i]!;
+          if (en.active && en.bossPartId === coreSpec.corePartId) {
+            coreXLogical = bxLogical + (en.x - boss.x) / FX_SCALE;
+            coreYLogical = byLogical + (en.y - boss.y) / FX_SCALE;
+            break;
+          }
+        }
         buffer.push(
-          (bxLogical + coreSpec.offsetX) * RENDER_SCALE + shakeXPx,
-          (byLogical + coreSpec.offsetY) * RENDER_SCALE + shakeYPx,
+          coreXLogical * RENDER_SCALE + shakeXPx,
+          coreYLogical * RENDER_SCALE + shakeYPx,
           coreSpec.coreLightRadius2x,
           1.0,
           coreLight.rgb[0],

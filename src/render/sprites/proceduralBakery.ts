@@ -1197,6 +1197,15 @@ const CLASSIC_S5_SHARED_EXTRAS: readonly SpriteId[] = [
 ];
 
 const CLASSIC_S6_SHARED_EXTRAS: readonly SpriteId[] = [
+  ...CLASSIC_S1_MINIBOSS_SPRITE_IDS,
+  'enemy_infantry',
+  'enemy_infantry_1',
+  'enemy_torpedo_bomber',
+  'enemy_rail_flak_car',
+  'enemy_rail_flak_turret',
+  'enemy_rail_cannon_car',
+  'enemy_rail_cannon_turret',
+  'husk_rail_car',
   'enemy_desert_bunker_closed',
   'enemy_desert_bunker_half',
   'enemy_desert_bunker_open',
@@ -1215,12 +1224,29 @@ const CLASSIC_S6_SHARED_EXTRAS: readonly SpriteId[] = [
   'prop_rock_1',
 ];
 
+const CLASSIC_S7_SHARED_EXTRAS: readonly SpriteId[] = [
+  ...CLASSIC_NAVAL_EXTRAS,
+  'enemy_infantry',
+  'enemy_infantry_1',
+  'enemy_supply_convoy',
+  'husk_convoy',
+];
+
 const CLASSIC_S8_SHARED_EXTRAS: readonly SpriteId[] = [
   ...CLASSIC_NAVAL_EXTRAS,
   'prop_s3_gantry_0',
   'prop_s3_gantry_1',
   'prop_s3_vat_0',
   'prop_s3_vat_1',
+];
+
+const CLASSIC_LATE_CROSS_EXTRAS: readonly SpriteId[] = [
+  'enemy_torpedo_bomber',
+  'enemy_heavy_crawler',
+  'enemy_heavy_crawler_turret',
+  'husk_heavy_crawler',
+  'enemy_supply_convoy',
+  'husk_convoy',
 ];
 
 const CLASSIC_ARCTIC_EXTRAS: readonly SpriteId[] = [
@@ -1235,6 +1261,7 @@ const CLASSIC_ARCTIC_EXTRAS: readonly SpriteId[] = [
   'prop_s5_ice_spire_0',
   'prop_s5_ice_spire_1',
   'prop_s5_ice_spire_shatter',
+  ...CLASSIC_LATE_CROSS_EXTRAS,
 ];
 
 const CLASSIC_CITADEL_EXTRAS: readonly SpriteId[] = [
@@ -1248,6 +1275,7 @@ const CLASSIC_CITADEL_EXTRAS: readonly SpriteId[] = [
   'prop_s6_pylon_1',
   'prop_s6_arch_0',
   'prop_s6_arch_1',
+  ...CLASSIC_LATE_CROSS_EXTRAS,
 ];
 
 function collectClassicSectorPack(
@@ -1323,6 +1351,10 @@ function bakeClassicS6Pack(opts: { readonly includeNormals: boolean }): Map<Spri
   const includeNormals = opts.includeNormals;
   return collectClassicSectorPack('classic_s6', [...CLASSIC_C6_BOSS_SPRITE_IDS, ...CLASSIC_S6_SHARED_EXTRAS], [
     bakeClassicBossC6Sprites2x({ includeNormals }),
+    bakeClassicS1MiniBossSprites2x({ includeNormals }),
+    bakeEnemySprites2x({ includeNormals, onlyIds: SECTOR_1_ENEMY_IDS }),
+    bakeSector2Enemies2x({ includeNormals }),
+    bakeSector3Enemies2x({ includeNormals }),
     bakeSector4Enemies2x({ includeNormals }),
     bakeSector4Props2x({ includeNormals }),
     bakeTerrainAndFxSprites2x({ includeNormals: false, includeFallbackTiles: false, onlyIds: SECTOR_2_TERRAIN_IDS }),
@@ -1332,8 +1364,10 @@ function bakeClassicS6Pack(opts: { readonly includeNormals: boolean }): Map<Spri
 
 function bakeClassicS7Pack(opts: { readonly includeNormals: boolean }): Map<SpriteId, RawBakedSprite> {
   const includeNormals = opts.includeNormals;
-  return collectClassicSectorPack('classic_s7', [...CLASSIC_C7_BOSS_SPRITE_IDS, ...CLASSIC_NAVAL_EXTRAS], [
+  return collectClassicSectorPack('classic_s7', [...CLASSIC_C7_BOSS_SPRITE_IDS, ...CLASSIC_S7_SHARED_EXTRAS], [
     bakeClassicBossC7Sprites2x({ includeNormals }),
+    bakeEnemySprites2x({ includeNormals, onlyIds: SECTOR_1_ENEMY_IDS }),
+    bakeTerrainAndFxSprites2x({ includeNormals, includeFallbackTiles: false, onlyIds: SECTOR_1_TERRAIN_IDS }),
     bakeSector2Enemies2x({ includeNormals }),
     bakeTerrainAndFxSprites2x({ includeNormals: false, includeFallbackTiles: false, onlyIds: SECTOR_2_TERRAIN_IDS }),
     bakeSector2Props2x({ includeNormals }),
@@ -1355,6 +1389,10 @@ function bakeClassicS9Pack(opts: { readonly includeNormals: boolean }): Map<Spri
   const includeNormals = opts.includeNormals;
   return collectClassicSectorPack('classic_s9', [...CLASSIC_C9_BOSS_SPRITE_IDS, ...CLASSIC_ARCTIC_EXTRAS], [
     bakeClassicBossC9Sprites2x({ includeNormals }),
+    bakeEnemySprites2x({ includeNormals, onlyIds: SECTOR_1_ENEMY_IDS }),
+    bakeTerrainAndFxSprites2x({ includeNormals, includeFallbackTiles: false, onlyIds: SECTOR_1_TERRAIN_IDS }),
+    bakeSector2Enemies2x({ includeNormals }),
+    bakeSector3Enemies2x({ includeNormals }),
     bakeSector5Enemies2x({ includeNormals }),
     bakeSector5Props2x({ includeNormals }),
   ]);
@@ -1364,6 +1402,10 @@ function bakeClassicS10Pack(opts: { readonly includeNormals: boolean }): Map<Spr
   const includeNormals = opts.includeNormals;
   return collectClassicSectorPack('classic_s10', [...CLASSIC_C10_BOSS_SPRITE_IDS, ...CLASSIC_CITADEL_EXTRAS], [
     bakeClassicBossC10Sprites2x({ includeNormals }),
+    bakeEnemySprites2x({ includeNormals, onlyIds: SECTOR_1_ENEMY_IDS }),
+    bakeTerrainAndFxSprites2x({ includeNormals, includeFallbackTiles: false, onlyIds: SECTOR_1_TERRAIN_IDS }),
+    bakeSector2Enemies2x({ includeNormals }),
+    bakeSector3Enemies2x({ includeNormals }),
     bakeSector6Enemies2x({ includeNormals }),
     bakeSector6Props2x({ includeNormals }),
   ]);
