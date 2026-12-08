@@ -241,6 +241,42 @@ export const STRINGS_EN = {
       name: 'S-6 Airborne Otakebi',
       desc: 'Three-stage airborne command dreadnought. Strip outer wings, then plasma pylons, then expose the core. 90 s timeout.',
     },
+    boss_c2_gantry: {
+      name: 'Harbor Gantry Crawler',
+      desc: 'Armored twin-legged industrial gantry fortress straddling the harbor docks with 5-way aimed heavy cannons.',
+    },
+    boss_c3_battleship: {
+      name: 'Emerald Dreadnought',
+      desc: 'Screen-spanning multi-turret sea battleship armed with rotary corner flak nests and dual 5-way bridge cannons.',
+    },
+    boss_c4_rail_dome: {
+      name: 'Rail Siege Dome',
+      desc: 'Domed twin-track rail cannon fortress firing a rotating 2-arm opposite-pair spiral barrage.',
+    },
+    boss_c5_hover_tank: {
+      name: 'Vanguard Hover-Tank',
+      desc: 'Lavender armored command hover-tank with detaching sliding wing pods and twin forward cannons.',
+    },
+    boss_c6_super_bomber: {
+      name: 'Dune Camo Super-Bomber',
+      desc: 'Playfield-wide airborne flying-wing strategic bomber unleashing breathing 3-pair mirrored spreads.',
+    },
+    boss_c7_bomber_trio: {
+      name: 'Silver Heavy Bomber Wing',
+      desc: 'Silver-and-yellow twin-engine bomber wing saturating the canal sky with waving mirrored curtains.',
+    },
+    boss_c8_carrier: {
+      name: 'Reef Supercarrier',
+      desc: 'Maroon-deck aircraft carrier with pop-up circular turret hatches and a 24-shot full-360° core spiral.',
+    },
+    boss_c9_hovercraft_trio: {
+      name: 'Glacier Hovercraft Trio',
+      desc: 'Crimson-and-emerald armored ice-hovercraft squadron firing sweeping V-fans from four hull cannons.',
+    },
+    boss_c10_mega_fortress: {
+      name: 'Citadel Mega Fortress',
+      desc: 'Colossal citadel juggernaut armed with a 16-bullet quad scissor-sweep turret and dual-axis reactor core.',
+    },
   } satisfies Record<BossId, Entry>,
 
   hud: {
@@ -376,6 +412,15 @@ export const STRINGS_EN = {
     boss_s4_twin_leviathan: 'TWIN-HULL DREADNOUGHT',
     boss_s5_cryo_carrier: 'CRYO-DEBUFFER CARRIER',
     boss_s6_otakebi: 'AIRBORNE SKY CITADEL',
+    boss_c2_gantry: 'ARMORED GANTRY CRAWLER',
+    boss_c3_battleship: 'EMERALD SEA BATTLESHIP',
+    boss_c4_rail_dome: 'DOMED RAIL CANNON FORTRESS',
+    boss_c5_hover_tank: 'SLIDING-POD HOVER-TANK',
+    boss_c6_super_bomber: 'PLAYFIELD-WIDE SUPER-BOMBER',
+    boss_c7_bomber_trio: 'SILVER TWIN-ENGINE BOMBER WING',
+    boss_c8_carrier: 'SUPERCARRIER ARMADA',
+    boss_c9_hovercraft_trio: 'GLACIER HOVERCRAFT SQUADRON',
+    boss_c10_mega_fortress: 'CITADEL MEGA FORTRESS TANK',
   } satisfies Record<BossId, string>,
 
   sectorActs: {

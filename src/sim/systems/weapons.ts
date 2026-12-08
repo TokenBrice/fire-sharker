@@ -1436,10 +1436,12 @@ export function stepWeaponsAndWingmen(
   stepSeekerAndRicochetShots(world);
   stepHomingWingmanShots(world, registry);
 
-  // Victory Dance Sim Contract: ceasefire during genuine boss-defeat grace.
+  // Victory Dance Sim Contract & Runway Takeoff Intro: ceasefire during grace / rollout.
   const inBossVictoryGrace =
-    world.timeline.sectorClearInvuln && world.boss.defeated && !world.boss.timedOut;
-  if (inBossVictoryGrace) return;
+    world.timeline.sectorClearInvuln &&
+    !world.boss.timedOut &&
+    (world.boss.defeated || world.boss.bossId === null);
+  if (inBossVictoryGrace || world.timeline.takeoffTicksRemaining > 0) return;
 
   for (const p of world.players) {
     if (!p.active || p.status !== 'Alive') continue;

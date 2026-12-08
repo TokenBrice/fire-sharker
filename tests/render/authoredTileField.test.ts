@@ -246,6 +246,14 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
       14: 'deck',
       15: 'deck',
       16: 'concrete',
+      17: 'concrete',
+      18: 'bridge',
+      19: 'concrete',
+      20: 'deck',
+      21: 'road',
+      22: 'sand',
+      23: 'concrete',
+      24: 'deck',
     };
 
     // Build a 20×4 tilemap putting kinds 0..16 in cols 0..16 of row 0 (normal) and row 1 (H-flipped)

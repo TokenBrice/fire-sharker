@@ -221,6 +221,7 @@ export const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
   enemy_heavy_turret: 'enemy_heavy_turret',
   enemy_destructible_hangar: 'enemy_destructible_hangar',
   enemy_destructible_bridge: 'enemy_destructible_bridge',
+  enemy_classic_heavy_tank: 'enemy_heavy_landship',
 };
 
 /**

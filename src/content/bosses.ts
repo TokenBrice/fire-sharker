@@ -16,6 +16,7 @@ import {
   SECTOR1_BOSS_TIMEOUT_TICKS,
 } from '../sim/constants';
 import type { BossDef, BossId } from './types';
+import { CLASSIC_BOSSES } from './classic/classicBosses';
 
 export const BOSSES: Readonly<Record<BossId, BossDef>> = {
   /* ------------------------------------------------------------------ */
@@ -1365,4 +1366,6 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
     fullDismantleFragmentProgress: 100,
     phaseAddSalvageCap: 6,
   },
+
+  ...CLASSIC_BOSSES,
 };

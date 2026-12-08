@@ -122,6 +122,15 @@ const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
   boss_s4_twin_leviathan: 'TWIN-HULL LEVIATHAN',
   boss_s5_cryo_carrier: 'CRYO-CARRIER VANGUARD',
   boss_s6_otakebi: 'OTAKEBI // AERIAL CITADEL',
+  boss_c2_gantry: 'HARBOR GANTRY CRAWLER',
+  boss_c3_battleship: 'EMERALD SEA BATTLESHIP',
+  boss_c4_rail_dome: 'RAIL SIEGE DOME FORTRESS',
+  boss_c5_hover_tank: 'SLIDING-POD HOVER-TANK',
+  boss_c6_super_bomber: 'DUNE CAMO SUPER-BOMBER',
+  boss_c7_bomber_trio: 'SILVER HEAVY BOMBER WING',
+  boss_c8_carrier: 'REEF SUPERCARRIER ARMADA',
+  boss_c9_hovercraft_trio: 'GLACIER HOVERCRAFT TRIO',
+  boss_c10_mega_fortress: 'CITADEL MEGA FORTRESS',
 };
 
 function sectorMeta(sectorId: SectorId | string): SectorBannerMeta {

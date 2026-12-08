@@ -26,8 +26,11 @@ function activeMasteryFlags(p: PlayerState): number {
 }
 
 export function stepPlayerMovement(world: WorldState, held: readonly [number, number]): void {
+  const inTakeoff = world.timeline.takeoffTicksRemaining > 0;
   const inBossVictoryGrace =
-    world.timeline.sectorClearInvuln && world.boss.defeated && !world.boss.timedOut;
+    world.timeline.sectorClearInvuln &&
+    !world.boss.timedOut &&
+    (world.boss.defeated || world.boss.bossId === null);
   const victorySteeringLocked =
     inBossVictoryGrace && world.timeline.sectorClearGraceTicks <= VICTORY_AUTOPILOT_LOCK_TICKS;
   const rawWind =
@@ -43,7 +46,7 @@ export function stepPlayerMovement(world: WorldState, held: readonly [number, nu
     p.prevX = p.x;
     p.prevY = p.y;
     if (!p.active || p.status !== 'Alive') continue;
-    if (victorySteeringLocked) continue;
+    if (inTakeoff || victorySteeringLocked) continue;
 
     let moveDx = 0;
     if (p.dashTicksRemaining > 0) {

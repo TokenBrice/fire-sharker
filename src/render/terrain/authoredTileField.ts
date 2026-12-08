@@ -59,7 +59,7 @@ export const DEFAULT_TILE_ROW_HEIGHT_PX = 16;
 
 export const TILE_FLIP_H_BIT = 0x80;
 export const TILE_KIND_MASK = 0x7f;
-export const MAX_SEMANTIC_TILE_KIND = 16;
+export const MAX_SEMANTIC_TILE_KIND = 24;
 
 export const SEMANTIC_TILE_KIND = {
   WATER_DEEP: 0,
@@ -79,6 +79,14 @@ export const SEMANTIC_TILE_KIND = {
   STEEL_DECK: 14,
   FOUNDRY_FLOOR: 15,
   FORTRESS_WALL: 16,
+  HANGAR_BLUE: 17,
+  OVERPASS: 18,
+  ROCK_RUBBLE: 19,
+  CHASM: 20,
+  RAIL_TRACK: 21,
+  DIRT: 22,
+  BUNKER: 23,
+  PIPELINE: 24,
 } as const satisfies Record<string, SemanticTileKind>;
 
 const EMPTY_BRIDGE_KINDS: readonly BridgeKind[] = [];
@@ -153,6 +161,7 @@ export function semanticTileToSurface(
       return waterSurface;
     case 2:
     case 12:
+    case 22:
       return 'sand';
     case 3:
       return 'turf';
@@ -160,19 +169,26 @@ export function semanticTileToSurface(
       return 'forest';
     case 5:
     case 6:
+    case 21:
       return 'road';
     case 7:
+    case 18:
       return 'bridge';
     case 8:
     case 9:
     case 10:
     case 11:
     case 16:
+    case 17:
+    case 19:
+    case 23:
       return 'concrete';
     case 13:
       return 'ice';
     case 14:
     case 15:
+    case 20:
+    case 24:
       return 'deck';
   }
 }

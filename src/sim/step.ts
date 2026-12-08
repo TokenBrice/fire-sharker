@@ -113,7 +113,9 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   const prevSectorDef = resolveSectorDef(registry, world.timeline.sectorId);
   const classicCampaign = isClassicSectorId(world.timeline.sectorId);
   // Captured before `resetBossState` clears them: a boss clear outranks a same-tick death.
+  // No-end-boss stages (e.g. Classic Stage 1 with 2 mini-bosses) count as cleanly cleared upon completion.
   const bossDefeated = world.boss.defeated && !world.boss.timedOut;
+  const stageClearedCleanly = prevSectorDef.bossId === null ? true : bossDefeated;
   const bossTimedOut = world.boss.timedOut && !world.boss.defeated;
   // The last stage of the active campaign order is final (core S6 at index 5, Classic S10 at index 9).
   const isFinalSector = world.timeline.sectorIndex >= maxSectorIndex || world.timeline.sectorIndex + 1 >= campaignOrder.length;
@@ -152,7 +154,7 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   // Guaranteed Draft Queue: if any uncollected mid-sector retrofit_crate pickup remains on field
   // before purge, preserve it as a queued `'boon'` draft for post-boss clear.
   const prevSectorIndex = world.timeline.sectorIndex;
-  if (bossDefeated && isHadesBuildcraftWorld(world)) {
+  if (stageClearedCleanly && isHadesBuildcraftWorld(world)) {
     for (const pk of world.pools.pickups) {
       if (pk.active && pk.kind === 'retrofit_crate') {
         queueDraft(world, 'boon');
@@ -177,37 +179,38 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
   const canonicalX = (pilot: 0 | 1): number =>
     isCoop ? (pilot === 0 ? centerX - COOP_REDEPLOY_SPREAD_FX : centerX + COOP_REDEPLOY_SPREAD_FX) : centerX;
 
-  // D2 Co-op emergency redeploy + Victory Dance canonical bottom launch redeploy (Sectors 1–5).
+  const redeployYFx = nextSectorDef.takeoffIntro?.startYFx ?? SECTOR_REDEPLOY_Y_FX;
+  // D2 Co-op emergency redeploy + Victory Dance canonical bottom launch redeploy.
   for (const p of world.players) {
     if (!p.active) continue;
     p.chillTicks = 0;
     p.chillCdAccumBps = 0;
-    if (p.status === 'SittingOut' || (bossDefeated && p.status === 'Eliminated')) {
+    if (p.status === 'SittingOut' || (stageClearedCleanly && p.status === 'Eliminated')) {
       p.status = 'Alive';
       p.lives = 1;
       p.shieldCharges = 0;
       p.iFrames = RESPAWN_IFRAMES_TICKS;
       p.x = canonicalX(p.pilot);
-      p.y = SECTOR_REDEPLOY_Y_FX;
+      p.y = redeployYFx;
       p.prevX = p.x;
       p.prevY = p.y;
-    } else if (bossDefeated && p.status === 'Alive') {
+    } else if (stageClearedCleanly && p.status === 'Alive') {
       // Canonical bottom launch redeploy `(135, 300)` 1P / `(111/159, 300)` 2P after Victory Dance fly-off.
       p.x = canonicalX(p.pilot);
-      p.y = SECTOR_REDEPLOY_Y_FX;
+      p.y = redeployYFx;
       p.prevX = p.x;
       p.prevY = p.y;
     }
   }
 
   if (isHadesBuildcraftWorld(world)) {
-    if (bossDefeated) {
+    if (stageClearedCleanly) {
       // Queue post-boss Hammer #1 / Hammer #2 / Sponsor Boon for the cleared stage (core or Classic pacing) ahead
       // of any missed mid-sector crates.
       world.retrofitOffer.pendingQueue.unshift(postBossDraftKindForSector(prevSectorIndex, classicCampaign));
     }
     if (world.retrofitOffer.pendingQueue.length > 0) {
-      openQueuedDrafts(world, registry, bossDefeated);
+      openQueuedDrafts(world, registry, stageClearedCleanly);
     }
   } else {
     openRetrofitOffer(world, registry);
@@ -233,8 +236,14 @@ export function stepWorld(
     return;
   }
 
-  // 1. Input edges & pilot timers.
-  const { pressed, held } = stepInputAndTimers(world, p1Input, p2Input, registry);
+  // 1. Input edges & pilot timers (masked during deterministic runway takeoff intro).
+  const takeoffLocked = world.timeline.takeoffTicksRemaining > 0;
+  const { pressed, held } = stepInputAndTimers(
+    world,
+    takeoffLocked ? 0 : p1Input,
+    takeoffLocked ? 0 : p2Input,
+    registry,
+  );
   // 2. Player movement.
   stepPlayerMovement(world, held);
   // 3. Timeline & spawns (boss trickle credit applies from the spawn tick on).
@@ -289,9 +298,11 @@ export function stepWorld(
   }
 
   // 11. Transitions & state advancement.
-  // A boss kill on this tick outranks any simultaneous pilot death.
-  const bossDefeated = world.boss.defeated && !world.boss.timedOut;
-  if (!bossDefeated) {
+  // A boss kill or no-end-boss stage clear on this tick outranks any simultaneous pilot death.
+  const stageClearProtected =
+    (world.boss.defeated && !world.boss.timedOut) ||
+    (world.timeline.sectorClearInvuln && world.boss.bossId === null);
+  if (!stageClearProtected) {
     const p1 = at(world.players, 0);
     const p2 = at(world.players, 1);
     const sortieLost = world.mode === 'solo' ? p1.status === 'Eliminated' : !isActiveOrFunded(p1) && !isActiveOrFunded(p2);

@@ -262,6 +262,12 @@ export interface TimelineState {
   sectorClearGraceTicks: number;
   sectorClearInvuln: boolean;
   sectorNoHitValid: boolean;
+  /** Remaining ticks in the deterministic runway takeoff intro (0 when normal flight control is active). */
+  takeoffTicksRemaining: number;
+  /** Total ticks of the active sector's takeoff intro (0 when none). */
+  takeoffTotalTicks: number;
+  /** Post-scroll hold ticks waiting for remaining mini-bosses to clear on no-end-boss stages (e.g. Classic S1). */
+  noBossMiniBossWaitTicks: number;
 }
 
 export interface EconomyState {
@@ -655,6 +661,9 @@ const TIMELINE: SchemaNode = schemaObj<TimelineState>({
   sectorClearGraceTicks: NUM,
   sectorClearInvuln: BOOL,
   sectorNoHitValid: BOOL,
+  takeoffTicksRemaining: { k: 'num', d: 0 },
+  takeoffTotalTicks: { k: 'num', d: 0 },
+  noBossMiniBossWaitTicks: { k: 'num', d: 0 },
 });
 const ECONOMY: SchemaNode = schemaObj<EconomyState>({
   score: NUM,
@@ -1200,6 +1209,9 @@ export function createWorldState(config: WorldConfig): WorldState {
       sectorClearGraceTicks: 0,
       sectorClearInvuln: false,
       sectorNoHitValid: true,
+      takeoffTicksRemaining: 0,
+      takeoffTotalTicks: 0,
+      noBossMiniBossWaitTicks: 0,
     },
     economy: {
       score: 0,

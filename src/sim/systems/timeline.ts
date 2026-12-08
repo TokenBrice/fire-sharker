@@ -39,7 +39,7 @@ import {
 } from '@sim/math/fixed';
 import { hash32 } from '@sim/math/rng';
 import { pushEvent } from '../state/events';
-import { allocEnemy, type EnemySlot } from '../state/pools';
+import { allocEnemy, freeSlot, type EnemySlot } from '../state/pools';
 import type { FormationSlot, TimelineState, WorldState } from '../state/world';
 import { applyMirrorStartBonuses, ensureDropInDraftsStarted, mirrorHasVanguardDrop } from './progression';
 
@@ -52,7 +52,10 @@ const SPAWN_X_FRAC_MAX_BPS = 9_500;
 const ANGLE_MASK = 1023;
 /** Spline cruise speed for hosts without a base flight speed (static structures placed on a path). */
 const SPLINE_FALLBACK_SPEED_FX = 384;
-/** Linked-turret mounts are always `enemy_heavy_turret` pods welded to their parent hull. */
+/** Maximum ticks a no-end-boss scroll stage holds at the finish line waiting for remaining mini-bosses. */
+const NO_BOSS_MINIBOSS_WAIT_CAP_TICKS = 600;
+/** Extra post-takeoff i-frame cushion so control handoff never suffers an unfair frame-1 collision. */
+const TAKEOFF_POST_IFRAMES_TICKS = 30;
 const LINKED_TURRET_ENEMY_ID: EnemyId = 'enemy_heavy_turret';
 
 export interface TimelineStepResult {
@@ -136,7 +139,8 @@ export function initSectorTimeline(
   startSegmentIndex = 0,
 ): void {
   const t = world.timeline;
-  const segments = resolveSectorDef(registry, sectorId).segments;
+  const sectorDef = resolveSectorDef(registry, sectorId);
+  const segments = sectorDef.segments;
   const clampedStart = segments.length > 0 ? clampInt(startSegmentIndex, 0, segments.length - 1) : 0;
   // Classic ids ride the core-typed `TimelineState.sectorId` (see its doc comment).
   t.sectorId = sectorId as SectorId;
@@ -147,8 +151,26 @@ export function initSectorTimeline(
   t.sectorClearGraceTicks = 0;
   t.sectorClearInvuln = false;
   t.sectorNoHitValid = true;
+  t.noBossMiniBossWaitTicks = 0;
   clearFormations(t);
   enterSegment(world, registry, clampedStart);
+
+  // Deterministic runway takeoff intro (e.g. Classic Stage 1 rollout from under hangar blast wall).
+  const intro = clampedStart === 0 && world.rules.kind !== 'boss_practice' ? sectorDef.takeoffIntro : undefined;
+  if (intro !== undefined && intro.totalTicks > 0) {
+    t.takeoffTotalTicks = intro.totalTicks;
+    t.takeoffTicksRemaining = intro.totalTicks;
+    t.scrollSpeedFx = 0;
+    for (const p of world.players) {
+      if (!p.active || p.status !== 'Alive') continue;
+      p.y = intro.startYFx;
+      p.prevY = p.y;
+      p.iFrames = maxInt(p.iFrames, intro.totalTicks + TAKEOFF_POST_IFRAMES_TICKS);
+    }
+  } else {
+    t.takeoffTotalTicks = 0;
+    t.takeoffTicksRemaining = 0;
+  }
 
   // Apply Mirror start-of-sortie bonuses (reserve lives, shared rerolls) once at tick 0.
   if (world.tick === 0) {
@@ -584,6 +606,13 @@ function stepFixedSetPiece(
  * wave, and an `atScrollPx: 0` anchor trails its spaced members by exactly `spacingTicks` ticks), and the
  * segment hands over to the next one once the map has fully scrolled through.
  */
+function hasActiveMiniBoss(world: WorldState): boolean {
+  for (const e of world.pools.enemies) {
+    if (e.active && e.bossPartId === null && e.isMiniBoss) return true;
+  }
+  return false;
+}
+
 function stepScrollMap(
   world: WorldState,
   seg: Extract<SegmentDef, { kind: 'scroll_map' }>,
@@ -593,6 +622,18 @@ function stepScrollMap(
   // A map with nothing to scroll (or no scroll speed) hands over at once, before any wave can spawn into it.
   if (seg.totalScrollPx <= 0 || seg.scrollSpeedFx <= 0) {
     enterSegment(world, registry, t.segmentIndex + 1);
+    return;
+  }
+  const totalScrollFx = seg.totalScrollPx * FX_SCALE;
+  // On no-end-boss stages (e.g. Classic Stage 1 with 2 mini-bosses), hold cleanly at the map finish
+  // until any surviving mini-boss is destroyed (or the safety cap expires).
+  if (t.segmentScrollPxFx >= totalScrollFx) {
+    t.scrollSpeedFx = 0;
+    t.segmentTick += 1;
+    t.noBossMiniBossWaitTicks += 1;
+    if (!hasActiveMiniBoss(world) || t.noBossMiniBossWaitTicks >= NO_BOSS_MINIBOSS_WAIT_CAP_TICKS) {
+      enterSegment(world, registry, t.segmentIndex + 1);
+    }
     return;
   }
   const prevScrollFx = t.segmentScrollPxFx;
@@ -614,8 +655,16 @@ function stepScrollMap(
     }
   }
   t.segmentTick += 1;
-  if (t.segmentScrollPxFx >= seg.totalScrollPx * FX_SCALE) {
-    enterSegment(world, registry, t.segmentIndex + 1);
+  if (t.segmentScrollPxFx >= totalScrollFx) {
+    const sectorDef = resolveSectorDef(registry, t.sectorId);
+    const isFinalNoBossSegment =
+      sectorDef.bossId === null && t.segmentIndex + 1 >= sectorDef.segments.length;
+    if (isFinalNoBossSegment && hasActiveMiniBoss(world)) {
+      t.scrollSpeedFx = 0;
+      t.noBossMiniBossWaitTicks = 0;
+    } else {
+      enterSegment(world, registry, t.segmentIndex + 1);
+    }
   }
 }
 
@@ -673,39 +722,71 @@ function stepBoss(world: WorldState, seg: Extract<SegmentDef, { kind: 'boss' }>,
 
 export function stepTimeline(world: WorldState, registry: ContentRegistry): TimelineStepResult {
   const t = world.timeline;
+  const sectorDef = resolveSectorDef(registry, t.sectorId);
   if (t.sectorClearGraceTicks > 0) {
-    // Emit `victory_flyoff` at exact tick 40 remaining (age 140 of 180) during genuine boss victory dance.
+    // Emit `victory_flyoff` at exact tick 40 remaining (age 140 of 180) during genuine victory dance
+    // (both boss defeats and no-end-boss stages like Classic Stage 1).
     if (
       t.sectorClearGraceTicks === 40 &&
       t.sectorClearInvuln &&
-      world.boss.defeated &&
-      !world.boss.timedOut
+      !world.boss.timedOut &&
+      (world.boss.defeated || world.boss.bossId === null)
     ) {
       pushEvent(world.events, 'victory_flyoff', world.tick);
     }
     t.sectorClearGraceTicks -= 1;
     return { shouldSpawnBoss: null, sectorFinished: t.sectorClearGraceTicks === 0 };
   }
-  const seg: SegmentDef | undefined = resolveSectorDef(registry, t.sectorId).segments[t.segmentIndex];
+  const seg: SegmentDef | undefined = sectorDef.segments[t.segmentIndex];
   if (seg === undefined) {
     t.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
     t.sectorClearInvuln = true;
+    // On no-end-boss stages (e.g. Classic Stage 1), cancel any stray enemy bullets cleanly as Stage Clear starts.
+    if (sectorDef.bossId === null) {
+      const bullets = world.pools.enemyBullets;
+      for (let i = 0; i < bullets.length; i++) {
+        if (bullets[i]?.active) freeSlot(bullets, i);
+      }
+    }
     pushEvent(world.events, 'sector_cleared', world.tick);
     return { shouldSpawnBoss: null, sectorFinished: false };
   }
-  // Emit `sector_start` strictly once per eligible sector start (campaign / drop-in seg 0 tick 1; never in boss practice).
+  // Emit `sector_start` strictly once per eligible sector start (campaign / drop-in seg 0 tick 0; never in boss practice).
+  const isFirstTakeoffTick = t.takeoffTotalTicks > 0 && t.takeoffTicksRemaining === t.takeoffTotalTicks;
+  const isFirstNormalTick = t.takeoffTotalTicks === 0 && t.segmentTick === 0;
   if (
     t.segmentIndex === 0 &&
-    t.segmentTick === 0 &&
     t.elasticSubWaveIndex === 0 &&
     !t.isBossSegment &&
     seg.kind !== 'boss' &&
-    world.rules.kind !== 'boss_practice'
+    world.rules.kind !== 'boss_practice' &&
+    (isFirstTakeoffTick || isFirstNormalTick)
   ) {
     const startEv = pushEvent(world.events, 'sector_start', world.tick);
     if (startEv !== null) {
       startEv.kind = t.sectorId;
       startEv.value = t.sectorIndex;
+    }
+  }
+  // Deterministic runway takeoff sequence (e.g. Classic Stage 1 rollout from under blast wall).
+  if (t.takeoffTicksRemaining > 0) {
+    const intro = sectorDef.takeoffIntro;
+    const elapsed = t.takeoffTotalTicks - t.takeoffTicksRemaining;
+    t.takeoffTicksRemaining -= 1;
+    if (intro !== undefined) {
+      const nextElapsed = elapsed + 1;
+      const climbSpan = maxInt(1, intro.liftoffEndTick);
+      const progress = minInt(nextElapsed, climbSpan);
+      const targetYFx = intro.startYFx + divTrunc((intro.endYFx - intro.startYFx) * progress, climbSpan);
+      for (const p of world.players) {
+        if (!p.active || p.status !== 'Alive') continue;
+        p.y = targetYFx;
+        p.iFrames = maxInt(p.iFrames, 2);
+      }
+      if (elapsed < intro.scrollStartTick) {
+        t.scrollSpeedFx = 0;
+        return { shouldSpawnBoss: null, sectorFinished: false };
+      }
     }
   }
   switch (seg.kind) {

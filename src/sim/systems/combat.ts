@@ -736,7 +736,9 @@ export function stepBombsAndDeathbombs(
   registry: ContentRegistry,
 ): void {
   const inBossVictoryGrace =
-    world.timeline.sectorClearInvuln && world.boss.defeated && !world.boss.timedOut;
+    world.timeline.sectorClearInvuln &&
+    !world.boss.timedOut &&
+    (world.boss.defeated || world.boss.bossId === null);
 
   for (const p of world.players) {
     if (!p.active) continue;

@@ -199,6 +199,17 @@ function activeBossMotion(boss: BossRuntimeState, bossDef: BossDef): BossMotionD
 function partPosition(boss: BossRuntimeState, bossDef: BossDef, part: BossPartDef): { x: number; y: number } {
   let x = boss.x + part.offsetXFx;
   let y = boss.y + part.offsetYFx;
+  if (
+    part.slideOffsetXFx !== undefined &&
+    part.slideOffsetXFx !== 0 &&
+    part.slidePeriodTicks !== undefined &&
+    part.slidePeriodTicks > 0
+  ) {
+    // Raised-cosine lateral oscillation: 0 at phase 0, full slideOffsetXFx at half-period, 0 at full period.
+    const angle = divTrunc((boss.elapsedTicks % part.slidePeriodTicks) * ANGLE_PERIOD, part.slidePeriodTicks) & (ANGLE_PERIOD - 1);
+    const factorFx = divTrunc(FX_SCALE - fxCos(angle), 2);
+    x = clampInt(x + fxMul(part.slideOffsetXFx, factorFx), 0, PLAYFIELD_W_FX);
+  }
   const motion = activeBossMotion(boss, bossDef);
   if (motion.kind === 'twin_orbit' && motion.separationFx > 0) {
     const period = maxInt(1, motion.periodTicks);

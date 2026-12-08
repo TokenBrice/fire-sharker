@@ -274,7 +274,9 @@ export type EnemyId =
   | 'enemy_super_bomber'
   | 'enemy_heavy_turret'
   | 'enemy_destructible_hangar'
-  | 'enemy_destructible_bridge';
+  | 'enemy_destructible_bridge'
+  // Classic 10-Stage Campaign authentic mini-bosses
+  | 'enemy_classic_heavy_tank';
 
 export type BossId =
   | 'boss_s1_colossus'
@@ -282,7 +284,17 @@ export type BossId =
   | 'boss_s3_rail_fortress'
   | 'boss_s4_twin_leviathan'
   | 'boss_s5_cryo_carrier'
-  | 'boss_s6_otakebi';
+  | 'boss_s6_otakebi'
+  // Unique Classic 10-Stage Campaign Bosses (Stages 2..10; Stage 1 has 2 mini-bosses & no end boss)
+  | 'boss_c2_gantry'
+  | 'boss_c3_battleship'
+  | 'boss_c4_rail_dome'
+  | 'boss_c5_hover_tank'
+  | 'boss_c6_super_bomber'
+  | 'boss_c7_bomber_trio'
+  | 'boss_c8_carrier'
+  | 'boss_c9_hovercraft_trio'
+  | 'boss_c10_mega_fortress';
 
 export type BossPartId =
   | 'boss_s1_colossus_core'
@@ -321,7 +333,53 @@ export type BossPartId =
   | 'boss_s6_otakebi_wing_rr'
   | 'boss_s6_otakebi_pylon_l'
   | 'boss_s6_otakebi_pylon_r'
-  | 'boss_s6_otakebi_core';
+  | 'boss_s6_otakebi_core'
+  // Unique Classic Boss Parts (Stages 2..10)
+  | 'boss_c2_gantry_core'
+  | 'boss_c2_gantry_turret_l'
+  | 'boss_c2_gantry_turret_r'
+  | 'boss_c2_gantry_tread_l'
+  | 'boss_c2_gantry_tread_r'
+  | 'boss_c3_battleship_core'
+  | 'boss_c3_battleship_flak_fl'
+  | 'boss_c3_battleship_flak_fr'
+  | 'boss_c3_battleship_flak_rl'
+  | 'boss_c3_battleship_flak_rr'
+  | 'boss_c3_battleship_hatch'
+  | 'boss_c4_rail_dome_core'
+  | 'boss_c4_rail_dome_armor_l'
+  | 'boss_c4_rail_dome_armor_r'
+  | 'boss_c4_rail_dome_cannon_l'
+  | 'boss_c4_rail_dome_cannon_r'
+  | 'boss_c5_hover_tank_core'
+  | 'boss_c5_hover_tank_pod_l'
+  | 'boss_c5_hover_tank_pod_r'
+  | 'boss_c6_super_bomber_core'
+  | 'boss_c6_super_bomber_wing_fl'
+  | 'boss_c6_super_bomber_wing_fr'
+  | 'boss_c6_super_bomber_wing_rl'
+  | 'boss_c6_super_bomber_wing_rr'
+  | 'boss_c7_bomber_trio_core'
+  | 'boss_c7_bomber_trio_wing_l'
+  | 'boss_c7_bomber_trio_wing_r'
+  | 'boss_c7_bomber_trio_turret_l'
+  | 'boss_c7_bomber_trio_turret_r'
+  | 'boss_c8_carrier_core'
+  | 'boss_c8_carrier_hatch_fl'
+  | 'boss_c8_carrier_hatch_fr'
+  | 'boss_c8_carrier_hatch_rl'
+  | 'boss_c8_carrier_hatch_rr'
+  | 'boss_c9_hovercraft_trio_core'
+  | 'boss_c9_hovercraft_trio_escort_l'
+  | 'boss_c9_hovercraft_trio_escort_r'
+  | 'boss_c9_hovercraft_trio_gun_l'
+  | 'boss_c9_hovercraft_trio_gun_r'
+  | 'boss_c10_mega_fortress_core'
+  | 'boss_c10_mega_fortress_quad'
+  | 'boss_c10_mega_fortress_fl'
+  | 'boss_c10_mega_fortress_fr'
+  | 'boss_c10_mega_fortress_rl'
+  | 'boss_c10_mega_fortress_rr';
 
 export type BlueprintId =
   | 'bp_mod_shield_graze_siphon'
@@ -377,7 +435,9 @@ export type ClassicSectorId =
 
 export type CampaignSectorId = SectorId | ClassicSectorId;
 
-export type SemanticTileKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
+export type SemanticTileKind =
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16
+  | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24;
 
 export interface SectorTilemapDef {
   readonly cols: 20;
@@ -411,7 +471,7 @@ export interface LinkedTurretMountDef {
   readonly hpScaleBps?: number;
 }
 
-/** Canonical 13-track OST catalog (re-exported by `src/audio/types.ts`). */
+/** Canonical OST catalog (Core 13 tracks + 7 Classic Fire Shark YM2612 tracks; re-exported by `src/audio/types.ts`). */
 export type TrackId =
   | 'bgm_title'
   | 'bgm_hangar'
@@ -425,7 +485,14 @@ export type TrackId =
   | 'bgm_boss_act'
   | 'bgm_boss_otakebi'
   | 'bgm_victory'
-  | 'bgm_gameover';
+  | 'bgm_gameover'
+  | 'bgm_classic_s1'
+  | 'bgm_classic_s2'
+  | 'bgm_classic_s3'
+  | 'bgm_classic_s4'
+  | 'bgm_classic_s5'
+  | 'bgm_classic_victory'
+  | 'bgm_classic_gameover';
 
 /** Sector-boss theme literal (kept as `'bgm_boss1'` for audio/replay compatibility). */
 export const BGM_BOSS_SECTOR = 'bgm_boss1' as const;
@@ -1058,6 +1125,21 @@ export interface BossSegmentDef {
 
 export type SegmentDef = FixedSetPieceSegmentDef | ElasticTransitSegmentDef | ScrollMapSegmentDef | BossSegmentDef;
 
+export interface SectorTakeoffIntroDef {
+  /** Total duration of the deterministic runway taxi & liftoff sequence in 60 Hz ticks. */
+  readonly totalTicks: number;
+  /** Elapsed tick when the runway terrain begins scrolling beneath the taxiing plane. */
+  readonly scrollStartTick: number;
+  /** Elapsed tick when liftoff begins (ground shadow starts separating & plane scales up). */
+  readonly liftoffStartTick: number;
+  /** Elapsed tick when full cruise altitude & shadow offset are reached. */
+  readonly liftoffEndTick: number;
+  /** Initial spawn Y in Q24.8 Fx (tucked below/inside the hangar blast overpass). */
+  readonly startYFx: number;
+  /** Final cruise Y in Q24.8 Fx at control handoff. */
+  readonly endYFx: number;
+}
+
 export interface SectorDef<Id extends CampaignSectorId = SectorId> {
   readonly id: Id;
   readonly index: number;
@@ -1072,6 +1154,8 @@ export interface SectorDef<Id extends CampaignSectorId = SectorId> {
   readonly segments: readonly SegmentDef[];
   /** Optional 20-column authored/imported 2D landmark tilemap (rendered via AuthoredTileTerrainField). */
   readonly tilemap?: SectorTilemapDef;
+  /** Optional deterministic runway takeoff intro (used by Classic Stage 1). */
+  readonly takeoffIntro?: SectorTakeoffIntroDef;
   /** Optional per-sector custom integer spline paths (indexed via `'custom:N'`, e.g., 768 ROM paths). */
   readonly customFlightPaths?: readonly SplinePathDef[];
   /** Optional HUD/banner display name override (used by Classic 10-Stage Campaign). */
@@ -1152,6 +1236,9 @@ export interface BossPartDef {
   readonly hitboxRadiusFx: number;
   readonly offsetXFx: number;
   readonly offsetYFx: number;
+  /** Optional lateral oscillation outward & back (`0 -> +slideOffsetXFx -> 0` raised cosine over `slidePeriodTicks`). */
+  readonly slideOffsetXFx?: number;
+  readonly slidePeriodTicks?: number;
   readonly contactDamageSub: number;
   readonly salvageReward: number;
   readonly fragmentProgress: number;

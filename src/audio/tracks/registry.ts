@@ -35,6 +35,13 @@ export const ALL_TRACK_IDS: readonly TrackId[] = [
   'bgm_boss_otakebi',
   'bgm_victory',
   'bgm_gameover',
+  'bgm_classic_s1',
+  'bgm_classic_s2',
+  'bgm_classic_s3',
+  'bgm_classic_s4',
+  'bgm_classic_s5',
+  'bgm_classic_victory',
+  'bgm_classic_gameover',
 ];
 
 const SECTOR_TRACK_MAP: Readonly<Record<string, TrackId>> = {
@@ -69,6 +76,14 @@ export const TRACK_REGISTRY: Readonly<Record<TrackId, FmTrackDef>> = Object.free
   bgm_boss_otakebi: BGM_BOSS_OTAKEBI,
   bgm_victory: BGM_VICTORY,
   bgm_gameover: BGM_GAMEOVER,
+  // Temporary aliases replaced in full by Wave 1 Seat 0 authentic Fire Shark YM2612 tracks
+  bgm_classic_s1: BGM_SECTOR1,
+  bgm_classic_s2: BGM_SECTOR2,
+  bgm_classic_s3: BGM_SECTOR3,
+  bgm_classic_s4: BGM_SECTOR4,
+  bgm_classic_s5: BGM_SECTOR5,
+  bgm_classic_victory: BGM_VICTORY,
+  bgm_classic_gameover: BGM_GAMEOVER,
 });
 
 /** Resolve the stage `TrackId` for any campaign sector (defaults to `bgm_sector1`). */

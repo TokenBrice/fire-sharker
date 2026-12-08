@@ -67,7 +67,9 @@ export function stepInputAndTimers(
   const pressed: [number, number] = [0, 0];
   const held: [number, number] = [0, 0];
   const inBossVictoryGrace =
-    world.timeline.sectorClearInvuln && world.boss.defeated && !world.boss.timedOut;
+    world.timeline.sectorClearInvuln &&
+    !world.boss.timedOut &&
+    (world.boss.defeated || world.boss.bossId === null);
 
   for (const pilot of [0, 1] as const) {
     const p = world.players[pilot];

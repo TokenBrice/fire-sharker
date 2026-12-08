@@ -13,6 +13,7 @@ import {
   isClassicSectorId,
   resolveCampaignOrder,
   resolveSectorDef,
+  type BossId,
   type ContentRegistry,
   type ContractId,
   type ModuleDef,
@@ -86,8 +87,8 @@ const CONTRACT_GRAZE_MASTER_TARGET = 250;
 /** Final sector index of the core 6-sector campaign (S6) and the Classic 10-stage ROM campaign (S10). */
 const CORE_FINAL_SECTOR_INDEX = 5;
 const CLASSIC_FINAL_SECTOR_INDEX = 9;
-/** The Sector 6 boss whose defeat the Otakebi Slayer contract is named after. */
-const OTAKEBI_BOSS_ID = 'boss_s6_otakebi';
+/** The final campaign bosses whose defeat counts for the Threat 3 Conqueror contract (Core S6 & Classic S10). */
+const FINAL_CAMPAIGN_BOSS_IDS = new Set<BossId>(['boss_s6_otakebi', 'boss_c10_mega_fortress']);
 
 export function threatSalvageBpsForRank(threatRank: number): number {
   return getThreatRankDef(threatRank).salvageBps;
@@ -261,13 +262,14 @@ export function evaluateArmedContract(
         isPuristSquadron(world);
       break;
     case 'contract_threat3_conqueror':
-      // "Defeat the Sector 6 Boss": on Classic only the Stage 10 Otakebi counts, never the Stage 6 Rail Fortress.
+      // "Defeat the Final Campaign Boss": Core S6 Otakebi or Classic S10 Mega-Fortress.
       satisfied =
         bossDefeated &&
         world.rules.kind === 'campaign' &&
         sectorIdx >= finalSectorIndex &&
         world.rules.threatRank >= 3 &&
-        (world.boss.bossId === OTAKEBI_BOSS_ID || world.economy.bossesCleared.includes(OTAKEBI_BOSS_ID));
+        ((world.boss.bossId !== null && FINAL_CAMPAIGN_BOSS_IDS.has(world.boss.bossId)) ||
+          world.economy.bossesCleared.some((id) => FINAL_CAMPAIGN_BOSS_IDS.has(id)));
       break;
     case 'contract_iron_armada':
       satisfied =
@@ -647,7 +649,9 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
   let missedCrates = 0;
   const pickups = world.pools.pickups;
   const inBossVictoryGrace =
-    world.timeline.sectorClearInvuln && world.boss.defeated && !world.boss.timedOut;
+    world.timeline.sectorClearInvuln &&
+    !world.boss.timedOut &&
+    (world.boss.defeated || world.boss.bossId === null);
 
   for (let i = 0; i < pickups.length; i++) {
     const pk = pickups[i];
