@@ -30,7 +30,7 @@ export function placeLandmarks(root, cfg, mats, stageH, waterMaterial) {
   const prefix = cfg.spritePrefix;
   const RULES = cfg.rules;
   const matAtPx = (x, y) => mats.get(Math.round((x - ORIGIN_X) / TILE), Math.round((y - ORIGIN_Y) / TILE));
-  const spawns = cfg.spawns ? readGroundSpawns(root, cfg.spawns) : [];
+  const spawns = Array.isArray(cfg.spawns) ? cfg.spawns : cfg.spawns ? readGroundSpawns(root, cfg.spawns) : []; // w9: or an explicit [{ id, x, y }] list
   const [clearX, clearY] = cfg.clear ?? [22, 26];
   const lmTypes = pack.sprites.filter((s) => s.id.startsWith(prefix)).map((s) => ({ ...s, type: s.id.slice(prefix.length) })).filter((s) => RULES[s.type]);
   const m0 = (s, x0, yTop) => matAtPx(x0 + Math.floor(s.w / 2), yTop - Math.floor(s.h / 2));

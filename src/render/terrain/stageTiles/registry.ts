@@ -131,6 +131,20 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
       manifest: async () => def(await import('../../../../assets/sprites/pilot-landmarks/manifest.json')),
     },
   },
+  // w9: Classic Stage 9 (Glacier Pipe): no semantic water, so no sea layer or glints
+  {
+    sectorId: 'classic_s9',
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/classic_s9/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/classic_s9.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_s9_',
+      imageUrl: new URL('../../../../assets/sprites/classic_s9-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/classic_s9-landmarks/manifest.json')),
+    },
+    options: { glints: false, animateSea: false },
+  },
 ];
 
 /** A registered kit with its options resolved. */

@@ -1,12 +1,13 @@
 {
   "stage": "classic_s9",
-  "note": "v0.8 Classic Stage 9 'Glacier Pipe' palette (task k9). 3 terrain sub-palettes x <=15 colours + shared black; ramps run dark to light. water = fjord weave SH, D0-D5 then ice edge (floe shadow, floe body, edge line). ice = snow S0-S5 (cool ivory body, cyan-blue shadows, hue 195-215) then bare ice I0-I5 (sapphire crevasse to blue-white, hue 205-222, kept cooler than the aqua player shot at hue 177). ground = rock R0-R4 (warm dark, against the cool snow) then concrete C0-C4. structures = man-made ramps for pipelines, frosted steel and the icebreaker hull. Nothing in hue 280-340.",
+  "note": "v0.8 Classic Stage 9 'Glacier Pipe' palette (task k9). 3 terrain sub-palettes x <=15 colours + shared black; ramps run dark to light. water = fjord weave SH, D0-D5 then ice edge (floe shadow, floe body, edge line). ice = snow S0-S5 (cool ivory body, cyan-blue shadows, hue 195-215) then bare ice I0-I5 (sapphire crevasse to blue-white, hue 205-222, kept cooler than the aqua player shot at hue 177). ground = rock R0-R4 (warm dark, against the cool snow) then concrete C0-C4. structures = man-made ramps for pipelines, frosted steel and the icebreaker hull. Nothing in hue 280-340. pipeline = the pipe + steel ramps as tile codes for the stage tileset (tools/tilegen/stage/configs/classic_s9.mjs, task w9).",
   "shared": {
     "black": "#0b0d1a"
   },
   "water": ["#03101a", "#061a26", "#0a2633", "#103441", "#184653", "#2a6470", "#6aa3a8", "#8eb3c9", "#c7dbe3", "#f4f8f4"],
   "ice": ["#4a7396", "#7899b8", "#a6bfd2", "#c9d7de", "#dde2dc", "#eae9de", "#0e1d42", "#1b3768", "#2c5791", "#4a7fb8", "#7eaad0", "#b6d1e5"],
   "ground": ["#141619", "#2e2b2a", "#47403e", "#66594f", "#8a7965", "#3f4146", "#5b5d5f", "#7d7d79", "#a29f96", "#c4c0b2"],
+  "pipeline": ["#3a140b", "#6b2411", "#a03c12", "#d0611b", "#f29437", "#ffc47a", "#1f2731", "#38475a", "#5f7488", "#8ea3b4", "#c3d1d8"],
   "structures": {
     "pipe": ["#3a140b", "#6b2411", "#a03c12", "#d0611b", "#f29437", "#ffc47a"],
     "steel": ["#1f2731", "#38475a", "#5f7488", "#8ea3b4", "#c3d1d8"],
