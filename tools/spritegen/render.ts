@@ -49,7 +49,17 @@ export interface RenderSpec {
   readonly noCrease?: readonly string[];
   /** Colour cap per frame: the rarest tones merge into the nearest used tone of the same ramp (else nearest luma). */
   readonly maxColours?: number;
+  /**
+   * Oblique (cabinet-style) lift: screen y moves up by `oblique` px per unit of height, so south-facing walls show
+   * below their roofs (default 0 = pure orthographic, unchanged output).
+   */
+  readonly oblique?: number;
+  /** Cast-shadow march length in 4× sub-pixels (default 80 = 20 px). Tall multi-level structures need more. */
+  readonly shadowReach?: number;
 }
+
+/** Pseudo-material for invisible shadow casters: geometry that only throws cast shadows (e.g. a boom drawn as its own layer). */
+export const CASTER = '#caster';
 
 export interface Decal {
   /** Model-space anchor; projected with the same transform as the mesh. */
@@ -85,7 +95,7 @@ function toneFor(l: number, n: number): number {
 }
 
 export function render(mesh: Mesh, spec: RenderSpec, decals: readonly Decal[] = []): Frame {
-  const W = spec.w * SS, H = spec.h * SS, persp = spec.persp ?? 0;
+  const W = spec.w * SS, H = spec.h * SS, persp = spec.persp ?? 0, obl = spec.oblique ?? 0;
   const mats: string[] = [];
   const matIndex = new Map<string, number>();
   const mi = (m: string) => {
@@ -97,9 +107,12 @@ export function render(mesh: Mesh, spec: RenderSpec, decals: readonly Decal[] = 
   const mb = new Int16Array(W * H).fill(-1);
   const bb = new Int8Array(W * H);
   const lb = new Float32Array(W * H);
+  // True model height per sub-pixel (equals the depth buffer when `oblique` is 0) and invisible caster heights.
+  const hb = obl ? new Float32Array(W * H).fill(-1e9) : zb;
+  let cb: Float32Array | null = null;
   const proj = (p: V3): [number, number] => {
     const k = 1 + p[2] * persp;
-    return [(spec.ax + p[0] * k) * SS, (spec.ay + p[1] * k) * SS];
+    return [(spec.ax + p[0] * k) * SS, (spec.ay + p[1] * k - p[2] * obl) * SS];
   };
 
   for (const t of mesh) {
@@ -117,7 +130,9 @@ export function render(mesh: Mesh, spec: RenderSpec, decals: readonly Decal[] = 
     }
     const x0 = Math.max(0, Math.floor(Math.min(A[0], B[0], C[0]))), x1 = Math.min(W - 1, Math.ceil(Math.max(A[0], B[0], C[0])));
     const y0 = Math.max(0, Math.floor(Math.min(A[1], B[1], C[1]))), y1 = Math.min(H - 1, Math.ceil(Math.max(A[1], B[1], C[1])));
-    const m = mi(t.mat);
+    const caster = t.mat === CASTER;
+    if (caster && !cb) cb = new Float32Array(W * H).fill(-1e9);
+    const m = caster ? -1 : mi(t.mat);
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const px = x + 0.5, py = y + 0.5;
@@ -125,8 +140,10 @@ export function render(mesh: Mesh, spec: RenderSpec, decals: readonly Decal[] = 
         const w1 = ((C[0] - px) * (A[1] - py) - (C[1] - py) * (A[0] - px)) / area;
         const w2 = 1 - w0 - w1;
         if (w0 < -1e-7 || w1 < -1e-7 || w2 < -1e-7) continue;
-        const z = w0 * a[2] + w1 * b[2] + w2 * c[2];
+        const zt = w0 * a[2] + w1 * b[2] + w2 * c[2];
         const i = y * W + x;
+        if (caster) { if (zt > cb![i]!) cb![i] = zt; continue; }
+        const z = obl ? zt + (w0 * a[1] + w1 * b[1] + w2 * c[1]) * obl : zt;
         if (z <= zb[i]!) continue;
         let n = fn;
         if (!n) {
@@ -140,6 +157,7 @@ export function render(mesh: Mesh, spec: RenderSpec, decals: readonly Decal[] = 
           n = [v[0] / l, v[1] / l, v[2] / l];
         }
         zb[i] = z;
+        if (obl) hb[i] = zt;
         mb[i] = m;
         bb[i] = t.bias;
         lb[i] = n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2];
@@ -150,17 +168,19 @@ export function render(mesh: Mesh, spec: RenderSpec, decals: readonly Decal[] = 
   // Hard cast shadow: march toward the light in screen space; anything rising above the ray occludes.
   const sh = new Uint8Array(W * H);
   if (spec.castShadow !== false) {
-    const dx = LIGHT[0] / LIGHT_XY, dy = LIGHT[1] / LIGHT_XY;
+    const dx = LIGHT[0] / LIGHT_XY, dy = LIGHT[1] / LIGHT_XY - TAN_ELEV * obl;
+    const reach = spec.shadowReach ?? 80;
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const i = y * W + x;
         if (mb[i]! < 0) continue;
-        const z = zb[i]!;
-        for (let k = 2; k < 80; k++) {
+        const z = hb[i]!;
+        for (let k = 2; k < reach; k++) {
           const sx = Math.round(x + dx * k), sy = Math.round(y + dy * k);
           if (sx < 0 || sy < 0) break;
           const j = sy * W + sx;
-          if (mb[j]! >= 0 && zb[j]! > z + (k / SS) * TAN_ELEV + 0.35) { sh[i] = 1; break; }
+          const ray = z + (k / SS) * TAN_ELEV + 0.35;
+          if ((mb[j]! >= 0 && hb[j]! > ray) || (cb !== null && cb[j]! > ray)) { sh[i] = 1; break; }
         }
       }
     }
@@ -187,7 +207,7 @@ export function render(mesh: Mesh, spec: RenderSpec, decals: readonly Decal[] = 
       for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
         const i = (y * SS + sy) * W + x * SS + sx;
         if (mb[i] !== best) continue;
-        l += lb[i]!; s += sh[i]!; n++; zt = Math.max(zt, zb[i]!); bias = bb[i]!;
+        l += lb[i]!; s += sh[i]!; n++; zt = Math.max(zt, hb[i]!); bias = bb[i]!;
       }
       const ramp = RAMPS[mats[best]!]!;
       let t = toneFor(l / n, ramp.length) + bias;

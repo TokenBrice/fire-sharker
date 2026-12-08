@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Contact sheet renderer for assets/sprites/s2-air/ over Stage 2 sea & harbour terrain crops.
-// Writes air-sheet-{1x,4x}.png and boss-sheet-{1x,4x}.png.
+// Writes air-sheet-{1x,4x}.png.
 // Also prints per-sprite art-bible QA metrics.
 
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -176,99 +176,4 @@ mkdirSync(OUT_DIR, { recursive: true });
   console.log(`wrote ${OUT_DIR}/air-sheet-{1x,4x}.png`);
 }
 
-// ── 2. STAGE 2 BOSS CONTACT SHEET (Full Health / Mid Damage / Near Death / Parts & Turret Sweep) ──
-if (byId.has('v8l_boss_c2_hull')) {
-  const W = 540, H = 310;
-  const c = makeCanvas(W, H);
-  // Tile real Stage 2 harbour + runway + coast backdrop (strip 4: x=840, y=180)
-  fillCrop(c, 0, 0, 270, H, 840, 180);
-  fillCrop(c, 270, 0, 270, H, 840, 480);
-
-  const GANTRY_SH: [number, number, number] = [6, 7, 0.56];
-  const CRAWL_SH: [number, number, number] = [3, 4, 0.52];
-
-  const drawAssembledBoss = (
-    bx: number,
-    by: number,
-    state: 'full' | 'mid' | 'near',
-  ) => {
-    // Ground cast shadows first
-    blit(c, 'v8l_boss_c2_hull', bx, by, { shadow: GANTRY_SH });
-    if (state !== 'near') {
-      const cxOff = state === 'mid' ? -24 : 0;
-      blit(c, 'v8l_boss_c2_crawler', bx + cxOff, by + 72, { shadow: CRAWL_SH });
-    }
-    // Under-hull animated treads
-    const tf = state === 'mid' ? 1 : 0;
-    blit(c, `v8l_boss_c2_treads_${tf}`, bx - 70, by + 34);
-    blit(c, `v8l_boss_c2_treads_${tf}`, bx + 70, by + 34, { mirrorX: true });
-    // Main hull
-    blit(c, 'v8l_boss_c2_hull', bx, by);
-    // Progressive battle scars
-    if (state === 'mid') {
-      blit(c, 'v8l_boss_c2_hull_scar_2', bx - 40, by - 16);
-      blit(c, 'v8l_boss_c2_hull_scar_2', bx + 40, by - 16, { mirrorX: true });
-    } else if (state === 'near') {
-      blit(c, 'v8l_boss_c2_hull_scar_3', bx - 40, by - 16);
-      blit(c, 'v8l_boss_c2_hull_scar_3', bx + 40, by - 16, { mirrorX: true });
-    }
-    // Core state
-    if (state === 'full') {
-      blit(c, 'v8l_boss_c2_core_locked', bx, by - 16);
-    } else if (state === 'mid') {
-      blit(c, 'v8l_boss_c2_core_bay', bx, by - 16);
-      blit(c, 'v8l_boss_c2_shutter_left', bx - 9, by - 16);
-      blit(c, 'v8l_boss_c2_shutter_right', bx + 9, by - 16);
-    } else {
-      blit(c, 'v8l_boss_c2_core_exposed', bx, by - 16);
-    }
-    // Shoulder turrets & lower-leg rail pods
-    if (state === 'full') {
-      blit(c, 'v8l_boss_c2_turret_l_d05', bx - 52, by - 30);
-      blit(c, 'v8l_boss_c2_turret_r_d03', bx + 52, by - 30);
-      blit(c, 'v8l_boss_c2_tread_armor_l', bx - 52, by + 42);
-      blit(c, 'v8l_boss_c2_tread_armor_r', bx + 52, by + 42);
-      blit(c, 'v8l_boss_c2_crawler', bx, by + 72);
-    } else if (state === 'mid') {
-      blit(c, 'v8l_boss_c2_turret_wreck', bx - 52, by - 30);
-      blit(c, 'v8l_boss_c2_turret_r_d02', bx + 52, by - 30);
-      blit(c, 'v8l_boss_c2_tread_armor_l', bx - 52, by + 42);
-      blit(c, 'v8l_boss_c2_turret_wreck_1', bx + 52, by + 42);
-      blit(c, 'v8l_boss_c2_crawler', bx - 24, by + 72);
-    } else {
-      blit(c, 'v8l_boss_c2_turret_wreck', bx - 52, by - 30);
-      blit(c, 'v8l_boss_c2_turret_wreck_1', bx + 52, by - 30);
-      blit(c, 'v8l_boss_c2_turret_wreck_1', bx - 52, by + 42);
-      blit(c, 'v8l_boss_c2_turret_wreck', bx + 52, by + 42);
-    }
-  };
-
-  // Top row: 3 boss states side-by-side (Full Health, Mid Damage, Near Death)
-  drawAssembledBoss(90, 92, 'full');
-  drawAssembledBoss(270, 92, 'mid');
-  drawAssembledBoss(450, 92, 'near');
-
-  // Bottom row: Split blackened hulk + 9-dir shoulder turret sweep + standalone parts
-  blit(c, 'v8l_boss_c2_hulk_split', 62, 252, { shadow: GANTRY_SH });
-  blit(c, 'v8l_boss_c2_hulk_split', 62, 252);
-
-  for (let d = 0; d < 9; d++) {
-    const tx = 140 + d * 28;
-    blit(c, `v8l_boss_c2_turret_l_d0${d}`, tx, 224, { shadow: [3, 4, 0.45] });
-    blit(c, `v8l_boss_c2_turret_l_d0${d}`, tx, 224);
-  }
-  // Core states + pods + crawler standalone at bottom-right
-  blit(c, 'v8l_boss_c2_core_locked', 150, 272);
-  blit(c, 'v8l_boss_c2_core_bay', 188, 272);
-  blit(c, 'v8l_boss_c2_core_exposed', 226, 272);
-  blit(c, 'v8l_boss_c2_tread_armor_l', 268, 272);
-  blit(c, 'v8l_boss_c2_tread_armor_r', 298, 272);
-  blit(c, 'v8l_boss_c2_crawler', 342, 272, { shadow: CRAWL_SH });
-  blit(c, 'v8l_boss_c2_crawler', 342, 272);
-  blit(c, 'v8l_boss_c2_treads_0', 384, 260);
-  blit(c, 'v8l_boss_c2_treads_1', 404, 260);
-
-  writePng(resolve(OUT_DIR, 'boss-sheet-1x.png'), c);
-  writePng(resolve(OUT_DIR, 'boss-sheet-4x.png'), scaleNearest(c, 4));
-  console.log(`wrote ${OUT_DIR}/boss-sheet-{1x,4x}.png`);
-}
+// The Stage 2 boss moved to assets/sprites/s2-boss (v0.8 r1b); its previews come from that pack's evidence.
