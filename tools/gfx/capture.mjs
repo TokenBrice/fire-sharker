@@ -5,6 +5,7 @@
 //     [--checkpoints start,mid,late,boss] [--viewport 1920x1080] [--port 4195] [--seed 7]
 //     [--filmstrip N --step TICKS --filmstrip-at mid]   N consecutive frames TICKS sim ticks apart (deterministic clock)
 //     [--fast-forward]   old 10x scroll fast-forward instead of the scroll teleport (piles enemies up)
+//     [--query v8art=1]  URL query string passed to the page
 // Output: <out>/<stage>-<checkpoint>-{canvas,page}.png, <out>/manifest.json (default out: agents/graphics-review/captures/<label>/).
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';

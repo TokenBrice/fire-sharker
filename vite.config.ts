@@ -49,6 +49,8 @@ export default defineConfig({
           groups: [
             { name: 'pixi', test: /node_modules[\\/]pixi\.js[\\/]/ },
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            // v0.8 committed art data (tile/map/sprite JSON) stays out of the entry chunk.
+            { name: 'art-assets', test: /[\\/]assets[\\/](tiles|maps|sprites)[\\/]/ },
             { name: 'content-sectors', test: /[\\/]src[\\/]content[\\/]sectors[\\/]/ },
             { name: 'sim-content', test: /[\\/]src[\\/](sim|content)[\\/]/ },
             { name: 'audio-tracks', test: /[\\/]src[\\/]audio[\\/]tracks[\\/]/ },

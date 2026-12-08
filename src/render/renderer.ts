@@ -90,6 +90,7 @@ import { AuthoredTileTerrainField, createTerrainFieldForSector, worldYToScreenY 
 import { RIVER_ENVELOPE_MAX_X_2X, TerrainRibbon } from './terrain/terrainRibbon';
 import { loadV8SpritePack, v8Dir16, v8Dir9, v8Frame, v8PlayerSuffix, V8_UNITS, type V8SpritePack } from './sprites/v8Packs';
 import { isV8ArtEnabled } from './v8art';
+import { PilotS2TileField } from './terrain/pilotS2/pilotS2Field';
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
 import {
   computeSourcesVramBytes,
@@ -3035,8 +3036,10 @@ export class PixiRenderer {
           biome.id === 'emerald_foothills' &&
           world.timeline.segmentIndex >= 7) ||
         s4DryDesert;
-      this.waterFilter.enabled = !riverOccluded;
-      if (!riverOccluded) {
+      // v0.8 pilot tiles paint opaque authored water: the shader would only smear them, so it is off there.
+      const pilotTiles = this.terrainField instanceof PilotS2TileField;
+      this.waterFilter.enabled = !riverOccluded && !pilotTiles;
+      if (!riverOccluded && !pilotTiles) {
         const ws = this.waterUpdateScratch;
         ws.time = simTime;
         ws.scrollPx = (((this.scrollPxScratch * biome.waterParallaxRatio * RENDER_SCALE) % 2048) + 2048) % 2048;
@@ -3084,7 +3087,16 @@ export class PixiRenderer {
     ls.shakeYPx = shakeYPx;
 
     if (this.l0LightFilter) {
-      this.l0LightFilter.update(ls);
+      // v0.8 pilot tiles carry their own light: no sun gradient or cloud shadows over them (dynamic lights stay).
+      if (this.terrainField instanceof PilotS2TileField) {
+        ls.sunStrength = 0;
+        ls.cloudShadowAlpha = 0;
+        this.l0LightFilter.update(ls);
+        ls.sunStrength = biome.sunStrength;
+        ls.cloudShadowAlpha = this.l0ShaderActive ? biome.cloudShadowAlpha : 0;
+      } else {
+        this.l0LightFilter.update(ls);
+      }
     }
     if (eff === 'high') {
       this.l2aLightFilter?.update(ls);
