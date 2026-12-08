@@ -10,10 +10,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPng, writePng, scaleNearest } from '../../gfx/png.mjs';
-import { LATTICE_COLS, MAP_COLS, MAT, ORIGIN_X, ORIGIN_Y, TILE, locatePixel } from '../../../src/render/terrain/pilotS2/geometry.ts';
-import { G, K, S, V, loadPalette, rgbOf } from '../palette.mjs';
+import { LATTICE_COLS, MAP_COLS, MAT, ORIGIN_X, ORIGIN_Y, SEA_FRAMES, SPECIAL_BASE, SPECIAL_COUNT, TILE, forEachGlint, locatePixel, resolveSea } from '../../../src/render/terrain/pilotS2/geometry.ts';
+import { G, K, S, SEA, V, loadPalette, rgbOf } from '../palette.mjs';
 import { asphalt, concreteSlab, grassConcrete, grassTarmac, seaQuay } from './coded.mjs';
-import { FIELD_W, RUNWAY, deriveMaterials, hash, readSemanticGrid, semIsWater, semanticCentres, smoothKinds } from './lattice.mjs';
+import { CODE, PAT, VARIANTS, buildLut, buildPatterns, distanceField, isSeaCode, paintSea } from './sea.mjs';
+import { FIELD_W, RUNWAY, deriveMaterials, hash, readSemanticGrid, semIsWater, semanticCentres, smoothKinds, valueNoise } from './lattice.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const GENERATOR = 'tools/tilegen/s2@1';
@@ -23,7 +24,8 @@ const previewDir = args.includes('--preview') ? resolve(args[args.indexOf('--pre
 
 const palette = loadPalette(join(ROOT, 'assets/palettes/classic_s2.json'));
 const RGB = palette.map((h, i) => (i === 0 ? [0, 0, 0] : rgbOf(h)));
-const isWaterCode = (c) => c >= S[0] && c <= S[8];
+const isWaterCode = isSeaCode;
+const CANDIDATE = args.includes('--candidate') ? args[args.indexOf('--candidate') + 1] : 'A';
 
 // ── 1. PixelLab sources → palette codes ─────────────────────────────────────────────────────────────────────────
 // pilot-p was locked to the Phase 1 palette; codes are matched against that (vegetation re-tuned since, by index).
@@ -31,7 +33,10 @@ const PILOT_P_LOCK = ['#00000000', '#0b0d1a',
   '#0a1a4a', '#10286b', '#17388c', '#1f4aa8', '#2a5fc4', '#3f7ad8', '#63a0e8', '#bfe3f5', '#ffffff',
   '#0c2a16', '#12401f', '#1a5a2a', '#267a33', '#3c9a3e', '#62b84a', '#4f9a3a', '#6cb646', '#8fd05a',
   '#7a5a34', '#9a7446', '#8a7a52', '#c9a56a', '#dfc083', '#f0d9a0', '#3a3f48', '#525964', '#6e7682', '#c8ccd2'];
-const lockIndex = new Map(PILOT_P_LOCK.map((h, i) => [h.slice(0, 7), i]));
+// lock index -> current code: every sea colour becomes plain water (the coast pass repaints all water); vegetation and
+// ground keep their index within their ramp.
+const lockCode = (i) => (i <= 1 ? i : i <= 10 ? CODE.DEEP : i <= 19 ? V[i - 11] : G[i - 20]);
+const lockIndex = new Map(PILOT_P_LOCK.map((h, i) => [h.slice(0, 7), lockCode(i)]));
 const pSheet = readPng(join(ROOT, 'assets/tiles/pilot-p/classic_s2.png'));
 const pIndex = JSON.parse(readFileSync(join(ROOT, 'assets/tiles/pilot-p/classic_s2.json'), 'utf8'));
 const PL = new Map();
@@ -92,22 +97,6 @@ function components(t, is) {
   }
   return out;
 }
-const isOpenSea = (c) => c >= S[0] && c <= S[6];
-/**
- * Calm water: merge the two mid steps into the base (S3, S4 -> S2); wave strokes are S5. Strokes shorter than 2 px and
- * every stroke whose anchor falls off a regular 4-row rhythm are removed. Pixels within `keep` px of foam/land stay.
- */
-function flattenSea(t, keep = 3) {
-  const d = distTo(t, isOpenSea);
-  const out = t.slice();
-  for (let p = 0; p < 256; p++) if (d[p] >= keep && (t[p] === S[3] || t[p] === S[4] || t[p] === S[6])) out[p] = t[p] === S[6] ? S[5] : S[2];
-  for (const comp of components(out, (c) => c === S[5])) {
-    if (comp.some((p) => d[p] < keep)) continue;
-    const anchorY = Math.min(...comp.map((p) => p >> 4));
-    if (comp.length < 2 || (anchorY & 3) === 3) for (const p of comp) out[p] = S[2];
-  }
-  return out;
-}
 const isSandBody = (c) => c === G[3] || c === G[4] || c === G[5];
 /** Calm sand: merge the two light steps (G5 -> G4) and drop single-pixel ripples/specks away from the wet edge. */
 function flattenSand(t, keep = 2) {
@@ -120,7 +109,7 @@ function flattenSand(t, keep = 2) {
   }
   return out;
 }
-const flattenCoast = (t) => flattenSand(flattenSea(t));
+const flattenCoast = (t) => flattenSand(t);
 /** Calm, deep canopy: 7 tones -> 4 (gaps and V1 -> V0, V2/V3 -> V1, V4 -> V2, V5 highlights -> V3), so the crowns sit
  *  well below the meadow in value and the forest reads as one dark mass. Grass codes untouched. */
 const FOREST_MAP = new Map('K0,10,21,31,42,53'.split(',').map((e) => [e[0] === 'K' ? K : V[+e[0]], V[+e[1]]]));
@@ -157,29 +146,11 @@ function addAnimated(name, frames) {
   return base;
 }
 
-/** Sea glint cycle: stroke pixels (S5) brighten to S6 in a diagonal travelling phase; geometry never moves. */
-function seaFrames(t) {
-  return [0, 1, 2, 3].map((f) => t.map((c, p) => (c === S[5] && ((((p & 15) + (p >> 4)) >> 1) & 3) === f ? S[6] : c)));
-}
-/** Surf breathing: 0 as drawn, 1 foam softens, 2 foam spreads 1 px into open water, 3 softens again. */
-function surfFrames(t) {
-  const px = (x, y) => t[at(Math.max(0, Math.min(15, x)), Math.max(0, Math.min(15, y)))];
-  const soft = t.map((c, p) => (c === S[8] ? S[7] : c));
-  const spread = t.map((c, p) => {
-    if (!isOpenSea(c)) return c;
-    const x = p & 15, y = p >> 4;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (px(x + dx, y + dy) === S[8]) return S[7];
-    return c;
-  });
-  return [t, soft, spread, soft];
-}
-
 const grassShadow = (c) => (c === V[7] ? V[6] : c === V[8] ? V[7] : c === V[6] ? V[3] : c);
 
 const lib = { base: new Map(), wang: new Map() };
 const setBase = (m, ids) => lib.base.set(m, ids);
-const deepIds = [0, 1, 2, 3].map((v) => addAnimated(`deep_v${v}`, seaFrames(flattenSea(pl(`deep_sea_v${v}`)))));
-setBase(MAT.DEEP, deepIds);
+setBase(MAT.DEEP, [add('sea', new Uint8Array(256).fill(CODE.DEEP))]);
 setBase(MAT.SAND, [0, 1].map((v) => add(`sand_v${v}`, flattenSand(pl(`sand_beach_v${v}`)))));
 const grassTiles = [0, 1, 2].map((v) => pl(`grass_v${v}`));
 setBase(MAT.GRASS, grassTiles.map((t, v) => add(`grass_v${v}`, t)));
@@ -200,7 +171,7 @@ function addWang(lo, up, name, make, animate) {
   lib.wang.set(pairKey(lo, up), ids);
 }
 const plMask = (pair, mask) => pl(`wang_${pair}_m${String(mask).padStart(2, '0')}`);
-addWang(MAT.DEEP, MAT.SAND, 'sea_sand', (m) => flattenCoast(plMask('sea_sand', m)), (t) => surfFrames(t));
+addWang(MAT.DEEP, MAT.SAND, 'sea_sand', (m) => flattenCoast(plMask('sea_sand', m)));
 addWang(MAT.SAND, MAT.GRASS, 'sand_grass', (m) => flattenSand(plMask('sand_grass', m)));
 /** The grass<->forest set paints its meadow in V5 (the canopy highlight index): large V5 regions become grass V7. */
 function meadowToGrass(t) {
@@ -212,8 +183,7 @@ addWang(MAT.GRASS, MAT.FOREST, 'grass_forest', (m) => flattenForest(meadowToGras
 addWang(MAT.GRASS, MAT.DIRT, 'grass_dirt', (m) => plMask('grass_dirt', m));
 addWang(MAT.GRASS, MAT.TARMAC, 'grass_tarmac', (m) => grassTarmac(m, grassTiles[2]));
 addWang(MAT.GRASS, MAT.CONCRETE, 'grass_concrete', (m) => grassConcrete(m, grassTiles[2], grassShadow));
-const quayWater = flattenSea(pl('deep_sea_v0'));
-addWang(MAT.DEEP, MAT.CONCRETE, 'sea_quay', (m) => seaQuay(m, quayWater, 0), (_t, m) => [0, 1, 2, 3].map((f) => seaQuay(m, quayWater, f)));
+addWang(MAT.DEEP, MAT.CONCRETE, 'sea_quay', (m) => seaQuay(m, CODE));
 
 // ── 4. Visual map ───────────────────────────────────────────────────────────────────────────────────────────────
 const sem = readSemanticGrid(join(ROOT, 'src/content/classic/classicTilemaps.ts'), 'classic_s2');
@@ -407,36 +377,177 @@ for (let w0 = 40; w0 + 120 < STAGE_H; w0 += WINDOW) {
   landmarks.push({ id: `v8_landmark_${best.s.type}`, x: best.x, y: best.y, w: best.s.w, h: best.s.h });
 }
 
-// ── 6. Write ────────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * Land value pass on the whole-stage raster (r1a). Raster row R = worldY + 8 (south first), so "screen down" is R - 1.
+ * - Grass: tuft detail (V6 / V8 on the V7 body) kept only inside sparse clusters (low-frequency noise), calm elsewhere.
+ * - Forest: a lit V3 rim on canopy edges facing the light (up-left), a V0 rim on edges facing away, and a 3 px hard
+ *   drop shadow on grass to the lower-right.
+ * - Harbour concrete: low-contrast stains (G11 blotches), tyre-mark pairs, painted bay lines, and two large painted
+ *   shapes: helipad rings (G8) on the two most open aprons, and hazard hatching on one quay-side apron stretch.
+ */
+function landPass(r, W, H) {
+  const N = W * H;
+  const isGrass = (c) => c === V[6] || c === V[7] || c === V[8];
+  const isCanopy = (c) => c >= V[0] && c <= V[5];
+  const at = (x, R) => (x < 0 || x >= W || R < 0 || R >= H ? 0 : r[R * W + x]);
+  const out = r.slice();
+  let tufts = 0, shadow = 0;
+  for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
+    const p = R * W + x, c = r[p], wy = R - 8;
+    if (isGrass(c)) {
+      // forest drop shadow: canopy up-left of this pixel within 3 px
+      let sh = false;
+      for (let k = 1; k <= 3 && !sh; k++) sh = isCanopy(at(x - k, R + k)) || (k <= 2 && (isCanopy(at(x - k, R)) || isCanopy(at(x, R + k))));
+      if (sh) { out[p] = c === V[8] ? V[7] : c === V[7] ? V[6] : V[3]; shadow++; continue; }
+      if ((c === V[6] || c === V[8]) && valueNoise(x, wy, 22, 71) * 0.8 + valueNoise(x, wy, 7, 72) * 0.2 < 0.68) { out[p] = V[7]; tufts++; }
+      continue;
+    }
+    if (isCanopy(c)) {
+      const upLeft = at(x - 1, R + 1), downRight = at(x + 1, R - 1);
+      if (isGrass(at(x - 1, R)) || isGrass(at(x, R + 1)) || isGrass(upLeft)) out[p] = V[3];
+      else if (isGrass(at(x + 1, R)) || isGrass(at(x, R - 1)) || isGrass(downRight)) out[p] = V[0];
+    }
+  }
+  r.set(out);
+
+  // ── harbour concrete ──
+  const conc = new Uint8Array(N);
+  for (let p = 0; p < N; p++) conc[p] = r[p] === G[10] || r[p] === G[11] ? 1 : 0;
+  const dIn = distanceField(conc.map((v) => v ^ 1), W, H);
+  let paint = 0;
+  const put = (x, R, c) => { if (x >= 0 && x < W && R >= 0 && R < H && conc[R * W + x]) { r[R * W + x] = c; paint++; } };
+  // stains: soft blotches, dithered edge
+  for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
+    const p = R * W + x;
+    if (!conc[p] || r[p] !== G[10] || dIn[p] < 2) continue;
+    const n = valueNoise(x, R, 11, 81) * 0.6 + valueNoise(x, R, 4, 82) * 0.4;
+    if (n > 0.8 || (n > 0.77 && ((x + R) & 1) === 0)) r[p] = G[11];
+  }
+  // tyre marks: pairs of gently curving G11 tracks across open concrete
+  for (let k = 0; k < 400; k++) {
+    const x0 = Math.floor(hash(k, 1, 91) * W), R0 = Math.floor(hash(k, 2, 91) * H);
+    if (!conc[R0 * W + x0] || dIn[R0 * W + x0] < 8 || hash(k, 3, 91) > 0.25) continue;
+    const ang = hash(k, 4, 91) * Math.PI, bend = (hash(k, 5, 91) - 0.5) * 0.06, len = 18 + Math.floor(hash(k, 6, 91) * 16);
+    for (let t = 0; t < len; t++) {
+      if (hash(k, t, 92) < 0.18) continue;
+      const a = ang + bend * t;
+      const x = x0 + Math.cos(a) * t, y = R0 + Math.sin(a) * t;
+      const nx = -Math.sin(a) * 3, ny = Math.cos(a) * 3;
+      for (const s of [0, 1]) { const xx = Math.round(x + nx * s), yy = Math.round(y + ny * s); if (dIn[yy * W + xx] >= 2) put(xx, yy, G[11]); }
+    }
+  }
+  // helipads on the two most open aprons (>= 400 px apart), clear of landmarks
+  const lmRects = landmarks.map((l) => ({ x0: l.x - 4, x1: l.x + l.w + 4, R0: l.y - l.h + 8 - 4, R1: l.y + 8 + 4 }));
+  const cands = [];
+  for (let R = 20; R < H - 20; R += 2) for (let x = 18; x < W - 18; x += 2) {
+    const d = dIn[R * W + x];
+    if (d < 18) continue;
+    if (lmRects.some((q) => x + 16 > q.x0 && x - 16 < q.x1 && R + 16 > q.R0 && R - 16 < q.R1)) continue;
+    cands.push({ x, R, d });
+  }
+  cands.sort((a, b) => b.d - a.d || a.R - b.R || a.x - b.x);
+  const pads = [];
+  for (const c of cands) { if (pads.length < 2 && pads.every((q) => Math.abs(q.R - c.R) > 400)) pads.push(c); }
+  for (const { x: cx, R: cR } of pads) {
+    for (let dy = -15; dy <= 15; dy++) for (let dx = -15; dx <= 15; dx++) {
+      const d = Math.hypot(dx + 0.5, dy + 0.5);
+      if (d >= 11.5 && d < 13.5) put(cx + dx, cR + dy, G[8]);
+      else if (d < 11.5) put(cx + dx, cR + dy, G[10]);
+    }
+    // "H": two posts and a bar (rows run south-first, so dy > 0 is up the screen)
+    for (let dy = -6; dy <= 6; dy++) { put(cx - 4, cR + dy, G[8]); put(cx - 3, cR + dy, G[8]); put(cx + 3, cR + dy, G[8]); put(cx + 4, cR + dy, G[8]); }
+    for (let dx = -3; dx <= 3; dx++) { put(cx + dx, cR, G[8]); put(cx + dx, cR - 1, G[8]); }
+  }
+  // hazard hatching: a 5 px band of 45-degree G8 stripes along the most open straight stretch of apron edge
+  let best = null;
+  for (let R = 40; R < H - 80; R += 4) for (let x = 8; x < W - 60; x += 4) {
+    let ok = 0;
+    for (let t = 0; t < 56; t++) if (dIn[R * W + x + t] >= 4 && dIn[R * W + x + t] < 6 && dIn[(R + 6) * W + x + t] >= 8) ok++;
+    if (ok === 56 && !pads.some((q) => Math.abs(q.R - R) < 40) && (!best || R > best.R)) best = { x, R };
+  }
+  if (best) for (let t = 0; t < 56; t++) for (let b = 0; b < 5; b++) if (((best.x + t + b) >> 1) % 3 === 0) put(best.x + t, best.R + b, G[8]);
+  return { tufts, shadow, paint, pads: pads.map((q) => [q.x - 1, q.R - 8]), hatch: best && [best.x - 1, best.R - 8] };
+}
+
+// ── 6. Sea and coast pass on the whole-stage raster, then cut back into deduplicated 16 x 16 tiles ─────────────────
+const RW = MAP_COLS * TILE;
+const RH = ROWS * TILE; // raster row R = worldY + 8 (south first): map row r, local ly -> R = 16r + 15 - ly
+const raster = new Uint8Array(RW * RH);
+const quay = new Uint8Array(RW * RH);
+for (let r = 0; r < ROWS; r++) for (let i = 0; i < MAP_COLS; i++) {
+  const id = cells[r * MAP_COLS + i];
+  const isQuay = /^(sea_quay|concrete|asphalt|grass_concrete)/.test(tileNames[id]);
+  for (let ly = 0; ly < 16; ly++) for (let lx = 0; lx < 16; lx++) {
+    const p = (r * 16 + 15 - ly) * RW + i * 16 + lx;
+    raster[p] = tiles[id][(ly << 4) | lx];
+    quay[p] = isQuay ? 1 : 0;
+  }
+}
+const locked = new Uint8Array(RW * RH);
+for (const ce of semanticCentres(sem)) {
+  const px = Math.floor(ce.x) - ORIGIN_X, R = Math.floor(ce.y) + 8;
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (R + dy >= 0 && R + dy < RH && px + dx >= 0 && px + dx < RW) locked[(R + dy) * RW + px + dx] = 1;
+}
+const seaStats = paintSea(raster, quay, RW, RH, { locked });
+const landStats = landPass(raster, RW, RH);
+const outTiles = [];
+const outNames = [];
+const tileKey = new Map();
+for (let r = 0; r < ROWS; r++) for (let i = 0; i < MAP_COLS; i++) {
+  const t = new Uint8Array(256);
+  for (let ly = 0; ly < 16; ly++) for (let lx = 0; lx < 16; lx++) t[(ly << 4) | lx] = raster[(r * 16 + 15 - ly) * RW + i * 16 + lx];
+  const key = Buffer.from(t).toString('latin1');
+  let id = tileKey.get(key);
+  if (id === undefined) {
+    id = outTiles.length;
+    tileKey.set(key, id);
+    outTiles.push(t);
+    const src = tileNames[cells[r * MAP_COLS + i]];
+    outNames.push(Buffer.from(tiles[cells[r * MAP_COLS + i]]).equals(Buffer.from(t)) ? src : `${src}~${id}`);
+  }
+  cells[r * MAP_COLS + i] = id;
+}
+tiles.length = 0;
+tiles.push(...outTiles);
+tileNames.length = 0;
+tileNames.push(...outNames);
+const finalStats = agreement();
+if (finalStats.centreWaterSolid !== 1) throw new Error('coast pass changed the water/solid class of a semantic centre');
+
+// ── 7. Write ────────────────────────────────────────────────────────────────────────────────────────────────────
+const patterns = buildPatterns(CANDIDATE);
+const lut = buildLut();
+const seaFx = { size: PAT, variants: VARIANTS, patterns, lut, glint: [SEA.D4, SEA.D5, SEA.F1] };
 const b64 = (u8) => Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength).toString('base64');
 const tileBytes = new Uint8Array(tiles.length * 256);
 tiles.forEach((t, id) => tileBytes.set(t, id * 256));
 const sheetRows = Math.ceil(tiles.length / SHEET_COLS);
 const sheet = { width: SHEET_COLS * 16, height: sheetRows * 16, data: new Uint8Array(SHEET_COLS * 16 * sheetRows * 16 * 4) };
+/** Static sheet colour of a code: specials show their frame-0 colour at the sheet position (for review only). */
+const sheetRgb = (c, px, wy) => RGB[c >= SPECIAL_BASE ? resolveSea(seaFx, c, px, wy, 0) : c];
 tiles.forEach((t, id) => {
   const ox = (id % SHEET_COLS) * 16, oy = Math.floor(id / SHEET_COLS) * 16;
-  for (let p = 0; p < 256; p++) sheet.data.set([...RGB[t[p]], 255], ((oy + (p >> 4)) * sheet.width + ox + (p & 15)) * 4);
+  for (let p = 0; p < 256; p++) sheet.data.set([...sheetRgb(t[p], ox + (p & 15), -(oy + (p >> 4))), 255], ((oy + (p >> 4)) * sheet.width + ox + (p & 15)) * 4);
 });
-const anim = [...animFirst].sort((a, b) => a[0] - b[0]);
 const tileset = {
-  version: 2,
+  version: 3,
   generator: GENERATOR,
   stage: 'classic_s2',
   image: 'tileset.png',
   palette: 'assets/palettes/classic_s2.json',
-  sources: ['assets/tiles/pilot-p/classic_s2.png (PixelLab, cleaned)', 'tools/tilegen/s2/coded.mjs (exact geometry)'],
+  sources: ['assets/tiles/pilot-p/classic_s2.png (PixelLab, cleaned)', 'tools/tilegen/s2/coded.mjs (exact geometry)', `tools/tilegen/s2/sea.mjs (sea weave ${CANDIDATE}, coast pass)`],
   tileSize: 16,
   sheetCols: SHEET_COLS,
   tileCount: tiles.length,
   colors: palette.slice(1).map((h) => h.toLowerCase()),
-  waterCodes: [S[0], S[8]],
-  animFrames: 4,
-  anim: anim.flat(),
+  waterCodes: [S[0], S[S.length - 1]],
+  seaSpecial: [SPECIAL_BASE, SPECIAL_BASE + SPECIAL_COUNT - 1],
+  sea: { size: PAT, variants: VARIANTS, frames: SEA_FRAMES, glint: seaFx.glint, lut: Array.from(lut), patterns: b64(patterns) },
   names: tileNames,
   tiles: b64(tileBytes),
 };
 const map = {
-  version: 2,
+  version: 3,
   generator: GENERATOR,
   stage: 'classic_s2',
   tileset: 'assets/tiles/classic_s2/tileset.json',
@@ -449,7 +560,7 @@ const map = {
   lattice: b64(mats.m),
   latticeCols: LATTICE_COLS,
   landmarks,
-  agreement: stats,
+  agreement: finalStats,
 };
 mkdirSync(join(ROOT, 'assets/tiles/classic_s2'), { recursive: true });
 writePng(join(ROOT, 'assets/tiles/classic_s2/tileset.png'), sheet);
@@ -457,21 +568,26 @@ writeFileSync(join(ROOT, 'assets/tiles/classic_s2/tileset.json'), `${JSON.string
 writeFileSync(join(ROOT, 'assets/maps/classic_s2.json'), `${JSON.stringify(map)}\n`);
 const matCount = new Array(7).fill(0);
 for (const v of mats.m) matCount[v]++;
-console.log(JSON.stringify({ tiles: tiles.length, animated: anim.length, pinPasses, notches: [...patches.keys()], agreement: stats, landmarks: landmarks.map((l) => `${l.id.slice(12)}@${l.x},${l.y}`), vertexMaterials: matCount }));
+console.log(JSON.stringify({ tiles: tiles.length, pinPasses, notches: [...patches.keys()], agreement: finalStats, sea: seaStats, land: landStats, landmarks: landmarks.map((l) => `${l.id.slice(12)}@${l.x},${l.y}`), vertexMaterials: matCount }));
 
-// ── 7. Preview: whole stage composited like the runtime (static frame), landmarks on top ─────────────────────────
+// ── 8. Preview: whole stage composited like the runtime (frame --frame, glints on), landmarks on top ───────────────
 if (previewDir) {
   mkdirSync(previewDir, { recursive: true });
   const frame = Number(args[args.indexOf('--frame') + 1] ?? 0) || 0;
   const W = FIELD_W, H = STAGE_H;
   const img = { width: W, height: H, data: new Uint8Array(W * H * 4) };
+  const codeAtPx = (x, wy) => { const { row, col, lx, ly } = locatePixel(x, wy); return tiles[cells[row * MAP_COLS + col]][(ly << 4) | lx]; };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const wy = H - 1 - y;
-    const { row, col, lx, ly } = locatePixel(x, wy);
-    let id = cells[row * MAP_COLS + col];
-    if (frame && animFirst.has(id)) id = animFirst.get(id) + (frame & 3);
-    img.data.set([...RGB[tiles[id][(ly << 4) | lx]], 255], (y * W + x) * 4);
+    const c = codeAtPx(x, wy);
+    img.data.set([...RGB[c >= SPECIAL_BASE ? resolveSea(seaFx, c, x + 1, wy, frame & 3) : c], 255], (y * W + x) * 4);
   }
+  forEachGlint(seaFx, 0, W, 0, H, frame, (px, wy, code) => {
+    const x = px - 1;
+    if (x < 0 || x >= W || wy < 0 || wy >= H) return;
+    const c = codeAtPx(x, wy);
+    if (c === CODE.DEEP || c === CODE.SHELF || c === CODE.DARK) img.data.set([...RGB[code], 255], ((H - 1 - wy) * W + x) * 4);
+  });
   for (const l of landmarks) {
     const s = pack.sprites.find((e) => e.id === `v8p_lm_${l.id.slice(12)}`);
     const top = H - 1 - l.y;
@@ -484,7 +600,7 @@ if (previewDir) {
       for (let c = 0; c < 3; c++) img.data[o + c] = Math.round(img.data[o + c] * (1 - a) + packImg.data[so + c] * a);
     }
   }
-  writePng(join(previewDir, 'stage-full.png'), img);
+  writePng(join(previewDir, `stage-full${frame ? `-f${frame}` : ''}.png`), img);
   writePng(join(previewDir, 'tileset-4x.png'), scaleNearest(sheet, 4));
   console.log('preview', join(previewDir, 'stage-full.png'), W, H);
 }

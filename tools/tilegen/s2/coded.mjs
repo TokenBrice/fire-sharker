@@ -3,7 +3,7 @@
 // quay walls with a hard cast shadow on the water. 16 x 16 palette-code tiles; corner masks use NW=1 NE=2 SW=4 SE=8.
 // Geometry is the quadrant rule (a pixel takes the material of its nearest corner) with rounded convex/concave
 // corners at the tile centre, so edges meet at tile-edge midpoints and continue across tiles.
-import { G, K, S } from '../palette.mjs';
+import { G, K } from '../palette.mjs';
 
 export const T = 16;
 const BIT = [[1, 2], [4, 8]]; // [qy][qx]
@@ -90,18 +90,14 @@ export function grassConcrete(mask, grass, grassShadow) {
   return t;
 }
 
-/** Sea shadow ramp: two steps down. */
-export const SEA_SHADOW = (c) => (c >= S[2] && c <= S[8] ? c - 2 : c === S[1] || c === S[0] ? S[0] : c);
-
 /**
  * Deep water(lower) / quay concrete(upper). Paving edges facing north/west get a lit lip (G9); edges facing
- * south/east show the wall face (G6 then K). Water within 5 px down-right of the quay is in hard shadow; water touching
- * the quay outside the shadow gets a lap line (frame-dependent: S6 / S7 / S6 / S5 for frames 0..3).
+ * south/east show the wall face (G6 then K). Water within 5 px down-right of the quay is in hard shadow (sea code
+ * DEEP_SH); water touching the quay outside the shadow gets the animated lap line (LAP); other water is plain DEEP.
  */
-export function seaQuay(mask, water, frame = 0) {
-  const t = water.slice();
+export function seaQuay(mask, code) {
+  const t = tile().fill(code.DEEP);
   const slab = concreteSlab();
-  const lap = [S[6], S[7], S[6], S[5]][frame & 3];
   for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
     const p = y * T + x;
     if (quadUpper(mask, x, y)) {
@@ -114,9 +110,9 @@ export function seaQuay(mask, water, frame = 0) {
     }
     let shade = false;
     for (let k = 1; k <= 5 && !shade; k++) shade = quadUpper(mask, x - k, y - k) || (k <= 3 && (quadUpper(mask, x - k, y) || quadUpper(mask, x, y - k)));
-    if (shade) { t[p] = SEA_SHADOW(t[p]); continue; }
+    if (shade) { t[p] = code.DEEP_SH; continue; }
     const touch = quadUpper(mask, x + 1, y) || quadUpper(mask, x - 1, y) || quadUpper(mask, x, y + 1) || quadUpper(mask, x, y - 1);
-    if (touch) t[p] = lap;
+    if (touch) t[p] = code.LAP;
   }
   return t;
 }

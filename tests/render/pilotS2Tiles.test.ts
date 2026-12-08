@@ -12,7 +12,7 @@ import { biomeForSector } from '@render/biomes';
 import { isInForbiddenBulletBand } from '@render/palette';
 import { getTerrainFieldForSector } from '@render/terrain/sectorTerrainField';
 import { AuthoredTileTerrainField } from '@render/terrain/authoredTileField';
-import { MAP_COLS, locatePixel } from '@render/terrain/pilotS2/geometry';
+import { MAP_COLS, SEA_FRAMES, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT, locatePixel, resolveSea } from '@render/terrain/pilotS2/geometry';
 import { PilotS2TileField, pilotS2Data, pilotS2TilesetRgbaBytes } from '@render/terrain/pilotS2/pilotS2Field';
 import { landmarkSpriteId } from '@render/terrain/pilotS2/pilotS2Overlay';
 import { decodePng } from '../../tools/gfx/png.mjs';
@@ -43,16 +43,17 @@ const codeAt = (x: number, worldY: number): number => {
   const { row, col, lx, ly } = locatePixel(x, worldY);
   return tiles[cells[row * MAP_COLS + col]! * 256 + ly * 16 + lx]!;
 };
+const [X0, X1] = tileset.seaSpecial as [number, number];
 const waterAt = (x: number, worldY: number): boolean => {
   const c = codeAt(x, worldY);
-  return c >= W0 && c <= W1;
+  return (c >= W0 && c <= W1) || (c >= X0 && c <= X1);
 };
 
 describe('classic_s2 tileset asset', () => {
   it('committed assets match their pinned hashes (regenerate with tools/artgen/build_s2_landmarks.mjs, tools/tilegen/s2/assemble.mjs)', () => {
-    expect(sha('assets/tiles/classic_s2/tileset.png')).toBe('0515061e802c561409e771970b0cc621131542a58cab4e7cfaf29fc516a0ddd6');
-    expect(sha('assets/tiles/classic_s2/tileset.json')).toBe('35ed4f216d3b69fff984bed2762c1ea8cd5b50acda615a8754000d5c4ed578b9');
-    expect(sha('assets/maps/classic_s2.json')).toBe('0ef1b0b9019835617cbc57751861cf1eeb1c37b93dada401072c1d57bc7f0f1d');
+    expect(sha('assets/tiles/classic_s2/tileset.png')).toBe('cc798ff6aae932e5c376a48894467aeea1d61ea23dcd65771149dd53ddddb8d1');
+    expect(sha('assets/tiles/classic_s2/tileset.json')).toBe('f4e0f866a2d079651ed5ff5b77c79d465fc02fc33dff2aaa9639b5a75d7fcf34');
+    expect(sha('assets/maps/classic_s2.json')).toBe('8c6a791afa57120e419a9ee2a353f9bdb39b416f2c9d5a92d5c721f2fd73edf8');
     expect(sha('assets/sprites/pilot-landmarks/landmarks.png')).toBe('1962518029760148faea9f75db9547829942f5871715d2fbdb7fe4ae3c10e2f2');
     expect(sha('assets/sprites/pilot-landmarks/manifest.json')).toBe('b960fe7d88bd8f4715dd03a84dc7109aabfabde32bea3d1517089cc509defd1f');
   });
@@ -61,18 +62,22 @@ describe('classic_s2 tileset asset', () => {
     const allowed = [palette.shared.black, ...palette.sea, ...palette.vegetation, ...palette.ground].map((c) => c.toLowerCase());
     expect(tileset.colors).toEqual(allowed);
     for (const c of allowed) expect(isInForbiddenBulletBand(...hexRgb(c)), c).toBe(false);
-    for (const c of tiles) expect(c >= 1 && c <= allowed.length).toBe(true);
+    for (const c of tiles) expect((c >= 1 && c <= allowed.length) || (c >= SPECIAL_BASE && c < SPECIAL_BASE + SPECIAL_COUNT)).toBe(true);
     expect([W0, W1]).toEqual([2, 1 + palette.sea.length]);
+    expect(tileset.seaSpecial).toEqual([SPECIAL_BASE, SPECIAL_BASE + SPECIAL_COUNT - 1]);
   });
 
-  it('PNG sheet is the exact render of the JSON tile codes', () => {
+  it('PNG sheet is the exact render of the JSON tile codes (sea codes at frame 0, sheet position)', () => {
     const img = decodePng(readFileSync(new URL('assets/tiles/classic_s2/tileset.png', ROOT)));
+    const sea = pilotS2Data().sea;
     for (let id = 0; id < tileset.tileCount; id++) {
       for (let q = 0; q < 256; q++) {
         const x = (id % tileset.sheetCols) * 16 + (q & 15);
         const y = Math.floor(id / tileset.sheetCols) * 16 + (q >> 4);
         const o = (y * img.width + x) * 4;
-        expect([img.data[o], img.data[o + 1], img.data[o + 2], img.data[o + 3]]).toEqual([...hexRgb(tileset.colors[tiles[id * 256 + q]! - 1]!), 255]);
+        const code = tiles[id * 256 + q]!;
+        const pc = code >= SPECIAL_BASE ? resolveSea(sea, code, x, -y, 0) : code;
+        expect([img.data[o], img.data[o + 1], img.data[o + 2], img.data[o + 3]]).toEqual([...hexRgb(tileset.colors[pc - 1]!), 255]);
       }
     }
   });
@@ -98,14 +103,14 @@ describe('classic_s2 tileset asset', () => {
     expect(pilotS2TilesetRgbaBytes()).toBeLessThanOrEqual(2 * 1024 * 1024);
   });
 
-  it('animated tiles have 4 frames whose first frame equals the static tile', () => {
-    const anim = tileset.anim;
-    expect(anim.length).toBeGreaterThan(0);
-    for (let k = 0; k < anim.length; k += 2) {
-      const [base, first] = [anim[k]!, anim[k + 1]!];
-      expect(first + 3).toBeLessThan(tileset.tileCount);
-      expect(tiles.subarray(first * 256, first * 256 + 256)).toEqual(tiles.subarray(base * 256, base * 256 + 256));
-    }
+  it('sea codes resolve to sea palette colours for every frame (patterns and lookup table)', () => {
+    const sea = tileset.sea;
+    const pat = b64(sea.patterns);
+    expect(pat.length).toBe(SEA_ZONES * sea.variants * SEA_FRAMES * sea.size * sea.size);
+    for (const c of pat) expect(c >= W0 && c <= W1).toBe(true);
+    expect(sea.lut.length).toBe(SPECIAL_COUNT * 4);
+    for (const v of sea.lut) expect(v > 0 ? v >= W0 && v <= W1 : -v - 1 < SEA_ZONES).toBe(true);
+    for (const g of sea.glint) expect(g >= W0 && g <= W1).toBe(true);
   });
 });
 

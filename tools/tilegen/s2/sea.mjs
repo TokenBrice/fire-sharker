@@ -1,0 +1,427 @@
+// Classic Stage 2 sea (r1a): world-space weave patterns, the special-code lookup table, and the per-pixel coast pass
+// (shallow shelf, scalloped lapping foam with a dark under-line, wet sand, deep patches and reef shoals) applied to the
+// whole-stage code raster before it is cut back into 16 x 16 tiles.
+import { FOAM_STEPS, SEA_FOAM, SEA_FRAMES, SEA_LAP, SEA_ZONE, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT } from '../../../src/render/terrain/pilotS2/geometry.ts';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readPng } from '../../gfx/png.mjs';
+import { G, K, SEA, S } from '../palette.mjs';
+import { hash, valueNoise } from './lattice.mjs';
+
+export const PAT = 48;
+export const VARIANTS = 4;
+const Z = (zone) => SPECIAL_BASE + zone;
+export const CODE = {
+  DEEP: Z(SEA_ZONE.DEEP), DARK: Z(SEA_ZONE.DARK), SHELF: Z(SEA_ZONE.SHELF), DEEP_SH: Z(SEA_ZONE.DEEP_SH),
+  SHELF_SH: Z(SEA_ZONE.SHELF_SH), REEF: Z(SEA_ZONE.REEF), FOAM: SEA_FOAM, LAP: SEA_LAP,
+};
+export const isSeaCode = (c) => (c >= S[0] && c <= S[S.length - 1]) || (c >= SPECIAL_BASE && c < SPECIAL_BASE + SPECIAL_COUNT);
+
+const mod = (a, n) => ((a % n) + n) % n;
+
+// ── 1. Weave patterns ──────────────────────────────────────────────────────────────────────────────────────────────
+// Candidate A (coded woven diagonal): steep "\" strands on a sheared lattice (a = x - floor(y / 2), 6 px columns).
+// Each column carries a lit 2 px dash 6-7 rows long with a dark trough beside it (lower-right), and the next column's
+// dash is offset half a 12-row period, so dark and lit dashes interlock like a basket weave. Every term depends on
+// (column mod 4, dash mod 2), so the pattern repeats exactly every 48 px; the 4 variants differ only in which dashes
+// carry a 2 px crest tick (D4, rarely D5), placed away from the block edge.
+// Frames: crest ticks slide 0,1,2,1 px down their dash (a slow ping-pong drift); nothing else moves, so no shimmer.
+function weaveA(x, y, f, variant) {
+  const a = x - Math.floor(y / 2);
+  const c = Math.floor(a / 6);
+  const u = mod(a, 6);
+  const yy = y + c * 6;
+  const v = mod(yy, 12);
+  const d = Math.floor(yy / 12);
+  const cls = mod(c, 4) * 2 + mod(d, 2);
+  const len = 6 + (hash(cls, 0, 31) < 0.5 ? 1 : 0);
+  const v2 = (v + 6) % 12;
+  if (u <= 1) {
+    if (v < len) {
+      const tick = variant >= 0 && hash(cls, variant, 37) < 0.4 && x >= 2 && x < PAT - 2 && y >= 2 && y < PAT - 3;
+      const head = [0, 1, 2, 1][f] + 1;
+      if (tick && v === head) return u === 0 && hash(cls, variant, 39) < 0.2 ? 'D5' : 'D4';
+      if (tick && v === head + 1 && u === 0) return 'D4';
+      return v < 3 ? 'D3' : v < len - 1 && u === 0 ? 'D3' : 'D2';
+    }
+    return u === 0 ? 'D1' : 'D2';
+  }
+  if (u === 2) return v <= len ? 'D0' : 'D1';
+  if (u === 3) return v2 < len ? 'D0' : 'D2';
+  if (u === 4) return v2 < len ? 'D1' : 'D2';
+  return v2 < len ? 'D0' : 'D1';
+}
+
+const shelfOf = (deep) => (x, y, f, variant) => {
+  const c = deep(x, y, f, variant);
+  if (c === 'D4' || c === 'D5') return hash(x >> 3, y >> 3, 43 + variant) < 0.5 ? 'H2' : 'H1';
+  return { D0: 'D3', D1: 'H0', D2: 'H0', D3: 'H1' }[c];
+};
+const shelfA = shelfOf(weaveA);
+
+const ROLE = (r) => SEA[r];
+const DARKER = { D0: 'SH', D1: 'D0', D2: 'D1', D3: 'D2', D4: 'D3' };
+const SHADE = { SH: 'SH', D0: 'SH', D1: 'SH', D2: 'D0', D3: 'D1', D4: 'D2', D5: 'D3', H0: 'D2', H1: 'D3', H2: 'D3' };
+const REEF = { D3: 'H0', H0: 'H1', H1: 'H2', H2: 'F0' };
+
+// ── Candidate B: PixelLab weave texture (r1a_sea_weave_v1/raw_0, cleaned) ──────────────────────────────────────────
+// Border cropped, made exactly 48-periodic by min-cut quilting of the 12 px overlap (columns, then rows), then locked
+// to the deep roles by value rank so the tone distribution matches the weave target (dark-heavy, few crests).
+const RAW = resolve(dirname(fileURLToPath(import.meta.url)), '../../../agents/graphics-review/phase1/p1c/raw');
+const ROLES_BY_VALUE = ['D0', 'D1', 'D2', 'D3', 'D4', 'D5'];
+const RANK_SHARE = [0.27, 0.3, 0.21, 0.15, 0.065, 0.005];
+const lum = (d, o) => 0.3 * d[o] + 0.59 * d[o + 1] + 0.11 * d[o + 2];
+function quilt48(src, n) {
+  // src: n x n luminance grid (n >= 48 + 12); returns a 48 x 48 grid that wraps seamlessly
+  const OV = n - 48;
+  const at = (g, w, x, y) => g[y * w + x];
+  const cut = (get, len) => {
+    // minimum-error vertical path through an OV-wide overlap: cost(x, y) = |A - B|
+    const cost = (x, y) => Math.abs(get(x, y, 0) - get(x, y, 1)) + 0.5 * Math.max(get(x, y, 0), get(x, y, 1));
+    const E = Array.from({ length: len }, () => new Float64Array(OV));
+    const B = Array.from({ length: len }, () => new Int8Array(OV));
+    for (let x = 0; x < OV; x++) E[0][x] = cost(x, 0);
+    for (let y = 1; y < len; y++) for (let x = 0; x < OV; x++) {
+      let best = Infinity, bd = 0;
+      for (const d of [-1, 0, 1]) { const xx = x + d; if (xx >= 0 && xx < OV && E[y - 1][xx] < best) { best = E[y - 1][xx]; bd = d; } }
+      E[y][x] = best + cost(x, y); B[y][x] = bd;
+    }
+    const path = new Int16Array(len);
+    let x = 0;
+    for (let k = 1; k < OV; k++) if (E[len - 1][k] < E[len - 1][x]) x = k;
+    for (let y = len - 1; y >= 0; y--) { path[y] = x; x += B[y][x]; }
+    return path;
+  };
+  // columns: output x in [0, OV) takes src x + 48 left of the cut, src x right of it
+  const colCut = cut((x, y, k) => at(src, n, k ? x + 48 : x, y), n);
+  const midW = 48;
+  const mid = new Float64Array(midW * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < midW; x++) mid[y * midW + x] = x < colCut[y] ? at(src, n, x + 48, y) : at(src, n, x, y);
+  const rowCut = cut((x, y, k) => at(mid, midW, y, k ? x + 48 : x), midW); // transposed: x = row offset, y = column
+  const out = new Float64Array(48 * 48);
+  for (let x = 0; x < 48; x++) for (let y = 0; y < 48; y++) out[y * 48 + x] = y < rowCut[x] ? at(mid, midW, x, y + 48) : at(mid, midW, x, y);
+  return out;
+}
+function rankRoles(g) {
+  const idx = Array.from(g.keys()).sort((a, b) => g[a] - g[b] || a - b);
+  const out = new Array(g.length);
+  let k = 0, acc = 0;
+  idx.forEach((p, i) => { while (k < RANK_SHARE.length - 1 && i >= (acc + RANK_SHARE[k]) * g.length) { acc += RANK_SHARE[k]; k++; } out[p] = ROLES_BY_VALUE[k]; });
+  return out;
+}
+let texB = null;
+function textureB() {
+  if (texB) return texB;
+  const f = join(RAW, 'r1a_sea_weave_v1/raw_0.png');
+  if (!existsSync(f)) throw new Error(`candidate B needs the cached PixelLab texture ${f} (node tools/artgen/run_r1a_sea.mjs)`);
+  const img = readPng(f);
+  const n = 60, off = 2; // drop the 1-2 px frame PixelLab draws round the image
+  const g = new Float64Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) g[y * n + x] = lum(img.data, ((y + off) * img.width + x + off) * 4);
+  texB = rankRoles(quilt48(g, n));
+  return texB;
+}
+/** Crest pixels (D4/D5) drift [0,1,1,0] px along the strokes (up-right); vacated pixels take D3. */
+function weaveB(x, y, f, variant) {
+  const t = textureB();
+  const get = (xx, yy) => t[mod(yy, 48) * 48 + mod(xx, 48)];
+  const s = [0, 1, 1, 0][f];
+  const here = get(x, y);
+  const from = get(x - s, y + s);
+  const crest = (c) => c === 'D4' || c === 'D5';
+  // variants: drop a hashed third of the crest clusters (interior only) so blocks differ
+  const keep = (xx, yy) => variant === 0 || x < 3 || x > 44 || y < 3 || y > 44 || hash(mod(xx, 48) >> 2, mod(yy, 48) >> 2, 90 + variant) > 0.33;
+  if (crest(from) && keep(x - s, y + s)) return from;
+  if (crest(here)) return 'D3';
+  return here;
+}
+
+// ── Candidate C: hybrid, coded weave A with PixelLab crest slivers (r1a_crest_shapes_v1) as the crest marks ──────────
+let slivers = null;
+function crestSlivers() {
+  if (slivers) return slivers;
+  slivers = [];
+  for (let i = 0; i < 16 && slivers.length < 24; i++) {
+    const f = join(RAW, `r1a_crest_shapes_v1/raw_${i}.png`);
+    if (!existsSync(f)) throw new Error(`candidate C needs ${f}`);
+    const img = readPng(f);
+    const W = img.width, H = img.height;
+    const light = (x, y) => x >= 2 && y >= 2 && x < W - 2 && y < H - 2 && lum(img.data, (y * W + x) * 4) > 150;
+    const seen = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (seen[y * W + x] || !light(x, y)) continue;
+      const comp = [];
+      const st = [[x, y]];
+      seen[y * W + x] = 1;
+      while (st.length) {
+        const [cx, cy] = st.pop();
+        comp.push([cx, cy, lum(img.data, (cy * W + cx) * 4)]);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx >= 0 && ny >= 0 && nx < W && ny < H && !seen[ny * W + nx] && light(nx, ny)) { seen[ny * W + nx] = 1; st.push([nx, ny]); }
+        }
+      }
+      if (comp.length < 3 || comp.length > 4) continue;
+      const x0 = Math.min(...comp.map((c) => c[0])), y0 = Math.min(...comp.map((c) => c[1]));
+      if (Math.max(...comp.map((c) => c[0])) - x0 > 5 || Math.max(...comp.map((c) => c[1])) - y0 > 3) continue;
+      const top = Math.max(...comp.map((c) => c[2]));
+      slivers.push(comp.map(([cx, cy]) => [cx - x0, cy - y0, 'D4']));
+      if (slivers.length >= 24) break;
+    }
+  }
+  if (slivers.length < 8) throw new Error('too few crest slivers');
+  return slivers;
+}
+/** Per variant: crest slivers on a jittered 12 px lattice (about half the cells), drifting [0,1,1,0] px down-right. */
+function weaveC(x, y, f, variant) {
+  const base = weaveA(x, y, f, -1);
+  const sl = crestSlivers();
+  const s = [0, 1, 1, 0][f];
+  const cx = Math.floor(x / 12), cy = Math.floor(y / 12);
+  for (let oy = -1; oy <= 0; oy++) for (let ox = -1; ox <= 0; ox++) {
+    const gx = cx + ox, gy = cy + oy;
+    if (gx < 0 || gy < 0 || hash(gx, gy, 120 + variant) > 0.3) continue;
+    const shape = sl[Math.floor(hash(gx, gy, 130 + variant) * sl.length)];
+    const px = gx * 12 + 3 + Math.floor(hash(gx, gy, 140 + variant) * 5) + s;
+    const py = gy * 12 + 3 + Math.floor(hash(gx, gy, 150 + variant) * 6) + s;
+    for (const [dx, dy, r] of shape) if (px + dx === x && py + dy === y && x < 46 && y < 46) return r;
+  }
+  return base;
+}
+
+export const CANDIDATES = { A: { deep: weaveA, shelf: shelfA }, B: { deep: weaveB, shelf: shelfOf(weaveB) }, C: { deep: weaveC, shelf: shelfOf(weaveC) } };
+
+/** zone × variant × frame × PAT × PAT palette codes. */
+export function buildPatterns(candidate = 'A') {
+  const { deep, shelf } = CANDIDATES[candidate];
+  const out = new Uint8Array(SEA_ZONES * VARIANTS * SEA_FRAMES * PAT * PAT);
+  const zoneFn = [
+    (x, y, f, v) => deep(x, y, f, v),
+    (x, y, f, v) => DARKER[deep(x, y, f, v)] ?? deep(x, y, f, v),
+    (x, y, f, v) => shelf(x, y, f, v),
+    (x, y, f, v) => SHADE[deep(x, y, f, v)],
+    (x, y, f, v) => SHADE[shelf(x, y, f, v)],
+    (x, y, f, v) => REEF[shelf(x, y, f, v)] ?? shelf(x, y, f, v),
+    (x, y) => (((x + y) & 1) === 0 ? 'F0' : 'H1'),
+    (x, y) => ((x & 1) === 0 && ((x >> 1) + y) % 2 === 0 ? 'F0' : 'H1'),
+  ];
+  for (let z = 0; z < SEA_ZONES; z++) for (let v = 0; v < VARIANTS; v++) for (let f = 0; f < SEA_FRAMES; f++) {
+    const o = ((z * VARIANTS + v) * SEA_FRAMES + f) * PAT * PAT;
+    for (let y = 0; y < PAT; y++) for (let x = 0; x < PAT; x++) {
+      const code = ROLE(zoneFn[z](x, y, f, v));
+      if (!code) throw new Error(`pattern zone ${z} has no sea role at ${x},${y}`);
+      out[o + y * PAT + x] = code;
+    }
+  }
+  return out;
+}
+
+/**
+ * Lap level L per frame. Foam reach codes: e < L - 1 foam core, e = L - 1 soft foam, e = L and L + 1 dithered foam
+ * edge (1/2 then 1/4 foam), e = L + 2 the dark under-line, beyond that the shelf: a 2-4 px band lapping 2 px.
+ */
+export const LAP_LEVEL = [1, 2, 3, 2];
+export function buildLut() {
+  const lut = new Int16Array(SPECIAL_COUNT * 4);
+  for (let z = 0; z < SEA_ZONES; z++) for (let f = 0; f < 4; f++) lut[z * 4 + f] = -z - 1;
+  for (let e = 0; e < FOAM_STEPS; e++) for (let f = 0; f < 4; f++) {
+    const L = LAP_LEVEL[f];
+    lut[(SEA_FOAM - SPECIAL_BASE + e) * 4 + f] = e < L - 1 ? SEA.F1 : e === L - 1 ? SEA.F0 : e === L || e === L + 1 ? -SEA_ZONE.FOAM_EDGE - 1 - (e - L) : e === L + 2 ? SEA.D3 : -SEA_ZONE.SHELF - 1;
+  }
+  [SEA.D4, SEA.F0, SEA.D4, SEA.D3].forEach((c, f) => { lut[(SEA_LAP - SPECIAL_BASE) * 4 + f] = c; });
+  return lut;
+}
+
+// ── 2. Distance transform (Felzenszwalb-Huttenlocher, squared Euclidean) ──────────────────────────────────────────
+function edt1(f, n, d, v, z) {
+  let k = 0;
+  v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+  for (let q = 1; q < n; q++) {
+    let s;
+    for (;;) {
+      s = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+      if (s <= z[k]) { k--; if (k < 0) { k = 0; break; } } else break;
+    }
+    if (s <= z[k]) { v[0] = q; z[0] = -Infinity; z[1] = Infinity; k = 0; continue; }
+    k++; v[k] = q; z[k] = s; z[k + 1] = Infinity;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; d[q] = (q - v[k]) * (q - v[k]) + f[v[k]]; }
+}
+/** Euclidean distance from every pixel to the nearest pixel with `src[p]` set (large where none). */
+export function distanceField(src, W, H) {
+  const INF = 1e9;
+  const g = new Float64Array(W * H);
+  const n = Math.max(W, H);
+  const f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+  for (let x = 0; x < W; x++) {
+    for (let y = 0; y < H; y++) f[y] = src[y * W + x] ? 0 : INF;
+    edt1(f, H, d, v, z);
+    for (let y = 0; y < H; y++) g[y * W + x] = d[y];
+  }
+  const out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) f[x] = g[y * W + x];
+    edt1(f, W, d, v, z);
+    for (let x = 0; x < W; x++) out[y * W + x] = Math.sqrt(d[x]);
+  }
+  return out;
+}
+
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const bayer = (x, y) => (BAYER4[(mod(y, 4) << 2) | mod(x, 4)] + 0.5) / 16;
+
+// ── 3. Coast pass ─────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * `codes`: W x H raster, row R = worldY + 8 (south first), column = composed px. Water pixels must hold a sea code
+ * (CODE.DEEP for plain water; quay tiles may hold DEEP_SH / LAP). `quay`: 1 on land that is quay or paving (no beach,
+ * no shelf against it). Rewrites water pixels to zone / foam codes and darkens wet sand. Returns stats.
+ */
+/**
+ * Smooth the beach waterline (the Wang corner art leaves 45-degree stair steps): box-blur the clamped signed distance
+ * to the other class (radius 3) and re-threshold. Only sand and water pixels may flip, never within 3 px of quay or
+ * paving, never a `locked` pixel (semantic cell centres). New sand takes the sand body colour; the wet band follows.
+ */
+function smoothCoast(codes, quay, locked, W, H) {
+  const N = W * H;
+  const water = new Uint8Array(N);
+  for (let p = 0; p < N; p++) water[p] = isSeaCode(codes[p]) ? 1 : 0;
+  const dLand = distanceField(water.map((v) => v ^ 1), W, H);
+  const dWater = distanceField(water, W, H);
+  const dQuay = distanceField(quay, W, H);
+  const sd = new Float32Array(N);
+  for (let p = 0; p < N; p++) sd[p] = water[p] ? Math.min(dLand[p], 6) : -Math.min(dWater[p], 6);
+  const R = 3;
+  const tmp = new Float32Array(N), bl = new Float32Array(N);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let a = 0, n = 0;
+    for (let k = -R; k <= R; k++) { const xx = x + k; if (xx >= 0 && xx < W) { a += sd[y * W + xx]; n++; } }
+    tmp[y * W + x] = a / n;
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let a = 0, n = 0;
+    for (let k = -R; k <= R; k++) { const yy = y + k; if (yy >= 0 && yy < H) { a += tmp[yy * W + x]; n++; } }
+    bl[y * W + x] = a / n;
+  }
+  let flips = 0;
+  for (let p = 0; p < N; p++) {
+    if (locked[p] || dQuay[p] <= 3 || Math.abs(sd[p]) > 4) continue;
+    const want = bl[p] > 0 ? 1 : 0;
+    if (want === water[p]) continue;
+    const c = codes[p];
+    if (want) {
+      if (!(c === K || (c >= G[0] && c <= G[5]))) continue; // only sand (and its dark rim) becomes water
+      codes[p] = CODE.DEEP;
+    } else {
+      if (c !== CODE.DEEP) continue;
+      codes[p] = G[4];
+    }
+    flips++;
+  }
+  return flips;
+}
+
+export function paintSea(codes, quay, W, H, opts = {}) {
+  const shelfMin = opts.shelfMin ?? 19, shelfSpan = opts.shelfSpan ?? 12, foamR = opts.foamR ?? 3.6;
+  const N = W * H;
+  const flips = opts.locked ? smoothCoast(codes, quay, opts.locked, W, H) : 0;
+  const water = new Uint8Array(N), beach = new Uint8Array(N), land = new Uint8Array(N);
+  for (let p = 0; p < N; p++) {
+    water[p] = isSeaCode(codes[p]) ? 1 : 0;
+    land[p] = water[p] ^ 1;
+    beach[p] = land[p] && !quay[p] ? 1 : 0;
+  }
+  const dBeach = distanceField(beach, W, H);
+  const dLand = distanceField(land, W, H);
+  const dWater = distanceField(water, W, H);
+  // scallop anchors: one coast pixel per 6 x 6 cell (the lowest hash), jittered by the cell grid
+  const anchor = new Uint8Array(N);
+  const CELL = 9;
+  for (let cy = 0; cy < H; cy += CELL) for (let cx = 0; cx < W; cx += CELL) {
+    let best = -1, bh = 2;
+    for (let y = cy; y < Math.min(H, cy + CELL); y++) for (let x = cx; x < Math.min(W, cx + CELL); x++) {
+      const p = y * W + x;
+      if (!water[p] || dBeach[p] > 1.01) continue;
+      const h = hash(x, y, 77);
+      if (h < bh) { bh = h; best = p; }
+    }
+    if (best >= 0) anchor[best] = 1;
+  }
+  const dAnchor = distanceField(anchor, W, H);
+  // beach area in an 81 x 81 window: small islands get a proportionally narrower shelf (no round lagoon discs)
+  const area = new Float32Array(N);
+  {
+    const B = 40, tmp = new Float32Array(N);
+    for (let y = 0; y < H; y++) { let a = 0; for (let x = -B; x < W + B; x++) { if (x + B < W && x + B >= 0) a += beach[y * W + x + B]; if (x - B - 1 >= 0 && x - B - 1 < W) a -= beach[y * W + x - B - 1]; if (x >= 0 && x < W) tmp[y * W + x] = a; } }
+    for (let x = 0; x < W; x++) { let a = 0; for (let y = -B; y < H + B; y++) { if (y + B < H && y + B >= 0) a += tmp[(y + B) * W + x]; if (y - B - 1 >= 0 && y - B - 1 < H) a -= tmp[(y - B - 1) * W + x]; if (y >= 0 && y < H) area[y * W + x] = a; } }
+  }
+  // large-scale interest in long open stretches: darker deep patches and lighter reef shoals (60-150 px), as binary
+  // masks whose edges are dithered only within ~1.5 px (distance fields), so they read as shapes, not haze
+  const darkM = new Uint8Array(N), reefM = new Uint8Array(N);
+  for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
+    const p = R * W + x, wy = R - 8;
+    if (!water[p] || dLand[p] < 30) continue;
+    const fade = Math.min(1, (dLand[p] - 30) / 18);
+    const nd = valueNoise(x, wy, 64, 61) * 0.75 + valueNoise(x, wy, 23, 62) * 0.25;
+    const nr = valueNoise(x + 500, wy, 80, 63) * 0.8 + valueNoise(x, wy, 21, 64) * 0.2;
+    if (nd * fade > (opts.darkT ?? 0.67)) darkM[p] = 1;
+    else if ((1 - nr) * fade > (opts.reefT ?? 0.8)) reefM[p] = 1;
+  }
+  // keep only big shapes (small blobs read as puddles): drop components under `min` px
+  const dropSmall = (m, min) => {
+    const seen = new Uint8Array(N);
+    const stack = [];
+    for (let p0 = 0; p0 < N; p0++) {
+      if (!m[p0] || seen[p0]) continue;
+      const comp = [];
+      stack.push(p0); seen[p0] = 1;
+      while (stack.length) {
+        const q = stack.pop(); comp.push(q);
+        const x = q % W;
+        for (const n of [q - W, q + W, x > 0 ? q - 1 : -1, x < W - 1 ? q + 1 : -1]) if (n >= 0 && n < N && m[n] && !seen[n]) { seen[n] = 1; stack.push(n); }
+      }
+      if (comp.length < min) for (const q of comp) m[q] = 0;
+    }
+  };
+  dropSmall(darkM, 2400);
+  dropSmall(reefM, 1600);
+  const inv = (m) => m.map((v) => v ^ 1);
+  const darkIn = distanceField(inv(darkM), W, H), darkOut = distanceField(darkM, W, H);
+  const reefIn = distanceField(inv(reefM), W, H), reefOut = distanceField(reefM, W, H);
+  /** signed distance (negative inside) -> in/out with a 3 px ordered-dither band */
+  const inside = (m, din, dout, p, x, wy) => {
+    const q = m[p] ? 0.5 - din[p] : dout[p] - 0.5;
+    return q < -1.5 ? true : q > 1.5 ? false : bayer(x, wy) < (1.5 - q) / 3;
+  };
+  const stats = { flips, shelf: 0, deep: 0, dark: 0, reef: 0, foam: 0, wet: 0 };
+  for (let R = 0; R < H; R++) {
+    const wy = R - 8;
+    for (let x = 0; x < W; x++) {
+      const p = R * W + x;
+      if (!water[p]) {
+        // wet sand: one or two px of darker sand along the waterline (beach only)
+        if (beach[p] && dWater[p] <= 3.2) {
+          const c = codes[p];
+          if (c === K || (c >= G[0] && c <= G[5])) { codes[p] = dWater[p] <= 1.5 ? G[2] : G[3]; stats.wet++; }
+        }
+        continue;
+      }
+      const c0 = codes[p];
+      const shelfW = (shelfMin + shelfSpan * valueNoise(x, wy, 36, 51)) * Math.max(0.4, Math.min(1, area[p] / 750));
+      const q = dBeach[p] - shelfW;
+      const shelf = q < -1 ? true : q > 1 ? false : bayer(x, wy) < (1 - q) / 2;
+      if (c0 === CODE.DEEP_SH) { codes[p] = shelf ? CODE.SHELF_SH : CODE.DEEP_SH; continue; }
+      if (c0 === CODE.LAP) continue;
+      const fd = Math.min(dBeach[p] - 1, dAnchor[p] - foamR);
+      if (fd < FOAM_STEPS) { codes[p] = CODE.FOAM + Math.max(0, Math.floor(fd)); stats.foam++; continue; }
+      if (shelf) { codes[p] = CODE.SHELF; stats.shelf++; continue; }
+      let code = CODE.DEEP;
+      if (inside(darkM, darkIn, darkOut, p, x, wy)) { code = CODE.DARK; stats.dark++; }
+      else if (inside(reefM, reefIn, reefOut, p, x, wy)) { code = CODE.REEF; stats.reef++; }
+      if (code === CODE.DEEP) stats.deep++;
+      codes[p] = code;
+    }
+  }
+  return stats;
+}

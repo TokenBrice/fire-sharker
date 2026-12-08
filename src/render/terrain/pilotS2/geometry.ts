@@ -50,3 +50,79 @@ export function locatePixel(x: number, worldY: number): { row: number; col: numb
 export function rowSouthWorldY(row: number): number {
   return (row + FIRST_TILE_ROW) * TILE + ORIGIN_Y;
 }
+
+// ── Sea codes (r1a) ─────────────────────────────────────────────────────────────────────────────────────────────────
+// Tile codes >= SPECIAL_BASE are position-dependent sea codes: a 4-frame lookup table per code gives either a palette
+// code or a pattern zone, and zones are world-space weave patterns (size × size, `variants` interchangeable blocks
+// chosen per block by hash) so the sea never shows a tile grid and moves with the ground.
+
+export const SPECIAL_BASE = 200;
+/** Pattern zones and the special codes that reference them (code = SPECIAL_BASE + zone). */
+export const SEA_ZONE = { DEEP: 0, DARK: 1, SHELF: 2, DEEP_SH: 3, SHELF_SH: 4, REEF: 5, FOAM_EDGE: 6, FOAM_FRINGE: 7 } as const;
+export const SEA_ZONES = 8;
+/** Foam reach codes FOAM + e (e = 0..FOAM_STEPS-1): e = 0 hugs the beach; the lap level decides which are foam. */
+export const SEA_FOAM = SPECIAL_BASE + 10;
+export const FOAM_STEPS = 7;
+/** Quay lap line. */
+export const SEA_LAP = SPECIAL_BASE + 20;
+export const SPECIAL_COUNT = 21;
+export const SEA_FRAMES = 4;
+
+export interface SeaFx {
+  readonly size: number;
+  readonly variants: number;
+  /** zone × variant × frame × size × size palette codes */
+  readonly patterns: Uint8Array;
+  /** SPECIAL_COUNT × 4: > 0 palette code, <= 0 pattern zone −v − 1 */
+  readonly lut: Int16Array;
+  /** glint ramp: [dim, mid, bright] palette codes */
+  readonly glint: readonly number[];
+}
+
+/** Block variant hash (any integers). */
+export function seaVariant(bx: number, by: number): number {
+  let h = (bx * 374761393 + by * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/** Palette code of sea code `code` at composed-row column `px` (x + 1) and stage-local worldY `wy`. */
+export function resolveSea(fx: SeaFx, code: number, px: number, wy: number, frame: number): number {
+  const v = fx.lut[(code - SPECIAL_BASE) * 4 + frame]!;
+  if (v > 0) return v;
+  const zone = -v - 1;
+  const n = fx.size;
+  const yd = -wy;
+  const bx = Math.floor(px / n);
+  const by = Math.floor(yd / n);
+  const variant = seaVariant(bx, by) % fx.variants;
+  return fx.patterns[(((zone * fx.variants + variant) * SEA_FRAMES + frame) * n + (yd - by * n)) * n + (px - bx * n)]!;
+}
+
+const GLINT_CELL = 40;
+/** Glint shapes per twinkle stage (dx, dy, ramp index); stages 4..7 are dark. */
+const GLINT_SHAPES: readonly (readonly (readonly [number, number, number])[])[] = [
+  [[0, 0, 0]],
+  [[0, 0, 1], [-1, 0, 0], [1, 0, 0]],
+  [[0, 0, 2], [-1, 0, 1], [1, 0, 1], [0, -1, 0], [0, 1, 0]],
+  [[0, 0, 1], [1, 0, 0]],
+];
+
+/**
+ * Sparse sun glints over open water: at most one per 40 px world cell (about 1 in 6 cells), each on its own slow
+ * 8-step twinkle (4 lit stages). Calls `put(px, wy, paletteCode)`; the caller keeps only pixels over open sea zones.
+ */
+export function forEachGlint(fx: SeaFx, pxMin: number, pxMax: number, wyMin: number, wyMax: number, step: number,
+  put: (px: number, wy: number, code: number) => void): void {
+  for (let cy = Math.floor(wyMin / GLINT_CELL) - 1; cy <= Math.floor(wyMax / GLINT_CELL) + 1; cy++) {
+    for (let cx = Math.floor(pxMin / GLINT_CELL) - 1; cx <= Math.floor(pxMax / GLINT_CELL) + 1; cx++) {
+      const h = seaVariant(cx * 7 + 3, cy * 13 + 5);
+      if ((h & 255) > 42) continue;
+      const stage = (step + ((h >>> 8) & 7)) & 7;
+      if (stage >= 4) continue;
+      const gx = cx * GLINT_CELL + 4 + ((h >>> 11) % (GLINT_CELL - 8));
+      const gy = cy * GLINT_CELL + 4 + ((h >>> 19) % (GLINT_CELL - 8));
+      for (const [dx, dy, r] of GLINT_SHAPES[stage]!) put(gx + dx, gy - dy, fx.glint[r]!);
+    }
+  }
+}
