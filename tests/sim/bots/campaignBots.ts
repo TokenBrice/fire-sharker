@@ -1047,16 +1047,17 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
  * Frozen v0.6 per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot,
  * `GOLDEN_SECTOR_SEEDS`). Asserted across Node, Chromium, and Firefox so any cross-engine
  * determinism drift fails immediately even if all engines drift identically.
- * Re-frozen for Wave 3 final Core Sectors 1–6 Toaplan spline/formation/heavy-vehicle overhaul, then for the Final
- * Release Council remediation (hangar radial fan, off-screen spline entries, formation pool-exhaustion shrink).
+ * Re-frozen for Wave 3 final Core Sectors 1–6 Toaplan spline/formation/heavy-vehicle overhaul, Final
+ * Release Council remediation, and built-in Classic 10-Stage Campaign integration into `CONTENT_REGISTRY`
+ * (which shifts `CONTENT_HASH` inside `WorldState` while Core Sector 1–6 trajectories remain unchanged).
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0xfbbb0f7b,
-  sec_2_azure_armada: 0x9c24d0c3,
-  sec_3_foundry_rail: 0x3f145c61,
-  sec_4_scorched_dune: 0x22798f78,
-  sec_5_frostbound_perimeter: 0x66376e69,
-  sec_6_sky_citadel: 0xcb5d1d79,
+  sec_1_emerald_foothills: 0x3c5a87ac,
+  sec_2_azure_armada: 0x91401b0a,
+  sec_3_foundry_rail: 0xb87e1840,
+  sec_4_scorched_dune: 0x3ce50575,
+  sec_5_frostbound_perimeter: 0xc4734200,
+  sec_6_sky_citadel: 0xabe48cd4,
 };
 
 export interface SectorGoldenReplayOptions {
