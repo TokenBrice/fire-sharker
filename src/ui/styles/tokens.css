@@ -1,8 +1,8 @@
 /* ==========================================================================
    Fire Sharker v0.2 — "FLIGHT DECK" design tokens
-   Military flight-deck consoles over a blueprint backdrop: steel plates, hard
+   Military flight-deck consoles over a drafting-grid backdrop: steel plates, hard
    1px rules, target-lock focus brackets. One amber CTA per screen; crimson is
-   reserved for danger / 1P; violet for blueprint fragments.
+   reserved for danger / 1P; violet for rare accents.
    ========================================================================== */
 
 :root {
@@ -53,7 +53,7 @@
   --p1-c: #e03c3c;
   --p2-c: #f0a020;
 
-  --blueprint: rgb(63 214 240 / 0.07);
-  --blueprint-strong: rgb(63 214 240 / 0.14);
+  --drafting-grid: rgb(63 214 240 / 0.07);
+  --drafting-grid-strong: rgb(63 214 240 / 0.14);
   --hard-shadow: 2px 2px 0 #000;
 }

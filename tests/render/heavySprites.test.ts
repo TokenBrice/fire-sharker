@@ -4,13 +4,12 @@
  * Verifies the 9 `enemiesHeavy.ts` sprites are registered in Core, bake deterministic non-empty RGBA
  * buffers at their locked native 2× sizes, keep 0 forbidden-magenta pixels across raw + protanopia +
  * deuteranopia + tritanopia + high-contrast, and keep the Core + Sector Hybrid Atlas inside its
- * exact page layout and the <= 10 MB Sprite Atlas / <= 22 MB Total VRAM budgets.
+ * exact page layout and the v0.8 §4 <= 64 MB Sprite Atlas / <= 128 MB Total VRAM envelope (v0.7: 10 / 22 MB).
  */
 import { describe, expect, it } from 'vitest';
 import { ENEMIES } from '@content/enemies';
 import { CONTENT_REGISTRY } from '@content/registry';
-import type { ResolvedPilotLoadout } from '@content/types';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
+import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { getBossVisualSpec, getBossVisualSpecForSector } from '@render/bossVisuals';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
@@ -37,7 +36,9 @@ import {
   ATLAS_PAGE_H,
   ATLAS_PAGE_W,
   SILHOUETTE_PAGE_H,
+  ATLAS_VRAM_BUDGET_BYTES,
   SILHOUETTE_PAGE_W,
+  TOTAL_VRAM_BUDGET_BYTES,
   createHybridSpriteAtlas,
 } from '@render/sprites/atlas';
 import {
@@ -60,8 +61,9 @@ import {
 } from '@render/sprites/proceduralBakery';
 
 const MB = 1024 * 1024;
-const SPRITE_ATLAS_VRAM_BUDGET_BYTES = 10 * MB;
-const TOTAL_RENDERER_VRAM_BUDGET_BYTES = 22 * MB;
+// v0.8 merge: v0.7's 10 / 22 MB pins rewritten to the v0.8 §4 envelope (64 MB atlas / 128 MB total).
+const SPRITE_ATLAS_VRAM_BUDGET_BYTES = ATLAS_VRAM_BUDGET_BYTES;
+const TOTAL_RENDERER_VRAM_BUDGET_BYTES = TOTAL_VRAM_BUDGET_BYTES;
 
 const EXPECTED: Readonly<Record<(typeof HEAVY_SPRITE_IDS)[number], readonly [number, number, string]>> = {
   enemy_heavy_landship: [64, 80, 'L2_GroundUnits'],
@@ -211,7 +213,7 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
     }
   });
 
-  it('keeps the Core + every Sector Hybrid Atlas inside its exact pages, <= 10 MB Sprite Atlas & <= 22 MB Total VRAM', () => {
+  it('keeps the Core + every Sector Hybrid Atlas inside its exact pages, <= 64 MB Sprite Atlas & <= 128 MB Total VRAM (v0.8 §4)', () => {
     const core = bakeCoreSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
     try {
@@ -299,8 +301,8 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
         const packId = resolveSectorPackId(stageId);
         hybrid.mountSectorPack(stageId, bakeSectorPack(packId, { includeNormals: false }));
         expect(hybrid.sectorVramBytes, `${stageId} sector VRAM <= 3.25 MB`).toBeLessThanOrEqual(3_407_872);
-        expect(hybrid.atlasVramBytes, `${stageId} atlas VRAM <= 10 MB`).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
-        expect(hybrid.vramBytes + twoRtBytes, `${stageId} total VRAM <= 22 MB`).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
+        expect(hybrid.atlasVramBytes, `${stageId} atlas VRAM <= 64 MB`).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
+        expect(hybrid.vramBytes + twoRtBytes, `${stageId} total VRAM <= 128 MB`).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
 
         if (stageId === 'classic_s1') {
           // Authentic 1990 Fire Shark Stage 1 has 2 Heavy Olive Super-Tank mini-bosses & NO end-stage boss.
@@ -435,42 +437,17 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
       renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
-      const loadout: ResolvedPilotLoadout = {
-        ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-        airframeId: 'chassis_balanced',
-        primaryWeaponId: 'wpn_spread',
-        primaryEvolutionId: null,
-        secondaryWeaponId: 'wpn_beam',
-        secondaryEvolutionId: null,
-        shieldCore: null,
-        wingman: null,
-        ordnance: null,
-        avionics: null,
-        weaponMasteryBps: 0,
-        verticalDpsBonusBps: 0,
-        capacitorRateBonusBps: 0,
-        maxShieldCharges: 2,
-        startingBombs: 1,
-        maxBombs: 2,
-        moveSpeedFx: 560,
-        focusSpeedFx: 280,
-        swapRampTicks: 24,
-        avionicsCooldownTicks: 600,
-        bombBossDamageCapSub: 60_000,
-        empBulletCap: 50,
-        shatterLockoutTicks: 180,
-        flags: 0,
-      };
       const world = createWorldState({
-        contentHash: 1,
-        runSeed: 1,
-        mode: 'solo',
-        sectorId: 'sec_1_emerald_foothills',
+        ...createV07WorldInit({
+          contentHash: 1,
+          seed: 1,
+          mode: 'solo',
+          sectorId: 'sec_1_emerald_foothills',
+          weapons: ['wpn_spread', null],
+          startWeaponLevel: 1,
+          initialAutofire: [true, true],
+        }),
         sectorIndex: 0,
-        loadouts: [loadout, null],
-        startWeaponLevel: 1,
-        initialAutofire: [true, true],
-        initialRerolls: 1,
       });
 
       // Put linked turret in slot 0 (lower pool index) and its parent landship hull in slot 1 (higher pool index)!

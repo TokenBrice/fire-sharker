@@ -600,7 +600,7 @@ function bakeHulk(includeNormals: boolean): BakedSprite2x {
       specPower: 10,
       camberX: 0.6,
     });
-    // Scorched olive livery remnant panel
+    // Scorched olive paint remnant panel
     px.shadePoly(m([[12, 40], [52, 36], [56, 110], [16, 118]]), remnant, { baseHeight: 0.74, specPower: 12 });
     // Collapsed bridge shard (jagged inner edge)
     px.shadePoly(m([[60, 26], [86, 20], [80, 40], [88, 58], [78, 76], [84, 96], [62, 104]]), CHAR_RAMP, {

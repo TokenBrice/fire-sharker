@@ -13,7 +13,7 @@
 // Later packs in `packs.json` override earlier ones; inside a pack an explicit `replaces` beats a dirSet default.
 // Unknown fields and entries are ignored.
 
-import type { BankIdx } from './bakery/airframes';
+import type { BankIdx } from './bakery/weaponPlanes';
 import { sliceManifestSprites, type AtlasBakedInput, type SpriteManifestV1 } from './atlas';
 import { isV8ArtEnabled } from '../v8art';
 import PACK_LIST from '../../../assets/sprites/packs.json';
@@ -150,7 +150,11 @@ export async function loadV8SpritePacks(isEnemyId: (id: string) => boolean): Pro
 
 const BANK_SUFFIX: Readonly<Record<BankIdx, string>> = { [-2]: 'bm2', [-1]: 'bm1', [0]: 'b0', [1]: 'bp1', [2]: 'bp2' };
 
-/** Track S player frame id for a bank step (Phase 1 gate G2: Track S owns the player). */
+/**
+ * Track S player frame id for a bank step (Phase 1 gate G2: Track S owns the player). Since the v0.7 merge the
+ * renderer draws it only for the plane `v8PlayerPlaneArt` names (P1 MK-I Fire Shark, `plane_flamer_p1_*`); the
+ * other v0.7 planes keep their own `plane_<shortKey>_p{1|2}_<bank>` sprites.
+ */
 export function v8PlayerId(bank: BankIdx): string {
   return `v8s_player_${BANK_SUFFIX[bank]}`;
 }

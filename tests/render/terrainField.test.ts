@@ -105,11 +105,10 @@ import {
   GOLDEN_REPLAY_SEED,
   SECTOR1_ONLY_STEP_OPTS,
   createSector1World,
-  resolveRetrofitOfferPickZero,
   sector1BotInput,
   type Sector1BotStyle,
 } from '../sim/bots/sector1Bots';
-import { campaignBotInput, createCampaignWorld } from '../sim/bots/campaignBots';
+import { campaignBotInput, createCampaignWorld, pickRefitOfferForBot } from '../sim/bots/campaignBots';
 
 const ALL_A11Y_MATRICES = [
   ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
@@ -175,9 +174,9 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
 
       // Step through the entire Sector 1 stage until boss segment (segIndex 7) + 180 ticks
       let bossTicks = 0;
-      while ((world.phase === 'Playing' || world.phase === 'RetrofitOffer') && world.tick < 12_000) {
-        if (world.phase === 'RetrofitOffer') {
-          resolveRetrofitOfferPickZero(world);
+      while ((world.phase === 'Playing' || world.phase === 'RefitOffer') && world.tick < 12_000) {
+        if (world.phase === 'RefitOffer') {
+          if (pickRefitOfferForBot(world).length === 0) throw new Error(`Refit Bay stuck at tick ${world.tick}`);
           continue;
         }
         stepWorld(world, sector1BotInput(style, world), 0, CONTENT_REGISTRY, SECTOR1_ONLY_STEP_OPTS);
@@ -1239,9 +1238,9 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
       let checkedTreadSamples = 0;
       let bossTicks = 0;
 
-      while ((world.phase === 'Playing' || world.phase === 'RetrofitOffer') && world.tick < 20_000) {
-        if (world.phase === 'RetrofitOffer') {
-          resolveRetrofitOfferPickZero(world);
+      while ((world.phase === 'Playing' || world.phase === 'RefitOffer') && world.tick < 20_000) {
+        if (world.phase === 'RefitOffer') {
+          if (pickRefitOfferForBot(world).length === 0) throw new Error(`Refit Bay stuck at tick ${world.tick}`);
           continue;
         }
         const p1Input = campaignBotInput(run.style, world, 0);
@@ -1856,9 +1855,9 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
       const ribbon = new TerrainRibbon(parentL0, field, s6Theme);
       let checkedSeg6FirstFrame = false;
       try {
-        while ((world.phase === 'Playing' || world.phase === 'RetrofitOffer') && world.tick < 20_000) {
-          if (world.phase === 'RetrofitOffer') {
-            resolveRetrofitOfferPickZero(world);
+        while ((world.phase === 'Playing' || world.phase === 'RefitOffer') && world.tick < 20_000) {
+          if (world.phase === 'RefitOffer') {
+            if (pickRefitOfferForBot(world).length === 0) throw new Error(`Refit Bay stuck at tick ${world.tick}`);
             continue;
           }
           const p1Input = campaignBotInput(run.style, world, 0);

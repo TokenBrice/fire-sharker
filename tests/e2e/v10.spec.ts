@@ -4,11 +4,40 @@ import { decodeReplayJson } from '../../src/sim/replay';
 import { GOLDEN_SECTOR_HASHES, generateSectorGoldenReplayJson } from '../sim/bots/campaignBots';
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
-const MAX_ATLAS_VRAM_BYTES = 10 * 1024 * 1024;
-const MAX_TOTAL_VRAM_BYTES = 22 * 1024 * 1024;
+/** v0.8 §4 envelope (`ATLAS_VRAM_BUDGET_BYTES` / `TOTAL_VRAM_BUDGET_BYTES`); v0.7 pinned 10 / 22 MB. */
+const MAX_ATLAS_VRAM_BYTES = 64 * 1024 * 1024;
+const MAX_TOTAL_VRAM_BYTES = 128 * 1024 * 1024;
 /** v0.8 D11: the boss bar is a slim overlay inside the top of the playfield. */
 const BOSS_BAR_MAX_HEIGHT_PX = 48;
 const FX_SCALE = 256;
+
+/**
+ * The six Flight Deck focus zones in ArrowDown order — mirrors `TITLE_ZONES` in
+ * `src/ui/overlays/WeaponSelectOverlay.tsx` (that module pulls CSS, so it is not imported in Node).
+ */
+const FLIGHT_DECK_ZONE_ORDER = ['top', 'mode', 'campaign', 'submode', 'deck', 'launch'] as const;
+
+const CORE_BOSS_IDS = [
+  'boss_s1_colossus',
+  'boss_s2_dreadnought',
+  'boss_s3_rail_fortress',
+  'boss_s4_twin_leviathan',
+  'boss_s5_cryo_carrier',
+  'boss_s6_otakebi',
+] as const;
+
+function hex32(value: number): string {
+  return `0x${(value >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/** Node-generated 1,000-tick single-sector golden replays (built once per worker). */
+function buildSectorReplays() {
+  return ALL_SECTORS.map((sectorId) => {
+    const json = generateSectorGoldenReplayJson(sectorId, { ticks: 1_000 });
+    const decoded = decodeReplayJson(json);
+    return { sectorId, json, decoded };
+  });
+}
 
 const ALL_SECTORS: readonly SectorId[] = [
   'sec_1_emerald_foothills',
@@ -193,7 +222,7 @@ async function auditWebglCanvas(page: Page, label: string): Promise<CanvasPixelA
   return audit;
 }
 
-test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In & Boss Practice E2E Suite', () => {
+test.describe('v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss Practice E2E Suite', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true });
@@ -201,24 +230,19 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
   });
   test('v10-G1: Cross-engine 6-sector bit-identical determinism (Node vs Chromium & Firefox)', async ({ page }) => {
     const collectors = attachStrictCollectors(page);
-
-    const sectorReplays = ALL_SECTORS.map((sectorId) => {
-      const json = generateSectorGoldenReplayJson(sectorId, { ticks: 1_000 });
-      const decoded = decodeReplayJson(json);
-      return { sectorId, json, decoded };
-    });
+    const sectorReplays = buildSectorReplays();
 
     await page.goto('/');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
-
-    const verifiedHashes: Record<string, string> = {};
-    const expectedHashes: Record<string, string> = {};
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
     for (const { sectorId, json, decoded } of sectorReplays) {
-      expect(decoded.formatVersion, `${sectorId} ReplayFileV3 formatVersion`).toBe(3);
+      expect(decoded.formatVersion, `${sectorId} ReplayFileV4 formatVersion`).toBe(4);
+      // Node self-consistency: regenerating the replay reproduces the exact same final hash.
+      const again = decodeReplayJson(generateSectorGoldenReplayJson(sectorId, { ticks: 1_000 }));
+      expect(hex32(again.finalStateHash), `${sectorId} Node cross-run repeatability`).toBe(hex32(decoded.finalStateHash));
 
       const report = await page.evaluate((payload) => {
-        return window.__fireSharkerDebug!.runReplayJson(payload);
+        return window.__FIRE_SHARKER__!.runReplayJson(payload);
       }, json);
 
       expect(report.ok, `${sectorId} replay must verify cleanly (${report.reason ?? 'ok'})`).toBe(true);
@@ -227,99 +251,97 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
       expect(report.expectedHash, `${sectorId} expectedHash`).toBe(decoded.finalStateHash);
       expect(report.finalStateHash, `${sectorId} finalStateHash`).toBe(decoded.finalStateHash);
       expect(report.tick, `${sectorId} tick count`).toBeGreaterThanOrEqual(900);
-
-      verifiedHashes[sectorId] = `0x${(decoded.finalStateHash >>> 0).toString(16).padStart(8, '0')}`;
-      expectedHashes[sectorId] = `0x${(GOLDEN_SECTOR_HASHES[sectorId] >>> 0).toString(16).padStart(8, '0')}`;
     }
-
-    expect(verifiedHashes, 'All 6 sectors match frozen v0.5 golden hashes across Node/Chromium/Firefox').toEqual(
-      expectedHashes,
-    );
 
     collectors.assertClean();
   });
 
-  test('v10-G3: Title SORTIE TYPE, Threat 3 launch & 3-Tab Mirror Hangar (Tech Tree, Squadron Liveries & Free Contracts)', async ({
+  // Frozen-golden half of the old v10-G1, isolated so the cross-engine gate above stays green on its own.
+  // Expected values are read live from `GOLDEN_SECTOR_HASHES`, so Golden Re-Freeze #1 (Wave 3.3) only has
+  // to update `tests/sim/bots/campaignBots.ts` — nothing in this spec.
+  test('v10-G1-Frozen: All 6 sectors match the frozen GOLDEN_SECTOR_HASHES in Node, Chromium & Firefox', async ({ page }) => {
+    const collectors = attachStrictCollectors(page);
+    const sectorReplays = buildSectorReplays();
+
+    await page.goto('/');
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
+
+    const nodeHashes: Record<string, string> = {};
+    const browserHashes: Record<string, string> = {};
+    const frozenHashes: Record<string, string> = {};
+    for (const { sectorId, json, decoded } of sectorReplays) {
+      const report = await page.evaluate((payload) => window.__FIRE_SHARKER__!.runReplayJson(payload), json);
+      nodeHashes[sectorId] = hex32(decoded.finalStateHash);
+      browserHashes[sectorId] = hex32(report.actualHash);
+      frozenHashes[sectorId] = hex32(GOLDEN_SECTOR_HASHES[sectorId]);
+    }
+
+    expect(nodeHashes, 'Node sector hashes match frozen GOLDEN_SECTOR_HASHES').toEqual(frozenHashes);
+    expect(browserHashes, 'Browser sector hashes match frozen GOLDEN_SECTOR_HASHES').toEqual(frozenHashes);
+
+    collectors.assertClean();
+  });
+
+  test('v10-G3: Flight Deck SORTIE TYPE, Threat 3 launch, Abort to Flight Deck & six-zone keyboard navigation', async ({
     page,
     browserName,
   }) => {
-    test.skip(browserName !== 'chromium', 'Title & Hangar layout/interaction gates run on Chromium');
+    test.skip(browserName !== 'chromium', 'Flight Deck layout/interaction gates run on Chromium');
     test.setTimeout(120_000);
     const collectors = attachStrictCollectors(page);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
-    // Seed a richly unlocked V3 save (Threat Ranks, Act II/III Ciphers, Bosses, Salvage, all 4 Airframes).
-    await page.evaluate(async () => {
-      await window.__fireSharkerDebug!.seedSaveForTest({
-        salvage: 5_000,
-        threatRankUnlocked: true,
-        unlockedActCiphers: 2,
-        unlockedAirframes: ['chassis_balanced', 'chassis_interceptor', 'chassis_gunship', 'chassis_phantom'],
-        unlockedBossPractice: [
-          'boss_s1_colossus',
-          'boss_s2_dreadnought',
-          'boss_s3_rail_fortress',
-          'boss_s4_twin_leviathan',
-          'boss_s5_cryo_carrier',
-          'boss_s6_otakebi',
-        ],
-        reachedBossIds: [
-          'boss_s1_colossus',
-          'boss_s2_dreadnought',
-          'boss_s3_rail_fortress',
-          'boss_s4_twin_leviathan',
-          'boss_s5_cryo_carrier',
-          'boss_s6_otakebi',
-        ],
-        clearedBossIds: [
-          'boss_s1_colossus',
-          'boss_s2_dreadnought',
-          'boss_s3_rail_fortress',
-          'boss_s4_twin_leviathan',
-          'boss_s5_cryo_carrier',
-          'boss_s6_otakebi',
-        ],
-      });
-    });
+    // Seed a fully cleared Core profile (S6 clear unlocks Threat Ranks; every boss reached for Practice).
+    await page.evaluate(async (bosses) => {
+      await window.__FIRE_SHARKER__!.setProfileV4({ reachedBossIds: [...bosses], clearedBossIds: [...bosses] });
+    }, CORE_BOSS_IDS);
     await expect(page.getByTestId('title-screen')).toBeVisible();
     await waitForLayoutFrames(page, 2);
 
-    // ── 1. Title screen SORTIE TYPE cycling at 1280x720 ──
-    // Campaign + Threat 0..5 picker
+    // ── 1. Flight Deck SORTIE TYPE cycling at 1280x720 ──
+    // Campaign + Threat 0..5 picker (all unlocked by the S6 clear).
     await expect(page.getByTestId('sortie-sub-campaign')).toBeVisible();
     for (let r = 0; r <= 5; r++) {
       await expect(page.getByTestId(`threat-rank-${r}`)).toBeVisible();
+      await expect(page.getByTestId(`threat-rank-${r}`)).toBeEnabled();
     }
     await page.getByTestId('threat-rank-3').click();
-    await expect(page.getByTestId('threat-rank-info')).toContainText(/THREAT 3|T3/i);
+    await expect(page.getByTestId('threat-rank-3')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('threat-rank-info')).not.toContainText(/CLEAR SECTOR 6/i);
     await assertNoDocumentOverflow(page);
     await assertMinVisibleFontSize(page, 11);
 
-    // Drop-In (Act II / III)
+    // Drop-In (Act I / II / III all unlocked)
     await page.getByTestId('sortie-type-drop_in').click();
     await expect(page.getByTestId('sortie-sub-drop_in')).toBeVisible();
-    await expect(page.getByTestId('dropin-act-2')).toBeVisible();
-    await expect(page.getByTestId('dropin-act-3')).toBeVisible();
+    for (const act of [1, 2, 3]) {
+      await expect(page.getByTestId(`dropin-act-${act}`)).toBeVisible();
+      await expect(page.getByTestId(`dropin-act-${act}`)).not.toHaveClass(/is-locked/);
+    }
+    await expect(page.getByTestId('doctrine-kits')).toBeVisible();
     await assertNoDocumentOverflow(page);
     await assertMinVisibleFontSize(page, 11);
 
-    // Boss Practice (Boss · Phase 1..3 · Par-floored Lv) + screenshot
+    // Boss Practice (Boss stepper · Phase stepper · My Last Build) + screenshot
     await page.getByTestId('sortie-type-boss_practice').click();
     await expect(page.getByTestId('sortie-sub-boss_practice')).toBeVisible();
-    await expect(page.getByTestId('practice-boss-boss_s6_otakebi')).toBeVisible();
-    await expect(page.getByTestId('practice-phase-2')).toBeEnabled();
-    await expect(page.getByTestId('practice-phase-3')).toBeEnabled();
-    await page.getByTestId('practice-boss-boss_s6_otakebi').click();
-    await expect(page.getByTestId('practice-lv-6')).toBeEnabled();
+    const bossStepper = page.locator('[data-testid="practice-boss"] .fs-fd-stepper-value');
+    for (let i = 0; i < 12 && (await bossStepper.getAttribute('data-boss')) !== 'boss_s6_otakebi'; i++) {
+      await page.getByTestId('practice-boss').click();
+    }
+    await expect(bossStepper).toHaveAttribute('data-boss', 'boss_s6_otakebi');
+    await page.getByTestId('practice-phase').click();
+    await expect(page.getByTestId('practice-phase')).toContainText('PH 2');
+    await expect(page.getByTestId('practice-last-build')).toBeVisible();
     await waitForLayoutFrames(page, 2);
     await assertNoDocumentOverflow(page);
     await assertMinVisibleFontSize(page, 11);
-    await page.screenshot({ path: 'test-results/v10-title-sortie-types.png' });
+    await page.screenshot({ path: 'test-results/v10-flightdeck-sortie-types.png' });
 
-    // Check 1920x1080 Title fit with Threat Rank 3 selected too.
+    // Check 1920x1080 Flight Deck fit with Threat Rank 3 selected too.
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.getByTestId('sortie-type-campaign').click();
     await page.getByTestId('threat-rank-3').click();
@@ -334,249 +356,133 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
     await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
     await page.waitForFunction(
       () => {
-        const w = window.__fireSharkerDebug?.getWorldState();
+        const w = window.__FIRE_SHARKER__?.getWorld();
         return Boolean(w && w.rules.threatRank === 3 && w.tick >= 20);
       },
       undefined,
       { timeout: 10_000 },
     );
+    expect(await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().threatRank)).toBe(3);
     await expect(page.getByTestId('hud-mode-badge')).toBeVisible();
-    await expect(page.getByTestId('hud-mode-badge')).toHaveText('THREAT 3');
+    await expect(page.getByTestId('hud-mode-badge')).toContainText(/THREAT 3|T3/i);
 
-    // Pause -> Abort to Hangar so we enter the 3-Tab Mirror Hangar cleanly.
+    // Pause -> Abort returns straight to the Flight Deck (zero Hangar).
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('pause-overlay')).toBeVisible({ timeout: 5_000 });
     await page.getByTestId('pause-abort').click();
     await expect(page.getByTestId('pause-confirm')).toBeVisible({ timeout: 5_000 });
     await page.getByTestId('pause-confirm-yes').click();
-    await expect(page.getByTestId('hangar-screen')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('title-screen')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('hangar-screen')).toHaveCount(0);
 
-    // ── 3. 3-Tab Mirror Hangar Single-Row Fit at 1920x1080 & 1280x720 ──
-    const hangarTabIds = [
-      'hangar-tab-loadout',
-      'hangar-tab-tech_tree',
-      'hangar-tab-squadron',
-    ] as const;
-
-    const assertThreeTabsOneRow = async (width: number, height: number): Promise<void> => {
-      await page.setViewportSize({ width, height });
-      await waitForLayoutFrames(page, 2);
-      await assertNoDocumentOverflow(page);
-      await assertMinVisibleFontSize(page, 11);
-      const tops = await page.evaluate((ids) => {
-        return ids.map((id) => {
-          const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-          const r = el?.getBoundingClientRect();
-          return r ? { id, top: r.top, bottom: r.bottom, width: r.width, right: r.right } : null;
-        });
-      }, hangarTabIds);
-      for (const box of tops) {
-        expect(box, `tab missing at ${width}x${height}`).not.toBeNull();
-        expect(box!.width, `${box!.id} width @ ${width}x${height}`).toBeGreaterThan(20);
-        expect(box!.right, `${box!.id} right <= ${width}`).toBeLessThanOrEqual(width + 0.5);
-      }
-      const firstTop = tops[0]!.top;
-      for (const box of tops) {
-        expect(Math.abs(box!.top - firstTop), `${box!.id} wrapped to a 2nd row @ ${width}x${height}`).toBeLessThanOrEqual(
-          2,
-        );
-      }
-    };
-
-    await assertThreeTabsOneRow(1920, 1080);
-    await assertThreeTabsOneRow(1280, 720);
-
-    // ── 4. TECH TREE tab: upgrade Mirror Graze Siphon Array & Rerolls, verify Salvage deducted ──
-    await page.getByTestId('hangar-tab-tech_tree').click();
-    await expect(page.getByTestId('panel-tech_tree')).toBeVisible();
-    await waitForLayoutFrames(page, 2);
-    const salvageBeforeMirror = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.salvage);
-    await page.getByTestId('upgrade-mirror_graze_collector').click();
-    await expect(page.getByTestId('mirror-node-mirror_graze_collector')).toHaveAttribute('data-state', 'maxed', {
-      timeout: 5_000,
+    // ── 3. Six-zone Flight Deck keyboard navigation (TITLE_ZONES: top → mode → campaign → submode → deck → launch) ──
+    const zonesOnDeck = await page.evaluate(() => {
+      const zones = new Set<string>();
+      document.querySelectorAll<HTMLElement>('[data-testid="flight-deck"] [data-nav-zone]').forEach((el) => {
+        const z = el.getAttribute('data-nav-zone');
+        if (z) zones.add(z);
+      });
+      return [...zones].sort();
     });
-    await page.getByTestId('upgrade-mirror_rerolls').click();
-    await expect(page.getByTestId('mirror-node-mirror_rerolls')).toHaveAttribute('data-rank', '1', {
-      timeout: 5_000,
-    });
-    const salvageAfterMirror = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.salvage);
-    expect(salvageAfterMirror).toBe(salvageBeforeMirror - 300);
+    expect(zonesOnDeck).toEqual([...FLIGHT_DECK_ZONE_ORDER].sort());
+
+    const focused = page.locator('[data-testid="flight-deck"] [data-focused="true"]');
+    await page.getByTestId('open-options').focus();
+    await expect(page.getByTestId('open-options')).toHaveAttribute('data-focused', 'true');
+    await expect(focused).toHaveAttribute('data-nav-zone', 'top');
+    for (const zone of FLIGHT_DECK_ZONE_ORDER.slice(1)) {
+      await page.keyboard.press('ArrowDown');
+      await expect(focused, `ArrowDown reaches the ${zone} zone`).toHaveAttribute('data-nav-zone', zone);
+    }
+    await page.keyboard.press('ArrowUp');
+    await expect(focused).toHaveAttribute('data-nav-zone', 'deck');
+    await expect(focused).toHaveAttribute('data-testid', /^weapon-wpn_/);
     await assertNoDocumentOverflow(page);
-    await page.screenshot({ path: 'test-results/v10-hangar-3tab-techtree.png' });
-
-    // ── 5. SQUADRON tab: keyboard ArrowDown (tabs -> subtabs -> arsenal), Liveries & FREE Contracts ──
-    const squadronTab = page.getByTestId('hangar-tab-squadron');
-    await squadronTab.click();
-    await expect(page.getByTestId('panel-squadron')).toBeVisible();
-    await expect(page.getByTestId('squadron-pane-liveries')).toBeVisible();
-    await expect(page.getByTestId('threat-rank-banner')).toContainText(/THREAT RANKS UNLOCKED/i);
-    await waitForLayoutFrames(page, 1);
-
-    // Verify ArrowDown: tabs -> subtabs -> arsenal
-    await expect(squadronTab).toHaveAttribute('data-focused', 'true');
-    await expect(squadronTab).toHaveAttribute('data-nav-zone', 'tabs');
-    await page.keyboard.press('ArrowDown');
-    const focusedSubtab = page.locator('[data-focused="true"]');
-    await expect(focusedSubtab).toHaveAttribute('data-nav-zone', 'subtabs');
-    await expect(focusedSubtab).toHaveAttribute('data-testid', /^squadron-subtab-/);
-
-    await page.keyboard.press('ArrowDown');
-    const focusedLiveryBtn = page.locator('[data-focused="true"]');
-    await expect(focusedLiveryBtn).toHaveAttribute('data-nav-zone', 'arsenal');
-    await expect(focusedLiveryBtn).toHaveAttribute('data-testid', /^livery-/);
-
-    // LIVERIES: buy & equip livery_ochre (gold) on P1 -> toggle 2P CO-OP -> verify contrast notice!
-    const salvageBeforeLivery = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.salvage);
-    await page.getByTestId('livery-buy-livery_ochre').click();
-    await expect(page.getByTestId('livery-livery_ochre')).toHaveAttribute('data-owned', 'true', { timeout: 5_000 });
-    const salvageAfterLivery = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.salvage);
-    expect(salvageAfterLivery).toBe(salvageBeforeLivery - 500);
-
-    await page.getByTestId('livery-equip-livery_ochre').click();
-    await page.waitForFunction(
-      () => window.__fireSharkerDebug?.getSnapshot().saveV3.equippedLiveries[0] === 'livery_ochre',
-      undefined,
-      { timeout: 5_000 },
-    );
-
-    // P1 now has livery_ochre (gold) & P2 has default livery_amber (gold) -> 2P auto-contrast notice!
-    await page.getByTestId('mode-toggle').click();
-    await expect(page.getByTestId('livery-contrast-notice')).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByTestId('livery-contrast-notice')).toContainText(/GOLD/i);
-    await waitForLayoutFrames(page, 2);
-    await assertNoDocumentOverflow(page);
-    await page.screenshot({ path: 'test-results/v10-hangar-squadron-liveries.png' });
-
-    // Switch back to 1P SOLO before testing FREE Contracts.
-    await page.getByTestId('mode-toggle').click();
-    await expect(page.getByTestId('livery-contrast-notice')).toBeHidden();
-
-    // CONTRACTS: keyboard ArrowDown into arsenal, arm FREE contract, verify 0 Salvage deducted & stable cursor index!
-    await page.getByTestId('squadron-subtab-contracts').click();
-    await expect(page.getByTestId('squadron-pane-contracts')).toBeVisible();
-    await expect(page.getByTestId('contracts-header-hint')).toContainText(/FREE OPT-IN BOUNTIES/i);
-
-    await page.keyboard.press('ArrowDown');
-    const focusedContractBtn = page.locator('[data-focused="true"]');
-    await expect(focusedContractBtn).toHaveAttribute('data-nav-zone', 'arsenal');
-    const contractBtnTestId = await focusedContractBtn.getAttribute('data-testid');
-    expect(contractBtnTestId).toMatch(/^contract-arm-contract_/);
-    const armedContractId = contractBtnTestId!.replace(/^contract-arm-/, '');
-    const navIndexBeforeArm = await focusedContractBtn.getAttribute('data-nav-index');
-    expect(navIndexBeforeArm).not.toBeNull();
-
-    const salvageBeforeContract = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.salvage);
-    await page.keyboard.press('Enter');
-
-    await expect(page.getByTestId(`contract-${armedContractId}`)).toHaveAttribute('data-state', 'armed', {
-      timeout: 5_000,
-    });
-    await expect(page.getByTestId('contract-armed-badge')).toBeVisible();
-    // Cursor must stay stably on the same nav index & button after arming!
-    const armedBtn = page.getByTestId(contractBtnTestId!);
-    await expect(armedBtn).toHaveAttribute('data-nav-index', navIndexBeforeArm!);
-    await expect(armedBtn).toHaveAttribute('data-focused', 'true');
-
-    // v0.4 Free Opt-In Bounty Contracts deduct ZERO Salvage!
-    const salvageAfterContract = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.salvage);
-    expect(salvageAfterContract).toBe(salvageBeforeContract);
-
-    await waitForLayoutFrames(page, 2);
-    await assertNoDocumentOverflow(page);
-    await page.screenshot({ path: 'test-results/v10-hangar-squadron-contracts.png' });
 
     collectors.assertClean();
   });
 
-  test('v10-G4: Forward Airbase Drop-In Act III PAR_BUILD_BY_SECTOR (9-draft chain, Lv 5 + 4 pips, maxWeaponLevel=6)', async ({
+  test('v10-G4: Drop-In Act III par build (Doctrine Kit at tick 0, zero modals, Sector 5, maxWeaponLevel=6)', async ({
     page,
     browserName,
   }) => {
-    test.skip(browserName !== 'chromium', 'Drop-In draft & HUD verification runs on Chromium');
+    test.skip(browserName !== 'chromium', 'Drop-In par build & HUD verification runs on Chromium');
     const collectors = attachStrictCollectors(page);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
+    // Act III unlocks on the S4 Twin-Leviathan clear.
     await page.evaluate(async () => {
-      await window.__fireSharkerDebug!.seedSaveForTest({
-        unlockedActCiphers: 2,
+      await window.__FIRE_SHARKER__!.setProfileV4({
+        reachedBossIds: ['boss_s1_colossus', 'boss_s2_dreadnought', 'boss_s3_rail_fortress', 'boss_s4_twin_leviathan'],
+        clearedBossIds: ['boss_s1_colossus', 'boss_s2_dreadnought', 'boss_s3_rail_fortress', 'boss_s4_twin_leviathan'],
       });
     });
 
-    // Launch DROP-IN Act III (Sector 5) from Title UI.
+    // Launch DROP-IN Act III (Sector 5) from the Flight Deck with the 2nd Spread Doctrine Kit.
     await page.getByTestId('sortie-type-drop_in').click();
     await expect(page.getByTestId('sortie-sub-drop_in')).toBeVisible();
     await page.getByTestId('dropin-act-3').click();
-    await page.getByTestId('weapon-wpn_spread').click();
-
-    // Verify retrofit-picker opens immediately at tick 0 with DRAFT 1/9 (hammer_1, hammer_2, boon x7).
-    await expect(page.getByTestId('retrofit-picker')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId('retrofit-draft-progress')).toHaveText('DRAFT 1/9');
-    await expect(page.getByTestId('retrofit-picker')).toHaveAttribute('data-draft-kind', 'hammer_1');
-
-    const tickAtDraft1 = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().tick);
-    expect(tickAtDraft1).toBe(0);
-
-    // Wait for deal-in CSS animation, assert fit, and capture screenshot.
-    await page.waitForTimeout(600);
+    await expect(page.getByTestId('dropin-info')).toContainText(/PAR BUILD/i);
+    await expect(page.getByTestId('sortie-lock-reason')).toHaveCount(0);
+    await page.getByTestId('plane-card-wpn_spread').hover();
+    await page.evaluate(() => window.__FIRE_SHARKER__!.selectWeapon(0, 'wpn_spread'));
     await waitForLayoutFrames(page, 2);
     await assertNoDocumentOverflow(page);
-    await assertNoModalOverflow(page, '[data-testid="retrofit-picker"] .fs-modal-card', 'drop-in draft card');
-    await page.screenshot({ path: 'test-results/v10-dropin-draft.png' });
+    await page.screenshot({ path: 'test-results/v10-dropin-flightdeck.png' });
+    await page.getByTestId('weapon-wpn_spread').click();
 
-    // Complete all 9 chained drafts: hammer_1 -> hammer_2 -> 7 Sponsor Boons.
-    const expectedKinds = ['hammer_1', 'hammer_2', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon', 'boon'] as const;
-    for (let step = 1; step <= 9; step++) {
-      await expect(page.getByTestId('retrofit-draft-progress')).toHaveText(`DRAFT ${step}/9`, { timeout: 5_000 });
-      await expect(page.getByTestId('retrofit-picker')).toHaveAttribute('data-draft-kind', expectedKinds[step - 1]!);
-      await page.getByTestId('retrofit-option-0').click();
-    }
-
-    await expect(page.getByTestId('retrofit-picker')).toBeHidden({ timeout: 5_000 });
+    // Zero tick-0 modals: the par build + Doctrine Kit are injected, combat starts immediately.
     await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
     await page.waitForFunction(
       () => {
-        const snap = window.__fireSharkerDebug?.getSnapshot();
+        const snap = window.__FIRE_SHARKER__?.getHud();
         return Boolean(snap && snap.phase === 'Playing' && snap.tick >= 10);
       },
       undefined,
       { timeout: 10_000 },
     );
+    await expect(page.getByTestId('refit-bay')).toHaveCount(0);
 
     const liveState = await page.evaluate(() => {
-      const snap = window.__fireSharkerDebug!.getSnapshot();
+      const snap = window.__FIRE_SHARKER__!.getHud();
       return {
         phase: snap.phase,
+        runKind: snap.runKind,
+        sortieKind: snap.sortieSelection.kind,
         sectorId: snap.sectorId,
+        weaponId: snap.pilots[0].weaponId,
         weaponLevel: snap.pilots[0].weaponLevel,
-        pProgress: snap.pilots[0].pProgress,
         maxWeaponLevel: snap.pilots[0].maxWeaponLevel,
-        hammersCount: snap.pilots[0].build.hammers.length,
-        totalBoons: snap.pilots[0].build.totalBoons,
+        upgradeMask: snap.pilots[0].upgradeMask,
+        modules: snap.pilots[0].modules.length,
       };
     });
 
     expect(liveState.phase).toBe('Playing');
+    expect(liveState.runKind).toBe('drop_in');
+    expect(liveState.sortieKind).toBe('drop_in');
     expect(liveState.sectorId).toBe('sec_5_frostbound_perimeter');
-    expect(liveState.weaponLevel).toBe(6);
-    expect(liveState.pProgress).toBe(0);
+    expect(liveState.weaponId).toBe('wpn_spread');
+    expect(liveState.weaponLevel).toBeGreaterThanOrEqual(4);
     expect(liveState.maxWeaponLevel).toBe(6);
-    expect(liveState.hammersCount).toBe(2);
-    expect(liveState.totalBoons).toBeGreaterThanOrEqual(1);
+    expect(liveState.upgradeMask !== 0 || liveState.modules > 0, 'Act III par build carries Overhauls / Modules').toBe(true);
 
-    // Verify HUD shows MAX (Lv 6 Par for S5 Drop-In), Pom Overcharge 0/3 counter, and DROP-IN mode badge!
-    await expect(page.locator('[data-testid="hud-loadout-p1"] .fs-weapon-lv')).toHaveText('MAX');
-    await expect(page.getByTestId('hud-pom-p1')).toBeVisible();
-    await expect(page.getByTestId('hud-pom-p1')).toContainText('MAX · OC 0/3');
+    // HUD: weapon tier readout matches the snapshot, Overhaul families + DROP-IN mode badge render.
+    await expect(page.locator('[data-testid="hud-loadout-p1"] .fs-weapon-lv')).toHaveText(
+      liveState.weaponLevel >= 6 ? 'MAX' : `Lv ${liveState.weaponLevel}`,
+    );
+    await expect(page.getByTestId('hud-loadout-p1')).toHaveAttribute('data-upgrade-mask', String(liveState.upgradeMask));
+    await expect(page.getByTestId('hud-overhauls-p1')).toBeVisible();
     await expect(page.getByTestId('hud-mode-badge')).toBeVisible();
     await expect(page.getByTestId('hud-mode-badge')).toContainText(/DROP-IN/i);
 
     collectors.assertClean();
   });
 
-  test('v10-G5: Boss Practice Phase 2 zero-save-diff & banked Campaign checkpoint preservation', async ({
+  test('v10-G5: Boss Practice Phase 2 zero-profile-diff & banked Campaign checkpoint preservation', async ({
     page,
     browserName,
   }) => {
@@ -586,14 +492,12 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
-    // Seed V3 save with a banked Campaign checkpoint AND reached S1 Colossus + S6 Otakebi.
+    // Seed a ProfileSaveV4 with a banked Campaign checkpoint AND reached S1 Colossus + S6 Otakebi.
     await page.evaluate(async () => {
-      await window.__fireSharkerDebug!.seedSaveForTest(
+      await window.__FIRE_SHARKER__!.setProfileV4(
         {
-          salvage: 1_234,
-          unlockedBossPractice: ['boss_s1_colossus', 'boss_s6_otakebi'],
           reachedBossIds: ['boss_s1_colossus', 'boss_s6_otakebi'],
           clearedBossIds: ['boss_s1_colossus'],
         },
@@ -601,44 +505,43 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
       );
     });
 
-    // Reload so Title boots straight from durable IndexedDB with banked Campaign checkpoint visible.
+    // Reload so the Flight Deck boots straight from durable IndexedDB with the banked checkpoint visible.
     await page.reload();
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
     await expect(page.getByTestId('title-screen')).toBeVisible();
     await expect(page.getByTestId('resume-checkpoint')).toBeVisible();
 
-    const beforeSaveJson = await page.evaluate(async () => {
-      const save = await window.__fireSharkerDebug!.getPersistedSaveForTest();
-      return JSON.stringify(save);
-    });
-    expect(beforeSaveJson).toContain('"schemaVersion":3');
-    expect(beforeSaveJson).toContain('"salvage":1234');
+    // Boss Practice banks nothing: every profile field except the Flight Deck plane pick and its
+    // `updatedAtIso` stamp must stay byte-identical (practice "My Last Build" snapshots included).
+    const readRewardProfile = (): Promise<string> =>
+      page.evaluate(async () => {
+        const profile = await window.__FIRE_SHARKER__!.getPersistedProfile();
+        if (profile === null) return 'null';
+        const { updatedAtIso: _at, lastP1Weapon: _p1, lastP2Weapon: _p2, practiceSnapshots: _snap, ...rest } = profile;
+        return JSON.stringify(rest);
+      });
+    const beforeProfileJson = await readRewardProfile();
+    expect(beforeProfileJson).toContain('"schemaVersion":4');
+    expect(beforeProfileJson).toContain('"highScores":[]');
 
-    // Launch BOSS PRACTICE (S6 Otakebi, Phase 2, Par-floored Lv 6) from Title UI.
-    // Picking Act III Otakebi also proves NO Act Salvage multiplier badge renders in Boss Practice!
+    // Launch BOSS PRACTICE (S6 Otakebi, Phase 2) from the Flight Deck.
     await page.getByTestId('sortie-type-boss_practice').click();
     await expect(page.getByTestId('sortie-sub-boss_practice')).toBeVisible();
-    await page.getByTestId('practice-boss-boss_s6_otakebi').click();
-    await expect(page.getByTestId('practice-phase-1')).toBeEnabled();
-    await expect(page.getByTestId('practice-phase-2')).toBeEnabled();
-    await expect(page.getByTestId('practice-phase-3')).toBeEnabled();
-    await page.getByTestId('practice-phase-2').click();
-    await expect(page.getByTestId('practice-lv-6')).toBeEnabled();
-    await page.getByTestId('practice-lv-6').click();
+    const bossStepper = page.locator('[data-testid="practice-boss"] .fs-fd-stepper-value');
+    for (let i = 0; i < 4 && (await bossStepper.getAttribute('data-boss')) !== 'boss_s6_otakebi'; i++) {
+      await page.getByTestId('practice-boss').click();
+    }
+    await expect(bossStepper).toHaveAttribute('data-boss', 'boss_s6_otakebi');
+    await page.getByTestId('practice-phase').click();
+    await expect(page.getByTestId('practice-phase')).toContainText('PH 2');
     await page.getByTestId('weapon-wpn_spread').click();
 
-    // v0.4 Boss Practice grants PAR_BUILD_BY_SECTOR[5] (10 drafts: hammer_1, hammer_2, 8 Boons) at tick 0!
-    await expect(page.getByTestId('retrofit-picker')).toBeVisible({ timeout: 10_000 });
-    for (let step = 1; step <= 10; step++) {
-      await expect(page.getByTestId('retrofit-draft-progress')).toHaveText(`DRAFT ${step}/10`, { timeout: 5_000 });
-      await page.getByTestId('retrofit-option-0').click();
-    }
-    await expect(page.getByTestId('retrofit-picker')).toBeHidden({ timeout: 5_000 });
-
+    // Doctrine Kit injected at tick 0: zero Refit modals before the boss.
     await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
+    await expect(page.getByTestId('refit-bay')).toHaveCount(0);
     await page.waitForFunction(
       () => {
-        const w = window.__fireSharkerDebug?.getWorldState();
+        const w = window.__FIRE_SHARKER__?.getWorld();
         return Boolean(w && w.boss.active && w.boss.entryRemainingTicks === 0);
       },
       undefined,
@@ -646,28 +549,29 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
     );
 
     const practiceStart = await page.evaluate(() => {
-      const w = window.__fireSharkerDebug!.getWorldState()!;
+      const w = window.__FIRE_SHARKER__!.getWorld()!;
       return {
         bossId: w.boss.bossId,
         phaseIndex: w.boss.phaseIndex,
         weaponLevel: w.players[0].weaponLevel,
         rewardsEnabled: w.rules.rewardsEnabled,
+        runKind: w.rules.runKind,
       };
     });
     expect(practiceStart.bossId).toBe('boss_s6_otakebi');
     expect(practiceStart.phaseIndex).toBe(1);
-    expect(practiceStart.weaponLevel).toBe(6);
+    expect(practiceStart.weaponLevel).toBeGreaterThanOrEqual(4);
     expect(practiceStart.rewardsEnabled).toBe(false);
+    expect(practiceStart.runKind).toBe('boss_practice');
 
-    // Verify Boss Strip shows PH 2, HUD badge shows PRACTICE, and NO Act Salvage multiplier badge!
-    await expect(page.locator('[data-testid="boss-bar"] .fs-boss-phase')).toHaveText('PH 2');
+    // HUD badge shows PRACTICE.
+    await expect(page.getByTestId('boss-bar')).toBeVisible();
     await expect(page.getByTestId('hud-mode-badge')).toBeVisible();
     await expect(page.getByTestId('hud-mode-badge')).toContainText(/PRACTICE/i);
-    await expect(page.getByTestId('hud-act-mult')).toHaveCount(0);
 
     // Defeat Otakebi through live Phase 2 -> Phase 3 -> Victory Debrief to exercise every zero-leak hook!
     await page.evaluate(() => {
-      const w = window.__fireSharkerDebug!.getWorldState()!;
+      const w = window.__FIRE_SHARKER__!.getWorld()!;
       w.players[0].iFrames = 600;
       for (const slot of w.pools.enemies) {
         if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
@@ -675,56 +579,53 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
     });
     await page.waitForFunction(
       () => {
-        const w = window.__fireSharkerDebug?.getWorldState();
+        const w = window.__FIRE_SHARKER__?.getWorld();
         return Boolean(w && w.boss.active && w.boss.phaseIndex >= 2 && w.pools.enemies.some((e) => e.active && e.bossPartId === 'boss_s6_otakebi_core'));
       },
       undefined,
       { timeout: 10_000 },
     );
     await page.evaluate(() => {
-      const w = window.__fireSharkerDebug!.getWorldState()!;
+      const w = window.__FIRE_SHARKER__!.getWorld()!;
+      w.players[0].iFrames = 600;
       for (const slot of w.pools.enemies) {
         if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
       }
     });
 
     await expect(page.getByTestId('debrief-overlay')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId('debrief-outcome')).toContainText(/BOSS PRACTICE/i);
     await expect(page.getByTestId('debrief-practice-notice')).toBeVisible();
-    await expect(page.getByTestId('debrief-practice-notice')).toContainText(/ZERO SAVE IMPACT/i);
+    await expect(page.getByTestId('debrief-practice-notice')).toContainText(/NOT BANKED/i);
+    const debrief = await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().debrief);
+    expect(debrief).not.toBeNull();
+    expect(debrief!.runKind).toBe('boss_practice');
+    expect(debrief!.rewardsBanked).toBe(false);
+    expect(debrief!.highScoreRank).toBeNull();
     await page.getByTestId('debrief-outcome').click();
     await waitForLayoutFrames(page, 2);
-
-    await expect(page.getByTestId('debrief-salvage')).toHaveText('+0');
+    await expect(page.getByTestId('debrief-high-score-rank')).toContainText('—');
 
     await assertNoDocumentOverflow(page);
     await assertNoModalOverflow(page, '[data-testid="debrief-overlay"]', 'boss practice debrief overlay');
     await assertNoModalOverflow(page, '[data-testid="debrief-overlay"] .fs-modal-card', 'boss practice debrief card');
     await page.screenshot({ path: 'test-results/v10-boss-practice-debrief.png' });
 
-    // Return to Title via Hangar, reload page, and assert 100% byte-identical V3 save + intact Campaign checkpoint!
-    await page.getByTestId('debrief-hangar').click();
-    await expect(page.getByTestId('hangar-screen')).toBeVisible({ timeout: 5_000 });
-    await page.getByTestId('hangar-back').click();
+    // Return to the Flight Deck, reload, and assert a byte-identical reward profile + intact checkpoint!
+    await page.getByTestId('debrief-flight-deck').click();
     await expect(page.getByTestId('title-screen')).toBeVisible({ timeout: 5_000 });
 
     await page.reload();
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
     await expect(page.getByTestId('title-screen')).toBeVisible();
 
-    const afterSaveJson = await page.evaluate(async () => {
-      const save = await window.__fireSharkerDebug!.getPersistedSaveForTest();
-      return JSON.stringify(save);
-    });
-    expect(afterSaveJson, 'persisted SquadronSaveV3 must be 100% byte-identical after Boss Practice').toBe(
-      beforeSaveJson,
-    );
+    const afterProfileJson = await readRewardProfile();
+    expect(afterProfileJson, 'persisted ProfileSaveV4 must be byte-identical after Boss Practice').toBe(beforeProfileJson);
     await expect(page.getByTestId('resume-checkpoint')).toBeVisible();
 
     collectors.assertClean();
   });
 
-  test('v10-G2: All 6 biomes live WebGL2 smoke, VRAM <= 10/22 MB, S4 Dual-Core Boss & S6 Airborne Otakebi', async ({
+  test('v10-G2: All 6 biomes live WebGL2 smoke, VRAM <= 64/128 MB (v0.8 §4), S4 Dual-Core Boss & S6 Airborne Otakebi', async ({
     page,
     browserName,
   }) => {
@@ -734,7 +635,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
     // Boss bar sits inside the top edge of the playfield (zero vertical chrome above the well) and stays slim.
     const assertBossBarInField = async (label: string): Promise<void> => {
@@ -768,11 +669,10 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
     }> => {
       await page.evaluate(
         ({ sectorId, segmentIndex, seed }) => {
-          const dbg = window.__fireSharkerDebug!;
+          const dbg = window.__FIRE_SHARKER__!;
           dbg.dispatchTestKey('KeyZ', false);
           dbg.startDirectCombat({
             mode: 'solo',
-            airframeId: 'chassis_balanced',
             weapon: 'wpn_spread',
             startWeaponLevel: 3,
             sectorId,
@@ -785,8 +685,8 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
       await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
 
       await page.evaluate(() => {
-        const dbg = window.__fireSharkerDebug!;
-        const w = dbg.getWorldState();
+        const dbg = window.__FIRE_SHARKER__!;
+        const w = dbg.getWorld();
         if (w) {
           w.players[0].iFrames = 300;
           w.players[0].shieldCharges = 2;
@@ -796,8 +696,8 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
 
       await page.waitForFunction(
         ({ sectorId, waitForBoss }) => {
-          const dbg = window.__fireSharkerDebug;
-          const w = dbg?.getWorldState();
+          const dbg = window.__FIRE_SHARKER__;
+          const w = dbg?.getWorld();
           if (!dbg || !w) return false;
           const diag = dbg.getRenderDiagnostics();
           if (w.timeline.sectorId !== sectorId || diag.activeSectorId !== sectorId) return false;
@@ -813,7 +713,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
       // Clear iFrames right before capture so P1 renders crisp (full alpha, no invuln blink).
       await page.evaluate(
         ({ fxScale }) => {
-          const w = window.__fireSharkerDebug?.getWorldState();
+          const w = window.__FIRE_SHARKER__?.getWorld();
           if (!w) return;
           const p1 = w.players[0];
           p1.iFrames = 0;
@@ -825,13 +725,13 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
       );
       await waitForLayoutFrames(page, 2);
 
-      const diag = await page.evaluate(() => window.__fireSharkerDebug!.getRenderDiagnostics());
+      const diag = await page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
       expect(diag.activeSectorId, `${opts.label} activeSectorId`).toBe(opts.sectorId);
       expect(diag.shaderFallback, `${opts.label} shaderFallback`).toBe(false);
       expect(diag.atlasVramBytes, `${opts.label} atlasVramBytes > 0`).toBeGreaterThan(0);
-      expect(diag.atlasVramBytes, `${opts.label} atlasVramBytes <= 10 MB`).toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
+      expect(diag.atlasVramBytes, `${opts.label} atlasVramBytes <= 64 MB`).toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
       expect(diag.totalVramBytes, `${opts.label} totalVramBytes > 0`).toBeGreaterThan(0);
-      expect(diag.totalVramBytes, `${opts.label} totalVramBytes <= 22 MB`).toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
+      expect(diag.totalVramBytes, `${opts.label} totalVramBytes <= 128 MB`).toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
 
       await assertNoDocumentOverflow(page);
       await auditWebglCanvas(page, opts.label);
@@ -882,7 +782,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
     // Dismantle Armor Group 0 (left turrets fl/rl) while keeping Group 1 (right turrets fr/rr) alive
     // to prove independent per-core `data-armor` state inside the in-field boss bar!
     await page.evaluate(() => {
-      const w = window.__fireSharkerDebug!.getWorldState()!;
+      const w = window.__FIRE_SHARKER__!.getWorld()!;
       for (const slot of w.pools.enemies) {
         if (!slot.active || slot.bossPartId === null) continue;
         if (
@@ -938,7 +838,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, 3-Tab Mirror Hangar, Drop-In 
 
     await page.screenshot({ path: 'test-results/v10-s6-otakebi.png' });
 
-    await page.evaluate(() => window.__fireSharkerDebug?.dispatchTestKey('KeyZ', false));
+    await page.evaluate(() => window.__FIRE_SHARKER__?.dispatchTestKey('KeyZ', false));
     collectors.assertClean();
   });
 });

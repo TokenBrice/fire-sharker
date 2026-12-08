@@ -60,7 +60,7 @@ const C4_EYE_COVER_RAMP: MaterialRamp = [0x121510, 0x1f241a, 0x2f3626, 0x434c36,
 const C4_WELL_RAMP: MaterialRamp = [0x0b0d09, 0x161a12, 0x23291c, 0x343c2a, 0x4a5440];
 /** Gun-train gunmetal frame (H ~200°, S <= 0.30). */
 const C4_GUNMETAL: MaterialRamp = [0x141a1e, 0x232c31, 0x37444a, 0x526269, 0x768a91, 0xa4b6bc];
-/** Gun-train bright emerald armour livery. */
+/** Gun-train bright emerald armour paint. */
 const C4_CAR_EMERALD: MaterialRamp = [0x0a3a1a, 0x10652b, 0x1a9a40, 0x2ed05c, 0x7cf29a, 0xc8ffd4];
 /** Deep teal gun housing. */
 const C4_CAR_TEAL: MaterialRamp = [0x062a2c, 0x0c4a4c, 0x137073, 0x1f9a9c, 0x4cc8c8];
@@ -574,7 +574,7 @@ function bakeSplitHulk(includeNormals: boolean): BakedSprite2x {
   ];
   px.shadePoly(halfL, CHAR_RAMP, { baseHeight: 0.62, specPower: 10, camberX: 0.5, camberY: 0.3 });
   px.shadePoly(halfR, CHAR_RAMP, { baseHeight: 0.62, specPower: 10, camberX: 0.5, camberY: 0.3 });
-  // Scorched olive livery remnants + louver ghosts along the outer flanks
+  // Scorched olive paint remnants + louver ghosts along the outer flanks
   const remnant: MaterialRamp = [B.charDeep, C4_OLIVE_HULL[0]!, C4_OLIVE_HULL[1]!, C4_OLIVE_HULL[2]!];
   px.bevelPlate(12, 40, 22, 120, remnant, 2, 0.72, 10);
   px.bevelPlate(138, 40, 22, 120, remnant, 2, 0.72, 10);

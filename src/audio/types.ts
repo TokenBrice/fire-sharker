@@ -52,7 +52,6 @@ export type AudioSimEventType =
   | 'boss_attack_cue'
   | 'boon_picked'
   | 'hammer_picked'
-  | 'pom_overcharge'
   | 'boss_enrage'
   | 'boss_wind_cue'
   | 'player_chilled'
@@ -87,7 +86,7 @@ export interface AudioSimEvent {
    * 'backdraft' | 'buckshot' | 'rail_pierce' | 'wildfire_arc'`; `wingman_fired` → `'flank_turrets' |
    * 'micro_missile' | 'point_defense'`; `boss_attack_cue` → `'beam_charge' | 'beam_fire' |
    * 'shutter_clang' | 'mine_deploy'`; `avionics_activated` → `'afterburner' | 'drone_focus'`;
-   * `bomb_detonated` → `'salvage_emp' | 'napalm_barrage'`; `weapon_level_up` → `'level' | 'max'`;
+   * `bomb_detonated` → `'score_emp' | 'napalm_barrage' | 'standard'`; `weapon_level_up` → `'level' | 'max'`;
    * `power_pickup` → `'substep' | 'substep_near' | 'surplus'`; `aoe_pulse` → `'inferno_blast' |
    * 'volt_blast' | 'breach_blast' | 'buckshot_blast'`.
    */
@@ -220,7 +219,7 @@ export type SfxId =
   | 'avio_drone_focus'
   | 'bomb_launch'
   | 'bomb_detonate'
-  | 'bomb_salvage_emp'
+  | 'bomb_score_emp'
   | 'bomb_napalm_barrage'
   | 'deathbomb_save'
   | 'shield_shatter'
@@ -282,18 +281,12 @@ export type SfxId =
   | 'retrofit_select'
   | 'boon_picked'
   | 'hammer_picked'
-  | 'pom_overcharge'
-  | 'mirror_upgrade'
   | 'sector_clear'
   | 'ui_nav'
   | 'ui_confirm'
   | 'ui_cancel'
   | 'ui_error'
-  | 'ui_craft'
-  | 'ui_blueprint_unlock'
-  | 'ui_rank_up'
-  | 'ui_threat_select'
-  | 'ui_contract_complete';
+  | 'ui_threat_select';
 
 export type SfxCategory =
   | 'shot'

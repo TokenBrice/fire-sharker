@@ -1,8 +1,8 @@
-// Fire Sharker v0.5 — weapon & evolution content tables.
+// Fire Sharker v0.5 — weapon content tables.
 // Units: *Fx = Q24.8 (256 = 1 px) · *Sub = SubHp ×100 · *Bps = 10_000 = 1.00× · *Ang = Angle1024 · ticks @ 60 Hz.
 // Emitted DPS = Σ(damageSub × count) × (60 / cooldownTicks) SubHp/s; ÷100 for HP/s.
 
-import type { EvolutionDef, EvolutionId, WeaponDef, WeaponId } from './types';
+import type { WeaponDef, WeaponId } from './types';
 
 export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
   // Emerald Prism Laser — hollow-rail super-cannon (20 shots/s, cd=3, 14 px/t, 600 % 3 === 0).
@@ -374,79 +374,5 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
     hardRangeCapFx: 0,
     hitCapacitorGauge: 0,
     tags: ['wpn_flamer'],
-  },
-};
-
-export const EVOLUTIONS: Readonly<Record<EvolutionId, EvolutionDef>> = {
-  /** Playable — plumes break destructible ordnance. */
-  evol_flame_backdraft: {
-    id: 'evol_flame_backdraft',
-    baseWeaponId: 'wpn_flame',
-    techTier: 1,
-    salvageCost: 120,
-    blueprintId: null,
-    singleTargetBps: 10_000,
-    behaviors: [{ kind: 'ordnance_breaker' }],
-    tags: ['evol_flame_backdraft'],
-  },
-
-  /** Plumes ignite: 18/24/36/48/60/72 HP/s for 3 s; −10% direct damage. */
-  evol_flame_napalm: {
-    id: 'evol_flame_napalm',
-    baseWeaponId: 'wpn_flame',
-    techTier: 2,
-    salvageCost: 180,
-    blueprintId: 'bp_evol_flame_napalm',
-    singleTargetBps: 9_000,
-    behaviors: [{ kind: 'burn', dpsSub: 1_800, dpsSubByLevel: [1_800, 2_400, 3_600, 4_800, 6_000, 7_200], durationTicks: 180 }],
-    tags: ['evol_flame_napalm'],
-  },
-
-  /** Playable — pellets burst into 3 shrapnel (33.75° cone) at 4% delivered hit each (<= 12% total); -5% direct. */
-  evol_spread_flak: {
-    id: 'evol_spread_flak',
-    baseWeaponId: 'wpn_spread',
-    techTier: 1,
-    salvageCost: 120,
-    blueprintId: null,
-    singleTargetBps: 9_500,
-    behaviors: [{ kind: 'shrapnel', count: 3, spreadAng: 96, damageBps: 400 }],
-    tags: ['evol_spread_flak'],
-  },
-
-  /** Pellets splash (16 px) for 20% to neighbours; +5% single-target. */
-  evol_spread_buckshot: {
-    id: 'evol_spread_buckshot',
-    baseWeaponId: 'wpn_spread',
-    techTier: 2,
-    salvageCost: 180,
-    blueprintId: 'bp_evol_spread_buckshot',
-    singleTargetBps: 10_500,
-    behaviors: [{ kind: 'splash', radiusFx: 4_096, splashBps: 2_000 }],
-    tags: ['evol_spread_buckshot'],
-  },
-
-  /** Tech tier 1 — bolts pierce 2 extra targets at 12% post-pierce damage (<= 24% cumulative); −5% direct. */
-  evol_beam_pierce: {
-    id: 'evol_beam_pierce',
-    baseWeaponId: 'wpn_beam',
-    techTier: 1,
-    salvageCost: 140,
-    blueprintId: null,
-    singleTargetBps: 9_500,
-    behaviors: [{ kind: 'pierce', extraTargets: 2, extraPierceDamageBps: 1_200 }],
-    tags: ['evol_beam_pierce'],
-  },
-
-  /** Hits arc to 2 chain targets within 56 px for 6% each (<= 12% cumulative per shot); −5% direct damage. */
-  evol_beam_arc: {
-    id: 'evol_beam_arc',
-    baseWeaponId: 'wpn_beam',
-    techTier: 2,
-    salvageCost: 180,
-    blueprintId: 'bp_evol_beam_arc',
-    singleTargetBps: 9_500,
-    behaviors: [{ kind: 'arc', chainTargets: 2, chainRangeFx: 14_336, chainBps: 600 }],
-    tags: ['evol_beam_arc'],
   },
 };

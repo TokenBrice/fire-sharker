@@ -1,7 +1,7 @@
 /**
  * Isolated deterministic PRNG (Mulberry32) with SplitMix32-style seed mixing.
  * Every consumer (sim, loot, vfx) derives its own stream via a distinct salt so
- * earlier player timing can never shift unrelated wave variants or Retrofit pools.
+ * earlier player timing can never shift unrelated wave variants or Refit Bay offers.
  */
 import type { Angle1024 } from './fixed';
 import { divFloor } from './fixed';

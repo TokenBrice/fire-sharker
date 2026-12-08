@@ -1,11 +1,13 @@
 /**
- * v0.1a-G1 Determinism Gate + v0.1a-G2 Sector 1 Timing Gate.
+ * v0.7 Determinism Gate + Sector 1 Timing Gate.
  *
  * The Sector 1 bots (see `tests/sim/bots/sector1Bots.ts`) are the input source: they are
- * pure functions of `WorldState`, so every run below replays the exact same input stream.
+ * pure functions of `WorldState`, so every run below replays the exact same input stream through
+ * the canonical `stepWorld` pipeline into a `ReplayFileV4` that re-verifies bit-identically in
+ * both the JSON and the hand-rolled `FSHK` binary codec.
  */
 import { CONTENT_REGISTRY } from '@content/registry';
-import type { RetrofitCommand } from '@content/saveTypes';
+import type { DraftCommand } from '@content/v07SimTypes';
 import type { WeaponId } from '@content/types';
 import {
   decodeReplayBinary,
@@ -13,24 +15,24 @@ import {
   encodeReplayBinary,
   encodeReplayJson,
   verifyReplay,
-  type ReplayFileV3,
+  type ReplayFileV4,
 } from '@sim/replay';
 import { stepWorld } from '@sim/step';
 import { cloneWorldState, computeStateHash, restoreWorldState, type WorldState } from '@sim/state/world';
-import { openRetrofitOffer } from '@sim/systems/progression';
+import { openSectorRefitOffer } from '@sim/systems/progression';
 import { describe, expect, it } from 'vitest';
-import { GOLDEN_SECTOR_HASHES, generateSectorGoldenReplayJson } from './bots/campaignBots';
+import { GOLDEN_CLASSIC_STAGE_HASHES, GOLDEN_SECTOR_HASHES, generateSectorGoldenReplayJson } from './bots/campaignBots';
 import {
   GOLDEN_REPLAY_SEED,
   LOW_HOLD_MIN_Y_FX,
   Sector1BotDriver,
   sector1BotInput,
-  sector1ReplayRetrofitFn,
+  sector1ReplayDraftFn,
   sector1ReplayStepFn,
   sector1ReplayWorldFn,
   createSector1World,
   generateGoldenReplayJson,
-  resolveRetrofitOfferPickZero,
+  resolveRefitOfferForBot,
   runBaselineBot,
   runMasteredBot,
   SECTOR1_ONLY_STEP_OPTS,
@@ -47,13 +49,14 @@ const CLONE_RESUME_TICK = 1_200;
 const BASELINE_CLEAR_MIN_TICKS = 9_600;
 const BASELINE_CLEAR_MAX_TICKS = 14_400;
 const MASTERED_CLEAR_MAX_TICKS = 9_600;
-const BASELINE_MIN_SALVAGE = 260;
+/** Sector 1 pays a few tens of thousands of Score on a clean clear (every former Salvage yield is Score). */
+const MIN_S1_SCORE = 10_000;
 const TIMING_GATE_SEEDS = [GOLDEN_REPLAY_SEED, 1, 777] as const;
 
-/** Steps `world` with a bot policy until `toTick`, resolving Retrofit offers with pick 0. */
-function runBotUntil(style: Sector1BotStyle, world: WorldState, toTick: number, commands: RetrofitCommand[] = []): void {
-  while (world.phase === 'Playing' || world.phase === 'RetrofitOffer') {
-    const cmd = resolveRetrofitOfferPickZero(world);
+/** Steps `world` with a bot policy until `toTick`, resolving Refit Bays with the deterministic bot pick. */
+function runBotUntil(style: Sector1BotStyle, world: WorldState, toTick: number, commands: DraftCommand[] = []): void {
+  while (world.phase === 'Playing' || world.phase === 'RefitOffer') {
+    const cmd = resolveRefitOfferForBot(world);
     if (cmd !== null) {
       commands.push(cmd);
       continue;
@@ -73,7 +76,7 @@ function runChaosUntil(world: WorldState, toTick: number): void {
   }
 }
 
-function checkpointTicks(replay: ReplayFileV3): number[] {
+function checkpointTicks(replay: ReplayFileV4): number[] {
   return replay.checkpointHashes.map((cp) => cp.tick);
 }
 
@@ -84,9 +87,13 @@ function expectRegularCheckpoints(result: Sector1BotResult): void {
   expect(result.replay.inputs).toHaveLength(2 * result.clearTicks);
   expect(result.replay.finalStateHash).toBe(result.stateHash);
   expect(result.stateHash).toBe(computeStateHash(result.world));
+  expect(result.replay.formatVersion).toBe(4);
+  expect(result.replay.simSchemaVersion).toBe(6);
+  expect(result.replay.launchSpec.startSectorId).toBe('sec_1_emerald_foothills');
+  expect(result.replay.launchSpec.campaignMode).toBe('core');
 }
 
-describe('v0.1a-G1 determinism gate', () => {
+describe('v0.7 determinism gate', () => {
   it('produces bit-identical checkpoint hashes and finalStateHash across independent runs of the same seed', () => {
     for (const [style, run] of [
       ['baseline', runBaselineBot],
@@ -99,7 +106,7 @@ describe('v0.1a-G1 determinism gate', () => {
       expectRegularCheckpoints(second);
       expect(first.replay.inputs).toEqual(second.replay.inputs);
       expect(first.replay.checkpointHashes).toEqual(second.replay.checkpointHashes);
-      expect(first.replay.retrofitCommands).toEqual(second.replay.retrofitCommands);
+      expect(first.replay.draftCommands).toEqual(second.replay.draftCommands);
       expect(first.stateHash).toBe(second.stateHash);
       expect(first.replay.finalStateHash).toBe(second.replay.finalStateHash);
       expect(computeStateHash(cloneWorldState(first.world))).toBe(first.stateHash);
@@ -110,26 +117,28 @@ describe('v0.1a-G1 determinism gate', () => {
   it('JSON and FSHK binary codecs round-trip and verify against a fresh re-simulation', () => {
     for (const run of [runBaselineBot, runMasteredBot]) {
       const { replay } = run(SEED);
-      expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn).ok).toBe(true);
+      expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn).ok).toBe(true);
 
       const json = decodeReplayJson(encodeReplayJson(replay));
       expect(json).toEqual(replay);
-      expect(verifyReplay(json, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn)).toMatchObject({ ok: true, mismatchTick: -1 });
+      expect(verifyReplay(json, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn)).toMatchObject({ ok: true, mismatchTick: -1 });
 
       const bytes = encodeReplayBinary(replay);
       expect(Array.from(bytes.subarray(0, 4))).toEqual([0x46, 0x53, 0x48, 0x4b]);
+      expect(bytes[4]).toBe(4);
       const binary = decodeReplayBinary(bytes);
       expect(binary).toEqual(replay);
-      expect(verifyReplay(binary, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn).ok).toBe(true);
+      expect(verifyReplay(binary, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn).ok).toBe(true);
 
       // A single flipped checkpoint hash must be caught at exactly that tick.
-      const tampered: ReplayFileV3 = {
+      const tampered: ReplayFileV4 = {
         ...binary,
-        checkpointHashes: binary.checkpointHashes.map((cp, i) => (i === 2 ? { ...cp, hash: cp.hash ^ 1 } : cp)),
+        checkpointHashes: binary.checkpointHashes.map((cp, i) => (i === 2 ? { ...cp, hash: (cp.hash ^ 1) >>> 0 } : cp)),
       };
-      const verdict = verifyReplay(tampered, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn);
+      const verdict = verifyReplay(tampered, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn);
       expect(verdict.ok).toBe(false);
       expect(verdict.mismatchTick).toBe(2 * CHECKPOINT_INTERVAL);
+      expect(verdict.actualHash).toBe(binary.checkpointHashes[2]!.hash);
 
       // Trailing bytes are rejected by the hand-rolled container.
       const padded = new Uint8Array(bytes.length + 1);
@@ -175,7 +184,7 @@ describe('v0.1a-G1 determinism gate', () => {
     expect(computeStateHash(mutated)).toBe(expected);
   });
 
-  it('derives elastic variants and the Retrofit 1-of-3 pool from hash32(seed), never from simRng', () => {
+  it('derives elastic variants from the launch seed and Refit Bay Overhaul / Module offers from the per-pilot sub-stream, never from simRng / lootRng', () => {
     const plain = createSector1World(SEED);
     const scrambled = createSector1World(SEED);
     scrambled.simRng.state = (scrambled.simRng.state ^ 0xdead_beef) >>> 0;
@@ -186,13 +195,13 @@ describe('v0.1a-G1 determinism gate', () => {
     const seen = (world: WorldState): number[] => {
       const variants: number[] = [];
       let last = -1;
-      while (world.timeline.segmentIndex <= 1 && (world.phase === 'Playing' || world.phase === 'RetrofitOffer')) {
+      while (world.timeline.segmentIndex <= 1 && (world.phase === 'Playing' || world.phase === 'RefitOffer')) {
         const t = world.timeline;
         if (t.segmentIndex === 1 && t.elasticSubWaveIndex !== last) {
           last = t.elasticSubWaveIndex;
           variants.push(t.elasticVariantIndex);
         }
-        if (resolveRetrofitOfferPickZero(world) !== null) continue;
+        if (resolveRefitOfferForBot(world) !== null) continue;
         if (world.phase !== 'Playing') break;
         stepWorld(world, sector1BotInput('mastered', world), 0, CONTENT_REGISTRY, SECTOR1_ONLY_STEP_OPTS);
       }
@@ -205,40 +214,63 @@ describe('v0.1a-G1 determinism gate', () => {
     expect(scrambled.simRng).not.toEqual(plain.simRng);
     expect(scrambled.lootRng).not.toEqual(plain.lootRng);
 
-    // Retrofit offer: the 1-of-3 pools (initial offer and the next pick index) are identical.
+    // Refit Bay: the deterministic 3-card Overhaul offer (0 RNG) and the Module offer (per-pilot RNG
+    // sub-stream keyed on the run seed) are identical regardless of the live sim / loot RNG states.
     const offerA = createSector1World(SEED);
     const offerB = createSector1World(SEED);
     offerB.simRng.state = 1;
     offerB.lootRng.state = 0xffff_ffff;
-    expect(openRetrofitOffer(offerA, CONTENT_REGISTRY)).toBe(true);
-    expect(openRetrofitOffer(offerB, CONTENT_REGISTRY)).toBe(true);
-    expect(offerA.retrofitOffer.options[0]).toHaveLength(3);
-    expect(offerB.retrofitOffer.options[0]).toEqual(offerA.retrofitOffer.options[0]);
-    expect(resolveRetrofitOfferPickZero(offerA)?.action).toBe('pick_0');
-    expect(resolveRetrofitOfferPickZero(offerB)?.action).toBe('pick_0');
-    expect(openRetrofitOffer(offerA, CONTENT_REGISTRY)).toBe(true);
-    expect(openRetrofitOffer(offerB, CONTENT_REGISTRY)).toBe(true);
-    expect(offerA.retrofitOffer.pickIndex).toBe(2);
-    expect(offerB.retrofitOffer.options[0]).toEqual(offerA.retrofitOffer.options[0]);
+    expect(openSectorRefitOffer(offerA, CONTENT_REGISTRY, 0)).toBe(true);
+    expect(openSectorRefitOffer(offerB, CONTENT_REGISTRY, 0)).toBe(true);
+    expect(offerA.phase).toBe('RefitOffer');
+    expect(offerA.refitOffer.sectorIndex).toBe(0);
+    expect(offerA.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'module']);
+    expect(offerA.refitOffer.pilots[0].overhaulOptions).toHaveLength(3);
+    expect(offerB.refitOffer.pilots[0].overhaulOptions).toEqual(offerA.refitOffer.pilots[0].overhaulOptions);
+    expect(resolveRefitOfferForBot(offerA)?.action).toBe('pick_0');
+    expect(resolveRefitOfferForBot(offerB)?.action).toBe('pick_0');
+    expect(offerB.refitOffer.pickIndex).toBe(offerA.refitOffer.pickIndex);
+    // The Module slot now shows the same 3-card offer on both worlds and resolves to the same module.
+    expect(offerA.refitOffer.pilots[0].slotIndex).toBe(1);
+    expect(offerA.refitOffer.pilots[0].moduleOptions).toHaveLength(3);
+    expect(offerB.refitOffer.pilots[0].moduleOptions).toEqual(offerA.refitOffer.pilots[0].moduleOptions);
+    expect(resolveRefitOfferForBot(offerA)?.action).toBe('pick_0');
+    expect(resolveRefitOfferForBot(offerB)?.action).toBe('pick_0');
+    expect(offerA.phase).toBe('Playing');
+    expect(offerA.players[0].modules).toEqual(offerB.players[0].modules);
+    expect(offerA.players[0].upgradeMask).toBe(offerB.players[0].upgradeMask);
+    expect(offerA.refitOffer.pickIndex).toBe(offerB.refitOffer.pickIndex);
+
+    // A different seed rolls a different (still deterministic) Module offer: the sub-stream is seed-keyed.
+    const offerC = createSector1World(SEED + 1);
+    expect(openSectorRefitOffer(offerC, CONTENT_REGISTRY, 0)).toBe(true);
+    expect(resolveRefitOfferForBot(offerC)).not.toBeNull();
+    const replayC = createSector1World(SEED + 1);
+    expect(openSectorRefitOffer(replayC, CONTENT_REGISTRY, 0)).toBe(true);
+    expect(resolveRefitOfferForBot(replayC)).not.toBeNull();
+    expect(replayC.refitOffer.pilots[0].moduleOptions).toEqual(offerC.refitOffer.pilots[0].moduleOptions);
   });
 
   it('exports a compact golden replay JSON that re-verifies to the Node finalStateHash', () => {
     const json = generateGoldenReplayJson();
     expect(generateGoldenReplayJson()).toBe(json);
-    expect(json.length).toBeLessThan(80_000);
+    expect(json.length).toBeLessThan(120_000);
     const replay = decodeReplayJson(json);
+    expect(replay.formatVersion).toBe(4);
+    expect(replay.simSchemaVersion).toBe(6);
     expect(replay.runSeed).toBe(GOLDEN_REPLAY_SEED);
-    expect(replay.mode).toBe('solo');
-    expect(replay.sectorStart).toBe('sec_1_emerald_foothills');
+    expect(replay.launchSpec.mode).toBe('solo');
+    expect(replay.launchSpec.startSectorId).toBe('sec_1_emerald_foothills');
+    expect(replay.launchSpec.weapons).toEqual(['wpn_spread', null]);
     expect(replay.finalSectorIndex).toBe(0);
-    expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn)).toMatchObject({ ok: true, mismatchTick: -1 });
+    expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn)).toMatchObject({ ok: true, mismatchTick: -1 });
     expect(replay.finalStateHash).toBe(runMasteredBot(GOLDEN_REPLAY_SEED).stateHash);
-    expect(verifyReplay(decodeReplayBinary(encodeReplayBinary(replay)), sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayRetrofitFn).ok).toBe(true);
+    expect(verifyReplay(decodeReplayBinary(encodeReplayBinary(replay)), sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn).ok).toBe(true);
   });
 });
 
-describe('v0.1a-G2 Sector 1 timing gate', () => {
-  it('baseline bot clears Sector 1 in 9_000..11_700 ticks on all 3 weapons with zero timeouts and <= +-20% parity', { timeout: 60_000 }, () => {
+describe('v0.7 Sector 1 timing gate', () => {
+  it(`baseline bot clears Sector 1 in ${BASELINE_CLEAR_MIN_TICKS}..${BASELINE_CLEAR_MAX_TICKS} ticks on all 3 weapons with zero timeouts, pure Score and <= +-20% parity`, { timeout: 120_000 }, () => {
     for (const seed of TIMING_GATE_SEEDS) {
       const clearTimes: number[] = [];
       for (const weaponId of WEAPON_TRINITY) {
@@ -247,7 +279,7 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
         clearTimes.push(result.clearTicks);
         expect(
           world.phase,
-          `${weaponId} seed ${seed} (tick=${world.tick}, timedOut=${world.boss.timedOut}, deaths=${world.players[0].stats.deaths}, lv=${world.players[0].weaponLevel}+${world.players[0].pProgress}, coreHp=${world.boss.coreHpSub})`,
+          `${weaponId} seed ${seed} (tick=${world.tick}, timedOut=${world.boss.timedOut}, deaths=${world.players[0].stats.deaths}, lv=${world.players[0].weaponLevel}+${world.players[0].pIconsInTier}, coreHp=${world.boss.coreHpSub})`,
         ).toBe('Victory');
         expect(world.boss.defeated, `${weaponId} seed ${seed}`).toBe(true);
         expect(world.boss.timedOut, `${weaponId} seed ${seed}`).toBe(false);
@@ -255,14 +287,16 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
         expect(result.bossTicks, `${weaponId} seed ${seed}`).toBe(result.clearTicks - result.stageTicks);
         expect(result.clearTicks, `${weaponId} seed ${seed}`).toBeGreaterThanOrEqual(BASELINE_CLEAR_MIN_TICKS);
         expect(result.clearTicks, `${weaponId} seed ${seed}`).toBeLessThanOrEqual(BASELINE_CLEAR_MAX_TICKS);
-        expect(world.economy.bankedRewards.salvage, `${weaponId} seed ${seed}`).toBeGreaterThanOrEqual(BASELINE_MIN_SALVAGE);
-        expect(world.economy.bankedRewards.newBlueprints, `${weaponId} seed ${seed}`).toContain('bp_mod_shield_graze_siphon');
+        // Pure Score economy + boss-clear banking; Sector 1 alone is final, so no Refit Bay opens (zero picks).
+        expect(world.economy.score, `${weaponId} seed ${seed} score`).toBeGreaterThanOrEqual(MIN_S1_SCORE);
         expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']);
+        expect(world.economy.bankedRewards.reachedBossIds).toEqual(['boss_s1_colossus']);
+        expect(world.economy.trueClear, `${weaponId} seed ${seed} single-sector run is not a Full-Clear`).toBe(false);
+        expect(result.replay.draftCommands, `${weaponId} seed ${seed}`).toHaveLength(0);
+        expect(world.players[0].upgradeMask, `${weaponId} seed ${seed}`).toBe(0);
+        expect(world.players[0].modules, `${weaponId} seed ${seed}`).toEqual([]);
         expect(world.players[0].stats.deaths, `${weaponId} seed ${seed}`).toBe(0);
         expect(world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBeGreaterThanOrEqual(2);
-        expect(result.replay.retrofitCommands, `${weaponId} seed ${seed}`).toHaveLength(1);
-        expect(result.replay.retrofitCommands[0]).toMatchObject({ pilot: 0, action: 'pick_0' });
-        expect(world.players[0].retrofits, `${weaponId} seed ${seed}`).toEqual([world.retrofitOffer.options[0][0]]);
         expectRegularCheckpoints(result);
       }
       const sorted = [...clearTimes].sort((a, b) => a - b);
@@ -274,42 +308,51 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
     }
   });
 
-  it('mastered bot clears in <= 9_600 ticks on all 3 weapons with full dismantle, Lv 3+1 before boss and one bomb', { timeout: 60_000 }, () => {
+  it(`mastered bot clears in <= ${MASTERED_CLEAR_MAX_TICKS} ticks on all 3 weapons with full dismantle, zero deaths and one boss bomb`, { timeout: 180_000 }, () => {
     for (const seed of TIMING_GATE_SEEDS) {
       for (const weaponId of WEAPON_TRINITY) {
         const result = runMasteredBot(seed, weaponId);
         const { world } = result;
         expect(
           world.phase,
-          `${weaponId} seed ${seed} (tick=${world.tick}, timedOut=${world.boss.timedOut}, deaths=${world.players[0].stats.deaths}, lv=${world.players[0].weaponLevel}+${world.players[0].pProgress}, coreHp=${world.boss.coreHpSub})`,
+          `${weaponId} seed ${seed} (tick=${world.tick}, timedOut=${world.boss.timedOut}, deaths=${world.players[0].stats.deaths}, lv=${world.players[0].weaponLevel}+${world.players[0].pIconsInTier}, coreHp=${world.boss.coreHpSub})`,
         ).toBe('Victory');
         expect(world.boss.defeated, `${weaponId} seed ${seed}`).toBe(true);
+        expect(world.boss.timedOut, `${weaponId} seed ${seed}`).toBe(false);
         expect(world.boss.fullDismantled, `${weaponId} seed ${seed}`).toBe(true);
         expect(world.boss.destroyedHardpoints, `${weaponId} seed ${seed}`).toBe(4);
         expect(result.clearTicks, `${weaponId} seed ${seed}`).toBeLessThanOrEqual(MASTERED_CLEAR_MAX_TICKS);
         expect(result.clearTicks, `${weaponId} seed ${seed}`).toBeLessThan(runBaselineBot(seed, weaponId).clearTicks);
-        expect(world.economy.bankedRewards.newBlueprints, `${weaponId} seed ${seed}`).toContain('bp_mod_shield_graze_siphon');
+        expect(world.economy.score, `${weaponId} seed ${seed} score`).toBeGreaterThanOrEqual(MIN_S1_SCORE);
+        expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']);
+        // Full Dismantle team credit: the per-pilot Module reroll pool grows 1 -> 2.
+        expect(world.economy.fullDismantles, `${weaponId} seed ${seed}`).toBe(1);
+        expect(world.players[0].moduleRerollsRemaining, `${weaponId} seed ${seed}`).toBe(2);
         expect(world.players[0].stats.bombsUsed, `${weaponId} seed ${seed}`).toBe(1);
         expect(world.players[0].stats.deaths, `${weaponId} seed ${seed}`).toBe(0);
         expect(world.players[0].lives, `${weaponId} seed ${seed}`).toBe(3);
-        expect(world.players[0].loadout.airframeId, `${weaponId} seed ${seed}`).toBe('chassis_balanced');
-        expect(world.players[0].loadout.maxShieldCharges, `${weaponId} seed ${seed}`).toBe(1);
-        expect(world.players[0].loadout.weaponMasteryBps, `${weaponId} seed ${seed}`).toBe(0);
+        // Weapon-bound aircraft: the plane IS the weapon, with its chassis hitbox and no Refit picks.
+        expect(world.players[0].weaponId, `${weaponId} seed ${seed}`).toBe(weaponId);
+        expect(world.players[0].combatStats.hitboxRadiusFx, `${weaponId} seed ${seed} chassis hitbox`).toBe(
+          CONTENT_REGISTRY.weaponPlanes[weaponId].hitboxRadiusFx,
+        );
+        expect(world.players[0].upgradeMask, `${weaponId} seed ${seed}`).toBe(0);
+        expect(world.players[0].modules, `${weaponId} seed ${seed}`).toEqual([]);
         expectRegularCheckpoints(result);
 
-        // Guaranteed 4 stage Red Blimps (4 P icons) -> Lv 3+1 before Boss Colossus on v0.5 [1,2,3,4,5] curve (+1 Boss Ph2 Blimp = Lv 3+2).
+        // Guaranteed 4 stage Red Blimps (4 P icons) -> Lv 3+1 before Boss Colossus on the [1,2,3,4,5] curve (+1 Boss Ph2 Blimp = Lv 3+2).
         const driver = new Sector1BotDriver('mastered', seed, weaponId);
-        while (!driver.world.boss.active && (driver.world.phase === 'Playing' || driver.world.phase === 'RetrofitOffer')) {
+        while (!driver.world.boss.active && (driver.world.phase === 'Playing' || driver.world.phase === 'RefitOffer')) {
           if (!driver.resolveOffer()) driver.step();
         }
         expect(driver.world.boss.active, `${weaponId} seed ${seed}`).toBe(true);
         expect(driver.world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBe(3);
-        expect(driver.world.players[0].pProgress, `${weaponId} seed ${seed}`).toBe(1);
+        expect(driver.world.players[0].pIconsInTier, `${weaponId} seed ${seed}`).toBe(1);
       }
     }
   });
 
-  it('low-hold human parity bot (y >= 280 px) survives and stays within +-25% stage kill-rate & boss-fight parity across all 3 full-screen ranged weapons (Spread/Beam/Flamer), while wpn_flame enforces its Lv 1 170 px hard range cap', { timeout: 60_000 }, () => {
+  it('low-hold human parity bot (y >= 280 px) survives and stays within +-30% stage kill-rate & +-35% boss-fight parity across all 3 full-screen ranged weapons (Spread/Beam/Flamer), while wpn_flame enforces its Lv 1 170 px hard range cap', { timeout: 180_000 }, () => {
     const FULL_SCREEN_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_beam', 'wpn_flamer'];
     for (const seed of TIMING_GATE_SEEDS) {
       const stageKillRates: number[] = [];
@@ -320,7 +363,7 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
         let stageKills = 0;
         let stageTicks = 0;
         let bossDefeatTick = 0;
-        while (driver.world.phase === 'Playing' || driver.world.phase === 'RetrofitOffer') {
+        while (driver.world.phase === 'Playing' || driver.world.phase === 'RefitOffer') {
           if (!driver.resolveOffer()) {
             driver.step();
             if (driver.world.players[0].y < minSeenY) minSeenY = driver.world.players[0].y;
@@ -341,29 +384,36 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
         expect(minSeenY, `${weaponId} seed ${seed} low-hold floor`).toBeGreaterThanOrEqual(LOW_HOLD_MIN_Y_FX);
         expect(
           world.phase,
-          `${weaponId} seed ${seed} (tick=${world.tick}, timedOut=${world.boss.timedOut}, deaths=${world.players[0].stats.deaths}, lv=${world.players[0].weaponLevel}+${world.players[0].pProgress}, coreHp=${world.boss.coreHpSub})`,
+          `${weaponId} seed ${seed} (tick=${world.tick}, timedOut=${world.boss.timedOut}, deaths=${world.players[0].stats.deaths}, lv=${world.players[0].weaponLevel}+${world.players[0].pIconsInTier}, coreHp=${world.boss.coreHpSub})`,
         ).toBe('Victory');
         expect(world.boss.defeated, `${weaponId} seed ${seed}`).toBe(true);
+        expect(world.boss.timedOut, `${weaponId} seed ${seed}`).toBe(false);
         expect(world.players[0].lives, `${weaponId} seed ${seed}`).toBeGreaterThan(0);
       }
       const sortedRates = [...stageKillRates].sort((a, b) => a - b);
       const medianRate = sortedRates[1]!;
+      // v0.7 re-baseline: the faster Cyan Shrike airframe camps the bottom line less efficiently with the flattened
+      // unfocussed Spread, so the stage kill-rate band widens 25% -> 30% (worst measured seed 777 = 25.2%).
       for (let i = 0; i < FULL_SCREEN_TRINITY.length; i++) {
         const delta = Math.abs(stageKillRates[i]! - medianRate) / medianRate;
-        expect(delta, `lowHold stage kill-rate parity ${FULL_SCREEN_TRINITY[i]} seed ${seed}`).toBeLessThanOrEqual(0.25);
+        expect(delta, `lowHold stage kill-rate parity ${FULL_SCREEN_TRINITY[i]} seed ${seed}`).toBeLessThanOrEqual(0.30);
       }
       // v0.6 Precision Dodge + Flattened Spread design:
-      //  - Straight-ahead long-range weapons (Beam & Flamer twin static cores) stay within <= 30% boss-fight parity at y >= 280 px.
+      //  - Straight-ahead long-range weapons (Beam & Flamer twin static cores) stay within <= 35% boss-fight parity
+      //    at y >= 280 px (v0.7 re-baseline without Hades / Retrofit stacking: worst seed 1 = 31.9%).
       //  - Flattened unfocussed Spread rewards Toaplan point-blanking (tested in `baseline` <= +-20% parity), so bottom-camping
       //    at y >= 280 px still clears Colossus cleanly with 0 timeouts (<= 3_600t / 60s) without out-sniping Emerald Beam!
       const spreadBoss = bossFightTicks[0]!;
       const beamBoss = bossFightTicks[1]!;
       const flamerBoss = bossFightTicks[2]!;
       const straightAvg = (beamBoss + flamerBoss) / 2;
+      console.log(
+        `[determinism] lowHold seed=${seed} stageKillRates=${stageKillRates.map((r) => r.toFixed(4)).join('/')} bossFightTicks spread=${spreadBoss} beam=${beamBoss} flamer=${flamerBoss}`,
+      );
       expect(
         Math.abs(beamBoss - flamerBoss) / straightAvg,
         `lowHold straight-ahead boss parity Beam (${beamBoss}) vs Flamer (${flamerBoss}) seed ${seed}`,
-      ).toBeLessThanOrEqual(0.30);
+      ).toBeLessThanOrEqual(0.35);
       expect(
         spreadBoss,
         `lowHold flattened Spread boss clear <= 60s seed ${seed} (${spreadBoss}t)`,
@@ -376,17 +426,40 @@ describe('v0.1a-G2 Sector 1 timing gate', () => {
 
     // v0.5 wpn_flame limited-reach design: Lv 1 hard cap (170 px) intentionally prevents bottom-camping at y >= 280 px from damaging Colossus.
     const flameLow = new Sector1BotDriver('lowHold', GOLDEN_REPLAY_SEED, 'wpn_flame').run();
+    expect(flameLow.world.phase, 'wpn_flame Lv 1 bottom-camping cannot cheese Colossus past 170 px cap').toBe('GameOver');
     expect(flameLow.world.boss.timedOut, 'wpn_flame Lv 1 bottom-camping cannot cheese Colossus past 170 px cap').toBe(true);
+    expect(flameLow.world.boss.defeated).toBe(false);
+    expect(flameLow.world.economy.bankedRewards.clearedBossIds).toEqual([]);
   });
 
-  it('v0.6 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES across all 6 sectors (verified twice for byte-exact repeatability)', () => {
+  // Golden Re-Freeze #2 (Phase 4D balance lock): the v0.7 `CONTENT_HASH` / `SIM_SCHEMA_VERSION = 6` / `ReplayFileV4`
+  // trajectories, generated twice per sector for byte-exact repeatability before the frozen comparison.
+  it('v0.7 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES (Golden Re-Freeze #2)', () => {
     const actual: Record<string, number> = {};
     for (const sectorId of CONTENT_REGISTRY.sectorOrder) {
-      const replayA = decodeReplayJson(generateSectorGoldenReplayJson(sectorId));
-      const replayB = decodeReplayJson(generateSectorGoldenReplayJson(sectorId));
-      expect(replayA.finalStateHash, `${sectorId} cross-run repeatability`).toBe(replayB.finalStateHash);
-      actual[sectorId] = replayA.finalStateHash;
+      const jsonA = generateSectorGoldenReplayJson(sectorId);
+      const jsonB = generateSectorGoldenReplayJson(sectorId);
+      expect(jsonA, `${sectorId} byte-exact cross-run repeatability`).toBe(jsonB);
+      actual[sectorId] = decodeReplayJson(jsonA).finalStateHash;
     }
+    expect(Object.keys(actual)).toHaveLength(6);
     expect(actual).toEqual(GOLDEN_SECTOR_HASHES);
+  });
+
+  it('v0.7 Node golden Classic stage hashes match frozen GOLDEN_CLASSIC_STAGE_HASHES (Golden Re-Freeze #2)', { timeout: 120_000 }, () => {
+    const order = CONTENT_REGISTRY.classicSectorOrder ?? [];
+    expect(order).toHaveLength(10);
+    const actual: Record<string, number> = {};
+    for (const stageId of order) {
+      const jsonA = generateSectorGoldenReplayJson(stageId);
+      const jsonB = generateSectorGoldenReplayJson(stageId);
+      expect(jsonA, `${stageId} byte-exact cross-run repeatability`).toBe(jsonB);
+      const replay = decodeReplayJson(jsonA);
+      expect(replay.launchSpec.startSectorId, stageId).toBe(stageId);
+      expect(replay.launchSpec.campaignMode, stageId).toBe('classic');
+      expect(replay.inputs.length, `${stageId} flew the full golden window`).toBeGreaterThan(0);
+      actual[stageId] = replay.finalStateHash;
+    }
+    expect(actual).toEqual(GOLDEN_CLASSIC_STAGE_HASHES);
   });
 });

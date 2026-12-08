@@ -5,8 +5,8 @@
  */
 import { Container } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
-import type { ResolvedPilotLoadout, SectorId } from '@content/types';
+import { createV07WorldInit } from '../sim/bots/campaignBots';
+import type { SectorId } from '@content/types';
 import { FX_SCALE, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import { pushEvent } from '@sim/state/events';
 import { allocBossEnemy, allocEnemyBullet, allocHazard } from '@sim/state/pools';
@@ -44,50 +44,24 @@ import {
 } from '@render/victoryDance';
 import { VfxSystem } from '@render/vfx';
 
-const TEST_LOADOUT: ResolvedPilotLoadout = {
-  ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-  airframeId: 'chassis_balanced',
-  primaryWeaponId: 'wpn_seeker',
-  primaryEvolutionId: null,
-  secondaryWeaponId: 'wpn_flamer',
-  secondaryEvolutionId: null,
-  shieldCore: null,
-  wingman: null,
-  ordnance: null,
-  avionics: null,
-  weaponMasteryBps: 0,
-  verticalDpsBonusBps: 0,
-  capacitorRateBonusBps: 0,
-  maxShieldCharges: 1,
-  startingBombs: 2,
-  maxBombs: 5,
-  moveSpeedFx: 640,
-  focusSpeedFx: 320,
-  swapRampTicks: 15,
-  avionicsCooldownTicks: 0,
-  bombBossDamageCapSub: 60_000,
-  empBulletCap: 50,
-  shatterLockoutTicks: 180,
-  flags: 0,
-};
-
 function makeWorld(
   mode: 'solo' | 'coop' = 'solo',
   sectorId: SectorId = 'sec_1_emerald_foothills',
   sectorIndex = 0,
-  rulesKind: WorldState['rules']['kind'] = 'campaign',
+  rulesKind: WorldState['rules']['runKind'] = 'campaign',
 ): WorldState {
   const world = createWorldState({
-    contentHash: 0,
-    runSeed: 0x0404,
-    mode,
-    sectorId,
+    ...createV07WorldInit({
+      contentHash: 0,
+      seed: 0x0404,
+      mode,
+      sectorId,
+      weapons: ['wpn_seeker', mode === 'coop' ? 'wpn_seeker' : null],
+      startWeaponLevel: 1,
+      initialAutofire: [false, false],
+      rules: { runKind: rulesKind },
+    }),
     sectorIndex,
-    loadouts: [TEST_LOADOUT, mode === 'coop' ? TEST_LOADOUT : null],
-    startWeaponLevel: 1,
-    initialAutofire: [false, false],
-    initialRerolls: [0, 0],
-    rules: { kind: rulesKind },
   });
   world.players[0]!.x = world.players[0]!.prevX = 72 * FX_SCALE;
   world.players[0]!.y = world.players[0]!.prevY = 290 * FX_SCALE;
@@ -123,7 +97,7 @@ describe('WT1B — PixelFont Quote Glyph & 2× Headline Scaling', () => {
 });
 
 describe('WT1B — Arcade Banners (L5 vs L8 Layering, Non-Obscuration & reducedFlash Compliance)', () => {
-  it('enforces exact L5 vs L8 layer placement, upper-mid non-obscuration, Boss Practice skip & POM OVERCHARGE callout', () => {
+  it('enforces exact L5 vs L8 layer placement, upper-mid non-obscuration, Boss Practice skip & surplus OVERCHARGE callout', () => {
     const l5Idx = RENDER_LAYERS.indexOf('L5_ExplosionsPickups');
     const l6Idx = RENDER_LAYERS.indexOf('L6_EnemyBullets');
     const l8Idx = RENDER_LAYERS.indexOf('L8_InWorldHUD');
@@ -197,13 +171,16 @@ describe('WT1B — Arcade Banners (L5 vs L8 Layering, Non-Obscuration & reducedF
     expect(clearPhaseB!.subtitle).toContain('NO-HIT BONUS');
     expect(clearPhaseB!.yBottom).toBeLessThan(180);
 
-    // 6. POM OVERCHARGE! callout lands strictly on L5_ExplosionsPickups
+    // 6. v0.7 surplus-power OVERCHARGE +N! callout (the retired POM OVERCHARGE slot) lands strictly on L5_ExplosionsPickups
     const vfx = new VfxSystem(77);
-    const ev = pushEvent(wCampaign.events, 'pom_overcharge', 10, 0)!;
+    const ev = pushEvent(wCampaign.events, 'power_pickup', 10, 0)!;
+    ev.kind = 'surplus';
+    ev.value = 1000;
     ev.xFx = 135 * FX_SCALE;
     ev.yFx = 260 * FX_SCALE;
     vfx.ingestEvents(wCampaign.events, wCampaign);
-    const pom = vfx.callouts.find((c) => c.active && c.text === 'POM OVERCHARGE!');
+    expect(vfx.callouts.some((c) => c.active && c.text.startsWith('POM'))).toBe(false);
+    const pom = vfx.callouts.find((c) => c.active && c.text === 'OVERCHARGE +1000!');
     expect(pom).toBeDefined();
     expect(pom!.layer).toBe('L5_ExplosionsPickups');
   });

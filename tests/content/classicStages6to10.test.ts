@@ -1,23 +1,27 @@
 /**
- * Fire Sharker v0.6 — 1:1 Fire Shark (1990 Mega Drive) Classic Stages 6–10 (`W2-ClassicStages6to10`).
+ * Fire Sharker v0.7 — 1:1 Fire Shark (1990 Mega Drive) Classic Stages 6–10 (`W2-ClassicStages6to10`,
+ * migrated off the v0.6 gate: weapon-bound aircraft, deterministic Refit Bay, pure Score, no airframes /
+ * Salvage / legacy loadouts).
  *
  * Gates:
- *  1. Locked 1:1 Stage 6–10 table (display names, act indices, salvage multipliers, authentic 5-track YM2612
- *     BGM cycle `bgm_classic_s1..5`, unique Classic bosses `boss_c6_super_bomber..boss_c10_mega_fortress`,
- *     exact `classicStageTotalScrollPx(sectorId)` spans, and `[scroll_map, boss]` segment structure).
+ *  1. Locked 1:1 Stage 6–10 table (display names, act indices, authentic 5-track YM2612 BGM cycle
+ *     `bgm_classic_s1..5`, unique Classic bosses `boss_c6_super_bomber..boss_c10_mega_fortress`, exact
+ *     `classicStageTotalScrollPx(sectorId)` spans, `[scroll_map, boss]` segment structure, and the §2.4 par
+ *     weapon levels `6, 6, 6, 6, 6` for C6–C10), plus the v0.7 locked `bossHpMultBps` per boss stage.
  *  2. Strict tile-surface alignment: every ground unit spawns on `isClassicSolidLandTile(tile)` (with
  *     `col - 1..col + 1` solid land for `enemy_heavy_landship` & `enemy_destructible_hangar`), every naval
  *     unit (`surface === 'sea'`) spawns on `isClassicWaterTile(tile)` (with `col - 1..col + 1` water for
  *     `enemy_heavy_cruiser`), and any `enemy_destructible_bridge` spawns strictly on `BRIDGE` tile (`7`).
  *  3. Budget, brisk arcade HP, economy & set-piece invariants: fair `hpScaleBps` (`13_500..19_500`, zero
  *     bullet sponges even for Lv 3–5 Starter weapons, `10_000` exemptions on economy carriers), Stage 6
- *     `retrofit_crate` + Stage 8 `retrofit_crate`, socket-exact 2-turret mounts on every landship & cruiser,
- *     zero on-screen spline pop-in, `<= 120 px` max inter-spawn gap, 6–7 tracked squadrons (`medal_cache`),
- *     and 1 Elite Mini-Boss per stage with brisk par TTK.
+ *     `retrofit_crate` + Stage 8 `retrofit_crate` (exactly the `CLASSIC_REFIT_SCHEDULE.zeppelinAuthored`
+ *     stages), socket-exact 2-turret mounts on every landship & cruiser, zero on-screen spline pop-in,
+ *     `<= 120 px` max inter-spawn gap, 6–7 tracked squadrons (`medal_cache`), and 1 Elite Mini-Boss per
+ *     stage with brisk par TTK.
  *  4. LIVE BOT CLEAR TEST: `baseline` bot clears `classic_s6 -> classic_s7 -> classic_s8 -> classic_s9 ->
  *     classic_s10 -> Victory` (`trueClear === true`) on both `wpn_spread` and `wpn_beam` with ZERO boss
  *     timeouts across `boss_c6_super_bomber..boss_c10_mega_fortress`, live per-tick tilemap + welded-turret
- *     verification, and bit-identical determinism across 2 independent runs.
+ *     verification, deterministic Refit Bay picks, and bit-identical determinism across 2 independent runs.
  */
 import { describe, expect, it } from 'vitest';
 import { CLASSIC_STAGES_6_TO_10 } from '@content/classic/classicStages6to10';
@@ -29,11 +33,12 @@ import {
   isClassicSolidLandTile,
   isClassicWaterTile,
 } from '@content/classic/classicTilemaps';
+import { BOSSES } from '@content/bosses';
+import { CLASSIC_SECTOR_ORDER } from '@content/classic';
+import { CLASSIC_REFIT_SCHEDULE } from '@content/draftSchedule';
 import { ENEMIES } from '@content/enemies';
 import { BUILTIN_FLIGHT_PATHS, FLIGHT_PATH_IDS } from '@content/flightPaths';
-import { CLASSIC_SECTOR_ORDER } from '@content/classic';
 import { CONTENT_REGISTRY } from '@content/registry';
-import type { RetrofitCommand } from '@content/saveTypes';
 import {
   getWeaponTier,
   type BossId,
@@ -46,13 +51,14 @@ import {
   type WeaponId,
   type WeaponLevel,
 } from '@content/types';
-import { FX_SCALE, PLAYFIELD_H_FX, PLAYFIELD_W_FX, SCROLL_BASE_FX, TICK_HZ } from '@sim/constants';
+import type { DraftCommand } from '@content/v07SimTypes';
+import { DEFAULT_BOSS_HP_MULT_BPS, FX_SCALE, MAX_WEAPON_LEVEL, PLAYFIELD_H_FX, PLAYFIELD_W_FX, SCROLL_BASE_FX, TICK_HZ } from '@sim/constants';
 import { divTrunc, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { computeStateHash, createWorldState, serializeWorldState, type WorldState } from '@sim/state/world';
-import { applyRetrofitCommand, resolvePlayerLoadout } from '@sim/systems/progression';
+import { spawnBoss } from '@sim/systems/boss';
 import { initSectorTimeline } from '@sim/systems/timeline';
-import { campaignBotInput, createStarterPilotLoadout } from '../sim/bots/campaignBots';
+import { campaignBotInput, createV07WorldInit, pickRefitOfferForBot } from '../sim/bots/campaignBots';
 
 /* ------------------------------------------------------------------ */
 /* Fixtures                                                            */
@@ -63,20 +69,19 @@ const STAGE_IDS: readonly SeatStageId[] = ['classic_s6', 'classic_s7', 'classic_
 const STAGES: readonly SectorDef<ClassicSectorId>[] = STAGE_IDS.map((id) => CLASSIC_STAGES_6_TO_10[id]);
 
 interface StageExpectation {
-  readonly id: ClassicSectorId;
+  readonly id: SeatStageId;
   readonly index: number;
   readonly actIndex: 1 | 2 | 3;
-  readonly actSalvageBps: number;
   readonly displayName: string;
   readonly actLabel: string;
   readonly trackId: SectorDef['trackId'];
   readonly bossTrackId: SectorDef['bossTrackId'];
   readonly techTier: 1 | 2 | 3;
   readonly bossId: BossId;
-  readonly clearXpReward: number;
   readonly hpScaleBps: number;
   readonly totalScrollPx: number;
   readonly rows: number;
+  /** §2.4 `CLASSIC_PAR_BUILD_BY_STAGE` par P-level (C6–C10 = 6). */
   readonly parWeaponLevel: WeaponLevel;
   readonly soloEnemies: readonly [number, number];
   readonly redBlimps: number;
@@ -90,18 +95,16 @@ const EXPECTED: readonly StageExpectation[] = [
     id: 'classic_s6',
     index: 5,
     actIndex: 2,
-    actSalvageBps: 13_000,
     displayName: 'DUNES & TRENCH MAZE',
     actLabel: 'CLASSIC // STAGE 06',
     trackId: 'bgm_classic_s1',
     bossTrackId: 'bgm_classic_s1',
     techTier: 2,
     bossId: 'boss_c6_super_bomber',
-    clearXpReward: 220,
     hpScaleBps: 13_500,
     totalScrollPx: 4_608,
     rows: 288,
-    parWeaponLevel: 5,
+    parWeaponLevel: 6,
     soloEnemies: [140, 175],
     redBlimps: 3,
     zeppelins: 1,
@@ -112,18 +115,16 @@ const EXPECTED: readonly StageExpectation[] = [
     id: 'classic_s7',
     index: 6,
     actIndex: 2,
-    actSalvageBps: 13_000,
     displayName: 'METROPOLIS & CANAL',
     actLabel: 'CLASSIC // STAGE 07',
     trackId: 'bgm_classic_s2',
     bossTrackId: 'bgm_classic_s2',
     techTier: 2,
     bossId: 'boss_c7_bomber_trio',
-    clearXpReward: 240,
     hpScaleBps: 15_000,
     totalScrollPx: 4_608,
     rows: 288,
-    parWeaponLevel: 5,
+    parWeaponLevel: 6,
     soloEnemies: [145, 180],
     redBlimps: 2,
     zeppelins: 0,
@@ -134,14 +135,12 @@ const EXPECTED: readonly StageExpectation[] = [
     id: 'classic_s8',
     index: 7,
     actIndex: 3,
-    actSalvageBps: 16_000,
     displayName: 'REEF ARMADA',
     actLabel: 'CLASSIC // STAGE 08',
     trackId: 'bgm_classic_s3',
     bossTrackId: 'bgm_classic_s3',
     techTier: 3,
     bossId: 'boss_c8_carrier',
-    clearXpReward: 260,
     hpScaleBps: 16_500,
     totalScrollPx: 4_608,
     rows: 288,
@@ -156,14 +155,12 @@ const EXPECTED: readonly StageExpectation[] = [
     id: 'classic_s9',
     index: 8,
     actIndex: 3,
-    actSalvageBps: 16_000,
     displayName: 'GLACIER & PIPELINES',
     actLabel: 'CLASSIC // STAGE 09',
     trackId: 'bgm_classic_s4',
     bossTrackId: 'bgm_classic_s4',
     techTier: 3,
     bossId: 'boss_c9_hovercraft_trio',
-    clearXpReward: 280,
     hpScaleBps: 18_000,
     totalScrollPx: 4_800,
     rows: 300,
@@ -178,14 +175,12 @@ const EXPECTED: readonly StageExpectation[] = [
     id: 'classic_s10',
     index: 9,
     actIndex: 3,
-    actSalvageBps: 16_000,
     displayName: 'CITADEL STRONGHOLD',
     actLabel: 'CLASSIC // STAGE 10',
     trackId: 'bgm_classic_s5',
     bossTrackId: 'bgm_classic_s5',
     techTier: 3,
     bossId: 'boss_c10_mega_fortress',
-    clearXpReward: 320,
     hpScaleBps: 19_500,
     totalScrollPx: 4_800,
     rows: 300,
@@ -242,7 +237,7 @@ function isExemptFromHpScale(enemyId: EnemyId): boolean {
   if (enemyId === 'enemy_retrofit_zeppelin') return true;
   const def = ENEMIES[enemyId];
   const drop = def.guaranteedDrop;
-  if (drop === 'power' || drop === 'retrofit_crate' || drop === 'blueprint_fragment') return true;
+  if (drop === 'power' || drop === 'retrofit_crate' || drop === 'bomb' || drop === 'medal_cache') return true;
   return def.tags.includes('supply');
 }
 
@@ -270,22 +265,20 @@ function surfaceOk(sectorId: ClassicSectorId, ev: ScrollSpawnEventDef, xFracBps:
 /* ------------------------------------------------------------------ */
 
 describe('W2-ClassicStages6to10 — locked 1:1 stage table', () => {
-  it('matches exact Stage 6–10 identity, acts, 5-track Classic OST, unique Classic bosses, XP, HP scale, and tilemap spans', () => {
+  it('matches exact Stage 6–10 identity, acts, 5-track Classic OST, unique Classic bosses, HP scale, and tilemap spans', () => {
     expect(Object.keys(CLASSIC_STAGES_6_TO_10)).toEqual([...STAGE_IDS]);
+    expect([...STAGE_IDS]).toEqual(CLASSIC_SECTOR_ORDER.slice(5));
     for (const [i, exp] of EXPECTED.entries()) {
       const sector = STAGES[i]!;
       expect(sector.id, exp.id).toBe(exp.id);
       expect(sector.index, exp.id).toBe(exp.index);
       expect(sector.actIndex, exp.id).toBe(exp.actIndex);
-      expect(sector.actSalvageBps, exp.id).toBe(exp.actSalvageBps);
       expect(sector.displayName, exp.id).toBe(exp.displayName);
       expect(sector.actLabel, exp.id).toBe(exp.actLabel);
       expect(sector.trackId, exp.id).toBe(exp.trackId);
       expect(sector.bossTrackId, exp.id).toBe(exp.bossTrackId);
       expect(sector.techTier, exp.id).toBe(exp.techTier);
       expect(sector.bossId, exp.id).toBe(exp.bossId);
-      expect(sector.clearNoHitBonusSalvage, exp.id).toBe(10);
-      expect(sector.clearXpReward, exp.id).toBe(exp.clearXpReward);
       expect(sector.tilemap, exp.id).toBe(CLASSIC_TILEMAPS[exp.id]);
       expect(CLASSIC_STAGE_ROWS[exp.id], exp.id).toBe(exp.rows);
       expect(classicStageTotalScrollPx(exp.id), exp.id).toBe(exp.totalScrollPx);
@@ -296,6 +289,42 @@ describe('W2-ClassicStages6to10 — locked 1:1 stage table', () => {
     for (let i = 1; i < EXPECTED.length; i++) {
       expect(EXPECTED[i]!.hpScaleBps).toBeGreaterThan(EXPECTED[i - 1]!.hpScaleBps);
       expect(EXPECTED[i]!.hpScaleBps).toBeLessThanOrEqual(20_000);
+    }
+    // §2.4 Classic par P-levels: C6–C10 all assume a MAX weapon before the boss.
+    expect(EXPECTED.map((e) => e.parWeaponLevel)).toEqual([6, 6, 6, 6, 6]);
+  });
+
+  it('locks the Phase 4B bossHpMultBps per stage (C6–C10 11_400 / 11_700 / 14_500 / 7_500 / 10_700 in [7_500, 14_500]) that the live boss spawn applies to every phase-0 part', () => {
+    const expectedMult = [11_400, 11_700, 14_500, 7_500, 10_700];
+    let previousEffectiveHp = 0;
+    for (const [i, exp] of EXPECTED.entries()) {
+      const sector = CLASSIC_STAGES_6_TO_10[exp.id];
+      expect(sector.bossId, `${exp.id} owns an end boss`).toBe(exp.bossId);
+      const mult = sector.bossHpMultBps ?? DEFAULT_BOSS_HP_MULT_BPS;
+      expect(Number.isInteger(mult), `${exp.id} integer multiplier`).toBe(true);
+      expect(mult, `${exp.id} meaningful multiplier`).toBeGreaterThan(0);
+      expect(mult % 100, `${exp.id} multiple of 100 bps`).toBe(0);
+      expect(mult, `${exp.id} v0.7 Classic band floor`).toBeGreaterThanOrEqual(7_500);
+      expect(mult, `${exp.id} v0.7 Classic band ceiling`).toBeLessThanOrEqual(14_500);
+      expect(mult, `${exp.id} locked multiplier`).toBe(expectedMult[i]);
+      // Effective Refit HP (Σ parts × stage multiplier) climbs strictly C6 → C10 (10_579.2 → 13_096.8 HP).
+      let totalSub = 0;
+      for (const part of BOSSES[exp.bossId].parts) totalSub += part.maxHpSub;
+      const effectiveHp = (totalSub * mult) / 10_000 / 100;
+      expect(effectiveHp, `${exp.id} effective HP monotonic`).toBeGreaterThan(previousEffectiveHp);
+      previousEffectiveHp = effectiveHp;
+      const world = launchWorld(CONTENT_REGISTRY, 'wpn_spread');
+      spawnBoss(world, exp.bossId, CONTENT_REGISTRY);
+      const def = BOSSES[exp.bossId];
+      let unfolded = 0;
+      for (const part of def.parts) {
+        if ((part.activeFromPhase ?? 0) > 0) continue;
+        const slot = world.pools.enemies.find((e) => e.active && e.bossPartId === part.id);
+        expect(slot, `${exp.id} ${part.id} unfolds`).toBeDefined();
+        expect(slot!.maxHpSub, `${exp.id} ${part.id} stage-scaled HP`).toBe(scaleBps(part.maxHpSub, mult));
+        unfolded += 1;
+      }
+      expect(unfolded, `${exp.id} phase-0 parts`).toBeGreaterThan(0);
     }
   });
 
@@ -460,9 +489,14 @@ describe('W2-ClassicStages6to10 — budget, economy & set-piece invariants', () 
     }
   });
 
-  it('carries Stage 6 & Stage 8 Retrofit Zeppelins, Red Blimps, Bomb Depots, and Fuel Depots', () => {
+  it('carries Stage 6 & Stage 8 Retrofit Zeppelins (exactly the CLASSIC_REFIT_SCHEDULE.zeppelinAuthored stages), Red Blimps, Bomb Depots, and Fuel Depots', () => {
+    const authored = STAGE_IDS.filter((id) => CLASSIC_REFIT_SCHEDULE.find((e) => e.sectorId === id)!.zeppelinAuthored);
+    expect(authored).toEqual(['classic_s6', 'classic_s8']);
     for (const [i, exp] of EXPECTED.entries()) {
       const events = eventsOf(STAGES[i]!);
+      const entry = CLASSIC_REFIT_SCHEDULE.find((e) => e.sectorId === exp.id)!;
+      expect(entry.postBossSlots, `${exp.id} Refit slots`).toEqual(exp.id === 'classic_s10' ? [] : [(exp.index & 1) === 0 ? 'overhaul' : 'module']);
+      expect(entry.deferCrateToPostBoss, `${exp.id} crate deferral`).toBe(exp.id !== 'classic_s10');
       const blimps = events.filter((e) => e.enemyId === 'enemy_red_blimp');
       expect(blimps, exp.id).toHaveLength(exp.redBlimps);
       for (const b of blimps) {
@@ -643,24 +677,21 @@ const STEP_OPTS = { maxSectorIndex: LAST_SECTOR_INDEX } as const;
 const RUN_SEED = 20261207;
 const MAX_RUN_TICKS = 90_000;
 const EXPECTED_BOSSES: readonly BossId[] = EXPECTED.map((e) => e.bossId);
-const ARRIVAL_P_PROGRESS = 2;
+const ARRIVAL_P_ICONS = 2;
 
+/** Classic S6 drop-in at Lv 5 with 2 P icons banked toward Lv 6 (the par MAX before the first boss). */
 function launchWorld(registry: ContentRegistry, weaponId: WeaponId): WorldState {
-  const loadout = resolvePlayerLoadout(createStarterPilotLoadout(weaponId), registry);
-  const world = createWorldState({
-    contentHash: registry.contentHash,
-    runSeed: RUN_SEED,
-    mode: 'solo',
+  const init = createV07WorldInit({
+    seed: RUN_SEED,
     sectorId: 'classic_s6',
-    sectorIndex: 5,
-    loadouts: [loadout, null],
+    registry,
+    weapons: [weaponId, null],
     startWeaponLevel: 5,
-    initialAutofire: [false, false],
-    initialRerolls: 0,
-    rules: { maxWeaponLevel: 6, startSectorIndex: 5, maxSectorIndex: LAST_SECTOR_INDEX },
+    maxSectorIndex: LAST_SECTOR_INDEX,
   });
+  const world = createWorldState({ ...init, rules: { ...init.rules, maxWeaponLevel: MAX_WEAPON_LEVEL } });
   initSectorTimeline(world, 'classic_s6', 5, registry);
-  world.players[0]!.pProgress = ARRIVAL_P_PROGRESS;
+  world.players[0]!.pIconsInTier = ARRIVAL_P_ICONS;
   return world;
 }
 
@@ -770,26 +801,10 @@ class LiveObserver {
   }
 }
 
-function resolveRetrofitOffers(world: WorldState, registry: ContentRegistry, commands: RetrofitCommand[]): boolean {
-  let progressed = false;
-  while (world.phase === 'RetrofitOffer' && world.retrofitOffer.active) {
-    const hasChoice = world.retrofitOffer.options[0].length > 0 || world.retrofitOffer.draftOptions[0].length > 0;
-    if (!world.retrofitOffer.confirmed[0] && hasChoice) {
-      const cmd: RetrofitCommand = { atTick: world.tick, pilot: 0, action: 'pick_0' };
-      if (!applyRetrofitCommand(world, cmd, registry)) break;
-      commands.push(cmd);
-      progressed = true;
-      continue;
-    }
-    break;
-  }
-  return progressed;
-}
-
 interface CampaignResult {
   readonly world: WorldState;
   readonly stages: readonly StageTelemetry[];
-  readonly retrofitCommands: readonly RetrofitCommand[];
+  readonly draftCommands: readonly DraftCommand[];
   readonly deaths: number;
   readonly finalWeaponLevel: number;
 }
@@ -797,7 +812,7 @@ interface CampaignResult {
 function runCampaign(registry: ContentRegistry, weaponId: WeaponId): CampaignResult {
   const world = launchWorld(registry, weaponId);
   const observer = new LiveObserver();
-  const commands: RetrofitCommand[] = [];
+  const draftCommands: DraftCommand[] = [];
   const stages: StageTelemetry[] = [];
   let current: { sectorId: ClassicSectorId; startTick: number; bossSpawnTick: number; bossId: BossId | null; bossDefeated: boolean; bossTimedOut: boolean } = {
     sectorId: 'classic_s6',
@@ -826,13 +841,16 @@ function runCampaign(registry: ContentRegistry, weaponId: WeaponId): CampaignRes
     });
   };
   for (let guard = 0; guard < MAX_RUN_TICKS && world.phase !== 'Victory' && world.phase !== 'GameOver'; guard++) {
-    if (world.phase === 'RetrofitOffer') {
-      if (!resolveRetrofitOffers(world, registry, commands)) break;
+    if (world.phase === 'RefitOffer') {
+      // Deterministic Refit Bay (C6/C8 Overhaul, C7/C9 Module + each Zeppelin crate): pick card 0, SWAP when full.
+      const applied = pickRefitOfferForBot(world, registry);
+      if (applied.length === 0) break;
+      draftCommands.push(...applied);
       continue;
     }
     if (world.phase !== 'Playing') break;
     const prevSectorIndex = world.timeline.sectorIndex;
-    stepWorld(world, campaignBotInput('baseline', world, 0), 0, registry, STEP_OPTS);
+    stepWorld(world, campaignBotInput('baseline', world, 0, 0, registry), 0, registry, STEP_OPTS);
     if (current.bossSpawnTick < 0 && world.boss.active) {
       current.bossSpawnTick = world.tick;
       if (world.boss.bossId === null) throw new Error(`active boss without an id in ${current.sectorId}`);
@@ -855,7 +873,7 @@ function runCampaign(registry: ContentRegistry, weaponId: WeaponId): CampaignRes
   return {
     world,
     stages,
-    retrofitCommands: commands,
+    draftCommands,
     deaths: world.players[0]!.stats.deaths,
     finalWeaponLevel: world.players[0]!.weaponLevel,
   };
@@ -906,14 +924,17 @@ describe('W2-ClassicStages6to10 — live baseline bot: classic_s6 -> classic_s10
       }
       expect(first.world.players[0]!.status, weaponId).toBe('Alive');
       expect(first.finalWeaponLevel, `${weaponId} reached Lv 6`).toBe(6);
-      expect(first.retrofitCommands.length, `${weaponId} post-boss & zeppelin drafts`).toBeGreaterThanOrEqual(4);
+      expect(first.world.players[0]!.weaponId, `${weaponId} weapon-bound aircraft`).toBe(weaponId);
+      expect(first.world.economy.score, `${weaponId} pure Score banked`).toBeGreaterThan(0);
+      // C6 Overhaul, C7 Module, C8 Overhaul (+ crate), C9 Module: every post-stage Refit Bay resolved.
+      expect(first.draftCommands.length, `${weaponId} post-stage & zeppelin drafts`).toBeGreaterThanOrEqual(4);
 
       // Bit-identical determinism across 2 independent runs.
       const second = runCampaign(registry, weaponId);
       expect(second.world.phase, weaponId).toBe('Victory');
       expect(second.world.tick, weaponId).toBe(first.world.tick);
       expect(second.stages, weaponId).toEqual(first.stages);
-      expect(second.retrofitCommands, weaponId).toEqual(first.retrofitCommands);
+      expect(second.draftCommands, weaponId).toEqual(first.draftCommands);
       expect(second.deaths, weaponId).toBe(first.deaths);
       expect(computeStateHash(second.world), weaponId).toBe(computeStateHash(first.world));
       expect(serializeWorldState(second.world), weaponId).toEqual(serializeWorldState(first.world));

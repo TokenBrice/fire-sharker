@@ -11,35 +11,41 @@
  *  - Shutter-bunker invulnerability, `medal_cache` 5-medal arc, ordnance `{speedFx, blastRadiusFx, minHitDamageSub}`
  *  - New movement paths (`rail`, `strafe_h`, `ace_loop`, `ace_ambush`, `sea_drift`)
  *  - Shielded airborne ramming (`2,500 SubHp`, `lastHitSource = 'ram'`, 0 Capacitor in 1P & 2P)
- *  - Campaign transitions & economy: enemy purge, Act `powerRetentionUsedThisAct` reset,
- *    sequential `actSalvageBps × rewardRateBps × threatSalvageBps` banking, shared Extend cap
- *    (same-tick boss + medal edge case), D2 timeout redeploy vs S6 final-boss no-redeploy,
- *    D3 Drop-In `maxWeaponLevel = 3` + `kind: 'max'` + beacon recovery, D4 Drop-In reward rules,
- *    and complete `rewardsEnabled = false` zero-leak contract.
+ *  - Campaign transitions & economy (v0.7 zero-Hangar cut-over): entity purge + canonical redeploy +
+ *    combined post-boss Refit Bay per cleared stage, pure Score through ONE sortie multiplier
+ *    (medal chain + graze momentum − shatter debt, Threat-capped; every former Salvage yield is Score),
+ *    shared Extend cap (same-tick boss + medal edge case), D2 timeout redeploy vs S6 final-boss
+ *    no-redeploy, D3 Drop-In `maxWeaponLevel = 3` + `kind: 'max'` + beacon recovery + surplus Score,
+ *    D4 Drop-In reward rules (reachedBossIds only, Full Dismantle `+1` Module reroll), and the
+ *    complete `rules.rewardsEnabled === false` zero-leak contract on banked rewards.
+ *
+ * v0.7 fixtures: every world launches through the canonical `createV07WorldInit` / `createWorldFromV07Init`
+ * (weapon-bound aircraft, resolved per-pilot `combatStats`), hitbox reads go through `pilotHitboxRadiusFx(p)`
+ * and the combat systems receive the live Overhaul context (`getLiveOverhaulContext`).
  */
 import { describe, expect, it } from 'vitest';
-import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
+import { CONTENT_REGISTRY } from '@content/registry';
+import type { DraftCommand } from '@content/v07SimTypes';
 import {
   type BossDef,
   type BossPartId,
+  type CampaignSectorId,
   type ContentRegistry,
   type EnemyAttackDef,
   type EnemyDef,
   type EnemyPathKind,
-  type ResolvedPilotLoadout,
-  type RunRules,
   type SectorDef,
   type SectorId,
+  type WeaponId,
 } from '@content/types';
 import {
   BEAM_GRAZE_COOLDOWN_TICKS,
-  BOMB_BOSS_DAMAGE_CAP_SUB,
-  BOMB_EMP_MAX_BULLETS,
   BOSS_RESERVED_SLOTS,
+  BPS_ONE,
+  CAPACITOR_TRICKLE_PER_TICK,
   FX_SCALE,
   MAX_EXTENDS_PER_SORTIE,
   PLAYFIELD_W_FX,
-  PLAYER_HITBOX_R_FX,
   PLAYER_MAX_X_FX,
   PLAYER_MAX_Y_FX,
   PLAYER_MIN_X_FX,
@@ -51,6 +57,7 @@ import {
 } from '@sim/constants';
 import { ANGLE_DOWN, divTrunc, fxWithinRadius, scaleBps } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
+import { pilotHitboxRadiusFx } from '@sim/state/pilotStats';
 import {
   allocEnemy,
   allocEnemyBullet,
@@ -60,84 +67,57 @@ import {
   type EnemySlot,
   type PlayerShotSlot,
 } from '@sim/state/pools';
-import { INPUT_BIT, createWorldState, type WorldState } from '@sim/state/world';
+import { INPUT_BIT, computeStateHash, type WorldState, type WorldRules } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { isBossCoreUid, settleBossOutcome, snapshotBossArmorAtTickStart, spawnBoss, stepBossAI } from '@sim/systems/boss';
 import {
+  getLiveOverhaulContext,
   stepBombsAndDeathbombs,
   stepCollisionsShatterAndBeacons,
   stepGrazeRing,
   stepPlayerDamageAndKills,
 } from '@sim/systems/combat';
-import {
-  addFragmentProgress,
-  addSalvage,
-  applyPowerIconToPilot,
-  awardExtend,
-  bankCurrentSectorRewards,
-  recordCompletedContract,
-  spawnPickup,
-  threatSalvageBpsForRank,
-} from '@sim/systems/economy';
+import { addScore, applyPowerIconToPilot, awardExtend, computeSortieMultiplierBps, spawnPickup } from '@sim/systems/economy';
 import { spawnEnemyAttack, stepMotionAndEnemyAI } from '@sim/systems/enemies';
+import { applyDraftCommandToWorld } from '@sim/systems/progression';
+import { threatRankDef } from '@sim/systems/threat';
 import { initSectorTimeline, spawnEnemyFromEvent } from '@sim/systems/timeline';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS, SEC_2_TEST_FIXTURE_ID, TEST_CONTENT_REGISTRY } from './helpers/testRegistry';
+import { createV07WorldInit, createWorldFromV07Init, pickRefitOfferForBot } from './bots/campaignBots';
+import { SEC_2_TEST_FIXTURE_ID, TEST_CONTENT_REGISTRY, createTestRegistry } from './helpers/testRegistry';
 
 /* ------------------------------------------------------------------ */
 /* Shared fixtures & synthetic registry builders                       */
 /* ------------------------------------------------------------------ */
 
-const BASE_LOADOUT: ResolvedPilotLoadout = {
-  ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-  airframeId: 'chassis_balanced',
-  primaryWeaponId: 'wpn_spread',
-  primaryEvolutionId: null,
-  secondaryWeaponId: 'wpn_beam',
-  secondaryEvolutionId: null,
-  shieldCore: null,
-  wingman: null,
-  ordnance: null,
-  avionics: null,
-  weaponMasteryBps: 0,
-  verticalDpsBonusBps: 0,
-  capacitorRateBonusBps: 0,
-  maxShieldCharges: 2,
-  startingBombs: 2,
-  maxBombs: 5,
-  moveSpeedFx: 640,
-  focusSpeedFx: 256,
-  swapRampTicks: 15,
-  avionicsCooldownTicks: 300,
-  bombBossDamageCapSub: BOMB_BOSS_DAMAGE_CAP_SUB,
-  empBulletCap: BOMB_EMP_MAX_BULLETS,
-  shatterLockoutTicks: 180,
-  flags: 0,
-};
-
-function makeWorld(opts: {
+interface WorldOpts {
   mode?: 'solo' | 'coop';
-  loadout?: Partial<ResolvedPilotLoadout>;
-  p2Loadout?: Partial<ResolvedPilotLoadout>;
-  rules?: Partial<RunRules>;
-  sectorId?: SectorId;
-  sectorIndex?: number;
+  /** P1 weapon-bound aircraft (defaults to the Cyan Shrike); P2 defaults to the same plane in co-op. */
+  weaponId?: WeaponId;
+  p2WeaponId?: WeaponId;
+  rules?: Partial<WorldRules>;
+  sectorId?: CampaignSectorId;
+  registry?: ContentRegistry;
   startWeaponLevel?: 1 | 2 | 3 | 4;
-} = {}): WorldState {
+}
+
+/**
+ * v0.7 world through the canonical launch path (`createV07WorldInit` → `createWorldFromV07Init`): one
+ * weapon-bound aircraft per pilot with resolved `combatStats`, the sector timeline entered at segment 0.
+ */
+function makeWorld(opts: WorldOpts = {}): WorldState {
+  const registry = opts.registry ?? CONTENT_REGISTRY;
   const mode = opts.mode ?? 'solo';
-  const lo1 = { ...BASE_LOADOUT, ...opts.loadout } as ResolvedPilotLoadout;
-  const lo2 = mode === 'coop' ? ({ ...BASE_LOADOUT, ...(opts.p2Loadout ?? opts.loadout) } as ResolvedPilotLoadout) : null;
-  return createWorldState({
-    contentHash: CONTENT_HASH,
-    runSeed: 42,
-    mode,
+  const weaponId = opts.weaponId ?? 'wpn_spread';
+  const init = createV07WorldInit({
+    seed: 42,
     sectorId: opts.sectorId ?? 'sec_1_emerald_foothills',
-    sectorIndex: opts.sectorIndex ?? 0,
-    loadouts: [lo1, lo2],
+    registry,
+    weapons: [weaponId, mode === 'coop' ? (opts.p2WeaponId ?? weaponId) : null],
+    mode,
     startWeaponLevel: opts.startWeaponLevel ?? 1,
-    initialAutofire: [false, false],
-    initialRerolls: 1,
-    ...(opts.rules !== undefined ? { rules: opts.rules } : {}),
+    rules: opts.rules,
   });
+  return createWorldFromV07Init(init, registry);
 }
 
 function registryWithBoss(bossDef: BossDef): ContentRegistry {
@@ -207,8 +187,7 @@ function makeTwinCoreBoss(overrides: Partial<BossDef> = {}): BossDef {
     offsetXFx,
     offsetYFx,
     contactDamageSub: 200,
-    salvageReward: role === 'core' ? 0 : 40,
-    fragmentProgress: role === 'core' ? 0 : 25,
+    scoreReward: role === 'core' ? 0 : 40,
     capacitorValue: 20_000,
     attacks: [],
   });
@@ -264,8 +243,7 @@ function makeAirborneStagedBoss(overrides: Partial<BossDef> = {}): BossDef {
     offsetXFx,
     offsetYFx,
     contactDamageSub: 300,
-    salvageReward: role === 'core' ? 0 : 40,
-    fragmentProgress: role === 'core' ? 0 : 20,
+    scoreReward: role === 'core' ? 0 : 40,
     capacitorValue: 20_000,
     attacks: [],
   });
@@ -342,7 +320,7 @@ describe('WT1A multi-core & staged boss engine', () => {
 
     // Destroy ONLY group 0 turrets -> coreL unarmored (100% dmg), coreR STILL armored (25% dmg)!
     for (const t of group0Turrets) t.hpSub = 0;
-    stepPlayerDamageAndKills(world, reg);
+    stepPlayerDamageAndKills(world, reg, getLiveOverhaulContext(world, reg));
     expect(world.boss.destroyedHardpoints).toBe(2);
     expect(getEvents(world.events).some((e) => e.type === 'boss_armor_broken' && e.value === 0)).toBe(true);
 
@@ -355,14 +333,14 @@ describe('WT1A multi-core & staged boss engine', () => {
 
     makeShotAt(world, coreL.x, coreL.y, 1_000);
     makeShotAt(world, coreR.x, coreR.y, 1_000);
-    stepPlayerDamageAndKills(world, reg);
+    stepPlayerDamageAndKills(world, reg, getLiveOverhaulContext(world, reg));
     expect(coreL.hpSub).toBe(400_000 - 1_000);
     expect(coreR.hpSub).toBe(400_000 - 250);
 
     // Kill coreL while coreR lives: boss NOT defeated, destroyedHardpoints stays 2 (coreL is NEVER a hardpoint).
     coreL.hpSub = 0;
-    stepPlayerDamageAndKills(world, reg);
-    settleBossOutcome(world, reg, []);
+    stepPlayerDamageAndKills(world, reg, getLiveOverhaulContext(world, reg));
+    settleBossOutcome(world, reg);
     expect(coreL.active).toBe(false);
     expect(world.boss.defeated).toBe(false);
     expect(world.boss.active).toBe(true);
@@ -373,8 +351,8 @@ describe('WT1A multi-core & staged boss engine', () => {
     // Destroy group 1 turrets and kill coreR on the same tick -> defeated + fullDismantled!
     for (const t of group1Turrets) t.hpSub = 0;
     coreR.hpSub = 0;
-    stepPlayerDamageAndKills(world, reg);
-    settleBossOutcome(world, reg, []);
+    stepPlayerDamageAndKills(world, reg, getLiveOverhaulContext(world, reg));
+    settleBossOutcome(world, reg);
     expect(world.boss.defeated).toBe(true);
     expect(world.boss.fullDismantled).toBe(true);
     expect(world.boss.destroyedHardpoints).toBe(4);
@@ -387,15 +365,17 @@ describe('WT1A multi-core & staged boss engine', () => {
       coreArmorMultBps: 5_000 as 2500,
     });
     const reg = registryWithBoss(bossDef);
-    const world = makeWorld({ loadout: { bombBossDamageCapSub: 60_000 } });
+    const world = makeWorld();
     spawnBoss(world, bossDef.id, reg);
+    // `spawnBoss` wires the shared Smart Bomb budget from the boss def (stage 10_000 bps, never Threat / co-op scaled).
+    expect(world.boss.bombDamageCapSub).toBe(40_000);
 
     // Destroy group 0 turrets so coreL is unarmored (50% off for coreR only) and give group 1 turrets 5k each.
     const group0Turrets = activeBossSlots(world).filter((s) => !isBossCoreUid(world.boss, s.uid) && s.stateParam === 0);
     const group1Turrets = activeBossSlots(world).filter((s) => !isBossCoreUid(world.boss, s.uid) && s.stateParam === 1);
     for (const t of group0Turrets) t.hpSub = 0;
     for (const t of group1Turrets) t.hpSub = 5_000;
-    stepPlayerDamageAndKills(world, reg);
+    stepPlayerDamageAndKills(world, reg, getLiveOverhaulContext(world, reg));
 
     const cores = activeBossSlots(world).filter((s) => isBossCoreUid(world.boss, s.uid));
     const coreL = cores.find((c) => c.stateParam === 0)!;
@@ -408,7 +388,7 @@ describe('WT1A multi-core & staged boss engine', () => {
     stepBombsAndDeathbombs(world, [INPUT_BIT.BOMB, 0], [INPUT_BIT.BOMB, 0], reg);
     stepBombsAndDeathbombs(world, [0, 0], [0, 0], reg);
 
-    // Shared cap = min(60_000, 40_000) = 40_000:
+    // Shared budget = BossRuntimeState.bombDamageCapSub = 40_000 (one detonation, 240t boss bomb CD):
     //  - 2 x 5_000 = 10_000 to group 1 turrets (30_000 left)
     //  - 10_000 to unarmored coreL (20_000 left)
     //  - 50% of 20_000 = 10_000 to armored coreR (0 left)
@@ -440,8 +420,8 @@ describe('WT1A multi-core & staged boss engine', () => {
     expect(earlyKill.boss.totalHardpoints).toBe(1);
     expect(activeBossSlots(earlyKill)).toHaveLength(2); // turret_fl + core only (turret_fr dormant)
     for (const s of activeBossSlots(earlyKill)) s.hpSub = 0;
-    stepPlayerDamageAndKills(earlyKill, reg);
-    settleBossOutcome(earlyKill, reg, []);
+    stepPlayerDamageAndKills(earlyKill, reg, getLiveOverhaulContext(earlyKill, reg));
+    settleBossOutcome(earlyKill, reg);
     expect(earlyKill.boss.defeated).toBe(true);
     expect(earlyKill.boss.fullDismantled).toBe(true);
 
@@ -457,7 +437,7 @@ describe('WT1A multi-core & staged boss engine', () => {
     const ph0Turret = activeBossSlots(skipped).find((s) => !isBossCoreUid(skipped.boss, s.uid))!;
     const core = activeBossSlots(skipped).find((s) => isBossCoreUid(skipped.boss, s.uid))!;
     ph0Turret.hpSub = 0;
-    stepPlayerDamageAndKills(skipped, reg);
+    stepPlayerDamageAndKills(skipped, reg, getLiveOverhaulContext(skipped, reg));
     core.hpSub = 40_000;
     stepBossAI(skipped, reg);
     expect(skipped.boss.phaseIndex).toBe(2);
@@ -472,7 +452,7 @@ describe('WT1A multi-core & staged boss engine', () => {
 
     // Destroy Ph1 turret; subsequent AI ticks must NEVER re-spawn it.
     ph1Turret!.hpSub = 0;
-    stepPlayerDamageAndKills(skipped, reg);
+    stepPlayerDamageAndKills(skipped, reg, getLiveOverhaulContext(skipped, reg));
     stepBossAI(skipped, reg);
     expect(activeBossSlots(skipped).filter((s) => s.bossPartId === base.parts[1]!.id)).toHaveLength(0);
     expect(skipped.boss.totalHardpoints).toBe(2);
@@ -480,7 +460,7 @@ describe('WT1A multi-core & staged boss engine', () => {
     // Final core kill on exact timeout tick wins over timeout AND awards fullDismantled.
     skipped.boss.elapsedTicks = stagedBoss.timeoutTicks - 1;
     core.hpSub = 0;
-    settleBossOutcome(skipped, reg, []);
+    settleBossOutcome(skipped, reg);
     expect(skipped.boss.defeated).toBe(true);
     expect(skipped.boss.timedOut).toBe(false);
     expect(skipped.boss.fullDismantled).toBe(true);
@@ -498,13 +478,13 @@ describe('WT1A multi-core & staged boss engine', () => {
     expect(world.boss.coreUids).toHaveLength(0);
     expect(world.boss.coreHpSub).toBe(200_000);
     expect(world.boss.totalHardpoints).toBe(2);
-    settleBossOutcome(world, reg, []);
+    settleBossOutcome(world, reg);
     expect(world.boss.defeated).toBe(false);
     expect(world.boss.active).toBe(true);
 
     // Destroy Ph0 pods -> Step 5 advances 0 -> 1 and spawns Ph1 pylons.
     for (const s of activeBossSlots(world)) s.hpSub = 0;
-    stepPlayerDamageAndKills(world, reg);
+    stepPlayerDamageAndKills(world, reg, getLiveOverhaulContext(world, reg));
     stepBossAI(world, reg);
     expect(world.boss.phaseIndex).toBe(1);
     expect(world.boss.totalHardpoints).toBe(4);
@@ -513,7 +493,7 @@ describe('WT1A multi-core & staged boss engine', () => {
 
     // Destroy Ph1 pylons -> Step 5 advances 1 -> 2 and spawns exposed Core!
     for (const s of activeBossSlots(world)) s.hpSub = 0;
-    stepPlayerDamageAndKills(world, reg);
+    stepPlayerDamageAndKills(world, reg, getLiveOverhaulContext(world, reg));
     stepBossAI(world, reg);
     expect(world.boss.phaseIndex).toBe(2);
     expect(world.boss.coreUids).toHaveLength(1);
@@ -523,13 +503,13 @@ describe('WT1A multi-core & staged boss engine', () => {
 
     // Destroy Core -> fullDismantled victory!
     core.hpSub = 0;
-    settleBossOutcome(world, reg, []);
+    settleBossOutcome(world, reg);
     expect(world.boss.defeated).toBe(true);
     expect(world.boss.fullDismantled).toBe(true);
 
     // Boss Practice Phase 3 starts directly on the Core without spawning Ph0/Ph1 pods.
     const practice = makeWorld({
-      rules: { kind: 'boss_practice', practicePhase: 3, rewardsEnabled: false, fragmentsEnabled: false },
+      rules: { runKind: 'boss_practice', practicePhase: 3, rewardsEnabled: false, fullClearEligible: false },
     });
     spawnBoss(practice, bossDef.id, reg);
     expect(practice.boss.phaseIndex).toBe(2);
@@ -540,7 +520,7 @@ describe('WT1A multi-core & staged boss engine', () => {
   it('airborne boss hullContactBox has null thermal flak and deterministic post-shatter push-out at exact center & playfield edges', () => {
     const bossDef = makeAirborneStagedBoss();
     const reg = registryWithBoss(bossDef);
-    const world = makeWorld({ loadout: { maxShieldCharges: 2 } });
+    const world = makeWorld({ weaponId: 'wpn_flame' });
     spawnBoss(world, bossDef.id, reg);
     world.boss.entryRemainingTicks = 0;
     world.boss.x = divTrunc(PLAYFIELD_W_FX, 2);
@@ -556,6 +536,8 @@ describe('WT1A multi-core & staged boss engine', () => {
 
     // Exact-center overlap: shatters shield and pushes cleanly outside hullContactBox.
     const box = bossDef.hullContactBox!;
+    const hitR = pilotHitboxRadiusFx(p1);
+    expect(hitR).toBe(CONTENT_REGISTRY.weaponPlanes.wpn_flame.hitboxRadiusFx);
     p1.x = world.boss.x;
     p1.y = world.boss.y;
     p1.prevX = p1.x;
@@ -569,10 +551,10 @@ describe('WT1A multi-core & staged boss engine', () => {
     expect(p1.y).toBeGreaterThanOrEqual(PLAYER_MIN_Y_FX);
     expect(p1.y).toBeLessThanOrEqual(PLAYER_MAX_Y_FX);
     const outsideCenter =
-      p1.y > world.boss.y + box.halfH + PLAYER_HITBOX_R_FX ||
-      p1.y < world.boss.y - box.halfH - PLAYER_HITBOX_R_FX ||
-      p1.x > world.boss.x + box.halfW + PLAYER_HITBOX_R_FX ||
-      p1.x < world.boss.x - box.halfW - PLAYER_HITBOX_R_FX;
+      p1.y > world.boss.y + box.halfH + hitR ||
+      p1.y < world.boss.y - box.halfH - hitR ||
+      p1.x > world.boss.x + box.halfW + hitR ||
+      p1.x < world.boss.x - box.halfW - hitR;
     expect(outsideCenter).toBe(true);
 
     // Playfield-edge overlap (boss pinned at left + bottom corner): push-out stays inside playfield & outside box!
@@ -591,9 +573,7 @@ describe('WT1A multi-core & staged boss engine', () => {
     expect(p1.x).toBeLessThanOrEqual(PLAYER_MAX_X_FX);
     expect(p1.y).toBeGreaterThanOrEqual(PLAYER_MIN_Y_FX);
     expect(p1.y).toBeLessThanOrEqual(PLAYER_MAX_Y_FX);
-    const outsideCorner =
-      p1.y < world.boss.y - box.halfH - PLAYER_HITBOX_R_FX ||
-      p1.x > world.boss.x + box.halfW + PLAYER_HITBOX_R_FX;
+    const outsideCorner = p1.y < world.boss.y - box.halfH - hitR || p1.x > world.boss.x + box.halfW + hitR;
     expect(outsideCorner).toBe(true);
   });
 
@@ -841,7 +821,7 @@ describe('WT1A capsule beams, shutters, ordnance, medal_cache & new paths', () =
     // Closed bunker deflects shots with 0 damage + armored hit event and ignores Smart Bombs.
     const startHp = bunker.hpSub;
     makeShotAt(world, bunker.x, bunker.y, 5_000);
-    stepPlayerDamageAndKills(world, reg);
+    stepPlayerDamageAndKills(world, reg, getLiveOverhaulContext(world, reg));
     expect(bunker.hpSub).toBe(startHp);
     expect(getEvents(world.events).some((e) => e.type === 'enemy_hit' && e.armored)).toBe(true);
 
@@ -851,10 +831,10 @@ describe('WT1A capsule beams, shutters, ordnance, medal_cache & new paths', () =
     expect(bunker.hpSub).toBe(startHp);
 
     // Advance 5 ticks -> shutter opens!
-    for (let t = 0; t < 5; t++) stepMotionAndEnemyAI(world, reg);
+    for (let t = 0; t < 5; t++) stepMotionAndEnemyAI(world, reg, getLiveOverhaulContext(world, reg));
     expect(bunker.shutterOpen).toBe(true);
     makeShotAt(world, bunker.x, bunker.y, 5_000);
-    stepPlayerDamageAndKills(world, reg);
+    stepPlayerDamageAndKills(world, reg, getLiveOverhaulContext(world, reg));
     expect(bunker.hpSub).toBeLessThan(startHp);
   });
 
@@ -867,7 +847,7 @@ describe('WT1A capsule beams, shutters, ordnance, medal_cache & new paths', () =
     e.hpSub = 0;
     e.maxHpSub = 1_000;
     e.guaranteedDrop = 'medal_cache';
-    stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
+    stepPlayerDamageAndKills(world, CONTENT_REGISTRY, getLiveOverhaulContext(world, CONTENT_REGISTRY));
     const medals = world.pools.pickups.filter((pk) => pk.active && pk.kind === 'medal');
     expect(medals).toHaveLength(5);
     expect(new Set(medals.map((m) => m.x)).size).toBe(5);
@@ -901,10 +881,10 @@ describe('WT1A capsule beams, shutters, ordnance, medal_cache & new paths', () =
     mine.maxHpSub = 2_500;
     mine.maxAgeTicks = 100;
     makeShotAt(wOrd, mine.x, mine.y, 50, { ordnanceBreaker: true });
-    stepPlayerDamageAndKills(wOrd, CONTENT_REGISTRY);
+    stepPlayerDamageAndKills(wOrd, CONTENT_REGISTRY, getLiveOverhaulContext(wOrd, CONTENT_REGISTRY));
     expect(mine.hpSub).toBe(2_500);
     makeShotAt(wOrd, mine.x, mine.y, 150, { ordnanceBreaker: true });
-    stepPlayerDamageAndKills(wOrd, CONTENT_REGISTRY);
+    stepPlayerDamageAndKills(wOrd, CONTENT_REGISTRY, getLiveOverhaulContext(wOrd, CONTENT_REGISTRY));
     expect(mine.hpSub).toBe(2_350);
 
     // Ordnance blastRadiusFx: mine expiring on-screen blasts a pilot within 16 px (4_096 fx).
@@ -944,7 +924,7 @@ describe('WT1A capsule beams, shutters, ordnance, medal_cache & new paths', () =
       const e = world.pools.enemies.find((s) => s.active)!;
       const startX = e.x;
       const startY = e.y;
-      for (let t = 0; t < 80; t++) stepMotionAndEnemyAI(world, CONTENT_REGISTRY);
+      for (let t = 0; t < 80; t++) stepMotionAndEnemyAI(world, CONTENT_REGISTRY, getLiveOverhaulContext(world, CONTENT_REGISTRY));
       expect(e.y, `${path} advanced Y`).not.toBe(startY);
       if (path === 'rail') expect(e.x).toBe(startX);
       else expect(e.x, `${path} modulated X`).not.toBe(startX);
@@ -960,7 +940,7 @@ describe('WT1A capsule beams, shutters, ordnance, medal_cache & new paths', () =
 describe('WT1A shielded airborne ramming', () => {
   it('deals 2,500 SubHp, pushes light airborne craft, marks lastHitSource = ram, and credits 0 Capacitor in both 1P and 2P', () => {
     for (const mode of ['solo', 'coop'] as const) {
-      const world = makeWorld({ mode, loadout: { maxShieldCharges: 2 } });
+      const world = makeWorld({ mode, weaponId: 'wpn_flame' });
       const p1 = world.players[0];
       const p2 = world.players[1];
       p1.shieldCharges = 2;
@@ -992,7 +972,7 @@ describe('WT1A shielded airborne ramming', () => {
       expect(e.lastHitSource).toBe('ram');
       expect(e.y).toBeLessThan(p1.y - 256); // pushed away deterministically
 
-      stepPlayerDamageAndKills(world, CONTENT_REGISTRY);
+      stepPlayerDamageAndKills(world, CONTENT_REGISTRY, getLiveOverhaulContext(world, CONTENT_REGISTRY));
       expect(e.active).toBe(false);
       // 0 Capacitor credited to ANY pilot (including un-locked P2 in 2P co-op!).
       expect(p1.capacitorGauge).toBe(0);
@@ -1031,81 +1011,149 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(getEvents(world.events).filter((e) => e.type === 'extend_awarded')).toHaveLength(1);
   });
 
-  it('advanceSector purges surviving non-player enemies and resets powerRetentionUsedThisAct only when actIndex advances', () => {
+  it('advanceSector purges surviving non-player entities, redeploys the pilots and opens the cleared stage\'s combined Refit Bay (S1–S5: Overhaul → Module, + deferred crate)', () => {
     const sec1 = CONTENT_REGISTRY.sectors.sec_1_emerald_foothills;
-    const sec2SameAct: SectorDef = { ...TEST_CONTENT_REGISTRY.sectors[SEC_2_TEST_FIXTURE_ID]!, actIndex: 1, actSalvageBps: 10_000 };
-    const sec3NextAct: SectorDef = {
-      ...sec2SameAct,
-      id: 'sec_3_act2' as SectorId,
-      index: 2,
-      actIndex: 2,
-      actSalvageBps: 13_000,
-    };
-    const sectorMap: Record<string, SectorDef> = { ...TEST_CONTENT_REGISTRY.sectors };
-    sectorMap[sec1.id] = sec1;
-    sectorMap[sec2SameAct.id as string] = sec2SameAct;
-    sectorMap[sec3NextAct.id as string] = sec3NextAct;
-    const reg: ContentRegistry = {
-      ...TEST_CONTENT_REGISTRY,
-      sectors: sectorMap as ContentRegistry['sectors'],
-      sectorOrder: [sec1.id, sec2SameAct.id, sec3NextAct.id],
-    };
+    const sec2: SectorDef = TEST_CONTENT_REGISTRY.sectors[SEC_2_TEST_FIXTURE_ID]!;
+    const sec3: SectorDef = { ...sec2, id: 'sec_3_test_tail' as SectorId, index: 2 };
+    const registry: ContentRegistry = createTestRegistry({
+      sectors: { ...CONTENT_REGISTRY.sectors, [sec2.id]: sec2, [sec3.id]: sec3 } as ContentRegistry['sectors'],
+      sectorOrder: [sec1.id, sec2.id, sec3.id],
+    });
+    expect(registry.contentHash).not.toBe(CONTENT_REGISTRY.contentHash);
 
-    const world = makeWorld({ mode: 'coop' });
-    world.players[0].powerRetentionUsedThisAct = true;
-    world.players[1].powerRetentionUsedThisAct = true;
-    // Plant surviving enemies, bullets, hazards, pickups before S1 -> S2 transition.
+    const world = makeWorld({ mode: 'coop', registry });
+    // Plant surviving enemies, bullets, hazards, pickups and a deferred Zeppelin crate before S1 -> S2.
     const stray = world.pools.enemies[allocEnemy(world)]!;
     stray.hpSub = 5_000;
     allocEnemyBullet(world);
     allocHazard(world);
     allocPickup(world);
+    world.refitOffer.deferredCrateCount = 1;
+    world.players[0].chillTicks = 30;
+    world.players[1].chillCdAccumBps = 2_000;
+    // A clean S1 clear (boss defeated, never timed out) hands off to S2.
+    world.boss.active = true;
+    world.boss.bossId = 'boss_s1_colossus';
+    world.boss.defeated = true;
+    world.boss.timedOut = false;
 
-    // S1 (act 1) -> S2 (act 1): enemies purged, powerRetentionUsedThisAct stays true!
+    // S1 -> S2: entities purged, pilots redeployed, the S1 bay opens with the deferred crate appended.
     world.timeline.sectorClearGraceTicks = 1;
-    stepWorld(world, 0, 0, reg, { maxSectorIndex: 2 });
-    expect(world.timeline.sectorIndex).toBe(1);
+    stepWorld(world, 0, 0, registry, { maxSectorIndex: 2 });
+    expect([world.timeline.sectorId, world.timeline.sectorIndex]).toEqual([sec2.id, 1]);
     expect(world.pools.enemies.some((e) => e.active)).toBe(false);
     expect(world.pools.enemyBullets.some((b) => b.active)).toBe(false);
     expect(world.pools.hazards.some((h) => h.active)).toBe(false);
     expect(world.pools.pickups.some((pk) => pk.active)).toBe(false);
-    expect(world.players[0].powerRetentionUsedThisAct).toBe(true);
-    expect(world.players[1].powerRetentionUsedThisAct).toBe(true);
+    expect([world.phase, world.refitOffer.active, world.refitOffer.sectorIndex, world.refitOffer.deferredCrateCount]).toEqual([
+      'RefitOffer', true, 0, 0,
+    ]);
+    expect(world.refitOffer.pilots.map((st) => st.slotQueue)).toEqual([
+      ['overhaul', 'module', 'crate_module'],
+      ['overhaul', 'module', 'crate_module'],
+    ]);
+    // S5 Cryo chill never carries across the hand-off; both pilots land on the canonical co-op launch line.
+    expect([world.players[0].chillTicks, world.players[1].chillTicks, world.players[1].chillCdAccumBps]).toEqual([0, 0, 0]);
+    const redeployY = sec2.takeoffIntro?.startYFx ?? 76_800;
+    expect(world.players.map((p) => [p.x, p.y])).toEqual([
+      [divTrunc(PLAYFIELD_W_FX, 2) - 6_144, redeployY],
+      [divTrunc(PLAYFIELD_W_FX, 2) + 6_144, redeployY],
+    ]);
 
-    // Dismiss offer and advance S2 (act 1) -> S3 (act 2): powerRetentionUsedThisAct RESETS to false!
-    world.retrofitOffer.active = false;
-    world.phase = 'Playing';
+    // The world is frozen while the bay is open (replay-safe: a step is a no-op, only DraftCommands resolve).
+    // Only DraftCommands resolve while the bay is open: an Overhaul step never offers a reroll (zero mutation).
+    const frozenHash = computeStateHash(world);
+    stepWorld(world, INPUT_BIT.FIRE | INPUT_BIT.RIGHT, 0, registry, { maxSectorIndex: 2 });
+    expect(computeStateHash(world)).toBe(frozenHash);
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'reroll' }, registry)).toBe(false);
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'swap_0' }, registry)).toBe(false);
+    expect(computeStateHash(world)).toBe(frozenHash);
+    expect(world.players[0].moduleRerollsRemaining).toBe(1);
+
+    // Resolve through the real engine: 6 picks (Overhaul → Module → Crate per pilot), then S2 resumes.
+    const applied: DraftCommand[] = pickRefitOfferForBot(world, registry);
+    expect(applied.map((c) => [c.pilot, c.action])).toEqual([
+      [0, 'pick_0'], [1, 'pick_0'], [0, 'pick_0'], [1, 'pick_0'], [0, 'pick_0'], [1, 'pick_0'],
+    ]);
+    expect([world.phase, world.refitOffer.active]).toEqual(['Playing', false]);
+    for (const p of world.players) {
+      expect(p.upgradeMask).not.toBe(0);
+      expect(p.modules).toHaveLength(2);
+      expect(p.moduleRerollsRemaining).toBe(1);
+    }
+    expect(world.refitOffer.pilots.map((st) => st.moduleRerollCount)).toEqual([0, 0]);
+
+    // S2 -> S3: no crate deferred this time, so the bay offers exactly Overhaul → Module (4 picks).
     world.timeline.sectorClearGraceTicks = 1;
-    stepWorld(world, 0, 0, reg, { maxSectorIndex: 2 });
-    expect(world.timeline.sectorIndex).toBe(2);
-    expect(world.players[0].powerRetentionUsedThisAct).toBe(false);
-    expect(world.players[1].powerRetentionUsedThisAct).toBe(false);
+    stepWorld(world, 0, 0, registry, { maxSectorIndex: 2 });
+    expect([world.timeline.sectorId, world.timeline.sectorIndex, world.phase]).toEqual([sec3.id, 2, 'RefitOffer']);
+    expect(world.refitOffer.pilots.map((st) => st.slotQueue)).toEqual([
+      ['overhaul', 'module'],
+      ['overhaul', 'module'],
+    ]);
+    expect(pickRefitOfferForBot(world, registry)).toHaveLength(4);
+    expect(world.phase).toBe('Playing');
+    // Overhaul + Module per pilot on top of the S1 bay (Overhaul + Module + Crate): 3 Modules each.
+    for (const p of world.players) {
+      expect(p.modules).toHaveLength(3);
+      expect(new Set(p.modules).size).toBe(3);
+    }
+
+    // S3 is the final stage of this order: the hand-off goes straight to Victory with zero modals. The fixture
+    // stages carry no end boss (`bossId: null`), so the stage clears cleanly and banks the Full-Clear Bonus.
+    world.timeline.sectorClearGraceTicks = 1;
+    const scoreBeforeClear = world.economy.score;
+    stepWorld(world, 0, 0, registry, { maxSectorIndex: 2 });
+    expect([world.phase, world.refitOffer.active, world.refitOffer.pickIndex]).toEqual(['Victory', false, 2]);
+    expect([world.economy.trueClear, world.economy.bankedRewards.trueClear]).toEqual([true, true]);
+    expect(world.economy.score).toBeGreaterThanOrEqual(scoreBeforeClear + 500); // Full-Clear Bonus (+ clean-clear bonus)
   });
 
-  it('composes actSalvageBps × rewardRateBps × threatSalvageBps sequentially at bankCurrentSectorRewards', () => {
-    const act3Sector: SectorDef = {
-      ...CONTENT_REGISTRY.sectors.sec_1_emerald_foothills,
-      actIndex: 3,
-      actSalvageBps: 16_000, // 1.6x
-    };
-    const reg: ContentRegistry = {
-      ...CONTENT_REGISTRY,
-      sectors: { ...CONTENT_REGISTRY.sectors, [act3Sector.id]: act3Sector },
-    };
-    const world = makeWorld({
-      rules: { kind: 'drop_in', rewardRateBps: 5_000, threatRank: 4, rewardsEnabled: true, fragmentsEnabled: false },
-    });
-    expect(threatSalvageBpsForRank(4)).toBe(16_000); // 1.6x
-    addSalvage(world, 1_000);
-    bankCurrentSectorRewards(world, 120, reg);
-    // 1_000 -> scale(16_000)=1_600 -> scale(5_000)=800 -> scale(16_000)=1_280
-    expect(world.economy.bankedRewards.salvage).toBe(scaleBps(scaleBps(scaleBps(1_000, 16_000), 5_000), 16_000));
-    expect(world.economy.bankedRewards.salvage).toBe(1_280);
-    expect(world.economy.bankedRewards.squadronXp).toBe(60); // 50% of 120 XP
+  it('banks pure Score through ONE sortie multiplier (medal chain + graze momentum − shatter debt, Threat-capped) with zero Salvage / XP / fragment banking', () => {
+    const world = makeWorld({ rules: { threatRank: 4 } });
+    const registry = CONTENT_REGISTRY;
+    // Nothing banked but boss ids and the Full-Clear flag can ever leave a run in v0.7.
+    expect(Object.keys(world.economy.bankedRewards).sort()).toEqual(['clearedBossIds', 'reachedBossIds', 'trueClear']);
+    expect('salvage' in world.economy).toBe(false);
+    expect(computeSortieMultiplierBps(world, registry)).toBe(BPS_ONE);
+
+    // Sequential composition: +15 % medal chain, +7 % graze momentum, −3 % shatter debt.
+    world.economy.medalChainBps = 1_500;
+    world.economy.grazeMomentumBps = 700;
+    world.economy.shatterDebtBps = 300;
+    const composed = BPS_ONE + 1_500 + 700 - 300;
+    expect(computeSortieMultiplierBps(world, registry)).toBe(composed);
+
+    // Every former Salvage yield (enemy kill, boss part, sector bonus, medal) lands in `economy.score` through it.
+    const before = world.economy.score;
+    addScore(world, 1_000, registry);
+    expect(world.economy.score).toBe(before + scaleBps(1_000, composed));
+
+    world.economy.medalChainBps = 90_000;
+    const cap = threatRankDef(registry, 4).sortieMultCapBps;
+    expect(cap).toBeGreaterThan(BPS_ONE);
+    expect(computeSortieMultiplierBps(world, registry)).toBe(Math.max(world.rules.sortieMultCapBps, cap));
+    world.economy.shatterDebtBps = 90_000;
+    world.economy.medalChainBps = 0;
+    world.economy.grazeMomentumBps = 0;
+    expect(computeSortieMultiplierBps(world, registry)).toBe(BPS_ONE); // never below 1.0x
+
+    // A medal pickup is pure Score at its value (x multiplier, chain stepped +2,500 bps before the payout),
+    // with no intermediate sector purse.
+    world.economy.shatterDebtBps = 0;
+    world.economy.medalChainBps = 1_000;
+    const p1 = world.players[0];
+    const scoreBefore = world.economy.score;
+    spawnPickup(world, 'medal', p1.x, p1.y, 250);
+    stepWorld(world, 0, 0, registry, { maxSectorIndex: 0 });
+    expect(world.economy.rawMedalsCollected).toBe(1);
+    expect(world.economy.medalChainBps).toBe(3_500);
+    expect(world.economy.score).toBe(scoreBefore + scaleBps(250, BPS_ONE + 3_500));
+    expect(world.economy.bankedRewards).toEqual({ clearedBossIds: [], reachedBossIds: [], trueClear: false });
   });
 
   it('enforces D2: boss timeout redeploys SittingOut co-op pilot on S1–S5, NEVER on final sector (S6 / maxSectorIndex)', () => {
-    // Non-final sector (S1 of 2): boss timeout advances to S2 and redeploys SittingOut P2.
+    // Non-final sector (S1 of 2): boss timeout advances to S2, redeploys SittingOut P2 and still opens S1's Refit Bay.
     const wMid = makeWorld({ mode: 'coop' });
     wMid.players[1].lives = 0;
     wMid.players[1].status = 'SittingOut';
@@ -1117,9 +1165,12 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(wMid.players[1].status).toBe('Alive');
     expect(wMid.players[1].lives).toBe(1);
     expect(wMid.players[1].shieldCharges).toBe(0);
+    // A timeout still opens the cleared stage's bay (an already-collected crate is preserved into it).
+    expect([wMid.phase, wMid.refitOffer.active, wMid.refitOffer.sectorIndex]).toEqual(['RefitOffer', true, 0]);
 
-    // Final sector (sectorIndex === maxSectorIndex / S6): boss timeout ends GameOver, trueClear=false, NO redeploy!
-    const wFinal = makeWorld({ mode: 'coop', sectorIndex: 5, rules: { startSectorIndex: 5, maxSectorIndex: 5 } });
+    // Final sector (S6): boss timeout ends GameOver, trueClear=false, NO redeploy and NO Refit Bay.
+    const wFinal = makeWorld({ mode: 'coop', sectorId: 'sec_6_sky_citadel' });
+    expect(wFinal.timeline.sectorIndex).toBe(5);
     wFinal.players[1].lives = 0;
     wFinal.players[1].status = 'SittingOut';
     wFinal.boss.timedOut = true;
@@ -1131,52 +1182,58 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(wFinal.economy.bankedRewards.trueClear).toBe(false);
     expect(wFinal.players[1].status).toBe('SittingOut');
     expect(wFinal.players[1].lives).toBe(0);
+    expect(wFinal.refitOffer.active).toBe(false);
   });
 
-  it('enforces D3 Drop-In maxWeaponLevel = 3 (applyPowerIconToPilot, pIconsRequiredForNextTier, kind: max, beacon recovery) & D4 Drop-In reward rules', () => {
+  it('enforces D3 Drop-In maxWeaponLevel = 3 (applyPowerIconToPilot, pIconsRequiredForNextTier, kind: max, surplus Score, beacon recovery) & D4 Drop-In reward rules', () => {
     expect(pIconsRequiredForNextTier(3, 3)).toBe(0);
     expect(pIconsRequiredForNextTier(2, 3)).toBe(2);
 
-    const dropInRules: Partial<RunRules> = {
-      kind: 'drop_in',
+    const dropInRules: Partial<WorldRules> = {
+      runKind: 'drop_in',
       maxWeaponLevel: 3,
-      rewardRateBps: 5_000,
       rewardsEnabled: true,
-      fragmentsEnabled: false,
       fullClearEligible: false,
     };
     const world = makeWorld({ mode: 'coop', startWeaponLevel: 4, rules: dropInRules });
     const p1 = world.players[0];
     const p2 = world.players[1];
     // Clamped at launch to maxWeaponLevel = 3.
-    expect(p1.weaponLevel).toBe(3);
+    expect([p1.weaponLevel, p2.weaponLevel, world.rules.maxWeaponLevel]).toEqual([3, 3, 3]);
     expect(applyPowerIconToPilot(p1, 3)).toBe('surplus');
 
-    // Drop P1 to Lv 2, collect 2 P icons (v0.5 [1,2,3,4,5] curve) -> levels to Lv 3 emitting weapon_level_up kind:'max'!
+    // Drop both pilots to Lv 2, collect 2 P icons (v0.5 [1,2,3,4,5] curve) -> Lv 3 emitting weapon_level_up kind:'max'!
     p1.weaponLevel = 2;
-    p1.pProgress = 0;
+    p1.pIconsInTier = 0;
     p2.weaponLevel = 2;
-    p2.pProgress = 0;
+    p2.pIconsInTier = 0;
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
-    expect(p1.weaponLevel).toBe(2);
-    expect(p1.pProgress).toBe(1);
+    expect([p1.weaponLevel, p1.pIconsInTier]).toEqual([2, 1]);
+    // One icon advances every pilot still in the sortie on their own tier.
+    expect([p2.weaponLevel, p2.pIconsInTier]).toEqual([2, 1]);
 
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
-    expect(p1.weaponLevel).toBe(3);
-    expect(p1.pProgress).toBe(0);
+    expect([p1.weaponLevel, p1.pIconsInTier, p2.weaponLevel, p2.pIconsInTier]).toEqual([3, 0, 3, 0]);
     const maxEv = getEvents(world.events).find((e) => e.type === 'weapon_level_up' && e.pilot === 0);
-    expect(maxEv?.kind).toBe('max');
-    expect(maxEv?.value).toBe(3);
+    expect([maxEv?.kind, maxEv?.value, maxEv?.chain]).toEqual(['max', 3, 2]);
+    expect(world.hitStopTicks).toBe(4); // MAX level pays the 4t hit-stop
 
-    // Next P icon at Lv 3 pays surplus ONCE (+12 base salvage -> 6 banked at 50%).
+    // Next P icon at Lv 3 pays surplus ONCE: +1,000 Score (x multiplier) + 30,000 raw Capacitor to the collector.
     for (let t = 0; t < 5; t++) stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 }); // drain hitstop
-    const salvBefore = world.economy.currentSectorSalvage;
+    expect(world.hitStopTicks).toBe(0);
+    const mult = computeSortieMultiplierBps(world, CONTENT_REGISTRY);
+    const scoreBefore = world.economy.score;
+    p1.shieldCharges = 0; // room in the capacitor: the full raw credit lands on the gauge
+    const gaugeBefore = p1.capacitorGauge;
     spawnPickup(world, 'power', p1.x, p1.y, 0);
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
     expect(p1.weaponLevel).toBe(3);
-    expect(world.economy.currentSectorSalvage - salvBefore).toBe(12);
+    expect(world.economy.score).toBe(scoreBefore + scaleBps(1_000, mult));
+    expect(p1.capacitorGauge).toBe(gaugeBefore + 30_000 + CAPACITOR_TRICKLE_PER_TICK);
+    const surplusEv = getEvents(world.events).find((e) => e.type === 'power_pickup' && e.pilot === 0);
+    expect([surplusEv?.kind, surplusEv?.value]).toEqual(['surplus', 1_000]);
 
     // Beacon recovery in Drop-In preserves Lv 3 under v0.4 zero hit-loss and clamps cleanly at maxWeaponLevel = 3.
     p2.status = 'DownedBeacon';
@@ -1186,7 +1243,7 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     p2.beacon.remainingTicks = 1;
     p2.beacon.touchedByPartner = false;
     p2.beacon.preDeathLevel = 2;
-    p2.beacon.preDeathPProgress = 0;
+    p2.beacon.preDeathPIcons = 0;
     p2.beacon.interveningPIcons = 3;
     p2.beacon.interveningPaidPIcons = 0;
     stepCollisionsShatterAndBeacons(world, CONTENT_REGISTRY);
@@ -1195,93 +1252,72 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(getEvents(world.events).some((e) => e.type === 'weapon_level_up' && e.pilot === 1 && e.kind === 'max')).toBe(true);
     expect(RESCUE_BEACON_FAST_TICKS).toBeLessThan(RESCUE_BEACON_FULL_TICKS);
 
-    // D4: Drop-In boss clear writes reachedBossIds ONLY (never clearedBossIds / newBlueprints),
-    // pays duplicateBlueprintSalvage at 50%, and grants 0 fragments.
+    // D4: a Drop-In boss spawn records reachedBossIds; the Full Dismantle never banks clearedBossIds, pays pure
+    // Score through the single multiplier (every part + boss + dismantle bonus) and grants the +1 Module reroll.
     const wBoss = makeWorld({ startWeaponLevel: 3, rules: dropInRules });
+    const p = wBoss.players[0];
+    expect(p.moduleRerollsRemaining).toBe(1);
     spawnBoss(wBoss, 'boss_s1_colossus', CONTENT_REGISTRY);
     expect(wBoss.economy.bankedRewards.reachedBossIds).toEqual(['boss_s1_colossus']);
     wBoss.boss.entryRemainingTicks = 0;
-    for (const s of activeBossSlots(wBoss)) s.hpSub = 0;
-    stepPlayerDamageAndKills(wBoss, CONTENT_REGISTRY);
-    settleBossOutcome(wBoss, CONTENT_REGISTRY, []);
-    expect(wBoss.boss.defeated).toBe(true);
-    expect(wBoss.economy.bankedRewards.clearedBossIds).toEqual([]);
-    expect(wBoss.economy.bankedRewards.newBlueprints).toEqual([]);
-    expect(wBoss.economy.currentSectorFragmentProgress).toBe(0);
     const bossDef = CONTENT_REGISTRY.bosses.boss_s1_colossus;
-    const turretSum = bossDef.parts
-      .filter((p) => p.role !== 'core')
-      .reduce((sum, p) => sum + p.salvageReward, 0);
-    const rawExpected = turretSum + bossDef.salvageReward + bossDef.fullDismantleBonusSalvage + bossDef.duplicateBlueprintSalvage;
-    expect(wBoss.economy.currentSectorSalvage).toBe(rawExpected);
-    bankCurrentSectorRewards(wBoss, 120, CONTENT_REGISTRY);
-    expect(wBoss.economy.bankedRewards.salvage).toBe(scaleBps(rawExpected, 5_000));
-    expect(wBoss.economy.bankedRewards.squadronXp).toBe(60);
-    expect(wBoss.economy.bankedRewards.blueprintFragments).toBe(0);
+    const parts = activeBossSlots(wBoss);
+    const hardpointScore = parts.filter((s) => !isBossCoreUid(wBoss.boss, s.uid)).reduce((sum, s) => sum + 2_500 + s.scoreValue, 0);
+    for (const s of parts) s.hpSub = 0;
+    const scoreBeforeBoss = wBoss.economy.score;
+    stepPlayerDamageAndKills(wBoss, CONTENT_REGISTRY, getLiveOverhaulContext(wBoss, CONTENT_REGISTRY));
+    settleBossOutcome(wBoss, CONTENT_REGISTRY);
+    expect([wBoss.boss.defeated, wBoss.boss.fullDismantled]).toEqual([true, true]);
+    expect(wBoss.economy.bankedRewards).toEqual({ clearedBossIds: [], reachedBossIds: ['boss_s1_colossus'], trueClear: false });
+    expect(wBoss.economy.fullDismantles).toBe(1);
+    const bossMult = computeSortieMultiplierBps(wBoss, CONTENT_REGISTRY);
+    expect(wBoss.economy.score).toBe(scoreBeforeBoss + scaleBps(hardpointScore + bossDef.scoreReward + bossDef.fullDismantleBonusScore, bossMult));
+    expect(wBoss.players.map((pl) => pl.moduleRerollsRemaining)).toEqual([2, 1]); // benched P2 forfeits the team credit
+    expect(wBoss.refitOffer.active).toBe(false);
   });
 
-  it('enforces complete rules.rewardsEnabled === false zero-leak contract across every reward & progression write', () => {
-    const practiceRules: Partial<RunRules> = {
-      kind: 'boss_practice',
+  it('enforces the complete rules.rewardsEnabled === false zero-leak contract on every banked reward & Full-Clear write', () => {
+    const practiceRules: Partial<WorldRules> = {
+      runKind: 'boss_practice',
       startSegmentIndex: 7,
       practicePhase: 1,
       maxSectorIndex: 0,
-      maxWeaponLevel: 4,
-      rewardRateBps: 0,
       rewardsEnabled: false,
-      fragmentsEnabled: false,
       fullClearEligible: false,
     };
     const world = makeWorld({ startWeaponLevel: 4, rules: practiceRules });
+    expect([world.rules.runKind, world.rules.rewardsEnabled, world.rules.fullClearEligible]).toEqual(['boss_practice', false, false]);
     initSectorTimeline(world, 'sec_1_emerald_foothills', 0, CONTENT_REGISTRY, 7);
 
-    // Direct economy hooks no-op
-    addSalvage(world, 500);
-    addFragmentProgress(world, 300);
-    expect(recordCompletedContract(world, 'contract_ghost_flight')).toBe(false);
-
-    // Surplus power icon & salvage/fragment pickups leak 0 rewards
-    spawnPickup(world, 'power', world.players[0].x, world.players[0].y, 0);
-    spawnPickup(world, 'salvage', world.players[0].x, world.players[0].y, 50);
-    spawnPickup(world, 'blueprint_fragment', world.players[0].x, world.players[0].y, 100);
+    // Surplus power icon & pickups never mint a banked reward of any kind.
+    const p1 = world.players[0];
+    spawnPickup(world, 'power', p1.x, p1.y, 0);
+    spawnPickup(world, 'medal', p1.x, p1.y, 50);
+    spawnPickup(world, 'bomb', p1.x, p1.y, 0);
+    spawnPickup(world, 'retrofit_crate', p1.x, p1.y, 0);
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+    expect(world.economy.rawMedalsCollected).toBe(1);
 
-    // Spawn & full-dismantle boss + complete clear grace
+    // Spawn & full-dismantle the boss (segment 7) + complete the clear grace.
     expect(world.boss.active).toBe(true);
+    expect(world.economy.bankedRewards.reachedBossIds).toEqual([]); // Boss Practice never records reached ids
     world.boss.entryRemainingTicks = 0;
     for (const s of activeBossSlots(world)) s.hpSub = 0;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
-    expect(world.boss.defeated).toBe(true);
-    expect(world.boss.fullDismantled).toBe(true);
+    expect([world.boss.defeated, world.boss.fullDismantled]).toEqual([true, true]);
     for (let t = 0; t < SECTOR_CLEAR_GRACE_TICKS; t++) {
       stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
     }
     expect(world.phase).toBe('Victory');
 
-    // ZERO leak across EVERY bankedRewards & economy field!
-    expect(world.economy.bankedRewards).toEqual({
-      salvage: 0,
-      squadronXp: 0,
-      blueprintFragments: 0,
-      blueprintFragmentProgress: {},
-      newBlueprints: [],
-      clearedBossIds: [],
-      reachedBossIds: [],
-      weaponMasteryXp: {},
-      completedContractIds: [],
-      trueClear: false,
-    });
-    expect(world.economy.currentSectorSalvage).toBe(0);
-    expect(world.economy.currentSectorXp).toBe(0);
-    expect(world.economy.currentSectorFragmentProgress).toBe(0);
-    expect(world.economy.bossesCleared).toEqual([]);
-    expect(world.economy.fullDismantles).toBe(0);
-    expect(world.economy.noHitSectors).toBe(0);
-    expect(world.economy.trueClear).toBe(false);
-    expect(world.economy.completedContractIds).toEqual([]);
-    expect(world.economy.weaponMasteryXp).toEqual({});
+    // ZERO leak across EVERY bankedRewards & economy reward field (the in-run Module reroll team credit is not a reward).
+    expect(world.economy.bankedRewards).toEqual({ clearedBossIds: [], reachedBossIds: [], trueClear: false });
+    expect([world.economy.fullDismantles, world.economy.trueClear]).toEqual([0, false]);
+    expect(world.refitOffer.active).toBe(false);
+    expect(world.players.map((p) => p.moduleRerollsRemaining)).toEqual([2, 1]); // benched P2 forfeits the team credit
   });
 });
+
 
 /* ------------------------------------------------------------------ */
 /* WT1-Rem — Wave 1 Review Council P0 & P1 Regression Gates            */
@@ -1321,7 +1357,7 @@ describe('WT1-Rem remediation regression gates', () => {
       ],
     };
     const reg = registryWithBoss(bossDef);
-    const world = makeWorld({ loadout: { maxShieldCharges: 2 } });
+    const world = makeWorld({ weaponId: 'wpn_flame' });
     spawnBoss(world, bossDef.id, reg);
     world.boss.entryRemainingTicks = 0;
     world.boss.x = 64 * FX_SCALE;
@@ -1339,6 +1375,7 @@ describe('WT1-Rem remediation regression gates', () => {
 
     // Place shielded pilot between pod center and left wall so radial -X push clamps against PLAYER_MIN_X_FX (8 px).
     const p1 = world.players[0];
+    const hitR = pilotHitboxRadiusFx(p1);
     p1.x = 12 * FX_SCALE;
     p1.y = 120 * FX_SCALE;
     p1.prevX = p1.x;
@@ -1354,16 +1391,16 @@ describe('WT1-Rem remediation regression gates', () => {
     expect(p1.y).toBeLessThanOrEqual(PLAYER_MAX_Y_FX);
 
     // Must be strictly outside the struck pod's contact circle
-    expect(fxWithinRadius(p1.x, p1.y, pod.x, pod.y, pod.radiusFx + PLAYER_HITBOX_R_FX)).toBe(false);
+    expect(fxWithinRadius(p1.x, p1.y, pod.x, pod.y, pod.radiusFx + hitR)).toBe(false);
     // Must be strictly outside ALL active airborne boss parts
     for (const part of activeBossSlots(world)) {
-      expect(fxWithinRadius(p1.x, p1.y, part.x, part.y, part.radiusFx + PLAYER_HITBOX_R_FX)).toBe(false);
+      expect(fxWithinRadius(p1.x, p1.y, part.x, part.y, part.radiusFx + hitR)).toBe(false);
     }
     // Must be strictly outside the boss hullContactBox
     const box = bossDef.hullContactBox!;
     const nx = Math.max(world.boss.x - box.halfW, Math.min(p1.x, world.boss.x + box.halfW));
     const ny = Math.max(world.boss.y - box.halfH, Math.min(p1.y, world.boss.y + box.halfH));
-    expect(fxWithinRadius(p1.x, p1.y, nx, ny, PLAYER_HITBOX_R_FX)).toBe(false);
+    expect(fxWithinRadius(p1.x, p1.y, nx, ny, hitR)).toBe(false);
   });
 
   it('P0-1b: swept hull collision uses exact rounded corners so a diagonal dash passing 2.83 px from a corner does NOT shatter', () => {
@@ -1371,7 +1408,7 @@ describe('WT1-Rem remediation regression gates', () => {
       hullContactBox: { halfW: 48 * FX_SCALE, halfH: 24 * FX_SCALE },
     });
     const reg = registryWithBoss(bossDef);
-    const world = makeWorld({ loadout: { maxShieldCharges: 2 } });
+    const world = makeWorld({ weaponId: 'wpn_flame' });
     spawnBoss(world, bossDef.id, reg);
     world.boss.entryRemainingTicks = 0;
     world.boss.x = 120 * FX_SCALE;
@@ -1386,9 +1423,12 @@ describe('WT1-Rem remediation regression gates', () => {
     const bx1 = world.boss.x + bossDef.hullContactBox!.halfW; // 168 px
     const by1 = world.boss.y + bossDef.hullContactBox!.halfH; // 124 px
 
-    // Diagonal dash from (bx1, by1 + 4 px) to (bx1 + 4 px, by1):
-    // closest point to corner (bx1, by1) is midpoint (bx1 + 2 px, by1 + 2 px), distance = sqrt(8) ≈ 2.828 px > 2 px!
+    // Torch Bulwark hitbox: 2.25 px (the per-pilot `combatStats.hitboxRadiusFx` the swept test reads).
     const p1 = world.players[0];
+    expect(pilotHitboxRadiusFx(p1)).toBe(576);
+
+    // Diagonal dash from (bx1, by1 + 4 px) to (bx1 + 4 px, by1):
+    // closest point to corner (bx1, by1) is midpoint (bx1 + 2 px, by1 + 2 px), distance = sqrt(8) ≈ 2.828 px > 2.25 px!
     p1.dashTicksRemaining = 5;
     p1.prevX = bx1;
     p1.prevY = by1 + 4 * FX_SCALE;
@@ -1401,7 +1441,7 @@ describe('WT1-Rem remediation regression gates', () => {
     expect(p1.stats.shatters).toBe(0);
 
     // Control: diagonal dash from (bx1, by1 + 2 px) to (bx1 + 2 px, by1):
-    // closest point to corner (bx1, by1) is (bx1 + 1 px, by1 + 1 px), distance = sqrt(2) ≈ 1.414 px <= 2 px -> MUST shatter!
+    // closest point to corner (bx1, by1) is (bx1 + 1 px, by1 + 1 px), distance = sqrt(2) ≈ 1.414 px <= 2.25 px -> MUST shatter!
     p1.dashTicksRemaining = 5;
     p1.prevX = bx1;
     p1.prevY = by1 + 2 * FX_SCALE;
@@ -1441,7 +1481,7 @@ describe('WT1-Rem remediation regression gates', () => {
         ...CONTENT_REGISTRY,
         enemies: { ...CONTENT_REGISTRY.enemies, enemy_aa_turret: enemyDef },
       };
-      const wEnemy = makeWorld({ loadout: { maxShieldCharges: 2 } });
+      const wEnemy = makeWorld({ weaponId: 'wpn_flame' });
       wEnemy.timeline.scrollSpeedFx = 0;
       const pEnemy = wEnemy.players[0];
       pEnemy.x = 34_560;
@@ -1491,7 +1531,7 @@ describe('WT1-Rem remediation regression gates', () => {
         ),
       };
       const bossReg = registryWithBoss(bossDef);
-      const wBoss = makeWorld({ loadout: { maxShieldCharges: 2 } });
+      const wBoss = makeWorld({ weaponId: 'wpn_flame' });
       spawnBoss(wBoss, bossDef.id, bossReg);
       wBoss.boss.entryRemainingTicks = 0;
       wBoss.boss.x = 34_560;
@@ -1518,7 +1558,7 @@ describe('WT1-Rem remediation regression gates', () => {
   });
 
   it('P1-1: wide capsule beam at x = -17 px with radius = 26 px is NOT prematurely culled and hits pilot at x = 8 px', () => {
-    const world = makeWorld({ loadout: { maxShieldCharges: 2 } });
+    const world = makeWorld({ weaponId: 'wpn_flame' });
     const p1 = world.players[0];
     p1.x = 8 * FX_SCALE; // 2_048 Fx (left playfield edge)
     p1.y = 80 * FX_SCALE;
@@ -1541,7 +1581,7 @@ describe('WT1-Rem remediation regression gates', () => {
     beam.telegraphTicks = 0;
     beam.maxAgeTicks = 60;
 
-    stepMotionAndEnemyAI(world, CONTENT_REGISTRY);
+    stepMotionAndEnemyAI(world, CONTENT_REGISTRY, getLiveOverhaulContext(world, CONTENT_REGISTRY));
     expect(beam.active).toBe(true); // NOT prematurely culled!
 
     stepCollisionsShatterAndBeacons(world, CONTENT_REGISTRY);
@@ -1549,7 +1589,7 @@ describe('WT1-Rem remediation regression gates', () => {
 
     // Once beyond -(BULLET_OFFSCREEN_MARGIN_FX + radiusFx), it IS cleanly culled.
     beam.x = -43 * FX_SCALE; // -11_008 Fx < -(4_096 + 6_656 = 10_752 Fx)
-    stepMotionAndEnemyAI(world, CONTENT_REGISTRY);
+    stepMotionAndEnemyAI(world, CONTENT_REGISTRY, getLiveOverhaulContext(world, CONTENT_REGISTRY));
     expect(beam.active).toBe(false);
   });
 
@@ -1567,7 +1607,7 @@ describe('WT1-Rem remediation regression gates', () => {
     expect(g0Guards.length).toBeGreaterThanOrEqual(2);
     for (const guard of g0Guards) guard.hpSub = 0;
 
-    stepPlayerDamageAndKills(world, reg);
+    stepPlayerDamageAndKills(world, reg, getLiveOverhaulContext(world, reg));
     const brokenGroup0 = getEvents(world.events).filter((e) => e.type === 'boss_armor_broken' && e.value === 0);
     expect(brokenGroup0).toHaveLength(1);
   });

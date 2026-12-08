@@ -83,6 +83,7 @@ const READONLY_SIM_VALUE_ALLOWLIST = new Set([
   'src/sim/state/pools.ts',
   'src/sim/state/world.ts',
   'src/sim/state/events.ts',
+  'src/sim/state/pilotStats.ts',
 ]);
 
 const BANNED_TAURI_GLOBALS = new Set(['__TAURI__', '__TAURI_INTERNALS__']);

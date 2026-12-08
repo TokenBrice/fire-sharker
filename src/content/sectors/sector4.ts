@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 4 "Scorched Dune Bastion" stage script (Act II, 1.3x Salvage, 2.9x HP).
+// Fire Sharker v0.6 — Sector 4 "Scorched Dune Bastion" stage script (Act II, 2.9x HP).
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - Central 'water' oasis corridor (segments 1..4 only) strictly in x in [114, 156] px.
@@ -16,18 +16,19 @@
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import type { SectorDef } from '../types';
 
-const S4_HP = 29_000; // 2.9x combat HP (exempt: supply caches, P-carriers, Retrofit Zeppelin)
+const S4_HP = 29_000; // 2.9x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
 export const SECTOR_4: SectorDef = {
   id: 'sec_4_scorched_dune',
   index: 3,
   actIndex: 2,
-  actSalvageBps: 13_000,
   trackId: 'bgm_sector4',
   bossTrackId: 'bgm_boss_act',
   techTier: 2,
   bossId: 'boss_s4_twin_leviathan',
-  clearNoHitBonusSalvage: 10,
+  /** v0.7 §2.4 locked stage boss HP multiplier → 14,256 HP effective Refit boss HP (monotonic S1 → S6). */
+  bossHpMultBps: 8_800,
+  clearNoHitBonusScore: 10,
   clearXpReward: 200,
   segments: [
     /* ---- seg0: Dune Perimeter (1_260t, dry bastion) ---- */
@@ -213,7 +214,7 @@ export const SECTOR_4: SectorDef = {
           xFracBps: 2_300, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'scroll_ground' },
         { atTick: 75, enemyId: 'enemy_rocket_battery', count: 1, spacingTicks: 0,
           xFracBps: 7_700, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'scroll_ground' },
-        // Desert Convoy #1 -> Blueprint Fragment + 5 Medals (supply exempt, west road).
+        // Desert Convoy #1 -> Medal Cache + 5 Medals (supply exempt, west road).
         { atTick: 140, enemyId: 'enemy_desert_convoy', count: 1, spacingTicks: 0,
           xFracBps: 2_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 210, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
@@ -397,7 +398,7 @@ export const SECTOR_4: SectorDef = {
         { atTick: 150, enemyId: 'enemy_desert_convoy', count: 1, spacingTicks: 0,
           xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000,
           path: 'scroll_ground', guaranteedDrop: 'medal_cache' },
-        // Armored Retrofit Zeppelin -> guaranteed Retrofit Crate (exempt).
+        // Armored Zeppelin -> guaranteed module crate (exempt).
         { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
         { atTick: 290, enemyId: 'enemy_dune_skimmer', count: 6, spacingTicks: 12,

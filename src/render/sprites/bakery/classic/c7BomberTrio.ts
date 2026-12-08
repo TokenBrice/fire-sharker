@@ -54,7 +54,7 @@ export const CLASSIC_C7_BOSS_SPRITE_IDS = [
 const C7_SAPPHIRE_RAMP: MaterialRamp = [0x0c1a33, 0x14305c, 0x1f4f8f, 0x3a7fc4, 0x86c2ee, 0xe6f6ff];
 /** Exhaust-sooted aluminium (cool neutral grey, slightly warm-free so CVD paths stay neutral). */
 const C7_SOOT_RAMP: MaterialRamp = [0x1f2328, 0x2c3238, 0x3e464f, 0x58626d, 0x7a8590];
-/** Scorched wreck livery remnants for the split hulk. */
+/** Scorched wreck paint remnants for the split hulk. */
 const C7_WRECK_SILVER: MaterialRamp = [B.charDeep, 0x2c3238, 0x464f59, 0x66717d, 0x8a96a3];
 const C7_WRECK_GOLD: MaterialRamp = [B.charDeep, 0x4a3410, 0x7a5716, 0xa47a22];
 const C7_WRECK_GLASS: MaterialRamp = [B.charDeep, 0x101a28, 0x1c2e44, 0x2f4a66];
@@ -384,7 +384,7 @@ function bakeMaskedScar(
   return px.finalize(id, 'L3_AirUnits', 0.5, 0.5, 2, includeNormals);
 }
 
-/** Compact split hulk: the lead airframe torn in two along the spine, scorched livery remnants. */
+/** Compact split hulk: the lead airframe torn in two along the spine, scorched paint remnants. */
 function bakeBomberSplitHulk(includeNormals: boolean): BakedSprite2x {
   const w = 168;
   const h = 164;

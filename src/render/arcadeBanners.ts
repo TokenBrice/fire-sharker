@@ -440,7 +440,7 @@ export class ArcadeBannerSystem {
 
   /** Observe live `WorldState` for Sector Start cards & boss entry / clear grace synchronization. */
   observeWorld(world: Readonly<WorldState>): void {
-    const isBossPractice = world.rules.kind === 'boss_practice';
+    const isBossPractice = world.rules.runKind === 'boss_practice';
     this.liveEnemyBulletsPresent = hasActiveEnemyBullets(world);
 
     // 1. Sector Start Title Card (skipped in Boss Practice!)

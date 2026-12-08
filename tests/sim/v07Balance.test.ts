@@ -1,0 +1,431 @@
+/**
+ * Fire Sharker v0.7 — Phase 4D Live & Empirical Balance Gates (IMPLEMENTATION_PLAN_V0.7.md §2.4, §4 Phase 4D, §5.11).
+ *
+ *   1. 75-cell Live Solo T0 Bot Gate: all 5 weapon-bound planes × Core S1–S6 (30 boss cells) + Classic C2–C10
+ *      (45 boss cells). Each cell is a direct boss-segment launch at the stage's par Refit build (par P-level +
+ *      the plane's Doctrine Kit resolved at the campaign's par Overhaul / Module counts), flown by the
+ *      deterministic `baseline` bot at Threat 0: 0 timeouts and every boss fight inside `[900, 4_200] t`
+ *      (`[15, 70] s`).
+ *   2. Boss Practice Gate: representative Core & Classic bosses launched through `runKind: 'boss_practice'`
+ *      resolve `bossHpMultBps` from their canonical home stage (even when fought elsewhere), inject the
+ *      Doctrine Kit at tick 0 (0 tick-0 modals) and clear cleanly with 0 timeouts.
+ *   3. Empirical 60-Build Boss-DPS Gate: all 60 legal 5-pick end builds (5 planes × 12) fire at a live boss
+ *      part for 300 ticks at canonical standoff distances; every build's realized single-target boss DPS
+ *      ratio sits strictly inside `[1.00×, 1.35×]` of the bare `mask === 0` plane.
+ */
+import { describe, expect, it } from 'vitest';
+import { CLASSIC_PAR_BUILD_BY_STAGE, CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
+import { resolveKitAtPar, type DoctrineKitId } from '@content/doctrineKits';
+import { PAR_BUILD_BY_SECTOR, type ParBuild } from '@content/draftSchedule';
+import { CONTENT_REGISTRY } from '@content/registry';
+import {
+  resolveSectorDef,
+  type BossId,
+  type CampaignSectorId,
+  type ContentRegistry,
+  type SectorDef,
+  type WeaponId,
+  type WeaponLevel,
+} from '@content/types';
+import { capstoneCount, nextUpgradeInFamily } from '@content/weaponUpgrades';
+import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
+import { DEFAULT_BOSS_HP_MULT_BPS } from '@sim/constants';
+import { fxFromInt, scaleBps } from '@sim/math/fixed';
+import { stepWorld } from '@sim/step';
+import { allocEnemy, type EnemySlot } from '@sim/state/pools';
+import { INPUT_BIT, createWorldState } from '@sim/state/world';
+import { spawnBoss } from '@sim/systems/boss';
+import { createV07WorldInit, createWorldFromV07Init, runCampaignBot } from './bots/campaignBots';
+import { createTestRegistry } from './helpers/testRegistry';
+
+/* ------------------------------------------------------------------ */
+/* Shared fixtures                                                     */
+/* ------------------------------------------------------------------ */
+
+const ALL_5_PLANES: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+
+/** One canonical Doctrine Kit per plane (family 0 of each weapon's 3 presets). */
+const KIT_BY_WEAPON: Readonly<Record<WeaponId, DoctrineKitId>> = {
+  wpn_spread: 'kit_spread_flak',
+  wpn_flame: 'kit_flame_napalm',
+  wpn_beam: 'kit_beam_rail',
+  wpn_seeker: 'kit_seeker_macross',
+  wpn_flamer: 'kit_flamer_hydra',
+};
+
+/**
+ * Live boss-encounter window (`[15, 70] s` at 60 Hz), measured exactly like `campaignClear` / `classicCampaignLive`
+ * telemetry: `SectorRunTelemetry.bossTicks` = boss spawn → sector clear, i.e. the 120 t entry + the engaged fight
+ * (`BossRuntimeState.elapsedTicks`) + the 180 t clear grace (−1 t hand-off) = `fightTicks + 299`.
+ */
+const LIVE_BOSS_MIN_TICKS = 900;
+const LIVE_BOSS_MAX_TICKS = 4_200;
+const LIVE_SEED = 0x4d_2026;
+/** `BOSS_ENTRY_TICKS` (120) + `SECTOR_CLEAR_GRACE_TICKS` (180) − 1: encounter telemetry minus the engaged fight. */
+const ENCOUNTER_OVERHEAD_TICKS = 299;
+
+const CORE_STAGES: readonly CampaignSectorId[] = CONTENT_REGISTRY.sectorOrder;
+const CLASSIC_BOSS_STAGES: readonly CampaignSectorId[] = CLASSIC_SECTOR_ORDER.filter((id) => CLASSIC_SECTORS[id].bossId !== null);
+
+function parBuildOf(sectorId: CampaignSectorId): ParBuild {
+  const coreIdx = CORE_STAGES.indexOf(sectorId);
+  if (coreIdx >= 0) return PAR_BUILD_BY_SECTOR[coreIdx]!;
+  return CLASSIC_PAR_BUILD_BY_STAGE[CLASSIC_SECTOR_ORDER.indexOf(sectorId as (typeof CLASSIC_SECTOR_ORDER)[number])]!;
+}
+
+function bossSegmentIndexOf(sectorId: CampaignSectorId): number {
+  const idx = resolveSectorDef(CONTENT_REGISTRY, sectorId).segments.findIndex((seg) => seg.kind === 'boss');
+  if (idx < 0) throw new Error(`${sectorId} has no boss segment`);
+  return idx;
+}
+
+function campaignIndexOf(sectorId: CampaignSectorId): number {
+  const coreIdx = CORE_STAGES.indexOf(sectorId);
+  return coreIdx >= 0 ? coreIdx : CLASSIC_SECTOR_ORDER.indexOf(sectorId as (typeof CLASSIC_SECTOR_ORDER)[number]);
+}
+
+/** The plane's par Refit build for a stage: par P-level + its Doctrine Kit at the campaign's par Overhaul / Module counts. */
+function parSnapshot(sectorId: CampaignSectorId, weaponId: WeaponId): PracticeBuildSnapshot {
+  const par = parBuildOf(sectorId);
+  const build = resolveKitAtPar(KIT_BY_WEAPON[weaponId], par.parOverhaulCount, par.parModuleCount);
+  return { weaponId, weaponLevel: par.parWeaponLevel as WeaponLevel, upgradeMask: build.upgradeMask, modules: build.modules };
+}
+
+function popcount(mask: number): number {
+  let n = 0;
+  for (let m = mask; m !== 0; m &= m - 1) n++;
+  return n;
+}
+
+/* ------------------------------------------------------------------ */
+/* 1. 75-cell Live Solo T0 Bot Gate                                    */
+/* ------------------------------------------------------------------ */
+
+interface LiveCell {
+  readonly sectorId: CampaignSectorId;
+  readonly weaponId: WeaponId;
+  readonly bossTicks: number;
+  /** Pure engaged fight length: `BossRuntimeState.elapsedTicks` (post-entry, frozen at defeat / timeout). */
+  readonly fightTicks: number;
+  readonly defeated: boolean;
+  readonly timedOut: boolean;
+  readonly phase: string;
+}
+
+function runLiveBossCell(sectorId: CampaignSectorId, weaponId: WeaponId): LiveCell {
+  const snapshot = parSnapshot(sectorId, weaponId);
+  const res = runCampaignBot({
+    style: 'baseline',
+    seed: LIVE_SEED,
+    startSectorId: sectorId,
+    maxSectorIndex: campaignIndexOf(sectorId),
+    p1WeaponId: weaponId,
+    startWeaponLevel: snapshot.weaponLevel,
+    threatRank: 0,
+    practiceSnapshot: [snapshot, null],
+    rules: { startSegmentIndex: bossSegmentIndexOf(sectorId) },
+    maxTicks: 12_000,
+  });
+  const sector = res.sectors[0]!;
+  return {
+    sectorId,
+    weaponId,
+    bossTicks: sector.bossTicks,
+    fightTicks: res.world.boss.elapsedTicks,
+    defeated: sector.bossDefeated,
+    timedOut: sector.bossTimedOut,
+    phase: res.world.phase,
+  };
+}
+
+const liveSummary: LiveCell[] = [];
+
+describe('v0.7 Phase 4D — 75-cell Live Solo T0 Bot Gate (5 planes × Core S1–S6 + Classic C2–C10, [900, 4_200] t, 0 timeouts)', () => {
+  it('enumerates 30 Core + 45 Classic boss cells with par builds injected at tick 0 (0 modals)', () => {
+    expect(CORE_STAGES).toHaveLength(6);
+    expect(CLASSIC_BOSS_STAGES).toHaveLength(9);
+    expect((CORE_STAGES.length + CLASSIC_BOSS_STAGES.length) * ALL_5_PLANES.length).toBe(75);
+    for (const sectorId of [...CORE_STAGES, ...CLASSIC_BOSS_STAGES]) {
+      for (const weaponId of ALL_5_PLANES) {
+        const snapshot = parSnapshot(sectorId, weaponId);
+        const par = parBuildOf(sectorId);
+        const world = createWorldFromV07Init(
+          createV07WorldInit({
+            seed: LIVE_SEED,
+            sectorId,
+            weapons: [weaponId, null],
+            startWeaponLevel: snapshot.weaponLevel,
+            practiceSnapshot: [snapshot, null],
+            rules: { startSegmentIndex: bossSegmentIndexOf(sectorId) },
+          }),
+        );
+        const label = `${sectorId} ${weaponId}`;
+        expect(world.phase, label).toBe('Playing');
+        expect(world.refitOffer.active, label).toBe(false);
+        expect(world.timeline.segmentIndex, label).toBe(bossSegmentIndexOf(sectorId));
+        expect(world.players[0].weaponLevel, label).toBe(par.parWeaponLevel);
+        expect(popcount(world.players[0].upgradeMask), label).toBe(par.parOverhaulCount);
+        expect(world.players[0].modules, label).toEqual(snapshot.modules);
+      }
+    }
+  });
+
+  for (const [campaign, stages] of [
+    ['Core', CORE_STAGES],
+    ['Classic', CLASSIC_BOSS_STAGES],
+  ] as const) {
+    for (const sectorId of stages) {
+      it(`${campaign} ${sectorId}: all 5 planes clear the boss at par in [${LIVE_BOSS_MIN_TICKS}, ${LIVE_BOSS_MAX_TICKS}] t with 0 timeouts`, { timeout: 120_000 }, () => {
+        for (const weaponId of ALL_5_PLANES) {
+          const cell = runLiveBossCell(sectorId, weaponId);
+          liveSummary.push(cell);
+          const label = `${sectorId} ${weaponId} boss=${cell.bossTicks}t phase=${cell.phase}`;
+          expect(cell.timedOut, `${label} zero timeout`).toBe(false);
+          expect(cell.defeated, `${label} defeated`).toBe(true);
+          expect(cell.phase, label).toBe('Victory');
+          expect(cell.bossTicks, label).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
+          expect(cell.bossTicks, label).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
+          expect(cell.fightTicks, `${label} engaged fight`).toBeGreaterThan(0);
+          expect(cell.bossTicks - cell.fightTicks, `${label} entry + clear grace`).toBe(ENCOUNTER_OVERHEAD_TICKS);
+        }
+      });
+    }
+  }
+
+  it('aggregates exactly 75 live cells: 0 timeouts, every boss fight inside [900, 4_200] t', () => {
+    expect(liveSummary).toHaveLength(75);
+    expect(liveSummary.filter((c) => c.timedOut)).toHaveLength(0);
+    const ticks = liveSummary.map((c) => c.bossTicks);
+    expect(Math.min(...ticks)).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
+    expect(Math.max(...ticks)).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 2. Boss Practice Gate                                               */
+/* ------------------------------------------------------------------ */
+
+const PRACTICE_CASES: readonly { readonly sectorId: CampaignSectorId; readonly bossId: BossId; readonly weaponId: WeaponId }[] = [
+  { sectorId: 'sec_3_foundry_rail', bossId: 'boss_s3_rail_fortress', weaponId: 'wpn_beam' },
+  { sectorId: 'sec_6_sky_citadel', bossId: 'boss_s6_otakebi', weaponId: 'wpn_spread' },
+  { sectorId: 'classic_s5', bossId: 'boss_c5_hover_tank', weaponId: 'wpn_flamer' },
+  { sectorId: 'classic_s10', bossId: 'boss_c10_mega_fortress', weaponId: 'wpn_seeker' },
+];
+
+function homeStageMultBps(bossId: BossId): number {
+  for (const id of [...CORE_STAGES, ...CLASSIC_BOSS_STAGES]) {
+    const def = resolveSectorDef(CONTENT_REGISTRY, id);
+    if (def.bossId === bossId) return def.bossHpMultBps ?? DEFAULT_BOSS_HP_MULT_BPS;
+  }
+  throw new Error(`no home stage for ${bossId}`);
+}
+
+describe('v0.7 Phase 4D — Boss Practice Gate (canonical bossHpMultBps, Doctrine Kit at tick 0, 0 timeouts)', () => {
+  it.each(PRACTICE_CASES)('$bossId Boss Practice ($weaponId kit): home-stage multiplier, 0 tick-0 modals, clean clear', ({ sectorId, bossId, weaponId }) => {
+    const kit = KIT_BY_WEAPON[weaponId];
+    const sectorIndex = campaignIndexOf(sectorId);
+    // Sim kit injection resolves par by campaign index into the shared `parBuildBySector` table.
+    const injectedPar = CONTENT_REGISTRY.draftSchedule.parBuildBySector[Math.min(sectorIndex, CONTENT_REGISTRY.draftSchedule.parBuildBySector.length - 1)]!;
+    const startWeaponLevel = parBuildOf(sectorId).parWeaponLevel as WeaponLevel;
+    const opts = {
+      seed: LIVE_SEED,
+      sectorId,
+      weapons: [weaponId, null] as const,
+      startWeaponLevel,
+      runKind: 'boss_practice' as const,
+      doctrineKits: [kit, null] as const,
+      rules: { startSegmentIndex: bossSegmentIndexOf(sectorId), practiceBossId: bossId },
+    };
+    const tick0 = createWorldFromV07Init(createV07WorldInit(opts));
+    expect(tick0.rules.runKind).toBe('boss_practice');
+    expect(tick0.phase, '0 tick-0 modals').toBe('Playing');
+    expect(tick0.refitOffer.active, '0 tick-0 modals').toBe(false);
+    expect(tick0.players[0].weaponLevel).toBe(startWeaponLevel);
+    const expectedKit = resolveKitAtPar(kit, injectedPar.parOverhaulCount, tick0.players[0].modules.length);
+    expect(tick0.players[0].upgradeMask, 'kit Overhauls injected at tick 0').toBe(expectedKit.upgradeMask);
+    expect(popcount(tick0.players[0].upgradeMask)).toBe(injectedPar.parOverhaulCount);
+    expect(tick0.players[0].modules, 'kit Modules injected at tick 0').toEqual(expectedKit.modules);
+
+    // The live spawn resolves the multiplier from the boss's canonical home stage.
+    const mult = homeStageMultBps(bossId);
+    const def = CONTENT_REGISTRY.bosses[bossId];
+    spawnBoss(tick0, bossId, CONTENT_REGISTRY);
+    expect(tick0.boss.coreMaxHpSub, `${bossId} core HP × ${mult}`).toBe(scaleBps(def.maxHpSub, mult));
+    expect(tick0.boss.bombDamageCapSub, `${bossId} bomb cap × ${mult}`).toBe(scaleBps(def.bombDamageCapSub, mult));
+
+    const res = runCampaignBot({
+      style: 'baseline',
+      seed: LIVE_SEED,
+      startSectorId: sectorId,
+      maxSectorIndex: sectorIndex,
+      p1WeaponId: weaponId,
+      startWeaponLevel,
+      doctrineKits: [kit, null],
+      rules: { ...opts.rules, runKind: 'boss_practice' },
+      maxTicks: 12_000,
+    });
+    const s = res.sectors[0]!;
+    const label = `${bossId} practice boss=${s.bossTicks}t`;
+    expect(res.world.boss.bossId, label).toBe(bossId);
+    expect(s.bossTimedOut, `${label} zero timeout`).toBe(false);
+    expect(s.bossDefeated, `${label} defeated`).toBe(true);
+    expect(res.world.phase, label).toBe('Victory');
+    expect(s.bossTicks, label).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
+    expect(s.bossTicks, label).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
+    // Boss Practice never opens a Refit Bay and never banks campaign rewards.
+    expect(res.draftCommands, `${label} 0 modals`).toEqual([]);
+    expect(res.world.economy.bankedRewards.clearedBossIds, label).toEqual([]);
+    expect(res.world.economy.trueClear, label).toBe(false);
+  }, 120_000);
+
+  it('Boss Practice away from the home stage still resolves the canonical multiplier (S6 Otakebi inside S1; C10 inside C2)', () => {
+    for (const [arena, bossId] of [
+      ['sec_1_emerald_foothills', 'boss_s6_otakebi'],
+      ['classic_s2', 'boss_c10_mega_fortress'],
+    ] as const) {
+      const world = createWorldFromV07Init(
+        createV07WorldInit({ seed: LIVE_SEED, sectorId: arena, weapons: ['wpn_spread', null], runKind: 'boss_practice', rules: { practiceBossId: bossId } }),
+      );
+      const arenaMult = resolveSectorDef(CONTENT_REGISTRY, arena).bossHpMultBps ?? DEFAULT_BOSS_HP_MULT_BPS;
+      const homeMult = homeStageMultBps(bossId);
+      expect(homeMult, `${bossId} home differs from arena ${arena}`).not.toBe(arenaMult);
+      spawnBoss(world, bossId, CONTENT_REGISTRY);
+      const def = CONTENT_REGISTRY.bosses[bossId];
+      expect(world.boss.coreMaxHpSub, bossId).toBe(scaleBps(def.maxHpSub, homeMult));
+      expect(world.boss.bombDamageCapSub, bossId).toBe(scaleBps(def.bombDamageCapSub, homeMult));
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 3. Empirical 60-Build Boss-DPS Gate                                 */
+/* ------------------------------------------------------------------ */
+
+/** Quiet S1 (no stage events) so only the pinned boss part and the pilot exist. */
+const QUIET_SECTOR_1: SectorDef = {
+  id: 'sec_1_emerald_foothills',
+  index: 0,
+  actIndex: 1,
+  trackId: 'bgm_sector1',
+  bossTrackId: 'bgm_boss1',
+  techTier: 1,
+  bossId: 'boss_s1_colossus',
+  clearNoHitBonusScore: 100,
+  clearXpReward: 50,
+  segments: [{ kind: 'fixed_set_piece', index: 0, durationTicks: 1_000_000, scrollSpeedFx: 0, events: [] }],
+};
+const QUIET_REGISTRY: ContentRegistry = createTestRegistry({ sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: QUIET_SECTOR_1 } });
+
+const DPS_WARMUP_TICKS = 60;
+const DPS_MEASURE_TICKS = 300;
+const DPS_LEVEL: WeaponLevel = 6;
+const PLAYER_Y_PX = 346;
+/** Canonical standoff distances (px, pilot → part centre) on a 20 px boss turret hardpoint. */
+const CANONICAL_DISTANCES_PX = [60, 140] as const;
+const BOSS_PART_RADIUS_PX = 20;
+const DPS_RATIO_MIN = 1.0;
+const DPS_RATIO_MAX = 1.35;
+
+/** Every legal 5-pick end build (<= 1 Capstone) reachable through the deterministic Refit offers. */
+function legalEndBuilds(weaponId: WeaponId): readonly number[] {
+  const out = new Set<number>();
+  const recurse = (mask: number, left: number): void => {
+    if (left === 0) {
+      out.add(mask);
+      return;
+    }
+    for (let family = 0; family < 3; family++) {
+      const card = nextUpgradeInFamily(weaponId, family, mask);
+      if (card === null) continue;
+      if (card.isCapstone && capstoneCount(mask) >= 1) continue;
+      recurse(mask | (1 << card.bit), left - 1);
+    }
+  };
+  recurse(0, 5);
+  return [...out].sort((a, b) => a - b);
+}
+
+/** Realized boss-part damage (SubHp) over `DPS_MEASURE_TICKS` of held FIRE against a pinned, armor-free boss turret. */
+function measureBossPartDamage(weaponId: WeaponId, mask: number, distPx: number): number {
+  const init = createV07WorldInit({ seed: 42, sectorId: 'sec_1_emerald_foothills', weapons: [weaponId, null], startWeaponLevel: DPS_LEVEL, registry: QUIET_REGISTRY });
+  const world = createWorldState({ ...init, registry: QUIET_REGISTRY });
+  world.timeline.takeoffTicksRemaining = 0;
+  const p = world.players[0];
+  p.upgradeMask = mask;
+  const px = fxFromInt(135);
+  const py = fxFromInt(PLAYER_Y_PX);
+  p.x = px;
+  p.y = py;
+  const idx = allocEnemy(world);
+  const part = world.pools.enemies[idx]! as EnemySlot;
+  part.enemyId = 'enemy_scout_fighter';
+  part.layer = 'air';
+  part.path = 'straight';
+  const ex = px;
+  const ey = fxFromInt(PLAYER_Y_PX - distPx);
+  part.x = ex;
+  part.y = ey;
+  part.spawnX = ex;
+  part.spawnY = ey;
+  part.vx = 0;
+  part.vy = 0;
+  part.hpSub = 2_000_000_000;
+  part.maxHpSub = part.hpSub;
+  part.radiusFx = fxFromInt(BOSS_PART_RADIUS_PX);
+  part.attackTimers.length = 0;
+  part.bossPartId = 'boss_s1_colossus_turret_fl';
+  part.shutterOpen = true;
+  part.armorBps = 0;
+  let measured = 0;
+  for (let t = 0; t < DPS_WARMUP_TICKS + DPS_MEASURE_TICKS; t++) {
+    const before = part.hpSub;
+    stepWorld(world, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    if (t >= DPS_WARMUP_TICKS) measured += before - part.hpSub;
+    part.x = ex;
+    part.y = ey;
+    part.vx = 0;
+    part.vy = 0;
+    part.active = true;
+    part.hpSub = 2_000_000_000;
+    p.x = px;
+    p.y = py;
+  }
+  return measured;
+}
+
+const dpsRatios: { readonly label: string; readonly ratio: number }[] = [];
+
+describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (realized ratio in [1.00×, 1.35×] of bare mask 0)', () => {
+  it('enumerates exactly 12 legal 5-pick end builds per plane (60 total)', () => {
+    let total = 0;
+    for (const weaponId of ALL_5_PLANES) {
+      const builds = legalEndBuilds(weaponId);
+      expect(builds, weaponId).toHaveLength(12);
+      for (const mask of builds) {
+        expect(popcount(mask)).toBe(5);
+        expect(capstoneCount(mask)).toBeLessThanOrEqual(1);
+      }
+      total += builds.length;
+    }
+    expect(total).toBe(60);
+  });
+
+  it.each(ALL_5_PLANES)('%s: all 12 Lv 6 end builds realize [1.00×, 1.35×] of bare boss DPS at every canonical distance', (weaponId) => {
+    for (const distPx of CANONICAL_DISTANCES_PX) {
+      const bare = measureBossPartDamage(weaponId, 0, distPx);
+      expect(bare, `${weaponId} @${distPx}px bare damage`).toBeGreaterThan(0);
+      for (const mask of legalEndBuilds(weaponId)) {
+        const ratio = measureBossPartDamage(weaponId, mask, distPx) / bare;
+        const label = `${weaponId} 0b${mask.toString(2).padStart(9, '0')} @${distPx}px`;
+        dpsRatios.push({ label, ratio });
+        expect(ratio, `${label} ratio ${ratio.toFixed(3)}`).toBeGreaterThanOrEqual(DPS_RATIO_MIN);
+        expect(ratio, `${label} ratio ${ratio.toFixed(3)}`).toBeLessThanOrEqual(DPS_RATIO_MAX);
+      }
+    }
+  }, 60_000);
+
+  it('measured all 60 builds at every canonical distance', () => {
+    expect(dpsRatios).toHaveLength(60 * CANONICAL_DISTANCES_PX.length);
+  });
+});
+

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Playwright capture of playfield-canvas and full-page PNGs per stage x checkpoint, via window.__fireSharkerDebug.
+// Playwright capture of playfield-canvas and full-page PNGs per stage x checkpoint, via the v0.7 debug bridge
+// (window.__FIRE_SHARKER__, src/app/debugBridge.ts).
 // Prerequisite: `pnpm build` (this script only serves dist/ with its own `vite preview`; it never builds).
 //   pnpm gfx:capture -- [--label baseline] [--out dir] [--stages classic-s2,core-s1|all|classic|core]
 //     [--checkpoints start,mid,late,boss] [--viewport 1920x1080] [--port 4195] [--seed 7]
@@ -7,6 +8,8 @@
 //     [--fast-forward]   old 10x scroll fast-forward instead of the scroll teleport (piles enemies up)
 //     [--query v8art=1]  URL query string passed to the page
 //     [--hold-fire]      pilot does not shoot (judge unit art without hit-flash and kills)
+//     [--weapon wpn_flamer]  P1 plane (= weapon, v0.7 weapon-bound planes). Default wpn_flamer: the MK-I Fire Shark is the
+//                        plane drawn with the v0.8 player hull under ?v8art=1 (src/render/v8art.ts V8_PLAYER_PLANE).
 // Output: <out>/<stage>-<checkpoint>-{canvas,page}.png, <out>/manifest.json (default out: agents/graphics-review/captures/<label>/).
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
@@ -33,7 +36,7 @@ function recipe(short, cp) {
 const sectorOf = (short) => (short.startsWith('classic') ? short.replace('-', '_') : CORE[Number(short.slice(6)) - 1]);
 
 function parseArgs(argv) {
-  const o = { label: 'baseline', port: 4195, viewport: '1920x1080', seed: 7, stages: 'all', checkpoints: 'start,mid,late,boss', step: 6, 'filmstrip-at': 'mid', query: '' };
+  const o = { label: 'baseline', port: 4195, viewport: '1920x1080', seed: 7, stages: 'all', checkpoints: 'start,mid,late,boss', step: 6, 'filmstrip-at': 'mid', query: '', weapon: 'wpn_flamer' };
   for (let i = 0; i < argv.length; i++) {
     if (!argv[i].startsWith('--')) continue;
     const k = argv[i].slice(2);
@@ -63,7 +66,7 @@ const o = parseArgs(process.argv.slice(2).filter((a) => a !== '--'));
 mkdirSync(o.out, { recursive: true });
 const server = await startPreview(o.port);
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
-const manifest = { label: o.label, viewport: o.viewport, seed: o.seed, mode: o['fast-forward'] ? 'fast-forward' : 'teleport', frames: [] };
+const manifest = { label: o.label, viewport: o.viewport, seed: o.seed, weapon: o.weapon, query: o.query, mode: o['fast-forward'] ? 'fast-forward' : 'teleport', frames: [] };
 try {
   // The page clock is frozen (Playwright fake timers) and advanced by hand, so every run of a (stage, checkpoint, seed) lands on
   // the same sim tick and the same frame regardless of machine speed. The loop is driven at 16 ms/frame, ~0.96 sim ticks/frame.
@@ -79,12 +82,13 @@ try {
     for (let i = 0; i < maxFrames; i++) { if (await page.evaluate(pred, arg)) return; await page.clock.runFor(16); }
     throw new Error(`frozen clock: condition not met within ${maxFrames} frames`);
   }
-  /** Keep the pilot alive and confirm any boon/retrofit overlay (it pauses the sim until answered). */
+  /** Keep the pilot alive and answer any Refit Bay draft (the `RefitOffer` phase pauses the sim until every pilot picks). */
   const assist = () => page.evaluate((holdFire) => {
-    const w = window.__fireSharkerDebug.getWorldState();
+    const dbg = window.__FIRE_SHARKER__;
+    const w = dbg.getWorldState();
     if (w) w.players[0].iFrames = 100000;
     if (w && holdFire) w.players[0].autofireEnabled = false;
-    if (document.querySelector('[data-testid="retrofit-picker"]')) { window.__fireSharkerDebug.dispatchTestKey('Enter', true); window.__fireSharkerDebug.dispatchTestKey('Enter', false); }
+    if (w && w.phase === 'RefitOffer' && w.refitOffer?.active) dbg.dispatchDraftAction(0, 'pick_0');
     return w?.tick ?? 0;
   }, Boolean(o['hold-fire']));
   /** Advance to sim tick `target`, in coarse chunks first and single frames at the end. */
@@ -96,22 +100,22 @@ try {
     }
     throw new Error(`tick ${target} not reached`);
   }
-  const worldTick = () => page.evaluate(() => window.__fireSharkerDebug.getWorldState()?.tick ?? 0);
-  await until(() => Boolean(window.__fireSharkerDebug));
+  const worldTick = () => page.evaluate(() => window.__FIRE_SHARKER__.getWorldState()?.tick ?? 0);
+  await until(() => Boolean(window.__FIRE_SHARKER__));
   async function launch(sectorId, segmentIndex) {
-    await page.evaluate((a) => window.__fireSharkerDebug.startDirectCombat({ mode: 'solo', airframeId: 'chassis_balanced', weapon: 'wpn_spread', startWeaponLevel: 4,
-      sectorId: a.sectorId, segmentIndex: a.segmentIndex, maxSectorIndex: a.sectorId.startsWith('classic') ? 9 : 5, seed: a.seed }), { sectorId, segmentIndex, seed: o.seed });
-    await until((id) => { const s = window.__fireSharkerDebug.getSnapshot(); return s && s.screen === 'combat' && s.sectorId === id && s.tick > 5 && Boolean(document.querySelector('[data-testid="playfield-mount"] canvas')); }, sectorId);
+    await page.evaluate((a) => window.__FIRE_SHARKER__.startDirectCombat({ mode: 'solo', weapon: a.weapon, startWeaponLevel: 4,
+      sectorId: a.sectorId, segmentIndex: a.segmentIndex, maxSectorIndex: a.sectorId.startsWith('classic') ? 9 : 5, seed: a.seed }), { sectorId, segmentIndex, seed: o.seed, weapon: o.weapon });
+    await until((id) => { const s = window.__FIRE_SHARKER__.getSnapshot(); return s && s.screen === 'combat' && s.sectorId === id && s.tick > 5 && Boolean(document.querySelector('[data-testid="playfield-mount"] canvas')); }, sectorId);
   }
   /** Move the scroll cursor forward by `px` instead of simulating it: enemy waves keyed to the skipped distance never spawn (no pile-up). */
-  const teleport = (px) => page.evaluate((px) => { const t = window.__fireSharkerDebug.getWorldState().timeline; t.segmentScrollPxFx += px * 256; t.totalScrollPxFx += px * 256; }, px);
+  const teleport = (px) => page.evaluate((px) => { const t = window.__FIRE_SHARKER__.getWorldState().timeline; t.segmentScrollPxFx += px * 256; t.totalScrollPxFx += px * 256; }, px);
   async function fastForward(px) { // legacy path: 10x scroll speed, every wave spawns at once
-    const t0 = await page.evaluate(() => window.__fireSharkerDebug.getWorldState().timeline.segmentScrollPxFx);
-    await until(({ t0, px }) => { const w = window.__fireSharkerDebug.getWorldState(); if (!w) return true; w.timeline.scrollSpeedFx = 2560;
+    const t0 = await page.evaluate(() => window.__FIRE_SHARKER__.getWorldState().timeline.segmentScrollPxFx);
+    await until(({ t0, px }) => { const w = window.__FIRE_SHARKER__.getWorldState(); if (!w) return true; w.timeline.scrollSpeedFx = 2560;
       return w.timeline.segmentScrollPxFx - t0 >= px * 256 || w.timeline.isBossSegment; }, { t0, px }, 20000);
-    await page.evaluate(() => { const w = window.__fireSharkerDebug.getWorldState(); if (w) w.timeline.scrollSpeedFx = 256; });
+    await page.evaluate(() => { const w = window.__FIRE_SHARKER__.getWorldState(); if (w) w.timeline.scrollSpeedFx = 256; });
   }
-  const info = () => page.evaluate(() => { const w = window.__fireSharkerDebug.getWorldState(); return w ? { tick: w.tick, sector: w.timeline.sectorId, seg: w.timeline.segmentIndex, kind: w.timeline.segmentKind, scrollPx: Math.round(w.timeline.segmentScrollPxFx / 256) } : null; });
+  const info = () => page.evaluate(() => { const w = window.__FIRE_SHARKER__.getWorldState(); return w ? { tick: w.tick, sector: w.timeline.sectorId, seg: w.timeline.segmentIndex, kind: w.timeline.segmentKind, scrollPx: Math.round(w.timeline.segmentScrollPxFx / 256) } : null; });
   async function shot(name) {
     await page.locator(CANVAS).screenshot({ path: join(o.out, `${name}-canvas.png`) });
     await page.screenshot({ path: join(o.out, `${name}-page.png`) });

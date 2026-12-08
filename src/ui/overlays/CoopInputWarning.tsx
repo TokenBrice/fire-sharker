@@ -1,4 +1,4 @@
-// Fire Sharker v0.2 — amber 2P input-source warning (title, Hangar and Pause).
+// Fire Sharker v0.7 — amber 2P input-source warning (Flight Deck and Pause).
 import type { CoopInputBannerState } from '@app/hudStore';
 import { STRINGS_EN } from '@content/strings.en';
 import type { ReactNode } from 'react';

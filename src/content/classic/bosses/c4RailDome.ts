@@ -20,7 +20,7 @@ export const BOSS_C4_RAIL_DOME: BossDef = classicBoss({
   // Fortress cruises the left/centre track; the gun car (+72 px) stays inside the 270 px playfield (166..200 px).
   motion: { kind: 'rail_traverse', trackXsFx: [94 * PX, 114 * PX, 128 * PX, 110 * PX], speedFx: 160, dwellTicks: 120 },
   hoverYPx: 96,
-  salvageReward: 18,
+  scoreReward: 18,
   hullHalfWPx: 46,
   hullHalfHPx: 62,
   parts: [
@@ -46,7 +46,7 @@ export const BOSS_C4_RAIL_DOME: BossDef = classicBoss({
     part(C4_GUN_CAR, 'turret', 72, 8, 160_000, [
       atk('aimed', { cd: 150, delay: 120, count: 3, spread: 48, speed: ENEMY_BULLET_MED_FX, radius: 448 }),
       atk('curtain', { cd: 180, delay: 200, count: 4, spread: 96, speed: ENEMY_BULLET_SLOW_FX, shape: 'needle', radius: 384 }),
-    ], { armorGroup: 1, slideYPx: 34, slidePeriodTicks: 240, radiusPx: 18, salvage: 4 }),
+    ], { armorGroup: 1, slideYPx: 34, slidePeriodTicks: 240, radiusPx: 18, score: 4 }),
   ],
   phases: [
     {

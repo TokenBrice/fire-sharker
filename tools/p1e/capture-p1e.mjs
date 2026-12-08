@@ -59,7 +59,7 @@ try {
 
   const assist = () =>
     page.evaluate(() => {
-      const w = window.__fireSharkerDebug.getWorldState();
+      const w = window.__FIRE_SHARKER__.getWorldState();
       if (w) {
         for (const p of w.players) {
           if (p.active) {
@@ -68,15 +68,15 @@ try {
           }
         }
       }
-      if (document.querySelector('[data-testid="retrofit-picker"]')) {
-        window.__fireSharkerDebug.dispatchTestKey('Enter', true);
-        window.__fireSharkerDebug.dispatchTestKey('Enter', false);
+      // v0.7 Refit Bay: the `RefitOffer` phase pauses the sim until every active pilot picks.
+      if (w && w.phase === 'RefitOffer' && w.refitOffer?.active) {
+        for (const pilot of [0, 1]) if (w.players[pilot]?.active) window.__FIRE_SHARKER__.dispatchDraftAction(pilot, 'pick_0');
       }
       return w?.tick ?? 0;
     });
 
   async function tickBy(ticks) {
-    const start = await page.evaluate(() => window.__fireSharkerDebug.getWorldState()?.tick ?? 0);
+    const start = await page.evaluate(() => window.__FIRE_SHARKER__.getWorldState()?.tick ?? 0);
     const target = start + ticks;
     for (let guard = 0; guard < 4000; guard++) {
       const left = target - (await assist());
@@ -86,13 +86,13 @@ try {
     throw new Error(`tick ${target} not reached`);
   }
 
-  await until(() => Boolean(window.__fireSharkerDebug));
+  await until(() => Boolean(window.__FIRE_SHARKER__));
 
   async function launch(opts) {
-    await page.evaluate((a) => window.__fireSharkerDebug.startDirectCombat(a), opts);
+    await page.evaluate((a) => window.__FIRE_SHARKER__.startDirectCombat(a), opts);
     await until(
       (id) => {
-        const s = window.__fireSharkerDebug.getSnapshot();
+        const s = window.__FIRE_SHARKER__.getSnapshot();
         return s && s.screen === 'combat' && s.sectorId === id && s.tick > 5 && Boolean(document.querySelector('[data-testid="playfield-mount"] canvas'));
       },
       opts.sectorId,
@@ -102,11 +102,11 @@ try {
   async function holdFire(mode, holdFocus = false) {
     await page.evaluate(
       ({ mode, holdFocus }) => {
-        window.__fireSharkerDebug.dispatchTestKey('KeyZ', true);
-        if (holdFocus) window.__fireSharkerDebug.dispatchTestKey('ShiftLeft', true);
+        window.__FIRE_SHARKER__.dispatchTestKey('KeyZ', true);
+        if (holdFocus) window.__FIRE_SHARKER__.dispatchTestKey('ShiftLeft', true);
         if (mode === 'coop') {
-          window.__fireSharkerDebug.dispatchTestKey('Numpad1', true);
-          window.__fireSharkerDebug.dispatchTestKey('KeyJ', true);
+          window.__FIRE_SHARKER__.dispatchTestKey('Numpad1', true);
+          window.__FIRE_SHARKER__.dispatchTestKey('KeyJ', true);
         }
       },
       { mode, holdFocus },
@@ -116,7 +116,7 @@ try {
   async function releaseAll() {
     await page.evaluate(() => {
       for (const k of ['KeyZ', 'ShiftLeft', 'Numpad1', 'KeyJ']) {
-        window.__fireSharkerDebug.dispatchTestKey(k, false);
+        window.__FIRE_SHARKER__.dispatchTestKey(k, false);
       }
     });
   }
@@ -124,7 +124,7 @@ try {
   async function spawnShowcaseBullets() {
     // Ensure clear enemy bullets cross directly over the roaring flame streams for readability verification
     await page.evaluate(() => {
-      const w = window.__fireSharkerDebug.getWorldState();
+      const w = window.__FIRE_SHARKER__.getWorldState();
       if (!w) return;
       const shapes = ['orb', 'med', 'diamond', 'needle'];
       let placed = 0;
@@ -162,7 +162,6 @@ try {
   // 1. Solo max-level wpn_flamer vs Boss (Core S1 boss) with live enemy bullets over flame
   await launch({
     mode: 'solo',
-    airframeId: 'chassis_balanced',
     weapon: 'wpn_flamer',
     startWeaponLevel: 6,
     sectorId: 'sec_1_emerald_foothills',
@@ -179,8 +178,8 @@ try {
   // 2. 2P max-level wpn_flamer vs Boss (Core S1 boss) with live enemy bullets over both flames
   await launch({
     mode: 'coop',
-    airframeId: 'chassis_balanced',
     weapon: 'wpn_flamer',
+    p2Weapon: 'wpn_flamer',
     startWeaponLevel: 6,
     sectorId: 'sec_1_emerald_foothills',
     segmentIndex: 7,
@@ -196,7 +195,6 @@ try {
   // 3. Solo max-level wpn_flamer on bright sand (Classic Stage 6) + Focus brackets & wingtip shield arcs
   await launch({
     mode: 'solo',
-    airframeId: 'chassis_balanced',
     weapon: 'wpn_flamer',
     startWeaponLevel: 6,
     sectorId: 'classic_s6',
@@ -206,7 +204,7 @@ try {
   });
   await tickBy(145);
   await page.evaluate(() => {
-    const t = window.__fireSharkerDebug.getWorldState().timeline;
+    const t = window.__FIRE_SHARKER__.getWorldState().timeline;
     t.segmentScrollPxFx += 1400 * 256;
     t.totalScrollPxFx += 1400 * 256;
   });
@@ -219,8 +217,8 @@ try {
   // 4. 2P max-level wpn_flamer on bright sand (Classic Stage 6) + enemy bullets + live combat explosions
   await launch({
     mode: 'coop',
-    airframeId: 'chassis_balanced',
     weapon: 'wpn_flamer',
+    p2Weapon: 'wpn_flamer',
     startWeaponLevel: 6,
     sectorId: 'classic_s6',
     segmentIndex: 0,
@@ -229,7 +227,7 @@ try {
   });
   await tickBy(145);
   await page.evaluate(() => {
-    const t = window.__fireSharkerDebug.getWorldState().timeline;
+    const t = window.__FIRE_SHARKER__.getWorldState().timeline;
     t.segmentScrollPxFx += 1400 * 256;
     t.totalScrollPxFx += 1400 * 256;
   });

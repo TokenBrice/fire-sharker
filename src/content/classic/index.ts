@@ -5,6 +5,7 @@
 // 10-stage Toaplan encounter scripts (`classicStages1to5.ts` & `classicStages6to10.ts`).
 import { CLASSIC_STAGES_1_TO_5 } from './classicStages1to5';
 import { CLASSIC_STAGES_6_TO_10 } from './classicStages6to10';
+import type { ParBuild } from '../draftSchedule';
 import type { BossId, CampaignSectorId, ClassicSectorId, SectorDef, TrackId } from '../types';
 
 export const CLASSIC_SECTOR_ORDER: readonly ClassicSectorId[] = [
@@ -48,6 +49,27 @@ export const CLASSIC_STAGE_META: readonly ClassicStageMeta[] = [
   { sectorId: 'classic_s8', displayName: 'REEF ARMADA', biomeId: 'classic_s8', trackId: 'bgm_classic_s3', bossId: 'boss_c8_carrier' },
   { sectorId: 'classic_s9', displayName: 'GLACIER & PIPELINES', biomeId: 'classic_s9', trackId: 'bgm_classic_s4', bossId: 'boss_c9_hovercraft_trio' },
   { sectorId: 'classic_s10', displayName: 'CITADEL STRONGHOLD', biomeId: 'classic_s10', trackId: 'bgm_classic_s5', bossId: 'boss_c10_mega_fortress' },
+] as const;
+
+/**
+ * Classic C1–C10 par builds entering each stage's boss (index = stage index; IMPLEMENTATION_PLAN_V0.7 §2.4).
+ *
+ * - `parWeaponLevel` assumes 1 missed stage blimp + the boss blimp: `2, 3, 4, 5, 5, 6, 6, 6, 6, 6`.
+ * - `parOverhaulCount` = Overhauls banked before the boss (odd-stage Refits after C1/C3/C5/C7/C9): `0, 1, 1, 2, 2, 3, 3, 4, 4, 5`.
+ * - `parModuleCount` = guaranteed Modules banked before the boss (even-stage Refits after C2/C4/C6/C8; optional
+ *   Zeppelin crate Modules excluded): `0, 0, 1, 1, 2, 2, 3, 3, 4, 4`.
+ */
+export const CLASSIC_PAR_BUILD_BY_STAGE: readonly ParBuild[] = [
+  { parWeaponLevel: 2, parOverhaulCount: 0, parModuleCount: 0 },
+  { parWeaponLevel: 3, parOverhaulCount: 1, parModuleCount: 0 },
+  { parWeaponLevel: 4, parOverhaulCount: 1, parModuleCount: 1 },
+  { parWeaponLevel: 5, parOverhaulCount: 2, parModuleCount: 1 },
+  { parWeaponLevel: 5, parOverhaulCount: 2, parModuleCount: 2 },
+  { parWeaponLevel: 6, parOverhaulCount: 3, parModuleCount: 2 },
+  { parWeaponLevel: 6, parOverhaulCount: 3, parModuleCount: 3 },
+  { parWeaponLevel: 6, parOverhaulCount: 4, parModuleCount: 3 },
+  { parWeaponLevel: 6, parOverhaulCount: 4, parModuleCount: 4 },
+  { parWeaponLevel: 6, parOverhaulCount: 5, parModuleCount: 4 },
 ] as const;
 
 export { CLASSIC_STAGES_1_TO_5 } from './classicStages1to5';
