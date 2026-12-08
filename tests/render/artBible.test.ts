@@ -413,3 +413,98 @@ describe('v0.8 art bible: Classic small air pack (c-small) [u4]', () => {
     expect(sha(png), `${dir}/${manifest.image}`).toBe(pin.image);
   });
 });
+
+// ── p1 (wave 4): v0.7 jets pack (v7-planes-jets, Track S): Volt Wasp / Prism Lancer / Cyan Shrike, P1 + P2 ─────────
+describe('v0.8 art bible: v0.7 jets pack (v7-planes-jets) [p1]', () => {
+  const dir = 'v7-planes-jets';
+  const PIN = {
+    manifest: '748757233012765a685bc92831ad26612c156d15afb9d530fe2a30ee3b5305dd',
+    image: 'a341d6d957527fcf145522ba26f4b8c521b13848b427046611ccd4ec164a6301',
+  };
+  const PLANES = { wasp: 'seeker', lancer: 'beam', shrike: 'spread' } as const;
+  const BANKS = ['bm2', 'bm1', 'b0', 'bp1', 'bp2'] as const;
+  const manifestRaw = readFileSync(resolve(SPRITES, dir, 'manifest.json'));
+  const manifest = JSON.parse(manifestRaw.toString('utf8')) as Manifest;
+  const png = readFileSync(resolve(SPRITES, dir, manifest.image));
+  const img = decodePng(png);
+  const byId = new Map(manifest.sprites.map((e) => [e.id, e]));
+  const sprite = (e: Entry): Sprite => ({
+    id: e.id, w: e.w, h: e.h,
+    px: (x, y) => {
+      if (x < 0 || y < 0 || x >= e.w || y >= e.h) return [0, 0, 0, 0];
+      const i = ((e.y + y) * img.width + e.x + x) * 4;
+      return [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!, img.data[i + 3]!];
+    },
+  });
+
+  it('manifest v1, pixelScale 1, v8s_jet_ ids in bounds; every legacy jet id replaced once, same canvas per plane', () => {
+    expect(manifest.version).toBe(1);
+    for (const e of manifest.sprites) {
+      expect(e.id.startsWith('v8s_jet_'), e.id).toBe(true);
+      expect(e.pixelScale).toBe(1);
+      expect(e.layer).toBe('L3_AirUnits');
+      expect(e.silhouette, e.id).toBe(!e.id.includes('exhaust'));
+      expect(e.x >= 0 && e.y >= 0 && e.x + e.w <= img.width && e.y + e.h <= img.height, e.id).toBe(true);
+    }
+    const replaced = manifest.sprites.filter((e) => e.replaces).map((e) => e.replaces).sort();
+    const legacy = Object.values(PLANES).flatMap((k) => [1, 2].flatMap((p) => BANKS.map((b) => `plane_${k}_p${p}_${b}`))).sort();
+    expect(replaced).toEqual(legacy);
+    for (const [key, legacyKey] of Object.entries(PLANES)) {
+      const shapes = new Set<string>();
+      for (const p of [1, 2]) for (const b of BANKS) {
+        const e = byId.get(`v8s_jet_${key}_p${p}_${b}`);
+        expect(e?.replaces, `${key} p${p} ${b}`).toBe(`plane_${legacyKey}_p${p}_${b}`);
+        shapes.add(`${e!.w}x${e!.h}@${e!.anchorX},${e!.anchorY}`);
+      }
+      expect(shapes.size, `${key} canvas/anchor`).toBe(1);
+      const ex = [0, 1, 2, 3].map((n) => byId.get(`v8s_jet_${key}_exhaust_${n}`));
+      expect(ex.every(Boolean), `${key} exhaust frames`).toBe(true);
+      expect(new Set(ex.map((e) => `${e!.w}x${e!.h}@${e!.anchorX},${e!.anchorY}`)).size).toBe(1);
+    }
+  });
+
+  it('P2 is a pure livery recolour of P1 (identical alpha masks)', () => {
+    for (const key of Object.keys(PLANES)) for (const b of BANKS) {
+      const a = sprite(byId.get(`v8s_jet_${key}_p1_${b}`)!), c = sprite(byId.get(`v8s_jet_${key}_p2_${b}`)!);
+      let diff = 0;
+      for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) if ((a.px(x, y)[3] > 0) !== (c.px(x, y)[3] > 0)) diff++;
+      expect(diff, `${key} ${b}`).toBe(0);
+    }
+  });
+
+  it('plan §3.2 sizes: Wasp smallest (28-30), Lancer long (<=24 x 36-38), Shrike wide (36-38 x <=28)', () => {
+    const bb = (k: string) => stats(sprite(byId.get(`v8s_jet_${k}_p1_b0`)!)).bbox;
+    const [ww, wh] = bb('wasp'), [lw, lh] = bb('lancer'), [sw, sh] = bb('shrike');
+    expect(Math.max(ww, wh)).toBeGreaterThanOrEqual(28);
+    expect(Math.max(ww, wh)).toBeLessThanOrEqual(30);
+    expect(lw).toBeLessThanOrEqual(24);
+    expect(lh).toBeGreaterThanOrEqual(36);
+    expect(lh).toBeLessThanOrEqual(38);
+    expect(sw).toBeGreaterThanOrEqual(36);
+    expect(sw).toBeLessThanOrEqual(38);
+    expect(sh).toBeLessThanOrEqual(28);
+    expect(ww * wh).toBeLessThan(Math.min(lw * lh, sw * sh));
+  });
+
+  it('palette membership, <=16 colours, no semi-alpha, no bullet band; bank frames lit top-left', () => {
+    for (const e of manifest.sprites) {
+      const st = stats(sprite(e));
+      expect(st.colours.size, `${e.id} colours`).toBeLessThanOrEqual(16);
+      expect([...st.colours].filter((c) => !ALLOWED.has(c)), `${e.id} colours outside units.json ramps`).toEqual([]);
+      expect(st.semi, `${e.id} semi-transparent pixels`).toBe(0);
+      expect(st.forbidden, `${e.id} bullet-band pixels`).toBe(0);
+      if (e.silhouette) {
+        expect(st.litMean, `${e.id} lit edge brighter than shadow edge`).toBeGreaterThan(st.shadowMean);
+        expect(st.darkEdgeFrac, `${e.id} selective dark edge`).toBeGreaterThan(0.3);
+        expect(st.darkEdgeFrac, `${e.id} selective dark edge`).toBeLessThan(0.8);
+      }
+    }
+  });
+
+  it('asset hashes', () => {
+    const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+    expect(sha(png)).toBe(manifest.imageSha256);
+    expect(sha(manifestRaw), `${dir}/manifest.json`).toBe(PIN.manifest);
+    expect(sha(png), `${dir}/${manifest.image}`).toBe(PIN.image);
+  });
+}); // end p1

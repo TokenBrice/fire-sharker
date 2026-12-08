@@ -1,0 +1,57 @@
+# v7-planes-jets — v0.8 Track S art for the three v0.7 jets (task p1, wave 4)
+
+Loaded only with `?v8art=1` (listed in `assets/sprites/packs.json`). `sheet.png` + `manifest.json` (schema v1,
+`generator: pixelmask/v1`, `pixelScale: 1`, 1 art px = 1 logical px). 42 sprites: 30 bank frames + 12 exhaust frames.
+
+## Sources and rebuild
+
+| What | Where |
+|---|---|
+| P1 bank frames (hand-finished grids) | `tools/pixelmask/v7-planes-jets/sprites/v8s_jet_<plane>_p1_<bank>.pm` |
+| Exhaust flicker frames (hand-authored) | `tools/pixelmask/v7-planes-jets/sprites/v8s_jet_<plane>_exhaust_<0..3>.pm` |
+| Planform / height model used to draft the bank grids | `tools/pixelmask/v7-planes-jets/geometry.mjs`, `draft.mjs` |
+| P2 recolour (ramp map, no pixel edits) | `tools/pixelmask/v7-planes-jets/variants.mjs` |
+| Compile to this folder | `node tools/pixelmask/v7-planes-jets/compile.mjs` |
+| Critique sheets (5 grounds, 1x/3x/4x/6x) | `node tools/pixelmask/v7-planes-jets/sheets.mjs --out <dir>` |
+| Exhaust attach points from the compiled frames | `node tools/pixelmask/v7-planes-jets/attach.mjs` |
+| In-game P1/P2 side-by-side capture | `node tools/pixelmask/v7-planes-jets/capture-coop.mjs --weapon wpn_seeker` (after `pnpm build`) |
+
+`draft.mjs` rewrites only the `grid:` block of a .pm; the hand work lives in each file's `overrides:` / `patch:`
+blocks and survives a redraft as long as the canvas does not change. Palette: `assets/palettes/units.json`; this pack
+added `jets_amber` (P2 livery), `jets_volt`, `jets_emerald`, `jets_cyan` (weapon accents and plumes).
+
+## Ids and `replaces`
+
+| Plane (weapon) | Sprite ids | Replaces | Canvas, anchor (= sim hitbox) | Drawn b0 size |
+|---|---|---|---|---|
+| VX-5 Volt Wasp (`wpn_seeker`) | `v8s_jet_wasp_p{1,2}_{bm2,bm1,b0,bp1,bp2}` | `plane_seeker_p{1,2}_<bank>` | 29×30 @ (14, 13) | 29×29 |
+| PL-7 Prism Lancer (`wpn_beam`) | `v8s_jet_lancer_p{1,2}_<bank>` | `plane_beam_p{1,2}_<bank>` | 23×38 @ (11, 17) | 23×38 |
+| FS-2 Cyan Shrike (`wpn_spread`) | `v8s_jet_shrike_p{1,2}_<bank>` | `plane_spread_p{1,2}_<bank>` | 37×27 @ (18, 13) | 37×26 |
+
+All bank frames: `layer: L3_AirUnits`, `silhouette: true` (the renderer's solid air shadow and hit-flash come from
+the manifest silhouette), same canvas and anchor within a plane, so the shield/focus arcs (sized from the b0 entry)
+and the bank switch never jump. Banks are a real roll about the fuselage axis (bm2 −38°, bm1 −19°, bp1 +19°,
+bp2 +38°; the lower wing projects shorter; the lit side follows the roll). P1 is the v0.7 Crimson family
+(`livery_red`), P2 the Amber family (`jets_amber`); weapon accent, glass and metals are shared, so each plane keeps
+its weapon colour identity in both liveries.
+
+## Exhaust flicker (render hook `src/render/sprites/v7PlanesJets.ts`)
+
+Frames `v8s_jet_<plane>_exhaust_0..3` (`silhouette: false`), anchor = top centre of the plume (row 0 sits right under
+the nozzle), stepped every 2 render ticks, staggered per pilot, drawn before the hull at:
+
+| Plane | Plume | bm2 | bm1 | b0 | bp1 | bp2 |
+|---|---|---|---|---|---|---|
+| Wasp | 4×8, one | (−1, 17) | (−1, 17) | (0, 17) | (1, 17) | (1, 17) |
+| Lancer | 3×7, two | (−3, 21) (0, 21) | (−2, 21) (0, 21) | (−2, 21) (1, 21) | (−1, 21) (1, 21) | (−1, 21) (2, 21) |
+| Shrike | 3×8, two | (−5, 14) (2, 14) | (−5, 14) (3, 14) | (−5, 14) (4, 14) | (−4, 14) (4, 14) | (−3, 14) (4, 14) |
+
+Logical px from the hull anchor. Takeoff and the dash afterburner stretch the plume vertically, as for the v0.7 plume,
+which is not drawn for these three planes under the flag.
+
+## Where guns and sockets sit (sim is unchanged)
+
+Sim shots spawn on the hitbox row (`muzzleOffsetFx = 0`): seeker micro-missiles at x = ±12, beam lanes 0 / ±5 / ±13–16
+/ ±23–25, spread lanes 0 / ±5–6. The art puts the Wasp's missile rails at x = ±11.6, the Lancer's beam on the lance
+tip, and the Shrike's spread on the wing roots. Mismatches for the sim re-freeze are listed in
+`agents/graphics-review/wave4/p1/critique-log.md` (§ Mismatch table).

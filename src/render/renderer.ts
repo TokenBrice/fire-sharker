@@ -100,6 +100,7 @@ import { AuthoredTileTerrainField, createTerrainFieldForSector, worldYToScreenY 
 import { RIVER_ENVELOPE_MAX_X_2X, TerrainRibbon } from './terrain/terrainRibbon';
 import { loadV8SpritePacks, v8DirIndex, v8Frame, v8PlayerId, V8_PLAYER, V8_UNIT_RIGS, type V8SpritePack } from './sprites/v8Packs';
 import { isV8ArtEnabled, v8PlayerPlaneArt } from './v8art';
+import { V7_JET_EXHAUST, v7JetExhaustFrame } from './sprites/v7PlanesJets'; // p1 (v7-planes-jets)
 import { StageTileField } from './terrain/stageTiles/stageTileField'; // t0: generic stage tile kits
 import { stageTileKitPending } from './terrain/stageTiles/registry'; // t0
 import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
@@ -5011,7 +5012,7 @@ export class PixiRenderer {
       const prop = PLANE_PROPULSION[weaponId];
       // Afterburner dash (`sys_thruster_afterburner`): every nozzle flares hot for the dash window
       const abScale = !pose.overrideActive && p.dashTicksRemaining > 0 ? Math.max(1.6, pose.afterburnerScale) : pose.afterburnerScale;
-      if (prop.kind === 'jet' || abScale > 1.2) {
+      if ((prop.kind === 'jet' || abScale > 1.2) && !(this.v8Pack && V7_JET_EXHAUST[weaponId])) { // p1: v8 jets draw their own plume below
         const jetId = AFTERBURNER_FRAMES[propFrame]!;
         const jetEntry = atlas.entry(jetId);
         const offsets = prop.kind === 'jet' ? prop.offsets : PROP_TAIL_JET_OFFSETS[weaponId];
@@ -5039,6 +5040,21 @@ export class PixiRenderer {
         }
       }
 
+      // p1 (v7-planes-jets): under `?v8art=1` the jets' 1× hulls (pack `replaces`) get their own afterburner flicker
+      // at the nozzles of the bank frame drawn; drawn before the hull so the plume starts under the nozzle. The v0.7
+      // plume above sits inside the larger hull and stays hidden.
+      const v7Jet = this.v8Pack ? V7_JET_EXHAUST[weaponId] : undefined;
+      if (v7Jet && atlas.has(`${v7Jet.base}0`)) {
+        const exId = v7JetExhaustFrame(v7Jet, this.vfx.vfxTick, p.pilot) as SpriteId;
+        const exScaleY = (inTakeoff ? takeoff.afterburnerScale : 1) * abScale;
+        const exAlpha = (inTakeoff ? takeoff.afterburnerAlpha : 1) * unitAlpha;
+        for (const [ox, oy] of v7Jet.nozzles[bank5]) {
+          const ex = this.place(pool, atlas, exId, x + ox * pose.scaleX * unitScale, y + oy * unitScale);
+          ex.scale.set(ex.scale.x * unitScale, ex.scale.y * unitScale * exScaleY);
+          ex.alpha = exAlpha;
+        }
+      }
+      // end p1
       // 5-angle banked 2× weapon-bound plane (Core Atlas, fixed P1/P2 bake; or the v0.8 1× player hull) + Core
       // Silhouette air shadow
       const s = this.place(pool, atlas, atlas.has(id) ? id : 'plane_flamer_p1_b0', x, y);
