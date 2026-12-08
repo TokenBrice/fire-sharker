@@ -135,7 +135,7 @@ export function coreDecals(state: 'locked' | 'bay' | 'exposed'): Decal[] {
 export const CORE_SPEC: RenderSpec = { w: 38, h: 38, ax: 19, ay: 19, coverage: 6, edgeStep: 0.8, oblique: 0, contrast: 'punchy', noCrease: ['core_amber', 'marking_yellow'], maxColours: 14 };
 
 /** Sliding leaf (hazard-banded inner edge). */
-export function shutterMesh(side: -1 | 1): Mesh {
+export function shutterMesh(_side: -1 | 1): Mesh {
   const m: Mesh = [];
   m.push(...box(-7, -14, 7, 14, 0, 3, { ...GM, topScale: [0.88, 0.94] }));
   return m;
