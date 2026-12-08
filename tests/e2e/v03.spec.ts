@@ -8,7 +8,9 @@ const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 const LOGICAL_PLAYFIELD_W = 270;
 const LOGICAL_PLAYFIELD_H = 360;
 const FX_SCALE = 256;
-const PLANE_PATCH_SIZE = 56;
+// 64x64 crop: the largest airframe (HG-9 Torch Bulwark) is 56x56 at 2x, so 64 leaves a sub-pixel
+// wingtip margin on every side of the pinned ship.
+const AIRFRAME_PATCH_SIZE = 64;
 const PLANE_PIN_X_PX = 135;
 const PLANE_PIN_Y_PX = 270;
 const PLANE_PIXEL_L1_THRESHOLD = 30;
@@ -139,7 +141,7 @@ async function captureCanvasPatch(
   page: Page,
   normX: number,
   normY: number,
-  patchSize = PLANE_PATCH_SIZE,
+  patchSize = AIRFRAME_PATCH_SIZE,
 ): Promise<PatchAudit> {
   const pngBuffer = await page.locator(COMBAT_CANVAS).screenshot();
   const base64 = pngBuffer.toString('base64');
@@ -613,7 +615,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
 
       // Pin P1 to the exact same logical coordinates (135, 270) with iFrames = 0 and normalize
       // background scroll + active entities/shots so neither scrolling terrain nor autofire phase
-      // can create false pixel diffs inside the tight 56x56 ship-centered crop.
+      // can create false pixel diffs inside the 64x64 ship-centered crop.
       await page.evaluate(
         ({ pinX, pinY, fxScale }) => {
           const w = window.__FIRE_SHARKER__!.getWorld()!;
@@ -635,10 +637,10 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
         page,
         PLANE_PIN_X_PX / LOGICAL_PLAYFIELD_W,
         PLANE_PIN_Y_PX / LOGICAL_PLAYFIELD_H,
-        PLANE_PATCH_SIZE,
+        AIRFRAME_PATCH_SIZE,
       );
-      expect(patch.width, `${plane.shortName} patch width`).toBe(PLANE_PATCH_SIZE);
-      expect(patch.height, `${plane.shortName} patch height`).toBe(PLANE_PATCH_SIZE);
+      expect(patch.width, `${plane.shortName} patch width`).toBe(AIRFRAME_PATCH_SIZE);
+      expect(patch.height, `${plane.shortName} patch height`).toBe(AIRFRAME_PATCH_SIZE);
       expect(patch.distinctColors, `${plane.shortName} patch colors`).toBeGreaterThanOrEqual(6);
       expect(patch.brightPixels, `${plane.shortName} patch bright pixels`).toBeGreaterThan(20);
       patches.set(plane.shortName, patch);
@@ -646,7 +648,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
       await page.screenshot({ path: `test-results/v03-plane-${plane.shortName}-1280x720.png` });
     }
 
-    // Confirm ALL 5 planes produce substantially distinct tight 56x56 ship-centered crops
+    // Confirm ALL 5 planes produce substantially distinct 64x64 ship-centered crops
     // (>= 120 distinct pixels with |ΔR|+|ΔG|+|ΔB| >= 30 for every pair).
     for (let i = 0; i < planes.length; i++) {
       for (let j = i + 1; j < planes.length; j++) {
@@ -657,7 +659,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
         const diffPixels = countDistinctPixels(patchA.bytes, patchB.bytes, PLANE_PIXEL_L1_THRESHOLD);
         expect(
           diffPixels,
-          `pairwise distinct pixels (|ΔR|+|ΔG|+|ΔB| >= ${PLANE_PIXEL_L1_THRESHOLD}) in ${PLANE_PATCH_SIZE}x${PLANE_PATCH_SIZE} crop (${a.shortName} vs ${b.shortName})`,
+          `pairwise distinct pixels (|ΔR|+|ΔG|+|ΔB| >= ${PLANE_PIXEL_L1_THRESHOLD}) in ${AIRFRAME_PATCH_SIZE}x${AIRFRAME_PATCH_SIZE} crop (${a.shortName} vs ${b.shortName})`,
         ).toBeGreaterThanOrEqual(PLANE_MIN_DIFF_PIXELS);
       }
     }
