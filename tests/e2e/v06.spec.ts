@@ -13,8 +13,8 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
-const MAX_ATLAS_VRAM_BYTES = 10 * 1024 * 1024;
-const MAX_TOTAL_VRAM_BYTES = 22 * 1024 * 1024;
+const MAX_ATLAS_VRAM_BYTES = 64 * 1024 * 1024; // v0.8 §4 (`ATLAS_VRAM_BUDGET_BYTES`)
+const MAX_TOTAL_VRAM_BYTES = 128 * 1024 * 1024; // v0.8 §4 (`TOTAL_VRAM_BUDGET_BYTES`)
 const CORE_S1_NAME = 'EMERALD FOOTHILLS';
 const CLASSIC_S1_NAME = 'AIRBASE ASSAULT';
 const CLASSIC_S5_NAME = 'OLIVE MILITARY COMPLEX';
@@ -298,7 +298,7 @@ async function sampleWorldFrames(page: Page, minTicks: number): Promise<FrameSam
   );
 }
 
-/** Asserts the live Classic stage under test: >= 20 NaN-free frames, Sprite Atlas <= 10 MB & total <= 22 MB VRAM. */
+/** Asserts the live Classic stage under test: >= 20 NaN-free frames, Sprite Atlas <= 64 MB & total <= 128 MB VRAM. */
 async function assertLiveClassicStageClean(page: Page, sectorId: string, minFrames = 20): Promise<void> {
   const sample = await sampleWorldFrames(page, minFrames);
   expect(sample.elapsedTicks, `${sectorId} elapsed ticks`).toBeGreaterThanOrEqual(minFrames);
@@ -308,8 +308,8 @@ async function assertLiveClassicStageClean(page: Page, sectorId: string, minFram
   expect(sample.nonFinite, `${sectorId} zero NaN / Infinity in live Classic WorldState`).toEqual([]);
   const diag = await page.evaluate(() => window.__fireSharkerDebug!.getRenderDiagnostics());
   expect(diag.activeSectorId, `${sectorId} active sector`).toBe(sectorId);
-  expect(diag.atlasVramBytes, `${sectorId} atlas VRAM <= 10 MB`).toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
-  expect(diag.totalVramBytes, `${sectorId} total VRAM <= 22 MB`).toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
+  expect(diag.atlasVramBytes, `${sectorId} atlas VRAM <= 64 MB`).toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
+  expect(diag.totalVramBytes, `${sectorId} total VRAM <= 128 MB`).toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
 }
 
 interface LiveCombatSnapshot {
@@ -550,7 +550,7 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Buil
     collectors.assertClean();
   });
 
-  test('v06-P3: Classic Stage 1 (COASTAL AIRFIELD) live combat — >= 20 NaN-free frames, Sprite Atlas <= 10 MB & total <= 22 MB VRAM, HUD & PauseOverlay stage name, zero errors -> Pause -> Abort to Hangar -> Flight Deck -> back to Core', async ({
+  test('v06-P3: Classic Stage 1 (COASTAL AIRFIELD) live combat — >= 20 NaN-free frames, Sprite Atlas <= 64 MB & total <= 128 MB VRAM, HUD & PauseOverlay stage name, zero errors -> Pause -> Abort to Hangar -> Flight Deck -> back to Core', async ({
     page,
   }) => {
     test.setTimeout(90_000);

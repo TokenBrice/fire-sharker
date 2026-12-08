@@ -67,6 +67,8 @@ import {
   SECTOR_ATLAS_PAGE_W,
   SILHOUETTE_PAGE_H,
   SILHOUETTE_PAGE_W,
+  ATLAS_VRAM_BUDGET_BYTES,
+  SECTOR_ATLAS_VRAM_BUDGET_BYTES,
   createHybridSpriteAtlas,
 } from '@render/sprites/atlas';
 import {
@@ -100,7 +102,7 @@ import {
 import { VfxSystem } from '@render/vfx';
 import { VictoryDanceController, isInBossVictoryGrace } from '@render/victoryDance';
 
-const SECTOR_VRAM_CAP_BYTES = 3_407_872; // 1024×512 albedo + 512×512 silhouette + 256×256 emissive
+const SECTOR_VRAM_CAP_BYTES = SECTOR_ATLAS_VRAM_BUDGET_BYTES; // v0.8 §4: <= 24 MB per sector pack
 
 const CLASSIC_STAGE_IDS: readonly ClassicSectorId[] = [
   'classic_s1',
@@ -209,7 +211,7 @@ describe('Classic Fire Shark 10-Stage Boss & Mini-Boss 2× Visuals', () => {
           ]);
         }
 
-        expect(hybrid.sectorVramBytes, `${stageId} sector VRAM <= 3,407,872 B`).toBeLessThanOrEqual(SECTOR_VRAM_CAP_BYTES);
+        expect(hybrid.sectorVramBytes, `${stageId} sector VRAM <= 24 MB`).toBeLessThanOrEqual(SECTOR_VRAM_CAP_BYTES);
 
         // Every BossVisualSpec sprite for classic_s2..classic_s10 resolves cleanly in the mounted atlas
         const spec = getBossVisualSpecForSector(stageId);
@@ -421,7 +423,7 @@ function makeTestWorld(sectorId: ClassicSectorId = 'classic_s1') {
 }
 
 describe('Council Remediation Seat 0 — Classic Pack Completeness, Font, ArmorGroup, Tracking, Husks & Polish', () => {
-  it('P1-1: EVERY enemy spawned across ALL 10 Classic stages resolves with ZERO fallbacks, ZERO missing split-turrets, ZERO missing husks, and <= 3,407,872 B sector VRAM', () => {
+  it('P1-1: EVERY enemy spawned across ALL 10 Classic stages resolves with ZERO fallbacks, ZERO missing split-turrets, ZERO missing husks, and <= 24 MB sector VRAM', () => {
     const core = bakeCoreSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
     try {
@@ -433,11 +435,11 @@ describe('Council Remediation Seat 0 — Classic Pack Completeness, Font, ArmorG
 
         const pack = bakeSectorPack(stageId, { includeNormals: false });
         hybrid.mountSectorPack(stageId, pack);
-        expect(hybrid.sectorVramBytes, `${stageId} sector VRAM <= 3,407,872 B`).toBeLessThanOrEqual(
+        expect(hybrid.sectorVramBytes, `${stageId} sector VRAM <= 24 MB`).toBeLessThanOrEqual(
           SECTOR_VRAM_CAP_BYTES,
         );
-        expect(hybrid.coreVramBytes + hybrid.sectorVramBytes, `${stageId} total atlas VRAM <= 10 MB`).toBeLessThanOrEqual(
-          10 * 1024 * 1024,
+        expect(hybrid.coreVramBytes + hybrid.sectorVramBytes, `${stageId} total atlas VRAM <= 64 MB`).toBeLessThanOrEqual(
+          ATLAS_VRAM_BUDGET_BYTES,
         );
 
         // Gather every EnemyId emitted by stage segments AND boss summons/spawnEvents

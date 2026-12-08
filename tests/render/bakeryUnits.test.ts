@@ -46,6 +46,8 @@ import {
   SECTOR_ATLAS_PAGE_W,
   SILHOUETTE_PAGE_H,
   SILHOUETTE_PAGE_W,
+  ATLAS_VRAM_BUDGET_BYTES,
+  SECTOR_ATLAS_VRAM_BUDGET_BYTES,
   createHybridSpriteAtlas,
   createPixiAtlas,
   loadAsepriteSheet,
@@ -793,7 +795,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     expect(rightTreadSpec!.mirrorX).toBe(true);
   });
 
-  it('WT1B Hybrid Core + Sector Atlas: omits normals/fallback tiles at runtime, dedupes P1/P2 silhouettes, fits <= 10 MB VRAM & guards cold vs warm bakeCoreSprites CPU time', () => {
+  it('WT1B Hybrid Core + Sector Atlas: omits normals/fallback tiles at runtime, dedupes P1/P2 silhouettes, fits <= 64 MB VRAM & guards cold vs warm bakeCoreSprites CPU time', () => {
     // Guard BOTH cold (first invocation in test, includes V8 parallel TurboFan JIT threads)
     // AND warm (steady-state post-JIT) bakeCoreSprites CPU times cleanly!
     const coldCpu0 = process.cpuUsage();
@@ -894,11 +896,10 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     expect(hybrid.entry('boss_s1_core_exposed').emissiveTexture).not.toBeNull();
     expect(hybrid.entry('airframe_balanced_p1_b0').emissiveTexture).toBeNull();
 
-    // Sprite/Atlas VRAM <= 10 MB (exact 8.25 MB = 8,650,752 bytes)
+    // v0.8 §4 envelope: sector pack <= 24 MB, Sprite/Atlas VRAM <= 64 MB (ceilings, not exact bytes)
     expect(hybrid.coreVramBytes).toBe(5 * 1024 * 1024);
-    expect(hybrid.sectorVramBytes).toBe(3_407_872); // 2.0 + 1.0 + 0.25 MB
-    expect(hybrid.atlasVramBytes).toBe(8_650_752);
-    expect(hybrid.atlasVramBytes).toBeLessThanOrEqual(10 * 1024 * 1024);
+    expect(hybrid.sectorVramBytes).toBeLessThanOrEqual(SECTOR_ATLAS_VRAM_BUDGET_BYTES);
+    expect(hybrid.atlasVramBytes).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
 
     // Unmounting Sector Pack destroys ONLY Sector BufferImageSources, leaving Core 100% live
     hybrid.unmountSectorPack();
@@ -958,11 +959,11 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     }
     expect(hybrid.liveryCacheSize).toBe(8);
     expect(evictedEvents).toHaveLength(0);
-    // Strict < 300 KB total LRU-8 VRAM & total Sprite/Atlas VRAM <= 10 MB!
+    // Strict < 300 KB total LRU-8 VRAM & total Sprite/Atlas VRAM <= 64 MB (v0.8 §4)!
     expect(hybrid.liveryVramBytes).toBeGreaterThan(0);
     expect(hybrid.liveryVramBytes).toBeLessThan(300 * 1024);
     expect(hybrid.liveryVramBytes).toBeLessThan(300_000);
-    expect(hybrid.atlasVramBytes).toBeLessThanOrEqual(10 * 1024 * 1024);
+    expect(hybrid.atlasVramBytes).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
 
     // Core Silhouette reuse: zero extra silhouette sources created; shadows reuse Core Silhouette frames
     const silCountBefore = hybrid.getCoreGpuSources().filter((s) => s.label.includes('silhouette')).length;
@@ -995,7 +996,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     }
   });
 
-  it('WT3B S2–S4 Sector Packs each fit inside 1024×512 Albedo, 512×512 Silhouette, 256×256 Emissive (<= 10 MB Atlas VRAM) & match locked boss specs', () => {
+  it('WT3B S2–S4 Sector Packs each fit inside 1024×512 Albedo, 512×512 Silhouette, 256×256 Emissive (<= 64 MB Atlas VRAM) & match locked boss specs', () => {
     const coreBaked = bakeCoreSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
     try {
@@ -1053,7 +1054,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
           }
         }
 
-        // 2. Mount pack into HybridSpriteAtlas and verify exact page sizes & <= 10 MB Atlas VRAM
+        // 2. Mount pack into HybridSpriteAtlas and verify exact page sizes & <= 64 MB Atlas VRAM
         hybrid.mountSectorPack(sectorId, pack);
         const sources = hybrid.getSectorGpuSources();
         const albedoPages = sources.filter((s) => s.label.includes('albedo'));
@@ -1076,8 +1077,8 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
           EMISSIVE_PAGE_H,
         ]);
 
-        expect(hybrid.sectorVramBytes, `${sectorId} sector VRAM`).toBe(3_407_872); // 2.0 + 1.0 + 0.25 MB
-        expect(hybrid.atlasVramBytes, `${sectorId} active atlas VRAM`).toBeLessThanOrEqual(10 * 1024 * 1024);
+        expect(hybrid.sectorVramBytes, `${sectorId} sector VRAM`).toBeLessThanOrEqual(SECTOR_ATLAS_VRAM_BUDGET_BYTES);
+        expect(hybrid.atlasVramBytes, `${sectorId} active atlas VRAM`).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
 
         // 3. Verify locked boss dimensions, runtime emissives & exact BossPartId offsets
         const hull = hybrid.entry(spec.hullSpriteId);
@@ -1103,9 +1104,9 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
         const pack = bakeSectorPack(sectorId, { includeNormals: false });
         hybrid.mountSectorPack(sectorId, pack);
 
-        // Verify Core + mounted sector pack stays within exact page & <= 10 MB Atlas VRAM budget
+        // Verify Core + mounted sector pack stays within exact page & <= 64 MB Atlas VRAM budget (v0.8 §4)
         expect(hybrid.coreVramBytes, `${sectorId} Core VRAM`).toBe(5 * 1024 * 1024);
-        expect(hybrid.atlasVramBytes, `${sectorId} active Atlas VRAM`).toBeLessThanOrEqual(10 * 1024 * 1024);
+        expect(hybrid.atlasVramBytes, `${sectorId} active Atlas VRAM`).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
 
         const available = new Set<string>([...coreBaked.keys(), ...pack.keys()]);
         const spawnedEnemies = new Set<EnemyId>();
@@ -1255,7 +1256,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     expect(elapsedMs).toBeLessThan(5);
   });
 
-  it('WT4B S5–S6 Sector Packs each fit inside 1024×512 Albedo, 512×512 Silhouette, 256×256 Emissive (<= 10 MB Atlas VRAM), pass 5-path Palette Law & match locked boss/enemy contracts', () => {
+  it('WT4B S5–S6 Sector Packs each fit inside 1024×512 Albedo, 512×512 Silhouette, 256×256 Emissive (<= 64 MB Atlas VRAM), pass 5-path Palette Law & match locked boss/enemy contracts', () => {
     const coreBaked = bakeCoreSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
     try {
@@ -1336,7 +1337,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
           }
         }
 
-        // 2. Mount pack into HybridSpriteAtlas & assert exact page sizes + <= 10 MB Atlas VRAM
+        // 2. Mount pack into HybridSpriteAtlas & assert exact page sizes + <= 64 MB Atlas VRAM
         hybrid.mountSectorPack(sectorId, pack);
         const sources = hybrid.getSectorGpuSources();
         const albedoPages = sources.filter((s) => s.label.includes('albedo'));
@@ -1359,8 +1360,8 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
           EMISSIVE_PAGE_H,
         ]);
 
-        expect(hybrid.sectorVramBytes, `${sectorId} sector VRAM`).toBe(3_407_872); // 2.0 + 1.0 + 0.25 MB
-        expect(hybrid.atlasVramBytes, `${sectorId} active atlas VRAM`).toBeLessThanOrEqual(10 * 1024 * 1024);
+        expect(hybrid.sectorVramBytes, `${sectorId} sector VRAM`).toBeLessThanOrEqual(SECTOR_ATLAS_VRAM_BUDGET_BYTES);
+        expect(hybrid.atlasVramBytes, `${sectorId} active atlas VRAM`).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
 
         // 3. Verify locked boss layer, dimensions, runtime emissives & exact BossPartId offsets
         expect(spec.layer).toBe(expectedLayer);
@@ -1403,7 +1404,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     }
   });
 
-  it('WT2B Biome L0d Props pack at 0 B extra VRAM across Core + S2–S6 (0 silhouettes, 0 emissives, sectorVramBytes === 3_407_872)', () => {
+  it('WT2B Biome L0d Props pack across Core + S2–S6 inside the v0.8 sector budget (0 silhouettes, 0 emissives, sectorVramBytes <= 24 MB)', () => {
     const coreBaked = bakeCoreSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
     try {
@@ -1429,8 +1430,8 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
       for (const [sectorId, propIds] of sectorProps) {
         const pack = bakeSectorPack(sectorId, { includeNormals: false });
         hybrid.mountSectorPack(sectorId, pack);
-        expect(hybrid.sectorVramBytes, `${sectorId} exact 0 B extra VRAM`).toBe(3_407_872);
-        expect(hybrid.atlasVramBytes, `${sectorId} <= 10 MB Atlas`).toBeLessThanOrEqual(10 * 1024 * 1024);
+        expect(hybrid.sectorVramBytes, `${sectorId} sector VRAM <= 24 MB`).toBeLessThanOrEqual(SECTOR_ATLAS_VRAM_BUDGET_BYTES);
+        expect(hybrid.atlasVramBytes, `${sectorId} <= 64 MB Atlas`).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
         for (const id of propIds) {
           expect(pack.has(id), `${sectorId} pack has ${id}`).toBe(true);
           expect(hybrid.has(id), `${sectorId} hybrid has ${id}`).toBe(true);

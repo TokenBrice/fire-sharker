@@ -34,6 +34,15 @@ export const SILHOUETTE_PAGE_H = 512;
 export const EMISSIVE_PAGE_W = 256;
 export const EMISSIVE_PAGE_H = 256;
 
+/**
+ * v0.8 graphics envelope ceilings (IMPLEMENTATION_PLAN_V0.8.md §4). Packing still uses the page sizes
+ * above; these are the upper bounds budget tests assert against (`<=`), not exact byte counts.
+ */
+export const ATLAS_MAX_PAGE_DIM = 2048;
+export const ATLAS_VRAM_BUDGET_BYTES = 64 * 1024 * 1024;
+export const SECTOR_ATLAS_VRAM_BUDGET_BYTES = 24 * 1024 * 1024;
+export const TOTAL_VRAM_BUDGET_BYTES = 128 * 1024 * 1024;
+
 /** Max cached lazy-baked Squadron Livery strips (`8 × 204×44×4 = 287,232 B = 280.5 KiB < 300 KB`). */
 export const LIVERY_CACHE_MAX_ENTRIES = 8;
 const LIVERY_BANK_INDICES: readonly BankIdx[] = [-2, -1, 0, 1, 2];
