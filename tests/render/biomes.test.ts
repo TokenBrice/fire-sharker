@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { AIRFRAME_HULLS } from '@content/airframeHulls';
 import { RENDER_H, RENDER_SCALE, RENDER_TILE_SIZE, RENDER_W } from '@content/display';
-import { BIOME_IDS, BIOME_THEMES, SECTOR_BIOME_MAP, biomeForSector, type BiomeSectorId } from '@render/biomes';
+import {
+  ALL_BIOME_IDS,
+  BIOME_IDS,
+  BIOME_THEMES,
+  CLASSIC_BIOME_IDS,
+  SECTOR_BIOME_MAP,
+  biomeForSector,
+  type BiomeSectorId,
+  type ClassicBiomeId,
+} from '@render/biomes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import { WATER_BUF_H, paintDeepGorgeRgba, paintWaterRibbonRgba } from '@render/terrain/backdropRaster';
 import { RENDER_W as TERRAIN_W } from '@content/display';
@@ -54,6 +63,25 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
     expect(biomeForSector('sec_5_frostbound_perimeter').id).toBe('arctic_citadel');
     expect(biomeForSector('sec_6_sky_citadel').id).toBe('sky_armada');
     expect(BIOME_IDS).toHaveLength(6);
+    expect(CLASSIC_BIOME_IDS).toHaveLength(10);
+    expect(ALL_BIOME_IDS).toHaveLength(16);
+
+    const expectedClassicMapping: readonly (readonly [BiomeSectorId, ClassicBiomeId])[] = [
+      ['classic_s1', 'classic_airbase'],
+      ['classic_s2', 'classic_swamp_harbor'],
+      ['classic_s3', 'classic_archipelago'],
+      ['classic_s4', 'classic_chasm_rail'],
+      ['classic_s5', 'classic_olive_complex'],
+      ['classic_s6', 'classic_dunes_maze'],
+      ['classic_s7', 'classic_metropolis'],
+      ['classic_s8', 'classic_reef_armada'],
+      ['classic_s9', 'classic_glacier_pipe'],
+      ['classic_s10', 'classic_citadel'],
+    ];
+    for (const [secId, expectedBiome] of expectedClassicMapping) {
+      expect(SECTOR_BIOME_MAP[secId]).toBe(expectedBiome);
+      expect(biomeForSector(secId).id).toBe(expectedBiome);
+    }
 
     const expectedSectorKeys: readonly BiomeSectorId[] = [
       'sec_1_emerald_foothills',
@@ -76,7 +104,7 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
     ];
     expect(Object.keys(SECTOR_BIOME_MAP).sort()).toEqual([...expectedSectorKeys].sort());
     for (const secId of expectedSectorKeys) {
-      expect(BIOME_IDS).toContain(SECTOR_BIOME_MAP[secId]);
+      expect(ALL_BIOME_IDS).toContain(SECTOR_BIOME_MAP[secId]);
       expect(biomeForSector(secId).id).toBe(SECTOR_BIOME_MAP[secId]);
     }
 
@@ -93,20 +121,20 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
 
     expect(BIOME_THEMES.sky_armada.deepBackdropParallaxRatio).toBe(0.55);
     expect(BIOME_THEMES.sky_armada.waterParallaxRatio).toBe(0.65);
-    for (const id of BIOME_IDS) {
+    for (const id of ALL_BIOME_IDS) {
       expect(BIOME_THEMES[id].deepBackdropParallaxRatio).toBeGreaterThan(0);
       expect(BIOME_THEMES[id].waterParallaxRatio).toBeGreaterThan(0);
     }
   });
 
-  it('audits all 6 BiomeThemeDef palettes: S <= 0.45, V <= 0.48, 0 forbidden-band hits raw + all 4 CVD/HC matrices', () => {
+  it('audits all 6 Core + 10 Classic BiomeThemeDef palettes: S <= 0.45, V <= 0.48, 0 forbidden-band hits raw + all 4 CVD/HC matrices', () => {
     const violations: string[] = [];
     const matrices = [
       ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
       ['high_contrast', HIGH_CONTRAST_MATRIX] as const,
     ];
 
-    for (const biomeId of BIOME_IDS) {
+    for (const biomeId of ALL_BIOME_IDS) {
       const theme = BIOME_THEMES[biomeId];
       expect(theme.causticStrength).toBeLessThanOrEqual(0.06);
       expect(theme.cloudShadowAlpha).toBeLessThanOrEqual(0.18);

@@ -29,10 +29,12 @@ import { isLiveryId, needsCoopLiveryContrastTrim } from '@content/liveries';
 import { CONTENT_REGISTRY } from '@content/registry';
 import {
   isClassicSectorId,
+  resolveSectorDef,
   type ActiveBoonEntry,
   type AirframeId,
   type LiveryId,
   type SectorId,
+  type SectorTakeoffIntroDef,
   type WingmanKind,
 } from '@content/types';
 import { FX_SCALE, PILOT_SENTINEL_ID } from '@sim/constants';
@@ -225,24 +227,12 @@ export const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
 };
 
 /**
- * Maps Classic 10-Stage IDs to the Core Sector Pack holding that stage's boss sprites so
- * Classic rematches always mount the matching 1024×512 Sector Pack with zero extra VRAM.
+ * Resolve the Sector Pack ID for any Core (`sec_1..sec_6`) or Classic (`classic_s1..classic_s10`)
+ * sector directly to itself so every Classic stage mounts its own dedicated Sector Pack
+ * (`bakeSectorPack` safely falls back to Sector 1 pack if a custom baker is not yet registered).
  */
-const CLASSIC_SECTOR_PACK_MAP: Readonly<Record<string, BiomeSectorId>> = {
-  classic_s1: 'sec_1_emerald_foothills',
-  classic_s2: 'sec_1_emerald_foothills',
-  classic_s3: 'sec_2_azure_armada',
-  classic_s4: 'sec_3_foundry_rail',
-  classic_s5: 'sec_2_azure_armada',
-  classic_s6: 'sec_3_foundry_rail',
-  classic_s7: 'sec_4_scorched_dune',
-  classic_s8: 'sec_4_scorched_dune',
-  classic_s9: 'sec_5_frostbound_perimeter',
-  classic_s10: 'sec_6_sky_citadel',
-};
-
 export function resolveSectorPackId(sectorId: BiomeSectorId | (string & {})): BiomeSectorId | (string & {}) {
-  return CLASSIC_SECTOR_PACK_MAP[sectorId] ?? sectorId;
+  return sectorId;
 }
 
 /**
@@ -539,6 +529,95 @@ export const CONTACT_SHADOW_OFFSET_Y = 4;
 /** Airborne enemy & player cast shadow offset onto L2b_AirShadows (logical px). */
 export const AIR_SHADOW_OFFSET_X = 22;
 export const AIR_SHADOW_OFFSET_Y = 26;
+/** Classic Stage 1 foreground hangar blast wall overpass bounds (logical px, cols 2..17, rows 0..2). */
+export const TAKEOFF_OVERPASS_X = 27;
+export const TAKEOFF_OVERPASS_Y = 312;
+export const TAKEOFF_OVERPASS_W = 216;
+export const TAKEOFF_OVERPASS_H = 48;
+export const TAKEOFF_OVERPASS_MAX_SCROLL_PX = 72;
+/** Player tarmac scale & tight landing-gear shadow offset before liftoff climb. */
+export const TAKEOFF_TARMAC_SCALE = 0.76;
+export const TAKEOFF_TARMAC_SHADOW_OFFSET_X = 2;
+export const TAKEOFF_TARMAC_SHADOW_OFFSET_Y = 3;
+
+export interface TakeoffVisualState {
+  readonly inTakeoff: boolean;
+  readonly climbT: number;
+  readonly playerScale: number;
+  readonly shadowOffsetX: number;
+  readonly shadowOffsetY: number;
+  readonly afterburnerScale: number;
+  readonly afterburnerAlpha: number;
+  readonly overpassVisible: boolean;
+  readonly overpassY: number;
+}
+
+/**
+ * Pure headless computation of Stage 1 runway takeoff climb scale (`0.76× -> 1.00×`),
+ * shadow separation (`(2, 3) -> (AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y)`),
+ * afterburner warm-up, and foreground hangar blast wall overpass position (`y = 312 + localScrollPx`).
+ */
+export function computeTakeoffVisualState(
+  timeline: Readonly<
+    Pick<
+      WorldState['timeline'],
+      'totalScrollPxFx' | 'sectorStartScrollPxFx' | 'takeoffTotalTicks' | 'takeoffTicksRemaining'
+    >
+  >,
+  intro: SectorTakeoffIntroDef | undefined,
+  localScrollPxOverride?: number,
+): TakeoffVisualState {
+  if (intro === undefined) {
+    return {
+      inTakeoff: false,
+      climbT: 1,
+      playerScale: 1,
+      shadowOffsetX: AIR_SHADOW_OFFSET_X,
+      shadowOffsetY: AIR_SHADOW_OFFSET_Y,
+      afterburnerScale: 1,
+      afterburnerAlpha: 1,
+      overpassVisible: false,
+      overpassY: TAKEOFF_OVERPASS_Y,
+    };
+  }
+  const localScrollPx =
+    localScrollPxOverride !== undefined
+      ? localScrollPxOverride
+      : fx(timeline.totalScrollPxFx - timeline.sectorStartScrollPxFx);
+  const overpassVisible =
+    localScrollPx >= -TAKEOFF_OVERPASS_H && localScrollPx < TAKEOFF_OVERPASS_MAX_SCROLL_PX;
+  const overpassY = TAKEOFF_OVERPASS_Y + localScrollPx;
+  if (timeline.takeoffTicksRemaining <= 0) {
+    return {
+      inTakeoff: false,
+      climbT: 1,
+      playerScale: 1,
+      shadowOffsetX: AIR_SHADOW_OFFSET_X,
+      shadowOffsetY: AIR_SHADOW_OFFSET_Y,
+      afterburnerScale: 1,
+      afterburnerAlpha: 1,
+      overpassVisible,
+      overpassY,
+    };
+  }
+  const elapsed = timeline.takeoffTotalTicks - timeline.takeoffTicksRemaining;
+  const climbSpan = Math.max(1, intro.liftoffEndTick - intro.liftoffStartTick);
+  const rawT = (elapsed - intro.liftoffStartTick) / climbSpan;
+  const climbT = rawT <= 0 ? 0 : rawT >= 1 ? 1 : rawT;
+  return {
+    inTakeoff: true,
+    climbT,
+    playerScale: TAKEOFF_TARMAC_SCALE + (1 - TAKEOFF_TARMAC_SCALE) * climbT,
+    shadowOffsetX:
+      TAKEOFF_TARMAC_SHADOW_OFFSET_X + (AIR_SHADOW_OFFSET_X - TAKEOFF_TARMAC_SHADOW_OFFSET_X) * climbT,
+    shadowOffsetY:
+      TAKEOFF_TARMAC_SHADOW_OFFSET_Y + (AIR_SHADOW_OFFSET_Y - TAKEOFF_TARMAC_SHADOW_OFFSET_Y) * climbT,
+    afterburnerScale: 0.38 + 0.62 * climbT,
+    afterburnerAlpha: 0.45 + 0.55 * climbT,
+    overpassVisible,
+    overpassY,
+  };
+}
 /** Pre-baked silhouette shadow alpha (pure black at 0.42). */
 export const AIR_SHADOW_ALPHA = 0.42;
 /** Mid-air cloud shadow alpha cap (never muddies ground contrast). */
@@ -1272,6 +1351,9 @@ export class PixiRenderer {
   private readonly airUnitPool: SpritePool;
   private readonly airFlashPool: SpritePool;
   private readonly playerPool: SpritePool;
+  /** Cached procedural 2× foreground hangar blast wall overpass (L3, above players, 0 extra texture VRAM). */
+  private readonly takeoffOverpassGraphics = new Graphics({ label: 'L3d_TakeoffOverpass' });
+  private takeoffOverpassBuilt = false;
   // L4 (group-composited)
   // Both pilots share ONE offscreen container / RT / composite sprite so overlapping
   // P1 + P2 plumes are composited in a single pass (≤ 40% in 2P, never 64%).
@@ -1465,9 +1547,13 @@ export class PixiRenderer {
     const l3AirUnits = addSub(layers.L3_AirUnits, 'L3b_AirUnits');
     const l3AirFlash = addSub(layers.L3_AirUnits, 'L3c_AirFlash');
     const l3Players = addSub(layers.L3_AirUnits, 'L3d_Players');
+    l3Players.sortableChildren = true;
     this.airUnitPool = new SpritePool(l3AirUnits);
     this.airFlashPool = new SpritePool(l3AirFlash);
     this.playerPool = new SpritePool(l3Players);
+    this.takeoffOverpassGraphics.zIndex = 100;
+    this.takeoffOverpassGraphics.visible = false;
+    l3Players.addChild(this.takeoffOverpassGraphics);
 
     // L4_PlayerFire: SOLE child playerFireComposite (blendMode: 'normal')
     this.playerShotPool = new SpritePool(this.playerFireContainer);
@@ -2031,6 +2117,7 @@ export class PixiRenderer {
     // Step (c): Purge sector-scoped decals & living-world aftermath
     this.vfx.clearSectorAftermath();
     this.napalmHazardScroll.clear();
+    this.takeoffOverpassGraphics.visible = false;
 
     // Step (d): destroy(true) old Sector Pack textures & BufferImageSources
     if (this.hybridAtlas) {
@@ -2708,6 +2795,7 @@ export class PixiRenderer {
   resetVfx(runSeed: number, sectorId?: BiomeSectorId | (string & {})): void {
     this.vfx.reset(runSeed);
     this.napalmHazardScroll.clear();
+    this.takeoffOverpassGraphics.visible = false;
     this.shotSamples.length = 0;
     this.coverageDirty = true;
     if (sectorId !== undefined && sectorId !== this.activeSectorId) {
@@ -3410,9 +3498,11 @@ export class PixiRenderer {
         for (let i = 0; i < spec.parts.length; i++) {
           const partSpec = spec.parts[i]!;
           const part = parts.get(partSpec.partId);
-          const tx = bx + partSpec.offsetX;
-          const ty = by + partSpec.offsetY;
           if (part) {
+            const liveDx = (part.x - boss.x) / FX_SCALE;
+            const liveDy = (part.y - boss.y) / FX_SCALE;
+            const tx = bx + liveDx;
+            const ty = by + liveDy;
             hardpointsAlive++;
             if (atlas.has(partSpec.liveSpriteId)) {
               const rec = this.vfx.living.getRecoilOffset(part.uid);
@@ -3446,6 +3536,8 @@ export class PixiRenderer {
               this.overlayFlash(flashPool, partSpec.liveSpriteId, s, part.uid);
             }
           } else {
+            const tx = bx + partSpec.offsetX;
+            const ty = by + partSpec.offsetY;
             let activationPhase = partSpec.activeFromPhase;
             if (activationPhase === undefined && contentBossDef !== undefined) {
               for (let j = 0; j < contentBossDef.parts.length; j++) {
@@ -4183,6 +4275,91 @@ export class PixiRenderer {
     return found;
   }
 
+  /**
+   * Build the cached procedural 2× concrete hangar blast wall overpass ONCE (`432×96` native 2× px,
+   * spanning logical `x = 27..243`, `y = 312..360`). Uses Palette-Law-audited concrete stops and
+   * leaves 100% transparent vertical grille slots between dark iron bars so the red player fighter
+   * glints through as it taxis out onto the open runway! Zero extra texture VRAM (< 0.1 MB).
+   */
+  private ensureTakeoffOverpassGraphics(): void {
+    if (this.takeoffOverpassBuilt) return;
+    this.takeoffOverpassBuilt = true;
+    const g = this.takeoffOverpassGraphics;
+    g.clear();
+
+    const SEAM = 0x1b1e20;
+    const DARK = 0x282c2e;
+    const MID = 0x353a3c;
+    const LIGHT = 0x454b4d;
+    const BEVEL = 0x585f61;
+    const SHADOW = 0x10181b;
+    const W = TAKEOFF_OVERPASS_W * RENDER_SCALE; // 432 native 2× px
+    const BAY_W = 12 * RENDER_SCALE; // 24 native 2× px (18 exact bays across 432 px)
+
+    // 1. Upper cornice rail (logical y = 312..328 -> local 2× y = 0..31)
+    g.rect(0, 0, W, 32).fill(MID);
+    g.rect(0, 0, W, 2).fill(SEAM);
+    g.rect(0, 2, W, 2).fill(BEVEL);
+
+    // Ribbed concrete parapet with vertical buttress ribs every 12 logical px (24 native 2× px)
+    for (let bx = 0; bx < W; bx += BAY_W) {
+      // Recessed fluted concrete bay between buttress ribs
+      g.rect(bx + 6, 4, BAY_W - 6, 2).fill(SEAM);
+      g.rect(bx + 6, 6, BAY_W - 6, 16).fill(DARK);
+      g.rect(bx + 6, 22, BAY_W - 6, 2).fill(LIGHT);
+      // Raised vertical buttress rib with crisp NW highlight & SE shadow
+      g.rect(bx, 4, 1, 20).fill(SEAM);
+      g.rect(bx + 1, 4, 2, 20).fill(BEVEL);
+      g.rect(bx + 3, 4, 2, 20).fill(LIGHT);
+      g.rect(bx + 5, 4, 1, 20).fill(DARK);
+    }
+    g.rect(W - 2, 4, 2, 20).fill(SEAM);
+
+    // Projecting horizontal concrete cornice ledge (y = 24..31)
+    g.rect(0, 24, W, 2).fill(BEVEL);
+    g.rect(0, 26, W, 3).fill(LIGHT);
+    g.rect(0, 29, W, 2).fill(DARK);
+    g.rect(0, 31, W, 1).fill(SEAM);
+
+    // 2. Lower grille bay (logical y = 328..350 -> local 2× y = 32..75):
+    //    solid concrete pillars framing TRANSPARENT vertical rectangular steel grille slots!
+    for (let bx = 0; bx < W; bx += BAY_W) {
+      // Solid concrete support pillar (10 native 2× px wide)
+      g.rect(bx, 32, 1, 44).fill(SEAM);
+      g.rect(bx + 1, 32, 2, 44).fill(BEVEL);
+      g.rect(bx + 3, 32, 4, 44).fill(LIGHT);
+      g.rect(bx + 7, 32, 2, 44).fill(MID);
+      g.rect(bx + 9, 32, 1, 44).fill(DARK);
+      g.rect(bx + 1, 32, 8, 2).fill(DARK);
+      g.rect(bx + 1, 74, 8, 2).fill(SEAM);
+
+      // Transparent grille opening (bx + 10 .. bx + 24): NO background fill so fighter glints through!
+      g.rect(bx + 10, 32, BAY_W - 10, 3).fill({ color: SHADOW, alpha: 0.7 });
+      // Three thin dark vertical iron bars leaving four crisp transparent vertical slots per bay
+      for (const barOff of [12, 16, 20]) {
+        g.rect(bx + barOff, 32, 1, 44).fill(DARK);
+        g.rect(bx + barOff + 1, 32, 1, 44).fill(SEAM);
+      }
+      // Subtle horizontal iron tie-bar across mid-bay
+      g.rect(bx + 10, 52, BAY_W - 10, 2).fill(SEAM);
+    }
+    g.rect(W - 2, 32, 2, 44).fill(SEAM);
+
+    // 3. Lower dark ribbed concrete hangar mouth apron (logical y = 350..360 -> local 2× y = 76..95)
+    g.rect(0, 76, W, 2).fill(SEAM);
+    g.rect(0, 78, W, 2).fill(MID);
+    g.rect(0, 80, W, 2).fill(DARK);
+    g.rect(0, 82, W, 14).fill(DARK);
+    for (let bx = 0; bx < W; bx += BAY_W) {
+      g.rect(bx, 82, 1, 14).fill(SEAM);
+      g.rect(bx + 1, 82, 1, 14).fill(LIGHT);
+      g.rect(bx + 2, 82, 4, 14).fill(MID);
+      g.rect(bx + 6, 82, BAY_W - 6, 2).fill(SHADOW);
+      g.rect(bx + 6, 84, BAY_W - 6, 12).fill(SEAM);
+    }
+    g.rect(W - 2, 82, 2, 14).fill(SEAM);
+  }
+
   // L3d players ──────────────────────────────────────────────────────
   private drawPlayers(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     const pool = this.playerPool;
@@ -4191,6 +4368,24 @@ export class PixiRenderer {
     this.shipDrawn[1] = false;
     const propFrame = (this.vfx.vfxTick >> 1) % 3;
     const dancePoses = this.vfx.victoryDance.sample(world, alpha);
+    const takeoffIntro = resolveSectorDef(CONTENT_REGISTRY, world.timeline.sectorId).takeoffIntro;
+    const totalScrollPx =
+      this.hasScrollSample && world.tick === this.lastScrollTick
+        ? this.prevActualScrollPx + (this.currActualScrollPx - this.prevActualScrollPx) * alpha
+        : interpScrollPx(world.timeline, alpha);
+    const localScrollPx = totalScrollPx - fx(world.timeline.sectorStartScrollPxFx);
+    const takeoff = computeTakeoffVisualState(world.timeline, takeoffIntro, localScrollPx);
+    if (takeoff.overpassVisible) {
+      this.ensureTakeoffOverpassGraphics();
+      this.takeoffOverpassGraphics.visible = true;
+      this.takeoffOverpassGraphics.position.set(
+        TAKEOFF_OVERPASS_X * RENDER_SCALE,
+        Math.round(takeoff.overpassY * RENDER_SCALE),
+      );
+    } else {
+      this.takeoffOverpassGraphics.visible = false;
+    }
+
     for (const p of world.players) {
       if (!isDrawnPilot(p)) continue;
       const pose = dancePoses[p.pilot]!;
@@ -4203,7 +4398,9 @@ export class PixiRenderer {
       const bank5: BankIdx = pose.overrideActive ? pose.bankIdx : this.vfx.living.pilotBankIndex(p.pilot);
       const airframeId = p.loadout.airframeId;
       const id = airframeSpriteId(airframeId, p.pilot, bank5);
-      const isInvuln = !pose.overrideActive && p.iFrames > 0;
+      const inTakeoff = !pose.overrideActive && takeoff.inTakeoff;
+      const unitScale = inTakeoff ? takeoff.playerScale : 1;
+      const isInvuln = !pose.overrideActive && !inTakeoff && p.iFrames > 0;
       const blink = isInvuln && !this.settings.reducedFlash && ((world.tick >> 2) & 1) === 1;
       // Under `reducedFlash`, invulnerable pilots use steady readable opacity (0.65) instead of rapid blinking!
       const unitAlpha = isInvuln ? (this.settings.reducedFlash ? 0.65 : blink ? 0.35 : 1) : 1;
@@ -4223,13 +4420,13 @@ export class PixiRenderer {
           for (let wIdx = 0; wIdx < wingmanLayout.offsets.length; wIdx++) {
             const [ox, oy] = wingmanLayout.offsets[wIdx]!;
             const bob = Math.round(Math.sin(((world.tick + p.pilot * 20 + (lIdx * 2 + wIdx) * 15) * 2 * Math.PI) / 60));
-            const pxPod = x + ox;
-            const pyPod = y + oy + bob;
+            const pxPod = x + ox * unitScale;
+            const pyPod = y + (oy + bob) * unitScale;
             if (focusActive) {
               const glowSil = this.flashTexture(pod);
               if (glowSil) {
                 const gPod = pool.next(glowSil);
-                const podSc = (RENDER_SCALE / this.spritePixelScale(pod)) * 1.18;
+                const podSc = (RENDER_SCALE / this.spritePixelScale(pod)) * 1.18 * unitScale;
                 gPod.anchor.set(0.5, 0.5);
                 gPod.scale.set(podSc, podSc);
                 gPod.position.set(Math.round(pxPod * RENDER_SCALE), Math.round(pyPod * RENDER_SCALE));
@@ -4239,31 +4436,38 @@ export class PixiRenderer {
               }
             }
             const d = this.place(pool, atlas, pod, pxPod, pyPod);
+            if (unitScale !== 1) d.scale.set(d.scale.x * unitScale, d.scale.y * unitScale);
             if (unitAlpha < 1) d.alpha = unitAlpha;
             this.placeShadow(
               this.airShadowPool,
               pod,
               d,
-              AIR_SHADOW_OFFSET_X,
-              AIR_SHADOW_OFFSET_Y,
+              inTakeoff ? takeoff.shadowOffsetX : AIR_SHADOW_OFFSET_X,
+              inTakeoff ? takeoff.shadowOffsetY : AIR_SHADOW_OFFSET_Y,
               unitAlpha * pose.shadowAlpha,
             );
           }
         }
       }
 
-      // Jet afterburners render beneath the fuselage nozzle before the hull (boosted on Victory Squat/Mach Climb!)
+      // Jet afterburners render beneath the fuselage nozzle before the hull (boosted on Victory Squat/Mach Climb, warmed up during Takeoff!)
       const prop = AIRFRAME_PROPULSION[airframeId];
       if (prop.kind === 'jet' || pose.afterburnerScale > 1.2) {
         const jetId = AFTERBURNER_FRAMES[propFrame]!;
         const offsets = prop.kind === 'jet' ? prop.offsets : ([[0, 14]] as const);
+        const jetTakeoffScaleX = inTakeoff ? 0.65 + 0.35 * takeoff.climbT : 1;
+        const jetTakeoffScaleY = inTakeoff ? takeoff.afterburnerScale : 1;
+        const jetTakeoffAlpha = inTakeoff ? takeoff.afterburnerAlpha : 1;
         for (const [ox, oy] of offsets) {
           const sx = ox === 0 ? 0 : ox * bankSideScale(ox < 0 ? -1 : 1, bank5);
-          const jet = this.place(pool, atlas, jetId, x + sx, y + oy);
-          if (pose.afterburnerScale !== 1) {
-            jet.scale.set(jet.scale.x * Math.min(1.5, pose.afterburnerScale), jet.scale.y * pose.afterburnerScale);
+          const jet = this.place(pool, atlas, jetId, x + sx * unitScale, y + oy * unitScale);
+          if (pose.afterburnerScale !== 1 || inTakeoff) {
+            jet.scale.set(
+              jet.scale.x * Math.min(1.5, pose.afterburnerScale) * jetTakeoffScaleX,
+              jet.scale.y * pose.afterburnerScale * jetTakeoffScaleY,
+            );
           }
-          jet.alpha = 0.92 * unitAlpha;
+          jet.alpha = 0.92 * unitAlpha * jetTakeoffAlpha;
         }
       }
 
@@ -4275,23 +4479,25 @@ export class PixiRenderer {
             const sp = pool.next(liveryTex);
             const sc = RENDER_SCALE / this.spritePixelScale(id);
             sp.anchor.set(e.anchorX, e.anchorY);
-            sp.scale.set(sc * pose.scaleX, sc);
+            sp.scale.set(sc * pose.scaleX * unitScale, sc * unitScale);
             sp.position.set(Math.round(x * RENDER_SCALE), Math.round(y * RENDER_SCALE));
             return sp;
           })()
         : (() => {
             const sp = this.place(pool, atlas, id, x, y);
-            sp.scale.x *= pose.scaleX;
+            sp.scale.set(sp.scale.x * pose.scaleX * unitScale, sp.scale.y * unitScale);
             return sp;
           })();
       if (unitAlpha < 1) s.alpha = unitAlpha;
       const shTex = this.shadowTexture(id);
       if (shTex && pose.shadowAlpha > 0.01) {
         const sh = this.airShadowPool.next(shTex);
+        const shadowDx = inTakeoff ? takeoff.shadowOffsetX : AIR_SHADOW_OFFSET_X * pose.shadowScale;
+        const shadowDy = inTakeoff ? takeoff.shadowOffsetY : AIR_SHADOW_OFFSET_Y * pose.shadowScale;
         sh.anchor.copyFrom(s.anchor);
         sh.position.set(
-          s.position.x + Math.round(AIR_SHADOW_OFFSET_X * pose.shadowScale * RENDER_SCALE),
-          s.position.y + Math.round(AIR_SHADOW_OFFSET_Y * pose.shadowScale * RENDER_SCALE),
+          s.position.x + Math.round(shadowDx * RENDER_SCALE),
+          s.position.y + Math.round(shadowDy * RENDER_SCALE),
         );
         sh.rotation = s.rotation;
         sh.scale.set(s.scale.x * pose.shadowScale, s.scale.y * pose.shadowScale);
@@ -4299,14 +4505,14 @@ export class PixiRenderer {
         sh.alpha = AIR_SHADOW_ALPHA * unitAlpha * pose.shadowAlpha;
       }
 
-      // Socketed wing weapon pods at Lv 2..6 (foreshortened cleanly with roll angle)
+      // Socketed wing weapon pods at Lv 2..6 (foreshortened cleanly with roll angle & takeoff scale)
       const podId = wingPodSpriteId(p.weaponLevel);
       if (podId !== null) {
         const sockets = AIRFRAME_WING_POD_SOCKETS[airframeId];
         for (const [ox, oy] of sockets) {
-          const sx = ox * bankSideScale(ox < 0 ? -1 : 1, bank5) * pose.scaleX;
-          const pod = this.place(pool, atlas, podId, x + sx, y + oy);
-          pod.scale.x *= pose.scaleX;
+          const sx = ox * bankSideScale(ox < 0 ? -1 : 1, bank5) * pose.scaleX * unitScale;
+          const pod = this.place(pool, atlas, podId, x + sx, y + oy * unitScale);
+          pod.scale.set(pod.scale.x * pose.scaleX * unitScale, pod.scale.y * unitScale);
           if (unitAlpha < 1) pod.alpha = unitAlpha;
         }
       }
@@ -4319,14 +4525,24 @@ export class PixiRenderer {
             ox === 0
               ? (bankSideScale(-1, bank5) + bankSideScale(1, bank5)) * 0.5
               : bankSideScale(ox < 0 ? -1 : 1, bank5);
-          const sx = ox === 0 ? 0 : ox * propScaleX * pose.scaleX;
-          const disc = this.place(pool, atlas, propId, x + sx, y + oy);
-          disc.scale.x *= propScaleX * pose.scaleX;
+          const sx = ox === 0 ? 0 : ox * propScaleX * pose.scaleX * unitScale;
+          const disc = this.place(pool, atlas, propId, x + sx, y + oy * unitScale);
+          disc.scale.set(disc.scale.x * propScaleX * pose.scaleX * unitScale, disc.scale.y * unitScale);
           disc.alpha = 0.88 * unitAlpha;
         }
       }
 
-      this.drawWingtipPips(pool, p.weaponLevel, bank5, airframeId, s.position.x, s.position.y, unitAlpha, pose.scaleX);
+      this.drawWingtipPips(
+        pool,
+        p.weaponLevel,
+        bank5,
+        airframeId,
+        s.position.x,
+        s.position.y,
+        unitAlpha,
+        pose.scaleX * unitScale,
+        unitScale,
+      );
 
       // S5 Cryo-zone pale frost rim on chilled pilots (`p.chillTicks > 0`)
       if (p.chillTicks > 0) {
@@ -4368,6 +4584,7 @@ export class PixiRenderer {
     yRenderPx: number,
     unitAlpha: number,
     scaleX = 1,
+    scaleY = 1,
   ): void {
     const pips = wingtipPips(weaponLevel, bank, airframeId);
     if (pips.length === 0) return;
@@ -4378,9 +4595,12 @@ export class PixiRenderer {
       const s = pool.next(Texture.WHITE);
       s.anchor.set(0, 0);
       const dxScaled = (scaleX < 0 ? pip.dx + pip.w : pip.dx) * scaleX;
-      s.position.set(xRenderPx + Math.round(dxScaled * RENDER_SCALE), yRenderPx + pip.dy * RENDER_SCALE);
+      s.position.set(
+        xRenderPx + Math.round(dxScaled * RENDER_SCALE),
+        yRenderPx + Math.round(pip.dy * scaleY * RENDER_SCALE),
+      );
       s.width = Math.max(1, Math.round(pip.w * absScaleX * RENDER_SCALE));
-      s.height = RENDER_SCALE;
+      s.height = Math.max(1, Math.round(scaleY * RENDER_SCALE));
       s.tint = pip.gold
         ? hot
           ? RUNTIME_COLORS.wingGoldHi.color
