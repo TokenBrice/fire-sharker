@@ -60,8 +60,8 @@ export function landshipTurret(): Mesh {
   return m;
 }
 
-export const LANDSHIP_SPEC: RenderSpec = { w: 56, h: 66, ax: 28, ay: 32, coverage: 7 };
-export const LANDSHIP_TURRET_SPEC: RenderSpec = { w: 36, h: 36, ax: 18, ay: 18, coverage: 7 };
+export const LANDSHIP_SPEC: RenderSpec = { w: 56, h: 66, ax: 28, ay: 32, coverage: 7, contrast: 'punchy', maxColours: 16 };
+export const LANDSHIP_TURRET_SPEC: RenderSpec = { w: 36, h: 36, ax: 18, ay: 18, coverage: 7, contrast: 'punchy', maxColours: 16 };
 
 export function landshipWreck(): { mesh: Mesh; decals: Decal[] } {
   const hull = burnt(landshipHull(), ['rust'], 9, (t) => t.p[0][0] < -19 && t.p[0][1] > 0);

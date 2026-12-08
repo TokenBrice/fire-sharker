@@ -7,9 +7,9 @@
 import { box, lathe, mirrorStations, ngon, prism, wing, type Mesh, type P2, type V3, type WingStation } from '../mesh.ts';
 import type { Decal, RenderSpec } from '../render.ts';
 
-const NAVY = { mat: 'navy_hull' };
-const NAVY_LT = { mat: 'navy_hull', bias: 1 };
-const NAVY_DK = { mat: 'navy_hull', bias: -2 };
+const NAVY = { mat: 'naval_steel', bias: -1 };
+const NAVY_LT = { mat: 'naval_steel', bias: 0 };
+const NAVY_DK = { mat: 'naval_steel', bias: -2 };
 const BRASS = { mat: 'brass_bronze' };
 const GLASS = { mat: 'glass', bias: 1 };
 
@@ -181,7 +181,9 @@ export const ZEPPELIN_SPEC: RenderSpec = {
   ay: 52,
   coverage: 7,
   edgeStep: 1.5,
-  noCrease: ['glass', 'navy_hull'],
+  noCrease: ['glass', 'naval_steel'],
+  contrast: 'punchy',
+  maxColours: 16,
 };
 
 export function zeppelinFrame(): { mesh: Mesh; decals: Decal[] } {

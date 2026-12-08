@@ -13,11 +13,11 @@ mirrorCenter: even
 legend:
   . = transparent
   k = shared.outline
-  0 = olive[0]
-  1 = olive[1]
-  2 = olive[2]
-  3 = olive[3]
-  4 = olive[4]
+  0 = scout_amber[0]
+  1 = scout_amber[1]
+  2 = scout_amber[2]
+  3 = scout_amber[3]
+  4 = scout_amber[4]
   s = steel[1]
   S = steel[2]
   L = steel[3]
@@ -25,8 +25,8 @@ legend:
   g = glass[0]
   c = glass[2]
   C = glass[3]
-  y = marking_yellow[0]
-  Y = marking_yellow[1]
+  y = livery_red[2]
+  Y = livery_red[3]
 
 grid:
   .............

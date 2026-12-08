@@ -36,7 +36,7 @@ export function fuelDepot(): Mesh {
   return m;
 }
 
-export const FUEL_DEPOT_SPEC: RenderSpec = { w: 44, h: 42, ax: 22, ay: 21, coverage: 7 };
+export const FUEL_DEPOT_SPEC: RenderSpec = { w: 44, h: 42, ax: 22, ay: 21, coverage: 7, contrast: 'punchy', maxColours: 16 };
 
 export function fuelDepotWreck(): { mesh: Mesh; decals: Decal[] } {
   // tanks burst: low ragged rings with black interiors

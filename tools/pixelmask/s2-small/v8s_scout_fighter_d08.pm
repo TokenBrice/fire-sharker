@@ -12,11 +12,11 @@ relight: aircraftTopLeft
 # and clean selective outline so d08 matches d00's hand-crafted punch!
 
 patch: 0, 12
-  ....122222112321011111k...
-  .12344433220332102222210k.
-  12YY33332200gcCg02222Yy10k
-  12YY33222100gcCg02222Yy10k
-  11yy22211000gcgg01111yy00k
+  ....123332112321001110k...
+  .12344433220332101222110k.
+  12YY33332200gcCg01222Yy10k
+  12YY33222100gcCg01222Yy10k
+  11yy22211000gcgg00111yy00k
   .k1111110000gggg00111100k.
   .kkkkkkkk00123210kkkkkkkk.
   .........00123210k........

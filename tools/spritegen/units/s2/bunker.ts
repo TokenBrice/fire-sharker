@@ -43,7 +43,7 @@ export function bunker(open: number): Mesh {
   return m;
 }
 
-export const BUNKER_SPEC: RenderSpec = { w: 42, h: 46, ax: 21, ay: 21, coverage: 7 };
+export const BUNKER_SPEC: RenderSpec = { w: 42, h: 46, ax: 21, ay: 21, coverage: 7, contrast: 'punchy', maxColours: 16 };
 
 export function bunkerWreck(): { mesh: Mesh; decals: Decal[] } {
   const m = burnt(bunker(0), ['concrete', 'desert_tan'], 4, (t) => t.p[0][2] > 6 && t.p[0][0] > -2 && t.p[0][1] < 4);

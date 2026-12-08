@@ -8,7 +8,7 @@ import { M, burnt, fire, ringWall, scorch } from './parts.ts';
 const SAND = M('desert_tan');
 const TEAK = M('teak');
 const CON = M('concrete');
-const OLIVE = M('olive');
+const OLIVE = M('armor_khaki');
 const DARK = M('dark_metal');
 
 const REVET: P2[] = [[-17, -13], [-13, -17], [13, -17], [17, -13], [17, 13], [13, 17], [-13, 17], [-17, 13]];
@@ -46,8 +46,8 @@ export function rocketLauncher(): Mesh {
   return m;
 }
 
-export const ROCKET_BASE_SPEC: RenderSpec = { w: 40, h: 42, ax: 20, ay: 20, coverage: 7 };
-export const ROCKET_LAUNCHER_SPEC: RenderSpec = { w: 26, h: 26, ax: 13, ay: 13, coverage: 7 };
+export const ROCKET_BASE_SPEC: RenderSpec = { w: 40, h: 42, ax: 20, ay: 20, coverage: 7, contrast: 'punchy', maxColours: 16 };
+export const ROCKET_LAUNCHER_SPEC: RenderSpec = { w: 26, h: 26, ax: 13, ay: 13, coverage: 7, contrast: 'punchy', maxColours: 16 };
 
 export function rocketWreck(): { mesh: Mesh; decals: Decal[] } {
   const base = burnt(rocketBase(), ['desert_tan', 'concrete', 'teak'], 3, (t) => t.p[0][0] > 10 && t.p[0][1] < -10);

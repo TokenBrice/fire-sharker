@@ -14,11 +14,11 @@ mirrorCenter: even
 legend:
   . = transparent
   k = shared.outline
-  o = olive[0]
-  O = olive[1]
-  g = olive[2]
-  G = olive[3]
-  h = olive[4]
+  o = armor_khaki[0]
+  O = armor_khaki[1]
+  g = armor_khaki[2]
+  G = armor_khaki[3]
+  h = armor_khaki[4]
   d = dark_metal[0]
   D = dark_metal[1]
   m = dark_metal[2]

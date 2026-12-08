@@ -77,7 +77,7 @@ export function playerMesh(): Mesh {
   return m;
 }
 
-export const PLAYER_SPEC: RenderSpec = { w: 36, h: 32, ax: 18, ay: 16, persp: 0.03, coverage: 7, noCrease: ['glass'] };
+export const PLAYER_SPEC: RenderSpec = { w: 36, h: 32, ax: 18, ay: 16, persp: 0.03, coverage: 7, noCrease: ['glass'], contrast: 'punchy', maxColours: 16 };
 
 /** Bank index (-2..2) → roll. Negative drops the left wing (matches today's BankIdx, left wing foreshortened). */
 export function playerFrame(bank: number): { mesh: Mesh; decals: Decal[] } {

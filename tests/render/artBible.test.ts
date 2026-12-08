@@ -15,16 +15,16 @@ const SPRITES = resolve(ROOT, 'assets/sprites');
 /** Pinned hashes of committed packs (update deliberately when the art changes). */
 const PINNED: Readonly<Record<string, { manifest: string; image: string }>> = {
   'pilot-l': {
-    manifest: 'b1446f4575c4eb2d98529ecd6ce12265fcde4b17ce2696ef3c7b312a6e973132',
-    image: 'ee42cbfb8ab1937bf9b8fd7109d58dc9da40466163e910647ba1a106aa7ae5d9',
+    manifest: '06d76ec22646fd581d584a769f23b88a04a0d08f3d0f6ccd4f78b48ece422df1',
+    image: 'd3a2c6a9fe8d2b7f0e8175ceae377285dbe237f3bf242a803d5caa55561ddf87',
   },
   'pilot-s': {
     manifest: '16b06e7326f622cbe0204a732a27ad9190f48382db9f2937e327c44c60d841d1',
-    image: '570ce86116917e4b12e33ce77d8519f4ea91647046fadb6cedba49c2bea70968',
+    image: 'c2b643936a195fad74ef4cc65bc8f2a97f30cb22a01fad59043e927533723d03',
   },
   's2-small': {
-    manifest: 'f42e14445eac22c1f36232f3ef34115473a055a4c0fbce1ae5c56a327d51831d',
-    image: '4e7f0029537815be69ca2e6a763a32e511837e34520b7ef852ed498ce0570628',
+    manifest: 'f029ab984f05b8e35f1947aebfba030fe7f7b25528f77cc43ba2d97b77450243',
+    image: '8377a8796263e5a65490fbf54cf9da2b91642e3109ad67e30e420dc90dcf715a',
   },
 };
 
