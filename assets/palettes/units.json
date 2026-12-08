@@ -7,5 +7,11 @@
   "navy_hull": ["#141c2c", "#26344c", "#3e5270", "#607a98", "#9ab4cc"],
   "glass": ["#0e2a4a", "#1f5a8a", "#58a8d8", "#d8f4ff"],
   "dark_metal": ["#0e1016", "#22262e", "#3c424e", "#5a6270"],
-  "marking_yellow": ["#b8860b", "#f0c020", "#fff0a0"]
+  "marking_yellow": ["#b8860b", "#f0c020", "#fff0a0"],
+  "livery_teal": ["#0e2438", "#1a4a64", "#2c7c96", "#58b4c4", "#a8e6e8"],
+  "livery_ochre": ["#362018", "#643c22", "#9e662e", "#d49844", "#f8d47c"],
+  "livery_orange": ["#441418", "#882a16", "#cc581a", "#f89828"],
+  "livery_ivory": ["#383e54", "#687088", "#9ca4b8", "#cad0de", "#fafaf4"],
+  "pickup_gold": ["#44260e", "#845014", "#c48c1a", "#f2c42c"],
+  "pickup_emerald": ["#0c2a20", "#185838", "#28904c", "#50c862", "#a8f494"]
 }

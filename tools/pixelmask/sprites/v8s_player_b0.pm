@@ -6,10 +6,8 @@ tags: player, air, bank_0
 mirrorX: true
 mirrorCenter: even
 
-# Pass 4: Refined crimson radial-engine warbird (34x30, 15 colours).
-# Compact sculpted radial cowling, crisp straight-taper fighter wings with panel seams
-# and steel wing cannons, tapered teardrop canopy, crisp horizontal tailplane + slender dorsal fin,
-# tightened pixel clusters and clean selective outline.
+# Stage 2 Polish Pass 2: Tighter radial cowling (y=1..4), crisp tapered-square warbird wingtips,
+# clean flush leading-edge gun ports, distinct flap/aileron seam, and top-left light restraint on right yellow band.
 
 legend:
   . = transparent
@@ -30,24 +28,24 @@ legend:
   Y = marking_yellow[1]
 
 grid:
-  ................S
-  ..........sSLLWWW
+  .................
+  ................L
   ...............SL
   ..............sLW
-  ..............SLW
-  ..............sSL
+  ..............034
+  ..............024
   .............0234
-  ........L....0234
-  ........S...01343
-  ....1222S22101333
-  ..12344333YY302SL
-  .123333323YY30gcC
+  .............0234
+  ............01343
+  ..122222L22101333
+  .1234444S3YY3023L
   1233333323YY30gcC
-  1233322222YY20gcg
-  1222222222yy20gcg
-  .111211111yy10ggg
-  ..111111111110232
-  .....001111110232
+  1233333323YY30gcC
+  1223322222YY20gcg
+  1122211111yy20gcg
+  .111111111yy10ggg
+  ...11111111110232
+  ......00111110232
   .............0232
   ..............022
   ..............023
@@ -61,26 +59,25 @@ grid:
   ...............12
   ................0
 
-# Asymmetric right-half shadow shading & selective outline (#0b0d1a on shadow/bottom/right edges).
 patch: 17, 0
-  k................
-  LLSSsk...........
+  .................
+  Wk...............
   Ssk..............
   Ssk..............
-  Ssk..............
-  ssk..............
   21k..............
-  21k.....S........
-  210k....s........
-  21001222s2110....
-  S0002333YY3221k..
-  g0002222YY22221k.
-  g0002222YY222221k
+  21k..............
+  21k..............
+  21k..............
+  210k.............
+  21001222s221100..
+  S0002333Yy32221k.
+  g0002222Yy222221k
+  g0002222Yy222221k
   g0002222yy222221k
   g0001111yy111110k
   g00011111111110k.
-  2100000000000kk..
-  100000000kkkk....
+  210000000000kk...
+  10000000kkkk.....
   10k..............
   10k..............
   10k..............
@@ -94,12 +91,11 @@ patch: 17, 0
   0k...............
   k................
 
-# Selective shadow-side outline on bottom trailing edges of left wing & tailplane
 overrides:
   0, 14 = k
   1, 15 = k
-  2, 16 = kkk
-  5, 17 = kkkkkkkkk
+  3, 16 = kkk
+  6, 17 = kkkkkkkk
   8, 26 = k
   8, 27 = kkkkkkk
   15, 28 = k

@@ -296,6 +296,78 @@
       ]
     },
     {
+      "id": "v8s_player_prop_0",
+      "x": 61,
+      "y": 99,
+      "w": 16,
+      "h": 3,
+      "anchorX": 8,
+      "anchorY": 1,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "player",
+        "air",
+        "prop",
+        "frame_0"
+      ]
+    },
+    {
+      "id": "v8s_player_prop_1",
+      "x": 78,
+      "y": 99,
+      "w": 16,
+      "h": 3,
+      "anchorX": 8,
+      "anchorY": 1,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "player",
+        "air",
+        "prop",
+        "frame_1"
+      ]
+    },
+    {
+      "id": "v8s_player_prop_2",
+      "x": 95,
+      "y": 99,
+      "w": 16,
+      "h": 3,
+      "anchorX": 8,
+      "anchorY": 1,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "player",
+        "air",
+        "prop",
+        "frame_2"
+      ]
+    },
+    {
+      "id": "v8s_player_prop_3",
+      "x": 112,
+      "y": 99,
+      "w": 16,
+      "h": 3,
+      "anchorX": 8,
+      "anchorY": 1,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "player",
+        "air",
+        "prop",
+        "frame_3"
+      ]
+    },
+    {
       "id": "v8s_tank_light_hull",
       "x": 222,
       "y": 1,
