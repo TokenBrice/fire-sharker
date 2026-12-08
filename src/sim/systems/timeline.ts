@@ -741,8 +741,9 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
   if (seg === undefined) {
     t.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
     t.sectorClearInvuln = true;
-    // On no-end-boss stages (e.g. Classic Stage 1), cancel any stray enemy bullets cleanly as Stage Clear starts.
+    // On no-end-boss stages (e.g. Classic Stage 1), freeze terrain scroll speed and cancel any stray enemy bullets cleanly as Stage Clear starts.
     if (sectorDef.bossId === null) {
+      t.scrollSpeedFx = 0;
       const bullets = world.pools.enemyBullets;
       for (let i = 0; i < bullets.length; i++) {
         if (bullets[i]?.active) freeSlot(bullets, i);

@@ -720,47 +720,49 @@ describe('Classic Stages 1–5 — live Starter MK-I baseline playtest', () => {
     expect(stage.weaponLevelAtEnd, summary).toBeGreaterThanOrEqual(2);
   });
 
-  it('continuous Stage 1 -> Stage 5 (baseline Starter MK-I wpn_spread) clears all 5 stages, both S1 mini-bosses & all 4 bosses with ZERO timeouts, bit-identical across 2 runs', { timeout: 300_000 }, () => {
-    const first = runBaselineBot(CLASSIC_REGISTRY, 'wpn_spread', 4, 20261207, 70_000);
-    const summary = first.stages
-      .map(
-        (s) =>
-          `${s.sectorId}:${s.clearTick - s.startTick}t(boss=${s.bossIdEncountered ?? 'none'}:${s.bossTicks}t,def=${s.bossDefeated},to=${s.bossTimedOut},ht=${s.heavyTanksKilled}/${s.heavyTanksSpawned},lv=${s.weaponLevelAtEnd},deaths=${s.deaths},kills=${s.stageKills}/${s.stageSpawned},peak=${s.peakBullets})`,
-      )
-      .join(' ');
-    console.log(`[classicStages1to5] wpn_spread total=${first.world.tick}t ${summary}`);
-    expect(first.world.phase, summary).toBe('Victory');
-    expect(first.stages.map((s) => s.sectorId), summary).toEqual([...STAGE_ORDER]);
+  for (const weaponId of ['wpn_spread', 'wpn_beam'] as const) {
+    it(`continuous Stage 1 -> Stage 5 (baseline Starter MK-I ${weaponId}) clears all 5 stages, both S1 mini-bosses & all 4 bosses with ZERO timeouts, bit-identical across 2 runs`, { timeout: 300_000 }, () => {
+      const first = runBaselineBot(CLASSIC_REGISTRY, weaponId, 4, 20261207, 70_000);
+      const summary = first.stages
+        .map(
+          (s) =>
+            `${s.sectorId}:${s.clearTick - s.startTick}t(boss=${s.bossIdEncountered ?? 'none'}:${s.bossTicks}t,def=${s.bossDefeated},to=${s.bossTimedOut},ht=${s.heavyTanksKilled}/${s.heavyTanksSpawned},lv=${s.weaponLevelAtEnd},deaths=${s.deaths},kills=${s.stageKills}/${s.stageSpawned},peak=${s.peakBullets})`,
+        )
+        .join(' ');
+      console.log(`[classicStages1to5] ${weaponId} total=${first.world.tick}t ${summary}`);
+      expect(first.world.phase, `${weaponId} ${summary}`).toBe('Victory');
+      expect(first.stages.map((s) => s.sectorId), `${weaponId} ${summary}`).toEqual([...STAGE_ORDER]);
 
-    // Stage 1: no end boss, both Heavy Olive Super-Tanks killed
-    const s1 = first.stages[0]!;
-    expect(s1.bossIdEncountered, summary).toBeNull();
-    expect(s1.bossTimedOut, summary).toBe(false);
-    expect(s1.heavyTanksSpawned, summary).toBe(2);
-    expect(s1.heavyTanksKilled, summary).toBe(2);
+      // Stage 1: no end boss, both Heavy Olive Super-Tanks killed
+      const s1 = first.stages[0]!;
+      expect(s1.bossIdEncountered, `${weaponId} ${summary}`).toBeNull();
+      expect(s1.bossTimedOut, `${weaponId} ${summary}`).toBe(false);
+      expect(s1.heavyTanksSpawned, `${weaponId} ${summary}`).toBe(2);
+      expect(s1.heavyTanksKilled, `${weaponId} ${summary}`).toBe(2);
 
-    // Stages 2–5: each unique Classic boss defeated with zero timeouts
-    const expectedBosses: readonly BossId[] = [
-      'boss_c2_gantry',
-      'boss_c3_battleship',
-      'boss_c4_rail_dome',
-      'boss_c5_hover_tank',
-    ];
-    for (let i = 1; i < first.stages.length; i++) {
-      const stage = first.stages[i]!;
-      expect(stage.bossIdEncountered, `${stage.sectorId} bossId`).toBe(expectedBosses[i - 1]);
-      expect(stage.bossDefeated, `${stage.sectorId} boss defeated`).toBe(true);
-      expect(stage.bossTimedOut, `${stage.sectorId} zero boss timeout`).toBe(false);
-      expect(stage.bossTicks, `${stage.sectorId} boss ticks`).toBeGreaterThan(0);
-    }
-    expect(first.world.players[0]!.status, summary).toBe('Alive');
+      // Stages 2–5: each unique Classic boss defeated with zero timeouts
+      const expectedBosses: readonly BossId[] = [
+        'boss_c2_gantry',
+        'boss_c3_battleship',
+        'boss_c4_rail_dome',
+        'boss_c5_hover_tank',
+      ];
+      for (let i = 1; i < first.stages.length; i++) {
+        const stage = first.stages[i]!;
+        expect(stage.bossIdEncountered, `${weaponId} ${stage.sectorId} bossId`).toBe(expectedBosses[i - 1]);
+        expect(stage.bossDefeated, `${weaponId} ${stage.sectorId} boss defeated`).toBe(true);
+        expect(stage.bossTimedOut, `${weaponId} ${stage.sectorId} zero boss timeout`).toBe(false);
+        expect(stage.bossTicks, `${weaponId} ${stage.sectorId} boss ticks`).toBeGreaterThan(0);
+      }
+      expect(first.world.players[0]!.status, `${weaponId} ${summary}`).toBe('Alive');
 
-    // Bit-identical determinism check
-    const second = runBaselineBot(CLASSIC_REGISTRY, 'wpn_spread', 4, 20261207, 70_000);
-    expect(second.world.phase, summary).toBe('Victory');
-    expect(second.world.tick, 'deterministic clear tick').toBe(first.world.tick);
-    expect(second.stages, 'deterministic telemetry').toEqual(first.stages);
-    expect(second.finalHash, 'deterministic final hash').toBe(first.finalHash);
-    expect(second.finalSerialized, 'deterministic serialized state').toEqual(first.finalSerialized);
-  });
+      // Bit-identical determinism check
+      const second = runBaselineBot(CLASSIC_REGISTRY, weaponId, 4, 20261207, 70_000);
+      expect(second.world.phase, `${weaponId} ${summary}`).toBe('Victory');
+      expect(second.world.tick, `${weaponId} deterministic clear tick`).toBe(first.world.tick);
+      expect(second.stages, `${weaponId} deterministic telemetry`).toEqual(first.stages);
+      expect(second.finalHash, `${weaponId} deterministic final hash`).toBe(first.finalHash);
+      expect(second.finalSerialized, `${weaponId} deterministic serialized state`).toEqual(first.finalSerialized);
+    });
+  }
 });

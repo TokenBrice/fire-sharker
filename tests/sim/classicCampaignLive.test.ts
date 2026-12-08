@@ -544,7 +544,7 @@ describe('Classic 10-Stage Campaign — (a) Stage 1 AIRBASE ASSAULT Starter MK-I
     flyClassicCampaign({ weaponId: STAGE1_WEAPON, maxSectorIndex: 0, maxTicks: STAGE1_MAX_TICKS, ...(hooks !== undefined ? { hooks } : {}) });
   let plain: CampaignFlight | null = null;
 
-  it('clears Stage 1 (no end boss, 2 Heavy Super-Tank mini-bosses) with zero timeouts, <= 2 deaths, >= 55% stage kills, <= 60 peak bullets, zero NaN — bit-identical across 2 runs', { timeout: 120_000 }, () => {
+  it('clears Stage 1 (no end boss, 2 Heavy Super-Tank mini-bosses) with zero timeouts, <= 2 deaths, >= 60% stage kills, <= 60 peak bullets, zero NaN — bit-identical across 2 runs', { timeout: 120_000 }, () => {
     const first = stage1();
     plain = first;
     const { world } = first;
@@ -566,7 +566,7 @@ describe('Classic 10-Stage Campaign — (a) Stage 1 AIRBASE ASSAULT Starter MK-I
     expect(world.players[0].lives, summary).toBeGreaterThan(0);
     // Lv 1 Spread melts Stage 1: strong stage clear rate and clean bullet density.
     expect(stage.stageSpawned, summary).toBeGreaterThan(60);
-    expect(stage.stageKills / stage.stageSpawned, summary).toBeGreaterThanOrEqual(0.55);
+    expect(stage.stageKills / stage.stageSpawned, summary).toBeGreaterThanOrEqual(0.6);
     expect(stage.peakStageBullets, summary).toBeLessThanOrEqual(60);
     expect(stage.peakBullets, summary).toBeLessThanOrEqual(75);
     // Power curve: early Red Blimps lift the starter to at least Lv 2 during Stage 1.
@@ -575,8 +575,9 @@ describe('Classic 10-Stage Campaign — (a) Stage 1 AIRBASE ASSAULT Starter MK-I
     expect(stage.actSalvageBps, summary).toBe(10_000);
     expect(stage.bankedSalvage, summary).toBeGreaterThan(0);
     expect(stage.bankedSalvage, summary).toBe(stage.expectedBankedSalvage);
-    expect(first.stats.linkedHulls, summary).toBeGreaterThanOrEqual(1);
-    expect(first.stats.linkedMounts, summary).toBe(first.stats.linkedHulls * 2);
+    // Stage 1 authors exactly 1 linked Heavy Landship (r108) with 2 welded turret pods.
+    expect(first.stats.linkedHulls, summary).toBe(1);
+    expect(first.stats.linkedMounts, summary).toBe(2);
     expect(first.stats.groundSpawned, summary).toBeGreaterThan(20);
 
     // The whole stage is a pure function of the content and the pilot policy.
@@ -629,7 +630,8 @@ describe('Classic 10-Stage Campaign — (a) Stage 1 AIRBASE ASSAULT Starter MK-I
     expect(podsAtSnapshot, summary).toBeGreaterThanOrEqual(2);
     expect(roundTripped.world.phase, summary).toBe('Victory');
     expect(roundTripped.world.boss.timedOut, summary).toBe(false);
-    expect(roundTripped.stats.linkedMounts, summary).toBe(roundTripped.stats.linkedHulls * 2);
+    expect(roundTripped.stats.linkedHulls, summary).toBe(1);
+    expect(roundTripped.stats.linkedMounts, summary).toBe(2);
 
     // Bit-identical to a plain flight that never round-tripped.
     const reference = plain ?? stage1();

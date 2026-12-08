@@ -3195,19 +3195,20 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
             remainingInGroup += 1;
           }
         }
-        // Do not emit `boss_armor_broken` while dormant staged hardpoints remain in the same armorGroup.
+        // Do not emit `boss_armor_broken` while dormant staged hardpoints remain in the same armorGroup,
+        // or when the destroyed armorGroup guards no core part (e.g. standalone rear turrets in armorGroup 1).
+        let groupGuardsCore = false;
         if (bossDef !== undefined) {
           for (const candidate of bossDef.parts) {
-            if (
-              candidate.role !== 'core' &&
-              candidate.armorGroup === destroyedGroup &&
-              (candidate.activeFromPhase ?? 0) > boss.phaseIndex
-            ) {
+            if (candidate.armorGroup !== destroyedGroup) continue;
+            if (candidate.role === 'core') {
+              groupGuardsCore = true;
+            } else if ((candidate.activeFromPhase ?? 0) > boss.phaseIndex) {
               remainingInGroup += 1;
             }
           }
         }
-        if (remainingInGroup === 0) {
+        if (remainingInGroup === 0 && groupGuardsCore) {
           let alreadyEmitted = false;
           if (destroyedGroup >= 0 && destroyedGroup < 31) {
             const bit = 1 << destroyedGroup;
