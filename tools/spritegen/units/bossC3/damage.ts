@@ -17,37 +17,70 @@ export const DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3
 /** Starboard deck edge awash at tier 3 (screen y range). */
 export const AWASH: readonly [number, number] = [-34, 96];
 
-/** Overlay holding only the pixels that tier `tier` damage changes on `hull` (cumulative over lower tiers). */
+/** f5: smooth value noise in [0,1] (bilinear over the integer-hash lattice, cell size `k`). */
+function vnoise(x: number, y: number, k: number, seed: number): number {
+  const gx = Math.floor(x / k), gy = Math.floor(y / k), fx = x / k - gx, fy = y / k - gy;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = hash(gx, gy, seed), b = hash(gx + 1, gy, seed), c = hash(gx, gy + 1, seed), d = hash(gx + 1, gy + 1, seed);
+  return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+}
+
+/**
+ * Overlay holding only the pixels that tier `tier` damage changes on `hull` (cumulative over lower tiers).
+ * f5: broadened so damage reads at a glance. Tier-1 hits are scorched shell strikes with a soot ring; tier-2/3 hits are
+ * real breaches (a deck hole showing the dark interior, its far south-east rim catching the light, broken deck beams
+ * across it, splintered plank ends) inside a wide mottled soot field dragged aft (down-screen, the way she steams), and
+ * tier-3 breaches glow from the fires below.
+ */
 export function paintDamage(hull: Frame, tier: 1 | 2 | 3, ax: number, ay: number): Frame {
   const work: Frame = { ...hull, rgba: Uint8Array.from(hull.rgba) };
+  const DECKR = 'ship_deck_warm';
   for (const [sx, sy, r, t] of DAMAGE_SPOTS) {
     if (t > tier) continue;
     const cx = ax + sx, cy = ay + sy;
-    const R = r + 3;
+    const holeR = t === 1 ? r * 0.4 : t === 2 ? r * 0.8 : r * 0.9;
+    const sootR = t === 1 ? r * 1.55 : r * 2.3;
+    const R = Math.ceil(sootR * 1.9) + 2;
     for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
       const src = rampAt(hull, x, y);
       if (!src) continue;
       const [name, tone] = src;
-      const d = Math.hypot(x - cx, (y - cy) * 1.1) + (hash(x, y, t) - 0.5) * 3.2;
-      const holeR = t === 1 ? r * 0.38 : r * 0.64;
-      if (d < holeR) {
-        // shell hole: black pit, splintered lit planks on the upper-left lip; tier 3 pits glow from fires below
-        const lip = Math.hypot(x - cx + 1, (y - cy + 1) * 1.1) + (hash(x, y, t) - 0.5) * 3.2 > holeR - 1.3;
-        if (lip && x <= cx + 1 && y <= cy + 1) setPx(work, x, y, 'naval_deck', 4);
-        else if (lip) setPx(work, x, y, 'dark_metal', 1);
-        else if (tier >= 3 && hash(x, y, 9) < 0.34) setPx(work, x, y, 'core_amber', hash(x, y, 4) < 0.5 ? 2 : 3);
+      const dx = x - cx, dy = y - cy;
+      const n = vnoise(x, y, 3, 50 + t), m = vnoise(x, y, 6, 60 + t);
+      const dh = Math.hypot(dx, dy * 1.1) + (n - 0.5) * 2.6;
+      // soot field: an ellipse stretched aft (down-screen) and a little to starboard
+      const ds = Math.hypot(dx * 1.05 - Math.max(0, dy) * 0.18, dy < 0 ? dy * 1.15 : dy * 0.55) + (m - 0.5) * sootR * 0.7;
+      if (dh < holeR) {
+        const rim = dh > holeR - 1.4;
+        const far = dx + dy > 0; // south-east half of the hole
+        if (rim && far) setPx(work, x, y, DECKR, 4); // splintered plank ends facing the light
+        else if (rim) setPx(work, x, y, 'dark_metal', 0);
+        else if (dy < -holeR * 0.35) setPx(work, x, y, 'dark_metal', 1); // the shadowed north inner wall
+        else if (t >= 2 && Math.abs(dy - Math.round(holeR * 0.15)) < 0.6) setPx(work, x, y, DECKR, 1); // a broken deck beam
+        else if (t >= 2 && Math.abs(dx - dy * 0.5 + 1) < 0.6) setPx(work, x, y, 'crane_gunmetal', 1); // a bent frame
+        else if (tier >= 3 && far && n < 0.62) setPx(work, x, y, 'core_amber', n < 0.38 ? 3 : 2); // fires below
+        else if (far && dh > holeR * 0.45) setPx(work, x, y, 'crane_gunmetal', 0);
         else setPx(work, x, y, 'dark_metal', 0);
-      } else if (d < r) {
-        // scorched: deck planking burnt dark brown, steel blackened
-        if (name === 'naval_deck') setPx(work, x, y, 'naval_deck', Math.max(0, Math.min(tone, 4) - 3));
-        else setPx(work, x, y, name, Math.max(0, tone - 2));
-      } else if (d < R && hash(x, y, 7) < 0.5 && (x - cx) + (y - cy) > 0) {
-        // soot streaks blown to the lower-right
-        setPx(work, x, y, name, Math.max(0, tone - (name === 'naval_deck' ? 2 : 1)));
+      } else if (ds < sootR) {
+        const k = 1 - ds / sootR; // 1 at the centre, 0 at the edge
+        if (name === DECKR) {
+          // burnt to black char near the breach, charred brown planking further out, a scorched ragged fringe
+          if (k > 0.42) setPx(work, x, y, n > 0.55 ? 'dark_metal' : DECKR, n > 0.55 ? (n > 0.8 ? 1 : 0) : 0);
+          else if (k > 0.18) setPx(work, x, y, DECKR, Math.min(tone, n > 0.6 ? 0 : 1));
+          else if (hash(x, y, 70 + t) < 0.6) setPx(work, x, y, DECKR, Math.min(tone, 2));
+        } else setPx(work, x, y, name, Math.max(0, tone - (k > 0.4 ? 2 : 1)));
       }
     }
-    // splintered plank ends thrown up beside tier 2/3 holes (lit top-left edge)
-    if (t >= 2) for (let k = 0; k < r; k += 2) setPx(work, Math.round(cx - r + k), Math.round(cy - r * 0.8 - (k % 4 === 0 ? 1 : 0)), 'naval_deck', 4);
+    // splintered planks thrown up round tier 2/3 breaches: three short lit sticks, each with a dark underside
+    if (t >= 2) {
+      for (const [ox, oy, sxn] of [[-0.9, -0.5, 1], [0.2, -1.05, -1], [0.95, 0.1, 1]] as const) {
+        const bx = Math.round(cx + ox * (holeR + 1)), by = Math.round(cy + oy * (holeR + 1));
+        for (let i = 0; i < 3; i++) {
+          setPx(work, bx + i * sxn, by - i, DECKR, 4);
+          setPx(work, bx + i * sxn, by - i + 1, 'dark_metal', 0);
+        }
+      }
+    }
   }
   if (tier >= 3) {
     // listing to starboard: the outer deck edge floods (dark water with a broken foam line) along the after half
@@ -63,7 +96,7 @@ export function paintDamage(hull: Frame, tier: 1 | 2 | 3, ax: number, ay: number
         const x = edge - i;
         if (!alphaAt(hull, x, y)) continue;
         const src = rampAt(hull, x, y);
-        if (!src || src[0] !== 'naval_deck') continue;
+        if (!src || src[0] !== 'ship_deck_warm') continue;
         const foam = i === depth - 1 && hash(x, Math.floor(y / 3), 21) < 0.7;
         setPx(work, x, y, foam ? 'livery_ivory' : 'livery_teal', foam ? 4 : 1);
       }
@@ -112,7 +145,8 @@ export function wreckMesh(): Mesh {
   // bow section: scorched, settling by the head-down break, swung to port
   const scorch = (t: Mesh[number]): Mesh[number] => {
     const mat = t.mat === 'glass' ? 'dark_metal' : t.mat;
-    return { ...t, mat, bias: (t.mat === 'core_amber' ? 0 : -1) + Math.min(0, t.bias) };
+    // f5: the warm planking burns two steps (charred brown-black), steel one
+    return { ...t, mat, bias: (t.mat === 'core_amber' ? 0 : t.mat === 'ship_deck_warm' ? -2 : -1) + Math.min(0, t.bias) };
   };
   const bowSettled = bow.map((t) => {
     const s = scorch(t);

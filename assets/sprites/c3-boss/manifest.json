@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (c3-boss, b3 dreadnought)",
  "image": "sheet.png",
- "imageSha256": "c04a700ad1c3622193056a1f97e834d2cbd9071b4823cbdfdeb3c93dfb5ae6b8",
+ "imageSha256": "795f274f54004fa89c2e7a2e50c670cfe39521bc7968bba9ff92cf1e3d850e08",
  "dirSets": [
   {
    "base": "v8b_c3_turret",

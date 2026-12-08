@@ -146,8 +146,10 @@ const V8_CORES: readonly BossCoreVisualSpec[] = [
   {
     ...LEGACY_CORES[0]!,
     shutter: { leftSpriteId: 'boss_c2_shutter_left', rightSpriteId: 'boss_c2_shutter_right', pocketHalfWPx: 15, maxVisibleH2x: 52, retractFactor: 0.82 },
-    coreLightRadius2x: 150,
-    coreLightIntensity: 0.6,
+    // f5: a tighter, softer light (was 150 / 0.6): the wide wash lifted the whole recessed core well to a flat warm grey
+    //     and washed out the core fire; now the glow stays round the core.
+    coreLightRadius2x: 64,
+    coreLightIntensity: 0.32,
   },
 ];
 const V8_SHADOWS: readonly BossShadowPartSpec[] = [

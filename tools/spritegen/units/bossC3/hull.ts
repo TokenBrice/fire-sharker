@@ -9,10 +9,10 @@
 // part sprites (turrets, hatch, core) are always drawn over the hull.
 
 import type { Mesh, P2 } from '../../mesh.ts';
-import { CASTER, type Decal, type RenderSpec } from '../../render.ts';
+import { CASTER, type Decal, type Frame, type RenderSpec } from '../../render.ts';
 import {
   DECK, DK, DK_LT, GM, GM_DK, GM_LT, O, OX, OX_LT, ST, ST_LT,
-  at, chain, disc, inflate, line, loft, mirrorOutline, oval, sbox, slab,
+  alphaAt, at, chain, cleanOrphans, disc, inflate, line, loft, mirrorOutline, oval, rampAt, sbox, setPx, slab,
 } from './lib.ts';
 
 export const DECK_Z = 8;
@@ -99,13 +99,17 @@ export function hullMesh(v: Variant = 'A', opts: { readonly casters?: boolean } 
     const W = { side: GM_DK } as const;
     m.push(...slab(P([[-17, -34], [17, -34], [21, -30], [21, -11], [17, -7], [-17, -7], [-21, -11], [-21, -30]]), Z, 16, GM_LT, W));
     m.push(...slab(P([[-12, -28], [12, -28], [14, -25], [14, -10], [-14, -10], [-14, -25]]), 16, 24, GM_LT, W));
-    m.push(...box(-22, -24, 22, -20, 23, 25, ST_LT, { side: GM_DK })); // lower platform: wide flag-bridge wings
+    // f5: the wing platforms are gunmetal / mid steel (no flat white band) and asymmetric: a long port flag-bridge
+    //     wing, a short starboard one carrying an offset rangefinder tower.
+    m.push(...box(-23, -24, 15, -20, 23, 25, GM_LT, { side: GM_DK })); // lower platform: flag-bridge wings
     m.push(...slab(P([[-9, -22], [9, -22], [10, -20], [10, -11], [-10, -11], [-10, -20]]), 24, 32, GM_LT, W));
-    m.push(...box(-17, -19, 17, -16, 31, 33, ST_LT, { side: GM_DK })); // navigating-bridge wings
+    m.push(...box(-19, -19, 12, -16, 31, 33, ST, { side: GM_DK })); // navigating-bridge wings
+    m.push(...box(11, -24, 18, -18, 25, 35, GM, { side: GM_DK, ts: [0.9, 0.9] })); // starboard rangefinder tower
+    m.push(...box(8, -23, 22, -21.4, 35, 36.6, DK_LT, { side: GM_DK })); // its rangefinder arm
     m.push(...slab(P([[-7, -18], [7, -18], [7, -11], [-7, -11]]), 32, 39, GM_LT, W));
-    // main director with wide rangefinder arms, then the foremast pole (radar is a render-only overlay at the masthead)
+    // main director with its rangefinder arms off-centre to port, then the foremast pole (radar is a render-only overlay)
     m.push(...box(-5, -17, 5, -12, 39, 44, GM, W));
-    m.push(...box(-14, -16, 14, -13.5, 44, 46.5, ST_LT, { side: GM_DK }));
+    m.push(...box(-15, -16, 9, -13.5, 44, 46.5, ST, { side: GM_DK }));
     m.push(...box(-1, -14, 1, -11, 44, 54, DK_LT));
   } else {
     m.push(...slab(P([[-24, -40], [24, -40], [28, -34], [28, -14], [-28, -14], [-28, -34]]), Z, 20, GM));
@@ -199,11 +203,13 @@ export function hullDecals(v: Variant = 'A'): Decal[] {
   const d: Decal[] = [];
   const Z = DECK_Z;
   if (v !== 'A') return d;
-  // plank seams: sparse fore-aft lines on the pale deck (restrained: every 6 px, broken by butt joints)
-  for (let x = -52; x <= 52; x += 6) {
-    for (let y = -78; y < 120; y++) {
-      if (((y + x * 3) & 31) < 2) continue;
-      d.push({ at: at(x, y, Z + 0.01), on: 'naval_deck', px: [[0, 0, 'naval_deck', 3]] });
+  // f5: plank seams as staggered rows (was unbroken full-length lines that read as Venetian blinds): each 5 px plank
+  //     line is a run of dashes broken by butt joints, the joints offset from line to line like laid planking.
+  for (let x = -55, k = 0; x <= 55; x += 5, k++) {
+    const phase = (k * 9) % 22;
+    for (let y = -80; y < 122; y++) {
+      if (((y + phase) % 22 + 22) % 22 < 3) continue; // butt joint gap
+      d.push({ at: at(x, y, Z + 0.01), on: 'ship_deck_warm', px: [[0, 0, 'ship_deck_warm', 2]] });
     }
   }
   // anchor chains from the hawse pipes to the capstans and down the chain pipes
@@ -216,7 +222,7 @@ export function hullDecals(v: Variant = 'A'): Decal[] {
   d.push(line(-11, -9, 11, -9, 26.4, 'livery_teal', 1));
   d.push(line(-8, -10, 8, -10, 34.4, 'livery_ivory', 4));
   // red-oxide deck stripe ringing the funnel base and the hatch socket (bold accent)
-  d.push(line(-12, 70, 12, 70, Z + 0.2, 'crane_oxide', 2, 'naval_deck'));
+  d.push(line(-12, 70, 12, 70, Z + 0.2, 'crane_oxide', 2, 'ship_deck_warm'));
   // aircraft roundel and float struts
   return d;
 }
@@ -224,7 +230,44 @@ export function hullDecals(v: Variant = 'A'): Decal[] {
 export const HULL_SPEC: RenderSpec = {
   w: 150, h: 272, ax: 75, ay: 138,
   coverage: 7, edgeStep: 0.8, oblique: O, shadowReach: 280, contrast: 'punchy', maxColours: 32,
-  noCrease: ['livery_teal', 'livery_ivory', 'core_amber', 'naval_deck'],
+  noCrease: ['livery_teal', 'livery_ivory', 'core_amber', 'ship_deck_warm'],
 };
 export const HULL_SPEC_B: RenderSpec = { ...HULL_SPEC, w: 150, h: 272, ax: 75, ay: 132 };
 
+
+/**
+ * f5: post pass on the rendered hull for the Stage 3 tropical sea. On the dark deep water the shadow-side hull flare
+ * (#141b26), the 1 px boot topping (#2b0f0d) and the outline all sat dark-on-dark, so the starboard side and the stern
+ * dissolved into the sea. Paint a continuous red-oxide boot stripe round the whole hull just inside the silhouette
+ * (the outermost non-outline pixel, as on the f1 warships) and lift the shadowed flare one step.
+ */
+export function bootStripe(f: Frame): void {
+  const { w, h } = f;
+  const dist = new Int16Array(w * h).fill(99);
+  const q: number[] = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!alphaAt(f, x, y)) { dist[y * w + x] = 0; q.push(y * w + x); }
+  for (let i = 0; i < q.length; i++) {
+    const p = q[i]!, x = p % w, y = (p / w) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const j = ny * w + nx;
+      if (dist[j]! > dist[p]! + 1) { dist[j] = dist[p]! + 1; q.push(j); }
+    }
+  }
+  const HULLSIDE = new Set(['naval_steel', 'crane_oxide']);
+  const src: Frame = { ...f, rgba: Uint8Array.from(f.rgba) };
+  const isOutline = (x: number, y: number) => alphaAt(src, x, y) && rampAt(src, x, y) === null;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const d = dist[y * w + x]!;
+    if (d < 1 || d > 5) continue;
+    const r = rampAt(src, x, y);
+    if (!r || !HULLSIDE.has(r[0])) continue;
+    // the outermost painted pixel: either on the silhouette (lit side) or just inside the dark outline (shadow side)
+    let outer = d === 1;
+    if (d === 2) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) if (isOutline(x + dx, y + dy)) outer = true;
+    if (outer) setPx(f, x, y, 'crane_oxide', 3);
+    else if (r[0] === 'naval_steel' && r[1] === 0 && d <= 5) setPx(f, x, y, 'naval_steel', 1);
+  }
+  cleanOrphans(f);
+}

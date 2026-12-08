@@ -168,3 +168,48 @@ export function fxFrames(): [string, Frame, number, number][] {
   out.push(['v8b_c2_cable', cableFrame(20), 0, 0]);
   return out;
 }
+
+/** f5: smooth value noise in [0,1] (bilinear over an integer-hash lattice of cell size `k`). */
+function vnoise(x: number, y: number, k: number, seed: number): number {
+  const gx = Math.floor(x / k), gy = Math.floor(y / k), fx = x / k - gx, fy = y / k - gy;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = hash(gx, gy, seed), b = hash(gx + 1, gy, seed), c = hash(gx, gy + 1, seed), d = hash(gx + 1, gy + 1, seed);
+  return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+}
+
+/**
+ * f5: burn out the wreck's centre slab (the crushed core housing): a blown crater clear of the fallen boom, its torn
+ * plating curled back with lit north-west lips, a soot field charring the pale slab to near-black, heat-scorched rust in
+ * blotches, embers in the pit and soot dragged to the lower-right. Only gunmetal / plate pixels are touched, so the
+ * fallen boom (oxide) still reads on top. In place on the rendered wreck frame.
+ */
+export function charWreckCentre(f: Frame, ax: number, ay: number): void {
+  const cx = ax + 13, cy = ay - 17; // crater centre: upper-right of the slab, north-east of the fallen boom
+  const CHARRED = new Set(['crane_plate', 'crane_gunmetal', 'dark_metal']);
+  const src = { ...f, rgba: Uint8Array.from(f.rgba) };
+  for (let y = ay - 44; y <= ay + 30; y++) for (let x = ax - 42; x <= ax + 42; x++) {
+    const s = rampAt(src, x, y);
+    if (!s || !CHARRED.has(s[0])) continue;
+    const [name, tone] = s;
+    const dx = x - cx, dy = (y - cy) * 1.15;
+    const n1 = vnoise(x, y, 5, 41), n2 = vnoise(x, y, 3, 42);
+    const d = Math.hypot(dx, dy) + (n1 - 0.5) * 4;
+    // housing footprint in the wreck (soft edge) and soot blown to the lower-right
+    const inSlab = Math.abs(x - ax) < 31 + (n2 - 0.5) * 6 && y > ay - 40 && y < ay + 22 + (n1 - 0.5) * 6;
+    const burn = (inSlab ? 0.35 : 0) + Math.max(0, 1 - d / 30) + (dx + dy > 0 ? 0.12 : 0) + (n1 - 0.5) * 0.7;
+    if (d < 10.5) {
+      // the crater: black pit, a twisted spar across it, embers banked in the lower-right (the fire is still in there)
+      const e = hash(x >> 1, y >> 1, 43); // 2 px clusters survive the orphan clean-up
+      if (d > 9 && dx + dy > 0) setPx(f, x, y, 'dark_metal', 1);
+      else if (Math.abs(dx + dy * 0.6 + 1) < 0.8 && d < 8.5) setPx(f, x, y, 'crane_gunmetal', 3);
+      else if (dx + dy > -1 && d > 2 && d < 8.5 && e < 0.5) setPx(f, x, y, 'core_amber', e < 0.18 ? 3 : e < 0.36 ? 2 : 1);
+      else setPx(f, x, y, 'dark_metal', 0);
+    } else if (d < 13.5 && dx + dy < -2) {
+      // plating peeled back round the crater: lit flaps on the sunward side, a dark gap under each
+      setPx(f, x, y, d < 12 ? 'crane_plate' : 'dark_metal', d < 12 ? 3 : 0);
+    } else if (burn > 0.95) setPx(f, x, y, 'dark_metal', n2 < 0.5 ? 0 : 1);
+    else if (burn > 0.7) setPx(f, x, y, n2 > 0.72 ? 'crane_oxide' : 'dark_metal', 1);
+    else if (burn > 0.45) setPx(f, x, y, n2 > 0.8 ? 'crane_oxide' : 'crane_gunmetal', 1);
+    else if (burn > 0.25) setPx(f, x, y, name, Math.max(0, tone - 1));
+  }
+}

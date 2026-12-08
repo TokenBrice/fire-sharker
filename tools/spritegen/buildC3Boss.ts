@@ -14,7 +14,7 @@ import { render, silhouette, type Frame } from './render.ts';
 import { blit, greyscale, row, scale, shadow, type Img } from './units/bossC3/compose.ts';
 import { WRECK_SPEC, finishWreck, paintDamage, wreckMesh } from './units/bossC3/damage.ts';
 import { WASH, fxFrames, washFrames } from './units/bossC3/fx.ts';
-import { HULL_SPEC, HULL_SPEC_B, SOCKETS, hullDecals, hullMesh } from './units/bossC3/hull.ts';
+import { HULL_SPEC, HULL_SPEC_B, SOCKETS, bootStripe, hullDecals, hullMesh } from './units/bossC3/hull.ts';
 import { cleanOrphans } from './units/bossC3/lib.ts';
 import {
   CORE_SPEC, HATCH_SPEC, RADAR_SPEC, SECONDARY_SPEC, SHUTTER_SPEC, TURRET_SPEC, TURRET_WRECK_SPEC,
@@ -44,7 +44,9 @@ const L2 = 'L2_GroundUnits';
 const dirRot = (d: number) => -((d - 4) * Math.PI) / 8;
 
 export function renderHull(): Frame {
-  return render(hullMesh('A', { casters: true }), HULL_SPEC, hullDecals('A'));
+  const f = render(hullMesh('A', { casters: true }), HULL_SPEC, hullDecals('A'));
+  bootStripe(f); // f5: red boot topping all round, readable on the dark Stage 3 sea
+  return f;
 }
 
 export function buildItems(): { items: BuildItem[]; dirSets: { base: string; count: 9; replaces: string }[] } {

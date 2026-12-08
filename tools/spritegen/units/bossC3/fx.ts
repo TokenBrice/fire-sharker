@@ -193,7 +193,11 @@ function splashFrame(k: number): Frame {
   return f;
 }
 
-/** Oil slick: a flat film stretched along the flow (drawn translucent), with a thin iridescent sheen of teal and brown. */
+/**
+ * Oil slick: a flat film stretched along the flow (drawn translucent).
+ * f5: on the Stage 3 tropical sea the old solid teal / red-brown rims read as a ghost-hull outline; the film is now a
+ * dark body with a ragged, broken edge (no outline) and a few thin teal sheen streaks drawn along the flow.
+ */
 function oilFrame(v: number): Frame {
   const W = [18, 26, 34][v]!, H = [30, 42, 56][v]!;
   const f = blank(W, H);
@@ -203,11 +207,10 @@ function oilFrame(v: number): Frame {
     const rr = 1 + 0.16 * Math.sin(a * 3 + v) + 0.1 * Math.sin(a * 5 + v * 2) + 0.06 * Math.sin(a * 9 + v);
     const d = Math.hypot((x - cx) / (W / 2 - 1), (y - cy) / (H / 2 - 1)) / rr;
     if (d > 1) continue;
-    const band = Math.sin((y + x * 0.6) * 0.55 + v) > 0.86 && d < 0.8;
-    if (d > 0.8 && (x - cx) * 0.7 + (y - cy) * 0.3 < 0) setPx(f, x, y, 'livery_teal', 2);
-    else if (d > 0.8) setPx(f, x, y, 'crane_oxide', 1);
-    else if (band) setPx(f, x, y, (Math.floor(y / 3) + v) % 2 ? 'livery_teal' : 'crane_oxide', 1);
-    else setPx(f, x, y, 'dark_metal', d < 0.5 ? 0 : 1);
+    if (d > 0.82 && hash(x >> 1, y >> 1, 90 + v) < 0.45) continue; // ragged, broken edge
+    const streak = Math.abs(((x - cx) * 0.35 + y + v * 5) % 9) < 1 && d < 0.85 && hash(x, y >> 2, 91 + v) < 0.7;
+    if (streak) setPx(f, x, y, 'livery_teal', d < 0.5 ? 2 : 1);
+    else setPx(f, x, y, 'dark_metal', d < 0.6 ? 0 : 1);
   }
   return f;
 }
@@ -216,8 +219,8 @@ function oilFrame(v: number): Frame {
 function debrisFrame(v: number): Frame {
   const f = blank(9, 9);
   const P: Record<number, [number, number, string, number][]> = {
-    0: [[1, 4, 'naval_deck', 3], [2, 4, 'naval_deck', 3], [3, 4, 'naval_deck', 2], [4, 3, 'naval_deck', 3], [5, 3, 'naval_deck', 2], [6, 3, 'naval_deck', 1], [3, 5, 'dark_metal', 0], [5, 4, 'dark_metal', 0]],
-    1: [[3, 3, 'naval_deck', 4], [4, 3, 'naval_deck', 3], [5, 3, 'naval_deck', 3], [3, 4, 'naval_deck', 3], [4, 4, 'naval_deck', 2], [5, 4, 'naval_deck', 2], [3, 5, 'naval_deck', 2], [4, 5, 'naval_deck', 1], [5, 5, 'naval_deck', 1], [6, 5, 'dark_metal', 0], [6, 4, 'dark_metal', 0]],
+    0: [[1, 4, 'ship_deck_warm', 3], [2, 4, 'ship_deck_warm', 3], [3, 4, 'ship_deck_warm', 2], [4, 3, 'ship_deck_warm', 3], [5, 3, 'ship_deck_warm', 2], [6, 3, 'ship_deck_warm', 1], [3, 5, 'dark_metal', 0], [5, 4, 'dark_metal', 0]],
+    1: [[3, 3, 'ship_deck_warm', 4], [4, 3, 'ship_deck_warm', 3], [5, 3, 'ship_deck_warm', 3], [3, 4, 'ship_deck_warm', 3], [4, 4, 'ship_deck_warm', 2], [5, 4, 'ship_deck_warm', 2], [3, 5, 'ship_deck_warm', 2], [4, 5, 'ship_deck_warm', 1], [5, 5, 'ship_deck_warm', 1], [6, 5, 'dark_metal', 0], [6, 4, 'dark_metal', 0]],
     2: [[2, 2, 'crane_oxide', 3], [3, 3, 'crane_oxide', 2], [4, 4, 'crane_oxide', 2], [5, 5, 'crane_oxide', 1], [6, 6, 'dark_metal', 0], [3, 2, 'crane_oxide', 3]],
     3: [[3, 2, 'livery_orange', 3], [4, 2, 'livery_orange', 3], [5, 2, 'livery_orange', 2], [2, 3, 'livery_orange', 3], [6, 3, 'livery_orange', 2], [2, 4, 'livery_orange', 2], [6, 4, 'livery_orange', 1], [3, 5, 'livery_orange', 2], [4, 5, 'livery_orange', 1], [5, 5, 'livery_orange', 1], [4, 3, 'dark_metal', 0], [4, 4, 'dark_metal', 0], [5, 3, 'dark_metal', 1], [3, 4, 'dark_metal', 1]],
   };
