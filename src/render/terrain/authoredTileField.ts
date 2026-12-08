@@ -203,6 +203,31 @@ function hillField(lx: number, wy: number): number {
   return h1 * 0.62 + h2 * 0.38;
 }
 
+function smoothstep01(t: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  return t * t * (3 - 2 * t);
+}
+
+/** Pick from a 3-stop palette ramp using 4×4 Bayer ordered dithering (zero allocations). */
+function pickRamp3(
+  t: number,
+  x: number,
+  y: number,
+  c0: number,
+  c1: number,
+  c2: number,
+): number {
+  const clamped = t < 0 ? 0 : t > 1 ? 1 : t;
+  const scaled = clamped * 2;
+  const idx = Math.floor(scaled);
+  const frac = scaled - idx;
+  const step = idx + (frac > bayerAt(x, y) ? 1 : 0);
+  if (step <= 0) return c0;
+  if (step === 1) return c1;
+  return c2;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Per-Tile 2× Pixel-Art Samplers (zero allocations, straight 24-bit RGB hex)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1474,6 +1499,223 @@ function paintShoreBevelPixel(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Organic Edge-Feathered `WATER_SHALLOW` (`kind === 1`) Painter
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Paint a `WATER_SHALLOW (1)` pixel with crisp shore drop-shadows/ripples near solid land
+ * (`minSolidD <= 5`) and seamless organic noise + Bayer-dithered edge feathering toward any
+ * adjacent `WATER_DEEP (0)` cardinal or diagonal neighbor.
+ *
+ * When `isCloudAbyss` is true (`sky_armada` / `classic_s10`), paints soft isotropic wispy
+ * cloud-bank tonal pooling (zero diagonal stripes) feathered smoothly all the way to `alpha = 0`
+ * across every `WATER_DEEP` boundary. Uses strictly `pal.midWater`, `pal.shallowWater`,
+ * `pal.waterLight`, `pal.waterFoam`, and `GORGE_SHADOW_HEX` (100% Palette Law compliant).
+ */
+function paintWaterShallowPixel(
+  out: Uint8ClampedArray,
+  idx: number,
+  premultiply: boolean,
+  isCloudAbyss: boolean,
+  spx: number,
+  worldRow2x: number,
+  slx: number,
+  wy: number,
+  localX: number,
+  localYTop: number,
+  tileH2x: number,
+  nSolid: boolean,
+  sSolid: boolean,
+  wSolid: boolean,
+  eSolid: boolean,
+  nWater: boolean,
+  sWater: boolean,
+  wWater: boolean,
+  eWater: boolean,
+  nDeep: boolean,
+  sDeep: boolean,
+  wDeep: boolean,
+  eDeep: boolean,
+  nwDeep: boolean,
+  neDeep: boolean,
+  swDeep: boolean,
+  seDeep: boolean,
+  hasDeepEdge: boolean,
+  pal: BiomePalette,
+): void {
+  const distN = localYTop;
+  const distS = tileH2x - 1 - localYTop;
+  const distW = localX;
+  const distE = TILE_W_2X - 1 - localX;
+
+  const dN = nSolid ? distN : 99;
+  const dS = sSolid ? distS : 99;
+  const dW = wSolid ? distW : 99;
+  const dE = eSolid ? distE : 99;
+  const minSolidD = Math.min(dN, dS, dW, dE);
+
+  // Primary organic contour noise (deterministic, tile-seamless in world coords)
+  const edgeNoise = vnoise(slx * 0.14, wy * 0.14);
+  let billow = 0;
+  let cloudBody = 0;
+  if (isCloudAbyss) {
+    // Broad sweeping multi-octave cumulus billows (zero diagonal stripes)
+    billow = vnoise(slx * 0.034 + 4.1, wy * 0.034 - 2.3);
+    const wisp = vnoise(slx * 0.085 - 3.7, wy * 0.085 + 6.1);
+    cloudBody = billow * 0.5 + wisp * 0.32 + edgeNoise * 0.18;
+  }
+
+  // Compute C1-continuous separable + diagonal-corner attenuation toward any `WATER_DEEP (0)` neighbor
+  let deepFeather = 1;
+  if (hasDeepEdge) {
+    // Keep maxInset + featherSpan <= min(TILE_W_2X - 1, tileH2x - 1) so opposite tile boundaries
+    // always reach 1.0, guaranteeing zero seams between adjacent `WATER_SHALLOW` tiles.
+    const maxReach = Math.min(TILE_W_2X - 1, tileH2x - 1);
+    const maxInset = isCloudAbyss
+      ? Math.min(10, maxReach * 0.38)
+      : Math.min(5, maxReach * 0.22);
+    const featherSpan = isCloudAbyss
+      ? Math.max(1, Math.min(16, maxReach - maxInset))
+      : Math.max(1, Math.min(10, maxReach - maxInset));
+
+    // Carve the organic boundary INWARD (`inset >= 0`) so `dist === 0` always reaches `deepFeather === 0`
+    // everywhere along a `WATER_DEEP` seam (eliminating all straight rectangular tile-grid borders).
+    const organic = isCloudAbyss
+      ? cloudBody
+      : edgeNoise * 0.72 + vnoise(slx * 0.28 + 11.3, wy * 0.28 - 7.7) * 0.28;
+    const inset = (1 - organic) * maxInset;
+    const invSpan = 1 / featherSpan;
+
+    let fy = 1;
+    if (nDeep) fy *= smoothstep01((distN - inset) * invSpan);
+    if (sDeep) fy *= smoothstep01((distS - inset) * invSpan);
+    let fx = 1;
+    if (wDeep) fx *= smoothstep01((distW - inset) * invSpan);
+    if (eDeep) fx *= smoothstep01((distE - inset) * invSpan);
+    deepFeather = fx * fy;
+
+    // Seamless Euclidean quarter-circle feathering on concave/mixed diagonal `WATER_DEEP` corners
+    // (agrees identically with orthogonal neighbors' edge ramps along shared tile seams).
+    if (nwDeep && !nDeep && !wDeep && (nWater || wWater)) {
+      deepFeather *= smoothstep01((Math.hypot(distW, distN) - inset) * invSpan);
+    }
+    if (neDeep && !nDeep && !eDeep && (nWater || eWater)) {
+      deepFeather *= smoothstep01((Math.hypot(distE, distN) - inset) * invSpan);
+    }
+    if (swDeep && !sDeep && !wDeep && (sWater || wWater)) {
+      deepFeather *= smoothstep01((Math.hypot(distW, distS) - inset) * invSpan);
+    }
+    if (seDeep && !sDeep && !eDeep && (sWater || eWater)) {
+      deepFeather *= smoothstep01((Math.hypot(distE, distS) - inset) * invSpan);
+    }
+  }
+
+  // Preserve crisp NW-lit shoreline drop shadows & foam ripples hugging solid land (`minSolidD <= 5`).
+  // On standard shores `deepFeather === 1` across the entire 6-px band; only at a perpendicular
+  // T-junction tip meeting open `WATER_DEEP` does the trailing end taper softly out.
+  if (minSolidD <= 5) {
+    const minShoreAlpha = isCloudAbyss ? 0 : 1;
+    if ((dW <= 1 || dN <= 1) && minSolidD <= 1) {
+      const a = deepFeather >= 1 ? 138 : Math.max(minShoreAlpha, Math.round(138 * deepFeather));
+      if (a === 0) {
+        out[idx] = 0;
+        out[idx + 1] = 0;
+        out[idx + 2] = 0;
+        out[idx + 3] = 0;
+      } else {
+        writePx(out, idx, GORGE_SHADOW_HEX, a, premultiply);
+      }
+      return;
+    }
+    const rippleBand =
+      minSolidD === 2 ||
+      (minSolidD === 4 &&
+        Math.sin(slx * 0.24 + wy * 0.14) + (vnoise(slx * 0.2, wy * 0.2) - 0.5) > 0.15);
+    if (rippleBand && ((spx + worldRow2x) & 3) !== 0) {
+      const hex = minSolidD === 2 ? pal.waterFoam : pal.waterLight;
+      const baseA = minSolidD === 2 ? 190 : 150;
+      const a = deepFeather >= 1 ? baseA : Math.max(minShoreAlpha, Math.round(baseA * deepFeather));
+      if (a === 0) {
+        out[idx] = 0;
+        out[idx + 1] = 0;
+        out[idx + 2] = 0;
+        out[idx + 3] = 0;
+      } else {
+        writePx(out, idx, hex, a, premultiply);
+      }
+      return;
+    }
+    const fillAlpha = deepFeather >= 1 ? 132 : Math.max(minShoreAlpha, Math.round(132 * deepFeather));
+    if (fillAlpha === 0) {
+      out[idx] = 0;
+      out[idx + 1] = 0;
+      out[idx + 2] = 0;
+      out[idx + 3] = 0;
+    } else {
+      writePx(out, idx, pal.shallowWater, fillAlpha, premultiply);
+    }
+    return;
+  }
+
+  const bayer = bayerAt(spx, worldRow2x);
+
+  if (isCloudAbyss) {
+    // Organic wispy cloud-bank tonal pooling: threshold-eroded cumulus puffs & open sky rifts
+    // break up the underlying tile footprint completely, with NW sunlit crown lift (+wy is north)
+    // and Bayer-dithered fade all the way to alpha = 0 at every `WATER_DEEP` boundary.
+    const eroded = smoothstep01((cloudBody - 0.36 - (1 - deepFeather) * 0.28) / 0.42);
+    const alphaFactor = eroded * smoothstep01(deepFeather * 1.45);
+    const scaledA = alphaFactor * 8;
+    const stepIdx = Math.floor(scaledA);
+    const step = stepIdx + (scaledA - stepIdx > bayer ? 1 : 0);
+    if (step <= 0) {
+      out[idx] = 0;
+      out[idx + 1] = 0;
+      out[idx + 2] = 0;
+      out[idx + 3] = 0;
+      return;
+    }
+    const cloudAlpha = step >= 8 ? 92 : (92 * step + 4) >> 3;
+    const billowNW = vnoise((slx - 3.0) * 0.034 + 4.1, (wy + 3.0) * 0.034 - 2.3);
+    const sunLift = (billow - billowNW) * 1.15;
+    const cloudTone = (cloudBody - 0.34) * 2.15 + sunLift - (1 - deepFeather) * 0.18;
+    const cloudHex = pickRamp3(
+      cloudTone,
+      spx,
+      worldRow2x,
+      pal.midWater,
+      pal.shallowWater,
+      pal.waterLight,
+    );
+    writePx(out, idx, cloudHex, cloudAlpha, premultiply);
+    return;
+  }
+
+  // Coastal shoal / slag shallows: Bayer-dithered organic wave pooling + seamless edge fade
+  const wave = Math.sin(slx * 0.24 + wy * 0.14) + (vnoise(slx * 0.2, wy * 0.2) - 0.5);
+  const shoalTone = 0.5 + wave * 0.34 - (1 - deepFeather) * 0.22;
+  const shoalHex = pickRamp3(
+    shoalTone,
+    spx,
+    worldRow2x,
+    pal.midWater,
+    pal.shallowWater,
+    pal.waterLight,
+  );
+  let shoalAlpha = 112;
+  if (deepFeather < 1) {
+    const scaledA = deepFeather * 8;
+    const stepIdx = Math.floor(scaledA);
+    const step = stepIdx + (scaledA - stepIdx > bayer ? 1 : 0);
+    const rawAlpha = step <= 0 ? 0 : step >= 8 ? 112 : (112 * step + 4) >> 3;
+    // Floor at 1 (sub-LSB 0/255 in premultiplied RGBA8) so non-cloud shallow water remains
+    // strictly translucent (0 < alpha < 255) while visually vanishing seamlessly into WATER_DEEP.
+    shoalAlpha = rawAlpha < 1 ? 1 : rawAlpha;
+  }
+  writePx(out, idx, shoalHex, shoalAlpha, premultiply);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // AuthoredTileTerrainField
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1774,6 +2016,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
 
     const pal = theme.palette;
     const sunDir = theme.sunDir;
+    const isCloudAbyss = this.waterSurface === 'cloud_abyss';
     const rows = this.rows;
     const tileH2x = this.tileH2x;
     const exact540 = width === RENDER_W;
@@ -1824,6 +2067,19 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
       let neWater = false;
       let swWater = false;
       let seWater = false;
+      let nSolid = false;
+      let sSolid = false;
+      let wSolid = false;
+      let eSolid = false;
+      let nDeep = false;
+      let sDeep = false;
+      let wDeep = false;
+      let eDeep = false;
+      let nwDeep = false;
+      let neDeep = false;
+      let swDeep = false;
+      let seDeep = false;
+      let hasDeepEdge = false;
       let hasAnyWaterNeighbor = false;
       let bridgeHorizontal = false;
 
@@ -1859,27 +2115,42 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
           wWater = isWaterTile(wKind);
           eWater = isWaterTile(eKind);
 
-          nwWater =
-            hasNorthRow && col > 0
-              ? isWaterTile(decodeTileKind(this.rawTileAt(northRow, col - 1)))
-              : false;
-          neWater =
+          const nwRawKind =
+            hasNorthRow && col > 0 ? decodeTileKind(this.rawTileAt(northRow, col - 1)) : -1;
+          const neRawKind =
             hasNorthRow && col + 1 < TILEMAP_COLS
-              ? isWaterTile(decodeTileKind(this.rawTileAt(northRow, col + 1)))
-              : false;
-          swWater =
-            hasSouthRow && col > 0
-              ? isWaterTile(decodeTileKind(this.rawTileAt(southRow, col - 1)))
-              : false;
-          seWater =
+              ? decodeTileKind(this.rawTileAt(northRow, col + 1))
+              : -1;
+          const swRawKind =
+            hasSouthRow && col > 0 ? decodeTileKind(this.rawTileAt(southRow, col - 1)) : -1;
+          const seRawKind =
             hasSouthRow && col + 1 < TILEMAP_COLS
-              ? isWaterTile(decodeTileKind(this.rawTileAt(southRow, col + 1)))
-              : false;
+              ? decodeTileKind(this.rawTileAt(southRow, col + 1))
+              : -1;
+
+          nwWater = nwRawKind >= 0 ? isWaterTile(nwRawKind as SemanticTileKind) : false;
+          neWater = neRawKind >= 0 ? isWaterTile(neRawKind as SemanticTileKind) : false;
+          swWater = swRawKind >= 0 ? isWaterTile(swRawKind as SemanticTileKind) : false;
+          seWater = seRawKind >= 0 ? isWaterTile(seRawKind as SemanticTileKind) : false;
 
           hasAnyWaterNeighbor =
             nWater || sWater || wWater || eWater || nwWater || neWater || swWater || seWater;
 
-          if (kind === 7) {
+          if (kind === 1) {
+            nSolid = isSolidLandTile(nKind);
+            sSolid = isSolidLandTile(sKind);
+            wSolid = isSolidLandTile(wKind);
+            eSolid = isSolidLandTile(eKind);
+            nDeep = nKind === 0;
+            sDeep = sKind === 0;
+            wDeep = wKind === 0;
+            eDeep = eKind === 0;
+            nwDeep = nwRawKind === 0;
+            neDeep = neRawKind === 0;
+            swDeep = swRawKind === 0;
+            seDeep = seRawKind === 0;
+            hasDeepEdge = nDeep || sDeep || wDeep || eDeep || nwDeep || neDeep || swDeep || seDeep;
+          } else if (kind === 7) {
             bridgeHorizontal = this.resolveBridgeHorizontal(tileRow, col, nKind, sKind, wKind, eKind);
           }
         }
@@ -1898,40 +2169,39 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
         const spx = flipH ? (col * TILE_W_2X + colLocalX) : px;
         const slx = flipH ? ((spx + 0.5) / RENDER_SCALE) : lx;
 
-        // ── 1. `water_shallow`: translucent coastal shoal tint + shore ripples near solid land ──
+        // ── 1. `water_shallow`: feathered coastal shoal / wispy cloud bank + crisp shore ripples ──
         if (kind === 1) {
-          const nSolid = isSolidLandTile(nKind);
-          const sSolid = isSolidLandTile(sKind);
-          const wSolid = isSolidLandTile(wKind);
-          const eSolid = isSolidLandTile(eKind);
-
-          const dN = nSolid ? localYTop : 99;
-          const dS = sSolid ? (tileH2x - 1 - localYTop) : 99;
-          const dW = wSolid ? localX : 99;
-          const dE = eSolid ? (TILE_W_2X - 1 - localX) : 99;
-          const minSolidD = Math.min(dN, dS, dW, dE);
-
-          const wave = Math.sin(slx * 0.24 + wy * 0.14) + (vnoise(slx * 0.2, wy * 0.2) - 0.5);
-
-          if (minSolidD <= 5) {
-            // Subtle bank drop shadow from NW-lit land (cast east/south onto adjacent shallow water)
-            if ((dW <= 1 || dN <= 1) && minSolidD <= 1) {
-              writePx(out, idx, GORGE_SHADOW_HEX, 138, premultiply);
-              continue;
-            }
-            const rippleBand = minSolidD === 2 || (minSolidD === 4 && wave > 0.15);
-            if (rippleBand && ((spx + localWorldRow2x) & 3) !== 0) {
-              const hex = minSolidD === 2 ? pal.waterFoam : pal.waterLight;
-              writePx(out, idx, hex, minSolidD === 2 ? 190 : 150, premultiply);
-              continue;
-            }
-            writePx(out, idx, pal.shallowWater, 132, premultiply);
-            continue;
-          }
-
-          const shoalHex =
-            wave > 0.42 ? pal.waterLight : wave < -0.35 ? pal.midWater : pal.shallowWater;
-          writePx(out, idx, shoalHex, 112, premultiply);
+          paintWaterShallowPixel(
+            out,
+            idx,
+            premultiply,
+            isCloudAbyss,
+            spx,
+            localWorldRow2x,
+            slx,
+            wy,
+            localX,
+            localYTop,
+            tileH2x,
+            nSolid,
+            sSolid,
+            wSolid,
+            eSolid,
+            nWater,
+            sWater,
+            wWater,
+            eWater,
+            nDeep,
+            sDeep,
+            wDeep,
+            eDeep,
+            nwDeep,
+            neDeep,
+            swDeep,
+            seDeep,
+            hasDeepEdge,
+            pal,
+          );
           continue;
         }
 
