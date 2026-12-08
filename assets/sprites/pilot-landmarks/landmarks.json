@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "generator": "pixellab-v2+clean-v1",
+  "image": "landmarks.png",
+  "sprites": [
+    {
+      "id": "v8p_lm_bunker",
+      "x": 2,
+      "y": 2,
+      "w": 40,
+      "h": 42,
+      "anchorX": 17,
+      "anchorY": 18,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "bunker",
+        "classic_s2",
+        "pilot-p"
+      ],
+      "rawSource": "lm_bunker_v1/raw_0.png",
+      "metrics": {
+        "baseSize": "34x36",
+        "withShadowSize": "40x42",
+        "uniqueColors": 10,
+        "orphansBefore": 85,
+        "orphansAfter": 0,
+        "darkEdgeFraction": 0.363,
+        "forbiddenMagenta": 0
+      }
+    },
+    {
+      "id": "v8p_lm_hangar",
+      "x": 44,
+      "y": 2,
+      "w": 59,
+      "h": 54,
+      "anchorX": 26,
+      "anchorY": 24,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "hangar",
+        "classic_s2",
+        "pilot-p"
+      ],
+      "rawSource": "lm_hangar_v2/raw_0.png",
+      "metrics": {
+        "baseSize": "52x48",
+        "withShadowSize": "59x54",
+        "uniqueColors": 14,
+        "orphansBefore": 319,
+        "orphansAfter": 2,
+        "darkEdgeFraction": 0.589,
+        "forbiddenMagenta": 0
+      }
+    },
+    {
+      "id": "v8p_lm_pier",
+      "x": 105,
+      "y": 2,
+      "w": 32,
+      "h": 67,
+      "anchorX": 13,
+      "anchorY": 31,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "pier",
+        "classic_s2",
+        "pilot-p"
+      ],
+      "rawSource": "lm_pier_v1/raw_13.png",
+      "metrics": {
+        "baseSize": "27x63",
+        "withShadowSize": "32x67",
+        "uniqueColors": 8,
+        "orphansBefore": 150,
+        "orphansAfter": 5,
+        "darkEdgeFraction": 0.552,
+        "forbiddenMagenta": 0
+      }
+    },
+    {
+      "id": "v8p_lm_radar",
+      "x": 139,
+      "y": 2,
+      "w": 42,
+      "h": 44,
+      "anchorX": 18,
+      "anchorY": 19,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "radar",
+        "classic_s2",
+        "pilot-p"
+      ],
+      "rawSource": "lm_radar_v1/raw_1.png",
+      "metrics": {
+        "baseSize": "36x38",
+        "withShadowSize": "42x44",
+        "uniqueColors": 13,
+        "orphansBefore": 168,
+        "orphansAfter": 6,
+        "darkEdgeFraction": 0.533,
+        "forbiddenMagenta": 0
+      }
+    }
+  ]
+}

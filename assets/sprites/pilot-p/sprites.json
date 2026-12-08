@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "generator": "pixellab-v2+clean-v1",
+  "image": "sprites.png",
+  "sprites": [
+    {
+      "id": "v8p_player_fighter",
+      "x": 2,
+      "y": 2,
+      "w": 36,
+      "h": 32,
+      "anchorX": 18,
+      "anchorY": 16,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "fighter",
+        "pilot-p",
+        "shootout"
+      ],
+      "rawSource": "sprite_player_fighter_v3/raw_7.png",
+      "metrics": {
+        "uniqueColors": 10,
+        "orphansBefore": 30,
+        "orphansAfter": 0,
+        "darkEdgeFraction": 0.462,
+        "forbiddenMagenta": 0
+      }
+    },
+    {
+      "id": "v8p_tank_light_hull",
+      "x": 40,
+      "y": 2,
+      "w": 23,
+      "h": 30,
+      "anchorX": 11,
+      "anchorY": 15,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "tank",
+        "hull",
+        "pilot-p",
+        "shootout"
+      ],
+      "rawSource": "sprite_tank_light_hull_v2/raw_22.png",
+      "metrics": {
+        "uniqueColors": 10,
+        "orphansBefore": 110,
+        "orphansAfter": 6,
+        "darkEdgeFraction": 0.781,
+        "forbiddenMagenta": 0
+      }
+    },
+    {
+      "id": "v8p_tank_light_turret",
+      "x": 65,
+      "y": 2,
+      "w": 14,
+      "h": 20,
+      "anchorX": 7,
+      "anchorY": 13,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "tank",
+        "turret",
+        "pilot-p",
+        "shootout"
+      ],
+      "rawSource": "sprite_tank_light_turret_v1/raw_32.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 26,
+        "orphansAfter": 2,
+        "darkEdgeFraction": 0.489,
+        "forbiddenMagenta": 0
+      }
+    },
+    {
+      "id": "v8p_gunboat_hull",
+      "x": 81,
+      "y": 2,
+      "w": 16,
+      "h": 43,
+      "anchorX": 8,
+      "anchorY": 21,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "gunboat",
+        "naval",
+        "pilot-p",
+        "shootout"
+      ],
+      "rawSource": "sprite_gunboat_hull_v2/raw_6.png",
+      "metrics": {
+        "uniqueColors": 10,
+        "orphansBefore": 53,
+        "orphansAfter": 1,
+        "darkEdgeFraction": 0.681,
+        "forbiddenMagenta": 0
+      }
+    }
+  ]
+}
