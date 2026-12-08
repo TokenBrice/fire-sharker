@@ -23,6 +23,7 @@ const RUNUP_TICKS = 120; // natural play after a scroll teleport so waves are in
 function recipe(short, cp) {
   if (short.startsWith('classic')) {
     if (cp === 'boss') return short === 'classic-s1' ? null : { seg: 1, scrollPx: 0, wait: 360 };
+    if (cp.startsWith('at')) return { seg: 0, scrollPx: Number(cp.slice(2)), wait: RUNUP_TICKS }; // e.g. at1750: custom scroll px
     return { seg: 0, scrollPx: { start: 0, mid: 1600, late: 3200 }[cp], wait: cp === 'start' ? 150 : RUNUP_TICKS };
   }
   return { seg: { start: 0, mid: 3, late: 5, boss: 7 }[cp], scrollPx: 0, wait: cp === 'boss' ? 360 : cp === 'start' ? 150 : 240 };
@@ -68,7 +69,7 @@ try {
   await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true }));
   page.on('pageerror', (e) => console.log('pageerror', e.message));
   await page.clock.install({ time: 0 });
-  await page.goto(`http://127.0.0.1:${o.port}/`);
+  await page.goto(`http://127.0.0.1:${o.port}/${o.query ? `?${o.query}` : ''}`); // --query 'v8art=1&v8track=L'
   await page.clock.pauseAt(1000);
   /** Advance the frozen clock one frame at a time until `pred(arg)` holds in the page. */
   async function until(pred, arg, maxFrames = 3000) {
@@ -125,7 +126,7 @@ try {
           if (o['fast-forward']) await fastForward(r.scrollPx);
           else { await tickTo((await worldTick()) + 140); await teleport(r.scrollPx - RUNUP_TICKS - 140); } // 140: let the 135-tick sector banner clear first
         }
-        await tickTo((await worldTick()) + r.wait);
+        await tickTo((await worldTick()) + (o.wait ? Number(o.wait) : r.wait)); // --wait <ticks> overrides the recipe
         await page.clock.runFor(16); // let the last render land
         const name = `${short}-${cp}`;
         await shot(name);

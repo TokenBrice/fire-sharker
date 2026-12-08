@@ -1381,3 +1381,55 @@ export async function loadAsepriteSheet(
   }
   return replaced;
 }
+
+/** v0.8 committed sprite pack manifest (schema v1, `assets/sprites/<pack>/manifest.json`). */
+export interface SpriteManifestV1 {
+  readonly version: 1;
+  readonly generator: string;
+  readonly image: string;
+  readonly sprites: readonly {
+    readonly id: string;
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+    /** Integer pixel anchor inside the frame (normalised on load). */
+    readonly anchorX: number;
+    readonly anchorY: number;
+    readonly layer: RawBakedSprite['layer'];
+    readonly pixelScale: 1;
+    readonly silhouette: boolean;
+    readonly tags: readonly string[];
+  }[];
+}
+
+/**
+ * Slice a decoded manifest sheet (straight RGBA8, `sheetW` wide) into atlas inputs at `pixelScale: 1`.
+ * Merge the result into the baked map handed to `createHybridSpriteAtlas`; silhouettes (shadows, hit-flash)
+ * then follow the usual `needsSilhouetteSprite` layer rule (L2/L3 sprites), exactly like baked sprites.
+ */
+export function sliceManifestSprites(
+  manifest: SpriteManifestV1,
+  sheetRgba: Uint8ClampedArray,
+  sheetW: number,
+): Map<string, AtlasBakedInput> {
+  const out = new Map<string, AtlasBakedInput>();
+  for (const s of manifest.sprites) {
+    const rgba = new Uint8ClampedArray(s.w * s.h * 4);
+    for (let row = 0; row < s.h; row++) {
+      const src = ((s.y + row) * sheetW + s.x) * 4;
+      rgba.set(sheetRgba.subarray(src, src + s.w * 4), row * s.w * 4);
+    }
+    out.set(s.id, {
+      id: s.id,
+      width: s.w,
+      height: s.h,
+      pixelScale: 1,
+      anchorX: s.anchorX / s.w,
+      anchorY: s.anchorY / s.h,
+      layer: s.layer,
+      rgba,
+    });
+  }
+  return out;
+}
