@@ -236,6 +236,11 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_heavy_crawler: { turretRings: [[0, -1]], shadow: [4, 5] },
   enemy_classic_heavy_tank: { shadow: [5, 6] },
   // ── end u2 ──
+  // ── v0.8 task u3 (append): Classic sea + large air, assets/sprites/c-seaair/MAPPING.md ──
+  enemy_sea_convoy: { wakeY: -37, bowWakeY: 34, wakeScale: 1.1, shadow: [4, 5], shadowAlpha: 0.55 },
+  enemy_missile_corvette: { turret: 'v8_missile_corvette_turret', turretRings: [[0, 11]] },
+  enemy_sky_frigate: { turret: 'v8_sky_frigate_turret', turretRings: [[0, 31], [-10, -27], [10, -27]] },
+  // ── end u3 ──
 };
 
 /** Player propeller spinner (nose up) and wing-socket spread for the Track S hull versus today's 20 px hull. */

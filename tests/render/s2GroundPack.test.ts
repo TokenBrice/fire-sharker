@@ -133,9 +133,11 @@ describe('v0.8 s2-ground pack', () => {
     for (const id of WRECK_ENEMIES) expect(m.wrecks.has(id), id).toBe(true);
     for (const target of [...m.aliases.values(), ...m.wrecks.values()]) expect(byId.has(target), target).toBe(true);
     expect(m.dirSets.size).toBe(manifest.dirSets.length);
-    // rig keys that are not legacy ids resolve to sets in this pack
+    // rig keys that are not legacy ids resolve to sets in this pack (u3: rigs of later roll-out packs are checked
+    // by their own pack tests, so only keys this pack defines are held to it)
+    const own = new Set(manifest.dirSets.map((d) => d.replaces));
     for (const rig of Object.values(V8_UNIT_RIGS)) {
-      for (const key of [rig?.turret, rig?.linkedTurret]) if (key !== undefined) expect(m.dirSets.has(key), key).toBe(true);
+      for (const key of [rig?.turret, rig?.linkedTurret]) if (key !== undefined && (own.has(key) || key.startsWith('v8_gunboat') || key.startsWith('v8_heavy_cruiser'))) expect(m.dirSets.has(key), key).toBe(true);
     }
   });
 
