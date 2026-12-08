@@ -62,6 +62,7 @@ export interface UserSettingsSave {
   readonly alwaysShowHitbox: boolean;
   readonly screenShake: ScreenShakeMode;
   readonly reducedFlash: boolean;
+  readonly playerFireOpacity?: number;
   readonly colorBlindMode: ColorBlindMode;
   readonly audioAlertBanners: boolean;
   readonly defaultAutofire: boolean;

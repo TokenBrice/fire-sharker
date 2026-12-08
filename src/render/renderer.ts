@@ -60,12 +60,15 @@ import { shutterBunkerPose } from './livingWorld';
 import { rasterizeText } from './pixelFont';
 import {
   ENEMY_BULLET,
+  FX,
   PLAYER_FIRE_GROUP_ALPHA,
+  PLAYER_FIRE_OPACITY_RANGE,
   PLAYFIELD_H,
   PLAYFIELD_W,
   RENDER_LAYERS,
   TILE_SIZE,
   V03_LIVING,
+  V04_PRESENTATION,
   WEAPON,
   type RenderLayerId,
 } from './palette';
@@ -122,24 +125,58 @@ import {
 export const TERRAIN_GRID_COLS = PLAYFIELD_W / TILE_SIZE; // 9
 export const TERRAIN_GRID_ROWS = PLAYFIELD_H / TILE_SIZE + 1; // 13
 
+/** Clamp user-configured player-fire opacity multiplier into `[0.5, 1.0]` (default `1.0`). */
+export function clampPlayerFireOpacity(opacity: number | undefined): number {
+  if (opacity === undefined || !Number.isFinite(opacity)) return PLAYER_FIRE_OPACITY_RANGE.default;
+  return Math.min(PLAYER_FIRE_OPACITY_RANGE.max, Math.max(PLAYER_FIRE_OPACITY_RANGE.min, opacity));
+}
+
 /**
  * Group alpha of the SINGLE shared player-fire composite. Both pilots' shots are
  * drawn at 1.0 into one offscreen RenderTexture, which is composited onto
- * L4_PlayerFire exactly once at this alpha (0.40 in local 2P, 0.70 solo).
+ * L4_PlayerFire exactly once at this alpha (1.0 solo, 0.85 local 2P), multiplied
+ * by the user's `playerFireOpacity` setting (50–100%).
  */
-export function playerFireGroupAlpha(mode: WorldState['mode']): number {
-  return mode === 'coop' ? PLAYER_FIRE_GROUP_ALPHA.coop2p : PLAYER_FIRE_GROUP_ALPHA.solo;
+export function playerFireGroupAlpha(
+  mode: WorldState['mode'],
+  userOpacity: number | undefined = PLAYER_FIRE_OPACITY_RANGE.default,
+): number {
+  const base = mode === 'coop' ? PLAYER_FIRE_GROUP_ALPHA.coop2p : PLAYER_FIRE_GROUP_ALPHA.solo;
+  return base * clampPlayerFireOpacity(userOpacity);
 }
 
 /**
  * Final on-screen opacity of player fire at a pixel covered by `overlappingShots`
  * opaque shot sprites (any mix of P1 / P2). Because every shot lands in the same
  * RenderTexture at full alpha, the RT pixel saturates at 1.0 and the one group
- * composite caps the result at `playerFireGroupAlpha(mode)` — overlapping P1+P2
- * plumes in 2P stay at 40%, never the 64% of two stacked 40% layers.
+ * composite caps the result at `playerFireGroupAlpha(mode, userOpacity)`.
  */
-export function compositedPlayerFireOpacity(mode: WorldState['mode'], overlappingShots: number): number {
-  return overlappingShots > 0 ? playerFireGroupAlpha(mode) : 0;
+export function compositedPlayerFireOpacity(
+  mode: WorldState['mode'],
+  overlappingShots: number,
+  userOpacity: number | undefined = PLAYER_FIRE_OPACITY_RANGE.default,
+): number {
+  return overlappingShots > 0 ? playerFireGroupAlpha(mode, userOpacity) : 0;
+}
+
+/** Deterministic 4-frame enemy bullet strobe phase driven strictly by interpolated sim time (never `performance.now()`). */
+export const ENEMY_BULLET_ANIM_TICKS_PER_FRAME = 3;
+export const MEDIUM_ORB_RADIUS_FX = 512;
+
+export function enemyBulletAnimFrame(worldTick: number, alpha: number, reducedFlash: boolean): 0 | 1 | 2 | 3 {
+  if (reducedFlash) return 0;
+  const simTime = Math.max(0, worldTick + alpha);
+  return (Math.floor(simTime / ENEMY_BULLET_ANIM_TICKS_PER_FRAME) & 3) as 0 | 1 | 2 | 3;
+}
+
+export function enemyBulletSpriteId(
+  shape: EnemyBulletSlot['shape'],
+  radiusFx: number,
+  highContrast: boolean,
+  frame: 0 | 1 | 2 | 3,
+): SpriteId {
+  const key = shape === 'orb' && radiusFx >= MEDIUM_ORB_RADIUS_FX ? 'med' : shape;
+  return BULLET_SPRITES[key][highContrast ? 1 : 0][frame];
 }
 
 function hash2(a: number, b: number): number {
@@ -310,11 +347,27 @@ const ORDNANCE_SPRITES = {
   heavy_rocket: 'ordnance_heavy_rocket',
 } as const satisfies Record<Exclude<EnemyBulletSlot['ordnanceKind'], 'none'>, SpriteId>;
 
+type BulletVisualKey = EnemyBulletSlot['shape'] | 'med';
+type BulletFrameTuple = readonly [SpriteId, SpriteId, SpriteId, SpriteId];
+
 const BULLET_SPRITES = {
-  orb: ['bullet_enemy_orb', 'bullet_enemy_orb_hc'],
-  diamond: ['bullet_enemy_diamond', 'bullet_enemy_diamond_hc'],
-  needle: ['bullet_enemy_needle', 'bullet_enemy_needle_hc'],
-} as const satisfies Record<EnemyBulletSlot['shape'], readonly [SpriteId, SpriteId]>;
+  orb: [
+    ['bullet_enemy_orb', 'bullet_enemy_orb_1', 'bullet_enemy_orb_2', 'bullet_enemy_orb_3'],
+    ['bullet_enemy_orb_hc', 'bullet_enemy_orb_hc_1', 'bullet_enemy_orb_hc_2', 'bullet_enemy_orb_hc_3'],
+  ],
+  med: [
+    ['bullet_enemy_med', 'bullet_enemy_med_1', 'bullet_enemy_med_2', 'bullet_enemy_med_3'],
+    ['bullet_enemy_med_hc', 'bullet_enemy_med_hc_1', 'bullet_enemy_med_hc_2', 'bullet_enemy_med_hc_3'],
+  ],
+  diamond: [
+    ['bullet_enemy_diamond', 'bullet_enemy_diamond_1', 'bullet_enemy_diamond_2', 'bullet_enemy_diamond_3'],
+    ['bullet_enemy_diamond_hc', 'bullet_enemy_diamond_hc_1', 'bullet_enemy_diamond_hc_2', 'bullet_enemy_diamond_hc_3'],
+  ],
+  needle: [
+    ['bullet_enemy_needle', 'bullet_enemy_needle_1', 'bullet_enemy_needle_2', 'bullet_enemy_needle_3'],
+    ['bullet_enemy_needle_hc', 'bullet_enemy_needle_hc_1', 'bullet_enemy_needle_hc_2', 'bullet_enemy_needle_hc_3'],
+  ],
+} as const satisfies Record<BulletVisualKey, readonly [BulletFrameTuple, BulletFrameTuple]>;
 
 const PROP_BLUR_FRAMES: readonly SpriteId[] = ['fx_prop_blur_0', 'fx_prop_blur_1', 'fx_prop_blur_2'];
 const AFTERBURNER_FRAMES: readonly SpriteId[] = ['fx_afterburner_0', 'fx_afterburner_1', 'fx_afterburner_2'];
@@ -1353,19 +1406,22 @@ export class PixiRenderer {
   /** Cached procedural 2× foreground hangar blast wall overpass (L3, above players, 0 extra texture VRAM). */
   private readonly takeoffOverpassGraphics = new Graphics({ label: 'L3d_TakeoffOverpass' });
   private takeoffOverpassBuilt = false;
-  // L4 (group-composited)
+  // L4 (group-composited base + un-dimmed muzzle sub-pass + additive emissive core sub-pass)
   // Both pilots share ONE offscreen container / RT / composite sprite so overlapping
-  // P1 + P2 plumes are composited in a single pass (≤ 40% in 2P, never 64%).
+  // P1 + P2 plumes are composited in a single pass (1.0 solo, 0.85 local 2P × user opacity).
   private readonly playerFireContainer = new Container({ label: 'playerFire' });
   private readonly playerShotPool: SpritePool;
   private playerFireRT: RenderTexture | null = null;
   private playerFireCropTex: Texture | null = null;
   private readonly playerFireSprite = new Sprite(Texture.EMPTY);
+  private readonly playerMuzzlePool: SpritePool;
+  private readonly playerFireEmissivePool: SpritePool;
   // L5
   private readonly flakGraphics = new Graphics({ label: 'L5_flak' });
   private readonly waterDebrisGraphics = new Graphics({ label: 'L5a_WaterAndDebrisGfx' });
   private readonly waterDebrisPool: SpritePool;
   private readonly fxPool: SpritePool;
+  private readonly fxEmissivePool: SpritePool;
   private readonly fxGraphics = new Graphics({ label: 'L5_rings' });
   private readonly l5BannerGraphics = new Graphics({ label: 'L5_bannerBg' });
   private readonly l5BannerPool: SpritePool;
@@ -1396,6 +1452,7 @@ export class PixiRenderer {
   private readonly uploadedLiverySources = new WeakSet<BufferImageSource>();
   private readonly shotRectScratch = { left: 0, top: 0, width: 0, height: 0 };
   private readonly shotSamples: PlayerShotRenderSample[] = [];
+  private readonly muzzleSamples: PlayerShotRenderSample[] = [];
   private coverageOverlay = false;
   private lastCoverage: CoverageReadout = { coveredPx: 0, coverageRatio: 0 };
   private coverageDirty = true;
@@ -1554,14 +1611,18 @@ export class PixiRenderer {
     this.takeoffOverpassGraphics.visible = false;
     l3Players.addChild(this.takeoffOverpassGraphics);
 
-    // L4_PlayerFire: SOLE child playerFireComposite (blendMode: 'normal')
+    // L4_PlayerFire: shared playerFireComposite (blendMode: 'normal'), un-dimmed L4b_PlayerMuzzles, and additive L4c_PlayerFireEmissive core sub-pass
     this.playerShotPool = new SpritePool(this.playerFireContainer);
     this.playerFireSprite.label = 'playerFireComposite';
     this.playerFireSprite.roundPixels = true;
     this.playerFireSprite.blendMode = 'normal';
     layers.L4_PlayerFire.addChild(this.playerFireSprite);
+    const l4Muzzles = addSub(layers.L4_PlayerFire, 'L4b_PlayerMuzzles');
+    this.playerMuzzlePool = new SpritePool(l4Muzzles);
+    const l4Emissive = addSub(layers.L4_PlayerFire, 'L4c_PlayerFireEmissive');
+    this.playerFireEmissivePool = new SpritePool(l4Emissive);
 
-    // L5_ExplosionsPickups: L5_flak (MUST stay child [0]), L5a_WaterAndDebris, fx, L5_rings, L5_bannerBg -> L5_bannerText, bombFlash
+    // L5_ExplosionsPickups: L5_flak (MUST stay child [0]), L5a_WaterAndDebris, fx, L5_fxEmissive, L5_rings, L5_bannerBg -> L5_bannerText, bombFlash
     layers.L5_ExplosionsPickups.addChild(this.flakGraphics);
     const l5WaterAndDebris = addSub(layers.L5_ExplosionsPickups, 'L5a_WaterAndDebris');
     const l5WaterDebrisSprites = new Container({ label: 'waterDebrisSprites' });
@@ -1569,6 +1630,8 @@ export class PixiRenderer {
     this.waterDebrisPool = new SpritePool(l5WaterDebrisSprites);
     const l5Fx = addSub(layers.L5_ExplosionsPickups, 'fx');
     this.fxPool = new SpritePool(l5Fx);
+    const l5FxEmissive = addSub(layers.L5_ExplosionsPickups, 'L5_fxEmissive');
+    this.fxEmissivePool = new SpritePool(l5FxEmissive);
     layers.L5_ExplosionsPickups.addChild(this.fxGraphics);
     // Dedicated L5 banner graphics STRICTLY BEFORE L5 banner text sprites (restores 100% text contrast over backdrop!)
     layers.L5_ExplosionsPickups.addChild(this.l5BannerGraphics);
@@ -4511,6 +4574,7 @@ export class PixiRenderer {
       const prop = AIRFRAME_PROPULSION[airframeId];
       if (prop.kind === 'jet' || pose.afterburnerScale > 1.2) {
         const jetId = AFTERBURNER_FRAMES[propFrame]!;
+        const jetEntry = atlas.entry(jetId);
         const offsets = prop.kind === 'jet' ? prop.offsets : ([[0, 14]] as const);
         const jetTakeoffScaleX = inTakeoff ? 0.65 + 0.35 * takeoff.climbT : 1;
         const jetTakeoffScaleY = inTakeoff ? takeoff.afterburnerScale : 1;
@@ -4524,7 +4588,15 @@ export class PixiRenderer {
               jet.scale.y * pose.afterburnerScale * jetTakeoffScaleY,
             );
           }
-          jet.alpha = 0.92 * unitAlpha * jetTakeoffAlpha;
+          jet.alpha = 0.96 * unitAlpha * jetTakeoffAlpha;
+          if (jetEntry.emissiveTexture) {
+            const jetGlow = pool.next(jetEntry.emissiveTexture);
+            jetGlow.anchor.copyFrom(jet.anchor);
+            jetGlow.position.copyFrom(jet.position);
+            jetGlow.scale.copyFrom(jet.scale);
+            jetGlow.blendMode = 'add';
+            jetGlow.alpha = (this.settings.reducedFlash ? 0.32 : 0.72) * unitAlpha * jetTakeoffAlpha;
+          }
         }
       }
 
@@ -4669,17 +4741,29 @@ export class PixiRenderer {
     }
   }
 
-  // L4 group-composited player fire ─────────────────────────────────
+  // L4 group-composited player fire + un-dimmed muzzles + additive emissive cores ────
   private drawPlayerFire(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas, app: Application): void {
     // Hit-stop freezes the sim (no shot motion), so sample at alpha 1: frozen shots never wobble.
     const shotAlpha = world.hitStopTicks > 0 ? 1 : alpha;
     const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players);
-    // Muzzle flares & L4 `fx_arc_bolt` chains share the SAME L4 RenderTexture (and coverage budget) as the shots.
-    appendMuzzleSamples(this.vfx, world, shotAlpha, samples);
     appendArcBoltSamples(this.vfx, samples);
+    // Muzzle flares move out of the dimmed L4 RT onto `L4b_PlayerMuzzles` + `L4c_PlayerFireEmissive`.
+    this.muzzleSamples.length = 0;
+    appendMuzzleSamples(this.vfx, world, shotAlpha, this.muzzleSamples);
     this.coverageDirty = true;
+
+    const userOpacity = clampPlayerFireOpacity(this.settings.playerFireOpacity);
+    const coreAddAlpha =
+      (this.settings.reducedFlash ? 0.24 : world.mode === 'coop' ? 0.36 : 0.48) * userOpacity;
+    const muzzleAddAlpha = (this.settings.reducedFlash ? 0.34 : 0.72) * userOpacity;
+
     const pool = this.playerShotPool;
+    const muzzlePool = this.playerMuzzlePool;
+    const emissivePool = this.playerFireEmissivePool;
     pool.begin();
+    muzzlePool.begin();
+    emissivePool.begin();
+
     const r = this.shotRectScratch;
     let minX: number = RENDER_W;
     let minY: number = RENDER_H;
@@ -4725,6 +4809,15 @@ export class PixiRenderer {
         s.position.set(cx, cy);
         s.rotation = rot;
         s.scale.set(rw / e.width, rh / e.height);
+        if (e.emissiveTexture) {
+          const glow = emissivePool.next(e.emissiveTexture);
+          glow.anchor.set(0.5, 0.5);
+          glow.position.set(cx, cy);
+          glow.rotation = rot;
+          glow.scale.set(rw / e.width, rh / e.height);
+          glow.blendMode = 'add';
+          glow.alpha = coreAddAlpha;
+        }
         continue;
       }
       let top = Math.round(sample.y - e.anchorY * height);
@@ -4752,6 +4845,39 @@ export class PixiRenderer {
       s.anchor.set(0, 0);
       s.position.set(rx, ry);
       s.scale.set((r.width * RENDER_SCALE) / e.width, (r.height * RENDER_SCALE) / e.height);
+      if (e.emissiveTexture) {
+        const glow = emissivePool.next(e.emissiveTexture);
+        glow.anchor.set(0, 0);
+        glow.position.set(rx, ry);
+        glow.scale.set((r.width * RENDER_SCALE) / e.width, (r.height * RENDER_SCALE) / e.height);
+        glow.blendMode = 'add';
+        glow.alpha = coreAddAlpha;
+      }
+    }
+
+    // Muzzle flares render ABOVE the player-fire RT at full opacity (scaled by user opacity) + additive emissive core!
+    for (const ms of this.muzzleSamples) {
+      const e = atlas.entry(ms.spriteId);
+      const ps = this.spritePixelScale(ms.spriteId);
+      const width = Math.max(1, Math.round((e.width / ps) * ms.scaleX));
+      const height = Math.max(1, Math.round((e.height / ps) * ms.scaleY));
+      const rx = Math.round((ms.x - e.anchorX * width) * RENDER_SCALE);
+      const ry = Math.round((ms.y - e.anchorY * height) * RENDER_SCALE);
+      const sx = (width * RENDER_SCALE) / e.width;
+      const sy = (height * RENDER_SCALE) / e.height;
+      const m = muzzlePool.next(e.texture);
+      m.anchor.set(0, 0);
+      m.position.set(rx, ry);
+      m.scale.set(sx, sy);
+      m.alpha = userOpacity;
+      if (e.emissiveTexture) {
+        const glow = emissivePool.next(e.emissiveTexture);
+        glow.anchor.set(0, 0);
+        glow.position.set(rx, ry);
+        glow.scale.set(sx, sy);
+        glow.blendMode = 'add';
+        glow.alpha = muzzleAddAlpha;
+      }
     }
 
     // v0.6 Point-Blank Dragon Core (`ham2_flamer_dragon_focus`): crisp white-hot inner spine on
@@ -4803,6 +4929,8 @@ export class PixiRenderer {
       hasDragonCoreSpine = true;
     }
     pool.end();
+    muzzlePool.end();
+    emissivePool.end();
 
     // P1 + P2 shots live in the same 1.0-alpha 540×720 RT; one composite at the group alpha.
     // Crop the composite sprite frame tightly to active shot bounds (with `.update()` to notify
@@ -4825,7 +4953,7 @@ export class PixiRenderer {
       } else {
         this.playerFireSprite.position.set(0, 0);
       }
-      this.playerFireSprite.alpha = playerFireGroupAlpha(world.mode);
+      this.playerFireSprite.alpha = playerFireGroupAlpha(world.mode, this.settings.playerFireOpacity);
     }
 
     if (this.coverageOverlay) this.getLastCoverageStats();
@@ -4834,23 +4962,46 @@ export class PixiRenderer {
   // L5 ───────────────────────────────────────────────────────────────
   private drawFxAndPickups(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     const pool = this.fxPool;
+    const emissivePool = this.fxEmissivePool;
     const g = this.fxGraphics;
     pool.begin();
+    emissivePool.begin();
     g.clear();
 
+    const fxAddAlpha = this.settings.reducedFlash ? 0.3 : 0.78;
     const scrollPx = this.scrollPxScratch;
     for (const e of this.vfx.explosions) {
       const frame = VfxSystem.explosionFrame(e);
       if (!frame) continue;
-      const s = this.place(pool, atlas, frame, e.x, VfxSystem.explosionScreenY(e, scrollPx));
+      const ey = VfxSystem.explosionScreenY(e, scrollPx);
+      const s = this.place(pool, atlas, frame, e.x, ey);
       s.scale.set(s.scale.x * e.scale, s.scale.y * e.scale);
+      const entry = atlas.entry(frame);
+      if (entry.emissiveTexture) {
+        const glow = emissivePool.next(entry.emissiveTexture);
+        glow.anchor.copyFrom(s.anchor);
+        glow.position.copyFrom(s.position);
+        glow.scale.copyFrom(s.scale);
+        glow.blendMode = 'add';
+        glow.alpha = fxAddAlpha;
+      }
     }
     // Isolated L5 weapon impact/burn coronas (never in `vfx.explosions`, never emit explosion lights).
     for (const c of this.vfx.coronas) {
       const frame = VfxSystem.explosionFrame(c);
       if (!frame) continue;
-      const s = this.place(pool, atlas, frame, c.x, VfxSystem.explosionScreenY(c, scrollPx));
+      const cy = VfxSystem.explosionScreenY(c, scrollPx);
+      const s = this.place(pool, atlas, frame, c.x, cy);
       s.scale.set(s.scale.x * c.scale, s.scale.y * c.scale);
+      const entry = atlas.entry(frame);
+      if (entry.emissiveTexture) {
+        const glow = emissivePool.next(entry.emissiveTexture);
+        glow.anchor.copyFrom(s.anchor);
+        glow.position.copyFrom(s.position);
+        glow.scale.copyFrom(s.scale);
+        glow.blendMode = 'add';
+        glow.alpha = fxAddAlpha * 0.75;
+      }
     }
     // Brief `<= 18t` Napalm Barrage / Napalm Carpet ignition flashes on L5
     for (const np of this.vfx.napalmPlumes) {
@@ -5012,6 +5163,7 @@ export class PixiRenderer {
     }
     this.l5BannerPool.end();
     pool.end();
+    emissivePool.end();
 
     this.bombFlash.visible = this.vfx.bombFlashAlpha > 0;
     this.bombFlash.alpha = this.vfx.bombFlashAlpha;
@@ -5266,7 +5418,8 @@ export class PixiRenderer {
         }
         continue;
       }
-      const id = BULLET_SPRITES[b.shape][hc];
+      const animFrame = enemyBulletAnimFrame(world.tick, alpha, this.settings.reducedFlash);
+      const id = enemyBulletSpriteId(b.shape, b.radiusFx, hc === 1, animFrame);
       const s = this.place(pool, atlas, id, fx(b.x - b.vx * (1 - alpha)), fx(b.y - b.vy * (1 - alpha)));
       if (b.shape === 'needle') {
         s.rotation = b.vx !== 0 || b.vy !== 0 ? faceVelocity(b.vx, b.vy) : (b.angleAng / 1024) * Math.PI * 2 - QUARTER_TURN;
@@ -5291,27 +5444,25 @@ export class PixiRenderer {
   }
 
   private drawTelegraphRing(g: Graphics, lx: number, ly: number, timer: number, large: boolean): void {
+    // Amber/white converging corner brackets + small charge pip (stays strictly outside the enemy-bullet magenta band).
     const progress = 1 - (timer - 1) / TELEGRAPH_WINDOW_TICKS;
     const rx = Math.round(lx * RENDER_SCALE);
     const ry = Math.round(ly * RENDER_SCALE);
-    const minR = large ? 6 : 3;
-    const spanR = large ? 10 : 7;
-    const outerR = (minR + (1 - progress) * spanR) * RENDER_SCALE;
-    g.circle(rx, ry, outerR).stroke({
-      width: RENDER_SCALE,
-      color: ENEMY_BULLET.telegraph,
-      alpha: 0.35 + 0.55 * progress,
+    const minR = large ? 6 : 4;
+    const spanR = large ? 8 : 5;
+    const rad = Math.round((minR + (1 - progress) * spanR) * RENDER_SCALE);
+    const arm = (large ? 4 : 3) * RENDER_SCALE;
+    const bracketCol = timer <= 4 ? FX.flashWhite : V04_PRESENTATION.cautionAmber;
+    const alpha = 0.4 + 0.5 * progress;
+    g.moveTo(rx - rad, ry - rad + arm).lineTo(rx - rad, ry - rad).lineTo(rx - rad + arm, ry - rad)
+      .moveTo(rx + rad - arm, ry - rad).lineTo(rx + rad, ry - rad).lineTo(rx + rad, ry - rad + arm)
+      .moveTo(rx - rad, ry + rad - arm).lineTo(rx - rad, ry + rad).lineTo(rx - rad + arm, ry + rad)
+      .moveTo(rx + rad - arm, ry + rad).lineTo(rx + rad, ry + rad).lineTo(rx + rad, ry + rad - arm)
+      .stroke({ width: RENDER_SCALE, color: bracketCol, alpha });
+    g.circle(rx, ry, (1.2 + progress * (large ? 1.8 : 1.0)) * RENDER_SCALE).fill({
+      color: timer <= 4 ? FX.flashWhite : V04_PRESENTATION.cautionAmber,
+      alpha: 0.45 + 0.45 * progress,
     });
-    g.circle(rx, ry, (1.5 + progress * (large ? 2.5 : 1.5)) * RENDER_SCALE).fill({
-      color: ENEMY_BULLET.telegraph,
-      alpha: 0.35 + 0.5 * progress,
-    });
-    if (timer <= 4) {
-      g.circle(rx, ry, (large ? 2 : 1.5) * RENDER_SCALE).fill({
-        color: ENEMY_BULLET.core,
-        alpha: 0.85,
-      });
-    }
   }
 
   /**
@@ -5700,8 +5851,11 @@ export class PixiRenderer {
     this.groundFxPool.clearTextures();
     this.playerPool.clearTextures();
     this.playerShotPool.clearTextures();
+    this.playerMuzzlePool.clearTextures();
+    this.playerFireEmissivePool.clearTextures();
     this.waterDebrisPool.clearTextures();
     this.fxPool.clearTextures();
+    this.fxEmissivePool.clearTextures();
     this.l5BannerPool.clearTextures();
     this.bulletPool.clearTextures();
     this.hitboxPool.clearTextures();

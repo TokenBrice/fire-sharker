@@ -28,6 +28,7 @@ import {
   COLOR_BLIND_MATRICES,
   COLOR_BLIND_MODES,
   ORDNANCE,
+  PLAYER_FIRE_CORE_MIN_ALPHA,
   PLAYER_FIRE_GROUP_ALPHA,
   PLAYER_FIRE_MAX_COVERAGE_PX,
   PLAYFIELD_H,
@@ -37,6 +38,7 @@ import {
   hexToRgb,
   isInAmberBand,
   isInForbiddenBulletBand,
+  rgbToHsv,
   type ColorMatrix,
 } from '@render/palette';
 import { rasterizeText } from '@render/pixelFont';
@@ -44,6 +46,9 @@ import {
   PixiRenderer,
   bossSplitHalfPositions,
   canPlaceNonOverlappingNapalmDecal,
+  clampPlayerFireOpacity,
+  enemyBulletAnimFrame,
+  enemyBulletSpriteId,
   interpBossCoord,
   interpEnemyX,
   interpEnemyY,
@@ -57,6 +62,8 @@ import {
   wingtipPips,
   wrapAngle,
 } from '@render/renderer';
+import { createHybridSpriteAtlas, isRuntimeEmissiveSpriteId } from '@render/sprites/atlas';
+import { bakeCoreSprites } from '@render/sprites/proceduralBakery';
 import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
 import {
   airframeSpriteId,
@@ -182,8 +189,12 @@ describe('v01a 9-layer order & group-composited L4 alpha', () => {
     const r = new PixiRenderer({ baked, latencyMarker: false });
     expect(r.getLayerNames()).toEqual(EXPECTED);
     expect(r.ready).toBe(false);
-    // L4 holds ONLY the single shared P1+P2 composite (never raw shot sprites).
-    expect(r.getLayer('L4_PlayerFire').children.map((c) => c.label)).toEqual(['playerFireComposite']);
+    // L4 holds the shared P1+P2 composite, un-dimmed muzzle sub-pass, and additive core emissive sub-pass.
+    expect(r.getLayer('L4_PlayerFire').children.map((c) => c.label)).toEqual([
+      'playerFireComposite',
+      'L4b_PlayerMuzzles',
+      'L4c_PlayerFireEmissive',
+    ]);
     // Altitude Z-order: L2b_AirShadows sits strictly above L2a_GroundAndBoss and L2a_GroundFlash (air shadows glide over Boss Colossus!).
     const l2Labels = r.getLayer('L2_GroundUnits').children.map((c) => c.label);
     expect(l2Labels.indexOf('L2b_AirShadows')).toBeGreaterThan(l2Labels.indexOf('L2a_GroundAndBoss'));
@@ -195,26 +206,32 @@ describe('v01a 9-layer order & group-composited L4 alpha', () => {
     r.dispose(); // idempotent
   });
 
-  it('group alpha: 0.70 solo, single shared 0.40 composite in local 2P', () => {
-    expect(PLAYER_FIRE_GROUP_ALPHA.solo).toBe(0.7);
-    expect(PLAYER_FIRE_GROUP_ALPHA.coop2p).toBe(0.4);
-    expect(playerFireGroupAlpha('solo')).toBe(0.7);
-    expect(playerFireGroupAlpha('coop')).toBe(0.4);
+  it('group alpha: opaque 1.0 solo (>= 0.90), single shared 0.85 composite in local 2P, scaled by playerFireOpacity (50–100%)', () => {
+    expect(PLAYER_FIRE_GROUP_ALPHA.solo).toBe(1.0);
+    expect(PLAYER_FIRE_GROUP_ALPHA.solo).toBeGreaterThanOrEqual(0.9);
+    expect(PLAYER_FIRE_GROUP_ALPHA.coop2p).toBe(0.85);
+    expect(playerFireGroupAlpha('solo')).toBe(1.0);
+    expect(playerFireGroupAlpha('coop')).toBe(0.85);
+    expect(playerFireGroupAlpha('solo', 0.5)).toBeCloseTo(0.5, 5);
+    expect(playerFireGroupAlpha('coop', 0.5)).toBeCloseTo(0.425, 5);
+    expect(clampPlayerFireOpacity(0.1)).toBe(0.5);
+    expect(clampPlayerFireOpacity(2.0)).toBe(1.0);
+    expect(clampPlayerFireOpacity(undefined)).toBe(1.0);
   });
 
-  it('overlapping P1 + P2 plumes composite in ONE 40% pass (never 64%)', () => {
-    const twoLayerStack = 1 - (1 - 0.4) * (1 - 0.4); // legacy per-pilot RTs → 0.64
-    expect(twoLayerStack).toBeCloseTo(0.64, 5);
+  it('overlapping P1 + P2 plumes composite in ONE shared pass (never stacking two composites)', () => {
     for (const n of [1, 2, 3, 8]) {
       const o = compositedPlayerFireOpacity('coop', n);
-      expect(o).toBeLessThanOrEqual(0.4);
-      expect(o).toBe(0.4);
-      expect(compositedPlayerFireOpacity('solo', n)).toBe(0.7);
+      expect(o).toBe(0.85);
+      expect(compositedPlayerFireOpacity('solo', n)).toBe(1.0);
+      expect(compositedPlayerFireOpacity('coop', n, 0.6)).toBeCloseTo(0.85 * 0.6, 5);
     }
     expect(compositedPlayerFireOpacity('coop', 0)).toBe(0);
-    // Exactly one composite sprite on L4, so there is no second layer to stack.
+    // Single composite sprite plus un-dimmed muzzles + additive emissive core sub-pass on L4.
     const r = new PixiRenderer({ baked, latencyMarker: false });
-    expect(r.getLayer('L4_PlayerFire').children).toHaveLength(1);
+    const l4 = r.getLayer('L4_PlayerFire').children;
+    expect(l4.map((c) => c.label)).toEqual(['playerFireComposite', 'L4b_PlayerMuzzles', 'L4c_PlayerFireEmissive']);
+    expect(l4[0]?.blendMode).toBe('normal');
     r.dispose();
   });
 
@@ -361,9 +378,22 @@ describe('v01b coverage measurer semantics', () => {
     expect(measurePlayerVfxCoverage([shot(PLAYFIELD_W + 30, PLAYFIELD_H + 30)], baked).coveredPx).toBe(0);
   });
 
-  it('budget threshold is 34,020 px (35% of 97,200)', () => {
+  it('budget threshold is 48,600 px (50% of 97,200) measured on opaque core pixels only', () => {
     expect(PLAYFIELD_W * PLAYFIELD_H).toBe(97_200);
-    expect(PLAYER_FIRE_MAX_COVERAGE_PX).toBe(34_020);
+    expect(PLAYER_FIRE_MAX_COVERAGE_PX).toBe(48_600);
+    // Translucent glow fringes (alpha < PLAYER_FIRE_CORE_MIN_ALPHA) are excluded from opaque-core coverage.
+    const rgba = new Uint8ClampedArray(10 * 10 * 4);
+    for (let i = 0; i < 100; i++) {
+      rgba[i * 4] = 255;
+      rgba[i * 4 + 1] = 200;
+      rgba[i * 4 + 2] = 60;
+      rgba[i * 4 + 3] = i < 40 ? 255 : PLAYER_FIRE_CORE_MIN_ALPHA - 1;
+    }
+    const map = new Map<SpriteId, RawBakedSprite>([
+      ['shot_flame_lv1', { id: 'shot_flame_lv1', width: 10, height: 10, pixelScale: 2, anchorX: 0, anchorY: 0, layer: 'L4_PlayerFire', rgba }],
+    ]);
+    const cov = measurePlayerVfxCoverage([shot(10, 10, 'shot_flame_lv1')], map);
+    expect(cov.coveredRenderPx).toBe(40);
   });
 });
 
@@ -528,7 +558,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     }
   });
 
-  it.each(GATE_CASES)('2× Lv4 %s (+ muzzle flares) stays <= 34,020 px (35%) on every tick and alpha', (_name, weaponId, evolutionId) => {
+  it.each(GATE_CASES)('2× Lv4 %s (+ muzzle flares) stays <= 48,600 px (50% opaque core) on every tick and alpha', (_name, weaponId, evolutionId) => {
     const sim = createFireSim(0x5eed);
     const cooldown = [0, 0];
     let maxCoveredPx = 0;
@@ -682,7 +712,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     expect(worst).toBeGreaterThanOrEqual(0.9);
   });
 
-  it('ALL 3 weapons at 2P Lv 4 stay strictly <= 34,020 px (35%): Beam < 28%, Shark Fire < 25%', () => {
+  it('ALL 3 weapons at 2P Lv 4 stay strictly <= 48,600 px (50% opaque core)', () => {
     const worstRatio = (weaponId: WeaponId, evolutionId: EvolutionId | null): number => {
       const sim = createFireSim(0x35);
       const cooldown = [0, 0];
@@ -695,11 +725,11 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       expect(worst, weaponId).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
       return worst / (PLAYFIELD_W * PLAYFIELD_H);
     };
-    expect(PLAYER_FIRE_MAX_COVERAGE_PX).toBe(34_020);
-    expect(worstRatio('wpn_spread', null)).toBeLessThanOrEqual(0.35);
-    expect(worstRatio('wpn_flame', null)).toBeLessThan(0.25);
-    expect(worstRatio('wpn_flame', 'evol_flame_backdraft')).toBeLessThan(0.25);
-    expect(worstRatio('wpn_beam', null)).toBeLessThan(0.28);
+    expect(PLAYER_FIRE_MAX_COVERAGE_PX).toBe(48_600);
+    expect(worstRatio('wpn_spread', null)).toBeLessThanOrEqual(0.5);
+    expect(worstRatio('wpn_flame', null)).toBeLessThanOrEqual(0.5);
+    expect(worstRatio('wpn_flame', 'evol_flame_backdraft')).toBeLessThanOrEqual(0.5);
+    expect(worstRatio('wpn_beam', null)).toBeLessThanOrEqual(0.5);
   });
 
   it('beam lanes pick v0.5 class/tier sprites: hollow-rail core, wing_hi inner rails, wing outer rails & Hammer variants', () => {
@@ -771,8 +801,43 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     world.players[0]!.hammers.length = 0;
   });
 
-  it('every weapon tier is strictly beefier: monotonic Lv 1 → 4 opaque pixels (sprites AND emitted volley footprint)', () => {
+  it('every weapon tier is solid (zero interior alpha holes, bright V >= 0.95 core) and grows monotonically Lv 1 → 4', () => {
     const opaque = (id: SpriteId): number => opaquePixels(baked.get(id) as RawBakedSprite).length;
+    const countInteriorHoles = (sp: RawBakedSprite): number => {
+      const { width: w, height: h, rgba } = sp;
+      const visited = new Uint8Array(w * h);
+      const queue = new Int32Array(w * h);
+      let head = 0;
+      let tail = 0;
+      const push = (idx: number): void => {
+        if (visited[idx] === 0 && (rgba[idx * 4 + 3] ?? 0) === 0) {
+          visited[idx] = 1;
+          queue[tail++] = idx;
+        }
+      };
+      for (let x = 0; x < w; x++) {
+        push(x);
+        push((h - 1) * w + x);
+      }
+      for (let y = 1; y < h - 1; y++) {
+        push(y * w);
+        push(y * w + (w - 1));
+      }
+      while (head < tail) {
+        const cur = queue[head++]!;
+        const cx = cur % w;
+        const cy = (cur - cx) / w;
+        if (cx > 0) push(cur - 1);
+        if (cx + 1 < w) push(cur + 1);
+        if (cy > 0) push(cur - w);
+        if (cy + 1 < h) push(cur + w);
+      }
+      let holes = 0;
+      for (let i = 0; i < w * h; i++) {
+        if ((rgba[i * 4 + 3] ?? 0) === 0 && visited[i] === 0) holes++;
+      }
+      return holes;
+    };
     const families: readonly (readonly SpriteId[])[] = [
       ['shot_spread_lv1', 'shot_spread_lv2', 'shot_spread_lv3', 'shot_spread_lv4'],
       ['shot_spread_lv1_side', 'shot_spread_lv2_side', 'shot_spread_lv3_side', 'shot_spread_lv4_side'],
@@ -784,12 +849,25 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       for (let i = 1; i < ids.length; i++) expect(opaque(ids[i]!), `${ids[i]} > ${ids[i - 1]}`).toBeGreaterThan(opaque(ids[i - 1]!));
       for (const id of ids) {
         const sp = baked.get(id)!;
-        if (id.startsWith('shot_flame')) {
-          const ps = sp.pixelScale ?? 1;
-          expect(sp.width / ps).toBeLessThanOrEqual(16);
-          expect(sp.height / ps).toBeLessThanOrEqual(26);
-        }
+        expect(countInteriorHoles(sp), `${id} interior alpha=0 holes`).toBe(0);
+        const hasHotCore = opaquePixels(sp).some(([r, g, b]) => rgbToHsv(r, g, b).v >= 0.95);
+        expect(hasHotCore, `${id} bright core V >= 0.95`).toBe(true);
       }
+    }
+    // Also audit Lv 5–6 plumes, beams, spread, and flamer ribbons for 0 enclosed interior alpha=0 holes
+    for (const id of [
+      'shot_flame_lv5',
+      'shot_flame_lv6',
+      'shot_flame_lv6_alt',
+      'shot_beam_lv5',
+      'shot_beam_lv6',
+      'shot_beam_overpierce',
+      'shot_spread_lv5',
+      'shot_spread_lv6',
+      'shot_flamer_thin_0',
+      'shot_flamer_max_0',
+    ] as const) {
+      expect(countInteriorHoles(baked.get(id)!), `${id} interior holes`).toBe(0);
     }
     // Per-volley footprint (one pilot, all lanes) grows every tier for every weapon.
     for (const weaponId of ['wpn_spread', 'wpn_flame', 'wpn_beam'] as const) {
@@ -816,13 +894,70 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     }
   });
 
-  it('L4 composites with blendMode normal only (no additive bloom), as ONE shared sprite', () => {
+  it('L4 uses shared normal RT + un-dimmed muzzle pass + additive core emissive pass, while L6 enemy bullets stay top-layer unlit with crisp rim + white core + 4-frame strobe', () => {
     const r = new PixiRenderer({ baked, latencyMarker: false });
     const l4 = r.getLayer('L4_PlayerFire').children;
-    expect(l4).toHaveLength(1);
+    expect(l4.map((c) => c.label)).toEqual(['playerFireComposite', 'L4b_PlayerMuzzles', 'L4c_PlayerFireEmissive']);
     expect(l4[0]?.blendMode).toBe('normal');
+    // L6 sits strictly above L4 and L5
+    const layers = r.getLayerNames();
+    expect(layers.indexOf('L6_EnemyBullets')).toBeGreaterThan(layers.indexOf('L5_ExplosionsPickups'));
+    expect(layers.indexOf('L5_ExplosionsPickups')).toBeGreaterThan(layers.indexOf('L4_PlayerFire'));
     r.dispose();
+
     for (const id of Object.values(MUZZLE_SPRITES)) expect(baked.get(id)?.layer).toBe('L4_PlayerFire');
+
+    // Core emissive atlas packs weapon cores, muzzles, explosion flash frames (0..2), coronas & afterburners
+    const coreHybrid = createHybridSpriteAtlas(bakeCoreSprites({ includeNormals: false }), { includeNormals: false });
+    try {
+      for (const id of [
+        'shot_flame_lv6',
+        'shot_beam_lv6',
+        'shot_spread_lv6',
+        'shot_flamer_max_0',
+        'fx_muzzle_flame_t3',
+        'fx_muzzle_beam_t3',
+        'fx_explosion_sm_0',
+        'fx_explosion_lg_1',
+        'fx_afterburner_1',
+      ] as const) {
+        expect(isRuntimeEmissiveSpriteId(id), `${id} isRuntimeEmissive`).toBe(true);
+        expect(coreHybrid.entry(id).emissiveTexture, `${id} emissiveTexture`).not.toBeNull();
+      }
+    } finally {
+      coreHybrid.destroy();
+    }
+
+    // L6 enemy bullets: 4-frame deterministic strobe, reducedFlash non-strobing fallback, crisp 1-logical-px dark rim + white core intact over opaque player fire
+    expect(enemyBulletAnimFrame(0, 0, true)).toBe(0);
+    expect(enemyBulletAnimFrame(9, 0.5, true)).toBe(0);
+    expect([0, 3, 6, 9].map((t) => enemyBulletAnimFrame(t, 0, false))).toEqual([0, 1, 2, 3]);
+    expect(enemyBulletSpriteId('orb', 384, false, 2)).toBe('bullet_enemy_orb_2');
+    expect(enemyBulletSpriteId('orb', 512, false, 2)).toBe('bullet_enemy_med_2');
+    expect(enemyBulletSpriteId('diamond', 448, true, 3)).toBe('bullet_enemy_diamond_hc_3');
+    expect(enemyBulletSpriteId('needle', 384, false, 0)).toBe('bullet_enemy_needle');
+
+    // Composite a bullet sprite over opaque white-hot flame pixel -> dark rim + magenta body + white core remain 100% intact
+    const flamePx = opaquePixels(baked.get('shot_flame_lv6')!).find(([r0, g0, b0]) => rgbToHsv(r0, g0, b0).v >= 0.95);
+    expect(flamePx).toBeDefined();
+    for (const id of ['bullet_enemy_orb', 'bullet_enemy_med', 'bullet_enemy_diamond', 'bullet_enemy_needle'] as const) {
+      const b = baked.get(id)!;
+      expect(b.layer).toBe('L6_EnemyBullets');
+      let rimCount = 0;
+      let coreCount = 0;
+      for (let i = 0; i < b.rgba.length; i += 4) {
+        const a0 = b.rgba[i + 3] ?? 0;
+        if (a0 === 0) continue;
+        expect(a0, `${id} crisp opaque pixel (no soft halo)`).toBe(255);
+        const r0 = b.rgba[i] ?? 0;
+        const g0 = b.rgba[i + 1] ?? 0;
+        const b0 = b.rgba[i + 2] ?? 0;
+        if (r0 === 255 && g0 === 255 && b0 === 255) coreCount++;
+        if (r0 <= 0x20 && g0 <= 0x10 && b0 <= 0x28) rimCount++;
+      }
+      expect(coreCount, `${id} opaque white core intact over fire`).toBeGreaterThanOrEqual(16);
+      expect(rimCount, `${id} crisp 1-logical-px dark rim intact over fire`).toBeGreaterThanOrEqual(36);
+    }
   });
 });
 
@@ -2138,7 +2273,7 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
     expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
   });
 
-  it('v0.5 2P Lv 6 L4_PlayerFire <= 35.0% gate across ALL 5 weapons (Unfocused AND FOCUS, incl. Flame+Cinder Burst & Flamer+Hydra+crowns+bulbs)', () => {
+  it('v0.8 2P Lv 6 L4_PlayerFire <= 50.0% opaque-core gate across ALL 5 weapons (Unfocused AND FOCUS, incl. Flame+Cinder Burst & Flamer+Hydra+crowns+bulbs)', () => {
     const cases: readonly {
       readonly label: string;
       readonly weaponId: WeaponId;

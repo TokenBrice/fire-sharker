@@ -26,6 +26,7 @@ import {
   HUD,
   ORDNANCE,
   PICKUP,
+  PLAYER_FIRE_CORE_MIN_ALPHA,
   PLAYER_FIRE_MAX_COVERAGE,
   PLAYER_FIRE_MAX_COVERAGE_PX,
   PLAYFIELD_H,
@@ -932,7 +933,7 @@ export function rasterizePlayerVfxMask(
           if (lx < -hw || lx >= hw || ly < -hh || ly >= hh) continue;
           const u = Math.min(sprite.width - 1, Math.max(0, Math.floor(((lx + hw) * sprite.width) / width)));
           const v = Math.min(sprite.height - 1, Math.max(0, Math.floor(((ly + hh) * sprite.height) / height)));
-          if ((sprite.rgba[(v * sprite.width + u) * 4 + 3] ?? 0) === 0) continue;
+          if ((sprite.rgba[(v * sprite.width + u) * 4 + 3] ?? 0) < PLAYER_FIRE_CORE_MIN_ALPHA) continue;
           const di = dstRow + x;
           if (mask[di] === 0) {
             mask[di] = 1;
@@ -960,7 +961,7 @@ export function rasterizePlayerVfxMask(
       const dstRow = y * maskW;
       for (let x = x0; x < x1; x++) {
         const u = Math.min(sprite.width - 1, Math.floor(((x - r.left + 0.5) * sprite.width) / r.width));
-        if ((sprite.rgba[(srcRow + u) * 4 + 3] ?? 0) === 0) continue;
+        if ((sprite.rgba[(srcRow + u) * 4 + 3] ?? 0) < PLAYER_FIRE_CORE_MIN_ALPHA) continue;
         const di = dstRow + x;
         if (mask[di] === 0) {
           mask[di] = 1;
@@ -2275,9 +2276,10 @@ export class VfxSystem implements LivingWorldVfxSink {
                 : isSpread
                   ? [RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.spark.color]
                   : [-1, -1];
-        this.spawnSparks(x, y, HIT_SPARKS_BY_TIER[tier - 1] ?? 1, 1.2 + 0.2 * tier, 8, false, color, hot);
-        // Weapon-specific L5 impact/burn corona scaled by tier (`0.68 + 0.08 * tier`, zero L4 cost).
+        this.spawnSparks(x, y, HIT_SPARKS_BY_TIER[tier - 1] ?? 1, 1.0 + 0.16 * tier, 6, false, color, hot);
+        // Weapon-specific L5 impact/burn corona scaled by tier (zero L4 cost); compact hit-sparks never compete with L6 bullets.
         const tierScale = 0.68 + 0.08 * tier;
+        const sparkScale = 0.5 + 0.05 * tier;
         if (isFlamer) {
           const lastTick = uid > 0 ? this.flamerBurnLastTick.get(uid) : undefined;
           if (lastTick === undefined || e.tick - lastTick >= FLAMER_BURN_CORONA_THROTTLE_TICKS) {
@@ -2288,13 +2290,13 @@ export class VfxSystem implements LivingWorldVfxSink {
             this.spawnFrames(FLAMER_BURN_FRAMES, x, y, 2, tierScale);
           }
         } else if (isBeam) {
-          this.spawnFrames(BEAM_CORONA_FRAMES, x, y, 2, tierScale);
+          this.spawnFrames(BEAM_CORONA_FRAMES, x, y, 2, sparkScale);
         } else if (isFlame) {
-          this.spawnFrames(FLAME_SEAR_FRAMES, x, y, 2, tierScale);
+          this.spawnFrames(FLAME_SEAR_FRAMES, x, y, 1, sparkScale);
         } else if (isSpread) {
-          this.spawnFrames(SPREAD_HIT_FRAMES, x, y, 2, tierScale);
+          this.spawnFrames(SPREAD_HIT_FRAMES, x, y, 1, sparkScale);
         } else if (isSeeker) {
-          this.spawnFrames(SEEKER_POP_FRAMES, x, y, 2, tierScale);
+          this.spawnFrames(SEEKER_POP_FRAMES, x, y, 1, sparkScale);
         }
         break;
       }

@@ -17,6 +17,7 @@ export interface RenderAccessibilitySettings {
   alwaysShowHitbox: boolean;
   screenShake: ScreenShakeMode;
   reducedFlash: boolean;
+  playerFireOpacity?: number;
   colorBlindMode: ColorBlindMode;
   audioAlertBanners: boolean;
   graphicsQuality?: GraphicsQuality;
@@ -27,6 +28,7 @@ export const DEFAULT_RENDER_ACCESSIBILITY: Readonly<RenderAccessibilitySettings>
   alwaysShowHitbox: false,
   screenShake: 'full',
   reducedFlash: false,
+  playerFireOpacity: 1,
   colorBlindMode: 'off',
   audioAlertBanners: false,
   graphicsQuality: 'auto',

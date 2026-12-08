@@ -222,7 +222,7 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
       expect(coreSources.filter((s) => s.label.includes('silhouette')).map((s) => [s.width, s.height])).toEqual([
         [SILHOUETTE_PAGE_W, SILHOUETTE_PAGE_H],
       ]);
-      expect(hybrid.coreVramBytes).toBe(5 * MB);
+      expect(hybrid.coreVramBytes).toBe(6 * MB);
       for (const id of HEAVY_SPRITE_IDS) {
         expect(hybrid.has(id), `${id} in Core atlas`).toBe(true);
         // Units get hit-flash/shadow silhouettes; husk decals cost 0 B silhouette VRAM
@@ -292,7 +292,7 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
     const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
     const twoRtBytes = 2 * RENDER_W * RENDER_H * 4;
     try {
-      expect(hybrid.coreVramBytes).toBe(5 * MB);
+      expect(hybrid.coreVramBytes).toBe(6 * MB);
       for (const stageId of classicOrder) {
         const stage = classicSectors[stageId];
         expect(stage, `${stageId} in CONTENT_REGISTRY.classicSectors`).toBeDefined();

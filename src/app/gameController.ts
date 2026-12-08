@@ -531,6 +531,7 @@ function toRenderA11y(settings: UserSettingsSave): RenderAccessibilitySettings {
     alwaysShowHitbox: settings.alwaysShowHitbox,
     screenShake: settings.screenShake,
     reducedFlash: settings.reducedFlash,
+    playerFireOpacity: settings.playerFireOpacity ?? 1,
     colorBlindMode: settings.colorBlindMode,
     audioAlertBanners: settings.audioAlertBanners,
     graphicsQuality: settings.graphicsQuality,

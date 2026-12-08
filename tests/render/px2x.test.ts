@@ -77,22 +77,22 @@ describe('Wave 2 Prep — Px2x triple-buffer toolkit & 1×/2× L4 coverage math'
     expect(c5.coverageRatio).toBeCloseTo(5 / RENDER_AREA_PX, 12);
     expect(c5.withinBudget).toBe(true);
 
-    // Exact 35% budget boundary: 136_080 passes, 136_081 fails
-    expect(PLAYER_FIRE_MAX_COVERAGE_RENDER_PX).toBe(136_080);
+    // Exact 50% opaque-core budget boundary: 194_400 passes, 194_401 fails
+    expect(PLAYER_FIRE_MAX_COVERAGE_RENDER_PX).toBe(194_400);
     const mapExact = new Map<SpriteId, RawBakedSprite>([
-      ['shot_flame_lv4', makeSolid('shot_flame_lv4', RENDER_W, RENDER_H, 2, 136_080)],
+      ['shot_flame_lv4', makeSolid('shot_flame_lv4', RENDER_W, RENDER_H, 2, 194_400)],
     ]);
     const cExact = measurePlayerVfxCoverage([sample('shot_flame_lv4', 0, 0)], mapExact);
-    expect(cExact.coveredRenderPx).toBe(136_080);
-    expect(cExact.coveredPx).toBe(34_020);
+    expect(cExact.coveredRenderPx).toBe(194_400);
+    expect(cExact.coveredPx).toBe(48_600);
     expect(cExact.withinBudget).toBe(true);
 
     const mapOver = new Map<SpriteId, RawBakedSprite>([
-      ['shot_flame_lv4', makeSolid('shot_flame_lv4', RENDER_W, RENDER_H, 2, 136_081)],
+      ['shot_flame_lv4', makeSolid('shot_flame_lv4', RENDER_W, RENDER_H, 2, 194_401)],
     ]);
     const cOver = measurePlayerVfxCoverage([sample('shot_flame_lv4', 0, 0)], mapOver);
-    expect(cOver.coveredRenderPx).toBe(136_081);
-    expect(cOver.coveredPx).toBe(34_021);
+    expect(cOver.coveredRenderPx).toBe(194_401);
+    expect(cOver.coveredPx).toBe(48_601);
     expect(cOver.withinBudget).toBe(false);
 
     // Mixed 1× (4×4 logical = 16×4 = 64 render px) + 2× (5 render px) non-overlapping = 69 render px
