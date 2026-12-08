@@ -13,6 +13,7 @@ import { encodePng } from '../gfx/png.mjs';
 import { render, type Frame } from './render.ts';
 import { dirRotation } from './units/s2/parts.ts';
 import { FORT_ROSTER } from './units/c/fortRoster.ts';
+import { deorphan } from './units/c/common.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT_DIR = resolve(ROOT, 'assets/sprites/c-fort');
@@ -27,6 +28,35 @@ interface Out {
   readonly layer: string;
   readonly tags: readonly string[];
   readonly extra: Record<string, unknown>;
+}
+
+/**
+ * q1: opaque pixels of `top` replace those of `base` (same frame size and anchor). While the union exceeds the
+ * 16-colour cap, the rarest overlay-only colour folds into the nearest base colour; then the orphan pass runs.
+ */
+function overlayFrame(base: Frame, top: Frame, maxColours = 16): Frame {
+  const rgba = base.rgba.slice(), mat = base.mat.slice(), tone = base.tone.slice();
+  const key = (d: Uint8Array, i: number) => (d[i * 4]! << 16) | (d[i * 4 + 1]! << 8) | d[i * 4 + 2]!;
+  const baseCols = new Set<number>(), topCount = new Map<number, number>();
+  for (let i = 0; i < base.w * base.h; i++) if (base.rgba[i * 4 + 3]) baseCols.add(key(base.rgba, i));
+  for (let i = 0; i < top.w * top.h; i++) if (top.rgba[i * 4 + 3]) topCount.set(key(top.rgba, i), (topCount.get(key(top.rgba, i)) ?? 0) + 1);
+  const extra = [...topCount].filter(([k]) => !baseCols.has(k)).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const remap = new Map<number, number>();
+  const rgb = (k: number) => [(k >> 16) & 255, (k >> 8) & 255, k & 255];
+  while (baseCols.size + extra.length - remap.size > maxColours) {
+    const [k] = extra[remap.size]!;
+    const [r, g, b] = rgb(k);
+    let best = -1, bd = Infinity;
+    for (const c of baseCols) { const [r2, g2, b2] = rgb(c); const d = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2; if (d < bd || (d === bd && c < best)) { bd = d; best = c; } }
+    remap.set(k, best);
+  }
+  for (let i = 0; i < base.w * base.h; i++) {
+    if (!top.rgba[i * 4 + 3]) continue;
+    const k = key(top.rgba, i);
+    rgba.set([...rgb(remap.get(k) ?? k), 255], i * 4);
+    mat[i] = top.mat[i]!; tone[i] = top.tone[i]!;
+  }
+  return deorphan({ w: base.w, h: base.h, rgba, mat, tone });
 }
 
 export function buildItems(): { items: Out[]; dirSets: { base: string; count: number; replaces: string }[] } {
@@ -45,8 +75,11 @@ export function buildItems(): { items: Out[]; dirSets: { base: string; count: nu
       dirSets.push({ base: PREFIX + def.base, count: def.count, replaces: def.replaces });
     } else {
       const { mesh, decals } = def.model();
+      let frame = render(mesh, { maxColours: 16, ...def.spec }, decals ?? []);
+      // q1: a top part rendered on its own pass (no baked shadow onto the body), pasted over the body frame
+      if ('overlay' in def && def.overlay) frame = overlayFrame(frame, render(def.overlay(), { maxColours: 16, ...def.spec }));
       items.push({
-        id: PREFIX + def.id, frame: render(mesh, { maxColours: 16, ...def.spec }, decals ?? []), anchorX: def.spec.ax, anchorY: def.spec.ay,
+        id: PREFIX + def.id, frame, anchorX: def.spec.ax, anchorY: def.spec.ay,
         layer: def.layer, tags: def.tags,
         extra: { ...(def.replaces ? { replaces: def.replaces } : {}), ...(def.wreckOf ? { wreckOf: def.wreckOf } : {}) },
       });

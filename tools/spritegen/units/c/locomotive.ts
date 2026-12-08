@@ -50,7 +50,9 @@ export function locomotiveDecals(): Decal[] {
   ];
 }
 
-export const LOCO_SPEC: RenderSpec = { w: 36, h: 76, ax: 18, ay: 36, coverage: 7, contrast: 'punchy', maxColours: 16, noCrease: ['core_amber'] };
+/** q1: art sits LOCO_SHIFT px ahead of the anchor (rear coupler tip at -27, see railParts.shiftAlong). */
+export const LOCO_SHIFT = 8;
+export const LOCO_SPEC: RenderSpec = { w: 36, h: 76, ax: 18, ay: 30, coverage: 7, contrast: 'punchy', maxColours: 16, noCrease: ['core_amber'] };
 
 export function locomotiveWreck(): { mesh: Mesh; decals: Decal[] } {
   // boiler split open: the stack and dome are gone, cab slumped

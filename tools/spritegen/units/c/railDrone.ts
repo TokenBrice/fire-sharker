@@ -4,26 +4,34 @@
 
 import { box, ngon, prism, type Mesh } from '../../mesh.ts';
 import type { Decal, RenderSpec } from '../../render.ts';
-import { M, cylinder, ringWall } from '../s2/parts.ts';
-import { DARK, GUNMETAL, OXIDE } from './railParts.ts';
+import { M, bar, ringWall } from '../s2/parts.ts';
+import { OXIDE } from './railParts.ts';
 
-export function railDrone(): Mesh {
+/** Rotor-blade poses for the spin loop (V8_UNIT_RIGS `pulse`, q1). */
+export const RAIL_DRONE_SPIN_FRAMES = 3;
+
+export function railDrone(spin = 0): Mesh {
   const m: Mesh = [];
-  // lift fans on stub arms
-  for (const [x, y] of [[-9, -8], [9, -8], [-9.5, 4], [9.5, 4]] as const) {
-    m.push(...box(Math.min(0, x), y - 1, Math.max(0, x), y + 1, 3, 4.5, { ...GUNMETAL, bias: 1 }));
-    m.push(...ringWall(ngon(x, y, 4.2, 4.2, 12), 1.2, 2, 6, { ...M('crane_gunmetal', 1) }));
-    m.push(...prism(ngon(x, y, 3, 3, 12), 2, 2.4, DARK));
-    m.push(...cylinder(x, y, 1, 2.4, 4.5, M('crane_oxide', 1), 6));
+  // q1: light-on-dark rework (the first pass read as a grey blob with black holes over the dark citadel decks).
+  // Four ducted lift fans well clear of the body: a bright steel duct rim around a pale rotor disc with a dark hub.
+  for (const [x, y] of [[-11, -7], [11, -7], [-11, 6], [11, 6]] as const) {
+    m.push(...box(Math.min(0, x), y - 1.2, Math.max(0, x), y + 1.2, 3, 4.5, M('dark_metal', 2)));
+    m.push(...ringWall(ngon(x, y, 4.4, 4.4, 12), 1.2, 2, 6, M('steel', 2)));
+    m.push(...prism(ngon(x, y, 3.3, 3.3, 12), 4.2, 4.6, M('steel', 0)));
+    // two-blade rotor, a different angle per spin frame (mirrored on the right so the pair counter-rotates)
+    const a = (Math.sign(x) * (spin * Math.PI)) / RAIL_DRONE_SPIN_FRAMES + Math.PI / 6;
+    const dx = Math.cos(a) * 3.2, dy = Math.sin(a) * 3.2;
+    m.push(...bar([x - dx, y - dy], [x + dx, y + dy], 1.3, 4.6, 5.2, M('steel', 2)));
+    m.push(...box(x - 0.7, y - 0.7, x + 0.7, y + 0.7, 5.2, 5.8, M('dark_metal', 1)));
   }
-  // core body and dorsal armour
-  m.push(...prism([[-6, -12], [6, -12], [8, -3], [6, 8], [-6, 8], [-8, -3]], 2, 8, { ...GUNMETAL, topScale: [0.82, 0.86] }));
-  m.push(...prism([[-4, -10], [4, -10], [5, -3], [3.5, 4], [-3.5, 4], [-5, -3]], 8, 9.2, { ...OXIDE, bias: 1, topScale: [0.85, 0.85] }));
-  // accelerator prongs
-  for (const x of [-3.6, 3.6]) m.push(...box(x - 1.3, 4, x + 1.3, 17, 3.5, 6.5, { ...M('crane_gunmetal', 1), topScale: [0.6, 1] }));
-  m.push(...box(-2, 6, 2, 13, 3, 4.5, M('glass', 1)));
+  // core body: ivory armour shell (the big lit mass) with a red-oxide dorsal spine
+  m.push(...prism([[-6, -13], [6, -13], [8.5, -4], [6.5, 9], [-6.5, 9], [-8.5, -4]], 2, 8, { ...M('livery_ivory', 1), topScale: [0.78, 0.84] }));
+  m.push(...prism([[-2.4, -11.5], [2.4, -11.5], [2.8, -4], [2.2, 6], [-2.2, 6], [-2.8, -4]], 8, 9.4, { ...OXIDE, bias: 1, topScale: [0.85, 0.9] }));
+  // accelerator prongs with a glowing coil between them
+  for (const x of [-3.6, 3.6]) m.push(...box(x - 1.3, 7, x + 1.3, 18, 3.5, 6.5, { ...M('dark_metal', 2), topScale: [0.6, 1] }));
+  m.push(...box(-2, 9, 2, 15, 3, 4.5, M('glass', 2)));
   // sensor eye
-  m.push(...prism(ngon(0, -7, 1.5, 1.5, 8), 9.2, 9.8, M('marking_yellow', 1)));
+  m.push(...prism(ngon(0, -9, 1.6, 1.6, 8), 9.4, 10, M('glass', 2)));
   return m;
 }
 

@@ -3,7 +3,7 @@
 // yellow/black hazard chevrons, centre couplers at the same height, gunmetal running gear and red-oxide armour.
 // Model space as in mesh.ts: logical px, x right, y down (+y = front, toward the player), z up.
 
-import { box, prism, type Mesh, type V3 } from '../../mesh.ts';
+import { box, prism, translate, type Mesh, type V3 } from '../../mesh.ts';
 import type { Decal } from '../../render.ts';
 import { M, cylinder } from '../s2/parts.ts';
 
@@ -68,4 +68,12 @@ export function flame(at: V3, big = false): Decal {
   if (big) px.push([-1, 0, 'core_amber', 3], [-1, -1, 'core_amber', 3], [-1, -2, 'core_amber', 4], [2, 0, 'core_amber', 2], [1, -1, 'core_amber', 3],
     [-2, 1, 'core_amber', 1], [2, 2, 'dark_metal', 1], [3, 1, 'dark_metal', 0], [0, 2, 'core_amber', 1]);
   return { at, px };
+}
+
+/**
+ * q1: moves a car's art along the track relative to its sim anchor, so cars spawned 45 ticks apart on the `rail`
+ * path (1.1875 px/tick, ~53.4 px apart, Core sector 3) touch coupler to coupler instead of overlapping.
+ */
+export function shiftAlong<T extends { mesh: Mesh; decals?: Decal[] }>(model: T, dy: number): T {
+  return { ...model, mesh: translate(model.mesh, [0, dy, 0]), decals: (model.decals ?? []).map((d) => ({ ...d, at: [d.at[0], d.at[1] + dy, d.at[2]] as V3 })) };
 }

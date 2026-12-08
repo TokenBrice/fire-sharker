@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen c-rail v1",
  "image": "sheet.png",
- "imageSha256": "ebac420a327d56b224124c72af92004e3c6d9b34376f5adff8604efe607ae935",
+ "imageSha256": "1af4031f7e9177fbb5f3a00fa4cd2fbe7ac0b57ee93d7ea3ac2d9795253b5098",
  "dirSets": [
   {
    "base": "v8l_rail_flak_mount",
@@ -38,7 +38,7 @@
    "w": 36,
    "h": 76,
    "anchorX": 18,
-   "anchorY": 36,
+   "anchorY": 30,
    "layer": "L2_GroundUnits",
    "pixelScale": 1,
    "silhouette": true,
@@ -55,7 +55,7 @@
    "w": 36,
    "h": 76,
    "anchorX": 18,
-   "anchorY": 36,
+   "anchorY": 30,
    "layer": "L1_GroundFX",
    "pixelScale": 1,
    "silhouette": false,
@@ -813,8 +813,59 @@
    "replaces": "enemy_citadel_rail_drone"
   },
   {
-   "id": "v8l_heavy_crawler_hull_d00",
+   "id": "v8l_citadel_rail_drone_r0",
    "x": 0,
+   "y": 270,
+   "w": 32,
+   "h": 36,
+   "anchorX": 16,
+   "anchorY": 16,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "air",
+    "rail_drone",
+    "spin"
+   ]
+  },
+  {
+   "id": "v8l_citadel_rail_drone_r1",
+   "x": 33,
+   "y": 270,
+   "w": 32,
+   "h": 36,
+   "anchorX": 16,
+   "anchorY": 16,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "air",
+    "rail_drone",
+    "spin"
+   ]
+  },
+  {
+   "id": "v8l_citadel_rail_drone_r2",
+   "x": 66,
+   "y": 270,
+   "w": 32,
+   "h": 36,
+   "anchorX": 16,
+   "anchorY": 16,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "air",
+    "rail_drone",
+    "spin"
+   ]
+  },
+  {
+   "id": "v8l_heavy_crawler_hull_d00",
+   "x": 99,
    "y": 270,
    "w": 68,
    "h": 68,
@@ -833,7 +884,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d01",
-   "x": 69,
+   "x": 168,
    "y": 270,
    "w": 68,
    "h": 68,
@@ -852,7 +903,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d02",
-   "x": 138,
+   "x": 237,
    "y": 270,
    "w": 68,
    "h": 68,
@@ -871,7 +922,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d03",
-   "x": 207,
+   "x": 306,
    "y": 270,
    "w": 68,
    "h": 68,
@@ -890,7 +941,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d04",
-   "x": 276,
+   "x": 375,
    "y": 270,
    "w": 68,
    "h": 68,
@@ -909,7 +960,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d05",
-   "x": 345,
+   "x": 444,
    "y": 270,
    "w": 68,
    "h": 68,
@@ -928,8 +979,8 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d06",
-   "x": 414,
-   "y": 270,
+   "x": 0,
+   "y": 339,
    "w": 68,
    "h": 68,
    "anchorX": 34,
@@ -947,7 +998,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d07",
-   "x": 0,
+   "x": 69,
    "y": 339,
    "w": 68,
    "h": 68,
@@ -966,7 +1017,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d08",
-   "x": 69,
+   "x": 138,
    "y": 339,
    "w": 68,
    "h": 68,
@@ -985,7 +1036,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d09",
-   "x": 138,
+   "x": 207,
    "y": 339,
    "w": 68,
    "h": 68,
@@ -1004,7 +1055,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d10",
-   "x": 207,
+   "x": 276,
    "y": 339,
    "w": 68,
    "h": 68,
@@ -1023,7 +1074,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d11",
-   "x": 276,
+   "x": 345,
    "y": 339,
    "w": 68,
    "h": 68,
@@ -1042,7 +1093,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d12",
-   "x": 345,
+   "x": 414,
    "y": 339,
    "w": 68,
    "h": 68,
@@ -1061,8 +1112,8 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d13",
-   "x": 414,
-   "y": 339,
+   "x": 0,
+   "y": 408,
    "w": 68,
    "h": 68,
    "anchorX": 34,
@@ -1080,7 +1131,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d14",
-   "x": 0,
+   "x": 69,
    "y": 408,
    "w": 68,
    "h": 68,
@@ -1099,7 +1150,7 @@
   },
   {
    "id": "v8l_heavy_crawler_hull_d15",
-   "x": 69,
+   "x": 138,
    "y": 408,
    "w": 68,
    "h": 68,
@@ -1118,7 +1169,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d00",
-   "x": 138,
+   "x": 207,
    "y": 408,
    "w": 44,
    "h": 44,
@@ -1137,7 +1188,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d01",
-   "x": 183,
+   "x": 252,
    "y": 408,
    "w": 44,
    "h": 44,
@@ -1156,7 +1207,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d02",
-   "x": 228,
+   "x": 297,
    "y": 408,
    "w": 44,
    "h": 44,
@@ -1175,7 +1226,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d03",
-   "x": 273,
+   "x": 342,
    "y": 408,
    "w": 44,
    "h": 44,
@@ -1194,7 +1245,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d04",
-   "x": 318,
+   "x": 387,
    "y": 408,
    "w": 44,
    "h": 44,
@@ -1213,7 +1264,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d05",
-   "x": 363,
+   "x": 432,
    "y": 408,
    "w": 44,
    "h": 44,
@@ -1232,8 +1283,8 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d06",
-   "x": 408,
-   "y": 408,
+   "x": 0,
+   "y": 477,
    "w": 44,
    "h": 44,
    "anchorX": 22,
@@ -1251,8 +1302,8 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d07",
-   "x": 453,
-   "y": 408,
+   "x": 45,
+   "y": 477,
    "w": 44,
    "h": 44,
    "anchorX": 22,
@@ -1270,7 +1321,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d08",
-   "x": 0,
+   "x": 90,
    "y": 477,
    "w": 44,
    "h": 44,
@@ -1289,7 +1340,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d09",
-   "x": 45,
+   "x": 135,
    "y": 477,
    "w": 44,
    "h": 44,
@@ -1308,7 +1359,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d10",
-   "x": 90,
+   "x": 180,
    "y": 477,
    "w": 44,
    "h": 44,
@@ -1327,7 +1378,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d11",
-   "x": 135,
+   "x": 225,
    "y": 477,
    "w": 44,
    "h": 44,
@@ -1346,7 +1397,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d12",
-   "x": 180,
+   "x": 270,
    "y": 477,
    "w": 44,
    "h": 44,
@@ -1365,7 +1416,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d13",
-   "x": 225,
+   "x": 315,
    "y": 477,
    "w": 44,
    "h": 44,
@@ -1384,7 +1435,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d14",
-   "x": 270,
+   "x": 360,
    "y": 477,
    "w": 44,
    "h": 44,
@@ -1403,7 +1454,7 @@
   },
   {
    "id": "v8l_heavy_crawler_turret_d15",
-   "x": 315,
+   "x": 405,
    "y": 477,
    "w": 44,
    "h": 44,
@@ -1422,7 +1473,7 @@
   },
   {
    "id": "v8l_heavy_crawler_wreck",
-   "x": 360,
+   "x": 450,
    "y": 477,
    "w": 50,
    "h": 58,
@@ -1438,43 +1489,9 @@
    "wreckOf": "husk_heavy_crawler"
   },
   {
-   "id": "v8l_classic_heavy_tank",
-   "x": 411,
-   "y": 477,
-   "w": 64,
-   "h": 78,
-   "anchorX": 32,
-   "anchorY": 37,
-   "layer": "L2_GroundUnits",
-   "pixelScale": 1,
-   "silhouette": true,
-   "tags": [
-    "classic_heavy_tank",
-    "miniboss"
-   ],
-   "replaces": "enemy_classic_heavy_tank"
-  },
-  {
-   "id": "v8l_classic_heavy_tank_wreck",
-   "x": 0,
-   "y": 556,
-   "w": 64,
-   "h": 78,
-   "anchorX": 32,
-   "anchorY": 37,
-   "layer": "L1_GroundFX",
-   "pixelScale": 1,
-   "silhouette": false,
-   "tags": [
-    "classic_heavy_tank",
-    "wreck"
-   ],
-   "wreckOf": "enemy_classic_heavy_tank_husk"
-  },
-  {
    "id": "v8l_supply_truck_d00",
-   "x": 65,
-   "y": 556,
+   "x": 0,
+   "y": 536,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1492,8 +1509,8 @@
   },
   {
    "id": "v8l_supply_truck_d01",
-   "x": 122,
-   "y": 556,
+   "x": 57,
+   "y": 536,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1511,8 +1528,8 @@
   },
   {
    "id": "v8l_supply_truck_d02",
-   "x": 179,
-   "y": 556,
+   "x": 114,
+   "y": 536,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1530,8 +1547,8 @@
   },
   {
    "id": "v8l_supply_truck_d03",
-   "x": 236,
-   "y": 556,
+   "x": 171,
+   "y": 536,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1549,8 +1566,8 @@
   },
   {
    "id": "v8l_supply_truck_d04",
-   "x": 293,
-   "y": 556,
+   "x": 228,
+   "y": 536,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1568,8 +1585,8 @@
   },
   {
    "id": "v8l_supply_truck_d05",
-   "x": 350,
-   "y": 556,
+   "x": 285,
+   "y": 536,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1587,8 +1604,8 @@
   },
   {
    "id": "v8l_supply_truck_d06",
-   "x": 407,
-   "y": 556,
+   "x": 342,
+   "y": 536,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1606,8 +1623,8 @@
   },
   {
    "id": "v8l_supply_truck_d07",
-   "x": 0,
-   "y": 635,
+   "x": 399,
+   "y": 536,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1625,8 +1642,8 @@
   },
   {
    "id": "v8l_supply_truck_d08",
-   "x": 57,
-   "y": 635,
+   "x": 456,
+   "y": 536,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1644,8 +1661,8 @@
   },
   {
    "id": "v8l_supply_truck_d09",
-   "x": 114,
-   "y": 635,
+   "x": 0,
+   "y": 593,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1663,8 +1680,8 @@
   },
   {
    "id": "v8l_supply_truck_d10",
-   "x": 171,
-   "y": 635,
+   "x": 57,
+   "y": 593,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1682,8 +1699,8 @@
   },
   {
    "id": "v8l_supply_truck_d11",
-   "x": 228,
-   "y": 635,
+   "x": 114,
+   "y": 593,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1701,8 +1718,8 @@
   },
   {
    "id": "v8l_supply_truck_d12",
-   "x": 285,
-   "y": 635,
+   "x": 171,
+   "y": 593,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1720,8 +1737,8 @@
   },
   {
    "id": "v8l_supply_truck_d13",
-   "x": 342,
-   "y": 635,
+   "x": 228,
+   "y": 593,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1739,8 +1756,8 @@
   },
   {
    "id": "v8l_supply_truck_d14",
-   "x": 399,
-   "y": 635,
+   "x": 285,
+   "y": 593,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1758,8 +1775,8 @@
   },
   {
    "id": "v8l_supply_truck_d15",
-   "x": 456,
-   "y": 635,
+   "x": 342,
+   "y": 593,
    "w": 56,
    "h": 56,
    "anchorX": 28,
@@ -1777,8 +1794,8 @@
   },
   {
    "id": "v8l_supply_truck_wreck",
-   "x": 0,
-   "y": 692,
+   "x": 399,
+   "y": 593,
    "w": 30,
    "h": 50,
    "anchorX": 15,

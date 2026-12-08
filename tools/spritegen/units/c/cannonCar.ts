@@ -43,6 +43,8 @@ export function cannonMount(): Mesh {
   return m;
 }
 
+/** q1: car art sits CANNON_SHIFT px behind the anchor (front coupler tip at +27); the turret ring moves with it. */
+export const CANNON_SHIFT = -2;
 export const CANNON_CAR_SPEC: RenderSpec = { w: 40, h: 64, ax: 20, ay: 32, coverage: 7, contrast: 'punchy', maxColours: 16 };
 export const CANNON_MOUNT_SPEC: RenderSpec = { w: 62, h: 62, ax: 31, ay: 31, coverage: 7, contrast: 'punchy', maxColours: 16 };
 

@@ -227,15 +227,18 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_coastal_battery: { shadow: [5, 6] },
   enemy_citadel_flak_turret: { shadow: EMPLACEMENT },
   enemy_turret_grid_node: { shadow: EMPLACEMENT },
-  enemy_radar_spire: { shadow: EMPLACEMENT },
+  // q1: taller stepped spire throws a longer shadow; its antenna sweeps (c-fort v8l_radar_spire_a0..a7)
+  enemy_radar_spire: { shadow: [6, 7], pulse: { base: 'v8l_radar_spire_a', count: 8, shift: 3 } },
   enemy_bomb_depot: { shadow: STRUCTURE },
   enemy_destructible_bridge: { shadow: EMPLACEMENT },
   // end u1
   // ── u2 (c-rail pack, assets/sprites/c-rail/MAPPING.md): rail cars + Classic vehicles ──
   enemy_rail_locomotive: { shadow: [4, 5] },
   enemy_rail_flak_car: { turretRings: [[0, 0]], shadow: [4, 5] },
-  enemy_rail_cannon_car: { turretRings: [[0, 0]], shadow: [4, 5] },
+  enemy_rail_cannon_car: { turretRings: [[0, -2]], shadow: [4, 5] }, // q1: car art 2 px aft so rail-path cars couple
   enemy_heavy_crawler: { turretRings: [[0, -1]], shadow: [4, 5] },
+  // q1: rail drone rotor spin loop (c-rail v8l_citadel_rail_drone_r0..r2)
+  enemy_citadel_rail_drone: { pulse: { base: 'v8l_citadel_rail_drone_r', count: 3, shift: 1 } },
   // ── end u2 ──
   // ── v0.8 task u3 (append): Classic sea + large air, assets/sprites/c-seaair/MAPPING.md ──
   enemy_sea_convoy: { wakeY: -37, bowWakeY: 34, wakeScale: 1.1, shadow: [4, 5], shadowAlpha: 0.55 },

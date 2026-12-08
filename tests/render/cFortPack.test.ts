@@ -16,8 +16,8 @@ const DIR = resolve(ROOT, 'assets/sprites/c-fort');
 
 /** Update deliberately when the art changes (`node tools/spritegen/buildCFort.ts`). */
 const PINNED = {
-  manifest: '79faa167d1d2062bad0140863ae561e437ab080de96c61994776eb46fc2cb719',
-  image: '7b9d428bb90f9b4111994a7d4b81f42839d800de18971c8ef6d1fb5c36654e2e',
+  manifest: '35e6d34a32e367e88cd44c160c3d253a5eafca8a316cfaa66a806a6707fa3eec',
+  image: 'fa53e26c1f1d6619692ec3836ff54d386540698190eed0a6da47b0b00044679b',
 };
 
 interface Entry {
@@ -64,9 +64,9 @@ const SIZE: Readonly<Record<string, [[number, number], [number, number]]>> = {
   v8l_citadel_flak_gun_d08: [[16, 24], [20, 28]],
   v8l_grid_node_base: [[30, 40], [30, 40]],
   v8l_grid_node_gun_d08: [[12, 18], [16, 24]],
-  v8l_radar_spire: [[36, 44], [40, 50]],
+  v8l_radar_spire: [[32, 48], [44, 56]], // q1: stepped tower + antenna, oblique lift
   v8l_bomb_depot: [[36, 44], [34, 42]],
-  v8l_bridge: [[58, 68], [24, 32]],
+  v8l_bridge: [[46, 56], [60, 70]], // q1: north-south span (Classic Stage 5 river runs east-west)
 };
 
 function px(e: Entry, x: number, y: number): [number, number, number, number] {
@@ -135,6 +135,15 @@ describe('v0.8 c-fort pack', () => {
     for (const target of [...m.aliases.values(), ...m.wrecks.values()]) expect(byId.has(target), target).toBe(true);
     expect(m.dirSets.size).toBe(manifest.dirSets.length);
     for (const id of RIGGED) expect(V8_UNIT_RIGS[id]?.shadow, id).toBeDefined();
+  });
+
+  it('q1: the radar spire sweep loop (rig pulse) resolves to same-sized frames in this pack', () => {
+    const pulse = V8_UNIT_RIGS.enemy_radar_spire?.pulse;
+    expect(pulse).toBeDefined();
+    const frames = Array.from({ length: pulse!.count }, (_, k) => byId.get(`${pulse!.base}${k}`));
+    expect(frames.every(Boolean)).toBe(true);
+    const still = byId.get('v8l_radar_spire')!;
+    for (const f of frames) expect(`${f!.w}x${f!.h}:${f!.anchorX},${f!.anchorY}`).toBe(`${still.w}x${still.h}:${still.anchorX},${still.anchorY}`);
   });
 
   it('direction sets are complete, same size and anchor within a set', () => {
