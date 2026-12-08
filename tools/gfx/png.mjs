@@ -1,0 +1,78 @@
+// Minimal PNG codec (8-bit RGB/RGBA/gray, non-interlaced) on node:zlib, plus small raster helpers.
+// Images are { width, height, data: Uint8Array } with data always RGBA.
+import { deflateSync, inflateSync, crc32 } from 'node:zlib';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+const SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const CHANNELS = { 0: 1, 2: 3, 4: 2, 6: 4 };
+
+export function decodePng(buf) {
+  if (!buf.subarray(0, 8).equals(SIG)) throw new Error('not a PNG');
+  let off = 8, width = 0, height = 0, ctype = 0;
+  const idat = [];
+  while (off < buf.length) {
+    const len = buf.readUInt32BE(off), type = buf.toString('latin1', off + 4, off + 8);
+    const body = buf.subarray(off + 8, off + 8 + len);
+    if (type === 'IHDR') {
+      width = body.readUInt32BE(0); height = body.readUInt32BE(4); ctype = body[9];
+      if (body[8] !== 8 || body[12] !== 0 || !(ctype in CHANNELS)) throw new Error('unsupported PNG (need 8-bit, non-interlaced, gray/RGB/RGBA)');
+    } else if (type === 'IDAT') idat.push(body);
+    else if (type === 'IEND') break;
+    off += 12 + len;
+  }
+  const bpp = CHANNELS[ctype], stride = width * bpp;
+  const raw = inflateSync(Buffer.concat(idat));
+  const px = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y++) {
+    const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, dst = y * stride;
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? px[dst + i - bpp] : 0, b = y ? px[dst - stride + i] : 0, c = y && i >= bpp ? px[dst - stride + i - bpp] : 0;
+      let p = 0;
+      if (f === 3) p = (a + b) >> 1;
+      else if (f === 4) { const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c); p = pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+      else if (f === 1) p = a; else if (f === 2) p = b;
+      px[dst + i] = (raw[src + i] + p) & 255;
+    }
+  }
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0, n = width * height; i < n; i++) {
+    const s = i * bpp, d = i * 4;
+    if (bpp >= 3) { data[d] = px[s]; data[d + 1] = px[s + 1]; data[d + 2] = px[s + 2]; data[d + 3] = bpp === 4 ? px[s + 3] : 255; }
+    else { data[d] = data[d + 1] = data[d + 2] = px[s]; data[d + 3] = bpp === 2 ? px[s + 1] : 255; }
+  }
+  return { width, height, data };
+}
+
+function chunk(type, body) {
+  const out = Buffer.alloc(12 + body.length);
+  out.writeUInt32BE(body.length, 0); out.write(type, 4, 'latin1'); Buffer.from(body).copy(out, 8);
+  out.writeUInt32BE(crc32(out.subarray(4, 8 + body.length)), 8 + body.length);
+  return out;
+}
+
+export function encodePng({ width, height, data }) {
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) Buffer.from(data.buffer, data.byteOffset + y * width * 4, width * 4).copy(raw, y * (width * 4 + 1) + 1);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([SIG, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+export const readPng = (path) => decodePng(readFileSync(path));
+export function writePng(path, img) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, encodePng(img)); }
+
+/** Nearest-neighbour sample (pixel-centre) of `box` {x,y,w,h} of `img` to `outW x outH`. */
+export function resampleNearest(img, outW, outH, box = { x: 0, y: 0, w: img.width, h: img.height }) {
+  const data = new Uint8Array(outW * outH * 4);
+  for (let y = 0; y < outH; y++) {
+    const sy = Math.min(img.height - 1, box.y + Math.floor(((y + 0.5) * box.h) / outH));
+    for (let x = 0; x < outW; x++) {
+      const sx = Math.min(img.width - 1, box.x + Math.floor(((x + 0.5) * box.w) / outW));
+      data.set(img.data.subarray((sy * img.width + sx) * 4, (sy * img.width + sx) * 4 + 4), (y * outW + x) * 4);
+    }
+  }
+  return { width: outW, height: outH, data };
+}
+
+export const scaleNearest = (img, k) => resampleNearest(img, img.width * k, img.height * k);

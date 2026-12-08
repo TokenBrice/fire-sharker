@@ -28,6 +28,10 @@
     "verify:v01a": "pnpm check:boundaries && pnpm typecheck && pnpm test:unit && pnpm test:determinism && pnpm test:survival && pnpm test:boss && pnpm test:readability -- -t \"v01a\" && pnpm build",
     "verify:v01b": "pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build",
     "verify:v1": "pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build",
+    "gfx:capture": "node tools/gfx/capture.mjs",
+    "gfx:metrics": "node tools/gfx/metrics.mjs",
+    "gfx:sheet": "node tools/gfx/sheet.mjs",
+    "gfx:compare": "node tools/gfx/compare.mjs",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },
