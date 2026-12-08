@@ -36,6 +36,7 @@ import {
   fxMul,
   fxSin,
   fxWithinRadius,
+  intSqrt,
   maxInt,
   minInt,
   scaleBps,
@@ -44,6 +45,7 @@ import { pushEvent } from '@sim/state/events';
 import { allocPlayerShot, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
 import {
+  cardBossDpsDeltaBps,
   ANCHOR_SCREEN_MARGIN_FX,
   ANCHOR_STATE,
   FUSE_MODE,
@@ -57,6 +59,7 @@ import {
   SHOT_BEHAVIOR,
   VOLLEY_FLAG,
   ownedRank,
+  type BossHitGeometry,
   type OverhaulVolleyState,
   type V07FireParams,
   type V07OrbiterHitFn,
@@ -89,11 +92,13 @@ export const TESLA_BOLT_BPS = 300;
 /** Seeker steering (Angle1024 per tick): baseline 22, High-Agility Salvo adds 8. */
 export const SEEKER_BASE_TURN_ANG = 22;
 /** Wing-pod lateral launch offset for paired seeker emitters (12 px). */
-const SEEKER_WING_POD_OFFSET_X_FX = 3_072;
+export const SEEKER_WING_POD_OFFSET_X_FX = 3_072;
 /** High-Agility Salvo staggered burst: odd missiles launch 4 px aft. */
-const SALVO_STAGGER_Y_FX = 1_024;
+export const SALVO_STAGGER_Y_FX = 1_024;
 /** Sunspear full-screen piercing center jet: extra pierce on the special volley. */
 const SUNSPEAR_PIERCE = 99;
+/** Sunspear trades its outer nozzle pair only from Lv 4 (7+ nozzle lanes); Lv 1–3 keep every nozzle. */
+export const SUNSPEAR_DROP_MIN_LEVEL = 4;
 /** RICOCHET wall-bank margin (4 px) handled by the v0.6 ricochet reflection in `weapons.ts`. */
 export const WALL_BANK_MARGIN_FX = 1_024;
 /** Shard / spark lifetime (ticks). */
@@ -202,6 +207,221 @@ export function applyOverhaulBossBudget(
   const allowed = minInt(proposedDmgSub, maxInt(0, budgetSubPerWindow - used));
   p.bossDpsWindowDmgSub = used + allowed;
   return allowed;
+}
+
+/* ------------------------------------------------------------------ */
+/* Overhaul boss-DPS calibration (realized-base envelope)              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Hard ceiling of the honest Overhaul boss multiplier `T(mask)` (`1.315×` realized base). The 45-card catalog
+ * declares up to `+33%` on a legal 5-pick build; the 3.5% headroom under the `1.35×` envelope absorbs lumpy
+ * hits (Rail slugs, orb bursts) inside a 300-tick window.
+ */
+export const OVERHAUL_BOSS_DPS_CEILING_BPS = 13_150;
+/**
+ * Seeker ceiling: a Lv 1 Seeker volley is only two missiles, so any 300-tick window lands ±1 volley (~±5.5%)
+ * off the sustained rate. Capping `T` at 1.275× keeps every short window inside the 1.35× envelope.
+ */
+export const SEEKER_BOSS_DPS_CEILING_BPS = 12_750;
+/** Nominal Angle1024 LUT direction length (`FX_ONE`). */
+const BOSS_GEO_DIR_LEN = 256;
+/** Per-hit calibration never exceeds `4 × T` (guards analytic near-misses against wildly concentrated geometry). */
+const BOSS_HIT_SCALE_MAX_T_MULT = 4;
+
+/**
+ * Honest single-target boss multiplier of a mask: `BPS_ONE + Σ bossDpsDeltaBps` of every owned card, clamped to
+ * `OVERHAUL_BOSS_DPS_CEILING_BPS` (`SEEKER_BOSS_DPS_CEILING_BPS` for the Seeker). `mask = 0` is exactly `BPS_ONE`.
+ */
+export function overhaulBossTargetBps(tables: V07WeaponTables, weaponId: WeaponId, mask: number): number {
+  if (mask === 0) return BPS_ONE;
+  let sum = 0;
+  for (let family = 0; family < 3; family++) {
+    const rank = ownedRank(mask, family);
+    for (let r = 1; r <= rank; r++) sum += cardBossDpsDeltaBps(tables, weaponId, family, r);
+  }
+  const ceiling = weaponId === 'wpn_seeker' ? SEEKER_BOSS_DPS_CEILING_BPS : OVERHAUL_BOSS_DPS_CEILING_BPS;
+  return BPS_ONE + clampInt(sum, 0, ceiling - BPS_ONE);
+}
+
+/**
+ * Center travel limit of a straight lane: `maxAgeTicks × speed` (the shot's last collision pass), pinned at
+ * `hardRangeCapFx - radius` when a hard range cap applies (the plume's leading edge stops exactly at the cap).
+ */
+export function laneCenterReachFx(rangeFx: number, speedFx: number, hardRangeCapFx: number, radiusFx: number): number {
+  const speed = maxInt(1, speedFx);
+  const reach = maxInt(1, divTrunc(rangeFx, speed)) * speed;
+  return hardRangeCapFx > 0 ? minInt(reach, maxInt(0, hardRangeCapFx - radiusFx)) : reach;
+}
+
+/**
+ * Straight-lane analytic hit test against a static circle: the lane's center leaves (`x0`, `y0`) along
+ * `angleAng` (Angle1024 LUT direction, exactly what `spawnShot` flies) and travels at most `centerReachFx`
+ * (0 = unbounded). It lands when that swept segment passes within `laneRadiusFx + tr` of the target center.
+ * All products stay below 2^53 for on-screen coordinates.
+ */
+export function laneHitsTarget(x0: number, y0: number, angleAng: number, laneRadiusFx: number, centerReachFx: number, geo: BossHitGeometry): boolean {
+  const c = fxCos(angleAng);
+  const s = fxSin(angleAng);
+  const dx = geo.tx - x0;
+  const dy = geo.ty - y0;
+  const r = laneRadiusFx + geo.tr;
+  const along = dx * c + dy * s;
+  if (along <= -r * BOSS_GEO_DIR_LEN) return false;
+  const norm2 = c * c + s * s;
+  const cross = dx * s - dy * c;
+  const r2n = r * r * norm2;
+  if (cross * cross > r2n) return false;
+  if (centerReachFx <= 0) return true;
+  const dirLen = intSqrt(norm2);
+  const over = along - centerReachFx * dirLen;
+  return over <= 0 || over * over + cross * cross <= r2n;
+}
+
+/**
+ * Fraction (bps) of a triangle-wave sweep lane's angular range `[a0, a1]` (offset from `ANGLE_UP` toward
+ * `side`) that lands on the target — the time-average of a uniform sweep.
+ */
+export function sweepLaneHitBps(
+  x0: number,
+  y0: number,
+  side: number,
+  a0: number,
+  a1: number,
+  laneRadiusFx: number,
+  reachFx: number,
+  geo: BossHitGeometry,
+): number {
+  if (a1 <= a0) return laneHitsTarget(x0, y0, (ANGLE_UP + side * a0) & ANGLE_MASK, laneRadiusFx, reachFx, geo) ? BPS_ONE : 0;
+  let hits = 0;
+  for (let a = a0; a <= a1; a++) {
+    if (laneHitsTarget(x0, y0, (ANGLE_UP + side * a) & ANGLE_MASK, laneRadiusFx, reachFx, geo)) hits += 1;
+  }
+  return divTrunc(hits * BPS_ONE, a1 - a0 + 1);
+}
+
+/**
+ * Σ `damageSub × BPS_ONE` of every fan lane of `tierDef` landing on `geo` with the cone scaled by `coneBps` and the
+ * lane speed by `speedBps` (hard range cap `hardRangeCapFx`, 0 = none).
+ */
+export function fanVolleyExpectation(tierDef: WeaponTierDef, coneBps: number, speedBps: number, hardRangeCapFx: number, geo: BossHitGeometry): number {
+  let e = 0;
+  for (const em of tierDef.emitters) {
+    const spreadAng = scaleBps(em.spreadAng, coneBps);
+    const reach = laneCenterReachFx(em.rangeFx, scaleBps(em.speedFx, speedBps), hardRangeCapFx, em.hitboxRadiusFx);
+    for (let i = 0; i < em.count; i++) {
+      const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i)) & ANGLE_MASK;
+      if (laneHitsTarget(geo.cx + (em.offsetXFx ?? 0), geo.cy - em.muzzleOffsetFx, ang, em.hitboxRadiusFx, reach, geo)) e += em.damageSub * BPS_ONE;
+    }
+  }
+  return e;
+}
+
+const BOSS_GEO: BossHitGeometry = { cx: 0, cy: 0, tx: 0, ty: 0, tr: 0 };
+
+
+interface BossScaleCacheEntry {
+  valid: boolean;
+  tables: V07WeaponTables | null;
+  weaponId: WeaponId;
+  level: number;
+  mask: number;
+  cx: number;
+  cy: number;
+  tx: number;
+  ty: number;
+  tr: number;
+  scaleBps: number;
+}
+
+const BOSS_SCALE_CACHE: [BossScaleCacheEntry, BossScaleCacheEntry] = [
+  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
+  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
+];
+
+/** `|shotOrigin - off - owner|` snap: returns the candidate lane offset that best explains the shot's origin. */
+function snapLaneOffset(shotOrigin: number, owner: number, best: number, off: number): number {
+  return absInt(shotOrigin - off - owner) < absInt(shotOrigin - best - owner) ? off : best;
+}
+
+/**
+ * Volley-center X of `shot`: its origin minus the tier lane offset (or Seeker wing pod) that best matches the
+ * owner's current X (exact for a stationary pilot, a close estimate while moving).
+ */
+function volleyCenterX(tierDef: WeaponTierDef, weaponId: WeaponId, shotOriginX: number, ownerX: number): number {
+  let best = tierDef.emitters[0]?.offsetXFx ?? 0;
+  for (const em of tierDef.emitters) best = snapLaneOffset(shotOriginX, ownerX, best, em.offsetXFx ?? 0);
+  if (weaponId === 'wpn_seeker') {
+    best = snapLaneOffset(shotOriginX, ownerX, best, -SEEKER_WING_POD_OFFSET_X_FX);
+    best = snapLaneOffset(shotOriginX, ownerX, best, SEEKER_WING_POD_OFFSET_X_FX);
+  }
+  return shotOriginX - best;
+}
+
+/** Volley-center Y of `shot` (muzzle row; High-Agility Salvo staggers odd missiles 4 px aft). */
+function volleyCenterY(weaponId: WeaponId, shotOriginY: number, ownerY: number): number {
+  if (weaponId !== 'wpn_seeker') return shotOriginY;
+  return shotOriginY - snapLaneOffset(shotOriginY, ownerY, 0, -SALVO_STAGGER_Y_FX);
+}
+
+/**
+ * Overhaul boss-hit calibration (bps) for a boss-capable Overhaul shot striking boss part `e`:
+ * `T(mask) × E(0) / E(mask)`, where `E` is the owner handler's analytic per-volley boss expectation against
+ * this exact part. The volley's realized boss damage therefore lands on exactly `T(mask)` × what the bare tier
+ * realizes on the same part at the same distance — cone tightening, nozzle trades, sweeps, slugs, orbs and
+ * cadence never melt a boss past the declared share, and no card ever drops below the bare tier.
+ * `mask = 0` is exactly `BPS_ONE` (byte-identical v0.6 base). Cached per pilot for the static geometry.
+ */
+export function overhaulBossHitScaleBps(
+  tables: V07WeaponTables,
+  handler: WeaponBehaviorHandler,
+  p: V07PilotWeaponView,
+  shot: V07ShotSlotView,
+  e: EnemySlot,
+): number {
+  const mask = shot.upgradeMask;
+  if (mask === 0) return BPS_ONE;
+  const weaponDef = tables.weapons[shot.weaponId];
+  const tierDef = getWeaponTier(weaponDef, shot.weaponLevel);
+  const cx = volleyCenterX(tierDef, shot.weaponId, shot.originX, p.x);
+  const cy = volleyCenterY(shot.weaponId, shot.originY, p.y);
+  const entry = BOSS_SCALE_CACHE[p.pilot];
+  if (
+    entry.valid &&
+    entry.tables === tables &&
+    entry.weaponId === shot.weaponId &&
+    entry.level === shot.weaponLevel &&
+    entry.mask === mask &&
+    entry.cx === cx &&
+    entry.cy === cy &&
+    entry.tx === e.x &&
+    entry.ty === e.y &&
+    entry.tr === e.radiusFx
+  ) {
+    return entry.scaleBps;
+  }
+  BOSS_GEO.cx = cx;
+  BOSS_GEO.cy = cy;
+  BOSS_GEO.tx = e.x;
+  BOSS_GEO.ty = e.y;
+  BOSS_GEO.tr = e.radiusFx;
+  const target = overhaulBossTargetBps(tables, shot.weaponId, mask);
+  const e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO);
+  const e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO);
+  // Outside the bare tier's analytic reach (or an analytic near-miss) the honest multiplier applies as-is.
+  const scale = e0 <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * e0, e1), target * BOSS_HIT_SCALE_MAX_T_MULT);
+  entry.valid = true;
+  entry.tables = tables;
+  entry.weaponId = shot.weaponId;
+  entry.level = shot.weaponLevel;
+  entry.mask = mask;
+  entry.cx = cx;
+  entry.cy = cy;
+  entry.tx = e.x;
+  entry.ty = e.y;
+  entry.tr = e.radiusFx;
+  entry.scaleBps = scale;
+  return scale;
 }
 
 /* ------------------------------------------------------------------ */
@@ -648,6 +868,23 @@ export function flamerSweepOffsetAng(tierDef: WeaponTierDef, emitter: Projectile
 }
 
 /**
+ * Seeker steering authority under the volley plan: (`SEEKER_BASE_TURN_ANG` + Salvo bonus) scaled by the plan's
+ * missile speed (Detonator Payload's +20% speed carries a proportional +20% turn authority so the faster
+ * warhead flies the same arc instead of overshooting close targets). Exactly 22 for the bare tier.
+ */
+export function seekerTurnRateAng(volley: OverhaulVolleyState): number {
+  const turn = SEEKER_BASE_TURN_ANG + volley.turnRateBonusAng;
+  return volley.speedBps === BPS_ONE ? turn : divTrunc(turn * volley.speedBps + (BPS_ONE >> 1), BPS_ONE);
+}
+
+/** Seeker launch coast under the volley plan, shortened in proportion to the plan's missile speed (tighter lock). */
+export function seekerCoastTicks(volley: OverhaulVolleyState): number {
+  const coast = volley.coastTicks > 0 ? volley.coastTicks : SEEKER_LAUNCH_COAST_TICKS;
+  if (volley.speedBps === BPS_ONE) return coast;
+  return maxInt(1, divTrunc(coast * BPS_ONE + (volley.speedBps >> 1), maxInt(1, volley.speedBps)));
+}
+
+/**
  * Spawns every base tier emitter for `p` with the Overhaul plan applied (cone / speed / pierce / bounces /
  * nozzle-pair trade / flamer sweep / seeker coast) and tags each primary through `tag`. Returns the number
  * of primaries spawned.
@@ -664,17 +901,19 @@ export function emitTierVolley(
   const isSeeker = weaponId === 'wpn_seeker';
   const isFlamer = weaponId === 'wpn_flamer';
   const sunspear = (volley.flags & VOLLEY_FLAG.SPECIAL) !== 0 && volley.nozzlePairDelta < 0;
+  // Sunspear only trades an outer pair once the tier fields 5+ nozzle lanes (Lv >= 4); Lv 1–3 keep every nozzle.
+  const sunspearDrop = sunspear && p.weaponLevel >= SUNSPEAR_DROP_MIN_LEVEL;
   const lockForward = (volley.flags & VOLLEY_FLAG.LOCK_FORWARD) !== 0;
   const oversizedCore = (volley.flags & VOLLEY_FLAG.OVERSIZED_CORE) !== 0;
   const ordnanceBreaker = params.ordnanceBreaker || volley.ordnanceBreaker;
   const pierceBonus = params.extraPierce + volley.extraPierce;
-  const coastTicks = volley.coastTicks > 0 ? volley.coastTicks : SEEKER_LAUNCH_COAST_TICKS;
-  const turnRateAng = isSeeker ? SEEKER_BASE_TURN_ANG + volley.turnRateBonusAng : 0;
+  const coastTicks = seekerCoastTicks(volley);
+  const turnRateAng = isSeeker ? seekerTurnRateAng(volley) : 0;
   const salvoStagger = isSeeker && volley.turnRateBonusAng > 0;
 
   // Sunspear: drop the |delta| outermost nozzle pairs on the special volley.
   let skipMask = 0;
-  if (sunspear) {
+  if (sunspearDrop) {
     let dropped = 0;
     for (let i = tierDef.emitters.length - 1; i >= 0 && dropped < -volley.nozzlePairDelta; i--) {
       if ((tierDef.emitters[i]!.count) >= 2) {
@@ -691,7 +930,6 @@ export function emitTierVolley(
     const spreadAng = scaleBps(emitter.spreadAng, volley.coneBps);
     const speedFx = scaleBps(emitter.speedFx, volley.speedBps);
     const damageSub = scaleBps(emitter.damageSub, params.dmgBps);
-    const maxAgeTicks = maxInt(1, divTrunc(emitter.rangeFx, maxInt(1, speedFx)));
     const flamerSide = emitter.sweepSide ?? 0;
     const isCore = flamerSide === 0 && emitter.count === 1 && emitter.spreadAng === 0;
     const isSpecialCore = sunspear && isCore && emIdx === 0;
@@ -704,6 +942,8 @@ export function emitTierVolley(
       hardRangeCapFx = 0;
       pierce += SUNSPEAR_PIERCE;
     }
+    // Lane life follows the (Sunspear-extended) range so the full-screen jet really reaches the top edge.
+    const maxAgeTicks = maxInt(1, divTrunc(rangeFx, maxInt(1, speedFx)));
     if (isOversized) pierce += 1;
     const radiusFx = emitter.hitboxRadiusFx + (isOversized ? 512 : 0);
     const halfCount = emitter.count >> 1;
@@ -888,6 +1128,8 @@ export function plantOrRefreshAnchor(
   if (anchor === null) return null;
   anchor.shotBehavior = SHOT_BEHAVIOR.ANCHOR;
   anchor.anchorState = ANCHOR_STATE.PLANTED;
+  // N2 anchors pulse non-boss foes only: the generic shot-vs-enemy pass must never land them on boss parts.
+  anchor.isShrapnel = true;
   anchor.anchorTicksRemaining = ticks;
   anchor.anchorPulseInterval = pulseInterval;
   anchor.anchorPulseTimer = pulseInterval;

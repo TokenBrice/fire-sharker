@@ -343,6 +343,18 @@ export interface V07ShotEmitterContext {
   emitProc(p: V07PilotWeaponView, kind: string, xFx: number, yFx: number): void;
 }
 
+/**
+ * Static boss-part hit geometry handed to `WeaponBehaviorHandler.bossVolleyExpectation` (all Q24.8 Fx):
+ * the volley origin (`cx`, `cy`) and the struck part's center / radius. Module-level scratch, never retained.
+ */
+export interface BossHitGeometry {
+  cx: number;
+  cy: number;
+  tx: number;
+  ty: number;
+  tr: number;
+}
+
 /** Proc throttle keys shared by the handlers. */
 export const PROC_KEY = {
   CROWN_NOVA: 0,
@@ -396,6 +408,13 @@ export interface WeaponBehaviorHandler {
   onAnchorPulse(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView): void;
   /** Single movement owner for the pilot's N3 orbiters (called strictly once per tick). */
   stepOrbiters(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void;
+  /**
+   * Analytic expected boss-part SubHp per base volley interval (SubHp × bps, cadence-weighted) that `mask`'s
+   * volley geometry lands on the static target in `geo` (`mask = 0` = the bare tier). Every boss-capable
+   * projectile of the plan is modeled (cones, nozzle trades, sweeps, slugs, orbs, ramps); the Overhaul boss
+   * calibration (`overhaulBossHitScaleBps`) scales each Overhaul boss hit by `T(mask) × E(0) / E(mask)`.
+   */
+  bossVolleyExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, level: WeaponLevel, mask: number, geo: BossHitGeometry): number;
 }
 
 /* ------------------------------------------------------------------ */

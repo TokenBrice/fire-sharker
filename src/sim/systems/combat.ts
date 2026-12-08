@@ -100,6 +100,7 @@ import {
   applyOverhaulBossBudget,
   bossBudgetSubPerWindow,
   isShotActivated,
+  overhaulBossHitScaleBps,
   pushHitUidRing,
   shotIgnoresFalloff,
   type V07ShotEmitterContext,
@@ -1736,10 +1737,14 @@ function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): v
   }
 }
 
-/** Range falloff: full damage within `nearFx`, linearly down to `farBps` at `farFx` (RICOCHET >= 2 darts ignore it). */
-function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentRegistry): number {
+/**
+ * Range falloff: full damage within `nearFx`, linearly down to `farBps` at `farFx`. RICOCHET >= 2 darts ignore it
+ * against non-boss foes only; boss parts always take the tier falloff (Wide Sweep's boss share is delivered by
+ * the honest Overhaul boss calibration instead of a distance-dependent falloff exemption).
+ */
+function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentRegistry, vsBossPart: boolean): number {
   const v = s as V07ShotSlotView;
-  if (shotIgnoresFalloff(v)) return damageSub;
+  if (!vsBossPart && shotIgnoresFalloff(v)) return damageSub;
   const dy = absInt(s.originY - s.y);
   const falloff = registry.weapons[s.weaponId].falloff;
   const span = falloff.farFx - falloff.nearFx;
@@ -1806,7 +1811,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       }
 
       const wasAlive = e.hpSub > 0;
-      let dmg = applyFalloff(shot.damageSub, shot, registry);
+      let dmg = applyFalloff(shot.damageSub, shot, registry, e.bossPartId !== null);
 
       let armored = false;
       const coreDmg = armoredCoreDamage(world, e, dmg, registry);
@@ -1822,6 +1827,8 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       // Stop pierce on any boss part so innate pierce shreds waves without double-hitting stacked turrets.
       if (e.bossPartId !== null) {
         shot.pierceRemaining = 0;
+        // Overhaul boss calibration: the volley realizes exactly T(mask) × the bare tier on this part (mask 0 = ×1).
+        if (shot.upgradeMask !== 0) dmg = scaleBps(dmg, overhaulBossHitScaleBps(registry, handler, shooter, shot, e));
         dmg = applyBossBudget(world, registry, shooter, dmg);
         if (dmg <= 0) {
           // Rail exhausted: the impact lands as a 0-damage clink without consuming the target for later ticks.

@@ -11,7 +11,8 @@
  *         white-hot beam, ≤120 px bonus) → III Dragon Breath (every 5 s locks all tendrils forward for 1.2 s).
  */
 import type { ProjectileEmitterDef, WeaponTierDef } from '@content/types';
-import { absInt, divTrunc, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { BPS_ONE } from '@sim/constants';
+import { absInt, divTrunc, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import type { EnemySlot } from '@sim/state/pools';
 import {
   FUSE_MODE,
@@ -21,6 +22,7 @@ import {
   VOLLEY_FLAG,
   cardParams,
   resetOverhaulVolley,
+  type BossHitGeometry,
   type OverhaulVolleyState,
   type V07FireParams,
   type V07PilotWeaponView,
@@ -36,10 +38,13 @@ import {
   emitTierVolley,
   ensureOrbiters,
   flamerSweepOffsetAng,
+  laneCenterReachFx,
+  laneHitsTarget,
   normalizedBonusDamageSub,
   plantOrRefreshAnchor,
   spawnShotAt,
   spawnSplitChildren,
+  sweepLaneHitBps,
   syncOrStepPilotOrbiters,
   tagFuse,
   triggerFusePayload,
@@ -77,14 +82,49 @@ const DRAGON_LANCE_CLOSE_BPS = 2_000;
 /** Dragon Breath: every 5 s (100 volleys at cd 3) all tendrils lock forward for 1.2 s (24 volleys). */
 const DRAGON_BREATH_PERIOD_VOLLEYS = 100;
 const DRAGON_BREATH_LOCK_VOLLEYS = 24;
-/** Supernova / Solar Flare orb cadence and split share. */
+/** Supernova / Solar Flare default orb cadence (card `everyNth`) and the non-boss split share. */
 const SUPERNOVA_EVERY_NTH = 8;
 const SOLAR_EVERY_NTH = 6;
 const SUPERNOVA_SPLIT_CHILD_BPS = 5_000;
+/** Oversized Supernova / Solar orb width bonus on the core lanes (mirrors `emitTierVolley`). */
+const OVERSIZED_CORE_RADIUS_BONUS_FX = 512;
 const ANGLE_UP = 768;
 
 function flamerParams(tables: V07WeaponTables, family: number, rank: number) {
   return cardParams(tables, 'wpn_flamer', family, rank);
+}
+
+function supernovaEveryNth(tables: V07WeaponTables): number {
+  return maxInt(1, flamerParams(tables, FAMILY_NOVA, 2).everyNth ?? SUPERNOVA_EVERY_NTH);
+}
+
+function solarEveryNth(tables: V07WeaponTables): number {
+  return maxInt(1, flamerParams(tables, FAMILY_NOVA, 3).everyNth ?? SOLAR_EVERY_NTH);
+}
+
+/** Fraction (bps) of volleys that fire the oversized Supernova / Solar orb for the owned NOVA rank. */
+function oversizedVolleyBps(tables: V07WeaponTables, rankNova: number): number {
+  if (rankNova < 2) return 0;
+  const nova = supernovaEveryNth(tables);
+  const solar = rankNova >= 3 ? solarEveryNth(tables) : 1;
+  const cycle = nova * solar;
+  let count = 0;
+  for (let v = 1; v <= cycle; v++) {
+    if (v % nova === 0 || (rankNova >= 3 && v % solar === 0)) count += 1;
+  }
+  return divTrunc(count * BPS_ONE, cycle);
+}
+
+/**
+ * Muzzle travel of a vertical core lane on the tick it first touches the target: the first whole-tick step
+ * (`k × speed`, k ≥ 1) reaching the circle-contact point (what Dragon Lance's ≤120 px check reads at impact).
+ */
+function coreHitTravelFx(x0: number, speedFx: number, radiusFx: number, geo: BossHitGeometry): number {
+  const r = radiusFx + geo.tr;
+  const lat = absInt(geo.tx - x0);
+  const contact = geo.cy - geo.ty - intSqrt(maxInt(0, r * r - lat * lat));
+  const speed = maxInt(1, speedFx);
+  return maxInt(1, divTrunc(contact + speed - 1, speed)) * speed;
 }
 
 function tierHasSweepEmitters(tierDef: WeaponTierDef): boolean {
@@ -159,8 +199,8 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
       volley.sweepPeriodTicks = prm.periodTicks ?? 100;
       volley.sweepArcBonusAng = prm.sweepArcBonusAng ?? 28;
     }
-    if (volley.rank1 >= 2 && volley.volleyOrdinal % SUPERNOVA_EVERY_NTH === 0) volley.flags |= VOLLEY_FLAG.SPECIAL;
-    if (volley.rank1 >= 3 && volley.volleyOrdinal % SOLAR_EVERY_NTH === 0) volley.flags |= VOLLEY_FLAG.SOLAR;
+    if (volley.rank1 >= 2 && volley.volleyOrdinal % supernovaEveryNth(tables) === 0) volley.flags |= VOLLEY_FLAG.SPECIAL;
+    if (volley.rank1 >= 3 && volley.volleyOrdinal % solarEveryNth(tables) === 0) volley.flags |= VOLLEY_FLAG.SOLAR;
     if ((volley.flags & (VOLLEY_FLAG.SPECIAL | VOLLEY_FLAG.SOLAR)) !== 0) volley.flags |= VOLLEY_FLAG.OVERSIZED_CORE;
     if (volley.rank2 >= 3 && volley.volleyOrdinal % DRAGON_BREATH_PERIOD_VOLLEYS < DRAGON_BREATH_LOCK_VOLLEYS) {
       volley.flags |= VOLLEY_FLAG.LOCK_FORWARD;
@@ -229,8 +269,9 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
   onFuseTrigger(ctx, p, shot) {
     if (shot.genDepth > 0 || shot.fusePayloadKind !== FUSE_PAYLOAD.SPLIT) return true;
     const novaPrm = flamerParams(ctx.tables, FAMILY_NOVA, 2);
-    // Supernova Crown: 4-way split; children are clamped on-screen so the ring never leaves the field.
-    spawnSplitChildren(ctx, p, shot, novaPrm.childCount ?? 4, novaPrm.childSpreadAng ?? 256, SUPERNOVA_SPLIT_CHILD_BPS, true, false);
+    // Supernova Crown: 4-way non-boss crowd-clear shards (0 boss-part damage, like every N1 split child);
+    // children are clamped on-screen so the ring never leaves the field.
+    spawnSplitChildren(ctx, p, shot, novaPrm.childCount ?? 4, novaPrm.childSpreadAng ?? 256, SUPERNOVA_SPLIT_CHILD_BPS, false, false);
     for (const s of ctx.world.pools.playerShots) {
       const child = s as V07ShotSlotView;
       if (child.active && child.pilot === p.pilot && child.genDepth === 1 && child.spawnedTick === ctx.world.tick) child.y = clampAnchorY(child.y);
@@ -242,7 +283,10 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
       const anchor = plantOrRefreshAnchor(ctx, p, shot.x, clampAnchorY(shot.y), shot.anchorTicksRemaining, shot.anchorRadiusFx, shot.anchorPulseInterval, scaleBps(shot.damageSub, SPLASH_DAMAGE_BPS), minInt(solarPrm.anchorCap ?? 4, 4), solarPrm.mergeRadiusFx ?? 4_096);
       if (anchor !== null) ctx.emitProc(p, 'solar_flare', anchor.x, anchor.y);
     }
-    return false;
+    // The oversized core orb keeps flying after its 22t timer burst (like FLAK II/III pellets) and still
+    // hits boss parts normally, so a far boss never loses the primary hit; an impact burst is consumed by
+    // the regular boss pierce stop.
+    return true;
   },
 
   onAnchorPulse() {
@@ -251,5 +295,50 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
 
   stepOrbiters(ctx, p) {
     syncOrStepPilotOrbiters(ctx, p, onFireRingHit);
+  },
+
+  bossVolleyExpectation(tables, tierDef, _level, mask, geo: BossHitGeometry) {
+    // Hydra darts, Scorch burns, Fire-Ring orbiters, Crown Nova splash, Supernova shards and Solar anchors are
+    // non-boss; boss geometry = core lanes (Dragon width, oversized orb volleys, Dragon Lance ≤120 px bonus),
+    // the triangle-wave flank sweeps (Hydra arc bonus, Dragon Breath forward lock) and the Lv 1–2 Hydra pair.
+    const rankHydra = ownedRank(mask, FAMILY_HYDRA);
+    const rankNova = ownedRank(mask, FAMILY_NOVA);
+    const rankDragon = ownedRank(mask, FAMILY_DRAGON);
+    const sweep = tierHasSweepEmitters(tierDef);
+    const arcBonus = rankHydra >= 1 && sweep ? (flamerParams(tables, FAMILY_HYDRA, 1).sweepArcBonusAng ?? 28) : 0;
+    const widthBonus = rankDragon >= 2 ? DRAGON_LANCE_WIDTH_BONUS_FX : 0;
+    const oversizedW = oversizedVolleyBps(tables, rankNova);
+    const lockW = rankDragon >= 3 ? divTrunc(DRAGON_BREATH_LOCK_VOLLEYS * BPS_ONE, DRAGON_BREATH_PERIOD_VOLLEYS) : 0;
+    let e = 0;
+    for (const em of tierDef.emitters) {
+      const side = em.sweepSide ?? 0;
+      const x0 = geo.cx + (em.offsetXFx ?? 0);
+      if (side === 0) {
+        const radius = em.hitboxRadiusFx + widthBonus;
+        const hitNormal = laneHitsTarget(x0, geo.cy, ANGLE_UP, radius, laneCenterReachFx(em.rangeFx, em.speedFx, 0, radius), geo);
+        const bigRadius = radius + OVERSIZED_CORE_RADIUS_BONUS_FX;
+        const hitOversized = oversizedW > 0 ? laneHitsTarget(x0, geo.cy, ANGLE_UP, bigRadius, laneCenterReachFx(em.rangeFx, em.speedFx, 0, bigRadius), geo) : hitNormal;
+        const w = (hitNormal ? BPS_ONE - oversizedW : 0) + (hitOversized ? oversizedW : 0);
+        let dmg = em.damageSub * em.count;
+        if (rankDragon >= 2 && em.shotClass === 1 && hitNormal && coreHitTravelFx(x0, em.speedFx, radius, geo) <= DRAGON_LANCE_CLOSE_RANGE_FX) {
+          dmg = scaleBps(dmg, BPS_ONE + DRAGON_LANCE_CLOSE_BPS);
+        }
+        e += dmg * w;
+      } else {
+        const a0 = em.sweepStartAng ?? 22;
+        const a1 = (em.sweepEndAng ?? 171) + arcBonus;
+        const reach = laneCenterReachFx(em.rangeFx, em.speedFx, 0, em.hitboxRadiusFx);
+        const sweepBps = sweepLaneHitBps(x0, geo.cy, side, a0, a1, em.hitboxRadiusFx, reach, geo);
+        const lockHit = lockW > 0 && laneHitsTarget(x0, geo.cy, ANGLE_UP, em.hitboxRadiusFx, reach, geo);
+        e += em.damageSub * (scaleBps(sweepBps, BPS_ONE - lockW) + (lockHit ? lockW : 0));
+      }
+    }
+    if (rankHydra >= 1 && !sweep) {
+      for (let side = -1; side <= 1; side += 2) {
+        const w = sweepLaneHitBps(geo.cx + side * 2_048, geo.cy, side, HYDRA_FALLBACK_START_ANG, HYDRA_FALLBACK_END_ANG, HYDRA_FALLBACK_RADIUS_FX, laneCenterReachFx(HYDRA_FALLBACK_RANGE_FX, HYDRA_FALLBACK_SPEED_FX, 0, HYDRA_FALLBACK_RADIUS_FX), geo);
+        e += HYDRA_FALLBACK_DAMAGE_SUB * w;
+      }
+    }
+    return e;
   },
 };

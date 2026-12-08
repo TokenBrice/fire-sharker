@@ -41,6 +41,8 @@ import {
   SHOT_BEHAVIOR,
   WEAPON_BEHAVIORS,
   seekerInstantRelock,
+  seekerSteerSpeedFx,
+  seekerTerminalSnapAng,
   stepPilotOverhaulShots,
   type V07ShotEmitterContext,
   type V07ShotSlotView,
@@ -333,9 +335,6 @@ function findEligibleSeekerByUid(world: WorldState, uid: number, allowBoss: bool
   return null;
 }
 
-/** Terminal snap: +12 Ang/t steering once a missile is 16t old. */
-const SEEKER_TERMINAL_SNAP_AGE = 16;
-const SEEKER_TERMINAL_SNAP_TURN_ANG = 12;
 const SEEKER_RETARGET_TICKS = 4;
 /** Wall-bank margin for RICOCHET wall reflection (4 px). */
 const WALL_BANK_MARGIN_FX = 1_024;
@@ -373,7 +372,9 @@ function stepHomingAndRicochetShots(world: WorldState): void {
     const allowBoss = !shot.isShrapnel;
 
     let target = findEligibleSeekerByUid(world, shot.homingTargetUid, allowBoss);
-    const needRetarget = shot.retargetTimerTicks <= 0 || (instantRelock && target === null);
+    // MACROSS instant relock fires only when a held lock is lost (target killed / left the field); a missile that
+    // never locked still flies its launch coast, so stationary boss parts see the bare-tier arc.
+    const needRetarget = shot.retargetTimerTicks <= 0 || (instantRelock && target === null && shot.homingTargetUid >= 0);
     if (needRetarget) {
       shot.retargetTimerTicks = SEEKER_RETARGET_TICKS;
       if (target === null) {
@@ -388,11 +389,12 @@ function stepHomingAndRicochetShots(world: WorldState): void {
     const desiredAng = fxAtan2(target.y - shot.y, target.x - shot.x) & ANGLE_MASK;
     let diff = (desiredAng - shot.angleAng) & ANGLE_MASK;
     if (diff >= 512) diff -= 1024;
-    const terminalSnap = shot.ageTicks >= SEEKER_TERMINAL_SNAP_AGE ? SEEKER_TERMINAL_SNAP_TURN_ANG : 0;
+    // Bare tier: flat +12 from age 16; Overhaul tier missiles escalate it (no endless orbits) — see `seekerTerminalSnapAng`.
+    const terminalSnap = seekerTerminalSnapAng(shot.genDepth === 0 && !shot.isShrapnel ? shot.upgradeMask : 0, shot.ageTicks);
     const effectiveTurnRate = shot.turnRateAng + terminalSnap;
     const step = clampInt(diff, -effectiveTurnRate, effectiveTurnRate);
     shot.angleAng = (shot.angleAng + step) & ANGLE_MASK;
-    const speedFx = maxInt(absInt(shot.vx), absInt(shot.vy));
+    const speedFx = seekerSteerSpeedFx(shot.upgradeMask, shot.vx, shot.vy);
     shot.vx = fxMul(fxCos(shot.angleAng), speedFx);
     shot.vy = fxMul(fxSin(shot.angleAng), speedFx);
   }

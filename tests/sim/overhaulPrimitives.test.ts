@@ -663,7 +663,7 @@ const FLAK1_MASK = 1 << upgradeBit(0, 1);
     expect(liveShots(world).filter((s) => s.genDepth === 1)).toHaveLength(3);
   });
 
-  it('MIRV cap 32: with the per-pilot split pool full the missile flies through unsplit; otherwise 3 homing children', () => {
+  it('MIRV cap 32: with the per-pilot split pool full the missile flies through unsplit; otherwise 3 non-boss homing children', () => {
     const mask = 1 << upgradeBit(0, 3);
     const { world, p, ctx } = makeWorld('wpn_seeker', 3, mask);
     const handler = WEAPON_BEHAVIORS.wpn_seeker;
@@ -689,7 +689,8 @@ const FLAK1_MASK = 1 << upgradeBit(0, 1);
     expect(missile.fuseMode).toBe(FUSE_MODE.NONE);
     expect(foe.hpSub).toBe(1_000_000);
 
-    // Free the pool, re-arm the fuse: now it splits into 3 boss-capable homing children.
+    // Free the pool, re-arm the fuse: now it splits into 3 non-boss homing children (MIRV's boss share rides the
+    // calibrated tier missile).
     for (const s of liveShots(world)) if (s.genDepth === 1) s.active = false;
     tagFuse(missile, FUSE_MODE.PROXY, FUSE_PAYLOAD.SPLIT, 8_192, 0);
     expect(stepFuseShot(ctx, p, missile, handler)).toBe(true);
@@ -697,7 +698,7 @@ const FLAK1_MASK = 1 << upgradeBit(0, 1);
     const children = liveShots(world).filter((s) => s.genDepth === 1);
     expect(children).toHaveLength(3);
     for (const c of children) {
-      expect(c.isShrapnel).toBe(false);
+      expect(c.isShrapnel).toBe(true);
       expect(c.turnRateAng).toBe(missile.turnRateAng);
       expect(c.fusePayloadKind).toBe(FUSE_PAYLOAD.SPLIT);
       expect(c.fuseMode).toBe(FUSE_MODE.NONE);
