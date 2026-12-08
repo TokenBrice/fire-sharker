@@ -1,3 +1,9 @@
+// v0.7: the canonical persistence layer is `./storageV4` (`ProfileSaveV4` + `RunCheckpointV4`),
+// re-exported below alongside the temporary V1–V3 exports that Wave 3.3 deletes. Same-named V1–V3
+// declarations in this file (e.g. `RUN_CHECKPOINT_KEY`) shadow the V4 ones for legacy importers;
+// v0.7 code imports `@platform/storageV4` directly.
+export * from './storageV4';
+
 // Fire Sharker v1.0 — Transactional persistence with single-transaction atomic commits,
 // durable `ownerRunId` checkpoint locking, one-shot V1->V2 migration + backup, and
 // read-modify-write Hangar mutations.

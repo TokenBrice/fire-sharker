@@ -1,6 +1,6 @@
-// Fire Sharker v0.6 — pure, deterministic 5-weapon 6-level pattern mini-emitter for `ShotPatternPreview`.
+// Fire Sharker v0.7 — pure, deterministic 5-weapon 6-level pattern mini-emitter for `ShotPatternPreview`.
 //
-// Reads the REAL `WEAPONS` / `EVOLUTIONS` tables and reuses the sim's integer angle LUTs + `fanOffset`,
+// Reads the REAL `WEAPONS` table (+ the run's Overhaul `upgradeMask`, via `WEAPON_UPGRADES` params) and reuses the sim's integer angle LUTs + `fanOffset`,
 // so the preview geometry matches the shipped v0.6 emitters (authentic full-fan patterns, zero FOCUS narrowing):
 //   - wpn_spread : Flattened full-fan ballistic storm (equal power across every lane; point-blank bosses for full-fan burst)
 //   - wpn_flame  : Cobalt Shark Plasma Torch with per-tier growing hard range wall (170 -> 260 px)
@@ -11,14 +11,13 @@
 // Zero DOM, zero React — unit-tested for reach & kinematic parity across all 5 weapons & 6 levels.
 import {
   getWeaponTier,
-  type EvolutionBehaviorDef,
-  type EvolutionId,
   type ProjectileEmitterDef,
   type WeaponId,
   type WeaponLevel,
   type WeaponTierDef,
 } from '@content/types';
-import { EVOLUTIONS, WEAPONS } from '@content/weapons';
+import { WEAPONS } from '@content/weapons';
+import { UPGRADE_MASK_ALL, upgradeForBit } from '@content/weaponUpgrades';
 import {
   FX_SCALE,
   MAX_WEAPON_LEVEL,
@@ -28,8 +27,43 @@ import {
   SHARK_FIRE_MAX_EDGE_FX,
 } from '@sim/constants';
 import { ANGLE_UP, divTrunc, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
-import { remapFlamerSweepTick } from '@sim/state/world';
-export { remapFlamerSweepTick };
+
+/**
+ * Deterministic integer remap of a Fire Shark Flamer sweep tick across a period change (e.g. Lv 3
+ * `120` → Lv 4 `150`) preserving normalized phase + sweep direction. Mirrors the v0.6 sim helper
+ * (the v0.7 sim no longer exports it; the preview keeps its own copy).
+ */
+export function remapFlamerSweepTick(tick: number, prevPeriod: number, nextPeriod: number): number {
+  if (prevPeriod <= 0 || nextPeriod <= 0 || prevPeriod === nextPeriod) return tick;
+  const prevPhase = ((tick % prevPeriod) + prevPeriod) % prevPeriod;
+  return divTrunc(prevPhase * nextPeriod + (prevPeriod >> 1), prevPeriod) % nextPeriod;
+}
+
+/** Preview-only on-hit flourishes derived from owned Overhaul cards (visual approximation). */
+export type PreviewBehavior =
+  | { readonly kind: 'burn' }
+  | { readonly kind: 'splash' }
+  | { readonly kind: 'arc' }
+  | { readonly kind: 'shrapnel'; readonly count: number; readonly spreadAng: number }
+  | { readonly kind: 'pierce'; readonly extraTargets: number };
+
+/** Map an Overhaul `upgradeMask` (bits 0..8) to preview on-hit behaviours for `weaponId`. */
+export function previewBehaviorsForMask(weaponId: WeaponId, upgradeMask: number): readonly PreviewBehavior[] {
+  const out: PreviewBehavior[] = [];
+  const mask = upgradeMask & UPGRADE_MASK_ALL;
+  for (let bit = 0; bit < 9; bit++) {
+    if ((mask & (1 << bit)) === 0) continue;
+    const def = upgradeForBit(weaponId, bit);
+    if (def === null) continue;
+    const prm = def.params;
+    if ((prm.pierceBonus ?? 0) > 0) out.push({ kind: 'pierce', extraTargets: prm.pierceBonus ?? 0 });
+    if ((prm.burnDpsSub ?? 0) > 0) out.push({ kind: 'burn' });
+    if ((prm.splashRadiusFx ?? 0) > 0) out.push({ kind: 'splash' });
+    if ((prm.arcHops ?? 0) > 0) out.push({ kind: 'arc' });
+    if ((prm.childCount ?? 0) > 0) out.push({ kind: 'shrapnel', count: Math.min(5, prm.childCount ?? 0), spreadAng: prm.childSpreadAng ?? 24 });
+  }
+  return out;
+}
 
 export type PreviewLevel = WeaponLevel;
 export const PREVIEW_LEVELS: readonly PreviewLevel[] = [1, 2, 3, 4, 5, 6];
@@ -328,7 +362,8 @@ export interface PreviewTarget {
 export interface PatternSimConfig {
   readonly weaponId: WeaponId;
   readonly level: number;
-  readonly evolutionId?: EvolutionId | null;
+  /** Owned Overhaul bits (`0..0x1ff`); drives preview-only on-hit flourishes. */
+  readonly upgradeMask?: number;
   /** Optional starting sweep tick for `wpn_flamer` so tier rebuilds preserve continuous triangle-wave phase. */
   readonly initialFlamerTick?: number;
 }
@@ -383,7 +418,7 @@ export class PatternSim {
   private readonly tier: WeaponTierDef;
   private readonly emitters: readonly ProjectileEmitterDef[];
   private readonly cooldown: number;
-  private readonly behaviors: readonly EvolutionBehaviorDef[];
+  private readonly behaviors: readonly PreviewBehavior[];
   private readonly extraPierce: number;
 
   /** Current monotonic Fire Shark Flamer sweep tick (advances by `cooldown` per volley). */
@@ -399,8 +434,7 @@ export class PatternSim {
     this.emitters = this.tier.emitters;
     this.cooldown = Math.max(1, this.tier.cooldownTicks);
     this._flamerTick = cfg.weaponId === 'wpn_flamer' && cfg.initialFlamerTick !== undefined ? cfg.initialFlamerTick : 0;
-    const evo = cfg.evolutionId ? EVOLUTIONS[cfg.evolutionId] : null;
-    this.behaviors = evo && evo.baseWeaponId === cfg.weaponId ? evo.behaviors : [];
+    this.behaviors = previewBehaviorsForMask(cfg.weaponId, cfg.upgradeMask ?? 0);
     let extra = 0;
     for (const b of this.behaviors) if (b.kind === 'pierce') extra += b.extraTargets;
     this.extraPierce = extra;
@@ -624,7 +658,6 @@ export class PatternSim {
           }
           break;
         case 'pierce':
-        case 'ordnance_breaker':
           break;
       }
     }

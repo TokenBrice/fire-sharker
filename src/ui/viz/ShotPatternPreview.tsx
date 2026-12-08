@@ -1,6 +1,6 @@
-// Fire Sharker v0.5 — live 5-weapon 6-level firing-pattern preview (integer-scaled Canvas2D, 90×120 logical px).
+// Fire Sharker v0.7 — live 5-weapon 6-level firing-pattern preview (integer-scaled Canvas2D, 90×120 logical px).
 //
-// Draws the player silhouette, live projectiles from the real 6-tier emitter tables:
+// Draws the weapon-bound plane's `PLANE_HULLS` scanline mini-silhouette (true scale), live projectiles from the real 6-tier emitter tables:
 //   - wpn_spread : 3-class cyan ballistic storm (Heavy Spears, rotated Razor Chevrons, Horizon Crescents)
 //   - wpn_flame  : Cobalt Shark Plasma Torch + solar-gold sear crest + growing dashed hard-cap range wall (170 -> 260 px)
 //   - wpn_beam   : Monumental emerald hollow-rail super-cannon (6 -> 20 px core + flanking prism rails)
@@ -12,8 +12,9 @@
 // • `autoMorph` + `ambientCycle`: smoothly climbs Lv 1 -> Lv 6 MAX (with subtle tier-up ring flash on Lv N -> N+1).
 // • `showLevelPills`: compact pointer-only `1..6` toggles (tabIndex −1, outside spatial nav).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { EvolutionId, WeaponId } from '@content/types';
-import { STRINGS_EN } from '@content/strings.en';
+import type { WeaponId } from '@content/types';
+import { rasterizePlaneMask } from '@content/planeHulls';
+import { WEAPON_PLANES } from '@content/weaponPlanes';
 import { MAX_WEAPON_LEVEL } from '@sim/constants';
 import {
   PREVIEW_DIV,
@@ -35,14 +36,16 @@ import { cx } from '../kit';
 export interface PatternRef {
   readonly weaponId: WeaponId;
   readonly level: number;
-  readonly evolutionId?: EvolutionId | null;
+  /** Owned Overhaul bits (`0..0x1ff`) — preview-only on-hit flourishes. */
+  readonly upgradeMask?: number;
 }
 
 export interface ShotPatternPreviewProps {
   readonly weaponId: WeaponId;
   readonly level: number;
-  readonly evolutionId?: EvolutionId | null;
-  /** Grey ghost of another weapon / evolution / level for side-by-side comparison. */
+  /** Owned Overhaul bits (`0..0x1ff`) — preview-only on-hit flourishes. */
+  readonly upgradeMask?: number;
+  /** Grey ghost of another weapon / build / level for side-by-side comparison. */
   readonly compare?: PatternRef | null;
   /** Card is focused / hovered (drives faster `autoMorph` cadence). */
   readonly active?: boolean;
@@ -105,7 +108,7 @@ function makeSim(
   return new PatternSim({
     weaponId: ref.weaponId,
     level: ref.level,
-    evolutionId: ref.evolutionId ?? null,
+    upgradeMask: ref.upgradeMask ?? 0,
     ...(initialFlamerTick !== undefined ? { initialFlamerTick } : {}),
   }).advance(PREWARM_TICKS);
 }
@@ -496,9 +499,67 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   }
 }
 
+/** 2× atlas px per preview px (`2` per logical px × `PREVIEW_DIV`). */
+const MINI_DIV = 2 * PREVIEW_DIV;
+/** Coverage threshold (of `MINI_DIV²` samples) for a mini-silhouette pixel. */
+const MINI_MIN_COVER = 10;
+
+export interface MiniSilhouette {
+  readonly w: number;
+  readonly h: number;
+  /** `[row, x0, x1)` scanline spans in preview px, relative to the top-left of the `w × h` box. */
+  readonly spans: readonly (readonly [number, number, number])[];
+}
+
+const miniCache = new Map<WeaponId, MiniSilhouette>();
+
+/** True-scale preview silhouette of a weapon-bound plane, box-downsampled from the 2× `PLANE_HULLS` mask. */
+export function planeMiniSilhouette(weaponId: WeaponId): MiniSilhouette {
+  const hit = miniCache.get(weaponId);
+  if (hit) return hit;
+  const mask = rasterizePlaneMask(weaponId);
+  const w = Math.ceil(mask.w / MINI_DIV);
+  const h = Math.ceil(mask.h / MINI_DIV);
+  // Centre the downsample grid on the sprite (hitbox) centre.
+  const ox = Math.floor((w * MINI_DIV - mask.w) / 2);
+  const oy = Math.floor((h * MINI_DIV - mask.h) / 2);
+  const spans: (readonly [number, number, number])[] = [];
+  for (let j = 0; j < h; j++) {
+    let start = -1;
+    for (let i = 0; i <= w; i++) {
+      let on = false;
+      if (i < w) {
+        let cover = 0;
+        for (let dy = 0; dy < MINI_DIV; dy++) {
+          const my = j * MINI_DIV + dy - oy;
+          if (my < 0 || my >= mask.h) continue;
+          for (let dx = 0; dx < MINI_DIV; dx++) {
+            const mx = i * MINI_DIV + dx - ox;
+            if (mx >= 0 && mx < mask.w && mask.data[my * mask.w + mx] === 1) cover++;
+          }
+        }
+        on = cover >= MINI_MIN_COVER;
+      }
+      if (on && start < 0) start = i;
+      else if (!on && start >= 0) {
+        spans.push([j, start, i]);
+        start = -1;
+      }
+    }
+  }
+  const out: MiniSilhouette = { w, h, spans };
+  miniCache.set(weaponId, out);
+  return out;
+}
+
 function drawShip(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   const x = L(PREVIEW_PLAYER_X);
   const y = L(PREVIEW_PLAYER_Y);
+  const mini = planeMiniSilhouette(sim.weaponId);
+  const left = x - (mini.w >> 1);
+  const top = y - (mini.h >> 1);
+  ctx.fillStyle = '#c9d6e3';
+  for (const [row, x0, x1] of mini.spans) ctx.fillRect(left + x0, top + row, x1 - x0, 1);
   // Lv 4-6 Fire Shark Flamer: twin glowing wingtip ignition bulbs
   if (sim.weaponId === 'wpn_flamer' && sim.level >= 4) {
     const pulse = (sim.tick >> 2) & 1;
@@ -514,13 +575,8 @@ function drawShip(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
       ctx.fillRect(x + 4, y, 1, 1);
     }
   }
-  ctx.fillStyle = '#c9d6e3';
-  ctx.fillRect(x, y - 3, 1, 7); // fuselage
-  ctx.fillRect(x - 1, y - 1, 3, 4);
-  ctx.fillRect(x - 3, y + 1, 7, 2); // wings
-  ctx.fillRect(x - 2, y + 4, 5, 1); // tail
   ctx.fillStyle = '#e03c3c';
-  ctx.fillRect(x, y - 1, 1, 2); // canopy
+  ctx.fillRect(x, y, 1, 1); // hitbox core
 }
 
 function drawTierFlash(ctx: CanvasRenderingContext2D, sim: PatternSim, flashTicks: number): void {
@@ -629,9 +685,9 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
 
   const baseLevel = Math.max(1, Math.min(MAX_WEAPON_LEVEL, Math.floor(p.level))) as PreviewLevel;
   const level: PreviewLevel = pinned ?? morph ?? baseLevel;
-  const evolutionId = p.evolutionId ?? null;
+  const upgradeMask = p.upgradeMask ?? 0;
   const compare = p.compare ?? null;
-  const compareKey = compare ? `${compare.weaponId}:${compare.level}:${compare.evolutionId ?? ''}` : '';
+  const compareKey = compare ? `${compare.weaponId}:${compare.level}:${compare.upgradeMask ?? 0}` : '';
   const staticMode = shouldRenderStaticPreview(p.reducedFlash);
 
   // Auto-morph / ambient cycle Lv 1 <-> Lv 6 (paused when pinned or static/reducedFlash).
@@ -698,7 +754,7 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
     onLevelChange?.(level);
   }, [level, onLevelChange]);
 
-  const ref = useMemo<PatternRef>(() => ({ weaponId: p.weaponId, level, evolutionId }), [p.weaponId, level, evolutionId]);
+  const ref = useMemo<PatternRef>(() => ({ weaponId: p.weaponId, level, upgradeMask }), [p.weaponId, level, upgradeMask]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- compareKey captures `compare` structurally
   const ghostRef = useMemo<PatternRef | null>(() => compare, [compareKey]);
 
@@ -767,7 +823,7 @@ export function ShotPatternPreview(p: ShotPatternPreviewProps) {
 
   const reach = useMemo(() => weaponReach(p.weaponId, level), [p.weaponId, level]);
   const topPct = (Math.max(0, PREVIEW_PLAYER_Y - reach.px) * 100) / (PREVIEW_H * PREVIEW_DIV);
-  const name = STRINGS_EN.weapons[p.weaponId].name;
+  const name = WEAPON_PLANES[p.weaponId].displayName;
   const isMax = level >= MAX_WEAPON_LEVEL;
 
   return (

@@ -2315,3 +2315,251 @@
   .fs-root *::before,
   .fs-root *::after { animation: none !important; }
 }
+
+/* ==========================================================================
+   v0.7 — HUD build rows · Debrief high scores · Flight Deck
+   (every font ≥ 11 px; 1280×720 → frame 696 px, rows ≤ 638 px, zero scroll)
+   ========================================================================== */
+
+.fs-hud-overhauls,
+.fs-hud-modules { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
+.fs-root .fs-overhaul-pill { font-size: 11px; padding: 1px 5px; letter-spacing: 0.04em; }
+.fs-root .fs-overhaul-pill.is-capstone { box-shadow: inset 0 0 0 1px #000; }
+.fs-p-bar { min-width: 0; }
+.fs-p-bar.is-fresh { filter: brightness(1.25); }
+.fs-build-chips li.is-empty { opacity: 0.45; }
+
+.fs-debrief-highscores {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 1px;
+  font: 700 11px/1.35 var(--font-mono);
+  color: var(--ink-dim);
+}
+.fs-debrief-highscores li { display: flex; gap: 6px; align-items: baseline; padding: 0 4px; }
+.fs-debrief-highscores li b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.fs-debrief-highscores li em { font-style: normal; color: var(--cyan); }
+.fs-debrief-highscores li small { font-size: 11px; margin-left: auto; }
+.fs-debrief-highscores li.is-current { color: #1a1000; background: var(--amber); }
+.fs-debrief-highscores li.is-current b,
+.fs-debrief-highscores li.is-current em { color: #1a1000; }
+
+/* Schematic (socket-less) */
+.fs-schematic.is-compact { width: 100%; height: auto; }
+.fs-schematic-legend { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 8px; font: 700 11px/1.2 var(--font-mono); color: var(--ink-dim); }
+.fs-schematic-legend li { display: inline-flex; align-items: center; gap: 4px; }
+.fs-sw { display: inline-block; width: 8px; height: 8px; }
+.fs-sw-hitbox { background: #e03c3c; border-radius: 50%; }
+.fs-sw-graze { border: 1px dashed #b98cff; border-radius: 50%; }
+.fs-sw-prop { background: #f5b324; }
+.fs-sw-pod { border: 1px solid #2ee58d; }
+
+/* ---- Flight Deck frame ---- */
+.fs-frame.fs-fd-frame {
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  gap: 9px;
+  padding: 12px 18px 10px;
+  overflow: hidden;
+}
+.fs-fd-top { align-items: center; }
+.fs-fd-frame .fs-marquee-title { font-size: clamp(30px, 5.4svh, 60px); }
+.fs-fd-top-mid { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; justify-content: center; }
+.fs-fd-badgecount {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  font: 700 11px/1.2 var(--font-mono);
+  letter-spacing: 0.08em;
+  color: var(--amber);
+  border: 1px solid var(--amber);
+  background: rgb(245 179 36 / 0.08);
+  white-space: nowrap;
+}
+.fs-fd-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 520px;
+  padding: 2px 2px 2px 8px;
+  font: 700 11px/1.25 var(--font-mono);
+  color: var(--amber);
+  border: 1px solid var(--amber);
+  background: #1d1405;
+}
+.fs-fd-notice-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-root .fs-fd-notice-close { min-height: 22px; padding: 2px 6px; }
+
+/* ---- strip (mode · campaign · submode) ---- */
+.fs-fd-strip { gap: 5px; padding: 5px 10px; }
+.fs-fd-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  min-height: 26px;
+}
+.fs-fd-strip .fs-campaign-strip,
+.fs-fd-strip .fs-sortie-sub { padding-top: 5px; }
+.fs-fd-hint { font: 700 11px/1.2 var(--font-mono); letter-spacing: 0.06em; color: var(--ink-faint); }
+.fs-root .fs-fd-strip .fs-sortie-pill { min-height: 26px; padding: 2px 9px; }
+.fs-root .fs-fd-strip .fs-sub-pill { min-height: 24px; padding: 2px 8px; }
+.fs-root .fs-sub-pill[aria-disabled='true'] { cursor: not-allowed; opacity: 0.55; }
+.fs-root .fs-fd-arcade.is-active { color: #fff; background: var(--violet); }
+.fs-root .fs-fd-stepper { gap: 6px; }
+.fs-fd-stepper-value { min-width: 4ch; text-align: center; }
+.fs-root .fs-fd-kit { letter-spacing: 0.04em; }
+.fs-fd-kit-label { margin-left: 4px; }
+.fs-fd-strip [data-focused='true'] { outline: 2px solid var(--focus, var(--cursor)); outline-offset: 1px; }
+
+/* ---- deck ---- */
+.fs-fd-deck { gap: 8px; align-items: stretch; }
+.fs-fd-deck.is-dual:focus { outline: none; }
+.fs-plane-card {
+  gap: 5px;
+  padding: 7px 9px 8px;
+  overflow: hidden;
+}
+.fs-plane-card .fs-wcard-head { gap: 7px; }
+.fs-plane-card .fs-wcard-idx { min-width: 24px; height: 24px; font-size: 11px; }
+.fs-plane-card .fs-wcard-name { font-size: clamp(16px, 1.45vw, 22px); }
+.fs-plane-cursors { display: inline-flex; gap: 3px; margin-left: auto; flex: none; }
+.fs-plane-cursor {
+  padding: 1px 4px;
+  font: 700 11px/1.2 var(--font-mono);
+  font-style: normal;
+  border: 1px solid currentColor;
+}
+.fs-plane-cursor.is-p1 { color: var(--p1); }
+.fs-plane-cursor.is-p2 { color: var(--p2); }
+.fs-plane-cursor.is-locked { color: #000; }
+.fs-plane-cursor.is-p1.is-locked { background: var(--p1); border-color: var(--p1); }
+.fs-plane-cursor.is-p2.is-locked { background: var(--p2); border-color: var(--p2); }
+.fs-plane-card.has-p1 { box-shadow: inset 0 0 0 2px var(--p1), inset 0 3px 0 var(--hue), 4px 4px 0 #000; }
+.fs-plane-card.has-p2 { box-shadow: inset 0 0 0 2px var(--p2), inset 0 3px 0 var(--hue), 4px 4px 0 #000; }
+.fs-plane-card.has-p1.has-p2 { box-shadow: inset 0 0 0 2px var(--p1), inset 0 0 0 4px var(--p2), 4px 4px 0 #000; }
+.fs-plane-card.is-p1-locked .fs-wcard-launch { background: var(--p1); color: #fff; }
+
+.fs-plane-visual {
+  flex: 1 1 0;
+  min-height: 72px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 5px;
+}
+.fs-plane-schematic {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--well);
+  box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--line);
+}
+.fs-plane-preview.fs-wcard-preview { min-height: 0; height: 100%; gap: 0; }
+.fs-plane-preview .fs-spp-view { flex: 1 1 0; width: 100%; height: 100%; min-height: 0; }
+.fs-plane-preview .fs-spp-view > canvas {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.fs-plane-stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+}
+.fs-plane-stats > div {
+  min-width: 0;
+  padding: 2px 3px;
+  background: var(--well);
+  border: 1px solid var(--line);
+}
+.fs-plane-stats dt { font: 700 11px/1.15 var(--font-mono); letter-spacing: 0.02em; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-plane-stats dd { margin: 0; font: 700 11px/1.2 var(--font-mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-plane-stats dd.is-none { color: var(--crimson); }
+.fs-root .fs-plane-rule {
+  align-self: stretch;
+  justify-content: center;
+  gap: 5px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fs-plane-threat { display: flex; align-items: center; gap: 6px; font: 700 11px/1.2 var(--font-mono); color: var(--ink-dim); }
+.fs-plane-threat b { margin-left: auto; color: var(--amber); }
+.fs-plane-threat-cells { display: inline-flex; gap: 2px; }
+.fs-plane-threat-cell { display: block; width: 11px; height: 11px; background: var(--well); border: 1px solid var(--line); }
+.fs-plane-threat-cell.is-lit { background: var(--amber); border-color: #000; }
+.fs-plane-kits { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.fs-plane-kit { font: 700 11px/1.2 var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-dim); }
+.fs-plane-kit.is-p1 { color: var(--cyan); }
+.fs-title.is-coop .fs-plane-kit.is-p1 { color: var(--p1); }
+.fs-plane-kit.is-p2 { color: var(--p2); }
+.fs-plane-card .fs-wcard-launch { min-height: 28px; font-size: 12px; }
+
+/* ---- launch ---- */
+.fs-fd-launch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 5px 10px;
+  background: rgb(3 6 10 / 0.55);
+  border: 1px solid #000;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.fs-root .fs-fd-go { margin-left: auto; min-height: 30px; padding: 4px 16px; letter-spacing: 0.12em; }
+.fs-root .fs-fd-launch .fs-btn-ghost { min-height: 28px; padding: 3px 10px; }
+.fs-fd-ready { display: inline-flex; gap: 4px; }
+.fs-fd-ready-pill {
+  padding: 3px 7px;
+  font: 700 11px/1.2 var(--font-mono);
+  letter-spacing: 0.08em;
+  color: var(--ink-faint);
+  border: 1px dashed var(--line);
+}
+.fs-fd-ready-pill.is-p1.is-on { color: #fff; background: var(--p1); border: 1px solid #000; }
+.fs-fd-ready-pill.is-p2.is-on { color: #160d00; background: var(--p2); border: 1px solid #000; }
+.fs-fd-checkpoint { display: inline-flex; align-items: center; gap: 8px; padding-left: 10px; border-left: 1px solid var(--line); }
+.fs-fd-checkpoint .fs-checkpoint-tag { margin-right: 0; font-size: 11px; }
+.fs-root .fs-fd-checkpoint .fs-btn { min-height: 28px; padding: 3px 10px; }
+.fs-fd-frame .fs-statusbar { min-height: 22px; }
+
+@media (max-height: 800px) {
+  .fs-frame.fs-fd-frame { gap: 9px; padding: 12px 16px 10px; }
+  .fs-fd-frame .fs-marquee-title { font-size: clamp(28px, 5.2svh, 44px); }
+  .fs-fd-frame .fs-marquee { gap: 2px; }
+  .fs-fd-strip { gap: 3px; padding: 4px 8px; }
+  .fs-fd-strip .fs-campaign-strip,
+  .fs-fd-strip .fs-sortie-sub { padding-top: 3px; }
+  .fs-fd-row { min-height: 24px; }
+  .fs-root .fs-fd-strip .fs-sortie-pill { min-height: 24px; }
+  .fs-root .fs-fd-strip .fs-sub-pill { min-height: 22px; padding: 1px 7px; }
+  .fs-fd-strip .fs-mode-toggle { min-height: 24px; }
+  .fs-fd-strip .fs-mode-toggle .fs-seg { padding: 2px 9px; }
+  .fs-plane-card { gap: 4px; padding: 6px 8px 7px; }
+  .fs-fd-launch { padding: 4px 8px; }
+}
+@media (max-width: 1100px) {
+  .fs-fd-deck { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fs-frame.fs-fd-frame { overflow: visible; }
+  .fs-plane-visual { flex: none; height: 150px; }
+}
+@media (max-width: 900px) {
+  .fs-fd-deck { grid-template-columns: 1fr; }
+  .fs-fd-top-mid { justify-content: flex-start; }
+}
+.fs-plane-stats dd { letter-spacing: 0; }
+.fs-plane-preview .fs-spp-lv { top: auto; bottom: 4px; }
+.fs-fd-top .fs-marquee { flex: none; }
+.fs-fd-top .fs-marquee-kicker { white-space: nowrap; }
+.fs-fd-top-mid { flex: 1 1 0; }
