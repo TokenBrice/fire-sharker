@@ -1,0 +1,1206 @@
+{
+ "version": 1,
+ "generator": "tools/spritegen c-fort v1",
+ "image": "sheet.png",
+ "imageSha256": "7b9d428bb90f9b4111994a7d4b81f42839d800de18971c8ef6d1fb5c36654e2e",
+ "dirSets": [
+  {
+   "base": "v8l_coastal_battery_gun",
+   "count": 16,
+   "replaces": "enemy_coastal_battery_gun"
+  },
+  {
+   "base": "v8l_citadel_flak_gun",
+   "count": 16,
+   "replaces": "enemy_citadel_flak_turret_gun"
+  },
+  {
+   "base": "v8l_grid_node_gun",
+   "count": 16,
+   "replaces": "enemy_turret_grid_node_gun"
+  }
+ ],
+ "sprites": [
+  {
+   "id": "v8l_fort_bunker_closed",
+   "x": 0,
+   "y": 0,
+   "w": 46,
+   "h": 44,
+   "anchorX": 22,
+   "anchorY": 21,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "shutter_bunker",
+    "closed"
+   ],
+   "replaces": "enemy_bunker_closed"
+  },
+  {
+   "id": "v8l_fort_bunker_half",
+   "x": 47,
+   "y": 0,
+   "w": 46,
+   "h": 44,
+   "anchorX": 22,
+   "anchorY": 21,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "shutter_bunker",
+    "half"
+   ],
+   "replaces": "enemy_bunker_half"
+  },
+  {
+   "id": "v8l_fort_bunker_open",
+   "x": 94,
+   "y": 0,
+   "w": 46,
+   "h": 44,
+   "anchorX": 22,
+   "anchorY": 21,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "shutter_bunker",
+    "open"
+   ],
+   "replaces": "enemy_bunker_open"
+  },
+  {
+   "id": "v8l_fort_bunker_wreck",
+   "x": 141,
+   "y": 0,
+   "w": 46,
+   "h": 44,
+   "anchorX": 22,
+   "anchorY": 21,
+   "layer": "L1_GroundFX",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "shutter_bunker",
+    "wreck"
+   ],
+   "wreckOf": "enemy_shutter_bunker"
+  },
+  {
+   "id": "v8l_coastal_battery_base",
+   "x": 188,
+   "y": 0,
+   "w": 46,
+   "h": 48,
+   "anchorX": 23,
+   "anchorY": 24,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "base"
+   ],
+   "replaces": "enemy_coastal_battery"
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d00",
+   "x": 235,
+   "y": 0,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 0,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d01",
+   "x": 290,
+   "y": 0,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 1,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d02",
+   "x": 345,
+   "y": 0,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 2,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d03",
+   "x": 400,
+   "y": 0,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 3,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d04",
+   "x": 455,
+   "y": 0,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 4,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d05",
+   "x": 0,
+   "y": 55,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 5,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d06",
+   "x": 55,
+   "y": 55,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 6,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d07",
+   "x": 110,
+   "y": 55,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 7,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d08",
+   "x": 165,
+   "y": 55,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 8,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d09",
+   "x": 220,
+   "y": 55,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 9,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d10",
+   "x": 275,
+   "y": 55,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 10,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d11",
+   "x": 330,
+   "y": 55,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 11,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d12",
+   "x": 385,
+   "y": 55,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 12,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d13",
+   "x": 440,
+   "y": 55,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 13,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d14",
+   "x": 0,
+   "y": 110,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 14,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_gun_d15",
+   "x": 55,
+   "y": 110,
+   "w": 54,
+   "h": 54,
+   "anchorX": 27,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "coastal_battery",
+    "turret",
+    "direction"
+   ],
+   "dir": 15,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_coastal_battery_wreck",
+   "x": 110,
+   "y": 110,
+   "w": 46,
+   "h": 48,
+   "anchorX": 23,
+   "anchorY": 24,
+   "layer": "L1_GroundFX",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "coastal_battery",
+    "wreck"
+   ],
+   "wreckOf": "husk_coastal_battery"
+  },
+  {
+   "id": "v8l_citadel_flak_base",
+   "x": 157,
+   "y": 110,
+   "w": 40,
+   "h": 40,
+   "anchorX": 20,
+   "anchorY": 20,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "base"
+   ],
+   "replaces": "enemy_citadel_flak_turret"
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d00",
+   "x": 198,
+   "y": 110,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 0,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d01",
+   "x": 237,
+   "y": 110,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 1,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d02",
+   "x": 276,
+   "y": 110,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 2,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d03",
+   "x": 315,
+   "y": 110,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 3,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d04",
+   "x": 354,
+   "y": 110,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 4,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d05",
+   "x": 393,
+   "y": 110,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 5,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d06",
+   "x": 432,
+   "y": 110,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 6,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d07",
+   "x": 471,
+   "y": 110,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 7,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d08",
+   "x": 0,
+   "y": 165,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 8,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d09",
+   "x": 39,
+   "y": 165,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 9,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d10",
+   "x": 78,
+   "y": 165,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 10,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d11",
+   "x": 117,
+   "y": 165,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 11,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d12",
+   "x": 156,
+   "y": 165,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 12,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d13",
+   "x": 195,
+   "y": 165,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 13,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d14",
+   "x": 234,
+   "y": 165,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 14,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_gun_d15",
+   "x": 273,
+   "y": 165,
+   "w": 38,
+   "h": 38,
+   "anchorX": 19,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "citadel_flak",
+    "turret",
+    "direction"
+   ],
+   "dir": 15,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_citadel_flak_wreck",
+   "x": 312,
+   "y": 165,
+   "w": 40,
+   "h": 40,
+   "anchorX": 20,
+   "anchorY": 20,
+   "layer": "L1_GroundFX",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "citadel_flak",
+    "wreck"
+   ],
+   "wreckOf": "husk_citadel_flak"
+  },
+  {
+   "id": "v8l_grid_node_base",
+   "x": 353,
+   "y": 165,
+   "w": 42,
+   "h": 42,
+   "anchorX": 21,
+   "anchorY": 20,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "base"
+   ],
+   "replaces": "enemy_turret_grid_node"
+  },
+  {
+   "id": "v8l_grid_node_gun_d00",
+   "x": 396,
+   "y": 165,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 0,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d01",
+   "x": 427,
+   "y": 165,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 1,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d02",
+   "x": 458,
+   "y": 165,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 2,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d03",
+   "x": 0,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 3,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d04",
+   "x": 31,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 4,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d05",
+   "x": 62,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 5,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d06",
+   "x": 93,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 6,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d07",
+   "x": 124,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 7,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d08",
+   "x": 155,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 8,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d09",
+   "x": 186,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 9,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d10",
+   "x": 217,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 10,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d11",
+   "x": 248,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 11,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d12",
+   "x": 279,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 12,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d13",
+   "x": 310,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 13,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d14",
+   "x": 341,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 14,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_gun_d15",
+   "x": 372,
+   "y": 208,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "turret_grid_node",
+    "turret",
+    "direction"
+   ],
+   "dir": 15,
+   "dirs": 16
+  },
+  {
+   "id": "v8l_grid_node_wreck",
+   "x": 403,
+   "y": 208,
+   "w": 42,
+   "h": 42,
+   "anchorX": 21,
+   "anchorY": 20,
+   "layer": "L1_GroundFX",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "turret_grid_node",
+    "wreck"
+   ],
+   "wreckOf": "husk_turret_grid"
+  },
+  {
+   "id": "v8l_radar_spire",
+   "x": 446,
+   "y": 208,
+   "w": 50,
+   "h": 58,
+   "anchorX": 25,
+   "anchorY": 35,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "radar_spire"
+   ],
+   "replaces": "enemy_radar_spire"
+  },
+  {
+   "id": "v8l_radar_spire_wreck",
+   "x": 0,
+   "y": 267,
+   "w": 50,
+   "h": 58,
+   "anchorX": 25,
+   "anchorY": 35,
+   "layer": "L1_GroundFX",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "radar_spire",
+    "wreck"
+   ],
+   "wreckOf": "husk_radar_spire"
+  },
+  {
+   "id": "v8l_bomb_depot",
+   "x": 51,
+   "y": 267,
+   "w": 46,
+   "h": 46,
+   "anchorX": 22,
+   "anchorY": 21,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "bomb_depot"
+   ],
+   "replaces": "enemy_bomb_depot"
+  },
+  {
+   "id": "v8l_bomb_depot_wreck",
+   "x": 98,
+   "y": 267,
+   "w": 46,
+   "h": 46,
+   "anchorX": 22,
+   "anchorY": 21,
+   "layer": "L1_GroundFX",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "bomb_depot",
+    "wreck"
+   ],
+   "wreckOf": "enemy_bomb_depot"
+  },
+  {
+   "id": "v8l_bridge",
+   "x": 145,
+   "y": 267,
+   "w": 68,
+   "h": 34,
+   "anchorX": 34,
+   "anchorY": 16,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "destructible_bridge"
+   ],
+   "replaces": "enemy_destructible_bridge"
+  },
+  {
+   "id": "v8l_bridge_wreck",
+   "x": 214,
+   "y": 267,
+   "w": 68,
+   "h": 34,
+   "anchorX": 34,
+   "anchorY": 16,
+   "layer": "L1_GroundFX",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "destructible_bridge",
+    "wreck"
+   ],
+   "wreckOf": "husk_destructible_bridge"
+  }
+ ]
+}

@@ -220,6 +220,15 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_fuel_depot: { shadow: STRUCTURE },
   enemy_desert_shutter_bunker: { shadow: STRUCTURE },
   enemy_destructible_hangar: { shadow: STRUCTURE },
+  // u1 (c-fort, Classic fortifications; assets/sprites/c-fort/MAPPING.md) — append
+  enemy_shutter_bunker: { shadow: STRUCTURE },
+  enemy_coastal_battery: { shadow: [5, 6] },
+  enemy_citadel_flak_turret: { shadow: EMPLACEMENT },
+  enemy_turret_grid_node: { shadow: EMPLACEMENT },
+  enemy_radar_spire: { shadow: EMPLACEMENT },
+  enemy_bomb_depot: { shadow: STRUCTURE },
+  enemy_destructible_bridge: { shadow: EMPLACEMENT },
+  // end u1
 };
 
 /** Player propeller spinner (nose up) and wing-socket spread for the Track S hull versus today's 20 px hull. */
