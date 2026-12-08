@@ -1,44 +1,45 @@
 /**
- * Wave 2D — Classic 10-Stage Campaign live simulation gates.
+ * Fire Sharker v0.6 — Phase C (C3): built-in Classic 10-Stage Campaign live simulation gates.
  *
- * Synthetic gate (always in CI, zero ROM bytes): a 512 KiB *Fire Shark* image is synthesized in memory,
- * decoded by `parseFireSharkRom`, overlaid by `buildClassicCampaignRegistry`, and flown by a deterministic
- * firing pilot through `classic_s1`'s `scroll_map` into the Boss spawn (zero NaN, bit-identical across two
- * independent runs), with a mid-stage clone / serialize / deserialize / hash round-trip, and then through the
- * whole arc `classic_s1 -> classic_s2 -> ... -> classic_s10 -> Victory`.
+ * Zero ROM plumbing: every gate flies the hand-authored campaign that ships inside
+ * `CONTENT_REGISTRY.classicSectors` / `CONTENT_REGISTRY.classicSectorOrder` (`@content/classic`) through the real
+ * `stepWorld`, piloted by the deterministic pure-integer `baseline` Campaign AI bot as a zero-unlock Starter MK-I
+ * (Lv 1, no modules, no evolution). A per-tick live observer re-verifies every spawn against the landmark
+ * tilemap and every linked turret pod against its parent hull on every tick of every flight.
  *
- * Live gate (`it.skipIf`, only when the player's own ROM sits at `FIRE_SHARK_ROM_PATH`, defaulting to
- * `/home/ahirice/Downloads/Fire Shark (Europe).zip`): Stage 1 for 3,000 ticks (authentic spline squadrons,
- * linked heavy vehicles, zero NaN / crash), two independent 1,200-tick runs with a bit-identical
- * `computeStateHash` (the schema-driven `hashWorldState`), and 180 ticks of every one of the 10 real stages.
+ *  (a) Stage 1 (`COASTAL AIRFIELD`) Lv 1 Spread playtest: clears Stage 1 & Boss 1 (`boss_s1_colossus`) with zero
+ *      timeouts, <= 2 deaths, >= 60% stage kills, <= 60 peak stage bullets, zero NaN / out-of-envelope
+ *      coordinates, a mid-stage clone / serialize / deserialize / hash round-trip, and bit-identical replay
+ *      across 2 independent runs.
+ *  (b) Full 10-Stage arc (`classic_s1 -> ... -> classic_s10 -> Victory`) across ALL 5 WEAPONS: every weapon
+ *      clears all 10 stages & all 10 bosses into `Victory` + `trueClear` with ZERO boss timeouts, the live
+ *      Act I/II/III Salvage ladder (10_000 -> 13_000 -> 16_000 bps) verified on every sector hand-over, and
+ *      bit-identical replay determinism on `wpn_spread` & `wpn_seeker`.
+ *  (c) All-10-Stage Live Tilemap Alignment & Smoke Gate: 300 ticks of every Classic stage with zero NaN, every
+ *      live ground spawn sitting on its authored landmark tile (WATER for sea hulls, BRIDGE for destructible
+ *      bridges, solid land `>= 2` for vehicles / bunkers / hangars / depots) and every linked multi-turret pod
+ *      welded to its parent hull.
  */
-import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   CLASSIC_SECTOR_ORDER,
   CLASSIC_STAGE_META,
-  CLASSIC_TOTAL_SCROLL_PX,
-  TILEMAP_ROW_HEIGHT_PX,
-  buildClassicCampaignRegistry,
-} from '@content/romImport/classicCampaignBuilder';
-import {
-  FIRE_SHARK_ROM_MIN_BYTES,
-  SEMANTIC_TILE_KIND,
-  parseFireSharkRom,
-  type ParsedFireSharkRom,
-} from '@content/romImport/fireSharkRomParser';
-import { extractRomFromBytes } from '@content/romImport/zipReader';
+  classicTileAtScroll,
+  isClassicSolidLandTile,
+  isClassicWaterTile,
+} from '@content/classic';
+import { ENEMIES } from '@content/enemies';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { RetrofitCommand } from '@content/saveTypes';
 import {
   isClassicSectorId,
+  resolveSectorDef,
   type BossId,
   type ClassicSectorId,
-  type ContentRegistry,
-  type ScrollMapSegmentDef,
-  type SectorDef,
+  type WeaponId,
 } from '@content/types';
-import { BOSS_RESERVED_SLOTS, FX_SCALE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
+import { BOSS_RESERVED_SLOTS, FX_SCALE, MAX_WEAPON_LEVEL, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
+import { divTrunc, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import type { EnemySlot } from '@sim/state/pools';
 import {
@@ -47,6 +48,7 @@ import {
   createWorldState,
   deserializeWorldState,
   serializeWorldState,
+  type SerializedWorldState,
   type WorldState,
 } from '@sim/state/world';
 import { applyRetrofitCommand, resolvePlayerLoadout } from '@sim/systems/progression';
@@ -57,200 +59,49 @@ import { campaignBotInput, createStarterPilotLoadout } from './bots/campaignBots
 /* Fixtures                                                            */
 /* ------------------------------------------------------------------ */
 
-const LOCAL_ROM = process.env.FIRE_SHARK_ROM_PATH ?? '/home/ahirice/Downloads/Fire Shark (Europe).zip';
-const hasLocalRom = existsSync(LOCAL_ROM);
-
 const LAST_SECTOR_INDEX = CLASSIC_SECTOR_ORDER.length - 1;
-const STEP_OPTS = { maxSectorIndex: LAST_SECTOR_INDEX } as const;
-/** Generous hull envelope: authored spline entries (-20..290 px x, -32..417 px y) plus cull margins. */
+const RUN_SEED = 20261207;
+const STAGE1_WEAPON: WeaponId = 'wpn_spread';
+const STAGE1_BOSS_ID: BossId = 'boss_s1_colossus';
+const STAGE1_MAX_TICKS = 20_000;
+const CAMPAIGN_MAX_TICKS = 120_000;
+const SMOKE_TICKS = 300;
+const SMOKE_LINKED_WELD_TICKS = 120;
+const SMOKE_MAX_TICKS = 4_000;
+const ALL_FIVE_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+const REPLAY_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_seeker'];
+/** Canonical boss arc: `CLASSIC_STAGE_META.map((meta) => meta.bossId)` (6 unique bosses across 10 rematches). */
+const EXPECTED_BOSS_IDS: readonly BossId[] = CLASSIC_STAGE_META.map((meta) => meta.bossId);
+const UNIQUE_BOSS_IDS: readonly BossId[] = [...new Set(EXPECTED_BOSS_IDS)].sort();
+/** Act I (Stages 1-4) -> Act II (Stages 5-7) -> Act III (Stages 8-10) Salvage multipliers in bps. */
+const ACT_SALVAGE_LADDER_BPS: readonly number[] = [
+  10_000, 10_000, 10_000, 10_000, 13_000, 13_000, 13_000, 16_000, 16_000, 16_000,
+];
+const BRIDGE_TILE = 7;
+/** Wide hulls whose +/-1 column footprint must also sit on the authored surface. */
+const WIDE_HULL_IDS: ReadonlySet<string> = new Set([
+  'enemy_heavy_landship',
+  'enemy_heavy_cruiser',
+  'enemy_destructible_hangar',
+  'enemy_destructible_bridge',
+]);
+/** Turret-linked heavy vehicles: each welds exactly two `enemy_heavy_turret` pods. */
+const LINKED_HULL_IDS: ReadonlySet<string> = new Set(['enemy_heavy_landship', 'enemy_heavy_cruiser']);
+/** Deep life reserve for survey-only flights (smoke gate); live playtests fly on stock lives. */
+const SURVEY_LIVES = 999;
+/** Full-Clear Bonus credited alongside the final stage's bank (`FULL_CLEAR_BONUS_SALVAGE` in `sim/step.ts`). */
+const FULL_CLEAR_BONUS_SALVAGE = 500;
+/** Generous hull envelope: authored off-screen spline entries plus cull margins. */
 const COORD_LIMIT_X_FX = PLAYFIELD_W_FX + 256 * FX_SCALE;
 const COORD_LIMIT_Y_FX = PLAYFIELD_H_FX + 256 * FX_SCALE;
-const HEAVY_HULL_IDS: ReadonlySet<string> = new Set(['enemy_heavy_landship', 'enemy_heavy_cruiser', 'enemy_super_bomber']);
-/** Turret-linked heavy vehicles (flying fortresses carry no ground turret sockets). */
-const LINKED_VEHICLE_IDS: ReadonlySet<string> = new Set(['enemy_heavy_landship', 'enemy_heavy_cruiser']);
-const CUSTOM_SPLINE_ID = /^custom:\d+$/;
 
-/* --- Synthetic 512 KiB Fire Shark ROM (clean-room byte layout) --- */
-
-const ROM_TITLE_DOMESTIC = 0x120;
-const ROM_TITLE_OVERSEAS = 0x140;
-const ROM_SERIAL = 0x180;
-const ROM_CHECKSUM = 0x18e;
-const ROM_TILEMAP = 0x0_dae0;
-const ROM_TILEMAP_ROWS = 3_839;
-const ROM_TILEMAP_COLS = 20;
-const ROM_TRIGGERS = 0x04f28;
-const ROM_TRIGGER_RECORD = 12;
-const ROM_SPAWNS = 0x0206e0;
-const ROM_ENEMY_TABLE = 0x05d74;
-const ROM_ENEMY_RECORD = 32;
-const ROM_ENEMY_CLASS_COUNT = 70;
-const ROM_MOVE_INDEX = 0x0281e0;
-const ROM_MOVE_SEQUENCE = 0x0287e0;
-const ROM_SPLINE_STRIDE = 16;
-const ROM_SPLINE_COUNT = 768;
-const ROM_GROUND_FLAG = 0x800;
-const ROM_SYNC_COL = 0xffff;
-const ROM_CLASS_HEAVY_MIN = 0x40;
-const STAGE_SCROLL_ROWS = 768;
-const STAGE_METATILE_ROWS = 384;
-/** Every eighth spline slot is empty (straight entry); the rest carry three legs. */
-const EMPTY_SPLINE_PERIOD = 8;
-/** Formation class (hp 1, slow -> torpedo bomber) and the shared path of its two biplane flocks. */
-const FLOCK_CLASS = 1;
-const FLOCK_PATH = 74;
-/** Rows of the per-stage heavy set pieces: a flying fortress, a ground vehicle and the in-band Mini-Boss. */
-const FLYING_HEAVY_ROW = 200;
-const GROUND_HEAVY_ROW = 480;
-const MINI_BOSS_ROW = 540;
-
-function writeText(bytes: Uint8Array, offset: number, text: string): void {
-  for (let i = 0; i < text.length; i++) bytes[offset + i] = text.charCodeAt(i);
-}
-
-function writeU16(bytes: Uint8Array, offset: number, value: number): void {
-  bytes[offset] = (value >> 8) & 0xff;
-  bytes[offset + 1] = value & 0xff;
-}
-
-interface SpawnRecord {
-  readonly row: number;
-  readonly col: number;
-  readonly enemyClass: number;
-  readonly subType: number;
-  readonly param: number;
-}
-
-/**
- * Air squadrons on authentic-looking three-leg splines, scrolling-layer emplacements and vehicles,
- * destructible landmarks, pathless stage markers, multi-section heavy hulls and a post-campaign filler.
- */
-function syntheticSpawnRecords(): SpawnRecord[] {
-  const records: SpawnRecord[] = [];
-  const air = (row: number, enemyClass: number, path: number, subType = 0): void => {
-    records.push({ row, col: 10, enemyClass, subType, param: path });
-  };
-  const ground = (row: number, enemyClass: number, groundX: number, subType = 0): void => {
-    records.push({ row, col: 0, enemyClass, subType, param: ROM_GROUND_FLAG | groundX });
-  };
-  for (let stage = 0; stage < CLASSIC_SECTOR_ORDER.length; stage++) {
-    const base = stage * STAGE_SCROLL_ROWS;
-    records.push({ row: base, col: ROM_SYNC_COL, enemyClass: 0, subType: 0, param: 0 });
-    // Squadron: four identical biplanes four rows apart on one path -> a single tracked formation.
-    for (let i = 0; i < 4; i++) air(base + 60 + i * 4, FLOCK_CLASS, FLOCK_PATH);
-    // Second flock (6 members) beside the flying fortress so a formation, spline legs and linked
-    // turret pods all share the field for the mid-stage snapshot round-trip.
-    for (let i = 0; i < 6; i++) air(base + FLYING_HEAVY_ROW - 24 + i * 4, FLOCK_CLASS, FLOCK_PATH);
-    // Scrolling layer: static emplacements and mobile vehicles alternate down the map.
-    for (let row = 40; row < STAGE_SCROLL_ROWS; row += 80) ground(base + row, 5, row % 320);
-    for (let row = 90; row < STAGE_SCROLL_ROWS; row += 80) ground(base + row, 3, (row * 2) % 320);
-    // Destructible landmark (sub-type >= 0xC0) and a pathless air stage marker (never an enemy).
-    ground(base + 150, 2, 200, 0xc0);
-    air(base + 320, FLOCK_CLASS, 800);
-    // Air ladder samples on consecutive paths (some empty -> straight entry from the hardware x).
-    for (let k = 0; k < 16; k++) air(base + 100 + k * 40, k % 5, 100 + k);
-    // Heavies: a flying fortress outside the peak band, a ground-layer vehicle, and the in-band
-    // Mini-Boss whose same-row duplicate record collapses into one hull.
-    air(base + FLYING_HEAVY_ROW, ROM_CLASS_HEAVY_MIN, 201);
-    ground(base + GROUND_HEAVY_ROW, ROM_CLASS_HEAVY_MIN + 4, 160);
-    air(base + MINI_BOSS_ROW, ROM_CLASS_HEAVY_MIN + 5, 202);
-    air(base + MINI_BOSS_ROW, ROM_CLASS_HEAVY_MIN + 6, 202);
-  }
-  records.push({ row: 8_000, col: 10, enemyClass: 1, subType: 0, param: 10 });
-  return records.sort((a, b) => a.row - b.row || a.enemyClass - b.enemyClass);
-}
-
-function buildSyntheticRom(): Uint8Array {
-  const rom = new Uint8Array(FIRE_SHARK_ROM_MIN_BYTES);
-  writeText(rom, 0x100, 'SEGA GENESIS    ');
-  writeText(rom, ROM_TITLE_DOMESTIC, 'SAME! SAME! SAME!');
-  writeText(rom, ROM_TITLE_OVERSEAS, '                FIRE SHARK');
-  writeText(rom, ROM_SERIAL, 'GM T-00000 -00');
-  writeU16(rom, ROM_CHECKSUM, 0x1234);
-  // Ground tilemap: four raw tile bands per stage (10 / 4 / 3 / 3 columns), H-flipped past column 10.
-  for (let row = 0; row < ROM_TILEMAP_ROWS; row++) {
-    const base = ((row / STAGE_METATILE_ROWS) | 0) * 7;
-    for (let col = 0; col < ROM_TILEMAP_COLS; col++) {
-      const band = col < 10 ? 0 : col < 14 ? 1 : col < 17 ? 2 : 3;
-      rom[ROM_TILEMAP + row * ROM_TILEMAP_COLS + col] = ((base + band) & 0x7f) | (col >= 10 ? 0x80 : 0);
-    }
-  }
-  // Biome triggers: two per stage, terminated by the sentinel row.
-  for (let stage = 0; stage < CLASSIC_SECTOR_ORDER.length; stage++) {
-    for (let k = 0; k < 2; k++) {
-      const offset = ROM_TRIGGERS + (stage * 2 + k) * ROM_TRIGGER_RECORD;
-      writeU16(rom, offset, 0xc000);
-      writeU16(rom, offset + 8, k);
-      writeU16(rom, offset + 10, stage * STAGE_SCROLL_ROWS + k * 384);
-    }
-  }
-  writeU16(rom, ROM_TRIGGERS + CLASSIC_SECTOR_ORDER.length * 2 * ROM_TRIGGER_RECORD + 10, 0x8000);
-  // Enemy classes: a hit-point / speed ladder, a static emplacement, an HP-word heavy and set-piece classes.
-  for (let c = 0; c < ROM_ENEMY_CLASS_COUNT; c++) {
-    const record = ROM_ENEMY_TABLE + c * ROM_ENEMY_RECORD;
-    writeU16(rom, record, c === 6 ? 0x10 : c === 5 ? 0 : c % 5);
-    writeU16(rom, record + 2, 0x6000);
-    writeU16(rom, record + 4, c === 5 ? 0 : c % 2 === 0 ? 0x6000 : 0x2000);
-  }
-  // Splines: every eighth slot is empty; the rest fly three legs (move+fire, pause, move) then END.
-  // Entry edges rotate through top (-32 px, heading down), left (-20 px, right), right (290 px, left)
-  // and bottom (417 px, up) in 2-px Mega Drive screen units.
-  for (let i = 0; i < ROM_SPLINE_COUNT; i++) {
-    const seq = ROM_MOVE_SEQUENCE + i * ROM_SPLINE_STRIDE;
-    writeU16(rom, ROM_MOVE_INDEX + i * 2, i * ROM_SPLINE_STRIDE);
-    const edge = i % 7;
-    const xUnit = edge === 0 ? 244 : edge === 1 ? 172 : 16 + (i % 128);
-    const yUnit = edge === 2 ? 130 : 246;
-    writeU16(rom, seq, xUnit << 8);
-    writeU16(rom, seq + 2, yUnit << 8);
-    if (i % EMPTY_SPLINE_PERIOD === 0) continue;
-    const entryHeading = edge === 0 ? 0 : edge === 1 ? 512 : edge === 2 ? 768 : 256;
-    rom[seq + 4] = 0x40 | (entryHeading >> 4);
-    rom[seq + 5] = 48;
-    rom[seq + 6] = 0x80 | (entryHeading >> 4);
-    rom[seq + 7] = 24;
-    rom[seq + 8] = 0x40 | ((i % 2 === 0 ? 512 : 0) >> 4);
-    rom[seq + 9] = 40;
-    rom[seq + 10] = 0xc0;
-  }
-  // Spawn table in scroll-row order; trailing zeros terminate it.
-  syntheticSpawnRecords().forEach((spawn, i) => {
-    const offset = ROM_SPAWNS + i * 8;
-    writeU16(rom, offset, spawn.row);
-    writeU16(rom, offset + 2, spawn.col);
-    writeU16(rom, offset + 4, (spawn.enemyClass << 8) | spawn.subType);
-    writeU16(rom, offset + 6, spawn.param);
-  });
-  return rom;
-}
-
-/* --- Registry / world factories --- */
-
-function classicRegistryFromRom(bytes: Uint8Array): { parsed: ParsedFireSharkRom; registry: ContentRegistry } {
-  const parsed = parseFireSharkRom(bytes);
-  return { parsed, registry: buildClassicCampaignRegistry(parsed, CONTENT_REGISTRY) };
-}
-
-function scrollMapOf(registry: ContentRegistry, sectorId: ClassicSectorId): ScrollMapSegmentDef {
-  const [first] = registry.classicSectors![sectorId].segments;
-  if (first === undefined || first.kind !== 'scroll_map') throw new Error(`${sectorId} missing scroll_map`);
-  return first;
-}
-
-/**
- * Deep life reserve for the survey pilot: the ROM wave tables are far denser than anything the Campaign
- * bot was balanced against, and the gate is about the simulation surviving the campaign, not about the
- * pilot clearing it on stock lives.
- */
-const SURVEY_LIVES = 999;
-
-/** Launches `sectorId` (stage index `sectorIndex`) as a solo Spread survey run on the given registry. */
-function launchClassicWorld(registry: ContentRegistry, sectorIndex: number): WorldState {
+/** Launches `sectorIndex` as a zero-unlock Starter MK-I solo run on the built-in Classic registry. */
+function launchClassicWorld(sectorIndex: number, weaponId: WeaponId, maxSectorIndex: number, lives?: number): WorldState {
   const sectorId = CLASSIC_SECTOR_ORDER[sectorIndex]!;
-  const loadout = resolvePlayerLoadout(createStarterPilotLoadout('wpn_spread'), registry);
+  const loadout = resolvePlayerLoadout(createStarterPilotLoadout(weaponId), CONTENT_REGISTRY);
   const world = createWorldState({
-    contentHash: registry.contentHash,
-    runSeed: 20261207,
+    contentHash: CONTENT_REGISTRY.contentHash,
+    runSeed: RUN_SEED,
     mode: 'solo',
     sectorId,
     sectorIndex,
@@ -258,19 +109,47 @@ function launchClassicWorld(registry: ContentRegistry, sectorIndex: number): Wor
     startWeaponLevel: 1,
     initialAutofire: [false, false],
     initialRerolls: 0,
-    rules: { maxWeaponLevel: 6, startSectorIndex: sectorIndex, maxSectorIndex: LAST_SECTOR_INDEX },
+    rules: { maxWeaponLevel: MAX_WEAPON_LEVEL, startSectorIndex: sectorIndex, maxSectorIndex },
   });
-  initSectorTimeline(world, sectorId, sectorIndex, registry);
-  world.players[0].lives = SURVEY_LIVES;
+  initSectorTimeline(world, sectorId, sectorIndex, CONTENT_REGISTRY);
+  if (lives !== undefined) world.players[0].lives = lives;
   return world;
 }
 
-/** Firing pilot: the reusable pure-integer `mastered` Campaign AI bot (always fires, evades, bombs). */
+/** Starter MK-I pilot: the pure-integer `baseline` Campaign AI bot (fires, evades, intercepts power drops). */
 function pilotInput(world: WorldState): number {
-  return campaignBotInput('mastered', world, 0);
+  return campaignBotInput('baseline', world, 0);
 }
 
-/* --- World invariants --- */
+function classicSectorOf(world: WorldState): ClassicSectorId {
+  const sectorId = world.timeline.sectorId;
+  if (!isClassicSectorId(sectorId)) {
+    throw new Error(`Classic campaign left the 10-stage overlay into ${sectorId} at tick ${world.tick}`);
+  }
+  return sectorId;
+}
+
+function countActiveEnemyBullets(world: WorldState): number {
+  let active = 0;
+  for (const bullet of world.pools.enemyBullets) if (bullet.active) active += 1;
+  return active;
+}
+
+/** Auto-resolves every open Retrofit / Hades draft with `pick_0`; returns false when nothing progressed. */
+function resolveRetrofitOffers(world: WorldState, commands: RetrofitCommand[]): boolean {
+  let progressed = false;
+  while (world.phase === 'RetrofitOffer' && world.retrofitOffer.active) {
+    const hasChoice = world.retrofitOffer.options[0].length > 0 || world.retrofitOffer.draftOptions[0].length > 0;
+    if (world.retrofitOffer.confirmed[0] || !hasChoice) break;
+    const cmd: RetrofitCommand = { atTick: world.tick, pilot: 0, action: 'pick_0' };
+    if (!applyRetrofitCommand(world, cmd, CONTENT_REGISTRY)) break;
+    commands.push(cmd);
+    progressed = true;
+  }
+  return progressed;
+}
+
+/* --- World invariants                                               --- */
 
 function collectNonFinite(value: unknown, path: string, out: string[]): void {
   if (typeof value === 'number') {
@@ -293,460 +172,623 @@ function expectFiniteWorld(world: WorldState, label: string): void {
   expect(offending, label).toEqual([]);
 }
 
-interface StageStats {
+/* --- Per-tick live observer                                         --- */
+
+interface LiveStats {
+  /** Distinct non-boss, non-pod enemy hulls that reached the field. */
   spawned: number;
+  groundSpawned: number;
+  seaSpawned: number;
+  bridgeSpawned: number;
   splineSpawned: number;
   formationSpawned: number;
-  heavyHulls: number;
-  /** Subset of `heavyHulls` that rolls twin `enemy_heavy_turret` pods. */
+  /** Turret-linked parent hulls (landships / cruisers) that rolled twin `enemy_heavy_turret` pods. */
   linkedHulls: number;
   linkedMounts: number;
-  onScreen: number;
+  /** Ticks with at least one linked pod on the field (every single one checked for an exact weld). */
+  weldedTicks: number;
   maxActive: number;
 }
 
 /**
- * Per-tick enemy observer: counts distinct spawns by kind and enforces the live invariants after every
- * step — valid `EnemyId`, finite in-envelope coordinates, `custom:N` spline keys, and every linked
- * turret pod welded to a living hull at its authored offset.
+ * Per-tick enemy observer. After every step it enforces the live invariants — valid `EnemyId`, finite
+ * in-envelope coordinates, linked pods welded to a living parent hull at their authored offset — and on every
+ * first sighting re-queries the authored landmark tile directly underneath a fresh ground spawn.
  */
-class EnemyObserver {
-  readonly stats: StageStats = { spawned: 0, splineSpawned: 0, formationSpawned: 0, heavyHulls: 0, linkedHulls: 0, linkedMounts: 0, onScreen: 0, maxActive: 0 };
+class LiveObserver {
+  readonly stats: LiveStats = {
+    spawned: 0,
+    groundSpawned: 0,
+    seaSpawned: 0,
+    bridgeSpawned: 0,
+    splineSpawned: 0,
+    formationSpawned: 0,
+    linkedHulls: 0,
+    linkedMounts: 0,
+    weldedTicks: 0,
+    maxActive: 0,
+  };
   private readonly seen = new Set<number>();
-  private readonly onScreenSeen = new Set<number>();
-  private readonly byUid = new Map<number, EnemySlot>();
+  private readonly liveByUid = new Map<number, EnemySlot>();
 
-  observe(world: WorldState, registry: ContentRegistry, label: string): void {
+  resetStage(): void {
+    this.seen.clear();
+  }
+
+  observe(world: WorldState, sectorId: ClassicSectorId): void {
     const pool = world.pools.enemies;
-    this.byUid.clear();
-    for (const e of pool) if (e.active && e.bossPartId === null) this.byUid.set(e.uid, e);
+    this.liveByUid.clear();
+    for (const e of pool) if (e.active) this.liveByUid.set(e.uid, e);
+    const inScrollMap = world.timeline.segmentKind === 'scroll_map';
+    const scrollPx = divTrunc(world.timeline.segmentScrollPxFx, FX_SCALE);
     let active = 0;
+    let weldedThisTick = false;
     for (let i = BOSS_RESERVED_SLOTS; i < pool.length; i++) {
       const e = pool[i]!;
-      if (!e.active) continue;
+      if (!e.active || e.bossPartId !== null) continue;
       active += 1;
-      const where = `${label} tick=${world.tick} uid=${e.uid} (${e.enemyId})`;
+      const where = `${sectorId} tick=${world.tick} uid=${e.uid} (${e.enemyId})`;
+      if (!Number.isFinite(e.x) || !Number.isFinite(e.y)) throw new Error(`${where}: non-finite coordinates`);
+      if (e.x < -COORD_LIMIT_X_FX || e.x > COORD_LIMIT_X_FX || e.y < -COORD_LIMIT_Y_FX || e.y > COORD_LIMIT_Y_FX) {
+        throw new Error(`${where}: coordinates out of the envelope (${e.x}, ${e.y})`);
+      }
       if (e.parentEnemyUid >= 0) {
-        const parent = this.byUid.get(e.parentEnemyUid);
-        if (parent === undefined) throw new Error(`${where}: linked turret mount orphaned (parent uid ${e.parentEnemyUid})`);
+        // Linked turret pods ride their parent hull (a cruiser's pods legitimately sit over water): they carry
+        // no authored tile of their own, so the exact weld below is their whole contract.
+        weldedThisTick = true;
+        const parent = this.liveByUid.get(e.parentEnemyUid);
+        if (parent === undefined) throw new Error(`${where}: linked turret pod orphaned (parent uid ${e.parentEnemyUid})`);
         if (e.x !== parent.x + e.mountOffsetXFx || e.y !== parent.y + e.mountOffsetYFx) {
-          throw new Error(`${where}: turret mount drifted from hull uid ${parent.uid}`);
+          throw new Error(`${where}: turret pod drifted from hull uid ${parent.uid} (dx=${e.x - parent.x}, dy=${e.y - parent.y})`);
         }
         if (!this.seen.has(e.uid)) {
           this.seen.add(e.uid);
           this.stats.linkedMounts += 1;
         }
+        continue;
       }
-      if (!this.seen.has(e.uid)) {
-        this.seen.add(e.uid);
-        this.stats.spawned += 1;
-        if (e.enemyId === null || !(e.enemyId in registry.enemies)) throw new Error(`${where}: unknown EnemyId`);
-        if (!Number.isFinite(e.x) || !Number.isFinite(e.y)) throw new Error(`${where}: non-finite spawn coordinates`);
-        if (e.x < -COORD_LIMIT_X_FX || e.x > COORD_LIMIT_X_FX || e.y < -COORD_LIMIT_Y_FX || e.y > COORD_LIMIT_Y_FX) {
-          throw new Error(`${where}: spawn coordinates out of envelope (${e.x}, ${e.y})`);
+      if (this.seen.has(e.uid)) continue;
+      this.seen.add(e.uid);
+      this.stats.spawned += 1;
+      if (e.enemyId === null || !(e.enemyId in ENEMIES)) throw new Error(`${where}: unknown EnemyId`);
+      const def = ENEMIES[e.enemyId];
+      if (def.layer === 'ground') {
+        if (!inScrollMap) throw new Error(`${where}: ground spawn outside a scroll_map`);
+        this.stats.groundSpawned += 1;
+        // A ground hull's world row is invariant: it entered at the top edge when the scroll sat exactly
+        // `atScrollPx` further back than its current screen row, so this is the authored tile underneath it.
+        const atScrollPx = scrollPx - divTrunc(e.y, FX_SCALE);
+        const xFracBps = divTrunc(e.x * 10_000, PLAYFIELD_W_FX);
+        const lanes = WIDE_HULL_IDS.has(e.enemyId) ? [xFracBps - 500, xFracBps, xFracBps + 500] : [xFracBps];
+        for (const lane of lanes) {
+          const tile = classicTileAtScroll(sectorId, lane, atScrollPx);
+          const spot = `${where} lane=${lane} atScrollPx=${atScrollPx} tile=${tile}`;
+          if (e.enemyId === 'enemy_destructible_bridge') {
+            if (tile !== BRIDGE_TILE) throw new Error(`${spot}: destructible bridge off its BRIDGE tile`);
+          } else if (def.surface === 'sea') {
+            if (!isClassicWaterTile(tile)) throw new Error(`${spot}: sea hull off water`);
+          } else if (!isClassicSolidLandTile(tile)) {
+            throw new Error(`${spot}: ground unit off solid land`);
+          }
         }
-        if (e.path === 'spline') {
-          this.stats.splineSpawned += 1;
-          if (!CUSTOM_SPLINE_ID.test(e.splinePathKey)) throw new Error(`${where}: spline without a custom:N path ("${e.splinePathKey}")`);
-        }
-        if (e.formationId > 0) this.stats.formationSpawned += 1;
-        if (e.enemyId !== null && HEAVY_HULL_IDS.has(e.enemyId)) this.stats.heavyHulls += 1;
-        if (e.enemyId !== null && LINKED_VEHICLE_IDS.has(e.enemyId)) this.stats.linkedHulls += 1;
+        if (e.enemyId === 'enemy_destructible_bridge') this.stats.bridgeSpawned += 1;
+        else if (def.surface === 'sea') this.stats.seaSpawned += 1;
+      } else if (e.path === 'spline') {
+        this.stats.splineSpawned += 1;
+        if (e.splinePathKey === '') throw new Error(`${where}: spline member without a path key`);
       }
-      if (e.x >= 0 && e.x <= PLAYFIELD_W_FX && e.y >= 0 && e.y <= PLAYFIELD_H_FX && !this.onScreenSeen.has(e.uid)) {
-        this.onScreenSeen.add(e.uid);
-        this.stats.onScreen += 1;
-      }
+      if (e.formationId > 0) this.stats.formationSpawned += 1;
+      if (LINKED_HULL_IDS.has(e.enemyId)) this.stats.linkedHulls += 1;
     }
+    if (weldedThisTick) this.stats.weldedTicks += 1;
     if (active > this.stats.maxActive) this.stats.maxActive = active;
   }
 }
 
-/* --- Campaign driver --- */
+/* --- Campaign driver                                                --- */
 
-/** Auto-resolves every open Retrofit / Hades draft with `pick_0`; returns false when nothing progressed. */
-function resolveRetrofitOffers(world: WorldState, registry: ContentRegistry, commands: RetrofitCommand[]): boolean {
-  let progressed = false;
-  while (world.phase === 'RetrofitOffer' && world.retrofitOffer.active) {
-    const hasChoice = world.retrofitOffer.options[0].length > 0 || world.retrofitOffer.draftOptions[0].length > 0;
-    if (!world.retrofitOffer.confirmed[0] && hasChoice) {
-      const cmd: RetrofitCommand = { atTick: world.tick, pilot: 0, action: 'pick_0' };
-      if (!applyRetrofitCommand(world, cmd, registry)) break;
-      commands.push(cmd);
-      progressed = true;
-      continue;
-    }
-    break;
-  }
-  return progressed;
+interface FlightHooks {
+  /** Called after every step; the first `true` triggers `snapshot` exactly once. */
+  readonly snapshotWhen?: (world: WorldState) => boolean;
+  /** Performs the mid-flight snapshot round-trip and returns the world the flight continues on. */
+  readonly snapshot?: (world: WorldState) => WorldState;
 }
 
-/** Zeroes every active boss part (entry skipped) and settles the kill on the next tick. */
-function defeatActiveBoss(world: WorldState, registry: ContentRegistry): void {
-  world.boss.entryRemainingTicks = 0;
-  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
-    const slot = world.pools.enemies[i]!;
-    if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
-  }
-  stepWorld(world, 0, 0, registry, STEP_OPTS);
+interface FlightConfig {
+  readonly weaponId: WeaponId;
+  /** Campaign index of the first stage flown (default: Stage 1). */
+  readonly startSectorIndex?: number;
+  /** Inclusive final stage index of the run (default: the whole 10-stage arc). */
+  readonly maxSectorIndex?: number;
+  readonly maxTicks?: number;
+  readonly hooks?: FlightHooks;
 }
 
-interface ClassicRunResult {
+interface StageTelemetry {
+  readonly sectorId: ClassicSectorId;
+  readonly bossId: BossId | null;
+  readonly startTick: number;
+  readonly bossSpawnTick: number;
+  readonly clearTick: number;
+  readonly stageTicks: number;
+  readonly bossTicks: number;
+  readonly bossDefeated: boolean;
+  readonly bossTimedOut: boolean;
+  readonly deaths: number;
+  readonly weaponLevelAtBoss: number;
+  /** Non-boss hulls (turret pods excluded) that spawned during the scroll_map segment. */
+  readonly stageSpawned: number;
+  /** Pilot kills banked by the time the boss entered (boss summons excluded). */
+  readonly stageKills: number;
+  readonly peakStageBullets: number;
+  readonly peakBullets: number;
+  /** Act Salvage multiplier of the stage as resolved live through the registry at its hand-over. */
+  readonly actSalvageBps: number;
+  /** Salvage the engine actually banked for this stage at its hand-over. */
+  readonly bankedSalvage: number;
+  /** `scaleBps(earnings (+ no-hit bonus), actSalvageBps)` (+ Full-Clear Bonus on the final stage) on the banking tick. */
+  readonly expectedBankedSalvage: number;
+}
+
+interface CampaignFlight {
   readonly world: WorldState;
-  readonly visited: readonly ClassicSectorId[];
-  readonly bossIds: readonly BossId[];
+  readonly stages: readonly StageTelemetry[];
   readonly retrofitCommands: readonly RetrofitCommand[];
-  readonly stats: StageStats;
+  readonly stats: LiveStats;
+  readonly stateHash: number;
+  readonly serialized: SerializedWorldState;
+  readonly totalDeaths: number;
+  readonly finalWeaponLevel: number;
+  /** Tick of the snapshot round-trip (-1 when the flight never hooked one). */
+  readonly snapshotTick: number;
 }
 
 /**
- * Flies the full Classic campaign from stage `startIndex` with the firing pilot, defeating every boss
- * on spawn, until Victory / GameOver or `maxTicks`. Checks the live enemy invariants after every step
- * and the finite-world invariant every 128 ticks.
+ * Flies the built-in Classic campaign from stage `startSectorIndex` (default 1) with the Starter MK-I baseline
+ * pilot, resolving every post-boss draft with `pick_0`, until Victory / GameOver / `maxTicks`. The live observer
+ * and the finite-world invariant run after every step (the latter every 128 ticks).
  */
-function runClassicCampaign(registry: ContentRegistry, startIndex: number, maxTicks: number): ClassicRunResult {
-  const world = launchClassicWorld(registry, startIndex);
-  const observer = new EnemyObserver();
-  const visited: ClassicSectorId[] = [CLASSIC_SECTOR_ORDER[startIndex]!];
-  const bossIds: BossId[] = [];
+function flyClassicCampaign(cfg: FlightConfig): CampaignFlight {
+  const maxSectorIndex = cfg.maxSectorIndex ?? LAST_SECTOR_INDEX;
+  const maxTicks = cfg.maxTicks ?? CAMPAIGN_MAX_TICKS;
+  const stepOpts = { maxSectorIndex };
+  let world = launchClassicWorld(cfg.startSectorIndex ?? 0, cfg.weaponId, maxSectorIndex);
+  const observer = new LiveObserver();
   const retrofitCommands: RetrofitCommand[] = [];
-  let bossRecorded = false;
-  const trackSector = (): void => {
-    const sectorId = world.timeline.sectorId;
-    if (!isClassicSectorId(sectorId)) throw new Error(`Classic campaign left the overlay into ${sectorId}`);
-    if (visited[visited.length - 1] !== sectorId) {
-      visited.push(sectorId);
-      bossRecorded = false;
-    }
+  const stages: StageTelemetry[] = [];
+  let sectorId = classicSectorOf(world);
+  let sectorIndex = world.timeline.sectorIndex;
+  let startTick = world.tick;
+  let bossSpawnTick = -1;
+  let bossId: BossId | null = null;
+  let bossDefeated = false;
+  let bossTimedOut = false;
+  let weaponLevelAtBoss = world.players[0].weaponLevel;
+  let stageSpawned = 0;
+  let stageKills = 0;
+  let killsAtStageStart = world.players[0].stats.kills;
+  let deathsAtStageStart = world.players[0].stats.deaths;
+  let peakStageBullets = 0;
+  let peakBullets = 0;
+  let actSalvageBps = 0;
+  let bankedSalvage = 0;
+  let expectedBankedSalvage = 0;
+  let snapshotTick = -1;
+
+  const flushStage = (): void => {
+    stages.push({
+      sectorId,
+      bossId,
+      startTick,
+      bossSpawnTick,
+      clearTick: world.tick,
+      stageTicks: bossSpawnTick >= 0 ? bossSpawnTick - startTick : world.tick - startTick,
+      bossTicks: bossSpawnTick >= 0 ? world.tick - bossSpawnTick : 0,
+      bossDefeated,
+      bossTimedOut,
+      deaths: world.players[0].stats.deaths - deathsAtStageStart,
+      weaponLevelAtBoss,
+      stageSpawned,
+      stageKills,
+      peakStageBullets,
+      peakBullets,
+      actSalvageBps,
+      bankedSalvage,
+      expectedBankedSalvage,
+    });
   };
+
   for (let guard = 0; guard < maxTicks && world.phase !== 'Victory' && world.phase !== 'GameOver'; guard++) {
     if (world.phase === 'RetrofitOffer') {
-      if (!resolveRetrofitOffers(world, registry, retrofitCommands)) break;
+      if (!resolveRetrofitOffers(world, retrofitCommands)) break;
       continue;
     }
     if (world.phase !== 'Playing') break;
-    if (world.boss.active) {
-      if (!bossRecorded) {
-        bossRecorded = true;
-        if (world.boss.bossId === null) throw new Error(`active boss without an id in ${world.timeline.sectorId}`);
-        bossIds.push(world.boss.bossId);
-      }
-      defeatActiveBoss(world, registry);
-    } else {
-      stepWorld(world, pilotInput(world), 0, registry, STEP_OPTS);
+    const sectorDef = resolveSectorDef(CONTENT_REGISTRY, world.timeline.sectorId);
+    const preSalvage = world.economy.currentSectorSalvage;
+    const preBankedSalvage = world.economy.bankedRewards.salvage;
+    const preNoHitSectors = world.economy.noHitSectors;
+    stepWorld(world, pilotInput(world), 0, CONTENT_REGISTRY, stepOpts);
+    // Live Act Salvage gate: every bank is composed exactly as `scaleBps(earnings (+ no-hit bonus), actSalvageBps)`.
+    if (world.economy.bankedRewards.salvage !== preBankedSalvage) {
+      const noHitBonus = world.economy.noHitSectors > preNoHitSectors ? sectorDef.clearNoHitBonusSalvage : 0;
+      bankedSalvage += world.economy.bankedRewards.salvage - preBankedSalvage;
+      expectedBankedSalvage += scaleBps(preSalvage + noHitBonus, sectorDef.actSalvageBps);
+      // The final stage's hand-over credits the Full-Clear Bonus on the same tick (outside the Act scale).
+      if (world.economy.trueClear) expectedBankedSalvage += FULL_CLEAR_BONUS_SALVAGE;
+      actSalvageBps = sectorDef.actSalvageBps;
     }
-    trackSector();
-    observer.observe(world, registry, world.timeline.sectorId);
-    if (world.tick % 128 === 0) expectFiniteWorld(world, `${world.timeline.sectorId} tick=${world.tick}`);
+    if (bossSpawnTick < 0 && world.boss.active) {
+      bossSpawnTick = world.tick;
+      if (world.boss.bossId === null) throw new Error(`active boss without an id in ${sectorId}`);
+      bossId = world.boss.bossId;
+      weaponLevelAtBoss = world.players[0].weaponLevel;
+      stageKills = world.players[0].stats.kills - killsAtStageStart;
+    }
+    if (world.boss.defeated) bossDefeated = true;
+    if (world.boss.timedOut) bossTimedOut = true;
+    const bullets = countActiveEnemyBullets(world);
+    if (bullets > peakBullets) peakBullets = bullets;
+    if (bossSpawnTick < 0 && bullets > peakStageBullets) peakStageBullets = bullets;
+    const spawnedBefore = observer.stats.spawned;
+    observer.observe(world, classicSectorOf(world));
+    if (bossSpawnTick < 0) stageSpawned += observer.stats.spawned - spawnedBefore;
+    if (world.tick % 128 === 0) expectFiniteWorld(world, `${sectorId} tick=${world.tick}`);
+
+    if (world.timeline.sectorIndex !== sectorIndex) {
+      flushStage();
+      sectorIndex = world.timeline.sectorIndex;
+      sectorId = classicSectorOf(world);
+      observer.resetStage();
+      startTick = world.tick;
+      bossSpawnTick = -1;
+      bossId = null;
+      bossDefeated = false;
+      bossTimedOut = false;
+      weaponLevelAtBoss = world.players[0].weaponLevel;
+      stageSpawned = 0;
+      stageKills = 0;
+      killsAtStageStart = world.players[0].stats.kills;
+      deathsAtStageStart = world.players[0].stats.deaths;
+      peakStageBullets = 0;
+      peakBullets = 0;
+      actSalvageBps = 0;
+      bankedSalvage = 0;
+      expectedBankedSalvage = 0;
+    }
+
+    if (snapshotTick < 0 && cfg.hooks?.snapshotWhen?.(world) === true) {
+      const snapshot = cfg.hooks.snapshot;
+      if (snapshot === undefined) throw new Error('FlightHooks.snapshotWhen triggered without FlightHooks.snapshot');
+      snapshotTick = world.tick;
+      world = snapshot(world);
+    }
   }
-  expectFiniteWorld(world, 'campaign end');
-  return { world, visited, bossIds, retrofitCommands, stats: observer.stats };
+  flushStage();
+  expectFiniteWorld(world, 'flight end');
+  return {
+    world,
+    stages,
+    retrofitCommands,
+    stats: observer.stats,
+    stateHash: computeStateHash(world),
+    serialized: serializeWorldState(world),
+    totalDeaths: world.players[0].stats.deaths,
+    finalWeaponLevel: world.players[0].weaponLevel,
+    snapshotTick,
+  };
+}
+
+function stageSummary(stage: StageTelemetry): string {
+  return `${stage.sectorId}:${stage.clearTick - stage.startTick}t(boss=${stage.bossTicks}t,lv=${stage.weaponLevelAtBoss},def=${stage.bossDefeated},to=${stage.bossTimedOut},deaths=${stage.deaths},kills=${stage.stageKills}/${stage.stageSpawned},peakStage=${stage.peakStageBullets},act=${stage.actSalvageBps},banked=${stage.bankedSalvage})`;
+}
+
+/** Concise per-weapon pacing line: total ticks, deaths, final weapon level, bosses defeated + per-stage detail. */
+function telemetryLine(weaponId: WeaponId, flight: CampaignFlight): string {
+  const bosses = flight.stages.filter((s) => s.bossDefeated && !s.bossTimedOut).length;
+  const stages = flight.stages.map((s) => `${s.sectorId.replace('classic_', '')}:${s.clearTick - s.startTick}t/boss${s.bossTicks}t`).join(' ');
+  return `[classicCampaignLive] ${weaponId}: ${flight.world.phase} total=${flight.world.tick}t deaths=${flight.totalDeaths} finalLv=${flight.finalWeaponLevel} bosses=${bosses}/10 salvage=${flight.world.economy.bankedRewards.salvage} | ${stages}`;
 }
 
 /* ------------------------------------------------------------------ */
-/* 1. Synthetic ROM — Stage 1 through scroll_map into the Boss spawn  */
+/* 0. Built-in registry wiring                                         */
 /* ------------------------------------------------------------------ */
 
-describe('Classic 10-stage campaign — synthetic Fire Shark ROM (CI)', () => {
-  const synthetic = classicRegistryFromRom(buildSyntheticRom());
-
-  it('parses the synthetic 512 KiB image into a 10-stage [scroll_map, boss] overlay with 20 x N tilemaps and linked heavies', () => {
-    const { parsed, registry } = synthetic;
-    expect(parsed.byteLength).toBe(FIRE_SHARK_ROM_MIN_BYTES);
-    expect(parsed.romTitle).toBe('FIRE SHARK');
-    expect(parsed.stages).toHaveLength(10);
-    expect(parsed.splines).toHaveLength(768);
-    expect(parsed.splines.some((s) => s.steps.length === 0)).toBe(true);
-    expect(parsed.spawns.every((spawn) => spawn.stageIndex <= 9)).toBe(true);
-    expect(registry.contentHash).not.toBe(CONTENT_REGISTRY.contentHash);
-    expect(registry.classicSectorOrder).toEqual([...CLASSIC_SECTOR_ORDER]);
-    for (const [stageIndex, sectorId] of CLASSIC_SECTOR_ORDER.entries()) {
-      const sector: SectorDef<ClassicSectorId> = registry.classicSectors![sectorId];
-      expect(sector.segments.map((s) => s.kind), sectorId).toEqual(['scroll_map', 'boss']);
-      const scrollMap = scrollMapOf(registry, sectorId);
-      expect(scrollMap.totalScrollPx, sectorId).toBe(CLASSIC_TOTAL_SCROLL_PX);
-      expect(scrollMap.events.length, sectorId).toBeGreaterThanOrEqual(40);
-      expect(scrollMap.events.filter((e) => e.path === 'spline').length, sectorId).toBeGreaterThanOrEqual(10);
-      // Turret-linked ground vehicles: the row-480 set piece everywhere, plus the in-band Mini-Boss
-      // record (which flies as a turret-less fortress in the sky citadel, so Stage 10 fields only one).
-      const linkedVehicles = scrollMap.events.filter((e) => e.linkedTurrets !== undefined);
-      expect(linkedVehicles.length, sectorId).toBe(sectorId === 'classic_s10' ? 1 : 2);
-      const isWater = CLASSIC_STAGE_META[stageIndex]!.biomeId === 'sec_2_azure_armada';
-      for (const vehicle of linkedVehicles) {
-        expect(vehicle.enemyId, sectorId).toBe(isWater ? 'enemy_heavy_cruiser' : 'enemy_heavy_landship');
-        expect(vehicle.linkedTurrets, sectorId).toEqual(
-          isWater
-            ? [
-                { offsetXFx: 0, offsetYFx: -3_712 },
-                { offsetXFx: 0, offsetYFx: 2_816 },
-              ]
-            : [
-                { offsetXFx: 0, offsetYFx: -1_536 },
-                { offsetXFx: 0, offsetYFx: 1_280 },
-              ],
-        );
-      }
-      for (const bomber of scrollMap.events.filter((e) => e.enemyId === 'enemy_super_bomber')) {
-        expect(bomber.linkedTurrets, sectorId).toBeUndefined();
-      }
-      expect(scrollMap.events.filter((e) => e.isMiniBoss === true), sectorId).toHaveLength(1);
-      expect(scrollMap.events.filter((e) => e.formationId !== undefined).length, sectorId).toBeGreaterThanOrEqual(4);
-      expect(sector.tilemap?.cols, sectorId).toBe(20);
-      expect(sector.tilemap?.rows, sectorId).toBe(parsed.stages[stageIndex]!.rowCount);
-      expect(sector.tilemap?.tiles, sectorId).toHaveLength(sector.tilemap!.rows * 20);
-      expect(sector.tilemap?.tiles.every((t) => (t & 0x7f) <= SEMANTIC_TILE_KIND.FORTRESS_WALL), sectorId).toBe(true);
-      // One metatile row spans exactly two ROM scroll rows; only the parser's truncated final stage
-      // tail (3839 rows over 10 x 384) falls up to one row short of the full scroll span.
-      expect(sector.tilemap?.rowHeightPx, sectorId).toBe(TILEMAP_ROW_HEIGHT_PX);
-      expect(CLASSIC_TOTAL_SCROLL_PX - sector.tilemap!.rows * sector.tilemap!.rowHeightPx, sectorId).toBeLessThanOrEqual(TILEMAP_ROW_HEIGHT_PX);
-    }
-  });
-
-  it('flies classic_s1 through the whole scroll_map into the Boss spawn with zero NaN, bit-identical across two independent runs', { timeout: 120_000 }, () => {
-    const { registry } = synthetic;
-    const sectorId = CLASSIC_SECTOR_ORDER[0]!;
-    const scrollMap = scrollMapOf(registry, sectorId);
-    const run = (): { world: WorldState; observer: EnemyObserver; bossSpawnTick: number; dispatched: number } => {
-      const world = launchClassicWorld(registry, 0);
-      const observer = new EnemyObserver();
-      expect([world.timeline.sectorId, world.timeline.sectorIndex, world.timeline.segmentKind, world.phase]).toEqual([sectorId, 0, 'scroll_map', 'Playing']);
-      let bossSpawnTick = -1;
-      let dispatched = 0;
-      while (!world.boss.active && world.phase === 'Playing' && world.tick < CLASSIC_TOTAL_SCROLL_PX + 600) {
-        stepWorld(world, pilotInput(world), 0, registry, STEP_OPTS);
-        observer.observe(world, registry, sectorId);
-        if (world.tick % 64 === 0) expectFiniteWorld(world, `${sectorId} tick=${world.tick}`);
-        // `enterSegment` resets the scroll cursors on the boss hand-over, so sample them before it.
-        if (world.timeline.segmentKind === 'scroll_map') dispatched = world.timeline.scrollSpawnCursor;
-        if (world.boss.active) bossSpawnTick = world.tick;
-      }
-      expectFiniteWorld(world, `${sectorId} boss spawn`);
-      return { world, observer, bossSpawnTick, dispatched };
-    };
-    const first = run();
-    const second = run();
-
-    // The map hands over after exactly CLASSIC_TOTAL_SCROLL_PX scroll ticks; only hit-stop ticks
-    // (bomb detonations / kills) can pad the world tick in between.
-    expect(first.bossSpawnTick).toBeGreaterThanOrEqual(CLASSIC_TOTAL_SCROLL_PX + 1);
-    expect(first.bossSpawnTick).toBeLessThanOrEqual(CLASSIC_TOTAL_SCROLL_PX + 1 + 2_000);
-    for (const { world, dispatched } of [first, second]) {
-      expect(world.phase).toBe('Playing');
-      expect(world.boss.active).toBe(true);
-      expect(world.boss.bossId).toBe(CLASSIC_STAGE_META[0]!.bossId);
-      expect(world.timeline.segmentKind).toBe('boss');
-      expect(world.timeline.isBossSegment).toBe(true);
-      expect(world.timeline.segmentIndex).toBe(1);
-      expect(world.timeline.segmentScrollPxFx).toBe(0);
-      expect(world.timeline.scrollSpawnCursor).toBe(0);
-      // Every authored wave of the map was dispatched before the hand-over.
-      expect(dispatched).toBe(scrollMap.events.length);
-      expect(world.timeline.totalScrollPxFx).toBeGreaterThanOrEqual(CLASSIC_TOTAL_SCROLL_PX * FX_SCALE);
-    }
-    // Authentic wave table: spline squadrons, formations and linked heavy vehicles all reached the field.
-    expect(first.observer.stats.spawned).toBeGreaterThanOrEqual(40);
-    expect(first.observer.stats.splineSpawned).toBeGreaterThanOrEqual(20);
-    expect(first.observer.stats.formationSpawned).toBeGreaterThanOrEqual(4);
-    expect(first.observer.stats.heavyHulls).toBeGreaterThanOrEqual(2);
-    expect(first.observer.stats.linkedMounts).toBeGreaterThanOrEqual(4);
-    expect(first.observer.stats.onScreen).toBeGreaterThan(0);
-    expect(first.observer.stats).toEqual(second.observer.stats);
-    expect(computeStateHash(first.world)).toBe(computeStateHash(second.world));
-    expect(serializeWorldState(first.world)).toEqual(serializeWorldState(second.world));
-  });
-
-  it('clone / serialize / deserialize / restore / hash round-trip mid-Classic-stage and continue bit-identically', () => {
-    const { registry } = synthetic;
-    const sectorId = CLASSIC_SECTOR_ORDER[0]!;
-    const world = launchClassicWorld(registry, 0);
-    // Advance until a spline flyer and a linked heavy hull with welded turret pods share the field
-    // (the row-540 Mini-Boss vehicle rolls in on the same scroll row as its flock).
-    let snapshotTick = -1;
-    for (let tick = 0; tick < 4_600 && snapshotTick < 0; tick++) {
-      stepWorld(world, pilotInput(world), 0, registry, STEP_OPTS);
-      const live = world.pools.enemies.filter((e) => e.active && e.bossPartId === null);
-      const spliners = live.filter((e) => e.path === 'spline');
-      const mounts = live.filter((e) => e.parentEnemyUid >= 0);
-      if (spliners.length >= 1 && mounts.length >= 2) {
-        snapshotTick = world.tick;
-      }
-    }
-    expect(snapshotTick).toBeGreaterThan(0);
-    expect(world.timeline.segmentKind).toBe('scroll_map');
-    expect(world.timeline.sectorId).toBe(sectorId);
-    const hash = computeStateHash(world);
-    const serialized = serializeWorldState(world);
-
-    const clone = cloneWorldState(world);
-    expect(clone).not.toBe(world);
-    expect(computeStateHash(clone)).toBe(hash);
-    expect(serializeWorldState(clone)).toEqual(serialized);
-
-    const json = JSON.parse(JSON.stringify(serialized)) as unknown;
-    const restored = deserializeWorldState(json);
-    expect(computeStateHash(restored)).toBe(hash);
-    expect(serializeWorldState(restored)).toEqual(serialized);
-    expect(restored.timeline.sectorId).toBe(sectorId);
-
-    // Continuing the restored copy is bit-identical to continuing the original.
-    for (let tick = 0; tick < 120; tick++) {
-      const mask = pilotInput(world);
-      stepWorld(world, mask, 0, registry, STEP_OPTS);
-      stepWorld(restored, mask, 0, registry, STEP_OPTS);
-    }
-    expect(world.tick).toBe(snapshotTick + 120);
-    expect(computeStateHash(restored)).toBe(computeStateHash(world));
-    expect(serializeWorldState(restored)).toEqual(serializeWorldState(world));
-    expectFiniteWorld(world, 'round-trip continuation');
-  });
-
-  it('advances classic_s1 -> classic_s2 -> ... -> classic_s10 -> Victory cleanly, bit-identical across two independent runs', { timeout: 180_000 }, () => {
-    const { registry } = synthetic;
-    const result = runClassicCampaign(registry, 0, 80_000);
-    const { world } = result;
-    expect(world.phase, `tick=${world.tick} sector=${world.timeline.sectorId} deaths=${world.players[0].stats.deaths}`).toBe('Victory');
-    expect(result.visited).toEqual([...CLASSIC_SECTOR_ORDER]);
-    expect(result.bossIds).toEqual(CLASSIC_STAGE_META.map((meta) => meta.bossId));
-    expect(world.timeline.sectorIndex).toBe(LAST_SECTOR_INDEX);
-    expect(world.timeline.sectorId).toBe(CLASSIC_SECTOR_ORDER[LAST_SECTOR_INDEX]);
-    expect(world.boss.defeated).toBe(true);
-    expect(world.boss.timedOut).toBe(false);
-    expect(world.economy.trueClear).toBe(true);
-    expect(world.economy.bankedRewards.trueClear).toBe(true);
-    expect([...world.economy.bankedRewards.clearedBossIds].sort()).toEqual([...new Set(CLASSIC_STAGE_META.map((m) => m.bossId))].sort());
-    // Nine post-boss drafts (one per non-final stage) plus the Stage 2 / 5 / 8 Zeppelin crates.
-    expect(result.retrofitCommands.length).toBeGreaterThanOrEqual(9);
-    expect(result.retrofitCommands.every((cmd) => cmd.action === 'pick_0' && cmd.pilot === 0)).toBe(true);
-    expect(world.players[0].stats.kills).toBeGreaterThan(0);
-    expect(world.players[0].stats.deaths).toBeLessThan(SURVEY_LIVES);
-    expect(world.players[0].status).toBe('Alive');
-    expect(result.stats.spawned).toBeGreaterThanOrEqual(300);
-    expect(result.stats.splineSpawned).toBeGreaterThanOrEqual(100);
-    expect(result.stats.heavyHulls).toBeGreaterThanOrEqual(20);
-    expect(result.stats.linkedHulls).toBeGreaterThanOrEqual(10);
-    // Every turret-linked vehicle welds exactly two pods; flying fortresses carry none.
-    expect(result.stats.linkedMounts).toBe(result.stats.linkedHulls * 2);
-    expect(result.stats.formationSpawned).toBeGreaterThanOrEqual(40);
-    expect(result.stats.onScreen).toBeGreaterThan(0);
-
-    // The whole 10-stage arc is a pure function of the ROM and the pilot policy.
-    const twin = runClassicCampaign(registry, 0, 80_000);
-    expect(twin.world.phase).toBe('Victory');
-    expect(twin.world.tick).toBe(world.tick);
-    expect(twin.visited).toEqual(result.visited);
-    expect(twin.bossIds).toEqual(result.bossIds);
-    expect(twin.retrofitCommands).toEqual(result.retrofitCommands);
-    expect(twin.stats).toEqual(result.stats);
-    expect(computeStateHash(twin.world)).toBe(computeStateHash(world));
-    expect(serializeWorldState(twin.world)).toEqual(serializeWorldState(world));
+describe('Classic 10-Stage Campaign — built-in CONTENT_REGISTRY wiring', () => {
+  it('ships the authored classic_s1..classic_s10 arc with the canonical stage meta, boss arc, 20-col tilemaps and Act salvage ladder', () => {
+    expect(CONTENT_REGISTRY.classicSectorOrder).toEqual([...CLASSIC_SECTOR_ORDER]);
+    expect(CLASSIC_SECTOR_ORDER).toHaveLength(10);
+    expect(CLASSIC_STAGE_META.map((meta) => meta.sectorId)).toEqual([...CLASSIC_SECTOR_ORDER]);
+    expect(ACT_SALVAGE_LADDER_BPS).toHaveLength(CLASSIC_SECTOR_ORDER.length);
+    CLASSIC_SECTOR_ORDER.forEach((sectorId, i) => {
+      const meta = CLASSIC_STAGE_META[i]!;
+      const sector = CONTENT_REGISTRY.classicSectors![sectorId];
+      const label = `${sectorId} (${meta.displayName})`;
+      expect(sector.id, label).toBe(sectorId);
+      expect(sector.index, label).toBe(i);
+      expect(sector.displayName, label).toBe(meta.displayName);
+      expect(sector.bossId, label).toBe(meta.bossId);
+      expect(sector.trackId, label).toBe(meta.trackId);
+      expect(sector.actIndex, label).toBe(i < 4 ? 1 : i < 7 ? 2 : 3);
+      expect(sector.actSalvageBps, label).toBe(ACT_SALVAGE_LADDER_BPS[i]);
+      const [map, boss] = sector.segments;
+      expect(sector.segments, label).toHaveLength(2);
+      expect(map?.kind, label).toBe('scroll_map');
+      expect(boss?.kind, label).toBe('boss');
+      expect(boss?.kind === 'boss' ? boss.bossId : null, label).toBe(meta.bossId);
+      expect(sector.tilemap?.cols, label).toBe(20);
+      expect(sector.tilemap?.biomeId, label).toBe(meta.biomeId);
+      expect(map?.kind === 'scroll_map' ? map.totalScrollPx : 0, label).toBe(
+        sector.tilemap!.rows * sector.tilemap!.rowHeightPx,
+      );
+      expect(sector.tilemap?.tiles, label).toHaveLength(sector.tilemap!.rows * 20);
+    });
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* 2. Live local Fire Shark (Europe) ROM                               */
+/* (a) Stage 1 — Starter MK-I Lv 1 Spread live playtest               */
 /* ------------------------------------------------------------------ */
 
-describe('Classic 10-stage campaign — live local Fire Shark (Europe) ROM', () => {
-  const live = hasLocalRom ? classicRegistryFromRom(extractRomFromBytes(new Uint8Array(readFileSync(LOCAL_ROM))).bytes) : null;
+describe('Classic 10-Stage Campaign — (a) Stage 1 COASTAL AIRFIELD Starter MK-I Lv 1 Spread playtest', () => {
+  const stage1 = (hooks?: FlightHooks): CampaignFlight =>
+    flyClassicCampaign({ weaponId: STAGE1_WEAPON, maxSectorIndex: 0, maxTicks: STAGE1_MAX_TICKS, ...(hooks !== undefined ? { hooks } : {}) });
+  let plain: CampaignFlight | null = null;
 
-  it.skipIf(!hasLocalRom)('flies Stage 1 for 3,000 ticks: authentic spline enemies, linked heavy vehicles, zero NaN', { timeout: 120_000 }, () => {
-    const { registry } = live!;
-    const sectorId = CLASSIC_SECTOR_ORDER[0]!;
-    const world = launchClassicWorld(registry, 0);
-    const observer = new EnemyObserver();
-    const flyUntil = (toTick: number): void => {
-      while (world.tick < toTick && world.phase === 'Playing') {
-        stepWorld(world, pilotInput(world), 0, registry, STEP_OPTS);
-        observer.observe(world, registry, sectorId);
-        if (world.tick % 64 === 0) expectFiniteWorld(world, `${sectorId} tick=${world.tick}`);
-      }
-    };
-    flyUntil(3_000);
-    expectFiniteWorld(world, `${sectorId} tick=3000`);
-    expect(world.phase).toBe('Playing');
-    expect(world.timeline.sectorId).toBe(sectorId);
-    expect(world.timeline.segmentKind).toBe('scroll_map');
-    expect(world.timeline.sectorIndex).toBe(0);
-    expect(world.tick).toBe(3_000);
-    expect(observer.stats.spawned).toBeGreaterThanOrEqual(50);
-    expect(observer.stats.splineSpawned).toBeGreaterThanOrEqual(50);
-    expect(observer.stats.formationSpawned).toBeGreaterThan(0);
-    expect(observer.stats.onScreen).toBeGreaterThan(0);
-    // Stage 1's two linked heavy vehicles roll in at scroll rows 556 / 604: keep flying until both
-    // hulls and their welded twin turret pods have been on the field (the observer checks the weld every tick).
-    const heaviesAfterStage = observer.stats.heavyHulls;
-    flyUntil(4_200);
-    expectFiniteWorld(world, `${sectorId} heavies`);
-    expect(world.phase).toBe('Playing');
-    expect(observer.stats.heavyHulls).toBeGreaterThanOrEqual(heaviesAfterStage + 2);
-    expect(observer.stats.linkedHulls).toBeGreaterThanOrEqual(2);
-    expect(observer.stats.linkedMounts).toBe(observer.stats.linkedHulls * 2);
-    expect(observer.stats.maxActive).toBeGreaterThan(0);
+  it(`clears Stage 1 & ${STAGE1_BOSS_ID} with zero timeouts, <= 2 deaths, >= 60% stage kills, <= 60 peak stage bullets, zero NaN — bit-identical across 2 independent runs`, { timeout: 120_000 }, () => {
+    const first = stage1();
+    plain = first;
+    const { world } = first;
+    const stage = first.stages[0]!;
+    const summary = stageSummary(stage);
+    console.log(`[classicCampaignLive] stage1 ${STAGE1_WEAPON}: total=${world.tick}t ${summary} peakBullets=${stage.peakBullets}`);
+    expect(world.phase, summary).toBe('Victory');
+    expect(first.snapshotTick).toBe(-1);
+    expect(first.stages, summary).toHaveLength(1);
+    expect(stage.sectorId, summary).toBe('classic_s1');
+    expect(stage.bossId, summary).toBe(STAGE1_BOSS_ID);
+    expect(stage.bossDefeated, summary).toBe(true);
+    expect(stage.bossTimedOut, summary).toBe(false);
+    expect(stage.bossTicks, summary).toBeGreaterThan(0);
+    expect(world.boss.defeated, summary).toBe(true);
+    expect(world.boss.timedOut, summary).toBe(false);
+    expect(world.boss.bossId, summary).toBe(STAGE1_BOSS_ID);
+    // Zero deaths, or at most two deaths with positive lives remaining.
+    expect(stage.deaths, summary).toBeLessThanOrEqual(2);
+    expect(world.players[0].status, summary).toBe('Alive');
+    expect(world.players[0].lives, summary).toBeGreaterThan(0);
+    // Lv 1 Spread melts Stage 1: the pilot kills at least 60% of the stage's enemies before the boss,
+    // and never faces more than 60 enemy bullets at once during the scroll_map.
+    expect(stage.stageSpawned, summary).toBeGreaterThan(80);
+    expect(stage.stageKills / stage.stageSpawned, summary).toBeGreaterThanOrEqual(0.6);
+    expect(stage.peakStageBullets, summary).toBeLessThanOrEqual(60);
+    expect(stage.peakBullets, summary).toBeLessThanOrEqual(90);
+    // Power curve: the three Red Blimps lifted the starter to at least Lv 2 before Boss 1.
+    expect(stage.weaponLevelAtBoss, summary).toBeGreaterThanOrEqual(2);
+    // Act I Salvage: Stage 1 banks its earnings at the 10_000 bps multiplier.
+    expect(stage.actSalvageBps, summary).toBe(10_000);
+    expect(stage.bankedSalvage, summary).toBeGreaterThan(0);
+    expect(stage.bankedSalvage, summary).toBe(stage.expectedBankedSalvage);
+    expect(first.stats.linkedHulls, summary).toBe(2);
+    expect(first.stats.linkedMounts, summary).toBe(4);
+    expect(first.stats.groundSpawned, summary).toBeGreaterThan(40);
+    expect(first.stats.seaSpawned + first.stats.bridgeSpawned, summary).toBeGreaterThan(0);
+
+    // The whole stage is a pure function of the content and the pilot policy.
+    const second = stage1();
+    const twinSummary = stageSummary(second.stages[0]!);
+    expect(second.world.phase, twinSummary).toBe('Victory');
+    expect(second.world.tick, twinSummary).toBe(world.tick);
+    expect(second.stages, twinSummary).toEqual(first.stages);
+    expect(second.retrofitCommands, twinSummary).toEqual(first.retrofitCommands);
+    expect(second.stats, twinSummary).toEqual(first.stats);
+    expect(second.stateHash, twinSummary).toBe(first.stateHash);
+    expect(second.serialized, twinSummary).toEqual(first.serialized);
   });
 
-  it.skipIf(!hasLocalRom)('produces the exact bit-identical hashWorldState across two independent 1,200-tick runs', { timeout: 120_000 }, () => {
-    const { registry } = live!;
-    const hashes: number[] = [];
-    const run = (): WorldState => {
-      const world = launchClassicWorld(registry, 0);
-      for (let tick = 0; tick < 1_200; tick++) {
-        stepWorld(world, pilotInput(world), 0, registry, STEP_OPTS);
-        if (world.tick % 100 === 0) hashes.push(computeStateHash(world));
-      }
-      return world;
+  it('clone / serialize / deserialize / hash round-trip mid-stage (linked landship pods + spline flock live) continues bit-identically to the plain run', { timeout: 120_000 }, () => {
+    let podsAtSnapshot = 0;
+    const hooks: FlightHooks = {
+      snapshotWhen: (world): boolean => {
+        if (world.boss.active || world.timeline.segmentKind !== 'scroll_map') return false;
+        let pods = 0;
+        let spliners = 0;
+        for (const e of world.pools.enemies) {
+          if (!e.active || e.bossPartId !== null) continue;
+          if (e.parentEnemyUid >= 0) pods += 1;
+          else if (e.path === 'spline') spliners += 1;
+        }
+        if (pods >= 2 && spliners >= 1) podsAtSnapshot = pods;
+        return podsAtSnapshot > 0;
+      },
+      snapshot: (world): WorldState => {
+        const hash = computeStateHash(world);
+        const serialized = serializeWorldState(world);
+        const clone = cloneWorldState(world);
+        expect(clone).not.toBe(world);
+        expect(computeStateHash(clone)).toBe(hash);
+        expect(serializeWorldState(clone)).toEqual(serialized);
+        const restored = deserializeWorldState(JSON.parse(JSON.stringify(serialized)) as unknown);
+        expect(computeStateHash(restored)).toBe(hash);
+        expect(serializeWorldState(restored)).toEqual(serialized);
+        expect(restored.timeline.sectorId).toBe('classic_s1');
+        expect(restored.timeline.segmentKind).toBe('scroll_map');
+        // The flight continues on the deserialized copy.
+        return restored;
+      },
     };
-    const a = run();
-    const midA = hashes.splice(0);
-    const b = run();
-    expect(a).not.toBe(b);
-    expect(a.phase).toBe('Playing');
-    expect(a.tick).toBe(1_200);
-    expect(b.tick).toBe(1_200);
-    // Byte-exact at every 100-tick checkpoint and at the final tick.
-    expect(hashes).toEqual(midA);
-    expect(computeStateHash(a)).toBe(computeStateHash(b));
-    expect(computeStateHash(a)).toBe(midA[midA.length - 1]);
-    expect(serializeWorldState(a)).toEqual(serializeWorldState(b));
-    expect(computeStateHash(cloneWorldState(a))).toBe(computeStateHash(a));
-    expect(computeStateHash(deserializeWorldState(JSON.parse(JSON.stringify(serializeWorldState(a))) as unknown))).toBe(computeStateHash(a));
-    expectFiniteWorld(a, 'live 1,200-tick run');
-  });
+    const roundTripped = stage1(hooks);
+    const stage = roundTripped.stages[0]!;
+    const summary = `snapshotTick=${roundTripped.snapshotTick} ${stageSummary(stage)}`;
+    expect(roundTripped.snapshotTick, 'mid-stage round-trip actually happened').toBeGreaterThan(0);
+    expect(roundTripped.snapshotTick, summary).toBeLessThan(stage.bossSpawnTick);
+    expect(podsAtSnapshot, summary).toBeGreaterThanOrEqual(2);
+    expect(roundTripped.world.phase, summary).toBe('Victory');
+    expect(roundTripped.world.boss.defeated, summary).toBe(true);
+    expect(roundTripped.world.boss.timedOut, summary).toBe(false);
+    expect(roundTripped.stats.linkedMounts, summary).toBe(4);
 
-  it.skipIf(!hasLocalRom)('initializes and flies 180 ticks of all 10 real stages with valid enemies and 20 x N tilemaps', { timeout: 120_000 }, () => {
-    const { parsed, registry } = live!;
-    let linkedMountsAcrossStages = 0;
-    let bomberHullsAcrossStages = 0;
-    let splineSpawnedAcrossStages = 0;
-    for (const [stageIndex, sectorId] of CLASSIC_SECTOR_ORDER.entries()) {
-      const world = launchClassicWorld(registry, stageIndex);
-      const observer = new EnemyObserver();
-      for (let tick = 0; tick < 180; tick++) {
-        stepWorld(world, pilotInput(world), 0, registry, STEP_OPTS);
-        observer.observe(world, registry, sectorId);
+    // Bit-identical to a plain flight that never round-tripped.
+    const reference = plain ?? stage1();
+    expect(roundTripped.world.tick, summary).toBe(reference.world.tick);
+    expect(roundTripped.stages, summary).toEqual(reference.stages);
+    expect(roundTripped.stats, summary).toEqual(reference.stats);
+    expect(roundTripped.stateHash, summary).toBe(reference.stateHash);
+    expect(roundTripped.serialized, summary).toEqual(reference.serialized);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* (b) Full 10-Stage arc — Starter MK-I baseline across ALL 5 WEAPONS */
+/* ------------------------------------------------------------------ */
+
+describe('Classic 10-Stage Campaign — (b) Full 10-Stage Starter MK-I baseline playtest across ALL 5 WEAPONS', () => {
+  const flights = new Map<WeaponId, CampaignFlight>();
+  const flightFor = (weaponId: WeaponId): CampaignFlight => {
+    const cached = flights.get(weaponId);
+    if (cached !== undefined) return cached;
+    const flight = flyClassicCampaign({ weaponId });
+    flights.set(weaponId, flight);
+    return flight;
+  };
+
+  for (const weaponId of ALL_FIVE_WEAPONS) {
+    it(`${weaponId}: clears classic_s1 -> ... -> classic_s10 -> Victory (trueClear), all 10 bosses, ZERO timeouts, Act I/II/III Salvage 10_000 -> 13_000 -> 16_000 bps`, { timeout: 180_000 }, () => {
+      const flight = flightFor(weaponId);
+      const { world } = flight;
+      console.log(telemetryLine(weaponId, flight));
+      const summary = `${weaponId} [${flight.stages.map(stageSummary).join(' ')}]`;
+      expect(world.phase, summary).toBe('Victory');
+      expect(flight.snapshotTick).toBe(-1);
+      expect(flight.stages.map((s) => s.sectorId), summary).toEqual([...CLASSIC_SECTOR_ORDER]);
+      expect(flight.stages.map((s) => s.bossId), summary).toEqual(EXPECTED_BOSS_IDS);
+      for (const [i, stage] of flight.stages.entries()) {
+        const label = `${weaponId} ${stage.sectorId}`;
+        expect(stage.bossDefeated, `${label} boss defeated`).toBe(true);
+        expect(stage.bossTimedOut, `${label} zero boss timeout`).toBe(false);
+        expect(stage.bossSpawnTick, `${label} boss spawned`).toBeGreaterThan(stage.startTick);
+        expect(stage.bossTicks, `${label} boss fight length`).toBeGreaterThan(0);
+        expect(stage.stageSpawned, `${label} live stage wave`).toBeGreaterThan(60);
+        // Act I -> II -> III Salvage ladder resolved live on every sector hand-over.
+        expect(stage.actSalvageBps, `${label} Act Salvage bps`).toBe(ACT_SALVAGE_LADDER_BPS[i]);
+        expect(stage.bankedSalvage, `${label} banked Act-scaled Salvage`).toBeGreaterThan(0);
+        expect(stage.bankedSalvage, `${label} live Act Salvage composition`).toBe(stage.expectedBankedSalvage);
       }
-      expectFiniteWorld(world, sectorId);
-      expect(world.phase, sectorId).toBe('Playing');
-      expect(world.tick, sectorId).toBe(180);
-      expect(world.timeline.sectorId, sectorId).toBe(sectorId);
-      expect(world.timeline.sectorIndex, sectorId).toBe(stageIndex);
-      expect(world.timeline.segmentKind, sectorId).toBe('scroll_map');
-      expect(world.timeline.isBossSegment, sectorId).toBe(false);
-      expect(observer.stats.spawned, sectorId).toBeGreaterThan(0);
-      expect(observer.stats.splineSpawned, sectorId).toBeGreaterThan(0);
-      expect(observer.stats.onScreen, sectorId).toBeGreaterThan(0);
-      linkedMountsAcrossStages += observer.stats.linkedMounts;
-      bomberHullsAcrossStages += observer.stats.heavyHulls - observer.stats.linkedHulls;
-      splineSpawnedAcrossStages += observer.stats.splineSpawned;
-      const sector = registry.classicSectors![sectorId];
-      expect(sector.tilemap?.cols, sectorId).toBe(20);
-      expect(sector.tilemap?.rows, sectorId).toBe(parsed.stages[stageIndex]!.rowCount);
-      expect(sector.tilemap?.tiles, sectorId).toHaveLength(sector.tilemap!.rows * 20);
-      expect(sector.tilemap?.tiles.every((t) => (t & 0x7f) <= SEMANTIC_TILE_KIND.FORTRESS_WALL), sectorId).toBe(true);
+      expect(world.timeline.sectorIndex, summary).toBe(LAST_SECTOR_INDEX);
+      expect(world.timeline.sectorId, summary).toBe('classic_s10');
+      expect(world.boss.defeated, summary).toBe(true);
+      expect(world.boss.timedOut, summary).toBe(false);
+      expect(world.boss.bossId, summary).toBe('boss_s6_otakebi');
+      expect(world.economy.trueClear, summary).toBe(true);
+      expect(world.economy.bankedRewards.trueClear, summary).toBe(true);
+      expect([...world.economy.bankedRewards.clearedBossIds].sort(), summary).toEqual([...UNIQUE_BOSS_IDS]);
+      expect(world.players[0].status, summary).toBe('Alive');
+      expect(flight.finalWeaponLevel, `${summary} final weapon level`).toBeGreaterThanOrEqual(5);
+      expect(flight.finalWeaponLevel, `${summary} final weapon level`).toBeLessThanOrEqual(MAX_WEAPON_LEVEL);
+      // Nine post-boss drafts (one per non-final stage) plus in-stage Zeppelin / Bomb Depot crates.
+      expect(flight.retrofitCommands.length, summary).toBeGreaterThanOrEqual(9);
+      expect(flight.retrofitCommands.every((cmd) => cmd.action === 'pick_0' && cmd.pilot === 0), summary).toBe(true);
+      // Live field invariants held across the whole arc (the observer throws on the first violation).
+      expect(flight.stats.spawned, summary).toBeGreaterThanOrEqual(300);
+      expect(flight.stats.groundSpawned, summary).toBeGreaterThanOrEqual(150);
+      expect(flight.stats.splineSpawned, summary).toBeGreaterThanOrEqual(100);
+      expect(flight.stats.formationSpawned, summary).toBeGreaterThanOrEqual(40);
+      expect(flight.stats.seaSpawned, summary).toBeGreaterThan(0);
+      expect(flight.stats.bridgeSpawned, summary).toBeGreaterThanOrEqual(10);
+      expect(flight.stats.linkedHulls, summary).toBeGreaterThanOrEqual(10);
+      expect(flight.stats.linkedMounts, summary).toBe(flight.stats.linkedHulls * 2);
+      expect(flight.stats.weldedTicks, summary).toBeGreaterThan(0);
+    });
+  }
+
+  for (const weaponId of REPLAY_WEAPONS) {
+    it(`${weaponId}: replays the whole 10-stage arc bit-identically across 2 independent runs`, { timeout: 180_000 }, () => {
+      const first = flightFor(weaponId);
+      const second = flyClassicCampaign({ weaponId });
+      const summary = `${weaponId} total=${first.world.tick}t vs ${second.world.tick}t`;
+      expect(second.world.phase, summary).toBe('Victory');
+      expect(second.world.tick, `${summary} deterministic clear tick`).toBe(first.world.tick);
+      expect(second.stages, `${summary} deterministic telemetry`).toEqual(first.stages);
+      expect(second.retrofitCommands, `${summary} deterministic drafts`).toEqual(first.retrofitCommands);
+      expect(second.stats, `${summary} deterministic live stats`).toEqual(first.stats);
+      expect(second.totalDeaths, summary).toBe(first.totalDeaths);
+      expect(second.finalWeaponLevel, summary).toBe(first.finalWeaponLevel);
+      expect(second.stateHash, `${summary} deterministic final hash`).toBe(first.stateHash);
+      expect(second.serialized, `${summary} deterministic serialized state`).toEqual(first.serialized);
+    });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* (c) All-10-Stage Live Tilemap Alignment & Smoke Gate               */
+/* ------------------------------------------------------------------ */
+
+interface SmokeFlight {
+  readonly world: WorldState;
+  readonly stats: LiveStats;
+  readonly tickAfterSmoke: number;
+  readonly sectorAfterSmoke: ClassicSectorId;
+  readonly segmentKindAfterSmoke: string;
+  readonly retrofitCommands: readonly RetrofitCommand[];
+}
+
+/**
+ * Flies 300 ticks of `sectorIndex` on a deep life reserve with the full live observer, then keeps flying until
+ * the stage's first turret-linked hull and both of its pods have been welded for `SMOKE_LINKED_WELD_TICKS`
+ * ticks (the stages field their first linked vehicle anywhere between 144 px (S8) and 2_648 px (S2) of scroll).
+ */
+function flySmokeStage(sectorIndex: number): SmokeFlight {
+  const sectorId = CLASSIC_SECTOR_ORDER[sectorIndex]!;
+  const world = launchClassicWorld(sectorIndex, STAGE1_WEAPON, LAST_SECTOR_INDEX, SURVEY_LIVES);
+  const observer = new LiveObserver();
+  const retrofitCommands: RetrofitCommand[] = [];
+  const step = (): void => {
+    if (world.phase === 'RetrofitOffer') {
+      if (!resolveRetrofitOffers(world, retrofitCommands)) throw new Error(`${sectorId}: stuck RetrofitOffer at tick ${world.tick}`);
+      return;
     }
-    // Stages 3 and 8 open on a flying fortress inside the first 30 scroll rows: a heavy hull with no
-    // ground turret sockets, so no linked pod reaches the field during the opening 180 ticks.
-    expect(bomberHullsAcrossStages).toBeGreaterThanOrEqual(2);
-    expect(linkedMountsAcrossStages).toBe(0);
-    expect(splineSpawnedAcrossStages).toBeGreaterThanOrEqual(50);
-  });
+    if (world.phase !== 'Playing') throw new Error(`${sectorId}: smoke flight left Playing into ${world.phase} at tick ${world.tick}`);
+    stepWorld(world, pilotInput(world), 0, CONTENT_REGISTRY, { maxSectorIndex: LAST_SECTOR_INDEX });
+    if (classicSectorOf(world) !== sectorId) throw new Error(`${sectorId}: smoke flight drifted into ${world.timeline.sectorId}`);
+    observer.observe(world, sectorId);
+    if (world.tick % 64 === 0) expectFiniteWorld(world, `${sectorId} tick=${world.tick}`);
+  };
+  while (world.tick < SMOKE_TICKS) step();
+  const tickAfterSmoke = world.tick;
+  const sectorAfterSmoke = classicSectorOf(world);
+  const segmentKindAfterSmoke = world.timeline.segmentKind;
+  for (let guard = 0; guard < SMOKE_MAX_TICKS && observer.stats.weldedTicks < SMOKE_LINKED_WELD_TICKS && !world.boss.active; guard++) step();
+  expectFiniteWorld(world, `${sectorId} smoke end`);
+  return { world, stats: observer.stats, tickAfterSmoke, sectorAfterSmoke, segmentKindAfterSmoke, retrofitCommands };
+}
+
+describe('Classic 10-Stage Campaign — (c) All-10-Stage Live Tilemap Alignment & Smoke Gate', () => {
+  for (const [stageIndex, sectorId] of CLASSIC_SECTOR_ORDER.entries()) {
+    const meta = CLASSIC_STAGE_META[stageIndex]!;
+    it(`${sectorId} (${meta.displayName}): 300 ticks zero NaN, every ground spawn on its authored tile, linked turret pods welded`, { timeout: 60_000 }, () => {
+      const smoke = flySmokeStage(stageIndex);
+      const { stats } = smoke;
+      const label = `${sectorId} tick=${smoke.world.tick} ${JSON.stringify(stats)}`;
+      // 300 live ticks of the real stage: still Playing the same scroll_map, zero NaN / out-of-envelope coords.
+      expect(smoke.tickAfterSmoke, label).toBeGreaterThanOrEqual(SMOKE_TICKS);
+      expect(smoke.sectorAfterSmoke, label).toBe(sectorId);
+      expect(smoke.segmentKindAfterSmoke, label).toBe('scroll_map');
+      expect(smoke.world.phase, label).toBe('Playing');
+      expect(smoke.world.timeline.sectorId, label).toBe(sectorId);
+      expect(smoke.world.timeline.isBossSegment, label).toBe(false);
+      // Every live ground spawn sat on its authored landmark surface (the observer throws on the first miss).
+      expect(stats.spawned, label).toBeGreaterThan(0);
+      expect(stats.groundSpawned, label).toBeGreaterThanOrEqual(1);
+      expect(stats.splineSpawned, label).toBeGreaterThan(0);
+      // Linked multi-turret vehicle: exactly two pods welded to their parent hull on every live tick.
+      expect(stats.linkedHulls, label).toBeGreaterThanOrEqual(1);
+      expect(stats.linkedMounts, label).toBe(stats.linkedHulls * 2);
+      expect(stats.weldedTicks, label).toBeGreaterThanOrEqual(60);
+      expect(stats.maxActive, label).toBeGreaterThan(0);
+      expect(smoke.world.boss.active, label).toBe(false);
+      console.log(
+        `[classicCampaignLive] smoke ${sectorId} (${meta.displayName}): tick=${smoke.world.tick} spawned=${stats.spawned} ground=${stats.groundSpawned} (sea=${stats.seaSpawned}, bridge=${stats.bridgeSpawned}) spline=${stats.splineSpawned} linkedHulls=${stats.linkedHulls} linkedMounts=${stats.linkedMounts} weldedTicks=${stats.weldedTicks} maxActive=${stats.maxActive}`,
+      );
+    });
+  }
 });

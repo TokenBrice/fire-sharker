@@ -38,13 +38,7 @@ import { getContractDef } from '@content/contracts';
 import { createDefaultMirrorRanks } from '@content/mirror';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { getThreatRankDef } from '@content/threatRanks';
-import {
-  CLASSIC_SECTOR_ORDER,
-  CLASSIC_STAGE_META,
-  buildClassicCampaignRegistry,
-} from '@content/romImport/classicCampaignBuilder';
-import { parseFireSharkRom, type ParsedFireSharkRom } from '@content/romImport/fireSharkRomParser';
-import { extractRomFromBytes } from '@content/romImport/zipReader';
+import { CLASSIC_SECTOR_ORDER, CLASSIC_STAGE_META } from '@content/classic';
 import { STRINGS_EN } from '@content/strings.en';
 import {
   DEFAULT_RUN_RULES,
@@ -154,7 +148,6 @@ import type { RenderAccessibilitySettings } from '@render/filters';
 import { PixiRenderer, type CoverageReadout } from '@render/renderer';
 import { AudioEngine } from '@audio/engine';
 import { trackForBoss, trackForSector } from '@audio/tracks/registry';
-import { clearClassicRomData, loadClassicRomData, saveClassicRomData } from '../storage/romCampaignStore';
 
 export interface DirectCombatOptions {
   readonly mode?: RunMode;
@@ -363,22 +356,6 @@ function sectorBannerMeta(sectorId: SectorId | string, registry: ContentRegistry
 function sectorDisplayName(sectorId: SectorId, registry: ContentRegistry): string {
   if (isClassicSectorId(sectorId)) return sectorBannerMeta(sectorId, registry).title;
   return STRINGS_EN.sectors[sectorId]?.name ?? resolveSectorDef(registry, sectorId).displayName ?? sectorId;
-}
-
-function formatClassicRomError(rawMessage: string): string {
-  const msg = rawMessage.trim();
-  if (/expected at least|truncated/i.test(msg)) {
-    return 'Invalid ROM file: expected a 512 KiB Fire Shark / Same! Same! Same! Mega Drive ROM (.md, .bin, .gen, .smd, or .zip).';
-  }
-  if (/FIRE SHARK|SAME SAME SAME/i.test(msg)) {
-    return 'Unsupported ROM: header does not match Fire Shark / Same! Same! Same! (Mega Drive).';
-  }
-  if (/zip|DEFLATE|central directory/i.test(msg)) {
-    return `Unable to read ROM archive (${msg}). Provide a valid Fire Shark .zip, .md, .bin, .gen, or .smd image.`;
-  }
-  return msg.length > 0
-    ? msg
-    : 'Invalid Fire Shark ROM file. Provide a valid .md, .bin, .gen, .smd, or .zip image.';
 }
 
 function bossBannerSubtitle(bossId: BossId | null): string {
@@ -690,33 +667,14 @@ export class GameController implements GameActions {
   readonly actions: ControllerGameActions;
 
   private campaignMode: CampaignMode = 'core';
-  private classicRegistry: ContentRegistry | null = null;
-  private classicRomReady = false;
-  private classicRomTitle: string | null = null;
-  private classicRomStageCount = 0;
-  private classicRomSpawnCount = 0;
-  private classicRomError: string | null = null;
-  /** Monotonic guard so a slow startup ROM restore never clobbers a newer import or removal. */
-  private classicRomMutationSeq = 0;
 
   private save: SquadronSaveV3 = createDefaultSquadronSaveV3();
   private storage: StorageAdapterV3 | null = null;
   private readonly injectedStorage: StorageAdapterV3 | undefined;
+  /** The live checkpoint as it sits in storage; non-null only while that record is resumable here. */
   private checkpoint: RunCheckpointV3 | null = null;
-  /**
-   * The live checkpoint as it sits in storage, whatever registry it needs. `checkpoint` is ONLY
-   * non-null while that record is resumable here (its Classic overlay is hydrated with a matching
-   * hash); this mirror keeps an unavailable Classic checkpoint discardable and lets a new run
-   * retire it cleanly instead of colliding with `foreign_checkpoint_owner` later.
-   */
-  private storedCheckpoint: RunCheckpointV3 | null = null;
   /** Monotonic guard so only the latest checkpoint refresh applies its result. */
   private checkpointRefreshSeq = 0;
-  /**
-   * Registry pinned for the lifetime of the launched or resumed `WorldState`: a running Classic sortie
-   * keeps flying its own overlay even if the ROM library is re-imported or removed mid-run.
-   */
-  private activeRunRegistry: ContentRegistry | null = null;
   private hasRetiredLegacyCheckpoint = false;
   private readonly hostWindow: HostWindowAdapter;
   private readonly disableRenderer: boolean;
@@ -855,8 +813,6 @@ export class GameController implements GameActions {
       updateSettings: (patch) => this.updateSettings(patch),
       playUiCue: (cue) => this.playUiCue(cue),
       setCampaignMode: (mode) => this.setCampaignMode(mode),
-      importClassicRom: (bytes) => this.importClassicRom(bytes),
-      removeClassicRom: () => this.removeClassicRom(),
     };
     this.inputPoller = new InputPoller({
       onPauseToggle: () => this.onPauseToggle(),
@@ -1041,108 +997,43 @@ export class GameController implements GameActions {
     this.renderer?.setLiveries(save.equippedLiveries[0], save.equippedLiveries[1]);
   }
 
-  private activeRegistry(): ContentRegistry {
-    return this.campaignMode === 'classic' && this.classicRegistry !== null
-      ? this.classicRegistry
-      : CONTENT_REGISTRY;
-  }
-
-  private registryForWorld(world: WorldState | null): ContentRegistry {
-    // The pinned registry always wins for the live world, whatever happened to the ROM library since.
-    if (world !== null && world === this.world && this.activeRunRegistry !== null) {
-      return this.activeRunRegistry;
-    }
-    if (world !== null && isClassicSectorId(world.timeline.sectorId) && this.classicRegistry !== null) {
-      return this.classicRegistry;
-    }
-    return this.activeRegistry();
-  }
-
-  /**
-   * Registry for replaying a recording: a Classic sortie still pinned by `activeRunRegistry` (or a
-   * Classic overlay still in the library) verifies against its own content, even when the ROM that
-   * produced it has since been removed from the library.
-   */
-  private resolveRegistryForContentHash(contentHash: number): ContentRegistry {
-    if (this.activeRunRegistry !== null && contentHash === this.activeRunRegistry.contentHash) {
-      return this.activeRunRegistry;
-    }
-    if (this.classicRegistry !== null && contentHash === this.classicRegistry.contentHash) {
-      return this.classicRegistry;
-    }
-    return CONTENT_REGISTRY;
-  }
-
+  /** Binds every built-in Classic stage tilemap so any `classic_sN` sector paints its authored landmarks. */
   private syncClassicTilemapsToRenderer(renderer: PixiRenderer | null = this.renderer): void {
     if (renderer === null || typeof renderer.setActiveSectorTilemap !== 'function') return;
-    // A running Classic sortie paints ALL ten stage tilemaps from its pinned run registry: a ROM
-    // re-import or removal mid-run never swaps the stage the player is about to fly into, and the
-    // library only takes effect once the sortie has ended (`leaveCombat`).
-    const worldSectorId: string | undefined = this.world?.timeline.sectorId;
-    const hasLiveClassicRun =
-      this.world !== null &&
-      this.activeRunRegistry !== null &&
-      worldSectorId !== undefined &&
-      isClassicSectorId(worldSectorId);
-    const source = hasLiveClassicRun ? this.activeRunRegistry : this.classicRegistry;
     for (const sid of CLASSIC_SECTOR_ORDER) {
-      renderer.setActiveSectorTilemap(sid, source?.classicSectors?.[sid]?.tilemap);
+      renderer.setActiveSectorTilemap(sid, CONTENT_REGISTRY.classicSectors?.[sid]?.tilemap);
     }
   }
 
   /**
-   * Re-inspects the persisted checkpoint without ever retiring it and mirrors it into `storedCheckpoint`
-   * whenever it is still live in storage, whatever registry it needs. `checkpoint` is only set while
-   * that record is resumable here: a Core checkpoint must match `CONTENT_HASH` (a stale one is
-   * cleaned up by the normal loader, as before), a Classic checkpoint needs the hydrated Classic
-   * overlay with a matching hash. While a Classic ROM is absent or hydrating Continue stays disabled,
-   * but the checkpoint itself remains intact in storage and still discardable.
+   * Re-inspects the persisted checkpoint: Core and Classic stages share `CONTENT_REGISTRY`, so a live
+   * record is resumable exactly when it matches `CONTENT_HASH`, and the normal loader retires anything older.
    */
   private async refreshResumableCheckpoint(): Promise<void> {
     const storage = this.storage;
     if (storage === null) {
       this.checkpoint = null;
-      this.storedCheckpoint = null;
       return;
     }
     const seq = ++this.checkpointRefreshSeq;
     try {
       await this.enqueueStorageRead(async () => {
-        const stored = await storage.peekCheckpoint(SIM_SCHEMA_VERSION);
+        const checkpoint = await storage.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH);
+        if (checkpoint === null) {
+          // The loader keeps a Classic record with a foreign hash untouched for an overlay that may
+          // still be hydrating. The built-in campaign has none, so such a leftover can never resume:
+          // retire it lease-safely (another tab may still be flying it) before it blocks the next
+          // run's checkpoint as a foreign owner.
+          const stale = await storage.peekCheckpoint(SIM_SCHEMA_VERSION);
+          if (stale !== null) await storage.discardUnlockedCheckpoint(stale.ownerRunId || stale.runId);
+        }
         if (seq !== this.checkpointRefreshSeq) return;
-        if (stored === null) {
-          // Nothing live (absent, foreign sim schema, or settled): let the normal loader retire any
-          // stale record exactly as before.
-          this.checkpoint = await storage.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH);
-          this.storedCheckpoint = this.checkpoint;
-          return;
-        }
-        if (!isClassicSectorId(stored.nextSectorId)) {
-          this.checkpoint =
-            stored.contentHash === CONTENT_HASH
-              ? stored
-              : await storage.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH);
-          this.storedCheckpoint = this.checkpoint;
-          return;
-        }
-        const registry = this.classicRegistry;
-        this.storedCheckpoint = stored;
-        this.checkpoint = registry !== null && stored.contentHash === registry.contentHash ? stored : null;
+        this.checkpoint = checkpoint;
       });
     } catch {
-      // Unreadable storage leaves the in-memory checkpoints untouched; a failed read is not a
+      // Unreadable storage leaves the in-memory checkpoint untouched; a failed read is not a
       // pending write, so it never touches the unresolved-failure ledger.
     }
-  }
-
-  private applyParsedClassicRom(parsed: ParsedFireSharkRom): void {
-    this.classicRegistry = buildClassicCampaignRegistry(parsed, CONTENT_REGISTRY);
-    this.classicRomReady = true;
-    this.classicRomTitle = parsed.romTitle.trim() || parsed.romDomesticTitle.trim() || 'FIRE SHARK';
-    this.classicRomStageCount = parsed.stages.length;
-    this.classicRomSpawnCount = parsed.spawns.length;
-    this.classicRomError = null;
-    this.syncClassicTilemapsToRenderer();
   }
 
   private syncBossTempoScale(world: WorldState): void {
@@ -1296,19 +1187,6 @@ export class GameController implements GameActions {
 
     this.applySettingsToServices(this.save.settings);
     this.syncRendererLiveries(this.save);
-
-    // Non-blocking startup check for a previously imported local Classic 10-Stage ROM campaign. A
-    // preserved Classic checkpoint only becomes resumable once its overlay hash is live.
-    const romSeq = this.classicRomMutationSeq;
-    void loadClassicRomData()
-      .then(async (parsed) => {
-        if (!alive() || romSeq !== this.classicRomMutationSeq || parsed === null) return;
-        this.applyParsedClassicRom(parsed);
-        await this.refreshResumableCheckpoint();
-        if (!alive()) return;
-        this.pushSnapshot();
-      })
-      .catch(() => undefined);
 
     this.audio.init().catch(() => undefined);
     this.disposers.push(
@@ -1542,7 +1420,7 @@ export class GameController implements GameActions {
       }
     }
 
-    const registry = this.registryForWorld(world);
+    const registry = CONTENT_REGISTRY;
     this.recorder?.recordTick(p1Mask, p2Mask);
     this.inputLog.push(p1Mask, p2Mask);
     stepWorld(world, p1Mask, p2Mask, registry, {
@@ -1880,9 +1758,7 @@ export class GameController implements GameActions {
     const threatDef = getThreatRankDef(selection.threatRank);
     const directSectorIndex =
       launch.sectorId !== undefined
-        ? isClassicSectorId(launch.sectorId)
-          ? (this.classicRegistry?.classicSectorOrder ?? CLASSIC_SECTOR_ORDER).indexOf(launch.sectorId)
-          : CONTENT_REGISTRY.sectorOrder.indexOf(launch.sectorId)
+        ? resolveCampaignOrder(CONTENT_REGISTRY, launch.sectorId).indexOf(launch.sectorId)
         : -1;
     const startSectorIndex = directSectorIndex >= 0 ? directSectorIndex : 0;
     const mirrorDisabled = this.save.contracts.armedId === 'contract_purist_run';
@@ -1910,20 +1786,19 @@ export class GameController implements GameActions {
     readonly world: WorldState;
     readonly header: ReplayHeader;
     readonly launchSpec: LaunchRunSpec;
-    readonly registry: ContentRegistry;
   } {
     const selection = launch.sortie ?? DEFAULT_SORTIE_SELECTION;
     const mirrorRanks = this.effectiveMirrorRanks(launch);
     const rules = this.buildRulesForLaunch(launch, mirrorRanks);
+    // A Classic stage id (or a stage-less launch while Classic is selected) flies the built-in 10-stage
+    // order; Drop-In and Boss Practice always stay on the Core sectors.
     const useClassicCampaign =
       selection.kind === 'campaign' &&
-      this.classicRegistry !== null &&
       ((launch.sectorId !== undefined && isClassicSectorId(launch.sectorId)) ||
         (launch.sectorId === undefined && this.campaignMode === 'classic'));
-    const registry = useClassicCampaign ? this.classicRegistry! : CONTENT_REGISTRY;
     const campaignOrder: readonly CampaignSectorId[] = useClassicCampaign
-      ? (registry.classicSectorOrder ?? CLASSIC_SECTOR_ORDER)
-      : registry.sectorOrder;
+      ? (CONTENT_REGISTRY.classicSectorOrder ?? CLASSIC_SECTOR_ORDER)
+      : CONTENT_REGISTRY.sectorOrder;
     const sectorStart = (campaignOrder[rules.startSectorIndex] ??
       campaignOrder[0] ??
       'sec_1_emerald_foothills') as SectorId;
@@ -1962,13 +1837,13 @@ export class GameController implements GameActions {
       initialRerolls,
       mirrorRanks,
     };
-    const world = buildWorldFromLaunchSpec(launchSpec, registry, registry.contentHash);
-    const header = replayHeaderFromLaunchSpec(launchSpec, registry.contentHash);
-    return { world, launchSpec, header, registry };
+    const world = buildWorldFromLaunchSpec(launchSpec, CONTENT_REGISTRY, CONTENT_HASH);
+    const header = replayHeaderFromLaunchSpec(launchSpec, CONTENT_HASH);
+    return { world, launchSpec, header };
   }
 
   private launchSortie(launch: SortieLaunch): void {
-    const priorStored = this.checkpoint ?? this.storedCheckpoint;
+    const priorCheckpoint = this.checkpoint;
     const hadTabLockConflict = this.tabLockConflict;
     const seq = ++this.transitionSeq;
     this.preparingSector = true;
@@ -2002,17 +1877,15 @@ export class GameController implements GameActions {
     this.activeSortieSelection = launch.sortie ?? DEFAULT_SORTIE_SELECTION;
 
     // Starting a new non-practice run cleanly discards an unlocked stored checkpoint (tombstoning its
-    // ownerRunId), including an unavailable Classic one whose ROM was removed, while preserving a
-    // checkpoint held by another active tab. Boss Practice NEVER deletes or tombstones a resumable
-    // Campaign checkpoint.
+    // ownerRunId), Core or Classic, while preserving a checkpoint held by another active tab.
+    // Boss Practice NEVER deletes or tombstones a resumable Campaign checkpoint.
     const isBossPractice = this.activeSortieSelection.kind === 'boss_practice';
     if (!isBossPractice) {
-      if (priorStored !== null && this.storage !== null) {
+      if (priorCheckpoint !== null && this.storage !== null) {
         const storage = this.storage;
-        const priorOwnerRunId = priorStored.ownerRunId || priorStored.runId;
+        const priorOwnerRunId = priorCheckpoint.ownerRunId || priorCheckpoint.runId;
         if (!hadTabLockConflict) {
           this.checkpoint = null;
-          this.storedCheckpoint = null;
           this.tabLockConflict = false;
         }
         void this.enqueueStorage('checkpoint', async () => {
@@ -2021,20 +1894,15 @@ export class GameController implements GameActions {
             if (this.checkpoint !== null && (this.checkpoint.ownerRunId === priorOwnerRunId || this.checkpoint.runId === priorOwnerRunId)) {
               this.checkpoint = null;
             }
-            if (this.storedCheckpoint !== null && (this.storedCheckpoint.ownerRunId === priorOwnerRunId || this.storedCheckpoint.runId === priorOwnerRunId)) {
-              this.storedCheckpoint = null;
-            }
             this.tabLockConflict = false;
             const refreshed = await storage.loadSquadron();
             if (refreshed !== null) this.save = this.mergeIncomingSave(refreshed);
           } else {
-            // Another active tab is flying the prior run: its checkpoint stays exactly as stored (a
-            // foreign Classic checkpoint included) and stays resumable while its registry is live.
+            // Another active tab is flying the prior run: its checkpoint stays exactly as stored and
+            // stays resumable here.
             const live = await storage.peekCheckpoint(SIM_SCHEMA_VERSION).catch(() => null);
-            const kept = live ?? priorStored;
-            this.storedCheckpoint = kept;
-            const registry = isClassicSectorId(kept.nextSectorId) ? this.classicRegistry : CONTENT_REGISTRY;
-            this.checkpoint = registry !== null && kept.contentHash === registry.contentHash ? kept : null;
+            const kept = live ?? priorCheckpoint;
+            this.checkpoint = kept.contentHash === CONTENT_HASH ? kept : null;
             this.tabLockConflict = true;
           }
           this.pushSnapshot();
@@ -2045,7 +1913,6 @@ export class GameController implements GameActions {
         });
       } else {
         this.checkpoint = null;
-        this.storedCheckpoint = null;
         this.tabLockConflict = false;
       }
     }
@@ -2063,19 +1930,17 @@ export class GameController implements GameActions {
         }
       : launch;
 
-    const { world, header, launchSpec, registry } = this.buildWorld(effectiveLaunch);
+    const { world, header, launchSpec } = this.buildWorld(effectiveLaunch);
     this.lastPhase = world.phase;
     this.lastRetrofitActive = world.retrofitOffer.active;
     this.lastDraftPickIndex = world.retrofitOffer.pickIndex;
     this.lastSectorIndex = launchSpec.rules.startSectorIndex;
     this.currentMaxSectorIndex = launchSpec.rules.maxSectorIndex;
     this.peakWeaponLevel = launchSpec.startWeaponLevel;
-    this.activeRunRegistry = registry;
     this.world = world;
     this.activeLaunchSpec = launchSpec;
     this.recorder = new ReplayRecorder(header);
     this.syncRendererLiveries(this.save);
-    this.syncClassicTilemapsToRenderer();
     this.renderer?.resetVfx(launch.seed);
     this.audio.clearPendingDelayed();
     this.screen = 'combat';
@@ -2287,14 +2152,6 @@ export class GameController implements GameActions {
         ) {
           this.checkpoint = null;
         }
-        if (
-          rewardsEnabled &&
-          this.runId === runId &&
-          this.storedCheckpoint !== null &&
-          (this.storedCheckpoint.ownerRunId === runId || this.storedCheckpoint.runId === runId)
-        ) {
-          this.storedCheckpoint = null;
-        }
         if (this.runId === runId && this.screen === 'combat') this.debrief = debrief;
         this.pushSnapshot();
       },
@@ -2313,8 +2170,7 @@ export class GameController implements GameActions {
   private commitSectorCheckpoint(world: WorldState): void {
     const storage = this.storage;
     if (storage === null || world.rules.kind === 'boss_practice' || !world.rules.rewardsEnabled) return;
-    const registry = this.registryForWorld(world);
-    const campaignOrder = resolveCampaignOrder(registry, world.timeline.sectorId);
+    const campaignOrder = resolveCampaignOrder(CONTENT_REGISTRY, world.timeline.sectorId);
     const p1Loadout = at(world.players, 0).loadout;
     const p2Loadout = world.mode === 'coop' ? at(world.players, 1).loadout : null;
     const launchSpec: LaunchRunSpec = this.activeLaunchSpec ?? {
@@ -2337,7 +2193,7 @@ export class GameController implements GameActions {
       runId: this.runId,
       savedAtIso: new Date().toISOString(),
       simSchemaVersion: SIM_SCHEMA_VERSION,
-      contentHash: registry.contentHash,
+      contentHash: CONTENT_HASH,
       paidThroughSector: world.timeline.sectorIndex,
       mode: world.mode,
       nextSectorId: world.timeline.sectorId,
@@ -2361,7 +2217,6 @@ export class GameController implements GameActions {
         const foreign = await storage.loadCheckpoint(SIM_SCHEMA_VERSION, CONTENT_HASH).catch(() => null);
         if (foreign !== null) {
           this.checkpoint = foreign;
-          this.storedCheckpoint = foreign;
         }
       }
       return res;
@@ -2388,14 +2243,10 @@ export class GameController implements GameActions {
     this.lastDraftPickIndex = 0;
     this.audio.setTempoScale(1.0);
     this.audio.clearPendingDelayed();
-    this.activeRunRegistry = null;
     this.world = null;
     this.recorder = null;
     this.lastReplay = null;
     this.debrief = null;
-    // With the pin released, any ROM library removal or replacement that happened during the sortie
-    // reaches the renderer now, so the next launch paints the library (or nothing) immediately.
-    this.syncClassicTilemapsToRenderer();
     // An in-flight settlement keeps tracked via `settlePromise` so awaiters get the real commit.
     this.paused = false;
     this.inputPoller.clearHeldUntilRelease();
@@ -2418,7 +2269,7 @@ export class GameController implements GameActions {
         } else {
           this.audio.setTempoScale(1.0);
           const trackId = isClassicSectorId(world.timeline.sectorId)
-            ? resolveSectorDef(this.registryForWorld(world), world.timeline.sectorId).trackId
+            ? resolveSectorDef(CONTENT_REGISTRY, world.timeline.sectorId).trackId
             : trackForSector(world.timeline.sectorId);
           this.audio.playMusic(trackId);
         }
@@ -2516,10 +2367,10 @@ export class GameController implements GameActions {
       secondaryWeaponId: null,
     };
     const campaignWeaponLevel = sortie.kind === 'campaign' ? opts?.startWeaponLevel : undefined;
-    const useClassicCampaign =
-      sortie.kind === 'campaign' && this.campaignMode === 'classic' && this.classicRegistry !== null;
+    // Only a Campaign sortie follows the selected campaign; Drop-In and Boss Practice always fly Core.
+    const useClassicCampaign = sortie.kind === 'campaign' && this.campaignMode === 'classic';
     const activeOrder: readonly CampaignSectorId[] = useClassicCampaign
-      ? (this.classicRegistry!.classicSectorOrder ?? CLASSIC_SECTOR_ORDER)
+      ? (CONTENT_REGISTRY.classicSectorOrder ?? CLASSIC_SECTOR_ORDER)
       : CONTENT_REGISTRY.sectorOrder;
     this.hangarFocusTarget = null;
     this.launchSortie({
@@ -2540,11 +2391,10 @@ export class GameController implements GameActions {
     const checkpoint = this.checkpoint;
     if (storage === null || checkpoint === null) return;
     const runId = checkpoint.ownerRunId || checkpoint.runId;
-    // Re-validate the owning registry BEFORE taking any resume lease or mutating state: a Classic
-    // checkpoint needs the hydrated overlay with a matching hash, a Core one the core registry.
+    // Re-validate the content hash BEFORE taking any resume lease or mutating state: a record from an
+    // older build (Core or Classic) can no longer be resumed here.
     const isClassic = isClassicSectorId(checkpoint.nextSectorId);
-    const registry = isClassic ? this.classicRegistry : CONTENT_REGISTRY;
-    if (registry === null || registry.contentHash !== checkpoint.contentHash) {
+    if (checkpoint.contentHash !== CONTENT_HASH) {
       this.checkpoint = null;
       this.audio.playUi('ui_error');
       this.pushSnapshot();
@@ -2555,7 +2405,7 @@ export class GameController implements GameActions {
       try {
         const cp = await storage.consumeCheckpointForResume(runId, {
           simSchemaVersion: SIM_SCHEMA_VERSION,
-          contentHash: registry.contentHash,
+          contentHash: CONTENT_HASH,
         });
         if (seq !== this.transitionSeq) {
           if (cp !== null) storage.releaseRunLock(runId);
@@ -2567,7 +2417,6 @@ export class GameController implements GameActions {
             this.tabLockConflict = true;
           } else {
             this.checkpoint = null;
-            this.storedCheckpoint = null;
           }
           this.storageWarning = storage.durabilityWarning ?? storage.retiredCheckpointNotice;
           this.pushSnapshot();
@@ -2616,12 +2465,10 @@ export class GameController implements GameActions {
         this.activeSortieSelection = sortieSelectionFromSpec(spec);
         this.runId = cp.ownerRunId || cp.runId;
         this.lastLaunch = null;
-        // The resumed world flies on the registry it was checkpointed with, and later Sortie Again /
-        // retry launches stay in its campaign mode.
-        this.activeRunRegistry = registry;
+        // Later Sortie Again / retry launches stay in the campaign the checkpoint was flown in.
         this.campaignMode = isClassic ? 'classic' : 'core';
         this.world = world;
-        this.recorder = new ReplayRecorder(replayHeaderFromLaunchSpec(spec, registry.contentHash));
+        this.recorder = new ReplayRecorder(replayHeaderFromLaunchSpec(spec, CONTENT_HASH));
         this.syncRendererLiveries(this.save);
         this.renderer?.resetVfx(spec.seed);
         this.screen = 'combat';
@@ -2646,10 +2493,8 @@ export class GameController implements GameActions {
 
   discardCheckpoint(): void {
     const storage = this.storage;
-    const target = this.checkpoint ?? this.storedCheckpoint;
-    const wasResumable = this.checkpoint !== null;
+    const target = this.checkpoint;
     this.checkpoint = null;
-    this.storedCheckpoint = null;
     this.tabLockConflict = false;
     this.pushSnapshot();
     if (storage === null || target === null) return;
@@ -2660,17 +2505,13 @@ export class GameController implements GameActions {
         if (this.checkpoint !== null && (this.checkpoint.ownerRunId === targetRunId || this.checkpoint.runId === targetRunId)) {
           this.checkpoint = null;
         }
-        if (this.storedCheckpoint !== null && (this.storedCheckpoint.ownerRunId === targetRunId || this.storedCheckpoint.runId === targetRunId)) {
-          this.storedCheckpoint = null;
-        }
         this.tabLockConflict = false;
         const refreshed = await storage.loadSquadron();
         if (refreshed !== null) this.save = this.mergeIncomingSave(refreshed);
       } else {
         // Another tab holds this run's lease and is still flying it: deleting or tombstoning the
         // checkpoint here would block that tab's checkpointing and final payout, so it stays put.
-        this.storedCheckpoint = target;
-        if (wasResumable) this.checkpoint = target;
+        this.checkpoint = target;
         this.tabLockConflict = true;
         this.storageWarning =
           'Another tab is currently flying this sortie; close it before discarding its checkpoint.';
@@ -2744,9 +2585,6 @@ export class GameController implements GameActions {
     if (isOwnRun(this.checkpoint)) {
       this.checkpoint = null;
     }
-    if (isOwnRun(this.storedCheckpoint)) {
-      this.storedCheckpoint = null;
-    }
     if (this.world !== null && (this.world.phase === 'Playing' || this.world.phase === 'RetrofitOffer')) {
       void this.handleSortieEnd('abort');
     }
@@ -2767,7 +2605,7 @@ export class GameController implements GameActions {
         ? null
         : (world.retrofitOffer.draftOptions[pilot][action === 'pick_0' ? 0 : action === 'pick_1' ? 1 : 2] ?? null);
     const cmd: RetrofitCommand = { atTick: world.tick, pilot, action };
-    const ok = applyRetrofitCommand(world, cmd, this.registryForWorld(world));
+    const ok = applyRetrofitCommand(world, cmd, CONTENT_REGISTRY);
     if (!ok) {
       this.audio.playUi('ui_error');
       return;
@@ -2882,69 +2720,10 @@ export class GameController implements GameActions {
     this.audio.playUi(cue);
   }
 
+  /** Both campaigns are built in and always unlocked; the switch only steers the next Campaign sortie. */
   setCampaignMode(mode: CampaignMode): void {
-    if (mode === 'classic' && (!this.classicRomReady || this.classicRegistry === null)) {
-      this.audio.playUi('ui_error');
-      return;
-    }
     if (this.campaignMode === mode) return;
     this.campaignMode = mode;
-    this.classicRomError = null;
-    this.pushSnapshot();
-  }
-
-  async importClassicRom(bytes: Uint8Array): Promise<boolean> {
-    const seq = ++this.classicRomMutationSeq;
-    try {
-      const extracted = extractRomFromBytes(bytes);
-      const parsed = parseFireSharkRom(extracted.bytes);
-      const registry = buildClassicCampaignRegistry(parsed, CONTENT_REGISTRY);
-      await saveClassicRomData(parsed).catch(() => undefined);
-      if (seq !== this.classicRomMutationSeq) return false;
-      this.classicRegistry = registry;
-      this.classicRomReady = true;
-      this.classicRomTitle = parsed.romTitle.trim() || parsed.romDomesticTitle.trim() || 'FIRE SHARK';
-      this.classicRomStageCount = parsed.stages.length;
-      this.classicRomSpawnCount = parsed.spawns.length;
-      this.classicRomError = null;
-      this.campaignMode = 'classic';
-      this.syncClassicTilemapsToRenderer();
-      this.audio.playUi('ui_confirm');
-      this.pushSnapshot();
-      await this.refreshResumableCheckpoint();
-      if (seq !== this.classicRomMutationSeq) return true;
-      this.pushSnapshot();
-      return true;
-    } catch (err: unknown) {
-      if (seq !== this.classicRomMutationSeq) return false;
-      const rawMessage = err instanceof Error ? err.message : '';
-      this.classicRomError = formatClassicRomError(rawMessage);
-      this.audio.playUi('ui_error');
-      this.pushSnapshot();
-      return false;
-    }
-  }
-
-  async removeClassicRom(): Promise<void> {
-    const seq = ++this.classicRomMutationSeq;
-    try {
-      await clearClassicRomData();
-    } catch {
-      // Session memory tombstone in romCampaignStore stays authoritative; never crash removal.
-    }
-    if (seq !== this.classicRomMutationSeq) return;
-    this.classicRegistry = null;
-    this.classicRomReady = false;
-    this.classicRomTitle = null;
-    this.classicRomStageCount = 0;
-    this.classicRomSpawnCount = 0;
-    this.classicRomError = null;
-    this.campaignMode = 'core';
-    this.syncClassicTilemapsToRenderer();
-    this.audio.playUi('ui_cancel');
-    this.pushSnapshot();
-    await this.refreshResumableCheckpoint();
-    if (seq !== this.classicRomMutationSeq) return;
     this.pushSnapshot();
   }
 
@@ -3199,8 +2978,7 @@ export class GameController implements GameActions {
     return {
       runReplayJson: (json) => {
         const replay = decodeReplayJson(json);
-        const replayRegistry = this.resolveRegistryForContentHash(replay.contentHash);
-        if (replay.simSchemaVersion !== SIM_SCHEMA_VERSION || replay.contentHash !== replayRegistry.contentHash) {
+        if (replay.simSchemaVersion !== SIM_SCHEMA_VERSION || replay.contentHash !== CONTENT_HASH) {
           return {
             ok: false,
             mismatchTick: 0,
@@ -3213,13 +2991,13 @@ export class GameController implements GameActions {
         const result = verifyReplay(
           replay,
           (world, p1Mask, p2Mask) =>
-            stepWorld(world, p1Mask, p2Mask, replayRegistry, {
+            stepWorld(world, p1Mask, p2Mask, CONTENT_REGISTRY, {
               alreadyUnlockedBlueprints: replay.alreadyUnlockedBlueprints ?? [],
               alreadyClearedBossIds: replay.alreadyClearedBossIds ?? [],
               maxSectorIndex: replay.finalSectorIndex,
             }),
           (file) => this.buildWorldFromHeader(file),
-          (world, cmd) => applyRetrofitCommand(world, cmd, replayRegistry),
+          (world, cmd) => applyRetrofitCommand(world, cmd, CONTENT_REGISTRY),
         );
         return {
           ok: result.ok,
@@ -3283,9 +3061,7 @@ export class GameController implements GameActions {
         const p2 = patchLoadout(this.save.p2Loadout);
         const directSectorIdx =
           opts?.sectorId !== undefined
-            ? isClassicSectorId(opts.sectorId)
-              ? (this.classicRegistry?.classicSectorOrder ?? CLASSIC_SECTOR_ORDER).indexOf(opts.sectorId)
-              : CONTENT_REGISTRY.sectorOrder.indexOf(opts.sectorId)
+            ? resolveCampaignOrder(CONTENT_REGISTRY, opts.sectorId).indexOf(opts.sectorId)
             : -1;
         this.launchSortie({
           mode: opts?.mode ?? 'solo',
@@ -3303,8 +3079,7 @@ export class GameController implements GameActions {
           this.renderer?.setLiveries(opts.liveryIds[0], opts.liveryIds[1]);
         }
         if (opts?.segmentIndex !== undefined && this.world !== null) {
-          const directRegistry = this.registryForWorld(this.world);
-          const sector = resolveSectorDef(directRegistry, this.world.timeline.sectorId);
+          const sector = resolveSectorDef(CONTENT_REGISTRY, this.world.timeline.sectorId);
           const seg = sector?.segments[opts.segmentIndex];
           if (sector && seg) {
             if (opts.segmentIndex !== 0) {
@@ -3322,7 +3097,7 @@ export class GameController implements GameActions {
                   : 256;
             if (seg.kind === 'boss') {
               if (sector.bossId !== null && !this.world.boss.active) {
-                spawnBoss(this.world, sector.bossId, directRegistry);
+                spawnBoss(this.world, sector.bossId, CONTENT_REGISTRY);
               }
               this.lastBossActive = this.world.boss.active;
               this.playScreenMusic();
@@ -3503,11 +3278,7 @@ export class GameController implements GameActions {
   }
 
   private buildWorldFromHeader(header: ReplayHeader): WorldState {
-    return buildWorldFromLaunchSpec(
-      launchSpecFromReplayHeader(header),
-      this.resolveRegistryForContentHash(header.contentHash),
-      header.contentHash,
-    );
+    return buildWorldFromLaunchSpec(launchSpecFromReplayHeader(header), CONTENT_REGISTRY, header.contentHash);
   }
 
   /* ------------------------------------------------------------------ */
@@ -3741,22 +3512,17 @@ export class GameController implements GameActions {
     const maxWeaponLevel: WeaponLevel = world?.rules.maxWeaponLevel ?? 6;
     const { legacySave, mirrorNodes, p1Budget, p2Budget } = this.getSaveHudProjections();
     const sectorId = world?.timeline.sectorId ?? (CONTENT_REGISTRY.sectorOrder[0] ?? 'sec_1_emerald_foothills');
-    const activeRegistry = world !== null ? this.registryForWorld(world) : this.activeRegistry();
-    const sectorDef = resolveSectorDef(activeRegistry, sectorId);
+    const sectorDef = resolveSectorDef(CONTENT_REGISTRY, sectorId);
     const checkpoint = this.checkpoint;
-    const checkpointRegistry =
-      checkpoint !== null && isClassicSectorId(checkpoint.nextSectorId) ? this.classicRegistry : CONTENT_REGISTRY;
     const checkpointSectorName =
-      checkpoint !== null && checkpointRegistry !== null
-        ? sectorDisplayName(checkpoint.nextSectorId, checkpointRegistry)
-        : null;
+      checkpoint !== null ? sectorDisplayName(checkpoint.nextSectorId, CONTENT_REGISTRY) : null;
     return {
       screen: this.screen,
       phase: world?.phase ?? 'Playing',
       paused: this.paused,
       mode: world?.mode ?? (this.save.coopModeEnabled ? 'coop' : 'solo'),
       sectorId,
-      sectorName: sectorDisplayName(sectorId, activeRegistry),
+      sectorName: sectorDisplayName(sectorId, CONTENT_REGISTRY),
       sectorActIndex: sectorDef.actIndex,
       sectorActSalvageBps: sectorDef.actSalvageBps,
       sectorIndex: world?.timeline.sectorIndex ?? 0,
@@ -3807,7 +3573,6 @@ export class GameController implements GameActions {
       mirrorNodes,
       sortieSelection: this.activeSortieSelection,
       hasResumableCheckpoint: this.checkpoint !== null,
-      hasDiscardableCheckpoint: this.checkpoint !== null || this.storedCheckpoint !== null,
       checkpointSectorId: this.checkpoint?.nextSectorId ?? null,
       checkpointSectorName,
       hasRetiredLegacyCheckpoint: this.hasRetiredLegacyCheckpoint,
@@ -3825,11 +3590,6 @@ export class GameController implements GameActions {
       p2Budget,
       hangarFocusTarget: this.hangarFocusTarget,
       campaignMode: this.campaignMode,
-      classicRomReady: this.classicRomReady,
-      classicRomTitle: this.classicRomTitle,
-      classicRomStageCount: this.classicRomStageCount,
-      classicRomSpawnCount: this.classicRomSpawnCount,
-      classicRomError: this.classicRomError,
     };
   }
 

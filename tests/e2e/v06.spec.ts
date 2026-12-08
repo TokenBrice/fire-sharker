@@ -1,10 +1,14 @@
 /**
- * Fire Sharker v0.6 — Wave 3C E2E: Precision Dodge + Volt-Seeker NO BOMBS live combat, Flight Deck
- * campaign-switcher Enter safety, and clean-room synthetic Fire Shark ROM import -> live Classic
- * Stage 1 combat -> pause -> abort -> remove ROM.
+ * Fire Sharker v0.6 — Wave 3C E2E: Precision Dodge + Volt-Seeker NO BOMBS live combat, the built-in Classic
+ * 10-Stage Campaign on the Flight Deck (always unlocked, zero ROM plumbing), live Classic Stage 1 combat under
+ * the VRAM budget, and Reload / Sortie-Again / mid & late Classic stage stability through the debug bridge.
  *
- * ZERO copyrighted ROM bytes: the 512 KiB `.md` image is synthesized in memory with the same
- * clean-room helper pattern as `tests/content/fireSharkRomParser.test.ts`.
+ * Classic Campaign Flight Deck DOM contract:
+ *   - `campaign-strip` holds `campaign-mode-core` (`FIRE SHARKER (6 SECTORS)`) and `campaign-mode-classic`
+ *     (`CLASSIC 10-STAGE`); BOTH pills are always unlocked right on boot (no `.is-locked`, no `classic-rom-*`
+ *     controls, no ROM error banner).
+ *   - `classic-campaign-badge` is visible while `campaignMode === 'classic'`.
+ *   - Enter on either pill switches `campaignMode` (`'core' <-> 'classic'`) without launching a sortie.
  */
 import { test, expect, type Page } from '@playwright/test';
 
@@ -13,7 +17,22 @@ const MAX_ATLAS_VRAM_BYTES = 10 * 1024 * 1024;
 const MAX_TOTAL_VRAM_BYTES = 22 * 1024 * 1024;
 const CORE_S1_NAME = 'EMERALD FOOTHILLS';
 const CLASSIC_S1_NAME = 'COASTAL AIRFIELD';
+const CLASSIC_S5_NAME = 'JUNGLE RIVERFRONT';
+const CLASSIC_S10_NAME = 'SKY FORTRESS';
 const SEEKER_TRADEOFF = 'NO BOMBS · AUTO-SWARM';
+const CLASSIC_PILL = 'campaign-mode-classic';
+const CORE_PILL = 'campaign-mode-core';
+const CLASSIC_BADGE = 'classic-campaign-badge';
+/** ROM-importer controls that must be gone from the Flight Deck entirely. */
+const ROM_CONTROL_TEST_IDS: readonly string[] = [
+  'classic-rom-file-input',
+  'classic-rom-import-btn',
+  'classic-rom-remove-btn',
+  'classic-rom-error',
+  'classic-rom-error-dismiss',
+  'classic-rom-ext-hint',
+  'classic-rom-status',
+];
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Strict collectors (0 pageerror / 0 console.error / 0 failed requests / 0 HTTP >= 400)
@@ -118,6 +137,41 @@ async function assertInViewport(page: Page, selector: string, label = selector):
   expect(rect!.bottom, `${label} bottom <= ${rect!.innerHeight}`).toBeLessThanOrEqual(rect!.innerHeight + 0.5);
 }
 
+/** Every visible text node under `scopeSelector` renders at >= 11px (the design-system type floor). */
+async function assertReadableTypography(page: Page, scopeSelector: string, label: string): Promise<void> {
+  const tooSmall = await page.evaluate((sel) => {
+    const root = document.querySelector(sel);
+    if (root === null) return ['<scope missing>'];
+    const out: string[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const text = node.textContent?.trim() ?? '';
+      if (text === '') continue;
+      const el = node.parentElement;
+      if (el === null) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const size = Number.parseFloat(getComputedStyle(el).fontSize);
+      if (!(size >= 11)) {
+        out.push(`${el.tagName.toLowerCase()}.${el.className} "${text.slice(0, 24)}" = ${getComputedStyle(el).fontSize}`);
+      }
+    }
+    return out;
+  }, scopeSelector);
+  expect(tooSmall, `${label}: every visible text node >= 11px`).toEqual([]);
+}
+
+/** Scrolls each campaign control into view (the Flight Deck may scroll internally) and checks it fits. */
+async function expectCampaignControlsInViewport(page: Page, testIds: readonly string[], suffix = ''): Promise<void> {
+  for (const testId of testIds) {
+    await page.getByTestId(testId).scrollIntoViewIfNeeded();
+    await assertInViewport(page, `[data-testid="${testId}"]`, `${testId}${suffix}`);
+  }
+}
+
+const CAMPAIGN_PILLS: readonly string[] = [CLASSIC_PILL, CORE_PILL];
+const CAMPAIGN_PILLS_AND_BADGE: readonly string[] = [CLASSIC_PILL, CORE_PILL, CLASSIC_BADGE];
+
 // ─────────────────────────────────────────────────────────────────────────────
 // App helpers
 // ─────────────────────────────────────────────────────────────────────────────
@@ -129,36 +183,52 @@ async function bootFlightDeck(page: Page): Promise<void> {
   await waitForLayoutFrames(page, 2);
 }
 
-async function readCampaignSnapshot(page: Page): Promise<{
-  screen: string;
-  campaignMode: string | null;
-  classicRomReady: boolean | null;
-  classicRomTitle: string | null;
-  classicRomStageCount: number | null;
-  classicRomSpawnCount: number | null;
-  classicRomError: string | null;
-}> {
+/** The ONLY campaign fields the Flight Deck still exposes: `screen` + `campaignMode` (no `classicRom*`). */
+async function readCampaignSnapshot(page: Page): Promise<{ screen: string; campaignMode: string | null }> {
   return page.evaluate(() => {
     const s = window.__fireSharkerDebug!.getSnapshot();
-    return {
-      screen: s.screen,
-      campaignMode: s.campaignMode ?? null,
-      classicRomReady: s.classicRomReady ?? null,
-      classicRomTitle: s.classicRomTitle ?? null,
-      classicRomStageCount: s.classicRomStageCount ?? null,
-      classicRomSpawnCount: s.classicRomSpawnCount ?? null,
-      classicRomError: s.classicRomError ?? null,
-    };
+    return { screen: s.screen, campaignMode: s.campaignMode ?? null };
   });
 }
 
-async function launchFromFlightDeck(page: Page, weaponTestId: string): Promise<void> {
+async function assertClassicAlwaysUnlocked(page: Page): Promise<void> {
+  await expect(page.getByTestId('campaign-strip')).toBeVisible();
+  const classicPill = page.getByTestId(CLASSIC_PILL);
+  await expect(classicPill).toBeVisible();
+  await expect(classicPill).toContainText('CLASSIC 10-STAGE');
+  await expect(classicPill).not.toHaveClass(/is-locked/);
+  await expect(classicPill).not.toHaveAttribute('aria-label', /ROM/i);
+  const corePill = page.getByTestId(CORE_PILL);
+  await expect(corePill).toBeVisible();
+  await expect(corePill).toContainText('FIRE SHARKER');
+  await expect(corePill).not.toHaveClass(/is-locked/);
+  for (const testId of ROM_CONTROL_TEST_IDS) {
+    await expect(page.getByTestId(testId), `${testId} must be gone from the Flight Deck`).toHaveCount(0);
+  }
+}
+
+async function assertStillOnFlightDeck(page: Page): Promise<void> {
+  await expect(page.getByTestId('title-screen')).toBeVisible();
+  await expect(page.locator(COMBAT_CANVAS)).toHaveCount(0);
+}
+
+/** Waits until the HUD snapshot reflects a live combat sortie on `sectorId` that has advanced `minTick` ticks. */
+async function waitForLiveCombat(page: Page, sectorId: string | null, minTick: number): Promise<void> {
+  await page.waitForFunction(
+    ({ sectorId, minTick }) => {
+      const s = window.__fireSharkerDebug?.getSnapshot();
+      return s !== undefined && s.screen === 'combat' && (sectorId === null || s.sectorId === sectorId) && s.tick >= minTick;
+    },
+    { sectorId, minTick },
+    { timeout: 10_000 },
+  );
+}
+
+async function launchFromFlightDeck(page: Page, weaponTestId: string, sectorId?: string): Promise<void> {
   await page.getByTestId(weaponTestId).click();
   await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
   await expect(page.getByTestId('combat-frame')).toBeVisible();
-  await page.waitForFunction(() => (window.__fireSharkerDebug?.getSnapshot().tick ?? 0) >= 8, undefined, {
-    timeout: 10_000,
-  });
+  await waitForLiveCombat(page, sectorId ?? null, 8);
 }
 
 interface FrameSample {
@@ -228,87 +298,102 @@ async function sampleWorldFrames(page: Page, minTicks: number): Promise<FrameSam
   );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Clean-room synthetic Fire Shark ROM (512 KiB `.md`) — zero copyrighted bytes
-// ─────────────────────────────────────────────────────────────────────────────
-
-const ROM_BYTES = 524_288;
-const TILEMAP = 0x0dae0;
-const TRIGGERS = 0x04f28;
-const SPAWNS = 0x0206e0;
-const ENEMIES = 0x05d74;
-const MOVE_IDX = 0x0281e0;
-const MOVE_SEQ = 0x0287e0;
-
-function writeText(bytes: Buffer, offset: number, text: string): void {
-  bytes.write(text, offset, 'latin1');
+/** Asserts the live Classic stage under test: >= 20 NaN-free frames, Sprite Atlas <= 10 MB & total <= 22 MB VRAM. */
+async function assertLiveClassicStageClean(page: Page, sectorId: string, minFrames = 20): Promise<void> {
+  const sample = await sampleWorldFrames(page, minFrames);
+  expect(sample.elapsedTicks, `${sectorId} elapsed ticks`).toBeGreaterThanOrEqual(minFrames);
+  expect(sample.frames, `${sectorId} sampled frames`).toBeGreaterThanOrEqual(minFrames);
+  expect(sample.monotonic, `${sectorId} simulation ticks never regress`).toBe(true);
+  expect(sample.scannedNodes, `${sectorId} NaN deep-scan actually traversed the WorldState`).toBeGreaterThan(1_000);
+  expect(sample.nonFinite, `${sectorId} zero NaN / Infinity in live Classic WorldState`).toEqual([]);
+  const diag = await page.evaluate(() => window.__fireSharkerDebug!.getRenderDiagnostics());
+  expect(diag.activeSectorId, `${sectorId} active sector`).toBe(sectorId);
+  expect(diag.atlasVramBytes, `${sectorId} atlas VRAM <= 10 MB`).toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
+  expect(diag.totalVramBytes, `${sectorId} total VRAM <= 22 MB`).toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
 }
 
-function writeU16(bytes: Buffer, offset: number, value: number): void {
-  bytes[offset] = (value >> 8) & 0xff;
-  bytes[offset + 1] = value & 0xff;
+interface LiveCombatSnapshot {
+  readonly screen: string;
+  readonly sectorId: string;
+  readonly sectorName: string | null;
+  readonly sectorIndex: number;
+  readonly timelineSectorId: string | null;
+  readonly segmentKind: string | null;
+  readonly bossActive: boolean | null;
+  readonly bossId: string | null;
+  readonly phase: string;
 }
 
-function buildSyntheticFireSharkRom(): Buffer {
-  const rom = Buffer.alloc(ROM_BYTES);
-  writeText(rom, 0x100, 'SEGA GENESIS    ');
-  writeText(rom, 0x120, 'SAME! SAME! SAME!');
-  writeText(rom, 0x140, '                FIRE SHARK');
-  writeText(rom, 0x180, 'GM T-00000 -00');
-  writeU16(rom, 0x18e, 0x1234);
-  // Tilemap: 10/5/3/2 column bands per stage, each band on its own stage-specific tile base.
-  for (let row = 0; row < 3_839; row++) {
-    const base = ((row / 384) | 0) * 12;
-    for (let col = 0; col < 20; col++) {
-      const band = col < 10 ? 0 : col < 15 ? 1 : col < 18 ? 2 : 3;
-      rom[TILEMAP + row * 20 + col] = ((base + band) & 0x7f) | (col >= 10 ? 0x80 : 0);
-    }
-  }
-  for (let t = 0; t < 12; t++) {
-    writeU16(rom, TRIGGERS + t * 12, 0xc000);
-    writeU16(rom, TRIGGERS + t * 12 + 8, t);
-    writeU16(rom, TRIGGERS + t * 12 + 10, t * 640);
-  }
-  writeU16(rom, TRIGGERS + 12 * 12 + 10, 0x8000);
-  // Spawns: a sync marker then 300 spawns per stage; trailing zeros terminate the table.
-  let o = SPAWNS;
-  for (let s = 0; s < 10; s++) {
-    writeU16(rom, o + 2, 0xffff);
-    o += 8;
-    for (let i = 0; i < 300; i++) {
-      writeU16(rom, o, s * 768 + i * 2);
-      writeU16(rom, o + 2, i % 2 ? 0xfff0 : i % 40);
-      writeU16(rom, o + 4, ((i % 3 === 0 ? 0x40 : 1) << 8) | (i & 0xff));
-      writeU16(rom, o + 6, i % 4 === 0 ? 0x800 | (i & 0x1ff) : i % 768);
-      o += 8;
-    }
-  }
-  for (let c = 0; c < 70; c++) {
-    writeU16(rom, ENEMIES + c * 32, c + 1);
-    writeU16(rom, ENEMIES + c * 32 + 2, 0x6000);
-    writeU16(rom, ENEMIES + c * 32 + 4, 0x500 + c);
-  }
-  // Splines: every third slot is empty; the rest fly+fire, then pause, then an explicit end.
-  for (let i = 0; i < 768; i++) {
-    const seq = MOVE_SEQ + i * 16;
-    writeU16(rom, MOVE_IDX + i * 2, i * 16);
-    writeU16(rom, seq, (i & 0xff) << 8);
-    writeU16(rom, seq + 2, (i & 1 ? 0x80 : 0x10) << 8);
-    if (i % 3 === 0) continue;
-    rom[seq + 4] = 0x50;
-    rom[seq + 5] = 60;
-    rom[seq + 6] = 0x85;
-    rom[seq + 7] = 0;
-    rom[seq + 8] = 0xc0;
-  }
-  return rom;
+async function readLiveCombat(page: Page): Promise<LiveCombatSnapshot> {
+  return page.evaluate(() => {
+    const dbg = window.__fireSharkerDebug!;
+    const s = dbg.getSnapshot();
+    const w = dbg.getWorldState();
+    return {
+      screen: s.screen,
+      sectorId: s.sectorId,
+      sectorName: s.sectorName ?? null,
+      sectorIndex: s.sectorIndex,
+      timelineSectorId: w?.timeline.sectorId ?? null,
+      segmentKind: w?.timeline.segmentKind ?? null,
+      bossActive: w?.boss.active ?? null,
+      bossId: w?.boss.bossId ?? null,
+      phase: s.phase,
+    };
+  });
+}
+
+/** Debug bridge launch (`startDirectCombat(opts?: DirectCombatOptions)` — exact `gameController.ts` signature). */
+async function launchViaDebugBridge(
+  page: Page,
+  launch: {
+    readonly sectorId: 'classic_s5' | 'classic_s10';
+    readonly segmentIndex: 0 | 1;
+    readonly startWeaponLevel: 4 | 6;
+    readonly seed: number;
+  },
+): Promise<void> {
+  await page.evaluate(
+    ({ sectorId, segmentIndex, startWeaponLevel, seed }) => {
+      const dbg = window.__fireSharkerDebug!;
+      dbg.dispatchTestKey('KeyZ', false);
+      dbg.startDirectCombat({
+        mode: 'solo',
+        airframeId: 'chassis_balanced',
+        weapon: 'wpn_spread',
+        startWeaponLevel,
+        sectorId,
+        segmentIndex,
+        maxSectorIndex: 9,
+        seed,
+      });
+      const world = dbg.getWorldState();
+      if (world !== null) world.players[0].iFrames = 600;
+    },
+    launch,
+  );
+  await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
+  await expect(page.getByTestId('combat-frame')).toBeVisible();
+  await waitForLiveCombat(page, launch.sectorId, 1);
+}
+
+/** Pause -> Abort -> confirm -> Hangar -> back to the Flight Deck. */
+async function abortToHangarAndReturn(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('pause-overlay')).toBeVisible({ timeout: 5_000 });
+  await page.getByTestId('pause-abort').click();
+  await expect(page.getByTestId('pause-confirm')).toBeVisible({ timeout: 5_000 });
+  await page.getByTestId('pause-confirm-yes').click();
+  await expect(page.getByTestId('hangar-screen')).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId('hangar-back').click();
+  await expect(page.getByTestId('title-screen')).toBeVisible({ timeout: 5_000 });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Tests
 // ─────────────────────────────────────────────────────────────────────────────
 
-test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Clean-Room Classic ROM (Chromium & Firefox)', () => {
+test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Built-In Classic 10-Stage Campaign (Chromium & Firefox)', () => {
   test('v06-P1: Flight Deck zero-overflow @1280x800 & 820x640 · Volt-Seeker NO BOMBS · AUTO-SWARM · live combat 0/0 NO BAY · Shift DODGE · Pause PRECISION DODGE', async ({
     page,
   }) => {
@@ -321,7 +406,8 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Clea
     await page.setViewportSize({ width: 820, height: 640 });
     await waitForLayoutFrames(page, 2);
     await assertNoDocumentOverflow(page);
-    await expect(page.getByTestId('campaign-mode-classic')).toHaveClass(/is-locked/);
+    // Built-in Classic campaign: the pill is unlocked right on boot (no ROM import step).
+    await expect(page.getByTestId('campaign-mode-classic')).not.toHaveClass(/is-locked/);
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await waitForLayoutFrames(page, 2);
@@ -390,160 +476,113 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Clea
     collectors.assertClean();
   });
 
-  test('v06-P2: Flight Deck campaign switcher — Classic locked before ROM import; Enter on FIRE SHARKER (6 SECTORS) pill & IMPORT ROM never launches a sortie', async ({
+  test('v06-P2: Flight Deck boots with Classic 10-Stage immediately UNLOCKED (zero ROM controls) · Enter on either campaign pill switches campaignMode without a sortie · Classic badge, zero overflow & >= 11px typography @1280x720 / 1920x1080 / 820x640', async ({
     page,
   }) => {
     const collectors = attachStrictCollectors(page);
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1280, height: 720 });
     await bootFlightDeck(page);
 
-    // Classic campaign pill is locked before any ROM import; Core is the active campaign.
-    const classicPill = page.getByTestId('campaign-mode-classic');
-    await expect(classicPill).toHaveClass(/is-locked/);
-    await expect(classicPill).toHaveAttribute('aria-label', /import local Fire Shark ROM/i);
-    await expect(page.getByTestId('classic-rom-import-btn')).toBeVisible();
-    await expect(page.getByTestId('classic-rom-remove-btn')).toHaveCount(0);
-    await expect(page.getByTestId('campaign-mode-core')).toHaveClass(/is-active/);
-    expect(await readCampaignSnapshot(page)).toEqual({
-      screen: 'title',
-      campaignMode: 'core',
-      classicRomReady: false,
-      classicRomTitle: null,
-      classicRomStageCount: 0,
-      classicRomSpawnCount: 0,
-      classicRomError: null,
-    });
+    // Boot state: Core active, Classic unlocked, NO ROM importer plumbing anywhere on the Flight Deck.
+    await assertClassicAlwaysUnlocked(page);
+    await expect(page.getByTestId(CORE_PILL)).toHaveClass(/is-active/);
+    await expect(page.getByTestId(CLASSIC_PILL)).not.toHaveClass(/is-active/);
+    await expect(page.getByTestId(CLASSIC_BADGE)).toBeHidden();
+    expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'core' });
+    expect(Object.keys(await readCampaignSnapshot(page)).sort(), 'campaign snapshot only exposes screen + campaignMode').toEqual([
+      'campaignMode',
+      'screen',
+    ]);
+    await assertNoDocumentOverflow(page);
+    await expectCampaignControlsInViewport(page, CAMPAIGN_PILLS);
 
-    // Keyboard focus the Core campaign pill and press Enter: stays on the Flight Deck, no sortie.
-    const corePill = page.getByTestId('campaign-mode-core');
+    // Keyboard focus the Classic pill and press Enter: switches to Classic WITHOUT launching a sortie.
+    const classicPill = page.getByTestId(CLASSIC_PILL);
+    await classicPill.focus();
+    await expect(classicPill).toHaveAttribute('data-focused', 'true');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(400);
+    await assertStillOnFlightDeck(page);
+    await expect(classicPill).toHaveClass(/is-active/);
+    await expect(page.getByTestId(CORE_PILL)).not.toHaveClass(/is-active/);
+    await expect(page.getByTestId(CLASSIC_BADGE)).toBeVisible();
+    expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'classic' });
+
+    // Classic mode Flight Deck: zero document overflow, readable typography and the badge + both campaign
+    // pills fully reachable in the viewport across the three canonical viewports.
+    for (const [width, height] of [
+      [1280, 720],
+      [1920, 1080],
+      [820, 640],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await waitForLayoutFrames(page, 2);
+      await assertNoDocumentOverflow(page);
+      await assertReadableTypography(page, '[data-testid="title-screen"]', `Classic Flight Deck @${width}x${height}`);
+      await expect(page.getByTestId(CLASSIC_BADGE)).toBeVisible();
+      await expectCampaignControlsInViewport(page, CAMPAIGN_PILLS_AND_BADGE, `@${width}x${height}`);
+      expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'classic' });
+    }
+
+    // Back to 1280x720: Enter on the Core pill flips straight back to Core, still without a sortie.
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await waitForLayoutFrames(page, 2);
+    const corePill = page.getByTestId(CORE_PILL);
     await corePill.focus();
     await expect(corePill).toHaveAttribute('data-focused', 'true');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(400);
-    await expect(page.getByTestId('title-screen')).toBeVisible();
-    await expect(page.locator(COMBAT_CANVAS)).toHaveCount(0);
+    await assertStillOnFlightDeck(page);
     await expect(corePill).toHaveClass(/is-active/);
-    expect(await readCampaignSnapshot(page)).toMatchObject({ screen: 'title', campaignMode: 'core' });
-
-    // Keyboard focus the auxiliary IMPORT ROM button and press Enter: it activates ITSELF (opens the
-    // file picker) and never forwards to the nav cursor (which still points at a weapon card).
-    const importBtn = page.getByTestId('classic-rom-import-btn');
-    await importBtn.focus();
-    await expect(importBtn).toBeFocused();
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5_000 }), page.keyboard.press('Enter')]);
-    expect(chooser).toBeTruthy();
-    await page.waitForTimeout(400);
-    await expect(page.getByTestId('title-screen')).toBeVisible();
-    await expect(page.locator(COMBAT_CANVAS)).toHaveCount(0);
-    expect(await readCampaignSnapshot(page)).toMatchObject({
-      screen: 'title',
-      campaignMode: 'core',
-      classicRomReady: false,
-      classicRomError: null,
-    });
+    await expect(classicPill).not.toHaveClass(/is-active/);
+    await expect(page.getByTestId(CLASSIC_BADGE)).toBeHidden();
+    expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'core' });
+    await assertNoDocumentOverflow(page);
+    await assertClassicAlwaysUnlocked(page);
 
     collectors.assertClean();
   });
 
-  test('v06-P3: Clean-room synthetic Fire Shark ROM import -> Classic Stage 1 live combat (>= 20 NaN-free frames, VRAM budget) -> Pause -> Abort -> REMOVE ROM re-locks Classic', async ({
+  test('v06-P3: Classic Stage 1 (COASTAL AIRFIELD) live combat — >= 20 NaN-free frames, Sprite Atlas <= 10 MB & total <= 22 MB VRAM, HUD & PauseOverlay stage name, zero errors -> Pause -> Abort to Hangar -> Flight Deck -> back to Core', async ({
     page,
   }) => {
     test.setTimeout(90_000);
     const collectors = attachStrictCollectors(page);
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1280, height: 720 });
     await bootFlightDeck(page);
+    await assertClassicAlwaysUnlocked(page);
 
-    // Upload the synthesized 512 KiB .md image through the Flight Deck file input.
-    const rom = buildSyntheticFireSharkRom();
-    expect(rom.byteLength).toBe(512 * 1024);
-    await page.getByTestId('classic-rom-file-input').setInputFiles({
-      name: 'synthetic-fire-shark.md',
-      mimeType: 'application/octet-stream',
-      buffer: rom,
-    });
+    // Click the Classic pill: Classic 10-Stage becomes the active campaign on the Flight Deck.
+    await page.getByTestId(CLASSIC_PILL).click();
+    await expect(page.getByTestId(CLASSIC_PILL)).toHaveClass(/is-active/);
+    await expect(page.getByTestId(CLASSIC_BADGE)).toBeVisible();
+    expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'classic' });
 
-    // Classic 10-Stage Campaign unlocks with stage/spawn summary and switches to Classic mode.
-    const ready = page.getByTestId('classic-rom-status');
-    await expect(ready).toBeVisible({ timeout: 15_000 });
-    await expect(ready).toContainText('READY · 10 STAGES');
-    await expect(ready).toHaveAttribute('title', 'FIRE SHARK · 10 stages · 3,000 spawns');
-    await expect(page.getByTestId('classic-rom-import-btn')).toHaveCount(0);
-    await expect(page.getByTestId('classic-rom-remove-btn')).toBeVisible();
-    await expect(page.getByTestId('classic-rom-error')).toHaveCount(0);
-    await expect(page.getByTestId('campaign-mode-classic')).not.toHaveClass(/is-locked/);
-    await expect(page.getByTestId('campaign-mode-classic')).toHaveClass(/is-active/);
-    await expect(page.getByTestId('campaign-mode-core')).not.toHaveClass(/is-active/);
-    await expect(page.locator('.fs-title-mode-hint')).toContainText('CLASSIC 10 STAGES');
-    await assertNoDocumentOverflow(page);
-    expect(await readCampaignSnapshot(page)).toEqual({
-      screen: 'title',
-      campaignMode: 'classic',
-      classicRomReady: true,
-      classicRomTitle: 'FIRE SHARK',
-      classicRomStageCount: 10,
-      classicRomSpawnCount: 3000,
-      classicRomError: null,
-    });
-
-    // Durable: the imported campaign hydrates after a reload; the Classic pill switches modes cleanly.
-    await page.reload();
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
-    await expect(ready).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId('campaign-mode-classic')).not.toHaveClass(/is-locked/);
-    expect(await readCampaignSnapshot(page)).toMatchObject({
-      screen: 'title',
-      campaignMode: 'core',
-      classicRomReady: true,
-      classicRomStageCount: 10,
-      classicRomSpawnCount: 3000,
-    });
-    await page.getByTestId('campaign-mode-classic').click();
-    await expect(page.getByTestId('campaign-mode-classic')).toHaveClass(/is-active/);
-    expect(await readCampaignSnapshot(page)).toMatchObject({ screen: 'title', campaignMode: 'classic' });
-
-    // Launch Classic Stage 1 from the Flight Deck: live CombatFrame mounts with zero exceptions.
-    await launchFromFlightDeck(page, 'weapon-wpn_spread');
-    const launched = await page.evaluate(() => {
-      const s = window.__fireSharkerDebug!.getSnapshot();
-      const w = window.__fireSharkerDebug!.getWorldState();
-      return {
-        screen: s.screen,
-        sectorId: s.sectorId,
-        sectorName: s.sectorName ?? null,
-        sectorIndex: s.sectorIndex,
-        timelineSectorId: w?.timeline.sectorId ?? null,
-        phase: s.phase,
-      };
-    });
+    // Launch Classic Stage 1 with Spread: live CombatFrame mounts on classic_s1 with zero exceptions.
+    await launchFromFlightDeck(page, 'weapon-wpn_spread', 'classic_s1');
+    const launched = await readLiveCombat(page);
     expect(launched).toEqual({
       screen: 'combat',
       sectorId: 'classic_s1',
       sectorName: CLASSIC_S1_NAME,
       sectorIndex: 0,
       timelineSectorId: 'classic_s1',
+      segmentKind: 'scroll_map',
+      bossActive: false,
+      bossId: null,
       phase: 'Playing',
     });
     await expect(page.locator('.fs-sector-name')).toHaveText(CLASSIC_S1_NAME);
     await expect(page.locator('[data-testid="hud-banner"][data-banner-kind="sector_start"]')).toContainText(
       CLASSIC_S1_NAME,
     );
+    await expect(page.getByTestId('hud-weapon-p1')).toHaveText('SPREAD');
 
-    // Steps smoothly for >= 20 frames with zero NaN / Infinity anywhere in the WorldState.
-    const sample = await sampleWorldFrames(page, 20);
-    expect(sample.elapsedTicks).toBeGreaterThanOrEqual(20);
-    expect(sample.frames).toBeGreaterThanOrEqual(20);
-    expect(sample.monotonic, 'simulation ticks never regress').toBe(true);
-    expect(sample.scannedNodes, 'NaN deep-scan actually traversed the WorldState').toBeGreaterThan(1_000);
-    expect(sample.nonFinite, 'zero NaN / Infinity in live Classic WorldState').toEqual([]);
+    // Steps smoothly for >= 20 frames with zero NaN / Infinity anywhere in the WorldState, inside the VRAM budget.
+    await assertLiveClassicStageClean(page, 'classic_s1');
     collectors.assertClean();
 
-    // Atlas VRAM <= 10 MB and total VRAM <= 22 MB on the live Classic stage.
-    const diag = await page.evaluate(() => window.__fireSharkerDebug!.getRenderDiagnostics());
-    expect(diag.activeSectorId).toBe('classic_s1');
-    expect(diag.atlasVramBytes, 'atlas VRAM <= 10 MB').toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
-    expect(diag.totalVramBytes, 'total VRAM <= 22 MB').toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
-
-    // Pause: Classic Stage 1 name renders cleanly without crashing.
+    // Pause: HUD + PauseOverlay both display the Classic Stage 1 name, cleanly without crashing.
     await page.keyboard.press('Escape');
     const pause = page.getByTestId('pause-overlay');
     await expect(pause).toBeVisible({ timeout: 5_000 });
@@ -560,104 +599,120 @@ test.describe('v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Clea
       }),
     ).toEqual({ paused: true, sectorId: 'classic_s1', sectorName: CLASSIC_S1_NAME });
 
-    // Abort to Hangar, back to Title: ROM stays imported and Classic stays active.
-    await page.getByTestId('pause-abort').click();
-    await expect(page.getByTestId('pause-confirm')).toBeVisible({ timeout: 5_000 });
-    await page.getByTestId('pause-confirm-yes').click();
-    await expect(page.getByTestId('hangar-screen')).toBeVisible({ timeout: 10_000 });
-    await page.getByTestId('hangar-back').click();
-    await expect(page.getByTestId('title-screen')).toBeVisible({ timeout: 5_000 });
-    await expect(ready).toBeVisible();
-    await expect(page.getByTestId('campaign-mode-classic')).toHaveClass(/is-active/);
-    expect(await readCampaignSnapshot(page)).toMatchObject({ screen: 'title', campaignMode: 'classic' });
+    // Abort to Hangar, back to the Flight Deck: Classic stays the active campaign with zero ROM plumbing.
+    await abortToHangarAndReturn(page);
+    await assertClassicAlwaysUnlocked(page);
+    await expect(page.getByTestId(CLASSIC_PILL)).toHaveClass(/is-active/);
+    await expect(page.getByTestId(CLASSIC_BADGE)).toBeVisible();
+    expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'classic' });
 
-    // REMOVE ROM: Classic returns to the locked state and Core mode is active cleanly.
-    await page.getByTestId('classic-rom-remove-btn').click();
-    await expect(page.getByTestId('classic-rom-import-btn')).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByTestId('classic-rom-status')).toHaveCount(0);
-    await expect(page.getByTestId('classic-rom-error')).toHaveCount(0);
-    await expect(page.getByTestId('campaign-mode-classic')).toHaveClass(/is-locked/);
-    await expect(page.getByTestId('campaign-mode-core')).toHaveClass(/is-active/);
-    await expect(page.locator('.fs-title-mode-hint')).toContainText('SECTORS 1–6');
-    expect(await readCampaignSnapshot(page)).toEqual({
-      screen: 'title',
-      campaignMode: 'core',
-      classicRomReady: false,
-      classicRomTitle: null,
-      classicRomStageCount: 0,
-      classicRomSpawnCount: 0,
-      classicRomError: null,
-    });
-
-    // Durable removal: Classic stays locked after a reload.
-    await page.reload();
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
-    await expect(page.getByTestId('classic-rom-import-btn')).toBeVisible();
-    await expect(page.getByTestId('campaign-mode-classic')).toHaveClass(/is-locked/);
-    expect(await readCampaignSnapshot(page)).toMatchObject({
-      screen: 'title',
-      campaignMode: 'core',
-      classicRomReady: false,
-    });
+    // Switch back to Core cleanly: Core active, Classic badge gone, no overflow, still on the Flight Deck.
+    await page.getByTestId(CORE_PILL).click();
+    await expect(page.getByTestId(CORE_PILL)).toHaveClass(/is-active/);
+    await expect(page.getByTestId(CLASSIC_PILL)).not.toHaveClass(/is-active/);
+    await expect(page.getByTestId(CLASSIC_BADGE)).toBeHidden();
+    expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'core' });
+    await assertStillOnFlightDeck(page);
+    await assertNoDocumentOverflow(page);
 
     collectors.assertClean();
   });
 
-  test('v06-P4: Invalid non-ROM uploads show a clear Flight Deck error banner (role=alert), keep Classic locked and never raise page/console errors', async ({
+  test('v06-P4: Campaign snapshot reads only { screen, campaignMode } · Classic Stage 1 survives Reload & Sortie-Again · mid (classic_s5) & late (classic_s10 boss) Classic stages stay NaN-free in VRAM budget via the debug bridge', async ({
     page,
   }) => {
+    test.setTimeout(120_000);
     const collectors = attachStrictCollectors(page);
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1280, height: 720 });
     await bootFlightDeck(page);
 
-    const romInput = page.getByTestId('classic-rom-file-input');
-    const errorBanner = page.getByTestId('classic-rom-error');
-    const classicPill = page.getByTestId('campaign-mode-classic');
+    // No `classicRom*` fields anywhere: the snapshot helper reads exactly `screen` + `campaignMode`,
+    // and the Flight Deck carries zero ROM-importer controls on a cold boot.
+    expect(Object.keys(await readCampaignSnapshot(page)).sort()).toEqual(['campaignMode', 'screen']);
+    expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'core' });
+    await assertClassicAlwaysUnlocked(page);
 
-    // 512 KiB of zeros: right size, foreign header.
-    await romInput.setInputFiles({
-      name: 'zeros.md',
-      mimeType: 'application/octet-stream',
-      buffer: Buffer.alloc(512 * 1024),
+    // Reload: Classic stays built-in and unlocked (nothing to re-import), Core active on boot.
+    await page.reload();
+    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await expect(page.getByTestId('title-screen')).toBeVisible();
+    await assertClassicAlwaysUnlocked(page);
+    await expect(page.getByTestId(CLASSIC_BADGE)).toBeHidden();
+    expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'core' });
+
+    // Classic Stage 1 -> forced settle -> Debrief -> SORTIE AGAIN relaunches Classic Stage 1 cleanly.
+    await page.getByTestId(CLASSIC_PILL).click();
+    await expect(page.getByTestId(CLASSIC_PILL)).toHaveClass(/is-active/);
+    await launchFromFlightDeck(page, 'weapon-wpn_spread', 'classic_s1');
+    expect(await readLiveCombat(page)).toMatchObject({
+      screen: 'combat',
+      sectorId: 'classic_s1',
+      sectorName: CLASSIC_S1_NAME,
+      timelineSectorId: 'classic_s1',
+      phase: 'Playing',
     });
-    await expect(errorBanner).toBeVisible({ timeout: 15_000 });
-    await expect(errorBanner).toHaveAttribute('role', 'alert');
-    await expect(errorBanner).toContainText(/ROM/i);
-    await expect(page.getByTestId('classic-rom-status')).toHaveCount(0);
-    await expect(page.getByTestId('classic-rom-import-btn')).toBeVisible();
-    await expect(classicPill).toHaveClass(/is-locked/);
-    await assertInViewport(page, '[data-testid="classic-rom-error"]', 'ROM error banner');
+    await assertLiveClassicStageClean(page, 'classic_s1');
+    await page.evaluate(async () => {
+      await window.__fireSharkerDebug!.forceSettleSector1ForTest({ fullDismantle: true });
+    });
+    await expect(page.getByTestId('debrief-overlay')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('debrief-outcome')).toHaveAttribute('data-outcome', 'victory');
+    await page.getByTestId('debrief-again').click();
+    await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
+    await expect(page.getByTestId('combat-frame')).toBeVisible();
+    await waitForLiveCombat(page, 'classic_s1', 8);
+    const again = await readLiveCombat(page);
+    expect(again).toMatchObject({
+      screen: 'combat',
+      sectorId: 'classic_s1',
+      sectorName: CLASSIC_S1_NAME,
+      sectorIndex: 0,
+      timelineSectorId: 'classic_s1',
+      phase: 'Playing',
+    });
+    await expect(page.locator('.fs-sector-name')).toHaveText(CLASSIC_S1_NAME);
+    await assertLiveClassicStageClean(page, 'classic_s1');
+    collectors.assertClean();
+
+    // Mid-campaign Classic stage straight through the debug bridge: Stage 5 opens clean on its own tilemap.
+    await launchViaDebugBridge(page, { sectorId: 'classic_s5', segmentIndex: 0, startWeaponLevel: 4, seed: 20261207 });
+    const mid = await readLiveCombat(page);
+    expect(mid).toEqual({
+      screen: 'combat',
+      sectorId: 'classic_s5',
+      sectorName: CLASSIC_S5_NAME,
+      sectorIndex: 4,
+      timelineSectorId: 'classic_s5',
+      segmentKind: 'scroll_map',
+      bossActive: false,
+      bossId: null,
+      phase: 'Playing',
+    });
+    await expect(page.locator('.fs-sector-name')).toHaveText(CLASSIC_S5_NAME);
+    await assertLiveClassicStageClean(page, 'classic_s5');
+
+    // Late Classic stage: Stage 10 boss segment spawns Otakebi on the Sky Fortress tilemap, NaN-free.
+    await launchViaDebugBridge(page, { sectorId: 'classic_s10', segmentIndex: 1, startWeaponLevel: 6, seed: 20261208 });
+    const late = await readLiveCombat(page);
+    expect(late).toEqual({
+      screen: 'combat',
+      sectorId: 'classic_s10',
+      sectorName: CLASSIC_S10_NAME,
+      sectorIndex: 9,
+      timelineSectorId: 'classic_s10',
+      segmentKind: 'boss',
+      bossActive: true,
+      bossId: 'boss_s6_otakebi',
+      phase: 'Playing',
+    });
+    await expect(page.locator('.fs-sector-name')).toHaveText(CLASSIC_S10_NAME);
+    await assertLiveClassicStageClean(page, 'classic_s10');
+
+    // Leave the bridge sortie the normal way: Classic is still the active, unlocked campaign.
+    await abortToHangarAndReturn(page);
+    await assertClassicAlwaysUnlocked(page);
+    expect(await readCampaignSnapshot(page)).toEqual({ screen: 'title', campaignMode: 'classic' });
     await assertNoDocumentOverflow(page);
-    const afterZeros = await readCampaignSnapshot(page);
-    expect(afterZeros).toMatchObject({
-      screen: 'title',
-      campaignMode: 'core',
-      classicRomReady: false,
-      classicRomTitle: null,
-    });
-    expect(afterZeros.classicRomError).toMatch(/ROM/i);
-
-    // Dismiss clears the banner.
-    await page.getByTestId('classic-rom-error-dismiss').click();
-    await expect(errorBanner).toBeHidden();
-    expect((await readCampaignSnapshot(page)).classicRomError).toMatch(/ROM/i);
-
-    // Tiny text file: not a Mega Drive image at all.
-    await romInput.setInputFiles({
-      name: 'not-a-rom.md',
-      mimeType: 'application/octet-stream',
-      buffer: Buffer.from('this is definitely not a mega drive rom'),
-    });
-    await expect(errorBanner).toBeVisible({ timeout: 15_000 });
-    await expect(errorBanner).toContainText(/512 KiB|Invalid ROM|Unsupported ROM/i);
-    await expect(page.getByTestId('classic-rom-status')).toHaveCount(0);
-    await expect(classicPill).toHaveClass(/is-locked/);
-    await expect(page.getByTestId('campaign-mode-core')).toHaveClass(/is-active/);
-    expect(await readCampaignSnapshot(page)).toMatchObject({
-      screen: 'title',
-      campaignMode: 'core',
-      classicRomReady: false,
-    });
 
     collectors.assertClean();
   });
