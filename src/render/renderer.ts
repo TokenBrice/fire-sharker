@@ -5440,8 +5440,9 @@ export class PixiRenderer {
     for (const p of world.players) {
       if (!isDrawnPilot(p)) continue;
       const pose = dancePoses[p.pilot]!;
-      // Hide L7 hitboxes, graze rings & shield halos cleanly once Victory Dance implosion lock starts (age >= 68)
-      if (pose.hideHitboxAndRings) continue;
+      // Hide L7 hitboxes, graze rings & shield halos cleanly during Stage 1 runway takeoff rollout
+      // (so the halo never bleeds over the foreground blast wall) and once Victory Dance implosion lock starts.
+      if (pose.hideHitboxAndRings || world.timeline.takeoffTicksRemaining > 0) continue;
       const lx = pose.overrideActive ? pose.x : fx(p.prevX + (p.x - p.prevX) * alpha);
       const ly = pose.overrideActive ? pose.y : fx(p.prevY + (p.y - p.prevY) * alpha);
       const rx = Math.round(lx * RENDER_SCALE);

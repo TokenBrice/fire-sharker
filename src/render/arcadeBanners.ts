@@ -113,6 +113,56 @@ const SECTOR_BANNER_META: Readonly<Record<string, SectorBannerMeta>> = {
     title: 'SKY CITADEL "OTAKEBI"',
     clearTitle: 'SECTOR 06 CLEAR',
   },
+  classic_s1: {
+    kicker: 'CLASSIC // STAGE 01',
+    title: 'AIRBASE ASSAULT',
+    clearTitle: 'STAGE 01 CLEAR',
+  },
+  classic_s2: {
+    kicker: 'CLASSIC // STAGE 02',
+    title: 'SWAMP & HARBOR BASE',
+    clearTitle: 'STAGE 02 CLEAR',
+  },
+  classic_s3: {
+    kicker: 'CLASSIC // STAGE 03',
+    title: 'AZURE ARCHIPELAGO',
+    clearTitle: 'STAGE 03 CLEAR',
+  },
+  classic_s4: {
+    kicker: 'CLASSIC // STAGE 04',
+    title: 'CHASM & RAIL YARDS',
+    clearTitle: 'STAGE 04 CLEAR',
+  },
+  classic_s5: {
+    kicker: 'CLASSIC // STAGE 05',
+    title: 'OLIVE MILITARY COMPLEX',
+    clearTitle: 'STAGE 05 CLEAR',
+  },
+  classic_s6: {
+    kicker: 'CLASSIC // STAGE 06',
+    title: 'DUNES & TRENCH MAZE',
+    clearTitle: 'STAGE 06 CLEAR',
+  },
+  classic_s7: {
+    kicker: 'CLASSIC // STAGE 07',
+    title: 'METROPOLIS & CANAL',
+    clearTitle: 'STAGE 07 CLEAR',
+  },
+  classic_s8: {
+    kicker: 'CLASSIC // STAGE 08',
+    title: 'REEF ARMADA',
+    clearTitle: 'STAGE 08 CLEAR',
+  },
+  classic_s9: {
+    kicker: 'CLASSIC // STAGE 09',
+    title: 'GLACIER & PIPELINES',
+    clearTitle: 'STAGE 09 CLEAR',
+  },
+  classic_s10: {
+    kicker: 'CLASSIC // STAGE 10',
+    title: 'CITADEL STRONGHOLD',
+    clearTitle: 'STAGE 10 CLEAR',
+  },
 };
 
 const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
