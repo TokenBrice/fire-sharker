@@ -39,8 +39,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c9-boss');
 
 /** Pinned SHA-256 hashes of the committed c9-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'c6faf75cccb9fb0f703e981513082fb546ba8153f24746d021a6aa6f3f6ecc86',
-  image: '2c70f5518a52f552ca6bca2a79922e748cfcfad6365587a58bb61e32570abebf',
+  manifest: '0731c9a5b045d1709dedf14040ab1891ee115e844819a607c536dd336c164426',
+  image: '1b1fc4b67c8a18e2c4b6ed96c8fb69f762838513916f003bee2f5dcfde86103b',
 } as const;
 
 interface Entry {
@@ -315,7 +315,7 @@ describe('boss_c9_hovercraft_trio v0.8 rig (render-only, behind ?v8art=1)', () =
     for (let k = 0; k < 200; k += 2, t += 2) {
       const out = run(t, 2, 0, -1, [R, ...G]);
       if (out.some((o) => o.id.startsWith('v8b_c9_spin_a_') && o.layer === 'top')) spun = true;
-      if (k > V8_C9_SPIN_TICKS && out.some((o) => o.id === 'v8b_c9_ewreck_a')) crashed = true;
+      if (k > V8_C9_SPIN_TICKS && out.some((o) => (o.id as string) === 'v8b_c9_ewreck_a')) crashed = true;
     }
     expect(spun && crashed).toBe(true);
     for (let k = 0; k < 60; k += 3, t += 3) run(t, 3, 0, -1, []);

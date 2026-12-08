@@ -52,6 +52,11 @@ export const ESCORTS: readonly (readonly ['a' | 'g', Signal, string])[] = [['a',
 /** Frame counts (the runtime rig mirrors these; the test pins them). */
 export const FRAMES = { fan: 6, cushion: 4, ripple: 4, snow: 6, fire: 4, smoke: 6, crash: 6, spin: 16, spark: 3 } as const;
 
+/** Copy the opaque pixels of `over` onto `f` (same size). */
+function overlayInto(f: Frame, over: Frame): void {
+  for (let i = 0; i < f.w * f.h; i++) if (over.rgba[i * 4 + 3]) f.rgba.set(over.rgba.subarray(i * 4, i * 4 + 4), i * 4);
+}
+
 export function renderCommand(): Frame { return render(commandMesh('red'), CMD_SPEC); }
 export function renderEscort(s: Signal): Frame { return render(escortMesh(s), ESC_SPEC); }
 
@@ -93,11 +98,13 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
     for (let r = 0; r < FRAMES.spin; r++) {
       const rot = (r * Math.PI) / 8;
       const f = render(rotZ(escortMesh(s), rot), ESC_ROT_SPEC);
-      const dmg = paintDamage(f, 3, ESC_ROT_SPEC.ax, ESC_ROT_SPEC.ay, ESC_DAMAGE, ESC_TEARS, escGeo, rot);
-      for (let i = 0; i < f.w * f.h; i++) if (dmg.rgba[i * 4 + 3]) f.rgba.set(dmg.rgba.subarray(i * 4, i * 4 + 4), i * 4);
+      overlayInto(f, paintDamage(f, 3, ESC_ROT_SPEC.ax, ESC_ROT_SPEC.ay, ESC_DAMAGE, ESC_TEARS, escGeo, rot));
       push(`v8b_c9_spin_${k}_r${pad(r)}`, f, ESC_ROT_SPEC.ax, ESC_ROT_SPEC.ay, ['spin', 'direction'], { silhouette: false, extra: { dir: r, dirs: 16 } });
     }
-    push(`v8b_c9_ewreck_${k}`, renderWreck(escortWreckMesh(s, k === 'a' ? -2.3 : 2.0), ESC_WRECK_SPEC, k === 'a' ? 5 : 6), ESC_WRECK_SPEC.ax, ESC_WRECK_SPEC.ay, ['hulk', 'escort'], { silhouette: false });
+    const slew = k === 'a' ? -2.3 : 2.0;
+    const ew = renderWreck(escortWreckMesh(s, slew), ESC_WRECK_SPEC, k === 'a' ? 5 : 6);
+    overlayInto(ew, paintDamage(ew, 3, ESC_WRECK_SPEC.ax, ESC_WRECK_SPEC.ay, ESC_DAMAGE, ESC_TEARS, escGeo, slew));
+    push(`v8b_c9_ewreck_${k}`, ew, ESC_WRECK_SPEC.ax, ESC_WRECK_SPEC.ay, ['hulk', 'escort'], { silhouette: false });
     // escort forward turret: render-only traverse, 16 directions (d08 = south)
     for (let d = 0; d < 16; d++) push(`v8b_c9_eturret_${k}_d${pad(d)}`, render(escTurretMesh(dir16(d), s), ESC_TURRET_SPEC), ESC_TURRET_SPEC.ax, ESC_TURRET_SPEC.ay, ['turret', 'direction'], { silhouette: false, extra: { dir: d, dirs: 16 } });
   }
@@ -122,7 +129,9 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
   }
 
   // ── The command craft's crash wreck (drawn whole as the split hulk)
-  push('v8b_c9_wreck', renderWreck(commandWreckMesh('red'), CMD_WRECK_SPEC, 3), CMD_WRECK_SPEC.ax, CMD_WRECK_SPEC.ay, ['hulk'], { replaces: 'boss_c9_hulk_split' });
+  const cw = renderWreck(commandWreckMesh('red'), CMD_WRECK_SPEC, 3);
+  overlayInto(cw, paintDamage(cw, 3, CMD_WRECK_SPEC.ax, CMD_WRECK_SPEC.ay, CMD_DAMAGE, CMD_TEARS, cmdGeo, 0.12));
+  push('v8b_c9_wreck', cw, CMD_WRECK_SPEC.ax, CMD_WRECK_SPEC.ay, ['hulk'], { replaces: 'boss_c9_hulk_split' });
 
   // ── FX
   for (let k = 0; k < FRAMES.snow; k++) fx(`v8b_c9_snow_${k}`, snowPuff(k, 1));
@@ -132,8 +141,8 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
   for (let k = 0; k < FRAMES.smoke; k++) fx(`v8b_c9_soot_${k}`, smokePuff(k, true, false));
   for (let k = 0; k < FRAMES.smoke; k++) fx(`v8b_c9_bigsoot_${k}`, smokePuff(k, true, true));
   for (let k = 0; k < FRAMES.crash; k++) fx(`v8b_c9_crash_${k}`, crashBurst(k));
-  fx('v8b_c9_scar_cmd', crashScar(54, 62, 1), undefined, undefined, ['ground']);
-  fx('v8b_c9_scar_esc', crashScar(36, 40, 2), undefined, undefined, ['ground']);
+  fx('v8b_c9_scar_cmd', crashScar(64, 76, 1), undefined, undefined, ['ground']);
+  fx('v8b_c9_scar_esc', crashScar(46, 48, 2), undefined, undefined, ['ground']);
   for (let k = 0; k < FRAMES.spark; k++) fx(`v8b_c9_spark_${k}`, sparks(k));
   fx('v8b_c9_glow_amber', glow(9, 'core_amber', 3), undefined, undefined, ['glow']);
   fx('v8b_c9_glow_core', glow(20, 'core_amber', 3), undefined, undefined, ['glow']);

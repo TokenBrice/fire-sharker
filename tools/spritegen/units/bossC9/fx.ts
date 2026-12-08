@@ -61,7 +61,7 @@ export function cushionFrame(f: Frame, k: number, n: number): Frame {
 /** A blown-snow plume puff, frame `k` of 6: grows, then breaks up. Lit ivory top-left, ice-blue shade lower-right. */
 export function snowPuff(k: number, seed = 0): Frame {
   const S = 22, out = blank(S, S), c = S / 2;
-  const r = 2.6 + k * 1.3;
+  const r = 2.8 + k * 1.45;
   const blobs = [[0, 0, 1], [-0.45, 0.25, 0.72], [0.4, 0.3, 0.68], [0.1, -0.35, 0.6]] as const;
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     let best = 9, bx = 0, by = 0;
@@ -71,9 +71,10 @@ export function snowPuff(k: number, seed = 0): Frame {
     }
     if (best > 1) continue;
     if (k >= 3 && hash(x, y, seed + k) < (k - 2) * 0.2 + (best > 0.7 ? 0.25 : 0)) continue;
+    if (best > 0.8 && (x + y) % 2 === 1) continue; // dithered soft rim
     const nx = (x + 0.5 - c - bx), ny = (y + 0.5 - c - by);
     const lit = -(nx + ny) / (r + 0.01);
-    setPx(out, x, y, lit > 0.55 ? IVORY : ICE, lit > 0.55 ? 4 : lit > 0 ? 3 : lit > -0.45 || best < 0.8 ? 2 : 1);
+    setPx(out, x, y, lit > 0.5 ? IVORY : ICE, lit > 0.5 ? 4 : lit > 0.1 ? 3 : lit > -0.35 ? 2 : 1);
   }
   cleanOrphans(out);
   return out;
@@ -107,6 +108,7 @@ export function smokePuff(k: number, soot: boolean, big: boolean): Frame {
     const d = Math.hypot(nx, ny * 1.08) / r + (hash(x >> 1, y >> 1, k + (soot ? 40 : 0)) - 0.5) * 0.3;
     if (d > 1) continue;
     if (k >= 3 && hash(x, y, k + 3) < (k - 2) * 0.18) continue;
+    if (d > 0.74 && (x + y) % 2 === 1) continue; // dithered soft rim (pixel-crisp)
     const lit = -(nx + ny) / r;
     if (soot) setPx(out, x, y, 'dark_metal', lit > 0.45 ? 2 : lit > -0.25 ? 1 : 0);
     else setPx(out, x, y, IVORY, lit > 0.45 ? 3 : lit > -0.25 ? 2 : 1);

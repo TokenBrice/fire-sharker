@@ -104,7 +104,7 @@ function scorch(f: Frame, seed: number): void {
 
 /** Crash wreck of the command craft: sat down hard, skirt splayed, deck buckled, the port fan shroud torn off. */
 export function commandWreckMesh(s: Signal = 'red'): Mesh {
-  const flat = commandMesh(s).map((t) => ({ ...t, p: t.p.map(([x, y, z]) => [x * (z < CMD.deckZ * 0.5 ? 1.06 : 1), y + z * O * 0.45, z * 0.55]) as typeof t.p }));
+  const flat = commandMesh(s).map((t) => ({ ...t, p: t.p.map(([x, y, z]) => [x * (z < CMD.deckZ * 0.5 ? 1.12 : 1), y * (z < CMD.deckZ * 0.5 ? 1.05 : 1) + z * O * 0.45, z * 0.55]) as typeof t.p }));
   const kept = flat.filter((t) => {
     const [x, y] = t.p[0];
     return !(Math.hypot(x - CMD.fans[0][0], y - (CMD.fans[0][1] + 5)) < CMD.fanR + 1.5 && t.p[0][2] > CMD.deckZ * 0.55 - 0.5);
@@ -116,7 +116,7 @@ export const CMD_WRECK_SPEC: RenderSpec = { ...CMD_SPEC, w: 130, h: 160, ax: 64,
 
 /** Crash wreck of an escort: it spun out, so it lies slewed round, deflated, both fans dead. */
 export function escortWreckMesh(s: Signal, slew: number): Mesh {
-  const flat = escortMesh(s).map((t) => ({ ...t, p: t.p.map(([x, y, z]) => [x * (z < ESC.deckZ * 0.5 ? 1.08 : 1), y + z * O * 0.45, z * 0.5]) as typeof t.p }));
+  const flat = escortMesh(s).map((t) => ({ ...t, p: t.p.map(([x, y, z]) => [x * (z < ESC.deckZ * 0.5 ? 1.14 : 1), y * (z < ESC.deckZ * 0.5 ? 1.06 : 1) + z * O * 0.45, z * 0.5]) as typeof t.p }));
   const kept = flat.filter((t) => !(Math.hypot(t.p[0][0] - ESC.fans[1][0], t.p[0][1] - (ESC.fans[1][1] + 4)) < ESC.fanR + 1 && t.p[0][2] > ESC.deckZ * 0.5 - 0.5));
   return rotZ(kept, slew);
 }
