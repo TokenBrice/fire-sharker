@@ -294,8 +294,6 @@ export interface V04GameActions {
   updateSettings(patch: Partial<UserSettingsSave>): void;
   playUiCue(cue: UiCueType): void;
   setCampaignMode?(mode: CampaignMode): void;
-  importClassicRom?(bytes: Uint8Array): Promise<boolean>;
-  removeClassicRom?(): Promise<void>;
 }
 
 export interface CoopInputBannerState {
@@ -360,8 +358,6 @@ export interface HudSnapshot {
   readonly mirrorNodes: readonly MirrorHudNode[];
   readonly sortieSelection: SortieSelection;
   readonly hasResumableCheckpoint: boolean;
-  /** Deprecated; removed post-Phase-C merge */
-  readonly hasDiscardableCheckpoint?: boolean;
   readonly checkpointSectorId: SectorId | null;
   readonly hasRetiredLegacyCheckpoint?: boolean;
   readonly tabLockConflict: boolean;
@@ -378,12 +374,6 @@ export interface HudSnapshot {
   readonly p2Budget: PowerBudgetReadout;
   readonly hangarFocusTarget?: HangarDeepLink | null;
   readonly campaignMode?: CampaignMode;
-  // Deprecated; removed post-Phase-C merge
-  readonly classicRomReady?: boolean;
-  readonly classicRomTitle?: string | null;
-  readonly classicRomStageCount?: number;
-  readonly classicRomSpawnCount?: number;
-  readonly classicRomError?: string | null;
 }
 
 export interface GameActions {
@@ -431,10 +421,6 @@ export interface GameActions {
   updateSettings(patch: Partial<UserSettingsSave>): void;
   playUiCue(cue: UiCueType): void;
   setCampaignMode?(mode: CampaignMode): void;
-  // Deprecated; removed post-Phase-C merge
-  importClassicRom?(bytes: Uint8Array): Promise<boolean>;
-  // Deprecated; removed post-Phase-C merge
-  removeClassicRom?(): Promise<void>;
 }
 
 /** Concrete `GameController.actions` contract where the campaign switch is always bound. */
