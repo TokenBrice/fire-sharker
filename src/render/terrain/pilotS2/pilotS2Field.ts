@@ -5,8 +5,9 @@
  *
  * Gameplay queries (`sampleSurface`, `queryCanopiesNear`, …) are inherited unchanged from
  * `AuthoredTileTerrainField`: the semantic grid stays the gameplay truth. Only `paintTerraceRows` changes.
- * Each map cell is one opaque palette-code tile; each logical pixel is written as a 2×2 block, so the art sits on
- * whole logical pixels. Animated sea/surf/quay tiles and landmarks are drawn by `PilotS2Overlay` above the strip.
+ * Each map cell is one opaque code tile; each logical pixel is written as a 2×2 block, so the art sits on whole
+ * logical pixels. Sea codes (>= SPECIAL_BASE) resolve per pixel against world-space weave patterns (`resolveSea`);
+ * the strip shows them at frame 0 and `PilotS2Overlay` repaints the water above it for the animation and glints.
  */
 import { RENDER_W } from '@content/display';
 import type { SectorTilemapDef } from '@content/types';
@@ -15,7 +16,7 @@ import mapJson from '../../../../assets/maps/classic_s2.json';
 import type { BiomeSectorId, BiomeThemeDef } from '../../biomes';
 import { AuthoredTileTerrainField } from '../authoredTileField';
 import type { PaintTerraceRowsParams, TerrainStamp } from '../types';
-import { FIRST_TILE_ROW, MAP_COLS, ORIGIN_Y, TILE } from './geometry';
+import { FIRST_TILE_ROW, MAP_COLS, ORIGIN_Y, SPECIAL_BASE, TILE, resolveSea, type SeaFx } from './geometry';
 
 const ROW_W = MAP_COLS * TILE; // 272 composed px per row (1 px cropped each side)
 const ROW_CACHE = 8;
@@ -38,17 +39,16 @@ export interface PilotLandmark {
   readonly h: number;
 }
 
-/** Decoded tileset + map, shared by every field instance (decoded once, ~70 KB). */
+/** Decoded tileset + map, shared by every field instance (decoded once, ~0.4 MB). */
 export interface PilotS2Data {
-  readonly tiles: Uint8Array; // tileCount × 256 palette codes
+  readonly tiles: Uint8Array; // tileCount × 256 codes (palette codes, or sea codes >= SPECIAL_BASE)
   readonly tileCount: number;
   /** Opaque ABGR (little-endian RGBA) per palette code; code 0 unused. */
   readonly palette32: Uint32Array;
   readonly rows: number;
   /** Tile id per map cell, row-major, map row 0 = south. */
   readonly cells: Uint16Array;
-  /** First of 4 animation frame tiles per tile id, or −1. */
-  readonly animFirst: Int32Array;
+  readonly sea: SeaFx;
   readonly landmarks: readonly PilotLandmark[];
 }
 
@@ -62,8 +62,7 @@ export function pilotS2Data(): PilotS2Data {
     const v = parseInt(colors[i]!.slice(1, 7), 16);
     palette32[i + 1] = (0xff000000 | ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff)) >>> 0;
   }
-  const animFirst = new Int32Array(tilesetJson.tileCount).fill(-1);
-  for (let k = 0; k < tilesetJson.anim.length; k += 2) animFirst[tilesetJson.anim[k]!] = tilesetJson.anim[k + 1]!;
+  const sj = tilesetJson.sea;
   const cs = b64(mapJson.cells);
   decoded = {
     tiles: b64(tilesetJson.tiles),
@@ -71,15 +70,28 @@ export function pilotS2Data(): PilotS2Data {
     palette32,
     rows: mapJson.rows,
     cells: new Uint16Array(cs.buffer, 0, cs.length >> 1),
-    animFirst,
+    sea: { size: sj.size, variants: sj.variants, patterns: b64(sj.patterns), lut: Int16Array.from(sj.lut), glint: sj.glint },
     landmarks: mapJson.landmarks,
   };
   return decoded;
 }
 
-/** Bytes the decoded tileset would take as RGBA8: the plan §5.3 RAM budget metric (≤ 2 MB). */
+/**
+ * Plan §5.3 RAM budget metric (≤ 2 MB): the tileset counted as if decoded to RGBA8 (conservative: it stays 1-byte
+ * codes on the CPU) plus the sea patterns, which are only ever read as 1-byte codes.
+ */
 export function pilotS2TilesetRgbaBytes(data: PilotS2Data = pilotS2Data()): number {
-  return data.tileCount * TILE * TILE * 4;
+  return data.tileCount * TILE * TILE * 4 + data.sea.patterns.length;
+}
+
+/** Stage-local worldY of local row `ly` (0 = north) of map row `row`. */
+export function pilotWorldY(row: number, ly: number): number {
+  return (row + FIRST_TILE_ROW) * TILE + ORIGIN_Y + TILE - 1 - ly;
+}
+
+/** Palette code of composed-row code `code` at composed column `px` and worldY `wy`, animation frame `frame`. */
+export function pilotCode(data: PilotS2Data, code: number, px: number, wy: number, frame: number): number {
+  return code >= SPECIAL_BASE ? resolveSea(data.sea, code, px, wy, frame) : code;
 }
 
 /** Map row and local row (0 = north) of the logical pixel row at stage-local worldY `w`. */
@@ -116,7 +128,8 @@ export class PilotS2TileField extends AuthoredTileTerrainField {
     return Math.round(this.getScrollOriginPx());
   }
 
-  private composed(row: number): Uint8Array {
+  /** Composed codes of map row `row` (272 × 16, north row first), from a small row cache. */
+  composedRow(row: number): Uint8Array {
     const slot = row % ROW_CACHE;
     const buf = this.rowBufs[slot]!;
     if (this.rowKeys[slot] !== row) {
@@ -148,11 +161,14 @@ export class PilotS2TileField extends AuthoredTileTerrainField {
       const bufRow = toroidal ? (((-worldRow2x) % bufferHeight) + bufferHeight) % bufferHeight : maxWorldRow2x - worldRow2x;
       if (bufRow < 0 || bufRow >= bufferHeight) continue;
       const { row, ly } = pilotRowAt(Math.floor(worldRow2x / 2) - originL, this.data.rows);
-      const line = this.composed(row);
+      const line = this.composedRow(row);
       const src = ly * ROW_W + 1;
+      const wy = pilotWorldY(row, ly);
+      const data = this.data;
       let dst = bufRow * width;
       for (let x = 0; x < width >> 1; x++) {
-        const c = pal[line[src + x]!]!;
+        const code = line[src + x]!;
+        const c = pal[code >= SPECIAL_BASE ? resolveSea(data.sea, code, x + 1, wy, 0) : code]!;
         u32[dst++] = c;
         u32[dst++] = c;
       }

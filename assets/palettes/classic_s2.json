@@ -1,10 +1,10 @@
 {
   "stage": "classic_s2",
-  "note": "v0.8 Classic Stage 2 palette. 3 terrain sub-palettes x <=15 colours + shared black; ground[10..11] = harbour/apron concrete; structures = decorative landmark ramps. Original palette; ramps run dark to light.",
+  "note": "v0.8 Classic Stage 2 palette. 3 terrain sub-palettes x <=15 colours + shared black; ground[10..11] = harbour/apron concrete; structures = decorative landmark ramps. Original palette; ramps run dark to light. Sea (r1a): shadow, deep weave D0-D3, crest tick, glint, shallow shelf H0-H2, foam edge, foam core.",
   "shared": { "black": "#0b0d1a" },
-  "sea": ["#0a1a4a", "#10286b", "#17388c", "#1f4aa8", "#2a5fc4", "#3f7ad8", "#63a0e8", "#bfe3f5", "#ffffff"],
-  "vegetation": ["#0c2a16", "#12401f", "#1a5a2a", "#267a33", "#3c9a3e", "#62b84a", "#2f7d36", "#4a9c42", "#6cba52"],
-  "ground": ["#7a5a34", "#9a7446", "#8a7a52", "#c9a56a", "#dfc083", "#f0d9a0", "#3a3f48", "#525964", "#6e7682", "#c8ccd2", "#b8bdc2", "#9aa0a7"],
+  "sea": ["#010c1f", "#031a35", "#062947", "#09395b", "#0e5072", "#2f7d93", "#7fbccb", "#0c4f6e", "#156a86", "#2e8ea3", "#9fdde0", "#eefafa"],
+  "vegetation": ["#071d10", "#0d3219", "#164a24", "#22672e", "#3c9a3e", "#62b84a", "#2b6b38", "#3d8645", "#5a9f55"],
+  "ground": ["#7a5a34", "#9a7446", "#8a7a52", "#c9a56a", "#dfc083", "#f0d9a0", "#3a3f48", "#525964", "#6e7682", "#c8ccd2", "#afb4ba", "#979da5"],
   "structures": {
     "rust": ["#3e2420", "#64362a", "#8c4e36", "#b2714c"],
     "teal": ["#1c3438", "#2c5254", "#447874", "#6ca098"]
