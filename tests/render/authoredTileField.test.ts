@@ -228,7 +228,7 @@ function buildShowcaseTilemap20x44(biomeId: SectorId = 'sec_1_emerald_foothills'
 }
 
 describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Tilemap Renderer)', () => {
-  it('Palette Law Audit: 20×44 tilemap with all 25 SemanticTileKinds, H-flips & water auto-bevels obeys S<=0.45, V<=0.48 & 0 forbidden magenta across all 6 Core + 10 Classic biomes (raw + 4 CVD/HC)', () => {
+  it('Palette Law Audit: 20×44 tilemap with all 25 SemanticTileKinds, H-flips & water auto-bevels obeys the v0.8 terrain law S<=0.90, V<=0.90 & 0 forbidden magenta across all 6 Core + 10 Classic biomes (raw + 4 CVD/HC)', () => {
     const totalRows2x = 44 * 16 * RENDER_SCALE; // 1,408 native 2× rows
     const terraceBuf = new Uint8ClampedArray(RENDER_W * totalRows2x * 4);
     const deepBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);

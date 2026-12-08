@@ -16,8 +16,8 @@
  *     `bakeProceduralSprites({ includeClassic: true })`, `spriteSize()`, `spritePixelScale()`, and
  *     `spriteLayer()`.
  *  4. Full 5-path Palette Law / CVD / High-Contrast audit (raw, deuteranopia, protanopia,
- *     tritanopia, high_contrast): strictly ZERO forbidden magenta pixels (`H 275°–345°, S > 0.25,
- *     V > 0.30`) across EVERY baked Classic boss & mini-boss sprite!
+ *     tritanopia, high_contrast): strictly ZERO forbidden magenta pixels (`H 280°–340°, S > 0.55,
+ *     V > 0.55`) across EVERY baked Classic boss & mini-boss sprite!
  */
 import { describe, expect, it, vi } from 'vitest';
 import { CLASSIC_STAGE_META } from '@content/classic';

@@ -282,7 +282,7 @@ describe('v01a Palette Law: L5 Destructible Ordnance & runtime overlays', () => 
     }
   });
 
-  it('every runtime overlay colour stays out of the reserved magenta band (pre- and post-filter)', () => {
+  it('every runtime overlay colour stays out of the reserved bullet-like magenta band H 280–340°, S/V > 0.55 (pre- and post-filter)', () => {
     for (const [name, { color, layer }] of Object.entries(RUNTIME_COLORS)) {
       expect(layer).not.toBe('L6_EnemyBullets');
       const [r, g, b] = hexToRgb(color);

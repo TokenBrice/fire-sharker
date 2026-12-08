@@ -7,7 +7,7 @@
  * Palette Law & Craft Invariants:
  *  - Every non-`L6` pixel obeys the Toaplan Palette Law (0 forbidden-band hits raw + all 4 CVD/HC matrices).
  *  - All 8 `tile_s1_*` tiles (`60×60`, `anchor: [0, 0]`) strictly obey `TERRAIN_LIMITS` (`S <= 0.45, V <= 0.48`).
- *  - `napalm_scorch_{0,1}` (`48×48`) keep every pixel `alpha <= 102`, `S <= 0.45, V <= 0.35`.
+ *  - `napalm_scorch_{0,1}` (`48×48`) keep every pixel `alpha <= 178` (`NAPALM_MAX_ALPHA` 0.70), `S <= 0.45, V <= 0.35`.
  *  - `fx_water_geyser_{0..3}` and `fx_steam_jet_{0..2}` use muted cyan-grey / cool grey ramps (NEVER `#ffffff`).
  *  - All 6 sovereign `L6_EnemyBullets` are UNLIT (`normalRgba === undefined`, `emissiveRgba === undefined`)
  *    with razor-sharp pure-white cores (`>= 16` px), blazing `ENEMY_BULLET` magenta bodies (`>= 32` px),
@@ -594,9 +594,9 @@ function paintCrater2x(px: Px2x, seed: number): void {
   }
 }
 
-/** Napalm scorch (`48×48`, strictly `alpha <= 102`, `S <= 0.45, V <= 0.35`). */
+/** Napalm scorch (`48×48`, strictly `alpha <= 178`, `S <= 0.45, V <= 0.35`). */
 function paintNapalmScorch2x(px: Px2x, seed: number): void {
-  const maxA = Math.floor(NAPALM_MAX_ALPHA * 255); // 102
+  const maxA = Math.floor(NAPALM_MAX_ALPHA * 255); // 178
   const c = px.w * 0.5;
   for (let y = 0; y < px.h; y++) {
     for (let x = 0; x < px.w; x++) {

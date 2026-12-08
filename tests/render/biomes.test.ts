@@ -12,6 +12,7 @@ import {
   type ClassicBiomeId,
 } from '@render/biomes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
+import { WATER_MAX_CAUSTIC_STRENGTH } from '@render/shaders/waterFilter';
 import { WATER_BUF_H, paintDeepGorgeRgba, paintWaterRibbonRgba } from '@render/terrain/backdropRaster';
 import { RENDER_W as TERRAIN_W } from '@content/display';
 import {
@@ -127,7 +128,7 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
     }
   });
 
-  it('audits all 6 Core + 10 Classic BiomeThemeDef palettes: S <= 0.45, V <= 0.48, 0 forbidden-band hits raw + all 4 CVD/HC matrices', () => {
+  it('audits all 6 Core + 10 Classic BiomeThemeDef palettes: v0.8 terrain law S <= 0.90, V <= 0.90, 0 forbidden-band hits raw + all 4 CVD/HC matrices', () => {
     const violations: string[] = [];
     const matrices = [
       ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
@@ -136,7 +137,7 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
 
     for (const biomeId of ALL_BIOME_IDS) {
       const theme = BIOME_THEMES[biomeId];
-      expect(theme.causticStrength).toBeLessThanOrEqual(0.06);
+      expect(theme.causticStrength).toBeLessThanOrEqual(WATER_MAX_CAUSTIC_STRENGTH);
       expect(theme.cloudShadowAlpha).toBeLessThanOrEqual(0.18);
       for (const [swatch, hex] of Object.entries(theme.palette)) {
         const [r, g, b] = unpackRgb(hex);
@@ -192,10 +193,55 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Airframe hulls, 6-Biom
     expect(violations).toEqual([]);
   });
 
+  it('v0.8 probe biomes (plan §6 step 0.4) use the new headroom: cobalt seas S >= 0.65, sunlit sand V 0.70–0.88, ivory snow V >= 0.72, own foam', () => {
+    const hsvOf = (hex: number) => rgbToHsv(...unpackRgb(hex));
+    // Open sea: Core S2 + Classic deep-water stages. Deep cobalt/Prussian base, saturated ramp, visibly lighter foam.
+    for (const id of ['ocean_fleet', 'classic_archipelago', 'classic_reef_armada'] as const) {
+      const pal = BIOME_THEMES[id].palette;
+      for (const sw of ['troughWater', 'deepWater', 'midWater', 'shallowWater', 'waterLight'] as const) {
+        const hsv = hsvOf(pal[sw]!);
+        expect(hsv.s, `${id}.${sw} S`).toBeGreaterThanOrEqual(0.65);
+        expect(hsv.h, `${id}.${sw} H (cobalt/Prussian/turquoise)`).toBeGreaterThanOrEqual(180);
+        expect(hsv.h, `${id}.${sw} H (cobalt/Prussian/turquoise)`).toBeLessThanOrEqual(225);
+      }
+      expect(hsvOf(pal.deepWater).v, `${id} deep base`).toBeLessThanOrEqual(0.55);
+      expect(hsvOf(pal.waterFoam).v - hsvOf(pal.shallowWater).v, `${id} foam lighter than shallows`).toBeGreaterThanOrEqual(0.15);
+      // Materials >= 0.2 V apart at mid-tone (open water vs decks/structures)
+      expect(Math.abs(hsvOf(pal.midWater).v - hsvOf(pal.structMid).v), `${id} water vs struct`).toBeGreaterThanOrEqual(0.2);
+    }
+    // Classic S6 desert: sunlit sand body V 0.70–0.88 with a dark slip-face shadow step (baseDeep),
+    // warm hue shift (shadow redder, highlights yellower)
+    const dunes = BIOME_THEMES.classic_dunes_maze.palette;
+    const sand = [dunes.baseDark, dunes.baseMid, dunes.baseLight, dunes.baseHi].map(hsvOf);
+    for (const hsv of sand) {
+      expect(hsv.v).toBeGreaterThanOrEqual(0.7);
+      expect(hsv.v).toBeLessThanOrEqual(0.88);
+    }
+    const slipShadow = hsvOf(dunes.baseDeep);
+    expect(sand[0]!.v - slipShadow.v, 'slip-face shadow >= 0.2 V below the sand').toBeGreaterThanOrEqual(0.2);
+    expect(sand[3]!.h).toBeGreaterThan(slipShadow.h);
+    expect(Math.abs(sand[1]!.v - hsvOf(dunes.structMid).v), 'sand vs walls').toBeGreaterThanOrEqual(0.2);
+    // Core S5 arctic: ivory snow (V >= 0.72, near-neutral); its blue shadows are audited in terrainField.test.ts
+    const arctic = BIOME_THEMES.arctic_citadel.palette;
+    for (const sw of ['baseDeep', 'baseDark', 'baseMid', 'baseLight', 'baseHi'] as const) {
+      expect(hsvOf(arctic[sw]).v, `arctic_citadel.${sw} V`).toBeGreaterThanOrEqual(0.72);
+      expect(hsvOf(arctic[sw]).s, `arctic_citadel.${sw} S`).toBeLessThanOrEqual(0.1);
+    }
+    expect(Math.abs(hsvOf(arctic.baseMid).v - hsvOf(arctic.cliffMid).v), 'snow vs cliffs').toBeGreaterThanOrEqual(0.2);
+    // Each probe owns its foam: distinct from each other and from every non-probe biome's foam
+    const probes = ['ocean_fleet', 'classic_archipelago', 'classic_reef_armada', 'classic_dunes_maze', 'arctic_citadel'] as const;
+    const probeFoams = probes.map((id) => BIOME_THEMES[id].palette.waterFoam);
+    expect(new Set(probeFoams).size).toBe(probes.length);
+    for (const id of ALL_BIOME_IDS) {
+      if ((probes as readonly string[]).includes(id)) continue;
+      expect(probeFoams, `${id} foam not shared with a probe`).not.toContain(BIOME_THEMES[id].palette.waterFoam);
+    }
+  });
+
   it('v0.4 S2 ocean, S3 slag, S5 crevasse & S6 volumetric cloud sea backdrops satisfy visual depth & Palette Law contracts', () => {
     // 1. S2 Ocean: translucent troughs (alpha 145-175), surf dashes (waterFoam >= 2.5%), crest light (waterLight >= 10%)
     const s2Theme = BIOME_THEMES.ocean_fleet;
-    expect(s2Theme.palette.troughWater).toBe(0x131c22);
+    expect(s2Theme.palette.troughWater).toBe(0x0b2a66);
     const s2Water = new Uint8ClampedArray(TERRAIN_W * WATER_BUF_H * 4);
     paintWaterRibbonRgba(s2Water, s2Theme, false);
     let s2Total = 0;

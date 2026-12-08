@@ -1,0 +1,215 @@
+/**
+ * Fire Sharker v0.8 — Bullet separation & clutter ban (IMPLEMENTATION_PLAN_V0.8.md §3.3 tests 7 and 8).
+ *
+ * The v0.8 colour law lets terrain go bright and saturated (S, V <= 0.90). Readability is kept by
+ * MEASURED separation instead of a dark world:
+ *
+ *  7. Every enemy bullet's magenta body (its white core and dark rim excluded, since any white-core,
+ *     dark-rim sprite trivially passes a luminance test) must differ in colour from every biome's
+ *     terrain palette by a clear OKLab ΔE, in all five colour-vision paths the game models.
+ *  8. No non-bullet baked sprite outside L6 may carry a significant share of bullet-like pixels
+ *     (bullet hue band at bullet-like S/V).
+ *
+ * Headless approximation: terrain is sampled as the biome palette swatches the rasterisers paint from
+ * (plus the S5/S6 probe constants), not as captured frames; opaque player fire is task P0-C's
+ * (its sprites are not final yet) and is left to the frame harness.
+ */
+import { describe, expect, it } from 'vitest';
+import { ALL_BIOME_IDS, BIOME_THEMES, type BiomePalette } from '@render/biomes';
+import { HIGH_CONTRAST_MATRIX } from '@render/filters';
+import {
+  COLOR_BLIND_MATRICES,
+  COLOR_BLIND_MODES,
+  CVD_SIMULATION,
+  ENEMY_BULLET_HUE_BAND,
+  FORBIDDEN_BULLET_BAND,
+  applyColorMatrix,
+  rgbToHsv,
+  type ColorBlindMode,
+  type ColorMatrix,
+} from '@render/palette';
+import { bakeProceduralSprites, type RawBakedSprite } from '@render/sprites/proceduralBakery';
+
+/**
+ * Minimum OKLab ΔE (×100) between any bullet body colour and any terrain swatch, as the viewer perceives it.
+ *
+ * Why 12: in OKLab ×100 a just-noticeable difference is ~2, and ~10 is where two flat patches read as
+ * "different colours" rather than shades of one, so 12 is ~6 JNDs, a small margin above that level.
+ * The binding case is protan/deutan vision, where the magenta body collapses toward a light lavender-blue:
+ * any mid-lightness (OKLab L ≈ 50–75) saturated blue or cyan terrain then lands within ΔE 1–8 of it.
+ * Today's untouched legacy biomes bottom out at ~14 (grey-blue mid-tones under protanopia), and the v0.8
+ * probe biomes were tuned to >= 13.7 by keeping water dark (L <= 49) with near-white foam, snow light
+ * (L >= 83) with dark blue shadows, and sand light and yellow (L >= 76) with a dark slip-face shadow.
+ * Phase 3 tiles should raise this floor.
+ */
+const MIN_BULLET_TERRAIN_DELTA_E = 12;
+
+/** Clutter ban: a non-bullet sprite may hold at most this share of bullet-like pixels (anti-aliasing slack). */
+const MAX_BULLET_LIKE_SHARE = 0.02;
+
+/**
+ * Explicit clutter-ban allowlist for task P0-C (move hit-sparks and lock reticles out of the bullet
+ * signature). Each entry must be removed by P0-C; the test fails if an entry no longer offends.
+ */
+const CLUTTER_ALLOWLIST_P0C: ReadonlySet<string> = new Set<string>([]);
+
+type Rgb = readonly [number, number, number];
+type Path = 'raw' | ColorBlindMode | 'high_contrast';
+const PATHS: readonly Path[] = ['raw', ...COLOR_BLIND_MODES, 'high_contrast'];
+
+/** BiomePalette swatches that are shader tints, not painted terrain pixels. */
+const NON_TERRAIN_SWATCHES: ReadonlySet<keyof BiomePalette> = new Set(['hazeTint', 'sunTint']);
+
+/** Probe-biome constants painted outside the palette (sector5Arctic.ts snow crest & drift shadow). */
+const EXTRA_TERRAIN: readonly (readonly [string, number])[] = [
+  ['S5_SNOW_FLAT_HI', 0xe0ddd0],
+  ['S5_DRIFT_SHADOW', 0x2b4a80],
+];
+
+const unpack = (hex: number): Rgb => [(hex >>> 16) & 255, (hex >>> 8) & 255, hex & 255];
+const srgbToLinear = (c: number): number => {
+  const x = c / 255;
+  return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+};
+
+/** Linear sRGB → OKLab (Björn Ottosson 2020), scaled ×100. */
+function linearToOklab([r, g, b]: Rgb): Rgb {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    100 * (0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s),
+    100 * (1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s),
+    100 * (0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s),
+  ];
+}
+
+/** What a viewer of `path` perceives: dichromats see through the Machado simulation (linear RGB). */
+function perceive(rgb: Rgb, path: Path): Rgb {
+  const lin: Rgb = [srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2])];
+  if (path === 'raw' || path === 'high_contrast') return linearToOklab(lin);
+  const m = CVD_SIMULATION[path];
+  const clamp = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+  return linearToOklab([
+    clamp(m[0] * lin[0] + m[1] * lin[1] + m[2] * lin[2]),
+    clamp(m[3] * lin[0] + m[4] * lin[1] + m[5] * lin[2]),
+    clamp(m[6] * lin[0] + m[7] * lin[1] + m[8] * lin[2]),
+  ]);
+}
+
+/** The display filter each path applies to filtered layers (terrain). L6 bullets are never filtered. */
+function displayMatrix(path: Path): ColorMatrix | null {
+  if (path === 'raw') return null;
+  if (path === 'high_contrast') return HIGH_CONTRAST_MATRIX;
+  return COLOR_BLIND_MATRICES[path];
+}
+
+const deltaE = (a: Rgb, b: Rgb): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+function isBulletLike(r: number, g: number, b: number): boolean {
+  const { h, s, v } = rgbToHsv(r, g, b);
+  return (
+    h >= ENEMY_BULLET_HUE_BAND.min &&
+    h <= ENEMY_BULLET_HUE_BAND.max &&
+    s > FORBIDDEN_BULLET_BAND.minS &&
+    v > FORBIDDEN_BULLET_BAND.minV
+  );
+}
+
+const sprites = [...bakeProceduralSprites({ includeNormals: false, includeClassic: true }).values()];
+const bullets = sprites.filter((s) => s.layer === 'L6_EnemyBullets');
+
+/** Unique body colours of a bullet: opaque, excluding the near-white core and the near-black rim. */
+function bodyColours(s: RawBakedSprite): Rgb[] {
+  const seen = new Map<number, Rgb>();
+  for (let i = 0; i < s.rgba.length; i += 4) {
+    if (s.rgba[i + 3]! < 128) continue;
+    const r = s.rgba[i]!;
+    const g = s.rgba[i + 1]!;
+    const b = s.rgba[i + 2]!;
+    const { s: sat, v } = rgbToHsv(r, g, b);
+    if (v < 0.25) continue; // dark rim
+    if (v > 0.9 && sat < 0.25) continue; // white core
+    seen.set((r << 16) | (g << 8) | b, [r, g, b]);
+  }
+  return [...seen.values()];
+}
+
+describe('v0.8 §3.3 test 7 — enemy bullet body vs terrain colour separation (5 colour-vision paths)', () => {
+  it('bakes all 6 enemy bullet sprites with a magenta body', () => {
+    expect(bullets.map((b) => b.id).sort()).toEqual([
+      'bullet_enemy_diamond',
+      'bullet_enemy_diamond_hc',
+      'bullet_enemy_needle',
+      'bullet_enemy_needle_hc',
+      'bullet_enemy_orb',
+      'bullet_enemy_orb_hc',
+    ]);
+    for (const b of bullets) {
+      const body = bodyColours(b);
+      expect(body.length, `${b.id} body colours`).toBeGreaterThan(0);
+      for (const [r, g, bl] of body) expect(isBulletLike(r, g, bl), `${b.id} body #${r},${g},${bl}`).toBe(true);
+    }
+  });
+
+  for (const path of PATHS) {
+    it(`every bullet body differs from every biome terrain swatch by OKLab ΔE >= ${MIN_BULLET_TERRAIN_DELTA_E} (${path})`, () => {
+      const terrain: (readonly [string, Rgb])[] = [];
+      for (const id of ALL_BIOME_IDS) {
+        for (const [sw, hex] of Object.entries(BIOME_THEMES[id].palette) as [keyof BiomePalette, number][]) {
+          if (NON_TERRAIN_SWATCHES.has(sw)) continue;
+          terrain.push([`${id}.${sw}`, unpack(hex)]);
+        }
+      }
+      for (const [name, hex] of EXTRA_TERRAIN) terrain.push([name, unpack(hex)]);
+
+      const m = displayMatrix(path);
+      const terrainSeen = terrain.map(([name, rgb]) => {
+        const shown = m ? applyColorMatrix(m, rgb[0], rgb[1], rgb[2], 255) : rgb;
+        return [name, perceive([shown[0], shown[1], shown[2]], path)] as const;
+      });
+
+      let worst = Infinity;
+      let worstDesc = '';
+      for (const b of bullets) {
+        for (const body of bodyColours(b)) {
+          const seen = perceive(body, path);
+          for (const [name, t] of terrainSeen) {
+            const d = deltaE(seen, t);
+            if (d < worst) {
+              worst = d;
+              worstDesc = `${b.id} rgb(${body.join(',')}) vs ${name}`;
+            }
+          }
+        }
+      }
+      expect(worst, `closest pair (${path}): ${worstDesc}`).toBeGreaterThanOrEqual(MIN_BULLET_TERRAIN_DELTA_E);
+    });
+  }
+});
+
+describe('v0.8 §3.3 test 8 — clutter ban: nothing outside L6 wears the bullet signature', () => {
+  it(`no non-bullet baked sprite has more than ${MAX_BULLET_LIKE_SHARE * 100}% bullet-like pixels (H ${ENEMY_BULLET_HUE_BAND.min}–${ENEMY_BULLET_HUE_BAND.max}°, S/V > ${FORBIDDEN_BULLET_BAND.minS})`, () => {
+    const offenders: string[] = [];
+    const offenderIds = new Set<string>();
+    const nonBullets = sprites.filter((s) => s.layer !== 'L6_EnemyBullets');
+    expect(nonBullets.length).toBeGreaterThan(500);
+    for (const s of nonBullets) {
+      let opaque = 0;
+      let bulletLike = 0;
+      for (let i = 0; i < s.rgba.length; i += 4) {
+        if (s.rgba[i + 3]! === 0) continue;
+        opaque++;
+        if (isBulletLike(s.rgba[i]!, s.rgba[i + 1]!, s.rgba[i + 2]!)) bulletLike++;
+      }
+      const share = opaque > 0 ? bulletLike / opaque : 0;
+      if (share > MAX_BULLET_LIKE_SHARE) {
+        offenderIds.add(s.id);
+        if (!CLUTTER_ALLOWLIST_P0C.has(s.id)) offenders.push(`${s.id} (${s.layer}) ${(share * 100).toFixed(1)}%`);
+      }
+    }
+    expect(offenders).toEqual([]);
+    // Allowlist entries must still offend; P0-C deletes them as it fixes each sprite.
+    for (const id of CLUTTER_ALLOWLIST_P0C) expect(offenderIds.has(id), `stale allowlist entry ${id}`).toBe(true);
+  });
+});

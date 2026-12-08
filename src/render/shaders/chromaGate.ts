@@ -1,28 +1,33 @@
 /**
- * Fire Sharker v0.3 — Wide Pre-Image Palette Law Guard (`chromaGate`).
+ * Fire Sharker v0.8 — Narrow Pre-Image Bullet-Band Guard (`chromaGate`).
  *
  * Pure TypeScript + GLSL ES 3.00 snippet (ZERO PixiJS or DOM imports).
  *
- * Enforces the Toaplan Palette Law in every post-lighting/water shader pass:
- * whenever `V > 0.22` and `H ∈ [258°, 352°]`, saturation is clamped to `<= 0.14`
- * (preserving exact hue & value via linear desaturation toward `vec3(cmax)`).
+ * v0.8 colour law (IMPLEMENTATION_PLAN_V0.8.md §4): the gate protects only the enemy-bullet
+ * forbidden band `H ∈ [280°, 340°], S > 0.55, V > 0.55` (`FORBIDDEN_BULLET_BAND`), so violet,
+ * rose and crimson are usable again everywhere else. Only bullet-like pixels are touched.
  *
- * Verified exhaustively across ALL 16,777,216 (256³) 8-bit RGB triples and tested
- * in `tests/render/shaders.test.ts` on 32³ + boundary sweeps across all 5 display
- * paths (`raw`, `deuteranopia`, `protanopia`, `tritanopia`, `high_contrast`):
- * ZERO pixels can ever enter the enemy-bullet forbidden band
- * (`H ∈ [275°, 345°], S > 0.25, V > 0.30`).
+ * The trigger is the forbidden band plus its pre-image margin under the display matrices that
+ * run AFTER this pass on filtered layers (L6 bullets are unfiltered): the high-contrast matrix
+ * (gain 1.3, clamped) lifts `V > 0.53 → V > 0.55` and `S > 0.43 → S > 0.55` and its clamping
+ * drifts hue up to ~9°; the daltonisation matrices drift hue ~6°. So pixels with
+ * `H ∈ [270°, 350°], S > 0.43, V > 0.53` are desaturated to `S = 0.30` (exact hue & value kept).
+ *
+ * Proven in `tests/render/shaders.test.ts` (32³ cube + dense boundary sweep) across all 5
+ * display paths (`raw`, `deuteranopia`, `protanopia`, `tritanopia`, `high_contrast`):
+ * ZERO gated pixels can land in the forbidden band.
  */
 
-export const CHROMA_GATE_HUE_MIN = 258.0;
-export const CHROMA_GATE_HUE_MAX = 352.0;
-export const CHROMA_GATE_MIN_V = 0.22;
-export const CHROMA_GATE_MAX_S = 0.14;
+export const CHROMA_GATE_HUE_MIN = 270.0;
+export const CHROMA_GATE_HUE_MAX = 350.0;
+export const CHROMA_GATE_MIN_S = 0.43;
+export const CHROMA_GATE_MIN_V = 0.53;
+export const CHROMA_GATE_MAX_S = 0.3;
 
 /**
  * GLSL ES 3.00 helper snippet providing:
  *  - `vec3 clampMaxValue(vec3 rgb, float maxV)` (preserves H & S while capping HSV V)
- *  - `vec3 chromaGate(vec3 rgb)` (wide pre-image magenta/violet saturation clamp)
+ *  - `vec3 chromaGate(vec3 rgb)` (narrow bullet-band saturation clamp)
  */
 export const CHROMA_GATE_GLSL = /* glsl */ `
 vec3 clampMaxValue(vec3 rgb, float maxV) {
@@ -35,13 +40,13 @@ vec3 clampMaxValue(vec3 rgb, float maxV) {
 
 vec3 chromaGate(vec3 rgb) {
     vec3 c = clamp(rgb, 0.0, 1.0);
-    // H in [258, 352] strictly requires green to be the unique minimum channel.
+    // H in [270, 350] strictly requires green to be the unique minimum channel.
     if (c.g >= c.r || c.g >= c.b) {
         return c;
     }
     float cmax = max(c.r, c.b);
     float d = cmax - c.g;
-    if (cmax <= 0.22 || d <= 1e-6) {
+    if (cmax <= 0.53 || d <= 1e-6) {
         return c;
     }
     float h = (cmax == c.r)
@@ -51,8 +56,8 @@ vec3 chromaGate(vec3 rgb) {
         h += 360.0;
     }
     float s = d / cmax;
-    if (h >= 258.0 && h <= 352.0 && s > 0.14) {
-        float k = 0.14 / s;
+    if (h >= 270.0 && h <= 350.0 && s > 0.43) {
+        float k = 0.3 / s;
         return vec3(cmax) + (c - vec3(cmax)) * k;
     }
     return c;
@@ -89,7 +94,7 @@ export function applyChromaGateRgb(r: number, g: number, b: number): [number, nu
     h += 360.0;
   }
   const s = d / cmax;
-  if (h >= CHROMA_GATE_HUE_MIN && h <= CHROMA_GATE_HUE_MAX && s > CHROMA_GATE_MAX_S) {
+  if (h >= CHROMA_GATE_HUE_MIN && h <= CHROMA_GATE_HUE_MAX && s > CHROMA_GATE_MIN_S) {
     const k = CHROMA_GATE_MAX_S / s;
     return [cmax + (cr - cmax) * k, cmax + (cg - cmax) * k, cmax + (cb - cmax) * k];
   }

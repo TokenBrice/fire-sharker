@@ -4,8 +4,8 @@
  * Pure data + lookup (zero PixiJS, zero DOM — safe for headless Vitest).
  * Every palette swatch across all 6 Core + 10 Classic biomes is audited by `tests/render/biomes.test.ts`
  * against:
- *  - `S <= 0.45`, `V <= 0.48` (strict figure-ground value compression)
- *  - `0` forbidden-band (`H 275°–345°, S > 0.25, V > 0.30`) hits raw AND across all
+ *  - `S <= 0.90`, `V <= 0.90` (v0.8 terrain colour law; only the bullet band is excluded)
+ *  - `0` forbidden-band (`H 280°–340°, S > 0.55, V > 0.55`) hits raw AND across all
  *    4 accessibility ColorMatrix transforms (`deuteranopia`, `protanopia`,
  *    `tritanopia`, `high_contrast`).
  */
@@ -93,7 +93,7 @@ export interface BiomeThemeDef {
   readonly waterParallaxRatio: number;
   readonly waterMode: WaterShaderMode;
   readonly waterCurrentSpeed: number;
-  /** Strictly <= 0.06 so water caustics never compete with L6 bullets. */
+  /** Water caustic strength (sanity-clamped to `WATER_MAX_CAUSTIC_STRENGTH` in `WaterFilter`). */
   readonly causticStrength: number;
   /** Normalized top-left directional sunlight vector. */
   readonly sunDir: readonly [number, number];
@@ -163,8 +163,8 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
     sectorNumber: 2,
     displayName: 'Azure Armada',
     palette: {
-      baseDeep: 0x1c282e,
-      baseDark: 0x25353d,
+      baseDeep: 0x0c2856,
+      baseDark: 0x17607e,
       baseMid: 0x30454f,
       baseLight: 0x3e5661,
       baseHi: 0x4f6872,
@@ -182,12 +182,12 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       roadMid: 0x363d42,
       roadLight: 0x475056,
       roadMark: 0x737976,
-      troughWater: 0x131c22,
-      deepWater: 0x1d2b34,
-      midWater: 0x2a3f4c,
-      shallowWater: 0x385764,
-      waterLight: 0x456f79,
-      waterFoam: 0x6d7a7a,
+      troughWater: 0x0b2a66,
+      deepWater: 0x0e3a85,
+      midWater: 0x103f8c,
+      shallowWater: 0x1552a3,
+      waterLight: 0x0f5a85,
+      waterFoam: 0xbcdce5,
       structDark: 0x252b30,
       structMid: 0x39424a,
       structDeck: 0x4b555e,
@@ -321,11 +321,11 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
     sectorNumber: 5,
     displayName: 'Frostbound Perimeter',
     palette: {
-      baseDeep: 0x2b3640,
-      baseDark: 0x384652,
-      baseMid: 0x475866,
-      baseLight: 0x586b7a,
-      baseHi: 0x68777a,
+      baseDeep: 0xc4c8c8,
+      baseDark: 0xcdd2d0,
+      baseMid: 0xd0d6d8,
+      baseLight: 0xd5d8d2,
+      baseHi: 0xddded6,
       canopyFloor: 0x1a262c,
       canopyDeep: 0x24343b,
       canopyMid: 0x30454d,
@@ -345,7 +345,7 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       midWater: 0x253542,
       shallowWater: 0x304554,
       waterLight: 0x3f596b,
-      waterFoam: 0x61757a,
+      waterFoam: 0xcde0e5,
       structDark: 0x262d33,
       structMid: 0x3a434b,
       structDeck: 0x4f5a63,
@@ -554,12 +554,12 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       roadMid: 0x3b4043,
       roadLight: 0x4f5559,
       roadMark: 0x78725c,
-      troughWater: 0x19222b,
-      deepWater: 0x243340,
-      midWater: 0x324959,
-      shallowWater: 0x3e616e,
-      waterLight: 0x447379,
-      waterFoam: 0x687978,
+      troughWater: 0x0b2d5e,
+      deepWater: 0x0f4486,
+      midWater: 0x124c94,
+      shallowWater: 0x15549e,
+      waterLight: 0x0e5e8a,
+      waterFoam: 0xc0e0e5,
       structDark: 0x262d32,
       structMid: 0x3a444c,
       structDeck: 0x4e5a63,
@@ -694,11 +694,11 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
     sectorNumber: 6,
     displayName: 'Classic Dunes Maze',
     palette: {
-      baseDeep: 0x362f1f,
-      baseDark: 0x494029,
-      baseMid: 0x5d5235,
-      baseLight: 0x6f6340,
-      baseHi: 0x796d49,
+      baseDeep: 0x8a5a2c,
+      baseDark: 0xd6ae5a,
+      baseMid: 0xdbb462,
+      baseLight: 0xdfba6c,
+      baseHi: 0xe0be72,
       canopyFloor: 0x222316,
       canopyDeep: 0x313320,
       canopyMid: 0x43462c,
@@ -718,7 +718,7 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       midWater: 0x2d3a38,
       shallowWater: 0x3b4d4a,
       waterLight: 0x4f635e,
-      waterFoam: 0x6c7872,
+      waterFoam: 0xd6e4c6,
       structDark: 0x282820,
       structMid: 0x3d3d31,
       structDeck: 0x525243,
@@ -819,12 +819,12 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       roadMid: 0x393e3b,
       roadLight: 0x4d5350,
       roadMark: 0x737668,
-      troughWater: 0x19222b,
-      deepWater: 0x24323f,
-      midWater: 0x314957,
-      shallowWater: 0x3b6369,
-      waterLight: 0x447779,
-      waterFoam: 0x677979,
+      troughWater: 0x082a4a,
+      deepWater: 0x0b3d66,
+      midWater: 0x0d4f78,
+      shallowWater: 0x0f5a85,
+      waterLight: 0x136a8a,
+      waterFoam: 0xc2e4dc,
       structDark: 0x272b26,
       structMid: 0x3b4139,
       structDeck: 0x50574d,

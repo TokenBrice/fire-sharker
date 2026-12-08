@@ -1108,6 +1108,7 @@ function sampleDesertSandHex(
   wy: number,
   colLocalX: number,
   localYTop: number,
+  sandPal: BiomePalette | null,
 ): number {
   // Sweeping wind-carved arid dune strata + sharp shadowed slip-faces (unflipped `lx` keeps dunes continuous across H-flipped tiles)
   const dunePhase = lx * 0.095 + wy * 0.062 + Math.sin(wy * 0.025) * 2.1;
@@ -1121,6 +1122,9 @@ function sampleDesertSandHex(
   const crestAccent = (colLocalX === 10 && localYTop === 14) ? -0.2 : 0;
 
   const shade = 0.5 + duneWave * 0.34 + fineRipple + scree + slipShadow + microGrain + crestAccent;
+  if (sandPal !== null) {
+    return pickRamp5(shade, spx, worldRow2x, sandPal.baseDeep, sandPal.baseDark, sandPal.baseMid, sandPal.baseLight, sandPal.baseHi);
+  }
   return pickRamp5(
     shade,
     spx,
@@ -2753,6 +2757,8 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
 
     const pal = theme.palette;
     const sunDir = theme.sunDir;
+    // v0.8 probe (plan §6 step 0.4): Classic S6 paints its dunes from its own sunlit sand ramp (`base*`).
+    const sandPal = theme.id === 'classic_dunes_maze' ? pal : null;
     const isCloudAbyss = this.waterSurface === 'cloud_abyss';
     const rows = this.rows;
     const tileH2x = this.tileH2x;
@@ -3092,7 +3098,7 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
             hex = sampleCityBlockHex(spx, localWorldRow2x, tileRow, col, colLocalX, localYTop, tileH2x);
             break;
           case 12:
-            hex = sampleDesertSandHex(spx, localWorldRow2x, lx, wy, colLocalX, localYTop);
+            hex = sampleDesertSandHex(spx, localWorldRow2x, lx, wy, colLocalX, localYTop, sandPal);
             break;
           case 13:
             hex = sampleIceSheetHex(spx, localWorldRow2x, slx, wy, colLocalX, localYTop);
