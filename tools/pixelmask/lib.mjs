@@ -78,6 +78,8 @@ export function parsePmFile(filePath) {
     transform: 'none',
     relight: false,
     relightBarrelDir: null,
+    replaces: null,
+    wreckOf: null,
     legend: new Map([['.', null]]),
     grid: null,
     patches: [],
@@ -134,8 +136,10 @@ export function parsePmFile(filePath) {
       else if (key === 'mirrorCenter') meta.mirrorCenter = val;
       else if (key === 'from') meta.from = val;
       else if (key === 'transform') meta.transform = val;
-      else if (key === 'relight') meta.relight = val === 'topLeft' ? 'topLeft' : false;
+      else if (key === 'relight') meta.relight = val === 'topLeft' || val === 'aircraftTopLeft' ? val : false;
       else if (key === 'relightBarrelDir') meta.relightBarrelDir = Number(val);
+      else if (key === 'replaces') meta.replaces = val || null;
+      else if (key === 'wreckOf') meta.wreckOf = val || null;
       else throw new Error(`${filePath}:${lineNo + 1}: unknown header key "${key}"`);
       continue;
     }
@@ -392,6 +396,272 @@ function relightTopLeft(cells, w, h, palette, barrelDirDeg) {
   return out;
 }
 
+/**
+ * Deterministic top-left relight pass tailored for 16-direction small aircraft & hover craft.
+ * Preserves cockpit glass specularity, squadron markings, thin wingtips/tailplanes,
+ * fuselage-over-wing 3D ridge shading, and selective #0b0d1a shadow-side outlines.
+ */
+function relightAircraftTopLeft(cells, w, h, palette) {
+  const isOpaque = (x, y) => x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x] !== null;
+  const rampLen = (ramp) => (Array.isArray(palette.raw[ramp]) ? palette.raw[ramp].length : 1);
+
+  // Step 1: Recover underlying material ramp for every opaque pixel.
+  const matOf = new Array(w * h).fill(null);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const ref = cells[y * w + x];
+      if (!ref) continue;
+      const entry = palette.byRef.get(ref);
+      if (!entry) throw new Error(`Unknown palette ref: ${ref}`);
+      if (entry.ramp !== 'shared.outline') matOf[y * w + x] = entry.ramp;
+    }
+  }
+  // Fill outline pixels from adjacent non-outline material (2 passes in case of thick corner)
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (cells[y * w + x] === null || matOf[y * w + x] !== null) continue;
+        const counts = new Map();
+        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx >= 0 && ny >= 0 && nx < w && ny < h && matOf[ny * w + nx]) {
+            const r = matOf[ny * w + nx];
+            // Prefer hull/wing body materials over glass & markings when inheriting outline
+            const weight = (dx === 0 || dy === 0 ? 3 : 1) * (r === 'glass' || r === 'marking_yellow' || r === 'livery_orange' || r === 'livery_red' || r === 'pickup_gold' ? 0.12 : 1);
+            counts.set(r, (counts.get(r) ?? 0) + weight);
+          }
+        }
+        let best = null;
+        let bestC = -1;
+        for (const [r, c] of counts.entries()) {
+          if (c > bestC) {
+            best = r;
+            bestC = c;
+          }
+        }
+        if (best) matOf[y * w + x] = best;
+      }
+    }
+  }
+  for (let i = 0; i < w * h; i++) {
+    if (cells[i] !== null && matOf[i] === null) matOf[i] = 'steel';
+  }
+
+  // Step 2: Distance transform from transparent exterior (thickness proxy: fuselage > wingtip)
+  const dist = new Int16Array(w * h);
+  const queue = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!isOpaque(x, y)) continue;
+      if (!isOpaque(x - 1, y) || !isOpaque(x + 1, y) || !isOpaque(x, y - 1) || !isOpaque(x, y + 1)) {
+        dist[y * w + x] = 1;
+        queue.push(x, y);
+      }
+    }
+  }
+  let head = 0;
+  while (head < queue.length) {
+    const x = queue[head++];
+    const y = queue[head++];
+    const d = dist[y * w + x];
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (isOpaque(nx, ny) && dist[ny * w + nx] === 0) {
+        dist[ny * w + nx] = d + 1;
+        queue.push(nx, ny);
+      }
+    }
+  }
+
+  // Step 3: Global centroid + glass cockpit centroid
+  let sumX = 0, sumY = 0, count = 0;
+  let gSumX = 0, gSumY = 0, gCount = 0;
+  let minX = w, maxX = 0, minY = h, maxY = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!isOpaque(x, y)) continue;
+      sumX += x; sumY += y; count++;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (matOf[y * w + x] === 'glass') {
+        gSumX += x; gSumY += y; gCount++;
+      }
+    }
+  }
+  const cx = count ? sumX / count : w / 2;
+  const cy = count ? sumY / count : h / 2;
+  const rad = Math.max(6, Math.max(maxX - minX, maxY - minY) * 0.52);
+  const gcx = gCount ? gSumX / gCount : cx;
+  const gcy = gCount ? gSumY / gCount : cy;
+
+  const MARKING_RAMPS = new Set(['marking_yellow', 'livery_orange', 'livery_red', 'pickup_gold']);
+  const out = new Array(w * h).fill(null);
+  const outIdx = new Int8Array(w * h).fill(-1);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!isOpaque(x, y)) continue;
+      const mat = matOf[y * w + x];
+      const len = rampLen(mat);
+      const nL = isOpaque(x - 1, y);
+      const nR = isOpaque(x + 1, y);
+      const nU = isOpaque(x, y - 1);
+      const nD = isOpaque(x, y + 1);
+      const n4 = (nL ? 1 : 0) + (nR ? 1 : 0) + (nU ? 1 : 0) + (nD ? 1 : 0);
+      const isEdge = n4 < 4;
+      const gDot = (-(x - cx) * 0.707 - (y - cy) * 0.707) / rad;
+
+      // Cockpit glass: always jewel-lit from top-left (3-tone: 0, 2, 3 to stay well <= 16 colours)
+      if (mat === 'glass') {
+        const cDot = -(x - gcx) * 0.707 - (y - gcy) * 0.707;
+        let idx = 0;
+        if (cDot >= 0.45) idx = Math.min(len - 1, 3);
+        else if (cDot >= -0.20) idx = Math.min(len - 1, 2);
+        else idx = 0;
+        out[y * w + x] = `glass[${idx}]`;
+        outIdx[y * w + x] = idx;
+        continue;
+      }
+
+      if (isEdge) {
+        let ox = 0;
+        let oy = 0;
+        if (!nL) ox -= 1;
+        if (!nR) ox += 1;
+        if (!nU) oy -= 1;
+        if (!nD) oy += 1;
+        const shadowDot = ox * 0.707 + oy * 0.707;
+
+        // Thin wingtips, booms, tail fins, nose cones (n4 <= 2): protect lit side & markings!
+        if (n4 <= 2) {
+          if ((shadowDot > 0.15 || (!nR && !nD)) && (nL || nU)) {
+            out[y * w + x] = 'shared.outline';
+          } else if (shadowDot < -0.05) {
+            const idx = MARKING_RAMPS.has(mat)
+              ? Math.max(0, mat === 'marking_yellow' ? 1 : len - 2)
+              : mat === 'steel' || mat === 'livery_ivory'
+                ? Math.min(len - 1, 3)
+                : Math.min(len - 2, Math.max(1, Math.floor(len * 0.55)));
+            out[y * w + x] = `${mat}[${idx}]`;
+            outIdx[y * w + x] = idx;
+          } else {
+            const idx = shadowDot > 0.05 ? (mat === 'steel' ? 1 : 0) : Math.min(len - 2, 1);
+            out[y * w + x] = shadowDot > 0.15 ? 'shared.outline' : `${mat}[${idx}]`;
+            if (out[y * w + x] !== 'shared.outline') outIdx[y * w + x] = idx;
+          }
+          continue;
+        }
+
+        // Standard silhouette edge
+        if (shadowDot > 0.02 || (!nR && !nD)) {
+          out[y * w + x] = 'shared.outline';
+        } else if (shadowDot < -0.02) {
+          // Sunlit top/left edge: clean darker-mid rim on body, bright on markings/steel
+          let idx;
+          if (MARKING_RAMPS.has(mat)) {
+            idx = gDot > -0.20 ? Math.min(len - 1, mat === 'marking_yellow' ? 1 : len - 2) : 0;
+          } else if (mat === 'steel' || mat === 'livery_ivory') {
+            idx = gDot > -0.15 ? Math.min(len - 1, 3) : 1;
+          } else if (mat === 'dark_metal') {
+            idx = gDot > 0 ? 2 : 1;
+          } else {
+            idx = gDot > 0.12 ? Math.min(len - 2, 2) : 1;
+          }
+          out[y * w + x] = `${mat}[${idx}]`;
+          outIdx[y * w + x] = idx;
+        } else {
+          // Grazing corner (top-right or bottom-left): outline bottom-facing or right-facing grazers
+          if (oy > 0 || ox > 0) {
+            out[y * w + x] = 'shared.outline';
+          } else {
+            const idx = MARKING_RAMPS.has(mat) ? Math.min(len - 2, 1) : 1;
+            out[y * w + x] = `${mat}[${Math.min(len - 1, idx)}]`;
+            outIdx[y * w + x] = Math.min(len - 1, idx);
+          }
+        }
+        continue;
+      }
+
+      // Interior pixel: combine global sun slope, local silhouette bevel, and 3D thickness ridge
+      const upLeftEdge = !isOpaque(x - 1, y - 1) || !isOpaque(x - 1, y) || !isOpaque(x, y - 1) ||
+                         !isOpaque(x - 2, y) || !isOpaque(x, y - 2);
+      const dnRightEdge = !isOpaque(x + 1, y + 1) || !isOpaque(x + 1, y) || !isOpaque(x, y + 1) ||
+                          !isOpaque(x + 2, y) || !isOpaque(x, y + 2);
+      const dHere = dist[y * w + x];
+      const dUL = dist[(y - 1) * w + (x - 1)];
+      const dDR = dist[(y + 1) * w + (x + 1)];
+
+      const sameUL = matOf[(y - 1) * w + x] === mat && matOf[y * w + (x - 1)] === mat;
+      const sameDR = matOf[(y + 1) * w + x] === mat && matOf[y * w + (x + 1)] === mat;
+
+      let score = 0.50 + gDot * 0.34;
+      if (upLeftEdge) score += 0.20;
+      if (dnRightEdge) score -= 0.24;
+      if (dHere > dUL) score += 0.12;
+      if (dHere > dDR && dHere >= 2) score -= 0.10;
+      if (!sameUL && sameDR) score -= 0.10; // slight cast shadow from adjacent top-left structure
+      if (!sameDR && sameUL) score += 0.08;
+
+      if (MARKING_RAMPS.has(mat)) {
+        // Keep squadron markings vivid and legible on both wings
+        score = 0.54 + gDot * 0.34 + (upLeftEdge ? 0.12 : 0) - (dnRightEdge ? 0.16 : 0);
+      } else if (mat === 'steel' || mat === 'livery_ivory') {
+        score += 0.08;
+      } else if (mat === 'dark_metal') {
+        score -= 0.06;
+      }
+
+      const clamped = Math.max(0, Math.min(0.999, score));
+      let idx = Math.floor(clamped * len);
+      // Restrain peak highlight (len - 1) to crisp top-left sunlit crests
+      if (idx === len - 1 && score < 0.82) idx = len - 2;
+      // Keep marking_yellow restrained to [0, 1], steel >= 1, and dark_metal <= 1 on dark wells so palettes stay <= 15
+      if (mat === 'marking_yellow' && idx > 1) idx = 1;
+      if (mat === 'steel' && idx < 1) idx = 1;
+      if (mat === 'dark_metal' && idx > 2) idx = 2;
+      // Avoid pitch-dark index 0 in the brightly lit upper-left interior
+      if (idx === 0 && gDot > 0.15 && !dnRightEdge) idx = 1;
+      out[y * w + x] = `${mat}[${idx}]`;
+      outIdx[y * w + x] = idx;
+    }
+  }
+
+  // Step 4: Gentle 1-pass cluster smoothing on interior body pixels (reduces stray 1-px noise)
+  const smoothed = out.slice();
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const idx = outIdx[i];
+      if (idx < 0) continue;
+      const mat = matOf[i];
+      if (mat === 'glass' || MARKING_RAMPS.has(mat)) continue;
+      if (!isOpaque(x - 1, y) || !isOpaque(x + 1, y) || !isOpaque(x, y - 1) || !isOpaque(x, y + 1)) continue;
+      const nbrs = [];
+      let same = 0;
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const ni = (y + dy) * w + (x + dx);
+        if (matOf[ni] === mat && outIdx[ni] >= 0) {
+          if (outIdx[ni] === idx) same++;
+          nbrs.push(outIdx[ni]);
+        }
+      }
+      if (same === 0 && nbrs.length >= 3) {
+        // Snap isolated tone to median neighbor index
+        nbrs.sort((a, b) => a - b);
+        const med = nbrs[Math.floor(nbrs.length / 2)];
+        if (Math.abs(med - idx) === 1) {
+          smoothed[i] = `${mat}[${med}]`;
+        }
+      }
+    }
+  }
+  return smoothed;
+}
+
 /** Compile all .pm files in a directory into resolved pixel grids + RGBA buffers. */
 export function compileAllSprites(spritesDir, palette) {
   const files = readdirSync(spritesDir)
@@ -432,6 +702,8 @@ export function compileAllSprites(spritesDir, palette) {
       h = xformed.h;
       if (pm.relight === 'topLeft') {
         cells = relightTopLeft(cells, w, h, palette, pm.relightBarrelDir);
+      } else if (pm.relight === 'aircraftTopLeft') {
+        cells = relightAircraftTopLeft(cells, w, h, palette);
       }
       if (pm.anchorX === null) pm.anchorX = base.anchorX;
       if (pm.anchorY === null) pm.anchorY = base.anchorY;
@@ -538,6 +810,8 @@ export function compileAllSprites(spritesDir, palette) {
       layer: pm.layer,
       silhouette: pm.silhouette,
       tags: pm.tags,
+      replaces: pm.replaces,
+      wreckOf: pm.wreckOf,
       legend,
       cells,
       data,
@@ -551,7 +825,7 @@ export function compileAllSprites(spritesDir, palette) {
 }
 
 /** Deterministic shelf-packer with 1px transparent padding between sprites. */
-export function packSprites(sprites, maxWidth = 256, pad = 1) {
+export function packSprites(sprites, maxWidth = 256, pad = 1, options = {}) {
   // Stable order: sort by height desc, then id asc for clean compact packing
   const sorted = [...sprites].sort((a, b) => (b.h - a.h) || a.id.localeCompare(b.id));
   let x = pad;
@@ -584,29 +858,37 @@ export function packSprites(sprites, maxWidth = 256, pad = 1) {
 
   // Output manifest entries sorted deterministically by sprite id
   const manifestSprites = placements
-    .map(({ sprite, x: px, y: py }) => ({
-      id: sprite.id,
-      x: px,
-      y: py,
-      w: sprite.w,
-      h: sprite.h,
-      anchorX: sprite.anchorX,
-      anchorY: sprite.anchorY,
-      layer: sprite.layer,
-      pixelScale: 1,
-      silhouette: sprite.silhouette,
-      tags: sprite.tags,
-    }))
+    .map(({ sprite, x: px, y: py }) => {
+      const entry = {
+        id: sprite.id,
+        x: px,
+        y: py,
+        w: sprite.w,
+        h: sprite.h,
+        anchorX: sprite.anchorX,
+        anchorY: sprite.anchorY,
+        layer: sprite.layer,
+        pixelScale: 1,
+        silhouette: sprite.silhouette,
+        tags: sprite.tags,
+      };
+      if (sprite.replaces) entry.replaces = sprite.replaces;
+      if (sprite.wreckOf) entry.wreckOf = sprite.wreckOf;
+      return entry;
+    })
     .sort((a, b) => a.id.localeCompare(b.id));
+
+  const manifest = {
+    version: 1,
+    generator: 'pixelmask/v1',
+    image: 'sheet.png',
+    ...(options.dirSets && options.dirSets.length ? { dirSets: options.dirSets } : {}),
+    sprites: manifestSprites,
+  };
 
   return {
     image: { width: sheetW, height: sheetH, data },
-    manifest: {
-      version: 1,
-      generator: 'pixelmask/v1',
-      image: 'sheet.png',
-      sprites: manifestSprites,
-    },
+    manifest,
   };
 }
 

@@ -1,0 +1,56 @@
+id: v8s_mirage_ace_d02
+layer: L3_AirUnits
+anchor: 14, 14
+silhouette: true
+tags: enemy, air, mirage_ace, dir_02
+
+# Pass 3: TRUE solid 45 deg cranked-delta Mirage Ace (NE), 28x28 centered at (13.5, 13.5)!
+# Nose (23,4), canards (14,5)&(22,13), L-wingtip (2,9), R-wingtip (18,25), rear nozzles (6,21),
+# continuous swept delta triangle with fiery-orange ace chevrons parallel to leading edges!
+
+legend:
+  . = transparent
+  k = shared.outline
+  0 = livery_ivory[0]
+  1 = livery_ivory[1]
+  2 = livery_ivory[2]
+  3 = livery_ivory[3]
+  4 = livery_ivory[4]
+  d = dark_metal[1]
+  D = dark_metal[2]
+  o = livery_orange[1]
+  O = livery_orange[2]
+  A = livery_orange[3]
+  g = glass[0]
+  c = glass[2]
+  C = glass[3]
+
+grid:
+  ............................
+  ............................
+  .......................32...
+  ......................241k..
+  ..............12.....1341k..
+  .............1342...12341k..
+  .............12332.123421k..
+  ..............k122123421k...
+  ..122222221.....1223D21k....
+  .123444443321..123cCg210k...
+  .123AAOO333321122cCgg2210k..
+  ..122AAOO3333222cCggd2110k..
+  ...1222333333333cggd1210k...
+  ....122223333332ggd12210k...
+  .....11222233221Dd122210k...
+  ......k112222212Dd122210k...
+  .......k11122123Dd12OO210k..
+  ........k111123dDd12OO210k..
+  ........012223ddDd12oo210k..
+  .......01233dddDdd12oo210k..
+  ......001ddddDdd211222210k..
+  .....00ddDk..k1221122210k...
+  .....0ddk......k1112210k....
+  ......kk.........k1110k.....
+  ..................k00k......
+  ...................kk.......
+  ............................
+  ............................

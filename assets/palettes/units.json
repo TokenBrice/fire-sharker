@@ -1,17 +1,133 @@
 {
   "note": "v0.8 Phase 1 pilot unit material ramps, dark to light, hue-shifted. Key light top-left ~45 degrees. Outline uses shared black on the shadow side only.",
-  "shared": { "outline": "#0b0d1a" },
-  "livery_red": ["#3a0a12", "#7a1420", "#b8202a", "#e2483a", "#ff8a5a"],
-  "steel": ["#1a2030", "#38445a", "#62728a", "#93a4b8", "#d0dce8"],
-  "olive": ["#1c2412", "#34421e", "#52642c", "#7a8c40", "#a8b860"],
-  "navy_hull": ["#141c2c", "#26344c", "#3e5270", "#607a98", "#9ab4cc"],
-  "glass": ["#0e2a4a", "#1f5a8a", "#58a8d8", "#d8f4ff"],
-  "dark_metal": ["#0e1016", "#22262e", "#3c424e", "#5a6270"],
-  "marking_yellow": ["#b8860b", "#f0c020", "#fff0a0"],
-  "navy_grey": ["#1c2130", "#3b4252", "#646d7c", "#959da6", "#cdd0cc"],
-  "teak": ["#2e1a12", "#5c3520", "#8c5a32", "#bb8650", "#e0b878"],
-  "rust": ["#2a1210", "#57231a", "#8a3a22", "#b8602c", "#e09048"],
-  "desert_tan": ["#3a2a1c", "#6b5034", "#9e7a4c", "#c9a66c", "#ecd49a"],
-  "concrete": ["#262428", "#4c4846", "#7a7468", "#a8a08e", "#d4ccb4"],
-  "field_grey": ["#14202c", "#2a3e4e", "#46646e", "#6e8e88", "#a8c4a0"]
+  "shared": {
+    "outline": "#0b0d1a"
+  },
+  "livery_red": [
+    "#3a0a12",
+    "#7a1420",
+    "#b8202a",
+    "#e2483a",
+    "#ff8a5a"
+  ],
+  "steel": [
+    "#1a2030",
+    "#38445a",
+    "#62728a",
+    "#93a4b8",
+    "#d0dce8"
+  ],
+  "olive": [
+    "#1c2412",
+    "#34421e",
+    "#52642c",
+    "#7a8c40",
+    "#a8b860"
+  ],
+  "navy_hull": [
+    "#141c2c",
+    "#26344c",
+    "#3e5270",
+    "#607a98",
+    "#9ab4cc"
+  ],
+  "glass": [
+    "#0e2a4a",
+    "#1f5a8a",
+    "#58a8d8",
+    "#d8f4ff"
+  ],
+  "dark_metal": [
+    "#0e1016",
+    "#22262e",
+    "#3c424e",
+    "#5a6270"
+  ],
+  "marking_yellow": [
+    "#b8860b",
+    "#f0c020",
+    "#fff0a0"
+  ],
+  "navy_grey": [
+    "#1c2130",
+    "#3b4252",
+    "#646d7c",
+    "#959da6",
+    "#cdd0cc"
+  ],
+  "teak": [
+    "#2e1a12",
+    "#5c3520",
+    "#8c5a32",
+    "#bb8650",
+    "#e0b878"
+  ],
+  "rust": [
+    "#2a1210",
+    "#57231a",
+    "#8a3a22",
+    "#b8602c",
+    "#e09048"
+  ],
+  "desert_tan": [
+    "#3a2a1c",
+    "#6b5034",
+    "#9e7a4c",
+    "#c9a66c",
+    "#ecd49a"
+  ],
+  "concrete": [
+    "#262428",
+    "#4c4846",
+    "#7a7468",
+    "#a8a08e",
+    "#d4ccb4"
+  ],
+  "field_grey": [
+    "#14202c",
+    "#2a3e4e",
+    "#46646e",
+    "#6e8e88",
+    "#a8c4a0"
+  ],
+  "livery_teal": [
+    "#0e2438",
+    "#1a4a64",
+    "#2c7c96",
+    "#58b4c4",
+    "#a8e6e8"
+  ],
+  "livery_ochre": [
+    "#362018",
+    "#643c22",
+    "#9e662e",
+    "#d49844",
+    "#f8d47c"
+  ],
+  "livery_orange": [
+    "#441418",
+    "#882a16",
+    "#cc581a",
+    "#f89828"
+  ],
+  "livery_ivory": [
+    "#383e54",
+    "#687088",
+    "#9ca4b8",
+    "#cad0de",
+    "#fafaf4"
+  ],
+  "pickup_gold": [
+    "#44260e",
+    "#845014",
+    "#c48c1a",
+    "#f2c42c"
+  ],
+  "pickup_emerald": [
+    "#0c2a20",
+    "#185838",
+    "#28904c",
+    "#50c862",
+    "#a8f494"
+  ]
 }

@@ -18,13 +18,26 @@ const PINNED: Readonly<Record<string, { manifest: string; image: string }>> = {
     manifest: 'b1446f4575c4eb2d98529ecd6ce12265fcde4b17ce2696ef3c7b312a6e973132',
     image: 'ee42cbfb8ab1937bf9b8fd7109d58dc9da40466163e910647ba1a106aa7ae5d9',
   },
+  'pilot-s': {
+    manifest: '16b06e7326f622cbe0204a732a27ad9190f48382db9f2937e327c44c60d841d1',
+    image: '570ce86116917e4b12e33ce77d8519f4ea91647046fadb6cedba49c2bea70968',
+  },
+  's2-small': {
+    manifest: 'f42e14445eac22c1f36232f3ef34115473a055a4c0fbce1ae5c56a327d51831d',
+    image: '4e7f0029537815be69ca2e6a763a32e511837e34520b7ef852ed498ce0570628',
+  },
 };
 
+interface DirSetEntry { base: string; count: number; replaces: string }
 interface Entry {
   id: string; x: number; y: number; w: number; h: number; anchorX: number; anchorY: number;
   layer: string; pixelScale: number; silhouette: boolean; tags: string[];
+  replaces?: string; wreckOf?: string;
 }
-interface Manifest { version: number; generator: string; image: string; imageSha256?: string; sprites: Entry[] }
+interface Manifest {
+  version: number; generator: string; image: string; imageSha256?: string;
+  dirSets?: DirSetEntry[]; sprites: Entry[];
+}
 
 const UNITS = JSON.parse(readFileSync(resolve(ROOT, 'assets/palettes/units.json'), 'utf8')) as Record<string, unknown>;
 const OUTLINE = (UNITS.shared as { outline: string }).outline.toLowerCase();
@@ -150,7 +163,7 @@ describe('v0.8 art bible: pilot sprite packs', () => {
       it('frame sets are complete and same-size within a set', () => {
         const byId = new Map(pack.manifest.sprites.map((e) => [e.id.slice(prefix.length), e]));
         for (const s of REQUIRED_SUFFIXES) expect(byId.has(s), `${prefix}${s}`).toBe(true);
-        for (const set of ['player_', 'tank_light_turret_d', 'gunboat_turret_d', 'tank_light_hull_d']) {
+        for (const set of ['player_b', 'player_prop_', 'tank_light_turret_d', 'gunboat_turret_d', 'tank_light_hull_d']) {
           const sizes = new Set([...byId].filter(([k]) => k.startsWith(set)).map(([, e]) => `${e.w}x${e.h}:${e.anchorX},${e.anchorY}`));
           expect(sizes.size <= 1, `${set}* frames differ in size/anchor: ${[...sizes].join(' ')}`).toBe(true);
         }
@@ -205,4 +218,112 @@ describe('v0.8 art bible: pilot sprite packs', () => {
       });
     });
   }
+});
+
+describe('v0.8 art bible: Stage 2 small pack (s2-small)', () => {
+  const dir = 's2-small';
+  const manifestPath = resolve(SPRITES, dir, 'manifest.json');
+  const manifestRaw = readFileSync(manifestPath);
+  const manifest = JSON.parse(manifestRaw.toString('utf8')) as Manifest;
+  const png = readFileSync(resolve(SPRITES, dir, manifest.image));
+  const img = decodePng(png);
+  const sprites: Sprite[] = manifest.sprites.map((e) => ({
+    id: e.id, w: e.w, h: e.h,
+    px: (x, y) => {
+      if (x < 0 || y < 0 || x >= e.w || y >= e.h) return [0, 0, 0, 0];
+      const i = ((e.y + y) * img.width + e.x + x) * 4;
+      return [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!, img.data[i + 3]!];
+    },
+  }));
+
+  it('manifest v1 schema, pixelScale 1, v8s_ ids, frames in bounds, valid dirSets', () => {
+    expect(manifest.version).toBe(1);
+    expect(typeof manifest.generator).toBe('string');
+    const ids = new Set<string>();
+    for (const e of manifest.sprites) {
+      expect(e.id.startsWith('v8s_'), e.id).toBe(true);
+      expect(ids.has(e.id), `duplicate ${e.id}`).toBe(false);
+      ids.add(e.id);
+      expect(e.pixelScale).toBe(1);
+      expect(RENDER_LAYERS as readonly string[]).toContain(e.layer);
+      expect(Number.isInteger(e.anchorX) && Number.isInteger(e.anchorY)).toBe(true);
+      expect(e.anchorX >= 0 && e.anchorX <= e.w && e.anchorY >= 0 && e.anchorY <= e.h, e.id).toBe(true);
+      expect(e.x >= 0 && e.y >= 0 && e.x + e.w <= img.width && e.y + e.h <= img.height, e.id).toBe(true);
+      expect(typeof e.silhouette).toBe('boolean');
+      expect(Array.isArray(e.tags)).toBe(true);
+      if (e.replaces !== undefined) expect(typeof e.replaces === 'string' && e.replaces.length > 0).toBe(true);
+      if (e.wreckOf !== undefined) expect(typeof e.wreckOf === 'string' && e.wreckOf.length > 0).toBe(true);
+    }
+    expect(Array.isArray(manifest.dirSets)).toBe(true);
+    for (const ds of manifest.dirSets ?? []) {
+      expect([9, 16]).toContain(ds.count);
+      expect(ds.base.startsWith('v8s_')).toBe(true);
+      expect(typeof ds.replaces === 'string' && ds.replaces.length > 0).toBe(true);
+      for (let i = 0; i < ds.count; i++) {
+        expect(ids.has(`${ds.base}_d${String(i).padStart(2, '0')}`), `${ds.base}_d${i}`).toBe(true);
+      }
+    }
+  });
+
+  it('roster, direction sets, and pickup animation sets are complete and same-size within each set', () => {
+    const byId = new Map(manifest.sprites.map((e) => [e.id, e]));
+    const requiredSets: readonly [string, number][] = [
+      ['v8s_scout_fighter_d', 16],
+      ['v8s_flank_interceptor_d', 16],
+      ['v8s_mirage_ace_d', 16],
+      ['v8s_dune_skimmer_d', 16],
+    ];
+    for (const [prefix, n] of requiredSets) {
+      const sizes = new Set<string>();
+      for (let i = 0; i < n; i++) {
+        const id = `${prefix}${String(i).padStart(2, '0')}`;
+        const e = byId.get(id);
+        expect(e, id).toBeDefined();
+        sizes.add(`${e!.w}x${e!.h}:${e!.anchorX},${e!.anchorY}`);
+      }
+      expect(sizes.size, `${prefix}* size/anchor consistency`).toBe(1);
+    }
+    const animSets: readonly [string, number][] = [
+      ['v8s_infantry_', 2],
+      ['v8s_infantry_squad_', 2],
+      ['v8s_pickup_power_', 4],
+      ['v8s_pickup_bomb_', 4],
+      ['v8s_pickup_medal_', 6],
+      ['v8s_pickup_1up_', 4],
+      ['v8s_pickup_salvage_', 4],
+      ['v8s_pickup_fragment_', 4],
+      ['v8s_pickup_blueprint_', 4],
+      ['v8s_rescue_beacon_', 2],
+    ];
+    for (const [prefix, n] of animSets) {
+      const sizes = new Set<string>();
+      for (let i = 0; i < n; i++) {
+        const id = `${prefix}${i}`;
+        const e = byId.get(id);
+        expect(e, id).toBeDefined();
+        sizes.add(`${e!.w}x${e!.h}:${e!.anchorX},${e!.anchorY}`);
+      }
+      expect(sizes.size, `${prefix}* size/anchor consistency`).toBe(1);
+    }
+    expect(byId.has('v8s_dune_skimmer_wreck')).toBe(true);
+  });
+
+  it('every sprite passes palette membership, <=16 colours, zero semi-alpha, and bullet-band exclusion', () => {
+    for (const s of sprites) {
+      const st = stats(s);
+      expect(st.colours.size, `${s.id} colours`).toBeLessThanOrEqual(16);
+      const strays = [...st.colours].filter((c) => !ALLOWED.has(c));
+      expect(strays, `${s.id} colours outside units.json ramps`).toEqual([]);
+      expect(st.semi, `${s.id} semi-transparent pixels`).toBe(0);
+      expect(st.forbidden, `${s.id} bullet-band pixels`).toBe(0);
+    }
+  });
+
+  it('asset hashes', () => {
+    const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+    if (manifest.imageSha256 !== undefined) expect(sha(png)).toBe(manifest.imageSha256);
+    const pin = PINNED[dir]!;
+    expect(sha(manifestRaw), `${dir}/manifest.json`).toBe(pin.manifest);
+    expect(sha(png), `${dir}/${manifest.image}`).toBe(pin.image);
+  });
 });
