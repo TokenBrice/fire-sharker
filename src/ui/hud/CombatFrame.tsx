@@ -14,6 +14,7 @@ import { STRINGS_EN } from '@content/strings.en';
 import { MEDAL_CHAIN_MAX_BPS, pIconsRequiredForNextTier } from '@sim/constants';
 import type { WeaponId } from '@content/types';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
+import { CLASSIC_SECTOR_ORDER } from '@content/classic';
 import { Badge, Gauge, Icon, Pips, Readout, cx } from '../kit';
 import {
   WEAPON_HUE,
@@ -28,6 +29,7 @@ import {
   pilotStatusLabel,
   pipStates,
   ratioPercent,
+  stageWord,
   weaponLevelDelta,
   type PlayfieldDisplayFit,
   type WeaponLevelDelta,
@@ -152,7 +154,7 @@ export interface PowerPipSample {
 
 /**
  * Pure, idempotent tracker for the fresh P-segment bloom (320 ms on a P icon) and the level badge
- * punch on weapon tier-up. Lv 6 is MAX: no surplus / Pom tracking.
+ * punch on weapon tier-up. Lv 6 is MAX: surplus P pays Score + Capacitor, never a HUD tier.
  */
 export function powerPipReducer(prev: PowerPipTrack | null, n: PowerPipSample): PowerPipTrack {
   if (prev === null || !n.inCombat || n.tick === 0 || n.tick < prev.tick || prev.weaponId !== n.weaponId) {
@@ -264,13 +266,18 @@ function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all'
       {part !== 'score' && (
         <>
           <Readout
-            label={classic ? 'STAGE' : STRINGS_EN.hud.sector}
+            label={classic ? stageWord('classic') : STRINGS_EN.hud.sector}
             value={`${String(s.sectorIndex + 1).padStart(2, '0')}`}
             testId="hud-sector"
           />
           <div className="fs-sector-name">{sectorName.toUpperCase()}</div>
-          {(modeBadge !== null || s.arcadePure) && (
+          {(modeBadge !== null || s.arcadePure || classic) && (
             <div className="fs-score-badges">
+              {classic && (
+                <Badge tone="amber" testId="hud-classic-badge">
+                  CLASSIC · {s.sectorIndex + 1}/{CLASSIC_SECTOR_ORDER.length}
+                </Badge>
+              )}
               {modeBadge !== null && (
                 <Badge tone={modeBadge.tone} testId="hud-mode-badge">
                   {modeBadge.text}
@@ -537,11 +544,11 @@ function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSna
   );
 }
 
-function defaultBannerCaption(banner: HudSnapshot['banner'], bossWarning: boolean): string | null {
+function defaultBannerCaption(banner: HudSnapshot['banner'], bossWarning: boolean, classic: boolean): string | null {
   if (banner?.audioCaption !== undefined && banner.audioCaption.length > 0) return banner.audioCaption;
   if (banner?.kind === 'boss_warning' || bossWarning) return '[KLAXON] BOSS WARNING';
   if (banner?.kind === 'miniboss_caution') return '[CHIME] CAUTION';
-  if (banner?.kind === 'sector_clear') return '[FANFARE] SECTOR CLEAR';
+  if (banner?.kind === 'sector_clear') return `[FANFARE] ${classic ? 'STAGE' : 'SECTOR'} CLEAR`;
   if (banner?.kind === 'boss_phase') return '[CHIME] PHASE SHIFT';
   if (banner?.kind === 'sector_start') return '[CHIME] SECTOR START';
   return null;
@@ -551,7 +558,7 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
   const banner = s.banner;
   const showCaptions = s.profileV4.settings.audioAlertBanners;
   const isBossWarning = banner?.kind === 'boss_warning' || boss.warningBannerTicks > 0;
-  const audioCaption = showCaptions ? (defaultBannerCaption(banner, isBossWarning) ?? s.alertBanner) : null;
+  const audioCaption = showCaptions ? (defaultBannerCaption(banner, isBossWarning, s.campaignMode === 'classic') ?? s.alertBanner) : null;
 
   if (!boss.active || boss.bossId === null) {
     if (isBossWarning) {
@@ -599,7 +606,7 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
     return (
       <div className="fs-boss-strip is-idle">
         <span className="fs-dim">
-          {STRINGS_EN.hud.sector} {s.sectorIndex + 1} · {resolveSectorName(s).toUpperCase()}
+          {s.campaignMode === 'classic' ? stageWord('classic') : STRINGS_EN.hud.sector} {s.sectorIndex + 1} · {resolveSectorName(s).toUpperCase()}
         </span>
         {audioCaption !== null ? (
           <span className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">

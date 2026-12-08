@@ -18,7 +18,7 @@ import {
 import { WEAPON_FAMILIES_BY_WEAPON, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import type { PilotStatus } from '@sim/state/world';
-import { formatMultiplier, isPilotBenched, retrofitBenchedLabel } from '@ui/format';
+import { formatMultiplier, isPilotBenched, refitBenchedLabel } from '@ui/format';
 import { KEYBOARD_PRIMARY, KEYBOARD_SECONDARY, gamepadSource, heldGamepadNavButtons } from '@ui/nav/useFocusNav';
 import { coopNavBindings } from '@ui/nav/coopNav';
 import { CoopInputWarning, coopWarningText, isCoopInputBlocked } from '@ui/overlays/CoopInputWarning';
@@ -355,10 +355,10 @@ describe('benched pilots, READY — WAITING and blocked dispatch', () => {
     expect(isPilotBenched('Eliminated')).toBe(true);
     expect(isPilotBenched('Alive')).toBe(false);
     expect(isPilotBenched('PendingDeathbomb')).toBe(false);
-    expect(retrofitBenchedLabel('DownedBeacon')).toBe('AUTO-CONFIRMED (DOWNED)');
-    expect(retrofitBenchedLabel('SittingOut')).toBe('AUTO-CONFIRMED (SITTING OUT)');
-    expect(retrofitBenchedLabel('Eliminated')).toBe('ELIMINATED');
-    expect(retrofitBenchedLabel('Alive')).toBeNull();
+    expect(refitBenchedLabel('DownedBeacon')).toBe('AUTO-CONFIRMED (DOWNED)');
+    expect(refitBenchedLabel('SittingOut')).toBe('AUTO-CONFIRMED (SITTING OUT)');
+    expect(refitBenchedLabel('Eliminated')).toBe('ELIMINATED');
+    expect(refitBenchedLabel('Alive')).toBeNull();
   });
 
   it.each<PilotStatus>(['SittingOut', 'Eliminated'])('%s P2 renders BENCHED and dispatches nothing', (status) => {

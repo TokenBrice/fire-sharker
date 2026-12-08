@@ -81,7 +81,7 @@ export const COMBAT_CONTROLS: readonly ControlRow[] = [
   { action: COMBAT_CONTROL_LABELS.shot, keys: ['Z', 'J', 'SPACE'], pad: ['A', 'RT'] },
   { action: COMBAT_CONTROL_LABELS.bomb, keys: ['X', 'K'], pad: ['B', 'X'] },
   { action: COMBAT_CONTROL_LABELS.dodge, keys: ['SHIFT'], pad: ['LB', 'LT', 'RB'] },
-  { action: COMBAT_CONTROL_LABELS.avionics, keys: ['V', 'E'], pad: ['Y', 'VIEW', 'L3'] },
+  { action: COMBAT_CONTROL_LABELS.afterburner, keys: ['V', 'E'], pad: ['Y', 'VIEW', 'L3'] },
   { action: COMBAT_CONTROL_LABELS.autofire, keys: ['T', 'TAB'], pad: [] },
   { action: COMBAT_CONTROL_LABELS.pause, keys: ['ESC', 'P'], pad: ['MENU'] },
 ];

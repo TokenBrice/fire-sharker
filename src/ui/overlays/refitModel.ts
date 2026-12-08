@@ -404,11 +404,22 @@ export function swapBayViews(pilot: RefitPilotInput, incoming: SystemModuleId): 
       moduleId: id,
       title: def.name,
       categoryBadge: MODULE_CATEGORY_LABEL[def.category],
-      stats: statDeltas(before, after, 1),
+      stats: swapBayHeadline(statDeltas(before, after, STAT_SPECS.length)),
       clampWarning: swapClampWarning(pilot, after),
     });
   }
   return out;
+}
+
+/**
+ * The one stat row a SWAP bay tile has room for. The incoming module's gain is identical on every tile, so
+ * the tile leads with what replacing *this* bay costs (first negative delta); a bay whose removal costs
+ * nothing measurable falls back to the shared gain.
+ */
+export function swapBayHeadline(deltas: readonly StatDeltaView[]): StatDeltaView[] {
+  const loss = deltas.find((d) => d.sign < 0);
+  const pick = loss ?? deltas[0];
+  return pick === undefined ? [] : [pick];
 }
 
 /** Held shields / bombs above the post-SWAP cap are clamped away (sim `clampPilotInventory`). */

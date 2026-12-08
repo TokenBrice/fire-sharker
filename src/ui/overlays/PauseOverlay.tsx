@@ -10,7 +10,7 @@ import { STRINGS_EN } from '@content/strings.en';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
 import { useFocusNav, useModalFocusTrap, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
-import { WEAPON_HUE, formatMultiplier, formatScore } from '../format';
+import { WEAPON_HUE, formatMultiplier, formatScore, sortieModeTag, stageWord } from '../format';
 import { moduleBayLabel, moduleName, overhaulFamilyPills, overhaulPillLabel } from '../buildModel';
 import { SETTINGS_ROW_COUNT, SETTING_ROWS, SettingsPanel, adjustSetting, applySetting } from '../settings/SettingsPanel';
 import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
@@ -112,7 +112,9 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
     <div className="fs-modal" ref={containerRef} role="dialog" aria-modal="true" aria-labelledby="pause-title" data-testid="pause-overlay">
       <div className={cx('fs-modal-card fs-deck-card fs-pause', s.mode === 'coop' && 'is-coop')}>
         <header className="fs-modal-head">
-          <span className="fs-kicker">SORTIE HOLD · {s.mode === 'coop' ? '2P CO-OP' : 'SOLO'}</span>
+          <span className="fs-kicker" data-testid="pause-kicker">
+            SORTIE HOLD · {s.mode === 'coop' ? '2P CO-OP' : 'SOLO'} · {sortieModeTag(s.sortieSelection, s.campaignMode, s.arcadePure)}
+          </span>
           <h2 id="pause-title" className="fs-modal-title">
             <Icon name="pause" size={22} /> {STRINGS_EN.pause.title}
           </h2>
@@ -186,7 +188,7 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
   );
 }
 
-function PilotLine({ p, coop }: { readonly p: PilotHudSnapshot; readonly coop: boolean }) {
+function PilotLine({ p, coop, pure }: { readonly p: PilotHudSnapshot; readonly coop: boolean; readonly pure: boolean }) {
   const slot = p.pilot === 0 ? 'p1' : 'p2';
   const isMax = p.weaponLevel >= p.maxWeaponLevel;
   const plane = WEAPON_PLANES[p.weaponId];
@@ -198,23 +200,35 @@ function PilotLine({ p, coop }: { readonly p: PilotHudSnapshot; readonly coop: b
         <span className={cx('fs-run-weapon', `hue-${WEAPON_HUE[p.weaponId]}`)}>{plane.callsign.toUpperCase()}</span>
         <Badge tone={isMax ? 'amber' : 'cyan'}>{isMax ? 'MAX' : `LV ${p.weaponLevel}`}</Badge>
       </div>
-      <ul className="fs-build-chips" aria-label="Overhauls" data-testid={`pause-overhauls-${slot}`}>
-        {pills.map((pill) => (
-          <li key={pill.familyIndex} className={cx('is-hammer', pill.rank === 0 && 'is-empty', pill.isCapstone && 'is-duo')}>
-            <span className="fs-chip-name">{overhaulPillLabel(pill)}</span>
-          </li>
-        ))}
-      </ul>
-      <ul className="fs-build-chips" aria-label="System Modules" data-testid={`pause-modules-${slot}`}>
-        <li className="is-module">
-          <span className="fs-chip-rk">MODULES {moduleBayLabel(p.modules)}</span>
-        </li>
-        {p.modules.map((id) => (
-          <li key={id} className="is-module">
-            <span className="fs-chip-name">{moduleName(id).toUpperCase()}</span>
-          </li>
-        ))}
-      </ul>
+      {pure ? (
+        <span className="fs-dim fs-mini" data-testid={`pause-pure-${slot}`}>
+          ARCADE PURE · P-LEVELS ONLY · NO REFIT BAY
+        </span>
+      ) : (
+        <>
+          <ul className="fs-build-chips" aria-label="Overhauls" data-testid={`pause-overhauls-${slot}`}>
+            {pills.map((pill) => (
+              <li
+                key={pill.familyIndex}
+                className={cx('is-overhaul', pill.rank === 0 && 'is-empty', pill.isCapstone && 'is-capstone')}
+                data-rank={pill.rank}
+              >
+                <span className="fs-chip-name">{overhaulPillLabel(pill)}</span>
+              </li>
+            ))}
+          </ul>
+          <ul className="fs-build-chips" aria-label="System Modules" data-testid={`pause-modules-${slot}`}>
+            <li className="is-module">
+              <span className="fs-chip-rk">MODULES {moduleBayLabel(p.modules)}</span>
+            </li>
+            {p.modules.map((id) => (
+              <li key={id} className="is-module">
+                <span className="fs-chip-name">{moduleName(id).toUpperCase()}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }
@@ -228,7 +242,9 @@ function RunSummary({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
     <section className="fs-run-summary" aria-label="Sortie status" data-testid="pause-summary">
       <div className="fs-tiles">
         <div className="fs-tile">
-          <span className="fs-readout-label">SECTOR</span>
+          <span className="fs-readout-label" data-testid="pause-stage-label">
+            {stageWord(s.campaignMode)}
+          </span>
           <b>{String(s.sectorIndex + 1).padStart(2, '0')}</b>
           <small>{s.sectorName.toUpperCase()}</small>
         </div>
@@ -251,10 +267,17 @@ function RunSummary({ snapshot: s }: { readonly snapshot: HudSnapshot }) {
           <b data-testid="pause-modules-count">{totalModules}</b>
         </div>
       </div>
-      <h3 className="fs-section-head">ACTIVE BUILD · OVERHAULS &amp; MODULES{s.arcadePure ? ' · ARCADE PURE' : ''}</h3>
+      <h3 className="fs-section-head">
+        ACTIVE BUILD · {s.arcadePure ? 'P-LEVELS ONLY' : 'OVERHAULS & MODULES'}
+        {s.arcadePure && (
+          <Badge tone="violet" testId="pause-arcade-pure">
+            ARCADE PURE
+          </Badge>
+        )}
+      </h3>
       <div className={cx('fs-run-pilots', coop && 'is-coop')}>
         {pilots.map((p) => (
-          <PilotLine key={p.pilot} p={p} coop={coop} />
+          <PilotLine key={p.pilot} p={p} coop={coop} pure={s.arcadePure} />
         ))}
       </div>
     </section>
