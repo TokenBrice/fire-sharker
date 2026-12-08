@@ -21,13 +21,17 @@ import {
   FM_PROCESSOR_NAME,
   type AudioSimEvent,
   type DuckSpec,
-  type OggTrackOverride,
+  type OggTrackOverride as BaseOggTrackOverride,
   type TrackId,
   type UiCueType,
   type WorkletInMessage,
 } from './types';
 
-export type { OggTrackOverride } from './types';
+/** Streaming override for a `TrackId` (`.ogg`/`.m4a` with optional loop points & linear gain trim). */
+export interface OggTrackOverride extends BaseOggTrackOverride {
+  /** Linear gain multiplier for this streaming track (`[0, 1.5]`, defaults to `1`). */
+  readonly gain?: number;
+}
 
 export interface AudioVolumes {
   readonly master: number;
@@ -46,6 +50,8 @@ export interface AudioEngineOptions {
   /** Sequencer timers (`null` = manual ticks). */
   readonly sequencerTimers?: SequencerTimers | null;
   readonly volumes?: Partial<AudioVolumes>;
+  /** Maximum decoded streaming AudioBuffers retained in RAM (defaults to `MAX_DECODED_STREAM_CACHE`). */
+  readonly maxDecodedCache?: number;
 }
 
 export const DEFAULT_VOLUMES: AudioVolumes = { master: 0.8, music: 0.7, sfx: 0.9, muted: false };
@@ -61,6 +67,19 @@ export function dbToGain(db: number): number {
 }
 
 const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+const clampStreamGain = (v: number | undefined): number =>
+  v !== undefined && Number.isFinite(v) ? Math.max(0, Math.min(1.5, v)) : 1;
+
+/** True for authentic 1990 Fire Shark Classic OST tracks (locked to steady 1.0× playback tempo). */
+export function isClassicTrackId(id: TrackId | null | undefined): boolean {
+  return typeof id === 'string' && id.startsWith('bgm_classic_');
+}
+
+function isTestEnvironment(): boolean {
+  const env = (import.meta as { env?: { MODE?: string; VITEST?: unknown } }).env;
+  if (env?.MODE === 'test' || Boolean(env?.VITEST)) return true;
+  return typeof globalThis !== 'undefined' && '__vitest_worker__' in globalThis;
+}
 
 export class AudioEngine {
   readonly sequencer: Sequencer;
@@ -86,10 +105,28 @@ export class AudioEngine {
   private stream: AudioBufferSourceNode | null = null;
   private streamGain: GainNode | null = null;
   private streamToken = 0;
+  private streamTrackId: TrackId | null = null;
+  private streamOverride: OggTrackOverride | null = null;
+  private streamBuffer: AudioBuffer | null = null;
+  private streamStartedAt = 0;
+  private streamStartOffset = 0;
+  private streamPlaybackRate = 1;
+  private streamLoop = true;
+  private streamLoopStart = 0;
+  private streamLoopEnd = 0;
+  private streamPaused = false;
+  private streamPausedOffset = 0;
+  private userMusicPaused = false;
+  private readonly maxDecodedCache: number;
   private readonly decoded = new Map<string, AudioBuffer>();
+  private readonly inflightDecode = new Map<string, Promise<AudioBuffer>>();
 
   constructor(options: AudioEngineOptions = {}) {
     this.options = options;
+    this.maxDecodedCache =
+      options.maxDecodedCache !== undefined && Number.isFinite(options.maxDecodedCache)
+        ? Math.max(1, Math.trunc(options.maxDecodedCache))
+        : MAX_DECODED_STREAM_CACHE;
     this.volumes = { ...DEFAULT_VOLUMES, ...options.volumes };
     const sink: SequencerSink = {
       noteOn: (channel, patch, note, velocity, pan, time) => {
@@ -113,9 +150,12 @@ export class AudioEngine {
       },
       flush: () => this.flush(),
       playStream: (id, url, _when, override) => {
-        void this.startStream(id, override ?? { url });
+        void this.startStream(id, (override as OggTrackOverride | undefined) ?? { url }, 0);
       },
-      stopStream: () => this.stopStream(),
+      stopStream: () => {
+        this.clearStreamState();
+        this.stopStream(true, false);
+      },
     };
     const seqOptions: SequencerOptions = {
       ...(options.sequencerTimers === undefined ? {} : { timers: options.sequencerTimers }),
@@ -144,6 +184,13 @@ export class AudioEngine {
 
   get decodedCacheKeys(): readonly string[] {
     return Array.from(this.decoded.keys());
+  }
+
+  /** Current playback offset (seconds) of an active or paused streaming track. */
+  get streamOffsetSec(): number {
+    if (this.streamPaused) return this.streamPausedOffset;
+    if (this.stream && this.ctx) return this.computeStreamOffset(this.ctx.currentTime);
+    return 0;
   }
 
   /** Subscribe to unlock-state changes; called immediately with the current value. */
@@ -319,7 +366,10 @@ export class AudioEngine {
   async suspendForBlur(): Promise<void> {
     if (this.blurred) return;
     this.blurred = true;
-    this.sequencer.pause();
+    if (this.sequencer.state === 'playing') {
+      if (this.sequencer.isStreaming) this.pauseStream(true);
+      this.sequencer.pause();
+    }
     this.outbox.push({ type: 'allNotesOff', scope: 'all', clearQueue: true });
     this.flush();
     const ctx = this.ctx;
@@ -331,17 +381,27 @@ export class AudioEngine {
     this.blurred = false;
     const ctx = this.ctx;
     if (ctx && this.unlocked && ctx.state !== 'running') await ctx.resume().catch(() => undefined);
-    if (this.blurred) return; // re-blurred while resuming
-    if (this.sequencer.state === 'paused') this.sequencer.resume();
-    else this.startDesiredMusic();
+    if (this.blurred || this.userMusicPaused) return; // re-blurred while resuming or explicitly paused
+    if (this.sequencer.state === 'paused' && this.sequencer.currentTrack === this.desiredTrack) {
+      this.sequencer.resume();
+      if (this.sequencer.isStreaming) this.resumeStream();
+    } else {
+      if (this.sequencer.state === 'paused') {
+        this.clearStreamState();
+        this.sequencer.stop();
+      }
+      this.startDesiredMusic();
+    }
   }
 
   async dispose(): Promise<void> {
     this.detachGestures?.();
     this.router.clearPendingDelayed();
     this.sequencer.stop();
+    this.clearStreamState();
     this.stopStream(true, true);
     this.decoded.clear();
+    this.inflightDecode.clear();
     this.node?.disconnect();
     this.node = null;
     this.master = null;
@@ -351,6 +411,7 @@ export class AudioEngine {
     this.initPromise = null;
     this.unlocked = false;
     this.blurred = false;
+    this.userMusicPaused = false;
     this.duckDepthDb = 0;
     this.duckUntil = 0;
     for (const l of this.unlockListeners) l(false);
@@ -386,20 +447,61 @@ export class AudioEngine {
   // ----- Music ----------------------------------------------------------------
 
   playMusic(id: TrackId): void {
+    const sameTrack = this.desiredTrack === id && this.sequencer.currentTrack === id;
+    this.userMusicPaused = false;
+    if (sameTrack && this.sequencer.state === 'paused') {
+      if (!this.blurred) {
+        this.sequencer.resume();
+        if (this.sequencer.isStreaming) this.resumeStream();
+      }
+      return;
+    }
     this.desiredTrack = id;
     this.startDesiredMusic();
   }
 
+  /** Pause music cleanly (preserving exact FM tick or streaming `.ogg` buffer offset). */
+  pauseMusic(): void {
+    this.userMusicPaused = true;
+    if (this.sequencer.state !== 'playing') return;
+    if (this.sequencer.isStreaming) this.pauseStream(false);
+    this.sequencer.pause();
+  }
+
+  /** Resume music cleanly from the saved FM tick or streaming `.ogg` buffer offset. */
+  resumeMusic(): void {
+    this.userMusicPaused = false;
+    if (this.blurred) return;
+    if (this.sequencer.state === 'paused' && this.sequencer.currentTrack === this.desiredTrack) {
+      this.sequencer.resume();
+      if (this.sequencer.isStreaming) this.resumeStream();
+    } else {
+      if (this.sequencer.state === 'paused') {
+        this.clearStreamState();
+        this.sequencer.stop();
+      }
+      this.startDesiredMusic();
+    }
+  }
+
   stopMusic(): void {
     this.desiredTrack = null;
+    this.userMusicPaused = false;
+    this.clearStreamState();
     this.sequencer.stop();
   }
 
-  /** Scale music playback tempo (clamped to `[0.75, 1.25]`) for boss phase escalation. */
+  /** Scale music playback tempo (clamped to `[0.75, 1.25]`) for boss phase escalation. Classic tracks stay locked at `1.0×`. */
   setTempoScale(scale: number): number {
     const clamped = this.sequencer.setTempoScale(scale);
     if (this.stream && this.stream.playbackRate) {
-      this.stream.playbackRate.value = clamped;
+      const targetRate = this.effectiveStreamRate(this.streamTrackId);
+      if (this.ctx && targetRate !== this.streamPlaybackRate) {
+        this.streamStartOffset = this.computeStreamOffset(this.ctx.currentTime);
+        this.streamStartedAt = this.ctx.currentTime;
+        this.streamPlaybackRate = targetRate;
+      }
+      this.stream.playbackRate.value = targetRate;
     }
     return clamped;
   }
@@ -412,8 +514,23 @@ export class AudioEngine {
   setTrackOverride(id: TrackId, override: string | OggTrackOverride | null): void {
     this.sequencer.setOggOverride(id, override);
     if (this.sequencer.currentTrack === id) {
+      this.clearStreamState();
       this.sequencer.stop();
       this.startDesiredMusic();
+    }
+  }
+
+  /** Pre-warm and cache a registered `.ogg` track override's decoded `AudioBuffer` without starting playback. */
+  async prewarmTrack(id: TrackId): Promise<boolean> {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed') return false;
+    const override = this.sequencer.getOggOverride(id) as OggTrackOverride | null;
+    if (!override) return false;
+    try {
+      await this.decodeWithFallbacks(ctx, override);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -424,6 +541,7 @@ export class AudioEngine {
       this.desiredTrack = nextTrack;
     }
     if (this.sequencer.isStreaming) {
+      this.clearStreamState();
       this.sequencer.stop();
       if (this.desiredTrack) {
         this.startDesiredMusic();
@@ -434,15 +552,72 @@ export class AudioEngine {
   private startDesiredMusic(): void {
     const id = this.desiredTrack;
     const ctx = this.ctx;
-    if (!id || !ctx || !this.node || !this.unlocked || this.blurred || ctx.state !== 'running') return;
+    if (!id || !ctx || !this.node || !this.unlocked || this.blurred || this.userMusicPaused || ctx.state !== 'running') {
+      return;
+    }
     if (this.sequencer.currentTrack === id && this.sequencer.state === 'playing') return;
     this.sequencer.play(id);
+  }
+
+  private effectiveStreamRate(id: TrackId | null): number {
+    return isClassicTrackId(id) ? 1 : this.sequencer.tempoScale;
+  }
+
+  private computeStreamOffset(now: number): number {
+    const elapsed = Math.max(0, (now - this.streamStartedAt) * this.streamPlaybackRate);
+    let pos = this.streamStartOffset + elapsed;
+    const dur = this.streamBuffer?.duration ?? 0;
+    if (this.streamLoop) {
+      const loopStart = Math.max(0, this.streamLoopStart);
+      const loopEnd = this.streamLoopEnd > loopStart ? this.streamLoopEnd : dur;
+      const loopLen = loopEnd - loopStart;
+      if (loopLen > 0 && pos >= loopEnd) {
+        pos = loopStart + ((pos - loopStart) % loopLen);
+      }
+    } else if (dur > 0) {
+      pos = Math.min(pos, dur);
+    }
+    return Number.isFinite(pos) ? Math.max(0, pos) : 0;
+  }
+
+  private clearStreamState(): void {
+    this.streamTrackId = null;
+    this.streamOverride = null;
+    this.streamBuffer = null;
+    this.streamStartedAt = 0;
+    this.streamStartOffset = 0;
+    this.streamPlaybackRate = 1;
+    this.streamLoop = true;
+    this.streamLoopStart = 0;
+    this.streamLoopEnd = 0;
+    this.streamPaused = false;
+    this.streamPausedOffset = 0;
+  }
+
+  private pauseStream(immediate: boolean): void {
+    if (this.stream && this.ctx) {
+      this.streamPausedOffset = this.computeStreamOffset(this.ctx.currentTime);
+    }
+    this.streamPaused = true;
+    this.stopStream(true, immediate);
+  }
+
+  private resumeStream(): void {
+    if (!this.streamPaused) return;
+    const id = this.streamTrackId;
+    const override = this.streamOverride;
+    const offset = this.streamPausedOffset;
+    this.streamPaused = false;
+    if (!id || !override) return;
+    const ctx = this.ctx;
+    if (!ctx || !this.musicBus || this.blurred || this.userMusicPaused || ctx.state !== 'running') return;
+    void this.startStream(id, override, offset);
   }
 
   private getCachedBuffer(url: string): AudioBuffer | undefined {
     const existing = this.decoded.get(url);
     if (existing !== undefined) {
-      // Refresh recency for LRU-2 eviction.
+      // Refresh recency for LRU eviction.
       this.decoded.delete(url);
       this.decoded.set(url, existing);
     }
@@ -452,25 +627,55 @@ export class AudioEngine {
   private putCachedBuffer(url: string, buffer: AudioBuffer): void {
     if (this.decoded.has(url)) this.decoded.delete(url);
     this.decoded.set(url, buffer);
-    while (this.decoded.size > MAX_DECODED_STREAM_CACHE) {
+    while (this.decoded.size > this.maxDecodedCache) {
       const oldest = this.decoded.keys().next().value;
       if (oldest === undefined) break;
       this.decoded.delete(oldest);
     }
   }
 
+  private getCachedOverrideBuffer(override: OggTrackOverride): AudioBuffer | undefined {
+    const candidates = [override.url, ...(override.fallbackUrls ?? [])];
+    for (const url of candidates) {
+      const cached = this.getCachedBuffer(url);
+      if (cached) return cached;
+    }
+    return undefined;
+  }
+
+  private decodeCandidate(ctx: AudioContext, candidateUrl: string): Promise<AudioBuffer> {
+    const cached = this.getCachedBuffer(candidateUrl);
+    if (cached) return Promise.resolve(cached);
+    const inflight = this.inflightDecode.get(candidateUrl);
+    if (inflight && this.ctx === ctx) return inflight;
+    if (typeof fetch !== 'function') {
+      return Promise.reject(new Error('fetch unavailable'));
+    }
+    const p = (async () => {
+      const res = await fetch(candidateUrl);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+      if (this.ctx === ctx) this.putCachedBuffer(candidateUrl, buffer);
+      return buffer;
+    })();
+    this.inflightDecode.set(candidateUrl, p);
+    void p.then(
+      () => {
+        if (this.inflightDecode.get(candidateUrl) === p) this.inflightDecode.delete(candidateUrl);
+      },
+      () => {
+        if (this.inflightDecode.get(candidateUrl) === p) this.inflightDecode.delete(candidateUrl);
+      },
+    );
+    return p;
+  }
+
   private async decodeWithFallbacks(ctx: AudioContext, override: OggTrackOverride): Promise<AudioBuffer> {
     const candidates = [override.url, ...(override.fallbackUrls ?? [])];
     let lastErr: unknown = new Error('No stream URL candidates');
     for (const candidateUrl of candidates) {
-      const cached = this.getCachedBuffer(candidateUrl);
-      if (cached) return cached;
       try {
-        const res = await fetch(candidateUrl);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const buffer = await ctx.decodeAudioData(await res.arrayBuffer());
-        if (this.ctx === ctx) this.putCachedBuffer(candidateUrl, buffer);
-        return buffer;
+        return await this.decodeCandidate(ctx, candidateUrl);
       } catch (err) {
         lastErr = err;
       }
@@ -478,55 +683,134 @@ export class AudioEngine {
     throw lastErr;
   }
 
-  private async startStream(id: TrackId, override: OggTrackOverride): Promise<void> {
+  private launchStreamBuffer(
+    ctx: AudioContext,
+    bus: GainNode,
+    id: TrackId,
+    override: OggTrackOverride,
+    buffer: AudioBuffer,
+    token: number,
+    offsetSec: number,
+  ): void {
+    this.stopStream(false);
+    const trackDef = this.sequencer.getTrack(id) ?? this.sequencer.getStreamTrack(id);
+    const loop = override.loop ?? (trackDef ? trackDef.loopMode !== 'once' : true);
+    const dur = Number.isFinite(buffer.duration) && buffer.duration > 0 ? buffer.duration : 0;
+    const loopStart = override.loopStartSec !== undefined && Number.isFinite(override.loopStartSec) ? Math.max(0, override.loopStartSec) : 0;
+    const loopEnd = override.loopEndSec !== undefined && Number.isFinite(override.loopEndSec) ? Math.max(0, override.loopEndSec) : 0;
+    let startOffset = Number.isFinite(offsetSec) ? Math.max(0, offsetSec) : 0;
+    if (loop) {
+      const effectiveLoopEnd = loopEnd > loopStart ? loopEnd : dur;
+      const loopLen = effectiveLoopEnd - loopStart;
+      if (loopLen > 0 && startOffset >= effectiveLoopEnd) {
+        startOffset = loopStart + ((startOffset - loopStart) % loopLen);
+      }
+    } else if (dur > 0 && startOffset >= dur) {
+      this.clearStreamState();
+      override.onended?.();
+      this.handleTrackEnded(id);
+      return;
+    }
+
+    const rate = this.effectiveStreamRate(id);
+    const streamGain = ctx.createGain();
+    streamGain.gain.value = clampStreamGain(override.gain);
+    streamGain.connect(bus);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = loop;
+    if (override.loopStartSec !== undefined) src.loopStart = override.loopStartSec;
+    if (override.loopEndSec !== undefined) src.loopEnd = override.loopEndSec;
+    if (src.playbackRate) src.playbackRate.value = rate;
+    src.connect(streamGain);
+    src.onended = (): void => {
+      try {
+        src.disconnect();
+      } catch {
+        // already disconnected
+      }
+      try {
+        streamGain.disconnect();
+      } catch {
+        // already disconnected
+      }
+      if (this.stream !== src) return;
+      this.stream = null;
+      this.streamGain = null;
+      if (token !== this.streamToken) return;
+      this.clearStreamState();
+      override.onended?.();
+      if (!loop) {
+        this.handleTrackEnded(id);
+      }
+    };
+    if (startOffset > 0) src.start(0, startOffset);
+    else src.start();
+    this.stream = src;
+    this.streamGain = streamGain;
+    this.streamTrackId = id;
+    this.streamOverride = override;
+    this.streamBuffer = buffer;
+    this.streamStartedAt = ctx.currentTime;
+    this.streamStartOffset = startOffset;
+    this.streamPlaybackRate = rate;
+    this.streamLoop = loop;
+    this.streamLoopStart = loopStart;
+    this.streamLoopEnd = loopEnd;
+    this.streamPaused = false;
+    this.streamPausedOffset = startOffset;
+  }
+
+  private async startStream(id: TrackId, override: OggTrackOverride, offsetSec = 0): Promise<void> {
     const ctx = this.ctx;
     const bus = this.musicBus;
     if (!ctx || !bus) return;
+    this.streamTrackId = id;
+    this.streamOverride = override;
+    this.streamPaused = false;
+    this.streamPausedOffset = offsetSec;
     const token = ++this.streamToken;
+
+    // Fast path: already-decoded buffer (e.g. Stage 6 reusing Stage 1, or instant resume from pause).
+    const cached = this.getCachedOverrideBuffer(override);
+    if (cached) {
+      if (
+        token !== this.streamToken ||
+        this.ctx !== ctx ||
+        this.blurred ||
+        this.streamPaused ||
+        this.userMusicPaused ||
+        this.desiredTrack !== id ||
+        ctx.state !== 'running'
+      ) {
+        return;
+      }
+      this.launchStreamBuffer(ctx, bus, id, override, cached, token, offsetSec);
+      return;
+    }
+
     try {
       const buffer = await this.decodeWithFallbacks(ctx, override);
-      if (token !== this.streamToken || this.ctx !== ctx) return;
-      this.stopStream(false);
-      const trackDef = this.sequencer.getTrack(id) ?? this.sequencer.getStreamTrack(id);
-      const loop = override.loop ?? (trackDef ? trackDef.loopMode !== 'once' : true);
-      const streamGain = ctx.createGain();
-      streamGain.gain.value = 1;
-      streamGain.connect(bus);
-      const src = ctx.createBufferSource();
-      src.buffer = buffer;
-      src.loop = loop;
-      if (override.loopStartSec !== undefined) src.loopStart = override.loopStartSec;
-      if (override.loopEndSec !== undefined) src.loopEnd = override.loopEndSec;
-      if (src.playbackRate) src.playbackRate.value = this.sequencer.tempoScale;
-      src.connect(streamGain);
-      src.onended = (): void => {
-        try {
-          src.disconnect();
-        } catch {
-          // already disconnected
-        }
-        try {
-          streamGain.disconnect();
-        } catch {
-          // already disconnected
-        }
-        if (this.stream !== src) return;
-        this.stream = null;
-        this.streamGain = null;
-        if (token !== this.streamToken) return;
-        override.onended?.();
-        if (!loop) {
-          this.handleTrackEnded(id);
-        }
-      };
-      src.start();
-      this.stream = src;
-      this.streamGain = streamGain;
+      if (
+        token !== this.streamToken ||
+        this.ctx !== ctx ||
+        this.blurred ||
+        this.streamPaused ||
+        this.userMusicPaused ||
+        this.desiredTrack !== id ||
+        ctx.state !== 'running'
+      ) {
+        return;
+      }
+      this.launchStreamBuffer(ctx, bus, id, override, buffer, token, offsetSec);
     } catch (err) {
-      if (token !== this.streamToken) return;
-      console.warn(`[audio] .ogg override for ${id} failed, falling back to FM:`, err);
+      if (token !== this.streamToken || this.ctx !== ctx || this.desiredTrack !== id) return;
+      if (!isTestEnvironment()) {
+        console.warn(`[audio] .ogg override for ${id} failed, falling back to FM:`, err);
+      }
+      this.clearStreamState();
       this.sequencer.setOggOverride(id, null);
-      if (this.desiredTrack === id) {
+      if (this.desiredTrack === id && !this.blurred && !this.userMusicPaused) {
         this.sequencer.stop();
         this.startDesiredMusic();
       }

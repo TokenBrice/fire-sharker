@@ -420,8 +420,8 @@ export const CLASSIC_STAGE_2: SectorDef<'classic_s2'> = {
   bossTrackId: 'bgm_classic_s2',
   techTier: 1,
   bossId: 'boss_c2_gantry',
-  /** v0.7 Phase 4B: effective Refit boss HP `7_891.2` (monotonic C2 → C10; 360-cell `[15, 70] s` envelope). */
-  bossHpMultBps: 13_700,
+  /** v0.7 Phase 4B (post-rebuilt Classic bosses): effective Refit boss HP `7_902.72` (monotonic C2 → C10; 540-cell `(15, 70) s` envelope). */
+  bossHpMultBps: 7_840,
   clearNoHitBonusScore: 10,
   clearXpReward: 140,
   segments: [
@@ -531,8 +531,8 @@ export const CLASSIC_STAGE_3: SectorDef<'classic_s3'> = {
   bossTrackId: 'bgm_classic_s3',
   techTier: 1,
   bossId: 'boss_c3_battleship',
-  /** v0.7 Phase 4B: effective Refit boss HP `8_632` (monotonic C2 → C10; 360-cell `[15, 70] s` envelope). */
-  bossHpMultBps: 13_000,
+  /** v0.7 Phase 4B (post-rebuilt Classic bosses): effective Refit boss HP `8_212.8` (monotonic C2 → C10; 540-cell `(15, 70) s` envelope). */
+  bossHpMultBps: 14_500,
   clearNoHitBonusScore: 10,
   clearXpReward: 160,
   segments: [
@@ -635,8 +635,8 @@ export const CLASSIC_STAGE_4: SectorDef<'classic_s4'> = {
   bossTrackId: 'bgm_classic_s4',
   techTier: 1,
   bossId: 'boss_c4_rail_dome',
-  /** v0.7 Phase 4B: effective Refit boss HP `9_100` (monotonic C2 → C10; 360-cell `[15, 70] s` envelope). */
-  bossHpMultBps: 12_500,
+  /** v0.7 Phase 4B (post-rebuilt Classic bosses): effective Refit boss HP `9_139.2` (monotonic C2 → C10; 540-cell `(15, 70) s` envelope). */
+  bossHpMultBps: 6_800,
   clearNoHitBonusScore: 10,
   clearXpReward: 180,
   segments: [
@@ -754,8 +754,8 @@ export const CLASSIC_STAGE_5: SectorDef<'classic_s5'> = {
   bossTrackId: 'bgm_classic_s5',
   techTier: 2,
   bossId: 'boss_c5_hover_tank',
-  /** v0.7 Phase 4B: effective Refit boss HP `9_976` (monotonic C2 → C10; 360-cell `[15, 70] s` envelope). */
-  bossHpMultBps: 14_500,
+  /** v0.7 Phase 4B (post-rebuilt Classic bosses): effective Refit boss HP `9_996.8` (monotonic C2 → C10; 540-cell `(15, 70) s` envelope). */
+  bossHpMultBps: 14_200,
   clearNoHitBonusScore: 10,
   clearXpReward: 200,
   segments: [

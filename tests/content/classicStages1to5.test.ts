@@ -255,8 +255,8 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
     }
   });
 
-  it('locks the Phase 4B bossHpMultBps per boss stage (C2–C5 13_700 / 13_000 / 12_500 / 14_500 in [11_500, 14_500]) that the live boss spawn applies to every phase-0 part', () => {
-    const expectedMult: Readonly<Record<string, number>> = { classic_s2: 13_700, classic_s3: 13_000, classic_s4: 12_500, classic_s5: 14_500 };
+  it('locks the Phase 4B bossHpMultBps per boss stage (C2–C5 7_840 / 14_500 / 6_800 / 14_200 in [6_800, 14_500]) that the live boss spawn applies to every phase-0 part', () => {
+    const expectedMult: Readonly<Record<string, number>> = { classic_s2: 7_840, classic_s3: 14_500, classic_s4: 6_800, classic_s5: 14_200 };
     for (const row of STAGE_TABLE) {
       const sector = CLASSIC_STAGES_1_TO_5[row.id];
       if (row.bossId === null) {
@@ -268,8 +268,8 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
       const mult = sector.bossHpMultBps ?? DEFAULT_BOSS_HP_MULT_BPS;
       expect(Number.isInteger(mult), `${row.id} integer multiplier`).toBe(true);
       expect(mult, `${row.id} meaningful multiplier`).toBeGreaterThan(0);
-      expect(mult % 100, `${row.id} multiple of 100 bps (exact Threat × stage composition)`).toBe(0);
-      expect(mult, `${row.id} v0.7 Classic band floor`).toBeGreaterThanOrEqual(11_500);
+      expect(mult % 20, `${row.id} multiple of 20 bps (exact Threat × stage composition)`).toBe(0);
+      expect(mult, `${row.id} v0.7 Classic band floor`).toBeGreaterThanOrEqual(6_800);
       expect(mult, `${row.id} v0.7 Classic band ceiling`).toBeLessThanOrEqual(14_500);
       expect(mult, `${row.id} locked multiplier`).toBe(expectedMult[row.id]);
       const world = launchClassicRun(CLASSIC_REGISTRY, 'wpn_spread', row.index, 1);
@@ -287,7 +287,7 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
     }
   });
 
-  it('effective Refit boss HP (Σ parts × bossHpMultBps) climbs strictly monotonically across Classic C2–C10 (7_891.2 → 13_156 HP)', () => {
+  it('effective Refit boss HP (Σ parts × bossHpMultBps) climbs strictly monotonically across Classic C2–C10 (7_902.72 → 13_096.8 HP)', () => {
     const effectiveHp = (id: (typeof CLASSIC_SECTOR_ORDER)[number]): number => {
       const sector = CLASSIC_SECTORS[id];
       const def = BOSSES[sector.bossId!];
@@ -298,8 +298,8 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
     const bossStages = CLASSIC_SECTOR_ORDER.filter((id) => CLASSIC_SECTORS[id].bossId !== null);
     expect(bossStages).toHaveLength(9);
     const ladder = bossStages.map(effectiveHp);
-    expect(ladder[0]).toBeCloseTo(7_891.2, 6);
-    expect(ladder[ladder.length - 1]).toBeCloseTo(13_156, 6);
+    expect(ladder[0]).toBeCloseTo(7_902.72, 6);
+    expect(ladder[ladder.length - 1]).toBeCloseTo(13_096.8, 6);
     for (let i = 1; i < ladder.length; i++) expect(ladder[i]!, `${bossStages[i]} > ${bossStages[i - 1]}`).toBeGreaterThan(ladder[i - 1]!);
   });
 

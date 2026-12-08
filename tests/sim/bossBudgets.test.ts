@@ -178,7 +178,7 @@ describe('v0.7 boss bomb budget — stage × Arcade-Pure scaling only', () => {
     }
   });
 
-  it('an authored stage multiplier flows into the cap (S1 9_400 bps -> 22_372; Classic C2 9_000 bps -> 10_584)', () => {
+  it('an authored stage multiplier flows into the cap (S1 9_400 bps -> 22_372; Classic C2 9_000 bps -> 19_152)', () => {
     const registry = createTestRegistry({
       sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: { ...CONTENT_REGISTRY.sectors.sec_1_emerald_foothills, bossHpMultBps: 9_400 } as SectorDef },
       classicSectors: {
@@ -190,8 +190,8 @@ describe('v0.7 boss bomb budget — stage × Arcade-Pure scaling only', () => {
     expect(stageMultBps(registry, 'boss_c2_gantry')).toBe(9_000);
     expect(bossWorld('boss_s1_colossus', { registry }).boss.bombDamageCapSub).toBe(scaleBps(23_800, 9_400));
     expect(bossWorld('boss_s1_colossus', { registry }).boss.bombDamageCapSub).toBe(22_372);
-    expect(bossWorld('boss_c2_gantry', { registry }).boss.bombDamageCapSub).toBe(scaleBps(11_760, 9_000));
-    expect(bossWorld('boss_c2_gantry', { registry }).boss.bombDamageCapSub).toBe(10_584);
+    expect(bossWorld('boss_c2_gantry', { registry }).boss.bombDamageCapSub).toBe(scaleBps(21_280, 9_000));
+    expect(bossWorld('boss_c2_gantry', { registry }).boss.bombDamageCapSub).toBe(19_152);
     // Untouched stages keep their authored Phase 4A multiplier (S6 Sky Citadel 8_500 bps).
     expect(stageMultBps(registry, 'boss_s6_otakebi')).toBe(8_500);
     expect(stageMultBps(registry, 'boss_s6_otakebi')).toBe(stageMultBps(CONTENT_REGISTRY, 'boss_s6_otakebi'));

@@ -2554,7 +2554,7 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     expect(traceA).toEqual(traceB);
   });
 
-  it('P1-1: boss_c9_hovercraft_trio keeps core & hull guns 100% locked to hull sockets (separationFx=0, all parts armorGroup=0) while escorts breathe smoothly +/-10 px over 300t', () => {
+  it('P1-1: boss_c9_hovercraft_trio keeps core & hull guns 100% locked to hull sockets (separationFx=0, all parts armorGroup=0) while escorts glide in opposing 2D glacial hover arcs over 240t', () => {
     const c9Def = CONTENT_REGISTRY.bosses.boss_c9_hovercraft_trio;
     expect(c9Def.motion.kind).toBe('twin_orbit');
     if (c9Def.motion.kind === 'twin_orbit') {
@@ -2565,8 +2565,17 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     }
     const escortLDef = c9Def.parts.find((p) => p.id === 'boss_c9_hovercraft_trio_escort_l')!;
     const escortRDef = c9Def.parts.find((p) => p.id === 'boss_c9_hovercraft_trio_escort_r')!;
-    expect([escortLDef.slideOffsetXFx, escortLDef.slidePeriodTicks]).toEqual([-10 * FX_SCALE, 300]);
-    expect([escortRDef.slideOffsetXFx, escortRDef.slidePeriodTicks]).toEqual([10 * FX_SCALE, 300]);
+    expect([escortLDef.slideOffsetXFx, escortLDef.slideOffsetYFx, escortLDef.slidePeriodTicks]).toEqual([
+      -18 * FX_SCALE,
+      18 * FX_SCALE,
+      240,
+    ]);
+    expect([
+      escortRDef.slideOffsetXFx,
+      escortRDef.slideOffsetYFx,
+      escortRDef.slidePeriodTicks,
+      escortRDef.slidePhaseOffsetTicks,
+    ]).toEqual([18 * FX_SCALE, 18 * FX_SCALE, 240, 120]);
 
     const c9SectorId = 'sec_t_c9' as unknown as SectorId;
     const c9Sector = sector(c9SectorId, [{ kind: 'boss', index: 0, bossId: 'boss_c9_hovercraft_trio', entryTicks: 60 }], {
@@ -2584,19 +2593,19 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     const escortL = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c9_hovercraft_trio_escort_l')!;
     const escortR = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c9_hovercraft_trio_escort_r')!;
 
-    // Step across a full 300-tick escort breathe cycle (including half-period 150 where escorts reach full ±10 px sway).
-    for (let t = 0; t <= 300; t++) {
+    // Step across a full 240-tick opposing 2D glacial hover arc (half-period 120 swaps extended/retracted escorts).
+    for (let t = 0; t <= 240; t++) {
       world.boss.elapsedTicks = t;
       stepBossAI(world, registry);
-      expect([core.x - world.boss.x, core.y - world.boss.y], `core drift at t=${t}`).toEqual([0, 2 * FX_SCALE]);
-      expect([gunL.x - world.boss.x, gunL.y - world.boss.y], `gunL drift at t=${t}`).toEqual([-26 * FX_SCALE, -22 * FX_SCALE]);
-      expect([gunR.x - world.boss.x, gunR.y - world.boss.y], `gunR drift at t=${t}`).toEqual([26 * FX_SCALE, -22 * FX_SCALE]);
-      if (t === 150) {
-        expect(escortL.x - world.boss.x).toBe(-60 * FX_SCALE);
-        expect(escortR.x - world.boss.x).toBe(60 * FX_SCALE);
-      } else if (t === 300) {
-        expect(escortL.x - world.boss.x).toBe(-50 * FX_SCALE);
-        expect(escortR.x - world.boss.x).toBe(50 * FX_SCALE);
+      expect([core.x - world.boss.x, core.y - world.boss.y], `core drift at t=${t}`).toEqual([0, 6 * FX_SCALE]);
+      expect([gunL.x - world.boss.x, gunL.y - world.boss.y], `gunL drift at t=${t}`).toEqual([-22 * FX_SCALE, -30 * FX_SCALE]);
+      expect([gunR.x - world.boss.x, gunR.y - world.boss.y], `gunR drift at t=${t}`).toEqual([22 * FX_SCALE, -30 * FX_SCALE]);
+      if (t === 120) {
+        expect([escortL.x - world.boss.x, escortL.y - world.boss.y]).toEqual([-90 * FX_SCALE, 32 * FX_SCALE]);
+        expect([escortR.x - world.boss.x, escortR.y - world.boss.y]).toEqual([72 * FX_SCALE, 14 * FX_SCALE]);
+      } else if (t === 240) {
+        expect([escortL.x - world.boss.x, escortL.y - world.boss.y]).toEqual([-72 * FX_SCALE, 14 * FX_SCALE]);
+        expect([escortR.x - world.boss.x, escortR.y - world.boss.y]).toEqual([90 * FX_SCALE, 32 * FX_SCALE]);
       }
     }
 
@@ -2604,9 +2613,84 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     core.hpSub = divTrunc(core.maxHpSub, 4);
     stepBossAI(world, registry);
     expect(world.boss.phaseIndex).toBe(1);
-    expect([core.x - world.boss.x, core.y - world.boss.y]).toEqual([0, 2 * FX_SCALE]);
-    expect([gunL.x - world.boss.x, gunL.y - world.boss.y]).toEqual([-26 * FX_SCALE, -22 * FX_SCALE]);
-    expect([gunR.x - world.boss.x, gunR.y - world.boss.y]).toEqual([26 * FX_SCALE, -22 * FX_SCALE]);
+    expect([core.x - world.boss.x, core.y - world.boss.y]).toEqual([0, 6 * FX_SCALE]);
+    expect([gunL.x - world.boss.x, gunL.y - world.boss.y]).toEqual([-22 * FX_SCALE, -30 * FX_SCALE]);
+    expect([gunR.x - world.boss.x, gunR.y - world.boss.y]).toEqual([22 * FX_SCALE, -30 * FX_SCALE]);
+  });
+
+  it('Council P1-boss-entry: vertically-sliding parts (C4 gun_car, C7 wings, C9 escorts) stay locked to their hull during fly-in (never pinned at y=0) & negative phase offsets normalize cleanly', () => {
+    for (const [bossId, partId] of [
+      ['boss_c4_rail_dome', 'boss_c4_rail_dome_gun_car'],
+      ['boss_c7_bomber_trio', 'boss_c7_bomber_trio_wing_l'],
+      ['boss_c7_bomber_trio', 'boss_c7_bomber_trio_wing_r'],
+      ['boss_c9_hovercraft_trio', 'boss_c9_hovercraft_trio_escort_l'],
+      ['boss_c9_hovercraft_trio', 'boss_c9_hovercraft_trio_escort_r'],
+    ] as const) {
+      const secId = `sec_t_entry_${bossId}_${partId}` as unknown as SectorId;
+      const reg = buildRegistry({
+        sectors: [sector(secId, [{ kind: 'boss', index: 0, bossId, entryTicks: 60 }], { bossId })],
+        sectorOrder: [secId],
+      });
+      const world = makeWorld(reg, secId);
+      spawnBoss(world, bossId, reg);
+      const bossDef = reg.bosses[bossId];
+      const partDef = bossDef.parts.find((p) => p.id === partId)!;
+      const partSlot = world.pools.enemies.find((e) => e.active && e.bossPartId === partId)!;
+
+      // On tick 1 of entry (boss starts at y = -48 px), vertically-sliding parts stay above y=0 with their hull!
+      stepBossAI(world, reg);
+      expect(world.boss.y, `${bossId} boss still entering`).toBeLessThan(0);
+      expect(partSlot.y, `${bossId}/${partId} not pinned at y=0 during entry`).toBeLessThan(0);
+      // Compute exact expected Y offset at elapsedTicks === 0
+      const period = partDef.slidePeriodTicks!;
+      const phase = (((partDef.slidePhaseOffsetTicks ?? 0) % period) + period) % period;
+      const expectedDy = partDef.offsetYFx + (phase === period / 2 ? (partDef.slideOffsetYFx ?? 0) : 0);
+      expect(partSlot.y - world.boss.y, `${bossId}/${partId} exact entry relative Y`).toBe(expectedDy);
+    }
+
+    // Negative slidePhaseOffsetTicks normalizes identically to equivalent positive phase offset.
+    const baseC9 = CONTENT_REGISTRY.bosses.boss_c9_hovercraft_trio;
+    const negBoss: BossDef = {
+      ...baseC9,
+      id: 'boss_t_phase_neg' as BossId,
+      parts: baseC9.parts.map((p) =>
+        p.id === 'boss_c9_hovercraft_trio_escort_l' ? { ...p, slidePhaseOffsetTicks: -60 } : p,
+      ),
+    };
+    const equivBoss: BossDef = {
+      ...baseC9,
+      id: 'boss_t_phase_eq' as BossId,
+      parts: baseC9.parts.map((p) =>
+        p.id === 'boss_c9_hovercraft_trio_escort_l' ? { ...p, slidePhaseOffsetTicks: 180 } : p,
+      ),
+    };
+    const secNeg = 'sec_t_phase_neg' as unknown as SectorId;
+    const secEq = 'sec_t_phase_eq' as unknown as SectorId;
+    const reg = buildRegistry({
+      bosses: { [negBoss.id]: negBoss, [equivBoss.id]: equivBoss },
+      sectors: [
+        sector(secNeg, [{ kind: 'boss', index: 0, bossId: negBoss.id, entryTicks: 60 }], { bossId: negBoss.id }),
+        sector(secEq, [{ kind: 'boss', index: 0, bossId: equivBoss.id, entryTicks: 60 }], { bossId: equivBoss.id }),
+      ],
+      sectorOrder: [secNeg, secEq],
+    });
+    const wNeg = makeWorld(reg, secNeg);
+    const wEq = makeWorld(reg, secEq);
+    spawnBoss(wNeg, negBoss.id, reg);
+    spawnBoss(wEq, equivBoss.id, reg);
+    wNeg.boss.entryRemainingTicks = 0;
+    wEq.boss.entryRemainingTicks = 0;
+    wNeg.boss.y = negBoss.hoverYFx;
+    wEq.boss.y = equivBoss.hoverYFx;
+    const pNeg = wNeg.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c9_hovercraft_trio_escort_l')!;
+    const pEq = wEq.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c9_hovercraft_trio_escort_l')!;
+    for (let t = 0; t <= 240; t += 15) {
+      wNeg.boss.elapsedTicks = t;
+      wEq.boss.elapsedTicks = t;
+      stepBossAI(wNeg, reg);
+      stepBossAI(wEq, reg);
+      expect([pNeg.x, pNeg.y], `phase parity at t=${t}`).toEqual([pEq.x, pEq.y]);
+    }
   });
 
   it('P2-1: boss_armor_broken only emits when the cleared armorGroup actually guards a core part (C3 hatch / C10 quad in armorGroup 1 stay silent)', () => {

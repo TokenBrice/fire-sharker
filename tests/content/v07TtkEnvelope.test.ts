@@ -155,8 +155,8 @@ describe('v0.7 Phase 4D — emitted DPS and boss effective HP match the budgets.
     });
   });
 
-  it('Classic solo effective HP is pinned [5760, 6640, 7280, 6880, 8160, 8640, 8160, 9360, 11440] HP (raw authored pools; Phase 4B bossHpMultBps restores the monotonic ladder)', () => {
-    const expected = [5_760, 6_640, 7_280, 6_880, 8_160, 8_640, 8_160, 9_360, 11_440];
+  it('Classic solo effective HP is pinned [10080, 5664, 13440, 7040, 9280, 9600, 8160, 16640, 12240] HP (raw rebuilt boss pools; Phase 4B bossHpMultBps restores the monotonic ladder)', () => {
+    const expected = [10_080, 5_664, 13_440, 7_040, 9_280, 9_600, 8_160, 16_640, 12_240];
     CLASSIC_BOSS_IDS.forEach((bossId, i) => expect(bossSoloEffectiveHp(bossId), bossId).toBe(expected[i]));
   });
 
@@ -364,14 +364,14 @@ describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade 
     for (let i = 1; i < ladder.length; i++) expect(ladder[i]!).toBeGreaterThan(ladder[i - 1]!);
   });
 
-  it('Classic C2–C10 effective Refit boss HP climbs strictly 7_891.2 → 13_156 (classic_s1 has no end boss)', () => {
+  it('Classic C2–C10 effective Refit boss HP climbs strictly 7_902.72 → 13_096.8 (classic_s1 has no end boss)', () => {
     expect(CLASSIC_SECTORS.classic_s1.bossId).toBeNull();
     expect(CLASSIC_SECTORS.classic_s1.bossHpMultBps).toBeUndefined();
     const classic = ALL_V07_SECTOR_BOSS_CELLS.slice(6);
     expect(classic.map((s) => s.sectorId)).toEqual(CLASSIC_BOSS_SECTOR_IDS);
-    expect(classic.map((s) => s.bossHpMultBps)).toEqual([13_700, 13_000, 12_500, 14_500, 13_000, 13_000, 14_500, 13_500, 11_500]);
+    expect(classic.map((s) => s.bossHpMultBps)).toEqual([7_840, 14_500, 6_800, 14_200, 11_400, 11_700, 14_500, 7_500, 10_700]);
     const ladder = classic.map(effectiveRefitHp);
-    const expected = [7_891.2, 8_632, 9_100, 9_976, 10_608, 11_232, 11_832, 12_636, 13_156];
+    const expected = [7_902.72, 8_212.8, 9_139.2, 9_996.8, 10_579.2, 11_232, 11_832, 12_480, 13_096.8];
     ladder.forEach((hp, i) => expect(hp, classic[i]!.sectorId).toBeCloseTo(expected[i]!, 6));
     for (let i = 1; i < ladder.length; i++) expect(ladder[i]!).toBeGreaterThan(ladder[i - 1]!);
   });
@@ -402,7 +402,7 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     }
   });
 
-  it('pins the locked envelope extremes (Core 33.18–68.17 s, Classic 15.03–69.70 s)', () => {
+  it('pins the locked envelope extremes (Core 33.18–68.17 s, Classic 15.05–69.80 s)', () => {
     const extremes = (campaign: Campaign): readonly [GateCell, GateCell] => {
       const sorted = [...GATE.filter((c) => c.campaign === campaign)].sort((a, b) => a.ttkSec - b.ttkSec);
       return [sorted[0]!, sorted[sorted.length - 1]!];
@@ -411,8 +411,8 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(33.18, 2);
     expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(68.17, 2);
     const [classicMin, classicMax] = extremes('classic');
-    expect(classicMin.ttkSec, classicMin.label).toBeCloseTo(15.03, 2);
-    expect(classicMax.ttkSec, classicMax.label).toBeCloseTo(69.7, 2);
+    expect(classicMin.ttkSec, classicMin.label).toBeCloseTo(15.05, 2);
+    expect(classicMax.ttkSec, classicMax.label).toBeCloseTo(69.8, 2);
   });
 
   it('band ordering: K_peak never slower than K_min, 2P never slower than solo, T5 never faster than T0', () => {

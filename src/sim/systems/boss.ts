@@ -232,15 +232,22 @@ function partPosition(boss: BossRuntimeState, bossDef: BossDef, part: BossPartDe
   let x = boss.x + part.offsetXFx;
   let y = boss.y + part.offsetYFx;
   if (
-    part.slideOffsetXFx !== undefined &&
-    part.slideOffsetXFx !== 0 &&
     part.slidePeriodTicks !== undefined &&
-    part.slidePeriodTicks > 0
+    part.slidePeriodTicks > 0 &&
+    ((part.slideOffsetXFx !== undefined && part.slideOffsetXFx !== 0) ||
+      (part.slideOffsetYFx !== undefined && part.slideOffsetYFx !== 0))
   ) {
-    // Raised-cosine lateral oscillation: 0 at phase 0, full slideOffsetXFx at half-period, 0 at full period.
-    const angle = divTrunc((boss.elapsedTicks % part.slidePeriodTicks) * ANGLE_PERIOD, part.slidePeriodTicks) & (ANGLE_PERIOD - 1);
+    // Raised-cosine oscillation: 0 at phase 0, full slideOffset*Fx at half-period, 0 at full period.
+    const rawPhase = (boss.elapsedTicks + (part.slidePhaseOffsetTicks ?? 0)) % part.slidePeriodTicks;
+    const phaseTick = rawPhase < 0 ? rawPhase + part.slidePeriodTicks : rawPhase;
+    const angle = divTrunc(phaseTick * ANGLE_PERIOD, part.slidePeriodTicks) & (ANGLE_PERIOD - 1);
     const factorFx = divTrunc(FX_SCALE - fxCos(angle), 2);
-    x = clampInt(x + fxMul(part.slideOffsetXFx, factorFx), 0, PLAYFIELD_W_FX);
+    if (part.slideOffsetXFx !== undefined && part.slideOffsetXFx !== 0) {
+      x = clampInt(x + fxMul(part.slideOffsetXFx, factorFx), 0, PLAYFIELD_W_FX);
+    }
+    if (part.slideOffsetYFx !== undefined && part.slideOffsetYFx !== 0) {
+      y += fxMul(part.slideOffsetYFx, factorFx);
+    }
   }
   const motion = activeBossMotion(boss, bossDef);
   if (motion.kind === 'twin_orbit' && motion.separationFx > 0) {

@@ -32,10 +32,10 @@ const TESTS_DIR = path.join(ROOT, 'tests');
 const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
 
 /**
- * Golden Re-Freeze #2: the balance-locked v0.7 `CONTENT_HASH` (Phase 4D, `v07/p4-balance`: Core/Classic
- * `bossHpMultBps` + recast Threat Ranks 0–5). Re-Freeze #1 was `3_719_429_459`.
+ * Golden Re-Freeze #2 (re-pinned after integrating main's 9 rebuilt Classic bosses @ `492cd84`):
+ * the balance-locked v0.7 `CONTENT_HASH`. Prior pins: Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
  */
-const CONTENT_HASH_V07_REFREEZE_2 = 1_256_488_682;
+const CONTENT_HASH_V07_REFREEZE_2 = 1_956_325_531;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */

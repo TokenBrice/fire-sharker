@@ -1,6 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  CLASSIC_FM_HEADROOM,
   CLASSIC_PSG_DEFAULT_DIVIDER,
+  CLASSIC_PSG_DEFAULT_GAIN,
   FmSynthCore,
   LFSR_SEED,
   PSG_CLOCK,
@@ -1056,6 +1061,67 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
       expect(resumedAttacks.length, `${newScale}x tick-10 attack plays on resume`).toBe(1);
       expect(resumedAttacks[0]!.note).toBeCloseTo(74, 2);
       expect(resumedAttacks[0]!.time).toBeCloseTo(now + 0.05, 6);
+    }
+  });
+
+  it('bundles all 7 Sega Genesis Fire Shark Classic OST .ogg files in public/audio/classic/ with valid OggS headers and compact total size', () => {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+    const classicDir = path.join(repoRoot, 'public', 'audio', 'classic');
+    const expectedFiles = [
+      'bgm_classic_s1.ogg',
+      'bgm_classic_s2.ogg',
+      'bgm_classic_s3.ogg',
+      'bgm_classic_s4.ogg',
+      'bgm_classic_s5.ogg',
+      'bgm_classic_victory.ogg',
+      'bgm_classic_gameover.ogg',
+    ] as const;
+
+    let totalBytes = 0;
+    for (const file of expectedFiles) {
+      const fullPath = path.join(classicDir, file);
+      expect(fs.existsSync(fullPath), `${file} exists`).toBe(true);
+      const stat = fs.statSync(fullPath);
+      expect(stat.size, `${file} non-empty (> 64 KiB)`).toBeGreaterThan(64 * 1024);
+      totalBytes += stat.size;
+      const fd = fs.openSync(fullPath, 'r');
+      try {
+        const header = Buffer.alloc(4);
+        fs.readSync(fd, header, 0, 4, 0);
+        expect(header.toString('ascii'), `${file} OggS magic header`).toBe('OggS');
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+    // Compact browser-friendly footprint (<= 16 MiB total across all 7 stereo 44.1 kHz Ogg Vorbis tracks).
+    expect(totalBytes).toBeLessThanOrEqual(16 * 1024 * 1024);
+  });
+
+  it('FM fallback headroom: all 7 Classic YM2612+PSG tracks render with generous headroom (peak <= 0.72 / -2.8 dBFS, zero saturation)', () => {
+    expect(CLASSIC_FM_HEADROOM).toBeGreaterThan(0);
+    expect(CLASSIC_FM_HEADROOM).toBeLessThan(1);
+    expect(CLASSIC_PSG_DEFAULT_GAIN).toBeGreaterThan(0);
+    expect(CLASSIC_PSG_DEFAULT_GAIN).toBeLessThan(0.42);
+
+    const allClassic: readonly FmStreamTrackDef[] = [
+      BGM_CLASSIC_S1,
+      BGM_CLASSIC_S2,
+      BGM_CLASSIC_S3,
+      BGM_CLASSIC_S4,
+      BGM_CLASSIC_S5,
+      BGM_CLASSIC_VICTORY,
+      BGM_CLASSIC_GAMEOVER,
+    ];
+
+    for (const track of allClassic) {
+      const renderSeconds = Math.min(12, track.loopEndTick / track.tickRateHz);
+      const r = renderStreamTrack(track, renderSeconds);
+      for (const [chName, buf] of [['L', r.L], ['R', r.R]] as const) {
+        const s = bufferStats(buf);
+        expect(s.finite, `${track.id}.${chName} finite`).toBe(true);
+        expect(s.peak, `${track.id}.${chName} peak <= 0.72 (-2.8 dBFS)`).toBeLessThanOrEqual(0.72);
+        expect(s.rms, `${track.id}.${chName} audible RMS > 0.02`).toBeGreaterThan(0.02);
+      }
     }
   });
 });
