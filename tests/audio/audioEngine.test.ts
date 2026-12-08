@@ -1887,6 +1887,23 @@ describe('AudioEngine v1.0 — LRU-2 .ogg Streaming, 20ms Fade, Zero Speculative
       expect(sources).toHaveLength(4);
       expect(sources[3]!.startArgs).toEqual([[0, 19.25]]);
 
+      // 3b. Council P1 regression: switching tracks while blurred MUST start the newly requested track cleanly once on focus!
+      rawCtx.currentTime = 155.0;
+      await engine.suspendForBlur();
+      const sourcesBeforeBlurSwitch = sources.length;
+      engine.playMusic('bgm_classic_s2'); // requested while suspended/blurred
+      await flushMicrotasks();
+      expect(sources.length).toBe(sourcesBeforeBlurSwitch); // stays silent while blurred
+      rawCtx.currentTime = 160.0;
+      await engine.resumeFromBlur();
+      await flushMicrotasks();
+      expect(sources.length).toBe(sourcesBeforeBlurSwitch + 1); // bgm_classic_s2 started EXACTLY once!
+      expect(engine.sequencer.currentTrack).toBe('bgm_classic_s2');
+      expect(engine.sequencer.state).toBe('playing');
+      expect(engine.sequencer.isStreaming).toBe(true);
+      expect(sources[sources.length - 1]!.startArgs).toEqual([[undefined, undefined]]);
+      expect(sources[sources.length - 1]!.playbackRate.value).toBe(1);
+
       // 4. Clean automatic FM fallback on fetch 404 with ZERO noisy console.warn in Vitest!
       engine.playMusic('bgm_classic_s3');
       await flushMicrotasks();

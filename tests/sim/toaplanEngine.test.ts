@@ -2636,6 +2636,81 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     expect([gunR.x - world.boss.x, gunR.y - world.boss.y]).toEqual([22 * FX_SCALE, -30 * FX_SCALE]);
   });
 
+  it('Council P1-boss-entry: vertically-sliding parts (C4 gun_car, C7 wings, C9 escorts) stay locked to their hull during fly-in (never pinned at y=0) & negative phase offsets normalize cleanly', () => {
+    for (const [bossId, partId] of [
+      ['boss_c4_rail_dome', 'boss_c4_rail_dome_gun_car'],
+      ['boss_c7_bomber_trio', 'boss_c7_bomber_trio_wing_l'],
+      ['boss_c7_bomber_trio', 'boss_c7_bomber_trio_wing_r'],
+      ['boss_c9_hovercraft_trio', 'boss_c9_hovercraft_trio_escort_l'],
+      ['boss_c9_hovercraft_trio', 'boss_c9_hovercraft_trio_escort_r'],
+    ] as const) {
+      const secId = `sec_t_entry_${bossId}_${partId}` as unknown as SectorId;
+      const reg = buildRegistry({
+        sectors: [sector(secId, [{ kind: 'boss', index: 0, bossId, entryTicks: 60 }], { bossId })],
+        sectorOrder: [secId],
+      });
+      const world = makeWorld(reg, secId);
+      spawnBoss(world, bossId, reg);
+      const bossDef = reg.bosses[bossId];
+      const partDef = bossDef.parts.find((p) => p.id === partId)!;
+      const partSlot = world.pools.enemies.find((e) => e.active && e.bossPartId === partId)!;
+
+      // On tick 1 of entry (boss starts at y = -48 px), vertically-sliding parts stay above y=0 with their hull!
+      stepBossAI(world, reg);
+      expect(world.boss.y, `${bossId} boss still entering`).toBeLessThan(0);
+      expect(partSlot.y, `${bossId}/${partId} not pinned at y=0 during entry`).toBeLessThan(0);
+      // Compute exact expected Y offset at elapsedTicks === 0
+      const period = partDef.slidePeriodTicks!;
+      const phase = (((partDef.slidePhaseOffsetTicks ?? 0) % period) + period) % period;
+      const expectedDy = partDef.offsetYFx + (phase === period / 2 ? (partDef.slideOffsetYFx ?? 0) : 0);
+      expect(partSlot.y - world.boss.y, `${bossId}/${partId} exact entry relative Y`).toBe(expectedDy);
+    }
+
+    // Negative slidePhaseOffsetTicks normalizes identically to equivalent positive phase offset.
+    const baseC9 = CONTENT_REGISTRY.bosses.boss_c9_hovercraft_trio;
+    const negBoss: BossDef = {
+      ...baseC9,
+      id: 'boss_t_phase_neg' as BossId,
+      parts: baseC9.parts.map((p) =>
+        p.id === 'boss_c9_hovercraft_trio_escort_l' ? { ...p, slidePhaseOffsetTicks: -60 } : p,
+      ),
+    };
+    const equivBoss: BossDef = {
+      ...baseC9,
+      id: 'boss_t_phase_eq' as BossId,
+      parts: baseC9.parts.map((p) =>
+        p.id === 'boss_c9_hovercraft_trio_escort_l' ? { ...p, slidePhaseOffsetTicks: 180 } : p,
+      ),
+    };
+    const secNeg = 'sec_t_phase_neg' as unknown as SectorId;
+    const secEq = 'sec_t_phase_eq' as unknown as SectorId;
+    const reg = buildRegistry({
+      bosses: { [negBoss.id]: negBoss, [equivBoss.id]: equivBoss },
+      sectors: [
+        sector(secNeg, [{ kind: 'boss', index: 0, bossId: negBoss.id, entryTicks: 60 }], { bossId: negBoss.id }),
+        sector(secEq, [{ kind: 'boss', index: 0, bossId: equivBoss.id, entryTicks: 60 }], { bossId: equivBoss.id }),
+      ],
+      sectorOrder: [secNeg, secEq],
+    });
+    const wNeg = makeWorld(reg, secNeg);
+    const wEq = makeWorld(reg, secEq);
+    spawnBoss(wNeg, negBoss.id, reg);
+    spawnBoss(wEq, equivBoss.id, reg);
+    wNeg.boss.entryRemainingTicks = 0;
+    wEq.boss.entryRemainingTicks = 0;
+    wNeg.boss.y = negBoss.hoverYFx;
+    wEq.boss.y = equivBoss.hoverYFx;
+    const pNeg = wNeg.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c9_hovercraft_trio_escort_l')!;
+    const pEq = wEq.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_c9_hovercraft_trio_escort_l')!;
+    for (let t = 0; t <= 240; t += 15) {
+      wNeg.boss.elapsedTicks = t;
+      wEq.boss.elapsedTicks = t;
+      stepBossAI(wNeg, reg);
+      stepBossAI(wEq, reg);
+      expect([pNeg.x, pNeg.y], `phase parity at t=${t}`).toEqual([pEq.x, pEq.y]);
+    }
+  });
+
   it('P2-1: boss_armor_broken only emits when the cleared armorGroup actually guards a core part (C3 hatch / C10 quad in armorGroup 1 stay silent)', () => {
     for (const [bossId, group1PartId] of [
       ['boss_c3_battleship', 'boss_c3_battleship_hatch'],

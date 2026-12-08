@@ -3727,7 +3727,16 @@ export class PixiRenderer {
             if (anim.partId && (wreck.ageTicks >= 18 || wreck.wreckedPartIds.has(anim.partId))) continue;
             const frameId = anim.frames[0]!;
             if (!atlas.has(frameId)) continue;
-            const s = this.place(pool, atlas, frameId, wx + anim.offsetX, wy + anim.offsetY);
+            let baseX = wx;
+            let baseY = wy;
+            if (anim.partId) {
+              const boundSpec = spec.parts.find((p) => p.partId === anim.partId);
+              if (boundSpec) {
+                baseX += boundSpec.offsetX;
+                baseY += boundSpec.offsetY;
+              }
+            }
+            const s = this.place(pool, atlas, frameId, baseX + anim.offsetX, baseY + anim.offsetY);
             if (anim.mirrorX) s.scale.x = -s.scale.x;
             s.tint = wreckTint;
           }

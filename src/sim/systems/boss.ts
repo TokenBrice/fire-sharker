@@ -206,14 +206,15 @@ function partPosition(boss: BossRuntimeState, bossDef: BossDef, part: BossPartDe
       (part.slideOffsetYFx !== undefined && part.slideOffsetYFx !== 0))
   ) {
     // Raised-cosine oscillation: 0 at phase 0, full slideOffset*Fx at half-period, 0 at full period.
-    const phaseTick = (boss.elapsedTicks + (part.slidePhaseOffsetTicks ?? 0)) % part.slidePeriodTicks;
+    const rawPhase = (boss.elapsedTicks + (part.slidePhaseOffsetTicks ?? 0)) % part.slidePeriodTicks;
+    const phaseTick = rawPhase < 0 ? rawPhase + part.slidePeriodTicks : rawPhase;
     const angle = divTrunc(phaseTick * ANGLE_PERIOD, part.slidePeriodTicks) & (ANGLE_PERIOD - 1);
     const factorFx = divTrunc(FX_SCALE - fxCos(angle), 2);
     if (part.slideOffsetXFx !== undefined && part.slideOffsetXFx !== 0) {
       x = clampInt(x + fxMul(part.slideOffsetXFx, factorFx), 0, PLAYFIELD_W_FX);
     }
     if (part.slideOffsetYFx !== undefined && part.slideOffsetYFx !== 0) {
-      y = clampInt(y + fxMul(part.slideOffsetYFx, factorFx), 0, PLAYFIELD_H_FX);
+      y += fxMul(part.slideOffsetYFx, factorFx);
     }
   }
   const motion = activeBossMotion(boss, bossDef);

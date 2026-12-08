@@ -382,10 +382,14 @@ export class AudioEngine {
     const ctx = this.ctx;
     if (ctx && this.unlocked && ctx.state !== 'running') await ctx.resume().catch(() => undefined);
     if (this.blurred || this.userMusicPaused) return; // re-blurred while resuming or explicitly paused
-    if (this.sequencer.state === 'paused') {
+    if (this.sequencer.state === 'paused' && this.sequencer.currentTrack === this.desiredTrack) {
       this.sequencer.resume();
       if (this.sequencer.isStreaming) this.resumeStream();
     } else {
+      if (this.sequencer.state === 'paused') {
+        this.clearStreamState();
+        this.sequencer.stop();
+      }
       this.startDesiredMusic();
     }
   }
@@ -468,10 +472,14 @@ export class AudioEngine {
   resumeMusic(): void {
     this.userMusicPaused = false;
     if (this.blurred) return;
-    if (this.sequencer.state === 'paused') {
+    if (this.sequencer.state === 'paused' && this.sequencer.currentTrack === this.desiredTrack) {
       this.sequencer.resume();
       if (this.sequencer.isStreaming) this.resumeStream();
     } else {
+      if (this.sequencer.state === 'paused') {
+        this.clearStreamState();
+        this.sequencer.stop();
+      }
       this.startDesiredMusic();
     }
   }
