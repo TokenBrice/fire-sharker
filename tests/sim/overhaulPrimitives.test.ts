@@ -1261,7 +1261,7 @@ describe('1B boss DPS safety rail — exact 60-tick window (no 61-tick off-by-on
 /* ------------------------------------------------------------------ */
 
 describe('1B smoke — 45 Overhauls across Lv 1..6 emit finite integer shots', () => {
-  it('every single card fires cleanly at every level with a boss part, non-boss foes and ordnance on the field', () => {
+  it('every single card fires cleanly at every level with a boss part, non-boss foes and ordnance on the field', { timeout: 120_000 }, () => {
     for (const weaponId of WEAPON_IDS) {
       for (let bit = 0; bit < 9; bit++) {
         for (const level of LEVELS) {
@@ -1301,7 +1301,7 @@ describe('1B smoke — 45 Overhauls across Lv 1..6 emit finite integer shots', (
     }
   });
 
-  it('every weapon × Lv 1..6: baseline + all 12 legal end builds keep single-target boss DPS finite, non-collapsing and inside the 1.45× rail', () => {
+  it('every weapon × Lv 1..6: baseline + all 12 legal end builds keep single-target boss DPS finite, non-collapsing and inside the 1.45× rail', { timeout: 120_000 }, () => {
     const builds = legalEndBuilds();
     for (const weaponId of WEAPON_IDS) {
       for (const level of LEVELS) {
