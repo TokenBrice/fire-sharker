@@ -8,7 +8,9 @@
  *   LANCE     I Jet Lance (50% cone, 1.25× speed, +1 pierce) → II Plasma Bolt (every 4th volley: long orb
  *             bursting at 290 px into a 7-plume ring) → III Sunspear (full-screen piercing center jet, −1 pair).
  */
-import { absInt, divTrunc, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import type { WeaponTierDef } from '@content/types';
+import { BPS_ONE, PLAYFIELD_H_FX } from '@sim/constants';
+import { absInt, divTrunc, fanOffset, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import type { EnemySlot } from '@sim/state/pools';
 import {
   FUSE_MODE,
@@ -17,19 +19,24 @@ import {
   ownedRank,
   resetOverhaulVolley,
   VOLLEY_FLAG,
+  type BossHitGeometry,
   type OverhaulVolleyState,
   type V07FireParams,
   type V07PilotWeaponView,
   type V07ShotEmitterContext,
   type V07ShotSlotView,
+  type V07WeaponTables,
   type WeaponBehaviorHandler,
 } from './behavior';
 import {
   ANCHOR_PULSE_DAMAGE_BPS,
   SHARD_DAMAGE_BPS,
   SPLASH_DAMAGE_BPS,
+  SUNSPEAR_DROP_MIN_LEVEL,
   emitTierVolley,
   ensureOrbiters,
+  laneCenterReachFx,
+  laneHitsTarget,
   normalizedBonusDamageSub,
   plantOrRefreshAnchor,
   spawnRadialShards,
@@ -49,8 +56,10 @@ const PLASMA_ORB_BPS = 2_500;
 /** Plasma Bolt burst distance (290 px) — deliberately past every tier range cap. */
 const PLASMA_ORB_RANGE_FX = 74_240;
 const PLASMA_ORB_RADIUS_FX = 1_024;
-/** Every-Nth volley for Plasma Bolt / Sunspear. */
+/** Default every-Nth volley for Plasma Bolt / Sunspear (card `everyNth`). */
 const LANCE_SPECIAL_EVERY_NTH = 4;
+/** Plasma Bolt orb launch speed (8 px/t) before the Jet Lance speed bonus. */
+const PLASMA_ORB_SPEED_FX = 2_048;
 /** Cinder Burst ring shard speed (6 px/t). */
 const CINDER_SHARD_SPEED_FX = 1_536;
 /** Thermal Aegis cutters persist 10 s and are topped up every volley. */
@@ -62,6 +71,33 @@ const AEGIS_BURN_TICKS = 90;
 
 function flameParams(ctx: V07ShotEmitterContext, family: number, rank: number) {
   return cardParams(ctx.tables, 'wpn_flame', family, rank);
+}
+
+function lanceParams(tables: V07WeaponTables, rank: number) {
+  return cardParams(tables, 'wpn_flame', FAMILY_LANCE, rank);
+}
+
+function lanceEveryNth(tables: V07WeaponTables, rank: number): number {
+  return rank >= 2 ? maxInt(1, lanceParams(tables, rank).everyNth ?? LANCE_SPECIAL_EVERY_NTH) : LANCE_SPECIAL_EVERY_NTH;
+}
+
+function tierTotalSub(tierDef: WeaponTierDef): number {
+  let total = 0;
+  for (const em of tierDef.emitters) total += em.damageSub * em.count;
+  return total;
+}
+
+/** Emitter index range Sunspear drops on its special volley (mirrors `emitTierVolley`), as a bit mask. */
+function sunspearSkipMask(tierDef: WeaponTierDef, pairs: number): number {
+  let skipMask = 0;
+  let dropped = 0;
+  for (let i = tierDef.emitters.length - 1; i >= 0 && dropped < pairs; i--) {
+    if (tierDef.emitters[i]!.count >= 2) {
+      skipMask |= 1 << i;
+      dropped += 1;
+    }
+  }
+  return skipMask;
 }
 
 /** Ignites every non-boss enemy inside `radiusFx` (air + ground; burn never DoTs boss parts). */
@@ -90,7 +126,7 @@ function onAegisCutterHit(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, _sh
 
 function spawnPlasmaOrb(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, params: V07FireParams, volley: OverhaulVolleyState): void {
   const prm = flameParams(ctx, FAMILY_LANCE, 2);
-  const speedFx = scaleBps(2_048, volley.speedBps);
+  const speedFx = scaleBps(PLASMA_ORB_SPEED_FX, volley.speedBps);
   const maxAgeTicks = maxInt(1, divTrunc(PLASMA_ORB_RANGE_FX, maxInt(1, speedFx)));
   const orb = spawnShotAt(ctx, p, p.x, p.y, 768, speedFx, PLASMA_ORB_RADIUS_FX, normalizedBonusDamageSub(volley, PLASMA_ORB_BPS), params.extraPierce + volley.extraPierce, maxAgeTicks, PLASMA_ORB_RANGE_FX);
   if (orb === null) return;
@@ -119,12 +155,13 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
     volley.rank2 = ownedRank(mask, FAMILY_LANCE);
     if (volley.rank1 >= 1) volley.ordnanceBreaker = true;
     if (volley.rank2 >= 1) {
-      volley.coneBps = 5_000;
-      volley.speedBps = 12_500;
-      volley.extraPierce += 1;
+      const prm = lanceParams(_tables, volley.rank2);
+      volley.coneBps = prm.coneBps ?? BPS_ONE;
+      volley.speedBps = prm.speedBps ?? BPS_ONE;
+      volley.extraPierce += prm.pierceBonus ?? 0;
     }
-    if (volley.rank2 >= 2 && volley.volleyOrdinal % LANCE_SPECIAL_EVERY_NTH === 0) volley.flags |= VOLLEY_FLAG.SPECIAL;
-    if (volley.rank2 >= 3) volley.nozzlePairDelta = -1;
+    if (volley.rank2 >= 2 && volley.volleyOrdinal % lanceEveryNth(_tables, volley.rank2) === 0) volley.flags |= VOLLEY_FLAG.SPECIAL;
+    if (volley.rank2 >= 3) volley.nozzlePairDelta = lanceParams(_tables, 3).nozzlePairDelta ?? -1;
   },
 
   fire(ctx, p, tierDef, params, volley) {
@@ -223,6 +260,46 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
 
   stepOrbiters(ctx, p) {
     syncOrStepPilotOrbiters(ctx, p, onAegisCutterHit);
+  },
+
+  bossVolleyExpectation(tables, tierDef, level, mask, geo: BossHitGeometry) {
+    // NAPALM pools / anchors, BACKDRAFT shards / cutters and Plasma plumes are non-boss; boss geometry =
+    // the nozzle fan (Jet Lance cone), Sunspear's special volley (full-screen center jet, Lv 4+ outer-pair
+    // trade) and the Plasma Bolt orb, averaged over the every-Nth special cycle.
+    const rankLance = ownedRank(mask, FAMILY_LANCE);
+    const cone = rankLance >= 1 ? (lanceParams(tables, rankLance).coneBps ?? BPS_ONE) : BPS_ONE;
+    const speedBps = rankLance >= 1 ? (lanceParams(tables, rankLance).speedBps ?? BPS_ONE) : BPS_ONE;
+    const cap = tierDef.hardRangeCapFx ?? tables.weapons.wpn_flame.hardRangeCapFx ?? 0;
+    const nth = lanceEveryNth(tables, rankLance);
+    const specialW = rankLance >= 2 ? divTrunc(BPS_ONE, nth) : 0;
+    const normalW = BPS_ONE - specialW;
+    const sunspear = rankLance >= 3;
+    const skipMask = sunspear && level >= SUNSPEAR_DROP_MIN_LEVEL ? sunspearSkipMask(tierDef, -(lanceParams(tables, 3).nozzlePairDelta ?? -1)) : 0;
+    let e = 0;
+    for (let emIdx = 0; emIdx < tierDef.emitters.length; emIdx++) {
+      const em = tierDef.emitters[emIdx]!;
+      const spreadAng = scaleBps(em.spreadAng, cone);
+      const speedFx = scaleBps(em.speedFx, speedBps);
+      const reach = laneCenterReachFx(em.rangeFx, speedFx, cap, em.hitboxRadiusFx);
+      const isSpecialCore = sunspear && emIdx === 0 && em.count === 1 && em.spreadAng === 0;
+      const x0 = geo.cx + (em.offsetXFx ?? 0);
+      for (let i = 0; i < em.count; i++) {
+        const ang = (768 + fanOffset(spreadAng, em.count, i)) & 1023;
+        const hitNormal = laneHitsTarget(x0, geo.cy, ang, em.hitboxRadiusFx, reach, geo);
+        let w = hitNormal ? normalW : 0;
+        if (specialW > 0 && (skipMask & (1 << emIdx)) === 0) {
+          // The Sunspear jet escapes the hard range cap and flies the full playfield height.
+          const hitSpecial = isSpecialCore ? laneHitsTarget(x0, geo.cy, ang, em.hitboxRadiusFx, laneCenterReachFx(PLAYFIELD_H_FX, speedFx, 0, em.hitboxRadiusFx), geo) : hitNormal;
+          if (hitSpecial) w += specialW;
+        }
+        e += em.damageSub * w;
+      }
+    }
+    const orbReach = laneCenterReachFx(PLASMA_ORB_RANGE_FX, scaleBps(PLASMA_ORB_SPEED_FX, speedBps), 0, PLASMA_ORB_RADIUS_FX);
+    if (rankLance >= 2 && laneHitsTarget(geo.cx, geo.cy, 768, PLASMA_ORB_RADIUS_FX, orbReach, geo)) {
+      e += scaleBps(tierTotalSub(tierDef), PLASMA_ORB_BPS) * specialW;
+    }
+    return e;
   },
 };
 

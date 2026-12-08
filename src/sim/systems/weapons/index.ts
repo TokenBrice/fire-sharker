@@ -46,6 +46,7 @@ export {
 } from './behavior';
 export type {
   AnchorStateKind,
+  BossHitGeometry,
   FuseModeKind,
   FusePayloadKind,
   OverhaulVolleyState,
@@ -66,6 +67,8 @@ export {
   BOSS_DPS_WINDOW_TICKS,
   ORBIT_HIT_DAMAGE_BPS,
   OVERHAUL_BOSS_BUDGET_BPS,
+  OVERHAUL_BOSS_DPS_CEILING_BPS,
+  SEEKER_BOSS_DPS_CEILING_BPS,
   SEEKER_BASE_TURN_ANG,
   SHARD_DAMAGE_BPS,
   SHARD_MAX_AGE_TICKS,
@@ -82,11 +85,15 @@ export {
   countPilotOrbiters,
   emitTierVolley,
   ensureOrbiters,
+  fanVolleyExpectation,
   flamerSweepOffsetAng,
   getOverhaulContext,
   initV07ShotFields,
   isShotActivated,
+  laneHitsTarget,
   normalizedBonusDamageSub,
+  overhaulBossHitScaleBps,
+  overhaulBossTargetBps,
   plantOrRefreshAnchor,
   pushHitUidRing,
   shotIgnoresFalloff,
@@ -94,10 +101,13 @@ export {
   spawnRadialShards,
   spawnShardFan,
   spawnShotAt,
+  seekerCoastTicks,
+  seekerTurnRateAng,
   spawnSplitChildren,
   stepFuseShot,
   stepPilotOverhaulShots,
   stepPlantedAnchor,
+  sweepLaneHitBps,
   syncOrStepPilotOrbiters,
   tagAnchorOnRangeEnd,
   tagFuse,
@@ -106,5 +116,5 @@ export {
 export { BEAM_BEHAVIOR } from './beam';
 export { FLAME_BEHAVIOR, cinderBurstRingAt } from './flame';
 export { FLAMER_BEHAVIOR } from './flamer';
-export { SEEKER_BEHAVIOR, seekerInstantRelock } from './seeker';
+export { SEEKER_BEHAVIOR, seekerInstantRelock, seekerSteerSpeedFx, seekerTerminalSnapAng } from './seeker';
 export { SPREAD_BEHAVIOR } from './spread';

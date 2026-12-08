@@ -10,20 +10,43 @@
  *   SALVO   I High-Agility Salvo (staggered burst, +8 Ang/t, 5t coast) → II Ripple Overclock (+6% cadence via
  *           `cadenceAccumBps`) → III Wasp Escort Ring (+12% cadence + 24 px N3 orbit drones, cap 6).
  */
-import { divTrunc, fxAtan2, fxCos, fxMul, fxSin, maxInt, scaleBps } from '@sim/math/fixed';
+import type { WeaponTierDef } from '@content/types';
+import {
+  BPS_ONE,
+  PLAYFIELD_H_FX,
+  PLAYFIELD_W_FX,
+  SEEKER_ACQUIRE_MARGIN_FX,
+  SEEKER_MIN_ACQUIRE_Y_FX,
+} from '@sim/constants';
+import {
+  absInt,
+  clampInt,
+  divTrunc,
+  fanOffset,
+  fxAtan2,
+  fxCos,
+  fxMul,
+  fxSegmentHitsCircle,
+  fxSin,
+  intSqrt,
+  maxInt,
+  minInt,
+  scaleBps,
+} from '@sim/math/fixed';
 import {
   FUSE_MODE,
   FUSE_PAYLOAD,
   ownedRank,
-  SEEKER_LAUNCH_COAST_TICKS,
   SHOT_BEHAVIOR,
   cardBossDpsDeltaBps,
   cardParams,
   resetOverhaulVolley,
+  type BossHitGeometry,
   type OverhaulVolleyState,
   type V07PilotWeaponView,
   type V07ShotEmitterContext,
   type V07ShotSlotView,
+  type V07WeaponTables,
   type WeaponBehaviorHandler,
 } from './behavior';
 import {
@@ -32,7 +55,11 @@ import {
   emitTierVolley,
   ensureOrbiters,
   normalizedBonusDamageSub,
+  SALVO_STAGGER_Y_FX,
+  SEEKER_WING_POD_OFFSET_X_FX,
   plantOrRefreshAnchor,
+  seekerCoastTicks,
+  seekerTurnRateAng,
   spawnShotAt,
   spawnSplitChildren,
   syncOrStepPilotOrbiters,
@@ -56,9 +83,9 @@ const ECHO_REBOUND_SPEED_FX = 1_920;
 const ECHO_REBOUND_MAX_AGE_TICKS = 48;
 const ECHO_REBOUND_TURN_ANG = 22;
 const ECHO_REBOUND_RETARGET_TICKS = 4;
-/** Ripple Overclock / Wasp Escort Ring cadence bonuses. */
-const RIPPLE_CADENCE_BPS = 600;
-const ESCORT_CADENCE_BPS = 1_200;
+/** Default Salvo steering / coast / cadence values (card `turnRateBonusAng` / `coastTicks` / `cadenceBonusBps`). */
+const SALVO_TURN_BONUS_ANG = 8;
+const SALVO_COAST_TICKS = 5;
 /** Wasp Escort Ring drones persist 10 s and are topped up every volley. */
 const ESCORT_DRONE_LIFETIME_TICKS = 600;
 const ESCORT_DRONE_KIND = 0;
@@ -66,8 +93,163 @@ const ESCORT_DRONE_KIND = 0;
 const BREACH_ARMOR_PEN_BPS = 2_500;
 const ANGLE_UP = 768;
 
+/**
+ * Ghost-flight mirror of the live homing step (`enemies.ts` `stepHomingAndRicochetShots` + `stepPlayerShots`):
+ * 4-tick retarget cadence, +12 Ang/t terminal snap from age 16, 64 px homing cull margin.
+ */
+const GHOST_RETARGET_TICKS = 4;
+const GHOST_CULL_MARGIN_FX = 16_384;
+/** Terminal snap: +12 Ang/t steering once a missile is 16t old (bare tier). */
+const SEEKER_TERMINAL_SNAP_AGE = 16;
+const SEEKER_TERMINAL_SNAP_TURN_ANG = 12;
+
+/**
+ * Speed a homing shot keeps while steering. The bare tier (`mask = 0`) keeps the frozen v0.6 rule
+ * (`max(|vx|, |vy|)`, which bleeds speed on diagonal headings and can stall a missile just short of a close
+ * target); Overhaul homing shots preserve their true velocity magnitude so they never stall.
+ */
+export function seekerSteerSpeedFx(mask: number, vx: number, vy: number): number {
+  if (mask === 0) return maxInt(absInt(vx), absInt(vy));
+  return intSqrt(vx * vx + vy * vy);
+}
+
+/**
+ * Terminal snap steering bonus (Angle1024/t) at `ageTicks`. Bare-tier missiles (`mask = 0`) keep the flat +12 from
+ * age 16. Overhaul tier missiles tighten their close-range lock instead: the snap escalates by +12 every 16 ticks
+ * of flight, so a missile can never settle into an endless orbit around a small or close target (the boss
+ * calibration's ghost flight mirrors this exactly, so the better tracking never inflates boss DPS).
+ */
+export function seekerTerminalSnapAng(mask: number, ageTicks: number): number {
+  if (ageTicks < SEEKER_TERMINAL_SNAP_AGE) return 0;
+  if (mask === 0) return SEEKER_TERMINAL_SNAP_TURN_ANG;
+  return SEEKER_TERMINAL_SNAP_TURN_ANG * divTrunc(ageTicks, SEEKER_TERMINAL_SNAP_AGE);
+}
+
+/** Kinematic plan of a seeker volley resolved straight from the mask (mirrors `planVolley`). */
+interface SeekerKinematics {
+  speedBps: number;
+  turnRateBonusAng: number;
+  coastTicks: number;
+  cadenceBonusBps: number;
+}
+
+const GHOST_PLAN: OverhaulVolleyState = {
+  coneBps: BPS_ONE, speedBps: BPS_ONE, extraPierce: 0, ordnanceBreaker: false, armorPenBps: 0, wallBounces: 0,
+  nozzlePairDelta: 0, cadenceBonusBps: 0, tierTotalDmgSub: 0, volleyOrdinal: 0, flags: 0, sweepPeriodTicks: 0,
+  sweepArcBonusAng: 0, coastTicks: 0, turnRateBonusAng: 0, rank0: 0, rank1: 0, rank2: 0, microsPerVolley: 0, microCounter: 0,
+};
+
+function resolveSeekerKinematics(tables: V07WeaponTables, mask: number, out: SeekerKinematics): void {
+  const rankBreach = ownedRank(mask, FAMILY_BREACH);
+  const rankSalvo = ownedRank(mask, FAMILY_SALVO);
+  out.speedBps = rankBreach >= 2 ? (cardParams(tables, 'wpn_seeker', FAMILY_BREACH, rankBreach).speedBps ?? BPS_ONE) : BPS_ONE;
+  if (rankSalvo >= 1) {
+    const prm = cardParams(tables, 'wpn_seeker', FAMILY_SALVO, rankSalvo);
+    out.turnRateBonusAng = prm.turnRateBonusAng ?? SALVO_TURN_BONUS_ANG;
+    out.coastTicks = prm.coastTicks ?? SALVO_COAST_TICKS;
+  } else {
+    out.turnRateBonusAng = 0;
+    out.coastTicks = 0;
+  }
+  out.cadenceBonusBps = salvoCadenceBps(tables, rankSalvo);
+}
+
+const GHOST_KIN: SeekerKinematics = { speedBps: BPS_ONE, turnRateBonusAng: 0, coastTicks: 0, cadenceBonusBps: 0 };
+
+/** On-screen acquisition window of the live seeker (`isEligibleSeekerTarget`) for a static boss part. */
+function ghostLockable(geo: BossHitGeometry): boolean {
+  return (
+    geo.ty >= SEEKER_MIN_ACQUIRE_Y_FX &&
+    geo.tx >= SEEKER_ACQUIRE_MARGIN_FX &&
+    geo.tx <= PLAYFIELD_W_FX - SEEKER_ACQUIRE_MARGIN_FX &&
+    geo.ty <= PLAYFIELD_H_FX - SEEKER_ACQUIRE_MARGIN_FX
+  );
+}
+
+/**
+ * Flies one missile through the exact live tick order (homing step → move / cull → swept-segment collision)
+ * against the static target in `geo`; returns true when it lands before its fuel runs out.
+ */
+function seekerGhostHits(
+  x0: number,
+  y0: number,
+  angleAng: number,
+  speedFx: number,
+  radiusFx: number,
+  maxAgeTicks: number,
+  coastTicks: number,
+  turnRateAng: number,
+  mask: number,
+  lockable: boolean,
+  geo: BossHitGeometry,
+): boolean {
+  let x = x0;
+  let y = y0;
+  let ang = angleAng & 1023;
+  let vx = fxMul(fxCos(ang), speedFx);
+  let vy = fxMul(fxSin(ang), speedFx);
+  let timer = coastTicks;
+  let locked = false;
+  const r = radiusFx + geo.tr;
+  for (let age = 0; age <= maxAgeTicks; age++) {
+    if (timer > 0) timer -= 1;
+    if (timer <= 0) {
+      timer = GHOST_RETARGET_TICKS;
+      if (lockable) locked = true;
+    }
+    if (locked) {
+      const desired = fxAtan2(geo.ty - y, geo.tx - x) & 1023;
+      let diff = (desired - ang) & 1023;
+      if (diff >= 512) diff -= 1024;
+      const turn = turnRateAng + seekerTerminalSnapAng(mask, age);
+      ang = (ang + clampInt(diff, -turn, turn)) & 1023;
+      const speed = seekerSteerSpeedFx(mask, vx, vy);
+      vx = fxMul(fxCos(ang), speed);
+      vy = fxMul(fxSin(ang), speed);
+    }
+    const px = x;
+    const py = y;
+    x += vx;
+    y += vy;
+    if (age + 1 > maxAgeTicks) return false;
+    if (x < -GHOST_CULL_MARGIN_FX || x > PLAYFIELD_W_FX + GHOST_CULL_MARGIN_FX || y < -GHOST_CULL_MARGIN_FX || y > PLAYFIELD_H_FX + GHOST_CULL_MARGIN_FX) return false;
+    if (geo.tx + r < minInt(px, x) || geo.tx - r > maxInt(px, x) || geo.ty + r < minInt(py, y) || geo.ty - r > maxInt(py, y)) continue;
+    if (fxSegmentHitsCircle(px, py, x, y, geo.tx, geo.ty, r)) return true;
+  }
+  return false;
+}
+
+/** Σ `damageSub × BPS_ONE` of every tier missile whose ghost flight lands on `geo` under `kin`. */
+function seekerGhostVolleyExpectation(tierDef: WeaponTierDef, mask: number, kin: SeekerKinematics, geo: BossHitGeometry): number {
+  GHOST_PLAN.speedBps = kin.speedBps;
+  GHOST_PLAN.turnRateBonusAng = kin.turnRateBonusAng;
+  GHOST_PLAN.coastTicks = kin.coastTicks;
+  const turn = seekerTurnRateAng(GHOST_PLAN);
+  const coast = seekerCoastTicks(GHOST_PLAN);
+  const stagger = kin.turnRateBonusAng > 0;
+  const lockable = ghostLockable(geo);
+  let e = 0;
+  for (const em of tierDef.emitters) {
+    const speedFx = scaleBps(em.speedFx, kin.speedBps);
+    const maxAgeTicks = maxInt(1, divTrunc(em.rangeFx, maxInt(1, speedFx)));
+    const half = em.count >> 1;
+    for (let i = 0; i < em.count; i++) {
+      const x0 = em.count >= 2 ? geo.cx + (i < half ? -SEEKER_WING_POD_OFFSET_X_FX : SEEKER_WING_POD_OFFSET_X_FX) : geo.cx + (em.offsetXFx ?? 0);
+      const y0 = geo.cy - em.muzzleOffsetFx + (stagger && (i & 1) === 1 ? -SALVO_STAGGER_Y_FX : 0);
+      const ang = (ANGLE_UP + fanOffset(em.spreadAng, em.count, i)) & 1023;
+      if (seekerGhostHits(x0, y0, ang, speedFx, em.hitboxRadiusFx, maxAgeTicks, coast, turn, mask, lockable, geo)) e += em.damageSub * BPS_ONE;
+    }
+  }
+  return e;
+}
+
 function seekerParams(ctx: V07ShotEmitterContext, family: number, rank: number) {
   return cardParams(ctx.tables, 'wpn_seeker', family, rank);
+}
+
+/** Salvo fire-cadence bonus of the owned rank (card `cadenceBonusBps`; 0 below Ripple Overclock). */
+function salvoCadenceBps(tables: V07WeaponTables, rankSalvo: number): number {
+  return rankSalvo >= 1 ? (cardParams(tables, 'wpn_seeker', FAMILY_SALVO, rankSalvo).cadenceBonusBps ?? 0) : 0;
 }
 
 /**
@@ -128,13 +310,15 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
       else micros += em.count;
     }
     volley.microsPerVolley = hasCruise ? 0 : micros;
-    if (volley.rank1 >= 2) volley.speedBps = 12_000;
+    // Detonator Payload: faster warheads (card `speedBps`); `seekerTurnRateAng` / `seekerCoastTicks` pair the
+    // speed with proportional turn authority and a proportionally shorter coast so close targets still land.
+    if (volley.rank1 >= 2) volley.speedBps = cardParams(_tables, 'wpn_seeker', FAMILY_BREACH, volley.rank1).speedBps ?? BPS_ONE;
     if (volley.rank2 >= 1) {
-      volley.turnRateBonusAng = 8;
-      volley.coastTicks = 5;
+      const prm = cardParams(_tables, 'wpn_seeker', FAMILY_SALVO, volley.rank2);
+      volley.turnRateBonusAng = prm.turnRateBonusAng ?? SALVO_TURN_BONUS_ANG;
+      volley.coastTicks = prm.coastTicks ?? SALVO_COAST_TICKS;
     }
-    if (volley.rank2 >= 2) volley.cadenceBonusBps = RIPPLE_CADENCE_BPS;
-    if (volley.rank2 >= 3) volley.cadenceBonusBps = ESCORT_CADENCE_BPS;
+    volley.cadenceBonusBps = salvoCadenceBps(_tables, volley.rank2);
   },
 
   fire(ctx, p, tierDef, params, volley) {
@@ -152,10 +336,13 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
         const ang = (ANGLE_UP + (i === 0 ? -1 : 1) * (divTrunc(micro.spreadAng, 2) + MACROSS_EXTRA_SPREAD_ANG)) & 1023;
         const extra = spawnShotAt(ctx, p, p.x, p.y, ang, micro.speedFx, micro.hitboxRadiusFx, dmg, 0, maxAgeTicks, micro.rangeFx);
         if (extra === null) break;
-        extra.turnRateAng = 22 + volley.turnRateBonusAng;
+        extra.turnRateAng = seekerTurnRateAng(volley);
         extra.homingTargetUid = -1;
-        extra.retargetTimerTicks = volley.coastTicks > 0 ? volley.coastTicks : SEEKER_LAUNCH_COAST_TICKS;
+        extra.retargetTimerTicks = seekerCoastTicks(volley);
         extra.shotClass = 0;
+        // The 2 extra micros hunt the swarm (non-boss): the card's boss share is delivered by the honest
+        // Overhaul boss calibration on the tier missiles instead.
+        extra.isShrapnel = true;
       }
     }
 
@@ -212,7 +399,9 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
       const prm = seekerParams(ctx, FAMILY_MACROSS, 3);
       // MIRV cap 32: with the per-pilot split pool full the missile flies through unsplit, deterministically.
       if (ctx.countPilotChildShots(p, FUSE_PAYLOAD.SPLIT) >= (prm.subShotCap ?? 32)) return true;
-      spawnSplitChildren(ctx, p, shot, prm.childCount ?? 3, prm.childSpreadAng ?? 40, MIRV_CHILD_BPS, true, true);
+      // MIRV children are non-boss homing crowd-clear (like every N1 split child); MIRV's boss share is
+      // delivered by the honest Overhaul boss calibration on the tier missiles.
+      spawnSplitChildren(ctx, p, shot, prm.childCount ?? 3, prm.childSpreadAng ?? 40, MIRV_CHILD_BPS, false, true);
       ctx.emitProc(p, 'mirv_split', shot.x, shot.y);
       return false;
     }
@@ -225,5 +414,14 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
 
   stepOrbiters(ctx, p) {
     syncOrStepPilotOrbiters(ctx, p, null);
+  },
+
+  bossVolleyExpectation(tables, tierDef, _level, mask, geo: BossHitGeometry) {
+    // Overlock extras, MIRV children and Swarm Echo rebounds are non-boss; boss delivery = every tier missile's
+    // ghost flight under the mask's kinematics (Detonator speed + proportional turn / coast, Salvo agility,
+    // coast and stagger), weighted by the Salvo cadence bonus.
+    resolveSeekerKinematics(tables, mask, GHOST_KIN);
+    const e = seekerGhostVolleyExpectation(tierDef, mask, GHOST_KIN, geo);
+    return scaleBps(e, BPS_ONE + GHOST_KIN.cadenceBonusBps);
   },
 };

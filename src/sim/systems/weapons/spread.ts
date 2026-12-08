@@ -8,6 +8,8 @@
  *   RICOCHET  I Wall-Bank Fan (1 bounce) → II Wide Sweep (+2 normalized outer darts, 0 falloff) →
  *             III Blade Escort (2 bounces + 22 px N3 orbit blades, cap 6).
  */
+import type { WeaponTierDef } from '@content/types';
+import { BPS_ONE } from '@sim/constants';
 import { absInt, divTrunc, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import {
   FUSE_MODE,
@@ -15,10 +17,12 @@ import {
   cardParams,
   ownedRank,
   resetOverhaulVolley,
+  type BossHitGeometry,
   type OverhaulVolleyState,
   type V07PilotWeaponView,
   type V07ShotEmitterContext,
   type V07ShotSlotView,
+  type V07WeaponTables,
   type WeaponBehaviorHandler,
 } from './behavior';
 import {
@@ -28,6 +32,9 @@ import {
   ORBIT_HIT_DAMAGE_BPS,
   emitTierVolley,
   ensureOrbiters,
+  fanVolleyExpectation,
+  laneCenterReachFx,
+  laneHitsTarget,
   normalizedBonusDamageSub,
   spawnShardFan,
   spawnShotAt,
@@ -50,6 +57,33 @@ const BLADE_ORBITER_KIND = 0;
 
 function spreadParams(ctx: V07ShotEmitterContext, family: number, rank: number) {
   return cardParams(ctx.tables, 'wpn_spread', family, rank);
+}
+
+/** Breach Cannon cone (card `coneBps`; `BPS_ONE` below BUCKSHOT III). */
+function breachConeBps(tables: V07WeaponTables, rankBuckshot: number): number {
+  return rankBuckshot >= 3 ? (cardParams(tables, 'wpn_spread', FAMILY_BUCKSHOT, 3).coneBps ?? BPS_ONE) : BPS_ONE;
+}
+
+/** Side-wall bounces granted by the owned RICOCHET rank (card `wallBounces`). */
+function ricochetBounces(tables: V07WeaponTables, rankRicochet: number): number {
+  return rankRicochet >= 1 ? (cardParams(tables, 'wpn_spread', FAMILY_RICOCHET, rankRicochet).wallBounces ?? 0) : 0;
+}
+
+/** Wide Sweep outer dart damage and fan (shared by `fire` and the boss expectation model). */
+function wideSweepDartDamageSub(tierDef: WeaponTierDef, tierTotalDmgSub: number, dmgBps: number): number {
+  const outer = tierDef.emitters[tierDef.emitters.length - 1]!;
+  return minInt(scaleBps(outer.damageSub, dmgBps), scaleBps(tierTotalDmgSub, WIDE_SWEEP_DART_BPS));
+}
+
+function wideSweepDartSpreadAng(tierDef: WeaponTierDef, coneBps: number): number {
+  const outer = tierDef.emitters[tierDef.emitters.length - 1]!;
+  return minInt(280, scaleBps(outer.spreadAng, coneBps) + WIDE_SWEEP_EXTRA_ANG);
+}
+
+function tierTotalSub(tierDef: WeaponTierDef): number {
+  let total = 0;
+  for (const em of tierDef.emitters) total += em.damageSub * em.count;
+  return total;
 }
 
 function tagPrimary(
@@ -76,9 +110,8 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     volley.rank0 = ownedRank(mask, FAMILY_FLAK);
     volley.rank1 = ownedRank(mask, FAMILY_BUCKSHOT);
     volley.rank2 = ownedRank(mask, FAMILY_RICOCHET);
-    if (volley.rank1 >= 3) volley.coneBps = 7_800;
-    if (volley.rank2 >= 1) volley.wallBounces = 1;
-    if (volley.rank2 >= 3) volley.wallBounces = 2;
+    volley.coneBps = breachConeBps(_tables, volley.rank1);
+    volley.wallBounces = ricochetBounces(_tables, volley.rank2);
   },
 
   fire(ctx, p, tierDef, params, volley) {
@@ -90,8 +123,8 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     if (volley.rank2 >= 2) {
       // Wide Sweep: +2 tierTotal-normalized outer darts at the outer fan angle (0 % far falloff).
       const outer = tierDef.emitters[tierDef.emitters.length - 1]!;
-      const dmg = minInt(scaleBps(outer.damageSub, params.dmgBps), normalizedBonusDamageSub(volley, WIDE_SWEEP_DART_BPS));
-      const spread = minInt(280, scaleBps(outer.spreadAng, volley.coneBps) + WIDE_SWEEP_EXTRA_ANG);
+      const dmg = wideSweepDartDamageSub(tierDef, volley.tierTotalDmgSub, params.dmgBps);
+      const spread = wideSweepDartSpreadAng(tierDef, volley.coneBps);
       for (let i = 0; i < 2; i++) {
         const off = divTrunc(spread * (2 * i - 1), 2);
         const ang = (768 + off) & 1023;
@@ -164,5 +197,22 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
 
   stepOrbiters(ctx, p) {
     syncOrStepPilotOrbiters(ctx, p, null);
+  },
+
+  bossVolleyExpectation(tables, tierDef, _level, mask, geo: BossHitGeometry) {
+    // FLAK shards / blasts, BUCKSHOT splash and Blade Escort orbiters are non-boss; boss geometry = the fan
+    // (Breach Cannon cone) + Wide Sweep's 2 outer darts.
+    const cone = breachConeBps(tables, ownedRank(mask, FAMILY_BUCKSHOT));
+    let e = fanVolleyExpectation(tierDef, cone, BPS_ONE, 0, geo);
+    if (ownedRank(mask, FAMILY_RICOCHET) >= 2) {
+      const outer = tierDef.emitters[tierDef.emitters.length - 1]!;
+      const dmg = wideSweepDartDamageSub(tierDef, tierTotalSub(tierDef), BPS_ONE);
+      const spread = wideSweepDartSpreadAng(tierDef, cone);
+      for (let i = 0; i < 2; i++) {
+        const ang = (768 + divTrunc(spread * (2 * i - 1), 2)) & 1023;
+        if (laneHitsTarget(geo.cx, geo.cy, ang, outer.hitboxRadiusFx, laneCenterReachFx(outer.rangeFx, outer.speedFx, 0, outer.hitboxRadiusFx), geo)) e += dmg * BPS_ONE;
+      }
+    }
+    return e;
   },
 };
