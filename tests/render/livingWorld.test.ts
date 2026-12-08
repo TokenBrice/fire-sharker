@@ -5,7 +5,7 @@
  * Pure headless Vitest (zero PixiJS, zero DOM).
  */
 import { describe, expect, it } from 'vitest';
-import type { EnemyId, ResolvedPilotLoadout } from '@content/types';
+import type { EnemyId } from '@content/types';
 import {
   BOSS_RESERVED_SLOTS,
   FX_SCALE,
@@ -14,7 +14,8 @@ import {
 } from '@sim/constants';
 import { clearEvents, pushEvent } from '@sim/state/events';
 import { allocBossEnemy, allocEnemy, allocEnemyBullet, freeSlot } from '@sim/state/pools';
-import { computeStateHash, createWorldState, serializeWorldState, type WorldState } from '@sim/state/world';
+import { campaignSectorIndexOf, computeStateHash, createWorldState, serializeWorldState, type WorldState } from '@sim/state/world';
+import { CONTENT_REGISTRY } from '@content/registry';
 import { BIOME_THEMES } from '@render/biomes';
 import {
   BOSS_S1_VISUAL_SPEC,
@@ -70,53 +71,35 @@ import type {
 } from '@render/terrain/types';
 import { RUNTIME_COLORS, VfxSystem } from '@render/vfx';
 import type { SectorId } from '@content/types';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
+import { createV07WorldInit } from '../sim/bots/campaignBots';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Test Fixtures & Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-const LOADOUT: ResolvedPilotLoadout = {
-  ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-  airframeId: 'chassis_balanced',
-  primaryWeaponId: 'wpn_spread',
-  primaryEvolutionId: null,
-  secondaryWeaponId: 'wpn_flame',
-  secondaryEvolutionId: null,
-  shieldCore: null,
-  wingman: null,
-  ordnance: null,
-  avionics: null,
-  weaponMasteryBps: 0,
-  verticalDpsBonusBps: 0,
-  capacitorRateBonusBps: 0,
-  maxShieldCharges: 1,
-  startingBombs: 2,
-  maxBombs: 5,
-  moveSpeedFx: 640,
-  focusSpeedFx: 320,
-  swapRampTicks: 15,
-  avionicsCooldownTicks: 0,
-  bombBossDamageCapSub: 60_000,
-  empBulletCap: 50,
-  shatterLockoutTicks: 180,
-  flags: 0,
-};
-
 function makeWorld(
   seed = 0x51a7,
   sectorId: SectorId | string = 'sec_1_emerald_foothills',
 ): WorldState {
+  // Terrain-theme-only ids (e.g. `sec_5_frostbound`) are not campaign sectors: launch on S1, then re-point `sectorId`.
+  let launchId = sectorId as SectorId;
+  try {
+    campaignSectorIndexOf(CONTENT_REGISTRY, launchId);
+  } catch {
+    launchId = 'sec_1_emerald_foothills';
+  }
   return createWorldState({
-    contentHash: 0,
-    runSeed: seed,
-    mode: 'coop',
+    ...createV07WorldInit({
+      contentHash: 0,
+      seed: seed,
+      mode: 'coop',
+      sectorId: launchId,
+      weapons: ['wpn_spread', 'wpn_spread'],
+      startWeaponLevel: 2,
+      initialAutofire: [false, false],
+    }),
     sectorId: sectorId as SectorId,
     sectorIndex: sectorId === 'sec_1_emerald_foothills' ? 0 : 1,
-    loadouts: [LOADOUT, LOADOUT],
-    startWeaponLevel: 2,
-    initialAutofire: [false, false],
-    initialRerolls: [0, 0],
   });
 }
 
@@ -263,7 +246,7 @@ describe('LivingWorldSystem read-only immutability & reset safety', () => {
     b.ordnanceKind = 'none';
 
     world.players[0].prevX = 100 * FX_SCALE;
-    world.players[0].x = 100 * FX_SCALE + world.players[0].loadout.moveSpeedFx;
+    world.players[0].x = 100 * FX_SCALE + world.players[0].combatStats.moveSpeedFx;
     world.players[0].dashTicksRemaining = 5;
 
     spawnColossus(world, 135, 90);
@@ -1048,7 +1031,7 @@ describe('Pilot banking smoother & wingtip contrail ring buffers', () => {
     for (let t = 1; t <= 20; t++) {
       world.tick = t;
       p0.prevX = p0.x;
-      p0.x += p0.loadout.moveSpeedFx;
+      p0.x += p0.combatStats.moveSpeedFx;
       vfx.observeWorld(world);
       vfx.step();
     }

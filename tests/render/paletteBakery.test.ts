@@ -3,8 +3,8 @@
  * Bakes every procedural sprite in Node (zero WebGL/DOM) and checks pixels directly.
  */
 import { describe, expect, it } from 'vitest';
-import { LIVERIES, LIVERY_ORDER, needsCoopLiveryContrastTrim } from '@content/liveries';
-import type { AirframeId } from '@content/types';
+import { PLANE_HULLS } from '@content/planeHulls';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
@@ -44,8 +44,6 @@ import {
   SECTOR_5_SPRITE_IDS,
   SECTOR_6_SPRITE_IDS,
   SPRITE_IDS,
-  airframeSpriteId,
-  bakeAirframeLivery2x,
   bakeCoreSprites,
   bakeProceduralSprites,
   bakeSectorPack,
@@ -53,6 +51,7 @@ import {
   type RawBakedSprite,
   type SpriteId,
 } from '@render/sprites/proceduralBakery';
+import { bakeWeaponPlanes, planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
 
 const baked = bakeProceduralSprites();
 const all = [...baked.values()];
@@ -61,7 +60,7 @@ const nonBullets = all.filter((s) => s.layer !== 'L6_EnemyBullets');
 const tiles = all.filter((s) => s.id.startsWith('tile_s1_'));
 const ordnance = all.filter((s) => s.id.startsWith('ordnance_'));
 
-function* pixels(s: RawBakedSprite): Generator<readonly [number, number, number, number, number]> {
+function* pixels(s: { readonly rgba: Uint8ClampedArray }): Generator<readonly [number, number, number, number, number]> {
   for (let i = 0; i < s.rgba.length; i += 4) {
     const a = s.rgba[i + 3]!;
     if (a > 0) yield [s.rgba[i]!, s.rgba[i + 1]!, s.rgba[i + 2]!, a, i >> 2];
@@ -165,10 +164,6 @@ describe('procedural bakery', () => {
       napalm_scorch_1: [48, 48],
       husk_tank_heavy: [48, 56],
       train_loco: [32, 64],
-      airframe_balanced_p1_b0: [40, 44],
-      airframe_phantom_p2_bp2: [40, 44],
-      plane_p1_center: [40, 44],
-      plane_p2_right: [40, 44],
       drone_flank: [20, 20],
       drone_micro_missile: [20, 20],
       drone_point_defense: [20, 20],
@@ -343,8 +338,6 @@ describe('procedural bakery', () => {
       bullet_enemy_orb: [16, 16],
       bullet_enemy_diamond: [20, 20],
       bullet_enemy_needle: [12, 24],
-      hitbox_p1: [12, 12],
-      graze_ring: [68, 68],
       shatter_ring: [148, 148],
       // L0d Biome Props (WT2B, 0 B extra VRAM)
       prop_s2_palm_0: [48, 48],
@@ -529,7 +522,7 @@ describe('Toaplan Palette Law', () => {
     }
 
     // Also audit ALL 5 weapons' baked sprites & L5 coronas for 0 violations + >= 17.0° hue margin,
-    // and ALL airframes.ts sprites (airframes, planes, afterburners, pods, drones) for 0 violations across all 5 CVD/HC paths.
+    // and ALL v0.7 weapon-bound plane sprites (50 planes + afterburners, pods, drones) for 0 violations across all 5 CVD/HC paths.
     const weaponSpriteAudit = all.filter(
       (s) =>
         s.layer === 'L4_PlayerFire' ||
@@ -539,14 +532,12 @@ describe('Toaplan Palette Law', () => {
         s.id.startsWith('fx_spread_hit_') ||
         s.id.startsWith('fx_seeker_pop_'),
     );
-    const airframeSpriteAudit = all.filter(
-      (s) =>
-        s.id.startsWith('airframe_') ||
-        s.id.startsWith('plane_') ||
-        s.id.startsWith('fx_afterburner_') ||
-        s.id.startsWith('wing_pod_lv') ||
-        s.id.startsWith('drone_'),
-    );
+    const airframeSpriteAudit: readonly { readonly id: string; readonly rgba: Uint8ClampedArray }[] = [
+      ...bakeWeaponPlanes({ includeNormals: false }).values(),
+      ...all.filter(
+        (s) => s.id.startsWith('fx_afterburner_') || s.id.startsWith('wing_pod_lv') || s.id.startsWith('drone_'),
+      ),
+    ];
     expect(weaponSpriteAudit.length).toBeGreaterThan(80);
     expect(airframeSpriteAudit.length).toBeGreaterThan(50);
     for (const sp of weaponSpriteAudit) {
@@ -560,7 +551,7 @@ describe('Toaplan Palette Law', () => {
     }
     expect(weaponMinMargin, `5-path CVD/HC min margin from H 275-345 on all 5 weapons (worst: ${worstDesc})`).toBeGreaterThanOrEqual(17.0);
 
-    // Audit all airframes.ts sprites across all 5 CVD/HC paths: strictly 0 forbidden magenta pixels
+    // Audit all plane sprites across all 5 CVD/HC paths: strictly 0 forbidden magenta pixels
     for (const sp of airframeSpriteAudit) {
       const seen = new Set<number>();
       for (const [r0, g0, b0, a0] of pixels(sp)) {
@@ -715,131 +706,66 @@ describe('Toaplan Palette Law', () => {
       expect(fill, id).toBeLessThanOrEqual(0.68);
     }
   });
-
-  it('player hitbox markers keep a pure-white 8×8 native 2× core (4×4 logical)', () => {
-    for (const id of ['hitbox_p1', 'hitbox_p2'] as const) {
-      const white = [...pixels(baked.get(id)!)].filter(([r, g, b]) => isWhite(r, g, b)).length;
-      expect(white).toBe(64);
-    }
-  });
 });
 
-describe('WT2B — All 8 Squadron Liveries Contrast Floor, Cobalt Tritanopia & 5-Path CVD/HC Audit', () => {
-  const ALL_AIRFRAMES: readonly AirframeId[] = [
-    'chassis_balanced',
-    'chassis_interceptor',
-    'chassis_gunship',
-    'chassis_phantom',
-  ];
+describe('v0.7 — Weapon-Bound Plane P1 Crimson / P2 Amber Palette & 5-Path CVD/HC Audit (retired 8-livery LRU)', () => {
   const ALL_BANKS: readonly BankIdx[] = [-2, -1, 0, 1, 2];
   const AUDIT_MATRICES: readonly (readonly [string, ColorMatrix | null])[] = [
     ['raw', null],
     ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
     ['high_contrast', HIGH_CONTRAST_MATRIX] as const,
   ];
+  const planes = bakeWeaponPlanes({ includeNormals: false });
 
-  it('enforces Player Foreground Contrast Floor across ALL 8 Squadron Liveries (outline V<=0.14, main V>=0.62, hi V>=0.80, stripe V>=0.88)', () => {
-    expect(LIVERY_ORDER).toHaveLength(8);
-    for (const liveryId of LIVERY_ORDER) {
-      const def = LIVERIES[liveryId];
-      const { outline, main, hi, stripe } = def.ramp;
-      expect(hexToHsv(outline).v, `${liveryId}.outline V`).toBeLessThanOrEqual(0.14 + 1e-9);
-      expect(hexToHsv(main).v, `${liveryId}.main V`).toBeGreaterThanOrEqual(0.62 - 1e-9);
-      expect(hexToHsv(hi).v, `${liveryId}.hi V`).toBeGreaterThanOrEqual(0.8 - 1e-9);
-      expect(hexToHsv(stripe).v, `${liveryId}.stripe V`).toBeGreaterThanOrEqual(0.88 - 1e-9);
-    }
-  });
-
-  it('keeps Cobalt Naval blue ramp strictly inside H ∈ [200°, 225°] for tritanopia safety', () => {
-    const cobalt = LIVERIES.livery_cobalt.ramp;
-    for (const [token, hex] of [
-      ['outline', cobalt.outline],
-      ['deep', cobalt.deep],
-      ['dark', cobalt.dark],
-      ['main', cobalt.main],
-      ['light', cobalt.light],
-      ['hi', cobalt.hi],
-    ] as const) {
-      const { h } = hexToHsv(hex);
-      expect(h, `livery_cobalt.${token} H=${h.toFixed(1)}°`).toBeGreaterThanOrEqual(200);
-      expect(h, `livery_cobalt.${token} H=${h.toFixed(1)}°`).toBeLessThanOrEqual(225);
-    }
-  });
-
-  it('bakes ALL 8 liveries × 4 airframes × 5 banks (standard AND P2 auto-contrast trim) with ZERO forbidden-band pixels raw + all 4 CVD/HC matrices', () => {
-    const bakedAllLiveries: RawBakedSprite[] = [];
-    for (const liveryId of LIVERY_ORDER) {
-      for (const airframeId of ALL_AIRFRAMES) {
-        for (const p2ContrastVariant of [false, true] as const) {
-          const frames = bakeAirframeLivery2x(airframeId, liveryId, p2ContrastVariant, { includeNormals: false });
-          for (const bankIdx of ALL_BANKS) {
-            const sp = frames[bankIdx];
-            expect([sp.width, sp.height, sp.pixelScale, sp.layer], sp.id).toEqual([40, 44, 2, 'L3_AirUnits']);
-            bakedAllLiveries.push(sp as unknown as RawBakedSprite);
+  it('bakes ALL 5 planes × P1/P2 × 5 banks (50 sprites) with ZERO forbidden-band pixels raw + all 4 CVD/HC matrices', () => {
+    expect(planes.size).toBe(50);
+    for (const [label, matrix] of AUDIT_MATRICES) {
+      const hits: string[] = [];
+      for (const sp of planes.values()) {
+        for (const [r0, g0, b0, a0] of pixels(sp)) {
+          const [r, g, b] = matrix ? applyColorMatrix(matrix, r0, g0, b0, a0) : [r0, g0, b0];
+          if (isInForbiddenBulletBand(r, g, b)) {
+            hits.push(sp.id);
+            break;
           }
         }
       }
-    }
-    // 8 liveries × 4 airframes × 2 variants × 5 banks = 320 sprites audited!
-    expect(bakedAllLiveries).toHaveLength(8 * 4 * 2 * 5);
-
-    for (const [label, matrix] of AUDIT_MATRICES) {
-      const hits = violations(bakedAllLiveries, isInForbiddenBulletBand, matrix ?? undefined);
-      expect(hits, `livery forbidden-band hits under ${label}`).toEqual([]);
+      expect(hits, `plane forbidden-band hits under ${label}`).toEqual([]);
     }
   });
 
-  it('P2 auto-contrast trim activates on same-livery & same-colorGroup pairs, visibly differentiates P1 vs P2, and preserves Core alpha silhouettes', () => {
-    // 1. Verify needsCoopLiveryContrastTrim truth table across all 8×8 pairs
-    for (const p1 of LIVERY_ORDER) {
-      for (const p2 of LIVERY_ORDER) {
-        const expected = p1 === p2 || LIVERIES[p1].colorGroup === LIVERIES[p2].colorGroup;
-        expect(needsCoopLiveryContrastTrim(p1, p2), `${p1} vs ${p2}`).toBe(expected);
-      }
-    }
-    // Concrete examples: default Crimson vs Amber = false; Amber vs Otakebi Gold (both 'gold') = true; Arctic vs Graphite (both 'slate') = true
-    expect(needsCoopLiveryContrastTrim('livery_crimson', 'livery_amber')).toBe(false);
-    expect(needsCoopLiveryContrastTrim('livery_crimson', 'livery_crimson')).toBe(true);
-    expect(needsCoopLiveryContrastTrim('livery_amber', 'livery_otakebi_gold')).toBe(true);
-    expect(needsCoopLiveryContrastTrim('livery_arctic', 'livery_graphite')).toBe(true);
-
-    // 2. For every livery × airframe, P2 contrast trim changes >= 15% of opaque pixels while keeping 100% identical alpha mask!
-    for (const liveryId of LIVERY_ORDER) {
-      for (const airframeId of ALL_AIRFRAMES) {
-        const std = bakeAirframeLivery2x(airframeId, liveryId, false, { includeNormals: false })[0];
-        const p2c = bakeAirframeLivery2x(airframeId, liveryId, true, { includeNormals: false })[0];
-        const coreRef = baked.get(airframeSpriteId(airframeId, 0, 0))!;
-
+  it('P1 Crimson vs P2 Amber: identical alpha masks, visibly differentiated colour (>= 15% px) with >= 4 tonal steps on every plane & bank', () => {
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const [w2x, h2x] = PLANE_HULLS[weaponId].size2x;
+      for (const bank of ALL_BANKS) {
+        const p1 = planes.get(planeSpriteId(weaponId, 0, bank))!;
+        const p2 = planes.get(planeSpriteId(weaponId, 1, bank))!;
+        expect([p1.width, p1.height], p1.id).toEqual([w2x, h2x]);
+        expect([p2.width, p2.height], p2.id).toEqual([w2x, h2x]);
         let opaque = 0;
         let diffColor = 0;
         const steps = new Set<number>();
         let minV = 1;
         let maxV = 0;
-        for (let i = 0; i < std.width * std.height; i++) {
-          const o = i * 4;
-          const aStd = std.rgba[o + 3]!;
-          const aP2c = p2c.rgba[o + 3]!;
-          const aCore = coreRef.rgba[o + 3]!;
-          // Exact silhouette match -> Core Silhouette frames are safely reused for shadows & flashes!
-          expect(aStd, `${liveryId}/${airframeId} std alpha vs core @${i}`).toBe(aCore);
-          expect(aP2c, `${liveryId}/${airframeId} p2c alpha vs core @${i}`).toBe(aCore);
-          if (aStd === 0) continue;
+        for (let i = 0; i < p1.width * p1.height; i++) {
+          const a1 = p1.rgba[i * 4 + 3]! > 0;
+          const a2 = p2.rgba[i * 4 + 3]! > 0;
+          expect(a2, `${weaponId} b${bank} P1/P2 alpha @${i}`).toBe(a1);
+          if (!a1) continue;
           opaque++;
-          if (
-            std.rgba[o] !== p2c.rgba[o] ||
-            std.rgba[o + 1] !== p2c.rgba[o + 1] ||
-            std.rgba[o + 2] !== p2c.rgba[o + 2]
-          ) {
-            diffColor++;
-          }
-          const v = rgbToHsv(p2c.rgba[o]!, p2c.rgba[o + 1]!, p2c.rgba[o + 2]!).v;
+          const r = p2.rgba[i * 4]!;
+          const g = p2.rgba[i * 4 + 1]!;
+          const b = p2.rgba[i * 4 + 2]!;
+          if (r !== p1.rgba[i * 4] || g !== p1.rgba[i * 4 + 1] || b !== p1.rgba[i * 4 + 2]) diffColor++;
+          const v = rgbToHsv(r, g, b).v;
           steps.add(Math.round(v * 100));
           if (v < minV) minV = v;
           if (v > maxV) maxV = v;
         }
-        expect(diffColor / opaque, `${liveryId}/${airframeId} P2 trim pixel diff ratio`).toBeGreaterThanOrEqual(0.15);
-        expect(steps.size, `${liveryId}/${airframeId} P2 trim tonal steps`).toBeGreaterThanOrEqual(4);
-        expect(maxV - minV, `${liveryId}/${airframeId} P2 trim tonal delta`).toBeGreaterThanOrEqual(0.12);
+        expect(opaque, `${weaponId} b${bank} opaque`).toBeGreaterThan(0);
+        expect(diffColor / opaque, `${weaponId} b${bank} P1 vs P2 pixel diff ratio`).toBeGreaterThanOrEqual(0.15);
+        expect(steps.size, `${weaponId} b${bank} P2 tonal steps`).toBeGreaterThanOrEqual(4);
+        expect(maxV - minV, `${weaponId} b${bank} P2 tonal delta`).toBeGreaterThanOrEqual(0.12);
       }
     }
   });

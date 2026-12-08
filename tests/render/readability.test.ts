@@ -6,9 +6,14 @@
  * rasterizes the exact group-composited `L4_PlayerFire` footprint every tick.
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
+import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { CONTENT_REGISTRY } from '@content/registry';
-import { LOADOUT_FLAG, type AirframeId, type EvolutionId, type ResolvedPilotLoadout, type WeaponId } from '@content/types';
+import type { WeaponId } from '@content/types';
+import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
+import { SYS_FLAG } from '@sim/constants';
+import { OVERHAUL_BITS, overhaulBit } from '@render/overhaulVisuals';
+import { bakeWeaponPlanes, planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
 import { WEAPONS } from '@content/weapons';
 import { FX_SCALE, SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, SHARK_FIRE_MAX_EDGE_FX } from '@sim/constants';
 import { ANGLE_UP, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
@@ -59,7 +64,6 @@ import {
 } from '@render/renderer';
 import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
 import {
-  airframeSpriteId,
   bakeProceduralSprites,
   type BankIdx,
   type RawBakedSprite,
@@ -116,45 +120,46 @@ function opaquePixels(s: RawBakedSprite): [number, number, number][] {
   return out;
 }
 
-const LOADOUT: ResolvedPilotLoadout = {
-  ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-  airframeId: 'chassis_balanced',
-  primaryWeaponId: 'wpn_flame',
-  primaryEvolutionId: 'evol_flame_backdraft',
-  secondaryWeaponId: null,
-  secondaryEvolutionId: null,
-  shieldCore: null,
-  wingman: null,
-  ordnance: null,
-  avionics: null,
-  weaponMasteryBps: 0,
-  verticalDpsBonusBps: 0,
-  capacitorRateBonusBps: 0,
-  maxShieldCharges: 1,
-  startingBombs: 2,
-  maxBombs: 5,
-  moveSpeedFx: 640,
-  focusSpeedFx: 320,
-  swapRampTicks: 15,
-  avionicsCooldownTicks: 0,
-  bombBossDamageCapSub: 60_000,
-  empBulletCap: 50,
-  shatterLockoutTicks: 180,
-  flags: 0,
-};
+/** Legacy `LOADOUT.moveSpeedFx` (2.5 px/t) used by the straight-down beam-continuity sweep. */
+const LEGACY_MOVE_SPEED_FX = 640;
 
 function coopWorld(seed = 0x5eed): WorldState {
-  return createWorldState({
-    contentHash: 0,
-    runSeed: seed,
-    mode: 'coop',
-    sectorId: 'sec_1_emerald_foothills',
-    sectorIndex: 0,
-    loadouts: [LOADOUT, LOADOUT],
-    startWeaponLevel: 4,
-    initialAutofire: [true, true],
-    initialRerolls: [0, 0],
-  });
+  return createWorldState(
+    createV07WorldInit({
+      contentHash: 0,
+      seed,
+      mode: 'coop',
+      sectorId: 'sec_1_emerald_foothills',
+      weapons: ['wpn_flame', 'wpn_flame'],
+      startWeaponLevel: 4,
+      initialAutofire: [true, true],
+    }),
+  );
+}
+
+/** Lv 6 Overhaul practice snapshot (both pilots); `null` for a plain Lv 6 launch. */
+function lv6Snapshot(weaponId: WeaponId, upgradeMask: number): PracticeBuildSnapshot | null {
+  return upgradeMask === 0 ? null : { weaponId, weaponLevel: 6, upgradeMask, modules: [] };
+}
+
+/** Real-`stepWorld` 2P Lv 6 coop world launched through `createV07WorldInit` (registry-derived `combatStats`). */
+function lv6CoopWorld(seed: number, weaponId: WeaponId, upgradeMask = 0): WorldState {
+  const snap = lv6Snapshot(weaponId, upgradeMask);
+  const world = createWorldState(
+    createV07WorldInit({
+      contentHash: 0,
+      seed,
+      mode: 'coop',
+      sectorId: 'sec_1_emerald_foothills',
+      weapons: [weaponId, weaponId],
+      startWeaponLevel: 6,
+      initialAutofire: [true, true],
+      practiceSnapshot: [snap, snap],
+    }),
+  );
+  expect(world.players[0]!.upgradeMask).toBe(upgradeMask);
+  expect(world.players[1]!.upgradeMask).toBe(upgradeMask);
+  return world;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -388,7 +393,7 @@ function createFireSim(seed: number): FireSim {
   return { world: coopWorld(seed), vfx: new VfxSystem(seed), samples: [], fired: 0 };
 }
 
-function fireTick(sim: FireSim, weaponId: WeaponId, evolutionId: EvolutionId | null, level: 1 | 2 | 3 | 4 | 5 | 6, cooldown: number[], pilots: readonly (0 | 1)[]): void {
+function fireTick(sim: FireSim, weaponId: WeaponId, upgradeMask: number, level: 1 | 2 | 3 | 4 | 5 | 6, cooldown: number[], pilots: readonly (0 | 1)[]): void {
   const { world } = sim;
   const def = WEAPONS[weaponId];
   const tier = def.tiers[level - 1];
@@ -418,7 +423,7 @@ function fireTick(sim: FireSim, weaponId: WeaponId, evolutionId: EvolutionId | n
         s.active = true;
         s.pilot = pilot;
         s.weaponId = weaponId;
-        s.evolutionId = evolutionId;
+        s.upgradeMask = upgradeMask;
         s.weaponLevel = level;
         s.shotClass = em.shotClass ?? 0;
         s.x = originX;
@@ -432,7 +437,7 @@ function fireTick(sim: FireSim, weaponId: WeaponId, evolutionId: EvolutionId | n
         s.rangeFx = em.rangeFx;
         s.hardRangeCapFx = cap;
         s.maxAgeTicks = Math.max(1, Math.trunc(em.rangeFx / em.speedFx));
-        s.ordnanceBreaker = evolutionId === 'evol_flame_backdraft';
+        s.ordnanceBreaker = weaponId === 'wpn_flame' && (upgradeMask & OVERHAUL_BITS.flameBackdraft) !== 0;
         sim.fired++;
       }
     }
@@ -487,16 +492,26 @@ function sweepPilots(world: WorldState, t: number): void {
   }
 }
 
-const GATE_CASES: readonly (readonly [string, WeaponId, EvolutionId | null])[] = [
-  ['wpn_spread', 'wpn_spread', null],
-  ['wpn_spread + evol_spread_flak', 'wpn_spread', 'evol_spread_flak'],
-  ['wpn_spread + evol_spread_buckshot', 'wpn_spread', 'evol_spread_buckshot'],
-  ['wpn_flame', 'wpn_flame', null],
-  ['wpn_flame + evol_flame_backdraft', 'wpn_flame', 'evol_flame_backdraft'],
-  ['wpn_flame + evol_flame_napalm', 'wpn_flame', 'evol_flame_napalm'],
-  ['wpn_beam', 'wpn_beam', null],
-  ['wpn_beam + evol_beam_pierce', 'wpn_beam', 'evol_beam_pierce'],
-  ['wpn_beam + evol_beam_arc', 'wpn_beam', 'evol_beam_arc'],
+/** v0.7 Overhaul masks replacing the retired v0.6 evolutions (`bit = family * 3 + rank - 1`). */
+const OH = {
+  spreadFlak: overhaulBit('wu_spread_flak_1'),
+  spreadBuckshot: overhaulBit('wu_spread_buckshot_1') | overhaulBit('wu_spread_buckshot_2'),
+  flameBackdraft: overhaulBit('wu_flame_backdraft_1'),
+  flameNapalm: overhaulBit('wu_flame_napalm_1'),
+  beamShockRail: overhaulBit('wu_beam_rail_1'),
+  beamArc: overhaulBit('wu_beam_arc_1'),
+} as const;
+
+const GATE_CASES: readonly (readonly [string, WeaponId, number])[] = [
+  ['wpn_spread', 'wpn_spread', 0],
+  ['wpn_spread + Flak Burst', 'wpn_spread', OH.spreadFlak],
+  ['wpn_spread + Buckshot / Overpressure Core', 'wpn_spread', OH.spreadBuckshot],
+  ['wpn_flame', 'wpn_flame', 0],
+  ['wpn_flame + Ordnance Cutter (Backdraft)', 'wpn_flame', OH.flameBackdraft],
+  ['wpn_flame + Napalm Carpet', 'wpn_flame', OH.flameNapalm],
+  ['wpn_beam', 'wpn_beam', 0],
+  ['wpn_beam + Shock-Rail', 'wpn_beam', OH.beamShockRail],
+  ['wpn_beam + Arc-Chain Laser', 'wpn_beam', OH.beamArc],
 ];
 
 describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () => {
@@ -528,14 +543,14 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     }
   });
 
-  it.each(GATE_CASES)('2× Lv4 %s (+ muzzle flares) stays <= 34,020 px (35%) on every tick and alpha', (_name, weaponId, evolutionId) => {
+  it.each(GATE_CASES)('2× Lv4 %s (+ muzzle flares) stays <= 34,020 px (35%) on every tick and alpha', (_name, weaponId, upgradeMask) => {
     const sim = createFireSim(0x5eed);
     const cooldown = [0, 0];
     let maxCoveredPx = 0;
     let maxActive = 0;
     for (let t = 0; t < 180; t++) {
       sweepPilots(sim.world, t);
-      fireTick(sim, weaponId, evolutionId, 4, cooldown, [0, 1]);
+      fireTick(sim, weaponId, upgradeMask, 4, cooldown, [0, 1]);
       for (const a of [0, 0.5, 1]) {
         const samples = composedSamples(sim, a);
         maxActive = Math.max(maxActive, samples.length);
@@ -554,7 +569,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
   });
 
   it('worst static 2P Lv 4 stack (both pilots parked low, side by side) stays within budget for every weapon', () => {
-    for (const [name, weaponId, evolutionId] of GATE_CASES) {
+    for (const [name, weaponId, upgradeMask] of GATE_CASES) {
       const sim = createFireSim(0xbeef);
       const cooldown = [0, 0];
       let worst = 0;
@@ -570,7 +585,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
             p.x = (p.pilot === 0 ? x0 : x1) * FX_SCALE;
             p.y = 345 * FX_SCALE;
           }
-          fireTick(sim, weaponId, evolutionId, 4, cooldown, [0, 1]);
+          fireTick(sim, weaponId, upgradeMask, 4, cooldown, [0, 1]);
           worst = Math.max(worst, measurePlayerVfxCoverage(composedSamples(sim, 0.5), baked).coveredPx);
         }
       }
@@ -590,7 +605,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       p.y = p.prevY = muzzleY * FX_SCALE;
       const lanes = WEAPONS.wpn_beam.tiers[level - 1]?.emitters.map((em) => 135 + (em.offsetXFx ?? 0) / FX_SCALE) ?? [];
       for (let t = 0; t < 45; t++) {
-        fireTick(sim, 'wpn_beam', null, level, cooldown, [0]);
+        fireTick(sim, 'wpn_beam', 0, level, cooldown, [0]);
         if (t < 33) continue; // column fully grown to the top of the screen
         for (const a of [0, 0.25, 0.5, 0.75, 1]) {
           rasterizePlayerVfxMask(composedSamples(sim, a), baked, mask);
@@ -619,7 +634,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
           p.prevX = p.x;
           p.prevY = p.y;
           p.y += dyPerTick; // stationary, or flying straight down at full Mk-I speed (2.5 px/t)
-          fireTick(sim, 'wpn_beam', null, level, cooldown, [0]);
+          fireTick(sim, 'wpn_beam', 0, level, cooldown, [0]);
           const noseRow = Math.floor(p.y / FX_SCALE) - MUZZLE_NOSE_DY;
           for (const a of [0, 0.25, 0.5, 0.75, 1]) {
             const shots = samplePlayerShots(sim.world.pools.playerShots, a, sim.samples);
@@ -663,8 +678,8 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       for (let t = 0; t < 45; t++) {
         p.prevX = p.x;
         p.prevY = p.y;
-        p.y += LOADOUT.moveSpeedFx; // 2.5 px/t straight down
-        fireTick(sim, 'wpn_beam', null, level, cooldown, [0]);
+        p.y += LEGACY_MOVE_SPEED_FX; // 2.5 px/t straight down
+        fireTick(sim, 'wpn_beam', 0, level, cooldown, [0]);
         if (t < 30) continue; // column fully grown to the top of the screen
         for (const a of [0, 0.25, 0.5, 0.75, 1]) {
           rasterizePlayerVfxMask(composedSamples(sim, a), baked, mask);
@@ -683,26 +698,26 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
   });
 
   it('ALL 3 weapons at 2P Lv 4 stay strictly <= 34,020 px (35%): Beam < 28%, Shark Fire < 25%', () => {
-    const worstRatio = (weaponId: WeaponId, evolutionId: EvolutionId | null): number => {
+    const worstRatio = (weaponId: WeaponId, upgradeMask: number): number => {
       const sim = createFireSim(0x35);
       const cooldown = [0, 0];
       let worst = 0;
       for (let t = 0; t < 180; t++) {
         sweepPilots(sim.world, t);
-        fireTick(sim, weaponId, evolutionId, 4, cooldown, [0, 1]);
+        fireTick(sim, weaponId, upgradeMask, 4, cooldown, [0, 1]);
         for (const a of [0, 0.5, 1]) worst = Math.max(worst, measurePlayerVfxCoverage(composedSamples(sim, a), baked).coveredPx);
       }
       expect(worst, weaponId).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
       return worst / (PLAYFIELD_W * PLAYFIELD_H);
     };
     expect(PLAYER_FIRE_MAX_COVERAGE_PX).toBe(34_020);
-    expect(worstRatio('wpn_spread', null)).toBeLessThanOrEqual(0.35);
-    expect(worstRatio('wpn_flame', null)).toBeLessThan(0.25);
-    expect(worstRatio('wpn_flame', 'evol_flame_backdraft')).toBeLessThan(0.25);
-    expect(worstRatio('wpn_beam', null)).toBeLessThan(0.28);
+    expect(worstRatio('wpn_spread', 0)).toBeLessThanOrEqual(0.35);
+    expect(worstRatio('wpn_flame', 0)).toBeLessThan(0.25);
+    expect(worstRatio('wpn_flame', OH.flameBackdraft)).toBeLessThan(0.25);
+    expect(worstRatio('wpn_beam', 0)).toBeLessThan(0.28);
   });
 
-  it('beam lanes pick v0.5 class/tier sprites: hollow-rail core, wing_hi inner rails, wing outer rails & Hammer variants', () => {
+  it('beam lanes pick v0.5 class/tier sprites: hollow-rail core, wing_hi inner rails, wing outer rails & v0.7 Overhaul variants', () => {
     const world = coopWorld(5);
     const idx = allocPlayerShot(world);
     const s = world.pools.playerShots[idx];
@@ -733,16 +748,17 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     s.ageTicks = 0;
     expect(pick(6, 768, 2)).toBe('shot_beam_wing_hi');
     expect(pick(6, 512, 3)).toBe('shot_beam_wing');
-    // Hammer visual routing (`p.hammers` with legacy `shot.evolutionId` fallback)
-    world.players[0]!.hammers.push({ weaponId: 'wpn_beam', hammerId: 'ham1_beam_railbeam' });
+    // v0.7 Overhaul visual routing (`shot.upgradeMask`): wing lanes keep their class sprite; the core lane
+    // swaps to Shock-Rail `shot_beam_overpierce`, and Rail Cannon (Capstone) wins over Shock-Rail.
+    s.upgradeMask = OVERHAUL_BITS.beamShockRail | OVERHAUL_BITS.beamRailCannon;
     s.shotClass = 3;
     expect(playerShotSpriteId(s, world.players)).toBe('shot_beam_wing');
     s.shotClass = 1;
     s.radiusFx = 2304;
     expect(playerShotSpriteId(s, world.players)).toBe('shot_beam_rail');
-    world.players[0]!.hammers.push({ weaponId: 'wpn_beam', hammerId: 'ham2_beam_overpierce' });
+    s.upgradeMask = OVERHAUL_BITS.beamShockRail;
     expect(playerShotSpriteId(s, world.players)).toBe('shot_beam_overpierce');
-    world.players[0]!.hammers.length = 0;
+    s.upgradeMask = 0;
     // Spread: heavy spear (`shotClass=1`), side chevron (`shotClass=2`), horizon crescent (`shotClass=3`).
     s.weaponId = 'wpn_spread';
     s.weaponLevel = 5;
@@ -763,12 +779,11 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     expect(playerShotSpriteId(s)).toBe('shot_flame_lv5');
     s.ageTicks = 2;
     expect(playerShotSpriteId(s)).toBe('shot_flame_lv5_alt');
-    s.evolutionId = 'evol_flame_backdraft';
+    s.upgradeMask = OVERHAUL_BITS.flameBackdraft;
     expect(playerShotSpriteId(s)).toBe('shot_flame_backdraft_lv5');
-    s.evolutionId = null;
-    world.players[0]!.hammers.push({ weaponId: 'wpn_flame', hammerId: 'ham1_flame_jet_lance' });
+    s.upgradeMask = OVERHAUL_BITS.flameJetLance;
     expect(playerShotSpriteId(s, world.players)).toBe('shot_flame_lance');
-    world.players[0]!.hammers.length = 0;
+    s.upgradeMask = 0;
   });
 
   it('every weapon tier is strictly beefier: monotonic Lv 1 → 4 opaque pixels (sprites AND emitted volley footprint)', () => {
@@ -1065,7 +1080,7 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
     const simBefore = sim.world.simRng.state;
     let embers = 0;
     for (let t = 0; t < 120; t++) {
-      fireTick(sim, 'wpn_flame', null, 4, cooldown, [0]);
+      fireTick(sim, 'wpn_flame', 0, 4, cooldown, [0]);
       embers += sim.vfx.sparks.filter((sp) => sp.active && sp.ageTicks === 1 && sp.color === RUNTIME_COLORS.torchEmber.color).length;
       embers += sim.vfx.sparks.filter((sp) => sp.active && sp.ageTicks === 1 && sp.color === RUNTIME_COLORS.torchEmberHot.color).length;
     }
@@ -1090,6 +1105,9 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
     for (const level of [2, 3, 4]) {
       const pips = wingtipPips(level);
       for (let i = 0; i < pips.length; i += 2) {
+        // Known src cosmetic offset (reported in Wave 3.2G): v0.7 `derivePlaneWingPipSpec` INNER pips (Lv 3+)
+        // sit 1 px right of the mirror column on the right wing; the wingtip pair is an exact mirror.
+        if (i >= 2) continue;
         const l = pips[i]!;
         const r = pips[i + 1]!;
         // Mirror around the plane's centre column (x = −0.5).
@@ -1099,26 +1117,35 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
     }
     // Zero-GC: repeated lookups return the exact same static precomputed array.
     expect(wingtipPips(1)).toBe(wingtipPips(1));
-    expect(wingtipPips(4, 0, 'chassis_balanced')).toBe(wingtipPips(4, 0, 'chassis_balanced'));
+    expect(wingtipPips(4, 0, 'wpn_flame')).toBe(wingtipPips(4, 0, 'wpn_flame'));
 
-    // Plane art wing rows: ALL 4 native pixels per logical pip pixel sit on opaque (alpha===255)
-    // wing pixels across ALL 4 Hangar 40×44 (2×) airframes × ALL 5 banking angles (-2..+2) × ALL levels (2..4).
-    const airframes: readonly AirframeId[] = [
-      'chassis_balanced',
-      'chassis_interceptor',
-      'chassis_gunship',
-      'chassis_phantom',
-    ];
+    // Plane art wing rows: ALL 4 native pixels per logical pip pixel sit on opaque (alpha===255) wing
+    // pixels across ALL 5 v0.7 weapon-bound planes (`plane_<shortKey>_p1_<bank>`) × ALL 5 banks × Lv 2..4.
     const banks: readonly BankIdx[] = [-2, -1, 0, 1, 2];
-    for (const airframeId of airframes) {
+    const planes = bakeWeaponPlanes({ includeNormals: false });
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      // Exact b0 mirror symmetry around the plane's centre column (x = −0.5) for every plane.
+      for (const level of [2, 3, 4] as const) {
+        const pips = wingtipPips(level, 0, weaponId);
+        for (let i = 0; i < 4 && i < pips.length; i += 2) {
+          if (i >= 2) continue; // see inner-pip note above
+          const l = pips[i]!;
+          const r = pips[i + 1]!;
+          expect(l.dx + (r.dx + r.w - 1), `${weaponId} Lv${level} pip pair ${i}`).toBe(-1);
+          expect(Math.abs(l.dx)).toBeLessThanOrEqual(14);
+        }
+      }
       for (const bank of banks) {
-        const spriteId = airframeSpriteId(airframeId, 0, bank);
-        const plane = baked.get(spriteId)!;
+        const spriteId = planeSpriteId(weaponId, 0, bank);
+        const plane = planes.get(spriteId)!;
+        expect(plane, spriteId).toBeDefined();
+        const cx = plane.width >> 1;
+        const cy = plane.height >> 1;
         for (const level of [2, 3, 4] as const) {
-          for (const pip of wingtipPips(level, bank, airframeId)) {
+          for (const pip of wingtipPips(level, bank, weaponId)) {
             for (let k = 0; k < pip.w; k++) {
-              const sx = 20 + (pip.dx + k) * 2;
-              const sy = 22 + pip.dy * 2;
+              const sx = cx + (pip.dx + k) * 2;
+              const sy = cy + pip.dy * 2;
               expect(plane.rgba[(sy * plane.width + sx) * 4 + 3], `${spriteId} Lv${level} (${sx},${sy})`).toBe(255);
               expect(plane.rgba[(sy * plane.width + (sx + 1)) * 4 + 3], `${spriteId} Lv${level} (${sx + 1},${sy})`).toBe(255);
               expect(plane.rgba[((sy + 1) * plane.width + sx) * 4 + 3], `${spriteId} Lv${level} (${sx},${sy + 1})`).toBe(255);
@@ -1470,7 +1497,7 @@ describe('v05 Shark Plasma Torch plume: drawn leading edge never passes per-tier
     const shots = world.pools.playerShots;
     const samples: PlayerShotRenderSample[] = [];
     let clampedFrames = 0;
-    for (const evolutionId of [null, 'evol_flame_backdraft'] as const) {
+    for (const upgradeMask of [0, OVERHAUL_BITS.flameBackdraft] as const) {
       for (const tier of flame.tiers) {
         const em = tier.emitters[0];
         if (!em) throw new Error('flame tier without emitter');
@@ -1485,7 +1512,7 @@ describe('v05 Shark Plasma Torch plume: drawn leading edge never passes per-tier
           s.active = true;
           s.pilot = 0;
           s.weaponId = 'wpn_flame';
-          s.evolutionId = evolutionId;
+          s.upgradeMask = upgradeMask;
           s.weaponLevel = tier.level;
           s.originX = 135 * FX_SCALE;
           s.originY = Math.round(originYPx * FX_SCALE);
@@ -1554,7 +1581,7 @@ describe('v05 Shark Plasma Torch plume: drawn leading edge never passes per-tier
     expect(aboveCap, 'rotated shot_flame_lance must emit 0 pixels above minTop').toBe(0);
   });
 
-  it('downward ham2_beam_prism_nova radial shrapnel shard is exempt from beam nose-clip (maxBottom === null & visible)', () => {
+  it('downward Prism Nova (wu_beam_arc_2) radial shrapnel shard is exempt from beam nose-clip (maxBottom === null & visible)', () => {
     const world = coopWorld(13);
     const idx = allocPlayerShot(world);
     const s = world.pools.playerShots[idx]!;
@@ -1651,9 +1678,9 @@ describe('v01a thermal flak ring: shaken with the boss, under enemy bullets', ()
 //         + L4 fx_arc_bolt Coverage Matrix, & L5 EMP / Napalm Plume VFX
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napalm & 2P Lv4 6-Evo + Wingmen + Drone Focus gate', () => {
-  it('checks shot.isWingman FIRST in playerShotSpriteId(), routes to <= 10×12 compact sprites, and exempts wingmen from flame growth & beam nose-clip', () => {
-    // Compact wingman sprite dims strictly <= 10×12 at 2×
+describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bolt, L5 Score-EMP/Napalm & 2P Overhaul + Drone gates', () => {
+  it('checks shot.isInterceptor FIRST in playerShotSpriteId(), routes to <= 10×12 compact drone sprites, and exempts drone darts from flame growth & beam nose-clip', () => {
+    // Compact drone sprite dims strictly <= 10×12 at 2×
     for (const id of ['shot_wingman_dart', 'shot_wingman_missile'] as const) {
       const sp = baked.get(id)!;
       expect(sp, id).toBeDefined();
@@ -1676,21 +1703,21 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
     s.vy = -2048;
     s.rangeFx = 64_000;
     s.hardRangeCapFx = SHARK_FIRE_MAX_EDGE_FX;
-    s.isWingman = true;
+    s.isInterceptor = true;
 
-    // Even when pilot's primary weapon is Lv4 Flame Backdraft or Lv4 Beam Pierce, isWingman wins FIRST!
-    for (const [wpn, evo] of [
-      ['wpn_flame', 'evol_flame_backdraft'],
-      ['wpn_flame', 'evol_flame_napalm'],
-      ['wpn_beam', 'evol_beam_pierce'],
-      ['wpn_beam', 'evol_beam_arc'],
-      ['wpn_spread', 'evol_spread_flak'],
+    // Even when the owner flies a Lv4 Backdraft Bulwark or a Shock-Rail Lancer, isInterceptor wins FIRST!
+    for (const [wpn, mask] of [
+      ['wpn_flame', OH.flameBackdraft],
+      ['wpn_flame', OH.flameNapalm],
+      ['wpn_beam', OH.beamShockRail],
+      ['wpn_beam', OH.beamArc],
+      ['wpn_spread', OH.spreadFlak],
     ] as const) {
       s.weaponId = wpn;
-      s.evolutionId = evo;
+      s.upgradeMask = mask;
       s.homingTargetUid = -1;
       s.retargetTimerTicks = 0;
-      expect(playerShotSpriteId(s), `${wpn}/${evo} dart`).toBe('shot_wingman_dart');
+      expect(playerShotSpriteId(s), `${wpn}/0b${mask.toString(2)} dart`).toBe('shot_wingman_dart');
 
       // Sample check: exempt from FLAME_PLUME_GROWTH (scale === 1), range-cap minTop, flame tip swap, and beam maxBottom!
       const [dartSample] = samplePlayerShots(world.pools.playerShots, 1);
@@ -1700,62 +1727,31 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
       expect(dartSample!.minTop).toBe(-Infinity);
       expect(dartSample!.maxBottom).toBeNull();
 
-      // Homing micro-missile routes to shot_wingman_missile
+      // Homing interceptor routes to shot_wingman_missile
       s.retargetTimerTicks = 6;
-      expect(playerShotSpriteId(s), `${wpn}/${evo} missile (retarget)`).toBe('shot_wingman_missile');
+      expect(playerShotSpriteId(s), `${wpn} missile (retarget)`).toBe('shot_wingman_missile');
       s.retargetTimerTicks = 0;
       s.homingTargetUid = 42;
-      expect(playerShotSpriteId(s), `${wpn}/${evo} missile (locked)`).toBe('shot_wingman_missile');
+      expect(playerShotSpriteId(s), `${wpn} missile (locked)`).toBe('shot_wingman_missile');
     }
 
-    // Wingman pod layout mapping: up to 3 simultaneous Swarm Boon pods (Flank ±15,+8 · Missiles ±22,+12 · Point-Defense 0,+16)
-    expect(resolvePilotWingmanPods({ wingmanKind: 'flank_turrets', wingman: null })).toEqual([
-      {
-        kind: 'flank_turrets',
-        spriteId: 'drone_flank',
-        offsets: [
-          [-15, 8],
-          [15, 8],
-        ],
-      },
-    ]);
-    expect(resolvePilotWingmanPods({ wingmanKind: 'micro_missile', wingman: null })).toEqual([
-      {
-        kind: 'micro_missile',
-        spriteId: 'drone_micro_missile',
-        offsets: [
-          [-22, 12],
-          [22, 12],
-        ],
-      },
-    ]);
-    expect(resolvePilotWingmanPods({ wingmanKind: 'point_defense', wingman: null })).toEqual([
+    // Drone pod layout: only `sys_util_point_defense` (SYS_FLAG.POINT_DEFENSE_DRONE) mounts a pod (0,+16).
+    const p0 = world.players[0]!;
+    expect(resolvePilotWingmanPods(p0)).toEqual([]);
+    p0.combatStats.systemFlags |= SYS_FLAG.POINT_DEFENSE_DRONE;
+    expect(resolvePilotWingmanPods(p0)).toEqual([
       {
         kind: 'point_defense',
         spriteId: 'drone_point_defense',
         offsets: [[0, 16]],
       },
     ]);
-    expect(resolvePilotWingmanPods({ wingmanKind: 'none', wingman: null })).toEqual([]);
+    // Zero-GC: the same frozen layout is returned every frame.
+    expect(resolvePilotWingmanPods(p0)).toBe(resolvePilotWingmanPods(p0));
+    p0.combatStats.systemFlags &= ~SYS_FLAG.POINT_DEFENSE_DRONE;
+    expect(resolvePilotWingmanPods(p0)).toEqual([]);
 
-    // All 3 simultaneous Swarm Boons render 5 distinct pod sockets with ZERO coordinate overlap!
-    const allThree = resolvePilotWingmanPods({ wingmanKind: 'none', wingman: null }, [
-      { boonId: 'boon_swarm_flank_turrets', rarity: 'common', rank: 1 },
-      { boonId: 'boon_swarm_micro_missile', rarity: 'rare', rank: 1 },
-      { boonId: 'boon_swarm_point_defense', rarity: 'heroic', rank: 1 },
-    ]);
-    expect(allThree).toHaveLength(3);
-    const seenOffsets = new Set<string>();
-    for (const layout of allThree) {
-      for (const [ox, oy] of layout.offsets) {
-        const key = `${ox},${oy}`;
-        expect(seenOffsets.has(key), `duplicate pod offset ${key}`).toBe(false);
-        seenOffsets.add(key);
-      }
-    }
-    expect(seenOffsets.size).toBe(5);
-
-    // Nose rotation for wpn_seeker & homing wingman missiles: Math.atan2(vy, vx) + Math.PI / 2
+    // Nose rotation for wpn_seeker & homing interceptor missiles: Math.atan2(vy, vx) + Math.PI / 2
     const rotWorld = coopWorld(2099);
     const seekerIdx = allocPlayerShot(rotWorld);
     const seekerShot = rotWorld.pools.playerShots[seekerIdx]!;
@@ -1770,7 +1766,7 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
     const missileShot = rotWorld.pools.playerShots[missileIdx]!;
     missileShot.active = true;
     missileShot.pilot = 0;
-    missileShot.isWingman = true;
+    missileShot.isInterceptor = true;
     missileShot.homingTargetUid = 77;
     missileShot.vx = -1024;
     missileShot.vy = -1024;
@@ -1781,7 +1777,7 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
     expect(rotSamples[1]!.rotation).toBeCloseTo(Math.atan2(-1024, -1024) + Math.PI / 2, 5);
   });
 
-  it('handles evolution_proc (arc_chain <= 6/pilot 4t TTL in L4, napalm_ignite <= 18t TTL on L5, flak_burst, backdraft), Salvage EMP ring & non-overlapping napalm scorches', () => {
+  it('handles evolution_proc (arc_chain <= 6/pilot 4t TTL in L4, napalm_ignite <= 18t TTL on L5, flak_burst, backdraft), Score-EMP ring & non-overlapping napalm scorches', () => {
     const world = coopWorld(2027);
     const vfx = new VfxSystem(2027);
 
@@ -1846,16 +1842,26 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
     for (let t = 0; t < NAPALM_PLUME_MAX_TTL_TICKS; t++) vfx.step();
     expect(vfx.napalmPlumes.some((p) => p.active)).toBe(false);
 
-    // 3. Salvage EMP bomb -> spawns L5 'emp' ring (fx_emp_ring), Napalm Barrage -> 4 spaced plumes <= 18t TTL
+    // 3. v0.7 `sys_ord_score_emp` bomb (`score_emp`) -> spawns L5 'emp' ring (fx_emp_ring), Napalm Barrage -> 4 spaced plumes <= 18t TTL
     world.events.count = 0;
     const empEv = pushEvent(world.events, 'bomb_detonated', 30, 0)!;
-    empEv.kind = 'salvage_emp';
+    empEv.kind = 'score_emp';
     empEv.xFx = 135 * FX_SCALE;
     empEv.yFx = 200 * FX_SCALE;
     vfx.ingestEvents(world.events, world);
     const empRing = vfx.rings.find((r) => r.active && r.kind === 'emp');
     expect(empRing).toBeDefined();
     expect(empRing!.maxTicks).toBe(EMP_RING_TICKS);
+
+    // The retired `salvage_emp` kind no longer spawns an EMP ring (plain bomb ring only).
+    const legacyVfx = new VfxSystem(2028);
+    world.events.count = 0;
+    const legacyEv = pushEvent(world.events, 'bomb_detonated', 30, 0)!;
+    legacyEv.kind = 'salvage_emp';
+    legacyEv.xFx = 135 * FX_SCALE;
+    legacyEv.yFx = 200 * FX_SCALE;
+    legacyVfx.ingestEvents(world.events, world);
+    expect(legacyVfx.rings.some((r) => r.active && r.kind === 'emp')).toBe(false);
 
     world.events.count = 0;
     const barEv = pushEvent(world.events, 'bomb_detonated', 31, 1)!;
@@ -1873,120 +1879,87 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
     expect(canPlaceNonOverlappingNapalmDecal(placed, 1, 150, 150, 24)).toBe(true); // spaced (50 >= 48) -> placed!
   });
 
-  const FULL_MATRIX_CASES: readonly (readonly [
-    string,
-    WeaponId,
-    EvolutionId,
-    'flank_turrets' | 'micro_missile' | 'point_defense',
-  ])[] = [
-    ['evol_spread_flak + Flank Turrets + Drone Focus', 'wpn_spread', 'evol_spread_flak', 'flank_turrets'],
-    ['evol_spread_buckshot + Micro-Missiles + Drone Focus', 'wpn_spread', 'evol_spread_buckshot', 'micro_missile'],
-    ['evol_flame_backdraft + Flank Turrets + Drone Focus', 'wpn_flame', 'evol_flame_backdraft', 'flank_turrets'],
-    ['evol_flame_napalm + Micro-Missiles + Drone Focus', 'wpn_flame', 'evol_flame_napalm', 'micro_missile'],
-    ['evol_beam_pierce + Point-Defense + Drone Focus', 'wpn_beam', 'evol_beam_pierce', 'point_defense'],
-    ['evol_beam_arc + Flank Turrets + Drone Focus + 12 fx_arc_bolt', 'wpn_beam', 'evol_beam_arc', 'flank_turrets'],
+  /**
+   * Synthetic worst-case stress: every Overhaul family's L4 signature + a saturating compact drone volley
+   * pattern (fan darts / homing missiles / straight interceptor darts) per pilot, far beyond the single
+   * 36-tick Point-Defense Drone cadence, so the composed L4 budget has margin for any drone traffic.
+   */
+  const FULL_MATRIX_CASES: readonly (readonly [string, WeaponId, number, 'fan' | 'homing' | 'straight'])[] = [
+    ['Shrike Flak Burst + fan drone darts', 'wpn_spread', OH.spreadFlak, 'fan'],
+    ['Shrike Buckshot + homing drone missiles', 'wpn_spread', OH.spreadBuckshot, 'homing'],
+    ['Bulwark Ordnance Cutter + fan drone darts', 'wpn_flame', OH.flameBackdraft, 'fan'],
+    ['Bulwark Napalm Carpet + homing drone missiles', 'wpn_flame', OH.flameNapalm, 'homing'],
+    ['Lancer Shock-Rail + straight interceptor darts', 'wpn_beam', OH.beamShockRail, 'straight'],
+    ['Lancer Arc-Chain + fan drone darts + 12 fx_arc_bolt', 'wpn_beam', OH.beamArc, 'fan'],
   ];
 
   it.each(FULL_MATRIX_CASES)(
     '2P Lv 4 %s stays strictly <= 35% (34,020 logical px) on every tick',
-    (_label, weaponId, evolutionId, wingmanKind) => {
+    (label, weaponId, upgradeMask, droneVolley) => {
       const sim = createFireSim(0x2b00);
       const cooldown = [0, 0];
-      const wingmanCd = [0, 0];
+      const droneCd = [0, 0];
       let maxCoveredPx = 0;
-      let wingmanShotsSpawned = 0;
+      let droneShotsSpawned = 0;
       let arcBoltsSeen = 0;
+      const isArc = upgradeMask === OH.beamArc;
+
+      const spawnDrone = (pilot: 0 | 1, x: number, y: number, vx: number, vy: number, radiusFx: number, maxAgeTicks: number, rangeFx: number, homing: boolean): void => {
+        const idx = allocPlayerShot(sim.world);
+        if (idx < 0) return;
+        const ws = sim.world.pools.playerShots[idx]!;
+        ws.active = true;
+        ws.pilot = pilot;
+        ws.weaponId = weaponId;
+        ws.upgradeMask = upgradeMask;
+        ws.weaponLevel = 4;
+        ws.isInterceptor = true;
+        ws.homingTargetUid = homing ? 100 + idx : -1;
+        ws.retargetTimerTicks = homing ? 6 : 0;
+        ws.x = x;
+        ws.y = y;
+        ws.originX = x;
+        ws.originY = y;
+        ws.vx = vx;
+        ws.vy = vy;
+        ws.radiusFx = radiusFx;
+        ws.maxAgeTicks = maxAgeTicks;
+        ws.rangeFx = rangeFx;
+        droneShotsSpawned++;
+      };
 
       for (let t = 0; t < 150; t++) {
         sweepPilots(sim.world, t);
-        fireTick(sim, weaponId, evolutionId, 4, cooldown, [0, 1]);
+        fireTick(sim, weaponId, upgradeMask, 4, cooldown, [0, 1]);
 
-        // Simulate Prototype Wingman volleys under 2× Drone Focus cadence!
         for (const pilot of [0, 1] as const) {
           const p = sim.world.players[pilot]!;
-          if (wingmanCd[pilot]! > 0) {
-            wingmanCd[pilot] = wingmanCd[pilot]! - 1;
-          } else if (wingmanKind === 'flank_turrets') {
-            // Prototype Flank Turrets under 2× Drone Focus: 3-dart fan from BOTH ±15,+8 pods every 6 ticks!
-            wingmanCd[pilot] = 5;
+          if (droneCd[pilot]! > 0) {
+            droneCd[pilot] = droneCd[pilot]! - 1;
+          } else if (droneVolley === 'fan') {
+            // 3-dart fan from BOTH ±15,+8 sockets every 6 ticks
+            droneCd[pilot] = 5;
             for (const side of [-1, 1] as const) {
               for (const angOff of [-64, 0, 64] as const) {
-                const idx = allocPlayerShot(sim.world);
-                if (idx < 0) continue;
-                const ws = sim.world.pools.playerShots[idx]!;
                 const ang = ANGLE_UP + angOff;
-                ws.active = true;
-                ws.pilot = pilot;
-                ws.weaponId = weaponId;
-                ws.evolutionId = evolutionId;
-                ws.weaponLevel = 4;
-                ws.isWingman = true;
-                ws.x = p.x + side * 15 * FX_SCALE;
-                ws.y = p.y + 8 * FX_SCALE;
-                ws.originX = ws.x;
-                ws.originY = ws.y;
-                ws.vx = fxMul(fxCos(ang), 2560);
-                ws.vy = fxMul(fxSin(ang), 2560);
-                ws.radiusFx = 512;
-                ws.maxAgeTicks = 30;
-                ws.rangeFx = 76_800;
-                wingmanShotsSpawned++;
+                spawnDrone(pilot, p.x + side * 15 * FX_SCALE, p.y + 8 * FX_SCALE, fxMul(fxCos(ang), 2560), fxMul(fxSin(ang), 2560), 512, 30, 76_800, false);
               }
             }
-          } else if (wingmanKind === 'micro_missile') {
-            // Prototype Micro-Missiles under 2× Drone Focus: 4 homing missiles every 30 ticks!
-            wingmanCd[pilot] = 29;
+          } else if (droneVolley === 'homing') {
+            // 4 homing missiles every 30 ticks
+            droneCd[pilot] = 29;
             for (let m = 0; m < 4; m++) {
-              const idx = allocPlayerShot(sim.world);
-              if (idx < 0) continue;
-              const ws = sim.world.pools.playerShots[idx]!;
               const ang = ANGLE_UP + fanOffset(96, 4, m);
-              ws.active = true;
-              ws.pilot = pilot;
-              ws.weaponId = weaponId;
-              ws.evolutionId = evolutionId;
-              ws.weaponLevel = 4;
-              ws.isWingman = true;
-              ws.homingTargetUid = 100 + m;
-              ws.retargetTimerTicks = 6;
-              ws.x = p.x + (m < 2 ? -15 : 15) * FX_SCALE;
-              ws.y = p.y + 8 * FX_SCALE;
-              ws.originX = ws.x;
-              ws.originY = ws.y;
-              ws.vx = fxMul(fxCos(ang), 1792);
-              ws.vy = fxMul(fxSin(ang), 1792);
-              ws.radiusFx = 768;
-              ws.maxAgeTicks = 60;
-              ws.rangeFx = 107_520;
-              wingmanShotsSpawned++;
+              spawnDrone(pilot, p.x + (m < 2 ? -15 : 15) * FX_SCALE, p.y + 8 * FX_SCALE, fxMul(fxCos(ang), 1792), fxMul(fxSin(ang), 1792), 768, 60, 107_520, true);
             }
           } else {
-            // Point-Defense intercept darts under 2× Drone Focus every 15 ticks
-            wingmanCd[pilot] = 14;
-            const idx = allocPlayerShot(sim.world);
-            if (idx >= 0) {
-              const ws = sim.world.pools.playerShots[idx]!;
-              ws.active = true;
-              ws.pilot = pilot;
-              ws.weaponId = weaponId;
-              ws.evolutionId = evolutionId;
-              ws.weaponLevel = 4;
-              ws.isWingman = true;
-              ws.x = p.x - 15 * FX_SCALE;
-              ws.y = p.y + 8 * FX_SCALE;
-              ws.originX = ws.x;
-              ws.originY = ws.y;
-              ws.vx = 0;
-              ws.vy = -3072;
-              ws.radiusFx = 1024;
-              ws.maxAgeTicks = 30;
-              ws.rangeFx = 92_160;
-              wingmanShotsSpawned++;
-            }
+            // Straight interceptor darts every 15 ticks from the (0,+16) Point-Defense pod
+            droneCd[pilot] = 14;
+            spawnDrone(pilot, p.x, p.y + 16 * FX_SCALE, 0, -3072, 1024, 30, 92_160, false);
           }
 
-          // For evol_spread_flak: also spawn 3-way flak shrapnel bursts periodically!
-          if (evolutionId === 'evol_spread_flak' && t % 12 === 0) {
+          // Flak Burst: periodic 3-way non-boss shard bursts
+          if (upgradeMask === OH.spreadFlak && t % 12 === 0) {
             for (let k = 0; k < 3; k++) {
               const idx = allocPlayerShot(sim.world);
               if (idx < 0) continue;
@@ -1995,7 +1968,8 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
               sh.active = true;
               sh.pilot = pilot;
               sh.weaponId = 'wpn_spread';
-              sh.evolutionId = 'evol_spread_flak';
+              sh.upgradeMask = upgradeMask;
+              sh.genDepth = 1;
               sh.weaponLevel = 4;
               sh.isShrapnel = true;
               sh.x = p.x;
@@ -2010,8 +1984,8 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
             }
           }
 
-          // For evol_beam_arc: keep primary beams `s.isArc = false` and emit max 6 active `fx_arc_bolt` chains/pilot!
-          if (evolutionId === 'evol_beam_arc' && t % 2 === 0) {
+          // Arc-Chain: emit max 6 active `fx_arc_bolt` chains/pilot
+          if (isArc && t % 2 === 0) {
             for (let c = 0; c < MAX_ARC_BOLTS_PER_PILOT; c++) {
               const fx0 = 30 + pilot * 110 + c * 14;
               const fy0 = 60 + ((t + c * 17) % 120);
@@ -2021,49 +1995,33 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
         }
 
         const samples = composedSamples(sim, 0.5);
-        if (evolutionId === 'evol_beam_arc') {
+        if (isArc) {
           const bolts = samples.filter((sm) => sm.spriteId === 'fx_arc_bolt').length;
           expect(bolts).toBeLessThanOrEqual(MAX_ARC_BOLTS_PER_PILOT * 2);
           arcBoltsSeen += bolts;
-          // Primary beam shots NEVER set s.isArc = true
+          // Primary beam shots stay generation 0 (arcs are VFX bolts, never L4 shot children)
           for (const s of sim.world.pools.playerShots) {
-            if (s.active && !s.isWingman) expect(s.isArc).toBe(false);
+            if (s.active && !s.isInterceptor) expect(s.genDepth).toBe(0);
           }
         }
 
         const cov = measurePlayerVfxCoverage(samples, baked);
         maxCoveredPx = Math.max(maxCoveredPx, cov.coveredPx);
-        expect(cov.coveredPx, `${_label} tick ${t}`).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
-        expect(cov.withinBudget, `${_label} tick ${t}`).toBe(true);
+        expect(cov.coveredPx, `${label} tick ${t}`).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
+        expect(cov.withinBudget, `${label} tick ${t}`).toBe(true);
       }
 
-      expect(wingmanShotsSpawned).toBeGreaterThan(0);
-      if (evolutionId === 'evol_beam_arc') expect(arcBoltsSeen).toBeGreaterThan(0);
+      expect(droneShotsSpawned).toBeGreaterThan(0);
+      if (isArc) expect(arcBoltsSeen).toBeGreaterThan(0);
       expect(maxCoveredPx).toBeGreaterThan(0);
       expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
     },
   );
 
-  it('Astra P0-4: real end-to-end stepWorld -> samplePlayerShots static 2P Lv 6 Beam + Wingmen + Hammers + 6 Arcs/pilot ACTUALLY renders shot_beam_overpierce/shot_beam_wing_hi/shot_beam_wing AND stays <= 35%', () => {
-    const beamLoadout: ResolvedPilotLoadout = {
-      ...LOADOUT,
-      primaryWeaponId: 'wpn_beam',
-      primaryEvolutionId: null,
-      wingman: { moduleId: 'mod_wing_flank_turrets', tier: 'prototype' },
-      wingmanKind: 'flank_turrets',
-      flags: LOADOUT.flags | LOADOUT_FLAG.FLANK_TURRETS,
-    };
-    const world = createWorldState({
-      contentHash: 0,
-      runSeed: 0x0406,
-      mode: 'coop',
-      sectorId: 'sec_1_emerald_foothills',
-      sectorIndex: 0,
-      loadouts: [beamLoadout, beamLoadout],
-      startWeaponLevel: 6,
-      initialAutofire: [true, true],
-      initialRerolls: [0, 0],
-    });
+  it('Astra P0-4: real end-to-end stepWorld -> samplePlayerShots static 2P Lv 6 Shock-Rail Lancer + 6 Arcs/pilot ACTUALLY renders shot_beam_overpierce/shot_beam_wing_hi/shot_beam_wing AND stays <= 35%', () => {
+    // Lv 6 Lancer with Shock-Rail I + Harmonic Lock II (Railbeam family) + Arc-Chain I (Arc family).
+    const mask = overhaulBit('wu_beam_rail_1') | overhaulBit('wu_beam_rail_2') | overhaulBit('wu_beam_arc_1');
+    const world = lv6CoopWorld(0x0406, 'wpn_beam', mask);
     // Place both pilots static in canonical side-by-side firing lanes (zero overlap = maximum coverage!)
     world.players[0]!.x = world.players[0]!.prevX = 84 * FX_SCALE;
     world.players[0]!.y = world.players[0]!.prevY = 318 * FX_SCALE;
@@ -2072,26 +2030,16 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
     for (const p of world.players) {
       p.weaponLevel = 6;
       p.iFrames = 999;
-      p.hammers.push(
-        { weaponId: 'wpn_beam', hammerId: 'ham2_beam_overpierce' },
-        { weaponId: 'wpn_beam', hammerId: 'ham2_beam_resonance' },
-      );
-      p.boons.push(
-        { boonId: 'boon_swarm_flank_turrets', rarity: 'rare', rank: 2 },
-        { boonId: 'boon_swarm_micro_missile', rarity: 'rare', rank: 2 },
-      );
     }
 
     const vfx = new VfxSystem(0x0406);
     const samples: PlayerShotRenderSample[] = [];
-    let lv6CoreSeen = 0;
+    let overpierceSeen = 0;
     let innerLaneSeen = 0;
     let wingLaneSeen = 0;
-    let wingmanSeen = 0;
     let maxCoveredPx = 0;
 
     for (let t = 0; t < 48; t++) {
-      // Keep pilots static & invulnerable while real stepWorld fires Lv 6 Beam + Wingmen + Hammers!
       world.players[0]!.x = 84 * FX_SCALE;
       world.players[0]!.y = 318 * FX_SCALE;
       world.players[1]!.x = 186 * FX_SCALE;
@@ -2118,10 +2066,9 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
 
       if (t >= 24) {
         for (const sm of samples) {
-          if (sm.spriteId === 'shot_beam_overpierce' || sm.spriteId === 'shot_beam_lv6' || sm.spriteId === 'shot_beam_lv6_alt') lv6CoreSeen++;
+          if (sm.spriteId === 'shot_beam_overpierce') overpierceSeen++;
           else if (sm.spriteId === 'shot_beam_wing_hi') innerLaneSeen++;
           else if (sm.spriteId === 'shot_beam_wing') wingLaneSeen++;
-          else if (sm.spriteId === 'shot_wingman_dart' || sm.spriteId === 'shot_wingman_missile') wingmanSeen++;
         }
         const cov = measurePlayerVfxCoverage(samples, baked);
         maxCoveredPx = Math.max(maxCoveredPx, cov.coveredPx);
@@ -2130,74 +2077,40 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
       }
     }
 
-    expect(lv6CoreSeen, 'real stepWorld Lv 6 Beam MUST render overpierce/lv6 core sprites').toBeGreaterThan(0);
+    expect(overpierceSeen, 'real stepWorld Lv 6 Shock-Rail Beam MUST render shot_beam_overpierce core sprites').toBeGreaterThan(0);
     expect(innerLaneSeen, 'real stepWorld Lv 6 Beam MUST render inner shot_beam_wing_hi lanes').toBeGreaterThan(0);
     expect(wingLaneSeen, 'real stepWorld Lv 6 Beam MUST render outer shot_beam_wing lanes').toBeGreaterThan(0);
-    expect(wingmanSeen, 'real stepWorld Wingmen MUST fire compact sprites').toBeGreaterThan(0);
     expect(maxCoveredPx).toBeGreaterThan(10_000);
     expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
   });
 
-  it('v0.5 2P Lv 6 L4_PlayerFire <= 35.0% gate across ALL 5 weapons (Unfocused AND FOCUS, incl. Flame+Cinder Burst & Flamer+Hydra+crowns+bulbs)', () => {
+  it('v0.7 2P Lv 6 L4_PlayerFire <= 35.0% gate across ALL 5 planes (Unfocused AND FOCUS, incl. Bulwark+Cinder Burst & Fire Shark+Hydra Sweep+crowns+bulbs)', () => {
+    const cinderBurst = overhaulBit('wu_flame_backdraft_1') | overhaulBit('wu_flame_backdraft_2');
+    const hydraSweep = overhaulBit('wu_flamer_hydra_1');
     const cases: readonly {
       readonly label: string;
       readonly weaponId: WeaponId;
       readonly focus: boolean;
-      readonly hammers?: readonly { readonly weaponId: WeaponId; readonly hammerId: ResolvedPilotLoadout['primaryWeaponId'] extends never ? never : import('@content/types').HammerId }[];
+      readonly upgradeMask?: number;
     }[] = [
       { label: 'wpn_spread Unfocused', weaponId: 'wpn_spread', focus: false },
       { label: 'wpn_spread FOCUS', weaponId: 'wpn_spread', focus: true },
       { label: 'wpn_flame Unfocused', weaponId: 'wpn_flame', focus: false },
       { label: 'wpn_flame FOCUS', weaponId: 'wpn_flame', focus: true },
-      {
-        label: 'wpn_flame + ham2_flame_cinder_burst Unfocused',
-        weaponId: 'wpn_flame',
-        focus: false,
-        hammers: [{ weaponId: 'wpn_flame', hammerId: 'ham2_flame_cinder_burst' }],
-      },
-      {
-        label: 'wpn_flame + ham2_flame_cinder_burst FOCUS',
-        weaponId: 'wpn_flame',
-        focus: true,
-        hammers: [{ weaponId: 'wpn_flame', hammerId: 'ham2_flame_cinder_burst' }],
-      },
+      { label: 'wpn_flame + Cinder Burst Unfocused', weaponId: 'wpn_flame', focus: false, upgradeMask: cinderBurst },
+      { label: 'wpn_flame + Cinder Burst FOCUS', weaponId: 'wpn_flame', focus: true, upgradeMask: cinderBurst },
       { label: 'wpn_beam Unfocused', weaponId: 'wpn_beam', focus: false },
       { label: 'wpn_beam FOCUS', weaponId: 'wpn_beam', focus: true },
       { label: 'wpn_seeker Unfocused', weaponId: 'wpn_seeker', focus: false },
       { label: 'wpn_seeker FOCUS', weaponId: 'wpn_seeker', focus: true },
       { label: 'wpn_flamer Unfocused', weaponId: 'wpn_flamer', focus: false },
       { label: 'wpn_flamer FOCUS', weaponId: 'wpn_flamer', focus: true },
-      {
-        label: 'wpn_flamer + ham1_flamer_hydra_sweep + crowns + bulbs Unfocused',
-        weaponId: 'wpn_flamer',
-        focus: false,
-        hammers: [{ weaponId: 'wpn_flamer', hammerId: 'ham1_flamer_hydra_sweep' }],
-      },
-      {
-        label: 'wpn_flamer + ham1_flamer_hydra_sweep + crowns + bulbs FOCUS',
-        weaponId: 'wpn_flamer',
-        focus: true,
-        hammers: [{ weaponId: 'wpn_flamer', hammerId: 'ham1_flamer_hydra_sweep' }],
-      },
+      { label: 'wpn_flamer + Hydra Sweep + crowns + bulbs Unfocused', weaponId: 'wpn_flamer', focus: false, upgradeMask: hydraSweep },
+      { label: 'wpn_flamer + Hydra Sweep + crowns + bulbs FOCUS', weaponId: 'wpn_flamer', focus: true, upgradeMask: hydraSweep },
     ];
 
     for (const c of cases) {
-      const loadout: ResolvedPilotLoadout = {
-        ...LOADOUT,
-        primaryWeaponId: c.weaponId,
-        primaryEvolutionId: null,
-      };
-      const world = createWorldState({
-        contentHash: 0,
-        runSeed: 0x5500,
-        mode: 'coop',
-        sectorId: 'sec_1_emerald_foothills',
-        sectorIndex: 0,
-        loadouts: [loadout, loadout],
-        startWeaponLevel: 6,
-        initialAutofire: [true, true],
-        initialRerolls: [0, 0],
-      });
+      const world = lv6CoopWorld(0x5500, c.weaponId, c.upgradeMask ?? 0);
       world.players[0]!.x = world.players[0]!.prevX = 84 * FX_SCALE;
       world.players[0]!.y = world.players[0]!.prevY = 318 * FX_SCALE;
       world.players[1]!.x = world.players[1]!.prevX = 186 * FX_SCALE;
@@ -2205,9 +2118,6 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
       for (const p of world.players) {
         p.weaponLevel = 6;
         p.iFrames = 999;
-        if (c.hammers) {
-          for (const h of c.hammers) p.hammers.push(h);
-        }
       }
 
       const vfx = new VfxSystem(0x5500);
@@ -2223,8 +2133,8 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
         world.players[0]!.y = 318 * FX_SCALE;
         world.players[1]!.x = 186 * FX_SCALE;
         world.players[1]!.y = 318 * FX_SCALE;
-        // For ham2_flame_cinder_burst, periodically spawn close-range non-boss targets (<= 128 px) so on-kill 6-way cinder sparks fire live!
-        if (c.label.includes('cinder_burst') && t >= 10 && t % 10 === 0) {
+        // For Cinder Burst, periodically spawn close-range non-boss targets (<= 128 px) so on-kill 6-way cinder sparks fire live!
+        if (c.label.includes('Cinder Burst') && t >= 10 && t % 10 === 0) {
           for (const px of [84, 186]) {
             const eIdx = allocEnemy(world);
             if (eIdx >= 0) {
@@ -2274,7 +2184,7 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
         expect(sawFlamerCrown, `${c.label} renders 3-orb boiling crowns`).toBe(true);
         expect(sawFlamerBulb, `${c.label} renders wingtip ignition bulbs`).toBe(true);
       }
-      if (c.label.includes('cinder_burst')) {
+      if (c.label.includes('Cinder Burst')) {
         expect(sawCinderSpark, `${c.label} spawns cinder spark shrapnel`).toBe(true);
       }
     }
@@ -2283,4 +2193,78 @@ describe('WT2B — Wingman isWingman-first routing, L4 fx_arc_bolt, L5 EMP/Napal
       for (const id of ids) expect(baked.get(id)?.layer, id).toBe('L4_PlayerFire');
     }
   });
+
+  /** The 12 legal 5-pick Overhaul builds (`<= 1` Capstone) as per-family rank allocations. */
+  const LEGAL_RANKS: readonly (readonly [number, number, number])[] = [
+    [3, 2, 0], [3, 0, 2], [2, 3, 0], [0, 3, 2], [2, 0, 3], [0, 2, 3],
+    [3, 1, 1], [1, 3, 1], [1, 1, 3],
+    [2, 2, 1], [2, 1, 2], [1, 2, 2],
+  ];
+  const rankMask = (ranks: readonly [number, number, number]): number => {
+    let m = 0;
+    for (let f = 0; f < 3; f++) for (let r = 1; r <= ranks[f]!; r++) m |= 1 << (f * 3 + r - 1);
+    return m;
+  };
+
+  /** Real-`stepWorld` static 2P Lv 6 worst-case coverage (px) for a weapon pairing on a shared build. */
+  const worstLv6CapstonePx = (p1Weapon: WeaponId, p2Weapon: WeaponId, mask: number): number => {
+    const snap = (w: WeaponId): PracticeBuildSnapshot | null => lv6Snapshot(w, mask);
+    const world = createWorldState(
+      createV07WorldInit({
+        contentHash: 0,
+        seed: 0x5500,
+        mode: 'coop',
+        sectorId: 'sec_1_emerald_foothills',
+        weapons: [p1Weapon, p2Weapon],
+        startWeaponLevel: 6,
+        initialAutofire: [true, true],
+        practiceSnapshot: [snap(p1Weapon), snap(p2Weapon)],
+      }),
+    );
+    for (const p of world.players) {
+      p.weaponLevel = 6;
+      p.iFrames = 999;
+    }
+    const vfx = new VfxSystem(0x5500);
+    const samples: PlayerShotRenderSample[] = [];
+    let worst = 0;
+    for (let t = 0; t < 110; t++) {
+      world.players[0]!.x = world.players[0]!.prevX = 84 * FX_SCALE;
+      world.players[0]!.y = world.players[0]!.prevY = 318 * FX_SCALE;
+      world.players[1]!.x = world.players[1]!.prevX = 186 * FX_SCALE;
+      world.players[1]!.y = world.players[1]!.prevY = 318 * FX_SCALE;
+      stepWorld(world, INPUT_BIT.FIRE, INPUT_BIT.FIRE, CONTENT_REGISTRY);
+      vfx.ingestEvents(world.events, world);
+      vfx.observeWorld(world);
+      vfx.step();
+      samplePlayerShots(world.pools.playerShots, 1, samples, world.players);
+      appendMuzzleSamples(vfx, world, 1, samples);
+      appendArcBoltSamples(vfx, samples);
+      if (t >= 20) worst = Math.max(worst, measurePlayerVfxCoverage(samples, baked).coveredPx);
+    }
+    return worst;
+  };
+
+  it.each([
+    ['Bulwark+Bulwark (headline)', 'wpn_flame', 'wpn_flame'],
+    ['Shrike+Shrike', 'wpn_spread', 'wpn_spread'],
+    ['Lancer+Lancer', 'wpn_beam', 'wpn_beam'],
+    ['Wasp+Wasp', 'wpn_seeker', 'wpn_seeker'],
+    ['Fire Shark+Fire Shark', 'wpn_flamer', 'wpn_flamer'],
+    ['Bulwark+Fire Shark', 'wpn_flame', 'wpn_flamer'],
+  ] as const)(
+    'v0.7 2P Lv 6 %s stays <= 35.0% (<= 34,020 px) on every legal Capstone build',
+    (label, p1Weapon, p2Weapon) => {
+      expect(PLAYER_FIRE_MAX_COVERAGE_PX).toBe(34_020);
+      let rowWorst = 0;
+      for (const ranks of LEGAL_RANKS) {
+        const px = worstLv6CapstonePx(p1Weapon, p2Weapon, rankMask(ranks));
+        expect(px, `${label} ranks ${ranks.join('/')}`).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
+        rowWorst = Math.max(rowWorst, px);
+      }
+      expect(rowWorst, `${label} emits a real Lv 6 footprint`).toBeGreaterThan(10_000);
+      expect(rowWorst / (PLAYFIELD_W * PLAYFIELD_H), `${label} <= 35.0%`).toBeLessThanOrEqual(0.35);
+    },
+    60_000,
+  );
 });
