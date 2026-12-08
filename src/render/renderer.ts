@@ -3709,6 +3709,16 @@ export class PixiRenderer {
     partInfo: (id) => this.b7PartInfo(id), // b7
     bossVx: () => (this.b7Boss.live ? this.b7Boss.vx / FX_SCALE : 0), // b7
     partShutterOpen: (id) => this.bossPartsScratch.get(id)?.shutterOpen ?? false, // b8
+    // b9: live part poses for per-craft overlays (C9 hovercraft trio); `bossOverlayOriginFx` is the boss origin (fx).
+    y: 0,
+    partPose: (id, out) => {
+      const en = this.bossPartsScratch.get(id);
+      if (!en) return false;
+      out.dx = (en.x - this.bossOverlayOriginFx[0]) / FX_SCALE;
+      out.dy = (en.y - this.bossOverlayOriginFx[1]) / FX_SCALE;
+      out.hpSub = en.hpSub;
+      return true;
+    },
   };
   // b7: boss fixed-point position / velocity behind `BossOverlayState.partInfo` and `bossVx` (live overlay call only)
   private readonly b7Boss = { x: 0, y: 0, vx: 0, live: false };
@@ -3723,10 +3733,13 @@ export class PixiRenderer {
     return o;
   }
   // ── end b7
+  /** b9: boss origin (fx) for `bossOverlayState.partPose`. */
+  private readonly bossOverlayOriginFx: [number, number] = [0, 0];
 
   /** v0.8 boss overlay sprites for this frame (empty unless the spec carries an `overlay` hook). */
   private collectBossOverlay(
     spec: BossVisualSpec, tick: number, time: number, phaseIndex: number, scarTier: number, entryTicksLeft: number, wreckAge: number, x: number,
+    y = 0, // b9
   ): readonly BossOverlaySprite[] {
     const out = this.bossOverlayOut;
     out.length = 0;
@@ -3734,6 +3747,7 @@ export class PixiRenderer {
     const st = this.bossOverlayState;
     st.tick = tick; st.time = time; st.phaseIndex = phaseIndex; st.scarTier = scarTier;
     st.entryTicksLeft = entryTicksLeft; st.wreckAge = wreckAge; st.x = x;
+    st.y = y; // b9
     spec.overlay(st, out);
     return out;
   }
@@ -3805,6 +3819,8 @@ export class PixiRenderer {
         this.b7Boss.x = boss.x; this.b7Boss.y = boss.y; this.b7Boss.vx = boss.vx; this.b7Boss.live = true; // b7
         const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, boss.phaseIndex, livingBoss.scarTier, boss.entryRemainingTicks, -1, bx);
         this.b7Boss.live = false; // b7
+        this.bossOverlayOriginFx[0] = boss.x; this.bossOverlayOriginFx[1] = boss.y; // b9
+        const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, boss.phaseIndex, livingBoss.scarTier, boss.entryRemainingTicks, -1, bx, by);
         this.drawBossOverlay(overlay, 'shadow', pool, shadowPool, atlas, bx, by);
         this.drawBossOverlay(overlay, 'under', pool, shadowPool, atlas, bx, by);
 
@@ -4107,7 +4123,7 @@ export class PixiRenderer {
         const wy = wreck.y;
         if (!wreck.showSplitHulk) {
           const wreckTint = wreck.phase === 'implosion' ? 0xfff0cc : 0xb8b2a8;
-          const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, 0, 3, 0, wreck.ageTicks, wx);
+          const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, 0, 3, 0, wreck.ageTicks, wx, wy); // b9: + wy
           this.drawBossOverlay(overlay, 'shadow', pool, shadowPool, atlas, wx, wy);
           this.drawBossOverlay(overlay, 'under', pool, shadowPool, atlas, wx, wy);
           for (let i = 0; i < spec.animatedLayers.length; i++) {
@@ -4180,7 +4196,7 @@ export class PixiRenderer {
           // Baked 2× split blackened hulk drifting downward & splitting apart across ticks 82..154 (fading to 0 by age 155)
           const hulkAlpha = Math.max(0, Math.min(1, wreck.splitHulkAlpha));
           // v0.8 b3: `hulkWhole` specs keep their render-only overlay through the sinking pass (oil, fires, foam).
-          const hulkOverlay = spec.hulkWhole ? this.collectBossOverlay(spec, world.tick, world.tick + alpha, 0, 3, 0, wreck.ageTicks, wx) : null;
+          const hulkOverlay = spec.hulkWhole ? this.collectBossOverlay(spec, world.tick, world.tick + alpha, 0, 3, 0, wreck.ageTicks, wx, wy) : null; // b9: + wy
           if (hulkOverlay) {
             this.drawBossOverlay(hulkOverlay, 'shadow', pool, shadowPool, atlas, wx, wy);
             this.drawBossOverlay(hulkOverlay, 'under', pool, shadowPool, atlas, wx, wy);

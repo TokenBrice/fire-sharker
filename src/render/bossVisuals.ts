@@ -208,6 +208,11 @@ export interface BossOverlayState {
   bossVx?: (() => number) | undefined;
   /** b8: whether a live boss part's sim shutter is open (false when shut or dead). Optional for older callers. */
   partShutterOpen?: (partId: string) => boolean;
+  // b9 (v0.8 C9 hovercraft trio): boss y and live part poses, for per-craft effects on independently gliding parts.
+  /** Boss y in logical px (b9). */
+  y?: number;
+  /** Fill `out` with a live part's offset from the boss origin (logical px) and its HP; false when not alive (b9). */
+  partPose?: (partId: string, out: BossPartPose) => boolean;
 }
 
 /** b7: live geometry of one boss part handed to `BossOverlayState.partInfo`. */
@@ -215,6 +220,13 @@ export interface BossOverlayPartInfo {
   dx: number;
   dy: number;
   hpFrac: number;
+}
+
+/** b9: live pose of a boss part, relative to the boss origin (render-side copy; never written back). */
+export interface BossPartPose {
+  dx: number;
+  dy: number;
+  hpSub: number;
 }
 
 export interface BossVisualSpec {
