@@ -1179,18 +1179,19 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
 };
 
 /**
- * Golden Re-Freeze #1 (v0.7 Wave 3.3, contracted `CONTENT_HASH`, `SIM_SCHEMA_VERSION = 6`, `ReplayFileV4`):
+ * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock on `v07/p4-balance`: Core/Classic `bossHpMultBps`, recast Threat
+ * Ranks, 4C-Sim Overhaul boss-DPS calibration; `SIM_SCHEMA_VERSION = 6`, `ReplayFileV4`):
  * per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot, `GOLDEN_SECTOR_SEEDS`).
  * Asserted across Node, Chromium, and Firefox so any cross-engine determinism drift fails immediately
  * even if all engines drift identically.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0x9ccc24a5,
-  sec_2_azure_armada: 0xe2935538,
-  sec_3_foundry_rail: 0x58e569a7,
-  sec_4_scorched_dune: 0xd212d2d7,
-  sec_5_frostbound_perimeter: 0xee8fbe1c,
-  sec_6_sky_citadel: 0xae5c166d,
+  sec_1_emerald_foothills: 0x29ba2549,
+  sec_2_azure_armada: 0x10a75214,
+  sec_3_foundry_rail: 0x04c8b71b,
+  sec_4_scorched_dune: 0x039ad31b,
+  sec_5_frostbound_perimeter: 0x700ad2b0,
+  sec_6_sky_citadel: 0x1c9a9bd1,
 };
 
 /** Per-stage golden replay seeds for the built-in Classic 10-Stage campaign. */
@@ -1208,20 +1209,20 @@ export const GOLDEN_CLASSIC_STAGE_SEEDS: Readonly<Record<ClassicSectorId, number
 };
 
 /**
- * Golden Re-Freeze #1 (v0.7 Wave 3.3): per-stage golden `finalStateHash` values for all 10 Classic stages
+ * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock): per-stage golden `finalStateHash` values for all 10 Classic stages
  * (1,000 ticks, `mastered` Spread bot, `GOLDEN_CLASSIC_STAGE_SEEDS`).
  */
 export const GOLDEN_CLASSIC_STAGE_HASHES: Readonly<Record<ClassicSectorId, number>> = {
-  classic_s1: 0xd95c66c8,
-  classic_s2: 0xa26326a1,
-  classic_s3: 0xf6d69b7b,
-  classic_s4: 0x3d654db1,
-  classic_s5: 0xbbf12283,
-  classic_s6: 0xa7024e67,
-  classic_s7: 0xf1ab8680,
-  classic_s8: 0x34392c07,
-  classic_s9: 0xced87b67,
-  classic_s10: 0xba062cb5,
+  classic_s1: 0x60461c3c,
+  classic_s2: 0x2415718d,
+  classic_s3: 0x654b1b37,
+  classic_s4: 0x502fa1ad,
+  classic_s5: 0x27c610ff,
+  classic_s6: 0x3aeedfd3,
+  classic_s7: 0xaf5d48ec,
+  classic_s8: 0x738d9b33,
+  classic_s9: 0x00875d9b,
+  classic_s10: 0x94f4b7f9,
 };
 
 /** Golden replay seed for any Core sector or Classic stage. */

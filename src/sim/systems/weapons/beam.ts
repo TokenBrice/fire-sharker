@@ -10,16 +10,19 @@
  *   REFRACTION I Refraction Prism (±7° tierTotal-normalized flank beams) → II Prism Split (`ON_HIT` 2-way
  *             ±18° non-boss split, cap 16) → III Kaleidoscope Array (±14° wide non-boss flanks + piercing splits).
  */
+import type { WeaponTierDef } from '@content/types';
 import { BPS_ONE, PLAYFIELD_H_FX } from '@sim/constants';
-import { divTrunc, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { divTrunc, fanOffset, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import {
   FUSE_MODE,
   FUSE_PAYLOAD,
   ownedRank,
   PROC_KEY,
   VOLLEY_FLAG,
+  cardBossDpsDeltaBps,
   cardParams,
   resetOverhaulVolley,
+  type BossHitGeometry,
   type OverhaulVolleyState,
   type V07PilotWeaponView,
   type V07ShotEmitterContext,
@@ -34,6 +37,8 @@ import {
   TESLA_BOLT_BPS,
   clampAnchorY,
   emitTierVolley,
+  laneCenterReachFx,
+  laneHitsTarget,
   normalizedBonusDamageSub,
   plantOrRefreshAnchor,
   spawnRadialShards,
@@ -51,7 +56,6 @@ const FAMILY_REFR = 2;
 /** Shock-Rail core width bonus (+2 px) on every core lane. */
 const RAIL_CORE_WIDTH_BONUS_FX = 512;
 /** Harmonic Lock ramp: +40 bps per lock hit up to 20 hits (+8% max), pulse every 20 hits. */
-const HARMONIC_RAMP_STEP_BPS = 40;
 const HARMONIC_RAMP_MAX_HITS = 20;
 /** Harmonic wave pulse: perpendicular non-boss rays (6 px/t, 48 px reach). */
 const HARMONIC_PULSE_SPEED_FX = 1_536;
@@ -60,10 +64,8 @@ const HARMONIC_PULSE_MAX_AGE_TICKS = 8;
 /** Rail Cannon slug geometry (28 px/t heavy lance, full playfield reach). */
 const RAIL_SLUG_SPEED_FX = 7_168;
 const RAIL_SLUG_RADIUS_FX = 1_024;
-/** Rail Cannon slug damage share per period (8% of the period's base volley damage). */
-const RAIL_SLUG_BPS = 800;
-/** Refraction flank beams: tierTotal-normalized share each. */
-const REFR_FLANK_BPS = 500;
+/** Harmonic Lock default ramp ceiling (card `rampMaxBps`). */
+const HARMONIC_RAMP_MAX_BPS = 800;
 /** Prism Split children carry 50% of the beam hit each (non-boss). */
 const PRISM_SPLIT_CHILD_BPS = 5_000;
 /** Prism Nova kill sparks (8 px/t). */
@@ -80,23 +82,57 @@ function beamParams(tables: V07WeaponTables, family: number, rank: number) {
   return cardParams(tables, 'wpn_beam', family, rank);
 }
 
+/** Shock-Rail core width bonus (card `coreWidthBonusFx`). */
+function railWidthBonusFx(tables: V07WeaponTables, rankRail: number): number {
+  return rankRail >= 1 ? (beamParams(tables, FAMILY_RAIL, rankRail).coreWidthBonusFx ?? RAIL_CORE_WIDTH_BONUS_FX) : 0;
+}
+
+/** Harmonic Lock ramp ceiling (card `rampMaxBps`) and the per-hit step that reaches it over `everyNth` lock hits. */
+function harmonicRampMaxBps(tables: V07WeaponTables, rankRail: number): number {
+  return rankRail >= 2 ? (beamParams(tables, FAMILY_RAIL, rankRail).rampMaxBps ?? HARMONIC_RAMP_MAX_BPS) : 0;
+}
+
+function harmonicRampHits(tables: V07WeaponTables, rankRail: number): number {
+  return rankRail >= 2 ? maxInt(1, beamParams(tables, FAMILY_RAIL, rankRail).everyNth ?? HARMONIC_RAMP_MAX_HITS) : HARMONIC_RAMP_MAX_HITS;
+}
+
+/** Rail Cannon period in volleys at the tier cadence. */
+function railPeriodVolleys(tables: V07WeaponTables, tierCooldownTicks: number): number {
+  return maxInt(1, divTrunc(beamParams(tables, FAMILY_RAIL, 3).periodTicks ?? 90, maxInt(1, tierCooldownTicks)));
+}
+
+/** Rail Cannon slug: the card's declared boss ΔDPS share of the period's base volley damage. */
+function railSlugDamageSub(tables: V07WeaponTables, tierTotalDmgSub: number, periodVolleys: number): number {
+  return scaleBps(tierTotalDmgSub * periodVolleys, cardBossDpsDeltaBps(tables, 'wpn_beam', FAMILY_RAIL, 3));
+}
+
+/** Refraction flank beam: each flank carries Refraction Prism's declared share of the tier volley. */
+function refrFlankBps(tables: V07WeaponTables): number {
+  return cardBossDpsDeltaBps(tables, 'wpn_beam', FAMILY_REFR, 1);
+}
+
+function tierTotalSub(tierDef: WeaponTierDef): number {
+  let total = 0;
+  for (const em of tierDef.emitters) total += em.damageSub * em.count;
+  return total;
+}
+
 function tagPrimary(
-  _ctx: V07ShotEmitterContext,
+  ctx: V07ShotEmitterContext,
   _p: V07PilotWeaponView,
   shot: V07ShotSlotView,
   _emitterIndex: number,
   emitter: { readonly shotClass?: number },
   volley: OverhaulVolleyState,
 ): void {
-  if (volley.rank0 >= 1 && emitter.shotClass === 1) shot.radiusFx += RAIL_CORE_WIDTH_BONUS_FX;
+  if (volley.rank0 >= 1 && emitter.shotClass === 1) shot.radiusFx += railWidthBonusFx(ctx.tables, volley.rank0);
   if (volley.rank2 >= 2) tagFuse(shot, FUSE_MODE.ON_HIT, FUSE_PAYLOAD.SPLIT, 0, 0);
 }
 
 /** Spawns a Rail Cannon lance slug (every `periodTicks`, converted to volleys at the tier cadence). */
 function spawnRailSlug(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierCooldownTicks: number, volley: OverhaulVolleyState): void {
   const prm = beamParams(ctx.tables, FAMILY_RAIL, 3);
-  const periodVolleys = maxInt(1, divTrunc(prm.periodTicks ?? 90, maxInt(1, tierCooldownTicks)));
-  const dmg = scaleBps(volley.tierTotalDmgSub * periodVolleys, RAIL_SLUG_BPS);
+  const dmg = railSlugDamageSub(ctx.tables, volley.tierTotalDmgSub, railPeriodVolleys(ctx.tables, tierCooldownTicks));
   const slug = spawnShotAt(ctx, p, p.x, p.y, ANGLE_UP, prm.projectileSpeedFx ?? RAIL_SLUG_SPEED_FX, RAIL_SLUG_RADIUS_FX, dmg, 99, 60, PLAYFIELD_H_FX);
   if (slug === null) return;
   slug.shotClass = 1;
@@ -124,12 +160,8 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
     volley.rank0 = ownedRank(mask, FAMILY_RAIL);
     volley.rank1 = ownedRank(mask, FAMILY_ARC);
     volley.rank2 = ownedRank(mask, FAMILY_REFR);
-    if (volley.rank0 >= 1) volley.extraPierce += 2;
-    if (volley.rank0 >= 3) {
-      const prm = beamParams(tables, FAMILY_RAIL, 3);
-      const periodVolleys = maxInt(1, divTrunc(prm.periodTicks ?? 90, maxInt(1, tierDef.cooldownTicks)));
-      if (volley.volleyOrdinal % periodVolleys === 0) volley.flags |= VOLLEY_FLAG.SPECIAL;
-    }
+    if (volley.rank0 >= 1) volley.extraPierce += beamParams(tables, FAMILY_RAIL, volley.rank0).pierceBonus ?? 2;
+    if (volley.rank0 >= 3 && volley.volleyOrdinal % railPeriodVolleys(tables, tierDef.cooldownTicks) === 0) volley.flags |= VOLLEY_FLAG.SPECIAL;
   },
 
   fire(ctx, p, tierDef, params, volley) {
@@ -142,7 +174,7 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
     if (volley.rank2 >= 1) {
       const prm = beamParams(ctx.tables, FAMILY_REFR, volley.rank2);
       const core = tierDef.emitters[0]!;
-      const dmg = normalizedBonusDamageSub(volley, REFR_FLANK_BPS);
+      const dmg = normalizedBonusDamageSub(volley, refrFlankBps(ctx.tables));
       const maxAgeTicks = maxInt(1, divTrunc(core.rangeFx, maxInt(1, core.speedFx)));
       for (let side = 0; side < 2; side++) {
         const ang = (ANGLE_UP + (side === 0 ? -1 : 1) * (prm.flankAng ?? 20)) & 1023;
@@ -173,9 +205,10 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
         p.beamResonanceTargetUid = enemy.uid;
         p.beamResonanceHits = 1;
       }
-      const rampBps = minInt(p.beamResonanceHits, HARMONIC_RAMP_MAX_HITS) * HARMONIC_RAMP_STEP_BPS;
+      const rampHits = harmonicRampHits(ctx.tables, rankRail);
+      const rampBps = divTrunc(minInt(p.beamResonanceHits, rampHits) * harmonicRampMaxBps(ctx.tables, rankRail), rampHits);
       if (rampBps > 0) ctx.damageEnemy(p, enemy, scaleBps(dealtDmgSub, rampBps), 'arc');
-      if (p.beamResonanceHits % HARMONIC_RAMP_MAX_HITS === 0) spawnWavePulse(ctx, p, shot, enemy.x, enemy.y, dealtDmgSub);
+      if (p.beamResonanceHits % rampHits === 0) spawnWavePulse(ctx, p, shot, enemy.x, enemy.y, dealtDmgSub);
     }
 
     const rankArc = ownedRank(mask, FAMILY_ARC);
@@ -246,5 +279,37 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
 
   stepOrbiters(ctx, p) {
     syncOrStepPilotOrbiters(ctx, p, null);
+  },
+
+  bossVolleyExpectation(tables, tierDef, _level, mask, geo: BossHitGeometry) {
+    // ARC hops (other parts only), Prism Split rays, wave pulses and Kaleidoscope flanks are non-boss on the
+    // struck part; boss geometry = the vertical lanes (Shock-Rail core width), Refraction flanks (ranks I–II),
+    // the Rail Cannon slug (averaged over its period) and the steady-state Harmonic Lock ramp.
+    const rankRail = ownedRank(mask, FAMILY_RAIL);
+    const rankRefr = ownedRank(mask, FAMILY_REFR);
+    const widthBonus = railWidthBonusFx(tables, rankRail);
+    let e = 0;
+    for (const em of tierDef.emitters) {
+      const radius = em.hitboxRadiusFx + (em.shotClass === 1 ? widthBonus : 0);
+      for (let i = 0; i < em.count; i++) {
+        const ang = (ANGLE_UP + fanOffset(em.spreadAng, em.count, i)) & 1023;
+        const reach = laneCenterReachFx(em.rangeFx, em.speedFx, 0, radius);
+        if (laneHitsTarget(geo.cx + (em.offsetXFx ?? 0), geo.cy - em.muzzleOffsetFx, ang, radius, reach, geo)) e += em.damageSub * BPS_ONE;
+      }
+    }
+    const total = tierTotalSub(tierDef);
+    if (rankRail >= 3 && laneHitsTarget(geo.cx, geo.cy, ANGLE_UP, RAIL_SLUG_RADIUS_FX, 0, geo)) {
+      const periodVolleys = railPeriodVolleys(tables, tierDef.cooldownTicks);
+      e += divTrunc(railSlugDamageSub(tables, total, periodVolleys) * BPS_ONE, periodVolleys);
+    }
+    if (rankRefr >= 1 && rankRefr < 3) {
+      const core = tierDef.emitters[0]!;
+      const flankAng = beamParams(tables, FAMILY_REFR, rankRefr).flankAng ?? 20;
+      const dmg = scaleBps(total, refrFlankBps(tables));
+      for (let side = -1; side <= 1; side += 2) {
+        if (laneHitsTarget(geo.cx, geo.cy, (ANGLE_UP + side * flankAng) & 1023, 512, laneCenterReachFx(core.rangeFx, core.speedFx, 0, 512), geo)) e += dmg * BPS_ONE;
+      }
+    }
+    return rankRail >= 2 ? scaleBps(e, BPS_ONE + harmonicRampMaxBps(tables, rankRail)) : e;
   },
 };

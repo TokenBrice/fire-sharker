@@ -478,8 +478,10 @@ describe('v0.7 Tight Bomb Economy — 1/2 base, 2/3 Fire Shark, 0/0 Wasp, Ordnan
     snapshotBossArmorAtTickStart(w);
     p.bombs = 3;
     detonateBomb(w);
+    // The cap is stage-scaled at spawn (Phase 4A: S2 Azure Armada `bossHpMultBps` 9_400).
+    expect(SECTOR_2.bossHpMultBps).toBe(9_400);
     expect(totalBossDamageSub(w), 'second encounter accepts its first bomb inside the stale 240t window').toBe(
-      BOSSES.boss_s2_dreadnought.bombDamageCapSub,
+      scaleBps(BOSSES.boss_s2_dreadnought.bombDamageCapSub, SECTOR_2.bossHpMultBps!),
     );
     expect(w.boss.lastBombDamageTick).toBe(w.tick);
 
@@ -508,13 +510,17 @@ describe('v0.7 Tight Bomb Economy — 1/2 base, 2/3 Fire Shark, 0/0 Wasp, Ordnan
     expect(wings).toHaveLength(4);
     expect(wings.every((e) => !isBossCoreUid(w.boss, e.uid))).toBe(true);
 
+    // The cap is stage-scaled at spawn (Phase 4A: S6 Sky Citadel `bossHpMultBps` 8_500).
+    expect(SECTOR_6.bossHpMultBps).toBe(8_500);
+    const s6CapSub = scaleBps(BOSSES.boss_s6_otakebi.bombDamageCapSub, SECTOR_6.bossHpMultBps!);
+    expect(w.boss.bombDamageCapSub).toBe(s6CapSub);
     detonateBomb(w);
-    expect(totalBossDamageSub(w)).toBe(BOSSES.boss_s6_otakebi.bombDamageCapSub);
+    expect(totalBossDamageSub(w)).toBe(s6CapSub);
     expect(w.boss.lastBombDamageTick).toBe(w.tick);
 
     clearEvents(w.events);
     detonateBomb(w);
-    expect(totalBossDamageSub(w), 'cooldown bomb deals 0 boss damage').toBe(BOSSES.boss_s6_otakebi.bombDamageCapSub);
+    expect(totalBossDamageSub(w), 'cooldown bomb deals 0 boss damage').toBe(s6CapSub);
     const clinks = getEvents(w.events).filter((ev) => ev.type === 'enemy_hit' && ev.armored);
     expect(clinks, 'exactly one armored clink for the core-less phase').toHaveLength(1);
     expect(clinks[0]!.value).toBe(wings[0]!.uid);

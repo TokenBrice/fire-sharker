@@ -432,9 +432,9 @@ describe('v0.7 Sector 1 timing gate', () => {
     expect(flameLow.world.economy.bankedRewards.clearedBossIds).toEqual([]);
   });
 
-  // Golden Re-Freeze #1 (Wave 3.3): the contracted v0.7 `CONTENT_HASH` / `SIM_SCHEMA_VERSION = 6` / `ReplayFileV4`
+  // Golden Re-Freeze #2 (Phase 4D balance lock): the v0.7 `CONTENT_HASH` / `SIM_SCHEMA_VERSION = 6` / `ReplayFileV4`
   // trajectories, generated twice per sector for byte-exact repeatability before the frozen comparison.
-  it('v0.7 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES (Golden Re-Freeze #1)', () => {
+  it('v0.7 Node golden sector hashes match frozen GOLDEN_SECTOR_HASHES (Golden Re-Freeze #2)', () => {
     const actual: Record<string, number> = {};
     for (const sectorId of CONTENT_REGISTRY.sectorOrder) {
       const jsonA = generateSectorGoldenReplayJson(sectorId);
@@ -446,7 +446,7 @@ describe('v0.7 Sector 1 timing gate', () => {
     expect(actual).toEqual(GOLDEN_SECTOR_HASHES);
   });
 
-  it('v0.7 Node golden Classic stage hashes match frozen GOLDEN_CLASSIC_STAGE_HASHES (Golden Re-Freeze #1)', { timeout: 120_000 }, () => {
+  it('v0.7 Node golden Classic stage hashes match frozen GOLDEN_CLASSIC_STAGE_HASHES (Golden Re-Freeze #2)', { timeout: 120_000 }, () => {
     const order = CONTENT_REGISTRY.classicSectorOrder ?? [];
     expect(order).toHaveLength(10);
     const actual: Record<string, number> = {};

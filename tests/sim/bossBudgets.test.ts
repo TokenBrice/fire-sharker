@@ -192,8 +192,9 @@ describe('v0.7 boss bomb budget — stage × Arcade-Pure scaling only', () => {
     expect(bossWorld('boss_s1_colossus', { registry }).boss.bombDamageCapSub).toBe(22_372);
     expect(bossWorld('boss_c2_gantry', { registry }).boss.bombDamageCapSub).toBe(scaleBps(11_760, 9_000));
     expect(bossWorld('boss_c2_gantry', { registry }).boss.bombDamageCapSub).toBe(10_584);
-    // Untouched stages keep their default multiplier.
-    expect(stageMultBps(registry, 'boss_s6_otakebi')).toBe(10_000);
+    // Untouched stages keep their authored Phase 4A multiplier (S6 Sky Citadel 8_500 bps).
+    expect(stageMultBps(registry, 'boss_s6_otakebi')).toBe(8_500);
+    expect(stageMultBps(registry, 'boss_s6_otakebi')).toBe(stageMultBps(CONTENT_REGISTRY, 'boss_s6_otakebi'));
     // ... and the stage-scaled budget is what the combat bomb path enforces.
     const staged = bossWorld('boss_s1_colossus', { registry });
     snapshotBossArmorAtTickStart(staged);
@@ -240,11 +241,11 @@ describe('v0.7 boss bomb budget — stage × Arcade-Pure scaling only', () => {
     const registry = createTestRegistry({
       sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: { ...CONTENT_REGISTRY.sectors.sec_1_emerald_foothills, bossHpMultBps: 9_400 } as SectorDef },
     });
-    // Fought inside Sector 3 (10_000 bps) as a Boss Practice target: the cap follows Sector 1 (9_400 bps).
+    // Fought inside Sector 3 (authored 9_100 bps) as a Boss Practice target: the cap follows Sector 1 (9_400 bps).
     const world = worldAt(registry, 'sec_3_foundry_rail', { runKind: 'boss_practice' });
     expect(world.timeline.sectorId).toBe('sec_3_foundry_rail');
     expect(world.rules.runKind).toBe('boss_practice');
-    expect(stageMultBps(registry, 'boss_s3_rail_fortress')).toBe(10_000);
+    expect(stageMultBps(registry, 'boss_s3_rail_fortress')).toBe(9_100);
     spawnBoss(world, 'boss_s1_colossus', registry);
     expect(world.boss.bombDamageCapSub).toBe(scaleBps(23_800, 9_400));
     expect(world.boss.coreMaxHpSub).toBe(scaleBps(420_000, 9_400));
