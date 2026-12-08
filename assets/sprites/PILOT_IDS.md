@@ -17,10 +17,10 @@ pixel offsets inside the frame (the loader normalises them). Every unit is autho
 | `airframe_balanced_p1_bp1` | `player_bp1` | 36×32 | 18,16 | `L3_AirUnits` | |
 | `airframe_balanced_p1_bp2` | `player_bp2` | 36×32 | 18,16 | `L3_AirUnits` | bank +2 = hard right roll |
 | `enemy_tank_light` | `tank_light_hull` | 28×32 | 14,16 | `L2_GroundUnits` | ~26×30 opaque, facing down; still runtime-rotated to its velocity |
-| `enemy_tank_light_turret` (runtime-rotated) | `tank_light_turret_d00`…`d15` | 28×28 | 14,14 | `L2_GroundUnits` | ~16×20; replaces runtime rotation |
+| `enemy_tank_light_turret` (runtime-rotated) | `tank_light_turret_d00`…`d15` | 30×30 | 15,15 | `L2_GroundUnits` | ~16×20; replaces runtime rotation |
 | `husk_tank_light` | `tank_light_wreck` | 28×32 | 14,16 | `L1_GroundFX` | |
 | `enemy_gunboat` | `gunboat_hull` | 24×46 | 12,23 | `L2_GroundUnits` | ~22×44, bow down |
-| *(none today; gunboat had no split turret)* | `gunboat_turret_d00`…`d08` | 16×16 | 8,8 | `L2_GroundUnits` | deck turret, ±90° traverse |
+| *(none today; gunboat had no split turret)* | `gunboat_turret_d00`…`d08` | 18×18 | 9,9 | `L2_GroundUnits` | deck turret, ±90° traverse |
 | *(gunboat sinks today, no husk)* | `gunboat_wreck` | 24×46 | 12,23 | `L1_GroundFX` | |
 
 Player frames are nose-up (unlike enemies); everything else is nose/bow/barrel down.
@@ -33,8 +33,8 @@ so `d04` = along the bow (down), `d00` = 90° counter-clockwise from the bow (sc
 Aim outside ±90° clamps to `d00`/`d08`. Turret frames must keep the light top-left in every frame (re-lit, never rotated pixels).
 
 **Turret rings.** Turret anchor = ring centre. Ring position on the hull (relative to the hull anchor, hull facing down):
-light tank `(0, -2)` (2 px toward the rear), gunboat `(0, 9)` (9 px toward the bow). Packs may override with an optional
-manifest field `"turretRing": [dx, dy]` on the hull entry.
+light tank `(0, -2)` (2 px toward the rear), gunboat `(0, 9)` (9 px toward the bow). These are fixed in the loader
+(`V8_UNITS` in `src/render/sprites/v8Packs.ts`); author turrets to match. The L pack also records them as `turretRing` (informational).
 
 **Shadows and hit-flash** come from the atlas silhouette of each L2/L3 sprite (no `_shadow` ids needed).
 Wrecks are on `L1_GroundFX` and get no silhouette.
