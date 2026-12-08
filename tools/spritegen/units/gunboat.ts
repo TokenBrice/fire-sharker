@@ -55,6 +55,10 @@ export function gunboatHullMesh(): Mesh {
   // lifeboats along the bridge
   m.push(...prism(ngon(-7.6, -7, 1.3, 3.4, 10), 3.4, 5, { ...STEEL, topScale: 0.7, bias: 1 }));
   m.push(...prism(ngon(7.6, -7, 1.3, 3.4, 10), 3.4, 5, { ...STEEL, topScale: 0.7, bias: 1 }));
+  // deck hatches (fore and aft) and bollard pairs
+  m.push(...box(-2, 14, 2, 16, 3, 3.5, { ...NAVY, bias: -1 }));
+  m.push(...box(-2, -19, 2, -17, 3, 3.5, { ...NAVY, bias: -1 }));
+  for (const x of [-7, 6]) m.push(...box(x, 4, x + 1, 6, 3, 4.4, STEEL));
   // aft depth-charge racks and bow anchor housings
   m.push(...box(-6.5, -20, -3.5, -17, 3, 4.6, DARK));
   m.push(...box(3.5, -20, 6.5, -17, 3, 4.6, DARK));
@@ -92,6 +96,9 @@ export function gunboatWreck(): { mesh: Mesh; decals: Decal[] } {
   // collapse the superstructure toward the deck
   const slumped = hull.map((t) => ({ ...t, p: t.p.map((p): V3 => [p[0], p[1], p[2] > 3.7 ? 3.7 + (p[2] - 3.7) * 0.45 : p[2]]) as [V3, V3, V3] }));
   const decals: Decal[] = [
+    // scorched deck plates
+    { at: [-5, 10, 3], px: [[0, 0, 'navy_hull', 0], [1, 0, 'navy_hull', 0], [0, 1, 'navy_hull', 0], [1, 1, 'navy_hull', 0], [2, 1, 'navy_hull', 0], [1, 2, 'navy_hull', 0]] },
+    { at: [4, -18, 3], px: [[0, 0, 'navy_hull', 0], [1, 0, 'navy_hull', 0], [0, 1, 'navy_hull', 0], [-1, 1, 'navy_hull', 0]] },
     { at: [-1, -7, 5], px: [[0, 0, 'livery_red', 4], [1, 0, 'livery_red', 3], [0, 1, 'livery_red', 3], [1, 1, 'livery_red', 2], [0, -1, 'marking_yellow', 2], [1, -1, 'marking_yellow', 1]] },
     { at: [2, 6, 3.2], px: [[0, 0, 'livery_red', 3], [1, 0, 'livery_red', 2], [0, 1, 'livery_red', 2]] },
   ];

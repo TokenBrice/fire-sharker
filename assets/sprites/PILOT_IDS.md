@@ -39,5 +39,11 @@ light tank `(0, -2)` (2 px toward the rear), gunboat `(0, 9)` (9 px toward the b
 **Shadows and hit-flash** come from the atlas silhouette of each L2/L3 sprite (no `_shadow` ids needed).
 Wrecks are on `L1_GroundFX` and get no silhouette.
 
-Optional extras a pack may add (ignored if absent): `tank_light_hull_d00`…`d15` (pre-lit hull direction frames; when present they
-replace runtime hull rotation).
+Optional extras a pack may add (ignored if absent): `tank_light_hull_d00`…`d15` (pre-lit hull direction frames, same `dNN`
+convention; the L pack uses 42×42, anchor 21,21; when present they replace runtime hull rotation). Without them the hull is
+runtime-rotated to its velocity as today. The gunboat hull is always runtime-rotated (its turret frames are hull-local).
+
+**QA.** `tests/render/artBible.test.ts` checks every pack present: required ids, same size/anchor within a frame set, size class
+on the opaque bbox, ≤ 16 colours all from `assets/palettes/units.json` (or the shared outline), alpha 0/255 only, no orphan
+pixels (no 8-neighbour of the same colour), no bullet-band pixels, dark-edge fraction 0.35–0.85 (V < 0.30), and edges facing
+up/left brighter than edges facing down/right by > 0.12 V in every frame. If the manifest carries `imageSha256` it must match.

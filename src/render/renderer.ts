@@ -89,6 +89,7 @@ import { S4_OASIS_TRANSITION_PX, Sector4DuneField } from './terrain/sector4Dune'
 import { AuthoredTileTerrainField, createTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
 import { RIVER_ENVELOPE_MAX_X_2X, TerrainRibbon } from './terrain/terrainRibbon';
 import { loadV8SpritePack, v8Dir16, v8Dir9, v8Frame, v8PlayerSuffix, V8_UNITS, type V8SpritePack } from './sprites/v8Packs';
+import { isV8ArtEnabled } from './v8art';
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
 import {
   computeSourcesVramBytes,
@@ -1785,8 +1786,10 @@ export class PixiRenderer {
     }
 
     if (!this.runtimeMounted) {
-      this.v8Pack = await loadV8SpritePack();
-      if (this.disposed) return false;
+      if (isV8ArtEnabled()) {
+        this.v8Pack = await loadV8SpritePack();
+        if (this.disposed) return false;
+      }
       const texSys = (app.renderer as unknown as { texture?: { initSource?: (src: unknown) => void } }).texture;
       this.mountRuntimeResources({
         ...(texSys?.initSource ? { initSource: (src: BufferImageSource) => texSys.initSource!(src) } : {}),

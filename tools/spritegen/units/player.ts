@@ -70,9 +70,8 @@ export function playerMesh(): Mesh {
   m.push(...prism([[-0.6, 7.5], [0.6, 7.5], [0.6, 14.2], [-0.6, 14.2]], 0, 5.2, { ...RED, topScale: [0.6, 0.55], topShift: [0, 2.2] }));
   // bubble canopy
   m.push(...lathe([[-5.6, 0.2], [-4.6, 1.3], [-2.6, 1.7], [-0.2, 1.6], [1.6, 1.1], [2.8, 0.3]], 10, { ...GLASS, cz: 2.5, rz: 1.0, halfTop: true }));
-  // exhaust stubs on the cowl flanks and wing cannons
-  m.push(...box(-4.6, -9.4, -3.3, -7.4, -0.5, 1.6, DARK));
-  m.push(...box(3.3, -9.4, 4.6, -7.4, -0.5, 1.6, DARK));
+  // radial engine face (dark ring inside the cowl lip) and wing cannons
+  m.push(...lathe([[-14.9, 3.3], [-14.6, 3.3]], 12, { ...DARK, rz: 0.85 }));
   m.push(...box(-8, -7.6, -7, -5, -0.3, 0.9, DARK));
   m.push(...box(7, -7.6, 8, -5, -0.3, 0.9, DARK));
   return m;

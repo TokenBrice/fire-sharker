@@ -40,15 +40,17 @@ export function tankHullMesh(): Mesh {
 
 export function tankTurretMesh(): Mesh {
   const m: Mesh = [];
-  const body = ngon(0, -1, 7.2, 6.8, 12, Math.PI / 12);
-  m.push(...prism(body, 6, 10.5, { ...OLIVE, bias: 1, sideMat: OLIVE, topScale: [0.72, 0.72], topShift: [0, -0.6] }));
+  // angular cast turret: wide cheeks, narrower front, rear bustle
+  const body: P2[] = [[-4, 5], [4, 5], [7, 1.5], [7.2, -3.5], [5, -7.5], [-5, -7.5], [-7.2, -3.5], [-7, 1.5]];
+  m.push(...prism(body, 6, 10.5, { ...OLIVE, bias: 1, sideMat: OLIVE, topScale: [0.74, 0.74], topShift: [0, -0.4] }));
   // mantlet + thick short barrel + muzzle brake
-  m.push(...box(-2.6, 4, 2.6, 7, 6.8, 9.8, { ...OLIVE, topScale: [0.8, 0.7] }));
+  m.push(...box(-3, 4, 3, 6.5, 6.8, 9.6, { ...OLIVE, topScale: [0.8, 0.7] }));
   m.push(...lathe([[6.5, 1.5], [11, 1.5]], 12, { ...OLIVE, cz: 8.3 }));
   m.push(...lathe([[11, 2], [12.8, 2]], 12, { ...DARK, cz: 8.3 }));
-  // commander cupola (raised, lit rim) with dark hatch
-  m.push(...prism(ngon(-2.6, -2.6, 2.3, 2.3, 10), 10.5, 12, { ...OLIVE, topScale: 0.8 }));
-  m.push(...prism(ngon(-2.6, -2.6, 1.2, 1.2, 8), 12, 12.2, DARK));
+  // commander cupola (raised, lit rim) with dark hatch, and a loader hatch
+  m.push(...prism(ngon(-2.8, -3, 2.3, 2.3, 10), 10.5, 12, { ...OLIVE, bias: 1, topScale: 0.8 }));
+  m.push(...prism(ngon(-2.8, -3, 1.2, 1.2, 8), 12, 12.2, DARK));
+  m.push(...box(2, -5, 4, -3, 10.5, 10.9, DARK));
   return m;
 }
 
@@ -77,6 +79,8 @@ export function tankWreck(): { mesh: Mesh; decals: Decal[] } {
   // blown-open turret ring: a dark hole in the hull roof
   const ring = prism(ngon(TANK_TURRET_RING[0], TANK_TURRET_RING[1], 4.2, 4.2, 10), 6, 6.2, { mat: 'dark_metal', bias: -2 });
   const decals: Decal[] = [
+    // scorch on the glacis and engine deck
+    { at: [3, 7, 4], px: [[0, 0, 'dark_metal', 0], [1, 0, 'dark_metal', 0], [0, 1, 'dark_metal', 0], [1, 1, 'dark_metal', 1], [2, 1, 'dark_metal', 1]] },
     { at: [-1, -3, 6.2], px: [[0, 0, 'livery_red', 4], [1, 0, 'livery_red', 3], [0, 1, 'livery_red', 3], [1, 1, 'livery_red', 2], [-1, 1, 'livery_red', 2]] },
     { at: [-4, -11, 6.8], px: [[0, 0, 'livery_red', 2], [1, 0, 'livery_red', 2]] },
   ];
