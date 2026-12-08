@@ -28,8 +28,8 @@ import {
   pickRamp5,
   writePx,
 } from './backdropRaster';
-import { PilotS2Overlay } from './pilotS2/pilotS2Overlay';
-import { PilotS2TileField } from './pilotS2/pilotS2Field';
+import { StageTileOverlay } from './stageTiles/stageTileOverlay'; // t0: generic stage tile kits
+import { StageTileField } from './stageTiles/stageTileField';
 import {
   BRIDGE_SPAN_H,
   BRIDGE_SPAN_W,
@@ -646,8 +646,8 @@ export class TerrainRibbon {
   private readonly bridgeScratch: TerrainBridgeAnchor[] = [];
   private readonly canopyScratch: TerrainStamp[] = [];
 
-  /** v0.8 pilot (`?v8art=1`, Classic S2): surf/glint/landmark layer above the tile strip. */
-  private pilotOverlay: PilotS2Overlay | null = null;
+  /** v0.8 stage tile kits (`?v8art=1`): surf/glint/landmark layer above the tile strip. */
+  private pilotOverlay: StageTileOverlay | null = null;
 
   private destroyed = false;
 
@@ -759,12 +759,12 @@ export class TerrainRibbon {
     this.syncPilotOverlay();
   }
 
-  /** Create/drop the v0.8 pilot overlay to match the current field (only `PilotS2TileField` has one). */
+  /** Create/drop the v0.8 stage tile overlay to match the current field (only `StageTileField` has one). */
   private syncPilotOverlay(): void {
-    const field = this.field instanceof PilotS2TileField ? this.field : null;
+    const field = this.field instanceof StageTileField ? this.field : null;
     if (this.pilotOverlay && this.pilotOverlay.field === field) return;
     this.pilotOverlay?.destroy();
-    this.pilotOverlay = field ? new PilotS2Overlay(field) : null;
+    this.pilotOverlay = field ? new StageTileOverlay(field) : null;
     if (this.pilotOverlay) this.terraceContainer.addChild(this.pilotOverlay.container);
   }
 

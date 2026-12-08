@@ -1,51 +1,49 @@
 /**
- * v0.8 Classic Stage 2 (`?v8art=1`): layer above the tile strip that animates the sea and holds the decorative
- * landmark set-pieces. The sea is one logical-resolution RGBA buffer (272 × 376, drawn at 2×) holding only the
+ * v0.8 stage tile kits (`?v8art=1`): layer above the tile strip that animates the sea and holds the decorative
+ * landmark set-pieces of the stage's kit (Classic Stage 2 first). The sea is one logical-resolution RGBA buffer (272 × 376, drawn at 2×) holding only the
  * pixels whose tile code is a sea code: each is resolved for the current weave/foam frame, then sparse sun glints are
  * stamped over open water. The buffer is shifted on scroll (new rows painted) and fully repainted only when the
  * animation frame or glint step changes; land pixels stay transparent so the strip shows through.
  */
 import { Assets, BufferImageSource, Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import { RENDER_SCALE } from '@content/display';
-import landmarkPack from '../../../../assets/sprites/pilot-landmarks/manifest.json';
 import { PLAYFIELD_H } from '../../palette';
 import type { SpriteAtlas } from '../../sprites/atlas';
 import { MAP_COLS, ORIGIN_X, SEA_ZONE, SPECIAL_BASE, TILE, forEachGlint, resolveSea } from './geometry';
-import { pilotRowAt, type PilotS2Data, type PilotS2TileField } from './pilotS2Field';
+import type { StageTileData, StageTileKit } from './registry';
+import { stageRowAt, type StageTileField } from './stageTileField';
 
-/** Sim ticks per weave/foam frame (4 frames) and per glint twinkle step. */
-export const SEA_TICKS_PER_FRAME = 10;
-export const GLINT_TICKS_PER_STEP = 14;
 const PAD = 8; // logical rows above/below the field (screen shake)
 const BUF_W = MAP_COLS * TILE;
 const BUF_H = PLAYFIELD_H + 2 * PAD;
-const LANDMARK_PACK_URL = new URL('../../../../assets/sprites/pilot-landmarks/landmarks.png', import.meta.url).href;
 const GLINT_ZONES = new Set<number>([SPECIAL_BASE + SEA_ZONE.DEEP, SPECIAL_BASE + SEA_ZONE.DARK, SPECIAL_BASE + SEA_ZONE.SHELF]);
 
-/** Pack sprite id for a map landmark anchor: `v8_landmark_<type>` → `v8p_lm_<type>`. */
-export function landmarkSpriteId(mapId: string): string {
-  return `v8p_lm_${mapId.slice('v8_landmark_'.length)}`;
+/** Pack sprite id for a map landmark anchor: `v8_landmark_<type>` → `<prefix><type>` (Classic Stage 2: `v8p_lm_`). */
+export function landmarkSpriteId(mapId: string, prefix = 'v8p_lm_'): string {
+  return `${prefix}${mapId.slice('v8_landmark_'.length)}`;
 }
 
 /**
  * Landmark art lookup by map id: the sprite-pack entry loaded into the atlas wins (the v0.8 pack loader), otherwise
- * the overlay's own copy of the `pilot-landmarks` pack once it has loaded.
+ * the overlay's own copy of the kit's landmark pack once it has loaded.
  */
 export function resolveLandmarkTexture(
   mapId: string,
   atlas: SpriteAtlas | null,
   ownPack: (spriteId: string) => Texture | null,
+  prefix?: string,
 ): { texture: Texture; scale: number } | null {
-  const id = landmarkSpriteId(mapId);
+  const id = landmarkSpriteId(mapId, prefix);
   if (atlas?.has(id)) return { texture: atlas.get(id), scale: RENDER_SCALE / atlas.entry(id).pixelScale };
   const t = ownPack(id);
   return t ? { texture: t, scale: RENDER_SCALE } : null;
 }
 
-export class PilotS2Overlay {
-  readonly container = new Container({ label: 'L0c_PilotOverlay' });
-  readonly field: PilotS2TileField;
-  private readonly data: PilotS2Data;
+export class StageTileOverlay {
+  readonly container = new Container({ label: 'L0c_StageTileOverlay' });
+  readonly field: StageTileField;
+  private readonly data: StageTileData;
+  private readonly kit: StageTileKit;
   private readonly seaPx = new Uint32Array(BUF_W * BUF_H);
   private readonly seaSource: BufferImageSource;
   private readonly seaSprite: Sprite;
@@ -60,9 +58,10 @@ export class PilotS2Overlay {
   private glintStep = 0;
   private glintTop = 0;
 
-  constructor(field: PilotS2TileField) {
+  constructor(field: StageTileField) {
     this.field = field;
     const data = (this.data = field.data);
+    this.kit = field.kit;
     this.seaSource = new BufferImageSource({
       resource: new Uint8Array(this.seaPx.buffer),
       width: BUF_W,
@@ -72,11 +71,12 @@ export class PilotS2Overlay {
       scaleMode: 'nearest',
       antialias: false,
       autoGenerateMipmaps: false,
-      label: 'terrain:classicS2Sea',
+      label: `terrain:${data.sectorId}:sea`,
     });
     this.seaSprite = new Sprite({ texture: new Texture({ source: this.seaSource }), roundPixels: true });
     this.seaSprite.scale.set(RENDER_SCALE, RENDER_SCALE);
     this.seaSprite.position.set(ORIGIN_X * RENDER_SCALE, -PAD * RENDER_SCALE);
+    this.seaSprite.visible = this.kit.options.animateSea;
     for (let i = 0; i < data.landmarks.length; i++) {
       const sp = new Sprite({ texture: Texture.EMPTY, roundPixels: true });
       sp.anchor.set(0, 0);
@@ -93,7 +93,7 @@ export class PilotS2Overlay {
     const pal = data.palette32;
     for (let y = y0; y < y1; y++) {
       const wy = top + PLAYFIELD_H - 1 - (y - PAD);
-      const { row, ly } = pilotRowAt(wy, data.rows);
+      const { row, ly } = stageRowAt(wy, data.rows);
       const line = this.field.composedRow(row);
       const src = ly * BUF_W;
       const dst = y * BUF_W;
@@ -103,6 +103,7 @@ export class PilotS2Overlay {
       }
     }
     // glints whose pixels fall in the painted rows, only over open water
+    if (!this.kit.options.glints) return;
     const wyHi = top + PLAYFIELD_H - 1 - (y0 - PAD);
     const wyLo = top + PLAYFIELD_H - 1 - (y1 - 1 - PAD);
     this.glintTop = top;
@@ -112,15 +113,16 @@ export class PilotS2Overlay {
   private readonly stampGlint = (gx: number, gwy: number, code: number): void => {
     const y = this.glintTop + PLAYFIELD_H - 1 - gwy + PAD;
     if (gx < 0 || gx >= BUF_W || y < 0 || y >= BUF_H) return;
-    const { row, ly } = pilotRowAt(gwy, this.data.rows);
+    const { row, ly } = stageRowAt(gwy, this.data.rows);
     if (!GLINT_ZONES.has(this.field.composedRow(row)[ly * BUF_W + gx]!)) return;
     this.seaPx[y * BUF_W + gx] = this.data.palette32[code]!;
   };
 
   /** Bring the sea buffer to (`top`, `tick`): shift on scroll, repaint fully on a frame or glint step change. */
   private updateSea(top: number, tick: number): void {
-    const frame = Math.floor(tick / SEA_TICKS_PER_FRAME) & 3;
-    const glint = Math.floor(tick / GLINT_TICKS_PER_STEP);
+    if (!this.kit.options.animateSea) return;
+    const frame = Math.floor(tick / this.kit.options.seaTicksPerFrame) & 3;
+    const glint = Math.floor(tick / this.kit.options.glintTicksPerStep);
     this.glintStep = glint;
     const d = top - this.paintedTop;
     if (frame === this.paintedFrame && glint === this.paintedGlint && d === 0) return;
@@ -141,17 +143,18 @@ export class PilotS2Overlay {
   }
 
   private loadOwnPack(): void {
-    if (this.packLoading) return;
+    const lm = this.kit.def.landmarks;
+    if (this.packLoading || !lm) return;
     this.packLoading = true;
-    Assets.load<Texture>(LANDMARK_PACK_URL)
-      .then((sheet) => {
+    Promise.all([Assets.load<Texture>(lm.imageUrl), lm.manifest()])
+      .then(([sheet, manifest]) => {
         if (this.destroyed) return;
         sheet.source.scaleMode = 'nearest';
         const map = new Map<string, Texture>();
-        for (const s of landmarkPack.sprites) map.set(s.id, new Texture({ source: sheet.source, frame: new Rectangle(s.x, s.y, s.w, s.h) }));
+        for (const s of manifest.sprites) map.set(s.id, new Texture({ source: sheet.source, frame: new Rectangle(s.x, s.y, s.w, s.h) }));
         this.packTextures = map;
       })
-      .catch((err: unknown) => console.warn('classic_s2 landmark pack failed to load', err));
+      .catch((err: unknown) => console.warn(`${this.data.sectorId} landmark pack failed to load`, err));
   }
 
   private readonly ownPack = (spriteId: string): Texture | null => {
@@ -176,7 +179,7 @@ export class PilotS2Overlay {
         sp.visible = false;
         continue;
       }
-      const art = resolveLandmarkTexture(l.id, atlas, this.ownPack);
+      const art = resolveLandmarkTexture(l.id, atlas, this.ownPack, this.kit.def.landmarks?.spritePrefix);
       if (!art) {
         sp.visible = false;
         continue;

@@ -1,0 +1,46 @@
+#!/usr/bin/env node
+// Stage tileset + visual map build (plan §5.3). Deterministic; see tools/tilegen/README.md.
+//   node tools/tilegen/stage/build.mjs <stage> [--check] [--preview <dir>] [--frame <n>] [--weave A|B|C]
+// Writes assets/tiles/<stage>/tileset.{png,json} and assets/maps/<stage>.json from configs/<stage>.mjs.
+// --check regenerates in memory and exits non-zero unless every output is byte-identical to the committed file.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { assembleStage } from './assemble.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const args = process.argv.slice(2);
+const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const stage = args[0];
+const configPath = join(dirname(fileURLToPath(import.meta.url)), 'configs', `${stage}.mjs`);
+if (!stage || stage.startsWith('--') || !existsSync(configPath)) {
+  console.error(`usage: build.mjs <stage> [--check] [--preview <dir>] [--frame <n>] [--weave A|B|C]\nno config ${configPath}`);
+  process.exit(2);
+}
+const mod = await import(pathToFileURL(configPath).href);
+const previewDir = flag('--preview') ? resolve(flag('--preview')) : null;
+const { files, stats, previews } = assembleStage(ROOT, mod, {
+  weave: flag('--weave'),
+  preview: previewDir ? { frame: Number(flag('--frame') ?? 0) || 0 } : null,
+});
+
+if (args.includes('--check')) {
+  let bad = 0;
+  for (const [rel, bytes] of Object.entries(files)) {
+    const p = join(ROOT, rel);
+    const same = existsSync(p) && Buffer.compare(readFileSync(p), bytes) === 0;
+    console.log(`${same ? 'identical' : 'DIFFERS  '} ${rel}`);
+    if (!same) bad++;
+  }
+  process.exit(bad ? 1 : 0);
+}
+for (const [rel, bytes] of Object.entries(files)) {
+  mkdirSync(dirname(join(ROOT, rel)), { recursive: true });
+  writeFileSync(join(ROOT, rel), bytes);
+}
+console.log(JSON.stringify(stats));
+if (previewDir) {
+  mkdirSync(previewDir, { recursive: true });
+  for (const [name, bytes] of Object.entries(previews)) writeFileSync(join(previewDir, name), bytes);
+  console.log('preview', previewDir);
+}

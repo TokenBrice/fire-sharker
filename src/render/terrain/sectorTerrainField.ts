@@ -59,9 +59,8 @@ export {
   worldYToScreenY,
 };
 import { AuthoredTileTerrainField } from './authoredTileField';
-import { PilotS2TileField } from './pilotS2/pilotS2Field';
-import { isV8ArtEnabled } from '../v8art';
-import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
+import { StageTileField } from './stageTiles/stageTileField';
+import { peekStageTileData, stageTilesApply } from './stageTiles/registry';
 import { Sector2OceanField } from './sector2Ocean';
 import { Sector3FoundryField } from './sector3Foundry';
 import { Sector4DuneField } from './sector4Dune';
@@ -1254,10 +1253,10 @@ export function getTerrainFieldForSector(
   tilemap?: SectorTilemapDef,
 ): BiomeTerrainField {
   if (tilemap !== undefined) {
-    // v0.8 Phase 1 pilot: Classic Stage 2's own map drawn from the committed tileset under `?v8art=1` only.
-    if (sectorId === 'classic_s2' && tilemap === CLASSIC_TILEMAPS.classic_s2 && isV8ArtEnabled()) {
-      return new PilotS2TileField(sectorId, tilemap, biomeForSector(sectorId));
-    }
+    // v0.8 stage tile kits (`?v8art=1` only): a registered stage's own map drawn from its committed tileset, once
+    // its kit is decoded (`stageTileKitPending`, awaited by `prepareSector`); otherwise the legacy painter.
+    const tileData = stageTilesApply(sectorId, tilemap) ? peekStageTileData(sectorId) : null;
+    if (tileData) return new StageTileField(sectorId, tilemap, tileData, biomeForSector(sectorId));
     return new AuthoredTileTerrainField(sectorId, tilemap, biomeForSector(sectorId));
   }
   const factory = TERRAIN_FIELD_FACTORIES.get(sectorId);

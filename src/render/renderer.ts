@@ -93,7 +93,8 @@ import { AuthoredTileTerrainField, createTerrainFieldForSector, worldYToScreenY 
 import { RIVER_ENVELOPE_MAX_X_2X, TerrainRibbon } from './terrain/terrainRibbon';
 import { loadV8SpritePacks, v8DirIndex, v8Frame, v8PlayerId, V8_PLAYER, V8_UNIT_RIGS, type V8SpritePack } from './sprites/v8Packs';
 import { isV8ArtEnabled } from './v8art';
-import { PilotS2TileField } from './terrain/pilotS2/pilotS2Field';
+import { StageTileField } from './terrain/stageTiles/stageTileField'; // t0: generic stage tile kits
+import { stageTileKitPending } from './terrain/stageTiles/registry'; // t0
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
 import {
   computeSourcesVramBytes,
@@ -1300,6 +1301,8 @@ export class PixiRenderer {
   private lastHostDevH = 0;
   private lastHostDpr = 1;
   private pendingSectorId: BiomeSectorId | (string & {}) | null = null;
+  /** t0: monotonic `prepareSector` call counter (stale stage-tile-kit loads are dropped). */
+  private prepareSectorSeq = 0;
   private pendingInitialScrollPx = 0;
   private pendingSectorOriginScrollPx = 0;
   private runtimeInitSourceHook: ((src: BufferImageSource) => void) | null = null;
@@ -1815,6 +1818,8 @@ export class PixiRenderer {
     if (!this.runtimeMounted) {
       if (isV8ArtEnabled()) {
         this.v8Pack = await loadV8SpritePacks((id) => Object.hasOwn(ENEMIES, id));
+        // t0: decode the queued stage's tile kit before mounting, so the first field built is the tile terrain.
+        if (this.pendingSectorId !== null) await stageTileKitPending(this.pendingSectorId);
         if (this.disposed) return false;
       }
       const texSys = (app.renderer as unknown as { texture?: { initSource?: (src: unknown) => void } }).texture;
@@ -2172,8 +2177,17 @@ export class PixiRenderer {
     sectorId: BiomeSectorId | (string & {}),
     initialScrollPx = 0,
     sectorOriginScrollPx = initialScrollPx,
-  ): void {
+  ): void | Promise<void> {
     if (this.disposed) return;
+    // t0: a v0.8 stage tile kit (`?v8art=1`) loads lazily; the controller keeps the sim paused on the returned
+    // promise, then the swap runs with the kit decoded. Superseded calls (a newer prepareSector) do nothing.
+    const seq = ++this.prepareSectorSeq;
+    const kitLoad = stageTileKitPending(sectorId);
+    const afterKit = (): void => {
+      if (seq !== this.prepareSectorSeq || this.disposed || (this.terrainField instanceof StageTileField && this.activeSectorId === sectorId)) return;
+      if (this.runtimeMounted && this.atlas) this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx);
+    };
+    if (kitLoad && this.runtimeMounted && this.atlas) return kitLoad.then(afterKit);
     if (!this.runtimeMounted || !this.atlas) {
       this.pendingSectorId = sectorId;
       this.pendingInitialScrollPx = initialScrollPx;
@@ -2184,7 +2198,7 @@ export class PixiRenderer {
         this.terrainField.setScrollOriginPx(sectorOriginScrollPx);
       }
       this.vfx.setTerrainSampler(this.terrainField);
-      return;
+      return kitLoad ? kitLoad.then(afterKit) : undefined; // t0: init normally awaits the kit before mounting
     }
     this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx);
   }
@@ -3064,8 +3078,8 @@ export class PixiRenderer {
           biome.id === 'emerald_foothills' &&
           world.timeline.segmentIndex >= 7) ||
         s4DryDesert;
-      // v0.8 pilot tiles paint opaque authored water: the shader would only smear them, so it is off there.
-      const pilotTiles = this.terrainField instanceof PilotS2TileField;
+      // v0.8 stage tiles paint opaque authored water: the shader would only smear them, so it is off there (t0: per kit).
+      const pilotTiles = this.terrainField instanceof StageTileField && !this.terrainField.kit.options.legacyWaterFilter;
       this.waterFilter.enabled = !riverOccluded && !pilotTiles;
       if (!riverOccluded && !pilotTiles) {
         const ws = this.waterUpdateScratch;
@@ -3115,10 +3129,10 @@ export class PixiRenderer {
     ls.shakeYPx = shakeYPx;
 
     if (this.l0LightFilter) {
-      // v0.8 pilot tiles carry their own light: no sun gradient or cloud shadows over them (dynamic lights stay).
-      if (this.terrainField instanceof PilotS2TileField) {
-        ls.sunStrength = 0;
-        ls.cloudShadowAlpha = 0;
+      // v0.8 stage tiles carry their own light: no sun gradient or cloud shadows over them (dynamic lights stay; t0: per kit).
+      if (this.terrainField instanceof StageTileField) {
+        if (!this.terrainField.kit.options.legacySunGradient) ls.sunStrength = 0;
+        if (!this.terrainField.kit.options.legacyCloudShadows) ls.cloudShadowAlpha = 0;
         this.l0LightFilter.update(ls);
         ls.sunStrength = biome.sunStrength;
         ls.cloudShadowAlpha = this.l0ShaderActive ? biome.cloudShadowAlpha : 0;

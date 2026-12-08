@@ -1,22 +1,26 @@
-// Classic Stage 2 sea (r1a): world-space weave patterns, the special-code lookup table, and the per-pixel coast pass
-// (shallow shelf, scalloped lapping foam with a dark under-line, wet sand, deep patches and reef shoals) applied to the
-// whole-stage code raster before it is cut back into 16 x 16 tiles.
-import { FOAM_STEPS, SEA_FOAM, SEA_FRAMES, SEA_LAP, SEA_ZONE, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT } from '../../../src/render/terrain/pilotS2/geometry.ts';
+// Woven sea for every stage (first made for Classic Stage 2, r1a): world-space weave patterns, the special-code lookup
+// table, and the per-pixel coast pass (shallow shelf, scalloped lapping foam with a dark under-line, wet sand, deep
+// patches and reef shoals) applied to the whole-stage code raster before it is cut back into 16 x 16 tiles.
+// Everything is written in sea *roles*; `createSea(style)` binds them to a stage's tone ramp (palette codes), so the
+// same weave serves a harbour navy, a tropical turquoise or an arctic slate sea.
+import { FOAM_STEPS, SEA_FOAM, SEA_FRAMES, SEA_LAP, SEA_ZONE, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT } from '../../../src/render/terrain/stageTiles/geometry.ts';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPng } from '../../gfx/png.mjs';
-import { G, K, SEA, S } from '../palette.mjs';
 import { hash, valueNoise } from './lattice.mjs';
 
 export const PAT = 48;
 export const VARIANTS = 4;
+/** Sea roles, dark to light: shadow, deep weave D0-D3, crest tick D4, glint D5, shelf H0-H2, foam edge F0, foam core F1. */
+export const SEA_ROLES = ['SH', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'H0', 'H1', 'H2', 'F0', 'F1'];
 const Z = (zone) => SPECIAL_BASE + zone;
 export const CODE = {
   DEEP: Z(SEA_ZONE.DEEP), DARK: Z(SEA_ZONE.DARK), SHELF: Z(SEA_ZONE.SHELF), DEEP_SH: Z(SEA_ZONE.DEEP_SH),
   SHELF_SH: Z(SEA_ZONE.SHELF_SH), REEF: Z(SEA_ZONE.REEF), FOAM: SEA_FOAM, LAP: SEA_LAP,
 };
-export const isSeaCode = (c) => (c >= S[0] && c <= S[S.length - 1]) || (c >= SPECIAL_BASE && c < SPECIAL_BASE + SPECIAL_COUNT);
+/** Roles bound to a ramp of 12 codes in SEA_ROLES order (the default layout of a palette's `sea` sub-palette). */
+export const rolesFromRamp = (ramp) => Object.fromEntries(SEA_ROLES.map((r, i) => [r, ramp[i]]));
 
 const mod = (a, n) => ((a % n) + n) % n;
 
@@ -60,7 +64,6 @@ const shelfOf = (deep) => (x, y, f, variant) => {
 };
 const shelfA = shelfOf(weaveA);
 
-const ROLE = (r) => SEA[r];
 const DARKER = { D0: 'SH', D1: 'D0', D2: 'D1', D3: 'D2', D4: 'D3' };
 const SHADE = { SH: 'SH', D0: 'SH', D1: 'SH', D2: 'D0', D3: 'D1', D4: 'D2', D5: 'D3', H0: 'D2', H1: 'D3', H2: 'D3' };
 const REEF = { D3: 'H0', H0: 'H1', H1: 'H2', H2: 'F0' };
@@ -192,8 +195,8 @@ function weaveC(x, y, f, variant) {
 
 export const CANDIDATES = { A: { deep: weaveA, shelf: shelfA }, B: { deep: weaveB, shelf: shelfOf(weaveB) }, C: { deep: weaveC, shelf: shelfOf(weaveC) } };
 
-/** zone × variant × frame × PAT × PAT palette codes. */
-export function buildPatterns(candidate = 'A') {
+/** zone × variant × frame × PAT × PAT palette codes (`roles`: sea role -> palette code). */
+export function buildPatterns(roles, candidate = 'A') {
   const { deep, shelf } = CANDIDATES[candidate];
   const out = new Uint8Array(SEA_ZONES * VARIANTS * SEA_FRAMES * PAT * PAT);
   const zoneFn = [
@@ -209,7 +212,7 @@ export function buildPatterns(candidate = 'A') {
   for (let z = 0; z < SEA_ZONES; z++) for (let v = 0; v < VARIANTS; v++) for (let f = 0; f < SEA_FRAMES; f++) {
     const o = ((z * VARIANTS + v) * SEA_FRAMES + f) * PAT * PAT;
     for (let y = 0; y < PAT; y++) for (let x = 0; x < PAT; x++) {
-      const code = ROLE(zoneFn[z](x, y, f, v));
+      const code = roles[zoneFn[z](x, y, f, v)];
       if (!code) throw new Error(`pattern zone ${z} has no sea role at ${x},${y}`);
       out[o + y * PAT + x] = code;
     }
@@ -222,11 +225,11 @@ export function buildPatterns(candidate = 'A') {
  * edge (1/2 then 1/4 foam), e = L + 2 the dark under-line, beyond that the shelf: a 2-4 px band lapping 2 px.
  */
 export const LAP_LEVEL = [1, 2, 3, 2];
-export function buildLut() {
+export function buildLut(SEA, lapLevel = LAP_LEVEL) {
   const lut = new Int16Array(SPECIAL_COUNT * 4);
   for (let z = 0; z < SEA_ZONES; z++) for (let f = 0; f < 4; f++) lut[z * 4 + f] = -z - 1;
   for (let e = 0; e < FOAM_STEPS; e++) for (let f = 0; f < 4; f++) {
-    const L = LAP_LEVEL[f];
+    const L = lapLevel[f];
     lut[(SEA_FOAM - SPECIAL_BASE + e) * 4 + f] = e < L - 1 ? SEA.F1 : e === L - 1 ? SEA.F0 : e === L || e === L + 1 ? -SEA_ZONE.FOAM_EDGE - 1 - (e - L) : e === L + 2 ? SEA.D3 : -SEA_ZONE.SHELF - 1;
   }
   [SEA.D4, SEA.F0, SEA.D4, SEA.D3].forEach((c, f) => { lut[(SEA_LAP - SPECIAL_BASE) * 4 + f] = c; });
@@ -283,7 +286,9 @@ const bayer = (x, y) => (BAYER4[(mod(y, 4) << 2) | mod(x, 4)] + 0.5) / 16;
  * to the other class (radius 3) and re-threshold. Only sand and water pixels may flip, never within 3 px of quay or
  * paving, never a `locked` pixel (semantic cell centres). New sand takes the sand body colour; the wet band follows.
  */
-function smoothCoast(codes, quay, locked, W, H) {
+function smoothCoast(sea, codes, quay, locked, W, H) {
+  const { isSeaCode } = sea;
+  const { isSand, fill } = sea.beach;
   const N = W * H;
   const water = new Uint8Array(N);
   for (let p = 0; p < N; p++) water[p] = isSeaCode(codes[p]) ? 1 : 0;
@@ -311,21 +316,23 @@ function smoothCoast(codes, quay, locked, W, H) {
     if (want === water[p]) continue;
     const c = codes[p];
     if (want) {
-      if (!(c === K || (c >= G[0] && c <= G[5]))) continue; // only sand (and its dark rim) becomes water
+      if (!isSand(c)) continue; // only sand (and its dark rim) becomes water
       codes[p] = CODE.DEEP;
     } else {
       if (c !== CODE.DEEP) continue;
-      codes[p] = G[4];
+      codes[p] = fill;
     }
     flips++;
   }
   return flips;
 }
 
-export function paintSea(codes, quay, W, H, opts = {}) {
+export function paintSea(sea, codes, quay, W, H, opts = {}) {
+  const { isSeaCode } = sea;
+  const { isSand, wet: [wetNear, wetFar] } = sea.beach;
   const shelfMin = opts.shelfMin ?? 19, shelfSpan = opts.shelfSpan ?? 12, foamR = opts.foamR ?? 3.6;
   const N = W * H;
-  const flips = opts.locked ? smoothCoast(codes, quay, opts.locked, W, H) : 0;
+  const flips = opts.locked ? smoothCoast(sea, codes, quay, opts.locked, W, H) : 0;
   const water = new Uint8Array(N), beach = new Uint8Array(N), land = new Uint8Array(N);
   for (let p = 0; p < N; p++) {
     water[p] = isSeaCode(codes[p]) ? 1 : 0;
@@ -403,7 +410,7 @@ export function paintSea(codes, quay, W, H, opts = {}) {
         // wet sand: one or two px of darker sand along the waterline (beach only)
         if (beach[p] && dWater[p] <= 3.2) {
           const c = codes[p];
-          if (c === K || (c >= G[0] && c <= G[5])) { codes[p] = dWater[p] <= 1.5 ? G[2] : G[3]; stats.wet++; }
+          if (isSand(c)) { codes[p] = dWater[p] <= 1.5 ? wetNear : wetFar; stats.wet++; }
         }
         continue;
       }
@@ -424,4 +431,31 @@ export function paintSea(codes, quay, W, H, opts = {}) {
     }
   }
   return stats;
+}
+
+// ── 4. Per-stage binding ──────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * Bind the sea to a stage. `style` (a config's `water`):
+ *   roles      sea role -> palette code (`rolesFromRamp(P.ramps.sea)` for a 12-colour ramp in SEA_ROLES order);
+ *              the tone ramp is the stage's: dark saturated weave D0-D3, crest D4, glint D5, shelf H0-H2, foam F0-F1
+ *   waterCodes [lo, hi] palette codes that are water (default: the roles' range; keep the sea ramp contiguous)
+ *   weave      'A' coded basket weave (default); 'B' / 'C' are the Stage 2 PixelLab trials (cached raws needed)
+ *   beach      { isSand(code), fill (code for new sand), wet: [near, far] } - sand that may flip to water / get wet
+ *   coast      paintSea options: shelfMin 19, shelfSpan 12 (shelf width px), foamR 3.6, darkT 0.67, reefT 0.8
+ *   lapLevel   foam lap level per frame (default [1, 2, 3, 2]); glint: three roles (default D4, D5, F1)
+ */
+export function createSea(style) {
+  const roles = style.roles;
+  for (const r of SEA_ROLES) if (!(roles[r] > 0)) throw new Error(`sea role ${r} has no palette code`);
+  const vals = Object.values(roles);
+  const [lo, hi] = style.waterCodes ?? [Math.min(...vals), Math.max(...vals)];
+  const isSeaCode = (c) => (c >= lo && c <= hi) || (c >= SPECIAL_BASE && c < SPECIAL_BASE + SPECIAL_COUNT);
+  const sea = {
+    style, roles, CODE, isSeaCode, waterCodes: [lo, hi], beach: style.beach,
+    glint: (style.glint ?? ['D4', 'D5', 'F1']).map((r) => roles[r]),
+    patterns: (candidate = style.weave ?? 'A') => buildPatterns(roles, candidate),
+    lut: () => buildLut(roles, style.lapLevel ?? LAP_LEVEL),
+    paint: (codes, quay, W, H, opts = {}) => paintSea(sea, codes, quay, W, H, { ...style.coast, ...opts }),
+  };
+  return sea;
 }
