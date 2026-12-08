@@ -16,6 +16,7 @@
  */
 import type {
   FmPatch,
+  PsgNoiseRate,
   PsgPatch,
   SfxDef,
   SfxId,
@@ -107,9 +108,37 @@ export function stepLfsr(state: number, periodic: boolean): number {
   return ((state >> 1) | (fb << 15)) & 0xffff;
 }
 
-/** Noise shift rate for an SN76489 clock divider. */
+/** Noise shift rate for an SN76489 clock divider (`PSG_CLOCK / (32 * divider)`). */
 export function psgNoiseRate(divider: number): number {
   return PSG_CLOCK / (32 * Math.max(1, divider));
+}
+
+/**
+ * Authentic SN76489 noise dividers in `/32` PSG-clock units (`PSG_CLOCK / (32 * divider)`):
+ * - rate `0` -> divider `16` (`PSG_CLOCK / 512` ≈ 6,991.3 Hz)
+ * - rate `1` -> divider `32` (`PSG_CLOCK / 1024` ≈ 3,495.6 Hz)
+ * - rate `2` -> divider `64` (`PSG_CLOCK / 2048` ≈ 1,747.8 Hz)
+ * - rate `3` -> Tone2 frequency, or `/512` (`16`) fallback when Tone2 is unused (0).
+ */
+export const SN76489_NOISE_DIVIDERS: readonly [16, 32, 64, 16] = [16, 32, 64, 16];
+/** Default Classic SN76489 PSG3 noise divider (`/512` = `32 * 16`, ~6,991.3 Hz — never `/64`). */
+export const CLASSIC_PSG_DEFAULT_DIVIDER = 16;
+
+/** Decode an SN76489 noise rate (`0..3`) or control byte (`0xE0..0xE7`) to a `/32`-unit clock divider. */
+export function sn76489NoiseDivider(rateOrCtrl: number, tone2Period = 0): number {
+  const rate = (rateOrCtrl & 0x03) as PsgNoiseRate;
+  if (rate === 3 && tone2Period > 0) return Math.max(1, tone2Period);
+  return SN76489_NOISE_DIVIDERS[rate];
+}
+
+/** Decode whether an SN76489 noise control byte (`0xE0..0xE7`) selects white (`true`) vs periodic (`false`) LFSR. */
+export function sn76489IsWhiteNoise(ctrl: number): boolean {
+  return (ctrl & 0x04) !== 0;
+}
+
+/** Exact SN76489 LFSR shift frequency in Hz for a noise rate (`0..3`) or control byte (`0xE0..0xE7`). */
+export function sn76489NoiseHz(rateOrCtrl: number, tone2Period = 0): number {
+  return psgNoiseRate(sn76489NoiseDivider(rateOrCtrl, tone2Period));
 }
 
 // ---------------------------------------------------------------------------
@@ -409,7 +438,22 @@ export class FmSynthCore {
         return;
       }
       case 'psgNoise': {
-        this.applyPsgNoise(msg.att, msg.divider ?? 2, msg.periodic ?? false, msg.gain ?? 0.42, msg.pan ?? 0);
+        const ctrl = msg.ctrl;
+        const periodic =
+          msg.periodic !== undefined
+            ? msg.periodic
+            : ctrl !== undefined
+              ? !sn76489IsWhiteNoise(ctrl)
+              : false;
+        const divider =
+          msg.noiseRate !== undefined
+            ? sn76489NoiseDivider(msg.noiseRate)
+            : msg.divider !== undefined
+              ? msg.divider
+              : ctrl !== undefined
+                ? sn76489NoiseDivider(ctrl)
+                : CLASSIC_PSG_DEFAULT_DIVIDER;
+        this.applyPsgNoise(msg.att, divider, periodic, msg.gain ?? 0.42, msg.pan ?? 0);
         return;
       }
       case 'sfxTrigger':
@@ -433,6 +477,8 @@ export class FmSynthCore {
     }
     const panC = Math.max(-1, Math.min(1, pan));
     const angle = ((panC + 1) * Math.PI) / 4;
+    const nextMode: 'white' | 'periodic' = periodic ? 'periodic' : 'white';
+    const nextRate = psgNoiseRate(divider);
     if (!v.active || v.kind !== 'psg' || !v.psgDirect) {
       v.active = true;
       v.released = false;
@@ -454,9 +500,14 @@ export class FmSynthCore {
       v.psgDirect = true;
       v.psgStage = ST_SUSTAIN;
       v.psgRelK = Math.pow(10, (-3 * CONTROL_PERIOD) / (0.005 * this.sampleRate));
+    } else if (v.psgMode !== nextMode || v.psgFixedRate !== nextRate) {
+      // Authentic SN76489 control-register write resets the LFSR shift register.
+      v.lfsr = LFSR_SEED;
+      v.noiseAcc = 0;
+      v.noiseLevel = 0;
     }
-    v.psgMode = periodic ? 'periodic' : 'white';
-    v.psgFixedRate = psgNoiseRate(divider);
+    v.psgMode = nextMode;
+    v.psgFixedRate = nextRate;
     v.noiseStep = Math.min(8, v.psgFixedRate / this.sampleRate);
     v.psgAmp = PSG_VOLUME[clampedAtt] as number;
     v.psgEnv = v.psgAmp;
@@ -501,8 +552,8 @@ export class FmSynthCore {
   }
 
   /** Immediate SN76489 PSG3 noise update on music voice 6 (convenience for tests). */
-  psgNoise(att: number, divider = 2): void {
-    this.apply({ type: 'psgNoise', time: 0, att, divider }, this.frame);
+  psgNoise(att: number, divider = CLASSIC_PSG_DEFAULT_DIVIDER, periodic = false): void {
+    this.apply({ type: 'psgNoise', time: 0, att, divider, periodic }, this.frame);
   }
 
   private playSfxStep(def: SfxDef, step: SfxStep, gain: number, pitch: number, pan: number, now: number): number {

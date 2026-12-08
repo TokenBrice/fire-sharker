@@ -11,6 +11,11 @@
  * Pure TypeScript with injectable clock/timers so it runs headless in Vitest.
  */
 import {
+  FM_MUSIC_CHANNELS,
+  sn76489IsWhiteNoise,
+  sn76489NoiseDivider,
+} from './fmCore';
+import {
   isStreamTrack,
   type FmStreamTrackDef,
   type FmTrackDef,
@@ -91,6 +96,13 @@ export interface CompiledTrack {
 
 export type CompiledStreamEvent =
   | {
+      readonly kind: 'noteOff';
+      readonly tick: number;
+      readonly channel: number;
+      /** True when this key-off belongs to a note wrapping across `loopEndTick -> loopStartTick` (skipped on pass 0). */
+      readonly wrapOnly?: boolean;
+    }
+  | {
       readonly kind: 'noteOn';
       readonly tick: number;
       readonly channel: number;
@@ -110,6 +122,10 @@ export type CompiledStreamEvent =
       readonly kind: 'psgNoise';
       readonly tick: number;
       readonly att: number;
+      /** SN76489 noise divider in `/32` PSG-clock units (`16` = /512, `32` = /1024, `64` = /2048). */
+      readonly divider: number;
+      /** True for SN76489 periodic LFSR, false for white LFSR. */
+      readonly periodic: boolean;
     };
 
 export interface CompiledStreamTrack {
@@ -122,10 +138,18 @@ export interface CompiledStreamTrack {
   readonly loopEndTick: number;
   readonly loopMode: TrackLoopMode;
   readonly thenTrack?: TrackId;
-  /** Events sorted ascending by `tick` (`0 <= tick < loopEndTick`). */
+  /** Default SN76489 noise divider (`/32` units) decoded from `psgNoiseControl`. */
+  readonly defaultPsgDivider: number;
+  /** Default SN76489 periodic mode decoded from `psgNoiseControl`. */
+  readonly defaultPsgPeriodic: boolean;
+  /** True when this stream track contains any PSG3 noise events. */
+  readonly hasPsg: boolean;
+  /** Events sorted ascending by `tick` (`noteOff` strictly before `noteOn` on identical ticks). */
   readonly events: readonly CompiledStreamEvent[];
   /** First index in `events` with `tick >= loopStartTick`. */
   readonly loopStartIdx: number;
+  /** True when a `'once'` track carries boundary key-offs at `tick === loopEndTick`. */
+  readonly hasEndTickEvents: boolean;
 }
 
 function tokenize(pattern: string): string[] {
@@ -206,10 +230,24 @@ export function compileTrack(track: TrackData): CompiledTrack {
 }
 
 const STREAM_EVENT_ORDER: Readonly<Record<CompiledStreamEvent['kind'], number>> = {
-  noteOn: 0,
-  pitch: 1,
-  psgNoise: 2,
+  noteOff: 0,
+  noteOn: 1,
+  pitch: 2,
+  psgNoise: 3,
 };
+
+interface PsgControlState {
+  readonly att: number;
+  readonly divider: number;
+  readonly periodic: boolean;
+}
+
+interface ActiveFmVoiceState {
+  readonly patch: string;
+  note: number;
+  readonly vel: number;
+  readonly pan: number;
+}
 
 /** Compile a tick-accurate `FmStreamTrackDef` into a sorted event stream. Throws on malformed data. */
 export function compileStreamTrack(track: FmStreamTrackDef): CompiledStreamTrack {
@@ -228,9 +266,27 @@ export function compileStreamTrack(track: FmStreamTrackDef): CompiledStreamTrack
   if (track.psgNoise && track.psgNoise.length % 2 !== 0) {
     throw new Error(`${track.id}: psgNoise length (${track.psgNoise.length}) must be a multiple of 2`);
   }
+  if (track.psgNoiseControls && track.psgNoiseControls.length % 2 !== 0) {
+    throw new Error(`${track.id}: psgNoiseControls length (${track.psgNoiseControls.length}) must be a multiple of 2`);
+  }
 
   const events: CompiledStreamEvent[] = [];
   const end = track.loopEndTick;
+  const loopMode: TrackLoopMode = track.loopMode ?? 'loop';
+  const loopLen = end - track.loopStartTick;
+  let hasEndTickEvents = false;
+
+  // Group FM notes per channel so monophonic durations never emit a stale key-off past a successor note,
+  // and compile every key-off directly into the tick-indexed event table (tempo-scale safe).
+  interface RawFmNote {
+    readonly tick: number;
+    readonly rawDur: number;
+    readonly channel: number;
+    readonly patch: string;
+    readonly note: number;
+    readonly pan: number;
+  }
+  const byChannel = new Map<number, RawFmNote[]>();
   const fm = track.fmNotes;
   for (let i = 0; i < fm.length; i += 6) {
     const tick = fm[i] as number;
@@ -244,17 +300,64 @@ export function compileStreamTrack(track: FmStreamTrackDef): CompiledStreamTrack
     if (!patch) {
       throw new Error(`${track.id}: patchIdx ${patchIdx} out of range (${track.patchTable.length})`);
     }
-    const durTicks = Math.max(1, Math.min(rawDur, end - tick));
-    events.push({
-      kind: 'noteOn',
+    let list = byChannel.get(channel);
+    if (!list) {
+      list = [];
+      byChannel.set(channel, list);
+    }
+    list.push({
       tick,
+      rawDur: Math.max(1, rawDur),
       channel,
       patch,
       note: midiCents / 100,
-      vel: 1,
       pan: panQ / 100,
-      durTicks,
     });
+  }
+
+  for (const [channel, chNotes] of byChannel.entries()) {
+    chNotes.sort((a, b) => a.tick - b.tick);
+    const firstInLoop = chNotes.find((n) => n.tick >= track.loopStartTick);
+    for (let i = 0; i < chNotes.length; i++) {
+      const n = chNotes[i] as RawFmNote;
+      const next = chNotes[i + 1];
+      let durTicks = n.rawDur;
+      if (next && next.tick > n.tick && n.tick + durTicks > next.tick) {
+        durTicks = next.tick - n.tick;
+      }
+      events.push({
+        kind: 'noteOn',
+        tick: n.tick,
+        channel,
+        patch: n.patch,
+        note: n.note,
+        vel: 1,
+        pan: n.pan,
+        durTicks,
+      });
+
+      const offTick = n.tick + durTicks;
+      if (offTick < end) {
+        events.push({ kind: 'noteOff', tick: offTick, channel });
+      } else if (loopMode === 'once') {
+        events.push({ kind: 'noteOff', tick: end, channel });
+        hasEndTickEvents = true;
+      } else {
+        // Note key-off lands at or spans past `loopEndTick -> loopStartTick`: place wrapped key-off
+        // (skipped on pass 0 via `wrapOnly: true`, clamped to `firstInLoop` so retriggers are never cut).
+        let wrappedOff: number;
+        if (offTick === end) {
+          wrappedOff = track.loopStartTick;
+        } else {
+          const overshoot = offTick - end;
+          wrappedOff = overshoot >= loopLen ? track.loopStartTick : track.loopStartTick + overshoot;
+          if (firstInLoop && (overshoot >= loopLen || firstInLoop.tick < wrappedOff)) {
+            wrappedOff = firstInLoop.tick;
+          }
+        }
+        events.push({ kind: 'noteOff', tick: wrappedOff, channel, wrapOnly: true });
+      }
+    }
   }
 
   if (track.fmBends) {
@@ -268,9 +371,41 @@ export function compileStreamTrack(track: FmStreamTrackDef): CompiledStreamTrack
     }
   }
 
+  const defaultCtrl = track.psgNoiseControl ?? 0xe7;
+  const defaultPsgDivider = sn76489NoiseDivider(defaultCtrl);
+  const defaultPsgPeriodic = !sn76489IsWhiteNoise(defaultCtrl);
+
+  const psgCtrls: { tick: number; divider: number; periodic: boolean }[] = [];
+  if (track.psgNoiseControls) {
+    const ctrls = track.psgNoiseControls;
+    for (let i = 0; i < ctrls.length; i += 2) {
+      const tick = ctrls[i] as number;
+      const ctrl = ctrls[i + 1] as number;
+      if (tick < 0 || tick >= end) continue;
+      psgCtrls.push({
+        tick,
+        divider: sn76489NoiseDivider(ctrl),
+        periodic: !sn76489IsWhiteNoise(ctrl),
+      });
+    }
+    psgCtrls.sort((a, b) => a.tick - b.tick);
+  }
+  const psgCtrlAt = (tick: number): { divider: number; periodic: boolean } => {
+    let divider = defaultPsgDivider;
+    let periodic = defaultPsgPeriodic;
+    for (const c of psgCtrls) {
+      if (c.tick > tick) break;
+      divider = c.divider;
+      periodic = c.periodic;
+    }
+    return { divider, periodic };
+  };
+
+  let hasPsg = false;
   if (track.psgNoise && track.psgEnvelopes) {
     const psg = track.psgNoise;
     const envs = track.psgEnvelopes;
+    const psgEvents: { tick: number; att: number; divider: number; periodic: boolean }[] = [];
     for (let i = 0; i < psg.length; i += 2) {
       const startTick = psg[i] as number;
       const envIdx = psg[i + 1] as number;
@@ -283,13 +418,36 @@ export function compileStreamTrack(track: FmStreamTrackDef): CompiledStreamTrack
         const t = startTick + (env[j] as number);
         const att = env[j + 1] as number;
         if (t < 0 || t >= end) continue;
-        events.push({ kind: 'psgNoise', tick: t, att });
+        const c = psgCtrlAt(t);
+        psgEvents.push({ tick: t, att, divider: c.divider, periodic: c.periodic });
         if (att >= 15) terminated = true;
       }
       if (!terminated && startTick >= 0 && startTick < end) {
-        events.push({ kind: 'psgNoise', tick: end - 1, att: 15 });
+        const c = psgCtrlAt(end - 1);
+        psgEvents.push({ tick: end - 1, att: 15, divider: c.divider, periodic: c.periodic });
       }
     }
+    psgEvents.sort((a, b) => a.tick - b.tick);
+    if (psgCtrls.length > 0 && psgEvents.length > 0) {
+      // If a mid-track SN76489 control write lands while PSG3 is non-silent, emit an explicit rate/mode update.
+      let pIdx = 0;
+      let curAtt = 15;
+      for (const c of psgCtrls) {
+        while (pIdx < psgEvents.length && (psgEvents[pIdx] as (typeof psgEvents)[number]).tick < c.tick) {
+          curAtt = (psgEvents[pIdx] as (typeof psgEvents)[number]).att;
+          pIdx++;
+        }
+        const hasEventAtTick =
+          pIdx < psgEvents.length && (psgEvents[pIdx] as (typeof psgEvents)[number]).tick === c.tick;
+        if (!hasEventAtTick && curAtt < 15) {
+          psgEvents.push({ tick: c.tick, att: curAtt, divider: c.divider, periodic: c.periodic });
+        }
+      }
+    }
+    for (const pe of psgEvents) {
+      events.push({ kind: 'psgNoise', tick: pe.tick, att: pe.att, divider: pe.divider, periodic: pe.periodic });
+    }
+    hasPsg = psgEvents.length > 0;
   }
 
   events.sort((a, b) => a.tick - b.tick || STREAM_EVENT_ORDER[a.kind] - STREAM_EVENT_ORDER[b.kind]);
@@ -308,9 +466,13 @@ export function compileStreamTrack(track: FmStreamTrackDef): CompiledStreamTrack
     tickDur: 1 / track.tickRateHz,
     loopStartTick: track.loopStartTick,
     loopEndTick: track.loopEndTick,
-    loopMode: track.loopMode ?? 'loop',
+    loopMode,
+    defaultPsgDivider,
+    defaultPsgPeriodic,
+    hasPsg,
     events,
     loopStartIdx,
+    hasEndTickEvents,
   };
   return track.thenTrack !== undefined ? { ...base, thenTrack: track.thenTrack } : base;
 }
@@ -335,8 +497,8 @@ export interface SequencerSink {
   noteOff(channel: number, time: number): void;
   /** Optional live pitch update on an active voice without retriggering envelopes. */
   pitch?(channel: number, note: number, time: number): void;
-  /** Optional SN76489 PSG3 white-noise attenuation update on music voice 6. */
-  psgNoise?(att: number, time: number, divider?: number): void;
+  /** Optional SN76489 PSG3 noise attenuation update on music voice 6. */
+  psgNoise?(att: number, time: number, divider?: number, periodic?: boolean): void;
   /** Silence music voices and drop every queued-but-unplayed music event. */
   cancelAll(): void;
   /** Called once at the end of each scheduling pass (batch flush). */
@@ -381,6 +543,10 @@ export class Sequencer {
   private track: CompiledTrack | null = null;
   private streamTrack: CompiledStreamTrack | null = null;
   private streamEventIdx = 0;
+  private streamLoopCount = 0;
+  private streamAnchorLinearTick = 0;
+  private streamAnchorTime = 0;
+  private pausedStreamLinearTick: number | null = null;
   private trackId: TrackId | null = null;
   private streaming = false;
   private step = 0;
@@ -421,6 +587,20 @@ export class Sequencer {
     const clamped = Number.isFinite(scale)
       ? Math.max(MIN_TEMPO_SCALE, Math.min(MAX_TEMPO_SCALE, scale))
       : 1;
+    if (clamped !== this._tempoScale && this._state === 'playing' && this.streamTrack && !this.streaming) {
+      const st = this.streamTrack;
+      const now = this.clock();
+      const oldDur = st.tickDur / this._tempoScale;
+      const newDur = st.tickDur / clamped;
+      if (now >= this.streamAnchorTime) {
+        const elapsed = (now - this.streamAnchorTime) / oldDur;
+        const whole = Math.floor(elapsed);
+        const frac = elapsed - whole;
+        const scheduledLinear = this.streamLinearTick(st, this.streamLoopCount, this.step);
+        this.streamAnchorLinearTick = Math.min(this.streamAnchorLinearTick + whole, scheduledLinear);
+        this.streamAnchorTime = now - frac * newDur;
+      }
+    }
     this._tempoScale = clamped;
     return clamped;
   }
@@ -497,8 +677,12 @@ export class Sequencer {
     this.track = null;
     this.streamTrack = st;
     this.streamEventIdx = 0;
+    this.streamLoopCount = 0;
     this.step = 0;
     this.nextTime = this.clock() + START_DELAY_S;
+    this.streamAnchorLinearTick = 0;
+    this.streamAnchorTime = this.nextTime;
+    this.pausedStreamLinearTick = null;
     this.lastNoteOffTime = -1;
     this.finishedScheduling = st.loopMode === 'once' && st.loopEndTick === 0;
     this._state = 'playing';
@@ -517,6 +701,10 @@ export class Sequencer {
     this.track = null;
     this.streamTrack = null;
     this.streamEventIdx = 0;
+    this.streamLoopCount = 0;
+    this.streamAnchorLinearTick = 0;
+    this.streamAnchorTime = 0;
+    this.pausedStreamLinearTick = null;
     this.trackId = null;
     this.step = 0;
     this.lastNoteOffTime = -1;
@@ -524,23 +712,69 @@ export class Sequencer {
     this._state = 'stopped';
   }
 
-  /** Blur/hidden: halt scheduling and cancel queued notes; keeps the song position. */
+  /** Blur/hidden: halt scheduling and cancel queued notes; keeps the audible song position. */
   pause(): void {
     if (this._state !== 'playing') return;
     this.stopTimer();
     if (!this.streaming) {
+      if (this.streamTrack) {
+        const st = this.streamTrack;
+        const now = this.clock();
+        const effectiveTickDur = st.tickDur / this._tempoScale;
+        const rawLinear =
+          Math.floor((now - this.streamAnchorTime) / effectiveTickDur) + this.streamAnchorLinearTick;
+        const scheduledLinear = this.streamLinearTick(st, this.streamLoopCount, this.step);
+        const clampedLinear = Math.max(this.streamAnchorLinearTick, Math.min(rawLinear, scheduledLinear));
+        const pos = this.streamFromLinearTick(st, clampedLinear);
+        this.pausedStreamLinearTick = clampedLinear;
+        this.step = pos.tick;
+        this.streamLoopCount = pos.loopCount;
+        this.streamEventIdx = findStreamEventIndex(st.events, pos.tick);
+        if (
+          st.loopMode === 'once' &&
+          (pos.tick < st.loopEndTick || (pos.tick === st.loopEndTick && st.hasEndTickEvents && clampedLinear < scheduledLinear))
+        ) {
+          this.finishedScheduling = false;
+        }
+      }
       this.sink.cancelAll();
       this.sink.flush?.();
     }
     this._state = 'paused';
   }
 
-  /** Focus: re-anchor to the current clock (no catch-up burst) and continue. */
+  /** Focus: re-anchor to the audible tick (no catch-up burst), restore sustaining stream state, and continue. */
   resume(): void {
     if (this._state !== 'paused') return;
     this._state = 'playing';
     if (this.streaming) return;
     const now = this.clock();
+    if (this.streamTrack) {
+      const st = this.streamTrack;
+      if (this.finishedScheduling) {
+        this.lastNoteOffTime = now;
+        this.nextTime = now;
+        this.pausedStreamLinearTick = null;
+      } else {
+        const resumeLinear =
+          this.pausedStreamLinearTick ?? this.streamLinearTick(st, this.streamLoopCount, this.step);
+        const pos = this.streamFromLinearTick(st, resumeLinear);
+        this.step = pos.tick;
+        this.streamLoopCount = pos.loopCount;
+        this.streamEventIdx = findStreamEventIndex(st.events, pos.tick);
+        this.nextTime = now + START_DELAY_S;
+        this.streamAnchorLinearTick = resumeLinear;
+        this.streamAnchorTime = this.nextTime;
+        this.lastNoteOffTime = -1;
+        this.pausedStreamLinearTick = null;
+        if (this.restoreStreamStateAt(st, pos.tick, pos.loopCount, this.nextTime)) {
+          this.sink.flush?.();
+        }
+      }
+      this.startTimer();
+      this.tick();
+      return;
+    }
     if (this.finishedScheduling) {
       // Queued tail notes were cancelled during pause; complete immediately on next tick.
       this.lastNoteOffTime = now;
@@ -593,7 +827,7 @@ export class Sequencer {
     if (track.loopMode === 'once' && this.finishedScheduling) {
       const endTime = this.lastNoteOffTime >= 0 ? this.lastNoteOffTime : this.nextTime;
       if (now >= endTime) {
-        this.completeOnceTrack(track.id, track.thenTrack);
+        this.completeOnceTrack(track.id, track.thenTrack, now);
       }
     }
   }
@@ -601,10 +835,15 @@ export class Sequencer {
   private tickStream(st: CompiledStreamTrack): void {
     const now = this.clock();
     const dur = st.tickDur / this._tempoScale;
-    // Timer starvation (throttled background tab, debugger…): skip missed ticks silently.
+    let any = false;
+    // Timer starvation (throttled background tab, debugger…): skip missed ticks silently
+    // while releasing FM voices whose key-offs were skipped and reconciling destination PSG3 state.
     if (!this.finishedScheduling && this.nextTime < now - dur) {
+      const fromTick = this.step;
+      const fromLoopCount = this.streamLoopCount;
       const missed = Math.ceil((now - this.nextTime) / dur);
-      const rawNext = this.step + missed;
+      const rawNext = fromTick + missed;
+      let wraps = 0;
       if (rawNext >= st.loopEndTick) {
         if (st.loopMode === 'once') {
           this.step = st.loopEndTick;
@@ -612,17 +851,47 @@ export class Sequencer {
           this.streamEventIdx = st.events.length;
         } else {
           const loopLen = st.loopEndTick - st.loopStartTick;
-          this.step = st.loopStartTick + ((rawNext - st.loopStartTick) % loopLen);
+          const pastStart = rawNext - st.loopStartTick;
+          wraps = Math.floor(pastStart / loopLen);
+          this.streamLoopCount += wraps;
+          this.step = st.loopStartTick + (pastStart % loopLen);
           this.streamEventIdx = findStreamEventIndex(st.events, this.step);
         }
       } else {
         this.step = rawNext;
         this.streamEventIdx = findStreamEventIndex(st.events, this.step);
       }
-      this.nextTime = this.finishedScheduling ? Math.min(this.nextTime + missed * dur, now) : this.nextTime + missed * dur;
+      this.nextTime = this.finishedScheduling
+        ? Math.min(this.nextTime + missed * dur, now)
+        : this.nextTime + missed * dur;
+      this.streamAnchorLinearTick = this.streamLinearTick(st, this.streamLoopCount, this.step);
+      this.streamAnchorTime = this.nextTime;
+
+      const releaseFm = this.collectSkippedFmReleases(
+        st,
+        fromTick,
+        fromLoopCount,
+        this.step,
+        wraps,
+        this.finishedScheduling,
+      );
+      for (let ch = 0; ch < FM_MUSIC_CHANNELS; ch++) {
+        if (releaseFm[ch]) {
+          this.sink.noteOff(ch, now);
+          any = true;
+        }
+      }
+
+      if (st.hasPsg) {
+        const destPsg = this.finishedScheduling
+          ? { att: 15, divider: st.defaultPsgDivider, periodic: st.defaultPsgPeriodic }
+          : this.computeDestinationPsgState(st, this.step, this.streamLoopCount);
+        this.sink.psgNoise?.(destPsg.att, now, destPsg.divider, destPsg.periodic);
+        any = true;
+      }
     }
+
     const horizon = now + this.lookahead;
-    let any = false;
     const events = st.events;
     while (!this.finishedScheduling && this.nextTime < horizon) {
       while (this.streamEventIdx < events.length && (events[this.streamEventIdx] as CompiledStreamEvent).tick < this.step) {
@@ -631,27 +900,40 @@ export class Sequencer {
       while (this.streamEventIdx < events.length && (events[this.streamEventIdx] as CompiledStreamEvent).tick === this.step) {
         const ev = events[this.streamEventIdx] as CompiledStreamEvent;
         const t = this.nextTime;
-        if (ev.kind === 'noteOn') {
+        if (ev.kind === 'noteOff') {
+          if (!ev.wrapOnly || this.streamLoopCount > 0) {
+            this.sink.noteOff(ev.channel, t);
+            if (t > this.lastNoteOffTime) this.lastNoteOffTime = t;
+            any = true;
+          }
+        } else if (ev.kind === 'noteOn') {
           this.sink.noteOn(ev.channel, ev.patch, ev.note, ev.vel, ev.pan, t);
-          const off = t + Math.max(0.012, ev.durTicks * dur);
-          this.sink.noteOff(ev.channel, off);
-          if (off > this.lastNoteOffTime) this.lastNoteOffTime = off;
+          any = true;
         } else if (ev.kind === 'pitch') {
           this.sink.pitch?.(ev.channel, ev.note, t);
+          any = true;
         } else {
-          this.sink.psgNoise?.(ev.att, t);
+          this.sink.psgNoise?.(ev.att, t, ev.divider, ev.periodic);
+          if (ev.att >= 15 && t > this.lastNoteOffTime) this.lastNoteOffTime = t;
+          any = true;
         }
-        any = true;
         this.streamEventIdx++;
+      }
+      if (st.loopMode === 'once' && this.step >= st.loopEndTick) {
+        this.finishedScheduling = true;
+        break;
       }
       this.step++;
       this.nextTime += dur;
       if (this.step >= st.loopEndTick) {
         if (st.loopMode === 'once') {
           this.step = st.loopEndTick;
-          this.finishedScheduling = true;
+          if (!st.hasEndTickEvents) {
+            this.finishedScheduling = true;
+          }
         } else {
           this.step = st.loopStartTick;
+          this.streamLoopCount++;
           this.streamEventIdx = st.loopStartIdx;
         }
       }
@@ -660,9 +942,195 @@ export class Sequencer {
     if (st.loopMode === 'once' && this.finishedScheduling) {
       const endTime = this.lastNoteOffTime >= 0 ? this.lastNoteOffTime : this.nextTime;
       if (now >= endTime) {
-        this.completeOnceTrack(st.id, st.thenTrack);
+        this.completeOnceTrack(st.id, st.thenTrack, now);
       }
     }
+  }
+
+  private streamLinearTick(st: CompiledStreamTrack, loopCount: number, tick: number): number {
+    if (loopCount <= 0) return tick;
+    const loopLen = st.loopEndTick - st.loopStartTick;
+    return st.loopEndTick + (loopCount - 1) * loopLen + (tick - st.loopStartTick);
+  }
+
+  private streamFromLinearTick(st: CompiledStreamTrack, linearTick: number): { loopCount: number; tick: number } {
+    const clamped = Math.max(0, linearTick);
+    if (clamped < st.loopEndTick) return { loopCount: 0, tick: clamped };
+    if (st.loopMode === 'once') return { loopCount: 0, tick: st.loopEndTick };
+    const loopLen = st.loopEndTick - st.loopStartTick;
+    const pastStart = clamped - st.loopStartTick;
+    return {
+      loopCount: Math.floor(pastStart / loopLen),
+      tick: st.loopStartTick + (pastStart % loopLen),
+    };
+  }
+
+  private collectSkippedFmReleases(
+    st: CompiledStreamTrack,
+    fromTick: number,
+    fromLoopCount: number,
+    toTick: number,
+    wraps: number,
+    finishedOnce: boolean,
+  ): boolean[] {
+    const release = Array<boolean>(FM_MUSIC_CHANNELS).fill(false);
+    const events = st.events;
+    const scanRange = (loTick: number, hiTickExclusive: number, includeWrapOnly: boolean): void => {
+      if (loTick >= hiTickExclusive) return;
+      let idx = findStreamEventIndex(events, loTick);
+      while (idx < events.length) {
+        const ev = events[idx] as CompiledStreamEvent;
+        if (ev.tick >= hiTickExclusive) break;
+        if (
+          ((ev.kind === 'noteOff' && (!ev.wrapOnly || includeWrapOnly)) || ev.kind === 'noteOn') &&
+          ev.channel >= 0 &&
+          ev.channel < FM_MUSIC_CHANNELS
+        ) {
+          release[ev.channel] = true;
+        }
+        idx++;
+      }
+    };
+    if (finishedOnce) {
+      scanRange(fromTick, st.loopEndTick + 1, false);
+    } else if (wraps === 0) {
+      scanRange(fromTick, toTick, fromLoopCount > 0);
+    } else if (wraps === 1) {
+      scanRange(fromTick, st.loopEndTick, fromLoopCount > 0);
+      scanRange(st.loopStartTick, toTick, true);
+    } else {
+      scanRange(fromTick, st.loopEndTick, fromLoopCount > 0);
+      scanRange(st.loopStartTick, st.loopEndTick, true);
+    }
+    return release;
+  }
+
+  private computeDestinationPsgState(
+    st: CompiledStreamTrack,
+    toTick: number,
+    loopCount: number,
+  ): PsgControlState {
+    const events = st.events;
+    const findLastPsgIn = (loTick: number, hiTickInclusive: number): PsgControlState | null => {
+      if (hiTickInclusive < loTick) return null;
+      let idx = findStreamEventIndex(events, hiTickInclusive + 1) - 1;
+      while (idx >= 0) {
+        const ev = events[idx] as CompiledStreamEvent;
+        if (ev.tick < loTick) break;
+        if (ev.kind === 'psgNoise') {
+          return { att: ev.att, divider: ev.divider, periodic: ev.periodic };
+        }
+        idx--;
+      }
+      return null;
+    };
+
+    if (loopCount <= 0) {
+      return (
+        findLastPsgIn(0, toTick) ?? {
+          att: 15,
+          divider: st.defaultPsgDivider,
+          periodic: st.defaultPsgPeriodic,
+        }
+      );
+    }
+    return (
+      findLastPsgIn(st.loopStartTick, toTick) ??
+      findLastPsgIn(st.loopStartTick, st.loopEndTick - 1) ??
+      findLastPsgIn(0, st.loopStartTick - 1) ?? {
+        att: 15,
+        divider: st.defaultPsgDivider,
+        periodic: st.defaultPsgPeriodic,
+      }
+    );
+  }
+
+  /**
+   * Re-key FM voices (with current bent pitch) and restore non-silent SN76489 PSG3 attenuation
+   * for any notes actively sustaining across `resumeTick` after `pause()` -> `resume()`.
+   */
+  private restoreStreamStateAt(
+    st: CompiledStreamTrack,
+    resumeTick: number,
+    resumeLoopCount: number,
+    resumeTime: number,
+  ): boolean {
+    const activeFm: (ActiveFmVoiceState | null)[] = Array<ActiveFmVoiceState | null>(FM_MUSIC_CHANNELS).fill(null);
+    let activePsg: PsgControlState = {
+      att: 15,
+      divider: st.defaultPsgDivider,
+      periodic: st.defaultPsgPeriodic,
+    };
+    const events = st.events;
+
+    const replayRange = (loTick: number, hiTickExclusive: number, includeWrapOnly: boolean): void => {
+      if (loTick >= hiTickExclusive) return;
+      let idx = findStreamEventIndex(events, loTick);
+      while (idx < events.length) {
+        const ev = events[idx] as CompiledStreamEvent;
+        if (ev.tick >= hiTickExclusive) break;
+        if (ev.kind === 'noteOff') {
+          if ((!ev.wrapOnly || includeWrapOnly) && ev.channel >= 0 && ev.channel < FM_MUSIC_CHANNELS) {
+            activeFm[ev.channel] = null;
+          }
+        } else if (ev.kind === 'noteOn') {
+          if (ev.channel >= 0 && ev.channel < FM_MUSIC_CHANNELS) {
+            activeFm[ev.channel] = { patch: ev.patch, note: ev.note, vel: ev.vel, pan: ev.pan };
+          }
+        } else if (ev.kind === 'pitch') {
+          const cur = ev.channel >= 0 && ev.channel < FM_MUSIC_CHANNELS ? activeFm[ev.channel] : null;
+          if (cur) cur.note = ev.note;
+        } else {
+          activePsg = { att: ev.att, divider: ev.divider, periodic: ev.periodic };
+        }
+        idx++;
+      }
+    };
+
+    if (resumeLoopCount <= 0) {
+      replayRange(0, resumeTick, false);
+    } else {
+      replayRange(0, st.loopEndTick, false);
+      if (resumeLoopCount >= 2) {
+        replayRange(st.loopStartTick, st.loopEndTick, true);
+      }
+      replayRange(st.loopStartTick, resumeTick, true);
+    }
+
+    // Do not restore a voice whose exact key-off or fresh retrigger already falls on `resumeTick`.
+    const replacedFm = Array<boolean>(FM_MUSIC_CHANNELS).fill(false);
+    let replacedPsg = false;
+    let idx = findStreamEventIndex(events, resumeTick);
+    while (idx < events.length) {
+      const ev = events[idx] as CompiledStreamEvent;
+      if (ev.tick !== resumeTick) break;
+      if (ev.kind === 'noteOff') {
+        if ((!ev.wrapOnly || resumeLoopCount > 0) && ev.channel >= 0 && ev.channel < FM_MUSIC_CHANNELS) {
+          replacedFm[ev.channel] = true;
+        }
+      } else if (ev.kind === 'noteOn') {
+        if (ev.channel >= 0 && ev.channel < FM_MUSIC_CHANNELS) {
+          replacedFm[ev.channel] = true;
+        }
+      } else if (ev.kind === 'psgNoise') {
+        replacedPsg = true;
+      }
+      idx++;
+    }
+
+    let emitted = false;
+    for (let ch = 0; ch < FM_MUSIC_CHANNELS; ch++) {
+      const voice = activeFm[ch];
+      if (voice && !replacedFm[ch]) {
+        this.sink.noteOn(ch, voice.patch, voice.note, voice.vel, voice.pan, resumeTime);
+        emitted = true;
+      }
+    }
+    if (activePsg.att < 15 && !replacedPsg) {
+      this.sink.psgNoise?.(activePsg.att, resumeTime, activePsg.divider, activePsg.periodic);
+      emitted = true;
+    }
+    return emitted;
   }
 
   private advance(track: CompiledTrack): void {
@@ -677,11 +1145,22 @@ export class Sequencer {
     }
   }
 
-  private completeOnceTrack(endedId: TrackId, nextTrack: TrackId | undefined): void {
+  private completeOnceTrack(endedId: TrackId, nextTrack: TrackId | undefined, handoffTime: number): void {
     this.stopTimer();
+    // Explicitly release outgoing FM voices 0..5 and mute PSG voice 6 at the handoff timestamp
+    // before transitioning to 'stopped' / starting `thenTrack`.
+    for (let ch = 0; ch < FM_MUSIC_CHANNELS; ch++) {
+      this.sink.noteOff(ch, handoffTime);
+    }
+    this.sink.psgNoise?.(15, handoffTime);
+    this.sink.flush?.();
     this.track = null;
     this.streamTrack = null;
     this.streamEventIdx = 0;
+    this.streamLoopCount = 0;
+    this.streamAnchorLinearTick = 0;
+    this.streamAnchorTime = 0;
+    this.pausedStreamLinearTick = null;
     this.trackId = null;
     this.step = 0;
     this.lastNoteOffTime = -1;

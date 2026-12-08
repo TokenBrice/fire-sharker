@@ -4,9 +4,9 @@
  * Pure data module (`AUDIO_WORKLET_PURE` compliant: zero DOM globals).
  */
 import type { FmStreamTrackDef } from '../../types';
-import { CLASSIC_PSG_ENVELOPES, FIRE_SHARK_TICK_RATE_HZ } from './classicPatches';
+import { CLASSIC_PSG_ENVELOPES, CLASSIC_PSG_NOISE_CONTROL, FIRE_SHARK_TICK_RATE_HZ } from './classicPatches';
 
-/** Give Me Your Heart (Classic Stage 2 & 7) — 605 FM notes, 96 PSG3 hits, loop 36..2611 (43.31s). */
+/** Give Me Your Heart (Classic Stage 2 & 7) — 605 FM notes, 96 PSG3 hits, loop 36..2611 (43.66s). */
 export const BGM_CLASSIC_S2: FmStreamTrackDef = {
   kind: 'stream',
   id: 'bgm_classic_s2',
@@ -18,6 +18,7 @@ export const BGM_CLASSIC_S2: FmStreamTrackDef = {
   loopEndTick: 2611,
   patchTable: ['classic_fm_04', 'classic_fm_05', 'classic_fm_06', 'classic_fm_07'],
   psgEnvelopes: CLASSIC_PSG_ENVELOPES,
+  psgNoiseControl: CLASSIC_PSG_NOISE_CONTROL,
   fmNotes: [
     2,9,5,0,3312,0,12,9,5,0,3312,0,22,10,5,0,4512,0,31,9,4,1,4310,-45,
     36,9,2,2,6211,0,36,9,3,2,5811,0,41,9,4,1,5510,-45,46,9,2,2,6011,0,

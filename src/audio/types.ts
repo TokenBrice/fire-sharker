@@ -165,6 +165,8 @@ export interface FmPatch {
 
 /** SN76489 PSG generator modes (16-bit Sega LFSR variant for noise). */
 export type PsgMode = 'white' | 'periodic' | 'square';
+/** SN76489 noise clock rate bits (`ctrl & 0x03`: 0=/512, 1=/1024, 2=/2048, 3=Tone2 or /512 fallback). */
+export type PsgNoiseRate = 0 | 1 | 2 | 3;
 
 export interface PsgPatch {
   readonly kind: 'psg';
@@ -400,7 +402,7 @@ export interface FmStreamTrackDef {
   readonly id: TrackId;
   readonly title: string;
   readonly key: string;
-  /** Exact YM2612 Timer-A tick rate in Hz (59.4498 Hz for Fire Shark Mega Drive). */
+  /** Exact YM2612 Timer-A tick rate in Hz (58.9734 Hz on PAL Mega Drive 7,600,489 Hz with 0x24=0x20, 0x25=0x01 -> TA=129). */
   readonly tickRateHz: number;
   /** `'loop'` (default) wraps `loopEndTick -> loopStartTick`; `'once'` plays through and stops. */
   readonly loopMode?: TrackLoopMode;
@@ -432,6 +434,17 @@ export interface FmStreamTrackDef {
    * Each envelope is flat pairs `[offsetTick, att(0..15), ...]`.
    */
   readonly psgEnvelopes?: readonly (readonly number[])[];
+  /**
+   * Optional initial SN76489 PSG3 noise control byte (`0xE0..0xE7`).
+   * Bit 2 = white(1) / periodic(0); bits 0..1 = rate (`0`: /512, `1`: /1024, `2`: /2048, `3`: Tone2 or /512 fallback).
+   * Defaults to `0xE7` (white noise, rate 3 -> `/512` fallback when Tone2 is unused).
+   */
+  readonly psgNoiseControl?: number;
+  /**
+   * Optional mid-track SN76489 PSG3 noise control writes (`0xE0..0xE7`):
+   * flat groups of 2 integers `[tick, ctrl]`.
+   */
+  readonly psgNoiseControls?: readonly number[];
 }
 
 /** Canonical union for FM track definitions used by `tracks/registry.ts`. */
@@ -484,7 +497,14 @@ export type WorkletInMessage =
       readonly time: number;
       /** SN76489 attenuation 0..15 (0 = max, 15 = silent). */
       readonly att: number;
-      /** Optional SN76489 clock divider (default 2 = crisp Sega VDP white noise). */
+      /**
+       * Optional SN76489 noise control byte (`0xE0..0xE7`): bit 2 = white(1)/periodic(0),
+       * bits 0..1 = rate (`0`: /512, `1`: /1024, `2`: /2048, `3`: Tone2 or /512 fallback).
+       */
+      readonly ctrl?: number;
+      /** Optional SN76489 noise rate (`0`: /512, `1`: /1024, `2`: /2048, `3`: Tone2 or /512 fallback). */
+      readonly noiseRate?: PsgNoiseRate;
+      /** Optional SN76489 clock divider in `/32` units (default 16 = `/512`, ~6,991.3 Hz). */
       readonly divider?: number;
       /** Optional periodic noise mode (default false = white noise). */
       readonly periodic?: boolean;

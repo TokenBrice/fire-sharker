@@ -4,9 +4,9 @@
  * Pure data module (`AUDIO_WORKLET_PURE` compliant: zero DOM globals).
  */
 import type { FmStreamTrackDef } from '../../types';
-import { CLASSIC_PSG_ENVELOPES, FIRE_SHARK_TICK_RATE_HZ } from './classicPatches';
+import { CLASSIC_PSG_ENVELOPES, CLASSIC_PSG_NOISE_CONTROL, FIRE_SHARK_TICK_RATE_HZ } from './classicPatches';
 
-/** Fire Shark (Classic Stage 1 & 6) — 1285 FM notes, 127 PSG3 hits, loop 4..5450 (91.61s). */
+/** Fire Shark (Classic Stage 1 & 6) — 1285 FM notes, 127 PSG3 hits, loop 4..5450 (92.35s). */
 export const BGM_CLASSIC_S1: FmStreamTrackDef = {
   kind: 'stream',
   id: 'bgm_classic_s1',
@@ -18,6 +18,7 @@ export const BGM_CLASSIC_S1: FmStreamTrackDef = {
   loopEndTick: 5450,
   patchTable: ['classic_fm_00', 'classic_fm_01', 'classic_fm_02', 'classic_fm_03'],
   psgEnvelopes: CLASSIC_PSG_ENVELOPES,
+  psgNoiseControl: CLASSIC_PSG_NOISE_CONTROL,
   fmNotes: [
     4,35,2,0,6710,0,4,35,3,0,6211,0,5,23,4,1,4310,-45,13,12,5,2,4310,0,
     29,23,4,1,3811,-45,40,11,2,0,6211,0,40,11,3,0,5510,0,49,11,5,2,4310,0,

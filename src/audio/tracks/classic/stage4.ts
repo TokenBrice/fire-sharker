@@ -4,9 +4,9 @@
  * Pure data module (`AUDIO_WORKLET_PURE` compliant: zero DOM globals).
  */
 import type { FmStreamTrackDef } from '../../types';
-import { CLASSIC_PSG_ENVELOPES, FIRE_SHARK_TICK_RATE_HZ } from './classicPatches';
+import { CLASSIC_PSG_ENVELOPES, CLASSIC_PSG_NOISE_CONTROL, FIRE_SHARK_TICK_RATE_HZ } from './classicPatches';
 
-/** Sadness in Your Eyes (Classic Stage 4 & 9) — 864 FM notes, 167 PSG3 hits, loop 65..3095 (50.97s). */
+/** Sadness in Your Eyes (Classic Stage 4 & 9) — 864 FM notes, 167 PSG3 hits, loop 65..3095 (51.38s). */
 export const BGM_CLASSIC_S4: FmStreamTrackDef = {
   kind: 'stream',
   id: 'bgm_classic_s4',
@@ -18,6 +18,7 @@ export const BGM_CLASSIC_S4: FmStreamTrackDef = {
   loopEndTick: 3095,
   patchTable: ['classic_fm_02', 'classic_fm_14', 'classic_fm_01'],
   psgEnvelopes: CLASSIC_PSG_ENVELOPES,
+  psgNoiseControl: CLASSIC_PSG_NOISE_CONTROL,
   fmNotes: [
     3,10,5,0,4310,0,23,10,5,0,4310,0,43,10,5,0,4310,0,65,9,2,1,6912,0,
     65,9,3,1,6409,0,65,9,5,0,4310,0,75,9,2,1,7111,0,75,9,3,1,6710,0,
