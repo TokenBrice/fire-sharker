@@ -25,6 +25,11 @@ const OX_DK = { mat: 'crane_oxide', bias: -1 } as const;
 export const DK = { mat: 'dark_metal' } as const;
 const DK_LT = { mat: 'dark_metal', bias: 1 } as const;
 const YL = { mat: 'marking_yellow' } as const;
+// f1: the deck recess sits two tones below the plates; plates / core housing use crane_plate (gunmetal one tone up + a near-white bevel).
+const DECK_RECESS = { mat: 'crane_gunmetal', bias: -2 } as const;
+const PLATE = { mat: 'crane_plate' } as const;
+const PLATE_HI = { mat: 'crane_plate', bias: 1 } as const;
+const PLATE_H = 4;
 const CAST = { mat: CASTER } as const;
 
 type Mat = MatOpts;
@@ -128,22 +133,12 @@ function stencil(text: string, sx: number, sy: number, z: number, mat: string, t
   return { at: at(sx, sy, z + 0.01), px };
 }
 
-/** Ladder on a south wall: two rails and rungs, screen coords of its top at height z. */
-function ladder(sx: number, sy: number, len: number, z: number): Decal {
-  const px: [number, number, string, number][] = [];
-  for (let y = 0; y < len; y++) {
-    px.push([0, y, 'crane_gunmetal', 3], [2, y, 'crane_gunmetal', 3]);
-    if (y % 2 === 1) px.push([1, y, 'crane_gunmetal', 2]);
-  }
-  return { at: at(sx, sy, z), px };
-}
-
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // 1. Main hull: deck, legs, machinery house, core housing, barbettes, casemate sockets, A-frame, backreach
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export const DECK_Z = 22;
-export const HOUSE_Z = 36;
+export const HOUSE_Z = 46;
 export const BOOM_X0 = -84;
 export const BOOM_X1 = -68;
 export const BOOM_Z0 = 50;
@@ -197,84 +192,66 @@ export function hullMesh(): Mesh {
     m.push(...sbox(s * 98 - 3, -16, s * 98 + 3, 10, 6, 10, DK, { ts: [0.8, 1] }));
   }
 
-  // ── B. Main deck: chamfered slab with a U-shaped launch bay cut into its front between the casemates
+  // ── B. Main deck (f1: fewer, bolder masses). The deck itself is the darkest mass (recess), the wing armour plates a
+  //    clear mid-light mass raised well proud of it (long hard shadows onto the deck), each with a 2 px lit bevel.
   const deck: P2[] = [
     [-80, -52], [-72, -60], [72, -60], [80, -52], [80, 40], [73, 48], [30, 48], [26, 44], [26, 22],
     [-26, 22], [-26, 44], [-30, 48], [-73, 48], [-80, 40],
   ];
-  m.push(...slab(deck, 0, Z - 1.2, GM_DK, { side: GM_DK }));
-  m.push(...slab(deck.map(([x, y]) => [x * 0.985, y < 0 ? y * 0.985 + 0.4 : y - 0.6] as P2), Z - 1.2, Z, GM_DK, { ts: 0.985 }));
+  m.push(...slab(deck, 0, Z - 1.2, DECK_RECESS, { side: DECK_RECESS }));
+  m.push(...slab(deck.map(([x, y]) => [x * 0.985, y < 0 ? y * 0.985 + 0.4 : y - 0.6] as P2), Z - 1.2, Z, DECK_RECESS, { ts: 0.985 }));
   // lit coaming along the deck's north and west edges (the bright edge the key light catches)
   m.push(...sbox(-71, -60, 71, -58.4, Z, Z + 1.6, GM_LT));
-  for (const s of [-1, 1] as const) m.push(...sbox(s < 0 ? -80 : 78.4, -52, s < 0 ? -78.4 : 80, 40, Z, Z + 1.6, s < 0 ? GM_LT : GM_DK));
-  // armour plating: a few big plates a hair proud of the deck (big shapes first; each seam a 1 px lit/dark step)
-  for (const [xa, ya, xb, yb] of [
-    [-78, -56, -34, -14], [34, -56, 78, -14], [-78, -12, -34, 20], [34, -12, 78, 20], [-70, 22, -36, 44], [36, 22, 70, 44],
-  ] as const) {
-    m.push(...sbox(xa + 1, ya + 1, xb - 1, yb - 1, Z, Z + 2.4, GM, { ts: [0.96, 0.95] }));
-    // bold bevel: lit strips along each plate's north and west edges
-    m.push(...sbox(xa + 1.6, ya + 1.4, xb - 2, ya + 2.6, Z + 2.4, Z + 2.9, GM_LT));
-    m.push(...sbox(xa + 1.4, ya + 1.6, xa + 2.6, yb - 2, Z + 2.4, Z + 2.9, GM_LT));
+  m.push(...sbox(-80, -52, -78.4, 40, Z, Z + 1.6, GM_LT));
+  // two big wing armour plates (left / right of the core housing) and two front plates under the casemates
+  for (const [xa, ya, xb, yb] of [[-78, -56, -33, 21], [33, -56, 78, 21], [-72, 23, -32, 46], [32, 23, 72, 46]] as const) {
+    m.push(...sbox(xa + 1, ya + 1, xb - 1, yb - 1, Z, Z + PLATE_H, GM, { ts: [0.97, 0.96] }));
+    // bold bevel: 2 px lit strips along each plate's north and west edges
+    m.push(...sbox(xa + 1.4, ya + 1.2, xb - 2.4, ya + 3.4, Z + PLATE_H, Z + PLATE_H + 0.5, PLATE_HI));
+    m.push(...sbox(xa + 1.2, ya + 1.4, xa + 3.4, yb - 2.4, Z + PLATE_H, Z + PLATE_H + 0.5, PLATE_HI));
   }
-  // side walkways with chequer grating, lighter steel
-  for (const s of [-1, 1] as const) m.push(...sbox(s < 0 ? -79 : 71, -50, s < 0 ? -71 : 79, 38, Z, Z + 1.1, GM_LT));
-  // pipe runs: twin lines along the deck between the barbettes and the bay
-  for (const s of [-1, 1] as const) {
-    for (const px of [s * 36, s * 40]) {
-      m.push(...sbox(px - 1.1, -12, px + 1.1, 24, Z + 0.5, Z + 2.4, OX_LT));
-      for (const yy of [-10, 6, 20]) m.push(...sbox(px - 1.8, yy, px + 1.8, yy + 1.4, Z + 0.5, Z + 2.8, DK_LT));
-    }
-  }
-  // stacked cargo containers on the right wing (harbour identity), and mooring bollards on the left wing
-  m.push(...sbox(48, -4, 68, 6, Z, Z + 6, OX, { ts: [0.96, 0.9] }));
-  m.push(...sbox(48, 7, 68, 17, Z, Z + 6, GM_LT, { ts: [0.96, 0.9] }));
-  m.push(...sbox(50, 1, 66, 11, Z + 6, Z + 12, OX_DK, { ts: [0.96, 0.9] }));
-  for (const [bx, by] of [[-70, 24], [-62, 24], [-70, -8]] as const) m.push(...disc(bx, by, 2.4, Z, Z + 3, DK_LT, { ts: 0.8 }, 8));
-  // round deck hatches
-  for (const [hx, hy] of [[-58, -6], [40, 32], [-40, 32]] as const) {
-    m.push(...disc(hx, hy, 4.2, Z, Z + 1.3, GM_LT, { ts: 0.9 }, 12));
-    m.push(...disc(hx, hy, 2.4, Z + 1.3, Z + 1.6, GM, {}, 10));
-  }
-  // deck-edge railing posts (a lit 1 px line around the front edge)
-  m.push(...sbox(-73, 46.2, -30, 47.4, Z, Z + 1.6, GM_LT));
-  m.push(...sbox(30, 46.2, 73, 47.4, Z, Z + 1.6, GM_LT));
+  // one pipe run per side between the barbette and the bay (no clamps)
+  for (const s of [-1, 1] as const) m.push(...sbox(s * 30 - 1.2, -10, s * 30 + 1.2, 20, Z, Z + 2.6, OX_LT));
+  // stacked cargo containers on the right wing (harbour identity)
+  m.push(...sbox(48, -4, 68, 6, Z + PLATE_H, Z + PLATE_H + 6, OX, { ts: [0.96, 0.9] }));
+  m.push(...sbox(48, 7, 68, 17, Z + PLATE_H, Z + PLATE_H + 6, OX_DK, { ts: [0.96, 0.9] }));
+  m.push(...sbox(50, 1, 66, 11, Z + PLATE_H + 6, Z + PLATE_H + 12, OX, { ts: [0.96, 0.9] }));
+  // one big round hatch on the left wing
+  m.push(...disc(-58, -4, 5, Z + PLATE_H, Z + PLATE_H + 1.4, PLATE_HI, { ts: 0.9 }, 12));
+  m.push(...disc(-58, -4, 3, Z + PLATE_H + 1.4, Z + PLATE_H + 1.7, GM_DK, {}, 10));
   // bay mouth: the back wall of the U with armoured doors (face visible to the player)
   m.push(...sbox(-24, 20, 24, 23, Z - 6, Z + 1, DK, { ts: [1, 0.6] }));
   m.push(...sbox(-26, 19, 26, 22, Z, Z + 2.5, GM_LT));
 
-  // ── C. Barbettes for the shoulder main guns (turret sprites sit on top at (±52,-30))
+  // ── C. Barbettes for the shoulder main guns (turret sprites sit on top at (±52,-30)), standing on the wing plates
   for (const s of [-1, 1] as const) {
-    m.push(...disc(s * 52, -30, 17, Z, Z + 5, GM, { ts: 0.92 }, 24));
-    m.push(...disc(s * 52, -30, 13.5, Z + 5, Z + 6, DK, {}, 24));
+    m.push(...disc(s * 52, -30, 17, Z + PLATE_H, Z + PLATE_H + 4, PLATE, { ts: 0.92 }, 24));
+    m.push(...disc(s * 52, -30, 13.5, Z + PLATE_H + 4, Z + PLATE_H + 5, DK, {}, 24));
   }
 
   // ── D. Casemate sockets at the lower corners (casemate sprites sit at (±52,42))
   for (const s of [-1, 1] as const) {
-    m.push(...sbox(s * 52 - 16, 26, s * 52 + 16, 47, Z, Z + 2.5, GM_DK, { ts: [0.94, 0.9] }));
+    m.push(...sbox(s * 52 - 16, 26, s * 52 + 16, 47, Z + PLATE_H, Z + PLATE_H + 1.5, GM_DK, { ts: [0.94, 0.9] }));
   }
 
-  // ── E. Machinery house along the rear with exhaust stacks, plus the operator cab and radar mast on the right
+  // ── E. Machinery house along the rear (one oxide mass) with one winch drum, exhaust stacks, operator cab, radar mast
   m.push(...slab([[-56, -62], [58, -62], [62, -58], [62, -44], [-56, -44]], Z, 34, OX, { ts: [0.97, 0.86] }));
-  // winch drums on the house roof
-  for (const cx of [-34, -16]) m.push(...sbox(cx - 7, -58, cx + 7, -50, 34, 37.5, DK, { ts: [0.9, 0.7] }));
-  // exhaust stacks (right of centre)
+  m.push(...sbox(-54, -61, 58, -59.4, 34, 34.4, OX_LT)); // lit north bevel of the house roof
+  m.push(...sbox(-44, -58, -8, -50, 34, 38, DK, { ts: [0.94, 0.7] }));
   for (const cx of [26, 38]) {
     m.push(...disc(cx, -55, 4.2, 34, 44, GM, { ts: 0.9 }, 12));
     m.push(...disc(cx, -55, 2.6, 44, 44.6, DK, {}, 10));
   }
-  // operator cab, glazed on its south face
   m.push(...sbox(48, -60, 66, -48, 34, 42, GM, { ts: [0.92, 0.85] }));
   m.push(...sbox(70, -64, 76, -46, Z, 48, OX, { ts: [0.7, 0.9] })); // radar mast
 
-  // ── F. Armoured core housing (the raised bridge) — the core sprite sits on its roof at (0,-16)
+  // ── F. Armoured core housing (the raised bridge, the brightest mass) — the core sprite sits on its roof at (0,-16)
   const house: P2[] = [[-24, -44], [24, -44], [30, -38], [30, 4], [24, 10], [-24, 10], [-30, 4], [-30, -38]];
-  m.push(...slab(house, Z, HOUSE_Z, GM_LT, { ts: [0.93, 0.95], side: GM }));
-  // armour ribs across the housing roof
-  for (const ry of [-40, -2]) m.push(...sbox(-24, ry, 24, ry + 3, HOUSE_Z, HOUSE_Z + 1.2, GM_LT, { ts: [0.97, 0.7] }));
-  for (const s of [-1, 1] as const) m.push(...sbox(s * 26 - 2, -32, s * 26 + 2, 0, HOUSE_Z, HOUSE_Z + 1, GM, { ts: [0.7, 0.96] }));
+  m.push(...slab(house, Z, HOUSE_Z, PLATE, { ts: [0.9, 0.93], side: GM_DK }));
+  // 2 px near-white bevel along the housing roof's north and west edges
+  m.push(...sbox(-23, -43, 23, -41, HOUSE_Z, HOUSE_Z + 0.5, PLATE_HI));
+  m.push(...sbox(-29, -37, -27, 3, HOUSE_Z, HOUSE_Z + 0.5, PLATE_HI));
   m.push(...disc(0, -16, 18, HOUSE_Z, HOUSE_Z + 1.2, GM_DK, {}, 16)); // armoured iris collar
-  // vents either side of the core
-  for (const s of [-1, 1] as const) m.push(...sbox(s * 20 - 2, -34, s * 20 + 2, -6, HOUSE_Z, HOUSE_Z + 0.8, DK, { ts: [0.7, 0.96] }));
 
   // ── G. A-frame boom pivot (left) with backreach and counterweight over the left rear
   m.push(...slab([[-98, -60], [-62, -60], [-62, -40], [-98, -40]], Z - 4, 40, OX, { ts: [0.75, 0.6] }));
@@ -282,6 +259,7 @@ export function hullMesh(): Mesh {
   // backreach girder and counterweight block
   m.push(...latticeY(BOOM_X0, BOOM_X1, -86, -64, BOOM_Z0 - 2, BOOM_Z1 - 1, OX, 6));
   m.push(...sbox(-100, -92, -56, -76, 40, 54, GM, { ts: [0.94, 0.8], side: GM_DK }));
+  m.push(...sbox(-98, -91, -58, -89.6, 54, 54.4, PLATE_HI)); // lit north bevel of the counterweight
   // the boom itself is its own sprite; here it only throws its shadow over the deck
   m.push(...boomMesh('intact', true));
   return m;
@@ -291,37 +269,24 @@ export function hullDecals(): Decal[] {
   const Z = DECK_Z;
   const d: Decal[] = [];
   // hazard bands: deck front lip, bay mouth, counterweight
-  d.push(hazard(-72, 44, -31, 46, Z));
-  d.push(hazard(31, 44, 72, 46, Z));
+  d.push(hazard(-72, 44, -31, 46, Z + PLATE_H));
+  d.push(hazard(31, 44, 72, 46, Z + PLATE_H));
   d.push(hazard(-25, 23, 25, 25, Z));
   d.push(hazard(-98, -80, -58, -78, 54));
-  // stencils
-  d.push(stencil('C-2', 40, 26, Z + 0.9, 'marking_yellow', 0));
-  d.push(stencil('07', -46, -8, Z + 0.9, 'crane_gunmetal', 3));
-  // grilles: engine room on the house roof, deck intakes
+  // f1: one stencil, one grille, one short rivet row (was 2 stencils, 3 grilles, 53 rivets, 2 ladders)
+  d.push(stencil('C-2', 40, 26, Z + PLATE_H + 1.5, 'marking_yellow', 0));
   d.push(grille(-6, -58, 18, -50, 34));
-  d.push(grille(-74, 2, -60, 14, Z + 0.9, true));
-  d.push(grille(60, 2, 74, 14, Z + 0.9, true));
-  // rivet rows along the deck armour seams and barbette rings
-  for (const s of [-1, 1] as const) {
-    const xa = s < 0 ? -76 : 36, xb = s < 0 ? -36 : 76;
-    d.push(...rivets(xa, -11, xb, -11, Z + 0.9, 11, 'crane_gunmetal', 3));
-    d.push(...rivets(xa, 17, xb, 17, Z + 0.9, 11, 'crane_gunmetal', 1));
-  }
-  d.push(...rivets(-22, -43, 22, -43, HOUSE_Z, 9, 'crane_gunmetal', 3));
+  d.push(...rivets(-18, -43, 18, -43, HOUSE_Z, 5, 'crane_gunmetal', 1));
   // cab glazing (visible south face) and core-housing slit windows
   d.push({ at: at(50, -48, 34.5), px: Array.from({ length: 14 }, (_, i) => [i, 0, 'glass', i % 4 === 0 ? 1 : 2] as [number, number, string, number]) });
   d.push({ at: at(-14, 10, 30), px: Array.from({ length: 28 }, (_, i) => [i, 0, 'glass', i % 7 === 0 ? 0 : 1] as [number, number, string, number]) });
-  // ladders on the south wall of the deck
-  d.push(ladder(-78, 48.5, 7, Z - 0.5));
-  d.push(ladder(76, 48.5, 7, Z - 0.5));
   return d;
 }
 
 export const HULL_SPEC: RenderSpec = {
   w: 222, h: 178, ax: 111, ay: 98,
   coverage: 7, edgeStep: 0.8, oblique: O, shadowReach: 220,
-  noCrease: ['marking_yellow', 'core_amber', 'glass'],
+  noCrease: ['marking_yellow', 'core_amber', 'glass'], contrast: 'punchy',
 };
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────

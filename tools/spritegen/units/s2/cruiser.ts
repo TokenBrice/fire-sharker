@@ -6,7 +6,7 @@
 import { box, lathe, ngon, prism, rotZ, translate, type Mesh, type P2 } from '../../mesh.ts';
 import type { Decal, RenderSpec } from '../../render.ts';
 import { M, bar, burnt, cylinder, fire, scorch } from './parts.ts';
-import { lifeboat, shipHull } from './destroyer.ts';
+import { lifeboat, shipHull, wash, waterline } from './destroyer.ts';
 
 const HULL = M('naval_steel');
 const DARK = M('dark_metal');
@@ -44,6 +44,7 @@ function secondary(x: number, y: number, rad: number, z: number): Mesh {
 export function cruiserHull(): Mesh {
   const m: Mesh = [];
   const H = 5;
+  m.push(...waterline(DECK, 26, 69.5, 2.2));
   m.push(...shipHull(DECK, H, M('teak')));
   // plank seams on the teak fore and aft
   for (const y of [32, 46, -42, -56]) m.push(...box(-14, y, 14, y + 0.6, H, H + 0.25, M('teak', -1)));
@@ -85,7 +86,9 @@ export const CRUISER_SPEC: RenderSpec = { w: 60, h: 144, ax: 30, ay: 72, coverag
 export const CRUISER_TURRET_SPEC: RenderSpec = { w: 42, h: 42, ax: 21, ay: 21, coverage: 7, contrast: 'punchy', maxColours: 16 };
 
 export function cruiserWreck(): { mesh: Mesh; decals: Decal[] } {
-  const hull = burnt(cruiserHull(), ['naval_steel', 'navy_grey', 'teak'], 7, (t) => (t.p[0][2] > 9 && t.p[0][1] > -16 && t.p[0][1] < 22) || (t.p[0][1] > 20 && t.p[0][1] < 34 && t.p[0][2] > 7));
+  // f1: no boot stripe / bow wave on the hulk; a broken foam wash frames it instead
+  const body = cruiserHull().filter((t) => t.mat !== 'ship_foam' && t.mat !== 'ship_boot_red');
+  const hull = [...wash(DECK), ...burnt(body, ['naval_steel', 'navy_grey', 'teak'], 7, (t) => (t.p[0][2] > 9 && t.p[0][1] > -16 && t.p[0][1] < 22) || (t.p[0][1] > 20 && t.p[0][1] < 34 && t.p[0][2] > 7))];
   const listed = hull.map((t) => ({ ...t, p: t.p.map((p) => [p[0], p[1], p[2] - p[0] * 0.1]) as typeof t.p }));
   const decals: Decal[] = [
     scorch([0, -9, 5.2], 'dark_metal', 3), scorch([6, 30, 8], 'dark_metal', 2), scorch([-8, -40, 5.2], 'dark_metal', 2),

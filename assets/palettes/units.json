@@ -233,5 +233,39 @@
     "#8c301e",
     "#bb5330",
     "#e5925e"
+  ],
+  "crane_plate": [
+    "#252c39",
+    "#414a5a",
+    "#677284",
+    "#a2adbb",
+    "#dfe6ee"
+  ],
+  "ship_deck_warm": [
+    "#2c1c12",
+    "#64432a",
+    "#a0744a",
+    "#d2a66e",
+    "#f6dca4"
+  ],
+  "ship_upper_pale": [
+    "#283038",
+    "#56616e",
+    "#909ca8",
+    "#c8d0d6",
+    "#f4f6f0"
+  ],
+  "ship_boot_red": [
+    "#2e0c0e",
+    "#6e1a1a",
+    "#ac2e26",
+    "#d85a3c"
+  ],
+  "ship_foam": [
+    "#1c4a68",
+    "#5fa6c8",
+    "#a8daee",
+    "#dcf2fa",
+    "#f8feff"
   ]
 }
