@@ -1,5 +1,6 @@
 /**
- * Fire Sharker v0.7 — Golden Re-Freeze #1 Pins (Wave 3.3 CONTRACT, `G-golden-frozen` + `G-quarantine`).
+ * Fire Sharker v0.7 — Golden Re-Freeze #2 Pins (Phase 4D balance lock; first frozen at Wave 3.3 CONTRACT,
+ * `G-golden-frozen` + `G-quarantine`).
  *
  * Pins the exact contracted v0.7 invariants so every later wave changes them deliberately:
  *   - `CONTENT_HASH` literal (re-derived from the live contracted `BASE_CONTENT` tables at the re-freeze commit),
@@ -30,16 +31,19 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const TESTS_DIR = path.join(ROOT, 'tests');
 const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
 
-/** Golden Re-Freeze #1: the contracted v0.7 `CONTENT_HASH` (Wave 3.3, `v07/p3h-contract`). */
-const CONTENT_HASH_V07_REFREEZE_1 = 3_719_429_459;
+/**
+ * Golden Re-Freeze #2: the balance-locked v0.7 `CONTENT_HASH` (Phase 4D, `v07/p4-balance`: Core/Classic
+ * `bossHpMultBps` + recast Threat Ranks 0–5). Re-Freeze #1 was `3_719_429_459`.
+ */
+const CONTENT_HASH_V07_REFREEZE_2 = 1_256_488_682;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */
 /* ------------------------------------------------------------------ */
 
-describe('v0.7 Freeze — Golden Re-Freeze #1 invariants (G-golden-frozen)', () => {
+describe('v0.7 Freeze — Golden Re-Freeze #2 invariants (G-golden-frozen)', () => {
   it('pins CONTENT_HASH to the exact contracted v0.7 literal and re-derives it from the live BASE_CONTENT tables', () => {
-    expect(CONTENT_HASH).toBe(CONTENT_HASH_V07_REFREEZE_1);
+    expect(CONTENT_HASH).toBe(CONTENT_HASH_V07_REFREEZE_2);
     expect(CONTENT_REGISTRY.contentHash).toBe(CONTENT_HASH);
     const { contentHash: _omitted, ...base } = CONTENT_REGISTRY;
     expect(computeContentHash(base)).toBe(CONTENT_HASH);
