@@ -106,10 +106,11 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
     expect(stats.latency.sampleCount).toBeGreaterThanOrEqual(30);
     expect(stats.latency.p95Frames).toBeLessThanOrEqual(2.0);
 
-    // Capture a live Sector 1 combat screenshot at crisp 2x integer scaling.
+    // Capture a live Sector 1 combat screenshot. `data-scale` is screen px per LOGICAL 270×360 px:
+    // the default 'auto' policy gives an 800 px-tall window exactly 2× (540×720, 80 px spare).
     await page.screenshot({ path: 'test-results/v01a-solo-combat.png' });
     const scaleAttr = await page.getByTestId('playfield-mount').getAttribute('data-scale');
-    expect(Number(scaleAttr)).toBeGreaterThanOrEqual(2);
+    expect(Number(scaleAttr)).toBe(2);
 
     // Peak-boss chaos capture: jump into Boss Colossus Phase 1 with live turrets & magenta curtains!
     const bossStats = await page.evaluate(() => {

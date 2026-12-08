@@ -1187,7 +1187,7 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
       expect(diag.canvasH).toBe(RENDER_H);
       expect(diag.requestedQuality).toBe('auto');
       expect(diag.effectiveQuality).toBe('high');
-      expect(diag.displayScaleMode).toBe('sharp_fit');
+      expect(diag.displayScaleMode).toBe('auto');
       expect(diag.shaderFallback).toBe(false);
       expect(diag.activeLights).toBe(0);
       expect(diag.presentPassActive).toBe(false);

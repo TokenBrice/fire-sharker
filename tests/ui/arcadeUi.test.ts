@@ -140,8 +140,65 @@ describe('format', () => {
     expect(fitPlayfieldScale(135, 180)).toBeCloseTo(0.5);
   });
 
-  it('fitPlayfieldDisplay handles sharp_fit (±3% integer snap) and integer (clean <720 fallback)', () => {
-    // 1280×800 well (~728px tall) is within ±3% of 720 -> snaps cleanly to exact 540×720 (data-scale = 2).
+  it('fitPlayfieldDisplay auto: v0.8 §4 presentation policy table, counted in logical 270×360 pixels', () => {
+    // Zero vertical chrome: the well is the full available height; width = 16:9 screen minus both 236 px wings,
+    // 6 px side padding and 6 px column gaps (or a narrower windowed width).
+    const table: readonly (readonly [availH: number, wellW: number, scale: number, w: number, h: number])[] = [
+      [720, 784, 2, 540, 720], // fullscreen 720p: 2×, nothing unused
+      [768, 846, 2, 540, 720], // 1366×768: 2×, 48 px spare
+      [800, 784, 2, 540, 720], // 1280×800 / Steam Deck: 2×, 80 px spare
+      [900, 1076, 2.5, 675, 900], // 1600×900: 2× would leave 20% unused -> fractional 2.5×
+      [1008, 1400, 2.8, 756, 1008], // windowed 1080p (browser chrome): fractional 2.8×
+      [1080, 1400, 3, 810, 1080], // fullscreen 1080p: 3× logical (1.5× backbuffer)
+      [1440, 2040, 4, 1080, 1440],
+      [2160, 3320, 6, 1620, 2160],
+    ];
+    for (const [availH, wellW, scale, w, h] of table) {
+      const fit = fitPlayfieldDisplay(wellW, availH, 1, 'auto');
+      expect(fit.logicalScale, `logical scale @ ${availH}`).toBe(scale);
+      expect([fit.displayW, fit.displayH], `display size @ ${availH}`).toEqual([w, h]);
+      expect([fit.outDevW, fit.outDevH], `device size @ ${availH}`).toEqual([w, h]);
+      // isExactInteger keeps its meaning: whole multiple of the 540×720 backbuffer (even logical k).
+      expect(fit.isExactInteger, `backbuffer-integer @ ${availH}`).toBe(Number.isInteger(scale) && scale % 2 === 0);
+      // Never smaller than the old sharp_fit inside the old 72 px-chrome well.
+      const old = fitPlayfieldDisplay(wellW, availH - 72, 1, 'sharp_fit');
+      expect(fit.displayH, `not smaller than v0.7 @ ${availH}`).toBeGreaterThanOrEqual(old.displayH);
+    }
+
+    // DPR 2: k is counted in device pixels. A 1280×720 CSS window is 1440 device px tall -> 4× logical,
+    // i.e. 1080×1440 device px shown in a 540×720 CSS box.
+    expect(fitPlayfieldDisplay(784, 720, 2, 'auto')).toEqual({
+      displayW: 540,
+      displayH: 720,
+      logicalScale: 2,
+      outDevW: 1080,
+      outDevH: 1440,
+      isExactInteger: true,
+    });
+    // DPR 1.25 on a 1080p panel (864 CSS px tall = 1080 device px) -> 3× logical in device pixels.
+    expect(fitPlayfieldDisplay(1040, 864, 1.25, 'auto')).toEqual({
+      displayW: 648,
+      displayH: 864,
+      logicalScale: 2.4,
+      outDevW: 810,
+      outDevH: 1080,
+      isExactInteger: false,
+    });
+    // Width-limited well: best fit 2.22× -> integer 2× (10% unused).
+    expect(fitPlayfieldDisplay(600, 1080, 1, 'auto').logicalScale).toBe(2);
+    // Tiny well: 1× would waste 45% -> fractional fill.
+    expect(fitPlayfieldDisplay(796, 648, 1, 'auto')).toEqual({
+      displayW: 486,
+      displayH: 648,
+      logicalScale: 1.8,
+      outDevW: 486,
+      outDevH: 648,
+      isExactInteger: false,
+    });
+  });
+
+  it('fitPlayfieldDisplay keeps sharp_fit (±3% backbuffer snap) and integer (backbuffer multiples) working', () => {
+    // A 728 px well is within ±3% of 720 -> snaps cleanly to exact 540×720 (data-scale = 2).
     expect(fitPlayfieldDisplay(796, 728, 1, 'sharp_fit')).toEqual({
       displayW: 540,
       displayH: 720,
@@ -150,7 +207,6 @@ describe('format', () => {
       outDevH: 720,
       isExactInteger: true,
     });
-    // 1280×800 at DPR 2 snaps to exact 2× of 540×720 device pixels (1080×1440 dev -> 540×720 CSS).
     expect(fitPlayfieldDisplay(796, 728, 2, 'sharp_fit')).toEqual({
       displayW: 540,
       displayH: 720,
@@ -159,16 +215,15 @@ describe('format', () => {
       outDevH: 1440,
       isExactInteger: true,
     });
-    // 1280×720 well (~648px tall) fills exact 3:4 (486×648) under sharp_fit.
-    expect(fitPlayfieldDisplay(796, 648, 1, 'sharp_fit')).toEqual({
-      displayW: 486,
-      displayH: 648,
-      logicalScale: 1.8,
-      outDevW: 486,
-      outDevH: 648,
+    // A full-height 1080 well fills 810×1080 (1.5× backbuffer, presented by the sharp-bilinear pass).
+    expect(fitPlayfieldDisplay(1400, 1080, 1, 'sharp_fit')).toEqual({
+      displayW: 810,
+      displayH: 1080,
+      logicalScale: 3,
+      outDevW: 810,
+      outDevH: 1080,
       isExactInteger: false,
     });
-    // 1920×1080 well (~1008px tall) fills exact 3:4 (756×1008) under sharp_fit.
     expect(fitPlayfieldDisplay(1436, 1008, 1, 'sharp_fit')).toEqual({
       displayW: 756,
       displayH: 1008,
@@ -177,8 +232,8 @@ describe('format', () => {
       outDevH: 1008,
       isExactInteger: false,
     });
-    // Integer mode picks largest k >= 1 of 540×720 when well >= 540×720.
-    expect(fitPlayfieldDisplay(1436, 1008, 1, 'integer')).toEqual({
+    // Integer mode picks the largest k >= 1 of 540×720 when the well >= 540×720 device px.
+    expect(fitPlayfieldDisplay(1400, 1080, 1, 'integer')).toEqual({
       displayW: 540,
       displayH: 720,
       logicalScale: 2,
@@ -194,9 +249,8 @@ describe('format', () => {
       outDevH: 1440,
       isExactInteger: true,
     });
-    // Integer mode falls back cleanly to 3:4 fit when device well < 540×720 (e.g. 1280×720 at DPR 1).
-    const fb1x = fitPlayfieldDisplay(796, 648, 1, 'integer');
-    expect(fb1x).toEqual({
+    // Integer mode falls back cleanly to 3:4 fit when the device well < 540×720.
+    expect(fitPlayfieldDisplay(796, 648, 1, 'integer')).toEqual({
       displayW: 486,
       displayH: 648,
       logicalScale: 1.8,
@@ -204,7 +258,7 @@ describe('format', () => {
       outDevH: 648,
       isExactInteger: false,
     });
-    // Integer mode gates on device pixels: fractional DPR 1.25 and HiDPI DPR 2 fit >= 540×720 device px!
+    // Integer mode gates on device pixels: fractional DPR 1.25 and HiDPI DPR 2 fit >= 540×720 device px.
     expect(fitPlayfieldDisplay(796, 648, 1.25, 'integer')).toEqual({
       displayW: 432,
       displayH: 576,
@@ -222,7 +276,7 @@ describe('format', () => {
       isExactInteger: true,
     });
     // Guard dpr < 1 (browser zoom-out) so CSS width/height NEVER exceed wellW / wellH.
-    for (const mode of ['sharp_fit', 'integer'] as const) {
+    for (const mode of ['auto', 'sharp_fit', 'integer'] as const) {
       for (const dpr of [0.5, 0.75, 0.8, 0.9, 1.25]) {
         for (const [w, h] of [
           [486, 648],
@@ -795,11 +849,12 @@ describe('viz + settings helpers', () => {
     expect(adjustSetting({ ...s, graphicsQuality: 'retro' }, 'graphics', 1)).toEqual({ graphicsQuality: 'auto' });
     expect(adjustSetting({ ...s, graphicsQuality: 'auto' }, 'graphics', -1)).toEqual({ graphicsQuality: 'retro' });
     expect(activateSetting({ ...s, graphicsQuality: 'auto' }, 'graphics')).toEqual({ graphicsQuality: 'high' });
-    // Display scaling cycle: sharp_fit <-> integer
+    // Display scaling cycle: auto -> sharp_fit -> integer -> auto
+    expect(adjustSetting({ ...s, displayScaleMode: 'auto' }, 'scaling', 1)).toEqual({ displayScaleMode: 'sharp_fit' });
     expect(adjustSetting({ ...s, displayScaleMode: 'sharp_fit' }, 'scaling', 1)).toEqual({ displayScaleMode: 'integer' });
-    expect(adjustSetting({ ...s, displayScaleMode: 'integer' }, 'scaling', 1)).toEqual({ displayScaleMode: 'sharp_fit' });
-    expect(adjustSetting({ ...s, displayScaleMode: 'sharp_fit' }, 'scaling', -1)).toEqual({ displayScaleMode: 'integer' });
-    expect(activateSetting({ ...s, displayScaleMode: 'sharp_fit' }, 'scaling')).toEqual({ displayScaleMode: 'integer' });
+    expect(adjustSetting({ ...s, displayScaleMode: 'integer' }, 'scaling', 1)).toEqual({ displayScaleMode: 'auto' });
+    expect(adjustSetting({ ...s, displayScaleMode: 'auto' }, 'scaling', -1)).toEqual({ displayScaleMode: 'integer' });
+    expect(activateSetting({ ...s, displayScaleMode: 'auto' }, 'scaling')).toEqual({ displayScaleMode: 'sharp_fit' });
     expect(stepVolume(0.95, 1)).toBe(1);
   });
 
@@ -1088,9 +1143,12 @@ describe('Wave 2 Rem-2B — Classic HUD/Pause safety (P0-3) & Flight Deck campai
       ),
     );
 
-    // CombatFrame ScoreBlock + idle BossStrip render EMERALD HARBOR and ACT II · 1.30× badge
+    // CombatFrame wing ScoreBlock renders EMERALD HARBOR and ACT II · 1.30× badge; with no boss and no
+    // banner nothing is overlaid on the playfield (v0.8: zero vertical chrome, sector title lives in the wing).
     expect(el.querySelector('.fs-sector-name')?.textContent).toBe('EMERALD HARBOR');
-    expect(el.querySelector('.fs-boss-strip.is-idle')?.textContent).toContain('EMERALD HARBOR');
+    expect(el.querySelector('.fs-wing-left')?.textContent).toContain('EMERALD HARBOR');
+    expect(el.querySelector('.fs-boss-strip')).toBeNull();
+    expect(el.querySelector('.fs-stage')?.textContent).not.toContain('EMERALD HARBOR');
     const actBadge = el.querySelector('[data-testid="hud-act-mult"]');
     expect(actBadge).not.toBeNull();
     expect(actBadge?.textContent).toContain(`ACT II · ${formatMultiplier(13_000)}`);
@@ -1119,6 +1177,54 @@ describe('Wave 2 Rem-2B — Classic HUD/Pause safety (P0-3) & Flight Deck campai
     expect(el.querySelector('.fs-sector-name')?.textContent).toBe('CLASSIC_S9');
     expect(el.querySelector('[data-testid="pause-summary"]')?.textContent).toContain('CLASSIC_S9');
     expect(el.querySelector('[data-testid="hud-act-mult"]')).toBeNull();
+  });
+
+  it('v0.8 D11: boss bar and every former boss-strip banner state render inside the playfield frame, never above it', () => {
+    const actions = makeSpiedActions();
+    const base = makeHudSnapshot({ screen: 'combat' });
+    const inField = (el: HTMLElement, testId: string): boolean => {
+      const node = el.querySelector(`[data-testid="${testId}"]`);
+      const frame = node?.closest('.fs-playfield-frame');
+      return frame !== null && frame !== undefined && frame.querySelector('[data-testid="playfield-mount"]') !== null;
+    };
+    const el = mountUi(
+      createElement(CombatFrame, {
+        snapshot: makeHudSnapshot({
+          screen: 'combat',
+          boss: { ...base.boss, active: true, bossId: 'boss_s1_colossus', coreHpSub: 600, coreMaxHpSub: 1000, phaseIndex: 1 },
+        }),
+        actions,
+        canvasMountRef: { current: null },
+      }),
+    );
+    // No strip row above the well: the stage holds only the full-height well.
+    expect(el.querySelector('.fs-stage')?.children).toHaveLength(1);
+    expect(el.querySelector('.fs-stage > .fs-well')).not.toBeNull();
+    expect(inField(el, 'boss-bar')).toBe(true);
+    const bar = el.querySelector('[data-testid="boss-bar"]')!;
+    expect(bar.querySelector('.fs-boss-name')?.textContent).not.toBe('');
+    expect(bar.querySelector('.fs-boss-phase')?.textContent).toBe('PH 2');
+    for (const id of ['boss-core-hp', 'boss-timer', 'boss-hardpoints', 'boss-armor']) {
+      expect(bar.querySelector(`[data-testid="${id}"]`), id).not.toBeNull();
+    }
+
+    // Non-boss banners (sector start / caution / clear / boss warning) also land in the playfield.
+    for (const kind of ['sector_start', 'miniboss_caution', 'sector_clear', 'boss_warning'] as const) {
+      act(() =>
+        root!.render(
+          createElement(CombatFrame, {
+            snapshot: makeHudSnapshot({
+              screen: 'combat',
+              banner: { kind, headline: 'HEAD', subtitle: 'SUB', ticksRemaining: 60, totalTicks: 90 },
+            }),
+            actions,
+            canvasMountRef: { current: null },
+          }),
+        ),
+      );
+      expect(inField(el, 'hud-banner'), kind).toBe(true);
+      expect(el.querySelector('[data-testid="hud-banner"]')?.getAttribute('data-banner-kind')).toBe(kind);
+    }
   });
 
   it('P0-3: WeaponSelectOverlay renders checkpointSectorName for Classic checkpoints without crashing', () => {

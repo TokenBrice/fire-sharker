@@ -206,6 +206,32 @@ async function getDiagnostics(page: Page): Promise<RenderDiagnostics> {
   return page.evaluate(() => window.__fireSharkerDebug!.getRenderDiagnostics());
 }
 
+interface PlayfieldPresentation {
+  readonly scale: number;
+  readonly cssW: number;
+  readonly cssH: number;
+  readonly backW: number;
+  readonly backH: number;
+  readonly rendering: string;
+}
+
+/** `data-scale` (screen px per logical px), canvas CSS box, backbuffer size and CSS image-rendering. */
+async function getPlayfieldPresentation(page: Page): Promise<PlayfieldPresentation> {
+  return page.evaluate(() => {
+    const mount = document.querySelector<HTMLElement>('[data-testid="playfield-mount"]')!;
+    const canvas = mount.querySelector('canvas')!;
+    const r = canvas.getBoundingClientRect();
+    return {
+      scale: Number(mount.dataset['scale']),
+      cssW: Math.round(r.width),
+      cssH: Math.round(r.height),
+      backW: canvas.width,
+      backH: canvas.height,
+      rendering: canvas.style.imageRendering,
+    };
+  });
+}
+
 /**
  * Clicks a `SettingsPanel` row until its `.fs-setting-value` label matches
  * `expectedLabel` (case-insensitive). Bounded to avoid infinite loops.
@@ -260,18 +286,29 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
         if (!dbg || !w || w.tick < 30) return false;
         const hasFlame = w.pools.playerShots.some((s) => s.active && s.weaponId === 'wpn_flame');
         const diag = dbg.getRenderDiagnostics();
-        return hasFlame && diag.activeLights > 0 && diag.presentPassActive;
+        return hasFlame && diag.activeLights > 0;
       },
       undefined,
       { timeout: 12_000 },
     );
     await waitForLayoutFrames(page, 3);
 
+    // v0.8 'auto' policy: zero vertical chrome lets 720p land on exactly 2× logical (the native 540×720
+    // backbuffer, pixelated), so no present pass is needed.
     const diag720 = await getDiagnostics(page);
     expect(diag720.effectiveQuality).toBe('high');
     expect(diag720.shaderFallback).toBe(false);
     expect(diag720.activeLights).toBeGreaterThan(0);
-    expect(diag720.presentPassActive).toBe(true);
+    expect(diag720.displayScaleMode).toBe('auto');
+    expect(diag720.presentPassActive).toBe(false);
+    expect(await getPlayfieldPresentation(page)).toEqual({
+      scale: 2,
+      cssW: 540,
+      cssH: 720,
+      backW: 540,
+      backH: 720,
+      rendering: 'pixelated',
+    });
     await assertNoDocumentOverflow(page);
     await auditWebglCanvas(page, 'v03-G1 @ 1280x720');
 
@@ -287,7 +324,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
       if (p1) p1.iFrames = 600;
     });
 
-    // Resize to 1920x1080 and confirm non-integer sharp_fit present pass + lighting + zero overflow.
+    // Resize to 1920x1080: 3× logical (810×1080 = 1.5× backbuffer) via the sharp-bilinear present pass.
     await page.setViewportSize({ width: 1920, height: 1080 });
     await waitForLayoutFrames(page, 4);
     await page.waitForFunction(
@@ -306,6 +343,14 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     expect(diag1080.shaderFallback).toBe(false);
     expect(diag1080.activeLights).toBeGreaterThan(0);
     expect(diag1080.presentPassActive).toBe(true);
+    expect(await getPlayfieldPresentation(page)).toEqual({
+      scale: 3,
+      cssW: 810,
+      cssH: 1080,
+      backW: 810,
+      backH: 1080,
+      rendering: 'auto',
+    });
     await assertNoDocumentOverflow(page);
     await auditWebglCanvas(page, 'v03-G1 @ 1920x1080');
 
@@ -800,14 +845,14 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     expect(clearedOverrideDiag.activeLights).toBeLessThanOrEqual(8);
     expect(clearedOverrideDiag.shaderFallback).toBe(false);
 
-    // Restore GRAPHICS -> HIGH and SCALING -> SHARP FIT via Pause settings.
+    // Restore GRAPHICS -> HIGH and SCALING -> AUTO (the v0.8 default) via Pause settings.
     await page.getByTestId('btn-pause').click();
     await expect(page.getByTestId('pause-overlay')).toBeVisible({ timeout: 5_000 });
     await cycleSettingRowTo(page, 'pause-graphics', 'HIGH');
-    await cycleSettingRowTo(page, 'pause-scaling', 'SHARP FIT');
+    await cycleSettingRowTo(page, 'pause-scaling', 'AUTO');
     const restoredSettings = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.settings);
     expect(restoredSettings.graphicsQuality).toBe('high');
-    expect(restoredSettings.displayScaleMode).toBe('sharp_fit');
+    expect(restoredSettings.displayScaleMode).toBe('auto');
     await page.waitForTimeout(250);
     await page.getByTestId('pause-resume').click();
     await expect(page.getByTestId('pause-overlay')).toBeHidden({ timeout: 5_000 });
@@ -894,6 +939,62 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
       await page.evaluate(() => {
         window.__fireSharkerDebug!.dispatchTestKey('KeyZ', false);
       });
+    }
+
+    errors.assertClean();
+  });
+
+  test('v08-P0.5: presentation policy table at every listed viewport on software WebGL (default auto -> balanced)', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'presentation gates run in Chromium WebGL2 (SwiftShader)');
+    test.setTimeout(90_000);
+    const errors = attachErrorCollector(page);
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/?debug=1');
+    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.evaluate(() => {
+      window.__fireSharkerDebug!.startDirectCombat({
+        mode: 'solo',
+        airframeId: 'chassis_balanced',
+        weapon: 'wpn_spread',
+        startWeaponLevel: 2,
+        seed: 0x308,
+      });
+    });
+    await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
+
+    // IMPLEMENTATION_PLAN_V0.8 §4: [viewport, logical scale]. Zero vertical chrome: available height = viewport.
+    const table: readonly (readonly [w: number, h: number, scale: number])[] = [
+      [1280, 720, 2],
+      [1366, 768, 2],
+      [1280, 800, 2],
+      [1600, 900, 2.5],
+      [1920, 1008, 2.8],
+      [1920, 1080, 3],
+      [2560, 1440, 4],
+      [3840, 2160, 6],
+    ];
+    for (const [w, h, scale] of table) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForFunction(
+        (expected) => Number(document.querySelector<HTMLElement>('[data-testid="playfield-mount"]')?.dataset['scale']) === expected,
+        scale,
+        { timeout: 5_000 },
+      );
+      await waitForLayoutFrames(page, 3);
+      const diag = await getDiagnostics(page);
+      expect(diag.displayScaleMode, `${w}x${h}`).toBe('auto');
+      expect(diag.isSoftwareWebGL, `${w}x${h}`).toBe(true);
+      expect(diag.effectiveQuality, `${w}x${h}`).toBe('balanced');
+      expect(diag.presentPassActive, `${w}x${h} balanced software: no extra present blit`).toBe(false);
+      const pres = await getPlayfieldPresentation(page);
+      expect([pres.cssW, pres.cssH], `${w}x${h} playfield size`).toEqual([Math.round(270 * scale), Math.round(360 * scale)]);
+      // Whole logical scales (including 3× = 1.5× backbuffer) are never bilinear-scaled by CSS.
+      expect(pres.rendering, `${w}x${h} CSS scaling`).toBe(Number.isInteger(scale) ? 'pixelated' : 'auto');
+      await assertNoDocumentOverflow(page);
     }
 
     errors.assertClean();

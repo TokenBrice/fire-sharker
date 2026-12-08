@@ -72,6 +72,8 @@ export interface UserSettingsSave {
   readonly muted: boolean;
   readonly graphicsQuality: GraphicsQuality;
   readonly displayScaleMode: DisplayScaleMode;
+  /** Presentation-policy revision the scale mode was saved under (absent on pre-v0.8 saves). */
+  readonly displayScaleModeRev?: number;
   readonly keyBindings: Readonly<Record<string, readonly string[]>>;
 }
 

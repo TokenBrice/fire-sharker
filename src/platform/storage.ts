@@ -874,7 +874,12 @@ const MODULE_SLOTS: readonly ModuleSlot[] = ['shield_core', 'wingman', 'ordnance
 const SCREEN_SHAKE_MODES: readonly ScreenShakeMode[] = ['full', 'reduced', 'off'];
 const COLOR_BLIND_MODES: readonly ColorBlindMode[] = ['off', 'deuteranopia', 'protanopia', 'tritanopia', 'high_contrast'];
 const GRAPHICS_QUALITIES: readonly GraphicsQuality[] = ['auto', 'high', 'balanced', 'retro'];
-const DISPLAY_SCALE_MODES: readonly DisplayScaleMode[] = ['sharp_fit', 'integer'];
+const DISPLAY_SCALE_MODES: readonly DisplayScaleMode[] = ['auto', 'sharp_fit', 'integer'];
+/**
+ * v0.8 presentation policy revision. Saves without it persisted the old `'sharp_fit'` default, which is
+ * moved to `'auto'` exactly once; afterwards an explicit `'sharp_fit'` choice is kept.
+ */
+const DISPLAY_SCALE_MODE_REV = 1;
 const MODULE_TIERS: readonly ModuleTier[] = ['standard', 'military', 'prototype'];
 
 const DEFAULT_SETTINGS: UserSettingsSave = {
@@ -890,7 +895,8 @@ const DEFAULT_SETTINGS: UserSettingsSave = {
   sfxVolume: 0.8,
   muted: false,
   graphicsQuality: 'auto',
-  displayScaleMode: 'sharp_fit',
+  displayScaleMode: 'auto',
+  displayScaleModeRev: DISPLAY_SCALE_MODE_REV,
   keyBindings: {},
 };
 
@@ -1023,9 +1029,13 @@ function migrateSettings(raw: unknown): UserSettingsSave {
     graphicsQuality: GRAPHICS_QUALITIES.includes(raw.graphicsQuality as GraphicsQuality)
       ? (raw.graphicsQuality as GraphicsQuality)
       : DEFAULT_SETTINGS.graphicsQuality,
-    displayScaleMode: DISPLAY_SCALE_MODES.includes(raw.displayScaleMode as DisplayScaleMode)
-      ? (raw.displayScaleMode as DisplayScaleMode)
-      : DEFAULT_SETTINGS.displayScaleMode,
+    displayScaleMode:
+      num(raw.displayScaleModeRev, 0) < DISPLAY_SCALE_MODE_REV && raw.displayScaleMode === 'sharp_fit'
+        ? 'auto'
+        : DISPLAY_SCALE_MODES.includes(raw.displayScaleMode as DisplayScaleMode)
+          ? (raw.displayScaleMode as DisplayScaleMode)
+          : DEFAULT_SETTINGS.displayScaleMode,
+    displayScaleModeRev: DISPLAY_SCALE_MODE_REV,
     keyBindings,
   };
 }

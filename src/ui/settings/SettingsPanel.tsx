@@ -38,7 +38,7 @@ export const SETTING_ROWS: readonly SettingKey[] = [
 export const SETTINGS_ROW_COUNT = SETTING_ROWS.length;
 
 const GRAPHICS_CYCLE: readonly GraphicsQuality[] = ['auto', 'high', 'balanced', 'retro'];
-const SCALING_CYCLE: readonly DisplayScaleMode[] = ['sharp_fit', 'integer'];
+const SCALING_CYCLE: readonly DisplayScaleMode[] = ['auto', 'sharp_fit', 'integer'];
 const SHAKE_CYCLE: readonly ScreenShakeMode[] = ['full', 'reduced', 'off'];
 const COLOR_CYCLE: readonly ColorBlindMode[] = ['off', 'deuteranopia', 'protanopia', 'tritanopia', 'high_contrast'];
 export const VOLUME_STEP = 0.1;

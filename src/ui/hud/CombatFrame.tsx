@@ -1,9 +1,9 @@
 // Fire Sharker v0.2 — Combat Frame: integer-scaled 270×360 playfield well flanked by
 // tactical telemetry wings (Solo: score wing + 1P wing · Local 2P: 1P crimson + 2P gold).
-// Vertical chrome is limited to the 52px boss strip so a 800px-tall window still fits 2×.
-//
-// Strictly outside the playfield: nothing here is ever positioned over the canvas.
-// The only thing that may cover it is `children` (modal overlays: pause / retrofit / debrief).
+// Zero vertical chrome (IMPLEMENTATION_PLAN_V0.8 §4): the well takes the full cabinet height so 720p
+// lands on 2× and 1080p on 3× logical. The only HUD drawn over the canvas is the slim in-field boss bar
+// and its banners (owner decision D11) at the top of the playfield; sector/stage titles live in the wings.
+// Otherwise only `children` (modal overlays: pause / retrofit / debrief) may cover the playfield.
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { BossHudSnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { RENDER_H, RENDER_W, type DisplayScaleMode } from '@content/display';
@@ -688,20 +688,9 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
       );
     }
 
-    return (
-      <div className="fs-boss-strip is-idle">
-        <span className="fs-dim">
-          {STRINGS_EN.hud.sector} {s.sectorIndex + 1} · {resolveSectorName(s).toUpperCase()}
-        </span>
-        {audioCaption !== null ? (
-          <span className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">
-            {audioCaption}
-          </span>
-        ) : s.alertBanner !== null ? (
-          <span className="fs-alert tone-amber">{s.alertBanner}</span>
-        ) : null}
-      </div>
-    );
+    // Idle: nothing over the playfield. The sector title lives in the wing ScoreBlock and the
+    // alert / audio caption in the left wing foot.
+    return null;
   }
   const hpPct = ratioPercent(boss.coreHpSub, boss.coreMaxHpSub);
   const nonCoreParts = boss.parts.filter((part) => part.role !== 'core');
@@ -839,9 +828,8 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
   const coop = s.mode === 'coop';
   const [p1, p2] = s.pilots;
   const modalOpen = activeOverlay(s) !== null;
-  const bossStripShowsBanner =
-    !s.boss.active || s.boss.bossId === null || s.banner !== null || s.boss.warningBannerTicks > 0;
-  const showWingAlert = !bossStripShowsBanner && s.alertBanner !== null;
+  const fieldShowsBanner = s.banner !== null || s.boss.warningBannerTicks > 0;
+  const showWingAlert = !fieldShowsBanner && s.alertBanner !== null;
   const wingCaption = showWingAlert && settings.audioAlertBanners ? s.alertBanner : null;
 
   return (
@@ -890,16 +878,18 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
       </aside>
 
       <main className="fs-stage">
-        <BossStrip boss={s.boss} s={s} />
         <div className="fs-well" ref={wellRef}>
-          <div
-            className="fs-playfield"
-            ref={canvasMountRef}
-            data-testid="playfield-mount"
-            data-scale={displayFit.logicalScale}
-            data-scale-mode={settings.displayScaleMode}
-            style={{ width: displayFit.displayW, height: displayFit.displayH }}
-          />
+          <div className="fs-playfield-frame" style={{ width: displayFit.displayW, height: displayFit.displayH }}>
+            <div
+              className="fs-playfield"
+              ref={canvasMountRef}
+              data-testid="playfield-mount"
+              data-scale={displayFit.logicalScale}
+              data-scale-mode={settings.displayScaleMode}
+              style={{ width: displayFit.displayW, height: displayFit.displayH }}
+            />
+            <BossStrip boss={s.boss} s={s} />
+          </div>
         </div>
       </main>
 

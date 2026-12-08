@@ -30,7 +30,7 @@ export const DEFAULT_RENDER_ACCESSIBILITY: Readonly<RenderAccessibilitySettings>
   colorBlindMode: 'off',
   audioAlertBanners: false,
   graphicsQuality: 'auto',
-  displayScaleMode: 'sharp_fit',
+  displayScaleMode: 'auto',
 };
 
 /** Layers that may receive the accessibility colour matrix (bottom → top). */

@@ -4,8 +4,9 @@
    offset shadows, target-lock focus brackets. Tokens live in tokens.css; the
    legacy --bezel/--panel/--line/--ink names below alias them so the Squadron
    Hangar (re-skinned in a later wave) keeps rendering unchanged.
-   Nothing here ever paints over the 270×360 playfield except modal overlays
-   inside `.fs-overlay-slot`.
+   Nothing here ever paints over the 270×360 playfield except the slim in-field
+   boss bar / banners (`.fs-boss-strip`, D11) and modal overlays inside
+   `.fs-overlay-slot`.
    ========================================================================== */
 
 .fs-root {
@@ -416,7 +417,8 @@
   width: 100%;
   height: 100%;
   min-height: 0;
-  padding: 6px;
+  /* Zero vertical chrome: the well owns the full height (v0.8 §4 presentation policy). */
+  padding: 0 6px;
   gap: 6px;
   grid-template-columns: minmax(176px, 236px) minmax(0, 1fr) minmax(176px, 236px);
   grid-template-rows: minmax(0, 1fr);
@@ -473,24 +475,24 @@
   color: var(--ink);
 }
 
-/* Stage: boss strip / integer-scaled well / status strip */
+/* Stage: full-height well; the boss bar is overlaid inside the playfield. */
 .fs-stage {
   grid-area: stage;
   display: grid;
-  grid-template-rows: 52px minmax(0, 1fr);
-  gap: 6px;
+  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }
+/* Border drawn as inset shadows so it never consumes layout height. */
 .fs-well {
   display: grid;
   place-items: center;
   min-height: 0;
   overflow: hidden;
   background: #000;
-  border: 1px solid #000;
-  box-shadow: inset 0 0 0 1px var(--bezel-2);
+  box-shadow: inset 0 0 0 1px #000, inset 0 0 0 2px var(--bezel-2);
 }
+.fs-playfield-frame { position: relative; }
 .fs-playfield {
   position: relative;
   background: var(--well);
@@ -498,44 +500,44 @@
 }
 .fs-playfield > canvas { display: block; }
 
-/* Boss telemetry strip (above the well, never on it) */
+/* Slim arcade boss bar / banners overlaid on the top edge of the playfield (D11). */
 .fs-boss-strip {
-  position: relative;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  padding: 4px 8px;
+  gap: 2px;
+  padding: 3px 5px 4px;
   overflow: hidden;
-  background: #170c0d;
-  border: 1px solid #000;
-  box-shadow: inset 0 0 0 1px #5a1a16;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgb(14 5 6 / 0.86), rgb(14 5 6 / 0.62));
+  border-bottom: 1px solid rgb(90 26 22 / 0.9);
 }
-.fs-boss-strip.is-idle {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--bezel-1);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font: 700 11px var(--font-mono);
-  letter-spacing: 0.16em;
-}
-.fs-boss-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fs-boss-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .fs-boss-name {
-  font: 700 16px/1 var(--font-display);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 700 13px/1 var(--font-display);
   letter-spacing: 0.08em;
   color: var(--crimson);
+  text-shadow: 1px 1px 0 #000;
   white-space: nowrap;
 }
-.fs-boss-phase { font: 700 11px var(--font-mono); color: var(--ink-dim); }
-.fs-boss-hp { flex: 1; min-width: 60px; height: 12px; }
+.fs-boss-phase { font: 700 11px/1 var(--font-mono); color: var(--ink); white-space: nowrap; }
+.fs-boss-hp { flex: 1; min-width: 48px; height: 8px; }
 .fs-boss-timer {
-  font: 700 15px var(--font-mono);
+  font: 700 12px/1 var(--font-mono);
   color: var(--amber);
-  padding: 0 4px;
-  background: var(--well);
+  padding: 1px 3px;
+  background: rgb(3 6 10 / 0.8);
   border: 1px solid #000;
 }
+.fs-boss-strip .fs-badge { min-height: 0; padding: 0 5px; font-size: 11px; line-height: 13px; }
 .fs-boss-timer.is-urgent { color: var(--crimson); animation: fs-blink 0.5s steps(1, end) infinite; }
 .fs-hardpoints { display: inline-flex; gap: 3px; }
 .fs-hardpoint {
@@ -609,7 +611,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  background: var(--bezel-1);
+  min-height: 34px;
+  background: rgb(11 17 24 / 0.86);
+  border-bottom: 0;
   box-shadow: inset 0 0 0 1px var(--cyan);
 }
 .fs-boss-strip.is-banner.kind-miniboss_caution {
@@ -2269,7 +2273,7 @@
       'left right';
   }
   .fs-cabinet { align-content: start; }
-  .fs-stage { height: min(86svh, calc((100vw - 12px) * 4 / 3 + 60px)); }
+  .fs-stage { height: min(86svh, calc((100vw - 12px) * 4 / 3)); }
   /* Stacked layout scrolls as a page: wings keep their content height. */
   .fs-wing { overflow: visible; min-height: auto; }
   .fs-wing-foot { margin-top: 0; }

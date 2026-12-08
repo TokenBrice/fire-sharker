@@ -15,7 +15,14 @@ export const RENDER_H = 720 as const;
 /** Native Hi-Bit logical terrain tile pitch (30 × 2). */
 export const RENDER_TILE_SIZE = 60 as const;
 
-export type DisplayScaleMode = 'sharp_fit' | 'integer';
+/**
+ * Playfield presentation mode (IMPLEMENTATION_PLAN_V0.8 §4):
+ *  - `'auto'` (default): largest whole number of device pixels per LOGICAL 270×360 pixel, or a sharp
+ *    fractional fill when that integer would leave more than 15% of the best fit unused.
+ *  - `'sharp_fit'`: fill the well, snapping within ±3% to whole multiples of the 540×720 backbuffer.
+ *  - `'integer'`: largest whole multiple of the 540×720 backbuffer.
+ */
+export type DisplayScaleMode = 'auto' | 'sharp_fit' | 'integer';
 
 export type GraphicsQuality = 'auto' | 'high' | 'balanced' | 'retro';
 
