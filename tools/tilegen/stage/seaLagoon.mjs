@@ -31,13 +31,16 @@ export const LAGOON_DEFAULTS = {
   pat: 48,
   ripple: { cells: 4, line: 0.9, keep: 0.75, warp: 1.6, wobble: [[0, 0], [1, 0], [1, 1], [0, 1]], dashCell: 12, dashRow: 6, dashRate: 0.42 },
   reef: { cell: 8, rMin: 1.6, rMax: 4.4, lobeRate: 0.65 },
-  bar: { step: 7, sway: 1.5, waveLen: 24 },
+  bar: { step: 7, sway: 1.5, waveLen: 24, rimLit: 'L3' }, // f3: rimLit = role of a sandbar's lit (up-left) rim
   coast: { shelfMin: 18, shelfSpan: 14, shelfAreaRef: 700, foamR: 3.4, anchorCell: 9, wetNear: 1.5, wetBand: 3.5, dropShadow: 3, reefInShelf: 0.6, barInShelf: 0.69, shallowWarp: 9, poolMax: 1600 },
   open: {
     fadeFrom: 26, fadeSpan: 18, darkT: 0.64, darkMin: 2400, darkClear: 22, reefT: 0.47, barT: 0.66,
     // authored shoals: one under each sea set-piece (radius = landmarkR x its half-diagonal), then free shoals in any
     // open-water gap longer than `every` px, alternating sides of the field
     landmarkR: 1.3, every: 280, freeR: [40, 64], landClear: 46, sides: [0.24, 0.76], lobe2: 0.45, lobeDist: 0.95,
+    // f3: lit drop-off lip role on lagoon pixels farther than `lipFar` px from any beach (open-sea shoals), so a
+    // submerged shoal's rim does not read as a surf line round an island (default: the island shelves' L3)
+    lipLit: 'L3', lipFar: 1e9,
   },
 };
 
@@ -401,13 +404,13 @@ export function paintLagoonSea(sea, codes, quay, W, H, opts = {}) {
         stats.lagoon++;
         // drop-off lips: lit where deep water lies up-left (R + 1 is up the screen), dark where it lies down-right
         const lagOrLand = (xx, RR) => at(lag, xx, RR) || !at(water, xx, RR);
-        if (!lagOrLand(x - 1, R + 1) || !lagOrLand(x - 1, R) || !lagOrLand(x, R + 1)) { codes[p] = roles.L3; stats.lip++; continue; }
+        if (!lagOrLand(x - 1, R + 1) || !lagOrLand(x - 1, R) || !lagOrLand(x, R + 1)) { codes[p] = dBeach[p] > O.lipFar ? roles[O.lipLit] : roles.L3; stats.lip++; continue; } // f3: lipLit
         if (!lagOrLand(x + 1, R - 1) || !lagOrLand(x + 1, R) || !lagOrLand(x, R - 1)) { codes[p] = roles.L0; stats.lip++; continue; }
         if (reef[p]) { codes[p] = CODE.REEF; stats.reef++; continue; }
         if (bar[p]) {
           // pale rim on the sandbar edge (lit up-left), then the bar body
           const off = (xx, RR) => !at(bar, xx, RR);
-          if (off(x - 1, R) || off(x, R + 1) || off(x + 1, R) || off(x, R - 1)) codes[p] = off(x - 1, R) || off(x, R + 1) ? roles.L3 : roles.B0;
+          if (off(x - 1, R) || off(x, R + 1) || off(x + 1, R) || off(x, R - 1)) codes[p] = off(x - 1, R) || off(x, R + 1) ? roles[prm.bar.rimLit] : roles.B0; // f3: rimLit
           else codes[p] = CODE.SHELF_SH;
           stats.bar++;
           continue;

@@ -9,6 +9,7 @@ import { readGroundSpawns } from '../landmarks.mjs';
 import { hash, valueNoise } from '../lattice.mjs';
 import { CODE } from '../sea.mjs';
 import { lagoonLayers, lagoonRolesFromRamp } from '../seaLagoon.mjs';
+import { reripple } from '../ripples.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -45,7 +46,9 @@ export function define({ P }) {
       material: SEA,
       roles: lagoonRolesFromRamp(S), // SH, D0-D5 cobalt-teal weave, L0-L4 lagoon, R0-R3 reef, B0-B1 sandbar, F0-F1 foam
       weave: 'A',
-      layers: lagoonLayers(),
+      // f3: open-sea shoals get a soft jade lip instead of the island shelves' pale strand rim; sandbars (now a
+      // submerged jade-sand, palette) get their own lighter tone as a rim, so neither reads as an islet
+      layers: lagoonLayers({ open: { lipLit: 'R2', lipFar: 44 }, bar: { rimLit: 'B1' } }),
       beach: { isSand, fill: G[3], wet: [G[0], G[1]] },
       glint: ['D4', 'D5', 'F1'],
     },
@@ -93,6 +96,15 @@ export function define({ P }) {
       if (!q) return id;
       const top = j === q.j0 + 1, left = i === q.i0;
       return named(top ? (left ? 'gun_platform_edge_nw_v1' : 'gun_platform_ring_v3') : left ? 'gun_platform_slab_v0' : 'gun_platform_edge_se_v2');
+    },
+    /**
+     * f3: the beach body is one flat cream (k3 kit sand tiles hold 0-4 flecks): sparse warm ripple dashes from a 64 px
+     * pattern on plain sand tiles (four sand corners), broad calm flats between rippled drifts.
+     */
+    landPass(r, W, Hr, { mats }) {
+      const sandTile = (ti, tj) => [mats.get(ti, tj - 1), mats.get(ti + 1, tj - 1), mats.get(ti, tj), mats.get(ti + 1, tj)].every((m) => m === SAND);
+      const ripples = reripple(r, W, Hr, { isBase: sandTile, body: G[4], lit: G[4], dark: G[3], codes: new Set([G[2], G[3], G[4]]), salt: 191, levels: [0, 0, 1, 2], drift: 0.5 });
+      return { ripples };
     },
     landmarks: {
       pack: 'assets/sprites/classic_s3-landmarks',

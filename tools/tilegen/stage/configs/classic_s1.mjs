@@ -16,6 +16,7 @@
 import { fileURLToPath } from 'node:url';
 import { LATTICE_COLS } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { pavedDecals } from '../land.mjs';
+import { reripple } from '../ripples.mjs';
 import { hash, readSemanticGrid, smoothKinds, valueNoise } from '../lattice.mjs';
 import { SEA_ROLES } from '../sea.mjs';
 
@@ -117,16 +118,32 @@ export function define({ P }) {
       const mk = markings.get(`${i},${j}`);
       return mk && (m === TARMAC || m === CONCRETE) ? named(mk) : id;
     },
-    landPass(r, W, Hr, { landmarks }) {
+    landPass(r, W, Hr, { landmarks, mats }) {
       let inert = 0;
       for (let p = 0; p < r.length; p++) if (r[p] === INERT) inert++;
       if (inert) throw new Error(`classic_s1: ${inert} land pixels carry the inert sea code`);
       const skids = runwaySkids(r, W, Hr, { tarmac: H[2], rubber: H[1] });
       // concrete: low-contrast stains and a few tyre tracks (no helipads or hatching: the walls share these codes)
       const decals = pavedDecals(r, W, Hr, { paved: [H[4], H[5]], base: H[5], stain: H[4], paint: H[8], landmarks, helipads: 0, hatch: false, tyreMarks: 0 });
-      const calm = calmSand(r, W, Hr, { body: D[3], ripple: new Set([D[2], D[4]]), sand: SAND_CODES });
+      // f3: the kit's ripple flecks repeat on a rigid 16 px grid: sand and mesa tops are re-rippled from a 64 px
+      // non-grid pattern (per-tile density from broad drifts), mesas get a lit top-left bevel and broken strata,
+      // cracked pans lose their thick cobble grout
+      // raster tile (ti, tj) is lattice tile (ti, tj - 1): a plain base tile when its four corners share one material
+      const baseOf = (ti, tj) => {
+        const c = [mats.get(ti, tj - 1), mats.get(ti + 1, tj - 1), mats.get(ti, tj), mats.get(ti + 1, tj)];
+        return c.every((m) => m === c[0]) ? c[0] : -1;
+      };
+      const calm = reripple(r, W, Hr, { isBase: (ti, tj) => baseOf(ti, tj) === SAND, body: D[3], lit: D[4], dark: D[2], codes: SAND_CODES, salt: 151, levels: [0, 1, 2, 3], drift: 0.5 });
+      const R = P.ramps.rock;
+      const rockCodes = new Set([R[2], R[3], R[4]]);
+      const mesa = reripple(r, W, Hr, { isBase: (ti, tj) => baseOf(ti, tj) === ROCK || baseOf(ti, tj) === HIGHROCK, body: R[3], lit: R[4], dark: R[2], codes: rockCodes, salt: 171, levels: [1, 1, 2, 2], drift: 0.45, diag: true });
+      const bevel = mesaBevel(r, W, Hr, { top: rockCodes, body: R[3], lit: R[4], strata: R[2], sand: SAND_CODES, rimDark: new Set([D[0], D[1]]), sandBody: D[3] });
+      const cracks = softCracks(r, W, Hr, { crack: D[8], plate: D[9], fringe: D[5] });
+      // f3: grey-tan clay plates on orange sand read as cobble paving: the pans take the warm dried-mud tones of the
+      // dirt ramp (plates D2-dirt light, lit chips sand S0), dark crack cores kept
+      for (let p = 0; p < r.length; p++) if (r[p] === D[9]) r[p] = D[7]; else if (r[p] === D[10]) r[p] = D[2];
       const walls = wallRelief(r, W, Hr, { paved: new Set([H[4], H[5]]), sand: SAND_CODES, lit: H[6], face: H[3], shadow: D[1] });
-      return { plan: plan.stats, skids, calm, walls };
+      return { plan: plan.stats, skids, calm, mesa, bevel, cracks, walls };
     },
     landmarks: {
       pack: 'assets/sprites/classic_s1-landmarks',
@@ -135,7 +152,7 @@ export function define({ P }) {
       // (`y`: band of the sprite's top worldY; the tower and the helicopter pad belong to the takeoff airfield)
       rules: {
         s1_control_tower: { on: [CONCRETE], y: [0, 640] },
-        s1_hangar_row: { on: [CONCRETE] },
+        s1_vault_sheds: { on: [CONCRETE] },
         s1_aircraft_a: { on: [CONCRETE] },
         s1_aircraft_b: { on: [CONCRETE], y: [400, 760] },
         s1_bowsers: { on: [CONCRETE, SAND], y: [760, 1e9] },
@@ -143,7 +160,7 @@ export function define({ P }) {
         s1_water_tower: { on: [SAND, DIRT, CRACKED], y: [760, 1e9] },
         s1_palms: { on: [SAND, SCRUB, DIRT], y: [760, 1e9] },
         s1_wreck: { on: [SAND, DIRT, CRACKED, SCRUB], y: [760, 1e9] },
-        s1_gun_pit: { on: [SAND, CRACKED, SCRUB], y: [760, 1e9] },
+        s1_crate_berm: { on: [SAND, CRACKED, SCRUB], y: [760, 1e9] },
       },
       // ground spawns of the stage (worldY = scroll + 360): decorations keep clear of every one of them
       spawns: { file: 'src/content/classic/classicStages1to5.ts', from: 'const S1_EVENTS', to: 'export const CLASSIC_STAGE_1' },
@@ -210,7 +227,7 @@ function planLattice() {
   const comp = structureComponents(sem);
   each((i, j) => {
     const c = cls(i, j);
-    let v = c === C_SCRUB && valueNoise(i, j, 4, 121) >= 0.3 ? SCRUB : SAND;
+    let v = c === C_SCRUB && valueNoise(i, j, 4, 121) >= 0.3 && hash(i, j, 122) < 0.7 ? SCRUB : SAND; // f3: thinned
     const k = comp.at(colOf(i), Math.max(0, Math.min(sem.length - 1, j)));
     if (k >= 0 && comp.list[k].rubble && j >= TAKEOFF_J - 1) v = ROCK;
     m[at(i, j)] = v;
@@ -260,7 +277,7 @@ function planLattice() {
       if (valueNoise(i + 40, j, 6, 103) * 0.75 + valueNoise(i, j, 2, 106) * 0.25 > 0.68) { m[at(i, j)] = CRACKED; return; }
     }
     // scrub: loose fields of single bushes (one vertex each draws a ~16 px clump on the four tiles around it)
-    if (openGround(i, j, 1) && valueNoise(i, j + 70, 5, 104) > 0.6 && hash(i, j, 107) < 0.45) m[at(i, j)] = SCRUB;
+    if (openGround(i, j, 1) && valueNoise(i, j + 70, 5, 104) > 0.6 && hash(i, j, 107) < 0.3) m[at(i, j)] = SCRUB; // f3: was 0.45 (rows of clumps)
   });
 
   // 5. dirt tracks: straight runs with right-angle jogs, one vertex wide (a 16 px rut). A track steers round rock and
@@ -456,6 +473,42 @@ function calmSand(r, W, Hr, { body, ripple, sand }) {
     for (let dy = -1; dy <= 1 && all; dy++) for (let dx = -1; dx <= 1; dx++) if (!sand.has(src[p + dy * W + dx])) { all = false; break; }
     if (!all) continue;
     if (valueNoise(x, R, 56, 141) * 0.75 + valueNoise(x, R, 17, 142) * 0.25 < 0.46) { r[p] = body; n++; }
+  }
+  return n;
+}
+
+// ── f3 surface passes ─────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * Mesa tops (`top` codes): a 1 px lit bevel where the top meets anything else on its north or west side (light from the
+ * top-left), and a broken darker strata contour 5 px inside the south and east rims.
+ */
+function mesaBevel(r, W, Hr, { top, body, lit, strata, sand, rimDark, sandBody }) {
+  const src = r.slice();
+  const isTop = (x, R) => x >= 0 && x < W && R >= 0 && R < Hr && top.has(src[R * W + x]);
+  let n = 0;
+  for (let R = 2; R < Hr - 2; R++) for (let x = 2; x < W - 2; x++) {
+    const p = R * W + x;
+    // dark kit notches on the lit (north / west) rim of a mesa read as an outline on the light side: back to sand
+    if (rimDark.has(src[p]) && (isTop(x, R - 1) || isTop(x + 1, R)) && sand.has(src[p + W])) { r[p] = sandBody; n++; continue; }
+    if (!isTop(x, R)) continue;
+    if (!isTop(x - 1, R) || !isTop(x, R + 1) || !isTop(x, R + 2)) { if (src[p] !== lit) { r[p] = lit; n++; } continue; }
+    // strata: 5 px in from a south (R - 5) or east (x + 5) rim, all-top in between, broken every few px
+    const south = !isTop(x, R - 5) && isTop(x, R - 4) && isTop(x, R - 1);
+    const east = !isTop(x + 5, R) && isTop(x + 4, R) && isTop(x + 1, R);
+    if ((south || east) && src[p] === body && hash(x >> 2, R >> 2, 181) < 0.7) { r[p] = strata; n++; }
+  }
+  return n;
+}
+
+/** Cracked pans: thick (2 px) grout lines keep a 1 px dark core; the second pixel becomes a warm brown fringe. */
+function softCracks(r, W, Hr, { crack, plate, fringe }) {
+  const src = r.slice();
+  let n = 0;
+  for (let R = 1; R < Hr - 1; R++) for (let x = 1; x < W - 1; x++) {
+    const p = R * W + x;
+    if (src[p] !== crack) continue;
+    const pan = [src[p - 1], src[p + 1], src[p - W], src[p + W]].some((c) => c === plate);
+    if (pan && (src[p - 1] === crack || src[p + W] === crack)) { r[p] = fringe; n++; }
   }
   return n;
 }

@@ -1,8 +1,8 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/classic_s1_landmarks.ts (Track L s1lm + PixelLab v2 clean) k1@1",
+ "generator": "tools/artgen/stages/classic_s1_landmarks_f3.ts (Track L s1lm; palms + wreck kept from k1 PixelLab v2 clean) f3@1",
  "image": "landmarks.png",
- "note": "Decorative Classic Stage 1 set-pieces (task k1), top-left anchored, hard cast shadow to the lower-right baked in (shared black, alpha 175). Not destructible: no enemy look-alikes (no rust-red single hangar, no round bunded tanks, no closed sandbag ring). Map anchors v8_landmark_s1_<type> resolve to v8p_lm_s1_<type>.",
+ "note": "Decorative Classic Stage 1 set-pieces (tasks k1, f3), top-left anchored, hard cast shadow to the lower-right baked in (shared black, alpha 175). Not destructible: no enemy look-alikes (no rust-red single hangar, no round bunded tanks, no sandbag ring or gun pit, decorative reds muted to brick). Map anchors v8_landmark_s1_<type> resolve to v8p_lm_s1_<type>.",
  "sprites": [
   {
    "id": "v8p_lm_s1_control_tower",
@@ -26,7 +26,7 @@
    "colors": 16
   },
   {
-   "id": "v8p_lm_s1_hangar_row",
+   "id": "v8p_lm_s1_vault_sheds",
    "x": 57,
    "y": 2,
    "w": 84,
@@ -40,7 +40,7 @@
     "landmark",
     "decorative",
     "classic_s1",
-    "hangar_row",
+    "vault_sheds",
     "track_l"
    ],
    "rawSource": "tools/spritegen/units/s1lm/hangarRow.ts",
@@ -134,8 +134,8 @@
    "id": "v8p_lm_s1_aircraft_b",
    "x": 117,
    "y": 47,
-   "w": 41,
-   "h": 56,
+   "w": 59,
+   "h": 63,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -153,7 +153,7 @@
   },
   {
    "id": "v8p_lm_s1_palms",
-   "x": 160,
+   "x": 178,
    "y": 47,
    "w": 51,
    "h": 53,
@@ -174,8 +174,8 @@
   },
   {
    "id": "v8p_lm_s1_wreck",
-   "x": 213,
-   "y": 47,
+   "x": 2,
+   "y": 112,
    "w": 24,
    "h": 34,
    "anchorX": 0,
@@ -194,11 +194,11 @@
    "colors": 8
   },
   {
-   "id": "v8p_lm_s1_gun_pit",
-   "x": 2,
-   "y": 105,
-   "w": 43,
-   "h": 42,
+   "id": "v8p_lm_s1_crate_berm",
+   "x": 28,
+   "y": 112,
+   "w": 34,
+   "h": 33,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -208,11 +208,11 @@
     "landmark",
     "decorative",
     "classic_s1",
-    "gun_pit",
-    "pixellab"
+    "crate_berm",
+    "track_l"
    ],
-   "rawSource": "pixellab:k1_lm_gunpit/raw_23.png",
-   "colors": 9
+   "rawSource": "tools/spritegen/units/s1lm/crateBerm.ts",
+   "colors": 14
   }
  ]
 }

@@ -71,7 +71,7 @@ function groundShadow(mesh: Mesh, spec: RenderSpec): Uint8Array {
   return out;
 }
 
-function trackL(mesh: Mesh, extra: Partial<RenderSpec> = {}): Img {
+export function trackL(mesh: Mesh, extra: Partial<RenderSpec> = {}): Img {
   const b = boundsOf(mesh);
   const ax = Math.ceil(-b.x0) + 2, ay = Math.ceil(-b.y0) + 2;
   const spec: RenderSpec = {
