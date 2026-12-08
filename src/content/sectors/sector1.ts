@@ -27,6 +27,8 @@ export const SECTOR_1: SectorDef = {
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 1,
   bossId: 'boss_s1_colossus',
+  /** v0.7 §2.4 locked stage boss HP multiplier → 6,800 HP effective Refit boss HP (monotonic S1 → S6). */
+  bossHpMultBps: 10_000,
   clearNoHitBonusScore: 10,
   clearXpReward: 120,
   segments: [

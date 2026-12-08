@@ -42,6 +42,8 @@ export const SECTOR_2: SectorDef = {
   bossTrackId: 'bgm_boss_act',
   techTier: 1,
   bossId: 'boss_s2_dreadnought',
+  /** v0.7 §2.4 locked stage boss HP multiplier → 9,776 HP effective Refit boss HP (monotonic S1 → S6). */
+  bossHpMultBps: 9_400,
   clearNoHitBonusScore: 10,
   clearXpReward: 150,
   segments: [

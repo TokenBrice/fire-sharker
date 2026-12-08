@@ -13,7 +13,7 @@ export interface ThreatRankDef {
   readonly rank: ThreatRank;
   readonly label: string;
   readonly subtitle: string;
-  /** Boss HP scale applied after co-op 1.8x (10_000 = 1.00x -> 14_500 = 1.45x). */
+  /** Boss HP scale applied after co-op 1.8x (10_000 = 1.00x -> 11_500 = 1.15x; v0.7 §2.4 recast, capped <= 1.15x). */
   readonly bossHpBps: number;
   /** Enemy/boss attack cooldown scale (10_000 = 1.00x -> 7_800 = 0.78x, floored at 1t). */
   readonly attackCooldownBps: number;
@@ -56,8 +56,8 @@ export const THREAT_RANKS: readonly [
     rank: 1,
     label: 'THREAT 1',
     subtitle: 'HARDENED FRONT',
-    bossHpBps: 10_900,
-    attackCooldownBps: 9_600,
+    bossHpBps: 10_300,
+    attackCooldownBps: 9_500,
     sortieMultCapBps: 33_000,
     grazeMomentumMaxBps: 16_000,
     revengeBullets: false,
@@ -69,8 +69,8 @@ export const THREAT_RANKS: readonly [
     rank: 2,
     label: 'THREAT 2',
     subtitle: 'REVENGE PROTOCOL',
-    bossHpBps: 11_800,
-    attackCooldownBps: 9_200,
+    bossHpBps: 10_600,
+    attackCooldownBps: 9_000,
     sortieMultCapBps: 36_000,
     grazeMomentumMaxBps: 17_000,
     revengeBullets: true,
@@ -82,8 +82,8 @@ export const THREAT_RANKS: readonly [
     rank: 3,
     label: 'THREAT 3',
     subtitle: 'IRON CRUCIBLE',
-    bossHpBps: 12_700,
-    attackCooldownBps: 8_700,
+    bossHpBps: 10_900,
+    attackCooldownBps: 8_600,
     sortieMultCapBps: 39_000,
     grazeMomentumMaxBps: 18_000,
     revengeBullets: true,
@@ -95,7 +95,7 @@ export const THREAT_RANKS: readonly [
     rank: 4,
     label: 'THREAT 4',
     subtitle: 'SCORCHED SKY',
-    bossHpBps: 13_600,
+    bossHpBps: 11_200,
     attackCooldownBps: 8_200,
     sortieMultCapBps: 42_000,
     grazeMomentumMaxBps: 19_000,
@@ -108,7 +108,7 @@ export const THREAT_RANKS: readonly [
     rank: 5,
     label: 'THREAT 5',
     subtitle: 'ACE OVERDRIVE',
-    bossHpBps: 14_500,
+    bossHpBps: 11_500,
     attackCooldownBps: 7_800,
     sortieMultCapBps: 45_000,
     grazeMomentumMaxBps: 20_000,
