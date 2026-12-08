@@ -87,7 +87,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     id: 'enemy_supply_convoy_truck', layer: 'ground', maxHpSub: 26_000, armorBps: 1_000,
     hitboxRadiusFx: 4_096, moveSpeedFx: 48, contactDamageSub: 200, salvageValue: 2,
     capacitorValue: 20_000, score: 1_000, explosionSize: 'large',
-    guaranteedDrop: 'blueprint_fragment', medalCount: 3, tags: ['supply', 'armor'],
+    guaranteedDrop: 'medal_cache', medalCount: 3, tags: ['supply', 'armor'],
     attacks: [],
   },
 
@@ -208,7 +208,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     id: 'enemy_sea_convoy', layer: 'ground', surface: 'sea', maxHpSub: 28_000, armorBps: 1_000,
     hitboxRadiusFx: 4_608, moveSpeedFx: 24, contactDamageSub: 200, salvageValue: 2,
     capacitorValue: 22_000, score: 1_100, explosionSize: 'large',
-    guaranteedDrop: 'blueprint_fragment', medalCount: 5, tags: ['supply', 'armor'],
+    guaranteedDrop: 'medal_cache', medalCount: 5, tags: ['supply', 'armor'],
     attacks: [],
   },
 
@@ -335,7 +335,7 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     id: 'enemy_desert_convoy', layer: 'ground', surface: 'land', maxHpSub: 30_000, armorBps: 1_500,
     hitboxRadiusFx: 4_096, moveSpeedFx: 0, contactDamageSub: 200, salvageValue: 2,
     capacitorValue: 24_000, score: 1_200, explosionSize: 'large',
-    guaranteedDrop: 'blueprint_fragment', medalCount: 5, tags: ['supply', 'armor'],
+    guaranteedDrop: 'medal_cache', medalCount: 5, tags: ['supply', 'armor'],
     attacks: [],
   },
 

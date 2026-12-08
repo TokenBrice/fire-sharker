@@ -5,7 +5,10 @@ import { AIRFRAMES } from './airframes';
 import { BOONS, HAMMERS, SPONSORS } from './boons';
 import { BOSSES } from './bosses';
 import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from './classic';
+import { DOCTRINE_KITS } from './doctrineKits';
+import { CLASSIC_REFIT_SCHEDULE, CORE_REFIT_SCHEDULE, PAR_BUILD_BY_SECTOR } from './draftSchedule';
 import { ENEMIES, ORDNANCE } from './enemies';
+import { BUILTIN_FLIGHT_PATHS } from './flightPaths';
 import { BLUEPRINTS, MODULES } from './modules';
 import { RETROFITS } from './retrofits';
 import { SECTOR_1 } from './sectors/sector1';
@@ -14,8 +17,12 @@ import { SECTOR_3 } from './sectors/sector3';
 import { SECTOR_4 } from './sectors/sector4';
 import { SECTOR_5 } from './sectors/sector5';
 import { SECTOR_6 } from './sectors/sector6';
-import type { ContentRegistry, SectorId } from './types';
+import { SYSTEM_MODULES } from './systemModules';
+import { THREAT_RANKS } from './threatRanks';
+import type { ContentRegistry, DraftScheduleTables, SectorId } from './types';
 import { EVOLUTIONS, WEAPONS } from './weapons';
+import { WEAPON_PLANES } from './weaponPlanes';
+import { WEAPON_UPGRADES } from './weaponUpgrades';
 
 const FNV_OFFSET_BASIS = 0x811c_9dc5;
 
@@ -91,6 +98,13 @@ const SECTOR_ORDER: readonly SectorId[] = [
   'sec_6_sky_citadel',
 ] as const;
 
+/** v0.7 Refit schedules grouped into one hashed table (core cadence, classic cadence, par builds). */
+const DRAFT_SCHEDULE: DraftScheduleTables = {
+  core: CORE_REFIT_SCHEDULE,
+  classic: CLASSIC_REFIT_SCHEDULE,
+  parBuildBySector: PAR_BUILD_BY_SECTOR,
+};
+
 export function computeContentHash(registry: Omit<ContentRegistry, 'contentHash'>): number {
   let h = hashValue(FNV_OFFSET_BASIS, registry);
   h = hashValue(h, HAMMERS);
@@ -99,11 +113,18 @@ export function computeContentHash(registry: Omit<ContentRegistry, 'contentHash'
 
 const BASE_CONTENT: Omit<ContentRegistry, 'contentHash'> = {
   airframes: AIRFRAMES,
+  weaponPlanes: WEAPON_PLANES,
   weapons: WEAPONS,
+  weaponUpgrades: WEAPON_UPGRADES,
+  systemModules: SYSTEM_MODULES,
   evolutions: EVOLUTIONS,
   modules: MODULES,
   blueprints: BLUEPRINTS,
   retrofits: RETROFITS,
+  draftSchedule: DRAFT_SCHEDULE,
+  doctrineKits: DOCTRINE_KITS,
+  threatRanks: THREAT_RANKS,
+  flightPaths: BUILTIN_FLIGHT_PATHS,
   enemies: ENEMIES,
   ordnance: ORDNANCE,
   bosses: BOSSES,

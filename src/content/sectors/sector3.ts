@@ -225,10 +225,10 @@ export const SECTOR_3: SectorDef = {
       durationTicks: 1_260,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        // Armored Supply Locomotive on center track -> Blueprint Fragment + 2 Medals (exempt from HP scale).
+        // Armored Supply Locomotive on center track -> Medal Cache (exempt from HP scale).
         { atTick: 35, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
           xFracBps: RAIL_CENTER_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000,
-          path: 'rail', guaranteedDrop: 'blueprint_fragment' },
+          path: 'rail', guaranteedDrop: 'medal_cache' },
         { atTick: 80, enemyId: 'enemy_rail_flak_car', count: 1, spacingTicks: 0,
           xFracBps: RAIL_CENTER_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
         { atTick: 125, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
