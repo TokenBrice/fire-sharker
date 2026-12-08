@@ -1,0 +1,112 @@
+{
+  "stage": "classic_s6",
+  "note": "v0.8 Classic Stage 6 'Dunes Maze' palette (task k6). 3 terrain sub-palettes + structures, shared black; ramps dark to light, hue-shifted (shadows redder/cooler, lights yellower). sand: dune ramp D0-D7 (body D3-D5 at V 0.75-0.89; D6-D7 windward light/crest only) + hard-pan H0-H3. ground: rocky reg R0-R3, dry wadi W0-W3, scrub S0-S1. oasis: grass G0-G4, wet bank M0, pool P0-P3 + pale glint. structures: charcoal C0-C4 (trench/rampart mass), concrete K0-K3 (cap bevels), sandstone T0-T2 (parapet blocks, drifts on stone), iron I0-I1 (gates). castShadow: terrain colour -> the palette colour it becomes under a hard cast shadow (opaque remap, no alpha); used by the cast-shadow strips, wall shadows and parapet shadows on rampart tops.",
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "sand": [
+    "#6e3f26",
+    "#8c5232",
+    "#b67b48",
+    "#c99459",
+    "#d8a866",
+    "#e4bc76",
+    "#f0d18e",
+    "#fae6b2",
+    "#9e8466",
+    "#c2aa86",
+    "#d8c6a0",
+    "#ebdfbf"
+  ],
+  "ground": [
+    "#3d2b25",
+    "#5d4334",
+    "#82634a",
+    "#a6825c",
+    "#5a3822",
+    "#7b5233",
+    "#9b6c42",
+    "#b98b57",
+    "#4e5227",
+    "#7c7d3a"
+  ],
+  "oasis": [
+    "#123522",
+    "#1b5a2e",
+    "#2b7c35",
+    "#4d9d3d",
+    "#86c255",
+    "#4a3a24",
+    "#07324a",
+    "#0b5468",
+    "#11767f",
+    "#2a9c97",
+    "#a6dccb"
+  ],
+  "structures": {
+    "charcoal": [
+      "#101219",
+      "#1b1e29",
+      "#282c3a",
+      "#393f51",
+      "#50586c"
+    ],
+    "concrete": [
+      "#737a88",
+      "#9298a5",
+      "#b6bac2",
+      "#dcdcd8"
+    ],
+    "sandstone": [
+      "#8c6844",
+      "#b08a5a",
+      "#d2b07a"
+    ],
+    "iron": [
+      "#5a3424",
+      "#8a5434"
+    ]
+  },
+  "castShadow": {
+    "#c99459": "#8c5232",
+    "#d8a866": "#8c5232",
+    "#e4bc76": "#8c5232",
+    "#f0d18e": "#8c5232",
+    "#fae6b2": "#8c5232",
+    "#6e3f26": "#6e3f26",
+    "#8c5232": "#6e3f26",
+    "#b67b48": "#6e3f26",
+    "#c2aa86": "#9e8466",
+    "#d8c6a0": "#9e8466",
+    "#ebdfbf": "#9e8466",
+    "#9e8466": "#5d4334",
+    "#3d2b25": "#3d2b25",
+    "#5d4334": "#3d2b25",
+    "#82634a": "#3d2b25",
+    "#a6825c": "#3d2b25",
+    "#5a3822": "#5a3822",
+    "#7b5233": "#5a3822",
+    "#9b6c42": "#5a3822",
+    "#b98b57": "#5a3822",
+    "#4e5227": "#3d2b25",
+    "#7c7d3a": "#4e5227",
+    "#123522": "#123522",
+    "#1b5a2e": "#123522",
+    "#2b7c35": "#123522",
+    "#4d9d3d": "#123522",
+    "#86c255": "#123522",
+    "#4a3a24": "#4a3a24",
+    "#07324a": "#07324a",
+    "#0b5468": "#07324a",
+    "#11767f": "#07324a",
+    "#2a9c97": "#07324a",
+    "#a6dccb": "#07324a",
+    "#dcdcd8": "#9298a5",
+    "#b6bac2": "#737a88",
+    "#9298a5": "#737a88",
+    "#737a88": "#393f51",
+    "#d2b07a": "#8c6844",
+    "#b08a5a": "#8c6844",
+    "#8c6844": "#393f51"
+  }
+}
