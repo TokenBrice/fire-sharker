@@ -38,6 +38,10 @@ Exports `stage`, `palette: { file, order }`, `materials: [names]` (lattice ids =
 | `landmarks` | `{ pack, spritePrefix, rules: { type: { on: [ids], landRows? } }, spawns: { file, from, to } }` or null |
 | `kit` | optional `{ index, image?, lock?, lockCode?, nearest? }` (default `assets/tiles/<stage>/kit.json`, exact match) |
 | `meta` | optional `{ generator, sources(weave) }` (Stage 2 pins its legacy provenance strings) |
+Stamp layer (`stamps.mjs`, w6): `loadStamps(root, index, P)` reads an RGBA stamp sheet (e.g. `assets/tiles/classic_s6/dunes.json`)
+as palette codes; `placeStamps(r, W, H, { pick, cell, jitter, tries, margin, canStamp, avoid })` places them deterministically on the
+raster from a config's `landPass` (Classic Stage 6: crescent dunes on open sand, clear of walls and landmarks). Stage 6 also shows a
+config with no open water (`water.roles` all on one reserved palette code that no tile uses) and a coded structure pass in `landPass`.
 Clean-up helpers for PixelLab tiles (`tileops.mjs`): `makeFlattenSand`, `makeFlattenCanopy`, `regionsTo`. Coded exact
 geometry (`coded.mjs`): `concreteSlab`, `asphalt`, `grassTarmac`, `grassConcrete`, `seaQuay`, all taking the stage's paving codes.
 

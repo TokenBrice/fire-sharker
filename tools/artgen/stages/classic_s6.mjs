@@ -454,7 +454,9 @@ const LM_PAL = {
 export const LANDMARKS = [
   { type: 'watchtower', raw: 'k6_lm_ruins_v1/raw_0.png', pal: 'ruin', remap: { [D4]: T[0], [D5]: T[1], [D6]: T[2], [T[2]]: KC[3] } },
   { type: 'obelisk', raw: 'k6_lm_ruins_v1/raw_13.png', pal: 'ruin' },
-  { type: 'bunker_ruin', raw: 'k6_lm_ruins_v1/raw_18.png', pal: 'ruin' },
+  // w6: retired from the manifest (a grey dome with a dark door reads as the stage's destructible shutter bunker);
+  // still packed so the sheet layout and landmarks.png stay byte-identical
+  { type: 'bunker_ruin', raw: 'k6_lm_ruins_v1/raw_18.png', pal: 'ruin', retired: true },
   { type: 'tents', raw: 'k6_lm_camp_v1/raw_15.png', pal: 'tents' },
   { type: 'well', raw: 'k6_lm_camp_v1/raw_5.png', pal: 'well' },
   { type: 'supply_dump', raw: 'k6_lm_camp_v1/raw_6.png', pal: 'dump' },
@@ -1044,7 +1046,7 @@ export function mockScenes() {
   const oasis = {
     ground: (i, j) => (pool(i, j) ? 'pool' : grass(i, j) ? 'grass' : (j > 19 && i > 9) ? 'reg' : 'sand'),
     stamps: [{ id: 'dune_ridge_flat', x: 120, y: 0 }, { id: 'dune_barchan_s', x: 4, y: 12 }, { id: 'dune_ridge_s', x: 10, y: 286 }],
-    landmarks: [{ id: 'well', x: 206, y: 178 }, { id: 'tents', x: 30, y: 246 }, { id: 'watchtower', x: 200, y: 66 }, { id: 'bunker_ruin', x: 170, y: 268 }],
+    landmarks: [{ id: 'well', x: 206, y: 178 }, { id: 'tents', x: 30, y: 246 }, { id: 'watchtower', x: 200, y: 66 }, { id: 'obelisk', x: 170, y: 268 }],
     seed: 33,
   };
   return { dunes, maze, trench, oasis };
@@ -1213,7 +1215,7 @@ async function runBuild() {
     generator: 'tools/artgen/stages/classic_s6.mjs (PixelLab v2 + clean; wreck and radar bastion coded)',
     image: 'landmarks.png',
     note: `Decorative Classic Stage 6 set-pieces (not destructible enemies), top-left anchored, hard cast shadow baked (#0b0d1a, alpha ${LM_SHADOW_ALPHA}, 7 px down-right). Map anchors v8_landmark_s6_<type> resolve to v8p_lm_s6_<type>.`,
-    sprites: k.lms.map((l, i) => {
+    sprites: k.lms.map((l, i) => [l, i]).filter(([l]) => !l.spec.retired).map(([l, i]) => {
       const colors = new Set();
       for (let y = 0; y < l.img.height; y++) for (let x = 0; x < l.img.width; x++) if (alphaAt(l.img, x, y) === 255) colors.add(hexAt(l.img, x, y));
       return {

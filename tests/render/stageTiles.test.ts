@@ -93,6 +93,22 @@ const STAGES: readonly StageExpect[] = [
     blitRow2x: 4060, // crosses the first island's south coast (lagoon, surf, beach, jungle)
     seaLandmarks: ['rock_stacks', 'lighthouse_rock', 'sea_fort_ruin', 'beached_wreck'],
   },
+  // w6 (append): Classic Stage 6 "Dunes Maze" (no water; rampart maze painted by the config's landPass)
+  {
+    sectorId: 'classic_s6',
+    palette: 'assets/palettes/classic_s6.json',
+    subPalettes: ['sand', 'ground', 'oasis', 'walls', 'well'],
+    landmarkPack: 'assets/sprites/classic_s6-landmarks',
+    hashes: [
+      '23dc9d39ac95016cbadad7dab1eb2059384fa1b59a6ff8fe5213a8bd3ba200b1',
+      '247db9438877c3140bcced500e25f5dcdf3dea905c62d3d8aeb3cfe5a8b5c983',
+      'b6a6008b45d28b6c1140f4667dc6e3833154baad0557361dddfcc89b40ca5eb1',
+      'f937645b244beacad520c179b84ff5e1f498e25f73e72dac9aed07784115d876',
+      'b5f7d2dff53f3176cf8f2e66aae8fe5ed0817bc8f7d3b8f324d8d87883427ea2',
+    ],
+    landmarks: { min: 11, max: 15, types: 6 },
+    blitRow2x: 4300, // crosses the rampart maze (walls, court floor, cast shadows, sand)
+  },
 ];
 
 const ROOT = new URL('../../', import.meta.url);
@@ -147,6 +163,7 @@ describe('stage tile kit registry', () => {
   it('a stage whose kit fails to load falls back to the legacy terrain', async () => {
     vi.stubGlobal('location', { search: '?v8art=1' });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const builtin = stageTileKit('classic_s6')?.def; // w6: classic_s6 has a built-in kit now; restore it afterwards
     registerStageTileKit({ sectorId: 'classic_s6', load: () => Promise.reject(new Error('missing')) });
     try {
       expect(await loadStageTiles('classic_s6')).toBeNull();
@@ -155,6 +172,7 @@ describe('stage tile kit registry', () => {
       expect(field).not.toBeInstanceOf(StageTileField);
     } finally {
       unregisterStageTileKit('classic_s6');
+      if (builtin) registerStageTileKit(builtin); // w6
       warn.mockRestore();
     }
   });

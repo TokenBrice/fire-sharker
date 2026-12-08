@@ -45,26 +45,6 @@
    "colors": 12
   },
   {
-   "id": "v8p_lm_s6_bunker_ruin",
-   "x": 86,
-   "y": 2,
-   "w": 42,
-   "h": 39,
-   "anchorX": 0,
-   "anchorY": 0,
-   "layer": "L0_Terrain",
-   "pixelScale": 1,
-   "silhouette": false,
-   "tags": [
-    "landmark",
-    "decorative",
-    "classic_s6",
-    "bunker_ruin"
-   ],
-   "rawSource": "k6_lm_ruins_v1/raw_18.png",
-   "colors": 9
-  },
-  {
    "id": "v8p_lm_s6_tents",
    "x": 130,
    "y": 2,
