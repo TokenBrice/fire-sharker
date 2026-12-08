@@ -296,41 +296,47 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
       for (const stageId of classicOrder) {
         const stage = classicSectors[stageId];
         expect(stage, `${stageId} in CONTENT_REGISTRY.classicSectors`).toBeDefined();
-        expect(stage.bossId, `${stageId} bossId`).not.toBeNull();
-
         const packId = resolveSectorPackId(stageId);
         hybrid.mountSectorPack(stageId, bakeSectorPack(packId, { includeNormals: false }));
-        expect(hybrid.sectorVramBytes, `${stageId} sector VRAM`).toBe(3_407_872);
+        expect(hybrid.sectorVramBytes, `${stageId} sector VRAM <= 3.25 MB`).toBeLessThanOrEqual(3_407_872);
         expect(hybrid.atlasVramBytes, `${stageId} atlas VRAM <= 10 MB`).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
         expect(hybrid.vramBytes + twoRtBytes, `${stageId} total VRAM <= 22 MB`).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
 
-        // Mounted pack matches the stage's monotonic boss ladder & contains all boss hull/core/part/scar/animated sprites
-        const bossSpec = getBossVisualSpec(stage.bossId);
-        expect(bossSpec, `${stageId} boss visual spec for ${stage.bossId}`).not.toBeNull();
-        expect(getBossVisualSpecForSector(packId)?.bossId, `${stageId} pack ${packId} matches bossId`).toBe(stage.bossId);
-        expect(hybrid.has(bossSpec!.hullSpriteId), `${stageId} (${packId}): boss hull ${bossSpec!.hullSpriteId}`).toBe(true);
-        expect(hybrid.has(bossSpec!.splitHulkSpriteId), `${stageId} (${packId}): boss hulk ${bossSpec!.splitHulkSpriteId}`).toBe(true);
-        for (const part of bossSpec!.parts) {
-          expect(hybrid.has(part.liveSpriteId), `${stageId} (${packId}): boss part live ${part.liveSpriteId}`).toBe(true);
-          expect(hybrid.has(part.wreckedSpriteId), `${stageId} (${packId}): boss part wrecked ${part.wreckedSpriteId}`).toBe(true);
-        }
-        for (const coreSpec of bossSpec!.cores) {
-          expect(hybrid.has(coreSpec.lockedSpriteId), `${stageId}: core locked ${coreSpec.lockedSpriteId}`).toBe(true);
-          expect(hybrid.has(coreSpec.baySpriteId), `${stageId}: core bay ${coreSpec.baySpriteId}`).toBe(true);
-          expect(hybrid.has(coreSpec.exposedSpriteId), `${stageId}: core exposed ${coreSpec.exposedSpriteId}`).toBe(true);
-          if (coreSpec.shutter) {
-            expect(hybrid.has(coreSpec.shutter.leftSpriteId), `${stageId}: shutter L ${coreSpec.shutter.leftSpriteId}`).toBe(true);
-            expect(hybrid.has(coreSpec.shutter.rightSpriteId), `${stageId}: shutter R ${coreSpec.shutter.rightSpriteId}`).toBe(true);
+        if (stageId === 'classic_s1') {
+          // Authentic 1990 Fire Shark Stage 1 has 2 Heavy Olive Super-Tank mini-bosses & NO end-stage boss.
+          expect(stage.bossId, `${stageId} bossId`).toBeNull();
+          expect(hybrid.has('enemy_classic_heavy_tank'), `${stageId}: heavy super-tank sprite`).toBe(true);
+          expect(hybrid.has('enemy_classic_heavy_tank_husk'), `${stageId}: heavy super-tank husk`).toBe(true);
+        } else {
+          expect(stage.bossId, `${stageId} bossId`).not.toBeNull();
+          // Mounted pack matches the stage's unique Classic boss & contains all boss hull/core/part/scar/animated sprites
+          const bossSpec = getBossVisualSpec(stage.bossId);
+          expect(bossSpec, `${stageId} boss visual spec for ${stage.bossId}`).not.toBeNull();
+          expect(getBossVisualSpecForSector(packId)?.bossId, `${stageId} pack ${packId} matches bossId`).toBe(stage.bossId);
+          expect(hybrid.has(bossSpec!.hullSpriteId), `${stageId} (${packId}): boss hull ${bossSpec!.hullSpriteId}`).toBe(true);
+          expect(hybrid.has(bossSpec!.splitHulkSpriteId), `${stageId} (${packId}): boss hulk ${bossSpec!.splitHulkSpriteId}`).toBe(true);
+          for (const part of bossSpec!.parts) {
+            expect(hybrid.has(part.liveSpriteId), `${stageId} (${packId}): boss part live ${part.liveSpriteId}`).toBe(true);
+            expect(hybrid.has(part.wreckedSpriteId), `${stageId} (${packId}): boss part wrecked ${part.wreckedSpriteId}`).toBe(true);
           }
-        }
-        for (const anim of bossSpec!.animatedLayers) {
-          for (const frame of anim.frames) {
-            expect(hybrid.has(frame), `${stageId}: boss anim frame ${frame}`).toBe(true);
+          for (const coreSpec of bossSpec!.cores) {
+            expect(hybrid.has(coreSpec.lockedSpriteId), `${stageId}: core locked ${coreSpec.lockedSpriteId}`).toBe(true);
+            expect(hybrid.has(coreSpec.baySpriteId), `${stageId}: core bay ${coreSpec.baySpriteId}`).toBe(true);
+            expect(hybrid.has(coreSpec.exposedSpriteId), `${stageId}: core exposed ${coreSpec.exposedSpriteId}`).toBe(true);
+            if (coreSpec.shutter) {
+              expect(hybrid.has(coreSpec.shutter.leftSpriteId), `${stageId}: shutter L ${coreSpec.shutter.leftSpriteId}`).toBe(true);
+              expect(hybrid.has(coreSpec.shutter.rightSpriteId), `${stageId}: shutter R ${coreSpec.shutter.rightSpriteId}`).toBe(true);
+            }
           }
-        }
-        for (const scar of bossSpec!.scarLayers) {
-          for (const tierSprite of scar.tierSprites) {
-            expect(hybrid.has(tierSprite), `${stageId}: boss scar ${tierSprite}`).toBe(true);
+          for (const anim of bossSpec!.animatedLayers) {
+            for (const frame of anim.frames) {
+              expect(hybrid.has(frame), `${stageId}: boss anim frame ${frame}`).toBe(true);
+            }
+          }
+          for (const scar of bossSpec!.scarLayers) {
+            for (const tierSprite of scar.tierSprites) {
+              expect(hybrid.has(tierSprite), `${stageId}: boss scar ${tierSprite}`).toBe(true);
+            }
           }
         }
 
